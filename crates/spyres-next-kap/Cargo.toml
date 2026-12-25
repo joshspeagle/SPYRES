@@ -1,0 +1,24 @@
+[package]
+name = "spyres-next-kap"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Fast opacity for the clean-slate spyres engine (v0.3.0 lab, #2225)"
+publish = false
+
+[dependencies]
+rayon.workspace = true
+spyres-kap = { path = "../spyres-kap" }
+spyres-chem = { path = "../spyres-chem" }
+spyres-const = { path = "../spyres-const" }
+spyres-math = { path = "../spyres-math" }
+spyres-autodiff = { path = "../spyres-autodiff" }
+spyres-eos = { path = "../spyres-eos" }
+spyres-next-eos = { path = "../spyres-next-eos" }
+spyres-next-engine = { path = "../spyres-next-engine" }
+spyres-next-num = { path = "../spyres-next-num" }
+
+[lints]
+workspace = true

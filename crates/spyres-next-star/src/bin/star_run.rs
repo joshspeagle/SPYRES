@@ -374,6 +374,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for m in MISSING {
         let _ = writeln!(txt, "  - {m}");
     }
+    let mut txt = txt;
+    for l in spyres_next_eos::table::source_log() {
+        let _ = writeln!(txt, "eos table: {l}");
+    }
+    let (n, secs) = spyres_next_eos::store::tile_reads();
+    let _ = writeln!(txt, "eos tiles read: {n} in {secs:.4} s (summed over threads)");
     std::fs::write(out.join("run.txt"), &txt)?;
     print!("{txt}");
     Ok(())

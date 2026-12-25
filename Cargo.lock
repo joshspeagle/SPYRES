@@ -860,6 +860,7 @@ dependencies = [
  "spyres-next-capture",
  "spyres-next-engine",
  "spyres-next-num",
+ "spyres-utils",
 ]
 
 [[package]]
@@ -870,6 +871,22 @@ dependencies = [
  "spyres-next-lab",
  "spyres-next-num",
  "spyres-next-toy",
+]
+
+[[package]]
+name = "spyres-next-kap"
+version = "0.1.0"
+dependencies = [
+ "rayon",
+ "spyres-autodiff",
+ "spyres-chem",
+ "spyres-const",
+ "spyres-eos",
+ "spyres-kap",
+ "spyres-math",
+ "spyres-next-engine",
+ "spyres-next-eos",
+ "spyres-next-num",
 ]
 
 [[package]]
@@ -893,6 +910,7 @@ dependencies = [
  "spyres-neu",
  "spyres-next-engine",
  "spyres-next-eos",
+ "spyres-next-kap",
  "spyres-next-num",
 ]
 
@@ -924,6 +942,7 @@ dependencies = [
  "rayon",
  "spyres-next-capture",
  "spyres-next-engine",
+ "spyres-next-eos",
  "spyres-next-micro",
  "spyres-next-net",
  "spyres-next-num",

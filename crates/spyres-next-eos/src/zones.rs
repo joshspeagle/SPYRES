@@ -20,6 +20,8 @@ pub struct Zone {
     pub x: Vec<f64>,
     /// Captured frozen `chi_rho`, `chi_T`, `Cp`, `P_eos`, `grad_ad`.
     pub aux: [f64; 5],
+    /// MESA's opacity at the solver call (`AUX`), cm^2 g^-1.
+    pub aux_opacity: f64,
     pub model: u64,
     pub k: usize,
 }
@@ -68,6 +70,7 @@ pub fn load(dir: &Path, every: usize) -> (Vec<usize>, Vec<Zone>) {
                     aux.p_eos[k],
                     aux.grad_a[k],
                 ],
+                aux_opacity: aux.opacity[k],
                 model: s.model,
                 k,
             });

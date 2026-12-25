@@ -37,7 +37,8 @@ use rayon::prelude::*;
 use std::sync::LazyLock;
 
 use crate::skye::{skye_liquid, SkyeResult, SolidConst};
-use crate::table::{CombinedTable, TableOut, NQ, QUANTITIES};
+use crate::store::StoreOptions;
+use crate::table::{CombinedTable, TableOut, TableSource, NQ, QUANTITIES};
 
 const NAME: &str = "spyres-next-eos (eosDT, combined FreeEOS table)";
 const LN10: f64 = spyres_const::LN10;
@@ -112,7 +113,9 @@ pub struct FastEos {
     cfg: EosConfig,
     /// Whether the controls are the defaults the shortcuts assume.
     shortcuts: bool,
-    ht: &'static HelmTable,
+    /// The `HELM` grid bounds alone (no vertices), for the `Skye` blend
+    /// fraction; the full table loads on first use by [`FastEos::ht`].
+    ht_bounds: &'static HelmTable,
     dt: &'static EosDtTableSet,
     cms: &'static CmsTableSet,
     table: CombinedTable,
@@ -156,7 +159,7 @@ impl FastEos {
         let cat = NuclideCatalog::builtin_ref();
         let props = SpeciesProps::from_catalog(cat, &chem_id)
             .map_err(|e| err(e.to_string()))?;
-        let ht = HelmTable::builtin().map_err(|e| err(e.to_string()))?;
+        let ht_bounds = helm_bounds();
         let azion = props.z.clone();
         let a_baryon = props.a.clone();
         let shortcuts = cfg == EosConfig::default();
@@ -179,11 +182,44 @@ impl FastEos {
             a_baryon,
             cfg,
             shortcuts,
-            ht,
+            ht_bounds,
             dt: EosDtTableSet::builtin(),
             cms: CmsTableSet::builtin(),
             table,
         })
+    }
+
+    /// Replaces the `FreeEOS` table store options (the default comes from
+    /// [`StoreOptions::from_env`]).
+    #[must_use]
+    pub fn with_store(mut self, opts: StoreOptions) -> Self {
+        self.table = CombinedTable::free_eos_with_store(
+            self.cfg.free_eos.use_linear_interp_for_x,
+            self.cfg.free_eos.tiny_fuzz,
+            opts,
+        );
+        self
+    }
+
+    /// How each `FreeEOS` table opened so far was served, for the run
+    /// record: the store and how its source was checked, or the frozen
+    /// loader.
+    #[must_use]
+    pub fn table_sources(&self) -> Vec<TableSource> {
+        self.table.sources()
+    }
+
+    /// The full `HELM` table, loaded on first use (454 MB read).
+    ///
+    /// # Errors
+    ///
+    /// The frozen loader's error naming the table file.
+    pub fn ht() -> Result<&'static HelmTable, spyres_eos::EosError> {
+        static LOGGED: std::sync::Once = std::sync::Once::new();
+        LOGGED.call_once(|| {
+            crate::table::log_source("HELM table loaded".to_owned());
+        });
+        HelmTable::builtin()
     }
 
     /// Frozen chemical ids, in network order.
@@ -228,10 +264,19 @@ impl FastEos {
                 return Ok(z);
             }
         }
+        FIRST_FROZEN.call_once(|| {
+            crate::table::log_source(format!(
+                "frozen cascade first used at log T {log_t:.4}, log rho {log_rho:.4}"
+            ));
+        });
         let rho = Exact::exp(ln_rho);
         let t = Exact::exp(ln_t);
+        let ht = Self::ht().map_err(|e| MicroError::Oracle {
+            provider: NAME,
+            message: e.to_string(),
+        })?;
         let o = eos_dt_get_from_weights_with_tables(
-            self.ht,
+            ht,
             self.dt,
             self.cms,
             comp.xh,
@@ -269,12 +314,13 @@ impl FastEos {
         xa: &[f64],
         comp: &CompositionResult,
     ) -> Option<ZoneEos> {
-        let (a, da_dlog_t, da_dlog_rho) =
-            if log_t < SKYE_FREE_LOG_T && log_rho < SKYE_FREE_LOG_RHO {
-                (1.0, 0.0, 0.0)
-            } else {
-                get_skye_alfa(self.ht, log_rho, log_t, comp.abar, comp.zbar)
-            };
+        let (a, da_dlog_t, da_dlog_rho) = if log_t < SKYE_FREE_LOG_T
+            && log_rho < SKYE_FREE_LOG_RHO
+        {
+            (1.0, 0.0, 0.0)
+        } else {
+            get_skye_alfa(self.ht_bounds, log_rho, log_t, comp.abar, comp.zbar)
+        };
         // `combine_for_eosdt` (`eosdt_eval.f90:1464-1581`): alfa = 1 skips
         // `Skye`, alfa = 0 skips the levels below it.
         let lower = || {
@@ -291,7 +337,7 @@ impl FastEos {
         let mut sk = EosEvalOutput::zeros(0);
         let r = skye_liquid(
             &self.cfg.skye,
-            self.ht,
+            Self::ht().ok()?,
             Exact::exp(ln_t),
             Exact::exp(ln_rho),
             comp.abar,
@@ -329,8 +375,19 @@ impl FastEos {
         Some(z)
     }
 
-    /// Zones `start..end` of `input`, in order.
-    fn eval_range(
+    /// Zones `start..end` of `input`, in order, on the calling thread: the
+    /// per-chunk unit of [`FastEos::eval_zones`], public so that a caller
+    /// can run chunks on its own thread pool. Each zone is evaluated on its
+    /// own, so any split into chunks gives the same results.
+    ///
+    /// # Errors
+    ///
+    /// As [`FastEos::eval_zone`].
+    ///
+    /// # Panics
+    ///
+    /// When `start..end` is not within `input`.
+    pub fn eval_range(
         &self,
         input: &ThermoBatch,
         start: usize,
@@ -522,4 +579,14 @@ impl Provider<Exact> for FastEos {
         work.record(WorkEvent::ProviderZones, n as u64);
         Ok(())
     }
+}
+
+/// Set when the first zone goes to the frozen cascade.
+static FIRST_FROZEN: std::sync::Once = std::sync::Once::new();
+
+/// A `HELM` table with the frozen grid bounds and no vertices: the blend
+/// fraction reads only `logdlo`, `logdhi`, `logtlo` and `logthi`.
+fn helm_bounds() -> &'static HelmTable {
+    static B: std::sync::OnceLock<HelmTable> = std::sync::OnceLock::new();
+    B.get_or_init(|| HelmTable::with_dense_vertices(Vec::new()))
 }
