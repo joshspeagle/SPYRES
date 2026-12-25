@@ -61,7 +61,9 @@ use spyres_next_net::provider::{CompiledNetwork, NetHints};
 use spyres_next_num::{CostCounters, Exact, MathPolicy};
 
 use crate::consts::G;
-use crate::physics::{abar_zbar, face_masses, fill_thermo_batch};
+use crate::physics::{
+    abar_zbar, cell_specific_pe, face_masses, fill_thermo_batch,
+};
 use crate::species::StarNetwork;
 use crate::wind_mesh::WindMesh;
 
@@ -136,6 +138,14 @@ pub struct MeshControls {
     pub protect_outer: usize,
     /// Inner cells left alone.
     pub protect_inner: usize,
+    /// Largest change of a split or merged cell's specific internal
+    /// energy, as a fraction of it, that the remap makes so that the cell's
+    /// internal plus potential energy is the old material's
+    /// (`max_rel_delta_IE_for_mesh_total_energy_balance`, MESA
+    /// `mesh_adjust.f90:1430-1480`, `do1_lnT`; `0` keeps the internal
+    /// energy alone). MESA's default is `0.05`; here `0` unless the recipe
+    /// sets it (the total-energy form, `#2225`).
+    pub max_rel_delta_ie: f64,
     /// Weight of `log10 P` (`P_function_weight`).
     pub p_weight: f64,
     /// Weight of `log10 T` (`T_function1_weight`).
@@ -322,6 +332,7 @@ impl Default for MeshControls {
             max_dx_merge: 0.01,
             protect_outer: 1,
             protect_inner: 2,
+            max_rel_delta_ie: 0.0,
             p_weight: 40.0,
             t_weight: 110.0,
             he4_weight: 30.0,
@@ -558,6 +569,11 @@ pub struct RemapRecord {
     /// For each new cell, the old cell it copies bit for bit (`None` for
     /// split and merged cells).
     pub moved: Vec<Option<usize>>,
+    /// The potential-energy correction added to the energy targets,
+    /// `sum dm delta_e` (erg, [`MeshControls::max_rel_delta_ie`]).
+    pub pe_shift: f64,
+    /// New cells whose correction the cap limited.
+    pub pe_clamped: usize,
 }
 
 /// The plan's microphysics of a state, per cell (surface first).
@@ -1225,7 +1241,9 @@ impl<P: MathPolicy> Mesh<P> for StarMesh {
         if self.old_dm != from.dm || self.ops.is_empty() {
             return Err(err("remap without a matching plan".into()));
         }
-        let (mut out, groups) = self.reconstruct(from, plan.dm.len())?;
+        let (mut out, mut groups) = self.reconstruct(from, plan.dm.len())?;
+        let (pe_shift, pe_clamped) =
+            self.balance_potential_energy(from, &out, &mut groups);
         let reconstructed = out.ln_t.clone();
         {
             let _t = spyres_next_micro::timers::guard(
@@ -1283,6 +1301,8 @@ impl<P: MathPolicy> Mesh<P> for StarMesh {
             *r = Some(RemapRecord {
                 old_e: self.old_e.clone(),
                 moved: self.moved_map(),
+                pe_shift,
+                pe_clamped,
             });
         }
         self.old_state = Some(from.clone());
@@ -1384,6 +1404,66 @@ impl<P: MathPolicy> Mesh<P> for StarMesh {
 }
 
 impl StarMesh {
+    /// MESA's total-energy balance of a remap (`do1_lnT`,
+    /// `mesh_adjust.f90:1430-1480`): each split or merged new cell's energy
+    /// target becomes `e_avg + delta`, with `delta = pe_avg - pe_new`
+    /// limited to `max_rel_delta_ie * e_avg` in size, where `e_avg` and
+    /// `pe_avg` are the old material's specific internal and potential
+    /// energies averaged over the new cell's mass and `pe_new` the new
+    /// cell's (`-G (m_k/r_k + m_{k+1}/r_{k+1}) / 2`, the form of the
+    /// structure rows, kinetic energy zero). Adds `dm delta` of every new
+    /// cell to its group's target; returns the total added (erg) and the
+    /// number of cells the cap limited. Nothing with the control at `0`.
+    fn balance_potential_energy(
+        &self,
+        from: &State,
+        out: &State,
+        groups: &mut [(usize, usize, f64)],
+    ) -> (f64, usize) {
+        let cap = self.controls.max_rel_delta_ie;
+        if cap == 0.0 {
+            return (0.0, 0);
+        }
+        let pe_old = cell_specific_pe(&from.dm, &from.ln_r);
+        let pe_new = cell_specific_pe(&out.dm, &out.ln_r);
+        let (mut shift, mut clamped) = (0.0, 0);
+        let changed =
+            self.ops.iter().filter(|op| !matches!(op, CellOp::Keep(_)));
+        for (g, op) in groups.iter_mut().zip(changed) {
+            let (first, n, _) = *g;
+            for i in first..first + n {
+                // The old material of new cell `i`: one old cell for a
+                // split, all of them for a merge.
+                let (e_avg, pe_avg) = match *op {
+                    CellOp::Split(k, _) => (self.old_e[k], pe_old[k]),
+                    CellOp::Merge(k, m) => {
+                        let dm: f64 = from.dm[k..k + m].iter().sum();
+                        let w = |v: &[f64]| -> f64 {
+                            (k..k + m).map(|j| from.dm[j] * v[j]).sum::<f64>()
+                                / dm
+                        };
+                        (w(&self.old_e), w(&pe_old))
+                    }
+                    CellOp::Keep(_) => unreachable!("kept cells form no group"),
+                };
+                let max = e_avg * cap;
+                let mut delta = pe_avg - pe_new[i];
+                if delta.abs() > max {
+                    delta = max.copysign(delta);
+                    clamped += 1;
+                }
+                // MESA keeps `e_avg` when the corrected energy is not
+                // positive (`mesh_adjust.f90:1483`).
+                if e_avg + delta <= 0.0 {
+                    delta = 0.0;
+                }
+                g.2 += out.dm[i] * delta;
+                shift += out.dm[i] * delta;
+            }
+        }
+        (shift, clamped)
+    }
+
     /// The state on the new mesh before the energy solve, and the groups
     /// of new cells whose temperatures the solve sets. Kept cells are
     /// copied bit for bit.

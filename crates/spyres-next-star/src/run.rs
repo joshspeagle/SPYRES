@@ -1155,6 +1155,14 @@ pub struct RemapBalance {
     pub d_mass: f64,
     /// Largest change of a species' mass over the star's mass.
     pub d_species: f64,
+    /// The remap's potential-energy correction of the energy targets
+    /// (erg, [`crate::remesh::RemapRecord::pe_shift`]).
+    pub pe_shift: f64,
+    /// New cells whose correction the cap limited.
+    pub pe_clamped: usize,
+    /// Internal energy of the split and merged new cells, `sum dm e`
+    /// (erg): the scale of the remap's energy changes.
+    pub e_changed: f64,
 }
 
 /// [`RemapBalance`] of a remap of `old` into `new` by `r`, with `e_new` the
@@ -1212,14 +1220,48 @@ fn remap_balance(
         }
     }
     let mass: f64 = old.dm.iter().sum();
+    let e_changed: f64 = (0..nn)
+        .filter(|&i| r.moved[i].is_none())
+        .map(|i| new.dm[i] * e_new[i])
+        .sum();
     Ok(Some(RemapBalance {
+        e_changed,
         d_e_int: de,
         d_e_target: target,
-        d_e_grav: crate::physics::grav_energy(&new.dm, &new.ln_r)
-            - crate::physics::grav_energy(&old.dm, &old.ln_r),
+        d_e_grav: remap_grav_change(old, r, new),
         d_mass: dm / mass,
         d_species: dx.iter().fold(0.0_f64, |a, v| a.max(v.abs())) / mass,
+        pe_shift: r.pe_shift,
+        pe_clamped: r.pe_clamped,
     }))
+}
+
+/// Change of `sum dm pe` over a remap (erg, [`crate::physics::grav_energy`]),
+/// summed cell by cell: each kept cell against the old cell it copies, the
+/// split and merged cells against the old cells they replace. The same
+/// number as the difference of the two stars' totals, without the
+/// cancellation of two sums of `1e49` erg, whose round-off (`1e33` erg)
+/// hides the change of a remap near the surface.
+fn remap_grav_change(old: &State, r: &RemapRecord, new: &State) -> f64 {
+    let (pe_o, pe_n) = (
+        crate::physics::cell_specific_pe(&old.dm, &old.ln_r),
+        crate::physics::cell_specific_pe(&new.dm, &new.ln_r),
+    );
+    let mut kept = vec![false; old.n_zones()];
+    let mut d = 0.0;
+    for (i, k) in r.moved.iter().enumerate() {
+        match k {
+            Some(k) => {
+                kept[*k] = true;
+                d += new.dm[i] * pe_n[i] - old.dm[*k] * pe_o[*k];
+            }
+            None => d += new.dm[i] * pe_n[i],
+        }
+    }
+    for k in (0..old.n_zones()).filter(|&k| !kept[k]) {
+        d -= old.dm[k] * pe_o[k];
+    }
+    d
 }
 
 /// Hands `eval`, the row microphysics of `state`, to the next remesh

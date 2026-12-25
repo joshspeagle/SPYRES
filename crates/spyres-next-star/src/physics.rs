@@ -1160,6 +1160,27 @@ struct BudgetMemory {
     rho_index: Vec<f64>,
 }
 
+/// Specific potential energy of each cell (erg g^-1), MESA's cell form
+/// (`star_utils.f90:2232`, `cell_specific_PE`) as the structure rows use
+/// it: `-G (m_k / r_k + m_{k+1} / r_{k+1}) / 2` with face masses `m` and
+/// radii `r` of the cell's faces, the inner term zero in the innermost
+/// cell. `sum dm pe` is [`grav_energy`].
+#[must_use]
+pub fn cell_specific_pe(dm: &[f64], ln_r: &[f64]) -> Vec<f64> {
+    let m = face_masses(dm);
+    let n = dm.len();
+    (0..n)
+        .map(|k| {
+            let inner = if k + 1 < n {
+                m[k + 1] / Exact::exp(ln_r[k + 1])
+            } else {
+                0.0
+            };
+            -0.5 * G * (m[k] / Exact::exp(ln_r[k]) + inner)
+        })
+        .collect()
+}
+
 /// Discrete gravitational energy `-sum_k G m_k dm_bar_k / r_k` over faces
 /// (erg), with `dm_bar_k = (dm_{k-1} + dm_k) / 2` (`dm_0 / 2` at the
 /// surface): the weights of the hydrostatic rows, for which

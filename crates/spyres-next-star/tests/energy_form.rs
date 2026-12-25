@@ -115,7 +115,7 @@ fn without_a_remesh_the_change_of_total_energy_equals_the_rows_balance_to_round_
 }
 
 #[test]
-fn with_a_remesh_the_steps_balance_differs_from_the_states_by_the_remaps_energy(
+fn with_a_remesh_the_steps_balance_differs_from_the_states_by_the_remaps_total_energy_change(
 ) {
     let (cfg, st, out) = run(|c| c.remesh = true);
     let mut remeshed = 0;
@@ -127,11 +127,19 @@ fn with_a_remesh_the_steps_balance_differs_from_the_states_by_the_remaps_energy(
         let l = st[i + 1].lum[0];
         let (de, dg) = r.remap.map_or((0.0, 0.0), |b| (b.d_e_int, b.d_e_grav));
         remeshed += usize::from(r.remap.is_some());
+        let remap = (de + dg) / (r.dt * l);
         eprintln!(
-            "step {i}: oracle {oracle:+.3e} engine {engine:+.3e}; remap dE_int/(dt L) {:+.3e} dE_grav(rows' form)/(dt L) {:+.3e}; oracle - engine - dE_int {:+.3e}",
-            de / (r.dt * l), dg / (r.dt * l), oracle - engine - de / (r.dt * l)
+            "step {i}: oracle {oracle:+.3e} engine {engine:+.3e}; remap dE_int/(dt L) {:+.3e} dE_grav(rows' form)/(dt L) {:+.3e}; oracle - engine - remap {:+.3e}",
+            de / (r.dt * l), dg / (r.dt * l), oracle - engine - remap
         );
         assert!(engine.abs() < 1e-6, "step {i}: engine balance {engine:e}");
+        // The states' total energy changes by the step's balance and the
+        // remap's change of internal plus potential energy, which MESA's
+        // correction (`do1_lnT`) keeps at round-off.
+        assert!(
+            (oracle - engine - remap).abs() < 1e-9,
+            "step {i}: {oracle:e} - {engine:e} - {remap:e}"
+        );
     }
     assert!(remeshed > 0, "no remesh: the check is empty");
 }
@@ -173,4 +181,44 @@ fn with_wind_the_change_of_total_energy_less_the_lost_materials_matches_the_rows
             "step {i}: {corrected:e} vs {engine:e}"
         );
     }
+}
+
+/// Per remeshed step: the remap's change of internal plus potential
+/// energy over the internal energy of its new cells, and the cells whose
+/// correction the cap limited.
+fn remap_totals(cap: f64) -> Vec<(f64, usize)> {
+    let (_, _, out) = run(|c| {
+        c.remesh = true;
+        c.mesh_max_rel_delta_ie = cap;
+    });
+    out.steps
+        .iter()
+        .filter_map(|r| r.remap)
+        .map(|b| ((b.d_e_int + b.d_e_grav) / b.e_changed, b.pe_clamped))
+        .collect()
+}
+
+#[test]
+fn the_remaps_potential_energy_correction_keeps_the_total_energy_where_its_cap_does_not_bind(
+) {
+    // MESA's `do1_lnT` (`mesh_adjust.f90:1430-1480`) with its default cap.
+    let on = remap_totals(0.05);
+    let off = remap_totals(0.0);
+    assert!(!on.is_empty(), "no remesh: the check is empty");
+    let mut checked = 0;
+    for (i, ((tot, clamped), (tot0, _))) in on.iter().zip(&off).enumerate() {
+        eprintln!(
+            "remap {i}: total energy change / internal energy of the new cells: corrected {tot:+.3e} ({clamped} cells capped), internal energy alone {tot0:+.3e}"
+        );
+        if *clamped == 0 {
+            assert!(tot.abs() < 1e-12, "remap {i}: {tot:e}");
+            checked += 1;
+        }
+    }
+    assert!(checked > 0, "the cap bound on every remap");
+    // Not vacuous: without the correction the potential energy changes.
+    assert!(
+        off.iter().any(|(t, _)| t.abs() > 1e-6),
+        "the remaps changed no potential energy"
+    );
 }

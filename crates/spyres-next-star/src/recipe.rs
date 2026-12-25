@@ -206,6 +206,12 @@ pub struct StarConfig {
     /// lab choice that differs from MESA, see
     /// [`crate::remesh::MeshControls::split_parent_state`]).
     pub mesh_split_parent: bool,
+    /// MESA's `max_rel_delta_IE_for_mesh_total_energy_balance` (default
+    /// `0.05`): in the total-energy form the remap corrects each split or
+    /// merged cell's internal energy for its change of potential energy,
+    /// up to this fraction ([`crate::remesh::MeshControls::max_rel_delta_ie`]);
+    /// unused in the local form, whose remap keeps internal energy alone.
+    pub mesh_max_rel_delta_ie: f64,
     /// Lab probe: transport and structure passes per try with `corrector`
     /// (2 = one corrector pass).
     pub passes: usize,
@@ -414,6 +420,7 @@ impl StarConfig {
             mesh_mesa_merge_only: false,
             mesh_ops: (true, true),
             mesh_split_parent: true,
+            mesh_max_rel_delta_ie: 0.05,
             passes: 2,
             keep_first_pass_d: true,
             sig_term_limit: crate::mixing::SIG_TERM_LIMIT,
@@ -717,6 +724,9 @@ impl StarConfig {
         mesh.plan_e_fault = self.plan_e_fault;
         (mesh.controls.allow_split, mesh.controls.allow_merge) = self.mesh_ops;
         mesh.controls.split_parent_state = self.mesh_split_parent;
+        if self.energy_form == crate::physics::EnergyForm::TotalEnergy {
+            mesh.controls.max_rel_delta_ie = self.mesh_max_rel_delta_ie;
+        }
         mesh.safeguards = self.safeguards.clone();
         mesh.mesa_floor = !self.mesh_mesa_merge_only;
         let composer = self.composer(&net, &mesh.generation);
@@ -867,6 +877,7 @@ impl StarConfig {
             mesh_mesa_merge_only,
             mesh_ops,
             mesh_split_parent,
+            mesh_max_rel_delta_ie,
             passes,
             keep_first_pass_d,
             sig_term_limit,
@@ -957,6 +968,7 @@ impl StarConfig {
             ("mesh_mesa_merge_only", d(mesh_mesa_merge_only)),
             ("mesh_ops_split_merge", d(mesh_ops)),
             ("mesh_split_parent", d(mesh_split_parent)),
+            ("mesh_max_rel_delta_ie", d(mesh_max_rel_delta_ie)),
             ("passes", d(passes)),
             ("keep_first_pass_d", d(keep_first_pass_d)),
             ("sig_term_limit", d(sig_term_limit)),

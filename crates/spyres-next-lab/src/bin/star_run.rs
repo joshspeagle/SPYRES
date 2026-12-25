@@ -239,6 +239,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(eta) = env.f64("STAR_REIMERS_ETA")? {
         cfg.reimers_eta = eta;
     }
+    // `STAR_REMESH_PE_CAP` (lab, `#2225`): MESA's
+    // `max_rel_delta_IE_for_mesh_total_energy_balance` for the remap in the
+    // total-energy form (default 0.05; 0 keeps internal energy alone).
+    if let Some(cap) = env.f64("STAR_REMESH_PE_CAP")? {
+        cfg.mesh_max_rel_delta_ie = cap;
+    }
     // `STAR_PREDICT=0|1`, `STAR_ONE=0|1` (lab, `#2225`): the starting
     // guess; unset keeps the default (prediction with the one-iteration
     // rule).
@@ -1371,6 +1377,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_PROTECT_OUTER", Form::Count),
     ("STAR_REFINE", Form::Count),
     ("STAR_REIMERS_ETA", Form::Real),
+    ("STAR_REMESH_PE_CAP", Form::Real),
     ("STAR_REMESH", Form::Words(&["0", "1", "once"])),
     ("STAR_REMESH_DEBUG", Form::Text),
     (
@@ -1484,6 +1491,7 @@ const CASE_OVERRIDES: &[&str] = &[
     "STAR_PREDICTIVE",
     "STAR_REIMERS_ETA",
     "STAR_REMESH",
+    "STAR_REMESH_PE_CAP",
     "STAR_SEMICONVECTION",
     "STAR_SIG_TERM_LIMIT",
     "STAR_SINGLETONS",
