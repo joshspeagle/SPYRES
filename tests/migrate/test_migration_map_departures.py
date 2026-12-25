@@ -368,7 +368,8 @@ def test_departure_mixing_and_wrong_stem_rejected(
         "schema_version = 1\n"
         + _dep_block()
         + "[[rows]]\n"
-        + 'kind = "field"\nmesa_name = "x"\nmesa_source = "star/a.inc:1"\n'
+        + 'kind = "field"\nmesa_name = "x"\n'
+        + 'mesa_source = "star/defaults/controls.defaults:1"\n'
         + 'rust_target = ""\npython_name = ""\nstatus = "unused"\n'
         + 'transform = ""\nevidence = "case:star/timing"\nissues = []\n',
     )
