@@ -67,6 +67,7 @@ fn conv(led: LedouxMlt) -> Convection {
     Convection {
         alpha: ALPHA,
         criterion: Criterion::Ledoux(led),
+        schwarzschild_small_d_limit: None,
     }
 }
 

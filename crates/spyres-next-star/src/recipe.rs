@@ -316,6 +316,7 @@ impl StarConfig {
             conv: Convection {
                 alpha,
                 criterion: Criterion::Schwarzschild,
+                schwarzschild_small_d_limit: None,
             },
             ledoux_smoothing: crate::ledoux::Smoothing::default(),
             varcontrol_target: 1e-3,
@@ -755,6 +756,10 @@ impl StarConfig {
             ("zbase", d(zbase)),
             ("mixing_length_alpha", d(&conv.alpha)),
             ("criterion", d(&conv.criterion)),
+            (
+                "schwarzschild_small_d_limit",
+                d(&conv.schwarzschild_small_d_limit),
+            ),
             ("ledoux_smoothing", d(ledoux_smoothing)),
             ("varcontrol_target", d(varcontrol_target)),
             ("burn_target", d(burn_target)),

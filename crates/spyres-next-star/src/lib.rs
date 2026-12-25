@@ -44,8 +44,8 @@ pub mod mixinfo;
 pub mod mixing;
 pub mod mlt;
 pub mod network;
-pub mod overshoot;
 pub mod not_reached;
+pub mod overshoot;
 pub mod physics;
 pub mod recipe;
 pub mod refine;
@@ -129,7 +129,12 @@ pub fn missing(cfg: &StarConfig) -> Vec<String> {
         "surface: grey Eddington at tau = 2/3 (photosphere); MESA applies T_tau at the face plus a half-cell correction".to_owned()
     });
     let criterion = match cfg.conv.criterion {
-        crate::mlt::Criterion::Schwarzschild => "Schwarzschild criterion".to_owned(),
+        crate::mlt::Criterion::Schwarzschild => {
+            cfg.conv.schwarzschild_small_d_limit.map_or_else(
+                || "Schwarzschild criterion without remove_small_D_limit (MESA's default 1e-6)".to_owned(),
+                |l| format!("Schwarzschild criterion, remove_small_D_limit {l:e}"),
+            )
+        }
         crate::mlt::Criterion::Ledoux(l) => format!(
             "Ledoux criterion with MESA's composition term (smoothed over {} cells where |B| >= {}; alpha_semiconvection {}, thermohaline_coeff {}; no mass corrections)",
             cfg.ledoux_smoothing.num_cells,

@@ -124,6 +124,14 @@ pub struct Convection {
     pub alpha: f64,
     /// Instability criterion.
     pub criterion: Criterion,
+    /// MESA's `remove_small_D_limit` (cm^2 s^-1) under
+    /// [`Criterion::Schwarzschild`]: a convective face with a smaller or
+    /// non-finite `D` is not mixed and takes the radiative gradient
+    /// (`star/private/turb_support.f90:421-429`, which MESA applies under
+    /// both criteria; `None`: not applied, the lab's default, where MESA's
+    /// default is `1e-6`). Under [`Criterion::Ledoux`],
+    /// [`LedouxMlt::remove_small_d_limit`] acts instead.
+    pub schwarzschild_small_d_limit: Option<f64>,
 }
 
 /// Inputs of the convection kernel at one face (CGS).
@@ -197,12 +205,15 @@ pub fn mlt_criterion<R: Real>(
 ) -> (FaceOut<R>, MixClass) {
     let led = match conv.criterion {
         Criterion::Schwarzschild => {
-            let o = mlt(f, conv.alpha);
-            let class = if o.d_mix.val() > 0.0 {
+            let mut o = mlt(f, conv.alpha);
+            let mut class = if o.d_mix.val() > 0.0 {
                 MixClass::Convective
             } else {
                 MixClass::None
             };
+            if let Some(limit) = conv.schwarzschild_small_d_limit {
+                remove_small_d(&mut o, &mut class, limit);
+            }
             return (o, class);
         }
         Criterion::Ledoux(l) => l,
@@ -266,15 +277,25 @@ pub fn mlt_criterion<R: Real>(
             }
         }
     }
-    // `remove_small_D_limit` (`star/private/turb_support.f90:421-429`).
-    let dv = o.d_mix.val();
-    if dv < led.remove_small_d_limit || !dv.is_finite() {
-        o.grad_t = o.grad_rad;
-        o.v_c = c(0.0);
-        o.d_mix = c(0.0);
-        class = MixClass::None;
-    }
+    remove_small_d(&mut o, &mut class, led.remove_small_d_limit);
     (o, class)
+}
+
+/// MESA's `remove_small_D_limit` (`star/private/turb_support.f90:421-429`):
+/// a face with `D < limit` or a non-finite `D` is not mixed, with the
+/// radiative gradient.
+fn remove_small_d<R: Real>(
+    o: &mut FaceOut<R>,
+    class: &mut MixClass,
+    limit: f64,
+) {
+    let dv = o.d_mix.val();
+    if dv < limit || !dv.is_finite() {
+        o.grad_t = o.grad_rad;
+        o.v_c = R::cst(0.0);
+        o.d_mix = R::cst(0.0);
+        *class = MixClass::None;
+    }
 }
 
 /// Langer (1985) temperature gradient of a semiconvective face
@@ -482,6 +503,7 @@ mod tests {
             thermohaline_coeff: 0.0,
             remove_small_d_limit: 1e-6,
         }),
+        schwarzschild_small_d_limit: None,
     };
 
     #[test]
@@ -503,12 +525,36 @@ mod tests {
             let sch = Convection {
                 alpha: 1.8,
                 criterion: Criterion::Schwarzschild,
+                schwarzschild_small_d_limit: None,
             };
             let (s, sc) = mlt_criterion(&f, &sch, 0.25);
             assert_eq!(bits(&s), bits(&plain));
             assert_eq!(sc, want);
         }
         assert!(mlt(&face(0.6), 1.8).d_mix.val() > 1e6);
+    }
+
+    #[test]
+    fn schwarzschild_small_d_limit_unmixes_only_faces_below_it() {
+        // MESA's remove_small_D_limit under Schwarzschild
+        // (turb_support.f90:421-429): at MESA's default 1e-6 a convective
+        // face keeps every bit; a limit above its D makes it radiative.
+        let f = face(0.6);
+        let plain = mlt(&f, 1.8);
+        let with = |limit| Convection {
+            alpha: 1.8,
+            criterion: Criterion::Schwarzschild,
+            schwarzschild_small_d_limit: Some(limit),
+        };
+        let (o, class) = mlt_criterion(&f, &with(1e-6), 0.0);
+        assert_eq!(bits(&o), bits(&plain));
+        assert_eq!(class, MixClass::Convective);
+        let (o, class) = mlt_criterion(&f, &with(1e30), 0.0);
+        assert_eq!(class, MixClass::None);
+        assert_eq!(o.d_mix.val(), 0.0);
+        assert_eq!(o.v_c.val(), 0.0);
+        assert_eq!(o.grad_t.val().to_bits(), plain.grad_rad.val().to_bits());
+        assert_eq!(o.grad_rad.val().to_bits(), plain.grad_rad.val().to_bits());
     }
 
     #[test]

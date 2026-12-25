@@ -460,6 +460,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .collect::<Result<_, _>>()?;
         cfg.overshoot.check()?;
     }
+    // `STAR_GLITCHES=1` (`#2225`, P3a): MESA's remove_mixing_glitches at
+    // MESA's defaults (in place of the lab's `STAR_SINGLETONS`).
+    if on("STAR_GLITCHES")? {
+        if env.vars.contains_key("STAR_SINGLETONS") {
+            return Err("STAR_GLITCHES removes singletons as MESA does: drop STAR_SINGLETONS".into());
+        }
+        cfg.glitches = Some(spyres_next_star::glitches::Glitches::default());
+        cfg.remove_singletons = false;
+    }
+    // `STAR_MIN_D_MIX=<D>` (`#2225`, P3a): MESA's set_min_D_mix floor
+    // with `min_D_mix = D` (cm^2/s) and MESA's default limits.
+    if let Some(d) = num("STAR_MIN_D_MIX")? {
+        cfg.min_d_mix = Some(spyres_next_star::glitches::MinDMix {
+            min_d_mix: d,
+            ..spyres_next_star::glitches::MinDMix::default()
+        });
+    }
+    // `STAR_SMALL_D=<limit>` (`#2225`, P3a): MESA's remove_small_D_limit
+    // under the Schwarzschild criterion (MESA's default `1e-6`).
+    if let Some(l) = num("STAR_SMALL_D")? {
+        cfg.conv.schwarzschild_small_d_limit = Some(l);
+    }
     // `STAR_MESH_MIN_XA=<dq>` (lab): the remesher's composition floor.
     if let Some(c) = num("STAR_MESH_MIN_XA")? {
         cfg.mesh_min_dq_for_xa = c;
@@ -1138,6 +1160,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_FAULT_EPS", Form::Real),
     ("STAR_FAULT_PLAN_E", Form::Real),
     ("STAR_FAULT_REMAP_T", Form::Real),
+    ("STAR_GLITCHES", Form::Flag),
     ("STAR_INLISTS", Form::Text),
     ("STAR_JITTER", Form::Count),
     ("STAR_KAP", Form::Words(&["fast", "frozen"])),
@@ -1151,6 +1174,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_MESH_MESA", Form::Words(&["0", "1", "merge"])),
     ("STAR_MESH_MIN_XA", Form::Real),
     ("STAR_MESH_OPS", Form::Words(&["split", "merge", "both"])),
+    ("STAR_MIN_D_MIX", Form::Real),
     ("STAR_NEWTON", Form::Real),
     ("STAR_NEWTON_DEBUG", Form::Text),
     ("STAR_ONE", Form::Flag),
@@ -1173,6 +1197,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_SHIFT", Form::Real),
     ("STAR_SIG_TERM_LIMIT", Form::Real),
     ("STAR_SINGLETONS", Form::Flag),
+    ("STAR_SMALL_D", Form::Real),
     ("STAR_SPLIT_PARENT", Form::Flag),
     ("STAR_SURFACE", Form::Words(&["photosphere", "cell"])),
     ("STAR_THERMOHALINE", Form::Real),
@@ -1254,6 +1279,7 @@ enum Form {
 /// `STAR_*` variables that override a case's physics: in a case run each
 /// must be named in `STAR_ALLOW_MISSING`.
 const CASE_OVERRIDES: &[&str] = &[
+    "STAR_GLITCHES",
     "STAR_LEDOUX",
     "STAR_LOG_L_UPPER",
     "STAR_MESA_COEFF",
@@ -1262,12 +1288,14 @@ const CASE_OVERRIDES: &[&str] = &[
     "STAR_MESH_DELTA",
     "STAR_MESH_MIN_XA",
     "STAR_MESH_OPS",
+    "STAR_MIN_D_MIX",
     "STAR_OVERSHOOT",
     "STAR_REIMERS_ETA",
     "STAR_REMESH",
     "STAR_SEMICONVECTION",
     "STAR_SIG_TERM_LIMIT",
     "STAR_SINGLETONS",
+    "STAR_SMALL_D",
     "STAR_THERMOHALINE",
 ];
 

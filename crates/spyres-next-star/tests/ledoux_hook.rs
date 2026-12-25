@@ -39,6 +39,7 @@ fn rows(s: &State, terms: Option<FaceTerms>) -> Result<Vec<[u64; 4]>, String> {
     cfg.conv = Convection {
         alpha: 1.89,
         criterion: Criterion::Ledoux(LedouxMlt::default()),
+        schwarzschild_small_d_limit: None,
     };
     let micro = Micro::new(&cfg).expect("microphysics");
     let (d, net) = micro.evaluate(s).expect("microphysics on the state");

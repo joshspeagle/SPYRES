@@ -225,6 +225,18 @@ pub const NAMED: &[(&str, &str)] = &[
     ("controls", "remove_small_d_limit"),
     ("controls", "remove_mixing_glitches"),
     ("controls", "okay_to_remove_mixing_singleton"),
+    ("controls", "clip_d_limit"),
+    ("controls", "min_convective_gap"),
+    ("controls", "min_thermohaline_gap"),
+    ("controls", "min_thermohaline_dropout"),
+    ("controls", "max_dropout_gradl_sub_grada"),
+    ("controls", "min_semiconvection_gap"),
+    ("controls", "remove_embedded_semiconvection"),
+    ("controls", "set_min_d_mix"),
+    ("controls", "min_d_mix"),
+    ("controls", "mass_lower_limit_for_min_d_mix"),
+    ("controls", "mass_upper_limit_for_min_d_mix"),
+    ("controls", "min_center_ye_for_min_d_mix"),
     ("controls", "okay_to_remesh"),
     ("controls", "mesh_delta_coeff"),
     ("controls", "min_dq_for_xa_convective"),
@@ -308,8 +320,10 @@ fn ledoux(name: &str, v: &dyn Values, cfg: &mut StarConfig) -> Option<Class> {
             thermohaline_coeff: th_coeff,
             remove_small_d_limit: small_d,
         });
+        cfg.conv.schwarzschild_small_d_limit = None;
     } else {
         cfg.conv.criterion = Criterion::Schwarzschild;
+        cfg.conv.schwarzschild_small_d_limit = Some(small_d);
     }
     Some(match name {
         "use_ledoux_criterion" => Class::Honoured(
@@ -351,15 +365,71 @@ fn ledoux(name: &str, v: &dyn Values, cfg: &mut StarConfig) -> Option<Class> {
                 "thermohaline mixing only with the Ledoux criterion",
             )
         }
-        "remove_small_d_limit" if !on => Class::Shortcut(
-            "applied by the engine under the Ledoux criterion only".to_owned(),
-        ),
+        "remove_small_d_limit" => Class::Honoured(format!(
+            "faces with D < {small_d:e} unmixed (turb_support.f90:421-429)"
+        )),
         _ => Class::Honoured(if on {
             "with the Ledoux criterion".to_owned()
         } else {
             "inactive under the Schwarzschild criterion".to_owned()
         }),
     })
+}
+
+/// MESA's removal of mixing glitches (`remove_mixing_glitches` and the
+/// controls of its stages, `star/private/mix_info.f90:157-173`), set in
+/// `cfg` from all of them at once, with the class of `name`.
+fn glitches(name: &str, v: &dyn Values, cfg: &mut StarConfig) -> Option<Class> {
+    let get = |n: &str| v.get("controls", n, 1);
+    let on = flag(get("remove_mixing_glitches"))?;
+    let g = spyres_next_star::glitches::Glitches {
+        clip_d_limit: real(get("clip_d_limit"))?,
+        remove_singleton: flag(get("okay_to_remove_mixing_singleton"))?,
+        min_convective_gap: real(get("min_convective_gap"))?,
+        min_thermohaline_gap: real(get("min_thermohaline_gap"))?,
+        min_thermohaline_dropout: real(get("min_thermohaline_dropout"))?,
+        max_dropout_gradl_sub_grada: real(get("max_dropout_gradl_sub_grada"))?,
+        min_semiconvection_gap: real(get("min_semiconvection_gap"))?,
+        remove_embedded_semiconvection: flag(get(
+            "remove_embedded_semiconvection",
+        ))?,
+    };
+    // MESA's glitch removal replaces the lab's singleton probe.
+    cfg.remove_singletons = false;
+    cfg.glitches = on.then_some(g);
+    Some(Class::Honoured(if on {
+        format!("MESA's remove_mixing_glitches, {name} as set")
+    } else if name == "remove_mixing_glitches" {
+        "no glitch removal".to_owned()
+    } else {
+        "inactive: remove_mixing_glitches is off".to_owned()
+    }))
+}
+
+/// MESA's `min_D_mix` floor (`set_min_D_mix` and its limits,
+/// `star/private/mix_info.f90:238-246`), set in `cfg` from all of them at
+/// once, with the class of `name`.
+fn min_d_mix(
+    name: &str,
+    v: &dyn Values,
+    cfg: &mut StarConfig,
+) -> Option<Class> {
+    let get = |n: &str| v.get("controls", n, 1);
+    let on = flag(get("set_min_d_mix"))?;
+    let f = spyres_next_star::glitches::MinDMix {
+        min_d_mix: real(get("min_d_mix"))?,
+        mass_lower_msun: real(get("mass_lower_limit_for_min_d_mix"))?,
+        mass_upper_msun: real(get("mass_upper_limit_for_min_d_mix"))?,
+        min_center_ye: real(get("min_center_ye_for_min_d_mix"))?,
+    };
+    cfg.min_d_mix = on.then_some(f);
+    Some(Class::Honoured(if on {
+        format!("D >= {:e} where the limits allow", f.min_d_mix)
+    } else if name == "set_min_d_mix" {
+        "no D floor".to_owned()
+    } else {
+        "inactive: set_min_D_mix is off".to_owned()
+    }))
 }
 
 /// The class of `group`/`name` when a rule names it, setting what it
@@ -490,24 +560,22 @@ pub fn classify(
         | "thermohaline_coeff"
         | "thermohaline_option"
         | "remove_small_d_limit" => ledoux(name, v, cfg)?,
-        "remove_mixing_glitches" | "okay_to_remove_mixing_singleton" => {
-            let rg = flag(v.get(group, "remove_mixing_glitches", 1)) == Some(true);
-            let ok = flag(v.get(group, "okay_to_remove_mixing_singleton", 1)) == Some(true);
-            cfg.remove_singletons = rg;
-            if !rg {
-                Class::Honoured("no glitch removal".to_owned())
-            } else if ok {
-                Class::Honoured(
-                    "mixing singletons removed (mix_info.f90:999-1076); the other glitch removals are inactive at their controls"
-                        .to_owned(),
-                )
-            } else {
-                refused(
-                    "okay_to_remove_mixing_singleton",
-                    "the engine removes mixed singletons as well as unmixed ones",
-                )
-            }
-        }
+        "remove_mixing_glitches"
+        | "okay_to_remove_mixing_singleton"
+        | "clip_d_limit"
+        | "min_convective_gap"
+        | "min_thermohaline_gap"
+        | "min_thermohaline_dropout"
+        | "max_dropout_gradl_sub_grada"
+        | "min_semiconvection_gap"
+        | "remove_embedded_semiconvection" => glitches(name, v, cfg)?,
+        // `set_min_D_mix` is also read by MESA's dX timestep limit, so its
+        // line is the limits' (`mesa_limits`); the floor reads it here.
+        "set_min_d_mix"
+        | "min_d_mix"
+        | "mass_lower_limit_for_min_d_mix"
+        | "mass_upper_limit_for_min_d_mix"
+        | "min_center_ye_for_min_d_mix" => min_d_mix(name, v, cfg)?,
         "okay_to_remesh" => {
             cfg.remesh = remesh;
             cfg.remesh_once = false;

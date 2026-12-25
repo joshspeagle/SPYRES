@@ -90,7 +90,15 @@ fn timing_with_its_allowance_takes_physics_step_rule_and_stops_from_the_case() {
     assert_eq!(cfg.zbase, 0.02);
     assert_eq!(cfg.reimers_eta, 0.5);
     assert!(cfg.remesh && !cfg.remesh_once);
-    assert!(cfg.remove_singletons);
+    // MESA's glitch removal at its defaults, no D floor, and
+    // remove_small_D_limit under Schwarzschild (`#2225`, P3a).
+    assert!(!cfg.remove_singletons);
+    assert_eq!(
+        cfg.glitches,
+        Some(spyres_next_star::glitches::Glitches::default())
+    );
+    assert_eq!(cfg.min_d_mix, None);
+    assert_eq!(cfg.conv.schwarzschild_small_d_limit, Some(1e-6));
     assert!(cfg.mesa_limits);
     assert_eq!(cfg.mesa_controls.max_years_for_timestep, 1e9);
     assert_eq!(c.stops.max_model_number, Some(500));
@@ -340,4 +348,71 @@ fn lists_repeat_counts_and_sections_set_every_element_they_name() {
     let eff = read::Effective::new(&got);
     let w = &eff.set[&("controls".to_owned(), "xa_function_weight".to_owned())];
     assert_eq!(w.keys().copied().collect::<Vec<_>>(), [1]);
+}
+
+/// A scratch case of every group with `controls` in `&controls`.
+fn scratch_case(tag: &str, controls: &str) -> Scratch {
+    Scratch::new(
+        tag,
+        &[(
+            "head",
+            &format!(
+                "&star_job\n/\n&eos\n/\n&kap\n  Zbase = 0.02\n/\n&controls\n{controls}/\n"
+            ),
+        )],
+    )
+}
+
+#[test]
+fn glitch_removal_and_the_min_d_mix_floor_come_from_the_inlist() {
+    use spyres_next_star::glitches::{Glitches, MinDMix};
+    let s = scratch_case(
+        "glitch",
+        "  min_convective_gap = 0.5\n  remove_embedded_semiconvection = .true.\n  \
+         set_min_D_mix = .true.\n  min_D_mix = 1d4\n  \
+         mass_upper_limit_for_min_D_mix = 5\n",
+    );
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    let refused = c.report.refused_keys();
+    // set_min_D_mix is also a control of MESA's dX timestep limit, which
+    // the limits refuse on their own (the cut-off needs D_mix there).
+    assert!(refused.contains("set_min_d_mix"));
+    for (_, n) in NAMED.iter().filter(|(_, n)| {
+        *n != "set_min_d_mix"
+            && (n.contains("gap")
+                || n.contains("min_d_mix")
+                || n.contains("glitch")
+                || n.contains("dropout"))
+    }) {
+        assert!(!refused.contains(*n), "{n}: {refused:?}");
+    }
+    assert!(!c.config.remove_singletons);
+    assert_eq!(
+        c.config.glitches,
+        Some(Glitches {
+            min_convective_gap: 0.5,
+            remove_embedded_semiconvection: true,
+            ..Glitches::default()
+        })
+    );
+    assert_eq!(
+        c.config.min_d_mix,
+        Some(MinDMix {
+            min_d_mix: 1e4,
+            mass_upper_msun: 5.0,
+            ..MinDMix::default()
+        })
+    );
+    // Off by the switch, the stage controls are read and inactive.
+    let s = scratch_case(
+        "noglitch",
+        "  remove_mixing_glitches = .false.\n  min_convective_gap = 0.5\n",
+    );
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    assert_eq!(c.config.glitches, None);
+    assert!(!c.config.remove_singletons);
+    // MESA's controls of the floor that the engine lacks are refused.
+    let s = scratch_case("tmax", "  set_min_D_mix_below_Tmax = .true.\n");
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    assert!(c.report.refused_keys().contains("set_min_d_mix_below_tmax"));
 }
