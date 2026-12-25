@@ -563,6 +563,13 @@ kind = "invariant"
 provenance = "Fixture tests for scripts/ci/release_campaign_gate.py: which changes since a green campaign need a new one, and which runs the release gate accepts (#2241)."
 
 [[tests]]
+path = "tests/unit/test_check_freeze.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+provenance = "Fixture and real-repo tests for scripts/ci/check_freeze.py, frozen_fixes.toml, workspace-change CI wiring, and math-routing governance (#2209)."
+
+[[tests]]
 path = "tests/unit/test_release_workflow.py"
 language = "python"
 module = "tooling"

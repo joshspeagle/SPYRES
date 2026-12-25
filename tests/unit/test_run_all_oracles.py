@@ -1228,7 +1228,12 @@ def test_ci_workflow_runs_oracle_catalog_check_and_triggers_on_changes() -> (
         )
 
     sel = _load_select_jobs_module()
-    everything = {"rust": True, "python": True, "engine_runs": True}
+    everything = {
+        "rust": True,
+        "python": True,
+        "engine_runs": True,
+        "frozen_gates": False,
+    }
     for changed in (
         "benchmarks/fortran_mesa/oracle_suites.toml",
         "benchmarks/fortran_mesa/new_oracle/Makefile",

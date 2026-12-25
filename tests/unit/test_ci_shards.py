@@ -87,22 +87,62 @@ def _load_select_module() -> types.ModuleType:
 def test_ci_job_selection_runs_everything_unless_change_is_narrow() -> None:
     """Only documentation and test-only pull requests skip job groups."""
     sel = _load_select_module()
-    everything = {"rust": True, "python": True, "engine_runs": True}
-    nothing = {"rust": False, "python": False, "engine_runs": False}
+    all_groups = {
+        "rust": True,
+        "python": True,
+        "engine_runs": True,
+        "frozen_gates": False,
+    }
+    all_with_frozen = {
+        "rust": True,
+        "python": True,
+        "engine_runs": True,
+        "frozen_gates": True,
+    }
+    nothing = {
+        "rust": False,
+        "python": False,
+        "engine_runs": False,
+        "frozen_gates": False,
+    }
 
-    # A push to main or a manual run always runs every group.
-    assert sel.select(["docs/index.md"], "push") == everything
-    assert sel.select(["docs/index.md"], "workflow_dispatch") == everything
-    # An empty diff is treated as unknown.
-    assert sel.select([], "pull_request") == everything
+    # A push to main or a manual t0 run runs rust/python/engine_runs;
+    # t1 adds frozen_gates.
+    assert sel.select(["docs/index.md"], "push") == all_groups
+    assert sel.select(["docs/index.md"], "workflow_dispatch") == all_groups
+    assert (
+        sel.select(["docs/index.md"], "workflow_dispatch", tier="t1")
+        == all_with_frozen
+    )
+    # An empty PR diff is treated as unknown and enables frozen_gates.
+    assert sel.select([], "pull_request") == all_with_frozen
 
-    # Anything outside the three narrow classes runs every group.
+    # Workspace, build, frozen-crate, and shared-crate changes enable
+    # frozen_gates.
     for path in (
         "crates/spyres-py/src/lib.rs",
         "crates/spyres-star/Cargo.toml",
+        "crates/spyres-star/src/hydro/vars.rs",
+        "crates/spyres-runner/src/lib.rs",
+        "crates/spyres-next-engine/Cargo.toml",
+        "crates/spyres-next-engine/build.rs",
+        "crates/spyres-math/tests/math/routing_governance.rs",
+        "Cargo.toml",
         "Cargo.lock",
-        "src/spyres/cli.py",
+        "rust-toolchain.toml",
+        "clippy.toml",
+        ".clippy.toml",
+        ".cargo/config.toml",
         "pyproject.toml",
+        "build.rs",
+    ):
+        assert sel.select([path, "docs/index.md"], "pull_request") == (
+            all_with_frozen
+        ), path
+
+    # Other non-narrow paths run rust/python/engine_runs without frozen_gates.
+    for path in (
+        "src/spyres/cli.py",
         "benchmarks/history_harness/known_gaps.toml",
         "benchmarks/fortran_mesa/oracle_suites.toml",
         "benchmarks/fortran_mesa/new_oracle/Makefile",
@@ -116,7 +156,7 @@ def test_ci_job_selection_runs_everything_unless_change_is_narrow() -> None:
         "crates/spyres-math/tests/data/binary128_vectors.tsv",
     ):
         assert sel.select([path, "docs/index.md"], "pull_request") == (
-            everything
+            all_groups
         ), path
 
     assert (
@@ -130,6 +170,7 @@ def test_ci_job_selection_runs_everything_unless_change_is_narrow() -> None:
         "rust": False,
         "python": True,
         "engine_runs": False,
+        "frozen_gates": False,
     }
     assert sel.select(
         ["tests/wheel/test_user_mesa_wheel.py"], "pull_request"
@@ -137,33 +178,62 @@ def test_ci_job_selection_runs_everything_unless_change_is_narrow() -> None:
         "rust": False,
         "python": True,
         "engine_runs": False,
+        "frozen_gates": False,
     }
     assert sel.select(
         ["crates/spyres-star/tests/rsp/rsp2.rs", "README.md"],
         "pull_request",
-    ) == {"rust": True, "python": False, "engine_runs": False}
+    ) == {
+        "rust": True,
+        "python": False,
+        "engine_runs": False,
+        "frozen_gates": False,
+    }
     assert sel.select(
         ["crates/spyres-star/tests/rsp/rsp2.rs", "tests/unit/test_x.py"],
         "pull_request",
-    ) == {"rust": True, "python": True, "engine_runs": False}
+    ) == {
+        "rust": True,
+        "python": True,
+        "engine_runs": False,
+        "frozen_gates": False,
+    }
 
 
 def test_ci_job_selection_skips_python_for_rust_source_except_on_trains() -> (
     None
 ):
-    """Rust library source alone skips Python, except on train PRs (#81)."""
+    """Non-frozen Rust source skips Python, except on train PRs (#81)."""
     sel = _load_select_module()
-    everything = {"rust": True, "python": True, "engine_runs": True}
-    rust_only = ["crates/spyres-star/src/hydro/vars.rs", "README.md"]
-    assert sel.select(rust_only, "pull_request") == {
+    all_groups = {
+        "rust": True,
+        "python": True,
+        "engine_runs": True,
+        "frozen_gates": False,
+    }
+    all_with_frozen = {
+        "rust": True,
+        "python": True,
+        "engine_runs": True,
+        "frozen_gates": True,
+    }
+    next_rust_only = ["crates/spyres-next-engine/src/lib.rs", "README.md"]
+    assert sel.select(next_rust_only, "pull_request") == {
         "rust": True,
         "python": False,
         "engine_runs": True,
+        "frozen_gates": False,
     }
-    assert sel.select(rust_only, "pull_request", train=True) == everything
-    assert sel.select(rust_only, "push") == everything
-    with_py = [*rust_only, "src/spyres/cli.py"]
-    assert sel.select(with_py, "pull_request") == everything
+    assert (
+        sel.select(next_rust_only, "pull_request", train=True)
+        == all_with_frozen
+    )
+    assert sel.select(next_rust_only, "push") == all_groups
+    with_py = [*next_rust_only, "src/spyres/cli.py"]
+    assert sel.select(with_py, "pull_request") == all_groups
+
+    frozen_rust_only = ["crates/spyres-star/src/hydro/vars.rs", "README.md"]
+    assert sel.select(frozen_rust_only, "pull_request") == all_with_frozen
 
 
 def _load_cargo_shard_module() -> types.ModuleType:

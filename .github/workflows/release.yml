@@ -43,6 +43,12 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Verify frozen-engine freeze guard (R8)
+        run: |
+          git rev-parse --verify --quiet v0.2.0^{commit} >/dev/null || \
+            git fetch --no-tags origin refs/tags/v0.2.0:refs/tags/v0.2.0
+          python3 scripts/ci/check_freeze.py --base-tag v0.2.0 --no-worktree
+
       - name: Verify version metadata and changelog entry
         id: check
         env:
