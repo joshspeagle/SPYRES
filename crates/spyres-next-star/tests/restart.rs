@@ -476,11 +476,13 @@ fn restore_continues_bit_identically_with_remeshing_and_the_response_corrector()
 {
     // The response corrector keeps nothing between tries; on a schedule
     // (it is refused under error control), with remeshing, both its second
-    // pass and its skip must occur.
+    // pass and its skip must occur. The steps are long enough for that on
+    // the default mesh: at 1e5 yr and below every second pass is skipped
+    // since cells split with slopes and by the neighbour ratio.
     let mut cfg = default_config();
     cfg.remesh = true;
     cfg.corrector = CorrectorPass::Response(ResponseCorrector::default());
-    cfg.schedule = SCHEDULE.iter().map(|f| f * 4.8e4 * YEAR).collect();
+    cfg.schedule = SCHEDULE.iter().map(|f| f * 2e5 * YEAR).collect();
     check_restart_with_a_carried_start(&cfg);
     let t = cfg.safeguards.tally();
     assert!(

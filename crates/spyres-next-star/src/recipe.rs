@@ -222,15 +222,15 @@ pub struct StarConfig {
     /// up to this fraction ([`crate::remesh::MeshControls::max_rel_delta_ie`]);
     /// unused in the local form, whose remap keeps internal energy alone.
     pub mesh_max_rel_delta_ie: f64,
-    /// Lab: split cells take MESA's linear reconstruction of the parent's
-    /// composition ([`crate::remesh::MeshControls::split_linear_x`]).
+    /// Split cells take MESA's linear reconstruction of the parent's
+    /// composition (default since `#2225`'s 20-mesh tests, together with
+    /// `mesh_split_slopes` and `mesh_ratio_splits`; [`crate::remesh::MeshControls::split_linear_x`]).
     pub mesh_split_linear_x: bool,
-    /// Lab: split cells take limited linear slopes of the parent's
-    /// specific volume and specific internal energy
-    /// ([`crate::remesh::MeshControls::split_slopes`]).
+    /// Split cells take limited linear slopes of the parent's specific
+    /// volume and specific internal energy (default; [`crate::remesh::MeshControls::split_slopes`]).
     pub mesh_split_slopes: bool,
-    /// Lab: after the plan, split cells until neighbours differ by at most
-    /// the largest ratio ([`crate::remesh::MeshControls::ratio_splits`]).
+    /// After the plan, split cells until neighbours differ by at most the
+    /// largest ratio (default; [`crate::remesh::MeshControls::ratio_splits`]).
     pub mesh_ratio_splits: bool,
     /// Lab probe: transport and structure passes per try with `corrector`
     /// (2 = one corrector pass).
@@ -457,9 +457,9 @@ impl StarConfig {
             mesh_ops: (true, true),
             mesh_split_parent: true,
             mesh_max_rel_delta_ie: 0.05,
-            mesh_split_linear_x: false,
-            mesh_split_slopes: false,
-            mesh_ratio_splits: false,
+            mesh_split_linear_x: true,
+            mesh_split_slopes: true,
+            mesh_ratio_splits: true,
             passes: 2,
             keep_first_pass_d: true,
             bdf2_burn: false,

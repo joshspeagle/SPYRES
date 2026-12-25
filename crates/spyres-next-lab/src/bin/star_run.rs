@@ -661,21 +661,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // `STAR_SPLIT_PARENT=0` restores split cells interpolated between
     // neighbouring centres (the parent's state is the default).
     cfg.mesh_split_parent = env.flag("STAR_SPLIT_PARENT", true)?;
-    // `STAR_SPLIT_X=linear` (lab, `#2225`): split cells take MESA's linear
-    // reconstruction of the parent's composition.
+    // `STAR_SPLIT_X=parent` (lab, `#2225`): split cells copy the parent's
+    // composition instead of MESA's linear reconstruction (the default).
     cfg.mesh_split_linear_x =
         env.word("STAR_SPLIT_X", &["parent", "linear"])?.as_deref()
-            == Some("linear");
-    // `STAR_SPLIT_STATE=slopes` (lab, `#2225`): split cells take limited
-    // linear slopes of the parent's specific volume and energy.
+            != Some("parent");
+    // `STAR_SPLIT_STATE=parent` (lab, `#2225`): split cells copy the
+    // parent's specific volume and energy instead of taking limited linear
+    // slopes (the default).
     cfg.mesh_split_slopes = env
         .word("STAR_SPLIT_STATE", &["parent", "slopes"])?
         .as_deref()
-        == Some("slopes");
-    // `STAR_MESH_RATIO=1` (lab, `#2225`): after the plan, split cells
+        != Some("parent");
+    // `STAR_MESH_RATIO=0` (lab, `#2225`): do not split cells after the plan
     // until neighbours differ by at most `mesh_max_allowed_ratio`, as MESA's
-    // `smooth_new_points` does.
-    cfg.mesh_ratio_splits = env.flag("STAR_MESH_RATIO", false)?;
+    // `smooth_new_points` does (the default).
+    cfg.mesh_ratio_splits = env.flag("STAR_MESH_RATIO", true)?;
     let ops = env.word("STAR_MESH_OPS", &["split", "merge", "both"])?;
     cfg.mesh_ops = (
         ops.as_deref() != Some("merge"),
