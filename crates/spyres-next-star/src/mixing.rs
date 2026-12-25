@@ -79,6 +79,18 @@ pub fn face_profile<P: MathPolicy>(
     out
 }
 
+/// Lab diagnostic (`#2222`): per face `[grad_rad, grad_t, d_mix, a]` of
+/// the last call (entry 0, the surface, unused).
+/// Two logs are equal when they share the same table.
+#[derive(Debug, Clone, Default)]
+pub struct FaceLog(pub Arc<Mutex<Vec<[f64; 4]>>>);
+
+impl PartialEq for FaceLog {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
 /// The convective-mixing transport component.
 #[derive(Debug, Clone)]
 pub struct ConvectiveMixing {
@@ -102,6 +114,8 @@ pub struct ConvectiveMixing {
     pub keep_first_pass_d: bool,
     /// `(age, dt, a)` of the last first pass.
     first_pass: Option<(f64, f64, Vec<f64>)>,
+    /// Lab diagnostic: the face table of the last call.
+    pub face_log: Option<FaceLog>,
 }
 
 /// MESA's `remove_mixing_singletons` on the face coefficients `a` (length
@@ -149,6 +163,7 @@ impl ConvectiveMixing {
             mixed_faces: None,
             keep_first_pass_d: false,
             first_pass: None,
+            face_log: None,
         }
     }
 
@@ -166,6 +181,7 @@ impl ConvectiveMixing {
             mixed_faces: None,
             keep_first_pass_d: false,
             first_pass: None,
+            face_log: None,
         }
     }
 }
@@ -266,6 +282,14 @@ impl<P: MathPolicy> Transport<P> for ConvectiveMixing {
                     a.clone_from(a0);
                 }
                 _ => self.first_pass = Some((state.age, dt, a.clone())),
+            }
+        }
+        if let Some(f) = &self.face_log {
+            if let Ok(mut v) = f.0.lock() {
+                v.clear();
+                v.extend(prof.iter().zip(&a).map(|((_, o), ak)| {
+                    [o.grad_rad.val(), o.grad_t.val(), o.d_mix.val(), *ak]
+                }));
             }
         }
         if let Some(f) = &self.mixed_faces {

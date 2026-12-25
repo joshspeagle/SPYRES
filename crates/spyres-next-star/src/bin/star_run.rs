@@ -194,8 +194,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     cfg.keep_first_pass_d = flag("STAR_KEEP_D");
+    // `STAR_SPLIT_PARENT=0` restores split cells interpolated between
+    // neighbouring centres (the parent's state is the default).
+    cfg.mesh_split_parent =
+        std::env::var("STAR_SPLIT_PARENT").map_or(true, |v| v != "0");
+    cfg.mesh_split_linear_x = flag("STAR_SPLIT_LINX");
     let ops = std::env::var("STAR_MESH_OPS").unwrap_or_default();
     cfg.mesh_ops = (ops != "merge", ops != "split");
+    let face_log: Option<spyres_next_star::mixing::FaceLog> =
+        flag("STAR_FACE_LOG").then(spyres_next_star::mixing::FaceLog::default);
+    cfg.face_log.clone_from(&face_log);
     let mut start = load_start(dir, 1)?;
     // `STAR_REFINE=N` (lab): split every starting cell into N cells.
     if let Some(n) = std::env::var("STAR_REFINE")
@@ -203,6 +211,52 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .and_then(|v| v.parse::<usize>().ok())
     {
         start = spyres_next_star::refine::refine(&start, n)?;
+    }
+    // `STAR_SHIFT=f` (lab, `#2222`): move every face whose mass from the
+    // centre lies in (0.03, 0.3) Msun inward by `f` of the cell below it,
+    // keeping the cell count, then remap the start state conservatively.
+    if let Some(f) = std::env::var("STAR_SHIFT")
+        .ok()
+        .and_then(|v| v.parse::<f64>().ok())
+    {
+        let micro = spyres_next_star::run::Micro::new(&cfg)?;
+        let mut mesh = spyres_next_star::remesh::StarMesh::new(
+            spyres_next_star::wind_mesh::WindMesh::new(false),
+            &micro.eos,
+            std::sync::Arc::clone(&micro.net),
+            true,
+        );
+        let nz = start.n_zones();
+        let total: f64 = start.dm.iter().sum();
+        // Faces from the surface: face k is the outer face of cell k.
+        let mut q = vec![0.0; nz + 1];
+        for k in 0..nz {
+            q[k + 1] = q[k] + start.dm[k];
+        }
+        let msun = 1.988_409_870_698_051e33;
+        let mut moved = vec![false; nz + 1];
+        for k in 1..nz {
+            let m_centre = (total - q[k]) / msun;
+            if m_centre > 0.03 && m_centre < 0.3 && f != 0.0 {
+                q[k] += f * start.dm[k];
+                moved[k] = true;
+            }
+        }
+        // Cells with neither face moved keep their mass bit for bit.
+        let new_dm: Vec<f64> = (0..nz)
+            .map(|k| {
+                if moved[k] || moved[k + 1] {
+                    q[k + 1] - q[k]
+                } else {
+                    start.dm[k]
+                }
+            })
+            .collect();
+        eprintln!(
+            "shift: {} faces moved by {f} of the cell below",
+            moved.iter().filter(|m| **m).count()
+        );
+        start = mesh.remap_to_masses(&start, &new_dm)?;
     }
     start.dt = cfg.schedule.first().copied().unwrap_or(dts[0]);
     std::fs::create_dir_all(out.join("LOGS"))?;
@@ -217,7 +271,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let write_profile =
         |s: &spyres_next_engine::state::State| -> std::io::Result<()> {
             let m = spyres_next_star::physics::face_masses(&s.dm);
-            let mut t = String::from("k\tm_face_g\tdm_g\tln_r\tlum\tln_t\tln_rho\th1\the4\tx[0..n]\n");
+            let faces = face_log
+                .as_ref()
+                .and_then(|f| f.0.lock().ok().map(|v| v.clone()))
+                .filter(|v| v.len() == s.n_zones());
+            let mut t = String::from(
+                "k\tm_face_g\tdm_g\tln_r\tlum\tln_t\tln_rho\th1\the4\tx[0..n]",
+            );
+            if face_log.is_some() {
+                t.push_str("\tface: grad_rad grad_t d_mix a (start of step, nan if mesh changed)");
+            }
+            t.push('\n');
             for k in 0..s.n_zones() {
                 let _ = writeln!(
                 t,
@@ -228,6 +292,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 t.pop();
                 for i in 0..s.x.n_species() {
                     let _ = write!(t, "\t{:.17e}", s.x.get(i, k));
+                }
+                if face_log.is_some() {
+                    let f = faces.as_ref().map_or([f64::NAN; 4], |v| v[k]);
+                    for x in f {
+                        let _ = write!(t, "\t{x:.6e}");
+                    }
                 }
                 t.push('\n');
             }

@@ -72,6 +72,7 @@ const PLAN_CHUNK: u32 = 1 << 20;
 
 /// Controls of [`StarMesh`], with MESA's names where they have one.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct MeshControls {
     /// Largest change of the mesh function per cell (`mesh_delta_coeff`).
     pub delta_coeff: f64,
@@ -90,6 +91,23 @@ pub struct MeshControls {
     pub allow_split: bool,
     /// Lab probe: merges allowed.
     pub allow_merge: bool,
+    /// Split cells take the parent's density and temperature (default,
+    /// lab choice, `#2222`); the group energy solve then sets `ln T`.
+    /// This differs from MESA, whose `mesh_adjust.f90:do_lnR_and_lnd`
+    /// interpolates the enclosed volume in mass with a monotone cubic
+    /// (`interp_pm`), so a child next to a composition step takes up part
+    /// of the neighbour's density, and whose `do1_lnT` then solves `T` for
+    /// the averaged energy. The reason: interpolating `ln rho` and `ln T`
+    /// between neighbouring centres (the switch off) blends the H-poor
+    /// density into an H-rich child at the step, lowers its opacity, makes
+    /// the face at the step radiative at the start of the next step, and
+    /// pinned a growing convective core's edge in a 1.5 Msun main-sequence
+    /// run.
+    pub split_parent_state: bool,
+    /// Lab probe (`#2222`): split cells take MESA's limited linear
+    /// composition profile within the parent (`mesh_adjust.f90:255-283`,
+    /// `get1_lpp`), conserving each species, instead of copies.
+    pub split_linear_x: bool,
     /// Merge two cells that are both below this multiple of their targets.
     pub merge_below: f64,
     /// Largest difference of any mass fraction between cells that merge.
@@ -137,6 +155,8 @@ impl Default for MeshControls {
             max_subcells: 2,
             allow_split: true,
             allow_merge: true,
+            split_parent_state: true,
+            split_linear_x: false,
             merge_below: 0.5,
             max_dx_merge: 0.01,
             protect_outer: 20,
@@ -731,6 +751,14 @@ impl StarMesh {
                     };
                     #[allow(clippy::cast_precision_loss)]
                     let sub = from.dm[k] / n as f64;
+                    let (c0, c1) = if self.controls.split_linear_x {
+                        lpp_linear(from, k)
+                    } else {
+                        (
+                            (0..ns).map(|s| from.x.get(s, k)).collect(),
+                            vec![0.0; ns],
+                        )
+                    };
                     for j in 0..n {
                         #[allow(clippy::cast_precision_loss)]
                         let f = j as f64 / n as f64;
@@ -744,10 +772,20 @@ impl StarMesh {
                             Exact::ln(r3) / 3.0
                         });
                         out.lum.push(l_out + f * (l_in - l_out));
-                        out.ln_rho.push(centre(&from.ln_rho, m));
-                        out.ln_t.push(centre(&from.ln_t, m));
+                        if self.controls.split_parent_state {
+                            out.ln_rho.push(from.ln_rho[k]);
+                            out.ln_t.push(from.ln_t[k]);
+                        } else {
+                            out.ln_rho.push(centre(&from.ln_rho, m));
+                            out.ln_t.push(centre(&from.ln_t, m));
+                        }
                         for s in 0..ns {
-                            out.x.set(s, first + j, from.x.get(s, k));
+                            let x = if self.controls.split_linear_x {
+                                c0[s] + c1[s] * (m - mc[k])
+                            } else {
+                                from.x.get(s, k)
+                            };
+                            out.x.set(s, first + j, x);
                         }
                     }
                     groups.push((first, n, from.dm[k] * self.old_e[k]));
@@ -787,6 +825,137 @@ impl StarMesh {
             return Err(err("plan and operations disagree".into()));
         }
         Ok((out, groups))
+    }
+
+    /// Lab (`#2222`), for the shifted-face test: `from` remapped onto
+    /// cells of masses `new_dm` (surface first, same
+    /// total): composition mass-weighted over the overlapped material,
+    /// density from the overlapped volume, `r^3` and `L` linear in mass
+    /// within each old cell, and `ln T` solved per new cell so that its
+    /// internal energy equals that of the material it holds. Cells whose
+    /// faces coincide with old faces are copied bit for bit.
+    ///
+    /// # Errors
+    /// On an EOS failure, a total mass mismatch, or no convergence.
+    #[allow(clippy::too_many_lines)]
+    pub fn remap_to_masses(
+        &mut self,
+        from: &State,
+        new_dm: &[f64],
+    ) -> Result<State, EngineError> {
+        let nz = from.n_zones();
+        let ns = from.x.n_species();
+        let nn = new_dm.len();
+        let total: f64 = from.dm.iter().sum();
+        let total_new: f64 = new_dm.iter().sum();
+        if ((total - total_new) / total).abs() > 1e-14 {
+            return Err(err("new cell masses do not add up".into()));
+        }
+        // Old specific energies.
+        let mut b = ThermoBatch::default();
+        fill_thermo_batch(from, &mut b);
+        let e_old = self
+            .eos_batch(BatchKey::new(from.model_number, PLAN_CHUNK + 100), &b)?
+            .e
+            .val;
+        // Old faces measured from the surface (outer face of cell k).
+        let mut fo = vec![0.0; nz + 1];
+        for k in 0..nz {
+            fo[k + 1] = fo[k] + from.dm[k];
+        }
+        let r_at = |k: usize, q: f64| -> f64 {
+            // r^3 linear in mass across old cell k, q in [0, 1] from its
+            // outer face.
+            let ro = Exact::exp(from.ln_r[k]);
+            let ri = if k + 1 < nz {
+                Exact::exp(from.ln_r[k + 1])
+            } else {
+                from.inner.r
+            };
+            let (a, c) = (ro * ro * ro, ri * ri * ri);
+            a + q * (c - a)
+        };
+        let l_at = |k: usize, q: f64| -> f64 {
+            let li = if k + 1 < nz {
+                from.lum[k + 1]
+            } else {
+                from.inner.l
+            };
+            from.lum[k] + q * (li - from.lum[k])
+        };
+        let mut out = from.clone();
+        out.dm = new_dm.to_vec();
+        out.ln_rho = vec![0.0; nn];
+        out.ln_t = vec![0.0; nn];
+        out.ln_r = vec![0.0; nn];
+        out.lum = vec![0.0; nn];
+        out.x = SpeciesMajor::zeros(ns, nn);
+        let mut groups: Groups = Vec::new();
+        let (mut top, mut j) = (0.0, 0usize);
+        for k in 0..nn {
+            let mut bot = if k + 1 == nn { fo[nz] } else { top + new_dm[k] };
+            // A new face within round-off of an old face is that face, so
+            // unmoved cells below moved ones are still copied bit for bit.
+            let near = fo.partition_point(|&x| x < bot).min(nz);
+            for c in [near.saturating_sub(1), near] {
+                if (fo[c] - bot).abs() <= 1e-12 * new_dm[k] {
+                    bot = fo[c];
+                }
+            }
+            while j + 1 < nz && fo[j + 1] <= top {
+                j += 1;
+            }
+            // Outer face of the new cell.
+            #[allow(clippy::float_cmp)]
+            if fo[j] == top {
+                out.ln_r[k] = from.ln_r[j];
+                out.lum[k] = from.lum[j];
+            } else {
+                let q = (top - fo[j]) / from.dm[j];
+                out.ln_r[k] = Exact::ln(r_at(j, q)) / 3.0;
+                out.lum[k] = l_at(j, q);
+            }
+            // Overlaps.
+            let (mut vol, mut e, mut lt) = (0.0, 0.0, 0.0);
+            let mut xs = vec![0.0; ns];
+            let mut i = j;
+            let mut exact = None;
+            while i < nz && fo[i] < bot {
+                let lo = fo[i].max(top);
+                let hi = fo[i + 1].min(bot);
+                let w = hi - lo;
+                #[allow(clippy::float_cmp)]
+                if lo == fo[i] && hi == fo[i + 1] && lo == top && hi == bot {
+                    exact = Some(i);
+                }
+                vol += w / Exact::exp(from.ln_rho[i]);
+                e += w * e_old[i];
+                lt += w * from.ln_t[i];
+                for (s, x) in xs.iter_mut().enumerate() {
+                    *x += w * from.x.get(s, i);
+                }
+                i += 1;
+            }
+            if let Some(i) = exact {
+                out.dm[k] = from.dm[i];
+                out.ln_rho[k] = from.ln_rho[i];
+                out.ln_t[k] = from.ln_t[i];
+                for s in 0..ns {
+                    out.x.set(s, k, from.x.get(s, i));
+                }
+            } else {
+                let m = bot - top;
+                out.ln_rho[k] = Exact::ln(m / vol);
+                out.ln_t[k] = lt / m;
+                for (s, x) in xs.iter().enumerate() {
+                    out.x.set(s, k, x / m);
+                }
+                groups.push((k, 1, e));
+            }
+            top = bot;
+        }
+        self.solve_energy(&mut out, &groups)?;
+        Ok(out)
     }
 
     /// Shifts `ln T` of each group's cells by a common amount so that the
@@ -862,4 +1031,56 @@ impl StarMesh {
             "energy solve did not converge in {left} groups"
         )))
     }
+}
+
+/// MESA's limited linear profile of each mass fraction within cell `k`
+/// (`mesh_adjust.f90:255-283` with `get1_lpp`, linear case): returns the
+/// centre values (normalised to sum to one) and the slopes per gram,
+/// positive outward. Each slope is the mean of the two one-sided slopes
+/// when they agree in sign (zero otherwise), the smaller one when the
+/// mean overshoots a neighbour at a face. The slope of the species with the
+/// largest (smallest, if the sum is not positive) slope is then set so
+/// the slopes sum to zero, and all slopes are dropped if any face value
+/// would leave `[0, 1]`. Surface and centre cells are constant.
+fn lpp_linear(from: &State, k: usize) -> (Vec<f64>, Vec<f64>) {
+    let nz = from.n_zones();
+    let ns = from.x.n_species();
+    let sumx: f64 = (0..ns).map(|s| from.x.get(s, k)).sum();
+    let c0: Vec<f64> = (0..ns).map(|s| from.x.get(s, k) / sumx).collect();
+    let mut c1 = vec![0.0; ns];
+    if k == 0 || k + 1 >= nz {
+        return (c0, c1);
+    }
+    let (dm, dmo, dmi) = (from.dm[k], from.dm[k - 1], from.dm[k + 1]);
+    for (s, c) in c1.iter_mut().enumerate() {
+        let (vo, v, vi) =
+            (from.x.get(s, k - 1), from.x.get(s, k), from.x.get(s, k + 1));
+        let sm1 = (vo - v) / ((dmo + dm) / 2.0);
+        let s00 = (v - vi) / ((dm + dmi) / 2.0);
+        if sm1 * s00 <= 0.0 {
+            continue;
+        }
+        let mut slope = (sm1 + s00) / 2.0;
+        let (b1, b2) = (v + slope * dm / 2.0, v - slope * dm / 2.0);
+        if (vo - b1) * (b1 - v) < 0.0 || (v - b2) * (b2 - vi) < 0.0 {
+            slope = if sm1.abs() <= s00.abs() { sm1 } else { s00 };
+        }
+        *c = slope;
+    }
+    let total: f64 = c1.iter().sum();
+    let pick = if total > 0.0 {
+        (0..ns).fold(0, |b, s| if c1[s] > c1[b] { s } else { b })
+    } else {
+        (0..ns).fold(0, |b, s| if c1[s] < c1[b] { s } else { b })
+    };
+    c1[pick] = 0.0;
+    c1[pick] = -c1.iter().sum::<f64>();
+    for s in 0..ns {
+        let dx = c1[s].abs() * dm / 2.0;
+        if c0[s] + dx > 1.0 || c0[s] - dx < 0.0 {
+            c1.fill(0.0);
+            break;
+        }
+    }
+    (c0, c1)
 }

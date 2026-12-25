@@ -138,11 +138,19 @@ pub struct StarConfig {
     pub mesh_mesa_merge_only: bool,
     /// Lab probe: (splits allowed, merges allowed) in the remesher.
     pub mesh_ops: (bool, bool),
+    /// Split cells take the parent's density and temperature (default; a
+    /// lab choice that differs from MESA, see
+    /// [`crate::remesh::MeshControls::split_parent_state`]).
+    pub mesh_split_parent: bool,
+    /// Lab probe: split cells take MESA's limited linear composition.
+    pub mesh_split_linear_x: bool,
     /// Lab probe: transport and structure passes per try with `corrector`
     /// (2 = one corrector pass).
     pub passes: usize,
     /// Lab probe: later passes keep the first pass's mixing coefficients.
     pub keep_first_pass_d: bool,
+    /// Lab diagnostic (`#2222`): the mixing operator's last face table.
+    pub face_log: Option<crate::mixing::FaceLog>,
     /// Lab: record each step's energy budget ([`StarStructure::record_budget`]).
     pub record_budget: bool,
     /// Splitting error target (mass fraction, relative above the burn
@@ -228,8 +236,11 @@ impl StarConfig {
             remesh_once: false,
             mesh_mesa_merge_only: false,
             mesh_ops: (true, true),
+            mesh_split_parent: true,
+            mesh_split_linear_x: false,
             passes: 2,
             keep_first_pass_d: false,
+            face_log: None,
             record_budget: false,
             split_target: 1e-3,
             cool_wind_full_on_t: 8.0e3,
@@ -324,6 +335,8 @@ impl StarConfig {
         mesh.mesa_merge_rules = self.mesh_mesa_merge;
         mesh.once = self.remesh_once;
         (mesh.controls.allow_split, mesh.controls.allow_merge) = self.mesh_ops;
+        mesh.controls.split_parent_state = self.mesh_split_parent;
+        mesh.controls.split_linear_x = self.mesh_split_linear_x;
         mesh.mesa_floor = !self.mesh_mesa_merge_only;
         let mut composer = Composer::new(Arc::clone(&net), self.x_floor);
         composer.lte = self.burn_lte;
@@ -400,6 +413,7 @@ impl StarConfig {
                 t.remove_singletons = self.remove_singletons;
                 t.keep_first_pass_d = self.keep_first_pass_d;
                 t.mixed_faces = faces;
+                t.face_log.clone_from(&self.face_log);
                 t
             },
         }

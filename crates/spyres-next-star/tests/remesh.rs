@@ -16,10 +16,11 @@ use spyres_next_engine::mesh::Mesh;
 use spyres_next_engine::micro::{BatchKey, EosOut, Provider};
 use spyres_next_engine::state::{LayoutBuilder, State, StructVar, VarClass};
 use spyres_next_micro::OracleEos;
-use spyres_next_num::{CostCounters, Exact};
+use spyres_next_num::{CostCounters, Exact, MathPolicy};
 use spyres_next_star::physics::thermo_batch;
 use spyres_next_star::remesh::StarMesh;
 use spyres_next_star::run::Micro;
+use spyres_next_star::species::{H1, HE4};
 use spyres_next_star::wind_mesh::WindMesh;
 use spyres_next_star::StarConfig;
 use spyres_next_toy::model::zams_model;
@@ -163,4 +164,107 @@ fn a_disabled_mesh_plans_nothing() {
         false,
     );
     assert!(remesh(&mut mesh, &start, 0.2).is_none());
+}
+
+/// The toy model with a hydrogen-poor core inside `m_step` (g): the inner
+/// cells move 0.1 of hydrogen into helium-4, and their density rises with
+/// the mean molecular weight so that pressure and temperature stay
+/// continuous across the step. Returns the state and the first inner cell.
+fn with_composition_step(start: &State, m_step: f64) -> (State, usize) {
+    let mut s = start.clone();
+    let m_face = spyres_next_star::physics::face_masses(&s.dm);
+    let k0 = (0..s.n_zones())
+        .find(|&k| m_face[k] <= m_step)
+        .expect("a cell inside the step");
+    let mu = |x: f64, y: f64| 1.0 / (2.0 * x + 0.75 * y + 0.5 * (1.0 - x - y));
+    for k in k0..s.n_zones() {
+        let (x, y) = (s.x.get(H1, k), s.x.get(HE4, k));
+        s.x.set(H1, k, x - 0.1);
+        s.x.set(HE4, k, y + 0.1);
+        s.ln_rho[k] += Exact::ln(mu(x - 0.1, y + 0.1) / mu(x, y));
+    }
+    (s, k0)
+}
+
+/// Children of old cell `k` in `new`: the new cells whose centres lie in
+/// it and are smaller than it.
+fn children(old: &State, new: &State, k: usize) -> Vec<usize> {
+    let (mo, mn) = (
+        spyres_next_star::physics::face_masses(&old.dm),
+        spyres_next_star::physics::face_masses(&new.dm),
+    );
+    (0..new.n_zones())
+        .filter(|&j| {
+            let c = mn[j] - 0.5 * new.dm[j];
+            c < mo[k] && c > mo[k] - old.dm[k] && new.dm[j] < old.dm[k]
+        })
+        .collect()
+}
+
+/// Children next to the step whose density leaves the range of the old
+/// densities of the same composition among the parent and its two
+/// neighbours, as `(child, ln rho, lo, hi)`.
+fn blended_children(
+    old: &State,
+    new: &State,
+    k0: usize,
+) -> Vec<(usize, f64, f64, f64)> {
+    let mut bad = Vec::new();
+    for k in [k0 - 1, k0] {
+        let same: Vec<f64> = [k - 1, k, k + 1]
+            .into_iter()
+            .filter(|&i| (old.x.get(H1, i) > 0.65) == (old.x.get(H1, k) > 0.65))
+            .map(|i| old.ln_rho[i])
+            .collect();
+        let lo = same.iter().copied().fold(f64::INFINITY, f64::min);
+        let hi = same.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        for j in children(old, new, k) {
+            let r = new.ln_rho[j];
+            if r < lo - 1e-12 || r > hi + 1e-12 {
+                bad.push((j, r, lo, hi));
+            }
+        }
+    }
+    bad
+}
+
+#[test]
+fn split_cells_at_a_composition_step_keep_a_density_of_their_own_composition() {
+    let cfg = StarConfig::new("basic.net", 0.02, 1.89);
+    let micro = Micro::new(&cfg).expect("microphysics");
+    let toy = ToyConfig::baseline(1.5).with_resolution(2.0, 1.0);
+    let start = zams_model::<Exact>(&toy).expect("toy model").state;
+    let (stepped, k0) =
+        with_composition_step(&start, 0.13 * 1.988_409_870_698_051e33);
+    assert!(stepped.x.get(H1, k0 - 1) > 0.65 && stepped.x.get(H1, k0) < 0.65);
+    let mut mesh = StarMesh::new(
+        WindMesh::new(true),
+        &micro.eos,
+        Arc::clone(&micro.net),
+        true,
+    );
+    assert!(
+        mesh.controls.split_parent_state,
+        "the parent's state is the default"
+    );
+    let new = remesh(&mut mesh, &stepped, 1.0).expect("the step splits");
+    let split: usize = [k0 - 1, k0]
+        .iter()
+        .map(|&k| children(&stepped, &new, k).len())
+        .sum();
+    assert!(
+        split >= 2,
+        "both cells at the step split ({split} children)"
+    );
+    let bad = blended_children(&stepped, &new, k0);
+    assert!(bad.is_empty(), "children with a blended density: {bad:?}");
+
+    // The interpolation between neighbouring centres blends across the
+    // step: the bug this test pins.
+    mesh.controls.split_parent_state = false;
+    let blended = remesh(&mut mesh, &stepped, 1.0).expect("the step splits");
+    assert!(
+        !blended_children(&stepped, &blended, k0).is_empty(),
+        "interpolated children should leave their composition's range"
+    );
 }
