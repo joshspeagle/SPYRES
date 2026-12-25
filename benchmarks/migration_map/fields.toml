@@ -24,7 +24,7 @@ status = "ported"
 transform = "derived:3-donor_i"
 evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
-notes = "1-based accretor star index derived as 3 - BinarySystem::donor_i (rust_only)."
+notes = "1-based accretor star index derived as 3 - BinarySystem::donor_i (rust_only). Index: 1-based star index (1 or 2; 0 if donor_i >= 3; matches MESA)."
 
 [[rows]]
 kind = "field"
@@ -648,7 +648,7 @@ status = "ported"
 transform = "rename:donor_i"
 evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
-notes = "1-based donor star index stored on BinarySystem::donor_i (py_read)."
+notes = "1-based donor star index stored on BinarySystem::donor_i (py_read). Index: 1-based star index (1 or 2; matches MESA)."
 
 [[rows]]
 kind = "field"
@@ -1656,7 +1656,7 @@ status = "ported"
 transform = "identity"
 evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
-notes = "Stored on BinarySystem::point_mass_i (py_read,py_write)."
+notes = "Stored on BinarySystem::point_mass_i (py_read,py_write). Index: 1-based star index (1 or 2); 0 when absent (two stars; matches MESA)."
 
 [[rows]]
 kind = "field"

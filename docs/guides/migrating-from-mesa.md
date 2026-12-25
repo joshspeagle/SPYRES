@@ -381,6 +381,28 @@ The generated `extras_skeleton.rs` targets the static-dispatch user Cargo crate 
 - **Python stub (`extras_skeleton.py`):** Mirrors the same hook names and field access summaries for rapid prototyping and notebook inspection while raising `NotImplementedError` on every unported method until implemented.
 - **Clearing the refusal gate:** Once the stub is implemented and wired, remove `extras.status` or set `extras.status = "active"` in `spyres.toml` before passing the config to a runner.
 
+### 2.3 Index-Valued Field Conventions (`#2246`)
+
+When porting Fortran `s%` or `b%` lookups to `star_get_field` / `binary_get_field` (or `StarFieldView` / `BinaryFieldView`), note that several `star` index-valued fields return **0-based** values where Fortran MESA is **1-based**. `spyres extras skeleton` emits an explicit `WARNING (#2246)` comment next to every reference to a 0-based field in both `extras_skeleton.rs` and `extras_skeleton.py`.
+
+#### 0-based `star` fields (departures from MESA's 1-based indexing)
+
+| Group | Fields | Returned value / absent sentinel | MESA convention |
+| :--- | :--- | :--- | :--- |
+| Always-present solver slots (`Usize`) | `i_lnd`, `i_lnt`, `i_lnr`, `i_lum`, `i_equl`, `i_dv_dt` (alias `i_du_dt`), `i_dlnd_dt`, `i_dlne_dt` | 0-based slot in `VarLayout` | 1-based |
+| Optional solver slots (`Option<usize>`) | `i_alpha_rti`, `i_dalpha_rti_dt`, `i_w` (alias `i_detrb_dt`), `i_dj_rot_dt`, `i_dlnr_dt`, `i_equ_hp`, `i_equ_w_div_wc`, `i_hp`, `i_j_rot`, `i_u`, `i_v`, `i_w_div_wc` | 0-based slot; `None` when disabled | 1-based (`0` when disabled) |
+| Core boundary zones (`Option<usize>`) | `co_core_k`, `fe_core_k`, `he_core_k`, `neutron_rich_core_k`, `one_core_k` | 0-based zone (`kbdy - 1`); `None` when absent | 1-based (`0` when absent) |
+| Mixing / convective boundaries (`I64Vec`) | `conv_bdy_loc`, `mix_bdy_loc` | 0-based cell indices | 1-based |
+| Constant-mass boundary (`Usize`) | `k_const_mass` | 0-based zone; `0` when unset | 1-based (`1` when unset) |
+| Species lookup map (`I64Vec`) | `net_iso` | 0-based species indices keyed by 1-based `chem_id`; `-1` when absent | 1-based (`0` when absent) |
+
+#### 1-based fields (match MESA)
+
+- **`star`:** `chem_id` and `dominant_iso_for_thermohaline` (1-based catalog `chem_id` values), `mixing_region_bottom` and `mixing_region_top` (1-based cell indices), `k_below_const_q` (default `1`), `k_below_just_added` (`1` when none), `k_for_test_CpT_absMdot_div_L` (`1` initially), `photosphere_cell_k` (`None` when uncached), `shock_k` (`0` when no shock), and timestep culprit indices (`dX_nuc_drop_max_j`, `dX_nuc_drop_max_k`, `Tlim_dlgL_nuc_category`, `Tlim_dlgL_nuc_cell`, `Tlim_dt_div_min_dr_div_cs_cell`, `Tlim_dX_cell`, `Tlim_dX_div_X_cell`, `Tlim_dX_div_X_species`, `Tlim_dX_species`, `Tlim_dXnuc_cell`, `Tlim_dXnuc_drop_cell`, `Tlim_dXnuc_drop_species`, `Tlim_dXnuc_species`; `-1`/`0` sentinels preserved).
+- **`binary`:** `d_i` (`1` or `2`), `a_i` (`3 - donor_i`, `0` if `donor_i >= 3`), and `point_mass_i` (`1` or `2`, `0` when both components are stars).
+
+See `benchmarks/migration_map/fields_star.toml` and `benchmarks/migration_map/fields.toml` for the per-field annotations.
+
 ## Walkthrough 3: Stock MESA `26.4.1` Work Templates
 
 All three stock MESA `26.4.1` work directories (`star/work`, `binary/work`, and `astero/work`) convert with `0` unclassified items, `0` extras refusals, and `0` validation errors, and execute end to end through `spyres run --numerics-mode strict` against reference outputs recorded in `benchmarks/fortran_mesa/stock_work_oracles/` (recipe: `benchmarks/fortran_mesa/recipes/stock_work_oracles.toml`, manifest: `mesa_26_4_1_stock_work_manifest.tsv`, saved comparison output: `comparison_summary.json`, path-redacted execution records: `*/run_record.json`).
