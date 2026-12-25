@@ -186,7 +186,7 @@ jobs:
     needs: [plan, build]
     if: needs.plan.outputs.photo_restart_model != ''
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ needs.plan.outputs.job_minutes }}
+    timeout-minutes: ${{ fromJSON(needs.plan.outputs.job_minutes) }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
