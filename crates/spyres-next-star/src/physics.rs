@@ -611,6 +611,12 @@ pub struct StarStructure {
     /// The Ledoux composition term per face, published by the mixing at
     /// the start of each try (`#2225`, P3a); `None` under Schwarzschild.
     pub face_terms: Option<crate::ledoux::FaceTerms>,
+    /// With remeshing, the remesh plan's slot for the last iterate
+    /// ([`crate::remesh::StarMesh::iterate`]): `ln P` and `eps_nuc` per cell,
+    /// written after every network evaluation, so after a step it holds the
+    /// accepted try's last iterate (`#2225`).
+    pub plan_iterate:
+        Option<Arc<std::sync::Mutex<Option<crate::remesh::IterateRaw>>>>,
     /// The composition term held for this try's solve (empty: zero).
     glc: Vec<f64>,
 }
@@ -670,6 +676,7 @@ impl StarStructure {
             lnuc_div_l: None,
             burn_record: None,
             face_terms: None,
+            plan_iterate: None,
             glc: Vec::new(),
         }
     }
@@ -1065,7 +1072,26 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
         work: &mut CostCounters,
     ) -> Result<(), SolveError> {
         let _timer = timers::guard(Slot::Net);
-        self.network_at::<P>(ctx.trial, scratch, work)
+        self.network_at::<P>(ctx.trial, scratch, work)?;
+        if let Some(slot) = &self.plan_iterate {
+            let (d, t) = (ctx.derived, ctx.trial);
+            if let Ok(mut g) = slot.lock() {
+                let v = g.get_or_insert_with(Default::default);
+                v.ln_p.clone_from(&d.eos.ln_p);
+                v.eps_nuc.clone_from(&scratch.net.eps_nuc);
+                v.eps_at.clear();
+                v.eps_at.extend(
+                    t.ln_rho.iter().zip(&t.ln_t).map(|(r, t)| [*r, *t]),
+                );
+                v.ln_p_at.clone_from(&v.eps_at);
+                for (at, kept) in v.ln_p_at.iter_mut().zip(&d.kept_inputs) {
+                    if kept[0].is_finite() && kept[1].is_finite() {
+                        *at = *kept;
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 
     fn residual<E: Extras>(

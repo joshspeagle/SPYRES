@@ -663,6 +663,7 @@ impl StarConfig {
                 s.lnuc_div_l.clone_from(&lnuc_div_l);
                 s.burn_record.clone_from(&composer.burn_record);
                 s.face_terms = ledoux.as_ref().map(|l| l.face_terms.clone());
+                s.plan_iterate = self.remesh.then(|| Arc::clone(&mesh.iterate));
                 s
             },
             eos,

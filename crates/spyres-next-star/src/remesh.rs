@@ -52,7 +52,7 @@ use spyres_next_engine::budget::{ErrorBudget, ErrorSource, EstimatorTerm};
 use spyres_next_engine::error::EngineError;
 use spyres_next_engine::mesh::{MassMap, MassRate, Mesh, MeshPlan};
 use spyres_next_engine::micro::{
-    BatchKey, EosOut, NetOut, Provider, ThermoBatch,
+    BatchKey, EosOut, Field, NetOut, Provider, ThermoBatch,
 };
 use spyres_next_engine::state::{Layout, SpeciesMajor, State};
 use spyres_next_engine::Component;
@@ -281,6 +281,76 @@ pub struct StarMesh {
     /// Cells of the plans' inputs taken from [`StarMesh::plan_inputs`],
     /// and cells evaluated.
     pub plan_cells: (u64, u64),
+    /// `ln P` and `eps_nuc` of the last structure iterate, with their
+    /// partials and the inputs they belong to, written by the structure
+    /// after every network evaluation
+    /// ([`crate::physics::StarStructure::plan_iterate`], `#2225`) and
+    /// taken when a step is accepted ([`StarMesh::held`]).
+    pub iterate: Arc<Mutex<Option<IterateRaw>>>,
+    /// The mesh functions of the accepted state: the last iterate's `ln P`
+    /// and `eps_nuc`, carried to the accepted `ln rho` and `ln T` to first
+    /// order with their own partials (`#2225`). When it fits the state the
+    /// plan takes them, and evaluates the EOS only for the energy of the
+    /// cells it splits or merges; otherwise it evaluates every cell
+    /// ([`StarMesh::plan_inputs`]). Part of the mesh's snapshot, so a
+    /// restored run plans the same.
+    held: Option<IterateValues>,
+}
+
+/// The structure's last iterate as it evaluated it (`#2225`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct IterateRaw {
+    /// `ln P` per cell (P in dyn cm^-2) with its partials in `ln rho` and
+    /// `ln T`, as the structure's microphysics held it.
+    pub ln_p: Field,
+    /// `ln rho` and `ln T` each cell's `ln P` belongs to (a cell kept by
+    /// the microphysics cache holds values of earlier inputs).
+    pub ln_p_at: Vec<[f64; 2]>,
+    /// Nuclear heating per cell (erg g^-1 s^-1) with its partials.
+    pub eps_nuc: Field,
+    /// `ln rho` and `ln T` of the iterate (the network's inputs).
+    pub eps_at: Vec<[f64; 2]>,
+}
+
+/// The mesh functions the plan reads (`#2225`), per cell.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct IterateValues {
+    /// `ln P` (P in dyn cm^-2).
+    pub ln_p: Vec<f64>,
+    /// Nuclear heating (erg g^-1 s^-1).
+    pub eps_nuc: Vec<f64>,
+}
+
+impl IterateRaw {
+    /// The values carried to `state`'s `ln rho` and `ln T` to first order;
+    /// `None` when the cell count differs.
+    fn at(&self, state: &State) -> Option<IterateValues> {
+        let nz = state.n_zones();
+        let fits = |f: &Field, at: &[[f64; 2]]| {
+            f.val.len() == nz
+                && f.d_ln_rho.len() == nz
+                && f.d_ln_t.len() == nz
+                && at.len() == nz
+        };
+        if !fits(&self.ln_p, &self.ln_p_at)
+            || !fits(&self.eps_nuc, &self.eps_at)
+        {
+            return None;
+        }
+        let carry = |f: &Field, at: &[[f64; 2]]| -> Vec<f64> {
+            (0..nz)
+                .map(|k| {
+                    f.val[k]
+                        + f.d_ln_rho[k] * (state.ln_rho[k] - at[k][0])
+                        + f.d_ln_t[k] * (state.ln_t[k] - at[k][1])
+                })
+                .collect()
+        };
+        Some(IterateValues {
+            ln_p: carry(&self.ln_p, &self.ln_p_at),
+            eps_nuc: carry(&self.eps_nuc, &self.eps_at),
+        })
+    }
 }
 
 /// What a remap did (`#2225`): enough, with the old and the remapped
@@ -352,6 +422,8 @@ impl StarMesh {
             merged_ln_t_fault: 0.0,
             plan_e_fault: 0.0,
             plan_cells: (0, 0),
+            iterate: Arc::new(Mutex::new(None)),
+            held: None,
         }
     }
 
@@ -622,6 +694,51 @@ impl Component for StarMesh {
     fn name(&self) -> &'static str {
         NAME
     }
+
+    /// Takes the structure's last iterate, carried to the accepted state,
+    /// as the next plan's mesh functions ([`StarMesh::held`]).
+    fn on_accept(&mut self, accepted: &State) {
+        let raw = self.iterate.lock().ok().and_then(|mut g| g.take());
+        self.held = raw.and_then(|r| r.at(accepted));
+    }
+
+    /// The mesh functions held for the next plan ([`StarMesh::held`]):
+    /// empty when there are none, otherwise the cell count, then `ln P`
+    /// and `eps_nuc` per cell.
+    fn snapshot(&self) -> Vec<f64> {
+        self.held.as_ref().map_or_else(Vec::new, |v| {
+            #[allow(clippy::cast_precision_loss)]
+            let mut out = vec![v.ln_p.len() as f64];
+            out.extend_from_slice(&v.ln_p);
+            out.extend_from_slice(&v.eps_nuc);
+            out
+        })
+    }
+
+    fn restore(&mut self, data: &[f64]) -> Result<(), String> {
+        let values = match data.split_first() {
+            None => None,
+            Some((&n, rest)) => {
+                #[allow(
+                    clippy::cast_possible_truncation,
+                    clippy::cast_sign_loss
+                )]
+                let nz = n as usize;
+                if n.fract() != 0.0 || n < 0.0 || rest.len() != 2 * nz {
+                    return Err(format!(
+                        "iterate snapshot of {} numbers for {n} cells",
+                        data.len()
+                    ));
+                }
+                Some(IterateValues {
+                    ln_p: rest[..nz].to_vec(),
+                    eps_nuc: rest[nz..].to_vec(),
+                })
+            }
+        };
+        self.held = values;
+        Ok(())
+    }
 }
 
 impl<P: MathPolicy> RowContributor<P> for StarMesh {
@@ -637,12 +754,30 @@ impl StarMesh {
         if !self.enabled {
             return Ok(None);
         }
-        let (ln_p, e, eps) = self.plan_micro(state)?;
+        let nz = state.n_zones();
+        let held = self
+            .held
+            .as_ref()
+            .filter(|v| v.ln_p.len() == nz && v.eps_nuc.len() == nz)
+            .map(|v| (v.ln_p.clone(), v.eps_nuc.clone()));
+        let (ln_p, e, eps) = if let Some((ln_p, eps)) = held {
+            // The row's values are not needed: drop them, so that they
+            // cannot be taken for a later state.
+            drop(self.plan_inputs.lock().ok().and_then(|mut g| g.take()));
+            (ln_p, None, eps)
+        } else {
+            let (ln_p, e, eps) = self.plan_micro(state)?;
+            (ln_p, Some(e), eps)
+        };
         let t = self.targets(state, &ln_p, &eps);
         let ops = self.plan_ops(state, &t);
         if ops.iter().all(|o| matches!(o, CellOp::Keep(_))) {
             return Ok(None);
         }
+        let e = match e {
+            Some(e) => e,
+            None => self.replaced_e(state, &ops)?,
+        };
         let mut dm = Vec::with_capacity(ops.len() + 8);
         for op in &ops {
             match *op {
@@ -666,6 +801,51 @@ impl StarMesh {
             }
         }
         Ok(Some(MeshPlan { dm }))
+    }
+
+    /// Specific internal energy (erg g^-1) of the cells of `state` that
+    /// `ops` split or merge, evaluated exactly (the remap's energy target);
+    /// `NaN` in every kept cell, which the remap does not read.
+    fn replaced_e(
+        &mut self,
+        state: &State,
+        ops: &[CellOp],
+    ) -> Result<Vec<f64>, EngineError> {
+        let nz = state.n_zones();
+        let ns = state.x.n_species();
+        let cells: Vec<usize> = ops
+            .iter()
+            .flat_map(|op| match *op {
+                CellOp::Keep(_) => 0..0,
+                CellOp::Split(k, _) => k..k + 1,
+                CellOp::Merge(k, n) => k..k + n,
+            })
+            .collect();
+        let mut e = vec![f64::NAN; nz];
+        self.plan_cells.1 += cells.len() as u64;
+        if cells.is_empty() {
+            return Ok(e);
+        }
+        let mut b = ThermoBatch {
+            ln_rho: cells.iter().map(|&k| state.ln_rho[k]).collect(),
+            ln_t: cells.iter().map(|&k| state.ln_t[k]).collect(),
+            x: SpeciesMajor::zeros(ns, cells.len()),
+            ..ThermoBatch::default()
+        };
+        for (j, &k) in cells.iter().enumerate() {
+            for s in 0..ns {
+                b.x.set(s, j, state.x.get(s, k));
+            }
+            let (a, z) = abar_zbar(&state.x, k);
+            b.abar.push(a);
+            b.zbar.push(z);
+        }
+        let eos =
+            self.eos_batch(BatchKey::new(state.model_number, PLAN_CHUNK), &b)?;
+        for (j, &k) in cells.iter().enumerate() {
+            e[k] = eos.e.val[j];
+        }
+        Ok(e)
     }
 
     /// For each new cell of the last plan, the old cell it keeps.

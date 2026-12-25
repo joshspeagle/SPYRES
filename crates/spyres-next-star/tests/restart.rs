@@ -426,11 +426,13 @@ fn check_restart_with_a_carried_start(cfg: &StarConfig) {
 
 #[test]
 fn restore_continues_bit_identically_with_remeshing() {
-    // The remesher keeps nothing between steps but the wind mesh's state,
-    // so a restored engine must remesh exactly as the original did. At
-    // `mesh_delta_coeff = 1` no cell moves in the step after the snapshot
-    // (from the seventh step on the mesh holds); at 0.5 the remesher is
-    // still refining there, so the restore is tested across a remesh.
+    // The remesher keeps the mesh functions of the accepted state (the
+    // structure's last iterate, `#2225`) and the wind mesh's state in its
+    // snapshot, so a restored engine must remesh exactly as the original
+    // did. At `mesh_delta_coeff = 1` no cell moves in the step after the
+    // snapshot (from the seventh step on the mesh holds); at 0.5 the
+    // remesher is still refining there, so the restore is tested across a
+    // remesh.
     let mut cfg = default_config();
     cfg.remesh = true;
     cfg.mesh_delta_coeff = 0.5;
@@ -457,6 +459,62 @@ fn restore_continues_bit_identically_with_remeshing_and_the_response_corrector()
     );
 }
 
+/// The remesher's part of a snapshot.
+fn mesh_part(snap: &spyres_next_engine::engine::EngineSnapshot) -> Vec<u64> {
+    snap.components
+        .iter()
+        .find(|c| c.0 == "star-remesh")
+        .expect("the remesher's snapshot")
+        .1
+        .iter()
+        .map(|v| v.to_bits())
+        .collect()
+}
+
+#[test]
+fn a_remesh_right_after_a_restore_plans_as_the_original_did() {
+    // The first step after the restore remeshes, and its plan reads the
+    // mesh functions held in the snapshot: they come back bit for bit, and
+    // the remapped start, its microphysics and the step are the
+    // original's.
+    let mut cfg = default_config();
+    cfg.remesh = true;
+    let start = start_state();
+    let micro = Micro::new(&cfg).expect("microphysics");
+    let mut a = engine(&cfg, &micro, start);
+    // A snapshot before every step, kept from the first step (after the
+    // third) that remeshes.
+    let mut found = None;
+    for n in 0..40 {
+        let snap = a.snapshot();
+        let st = step(&mut a);
+        if n >= 3 && a.remeshed_start().is_some() {
+            found = Some((snap, st));
+            break;
+        }
+    }
+    let (snap, step_a) = found.expect("no remesh in 40 steps");
+    assert!(
+        !mesh_part(&snap).is_empty(),
+        "no mesh functions in the snapshot: the plan would evaluate"
+    );
+    let (sa, da) = a.remeshed_start().expect("remeshed");
+    let (sa, da) = (sa.clone(), held(da));
+    let mut b = engine(&cfg, &micro, start);
+    b.restore(&snap).expect("restore");
+    assert_eq!(
+        mesh_part(&b.snapshot()),
+        mesh_part(&snap),
+        "restored mesh functions differ"
+    );
+    let step_b = step(&mut b);
+    let (sb, db) = b.remeshed_start().expect("the restored step remeshes");
+    assert_eq!(diff(&sa, sb), "", "remapped starts differ");
+    assert_eq!(held(db), da, "microphysics after the remesh differ");
+    assert_eq!(step_b, step_a, "steps differ");
+    assert_eq!(diff(a.state(), b.state()), "", "restored run differs");
+}
+
 #[test]
 fn restore_continues_bit_identically_with_remeshing_and_the_old_start_energy() {
     let mut cfg = default_config();
@@ -481,8 +539,7 @@ fn mesa_limits_config(clamps: bool) -> StarConfig {
 }
 
 #[test]
-fn restore_continues_bit_identically_with_mesa_limits_at_the_default_clamps()
-{
+fn restore_continues_bit_identically_with_mesa_limits_at_the_default_clamps() {
     check_restart(&mesa_limits_config(true));
 }
 
