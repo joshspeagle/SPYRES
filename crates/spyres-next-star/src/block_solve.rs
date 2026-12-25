@@ -13,14 +13,15 @@
 //! d_{k+1})`.
 //!
 //! **Kernels.** [`Kernel::Inverse`] forms `D'^{-1}_k` explicitly, with the
-//! operations of `compose.rs` in the same order (the same bits). [`Kernel::Lu`]
-//! keeps the LU factors and solves with them: about 2.7 N^3 flops per zone
-//! instead of 4.7 N^3, measured 30 to 40% faster from 22 species on, and
-//! equal at 8.
+//! operations of `compose.rs` in the same order (the same bits), and is
+//! kept as the bit reference. [`Kernel::Lu`] keeps the LU factors (about
+//! 2.7 N^3 flops per zone instead of 4.7 N^3), eliminates each segment
+//! from both ends toward a meeting zone, and can treat quiet zones (no
+//! measurable burning) as the identity; see `two_ended.rs`.
 //!
 //! **Sizes.** Every kernel is written once over a [`Dim`]: [`Fixed<N>`]
 //! makes the size a constant, so the compiler unrolls and drops bounds
-//! checks, and [`Dyn`] is the run-time fallback. [`solve`] picks
+//! checks, and [`Dyn`] is the run-time fallback. [`solve_with`] picks
 //! `Fixed<8>`, `Fixed<18>`, `Fixed<21>` or `Fixed<22>` from the species
 //! count and `Dyn` for any other. The two give the same bits.
 //!
@@ -38,14 +39,13 @@
 //!   so the result is the same for every thread count.
 //! - With [`Kernel::Inverse`] the back substitution stays serial and reads
 //!   `d_{k+1}` across unmixed faces too, as `compose.rs` does, to keep its
-//!   bits. With [`Kernel::Lu`] it runs per segment inside the same parallel
-//!   task: below an unmixed face `up_k == 0` and `d_k = D'^{-1}_k r'_k`, so
-//!   nothing is added and cancelled. The serial back substitution was the
-//!   part that kept 4 threads from scaling.
+//!   bits. With [`Kernel::Lu`] it runs per half segment in parallel, from
+//!   the meeting zone outward; across an unmixed face nothing is added and
+//!   cancelled.
 //!
 //! **Failures.** Each pack reports its own singular block or non-finite
-//! entry; the error names the lowest failing zone, so it does not depend
-//! on the scheduling either.
+//! entry with its zone; the first failing pack in zone order is reported,
+//! so the error does not depend on the scheduling either.
 //!
 //! Adapted from a segment solve in the lab scratch (8-species form, four
 //! tests), generalised to any N with the LU kernel added.
@@ -53,6 +53,8 @@
 use std::sync::Arc;
 
 use spyres_next_micro::pool::{map_chunks, Pool};
+
+mod two_ended;
 
 /// Zones per parallel pack of segments (a pack holds whole segments).
 const PACK_ZONES: usize = 64;
@@ -230,22 +232,19 @@ fn lu_solve<D: Dim>(d: D, lu: &[f64], piv: &[usize], b: &mut [f64]) {
     }
 }
 
-/// Forward results of one pack, flat per zone: `S_k` (`n^2`), the factor
-/// (`n^2`: `D'^{-1}_k` or the LU of `D'_k`), pivots (`n`, LU only) and
-/// `r'_k` (`n`).
+/// Forward results of one pack, flat per zone: `S_k` (`n^2`),
+/// `D'^{-1}_k` (`n^2`) and `r'_k` (`n`).
 struct PackOut {
     first: usize,
     s: Vec<f64>,
     f: Vec<f64>,
-    piv: Vec<usize>,
     r: Vec<f64>,
 }
 
-/// Forward sweep over zones `first..end` (whole segments).
-#[allow(clippy::too_many_lines)]
+/// Forward sweep of [`Kernel::Inverse`] over zones `first..end` (whole
+/// segments), the operations of `compose.rs`.
 fn forward<D: Dim>(
     d: D,
-    kernel: Kernel,
     sys: &BlockSystem,
     (first, end): (usize, usize),
 ) -> Result<PackOut, BlockFailure> {
@@ -256,7 +255,6 @@ fn forward<D: Dim>(
         first,
         s: vec![0.0; len * nn],
         f: vec![0.0; len * nn],
-        piv: vec![0; if kernel == Kernel::Lu { len * n } else { 0 }],
         r: vec![0.0; len * n],
     };
     let mut piv = vec![0_usize; n];
@@ -276,45 +274,25 @@ fn forward<D: Dim>(
             let sp = &s_done[(q - 1) * nn..];
             let rp = &r_done[(q - 1) * n..];
             let fp = &out.f[(q - 1) * nn..q * nn];
-            match kernel {
-                Kernel::Inverse => {
-                    // compose.rs: v = sum_l p[l n + i] sp[j n + l], then
-                    // cur += lo v; add[i] += p[j n + i] r[j] (j outer).
-                    for j in 0..n {
-                        for i in 0..n {
-                            let mut v = 0.0;
-                            for l in 0..n {
-                                v += fp[l * n + i] * sp[j * n + l];
-                            }
-                            sk[j * n + i] += lo[k] * v;
-                        }
+            // compose.rs: v = sum_l p[l n + i] sp[j n + l], then
+            // cur += lo v; add[i] += p[j n + i] r[j] (j outer).
+            for j in 0..n {
+                for i in 0..n {
+                    let mut v = 0.0;
+                    for l in 0..n {
+                        v += fp[l * n + i] * sp[j * n + l];
                     }
-                    add.fill(0.0);
-                    for j in 0..n {
-                        for i in 0..n {
-                            add[i] += fp[j * n + i] * rp[j];
-                        }
-                    }
-                    for i in 0..n {
-                        rk[i] += lo[k] * add[i];
-                    }
+                    sk[j * n + i] += lo[k] * v;
                 }
-                Kernel::Lu => {
-                    let pp = &out.piv[(q - 1) * n..q * n];
-                    for j in 0..n {
-                        e.copy_from_slice(&sp[j * n..(j + 1) * n]);
-                        lu_solve(d, fp, pp, &mut e);
-                        let col = &mut sk[j * n..(j + 1) * n];
-                        for i in 0..n {
-                            col[i] += lo[k] * e[i];
-                        }
-                    }
-                    e.copy_from_slice(&rp[..n]);
-                    lu_solve(d, fp, pp, &mut e);
-                    for i in 0..n {
-                        rk[i] += lo[k] * e[i];
-                    }
+            }
+            add.fill(0.0);
+            for j in 0..n {
+                for i in 0..n {
+                    add[i] += fp[j * n + i] * rp[j];
                 }
+            }
+            for i in 0..n {
+                rk[i] += lo[k] * add[i];
             }
         }
         lu.copy_from_slice(sk);
@@ -324,19 +302,11 @@ fn forward<D: Dim>(
         lu_factor(d, &mut lu, &mut piv)
             .map_err(|()| BlockFailure::Singular(k))?;
         let fk = &mut out.f[q * nn..(q + 1) * nn];
-        match kernel {
-            Kernel::Inverse => {
-                for j in 0..n {
-                    e.fill(0.0);
-                    e[j] = 1.0;
-                    lu_solve(d, &lu, &piv, &mut e);
-                    fk[j * n..(j + 1) * n].copy_from_slice(&e);
-                }
-            }
-            Kernel::Lu => {
-                fk.copy_from_slice(&lu);
-                out.piv[q * n..(q + 1) * n].copy_from_slice(&piv);
-            }
+        for j in 0..n {
+            e.fill(0.0);
+            e[j] = 1.0;
+            lu_solve(d, &lu, &piv, &mut e);
+            fk[j * n..(j + 1) * n].copy_from_slice(&e);
         }
         let bad = fk
             .iter()
@@ -350,8 +320,8 @@ fn forward<D: Dim>(
     Ok(out)
 }
 
-/// Back substitution for [`Kernel::Inverse`] over all zones, serial, reading `d_{k+1}` across
-/// unmixed faces as `compose.rs` does.
+/// Back substitution for [`Kernel::Inverse`] over all zones, serial,
+/// reading `d_{k+1}` across unmixed faces as `compose.rs` does.
 fn backward<D: Dim>(
     d: D,
     outs: &[PackOut],
@@ -391,125 +361,108 @@ fn backward<D: Dim>(
     Ok(x)
 }
 
-/// Back substitution inside one pack for [`Kernel::Lu`], segment by
-/// segment: where the face below zone `k` carries no mixing, `up_k == 0`
-/// and `d_k = D'^{-1}_k r'_k` exactly, so each segment starts from
-/// `d_{k+1} = 0` instead of adding and cancelling it.
-fn backward_local<D: Dim>(
-    d: D,
-    sys: &BlockSystem,
-    o: &PackOut,
-) -> Result<Vec<f64>, BlockFailure> {
-    let n = d.n();
-    let nn = n * n;
-    let len = o.r.len() / n.max(1);
-    let nz = sys.n_zones();
-    let mut x = vec![0.0; len * n];
-    let mut next = vec![0.0; n];
-    let mut rhs = vec![0.0; n];
-    for q in (0..len).rev() {
-        let k = o.first + q;
-        rhs.copy_from_slice(&o.r[q * n..(q + 1) * n]);
-        if k + 1 < nz && coupled(&sys.lo, &sys.up, k + 1) {
-            let sq = &o.s[q * nn..(q + 1) * nn];
-            for j in 0..n {
-                for i in 0..n {
-                    rhs[i] -= sq[j * n + i] * next[j];
-                }
-            }
-            lu_solve(
-                d,
-                &o.f[q * nn..(q + 1) * nn],
-                &o.piv[q * n..(q + 1) * n],
-                &mut rhs,
-            );
-            for i in 0..n {
-                rhs[i] += next[i];
-            }
-        } else {
-            lu_solve(
-                d,
-                &o.f[q * nn..(q + 1) * nn],
-                &o.piv[q * n..(q + 1) * n],
-                &mut rhs,
-            );
-        }
-        if rhs.iter().any(|v| !v.is_finite()) {
-            return Err(BlockFailure::NonFinite(k));
-        }
-        x[q * n..(q + 1) * n].copy_from_slice(&rhs);
-        next.copy_from_slice(&rhs);
-    }
-    Ok(x)
-}
-
-/// One pack: the forward sweep, and for [`Kernel::Lu`] also its local back
-/// substitution (`Some` solution of the pack's zones).
-fn pack<D: Dim>(
-    d: D,
-    kernel: Kernel,
-    sys: &BlockSystem,
-    range: (usize, usize),
-) -> PackResult {
-    let o = forward(d, kernel, sys, range)?;
-    let x = match kernel {
-        Kernel::Inverse => None,
-        Kernel::Lu => Some(backward_local(d, sys, &o)?),
-    };
-    Ok((o, x))
-}
-
-/// What one pack returns: its forward results and, for [`Kernel::Lu`], its
-/// solution.
-type PackResult = Result<(PackOut, Option<Vec<f64>>), BlockFailure>;
-
-fn solve_dim<D: Dim>(
+fn solve_inverse<D: Dim>(
     d: D,
     sys: &Arc<BlockSystem>,
-    kernel: Kernel,
     pool: Option<&Pool>,
 ) -> Result<Vec<f64>, BlockFailure> {
     let nz = sys.n_zones();
     let pk = packs(&sys.lo, &sys.up);
-    let results: Vec<PackResult> = match pool {
+    let results: Vec<Result<PackOut, BlockFailure>> = match pool {
         Some(pool) if pk.len() > 1 => {
             let (pk2, s2) = (Arc::new(pk.clone()), Arc::clone(sys));
-            map_chunks(pool, pk.len(), move |c| pack(d, kernel, &s2, pk2[c]))
+            map_chunks(pool, pk.len(), move |c| forward(d, &s2, pk2[c]))
         }
-        _ => pk.iter().map(|&p| pack(d, kernel, sys, p)).collect(),
+        _ => pk.iter().map(|&p| forward(d, sys, p)).collect(),
     };
-    // First failing pack in zone order (the same for any thread count).
+    // Lowest failing zone first (packs are in zone order).
     let mut outs = Vec::with_capacity(results.len());
     for res in results {
         outs.push(res?);
     }
-    match kernel {
-        Kernel::Lu => {
-            Ok(outs.into_iter().filter_map(|(_, x)| x).flatten().collect())
-        }
-        Kernel::Inverse => {
-            let outs: Vec<PackOut> = outs.into_iter().map(|(o, _)| o).collect();
-            backward(d, &outs, nz)
+    backward(d, &outs, nz)
+}
+
+/// How to solve.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Settings {
+    /// The kernel.
+    pub kernel: Kernel,
+    /// Quiet-zone threshold `delta` on the row sums of `B_k - I` (that is
+    /// of `dt J_k`); `None` treats every zone in full. Only with
+    /// [`Kernel::Lu`].
+    pub quiet: Option<f64>,
+    /// Use the run-time size even where a fixed one exists (tests and
+    /// measurements).
+    pub force_dyn: bool,
+    /// [`Kernel::Lu`]: eliminate each segment from both ends (default);
+    /// `false` eliminates from the top only (measurements).
+    pub two_ended: bool,
+}
+
+impl Settings {
+    /// The given kernel, no quiet zones, fixed sizes where available.
+    #[must_use]
+    pub fn new(kernel: Kernel) -> Self {
+        Settings {
+            kernel,
+            quiet: None,
+            force_dyn: false,
+            two_ended: true,
         }
     }
 }
 
-/// Solves the composition block system for the Newton correction `d`
-/// (zone after zone, length `nz n`).
+/// A solution and what the solve did.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Solution {
+    /// The correction, zone after zone; length `nz n`.
+    pub d: Vec<f64>,
+    /// Zones solved with the identity in place of their reaction block.
+    pub quiet_zones: usize,
+}
+
+fn dispatch<D: Dim>(
+    d: D,
+    sys: &Arc<BlockSystem>,
+    set: &Settings,
+    pool: Option<&Pool>,
+) -> Result<Solution, BlockFailure> {
+    match set.kernel {
+        Kernel::Inverse => Ok(Solution {
+            d: solve_inverse(d, sys, pool)?,
+            quiet_zones: 0,
+        }),
+        Kernel::Lu => {
+            let (x, q) =
+                two_ended::solve(d, sys, set.quiet, set.two_ended, pool)?;
+            Ok(Solution {
+                d: x,
+                quiet_zones: q,
+            })
+        }
+    }
+}
+
+/// Solves the composition block system for the Newton correction.
 ///
-/// `pool` runs the packs of segments in parallel; `None` runs them in
-/// order. The result is the same bits either way and for any thread count.
+/// `pool` runs the packs in parallel; `None` runs them in order. The
+/// result is the same bits either way and for any thread count. With
+/// [`Kernel::Lu`], `lo_0` and `up_{nz-1}` must be zero (no flux through
+/// the surface or the centre); [`Kernel::Inverse`] adds `up_{nz-1}` to the
+/// last block as `compose.rs` does.
 ///
 /// # Errors
-/// [`BlockFailure`] at the lowest failing zone.
+/// [`BlockFailure`] with the zone that failed.
 ///
 /// # Panics
-/// When the lengths of `sys` do not match `n` and the zone count.
-pub fn solve(
+/// When the lengths of `sys` do not match `n` and the zone count, or when
+/// a quiet threshold is given with [`Kernel::Inverse`].
+pub fn solve_with(
     sys: &Arc<BlockSystem>,
-    kernel: Kernel,
+    set: &Settings,
     pool: Option<&Pool>,
-) -> Result<Vec<f64>, BlockFailure> {
+) -> Result<Solution, BlockFailure> {
     let (n, nz) = (sys.n, sys.n_zones());
     assert!(
         sys.up.len() == nz
@@ -517,27 +470,32 @@ pub fn solve(
             && sys.r.len() == nz * n,
         "block system lengths do not match n = {n}, nz = {nz}"
     );
+    assert!(
+        set.quiet.is_none() || set.kernel == Kernel::Lu,
+        "quiet zones need the LU kernel"
+    );
+    if set.force_dyn {
+        return dispatch(Dyn(n), sys, set, pool);
+    }
     match n {
-        8 => solve_dim(Fixed::<8>, sys, kernel, pool),
-        18 => solve_dim(Fixed::<18>, sys, kernel, pool),
-        21 => solve_dim(Fixed::<21>, sys, kernel, pool),
-        22 => solve_dim(Fixed::<22>, sys, kernel, pool),
-        _ => solve_dim(Dyn(n), sys, kernel, pool),
+        8 => dispatch(Fixed::<8>, sys, set, pool),
+        18 => dispatch(Fixed::<18>, sys, set, pool),
+        21 => dispatch(Fixed::<21>, sys, set, pool),
+        22 => dispatch(Fixed::<22>, sys, set, pool),
+        _ => dispatch(Dyn(n), sys, set, pool),
     }
 }
 
-/// [`solve`] with the run-time size forced, for tests and measurements of
-/// the fixed-size paths.
+/// [`solve_with`] for a kernel without quiet zones; returns the correction.
 ///
 /// # Errors
-/// As [`solve`].
-#[doc(hidden)]
-pub fn solve_dyn(
+/// As [`solve_with`].
+pub fn solve(
     sys: &Arc<BlockSystem>,
     kernel: Kernel,
     pool: Option<&Pool>,
 ) -> Result<Vec<f64>, BlockFailure> {
-    solve_dim(Dyn(sys.n), sys, kernel, pool)
+    solve_with(sys, &Settings::new(kernel), pool).map(|s| s.d)
 }
 
 #[cfg(test)]

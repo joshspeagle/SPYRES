@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use spyres_next_micro::pool::Pool;
 
-use super::{solve, solve_dyn, BlockFailure, BlockSystem, Kernel};
+use super::{solve, solve_with, BlockFailure, BlockSystem, Kernel, Settings};
 use crate::dense::{lu_factor_n, lu_solve_n};
 
 /// A system of `nz` zones: unmixed zones `0..40`, a mixed chain `40..140`,
@@ -178,7 +178,11 @@ fn fixed_and_run_time_sizes_give_the_same_bits() {
         let sys = Arc::new(system(n, 300, 0xf1d0 + n as u64));
         for kernel in [Kernel::Inverse, Kernel::Lu] {
             let fixed = solve(&sys, kernel, None).unwrap();
-            let dyn_ = solve_dyn(&sys, kernel, None).unwrap();
+            let set = Settings {
+                force_dyn: true,
+                ..Settings::new(kernel)
+            };
+            let dyn_ = solve_with(&sys, &set, None).unwrap().d;
             assert_eq!(bits(&fixed), bits(&dyn_), "n {n} {kernel:?}");
         }
     }
@@ -265,4 +269,174 @@ fn lu_kernel_does_not_cancel_a_large_neighbour_across_an_unmixed_face() {
     };
     let want = solve(&Arc::new(alone), Kernel::Lu, None).unwrap();
     assert_eq!(bits(&local[30 * 8..31 * 8]), bits(&want));
+}
+
+/// Planted quiet zones: the unmixed zones 0..40, both ends of the chain
+/// 40..140 (40..60 and 120..140) and all of the chain 200..260 get blocks
+/// `I + E` with row sums of `|E|` at most `rho`.
+#[allow(clippy::cast_precision_loss)]
+fn plant_quiet(sys: &mut BlockSystem, rho: f64, seed: u64) -> Vec<bool> {
+    let n = sys.n;
+    let mut s = seed | 1;
+    let mut next = || {
+        s ^= s << 13;
+        s ^= s >> 7;
+        s ^= s << 17;
+        (s >> 11) as f64 / (1u64 << 53) as f64
+    };
+    let quiet: Vec<bool> = (0..sys.n_zones())
+        .map(|k| k < 60 || (120..140).contains(&k) || (200..260).contains(&k))
+        .collect();
+    for (k, &q) in quiet.iter().enumerate() {
+        if !q {
+            continue;
+        }
+        let blk = &mut sys.b[k * n * n..(k + 1) * n * n];
+        for j in 0..n {
+            for i in 0..n {
+                // Row sum of |E| is at most n * rho / n = rho.
+                let e = rho / n as f64 * (2.0 * next() - 1.0);
+                blk[j * n + i] = if i == j { 1.0 + e } else { e };
+            }
+        }
+    }
+    quiet
+}
+
+fn quiet_settings(delta: f64) -> Settings {
+    Settings {
+        quiet: Some(delta),
+        ..Settings::new(Kernel::Lu)
+    }
+}
+
+#[test]
+fn quiet_zones_are_counted_and_give_the_same_bits_at_1_2_4_threads() {
+    let pools: Vec<Pool> = [1, 2, 4].into_iter().map(Pool::new).collect();
+    for n in [8, 22, 5] {
+        let mut sys = system(n, 700, 0x9e7 + n as u64);
+        let planted = plant_quiet(&mut sys, 0.9e-2, 0x77 + n as u64);
+        let sys = Arc::new(sys);
+        let set = quiet_settings(1e-2);
+        let serial = solve_with(&sys, &set, None).unwrap();
+        assert_eq!(serial.quiet_zones, planted.iter().filter(|q| **q).count());
+        for p in &pools {
+            let par = solve_with(&sys, &set, Some(p)).unwrap();
+            assert_eq!(bits(&serial.d), bits(&par.d), "n {n}");
+        }
+        let fixed_dyn = solve_with(
+            &sys,
+            &Settings {
+                force_dyn: true,
+                ..set
+            },
+            None,
+        )
+        .unwrap();
+        assert_eq!(bits(&serial.d), bits(&fixed_dyn.d), "n {n}");
+    }
+}
+
+/// Matrix-vector product of the full system.
+fn apply(sys: &BlockSystem, d: &[f64]) -> Vec<f64> {
+    let (n, nz) = (sys.n, sys.n_zones());
+    let mut out = vec![0.0; nz * n];
+    for k in 0..nz {
+        for i in 0..n {
+            let mut v = 0.0;
+            for j in 0..n {
+                v += sys.b[k * n * n + j * n + i] * d[k * n + j];
+            }
+            v += (sys.lo[k] + sys.up[k]) * d[k * n + i];
+            if k > 0 {
+                v -= sys.lo[k] * d[(k - 1) * n + i];
+            }
+            if k + 1 < nz {
+                v -= sys.up[k] * d[(k + 1) * n + i];
+            }
+            out[k * n + i] = v;
+        }
+    }
+    out
+}
+
+#[test]
+fn iteration_with_quiet_zones_contracts_by_at_most_delta_per_step() {
+    // d_{m+1} = d_m + M^{-1} (r - A d_m): the error shrinks by
+    // ||M^{-1} (A - M)||, at most delta when M^{-1} is bounded by 1.
+    let delta = 1e-2;
+    let mut sys = system(8, 300, 0x00c0_7ac7);
+    plant_quiet(&mut sys, delta, 0x5);
+    let exact = solve(&Arc::new(sys.clone()), Kernel::Lu, None).unwrap();
+    let mut d = vec![0.0; exact.len()];
+    let err = |d: &[f64]| {
+        d.iter()
+            .zip(&exact)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0, f64::max)
+    };
+    let e0 = err(&d);
+    let mut e_prev = e0;
+    for it in 0..4 {
+        let ad = apply(&sys, &d);
+        let res: Vec<f64> = sys.r.iter().zip(&ad).map(|(r, a)| r - a).collect();
+        let step = BlockSystem {
+            r: res,
+            ..sys.clone()
+        };
+        let c =
+            solve_with(&Arc::new(step), &quiet_settings(delta), None).unwrap();
+        for (v, s) in d.iter_mut().zip(&c.d) {
+            *v += s;
+        }
+        let e = err(&d);
+        assert!(
+            e <= delta * e_prev || e < 1e-15,
+            "iteration {it}: {e:e} after {e_prev:e}"
+        );
+        e_prev = e;
+    }
+    assert!(
+        e_prev <= delta * delta * delta * delta * e0,
+        "{e_prev:e} from {e0:e}"
+    );
+}
+
+#[test]
+fn zone_exactly_at_delta_is_quiet_and_just_above_is_not() {
+    let n = 8;
+    let mut sys = system(n, 300, 0xde17a);
+    let delta = 1e-2;
+    let mut set_block = |k: usize, rho: f64| {
+        let blk = &mut sys.b[k * n * n..(k + 1) * n * n];
+        blk.fill(0.0);
+        for i in 0..n {
+            blk[i * n + i] = 1.0;
+        }
+        // Row 0 carries rho in one entry, the rest stay at the identity.
+        blk[3 * n] = rho;
+    };
+    set_block(10, delta);
+    set_block(11, f64::from_bits(delta.to_bits() + 1));
+    let sys = Arc::new(sys);
+    let q = solve_with(&sys, &quiet_settings(delta), None).unwrap();
+    assert_eq!(q.quiet_zones, 1);
+    // A zone with a NaN in its block is never quiet; it fails loudly.
+    let mut bad = (*sys).clone();
+    bad.b[10 * n * n + 1] = f64::NAN;
+    let e =
+        solve_with(&Arc::new(bad), &quiet_settings(delta), None).unwrap_err();
+    assert!(
+        matches!(e, BlockFailure::NonFinite(10) | BlockFailure::Singular(10)),
+        "{e:?}"
+    );
+}
+
+#[test]
+fn nan_in_the_lower_half_of_a_chain_is_reported_at_that_zone() {
+    let mut sys = system(8, 300, 0x0a14);
+    sys.r[125 * 8 + 3] = f64::NAN;
+    for e in run_all(&sys) {
+        assert_eq!(e.unwrap_err(), BlockFailure::NonFinite(125));
+    }
 }
