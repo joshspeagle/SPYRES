@@ -196,6 +196,14 @@ pub enum RetryCause {
         /// The step multiplier it asked for.
         dt_factor: f64,
     },
+    /// A hard step-size limit rejected the try
+    /// ([`crate::time::LimitVerdict::Retry`]).
+    Limit {
+        /// The control whose hard limit was exceeded.
+        control: &'static str,
+        /// The step multiplier it asked for.
+        dt_factor: f64,
+    },
 }
 
 impl fmt::Display for RetryCause {
@@ -208,6 +216,9 @@ impl fmt::Display for RetryCause {
             Self::Event { name } => write!(f, "event {name} inside the step"),
             Self::Hook { hook, dt_factor } => {
                 write!(f, "{hook} rejected the try (factor {dt_factor})")
+            }
+            Self::Limit { control, dt_factor } => {
+                write!(f, "hard limit {control} (factor {dt_factor})")
             }
         }
     }

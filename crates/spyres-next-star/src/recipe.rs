@@ -354,7 +354,8 @@ impl StarConfig {
                 safety: 0.9,
                 max_factor: f64::INFINITY,
                 min_factor: 0.2,
-                retry_factor: 0.5,
+                // MESA's retry factor (evolve.f90:2222).
+                retry_factor: self.mesa_controls.timestep_factor_for_retries,
                 exponent: 0.0,
             }
         } else if self.time_lte {

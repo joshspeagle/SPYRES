@@ -1,347 +1,297 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! MESA `26.4.1`'s timestep limits as the step rule (lab, `#2226`).
 //!
-//! Each limit gives a ratio: the change over the step divided by its limit,
-//! set to `0` when at most 1 (`check_change`, `star/private/timestep.f90:
-//! 732-766`). The largest ratio goes through MESA's low-pass controller
-//! (`filter_dt_next`, `timestep.f90:2362-2424`), then `max_timestep_factor`
-//! and `min_timestep_factor` (`timestep.f90:337-360`). The result is pushed
-//! as a rail cap: a controller that proposes no step of its own then takes
-//! exactly MESA's step, and the engine's own estimates only report or veto.
+//! [`MesaLimits`] follows `do_timestep_limits` (`star/private/timestep.f90:
+//! 93-381`) on every finished try: each limit writes a ratio into its slot
+//! (the change over the step divided by its limit, `0` when at most 1,
+//! `check_change`, `timestep.f90:732-766`), in MESA's order; a hard limit
+//! that is exceeded retries the try at once with the step times
+//! `timestep_factor_for_retries` (`evolve.f90:2222`). The largest ratio
+//! (the first in slot order on a tie, Fortran's `maxloc`) goes through the
+//! low-pass controller (`filter_dt_next`, `timestep.f90:2362-2424`), then
+//! the growth and decrease factors (`timestep.f90:334-365`), and
+//! `force_timestep`, the largest step and the hold after a retry
+//! (`timestep_controller`, `timestep.f90:39-90`; `evolve.f90:2051-2075,
+//! 2266-2275`). The result is pushed as a rail cap: a controller that
+//! proposes no step of its own then takes exactly MESA's step, and the
+//! engine's own estimates only report or veto.
 //!
-//! Transcribed limits, with the routine each follows in `timestep.f90`:
+//! Slots are MESA's `Tlim_*` numbers (`star_data/public/
+//! star_data_def.inc:43-104`), with two upstream collisions:
+//! `Tlim_lg_XSi_cntr` is defined as `Tlim_lg_XC_cntr + 1`, the slot of
+//! `Tlim_lg_XNe_cntr`, which moves `Tlim_XH_cntr` onto `Tlim_lg_XO_cntr`.
+//! A later check that writes a shared slot replaces the earlier one's
+//! ratio, and the label shown is the later name (`star_private_def.f90:
+//! 276-280`). Both are reproduced, so that the limiting reason of each step
+//! can be compared with the frozen engine's.
 //!
-//! | control | routine |
-//! | :-- | :-- |
-//! | `varcontrol_target` | `check_varcontrol_limit` 2244-2291, `eval_varcontrol` 2294-2359 |
-//! | `dX_div_X_limit(1:2)` (`h1`, `he4`) | `check_dX` 476-673 |
-//! | `delta_dX_div_X_cntr_limit` | `check_dX_div_X_cntr` 1484-1516 |
-//! | `delta_lg_XH_cntr_limit` | `check_lg_XH_cntr` 1519-1545 |
-//! | `delta_lg_XHe_cntr_limit` | `check_lg_XHe_cntr` 1548-1578 |
-//! | `delta_XH_cntr_limit` | `check_XH_cntr` 1728-1751 |
-//! | `delta_XHe_cntr_limit` | `check_XHe_cntr` 1754-1777 |
-//! | `delta_XC_cntr_limit` | `check_XC_cntr` 1780-1803 |
-//! | `delta_XO_cntr_limit` | `check_XO_cntr` 1832-1855 |
-//! | `delta_lgT_cntr_limit` | `check_dlgT_cntr_change` 1369-1391 |
-//! | `delta_lgRho_cntr_limit` | `check_dlgRho_cntr_change` 1415-1435 |
+//! Evaluated as in `timestep.f90` (routine lines at each check):
+//! `varcontrol` and its hard maximum; `check_dX` for every
+//! `dX_limit_species(i)`; `dL_div_L`; the whole-star `lgRho`, `lgT`, `lgR`
+//! changes; `lgTeff`; centre `lgRho` and `lgT`; `lgT_max` and
+//! `lgT_max_at_high_T`; `Ye` at high `T`; centre `dX/X`; centre `lg X` and
+//! `X` of H, He, C, Ne, O and Si; star mass; surface `lgL`; the HR step;
+//! `dX_nuc_drop` where the actual drops decide it; and the hard limits of
+//! all of these.
 //!
-//! Not transcribed: every other limit of `do_timestep_limits`
-//! (`timestep.f90:95-381`) and all hard limits. Several are on by default
-//! and did not bind in the frozen runs of the lab cases (`delta_lgP/Rho/T/
-//! E/R_limit`, `delta_lgL_limit`, `delta_lgTeff_limit`, `delta_lgL_He_limit`,
-//! `delta_lg_XC_cntr_limit`, `delta_XNe/XSi_cntr_limit`,
-//! `delta_lg_star_mass_limit`, `dX_nuc_drop_limit`, the energy-conservation
-//! limits, the solver, burn and diffusion step-count limits). A case that
-//! sets any of them away from its default is refused
-//! ([`MesaLimitControls::set`]), never ignored.
+//! Not evaluated ([`MesaLimitControls::entries`] gives each control's
+//! class): limits whose quantity is not passed to the rule are refused
+//! while on ([`MesaLimitControls::finish`]); the solver and energy limits
+//! are left out by decision (`#2226`);
+//! `delta_lgL_He_limit` needs `power_he_burn`, which the network provider
+//! does not pass on, so the rule stops the run once the hottest cell
+//! reaches `10^7.9` K.
 //!
-//! Two approximations, both named here so that nobody mistakes the rule
-//! for an exact copy:
+//! Approximations, named so that nobody mistakes the rule for an exact
+//! copy:
 //! 1. `D_mix` (which cells `check_dX` skips, and the mixing boundaries) is
 //!    the mixing of the try's split transport stage; MESA uses the new
 //!    model's. Boundary positions are face positions (no `cz_bdy_dq`).
-//! 2. `L_nuc / L_phot` in `delta_lgT_cntr_limit_only_after_near_zams` is
-//!    the previous accepted step's; MESA uses the new model's.
+//! 2. `L_nuc / L_phot` in the `only_after_near_zams` gates is the previous
+//!    accepted step's; MESA uses the new model's.
+//! 3. `Teff` is `(L / (4 pi R^2 sigma))^(1/4)` at the outer face, as in the
+//!    run's history; MESA's comes from the atmosphere.
+//! 4. `dX_nuc_drop` bounds the burning drop by the actual drop: exact while
+//!    no metal drops by more than the limit; beyond that the run stops,
+//!    because `dxdt_nuc` and the mixing coefficients are not passed on.
+//!    MESA compares `chem_isos% W` with `dX_nuc_drop_max_A_limit`; the rule
+//!    uses the mass number, which gives the same set for any integer limit.
+
+mod controls;
 
 use std::sync::{Arc, Mutex};
 
-use spyres_next_engine::error::ConfigError;
 use spyres_next_engine::state::State;
-use spyres_next_engine::time::{RailLimit, TimestepLimits};
+use spyres_next_engine::time::{LimitVerdict, RailLimit, TimestepLimits};
 use spyres_next_engine::Component;
 use spyres_next_num::{Exact, MathPolicy};
 
-use crate::species::{C12, H1, HE4, O16};
+pub use controls::{
+    LimitClaim, LimitClass, LimitEntry, MesaLimitControls, MAX_DX,
+};
+
+use crate::consts::{FOUR_PI, L_SUN, M_SUN, SIGMA_SB, YEAR};
+use crate::species::{A, NAMES, Z};
 
 const LN10: f64 = std::f64::consts::LN_10;
-/// `Msun` in MESA `26.4.1` (`const/public/const_def.f90`), g.
-const MSUN: f64 = 1.988_409_870_698_051e33;
 
-/// The controls the transcribed limits read, with MESA `26.4.1`'s
-/// defaults (`star/defaults/controls.defaults`).
-/// Mirrors MESA's controls, several of them logical.
-#[allow(clippy::struct_excessive_bools)]
+/// MESA's `Tlim_*` slot numbers (1-based, `star_data_def.inc:43-104`).
+#[allow(missing_docs)]
+pub mod tlim {
+    pub const STRUC: usize = 1;
+    pub const MAX_TIMESTEP_FACTOR: usize = 2;
+    pub const MIN_TIMESTEP_FACTOR: usize = 3;
+    pub const SOLVER: usize = 4;
+    pub const NUM_BURN_STEPS: usize = 5;
+    pub const NUM_DIFF_SOLVER_STEPS: usize = 6;
+    pub const DX: usize = 7;
+    pub const DX_DIV_X: usize = 8;
+    pub const DL_DIV_L: usize = 9;
+    pub const DLGP: usize = 10;
+    pub const DLGRHO: usize = 11;
+    pub const DLGE: usize = 12;
+    pub const DLGT: usize = 13;
+    pub const DLGR: usize = 14;
+    pub const DLGL_NUC_CAT: usize = 15;
+    pub const DLGL_H: usize = 16;
+    pub const DLGL_HE: usize = 17;
+    pub const DLGL_Z: usize = 18;
+    pub const DLGL_NUC: usize = 19;
+    pub const DLGTEFF: usize = 20;
+    pub const DLGRHO_CNTR: usize = 21;
+    pub const DLGP_CNTR: usize = 22;
+    pub const DLGT_CNTR: usize = 23;
+    pub const DLGT_MAX: usize = 24;
+    pub const DLGT_MAX_AT_HIGH_T: usize = 25;
+    pub const LG_XH_CNTR: usize = 26;
+    pub const DMSTAR: usize = 27;
+    pub const DT_DIV_DT_CELL_COLLAPSE: usize = 28;
+    pub const DT_DIV_MIN_DR_DIV_CS: usize = 29;
+    pub const LGL: usize = 30;
+    pub const FORCE_TIMESTEP: usize = 31;
+    pub const MAX_TIMESTEP: usize = 32;
+    pub const TIMESTEP_HOLD: usize = 33;
+    pub const DX_DIV_X_CNTR: usize = 34;
+    pub const LG_XHE_CNTR: usize = 35;
+    pub const LG_XC_CNTR: usize = 36;
+    pub const LG_XNE_CNTR: usize = 37;
+    pub const LG_XO_CNTR: usize = 38;
+    /// Upstream: `Tlim_lg_XC_cntr + 1`, the slot of `LG_XNE_CNTR`.
+    pub const LG_XSI_CNTR: usize = LG_XC_CNTR + 1;
+    /// Upstream: `Tlim_lg_XSi_cntr + 1`, the slot of `LG_XO_CNTR`.
+    pub const XH_CNTR: usize = LG_XSI_CNTR + 1;
+    pub const XHE_CNTR: usize = XH_CNTR + 1;
+    pub const XC_CNTR: usize = XHE_CNTR + 1;
+    pub const XNE_CNTR: usize = XC_CNTR + 1;
+    pub const XO_CNTR: usize = XNE_CNTR + 1;
+    pub const XSI_CNTR: usize = XO_CNTR + 1;
+    pub const DX_NUC_DROP: usize = XSI_CNTR + 1;
+    pub const NEG_X: usize = DX_NUC_DROP + 1;
+    pub const BAD_XSUM: usize = NEG_X + 1;
+    pub const DLGL_POWER_PHOTO: usize = BAD_XSUM + 1;
+    pub const DELTA_HR: usize = DLGL_POWER_PHOTO + 1;
+    pub const DLOG_EPS_NUC: usize = DELTA_HR + 1;
+    pub const NUM_DIFF_SOLVER_ITERS: usize = DLOG_EPS_NUC + 1;
+    pub const DEL_MDOT: usize = NUM_DIFF_SOLVER_ITERS + 1;
+    pub const ADJUST_J_Q: usize = DEL_MDOT + 1;
+    pub const DELTA_YE_HIGHT: usize = ADJUST_J_Q + 1;
+    pub const ERROR_IN_ENERGY_CONSERVATION: usize = DELTA_YE_HIGHT + 1;
+    pub const RETRY: usize = ERROR_IN_ENERGY_CONSERVATION + 1;
+    pub const BINARY: usize = RETRY + 1;
+    pub const ERROR_OTHER: usize = BINARY + 1;
+    pub const OTHER_TIMESTEP_LIMIT: usize = ERROR_OTHER + 1;
+    /// `numTlim`.
+    pub const NUM: usize = OTHER_TIMESTEP_LIMIT;
+}
+
+/// `dt_why_str` (`star_private_def.f90:240-300`) in MESA's assignment
+/// order, so that a shared slot keeps the later label.
+const WHY: &[(usize, &str)] = &[
+    (tlim::STRUC, "varcontrol"),
+    (tlim::MAX_TIMESTEP_FACTOR, "max increase"),
+    (tlim::MIN_TIMESTEP_FACTOR, "max decrease"),
+    (tlim::SOLVER, "solver"),
+    (tlim::NUM_BURN_STEPS, "burn steps"),
+    (tlim::NUM_DIFF_SOLVER_STEPS, "diff steps"),
+    (tlim::NUM_DIFF_SOLVER_ITERS, "diff iters"),
+    (tlim::DX, "dX"),
+    (tlim::DX_DIV_X, "dX/X"),
+    (tlim::DL_DIV_L, "dL/L"),
+    (tlim::DLGP, "lgP"),
+    (tlim::DLGRHO, "lgRho"),
+    (tlim::DLGT, "lgT"),
+    (tlim::DLGE, "lgE"),
+    (tlim::DLGR, "lgR"),
+    (tlim::DLGL_NUC_CAT, "Lnuc_cat"),
+    (tlim::DLGL_H, "Lnuc_H"),
+    (tlim::DLGL_HE, "Lnuc_He"),
+    (tlim::DLGL_Z, "Lnuc_z"),
+    (tlim::DLGL_NUC, "Lnuc"),
+    (tlim::DLGTEFF, "lgTeff"),
+    (tlim::DLGRHO_CNTR, "lgRho_cntr"),
+    (tlim::DLGT_MAX, "lgT_max"),
+    (tlim::DLGT_MAX_AT_HIGH_T, "lgT_max_hi_T"),
+    (tlim::DLGT_CNTR, "lgT_cntr"),
+    (tlim::DLGP_CNTR, "lgP_cntr"),
+    (tlim::DLOG_EPS_NUC, "log_eps_nuc"),
+    (tlim::LG_XH_CNTR, "lg_XH_cntr"),
+    (tlim::DMSTAR, "delta_mstar"),
+    (tlim::DT_DIV_DT_CELL_COLLAPSE, "dt_collapse"),
+    (tlim::DT_DIV_MIN_DR_DIV_CS, "min_dr_div_cs"),
+    (tlim::LGL, "lgL"),
+    (tlim::FORCE_TIMESTEP, "force_dt"),
+    (tlim::MAX_TIMESTEP, "max_dt"),
+    (tlim::TIMESTEP_HOLD, "hold"),
+    (tlim::DX_NUC_DROP, "dX_nuc"),
+    (tlim::DX_DIV_X_CNTR, "dX_div_X_cntr"),
+    (tlim::LG_XHE_CNTR, "lg_XHe_cntr"),
+    (tlim::LG_XC_CNTR, "lg_XC_cntr"),
+    (tlim::LG_XNE_CNTR, "lg_XNe_cntr"),
+    (tlim::LG_XO_CNTR, "lg_XO_cntr"),
+    (tlim::LG_XSI_CNTR, "lg_XSi_cntr"),
+    (tlim::XH_CNTR, "XH_cntr"),
+    (tlim::XHE_CNTR, "XHe_cntr"),
+    (tlim::XC_CNTR, "XC_cntr"),
+    (tlim::XNE_CNTR, "XNe_cntr"),
+    (tlim::XO_CNTR, "XO_cntr"),
+    (tlim::XSI_CNTR, "XSi_cntr"),
+    (tlim::NEG_X, "neg_mass_frac"),
+    (tlim::BAD_XSUM, "bad_X_sum"),
+    (tlim::DLGL_POWER_PHOTO, "lgL_power_phot"),
+    (tlim::DELTA_HR, "delta_HR"),
+    (tlim::DEL_MDOT, "delta mdot"),
+    (tlim::ADJUST_J_Q, "adjust_J_q"),
+    (tlim::DELTA_YE_HIGHT, "highT del Ye"),
+    (tlim::ERROR_IN_ENERGY_CONSERVATION, "rel_E_err"),
+    (tlim::RETRY, "retry"),
+    (tlim::BINARY, "binary"),
+    (tlim::ERROR_OTHER, "error_other"),
+    (tlim::OTHER_TIMESTEP_LIMIT, "other_limit"),
+];
+
+/// MESA's label for slot `i` (`dt_why_str(i)`).
+#[must_use]
+pub fn why_str(i: usize) -> &'static str {
+    WHY.iter()
+        .rev()
+        .find(|(k, _)| *k == i)
+        .map_or("", |(_, s)| s)
+}
+
+/// `log10 T_max` from which the rule stops for `delta_lgL_He_limit` while
+/// `power_he_burn` is not passed on. The unscreened triple-alpha rate at
+/// `10^7.9` K gives `4e-4` Lsun per Msun at `1e6` g/cm^3, almost six orders
+/// below the gate `lgL_He_burn_min = 2.5`; at `1e8` K and that density only
+/// about one order is left.
+const LG_T_FOR_HE_GUARD: f64 = 7.9;
+
+/// One check's result: no write to its slot, a ratio, a retry or a stop.
 #[derive(Debug, Clone, PartialEq)]
-pub struct MesaLimitControls {
-    /// `varcontrol_target` (default `1d-3`).
-    pub varcontrol_target: f64,
-    /// `time_delta_coeff` (default 1): multiplies every change limit.
-    pub time_delta_coeff: f64,
-    /// `max_timestep_factor` (default 1.2).
-    pub max_timestep_factor: f64,
-    /// `min_timestep_factor` (default 0.8).
-    pub min_timestep_factor: f64,
-    /// `use_dt_low_pass_controller` (default true).
-    pub use_dt_low_pass_controller: bool,
-    /// `max_years_for_timestep` (default 0: none), yr.
-    pub max_years_for_timestep: f64,
-    /// `dX_div_X_limit(1:2)` for `h1`, `he4` (default 0.9).
-    pub dx_div_x_limit: [f64; 2],
-    /// `dX_div_X_limit_min_X(1:2)` (default `1d-3`).
-    pub dx_div_x_limit_min_x: [f64; 2],
-    /// `dX_mix_dist_limit` (default `1d-4`), Msun.
-    pub dx_mix_dist_limit: f64,
-    /// `delta_dX_div_X_cntr_limit`, `_min`, `_max` (defaults 0.1, -5, 0).
-    pub delta_dx_div_x_cntr: (f64, f64, f64),
-    /// `delta_dX_div_X_drop_only` (default false).
-    pub delta_dx_div_x_drop_only: bool,
-    /// `delta_lg_XH_cntr_limit`, `_min`, `_max` (defaults 0.05, -6, 0).
-    pub delta_lg_xh_cntr: (f64, f64, f64),
-    /// `delta_lg_XH_drop_only` (default false).
-    pub delta_lg_xh_drop_only: bool,
-    /// `delta_lg_XHe_cntr_limit`, `_min`, `_max` (defaults 0.1, -6, 0).
-    pub delta_lg_xhe_cntr: (f64, f64, f64),
-    /// `delta_lg_XHe_drop_only` (default false).
-    pub delta_lg_xhe_drop_only: bool,
-    /// `delta_XH_cntr_limit`, `delta_XHe_cntr_limit`, `delta_XC_cntr_limit`,
-    /// `delta_XO_cntr_limit` (defaults 0.01).
-    pub delta_x_cntr: [f64; 4],
-    /// `delta_XH/XHe/XC/XO_drop_only` (defaults false).
-    pub delta_x_drop_only: [bool; 4],
-    /// `delta_lgT_cntr_limit` (default 0.01).
-    pub delta_lgt_cntr_limit: f64,
-    /// `delta_lgT_cntr_limit_only_after_near_zams` (default true).
-    pub delta_lgt_cntr_only_after_near_zams: bool,
-    /// `Lnuc_div_L_zams_limit` (default 0.9).
-    pub lnuc_div_l_zams_limit: f64,
-    /// `delta_lgRho_cntr_limit` (default 0.05).
-    pub delta_lgrho_cntr_limit: f64,
+enum Ck {
+    Skip,
+    Set(f64),
+    Retry(String),
+    Stop(String),
 }
 
-impl Default for MesaLimitControls {
-    fn default() -> Self {
-        Self {
-            varcontrol_target: 1e-3,
-            time_delta_coeff: 1.0,
-            max_timestep_factor: 1.2,
-            min_timestep_factor: 0.8,
-            use_dt_low_pass_controller: true,
-            max_years_for_timestep: 0.0,
-            dx_div_x_limit: [0.9, 0.9],
-            dx_div_x_limit_min_x: [1e-3, 1e-3],
-            dx_mix_dist_limit: 1e-4,
-            delta_dx_div_x_cntr: (0.1, -5.0, 0.0),
-            delta_dx_div_x_drop_only: false,
-            delta_lg_xh_cntr: (0.05, -6.0, 0.0),
-            delta_lg_xh_drop_only: false,
-            delta_lg_xhe_cntr: (0.1, -6.0, 0.0),
-            delta_lg_xhe_drop_only: false,
-            delta_x_cntr: [0.01; 4],
-            delta_x_drop_only: [false; 4],
-            delta_lgt_cntr_limit: 0.01,
-            delta_lgt_cntr_only_after_near_zams: true,
-            lnuc_div_l_zams_limit: 0.9,
-            delta_lgrho_cntr_limit: 0.05,
-        }
+/// The outcome of [`MesaLimits::evaluate`].
+#[derive(Debug, Clone, PartialEq)]
+pub enum Outcome {
+    /// Every slot's ratio (`tlim::NUM + 1` entries, index 0 unused).
+    Ratios(Vec<f64>),
+    /// A hard limit was exceeded: MESA's `retry_message`.
+    Retry(String),
+    /// A limit cannot be evaluated on this try.
+    Stop(String),
+}
+
+/// `check_change` (`timestep.f90:732-766`).
+fn check_change(
+    delta: f64,
+    lim: f64,
+    hard: f64,
+    coeff: f64,
+    skip_hard: bool,
+    msg: &str,
+) -> Ck {
+    if !delta.is_finite() {
+        return Ck::Stop(format!("{msg}: change {delta}"));
     }
-}
-
-/// Timestep controls this rule does not transcribe, with MESA `26.4.1`'s
-/// defaults: a case may only leave them at these values.
-const UNTRANSCRIBED: &[(&str, f64)] = &[
-    ("delta_lgp_limit", 1.0),
-    ("delta_lgrho_limit", 1.0),
-    ("delta_lgt_limit", 0.5),
-    ("delta_lge_limit", 0.1),
-    ("delta_lgr_limit", 0.5),
-    ("delta_lgl_limit", 0.1),
-    ("delta_lgteff_limit", 0.01),
-    ("delta_lgl_he_limit", 0.025),
-    ("delta_lgl_h_limit", -1.0),
-    ("delta_lgl_z_limit", -1.0),
-    ("delta_lgl_power_photo_limit", -1.0),
-    ("delta_lgl_nuc_limit", -1.0),
-    ("delta_lgl_nuc_cat_limit", -1.0),
-    ("delta_lgt_max_limit", -1.0),
-    ("delta_lgt_max_at_high_t_limit", -1.0),
-    ("delta_lgp_cntr_limit", -1.0),
-    ("delta_ye_hight_limit", 99.0),
-    ("delta_log_eps_nuc_limit", -1.0),
-    ("dx_nuc_drop_limit", 5e-2),
-    ("delta_lg_xc_cntr_limit", 0.1),
-    ("delta_lg_xne_cntr_limit", 1e99),
-    ("delta_lg_xo_cntr_limit", 1e99),
-    ("delta_lg_xsi_cntr_limit", 1e99),
-    ("delta_xne_cntr_limit", 0.01),
-    ("delta_xsi_cntr_limit", 0.01),
-    ("delta_lg_star_mass_limit", 5e-3),
-    ("delta_mdot_limit", -1.0),
-    ("adjust_j_q_limit", 0.99),
-    ("delta_hr_limit", -1.0),
-    ("dt_div_dt_cell_collapse_limit", -1.0),
-    ("dt_div_min_dr_div_cs_limit", -1.0),
-    ("limit_for_rel_error_in_energy_conservation", 1e-4),
-    ("hard_limit_for_rel_error_in_energy_conservation", 1e-3),
-    ("solver_iters_timestep_limit", 7.0),
-    ("burn_steps_limit", 10000.0),
-    ("burn_steps_hard_limit", 20000.0),
-    ("diffusion_steps_limit", 500.0),
-    ("diffusion_steps_hard_limit", 700.0),
-    ("diffusion_iters_limit", 600.0),
-    ("diffusion_iters_hard_limit", 800.0),
-    ("dx_nuc_drop_hard_limit", 1e99),
-    ("adjust_j_q_hard_limit", 0.98),
-    ("varcontrol_dt_limit_ratio_hard_max", 1e99),
-    ("min_logt_for_max_timestep_factor_at_high_t", 1e99),
-    ("mix_factor", 1.0),
-    ("dxdt_nuc_factor", 1.0),
-];
-
-/// Untranscribed logical timestep controls and their defaults.
-const UNTRANSCRIBED_FLAGS: &[(&str, bool)] = &[
-    ("use_other_timestep_limit", false),
-    ("set_min_d_mix", false),
-];
-
-fn parse_real(v: &str) -> Option<f64> {
-    v.trim()
-        .trim_end_matches(',')
-        .to_ascii_lowercase()
-        .replace('d', "e")
-        .parse()
-        .ok()
-}
-
-fn parse_flag(v: &str) -> Option<bool> {
-    match v.trim().trim_end_matches(',').to_ascii_lowercase().as_str() {
-        ".true." | "t" | ".t." => Some(true),
-        ".false." | "f" | ".f." => Some(false),
-        _ => None,
+    let abs = delta.abs();
+    let lim = lim * coeff;
+    let hard = hard * coeff;
+    if hard > 0.0 && abs > hard && !skip_hard {
+        return Ck::Retry(format!("{msg} hard limit"));
     }
-}
-
-impl MesaLimitControls {
-    /// Applies one `&controls` entry `name = value` from a case's inlist.
-    /// Names this rule does not read are ignored, except the timestep
-    /// controls it does not transcribe, which must stay at their defaults.
-    ///
-    /// # Errors
-    ///
-    /// [`ConfigError::InvalidSetting`] for an unreadable value, a hard
-    /// limit, an untranscribed limit away from its default, or any `dX`
-    /// control other than `dX_div_X_limit(1:2)`, `dX_div_X_limit_min_X(1:2)`
-    /// and `dX_mix_dist_limit`.
-    pub fn set(&mut self, name: &str, value: &str) -> Result<(), ConfigError> {
-        let n = name.trim().to_ascii_lowercase();
-        let bad = |why: &str| ConfigError::InvalidSetting {
-            name: "mesa_timestep_limits",
-            value: format!("{n} = {value}: {why}"),
-        };
-        let real = || parse_real(value).ok_or_else(|| bad("not a real"));
-        let flag = || parse_flag(value).ok_or_else(|| bad("not a logical"));
-        let c = self;
-        match n.as_str() {
-            "varcontrol_target" => c.varcontrol_target = real()?,
-            "time_delta_coeff" => c.time_delta_coeff = real()?,
-            "max_timestep_factor" => c.max_timestep_factor = real()?,
-            "min_timestep_factor" => c.min_timestep_factor = real()?,
-            "use_dt_low_pass_controller" => {
-                c.use_dt_low_pass_controller = flag()?;
-            }
-            "max_years_for_timestep" => c.max_years_for_timestep = real()?,
-            "dx_div_x_limit(1)" => c.dx_div_x_limit[0] = real()?,
-            "dx_div_x_limit(2)" => c.dx_div_x_limit[1] = real()?,
-            "dx_div_x_limit_min_x(1)" => c.dx_div_x_limit_min_x[0] = real()?,
-            "dx_div_x_limit_min_x(2)" => c.dx_div_x_limit_min_x[1] = real()?,
-            "dx_mix_dist_limit" => c.dx_mix_dist_limit = real()?,
-            "delta_dx_div_x_cntr_limit" => c.delta_dx_div_x_cntr.0 = real()?,
-            "delta_dx_div_x_cntr_min" => c.delta_dx_div_x_cntr.1 = real()?,
-            "delta_dx_div_x_cntr_max" => c.delta_dx_div_x_cntr.2 = real()?,
-            "delta_dx_div_x_drop_only" => c.delta_dx_div_x_drop_only = flag()?,
-            "delta_lg_xh_cntr_limit" => c.delta_lg_xh_cntr.0 = real()?,
-            "delta_lg_xh_cntr_min" => c.delta_lg_xh_cntr.1 = real()?,
-            "delta_lg_xh_cntr_max" => c.delta_lg_xh_cntr.2 = real()?,
-            "delta_lg_xh_drop_only" => c.delta_lg_xh_drop_only = flag()?,
-            "delta_lg_xhe_cntr_limit" => c.delta_lg_xhe_cntr.0 = real()?,
-            "delta_lg_xhe_cntr_min" => c.delta_lg_xhe_cntr.1 = real()?,
-            "delta_lg_xhe_cntr_max" => c.delta_lg_xhe_cntr.2 = real()?,
-            "delta_lg_xhe_drop_only" => c.delta_lg_xhe_drop_only = flag()?,
-            "delta_xh_cntr_limit" => c.delta_x_cntr[0] = real()?,
-            "delta_xhe_cntr_limit" => c.delta_x_cntr[1] = real()?,
-            "delta_xc_cntr_limit" => c.delta_x_cntr[2] = real()?,
-            "delta_xo_cntr_limit" => c.delta_x_cntr[3] = real()?,
-            "delta_xh_drop_only" => c.delta_x_drop_only[0] = flag()?,
-            "delta_xhe_drop_only" => c.delta_x_drop_only[1] = flag()?,
-            "delta_xc_drop_only" => c.delta_x_drop_only[2] = flag()?,
-            "delta_xo_drop_only" => c.delta_x_drop_only[3] = flag()?,
-            "delta_lgt_cntr_limit" => c.delta_lgt_cntr_limit = real()?,
-            "delta_lgt_cntr_limit_only_after_near_zams" => {
-                c.delta_lgt_cntr_only_after_near_zams = flag()?;
-            }
-            "lnuc_div_l_zams_limit" => c.lnuc_div_l_zams_limit = real()?,
-            "delta_lgrho_cntr_limit" => c.delta_lgrho_cntr_limit = real()?,
-            _ => {
-                if let Some((_, d)) =
-                    UNTRANSCRIBED.iter().find(|(k, _)| *k == n)
-                {
-                    #[allow(clippy::float_cmp)]
-                    if real()? != *d {
-                        return Err(bad("limit not transcribed"));
-                    }
-                    return Ok(());
-                }
-                if n.starts_with("dx_") {
-                    return Err(bad("dX control not transcribed"));
-                }
-                if n.contains("hard_limit") && !n.starts_with("hard_limit_for")
-                {
-                    // Hard limits are off (-1) by default.
-                    let v = real()?;
-                    #[allow(clippy::float_cmp)]
-                    if v != -1.0 {
-                        return Err(bad("hard limits are not transcribed"));
-                    }
-                    return Ok(());
-                }
-                if let Some((_, d)) =
-                    UNTRANSCRIBED_FLAGS.iter().find(|(k, _)| *k == n)
-                {
-                    if flag()? != *d {
-                        return Err(bad("control not transcribed"));
-                    }
-                }
-            }
-        }
-        Ok(())
+    if lim <= 0.0 {
+        return Ck::Skip;
     }
+    let r = abs / lim;
+    Ck::Set(if r <= 1.0 { 0.0 } else { r })
 }
 
-/// MESA's default limits as a rail cap (lab `#2226`).
-#[derive(Debug, Clone, Default)]
-pub struct MesaLimits {
-    /// Off: no caps (the recipe default).
-    pub enabled: bool,
-    /// The controls, from the case's inlist.
-    pub controls: MesaLimitControls,
-    /// Mixed faces of the last split stage (`nz + 1`, surface first).
-    pub mixed: Option<Arc<Mutex<Vec<bool>>>>,
-    /// `(age, model)` of the last try's start and its `(dt, ratio)`.
-    pending: Option<((f64, u64), f64, f64)>,
-    /// The last accepted step's `(dt, ratio)` (`dt_old`,
-    /// `dt_limit_ratio_old`).
-    old: Option<(f64, f64)>,
-}
-
-impl Component for MesaLimits {
-    fn name(&self) -> &'static str {
-        "mesa-limits (lab)"
-    }
-}
-
-/// `check_change` (`timestep.f90:732-766`) without hard limits: the ratio
-/// `|delta| / (lim * coeff)`, `0` when at most 1 or when the limit is off.
+/// `check_change` without hard limits: the ratio `|delta| / (lim *
+/// coeff)`, `0` when at most 1 or when the limit is off.
 #[must_use]
 pub fn change(delta: f64, lim: f64, coeff: f64) -> f64 {
-    let lim = lim * coeff;
-    if lim <= 0.0 {
-        return 0.0;
+    match check_change(delta, lim, -1.0, coeff, true, "") {
+        Ck::Set(r) => r,
+        _ => 0.0,
     }
-    let r = delta.abs() / lim;
-    if r <= 1.0 {
-        0.0
-    } else {
-        r
+}
+
+/// For checks that set their ratio to `0` before any test (MESA writes the
+/// slot even when it returns early): a skip becomes a zero.
+fn zero_first(ck: Ck) -> Ck {
+    match ck {
+        Ck::Skip => Ck::Set(0.0),
+        other => other,
     }
+}
+
+/// `safe_log10`: `log10(max(1d-99, x))`.
+fn safe_log10(x: f64) -> f64 {
+    Exact::log10(x.max(1e-99))
 }
 
 /// `eval_varcontrol` (`timestep.f90:2294-2359`) over `ln rho`, `ln T`,
@@ -421,6 +371,171 @@ pub fn filter_dt_next(dt: f64, ratio: f64, old: Option<(f64, f64)>) -> f64 {
     }
 }
 
+/// The index of species `name` in the engine's network (`net_iso`).
+fn iso(name: &str) -> Option<usize> {
+    NAMES.iter().position(|n| *n == name)
+}
+
+/// `Teff` from the outer face (approximation 3).
+fn teff(s: &State) -> f64 {
+    let r = Exact::exp(s.ln_r[0]);
+    Exact::pow(s.lum[0] / (FOUR_PI * r * r * SIGMA_SB), 0.25)
+}
+
+/// Total mass, the core inside the inner face included (g).
+fn mstar(s: &State) -> f64 {
+    s.inner.m + s.dm.iter().sum::<f64>()
+}
+
+/// The largest `ln T`.
+fn ln_t_max(s: &State) -> f64 {
+    s.ln_t.iter().copied().fold(f64::NEG_INFINITY, f64::max)
+}
+
+/// `log_max_temperature`: the largest `log10 T`.
+fn lg_t_max(s: &State) -> f64 {
+    ln_t_max(s) / LN10
+}
+
+/// Everything one try's checks read.
+struct Try<'a> {
+    s0: &'a State,
+    s1: &'a State,
+    /// Mixed faces (`nz + 1`, surface first).
+    mixed: Vec<bool>,
+    /// `L_nuc / L_phot` (approximation 2).
+    lnuc_div_l: f64,
+    skip_hard: bool,
+    /// The largest `ln T` of the new model.
+    ln_t_max: f64,
+    /// `log_max_temperature` of the new model.
+    lg_t_max: f64,
+}
+
+impl Try<'_> {
+    /// Centre `(X, X_old)` of species `j`.
+    fn xc(&self, j: usize) -> (f64, f64) {
+        let c = self.s1.n_zones() - 1;
+        (self.s1.x.get(j, c), self.s0.x.get(j, c))
+    }
+}
+
+type Check = fn(&MesaLimits, &Try) -> Ck;
+
+/// The single-slot checks after `check_dX`, in `do_timestep_limits` order
+/// (`timestep.f90:155-321`).
+const CHECKS: &[(usize, Check)] = &[
+    (tlim::DL_DIV_L, MesaLimits::dl_div_l),
+    (tlim::DLGRHO, MesaLimits::dlg_rho),
+    (tlim::DLGT, MesaLimits::dlg_t),
+    (tlim::DLGR, MesaLimits::dlg_r),
+    (tlim::DLGL_HE, MesaLimits::lgl_he),
+    (tlim::DLGTEFF, MesaLimits::dlg_teff),
+    (tlim::DLGRHO_CNTR, MesaLimits::dlg_rho_cntr),
+    (tlim::DLGT_CNTR, MesaLimits::dlg_t_cntr),
+    (tlim::DLGT_MAX, MesaLimits::dlg_t_max),
+    (tlim::DLGT_MAX_AT_HIGH_T, MesaLimits::dlg_t_max_high_t),
+    (tlim::DELTA_YE_HIGHT, MesaLimits::dye_high_t),
+    (tlim::DX_DIV_X_CNTR, MesaLimits::dx_div_x_cntr),
+    (tlim::LG_XH_CNTR, MesaLimits::lg_xh_cntr),
+    (tlim::LG_XHE_CNTR, MesaLimits::lg_xhe_cntr),
+    (tlim::LG_XC_CNTR, MesaLimits::lg_xc_cntr),
+    (tlim::LG_XNE_CNTR, MesaLimits::lg_xne_cntr),
+    (tlim::LG_XO_CNTR, MesaLimits::lg_xo_cntr),
+    (tlim::LG_XSI_CNTR, MesaLimits::lg_xsi_cntr),
+    (tlim::XH_CNTR, MesaLimits::xh_cntr),
+    (tlim::XHE_CNTR, MesaLimits::xhe_cntr),
+    (tlim::XC_CNTR, MesaLimits::xc_cntr),
+    (tlim::XNE_CNTR, MesaLimits::xne_cntr),
+    (tlim::XO_CNTR, MesaLimits::xo_cntr),
+    (tlim::XSI_CNTR, MesaLimits::xsi_cntr),
+    (tlim::DMSTAR, MesaLimits::dmstar),
+    (tlim::LGL, MesaLimits::dlg_l),
+    (tlim::DELTA_HR, MesaLimits::delta_hr),
+    (tlim::DX_NUC_DROP, MesaLimits::dx_nuc_drop),
+];
+
+/// Parameters of one centre `lg X` check: limit, hard limit, `_min`,
+/// `_max`, `drop_only`.
+type LgX = (f64, f64, f64, f64, bool);
+
+/// MESA's default limits as a rail cap (lab `#2226`).
+#[derive(Debug, Clone, Default)]
+pub struct MesaLimits {
+    /// Off: no caps (the recipe default).
+    pub enabled: bool,
+    /// The controls, from the case's inlist.
+    pub controls: MesaLimitControls,
+    /// Mixed faces of the last split stage (`nz + 1`, surface first).
+    pub mixed: Option<Arc<Mutex<Vec<bool>>>>,
+    /// `(age, model)` of the last try's start and its `(dt, ratio)`.
+    pending: Option<((f64, u64), f64, f64)>,
+    /// The last accepted step's `(dt, ratio)` (`dt_old`,
+    /// `dt_limit_ratio_old`).
+    old: Option<(f64, f64)>,
+    /// A try was rejected since the last judged try (a retry).
+    rejected: bool,
+    /// `timestep_hold` (a model number).
+    hold: i64,
+    /// `model_number_for_last_retry`.
+    last_retry_model: i64,
+    /// A step has been accepted: `doing_first_model_of_run` is false.
+    started: bool,
+    /// The verdict on the last judged try.
+    verdict: Option<LimitVerdict>,
+    /// The limiting reason and next step of the last judged try.
+    last_why: Option<(&'static str, f64)>,
+}
+
+impl Component for MesaLimits {
+    fn name(&self) -> &'static str {
+        "mesa-limits (lab)"
+    }
+
+    fn on_reject(&mut self) {
+        self.rejected = true;
+    }
+
+    fn on_accept(&mut self, _accepted: &State) {
+        self.started = true;
+    }
+
+    /// `[dt_old, ratio_old (0: none), timestep_hold,
+    /// model_number_for_last_retry, started (0 or 1)]`.
+    fn snapshot(&self) -> Vec<f64> {
+        let (d, r) = self.old.unwrap_or((0.0, 0.0));
+        #[allow(clippy::cast_precision_loss)]
+        let v = vec![
+            d,
+            r,
+            self.hold as f64,
+            self.last_retry_model as f64,
+            f64::from(u8::from(self.started)),
+        ];
+        v
+    }
+
+    fn restore(&mut self, data: &[f64]) -> Result<(), String> {
+        let [d, r, h, l, s] = data else {
+            return Err(format!(
+                "{}: a snapshot has 5 numbers, got {}",
+                self.name(),
+                data.len()
+            ));
+        };
+        self.old = (*r > 0.0).then_some((*d, *r));
+        #[allow(clippy::cast_possible_truncation)]
+        {
+            self.hold = *h as i64;
+            self.last_retry_model = *l as i64;
+        }
+        self.started = *s != 0.0;
+        self.pending = None;
+        self.rejected = false;
+        Ok(())
+    }
+}
+
 impl MesaLimits {
     /// A rule with the given controls and mixed-face hook.
     #[must_use]
@@ -433,112 +548,32 @@ impl MesaLimits {
             enabled,
             controls,
             mixed,
+            // `timestep_hold = -111` at the start of a run (evolve.f90:370).
+            hold: -111,
+            last_retry_model: -1,
             ..Self::default()
         }
     }
 
-    /// Every transcribed limit's ratio, named, for the try `start -> end`.
+    /// The limiting reason (MESA's `dt_why_str`) and the next step (s) of
+    /// the last judged try; `("retry", retry step)` after a hard limit.
     #[must_use]
-    pub fn ratios(
+    pub const fn last_why(&self) -> Option<(&'static str, f64)> {
+        self.last_why
+    }
+
+    /// Every slot's ratio for the try `start -> end`, or the retry or stop
+    /// that ends the evaluation (`do_timestep_limits`, `timestep.f90:
+    /// 93-381`, up to the `maxloc`). `first` is `doing_first_model_of_run`:
+    /// only `varcontrol` is evaluated.
+    #[must_use]
+    pub fn evaluate(
         &self,
         start: &State,
         end: &State,
-    ) -> Vec<(&'static str, f64)> {
-        let c = &self.controls;
-        let k = c.time_delta_coeff;
-        let ctr = end.n_zones() - 1;
-        let xa = |s: &State, j: usize| s.x.get(j, ctr);
-        let vc = varcontrol(start, end) / c.varcontrol_target.max(1e-99);
-        let mut out = vec![("varcontrol", vc)];
-        let (x_c, x_c0) = (xa(end, H1), xa(start, H1));
-        let (y_c, y_c0) = (xa(end, HE4), xa(start, HE4));
-        // check_lg_XH_cntr, timestep.f90:1531-1540.
-        if x_c >= 1e-10 {
-            let (lim, lo, hi) = c.delta_lg_xh_cntr;
-            let lg = Exact::log10(x_c);
-            let lg0 = Exact::log10(x_c0.max(1e-99));
-            if lg <= hi && lg >= lo && !(c.delta_lg_xh_drop_only && lg >= lg0) {
-                out.push(("lg_XH_cntr", change(lg - lg0, lim, k)));
-            }
-        }
-        // check_lg_XHe_cntr, timestep.f90:1563-1573.
-        if y_c >= x_c.max(1e-10) {
-            let (lim, lo, hi) = c.delta_lg_xhe_cntr;
-            let lg = Exact::log10(y_c);
-            let lg0 = Exact::log10(y_c0.max(1e-99));
-            if lg <= hi && lg >= lo && !(c.delta_lg_xhe_drop_only && lg >= lg0)
-            {
-                out.push(("lg_XHe_cntr", change(lg - lg0, lim, k)));
-            }
-        }
-        // check_XH/XHe/XC/XO_cntr.
-        for (i, (name, j)) in [
-            ("XH_cntr", H1),
-            ("XHe_cntr", HE4),
-            ("XC_cntr", C12),
-            ("XO_cntr", O16),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let (x, x0) = (xa(end, j), xa(start, j));
-            if !(c.delta_x_drop_only[i] && x >= x0) {
-                out.push((name, change(x - x0, c.delta_x_cntr[i], k)));
-            }
-        }
-        // check_dX_div_X_cntr, timestep.f90:1494-1512: `_min`/`_max` are
-        // compared with X itself upstream.
-        let (lim, lo, hi) = c.delta_dx_div_x_cntr;
-        let mut mx = -1.0_f64;
-        for j in 0..end.x.n_species() {
-            let x = xa(end, j);
-            if x > hi || x < lo || x <= 0.0 {
-                continue;
-            }
-            let dx = x - xa(start, j);
-            if c.delta_dx_div_x_drop_only && dx > 0.0 {
-                continue;
-            }
-            mx = mx.max((dx / x).abs());
-        }
-        if mx > 0.0 {
-            out.push(("dX_div_X_cntr", change(mx, lim, k)));
-        }
-        // check_dlgRho_cntr_change, timestep.f90:1427.
-        out.push((
-            "lgRho_cntr",
-            change(
-                (end.ln_rho[ctr] - start.ln_rho[ctr]) / LN10,
-                c.delta_lgrho_cntr_limit,
-                k,
-            ),
-        ));
-        // check_dlgT_cntr_change, timestep.f90:1379-1384.
-        let skip_t = c.delta_lgt_cntr_only_after_near_zams
-            && x_c > 0.1
-            && crate::diag::lnuc_div_l() < c.lnuc_div_l_zams_limit;
-        if !skip_t {
-            out.push((
-                "lgT_cntr",
-                change(
-                    (end.ln_t[ctr] - start.ln_t[ctr]) / LN10,
-                    c.delta_lgt_cntr_limit,
-                    k,
-                ),
-            ));
-        }
-        out.push(("dX_div_X", self.dx_div_x(start, end)));
-        out
-    }
-
-    /// `check_dX` (`timestep.f90:476-673`) for `dX_div_X_limit(1:2)` on
-    /// `h1` and `he4` with the defaults' `dX_decreases_only = .true.`: the
-    /// largest relative decrease over cells with `X >= min_X`, skipping
-    /// cells with a mixed face and cells within `dX_mix_dist_limit` above a
-    /// mixing boundary that has another boundary above it (the
-    /// `binary_search` rule, `timestep.f90:546-553`).
-    fn dx_div_x(&self, start: &State, end: &State) -> f64 {
-        let c = &self.controls;
+        skip_hard: bool,
+        first: bool,
+    ) -> Outcome {
         let nz = end.n_zones();
         let mixed = self
             .mixed
@@ -546,10 +581,68 @@ impl MesaLimits {
             .and_then(|m| m.lock().ok().map(|v| v.clone()))
             .filter(|v| v.len() == nz + 1)
             .unwrap_or_else(|| vec![false; nz + 1]);
+        let t = Try {
+            s0: start,
+            s1: end,
+            mixed,
+            lnuc_div_l: crate::diag::lnuc_div_l(),
+            skip_hard,
+            ln_t_max: ln_t_max(end),
+            lg_t_max: lg_t_max(end),
+        };
+        let mut r = vec![0.0; tlim::NUM + 1];
+        let c = &self.controls;
+        // check_varcontrol_limit, timestep.f90:2244-2291.
+        let vc = varcontrol(start, end) / c.varcontrol_target.max(1e-99);
+        r[tlim::STRUC] = vc;
+        if vc > c.varcontrol_dt_limit_ratio_hard_max {
+            return Outcome::Retry("varcontrol_dt_limit_ratio_hard_max".into());
+        }
+        if first {
+            return Outcome::Ratios(r);
+        }
+        if end.j_rot.is_some() {
+            return Outcome::Stop(
+                "adjust_J_q_limit: rotation is not in the limits".into(),
+            );
+        }
+        match self.dx_ratios(&t) {
+            Ok((a, b)) => {
+                r[tlim::DX] = a;
+                r[tlim::DX_DIV_X] = b;
+            }
+            Err(m) => return Outcome::Retry(m),
+        }
+        for (slot, f) in CHECKS {
+            match f(self, &t) {
+                Ck::Skip => {}
+                Ck::Set(v) => r[*slot] = v,
+                Ck::Retry(m) => return Outcome::Retry(m),
+                Ck::Stop(m) => return Outcome::Stop(m),
+            }
+        }
+        Outcome::Ratios(r)
+    }
+
+    /// `check_dX` (`timestep.f90:476-673`): for every control `i`, the
+    /// largest decrease (`dX_limit`) and relative decrease
+    /// (`dX_div_X_limit`) of species `dX_limit_species(i)` over cells with
+    /// no mixed face and away from inner mixing boundaries
+    /// (`dX_mix_dist_limit`, the `binary_search` rule, `timestep.f90:
+    /// 546-553`). Upstream quirks kept: `'X'` and `'Y'` match no species
+    /// (`cid /= a .or. cid /= b` always holds, `timestep.f90:563-566`), and
+    /// `dX_decreases_only` is indexed by species, not by control
+    /// (`timestep.f90:575`). Returns the retry message of a hard limit.
+    fn dx_ratios(&self, t: &Try) -> Result<(f64, f64), String> {
+        let c = &self.controls;
+        let coeff = c.time_delta_coeff;
+        let (s0, s1) = (t.s0, t.s1);
+        let nz = s1.n_zones();
+        let mixed = &t.mixed;
         // Mass inside each face, face f above cell f (surface first).
         let mut m_face = vec![0.0; nz + 1];
         for f in (0..nz).rev() {
-            m_face[f] = m_face[f + 1] + end.dm[f];
+            m_face[f] = m_face[f + 1] + s1.dm[f];
         }
         // Boundaries from the centre outwards (mix_info.f90:823-850).
         let mut bdy: Vec<f64> = Vec::new();
@@ -560,19 +653,40 @@ impl MesaLimits {
                 inside = mixed[f];
             }
         }
-        let dist = c.dx_mix_dist_limit * MSUN;
-        let mut out = 0.0_f64;
-        for (s, j) in [H1, HE4].into_iter().enumerate() {
-            let lim = c.dx_div_x_limit[s] * c.time_delta_coeff;
-            if lim <= 0.0 || c.dx_div_x_limit[s] >= 1.0 {
+        let dist = c.dx_mix_dist_limit * M_SUN;
+        let (mut out_dx, mut out_div) = (0.0_f64, 0.0_f64);
+        for i in 0..MAX_DX {
+            if c.dx_limit[i] >= 1.0
+                && c.dx_hard_limit[i] >= 1.0
+                && c.dx_div_x_limit[i] >= 1.0
+                && c.dx_div_x_hard_limit[i] >= 1.0
+            {
                 continue;
             }
-            let mut best = -1.0_f64;
-            for i in 0..nz {
-                if mixed[i] || mixed[i + 1] {
+            let dx_lim = c.dx_limit[i] * coeff;
+            let dx_hard = c.dx_hard_limit[i] * coeff;
+            let (div_lim, div_hard) =
+                if t.lg_t_max > c.dx_div_x_at_high_t_limit_lgt_min[i] {
+                    (
+                        c.dx_div_x_at_high_t_limit[i],
+                        c.dx_div_x_at_high_t_hard_limit[i],
+                    )
+                } else {
+                    (c.dx_div_x_limit[i], c.dx_div_x_hard_limit[i])
+                };
+            let (div_lim, div_hard) = (div_lim * coeff, div_hard * coeff);
+            let sp = c.dx_limit_species[i].as_str();
+            let species: Vec<usize> = match sp {
+                "X" | "Y" => Vec::new(),
+                "Z" => (0..NAMES.len()).filter(|&j| Z[j] > 2.0).collect(),
+                _ => iso(sp).into_iter().collect(),
+            };
+            let (mut max_dx, mut max_div) = (-1.0_f64, -1.0_f64);
+            for cell in 0..nz {
+                if mixed[cell] || mixed[cell + 1] {
                     continue;
                 }
-                let m = m_face[i];
+                let m = m_face[cell];
                 let n = bdy.len();
                 if n > 1 && m >= bdy[0] && m < bdy[n - 1] {
                     let b = bdy.iter().rposition(|q| *q <= m).unwrap_or(0);
@@ -580,18 +694,682 @@ impl MesaLimits {
                         continue;
                     }
                 }
-                let x = end.x.get(j, i);
-                if x >= c.dx_div_x_limit_min_x[s] {
-                    best = best.max((start.x.get(j, i) - x) / x);
+                for &j in &species {
+                    let x = s1.x.get(j, cell);
+                    let mut d = s0.x.get(j, cell) - x;
+                    if !c.dx_decreases_only[j] && d < 0.0 {
+                        d = -d;
+                    }
+                    if x >= c.dx_limit_min_x[i] {
+                        if !t.skip_hard && d > dx_hard {
+                            return Err(format!("dX {} hard limit", NAMES[j]));
+                        }
+                        max_dx = max_dx.max(d);
+                    }
+                    if x >= c.dx_div_x_limit_min_x[i] {
+                        let dd = d / x;
+                        if !t.skip_hard && dd > div_hard {
+                            return Err(format!(
+                                "dX_div_X {} hard limit",
+                                NAMES[j]
+                            ));
+                        }
+                        max_div = max_div.max(dd);
+                    }
                 }
             }
-            out = out.max(change(
-                best.max(0.0),
-                c.dx_div_x_limit[s],
-                c.time_delta_coeff,
+            if dx_lim > 0.0 {
+                let q = max_dx / dx_lim;
+                if q > out_dx {
+                    out_dx = if q <= 1.0 { 0.0 } else { q };
+                }
+            }
+            if div_lim > 0.0 {
+                let q = max_div / div_lim;
+                if q > out_div {
+                    out_div = if q <= 1.0 { 0.0 } else { q };
+                }
+            }
+        }
+        Ok((out_dx, out_div))
+    }
+
+    /// `check_dL_div_L` (`timestep.f90:676-729`); upstream does not zero
+    /// the ratio at or below 1.
+    fn dl_div_l(&self, t: &Try) -> Ck {
+        let c = &self.controls;
+        let min_l = L_SUN * c.dl_div_l_limit_min_l;
+        let lim = c.dl_div_l_limit * c.time_delta_coeff;
+        let hard = c.dl_div_l_hard_limit * c.time_delta_coeff;
+        if min_l <= 0.0 || (lim <= 0.0 && hard <= 0.0) {
+            return Ck::Skip;
+        }
+        let mut mx = -1.0_f64;
+        for k in 0..t.s1.n_zones() {
+            let l = t.s1.lum[k];
+            if l >= min_l {
+                let q = (l - t.s0.lum[k]).abs() / l;
+                if hard > 0.0 && !t.skip_hard && q > hard {
+                    return Ck::Retry("dL_div_L hard limit".into());
+                }
+                mx = mx.max(q);
+            }
+        }
+        if lim <= 0.0 {
+            return Ck::Skip;
+        }
+        Ck::Set(mx / lim)
+    }
+
+    /// `get_dlg*_info` with `check_dlg*_change` for one per-cell log
+    /// quantity (`timestep.f90:812-899, 946-986`): the largest absolute
+    /// change over cells at or above the gate.
+    #[allow(clippy::too_many_arguments)]
+    fn whole_star(
+        &self,
+        t: &Try,
+        new: &[f64],
+        old: &[f64],
+        gate_lg: f64,
+        lim: f64,
+        hard: f64,
+        msg: &str,
+    ) -> Ck {
+        let gate = LN10 * gate_lg;
+        let mut best: Option<f64> = None;
+        for (a, b) in new.iter().zip(old) {
+            if *a < gate {
+                continue;
+            }
+            let d = (a - b).abs();
+            if d > best.unwrap_or(0.0) {
+                best = Some(d);
+            }
+        }
+        best.map_or(Ck::Skip, |d| {
+            check_change(
+                d / LN10,
+                lim,
+                hard,
+                self.controls.time_delta_coeff,
+                t.skip_hard,
+                msg,
+            )
+        })
+    }
+
+    fn dlg_rho(&self, t: &Try) -> Ck {
+        let c = &self.controls;
+        self.whole_star(
+            t,
+            &t.s1.ln_rho,
+            &t.s0.ln_rho,
+            c.delta_lgrho_limit_min_lgrho,
+            c.delta_lgrho_limit,
+            c.delta_lgrho_hard_limit,
+            "delta_lgRho",
+        )
+    }
+
+    fn dlg_t(&self, t: &Try) -> Ck {
+        let c = &self.controls;
+        self.whole_star(
+            t,
+            &t.s1.ln_t,
+            &t.s0.ln_t,
+            c.delta_lgt_limit_min_lgt,
+            c.delta_lgt_limit,
+            c.delta_lgt_hard_limit,
+            "delta_lgT",
+        )
+    }
+
+    fn dlg_r(&self, t: &Try) -> Ck {
+        let c = &self.controls;
+        self.whole_star(
+            t,
+            &t.s1.ln_r,
+            &t.s0.ln_r,
+            c.delta_lgr_limit_min_lgr,
+            c.delta_lgr_limit,
+            c.delta_lgr_hard_limit,
+            "delta_lgR",
+        )
+    }
+
+    /// `check_lgL_He_change` (`timestep.f90:1128-1135`) needs
+    /// `power_he_burn`, which is not passed on: while the limit is on, the
+    /// rule stops once `lgT_max` reaches [`LG_T_FOR_HE_GUARD`].
+    fn lgl_he(&self, t: &Try) -> Ck {
+        let c = &self.controls;
+        if c.delta_lgl_he_limit <= 0.0 && c.delta_lgl_he_hard_limit <= 0.0 {
+            return Ck::Skip;
+        }
+        if t.lg_t_max >= LG_T_FOR_HE_GUARD {
+            return Ck::Stop(format!(
+                "delta_lgL_He_limit: power_he_burn is not passed to the \
+                 limits, and log10 T_max = {:.3} >= {LG_T_FOR_HE_GUARD}",
+                t.lg_t_max
             ));
         }
-        out
+        Ck::Skip
+    }
+
+    /// `check_dlgTeff_change` (`timestep.f90:1261-1278`).
+    fn dlg_teff(&self, t: &Try) -> Ck {
+        let c = &self.controls;
+        let (te, te0) = (teff(t.s1), teff(t.s0));
+        if te0 <= 0.0 || te <= 0.0 {
+            return Ck::Set(0.0);
+        }
+        zero_first(check_change(
+            safe_log10(te / te0),
+            c.delta_lgteff_limit,
+            c.delta_lgteff_hard_limit,
+            c.time_delta_coeff,
+            t.skip_hard,
+            "delta_lgTeff",
+        ))
+    }
+
+    /// `check_dlgRho_cntr_change` (`timestep.f90:1415-1435`).
+    fn dlg_rho_cntr(&self, t: &Try) -> Ck {
+        let c = &self.controls;
+        let k = t.s1.n_zones() - 1;
+        zero_first(check_change(
+            (t.s1.ln_rho[k] - t.s0.ln_rho[k]) / LN10,
+            c.delta_lgrho_cntr_limit,
+            c.delta_lgrho_cntr_hard_limit,
+            c.time_delta_coeff,
+            t.skip_hard,
+            "delta_lgRho_cntr",
+        ))
+    }
+
+    /// The `only_after_near_zams` gate (`timestep.f90:1379-1382,
+    /// 1323-1326`): before, while `X_c > 0.1` and `L_nuc / L_phot` is
+    /// below `Lnuc_div_L_zams_limit` (approximation 2).
+    fn before_zams(&self, t: &Try) -> bool {
+        let h1 = iso("h1").map_or(0.0, |j| t.xc(j).0);
+        h1 > 0.1 && t.lnuc_div_l < self.controls.lnuc_div_l_zams_limit
+    }
+
+    /// `check_dlgT_cntr_change` (`timestep.f90:1369-1391`).
+    fn dlg_t_cntr(&self, t: &Try) -> Ck {
+        let c = &self.controls;
+        if c.delta_lgt_cntr_limit_only_after_near_zams && self.before_zams(t) {
+            return Ck::Set(0.0);
+        }
+        let k = t.s1.n_zones() - 1;
+        zero_first(check_change(
+            (t.s1.ln_t[k] - t.s0.ln_t[k]) / LN10,
+            c.delta_lgt_cntr_limit,
+            c.delta_lgt_cntr_hard_limit,
+            c.time_delta_coeff,
+            t.skip_hard,
+            "delta_lgT_cntr",
+        ))
+    }
+
+    /// `check_dlgT_max_change` (`timestep.f90:1311-1339`).
+    fn dlg_t_max(&self, t: &Try) -> Ck {
+        let c = &self.controls;
+        if c.delta_lgt_max_limit_lgt_min < 0.0
+            || (c.delta_lgt_max_limit_only_after_near_zams
+                && self.before_zams(t))
+            || t.ln_t_max < c.delta_lgt_max_limit_lgt_min * LN10
+        {
+            return Ck::Set(0.0);
+        }
+        zero_first(check_change(
+            (t.ln_t_max - ln_t_max(t.s0)) / LN10,
+            c.delta_lgt_max_limit,
+            c.delta_lgt_max_hard_limit,
+            c.time_delta_coeff,
+            t.skip_hard,
+            "delta_lgT_max",
+        ))
+    }
+
+    /// `check_dlgT_max_at_high_T_change` (`timestep.f90:1342-1366`).
+    fn dlg_t_max_high_t(&self, t: &Try) -> Ck {
+        let c = &self.controls;
+        let gate = c.delta_lgt_max_at_high_t_limit_lgt_min;
+        if gate < 0.0 || t.ln_t_max < gate * LN10 {
+            return Ck::Set(0.0);
+        }
+        zero_first(check_change(
+            (t.ln_t_max - ln_t_max(t.s0)) / LN10,
+            c.delta_lgt_max_at_high_t_limit,
+            c.delta_lgt_max_at_high_t_hard_limit,
+            c.time_delta_coeff,
+            t.skip_hard,
+            "delta_lgT_max_at_high_T",
+        ))
+    }
+
+    /// `check_dYe_highT_change` (`timestep.f90:1281-1308`) with `ye = sum(X
+    /// Z / A) / sum(X)`; upstream never skips this hard limit.
+    fn dye_high_t(&self, t: &Try) -> Ck {
+        let c = &self.controls;
+        let ye = |s: &State, k: usize| {
+            let (mut a, mut b) = (0.0, 0.0);
+            for j in 0..NAMES.len() {
+                let x = s.x.get(j, k);
+                a += x * Z[j] / A[j];
+                b += x;
+            }
+            a / b
+        };
+        let ln_lim = Exact::ln(c.mint_for_hight_ye_limit.max(1e-99));
+        let mut mx = 0.0_f64;
+        for k in 0..t.s1.n_zones() {
+            if t.s1.ln_t[k] < ln_lim {
+                continue;
+            }
+            let d = (ye(t.s1, k) - ye(t.s0, k)).abs();
+            if d > mx {
+                mx = d;
+            }
+        }
+        zero_first(check_change(
+            mx,
+            c.delta_ye_hight_limit,
+            c.delta_ye_hight_hard_limit,
+            c.time_delta_coeff,
+            false,
+            "delta_Ye_highT",
+        ))
+    }
+
+    /// `check_dX_div_X_cntr` (`timestep.f90:1484-1516`); `_min` and `_max`
+    /// are compared with `X` itself upstream.
+    fn dx_div_x_cntr(&self, t: &Try) -> Ck {
+        let c = &self.controls;
+        let mut mx = -1.0_f64;
+        for j in 0..t.s1.x.n_species() {
+            let (x, x0) = t.xc(j);
+            if x > c.delta_dx_div_x_cntr_max
+                || x < c.delta_dx_div_x_cntr_min
+                || x <= 0.0
+            {
+                continue;
+            }
+            let dx = x - x0;
+            if c.delta_dx_div_x_drop_only && dx > 0.0 {
+                continue;
+            }
+            mx = mx.max((dx / x).abs());
+        }
+        if mx <= 0.0 {
+            return Ck::Skip;
+        }
+        check_change(
+            mx,
+            c.delta_dx_div_x_cntr_limit,
+            c.delta_dx_div_x_cntr_hard_limit,
+            c.time_delta_coeff,
+            t.skip_hard,
+            "delta_dX_div_X_cntr",
+        )
+    }
+
+    /// The centre `lg X` checks (`timestep.f90:1519-1725`): species `sp`,
+    /// with every species of `needs` in the network, is checked while its
+    /// centre value is at least `1d-10` and at least that of each species
+    /// in `needs`.
+    fn lg_x_cntr(
+        &self,
+        t: &Try,
+        sp: &str,
+        needs: &[&str],
+        (lim, hard, lo, hi, drop_only): LgX,
+        msg: &str,
+    ) -> Ck {
+        let Some(j) = iso(sp) else { return Ck::Skip };
+        let mut floor = 1e-10_f64;
+        for n in needs {
+            let Some(i) = iso(n) else { return Ck::Skip };
+            floor = floor.max(t.xc(i).0);
+        }
+        let (x, x0) = t.xc(j);
+        if x < floor {
+            return Ck::Skip;
+        }
+        let lg = Exact::log10(x);
+        if lg > hi || lg < lo {
+            return Ck::Skip;
+        }
+        let lg0 = safe_log10(x0);
+        if drop_only && lg >= lg0 {
+            return Ck::Skip;
+        }
+        check_change(
+            lg - lg0,
+            lim,
+            hard,
+            self.controls.time_delta_coeff,
+            t.skip_hard,
+            msg,
+        )
+    }
+
+    fn lg_xh_cntr(&self, t: &Try) -> Ck {
+        let c = &self.controls;
+        let p = (
+            c.delta_lg_xh_cntr_limit,
+            c.delta_lg_xh_cntr_hard_limit,
+            c.delta_lg_xh_cntr_min,
+            c.delta_lg_xh_cntr_max,
+            c.delta_lg_xh_drop_only,
+        );
+        self.lg_x_cntr(t, "h1", &[], p, "delta_lg_XH_cntr")
+    }
+
+    fn lg_xhe_cntr(&self, t: &Try) -> Ck {
+        let c = &self.controls;
+        let p = (
+            c.delta_lg_xhe_cntr_limit,
+            c.delta_lg_xhe_cntr_hard_limit,
+            c.delta_lg_xhe_cntr_min,
+            c.delta_lg_xhe_cntr_max,
+            c.delta_lg_xhe_drop_only,
+        );
+        self.lg_x_cntr(t, "he4", &["h1"], p, "delta_lg_XHe_cntr")
+    }
+
+    fn lg_xc_cntr(&self, t: &Try) -> Ck {
+        let c = &self.controls;
+        let p = (
+            c.delta_lg_xc_cntr_limit,
+            c.delta_lg_xc_cntr_hard_limit,
+            c.delta_lg_xc_cntr_min,
+            c.delta_lg_xc_cntr_max,
+            c.delta_lg_xc_drop_only,
+        );
+        self.lg_x_cntr(t, "c12", &["h1", "he4"], p, "delta_lg_XC_cntr")
+    }
+
+    fn lg_xne_cntr(&self, t: &Try) -> Ck {
+        let c = &self.controls;
+        let p = (
+            c.delta_lg_xne_cntr_limit,
+            c.delta_lg_xne_cntr_hard_limit,
+            c.delta_lg_xne_cntr_min,
+            c.delta_lg_xne_cntr_max,
+            c.delta_lg_xne_drop_only,
+        );
+        self.lg_x_cntr(t, "ne20", &["h1", "he4", "c12"], p, "delta_lg_XNe_cntr")
+    }
+
+    fn lg_xo_cntr(&self, t: &Try) -> Ck {
+        let c = &self.controls;
+        let p = (
+            c.delta_lg_xo_cntr_limit,
+            c.delta_lg_xo_cntr_hard_limit,
+            c.delta_lg_xo_cntr_min,
+            c.delta_lg_xo_cntr_max,
+            c.delta_lg_xo_drop_only,
+        );
+        self.lg_x_cntr(t, "o16", &["h1", "he4", "c12"], p, "delta_lg_XO_cntr")
+    }
+
+    fn lg_xsi_cntr(&self, t: &Try) -> Ck {
+        let c = &self.controls;
+        let p = (
+            c.delta_lg_xsi_cntr_limit,
+            c.delta_lg_xsi_cntr_hard_limit,
+            c.delta_lg_xsi_cntr_min,
+            c.delta_lg_xsi_cntr_max,
+            c.delta_lg_xsi_drop_only,
+        );
+        self.lg_x_cntr(t, "si28", &["h1", "he4", "c12"], p, "delta_lg_XSi_cntr")
+    }
+
+    /// The centre `X` checks (`timestep.f90:1728-1881`).
+    fn x_cntr(
+        &self,
+        t: &Try,
+        sp: &str,
+        (lim, hard, drop_only): (f64, f64, bool),
+        msg: &str,
+    ) -> Ck {
+        let Some(j) = iso(sp) else { return Ck::Skip };
+        let (x, x0) = t.xc(j);
+        if drop_only && x >= x0 {
+            return Ck::Skip;
+        }
+        check_change(
+            x - x0,
+            lim,
+            hard,
+            self.controls.time_delta_coeff,
+            t.skip_hard,
+            msg,
+        )
+    }
+
+    fn xh_cntr(&self, t: &Try) -> Ck {
+        let c = &self.controls;
+        let p = (
+            c.delta_xh_cntr_limit,
+            c.delta_xh_cntr_hard_limit,
+            c.delta_xh_drop_only,
+        );
+        self.x_cntr(t, "h1", p, "delta_XH_cntr")
+    }
+
+    fn xhe_cntr(&self, t: &Try) -> Ck {
+        let c = &self.controls;
+        let p = (
+            c.delta_xhe_cntr_limit,
+            c.delta_xhe_cntr_hard_limit,
+            c.delta_xhe_drop_only,
+        );
+        self.x_cntr(t, "he4", p, "delta_XHe_cntr")
+    }
+
+    fn xc_cntr(&self, t: &Try) -> Ck {
+        let c = &self.controls;
+        let p = (
+            c.delta_xc_cntr_limit,
+            c.delta_xc_cntr_hard_limit,
+            c.delta_xc_drop_only,
+        );
+        self.x_cntr(t, "c12", p, "delta_XC_cntr")
+    }
+
+    fn xne_cntr(&self, t: &Try) -> Ck {
+        let c = &self.controls;
+        let p = (
+            c.delta_xne_cntr_limit,
+            c.delta_xne_cntr_hard_limit,
+            c.delta_xne_drop_only,
+        );
+        self.x_cntr(t, "ne20", p, "delta_XNe_cntr")
+    }
+
+    fn xo_cntr(&self, t: &Try) -> Ck {
+        let c = &self.controls;
+        let p = (
+            c.delta_xo_cntr_limit,
+            c.delta_xo_cntr_hard_limit,
+            c.delta_xo_drop_only,
+        );
+        self.x_cntr(t, "o16", p, "delta_XO_cntr")
+    }
+
+    fn xsi_cntr(&self, t: &Try) -> Ck {
+        let c = &self.controls;
+        let p = (
+            c.delta_xsi_cntr_limit,
+            c.delta_xsi_cntr_hard_limit,
+            c.delta_xsi_drop_only,
+        );
+        self.x_cntr(t, "si28", p, "delta_XSi_cntr")
+    }
+
+    /// `check_delta_mstar` (`timestep.f90:1915-1938`).
+    fn dmstar(&self, t: &Try) -> Ck {
+        let c = &self.controls;
+        let d = Exact::log10(mstar(t.s1) / mstar(t.s0)).abs();
+        let lim = c.delta_lg_star_mass_limit * c.time_delta_coeff;
+        let hard = c.delta_lg_star_mass_hard_limit * c.time_delta_coeff;
+        if hard > 0.0 && !t.skip_hard && d > hard {
+            return Ck::Retry("delta_lg_star_mass_hard_limit".into());
+        }
+        if lim <= 0.0 {
+            return Ck::Skip;
+        }
+        let r = d / lim;
+        Ck::Set(if r <= 1.0 { 0.0 } else { r })
+    }
+
+    /// `check_delta_lgL` (`timestep.f90:1961-1987`), `L_surf` in Lsun.
+    fn dlg_l(&self, t: &Try) -> Ck {
+        let c = &self.controls;
+        let (l, l0) = (t.s1.lum[0] / L_SUN, t.s0.lum[0] / L_SUN);
+        let d = if l < c.delta_lgl_limit_l_min || l0 <= 0.0 {
+            0.0
+        } else {
+            Exact::log10(l / l0)
+        };
+        zero_first(check_change(
+            d,
+            c.delta_lgl_limit,
+            c.delta_lgl_hard_limit,
+            c.time_delta_coeff,
+            t.skip_hard,
+            "delta_lgL",
+        ))
+    }
+
+    /// `check_delta_HR` (`timestep.f90:1990-2020`), `L_phot` the surface
+    /// luminosity.
+    fn delta_hr(&self, t: &Try) -> Ck {
+        let c = &self.controls;
+        let (l, l0) = (t.s1.lum[0], t.s0.lum[0]);
+        let (te, te0) = (teff(t.s1), teff(t.s0));
+        if l0 <= 0.0 || te0 <= 0.0 || l <= 0.0 || te <= 0.0 {
+            return Ck::Skip;
+        }
+        let a = c.delta_hr_ds_l * Exact::log10(l / l0);
+        let b = c.delta_hr_ds_teff * Exact::log10(te / te0);
+        check_change(
+            Exact::sqrt(a * a + b * b),
+            c.delta_hr_limit,
+            c.delta_hr_hard_limit,
+            c.time_delta_coeff,
+            t.skip_hard,
+            "delta_HR",
+        )
+    }
+
+    /// `check_dX_nuc_drop` (`timestep.f90:2100-2241`) bounded by the actual
+    /// drops (approximation 4): skipped while no drop decides it, a stop
+    /// otherwise.
+    fn dx_nuc_drop(&self, t: &Try) -> Ck {
+        let c = &self.controls;
+        let hard = c.dx_nuc_drop_hard_limit * c.time_delta_coeff;
+        let mut lim = c.dx_nuc_drop_limit * c.time_delta_coeff;
+        if t.lg_t_max >= 9.45 && c.dx_nuc_drop_limit_at_high_t > 0.0 {
+            lim = c.dx_nuc_drop_limit_at_high_t;
+        }
+        let mut top = (0.0_f64, 0usize, 0usize);
+        for k in 0..t.s1.n_zones() {
+            for j in 0..NAMES.len() {
+                if A[j] > c.dx_nuc_drop_max_a_limit || Z[j] <= 2.0 {
+                    continue;
+                }
+                let x = t.s1.x.get(j, k);
+                if x < c.dx_nuc_drop_min_x_limit {
+                    continue;
+                }
+                let d = t.s0.x.get(j, k) - x;
+                if d > top.0 {
+                    top = (d, j, k);
+                }
+            }
+        }
+        let u = top.0;
+        let hard_decided = hard <= 0.0 || t.skip_hard || u <= hard;
+        let soft_decided = lim <= 0.0 || u <= lim;
+        if hard_decided && soft_decided {
+            return Ck::Skip;
+        }
+        Ck::Stop(format!(
+            "dX_nuc_drop_limit: {} drops by {u:e} in cell {} (limit {lim:e}, \
+             hard limit {hard:e}); dxdt_nuc and the mixing coefficients are \
+             not passed to the limits",
+            NAMES[top.1], top.2
+        ))
+    }
+
+    /// The model number this try makes (MESA's `model_number` in a try).
+    fn try_model(start: &State) -> i64 {
+        i64::try_from(start.model_number).map_or(i64::MAX, |m| m + 1)
+    }
+
+    /// The next step after a try of `dt` whose slots hold `ratios`, and its
+    /// slot (`timestep.f90:323-365` and `timestep_controller`).
+    fn next_step(
+        &self,
+        ratios: &[f64],
+        dt: f64,
+        end: &State,
+        model: i64,
+    ) -> (f64, usize, f64) {
+        let c = &self.controls;
+        // maxloc: the first slot with the largest ratio.
+        let mut i_limit = 1;
+        for (i, v) in ratios.iter().enumerate().skip(1) {
+            if *v > ratios[i_limit] {
+                i_limit = i;
+            }
+        }
+        let r = ratios[i_limit].max(1e-10);
+        let old = self.old.filter(|_| c.use_dt_low_pass_controller);
+        let mut next = filter_dt_next(dt, r, old);
+        let growth = c.growth_factor(lg_t_max(end));
+        if growth > 0.0 && next > growth * dt {
+            next = growth * dt;
+            if i_limit == tlim::STRUC {
+                i_limit = tlim::MAX_TIMESTEP_FACTOR;
+            }
+        }
+        if c.min_timestep_factor > 0.0 && next < c.min_timestep_factor * dt {
+            next = c.min_timestep_factor * dt;
+            if i_limit == tlim::STRUC {
+                i_limit = tlim::MIN_TIMESTEP_FACTOR;
+            }
+        }
+        // timestep_controller, timestep.f90:39-90, with the largest step
+        // of pick_next_timestep, evolve.f90:2051-2058.
+        if c.force_timestep > 0.0 {
+            return (c.force_timestep, tlim::FORCE_TIMESTEP, r);
+        }
+        let mut max_dt = if c.max_years_for_timestep > 0.0 {
+            let m = YEAR * c.max_years_for_timestep;
+            if c.max_timestep > 0.0 && c.max_timestep < m {
+                c.max_timestep
+            } else {
+                m
+            }
+        } else {
+            c.max_timestep
+        };
+        if max_dt <= 0.0 {
+            max_dt = 1e99;
+        }
+        if next > max_dt {
+            next = max_dt;
+            i_limit = tlim::MAX_TIMESTEP;
+        }
+        if self.hold > model && next > dt {
+            next = dt;
+            i_limit = tlim::TIMESTEP_HOLD;
+        }
+        (next, i_limit, r)
     }
 }
 
@@ -603,6 +1381,7 @@ impl<P: MathPolicy> TimestepLimits<P> for MesaLimits {
         dt: f64,
         caps: &mut Vec<RailLimit>,
     ) {
+        self.verdict = None;
         if !self.enabled {
             return;
         }
@@ -616,40 +1395,53 @@ impl<P: MathPolicy> TimestepLimits<P> for MesaLimits {
                 self.old = Some((pdt, pr));
             }
         }
-        let rs = self.ratios(start, end);
-        let (name, raw) = rs.iter().copied().fold(("none", 0.0), |a, b| {
-            if b.1 > a.1 {
-                b
-            } else {
-                a
-            }
-        });
-        let r = raw.max(1e-10);
-        self.pending = Some((key, dt, r));
+        let model = Self::try_model(start);
         let c = &self.controls;
-        let old = self.old.filter(|_| c.use_dt_low_pass_controller);
-        let mut next = filter_dt_next(dt, r, old);
-        let mut why = name;
-        if c.max_timestep_factor > 0.0 && next > c.max_timestep_factor * dt {
-            next = c.max_timestep_factor * dt;
-            if why == "varcontrol" {
-                why = "max_increase";
+        if std::mem::take(&mut self.rejected) {
+            // prepare_to_retry, evolve.f90:2266-2275.
+            self.last_retry_model = model;
+            #[allow(clippy::cast_possible_truncation)]
+            {
+                self.hold = model + c.retry_hold as i64;
             }
         }
-        if c.min_timestep_factor > 0.0 && next < c.min_timestep_factor * dt {
-            next = c.min_timestep_factor * dt;
-            if why == "varcontrol" {
-                why = "min_decrease";
+        let skip_hard = !c.never_skip_hard_limits
+            && (self.hold >= model
+                || (c.relax_hard_limits_after_retry
+                    && self.last_retry_model == model));
+        let factor = c.timestep_factor_for_retries;
+        let ratios = match self.evaluate(start, end, skip_hard, !self.started) {
+            Outcome::Ratios(r) => r,
+            Outcome::Retry(m) => {
+                self.last_why = Some(("retry", dt * factor));
+                if crate::diag::enabled() {
+                    crate::diag::set("mesa", format!("retry: {m}"));
+                }
+                self.verdict = Some(LimitVerdict::Retry {
+                    control: "mesa_timestep_limits",
+                    dt_factor: factor,
+                });
+                return;
             }
-        }
-        if c.max_years_for_timestep > 0.0 {
-            next = next.min(c.max_years_for_timestep * crate::consts::YEAR);
-        }
+            Outcome::Stop(m) => {
+                self.verdict = Some(LimitVerdict::Stop {
+                    control: "mesa_timestep_limits",
+                    message: m,
+                });
+                return;
+            }
+        };
+        let (next, i_limit, r) = self.next_step(&ratios, dt, end, model);
+        self.pending = Some((key, dt, r));
+        let why = why_str(i_limit);
+        self.last_why = Some((why, next));
+        self.verdict = Some(LimitVerdict::Keep);
         if crate::diag::enabled() {
-            let shown: Vec<String> = rs
+            let shown: Vec<String> = ratios
                 .iter()
-                .filter(|(_, v)| *v > 0.0)
-                .map(|(n, v)| format!("{n}={v:.3}"))
+                .enumerate()
+                .filter(|(_, v)| **v > 0.0)
+                .map(|(i, v)| format!("{}={v:.3}", why_str(i)))
                 .collect();
             crate::diag::set(
                 "mesa",
@@ -665,123 +1457,11 @@ impl<P: MathPolicy> TimestepLimits<P> for MesaLimits {
             max_dt: next,
         });
     }
+
+    fn verdict(&mut self) -> LimitVerdict {
+        self.verdict.take().unwrap_or(LimitVerdict::Keep)
+    }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use spyres_next_engine::state::SpeciesMajor;
-
-    fn state(ln_rho: &[f64], ln_t: &[f64], ln_r: &[f64]) -> State {
-        let nz = ln_rho.len();
-        State {
-            dm: vec![1e30; nz],
-            ln_rho: ln_rho.to_vec(),
-            ln_t: ln_t.to_vec(),
-            ln_r: ln_r.to_vec(),
-            lum: vec![1e33; nz],
-            x: SpeciesMajor::zeros(8, nz),
-            ..State::default()
-        }
-    }
-
-    #[test]
-    fn change_is_zero_up_to_the_limit_and_the_ratio_above() {
-        assert_eq!(change(0.01, 0.01, 1.0), 0.0);
-        assert_eq!(change(-0.03, 0.01, 1.0), 3.0);
-        // time_delta_coeff 2 doubles the limit.
-        assert_eq!(change(0.03, 0.01, 2.0), 1.5);
-        assert_eq!(change(5.0, -1.0, 1.0), 0.0);
-    }
-
-    #[test]
-    fn varcontrol_matches_the_upstream_sum_on_six_cells() {
-        // Only ln T changes, by 0.1 in cell 2 (0-based, surface first).
-        // Interior windows k = 2, 3 (0-based) both contain cell 2: 2 x
-        // 0.1/5; the surface 3-cell term contains it: 0.1/3; the
-        // (2x0 + x1) and centre terms do not. sumterm(lnT) = 0.04 +
-        // 0.0333... = 0.0733...; sumscales = max(1,|lnrho_0|=2) + max(1,
-        // |lnT_0|=10) + max(1, |lnR_0|=25) = 37; nterms = 18.
-        let r = [2.0; 6];
-        let t0 = [10.0; 6];
-        let mut t1 = t0;
-        t1[2] += 0.1;
-        let lr = [25.0; 6];
-        let a = state(&r, &t0, &lr);
-        let b = state(&r, &t1, &lr);
-        let want = (0.04 + 0.1 / 3.0) / 37.0 / 18.0;
-        assert!((varcontrol(&a, &b) - want).abs() < 1e-15 * want.max(1.0));
-    }
-
-    #[test]
-    fn varcontrol_divides_the_density_term_by_three() {
-        let t = [10.0; 6];
-        let lr = [25.0; 6];
-        let r0 = [2.0; 6];
-        let mut r1 = r0;
-        r1[2] += 0.1;
-        let want = (0.04 + 0.1 / 3.0) / 3.0 / 37.0 / 18.0;
-        let got = varcontrol(&state(&r0, &t, &lr), &state(&r1, &t, &lr));
-        assert!((got - want).abs() < 1e-15);
-    }
-
-    #[test]
-    #[allow(clippy::disallowed_methods)] // reference values only
-    fn filter_is_first_order_without_history_and_low_pass_with_it() {
-        assert_eq!(filter_dt_next(10.0, 2.0, None), 5.0);
-        // ratio 1 now and before, equal steps: limiter(1) = 1 three times.
-        assert!(
-            (filter_dt_next(10.0, 1.0, Some((10.0, 1.0))) - 10.0).abs() < 1e-14
-        );
-        // ratio 2, previous ratio 1, equal steps: limiter(0.5) =
-        // 1 + 10 atan(-0.05) = 0.500416..., to the 1/4 power = 0.841064...,
-        // then limiter of that.
-        let a = 1.0 + 10.0 * (-0.05_f64).atan();
-        let inner = a.powf(0.25);
-        let want = 10.0 * (1.0 + 10.0 * ((inner - 1.0) / 10.0).atan());
-        let got = filter_dt_next(10.0, 2.0, Some((10.0, 1.0)));
-        assert!((got - want).abs() < 1e-12, "{got} {want}");
-    }
-
-    #[test]
-    fn centre_hydrogen_limit_fires_on_a_large_log_drop() {
-        let v = [1.0; 6];
-        let mut a = state(&v, &v, &v);
-        let mut b = a.clone();
-        a.x.set(H1, 5, 0.5);
-        b.x.set(H1, 5, 0.4);
-        a.x.set(HE4, 5, 0.48);
-        b.x.set(HE4, 5, 0.58);
-        let lim = MesaLimits::new(true, MesaLimitControls::default(), None);
-        let rs = lim.ratios(&a, &b);
-        let get = |n: &str| rs.iter().find(|r| r.0 == n).map(|r| r.1);
-        // log10(0.4/0.5) = -0.096_910_013_008_056_4: ratio / 0.05.
-        let want = 0.096_910_013_008_056_4 / 0.05;
-        assert!((get("lg_XH_cntr").unwrap() - want).abs() < 1e-12);
-        // XH and XHe change by 0.1: ratio 10.
-        assert!((get("XH_cntr").unwrap() - 10.0).abs() < 1e-12);
-        assert!((get("XHe_cntr").unwrap() - 10.0).abs() < 1e-12);
-        // XHe >= XH: lg_XHe applies, log10(0.58/0.48) = 0.0822 < 0.1.
-        assert_eq!(get("lg_XHe_cntr"), Some(0.0));
-    }
-
-    #[test]
-    fn controls_take_transcribed_values_and_refuse_the_rest() {
-        let mut c = MesaLimitControls::default();
-        c.set("delta_XHe_cntr_limit", "0.02d0").unwrap();
-        assert_eq!(c.delta_x_cntr[1], 0.02);
-        c.set("varcontrol_target", "1d-4").unwrap();
-        assert_eq!(c.varcontrol_target, 1e-4);
-        c.set("use_dt_low_pass_controller", ".false.").unwrap();
-        assert!(!c.use_dt_low_pass_controller);
-        // An untranscribed limit at its default is fine; away from it not.
-        c.set("delta_lgL_limit", "0.1d0").unwrap();
-        assert!(c.set("delta_lgL_limit", "0.05d0").is_err());
-        assert!(c.set("delta_XH_cntr_hard_limit", "0.1").is_err());
-        assert!(c.set("delta_XH_cntr_hard_limit", "-1").is_ok());
-        assert!(c.set("dX_limit(1)", "0.1").is_err());
-        assert!(c.set("use_other_timestep_limit", ".true.").is_err());
-        // Controls this rule does not read pass.
-        c.set("mesh_delta_coeff", "0.5").unwrap();
-    }
-}
+mod tests;

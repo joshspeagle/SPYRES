@@ -250,6 +250,37 @@ pub trait TimestepLimits<P: MathPolicy>: Component {
         dt: f64,
         caps: &mut Vec<RailLimit>,
     );
+
+    /// The verdict on the try just judged by [`TimestepLimits::limits`],
+    /// which the engine asks for right after it: keep the try, retry it
+    /// shorter (a hard limit, MESA's `retry` from `do_timestep_limits`),
+    /// or stop the run (a limit that cannot be evaluated on this try). The
+    /// default keeps every try.
+    fn verdict(&mut self) -> LimitVerdict {
+        LimitVerdict::Keep
+    }
+}
+
+/// What [`TimestepLimits::verdict`] says about a try beyond its caps.
+#[derive(Debug, Clone, PartialEq)]
+pub enum LimitVerdict {
+    /// Keep the try; the caps apply to the next step.
+    Keep,
+    /// Discard the try and retry with the step times `dt_factor` (in
+    /// `(0, 1)`).
+    Retry {
+        /// The control whose hard limit was exceeded.
+        control: &'static str,
+        /// Step multiplier.
+        dt_factor: f64,
+    },
+    /// Stop the run with an error.
+    Stop {
+        /// The control that cannot be evaluated.
+        control: &'static str,
+        /// Why.
+        message: String,
+    },
 }
 
 #[cfg(test)]

@@ -238,10 +238,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // cache kept).
     match std::env::var("STAR_REMESH_REFRESH").as_deref() {
         Err(_) => {}
-        Ok("full") => cfg.remesh_refresh = spyres_next_engine::RemeshRefresh::Full,
-        Ok("exact") => cfg.remesh_refresh = spyres_next_engine::RemeshRefresh::Exact,
-        Ok("held") => cfg.remesh_refresh = spyres_next_engine::RemeshRefresh::Held,
-        Ok(v) => return Err(format!("STAR_REMESH_REFRESH={v}: use full, exact or held").into()),
+        Ok("full") => {
+            cfg.remesh_refresh = spyres_next_engine::RemeshRefresh::Full
+        }
+        Ok("exact") => {
+            cfg.remesh_refresh = spyres_next_engine::RemeshRefresh::Exact
+        }
+        Ok("held") => {
+            cfg.remesh_refresh = spyres_next_engine::RemeshRefresh::Held
+        }
+        Ok(v) => {
+            return Err(format!(
+                "STAR_REMESH_REFRESH={v}: use full, exact or held"
+            )
+            .into())
+        }
     }
     // `STAR_FAULT_REMAP_T=<d>` (lab): plant a fault, `ln T` of the first
     // merged cell of each remap off by `d` after the energy solve.
@@ -309,7 +320,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         cfg.mesa_controls.max_timestep_factor = g;
     }
     if cfg.mesa_limits {
-        cfg.max_growth = cfg.mesa_controls.max_timestep_factor;
+        // Limits the rule does not evaluate must be off (#2226).
+        cfg.mesa_controls.finish()?;
+        cfg.max_growth = cfg
+            .mesa_controls
+            .max_timestep_factor
+            .max(cfg.mesa_controls.max_timestep_factor_at_high_t);
     }
     if let Some(v) =
         std::env::var("STAR_VETO").ok().and_then(|v| v.parse().ok())

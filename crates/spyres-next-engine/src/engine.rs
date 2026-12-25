@@ -124,8 +124,8 @@ use crate::state::{
     StructVar, VarClass, ZoneVersions,
 };
 use crate::time::{
-    Controller, EventLocator, Integrator, PastStep, Rails, StageCoefficients,
-    StepDecision, TimestepLimits,
+    Controller, EventLocator, Integrator, LimitVerdict, PastStep, Rails,
+    StageCoefficients, StepDecision, TimestepLimits,
 };
 use crate::transport::{Transport, TransportMode};
 
@@ -883,6 +883,8 @@ pub struct RetryCounts {
     pub event: u64,
     /// The check-model hook.
     pub hook: u64,
+    /// A hard step-size limit.
+    pub limit: u64,
 }
 
 impl RetryCounts {
@@ -892,13 +894,14 @@ impl RetryCounts {
             RetryCause::Solve(_) => self.solve += 1,
             RetryCause::Event { .. } => self.event += 1,
             RetryCause::Hook { .. } => self.hook += 1,
+            RetryCause::Limit { .. } => self.limit += 1,
         }
     }
 
     /// All rejected tries.
     #[must_use]
     pub const fn total(&self) -> u64 {
-        self.budget + self.solve + self.event + self.hook
+        self.budget + self.solve + self.event + self.hook + self.limit
     }
 }
 
@@ -2083,6 +2086,21 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             dt,
             &mut self.rails.limits,
         );
+        match c.limits.verdict() {
+            LimitVerdict::Keep => {}
+            LimitVerdict::Retry { control, dt_factor } => {
+                return Ok(TryVerdict::Retry {
+                    dt: dt * valid_factor(dt_factor, control)?,
+                    cause: RetryCause::Limit { control, dt_factor },
+                });
+            }
+            LimitVerdict::Stop { control, message } => {
+                return Err(EngineError::Component {
+                    component: control,
+                    message,
+                });
+            }
+        }
         let controller = c.controller.name();
         let next_dt =
             match c.controller.decide(dt, &basis, time_order, &self.rails) {
