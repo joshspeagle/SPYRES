@@ -207,7 +207,7 @@ fn row_of(
         1,
     );
     let (win, calls) = micro
-        .history_row(s, s.dt, eval, cfg.conv, (3, 1), true)
+        .history_row(s, s.dt, eval, cfg.conv, (3, 1), (true, true))
         .expect("windowed row");
     (format!("{win:?}"), format!("{full:?}"), calls)
 }
@@ -243,7 +243,7 @@ fn windowed_row_is_the_full_row_bit_for_bit() {
         assert_eq!(win, full, "{sm:?} convecting throughout");
         let core: f64 = hot.dm[1..].iter().rev().sum();
         let row = m
-            .history_row(&hot, hot.dt, eval, cfg.conv, (3, 1), true)
+            .history_row(&hot, hot.dt, eval, cfg.conv, (3, 1), (true, true))
             .expect("row")
             .0;
         assert_eq!(
@@ -261,10 +261,10 @@ fn windowed_row_is_the_full_row_bit_for_bit() {
 }
 
 #[test]
-fn without_the_core_walk_only_the_core_mass_is_left_unset() {
-    // With the mixing table the core mass comes from the table: the row
-    // skips the core walk and its composition term, and every other column
-    // is the full row's. On the star that convects throughout the
+fn a_skipped_walk_leaves_only_its_own_mass_unset() {
+    // With the mixing table the core and envelope masses come from the
+    // table: the row skips either walk with its composition term (both:
+    // no term at all), and every other column is the full row's. On the star that convects throughout the
     // envelope walk still reads every face.
     let cfg = ledoux_config();
     let (s, eval, micro) = graded();
@@ -284,16 +284,26 @@ fn without_the_core_walk_only_the_core_mass_is_left_unset() {
             3,
             1,
         );
-        let (with, calls_with) = micro
-            .history_row(st, st.dt, eval, cfg.conv, (3, 1), true)
-            .expect("row");
-        let (without, calls_without) = micro
-            .history_row(st, st.dt, eval, cfg.conv, (3, 1), false)
-            .expect("row");
-        assert!(without.mass_conv_core.is_nan());
-        assert!(calls_without <= calls_with);
+        let row = |walks| {
+            micro
+                .history_row(st, st.dt, eval, cfg.conv, (3, 1), walks)
+                .expect("row")
+        };
+        let (with, calls_with) = row((true, true));
+        let (no_core, calls_no_core) = row((false, true));
+        let (no_env, calls_no_env) = row((true, false));
+        let (neither, calls_neither) = row((false, false));
+        assert!(no_core.mass_conv_core.is_nan());
+        assert!(no_env.mass_conv_env.is_nan());
+        assert!(calls_no_core <= calls_with && calls_no_env <= calls_with);
+        assert_eq!(calls_neither, 0);
         assert_eq!(format!("{with:?}"), format!("{full:?}"));
+        let core = full.mass_conv_core;
         full.mass_conv_core = f64::NAN;
-        assert_eq!(format!("{without:?}"), format!("{full:?}"));
+        assert_eq!(format!("{no_core:?}"), format!("{full:?}"));
+        full.mass_conv_env = f64::NAN;
+        assert_eq!(format!("{neither:?}"), format!("{full:?}"));
+        full.mass_conv_core = core;
+        assert_eq!(format!("{no_env:?}"), format!("{full:?}"));
     }
 }

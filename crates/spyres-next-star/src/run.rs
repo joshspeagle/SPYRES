@@ -78,8 +78,9 @@ impl Micro {
     /// evaluation `eval` (`iters` Newton iterations and `retries` retries in
     /// the step), with the composition term formed only where the
     /// row reads it ([`HistoryRow::of_evaluated_windowed`]); also the EOS
-    /// calls of that term. Without `core_walk` the row's `mass_conv_core`
-    /// is `NaN`, for the caller to take from the mixing table.
+    /// calls of that term. `walks` says whether to walk the core and the
+    /// envelope; an unwalked `mass_conv_core` or `mass_conv_env` is `NaN`,
+    /// for the caller to take from the mixing table.
     ///
     /// # Errors
     /// On an EOS failure or a non-finite term.
@@ -90,7 +91,7 @@ impl Micro {
         eval: &(Derived, NetOut),
         conv: Convection,
         (iters, retries): (u64, u64),
-        core_walk: bool,
+        walks: (bool, bool),
     ) -> Result<(HistoryRow, u64), StarError> {
         HistoryRow::of_evaluated_windowed(
             &self.net.species,
@@ -101,7 +102,7 @@ impl Micro {
             self.ledoux.as_ref().map(|(eos, sm)| (eos, *sm)),
             iters,
             retries,
-            core_walk,
+            walks,
         )
     }
 
@@ -613,8 +614,14 @@ pub struct HistoryRow {
     /// from the step's own mixing table
     /// ([`crate::mixinfo::MixTable::mass_conv_core`]).
     pub mass_conv_core: f64,
-    /// Mass of the outer convective region (Msun): the cells above the
-    /// bottom face of the outermost run of convecting faces.
+    /// Mass above the bottom of the outermost convective region (Msun), a
+    /// column of this crate's own, not one of MESA's: without the mixing
+    /// table, the cells above the bottom face of the outermost run of
+    /// convecting faces of a fresh evaluation of the accepted state; when
+    /// the mixing table gives it
+    /// ([`crate::recipe::StarConfig::core_definition`]), the mass above the
+    /// bottom of the outermost convective region of the step's own mixing
+    /// table ([`crate::mixinfo::MixTable::mass_conv_env`]).
     pub mass_conv_env: f64,
     /// Newton iterations in the accepted try.
     pub num_iters: u64,
@@ -634,6 +641,11 @@ pub struct HistoryRow {
     /// definition of `mass_conv_core` (Msun), written as the extra column
     /// `mass_conv_core_end`; `None` (no column) otherwise.
     pub mass_conv_core_end: Option<f64>,
+    /// The same for `mass_conv_env`: its face definition (Msun), written
+    /// as the extra column `mass_conv_env_end`
+    /// ([`crate::recipe::StarConfig::env_end_column`]); `None` (no column)
+    /// otherwise.
+    pub mass_conv_env_end: Option<f64>,
 }
 
 /// `log10` of a quantity from its natural log, as the history's
@@ -668,7 +680,14 @@ impl HistoryRow {
     ) -> Result<Self, StarError> {
         let eval = micro.evaluate(state)?;
         Ok(micro
-            .history_row(state, dt, &eval, conv, (iters, retries), true)?
+            .history_row(
+                state,
+                dt,
+                &eval,
+                conv,
+                (iters, retries),
+                (true, true),
+            )?
             .0)
     }
 
@@ -693,7 +712,7 @@ impl HistoryRow {
             dt,
             eval,
             (iters, retries),
-            true,
+            (true, true),
             |k, _| {
                 Ok::<_, core::convert::Infallible>(prof[k].1.d_mix.val() > 0.0)
             },
@@ -725,7 +744,7 @@ impl HistoryRow {
         )>,
         iters: u64,
         retries: u64,
-        core_walk: bool,
+        walks: (bool, bool),
     ) -> Result<(Self, u64), StarError> {
         let d = &eval.0;
         let cells = CellData {
@@ -742,7 +761,7 @@ impl HistoryRow {
             dt,
             eval,
             (iters, retries),
-            core_walk,
+            walks,
             |k, outward| {
                 let glc = match term.as_mut() {
                     Some(t) => {
@@ -768,8 +787,8 @@ impl HistoryRow {
     /// The row with `convects(k, outward)` saying whether face `k`
     /// (`1 <= k < nz`) convects, asked in the order of the two walks:
     /// the core walk from the centre outward (`outward` true), then the
-    /// envelope walk from the surface inward. Without `core_walk` the core
-    /// walk is skipped and `mass_conv_core` is `NaN`.
+    /// envelope walk from the surface inward. `(core_walk, env_walk)` say
+    /// which walks to make; a skipped walk leaves its mass `NaN`.
     #[allow(clippy::too_many_arguments)]
     fn of_walks<E>(
         species: &Species,
@@ -777,7 +796,7 @@ impl HistoryRow {
         dt: f64,
         eval: &(Derived, NetOut),
         (iters, retries): (u64, u64),
-        core_walk: bool,
+        (core_walk, env_walk): (bool, bool),
         mut convects: impl FnMut(usize, bool) -> Result<bool, E>,
     ) -> Result<Self, E> {
         let (_, net) = eval;
@@ -802,11 +821,12 @@ impl HistoryRow {
         }
         // Convective envelope: the mass above the bottom face of the
         // outermost run of convecting faces (radiative faces at the very
-        // surface skipped).
-        let mut menv = 0.0;
+        // surface skipped; not walked without `env_walk`: NaN, for the
+        // mixing table's).
+        let mut menv = if env_walk { 0.0 } else { f64::NAN };
         let mut m = 0.0;
         let mut inside = false;
-        for k in 1..nz {
+        for k in (1..nz).take_while(|_| env_walk) {
             m += state.dm[k - 1];
             if convects(k, false)? {
                 inside = true;
@@ -850,6 +870,7 @@ impl HistoryRow {
             cno: category_l(1),
             tri_alpha: category_l(2),
             mass_conv_core_end: None,
+            mass_conv_env_end: None,
         })
     }
 
@@ -870,6 +891,26 @@ impl HistoryRow {
     #[must_use]
     pub fn with_core(mut self, core: f64) -> Self {
         self.mass_conv_core = core / M_SUN;
+        self
+    }
+
+    /// [`HistoryRow::with_table_core`] for `mass_conv_env`: moves the face
+    /// definition to `mass_conv_env_end` and puts `env` (g; `None` keeps
+    /// the face definition) in its place.
+    #[must_use]
+    pub fn with_table_env(mut self, env: Option<f64>) -> Self {
+        self.mass_conv_env_end = Some(self.mass_conv_env);
+        if let Some(e) = env {
+            self.mass_conv_env = e / M_SUN;
+        }
+        self
+    }
+
+    /// `mass_conv_env` set to `env` (g), from the mixing table, with no
+    /// `mass_conv_env_end` column.
+    #[must_use]
+    pub fn with_env(mut self, env: f64) -> Self {
+        self.mass_conv_env = env / M_SUN;
         self
     }
 
@@ -899,6 +940,7 @@ impl HistoryRow {
         ]
         .into_iter()
         .chain(self.mass_conv_core_end.map(f))
+        .chain(self.mass_conv_env_end.map(f))
         .collect()
     }
 }
@@ -926,11 +968,20 @@ pub fn render_history(
     line(&mut s, &mut header.iter().map(|(k, _)| (*k).to_owned()));
     line(&mut s, &mut header.iter().map(|(_, v)| format!("\"{v}\"")));
     s.push('\n');
-    let extra = rows
-        .first()
-        .and_then(|r| r.mass_conv_core_end)
-        .map(|_| "mass_conv_core_end");
-    let columns: Vec<&str> = COLUMNS.iter().copied().chain(extra).collect();
+    let first = rows.first();
+    let extra = [
+        first
+            .and_then(|r| r.mass_conv_core_end)
+            .map(|_| "mass_conv_core_end"),
+        first
+            .and_then(|r| r.mass_conv_env_end)
+            .map(|_| "mass_conv_env_end"),
+    ];
+    let columns: Vec<&str> = COLUMNS
+        .iter()
+        .copied()
+        .chain(extra.into_iter().flatten())
+        .collect();
     line(&mut s, &mut (1..=columns.len()).map(|i| i.to_string()));
     line(&mut s, &mut columns.iter().map(|c| (*c).to_owned()));
     for r in rows {
@@ -1178,7 +1229,14 @@ fn start_rows(
     let start_eval = micro.evaluate(start)?;
     let history = vec![
         micro
-            .history_row(start, start.dt, &start_eval, cfg.conv, (0, 0), true)?
+            .history_row(
+                start,
+                start.dt,
+                &start_eval,
+                cfg.conv,
+                (0, 0),
+                (true, true),
+            )?
             .0,
     ];
     Ok((
@@ -1560,6 +1618,8 @@ struct MeshHandles {
     /// ([`crate::recipe::StarConfig::core_definition`]), the mixing's
     /// core mass of the step (g).
     core: Option<Arc<std::sync::Mutex<f64>>>,
+    /// The same for `mass_conv_env`: the mixing's envelope mass (g).
+    env: Option<Arc<std::sync::Mutex<f64>>>,
 }
 
 /// The star's engine from `start`, the handles it shares with [`evolve`],
@@ -1589,6 +1649,7 @@ fn star_engine(
         bdf: comps.physics.bdf_record.clone(),
         burn: comps.physics.burn_scheme.clone(),
         core: comps.transport.core_mass.clone(),
+        env: comps.transport.env_mass.clone(),
     };
     let settings = cfg.engine_settings(species)?;
     let budgeted = settings
@@ -1624,9 +1685,12 @@ pub fn evolve<P: MathPolicy>(
     }
     let (mut engine, mesh, budgeted) = star_engine(cfg, &micro, start)?;
     let (mesh_generation, plan_slot) = (&mesh.generation, &mesh.plan);
-    if mesh.core.is_some() && cfg.core_end_column {
-        for r in &mut history {
+    for r in &mut history {
+        if mesh.core.is_some() && cfg.core_end_column {
             *r = r.with_table_core(None);
+        }
+        if mesh.env.is_some() && cfg.env_end_column {
+            *r = r.with_table_env(None);
         }
     }
     if let (Some(slot), Some((s, e))) = (plan_slot, &kept) {
@@ -1729,7 +1793,10 @@ pub fn evolve<P: MathPolicy>(
             &cur_eval,
             cfg.conv,
             (w.iterations, w.tries.saturating_sub(1)),
-            mesh.core.is_none() || cfg.core_end_column,
+            (
+                mesh.core.is_none() || cfg.core_end_column,
+                mesh.env.is_none() || cfg.env_end_column,
+            ),
         )?;
         rec.row_glc_calls = row_glc_calls;
         if let Some(c) = &mesh.core {
@@ -1740,6 +1807,16 @@ pub fn evolve<P: MathPolicy>(
                 row.with_table_core(Some(core))
             } else {
                 row.with_core(core)
+            };
+        }
+        if let Some(e) = &mesh.env {
+            let env = e.lock().map_or(f64::NAN, |mut g| {
+                core::mem::replace(&mut *g, f64::NAN)
+            });
+            row = if cfg.env_end_column {
+                row.with_table_env(Some(env))
+            } else {
+                row.with_env(env)
             };
         }
         if cfg.energy_check {

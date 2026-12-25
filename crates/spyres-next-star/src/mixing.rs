@@ -206,6 +206,11 @@ pub struct ConvectiveMixing {
     /// step's own `set_mixing_info`, on the mesh of the step,
     /// `star/private/report.f90:456-475`). Needs the mixing table.
     pub core_mass: Option<Arc<Mutex<f64>>>,
+    /// The same for this crate's `mass_conv_env` (g): the mass above the
+    /// bottom of the outermost convective region of that table
+    /// ([`crate::mixinfo::MixTable::mass_conv_env`], lab, `#2225`). Needs
+    /// the mixing table.
+    pub env_mass: Option<Arc<Mutex<f64>>>,
     /// `conv_core_gap_dq_limit` of that column (default 0,
     /// `star/defaults/controls.defaults:850-857`).
     pub conv_core_gap_dq_limit: f64,
@@ -320,6 +325,7 @@ impl ConvectiveMixing {
             first_pass: None,
             face_log: None,
             core_mass: None,
+            env_mass: None,
             conv_core_gap_dq_limit: 0.0,
             ledoux: None,
             ledoux_unavailable: None,
@@ -350,6 +356,7 @@ impl ConvectiveMixing {
             first_pass: None,
             face_log: None,
             core_mass: None,
+            env_mass: None,
             conv_core_gap_dq_limit: 0.0,
             ledoux: None,
             ledoux_unavailable: None,
@@ -504,11 +511,13 @@ impl<P: MathPolicy> Transport<P> for ConvectiveMixing {
         let mut d_face = vec![0.0; nz];
         let mut logged =
             self.face_log.as_ref().map(|_| vec![[f64::NAN; 4]; nz]);
-        let mut core = None;
-        if self.core_mass.is_some() && !self.table_on() {
+        let (mut core, mut env) = (None, None);
+        if (self.core_mass.is_some() || self.env_mass.is_some())
+            && !self.table_on()
+        {
             return Err(EngineError::Component {
                 component: "star-convective-mixing",
-                message: "the core mass of the mixing table needs the mixing table (glitch removal, overshoot, predictive mixing or a D_mix floor)".into(),
+                message: "the core or envelope mass of the mixing table needs the mixing table (glitch removal, overshoot, predictive mixing or a D_mix floor)".into(),
             });
         }
         if self.table_on() {
@@ -525,6 +534,9 @@ impl<P: MathPolicy> Transport<P> for ConvectiveMixing {
             d_face[1..nz].copy_from_slice(&t.d[1..nz]);
             if self.core_mass.is_some() {
                 core = Some(t.mass_conv_core(self.conv_core_gap_dq_limit));
+            }
+            if self.env_mass.is_some() {
+                env = Some(t.mass_conv_env());
             }
             if let Some(l) = logged.as_mut() {
                 for (k, e) in l.iter_mut().enumerate() {
@@ -568,9 +580,11 @@ impl<P: MathPolicy> Transport<P> for ConvectiveMixing {
                 v.clone_from(&d_face);
             }
         }
-        if let (Some(f), Some(c), false) = (&self.core_mass, core, held) {
-            if let Ok(mut v) = f.lock() {
-                *v = c;
+        for (slot, value) in [(&self.core_mass, core), (&self.env_mass, env)] {
+            if let (Some(f), Some(c), false) = (slot, value, held) {
+                if let Ok(mut v) = f.lock() {
+                    *v = c;
+                }
             }
         }
         if let Some(f) = &self.face_log {

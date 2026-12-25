@@ -278,6 +278,33 @@ impl MixTable {
         (bot, top)
     }
 
+    /// The mass (g) above the bottom of the outermost convective region:
+    /// `mstar` less the bottom that [`MixTable::cz_bdy_mass`] gives that
+    /// region (`M_center` for a region open at the centre), counting any
+    /// region past MESA's cap of 100; zero without a convective region.
+    /// This crate's own history column `mass_conv_env` (`#2225`), not one
+    /// of MESA's: MESA's nearest are the largest regions' `conv_mx1` and
+    /// `conv_mx2` (`star/private/report.f90:596-650`).
+    #[must_use]
+    pub fn mass_conv_env(&self) -> f64 {
+        let nz = self.nz();
+        let mstar = self.m_center + self.xmstar;
+        let Some(mut k) =
+            (1..nz).find(|&k| self.class[k] == MixClass::Convective)
+        else {
+            return 0.0;
+        };
+        while k + 1 < nz && self.class[k + 1] == MixClass::Convective {
+            k += 1;
+        }
+        let bot = if k == nz - 1 {
+            self.m_center
+        } else {
+            self.m_center + (self.q[k] - self.cz_bdy_dq[k]) * self.xmstar
+        };
+        mstar - bot
+    }
+
     /// MESA's `mass_conv_core` (g; `set_mass_conv_core`,
     /// `star/private/report.f90:456-475`): the top of the first convective
     /// region ([`MixTable::cz_bdy_mass`]) whose bottom is within

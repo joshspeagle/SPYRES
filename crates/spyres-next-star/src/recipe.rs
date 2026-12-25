@@ -261,15 +261,20 @@ pub struct StarConfig {
     pub sig_term_limit: f64,
     /// Lab diagnostic (`#2222`): the mixing operator's last face table.
     pub face_log: Option<crate::mixing::FaceLog>,
-    /// Which definition the history's `mass_conv_core` takes
-    /// ([`CoreDefinition`], `#2225`); default [`CoreDefinition::Auto`]:
-    /// MESA's wherever the mixing table exists.
+    /// Which definition the history's `mass_conv_core` and `mass_conv_env`
+    /// take ([`CoreDefinition`], `#2225`); default [`CoreDefinition::Auto`]:
+    /// the mixing table's wherever it exists.
     pub core_definition: CoreDefinition,
     /// Whether the history carries `mass_conv_core_end`, the face
     /// definition of the core mass, when `mass_conv_core` comes from the
     /// mixing table (`#2225`); default off. It costs the history row a walk
     /// of the convection of every core face, with its composition term.
     pub core_end_column: bool,
+    /// The same for `mass_conv_env_end`, the face definition of the
+    /// envelope mass, when `mass_conv_env` comes from the mixing table
+    /// (`#2225`); default off. It costs the history row the envelope walk
+    /// with its composition term.
+    pub env_end_column: bool,
     /// MESA's `conv_core_gap_dq_limit` for that column (default 0).
     pub conv_core_gap_dq_limit: f64,
     /// How the composition block system is solved: LU in the form without
@@ -474,7 +479,8 @@ impl BoundaryOrigin {
     }
 }
 
-/// Which definition the history's `mass_conv_core` takes (`#2225`).
+/// Which definition the history's `mass_conv_core` and `mass_conv_env`
+/// take (`#2225`).
 ///
 /// Why the table's definition is the default where the table exists: it
 /// is MESA's own (`star/private/report.f90:456-475`), and the face
@@ -492,13 +498,17 @@ pub enum CoreDefinition {
     /// ([`StarConfig::mixing_table_on`]), [`CoreDefinition::Faces`]
     /// otherwise; the settings name which one the run took.
     Auto,
-    /// MESA's definition from the step's own mixing table
+    /// From the step's own mixing table: MESA's `mass_conv_core`
     /// ([`crate::mixinfo::MixTable::mass_conv_core`],
-    /// `set_mass_conv_core`), the face definition kept as the extra column
-    /// `mass_conv_core_end`; an error without the mixing table.
+    /// `set_mass_conv_core`) and this crate's `mass_conv_env`
+    /// ([`crate::mixinfo::MixTable::mass_conv_env`]), the face definitions
+    /// available as the extra columns `mass_conv_core_end` and
+    /// `mass_conv_env_end` ([`StarConfig::core_end_column`],
+    /// [`StarConfig::env_end_column`]); an error without the mixing table.
     Table,
-    /// The outer face of the innermost run of convecting faces of a fresh
-    /// evaluation of the accepted state (no `mass_conv_core_end`).
+    /// The outer face of the innermost run of convecting faces, and the
+    /// bottom face of the outermost run, of a fresh evaluation of the
+    /// accepted state (no extra columns).
     Faces,
 }
 
@@ -584,6 +594,7 @@ impl StarConfig {
             face_log: None,
             core_definition: CoreDefinition::Auto,
             core_end_column: false,
+            env_end_column: false,
             conv_core_gap_dq_limit: 0.0,
             compose_block: crate::block_solve::Settings::new(
                 crate::block_solve::Kernel::Lu,
@@ -1053,6 +1064,8 @@ impl StarConfig {
                 };
                 t.core_mass = table_core
                     .then(|| Arc::new(std::sync::Mutex::new(f64::NAN)));
+                t.env_mass = table_core
+                    .then(|| Arc::new(std::sync::Mutex::new(f64::NAN)));
                 let diffusion = self.diffusion.as_ref().map(|setup| {
                     crate::element_diffusion::transport::Diffusion {
                         setup: setup.clone(),
@@ -1139,6 +1152,7 @@ impl StarConfig {
             face_log,
             core_definition,
             core_end_column,
+            env_end_column,
             conv_core_gap_dq_limit,
             compose_block,
             compose_quiet_rule,
@@ -1245,6 +1259,7 @@ impl StarConfig {
             ("face_log", d(&face_log.is_some())),
             ("core_definition", core_definition.resolved(self)),
             ("core_end_column", d(core_end_column)),
+            ("env_end_column", d(env_end_column)),
             ("conv_core_gap_dq_limit", d(conv_core_gap_dq_limit)),
             ("compose_block", d(compose_block)),
             ("compose_quiet_rule", d(compose_quiet_rule)),

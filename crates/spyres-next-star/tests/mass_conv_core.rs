@@ -161,6 +161,31 @@ fn mesa_faces_of_a_16m_step_give_mesas_history_core_mass() {
     assert!((outer - got).min(got - inner) > 1e-4 * history);
 }
 
+/// The envelope mass is the mass above the bottom of the outermost
+/// convective region: `mstar` less the last bottom of
+/// [`MixTable::cz_bdy_mass`] (its place inside its cell included), the
+/// whole region when only the core convects, and zero without a region.
+#[test]
+fn the_envelope_mass_is_the_mass_above_the_bottom_of_the_outermost_region() {
+    // Two regions: cells 1-2 (envelope) and 5-7 (core).
+    let gl = [0.1, -0.2, -0.1, 0.05, 0.02, -0.06, -0.1, -0.2];
+    let mut t = table(&[N, C, C, N, N, C, C, C], &gl);
+    t.set_cz_boundary_info().expect("boundaries");
+    let (bot, _) = t.cz_bdy_mass();
+    assert_eq!(bot.len(), 2);
+    let env = t.mass_conv_env();
+    assert_eq!(env.to_bits(), (XMSTAR - bot[1]).to_bits());
+    assert!(t.cz_bdy_dq[2] > 0.0, "the bottom is inside its cell");
+    assert!((1.0 - t.q[2]) * XMSTAR < env && env < (1.0 - t.q[3]) * XMSTAR);
+    // The core alone: the whole region, from the centre.
+    let mut t = table(&[N, N, N, N, N, C, C, C], &gl);
+    t.set_cz_boundary_info().expect("boundaries");
+    assert_eq!(t.mass_conv_env().to_bits(), XMSTAR.to_bits());
+    // No convective region.
+    let t = table(&[N; 8], &[0.1; 8]);
+    assert_eq!(t.mass_conv_env(), 0.0);
+}
+
 /// The default definition moves to an extra column `mass_conv_core_end`
 /// only when the table's core is in use.
 #[test]
@@ -182,6 +207,7 @@ fn the_table_core_adds_a_mass_conv_core_end_column() {
         mass_conv_core: 6.0,
         mass_conv_core_end: None,
         mass_conv_env: 0.0,
+        mass_conv_env_end: None,
         num_iters: 3,
         num_retries: 0,
         pp: 1.0,
@@ -271,29 +297,36 @@ fn the_core_column_follows_the_mixing_table_by_default_and_names_the_faces_witho
     let out = evolve::<Exact>(&cfg, s.clone(), 0.0, 2, |_, _, _| {})
         .expect("run without the table");
     assert!(out.history.iter().all(|r| r.mass_conv_core_end.is_none()));
+    assert!(out.history.iter().all(|r| r.mass_conv_env_end.is_none()));
 
     cfg.glitches = Some(spyres_next_star::glitches::Glitches::default());
     assert_eq!(setting(&cfg), "Auto (Table)");
     let out = evolve::<Exact>(&cfg, s.clone(), 0.0, 2, |_, _, _| {})
         .expect("run with the table");
     assert!(out.history.len() > 1);
-    // The face definition is a requested column (off by default): the
-    // row then skips the core walk and every other column is unchanged.
+    // The face definitions are requested columns (off by default): the
+    // row then skips both walks, and asking for either column leaves every
+    // other column unchanged.
     assert!(out.history.iter().all(|r| r.mass_conv_core_end.is_none()));
-    cfg.core_end_column = true;
-    let with_end = evolve::<Exact>(&cfg, s.clone(), 0.0, 2, |_, _, _| {})
-        .expect("run with the table and the face column");
-    assert!(with_end
-        .history
-        .iter()
-        .all(|r| r.mass_conv_core_end.is_some()));
-    assert_eq!(with_end.history.len(), out.history.len());
-    for (a, b) in with_end.history.iter().zip(&out.history) {
-        let mut a = *a;
-        a.mass_conv_core_end = None;
-        assert_eq!(format!("{a:?}"), format!("{b:?}"));
+    assert!(out.history.iter().all(|r| r.mass_conv_env_end.is_none()));
+    assert!(out.steps.iter().all(|r| r.row_glc_calls == 0));
+    for (core_end, env_end) in [(true, false), (false, true), (true, true)] {
+        cfg.core_end_column = core_end;
+        cfg.env_end_column = env_end;
+        let with_end = evolve::<Exact>(&cfg, s.clone(), 0.0, 2, |_, _, _| {})
+            .expect("run with the table and the face columns");
+        assert_eq!(with_end.history.len(), out.history.len());
+        for (a, b) in with_end.history.iter().zip(&out.history) {
+            assert_eq!(a.mass_conv_core_end.is_some(), core_end);
+            assert_eq!(a.mass_conv_env_end.is_some(), env_end);
+            let mut a = *a;
+            a.mass_conv_core_end = None;
+            a.mass_conv_env_end = None;
+            assert_eq!(format!("{a:?}"), format!("{b:?}"));
+        }
     }
     cfg.core_end_column = false;
+    cfg.env_end_column = false;
 
     cfg.glitches = None;
     cfg.core_definition = CoreDefinition::Table;

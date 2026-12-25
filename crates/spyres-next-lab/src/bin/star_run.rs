@@ -412,10 +412,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     cfg.compose_quiet_rule =
         flag("STAR_COMPOSE_QUIET_RULE", cfg.compose_quiet_rule)?;
     cfg.compose_audit = flag("STAR_COMPOSE_AUDIT", cfg.compose_audit)?;
-    // `STAR_CORE_MIXING=1` (lab, `#2225`): `mass_conv_core` by MESA's
-    // definition from the step's mixing table, the face definition kept as
-    // `mass_conv_core_end` (an error without the table); `=0`: the face
-    // definition. Unset: MESA's wherever the table exists (the default).
+    // `STAR_CORE_MIXING=1` (lab, `#2225`): `mass_conv_core` (MESA's
+    // definition) and `mass_conv_env` from the step's mixing table (an
+    // error without the table); `=0`: the face definitions. Unset: the
+    // table's wherever it exists (the default).
     if env.raw("STAR_CORE_MIXING").is_some() {
         cfg.core_definition = if flag("STAR_CORE_MIXING", false)? {
             spyres_next_star::recipe::CoreDefinition::Table
@@ -427,6 +427,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // the face definition, when `mass_conv_core` comes from the mixing
     // table (default off: the history row then skips the core walk).
     cfg.core_end_column = flag("STAR_CORE_END", cfg.core_end_column)?;
+    // `STAR_ENV_END=1` (lab, `#2225`): the same for `mass_conv_env_end`
+    // (default off: the history row then skips the envelope walk).
+    cfg.env_end_column = flag("STAR_ENV_END", cfg.env_end_column)?;
     // `STAR_FAULT_REMAP_T=<d>` (lab): plant a fault, `ln T` of the first
     // merged cell of each remap off by `d` after the energy solve.
     if let Some(d) = num("STAR_FAULT_REMAP_T")? {
@@ -1496,6 +1499,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_COMPOSE_STOP", Form::Real),
     ("STAR_CORE_MIXING", Form::Flag),
     ("STAR_CORE_END", Form::Flag),
+    ("STAR_ENV_END", Form::Flag),
     ("STAR_CORRECTOR", Form::Flag),
     ("STAR_CORRECTOR_RESPONSE", Form::Flag),
     ("STAR_DT_HISTORY", Form::Text),
