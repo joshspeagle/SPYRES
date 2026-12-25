@@ -559,7 +559,7 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "spyres-adipls"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "spyres-const",
  "spyres-math",
@@ -568,7 +568,7 @@ dependencies = [
 
 [[package]]
 name = "spyres-astero"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "spyres-adipls",
  "spyres-autodiff",
@@ -583,7 +583,7 @@ dependencies = [
 
 [[package]]
 name = "spyres-atm"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "spyres-autodiff",
  "spyres-chem",
@@ -599,7 +599,7 @@ dependencies = [
 
 [[package]]
 name = "spyres-autodiff"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "proptest",
  "serde",
@@ -611,7 +611,7 @@ dependencies = [
 
 [[package]]
 name = "spyres-bench"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rayon",
  "spyres-astero",
@@ -639,7 +639,7 @@ dependencies = [
 
 [[package]]
 name = "spyres-binary"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rayon",
  "serde",
@@ -655,7 +655,7 @@ dependencies = [
 
 [[package]]
 name = "spyres-chem"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rayon",
  "spyres-autodiff",
@@ -666,7 +666,7 @@ dependencies = [
 
 [[package]]
 name = "spyres-colors"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rayon",
  "spyres-autodiff",
@@ -676,7 +676,7 @@ dependencies = [
 
 [[package]]
 name = "spyres-const"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "spyres-testing",
@@ -684,7 +684,7 @@ dependencies = [
 
 [[package]]
 name = "spyres-crlibm-sys"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cc",
  "spyres-utils",
@@ -692,7 +692,7 @@ dependencies = [
 
 [[package]]
 name = "spyres-data"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "proptest",
  "spyres-math",
@@ -702,7 +702,7 @@ dependencies = [
 
 [[package]]
 name = "spyres-eos"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rayon",
  "serde",
@@ -717,7 +717,7 @@ dependencies = [
 
 [[package]]
 name = "spyres-gyre"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "spyres-const",
  "spyres-math",
@@ -727,14 +727,14 @@ dependencies = [
 
 [[package]]
 name = "spyres-hdf5"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "spyres-math",
 ]
 
 [[package]]
 name = "spyres-interp1d"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "proptest",
  "spyres-autodiff",
@@ -745,7 +745,7 @@ dependencies = [
 
 [[package]]
 name = "spyres-interp2d"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "proptest",
  "spyres-interp1d",
@@ -756,7 +756,7 @@ dependencies = [
 
 [[package]]
 name = "spyres-ionization"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rayon",
  "spyres-autodiff",
@@ -769,7 +769,7 @@ dependencies = [
 
 [[package]]
 name = "spyres-kap"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rayon",
  "serde",
@@ -786,7 +786,7 @@ dependencies = [
 
 [[package]]
 name = "spyres-math"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "proptest",
  "spyres-const",
@@ -796,7 +796,7 @@ dependencies = [
 
 [[package]]
 name = "spyres-mtx"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "proptest",
  "rayon",
@@ -807,7 +807,7 @@ dependencies = [
 
 [[package]]
 name = "spyres-net"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rayon",
  "spyres-autodiff",
@@ -824,7 +824,7 @@ dependencies = [
 
 [[package]]
 name = "spyres-neu"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "spyres-const",
  "spyres-math",
@@ -833,7 +833,7 @@ dependencies = [
 
 [[package]]
 name = "spyres-num"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "proptest",
  "spyres-autodiff",
@@ -844,7 +844,7 @@ dependencies = [
 
 [[package]]
 name = "spyres-py"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "numpy",
  "pyo3",
@@ -880,7 +880,7 @@ dependencies = [
 
 [[package]]
 name = "spyres-rates"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "spyres-autodiff",
@@ -896,7 +896,7 @@ dependencies = [
 
 [[package]]
 name = "spyres-replay"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "spyres-autodiff",
  "spyres-eos",
@@ -906,7 +906,7 @@ dependencies = [
 
 [[package]]
 name = "spyres-replay-state"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "spyres-const",
  "spyres-eos",
@@ -918,7 +918,7 @@ dependencies = [
 
 [[package]]
 name = "spyres-runner"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rayon",
  "spyres-adipls",
@@ -941,7 +941,7 @@ dependencies = [
 
 [[package]]
 name = "spyres-schema"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "proptest",
  "serde",
@@ -950,7 +950,7 @@ dependencies = [
 
 [[package]]
 name = "spyres-star"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rayon",
  "serde",
@@ -979,7 +979,7 @@ dependencies = [
 
 [[package]]
 name = "spyres-stella"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "spyres-const",
  "spyres-interp2d",
@@ -989,7 +989,7 @@ dependencies = [
 
 [[package]]
 name = "spyres-testing"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "proptest",
  "spyres-utils",
@@ -997,7 +997,7 @@ dependencies = [
 
 [[package]]
 name = "spyres-turb"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "spyres-autodiff",
@@ -1010,7 +1010,7 @@ dependencies = [
 
 [[package]]
 name = "spyres-utils"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "proptest",
  "rayon",
