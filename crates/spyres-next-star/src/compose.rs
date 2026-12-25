@@ -53,6 +53,7 @@ use spyres_next_num::{CostCounters, MathPolicy, WorkEvent};
 
 use crate::block_solve::{self, BlockFailure, BlockSystem, Kernel};
 use crate::physics::abar_zbar;
+use crate::response::{self, ResponseCorrector, ResponseTry, SharedBurn};
 use crate::snap::{Reader, Writer};
 use crate::species::{A, H1, HE4, N_SPECIES};
 use crate::xa_limits::{Rejection, XaLimits};
@@ -69,6 +70,12 @@ struct NetMemo {
     dydt: Vec<[f64; N]>,
     /// Column-major `d(dY_i/dt)/dY_j` (s^-1).
     jac: Vec<[f64; N * N]>,
+    /// `eps_nuc` (erg g^-1 s^-1) and its `ln rho`, `ln T` partials at
+    /// fixed composition, for the response corrector.
+    eps: Vec<[f64; 3]>,
+    /// `d(dY/dt)/d ln rho`, `d(dY/dt)/d ln T` and `d eps / dY`,
+    /// species-wise, for the response corrector.
+    pp: Vec<[f64; 3 * N]>,
 }
 
 /// Zones per parallel chunk of the network loop.
@@ -111,6 +118,13 @@ pub struct Composer {
     /// `(age, dt, start mass fractions species-major, (h1, he4) after the
     /// predictor, passes done)` of the current try.
     passes: Mutex<Option<PassMemory>>,
+    /// The response corrector ([`crate::response`]), with `corrector`;
+    /// `None` takes the plain corrector pass every try.
+    pub response: Option<ResponseCorrector>,
+    /// What the structure reads from the last pass, with `response`.
+    pub burn_record: Option<SharedBurn>,
+    /// The response corrector's memory within a try.
+    response_try: Mutex<ResponseTry>,
     /// Splitting error of the last corrected step: the largest change of
     /// `h1` or `he4` between predictor and corrector (relative above the
     /// floors of the burn measure), shared with the splitting component.
@@ -205,6 +219,8 @@ impl Clone for Composer {
         c.lte = self.lte;
         c.stop = self.stop;
         c.corrector = self.corrector;
+        c.response = self.response;
+        c.burn_record.clone_from(&self.burn_record);
         c.split_error = Arc::clone(&self.split_error);
         c.mesh_generation.clone_from(&self.mesh_generation);
         c.block = self.block.clone();
@@ -343,6 +359,9 @@ impl Composer {
             changes: Mutex::new((None, None)),
             corrector: false,
             passes: Mutex::new(None),
+            response: None,
+            burn_record: None,
+            response_try: Mutex::new(ResponseTry::default()),
             split_error: Arc::new(Mutex::new(0.0)),
             mesh_generation: None,
             block: block_solve::Settings::new(Kernel::Lu),
@@ -675,8 +694,62 @@ impl Composer {
     /// collapsed line search, a non-finite correction or no convergence in
     /// 40 Newton iterations as a recoverable [`EngineError::Solve`], so the
     /// engine retries with a shorter step.
-    #[allow(clippy::too_many_lines)]
+    ///
+    /// With [`Composer::response`], a second pass whose first pass
+    /// estimated the neglected burn energy at or below the threshold
+    /// ([`Composer::after_structure`]) leaves `state` alone, sets the
+    /// splitting error to that estimate, asks for the structure solve
+    /// after it to be skipped ([`Composer::take_skipped`]) and returns the
+    /// first pass's burn measure.
     pub fn advance<P: MathPolicy>(
+        &self,
+        state: &mut State,
+        a: &[f64],
+        dt: f64,
+        work: &mut CostCounters,
+    ) -> Result<f64, EngineError> {
+        if self.response.is_none() {
+            return self.solve::<P>(state, a, dt, work);
+        }
+        #[allow(clippy::float_cmp)]
+        let second = self.corrector
+            && self.passes.lock().ok().and_then(|p| {
+                p.as_ref().map(|(a, h, _, _, n)| {
+                    *a == state.age && *h == dt && *n >= 1
+                })
+            }) == Some(true);
+        let mut t = self
+            .response_try
+            .lock()
+            .map_err(|_| err("poisoned response memory".into()))?;
+        if second && !t.go {
+            t.skipped = true;
+            if let Ok(mut se) = self.split_error.lock() {
+                *se = t.estimate;
+            }
+            self.safeguards.record(|s| s.response_skipped += 1);
+            return Ok(t.first_burn);
+        }
+        if !second {
+            t.go = false;
+        }
+        drop(t);
+        let burn = self.solve::<P>(state, a, dt, work)?;
+        let mut t = self
+            .response_try
+            .lock()
+            .map_err(|_| err("poisoned response memory".into()))?;
+        if second {
+            self.safeguards.record(|s| s.response_passes += 1);
+        } else {
+            t.first_burn = burn;
+        }
+        Ok(burn)
+    }
+
+    /// See [`Composer::advance`].
+    #[allow(clippy::too_many_lines)]
+    fn solve<P: MathPolicy>(
         &self,
         state: &mut State,
         a: &[f64],
@@ -815,6 +888,8 @@ impl Composer {
                         let mut rr = Vec::with_capacity(hi - c * CHUNK);
                         let mut dd = Vec::with_capacity(hi - c * CHUNK);
                         let mut jj = Vec::with_capacity(hi - c * CHUNK);
+                        let mut eb = Vec::with_capacity(hi - c * CHUNK);
+                        let mut pq = Vec::with_capacity(hi - c * CHUNK);
                         let mut xs = SpeciesMajor::zeros(N, 1);
                         for k in c * CHUNK..hi {
                             let reuse = memo.filter(|m| {
@@ -823,9 +898,9 @@ impl Composer {
                                     .zip(&y[k])
                                     .all(|(a, b)| a.to_bits() == b.to_bits())
                             });
-                            let (dydt, jac) =
+                            let (dydt, jac, epsk, ppk) =
                                 if let Some(m) = reuse {
-                                    (m.dydt[k], m.jac[k])
+                                    (m.dydt[k], m.jac[k], m.eps[k], m.pp[k])
                                 } else {
                                     let x = xc[k];
                                     for (i, &xi) in x.iter().enumerate() {
@@ -861,7 +936,20 @@ impl Composer {
                                     dydt.copy_from_slice(&zn.dydt[..N]);
                                     let mut jac = [0.0; N * N];
                                     jac.copy_from_slice(&zn.jac[..N * N]);
-                                    (dydt, jac)
+                                    let mut ppk = [0.0; 3 * N];
+                                    ppk[..N].copy_from_slice(
+                                        &zn.d_dydt_d_ln_rho[..N],
+                                    );
+                                    ppk[N..2 * N]
+                                        .copy_from_slice(&zn.d_dydt_d_ln_t[..N]);
+                                    ppk[2 * N..]
+                                        .copy_from_slice(&zn.d_eps_dy[..N]);
+                                    let epsk = [
+                                        zn.eps_nuc,
+                                        zn.d_eps_d_ln_rho,
+                                        zn.d_eps_d_ln_t,
+                                    ];
+                                    (dydt, jac, epsk, ppk)
                                 };
                             let mut fk = [0.0; N];
                             let mut rk = [0.0; N];
@@ -897,13 +985,21 @@ impl Composer {
                             rr.push(rk);
                             dd.push(m);
                             jj.push(jac);
+                            eb.push(epsk);
+                            pq.push(ppk);
                         }
-                        Ok::<_, EngineError>((fb, rr, dd, jj))
+                        Ok::<_, EngineError>((fb, rr, dd, jj, eb, pq))
                     },
                 );
                 let mut jac_all = vec![[0.0; N * N]; nz];
+                let mut eps_all = vec![[0.0; 3]; nz];
+                let mut pp_all = vec![[0.0; 3 * N]; nz];
                 for (c, res) in chunks.into_iter().enumerate() {
-                    let (fb, rr, dd, jj) = res?;
+                    let (fb, rr, dd, jj, eb, pq) = res?;
+                    eps_all[c * CHUNK..c * CHUNK + eb.len()]
+                        .copy_from_slice(&eb);
+                    pp_all[c * CHUNK..c * CHUNK + pq.len()]
+                        .copy_from_slice(&pq);
                     jac_all[c * CHUNK..c * CHUNK + jj.len()]
                         .copy_from_slice(&jj);
                     let lo_k = c * CHUNK;
@@ -915,6 +1011,8 @@ impl Composer {
                     y: y_used,
                     dydt: f_burn.clone(),
                     jac: jac_all,
+                    eps: eps_all,
+                    pp: pp_all,
                 }));
             }
             work.record(WorkEvent::ProviderZones, nz as u64);
@@ -1072,6 +1170,9 @@ impl Composer {
                 });
                 let edge = (1..nz).rev().find(|&k| a[k] == 0.0).unwrap_or(0);
                 crate::diag::set_core_edge(edge);
+                if let (Some(r), Some(m)) = (self.response, memo.as_ref()) {
+                    self.record_response(r, m, state, a, dt, &ln_rho, &ln_t)?;
+                }
                 if self.corrector {
                     let xs: Vec<[f64; 2]> = (0..nz)
                         .map(|k| [A[H1] * y[k][H1], A[HE4] * y[k][HE4]])
@@ -1153,6 +1254,237 @@ impl Composer {
             SolveError::NotConverged { iterations: 40 },
             "no convergence in 40 iterations".into(),
         ))
+    }
+}
+
+impl Composer {
+    /// At the stop of a pass with the response corrector: the burn record
+    /// the structure reads ([`crate::response::BurnRecord`]) and the
+    /// network data and prediction the back substitution reuses, all
+    /// from the last network evaluation per zone (`m`).
+    #[allow(clippy::too_many_arguments)]
+    fn record_response(
+        &self,
+        r: ResponseCorrector,
+        m: &NetMemo,
+        state: &State,
+        a: &[f64],
+        dt: f64,
+        ln_rho: &[f64],
+        ln_t: &[f64],
+    ) -> Result<(), EngineError> {
+        let nz = state.n_zones();
+        let cut = r.fast_rate_above;
+        let eps: Vec<[f64; 5]> = (0..nz)
+            .map(|k| {
+                let (jac, pp, e) = (&m.jac[k], &m.pp[k], &m.eps[k]);
+                let along = |df: &[f64], fixed: f64| {
+                    response::along_solution(
+                        dt,
+                        cut,
+                        jac,
+                        df,
+                        &pp[2 * N..],
+                        fixed,
+                    )
+                };
+                [
+                    e[0],
+                    along(&pp[..N], e[1]),
+                    along(&pp[N..2 * N], e[2]),
+                    ln_rho[k],
+                    ln_t[k],
+                ]
+            })
+            .collect();
+        let region = response::region_response(&m.jac, &m.pp, &state.dm, a, dt);
+        if let Some(cell) = &self.burn_record {
+            let mut rec = cell
+                .lock()
+                .map_err(|_| err("poisoned burn record".into()))?;
+            rec.eps = eps;
+            rec.region = region;
+        }
+        let mut t = self
+            .response_try
+            .lock()
+            .map_err(|_| err("poisoned response memory".into()))?;
+        t.jac.clone_from(&m.jac);
+        t.pp.clone_from(&m.pp);
+        t.dt = dt;
+        t.ln_rho = ln_rho.to_vec();
+        t.ln_t = ln_t.to_vec();
+        t.pending = true;
+        Ok(())
+    }
+
+    /// Whether the last pass was skipped by the response corrector
+    /// ([`Composer::advance`]); reading clears it.
+    pub fn take_skipped(&self) -> bool {
+        self.response_try
+            .lock()
+            .is_ok_and(|mut t| std::mem::take(&mut t.skipped))
+    }
+
+    /// After a structure solve with the response corrector: estimates the
+    /// neglected burn energy of the pass ([`crate::response::estimate`]),
+    /// which decides whether the try's second pass runs, then moves the
+    /// burn's end composition along its response to the change of `ln
+    /// rho`, `ln T` from the burn's prediction to `trial`'s
+    /// ([`crate::response::zone_response`] plus the region term), clipping
+    /// negative mass fractions (counted) and keeping `sum X = 1` per cell.
+    /// With diagnostics on, records (`burn_energy`) the mass-weighted
+    /// mismatch between the structure's `eps_nuc` and the network's at the
+    /// final composition and `rho`, `T`. Returns whether `trial` changed.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError`] for a singular response block, or when the
+    /// network fails in the diagnostic.
+    pub fn after_structure<P: MathPolicy>(
+        &self,
+        trial: &mut State,
+    ) -> Result<bool, EngineError> {
+        let Some(r) = self.response else {
+            return Ok(false);
+        };
+        let mut t = self
+            .response_try
+            .lock()
+            .map_err(|_| err("poisoned response memory".into()))?;
+        if !std::mem::take(&mut t.pending) {
+            return Ok(false);
+        }
+        let nz = trial.n_zones();
+        let rec = self
+            .burn_record
+            .as_ref()
+            .and_then(|c| c.lock().ok().map(|v| v.clone()))
+            .unwrap_or_default();
+        if t.ln_t.len() != nz || rec.eps.len() != nz {
+            return Err(err(format!(
+                "response corrector: records for {} zones, state has {nz}",
+                t.ln_t.len()
+            )));
+        }
+        let est =
+            response::estimate(&rec.eps, &trial.dm, &trial.ln_rho, &trial.ln_t);
+        t.estimate = est;
+        t.go = est > r.second_pass_above;
+        let s = response::region_h1_change(
+            &rec.region,
+            &trial.ln_rho,
+            &trial.ln_t,
+            |j| t.ln_rho[j],
+            |j| t.ln_t[j],
+        );
+        let mut changed = false;
+        let mut clipped = 0u64;
+        for k in 0..nz {
+            let mut dy = response::zone_response(
+                t.dt,
+                r.fast_rate_above,
+                &t.jac[k],
+                &t.pp[k],
+                trial.ln_rho[k] - t.ln_rho[k],
+                trial.ln_t[k] - t.ln_t[k],
+            )
+            .ok_or_else(|| {
+                err(format!("response corrector: singular block {k}"))
+            })?;
+            dy[H1] += s[k];
+            dy[HE4] -= 0.25 * s[k];
+            let mut x: [f64; N] = std::array::from_fn(|i| {
+                let v = trial.x.get(i, k) + A[i] * dy[i];
+                if v < 0.0 {
+                    clipped += 1;
+                    0.0
+                } else {
+                    v
+                }
+            });
+            let sum: f64 = x.iter().sum();
+            for v in &mut x {
+                *v /= sum;
+            }
+            for (i, &v) in x.iter().enumerate() {
+                if v.to_bits() != trial.x.get(i, k).to_bits() {
+                    changed = true;
+                }
+                trial.x.set(i, k, v);
+            }
+        }
+        drop(t);
+        if clipped > 0 {
+            self.safeguards.record(|s| s.response_clipped += clipped);
+        }
+        if crate::diag::enabled() {
+            self.energy_mismatch::<P>(trial, &rec)?;
+        }
+        Ok(changed)
+    }
+
+    /// Diagnostic (`burn_energy`): `sum (eps_struct - eps_net) dm / sum
+    /// |eps_net| dm` and the worst cell, with `eps_net` the network at
+    /// `trial` and `eps_struct` the structure's value from `rec`
+    /// ([`crate::response::structure_eps`]).
+    fn energy_mismatch<P: MathPolicy>(
+        &self,
+        trial: &State,
+        rec: &response::BurnRecord,
+    ) -> Result<(), EngineError> {
+        let nz = trial.n_zones();
+        let mut used = vec![0.0; nz];
+        let (mut d_r, mut d_t) = (vec![0.0; nz], vec![0.0; nz]);
+        if !response::structure_eps(
+            rec,
+            &trial.ln_rho,
+            &trial.ln_t,
+            &mut used,
+            &mut d_r,
+            &mut d_t,
+        ) {
+            return Ok(());
+        }
+        let mut ws = self.net.workspace();
+        let mut zn = ZoneNet::default();
+        let mut xs = SpeciesMajor::zeros(N, 1);
+        let (mut num, mut den, mut worst, mut at) = (0.0, 0.0, 0.0f64, 0);
+        for k in 0..nz {
+            let x: [f64; N] = std::array::from_fn(|i| trial.x.get(i, k));
+            for (i, &xi) in x.iter().enumerate() {
+                xs.set(i, 0, xi);
+            }
+            let (abar, zbar) = abar_zbar(&xs, 0);
+            self.net
+                .eval_zone::<P>(
+                    &mut ws,
+                    &x,
+                    trial.ln_rho[k],
+                    trial.ln_t[k],
+                    abar,
+                    zbar,
+                    &mut zn,
+                )
+                .map_err(|e| err(format!("energy check zone {k}: {}", e.0)))?;
+            let d = (used[k] - zn.eps_nuc) * trial.dm[k];
+            num += d;
+            den += zn.eps_nuc.abs() * trial.dm[k];
+            let rel =
+                (used[k] - zn.eps_nuc).abs() / zn.eps_nuc.abs().max(1e-30);
+            if zn.eps_nuc.abs() * trial.dm[k] > 1e-6 * den && rel > worst {
+                worst = rel;
+                at = k;
+            }
+        }
+        crate::diag::set(
+            "burn_energy",
+            format!(
+                "mismatch (eps_struct - eps_net(final)) dm / |eps| dm {:.3e}; worst cell {at} {worst:.3e}",
+                num / den.max(1e-300)
+            ),
+        );
+        Ok(())
     }
 }
 

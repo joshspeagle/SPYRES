@@ -104,6 +104,30 @@ pub trait Transport<P: MathPolicy>: Component + RowContributor<P> {
     ) -> Result<(), EngineError> {
         Ok(())
     }
+
+    /// After each split structure solve, with the trial state: a split
+    /// operator that corrects its result for the structure's change (for
+    /// example a composition solved at predicted `rho`, `T`) does it here.
+    /// Returns whether it changed `trial`, so the engine renews the
+    /// microphysics of changed zones. The default changes nothing.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError`] when the correction fails.
+    fn after_structure(
+        &mut self,
+        _trial: &mut State,
+    ) -> Result<bool, EngineError> {
+        Ok(false)
+    }
+
+    /// Whether the structure stage that follows is to be skipped, because
+    /// this operator's last pass left the state alone and judged another
+    /// structure solve unnecessary. Reading clears the request; the
+    /// default never skips.
+    fn skip_structure(&mut self) -> bool {
+        false
+    }
 }
 
 /// New-mesh `(ln rho, ln T)`, `None` when they cannot be carried

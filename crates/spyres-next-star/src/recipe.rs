@@ -30,6 +30,7 @@ use crate::linear::BlockThomas;
 use crate::mixing::ConvectiveMixing;
 use crate::mlt::{Convection, Criterion};
 use crate::physics::StarStructure;
+use crate::response::{BurnRecord, ResponseCorrector};
 use crate::time::{
     BeVarcontrol, LieSplitting, MesaController, RemainingError, StarController,
     TrustRegion,
@@ -60,6 +61,38 @@ impl Recipe<Exact> for StarRecipe {
     type Splitting = LieSplitting;
     type Burn = SplitBurn;
     type Transport = ConvectiveMixing;
+}
+
+/// A second transport and structure pass in each try, with the coupled
+/// composition solve ([`StarConfig::coupled_composition`]).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum CorrectorPass {
+    /// One pass; no splitting estimate.
+    #[default]
+    Off,
+    /// Every try: the composition solved again at the solved `rho`, `T`
+    /// with the first pass's mixing coefficients held
+    /// ([`StarConfig::keep_first_pass_d`]), and the structure
+    /// re-converged; the composition change between the passes is the
+    /// splitting estimate (tolerance [`StarConfig::split_target`]).
+    HeldD,
+    /// The response corrector ([`crate::response`], `#2226`): the
+    /// structure takes the burn's energy with its response to `rho`, `T`,
+    /// the composition follows the solved structure to first order, and
+    /// the second pass (as `HeldD`) runs only when the estimated neglected
+    /// burn energy exceeds its threshold. A skipped pass reports that
+    /// estimate as its splitting error, which has not been shown to bound
+    /// the error, so a run with it takes its steps from a schedule and
+    /// stops where the schedule ends; with error control it is refused.
+    Response(ResponseCorrector),
+}
+
+impl CorrectorPass {
+    /// Whether a second pass is set up.
+    #[must_use]
+    pub fn is_on(&self) -> bool {
+        !matches!(self, Self::Off)
+    }
 }
 
 /// Starting guess of the structure solve (`#2225`).
@@ -114,10 +147,8 @@ pub struct StarConfig {
     /// `cool_wind_full_on_t` (MESA's `cool_wind_RGB_scheme = 'Reimers'` with
     /// `Reimers_scaling_factor`). `0`: no wind.
     pub reimers_eta: f64,
-    /// A corrector pass: the composition solved again at the solved `rho`,
-    /// `T`, and the structure re-converged; its composition change is the
-    /// splitting estimate (tolerance `split_target`).
-    pub corrector: bool,
+    /// The corrector pass ([`CorrectorPass`], default off).
+    pub corrector: CorrectorPass,
     /// Grey boundary at the outer cell's centre (`true`, default) or at
     /// the photosphere `tau = 2/3` ([`StarStructure::surface_half_cell`]).
     pub surface_half_cell: bool,
@@ -327,7 +358,7 @@ impl StarConfig {
             time_lte: false,
             burn_lte: false,
             reimers_eta: 0.0,
-            corrector: false,
+            corrector: CorrectorPass::Off,
             surface_half_cell: true,
             wind_engine_remap: true,
             remesh: false,
@@ -457,7 +488,24 @@ impl StarConfig {
                 });
             }
         }
-        let split = if self.corrector {
+        if let CorrectorPass::Response(_) = self.corrector {
+            let why = if self.schedule.is_empty() {
+                Some("needs a step schedule (refused under error control)")
+            } else if !self.coupled_composition {
+                Some("needs the coupled composition solve")
+            } else if self.passes != 2 {
+                Some("needs exactly two passes")
+            } else {
+                None
+            };
+            if let Some(why) = why {
+                return Err(ConfigError::InvalidSetting {
+                    name: "corrector",
+                    value: format!("{:?}: {why}", self.corrector),
+                });
+            }
+        }
+        let split = if self.corrector.is_on() {
             self.split_target
         } else {
             0.0
@@ -518,8 +566,17 @@ impl StarConfig {
         let mut composer = Composer::new(Arc::clone(net), self.x_floor);
         composer.safeguards = self.safeguards.clone();
         composer.lte = self.burn_lte;
-        composer.stop = self.compose_stop;
-        composer.corrector = self.corrector && self.coupled_composition;
+        composer.corrector = self.corrector.is_on() && self.coupled_composition;
+        // The stop belongs to the method (`#2226`).
+        (composer.stop, composer.response) = match self.corrector {
+            CorrectorPass::Response(r) if composer.corrector => {
+                (r.compose_stop, Some(r))
+            }
+            _ => (self.compose_stop, None),
+        };
+        composer.burn_record = composer
+            .response
+            .map(|_| Arc::new(std::sync::Mutex::new(BurnRecord::default())));
         composer.mesh_generation = self.remesh.then(|| Arc::clone(generation));
         composer.block = self.compose_block.clone();
         composer.quiet_rule = self.compose_quiet_rule;
@@ -549,6 +606,7 @@ impl StarConfig {
 
     /// The components of the recipe.
     #[must_use]
+    #[allow(clippy::too_many_lines)] // one block per component
     pub fn components(
         &self,
         eos: OracleEos,
@@ -601,6 +659,7 @@ impl StarConfig {
                 s.held_start_energy = self.start_energy == StartEnergy::Held;
                 s.eps_nuc_factor = self.structure_eps_nuc_factor;
                 s.lnuc_div_l.clone_from(&lnuc_div_l);
+                s.burn_record.clone_from(&composer.burn_record);
                 s.face_terms = ledoux.as_ref().map(|l| l.face_terms.clone());
                 s
             },
@@ -654,7 +713,8 @@ impl StarConfig {
                     .collect();
                 t.glitches = self.glitches;
                 t.min_d_mix = self.min_d_mix;
-                t.keep_first_pass_d = self.keep_first_pass_d && self.corrector;
+                t.keep_first_pass_d =
+                    self.keep_first_pass_d && self.corrector.is_on();
                 t.sig_term_limit = self.sig_term_limit;
                 t.mixed_faces = faces;
                 t.face_log.clone_from(&self.face_log);

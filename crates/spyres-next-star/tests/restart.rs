@@ -19,6 +19,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
+use spyres_next_engine::engine::EngineSnapshot;
 use spyres_next_engine::extras::NoExtras;
 use spyres_next_engine::mesh::MassRate;
 use spyres_next_engine::state::{Derived, State};
@@ -26,8 +27,10 @@ use spyres_next_engine::{Engine, StepOutcome};
 use spyres_next_micro::{nuclides, species_of_net};
 use spyres_next_num::Exact;
 use spyres_next_star::consts::{M_SUN, YEAR};
-use spyres_next_star::recipe::{Guess, StartEnergy};
+use spyres_next_star::recipe::{CorrectorPass, Guess, StartEnergy};
+use spyres_next_star::response::ResponseCorrector;
 use spyres_next_star::run::{load_start, Micro};
+use spyres_next_star::snap::Reader;
 use spyres_next_star::{StarConfig, StarRecipe};
 use spyres_next_toy::model::zams_model;
 use spyres_next_toy::recipe::ToyConfig;
@@ -214,15 +217,16 @@ fn restore_continues_bit_identically_with_local_error_estimates() {
     check_restart(&cfg);
 }
 
+/// Step sizes of the schedule tests, in units of the first step.
+const SCHEDULE: [f64; 11] =
+    [1.0, 1.3, 0.8, 1.5, 0.9, 1.2, 1.1, 0.7, 1.4, 1.0, 1.25];
+
 #[test]
 fn restore_continues_bit_identically_on_a_step_schedule() {
     // Reads the controller's position in the schedule: a restored engine
     // built with the whole schedule must not start it again.
     let mut cfg = default_config();
-    cfg.schedule = [1.0, 1.3, 0.8, 1.5, 0.9, 1.2, 1.1, 0.7, 1.4, 1.0, 1.25]
-        .iter()
-        .map(|f| f * 4.8e4 * YEAR)
-        .collect();
+    cfg.schedule = SCHEDULE.iter().map(|f| f * 4.8e4 * YEAR).collect();
     check_restart(&cfg);
 }
 
@@ -266,7 +270,7 @@ fn the_ledoux_restart_tests_start_from_a_nonzero_composition_term() {
 fn restore_continues_bit_identically_under_ledoux_with_a_corrector_pass() {
     // Two passes per try: the second pass holds the first pass's term.
     let mut cfg = ledoux_config();
-    cfg.corrector = true;
+    cfg.corrector = CorrectorPass::HeldD;
     cfg.passes = 2;
     cfg.keep_first_pass_d = true;
     check_restart(&cfg);
@@ -355,13 +359,102 @@ fn restore_continues_bit_identically_with_zones_kept_across_composition_changes(
     );
 }
 
+/// The composer's start-state meshes in an engine snapshot: per start
+/// state (this step's, the previous step's), whether it is on the current
+/// mesh and its cell-centre mass fractions ([`spyres_next_star::compose::Composer::snapshot`]).
+fn start_meshes(snap: &EngineSnapshot) -> Vec<(bool, Vec<f64>)> {
+    let data = &snap
+        .components
+        .iter()
+        .find(|(n, _)| *n == "star-convective-mixing")
+        .expect("mixing component")
+        .1;
+    let mut r = Reader::new(data);
+    for _ in 0..2 {
+        if r.tag().expect("start tag") {
+            let _ = (r.num(), r.vec(), r.vec());
+        }
+    }
+    if r.tag().expect("change tag") {
+        let _ = (r.num(), r.num(), r.pairs());
+    }
+    if r.tag().expect("previous change tag") {
+        let _ = (r.pairs(), r.num());
+    }
+    let out = (0..2)
+        .map(|_| {
+            assert!(r.tag().expect("mesh tag"), "start mesh missing");
+            (r.tag().expect("current tag"), r.vec().expect("mesh"))
+        })
+        .collect();
+    r.finish().expect("whole snapshot read");
+    out
+}
+
+/// Checks [`check_restart`] and that the restore is tested where it
+/// matters: in the first step after the snapshot the remesher moved cells
+/// (the start mesh differs from the snapshot's) and the prediction used
+/// the previous start state carried through that remesh onto the new mesh
+/// (on the current mesh, the same as this step's start), not one
+/// interpolated from the old mesh.
+fn check_restart_with_a_carried_start(cfg: &StarConfig) {
+    check_restart(cfg);
+    let micro = Micro::new(cfg).expect("microphysics");
+    let mut e = engine(cfg, &micro, start_state());
+    for _ in 0..6 {
+        let _ = step(&mut e);
+    }
+    let before = start_meshes(&e.snapshot());
+    let _ = step(&mut e);
+    let after = start_meshes(&e.snapshot());
+    // Mass fractions of the two meshes, compared above the wind's change
+    // of a cell's `q` in one step (about its mass loss over the star's
+    // mass, 5e-8 here).
+    let differ = |p: &[f64], q: &[f64]| {
+        p.len() != q.len() || p.iter().zip(q).any(|(a, b)| (a - b).abs() > 1e-6)
+    };
+    assert!(
+        differ(&before[0].1, &after[0].1),
+        "no cell moved in the first step after the snapshot"
+    );
+    assert!(after[1].0, "the previous start state is not on this mesh");
+    assert!(
+        !differ(&after[1].1, &after[0].1),
+        "the previous start was not carried onto this step's mesh"
+    );
+}
+
 #[test]
 fn restore_continues_bit_identically_with_remeshing() {
     // The remesher keeps nothing between steps but the wind mesh's state,
-    // so a restored engine must remesh exactly as the original did.
+    // so a restored engine must remesh exactly as the original did. At
+    // `mesh_delta_coeff = 1` no cell moves in the step after the snapshot
+    // (from the seventh step on the mesh holds); at 0.5 the remesher is
+    // still refining there, so the restore is tested across a remesh.
     let mut cfg = default_config();
     cfg.remesh = true;
-    check_restart(&cfg);
+    cfg.mesh_delta_coeff = 0.5;
+    check_restart_with_a_carried_start(&cfg);
+}
+
+#[test]
+fn restore_continues_bit_identically_with_remeshing_and_the_response_corrector()
+{
+    // The response corrector keeps nothing between tries; on a schedule
+    // (it is refused under error control), with remeshing, both its second
+    // pass and its skip must occur.
+    let mut cfg = default_config();
+    cfg.remesh = true;
+    cfg.corrector = CorrectorPass::Response(ResponseCorrector::default());
+    cfg.schedule = SCHEDULE.iter().map(|f| f * 4.8e4 * YEAR).collect();
+    check_restart_with_a_carried_start(&cfg);
+    let t = cfg.safeguards.tally();
+    assert!(
+        t.response_passes > 0 && t.response_skipped > 0,
+        "second passes run {}, skipped {}",
+        t.response_passes,
+        t.response_skipped
+    );
 }
 
 #[test]

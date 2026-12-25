@@ -744,6 +744,26 @@ impl<P: MathPolicy> Transport<P> for ConvectiveMixing {
         }
     }
 
+    /// The composer's response corrector
+    /// ([`crate::compose::Composer::take_skipped`]).
+    fn skip_structure(&mut self) -> bool {
+        self.composer
+            .as_ref()
+            .is_some_and(crate::compose::Composer::take_skipped)
+    }
+
+    /// The composer's response corrector
+    /// ([`crate::compose::Composer::after_structure`]).
+    fn after_structure(
+        &mut self,
+        trial: &mut State,
+    ) -> Result<bool, EngineError> {
+        match &self.composer {
+            Some(c) => c.after_structure::<P>(trial),
+            None => Ok(false),
+        }
+    }
+
     fn split_step(
         &mut self,
         state: &mut State,

@@ -12,6 +12,8 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use spyres_next_num::{Exact, MathPolicy};
+use spyres_next_star::recipe::CorrectorPass;
+use spyres_next_star::response::ResponseCorrector;
 use spyres_next_star::run::{evolve, load_start, render_history};
 use spyres_next_star::species::H1;
 use spyres_next_star::StarConfig;
@@ -523,7 +525,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         cfg.veto = v;
     }
     // `STAR_CORRECTOR=1` (lab): corrector pass with its splitting estimate.
-    cfg.corrector = on("STAR_CORRECTOR")?;
+    if on("STAR_CORRECTOR")? {
+        cfg.corrector = CorrectorPass::HeldD;
+    }
+    // `STAR_CORRECTOR_RESPONSE=1` (`#2226`): the response corrector, with
+    // `STAR_RESPONSE_PASS_ABOVE=<estimate>` its second-pass threshold.
+    if on("STAR_CORRECTOR_RESPONSE")? {
+        let mut r = ResponseCorrector::default();
+        if let Some(t) = num("STAR_RESPONSE_PASS_ABOVE")? {
+            r.second_pass_above = t;
+        }
+        cfg.corrector = CorrectorPass::Response(r);
+    }
     // `STAR_MESH_OPS=split|merge` (lab probe): only splits or only merges.
     // `STAR_PASSES=<n>` with `STAR_CORRECTOR=1`, `STAR_KEEP_D=1` (lab
     // probes of the coupling, `#2222`).
@@ -1008,7 +1021,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _ = writeln!(
         txt,
         "splitting error: {}",
-        if cfg.corrector {
+        if let CorrectorPass::Response(_) = cfg.corrector {
+            "the response corrector's second-pass change, or the estimated neglected burn energy where it skipped the pass"
+        } else if cfg.corrector.is_on() {
             "estimated by the corrector pass (composition change between predictor and corrector)"
         } else {
             "not estimated"
@@ -1063,6 +1078,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "composition tries rejected: min_xa_hard_limit {}, sum_xa_hard_limit {}, network failure at an iterate or predicted state {}",
         sg.compose_rejected[0], sg.compose_rejected[1], sg.compose_rejected[2]
     );
+    if let CorrectorPass::Response(_) = cfg.corrector {
+        let _ = writeln!(
+            txt,
+            "response corrector (#2226): second passes run {}, skipped {}; negative mass fractions clipped in the back substitution {}",
+            sg.response_passes, sg.response_skipped, sg.response_clipped
+        );
+    }
     let _ = writeln!(
         txt,
         "mass-fraction clean-up (MESA check1_chem, #2228) over {} composition solves, per species: moved mass (g, signed), absolute moved mass (g), largest absolute moved mass in one solve / star mass:",
@@ -1152,6 +1174,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_COMPOSE_QUIET_RULE", Form::Flag),
     ("STAR_COMPOSE_STOP", Form::Real),
     ("STAR_CORRECTOR", Form::Flag),
+    ("STAR_CORRECTOR_RESPONSE", Form::Flag),
     ("STAR_DT_HISTORY", Form::Text),
     ("STAR_EDGE_DQ", Form::Real),
     ("STAR_ENERGY", Form::Flag),
@@ -1190,6 +1213,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
         "STAR_REMESH_REFRESH",
         Form::Words(&["full", "exact", "held"]),
     ),
+    ("STAR_RESPONSE_PASS_ABOVE", Form::Real),
     ("STAR_ROW", Form::Words(&["fresh", "shifted"])),
     ("STAR_ROW_LIMIT", Form::Real),
     ("STAR_ROW_STRIDE", Form::Count),

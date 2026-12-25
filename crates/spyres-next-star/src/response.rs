@@ -1,0 +1,450 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The response corrector of the split composition solve (`#2226`).
+//!
+//! The coupled burn and mix ([`crate::compose`]) solves the composition at
+//! a prediction of the end-of-step `rho`, `T`; the structure solve that
+//! follows moves them. Plain splitting hands the structure the network's
+//! `eps_nuc` at the solved state and keeps the composition burned at the
+//! prediction, so the two disagree on the step's nuclear energy by an
+//! amount first order in the prediction's miss. The response corrector
+//! removes that first-order term on both sides:
+//!
+//! - the structure takes the burn's `eps_nuc` with its change along the
+//!   burn's backward Euler solution, `d eps / d ln q = d eps / d ln q
+//!   |_Y + d eps / dY . dY / d ln q` with `dY / d ln q = (I - dt J)^-1 dt
+//!   d f / d ln q` over the species fast on the step (`dt |J_ii|` above
+//!   [`ResponseCorrector::fast_rate_above`]; slow ones keep their
+//!   abundance), plus the hydrogen change of each mixed region as one body
+//!   ([`region_response`], He-4 its mirror);
+//! - after the structure solve the burn's end composition moves by the
+//!   same response to the solved `ln rho`, `ln T` ([`zone_response`],
+//!   region term included).
+//!
+//! The term neglected in `eps_nuc` is second order in the miss. The whole
+//! corrector is not: against the converged coupling, one step of a 1.3 Msun
+//! model misses the central hydrogen by about half of the single pass's
+//! miss, at the same order in the step (the hydrogen response leaves out
+//! the CNO chain), so the estimate below is no bound on the error. The
+//! neglected burn
+//! energy `sum dm eps (d ln eps)^2 / 2 / sum dm eps` with `d ln eps` the
+//! linearized change from the prediction to the solve ([`estimate`]),
+//! decides whether a second pass runs: above
+//! [`ResponseCorrector::second_pass_above`] the composition is solved again
+//! at the solved `rho`, `T` with the first pass's mixing and the structure
+//! re-converged; at or below it the pass and its structure solve are
+//! skipped and the estimate is the step's splitting error.
+//!
+//! Every network quantity here is the composition solve's last evaluation
+//! per zone, reused: the corrector evaluates no network of its own.
+
+use std::sync::{Arc, Mutex};
+
+use crate::dense::{lu_factor_n, lu_solve_n};
+use crate::species::{H1, HE4, N_SPECIES};
+
+const N: usize = N_SPECIES;
+
+/// Settings of the response corrector.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ResponseCorrector {
+    /// A second pass runs when the estimated neglected burn energy, as a
+    /// fraction of the step's nuclear energy ([`estimate`]), exceeds this
+    /// (default `1e-4`).
+    pub second_pass_above: f64,
+    /// A species follows its balance in the response when `dt |J_ii|`
+    /// exceeds this (default `10`); slower species keep their abundance.
+    pub fast_rate_above: f64,
+    /// The composition solve's stop with this corrector (default `1e-7`,
+    /// in place of the single pass's
+    /// [`crate::recipe::StarConfig::compose_stop`]): at `1e-5` the
+    /// stopping error dominated the energy mismatch the corrector removes.
+    pub compose_stop: f64,
+}
+
+impl Default for ResponseCorrector {
+    fn default() -> Self {
+        Self {
+            second_pass_above: 1e-4,
+            fast_rate_above: 10.0,
+            compose_stop: 1e-7,
+        }
+    }
+}
+
+/// What the structure solve reads from the last composition pass.
+#[derive(Debug, Clone, Default)]
+pub struct BurnRecord {
+    /// Per zone: `eps_nuc` (erg g^-1 s^-1) at the last network evaluation,
+    /// its `ln rho` and `ln T` partials along the burn's solution
+    /// ([`along_solution`]), and the `ln rho`, `ln T` of the evaluation.
+    pub eps: Vec<[f64; 5]>,
+    /// Per zone: [`region_response`].
+    pub region: Vec<[f64; 4]>,
+}
+
+/// A [`BurnRecord`] shared by the composition solve and the structure.
+pub type SharedBurn = Arc<Mutex<BurnRecord>>;
+
+/// The composition solve's memory within one try.
+#[derive(Debug, Default)]
+pub(crate) struct ResponseTry {
+    /// Network Jacobian per zone at its last evaluation, column-major
+    /// `d(dY_i/dt)/dY_j` (s^-1).
+    pub jac: Vec<[f64; N * N]>,
+    /// Per zone: `d(dY/dt)/d ln rho`, `d(dY/dt)/d ln T` and `d eps / dY`,
+    /// species-wise.
+    pub pp: Vec<[f64; 3 * N]>,
+    /// The burn's step (s) and predicted `ln rho`, `ln T`.
+    pub dt: f64,
+    pub ln_rho: Vec<f64>,
+    pub ln_t: Vec<f64>,
+    /// A burn waits for its back substitution.
+    pub pending: bool,
+    /// The second pass of this try runs.
+    pub go: bool,
+    /// The second pass was skipped; the structure stage after it reads
+    /// and clears this.
+    pub skipped: bool,
+    /// The last [`estimate`].
+    pub estimate: f64,
+    /// The first pass's burn measure, returned by a skipped pass.
+    pub first_burn: f64,
+}
+
+/// Which species are fast on the step: `dt |J_ii| > cut`.
+fn fast_species(dt: f64, cut: f64, jac: &[f64]) -> [bool; N] {
+    std::array::from_fn(|i| dt * jac[i * N + i].abs() > cut)
+}
+
+/// `I - dt J` over the fast species (identity rows and columns for the
+/// slow ones), column-major.
+fn fast_block(dt: f64, fast: [bool; N], jac: &[f64]) -> [f64; N * N] {
+    let mut m = [0.0; N * N];
+    for j in 0..N {
+        for i in 0..N {
+            if fast[i] && fast[j] {
+                m[j * N + i] = -dt * jac[j * N + i];
+            }
+        }
+        m[j * N + j] += 1.0;
+    }
+    m
+}
+
+/// `d eps / d ln q` along the burn's backward Euler solution, `Y = Y0 +
+/// dt f(Y, q)` (mixing left out): `fixed + d eps / dY . (I - dt J)^-1 dt
+/// df / d ln q` over the fast species. `fixed` is the partial at fixed
+/// composition, `df` the species' `d(dY/dt)/d ln q`; a singular block
+/// returns `fixed`.
+#[must_use]
+pub fn along_solution(
+    dt: f64,
+    cut: f64,
+    jac: &[f64],
+    df: &[f64],
+    d_eps_dy: &[f64],
+    fixed: f64,
+) -> f64 {
+    let fast = fast_species(dt, cut, jac);
+    let mut m = fast_block(dt, fast, jac);
+    let mut piv = [0usize; N];
+    if lu_factor_n::<N, { N * N }>(&mut m, &mut piv).is_err() {
+        return fixed;
+    }
+    let mut z: [f64; N] =
+        std::array::from_fn(|i| if fast[i] { dt * df[i] } else { 0.0 });
+    lu_solve_n::<N, { N * N }>(&m, &piv, &mut z);
+    fixed + (0..N).map(|i| d_eps_dy[i] * z[i]).sum::<f64>()
+}
+
+/// Inverse of a column-major `N x N` matrix, `None` when singular.
+fn inverse(m: &[f64; N * N]) -> Option<[f64; N * N]> {
+    let mut lu = *m;
+    let mut piv = [0usize; N];
+    lu_factor_n::<N, { N * N }>(&mut lu, &mut piv).ok()?;
+    let mut inv = [0.0; N * N];
+    for j in 0..N {
+        let mut e = [0.0; N];
+        e[j] = 1.0;
+        lu_solve_n::<N, { N * N }>(&lu, &piv, &mut e);
+        inv[j * N..(j + 1) * N].copy_from_slice(&e);
+    }
+    Some(inv)
+}
+
+/// The change of a zone's molar abundances (mol g^-1) along the burn's
+/// backward Euler response to `d ln rho`, `d ln T`, over the fast species
+/// (`jac`, `pp` as in [`ResponseTry`]); `None` when the block is singular.
+#[must_use]
+pub fn zone_response(
+    dt: f64,
+    cut: f64,
+    jac: &[f64; N * N],
+    pp: &[f64; 3 * N],
+    d_ln_rho: f64,
+    d_ln_t: f64,
+) -> Option<[f64; N]> {
+    let fast = fast_species(dt, cut, jac);
+    let mut rhs = [0.0; N];
+    for i in (0..N).filter(|&i| fast[i]) {
+        rhs[i] = dt * (pp[i] * d_ln_rho + pp[N + i] * d_ln_t);
+    }
+    #[allow(clippy::float_cmp)]
+    if rhs.iter().all(|&v| v == 0.0) {
+        return Some([0.0; N]);
+    }
+    let inv = inverse(&fast_block(dt, fast, jac))?;
+    let mut out = [0.0; N];
+    for j in 0..N {
+        for i in 0..N {
+            out[i] += inv[j * N + i] * rhs[j];
+        }
+    }
+    Some(out)
+}
+
+/// Per cell `[w_t, w_r, c, region]`: the h1 response of the cell's mixed
+/// region to `ln T`, `ln rho` of each of its cells (`dY_h1 = sum_j w_j d
+/// ln q_j` over the region) and `c = d eps / dY_h1 - (1/4) d eps / dY_he4`
+/// (He-4 the mirror of h1). Regions are maximal runs of cells joined by
+/// mixed faces (`a_k > 0`, `a` per face, `nz + 1`); an unmixed cell is its
+/// own region. In a region of mass `M`, backward Euler with complete
+/// mixing gives `dY_h1 = dt sum_j dm_j (d f_h1 / d ln q)_j d ln q_j / (M
+/// (1 - dt <J>))`, `<J>` the mass mean of `d f_h1 / dY_h1`.
+#[must_use]
+pub fn region_response(
+    jac: &[[f64; N * N]],
+    pp: &[[f64; 3 * N]],
+    dm: &[f64],
+    a: &[f64],
+    dt: f64,
+) -> Vec<[f64; 4]> {
+    let nz = jac.len();
+    let per: Vec<[f64; 4]> = (0..nz)
+        .map(|k| {
+            [
+                pp[k][N + H1],
+                pp[k][H1],
+                jac[k][H1 * N + H1],
+                pp[k][2 * N + H1] - 0.25 * pp[k][2 * N + HE4],
+            ]
+        })
+        .collect();
+    let mut out = vec![[0.0; 4]; nz];
+    let mut start = 0;
+    let mut region = 0.0;
+    while start < nz {
+        let mut end = start + 1;
+        while end < nz && a[end] > 0.0 {
+            end += 1;
+        }
+        let m: f64 = dm[start..end].iter().sum();
+        let jbar: f64 =
+            (start..end).map(|k| dm[k] * per[k][2]).sum::<f64>() / m;
+        let den = m * (1.0 - dt * jbar);
+        for k in start..end {
+            out[k] = [
+                dt * dm[k] * per[k][0] / den,
+                dt * dm[k] * per[k][1] / den,
+                per[k][3],
+                region,
+            ];
+        }
+        region += 1.0;
+        start = end;
+    }
+    out
+}
+
+/// The h1 change of each cell's region, `S_R = sum_j w_j (ln q_j - ln
+/// q_j,pred)` ([`region_response`] records), from the burn's predicted
+/// `ln rho`, `ln T` to `ln_rho`, `ln_t`.
+#[must_use]
+pub fn region_h1_change(
+    resp: &[[f64; 4]],
+    ln_rho: &[f64],
+    ln_t: &[f64],
+    pred_rho: impl Fn(usize) -> f64,
+    pred_t: impl Fn(usize) -> f64,
+) -> Vec<f64> {
+    let nz = resp.len();
+    let mut out = vec![0.0; nz];
+    let mut start = 0;
+    while start < nz {
+        let mut end = start + 1;
+        #[allow(clippy::float_cmp)]
+        while end < nz && resp[end][3] == resp[start][3] {
+            end += 1;
+        }
+        let s: f64 = (start..end)
+            .map(|j| {
+                resp[j][0] * (ln_t[j] - pred_t(j))
+                    + resp[j][1] * (ln_rho[j] - pred_rho(j))
+            })
+            .sum();
+        for v in &mut out[start..end] {
+            *v = s;
+        }
+        start = end;
+    }
+    out
+}
+
+/// The structure's `eps_nuc` (erg g^-1 s^-1) and its `ln rho`, `ln T`
+/// partials at `ln_rho`, `ln_t` from `rec`: the burn's value, its
+/// first-order change along the burn's solution, and the region term in
+/// the value only. Leaves the slices alone and returns `false` when the
+/// record is not for this mesh.
+pub fn structure_eps(
+    rec: &BurnRecord,
+    ln_rho: &[f64],
+    ln_t: &[f64],
+    val: &mut [f64],
+    d_ln_rho: &mut [f64],
+    d_ln_t: &mut [f64],
+) -> bool {
+    let nz = val.len();
+    if rec.eps.len() != nz || rec.region.len() != nz {
+        return false;
+    }
+    for (k, b) in rec.eps.iter().enumerate() {
+        let dr = ln_rho[k] - b[3];
+        let dt = ln_t[k] - b[4];
+        val[k] = b[0] + b[1] * dr + b[2] * dt;
+        d_ln_rho[k] = b[1];
+        d_ln_t[k] = b[2];
+    }
+    let s = region_h1_change(
+        &rec.region,
+        ln_rho,
+        ln_t,
+        |j| rec.eps[j][3],
+        |j| rec.eps[j][4],
+    );
+    for k in 0..nz {
+        val[k] += rec.region[k][2] * s[k];
+    }
+    true
+}
+
+/// The neglected second-order burn energy, as a fraction of the step's
+/// nuclear energy: `sum dm eps (d ln eps)^2 / 2 / sum dm eps` over cells
+/// with `eps > 0`, `d ln eps` the linearized change of the record's
+/// `eps` from its `ln rho`, `ln T` to `ln_rho`, `ln_t`.
+#[must_use]
+pub fn estimate(
+    rec: &[[f64; 5]],
+    dm: &[f64],
+    ln_rho: &[f64],
+    ln_t: &[f64],
+) -> f64 {
+    let (mut num, mut den) = (0.0f64, 0.0f64);
+    for k in 0..rec.len() {
+        let [e, er, et, lr, lt] = rec[k];
+        if e > 0.0 {
+            let d = (er * (ln_rho[k] - lr) + et * (ln_t[k] - lt)) / e;
+            num += dm[k] * e * d * d * 0.5;
+            den += dm[k] * e;
+        }
+    }
+    if den > 0.0 {
+        num / den
+    } else {
+        0.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Rate `l = 1e-3 (1 + 4 s + 8 s^2)` of [`chain`] at `s = ln T` and
+    /// its derivative.
+    fn rate(s: f64) -> (f64, f64) {
+        (
+            1e-3 * (1.0 + 4.0 * s + 8.0 * s * s),
+            1e-3 * (4.0 + 16.0 * s),
+        )
+    }
+
+    /// A two-species chain `Y0 -> Y1` at rate `l(ln T)` ([`rate`]), `Y1`
+    /// destroyed at `m Y1`: Jacobian, partials and `eps = q0 l Y0 + q1 m
+    /// Y1`.
+    #[allow(clippy::many_single_char_names)]
+    fn chain(y: [f64; 2], ln_t: f64) -> ([f64; N * N], [f64; 3 * N], f64) {
+        let (m, q0, q1) = (50.0, 2.0, 3.0);
+        let (l, dl) = rate(ln_t);
+        let mut jac = [0.0; N * N];
+        jac[0] = -l; // d f0 / d Y0
+        jac[1] = l; // d f1 / d Y0
+        jac[N + 1] = -m; // d f1 / d Y1
+        let mut pp = [0.0; 3 * N];
+        pp[N] = -dl * y[0];
+        pp[N + 1] = dl * y[0];
+        pp[2 * N] = q0 * l;
+        pp[2 * N + 1] = q1 * m;
+        (jac, pp, q0 * l * y[0] + q1 * m * y[1])
+    }
+
+    /// Backward Euler `Y = Y0 + dt f(Y)` of [`chain`], solved exactly.
+    fn burn(y0: [f64; 2], dt: f64, ln_t: f64) -> [f64; 2] {
+        let l = rate(ln_t).0;
+        let a = y0[0] / (1.0 + dt * l);
+        [a, (y0[1] + dt * l * a) / (1.0 + dt * 50.0)]
+    }
+
+    #[test]
+    fn the_zone_response_matches_the_derivative_of_the_exact_burn() {
+        // Both species fast (dt l = 1, dt m = 50 at cut 0.5): the linear
+        // response is the derivative of the exact backward Euler solution,
+        // to second order in the step of ln T.
+        let (y0, dt, lt) = ([0.7, 0.0], 1e3, 0.0);
+        let y = burn(y0, dt, lt);
+        let (jac, pp, _) = chain(y, lt);
+        let h = 1e-5;
+        let (yp, ym) = (burn(y0, dt, lt + h), burn(y0, dt, lt - h));
+        let d = zone_response(dt, 0.5, &jac, &pp, 0.0, h).expect("regular");
+        for i in 0..2 {
+            let fd = (yp[i] - ym[i]) / 2.0;
+            assert!(
+                (d[i] - fd).abs() <= 1e-8 * fd.abs(),
+                "species {i}: response {} against {fd}",
+                d[i]
+            );
+        }
+        assert!(d[2..].iter().all(|v| *v == 0.0));
+    }
+
+    #[test]
+    fn the_eps_partial_along_the_solution_matches_the_exact_burn() {
+        let (y0, dt, lt) = ([0.7, 0.0], 1e3, 0.0);
+        let y = burn(y0, dt, lt);
+        let (jac, pp, _) = chain(y, lt);
+        let h = 1e-5;
+        let eps = |t: f64| chain(burn(y0, dt, t), t).2;
+        let fd = (eps(lt + h) - eps(lt - h)) / (2.0 * h);
+        let fixed = 4.0 * 2.0 * 1e-3 * y[0];
+        let got =
+            along_solution(dt, 0.5, &jac, &pp[N..2 * N], &pp[2 * N..], fixed);
+        assert!((got - fd).abs() <= 1e-8 * fd.abs(), "{got} against {fd}");
+    }
+
+    #[test]
+    fn slow_species_keep_their_abundance_in_the_response() {
+        // dt l = 1e-3 under the cut of 10: Y0 slow, Y1 fast.
+        let (y0, dt, lt) = ([0.7, 0.0], 1.0, 0.0);
+        let y = burn(y0, dt, lt);
+        let (jac, pp, _) = chain(y, lt);
+        let d = zone_response(dt, 10.0, &jac, &pp, 0.0, 1e-3).expect("ok");
+        assert_eq!(d[0], 0.0);
+        assert!(d[1] > 0.0);
+    }
+
+    #[test]
+    fn the_estimate_is_half_the_mean_square_of_the_linearized_change() {
+        let rec = [[2.0, 0.0, 4.0, 0.0, 0.0], [-1.0, 0.0, 9.0, 0.0, 0.0]];
+        let e = estimate(&rec, &[1.0, 5.0], &[0.0, 0.0], &[0.01, 0.01]);
+        // Only the burning cell: d = 4 * 0.01 / 2 = 0.02.
+        assert!((e - 0.5 * 0.02 * 0.02).abs() < 1e-18, "{e}");
+    }
+}

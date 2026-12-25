@@ -1886,6 +1886,21 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
         Ok(())
     }
 
+    /// The transport's correction after a split structure solve
+    /// ([`Transport::after_structure`]), renewing the microphysics of the
+    /// zones it changed.
+    fn after_structure(
+        &mut self,
+        comp: Option<(f64, f64)>,
+    ) -> Result<(), EngineError> {
+        let before = MicroInputs::of(self.state.trial());
+        let (_, trial) = self.state.split();
+        if self.components.transport.after_structure(trial)? {
+            before.invalidate_changed(&mut self.derived, trial, comp);
+        }
+        Ok(())
+    }
+
     /// Runs the split sequence of one try and collects its estimates.
     ///
     /// The shared products are cleared at the start of the try, and each
@@ -1964,8 +1979,12 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
                     }
                 }
                 SplitOp::Structure => {
+                    if self.components.transport.skip_structure() {
+                        continue;
+                    }
                     let _t = timers::guard(Slot::StepStructure);
                     self.structure_solve(h, &mut terms)?;
+                    self.after_structure(comp)?;
                     if self.components.transport.mode()
                         == TransportMode::InNewton
                     {

@@ -1046,6 +1046,16 @@ fn stop_reason(
             row.log_l, cfg.log_l_upper_limit
         ));
     }
+    if matches!(cfg.corrector, crate::recipe::CorrectorPass::Response(_))
+        && n >= cfg.schedule.len()
+    {
+        // Error control would take the skipped passes' estimates as the
+        // splitting error (`#2226`).
+        return Some(format!(
+            "schedule ended after {n} steps (the response corrector is \
+             refused under error control)"
+        ));
+    }
     (n as u64 >= max_steps).then(|| format!("max_steps {max_steps}"))
 }
 

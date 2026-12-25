@@ -60,6 +60,14 @@ pub struct SafeguardTally {
     /// (`check1_chem`), a network failure at an iterate or a predicted
     /// state (MESA's `ierr`, `#2225`).
     pub compose_rejected: [u64; 3],
+    /// Second passes the response corrector ran
+    /// ([`crate::compose::Composer::advance`]).
+    pub response_passes: u64,
+    /// Second passes the response corrector skipped.
+    pub response_skipped: u64,
+    /// Negative mass fractions the response corrector's back substitution
+    /// set to zero ([`crate::compose::Composer::after_structure`]).
+    pub response_clipped: u64,
 }
 
 /// A shared tally; clones count into the same totals.

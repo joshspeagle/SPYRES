@@ -604,6 +604,10 @@ pub struct StarStructure {
     /// for the MESA limits' near-ZAMS gate (`#2226`): written after every
     /// evaluation, so after a try it holds the try's last iterate.
     pub lnuc_div_l: Option<Arc<AtomicU64>>,
+    /// With the response corrector: the last composition pass's record
+    /// ([`crate::response::structure_eps`]) replaces the network's
+    /// `eps_nuc` and its partials (`#2226`).
+    pub burn_record: Option<crate::response::SharedBurn>,
     /// The Ledoux composition term per face, published by the mixing at
     /// the start of each try (`#2225`, P3a); `None` under Schwarzschild.
     pub face_terms: Option<crate::ledoux::FaceTerms>,
@@ -664,6 +668,7 @@ impl StarStructure {
             e_held: Vec::new(),
             eps_nuc_factor: 1.0,
             lnuc_div_l: None,
+            burn_record: None,
             face_terms: None,
             glc: Vec::new(),
         }
@@ -704,6 +709,19 @@ impl StarStructure {
                 .map(|(dm, e)| dm * e)
                 .sum();
             slot.store((lnuc / trial.lum[0]).to_bits(), Ordering::Relaxed);
+        }
+        // A poisoned record (a panic elsewhere) leaves the network's.
+        if let Some(rec) = self.burn_record.as_ref().and_then(|c| c.lock().ok())
+        {
+            let f = &mut scratch.net.eps_nuc;
+            crate::response::structure_eps(
+                &rec,
+                &trial.ln_rho,
+                &trial.ln_t,
+                &mut f.val,
+                &mut f.d_ln_rho,
+                &mut f.d_ln_t,
+            );
         }
         Ok(())
     }
