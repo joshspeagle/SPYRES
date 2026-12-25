@@ -133,6 +133,13 @@ module = "tooling"
 kind = "invariant"
 
 [[tests]]
+path = "tests/harness/test_full_chain_bundle.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+provenance = "Multi-stage packaging, run_env_reconstructed, manifest, --list-bundles, and --full-stages verdict tests for mesa_12m_full_chain (#2210)."
+
+[[tests]]
 path = "tests/harness/test_strict_history_cadence.py"
 language = "python"
 module = "tooling"
