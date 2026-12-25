@@ -142,6 +142,18 @@ impl MathPolicy for Exact {
     }
 }
 
+impl Exact {
+    /// Correctly rounded `atan(x)` (round to nearest, `crlibm`).
+    ///
+    /// Inherent rather than on [`MathPolicy`] so policies without an
+    /// `atan` kernel do not need to supply one (`#2205`).
+    #[must_use]
+    #[inline]
+    pub fn atan(x: f64) -> f64 {
+        spyres_math::crlibm::atan_rn(x)
+    }
+}
+
 /// The `fast` policy: platform or vectorised elementary functions and
 /// fused multiply-add, once its lint carve-out is in place.
 ///

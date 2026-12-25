@@ -455,7 +455,7 @@ fn provider_run<P: MathPolicy>() {
     let ni = net.n_species();
     let st = states(&g);
     let n = st.len();
-    let ln10 = core::f64::consts::LN_10;
+    let ln10 = spyres_const::LN10;
     let mut xs = SpeciesMajor::zeros(ni, n);
     for (k, s) in st.iter().enumerate() {
         for i in 0..ni {

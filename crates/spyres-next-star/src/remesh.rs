@@ -264,7 +264,7 @@ const ICO56_FE56: usize = 22;
 fn burn_factors(b: &BurnFactors, ln_p: &[f64], cats: &[f64]) -> Vec<f64> {
     const W: usize = NUM_EPS_CATEGORIES;
     let nz = ln_p.len();
-    let ln10 = core::f64::consts::LN_10;
+    let ln10 = crate::consts::LN10;
     let eps_min = Exact::pow(10.0, b.eps_min_log10);
     let mut d = vec![1.0_f64; nz];
     let at = |cat: usize, k: usize| cats[k * W + cat];
@@ -701,7 +701,7 @@ impl StarMesh {
             return burn_factors(b, ln_p, cats);
         }
         let nz = ln_p.len();
-        let ln10 = core::f64::consts::LN_10;
+        let ln10 = crate::consts::LN10;
         let mut d = vec![1.0_f64; nz];
         let eps_min = Exact::pow(10.0, c.eps_min_log10);
         if eps.iter().copied().fold(0.0, f64::max) >= eps_min {
@@ -757,7 +757,7 @@ impl StarMesh {
         let mixed = self.mixed(state.n_zones());
         let c = &self.controls;
         let nz = state.n_zones();
-        let ln10 = core::f64::consts::LN_10;
+        let ln10 = crate::consts::LN10;
         let he4 = self.net.species.he4;
         let funcs: [Vec<f64>; 3] = [
             (0..nz).map(|k| c.p_weight * ln_p[k] / ln10).collect(),
@@ -1991,7 +1991,7 @@ impl StarMesh {
             let r = Exact::exp(s.ln_r[k]);
             let dm_bar = 0.5 * (s.dm[k - 1] + s.dm[k]);
             let want = G * m[k] * dm_bar
-                / (4.0 * std::f64::consts::PI * r * r * r * r);
+                / (4.0 * crate::consts::PI * r * r * r * r);
             let res = ((Exact::exp(lnp[k]) - Exact::exp(lnp[k - 1])) / want
                 - 1.0)
                 .abs();
@@ -2564,9 +2564,11 @@ mod tests {
     fn burning_factors_follow_mesa_by_category_and_smooth_as_mesa_counts() {
         use super::{burn_factors, smooth3, BurnFactors, NUM_EPS_CATEGORIES};
         const W: usize = NUM_EPS_CATEGORIES;
-        let ln10 = core::f64::consts::LN_10;
+        let ln10 = crate::consts::LN10;
+        // Centre at k = 2 so steps across cells 1..=4 equal `0.5 * ln10`
+        // exactly (avoiding the rounding of `1.5 * ln10 - ln10`).
         let ln_p: Vec<f64> =
-            (0..6).map(|k| 0.5 * ln10 * f64::from(k)).collect();
+            (0_i32..6).map(|k| 0.5 * ln10 * f64::from(k - 2)).collect();
         let cno = [0.0, 0.0, 1.0, 10.0, 1e3, 1e3];
         let mut cats = vec![0.0; 6 * W];
         for (k, v) in cno.iter().enumerate() {

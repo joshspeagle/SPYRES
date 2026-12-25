@@ -78,7 +78,7 @@ pub use controls::{
 use crate::consts::{FOUR_PI, L_SUN, M_SUN, SIGMA_SB, YEAR};
 use crate::species::Species;
 
-const LN10: f64 = std::f64::consts::LN_10;
+const LN10: f64 = crate::consts::LN10;
 
 /// MESA's `Tlim_*` slot numbers (1-based, `star_data_def.inc:43-104`).
 #[allow(missing_docs)]
@@ -356,11 +356,11 @@ pub fn varcontrol(old: &State, new: &State) -> f64 {
 }
 
 /// `limiter` inside `filter_dt_next` (`timestep.f90:2416-2421`).
-/// Platform `atan` (the math policy has none): it shapes the step size
-/// only, never state arithmetic.
-#[allow(clippy::disallowed_methods)]
+/// Uses [`Exact::atan`] (correctly rounded `crlibm`): step sizes decide
+/// the evolved state, so a platform `atan` can make runs differ between
+/// machines.
 fn limiter(x: f64) -> f64 {
-    1.0 + 10.0 * ((x - 1.0) / 10.0).atan()
+    1.0 + 10.0 * Exact::atan((x - 1.0) / 10.0)
 }
 
 /// `filter_dt_next` with `order = 1` (`timestep.f90:2362-2424`): the next

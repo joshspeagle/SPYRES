@@ -25,6 +25,8 @@ pub const YEAR: f64 = fz::SECYER;
 pub const PI: f64 = fz::PI;
 /// 4 pi.
 pub const FOUR_PI: f64 = fz::FOUR_PI;
+/// ln 10.
+pub const LN10: f64 = fz::LN10;
 
 /// Atomic mass unit (g).
 pub const AMU: f64 = fz::AMU;

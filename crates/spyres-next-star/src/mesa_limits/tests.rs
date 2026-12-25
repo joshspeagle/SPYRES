@@ -211,7 +211,6 @@ fn varcontrol_divides_the_density_term_by_three() {
 }
 
 #[test]
-#[allow(clippy::disallowed_methods)] // reference values only
 fn filter_is_first_order_without_history_and_low_pass_with_it() {
     assert_eq!(filter_dt_next(10.0, 2.0, None), 5.0);
     // ratio 1 now and before, equal steps: limiter(1) = 1 three times.
@@ -221,9 +220,9 @@ fn filter_is_first_order_without_history_and_low_pass_with_it() {
     // ratio 2, previous ratio 1, equal steps: limiter(0.5) =
     // 1 + 10 atan(-0.05) = 0.500416..., to the 1/4 power = 0.841064...,
     // then limiter of that.
-    let a = 1.0 + 10.0 * (-0.05_f64).atan();
-    let inner = a.powf(0.25);
-    let want = 10.0 * (1.0 + 10.0 * ((inner - 1.0) / 10.0).atan());
+    let a = 1.0 + 10.0 * spyres_math::atan(-0.05_f64);
+    let inner = Exact::pow(a, 0.25);
+    let want = 10.0 * (1.0 + 10.0 * spyres_math::atan((inner - 1.0) / 10.0));
     let got = filter_dt_next(10.0, 2.0, Some((10.0, 1.0)));
     assert!((got - want).abs() < 1e-12, "{got} {want}");
 }

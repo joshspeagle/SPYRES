@@ -606,7 +606,7 @@ pub struct HistoryRow {
 /// [`crate::not_reached`] on cells).
 #[must_use]
 pub fn log10_of_ln(ln: f64) -> f64 {
-    ln / core::f64::consts::LN_10
+    ln / crate::consts::LN10
 }
 
 impl HistoryRow {

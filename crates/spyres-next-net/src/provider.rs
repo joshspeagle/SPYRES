@@ -372,7 +372,7 @@ impl CompiledNetwork {
         let comp = get_composition_info_from_props(&self.props, x, true);
         let t = Exact::exp(ln_t);
         let rho = Exact::exp(ln_rho);
-        let ln10 = core::f64::consts::LN_10;
+        let ln10 = spyres_const::LN10;
         match (&self.net, ws) {
             (Kind::General(n), NetWorkspace::General(w)) => n.eval::<Q>(
                 w,

@@ -43,7 +43,7 @@ fn run<P: MathPolicy>(tol: f64) {
             xs.set(s, k, x[s]);
         }
     }
-    let ln10 = core::f64::consts::LN_10;
+    let ln10 = spyres_const::LN10;
     let batch = ThermoBatch {
         first_zone: 0,
         ln_rho: states.iter().map(|s| s.1 * ln10).collect(),

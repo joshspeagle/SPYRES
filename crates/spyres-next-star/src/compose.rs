@@ -1234,7 +1234,7 @@ impl Composer {
         let mut memo: Option<Arc<NetMemo<N, NN, N3>>> = None;
         // MESA's hard limits at the central temperature of this solve
         // (`star_utils.f90:3162-3196`; T is fixed within the solve).
-        let log_tc = ln_t[nz - 1] / std::f64::consts::LN_10;
+        let log_tc = ln_t[nz - 1] / crate::consts::LN10;
         let min_limit = self.xa_limits.min_xa_hard_limit_at(log_tc);
         let sum_limit = self.xa_limits.sum_xa_hard_limit_at(log_tc);
         let mut audit: Option<AuditStart<N>> = None;
@@ -2661,7 +2661,7 @@ mod tests {
             .map(|&n| (f(n) - reference).abs())
             .collect();
         let log2 =
-            |r: f64| <Exact as MathPolicy>::ln(r) / std::f64::consts::LN_2;
+            |r: f64| <Exact as MathPolicy>::ln(r) / spyres_next_num::consts::LN_2;
         (log2(e[0] / e[1]), log2(e[1] / e[2]))
     }
 
