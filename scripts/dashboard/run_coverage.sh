@@ -69,9 +69,17 @@ case "$MODE" in
     if [ "$PACKAGE" = "rest" ]; then
       SKIP_ARGS=()
       for name in "${RUST_SKIPS[@]}"; do SKIP_ARGS+=(--skip "$name"); done
-      cargo test --workspace --exclude spyres-py --exclude spyres-star \
-        --exclude spyres-astero --exclude spyres-binary --exclude spyres-gyre \
-        --exclude spyres-runner --profile ci -- "${SKIP_ARGS[@]}"
+      ALL=$(ls crates | grep -vxE 'spyres-(py|star|astero|binary|gyre|runner)')
+      A='spyres-(adipls|atm|autodiff|bench|chem|colors|const|crlibm-sys|data)'
+      B='spyres-(eos|hdf5|interp1d|interp2d|ionization)'
+      case "$INDEX" in
+        1) SEL=$(grep -xE "$A" <<<"$ALL") ;;
+        2) SEL=$(grep -xE "$B" <<<"$ALL") ;;
+        3) SEL=$(grep -vxE "$A|$B" <<<"$ALL") ;;
+      esac
+      echo "packages: $SEL"
+      # shellcheck disable=SC2046
+      cargo test --no-fail-fast $(printf -- '-p %s ' $SEL) --profile ci -- "${SKIP_ARGS[@]}"
     else
       SHARD_SKIPS=()
       for name in "${RUST_SKIPS[@]}"; do SHARD_SKIPS+=(--skip "$name"); done
