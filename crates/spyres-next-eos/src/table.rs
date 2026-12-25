@@ -568,6 +568,24 @@ impl CombinedTable {
         log_t: f64,
     ) -> Result<TableOut, Decline> {
         let ws = w.as_slice();
+        // First use: open the tables this zone needs at once, on scoped
+        // threads (no work stealing, so no re-entrant `OnceLock` init); a
+        // first run builds their stores in parallel.
+        let unopened = ws
+            .iter()
+            .filter(|&&(iz, ix, _)| {
+                self.slot(iz, ix).is_ok_and(|s| s.src.get().is_none())
+            })
+            .count();
+        if unopened > 1 {
+            std::thread::scope(|sc| {
+                for &(iz, ix, _) in ws {
+                    sc.spawn(move || {
+                        let _ = self.src(iz, ix);
+                    });
+                }
+            });
+        }
         // Open the first table so that the grid is known.
         let (iz0, ix0, _) = *ws.first().ok_or(Decline::Grid)?;
         self.src(iz0, ix0)?;
