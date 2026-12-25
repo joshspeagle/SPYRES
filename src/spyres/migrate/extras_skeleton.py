@@ -27,7 +27,84 @@ from spyres.migrate import extras_analyzer, store
 
 ACCESSOR_TRACKING_ISSUE = "#1832"
 UNMAPPED_LIFECYCLE_ISSUE = "#2015"
+INDEX_CONVENTION_ISSUE = "#2246"
 VALID_LANGS: tuple[str, ...] = ("both", "rust", "python")
+
+# Star fields whose Rust/Python accessors return 0-based indices where MESA
+# uses 1-based indexing (#2246). Keys are lowercase ``mesa_key`` values
+# matching ``benchmarks/migration_map/fields_star.toml``.
+ZERO_BASED_INDEX_FIELDS: dict[str, str] = {
+    "star:i_lnd": "0-based solver slot (MESA is 1-based)",
+    "star:i_lnt": "0-based solver slot (MESA is 1-based)",
+    "star:i_lnr": "0-based solver slot (MESA is 1-based)",
+    "star:i_lum": "0-based solver slot (MESA is 1-based)",
+    "star:i_equl": "0-based solver slot (MESA is 1-based)",
+    "star:i_dv_dt": "0-based solver slot (MESA is 1-based)",
+    "star:i_du_dt": "0-based solver slot (MESA is 1-based)",
+    "star:i_dlnd_dt": "0-based solver slot (MESA is 1-based)",
+    "star:i_dlne_dt": "0-based solver slot (MESA is 1-based)",
+    "star:i_alpha_rti": (
+        "0-based optional solver slot; None when disabled (MESA is 1-based)"
+    ),
+    "star:i_dalpha_rti_dt": (
+        "0-based optional solver slot; None when disabled (MESA is 1-based)"
+    ),
+    "star:i_w": (
+        "0-based optional solver slot; None when disabled (MESA is 1-based)"
+    ),
+    "star:i_detrb_dt": (
+        "0-based optional solver slot; None when disabled (MESA is 1-based)"
+    ),
+    "star:i_dj_rot_dt": (
+        "0-based optional solver slot; None when disabled (MESA is 1-based)"
+    ),
+    "star:i_dlnr_dt": (
+        "0-based optional solver slot; None when disabled (MESA is 1-based)"
+    ),
+    "star:i_equ_hp": (
+        "0-based optional solver slot; None when disabled (MESA is 1-based)"
+    ),
+    "star:i_equ_w_div_wc": (
+        "0-based optional solver slot; None when disabled (MESA is 1-based)"
+    ),
+    "star:i_hp": (
+        "0-based optional solver slot; None when disabled (MESA is 1-based)"
+    ),
+    "star:i_j_rot": (
+        "0-based optional solver slot; None when disabled (MESA is 1-based)"
+    ),
+    "star:i_u": (
+        "0-based optional solver slot; None when disabled (MESA is 1-based)"
+    ),
+    "star:i_v": (
+        "0-based optional solver slot; None when disabled (MESA is 1-based)"
+    ),
+    "star:i_w_div_wc": (
+        "0-based optional solver slot; None when disabled (MESA is 1-based)"
+    ),
+    "star:co_core_k": (
+        "0-based zone index (kbdy - 1); None when absent (MESA is 1-based)"
+    ),
+    "star:fe_core_k": (
+        "0-based zone index (kbdy - 1); None when absent (MESA is 1-based)"
+    ),
+    "star:he_core_k": (
+        "0-based zone index (kbdy - 1); None when absent (MESA is 1-based)"
+    ),
+    "star:neutron_rich_core_k": (
+        "0-based zone index (kbdy - 1); None when absent (MESA is 1-based)"
+    ),
+    "star:one_core_k": (
+        "0-based zone index (kbdy - 1); None when absent (MESA is 1-based)"
+    ),
+    "star:conv_bdy_loc": "0-based cell indices (I64Vec) (MESA is 1-based)",
+    "star:mix_bdy_loc": "0-based cell indices (I64Vec) (MESA is 1-based)",
+    "star:k_const_mass": "0-based zone index; 0 when unset (MESA is 1-based)",
+    "star:net_iso": (
+        "0-based species indices keyed by 1-based chem_id; "
+        "-1 when absent (MESA is 1-based with 0 sentinel)"
+    ),
+}
 
 _RUST_KEYWORDS: frozenset[str] = frozenset(
     {
@@ -1440,6 +1517,16 @@ def _emit_fortran_comments(
             )
 
 
+def _zero_based_index_warning(fld: SkeletonFieldRecord) -> str | None:
+    """Return a warning message for 0-based index-valued fields (#2246)."""
+    detail = ZERO_BASED_INDEX_FIELDS.get(fld.mesa_key.lower())
+    if detail is None:
+        return None
+    return (
+        f"WARNING ({INDEX_CONVENTION_ISSUE}): {fld.mesa_key} returns {detail}"
+    )
+
+
 def _render_rust_file_section(
     *,
     case_name: str,
@@ -1548,12 +1635,15 @@ def _render_rust_file_section(
     field_trap_methods: list[tuple[str, str, SkeletonFieldRecord]] = []
     mapped_field_comments: list[str] = []
     for fld in fields:
+        warn = _zero_based_index_warning(fld)
         if fld.rust_target:
             mapped_rust_fields += 1
             mapped_field_comments.append(
                 f"    //   {fld.mesa_key} ({fld.access}, {fld.citation}):"
                 f" {fld.rust_target} [{fld.status}]"
             )
+            if warn is not None:
+                mapped_field_comments.append(f"    //   {warn}")
         else:
             rust_field_traps += 1
             fn_name = (
@@ -1596,6 +1686,9 @@ def _render_rust_file_section(
                 f"No Rust accessor for {mesa_key} at {fld.citation}"
                 f" ({ACCESSOR_TRACKING_ISSUE})"
             )
+            warn = _zero_based_index_warning(fld)
+            if warn is not None:
+                lines.append(f"    // {warn}")
             lines.append("    #[allow(dead_code)]")
             lines.append(f"    pub fn {fn_name}(&self) -> ! {{")
             lines.append(f'        todo!("{todo_msg}")')
@@ -1708,12 +1801,15 @@ def _render_python_file_section(
     py_traps = 0
     mapped_entries: list[str] = []
     for fld in fields:
+        warn = _zero_based_index_warning(fld)
         if fld.python_name:
             mapped_py += 1
             mapped_entries.append(
                 f"    #   {fld.mesa_key} ({fld.access}, {fld.citation}):"
                 f" {fld.python_name} [{fld.status}]"
             )
+            if warn is not None:
+                mapped_entries.append(f"    #   {warn}")
         else:
             py_traps += 1
             imports.add("from typing import NoReturn")
@@ -1727,6 +1823,8 @@ def _render_python_file_section(
                 f"No Python accessor for {fld.mesa_key} at {fld.citation}"
                 f" ({ACCESSOR_TRACKING_ISSUE})"
             )
+            if warn is not None:
+                lines.append(f"    # {warn}")
             lines.append(f"    def {fn_name}(self) -> NoReturn:")
             lines.append(f'        raise NotImplementedError("{msg}")')
             lines.append("")
@@ -2082,12 +2180,14 @@ if __name__ == "__main__":
 
 __all__ = [
     "ACCESSOR_TRACKING_ISSUE",
+    "INDEX_CONVENTION_ISSUE",
     "MESA_HOOK_TO_TRAIT_METHOD",
     "PYTHON_HEADER_TEMPLATE",
     "RUST_TRAIT_METHODS",
     "RUST_TRAIT_SPECS",
     "UNMAPPED_LIFECYCLE_ISSUE",
     "VALID_LANGS",
+    "ZERO_BASED_INDEX_FIELDS",
     "RustHookTemplate",
     "RustTraitSpec",
     "SkeletonFieldRecord",

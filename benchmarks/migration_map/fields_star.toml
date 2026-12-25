@@ -877,7 +877,7 @@ status = "ported"
 transform = "identity"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
-notes = "Stored on StarModel::chem_id (py_read)."
+notes = "Stored on StarModel::chem_id (py_read). Index: 1-based catalog chem_id values (matches MESA)."
 
 [[rows]]
 kind = "field"
@@ -997,7 +997,7 @@ status = "ported"
 transform = "computed:compute_core_masses.co_k"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
-notes = "Computed on demand in CoreMasses / CoreBoundaryInfo (rust_only)."
+notes = "Computed on demand in CoreMasses / CoreBoundaryInfo (rust_only). Index: 0-based zone index (kbdy - 1); None when absent (MESA is 1-based; #2246)."
 
 [[rows]]
 kind = "field"
@@ -1117,7 +1117,7 @@ status = "ported"
 transform = "field:aux.mixing.conv_bdy_loc"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
-notes = "Stored on MixingAuxState::conv_bdy_loc (py_read)."
+notes = "Stored on MixingAuxState::conv_bdy_loc (py_read). Index: 0-based cell indices (I64Vec) (MESA is 1-based; #2246)."
 
 [[rows]]
 kind = "field"
@@ -2437,7 +2437,7 @@ status = "ported"
 transform = "field:aux.mixing.dominant_iso_for_thermohaline"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
-notes = "Stored on MixingAuxState::dominant_iso_for_thermohaline (rust_only)."
+notes = "Stored on MixingAuxState::dominant_iso_for_thermohaline (rust_only). Index: 1-based catalog chem_id values (matches MESA)."
 
 [[rows]]
 kind = "field"
@@ -2737,7 +2737,7 @@ status = "ported"
 transform = "field:aux.step_hist.tlim_diag.dx_nuc_drop_max_j"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
-notes = "Stored on TlimDiagnostics::dx_nuc_drop_max_j (rust_only)."
+notes = "Stored on TlimDiagnostics::dx_nuc_drop_max_j (rust_only). Index: 1-based culprit index; -1/0 sentinel preserved (matches MESA)."
 
 [[rows]]
 kind = "field"
@@ -2749,7 +2749,7 @@ status = "ported"
 transform = "field:aux.step_hist.tlim_diag.dx_nuc_drop_max_k"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
-notes = "Stored on TlimDiagnostics::dx_nuc_drop_max_k (rust_only)."
+notes = "Stored on TlimDiagnostics::dx_nuc_drop_max_k (rust_only). Index: 1-based culprit index; -1/0 sentinel preserved (matches MESA)."
 
 [[rows]]
 kind = "field"
@@ -3661,7 +3661,7 @@ status = "ported"
 transform = "field:aux.step_hist.fe_core_k"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
-notes = "Stored on StepHistoryScalars::fe_core_k (rust_only)."
+notes = "Stored on StepHistoryScalars::fe_core_k (rust_only). Index: 0-based zone index (kbdy - 1); None when absent (MESA is 1-based; #2246)."
 
 [[rows]]
 kind = "field"
@@ -4369,7 +4369,7 @@ status = "ported"
 transform = "computed:compute_core_masses.he_k"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
-notes = "Computed on demand in CoreMasses / CoreBoundaryInfo (rust_only)."
+notes = "Computed on demand in CoreMasses / CoreBoundaryInfo (rust_only). Index: 0-based zone index (kbdy - 1); None when absent (MESA is 1-based; #2246)."
 
 [[rows]]
 kind = "field"
@@ -4561,7 +4561,7 @@ status = "ported"
 transform = "field:layout.i_alpha_rti"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
-notes = "Stored on VarLayout::i_alpha_rti (rust_only)."
+notes = "Stored on VarLayout::i_alpha_rti (rust_only). Index: 0-based optional solver slot; None when disabled (MESA is 1-based; #2246)."
 
 [[rows]]
 kind = "field"
@@ -4573,7 +4573,7 @@ status = "ported"
 transform = "field:layout.i_dalpha_rti_dt"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
-notes = "Stored on VarLayout::i_dalpha_rti_dt (rust_only)."
+notes = "Stored on VarLayout::i_dalpha_rti_dt (rust_only). Index: 0-based optional solver slot; None when disabled (MESA is 1-based; #2246)."
 
 [[rows]]
 kind = "field"
@@ -4609,7 +4609,7 @@ status = "ported"
 transform = "alias:i_w"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
-notes = "Turbulent-energy equation pairs with VarLayout::i_w / i_turbulent_energy (rust_only)."
+notes = "Turbulent-energy equation pairs with VarLayout::i_w / i_turbulent_energy (rust_only). Index: 0-based optional solver slot; None when disabled (MESA is 1-based; #2246)."
 
 [[rows]]
 kind = "field"
@@ -4633,7 +4633,7 @@ status = "ported"
 transform = "field:layout.i_dj_rot_dt"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
-notes = "Stored on VarLayout::i_dj_rot_dt (rust_only)."
+notes = "Stored on VarLayout::i_dj_rot_dt (rust_only). Index: 0-based optional solver slot; None when disabled (MESA is 1-based; #2246)."
 
 [[rows]]
 kind = "field"
@@ -4645,7 +4645,7 @@ status = "ported"
 transform = "field:layout.i_dlnd_dt"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
-notes = "Replay FIELD_MAP name -> layout.i_dlnd_dt (rust_only)."
+notes = "Replay FIELD_MAP name -> layout.i_dlnd_dt (rust_only). Index: 0-based solver slot (MESA is 1-based; #2246)."
 
 [[rows]]
 kind = "field"
@@ -4657,7 +4657,7 @@ status = "ported"
 transform = "field:layout.i_dlne_dt"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
-notes = "Replay FIELD_MAP name -> layout.i_dlne_dt (rust_only)."
+notes = "Replay FIELD_MAP name -> layout.i_dlne_dt (rust_only). Index: 0-based solver slot (MESA is 1-based; #2246)."
 
 [[rows]]
 kind = "field"
@@ -4669,7 +4669,7 @@ status = "ported"
 transform = "field:layout.i_dlnr_dt"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
-notes = "Stored on VarLayout::i_dlnr_dt (rust_only)."
+notes = "Stored on VarLayout::i_dlnr_dt (rust_only). Index: 0-based optional solver slot; None when disabled (MESA is 1-based; #2246)."
 
 [[rows]]
 kind = "field"
@@ -4681,7 +4681,7 @@ status = "ported"
 transform = "shared_slot:i_dv_dt_or_i_u"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
-notes = "VarLayout::equation_name maps i_dv_dt to du_dt when u_flag is active without v_flag (rust_only)."
+notes = "VarLayout::equation_name maps i_dv_dt to du_dt when u_flag is active without v_flag (rust_only). Index: 0-based solver slot (MESA is 1-based; #2246)."
 
 [[rows]]
 kind = "field"
@@ -4693,7 +4693,7 @@ status = "ported"
 transform = "field:layout.i_dv_dt"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
-notes = "Replay FIELD_MAP name -> layout.i_dv_dt (rust_only)."
+notes = "Replay FIELD_MAP name -> layout.i_dv_dt (rust_only). Index: 0-based solver slot (MESA is 1-based; #2246)."
 
 [[rows]]
 kind = "field"
@@ -4705,7 +4705,7 @@ status = "ported"
 transform = "field:layout.i_equ_hp"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
-notes = "Stored on VarLayout::i_equ_hp (rust_only)."
+notes = "Stored on VarLayout::i_equ_hp (rust_only). Index: 0-based optional solver slot; None when disabled (MESA is 1-based; #2246)."
 
 [[rows]]
 kind = "field"
@@ -4717,7 +4717,7 @@ status = "ported"
 transform = "field:layout.i_equ_w_div_wc"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
-notes = "Stored on VarLayout::i_equ_w_div_wc (rust_only)."
+notes = "Stored on VarLayout::i_equ_w_div_wc (rust_only). Index: 0-based optional solver slot; None when disabled (MESA is 1-based; #2246)."
 
 [[rows]]
 kind = "field"
@@ -4729,7 +4729,7 @@ status = "ported"
 transform = "field:layout.i_equ_l"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
-notes = "Replay FIELD_MAP name -> layout.i_equ_l (rust_only)."
+notes = "Replay FIELD_MAP name -> layout.i_equ_l (rust_only). Index: 0-based solver slot (MESA is 1-based; #2246)."
 
 [[rows]]
 kind = "field"
@@ -4777,7 +4777,7 @@ status = "ported"
 transform = "field:layout.i_hp"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
-notes = "Stored on VarLayout::i_hp (rust_only)."
+notes = "Stored on VarLayout::i_hp (rust_only). Index: 0-based optional solver slot; None when disabled (MESA is 1-based; #2246)."
 
 [[rows]]
 kind = "field"
@@ -4789,7 +4789,7 @@ status = "ported"
 transform = "field:layout.i_j_rot"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
-notes = "Stored on VarLayout::i_j_rot (rust_only)."
+notes = "Stored on VarLayout::i_j_rot (rust_only). Index: 0-based optional solver slot; None when disabled (MESA is 1-based; #2246)."
 
 [[rows]]
 kind = "field"
@@ -4801,7 +4801,7 @@ status = "ported"
 transform = "field:layout.i_lnd"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
-notes = "Replay FIELD_MAP name -> layout.i_lnd (py_read)."
+notes = "Replay FIELD_MAP name -> layout.i_lnd (py_read). Index: 0-based solver slot (MESA is 1-based; #2246)."
 
 [[rows]]
 kind = "field"
@@ -4813,7 +4813,7 @@ status = "ported"
 transform = "field:layout.i_lnr"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
-notes = "Replay FIELD_MAP name -> layout.i_lnr (rust_only)."
+notes = "Replay FIELD_MAP name -> layout.i_lnr (rust_only). Index: 0-based solver slot (MESA is 1-based; #2246)."
 
 [[rows]]
 kind = "field"
@@ -4825,7 +4825,7 @@ status = "ported"
 transform = "field:layout.i_lnt"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
-notes = "Replay FIELD_MAP name -> layout.i_lnt (rust_only)."
+notes = "Replay FIELD_MAP name -> layout.i_lnt (rust_only). Index: 0-based solver slot (MESA is 1-based; #2246)."
 
 [[rows]]
 kind = "field"
@@ -4837,7 +4837,7 @@ status = "ported"
 transform = "field:layout.i_lum"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
-notes = "Replay FIELD_MAP name -> layout.i_lum (rust_only)."
+notes = "Replay FIELD_MAP name -> layout.i_lum (rust_only). Index: 0-based solver slot (MESA is 1-based; #2246)."
 
 [[rows]]
 kind = "field"
@@ -4873,7 +4873,7 @@ status = "ported"
 transform = "field:layout.i_u"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
-notes = "Stored on VarLayout::i_u (rust_only)."
+notes = "Stored on VarLayout::i_u (rust_only). Index: 0-based optional solver slot; None when disabled (MESA is 1-based; #2246)."
 
 [[rows]]
 kind = "field"
@@ -4885,7 +4885,7 @@ status = "ported"
 transform = "field:layout.i_v"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
-notes = "Stored on VarLayout::i_v (rust_only)."
+notes = "Stored on VarLayout::i_v (rust_only). Index: 0-based optional solver slot; None when disabled (MESA is 1-based; #2246)."
 
 [[rows]]
 kind = "field"
@@ -4897,7 +4897,7 @@ status = "ported"
 transform = "field:layout.i_w"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
-notes = "Stored on VarLayout::i_w (rust_only)."
+notes = "Stored on VarLayout::i_w (rust_only). Index: 0-based optional solver slot; None when disabled (MESA is 1-based; #2246)."
 
 [[rows]]
 kind = "field"
@@ -4909,7 +4909,7 @@ status = "ported"
 transform = "field:layout.i_w_div_wc"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
-notes = "Stored on VarLayout::i_w_div_wc (rust_only)."
+notes = "Stored on VarLayout::i_w_div_wc (rust_only). Index: 0-based optional solver slot; None when disabled (MESA is 1-based; #2246)."
 
 [[rows]]
 kind = "field"
@@ -5305,7 +5305,7 @@ status = "ported"
 transform = "field:aux.k_below_const_q"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
-notes = "Stored on HydroAuxState::k_below_const_q (rust_only)."
+notes = "Stored on HydroAuxState::k_below_const_q (rust_only). Index: 1-based zone index; default 1 (matches MESA)."
 
 [[rows]]
 kind = "field"
@@ -5317,7 +5317,7 @@ status = "ported"
 transform = "identity"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
-notes = "Stored on StarModel::k_below_just_added (rust_only)."
+notes = "Stored on StarModel::k_below_just_added (rust_only). Index: 1-based zone index; 1 when none (matches MESA)."
 
 [[rows]]
 kind = "field"
@@ -5329,7 +5329,7 @@ status = "ported"
 transform = "field:aux.k_const_mass"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
-notes = "Replay FIELD_MAP name -> aux.k_const_mass (rust_only)."
+notes = "Replay FIELD_MAP name -> aux.k_const_mass (rust_only). Index: 0-based zone index; 0 when unset (MESA is 1-based; #2246)."
 
 [[rows]]
 kind = "field"
@@ -5341,7 +5341,7 @@ status = "ported"
 transform = "field:run_counters.k_for_test_cpt_absmdot_div_l"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
-notes = "Stored on RunCounters::k_for_test_cpt_absmdot_div_l (rust_only)."
+notes = "Stored on RunCounters::k_for_test_cpt_absmdot_div_l (rust_only). Index: 1-based zone index; 1 initially (matches MESA)."
 
 [[rows]]
 kind = "field"
@@ -6541,7 +6541,7 @@ status = "ported"
 transform = "field:aux.mixing.mix_bdy_loc"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
-notes = "Stored on MixingAuxState::mix_bdy_loc (rust_only)."
+notes = "Stored on MixingAuxState::mix_bdy_loc (rust_only). Index: 0-based cell indices (I64Vec) (MESA is 1-based; #2246)."
 
 [[rows]]
 kind = "field"
@@ -6565,7 +6565,7 @@ status = "ported"
 transform = "tuple_elem:get_mixing_regions[2]"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
-notes = "Returned per region by get_mixing_regions (rust_only)."
+notes = "Returned per region by get_mixing_regions (rust_only). Index: 1-based cell indices (matches MESA)."
 
 [[rows]]
 kind = "field"
@@ -6577,7 +6577,7 @@ status = "ported"
 transform = "tuple_elem:get_mixing_regions[1]"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
-notes = "Returned per region by get_mixing_regions (rust_only)."
+notes = "Returned per region by get_mixing_regions (rust_only). Index: 1-based cell indices (matches MESA)."
 
 [[rows]]
 kind = "field"
@@ -7165,7 +7165,7 @@ status = "ported"
 transform = "identity"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
-notes = "Stored on StarModel::net_iso (py_read)."
+notes = "Stored on StarModel::net_iso (py_read). Index: 0-based species indices keyed by 1-based chem_id; -1 when absent (MESA is 1-based with 0 sentinel; #2246)."
 
 [[rows]]
 kind = "field"
@@ -7201,7 +7201,7 @@ status = "ported"
 transform = "computed:compute_core_masses.neutron_rich_k"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
-notes = "Computed on demand in CoreMasses / CoreBoundaryInfo (rust_only)."
+notes = "Computed on demand in CoreMasses / CoreBoundaryInfo (rust_only). Index: 0-based zone index (kbdy - 1); None when absent (MESA is 1-based; #2246)."
 
 [[rows]]
 kind = "field"
@@ -7849,7 +7849,7 @@ status = "ported"
 transform = "computed:compute_core_masses.one_k"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
-notes = "Computed on demand in CoreMasses / CoreBoundaryInfo (rust_only)."
+notes = "Computed on demand in CoreMasses / CoreBoundaryInfo (rust_only). Index: 0-based zone index (kbdy - 1); None when absent (MESA is 1-based; #2246)."
 
 [[rows]]
 kind = "field"
@@ -8293,7 +8293,7 @@ status = "ported"
 transform = "computed:PhotosphereInfo.cell_k_1based"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
-notes = "Computed on demand in PhotosphereInfo::cell_k_1based (rust_only)."
+notes = "Computed on demand in PhotosphereInfo::cell_k_1based (rust_only). Index: 1-based cell index; None when uncached (matches MESA)."
 
 [[rows]]
 kind = "field"
@@ -9913,7 +9913,7 @@ status = "ported"
 transform = "computed:eval_shock_info.k_1based"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
-notes = "Computed on demand in ShockInfo::k_1based (rust_only)."
+notes = "Computed on demand in ShockInfo::k_1based (rust_only). Index: 1-based cell index; 0 when no shock (matches MESA)."
 
 [[rows]]
 kind = "field"
@@ -11065,7 +11065,7 @@ status = "ported"
 transform = "field:aux.step_hist.tlim_diag.tlim_dlgl_nuc_category"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
-notes = "Stored on TlimDiagnostics::tlim_dlgl_nuc_category (rust_only)."
+notes = "Stored on TlimDiagnostics::tlim_dlgl_nuc_category (rust_only). Index: 1-based culprit index; -1/0 sentinel preserved (matches MESA)."
 
 [[rows]]
 kind = "field"
@@ -11077,7 +11077,7 @@ status = "ported"
 transform = "field:aux.step_hist.tlim_diag.tlim_dlgl_nuc_cell"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
-notes = "Stored on TlimDiagnostics::tlim_dlgl_nuc_cell (rust_only)."
+notes = "Stored on TlimDiagnostics::tlim_dlgl_nuc_cell (rust_only). Index: 1-based culprit index; -1/0 sentinel preserved (matches MESA)."
 
 [[rows]]
 kind = "field"
@@ -11089,7 +11089,7 @@ status = "ported"
 transform = "field:aux.step_hist.tlim_diag.tlim_dt_div_min_dr_div_cs_cell"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
-notes = "Stored on TlimDiagnostics::tlim_dt_div_min_dr_div_cs_cell (rust_only)."
+notes = "Stored on TlimDiagnostics::tlim_dt_div_min_dr_div_cs_cell (rust_only). Index: 1-based culprit index; -1/0 sentinel preserved (matches MESA)."
 
 [[rows]]
 kind = "field"
@@ -11101,7 +11101,7 @@ status = "ported"
 transform = "field:aux.step_hist.tlim_diag.tlim_dx_cell"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
-notes = "Stored on TlimDiagnostics::tlim_dx_cell (rust_only)."
+notes = "Stored on TlimDiagnostics::tlim_dx_cell (rust_only). Index: 1-based culprit index; -1/0 sentinel preserved (matches MESA)."
 
 [[rows]]
 kind = "field"
@@ -11113,7 +11113,7 @@ status = "ported"
 transform = "field:aux.step_hist.tlim_diag.tlim_dx_div_x_cell"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
-notes = "Stored on TlimDiagnostics::tlim_dx_div_x_cell (rust_only)."
+notes = "Stored on TlimDiagnostics::tlim_dx_div_x_cell (rust_only). Index: 1-based culprit index; -1/0 sentinel preserved (matches MESA)."
 
 [[rows]]
 kind = "field"
@@ -11125,7 +11125,7 @@ status = "ported"
 transform = "field:aux.step_hist.tlim_diag.tlim_dx_div_x_species"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
-notes = "Stored on TlimDiagnostics::tlim_dx_div_x_species (rust_only)."
+notes = "Stored on TlimDiagnostics::tlim_dx_div_x_species (rust_only). Index: 1-based culprit index; -1/0 sentinel preserved (matches MESA)."
 
 [[rows]]
 kind = "field"
@@ -11137,7 +11137,7 @@ status = "ported"
 transform = "field:aux.step_hist.tlim_diag.tlim_dx_species"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
-notes = "Stored on TlimDiagnostics::tlim_dx_species (rust_only)."
+notes = "Stored on TlimDiagnostics::tlim_dx_species (rust_only). Index: 1-based culprit index; -1/0 sentinel preserved (matches MESA)."
 
 [[rows]]
 kind = "field"
@@ -11149,7 +11149,7 @@ status = "ported"
 transform = "rename:tlim_dxnuc_drop_cell"
 evidence = "test:spyres-star::evolve_timestep::newton_retry_semantics_152::test_pick_next_timestep_records_tlim_dxnuc_drop_cell_and_species"
 issues = []
-notes = "Stored on TlimDiagnostics (rust_only)."
+notes = "Stored on TlimDiagnostics (rust_only). Index: 1-based culprit index; -1/0 sentinel preserved (matches MESA)."
 
 [[rows]]
 kind = "field"
@@ -11161,7 +11161,7 @@ status = "ported"
 transform = "field:aux.step_hist.tlim_diag.tlim_dxnuc_drop_cell"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
-notes = "Stored on TlimDiagnostics::tlim_dxnuc_drop_cell (rust_only)."
+notes = "Stored on TlimDiagnostics::tlim_dxnuc_drop_cell (rust_only). Index: 1-based culprit index; -1/0 sentinel preserved (matches MESA)."
 
 [[rows]]
 kind = "field"
@@ -11173,7 +11173,7 @@ status = "ported"
 transform = "field:aux.step_hist.tlim_diag.tlim_dxnuc_drop_species"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
-notes = "Stored on TlimDiagnostics::tlim_dxnuc_drop_species (rust_only)."
+notes = "Stored on TlimDiagnostics::tlim_dxnuc_drop_species (rust_only). Index: 1-based culprit index; -1/0 sentinel preserved (matches MESA)."
 
 [[rows]]
 kind = "field"
@@ -11185,7 +11185,7 @@ status = "ported"
 transform = "rename:tlim_dxnuc_drop_species"
 evidence = "test:spyres-star::evolve_timestep::newton_retry_semantics_152::test_pick_next_timestep_records_tlim_dxnuc_drop_cell_and_species"
 issues = []
-notes = "Stored on TlimDiagnostics (rust_only)."
+notes = "Stored on TlimDiagnostics (rust_only). Index: 1-based culprit index; -1/0 sentinel preserved (matches MESA)."
 
 [[rows]]
 kind = "field"

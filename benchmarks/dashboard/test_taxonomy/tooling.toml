@@ -163,6 +163,12 @@ module = "tooling"
 kind = "invariant"
 
 [[tests]]
+path = "tests/unit/test_ladder_overlay.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+
+[[tests]]
 path = "tests/unit/test_cli_cov3.py"
 language = "python"
 module = "tooling"
@@ -835,3 +841,10 @@ language = "python"
 module = "tooling"
 kind = "invariant"
 provenance = "Stock MESA 26.4.1 work template oracle manifest SHA-256 checks, recipe alignment, case-run.yml spyres_run wiring, comparator drift tests, and zero-unclassified conversion checks (#2005)."
+
+[[tests]]
+path = "tests/unit/test_index_field_conventions.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+provenance = "Pure-Python checks verifying index-valued migration-map annotations and Rust/Python extras skeleton warnings for 0-based vs 1-based fields (#2246)."

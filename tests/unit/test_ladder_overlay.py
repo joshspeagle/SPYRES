@@ -1,0 +1,441 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Unit and workflow-wiring tests for ``scripts/ci/ladder_overlay.py``."""
+
+from __future__ import annotations
+
+import hashlib
+import importlib.util
+import json
+import pathlib
+import subprocess
+import sys
+import types
+from typing import Any
+
+import pytest
+import yaml
+
+REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
+SCRIPT_PATH = REPO_ROOT / "scripts" / "ci" / "ladder_overlay.py"
+WORKFLOW_PATH = REPO_ROOT / ".github" / "workflows" / "ladder-overlay.yml"
+
+
+def _load_module() -> types.ModuleType:
+    name = "ladder_overlay_under_test"
+    spec = importlib.util.spec_from_file_location(name, SCRIPT_PATH)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    try:
+        spec.loader.exec_module(module)
+    except Exception:
+        sys.modules.pop(name, None)
+        raise
+    return module
+
+
+def _load_yaml(path: pathlib.Path) -> dict[Any, Any]:
+    doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+    assert isinstance(doc, dict)
+    return doc
+
+
+def _make_mesa_fixture(
+    tmp_path: pathlib.Path,
+    *,
+    suite: str = "star",
+    case: str = "1.3M_ms_high_Z",
+    with_header: bool = True,
+    main_inlist_name: str = "inlist_1.3M_ms_high_Z",
+    extra_controls: str = "   history_interval = 10\n",
+) -> pathlib.Path:
+    mesa_dir = tmp_path / "mesa"
+    ts_dir = mesa_dir / suite / "test_suite"
+    case_dir = ts_dir / case
+    case_dir.mkdir(parents=True)
+    (ts_dir / "test_suite_helpers").write_text("# helpers\n", encoding="utf-8")
+    if with_header:
+        header_name = f"{main_inlist_name}_header"
+        (case_dir / "rn").write_text(
+            f"#!/usr/bin/env bash\ndo_one {header_name} final.mod\n",
+            encoding="utf-8",
+        )
+        (case_dir / header_name).write_text(
+            "&star_job\n"
+            f"   read_extra_star_job_inlist(1) = .true.\n"
+            f"   extra_star_job_inlist_name(1) = '{main_inlist_name}'\n"
+            "/\n"
+            "&controls\n"
+            f"   read_extra_controls_inlist(1) = .true.\n"
+            f"   extra_controls_inlist_name(1) = '{main_inlist_name}'\n"
+            "/\n",
+            encoding="utf-8",
+        )
+    else:
+        (case_dir / "rn").write_text(
+            f"#!/usr/bin/env bash\ndo_one {main_inlist_name} final.mod\n",
+            encoding="utf-8",
+        )
+
+    (case_dir / main_inlist_name).write_text(
+        "&star_job\n"
+        "   load_saved_model = .true.\n"
+        "/ ! end of star_job\n"
+        "&eos\n"
+        "/\n"
+        "&kap\n"
+        "   Zbase = 0.04d0\n"
+        "/\n"
+        "&controls\n"
+        "   max_model_number = 500\n"
+        "   mesh_delta_coeff = 1.0 ! default\n"
+        f"{extra_controls}"
+        "/ ! end of controls\n",
+        encoding="utf-8",
+    )
+    return mesa_dir
+
+
+def test_plan_builds_valid_matrix_and_injects_history_interval_one() -> None:
+    """``plan`` merges base + point overlays and enforces history_interval."""
+    mod = _load_module()
+    outputs = mod.plan(
+        {
+            "CASE": "star/1.3M_ms_high_Z",
+            "BASE_OVERLAY_JSON": json.dumps(
+                {"controls": {"time_delta_coeff": 0.25}}
+            ),
+            "OVERLAYS_JSON": json.dumps(
+                [
+                    {
+                        "label": "m0.9",
+                        "overlay": {"controls": {"mesh_delta_coeff": 0.9}},
+                    },
+                    {"overlay": {"controls": {"mesh_delta_coeff": 1.0}}},
+                ]
+            ),
+            "PHOTO_RESTART_MODEL": "9",
+        },
+        REPO_ROOT,
+    )
+    assert outputs["suite"] == "star"
+    assert outputs["case"] == "1.3M_ms_high_Z"
+    assert outputs["photo_restart_model"] == "9"
+    assert outputs["history_interval_one"] == "true"
+    matrix = json.loads(outputs["matrix"])["include"]
+    assert [row["label"] for row in matrix] == ["m0.9", "p02"]
+    ov0 = json.loads(matrix[0]["overlay_json"])
+    assert ov0["controls"] == {
+        "history_interval": 1,
+        "mesh_delta_coeff": 0.9,
+        "time_delta_coeff": 0.25,
+    }
+
+
+def test_plan_rejects_bad_sections_duplicates_and_conflicts() -> None:
+    """``plan`` fails closed on disallowed sections, duplicates, and types."""
+    mod = _load_module()
+    good_ov = json.dumps(
+        [{"label": "m1", "overlay": {"controls": {"mesh_delta_coeff": 1.0}}}]
+    )
+    bad_envs = [
+        # Unknown case
+        {"CASE": "star/does_not_exist", "OVERLAYS_JSON": good_ov},
+        # Disallowed namelist section
+        {
+            "CASE": "star/1.3M_ms_high_Z",
+            "OVERLAYS_JSON": json.dumps(
+                [{"overlay": {"pgstar": {"Grid1_win_flag": True}}}]
+            ),
+        },
+        # Case-insensitive duplicate key inside JSON
+        {
+            "CASE": "star/1.3M_ms_high_Z",
+            "OVERLAYS_JSON": (
+                '[{"overlay":{"controls":'
+                '{"mesh_delta_coeff":0.9,"MESH_DELTA_COEFF":1.0}}}]'
+            ),
+        },
+        # Conflict between base overlay and point overlay
+        {
+            "CASE": "star/1.3M_ms_high_Z",
+            "BASE_OVERLAY_JSON": json.dumps(
+                {"controls": {"mesh_delta_coeff": 0.8}}
+            ),
+            "OVERLAYS_JSON": good_ov,
+        },
+        # Conflict with history_interval_one=true
+        {
+            "CASE": "star/1.3M_ms_high_Z",
+            "BASE_OVERLAY_JSON": json.dumps(
+                {"controls": {"history_interval": 5}}
+            ),
+            "OVERLAYS_JSON": good_ov,
+        },
+        # Duplicate labels
+        {
+            "CASE": "star/1.3M_ms_high_Z",
+            "OVERLAYS_JSON": json.dumps(
+                [
+                    {"label": "dup", "overlay": {"controls": {"a": 1}}},
+                    {"label": "dup", "overlay": {"controls": {"a": 2}}},
+                ]
+            ),
+        },
+        # Non-star photo restart
+        {
+            "CASE": "binary/evolve_both_stars",
+            "PHOTO_RESTART_MODEL": "5",
+            "OVERLAYS_JSON": good_ov,
+        },
+        # Unsafe string injection attempt
+        {
+            "CASE": "star/1.3M_ms_high_Z",
+            "OVERLAYS_JSON": json.dumps(
+                [{"overlay": {"controls": {"mlt_option": "Henyey\n/"}}}]
+            ),
+        },
+        # Invalid timeout / RSS
+        {
+            "CASE": "star/1.3M_ms_high_Z",
+            "TIMEOUT_SEC": "0",
+            "OVERLAYS_JSON": good_ov,
+        },
+        {
+            "CASE": "star/1.3M_ms_high_Z",
+            "MAX_RSS_GB": "20.0",
+            "OVERLAYS_JSON": good_ov,
+        },
+        # Too many points
+        {
+            "CASE": "star/1.3M_ms_high_Z",
+            "OVERLAYS_JSON": json.dumps(
+                [
+                    {"overlay": {"controls": {"mesh_delta_coeff": 1.0}}}
+                    for _ in range(mod.MAX_POINTS + 1)
+                ]
+            ),
+        },
+    ]
+    for env in bad_envs:
+        with pytest.raises(mod.InputError):
+            mod.plan(env, REPO_ROOT)
+
+
+def test_prepare_patches_copy_preserves_source_and_writes_record(
+    tmp_path: pathlib.Path,
+) -> None:
+    """``prepare`` leaves source untouched and logs exact overlay + SHA-256."""
+    mod = _load_module()
+    mesa_dir = _make_mesa_fixture(tmp_path)
+    orig_inlist = (
+        mesa_dir
+        / "star"
+        / "test_suite"
+        / "1.3M_ms_high_Z"
+        / "inlist_1.3M_ms_high_Z"
+    )
+    orig_bytes = orig_inlist.read_bytes()
+
+    overlay_root = tmp_path / "overlay_root"
+    out_dir = tmp_path / "out"
+    summary_path = tmp_path / "summary.md"
+    rec = mod.prepare(
+        mesa_dir=mesa_dir,
+        overlay_root=overlay_root,
+        out_dir=out_dir,
+        suite="star",
+        case="1.3M_ms_high_Z",
+        label="m0.9",
+        mode="point",
+        overlay_json=json.dumps(
+            {
+                "controls": {
+                    "mesh_delta_coeff": 0.9,
+                    "time_delta_coeff": 0.25,
+                    "history_interval": 1,
+                }
+            }
+        ),
+        photo_model=9,
+        history_interval_one=True,
+        target_inlist_name="",
+        step_summary_path=summary_path,
+    )
+
+    # Source case directory is untouched.
+    assert orig_inlist.read_bytes() == orig_bytes
+    assert (
+        overlay_root / "star" / "test_suite" / "test_suite_helpers"
+    ).is_file()
+
+    patched_inlist = (
+        overlay_root
+        / "star"
+        / "test_suite"
+        / "1.3M_ms_high_Z"
+        / "inlist_1.3M_ms_high_Z"
+    )
+    patched_text = patched_inlist.read_text(encoding="utf-8")
+    assert "mesh_delta_coeff = 0.9d0 ! default" in patched_text
+    assert "time_delta_coeff = 0.25d0" in patched_text
+    assert "history_interval = 1" in patched_text
+
+    saved = json.loads(
+        (out_dir / "overlay_record.json").read_text(encoding="utf-8")
+    )
+    assert saved == rec
+    assert saved["accuracy_only"] is True
+    assert saved["timing_comparable"] is False
+    assert saved["target_inlist"] == "inlist_1.3M_ms_high_Z"
+    assert (
+        saved["original_inlist_sha256"]
+        == hashlib.sha256(orig_bytes).hexdigest()
+    )
+    assert (
+        saved["patched_inlist_sha256"]
+        == hashlib.sha256(patched_inlist.read_bytes()).hexdigest()
+    )
+    assert "-   mesh_delta_coeff = 1.0 ! default" in saved["unified_diff"]
+    summary_text = summary_path.read_text(encoding="utf-8")
+    assert "Accuracy only (no timing)" in summary_text
+    assert "mesh_delta_coeff = 0.9d0" in summary_text
+
+
+def test_prepare_pre_photo_and_fail_closed_edge_cases(
+    tmp_path: pathlib.Path,
+) -> None:
+    """``pre-photo`` patches only photo/model limits; bad targets fail."""
+    mod = _load_module()
+    mesa_dir = _make_mesa_fixture(
+        tmp_path,
+        extra_controls="   history_interval = 10\n   mesh_delta_coeff = 0.9\n",
+    )
+    out_dir = tmp_path / "pre_out"
+    overlay_root = tmp_path / "pre_root"
+    rec = mod.prepare(
+        mesa_dir=mesa_dir,
+        overlay_root=overlay_root,
+        out_dir=out_dir,
+        suite="star",
+        case="1.3M_ms_high_Z",
+        label="pre-photo-m9",
+        mode="pre-photo",
+        overlay_json="{}",
+        photo_model=9,
+        history_interval_one=True,
+        target_inlist_name="",
+        step_summary_path=None,
+    )
+    assert rec["rendered_overlay"] == {
+        "controls": {
+            "photo_interval": "9",
+            "max_model_number": "9",
+            "history_interval": "1",
+        }
+    }
+
+    # Refuse overlay_root inside mesa_dir.
+    with pytest.raises(mod.InputError, match="outside mesa_dir"):
+        mod.prepare(
+            mesa_dir=mesa_dir,
+            overlay_root=mesa_dir / "inside",
+            out_dir=tmp_path / "o2",
+            suite="star",
+            case="1.3M_ms_high_Z",
+            label="bad",
+            mode="point",
+            overlay_json='{"controls":{"mesh_delta_coeff":1.0}}',
+            photo_model=None,
+            history_interval_one=False,
+            target_inlist_name="",
+            step_summary_path=None,
+        )
+
+    # Duplicate existing key in target inlist fails closed.
+    with pytest.raises(mod.InputError, match="duplicate existing key"):
+        mod.prepare(
+            mesa_dir=mesa_dir,
+            overlay_root=tmp_path / "dup_root",
+            out_dir=tmp_path / "o3",
+            suite="star",
+            case="1.3M_ms_high_Z",
+            label="dup",
+            mode="point",
+            overlay_json='{"controls":{"mesh_delta_coeff":0.8}}',
+            photo_model=None,
+            history_interval_one=False,
+            target_inlist_name="",
+            step_summary_path=None,
+        )
+
+
+def test_find_photo_matches_padded_name_and_rejects_ambiguous(
+    tmp_path: pathlib.Path,
+) -> None:
+    """``find-photo`` resolves ``xNNN`` uniquely and fails on 0 or >1 hits."""
+    mod = _load_module()
+    pdir = tmp_path / "photos"
+    pdir.mkdir()
+    with pytest.raises(mod.InputError, match="found 0"):
+        mod.find_photo(pdir, 9)
+
+    (pdir / "x009").write_bytes(b"photo9")
+    assert mod.find_photo(pdir, 9) == pdir / "x009"
+
+    (pdir / "x0009").write_bytes(b"photo9dup")
+    with pytest.raises(mod.InputError, match="found 2"):
+        mod.find_photo(pdir, 9)
+
+
+def test_ladder_overlay_workflow_wiring_and_safety() -> None:
+    """Workflow is dispatch-only, least-privilege, and records overlays."""
+    doc = _load_yaml(WORKFLOW_PATH)
+    # PyYAML 1.1 loads bare `on:` as boolean True.
+    triggers = doc.get("on", doc.get(True))
+    assert isinstance(triggers, dict)
+    assert list(triggers.keys()) == ["workflow_dispatch"]
+    assert doc["permissions"] == {"contents": "read"}
+
+    jobs = doc["jobs"]
+    assert set(jobs) == {"plan", "build", "pre-photo", "point"}
+    assert "if" in jobs["pre-photo"]
+    assert "pre-photo.result == 'skipped'" in str(jobs["point"]["if"])
+
+    for job_name, job in jobs.items():
+        for step in job["steps"]:
+            run = step.get("run")
+            if isinstance(run, str):
+                assert "${{ inputs." not in run, (
+                    f"{job_name} interpolates inputs directly in shell"
+                )
+
+    upload_steps = [
+        step
+        for step in jobs["point"]["steps"]
+        if str(step.get("uses", "")).startswith("actions/upload-artifact@")
+    ]
+    assert len(upload_steps) == 1
+    assert upload_steps[0]["if"] == "always()"
+
+    wf_text = WORKFLOW_PATH.read_text(encoding="utf-8")
+    assert "accuracy only" in wf_text.lower()
+    assert "--step-summary" in wf_text
+    assert "scripts/ci/ladder_overlay.py" in wf_text
+
+    # case-run.yml must remain untouched by this PR.
+    proc = subprocess.run(
+        [
+            "git",
+            "diff",
+            "--name-only",
+            "origin/main",
+            "--",
+            ".github/workflows/case-run.yml",
+        ],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert proc.stdout.strip() == ""
