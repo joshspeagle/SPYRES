@@ -16,6 +16,15 @@ pub struct SafeguardTally {
     pub energy_stall_max_rel: f64,
     /// Largest ratio of an accepted residual to its resolution limit.
     pub energy_stall_max_of_limit: f64,
+    /// Remesh energy-solve groups whose residual kept changing sign and
+    /// whose bracket was bisected to adjacent doubles of `ln T`, taking
+    /// the closer end ([`crate::remesh`], `#2225`).
+    pub energy_brackets: u64,
+    /// Largest relative energy residual among them.
+    pub energy_bracket_max_rel: f64,
+    /// Largest change of the group energy across the final bracket (one
+    /// double of `ln T`), relative to the group energy.
+    pub energy_bracket_max_jump: f64,
     /// Composition solves whose result was cleaned as in MESA's
     /// `check1_chem` ([`crate::compose`], `#2228`); rejected tries and
     /// corrector passes included.

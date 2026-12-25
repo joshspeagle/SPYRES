@@ -773,6 +773,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     let _ = writeln!(
         txt,
+        "safeguards: energy-solve groups bisected after Newton alternated {} (largest relative residual {:e}, largest change across the last double of ln T / group energy {:e})",
+        sg.energy_brackets,
+        sg.energy_bracket_max_rel,
+        sg.energy_bracket_max_jump,
+    );
+    let _ = writeln!(
+        txt,
         "mass-fraction clean-up (MESA check1_chem, #2228) over {} composition solves, per species: moved mass (g, signed), absolute moved mass (g), largest absolute moved mass in one solve / star mass:",
         sg.xa_clean_solves
     );

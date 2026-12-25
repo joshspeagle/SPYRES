@@ -1206,6 +1206,73 @@ impl StarMesh {
         Ok((worst, all.get(all.len() / 2).copied().unwrap_or(f64::NAN)))
     }
 
+    /// Bisects a bracket of the energy solve of one group (`group = (first
+    /// cell, cells, target energy)`, batch index `j` in `b`) between the
+    /// iterates `lo` (below the target) and `hi` (above), cell by cell in
+    /// `ln T`, until the two ends are adjacent doubles in every cell, where
+    /// the equation of state can come no closer. Newton alternates in such
+    /// a bracket where the EOS energy and its derivative disagree at the
+    /// scale of its rounding (a kink at an interpolation seam). Returns the
+    /// closer end, its residual and the step `r_hi - r_lo` across the final
+    /// bracket (erg), or `None` when that residual exceeds
+    /// [`BRACKET_MAX_REL`] of the target.
+    fn bisect_energy(
+        &self,
+        out: &State,
+        b: &ThermoBatch,
+        j: usize,
+        (first, n, target): (usize, usize, f64),
+        lo: &Iterate,
+        hi: &Iterate,
+    ) -> Result<Option<(Vec<f64>, f64, f64)>, EngineError> {
+        let ns = out.x.n_species();
+        let (mut lo, mut hi) = (lo.clone(), hi.clone());
+        let mut p = ThermoBatch {
+            first_zone: 0,
+            ln_rho: b.ln_rho[j..j + n].to_vec(),
+            ln_t: vec![0.0; n],
+            abar: b.abar[j..j + n].to_vec(),
+            zbar: b.zbar[j..j + n].to_vec(),
+            x: SpeciesMajor::zeros(ns, n),
+        };
+        for c in 0..n {
+            for s in 0..ns {
+                p.x.set(s, c, b.x.get(s, j + c));
+            }
+        }
+        for step in 0..128_u32 {
+            let mid: Vec<f64> =
+                lo.1.iter().zip(&hi.1).map(|(a, c)| a + 0.5 * (c - a)).collect();
+            let adjacent = mid
+                .iter()
+                .zip(lo.1.iter().zip(&hi.1))
+                .all(|(m, (a, c))| {
+                    m.to_bits() == a.to_bits() || m.to_bits() == c.to_bits()
+                });
+            if adjacent {
+                break;
+            }
+            p.ln_t.copy_from_slice(&mid);
+            let eos = self.eos_batch(
+                BatchKey::new(out.model_number, PLAN_CHUNK + 400 + step),
+                &p,
+            )?;
+            let r = (0..n)
+                .map(|c| out.dm[first + c] * eos.e.val[c])
+                .sum::<f64>()
+                - target;
+            if r < 0.0 {
+                lo = (r, mid);
+            } else {
+                hi = (r, mid);
+            }
+        }
+        let jump = hi.0 - lo.0;
+        let best = if hi.0.abs() < lo.0.abs() { hi } else { lo };
+        Ok((best.0.abs() <= BRACKET_MAX_REL * target.abs())
+            .then_some((best.1, best.0, jump)))
+    }
+
     /// The smallest energy residual (erg) the solve can reach for the
     /// group of `n` cells starting at cell `first` (batch index `j` in
     /// `b`), with `de = sum dm de/dlnT` (erg).
@@ -1282,6 +1349,7 @@ impl StarMesh {
         Ok(2.0 * (noise + 0.5 * de.abs() * u_max))
     }
 
+    #[allow(clippy::too_many_lines)]
     fn solve_energy(
         &self,
         out: &mut State,
@@ -1311,6 +1379,10 @@ impl StarMesh {
         }
         let mut done = vec![false; groups.len()];
         let mut prev = vec![f64::INFINITY; groups.len()];
+        // Per group, the last iterate below and above the target (residual
+        // and `ln T` of its cells).
+        let mut below: Vec<Option<Iterate>> = vec![None; groups.len()];
+        let mut above: Vec<Option<Iterate>> = vec![None; groups.len()];
         for iter in 0..30_u32 {
             let eos = self.eos_batch(
                 BatchKey::new(out.model_number, PLAN_CHUNK + 1 + iter),
@@ -1339,6 +1411,12 @@ impl StarMesh {
                 // is within what the equation of state can resolve at
                 // that cell ([`Self::energy_resolution`]); otherwise the
                 // solve fails as before. Lab choice, counted.
+                let lt = b.ln_t[j..j + n].to_vec();
+                if r < 0.0 {
+                    below[g] = Some((r, lt));
+                } else if r > 0.0 {
+                    above[g] = Some((r, lt));
+                }
                 let mut stalled = false;
                 if is_stalled(iter, r, prev[g]) {
                     let limit =
@@ -1382,6 +1460,44 @@ impl StarMesh {
                 return Ok(());
             }
         }
+        // Out of iterations. A group whose residual kept changing sign
+        // brackets its target: bisect the bracket down to adjacent doubles
+        // of `ln T` and take the closer end (`#2225`). Only groups that
+        // would otherwise fail the solve take this way; counted, and printed
+        // in the summary.
+        let mut j = 0;
+        for (g, &(first, n, target)) in groups.iter().enumerate() {
+            if !done[g] {
+                if let (Some(lo), Some(hi)) = (&below[g], &above[g]) {
+                    if let Some((t, rb, jump)) =
+                        self.bisect_energy(out, &b, j, (first, n, target), lo, hi)?
+                    {
+                        b.ln_t[j..j + n].copy_from_slice(&t);
+                        done[g] = true;
+                        let (rel, jrel) =
+                            ((rb / target).abs(), (jump / target).abs());
+                        self.safeguards.record(|s| {
+                            s.energy_brackets += 1;
+                            s.energy_bracket_max_rel =
+                                s.energy_bracket_max_rel.max(rel);
+                            s.energy_bracket_max_jump =
+                                s.energy_bracket_max_jump.max(jrel);
+                        });
+                        crate::diag::set(
+                            "remesh_energy",
+                            format!("group at cell {first} ({n} cells) bisected: residual {rel:.3e}, change across the last double {jrel:.3e} of the group energy"),
+                        );
+                    }
+                }
+            }
+            j += n;
+        }
+        if done.iter().all(|d| *d) {
+            for (j, &k) in cells.iter().enumerate() {
+                out.ln_t[k] = b.ln_t[j];
+            }
+            return Ok(());
+        }
         let left = done.iter().filter(|d| !**d).count();
         let first_left = groups
             .iter()
@@ -1394,6 +1510,16 @@ impl StarMesh {
         )))
     }
 }
+
+/// One energy-solve iterate of a group: residual (erg) and `ln T` of its
+/// cells.
+type Iterate = (f64, Vec<f64>);
+
+/// Largest residual a bisected bracket may leave, relative to the group's
+/// energy: far below any physical effect, far above the rounding of the
+/// equation of state; a larger step of `e` across adjacent doubles of
+/// `ln T` is not rounding, and the solve fails as before (`#2225`).
+const BRACKET_MAX_REL: f64 = 1e-10;
 
 /// From iteration 20 on, a residual `r` that is no longer at most half the
 /// previous one `prev` has stalled ([`StarMesh::solve_energy`]).
@@ -1409,7 +1535,71 @@ fn within_resolution(r: f64, limit: f64) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_stalled, within_resolution};
+    use super::{is_stalled, within_resolution, StarMesh};
+    use crate::wind_mesh::WindMesh;
+    use spyres_next_num::Exact;
+    use std::sync::Arc;
+
+    /// A group of two equal cells split from one cell of the 1.3 Msun
+    /// main-sequence run near central hydrogen exhaustion (model 438 at
+    /// 99ab472b8, `#2225`), with its energy target. Between two doubles
+    /// of `ln T` 68 units in the last place apart the EOS energy changes
+    /// by twice what its derivative says (a kink at the scale of its
+    /// rounding), so Newton alternates between them at +-2.3e-13
+    /// relative, just above the resolution limit the solve measured there
+    /// (2.1e-13 to 2.4e-13), and the solve used to fail. The bisection
+    /// lands within 1e-14 of the target.
+    #[test]
+    fn a_target_inside_a_step_of_the_eos_energy_is_bisected_and_accepted() {
+        let cfg = crate::StarConfig::new("basic.net", 0.04, 2.0);
+        let micro = crate::run::Micro::new(&cfg).expect("micro");
+        let mesh = StarMesh::new(
+            WindMesh::new(true),
+            &micro.eos,
+            Arc::clone(&micro.net),
+            true,
+        );
+        let toy = spyres_next_toy::recipe::ToyConfig::baseline(1.5)
+            .with_resolution(2.0, 1.0);
+        let mut s = spyres_next_toy::model::zams_model::<Exact>(&toy)
+            .expect("toy model")
+            .state;
+        let x = [
+            0.000_566_909_742_827_762_3,
+            1.989_209_643_095_110_2e-12,
+            0.959_770_166_721_463_4,
+            0.000_121_728_976_487_692_77,
+            0.020_181_642_151_032_176,
+            0.007_035_059_899_937_648_5,
+            0.004_170_048_847_750_072,
+            0.008_154_443_658_511_354,
+        ];
+        let first = 10;
+        for k in first..first + 2 {
+            s.ln_rho[k] = 6.073_516_525_745_354_5;
+            s.ln_t[k] = f64::from_bits(4_625_423_866_597_971_713);
+            s.dm[k] = 2.779_742_892_739_356e30;
+            for (sp, v) in x.iter().enumerate() {
+                s.x.set(sp, k, *v);
+            }
+        }
+        let target = 1.082_988_398_791_802_3e46;
+        mesh.solve_energy(&mut s, &[(first, 2, target)])
+            .expect("the bracket is accepted");
+        let t = mesh.safeguards.tally();
+        assert_eq!(t.energy_brackets, 1, "{t:?}");
+        assert!(t.energy_bracket_max_rel < 1e-12, "{t:?}");
+        // The final bracket spans one double: the change across it is of
+        // the order of the EOS's rounding.
+        assert!(t.energy_bracket_max_jump < 1e-12, "{t:?}");
+        let bits = s.ln_t[first].to_bits();
+        assert!(
+            (4_625_423_866_597_971_713..=4_625_423_866_597_971_781)
+                .contains(&bits),
+            "ln T bits {bits}"
+        );
+        assert_eq!(s.ln_t[first].to_bits(), s.ln_t[first + 1].to_bits());
+    }
 
     #[test]
     fn a_group_stuck_well_above_the_resolution_limit_is_not_accepted() {
