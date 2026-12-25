@@ -309,9 +309,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Ok(list) = std::env::var("STAR_INLISTS") {
         for path in list.split(',').filter(|p| !p.is_empty()) {
             for (name, value) in read_controls(Path::new(path))? {
+                if name.eq_ignore_ascii_case("sig_term_limit") {
+                    cfg.sig_term_limit = value
+                        .trim()
+                        .trim_end_matches(',')
+                        .to_ascii_lowercase()
+                        .replace('d', "e")
+                        .parse()
+                        .map_err(|_| format!("sig_term_limit = {value}"))?;
+                    continue;
+                }
                 cfg.mesa_controls.set(&name, &value)?;
             }
         }
+    }
+    // `STAR_SIG_TERM_LIMIT=<v>` (lab): MESA's `sig_term_limit` (default
+    // 1e13; 1e99 leaves the coefficients uncapped as before `#2225`).
+    if let Some(v) = num("STAR_SIG_TERM_LIMIT") {
+        cfg.sig_term_limit = v;
     }
     if let Some(c) = num("STAR_MESA_COEFF") {
         cfg.mesa_controls.time_delta_coeff = c;
@@ -794,7 +809,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     // The moved mass as if all of it were hydrogen burned to He-4 (26.73 MeV
     // per four protons, 6.40e18 erg g^-1), over the nuclear energy of the
-    // run, sum over steps of L_nuc at the step's end times dt (`#2228`).
+    // run, sum over steps of L_nuc at the step's end times dt (`#2228`). An
+    // upper bound on the clean-up's effect on the accepted evolution: the
+    // moved mass includes rejected tries and corrector passes, and every
+    // species counts as burned hydrogen.
     let q_h = 26.731 * 1.602_176_634e-6 / (4.0 * 1.007_825 * 1.660_539_07e-24);
     let moved_abs: f64 = sg.xa_clean_moved_abs.iter().sum();
     let e_nuc: f64 = res
@@ -811,7 +829,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let ratio = moved_abs * q_h / e_nuc;
     let _ = writeln!(
         txt,
-        "  energy equivalent of all moved mass as burned hydrogen / nuclear energy of the run: {ratio:e} ({:e} erg / {e_nuc:e} erg){}",
+        "  upper bound: energy equivalent of all moved mass (rejected tries and corrector passes included) as burned hydrogen / nuclear energy of the run: {ratio:e} ({:e} erg / {e_nuc:e} erg){}",
         moved_abs * q_h,
         if ratio > 1e-6 || !ratio.is_finite() {
             "  WARNING: above 1e-6, the clean-up is no longer negligible"

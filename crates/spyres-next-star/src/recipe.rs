@@ -150,6 +150,9 @@ pub struct StarConfig {
     pub passes: usize,
     /// Lab probe: later passes keep the first pass's mixing coefficients.
     pub keep_first_pass_d: bool,
+    /// MESA's `sig_term_limit`
+    /// ([`crate::mixing::ConvectiveMixing::sig_term_limit`]).
+    pub sig_term_limit: f64,
     /// Lab diagnostic (`#2222`): the mixing operator's last face table.
     pub face_log: Option<crate::mixing::FaceLog>,
     /// The composition solve's block Thomas without cancellation of the
@@ -309,6 +312,7 @@ impl StarConfig {
             mesh_split_parent: true,
             passes: 2,
             keep_first_pass_d: false,
+            sig_term_limit: crate::mixing::SIG_TERM_LIMIT,
             face_log: None,
             stable_thomas: false,
             safeguards: crate::safeguards::Safeguards::default(),
@@ -552,6 +556,7 @@ impl StarConfig {
                 };
                 t.remove_singletons = self.remove_singletons;
                 t.keep_first_pass_d = self.keep_first_pass_d;
+                t.sig_term_limit = self.sig_term_limit;
                 t.mixed_faces = faces;
                 t.face_log.clone_from(&self.face_log);
                 t

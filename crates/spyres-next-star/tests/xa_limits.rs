@@ -53,8 +53,12 @@ fn he3_far_above_equilibrium_over_a_long_step_converges_non_negative() {
     let c = Composer::new(net, 0.01);
     let he3 = 1e-4;
     let x = he3_step(&c, 0.1, he3).expect("converges under MESA's limits");
-    assert!(x.iter().all(|&v| v >= 0.0), "{x:?}");
-    assert!((x.iter().sum::<f64>() - 1.0).abs() <= 1e-12, "{x:?}");
     assert!(x[1] < 1e-2 * he3, "He-3 {:e}", x[1]);
-    assert_eq!(c.safeguards.tally().xa_clean_solves, 1);
+    let tally = c.safeguards.tally();
+    assert_eq!(tally.xa_clean_solves, 1);
+    // The converged iterate itself is non-negative and sums to 1 within
+    // 1e-12: the clean-up, which would clip and rescale it, moves at most
+    // 1e-12 of the cell's mass (in this cell it moves none).
+    let moved: f64 = tally.xa_clean_moved_abs.iter().sum();
+    assert!(moved <= 1e-12 * 1e30, "moved {moved:e} g");
 }

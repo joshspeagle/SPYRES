@@ -151,6 +151,11 @@ pub struct ConvectiveMixing {
     /// the face coefficients of the first pass, as MESA keeps the
     /// start-of-step `D` through its coupled solve.
     pub keep_first_pass_d: bool,
+    /// MESA's `sig_term_limit` (default `1e13`, `mix_info.f90:1433-1445`):
+    /// each face coefficient is capped at
+    /// `sig_term_limit * min(dm_k, dm_{k-1}) / dt`, which keeps the mixing
+    /// terms `dt a / dm` of the composition solve below `sig_term_limit`.
+    pub sig_term_limit: f64,
     /// `(age, dt, a)` of the last first pass.
     first_pass: Option<(f64, f64, Vec<f64>)>,
     /// Lab diagnostic: the face table of the last call.
@@ -190,6 +195,39 @@ fn remove_singletons(a: &mut [f64], dm: &[f64]) {
     }
 }
 
+/// MESA's default `sig_term_limit` (`controls.defaults`).
+pub const SIG_TERM_LIMIT: f64 = 1e13;
+
+/// MESA's limit on the mixing coefficients (`get_convection_sigmas`,
+/// `mix_info.f90:1433-1445` at `26.4.1`) on the face coefficients `a`
+/// (length `nz + 1`, g/s, faces surface first) of cells of mass `dm` (g)
+/// over a step `dt` (s): nothing if every `a < 1`, otherwise each mixed
+/// face is capped at `limit * min(dm_k, dm_{k-1}) / dt`. MESA's defaults
+/// text gives the reason: with `c = dt a / dm` the composition matrix is
+/// ill-conditioned once `2 c >> 1`; above `c ~ 1e16` the solve no longer
+/// conserves each cell's nucleons to the sum limit (lab `#2225`).
+///
+/// MESA's second limit, "limit sigma to avoid negative mass fractions"
+/// (`mix_info.f90:1448-1557`), acts only for a central temperature above
+/// `Tcenter_max_for_sig_min_factor_full_off` (default `2.8e9` K) and is
+/// not transcribed.
+pub fn limit_sig(a: &mut [f64], dm: &[f64], dt: f64, limit: f64) {
+    if a.iter().all(|&v| v < 1.0) {
+        return;
+    }
+    let nz = dm.len();
+    for (k, v) in a.iter_mut().enumerate().take(nz) {
+        if *v == 0.0 {
+            continue;
+        }
+        let m = if k > 0 { dm[k].min(dm[k - 1]) } else { dm[k] };
+        let lim = limit * m / dt;
+        if *v > lim {
+            *v = lim;
+        }
+    }
+}
+
 impl ConvectiveMixing {
     /// Mixing with convection settings `conv`.
     #[must_use]
@@ -201,6 +239,7 @@ impl ConvectiveMixing {
             remove_singletons: false,
             mixed_faces: None,
             keep_first_pass_d: false,
+            sig_term_limit: SIG_TERM_LIMIT,
             first_pass: None,
             face_log: None,
         }
@@ -219,6 +258,7 @@ impl ConvectiveMixing {
             remove_singletons: false,
             mixed_faces: None,
             keep_first_pass_d: false,
+            sig_term_limit: SIG_TERM_LIMIT,
             first_pass: None,
             face_log: None,
         }
@@ -319,6 +359,7 @@ impl<P: MathPolicy> Transport<P> for ConvectiveMixing {
         if self.remove_singletons {
             remove_singletons(&mut a, &state.dm);
         }
+        limit_sig(&mut a, &state.dm, dt, self.sig_term_limit);
         if self.keep_first_pass_d {
             #[allow(clippy::float_cmp)]
             match &self.first_pass {
@@ -384,5 +425,29 @@ impl<P: MathPolicy> Transport<P> for ConvectiveMixing {
         } else {
             EstimatorTerm::zero(ErrorSource::Lag)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::limit_sig;
+
+    #[test]
+    fn sig_is_capped_at_the_limit_times_the_smaller_cell_mass_over_dt() {
+        // Faces 0..=3 of three cells; face 0 is the surface (a = 0).
+        let dm = [2.0e30, 1.0e30, 4.0e30];
+        let dt = 1e13;
+        // Limits: face 1 1e13 * 1e30 / 1e13 = 1e30, face 2 also 1e30.
+        let mut a = vec![0.0, 5.0e30, 2.0e29, 0.0];
+        limit_sig(&mut a, &dm, dt, 1e13);
+        assert_eq!(a, vec![0.0, 1.0e30, 2.0e29, 0.0]);
+    }
+
+    #[test]
+    fn sig_below_one_everywhere_is_left_alone() {
+        // MESA returns before the cap when max(sig) < 1, whatever the cap.
+        let mut a = vec![0.0, 0.5, 0.9, 0.0];
+        limit_sig(&mut a, &[1.0, 1.0, 1.0], 1e30, 1e13);
+        assert_eq!(a, vec![0.0, 0.5, 0.9, 0.0]);
     }
 }
