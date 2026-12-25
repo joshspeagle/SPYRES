@@ -460,13 +460,14 @@ fn restore_continues_bit_identically_with_remeshing() {
     // The remesher keeps the mesh functions of the accepted state (the
     // structure's last iterate, `#2225`) and the wind mesh's state in its
     // snapshot, so a restored engine must remesh exactly as the original
-    // did. At `mesh_delta_coeff = 1` no cell moves in the step after the
-    // snapshot (from the seventh step on the mesh holds); at 0.5 the
-    // remesher is still refining there, so the restore is tested across a
-    // remesh.
+    // did. At `mesh_delta_coeff = 1`, 0.7, 0.5 and 0.4 no cell moves in
+    // the step after the snapshot (from the seventh step on the mesh
+    // holds; 0.5 refined there while the largest cell did not scale with
+    // the coefficient); at 0.3 the remesher is still refining there, so
+    // the restore is tested across a remesh.
     let mut cfg = default_config();
     cfg.remesh = true;
-    cfg.mesh_delta_coeff = 0.5;
+    cfg.mesh_delta_coeff = 0.3;
     check_restart_with_a_carried_start(&cfg);
 }
 

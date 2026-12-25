@@ -79,7 +79,10 @@ const PLAN_CHUNK: u32 = 1 << 20;
 pub struct MeshControls {
     /// Largest change of the mesh function per cell (`mesh_delta_coeff`).
     pub delta_coeff: f64,
-    /// Largest cell mass as a fraction of the star (`max_dq`).
+    /// Largest cell mass as a fraction of the star before `delta_coeff`
+    /// (`max_dq`): the cap is `max_dq * delta_coeff`, as MESA passes
+    /// `s% max_dq*s% mesh_delta_coeff` to the plan
+    /// (`star/private/adjust_mesh.f90:280`).
     pub max_dq: f64,
     /// Largest ratio of neighbouring targets (`mesh_max_allowed_ratio`).
     pub max_ratio: f64,
@@ -754,7 +757,8 @@ impl StarMesh {
         let mf = face_masses(&state.dm);
         let mass = mf[0];
         let mc: Vec<f64> = (0..nz).map(|k| mf[k] - 0.5 * state.dm[k]).collect();
-        let cap = c.max_dq * mass;
+        // MESA's cap scales with mesh_delta_coeff (adjust_mesh.f90:280).
+        let cap = c.max_dq * c.delta_coeff * mass;
         let mut t: Vec<f64> = (0..nz)
             .map(|k| {
                 let (a, b) = (k.saturating_sub(1), (k + 1).min(nz - 1));
@@ -2285,6 +2289,52 @@ mod tests {
             "ln T bits {bits}"
         );
         assert_eq!(s.ln_t[first].to_bits(), s.ln_t[first + 1].to_bits());
+    }
+
+    /// With every mesh function flat and no burning, each target is the
+    /// cap `max_dq * mesh_delta_coeff` of the star's mass, as MESA passes
+    /// it to the plan (`adjust_mesh.f90:280`), at 0.5 and 1.
+    #[test]
+    fn the_largest_cell_is_max_dq_times_mesh_delta_coeff_of_the_star() {
+        let cfg = crate::StarConfig::new("basic.net", 0.02, 1.89);
+        let micro = crate::run::Micro::new(&cfg).expect("micro");
+        let mut mesh = StarMesh::new(
+            WindMesh::new(true),
+            &micro.eos,
+            Arc::clone(&micro.net),
+            true,
+        );
+        let toy = spyres_next_toy::recipe::ToyConfig::baseline(1.5)
+            .with_resolution(2.0, 1.0);
+        let mut s = spyres_next_toy::model::zams_model::<Exact>(&toy)
+            .expect("toy model")
+            .state;
+        let nz = s.n_zones();
+        let x0: Vec<f64> =
+            (0..s.x.n_species()).map(|sp| s.x.get(sp, 0)).collect();
+        for k in 0..nz {
+            s.ln_t[k] = s.ln_t[0];
+            for (sp, v) in x0.iter().enumerate() {
+                s.x.set(sp, k, *v);
+            }
+        }
+        // The star's mass as the targets sum it, from the centre out.
+        let mass = crate::physics::face_masses(&s.dm)[0];
+        let ln_p = vec![40.0; nz];
+        let eps = vec![0.0; nz];
+        let cats = vec![0.0; nz * super::NUM_EPS_CATEGORIES];
+        for coeff in [0.5, 1.0] {
+            mesh.controls.delta_coeff = coeff;
+            let t = mesh.targets(&s, &ln_p, &eps, &cats);
+            let cap = mesh.controls.max_dq * coeff * mass;
+            let bad: Vec<(usize, f64)> = t
+                .iter()
+                .copied()
+                .enumerate()
+                .filter(|(_, v)| v.to_bits() != cap.to_bits())
+                .collect();
+            assert!(bad.is_empty(), "{coeff}: cap {cap:e}, {bad:?}");
+        }
     }
 
     #[test]

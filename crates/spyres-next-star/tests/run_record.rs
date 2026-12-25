@@ -47,12 +47,17 @@ fn the_missing_list_says_whether_this_run_has_winds_and_remeshing() {
     };
     assert!(has(&c, "winds: none in this run"));
     assert!(has(&c, "no remeshing in this run"));
+    assert!(!has(&c, "remap: "));
     assert!(has(&c, "lab controller"));
     c.reimers_eta = 0.5;
     c.remesh = true;
     c.mesa_limits = true;
     assert!(has(&c, "Reimers only (eta 0.5)"));
     assert!(!has(&c, "no remeshing in this run"));
+    // The mesh plan and remap steps no control names, one line each.
+    for r in spyres_next_star::REMESH_MISSING {
+        assert!(has(&c, r), "{r}");
+    }
     assert!(has(&c, "MESA's timestep limits as transcribed"));
     assert!(has(&c, "Teff_lower_limit"));
     // Every MESA limit left out by decision is in the list, and only those.

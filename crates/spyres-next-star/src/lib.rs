@@ -81,6 +81,16 @@ pub const MISSING: &[&str] = &[
     "stops: only xa_central_lower_limit (h1), log_L_upper_limit and the step count; Teff_lower_limit, Lnuc_div_L_zams_limit, stop_near_zams and MESA's other stop conditions are not implemented",
 ];
 
+/// Steps of MESA's mesh plan and remap (`star/private/mesh_plan.f90`,
+/// `mesh_adjust.f90`) that the remesher does differently and that no
+/// control names; listed when the run remeshes.
+pub const REMESH_MISSING: &[&str] = &[
+    "mesh: a cell splits only above 1.5 times its target (and into at most two); MESA splits once the target is below 0.99 of the cell (okay_to_split1, mesh_plan.f90:464-522), so its cells stay at or below the target. On 16M MESA's threshold halves the cells at the core edge (0.026 to 0.013 Msun) for 20% more zones and 26% more wall time, and moves the core mass at Xc 0.5/0.3/0.1/0.025 from -0.35/-0.52/-0.41/-0.07% to -0.31/-0.30/-0.55/-0.49% of MESA's and the age by 0.05 to 0.08 points towards it",
+    "remap: luminosity at the new faces of a split cell linear in mass between the parent's faces; MESA interpolates L over all old faces and L_center with a piecewise-monotone cubic in q (interp_pm, do_L, mesh_adjust.f90:698-754)",
+    "remap: D_mix and mlt_vc are not carried to the new faces (the next step computes them from the state); MESA interpolates both with interp_pm (mesh_adjust.f90:233-251); no effect expected until TDC, which reads the remapped mlt_vc",
+    "remap: T of every split or merged cell solved from its energy; MESA keeps the averaged ln T in cells with eta_old >= -1e-6 (do1_lnT, mesh_adjust.f90:38, 1403-1411)",
+];
+
 /// What this run leaves out or simplifies: the lines that depend on its
 /// settings (mesh, winds, step rule, surface, convection), then
 /// [`MISSING`].
@@ -96,6 +106,10 @@ pub fn missing(cfg: &StarConfig) -> Vec<String> {
     } else {
         "mesh: the remesher uses MESA's mesh functions with a burning-gradient reduction of delta on the total eps_nuc (one factor, three smoothing passes) instead of MESA's by category, without the convective-boundary merge block (a composition-difference block instead); the outer cell and the two inner cells are left alone (MESA leaves none; its centre and surface cell limits act on the targets when set)".to_owned()
     });
+    if cfg.remesh {
+        // Steps of MESA's remap that no control names (`#2225`).
+        out.extend(REMESH_MISSING.iter().map(|m| (*m).to_owned()));
+    }
     out.push(if cfg.reimers_eta > 0.0 {
         format!(
             "winds: Reimers only (eta {}), lost from a thick outer layer of fixed composition by rescaling its cells (wind_mesh); no Blocker or other wind, no RGB-to-AGB switch, no hot/cool blend, no mass-change term in eps_grav",
