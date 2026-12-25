@@ -45,6 +45,15 @@ pub trait Component {
     /// default does nothing.
     fn on_accept(&mut self, _accepted: &State) {}
 
+    /// Called after a remesh changed the number or the identity of the
+    /// zones, before the step's preparation: a component that keeps
+    /// per-zone memory between steps drops it or remaps it here. The
+    /// engine itself refreshes the shared microphysics on the new mesh,
+    /// drops the held factorization and remaps its past solutions
+    /// ([`crate::mesh::Mesh::remap_vector`]). A mass change keeps the zones
+    /// and does not call this. The default does nothing.
+    fn on_remesh(&mut self) {}
+
     /// Called after the engine rolls back a try that was not accepted, so a
     /// component that changed its own state during the try can return to
     /// where the step began. The default does nothing.

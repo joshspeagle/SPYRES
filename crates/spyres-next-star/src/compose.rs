@@ -37,6 +37,7 @@
 //! solved, end-of-step `rho`, `T`; MESA solves composition and structure in
 //! one Newton system.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use spyres_next_engine::error::EngineError;
@@ -104,6 +105,52 @@ pub struct Composer {
     /// `h1` or `he4` between predictor and corrector (relative above the
     /// floors of the burn measure), shared with the splitting component.
     pub split_error: Arc<Mutex<f64>>,
+    /// The remesher's count of remeshes (`#2222`), when the mesh changes:
+    /// a start state recorded on an earlier mesh is then interpolated onto
+    /// the current one for the prediction. `None` keeps a fixed mesh.
+    pub mesh_generation: Option<Arc<AtomicU64>>,
+    /// The block-Thomas form without cancellation of the mixing terms
+    /// (`#2222`); `false` keeps the plain form.
+    pub stable_thomas: bool,
+    /// Mesh of each start state, when `mesh_generation` is set: the count
+    /// at the time and the cell-centre masses from the centre (g).
+    start_meshes: Mutex<[Option<StartMesh>; 2]>,
+}
+
+/// `(remesh count, cell-centre masses from the centre)` of a start state.
+type StartMesh = (u64, Vec<f64>);
+
+/// Cell-centre masses measured from the centre (g); unchanged in the
+/// interior by mass lost from the outer layer.
+fn centre_masses(dm: &[f64]) -> Vec<f64> {
+    let mut m = vec![0.0; dm.len()];
+    let mut below = 0.0;
+    for k in (0..dm.len()).rev() {
+        m[k] = below + 0.5 * dm[k];
+        below += dm[k];
+    }
+    m
+}
+
+/// `v` given at increasing-outward masses `m_old` (surface first, so
+/// decreasing with index) interpolated linearly to `m_new`, held constant
+/// beyond the end cells.
+fn interpolate(m_old: &[f64], v: &[f64], m_new: &[f64]) -> Vec<f64> {
+    let n = m_old.len();
+    m_new
+        .iter()
+        .map(|&m| {
+            if m >= m_old[0] {
+                return v[0];
+            }
+            if m <= m_old[n - 1] {
+                return v[n - 1];
+            }
+            let k = m_old.partition_point(|&x| x > m);
+            let f = (m - m_old[k]) / (m_old[k - 1] - m_old[k]);
+            v[k] + f * (v[k - 1] - v[k])
+        })
+        .collect()
 }
 
 /// See [`Composer::passes`].
@@ -122,6 +169,8 @@ impl Clone for Composer {
         c.stop = self.stop;
         c.corrector = self.corrector;
         c.split_error = Arc::clone(&self.split_error);
+        c.mesh_generation.clone_from(&self.mesh_generation);
+        c.stable_thomas = self.stable_thomas;
         c
     }
 }
@@ -131,6 +180,143 @@ fn err(message: String) -> EngineError {
         component: "star-composition",
         message,
     }
+}
+
+/// Block Thomas on the composition system: `D'_k = D_k - lo_k up_{k-1}
+/// D'^{-1}_{k-1}`, `r'_k = r_k + lo_k D'^{-1}_{k-1} r'_{k-1}`, with the
+/// diagonal blocks `D_k` in `blk` (overwritten by `D'_k`) and `D'^{-1}_k`
+/// stored in `dinv`; back substitution `d_k = D'^{-1}_k (r'_k + up_k
+/// d_{k+1})`.
+fn thomas_plain(
+    lo: &[f64],
+    up: &[f64],
+    blk: &mut [[f64; N * N]],
+    dinv: &mut [[f64; N * N]],
+    r: &mut [[f64; N]],
+    piv: &mut [usize; N],
+) -> Result<Vec<[f64; N]>, EngineError> {
+    let nz = blk.len();
+    for k in 0..nz {
+        if k > 0 {
+            let c = lo[k] * up[k - 1];
+            let p = &dinv[k - 1];
+            for q in 0..N * N {
+                blk[k][q] -= c * p[q];
+            }
+            let mut add = [0.0; N];
+            for j in 0..N {
+                for i in 0..N {
+                    add[i] += p[j * N + i] * r[k - 1][j];
+                }
+            }
+            for i in 0..N {
+                r[k][i] += lo[k] * add[i];
+            }
+        }
+        dinv[k] = invert(&blk[k], piv, k)?;
+    }
+    let mut d = vec![[0.0; N]; nz];
+    for k in (0..nz).rev() {
+        let mut rhs = r[k];
+        if k + 1 < nz {
+            for i in 0..N {
+                rhs[i] += up[k] * d[k + 1][i];
+            }
+        }
+        for j in 0..N {
+            for i in 0..N {
+                d[k][i] += dinv[k][j * N + i] * rhs[j];
+            }
+        }
+    }
+    Ok(d)
+}
+
+/// Block Thomas without cancellation (`#2222`). With the diagonal block
+/// `D_k = B_k + (lo_k + up_k) I`, `B_k = I - dt J_k` (in `blk`), the
+/// eliminated block is kept as `S_k = D'_k - up_k I`:
+/// `S_k = B_k + lo_k (S_{k-1} + up_{k-1} I)^{-1} S_{k-1}`, which equals
+/// `D_k - up_k I - lo_k up_{k-1} D'^{-1}_{k-1}` but never subtracts the
+/// mixing terms from each other, so the reaction part survives when `lo`
+/// and `up` are large (small cells in a convective zone); `r'_k = r_k +
+/// lo_k D'^{-1}_{k-1} r'_{k-1}`. Back substitution as `d_k = d_{k+1} +
+/// D'^{-1}_k (r'_k - S_k d_{k+1})`, the same value as `D'^{-1}_k (r'_k +
+/// up_k d_{k+1})`.
+fn thomas_stable(
+    lo: &[f64],
+    up: &[f64],
+    blk: &mut [[f64; N * N]],
+    dinv: &mut [[f64; N * N]],
+    r: &mut [[f64; N]],
+    piv: &mut [usize; N],
+) -> Result<Vec<[f64; N]>, EngineError> {
+    let nz = blk.len();
+    for k in 0..nz {
+        if k > 0 {
+            let (prev, cur) = blk.split_at_mut(k);
+            let (p, sp) = (&dinv[k - 1], &prev[k - 1]);
+            for j in 0..N {
+                for i in 0..N {
+                    let mut v = 0.0;
+                    for l in 0..N {
+                        v += p[l * N + i] * sp[j * N + l];
+                    }
+                    cur[0][j * N + i] += lo[k] * v;
+                }
+            }
+            let mut add = [0.0; N];
+            for j in 0..N {
+                for i in 0..N {
+                    add[i] += p[j * N + i] * r[k - 1][j];
+                }
+            }
+            for i in 0..N {
+                r[k][i] += lo[k] * add[i];
+            }
+        }
+        let mut lu = blk[k];
+        for i in 0..N {
+            lu[i * N + i] += up[k];
+        }
+        dinv[k] = invert(&lu, piv, k)?;
+    }
+    let mut d = vec![[0.0; N]; nz];
+    for k in (0..nz).rev() {
+        let next = if k + 1 < nz { d[k + 1] } else { [0.0; N] };
+        let mut rhs = r[k];
+        for j in 0..N {
+            for i in 0..N {
+                rhs[i] -= blk[k][j * N + i] * next[j];
+            }
+        }
+        let mut dk = next;
+        for j in 0..N {
+            for i in 0..N {
+                dk[i] += dinv[k][j * N + i] * rhs[j];
+            }
+        }
+        d[k] = dk;
+    }
+    Ok(d)
+}
+
+/// The inverse of the block `m` (zone `k`, for the error message).
+fn invert(
+    m: &[f64; N * N],
+    piv: &mut [usize; N],
+    k: usize,
+) -> Result<[f64; N * N], EngineError> {
+    let mut lu = *m;
+    lu_factor_n::<N, { N * N }>(&mut lu, piv)
+        .map_err(|()| err(format!("singular block at zone {k}")))?;
+    let mut inv = [0.0; N * N];
+    for j in 0..N {
+        let mut e = [0.0; N];
+        e[j] = 1.0;
+        lu_solve_n::<N, { N * N }>(&lu, piv, &mut e);
+        inv[j * N..(j + 1) * N].copy_from_slice(&e);
+    }
+    Ok(inv)
 }
 
 impl Composer {
@@ -148,6 +334,22 @@ impl Composer {
             corrector: false,
             passes: Mutex::new(None),
             split_error: Arc::new(Mutex::new(0.0)),
+            mesh_generation: None,
+            stable_thomas: false,
+            start_meshes: Mutex::new([None, None]),
+        }
+    }
+
+    /// After a remesh (`#2222`): drops the burn's local-error memory and
+    /// the corrector's pass record, which are per zone of the old mesh.
+    /// The start states stay; [`Composer::mesh_generation`] has
+    /// the prediction interpolate them onto the new mesh.
+    pub fn on_remesh(&self) {
+        if let Ok(mut m) = self.changes.lock() {
+            *m = (None, None);
+        }
+        if let Ok(mut p) = self.passes.lock() {
+            *p = None;
         }
     }
 
@@ -181,6 +383,21 @@ impl Composer {
         if let Some((d, dt)) = &prev {
             w.pairs(d).num(*dt);
         }
+        if let Some(g) = &self.mesh_generation {
+            // Whether each start state is on the current mesh, and its
+            // cell-centre masses (`#2222`).
+            let now = g.load(Ordering::Acquire);
+            let meshes = self
+                .start_meshes
+                .lock()
+                .map_or_else(|_| Default::default(), |m| m.clone());
+            for m in &meshes {
+                w.tag(m.is_some());
+                if let Some((gen, cm)) = m {
+                    w.tag(*gen == now).vec(cm);
+                }
+            }
+        }
         w.0
     }
 
@@ -206,8 +423,22 @@ impl Composer {
         } else {
             None
         };
+        let mut meshes: [Option<StartMesh>; 2] = [None, None];
+        if let Some(g) = &self.mesh_generation {
+            let now = g.load(Ordering::Acquire);
+            for m in &mut meshes {
+                if r.tag()? {
+                    let gen = if r.tag()? { now } else { now.wrapping_sub(1) };
+                    *m = Some((gen, r.vec()?));
+                }
+            }
+        }
         r.finish()?;
         *self.starts.lock().map_err(|_| "poisoned start states")? = starts;
+        *self
+            .start_meshes
+            .lock()
+            .map_err(|_| "poisoned start meshes")? = meshes;
         *self.changes.lock().map_err(|_| "poisoned change memory")? =
             (last, prev);
         Ok(())
@@ -261,7 +492,9 @@ impl Composer {
     }
 
     /// Predicted end-of-step `(ln rho, ln T)` per cell; the start values on
-    /// the first step or after a change of the number of cells.
+    /// the first step or after a change of the number of cells on a fixed
+    /// mesh. After a remesh (`mesh_generation`), the previous start state
+    /// is first interpolated in mass from the centre onto the current mesh.
     fn predict(
         &self,
         state: &State,
@@ -271,15 +504,40 @@ impl Composer {
             .starts
             .lock()
             .map_err(|_| err("poisoned start states".into()))?;
+        let mut meshes = self
+            .start_meshes
+            .lock()
+            .map_err(|_| err("poisoned start meshes".into()))?;
+        let generation = self
+            .mesh_generation
+            .as_ref()
+            .map(|g| g.load(Ordering::Acquire));
         #[allow(clippy::float_cmp)]
         let same_step = starts[0].as_ref().is_some_and(|s| s.0 == state.age);
         if !same_step {
             starts[1] = starts[0].take();
             starts[0] =
                 Some((state.age, state.ln_rho.clone(), state.ln_t.clone()));
+            meshes[1] = meshes[0].take();
+            meshes[0] = generation.map(|g| (g, centre_masses(&state.dm)));
         }
         let nz = state.n_zones();
-        match &starts[1] {
+        let moved = match (generation, &meshes[1]) {
+            (Some(g), Some((g1, m1))) if *g1 != g => Some(m1),
+            _ => None,
+        };
+        let remapped;
+        let prev = match (&starts[1], moved) {
+            (Some((age, lr, lt)), Some(m1)) if lr.len() == m1.len() => {
+                let m = centre_masses(&state.dm);
+                remapped =
+                    (*age, interpolate(m1, lr, &m), interpolate(m1, lt, &m));
+                Some(&remapped)
+            }
+            (_, Some(_)) => None,
+            (s, None) => s.as_ref(),
+        };
+        match prev {
             Some((age, lr, lt)) if lr.len() == nz && state.age > *age => {
                 let f = dt / (state.age - age);
                 Ok((
@@ -342,7 +600,7 @@ impl Composer {
         let second = self.corrector
             && self.passes.lock().ok().and_then(|p| {
                 p.as_ref().map(|(a, h, _, _, n)| {
-                    *a == state.age && *h == dt && *n == 1
+                    *a == state.age && *h == dt && *n >= 1
                 })
             }) == Some(true);
         let (ln_rho, ln_t) = if second {
@@ -377,6 +635,7 @@ impl Composer {
         let (ln_rho_a, ln_t_a) =
             (Arc::new(ln_rho.clone()), Arc::new(ln_t.clone()));
         let mut dinv = vec![[0.0; N * N]; nz];
+        let mut sblk = vec![[0.0; N * N]; nz];
         let mut r = vec![[0.0; N]; nz];
         let mut f_burn = vec![[0.0; N]; nz];
         let mut piv = [0usize; N];
@@ -405,30 +664,32 @@ impl Composer {
                     (Arc::clone(&y0a), Arc::clone(&lo), Arc::clone(&up));
                 let (lr, lt) = (Arc::clone(&ln_rho_a), Arc::clone(&ln_t_a));
                 let (net, wss2) = (Arc::clone(&self.net), Arc::clone(&wss));
-                let chunks =
-                    spyres_next_micro::pool::map_chunks(
-                        spyres_next_micro::pool::global(),
-                        n_chunks,
-                        move |c| {
-                            let (y, y0, lo, up) = (&*yy, &*y0a, &*lo2, &*up2);
-                            let memo = memo_prev.as_deref();
-                            let mut g = wss2[c].lock().map_err(|_| {
-                                err("poisoned workspace".into())
-                            })?;
-                            let (ws, zn) = &mut *g;
-                            let hi = ((c + 1) * CHUNK).min(nz);
-                            let mut fb = Vec::with_capacity(hi - c * CHUNK);
-                            let mut rr = Vec::with_capacity(hi - c * CHUNK);
-                            let mut dd = Vec::with_capacity(hi - c * CHUNK);
-                            let mut jj = Vec::with_capacity(hi - c * CHUNK);
-                            let mut xs = SpeciesMajor::zeros(N, 1);
-                            for k in c * CHUNK..hi {
-                                let reuse = memo.filter(|m| {
-                                    m.y[k].iter().zip(&y[k]).all(|(a, b)| {
-                                        a.to_bits() == b.to_bits()
-                                    })
-                                });
-                                let (dydt, jac) = if let Some(m) = reuse {
+                let stable = self.stable_thomas;
+                let chunks = spyres_next_micro::pool::map_chunks(
+                    spyres_next_micro::pool::global(),
+                    n_chunks,
+                    move |c| {
+                        let (y, y0, lo, up) = (&*yy, &*y0a, &*lo2, &*up2);
+                        let memo = memo_prev.as_deref();
+                        let mut g = wss2[c]
+                            .lock()
+                            .map_err(|_| err("poisoned workspace".into()))?;
+                        let (ws, zn) = &mut *g;
+                        let hi = ((c + 1) * CHUNK).min(nz);
+                        let mut fb = Vec::with_capacity(hi - c * CHUNK);
+                        let mut rr = Vec::with_capacity(hi - c * CHUNK);
+                        let mut dd = Vec::with_capacity(hi - c * CHUNK);
+                        let mut jj = Vec::with_capacity(hi - c * CHUNK);
+                        let mut xs = SpeciesMajor::zeros(N, 1);
+                        for k in c * CHUNK..hi {
+                            let reuse = memo.filter(|m| {
+                                m.y[k]
+                                    .iter()
+                                    .zip(&y[k])
+                                    .all(|(a, b)| a.to_bits() == b.to_bits())
+                            });
+                            let (dydt, jac) =
+                                if let Some(m) = reuse {
                                     (m.dydt[k], m.jac[k])
                                 } else {
                                     let mut x = [0.0; N];
@@ -452,42 +713,46 @@ impl Composer {
                                     jac.copy_from_slice(&zn.jac[..N * N]);
                                     (dydt, jac)
                                 };
-                                let mut fk = [0.0; N];
-                                let mut rk = [0.0; N];
-                                for i in 0..N {
-                                    let mix_lo = if k > 0 {
-                                        lo[k] * (y[k - 1][i] - y[k][i])
-                                    } else {
-                                        0.0
-                                    };
-                                    let mix_up = if k + 1 < nz {
-                                        up[k] * (y[k + 1][i] - y[k][i])
-                                    } else {
-                                        0.0
-                                    };
-                                    fk[i] = dydt[i];
-                                    rk[i] = -(y[k][i]
-                                        - y0[k][i]
-                                        - dt * dydt[i]
-                                        - mix_lo
-                                        - mix_up);
-                                }
-                                // Diagonal block, column-major m[j*N + i] = d r_i / d Y_j.
-                                let mut m = [0.0; N * N];
-                                for j in 0..N {
-                                    for i in 0..N {
-                                        m[j * N + i] = -dt * jac[j * N + i];
-                                    }
-                                    m[j * N + j] += 1.0 + lo[k] + up[k];
-                                }
-                                fb.push(fk);
-                                rr.push(rk);
-                                dd.push(m);
-                                jj.push(jac);
+                            let mut fk = [0.0; N];
+                            let mut rk = [0.0; N];
+                            for i in 0..N {
+                                let mix_lo = if k > 0 {
+                                    lo[k] * (y[k - 1][i] - y[k][i])
+                                } else {
+                                    0.0
+                                };
+                                let mix_up = if k + 1 < nz {
+                                    up[k] * (y[k + 1][i] - y[k][i])
+                                } else {
+                                    0.0
+                                };
+                                fk[i] = dydt[i];
+                                rk[i] = -(y[k][i]
+                                    - y0[k][i]
+                                    - dt * dydt[i]
+                                    - mix_lo
+                                    - mix_up);
                             }
-                            Ok::<_, EngineError>((fb, rr, dd, jj))
-                        },
-                    );
+                            // Diagonal block, column-major m[j*N + i] = d r_i / d Y_j;
+                            // with `stable`, the reaction block B_k = I - dt J_k
+                            // alone (mixing added in the elimination, `#2222`).
+                            let diag =
+                                if stable { 1.0 } else { 1.0 + lo[k] + up[k] };
+                            let mut m = [0.0; N * N];
+                            for j in 0..N {
+                                for i in 0..N {
+                                    m[j * N + i] = -dt * jac[j * N + i];
+                                }
+                                m[j * N + j] += diag;
+                            }
+                            fb.push(fk);
+                            rr.push(rk);
+                            dd.push(m);
+                            jj.push(jac);
+                        }
+                        Ok::<_, EngineError>((fb, rr, dd, jj))
+                    },
+                );
                 let mut jac_all = vec![[0.0; N * N]; nz];
                 for (c, res) in chunks.into_iter().enumerate() {
                     let (fb, rr, dd, jj) = res?;
@@ -496,7 +761,7 @@ impl Composer {
                     let lo_k = c * CHUNK;
                     f_burn[lo_k..lo_k + fb.len()].copy_from_slice(&fb);
                     r[lo_k..lo_k + rr.len()].copy_from_slice(&rr);
-                    dinv[lo_k..lo_k + dd.len()].copy_from_slice(&dd);
+                    sblk[lo_k..lo_k + dd.len()].copy_from_slice(&dd);
                 }
                 memo = Some(Arc::new(NetMemo {
                     y: y_used,
@@ -514,53 +779,11 @@ impl Composer {
             let lin_timer = spyres_next_micro::timers::guard(
                 spyres_next_micro::timers::Slot::ComposeLinear,
             );
-            // Block Thomas: D'_k = D_k - lo_k up_{k-1} D'^{-1}_{k-1},
-            // r'_k = r_k + lo_k D'^{-1}_{k-1} r'_{k-1}; store D'^{-1}_k.
-            for k in 0..nz {
-                if k > 0 {
-                    let c = lo[k] * up[k - 1];
-                    let (prev, cur) = dinv.split_at_mut(k);
-                    let p = &prev[k - 1];
-                    for q in 0..N * N {
-                        cur[0][q] -= c * p[q];
-                    }
-                    let mut add = [0.0; N];
-                    for j in 0..N {
-                        for i in 0..N {
-                            add[i] += p[j * N + i] * r[k - 1][j];
-                        }
-                    }
-                    for i in 0..N {
-                        r[k][i] += lo[k] * add[i];
-                    }
-                }
-                let mut lu = dinv[k];
-                lu_factor_n::<N, { N * N }>(&mut lu, &mut piv)
-                    .map_err(|()| err(format!("singular block at zone {k}")))?;
-                let mut inv = [0.0; N * N];
-                for j in 0..N {
-                    let mut e = [0.0; N];
-                    e[j] = 1.0;
-                    lu_solve_n::<N, { N * N }>(&lu, &piv, &mut e);
-                    inv[j * N..(j + 1) * N].copy_from_slice(&e);
-                }
-                dinv[k] = inv;
-            }
-            // Back substitution: d_k = D'^{-1}_k (r'_k + up_k d_{k+1}).
-            let mut d = vec![[0.0; N]; nz];
-            for k in (0..nz).rev() {
-                let mut rhs = r[k];
-                if k + 1 < nz {
-                    for i in 0..N {
-                        rhs[i] += up[k] * d[k + 1][i];
-                    }
-                }
-                for j in 0..N {
-                    for i in 0..N {
-                        d[k][i] += dinv[k][j * N + i] * rhs[j];
-                    }
-                }
-            }
+            let mut d = if self.stable_thomas {
+                thomas_stable(&lo, &up, &mut sblk, &mut dinv, &mut r, &mut piv)?
+            } else {
+                thomas_plain(&lo, &up, &mut sblk, &mut dinv, &mut r, &mut piv)?
+            };
             work.record(WorkEvent::Factorization, 1);
             drop(lin_timer);
             // Positivity line search over all cells.
@@ -638,7 +861,9 @@ impl Composer {
                                     "split",
                                     format!("corrector change {e:.3e}"),
                                 );
-                                *n = 2;
+                                // Later passes compare with this one.
+                                *x1 = xs;
+                                *n = n.saturating_add(1);
                             } else {
                                 *x1 = xs;
                                 *n = 1;

@@ -9,6 +9,7 @@
 
 use std::sync::Arc;
 
+use crate::remesh::StarMesh;
 use crate::wind_mesh::WindMesh;
 use spyres_next_engine::budget::ErrorSource;
 use spyres_next_engine::dial::SpeedPreset;
@@ -48,7 +49,7 @@ impl Recipe<Exact> for StarRecipe {
     type Opacity = Chunked<OracleKap>;
     type Neutrino = Chunked<OracleNeu>;
     type Physics = StarStructure;
-    type Mesh = WindMesh;
+    type Mesh = StarMesh;
     type Integrator = BeVarcontrol;
     type Controller = StarController;
     type Limits = NoLimits;
@@ -119,6 +120,41 @@ pub struct StarConfig {
     /// Winds through the engine's conservative remap with a homologous
     /// starting guess ([`WindMesh::engine_remap`]).
     pub wind_engine_remap: bool,
+    /// Remesh every step by MESA's mesh functions ([`StarMesh`]); `false`
+    /// keeps the starting mesh.
+    pub remesh: bool,
+    /// `mesh_delta_coeff` of the remesher (MESA default 1).
+    pub mesh_delta_coeff: f64,
+    /// The remesher's composition floor ([`crate::remesh::MeshControls`]).
+    pub mesh_min_dq_for_xa: f64,
+    /// Lab probe (`#2222`): the remesher's merge rules and composition
+    /// floor as MESA's ([`crate::remesh::StarMesh::mesa_merge_rules`]).
+    pub mesh_mesa_merge: bool,
+    /// Lab probe (`#2222`): remove mixing singletons as MESA does
+    /// ([`crate::mixing::ConvectiveMixing::remove_singletons`]).
+    pub remove_singletons: bool,
+    /// Lab: remesh at the first step only ([`crate::remesh::StarMesh::once`]).
+    pub remesh_once: bool,
+    /// Lab: with `mesh_mesa_merge`, keep this mesh's floor everywhere.
+    pub mesh_mesa_merge_only: bool,
+    /// Lab probe: (splits allowed, merges allowed) in the remesher.
+    pub mesh_ops: (bool, bool),
+    /// Split cells take the parent's density and temperature (default; a
+    /// lab choice that differs from MESA, see
+    /// [`crate::remesh::MeshControls::split_parent_state`]).
+    pub mesh_split_parent: bool,
+    /// Lab probe: transport and structure passes per try with `corrector`
+    /// (2 = one corrector pass).
+    pub passes: usize,
+    /// Lab probe: later passes keep the first pass's mixing coefficients.
+    pub keep_first_pass_d: bool,
+    /// Lab diagnostic (`#2222`): the mixing operator's last face table.
+    pub face_log: Option<crate::mixing::FaceLog>,
+    /// The composition solve's block Thomas without cancellation of the
+    /// mixing terms ([`crate::compose::Composer::stable_thomas`], `#2222`);
+    /// always on with `remesh`, whose small cells in convective zones need
+    /// it. Off keeps the plain form and its bits.
+    pub stable_thomas: bool,
     /// Lab: record each step's energy budget ([`StarStructure::record_budget`]).
     pub record_budget: bool,
     /// Splitting error target (mass fraction, relative above the burn
@@ -225,6 +261,19 @@ impl StarConfig {
             corrector: false,
             surface_half_cell: true,
             wind_engine_remap: true,
+            remesh: false,
+            mesh_delta_coeff: 1.0,
+            mesh_min_dq_for_xa: 1e-6,
+            mesh_mesa_merge: false,
+            remove_singletons: false,
+            remesh_once: false,
+            mesh_mesa_merge_only: false,
+            mesh_ops: (true, true),
+            mesh_split_parent: true,
+            passes: 2,
+            keep_first_pass_d: false,
+            face_log: None,
+            stable_thomas: false,
             record_budget: false,
             split_target: 1e-3,
             cool_wind_full_on_t: 8.0e3,
@@ -333,10 +382,29 @@ impl StarConfig {
         kap: OracleKap,
         net: Arc<CompiledNetwork>,
     ) -> Components<Exact, StarRecipe> {
+        let mut mesh = StarMesh::new(
+            WindMesh::new(self.wind_engine_remap),
+            &eos,
+            Arc::clone(&net),
+            self.remesh,
+        );
+        mesh.controls.delta_coeff = self.mesh_delta_coeff;
+        mesh.controls.min_dq_for_xa = self.mesh_min_dq_for_xa;
+        let faces = (self.remesh && self.mesh_mesa_merge)
+            .then(|| Arc::new(std::sync::Mutex::new(Vec::new())));
+        mesh.mixed_faces.clone_from(&faces);
+        mesh.mesa_merge_rules = self.mesh_mesa_merge;
+        mesh.once = self.remesh_once;
+        (mesh.controls.allow_split, mesh.controls.allow_merge) = self.mesh_ops;
+        mesh.controls.split_parent_state = self.mesh_split_parent;
+        mesh.mesa_floor = !self.mesh_mesa_merge_only;
         let mut composer = Composer::new(Arc::clone(&net), self.x_floor);
         composer.lte = self.burn_lte;
         composer.stop = self.compose_stop;
         composer.corrector = self.corrector && self.coupled_composition;
+        composer.mesh_generation =
+            self.remesh.then(|| Arc::clone(&mesh.generation));
+        composer.stable_thomas = self.stable_thomas || self.remesh;
         let split_cell = composer
             .corrector
             .then(|| Arc::clone(&composer.split_error));
@@ -355,7 +423,7 @@ impl StarConfig {
             eos,
             opacity: Chunked::new(kap),
             neutrino: Chunked::new(OracleNeu),
-            mesh: WindMesh::new(self.wind_engine_remap),
+            mesh,
             integrator: {
                 let mut i = BeVarcontrol::new(self.time_lte);
                 i.predict = self.guess != Guess::Start;
@@ -387,16 +455,27 @@ impl StarConfig {
                 TrustRegion::default(),
                 self.max_newton_iterations,
             ),
-            splitting: LieSplitting::new(self.reimers_eta > 0.0, split_cell),
+            splitting: LieSplitting::with_passes(
+                self.reimers_eta > 0.0,
+                split_cell,
+                self.passes,
+            ),
             burn: SplitBurn::new(
                 self.coupled_composition,
                 self.x_floor,
                 Arc::clone(&net),
             ),
-            transport: if self.coupled_composition {
-                ConvectiveMixing::coupled(self.conv, composer)
-            } else {
-                ConvectiveMixing::new(self.conv)
+            transport: {
+                let mut t = if self.coupled_composition {
+                    ConvectiveMixing::coupled(self.conv, composer)
+                } else {
+                    ConvectiveMixing::new(self.conv)
+                };
+                t.remove_singletons = self.remove_singletons;
+                t.keep_first_pass_d = self.keep_first_pass_d;
+                t.mixed_faces = faces;
+                t.face_log.clone_from(&self.face_log);
+                t
             },
         }
     }

@@ -130,6 +130,14 @@ impl Component for BeVarcontrol {
         "backward-euler-varcontrol"
     }
 
+    /// The local-error memory is per zone of the old mesh: dropped, so the
+    /// next estimate is a first step's (`#2222`).
+    fn on_remesh(&mut self) {
+        if let Ok(mut m) = self.memory.lock() {
+            *m = (None, None);
+        }
+    }
+
     /// The local-error memory: a tag then the last estimate's `x0`, `x1`
     /// and `h`; a tag then the previous accepted step's `dx` and `h`
     /// ([`crate::snap`] encoding). Both are absent without `lte`.
@@ -501,6 +509,13 @@ impl RemainingError {
 impl Termination for RemainingError {
     fn check(&mut self, rec: &IterationRecord, tol: f64) -> Verdict {
         let c = rec.correction_norm;
+        // Lab diagnostic (`#2222`): the first correction of each solve.
+        if rec.iteration == 1 && std::env::var("STAR_NEWTON_DEBUG").is_ok() {
+            eprintln!(
+                "newton-first: correction {c:.3e} max {:.3e} zone {} tol {tol:.3e}",
+                rec.max_correction, rec.max_zone
+            );
+        }
         if !c.is_finite() {
             return Verdict::Diverged;
         }
@@ -605,6 +620,24 @@ impl LieSplitting {
             v.extend([st(SplitOp::Transport), st(SplitOp::Structure)]);
         }
         Self(v, corrector)
+    }
+
+    /// As [`LieSplitting::new`] with `passes - 1` corrector passes in all
+    /// (lab probe of the composition-structure coupling, `#2222`).
+    #[must_use]
+    pub fn with_passes(
+        mass_change: bool,
+        corrector: Option<std::sync::Arc<std::sync::Mutex<f64>>>,
+        passes: usize,
+    ) -> Self {
+        let mut s = Self::new(mass_change, corrector);
+        if s.1.is_some() {
+            let st = |op| SplitStage { op, fraction: 1.0 };
+            for _ in 2..passes {
+                s.0.extend([st(SplitOp::Transport), st(SplitOp::Structure)]);
+            }
+        }
+        s
     }
 }
 

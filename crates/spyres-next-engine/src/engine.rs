@@ -1588,8 +1588,29 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             }
             self.state.accept();
             self.refresh_current()?;
+            self.for_each_component(|c| c.on_remesh());
             self.remap_term = Some(term);
         }
+        Ok(())
+    }
+
+    /// Empties every cache the engine holds, as a remesh does: the shared
+    /// microphysics are evaluated afresh for the accepted state (no kept
+    /// or extrapolated zone), the held factorization is dropped, and the
+    /// providers' and row contributors' working storage starts empty.
+    /// Component memory and past solutions are kept. Results of later
+    /// steps change only through the caches' own tolerances, so a run
+    /// that calls this right before a remesh must give the same bits as
+    /// one that does not (`#2222`).
+    ///
+    /// # Errors
+    /// On a provider failure for the accepted state.
+    pub fn clear_caches(&mut self) -> Result<(), EngineError> {
+        self.components.newton.invalidate();
+        self.scratch = MicroScratch::new();
+        self.rows = RowScratch::new();
+        self.derived.invalidate();
+        self.refresh_current()?;
         Ok(())
     }
 

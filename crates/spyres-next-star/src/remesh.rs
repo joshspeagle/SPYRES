@@ -1,0 +1,1061 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! A remeshing mesh for the star (`#2222`): cell sizes from MESA's mesh
+//! functions, split and merge with hysteresis, and a remap that conserves
+//! mass, species and internal energy.
+//!
+//! **Cell size.** As MESA `26.4.1` does for this recipe's controls
+//! (`star/private/mesh_functions.f90:94`, `adjust_mesh.f90`,
+//! `mesh_plan.f90`), the mesh function of a cell is
+//! `g = 40 log10 P + 110 log10 T + 30 log10(X(he4) + 0.01)` (the default
+//! `P_function_weight`, `T_function1_weight` and `xa_function` controls),
+//! and a cell may change `g` by at most `delta = mesh_delta_coeff`. The
+//! target cell mass is `delta / |dg/dm|`, with `|dg/dm|` the centred
+//! difference between the neighbouring cell centres, capped at
+//! `max_dq` of the star and limited so that neighbouring targets differ
+//! by at most `mesh_max_allowed_ratio`. This reproduces the meaning of
+//! MESA's controls, not its algorithm: MESA walks the mesh from the
+//! surface choosing each new cell from interpolated `g`
+//! (`mesh_plan.f90:pick_new_points`).
+//!
+//! **Not yet in this mesh** (listed in [`crate::MISSING`]): MESA's
+//! reduction of `delta` to 0.25 in steep burning gradients
+//! (`adjust_mesh_support.f90:217`) and the smoothing of `delta`; the
+//! block on merging across a convective boundary (`mesh_plan.f90:790`),
+//! replaced here by a block on merging cells whose composition differs by
+//! more than `max_dx_merge`; MESA's limits on the centre and surface
+//! cells, replaced by leaving the outer and inner cells alone.
+//!
+//! **When.** Every step, before the step's preparation: a cell is split
+//! into equal parts when its mass exceeds `split_above` times its target,
+//! and two neighbours merge when both are below `merge_below` times their
+//! targets and their sum is within both targets. Every other cell is
+//! copied bit for bit, and a step without splits or merges plans no
+//! remesh.
+//!
+//! **Remap.** Children of a split copy the parent's composition, take
+//! `r^3` and `L` linear in mass between the parent's faces and `ln rho`
+//! linear in mass between cell centres; a merged cell takes the
+//! mass-weighted composition, the density that keeps the volume, and its
+//! first cell's outer face. The temperature of every new cell is then
+//! solved (Newton in a shift of `ln T` common to the cells of a group) so
+//! that the group's internal energy equals the old cells', as MESA's
+//! `mesh_adjust.f90:do1_lnT` does: mass, species and internal energy are
+//! conserved to round-off and the solver tolerance. The returned estimate
+//! is the relative change of the gravitational energy, the part a cell
+//! remap cannot conserve.
+
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+
+use spyres_next_engine::assembly::RowContributor;
+use spyres_next_engine::budget::{ErrorBudget, ErrorSource, EstimatorTerm};
+use spyres_next_engine::error::EngineError;
+use spyres_next_engine::mesh::{MassMap, MassRate, Mesh, MeshPlan};
+use spyres_next_engine::micro::{
+    BatchKey, EosOut, NetOut, Provider, ThermoBatch,
+};
+use spyres_next_engine::state::{Layout, SpeciesMajor, State};
+use spyres_next_engine::Component;
+use spyres_next_micro::OracleEos;
+use spyres_next_net::provider::{CompiledNetwork, NetHints};
+use spyres_next_num::{CostCounters, Exact, MathPolicy};
+
+use crate::consts::G;
+use crate::physics::{abar_zbar, face_masses, fill_thermo_batch};
+use crate::wind_mesh::WindMesh;
+
+const NAME: &str = "star-remesh";
+
+/// Batch chunk ids of the mesh's own EOS calls (its EOS has its own side
+/// table, so they only need to differ from each other).
+const PLAN_CHUNK: u32 = 1 << 20;
+
+/// Controls of [`StarMesh`], with MESA's names where they have one.
+#[derive(Debug, Clone, PartialEq)]
+#[allow(clippy::struct_excessive_bools)]
+pub struct MeshControls {
+    /// Largest change of the mesh function per cell (`mesh_delta_coeff`).
+    pub delta_coeff: f64,
+    /// Largest cell mass as a fraction of the star (`max_dq`).
+    pub max_dq: f64,
+    /// Largest ratio of neighbouring targets (`mesh_max_allowed_ratio`).
+    pub max_ratio: f64,
+    /// Split a cell whose mass exceeds this multiple of its target.
+    pub split_above: f64,
+    /// Most cells one cell is split into per remesh (`max_num_subcells`,
+    /// MESA default 2: a cell at most halves per step, so a composition
+    /// step the mesh cannot resolve refines one level per step and not at
+    /// once, `mesh_plan.f90:round_off_xq`).
+    pub max_subcells: usize,
+    /// Lab probe: splits allowed.
+    pub allow_split: bool,
+    /// Lab probe: merges allowed.
+    pub allow_merge: bool,
+    /// Split cells take the parent's density and temperature (default,
+    /// lab choice, `#2222`); the group energy solve then sets `ln T`.
+    /// This differs from MESA, whose `mesh_adjust.f90:do_lnR_and_lnd`
+    /// interpolates the enclosed volume in mass with a monotone cubic
+    /// (`interp_pm`), so a child next to a composition step takes up part
+    /// of the neighbour's density, and whose `do1_lnT` then solves `T` for
+    /// the averaged energy. The reason: interpolating `ln rho` and `ln T`
+    /// between neighbouring centres (the switch off) blends the H-poor
+    /// density into an H-rich child at the step, lowers its opacity, makes
+    /// the face at the step radiative at the start of the next step, and
+    /// pinned a growing convective core's edge in a 1.5 Msun main-sequence
+    /// run.
+    pub split_parent_state: bool,
+    /// Merge two cells that are both below this multiple of their targets.
+    pub merge_below: f64,
+    /// Largest difference of any mass fraction between cells that merge.
+    pub max_dx_merge: f64,
+    /// Outer cells left alone (the wind layer and the photosphere).
+    pub protect_outer: usize,
+    /// Inner cells left alone.
+    pub protect_inner: usize,
+    /// Weight of `log10 P` (`P_function_weight`).
+    pub p_weight: f64,
+    /// Weight of `log10 T` (`T_function1_weight`).
+    pub t_weight: f64,
+    /// Weight of `log10(X(he4) + he4_param)` (`xa_function_weight(1)`).
+    pub he4_weight: f64,
+    /// `xa_function_param(1)`.
+    pub he4_param: f64,
+    /// Smallest target from the composition function, as a fraction of
+    /// the star. **Lab choice, not MESA's**: MESA floors it at
+    /// `min_dq_for_xa_convective = 1e-6` in convective cells and
+    /// `min_dq_for_xa = 1e-14` elsewhere (`mesh_plan.f90:644`); this mesh
+    /// does not know which cells are convective and applies one floor
+    /// everywhere. Without a floor, a composition step two cells wide
+    /// halves its neighbours every step without end.
+    pub min_dq_for_xa: f64,
+    /// Relative tolerance of the energy-conserving temperature solve.
+    pub energy_tol: f64,
+    /// `mesh_dlog_eps_min_for_extra`: burning below `10^this` erg g^-1 s^-1
+    /// does not refine.
+    pub eps_min_log10: f64,
+    /// `mesh_dlog_eps_dlogP_full_off`.
+    pub burn_full_off: f64,
+    /// `mesh_dlog_eps_dlogP_full_on`.
+    pub burn_full_on: f64,
+    /// `mesh_dlog_pp_dlogP_extra` and `mesh_dlog_cno_dlogP_extra`.
+    pub burn_extra: f64,
+}
+
+impl Default for MeshControls {
+    fn default() -> Self {
+        Self {
+            delta_coeff: 1.0,
+            max_dq: 1e-2,
+            max_ratio: 2.5,
+            split_above: 1.5,
+            max_subcells: 2,
+            allow_split: true,
+            allow_merge: true,
+            split_parent_state: true,
+            merge_below: 0.5,
+            max_dx_merge: 0.01,
+            protect_outer: 20,
+            protect_inner: 2,
+            p_weight: 40.0,
+            t_weight: 110.0,
+            he4_weight: 30.0,
+            he4_param: 1e-2,
+            min_dq_for_xa: 1e-6,
+            energy_tol: 1e-13,
+            eps_min_log10: -2.0,
+            burn_full_off: 1.0,
+            burn_full_on: 4.0,
+            burn_extra: 0.25,
+        }
+    }
+}
+
+/// What happens to old cells in a remesh, surface first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CellOp {
+    /// Old cell `k` copied unchanged.
+    Keep(usize),
+    /// Old cell `k` split into `n` equal cells.
+    Split(usize, usize),
+    /// Old cells `k..k + n` merged into one.
+    Merge(usize, usize),
+}
+
+/// Counts of the last plan, for diagnostics.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RemeshStats {
+    /// Remeshes made.
+    pub remeshes: u64,
+    /// Cells split, in total.
+    pub splits: u64,
+    /// Merges made, in total.
+    pub merges: u64,
+}
+
+/// The star's mesh: remeshing by MESA's mesh functions, and winds through
+/// [`WindMesh`].
+#[derive(Debug, Clone)]
+#[allow(clippy::struct_excessive_bools)] // lab probe switches
+pub struct StarMesh {
+    /// Mass change (winds).
+    pub wind: WindMesh,
+    /// Controls.
+    pub controls: MeshControls,
+    /// Remeshing on (`false`: a fixed mesh, exactly [`WindMesh`]).
+    pub enabled: bool,
+    eos: Option<Arc<OracleEos>>,
+    net: Arc<CompiledNetwork>,
+    net_out: NetOut,
+    hints: WarmStart,
+    ops: Vec<CellOp>,
+    old_dm: Vec<f64>,
+    old_e: Vec<f64>,
+    old_state: Option<State>,
+    /// Totals since the start.
+    pub stats: RemeshStats,
+    /// Count of remeshes, shared with the components that keep per-cell
+    /// memory between steps ([`crate::compose::Composer::mesh_generation`]).
+    pub generation: Arc<AtomicU64>,
+    /// Which faces mixed in the last step, shared by the mixing (lab).
+    pub mixed_faces: Option<Arc<Mutex<Vec<bool>>>>,
+    /// MESA's merge rules and composition floor (lab probe): no merge where
+    /// the added cell holds a mixing boundary, where the dominant species
+    /// changes or where `max |dX| > 0.1` (`mesh_plan.f90:790-797`), and
+    /// the floor `min_dq_for_xa` only in cells whose outer face mixes,
+    /// `1e-14` elsewhere (`mesh_plan.f90:644-649`). Needs `mixed_faces`.
+    pub mesa_merge_rules: bool,
+    /// Remesh at the first plan only, then keep that mesh (lab: fixed
+    /// meshes that are not nested in each other).
+    pub once: bool,
+    /// With `mesa_merge_rules`, also MESA's convective-only floor.
+    pub mesa_floor: bool,
+}
+
+impl StarMesh {
+    /// A remeshing mesh with its own EOS (a new side table for the same
+    /// species as `eos`), built only when `enabled`.
+    #[must_use]
+    pub fn new(
+        wind: WindMesh,
+        eos: &OracleEos,
+        net: Arc<CompiledNetwork>,
+        enabled: bool,
+    ) -> Self {
+        Self {
+            wind,
+            controls: MeshControls::default(),
+            enabled,
+            eos: enabled
+                .then(|| Arc::new(OracleEos::new(eos.chem_id().to_vec()))),
+            net,
+            net_out: NetOut::default(),
+            hints: WarmStart::default(),
+            ops: Vec::new(),
+            old_dm: Vec::new(),
+            old_e: Vec::new(),
+            old_state: None,
+            stats: RemeshStats::default(),
+            generation: Arc::new(AtomicU64::new(0)),
+            mixed_faces: None,
+            mesa_merge_rules: false,
+            once: false,
+            mesa_floor: true,
+        }
+    }
+
+    fn eos_batch(
+        &self,
+        key: BatchKey,
+        b: &ThermoBatch,
+    ) -> Result<EosOut, EngineError> {
+        let eos = self
+            .eos
+            .as_deref()
+            .ok_or_else(|| err("remeshing is off".into()))?;
+        let mut out = EosOut::default();
+        let mut w = CostCounters::default();
+        Provider::<Exact>::eval_batch(eos, key, b, &mut out, &mut (), &mut w)
+            .map_err(|e| err(format!("EOS: {e}")))?;
+        Ok(out)
+    }
+
+    /// Largest change of the mesh functions per cell, before
+    /// `delta_coeff`: one, reduced towards `burn_extra` where the burning
+    /// rate is steep in pressure, then smoothed three times, as
+    /// `adjust_mesh_support.f90:86-216` (`set_delta_gval_max`) does with
+    /// the pp and CNO categories. Here the total `eps_nuc` stands for the
+    /// cell's dominant category (an approximation, listed in
+    /// [`crate::MISSING`]).
+    fn delta_max(&self, ln_p: &[f64], eps: &[f64]) -> Vec<f64> {
+        let c = &self.controls;
+        let nz = ln_p.len();
+        let ln10 = core::f64::consts::LN_10;
+        let mut d = vec![1.0_f64; nz];
+        let eps_min = Exact::pow(10.0, c.eps_min_log10);
+        if eps.iter().copied().fold(0.0, f64::max) >= eps_min {
+            for k in 1..nz {
+                let (e, em1) = (eps[k], eps[k - 1]);
+                if e < eps_min || em1 < eps_min {
+                    continue;
+                }
+                let dlogp = (ln_p[k] - ln_p[k - 1]) / ln10;
+                if dlogp.abs() < 1e-50 {
+                    continue;
+                }
+                let ratio = (Exact::log10(e / em1)).abs() / dlogp;
+                if ratio <= c.burn_full_off {
+                    continue;
+                }
+                let extra = if ratio >= c.burn_full_on {
+                    c.burn_extra
+                } else {
+                    1.0 - (1.0 - c.burn_extra) * (ratio - c.burn_full_off)
+                        / (c.burn_full_on - c.burn_full_off)
+                };
+                d[k] = d[k].min(extra);
+            }
+        }
+        if nz >= 3 {
+            let smooth = |src: &[f64], dst: &mut [f64]| {
+                dst[0] = (2.0 * src[0] + src[1]) / 3.0;
+                for k in 1..nz - 1 {
+                    dst[k] = (src[k - 1] + src[k] + src[k + 1]) / 3.0;
+                }
+                dst[nz - 1] = (2.0 * src[nz - 1] + src[nz - 2]) / 3.0;
+            };
+            let mut src = d.clone();
+            smooth(&src, &mut d);
+            smooth(&d, &mut src);
+            smooth(&src, &mut d);
+        }
+        d
+    }
+
+    /// Target cell masses (g) of `state` from its pressure `ln_p` and
+    /// burning rate `eps` (erg g^-1 s^-1). Each mesh function is limited
+    /// separately, as MESA picks each cell as the smallest over the
+    /// functions (`mesh_plan.f90:pick_next_dq`).
+    fn targets(&self, state: &State, ln_p: &[f64], eps: &[f64]) -> Vec<f64> {
+        let mixed = self.mixed(state.n_zones());
+        let c = &self.controls;
+        let nz = state.n_zones();
+        let ln10 = core::f64::consts::LN_10;
+        let he4 = crate::species::HE4;
+        let funcs: [Vec<f64>; 3] = [
+            (0..nz).map(|k| c.p_weight * ln_p[k] / ln10).collect(),
+            (0..nz).map(|k| c.t_weight * state.ln_t[k] / ln10).collect(),
+            (0..nz)
+                .map(|k| {
+                    c.he4_weight
+                        * Exact::log10(state.x.get(he4, k) + c.he4_param)
+                })
+                .collect(),
+        ];
+        let delta = self.delta_max(ln_p, eps);
+        let mf = face_masses(&state.dm);
+        let mass = mf[0];
+        let mc: Vec<f64> = (0..nz).map(|k| mf[k] - 0.5 * state.dm[k]).collect();
+        let cap = c.max_dq * mass;
+        let mut t: Vec<f64> = (0..nz)
+            .map(|k| {
+                let (a, b) = (k.saturating_sub(1), (k + 1).min(nz - 1));
+                let dk = c.delta_coeff * delta[k];
+                let mut tk = cap;
+                for (i, g) in funcs.iter().enumerate() {
+                    let slope = ((g[a] - g[b]) / (mc[a] - mc[b])).abs();
+                    if slope > 0.0 {
+                        let mut ti = dk / slope;
+                        if i == 2 {
+                            let floor = match &mixed {
+                                Some(f)
+                                    if self.mesa_merge_rules
+                                        && self.mesa_floor =>
+                                {
+                                    if f[k] {
+                                        c.min_dq_for_xa
+                                    } else {
+                                        1e-14
+                                    }
+                                }
+                                _ => c.min_dq_for_xa,
+                            };
+                            ti = ti.max(floor * mass);
+                        }
+                        tk = tk.min(ti);
+                    }
+                }
+                tk
+            })
+            .collect();
+        for k in 1..nz {
+            t[k] = t[k].min(c.max_ratio * t[k - 1]);
+        }
+        for k in (0..nz - 1).rev() {
+            t[k] = t[k].min(c.max_ratio * t[k + 1]);
+        }
+        t
+    }
+
+    /// The last step's mixed faces when they belong to the current mesh
+    /// (`nz + 1` entries).
+    fn mixed(&self, nz: usize) -> Option<Vec<bool>> {
+        let f = self.mixed_faces.as_ref()?.lock().ok()?.clone();
+        (f.len() == nz + 1).then_some(f)
+    }
+
+    fn plan_ops(&self, state: &State, t: &[f64]) -> Vec<CellOp> {
+        let c = &self.controls;
+        let nz = state.n_zones();
+        let ns = state.x.n_species();
+        let free = |k: usize| k >= c.protect_outer && k + c.protect_inner < nz;
+        let mixed = self.mixed(nz).filter(|_| self.mesa_merge_rules);
+        let dominant = |k: usize| {
+            (0..ns)
+                .max_by(|&a, &b| {
+                    state.x.get(a, k).total_cmp(&state.x.get(b, k))
+                })
+                .unwrap_or(0)
+        };
+        let may_merge = |k: usize, j: usize| match &mixed {
+            Some(f) => {
+                f[j] == f[j + 1]
+                    && dominant(k) == dominant(j)
+                    && (0..ns).all(|s| {
+                        (state.x.get(s, k) - state.x.get(s, j)).abs() <= 0.1
+                    })
+            }
+            None => (0..ns).all(|s| {
+                (state.x.get(s, k) - state.x.get(s, j)).abs() <= c.max_dx_merge
+            }),
+        };
+        let mut ops = Vec::with_capacity(nz);
+        let mut k = 0;
+        while k < nz {
+            if !free(k) {
+                ops.push(CellOp::Keep(k));
+                k += 1;
+                continue;
+            }
+            if c.allow_split && state.dm[k] > c.split_above * t[k] {
+                #[allow(
+                    clippy::cast_possible_truncation,
+                    clippy::cast_sign_loss
+                )]
+                let n = (state.dm[k] / t[k]).ceil() as usize;
+                ops.push(CellOp::Split(k, n.clamp(2, c.max_subcells)));
+                k += 1;
+                continue;
+            }
+            let j = k + 1;
+            if j < nz
+                && c.allow_merge
+                && free(j)
+                && state.dm[k] < c.merge_below * t[k]
+                && state.dm[j] < c.merge_below * t[j]
+                && state.dm[k] + state.dm[j] <= t[k].min(t[j])
+                && may_merge(k, j)
+            {
+                ops.push(CellOp::Merge(k, 2));
+                k += 2;
+                continue;
+            }
+            ops.push(CellOp::Keep(k));
+            k += 1;
+        }
+        ops
+    }
+}
+
+/// Network warm starts of the plan's evaluation; a clone starts cold.
+#[derive(Debug, Default)]
+struct WarmStart(Vec<NetHints>);
+
+impl Clone for WarmStart {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
+/// Groups of new cells whose temperatures the energy solve sets:
+/// `(first new cell, count, internal energy of the old cells in erg)`.
+type Groups = Vec<(usize, usize, f64)>;
+
+fn err(message: String) -> EngineError {
+    EngineError::Component {
+        component: NAME,
+        message,
+    }
+}
+
+/// Gravitational energy `-sum G m dm / r` (erg), with `m` and `r` at the
+/// cell's mass midpoint (`r^3` linear in mass across the cell).
+fn grav_energy(state: &State) -> f64 {
+    let nz = state.n_zones();
+    let mf = face_masses(&state.dm);
+    let mut e = 0.0;
+    for k in 0..nz {
+        let r_out = Exact::exp(state.ln_r[k]);
+        let r_in = if k + 1 < nz {
+            Exact::exp(state.ln_r[k + 1])
+        } else {
+            state.inner.r
+        };
+        let r3 = 0.5 * (r_out * r_out * r_out + r_in * r_in * r_in);
+        let r = Exact::pow(r3, 1.0 / 3.0);
+        e -= G * (mf[k] - 0.5 * state.dm[k]) * state.dm[k] / r;
+    }
+    e
+}
+
+impl Component for StarMesh {
+    fn name(&self) -> &'static str {
+        NAME
+    }
+}
+
+impl<P: MathPolicy> RowContributor<P> for StarMesh {
+    type Scratch = ();
+}
+
+impl StarMesh {
+    /// [`Mesh::plan`] without the timing.
+    fn plan_inner(
+        &mut self,
+        state: &State,
+    ) -> Result<Option<MeshPlan>, EngineError> {
+        if !self.enabled {
+            return Ok(None);
+        }
+        let mut b = ThermoBatch::default();
+        fill_thermo_batch(state, &mut b);
+        let eos =
+            self.eos_batch(BatchKey::new(state.model_number, PLAN_CHUNK), &b)?;
+        let mut w = CostCounters::default();
+        spyres_next_micro::chunked::eval_chunked::<Exact, CompiledNetwork>(
+            &self.net,
+            BatchKey::new(state.model_number, PLAN_CHUNK),
+            &b,
+            &mut self.net_out,
+            &mut self.hints.0,
+            &mut w,
+            spyres_next_micro::chunked::DEFAULT_CHUNK,
+        )
+        .map_err(|e| err(format!("network: {e}")))?;
+        let t = self.targets(state, &eos.ln_p.val, &self.net_out.eps_nuc.val);
+        let ops = self.plan_ops(state, &t);
+        if ops.iter().all(|o| matches!(o, CellOp::Keep(_))) {
+            return Ok(None);
+        }
+        let mut dm = Vec::with_capacity(ops.len() + 8);
+        for op in &ops {
+            match *op {
+                CellOp::Keep(k) => dm.push(state.dm[k]),
+                CellOp::Split(k, n) => {
+                    #[allow(clippy::cast_precision_loss)]
+                    let d = state.dm[k] / n as f64;
+                    dm.extend(std::iter::repeat_n(d, n));
+                }
+                CellOp::Merge(k, n) => {
+                    dm.push(state.dm[k..k + n].iter().sum());
+                }
+            }
+        }
+        self.ops = ops;
+        self.old_dm.clone_from(&state.dm);
+        self.old_e.clone_from(&eos.e.val);
+        Ok(Some(MeshPlan { dm }))
+    }
+}
+
+impl<P: MathPolicy> Mesh<P> for StarMesh {
+    fn plan(
+        &mut self,
+        state: &State,
+        _budget: &ErrorBudget,
+    ) -> Result<Option<MeshPlan>, EngineError> {
+        self.ops.clear();
+        let debug = std::env::var("STAR_REMESH_DEBUG").is_ok();
+        let t0 = std::time::Instant::now();
+        let out = self.plan_inner(state);
+        if debug && self.enabled {
+            eprintln!(
+                "remesh-plan: model {} {:.3} ms",
+                state.model_number,
+                t0.elapsed().as_secs_f64() * 1e3
+            );
+        }
+        out
+    }
+
+    fn remap(
+        &mut self,
+        plan: &MeshPlan,
+        from: &State,
+        to: &mut State,
+        _work: &mut CostCounters,
+    ) -> Result<EstimatorTerm, EngineError> {
+        if self.old_dm != from.dm || self.ops.is_empty() {
+            return Err(err("remap without a matching plan".into()));
+        }
+        let (mut out, groups) = self.reconstruct(from, plan.dm.len())?;
+        self.solve_energy(&mut out, &groups)?;
+        let (eg0, eg1) = (grav_energy(from), grav_energy(&out));
+        let value = ((eg1 - eg0) / eg0).abs();
+        if std::env::var("STAR_REMESH_DEBUG").is_ok() {
+            let mut fresh = vec![false; out.n_zones()];
+            for &(f, n, _) in &groups {
+                fresh[f..f + n].iter_mut().for_each(|v| *v = true);
+            }
+            let (new_max, _) = self.hydro_residual(&out, &fresh)?;
+            let (_, old_med) =
+                self.hydro_residual(from, &vec![false; from.n_zones()])?;
+            eprintln!(
+                "remesh: model {} {} -> {} cells dE_grav {:.3e} erg = {:.3e} L dt hydro new-cell max {:.3e} old median {:.3e}",
+                from.model_number,
+                from.n_zones(),
+                out.n_zones(),
+                eg1 - eg0,
+                (eg1 - eg0) / (from.lum[0] * from.dt),
+                new_max,
+                old_med
+            );
+        }
+        *to = out;
+        self.old_state = Some(from.clone());
+        self.generation.fetch_add(1, Ordering::AcqRel);
+        if self.once {
+            self.enabled = false;
+        }
+        self.stats.remeshes += 1;
+        for op in &self.ops {
+            match op {
+                CellOp::Split(..) => self.stats.splits += 1,
+                CellOp::Merge(..) => self.stats.merges += 1,
+                CellOp::Keep(_) => {}
+            }
+        }
+        Ok(EstimatorTerm {
+            source: ErrorSource::Remap,
+            value,
+        })
+    }
+
+    fn estimate(&self) -> EstimatorTerm {
+        EstimatorTerm::zero(ErrorSource::Mesh)
+    }
+
+    fn change_mass(
+        &mut self,
+        state: &mut State,
+        dm: f64,
+        rate: &MassRate,
+        work: &mut CostCounters,
+    ) -> Result<EstimatorTerm, EngineError> {
+        <WindMesh as Mesh<P>>::change_mass(
+            &mut self.wind,
+            state,
+            dm,
+            rate,
+            work,
+        )
+    }
+
+    fn take_mass_map(&mut self) -> Option<MassMap> {
+        <WindMesh as Mesh<P>>::take_mass_map(&mut self.wind)
+    }
+
+    /// The carried vector (a past Newton solution) on the new mesh by the
+    /// same reconstruction as the state, without the energy solve.
+    fn remap_vector(
+        &self,
+        plan: &MeshPlan,
+        layout: &Layout,
+        from: &[f64],
+    ) -> Option<Vec<f64>> {
+        let mut old = self.old_state.clone()?;
+        layout.scatter(from, &mut old).ok()?;
+        let (new, _) = self.reconstruct(&old, plan.dm.len()).ok()?;
+        let mut out = vec![0.0; plan.dm.len() * layout.block_size()];
+        layout.gather(&new, &mut out).ok()?;
+        Some(out)
+    }
+}
+
+impl StarMesh {
+    /// The state on the new mesh before the energy solve, and the groups
+    /// of new cells whose temperatures the solve sets. Kept cells are
+    /// copied bit for bit.
+    #[allow(clippy::too_many_lines)]
+    fn reconstruct(
+        &self,
+        from: &State,
+        nn: usize,
+    ) -> Result<(State, Groups), EngineError> {
+        if from.vel.is_some() || from.j_rot.is_some() || !from.fields.is_empty()
+        {
+            return Err(err(
+                "velocities, rotation and fields are not remapped".into(),
+            ));
+        }
+        let nz = from.n_zones();
+        if self.old_e.len() != nz {
+            return Err(err("reconstruction without a matching plan".into()));
+        }
+        let ns = from.x.n_species();
+        let mf = face_masses(&from.dm);
+        let mc: Vec<f64> = (0..nz).map(|k| mf[k] - 0.5 * from.dm[k]).collect();
+        let centre = |v: &[f64], m: f64| -> f64 {
+            if m >= mc[0] {
+                return v[0];
+            }
+            if m <= mc[nz - 1] {
+                return v[nz - 1];
+            }
+            let k = mc.partition_point(|&x| x > m);
+            let f = (m - mc[k]) / (mc[k - 1] - mc[k]);
+            v[k] + f * (v[k - 1] - v[k])
+        };
+        let cube = |r: f64| r * r * r;
+        let mut out = State {
+            dm: Vec::with_capacity(nn),
+            ln_rho: Vec::with_capacity(nn),
+            ln_t: Vec::with_capacity(nn),
+            ln_r: Vec::with_capacity(nn),
+            lum: Vec::with_capacity(nn),
+            vel: None,
+            j_rot: None,
+            x: SpeciesMajor::zeros(ns, nn),
+            age: from.age,
+            dt: from.dt,
+            model_number: from.model_number,
+            inner: from.inner,
+            fields: Vec::new(),
+        };
+        let mut groups: Groups = Vec::new();
+        for op in &self.ops {
+            let first = out.dm.len();
+            match *op {
+                CellOp::Keep(k) => {
+                    out.dm.push(from.dm[k]);
+                    out.ln_rho.push(from.ln_rho[k]);
+                    out.ln_t.push(from.ln_t[k]);
+                    out.ln_r.push(from.ln_r[k]);
+                    out.lum.push(from.lum[k]);
+                    for s in 0..ns {
+                        out.x.set(s, first, from.x.get(s, k));
+                    }
+                }
+                CellOp::Split(k, n) => {
+                    let (r_out, l_out) =
+                        (Exact::exp(from.ln_r[k]), from.lum[k]);
+                    let (r_in, l_in) = if k + 1 < nz {
+                        (Exact::exp(from.ln_r[k + 1]), from.lum[k + 1])
+                    } else {
+                        (from.inner.r, from.inner.l)
+                    };
+                    #[allow(clippy::cast_precision_loss)]
+                    let sub = from.dm[k] / n as f64;
+                    for j in 0..n {
+                        #[allow(clippy::cast_precision_loss)]
+                        let f = j as f64 / n as f64;
+                        let r3 = cube(r_out) + f * (cube(r_in) - cube(r_out));
+                        #[allow(clippy::cast_precision_loss)]
+                        let m = mf[k] - (j as f64 + 0.5) * sub;
+                        out.dm.push(sub);
+                        out.ln_r.push(if j == 0 {
+                            from.ln_r[k]
+                        } else {
+                            Exact::ln(r3) / 3.0
+                        });
+                        out.lum.push(l_out + f * (l_in - l_out));
+                        if self.controls.split_parent_state {
+                            out.ln_rho.push(from.ln_rho[k]);
+                            out.ln_t.push(from.ln_t[k]);
+                        } else {
+                            out.ln_rho.push(centre(&from.ln_rho, m));
+                            out.ln_t.push(centre(&from.ln_t, m));
+                        }
+                        for s in 0..ns {
+                            out.x.set(s, first + j, from.x.get(s, k));
+                        }
+                    }
+                    groups.push((first, n, from.dm[k] * self.old_e[k]));
+                }
+                CellOp::Merge(k, n) => {
+                    let cells = k..k + n;
+                    let dm: f64 = from.dm[cells.clone()].iter().sum();
+                    let vol: f64 = cells
+                        .clone()
+                        .map(|i| from.dm[i] / Exact::exp(from.ln_rho[i]))
+                        .sum();
+                    let ln_t: f64 = cells
+                        .clone()
+                        .map(|i| from.dm[i] * from.ln_t[i])
+                        .sum::<f64>()
+                        / dm;
+                    let e: f64 =
+                        cells.clone().map(|i| from.dm[i] * self.old_e[i]).sum();
+                    out.dm.push(dm);
+                    out.ln_rho.push(Exact::ln(dm / vol));
+                    out.ln_t.push(ln_t);
+                    out.ln_r.push(from.ln_r[k]);
+                    out.lum.push(from.lum[k]);
+                    for s in 0..ns {
+                        let v: f64 = cells
+                            .clone()
+                            .map(|i| from.dm[i] * from.x.get(s, i))
+                            .sum::<f64>()
+                            / dm;
+                        out.x.set(s, first, v);
+                    }
+                    groups.push((first, 1, e));
+                }
+            }
+        }
+        if out.dm.len() != nn {
+            return Err(err("plan and operations disagree".into()));
+        }
+        Ok((out, groups))
+    }
+
+    /// Lab (`#2222`), for the shifted-face test: `from` remapped onto
+    /// cells of masses `new_dm` (surface first, same
+    /// total): composition mass-weighted over the overlapped material,
+    /// density from the overlapped volume, `r^3` and `L` linear in mass
+    /// within each old cell, and `ln T` solved per new cell so that its
+    /// internal energy equals that of the material it holds. Cells whose
+    /// faces coincide with old faces are copied bit for bit.
+    ///
+    /// # Errors
+    /// On an EOS failure, a total mass mismatch, or no convergence.
+    #[allow(clippy::too_many_lines)]
+    pub fn remap_to_masses(
+        &mut self,
+        from: &State,
+        new_dm: &[f64],
+    ) -> Result<State, EngineError> {
+        let nz = from.n_zones();
+        let ns = from.x.n_species();
+        let nn = new_dm.len();
+        let total: f64 = from.dm.iter().sum();
+        let total_new: f64 = new_dm.iter().sum();
+        if ((total - total_new) / total).abs() > 1e-14 {
+            return Err(err("new cell masses do not add up".into()));
+        }
+        // Old specific energies.
+        let mut b = ThermoBatch::default();
+        fill_thermo_batch(from, &mut b);
+        let e_old = self
+            .eos_batch(BatchKey::new(from.model_number, PLAN_CHUNK + 100), &b)?
+            .e
+            .val;
+        // Old faces measured from the surface (outer face of cell k).
+        let mut fo = vec![0.0; nz + 1];
+        for k in 0..nz {
+            fo[k + 1] = fo[k] + from.dm[k];
+        }
+        let r_at = |k: usize, q: f64| -> f64 {
+            // r^3 linear in mass across old cell k, q in [0, 1] from its
+            // outer face.
+            let ro = Exact::exp(from.ln_r[k]);
+            let ri = if k + 1 < nz {
+                Exact::exp(from.ln_r[k + 1])
+            } else {
+                from.inner.r
+            };
+            let (a, c) = (ro * ro * ro, ri * ri * ri);
+            a + q * (c - a)
+        };
+        let l_at = |k: usize, q: f64| -> f64 {
+            let li = if k + 1 < nz {
+                from.lum[k + 1]
+            } else {
+                from.inner.l
+            };
+            from.lum[k] + q * (li - from.lum[k])
+        };
+        let mut out = from.clone();
+        out.dm = new_dm.to_vec();
+        out.ln_rho = vec![0.0; nn];
+        out.ln_t = vec![0.0; nn];
+        out.ln_r = vec![0.0; nn];
+        out.lum = vec![0.0; nn];
+        out.x = SpeciesMajor::zeros(ns, nn);
+        let mut groups: Groups = Vec::new();
+        let (mut top, mut j) = (0.0, 0usize);
+        for k in 0..nn {
+            let mut bot = if k + 1 == nn { fo[nz] } else { top + new_dm[k] };
+            // A new face within round-off of an old face is that face, so
+            // unmoved cells below moved ones are still copied bit for bit.
+            let near = fo.partition_point(|&x| x < bot).min(nz);
+            for c in [near.saturating_sub(1), near] {
+                if (fo[c] - bot).abs() <= 1e-12 * new_dm[k] {
+                    bot = fo[c];
+                }
+            }
+            while j + 1 < nz && fo[j + 1] <= top {
+                j += 1;
+            }
+            // Outer face of the new cell.
+            #[allow(clippy::float_cmp)]
+            if fo[j] == top {
+                out.ln_r[k] = from.ln_r[j];
+                out.lum[k] = from.lum[j];
+            } else {
+                let q = (top - fo[j]) / from.dm[j];
+                out.ln_r[k] = Exact::ln(r_at(j, q)) / 3.0;
+                out.lum[k] = l_at(j, q);
+            }
+            // Overlaps.
+            let (mut vol, mut e, mut lt) = (0.0, 0.0, 0.0);
+            let mut xs = vec![0.0; ns];
+            let mut i = j;
+            let mut exact = None;
+            while i < nz && fo[i] < bot {
+                let lo = fo[i].max(top);
+                let hi = fo[i + 1].min(bot);
+                let w = hi - lo;
+                #[allow(clippy::float_cmp)]
+                if lo == fo[i] && hi == fo[i + 1] && lo == top && hi == bot {
+                    exact = Some(i);
+                }
+                vol += w / Exact::exp(from.ln_rho[i]);
+                e += w * e_old[i];
+                lt += w * from.ln_t[i];
+                for (s, x) in xs.iter_mut().enumerate() {
+                    *x += w * from.x.get(s, i);
+                }
+                i += 1;
+            }
+            if let Some(i) = exact {
+                out.dm[k] = from.dm[i];
+                out.ln_rho[k] = from.ln_rho[i];
+                out.ln_t[k] = from.ln_t[i];
+                for s in 0..ns {
+                    out.x.set(s, k, from.x.get(s, i));
+                }
+            } else {
+                let m = bot - top;
+                out.ln_rho[k] = Exact::ln(m / vol);
+                out.ln_t[k] = lt / m;
+                for (s, x) in xs.iter().enumerate() {
+                    out.x.set(s, k, x / m);
+                }
+                groups.push((k, 1, e));
+            }
+            top = bot;
+        }
+        self.solve_energy(&mut out, &groups)?;
+        Ok(out)
+    }
+
+    /// Shifts `ln T` of each group's cells by a common amount so that the
+    /// group's internal energy equals its target.
+    /// Lab diagnostic (`#2222`): the relative hydrostatic residual
+    /// `(P_k - P_{k-1}) 4 pi r_k^4 / (G m_k dm_bar_k) - 1` at interior
+    /// faces; returns its largest magnitude over faces touching a flagged
+    /// cell and its median magnitude over all interior faces.
+    fn hydro_residual(
+        &self,
+        s: &State,
+        flagged: &[bool],
+    ) -> Result<(f64, f64), EngineError> {
+        let mut b = ThermoBatch::default();
+        fill_thermo_batch(s, &mut b);
+        let lnp = self
+            .eos_batch(BatchKey::new(s.model_number, PLAN_CHUNK + 500), &b)?
+            .ln_p
+            .val;
+        let m = face_masses(&s.dm);
+        let nz = s.n_zones();
+        let mut all = Vec::with_capacity(nz);
+        let mut worst = 0.0_f64;
+        for k in 1..nz {
+            let r = Exact::exp(s.ln_r[k]);
+            let dm_bar = 0.5 * (s.dm[k - 1] + s.dm[k]);
+            let want = G * m[k] * dm_bar
+                / (4.0 * std::f64::consts::PI * r * r * r * r);
+            let res = ((Exact::exp(lnp[k]) - Exact::exp(lnp[k - 1])) / want
+                - 1.0)
+                .abs();
+            all.push(res);
+            if flagged[k - 1] || flagged[k] {
+                worst = worst.max(res);
+            }
+        }
+        all.sort_by(f64::total_cmp);
+        Ok((worst, all.get(all.len() / 2).copied().unwrap_or(f64::NAN)))
+    }
+
+    fn solve_energy(
+        &self,
+        out: &mut State,
+        groups: &[(usize, usize, f64)],
+    ) -> Result<(), EngineError> {
+        if groups.is_empty() {
+            return Ok(());
+        }
+        let cells: Vec<usize> =
+            groups.iter().flat_map(|&(f, n, _)| f..f + n).collect();
+        let ns = out.x.n_species();
+        let mut b = ThermoBatch {
+            first_zone: 0,
+            ln_rho: cells.iter().map(|&k| out.ln_rho[k]).collect(),
+            ln_t: cells.iter().map(|&k| out.ln_t[k]).collect(),
+            abar: Vec::with_capacity(cells.len()),
+            zbar: Vec::with_capacity(cells.len()),
+            x: SpeciesMajor::zeros(ns, cells.len()),
+        };
+        for (j, &k) in cells.iter().enumerate() {
+            for s in 0..ns {
+                b.x.set(s, j, out.x.get(s, k));
+            }
+            let (a, z) = abar_zbar(&out.x, k);
+            b.abar.push(a);
+            b.zbar.push(z);
+        }
+        let mut done = vec![false; groups.len()];
+        for iter in 0..30_u32 {
+            let eos = self.eos_batch(
+                BatchKey::new(out.model_number, PLAN_CHUNK + 1 + iter),
+                &b,
+            )?;
+            let mut j = 0;
+            let mut all = true;
+            for (g, &(first, n, target)) in groups.iter().enumerate() {
+                let (mut e, mut de) = (0.0, 0.0);
+                for i in 0..n {
+                    e += out.dm[first + i] * eos.e.val[j + i];
+                    de += out.dm[first + i] * eos.e.d_ln_t[j + i];
+                }
+                let r = e - target;
+                if r.abs() <= self.controls.energy_tol * target.abs() {
+                    done[g] = true;
+                } else {
+                    done[g] = false;
+                    all = false;
+                    if de.is_nan() || de <= 0.0 {
+                        return Err(err(format!(
+                            "energy solve: de/dlnT = {de:e} at cell {first}"
+                        )));
+                    }
+                    let shift = -r / de;
+                    for i in 0..n {
+                        b.ln_t[j + i] += shift;
+                    }
+                }
+                j += n;
+            }
+            if all {
+                for (j, &k) in cells.iter().enumerate() {
+                    out.ln_t[k] = b.ln_t[j];
+                }
+                return Ok(());
+            }
+        }
+        let left = done.iter().filter(|d| !**d).count();
+        Err(err(format!(
+            "energy solve did not converge in {left} groups"
+        )))
+    }
+}

@@ -41,6 +41,7 @@ pub mod network;
 pub mod physics;
 pub mod recipe;
 pub mod refine;
+pub mod remesh;
 pub mod run;
 pub mod snap;
 pub mod species;
@@ -53,7 +54,7 @@ pub use recipe::{StarConfig, StarRecipe};
 /// What this recipe leaves out or simplifies, written into every run's
 /// output.
 pub const MISSING: &[&str] = &[
-    "mesh: no remeshing (starting mesh kept; MESA remeshes every step)",
+    "mesh: no remeshing unless StarConfig::remesh (MESA remeshes every step); the remesher uses MESA's mesh functions without the burning-gradient reduction of delta, the smoothing of delta, the convective-boundary merge block (a composition-difference block instead) or the centre and surface cell limits",
     "winds: Reimers when enabled (reimers_eta > 0), lost from a thick outer layer of fixed composition by rescaling its cells (wind_mesh), no mass-change term in eps_grav",
     "composition: burn and mixing coupled implicitly, then the structure (Lie split); MESA couples all in one Newton",
     "burn: backward Euler at rho, T extrapolated linearly from the previous step (start-of-step on the first); eps_nuc in the structure solve at the iterate",

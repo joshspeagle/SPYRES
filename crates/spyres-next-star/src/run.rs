@@ -6,6 +6,7 @@
 use spyres_next_micro::timers;
 use std::fmt::Write as _;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -28,7 +29,7 @@ use crate::error::ToyError as StarError;
 use crate::mixing::face_profile;
 use crate::mlt::Convection;
 use crate::physics::{abar_zbar, thermo_batch};
-use crate::recipe::StarConfig;
+use crate::recipe::{StarConfig, StarRecipe};
 use crate::species::{H1, HE4, NAMES};
 
 /// The microphysics of the recipe, for outputs and replay checks.
@@ -92,6 +93,12 @@ impl Micro {
         map: Option<&MassMap>,
         dt: f64,
     ) -> Result<(f64, f64, f64), StarError> {
+        // Not measured (NaN) when a remesh changed the zone count: `prev`
+        // is then on another mesh (`#2222`). [`evolve`] also detects a
+        // remesh that keeps the count, by the remesher's generation.
+        if prev.n_zones() != cur.n_zones() {
+            return Ok(not_measured(cur));
+        }
         let cur_eval = self.evaluate(cur)?;
         let (d_prev, _) = self.evaluate(prev)?;
         self.energy_balance_of(prev, &d_prev, cur, &cur_eval, map, dt)
@@ -152,19 +159,24 @@ impl Micro {
 
     /// [`Micro::energy_balance_of`] with the start state's evaluation taken
     /// from `kept` (a state and its fresh evaluation) when that state is
-    /// exactly `prev`, else evaluated afresh (`#2225`).
+    /// exactly `prev`, else evaluated afresh (`#2225`). Not measured (`NaN`)
+    /// without `prev` (the step began with a remesh) or when the zone
+    /// counts differ: the start state is then on another mesh (`#2222`).
     ///
     /// # Errors
     /// On a provider failure.
     pub fn energy_balance_kept(
         &self,
         kept: Option<&(State, (Derived, NetOut))>,
-        prev: &State,
+        prev: Option<&State>,
         cur: &State,
         cur_eval: &(Derived, NetOut),
         map: Option<&MassMap>,
         dt: f64,
     ) -> Result<(f64, f64, f64), StarError> {
+        let Some(prev) = prev.filter(|p| p.n_zones() == cur.n_zones()) else {
+            return Ok(not_measured(cur));
+        };
         let fresh;
         let d_prev = match kept {
             Some((s, e)) if s == prev => &e.0,
@@ -620,6 +632,37 @@ fn start_rows(
     ))
 }
 
+/// The energy check of a step across a remesh: `prev` is on another mesh,
+/// so neither balance is measured (`NaN`); the surface luminosity as
+/// usual.
+fn not_measured(cur: &State) -> (f64, f64, f64) {
+    (f64::NAN, f64::NAN, cur.lum[0])
+}
+
+/// The engine of [`evolve`].
+type StarEngine = Engine<Exact, StarRecipe, NoExtras>;
+
+/// The star's engine from `start`, and the remesher's count of remeshes
+/// (a step that changed it began on another mesh, `#2222`).
+fn star_engine(
+    cfg: &StarConfig,
+    micro: &Micro,
+    start: State,
+) -> Result<(StarEngine, Arc<AtomicU64>), StarError> {
+    let species =
+        nuclides(&species_of_net(&cfg.net_name).map_err(StarError::Model)?);
+    let comps = cfg.components(
+        micro.eos.clone(),
+        micro.kap.clone(),
+        Arc::clone(&micro.net),
+    );
+    let generation = Arc::clone(&comps.mesh.generation);
+    let mut engine =
+        Engine::new(comps, NoExtras, start, cfg.engine_settings(species)?)?;
+    engine.set_composition_sensitivity(cfg.composition_sensitivity()?)?;
+    Ok((engine, generation))
+}
+
 /// When the engine cannot be built or the outputs fail.
 pub fn evolve<P: MathPolicy>(
     cfg: &StarConfig,
@@ -629,17 +672,8 @@ pub fn evolve<P: MathPolicy>(
     mut on_step: impl FnMut(&HistoryRow, &StepRecord, &State),
 ) -> Result<RunOutput, StarError> {
     let micro = Micro::new(cfg)?;
-    let species =
-        nuclides(&species_of_net(&cfg.net_name).map_err(StarError::Model)?);
     let (mut history, mut kept) = start_rows(&micro, &start, cfg)?;
-    let comps = cfg.components(
-        micro.eos.clone(),
-        micro.kap.clone(),
-        Arc::clone(&micro.net),
-    );
-    let mut engine =
-        Engine::new(comps, NoExtras, start, cfg.engine_settings(species)?)?;
-    engine.set_composition_sensitivity(cfg.composition_sensitivity()?)?;
+    let (mut engine, mesh_generation) = star_engine(cfg, &micro, start)?;
     let mut steps = Vec::new();
     let t_run = Instant::now();
     let stop;
@@ -649,6 +683,7 @@ pub fn evolve<P: MathPolicy>(
         }
         let before = *engine.work();
         let prev = engine.state().clone();
+        let generation = mesh_generation.load(Ordering::Acquire);
         let t0 = Instant::now();
         let tm0 = timers::snapshot();
         let ct0 = timers::counts();
@@ -682,14 +717,17 @@ pub fn evolve<P: MathPolicy>(
         };
         let cur_eval = micro.evaluate(engine.state())?;
         if cfg.energy_check {
-            rec.energy = Some(micro.energy_balance_kept(
-                kept.as_ref(),
-                &prev,
-                engine.state(),
-                &cur_eval,
-                engine.products().mass_map.as_ref(),
-                dt,
-            )?);
+            rec.energy = Some(
+                micro.energy_balance_kept(
+                    kept.as_ref(),
+                    (mesh_generation.load(Ordering::Acquire) == generation)
+                        .then_some(&prev),
+                    engine.state(),
+                    &cur_eval,
+                    engine.products().mass_map.as_ref(),
+                    dt,
+                )?,
+            );
         }
         let row = HistoryRow::of_evaluated(
             engine.state(),

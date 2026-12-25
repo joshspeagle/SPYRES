@@ -192,10 +192,49 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Ok("frozen") => cfg.opacity = spyres_next_micro::KapSource::Frozen,
         Ok(v) => return Err(format!("STAR_KAP={v}: use fast or frozen").into()),
     }
+    let on = |k: &str| std::env::var(k).is_ok_and(|v| v == "1");
+    // `STAR_REMESH=1` (lab): remesh every step ([`StarMesh`]).
+    // `STAR_REMESH=once` (lab): remesh at the first step only.
+    cfg.remesh =
+        std::env::var("STAR_REMESH").is_ok_and(|v| v == "1" || v == "once");
+    cfg.remesh_once = std::env::var("STAR_REMESH").is_ok_and(|v| v == "once");
+    // `STAR_MESH_DELTA=<c>` (lab): the remesher's `mesh_delta_coeff`.
+    if let Some(c) = num("STAR_MESH_DELTA") {
+        cfg.mesh_delta_coeff = c;
+    }
+    // `STAR_MESH_MESA=1`, `STAR_SINGLETONS=1` (lab probes, `#2222`).
+    cfg.mesh_mesa_merge = on("STAR_MESH_MESA")
+        || std::env::var("STAR_MESH_MESA").is_ok_and(|v| v == "merge");
+    cfg.mesh_mesa_merge_only =
+        std::env::var("STAR_MESH_MESA").is_ok_and(|v| v == "merge");
+    cfg.remove_singletons = on("STAR_SINGLETONS");
+    // `STAR_MESH_MIN_XA=<dq>` (lab): the remesher's composition floor.
+    if let Some(c) = num("STAR_MESH_MIN_XA") {
+        cfg.mesh_min_dq_for_xa = c;
+    }
     // `STAR_BUDGET=1` (lab): energy budget per step in steps.tsv.
     cfg.record_budget = std::env::var("STAR_BUDGET").is_ok_and(|v| v == "1");
     // `STAR_CORRECTOR=1` (lab): corrector pass with its splitting estimate.
     cfg.corrector = std::env::var("STAR_CORRECTOR").is_ok_and(|v| v == "1");
+    // `STAR_MESH_OPS=split|merge` (lab probe): only splits or only merges.
+    // `STAR_PASSES=<n>` with `STAR_CORRECTOR=1`, `STAR_KEEP_D=1` (lab
+    // probes of the coupling, `#2222`).
+    if let Some(n) = num("STAR_PASSES") {
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        {
+            cfg.passes = n as usize;
+        }
+    }
+    cfg.keep_first_pass_d = on("STAR_KEEP_D");
+    // `STAR_SPLIT_PARENT=0` restores split cells interpolated between
+    // neighbouring centres (the parent's state is the default).
+    cfg.mesh_split_parent =
+        std::env::var("STAR_SPLIT_PARENT").map_or(true, |v| v != "0");
+    let ops = std::env::var("STAR_MESH_OPS").unwrap_or_default();
+    cfg.mesh_ops = (ops != "merge", ops != "split");
+    let face_log: Option<spyres_next_star::mixing::FaceLog> =
+        on("STAR_FACE_LOG").then(spyres_next_star::mixing::FaceLog::default);
+    cfg.face_log.clone_from(&face_log);
     let mut start = load_start(dir, 1)?;
     // `STAR_REFINE=N` (lab): split every starting cell into N cells.
     if let Some(n) = std::env::var("STAR_REFINE")
@@ -203,6 +242,52 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .and_then(|v| v.parse::<usize>().ok())
     {
         start = spyres_next_star::refine::refine(&start, n)?;
+    }
+    // `STAR_SHIFT=f` (lab, `#2222`): move every face whose mass from the
+    // centre lies in (0.03, 0.3) Msun inward by `f` of the cell below it,
+    // keeping the cell count, then remap the start state conservatively.
+    if let Some(f) = std::env::var("STAR_SHIFT")
+        .ok()
+        .and_then(|v| v.parse::<f64>().ok())
+    {
+        let micro = spyres_next_star::run::Micro::new(&cfg)?;
+        let mut mesh = spyres_next_star::remesh::StarMesh::new(
+            spyres_next_star::wind_mesh::WindMesh::new(false),
+            &micro.eos,
+            std::sync::Arc::clone(&micro.net),
+            true,
+        );
+        let nz = start.n_zones();
+        let total: f64 = start.dm.iter().sum();
+        // Faces from the surface: face k is the outer face of cell k.
+        let mut q = vec![0.0; nz + 1];
+        for k in 0..nz {
+            q[k + 1] = q[k] + start.dm[k];
+        }
+        let msun = 1.988_409_870_698_051e33;
+        let mut moved = vec![false; nz + 1];
+        for k in 1..nz {
+            let m_centre = (total - q[k]) / msun;
+            if m_centre > 0.03 && m_centre < 0.3 && f != 0.0 {
+                q[k] += f * start.dm[k];
+                moved[k] = true;
+            }
+        }
+        // Cells with neither face moved keep their mass bit for bit.
+        let new_dm: Vec<f64> = (0..nz)
+            .map(|k| {
+                if moved[k] || moved[k + 1] {
+                    q[k + 1] - q[k]
+                } else {
+                    start.dm[k]
+                }
+            })
+            .collect();
+        eprintln!(
+            "shift: {} faces moved by {f} of the cell below",
+            moved.iter().filter(|m| **m).count()
+        );
+        start = mesh.remap_to_masses(&start, &new_dm)?;
     }
     start.dt = cfg.schedule.first().copied().unwrap_or(dts[0]);
     std::fs::create_dir_all(out.join("LOGS"))?;
@@ -219,7 +304,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let write_profile =
         |s: &spyres_next_engine::state::State| -> std::io::Result<()> {
             let m = spyres_next_star::physics::face_masses(&s.dm);
-            let mut t = String::from("k\tm_face_g\tdm_g\tln_r\tlum\tln_t\tln_rho\th1\the4\tx[0..n]\n");
+            let faces = face_log
+                .as_ref()
+                .and_then(|f| f.0.lock().ok().map(|v| v.clone()))
+                .filter(|v| v.len() == s.n_zones());
+            let mut t = String::from(
+                "k\tm_face_g\tdm_g\tln_r\tlum\tln_t\tln_rho\th1\the4\tx[0..n]",
+            );
+            if face_log.is_some() {
+                t.push_str("\tface: grad_rad grad_t d_mix a (start of step, nan if mesh changed)");
+            }
+            t.push('\n');
             for k in 0..s.n_zones() {
                 let _ = writeln!(
                 t,
@@ -230,6 +325,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 t.pop();
                 for i in 0..s.x.n_species() {
                     let _ = write!(t, "\t{:.17e}", s.x.get(i, k));
+                }
+                if face_log.is_some() {
+                    let f = faces.as_ref().map_or([f64::NAN; 4], |v| v[k]);
+                    for x in f {
+                        let _ = write!(t, "\t{x:.6e}");
+                    }
                 }
                 t.push('\n');
             }
@@ -340,7 +441,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // dt * error against the energy radiated, sum dt * L_surf.
     let (mut e_sum, mut e_abs, mut e_rad) = (0.0, 0.0, 0.0);
     let (mut c_sum, mut c_abs) = (0.0, 0.0);
+    // Steps across a remesh are not measured (`NaN`, `#2222`): left out of
+    // the sums and counted.
+    let mut unmeasured = 0_usize;
     for (r, e) in res.steps.iter().filter_map(|r| r.energy.map(|e| (r, e))) {
+        if e.0.is_nan() || e.1.is_nan() {
+            unmeasured += 1;
+            continue;
+        }
         e_sum += r.dt * e.0;
         e_abs += r.dt * e.0.abs();
         c_sum += r.dt * e.1;
@@ -360,6 +468,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         c_sum / e_rad,
         c_abs / e_rad
     );
+        if unmeasured > 0 {
+            let _ = writeln!(
+                txt,
+                "energy balance not measured on {unmeasured} steps across a remesh (left out of both sums)"
+            );
+        }
     }
     let _ = writeln!(txt, "mode {mode}; stop: {}", res.stop);
     let _ = writeln!(txt, "steps {} tries {} iterations {} residuals {} jacobians {} factorizations {} provider_zones {} burn_substeps {}",
