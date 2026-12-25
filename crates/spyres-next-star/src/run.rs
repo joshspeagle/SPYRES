@@ -74,7 +74,9 @@ impl Micro {
     /// 1/rho^n) / dt` and `e^n` the energy at `prev`'s density and
     /// temperature with `cur`'s composition. Zero for an exact solve with
     /// exact microphysics; Newton termination and reused microphysics
-    /// leave it non-zero.
+    /// leave it non-zero. Not measured (NaN) when a remesh changed the
+    /// zone count, since `prev` is then on another mesh; a remesh that
+    /// keeps the count is not detected.
     ///
     /// # Errors
     /// On a provider failure.
@@ -84,6 +86,9 @@ impl Micro {
         cur: &State,
         dt: f64,
     ) -> Result<(f64, f64), StarError> {
+        if prev.n_zones() != cur.n_zones() {
+            return Ok((f64::NAN, cur.lum[0]));
+        }
         let (d, net) = self.evaluate(cur)?;
         let mut b = thermo_batch(cur);
         b.ln_rho.clone_from(&prev.ln_rho);

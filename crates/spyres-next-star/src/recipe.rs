@@ -9,6 +9,7 @@
 
 use std::sync::Arc;
 
+use crate::remesh::StarMesh;
 use crate::wind_mesh::WindMesh;
 use spyres_next_engine::budget::ErrorSource;
 use spyres_next_engine::dial::SpeedPreset;
@@ -48,7 +49,7 @@ impl Recipe<Exact> for StarRecipe {
     type Opacity = Chunked<OracleKap>;
     type Neutrino = Chunked<OracleNeu>;
     type Physics = StarStructure;
-    type Mesh = WindMesh;
+    type Mesh = StarMesh;
     type Integrator = BeVarcontrol;
     type Controller = StarController;
     type Limits = NoLimits;
@@ -118,6 +119,13 @@ pub struct StarConfig {
     /// Winds through the engine's conservative remap with a homologous
     /// starting guess ([`WindMesh::engine_remap`]).
     pub wind_engine_remap: bool,
+    /// Remesh every step by MESA's mesh functions ([`StarMesh`]); `false`
+    /// keeps the starting mesh.
+    pub remesh: bool,
+    /// `mesh_delta_coeff` of the remesher (MESA default 1).
+    pub mesh_delta_coeff: f64,
+    /// The remesher's composition floor ([`crate::remesh::MeshControls`]).
+    pub mesh_min_dq_for_xa: f64,
     /// Lab: record each step's energy budget ([`StarStructure::record_budget`]).
     pub record_budget: bool,
     /// Splitting error target (mass fraction, relative above the burn
@@ -170,6 +178,9 @@ impl StarConfig {
             corrector: false,
             surface_half_cell: true,
             wind_engine_remap: true,
+            remesh: false,
+            mesh_delta_coeff: 1.0,
+            mesh_min_dq_for_xa: 1e-6,
             record_budget: false,
             split_target: 1e-3,
             cool_wind_full_on_t: 8.0e3,
@@ -249,10 +260,20 @@ impl StarConfig {
         net: Arc<CompiledNetwork>,
     ) -> Components<Exact, StarRecipe> {
         let kap = OracleKap::new(&eos, self.zbase);
+        let mut mesh = StarMesh::new(
+            WindMesh::new(self.wind_engine_remap),
+            &eos,
+            Arc::clone(&net),
+            self.remesh,
+        );
+        mesh.controls.delta_coeff = self.mesh_delta_coeff;
+        mesh.controls.min_dq_for_xa = self.mesh_min_dq_for_xa;
         let mut composer = Composer::new(Arc::clone(&net), self.x_floor);
         composer.lte = self.burn_lte;
         composer.stop = self.compose_stop;
         composer.corrector = self.corrector && self.coupled_composition;
+        composer.mesh_generation =
+            self.remesh.then(|| Arc::clone(&mesh.generation));
         let split_cell = composer
             .corrector
             .then(|| Arc::clone(&composer.split_error));
@@ -270,7 +291,7 @@ impl StarConfig {
             eos,
             opacity: Chunked::new(kap),
             neutrino: Chunked::new(OracleNeu),
-            mesh: WindMesh::new(self.wind_engine_remap),
+            mesh,
             integrator: {
                 let mut i = BeVarcontrol::new(self.time_lte);
                 i.predict = self.guess != Guess::Start;

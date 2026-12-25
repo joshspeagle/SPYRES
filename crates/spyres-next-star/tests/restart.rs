@@ -238,3 +238,12 @@ fn diff(a: &State, b: &State) -> String {
     cmp("dt/age", &[a.dt, a.age], &[b.dt, b.age]);
     out
 }
+
+#[test]
+fn restore_continues_bit_identically_with_remeshing() {
+    // The remesher keeps nothing between steps but the wind mesh's state,
+    // so a restored engine must remesh exactly as the original did.
+    let mut cfg = default_config();
+    cfg.remesh = true;
+    check_restart(&cfg);
+}
