@@ -469,6 +469,78 @@ fn a_carried_vector_agrees_with_the_remapped_state_in_cells_the_energy_solve_mov
 }
 
 #[test]
+fn a_carried_composition_lands_on_the_remapped_composition_and_keeps_sum_x() {
+    // The BDF2 burn's previous start composition is carried onto the new
+    // mesh by the remesher's own reconstruction (`#2226`). A carried copy
+    // of the old state's composition must therefore equal the remapped
+    // state's composition (then the BDF2 start of equal compositions is
+    // the composition itself), for split and for merged cells, and keep
+    // sum X = 1 in every cell.
+    let cfg = StarConfig::new("basic.net", 0.02, 1.89);
+    let micro = Micro::new(&cfg).expect("microphysics");
+    let toy = ToyConfig::baseline(1.5).with_resolution(2.0, 1.0);
+    let start = zams_model::<Exact>(&toy).expect("toy model").state;
+    let mut mesh = StarMesh::new(
+        WindMesh::new(true),
+        &micro.eos,
+        Arc::clone(&micro.net),
+        true,
+    );
+    for delta in [0.2, 5.0] {
+        let to = remesh(&mut mesh, &start, delta).expect("the plan moves");
+        assert_ne!(to.n_zones(), start.n_zones(), "delta {delta}");
+        let plan = spyres_next_engine::mesh::MeshPlan { dm: to.dm.clone() };
+        let carried = <StarMesh as Mesh<Exact>>::remap_composition(
+            &mesh, &plan, &start.x,
+        )
+        .expect("consistent")
+        .expect("carried composition");
+        assert_eq!(carried.n_zones(), to.n_zones());
+        for k in 0..to.n_zones() {
+            let mut sum = 0.0;
+            for sp in 0..to.x.n_species() {
+                let (c, r) = (carried.get(sp, k), to.x.get(sp, k));
+                assert_eq!(
+                    c.to_bits(),
+                    r.to_bits(),
+                    "delta {delta} zone {k} species {sp}: carried {c} \
+                     remapped {r}"
+                );
+                sum += c;
+            }
+            assert!((sum - 1.0).abs() <= 1e-14, "zone {k}: sum X {sum}");
+        }
+        // Another composition (0.01 of H1 moved to HE4 everywhere) is
+        // carried with its own species masses, not the state's.
+        let mut other = start.x.clone();
+        for k in 0..start.n_zones() {
+            other.set(H1, k, start.x.get(H1, k) - 0.01);
+            other.set(HE4, k, start.x.get(HE4, k) + 0.01);
+        }
+        let moved =
+            <StarMesh as Mesh<Exact>>::remap_composition(&mesh, &plan, &other)
+                .expect("consistent")
+                .expect("carried composition");
+        for sp in [H1, HE4] {
+            let m0: f64 = (0..start.n_zones())
+                .map(|k| start.dm[k] * other.get(sp, k))
+                .sum();
+            let m1: f64 =
+                (0..to.n_zones()).map(|k| to.dm[k] * moved.get(sp, k)).sum();
+            assert!(
+                ((m1 - m0) / m0).abs() <= 1e-14,
+                "species {sp}: {m0} -> {m1}"
+            );
+        }
+        for k in 0..to.n_zones() {
+            let sum: f64 =
+                (0..to.x.n_species()).map(|sp| moved.get(sp, k)).sum();
+            assert!((sum - 1.0).abs() <= 1e-14, "zone {k}: sum X {sum}");
+        }
+    }
+}
+
+#[test]
 fn a_carried_vector_with_a_plan_from_another_remesh_is_an_error() {
     let cfg = StarConfig::new("basic.net", 0.02, 1.89);
     let micro = Micro::new(&cfg).expect("microphysics");

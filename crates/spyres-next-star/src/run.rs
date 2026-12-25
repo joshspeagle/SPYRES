@@ -809,6 +809,10 @@ pub struct StepRecord {
     /// Under [`crate::physics::TimeScheme::Bdf2`], the step's scheme:
     /// `bdf2`, or why backward Euler ([`crate::physics::Bdf2Record`]).
     pub scheme: Option<&'static str>,
+    /// The burn's scheme of the accepted try, when the composer records
+    /// one ([`crate::compose::Composer::scheme_record`]): `bdf2`, or why
+    /// backward Euler.
+    pub burn_scheme: Option<&'static str>,
 }
 
 /// The step's [`Ledger`] in the total-energy form: the state `cur` with its
@@ -1367,6 +1371,8 @@ struct MeshHandles {
     remap: Option<Arc<std::sync::Mutex<Option<RemapRecord>>>>,
     /// Under BDF2, the structure's record of the accepted try's scheme.
     bdf: Option<Arc<std::sync::Mutex<Option<crate::physics::Bdf2Record>>>>,
+    /// The composer's record of its latest try's scheme.
+    burn: Option<crate::compose::SharedScheme>,
 }
 
 /// The star's engine from `start`, the handles it shares with [`evolve`],
@@ -1394,6 +1400,7 @@ fn star_engine(
         plan: cfg.remesh.then(|| Arc::clone(&comps.mesh.plan_inputs)),
         remap: cfg.remesh.then(|| Arc::clone(&comps.mesh.remap_record)),
         bdf: comps.physics.bdf_record.clone(),
+        burn: comps.physics.burn_scheme.clone(),
     };
     let settings = cfg.engine_settings(species)?;
     let budgeted = settings
@@ -1474,6 +1481,10 @@ pub fn evolve<P: MathPolicy>(
             remap: None,
             ledger: None,
             scheme: None,
+            burn_scheme: mesh
+                .burn
+                .as_ref()
+                .and_then(|s| s.lock().ok().and_then(|mut g| g.take())),
         };
         let scheme = mesh
             .bdf

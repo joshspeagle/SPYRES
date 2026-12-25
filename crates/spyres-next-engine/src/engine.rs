@@ -1843,6 +1843,19 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
                         Ok(Some((n.ln_rho, n.ln_t)))
                     };
                 c.transport.carry_through_remesh(&new.dm, &mut carry)?;
+                // And a composition it keeps (`#2226`).
+                let mut carry_x = |x: &SpeciesMajor| -> Result<
+                    Option<SpeciesMajor>,
+                    EngineError,
+                > {
+                    if x.n_zones() != old.n_zones()
+                        || x.n_species() != old.x.n_species()
+                    {
+                        return Ok(None);
+                    }
+                    mesh.remap_composition(&plan, x)
+                };
+                c.transport.carry_composition_through_remesh(&mut carry_x)?;
             }
             // The held factorization belongs to the old zones, also when
             // the count is unchanged: after a split and a merge the zones

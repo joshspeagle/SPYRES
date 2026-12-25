@@ -1403,6 +1403,38 @@ impl<P: MathPolicy> Mesh<P> for StarMesh {
         Ok(Some(out))
     }
 
+    /// The composition goes through [`StarMesh::reconstruct`] as the
+    /// state's does (`#2226`).
+    fn remap_composition(
+        &self,
+        plan: &MeshPlan,
+        x: &SpeciesMajor,
+    ) -> Result<Option<SpeciesMajor>, EngineError> {
+        let Some(mut old) = self.old_state.clone() else {
+            return Ok(None);
+        };
+        if x.n_zones() != old.n_zones() || x.n_species() != old.x.n_species() {
+            return Ok(None);
+        }
+        old.x = x.clone();
+        let (new, _) = self.reconstruct(&old, plan.dm.len())?;
+        // The largest relative change of a carried species mass
+        // (`#2226`): what the map does not keep enters BDF2 with weight `b`.
+        let mut worst: f64 = 0.0;
+        for sp in 0..x.n_species() {
+            let m0: f64 =
+                (0..old.n_zones()).map(|k| old.dm[k] * x.get(sp, k)).sum();
+            let m1: f64 = (0..new.n_zones())
+                .map(|k| new.dm[k] * new.x.get(sp, k))
+                .sum();
+            if m0 > 0.0 {
+                worst = worst.max(((m1 - m0) / m0).abs());
+            }
+        }
+        crate::diag::set("carry_x", format!("{worst:.3e}"));
+        Ok(Some(new.x))
+    }
+
     /// Kept cells are copied bit for bit and the energy solve sets only
     /// split and merged cells, so each kept cell names its old index.
     fn moved_cells(&self) -> Option<Vec<Option<usize>>> {

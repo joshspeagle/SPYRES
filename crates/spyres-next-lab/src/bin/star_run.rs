@@ -636,6 +636,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // `STAR_KEEP_D=0` (lab probe): later passes re-evaluate the mixing
     // coefficients (default 1 with the corrector, `#2225`).
     cfg.keep_first_pass_d = flag("STAR_KEEP_D", cfg.keep_first_pass_d)?;
+    // `STAR_BDF2=1` (lab departure A', `#2226`): BDF2 for the coupled
+    // burn and mixing.
+    cfg.bdf2_burn = flag("STAR_BDF2", cfg.bdf2_burn)?;
     // `STAR_EDGE_DQ=<dq>` (lab, `#2222`): refine mixing boundaries to cells
     // of this fraction of the star's mass (`MeshControls::boundary_dq`).
     if let Some(d) = num("STAR_EDGE_DQ")? {
@@ -1122,6 +1125,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             let _ = writeln!(txt, "time scheme by step: {why:?}");
         }
+        if res.steps.iter().any(|r| r.burn_scheme.is_some()) {
+            let mut why: Vec<(&str, usize)> = Vec::new();
+            let mut differ = 0;
+            for r in &res.steps {
+                let k = r.burn_scheme.unwrap_or("no record");
+                match why.iter_mut().find(|(n, _)| *n == k) {
+                    Some(e) => e.1 += 1,
+                    None => why.push((k, 1)),
+                }
+                // An energy row without a record runs backward Euler.
+                if let Some(b) = r.burn_scheme {
+                    let e = r.scheme.unwrap_or("off");
+                    differ += usize::from((e == "bdf2") != (b == "bdf2"));
+                }
+            }
+            let _ = writeln!(txt, "burn scheme by step: {why:?}");
+            let _ = writeln!(
+                txt,
+                "rows differ (energy and burn, one bdf2 and one not): {differ}"
+            );
+        }
         let _ = writeln!(
             txt,
             "energy error / energy radiated (NaN unless STAR_ROW=fresh): signed {:.3e} absolute {:.3e}",
@@ -1380,6 +1404,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_JITTER", Form::Count),
     ("STAR_KAP", Form::Words(&["fast", "frozen"])),
     ("STAR_KEEP_D", Form::Flag),
+    ("STAR_BDF2", Form::Flag),
     ("STAR_LEDOUX", Form::Text),
     ("STAR_LOG_L_UPPER", Form::Real),
     ("STAR_MESA_COEFF", Form::Real),

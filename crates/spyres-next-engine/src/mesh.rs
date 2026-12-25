@@ -124,6 +124,22 @@ pub trait Mesh<P: MathPolicy>: Component + RowContributor<P> {
         Ok(None)
     }
 
+    /// After [`Mesh::remap`]: carries old-mesh mass fractions `x` through
+    /// the same reconstruction as the state's composition, for an
+    /// operator's own stored composition (`#2226`); `None`, the default,
+    /// when the mesh cannot.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError`] when the reconstruction fails.
+    fn remap_composition(
+        &self,
+        _plan: &MeshPlan,
+        _x: &crate::state::SpeciesMajor,
+    ) -> Result<Option<crate::state::SpeciesMajor>, EngineError> {
+        Ok(None)
+    }
+
     /// After [`Mesh::remap`]: for each cell of the new mesh, the old cell
     /// whose `ln rho`, `ln T` and composition it holds bit for bit, if
     /// any. The engine moves that cell's microphysics to its new index

@@ -1079,6 +1079,9 @@ pub struct StarStructure {
     /// ([`crate::response::structure_eps`]) replaces the network's
     /// `eps_nuc` and its partials (`#2226`).
     pub burn_record: Option<crate::response::SharedBurn>,
+    /// The composer's time-scheme word ([`crate::compose::SharedScheme`]),
+    /// carried here for the run (`#2225`).
+    pub burn_scheme: Option<crate::compose::SharedScheme>,
     /// The Ledoux composition term per face, published by the mixing at
     /// the start of each try (`#2225`, P3a); `None` under Schwarzschild.
     pub face_terms: Option<crate::ledoux::FaceTerms>,
@@ -1244,6 +1247,7 @@ impl StarStructure {
             eps_nuc_factor: 1.0,
             lnuc_div_l: None,
             burn_record: None,
+            burn_scheme: None,
             face_terms: None,
             plan_iterate: None,
             plan_iterate_cats: false,

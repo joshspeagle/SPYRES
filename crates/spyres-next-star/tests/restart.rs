@@ -261,6 +261,15 @@ fn restore_continues_bit_identically_with_split_composition() {
     check_restart(&cfg);
 }
 
+/// BDF2 for the burn and mixing (`#2226`, lab departure A'): its start
+/// compositions are in the snapshot.
+#[test]
+fn restore_continues_bit_identically_with_the_bdf2_burn() {
+    let mut cfg = default_config();
+    cfg.bdf2_burn = true;
+    check_restart(&cfg);
+}
+
 /// The Ledoux criterion with MESA's composition term (`#2225`, P3a).
 fn ledoux_config() -> StarConfig {
     let mut cfg = default_config();

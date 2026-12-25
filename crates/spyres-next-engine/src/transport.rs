@@ -105,6 +105,22 @@ pub trait Transport<P: MathPolicy>: Component + RowContributor<P> {
         Ok(())
     }
 
+    /// After a remesh, as [`Transport::carry_through_remesh`] for a
+    /// composition the operator keeps of its own (a multistep method's
+    /// previous start, `#2226`): `carry` takes old-mesh mass fractions
+    /// through the remesher's reconstruction to the new mesh, `None` when
+    /// it cannot. The default carries nothing.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError`] when `carry` fails.
+    fn carry_composition_through_remesh(
+        &mut self,
+        _carry: &mut CarryXFn<'_>,
+    ) -> Result<(), EngineError> {
+        Ok(())
+    }
+
     /// After each split structure solve, with the trial state: a split
     /// operator that corrects its result for the structure's change (for
     /// example a composition solved at predicted `rho`, `T`) does it here.
@@ -138,3 +154,10 @@ pub type Carried = Option<(Vec<f64>, Vec<f64>)>;
 /// new-mesh values.
 pub type CarryFn<'a> =
     dyn FnMut(&[f64], &[f64]) -> Result<Carried, EngineError> + 'a;
+
+/// See [`Transport::carry_composition_through_remesh`]: old-mesh mass
+/// fractions to new-mesh ones.
+pub type CarryXFn<'a> = dyn FnMut(
+        &crate::state::SpeciesMajor,
+    ) -> Result<Option<crate::state::SpeciesMajor>, EngineError>
+    + 'a;

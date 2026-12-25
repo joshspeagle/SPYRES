@@ -235,6 +235,9 @@ pub struct StarConfig {
     /// passes, a splitting estimate that does not fall with `dt`. Off is a
     /// lab probe.
     pub keep_first_pass_d: bool,
+    /// Lab departure A' (`#2226`): BDF2 for the coupled burn and mixing
+    /// ([`Composer::bdf2`]); default off (backward Euler).
+    pub bdf2_burn: bool,
     /// MESA's `sig_term_limit`
     /// ([`crate::mixing::ConvectiveMixing::sig_term_limit`]).
     pub sig_term_limit: f64,
@@ -438,6 +441,7 @@ impl StarConfig {
             mesh_split_linear_x: false,
             passes: 2,
             keep_first_pass_d: true,
+            bdf2_burn: false,
             sig_term_limit: crate::mixing::SIG_TERM_LIMIT,
             face_log: None,
             compose_block: crate::block_solve::Settings::new(
@@ -657,9 +661,11 @@ impl StarConfig {
             .response
             .map(|_| Arc::new(std::sync::Mutex::new(BurnRecord::default())));
         composer.mesh_generation = self.remesh.then(|| Arc::clone(generation));
+        composer.scheme_record = Some(Arc::new(std::sync::Mutex::new(None)));
         composer.block = self.compose_block.clone();
         composer.quiet_rule = self.compose_quiet_rule;
         composer.audit = self.compose_audit;
+        composer.bdf2 = self.bdf2_burn;
         composer
     }
 
@@ -789,6 +795,7 @@ impl StarConfig {
                 s.eps_nuc_factor = self.structure_eps_nuc_factor;
                 s.lnuc_div_l.clone_from(&lnuc_div_l);
                 s.burn_record.clone_from(&composer.burn_record);
+                s.burn_scheme.clone_from(&composer.scheme_record);
                 s.face_terms = ledoux.as_ref().map(|l| l.face_terms.clone());
                 s.plan_iterate = self.remesh.then(|| Arc::clone(&mesh.iterate));
                 s.plan_iterate_cats = self.remesh && self.mesh_burn.is_some();
@@ -911,6 +918,7 @@ impl StarConfig {
             mesh_split_linear_x,
             passes,
             keep_first_pass_d,
+            bdf2_burn,
             sig_term_limit,
             face_log,
             compose_block,
@@ -1004,6 +1012,7 @@ impl StarConfig {
             ("mesh_split_linear_x", d(mesh_split_linear_x)),
             ("passes", d(passes)),
             ("keep_first_pass_d", d(keep_first_pass_d)),
+            ("bdf2_burn", d(bdf2_burn)),
             ("sig_term_limit", d(sig_term_limit)),
             ("face_log", d(&face_log.is_some())),
             ("compose_block", d(compose_block)),
