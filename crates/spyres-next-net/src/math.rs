@@ -2,10 +2,11 @@
 //! Math policies used by the prototype kernels.
 //!
 //! [`NetMath`] extends [`MathPolicy`] with the roots the screening kernel
-//! needs. `Exact` routes them to correctly rounded `pow`; [`PolyFast`] uses
+//! needs. `Exact` gives the bits of correctly rounded `pow` through
+//! `spyres_next_num::roots`; [`PolyFast`] uses
 //! the plain-arithmetic polynomials of `spyres_next_num::poly`.
 
-use spyres_next_num::{poly, Arithmetic, Exact, MathPolicy};
+use spyres_next_num::{poly, roots, Arithmetic, Exact, MathPolicy};
 
 /// A math policy with cube roots.
 pub trait NetMath: MathPolicy {
@@ -16,13 +17,15 @@ pub trait NetMath: MathPolicy {
 }
 
 impl NetMath for Exact {
+    /// crlibm `pow(x, 1/3)` bits by [`roots::cbrt_rn`] (`#2228`).
     #[inline]
     fn cbrt(x: f64) -> f64 {
-        Exact::pow(x, 1.0 / 3.0)
+        roots::cbrt_rn(x)
     }
+    /// crlibm `pow(x, -1/3)` bits by [`roots::rcbrt_rn`] (`#2228`).
     #[inline]
     fn rcbrt(x: f64) -> f64 {
-        Exact::pow(x, -1.0 / 3.0)
+        roots::rcbrt_rn(x)
     }
 }
 

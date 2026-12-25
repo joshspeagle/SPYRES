@@ -1,20 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The compiled network as an engine [`Network`] provider.
 //!
-//! [`CompiledNetwork`] wraps a [`CompiledNet`] (screening plan plus reaction
-//! programs, `#2228`) behind [`Provider`] over [`ThermoBatch`] to
-//! [`NetOut`]. Under an `exact` policy it evaluates with correctly rounded
+//! [`CompiledNetwork`] wraps a compiled network behind [`Provider`] over
+//! [`ThermoBatch`] to [`NetOut`]: a [`CompiledNet`] (screening plan plus
+//! reaction programs) for general networks, an [`A21Net`] (screening plan
+//! plus flux program) for `approx21` networks (`#2228`); both share this
+//! interface. Under an `exact` policy it evaluates with correctly rounded
 //! math; under a `fast` policy it uses the polynomial `exp` and Newton
 //! cube roots of [`PolyFast`]. The policy is picked from
 //! `P::ARITHMETIC`, so any engine policy can call it.
 //!
 //! Borrowed from the frozen engine (labelled, `#2228`): the network
 //! definition and its rate tables (`spyres-net`, `eval_raw_rates_from_tables`)
-//! and, when the network has weak reactions, `get_weaklib_rates`.
+//! and, when the network has weak reactions, `get_weaklib_rates`; for
+//! `approx21`, the rate preparation (`approx21_pa_pg_fractions`, the weak
+//! and special rates; see [`crate::a21net`]).
 //!
 //! [`NetOut`] carries `d(dY/dt)/d ln T`, `d(dY/dt)/d ln rho`, `d eps/dY`
-//! and the reaction neutrino loss (added in `#2222`); the energy categories
-//! are left out.
+//! and the reaction neutrino loss (added in `#2222`), for both network
+//! kinds; the energy categories are left out.
 //!
 //! As in the frozen network, the Jacobian is at fixed `abar` and `zbar`:
 //! the composition dependence of screening is not in it.
@@ -33,8 +37,9 @@ use spyres_next_engine::micro::{
 };
 use spyres_next_num::{Arithmetic, CostCounters, Exact, MathPolicy, WorkEvent};
 
+use crate::a21net::{A21Net, A21Ws};
 use crate::math::{NetMath, PolyFast};
-use crate::net::{CompileError, CompiledNet, Workspace};
+use crate::net::{CompileError, CompiledNet, Semantics, Workspace};
 
 const NAME: &str = "spyres-next-net";
 
@@ -52,15 +57,54 @@ pub struct SpeciesInfo {
 /// A compiled reaction network, usable as an engine `Network` provider.
 #[derive(Debug)]
 pub struct CompiledNetwork {
-    net: CompiledNet<'static>,
+    net: Kind,
+    ni: usize,
+    nr: usize,
     props: SpeciesProps,
     species: Vec<SpeciesInfo>,
     rate_factors: Vec<f64>,
 }
 
+#[derive(Debug)]
+enum Kind {
+    General(Box<CompiledNet<'static>>),
+    Approx21(Box<A21Net<'static>>),
+}
+
+/// Buffers for one evaluation, matching the network kind.
+#[derive(Debug, Clone)]
+pub enum NetWorkspace {
+    /// For a general network.
+    General(Box<Workspace>),
+    /// For an `approx21` network.
+    Approx21(Box<A21Ws>),
+}
+
 /// Per-caller buffers: reusing them changes speed, never results.
+///
+/// Besides the workspace, the hints keep each zone's last inputs and
+/// outputs: a zone evaluated again with bitwise the same inputs (zone
+/// index, composition, `ln T`, `ln rho`, `abar`, `zbar`) gets its stored
+/// outputs back instead of a new evaluation (`#2228`).
 #[derive(Debug, Default)]
-pub struct NetHints(Option<Workspace>);
+pub struct NetHints {
+    ws: Option<NetWorkspace>,
+    memo: Vec<ZoneMemo>,
+    key: Vec<u64>,
+}
+
+/// One zone's last batch inputs (as bits) and outputs.
+#[derive(Debug, Clone, Default)]
+struct ZoneMemo {
+    key: Vec<u64>,
+    eps: [f64; 3],
+    eps_neu: f64,
+    dydt: Vec<f64>,
+    d_ln_t: Vec<f64>,
+    d_ln_rho: Vec<f64>,
+    d_eps_dy: Vec<f64>,
+    jac: Vec<f64>,
+}
 
 /// Full per-zone output of [`CompiledNetwork::eval_zone`], in the
 /// engine's units and variables.
@@ -92,7 +136,7 @@ impl CompiledNetwork {
     ///
     /// # Errors
     /// When the file cannot be loaded or the network uses a feature the
-    /// prototype does not compile (`approx21` networks, `use_3a_fl87`,
+    /// prototype does not compile (`use_3a_fl87` outside `approx21`,
     /// reaclib kinds other than plain reactions).
     pub fn from_name(net_name: &str) -> Result<Self, CompileError> {
         let g = NetGeneralInfo::from_name(net_name)
@@ -120,12 +164,22 @@ impl CompiledNetwork {
                 z: props.z[i],
             })
             .collect();
-        let rate_factors = vec![1.0; g.num_reactions];
+        let (ni, nr) = (g.num_isos, g.num_reactions);
+        let rate_factors = vec![1.0; nr];
         // Pair constants are compiled once with correctly rounded math for
         // both policies.
-        let net = CompiledNet::compile_shared::<Exact>(g)?;
+        let net = if g.doing_approx21 {
+            Kind::Approx21(Box::new(A21Net::compile_shared::<Exact>(
+                g,
+                Semantics::Consistent,
+            )?))
+        } else {
+            Kind::General(Box::new(CompiledNet::compile_shared::<Exact>(g)?))
+        };
         Ok(Self {
             net,
+            ni,
+            nr,
             props,
             species,
             rate_factors,
@@ -142,7 +196,13 @@ impl CompiledNetwork {
     /// Number of species.
     #[must_use]
     pub fn n_species(&self) -> usize {
-        self.net.ni
+        self.ni
+    }
+
+    /// Whether the network is an `approx21` network.
+    #[must_use]
+    pub fn is_approx21(&self) -> bool {
+        matches!(self.net, Kind::Approx21(_))
     }
 
     /// Sets per-reaction rate multipliers (MESA `rate_factors`), in the
@@ -154,11 +214,11 @@ impl CompiledNetwork {
         &mut self,
         f: Vec<f64>,
     ) -> Result<(), CompileError> {
-        if f.len() != self.net.nr {
+        if f.len() != self.nr {
             return Err(CompileError(format!(
                 "{} rate factors for {} reactions",
                 f.len(),
-                self.net.nr
+                self.nr
             )));
         }
         self.rate_factors = f;
@@ -167,19 +227,24 @@ impl CompiledNetwork {
 
     /// Fresh buffers for [`CompiledNetwork::eval_zone`].
     #[must_use]
-    pub fn workspace(&self) -> Workspace {
-        self.net.workspace()
+    pub fn workspace(&self) -> NetWorkspace {
+        match &self.net {
+            Kind::General(n) => NetWorkspace::General(Box::new(n.workspace())),
+            Kind::Approx21(n) => {
+                NetWorkspace::Approx21(Box::new(n.workspace()))
+            }
+        }
     }
 
     fn eval_ws<P: MathPolicy>(
         &self,
-        ws: &mut Workspace,
+        ws: &mut NetWorkspace,
         x: &[f64],
         ln_rho: f64,
         ln_t: f64,
         abar: f64,
         zbar: f64,
-    ) -> Result<(), CompileError> {
+    ) -> Result<(f64, f64), CompileError> {
         match P::ARITHMETIC {
             Arithmetic::Exact => {
                 self.eval_with::<Exact>(ws, x, ln_rho, ln_t, abar, zbar)
@@ -192,30 +257,107 @@ impl CompiledNetwork {
 
     fn eval_with<Q: NetMath>(
         &self,
-        ws: &mut Workspace,
+        ws: &mut NetWorkspace,
         x: &[f64],
         ln_rho: f64,
         ln_t: f64,
         abar: f64,
         zbar: f64,
-    ) -> Result<(), CompileError> {
+    ) -> Result<(f64, f64), CompileError> {
         let comp = get_composition_info_from_props(&self.props, x, true);
         let t = Exact::exp(ln_t);
         let rho = Exact::exp(ln_rho);
         let ln10 = core::f64::consts::LN_10;
-        self.net.eval::<Q>(
-            ws,
-            x,
-            t,
-            ln_t / ln10,
-            rho,
-            ln_rho / ln10,
-            abar,
-            zbar,
-            comp.z2bar,
-            comp.ye,
-            &self.rate_factors,
-        )
+        match (&self.net, ws) {
+            (Kind::General(n), NetWorkspace::General(w)) => n.eval::<Q>(
+                w,
+                x,
+                t,
+                ln_t / ln10,
+                rho,
+                ln_rho / ln10,
+                abar,
+                zbar,
+                comp.z2bar,
+                comp.ye,
+                &self.rate_factors,
+            ),
+            (Kind::Approx21(n), NetWorkspace::Approx21(w)) => n.eval::<Q>(
+                w,
+                x,
+                t,
+                ln_t / ln10,
+                rho,
+                abar,
+                zbar,
+                comp.ye,
+                &self.rate_factors,
+            ),
+            _ => Err(CompileError(
+                "workspace from a different network kind".into(),
+            )),
+        }?;
+        Ok((t, rho))
+    }
+
+    /// Writes the outputs of the last evaluation of `ws` for zone `k` of
+    /// `n` zones: `eps` (value, d/d ln T, d/d ln rho), `dydt` species-major
+    /// (`[i * n + k]`), the column-major Jacobian block, and optionally the
+    /// extras of [`ZoneNet`].
+    #[allow(clippy::too_many_arguments)]
+    fn write(
+        &self,
+        ws: &NetWorkspace,
+        (t, rho): (f64, f64),
+        eps: &mut [f64; 3],
+        dydt: &mut [f64],
+        k: usize,
+        n: usize,
+        jac: &mut [f64],
+        extra: Option<&mut ZoneNet>,
+    ) {
+        let ni = self.ni;
+        let a = &self.props.a;
+        match (&self.net, ws) {
+            (Kind::General(net), NetWorkspace::General(w)) => {
+                let o = &w.out;
+                *eps = [o.eps_nuc, o.d_eps_nuc_dt * t, o.d_eps_nuc_drho * rho];
+                let (dy, jm) = net.molar(w);
+                for i in 0..ni {
+                    dydt[i * n + k] = dy[i][0];
+                    for j in 0..ni {
+                        jac[j * ni + i] = jm[i * ni + j];
+                    }
+                }
+                if let Some(z) = extra {
+                    z.eps_neu_total = o.eps_neu_total;
+                    for j in 0..ni {
+                        z.d_eps_dy[j] = o.d_eps_nuc_dx[j] * a[j];
+                        z.d_dydt_d_ln_t[j] = dy[j][1] * t;
+                        z.d_dydt_d_ln_rho[j] = dy[j][2] * rho;
+                    }
+                }
+            }
+            (Kind::Approx21(_), NetWorkspace::Approx21(w)) => {
+                *eps = [w.eps_nuc, w.d_eps_nuc_dt * t, w.d_eps_nuc_drho * rho];
+                let (dy, dt, dr, jm) = w.molar();
+                for i in 0..ni {
+                    dydt[i * n + k] = dy[i];
+                    for j in 0..ni {
+                        jac[j * ni + i] = jm[i * ni + j];
+                    }
+                }
+                if let Some(z) = extra {
+                    z.eps_neu_total = w.eps_neu;
+                    for j in 0..ni {
+                        z.d_eps_dy[j] = w.d_eps_nuc_dx[j] * a[j];
+                        z.d_dydt_d_ln_t[j] = dt[j] * t;
+                        z.d_dydt_d_ln_rho[j] = dr[j] * rho;
+                    }
+                }
+            }
+            _ => unreachable!("eval_ws checked the workspace kind"),
+        }
     }
 
     /// Evaluates one zone with every output, including the `ln T` and
@@ -229,7 +371,7 @@ impl CompiledNetwork {
     #[allow(clippy::too_many_arguments)]
     pub fn eval_zone<P: MathPolicy>(
         &self,
-        ws: &mut Workspace,
+        ws: &mut NetWorkspace,
         x: &[f64],
         ln_rho: f64,
         ln_t: f64,
@@ -237,31 +379,19 @@ impl CompiledNetwork {
         zbar: f64,
         out: &mut ZoneNet,
     ) -> Result<(), CompileError> {
-        self.eval_ws::<P>(ws, x, ln_rho, ln_t, abar, zbar)?;
-        let n = self.net.ni;
-        let (t, rho) = (Exact::exp(ln_t), Exact::exp(ln_rho));
-        let o = &ws.out;
-        out.eps_nuc = o.eps_nuc;
-        out.d_eps_d_ln_t = o.d_eps_nuc_dt * t;
-        out.d_eps_d_ln_rho = o.d_eps_nuc_drho * rho;
-        out.eps_neu_total = o.eps_neu_total;
+        let t_rho = self.eval_ws::<P>(ws, x, ln_rho, ln_t, abar, zbar)?;
+        let n = self.ni;
         out.d_eps_dy.resize(n, 0.0);
-        for (j, v) in out.d_eps_dy.iter_mut().enumerate() {
-            *v = o.d_eps_nuc_dx[j] * self.props.a[j];
-        }
-        let (dydt, jac) = self.net.molar(ws);
         out.dydt.resize(n, 0.0);
         out.d_dydt_d_ln_t.resize(n, 0.0);
         out.d_dydt_d_ln_rho.resize(n, 0.0);
         out.jac.resize(n * n, 0.0);
-        for i in 0..n {
-            out.dydt[i] = dydt[i][0];
-            out.d_dydt_d_ln_t[i] = dydt[i][1] * t;
-            out.d_dydt_d_ln_rho[i] = dydt[i][2] * rho;
-            for j in 0..n {
-                out.jac[j * n + i] = jac[i * n + j];
-            }
-        }
+        let mut eps = [0.0; 3];
+        let (mut dydt, mut jac) =
+            (std::mem::take(&mut out.dydt), std::mem::take(&mut out.jac));
+        self.write(ws, t_rho, &mut eps, &mut dydt, 0, 1, &mut jac, Some(out));
+        (out.dydt, out.jac) = (dydt, jac);
+        [out.eps_nuc, out.d_eps_d_ln_t, out.d_eps_d_ln_rho] = eps;
         Ok(())
     }
 }
@@ -288,15 +418,25 @@ impl<P: MathPolicy> Provider<P> for CompiledNetwork {
         work: &mut CostCounters,
     ) -> Result<(), MicroError> {
         input.check(NAME)?;
-        let ni = self.net.ni;
+        let ni = self.ni;
         if input.x.n_species() != ni {
             return Err(MicroError::Shape { provider: NAME });
         }
         let n = input.len();
         out.n_species = ni;
         out.resize(n);
-        let ws = hints.0.get_or_insert_with(|| self.net.workspace());
+        let NetHints { ws, memo, key } = hints;
+        let ws = ws.get_or_insert_with(|| self.workspace());
+        if memo.len() < n {
+            memo.resize_with(n, ZoneMemo::default);
+        }
         let mut x = vec![0.0; ni];
+        let mut zn = ZoneNet {
+            d_eps_dy: vec![0.0; ni],
+            d_dydt_d_ln_t: vec![0.0; ni],
+            d_dydt_d_ln_rho: vec![0.0; ni],
+            ..ZoneNet::default()
+        };
         for k in 0..n {
             for (s, v) in x.iter_mut().enumerate() {
                 *v = input.x.get(s, k);
@@ -308,37 +448,75 @@ impl<P: MathPolicy> Provider<P> for CompiledNetwork {
                     zone: input.first_zone + k,
                 });
             }
-            self.eval_ws::<P>(
-                ws,
-                &x,
-                ln_rho,
-                ln_t,
-                input.abar[k],
-                input.zbar[k],
-            )
-            .map_err(|e| MicroError::Oracle {
-                provider: NAME,
-                message: e.0,
-            })?;
-            let (t, rho) = (Exact::exp(ln_t), Exact::exp(ln_rho));
-            let o = &ws.out;
-            out.eps_nuc.val[k] = o.eps_nuc;
-            out.eps_nuc.d_ln_t[k] = o.d_eps_nuc_dt * t;
-            out.eps_nuc.d_ln_rho[k] = o.d_eps_nuc_drho * rho;
-            out.eps_neu_nuc[k] = o.eps_neu_total;
-            for j in 0..ni {
-                out.d_eps_dy[j * n + k] = o.d_eps_nuc_dx[j] * self.props.a[j];
-            }
-            let (dydt, jac) = self.net.molar(ws);
-            let blk = &mut out.jac[k * ni * ni..(k + 1) * ni * ni];
-            for i in 0..ni {
-                out.dydt[i * n + k] = dydt[i][0];
-                out.d_dydt_d_ln_t[i * n + k] = dydt[i][1] * t;
-                out.d_dydt_d_ln_rho[i * n + k] = dydt[i][2] * rho;
+            key.clear();
+            key.push((input.first_zone + k) as u64);
+            key.extend(x.iter().map(|v| v.to_bits()));
+            key.extend([
+                ln_t.to_bits(),
+                ln_rho.to_bits(),
+                input.abar[k].to_bits(),
+                input.zbar[k].to_bits(),
+            ]);
+            let mz = &mut memo[k];
+            if mz.key == *key {
+                out.eps_nuc.val[k] = mz.eps[0];
+                out.eps_nuc.d_ln_t[k] = mz.eps[1];
+                out.eps_nuc.d_ln_rho[k] = mz.eps[2];
+                out.eps_neu_nuc[k] = mz.eps_neu;
                 for j in 0..ni {
-                    blk[j * ni + i] = jac[i * ni + j];
+                    out.dydt[j * n + k] = mz.dydt[j];
+                    out.d_eps_dy[j * n + k] = mz.d_eps_dy[j];
+                    out.d_dydt_d_ln_t[j * n + k] = mz.d_ln_t[j];
+                    out.d_dydt_d_ln_rho[j * n + k] = mz.d_ln_rho[j];
                 }
+                out.jac[k * ni * ni..(k + 1) * ni * ni]
+                    .copy_from_slice(&mz.jac);
+                continue;
             }
+            let t_rho = self
+                .eval_ws::<P>(
+                    ws,
+                    &x,
+                    ln_rho,
+                    ln_t,
+                    input.abar[k],
+                    input.zbar[k],
+                )
+                .map_err(|e| MicroError::Oracle {
+                    provider: NAME,
+                    message: e.0,
+                })?;
+            let mut eps = [0.0; 3];
+            self.write(
+                ws,
+                t_rho,
+                &mut eps,
+                &mut out.dydt,
+                k,
+                n,
+                &mut out.jac[k * ni * ni..(k + 1) * ni * ni],
+                Some(&mut zn),
+            );
+            out.eps_neu_nuc[k] = zn.eps_neu_total;
+            for j in 0..ni {
+                out.d_eps_dy[j * n + k] = zn.d_eps_dy[j];
+                out.d_dydt_d_ln_t[j * n + k] = zn.d_dydt_d_ln_t[j];
+                out.d_dydt_d_ln_rho[j * n + k] = zn.d_dydt_d_ln_rho[j];
+            }
+            out.eps_nuc.val[k] = eps[0];
+            out.eps_nuc.d_ln_t[k] = eps[1];
+            out.eps_nuc.d_ln_rho[k] = eps[2];
+            mz.key.clone_from(key);
+            mz.eps = eps;
+            mz.eps_neu = zn.eps_neu_total;
+            mz.dydt.clear();
+            mz.dydt.extend((0..ni).map(|j| out.dydt[j * n + k]));
+            mz.d_eps_dy.clone_from(&zn.d_eps_dy);
+            mz.d_ln_t.clone_from(&zn.d_dydt_d_ln_t);
+            mz.d_ln_rho.clone_from(&zn.d_dydt_d_ln_rho);
+            mz.jac.clear();
+            mz.jac
+                .extend_from_slice(&out.jac[k * ni * ni..(k + 1) * ni * ni]);
         }
         work.record(WorkEvent::ProviderZones, n as u64);
         Ok(())

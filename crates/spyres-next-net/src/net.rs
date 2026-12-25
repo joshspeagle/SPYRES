@@ -26,6 +26,7 @@ use spyres_net::{
 
 use crate::math::NetMath;
 use crate::screen::PairConst;
+pub use crate::screen_plan::Semantics;
 use crate::screen_plan::{ScreenBuf, ScreenPlan};
 
 const IH1: usize = 2;
@@ -86,7 +87,7 @@ struct RxProg {
 /// The network definition a [`CompiledNet`] evaluates: borrowed, or shared
 /// so that the compiled network can be owned (`CompiledNet<'static>`).
 #[derive(Debug, Clone)]
-enum GRef<'g> {
+pub(crate) enum GRef<'g> {
     Borrowed(&'g NetGeneralInfo),
     Shared(std::sync::Arc<NetGeneralInfo>),
 }
@@ -112,6 +113,7 @@ pub struct CompiledNet<'g> {
     aion: Vec<f64>,
     ratio: Vec<f64>,
     plan: ScreenPlan,
+    pp: Option<(usize, usize, usize)>,
     prog: Vec<RxProg>,
     need_weak: bool,
     /// Unique screening pairs (for reporting).
@@ -189,7 +191,19 @@ impl<'g> CompiledNet<'g> {
     pub fn compile<P: NetMath>(
         g: &'g NetGeneralInfo,
     ) -> Result<Self, CompileError> {
-        Self::compile_ref::<P>(GRef::Borrowed(g))
+        Self::compile_ref::<P>(GRef::Borrowed(g), Semantics::Consistent)
+    }
+
+    /// As [`CompiledNet::compile`] with the given derivative semantics
+    /// (`Semantics::Frozen` only for comparison tests).
+    ///
+    /// # Errors
+    /// As [`CompiledNet::compile`].
+    pub fn compile_with<P: NetMath>(
+        g: &'g NetGeneralInfo,
+        semantics: Semantics,
+    ) -> Result<Self, CompileError> {
+        Self::compile_ref::<P>(GRef::Borrowed(g), semantics)
     }
 
     /// Compiles a shared network definition into an owned compiled network.
@@ -199,10 +213,13 @@ impl<'g> CompiledNet<'g> {
     pub fn compile_shared<P: NetMath>(
         g: std::sync::Arc<NetGeneralInfo>,
     ) -> Result<CompiledNet<'static>, CompileError> {
-        CompiledNet::compile_ref::<P>(GRef::Shared(g))
+        CompiledNet::compile_ref::<P>(GRef::Shared(g), Semantics::Consistent)
     }
 
-    fn compile_ref<P: NetMath>(gref: GRef<'g>) -> Result<Self, CompileError> {
+    fn compile_ref<P: NetMath>(
+        gref: GRef<'g>,
+        semantics: Semantics,
+    ) -> Result<Self, CompileError> {
         let g: &NetGeneralInfo = &gref;
         if g.doing_approx21 {
             return err("approx21 networks are not compiled by the prototype");
@@ -228,7 +245,7 @@ impl<'g> CompiledNet<'g> {
         }
         let net_iso = |cid: usize| g.net_iso.get(cid).copied().unwrap_or(0);
 
-        let plan = ScreenPlan::compile::<P>(g)?;
+        let plan = ScreenPlan::compile_with::<P>(g, semantics)?;
 
         // Reaction programs (`update_special_rates`, then `get1_derivs`).
         let prot = net_iso(IPROTON);
@@ -431,6 +448,7 @@ impl<'g> CompiledNet<'g> {
             nr,
             aion,
             ratio,
+            pp: plan.pp_split(),
             plan,
             prog,
             need_weak,
@@ -483,6 +501,43 @@ impl<'g> CompiledNet<'g> {
         &self,
         ws: &mut Workspace,
         x: &[f64],
+        t: f64,
+        log_t: f64,
+        rho: f64,
+        log_rho: f64,
+        abar: f64,
+        zbar: f64,
+        z2bar: f64,
+        ye: f64,
+        rate_factors: &[f64],
+    ) -> Result<(), CompileError> {
+        self.eval_prefix::<P>(
+            ws,
+            x,
+            t,
+            log_t,
+            rho,
+            log_rho,
+            abar,
+            zbar,
+            z2bar,
+            ye,
+            rate_factors,
+            4,
+        )
+    }
+
+    /// Lab profile (#2228): [`CompiledNet::eval`] stopped after stage
+    /// `stop` (0 molar setup, 1 raw rates, 2 screening plan, 3 reaction
+    /// programs, 4 the whole evaluation).
+    ///
+    /// # Errors
+    /// As [`CompiledNet::eval`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn eval_prefix<P: NetMath>(
+        &self,
+        ws: &mut Workspace,
+        x: &[f64],
         mut t: f64,
         mut log_t: f64,
         rho: f64,
@@ -492,11 +547,15 @@ impl<'g> CompiledNet<'g> {
         z2bar: f64,
         ye: f64,
         rate_factors: &[f64],
+        stop: u8,
     ) -> Result<(), CompileError> {
         let g: &NetGeneralInfo = &self.g;
         let ni = self.ni;
         for i in 0..ni {
             ws.y[i] = x[i].max(0.0).min(1.0) / self.aion[i];
+        }
+        if stop == 0 {
+            return Ok(());
         }
         if log_t < RATTAB_TLO {
             log_t = RATTAB_TLO;
@@ -509,7 +568,8 @@ impl<'g> CompiledNet<'g> {
             )
             .map_err(|e| CompileError(e.to_string()))?;
         }
-        g.eval_raw_rates_from_tables(
+        crate::raw::raw_rates(
+            g,
             ye,
             log_t,
             t,
@@ -519,7 +579,10 @@ impl<'g> CompiledNet<'g> {
             &mut ws.raw_t,
             &mut ws.raw_r,
         )
-        .map_err(|e| CompileError(e.to_string()))?;
+        .map_err(CompileError)?;
+        if stop == 1 {
+            return Ok(());
+        }
 
         self.plan.apply::<P>(
             &mut ws.sb,
@@ -531,6 +594,9 @@ impl<'g> CompiledNet<'g> {
             abar,
             zbar,
         )?;
+        if stop == 2 {
+            return Ok(());
+        }
 
         // Reaction programs.
         ws.dydt.fill([0.0; 3]);
@@ -570,11 +636,21 @@ impl<'g> CompiledNet<'g> {
             let rv = [r * rs, r * rs_t, r * rs_r];
             ws.rv0[i] = rv[0];
             let qn = q - qneu;
-            let mut dk = [(0usize, 0.0); 3];
+            let mut dk = [(0usize, 0.0); 4];
             for (k, (idx, m)) in p.dr.iter().enumerate() {
                 dk[k] = (*idx, m.eval(&ws.y) * rs);
             }
-            let ndr = p.dr.len();
+            let mut ndr = p.dr.len();
+            // Y_h1 dependence of the pp-chain split (Consistent semantics).
+            if let Some((pp2, pp3, ih1)) = self.pp {
+                if i == pp2 || i == pp3 {
+                    let d = if i == pp2 { ws.sb.pp_dy } else { -ws.sb.pp_dy };
+                    if d != 0.0 && r != 0.0 {
+                        dk[ndr] = (ih1, r * d);
+                        ndr += 1;
+                    }
+                }
+            }
             for &(s, c) in &p.terms {
                 let d = &mut ws.dydt[s];
                 d[0] += c * rv[0];
@@ -595,6 +671,10 @@ impl<'g> CompiledNet<'g> {
             }
         }
 
+        if stop == 3 {
+            ws.out.eps_nuc = eps[0] + eps_neu + cats[0];
+            return Ok(());
+        }
         let o = &mut ws.out;
         for i in 0..ni {
             let a = self.aion[i];

@@ -17,6 +17,24 @@ use crate::screen::{chugunov_pair, PairConst, PairScreen, ZonePlasma};
 
 const IH1: usize = 2;
 
+/// Which derivatives the compiled network returns (#2228).
+///
+/// `Consistent` (the default) returns the derivatives of the computed
+/// values. `Frozen` reproduces the frozen engine and MESA `26.4.1`, and
+/// exists only for the comparison tests: it leaves out the derivative of
+/// the pp-chain branching fraction (`net/private/net_screen.f90:359-365`)
+/// and keeps the inconsistent T derivative of the low-T cut blend
+/// (`net/private/net_screen.f90:142-143`, deferred #1228). Both
+/// differences are departures from MESA for the project lead's list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Semantics {
+    /// Derivatives of the computed values.
+    #[default]
+    Consistent,
+    /// MESA `26.4.1` derivatives, for comparison tests only.
+    Frozen,
+}
+
 /// How a reaction is screened.
 #[derive(Debug, Clone, Copy)]
 enum Spec {
@@ -57,6 +75,7 @@ pub struct ScreenPlan {
     nonweak: Vec<bool>,
     log_tcut_lo: f64,
     log_tcut_lim: f64,
+    semantics: Semantics,
     /// Reactions with at least one pair factor.
     pub n_screened: usize,
 }
@@ -70,6 +89,9 @@ pub struct ScreenBuf {
     pub rs_t: Vec<f64>,
     /// d rs / drho.
     pub rs_r: Vec<f64>,
+    /// `d rs[pp2] / d Y_h1` from the pp-chain branching fraction (`Consistent`
+    /// only; `rs[pp3]` has the opposite derivative). Zero without the split.
+    pub pp_dy: f64,
     ps: Vec<PairScreen>,
     pexp: Vec<f64>,
 }
@@ -87,6 +109,17 @@ impl ScreenPlan {
     #[allow(clippy::too_many_lines)]
     pub fn compile<P: NetMath>(
         g: &NetGeneralInfo,
+    ) -> Result<Self, CompileError> {
+        Self::compile_with::<P>(g, Semantics::Consistent)
+    }
+
+    /// As [`ScreenPlan::compile`] with the given derivative semantics.
+    ///
+    /// # Errors
+    /// As [`ScreenPlan::compile`].
+    pub fn compile_with<P: NetMath>(
+        g: &NetGeneralInfo,
+        semantics: Semantics,
     ) -> Result<Self, CompileError> {
         let cat = NuclideCatalog::builtin_ref();
         let nr = g.num_reactions;
@@ -300,8 +333,21 @@ impl ScreenPlan {
             nonweak: (0..nr).map(|i| g.weak_reaction_index[i] == 0).collect(),
             log_tcut_lo: g.log_tcut_lo,
             log_tcut_lim: g.log_tcut_lim,
+            semantics,
             n_screened,
         })
+    }
+
+    /// `(pp2, pp3, h1)` reaction and species indices of the pp-chain split.
+    #[must_use]
+    pub fn pp_split(&self) -> Option<(usize, usize, usize)> {
+        self.pp.map(|p| (p.pp2, p.pp3, p.ih1))
+    }
+
+    /// The derivative semantics.
+    #[must_use]
+    pub fn semantics(&self) -> Semantics {
+        self.semantics
     }
 
     /// Unique pairs.
@@ -317,6 +363,7 @@ impl ScreenPlan {
             rs: vec![0.0; self.nr],
             rs_t: vec![0.0; self.nr],
             rs_r: vec![0.0; self.nr],
+            pp_dy: 0.0,
             ps: vec![PairScreen::default(); self.pairs.len()],
             pexp: vec![0.0; self.pairs.len()],
         }
@@ -387,12 +434,32 @@ impl ScreenPlan {
             let rsum = r2 + r3;
             let f2 = if rsum < 1.0e-50 { 0.5 } else { r2 / rsum };
             let f3 = 1.0 - f2;
-            b.rs[pp.pp2] *= f2;
-            b.rs_t[pp.pp2] *= f2;
-            b.rs_r[pp.pp2] *= f2;
-            b.rs[pp.pp3] *= f3;
-            b.rs_t[pp.pp3] *= f3;
-            b.rs_r[pp.pp3] *= f3;
+            let r0 = b.rs[pp.pp2];
+            let (r0t, r0r) = (b.rs_t[pp.pp2], b.rs_r[pp.pp2]);
+            b.rs[pp.pp2] = f2 * r0;
+            b.rs_t[pp.pp2] = f2 * r0t;
+            b.rs_r[pp.pp2] = f2 * r0r;
+            b.rs[pp.pp3] = f3 * r0;
+            b.rs_t[pp.pp3] = f3 * r0t;
+            b.rs_r[pp.pp3] = f3 * r0r;
+            b.pp_dy = 0.0;
+            if self.semantics == Semantics::Consistent && rsum >= 1.0e-50 {
+                // f2 = r2 / (r2 + y_h1 R3): its T, rho and Y_h1 derivatives.
+                let rate3 = b.rs[pp.rate_iii];
+                let (r2t, r3t) =
+                    (b.rs_t[pp.rate_ii], y[pp.ih1] * b.rs_t[pp.rate_iii]);
+                let (r2r, r3r) =
+                    (b.rs_r[pp.rate_ii], y[pp.ih1] * b.rs_r[pp.rate_iii]);
+                let inv2 = 1.0 / (rsum * rsum);
+                let df2t = (r2t * r3 - r2 * r3t) * inv2;
+                let df2r = (r2r * r3 - r2 * r3r) * inv2;
+                let df2y = -r2 * rate3 * inv2;
+                b.rs_t[pp.pp2] += r0 * df2t;
+                b.rs_r[pp.pp2] += r0 * df2r;
+                b.rs_t[pp.pp3] -= r0 * df2t;
+                b.rs_r[pp.pp3] -= r0 * df2r;
+                b.pp_dy = r0 * df2y;
+            }
         }
         for br in &self.branches {
             let mut pg = raw[br.pg];
@@ -430,14 +497,23 @@ impl ScreenPlan {
                         b.rs_r[i] = 0.0;
                     }
                 }
+                b.pp_dy = 0.0;
             } else {
                 // Value as the frozen code; the derivative is the derivative
                 // of that value (the frozen one is not, deferred #1228).
                 let span = self.log_tcut_lim - self.log_tcut_lo;
                 let f = (log_t - self.log_tcut_lo) / span;
                 let tf = 0.5 * (1.0 - cospi(f * f));
-                let dtf_dt =
-                    0.5 * PI * sinpi(f * f) * 2.0 * f / (span * t * LN10);
+                let dtf_dt = match self.semantics {
+                    Semantics::Consistent => {
+                        0.5 * PI * sinpi(f * f) * 2.0 * f / (span * t * LN10)
+                    }
+                    // Upstream overwrites Tfactor before sinpi(Tfactor**2)
+                    // and drops the inner 2 f (net_screen.f90:142-143).
+                    Semantics::Frozen => {
+                        0.5 * PI * sinpi(tf * tf) * 2.0 / (span * t * LN10)
+                    }
+                };
                 for i in 0..self.nr {
                     if self.nonweak[i] {
                         b.rs_t[i] = tf * b.rs_t[i] + dtf_dt * b.rs[i];
@@ -445,6 +521,7 @@ impl ScreenPlan {
                         b.rs[i] *= tf;
                     }
                 }
+                b.pp_dy *= tf;
             }
         }
         Ok(())
