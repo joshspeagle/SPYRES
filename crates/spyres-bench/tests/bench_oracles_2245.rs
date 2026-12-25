@@ -23,7 +23,7 @@ fn bicub_prevalidated_matches_interp_evbicub_db_bits_and_clamps_domain() {
         }
     }
     let bc = BicubicBc::NotAKnot;
-    let (coeffs, ilinx, iliny) = interp_mkbicub_db(
+    let (coeffs, uniform_x, uniform_y) = interp_mkbicub_db(
         &x_grid,
         &y_grid,
         &f_vals,
@@ -37,7 +37,7 @@ fn bicub_prevalidated_matches_interp_evbicub_db_bits_and_clamps_domain() {
         &[],
     )
     .expect("valid bilinear bicubic table");
-    assert!(ilinx && iliny, "expected uniform x and y grids");
+    assert!(uniform_x && uniform_y, "expected uniform x and y grids");
 
     // `interp_evbicub_db` intentionally reproduces MESA 26.4.1 `fvbicub_db`'s
     // implicit-REAL (`f32`) basis scalars (~2.4e-8 offset vs exact f64), so

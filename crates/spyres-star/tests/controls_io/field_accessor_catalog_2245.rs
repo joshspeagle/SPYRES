@@ -248,7 +248,21 @@ fn value_matches_fortran(
 #[test]
 fn star_get_field_types_and_ranks_match_mesa_inc_fixture() {
     let decls = load_mesa_field_types("star");
-    let model = zams_model();
+    let mut model = zams_model();
+    // Bare `load_zams_model` skips `set_net`/`set_rate_factors`, leaving
+    // `aux.rate_factors` unallocated (`HydroAuxState::new`), unlike MESA's
+    // `model_builder` path (`star/job/run_star_support.f90:1476-1527`).
+    assert!(
+        matches!(
+            star_get_field(&model, "star:rate_factors"),
+            Ok(StarFieldValue::None)
+        ),
+        "expected unallocated aux.rate_factors before set_rate_factors"
+    );
+    let net_info = spyres_star::micro::micro::resolve_model_net(&model)
+        .expect("resolve ZAMS network");
+    spyres_star::micro::net::set_rate_factors(&mut model, &net_info)
+        .expect("populate aux.rate_factors via set_rate_factors");
     let mut checked = 0_usize;
     let mut mismatches = Vec::new();
     let mut known_hit = 0_usize;
