@@ -32,7 +32,7 @@ use spyres_next_num::{CostCounters, MathPolicy, Real, WorkEvent};
 
 use crate::consts::FOUR_PI;
 use crate::mlt::{Convection, FaceOut};
-use crate::physics::{face_convection, face_masses, CellData};
+use crate::physics::{face_convection, face_masses, Cell, CellData};
 use crate::species::N_SPECIES;
 use spyres_next_num::Plain;
 
@@ -40,8 +40,13 @@ use spyres_next_num::Plain;
 /// default `set_min_D_mix = .false.`.
 pub const MIN_D_MIX: f64 = 0.0;
 
+/// Faces per pool task of [`face_profile`].
+const FACE_CHUNK: usize = 64;
+
 /// Convection at every face of `state` (entry 0, the surface, is unused),
-/// with the face density.
+/// with the face density. Each face is computed on its own, on the pool
+/// when it has more than one thread, so the result is the same for any
+/// thread count.
 #[must_use]
 pub fn face_profile<P: MathPolicy>(
     state: &State,
@@ -49,33 +54,67 @@ pub fn face_profile<P: MathPolicy>(
     conv: Convection,
 ) -> Vec<(f64, FaceOut<Plain<P>>)> {
     let nz = state.n_zones();
-    let m = face_masses(&state.dm);
     let cells = CellData {
         trial: state,
         derived,
         net: None,
     };
-    let mut out = Vec::with_capacity(nz);
-    for k in 0..nz {
+    let inputs = FaceInputs {
+        cells: (0..nz).map(|k| cells.plain::<P>(k)).collect(),
+        dm: state.dm.clone(),
+        m: face_masses(&state.dm),
+        ln_rho: state.ln_rho.clone(),
+        conv,
+    };
+    let pool = spyres_next_micro::pool::global();
+    if pool.threads() < 2 || nz <= FACE_CHUNK {
+        return (0..nz).map(|k| inputs.face(k)).collect();
+    }
+    let inputs = std::sync::Arc::new(inputs);
+    spyres_next_micro::pool::map_chunks(
+        pool,
+        nz.div_ceil(FACE_CHUNK),
+        move |c| {
+            (c * FACE_CHUNK..((c + 1) * FACE_CHUNK).min(nz))
+                .map(|k| inputs.face(k))
+                .collect::<Vec<_>>()
+        },
+    )
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+/// Owned inputs of [`face_profile`], so pool tasks can hold them.
+struct FaceInputs<P: MathPolicy> {
+    cells: Vec<Cell<Plain<P>>>,
+    dm: Vec<f64>,
+    m: Vec<f64>,
+    ln_rho: Vec<f64>,
+    conv: Convection,
+}
+
+impl<P: MathPolicy> FaceInputs<P> {
+    /// Face density and convection at face `k` (face 1 stands in for 0).
+    fn face(&self, k: usize) -> (f64, FaceOut<Plain<P>>) {
+        let nz = self.dm.len();
         let kk = k.max(1).min(nz - 1);
-        let (o, own) = (cells.plain::<P>(kk - 1), cells.plain::<P>(kk));
         let (_, f) = face_convection(
-            &o,
-            &own,
-            state.dm[kk - 1],
-            state.dm[kk],
-            m[kk],
-            conv,
+            &self.cells[kk - 1],
+            &self.cells[kk],
+            self.dm[kk - 1],
+            self.dm[kk],
+            self.m[kk],
+            self.conv,
         );
         let (wo, wi) = (
-            state.dm[kk] / (state.dm[kk - 1] + state.dm[kk]),
-            state.dm[kk - 1] / (state.dm[kk - 1] + state.dm[kk]),
+            self.dm[kk] / (self.dm[kk - 1] + self.dm[kk]),
+            self.dm[kk - 1] / (self.dm[kk - 1] + self.dm[kk]),
         );
         let rho =
-            wo * P::exp(state.ln_rho[kk - 1]) + wi * P::exp(state.ln_rho[kk]);
-        out.push((rho, f));
+            wo * P::exp(self.ln_rho[kk - 1]) + wi * P::exp(self.ln_rho[kk]);
+        (rho, f)
     }
-    out
 }
 
 /// The convective-mixing transport component.

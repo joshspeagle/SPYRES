@@ -207,6 +207,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     start.dt = cfg.schedule.first().copied().unwrap_or(dts[0]);
     std::fs::create_dir_all(out.join("LOGS"))?;
     std::fs::create_dir_all(out.join("profiles"))?;
+    // The diagnostics column of steps.tsv reads the lab records.
+    spyres_next_star::diag::enable(true);
     let mut steps_tsv = String::from(
         "model\tdt_s\twall_s\ttries\titerations\tresiduals\tjacobians\tprovider_zones\tburn_substeps\tlimiting\tratio",
     );

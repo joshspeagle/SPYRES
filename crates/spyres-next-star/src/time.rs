@@ -29,6 +29,10 @@ const L_FLOOR: f64 = 1e-3;
 /// The last try `(x0, x1, h)` and the previous accepted step `(dx, h)`.
 type LteMemory = (Option<(Vec<f64>, Vec<f64>, f64)>, Option<(Vec<f64>, f64)>);
 
+/// Block size and structure-variable offsets the diagnostic names were
+/// built for.
+type NamesKey = (usize, [Option<usize>; 4]);
+
 /// Backward Euler whose time estimate follows MESA's `varcontrol`: the
 /// mean over all unknowns of the weighted absolute change over the step,
 /// with weight 1 on `ln rho`, `ln T`, `ln r` (so a change is a relative
@@ -56,8 +60,9 @@ pub struct BeVarcontrol {
     memory: std::sync::Mutex<LteMemory>,
     /// With `lte`, no time estimate on a step without a previous one.
     pub first_step_free: bool,
-    /// Variable names by position in a block, for diagnostics.
-    names: std::sync::Mutex<Vec<&'static str>>,
+    /// Variable names by position in a block, for diagnostics, with the
+    /// block size and structure offsets they were built for.
+    names: std::sync::Mutex<(NamesKey, Vec<&'static str>)>,
     /// Start each solve from a linear extrapolation of the two most recent
     /// accepted states (`#2225`).
     pub predict: bool,
@@ -77,16 +82,20 @@ impl BeVarcontrol {
     }
 
     fn record(&self, c: &[f64]) {
-        let names = self.names.lock().map(|n| n.clone()).unwrap_or_default();
-        let nb = names.len().max(1);
-        let (top, rest5) = crate::diag::concentration(c, 5);
-        let (_, rest20) = crate::diag::concentration(c, 20);
+        if !crate::diag::enabled() {
+            return;
+        }
+        let Ok(names) = self.names.lock() else {
+            return;
+        };
+        let nb = names.1.len().max(1);
+        let (top, [rest5, rest20]) = crate::diag::concentration(c, [5, 20]);
         crate::diag::set(
             "time",
             format!(
                 "cell {} {} outside_top5 {:.3} outside_top20 {:.3}",
                 top / nb,
-                names.get(top % nb).copied().unwrap_or("?"),
+                names.1.get(top % nb).copied().unwrap_or("?"),
                 rest5,
                 rest20
             ),
@@ -109,7 +118,7 @@ impl BeVarcontrol {
         Self {
             lte,
             memory: std::sync::Mutex::new((None, None)),
-            names: std::sync::Mutex::new(Vec::new()),
+            names: std::sync::Mutex::new(((0, [None; 4]), Vec::new())),
             first_step_free: lte,
             predict: false,
         }
@@ -217,26 +226,31 @@ impl Integrator for BeVarcontrol {
     }
 
     fn weights(&self, layout: &Layout, x: &[f64], w: &mut [f64]) {
+        const VARS: [StructVar; 4] = [
+            StructVar::LnRho,
+            StructVar::LnT,
+            StructVar::LnR,
+            StructVar::Lum,
+        ];
         let nb = layout.block_size();
+        let key = (nb, VARS.map(|v| layout.offset(VarClass::Structure(v))));
         if let Ok(mut names) = self.names.lock() {
-            *names = (0..nb)
-                .map(|i| {
-                    [
-                        StructVar::LnRho,
-                        StructVar::LnT,
-                        StructVar::LnR,
-                        StructVar::Lum,
-                    ]
-                    .into_iter()
-                    .find(|v| layout.offset(VarClass::Structure(*v)) == Some(i))
-                    .map_or("x", |v| match v {
-                        StructVar::LnRho => "lnRho",
-                        StructVar::LnT => "lnT",
-                        StructVar::LnR => "lnR",
-                        _ => "L",
+            if names.0 != key {
+                names.1 = (0..nb)
+                    .map(|i| {
+                        VARS.iter()
+                            .zip(key.1)
+                            .find(|(_, o)| *o == Some(i))
+                            .map_or("x", |(v, _)| match v {
+                                StructVar::LnRho => "lnRho",
+                                StructVar::LnT => "lnT",
+                                StructVar::LnR => "lnR",
+                                _ => "L",
+                            })
                     })
-                })
-                .collect();
+                    .collect();
+                names.0 = key;
+            }
         }
         let lum = layout.offset(VarClass::Structure(StructVar::Lum));
         let nv = layout.n_vars();
@@ -290,7 +304,17 @@ impl Integrator for BeVarcontrol {
                 if let Some(acc) = accepted {
                     mem.1 = Some(acc);
                 }
-                mem.0 = Some((x0.clone(), x1.clone(), dt));
+                // Reuse the buffers of the last estimate.
+                match &mut mem.0 {
+                    Some((a, b, h))
+                        if a.len() == x0.len() && b.len() == x1.len() =>
+                    {
+                        a.copy_from_slice(x0);
+                        b.copy_from_slice(x1);
+                        *h = dt;
+                    }
+                    last => *last = Some((x0.clone(), x1.clone(), dt)),
+                }
                 if let Some((dx_prev, h_prev)) = &mem.1 {
                     if dx_prev.len() == x0.len() && *h_prev > 0.0 {
                         let r = dt / h_prev;
@@ -303,7 +327,7 @@ impl Integrator for BeVarcontrol {
                         let c = Self::mask_edge(
                             c,
                             weights.len(),
-                            self.names.lock().map(|n| n.len()).unwrap_or(1),
+                            self.names.lock().map(|n| n.1.len()).unwrap_or(1),
                         );
                         self.record(&c);
                         let s: f64 = c.iter().sum();
@@ -336,7 +360,7 @@ impl Integrator for BeVarcontrol {
         let c = Self::mask_edge(
             c,
             weights.len(),
-            self.names.lock().map(|n| n.len()).unwrap_or(1),
+            self.names.lock().map(|n| n.1.len()).unwrap_or(1),
         );
         self.record(&c);
         let s: f64 = c.iter().sum();
