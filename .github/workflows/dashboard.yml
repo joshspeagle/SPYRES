@@ -108,21 +108,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - shard: rest 1
-            id: rest-1
-            package: rest
-            index: 1
-            total: 3
-          - shard: rest 2
-            id: rest-2
-            package: rest
-            index: 2
-            total: 3
-          - shard: rest 3
-            id: rest-3
-            package: rest
-            index: 3
-            total: 3
+          - shard: gyre 4/6
+            id: gyre-4
+            package: spyres-gyre
+            index: 4
+            total: 6
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
