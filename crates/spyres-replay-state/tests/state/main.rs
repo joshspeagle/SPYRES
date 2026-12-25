@@ -53,6 +53,8 @@
 
 #![forbid(unsafe_code)]
 
+mod field_accessor_cross_2245;
+
 use std::collections::HashMap;
 use std::io::Cursor;
 use std::process::Command;

@@ -10,6 +10,7 @@ mod controls_162;
 mod cov4b_astero_coverage;
 mod interpolate_ratio_r02;
 mod loud_controls;
+mod parser_errors_2245;
 mod pown_grouping_581c;
 mod search_162;
 mod search_columns_860;
