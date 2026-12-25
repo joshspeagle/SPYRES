@@ -225,6 +225,7 @@ control meaning, a fixed upstream bug, a different default.
 | `v0.3.0` | default engine; everything ported by `v0.2.0` within band or under approved departures; speed preset released; departures listed |
 | `v0.4.0` | Python/PyO3 front end, public API, UI/UX, full plotting and documentation built on the configuration schema |
 | `v0.5.0` | JAX vectorization and automatic differentiation, using the `Real`-generic kernels as the specification |
+| `v0.6.0` (optional) | speed up the `mesa-26.4.1` engine with its output unchanged; all 106 cases still bit-identical, and measurably faster (`#2235`) |
 
 A later MESA release becomes a new frozen engine (`mesa-<version>`), built with the same procedure as `v0.1.0`.
 
