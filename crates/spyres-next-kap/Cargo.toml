@@ -9,6 +9,7 @@ description = "Fast opacity for the clean-slate spyres engine (v0.3.0 lab, #2225
 publish = false
 
 [dependencies]
+rayon.workspace = true
 spyres-kap = { path = "../spyres-kap" }
 spyres-chem = { path = "../spyres-chem" }
 spyres-const = { path = "../spyres-const" }

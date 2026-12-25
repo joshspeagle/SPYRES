@@ -1,6 +1,6 @@
 #![allow(clippy::all, clippy::pedantic)] // probe binary (#2225 lab), not library code
 //! Where the frozen opacity spends its time, per zone (#2225, probe).
-//! Usage: `kapprof <capture dir> <every> [zbase]`
+//! Usage: `kapprof <capture dir> <every> [zbase] [a09]`
 use spyres_chem::composition::get_composition_info;
 use spyres_chem::NuclideCatalog;
 use spyres_kap::blend::{
@@ -32,10 +32,16 @@ fn main() {
     let a: Vec<String> = std::env::args().collect();
     let (chem_id, zones) = load(&PathBuf::from(&a[1]), a[2].parse().unwrap());
     let zbase: f64 = a.get(3).map_or(0.02, |s| s.parse().unwrap());
-    let cfg = KapConfig {
+    let mut cfg = KapConfig {
         zbase,
         ..KapConfig::default()
     };
+    if a.get(4).map(String::as_str) == Some("a09") {
+        // The 12M case's controls (inlist_common, inlist_mass_Z_wind_rotation).
+        cfg.kap_option = spyres_kap::KapOption::A09;
+        cfg.kap_co_option = spyres_kap::KapCoOption::A09Co;
+        cfg.kap_low_t_option = spyres_kap::KapLowTOption::LowTFa05A09p;
+    }
     let eos = FastEos::new(chem_id.clone()).unwrap();
     let cat = NuclideCatalog::builtin_ref();
     let ln10 = std::f64::consts::LN_10;
@@ -245,4 +251,22 @@ fn main() {
     println!("us/zone: kap_get {whole:.3}; composition {comp:.3}; radiative (blend_T) {rad:.3}; conduction {cond:.3}");
     println!("  high-T alone on {} zones {high_t:.3}; low-T alone on {} zones {low_t:.3}", hi_idx.len(), lo_idx.len());
     println!("  max |kap/kap_MESA - 1| = {worst:.2e} (zbase {zbase})");
+    let mut bad: Vec<(f64, f64, f64)> = zs
+        .iter()
+        .map(|z| {
+            let k = kap_get(
+                &cfg, &chem_id, &z.x, z.lr, z.lt, z.fe[0], z.fe[1], z.fe[2],
+                z.eta[0], z.eta[1], z.eta[2],
+            )
+            .unwrap()
+            .kap;
+            (((k - z.aux) / z.aux).abs(), z.lt, z.lr)
+        })
+        .filter(|b| b.0 > 1e-10)
+        .collect();
+    bad.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let (tmin, tmax) = bad
+        .iter()
+        .fold((f64::MAX, f64::MIN), |a, b| (a.0.min(b.1), a.1.max(b.1)));
+    println!("  zones off by > 1e-10: {} of {n}; logT range [{tmin:.2}, {tmax:.2}]; worst at logT {:.2} logRho {:.2}", bad.len(), bad.first().map_or(0.0, |b| b.1), bad.first().map_or(0.0, |b| b.2));
 }

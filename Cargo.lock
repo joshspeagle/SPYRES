@@ -866,6 +866,7 @@ dependencies = [
 name = "spyres-next-kap"
 version = "0.1.0"
 dependencies = [
+ "rayon",
  "spyres-autodiff",
  "spyres-chem",
  "spyres-const",
