@@ -14,6 +14,7 @@ import sys
 from typing import Any
 
 import pytest
+import yaml
 
 from spyres.testing.dashboard import _coverage, _scorecard, dashboard
 from spyres.testing.inventory import (
@@ -146,7 +147,10 @@ def test_live_scorecard_snapshot_partitions_and_prose_hygiene() -> None:
         by_mod["adipls"].rust_lines_total
         == rust_by_crate["spyres-adipls"]["lines"]
     )
-    assert by_mod["stella"].rust_lines_total is None
+    assert (
+        by_mod["stella"].rust_lines_total
+        == rust_by_crate["spyres-stella"]["lines"]
+    )
     assert by_mod["stella"].python_statements_total is None
     assert all_m.rust_lines_total == sum(
         r.rust_lines_total
@@ -738,3 +742,22 @@ def test_dashboard_collect_coverage_cli_writes_measured_metadata(
     }
     assert saved_cases["rust_with_cases"]["case_mode"] == "short"
     assert saved_cases["rust_with_cases"]["cases_measured"] == 16
+
+
+def test_dashboard_workflow_checks_scorecard_before_pushing_coverage() -> None:
+    """Refresh job runs ``test_module_scorecard.py`` before pushing to main."""
+    wf_path = REPO_ROOT / ".github" / "workflows" / "dashboard.yml"
+    wf = yaml.safe_load(wf_path.read_text(encoding="utf-8"))
+    steps = wf["jobs"]["refresh-coverage"]["steps"]
+    push_step = next(s for s in steps if s.get("id") == "push_dash")
+    run_script = str(push_step["run"])
+    pytest_pos = run_script.find(
+        "tests/dashboard_docs/test_module_scorecard.py"
+    )
+    add_pos = run_script.find("git add benchmarks/dashboard/")
+    push_pos = run_script.find("git push origin HEAD:main")
+    assert pytest_pos != -1
+    assert add_pos != -1
+    assert push_pos != -1
+    assert pytest_pos < add_pos < push_pos
+    assert "pytest" in run_script[:add_pos]

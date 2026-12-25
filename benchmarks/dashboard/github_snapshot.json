@@ -293,8 +293,8 @@
     },
     {
       "phase": "Phase D",
-      "open": 1,
-      "closed": 2,
+      "open": 0,
+      "closed": 3,
       "issues": [
         {
           "number": 170,
@@ -309,7 +309,7 @@
         {
           "number": 172,
           "title": "[Audit D3] Port STELLA (radiative-transfer code bundled with MESA), after all test-suite cases pass",
-          "state": "open"
+          "state": "closed"
         }
       ]
     },
@@ -332,7 +332,7 @@
     },
     {
       "phase": "Deferred scope",
-      "open": 15,
+      "open": 17,
       "closed": 1,
       "issues": [
         {
@@ -414,25 +414,25 @@
           "number": 2000,
           "title": "[Deferred scope] OP mono remnants: mombarg radiative accelerations and composition-free get_kap callers",
           "state": "open"
+        },
+        {
+          "number": 2075,
+          "title": "[Tooling] Resume budget-stopped harness cases with spyres harness run --resume",
+          "state": "open"
+        },
+        {
+          "number": 2197,
+          "title": "[Deferred scope] STELLA unreachable non-shipped input branches (9 StellaError::Unsupported sites)",
+          "state": "open"
         }
       ]
     }
   ],
   "open_pull_requests": [
     {
-      "number": 2043,
-      "title": "Draft: standalone examples/extras workspace and V2-X6a RSP Rust handlers",
+      "number": 2248,
+      "title": "ci(freeze): add freeze guard and workspace-change frozen-gate triggers (#2209)",
       "draft": true
-    },
-    {
-      "number": 2048,
-      "title": "docs(extras): draft public spyres.extras API design note and skeleton",
-      "draft": true
-    },
-    {
-      "number": 2053,
-      "title": "feat(config): native Option B spyres-config/1 intake and 3-suite runner wiring (V2-K3)",
-      "draft": false
     }
   ],
   "deferred_169": [
@@ -3175,6 +3175,430 @@
     {
       "number": 1993,
       "title": "[Deferred bug] net eval_net leaves intent(out) outputs undefined under rates_only, symbolic and just_dxdt",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2061,
+      "title": "[Deferred bug] star: profile:grav_eff reads uninitialized s% dxh_v when v_flag = .false. and zero_when_allocate = .false.",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2098,
+      "title": "[Deferred bug] astero/work set_constraint_value('Rcz') leaves intent(out) val unset when no convective-zone base matches",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2118,
+      "title": "[Deferred bug] STELLA: single-precision E literals in double-precision azdat and sahaz tables",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2119,
+      "title": "[Deferred bug] STELLA: sahaz.f Chames element labels disagree with azdat.f atomic numbers at slots 11-12",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2120,
+      "title": "[Deferred bug] STELLA: opazr.f nests Cneutr^2 on Yat(2) in neutral-scattering term",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": true
+    },
+    {
+      "number": 2121,
+      "title": "[Deferred bug] STELLA: evesn2.f IndAbun initialization silently overwrites sn2.eve AVERG input",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2122,
+      "title": "[Deferred bug] STELLA: evesn2.f implicit-integer IURS truncates LOG10(10**ULGR/RSOL) to 3",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2123,
+      "title": "[Deferred bug] STELLA: evesn2.f prints AM(K)*UM before assignment on DM(K) < 0 error path",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2124,
+      "title": "[Deferred enhancement] STELLA: evesn2.f computes TPH4 at line 813 and immediately overwrites it at line 814",
+      "state": "open",
+      "kind": "enhancement",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2125,
+      "title": "[Deferred bug] STELLA: sahaz.f relies on -fno-automatic static carryover for PotZM (and dead Scap write at :154)",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2126,
+      "title": "[Deferred bug] STELLA: evesn2.f calls OPACIT with LST=0 using zero/stale XeT and ScapT",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2127,
+      "title": "[Deferred bug] STELLA: COMMON /ABUND/ XYZA overwritten by URSOSZ before StradIO writes mesa.mod",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2139,
+      "title": "[Deferred bug] STELLA: hMinusAbsorp.f calc_K_bf_wl omits implicit real*8 (REAL*4 bf_alpha, bf_lambda0, bf_Cn, 1/bf_lambda0)",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2140,
+      "title": "[Deferred bug] STELLA: hMinusAbsorp.f calc_K_ff_wl uses undeclared static integer n in T5040**(n/2+0.5d0) and REAL*4 DATA tables",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2141,
+      "title": "[Deferred bug] STELLA: edensol.f relies on -fno-automatic static carryover for eden warm-start",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2142,
+      "title": "[Deferred bug] STELLA: setnucms.f assigns duplicate nuclear masses at Z=84/85 and Z=94/95",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": true
+    },
+    {
+      "number": 2144,
+      "title": "[Deferred bug] STELLA: pfsaha.f mixes single-precision DATA literals and REAL*4 constants into real*8 partition functions",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2145,
+      "title": "[Deferred bug] STELLA: sahaeqn.f truncates ionpotHminus in REAL*4 DATA and overrides sahacoef with hardcoded constant",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2146,
+      "title": "[Deferred bug] STELLA: gffcalc.f truncates pi, 1.2, and 0.37 to REAL*4",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2147,
+      "title": "[Deferred bug] STELLA: edensol.f evaluates 10.**(min(-12+ian,-1)) step factor in REAL*4",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2148,
+      "title": "[Deferred bug] STELLA: lineexpab_cor.f evaluates tenlog, gf0, wavelen0, and gf*wavelen in REAL*4",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2149,
+      "title": "[Deferred bug] STELLA: lineexpab_cor.f leaves enrwt(1) unset (0.0 via -fno-automatic startup zero-init)",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2150,
+      "title": "[Deferred bug] STELLA: ronfndec.f clamps rho and temp endpoints after storing unclamped grid coordinates",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": true
+    },
+    {
+      "number": 2151,
+      "title": "[Deferred bug] STELLA: ronfndec.f writes hpbanab1 only when nw == 6",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": true
+    },
+    {
+      "number": 2152,
+      "title": "[Deferred bug] STELLA: ronfndec.f evaluates table log-opacities with alog(sngl(...))",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2153,
+      "title": "[Deferred bug] STELLA: opacityt.f and lineexpab_cor.f define unused wrong fourpi constants and unused photoCross import",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2154,
+      "title": "[Deferred enhancement] STELLA: unify inconsistent physical constants across vladsf routines",
+      "state": "open",
+      "kind": "enhancement",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2159,
+      "title": "[Deferred bug] STELLA: M30Y12 omits IRANK decrement on zero pivot causing cascading out-of-bounds accesses",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2160,
+      "title": "[Deferred bug] STELLA: M28Y12 and M28BYS pass shifted A(I1) with unshifted ICN to F01BRQ",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2161,
+      "title": "[Deferred bug] STELLA: M30BYS inverted zero check leaves nonzero W entries stale across rows",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2162,
+      "title": "[Deferred bug] STELLA: M30CYN overflow early returns leave IP(N) negated and omit MTYPE=2 guards",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2163,
+      "title": "[Deferred bug] STELLA: M30Y12 exits partial-factor pack loop early and tests ICN(JJ) before bounds check",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2164,
+      "title": "[Deferred bug] STELLA: M28Y12/M28BYS/M28CYS flag and advisory-check quirks",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2165,
+      "title": "[Deferred bug] STELLA: P01ABF/X04BAF comment out message formatting and vtimef90.f ships stub/debug helpers",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2169,
+      "title": "[Deferred bug] STELLA: oparon.f adds DTp to Tp before calling BLACKD(L, Tp + DTp)",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2170,
+      "title": "[Deferred bug] STELLA: volenpumnoint.f omits D0 on REAL*4 Parameter(C8, Alp) constants",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2171,
+      "title": "[Deferred bug] STELLA: obsubvri.f truncates filter DATA tables to REAL*4 and resets freqfind",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2172,
+      "title": "[Deferred bug] STELLA: eddi.f dead-overwrites Rcore and clamped Lfr0 (OOB), omits 2.0 factor, uses REAL*4 0.025",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2173,
+      "title": "[Deferred bug] STELLA: traneq.f and hcdfjrad.f asymmetric Ncnd < 0 indexing, raw FSAVE, and FREQMN(2) at L=1",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2174,
+      "title": "[Deferred bug] STELLA: hcdfjrad.f and hcdfnrad.f rely on -fno-automatic carryover for DFLDTP, DFLDRR, and FLX",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2175,
+      "title": "[Deferred bug] STELLA: hcdfnrad.f debug branch hardcodes LfrDebug = 56 > NFREQ = 40 (OOB)",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2176,
+      "title": "[Deferred bug] STELLA: ubv.f declares truncated COMMON /COLOR/ omitting MR, MI, LubvR, LubvI",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2177,
+      "title": "[Deferred bug] STELLA: gdepos6.f hardcodes Ngamma = 2 (dead Igamma == 1 branch) and updates tauz before exp(-tauz)",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2178,
+      "title": "[Deferred bug] STELLA: lbalsw.f %B: print loop reads lthick(1..75, km) past LTHICK(40, 400)",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2182,
+      "title": "stella: stradio.f omits bolM from COMMON /RAD/, shifting mesa.prf header fields",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2183,
+      "title": "stella: lbalsw.f PRIBAL leaves XPH stale under -fno-automatic when Ncnd == 0",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2186,
+      "title": "stella: stella_extras.f90 interp_logLbol returns logL_lbol(num_lbol) for time < time_lbol(1)",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2187,
+      "title": "stella: stella_extras.f90 mesa.vel_feII extrapolates at k == 2 when tau_sob never crosses thresholds",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2188,
+      "title": "stella: stella_extras.f90 lbol dedup check uses num_lbol > 1 instead of num_lbol >= 1",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2189,
+      "title": "stella: stella_extras.f90 uses v_sob_{lo,med}_tau == 0d0 numeric sentinel instead of boolean flag",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2235,
+      "title": "[Deferred enhancement] Speed up the mesa-26.4.1 engine with bit-identical refactors after v0.5.0",
+      "state": "open",
+      "kind": "enhancement",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2238,
+      "title": "[Deferred bug] net/private/net_screen.f90:360-365: set_combo_screen_rates leaves the derivative of the PP-II/PP-III branching fraction out of the rate derivatives",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2239,
+      "title": "[Deferred bug] net/private/net_approx21.f90:305-343,951-954,1691,2003: approx21 leaves terms out of the T, Rho and composition derivatives of rates and eps_neu",
       "state": "open",
       "kind": "upstream-bug",
       "parity_pending": false,
@@ -6749,6 +7173,23 @@
         "area: astero",
         "bug"
       ]
+    },
+    {
+      "number": 2055,
+      "title": "[Parity] Profile columns QQ, grav_eff, and tau_cool mismatch MESA 26.4.1 in all_columns_oracle",
+      "state": "closed",
+      "labels": [
+        "area: star",
+        "parity-pending"
+      ]
+    },
+    {
+      "number": 2107,
+      "title": "[Parity] astero search writes extra tracks/sample_NNNN_history.data files not written by MESA 26.4.1",
+      "state": "closed",
+      "labels": [
+        "area: astero"
+      ]
     }
   ],
   "known_gaps_issues": [
@@ -6788,18 +7229,13 @@
       "state": "open"
     },
     {
-      "number": 2136,
-      "title": "[Bug] Vacuous early returns in Rust/Python tests when SPYRES_REQUIRE_ZERO_SKIPS=1 (adipls_a3, pulse_fgong_atm, repo-wide scan)",
+      "number": 2181,
+      "title": "[Test gap] xstella6 full run is CI-job/campaign only",
       "state": "open"
     },
     {
       "number": 2190,
       "title": "[Test gap] Campaign --ignored tests requiring unpackaged full MESA tree or local fgong.bin capture",
-      "state": "open"
-    },
-    {
-      "number": 2181,
-      "title": "[Test gap] xstella6 full run is CI-job/campaign only",
       "state": "open"
     },
     {

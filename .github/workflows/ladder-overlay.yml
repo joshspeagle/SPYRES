@@ -1,0 +1,469 @@
+name: Ladder Overlay
+
+# Runs one manifest test case across a matrix of validated namelist overlays
+# (for example mesh/timestep convergence ladders for star/1.3M_ms_high_Z,
+# star/1.5M_with_diffusion, or star/16M_predictive_mix). Optionally captures a
+# shared pre-start photo on the unmodified default mesh before dispatching the
+# overlay matrix from that photo.
+#
+# IMPORTANT: Hosted runs measure accuracy only; wall times are NOT
+# timing-comparable to pinned local measurements.
+#
+# Dispatch manually with `workflow_dispatch`:
+#
+#   gh workflow run ladder-overlay.yml --ref <branch> \
+#     -f case="star/1.3M_ms_high_Z" \
+#     -f photo_restart_model="9" \
+#     -f base_overlay_json='{"controls":{"time_delta_coeff":0.25,"varcontrol_target":2.5e-4,"max_timestep_factor":1.05}}' \
+#     -f overlays_json='[{"label":"m0.9","overlay":{"controls":{"mesh_delta_coeff":0.9}}},{"label":"m1.0","overlay":{"controls":{"mesh_delta_coeff":1.0}}}]'
+
+on:
+  workflow_dispatch:
+    inputs:
+      case:
+        description: >-
+          Single suite/case from benchmarks/history_harness/case_manifest.toml
+          (for example "star/1.3M_ms_high_Z")
+        required: true
+        type: string
+      overlays_json:
+        description: >-
+          JSON array (1..16) of {"label":"...","overlay":{"controls":{...}}}
+          entries (allowed sections: star_job, eos, kap, controls)
+        required: true
+        type: string
+      base_overlay_json:
+        description: >-
+          Optional shared JSON overlay object applied to every ladder point
+          (for example {"controls":{"time_delta_coeff":0.25}})
+        required: false
+        type: string
+        default: "{}"
+      photo_restart_model:
+        description: >-
+          Optional positive model number (star suite only): run the unmodified
+          case to this model with photo_interval=N first, then restart every
+          overlay point from photos/xNNN (for example "9" for 1.3M_ms_high_Z)
+        required: false
+        type: string
+        default: ""
+      target_inlist:
+        description: >-
+          Optional plain filename inside the case directory to patch (empty
+          infers from rn -> extra_*_inlist_name(1))
+        required: false
+        type: string
+        default: ""
+      history_interval_one:
+        description: >-
+          Explicitly inject controls.history_interval = 1 (default true)
+        required: false
+        type: boolean
+        default: true
+      write_profiles:
+        description: >-
+          Pass --write-profiles to spyres trace (default false; increases RSS)
+        required: false
+        type: boolean
+        default: false
+      respect_intervals:
+        description: >-
+          Pass --respect-intervals to spyres trace (default true)
+        required: false
+        type: boolean
+        default: true
+      allow_unsupported_controls:
+        description: >-
+          Pass --allow-unsupported-controls to spyres trace (default false)
+        required: false
+        type: boolean
+        default: false
+      timeout_sec:
+        description: >-
+          Per-point timeout in seconds; empty uses case_budgets.toml
+        required: false
+        type: string
+        default: ""
+      max_rss_gb:
+        description: >-
+          Per-point RSS memory budget in GiB (0.5..14.0)
+        required: false
+        type: string
+        default: "5.5"
+
+permissions:
+  contents: read
+
+env:
+  OMP_NUM_THREADS: "4"
+  OPENBLAS_NUM_THREADS: "4"
+  MKL_NUM_THREADS: "4"
+  RAYON_NUM_THREADS: "4"
+  JAX_PLATFORMS: "cpu"
+
+jobs:
+  plan:
+    name: Validate Inputs and Plan Overlay Matrix
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      suite: ${{ steps.plan.outputs.suite }}
+      case: ${{ steps.plan.outputs.case }}
+      photo_restart_model: ${{ steps.plan.outputs.photo_restart_model }}
+      target_inlist: ${{ steps.plan.outputs.target_inlist }}
+      history_interval_one: ${{ steps.plan.outputs.history_interval_one }}
+      write_profiles: ${{ steps.plan.outputs.write_profiles }}
+      respect_intervals: ${{ steps.plan.outputs.respect_intervals }}
+      allow_unsupported_controls: ${{ steps.plan.outputs.allow_unsupported_controls }}
+      timeout_sec: ${{ steps.plan.outputs.timeout_sec }}
+      job_minutes: ${{ steps.plan.outputs.job_minutes }}
+      max_rss_gb: ${{ steps.plan.outputs.max_rss_gb }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Validate case and overlay specification
+        id: plan
+        env:
+          CASE: ${{ inputs.case }}
+          OVERLAYS_JSON: ${{ inputs.overlays_json }}
+          BASE_OVERLAY_JSON: ${{ inputs.base_overlay_json }}
+          PHOTO_RESTART_MODEL: ${{ inputs.photo_restart_model }}
+          TARGET_INLIST: ${{ inputs.target_inlist }}
+          HISTORY_INTERVAL_ONE: ${{ inputs.history_interval_one }}
+          WRITE_PROFILES: ${{ inputs.write_profiles }}
+          RESPECT_INTERVALS: ${{ inputs.respect_intervals }}
+          ALLOW_UNSUPPORTED_CONTROLS: ${{ inputs.allow_unsupported_controls }}
+          TIMEOUT_SEC: ${{ inputs.timeout_sec }}
+          MAX_RSS_GB: ${{ inputs.max_rss_gb }}
+        run: python scripts/ci/ladder_overlay.py plan --github-output "$GITHUB_OUTPUT"
+
+  build:
+    name: Build Release Wheel
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up toolchain
+        uses: ./.github/actions/setup-spyres
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          install-python-pkg: "false"
+          fetch-args: "status"
+          rust-cache-key: ladder-overlay
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Build a non-editable release wheel
+        run: |
+          python -m pip install --upgrade pip "maturin==1.16.0"
+          MATURIN_PEP517_ARGS="--profile=release" \
+            python -m pip wheel --no-build-isolation --no-deps -w dist .
+
+      - name: Upload wheel
+        uses: actions/upload-artifact@v7
+        with:
+          name: ladder-overlay-wheel
+          retention-days: 3
+          if-no-files-found: error
+          path: dist/*.whl
+
+  pre-photo:
+    name: Pre-photo ${{ needs.plan.outputs.suite }}/${{ needs.plan.outputs.case }} m${{ needs.plan.outputs.photo_restart_model }}
+    needs: [plan, build]
+    if: needs.plan.outputs.photo_restart_model != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ needs.plan.outputs.job_minutes }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Download wheel
+        uses: actions/download-artifact@v8
+        with:
+          name: ladder-overlay-wheel
+          path: ${{ runner.temp }}/wheel
+
+      - name: Install SPYRES from the wheel
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "${{ runner.temp }}"/wheel/*.whl
+          SO=$(cd "${{ runner.temp }}" && python -c 'import spyres._rust as r; print(r.__file__)')
+          cp "$SO" src/spyres/
+          echo "PYTHONPATH=$PWD/src" >> "$GITHUB_ENV"
+
+      - name: Cache SPYRES data and test bundles
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/spyres
+          key: spyres-data-v1-${{ hashFiles('src/spyres/data/bundles.toml') }}
+
+      - name: Fetch verified physics and test bundles
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SPYRES_DATA_URL: ${{ github.repository_owner == 'joshspeagle' && format('https://github.com/{0}/releases/download/data-v1', github.repository) || '' }}
+        run: |
+          command -v zstd >/dev/null || (sudo apt-get update && sudo apt-get install -y zstd)
+          python3 src/spyres/data/fetch.py fetch --include-test-inputs
+          echo "SPYRES_DATA_DIR=$HOME/.cache/spyres/data" >> "$GITHUB_ENV"
+          echo "MESA_DIR=$HOME/.cache/spyres/mesa_test_inputs" >> "$GITHUB_ENV"
+
+      - name: Fetch on-demand data bundles of the case
+        uses: ./.github/actions/fetch-case-bundles
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          harness-args: --cases ${{ needs.plan.outputs.suite }}/${{ needs.plan.outputs.case }}
+          include-artifacts: "false"
+
+      - name: Restore the rate-table cache
+        uses: ./.github/actions/rates-cache
+
+      - name: Prepare pre-photo overlay copy and run trace
+        env:
+          SUITE: ${{ needs.plan.outputs.suite }}
+          CASE: ${{ needs.plan.outputs.case }}
+          PHOTO_MODEL: ${{ needs.plan.outputs.photo_restart_model }}
+          TARGET_INLIST: ${{ needs.plan.outputs.target_inlist }}
+          HISTORY_INTERVAL_ONE: ${{ needs.plan.outputs.history_interval_one }}
+          RESPECT_INTERVALS: ${{ needs.plan.outputs.respect_intervals }}
+          ALLOW_UNSUPPORTED_CONTROLS: ${{ needs.plan.outputs.allow_unsupported_controls }}
+          TIMEOUT_SEC: ${{ needs.plan.outputs.timeout_sec }}
+          MAX_RSS_GB: ${{ needs.plan.outputs.max_rss_gb }}
+        run: |
+          OUT_DIR="${{ runner.temp }}/pre-photo"
+          OVERLAY_ROOT="${{ runner.temp }}/pre-photo-mesa-root"
+          mkdir -p "$OUT_DIR"
+          HI_ARGS=()
+          if [ "$HISTORY_INTERVAL_ONE" = "true" ]; then
+            HI_ARGS+=(--history-interval-one)
+          fi
+          TARGET_ARGS=()
+          if [ -n "$TARGET_INLIST" ]; then
+            TARGET_ARGS+=(--target-inlist "$TARGET_INLIST")
+          fi
+          python scripts/ci/ladder_overlay.py prepare \
+            --mesa-dir "$MESA_DIR" \
+            --overlay-root "$OVERLAY_ROOT" \
+            --out-dir "$OUT_DIR" \
+            --suite "$SUITE" \
+            --case "$CASE" \
+            --label "pre-photo-m${PHOTO_MODEL}" \
+            --mode pre-photo \
+            --photo-model "$PHOTO_MODEL" \
+            --step-summary "$GITHUB_STEP_SUMMARY" \
+            "${HI_ARGS[@]}" \
+            "${TARGET_ARGS[@]}"
+          TRACE_ARGS=(
+            --mesa-dir "$OVERLAY_ROOT"
+            --out "$OUT_DIR/trace"
+            --numerics-mode strict
+            --keep-artifacts
+            --timeout-sec "$TIMEOUT_SEC"
+            --max-rss-gb "$MAX_RSS_GB"
+            --case-rss-ceilings
+          )
+          if [ "$RESPECT_INTERVALS" = "true" ]; then
+            TRACE_ARGS+=(--respect-intervals)
+          fi
+          if [ "$ALLOW_UNSUPPORTED_CONTROLS" = "true" ]; then
+            TRACE_ARGS+=(--allow-unsupported-controls)
+          fi
+          STATUS=0
+          spyres trace "$SUITE" "$CASE" "${TRACE_ARGS[@]}" > "$OUT_DIR/run.log" 2>&1 || STATUS=$?
+          cat "$OUT_DIR/run.log"
+          echo "$STATUS" > "$OUT_DIR/exit_status.txt"
+          if [ "$STATUS" -ne 0 ]; then
+            exit "$STATUS"
+          fi
+          PHOTO_PATH=$(python scripts/ci/ladder_overlay.py find-photo \
+            --photo-dir "$OUT_DIR/trace/photos" \
+            --model "$PHOTO_MODEL")
+          cp "$PHOTO_PATH" "$OUT_DIR/start.photo"
+          sha256sum "$OUT_DIR/start.photo" | tee "$OUT_DIR/start.photo.sha256"
+          {
+            echo "### Pre-photo artifact"
+            echo ""
+            echo "- Source photo: \`$(basename "$PHOTO_PATH")\`"
+            echo "- SHA-256: \`$(cut -d' ' -f1 "$OUT_DIR/start.photo.sha256")\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload pre-photo artifact
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ladder-pre-photo-${{ needs.plan.outputs.suite }}-${{ needs.plan.outputs.case }}-m${{ needs.plan.outputs.photo_restart_model }}
+          retention-days: 7
+          if-no-files-found: ignore
+          include-hidden-files: true
+          path: ${{ runner.temp }}/pre-photo/
+
+  point:
+    name: overlay ${{ matrix.suite }}/${{ matrix.case }} (${{ matrix.label }})
+    needs: [plan, build, pre-photo]
+    if: always() && needs.plan.result == 'success' && needs.build.result == 'success' && (needs.pre-photo.result == 'success' || needs.pre-photo.result == 'skipped')
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ matrix.job_minutes }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Download wheel
+        uses: actions/download-artifact@v8
+        with:
+          name: ladder-overlay-wheel
+          path: ${{ runner.temp }}/wheel
+
+      - name: Download pre-photo artifact
+        if: needs.plan.outputs.photo_restart_model != ''
+        uses: actions/download-artifact@v8
+        with:
+          name: ladder-pre-photo-${{ needs.plan.outputs.suite }}-${{ needs.plan.outputs.case }}-m${{ needs.plan.outputs.photo_restart_model }}
+          path: ${{ runner.temp }}/pre-photo
+
+      - name: Install SPYRES from the wheel
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "${{ runner.temp }}"/wheel/*.whl
+          SO=$(cd "${{ runner.temp }}" && python -c 'import spyres._rust as r; print(r.__file__)')
+          cp "$SO" src/spyres/
+          echo "PYTHONPATH=$PWD/src" >> "$GITHUB_ENV"
+
+      - name: Cache SPYRES data and test bundles
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/spyres
+          key: spyres-data-v1-${{ hashFiles('src/spyres/data/bundles.toml') }}
+
+      - name: Fetch verified physics and test bundles
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SPYRES_DATA_URL: ${{ github.repository_owner == 'joshspeagle' && format('https://github.com/{0}/releases/download/data-v1', github.repository) || '' }}
+        run: |
+          command -v zstd >/dev/null || (sudo apt-get update && sudo apt-get install -y zstd)
+          python3 src/spyres/data/fetch.py fetch --include-test-inputs
+          echo "SPYRES_DATA_DIR=$HOME/.cache/spyres/data" >> "$GITHUB_ENV"
+          echo "MESA_DIR=$HOME/.cache/spyres/mesa_test_inputs" >> "$GITHUB_ENV"
+
+      - name: Fetch on-demand data bundles of the case
+        uses: ./.github/actions/fetch-case-bundles
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          harness-args: --cases ${{ matrix.suite }}/${{ matrix.case }}
+          include-artifacts: "false"
+
+      - name: Restore the rate-table cache
+        uses: ./.github/actions/rates-cache
+
+      - name: Stage overlay and run strict trace
+        env:
+          SUITE: ${{ matrix.suite }}
+          CASE: ${{ matrix.case }}
+          LABEL: ${{ matrix.label }}
+          OVERLAY_JSON: ${{ matrix.overlay_json }}
+          TIMEOUT_SEC: ${{ matrix.timeout_sec }}
+          MAX_RSS_GB: ${{ needs.plan.outputs.max_rss_gb }}
+          PHOTO_MODEL: ${{ needs.plan.outputs.photo_restart_model }}
+          TARGET_INLIST: ${{ needs.plan.outputs.target_inlist }}
+          WRITE_PROFILES: ${{ needs.plan.outputs.write_profiles }}
+          RESPECT_INTERVALS: ${{ needs.plan.outputs.respect_intervals }}
+          ALLOW_UNSUPPORTED_CONTROLS: ${{ needs.plan.outputs.allow_unsupported_controls }}
+        run: |
+          OUT_DIR="${{ runner.temp }}/ladder-point"
+          OVERLAY_ROOT="${{ runner.temp }}/overlay-mesa-root"
+          mkdir -p "$OUT_DIR"
+          PREP_ARGS=(
+            --mesa-dir "$MESA_DIR"
+            --overlay-root "$OVERLAY_ROOT"
+            --out-dir "$OUT_DIR"
+            --suite "$SUITE"
+            --case "$CASE"
+            --label "$LABEL"
+            --mode point
+            --overlay-json-env OVERLAY_JSON
+            --step-summary "$GITHUB_STEP_SUMMARY"
+          )
+          if [ -n "$PHOTO_MODEL" ]; then
+            PREP_ARGS+=(--photo-model "$PHOTO_MODEL")
+          fi
+          if [ -n "$TARGET_INLIST" ]; then
+            PREP_ARGS+=(--target-inlist "$TARGET_INLIST")
+          fi
+          python scripts/ci/ladder_overlay.py prepare "${PREP_ARGS[@]}"
+          TRACE_ARGS=(
+            --mesa-dir "$OVERLAY_ROOT"
+            --out "$OUT_DIR/trace"
+            --numerics-mode strict
+            --timeout-sec "$TIMEOUT_SEC"
+            --max-rss-gb "$MAX_RSS_GB"
+            --case-rss-ceilings
+          )
+          if [ -n "$PHOTO_MODEL" ]; then
+            PHOTO_PATH="${{ runner.temp }}/pre-photo/start.photo"
+            if [ ! -f "$PHOTO_PATH" ]; then
+              echo "::error::missing pre-photo artifact at $PHOTO_PATH"
+              exit 1
+            fi
+            TRACE_ARGS+=(--photo "$PHOTO_PATH")
+            cp "${{ runner.temp }}/pre-photo/start.photo.sha256" "$OUT_DIR/start.photo.sha256"
+          fi
+          if [ "$WRITE_PROFILES" = "true" ]; then
+            TRACE_ARGS+=(--write-profiles)
+          fi
+          if [ "$RESPECT_INTERVALS" = "true" ]; then
+            TRACE_ARGS+=(--respect-intervals)
+          fi
+          if [ "$ALLOW_UNSUPPORTED_CONTROLS" = "true" ]; then
+            TRACE_ARGS+=(--allow-unsupported-controls)
+          fi
+          STATUS=0
+          spyres trace "$SUITE" "$CASE" "${TRACE_ARGS[@]}" > "$OUT_DIR/run.log" 2>&1 || STATUS=$?
+          cat "$OUT_DIR/run.log"
+          echo "$STATUS" > "$OUT_DIR/exit_status.txt"
+          {
+            echo "### Run Result"
+            echo ""
+            echo "- Exit status: \`$STATUS\`"
+            echo ""
+            echo '```'
+            tail -n 20 "$OUT_DIR/run.log"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$STATUS"
+
+      - name: Upload overlay record and trace outputs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ladder-overlay-${{ matrix.id }}
+          retention-days: 14
+          if-no-files-found: ignore
+          include-hidden-files: true
+          path: ${{ runner.temp }}/ladder-point/
