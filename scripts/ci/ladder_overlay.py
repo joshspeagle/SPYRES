@@ -730,6 +730,10 @@ def prepare(
         orig_text, overlay, inlist_name=target_path.name
     )
     patched_bytes = patched_text.encode("utf-8")
+    # copytree(symlinks=True) preserves symlinked inlists; unlink first so
+    # patching never mutates the symlink target in the source tree.
+    if target_path.is_symlink():
+        target_path.unlink()
     target_path.write_bytes(patched_bytes)
 
     canonical = _canonical_json(overlay)

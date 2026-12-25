@@ -439,3 +439,52 @@ def test_ladder_overlay_workflow_wiring_and_safety() -> None:
         check=True,
     )
     assert proc.stdout.strip() == ""
+
+
+def test_prepare_unlinks_symlinked_inlist_without_mutating_target(
+    tmp_path: pathlib.Path,
+) -> None:
+    """``prepare`` replaces a symlinked inlist copy instead of mutating src."""
+    mod = _load_module()
+    mesa_dir = _make_mesa_fixture(tmp_path)
+    case_dir = mesa_dir / "star" / "test_suite" / "1.3M_ms_high_Z"
+    inlist_path = case_dir / "inlist_1.3M_ms_high_Z"
+    external_target = tmp_path / "shared_inlist"
+    orig_bytes = inlist_path.read_bytes()
+    external_target.write_bytes(orig_bytes)
+    inlist_path.unlink()
+    inlist_path.symlink_to(external_target)
+
+    overlay_root = tmp_path / "overlay_root"
+    mod.prepare(
+        mesa_dir=mesa_dir,
+        overlay_root=overlay_root,
+        out_dir=tmp_path / "out",
+        suite="star",
+        case="1.3M_ms_high_Z",
+        label="m0.9",
+        mode="point",
+        overlay_json='{"controls":{"mesh_delta_coeff":0.9}}',
+        photo_model=None,
+        history_interval_one=False,
+        target_inlist_name="",
+        step_summary_path=None,
+    )
+
+    # Original symlink target is completely untouched.
+    assert external_target.read_bytes() == orig_bytes
+    assert inlist_path.is_symlink()
+
+    # Workspace copy is a regular file containing the patch.
+    copied = (
+        overlay_root
+        / "star"
+        / "test_suite"
+        / "1.3M_ms_high_Z"
+        / "inlist_1.3M_ms_high_Z"
+    )
+    assert copied.is_file()
+    assert not copied.is_symlink()
+    assert "mesh_delta_coeff = 0.9d0 ! default" in copied.read_text(
+        encoding="utf-8"
+    )
