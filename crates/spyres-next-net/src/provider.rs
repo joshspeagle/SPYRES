@@ -139,6 +139,11 @@ impl CompiledNetwork {
     /// prototype does not compile (`use_3a_fl87` outside `approx21`,
     /// reaclib kinds other than plain reactions).
     pub fn from_name(net_name: &str) -> Result<Self, CompileError> {
+        // The derived image when there is one (`crate::store`), else the
+        // frozen definition.
+        if let Some(im) = crate::store::image(net_name) {
+            return Self::new(Arc::clone(&im.g));
+        }
         let g = NetGeneralInfo::from_name(net_name)
             .map_err(|e| CompileError(e.to_string()))?;
         Self::new(Arc::new(g))
@@ -184,6 +189,12 @@ impl CompiledNetwork {
             species,
             rate_factors,
         })
+    }
+
+    /// Whether weak rates come from the network's image (#2228).
+    #[must_use]
+    pub fn uses_image(&self) -> bool {
+        matches!(&self.net, Kind::General(n) if n.uses_image())
     }
 
     /// The species in network order: the order of `ThermoBatch::x` rows

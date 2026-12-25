@@ -30,4 +30,5 @@ mod raw;
 pub mod screen;
 pub mod screen_plan;
 pub mod states;
+pub mod store;
 pub mod weak;

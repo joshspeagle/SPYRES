@@ -17,6 +17,7 @@ spyres-rates = { path = "../spyres-rates" }
 spyres-chem = { path = "../spyres-chem" }
 spyres-const = { path = "../spyres-const" }
 spyres-math = { path = "../spyres-math" }
+spyres-utils = { path = "../spyres-utils" }
 
 [lints]
 workspace = true

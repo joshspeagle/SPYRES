@@ -20,8 +20,7 @@
 use spyres_chem::NuclideCatalog;
 use spyres_const::{AVO, QCONV};
 use spyres_net::{
-    weak_eval::get_weaklib_rates, NetGeneralInfo, NetWorkState, ReaclibKind,
-    RATTAB_TEMP_LO, RATTAB_TLO,
+    NetGeneralInfo, NetWorkState, ReaclibKind, RATTAB_TEMP_LO, RATTAB_TLO,
 };
 
 use crate::math::NetMath;
@@ -116,6 +115,9 @@ pub struct CompiledNet<'g> {
     pp: Option<(usize, usize, usize)>,
     prog: Vec<RxProg>,
     need_weak: bool,
+    /// The network's image, resolved once here (#2228), so that weak-rate
+    /// evaluation takes no lock per zone; `None` takes the frozen path.
+    image: Option<std::sync::Arc<crate::store::NetImage>>,
     /// Unique screening pairs (for reporting).
     pub n_pairs: usize,
     /// Reactions with screening (for reporting).
@@ -442,6 +444,7 @@ impl<'g> CompiledNet<'g> {
         }
         let n_pairs = plan.pairs().len();
         let n_screened = plan.n_screened;
+        let image = crate::store::image_of(&gref);
         Ok(Self {
             g: gref,
             ni,
@@ -452,9 +455,16 @@ impl<'g> CompiledNet<'g> {
             plan,
             prog,
             need_weak,
+            image,
             n_pairs,
             n_screened,
         })
+    }
+
+    /// Whether weak rates come from the network's image (#2228).
+    #[must_use]
+    pub fn uses_image(&self) -> bool {
+        self.image.is_some()
     }
 
     /// Whether the weak-library rates are needed by any reaction.
@@ -562,11 +572,13 @@ impl<'g> CompiledNet<'g> {
             t = RATTAB_TEMP_LO;
         }
         if let Some(w) = ws.wk.as_mut() {
-            get_weaklib_rates(
-                g, w, t, log_t, rho, log_rho, ye, abar, zbar, z2bar, 0.0, 0.0,
-                0.0, 1.0, false,
+            crate::store::weaklib_rates(
+                self.image.as_deref(),
+                g,
+                w,
+                t, log_t, rho, log_rho, ye, abar, zbar, z2bar,
             )
-            .map_err(|e| CompileError(e.to_string()))?;
+            .map_err(CompileError)?;
         }
         crate::raw::raw_rates(
             g,

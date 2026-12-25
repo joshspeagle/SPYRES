@@ -9,7 +9,6 @@ use spyres_const::{LN10, PI};
 use spyres_math::{cospi, sinpi};
 use spyres_net::types::{ICO55, ICO57, IH2};
 use spyres_net::NetGeneralInfo;
-use spyres_rates::RatesCatalog;
 
 use crate::math::NetMath;
 use crate::net::CompileError;
@@ -310,8 +309,9 @@ impl ScreenPlan {
                 0,
             )?;
         }
-        let rc = RatesCatalog::builtin();
-        let gid = |name: &str| rc.reaction_id_by_name(name).unwrap_or(0);
+        let gid = |name: &str| {
+            crate::store::catalog_reaction_id(g, name).unwrap_or(0)
+        };
         for (start, pgn, pan, w) in ALPHA_AP {
             if gid(start) != 0 && rtab(w) != 0 {
                 add(rtab(start), rtab(pgn), rtab(pan), rtab(w), 0)?;
