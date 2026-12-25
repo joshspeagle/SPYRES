@@ -99,6 +99,55 @@ impl OracleKap {
         })
     }
 
+    /// `(kap, dlnkap/dln rho, dlnkap/dln T)` of one zone `zone` (for
+    /// messages) at mass fractions `xa`, `ln rho`, `ln T`, with `ln free_e`
+    /// and `eta` and their `(d/d ln rho, d/d ln T)` from its EOS.
+    ///
+    /// # Errors
+    /// When the opacity fails at that point.
+    pub fn zone(
+        &self,
+        xa: &[f64],
+        ln_rho: f64,
+        ln_t: f64,
+        lnfree_e: [f64; 3],
+        eta: [f64; 3],
+        zone: usize,
+    ) -> Result<[f64; 3], MicroError> {
+        let log_rho = ln_rho / LN10;
+        let log_t = ln_t / LN10;
+        match &self.fast {
+            Some(fk) => fk.eval_kap(
+                xa,
+                &Thermo {
+                    log_rho,
+                    log_t,
+                    lnfree_e,
+                    eta,
+                },
+                &mut Routes::default(),
+            ),
+            None => kap_get(
+                &self.cfg,
+                &self.chem_id,
+                xa,
+                log_rho,
+                log_t,
+                lnfree_e[0],
+                lnfree_e[1],
+                lnfree_e[2],
+                eta[0],
+                eta[1],
+                eta[2],
+            )
+            .map(|o| [o.kap, o.dlnkap_dln_rho, o.dlnkap_dln_t]),
+        }
+        .map_err(|e| MicroError::Oracle {
+            provider: NAME,
+            message: format!("zone {zone}: {e}"),
+        })
+    }
+
     /// The opacity this provider evaluates.
     #[must_use]
     pub const fn source(&self) -> KapSource {
@@ -183,38 +232,14 @@ impl Provider<Exact> for OracleKap {
             for (s, v) in xa.iter_mut().enumerate() {
                 *v = input.x.get(s, k);
             }
-            let log_rho = input.ln_rho[k] / LN10;
-            let log_t = input.ln_t[k] / LN10;
-            let o = match &self.fast {
-                Some(fk) => fk.eval_kap(
-                    &xa,
-                    &Thermo {
-                        log_rho,
-                        log_t,
-                        lnfree_e: fe,
-                        eta,
-                    },
-                    &mut Routes::default(),
-                ),
-                None => kap_get(
-                    &self.cfg,
-                    &self.chem_id,
-                    &xa,
-                    log_rho,
-                    log_t,
-                    fe[0],
-                    fe[1],
-                    fe[2],
-                    eta[0],
-                    eta[1],
-                    eta[2],
-                )
-                .map(|o| [o.kap, o.dlnkap_dln_rho, o.dlnkap_dln_t]),
-            }
-            .map_err(|e| MicroError::Oracle {
-                provider: NAME,
-                message: format!("zone {}: {e}", input.first_zone + k),
-            })?;
+            let o = self.zone(
+                &xa,
+                input.ln_rho[k],
+                input.ln_t[k],
+                fe,
+                eta,
+                input.first_zone + k,
+            )?;
             let [kap, dlnkap_dln_rho, dlnkap_dln_t] = o;
             out.kap.val[k] = kap;
             out.kap.d_ln_rho[k] = kap * dlnkap_dln_rho;

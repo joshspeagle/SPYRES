@@ -39,7 +39,7 @@ pub use spyres_next_engine::timers;
 use spyres_next_engine::Nuclide;
 
 pub use chunked::Chunked;
-pub use eos::{EosSide, OracleEos};
+pub use eos::{finish_zone, EosSide, FinishedZone, OracleEos};
 pub use kap::{KapSource, OracleKap};
 pub use neu::OracleNeu;
 

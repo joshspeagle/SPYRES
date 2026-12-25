@@ -181,6 +181,13 @@ pub struct StarConfig {
     /// MESA's `set_min_D_mix` (`None`: off, MESA's default)
     /// ([`crate::mixing::ConvectiveMixing::min_d_mix`]).
     pub min_d_mix: Option<crate::glitches::MinDMix>,
+    /// MESA's predictive mixing (`#2225`, P3b; no sets, MESA's default:
+    /// off) ([`crate::mixing::ConvectiveMixing::predictive`]). It needs
+    /// the coupled composition, so that the search sees the try's start
+    /// state, and with the corrector it needs `keep_first_pass_d`, so that
+    /// later passes keep the first pass's coefficients as MESA keeps its
+    /// start-of-step mixing through the solve.
+    pub predictive: crate::predictive::Predictive,
     /// Lab: remesh at the first step only ([`crate::remesh::StarMesh::once`]).
     pub remesh_once: bool,
     /// Lab: with `mesh_mesa_merge`, keep this mesh's floor everywhere.
@@ -378,6 +385,7 @@ impl StarConfig {
             overshoot: crate::overshoot::Overshoot::default(),
             glitches: None,
             min_d_mix: None,
+            predictive: crate::predictive::Predictive::default(),
             remesh_once: false,
             mesh_mesa_merge_only: false,
             mesh_ops: (true, true),
@@ -611,6 +619,38 @@ impl StarConfig {
         )))
     }
 
+    /// MESA's predictive mixing when a set is on, with the run's EOS,
+    /// opacity and network, and the reason it is refused in this
+    /// configuration, if it is.
+    fn predictive_mixing(
+        &self,
+        eos: &OracleEos,
+        kap: &OracleKap,
+        net: &Arc<CompiledNetwork>,
+    ) -> Option<crate::predictive_trial::PredictiveMixing> {
+        if !self.predictive.is_on() {
+            return None;
+        }
+        let fast = eos.fast().cloned();
+        let refused = if !self.coupled_composition {
+            Some("it needs the coupled composition, so that the search sees the try's start state".to_owned())
+        } else if self.corrector.is_on() && !self.keep_first_pass_d {
+            Some("with the corrector it needs keep_first_pass_d, so that later passes keep the first pass's coefficients".to_owned())
+        } else if fast.is_none() {
+            Some("its EOS could not be built".to_owned())
+        } else {
+            self.predictive.check().err()
+        };
+        Some(crate::predictive_trial::PredictiveMixing {
+            settings: self.predictive.clone(),
+            eos: fast,
+            kap: kap.clone(),
+            net: Arc::clone(net),
+            refused,
+            last: Arc::default(),
+        })
+    }
+
     /// The components of the recipe.
     #[must_use]
     #[allow(clippy::too_many_lines)] // one block per component
@@ -654,6 +694,7 @@ impl StarConfig {
             Ok(l) => (l, None),
             Err(e) => (None, Some(e)),
         };
+        let predictive = self.predictive_mixing(&eos, &kap, &net);
         Components {
             physics: {
                 let mut s = StarStructure::new(
@@ -729,6 +770,7 @@ impl StarConfig {
                 t.face_log.clone_from(&self.face_log);
                 t.ledoux = ledoux;
                 t.ledoux_unavailable = ledoux_unavailable;
+                t.predictive = predictive;
                 t
             },
         }
@@ -770,6 +812,7 @@ impl StarConfig {
             overshoot,
             glitches,
             min_d_mix,
+            predictive,
             remesh_once,
             mesh_mesa_merge_only,
             mesh_ops,
@@ -854,6 +897,7 @@ impl StarConfig {
             ("overshoot", d(overshoot)),
             ("glitches", d(glitches)),
             ("min_d_mix", d(min_d_mix)),
+            ("predictive", d(predictive)),
             ("remesh_once", d(remesh_once)),
             ("mesh_mesa_merge_only", d(mesh_mesa_merge_only)),
             ("mesh_ops_split_merge", d(mesh_ops)),

@@ -1,0 +1,654 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! MESA's predictive mixing (`star/private/predictive_mix.f90`, `#2225`,
+//! P3b): at each matching convective boundary the mixed zone grows cell by
+//! cell, each trial mixing the zone to its mean composition plus one step
+//! of burning at the start-of-step rates and re-evaluating the face
+//! coefficients with the Schwarzschild criterion, until the growing face
+//! stops convecting, an inner face comes too close to splitting, or (after
+//! the Ledoux extension) a reversal or ingestion limit is met; then it
+//! backs off by one cell and writes the coefficients of the last trial
+//! into the [`MixTable`].
+//!
+//! The search is MESA's (`add_predictive_mixing` and
+//! `do_predictive_mixing`, `:35-630`) and independent of how a trial's
+//! coefficients are made: those come from a [`TrialMix`] (EOS at fixed
+//! `P_gas` and `T`, opacity and MLT of the mixed composition,
+//! `eval_mixing_coeffs`, `:670-859`), so the search can be checked with
+//! the frozen engine's microphysics and run with this crate's.
+
+use crate::mixinfo::{find0, ConvBoundaries, MixTable};
+use crate::mlt::MixClass;
+use crate::overshoot::{BdyLoc, ZoneType};
+
+/// MESA's `NUM_PREDICTIVE_PARAM_SETS` (`star_data/public/
+/// star_data_def.inc:379`).
+pub const MAX_SETS: usize = 16;
+
+/// `predictive_zone_loc` (`'core'`, `'shell'`, `'surf'`, `'any'`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PredZoneLoc {
+    /// `'core'`: the innermost zone of a model without a central hole.
+    Core,
+    /// `'shell'`: neither core nor surface zone.
+    Shell,
+    /// `'surf'`: the zone that reaches the surface.
+    Surf,
+    /// `'any'`.
+    Any,
+}
+
+/// One predictive mixing parameter set (`predictive_*(j)` with
+/// `predictive_mix(j) = .true.`; MESA's defaults
+/// `star/defaults/controls.defaults:2877-2986`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PredictiveSet {
+    /// `predictive_zone_type`.
+    pub zone_type: ZoneType,
+    /// `predictive_zone_loc`.
+    pub zone_loc: PredZoneLoc,
+    /// `predictive_bdy_loc`.
+    pub bdy_loc: BdyLoc,
+    /// `predictive_bdy_q_min` (default 0).
+    pub bdy_q_min: f64,
+    /// `predictive_bdy_q_max` (default 1).
+    pub bdy_q_max: f64,
+    /// `predictive_superad_thresh` (default 0; negative values act as 0).
+    pub superad_thresh: f64,
+    /// `predictive_avoid_reversal`: the species index (state order) whose
+    /// burning trend must not reverse (`None`: `''`, MESA's default).
+    pub avoid_reversal: Option<usize>,
+    /// `predictive_limit_ingestion` and `predictive_ingestion_factor`:
+    /// the species index whose ingested mass is limited, and the factor
+    /// (`None`: `''`, MESA's default).
+    pub limit_ingestion: Option<(usize, f64)>,
+}
+
+impl PredictiveSet {
+    /// A set from MESA's words for `predictive_zone_type`,
+    /// `predictive_zone_loc` and `predictive_bdy_loc`
+    /// (`predictive_mix.f90:85-140`), with MESA's defaults for the rest.
+    ///
+    /// # Errors
+    ///
+    /// On a word MESA does not know (MESA stops there too).
+    pub fn from_words(
+        zone_type: &str,
+        zone_loc: &str,
+        bdy_loc: &str,
+    ) -> Result<Self, String> {
+        let zone_type = match zone_type {
+            "burn_H" => ZoneType::BurnH,
+            "burn_He" => ZoneType::BurnHe,
+            "burn_Z" => ZoneType::BurnZ,
+            "nonburn" => ZoneType::Nonburn,
+            "any" => ZoneType::Any,
+            w => return Err(format!("predictive_zone_type '{w}'")),
+        };
+        let zone_loc = match zone_loc {
+            "core" => PredZoneLoc::Core,
+            "shell" => PredZoneLoc::Shell,
+            "surf" => PredZoneLoc::Surf,
+            "any" => PredZoneLoc::Any,
+            w => return Err(format!("predictive_zone_loc '{w}'")),
+        };
+        let bdy_loc = match bdy_loc {
+            "bottom" => BdyLoc::Bottom,
+            "top" => BdyLoc::Top,
+            "any" => BdyLoc::Any,
+            w => return Err(format!("predictive_bdy_loc '{w}'")),
+        };
+        Ok(Self::new(zone_type, zone_loc, bdy_loc))
+    }
+
+    /// A set with MESA's defaults for the optional controls.
+    #[must_use]
+    pub const fn new(
+        zone_type: ZoneType,
+        zone_loc: PredZoneLoc,
+        bdy_loc: BdyLoc,
+    ) -> Self {
+        Self {
+            zone_type,
+            zone_loc,
+            bdy_loc,
+            bdy_q_min: 0.0,
+            bdy_q_max: 1.0,
+            superad_thresh: 0.0,
+            avoid_reversal: None,
+            limit_ingestion: None,
+        }
+    }
+}
+
+/// MESA's predictive mixing settings: the sets with `predictive_mix(j)`
+/// true, in order (empty: off, MESA's default).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Predictive {
+    /// The sets; the first that matches a boundary is used there.
+    pub sets: Vec<PredictiveSet>,
+}
+
+impl Predictive {
+    /// Whether any set is on.
+    #[must_use]
+    pub fn is_on(&self) -> bool {
+        !self.sets.is_empty()
+    }
+
+    /// Checks the number of sets.
+    ///
+    /// # Errors
+    ///
+    /// With more than [`MAX_SETS`] sets.
+    pub fn check(&self) -> Result<(), String> {
+        if self.sets.len() > MAX_SETS {
+            return Err(format!(
+                "{} predictive mixing sets; MESA has {MAX_SETS}",
+                self.sets.len()
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// The cell data the search reads besides the [`MixTable`] (all at the
+/// try's start state, zone 0 at the surface).
+#[derive(Debug, Clone, Copy)]
+pub struct PredictiveCells<'a> {
+    /// Cell masses (g).
+    pub dm: &'a [f64],
+    /// Mass fractions, cell-major (`xa[k * species + l]`).
+    pub xa: &'a [f64],
+    /// Burning rates `dX/dt` of the start state (s^-1), cell-major.
+    pub dxdt_nuc: &'a [f64],
+    /// Number of species.
+    pub species: usize,
+    /// The try's step (s).
+    pub dt: f64,
+    /// Cell temperatures (K), for the ingestion limit.
+    pub t: &'a [f64],
+    /// Face luminosities (erg s^-1), for the ingestion limit.
+    pub lum: &'a [f64],
+    /// Whether the Ledoux criterion is in use (`use_Ledoux_criterion`):
+    /// the search starts in the Ledoux extension.
+    pub ledoux: bool,
+}
+
+/// Coefficients of a trial at faces `k_top + 1 ..= k_bot` (entries outside
+/// that range unused): `D` (cm^2 s^-1), convective velocity (cm s^-1),
+/// `grad_ad` and `grad_rad` at the face.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TrialFaces {
+    /// `D`.
+    pub d: Vec<f64>,
+    /// Convective velocity.
+    pub vc: Vec<f64>,
+    /// `grad_ad` at the face.
+    pub grada: Vec<f64>,
+    /// `grad_rad`.
+    pub gradr: Vec<f64>,
+}
+
+impl TrialFaces {
+    /// Zeroed arrays for `nz` faces.
+    #[must_use]
+    pub fn new(nz: usize) -> Self {
+        Self {
+            d: vec![0.0; nz],
+            vc: vec![0.0; nz],
+            grada: vec![0.0; nz],
+            gradr: vec![0.0; nz],
+        }
+    }
+}
+
+/// A maker of trial coefficients (MESA's `eval_mixing_coeffs`): cells
+/// `k_top..=k_bot` at composition `xa` (EOS at their `P_gas` and `T`),
+/// MLT at faces `k_top + 1 ..= k_bot` with the composition term zero.
+pub trait TrialMix {
+    /// Fills `out` at faces `k_top + 1 ..= k_bot`.
+    ///
+    /// # Errors
+    ///
+    /// On a failure of the microphysics (it ends the step, as in MESA).
+    fn coeffs(
+        &mut self,
+        k_top: usize,
+        k_bot: usize,
+        xa: &[f64],
+        out: &mut TrialFaces,
+    ) -> Result<(), String>;
+}
+
+/// Why a search stopped (`do_predictive_mixing`, `:378-430`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Exit {
+    /// The mixed zone reached the surface or the centre.
+    OutOfBounds,
+    /// `predictive_avoid_reversal`.
+    Reversal,
+    /// `predictive_limit_ingestion`.
+    Ingestion,
+    /// The growing face stopped convecting.
+    NonConvective,
+    /// An inner face came within `superad_thresh` of splitting.
+    Split,
+}
+
+/// The outcome of the search at one boundary.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Outcome {
+    /// Index of the boundary (innermost first).
+    pub boundary: usize,
+    /// Index of the set used.
+    pub set: usize,
+    /// Why the search stopped.
+    pub exit: Exit,
+    /// Top and bottom cells of the mixed zone after the back-off.
+    pub zone: (usize, usize),
+    /// Faces made convective.
+    pub faces: usize,
+}
+
+/// MESA's `add_predictive_mixing` (`:35-193`) on the table `t` with the
+/// boundaries `b` (from [`MixTable::locate_convection_boundaries`]).
+///
+/// # Errors
+///
+/// On a failed trial, MESA's inconsistencies (a double top or bottom
+/// boundary, overlapping predictions, a bad `cz_bdy_dq`) or a non-finite
+/// `D`.
+pub fn add_predictive_mixing(
+    t: &mut MixTable,
+    b: &ConvBoundaries,
+    p: &Predictive,
+    cells: &PredictiveCells,
+    trial: &mut dyn TrialMix,
+) -> Result<Vec<Outcome>, String> {
+    p.check()?;
+    let nz = t.nz();
+    let mut out = Vec::new();
+    let mut mix_mask = vec![false; nz];
+    for i in 0..b.len() {
+        // No predictive mixing at the surface boundary.
+        if b.loc[i] == 0 {
+            continue;
+        }
+        for (j, ps) in p.sets.iter().enumerate() {
+            let zone_type = match ps.zone_type {
+                ZoneType::BurnH => b.burn_h[i],
+                ZoneType::BurnHe => b.burn_he[i],
+                ZoneType::BurnZ => b.burn_z[i],
+                ZoneType::Nonburn => {
+                    !(b.burn_h[i] || b.burn_he[i] || b.burn_z[i])
+                }
+                ZoneType::Any => true,
+            };
+            let is_core = i == 0 && t.r_center == 0.0 && b.top[i];
+            let is_surf = if b.top[i] {
+                b.loc[i] == 0
+            } else {
+                b.loc.get(i + 1) == Some(&0)
+            };
+            let zone_loc = match ps.zone_loc {
+                PredZoneLoc::Core => is_core,
+                PredZoneLoc::Shell => !(is_core || is_surf),
+                PredZoneLoc::Surf => is_surf,
+                PredZoneLoc::Any => true,
+            };
+            let bdy_loc = match ps.bdy_loc {
+                BdyLoc::Bottom => !b.top[i],
+                BdyLoc::Top => b.top[i],
+                BdyLoc::Any => true,
+            };
+            if !(zone_type && zone_loc && bdy_loc) {
+                continue;
+            }
+            if b.q[i] < ps.bdy_q_min || b.q[i] > ps.bdy_q_max {
+                continue;
+            }
+            if let Some(o) = do_predictive_mixing(
+                t,
+                b,
+                i,
+                j,
+                ps,
+                cells,
+                trial,
+                &mut mix_mask,
+            )? {
+                out.push(o);
+            }
+            // At most one set per boundary.
+            break;
+        }
+    }
+    if let Some(k) = t.d.iter().position(|d| !d.is_finite()) {
+        return Err(format!("predictive mixing: non-finite D_mix at face {k}"));
+    }
+    Ok(out)
+}
+
+/// Mass-weighted mean composition of cells `k_top..=k_bot`, without and
+/// with one step of burning, each clipped to `[0, 1]` and renormalised
+/// (`eval_abundances`, `:633-667`).
+fn eval_abundances(
+    cells: &PredictiveCells,
+    k_bot: usize,
+    k_top: usize,
+    xa: &mut [f64],
+    xa_burn: &mut [f64],
+) {
+    let sp = cells.species;
+    let mc = cells.dm[k_top..=k_bot].iter().fold(0.0, |a, v| a + v);
+    for l in 0..sp {
+        let (mut s_xa, mut s_burn) = (0.0, 0.0);
+        for k in k_top..=k_bot {
+            let i = k * sp + l;
+            s_xa += cells.dm[k] * cells.xa[i];
+            s_burn += cells.dm[k] * cells.dxdt_nuc[i] * cells.dt;
+        }
+        let x = s_xa / mc;
+        // MESA's `MAX(MIN(x, 1), 0)` (a NaN becomes 1, where `clamp`
+        // would keep it).
+        #[allow(clippy::manual_clamp)]
+        {
+            xa[l] = x.min(1.0).max(0.0);
+            xa_burn[l] = (x + s_burn / mc).min(1.0).max(0.0);
+        }
+    }
+    let s: f64 = xa.iter().sum();
+    for v in xa.iter_mut() {
+        *v /= s;
+    }
+    let s: f64 = xa_burn.iter().sum();
+    for v in xa_burn.iter_mut() {
+        *v /= s;
+    }
+}
+
+/// `MINVAL(gradr/grada) - 1` over the faces of the trial other than the
+/// growing one (`:413-427`); `+inf` with none.
+fn superad_min(f: &TrialFaces, outward: bool, k_a: usize, k_b: usize) -> f64 {
+    let (lo, hi) = if outward {
+        (k_a + 1, k_b)
+    } else {
+        (k_a, k_b.saturating_sub(1))
+    };
+    let mut m = f64::INFINITY;
+    if lo <= hi {
+        for k in lo..=hi {
+            let r = f.gradr[k] / f.grada[k];
+            if r < m {
+                m = r;
+            }
+        }
+    }
+    m - 1.0
+}
+
+/// Fortran's `SIGN(1, x)` with IEEE signed zeros (gfortran): `-1` when the
+/// sign bit of `x` is set.
+fn sign_negative(x: f64) -> bool {
+    x.is_sign_negative()
+}
+
+/// MESA's `do_predictive_mixing` (`:196-630`) at boundary `i` with set
+/// `ps` (index `j`); `None` when the zone does not grow.
+// MESA's names: `cz` the convection zone, `ez` its Ledoux extension,
+// `mz` the trial mixed zone.
+#[allow(
+    clippy::too_many_arguments,
+    clippy::too_many_lines,
+    clippy::similar_names
+)]
+fn do_predictive_mixing(
+    t: &mut MixTable,
+    b: &ConvBoundaries,
+    i: usize,
+    j: usize,
+    ps: &PredictiveSet,
+    cells: &PredictiveCells,
+    trial: &mut dyn TrialMix,
+    mix_mask: &mut [bool],
+) -> Result<Option<Outcome>, String> {
+    let nz = t.nz();
+    let sp = cells.species;
+    let superad_thresh = ps.superad_thresh.max(0.0);
+    // Cells spanning the convection zone, with the cells holding its
+    // boundaries (`:283-313`).
+    let outward = b.top[i];
+    let (k_top_cz, k_bot_cz) = if outward {
+        let k_bot = if i == 0 {
+            nz - 1
+        } else {
+            if b.top[i - 1] {
+                return Err(format!(
+                    "predictive mixing: double top boundary at {i}"
+                ));
+            }
+            b.loc[i - 1] - 1
+        };
+        (b.loc[i], k_bot)
+    } else {
+        let k_top = if i + 1 == b.len() {
+            0
+        } else {
+            if !b.top[i + 1] {
+                return Err(format!(
+                    "predictive mixing: double bottom boundary at {i}"
+                ));
+            }
+            b.loc[i + 1]
+        };
+        (k_top, b.loc[i] - 1)
+    };
+    let mut xa_ez = vec![0.0; sp];
+    let mut xa_ez_burn = vec![0.0; sp];
+    eval_abundances(cells, k_bot_cz, k_top_cz, &mut xa_ez, &mut xa_ez_burn);
+    let (mut k_top_ez, mut k_bot_ez) = (k_top_cz, k_bot_cz);
+    let mut ledoux_extension = cells.ledoux;
+    let mut xa_mz = vec![0.0; sp];
+    let mut xa_mz_burn = vec![0.0; sp];
+    let mut f = TrialFaces::new(nz);
+    // Signed cell indices, so that leaving the model mirrors MESA's
+    // `k_top_mz < 1` and `k_bot_mz > nz`.
+    let (mut top, mut bot) = (k_top_cz.cast_signed(), k_bot_cz.cast_signed());
+    let exit = loop {
+        if outward {
+            top -= 1;
+        } else {
+            bot += 1;
+        }
+        if (outward && top < 0) || (!outward && bot >= nz.cast_signed()) {
+            break Exit::OutOfBounds;
+        }
+        #[allow(clippy::cast_sign_loss)]
+        let (k_top_mz, k_bot_mz) = (top as usize, bot as usize);
+        eval_abundances(cells, k_bot_mz, k_top_mz, &mut xa_mz, &mut xa_mz_burn);
+        trial.coeffs(k_top_mz, k_bot_mz, &xa_mz_burn, &mut f)?;
+        let (k_a, k_b) = (k_top_mz + 1, k_bot_mz);
+        if ledoux_extension {
+            // The Schwarzschild boundary of the unmixed model (`:344-363`).
+            if (k_a..=k_b).all(|k| t.gradr[k] > t.grada[k]) {
+                k_top_ez = k_top_mz;
+                k_bot_ez = k_bot_mz;
+                eval_abundances(
+                    cells,
+                    k_bot_ez,
+                    k_top_ez,
+                    &mut xa_ez,
+                    &mut xa_ez_burn,
+                );
+            } else {
+                ledoux_extension = false;
+            }
+        }
+        if !ledoux_extension {
+            if let Some(ir) = ps.avoid_reversal {
+                if sign_negative(xa_mz_burn[ir] - xa_ez[ir])
+                    != sign_negative(xa_ez_burn[ir] - xa_ez[ir])
+                {
+                    break Exit::Reversal;
+                }
+            }
+            if let Some((ii, factor)) = ps.limit_ingestion {
+                let sum = |a: usize, b: usize| {
+                    cells.dm[a..=b].iter().fold(0.0, |s, v| s + v)
+                };
+                let (dm_mz, dm_ez) =
+                    (sum(k_top_mz, k_bot_mz), sum(k_top_ez, k_bot_ez));
+                let m_ingest = xa_mz[ii] * dm_mz - xa_ez[ii] * dm_ez;
+                let k = if outward { k_a } else { k_b };
+                if m_ingest > ingest_limit(t, cells, &f, factor, k) {
+                    break Exit::Ingestion;
+                }
+            }
+        }
+        if (outward && f.gradr[k_a] < f.grada[k_a])
+            || (!outward && f.gradr[k_b] < f.grada[k_b])
+        {
+            break Exit::NonConvective;
+        }
+        if superad_min(&f, outward, k_a, k_b) <= superad_thresh {
+            break Exit::Split;
+        }
+    };
+    // Back off by one cell (`:497-503`).
+    if outward {
+        top += 1;
+    } else {
+        bot -= 1;
+    }
+    #[allow(clippy::cast_sign_loss)]
+    let (k_top_mz, k_bot_mz) = (top as usize, bot as usize);
+    // MESA checks the mask and then clears it rather than setting it
+    // (`:507-514`), so the check never fires after the first boundary.
+    if mix_mask[k_top_mz..=k_bot_mz].iter().any(|v| *v) {
+        return Err("predictive mixing: double predictive".into());
+    }
+    mix_mask[k_top_mz..=k_bot_mz].fill(false);
+    if (outward && k_top_mz == k_top_cz) || (!outward && k_bot_mz == k_bot_cz) {
+        return Ok(Some(Outcome {
+            boundary: i,
+            set: j,
+            exit,
+            zone: (k_top_mz, k_bot_mz),
+            faces: 0,
+        }));
+    }
+    // The coefficients of the backed-off zone (`:530-545`).
+    eval_abundances(cells, k_bot_mz, k_top_mz, &mut xa_mz, &mut xa_mz_burn);
+    trial.coeffs(k_top_mz, k_bot_mz, &xa_mz_burn, &mut f)?;
+    let (k_a_eval, k_b_eval) = (k_top_mz + 1, k_bot_mz);
+    // Write them, stopping at an adjacent convection zone (`:550-583`).
+    let mut faces = 0;
+    let mut k_b = if outward { k_a_eval } else { k_b_eval };
+    if outward {
+        let mut k = k_top_cz;
+        loop {
+            if t.class[k] == MixClass::Convective {
+                k_b = k + 1;
+                break;
+            }
+            apply_face(t, k, f.d[k], f.vc[k]);
+            faces += 1;
+            if k <= k_a_eval {
+                break;
+            }
+            k -= 1;
+        }
+    } else {
+        for k in (k_bot_cz + 1)..=k_b_eval {
+            if t.class[k] == MixClass::Convective {
+                k_b = k - 1;
+                break;
+            }
+            apply_face(t, k, f.d[k], f.vc[k]);
+            faces += 1;
+        }
+    }
+    // The new boundary's place inside its cell (`:589-621`).
+    if outward {
+        t.cz_bdy_dq[k_top_cz] = 0.0;
+        if k_b > 0 {
+            let dg0 = t.grada[k_b - 1] - t.gradr[k_b - 1];
+            let dg1 = f.grada[k_b] - f.gradr[k_b];
+            if dg0 * dg1 < 0.0 {
+                set_bdy_dq(t, k_top_mz, dg0, dg1)?;
+            }
+        }
+    } else {
+        t.cz_bdy_dq[k_bot_cz] = 0.0;
+        if k_b + 1 < nz {
+            let dg0 = f.grada[k_b] - f.gradr[k_b];
+            let dg1 = t.grada[k_b + 1] - t.gradr[k_b + 1];
+            if dg0 * dg1 < 0.0 {
+                set_bdy_dq(t, k_bot_mz, dg0, dg1)?;
+            }
+        }
+    }
+    Ok(Some(Outcome {
+        boundary: i,
+        set: j,
+        exit,
+        zone: (k_top_mz, k_bot_mz),
+        faces,
+    }))
+}
+
+fn set_bdy_dq(
+    t: &mut MixTable,
+    k: usize,
+    dg0: f64,
+    dg1: f64,
+) -> Result<(), String> {
+    let x0 = find0(0.0, dg0, t.dq[k], dg1);
+    if x0 < 0.0 || x0 > t.dq[k] {
+        return Err(format!(
+            "predictive mixing: bad cz_bdy_dq {x0} at cell {k} (dq {})",
+            t.dq[k]
+        ));
+    }
+    t.cz_bdy_dq[k] = x0;
+    Ok(())
+}
+
+/// Writes a predicted face (`:566-581`): `cdc` with MESA's face density
+/// `(dq_{k-1} rho_k + dq_k rho_{k-1}) / (dq_{k-1} + dq_k)`.
+fn apply_face(t: &mut MixTable, k: usize, d: f64, vc: f64) {
+    let rho = if k > 0 {
+        (t.dq[k - 1] * t.rho[k] + t.dq[k] * t.rho[k - 1])
+            / (t.dq[k - 1] + t.dq[k])
+    } else {
+        t.rho[k]
+    };
+    let s = crate::consts::FOUR_PI * t.r[k] * t.r[k] * rho;
+    t.cdc[k] = s * s * d;
+    t.d[k] = d;
+    t.conv_vel[k] = vc;
+    t.class[k] = MixClass::Convective;
+}
+
+/// The ingestion limit at face `k` (`eval_ingest_limit`, `:930-963`,
+/// which cites Spruit 2015; the control's documentation cites eq. 2 of
+/// Constantino, Campbell & Lattanzio 2017).
+fn ingest_limit(
+    t: &MixTable,
+    cells: &PredictiveCells,
+    f: &TrialFaces,
+    factor: f64,
+    k: usize,
+) -> f64 {
+    let t_face = if k == 0 {
+        cells.t[0]
+    } else {
+        let alfa = t.dq[k - 1] / (t.dq[k - 1] + t.dq[k]);
+        let beta = 1.0 - alfa;
+        alfa * cells.t[k] + beta * cells.t[k - 1]
+    };
+    factor
+        * (crate::consts::AMU * cells.lum[k] / (crate::consts::BOLTZM * t_face))
+        * (1.0 - f.grada[k] / f.gradr[k])
+        * cells.dt
+}

@@ -233,6 +233,16 @@ pub const NAMED: &[(&str, &str)] = &[
         "limit_overshoot_hp_using_size_of_convection_zone",
     ),
     ("controls", "overshoot_alpha"),
+    ("controls", "predictive_mix"),
+    ("controls", "predictive_zone_type"),
+    ("controls", "predictive_zone_loc"),
+    ("controls", "predictive_bdy_loc"),
+    ("controls", "predictive_bdy_q_min"),
+    ("controls", "predictive_bdy_q_max"),
+    ("controls", "predictive_superad_thresh"),
+    ("controls", "predictive_avoid_reversal"),
+    ("controls", "predictive_limit_ingestion"),
+    ("controls", "predictive_ingestion_factor"),
     ("controls", "num_cells_for_smooth_gradl_composition_term"),
     ("controls", "threshold_for_smooth_gradl_composition_term"),
     ("controls", "alpha_semiconvection"),
@@ -454,8 +464,8 @@ fn min_d_mix(
 const NUM_OVERSHOOT_SETS: usize = 16;
 
 /// The overshoot controls the engine reads (`overshoot.rs`); the mass
-/// ramp, `overshoot_brunt_B_max` and the predictive controls are judged
-/// by the generic rule (refused away from MESA's defaults).
+/// ramp and `overshoot_brunt_B_max` are judged by the generic rule
+/// (refused away from MESA's defaults).
 const OVERSHOOT: &[&str] = &[
     "overshoot_scheme",
     "overshoot_zone_type",
@@ -563,6 +573,96 @@ fn read_overshoot(
             d0: num("overshoot_d0", j)?,
             delta0: num("overshoot_delta0", j)?,
         });
+    }
+    Ok(settings)
+}
+
+/// MESA's `NUM_PREDICTIVE_PARAM_SETS` (`star_data/public/
+/// star_data_def.inc:379`).
+const NUM_PREDICTIVE_SETS: usize = spyres_next_star::predictive::MAX_SETS;
+
+/// The predictive mixing controls (`predictive.rs`).
+const PREDICTIVE: &[&str] = &[
+    "predictive_mix",
+    "predictive_zone_type",
+    "predictive_zone_loc",
+    "predictive_bdy_loc",
+    "predictive_bdy_q_min",
+    "predictive_bdy_q_max",
+    "predictive_superad_thresh",
+    "predictive_avoid_reversal",
+    "predictive_limit_ingestion",
+    "predictive_ingestion_factor",
+];
+
+/// The predictive mixing settings from all their controls at once. Sets
+/// with `predictive_mix(j) = .false.` are skipped, as MESA skips them
+/// (`star/private/predictive_mix.f90:83`). An unknown word or species, or
+/// a control without a value of its type, is refused.
+fn predictive(values: &dyn Values, cfg: &mut StarConfig) -> Class {
+    match read_predictive(values).and_then(|p| p.check().map(|()| p)) {
+        Ok(settings) => {
+            let n = settings.sets.len();
+            cfg.predictive = settings;
+            Class::Honoured(if n == 0 {
+                "no predictive mixing (no set on)".to_owned()
+            } else {
+                format!("MESA's predictive mixing, {n} parameter set(s)")
+            })
+        }
+        Err(why) => refused(
+            "predictive_mix",
+            &format!(
+                "{why}: MESA's zone and boundary words, and species of the net"
+            ),
+        ),
+    }
+}
+
+/// [`Predictive`](spyres_next_star::predictive::Predictive) from the
+/// case's predictive controls.
+fn read_predictive(
+    values: &dyn Values,
+) -> Result<spyres_next_star::predictive::Predictive, String> {
+    use spyres_next_star::predictive::{Predictive, PredictiveSet};
+    use spyres_next_star::species::NAMES;
+    let get = |n: &str, j: usize| values.get("controls", n, j);
+    let num = |n: &str, j: usize| {
+        real(get(n, j)).ok_or_else(|| format!("{n}({j}) has no real value"))
+    };
+    let species = |n: &str, j: usize| -> Result<Option<usize>, String> {
+        let w = text(get(n, j));
+        if w.is_empty() {
+            return Ok(None);
+        }
+        NAMES.iter().position(|s| *s == w).map(Some).ok_or_else(|| {
+            format!("{n}({j}) = '{w}' is not a species of the net")
+        })
+    };
+    let mut settings = Predictive::default();
+    for j in 1..=NUM_PREDICTIVE_SETS {
+        match flag(get("predictive_mix", j)) {
+            Some(true) => {}
+            Some(false) => continue,
+            None => {
+                return Err(format!("predictive_mix({j}) has no logical value"))
+            }
+        }
+        let word = |n: &str| text(get(n, j));
+        let mut set = PredictiveSet::from_words(
+            &word("predictive_zone_type"),
+            &word("predictive_zone_loc"),
+            &word("predictive_bdy_loc"),
+        )
+        .map_err(|e| format!("set {j}: {e}"))?;
+        set.bdy_q_min = num("predictive_bdy_q_min", j)?;
+        set.bdy_q_max = num("predictive_bdy_q_max", j)?;
+        set.superad_thresh = num("predictive_superad_thresh", j)?;
+        set.avoid_reversal = species("predictive_avoid_reversal", j)?;
+        set.limit_ingestion = species("predictive_limit_ingestion", j)?
+            .map(|i| num("predictive_ingestion_factor", j).map(|f| (i, f)))
+            .transpose()?;
+        settings.sets.push(set);
     }
     Ok(settings)
 }
@@ -694,6 +794,7 @@ pub fn classify(
             }
         }
         n if OVERSHOOT.contains(&n) => overshoot(n, v, cfg),
+        n if PREDICTIVE.contains(&n) => predictive(v, cfg),
         "use_ledoux_criterion"
         | "num_cells_for_smooth_gradl_composition_term"
         | "threshold_for_smooth_gradl_composition_term"

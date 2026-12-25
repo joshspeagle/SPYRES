@@ -70,10 +70,24 @@ pub enum Slot {
     StepAssess,
     /// Engine: committing an accepted try.
     StepCommit,
+    /// Mixing: MESA's predictive mixing search, with its start-state
+    /// network rates and its trial microphysics.
+    Predictive,
+    /// Predictive mixing: number of trial evaluations (a count, not ns).
+    PredictiveTrials,
 }
 
 /// Number of slots.
-pub const N_SLOTS: usize = 28;
+pub const N_SLOTS: usize = 30;
+
+/// Slots that hold counts, not nanoseconds.
+pub const COUNT_SLOTS: [Slot; 2] = [Slot::ComposeCalls, Slot::PredictiveTrials];
+
+/// Whether slot `i` (in slot order) holds a count, not nanoseconds.
+#[must_use]
+pub fn is_count(i: usize) -> bool {
+    COUNT_SLOTS.iter().any(|&s| s as usize == i)
+}
 
 /// Slot names, in slot order.
 pub const NAMES: [&str; N_SLOTS] = [
@@ -105,6 +119,8 @@ pub const NAMES: [&str; N_SLOTS] = [
     "s_tryend",
     "s_assess",
     "s_commit",
+    "predictive",
+    "p_trials",
 ];
 
 /// Adds `v` to `slot` (for count slots).

@@ -16,7 +16,8 @@
 //! | [`mlt`] | Henyey mixing-length theory, Schwarzschild or Ledoux criterion | kernel | new |
 //! | [`physics`] | Lagrangian hydrostatic structure rows, total-energy form | `Physics`, `RowContributor` | new |
 //! | [`burn`], [`mixing`] | split burning and convective mixing (no `D` floor by default) | `BurnCoupling`, `Transport` | new |
-//! | [`mixinfo`], [`overshoot`], [`glitches`] | MESA's convective boundaries, exponential or step overshooting, glitch removal and `min_D_mix` (off by default) | in [`mixing`] | new; checked against the frozen routines |
+//! | [`mixstages`], [`mixinfo`], [`overshoot`], [`glitches`] | MESA's mixing table: convective boundaries, exponential or step overshooting, glitch removal and `min_D_mix` (off by default) | in [`mixing`] | new; checked against the frozen routines |
+//! | [`ledoux`], [`ledoux_term`] | MESA's smoothed Ledoux composition term, held per try | in [`mixing`] | new |
 //! | mesh | none: the starting mesh is kept (`FixedMesh`) | `Mesh` | **missing** |
 //! | [`time`] | backward Euler, MESA-like varcontrol controller or a dt schedule, Newton policies, Lie splitting | `Integrator`, `Controller`, ... | new |
 //! | winds | none | - | **missing** (MESA runs Reimers, about 1e-12 Msun/yr here) |
@@ -38,15 +39,19 @@ pub mod dual;
 pub mod error;
 pub mod glitches;
 pub mod ledoux;
+pub mod ledoux_term;
 pub mod linear;
 pub mod mesa_limits;
 pub mod mixinfo;
 pub mod mixing;
+pub mod mixstages;
 pub mod mlt;
 pub mod network;
 pub mod not_reached;
 pub mod overshoot;
 pub mod physics;
+pub mod predictive;
+pub mod predictive_trial;
 pub mod recipe;
 pub mod refine;
 pub mod remesh;

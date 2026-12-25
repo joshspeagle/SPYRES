@@ -67,6 +67,13 @@ impl OracleEos {
         Arc::clone(&self.side)
     }
 
+    /// The EOS it evaluates (`None` when it could not be built: unknown
+    /// species or a missing HELM table).
+    #[must_use]
+    pub fn fast(&self) -> Option<&Arc<FastEos>> {
+        self.fast.as_ref()
+    }
+
     /// Frozen chemical ids, in network order.
     #[must_use]
     pub fn chem_id(&self) -> &[usize] {
@@ -154,11 +161,17 @@ impl OracleEos {
 /// One zone's EOS output: value, `d/d ln rho` and `d/d ln T` of ln P
 /// (total), e, s, `grad_ad`, cp, `gamma1`, `chi_rho`, `chi_T` and
 /// `delta = chi_T / chi_rho`, in that order, and its side-table entry.
-type FinishedZone = ([[f64; 3]; 9], EosSideZone);
+pub type FinishedZone = ([[f64; 3]; 9], EosSideZone);
 
 /// The outputs of one zone from its raw result `r` at `ln_rho`, `ln_t`
 /// with mass fractions `x` (`#2225`).
-fn finish_zone(r: &ZoneEos, ln_rho: f64, ln_t: f64, x: &[f64]) -> FinishedZone {
+#[must_use]
+pub fn finish_zone(
+    r: &ZoneEos,
+    ln_rho: f64,
+    ln_t: f64,
+    x: &[f64],
+) -> FinishedZone {
     // Total pressure: Pgas from the EOS plus Prad = a T^4 / 3.
     let t = Exact::exp(ln_t);
     let t2 = t * t;

@@ -269,7 +269,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // `STAR_ENERGY_FORM=local|total` (lab, `#2225`): the energy
     // equation's work term as each cell's pressure work (`local`) or as
     // MESA's `dedt` total-energy form (`total`); unset keeps the case's.
-    match env.word("STAR_ENERGY_FORM", &["local", "total"])?.as_deref() {
+    match env
+        .word("STAR_ENERGY_FORM", &["local", "total"])?
+        .as_deref()
+    {
         Some("local") => {
             cfg.energy_form = spyres_next_star::physics::EnergyForm::LocalWork;
         }
@@ -475,6 +478,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .collect::<Result<_, _>>()?;
         cfg.overshoot.check()?;
     }
+    // `STAR_PREDICTIVE=<set>[,<set>...]` (`#2225`, P3b), each set
+    // `<zone_type>:<zone_loc>:<bdy_loc>` in MESA's words for
+    // `predictive_*(j)` (e.g. `any:core:top`), the other predictive
+    // controls at MESA's defaults.
+    if let Some(v) = env.raw("STAR_PREDICTIVE") {
+        cfg.predictive.sets = v
+            .split(',')
+            .map(|set| match set.split(':').collect::<Vec<_>>()[..] {
+                [t, l, b] => spyres_next_star::predictive::PredictiveSet::from_words(t, l, b)
+                    .map_err(|e| format!("STAR_PREDICTIVE set {set}: {e}")),
+                _ => Err(format!(
+                    "STAR_PREDICTIVE set {set}: use <zone_type>:<zone_loc>:<bdy_loc>"
+                )),
+            })
+            .collect::<Result<_, _>>()?;
+        cfg.predictive.check()?;
+    }
     // `STAR_GLITCHES=1` (`#2225`, P3a): MESA's remove_mixing_glitches at
     // MESA's defaults (in place of the lab's `STAR_SINGLETONS`).
     if on("STAR_GLITCHES")? {
@@ -641,8 +661,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut steps_tsv = String::from(
         "model\tdt_s\twall_s\ttries\titerations\tresiduals\tjacobians\tprovider_zones\tburn_substeps\tlimiting\tratio",
     );
-    for name in spyres_next_micro::timers::NAMES {
-        let _ = write!(steps_tsv, "\t{name}_ms");
+    for (i, name) in spyres_next_micro::timers::NAMES.iter().enumerate() {
+        let unit = if spyres_next_micro::timers::is_count(i) {
+            "n"
+        } else {
+            "ms"
+        };
+        let _ = write!(steps_tsv, "\t{name}_{unit}");
     }
     steps_tsv.push_str("\trow_ms\trow_guarded\trow_sampled\trow_sample_eps\trow_sample_micro\tstep_energy_err\tremap_dE_int\tremap_dE_grav\tremap_dm\tremap_dX\tdiagnostics\n");
     let write_profile =
@@ -778,8 +803,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 rec.limiting.1
             );
             steps_tsv.pop();
-            for v in rec.timers {
-                let _ = write!(steps_tsv, "\t{:.3}", v as f64 * 1e-6);
+            for (i, v) in rec.timers.into_iter().enumerate() {
+                if spyres_next_micro::timers::is_count(i) {
+                    let _ = write!(steps_tsv, "\t{v}");
+                } else {
+                    let _ = write!(steps_tsv, "\t{:.3}", v as f64 * 1e-6);
+                }
             }
             let sh = rec.row.1.unwrap_or_default();
             let _ = write!(
@@ -840,7 +869,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "time in engine.step: {step_wall:.3} s over {} steps",
         res.steps.len()
     );
-    for (name, ns) in spyres_next_micro::timers::NAMES.iter().zip(tot) {
+    for (i, (name, ns)) in
+        spyres_next_micro::timers::NAMES.iter().zip(tot).enumerate()
+    {
+        if spyres_next_micro::timers::is_count(i) {
+            let _ = writeln!(txt, "  {name:>9}: {ns} (count)");
+            continue;
+        }
         let s = ns as f64 * 1e-9;
         let _ = writeln!(
             txt,
@@ -1216,6 +1251,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_NEWTON_DEBUG", Form::Text),
     ("STAR_ONE", Form::Flag),
     ("STAR_OVERSHOOT", Form::Text),
+    ("STAR_PREDICTIVE", Form::Text),
     ("STAR_PASSES", Form::Count),
     ("STAR_PREDICT", Form::Flag),
     ("STAR_PROTECT_OUTER", Form::Count),
@@ -1329,6 +1365,7 @@ const CASE_OVERRIDES: &[&str] = &[
     "STAR_MESH_OPS",
     "STAR_MIN_D_MIX",
     "STAR_OVERSHOOT",
+    "STAR_PREDICTIVE",
     "STAR_REIMERS_ETA",
     "STAR_REMESH",
     "STAR_SEMICONVECTION",

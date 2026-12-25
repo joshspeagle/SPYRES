@@ -25,3 +25,9 @@ pub const YEAR: f64 = fz::SECYER;
 pub const PI: f64 = fz::PI;
 /// 4 pi.
 pub const FOUR_PI: f64 = fz::FOUR_PI;
+
+/// Atomic mass unit (g).
+pub const AMU: f64 = fz::AMU;
+
+/// Boltzmann constant (erg K^-1).
+pub const BOLTZM: f64 = fz::BOLTZM;

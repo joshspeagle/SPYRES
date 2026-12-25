@@ -32,15 +32,14 @@ use spyres_next_engine::transport::{
 use spyres_next_engine::Component;
 use spyres_next_num::{CostCounters, MathPolicy, Real, WorkEvent};
 
-use crate::consts::{FOUR_PI, G, M_SUN};
-use crate::glitches::{ye, Glitches, MinDMix};
-use crate::ledoux::{FaceTerms, Smoothing};
-use crate::mixinfo::MixTable;
+use crate::consts::FOUR_PI;
+use crate::glitches::{Glitches, MinDMix};
+pub use crate::ledoux_term::{composition_term, LedouxTerm};
+pub use crate::mixstages::mix_table;
 use crate::mlt::{Convection, Criterion, FaceOut, MixClass};
 use crate::overshoot::Overshoot;
 use crate::physics::{face_masses, face_mixing, Cell, CellData};
 use crate::species::N_SPECIES;
-use spyres_next_eos::FastEos;
 use spyres_next_num::Plain;
 use std::sync::{Arc, Mutex};
 
@@ -49,7 +48,7 @@ use std::sync::{Arc, Mutex};
 pub const MIN_D_MIX: f64 = 0.0;
 
 /// Faces per pool task of [`face_profile`].
-const FACE_CHUNK: usize = 64;
+pub(crate) const FACE_CHUNK: usize = 64;
 
 /// Convection at every face of `state` (entry 0, the surface, is unused),
 /// with the face density. Each face is computed on its own, on the pool
@@ -149,181 +148,6 @@ impl<P: MathPolicy> FaceInputs<P> {
     }
 }
 
-/// The Ledoux composition term of the mixing component (`#2225`, P3a):
-/// its settings, the EOS it needs and the table it shares with the
-/// structure equations.
-#[derive(Debug, Clone)]
-pub struct LedouxTerm {
-    /// Smoothing of the term (MESA's
-    /// `num_cells_for_smooth_gradL_composition_term` and
-    /// `threshold_for_smooth_gradL_composition_term`).
-    pub smoothing: Smoothing,
-    /// Shared with the structure equations, which read it in
-    /// `prepare_structure`.
-    pub face_terms: FaceTerms,
-    /// The equation of state of the star's species (network order).
-    pub eos: Arc<FastEos>,
-    /// `(model_number, age, dt, nz, glc)` of the try that computed the
-    /// held term.
-    held: Option<(u64, f64, f64, usize, Vec<f64>)>,
-}
-
-impl LedouxTerm {
-    /// A composition term with `smoothing`, published in `face_terms`,
-    /// with the EOS `eos`.
-    #[must_use]
-    pub const fn new(
-        smoothing: Smoothing,
-        face_terms: FaceTerms,
-        eos: Arc<FastEos>,
-    ) -> Self {
-        Self {
-            smoothing,
-            face_terms,
-            eos,
-            held: None,
-        }
-    }
-
-    /// The term for the try starting at `state` with step `dt`: computed
-    /// from the state of the try's first pass (a fresh copy of the
-    /// step's start state) and held for the try's later passes, which
-    /// receive the same model number, age, step and zone count. A retry
-    /// with another step computes it afresh; a retry with the same step
-    /// starts from the same state, so the held term is the one it would
-    /// compute. Nothing of it enters a snapshot: after a restore the first
-    /// pass computes it from the restored state, bit for bit as before.
-    fn term<P: MathPolicy>(
-        &mut self,
-        state: &State,
-        derived: &Derived,
-        dt: f64,
-    ) -> Result<Vec<f64>, EngineError> {
-        let nz = state.n_zones();
-        #[allow(clippy::float_cmp)]
-        if let Some((model, age, h, n, g)) = &self.held {
-            if *model == state.model_number
-                && *age == state.age
-                && *h == dt
-                && *n == nz
-            {
-                return Ok(g.clone());
-            }
-        }
-        let glc =
-            composition_term::<P>(state, derived, &self.eos, self.smoothing)
-                .map_err(|message| EngineError::Component {
-                    component: "star-convective-mixing",
-                    message,
-                })?;
-        let stamp = (state.model_number, state.age, dt);
-        self.face_terms
-            .publish(stamp, glc.clone())
-            .map_err(|message| EngineError::Component {
-                component: "star-convective-mixing",
-                message,
-            })?;
-        self.held = Some((state.model_number, state.age, dt, nz, glc.clone()));
-        Ok(glc)
-    }
-}
-
-/// Index of `ln P_gas` in the frozen EOS results (`spyres-eos`
-/// `types.rs`, MESA's `i_lnPgas`).
-const I_LN_PGAS: usize = 0;
-
-/// The smoothed Ledoux composition term of `state` at every face
-/// ([`crate::ledoux`]), with the EOS `eos` of the state's species.
-///
-/// # Errors
-///
-/// On an EOS failure or a non-finite `B` ([`crate::ledoux::brunt_b`]).
-pub fn composition_term<P: MathPolicy>(
-    state: &State,
-    derived: &Derived,
-    eos: &Arc<FastEos>,
-    smoothing: Smoothing,
-) -> Result<Vec<f64>, String> {
-    let nz = state.n_zones();
-    let ns = state.x.n_species();
-    let t: Vec<f64> = state.ln_t.iter().map(|v| P::exp(*v)).collect();
-    let rho: Vec<f64> = state.ln_rho.iter().map(|v| P::exp(*v)).collect();
-    let ln_peos = derived.eos.ln_p.val.clone();
-    let peos: Vec<f64> = ln_peos.iter().map(|v| P::exp(*v)).collect();
-    let r: Vec<f64> = state.ln_r.iter().map(|v| P::exp(*v)).collect();
-    let m = face_masses(&state.dm);
-    let dm_bar: Vec<f64> = (0..nz)
-        .map(|k| {
-            if k == 0 {
-                0.5 * state.dm[0]
-            } else {
-                0.5 * (state.dm[k - 1] + state.dm[k])
-            }
-        })
-        .collect();
-    let mut xa = vec![0.0; nz * ns];
-    for sp in 0..ns {
-        for (k, v) in state.x.species(sp).iter().enumerate() {
-            xa[k * ns + sp] = *v;
-        }
-    }
-    let inp = crate::ledoux::BruntIn {
-        dq: &state.dm,
-        t: &t,
-        rho: &rho,
-        chi_t: &derived.eos.chi_t.val,
-        peos: &peos,
-        ln_peos: &ln_peos,
-        m: &m,
-        r: &r,
-        dm_bar: &dm_bar,
-        cgrav: G,
-        xa: &xa,
-        ns,
-    };
-    // First pass: record the EOS points; they are evaluated on the pool
-    // and replayed in the same order by the second pass, so the result
-    // does not depend on the thread count.
-    let mut req: Vec<(f64, f64, Vec<f64>)> = Vec::new();
-    crate::ledoux::brunt_b::<P, _>(&inp, |rho, t, x| {
-        req.push((P::ln(rho), P::ln(t), x.to_vec()));
-        Ok(0.0)
-    })?;
-    let n = req.len();
-    let req = Arc::new(req);
-    let job = {
-        let req = Arc::clone(&req);
-        let eos = Arc::clone(eos);
-        move |c: usize| {
-            (c * FACE_CHUNK..((c + 1) * FACE_CHUNK).min(n))
-                .map(|i| {
-                    let (ln_rho, ln_t, x) = &req[i];
-                    eos.eval_zone(*ln_rho, *ln_t, x, i)
-                        .map(|z| z.res[I_LN_PGAS])
-                        .map_err(|e| format!("Ledoux term EOS: {e}"))
-                })
-                .collect::<Vec<_>>()
-        }
-    };
-    let chunks = n.div_ceil(FACE_CHUNK);
-    let pool = spyres_next_micro::pool::global();
-    let parts = if pool.threads() < 2 || chunks <= 1 {
-        (0..chunks).map(job).collect::<Vec<_>>()
-    } else {
-        spyres_next_micro::pool::map_chunks(pool, chunks, job)
-    };
-    let mut ln_pgas = Vec::with_capacity(n);
-    for v in parts.into_iter().flatten() {
-        ln_pgas.push(v?);
-    }
-    let mut next = ln_pgas.into_iter();
-    let b = crate::ledoux::brunt_b::<P, _>(&inp, |_, _, _| {
-        next.next()
-            .ok_or_else(|| "Ledoux term: EOS replay ran out".to_owned())
-    })?;
-    Ok(crate::ledoux::composition_term(&b, smoothing))
-}
-
 /// Lab diagnostic (`#2222`): per face `[grad_rad, grad_t, d_mix, a]` of
 /// the last call (entry 0, the surface, unused).
 /// Two logs are equal when they share the same table.
@@ -353,6 +177,13 @@ pub struct ConvectiveMixing {
     /// Which faces mixed in the last step (`a > 0`), for the remesher's
     /// merge block and composition floor (lab, `#2222`).
     pub mixed_faces: Option<Arc<Mutex<Vec<bool>>>>,
+    /// MESA's `D_mix` at each face (cm^2 s^-1; entry 0, the surface,
+    /// zero) of the try's first pass, after the mixing table's stages and
+    /// before the `sig_term_limit` cap, for the timestep limits (MESA's
+    /// `check_dX` reads `s% D_mix`, `star/private/timestep.f90:532-548`).
+    /// With `keep_first_pass_d`, later passes of a try leave it as the
+    /// first pass wrote it.
+    pub face_d: Option<Arc<Mutex<Vec<f64>>>>,
     /// Later passes of a try (same age and step) use the face coefficients
     /// of the first pass, as MESA keeps the start-of-step `D` through its
     /// coupled solve (`#2222`; on by default with the corrector, `#2225`).
@@ -384,6 +215,9 @@ pub struct ConvectiveMixing {
     pub glitches: Option<Glitches>,
     /// MESA's `set_min_D_mix` (`None`: off, MESA's default).
     pub min_d_mix: Option<MinDMix>,
+    /// MESA's predictive mixing (`#2225`, P3b; `None`: off, MESA's
+    /// default).
+    pub predictive: Option<crate::predictive_trial::PredictiveMixing>,
 }
 
 /// MESA's `remove_mixing_singletons` on the face coefficients `a` (length
@@ -462,12 +296,14 @@ impl ConvectiveMixing {
             conv,
             remove_singletons: false,
             mixed_faces: None,
+            face_d: None,
             keep_first_pass_d: false,
             sig_term_limit: SIG_TERM_LIMIT,
             first_pass: None,
             face_log: None,
             ledoux: None,
             ledoux_unavailable: None,
+            predictive: None,
             overshoot: Overshoot::default(),
             species: Vec::new(),
             glitches: None,
@@ -487,177 +323,20 @@ impl ConvectiveMixing {
             conv,
             remove_singletons: false,
             mixed_faces: None,
+            face_d: None,
             keep_first_pass_d: false,
             sig_term_limit: SIG_TERM_LIMIT,
             first_pass: None,
             face_log: None,
             ledoux: None,
             ledoux_unavailable: None,
+            predictive: None,
             overshoot: Overshoot::default(),
             species: Vec::new(),
             glitches: None,
             min_d_mix: None,
         }
     }
-}
-
-fn mix_error(message: String) -> EngineError {
-    EngineError::Component {
-        component: "star-convective-mixing",
-        message,
-    }
-}
-
-impl ConvectiveMixing {
-    /// Whether the face coefficients come from MESA's mixing table:
-    /// with the glitch removal, overshooting or the `min_D_mix` floor on.
-    fn table_on(&self) -> bool {
-        self.glitches.is_some()
-            || self.overshoot.is_on()
-            || self.min_d_mix.is_some()
-    }
-
-    /// The mixing table after MESA's stages of `set_mixing_info`
-    /// (`star/private/mix_info.f90:157-246`) that are on: the glitch
-    /// removal, the convective boundaries and `add_overshooting`, and
-    /// `set_min_D_mix`, in MESA's order. Not done: `T_mix_limit`
-    /// (default 0), predictive mixing, RTI, rotation.
-    fn mixing_table<P: MathPolicy>(
-        &self,
-        state: &State,
-        derived: &Derived,
-        prof: &[FaceMix<P>],
-        glc: &[f64],
-    ) -> Result<MixTable, EngineError> {
-        self.overshoot.check().map_err(mix_error)?;
-        if self.species.len() != state.x.n_species() {
-            return Err(mix_error(format!(
-                "the mixing table needs (A, Z) of each of the {} species ({} given)",
-                state.x.n_species(),
-                self.species.len()
-            )));
-        }
-        if self.glitches.is_some() && self.remove_singletons {
-            return Err(mix_error(
-                "the glitch removal and the lab's singleton removal on the coefficients are exclusive".into(),
-            ));
-        }
-        let mut t = mix_table::<P>(
-            state,
-            derived,
-            prof,
-            glc,
-            self.conv.alpha,
-            &self.species,
-        );
-        if let Some(g) = &self.glitches {
-            t.remove_glitches(g).map_err(mix_error)?;
-        }
-        if self.overshoot.is_on() {
-            t.set_cz_boundary_info().map_err(mix_error)?;
-            let b = t.locate_convection_boundaries(&self.overshoot.burn);
-            crate::overshoot::add_overshooting::<P>(
-                &mut t,
-                &b,
-                &self.overshoot,
-            )
-            .map_err(mix_error)?;
-        }
-        if let Some(md) = &self.min_d_mix {
-            let nz = state.n_zones();
-            let x: Vec<f64> = (0..state.x.n_species())
-                .map(|sp| state.x.get(sp, nz - 1))
-                .collect();
-            t.apply_min_d_mix(md, ye(&x, &self.species), M_SUN);
-        }
-        Ok(t)
-    }
-}
-
-/// MESA's mixing table of `state` (`#2225`, P3a): the face profile `prof`
-/// (from [`face_profile_with`]) with the composition term `glc` (empty:
-/// zero), the mixing-length parameter `alpha` and the mass and charge
-/// numbers `(A, Z)` of each species `species` (state order; `X` and `Y`
-/// sum the species of charge 1 and 2 as MESA's `basic_composition_info`
-/// does, `chem/public/chem_lib.f90:204-218`). `cdc = D (4 pi r^2
-/// rho_face)^2` with the face density of the profile. The coefficients
-/// are formed from `D`, as MESA's are, so a table no stage changes gives
-/// the plain path's coefficients bit for bit.
-#[must_use]
-pub fn mix_table<P: MathPolicy>(
-    state: &State,
-    derived: &Derived,
-    prof: &[FaceMix<P>],
-    glc: &[f64],
-    alpha: f64,
-    species: &[(f64, f64)],
-) -> MixTable {
-    let nz = state.n_zones();
-    let m = face_masses(&state.dm);
-    let xmstar = m[0];
-    let r: Vec<f64> = state.ln_r.iter().map(|v| P::exp(*v)).collect();
-    let rho: Vec<f64> = state.ln_rho.iter().map(|v| P::exp(*v)).collect();
-    let ga = &derived.eos.grad_ad.val;
-    // The face `grad_ad` of the mixing-length kernel
-    // ([`crate::physics::face_mixing`]); face 1 stands in for 0.
-    let grada: Vec<f64> = (0..nz)
-        .map(|k| {
-            let kk = k.max(1).min(nz - 1);
-            let (dmo, dmi) = (state.dm[kk - 1], state.dm[kk]);
-            dmi / (dmo + dmi) * ga[kk - 1] + dmo / (dmo + dmi) * ga[kk]
-        })
-        .collect();
-    let sum_charge = |z: f64| -> Vec<f64> {
-        (0..nz)
-            .map(|k| {
-                let mut v = 0.0;
-                for (sp, (_, zz)) in species.iter().enumerate() {
-                    #[allow(clippy::float_cmp)]
-                    if *zz == z {
-                        v += state.x.get(sp, k);
-                    }
-                }
-                v
-            })
-            .collect()
-    };
-    let mut t = MixTable {
-        d: prof.iter().map(|p| p.1.d_mix.val()).collect(),
-        cdc: vec![0.0; nz],
-        conv_vel: prof.iter().map(|p| p.1.v_c.val()).collect(),
-        class: prof.iter().map(|p| p.2).collect(),
-        cz_bdy_dq: vec![0.0; nz],
-        gradr: prof.iter().map(|p| p.1.grad_rad.val()).collect(),
-        grad_l: (0..nz)
-            .map(|k| grada[k] + glc.get(k).copied().unwrap_or(0.0))
-            .collect(),
-        grada,
-        scale_height: prof.iter().map(|p| p.1.h_p.val()).collect(),
-        mixing_length: prof.iter().map(|p| alpha * p.1.h_p.val()).collect(),
-        alpha_mlt: vec![alpha; nz],
-        grav: (0..nz).map(|k| G * m[k] / (r[k] * r[k])).collect(),
-        q: m.iter().map(|v| v / xmstar).collect(),
-        dq: state.dm.iter().map(|v| v / xmstar).collect(),
-        r,
-        rho,
-        ln_t: state.ln_t.clone(),
-        peos: derived.eos.ln_p.val.iter().map(|v| P::exp(*v)).collect(),
-        ln_peos: derived.eos.ln_p.val.clone(),
-        ln_d: state.ln_rho.clone(),
-        m,
-        x: sum_charge(1.0),
-        y: sum_charge(2.0),
-        cgrav: G,
-        m_center: 0.0,
-        xmstar,
-        r_center: 0.0,
-        mixing_length_alpha: alpha,
-    };
-    for k in 0..nz {
-        let f = FOUR_PI * t.r[k] * t.r[k] * prof[k].0;
-        t.cdc[k] = f * f * t.d[k];
-    }
-    t
 }
 
 impl Component for ConvectiveMixing {
@@ -764,6 +443,7 @@ impl<P: MathPolicy> Transport<P> for ConvectiveMixing {
         }
     }
 
+    #[allow(clippy::too_many_lines)]
     fn split_step(
         &mut self,
         state: &mut State,
@@ -797,17 +477,19 @@ impl<P: MathPolicy> Transport<P> for ConvectiveMixing {
         let prof = face_profile_with::<P>(state, derived, self.conv, &glc);
         work.record(WorkEvent::ProviderZones, 0);
         let mut a = vec![0.0; nz + 1];
+        let mut d_face = vec![0.0; nz];
         if self.table_on() {
             // MESA's sigma reads `D_mix` (`get_convection_sigmas`,
             // `star/private/mix_info.f90:1406-1423`), with this crate's face
             // density as on the plain path.
-            let t = self.mixing_table::<P>(state, derived, &prof, &glc)?;
+            let t = self.mixing_table::<P>(state, derived, &prof, &glc, dt)?;
             for k in 1..nz {
                 let r = P::exp(state.ln_r[k]);
                 let s = FOUR_PI * r * r * prof[k].0;
                 let dm_bar = 0.5 * (state.dm[k - 1] + state.dm[k]);
                 a[k] = s * s * t.d[k] / dm_bar;
             }
+            d_face[1..nz].copy_from_slice(&t.d[1..nz]);
         } else {
             for k in 1..nz {
                 let r = P::exp(state.ln_r[k]);
@@ -815,12 +497,14 @@ impl<P: MathPolicy> Transport<P> for ConvectiveMixing {
                 let dm_bar = 0.5 * (state.dm[k - 1] + state.dm[k]);
                 let d = prof[k].1.d_mix.val().max(MIN_D_MIX);
                 a[k] = s * s * d / dm_bar;
+                d_face[k] = d;
             }
         }
         if self.remove_singletons {
             remove_singletons(&mut a, &state.dm);
         }
         limit_sig(&mut a, &state.dm, dt, self.sig_term_limit);
+        let mut held = false;
         if self.keep_first_pass_d {
             #[allow(clippy::float_cmp)]
             match &self.first_pass {
@@ -828,8 +512,14 @@ impl<P: MathPolicy> Transport<P> for ConvectiveMixing {
                     if *age == state.age && *h == dt && a0.len() == a.len() =>
                 {
                     a.clone_from(a0);
+                    held = true;
                 }
                 _ => self.first_pass = Some((state.age, dt, a.clone())),
+            }
+        }
+        if let (Some(f), false) = (&self.face_d, held) {
+            if let Ok(mut v) = f.lock() {
+                v.clone_from(&d_face);
             }
         }
         if let Some(f) = &self.face_log {

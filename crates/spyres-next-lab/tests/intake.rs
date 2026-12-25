@@ -304,8 +304,8 @@ fn a_ledoux_case_sets_the_criterion_and_its_smoothing_from_the_inlist() {
         assert!(!refused.contains(k), "{k}: {refused:?}");
     }
     // What 16M is refused for: the burning-gradient factors and the other
-    // mesh controls, the atmosphere, the energy-error stop, and predictive
-    // mixing (P3b).
+    // mesh controls, the atmosphere and the energy-error stop; its
+    // predictive mixing set is taken (P3b).
     let mut want = vec![
         "atm_option",
         "max_abs_rel_run_e_err",
@@ -313,13 +313,10 @@ fn a_ledoux_case_sets_the_criterion_and_its_smoothing_from_the_inlist() {
         "max_surface_cell_dq",
         "mesh_delta_coeff_factor_smooth_iters",
         "mesh_delta_coeff_for_hight",
-        "predictive_bdy_loc",
-        "predictive_mix",
-        "predictive_zone_loc",
-        "predictive_zone_type",
     ];
     want.extend(burn_factors());
     assert_eq!(refused, keys(&want));
+    assert_eq!(c.config.predictive.sets.len(), 1);
 }
 
 #[test]
@@ -519,5 +516,77 @@ fn overshoot_sets_and_henyey_parameters_are_taken_from_the_case() {
             c.report.refused_keys().contains("overshoot_scheme"),
             "{bad}"
         );
+    }
+}
+
+#[test]
+fn predictive_mixing_sets_are_taken_from_the_case() {
+    use spyres_next_star::overshoot::{BdyLoc, ZoneType};
+    use spyres_next_star::predictive::PredZoneLoc;
+    let head = |controls: &str| {
+        format!("&star_job\n/\n&controls\n{controls}/\n&kap\n  Zbase = 0.02\n/\n&eos\n/\n")
+    };
+    // The `16M_predictive_mix` set, and a third set with every control.
+    let s = Scratch::new(
+        "predictive",
+        &[(
+            "head",
+            &head(
+                "  predictive_mix(1) = .true.\n  \
+                 predictive_zone_type(1) = 'any'\n  \
+                 predictive_zone_loc(1) = 'core'\n  \
+                 predictive_bdy_loc(1) = 'top'\n  \
+                 predictive_mix(3) = .true.\n  \
+                 predictive_zone_type(3) = 'burn_He'\n  \
+                 predictive_zone_loc(3) = 'shell'\n  \
+                 predictive_bdy_loc(3) = 'bottom'\n  \
+                 predictive_bdy_q_min(3) = 0.1\n  \
+                 predictive_bdy_q_max(3) = 0.9\n  \
+                 predictive_superad_thresh(3) = 0.005\n  \
+                 predictive_avoid_reversal(3) = 'he4'\n  \
+                 predictive_limit_ingestion(3) = 'h1'\n  \
+                 predictive_ingestion_factor(3) = 0.4\n",
+            ),
+        )],
+    );
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    let pred = &c.config.predictive;
+    // Set 2 is off and skipped, as MESA skips it.
+    assert_eq!(pred.sets.len(), 2);
+    let (a, b) = (&pred.sets[0], &pred.sets[1]);
+    assert_eq!(
+        (a.zone_type, a.zone_loc, a.bdy_loc),
+        (ZoneType::Any, PredZoneLoc::Core, BdyLoc::Top)
+    );
+    assert_eq!(
+        (a.bdy_q_min, a.bdy_q_max, a.superad_thresh),
+        (0.0, 1.0, 0.0)
+    );
+    assert_eq!((a.avoid_reversal, a.limit_ingestion), (None, None));
+    assert_eq!(
+        (b.zone_type, b.zone_loc, b.bdy_loc),
+        (ZoneType::BurnHe, PredZoneLoc::Shell, BdyLoc::Bottom)
+    );
+    assert_eq!(
+        (b.bdy_q_min, b.bdy_q_max, b.superad_thresh),
+        (0.1, 0.9, 0.005)
+    );
+    assert_eq!(b.avoid_reversal, Some(spyres_next_star::species::HE4));
+    assert_eq!(
+        b.limit_ingestion,
+        Some((spyres_next_star::species::H1, 0.4))
+    );
+    assert!(!c.report.refused_keys().contains("predictive_mix"));
+    // An unknown word or species is refused under predictive_mix.
+    for bad in [
+        "  predictive_mix(1) = .true.\n  predictive_zone_type(1) = 'other'\n  \
+         predictive_zone_loc(1) = 'core'\n  predictive_bdy_loc(1) = 'top'\n",
+        "  predictive_mix(1) = .true.\n  predictive_zone_type(1) = 'any'\n  \
+         predictive_zone_loc(1) = 'core'\n  predictive_bdy_loc(1) = 'top'\n  \
+         predictive_avoid_reversal(1) = 'fe56'\n",
+    ] {
+        let s = Scratch::new("predictive_bad", &[("head", &head(bad))]);
+        let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+        assert!(c.report.refused_keys().contains("predictive_mix"), "{bad}");
     }
 }
