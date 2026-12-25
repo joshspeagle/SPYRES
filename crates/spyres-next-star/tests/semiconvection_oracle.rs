@@ -242,3 +242,88 @@ fn thermohaline_matches_the_frozen_routine_bit_for_bit() {
     assert_eq!(C_LIGHT.to_bits(), CLIGHT.to_bits());
     assert_eq!(G.to_bits(), STANDARD_CGRAV.to_bits());
 }
+
+/// Number of independent face variables in [`semiconvective_partials_match_finite_differences`].
+const NV: usize = 8;
+
+type D = spyres_next_star::dual::Dual<Exact, NV>;
+
+/// The face of [`face`] with its eight inputs (`T`, `rho`, `P`, `kappa`,
+/// `Cp`, `grad_ad`, `L`, `r`) as `x`, carried by `R`.
+fn face_of<R: Real>(x: &[f64; NV], var: impl Fn(f64, usize) -> R) -> FaceIn<R> {
+    FaceIn {
+        t: var(x[0], 0),
+        rho: var(x[1], 1),
+        p: var(x[2], 2),
+        kap: var(x[3], 3),
+        cp: var(x[4], 4),
+        grad_ad: var(x[5], 5),
+        delta: R::cst(1.0),
+        m: 3e33,
+        r: var(x[7], 7),
+        lum: var(x[6], 6),
+    }
+}
+
+#[test]
+fn semiconvective_partials_match_finite_differences() {
+    // Our duals against central differences of our own values (MESA's
+    // partials are not compared): at semiconvective faces of both options,
+    // `D`, `grad_T` and `v_c` with respect to each face input. A relative
+    // step `h = 1e-6` keeps the truncation error near `h^2` and the
+    // rounding error near `1e-16 / h`; the bound `1e-7` of the largest
+    // partial times the input sits between those and the size of a wrong
+    // partial.
+    let mut checked = 0;
+    for option in [Semiconvection::GradTIsGradr, Semiconvection::Langer85] {
+        for alpha_sc in [0.01, 0.5, 3.0] {
+            for (t, rho, kap, gr, glc) in
+                [(2e7, 30.0, 0.5, 0.45, 0.06), (5e6, 2.0, 3.0, 0.55, 0.2)]
+            {
+                let f0 = face(t, rho, kap, gr);
+                let x = [t, rho, f0.p.val(), kap, 3e8, 0.4, f0.lum.val(), 1e11];
+                let led = LedouxMlt {
+                    alpha_semiconvection: alpha_sc,
+                    semiconvection: option,
+                    thermohaline_coeff: 0.0,
+                    remove_small_d_limit: LIMIT,
+                };
+                let c = conv(led);
+                let (od, class) =
+                    mlt_criterion(&face_of::<D>(&x, D::var), &c, glc);
+                assert_eq!(class, MixClass::Semiconvective);
+                let duals = [od.d_mix, od.grad_t, od.v_c];
+                let value = |x: &[f64; NV]| -> [f64; 3] {
+                    let (o, cl) = mlt_criterion(
+                        &face_of::<P>(x, |v, _| P::new(v)),
+                        &c,
+                        glc,
+                    );
+                    assert_eq!(cl, MixClass::Semiconvective, "branch moved");
+                    [o.d_mix.val(), o.grad_t.val(), o.v_c.val()]
+                };
+                for (q, dual) in duals.iter().enumerate() {
+                    let scale = (0..NV)
+                        .map(|i| (dual.d[i] * x[i]).abs())
+                        .fold(0.0, f64::max);
+                    for i in 0..NV {
+                        let h = 1e-6 * x[i];
+                        let (mut xp, mut xm) = (x, x);
+                        xp[i] += h;
+                        xm[i] -= h;
+                        let fd = (value(&xp)[q] - value(&xm)[q]) / (2.0 * h);
+                        let err = (fd - dual.d[i]).abs() * x[i].abs();
+                        assert!(
+                            err <= 1e-7 * scale,
+                            "{option:?} alpha_sc {alpha_sc} T {t}: output {q} \
+                             input {i}: dual {:e} fd {fd:e}",
+                            dual.d[i]
+                        );
+                        checked += 1;
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(checked, 2 * 3 * 2 * 3 * NV);
+}
