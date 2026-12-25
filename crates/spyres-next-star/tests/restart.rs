@@ -426,3 +426,70 @@ fn two_stars_stepping_alternately_with_mesa_limits_match_their_solo_runs() {
     assert_eq!(alt_a, solo_a, "star A changed by stepping beside star B");
     assert_eq!(alt_b, solo_b, "star B changed by stepping beside star A");
 }
+
+/// MESA's mixing stages on the mixing table (`#2225`, P3a): the glitch
+/// removal, exponential overshooting and the `min_D_mix` floor.
+fn mixing_stages_config() -> StarConfig {
+    use spyres_next_star::overshoot::{
+        BdyLoc, OvershootSet, Scheme, ZoneLoc, ZoneType,
+    };
+    let mut cfg = default_config();
+    cfg.glitches = Some(spyres_next_star::glitches::Glitches::default());
+    cfg.min_d_mix = Some(spyres_next_star::glitches::MinDMix::default());
+    cfg.overshoot.sets = vec![OvershootSet {
+        scheme: Scheme::Exponential,
+        zone_type: ZoneType::Any,
+        zone_loc: ZoneLoc::Any,
+        bdy_loc: BdyLoc::Any,
+        f: 0.014,
+        f0: 0.004,
+        d0: 0.0,
+        delta0: 1.0,
+    }];
+    cfg
+}
+
+#[test]
+fn restore_continues_bit_identically_with_mesa_mixing_stages() {
+    check_restart(&mixing_stages_config());
+}
+
+/// `steps` accepted steps of `cfg` from the common start: the step
+/// records and the final state.
+fn run(cfg: &StarConfig, steps: usize) -> (Vec<String>, State) {
+    let micro = Micro::new(cfg).expect("microphysics");
+    let mut e = engine(cfg, &micro, start_state());
+    let s = (0..steps).map(|_| step(&mut e)).collect();
+    (s, e.state().clone())
+}
+
+#[test]
+fn the_mixing_table_with_no_stage_acting_gives_the_plain_run_bit_for_bit() {
+    use spyres_next_star::overshoot::{
+        BdyLoc, OvershootSet, Scheme, ZoneLoc, ZoneType,
+    };
+    // An overshoot set that matches no zone (no helium-burning zone):
+    // the table path runs and changes nothing.
+    let mut cfg = default_config();
+    cfg.overshoot.sets = vec![OvershootSet {
+        scheme: Scheme::Exponential,
+        zone_type: ZoneType::BurnHe,
+        zone_loc: ZoneLoc::Any,
+        bdy_loc: BdyLoc::Any,
+        f: 0.014,
+        f0: 0.004,
+        d0: 0.0,
+        delta0: 1.0,
+    }];
+    let (sp, plain) = run(&default_config(), 4);
+    let (st, table) = run(&cfg, 4);
+    assert_eq!(st, sp, "steps differ");
+    assert_eq!(diff(&table, &plain), "", "states differ");
+    // Not vacuous: with the stages acting, the run differs.
+    let (_, acting) = run(&mixing_stages_config(), 4);
+    assert_ne!(
+        diff(&acting, &plain),
+        "",
+        "the mixing stages changed nothing"
+    );
+}

@@ -144,6 +144,12 @@ pub struct StarConfig {
     /// MESA's overshooting (`#2225`, P3a; no sets, MESA's default: none)
     /// ([`crate::mixing::ConvectiveMixing::overshoot`]).
     pub overshoot: crate::overshoot::Overshoot,
+    /// MESA's `remove_mixing_glitches` (`#2225`, P3a; `None`: off, while
+    /// MESA's default is on) ([`crate::mixing::ConvectiveMixing::glitches`]).
+    pub glitches: Option<crate::glitches::Glitches>,
+    /// MESA's `set_min_D_mix` (`None`: off, MESA's default)
+    /// ([`crate::mixing::ConvectiveMixing::min_d_mix`]).
+    pub min_d_mix: Option<crate::glitches::MinDMix>,
     /// Lab: remesh at the first step only ([`crate::remesh::StarMesh::once`]).
     pub remesh_once: bool,
     /// Lab: with `mesh_mesa_merge`, keep this mesh's floor everywhere.
@@ -332,6 +338,8 @@ impl StarConfig {
                 .protect_outer,
             remove_singletons: false,
             overshoot: crate::overshoot::Overshoot::default(),
+            glitches: None,
+            min_d_mix: None,
             remesh_once: false,
             mesh_mesa_merge_only: false,
             mesh_ops: (true, true),
@@ -638,7 +646,13 @@ impl StarConfig {
                 };
                 t.remove_singletons = self.remove_singletons;
                 t.overshoot.clone_from(&self.overshoot);
-                t.charges = crate::species::Z.to_vec();
+                t.species = crate::species::A
+                    .iter()
+                    .copied()
+                    .zip(crate::species::Z)
+                    .collect();
+                t.glitches = self.glitches;
+                t.min_d_mix = self.min_d_mix;
                 t.keep_first_pass_d = self.keep_first_pass_d && self.corrector;
                 t.sig_term_limit = self.sig_term_limit;
                 t.mixed_faces = faces;
@@ -684,6 +698,8 @@ impl StarConfig {
             mesh_protect_outer,
             remove_singletons,
             overshoot,
+            glitches,
+            min_d_mix,
             remesh_once,
             mesh_mesa_merge_only,
             mesh_ops,
@@ -759,6 +775,8 @@ impl StarConfig {
             ("mesh_protect_outer", d(mesh_protect_outer)),
             ("remove_singletons", d(remove_singletons)),
             ("overshoot", d(overshoot)),
+            ("glitches", d(glitches)),
+            ("min_d_mix", d(min_d_mix)),
             ("remesh_once", d(remesh_once)),
             ("mesh_mesa_merge_only", d(mesh_mesa_merge_only)),
             ("mesh_ops_split_merge", d(mesh_ops)),

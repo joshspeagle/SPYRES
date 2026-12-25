@@ -32,9 +32,10 @@ use spyres_next_engine::transport::{
 use spyres_next_engine::Component;
 use spyres_next_num::{CostCounters, MathPolicy, Real, WorkEvent};
 
-use crate::consts::{FOUR_PI, G};
+use crate::consts::{FOUR_PI, G, M_SUN};
+use crate::glitches::{ye, Glitches, MinDMix};
 use crate::ledoux::{FaceTerms, Smoothing};
-use crate::mixinfo::{BurnRegions, MixTable};
+use crate::mixinfo::MixTable;
 use crate::mlt::{Convection, Criterion, FaceOut, MixClass};
 use crate::overshoot::Overshoot;
 use crate::physics::{face_masses, face_mixing, Cell, CellData};
@@ -374,9 +375,15 @@ pub struct ConvectiveMixing {
     /// MESA's overshooting at the convective boundaries (`#2225`, P3a;
     /// no sets, MESA's default: none, and the plain path).
     pub overshoot: Overshoot,
-    /// Nuclear charge `Z` of each species, in state order, for the
-    /// hydrogen and helium fractions of the burning classes.
-    pub charges: Vec<f64>,
+    /// Mass and charge numbers `(A, Z)` of each species, in state order,
+    /// for the hydrogen and helium fractions of the burning classes and
+    /// the central `Ye` of `set_min_D_mix`.
+    pub species: Vec<(f64, f64)>,
+    /// MESA's `remove_mixing_glitches` (`#2225`, P3a; `None`: off, while
+    /// MESA's default is on).
+    pub glitches: Option<Glitches>,
+    /// MESA's `set_min_D_mix` (`None`: off, MESA's default).
+    pub min_d_mix: Option<MinDMix>,
 }
 
 /// MESA's `remove_mixing_singletons` on the face coefficients `a` (length
@@ -448,7 +455,7 @@ pub fn limit_sig(a: &mut [f64], dm: &[f64], dt: f64, limit: f64) {
 impl ConvectiveMixing {
     /// Mixing with convection settings `conv`.
     #[must_use]
-    pub const fn new(conv: Convection) -> Self {
+    pub fn new(conv: Convection) -> Self {
         Self {
             composer: None,
             last_burn: 0.0,
@@ -461,27 +468,16 @@ impl ConvectiveMixing {
             face_log: None,
             ledoux: None,
             ledoux_unavailable: None,
-            overshoot: Overshoot {
-                sets: Vec::new(),
-                d_min: 1e-2,
-                min_q: 0.0,
-                limit_hp_by_zone: true,
-                overshoot_alpha: -1.0,
-                burn: BurnRegions {
-                    z_log_t: 8.7,
-                    he_log_t: 7.7,
-                    h_log_t: 6.7,
-                    max_y_for_z: 1e-4,
-                    max_x_for_he: 1e-4,
-                },
-            },
-            charges: Vec::new(),
+            overshoot: Overshoot::default(),
+            species: Vec::new(),
+            glitches: None,
+            min_d_mix: None,
         }
     }
 
     /// Mixing coupled with burning by `composer` in one implicit solve.
     #[must_use]
-    pub const fn coupled(
+    pub fn coupled(
         conv: Convection,
         composer: crate::compose::Composer,
     ) -> Self {
@@ -497,21 +493,10 @@ impl ConvectiveMixing {
             face_log: None,
             ledoux: None,
             ledoux_unavailable: None,
-            overshoot: Overshoot {
-                sets: Vec::new(),
-                d_min: 1e-2,
-                min_q: 0.0,
-                limit_hp_by_zone: true,
-                overshoot_alpha: -1.0,
-                burn: BurnRegions {
-                    z_log_t: 8.7,
-                    he_log_t: 7.7,
-                    h_log_t: 6.7,
-                    max_y_for_z: 1e-4,
-                    max_x_for_he: 1e-4,
-                },
-            },
-            charges: Vec::new(),
+            overshoot: Overshoot::default(),
+            species: Vec::new(),
+            glitches: None,
+            min_d_mix: None,
         }
     }
 }
@@ -524,11 +509,20 @@ fn mix_error(message: String) -> EngineError {
 }
 
 impl ConvectiveMixing {
-    /// The mixing table after MESA's overshooting (`set_mixing_info`,
-    /// `star/private/mix_info.f90:186-221`, without the glitch removal,
-    /// predictive mixing and floors): the convective boundaries of the
-    /// face profile `prof`, then `add_overshooting` there.
-    fn overshoot_table<P: MathPolicy>(
+    /// Whether the face coefficients come from MESA's mixing table:
+    /// with the glitch removal, overshooting or the `min_D_mix` floor on.
+    fn table_on(&self) -> bool {
+        self.glitches.is_some()
+            || self.overshoot.is_on()
+            || self.min_d_mix.is_some()
+    }
+
+    /// The mixing table after MESA's stages of `set_mixing_info`
+    /// (`star/private/mix_info.f90:157-246`) that are on: the glitch
+    /// removal, the convective boundaries and `add_overshooting`, and
+    /// `set_min_D_mix`, in MESA's order. Not done: `T_mix_limit`
+    /// (default 0), predictive mixing, RTI, rotation.
+    fn mixing_table<P: MathPolicy>(
         &self,
         state: &State,
         derived: &Derived,
@@ -536,12 +530,17 @@ impl ConvectiveMixing {
         glc: &[f64],
     ) -> Result<MixTable, EngineError> {
         self.overshoot.check().map_err(mix_error)?;
-        if self.charges.len() != state.x.n_species() {
+        if self.species.len() != state.x.n_species() {
             return Err(mix_error(format!(
-                "overshooting needs the charge of each of the {} species ({} given)",
+                "the mixing table needs (A, Z) of each of the {} species ({} given)",
                 state.x.n_species(),
-                self.charges.len()
+                self.species.len()
             )));
+        }
+        if self.glitches.is_some() && self.remove_singletons {
+            return Err(mix_error(
+                "the glitch removal and the lab's singleton removal on the coefficients are exclusive".into(),
+            ));
         }
         let mut t = mix_table::<P>(
             state,
@@ -549,24 +548,41 @@ impl ConvectiveMixing {
             prof,
             glc,
             self.conv.alpha,
-            &self.charges,
+            &self.species,
         );
-        t.set_cz_boundary_info().map_err(mix_error)?;
-        let b = t.locate_convection_boundaries(&self.overshoot.burn);
-        crate::overshoot::add_overshooting::<P>(&mut t, &b, &self.overshoot)
+        if let Some(g) = &self.glitches {
+            t.remove_glitches(g).map_err(mix_error)?;
+        }
+        if self.overshoot.is_on() {
+            t.set_cz_boundary_info().map_err(mix_error)?;
+            let b = t.locate_convection_boundaries(&self.overshoot.burn);
+            crate::overshoot::add_overshooting::<P>(
+                &mut t,
+                &b,
+                &self.overshoot,
+            )
             .map_err(mix_error)?;
+        }
+        if let Some(md) = &self.min_d_mix {
+            let nz = state.n_zones();
+            let x: Vec<f64> = (0..state.x.n_species())
+                .map(|sp| state.x.get(sp, nz - 1))
+                .collect();
+            t.apply_min_d_mix(md, ye(&x, &self.species), M_SUN);
+        }
         Ok(t)
     }
 }
 
 /// MESA's mixing table of `state` (`#2225`, P3a): the face profile `prof`
 /// (from [`face_profile_with`]) with the composition term `glc` (empty:
-/// zero), the mixing-length parameter `alpha` and the nuclear charge of
-/// each species `charges` (state order; `X` and `Y` sum the species of
-/// charge 1 and 2 as MESA's `basic_composition_info` does,
-/// `chem/public/chem_lib.f90:204-218`). `cdc = D (4 pi r^2 rho_face)^2`
-/// with the face density of the profile, so a table no stage changes
-/// gives the plain path's coefficients bit for bit.
+/// zero), the mixing-length parameter `alpha` and the mass and charge
+/// numbers `(A, Z)` of each species `species` (state order; `X` and `Y`
+/// sum the species of charge 1 and 2 as MESA's `basic_composition_info`
+/// does, `chem/public/chem_lib.f90:204-218`). `cdc = D (4 pi r^2
+/// rho_face)^2` with the face density of the profile. The coefficients
+/// are formed from `D`, as MESA's are, so a table no stage changes gives
+/// the plain path's coefficients bit for bit.
 #[must_use]
 pub fn mix_table<P: MathPolicy>(
     state: &State,
@@ -574,7 +590,7 @@ pub fn mix_table<P: MathPolicy>(
     prof: &[FaceMix<P>],
     glc: &[f64],
     alpha: f64,
-    charges: &[f64],
+    species: &[(f64, f64)],
 ) -> MixTable {
     let nz = state.n_zones();
     let m = face_masses(&state.dm);
@@ -595,7 +611,7 @@ pub fn mix_table<P: MathPolicy>(
         (0..nz)
             .map(|k| {
                 let mut v = 0.0;
-                for (sp, zz) in charges.iter().enumerate() {
+                for (sp, (_, zz)) in species.iter().enumerate() {
                     #[allow(clippy::float_cmp)]
                     if *zz == z {
                         v += state.x.get(sp, k);
@@ -761,11 +777,16 @@ impl<P: MathPolicy> Transport<P> for ConvectiveMixing {
         let prof = face_profile_with::<P>(state, derived, self.conv, &glc);
         work.record(WorkEvent::ProviderZones, 0);
         let mut a = vec![0.0; nz + 1];
-        if self.overshoot.is_on() {
-            let t = self.overshoot_table::<P>(state, derived, &prof, &glc)?;
+        if self.table_on() {
+            // MESA's sigma reads `D_mix` (`get_convection_sigmas`,
+            // `star/private/mix_info.f90:1406-1423`), with this crate's face
+            // density as on the plain path.
+            let t = self.mixing_table::<P>(state, derived, &prof, &glc)?;
             for k in 1..nz {
+                let r = P::exp(state.ln_r[k]);
+                let s = FOUR_PI * r * r * prof[k].0;
                 let dm_bar = 0.5 * (state.dm[k - 1] + state.dm[k]);
-                a[k] = t.cdc[k] / dm_bar;
+                a[k] = s * s * t.d[k] / dm_bar;
             }
         } else {
             for k in 1..nz {
