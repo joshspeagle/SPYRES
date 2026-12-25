@@ -13,9 +13,10 @@ Subcommands:
     Reads ``CASE``, ``OVERLAYS_JSON``, ``BASE_OVERLAY_JSON``,
     ``PHOTO_RESTART_MODEL``, ``TARGET_INLIST``, ``TIMEOUT_SEC``,
     ``MAX_RSS_GB``, ``WRITE_PROFILES``, ``RESPECT_INTERVALS``,
-    ``ALLOW_UNSUPPORTED_CONTROLS``, and ``HISTORY_INTERVAL_ONE`` from the
-    environment, validates them fail-closed, and appends workflow outputs
-    (including the JSON job matrix) to ``--github-output``.
+    ``ALLOW_UNSUPPORTED_CONTROLS``, ``ALLOW_MAX_MODEL_NUMBER``, and
+    ``HISTORY_INTERVAL_ONE`` from the environment, validates them fail-closed,
+    and appends workflow outputs (including the JSON job matrix) to
+    ``--github-output``.
 
 ``prepare``
     Copies ``$MESA_DIR/<suite>/test_suite/<case>`` into ``--overlay-root``
@@ -28,6 +29,12 @@ Subcommands:
 ``find-photo``
     Finds the unique saved photo matching ``--model N`` under ``--photo-dir``
     and prints its path to stdout.
+
+``check-result``
+    Parses the final ``spyres trace`` summary line in ``--run-log``, checks
+    the termination code against ``case_manifest.toml``, writes
+    ``result.json``, appends a Markdown ``### Run Result`` section to
+    ``--step-summary``, and exits nonzero if the run failed or stopped early.
 """
 
 from __future__ import annotations
@@ -57,6 +64,7 @@ from case_run_inputs import (
 )
 
 SCHEMA = "spyres-ladder-overlay/1"
+RESULT_SCHEMA = "spyres-ladder-result/1"
 ALLOWED_SECTIONS: tuple[str, ...] = ("star_job", "eos", "kap", "controls")
 MAX_POINTS = 16
 DEFAULT_MAX_RSS_GB = 5.5
@@ -81,6 +89,10 @@ _READ_EXTRA_RE = re.compile(
     re.IGNORECASE,
 )
 _PHOTO_RE = re.compile(r"^x(\d+)$")
+_TRACE_SUMMARY_RE = re.compile(
+    r"^suite=(\S+)\s+case=(\S+)\s+status=(\S+)\s+term=(.+?)\s+"
+    r"steps=(\S+)\s+retries=(\S+)\b"
+)
 
 OverlayMap = dict[str, dict[str, bool | int | float | str]]
 
@@ -285,6 +297,9 @@ def plan(env: Mapping[str, str], root: pathlib.Path) -> dict[str, str]:
     allow_unsupported = _parse_bool_env(
         env, "ALLOW_UNSUPPORTED_CONTROLS", default=False
     )
+    allow_max_model_number = _parse_bool_env(
+        env, "ALLOW_MAX_MODEL_NUMBER", default=False
+    )
 
     raw_base = env.get("BASE_OVERLAY_JSON", "").strip()
     base_overlay: OverlayMap = {}
@@ -403,6 +418,9 @@ def plan(env: Mapping[str, str], root: pathlib.Path) -> dict[str, str]:
         "respect_intervals": "true" if respect_intervals else "false",
         "allow_unsupported_controls": (
             "true" if allow_unsupported else "false"
+        ),
+        "allow_max_model_number": (
+            "true" if allow_max_model_number else "false"
         ),
         "timeout_sec": str(timeout_sec),
         "job_minutes": str(job_minutes),
@@ -806,6 +824,165 @@ def find_photo(photo_dir: pathlib.Path, model: int) -> pathlib.Path:
     return matches[0]
 
 
+def _required_termination(root: pathlib.Path, suite: str, case: str) -> str:
+    """Return ``required_termination`` for ``suite/case`` from manifest."""
+    manifest_path = (
+        root / "benchmarks" / "history_harness" / "case_manifest.toml"
+    )
+    doc = tomllib.loads(manifest_path.read_text(encoding="utf-8"))
+    for entry in doc.get("cases", []):
+        if entry.get("suite") == suite and entry.get("case") == case:
+            return str(entry.get("required_termination") or "")
+    raise InputError(f"{suite}/{case!r} is not in {manifest_path}")
+
+
+def _parse_trace_summary(run_log_text: str) -> dict[str, str]:
+    """Return fields from the final ``spyres trace`` summary line, if any."""
+    found: dict[str, str] = {}
+    for raw_line in run_log_text.splitlines():
+        match = _TRACE_SUMMARY_RE.match(raw_line.strip())
+        if match:
+            found = {
+                "suite": match.group(1),
+                "case": match.group(2),
+                "status": match.group(3),
+                "term": match.group(4),
+                "steps": match.group(5),
+                "retries": match.group(6),
+            }
+    return found
+
+
+def check_result(
+    *,
+    run_log: pathlib.Path,
+    exit_status: int,
+    suite: str,
+    case: str,
+    label: str,
+    repo_root: pathlib.Path,
+    out_dir: pathlib.Path,
+    step_summary_path: pathlib.Path | None,
+    allow_max_model_number: bool = False,
+) -> int:
+    """Evaluate a point run's exit status and termination code.
+
+    Writes ``<out_dir>/result.json`` and optionally appends a Markdown
+    ``### Run Result`` section to ``step_summary_path``.
+
+    Returns:
+        Process exit code: ``0`` when finished (or allowed
+        ``max_model_number``), nonzero when failed or stopped early.
+    """
+    log_text = (
+        run_log.read_text(encoding="utf-8", errors="replace")
+        if run_log.is_file()
+        else ""
+    )
+    required_term = _required_termination(repo_root, suite, case)
+    summary = _parse_trace_summary(log_text)
+    trace_status = summary.get("status", "")
+    term = summary.get("term", "")
+    steps = summary.get("steps", "")
+    retries = summary.get("retries", "")
+
+    finished = False
+    error_line: str | None = None
+    if exit_status != 0 or trace_status != "ok":
+        verdict = "failed"
+        reason = (
+            "trace summary line missing"
+            if not summary
+            else f"exit_status={exit_status}, status={trace_status}"
+        )
+        banner = f"**FAILED** ({reason})"
+        rc = exit_status if exit_status != 0 else 1
+    elif term == "max_model_number" and required_term != "max_model_number":
+        req_text = required_term or "none"
+        if allow_max_model_number:
+            verdict = "not_finished_allowed"
+            reason = (
+                f"Stopped on max_model_number (expected {req_text}); "
+                "allowed by allow_max_model_number=true — do NOT compare as "
+                "a completed rung."
+            )
+            banner = f"> **NOT FINISHED:** {reason}"
+            rc = 0
+        else:
+            verdict = "not_finished"
+            reason = (
+                f"Stopped on max_model_number (expected {req_text}). "
+                "Raise controls.max_model_number in base_overlay_json."
+            )
+            banner = f"> **NOT FINISHED:** {reason}"
+            error_line = f"::error::{suite}/{case} ({label}): {reason}"
+            rc = 1
+    elif required_term and term != required_term:
+        verdict = "not_finished"
+        reason = f"Ended on '{term}' (expected '{required_term}')."
+        banner = f"> **NOT FINISHED:** {reason}"
+        error_line = f"::error::{suite}/{case} ({label}): {reason}"
+        rc = 1
+    else:
+        finished = True
+        verdict = "finished"
+        reason = (
+            f"termination '{term}' matches required_termination"
+            if required_term
+            else f"termination '{term}' (no required_termination pinned)"
+        )
+        banner = f"**FINISHED** ({reason})"
+        rc = 0
+
+    result: dict[str, object] = {
+        "schema": RESULT_SCHEMA,
+        "suite": suite,
+        "case": case,
+        "label": label,
+        "exit_status": exit_status,
+        "trace_status": trace_status,
+        "termination_code": term,
+        "required_termination": required_term,
+        "steps": steps,
+        "retries": retries,
+        "finished": finished,
+        "verdict": verdict,
+        "reason": reason,
+    }
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "result.json").write_text(
+        json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+
+    tail_lines = "\n".join(log_text.splitlines()[-20:])
+    md = "\n".join(
+        [
+            "### Run Result",
+            "",
+            banner,
+            "",
+            f"- Exit status: `{exit_status}`",
+            f"- Trace status: `{trace_status or 'missing'}`",
+            f"- Termination code: `{term or 'missing'}` "
+            f"(required: `{required_term or 'none'}`)",
+            f"- Steps / retries: `{steps or 'unknown'}` / "
+            f"`{retries or 'unknown'}`",
+            f"- Verdict: `{verdict}` (`finished={str(finished).lower()}`)",
+            "",
+            "```",
+            tail_lines,
+            "```",
+            "",
+        ]
+    )
+    if step_summary_path is not None:
+        with step_summary_path.open("a", encoding="utf-8") as fh:
+            fh.write(md + "\n")
+    if error_line is not None:
+        print(error_line, file=sys.stderr)
+    return rc
+
+
 def _write_github_output(
     path: pathlib.Path, outputs: Mapping[str, str]
 ) -> None:
@@ -866,6 +1043,34 @@ def main(argv: list[str] | None = None) -> int:
     p_find.add_argument("--photo-dir", type=pathlib.Path, required=True)
     p_find.add_argument("--model", type=int, required=True)
 
+    p_check = sub.add_parser(
+        "check-result",
+        help="Validate a run's termination code and write result.json.",
+    )
+    p_check.add_argument("--run-log", type=pathlib.Path, required=True)
+    p_check.add_argument("--exit-status", type=int, required=True)
+    p_check.add_argument("--suite", required=True)
+    p_check.add_argument("--case", required=True)
+    p_check.add_argument("--label", required=True)
+    p_check.add_argument(
+        "--repo-root",
+        type=pathlib.Path,
+        default=pathlib.Path(__file__).resolve().parents[2],
+        help="Repository root directory.",
+    )
+    p_check.add_argument("--out-dir", type=pathlib.Path, required=True)
+    p_check.add_argument(
+        "--step-summary",
+        type=pathlib.Path,
+        default=None,
+        help="Optional Markdown file (e.g. $GITHUB_STEP_SUMMARY) to append.",
+    )
+    p_check.add_argument(
+        "--allow-max-model-number",
+        action="store_true",
+        help="Return 0 (still marked NOT FINISHED) on max_model_number.",
+    )
+
     args = parser.parse_args(argv)
     try:
         if args.cmd == "plan":
@@ -895,6 +1100,18 @@ def main(argv: list[str] | None = None) -> int:
             )
         elif args.cmd == "find-photo":
             print(find_photo(args.photo_dir, args.model))
+        elif args.cmd == "check-result":
+            return check_result(
+                run_log=args.run_log,
+                exit_status=args.exit_status,
+                suite=args.suite,
+                case=args.case,
+                label=args.label,
+                repo_root=args.repo_root,
+                out_dir=args.out_dir,
+                step_summary_path=args.step_summary,
+                allow_max_model_number=bool(args.allow_max_model_number),
+            )
         else:
             raise InputError(f"unexpected command: {args.cmd}")
     except (InputError, OSError, tomllib.TOMLDecodeError) as exc:
