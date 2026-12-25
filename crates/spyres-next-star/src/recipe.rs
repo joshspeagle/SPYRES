@@ -17,7 +17,7 @@ use spyres_next_engine::newton::ModularNewton;
 use spyres_next_engine::noop::{AlwaysRefresh, NoEvents, NoLimits};
 use spyres_next_engine::time::Rails;
 use spyres_next_engine::{Components, EngineSettings, Nuclide, Recipe};
-use spyres_next_micro::{Chunked, OracleEos, OracleKap, OracleNeu};
+use spyres_next_micro::{Chunked, KapSource, OracleEos, OracleKap, OracleNeu};
 use spyres_next_net::provider::CompiledNetwork;
 use spyres_next_num::Exact;
 
@@ -160,6 +160,9 @@ pub struct StarConfig {
     /// default on, `#2225`). An independent check of the solve; timing
     /// comparisons may turn it off in every arm.
     pub energy_check: bool,
+    /// Which opacity the run evaluates ([`KapSource`], default the fast
+    /// provider; the frozen one only when chosen, `#2225`).
+    pub opacity: KapSource,
     /// Where the energy equation's start-of-step energy comes from
     /// (default [`StartEnergy::Held`]).
     pub start_energy: StartEnergy,
@@ -240,6 +243,7 @@ impl StarConfig {
             compose_stop: 1e-5,
             start_energy: StartEnergy::Held,
             energy_check: true,
+            opacity: KapSource::Fast,
         }
     }
 
@@ -326,9 +330,9 @@ impl StarConfig {
     pub fn components(
         &self,
         eos: OracleEos,
+        kap: OracleKap,
         net: Arc<CompiledNetwork>,
     ) -> Components<Exact, StarRecipe> {
-        let kap = OracleKap::new(&eos, self.zbase);
         let mut composer = Composer::new(Arc::clone(&net), self.x_floor);
         composer.lte = self.burn_lte;
         composer.stop = self.compose_stop;

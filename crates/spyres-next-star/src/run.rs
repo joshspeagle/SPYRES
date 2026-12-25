@@ -58,7 +58,7 @@ impl Micro {
             )));
         }
         let eos = OracleEos::new(sp.iter().map(|s| s.chem_id).collect());
-        let kap = OracleKap::new(&eos, cfg.zbase);
+        let kap = OracleKap::new(&eos, cfg.zbase, cfg.opacity)?;
         let net = CompiledNetwork::from_name(&cfg.net_name)
             .map_err(|e| StarError::Model(e.0))?;
         Ok(Self {
@@ -632,7 +632,11 @@ pub fn evolve<P: MathPolicy>(
     let species =
         nuclides(&species_of_net(&cfg.net_name).map_err(StarError::Model)?);
     let (mut history, mut kept) = start_rows(&micro, &start, cfg)?;
-    let comps = cfg.components(micro.eos.clone(), Arc::clone(&micro.net));
+    let comps = cfg.components(
+        micro.eos.clone(),
+        micro.kap.clone(),
+        Arc::clone(&micro.net),
+    );
     let mut engine =
         Engine::new(comps, NoExtras, start, cfg.engine_settings(species)?)?;
     engine.set_composition_sensitivity(cfg.composition_sensitivity()?)?;

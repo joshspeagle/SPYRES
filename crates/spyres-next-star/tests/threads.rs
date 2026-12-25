@@ -9,7 +9,9 @@ use spyres_next_engine::micro::{BatchKey, Provider, ThermoBatch};
 use spyres_next_engine::state::SpeciesMajor;
 use spyres_next_micro::chunked::eval_chunked_on;
 use spyres_next_micro::pool::{map_chunks, Pool};
-use spyres_next_micro::{species_of_net, OracleEos, OracleKap, OracleNeu};
+use spyres_next_micro::{
+    species_of_net, KapSource, OracleEos, OracleKap, OracleNeu,
+};
 use spyres_next_net::provider::CompiledNetwork;
 use spyres_next_num::{CostCounters, Exact};
 use spyres_next_star::species::{A, N_SPECIES};
@@ -57,7 +59,8 @@ fn chunked_network_kap_and_neu_are_bit_identical_on_1_2_4_8_threads() {
         Arc::new(CompiledNetwork::from_name("basic.net").expect("network"));
     let sp = species_of_net("basic.net").expect("species");
     let eos = OracleEos::new(sp.iter().map(|s| s.chem_id).collect());
-    let kap = Arc::new(OracleKap::new(&eos, 0.02));
+    let kap =
+        Arc::new(OracleKap::new(&eos, 0.02, KapSource::Fast).expect("opacity"));
     let neu = Arc::new(OracleNeu);
     let key = BatchKey::new(1, 0);
     // Serial references, one batch.

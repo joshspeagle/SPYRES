@@ -60,7 +60,11 @@ fn run<E: Extras>(extras: E) -> String {
     start.dt = 1e6 * YEAR;
     let species = nuclides(&species_of_net(&cfg.net_name).expect("species"));
     let mut e = Engine::<Exact, StarRecipe, E>::new(
-        cfg.components(micro.eos.clone(), Arc::clone(&micro.net)),
+        cfg.components(
+            micro.eos.clone(),
+            micro.kap.clone(),
+            Arc::clone(&micro.net),
+        ),
         extras,
         start,
         cfg.engine_settings(species).expect("settings"),

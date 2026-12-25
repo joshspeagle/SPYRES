@@ -38,7 +38,11 @@ fn engine(cfg: &StarConfig, micro: &Micro, start: &State) -> StarEngine {
     let start = start.clone();
     let species = nuclides(&species_of_net(&cfg.net_name).expect("species"));
     let mut e = Engine::new(
-        cfg.components(micro.eos.clone(), Arc::clone(&micro.net)),
+        cfg.components(
+            micro.eos.clone(),
+            micro.kap.clone(),
+            Arc::clone(&micro.net),
+        ),
         NoExtras,
         start,
         cfg.engine_settings(species).expect("settings"),

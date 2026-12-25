@@ -6,11 +6,11 @@ use spyres_eos::{I_ETA, I_LN_FREE_E};
 use std::sync::Arc;
 
 use spyres_kap::{kap_get, KapConfig};
-use spyres_next_kap::fast::{FastKap, Routes, Thermo};
 use spyres_next_engine::error::MicroError;
 use spyres_next_engine::micro::{
     BatchKey, BatchOutput, KapOut, Provider, ProviderKind, ThermoBatch,
 };
+use spyres_next_kap::fast::{FastKap, Routes, Thermo};
 use spyres_next_num::{CostCounters, Exact, WorkEvent};
 
 use crate::consts::LN10;
@@ -18,12 +18,37 @@ use crate::eos::{x_fingerprint, EosSide, OracleEos};
 
 const NAME: &str = "kap (spyres-next-kap over frozen spyres-kap)";
 
+/// Which opacity a run evaluates (`#2225`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum KapSource {
+    /// `spyres-next-kap`'s provider (the default).
+    #[default]
+    Fast,
+    /// The frozen `kap_get` for every zone, by explicit choice only.
+    Frozen,
+}
+
+impl KapSource {
+    /// A one-line description for run outputs.
+    #[must_use]
+    pub const fn describe(self) -> &'static str {
+        match self {
+            Self::Fast => {
+                "spyres-next-kap (frozen spyres-kap for low-T, T-blend, Type 2 and Compton zones)"
+            }
+            Self::Frozen => "frozen spyres-kap kap_get for every zone",
+        }
+    }
+}
+
 /// The opacity with `Zbase` set and every other option at its MESA
-/// default (`gs98`, `gs98_co`, `lowT_fa05_gs98`, electron conduction on):
-/// `spyres-next-kap`'s provider, which hands low-T, T-blend, Type 2 and
-/// Compton zones to the frozen `spyres-kap` and matches it within 1e-12
-/// elsewhere (#2225). If that provider cannot be built, the frozen
-/// `kap_get` is called for every zone.
+/// default (`gs98`, `gs98_co`, `lowT_fa05_gs98`, electron conduction on).
+/// With [`KapSource::Fast`] it is `spyres-next-kap`'s provider, which
+/// hands low-T, T-blend, Type 2 and Compton zones to the frozen
+/// `spyres-kap` and matches it within 1e-12 elsewhere; with
+/// [`KapSource::Frozen`] the frozen `kap_get` is called for every zone
+/// (#2225). There is no silent stand-in: a fast provider that cannot be
+/// built is an error.
 #[derive(Debug, Clone)]
 pub struct OracleKap {
     chem_id: Vec<usize>,
@@ -34,21 +59,53 @@ pub struct OracleKap {
 }
 
 impl OracleKap {
-    /// An opacity for the species `chem_id` at base metallicity `zbase`,
-    /// reading `eta` and `ln free_e` from `eos`'s side table.
-    #[must_use]
-    pub fn new(eos: &OracleEos, zbase: f64) -> Self {
+    /// An opacity for the species of `eos` at base metallicity `zbase`
+    /// from `source`, reading `eta` and `ln free_e` from `eos`'s side
+    /// table.
+    ///
+    /// # Errors
+    /// With [`KapSource::Fast`], when the fast provider cannot be built (a
+    /// species it does not know, a table it cannot load); the message
+    /// names the species, `Zbase` and the failing table or composition.
+    pub fn new(
+        eos: &OracleEos,
+        zbase: f64,
+        source: KapSource,
+    ) -> Result<Self, MicroError> {
         let cfg = KapConfig {
             zbase,
             ..KapConfig::default()
         };
-        let fast = FastKap::new(&cfg, eos.chem_id()).ok().map(Arc::new);
-        Self {
+        let fast = match source {
+            KapSource::Fast => Some(Arc::new(
+                FastKap::new(&cfg, eos.chem_id()).map_err(|e| {
+                    MicroError::Oracle {
+                        provider: NAME,
+                        message: format!(
+                            "fast opacity for chem ids {:?} at Zbase {zbase}: {e}",
+                            eos.chem_id()
+                        ),
+                    }
+                })?,
+            )),
+            KapSource::Frozen => None,
+        };
+        Ok(Self {
             chem_id: eos.chem_id().to_vec(),
             cfg,
             fast,
             eos: eos.clone(),
             side: eos.side(),
+        })
+    }
+
+    /// The opacity this provider evaluates.
+    #[must_use]
+    pub const fn source(&self) -> KapSource {
+        if self.fast.is_some() {
+            KapSource::Fast
+        } else {
+            KapSource::Frozen
         }
     }
 }
@@ -166,5 +223,26 @@ impl Provider<Exact> for OracleKap {
         work.record(WorkEvent::ProviderZones, n as u64);
         crate::timers::count(crate::timers::Count::Kap, n as u64);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{KapSource, OracleKap};
+    use crate::eos::OracleEos;
+
+    #[test]
+    fn fast_opacity_that_cannot_be_built_is_an_error_naming_the_composition() {
+        let eos = OracleEos::new(vec![usize::MAX]);
+        let err = OracleKap::new(&eos, 0.02, KapSource::Fast)
+            .expect_err("an unknown species must not fall back");
+        let msg = err.to_string();
+        assert!(
+            msg.contains("InvalidComposition") && msg.contains("chem ids"),
+            "{msg}"
+        );
+        let frozen = OracleKap::new(&eos, 0.02, KapSource::Frozen)
+            .expect("the frozen opacity is chosen explicitly");
+        assert_eq!(frozen.source(), KapSource::Frozen);
     }
 }

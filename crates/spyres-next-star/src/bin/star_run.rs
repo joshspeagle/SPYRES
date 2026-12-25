@@ -184,6 +184,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // `STAR_ENERGY=0|1` (lab, `#2225`): the energy check of every step;
     // unset keeps the default (on).
     cfg.energy_check = flag("STAR_ENERGY", cfg.energy_check)?;
+    // `STAR_KAP=fast|frozen` (lab, `#2225`): the opacity; unset keeps the
+    // default (fast); the frozen one is used only when asked for.
+    match std::env::var("STAR_KAP").as_deref() {
+        Err(_) => {}
+        Ok("fast") => cfg.opacity = spyres_next_micro::KapSource::Fast,
+        Ok("frozen") => cfg.opacity = spyres_next_micro::KapSource::Frozen,
+        Ok(v) => return Err(format!("STAR_KAP={v}: use fast or frozen").into()),
+    }
     // `STAR_BUDGET=1` (lab): energy budget per step in steps.tsv.
     cfg.record_budget = std::env::var("STAR_BUDGET").is_ok_and(|v| v == "1");
     // `STAR_CORRECTOR=1` (lab): corrector pass with its splitting estimate.
@@ -370,6 +378,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "not estimated"
         }
     );
+    let _ = writeln!(txt, "opacity: {}", cfg.opacity.describe());
     let _ = writeln!(txt, "missing or simplified:");
     for m in MISSING {
         let _ = writeln!(txt, "  - {m}");
@@ -379,7 +388,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let _ = writeln!(txt, "eos table: {l}");
     }
     let (n, secs) = spyres_next_eos::store::tile_reads();
-    let _ = writeln!(txt, "eos tiles read: {n} in {secs:.4} s (summed over threads)");
+    let _ = writeln!(
+        txt,
+        "eos tiles read: {n} in {secs:.4} s (summed over threads)"
+    );
     std::fs::write(out.join("run.txt"), &txt)?;
     print!("{txt}");
     Ok(())

@@ -40,7 +40,7 @@ use spyres_next_engine::Nuclide;
 
 pub use chunked::Chunked;
 pub use eos::{EosSide, OracleEos};
-pub use kap::OracleKap;
+pub use kap::{KapSource, OracleKap};
 pub use neu::OracleNeu;
 
 /// A network species: name, chemical id and integer mass and charge
