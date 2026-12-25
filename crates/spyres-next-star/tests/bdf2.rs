@@ -14,7 +14,10 @@
 use spyres_next_engine::state::State;
 use spyres_next_num::{Exact, MathPolicy};
 use spyres_next_star::consts::{G, YEAR};
-use spyres_next_star::physics::{face_masses, EnergyForm, TimeScheme};
+use spyres_next_star::physics::{
+    bdf2_choice, bdf2_weights, face_masses, EnergyForm, TimeScheme,
+    BDF2_MAX_RATIO,
+};
 use spyres_next_star::rowmicro::RowMicro;
 use spyres_next_star::run::{evolve, Micro, RunOutput};
 use spyres_next_star::StarConfig;
@@ -154,4 +157,62 @@ fn a_held_change_scaled_through_a_remesh_shows_as_a_gap_in_the_run_ledger() {
         "planted fault hidden: {g1:e} vs {g0:e}"
     );
     assert!(g0 < 1e-8, "clean ledger gap {g0:e}");
+}
+
+// The scheme of one try ([`bdf2_choice`]): the weights under BDF2, or the
+// reason for backward Euler that the run counts (`#2225`). A retry is a
+// try with the cut step; nothing about the rejection enters the choice.
+
+const DT_PREV: f64 = 1e10;
+
+#[test]
+fn the_first_step_and_a_step_without_history_on_the_mesh_take_backward_euler_with_their_reason(
+) {
+    assert_eq!(bdf2_choice(Err("first step"), DT_PREV), Err("first step"));
+    assert_eq!(
+        bdf2_choice(Err("no history on this mesh"), 0.5 * DT_PREV),
+        Err("no history on this mesh")
+    );
+}
+
+#[test]
+fn a_retry_below_the_ratio_cut_off_keeps_bdf2_with_the_weights_of_its_own_ratio(
+) {
+    // First try at w = 1.4 (BDF2), rejected; the retry at half the step.
+    assert_eq!(
+        bdf2_choice(Ok(DT_PREV), 1.4 * DT_PREV),
+        Ok(bdf2_weights(1.4))
+    );
+    assert_eq!(
+        bdf2_choice(Ok(DT_PREV), 0.7 * DT_PREV),
+        Ok(bdf2_weights(0.7))
+    );
+    // A retry after a retry: a quarter of the first step.
+    assert_eq!(
+        bdf2_choice(Ok(DT_PREV), 0.35 * DT_PREV),
+        Ok(bdf2_weights(0.35))
+    );
+}
+
+#[test]
+fn a_retry_above_the_ratio_cut_off_takes_backward_euler_until_a_retry_falls_below_it(
+) {
+    // First try at w = 4 and the retry at w = 2: both above the cut-off.
+    assert_eq!(bdf2_choice(Ok(DT_PREV), 4.0 * DT_PREV), Err("step ratio"));
+    assert_eq!(bdf2_choice(Ok(DT_PREV), 2.0 * DT_PREV), Err("step ratio"));
+    // The retry after that, at w = 1: BDF2 again.
+    assert_eq!(
+        bdf2_choice(Ok(DT_PREV), 1.0 * DT_PREV),
+        Ok(bdf2_weights(1.0))
+    );
+}
+
+#[test]
+fn the_ratio_cut_off_itself_keeps_bdf2_and_a_ratio_that_is_not_a_number_does_not(
+) {
+    assert_eq!(
+        bdf2_choice(Ok(DT_PREV), BDF2_MAX_RATIO * DT_PREV),
+        Ok(bdf2_weights(BDF2_MAX_RATIO))
+    );
+    assert_eq!(bdf2_choice(Ok(f64::NAN), DT_PREV), Err("step ratio"));
 }

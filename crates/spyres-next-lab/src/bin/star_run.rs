@@ -1277,9 +1277,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .iter()
         .skip(1)
         .map(|r| {
-            Exact::exp(r.log_lnuc * std::f64::consts::LN_10)
+            Exact::pow(10.0, r.log_lnuc)
                 * spyres_next_star::consts::L_SUN
-                * Exact::exp(r.log_dt * std::f64::consts::LN_10)
+                * Exact::pow(10.0, r.log_dt)
                 * spyres_next_star::consts::YEAR
         })
         .sum();

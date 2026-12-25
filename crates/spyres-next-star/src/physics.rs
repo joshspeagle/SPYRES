@@ -127,16 +127,39 @@ pub enum TimeScheme {
     /// sources and `L` stay at the end of the step. The previous step's
     /// changes are held per cell (`e^n - e^{n-1}`, carried through a
     /// remesh as a conserved quantity) and per face (`r^{n-1}` at the same
-    /// mass coordinate). Backward Euler on the first step, after a
-    /// rejected try for the rest of the step, when `w` exceeds
-    /// [`BDF2_MAX_RATIO`], and when the history cannot be placed on the
-    /// mesh. Second order in the step.
+    /// mass coordinate). Backward Euler on the first step, when `w`
+    /// exceeds [`BDF2_MAX_RATIO`], and when the history cannot be placed
+    /// on the mesh; a retry after a rejected try is decided like any other
+    /// try (by its own `w`). Second order in the step.
     Bdf2,
 }
 
 /// Largest step ratio `dt / dt_prev` at which [`TimeScheme::Bdf2`] is
 /// used (variable-step BDF2 is zero-stable below `1 + sqrt 2`).
 pub const BDF2_MAX_RATIO: f64 = 1.5;
+
+/// The scheme of one try of [`TimeScheme::Bdf2`]: the weights `(a, b)`
+/// of [`bdf2_weights`], or why backward Euler. `history` is the previous
+/// step `dt_prev` (s) when the step's history is placed on this mesh, or
+/// why it is not (`first step`, `no history on this mesh`); `dt` is the
+/// try's step (s). The choice depends on nothing else: a retry after a
+/// rejected try (or after several) is decided by its own step ratio
+/// `dt / dt_prev` like any try (`#2225`).
+///
+/// # Errors
+///
+/// The reason for backward Euler: the history's reason, or `step ratio`
+/// when `dt / dt_prev` exceeds [`BDF2_MAX_RATIO`] or is not a number.
+pub fn bdf2_choice(
+    history: Result<f64, &'static str>,
+    dt: f64,
+) -> Result<(f64, f64), &'static str> {
+    let w = dt / history?;
+    if w.is_nan() || w > BDF2_MAX_RATIO {
+        return Err("step ratio");
+    }
+    Ok(bdf2_weights(w))
+}
 
 /// The BDF2 weights `(a, b)` of step ratio `w = dt / dt_prev`.
 #[must_use]
@@ -1098,7 +1121,7 @@ pub struct StarStructure {
     bdf_try: Option<Bdf2Terms>,
     bdf_reason: &'static str,
     bdf_step_reason: &'static str,
-    /// A remesh came before this step; a try of this step was rejected.
+    /// A remesh came before this step.
     bdf_events: Bdf2Events,
     /// The try's step (s).
     dt_try: f64,
@@ -1128,18 +1151,16 @@ struct Bdf2Step {
     dt_prev: f64,
 }
 
-/// What happened since the last step's start that ends the BDF2 history:
-/// a remesh (the history is carried through it) or a rejected try (the
-/// rest of the step takes backward Euler).
+/// What happened since the last step's start that the BDF2 history must
+/// follow: a remesh (the history is carried through it).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 struct Bdf2Events {
     remeshed: bool,
-    rejected: bool,
 }
 
 /// The scheme of an accepted step: its BDF2 constants (`None`: backward
-/// Euler) and, for backward Euler, why (`first step`, `rejected try`,
-/// `step ratio`, `no history on this mesh`, `off`).
+/// Euler) and, for backward Euler, why (`first step`, `step ratio`,
+/// `no history on this mesh`, `off`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Bdf2Record {
     /// The step's constants on its mesh.
@@ -1514,26 +1535,23 @@ impl StarStructure {
             self.bdf_reason = "off";
             return;
         }
+        let history = self.bdf_step.as_ref().ok_or(self.bdf_step_reason);
+        let (a, b) = match bdf2_choice(history.map(|h| h.dt_prev), dt) {
+            Ok(ab) => ab,
+            Err(why) => {
+                self.bdf_reason = why;
+                return;
+            }
+        };
         let Some(Bdf2Step {
             de,
             r_prev: rp,
             m_face: m_step,
-            dt_prev,
+            ..
         }) = &self.bdf_step
         else {
-            self.bdf_reason = self.bdf_step_reason;
             return;
         };
-        if self.bdf_events.rejected {
-            self.bdf_reason = "rejected try";
-            return;
-        }
-        let w = dt / dt_prev;
-        if w.is_nan() || w > BDF2_MAX_RATIO {
-            self.bdf_reason = "step ratio";
-            return;
-        }
-        let (a, b) = bdf2_weights(w);
         let mut de = de.clone();
         if let Some(map) = &products.mass_map {
             let held = de.clone();
@@ -1651,10 +1669,6 @@ impl Component for StarStructure {
 
     fn on_remesh(&mut self) {
         self.bdf_events.remeshed = true;
-    }
-
-    fn on_reject(&mut self) {
-        self.bdf_events.rejected = true;
     }
 
     fn snapshot(&self) -> Vec<f64> {
