@@ -29,7 +29,7 @@ use std::sync::OnceLock;
 
 use spyres_eos::EosDtXzTable;
 
-/// Spline coefficients kept per vertex: the runs of [`crate::QUANTITIES`].
+/// Spline coefficients kept per vertex: the runs of [`crate::table::QUANTITIES`].
 pub const NC: usize = 40;
 /// `(destination offset, source offset, length)` of the kept coefficients
 /// in the frozen 64-coefficient vertex.
