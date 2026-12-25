@@ -155,6 +155,11 @@ pub struct StarConfig {
     /// stops ([`crate::compose::Composer::stop`], default `1e-5`; the error
     /// left after a correction `c` is about `c^2`, `#2225`).
     pub compose_stop: f64,
+    /// Lab: evaluate the energy balance of every accepted step from fresh
+    /// microphysics of both states ([`crate::run::Micro::energy_balance`],
+    /// default on, `#2225`). An independent check of the solve; timing
+    /// comparisons may turn it off in every arm.
+    pub energy_check: bool,
     /// Where the energy equation's start-of-step energy comes from
     /// (default [`StartEnergy::Held`]).
     pub start_energy: StartEnergy,
@@ -234,6 +239,7 @@ impl StarConfig {
             },
             compose_stop: 1e-5,
             start_energy: StartEnergy::Held,
+            energy_check: true,
         }
     }
 

@@ -20,7 +20,7 @@ use spyres_next_engine::{Engine, StepOutcome};
 use spyres_next_micro::{
     nuclides, species_of_net, OracleEos, OracleKap, OracleNeu,
 };
-use spyres_next_net::provider::{CompiledNetwork, NetHints};
+use spyres_next_net::provider::CompiledNetwork;
 use spyres_next_num::{CostCounters, Exact, MathPolicy, Real};
 
 use crate::consts::{FOUR_PI, L_SUN, M_SUN, R_SUN, SIGMA_SB, YEAR};
@@ -92,8 +92,29 @@ impl Micro {
         map: Option<&MassMap>,
         dt: f64,
     ) -> Result<(f64, f64, f64), StarError> {
-        let (d, net) = self.evaluate(cur)?;
+        let cur_eval = self.evaluate(cur)?;
         let (d_prev, _) = self.evaluate(prev)?;
+        self.energy_balance_of(prev, &d_prev, cur, &cur_eval, map, dt)
+    }
+
+    /// [`Micro::energy_balance`] from fresh evaluations of both states
+    /// already made ([`Micro::evaluate`]): `d_prev` of `prev`, `cur_eval` of
+    /// `cur`. Only the energy at `prev`'s density and temperature with
+    /// `cur`'s composition is evaluated here. The check stays independent
+    /// of the engine: it reads no held or cached microphysics.
+    ///
+    /// # Errors
+    /// On a provider failure.
+    pub fn energy_balance_of(
+        &self,
+        prev: &State,
+        d_prev: &Derived,
+        cur: &State,
+        cur_eval: &(Derived, NetOut),
+        map: Option<&MassMap>,
+        dt: f64,
+    ) -> Result<(f64, f64, f64), StarError> {
+        let (d, net) = cur_eval;
         let mut b = thermo_batch(cur);
         b.ln_rho.clone_from(&prev.ln_rho);
         b.ln_t.clone_from(&prev.ln_t);
@@ -112,7 +133,7 @@ impl Micro {
             prev.ln_rho.iter().map(|v| Exact::exp(*v)).collect();
         if let Some(map) = map {
             self.mapped_start(
-                prev, cur, map, &d_prev, &mut e_a, &mut e_c, &mut rho0,
+                prev, cur, map, d_prev, &mut e_a, &mut e_c, &mut rho0,
             )?;
         }
         let (mut sources, mut sources_c) = (0.0, 0.0);
@@ -127,6 +148,32 @@ impl Micro {
             sources_c += cur.dm[k] * (eps + eps_grav_c);
         }
         Ok((cur.lum[0] - sources, cur.lum[0] - sources_c, cur.lum[0]))
+    }
+
+    /// [`Micro::energy_balance_of`] with the start state's evaluation taken
+    /// from `kept` (a state and its fresh evaluation) when that state is
+    /// exactly `prev`, else evaluated afresh (`#2225`).
+    ///
+    /// # Errors
+    /// On a provider failure.
+    pub fn energy_balance_kept(
+        &self,
+        kept: Option<&(State, (Derived, NetOut))>,
+        prev: &State,
+        cur: &State,
+        cur_eval: &(Derived, NetOut),
+        map: Option<&MassMap>,
+        dt: f64,
+    ) -> Result<(f64, f64, f64), StarError> {
+        let fresh;
+        let d_prev = match kept {
+            Some((s, e)) if s == prev => &e.0,
+            _ => {
+                fresh = self.evaluate(prev)?;
+                &fresh.0
+            }
+        };
+        self.energy_balance_of(prev, d_prev, cur, cur_eval, map, dt)
     }
 
     /// Start-of-step energies and density of the cells a mass change
@@ -206,6 +253,10 @@ impl Micro {
         &self,
         state: &State,
     ) -> Result<(Derived, NetOut), StarError> {
+        // On the star's thread pool, in chunks of zones each evaluated on
+        // its own, so the result does not depend on the thread count
+        // (`#2225`).
+        use spyres_next_micro::chunked::{eval_chunked, DEFAULT_CHUNK};
         let b = thermo_batch(state);
         let key = BatchKey::new(state.model_number, 7);
         let mut w = CostCounters::default();
@@ -218,30 +269,33 @@ impl Micro {
             &mut (),
             &mut w,
         )?;
-        Provider::<Exact>::eval_batch(
-            &self.kap,
+        eval_chunked::<Exact, _>(
+            &Arc::new(self.kap.clone()),
             key,
             &b,
             &mut d.kap,
-            &mut (),
+            &mut Vec::new(),
             &mut w,
+            DEFAULT_CHUNK,
         )?;
-        Provider::<Exact>::eval_batch(
-            &OracleNeu,
+        eval_chunked::<Exact, _>(
+            &Arc::new(OracleNeu),
             key,
             &b,
             &mut d.neu,
-            &mut (),
+            &mut Vec::new(),
             &mut w,
+            DEFAULT_CHUNK,
         )?;
         let mut net = NetOut::default();
-        Provider::<Exact>::eval_batch(
-            self.net.as_ref(),
+        eval_chunked::<Exact, _>(
+            &self.net,
             key,
             &b,
             &mut net,
-            &mut NetHints::default(),
+            &mut Vec::new(),
             &mut w,
+            DEFAULT_CHUNK,
         )?;
         Ok((d, net))
     }
@@ -323,7 +377,16 @@ pub struct HistoryRow {
 }
 
 impl HistoryRow {
-    /// The row of `state` after a step of `dt` (s).
+    /// The row of `state` after a step of `dt` (s), from a fresh
+    /// evaluation of its microphysics.
+    ///
+    /// The row is not built from the engine's derived data: after an
+    /// accepted step that data belongs to the structure solve before the
+    /// composition step and holds cache-kept zones, so it differs from a
+    /// fresh evaluation of the accepted state (in 207 to 805 of 805 zones
+    /// in ln P, e, kap and `grad_ad` on the lab star); it holds no network
+    /// output for the nuclear luminosity, and the step products' mixing
+    /// belongs to the try, not to the accepted state (`#2225`).
     ///
     /// # Errors
     /// When the microphysics fails.
@@ -335,7 +398,22 @@ impl HistoryRow {
         iters: u64,
         retries: u64,
     ) -> Result<Self, StarError> {
-        let (d, net) = micro.evaluate(state)?;
+        let eval = micro.evaluate(state)?;
+        Ok(Self::of_evaluated(state, dt, &eval, conv, iters, retries))
+    }
+
+    /// [`HistoryRow::of`] from a fresh evaluation of `state` already made
+    /// ([`Micro::evaluate`]).
+    #[must_use]
+    pub fn of_evaluated(
+        state: &State,
+        dt: f64,
+        eval: &(Derived, NetOut),
+        conv: Convection,
+        iters: u64,
+        retries: u64,
+    ) -> Self {
+        let (d, net) = eval;
         let nz = state.n_zones();
         let c = nz - 1;
         let lum = state.lum[0];
@@ -343,7 +421,7 @@ impl HistoryRow {
         let teff4 = lum / (FOUR_PI * r * r * SIGMA_SB);
         let mass: f64 = state.dm.iter().sum();
         let lnuc: f64 = (0..nz).map(|k| state.dm[k] * net.eps_nuc.val[k]).sum();
-        let prof = face_profile::<Exact>(state, &d, conv);
+        let prof = face_profile::<Exact>(state, d, conv);
         // Convective core: from the centre outwards while faces convect.
         let mut mcc = 0.0;
         let mut m = 0.0;
@@ -356,7 +434,7 @@ impl HistoryRow {
             }
         }
         let l10 = Exact::log10;
-        Ok(Self {
+        Self {
             model_number: state.model_number,
             star_age: state.age / YEAR,
             log_dt: l10(dt / YEAR),
@@ -373,7 +451,7 @@ impl HistoryRow {
             mass_conv_core: mcc / M_SUN,
             num_iters: iters,
             num_retries: retries,
-        })
+        }
     }
 
     fn values(&self) -> Vec<String> {
@@ -445,7 +523,7 @@ pub struct StepRecord {
     pub counts: [u64; timers::N_COUNTS],
     /// Energy balance of the step, `(error, conservative, L_surf)` (erg
     /// s^-1, [`Micro::energy_balance`]).
-    pub energy: (f64, f64, f64),
+    pub energy: Option<(f64, f64, f64)>,
 }
 
 /// What a run produced.
@@ -510,6 +588,38 @@ fn reimers(cfg: &StarConfig, s: &State) -> Option<MassRate> {
     })
 }
 
+/// The history row of the start state and, when the energy check is on,
+/// the start state with its fresh evaluation for the check of the first
+/// step ([`Micro::energy_balance_kept`]).
+///
+/// The fresh evaluation of the last accepted state is shared by its
+/// history row and, when the energy check is on, kept with a copy of that
+/// state for the check of the next step. The check reuses it only when the
+/// next step starts from exactly that state (compared field by field, not
+/// by zone count), so anything that changes the state between steps, such
+/// as a remesh that keeps the number of zones, makes the check evaluate
+/// its start afresh (`#2225`).
+#[allow(clippy::type_complexity)]
+fn start_rows(
+    micro: &Micro,
+    start: &State,
+    cfg: &StarConfig,
+) -> Result<(Vec<HistoryRow>, Option<(State, (Derived, NetOut))>), StarError> {
+    let start_eval = micro.evaluate(start)?;
+    let history = vec![HistoryRow::of_evaluated(
+        start,
+        start.dt,
+        &start_eval,
+        cfg.conv,
+        0,
+        0,
+    )];
+    Ok((
+        history,
+        cfg.energy_check.then(|| (start.clone(), start_eval)),
+    ))
+}
+
 /// When the engine cannot be built or the outputs fail.
 pub fn evolve<P: MathPolicy>(
     cfg: &StarConfig,
@@ -521,8 +631,7 @@ pub fn evolve<P: MathPolicy>(
     let micro = Micro::new(cfg)?;
     let species =
         nuclides(&species_of_net(&cfg.net_name).map_err(StarError::Model)?);
-    let mut history =
-        vec![HistoryRow::of(&start, start.dt, &micro, cfg.conv, 0, 0)?];
+    let (mut history, mut kept) = start_rows(&micro, &start, cfg)?;
     let comps = cfg.components(micro.eos.clone(), Arc::clone(&micro.net));
     let mut engine =
         Engine::new(comps, NoExtras, start, cfg.engine_settings(species)?)?;
@@ -557,7 +666,7 @@ pub fn evolve<P: MathPolicy>(
             }
         };
         let w = diff(engine.work(), &before);
-        let rec = StepRecord {
+        let mut rec = StepRecord {
             model: engine.state().model_number,
             dt,
             wall_s: wall,
@@ -565,21 +674,30 @@ pub fn evolve<P: MathPolicy>(
             limiting: (assessment.limiting, assessment.ratio),
             timers: std::array::from_fn(|i| tm1[i] - tm0[i]),
             counts: std::array::from_fn(|i| ct1[i] - ct0[i]),
-            energy: micro.energy_balance(
+            energy: None,
+        };
+        let cur_eval = micro.evaluate(engine.state())?;
+        if cfg.energy_check {
+            rec.energy = Some(micro.energy_balance_kept(
+                kept.as_ref(),
                 &prev,
                 engine.state(),
+                &cur_eval,
                 engine.products().mass_map.as_ref(),
                 dt,
-            )?,
-        };
-        let row = HistoryRow::of(
+            )?);
+        }
+        let row = HistoryRow::of_evaluated(
             engine.state(),
             dt,
-            &micro,
+            &cur_eval,
             cfg.conv,
             w.iterations,
             w.tries.saturating_sub(1),
-        )?;
+        );
+        if cfg.energy_check {
+            kept = Some((engine.state().clone(), cur_eval));
+        }
         on_step(&row, &rec, engine.state());
         history.push(row);
         steps.push(rec);

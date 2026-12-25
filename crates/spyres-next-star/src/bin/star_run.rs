@@ -181,6 +181,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if std::env::var("STAR_WIND_REMAP").is_ok_and(|v| v == "legacy") {
         cfg.wind_engine_remap = false;
     }
+    // `STAR_ENERGY=0|1` (lab, `#2225`): the energy check of every step;
+    // unset keeps the default (on).
+    cfg.energy_check = flag("STAR_ENERGY", cfg.energy_check)?;
     // `STAR_BUDGET=1` (lab): energy budget per step in steps.tsv.
     cfg.record_budget = std::env::var("STAR_BUDGET").is_ok_and(|v| v == "1");
     // `STAR_CORRECTOR=1` (lab): corrector pass with its splitting estimate.
@@ -327,25 +330,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // dt * error against the energy radiated, sum dt * L_surf.
     let (mut e_sum, mut e_abs, mut e_rad) = (0.0, 0.0, 0.0);
     let (mut c_sum, mut c_abs) = (0.0, 0.0);
-    for r in &res.steps {
-        e_sum += r.dt * r.energy.0;
-        e_abs += r.dt * r.energy.0.abs();
-        c_sum += r.dt * r.energy.1;
-        c_abs += r.dt * r.energy.1.abs();
-        e_rad += r.dt * r.energy.2;
+    for (r, e) in res.steps.iter().filter_map(|r| r.energy.map(|e| (r, e))) {
+        e_sum += r.dt * e.0;
+        e_abs += r.dt * e.0.abs();
+        c_sum += r.dt * e.1;
+        c_abs += r.dt * e.1.abs();
+        e_rad += r.dt * e.2;
     }
-    let _ = writeln!(
-        txt,
-        "energy error / energy radiated: signed {:.3e} absolute {:.3e}",
-        e_sum / e_rad,
-        e_abs / e_rad
-    );
-    let _ = writeln!(
+    if cfg.energy_check {
+        let _ = writeln!(
+            txt,
+            "energy error / energy radiated: signed {:.3e} absolute {:.3e}",
+            e_sum / e_rad,
+            e_abs / e_rad
+        );
+        let _ = writeln!(
         txt,
         "conservative energy error / energy radiated: signed {:.3e} absolute {:.3e}",
         c_sum / e_rad,
         c_abs / e_rad
     );
+    }
     let _ = writeln!(txt, "mode {mode}; stop: {}", res.stop);
     let _ = writeln!(txt, "steps {} tries {} iterations {} residuals {} jacobians {} factorizations {} provider_zones {} burn_substeps {}",
         w.steps, w.tries, w.iterations, w.residuals, w.jacobians, w.factorizations, w.provider_zones, w.burn_substeps);
