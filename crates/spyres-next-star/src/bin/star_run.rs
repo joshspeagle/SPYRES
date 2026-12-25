@@ -17,7 +17,14 @@ use spyres_next_star::species::H1;
 use spyres_next_star::{StarConfig, MISSING};
 
 fn frozen_dts(dir: &Path) -> Result<Vec<f64>, Box<dyn std::error::Error>> {
-    let text = std::fs::read_to_string(dir.join("trace/LOGS/history.data"))?;
+    // `STAR_DT_HISTORY=<history.data>`: take the frozen steps from another
+    // run's history (e.g. the full reference run when the capture window
+    // ends early).
+    let path = std::env::var("STAR_DT_HISTORY").map_or_else(
+        |_| dir.join("trace/LOGS/history.data"),
+        std::path::PathBuf::from,
+    );
+    let text = std::fs::read_to_string(path)?;
     let lines: Vec<&str> = text.lines().collect();
     let names: Vec<&str> = lines[5].split_whitespace().collect();
     let ia = names
@@ -50,7 +57,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let zbase: f64 = a.get(7).map_or(Ok(0.02), |s| s.parse())?;
     let alpha: f64 = a.get(8).map_or(Ok(1.89), |s| s.parse())?;
     let mut cfg = StarConfig::new(net, zbase, alpha);
-    let dts = frozen_dts(dir)?;
+    // The capture's first model (`# first_model:` in its step dump; 1 when
+    // absent): the run starts from its snapshot and the frozen schedule
+    // from its step.
+    let first_model: u64 = std::fs::read_to_string(dir.join("stepdump.txt"))
+        .ok()
+        .and_then(|t| {
+            t.lines().find_map(|l| {
+                l.strip_prefix("# first_model:")
+                    .and_then(|v| v.trim().parse().ok())
+            })
+        })
+        .unwrap_or(1);
+    let dts: Vec<f64> = frozen_dts(dir)?
+        .into_iter()
+        .skip(usize::try_from(first_model - 1)?)
+        .collect();
     // `control[-lte][:target]`: own error control with the change measure
     // or the local-error estimate, and an optional time tolerance.
     let (kind, target) = mode
@@ -226,6 +248,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     cfg.keep_first_pass_d = on("STAR_KEEP_D");
+    // `STAR_LOG_L_UPPER=<v>`: MESA's `log_L_upper_limit`.
+    if let Some(v) = std::env::var("STAR_LOG_L_UPPER")
+        .ok()
+        .and_then(|v| v.parse::<f64>().ok())
+    {
+        cfg.log_l_upper_limit = v;
+    }
     // `STAR_SPLIT_PARENT=0` restores split cells interpolated between
     // neighbouring centres (the parent's state is the default).
     cfg.mesh_split_parent =
@@ -235,7 +264,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let face_log: Option<spyres_next_star::mixing::FaceLog> =
         on("STAR_FACE_LOG").then(spyres_next_star::mixing::FaceLog::default);
     cfg.face_log.clone_from(&face_log);
-    let mut start = load_start(dir, 1)?;
+    let mut start = load_start(dir, first_model)?;
     // `STAR_REFINE=N` (lab): split every starting cell into N cells.
     if let Some(n) = std::env::var("STAR_REFINE")
         .ok()
@@ -495,6 +524,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     );
     let _ = writeln!(txt, "opacity: {}", cfg.opacity.describe());
+    let _ = writeln!(
+        txt,
+        "start energy: {}",
+        match cfg.start_energy {
+            spyres_next_star::recipe::StartEnergy::Held => "the start state's own (old composition): the energy of the composition change counts as heat (MESA dedt)",
+            spyres_next_star::recipe::StartEnergy::TrialComposition => "start rho, T at the try's composition: no eps_grav composition term",
+        }
+    );
+    let sg = cfg.safeguards.tally();
+    let _ = writeln!(
+        txt,
+        "safeguards: energy-solve groups accepted at the EOS resolution limit {} (largest relative residual {:e}, largest residual / limit {:.3}); negligible abundances clipped to zero {} (largest mass fraction {:e})",
+        sg.energy_stalls,
+        sg.energy_stall_max_rel,
+        sg.energy_stall_max_of_limit,
+        sg.negligible_clips,
+        sg.negligible_clip_max_x
+    );
     let _ = writeln!(txt, "missing or simplified:");
     for m in MISSING {
         let _ = writeln!(txt, "  - {m}");

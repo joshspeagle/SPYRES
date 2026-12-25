@@ -332,7 +332,7 @@ pub fn load_start(dir: &Path, model: u64) -> Result<State, StarError> {
 }
 
 /// History column names, in file order.
-pub const COLUMNS: [&str; 16] = [
+pub const COLUMNS: [&str; 17] = [
     "model_number",
     "star_age",
     "log_dt",
@@ -347,6 +347,7 @@ pub const COLUMNS: [&str; 16] = [
     "log_center_T",
     "log_center_Rho",
     "mass_conv_core",
+    "mass_conv_env",
     "num_iters",
     "num_retries",
 ];
@@ -382,6 +383,9 @@ pub struct HistoryRow {
     pub log_center_rho: f64,
     /// Mass of the central convective region (Msun).
     pub mass_conv_core: f64,
+    /// Mass of the outer convective region (Msun): the cells above the
+    /// bottom face of the outermost run of convecting faces.
+    pub mass_conv_env: f64,
     /// Newton iterations in the accepted try.
     pub num_iters: u64,
     /// Rejected or failed tries of the step.
@@ -445,6 +449,21 @@ impl HistoryRow {
                 break;
             }
         }
+        // Convective envelope: the mass above the bottom face of the
+        // outermost run of convecting faces (radiative faces at the very
+        // surface skipped).
+        let mut menv = 0.0;
+        let mut m = 0.0;
+        let mut inside = false;
+        for k in 1..nz {
+            m += state.dm[k - 1];
+            if prof[k].1.d_mix.val() > 0.0 {
+                inside = true;
+                menv = m;
+            } else if inside {
+                break;
+            }
+        }
         let l10 = Exact::log10;
         Self {
             model_number: state.model_number,
@@ -461,6 +480,7 @@ impl HistoryRow {
             log_center_t: state.ln_t[c] / core::f64::consts::LN_10,
             log_center_rho: state.ln_rho[c] / core::f64::consts::LN_10,
             mass_conv_core: mcc / M_SUN,
+            mass_conv_env: menv / M_SUN,
             num_iters: iters,
             num_retries: retries,
         }
@@ -483,6 +503,7 @@ impl HistoryRow {
             f(self.log_center_t),
             f(self.log_center_rho),
             f(self.mass_conv_core),
+            f(self.mass_conv_env),
             self.num_iters.to_string(),
             self.num_retries.to_string(),
         ]
@@ -747,6 +768,13 @@ pub fn evolve<P: MathPolicy>(
             stop = format!(
                 "xa_central_lower_limit: center h1 {} <= {xc_stop}",
                 row.center_h1
+            );
+            break;
+        }
+        if row.log_l >= cfg.log_l_upper_limit {
+            stop = format!(
+                "log_L_upper_limit: log L {} >= {}",
+                row.log_l, cfg.log_l_upper_limit
             );
             break;
         }

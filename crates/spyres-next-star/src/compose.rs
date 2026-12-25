@@ -70,6 +70,18 @@ const CHUNK: usize = 16;
 
 const N: usize = N_SPECIES;
 
+/// Mass fraction below which a species that the Newton correction would
+/// make negative is set to zero rather than limiting the step of all
+/// cells (`#2222`, lab choice). MESA lets a trial solution carry mass
+/// fractions down to `min_xa_hard_limit = -1d-5` (rejecting the try below
+/// it) and, after renormalising, sets every mass fraction below
+/// `xa_clip_limit = 1d-99`, negative ones included, to zero
+/// (`star/private/solver_support.f90:1471-1475`, `check1_chem`). Here
+/// abundances stay non-negative throughout; only those already below
+/// this limit are taken to zero, which changes a mass fraction by less
+/// than 1e-30. Each use is counted in [`crate::safeguards`].
+const X_NEGLIGIBLE: f64 = 1e-30;
+
 /// `(age, ln rho, ln T)` of a step's start state.
 type StartState = (f64, Vec<f64>, Vec<f64>);
 
@@ -112,6 +124,8 @@ pub struct Composer {
     /// The block-Thomas form without cancellation of the mixing terms
     /// (`#2222`); `false` keeps the plain form.
     pub stable_thomas: bool,
+    /// Counts of the negligible-abundance clip (`#2222`).
+    pub safeguards: crate::safeguards::Safeguards,
     /// Mesh of each start state, when `mesh_generation` is set: the count
     /// at the time and the cell-centre masses from the centre (g).
     start_meshes: Mutex<[Option<StartMesh>; 2]>,
@@ -171,6 +185,7 @@ impl Clone for Composer {
         c.split_error = Arc::clone(&self.split_error);
         c.mesh_generation.clone_from(&self.mesh_generation);
         c.stable_thomas = self.stable_thomas;
+        c.safeguards = self.safeguards.clone();
         c
     }
 }
@@ -336,6 +351,7 @@ impl Composer {
             split_error: Arc::new(Mutex::new(0.0)),
             mesh_generation: None,
             stable_thomas: false,
+            safeguards: crate::safeguards::Safeguards::default(),
             start_meshes: Mutex::new([None, None]),
         }
     }
@@ -788,18 +804,42 @@ impl Composer {
             drop(lin_timer);
             // Positivity line search over all cells.
             let mut lambda: f64 = 1.0;
+            let mut limit = (0, 0);
             for k in 0..nz {
                 for i in 0..N {
                     if y[k][i] <= 0.0 && d[k][i] < 0.0 {
                         d[k][i] = 0.0;
                     }
+                    // A negligible abundance that would go negative is
+                    // set to zero instead of shortening every cell's step
+                    // (`#2222`): near hydrogen exhaustion He-3 at the centre
+                    // sits at Y ~ 1e-40 with corrections of 1e-28.
+                    if y[k][i] + d[k][i] < 0.0 && A[i] * y[k][i] < X_NEGLIGIBLE
+                    {
+                        let x = A[i] * y[k][i];
+                        self.safeguards.record(|t| {
+                            t.negligible_clips += 1;
+                            t.negligible_clip_max_x =
+                                t.negligible_clip_max_x.max(x);
+                        });
+                        d[k][i] = -y[k][i];
+                        continue;
+                    }
                     if y[k][i] + d[k][i] < 0.0 {
-                        lambda = lambda.min(0.9 * y[k][i] / -d[k][i]);
+                        let l = 0.9 * y[k][i] / -d[k][i];
+                        if l < lambda {
+                            lambda = l;
+                            limit = (k, i);
+                        }
                     }
                 }
             }
             if !(lambda.is_finite() && lambda > 1e-12) {
-                return Err(err(format!("line search collapsed ({lambda:e})")));
+                let (k, i) = limit;
+                return Err(err(format!(
+                    "line search collapsed ({lambda:e}) at cell {k} of {nz}, species {i}: Y {:e}, correction {:e}",
+                    y[k][i], d[k][i]
+                )));
             }
             let mut change: f64 = 0.0;
             for k in 0..nz {

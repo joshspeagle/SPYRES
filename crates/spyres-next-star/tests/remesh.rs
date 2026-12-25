@@ -264,3 +264,31 @@ fn split_cells_at_a_composition_step_keep_a_density_of_their_own_composition() {
         "interpolated children should leave their composition's range"
     );
 }
+
+#[test]
+fn an_unreachable_energy_tolerance_is_met_only_at_the_eos_resolution_limit() {
+    // With a tolerance of zero no group can converge, so every group of
+    // split and merged cells stalls; each must be accepted only within the
+    // resolution limit measured at its cells, never above it, and be
+    // counted.
+    let cfg = StarConfig::new("basic.net", 0.02, 1.89);
+    let micro = Micro::new(&cfg).expect("microphysics");
+    let toy = ToyConfig::baseline(1.5).with_resolution(2.0, 1.0);
+    let start = zams_model::<Exact>(&toy).expect("toy model").state;
+    let mut mesh = StarMesh::new(
+        WindMesh::new(true),
+        &micro.eos,
+        Arc::clone(&micro.net),
+        true,
+    );
+    let fine = remesh(&mut mesh, &start, 0.2).expect("a fine mesh splits");
+    // Split cells keep their parent's state, so their energy is exact;
+    // merged cells need the solve.
+    mesh.controls.energy_tol = 0.0;
+    let coarse = remesh(&mut mesh, &fine, 3.0).expect("a coarse mesh merges");
+    assert!(coarse.n_zones() < fine.n_zones());
+    let t = mesh.safeguards.tally();
+    assert!(t.energy_stalls > 0, "{t:?}");
+    assert!(t.energy_stall_max_of_limit <= 1.0, "{t:?}");
+    assert!(t.energy_stall_max_rel < 1e-12, "{t:?}");
+}
