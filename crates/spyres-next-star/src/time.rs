@@ -437,6 +437,20 @@ impl Controller for MesaController {
         _order: u32,
         _rails: &Rails,
     ) -> StepDecision {
+        // LAB (arm B): exponent 0 leaves the step to the rails; a ratio
+        // over `reject_above` is a veto.
+        #[allow(clippy::float_cmp)]
+        if self.exponent == 0.0 {
+            if a.ratio.is_nan() || a.ratio > self.reject_above {
+                let f = if a.ratio.is_finite() {
+                    (self.safety / a.ratio).max(self.min_factor)
+                } else {
+                    self.min_factor
+                };
+                return StepDecision::Reject { retry_dt: dt * f };
+            }
+            return StepDecision::Accept { next_dt: f64::MAX };
+        }
         let factor = if a.ratio > 0.0 {
             <spyres_next_num::Exact as spyres_next_num::MathPolicy>::pow(
                 self.safety / a.ratio,

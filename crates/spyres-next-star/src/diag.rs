@@ -100,3 +100,17 @@ pub fn excluded(k: usize) -> bool {
     let e = CORE_EDGE.load(std::sync::atomic::Ordering::Relaxed);
     w > 0 && e != usize::MAX && k + w >= e && k <= e + w
 }
+
+static LNUC_DIV_L: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0x3FF0_0000_0000_0000);
+
+/// LAB: records `L_nuc / L_phot` of the last accepted step.
+pub fn set_lnuc_div_l(v: f64) {
+    LNUC_DIV_L.store(v.to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// LAB: `L_nuc / L_phot` of the last accepted step (1 before the first).
+#[must_use]
+pub fn lnuc_div_l() -> f64 {
+    f64::from_bits(LNUC_DIV_L.load(std::sync::atomic::Ordering::Relaxed))
+}

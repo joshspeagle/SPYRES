@@ -15,7 +15,7 @@ use spyres_next_engine::budget::ErrorSource;
 use spyres_next_engine::dial::SpeedPreset;
 use spyres_next_engine::error::ConfigError;
 use spyres_next_engine::newton::ModularNewton;
-use spyres_next_engine::noop::{AlwaysRefresh, NoEvents, NoLimits};
+use spyres_next_engine::noop::{AlwaysRefresh, NoEvents};
 use spyres_next_engine::time::Rails;
 use spyres_next_engine::{Components, EngineSettings, Nuclide, Recipe};
 use spyres_next_micro::{Chunked, KapSource, OracleEos, OracleKap, OracleNeu};
@@ -52,7 +52,7 @@ impl Recipe<Exact> for StarRecipe {
     type Mesh = StarMesh;
     type Integrator = BeVarcontrol;
     type Controller = StarController;
-    type Limits = NoLimits;
+    type Limits = crate::mesa_limits::MesaLimits;
     type Events = NoEvents;
     type Linear = BlockThomas;
     type Newton = StarNewton;
@@ -219,6 +219,14 @@ pub struct StarConfig {
     /// Where the energy equation's start-of-step energy comes from
     /// (default [`StartEnergy::Held`]).
     pub start_energy: StartEnergy,
+    /// LAB (arm B): MESA's default timestep limits as the step rule
+    /// ([`crate::mesa_limits`]); our estimates only veto and report.
+    pub mesa_limits: bool,
+    /// The case's timestep controls for `mesa_limits`.
+    pub mesa_controls: crate::mesa_limits::MesaLimitControls,
+    /// LAB: budget ratio above which a try is rejected under
+    /// `mesa_limits` (infinite: report only).
+    pub veto: f64,
 }
 
 /// Source of the start-of-step specific energy in the energy equation
@@ -315,6 +323,36 @@ impl StarConfig {
             row_micro: crate::rowmicro::RowMicro::default(),
             structure_eps_nuc_factor: 1.0,
             opacity: KapSource::Fast,
+            mesa_limits: false,
+            mesa_controls: crate::mesa_limits::MesaLimitControls::default(),
+            veto: f64::INFINITY,
+        }
+    }
+
+    /// The controller used after the schedule: none of its own under
+    /// `mesa_limits` (MESA's limits set the step through the rails; a
+    /// budget ratio over `veto` rejects the try), the local-error
+    /// controller with `time_lte`, else the change-measure controller.
+    fn fallback_controller(&self) -> MesaController {
+        if self.mesa_limits {
+            MesaController {
+                reject_above: self.veto,
+                safety: 0.9,
+                max_factor: f64::INFINITY,
+                min_factor: 0.2,
+                retry_factor: 0.5,
+                exponent: 0.0,
+            }
+        } else if self.time_lte {
+            // First-order local error ~ dt^2; reject a step whose error is
+            // over 4 times the tolerance.
+            MesaController {
+                exponent: 0.5,
+                reject_above: 4.0,
+                ..MesaController::default()
+            }
+        } else {
+            MesaController::default()
         }
     }
 
@@ -413,8 +451,11 @@ impl StarConfig {
         mesh.controls.delta_coeff = self.mesh_delta_coeff;
         mesh.controls.min_dq_for_xa = self.mesh_min_dq_for_xa;
         mesh.controls.boundary_dq = self.mesh_boundary_dq;
-        let faces = (self.remesh
+        // The mixed faces feed MESA's merge rules and the boundary cap in
+        // the remesher, and `check_dX` in the MESA limits.
+        let faces = ((self.remesh
             && (self.mesh_mesa_merge || self.mesh_boundary_dq > 0.0))
+            || self.mesa_limits)
             .then(|| Arc::new(std::sync::Mutex::new(Vec::new())));
         mesh.mixed_faces.clone_from(&faces);
         mesh.mesa_merge_rules = self.mesh_mesa_merge;
@@ -458,20 +499,14 @@ impl StarConfig {
             },
             controller: StarController {
                 schedule: self.schedule.iter().copied().collect(),
-                fallback: if self.time_lte {
-                    // First-order local error ~ dt^2; reject a step whose
-                    // error is over 4 times the tolerance.
-                    MesaController {
-                        exponent: 0.5,
-                        reject_above: 4.0,
-                        ..MesaController::default()
-                    }
-                } else {
-                    MesaController::default()
-                },
+                fallback: self.fallback_controller(),
                 scheduled_taken: 0,
             },
-            limits: NoLimits,
+            limits: crate::mesa_limits::MesaLimits::new(
+                self.mesa_limits,
+                self.mesa_controls.clone(),
+                faces.clone(),
+            ),
             events: NoEvents,
             linear: BlockThomas,
             newton: ModularNewton::new(

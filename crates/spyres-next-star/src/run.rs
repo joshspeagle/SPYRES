@@ -483,6 +483,7 @@ impl HistoryRow {
         let teff4 = lum / (FOUR_PI * r * r * SIGMA_SB);
         let mass: f64 = state.dm.iter().sum();
         let lnuc: f64 = (0..nz).map(|k| state.dm[k] * net.eps_nuc.val[k]).sum();
+        crate::diag::set_lnuc_div_l(lnuc / lum);
         let prof = face_profile::<Exact>(state, d, conv);
         // Convective core: from the centre outwards while faces convect.
         let mut mcc = 0.0;
@@ -821,7 +822,26 @@ pub fn evolve<P: MathPolicy>(
         let ct1 = timers::counts();
         let wall = t0.elapsed().as_secs_f64();
         let (dt, assessment) = match outcome {
-            Ok(StepOutcome::Accepted { dt, assessment, .. }) => {
+            Ok(StepOutcome::Accepted {
+                dt,
+                next_dt,
+                assessment,
+            }) => {
+                // Lab diagnostic: every source's ratio and the proposed
+                // growth (only when the diagnostics are on).
+                if crate::diag::enabled() {
+                    let r: Vec<String> =
+                        spyres_next_engine::budget::ErrorSource::ALL
+                            .iter()
+                            .zip(assessment.ratios.iter())
+                            .filter(|(_, v)| **v != 0.0)
+                            .map(|(s, v)| format!("{s:?}={v:.3e}"))
+                            .collect();
+                    crate::diag::set(
+                        "ratios",
+                        format!("{} next/dt={:.4}", r.join(" "), next_dt / dt),
+                    );
+                }
                 (dt, assessment)
             }
             Ok(StepOutcome::Terminated { reason }) => {

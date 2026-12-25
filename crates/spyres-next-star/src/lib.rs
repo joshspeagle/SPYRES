@@ -35,6 +35,7 @@ pub mod diag;
 pub mod dual;
 pub mod error;
 pub mod linear;
+pub mod mesa_limits;
 pub mod mixing;
 pub mod mlt;
 pub mod network;

@@ -212,8 +212,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // (default) with the guard limit and the sample stride.
     match std::env::var("STAR_ROW").as_deref() {
         Err(_) | Ok("shifted") => {}
-        Ok("fresh") => cfg.row_micro = spyres_next_star::rowmicro::RowMicro::Fresh,
-        Ok(v) => return Err(format!("STAR_ROW={v}: use fresh or shifted").into()),
+        Ok("fresh") => {
+            cfg.row_micro = spyres_next_star::rowmicro::RowMicro::Fresh
+        }
+        Ok(v) => {
+            return Err(format!("STAR_ROW={v}: use fresh or shifted").into())
+        }
     }
     if let spyres_next_star::rowmicro::RowMicro::Shifted { limit, stride } =
         &mut cfg.row_micro
@@ -263,6 +267,34 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     // `STAR_BUDGET=1` (lab): energy budget per step in steps.tsv.
     cfg.record_budget = std::env::var("STAR_BUDGET").is_ok_and(|v| v == "1");
+    // `STAR_MESA_LIMITS=1` (lab, `#2226`): MESA's timestep limits as the
+    // step rule, read from the `&controls` entries of the inlists in
+    // `STAR_INLISTS` (comma-separated paths; a case's header inlist is
+    // enough, its extra controls inlists are followed); `STAR_MESA_COEFF` and
+    // `STAR_MESA_GROWTH` override `time_delta_coeff` and
+    // `max_timestep_factor` (lab arm C).
+    cfg.mesa_limits = std::env::var("STAR_MESA_LIMITS").is_ok_and(|v| v == "1");
+    if let Ok(list) = std::env::var("STAR_INLISTS") {
+        for path in list.split(',').filter(|p| !p.is_empty()) {
+            for (name, value) in read_controls(Path::new(path))? {
+                cfg.mesa_controls.set(&name, &value)?;
+            }
+        }
+    }
+    if let Some(c) = num("STAR_MESA_COEFF") {
+        cfg.mesa_controls.time_delta_coeff = c;
+    }
+    if let Some(g) = num("STAR_MESA_GROWTH") {
+        cfg.mesa_controls.max_timestep_factor = g;
+    }
+    if cfg.mesa_limits {
+        cfg.max_growth = cfg.mesa_controls.max_timestep_factor;
+    }
+    if let Some(v) =
+        std::env::var("STAR_VETO").ok().and_then(|v| v.parse().ok())
+    {
+        cfg.veto = v;
+    }
     // `STAR_CORRECTOR=1` (lab): corrector pass with its splitting estimate.
     cfg.corrector = std::env::var("STAR_CORRECTOR").is_ok_and(|v| v == "1");
     // `STAR_MESH_OPS=split|merge` (lab probe): only splits or only merges.
@@ -546,7 +578,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if !rows.is_empty() {
             let guarded: usize = rows.iter().map(|r| r.guarded).sum();
             let sampled: usize = rows.iter().map(|r| r.sampled).sum();
-            let worst_eps = rows.iter().map(|r| r.sample_eps).fold(0.0, f64::max);
+            let worst_eps =
+                rows.iter().map(|r| r.sample_eps).fold(0.0, f64::max);
             let worst_micro =
                 rows.iter().map(|r| r.sample_micro).fold(0.0, f64::max);
             let _ = writeln!(
@@ -672,4 +705,198 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     std::fs::write(out.join("run.txt"), &txt)?;
     print!("{txt}");
     Ok(())
+}
+
+/// The `&controls` entries of the inlist at `path` and of the extra
+/// controls inlists it names (`read_extra_controls_inlist(i)` with
+/// `extra_controls_inlist_name(i)`, read after it as MESA does, relative to
+/// its directory). Lab reader, strict: every line inside `&controls` must be
+/// blank, a comment, or one `name = value` or `name(i) = value` with a
+/// single value; arrays, several assignments on a line, repeat counts and
+/// continuation lines are errors, never skipped.
+fn read_controls(path: &Path) -> Result<Vec<(String, String)>, String> {
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut out = controls_entries(&text)
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut extra: Vec<(String, bool, Option<String>)> = Vec::new();
+    for (n, v) in &out {
+        let n = n.to_ascii_lowercase();
+        for (key, is_flag) in [
+            ("read_extra_controls_inlist(", true),
+            ("extra_controls_inlist_name(", false),
+        ] {
+            if let Some(i) =
+                n.strip_prefix(key).and_then(|r| r.strip_suffix(')'))
+            {
+                let slot = match extra.iter().position(|e| e.0 == i) {
+                    Some(k) => k,
+                    None => {
+                        extra.push((i.to_string(), false, None));
+                        extra.len() - 1
+                    }
+                };
+                if is_flag {
+                    extra[slot].1 = v.eq_ignore_ascii_case(".true.");
+                } else {
+                    extra[slot].2 =
+                        Some(v.trim_matches(['\'', '"']).to_string());
+                }
+            }
+        }
+    }
+    extra.sort_by(|a, b| a.0.cmp(&b.0));
+    let dir = path.parent().unwrap_or_else(|| Path::new("."));
+    for (i, on, name) in extra {
+        if !on {
+            continue;
+        }
+        let name = name.ok_or_else(|| {
+            format!(
+                "{}: read_extra_controls_inlist({i}) without a name",
+                path.display()
+            )
+        })?;
+        out.extend(read_controls(&dir.join(name))?);
+    }
+    Ok(out)
+}
+
+/// The `name = value` entries of the `&controls` namelist of an inlist
+/// text (see [`read_controls`] for what is refused).
+fn controls_entries(text: &str) -> Result<Vec<(String, String)>, String> {
+    let mut out = Vec::new();
+    let mut inside = false;
+    for (ln, raw) in text.lines().enumerate() {
+        // Drop a comment outside quotes.
+        let mut quote: Option<char> = None;
+        let mut cut = raw.len();
+        for (i, ch) in raw.char_indices() {
+            match (quote, ch) {
+                (None, '\'' | '"') => quote = Some(ch),
+                (Some(q), c) if c == q => quote = None,
+                (None, '!') => {
+                    cut = i;
+                    break;
+                }
+                _ => {}
+            }
+        }
+        let line = raw[..cut].trim();
+        let bad = |why: &str| format!("line {}: {why}: {raw}", ln + 1);
+        let lower = line.to_ascii_lowercase();
+        if let Some(rest) = lower.strip_prefix('&') {
+            inside = rest.trim() == "controls";
+            if !inside && rest.starts_with("controls") {
+                return Err(bad("text after &controls"));
+            }
+            continue;
+        }
+        if !inside || line.is_empty() {
+            continue;
+        }
+        if line == "/" || lower == "&end" {
+            inside = false;
+            continue;
+        }
+        if line.ends_with('/') {
+            return Err(bad("assignment on the closing line"));
+        }
+        let parts: Vec<&str> = line.splitn(2, '=').collect();
+        if parts.len() != 2 {
+            return Err(bad("not a `name = value` line (continuation?)"));
+        }
+        let (name, value) = (parts[0].trim(), parts[1].trim());
+        let quoted = value.len() >= 2
+            && ((value.starts_with('\'') && value.ends_with('\''))
+                || (value.starts_with('"') && value.ends_with('"')));
+        let name_ok = {
+            let (base, sub) = match name.split_once('(') {
+                Some((b, r)) => (b, Some(r)),
+                None => (name, None),
+            };
+            !base.is_empty()
+                && base.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+                && sub.map_or(true, |r| {
+                    r.strip_suffix(')').is_some_and(|i| {
+                        !i.is_empty() && i.chars().all(|c| c.is_ascii_digit())
+                    })
+                })
+        };
+        if !name_ok {
+            return Err(bad("array section or malformed name"));
+        }
+        if !quoted
+            && (value.is_empty()
+                || value.contains([',', '*', ' ', '=', '\'', '"']))
+        {
+            return Err(bad("not a single value (array, repeat count or several assignments)"));
+        }
+        out.push((name.to_string(), value.to_string()));
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{controls_entries, read_controls};
+
+    #[test]
+    fn single_assignments_are_read_inside_controls_only() {
+        let t = "&star_job\n x = 1\n/\n&controls\n  ! note\n  delta_XHe_cntr_limit = 0.02d0 ! why\n  \
+                 x_ctrl(2) = 3\n  name = 'a!b'\n/ ! end\n";
+        let got = controls_entries(t).unwrap();
+        let want = [
+            ("delta_XHe_cntr_limit", "0.02d0"),
+            ("x_ctrl(2)", "3"),
+            ("name", "'a!b'"),
+        ];
+        assert_eq!(got.len(), 3);
+        for ((n, v), (wn, wv)) in got.iter().zip(want) {
+            assert_eq!((n.as_str(), v.as_str()), (wn, wv));
+        }
+    }
+
+    #[test]
+    fn arrays_several_assignments_and_continuations_are_errors() {
+        for body in [
+            "dX_div_X_limit = 0.9, 0.8",
+            "dX_div_X_limit(1:2) = 0.9",
+            "a = 1  b = 2",
+            "a = 2*0.5",
+            "a = 1\n  2",
+            "a = 1 /",
+        ] {
+            let t = format!("&controls\n  {body}\n/\n");
+            assert!(controls_entries(&t).is_err(), "{body}");
+        }
+    }
+
+    #[test]
+    fn extra_controls_inlists_are_read_after_the_header() {
+        let dir = std::env::temp_dir()
+            .join(format!("star_run_inlist_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("head"),
+            "&controls\n  read_extra_controls_inlist(1) = .true.\n  \
+             extra_controls_inlist_name(1) = 'part'\n  varcontrol_target = 1d-3\n/\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("part"),
+            "&controls\n  varcontrol_target = 1d-4\n/\n",
+        )
+        .unwrap();
+        let got = read_controls(&dir.join("head")).unwrap();
+        let last = got
+            .iter()
+            .rev()
+            .find(|(n, _)| n == "varcontrol_target")
+            .unwrap();
+        assert_eq!(last.1, "1d-4");
+        std::fs::remove_file(dir.join("head")).unwrap();
+        std::fs::remove_file(dir.join("part")).unwrap();
+        std::fs::remove_dir(&dir).unwrap();
+    }
 }
