@@ -471,6 +471,10 @@ fn timing_from_its_inlists_has_the_settings_of_the_hand_set_lab_run() {
     // MESA's default `log_L_upper_limit = 1d99` where the hand-set run
     // has no limit (infinity): never reached by either.
     hand.log_l_upper_limit = 1e99;
+    // The hand-set run predates the new-setup boundary default: MESA's
+    // rule (no predictive mixing), as the case reader writes it out.
+    hand.predictive = spyres_next_star::predictive::Predictive::default();
+    hand.boundary_origin = spyres_next_star::recipe::BoundaryOrigin::Case;
     let differ: Vec<String> = case
         .config
         .settings()

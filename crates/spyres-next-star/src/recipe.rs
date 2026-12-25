@@ -203,13 +203,20 @@ pub struct StarConfig {
     /// of the mixing table does not mix
     /// ([`crate::mixing::ConvectiveMixing::surface_no_mixing`]).
     pub surface_no_mixing: bool,
-    /// MESA's predictive mixing (`#2225`, P3b; no sets, MESA's default:
-    /// off) ([`crate::mixing::ConvectiveMixing::predictive`]). It needs
+    /// MESA's predictive mixing (`#2225`, P3b)
+    /// ([`crate::mixing::ConvectiveMixing::predictive`]). Default: one set
+    /// at a core top for a new setup
+    /// ([`crate::predictive::Predictive::new_setup_default`]); a converted
+    /// MESA case takes its own sets, none being MESA's default. It needs
     /// the coupled composition, so that the search sees the try's start
     /// state, and with the corrector it needs `keep_first_pass_d`, so that
     /// later passes keep the first pass's coefficients as MESA keeps its
     /// start-of-step mixing through the solve.
     pub predictive: crate::predictive::Predictive,
+    /// Where the convective-boundary rule (the criterion and
+    /// [`StarConfig::predictive`]) came from, for the settings and the run
+    /// record (`#2225`).
+    pub boundary_origin: BoundaryOrigin,
     /// Lab: remesh at the first step only ([`crate::remesh::StarMesh::once`]).
     pub remesh_once: bool,
     /// Lab: with `mesh_mesa_merge`, keep this mesh's floor everywhere.
@@ -424,7 +431,61 @@ pub const SENSITIVITY_NET: &str = "basic.net";
 /// timing star.
 pub const BASIC_NET_COMPOSITION_SENSITIVITY: f64 = 56.3;
 
+/// Where the convective-boundary rule of a run came from (`#2225`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BoundaryOrigin {
+    /// A new setup that names no rule: predictive mixing at MESA's
+    /// default thresholds ([`crate::predictive::Predictive::new_setup_default`]).
+    NewSetupDefault,
+    /// A converted MESA setup: the case's own controls, MESA's defaults
+    /// written out where it names nothing (plain Schwarzschild, no
+    /// predictive mixing).
+    Case,
+    /// Set by hand in a lab run.
+    Lab,
+}
+
+impl BoundaryOrigin {
+    /// The rule and its origin in words, for the settings.
+    #[must_use]
+    pub fn describe(
+        self,
+        criterion: crate::mlt::Criterion,
+        predictive: &crate::predictive::Predictive,
+    ) -> String {
+        let criterion = match criterion {
+            crate::mlt::Criterion::Schwarzschild => "Schwarzschild",
+            crate::mlt::Criterion::Ledoux(_) => "Ledoux",
+        };
+        let rule = if predictive.is_on() {
+            format!(
+                "{criterion} with predictive mixing ({} set(s))",
+                predictive.sets.len()
+            )
+        } else {
+            format!("{criterion} without predictive mixing")
+        };
+        let from = match self {
+            Self::NewSetupDefault => "the default of a new setup",
+            Self::Case => "the case (MESA's defaults where it names nothing)",
+            Self::Lab => "a lab setting",
+        };
+        format!("{rule}, from {from}")
+    }
+}
+
 /// Which definition the history's `mass_conv_core` takes (`#2225`).
+///
+/// Why the table's definition is the default where the table exists: it
+/// is MESA's own (`star/private/report.f90:456-475`), and the face
+/// definition misses a small core by several percent. On `1.3M_ms_high_Z`
+/// at equal central hydrogen against MESA `26.4.1`'s history (Msun): Xc
+/// 0.02, table 0.0724, MESA 0.0726, faces 0.0678; Xc 0.01, 0.0638, 0.0641,
+/// 0.0602; Xc 1e-3, 0.0184, 0.0183, 0.0138. On `16M_predictive_mix`
+/// against a full-cadence reference history, the table's core is on
+/// average 0.015 % above MESA's for Xc 0.01 to 0.69, with excursions up to
+/// 0.26 % near Xc 0.015 and 0.99 % in the first steps after the start
+/// state; the face definition is 0.5 % to 1.6 % below throughout.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CoreDefinition {
     /// [`CoreDefinition::Table`] when the run has MESA's mixing table
@@ -506,7 +567,8 @@ impl StarConfig {
             glitches: None,
             min_d_mix: None,
             surface_no_mixing: false,
-            predictive: crate::predictive::Predictive::default(),
+            predictive: crate::predictive::Predictive::new_setup_default(),
+            boundary_origin: BoundaryOrigin::NewSetupDefault,
             remesh_once: false,
             mesh_mesa_merge_only: false,
             mesh_ops: (true, true),
@@ -1061,6 +1123,7 @@ impl StarConfig {
             min_d_mix,
             surface_no_mixing,
             predictive,
+            boundary_origin,
             remesh_once,
             mesh_mesa_merge_only,
             mesh_ops,
@@ -1163,6 +1226,10 @@ impl StarConfig {
             ("min_d_mix", d(min_d_mix)),
             ("surface_no_mixing", d(surface_no_mixing)),
             ("predictive", d(predictive)),
+            (
+                "convective_boundary",
+                boundary_origin.describe(conv.criterion, predictive),
+            ),
             ("remesh_once", d(remesh_once)),
             ("mesh_mesa_merge_only", d(mesh_mesa_merge_only)),
             ("mesh_ops_split_merge", d(mesh_ops)),

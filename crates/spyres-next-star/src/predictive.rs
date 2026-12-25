@@ -131,6 +131,24 @@ pub struct Predictive {
 }
 
 impl Predictive {
+    /// The rule a new SPYRES setup gets when it names none (`#2225`): one
+    /// set at the top of a convective core of any burning type, with
+    /// MESA's default thresholds. On `1.3M_ms_high_Z` over 20 meshes it
+    /// cut the scatter of the age at Xc 1e-3 from 2.5 to 0.7 Myr and moved
+    /// the means by under 0.2 % against plain Schwarzschild, at 2 to 3.5 %
+    /// of a `16M_predictive_mix` step. Converted MESA setups keep MESA's
+    /// default (no set), written out by the case reader.
+    #[must_use]
+    pub fn new_setup_default() -> Self {
+        Self {
+            sets: vec![PredictiveSet::new(
+                ZoneType::Any,
+                PredZoneLoc::Core,
+                BdyLoc::Top,
+            )],
+        }
+    }
+
     /// Whether any set is on.
     #[must_use]
     pub fn is_on(&self) -> bool {

@@ -256,6 +256,9 @@ fn restore_continues_bit_identically_on_a_step_schedule() {
 fn restore_continues_bit_identically_with_split_composition() {
     let mut cfg = default_config();
     cfg.coupled_composition = false;
+    // Predictive mixing (the new-setup default) needs the coupled
+    // composition: MESA's boundary rule here.
+    cfg.predictive = spyres_next_star::predictive::Predictive::default();
     cfg.guess = Guess::Predict;
     cfg.cache_target = 1e-6;
     check_restart(&cfg);

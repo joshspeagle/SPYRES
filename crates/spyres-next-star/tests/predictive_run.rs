@@ -21,7 +21,7 @@ use spyres_next_star::mlt::{Criterion, LedouxMlt};
 use spyres_next_star::overshoot::{BdyLoc, ZoneType};
 use spyres_next_star::predictive::{PredZoneLoc, Predictive, PredictiveSet};
 use spyres_next_star::predictive_trial::LastSearch;
-use spyres_next_star::recipe::CorrectorPass;
+use spyres_next_star::recipe::{BoundaryOrigin, CorrectorPass};
 use spyres_next_star::run::Micro;
 use spyres_next_star::{StarConfig, StarRecipe};
 use spyres_next_toy::model::zams_model;
@@ -194,11 +194,42 @@ fn predictive_mixing_without_kept_coefficients_or_coupled_composition_is_refused
 }
 
 #[test]
-fn predictive_mixing_is_off_by_default_and_recorded() {
+fn a_new_setup_gets_predictive_mixing_at_the_core_top_and_records_its_origin() {
+    // The project lead's rule for a new setup that names none (`#2225`):
+    // one set at the top of a convective core of any burning type, MESA's
+    // default thresholds.
     let cfg = StarConfig::new("basic.net", 0.02, 1.89);
-    assert!(!cfg.predictive.is_on());
-    let micro = Micro::new(&cfg).expect("microphysics");
-    let comps = cfg.components(
+    let want = PredictiveSet {
+        bdy_q_min: 0.0,
+        bdy_q_max: 1.0,
+        superad_thresh: 0.0,
+        avoid_reversal: None,
+        limit_ingestion: None,
+        ..PredictiveSet::new(ZoneType::Any, PredZoneLoc::Core, BdyLoc::Top)
+    };
+    assert_eq!(cfg.predictive.sets, vec![want]);
+    assert_eq!(cfg.boundary_origin, BoundaryOrigin::NewSetupDefault);
+    let rule = cfg
+        .settings()
+        .into_iter()
+        .find(|(n, _)| *n == "convective_boundary")
+        .expect("a setting")
+        .1;
+    assert_eq!(
+        rule,
+        "Schwarzschild with predictive mixing (1 set(s)), from the default \
+         of a new setup"
+    );
+    // It is built, not refused, and its search runs in the first step.
+    let (mut e, last) = engine(&cfg, start(1e6), SUM_LIMIT);
+    let _ = accepted_dt(&mut e);
+    let l = last.lock().expect("record").clone();
+    assert!(l.trials > 0 && !l.outcomes.is_empty(), "{l:?}");
+    // MESA's own default (no set) is still there to be written out.
+    let mut mesa = cfg.clone();
+    mesa.predictive = Predictive::default();
+    let micro = Micro::new(&mesa).expect("microphysics");
+    let comps = mesa.components(
         micro.eos.clone(),
         micro.kap.clone(),
         Arc::clone(&micro.net),

@@ -263,6 +263,9 @@ fn the_core_column_follows_the_mixing_table_by_default_and_names_the_faces_witho
 
     let mut cfg = StarConfig::new("basic.net", 0.02, 1.89);
     cfg.remesh = false;
+    // MESA's boundary rule, without the new-setup predictive mixing, so
+    // that the run has no mixing table.
+    cfg.predictive = spyres_next_star::predictive::Predictive::default();
     assert_eq!(cfg.core_definition, CoreDefinition::Auto);
     assert_eq!(setting(&cfg), "Auto (Faces: no mixing table)");
     let out = evolve::<Exact>(&cfg, s.clone(), 0.0, 2, |_, _, _| {})

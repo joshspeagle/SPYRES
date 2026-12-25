@@ -1186,6 +1186,10 @@ fn predictive(values: &dyn Values, cfg: &mut StarConfig) -> Class {
         Ok(settings) => {
             let n = settings.sets.len();
             cfg.predictive = settings;
+            // A converted MESA setup keeps MESA's rule, written out here
+            // where the case names none (`#2225`).
+            cfg.boundary_origin =
+                spyres_next_star::recipe::BoundaryOrigin::Case;
             Class::Honoured(if n == 0 {
                 "no predictive mixing (no set on)".to_owned()
             } else {

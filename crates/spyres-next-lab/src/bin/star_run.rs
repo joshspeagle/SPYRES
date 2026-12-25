@@ -555,9 +555,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // `<zone_type>:<zone_loc>:<bdy_loc>` in MESA's words for
     // `predictive_*(j)` (e.g. `any:core:top`), the other predictive
     // controls at MESA's defaults.
+    // `STAR_PREDICTIVE=none` turns the new-setup default off.
     if let Some(v) = env.raw("STAR_PREDICTIVE") {
+        cfg.boundary_origin = spyres_next_star::recipe::BoundaryOrigin::Lab;
         cfg.predictive.sets = v
             .split(',')
+            .filter(|set| *set != "none")
             .map(|set| match set.split(':').collect::<Vec<_>>()[..] {
                 [t, l, b] => spyres_next_star::predictive::PredictiveSet::from_words(t, l, b)
                     .map_err(|e| format!("STAR_PREDICTIVE set {set}: {e}")),
