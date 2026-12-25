@@ -961,8 +961,9 @@ fn diff(a: &CostCounters, b: &CostCounters) -> CostCounters {
     d
 }
 
-/// Evolves `start` with `cfg` until the central H mass fraction falls to
-/// `xc_stop` (MESA's `xa_central_lower_limit`), `max_steps` accepted
+/// Evolves `start` with `cfg` until the central H mass fraction falls
+/// below `xc_stop` (MESA's `xa_central_lower_limit`, off when `xc_stop <=
+/// 0`, [`below_central_limit`]), `max_steps` accepted
 /// steps, or an engine error (reported in [`RunOutput::stop`], with what
 /// was done so far).
 ///
@@ -1328,6 +1329,18 @@ fn record_ratios(
     }
 }
 
+/// MESA's `xa_central_lower_limit` test (`do_one_utils.f90:1270,1284`):
+/// a limit `<= 0` is off, and otherwise the centre must lie strictly
+/// below it, so a centre cleaned to exactly zero never meets a limit of
+/// zero.
+///
+/// Known departure: MESA tests `center_avg_x`, the abundance averaged
+/// over a small central mass; this tests the centre cell's
+/// `center_h1`.
+fn below_central_limit(center_h1: f64, limit: f64) -> bool {
+    limit > 0.0 && center_h1 < limit
+}
+
 /// Why [`evolve`] stops after `row`, the `n`-th step, if it does.
 fn stop_reason(
     row: &HistoryRow,
@@ -1336,9 +1349,9 @@ fn stop_reason(
     n: usize,
     max_steps: u64,
 ) -> Option<String> {
-    if row.center_h1 <= xc_stop {
+    if below_central_limit(row.center_h1, xc_stop) {
         return Some(format!(
-            "xa_central_lower_limit: center h1 {} <= {xc_stop}",
+            "xa_central_lower_limit: center h1 {} < {xc_stop}",
             row.center_h1
         ));
     }
@@ -1573,4 +1586,23 @@ pub fn evolve<P: MathPolicy>(
         wall_s: t_run.elapsed().as_secs_f64(),
         moved_cells: engine.moved_cells(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::below_central_limit;
+
+    #[test]
+    fn the_central_limit_is_off_at_zero_and_strict_otherwise() {
+        // A centre cleaned to exactly zero does not meet a limit of zero,
+        // nor does anything else (MESA skips a limit <= 0).
+        assert!(!below_central_limit(0.0, 0.0));
+        assert!(!below_central_limit(-1e-30, 0.0));
+        assert!(!below_central_limit(0.0, -1.0));
+        // Equal to the limit does not stop; strictly below does.
+        assert!(!below_central_limit(1e-6, 1e-6));
+        assert!(below_central_limit(0.999_999e-6, 1e-6));
+        assert!(below_central_limit(0.0, 1e-6));
+        assert!(!below_central_limit(0.5, 1e-6));
+    }
 }

@@ -37,6 +37,9 @@ pub struct SafeguardTally {
     /// Per species, the largest absolute mass moved in one solve, over the
     /// star's mass.
     pub xa_clean_max_rel: Vec<f64>,
+    /// Per species, the largest mass fraction the clean-up added in one
+    /// cell in one solve.
+    pub xa_clean_max_added: Vec<f64>,
     /// Zones the composition block solve treated as quiet (identity in
     /// place of the reaction block, [`crate::block_solve`]), summed over
     /// Newton iterations.

@@ -744,6 +744,7 @@ impl Controller for StarController {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use spyres_next_num::{Exact, MathPolicy};
 
     fn past(x0: &[f64], dt0: f64, x1: &[f64]) -> Vec<PastStep> {
         vec![
@@ -780,11 +781,14 @@ mod tests {
 
     #[test]
     fn the_prediction_error_of_a_smooth_state_is_second_order_in_the_step() {
-        // u(t) = exp(sin t) per unknown with phase shifts: the linear
+        // u(t) = exp(c t) per unknown, one rate c each: the linear
         // extrapolation from t - h and t to t + h misses by O(h^2), so
         // halving h divides the error by 4.
         let u = |t: f64| -> Vec<f64> {
-            (0..4).map(|k| (t + 0.3 * k as f64).sin().exp()).collect()
+            [0.5, -0.8, 1.1, 1.4]
+                .iter()
+                .map(|c| <Exact as MathPolicy>::exp(c * t))
+                .collect()
         };
         let i = BeVarcontrol::new(false);
         let error = |h: f64| -> f64 {

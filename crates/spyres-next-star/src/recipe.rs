@@ -238,6 +238,9 @@ pub struct StarConfig {
     /// Lab departure A' (`#2226`): BDF2 for the coupled burn and mixing
     /// ([`Composer::bdf2`]); default off (backward Euler).
     pub bdf2_burn: bool,
+    /// Floor of the BDF2 burn's fallback tests, in mass fraction
+    /// ([`Composer::bdf2_floor`], lab, `#2226`); default `0`.
+    pub bdf2_floor: f64,
     /// MESA's `sig_term_limit`
     /// ([`crate::mixing::ConvectiveMixing::sig_term_limit`]).
     pub sig_term_limit: f64,
@@ -443,6 +446,7 @@ impl StarConfig {
             passes: 2,
             keep_first_pass_d: true,
             bdf2_burn: false,
+            bdf2_floor: 0.0,
             sig_term_limit: crate::mixing::SIG_TERM_LIMIT,
             face_log: None,
             compose_block: crate::block_solve::Settings::new(
@@ -667,6 +671,7 @@ impl StarConfig {
         composer.quiet_rule = self.compose_quiet_rule;
         composer.audit = self.compose_audit;
         composer.bdf2 = self.bdf2_burn;
+        composer.bdf2_floor = self.bdf2_floor;
         composer
     }
 
@@ -920,6 +925,7 @@ impl StarConfig {
             passes,
             keep_first_pass_d,
             bdf2_burn,
+            bdf2_floor,
             sig_term_limit,
             face_log,
             compose_block,
@@ -1014,6 +1020,7 @@ impl StarConfig {
             ("passes", d(passes)),
             ("keep_first_pass_d", d(keep_first_pass_d)),
             ("bdf2_burn", d(bdf2_burn)),
+            ("bdf2_floor", d(bdf2_floor)),
             ("sig_term_limit", d(sig_term_limit)),
             ("face_log", d(&face_log.is_some())),
             ("compose_block", d(compose_block)),

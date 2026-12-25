@@ -639,6 +639,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // `STAR_BDF2=1` (lab departure A', `#2226`): BDF2 for the coupled
     // burn and mixing.
     cfg.bdf2_burn = flag("STAR_BDF2", cfg.bdf2_burn)?;
+    // `STAR_BDF2_FLOOR=<X>` (lab, `#2226`): the BDF2 burn tolerates mass
+    // fractions down to `-X` before it falls back to backward Euler.
+    if let Some(f) = num("STAR_BDF2_FLOOR")? {
+        if !(f >= 0.0 && f.is_finite()) {
+            return Err(
+                format!("STAR_BDF2_FLOOR={f}: give a finite X >= 0").into()
+            );
+        }
+        cfg.bdf2_floor = f;
+    }
     // `STAR_EDGE_DQ=<dq>` (lab, `#2222`): refine mixing boundaries to cells
     // of this fraction of the star's mass (`MeshControls::boundary_dq`).
     if let Some(d) = num("STAR_EDGE_DQ")? {
@@ -1293,16 +1303,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let _ = writeln!(
         txt,
-        "mass-fraction clean-up (MESA check1_chem, #2228) over {} composition solves, per species: moved mass (g, signed), absolute moved mass (g), largest absolute moved mass in one solve / star mass:",
+        "mass-fraction clean-up (MESA check1_chem, #2228) over {} composition solves, per species: moved mass (g, signed), absolute moved mass (g), largest absolute moved mass in one solve / star mass, largest mass fraction added in one cell in one solve:",
         sg.xa_clean_solves
     );
     for i in 0..sg.xa_clean_moved.len() {
         let _ = writeln!(
             txt,
-            "  species {i}: {:e} {:e} {:e}",
+            "  species {i}: {:e} {:e} {:e} {:e}",
             sg.xa_clean_moved[i],
             sg.xa_clean_moved_abs[i],
-            sg.xa_clean_max_rel[i]
+            sg.xa_clean_max_rel[i],
+            sg.xa_clean_max_added[i]
         );
     }
     // The moved mass as if all of it were hydrogen burned to He-4 (26.73 MeV
@@ -1405,6 +1416,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_KAP", Form::Words(&["fast", "frozen"])),
     ("STAR_KEEP_D", Form::Flag),
     ("STAR_BDF2", Form::Flag),
+    ("STAR_BDF2_FLOOR", Form::Real),
     ("STAR_LEDOUX", Form::Text),
     ("STAR_LOG_L_UPPER", Form::Real),
     ("STAR_MESA_COEFF", Form::Real),

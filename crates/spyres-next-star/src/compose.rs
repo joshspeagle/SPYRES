@@ -180,6 +180,12 @@ pub struct Composer {
     /// solution still comes out negative (redone).
     /// The structure keeps `eps_nuc` at the end of the step. Default off.
     pub bdf2: bool,
+    /// Floor of the BDF2 fallback tests (mass fraction, default `0`):
+    /// the two-step start and the solution may go down to `-bdf2_floor`
+    /// in any cell and species before the step falls back to backward
+    /// Euler; such values reach MESA's clean-up like any other
+    /// (lab, `#2226`).
+    pub bdf2_floor: f64,
     /// Start compositions of the current and the previous step, for
     /// `bdf2`: `(age, molar abundances per cell, cell-centre q)`.
     history: Mutex<[Option<XStart>; 2]>,
@@ -407,6 +413,7 @@ impl Composer {
             xa_limits: XaLimits::default(),
             start_meshes: Mutex::new([None, None]),
             bdf2: false,
+            bdf2_floor: 0.0,
             history: Mutex::new([None, None]),
         }
     }
@@ -1335,10 +1342,8 @@ impl Composer {
                 audit = Some((y.clone(), f_burn.clone(), change, 0));
                 continue;
             }
-            if stopped
-                && bdf.is_some()
-                && y.iter().any(|yk| yk.iter().any(|v| *v < 0.0))
-            {
+            if stopped && bdf.is_some() && self.below_floor(&y, &mass_number) {
+                self.record_worst("solution", &y, &mass_number);
                 return Ok(None);
             }
             if stopped {
@@ -1363,11 +1368,13 @@ impl Composer {
                     self.clean(&y, &mass_number, min_limit, sum_limit, it)?;
                 let mut moved = [0.0; N];
                 let mut moved_abs = [0.0; N];
+                let mut added = [0.0f64; N];
                 let mut mass = 0.0;
                 for k in 0..nz {
                     mass += state.dm[k];
                     for i in 0..N {
                         let dx = xc[k][i] - mass_number[i] * y[k][i];
+                        added[i] = added[i].max(dx);
                         moved[i] += state.dm[k] * dx;
                         moved_abs[i] += state.dm[k] * dx.abs();
                         state.x.set(i, k, xc[k][i]);
@@ -1379,6 +1386,7 @@ impl Composer {
                         &mut t.xa_clean_moved,
                         &mut t.xa_clean_moved_abs,
                         &mut t.xa_clean_max_rel,
+                        &mut t.xa_clean_max_added,
                     ] {
                         if v.len() < N {
                             v.resize(N, 0.0);
@@ -1389,6 +1397,8 @@ impl Composer {
                         t.xa_clean_moved_abs[i] += moved_abs[i];
                         t.xa_clean_max_rel[i] =
                             t.xa_clean_max_rel[i].max(moved_abs[i] / mass);
+                        t.xa_clean_max_added[i] =
+                            t.xa_clean_max_added[i].max(added[i]);
                     }
                 });
                 // The burn's released energy, from the network at the
@@ -1512,6 +1522,64 @@ impl Composer {
         }
     }
 
+    /// Whether a mass fraction `A Y` lies below `-bdf2_floor` in any cell
+    /// and species (with the default floor `0`: whether any `Y` is
+    /// negative).
+    fn below_floor<const N: usize>(
+        &self,
+        y: &[[f64; N]],
+        mass_number: &[f64; N],
+    ) -> bool {
+        let f = -self.bdf2_floor;
+        y.iter()
+            .any(|yk| yk.iter().zip(mass_number).any(|(v, a)| v * a < f))
+    }
+
+    /// With diagnostics on, records (`bdf2_worst`) where a BDF2 fallback
+    /// came from: the most negative mass fraction of `what` (`start` or
+    /// `solution`), its species and cell, and the cells below the floor
+    /// per species.
+    fn record_worst<const N: usize>(
+        &self,
+        what: &str,
+        y: &[[f64; N]],
+        mass_number: &[f64; N],
+    ) {
+        if !crate::diag::enabled() {
+            return;
+        }
+        let f = -self.bdf2_floor;
+        let mut worst = (0.0, 0, 0);
+        let mut cells = [0usize; N];
+        for (k, yk) in y.iter().enumerate() {
+            for i in 0..N {
+                let x = yk[i] * mass_number[i];
+                if x < f {
+                    cells[i] += 1;
+                }
+                if x < worst.0 {
+                    worst = (x, i, k);
+                }
+            }
+        }
+        let names = self.net.species.names();
+        let per: Vec<String> = (0..N)
+            .filter(|i| cells[*i] > 0)
+            .map(|i| format!("{} {}", names[i], cells[i]))
+            .collect();
+        crate::diag::set(
+            "bdf2_worst",
+            format!(
+                "{what} X {:.2e} {} cell {} of {}; cells {}",
+                worst.0,
+                names[worst.1],
+                worst.2,
+                y.len(),
+                per.join(" ")
+            ),
+        );
+    }
+
     /// BDF2's start (`#2226`, lab departure A'): records the step's start
     /// composition `y0` on a try's first call at a new age and returns
     /// `(beta, a Y_n - b Y_n-1)` per cell, or `None` for backward Euler
@@ -1575,7 +1643,10 @@ impl Composer {
         let e: Vec<[f64; N]> = (0..nz)
             .map(|k| std::array::from_fn(|i| ca * y0[k][i] - cb * prev[k][i]))
             .collect();
-        if e.iter().any(|ek| ek.iter().any(|v| *v < 0.0)) {
+        let mass_number: [f64; N] =
+            std::array::from_fn(|i| self.net.species.a()[i]);
+        if self.below_floor(&e, &mass_number) {
+            self.record_worst("start", &e, &mass_number);
             crate::diag::set("bdf2", "backward Euler (negative start)".into());
             self.record_scheme("Y<0 start");
             return Ok(None);
@@ -1989,6 +2060,23 @@ mod tests {
     }
 
     #[test]
+    fn the_bdf2_floor_tolerates_mass_fractions_down_to_minus_the_floor() {
+        // Mass fractions are Y A: with A = 4 a molar abundance of -2e-9
+        // is X = -8e-9.
+        let mut c = composer();
+        let a = [1.0, 4.0];
+        let y = |v: f64| vec![[0.1, 0.2], [0.3, v]];
+        // Floor 0 (the default): any negative value, however small.
+        assert!(c.below_floor(&y(-1e-300), &a));
+        assert!(!c.below_floor(&y(0.0), &a));
+        assert!(!c.below_floor(&y(-0.0), &a));
+        c.bdf2_floor = 1e-8;
+        assert!(!c.below_floor(&y(-2e-9), &a));
+        assert!(!c.below_floor(&y(-2.5e-9), &a), "X = -1e-8 is at the floor");
+        assert!(c.below_floor(&y(-2.6e-9), &a));
+    }
+
+    #[test]
     fn bdf2_starts_from_backward_euler_then_takes_the_two_step_weights() {
         // `basic.net`'s eight species.
         const N: usize = 8;
@@ -2038,10 +2126,12 @@ mod tests {
         let (nz, split) = (40, 10);
         let a = c.net.species.a().to_vec();
         let mut y0 = vec![[0.0; N]; nz];
-        for (k, yk) in y0.iter_mut().enumerate() {
+        let mut shift = 0.0;
+        for yk in &mut y0 {
             let mut x = [0.0; N];
-            x[0] = 0.7 - 1e-3 * k as f64;
-            x[2] = 0.28 + 1e-3 * k as f64;
+            x[0] = 0.7 - shift;
+            x[2] = 0.28 + shift;
+            shift += 1e-3;
             x[3] = 0.02 * 0.25;
             x[5] = 0.02 * 0.75;
             for i in 0..N {
