@@ -16,7 +16,7 @@ use std::sync::Arc;
 use spyres_next_engine::state::SpeciesMajor;
 use spyres_next_engine::Nuclide;
 use spyres_next_net::a21::A21Balance;
-use spyres_next_net::provider::CompiledNetwork;
+use spyres_next_net::provider::{CompiledNetwork, EpsOnly};
 
 /// Species of a network, in state order.
 #[derive(Debug, Clone, PartialEq)]
@@ -198,6 +198,9 @@ impl Species {
 #[derive(Debug)]
 pub struct StarNetwork {
     net: Arc<CompiledNetwork>,
+    /// The same network filling only the energy outputs, for the
+    /// structure (#2228).
+    eps: Arc<EpsOnly>,
     /// The network's species.
     pub species: Arc<Species>,
 }
@@ -209,8 +212,10 @@ impl StarNetwork {
     /// As [`Species::from_network`].
     pub fn new(net: CompiledNetwork) -> Result<Self, String> {
         let species = Arc::new(Species::from_network(&net)?);
+        let net = Arc::new(net);
         Ok(Self {
-            net: Arc::new(net),
+            eps: Arc::new(EpsOnly(Arc::clone(&net))),
+            net,
             species,
         })
     }
@@ -220,6 +225,14 @@ impl StarNetwork {
     #[must_use]
     pub fn network(&self) -> &Arc<CompiledNetwork> {
         &self.net
+    }
+
+    /// The network filling only `eps_nuc` (with its partials), the
+    /// reaction neutrino loss and the categories: what the structure reads
+    /// (#2228).
+    #[must_use]
+    pub fn eps_network(&self) -> &Arc<EpsOnly> {
+        &self.eps
     }
 
     /// Loads and compiles the network file `net_name` with MESA's default

@@ -51,6 +51,7 @@ use crate::a21::{A21Balance, A21Out, A21Program, A21Rates, Semantics};
 use crate::math::NetMath;
 use crate::net::{CompileError, GRef};
 use crate::screen_plan::{ScreenBuf, ScreenPlan};
+use crate::weak_plan::WeakRate;
 
 /// A compiled `approx21` network.
 #[derive(Debug)]
@@ -69,6 +70,16 @@ pub struct A21Net<'g> {
     sem: Semantics,
     balance: A21Balance,
     neu: Vec<NeuTerm>,
+    /// The Ni56 and Co56 electron captures with their lookups done once
+    /// (#2228), in the order `weak_rates` evaluates them; `None` where the
+    /// frozen call is kept (special weak rates, or a pair that does not
+    /// resolve).
+    weak: Option<Vec<(usize, WeakRate)>>,
+    /// Rate-table intervals on which a reaction is identically zero.
+    zeros: crate::raw::ZeroIntervals,
+    /// The bit-identical shortcuts of #2228 (resolved weak rates, zero
+    /// table intervals, unevaluated zero-rate screening pairs) are taken.
+    shortcuts: bool,
 }
 
 /// One term of the reaction neutrino loss:
@@ -241,6 +252,29 @@ impl<'g> A21Net<'g> {
             ));
         }
         let m = g.num_reactions;
+        let zeros = crate::raw::ZeroIntervals::new(g);
+        let weak = if g.special_weak_rates.is_none() {
+            let id = |n: &str| {
+                u16::try_from(cat.get_nuclide_index(n).unwrap_or(0))
+                    .unwrap_or(0)
+            };
+            let (ni, co, fe) = (id("ni56"), id("co56"), id("fe56"));
+            let list: &[(usize, &str, [u16; 2])] = if i.plus_co56 {
+                &[
+                    (i.irn56ec, "rni56ec_to_co56", [ni, co]),
+                    (i.irco56ec, "rco56ec_to_fe56", [co, fe]),
+                ]
+            } else {
+                &[(i.irn56ec, "rni56ec_to_fe56", [ni, co])]
+            };
+            list.iter()
+                .map(|&(ir, name, pair)| {
+                    WeakRate::resolve(name, pair).map(|w| (ir, w))
+                })
+                .collect::<Option<Vec<_>>>()
+        } else {
+            None
+        };
         Ok(Self {
             g: gref,
             idx,
@@ -255,7 +289,18 @@ impl<'g> A21Net<'g> {
             sem,
             balance,
             neu,
+            weak,
+            zeros,
+            shortcuts: true,
         })
+    }
+
+    /// Takes (`true`, the default) or leaves out the bit-identical
+    /// shortcuts of #2228; `false` only for the oracle tests that show
+    /// they change no output bit.
+    pub fn set_shortcuts(&mut self, on: bool) {
+        self.shortcuts = on;
+        self.plan.set_skip_zero_pairs(on);
     }
 
     /// How the He4 equation counts `he3(a,g)` (#526).
@@ -355,6 +400,15 @@ impl<'g> A21Net<'g> {
             (rp[0], rp[1], 0.0);
         (ws.raw[i.irnep], ws.raw_t[i.irnep], ws.raw_r[i.irnep]) =
             (rn[0], rn[1], 0.0);
+        if let Some(weak) = self.weak.as_ref().filter(|_| self.shortcuts) {
+            for (ir, w) in weak {
+                let v = w.eval(g, t, ye, rho)?;
+                ws.raw[*ir] = v.rate;
+                ws.raw_t[*ir] = v.d_dln_t / t;
+                ws.raw_r[*ir] = v.d_dln_rho / rho;
+            }
+            return Ok(());
+        }
         let cat = spyres_chem::NuclideCatalog::builtin_ref();
         let id = |n: &str| {
             u16::try_from(cat.get_nuclide_index(n).unwrap_or(0)).unwrap_or(0)
@@ -398,7 +452,7 @@ impl<'g> A21Net<'g> {
         &self,
         ws: &A21Ws,
         ff: f64,
-        dy: &mut [f64],
+        mut dy: Option<&mut [f64]>,
     ) -> (f64, f64, f64) {
         let i = &self.idx;
         let (y, rs, rt, rr) = (&ws.y, &ws.rs, &ws.rs_t, &ws.rs_r);
@@ -421,7 +475,9 @@ impl<'g> A21Net<'g> {
                 -r2 * r3 * inv2,
             )
         };
-        dy.fill(0.0);
+        if let Some(dy) = dy.as_deref_mut() {
+            dy.fill(0.0);
+        }
         let (mut e0, mut et, mut er) = (0.0, 0.0, 0.0);
         for n in &self.neu {
             let mut yp = n.q;
@@ -446,6 +502,9 @@ impl<'g> A21Net<'g> {
             e0 += yp * v * g0;
             et += yp * (vt * g0 + v * gt);
             er += yp * (vr * g0 + v * gr);
+            let Some(dy) = dy.as_deref_mut() else {
+                continue;
+            };
             // d/dY: monomial, capped rates, and fII through Y_h1.
             for p in 0..n.ys.len() {
                 let mut prod = n.q * v * g0;
@@ -484,13 +543,64 @@ impl<'g> A21Net<'g> {
         &self,
         ws: &mut A21Ws,
         x: &[f64],
-        mut t: f64,
-        mut log_t: f64,
+        t: f64,
+        log_t: f64,
         rho: f64,
         abar: f64,
         zbar: f64,
         ye: f64,
         rate_factors: &[f64],
+    ) -> Result<(), CompileError> {
+        self.eval_mode::<P>(
+            ws,
+            x,
+            (t, log_t, rho, abar, zbar, ye),
+            rate_factors,
+            true,
+        )
+    }
+
+    /// As [`A21Net::eval`], but fills only `eps_nuc`, its `T` and `rho`
+    /// partials, `eps_neu` and the categories (#2228); the abundance rates,
+    /// their partials, the Jacobian and `d eps_nuc / dX` of `ws` are left
+    /// as they were. Those four are the same bits as [`A21Net::eval`]'s:
+    /// the flux pass forms them before, and independently of, the
+    /// Jacobian, and the neutrino sums before their `Y` derivatives. With
+    /// `Frozen` semantics this is [`A21Net::eval`].
+    ///
+    /// # Errors
+    /// As [`A21Net::eval`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn eval_eps<P: NetMath>(
+        &self,
+        ws: &mut A21Ws,
+        x: &[f64],
+        t: f64,
+        log_t: f64,
+        rho: f64,
+        abar: f64,
+        zbar: f64,
+        ye: f64,
+        rate_factors: &[f64],
+    ) -> Result<(), CompileError> {
+        let full = self.sem != Semantics::Consistent;
+        self.eval_mode::<P>(
+            ws,
+            x,
+            (t, log_t, rho, abar, zbar, ye),
+            rate_factors,
+            full,
+        )
+    }
+
+    #[allow(clippy::type_complexity)]
+    fn eval_mode<P: NetMath>(
+        &self,
+        ws: &mut A21Ws,
+        x: &[f64],
+        (mut t, mut log_t, rho, abar, zbar, ye): (f64, f64, f64, f64, f64, f64),
+        rate_factors: &[f64],
+        full: bool,
     ) -> Result<(), CompileError> {
         let g: &NetGeneralInfo = &self.g;
         let (ns, m, nr) = (g.num_isos, self.m, self.nr);
@@ -502,7 +612,8 @@ impl<'g> A21Net<'g> {
             log_t = RATTAB_TLO;
             t = RATTAB_TEMP_LO;
         }
-        g.eval_raw_rates_from_tables(
+        crate::raw::raw_rates(
+            g,
             ye,
             log_t,
             t,
@@ -511,8 +622,9 @@ impl<'g> A21Net<'g> {
             &mut ws.raw[..m],
             &mut ws.raw_t[..m],
             &mut ws.raw_r[..m],
+            self.shortcuts.then_some(&self.zeros),
         )
-        .map_err(e)?;
+        .map_err(CompileError)?;
         approx21_pa_pg_fractions(
             &self.idx,
             &mut ws.raw,
@@ -580,8 +692,14 @@ impl<'g> A21Net<'g> {
             dy1: &ws.dy1,
             dy2: &ws.dy2,
         };
-        self.prog
-            .eval(&ws.y, &rates, t, self.sem, consistent, &mut ws.a);
+        self.prog.eval(
+            &ws.y,
+            &rates,
+            t,
+            self.sem,
+            consistent && full,
+            &mut ws.a,
+        );
 
         let ff = eval_fe56ec_fake_factor(
             g.fe56ec_fake_factor,
@@ -589,9 +707,12 @@ impl<'g> A21Net<'g> {
             t,
         );
         let f_ii = approx21_eval_ppii_fraction(&self.idx, &ws.y, &ws.rs);
-        let (en0, ent, enr) = if consistent {
+        let (en0, ent, enr) = if consistent && !full {
+            let (a, b, c) = self.eps_neu_consistent(ws, ff, None);
+            (a * QCONV, b * QCONV, c * QCONV)
+        } else if consistent {
             let mut dy = std::mem::take(&mut ws.neu_dy);
-            let (a, b, c) = self.eps_neu_consistent(ws, ff, &mut dy);
+            let (a, b, c) = self.eps_neu_consistent(ws, ff, Some(&mut dy));
             ws.neu_dy = dy;
             (a * QCONV, b * QCONV, c * QCONV)
         } else {
@@ -619,6 +740,9 @@ impl<'g> A21Net<'g> {
         ws.eps_nuc = ws.a.eps_total - en0;
         ws.d_eps_nuc_dt = ws.a.deps_dt - ent;
         ws.d_eps_nuc_drho = ws.a.deps_drho - enr;
+        if !full {
+            return Ok(());
+        }
 
         if consistent {
             ws.dfdy.copy_from_slice(&ws.a.jac);

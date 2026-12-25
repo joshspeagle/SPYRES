@@ -75,7 +75,7 @@ use spyres_next_engine::state::{
 };
 use spyres_next_engine::Component;
 use spyres_next_micro::OracleEos;
-use spyres_next_net::provider::{CompiledNetwork, NetHints};
+use spyres_next_net::provider::{EpsOnly, NetHints};
 use spyres_next_num::{
     BlockTridiagonal, CostCounters, Exact, MathPolicy, Plain, Real,
 };
@@ -1278,8 +1278,10 @@ impl StarStructure {
     ) -> Result<(), SolveError> {
         fill_thermo_batch(&self.network.species, trial, &mut scratch.batch);
         timers::count(timers::Count::NetStructure, trial.n_zones() as u64);
-        spyres_next_micro::chunked::eval_chunked::<P, CompiledNetwork>(
-            self.network.network(),
+        // Only the energy outputs: the structure reads `eps_nuc` with its
+        // partials, the row and plan carry-overs also the categories.
+        spyres_next_micro::chunked::eval_chunked::<P, EpsOnly>(
+            self.network.eps_network(),
             BatchKey::new(trial.model_number, 0),
             &scratch.batch,
             &mut scratch.net,

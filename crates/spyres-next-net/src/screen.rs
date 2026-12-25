@@ -119,6 +119,37 @@ impl ZonePlasma {
     }
 }
 
+impl ZonePlasma {
+    /// Whether [`chugunov_pair`] of `pc` is sure to return finite `h0`,
+    /// `dlnt` and `dlnrho` here (#2228), so that a rate of `+0.0` with
+    /// `+0.0` partials stays `+0.0` after screening and the pair need not
+    /// be evaluated.
+    ///
+    /// Unscreened zones return the zero default. Otherwise, with `T`,
+    /// `tp0`, `g0` and `q` finite and positive, the coupling `gam0` is at
+    /// least `k12 g0 / max(T, TP2 tp)` (the effective temperature `tk` is
+    /// `T` above `TP2 tp` and at most `TP2 tp` below it), and the blended
+    /// `gam` is at least `min(gam0, GAMMA_1)`. In
+    /// `u = 1 + 0.022 zeta + beta zeta^2 + gama zeta^3` the only negative
+    /// part is `zeta^2 (0.6 - 2.2 zeta) / gam`, at most `0.006612 / gam`
+    /// for `zeta >= 0` (its maximum is at `zeta = 2/11`). A bound
+    /// `gam > 0.01` gives `u > 0.33`, so `u^(-1/3)`, `gt`, `h0` (clamped
+    /// to `H0_MAX`) and both log-derivatives are finite.
+    #[must_use]
+    pub fn pair_is_finite(&self, pc: &PairConst) -> bool {
+        if !self.screened {
+            return true;
+        }
+        let pos = |x: f64| x > 0.0 && x < f64::INFINITY;
+        if !(pos(self.t) && pos(self.tp0) && pos(self.g0) && pos(self.q)) {
+            return false;
+        }
+        let tp = pc.s12 * self.tp0;
+        let tmax = if self.t > TP2 * tp { self.t } else { TP2 * tp };
+        pos(tp) && pc.k12 * self.g0 / tmax > 0.01
+    }
+}
+
 /// `h0` and its log-derivatives for one pair in one zone.
 #[must_use]
 #[inline]

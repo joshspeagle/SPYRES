@@ -15,6 +15,61 @@ use spyres_net::rate_cache::{
 };
 use spyres_net::{NetGeneralInfo, RATTAB_THI, RATTAB_TLO, RATTAB_TSTP};
 
+/// The rate-table intervals on which a reaction's cubic is identically
+/// zero (#2228): all four coefficients are `+0.0`, and the reaction's `Ye`
+/// exponent is one `raw_rates` accepts.
+///
+/// On such an interval, for `dt` finite, every partial sum of the cubic
+/// and of its derivative starts from `+0.0` and adds `+0.0` or `-0.0`
+/// (`dt * +0.0`), which is `+0.0` in round-to-nearest. The rate is then
+/// `+0.0 * d`, its `T` partial `+0.0 * d / (T ln 10)` and its density
+/// partial `+0.0 * dd / d`, all `+0.0` when the density-and-`Ye` factor
+/// `d` is finite and positive, `dd` finite and `T` finite and positive,
+/// which `zero_skip_applies` and a finite `dt` check once per zone. Only the
+/// rate factor is then applied, as in the full formula.
+#[derive(Debug, Clone)]
+pub(crate) struct ZeroIntervals {
+    n: usize,
+    /// `zero[k * n + i]`: reaction `i` is identically zero on interval `k`.
+    zero: Vec<bool>,
+}
+
+impl ZeroIntervals {
+    /// The zero intervals of `g`'s rate tables.
+    pub(crate) fn new(g: &NetGeneralInfo) -> Self {
+        let n = g.reactions.len();
+        let nk = g.rattab_splines.iter().map(|s| s.len()).min().unwrap_or(0);
+        let mut zero = vec![false; nk * n];
+        for (i, (rxn, sp)) in
+            g.reactions.iter().zip(&g.rattab_splines).enumerate()
+        {
+            if rxn.ye_exp > 2 {
+                continue;
+            }
+            for k in 0..nk {
+                zero[k * n + i] = sp[k].iter().all(|c| c.to_bits() == 0);
+            }
+        }
+        Self { n, zero }
+    }
+
+    fn get(&self, k: usize, i: usize) -> bool {
+        self.zero.get(k * self.n + i).copied().unwrap_or(false)
+    }
+}
+
+/// Whether the zero-interval skip keeps every output bit at this zone:
+/// `Ye` in `[1e-30, 1e30]`, `rho` in `[1e-60, 1e60]` and `T` finite and
+/// positive, so that `d = Ye^a rho^b` (`a <= 2`, `b <= 4`) lies in
+/// `[1e-300, 1e300]`, `dd = b d / rho` is finite and `T ln 10` is finite
+/// and positive.
+fn zero_skip_applies(ye: f64, btemp: f64, bden: f64) -> bool {
+    (1.0e-30..=1.0e30).contains(&ye)
+        && (1.0e-60..=1.0e60).contains(&bden)
+        && btemp > 0.0
+        && btemp < f64::INFINITY
+}
+
 /// Raw rates `rate`, `d rate / dT` and `d rate / d rho` of every reaction of
 /// `g`, at `log10 T = log_t_in`, `T = btemp` (K), `rho = bden` (g cm^-3).
 ///
@@ -38,6 +93,7 @@ pub(crate) fn raw_rates(
     rate_raw: &mut [f64],
     rate_raw_dt: &mut [f64],
     rate_raw_drho: &mut [f64],
+    zeros: Option<&ZeroIntervals>,
 ) -> Result<(), String> {
     let reactions = &g.reactions;
     let splines = &g.rattab_splines;
@@ -94,7 +150,20 @@ pub(crate) fn raw_rates(
     } else {
         (0, 0.0, 0.0)
     };
+    let zeros = zeros.filter(|_| {
+        nrattab > 1 && dt.is_finite() && zero_skip_applies(ye, btemp, bden)
+    });
     for (i, rxn) in reactions.iter().enumerate() {
+        if let Some(z) = zeros {
+            if z.get(k, i) {
+                let fac = rate_factors[i];
+                rate_raw[i] = 0.0 * fac;
+                rate_raw_dt[i] =
+                    if logtemp >= cap_logt { 0.0 } else { 0.0 * fac };
+                rate_raw_drho[i] = 0.0 * fac;
+                continue;
+            }
+        }
         let mut d = match rxn.ye_exp {
             0 => 1.0,
             1 => ye,
@@ -131,4 +200,63 @@ pub(crate) fn raw_rates(
         rate_raw_drho[i] = rr * fac;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `raw_rates`, with and without the zero-interval skip, gives the
+    /// frozen `eval_raw_rates_from_tables` bit for bit on a grid of
+    /// `log T` through every table node (one ulp either side) and of
+    /// density and `Ye`, for `approx21_cr60_plus_co56.net`.
+    #[test]
+    fn raw_rates_with_zero_interval_skip_match_the_frozen_tables_bit_for_bit() {
+        let g =
+            NetGeneralInfo::from_name("approx21_cr60_plus_co56.net").unwrap();
+        let z = ZeroIntervals::new(&g);
+        let n = g.num_reactions;
+        assert!(z.zero.iter().any(|&b| b), "no zero interval to test");
+        let grid = global_logttab();
+        let mut lts = Vec::new();
+        for &x in grid.iter().filter(|&&x| (6.0..=9.9).contains(&x)) {
+            lts.extend([
+                f64::from_bits(x.to_bits() - 1),
+                x,
+                f64::from_bits(x.to_bits() + 1),
+            ]);
+        }
+        let fac = vec![1.0; n];
+        let (mut a, mut at, mut ar) =
+            (vec![0.0; n], vec![0.0; n], vec![0.0; n]);
+        let (mut b, mut bt, mut br) =
+            (vec![0.0; n], vec![0.0; n], vec![0.0; n]);
+        let mut skipped = 0usize;
+        for &lt in &lts {
+            let t = spyres_math::pow(10.0, lt);
+            for lr in [-3.0, 0.0, 1.7, 4.0, 6.5, 9.0] {
+                let rho = spyres_math::pow(10.0, lr);
+                for ye in [0.43, 0.5, 0.87] {
+                    g.eval_raw_rates_from_tables(
+                        ye, lt, t, rho, &fac, &mut a, &mut at, &mut ar,
+                    )
+                    .unwrap();
+                    for zs in [None, Some(&z)] {
+                        raw_rates(
+                            &g, ye, lt, t, rho, &fac, &mut b, &mut bt, &mut br,
+                            zs,
+                        )
+                        .unwrap();
+                        for i in 0..n {
+                            assert_eq!(a[i].to_bits(), b[i].to_bits());
+                            assert_eq!(at[i].to_bits(), bt[i].to_bits());
+                            assert_eq!(ar[i].to_bits(), br[i].to_bits());
+                        }
+                    }
+                    skipped += b.iter().filter(|v| v.to_bits() == 0).count();
+                }
+            }
+        }
+        assert!(skipped > 0);
+    }
 }

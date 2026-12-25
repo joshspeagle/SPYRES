@@ -77,6 +77,10 @@ pub struct ScreenPlan {
     semantics: Semantics,
     /// Reactions with at least one pair factor.
     pub n_screened: usize,
+    /// The reactions that read each pair (#2228).
+    pair_users: Vec<Vec<usize>>,
+    /// Pairs read only by zero rates are left unevaluated (#2228).
+    skip_zero_pairs: bool,
 }
 
 /// Buffers of the screening stage.
@@ -323,6 +327,14 @@ impl ScreenPlan {
             }
         }
         let nrattab = spyres_net::rate_cache::global_logttab().len();
+        let mut pair_users = vec![Vec::new(); pairs.len()];
+        for (i, sp) in spec.iter().enumerate() {
+            if let Spec::Pairs { p, n, .. } = *sp {
+                for &k in &p[..n] {
+                    pair_users[k].push(i);
+                }
+            }
+        }
         Ok(Self {
             nr,
             pairs,
@@ -335,6 +347,8 @@ impl ScreenPlan {
             log_tcut_lim: g.log_tcut_lim,
             semantics,
             n_screened,
+            pair_users,
+            skip_zero_pairs: true,
         })
     }
 
@@ -388,6 +402,12 @@ impl ScreenPlan {
         }
     }
 
+    /// Leaves pairs read only by zero rates unevaluated (`true`, the
+    /// default; #2228) or evaluates every pair.
+    pub fn set_skip_zero_pairs(&mut self, on: bool) {
+        self.skip_zero_pairs = on;
+    }
+
     /// Screens `raw` into `b` (frozen `screen_net` semantics), `y` molar
     /// abundances, `t` (K) and `log_t` after the rate-table floor.
     ///
@@ -410,6 +430,23 @@ impl ScreenPlan {
         if !below_lo {
             let zp = ZonePlasma::new::<P>(t, rho, abar, zbar);
             for (k, pc) in self.pairs.iter().enumerate() {
+                // A pair read only by rates that are `+0.0` with `+0.0`
+                // partials leaves them `+0.0` whatever its finite factor
+                // (`+0 * sc`, `+0 * sc + (+-0)`), so it is not evaluated
+                // where it is sure to be finite (#2228).
+                let zero = |i: &usize| {
+                    raw[*i].to_bits() == 0
+                        && raw_t[*i].to_bits() == 0
+                        && raw_r[*i].to_bits() == 0
+                };
+                if self.skip_zero_pairs
+                    && self.pair_users[k].iter().all(zero)
+                    && zp.pair_is_finite(pc)
+                {
+                    b.ps[k] = PairScreen::default();
+                    b.pexp[k] = 1.0;
+                    continue;
+                }
                 let s = chugunov_pair::<P>(&zp, pc);
                 b.ps[k] = s;
                 b.pexp[k] = P::exp(s.h0);

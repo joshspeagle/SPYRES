@@ -389,6 +389,19 @@ impl A21Program {
 
     /// One fused pass over the fluxes; with `jac` also the Jacobian and
     /// `d eps/dY`. `t` (K) selects the fake factor.
+    ///
+    /// Without `jac`, a flux whose terms are all zero is not accumulated
+    /// (#2228), and a flux whose abundance product is zero is not formed
+    /// where its rate factors are bounded. This keeps every output bit:
+    /// each accumulator starts at `+0.0` and is never `-0.0` (a
+    /// round-to-nearest sum is `-0.0` only when both operands are, and an
+    /// exact cancellation gives `+0.0`), so adding a `+0.0` or `-0.0` term
+    /// leaves it unchanged, `NaN` and infinities included. A zero product
+    /// `yp` makes the terms `yp * v`, `yp * vt`, `yp * vr` zero when `v`,
+    /// `vt`, `vr` are finite: with every factor value and partial below
+    /// `B = 1e75` in magnitude, `|v| <= B^4` and `|vt|, |vr| <= 4 B^4`
+    /// for the at most four factors of a flux, all finite, so no
+    /// `0 * inf` arises.
     pub fn eval(
         &self,
         y: &[f64],
@@ -410,6 +423,15 @@ impl A21Program {
         let (mut e0, mut et, mut er) = (0.0, 0.0, 0.0);
         let mut av = [0.0_f64; 4];
         let mut dyv = [(0usize, 0.0_f64); 16];
+        // Every factor value and partial below 1e75 in magnitude (`1 - rs`
+        // is at most `1 + |rs|`); false on a NaN.
+        let bounded = !jac && {
+            let b = |v: &f64| v.abs() < 1.0e74;
+            ff.abs() < 1.0e75
+                && r.rs.iter().all(b)
+                && r.rs_t.iter().all(b)
+                && r.rs_r.iter().all(b)
+        };
         for f in 0..self.nflux {
             let ys =
                 &self.y_idx[self.y_off[f] as usize..self.y_off[f + 1] as usize];
@@ -418,6 +440,9 @@ impl A21Program {
             let mut yp = 1.0;
             for &j in ys {
                 yp *= y[j as usize];
+            }
+            if bounded && yp == 0.0 {
+                continue;
             }
             let (mut v, mut vt, mut vr) = (1.0, 0.0, 0.0);
             for (k, &c) in fc.iter().enumerate() {
@@ -434,6 +459,9 @@ impl A21Program {
             } else {
                 (yp * vt, yp * vr)
             };
+            if !jac && phi == 0.0 && pt == 0.0 && pr == 0.0 {
+                continue;
+            }
             let nus = self.nu_off[f] as usize..self.nu_off[f + 1] as usize;
             for k in nus.clone() {
                 let i = self.nu_sp[k] as usize;

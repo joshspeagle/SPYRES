@@ -741,3 +741,490 @@ fn approx21_energy_is_the_mass_excess_change_of_the_abundance_rates() {
         }
     }
 }
+
+/// The weak rates resolved once per network (#2228) give the frozen
+/// `eval1_weak_rate` bit for bit on a grid of temperature (through both
+/// weaklib blend edges, low and high `Z`, and across table rows), density
+/// and `Ye`.
+#[test]
+fn weak_plan_matches_eval1_weak_rate_bit_for_bit() {
+    use spyres_next_net::weak_plan::WeakRate;
+    let g = NetGeneralInfo::from_name("approx21_cr60_plus_co56.net").unwrap();
+    let cat = NuclideCatalog::builtin_ref();
+    let id =
+        |n: &str| u16::try_from(cat.get_nuclide_index(n).unwrap()).unwrap();
+    let (ni, co, fe) = (id("ni56"), id("co56"), id("fe56"));
+    let blend = spyres_rates::weaklib_blend();
+    let mut t9s: Vec<f64> = (0..=120)
+        .map(|i| spyres_math::pow(10.0, -3.0 + 0.04 * f64::from(i)))
+        .collect();
+    for edge in [
+        blend.t9_weaklib_full_off,
+        blend.t9_weaklib_full_on,
+        blend.t9_weaklib_full_off_hi_z,
+        blend.t9_weaklib_full_on_hi_z,
+    ] {
+        for f in [1.0 - 1e-12, 1.0, 1.0 + 1e-12, 1.5] {
+            t9s.push(edge * f);
+        }
+    }
+    let mut n = 0;
+    for (name, pair) in
+        [("rni56ec_to_co56", [ni, co]), ("rco56ec_to_fe56", [co, fe])]
+    {
+        let w = WeakRate::resolve(name, pair).unwrap();
+        for &t9 in &t9s {
+            for lr in [-4.0, -1.0, 0.5, 2.0, 4.7, 7.3, 9.0] {
+                for ye in [0.42, 0.5, 0.5 + 1e-9, 0.56] {
+                    let (t, rho) = (t9 * 1e9, spyres_math::pow(10.0, lr));
+                    let ours = w.eval(&g, t, ye, rho);
+                    let frz = spyres_net::weak_eval::eval1_weak_rate(
+                        1,
+                        name,
+                        pair,
+                        t,
+                        ye,
+                        rho,
+                        0.0,
+                        0.0,
+                        1.0,
+                        false,
+                        g.user_weak_table(pair),
+                        g.special_weak_rates.as_deref(),
+                    );
+                    match (ours, frz) {
+                        (Ok(a), Ok(b)) => {
+                            for (x, y) in [
+                                (a.rate, b.rate),
+                                (a.d_dln_t, b.d_rate_dln_t),
+                                (a.d_dln_rho, b.d_rate_dln_rho),
+                            ] {
+                                assert_eq!(
+                                    x.to_bits(),
+                                    y.to_bits(),
+                                    "{name} t9 {t9} rho {rho} ye {ye}"
+                                );
+                            }
+                            n += 1;
+                        }
+                        (Err(_), Err(_)) => {}
+                        (a, b) => panic!(
+                            "{name} t9 {t9} rho {rho} ye {ye}: {a:?} vs {b:?}"
+                        ),
+                    }
+                }
+            }
+        }
+    }
+    assert!(n > 5000, "{n} points compared");
+}
+
+/// The shortcuts of #2228 (weak rates resolved once, zero rate-table
+/// intervals skipped, screening pairs read only by zero rates left
+/// unevaluated) change no output bit: every output of the composed
+/// network, with them and without, over a grid in `log T` through every
+/// rate-table node (one ulp either side), in density, and in composition
+/// (main-sequence mixtures with the iron-group and the free nucleons at
+/// zero or at `1e-99`, and a burnt mixture), under both policies.
+#[test]
+fn shortcuts_change_no_output_bit_over_a_grid_in_t_rho_and_x() {
+    let g = NetGeneralInfo::from_name("approx21_cr60_plus_co56.net").unwrap();
+    let cat = NuclideCatalog::builtin_ref();
+    let names: Vec<String> = g
+        .chem_id
+        .iter()
+        .map(|&c| cat.get_by_id(c).unwrap().name.clone())
+        .collect();
+    let mix = |floor: f64, m: &[(&str, f64)]| {
+        let mut x = vec![floor; names.len()];
+        for &(s, v) in m {
+            x[names.iter().position(|n| n == s).unwrap()] = v;
+        }
+        let sum: f64 = x.iter().sum();
+        x.iter().map(|v| v / sum).collect::<Vec<f64>>()
+    };
+    let ms = [
+        ("h1", 0.7),
+        ("he3", 1e-5),
+        ("he4", 0.28),
+        ("c12", 2e-4),
+        ("n14", 0.006),
+        ("o16", 0.009),
+        ("ne20", 0.002),
+        ("mg24", 8e-4),
+    ];
+    let xs = [
+        mix(0.0, &ms),
+        mix(1e-99, &ms),
+        mix(
+            1e-99,
+            &[("h1", 1e-30), ("he4", 0.98), ("c12", 0.01), ("o16", 0.01)],
+        ),
+        mix(
+            1e-6,
+            &[("o16", 0.6), ("ne20", 0.3), ("mg24", 0.05), ("si28", 0.05)],
+        ),
+    ];
+    let grid = spyres_net::rate_cache::global_logttab();
+    let mut lts = Vec::new();
+    for &x in grid.iter().filter(|&&x| (6.5..=9.5).contains(&x)) {
+        lts.extend([
+            f64::from_bits(x.to_bits() - 1),
+            x,
+            f64::from_bits(x.to_bits() + 1),
+        ]);
+    }
+    let fac = vec![1.0; g.num_reactions];
+    let mut on = A21Net::compile::<Exact>(&g).unwrap();
+    let mut off = A21Net::compile::<Exact>(&g).unwrap();
+    on.set_shortcuts(true);
+    off.set_shortcuts(false);
+    let (mut wa, mut wb) = (on.workspace(), off.workspace());
+    let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<u64>>();
+    let mut n = 0;
+    for (ix, x) in xs.iter().enumerate() {
+        let c = get_composition_info(cat, &g.chem_id, x, true).unwrap();
+        for (il, &lt) in lts.iter().enumerate() {
+            for lr in [-1.0, 1.5, 3.0, 5.5, 8.0] {
+                let (t, rho) = (spyres_math::pow(10.0, lt), spyres_math::pow(10.0, lr));
+                let fast = (il + ix) % 2 == 1;
+                let run = |net: &A21Net, ws: &mut A21Ws| {
+                    if fast {
+                        net.eval::<PolyFast>(
+                            ws, x, t, lt, rho, c.abar, c.zbar, c.ye, &fac,
+                        )
+                    } else {
+                        net.eval::<Exact>(
+                            ws, x, t, lt, rho, c.abar, c.zbar, c.ye, &fac,
+                        )
+                    }
+                    .map_err(|e| e.0)
+                };
+                let (ra, rb) = (run(&on, &mut wa), run(&off, &mut wb));
+                assert_eq!(ra, rb, "lt {lt} lr {lr} x {ix}");
+                if ra.is_err() {
+                    continue;
+                }
+                let at = format!("lt {lt} lr {lr} x {ix}");
+                for (u, v) in [
+                    (wa.eps_nuc, wb.eps_nuc),
+                    (wa.d_eps_nuc_dt, wb.d_eps_nuc_dt),
+                    (wa.d_eps_nuc_drho, wb.d_eps_nuc_drho),
+                    (wa.eps_neu, wb.eps_neu),
+                ] {
+                    assert_eq!(u.to_bits(), v.to_bits(), "{at}");
+                }
+                assert_eq!(bits(&wa.cats), bits(&wb.cats), "{at}");
+                assert_eq!(bits(&wa.dxdt), bits(&wb.dxdt), "{at}");
+                assert_eq!(bits(&wa.d_dxdt_dt), bits(&wb.d_dxdt_dt), "{at}");
+                assert_eq!(
+                    bits(&wa.d_dxdt_drho),
+                    bits(&wb.d_dxdt_drho),
+                    "{at}"
+                );
+                assert_eq!(bits(&wa.d_dxdt_dx), bits(&wb.d_dxdt_dx), "{at}");
+                assert_eq!(
+                    bits(&wa.d_eps_nuc_dx),
+                    bits(&wb.d_eps_nuc_dx),
+                    "{at}"
+                );
+                let (ma, mb) = (wa.molar(), wb.molar());
+                for (u, v) in
+                    [(ma.0, mb.0), (ma.1, mb.1), (ma.2, mb.2), (ma.3, mb.3)]
+                {
+                    assert_eq!(bits(u), bits(v), "{at}");
+                }
+                let (qa, qb) = (wa.rates(), wb.rates());
+                for (u, v) in [(qa.0, qb.0), (qa.1, qb.1), (qa.2, qb.2)] {
+                    assert_eq!(bits(u), bits(v), "{at}");
+                }
+                n += 1;
+            }
+        }
+    }
+    assert!(n > 1000, "{n} states compared");
+}
+
+/// The structure's eps-only provider (#2228) fills `eps_nuc` with its
+/// partials, `eps_neu_nuc` and `eps_cats` with the full provider's bits,
+/// and nothing else (`n_species = 0`, empty species arrays), for
+/// `approx21` and a general network, under both policies, over a grid in
+/// `log T` through every rate-table node up to `log T = 9.3` (one ulp
+/// either side; above it some `approx21` rates turn negative and the
+/// batch fails, as the full provider does), density and composition.
+fn eps_only_run<P: MathPolicy>(net_name: &str) {
+    use spyres_next_engine::micro::{BatchKey, NetOut, Provider, ThermoBatch};
+    use spyres_next_engine::state::SpeciesMajor;
+    use spyres_next_net::provider::{CompiledNetwork, EpsOnly, NetHints};
+    use spyres_next_num::CostCounters;
+    use std::sync::Arc;
+    let net = Arc::new(CompiledNetwork::from_name(net_name).unwrap());
+    let eps = EpsOnly(Arc::clone(&net));
+    let g = NetGeneralInfo::from_name(net_name).unwrap();
+    let cat = NuclideCatalog::builtin_ref();
+    let names: Vec<String> = g
+        .chem_id
+        .iter()
+        .map(|&c| cat.get_by_id(c).unwrap().name.clone())
+        .collect();
+    let ni = names.len();
+    let mix = |floor: f64, m: &[(&str, f64)]| {
+        let mut x = vec![floor; ni];
+        for &(s, v) in m {
+            if let Some(k) = names.iter().position(|n| n == s) {
+                x[k] = v;
+            }
+        }
+        let sum: f64 = x.iter().sum();
+        x.iter().map(|v| v / sum).collect::<Vec<f64>>()
+    };
+    let xs = [
+        mix(
+            0.0,
+            &[
+                ("h1", 0.7),
+                ("he3", 1e-5),
+                ("he4", 0.28),
+                ("c12", 2e-4),
+                ("n14", 0.006),
+                ("o16", 0.009),
+                ("ne20", 0.002),
+                ("mg24", 8e-4),
+            ],
+        ),
+        mix(
+            1e-99,
+            &[("h1", 0.3), ("he4", 0.68), ("n14", 0.01), ("o16", 0.01)],
+        ),
+        mix(1e-99, &[("he4", 0.98), ("c12", 0.01), ("o16", 0.01)]),
+        mix(1e-6, &[("o16", 0.6), ("ne20", 0.3), ("mg24", 0.1)]),
+    ];
+    let grid = spyres_net::rate_cache::global_logttab();
+    let mut lts = Vec::new();
+    for &x in grid.iter().filter(|&&x| (6.5..=9.3).contains(&x)) {
+        lts.extend([
+            f64::from_bits(x.to_bits() - 1),
+            x,
+            f64::from_bits(x.to_bits() + 1),
+        ]);
+    }
+    let ln10 = core::f64::consts::LN_10;
+    let mut zones = Vec::new();
+    for (ix, x) in xs.iter().enumerate() {
+        for &lt in &lts {
+            for lr in [-1.0, 1.5, 3.0, 5.5, 8.0] {
+                zones.push((ix, x, lt, lr));
+            }
+        }
+    }
+    let nz = zones.len();
+    let mut sx = SpeciesMajor::zeros(ni, nz);
+    let (mut abar, mut zbar) = (Vec::new(), Vec::new());
+    for (k, (_, x, _, _)) in zones.iter().enumerate() {
+        for i in 0..ni {
+            sx.set(i, k, x[i]);
+        }
+        let c = get_composition_info(cat, &g.chem_id, x, true).unwrap();
+        abar.push(c.abar);
+        zbar.push(c.zbar);
+    }
+    let batch = ThermoBatch {
+        first_zone: 0,
+        ln_rho: zones.iter().map(|z| z.3 * ln10).collect(),
+        ln_t: zones.iter().map(|z| z.2 * ln10).collect(),
+        abar,
+        zbar,
+        x: sx,
+    };
+    let (mut full, mut only) = (NetOut::default(), NetOut::default());
+    let (mut h1, mut h2) = (NetHints::default(), NetHints::default());
+    let mut w = CostCounters::default();
+    Provider::<P>::eval_batch(
+        &*net,
+        BatchKey::new(1, 0),
+        &batch,
+        &mut full,
+        &mut h1,
+        &mut w,
+    )
+    .unwrap();
+    // Twice: the second call is served from the zone memo.
+    for _ in 0..2 {
+        Provider::<P>::eval_batch(
+            &eps,
+            BatchKey::new(1, 0),
+            &batch,
+            &mut only,
+            &mut h2,
+            &mut w,
+        )
+        .unwrap();
+        let bits =
+            |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<u64>>();
+        assert_eq!(only.n_species, 0);
+        assert!(
+            only.dydt.is_empty()
+                && only.jac.is_empty()
+                && only.d_eps_dy.is_empty()
+        );
+        assert!(
+            only.d_dydt_d_ln_t.is_empty() && only.d_dydt_d_ln_rho.is_empty()
+        );
+        assert_eq!(
+            bits(&only.eps_nuc.val),
+            bits(&full.eps_nuc.val),
+            "{net_name}"
+        );
+        assert_eq!(
+            bits(&only.eps_nuc.d_ln_t),
+            bits(&full.eps_nuc.d_ln_t),
+            "{net_name}"
+        );
+        assert_eq!(
+            bits(&only.eps_nuc.d_ln_rho),
+            bits(&full.eps_nuc.d_ln_rho),
+            "{net_name}"
+        );
+        assert_eq!(
+            bits(&only.eps_neu_nuc),
+            bits(&full.eps_neu_nuc),
+            "{net_name}"
+        );
+        assert_eq!(bits(&only.eps_cats), bits(&full.eps_cats), "{net_name}");
+    }
+    assert!(nz > 1000, "{nz} zones");
+}
+
+#[test]
+fn eps_only_provider_matches_the_full_provider_bit_for_bit_on_approx21_exact() {
+    eps_only_run::<Exact>("approx21_cr60_plus_co56.net");
+}
+
+#[test]
+fn eps_only_provider_matches_the_full_provider_bit_for_bit_on_approx21_fast() {
+    eps_only_run::<spyres_next_num::Fast>("approx21_cr60_plus_co56.net");
+}
+
+#[test]
+fn eps_only_provider_matches_the_full_provider_bit_for_bit_on_basic_net() {
+    eps_only_run::<Exact>("basic.net");
+    eps_only_run::<spyres_next_num::Fast>("basic.net");
+}
+
+/// The flux pass without the Jacobian, which leaves out zero fluxes and
+/// fluxes with a zero abundance product (#2228), gives the abundance
+/// rates, their partials and the energy with the bits of the pass with
+/// the Jacobian (which forms every flux), under both semantics, over a
+/// grid in `log T` through every rate-table node, density and
+/// composition (with species at exactly zero, at `1e-99` and burnt).
+#[test]
+fn flux_pass_without_jacobian_skips_zero_fluxes_without_changing_a_bit() {
+    use spyres_next_net::a21::A21Rates;
+    let g = NetGeneralInfo::from_name("approx21_cr60_plus_co56.net").unwrap();
+    let cat = NuclideCatalog::builtin_ref();
+    let names: Vec<String> = g
+        .chem_id
+        .iter()
+        .map(|&c| cat.get_by_id(c).unwrap().name.clone())
+        .collect();
+    let a: Vec<f64> = g
+        .chem_id
+        .iter()
+        .map(|&c| cat.get_by_id(c).unwrap().z_plus_n as f64)
+        .collect();
+    let ns = names.len();
+    let mix = |floor: f64, m: &[(&str, f64)]| {
+        let mut x = vec![floor; ns];
+        for &(s, v) in m {
+            x[names.iter().position(|n| n == s).unwrap()] = v;
+        }
+        let sum: f64 = x.iter().sum();
+        x.iter().map(|v| v / sum).collect::<Vec<f64>>()
+    };
+    let xs = [
+        mix(
+            0.0,
+            &[
+                ("h1", 0.7),
+                ("he3", 1e-5),
+                ("he4", 0.28),
+                ("c12", 2e-4),
+                ("n14", 0.006),
+                ("o16", 0.009),
+                ("ne20", 0.002),
+                ("mg24", 8e-4),
+            ],
+        ),
+        mix(
+            1e-99,
+            &[("h1", 0.7), ("he4", 0.28), ("n14", 0.01), ("o16", 0.01)],
+        ),
+        mix(0.0, &[("he4", 0.98), ("c12", 0.01), ("o16", 0.01)]),
+        mix(1e-6, &[("o16", 0.6), ("ne20", 0.3), ("mg24", 0.1)]),
+    ];
+    let grid = spyres_net::rate_cache::global_logttab();
+    let lts: Vec<f64> = grid
+        .iter()
+        .filter(|&&x| (6.5..=9.5).contains(&x))
+        .flat_map(|&x| {
+            [
+                f64::from_bits(x.to_bits() - 1),
+                x,
+                f64::from_bits(x.to_bits() + 1),
+            ]
+        })
+        .collect();
+    let fac = vec![1.0; g.num_reactions];
+    let net = A21Net::compile::<Exact>(&g).unwrap();
+    let mut ws = net.workspace();
+    let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<u64>>();
+    let (mut n, mut zero_yp) = (0, 0usize);
+    for (ix, x) in xs.iter().enumerate() {
+        let c = get_composition_info(cat, &g.chem_id, x, true).unwrap();
+        let y: Vec<f64> = x.iter().zip(&a).map(|(x, a)| x / a).collect();
+        zero_yp += y.iter().filter(|v| **v == 0.0).count();
+        for &lt in &lts {
+            for lr in [-1.0, 1.5, 3.0, 5.5, 8.0] {
+                let (t, rho) = (spyres_math::pow(10.0, lt), spyres_math::pow(10.0, lr));
+                if net
+                    .eval::<Exact>(
+                        &mut ws, x, t, lt, rho, c.abar, c.zbar, c.ye, &fac,
+                    )
+                    .is_err()
+                {
+                    continue;
+                }
+                let (rs, rs_t, rs_r) = ws.rates();
+                let zeros = vec![0.0; rs.len()];
+                let r = A21Rates {
+                    rs,
+                    rs_t,
+                    rs_r,
+                    dy1: &zeros,
+                    dy2: &zeros,
+                };
+                for sem in [Semantics::Consistent, Semantics::Frozen] {
+                    let (mut full, mut lean) = (net.prog.out(), net.prog.out());
+                    net.prog.eval(&y, &r, t, sem, true, &mut full);
+                    net.prog.eval(&y, &r, t, sem, false, &mut lean);
+                    let at = format!("lt {lt} lr {lr} x {ix} {sem:?}");
+                    assert_eq!(bits(&full.dydt), bits(&lean.dydt), "{at}");
+                    assert_eq!(bits(&full.dfdt), bits(&lean.dfdt), "{at}");
+                    assert_eq!(bits(&full.dfdrho), bits(&lean.dfdrho), "{at}");
+                    for (u, v) in [
+                        (full.eps_total, lean.eps_total),
+                        (full.deps_dt, lean.deps_dt),
+                        (full.deps_drho, lean.deps_drho),
+                    ] {
+                        assert_eq!(u.to_bits(), v.to_bits(), "{at}");
+                    }
+                    n += 1;
+                }
+            }
+        }
+    }
+    assert!(
+        zero_yp > 0 && n > 2000,
+        "{n} cases, {zero_yp} zero abundances"
+    );
+}

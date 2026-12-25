@@ -601,6 +601,7 @@ impl<'g> CompiledNet<'g> {
             &mut ws.raw,
             &mut ws.raw_t,
             &mut ws.raw_r,
+            None,
         )
         .map_err(CompileError)?;
         if stop == 1 {

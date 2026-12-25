@@ -321,16 +321,32 @@ impl CompiledNetwork {
         abar: f64,
         zbar: f64,
     ) -> Result<(f64, f64), CompileError> {
+        self.eval_ws_mode::<P>(ws, x, ln_rho, ln_t, abar, zbar, true)
+    }
+
+    /// As `eval_ws`; with `full = false` an `approx21` network fills only
+    /// the energy outputs ([`A21Net::eval_eps`]).
+    #[allow(clippy::too_many_arguments)]
+    fn eval_ws_mode<P: MathPolicy>(
+        &self,
+        ws: &mut NetWorkspace,
+        x: &[f64],
+        ln_rho: f64,
+        ln_t: f64,
+        abar: f64,
+        zbar: f64,
+        full: bool,
+    ) -> Result<(f64, f64), CompileError> {
         match P::ARITHMETIC {
             Arithmetic::Exact => {
-                self.eval_with::<Exact>(ws, x, ln_rho, ln_t, abar, zbar)
+                self.eval_with::<Exact>(ws, x, ln_rho, ln_t, abar, zbar, full)
             }
-            Arithmetic::Fast => {
-                self.eval_with::<PolyFast>(ws, x, ln_rho, ln_t, abar, zbar)
-            }
+            Arithmetic::Fast => self
+                .eval_with::<PolyFast>(ws, x, ln_rho, ln_t, abar, zbar, full),
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn eval_with<Q: NetMath>(
         &self,
         ws: &mut NetWorkspace,
@@ -339,6 +355,7 @@ impl CompiledNetwork {
         ln_t: f64,
         abar: f64,
         zbar: f64,
+        full: bool,
     ) -> Result<(f64, f64), CompileError> {
         let comp = get_composition_info_from_props(&self.props, x, true);
         let t = Exact::exp(ln_t);
@@ -358,7 +375,19 @@ impl CompiledNetwork {
                 comp.ye,
                 &self.rate_factors,
             ),
-            (Kind::Approx21(n), NetWorkspace::Approx21(w)) => n.eval::<Q>(
+            (Kind::Approx21(n), NetWorkspace::Approx21(w)) if full => n
+                .eval::<Q>(
+                    w,
+                    x,
+                    t,
+                    ln_t / ln10,
+                    rho,
+                    abar,
+                    zbar,
+                    comp.ye,
+                    &self.rate_factors,
+                ),
+            (Kind::Approx21(n), NetWorkspace::Approx21(w)) => n.eval_eps::<Q>(
                 w,
                 x,
                 t,
@@ -435,6 +464,30 @@ impl CompiledNetwork {
                 }
             }
             _ => unreachable!("eval_ws checked the workspace kind"),
+        }
+    }
+
+    /// The energy outputs of the last evaluation of `ws`: `eps` (value,
+    /// d/d ln T, d/d ln rho), the reaction neutrino loss and the
+    /// categories, as [`CompiledNetwork::write`] forms them.
+    fn write_eps(
+        ws: &NetWorkspace,
+        (t, rho): (f64, f64),
+    ) -> ([f64; 3], f64, [f64; NUM_EPS_CATEGORIES]) {
+        match ws {
+            NetWorkspace::General(w) => {
+                let o = &w.out;
+                (
+                    [o.eps_nuc, o.d_eps_nuc_dt * t, o.d_eps_nuc_drho * rho],
+                    o.eps_neu_total,
+                    o.cats,
+                )
+            }
+            NetWorkspace::Approx21(w) => (
+                [w.eps_nuc, w.d_eps_nuc_dt * t, w.d_eps_nuc_drho * rho],
+                w.eps_neu,
+                w.cats,
+            ),
         }
     }
 
@@ -601,6 +654,103 @@ impl<P: MathPolicy> Provider<P> for CompiledNetwork {
             mz.jac.clear();
             mz.jac
                 .extend_from_slice(&out.jac[k * ni * ni..(k + 1) * ni * ni]);
+        }
+        work.record(WorkEvent::ProviderZones, n as u64);
+        Ok(())
+    }
+}
+
+/// The network as the structure reads it (#2228): a provider that fills
+/// only the energy outputs of [`NetOut`] (`eps_nuc` with its `ln T` and
+/// `ln rho` partials, `eps_neu_nuc`, `eps_cats`) and returns
+/// `n_species = 0`, so the abundance rates, their partials, the Jacobian
+/// and `d eps/dY` are empty. Each filled entry is the bit pattern
+/// [`CompiledNetwork`] gives for the same zone.
+#[derive(Debug, Clone)]
+pub struct EpsOnly(pub Arc<CompiledNetwork>);
+
+impl<P: MathPolicy> Provider<P> for EpsOnly {
+    type Input = ThermoBatch;
+    type Output = NetOut;
+    type Hints = NetHints;
+
+    fn name(&self) -> &'static str {
+        NAME
+    }
+
+    fn kind(&self) -> ProviderKind {
+        ProviderKind::Native
+    }
+
+    fn eval_batch(
+        &self,
+        _key: BatchKey,
+        input: &ThermoBatch,
+        out: &mut NetOut,
+        hints: &mut NetHints,
+        work: &mut CostCounters,
+    ) -> Result<(), MicroError> {
+        let net = &*self.0;
+        input.check(NAME)?;
+        let ni = net.ni;
+        if input.x.n_species() != ni {
+            return Err(MicroError::Shape { provider: NAME });
+        }
+        let n = input.len();
+        out.n_species = 0;
+        out.resize(n);
+        let NetHints { ws, memo, key } = hints;
+        let ws = ws.get_or_insert_with(|| net.workspace());
+        if memo.len() < n {
+            memo.resize_with(n, ZoneMemo::default);
+        }
+        let mut x = vec![0.0; ni];
+        let w = NUM_EPS_CATEGORIES;
+        for k in 0..n {
+            for (s, v) in x.iter_mut().enumerate() {
+                *v = input.x.get(s, k);
+            }
+            let (ln_rho, ln_t) = (input.ln_rho[k], input.ln_t[k]);
+            if !(ln_rho.is_finite() && ln_t.is_finite()) {
+                return Err(MicroError::OutOfDomain {
+                    provider: NAME,
+                    zone: input.first_zone + k,
+                });
+            }
+            key.clear();
+            key.push((input.first_zone + k) as u64);
+            key.extend(x.iter().map(|v| v.to_bits()));
+            key.extend([
+                ln_t.to_bits(),
+                ln_rho.to_bits(),
+                input.abar[k].to_bits(),
+                input.zbar[k].to_bits(),
+            ]);
+            let mz = &mut memo[k];
+            if mz.key != *key {
+                let t_rho = net
+                    .eval_ws_mode::<P>(
+                        ws,
+                        &x,
+                        ln_rho,
+                        ln_t,
+                        input.abar[k],
+                        input.zbar[k],
+                        false,
+                    )
+                    .map_err(|e| MicroError::Oracle {
+                        provider: NAME,
+                        message: e.0,
+                    })?;
+                (mz.eps, mz.eps_neu, mz.cats) =
+                    CompiledNetwork::write_eps(ws, t_rho);
+                mz.key.clone_from(key);
+            }
+            out.eps_nuc.val[k] = mz.eps[0];
+            out.eps_nuc.d_ln_t[k] = mz.eps[1];
+            out.eps_nuc.d_ln_rho[k] = mz.eps[2];
+            out.eps_neu_nuc[k] = mz.eps_neu;
+            out.eps_cats[k * w..(k + 1) * w].copy_from_slice(&mz.cats);
         }
         work.record(WorkEvent::ProviderZones, n as u64);
         Ok(())
