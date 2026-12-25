@@ -12,9 +12,11 @@
 //! Euler step over `dt` gives a nonlinear system whose Jacobian is block
 //! tridiagonal: `I (1 + lo_k + up_k) - dt J_k` on the diagonal (`J_k` the
 //! network Jacobian) and `-lo_k I`, `-up_k I` off it, with `lo_k = a_k dt /
-//! dm_k` and `up_k = a_{k+1} dt / dm_k`. It is solved by Newton's method
-//! with a block Thomas elimination (8 x 8 blocks) and a positivity line
-//! search.
+//! dm_k` and `up_k = a_{k+1} dt / dm_k`. It is solved by Newton's method;
+//! each correction comes from [`crate::block_solve`] (LU factors in the form
+//! without cancellation of the mixing terms) and is damped as in MESA's
+//! `Bdomain`. The iteration stops on the size of the correction, which is
+//! not a bound on the error left (see [`Composer::stop`]).
 //!
 //! Why coupled: inside a convective core the mixing time (hours) is far
 //! shorter than the step, so the core burns as one well-mixed body. Burning
@@ -46,7 +48,7 @@ use spyres_next_net::provider::NetWorkspace as Workspace;
 use spyres_next_net::provider::{CompiledNetwork, ZoneNet};
 use spyres_next_num::{CostCounters, MathPolicy, WorkEvent};
 
-use crate::dense::{lu_factor_n, lu_solve_n};
+use crate::block_solve::{self, BlockFailure, BlockSystem, Kernel};
 use crate::physics::abar_zbar;
 use crate::snap::{Reader, Writer};
 use crate::species::{A, H1, HE4, N_SPECIES};
@@ -76,6 +78,7 @@ type StartState = (f64, Vec<f64>, Vec<f64>);
 
 /// Network state reused across steps.
 #[derive(Debug)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct Composer {
     net: Arc<CompiledNetwork>,
     /// One network workspace per zone chunk ([`CHUNK`]).
@@ -90,7 +93,10 @@ pub struct Composer {
     /// `h1` and `he4` changes) instead of the change over the step.
     pub lte: bool,
     /// Largest mass-fraction correction at which the Newton iteration
-    /// stops (default `1e-13`; lab setting, `#2225`).
+    /// stops (default `1e-13`; lab setting, `#2225`). The correction is
+    /// not the error left: the Newton step here converges linearly near
+    /// the stop in burning zones, and the lab audit found up to `5e-7` left
+    /// in a mass fraction after a stop at `1e-5` (`#2228`).
     pub stop: f64,
     /// The last solve's `(age, dt, change of (h1, he4) per cell)` and the
     /// previous accepted step's `(change, dt)`.
@@ -110,9 +116,22 @@ pub struct Composer {
     /// a start state recorded on an earlier mesh is then interpolated onto
     /// the current one for the prediction. `None` keeps a fixed mesh.
     pub mesh_generation: Option<Arc<AtomicU64>>,
-    /// The block-Thomas form without cancellation of the mixing terms
-    /// (`#2222`); `false` keeps the plain form.
-    pub stable_thomas: bool,
+    /// How [`crate::block_solve`] solves the composition system, always
+    /// in the form without cancellation of the mixing terms (`#2222`)
+    /// with the LU kernel (`#2228`); quiet zones are off unless
+    /// [`block_solve::Settings::quiet`] is set (lab: with 8 species they
+    /// gain nothing).
+    pub block: block_solve::Settings,
+    /// With quiet zones, the stop test also asks the error a quiet zone
+    /// leaves after a correction `c`, about `rho/(1 - rho) c` (see
+    /// [`quiet_error`]), to be within `stop^2`; `false` keeps the
+    /// correction test alone (lab; no effect without quiet zones).
+    pub quiet_rule: bool,
+    /// Lab audit (`#2228`): at each stop, iterate on to a correction of
+    /// [`AUDIT_STOP`], record the real error of the stopped iterate
+    /// against the stopping correction, and go on from the stopped
+    /// iterate, so the run is the same as without the audit.
+    pub audit: bool,
     /// Counts of the lab safeguards and of the mass moved by MESA's
     /// clean-up of the solved mass fractions (`#2222`, `#2228`).
     pub safeguards: crate::safeguards::Safeguards,
@@ -176,7 +195,9 @@ impl Clone for Composer {
         c.corrector = self.corrector;
         c.split_error = Arc::clone(&self.split_error);
         c.mesh_generation.clone_from(&self.mesh_generation);
-        c.stable_thomas = self.stable_thomas;
+        c.block = self.block.clone();
+        c.quiet_rule = self.quiet_rule;
+        c.audit = self.audit;
         c.safeguards = self.safeguards.clone();
         c.xa_limits = self.xa_limits;
         c
@@ -198,148 +219,105 @@ fn err(message: String) -> EngineError {
     }
 }
 
-/// Block Thomas on the composition system: `D'_k = D_k - lo_k up_{k-1}
-/// D'^{-1}_{k-1}`, `r'_k = r_k + lo_k D'^{-1}_{k-1} r'_{k-1}`, with the
-/// diagonal blocks `D_k` in `blk` (overwritten by `D'_k`) and `D'^{-1}_k`
-/// stored in `dinv`; back substitution `d_k = D'^{-1}_k (r'_k + up_k
-/// d_{k+1})`.
-fn thomas_plain(
-    lo: &[f64],
-    up: &[f64],
-    blk: &mut [[f64; N * N]],
-    dinv: &mut [[f64; N * N]],
-    r: &mut [[f64; N]],
-    piv: &mut [usize; N],
-) -> Result<Vec<[f64; N]>, EngineError> {
-    let nz = blk.len();
-    for k in 0..nz {
-        if k > 0 {
-            let c = lo[k] * up[k - 1];
-            let p = &dinv[k - 1];
-            for q in 0..N * N {
-                blk[k][q] -= c * p[q];
-            }
-            let mut add = [0.0; N];
-            for j in 0..N {
-                for i in 0..N {
-                    add[i] += p[j * N + i] * r[k - 1][j];
-                }
-            }
-            for i in 0..N {
-                r[k][i] += lo[k] * add[i];
-            }
-        }
-        dinv[k] = invert(&blk[k], piv, k)?;
-    }
-    let mut d = vec![[0.0; N]; nz];
-    for k in (0..nz).rev() {
-        let mut rhs = r[k];
-        if k + 1 < nz {
-            for i in 0..N {
-                rhs[i] += up[k] * d[k + 1][i];
-            }
-        }
-        for j in 0..N {
-            for i in 0..N {
-                d[k][i] += dinv[k][j * N + i] * rhs[j];
-            }
-        }
-    }
-    Ok(d)
-}
+/// The audit's stopped iterate, its burn rates, the stopping correction
+/// and the iterations added so far.
+type AuditStart = (Vec<[f64; N]>, Vec<[f64; N]>, f64, u32);
 
-/// Block Thomas without cancellation (`#2222`). With the diagonal block
-/// `D_k = B_k + (lo_k + up_k) I`, `B_k = I - dt J_k` (in `blk`), the
-/// eliminated block is kept as `S_k = D'_k - up_k I`:
-/// `S_k = B_k + lo_k (S_{k-1} + up_{k-1} I)^{-1} S_{k-1}`, which equals
-/// `D_k - up_k I - lo_k up_{k-1} D'^{-1}_{k-1}` but never subtracts the
-/// mixing terms from each other, so the reaction part survives when `lo`
-/// and `up` are large (small cells in a convective zone); `r'_k = r_k +
-/// lo_k D'^{-1}_{k-1} r'_{k-1}`. Back substitution as `d_k = d_{k+1} +
-/// D'^{-1}_k (r'_k - S_k d_{k+1})`, the same value as `D'^{-1}_k (r'_k +
-/// up_k d_{k+1})`.
-fn thomas_stable(
+/// Correction at which the audit takes an iterate as converged.
+pub const AUDIT_STOP: f64 = 1e-12;
+
+/// Most iterations the audit adds to one solve.
+const AUDIT_ITERATIONS: u32 = 60;
+
+/// The error a correction `step` leaves in quiet zones (`#2228`).
+///
+/// A quiet zone `k` was solved with `I` in place of its reaction block
+/// `B_k`; with `rho_k` the largest row sum of `|B_k - I|`, the error left
+/// after a correction `c` is about `rho_k / (1 - rho_k) c` beside the
+/// Newton part `c^2`. Zones couple through mixing, so within a mixed
+/// region (a run of zones joined by nonzero `lo`, `up`) the largest
+/// `rho / (1 - rho)` of its quiet zones multiplies the largest correction
+/// of the region. Zones with `rho_k > delta` were solved in full and add
+/// nothing. Returns the largest value over the regions (mass fraction).
+fn quiet_error(
+    blk: &[[f64; N * N]],
     lo: &[f64],
     up: &[f64],
-    blk: &mut [[f64; N * N]],
-    dinv: &mut [[f64; N * N]],
-    r: &mut [[f64; N]],
-    piv: &mut [usize; N],
-) -> Result<Vec<[f64; N]>, EngineError> {
+    step: &[[f64; N]],
+    delta: f64,
+) -> f64 {
     let nz = blk.len();
+    let (mut worst, mut q, mut c) = (0.0_f64, 0.0_f64, 0.0_f64);
     for k in 0..nz {
-        if k > 0 {
-            let (prev, cur) = blk.split_at_mut(k);
-            let (p, sp) = (&dinv[k - 1], &prev[k - 1]);
-            for j in 0..N {
-                for i in 0..N {
-                    let mut v = 0.0;
-                    for l in 0..N {
-                        v += p[l * N + i] * sp[j * N + l];
-                    }
-                    cur[0][j * N + i] += lo[k] * v;
-                }
-            }
-            let mut add = [0.0; N];
-            for j in 0..N {
-                for i in 0..N {
-                    add[i] += p[j * N + i] * r[k - 1][j];
-                }
-            }
-            for i in 0..N {
-                r[k][i] += lo[k] * add[i];
-            }
+        if k > 0 && lo[k] == 0.0 && up[k - 1] == 0.0 {
+            worst = worst.max(q * c);
+            (q, c) = (0.0, 0.0);
         }
-        let mut lu = blk[k];
+        let mut rho: f64 = 0.0;
         for i in 0..N {
-            lu[i * N + i] += up[k];
-        }
-        dinv[k] = invert(&lu, piv, k)?;
-    }
-    let mut d = vec![[0.0; N]; nz];
-    for k in (0..nz).rev() {
-        let next = if k + 1 < nz { d[k + 1] } else { [0.0; N] };
-        let mut rhs = r[k];
-        for j in 0..N {
-            for i in 0..N {
-                rhs[i] -= blk[k][j * N + i] * next[j];
+            let mut row = 0.0;
+            for j in 0..N {
+                let id = if i == j { 1.0 } else { 0.0 };
+                row += (blk[k][j * N + i] - id).abs();
             }
+            rho = rho.max(row);
         }
-        let mut dk = next;
-        for j in 0..N {
-            for i in 0..N {
-                dk[i] += dinv[k][j * N + i] * rhs[j];
-            }
+        if rho <= delta {
+            q = q.max(rho / (1.0 - rho));
         }
-        d[k] = dk;
+        for i in 0..N {
+            c = c.max((A[i] * step[k][i]).abs());
+        }
     }
-    Ok(d)
-}
-
-/// The inverse of the block `m` (zone `k`, for the error message).
-fn invert(
-    m: &[f64; N * N],
-    piv: &mut [usize; N],
-    k: usize,
-) -> Result<[f64; N * N], EngineError> {
-    let mut lu = *m;
-    lu_factor_n::<N, { N * N }>(&mut lu, piv).map_err(|()| {
-        recoverable(
-            SolveError::Linear(LinearError::Singular { zone: k }),
-            format!("singular block at zone {k}"),
-        )
-    })?;
-    let mut inv = [0.0; N * N];
-    for j in 0..N {
-        let mut e = [0.0; N];
-        e[j] = 1.0;
-        lu_solve_n::<N, { N * N }>(&lu, piv, &mut e);
-        inv[j * N..(j + 1) * N].copy_from_slice(&e);
-    }
-    Ok(inv)
+    worst.max(q * c)
 }
 
 impl Composer {
+    /// The Newton correction from the reaction blocks `B_k` in `blk`, the
+    /// couplings and the residual, by [`crate::block_solve`] with
+    /// [`Composer::block`]. No flux crosses the surface or the centre, so
+    /// `lo_0` and `up_{nz-1}` are zero (as the LU kernel requires).
+    fn block_solve(
+        &self,
+        lo: &[f64],
+        up: &[f64],
+        blk: &[[f64; N * N]],
+        r: &[[f64; N]],
+    ) -> Result<Vec<[f64; N]>, EngineError> {
+        let nz = blk.len();
+        let (mut lo, mut up) = (lo.to_vec(), up.to_vec());
+        lo[0] = 0.0;
+        up[nz - 1] = 0.0;
+        let sys = Arc::new(BlockSystem {
+            n: N,
+            b: blk.iter().flatten().copied().collect(),
+            lo,
+            up,
+            r: r.iter().flatten().copied().collect(),
+        });
+        let sol = block_solve::solve_with(
+            &sys,
+            &self.block,
+            Some(spyres_next_micro::pool::global()),
+        )
+        .map_err(|f| {
+            let (what, k) = match f {
+                BlockFailure::Singular(k) => ("singular block", k),
+                BlockFailure::NonFinite(k) => ("non-finite block solve", k),
+            };
+            recoverable(
+                SolveError::Linear(LinearError::Singular { zone: k }),
+                format!("{what} at zone {k}"),
+            )
+        })?;
+        if sol.quiet_zones > 0 {
+            self.safeguards
+                .record(|t| t.quiet_zones += sol.quiet_zones as u64);
+        }
+        let (zones, _) = sol.d.as_chunks::<N>();
+        Ok(zones.to_vec())
+    }
+
     /// A composer over `net`.
     #[must_use]
     pub fn new(net: Arc<CompiledNetwork>, x_floor: f64) -> Self {
@@ -355,7 +333,9 @@ impl Composer {
             passes: Mutex::new(None),
             split_error: Arc::new(Mutex::new(0.0)),
             mesh_generation: None,
-            stable_thomas: false,
+            block: block_solve::Settings::new(Kernel::Lu),
+            quiet_rule: true,
+            audit: false,
             safeguards: crate::safeguards::Safeguards::default(),
             xa_limits: XaLimits::default(),
             start_meshes: Mutex::new([None, None]),
@@ -708,11 +688,9 @@ impl Composer {
         let y0a = Arc::new(y0.clone());
         let (ln_rho_a, ln_t_a) =
             (Arc::new(ln_rho.clone()), Arc::new(ln_t.clone()));
-        let mut dinv = vec![[0.0; N * N]; nz];
         let mut sblk = vec![[0.0; N * N]; nz];
         let mut r = vec![[0.0; N]; nz];
         let mut f_burn = vec![[0.0; N]; nz];
-        let mut piv = [0usize; N];
         // Network outputs of the previous iteration, per zone: a zone whose
         // abundances are bitwise unchanged has bitwise the same network
         // inputs (T and rho are fixed in this solve), so its rates and
@@ -723,7 +701,15 @@ impl Composer {
         let log_tc = ln_t[nz - 1] / std::f64::consts::LN_10;
         let min_limit = self.xa_limits.min_xa_hard_limit_at(log_tc);
         let sum_limit = self.xa_limits.sum_xa_hard_limit_at(log_tc);
-        for it in 1..=40 {
+        let mut audit: Option<AuditStart> = None;
+        let mut it: u32 = 0;
+        // The last two corrections (lab audit log only).
+        let (mut c_last, mut c_stop) = (f64::NAN, (f64::NAN, f64::NAN));
+        loop {
+            it += 1;
+            if it > 40 && audit.is_none() {
+                break;
+            }
             // The physics of this iterate sees the mass fractions cleaned
             // as in MESA's `check1_chem`; the Newton unknown keeps the raw
             // ones (`#2228`).
@@ -749,7 +735,6 @@ impl Composer {
                     (Arc::clone(&y0a), Arc::clone(&lo), Arc::clone(&up));
                 let (lr, lt) = (Arc::clone(&ln_rho_a), Arc::clone(&ln_t_a));
                 let (net, wss2) = (Arc::clone(&self.net), Arc::clone(&wss));
-                let stable = self.stable_thomas;
                 let chunks = spyres_next_micro::pool::map_chunks(
                     spyres_next_micro::pool::global(),
                     n_chunks,
@@ -818,17 +803,15 @@ impl Composer {
                                     - mix_lo
                                     - mix_up);
                             }
-                            // Diagonal block, column-major m[j*N + i] = d r_i / d Y_j;
-                            // with `stable`, the reaction block B_k = I - dt J_k
-                            // alone (mixing added in the elimination, `#2222`).
-                            let diag =
-                                if stable { 1.0 } else { 1.0 + lo[k] + up[k] };
+                            // The reaction block B_k = I - dt J_k, column-major
+                            // m[j*N + i]; the mixing enters in the elimination
+                            // ([`crate::block_solve`], `#2222`).
                             let mut m = [0.0; N * N];
                             for j in 0..N {
                                 for i in 0..N {
                                     m[j * N + i] = -dt * jac[j * N + i];
                                 }
-                                m[j * N + j] += diag;
+                                m[j * N + j] += 1.0;
                             }
                             fb.push(fk);
                             rr.push(rk);
@@ -864,11 +847,7 @@ impl Composer {
             let lin_timer = spyres_next_micro::timers::guard(
                 spyres_next_micro::timers::Slot::ComposeLinear,
             );
-            let d = if self.stable_thomas {
-                thomas_stable(&lo, &up, &mut sblk, &mut dinv, &mut r, &mut piv)?
-            } else {
-                thomas_plain(&lo, &up, &mut sblk, &mut dinv, &mut r, &mut piv)?
-            };
+            let d = self.block_solve(&lo, &up, &sblk, &r)?;
             work.record(WorkEvent::Factorization, 1);
             drop(lin_timer);
             // MESA's damping for negative mass fractions
@@ -891,9 +870,11 @@ impl Composer {
                 ));
             }
             let mut change: f64 = 0.0;
+            let mut step = vec![[0.0; N]; nz];
             for k in 0..nz {
                 for i in 0..N {
                     let s = lambda * d[k][i];
+                    step[k][i] = s;
                     y[k][i] += s;
                     change = change.max((A[i] * s).abs());
                 }
@@ -907,8 +888,70 @@ impl Composer {
                     "non-finite Newton correction".into(),
                 ));
             }
+            let c_prev = std::mem::replace(&mut c_last, change);
+            let quiet_err = match self.block.quiet {
+                Some(delta) => quiet_error(&sblk, &lo, &up, &step, delta),
+                _ => 0.0,
+            };
             #[allow(clippy::float_cmp)]
-            if change <= self.stop && lambda == 1.0 {
+            let mut stopped = change <= self.stop
+                && lambda == 1.0
+                && (!self.quiet_rule || quiet_err <= self.stop * self.stop);
+            if let Some(a) = audit.as_mut() {
+                if change > AUDIT_STOP && a.3 < AUDIT_ITERATIONS {
+                    a.3 += 1;
+                    continue;
+                }
+            }
+            if let Some((ys, fs, c_at_stop, added)) = audit.take() {
+                let mut real: f64 = 0.0;
+                let mut at = (0, 0);
+                for k in 0..nz {
+                    for i in 0..N {
+                        let e = (A[i] * (y[k][i] - ys[k][i])).abs();
+                        if e > real {
+                            real = e;
+                            at = (k, i);
+                        }
+                    }
+                }
+                if std::env::var("STAR_COMPOSE_AUDIT_LOG").is_ok() {
+                    eprintln!(
+                        "audit: dt {dt:.4e} it_stop {} added {added} c_at_stop {c_at_stop:.3e} real {real:.3e} c_prev {:.3e} c_stop {:.3e} rate_est {:.3e} at zone {} species {} lo {:.3e} up {:.3e}",
+                        it - added - 1,
+                        c_stop.0,
+                        c_stop.1,
+                        {
+                            let th = c_stop.1 / c_stop.0;
+                            if th < 1.0 { c_stop.1 * th / (1.0 - th) } else { f64::INFINITY }
+                        },
+                        at.0,
+                        at.1,
+                        lo[at.0],
+                        up[at.0]
+                    );
+                }
+                y = ys;
+                f_burn = fs;
+                stopped = true;
+                self.safeguards.record(|t| {
+                    t.audit_solves += 1;
+                    t.audit_unconverged += u64::from(added >= AUDIT_ITERATIONS);
+                    t.audit_max_real = t.audit_max_real.max(real);
+                    t.audit_max_correction =
+                        t.audit_max_correction.max(c_at_stop);
+                    if c_at_stop > 0.0 {
+                        t.audit_max_ratio =
+                            t.audit_max_ratio.max(real / c_at_stop);
+                    }
+                    t.audit_over_stop += u64::from(real > self.stop);
+                });
+            } else if stopped && self.audit {
+                c_stop = (c_prev, c_last);
+                audit = Some((y.clone(), f_burn.clone(), change, 0));
+                continue;
+            }
+            if stopped {
                 let centre = nz - 1;
                 let mut burn: f64 = 0.0;
                 let mut at = (0, H1);

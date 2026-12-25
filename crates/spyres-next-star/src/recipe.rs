@@ -7,6 +7,7 @@
 //! components. It is an `exact`-arithmetic recipe only, because oracles
 //! implement `Provider<Exact>` alone (decision Q3).
 
+use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
 
 use crate::remesh::StarMesh;
@@ -155,11 +156,14 @@ pub struct StarConfig {
     pub sig_term_limit: f64,
     /// Lab diagnostic (`#2222`): the mixing operator's last face table.
     pub face_log: Option<crate::mixing::FaceLog>,
-    /// The composition solve's block Thomas without cancellation of the
-    /// mixing terms ([`crate::compose::Composer::stable_thomas`], `#2222`);
-    /// always on with `remesh`, whose small cells in convective zones need
-    /// it. Off keeps the plain form and its bits.
-    pub stable_thomas: bool,
+    /// How the composition block system is solved: LU in the form without
+    /// cancellation, quiet zones off by default
+    /// ([`crate::compose::Composer::block`], `#2228`).
+    pub compose_block: crate::block_solve::Settings,
+    /// [`crate::compose::Composer::quiet_rule`] (default on).
+    pub compose_quiet_rule: bool,
+    /// [`crate::compose::Composer::audit`] (lab, default off).
+    pub compose_audit: bool,
     /// Counts of the lab safeguards, shared by every component built from
     /// this configuration ([`crate::safeguards`]).
     pub safeguards: crate::safeguards::Safeguards,
@@ -199,8 +203,9 @@ pub struct StarConfig {
     /// ([`StarConfig::composition_sensitivity`]).
     pub cache_composition_sensitivity: f64,
     /// Largest mass-fraction correction at which the composition solve
-    /// stops ([`crate::compose::Composer::stop`], default `1e-5`; the error
-    /// left after a correction `c` is about `c^2`, `#2225`).
+    /// stops ([`crate::compose::Composer::stop`], default `1e-5`, `#2225`).
+    /// It bounds the correction, not the error left: the lab audit found up
+    /// to `5e-7` left in a mass fraction at this default (`#2228`).
     pub compose_stop: f64,
     /// Lab: evaluate the energy balance of every accepted step from fresh
     /// microphysics of both states ([`crate::run::Micro::energy_balance`],
@@ -314,7 +319,11 @@ impl StarConfig {
             keep_first_pass_d: false,
             sig_term_limit: crate::mixing::SIG_TERM_LIMIT,
             face_log: None,
-            stable_thomas: false,
+            compose_block: crate::block_solve::Settings::new(
+                crate::block_solve::Kernel::Lu,
+            ),
+            compose_quiet_rule: true,
+            compose_audit: false,
             safeguards: crate::safeguards::Safeguards::default(),
             record_budget: false,
             split_target: 1e-3,
@@ -468,6 +477,25 @@ impl StarConfig {
         .with_lnuc_div_l(lnuc_div_l)
     }
 
+    /// The coupled burning and mixing solve, set up from this
+    /// configuration; `generation` is the remesher's count of remeshes.
+    fn composer(
+        &self,
+        net: &Arc<CompiledNetwork>,
+        generation: &Arc<AtomicU64>,
+    ) -> Composer {
+        let mut composer = Composer::new(Arc::clone(net), self.x_floor);
+        composer.safeguards = self.safeguards.clone();
+        composer.lte = self.burn_lte;
+        composer.stop = self.compose_stop;
+        composer.corrector = self.corrector && self.coupled_composition;
+        composer.mesh_generation = self.remesh.then(|| Arc::clone(generation));
+        composer.block = self.compose_block.clone();
+        composer.quiet_rule = self.compose_quiet_rule;
+        composer.audit = self.compose_audit;
+        composer
+    }
+
     /// The components of the recipe.
     #[must_use]
     pub fn components(
@@ -500,14 +528,7 @@ impl StarConfig {
         mesh.controls.split_parent_state = self.mesh_split_parent;
         mesh.safeguards = self.safeguards.clone();
         mesh.mesa_floor = !self.mesh_mesa_merge_only;
-        let mut composer = Composer::new(Arc::clone(&net), self.x_floor);
-        composer.safeguards = self.safeguards.clone();
-        composer.lte = self.burn_lte;
-        composer.stop = self.compose_stop;
-        composer.corrector = self.corrector && self.coupled_composition;
-        composer.mesh_generation =
-            self.remesh.then(|| Arc::clone(&mesh.generation));
-        composer.stable_thomas = self.stable_thomas || self.remesh;
+        let composer = self.composer(&net, &mesh.generation);
         let lnuc_div_l = crate::mesa_limits::lnuc_slot(self.mesa_limits);
         let split_cell = composer
             .corrector

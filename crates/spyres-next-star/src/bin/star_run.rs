@@ -254,6 +254,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .into())
         }
     }
+    // `STAR_COMPOSE_QUIET=<delta>` (lab, `#2228`): quiet zones in the
+    // composition block solve (off by default);
+    cfg.compose_block.quiet = num("STAR_COMPOSE_QUIET");
+    // `STAR_COMPOSE_QUIET_RULE=0`: with quiet zones, the correction test alone;
+    // `STAR_COMPOSE_AUDIT=1`: audit every composition stop (lab).
+    cfg.compose_quiet_rule =
+        std::env::var("STAR_COMPOSE_QUIET_RULE").map_or(true, |v| v != "0");
+    cfg.compose_audit =
+        std::env::var("STAR_COMPOSE_AUDIT").is_ok_and(|v| v == "1");
     // `STAR_FAULT_REMAP_T=<d>` (lab): plant a fault, `ln T` of the first
     // merged cell of each remap off by `d` after the energy solve.
     if let Some(d) = num("STAR_FAULT_REMAP_T") {
@@ -796,6 +805,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         sg.energy_bracket_max_rel,
         sg.energy_bracket_max_jump,
     );
+    let _ = writeln!(
+        txt,
+        "composition block solve: LU, quiet threshold {:?}; quiet zones summed over iterations {}",
+        cfg.compose_block.quiet, sg.quiet_zones
+    );
+    if cfg.compose_audit {
+        let _ = writeln!(
+            txt,
+            "composition stop audit (quiet rule {}): {} solves ({} not converged to {:e}); real error of the stopped iterate at most {:.3e}, stopping correction at most {:.3e}, largest real error / stopping correction {:.3e}; {} solves with a real error above the stop {:.1e}",
+            if cfg.compose_quiet_rule { "on" } else { "off" },
+            sg.audit_solves,
+            sg.audit_unconverged,
+            spyres_next_star::compose::AUDIT_STOP,
+            sg.audit_max_real,
+            sg.audit_max_correction,
+            sg.audit_max_ratio,
+            sg.audit_over_stop,
+            cfg.compose_stop
+        );
+    }
     let _ = writeln!(
         txt,
         "mass-fraction clean-up (MESA check1_chem, #2228) over {} composition solves, per species: moved mass (g, signed), absolute moved mass (g), largest absolute moved mass in one solve / star mass:",

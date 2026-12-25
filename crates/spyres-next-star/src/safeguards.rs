@@ -38,6 +38,23 @@ pub struct SafeguardTally {
     /// Per species, the largest absolute mass moved in one solve, over the
     /// star's mass.
     pub xa_clean_max_rel: [f64; N_SPECIES],
+    /// Zones the composition block solve treated as quiet (identity in
+    /// place of the reaction block, [`crate::block_solve`]), summed over
+    /// Newton iterations.
+    pub quiet_zones: u64,
+    /// Lab audit of the composition stop ([`crate::compose::Composer::audit`]):
+    /// solves audited.
+    pub audit_solves: u64,
+    /// Audited solves that did not reach the audit's stop.
+    pub audit_unconverged: u64,
+    /// Largest real error of a stopped iterate (mass fraction).
+    pub audit_max_real: f64,
+    /// Largest stopping correction `c` (mass fraction).
+    pub audit_max_correction: f64,
+    /// Largest ratio of the real error to the stopping correction.
+    pub audit_max_ratio: f64,
+    /// Audited solves whose real error exceeds the stop itself.
+    pub audit_over_stop: u64,
 }
 
 /// A shared tally; clones count into the same totals.

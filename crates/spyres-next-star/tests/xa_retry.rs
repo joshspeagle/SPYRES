@@ -5,11 +5,15 @@
 //! afresh at the start state (`#2225`).
 //!
 //! The toy's ZAMS model takes one `5e5` yr step under MESA's default
-//! limits; its second step of `1e6` yr then runs with a sum limit of
-//! `2e-12` on the mass fractions of each Newton iterate (MESA's default is
-//! `5e-4`), which rejects two tries, while `1e-11` rejects none. The limit
-//! only rejects; it changes no accepted value. The test fails at the commit
-//! before the retry fix of `#2225`.
+//! limits; its second step of `1e7` yr has a Newton iterate whose clipped
+//! mass fractions sum to a value off 1 by more than `0.1` in some cell,
+//! far past MESA's default `sum_xa_hard_limit` of `5e-4` (any limit up to
+//! `0.1` rejects it), so the try is rejected and the halved step of `5e6`
+//! yr is accepted. Without the
+//! sum limit the same step is accepted whole: the limit only rejects, and
+//! it changes no accepted value. The test fails when the retry flag is
+//! taken from the controller's count of tries again, as before the retry
+//! fix of `#2225`.
 
 use std::sync::Arc;
 
@@ -25,6 +29,9 @@ use spyres_next_toy::model::zams_model;
 use spyres_next_toy::recipe::ToyConfig;
 
 type StarEngine = Engine<Exact, StarRecipe, NoExtras>;
+
+/// MESA's default `sum_xa_hard_limit`.
+const SUM_LIMIT: f64 = 5e-4;
 
 fn engine(sum_limit: f64, dt_yr: f64) -> StarEngine {
     let cfg = StarConfig::new("basic.net", 0.02, 1.89);
@@ -90,7 +97,7 @@ fn accepted_dt(e: &mut StarEngine) -> f64 {
 /// snapshot whose next step is `dt_yr`, restored into an engine with the
 /// sum limit `sum_limit`.
 fn second_step(sum_limit: f64, dt_yr: f64, drop_past: bool) -> StarEngine {
-    let mut first = engine(5e-4, 5e5);
+    let mut first = engine(SUM_LIMIT, 5e5);
     let _ = accepted_dt(&mut first);
     let mut snap = first.snapshot();
     snap.state.dt = dt_yr * YEAR;
@@ -105,15 +112,15 @@ fn second_step(sum_limit: f64, dt_yr: f64, drop_past: bool) -> StarEngine {
 #[test]
 fn a_composition_rejection_cuts_the_step_and_the_retry_restarts_from_fresh_microphysics(
 ) {
-    // A second step of 1e6 yr is rejected twice and accepted at 2.5e5 yr.
-    let mut rejected = second_step(2e-12, 1e6, false);
+    // A second step of 1e7 yr is rejected once and accepted at 5e6 yr.
+    let mut rejected = second_step(SUM_LIMIT, 1e7, false);
     let dt = accepted_dt(&mut rejected);
-    assert_eq!(rejected.retries().solve, 2, "{:?}", rejected.retries());
-    assert_eq!(dt, 2.5e5 * YEAR);
-    // The limit of 1e-11 rejects nothing: the two were composition
-    // rejections.
-    let mut loose = second_step(1e-11, 1e6, false);
-    assert_eq!(accepted_dt(&mut loose), 1e6 * YEAR);
+    assert_eq!(rejected.retries().solve, 1, "{:?}", rejected.retries());
+    assert_eq!(dt, 5e6 * YEAR);
+    // Without the sum limit nothing is rejected: it was a composition
+    // rejection.
+    let mut loose = second_step(f64::INFINITY, 1e7, false);
+    assert_eq!(accepted_dt(&mut loose), 1e7 * YEAR);
     assert_eq!(loose.retries().solve, 0);
     // The retry re-evaluates the microphysics at the start state (the
     // abandoned try left derived data of its own state), so it differs from
@@ -122,7 +129,7 @@ fn a_composition_rejection_cuts_the_step_and_the_retry_restarts_from_fresh_micro
     // from. Before `#2225` a retry after a failed solve kept them and
     // matched that first try bit for bit.
     let first = |drop_past| {
-        let mut e = second_step(2e-12, 2.5e5, drop_past);
+        let mut e = second_step(SUM_LIMIT, 5e6, drop_past);
         assert_eq!(accepted_dt(&mut e), dt);
         assert_eq!(e.retries().solve, 0);
         bits(e.state())
