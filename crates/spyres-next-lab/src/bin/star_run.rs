@@ -876,6 +876,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for (k, v) in &env.vars {
         let _ = writeln!(preamble, "  {k}={v}");
     }
+    // `STAR_PRELOAD=1` (lab): the full HELM table (454 MB) is read here, so
+    // its one-off load stays out of the steps' wall times. Off by default:
+    // a run that never needs the table should not pay for it.
+    if env.flag("STAR_PRELOAD", false)? {
+        let t0 = std::time::Instant::now();
+        spyres_next_eos::FastEos::ht()?;
+        let _ = writeln!(
+            preamble,
+            "HELM table preloaded before the first step in {:.3} s \
+             (not in the wall time below)",
+            t0.elapsed().as_secs_f64()
+        );
+    }
     let mut nuc_sums = (0.0_f64, 0.0_f64);
     let res = evolve::<Exact>(
         &cfg,
@@ -1440,6 +1453,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_PREDICTIVE", Form::Text),
     ("STAR_PASSES", Form::Count),
     ("STAR_PREDICT", Form::Flag),
+    ("STAR_PRELOAD", Form::Flag),
     ("STAR_PROFILE_INTERVAL", Form::Count),
     ("STAR_PROTECT_OUTER", Form::Count),
     ("STAR_REFINE", Form::Count),
