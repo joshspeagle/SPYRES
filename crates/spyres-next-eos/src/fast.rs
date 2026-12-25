@@ -17,13 +17,15 @@
 //! shortcut returns what `get_skye_alfa` would. Elsewhere `get_skye_alfa` is
 //! called.
 
-use spyres_chem::composition::{get_composition_info_from_props, SpeciesProps};
+use spyres_chem::composition::{
+    get_composition_info_from_props, CompositionResult, SpeciesProps,
+};
 use spyres_chem::NuclideCatalog;
 use spyres_eos::{
-    eos_dt_get_from_weights_with_tables, get_free_eos_alfa, get_skye_alfa,
-    CmsTableSet, EosConfig, EosDtTableSet, EosEvalOutput, HelmTable, I_CHI_RHO,
-    I_CHI_T, I_CP, I_ETA, I_FRAC_FREE_EOS, I_GAMMA1, I_GRAD_AD, I_LN_E,
-    I_LN_FREE_E, I_LN_PGAS, I_LN_S,
+    blend_eos_results, eos_dt_get_from_weights_with_tables, get_free_eos_alfa,
+    get_skye_alfa, CmsTableSet, EosConfig, EosDtTableSet, EosEvalOutput,
+    HelmTable, I_CHI_RHO, I_CHI_T, I_CP, I_ETA, I_FRAC_FREE_EOS, I_GAMMA1,
+    I_GRAD_AD, I_LN_E, I_LN_FREE_E, I_LN_PGAS, I_LN_S,
 };
 use spyres_next_engine::error::MicroError;
 use spyres_next_engine::micro::{
@@ -31,6 +33,10 @@ use spyres_next_engine::micro::{
 };
 use spyres_next_num::{CostCounters, Exact, MathPolicy, WorkEvent};
 
+use rayon::prelude::*;
+use std::sync::LazyLock;
+
+use crate::skye::{skye_liquid, SkyeResult, SolidConst};
 use crate::table::{CombinedTable, TableOut, NQ, QUANTITIES};
 
 const NAME: &str = "spyres-next-eos (eosDT, combined FreeEOS table)";
@@ -45,6 +51,10 @@ const SKYE_FREE_LOG_RHO: f64 = 2.3 - 1.0e-6;
 pub enum Route {
     /// The combined `FreeEOS` table.
     Table,
+    /// `Skye` alone, liquid decided (solid derivatives skipped).
+    Skye,
+    /// `Skye` blended with the combined table.
+    SkyeBlend,
     /// The frozen cascade.
     Frozen,
 }
@@ -106,6 +116,8 @@ pub struct FastEos {
     dt: &'static EosDtTableSet,
     cms: &'static CmsTableSet,
     table: CombinedTable,
+    solid: Vec<SolidConst>,
+    compiled_skye: bool,
 }
 
 impl FastEos {
@@ -117,6 +129,14 @@ impl FastEos {
     /// [`MicroError::Oracle`] for an unknown species or a missing table.
     pub fn new(chem_id: Vec<usize>) -> Result<Self, MicroError> {
         Self::with_config(chem_id, EosConfig::default())
+    }
+
+    /// Turns the compiled liquid `Skye` derivatives (#2225, idea 5) on or
+    /// off; off keeps the `Skye` route bit-identical to the frozen engine.
+    #[must_use]
+    pub fn with_compiled_skye(mut self, on: bool) -> Self {
+        self.compiled_skye = on;
+        self
     }
 
     /// As [`FastEos::new`] with explicit controls. Controls other than the
@@ -144,7 +164,15 @@ impl FastEos {
             cfg.free_eos.use_linear_interp_for_x,
             cfg.free_eos.tiny_fuzz,
         );
+        let solid = props
+            .z
+            .iter()
+            .zip(&props.w)
+            .map(|(&z, &w)| SolidConst::new(z, w))
+            .collect();
         Ok(Self {
+            compiled_skye: true,
+            solid,
             chem_id,
             props,
             azion,
@@ -193,9 +221,11 @@ impl FastEos {
         let log_rho = ln_rho / LN10;
         let log_t = ln_t / LN10;
         let comp = get_composition_info_from_props(&self.props, xa, true);
-        if self.shortcuts && self.table_only(log_rho, log_t, &comp) {
-            if let Ok(t) = self.table.eval(comp.xh, comp.xz, log_rho, log_t) {
-                return Ok(ZoneEos::from_table(&t));
+        if self.shortcuts {
+            if let Some(z) =
+                self.fast_cascade(ln_rho, log_rho, ln_t, log_t, xa, &comp)
+            {
+                return Ok(z);
             }
         }
         let rho = Exact::exp(ln_rho);
@@ -226,38 +256,89 @@ impl FastEos {
         Ok(ZoneEos::from_frozen(&o))
     }
 
-    /// Whether the default blend gives the zone entirely to `FreeEOS`.
-    fn table_only(
+    /// The default blend's top levels (no `CMS`, `Skye`, no `PC`, then
+    /// `FreeEOS`) on the fast paths; `None` sends the zone to the frozen
+    /// cascade.
+    #[allow(clippy::float_cmp)] // exact blend-fraction tests, as the frozen cascade
+    fn fast_cascade(
         &self,
+        ln_rho: f64,
         log_rho: f64,
+        ln_t: f64,
         log_t: f64,
-        comp: &spyres_chem::composition::CompositionResult,
-    ) -> bool {
-        let skye_one = (log_t < SKYE_FREE_LOG_T && log_rho < SKYE_FREE_LOG_RHO)
-            || get_skye_alfa(self.ht, log_rho, log_t, comp.abar, comp.zbar)
-                == (1.0, 0.0, 0.0);
-        skye_one
-            && get_free_eos_alfa(&self.cfg.free_eos, log_rho, log_t, comp.xz).0
-                == 0.0
+        xa: &[f64],
+        comp: &CompositionResult,
+    ) -> Option<ZoneEos> {
+        let (a, da_dlog_t, da_dlog_rho) =
+            if log_t < SKYE_FREE_LOG_T && log_rho < SKYE_FREE_LOG_RHO {
+                (1.0, 0.0, 0.0)
+            } else {
+                get_skye_alfa(self.ht, log_rho, log_t, comp.abar, comp.zbar)
+            };
+        // `combine_for_eosdt` (`eosdt_eval.f90:1464-1581`): alfa = 1 skips
+        // `Skye`, alfa = 0 skips the levels below it.
+        let lower = || {
+            if get_free_eos_alfa(&self.cfg.free_eos, log_rho, log_t, comp.xz).0
+                != 0.0
+            {
+                return None;
+            }
+            self.table.eval(comp.xh, comp.xz, log_rho, log_t).ok()
+        };
+        if a == 1.0 {
+            return lower().map(|tb| ZoneEos::from_table(&tb));
+        }
+        let mut sk = EosEvalOutput::zeros(0);
+        let r = skye_liquid(
+            &self.cfg.skye,
+            self.ht,
+            Exact::exp(ln_t),
+            Exact::exp(ln_rho),
+            comp.abar,
+            comp.zbar,
+            xa,
+            &self.props.z_int,
+            &self.props.w,
+            &self.a_baryon,
+            &self.solid,
+            self.compiled_skye,
+            &mut sk,
+        );
+        if !matches!(r, Ok(SkyeResult::Liquid)) {
+            return None;
+        }
+        if a == 0.0 {
+            let mut z = ZoneEos::from_frozen(&sk);
+            z.route = Route::Skye;
+            return Some(z);
+        }
+        if !(a > 0.0 && a < 1.0) {
+            return None;
+        }
+        let tb = ZoneEos::from_table(&lower()?);
+        let lo = EosEvalOutput {
+            res: tb.res,
+            d_dlnd: tb.d_dlnd,
+            d_dln_t: tb.d_dln_t,
+            d_dxa: Vec::new(),
+        };
+        sk.d_dxa.clear();
+        let b = blend_eos_results(a, da_dlog_t, da_dlog_rho, false, &lo, &sk);
+        let mut z = ZoneEos::from_frozen(&b);
+        z.route = Route::SkyeBlend;
+        Some(z)
     }
 
-    /// Evaluates the zones of `input`, one result per zone.
-    ///
-    /// # Errors
-    ///
-    /// As [`FastEos::eval_zone`].
-    pub fn eval_zones(
+    /// Zones `start..end` of `input`, in order.
+    fn eval_range(
         &self,
         input: &ThermoBatch,
+        start: usize,
+        end: usize,
     ) -> Result<Vec<ZoneEos>, MicroError> {
-        let n = input.len();
-        let ns = input.x.n_species();
-        if ns != self.chem_id.len() {
-            return Err(MicroError::Shape { provider: NAME });
-        }
-        let mut xa = vec![0.0; ns];
-        let mut out = Vec::with_capacity(n);
-        for k in 0..n {
+        let mut xa = vec![0.0; input.x.n_species()];
+        let mut out = Vec::with_capacity(end - start);
+        for k in start..end {
             for (s, v) in xa.iter_mut().enumerate() {
                 *v = input.x.get(s, k);
             }
@@ -270,11 +351,55 @@ impl FastEos {
         }
         Ok(out)
     }
+
+    /// Evaluates the zones of `input`, one result per zone, over the rayon
+    /// thread pool in chunks of [`CHUNK`] zones. Each zone is evaluated on
+    /// its own, so the result does not depend on the thread count.
+    ///
+    /// # Errors
+    ///
+    /// As [`FastEos::eval_zone`], and [`MicroError::Shape`] for a species
+    /// count other than the network's.
+    pub fn eval_zones(
+        &self,
+        input: &ThermoBatch,
+    ) -> Result<Vec<ZoneEos>, MicroError> {
+        let n = input.len();
+        let ns = input.x.n_species();
+        if ns != self.chem_id.len() {
+            return Err(MicroError::Shape { provider: NAME });
+        }
+        let chunks: Vec<Result<Vec<ZoneEos>, MicroError>> = (0..n)
+            .step_by(CHUNK)
+            .collect::<Vec<_>>()
+            .into_par_iter()
+            .map(|start| self.eval_range(input, start, (start + CHUNK).min(n)))
+            .collect();
+        let mut out = Vec::with_capacity(n);
+        for c in chunks {
+            out.extend(c?);
+        }
+        Ok(out)
+    }
 }
 
-/// Writes one zone into `out` at `k` the way the frozen adapter does
+/// Zones per parallel work item.
+pub const CHUNK: usize = 64;
+
+fn fields_mut(o: &mut EosOut) -> [&mut Field; 9] {
+    [
+        &mut o.ln_p, &mut o.e, &mut o.s, &mut o.grad_ad, &mut o.cp,
+        &mut o.gamma1, &mut o.chi_rho, &mut o.chi_t, &mut o.delta,
+    ]
+}
+
+/// `ln(a_rad / 3)`.
+static LN_CRAD_THIRD: LazyLock<f64> = LazyLock::new(|| Exact::ln(CRAD / 3.0));
+
+/// Writes one zone into `out` at `k`: the frozen adapter's quantities
 /// (total pressure with radiation, `E` and `S` from their logarithms,
-/// `delta = chi_T / chi_rho`).
+/// `delta = chi_T / chi_rho`), with the total pressure formed with fewer
+/// transcendental calls (the same value to rounding).
 #[allow(clippy::many_single_char_names)]
 pub fn write_eos_out(out: &mut EosOut, k: usize, ln_t: f64, r: &ZoneEos) {
     let set = |f: &mut Field, v: f64, dr: f64, dt: f64| {
@@ -282,17 +407,17 @@ pub fn write_eos_out(out: &mut EosOut, k: usize, ln_t: f64, r: &ZoneEos) {
         f.d_ln_rho[k] = dr;
         f.d_ln_t[k] = dt;
     };
-    let t = Exact::exp(ln_t);
-    let t2 = t * t;
-    let prad = CRAD * t2 * t2 / 3.0;
-    let pgas = Exact::exp(r.res[I_LN_PGAS]);
-    let p = pgas + prad;
-    let fg = pgas / p;
+    // `P = Pgas + Prad` through `r = Prad / Pgas` (two transcendental calls
+    // in place of three, the same value to rounding).
+    let ln_pgas = r.res[I_LN_PGAS];
+    let ratio = Exact::exp(4.0 * ln_t - ln_pgas + *LN_CRAD_THIRD);
+    let one_r = 1.0 + ratio;
+    let fg = 1.0 / one_r;
     set(
         &mut out.ln_p,
-        Exact::ln(p),
+        ln_pgas + spyres_math::log1p(ratio),
         fg * r.d_dlnd[I_LN_PGAS],
-        fg * r.d_dln_t[I_LN_PGAS] + 4.0 * prad / p,
+        fg * r.d_dln_t[I_LN_PGAS] + 4.0 * ratio * fg,
     );
     let e = Exact::exp(r.res[I_LN_E]);
     set(&mut out.e, e, e * r.d_dlnd[I_LN_E], e * r.d_dln_t[I_LN_E]);
@@ -358,18 +483,32 @@ impl Provider<Exact> for FastEos {
         if ns != self.chem_id.len() {
             return Err(MicroError::Shape { provider: NAME });
         }
-        let mut xa = vec![0.0; ns];
-        for k in 0..n {
-            for (s, v) in xa.iter_mut().enumerate() {
-                *v = input.x.get(s, k);
+        // Chunks of zones over the rayon pool, each written to its own
+        // output and copied back in zone order: no result depends on the
+        // thread count.
+        let parts: Vec<Result<(usize, EosOut), MicroError>> = (0..n)
+            .step_by(CHUNK)
+            .collect::<Vec<_>>()
+            .into_par_iter()
+            .map(|start| {
+                let end = (start + CHUNK).min(n);
+                let zones = self.eval_range(input, start, end)?;
+                let mut local = EosOut::default();
+                local.resize(end - start);
+                for (j, r) in zones.iter().enumerate() {
+                    write_eos_out(&mut local, j, input.ln_t[start + j], r);
+                }
+                Ok((start, local))
+            })
+            .collect();
+        for part in parts {
+            let (start, local) = part?;
+            for (dst, src) in fields_mut(out).into_iter().zip(fields_mut(&mut { local })) {
+                let len = src.val.len();
+                dst.val[start..start + len].copy_from_slice(&src.val);
+                dst.d_ln_rho[start..start + len].copy_from_slice(&src.d_ln_rho);
+                dst.d_ln_t[start..start + len].copy_from_slice(&src.d_ln_t);
             }
-            let r = self.eval_zone(
-                input.ln_rho[k],
-                input.ln_t[k],
-                &xa,
-                input.first_zone + k,
-            )?;
-            write_eos_out(out, k, input.ln_t[k], &r);
         }
         work.record(WorkEvent::ProviderZones, n as u64);
         Ok(())

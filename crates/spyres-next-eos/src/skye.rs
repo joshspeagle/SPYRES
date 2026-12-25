@@ -1,0 +1,1188 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! `Skye` with the solid-phase derivatives skipped when MESA's own phase
+//! test decides the liquid (#2225, idea 3).
+//!
+//! `decide_phase` (`eos/private/skye_coulomb.f90:144-182`) sets the phase to
+//! exactly 0 when `dF_liq < dF_sol - 20 blur` and then uses `dF_sol` only
+//! through that comparison and through `dF_sol * 0`. Its derivatives do not
+//! reach the output. This module computes the solid free energy as a plain
+//! value (one forward derivative where the boundary extrapolation needs
+//! `dF/dT`). It takes the shortcut only when the comparison holds with a
+//! safety margin far above the rounding difference between that value and
+//! the frozen one. The value uses the fast math policy: it only feeds a
+//! comparison whose margin is far above its error, and both outcomes near
+//! the margin give the same bits. It then calls the frozen `decide_phase` with the value as
+//! a constant, so the output is the frozen output bit for bit. Otherwise
+//! [`SkyeResult::Undecided`] sends the zone to the frozen path.
+//!
+//! Borrowed from the frozen engine (labelled), called as is: the liquid
+//! branch, the ideal parts, `decide_phase` and `pack_for_export_into`
+//! (`spyres-eos`). Reproduced in this module: the order of operations of
+//! `skye_eos_into` and `nonideal_corrections`, and the solid formulas
+//! (`skye_coulomb_solid.f90:46-345`, `skye_coulomb.f90:279-364`) as values.
+
+use spyres_autodiff::AutoDiffReal2VarOrder3 as D3;
+use spyres_const::{
+    AMU, BOLTZM, EULERNUM, FINE, FIVE_THIRDS, KERG, PI, QE, RBOHR,
+};
+use spyres_eos::skye::coulomb::{decide_phase, ocp_free_energy};
+use spyres_eos::skye::coulomb_liquid::{
+    excor7_order3, liquid_mixing_rule_correction, ME_IN_AMU,
+};
+use spyres_eos::skye::coulomb_solid::delta_g_ogata93;
+use spyres_eos::{
+    compute_f_ideal_ion, compute_f_rad, compute_ion_offset_from_za,
+    compute_xne, pack_for_export_into, sifac_constant, EosError, EosEvalOutput,
+    HelmTable, SkyeConfig, SkyeSolidMixingRule, I_FRAC_SKYE,
+};
+use spyres_next_num::{Fast, MathPolicy};
+
+/// Relative safety margin on the phase comparison.
+const MARGIN: f64 = 1.0e-8;
+const MAX_SPECIES: usize = 32;
+
+/// Per-species constants of the solid value path (charge and mass only),
+/// computed once per network (#2225, idea 4).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SolidConst {
+    /// `(Z^(5/3) qe^2) / (a_Bohr k_B)`: `Gamma_i = c_gam / (T rs)`.
+    c_gam: f64,
+    /// `sqrt(3 m_e / m_i) / Z^(7/6)`.
+    cotpt: f64,
+    /// `Z^(5/3)`.
+    z5_3: f64,
+    /// Screening fit constants `s`, `b2`, `b3`, `b4`, and
+    /// `ATF Z^(2/3) b1`.
+    s: f64,
+    b2: f64,
+    b3: f64,
+    b4: f64,
+    f_inf0: f64,
+    /// Composition moments: `Z^(5/3)` (`FIVE_THIRDS`), `pow5(sqrt Z)`,
+    /// `pow3(sqrt(Z + 1))`.
+    m53: f64,
+    m52: f64,
+    m321: f64,
+    /// Liquid screening constants (`skye_coulomb_liquid.f90:95-124`).
+    l_a: f64,
+    l_b: f64,
+    l_nu: f64,
+    l_cdh: f64,
+    l_ctf: f64,
+    l_z2: f64,
+    l_zm1_2: f64,
+    l_zm1_4: f64,
+    /// `Z^(7/6)` for the extrapolated liquid OCP.
+    z7_6: f64,
+    /// Whether the truncated charge indexes `pre_z(1:1000)`.
+    valid: bool,
+    /// `ln m_i` (amu), for the ideal ions; set for every species.
+    ln_mi: f64,
+}
+
+impl SolidConst {
+    /// `Z^(5/3)` of the truncated charge, as the frozen extrapolation uses it.
+    fn c_gam_frozen(&self) -> f64 {
+        self.z5_3
+    }
+
+    /// The screening exponent `s` (probe access).
+    #[doc(hidden)]
+    #[must_use]
+    pub fn s(&self) -> f64 {
+        self.s
+    }
+
+    /// Constants for charge `z_in` (truncated as `pre_z`) and ion mass `mi`
+    /// (amu).
+    #[must_use]
+    pub fn new(z_in: f64, mi: f64) -> Self {
+        const ATF: f64 = 0.00352;
+        let zi = z_in.trunc();
+        let ln_mi = spyres_math::log(mi);
+        if !(z_in.is_finite() && (1.0..=1000.0).contains(&zi)) {
+            return Self {
+                ln_mi,
+                ..Self::default()
+            };
+        }
+        let z2 = zi * zi;
+        let logz_l = spyres_math::log(zi);
+        let zm1_3 = spyres_math::pow(zi, -1.0 / 3.0);
+        let zm1_2 = spyres_math::pow(zi, -0.5);
+        let z5 = z2 * z2 * zi;
+        let z6 = z5 * zi;
+        let logz = spyres_math::log(zi);
+        let z5_3 = spyres_math::pow(zi, 5.0 / 3.0);
+        let b1 = 1.0 - 1.1866 * spyres_math::pow(zi, -0.267) + 0.27 / z_in;
+        Self {
+            c_gam: (z5_3 * QE * QE) / (RBOHR * BOLTZM),
+            cotpt: (3.0 * ME_IN_AMU / mi).sqrt()
+                / spyres_math::pow(zi, 7.0 / 6.0),
+            z5_3,
+            s: 1.0 / (1.0 + 1.0e-2 * spyres_math::pow(logz, 1.5) + 0.097 / z2),
+            b2: 1.0
+                + (2.25 * spyres_math::pow(zi, -1.0 / 3.0))
+                    * (1.0 + 0.684 * z5 + 0.222 * z6)
+                    / (1.0 + 0.222 * z6),
+            b3: 41.5 / (1.0 + logz),
+            b4: 0.395 * logz + 0.347 * spyres_math::pow(zi, -1.5),
+            f_inf0: ATF * spyres_math::pow(zi, 2.0 / 3.0) * b1,
+            m53: spyres_math::pow(z_in, FIVE_THIRDS),
+            m52: spyres_math::pow5(z_in.sqrt()),
+            m321: spyres_math::pow3((z_in + 1.0).sqrt()),
+            l_a: 1.11 * spyres_math::pow(zi, 0.475),
+            l_b: 0.2 + 0.078 * (logz_l * logz_l),
+            l_nu: 1.16 + 0.08 * logz_l,
+            l_cdh: (z_in / 3.0_f64.sqrt())
+                * (spyres_math::pow(1.0 + zi, 1.5)
+                    - 1.0
+                    - spyres_math::pow(zi, 1.5)),
+            l_ctf: (18.0 / 175.0)
+                * spyres_math::pow(12.0 / PI, 2.0 / 3.0)
+                * spyres_math::pow(zi, 7.0 / 3.0)
+                * (1.0 - zm1_3 + 0.2 * zm1_2),
+            l_z2: z2,
+            l_zm1_2: zm1_2,
+            l_zm1_4: spyres_math::pow(zi, -0.25),
+            z7_6: spyres_math::pow(zi, 7.0 / 6.0),
+            valid: true,
+            ln_mi,
+        }
+    }
+}
+
+/// Outcome of [`skye_liquid`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SkyeResult {
+    /// The phase test decided the liquid; `out` holds the frozen result.
+    Liquid,
+    /// The phase test is not decided with margin; use the frozen path.
+    Undecided,
+}
+
+/// Species above the `Skye` mass-fraction limit (`with_skye_weights`).
+struct Selected {
+    n: usize,
+    /// Network index of each selected species.
+    idx: [usize; MAX_SPECIES],
+    azion: [f64; MAX_SPECIES],
+    acmi: [f64; MAX_SPECIES],
+    ya: [f64; MAX_SPECIES],
+}
+
+fn select(
+    limit: f64,
+    xa: &[f64],
+    z: &[usize],
+    acmi_in: &[f64],
+    a_in: &[f64],
+) -> Option<Selected> {
+    let species = xa.len().min(z.len()).min(acmi_in.len()).min(a_in.len());
+    if species > MAX_SPECIES {
+        return None;
+    }
+    let mut s = Selected {
+        n: 0,
+        idx: [0; MAX_SPECIES],
+        azion: [0.0; MAX_SPECIES],
+        acmi: [0.0; MAX_SPECIES],
+        ya: [0.0; MAX_SPECIES],
+    };
+    let mut a_sel = [0.0; MAX_SPECIES];
+    let mut sel_x = [0.0; MAX_SPECIES];
+    let mut norm = 0.0_f64;
+    for j in 0..species {
+        if xa[j] > limit {
+            #[allow(clippy::cast_precision_loss)]
+            {
+                s.azion[s.n] = z[j] as f64;
+            }
+            s.idx[s.n] = j;
+            s.acmi[s.n] = acmi_in[j];
+            a_sel[s.n] = a_in[j];
+            sel_x[s.n] = xa[j];
+            norm += xa[j];
+            s.n += 1;
+        }
+    }
+    for x in &mut sel_x[..s.n] {
+        *x /= norm;
+    }
+    let mut ya_norm = 0.0_f64;
+    for i in 0..s.n {
+        let y = sel_x[i] / a_sel[i];
+        s.ya[i] = y;
+        ya_norm += y;
+    }
+    for y in &mut s.ya[..s.n] {
+        *y /= ya_norm;
+    }
+    Some(s)
+}
+
+/// Evaluates `get_Skye_for_eosdt` into `out` when the liquid is decided.
+///
+/// # Errors
+///
+/// A frozen error from the liquid branch (the caller then runs the frozen
+/// path, which handles it its own way).
+#[allow(clippy::too_many_arguments, clippy::similar_names)]
+pub fn skye_liquid(
+    config: &SkyeConfig,
+    ht: &HelmTable,
+    temp_in: f64,
+    den_in: f64,
+    abar: f64,
+    zbar: f64,
+    xa: &[f64],
+    z: &[usize],
+    acmi_in: &[f64],
+    a_in: &[f64],
+    consts: &[SolidConst],
+    compiled: bool,
+    out: &mut EosEvalOutput,
+) -> Result<SkyeResult, EosError> {
+    let species = xa.len().min(z.len()).min(acmi_in.len()).min(a_in.len());
+    let temp = D3::var1(temp_in);
+    let logtemp = temp.log10();
+    let den = D3::var2(den_in);
+    let logden = den.log10();
+    let ytot1 = 1.0 / abar;
+    let ye = ytot1 * zbar;
+    let din = ye * den.val;
+    let f_rad = compute_f_rad(temp, den);
+
+    let Some(sel) =
+        select(config.mass_fraction_limit_for_skye, xa, z, acmi_in, a_in)
+    else {
+        return Ok(SkyeResult::Undecided);
+    };
+    let (azion, acmi, ya) =
+        (&sel.azion[..sel.n], &sel.acmi[..sel.n], &sel.ya[..sel.n]);
+    let mut sc = [SolidConst::default(); MAX_SPECIES];
+    for (c, &j) in sc.iter_mut().zip(&sel.idx[..sel.n]) {
+        *c = *consts.get(j).ok_or(EosError::InvalidState {
+            context: "skye_liquid",
+            detail: String::from("species constants"),
+        })?;
+    }
+    let mut f_ideal_ion = if compiled {
+        let mut ln_w = [0.0; MAX_SPECIES];
+        for (l, c) in ln_w.iter_mut().zip(&sc[..sel.n]) {
+            *l = c.ln_mi;
+        }
+        f_ideal_ion_compiled(temp, den, abar, ya, &ln_w[..sel.n])
+    } else {
+        compute_f_ideal_ion(temp, den, abar, acmi, ya)
+    };
+    let xnefer = compute_xne(den, ytot1, zbar);
+    let Some((df, phase, lt, lr)) = nonideal_liquid(
+        ya,
+        azion,
+        acmi,
+        &sc[..sel.n],
+        compiled,
+        config.skye_min_gamma_for_solid,
+        config.skye_max_gamma_for_liquid,
+        config.skye_solid_mixing_rule,
+        den,
+        temp,
+        xnefer,
+        abar,
+    )?
+    else {
+        return Ok(SkyeResult::Undecided);
+    };
+    if config.skye_use_ion_offsets {
+        let offset = compute_ion_offset_from_za(
+            &xa[..species],
+            &z[..species],
+            &a_in[..species],
+        );
+        f_ideal_ion = f_ideal_ion + offset;
+    }
+    let (f_ele, etaele, _) = ht.compute_ideal_ele(
+        temp.val,
+        den.val,
+        din,
+        logtemp.val,
+        logden.val,
+        zbar,
+        ytot1,
+        ye,
+    );
+    pack_for_export_into(
+        f_ideal_ion,
+        df,
+        f_rad,
+        f_ele,
+        temp,
+        den,
+        xnefer,
+        etaele,
+        abar,
+        zbar,
+        phase,
+        lt,
+        lr,
+        out,
+    )?;
+    out.d_dxa.fill([0.0; spyres_eos::NUM_EOS_D_DXA_RESULTS]);
+    out.set_single_component_fraction(I_FRAC_SKYE);
+    Ok(SkyeResult::Liquid)
+}
+
+/// `nonideal_corrections` with the solid branch as a value. `None` when the
+/// liquid is not decided with margin.
+#[allow(
+    clippy::too_many_arguments,
+    clippy::type_complexity,
+    clippy::similar_names
+)]
+fn nonideal_liquid(
+    ay: &[f64],
+    azion: &[f64],
+    acmi: &[f64],
+    sc: &[SolidConst],
+    compiled: bool,
+    min_gamma_for_solid: f64,
+    max_gamma_for_liquid: f64,
+    rule: SkyeSolidMixingRule,
+    rho: D3,
+    temp: D3,
+    xnefer: D3,
+    abar: f64,
+) -> Result<Option<(D3, D3, D3, D3)>, EosError> {
+    const TINY: f64 = 1.0e-7;
+    let nmix = ay.len().min(azion.len()).min(acmi.len());
+    let (mut zmean, mut z2mean, mut z52, mut z53, mut z321, mut s_mix) =
+        (0.0, 0.0, 0.0, 0.0, 0.0, 0.0_f64);
+    for ix in 0..nmix {
+        let y = ay[ix];
+        let z = azion[ix];
+        let c = &sc[ix];
+        zmean += y * z;
+        z2mean += y * z * z;
+        z53 += y * c.m53;
+        z52 += y * c.m52;
+        z321 += y * z * c.m321;
+        s_mix -= y * spyres_math::log(y);
+    }
+    let dens = xnefer * (RBOHR * RBOHR * RBOHR);
+    let rs = (3.0 / ((4.0 * PI) * dens)).powf(1.0 / 3.0);
+    let game = (QE * QE) / ((RBOHR * BOLTZM) * temp * rs);
+    let f_phase_independent = excor7_order3(rs, game) * zmean - s_mix;
+
+    let xr_c0 = spyres_math::pow(9.0 * PI / 4.0, 1.0 / 3.0) * FINE;
+    let shared = ScreenShared::new(game, rs, xr_c0);
+    // Liquid branch, as the frozen `nonideal_corrections_phase(.., 0, ..)`,
+    // keeping each species' screening value for the solid estimate.
+    let mut df = D3::constant(0.0);
+    let mut f_liq_scr = [0.0_f64; MAX_SPECIES];
+    let mut sol = 0.0_f64;
+    let mut sol_abs = 0.0_f64;
+    // Idea 5: the classical OCP depends on `Gamma_i = Z_i^(5/3) ge` only and
+    // the quantum correction on `tpt_i = Z_i^(5/3) cotpt_i ge / sqrt(rs)`
+    // only, so each species is a one-variable jet and the sum over species
+    // is chained into the two-variable jet once per zone.
+    let mut sum_c = J::c(0.0);
+    let mut sum_q = J::c(0.0);
+    let q_d3 = if compiled {
+        game / rs.sqrt()
+    } else {
+        D3::constant(0.0)
+    };
+    let sj = compiled.then(|| ScreenJets::new(game.val, rs.val, xr_c0));
+    let mut sum_s = D3::constant(0.0);
+    for i in 0..nmix {
+        if ay[i] > TINY && azion[i] != 0.0 {
+            let c = &sc[i];
+            if !c.valid {
+                return Err(EosError::InvalidState {
+                    context: "skye_liquid",
+                    detail: String::from("charge outside pre_z"),
+                });
+            }
+            if compiled && c.z5_3 * game.val < max_gamma_for_liquid {
+                let scr = liquid_screening_jet(
+                    c,
+                    azion[i],
+                    game.val,
+                    sj.as_ref().ok_or(EosError::InvalidState {
+                        context: "skye_liquid",
+                        detail: String::new(),
+                    })?,
+                );
+                f_liq_scr[i] = scr.val;
+                sum_s = sum_s + scr * ay[i];
+                let k = c.z5_3 * c.cotpt;
+                sum_c = sum_c.add(
+                    classical_jet(J::var(c.z5_3 * game.val))
+                        .chain_scale(c.z5_3)
+                        .scale(ay[i]),
+                );
+                sum_q = sum_q.add(
+                    quantum_jet(J::var(k * q_d3.val))
+                        .chain_scale(k)
+                        .scale(ay[i]),
+                );
+            } else {
+                let scr = liquid_screening(c, azion[i], game, rs, &shared);
+                f_liq_scr[i] = scr.val;
+                let mut f = liquid_extrapolated(
+                    temp,
+                    rs,
+                    c,
+                    acmi[i],
+                    max_gamma_for_liquid,
+                );
+                f = f + scr;
+                df = df + f * ay[i];
+            }
+        }
+    }
+    if compiled {
+        df = df
+            + game.make_unary_operator(sum_c.v, sum_c.d1, sum_c.d2, sum_c.d3)
+            + q_d3.make_unary_operator(sum_q.v, sum_q.d1, sum_q.d2, sum_q.d3)
+            + sum_s.compose_binary(game, rs);
+    }
+    let fmix =
+        liquid_mixing_rule_correction(rs, game, zmean, z2mean, z52, z53, z321);
+    let df_liq_0 = df + fmix;
+
+    // Solid branch as a value.
+    let xr_consts = (
+        spyres_math::pow(9.0 * PI / 4.0, 1.0 / 3.0) * FINE,
+        3.0 * spyres_math::pow(4.0 / (9.0 * PI), 2.0 / 3.0),
+    );
+    for i in 0..nmix {
+        if ay[i] > TINY && azion[i] != 0.0 {
+            let f = solid_extrapolated(
+                temp.val,
+                rs.val,
+                &sc[i],
+                min_gamma_for_solid,
+            ) + solid_screening(
+                &sc[i],
+                game.val,
+                rs.val,
+                xr_consts,
+                f_liq_scr[i],
+            );
+            sol += f * ay[i];
+            sol_abs += (f * ay[i]).abs();
+        }
+    }
+    let smix = solid_mixing(rule, ay, azion, sc, game.val);
+    let df_sol_0 = sol + smix;
+    sol_abs += smix.abs();
+
+    let kt = (temp * KERG) / (abar * AMU);
+    let df_liq = (df_liq_0 + f_phase_independent) * kt;
+    let df_sol = (df_sol_0 + f_phase_independent.val) * kt.val;
+    let blur = kt.val / 100.0;
+    let margin = MARGIN
+        * (df_sol.abs()
+            + df_liq.val.abs()
+            + (sol_abs + f_phase_independent.val.abs()) * kt.val);
+    if !(df_sol.is_finite()
+        && margin.is_finite()
+        && df_liq.val < df_sol - 20.0 * blur - margin)
+    {
+        return Ok(None);
+    }
+    let o = decide_phase(df_liq, D3::constant(df_sol), kt, temp, rho);
+    Ok(Some((o.df, o.phase, o.latent_ddln_t, o.latent_ddln_rho)))
+}
+
+/// `extrapolate_free_energy(0, ..)` with the charge constants precomputed;
+/// the same operations as the frozen function (`skye_coulomb.f90:279-364`).
+fn liquid_extrapolated(
+    temp: D3,
+    rs: D3,
+    c: &SolidConst,
+    cmi: f64,
+    max_gamma_for_liquid: f64,
+) -> D3 {
+    let gami = (c.c_gam_frozen() * QE * QE) / ((RBOHR * BOLTZM) * temp * rs);
+    let cotpt = (3.0 * ME_IN_AMU / cmi).sqrt() / c.z7_6;
+    let tpt = gami * cotpt / rs.sqrt();
+    if gami.val < max_gamma_for_liquid {
+        return ocp_free_energy(0, gami, tpt);
+    }
+    let tb_val = temp.val * gami.val / max_gamma_for_liquid;
+    let tb1 = D3::var1(tb_val);
+    let g = (c.c_gam_frozen() * QE * QE) / ((RBOHR * BOLTZM) * tb1 * rs);
+    let tp = g * cotpt / rs.sqrt();
+    let f_bound = ocp_free_energy(0, g, tp);
+    let df_dln_t_bound = f_bound.differentiate_1() * tb1;
+    let temp_boundary = temp * gami / max_gamma_for_liquid;
+    let fake_dens = D3::var2(0.0);
+    let df_dln_t = df_dln_t_bound.compose_binary(temp_boundary, fake_dens);
+    let f_sub = f_bound.compose_binary(temp_boundary, fake_dens);
+    f_sub + (1.0 - temp_boundary / temp) * df_dln_t
+}
+
+/// Species-independent parts of the liquid screening, shared by every
+/// species of a zone. Each is the same operation on the same inputs as in
+/// the frozen per-species function, so the bits do not change.
+#[derive(Clone, Copy)]
+struct ScreenShared {
+    xr: D3,
+    xr2: D3,
+    gr: D3,
+    rs3_term: D3,
+    sq_ge: D3,
+    num_h: D3,
+}
+
+impl ScreenShared {
+    fn new(ge: D3, rs: D3, xr_c0: f64) -> Self {
+        let xr = xr_c0 / rs;
+        let xr2 = xr.pow2();
+        Self {
+            xr,
+            xr2,
+            gr: (1.0 + xr2).sqrt(),
+            rs3_term: rs.pow3() / (1.0 + 6.0 * rs.pow2()),
+            sq_ge: ge.sqrt(),
+            num_h: 1.0 + 0.2 * xr2,
+        }
+    }
+}
+
+/// `ocp_liquid_screening_free_energy_correction` with the charge constants
+/// precomputed and the species-independent parts shared; the same
+/// operations as the frozen function (`skye_coulomb_liquid.f90:95-124`).
+fn liquid_screening(
+    c: &SolidConst,
+    z_in: f64,
+    ge: D3,
+    rs: D3,
+    sh: &ScreenShared,
+) -> D3 {
+    let (xr, xr2, gr) = (sh.xr, sh.xr2, sh.gr);
+    let g1 = 1.0 + 0.78 * (ge / z_in).sqrt() / (21.0 + ge * (z_in / rs).pow3());
+    let g2 = 1.0
+        + ((z_in - 1.0) / 9.0)
+            * (1.0 + 1.0 / (0.001 * c.l_z2 + 2.0 * ge))
+            * sh.rs3_term;
+    let h = sh.num_h
+        / (1.0
+            + (0.18 * xr) * c.l_zm1_4
+            + (0.37 * c.l_zm1_2) * xr2
+            + 0.2 * xr2);
+    let sq_ge = sh.sq_ge;
+    let ge_nu = ge.powf(c.l_nu);
+    -(ge * (c.l_cdh * sq_ge + (c.l_ctf * c.l_a) * ge_nu * g1 * h)
+        / (1.0 + (c.l_b * sq_ge + c.l_a * g2 * ge_nu / rs) / gr))
+}
+
+/// Species-independent one-variable parts of the compiled liquid screening
+/// in the variables `u = ge` and `v = rs` (idea 5).
+struct ScreenJets {
+    xr: J,
+    xr2: J,
+    gr: J,
+    rs3_term: J,
+    inv_v3: J,
+    inv_v: J,
+    sq_ge: J,
+    num_h: J,
+    ln_ge: f64,
+}
+
+impl ScreenJets {
+    fn new(ge: f64, rs: f64, xr_c0: f64) -> Self {
+        let v = J::var(rs);
+        let u = J::var(ge);
+        let inv_v = v.recip();
+        let xr = inv_v.scale(xr_c0);
+        let xr2 = xr.mul(xr);
+        let v2 = v.mul(v);
+        Self {
+            xr,
+            xr2,
+            gr: xr2.shift(1.0).sqrt(),
+            rs3_term: v2.mul(v).div(v2.scale(6.0).shift(1.0)),
+            inv_v3: inv_v.mul(inv_v).mul(inv_v),
+            inv_v,
+            sq_ge: u.sqrt(),
+            num_h: xr2.scale(0.2).shift(1.0),
+            ln_ge: spyres_math::log(ge),
+        }
+    }
+}
+
+/// The liquid screening of one species as a two-variable jet in
+/// `(u, v) = (ge, rs)`; the same formula as
+/// `ocp_liquid_screening_free_energy_correction`
+/// (`skye_coulomb_liquid.f90:95-124`) in a different order of operations.
+fn liquid_screening_jet(
+    c: &SolidConst,
+    z_in: f64,
+    ge: f64,
+    sj: &ScreenJets,
+) -> D3 {
+    let u = J::var(ge);
+    // g1 = 1 + 0.78 sqrt(ge / z) / (21 + ge (z / rs)^3)
+    let a_u = sj.sq_ge.scale(1.0 / z_in.sqrt());
+    let den1 = u.in_x() * sj.inv_v3.scale(z_in * z_in * z_in).in_y() + 21.0;
+    let g1 = 1.0 + a_u.scale(0.78).in_x() / den1;
+    // g2 = 1 + ((z - 1) / 9) (1 + 1 / (0.001 z^2 + 2 ge)) rs^3 / (1 + 6 rs^2)
+    let g2a = u
+        .scale(2.0)
+        .shift(0.001 * c.l_z2)
+        .recip()
+        .shift(1.0)
+        .scale((z_in - 1.0) / 9.0);
+    let g2 = g2a.in_x() * sj.rs3_term.in_y() + 1.0;
+    let h = sj.num_h.div(
+        sj.xr
+            .scale(0.18 * c.l_zm1_4)
+            .add(sj.xr2.scale(0.37 * c.l_zm1_2 + 0.2))
+            .shift(1.0),
+    );
+    let p = c.l_nu;
+    let f0 = spyres_math::exp(p * sj.ln_ge);
+    let ge_nu = u.unary(
+        f0,
+        p * f0 / ge,
+        p * (p - 1.0) * f0 / (ge * ge),
+        p * (p - 1.0) * (p - 2.0) * f0 / (ge * ge * ge),
+    );
+    let n_in = sj.sq_ge.scale(c.l_cdh).in_x()
+        + (ge_nu.scale(c.l_ctf * c.l_a).in_x() * g1) * h.in_y();
+    let num = u.in_x() * n_in;
+    let d_in = sj.sq_ge.scale(c.l_b).in_x()
+        + ge_nu.scale(c.l_a).in_x() * g2 * sj.inv_v.in_y();
+    let den = 1.0 + d_in * sj.gr.recip().in_y();
+    -(num / den)
+}
+
+/// A one-variable jet: value and first three derivatives.
+#[derive(Debug, Clone, Copy)]
+struct J {
+    v: f64,
+    d1: f64,
+    d2: f64,
+    d3: f64,
+}
+
+impl J {
+    fn c(v: f64) -> Self {
+        Self {
+            v,
+            d1: 0.0,
+            d2: 0.0,
+            d3: 0.0,
+        }
+    }
+    fn var(v: f64) -> Self {
+        Self {
+            v,
+            d1: 1.0,
+            d2: 0.0,
+            d3: 0.0,
+        }
+    }
+    fn add(self, o: Self) -> Self {
+        Self {
+            v: self.v + o.v,
+            d1: self.d1 + o.d1,
+            d2: self.d2 + o.d2,
+            d3: self.d3 + o.d3,
+        }
+    }
+    fn sub(self, o: Self) -> Self {
+        Self {
+            v: self.v - o.v,
+            d1: self.d1 - o.d1,
+            d2: self.d2 - o.d2,
+            d3: self.d3 - o.d3,
+        }
+    }
+    fn scale(self, a: f64) -> Self {
+        Self {
+            v: self.v * a,
+            d1: self.d1 * a,
+            d2: self.d2 * a,
+            d3: self.d3 * a,
+        }
+    }
+    fn shift(self, a: f64) -> Self {
+        Self {
+            v: self.v + a,
+            ..self
+        }
+    }
+    fn mul(self, o: Self) -> Self {
+        Self {
+            v: self.v * o.v,
+            d1: self.d1 * o.v + self.v * o.d1,
+            d2: self.d2 * o.v + 2.0 * self.d1 * o.d1 + self.v * o.d2,
+            d3: self.d3 * o.v
+                + 3.0 * (self.d2 * o.d1 + self.d1 * o.d2)
+                + self.v * o.d3,
+        }
+    }
+    /// `phi(self)` from `phi` and its first three derivatives at `self.v`.
+    fn unary(self, f0: f64, f1: f64, f2: f64, f3: f64) -> Self {
+        let (u1, u2, u3) = (self.d1, self.d2, self.d3);
+        Self {
+            v: f0,
+            d1: f1 * u1,
+            d2: f2 * u1 * u1 + f1 * u2,
+            d3: f3 * u1 * u1 * u1 + 3.0 * f2 * u1 * u2 + f1 * u3,
+        }
+    }
+    fn sqrt(self) -> Self {
+        let r = self.v.sqrt();
+        let x = self.v;
+        self.unary(r, 0.5 / r, -0.25 / (r * x), 0.375 / (r * x * x))
+    }
+    fn ln(self) -> Self {
+        let i = 1.0 / self.v;
+        self.unary(spyres_math::log(self.v), i, -i * i, 2.0 * i * i * i)
+    }
+    fn atan(self) -> Self {
+        let x = self.v;
+        let w = 1.0 / (1.0 + x * x);
+        self.unary(
+            spyres_math::atan(x),
+            w,
+            -2.0 * x * w * w,
+            (6.0 * x * x - 2.0) * w * w * w,
+        )
+    }
+    fn recip(self) -> Self {
+        let i = 1.0 / self.v;
+        let i2 = i * i;
+        self.unary(i, -i2, 2.0 * i2 * i, -6.0 * i2 * i2)
+    }
+    fn div(self, o: Self) -> Self {
+        self.mul(o.recip())
+    }
+    /// The jet as a two-variable jet in its first variable.
+    fn in_x(self) -> D3 {
+        D3 {
+            val: self.v,
+            d1val1: self.d1,
+            d2val1: self.d2,
+            d3val1: self.d3,
+            ..D3::default()
+        }
+    }
+    /// The jet as a two-variable jet in its second variable.
+    fn in_y(self) -> D3 {
+        D3 {
+            val: self.v,
+            d1val2: self.d1,
+            d2val2: self.d2,
+            d3val2: self.d3,
+            ..D3::default()
+        }
+    }
+    /// Derivatives with respect to `s` where the variable is `a s`.
+    fn chain_scale(self, a: f64) -> Self {
+        Self {
+            v: self.v,
+            d1: self.d1 * a,
+            d2: self.d2 * a * a,
+            d3: self.d3 * a * a * a,
+        }
+    }
+}
+
+/// `classical_ocp_liquid_free_energy` as a one-variable jet in `Gamma`
+/// (`skye_coulomb_liquid.f90:46-66`).
+fn classical_jet(g: J) -> J {
+    let sq32 = 3.0_f64.sqrt() / 2.0;
+    let a1 = -0.9070_f64;
+    let a2 = 0.62954_f64;
+    let a3 = -sq32 - a1 / a2.sqrt();
+    let b1 = 4.56e-3_f64;
+    let b2 = 211.6_f64;
+    let b3 = -1.0e-4_f64;
+    let b4 = 4.62e-3_f64;
+    let sq_g = g.sqrt();
+    let ga2 = g.scale(1.0 / a2);
+    let fa = g
+        .mul(g.shift(a2))
+        .sqrt()
+        .sub(ga2.sqrt().add(ga2.shift(1.0).sqrt()).ln().scale(a2))
+        .scale(a1)
+        .add(sq_g.sub(sq_g.atan()).scale(2.0 * a3));
+    let fb = g
+        .sub(g.scale(1.0 / b2).shift(1.0).ln().scale(b2))
+        .scale(b1)
+        .add(g.mul(g).scale(1.0 / b4).shift(1.0).ln().scale(0.5 * b3));
+    fa.add(fb)
+}
+
+/// `quantum_ocp_liquid_free_energy_correction` as a one-variable jet in
+/// `tpt` (`skye_coulomb_liquid.f90:72-85`).
+fn quantum_jet(tpt: J) -> J {
+    let q1 = 5.994_f64;
+    let q2 = 70.3_f64;
+    let q4 = 22.7_f64;
+    let q3 = (0.25 - q1 / q2) * q4;
+    let eta = tpt.scale(1.0 / 3.0_f64.sqrt());
+    eta.scale(q1)
+        .sub(eta.scale(1.0 / q2).shift(1.0).ln().scale(q1 * q2))
+        .add(eta.mul(eta).scale(1.0 / q4).shift(1.0).ln().scale(0.5 * q3))
+}
+
+/// `compute_f_ideal_ion` (`skye_ideal.f90`) with one logarithm of a jet,
+/// using `sum_j y_j (ln(n_j / n_Qj) - 1) = sum_j y_j ln(n / n_Q) +
+/// sum_j y_j (ln y_j - 1.5 ln w_j - 1)`: the same formula in a different
+/// order of operations (idea 5).
+fn f_ideal_ion_compiled(
+    temp: D3,
+    den: D3,
+    abar: f64,
+    ya: &[f64],
+    ln_w: &[f64],
+) -> D3 {
+    let kt = KERG * temp;
+    let n = den / (AMU * abar);
+    let n_q = kt.powf(1.5) / sifac_constant();
+    let mut sum_y = 0.0;
+    let mut sum_c = 0.0;
+    for (&y, &lw) in ya.iter().zip(ln_w) {
+        sum_y += y;
+        sum_c += y * (spyres_math::log(y) - 1.5 * lw - 1.0);
+    }
+    ((n / n_q).log() * sum_y + sum_c) * kt / (AMU * abar)
+}
+
+/// A value with one forward derivative.
+#[derive(Debug, Clone, Copy)]
+struct D1 {
+    v: f64,
+    d: f64,
+}
+
+impl D1 {
+    fn c(v: f64) -> Self {
+        Self { v, d: 0.0 }
+    }
+    fn mul(self, o: Self) -> Self {
+        Self {
+            v: self.v * o.v,
+            d: self.d * o.v + self.v * o.d,
+        }
+    }
+    fn add(self, o: Self) -> Self {
+        Self {
+            v: self.v + o.v,
+            d: self.d + o.d,
+        }
+    }
+    fn sub(self, o: Self) -> Self {
+        Self {
+            v: self.v - o.v,
+            d: self.d - o.d,
+        }
+    }
+    fn div(self, o: Self) -> Self {
+        Self {
+            v: self.v / o.v,
+            d: (self.d * o.v - self.v * o.d) / (o.v * o.v),
+        }
+    }
+    fn scale(self, a: f64) -> Self {
+        Self {
+            v: self.v * a,
+            d: self.d * a,
+        }
+    }
+    fn shift(self, a: f64) -> Self {
+        Self {
+            v: self.v + a,
+            d: self.d,
+        }
+    }
+    fn exp(self) -> Self {
+        let e = Fast::exp(self.v);
+        Self {
+            v: e,
+            d: self.d * e,
+        }
+    }
+    fn ln(self) -> Self {
+        Self {
+            v: Fast::ln(self.v),
+            d: self.d / self.v,
+        }
+    }
+}
+
+/// `ocp_free_energy(1, gami, tpt)`: harmonic plus anharmonic solid.
+#[allow(clippy::many_single_char_names)]
+fn ocp_solid(gami: D1, tpt: D1) -> D1 {
+    // Harmonic (skye_coulomb_solid.f90:77-145).
+    const CM: f64 = 0.895_929_256;
+    const EPS: f64 = 1.0e-5;
+    const CLM: f64 = -2.49389;
+    const U1: f64 = 0.511_387_5;
+    const ALPHA: f64 = 0.265_764;
+    const BETA: f64 = 0.334_547;
+    const GAMMA: f64 = 0.932_446;
+    const A1: f64 = 0.1839;
+    const A2: f64 = 0.593_586;
+    const A3: f64 = 0.005_481_4;
+    const A4: f64 = 5.01813e-4;
+    const A6: f64 = 3.9247e-7;
+    const A8: f64 = 5.8356e-11;
+    const B0: f64 = 261.66;
+    const B2: f64 = 7.07997;
+    const B4: f64 = 0.040_948_4;
+    const B5: f64 = 0.000_397_355;
+    const B6: f64 = 5.11148e-5;
+    const B7: f64 = 2.19749e-6;
+    const C9: f64 = 0.004_757_014;
+    const C11: f64 = 0.004_777_093_5;
+    const B9: f64 = A6 * C9;
+    const B11: f64 = A8 * C11;
+    // Anharmonic constants.
+    const AA1: f64 = 10.9;
+    const AA2: f64 = 247.0;
+    const AA3: f64 = 1.765e5;
+    const BB1: f64 = 0.12;
+    let f_therm = if tpt.v > 1.0 / EPS {
+        D1::c(-1.0).div(tpt.mul(tpt).mul(tpt).scale(C11))
+    } else if tpt.v < EPS {
+        tpt.ln()
+            .scale(3.0)
+            .shift(CLM)
+            .sub(tpt.scale(1.5 * U1))
+            .add(tpt.mul(tpt).scale(1.0 / 24.0))
+    } else {
+        let t2 = tpt.mul(tpt);
+        let up = D1::c(1.0).add(
+            tpt.mul(
+                tpt.mul(
+                    tpt.mul(
+                        tpt.mul(t2.mul(t2.scale(A8).shift(A6)).shift(A4))
+                            .shift(A3),
+                    )
+                    .shift(A2),
+                )
+                .shift(A1),
+            ),
+        );
+        let inner =
+            tpt.mul(t2.mul(t2.scale(B11).shift(B9)).shift(B7)).shift(B6);
+        let dn = t2
+            .mul(
+                t2.mul(tpt.mul(tpt.mul(inner).shift(B5)).shift(B4))
+                    .shift(B2),
+            )
+            .shift(B0);
+        let l = |a: f64| D1::c(1.0).sub(tpt.scale(-a).exp()).ln();
+        l(ALPHA).add(l(BETA)).add(l(GAMMA)).sub(up.div(dn))
+    };
+    let u0 = gami.scale(-CM);
+    let e0 = tpt.scale(1.5 * U1);
+    let harm = u0
+        .add(f_therm.add(e0))
+        .sub(tpt.ln().scale(3.0))
+        .add(gami.ln().scale(1.5))
+        .shift(1.323_515);
+    // Anharmonic (skye_coulomb_solid.f90:46-62).
+    let t2 = tpt.mul(tpt);
+    let g2 = gami.mul(gami);
+    let f = D1::c(AA1)
+        .div(gami)
+        .add(D1::c(AA2).div(g2.scale(2.0)))
+        .add(D1::c(AA3).div(g2.mul(gami).scale(3.0)))
+        .scale(-1.0);
+    let anh = f
+        .mul(t2.scale(-(BB1 / AA1)).exp())
+        .sub(t2.scale(BB1).div(gami));
+    harm.add(anh)
+}
+
+/// `extrapolate_free_energy(1, ..)` as a value (`skye_coulomb.f90:279-364`).
+fn solid_extrapolated(
+    temp: f64,
+    rs: f64,
+    c: &SolidConst,
+    min_gamma_for_solid: f64,
+) -> f64 {
+    let srs = rs.sqrt();
+    let gami = c.c_gam / (temp * rs);
+    if gami > min_gamma_for_solid {
+        let g = D1::c(gami);
+        return ocp_solid(g, g.scale(c.cotpt / srs)).v;
+    }
+    let tb = temp * gami / min_gamma_for_solid;
+    let t = D1 { v: tb, d: 1.0 };
+    let g = D1::c(c.c_gam).div(t.scale(rs));
+    let fb = ocp_solid(g, g.scale(c.cotpt / srs));
+    let df_dln_t = fb.d * tb;
+    fb.v + (1.0 - tb / temp) * df_dln_t
+}
+
+/// `ocp_solid_screening_free_energy_correction` as a value, with the liquid
+/// screening value `f_liq` (`skye_coulomb_solid.f90:175-214`). `xr_c` holds
+/// `((9 pi / 4)^(1/3) alpha_f, 3 (4 / (9 pi))^(2/3))`.
+fn solid_screening(
+    c: &SolidConst,
+    ge: f64,
+    rs: f64,
+    xr_c: (f64, f64),
+    f_liq: f64,
+) -> f64 {
+    let g = ge * c.z5_3;
+    let tpt = g * c.cotpt / rs.sqrt();
+    let ts2 = (0.205 * tpt) * (0.205 * tpt);
+    let supp = Fast::exp((-ts2).clamp(-100.0, 100.0));
+    let q = ((ts2 + Fast::ln(1.0 + supp))
+        / Fast::ln(EULERNUM - (EULERNUM - 2.0) * supp))
+    .sqrt();
+    let xr = xr_c.0 / rs;
+    let xr2 = xr * xr;
+    let a = (c.b3 + 17.9 * xr2) / (1.0 + c.b4 * xr2);
+    let f_inf = c.f_inf0 * (1.0 + c.b2 / xr2).sqrt();
+    let f_sol = -(f_inf * g * (1.0 + a * Fast::pow(q / g, c.s)));
+    let gr = (1.0 + xr2).sqrt();
+    let alpha = xr_c.1 * (rs / ge) * gr;
+    let th =
+        1.0 - 2.0 / (Fast::exp(2.0 * (2.0 * alpha).clamp(-100.0, 100.0)) + 1.0);
+    let switch = th * th * th;
+    switch * f_liq + (1.0 - switch) * f_sol
+}
+
+/// `solid_mixing_rule_correction` as a value (`skye_coulomb_solid.f90:270-345`).
+#[allow(clippy::float_cmp)] // exact charge matches, as upstream
+fn solid_mixing(
+    rule: SkyeSolidMixingRule,
+    ay: &[f64],
+    azion: &[f64],
+    sc: &[SolidConst],
+    game: f64,
+) -> f64 {
+    const EPS: f64 = 1.0e-40;
+    let n = ay.len().min(azion.len());
+    let mut uc = [0.0_f64; MAX_SPECIES];
+    let mut ca = [0.0_f64; MAX_SPECIES];
+    let mut z53 = [0.0_f64; MAX_SPECIES];
+    let mut nu = 0;
+    for i in 0..n {
+        if let Some(k) = uc[..nu].iter().position(|&z| z == azion[i]) {
+            ca[k] += ay[i];
+        } else {
+            uc[nu] = azion[i];
+            ca[nu] = ay[i];
+            z53[nu] = sc[i].z5_3;
+            nu += 1;
+        }
+    }
+    let mut f = 0.0;
+    for i in 0..nu {
+        let zi = uc[i];
+        if zi == 0.0 {
+            continue;
+        }
+        for j in 0..nu {
+            let zj = uc[j];
+            if zj == 0.0 || zj < zi {
+                continue;
+            }
+            let rz = zj / zi;
+            let aj = ca[j] / (ca[i] + ca[j]).max(EPS);
+            let dg = match rule {
+                SkyeSolidMixingRule::Ogata => delta_g_ogata93(aj, rz),
+                SkyeSolidMixingRule::Pc => {
+                    // `delta_g_pc13` with the fast power.
+                    let x = aj / rz + (1.0 - 1.0 / rz) * Fast::pow(aj, rz);
+                    0.012
+                        * ((x * (1.0 - x)) / (aj * (1.0 - aj)))
+                        * (1.0 - 1.0 / (rz * rz))
+                        * (1.0 - aj + aj * (z53[j] / z53[i]))
+                }
+            };
+            f += game * z53[i] * (ca[i] * ca[j] * dg);
+        }
+    }
+    f
+}
+
+/// The solid value path alone, for cost probes (`#2225`).
+#[doc(hidden)]
+#[must_use]
+pub fn probe_solid_value(
+    temp: f64,
+    rs: f64,
+    game: f64,
+    ay: &[f64],
+    azion: &[f64],
+    sc: &[SolidConst],
+    f_liq: &[f64],
+) -> f64 {
+    let xr_consts = (
+        spyres_math::pow(9.0 * PI / 4.0, 1.0 / 3.0) * FINE,
+        3.0 * spyres_math::pow(4.0 / (9.0 * PI), 2.0 / 3.0),
+    );
+    let mut sol = 0.0;
+    for i in 0..ay.len() {
+        if ay[i] > 1.0e-7 && azion[i] != 0.0 {
+            sol += (solid_extrapolated(temp, rs, &sc[i], 170.0)
+                + solid_screening(&sc[i], game, rs, xr_consts, f_liq[i]))
+                * ay[i];
+        }
+    }
+    sol + solid_mixing(SkyeSolidMixingRule::Pc, ay, azion, sc, game)
+}
+
+/// Liquid per-species parts summed over species, for cost probes (`#2225`):
+/// `which` 0 = extrapolated OCP, 1 = screening.
+#[doc(hidden)]
+#[must_use]
+#[allow(clippy::too_many_arguments)]
+pub fn probe_liquid(
+    which: u8,
+    temp: D3,
+    rs: D3,
+    game: D3,
+    ay: &[f64],
+    azion: &[f64],
+    acmi: &[f64],
+    sc: &[SolidConst],
+) -> f64 {
+    let xr_c0 = spyres_math::pow(9.0 * PI / 4.0, 1.0 / 3.0) * FINE;
+    let mut a = 0.0;
+    for i in 0..ay.len() {
+        if ay[i] > 1.0e-7 && azion[i] != 0.0 {
+            a += if which == 0 {
+                liquid_extrapolated(temp, rs, &sc[i], acmi[i], 200.0).val
+            } else {
+                liquid_screening(
+                    &sc[i],
+                    azion[i],
+                    game,
+                    rs,
+                    &ScreenShared::new(game, rs, xr_c0),
+                )
+                .val
+            };
+        }
+    }
+    a
+}
+
+/// The solid mixing value alone, for cost probes (`#2225`).
+#[doc(hidden)]
+#[must_use]
+pub fn probe_solid_mixing(
+    game: f64,
+    ay: &[f64],
+    azion: &[f64],
+    sc: &[SolidConst],
+) -> f64 {
+    solid_mixing(SkyeSolidMixingRule::Pc, ay, azion, sc, game)
+}

@@ -1,7 +1,10 @@
 //! The new EOS against the frozen `eosDT` blend at identical inputs, on a
 //! grid of states and compositions that needs no captures (#2225).
 
-use spyres_eos::{get_skye_alfa, EosConfig, HelmTable};
+use spyres_eos::{
+    get_skye_alfa, EosConfig, HelmTable, SkyeSolidMixingRule, I_LATENT_DDLNT,
+    I_PHASE,
+};
 use spyres_next_engine::micro::{
     BatchKey, BatchOutput, EosOut, Field, Provider, ThermoBatch,
 };
@@ -136,6 +139,160 @@ fn skye_fraction_is_exactly_one_below_the_shortcut_bounds() {
                     );
                 }
             }
+        }
+    }
+}
+
+/// A carbon-oxygen mixture (half and half by mass) on a fine grid across
+/// the crystallisation line of a cool, dense white dwarf.
+fn white_dwarf_batch() -> (Vec<usize>, ThermoBatch) {
+    let cat = spyres_chem::NuclideCatalog::builtin_ref();
+    let ids: Vec<usize> = ["c12", "o16"]
+        .iter()
+        .map(|n| cat.get_nuclide_index(n).unwrap())
+        .collect();
+    let ln10 = core::f64::consts::LN_10;
+    let (mut ln_rho, mut ln_t) = (Vec::new(), Vec::new());
+    for i in 0..13 {
+        for j in 0..400 {
+            let log_rho = 4.0 + 0.4 * f64::from(i);
+            let log_t = 5.0 + 0.006 * f64::from(j);
+            ln_rho.push(log_rho * ln10);
+            ln_t.push(log_t * ln10);
+        }
+    }
+    let n = ln_t.len();
+    let mut x = SpeciesMajor::zeros(2, n);
+    for k in 0..n {
+        x.set(0, k, 0.5);
+        x.set(1, k, 0.5);
+    }
+    let b = ThermoBatch {
+        first_zone: 0,
+        ln_rho,
+        ln_t,
+        abar: vec![1.0; n],
+        zbar: vec![1.0; n],
+        x,
+    };
+    (ids, b)
+}
+
+fn within_bounds(nf: &Field, ff: &Field, k: usize) -> bool {
+    let v = ff.val[k].abs();
+    (nf.val[k] - ff.val[k]).abs() <= 1e-12 * v
+        && (nf.d_ln_rho[k] - ff.d_ln_rho[k]).abs()
+            <= 1e-12 * (ff.d_ln_rho[k].abs() + v)
+        && (nf.d_ln_t[k] - ff.d_ln_t[k]).abs()
+            <= 1e-12 * (ff.d_ln_t[k].abs() + v)
+}
+
+#[test]
+#[allow(clippy::float_cmp, clippy::needless_range_loop)] // exact phase values; zone index shared by several arrays
+fn skye_liquid_shortcut_is_taken_only_where_the_frozen_phase_is_exactly_liquid_across_white_dwarf_crystallisation(
+) {
+    let (ids, b) = white_dwarf_batch();
+    let cfg = EosConfig::default();
+    let eos = FastEos::new(ids.clone()).unwrap();
+    let routes = eos.eval_zones(&b).unwrap();
+    let frozen = spyres_next_eos::oracle::frozen_zones(&ids, &cfg, &b);
+    let (mut shortcut, mut solid, mut blurred, mut crossings) = (0, 0, 0, 0);
+    for k in 0..b.len() {
+        let phase = frozen[k].res[I_PHASE];
+        let fast = matches!(routes[k].route, Route::Skye | Route::SkyeBlend);
+        if fast {
+            shortcut += 1;
+            assert_eq!(
+                phase, 0.0,
+                "shortcut taken at zone {k} with phase {phase}"
+            );
+            assert_eq!(
+                frozen[k].res[I_LATENT_DDLNT], 0.0,
+                "latent heat at {k}"
+            );
+        }
+        if phase == 1.0 {
+            solid += 1;
+        } else if phase > 0.0 {
+            blurred += 1;
+        }
+        // Neighbours in T on either side of the phase line: the cooler
+        // one is not liquid, the hotter one is liquid by the shortcut.
+        if k % 400 != 0 && phase == 0.0 && fast {
+            let cooler = frozen[k - 1].res[I_PHASE];
+            if cooler > 0.0 {
+                crossings += 1;
+                assert_eq!(
+                    routes[k - 1].route,
+                    Route::Frozen,
+                    "zone {}",
+                    k - 1
+                );
+            }
+        }
+    }
+    assert!(
+        shortcut > 0 && solid > 0 && blurred > 0,
+        "shortcut {shortcut}, solid {solid}, blurred {blurred}"
+    );
+    eprintln!("white dwarf grid: {} zones, shortcut {shortcut}, solid {solid}, blurred {blurred}, crossings {crossings}", b.len());
+    assert!(crossings >= 5, "phase line crossed {crossings} times");
+
+    let mut n_out = EosOut::default();
+    n_out.resize(b.len());
+    eos.eval_batch(
+        BatchKey::default(),
+        &b,
+        &mut n_out,
+        &mut (),
+        &mut CostCounters::default(),
+    )
+    .unwrap();
+    let f_out = frozen_eos_out(&ids, &cfg, &b);
+    for (nf, ff) in fields(&n_out).iter().zip(fields(&f_out)) {
+        for k in 0..b.len() {
+            assert!(
+                within_bounds(nf, ff, k),
+                "zone {k} route {:?}",
+                routes[k].route
+            );
+        }
+    }
+}
+
+#[test]
+fn non_default_skye_phase_controls_send_every_zone_to_the_frozen_cascade_bit_identically(
+) {
+    let (ids, b) = white_dwarf_batch();
+    let mut rule = EosConfig::default();
+    rule.skye.skye_solid_mixing_rule = match rule.skye.skye_solid_mixing_rule {
+        SkyeSolidMixingRule::Pc => SkyeSolidMixingRule::Ogata,
+        SkyeSolidMixingRule::Ogata => SkyeSolidMixingRule::Pc,
+    };
+    let mut bounds = EosConfig::default();
+    bounds.skye.skye_min_gamma_for_solid *= 0.8;
+    bounds.skye.skye_max_gamma_for_liquid *= 1.2;
+    for cfg in [rule, bounds] {
+        let eos = FastEos::with_config(ids.clone(), cfg).unwrap();
+        let routes = eos.eval_zones(&b).unwrap();
+        assert!(routes.iter().all(|r| r.route == Route::Frozen));
+        let frozen = spyres_next_eos::oracle::frozen_zones(&ids, &cfg, &b);
+        for (r, f) in routes.iter().zip(&frozen) {
+            assert!(r
+                .res
+                .iter()
+                .zip(&f.res)
+                .all(|(a, b)| a.to_bits() == b.to_bits()));
+            assert!(r
+                .d_dlnd
+                .iter()
+                .zip(&f.d_dlnd)
+                .all(|(a, b)| a.to_bits() == b.to_bits()));
+            assert!(r
+                .d_dln_t
+                .iter()
+                .zip(&f.d_dln_t)
+                .all(|(a, b)| a.to_bits() == b.to_bits()));
         }
     }
 }

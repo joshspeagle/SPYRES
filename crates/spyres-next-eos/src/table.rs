@@ -373,14 +373,7 @@ impl CombinedTable {
                 dense.get(idx(iq + 1, jt + 1)).ok_or(Decline::Grid)?,
             ];
             for (cv, v) in c.iter_mut().zip(verts) {
-                for &(dst, src, len) in &RUNS {
-                    for (d, s) in cv[dst..dst + len]
-                        .iter_mut()
-                        .zip(&v.coeffs[src..src + len])
-                    {
-                        *d += wt * s;
-                    }
-                }
+                accumulate(cv, &v.coeffs, wt);
             }
         }
         let out = bicubic(&c, q0, log_q, q0 + g.dq, t0, log_t, t0 + g.dt);
@@ -398,6 +391,25 @@ impl CombinedTable {
             return Err(Decline::Bad);
         }
         Ok(out)
+    }
+}
+
+/// Adds `wt` times the [`RUNS`] of one vertex's coefficients to `cv`, with
+/// constant bounds so that the loops unroll and vectorise.
+#[inline]
+fn accumulate(cv: &mut [f64; NQ * 4], vc: &[f64; 64], wt: f64) {
+    const _: () = assert!(RUNS[0].0 == 0 && RUNS[0].1 == 0 && RUNS[0].2 == 12);
+    const _: () =
+        assert!(RUNS[1].0 == 12 && RUNS[1].1 == 16 && RUNS[1].2 == 24);
+    const _: () = assert!(RUNS[2].0 == 36 && RUNS[2].1 == 56 && RUNS[2].2 == 4);
+    for i in 0..12 {
+        cv[i] += wt * vc[i];
+    }
+    for i in 0..24 {
+        cv[12 + i] += wt * vc[16 + i];
+    }
+    for i in 0..4 {
+        cv[36 + i] += wt * vc[56 + i];
     }
 }
 

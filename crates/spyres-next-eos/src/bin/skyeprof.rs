@@ -105,6 +105,11 @@ fn main() {
         / n as f64;
     println!("Skye zones {n}; species selected per zone {nsp:.1} (above 1e-7 in y: {nsp7:.1})");
     let mut out = EosEvalOutput::zeros(0);
+    let all_sc: Vec<_> = az
+        .iter()
+        .zip(&acmi)
+        .map(|(&z, &m)| spyres_next_eos::skye::SolidConst::new(z, m))
+        .collect();
     let whole = time(n, passes, |i| {
         let s = &zs[i];
         get_skye_for_eosdt_into(
@@ -299,6 +304,81 @@ fn main() {
         .val
     });
     println!("  excor7 {exc:.2}, liquid screening over species {lscr:.2}, solid screening over species {sscr:.2}, solid mixing rule {smix:.2}");
+    let scs: Vec<Vec<_>> = zs
+        .iter()
+        .map(|s| {
+            s.az.iter()
+                .zip(&s.acmi)
+                .map(|(&z, &m)| spyres_next_eos::skye::SolidConst::new(z, m))
+                .collect()
+        })
+        .collect();
+    let consts = time(n, passes, |i| {
+        let s = &zs[i];
+        s.az.iter()
+            .zip(&s.acmi)
+            .map(|(&z, &m)| spyres_next_eos::skye::SolidConst::new(z, m).s())
+            .sum::<f64>()
+    });
+    let pl0 = time(n, passes, |i| {
+        let s = &zs[i];
+        let (t, rs) = rs_of(s);
+        spyres_next_eos::skye::probe_liquid(
+            0,
+            t,
+            rs,
+            game_of(t, rs),
+            &s.ya,
+            &s.az,
+            &s.acmi,
+            &scs[i],
+        )
+    });
+    let pl1 = time(n, passes, |i| {
+        let s = &zs[i];
+        let (t, rs) = rs_of(s);
+        spyres_next_eos::skye::probe_liquid(
+            1,
+            t,
+            rs,
+            game_of(t, rs),
+            &s.ya,
+            &s.az,
+            &s.acmi,
+            &scs[i],
+        )
+    });
+    let mut o2 = EosEvalOutput::zeros(0);
+    let newsk = time(n, passes, |i| {
+        let s = &zs[i];
+        spyres_next_eos::skye::skye_liquid(
+            &sc, ht, s.t, s.rho, s.abar, s.zbar, &s.x, &zi, &acmi, &ab,
+            &all_sc, true, &mut o2,
+        )
+        .unwrap();
+        o2.res[0]
+    });
+    println!("  new: whole skye_liquid {newsk:.2}; liquid OCP+extrap {pl0:.2}, liquid screening {pl1:.2} (each incl. rs setup {:.2})", 0.0);
+    let solv = time(n, passes, |i| {
+        let s = &zs[i];
+        let (t, rs) = rs_of(s);
+        let g = game_of(t, rs);
+        let fl = vec![0.1; s.ya.len()];
+        spyres_next_eos::skye::probe_solid_value(
+            t.val, rs.val, g.val, &s.ya, &s.az, &scs[i], &fl,
+        )
+    });
+    let smx = time(n, passes, |i| {
+        let s = &zs[i];
+        let (t, rs) = rs_of(s);
+        let g = game_of(t, rs);
+        spyres_next_eos::skye::probe_solid_mixing(g.val, &s.ya, &s.az, &scs[i])
+    });
+    println!(
+        "  new solid mixing value {smx:.2}; default rule {:?}",
+        sc.skye_solid_mixing_rule
+    );
+    println!("  new solid value path {solv:.2} (constants prebuilt; building them costs {consts:.2})");
     let rso = time(n, passes, |i| rs_of(&zs[i]).1.val);
     let crl = time(n, passes, |i| {
         spyres_math::pow(zs[i].t, 1.0 / 3.0)

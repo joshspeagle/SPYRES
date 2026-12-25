@@ -8,7 +8,7 @@ use spyres_next_engine::micro::{BatchOutput, EosOut, ThermoBatch};
 use spyres_next_engine::state::SpeciesMajor;
 use spyres_next_num::{Exact, MathPolicy};
 
-use crate::fast::{write_eos_out, ZoneEos};
+use crate::fast::ZoneEos;
 use crate::zones::Zone;
 
 const LN10: f64 = spyres_const::LN10;
@@ -56,7 +56,7 @@ pub fn frozen_eos_out(
     let mut out = EosOut::default();
     out.resize(input.len());
     for (k, z) in r.iter().enumerate() {
-        write_eos_out(&mut out, k, input.ln_t[k], z);
+        write_eos_out_adapter(&mut out, k, input.ln_t[k], z);
     }
     out
 }
@@ -80,4 +80,59 @@ pub fn batch(zones: &[Zone]) -> ThermoBatch {
         zbar: vec![1.0; n],
         x,
     }
+}
+
+/// The first-star adapter's conversion of one zone to `EosOut`, unchanged
+/// (the F arm).
+#[allow(clippy::many_single_char_names)]
+pub fn write_eos_out_adapter(
+    out: &mut EosOut,
+    k: usize,
+    ln_t: f64,
+    r: &ZoneEos,
+) {
+    use spyres_const::CRAD;
+    use spyres_eos::{
+        I_CHI_RHO, I_CHI_T, I_CP, I_GAMMA1, I_GRAD_AD, I_LN_E, I_LN_PGAS,
+        I_LN_S,
+    };
+    use spyres_next_engine::micro::Field;
+    let set = |f: &mut Field, v: f64, dr: f64, dt: f64| {
+        f.val[k] = v;
+        f.d_ln_rho[k] = dr;
+        f.d_ln_t[k] = dt;
+    };
+    let t = Exact::exp(ln_t);
+    let t2 = t * t;
+    let prad = CRAD * t2 * t2 / 3.0;
+    let pgas = Exact::exp(r.res[I_LN_PGAS]);
+    let p = pgas + prad;
+    let fg = pgas / p;
+    set(
+        &mut out.ln_p,
+        Exact::ln(p),
+        fg * r.d_dlnd[I_LN_PGAS],
+        fg * r.d_dln_t[I_LN_PGAS] + 4.0 * prad / p,
+    );
+    let e = Exact::exp(r.res[I_LN_E]);
+    set(&mut out.e, e, e * r.d_dlnd[I_LN_E], e * r.d_dln_t[I_LN_E]);
+    let s = Exact::exp(r.res[I_LN_S]);
+    set(&mut out.s, s, s * r.d_dlnd[I_LN_S], s * r.d_dln_t[I_LN_S]);
+    for (f, i) in [
+        (&mut out.grad_ad, I_GRAD_AD),
+        (&mut out.cp, I_CP),
+        (&mut out.gamma1, I_GAMMA1),
+        (&mut out.chi_rho, I_CHI_RHO),
+        (&mut out.chi_t, I_CHI_T),
+    ] {
+        set(f, r.res[i], r.d_dlnd[i], r.d_dln_t[i]);
+    }
+    let (cr, ct) = (r.res[I_CHI_RHO], r.res[I_CHI_T]);
+    let d = ct / cr;
+    set(
+        &mut out.delta,
+        d,
+        (r.d_dlnd[I_CHI_T] - d * r.d_dlnd[I_CHI_RHO]) / cr,
+        (r.d_dln_t[I_CHI_T] - d * r.d_dln_t[I_CHI_RHO]) / cr,
+    );
 }

@@ -69,6 +69,19 @@ fn main() {
             .val[0]
     });
     println!("table, same 4 zones repeated (cache-hot) {hot:.3}");
+    let nw: f64 =
+        ws.iter().map(|w| w.as_slice().len() as f64).sum::<f64>() / n as f64;
+    println!("tables per zone {nw:.2}");
+    let te = time(n, |i| {
+        t.eval(comps[i].xh, comps[i].xz, lr[i], lt[i]).unwrap().val[0]
+    });
+    let ce = time(n, |i| {
+        let c = get_composition_info_from_props(&props, &zones[i].x, true);
+        t.eval(c.xh, c.xz, lr[i], lt[i]).unwrap().val[0]
+    });
+    println!(
+        "table.eval with weights {te:.3}; composition + table.eval {ce:.3}"
+    );
     let fa = time(n, |i| {
         spyres_eos::get_free_eos_alfa(&cfg.free_eos, lr[i], lt[i], comps[i].xz)
             .0

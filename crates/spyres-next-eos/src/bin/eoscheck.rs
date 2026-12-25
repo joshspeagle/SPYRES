@@ -48,21 +48,57 @@ fn main() {
     let (chem_id, zones) = load(&PathBuf::from(&a[1]), a[2].parse().unwrap());
     let fd_every: usize = a[3].parse().unwrap();
     let cfg = EosConfig::default();
-    let eos = FastEos::new(chem_id.clone()).unwrap();
+    let compiled = std::env::var("SKYE_COMPILED").map_or(true, |v| v != "0");
+    let eos = FastEos::new(chem_id.clone())
+        .unwrap()
+        .with_compiled_skye(compiled);
+    println!("compiled Skye (idea 5): {compiled}");
     let b = batch(&zones);
     let n = b.len();
     let routes = eos.eval_zones(&b).unwrap();
-    let n_table = routes.iter().filter(|r| r.route == Route::Table).count();
+    let cnt = |r: Route| routes.iter().filter(|z| z.route == r).count();
     println!(
-        "zones {n}: table route {n_table} ({:.1}%), frozen route {}",
-        100.0 * n_table as f64 / n as f64,
-        n - n_table
+        "zones {n}: routes table {}, skye {}, skye blend {}, frozen {}",
+        cnt(Route::Table),
+        cnt(Route::Skye),
+        cnt(Route::SkyeBlend),
+        cnt(Route::Frozen)
     );
     let f = frozen_eos_out(&chem_id, &cfg, &b);
     let nn = new_out(&eos, &b);
     println!("values and partials against frozen (allowance 1e-12|v| for values, 1e-12(|d|+|v|) for partials); worst err/allowance and failures:");
+    // One-ulp sensitivity S of the frozen arm (registered exception, idea 5).
+    let ulp = |x: f64, up: bool| {
+        if up {
+            f64::from_bits(x.to_bits() + 1)
+        } else {
+            f64::from_bits(x.to_bits() - 1)
+        }
+    };
+    let shifted_ulp = |which: u8, up: bool| {
+        let mut c = b.clone();
+        for k in 0..n {
+            if which == 0 {
+                c.ln_t[k] = ulp(c.ln_t[k], up);
+            } else {
+                c.ln_rho[k] = ulp(c.ln_rho[k], up);
+            }
+        }
+        frozen_eos_out(&chem_id, &cfg, &c)
+    };
+    let sens: Vec<_> = if compiled {
+        [(0, true), (0, false), (1, true), (1, false)]
+            .iter()
+            .map(|&(w, u)| shifted_ulp(w, u))
+            .collect()
+    } else {
+        Vec::new()
+    };
     let mut all_ok = true;
-    for ((name, ff), (_, nf)) in fields(&f).iter().zip(fields(&nn).iter()) {
+    for (fi, ((name, ff), (_, nf))) in
+        fields(&f).iter().zip(fields(&nn).iter()).enumerate()
+    {
+        let mut exc = 0usize;
         let mut worst = [0.0_f64; 3];
         let mut fails = [0usize; 3];
         let mut bits = 0usize;
@@ -78,9 +114,25 @@ fn main() {
                 (ff.d_ln_t[k], nf.d_ln_t[k], 1e-12 * (ff.d_ln_t[k].abs() + v)),
             ];
             let mut same = true;
+            let on_compiled = compiled
+                && matches!(routes[k].route, Route::Skye | Route::SkyeBlend);
             for (j, (x, y, al)) in parts.iter().enumerate() {
                 same &= x.to_bits() == y.to_bits();
                 let r = if x == y { 0.0 } else { (x - y).abs() / al };
+                if !(r <= 1.0) && on_compiled {
+                    let s_k = sens
+                        .iter()
+                        .map(|o| {
+                            let g = fields(o)[fi].1;
+                            let z = [g.val[k], g.d_ln_rho[k], g.d_ln_t[k]][j];
+                            (z - x).abs()
+                        })
+                        .fold(0.0_f64, f64::max);
+                    if (x - y).abs() <= 2.0 * s_k {
+                        exc += 1;
+                        continue;
+                    }
+                }
                 worst[j] = worst[j].max(r);
                 if !(r <= 1.0) {
                     fails[j] += 1;
@@ -89,7 +141,16 @@ fn main() {
             bits += usize::from(same);
         }
         all_ok &= fails.iter().all(|&c| c == 0);
-        println!("  {name:8} value {:.2e} ({}), d_lnrho {:.2e} ({}), d_lnT {:.2e} ({}); bit-identical zones {bits}", worst[0], fails[0], worst[1], fails[1], worst[2], fails[2]);
+        let skye_bits = (0..n)
+            .filter(|&k| {
+                routes[k].route == Route::Skye
+                    && ff.val[k].to_bits() == nf.val[k].to_bits()
+                    && ff.d_ln_rho[k].to_bits() == nf.d_ln_rho[k].to_bits()
+                    && ff.d_ln_t[k].to_bits() == nf.d_ln_t[k].to_bits()
+            })
+            .count();
+        print!("  [skye-route bit-identical {skye_bits}]");
+        println!("  {name:8} value {:.2e} ({}), d_lnrho {:.2e} ({}), d_lnT {:.2e} ({}); bit-identical zones {bits}; zone-parts passing by the 2S exception {exc}", worst[0], fails[0], worst[1], fails[1], worst[2], fails[2]);
     }
     println!(
         "mark item 2 (values within bound): {}",
