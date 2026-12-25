@@ -202,34 +202,24 @@ impl Integrator for BeVarcontrol {
     }
 
     /// `x += (dt / dt_0) (x_0 - x_1)`, with `x_0` the most recent accepted
-    /// state (reached by a step `dt_0`) and `x_1` the one before. When the
-    /// most recent entry is not the solve's start (a stage before the
-    /// structure solve changed the unknowns), it plays the part of `x_1`.
+    /// state (reached by a step `dt_0`) and `x_1` the one before: the last
+    /// step's change, scaled to `dt`, added to the solve's start `x`
+    /// whatever it is (a stage before the structure solve may have moved
+    /// it from `x_0`). Nothing moves without two accepted states on the
+    /// current mesh.
     fn predict(&self, past: &[PastStep], dt: f64, x: &mut [f64]) {
-        let Some(p0) = past.first() else {
+        let (Some(p0), Some(p1)) = (past.first(), past.get(1)) else {
             return;
         };
-        if p0.x.len() != x.len() {
+        if p0.x.len() != x.len() || p1.x.len() != x.len() {
             return;
         }
-        let same =
-            p0.x.iter()
-                .zip(x.iter())
-                .all(|(a, b)| a.to_bits() == b.to_bits());
-        let (prev, dt_prev) = if same {
-            match past.get(1) {
-                Some(p) if p.x.len() == x.len() => (&p.x, p0.dt),
-                _ => return,
-            }
-        } else {
-            (&p0.x, p0.dt)
-        };
-        if dt_prev.is_nan() || dt_prev <= 0.0 {
+        if p0.dt.is_nan() || p0.dt <= 0.0 {
             return;
         }
-        let r = dt / dt_prev;
-        for (xi, pi) in x.iter_mut().zip(prev.iter()) {
-            *xi += r * (*xi - *pi);
+        let r = dt / p0.dt;
+        for ((xi, a), b) in x.iter_mut().zip(&p0.x).zip(&p1.x) {
+            *xi += r * (a - b);
         }
     }
 
@@ -748,5 +738,71 @@ impl Controller for StarController {
         rails: &Rails,
     ) -> f64 {
         self.fallback.on_failure(dt, failure, rails)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn past(x0: &[f64], dt0: f64, x1: &[f64]) -> Vec<PastStep> {
+        vec![
+            PastStep {
+                dt: dt0,
+                x: x0.to_vec(),
+            },
+            PastStep {
+                dt: f64::NAN,
+                x: x1.to_vec(),
+            },
+        ]
+    }
+
+    #[test]
+    fn a_solve_start_moved_by_an_earlier_stage_still_gets_the_last_steps_change(
+    ) {
+        // The last step changed the unknowns by (1, -2) in dt0 = 2; a step
+        // of 3 adds 1.5 times that to the solve's start, also when a stage
+        // before the solve moved the start away from the last state.
+        let i = BeVarcontrol::new(false);
+        let p = past(&[10.0, 20.0], 2.0, &[9.0, 22.0]);
+        let mut same = vec![10.0, 20.0];
+        i.predict(&p, 3.0, &mut same);
+        assert_eq!(same, vec![11.5, 17.0]);
+        let mut moved = vec![10.5, 19.0];
+        i.predict(&p, 3.0, &mut moved);
+        assert_eq!(moved, vec![12.0, 16.0]);
+        // One accepted state only: nothing to extrapolate.
+        let mut lone = vec![10.0, 20.0];
+        i.predict(&p[..1], 3.0, &mut lone);
+        assert_eq!(lone, vec![10.0, 20.0]);
+    }
+
+    #[test]
+    fn the_prediction_error_of_a_smooth_state_is_second_order_in_the_step() {
+        // u(t) = exp(sin t) per unknown with phase shifts: the linear
+        // extrapolation from t - h and t to t + h misses by O(h^2), so
+        // halving h divides the error by 4.
+        let u = |t: f64| -> Vec<f64> {
+            (0..4).map(|k| (t + 0.3 * k as f64).sin().exp()).collect()
+        };
+        let i = BeVarcontrol::new(false);
+        let error = |h: f64| -> f64 {
+            let (t0, t1) = (1.0, 1.0 - h);
+            let p = past(&u(t0), h, &u(t1));
+            let mut x = u(t0);
+            i.predict(&p, h, &mut x);
+            x.iter()
+                .zip(u(t0 + h))
+                .map(|(a, b)| (a - b).abs())
+                .fold(0.0, f64::max)
+        };
+        for h in [0.04, 0.02, 0.01] {
+            let ratio = error(h) / error(h / 2.0);
+            assert!(
+                (3.7..=4.3).contains(&ratio),
+                "h {h}: error ratio {ratio}, not second order"
+            );
+        }
     }
 }

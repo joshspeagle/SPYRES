@@ -852,6 +852,10 @@ pub struct Engine<P: MathPolicy, R: Recipe<P>, E: Extras> {
     poisoned: Option<String>,
     /// Whether the current try follows a rejected or failed one.
     retrying: bool,
+    /// Structure solves run so far in the current try. Only the first
+    /// starts from the integrator's prediction; a later one (a corrector
+    /// pass) starts from the trial state the earlier passes left.
+    structure_solves: usize,
     layout: Layout,
     budget: ErrorBudget,
     rails: Rails,
@@ -984,6 +988,7 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             past: Vec::new(),
             poisoned: None,
             retrying: false,
+            structure_solves: 0,
             layout,
             budget,
             rails: settings.rails,
@@ -1942,6 +1947,7 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
     /// earlier try.
     fn attempt(&mut self, dt: f64) -> Result<Vec<EstimatorTerm>, EngineError> {
         let mut terms = Vec::new();
+        self.structure_solves = 0;
         let tol = self.budget.tolerance(ErrorSource::Cache);
         let comp = (self.comp_sensitivity > 0.0 && tol > 0.0)
             .then_some((self.comp_sensitivity, tol));
@@ -2052,6 +2058,10 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
     }
 
     /// One Newton solve per integrator stage over the assembled system.
+    /// The first structure solve of a try starts from the prediction; a
+    /// later one starts from the trial state as the earlier passes left it
+    /// (their solution with the composition solved again), with no
+    /// one-iteration estimate.
     fn structure_solve(
         &mut self,
         dt: f64,
@@ -2072,6 +2082,7 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             products,
             retrying,
             remap_term,
+            structure_solves,
             ..
         } = self;
         let Components {
@@ -2105,6 +2116,9 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
         let mut x = vec![0.0; n];
         layout.gather(trial, &mut x)?;
         history.push(x.clone());
+        // Only the first structure solve of the try reads the past.
+        *structure_solves += 1;
+        let past = &past[..past.len() * usize::from(*structure_solves == 1)];
         let trust = remap_term.is_none() && !*retrying;
         newton.predicted(predict(integrator, past, trust, layout, dt, &mut x));
         let coupled_transport = coupled.then_some(&*transport);

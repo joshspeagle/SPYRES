@@ -1228,6 +1228,177 @@ impl Newton<DiagonalSolver> for EvalThenFail {
     }
 }
 
+/// Per structure solve: the unknowns it starts from, those it ends with
+/// and the prediction displacement it was handed.
+type Solves = Rc<RefCell<Vec<(Vec<f64>, Vec<f64>, Option<f64>)>>>;
+
+/// Newton that records, for each solve, the unknowns it starts from, the
+/// unknowns it ends with and the prediction displacement it was handed,
+/// then solves as the no-op Newton does.
+#[derive(Debug)]
+struct RecordingNewton {
+    seen: Solves,
+    pending: Option<f64>,
+    inner: NoopNewton,
+}
+
+impl Component for RecordingNewton {
+    fn name(&self) -> &'static str {
+        "recording-newton"
+    }
+
+    fn error_sources(&self) -> &'static [ErrorSource] {
+        &[ErrorSource::Newton]
+    }
+}
+
+impl Newton<DiagonalSolver> for RecordingNewton {
+    fn solve<S: NonlinearSystem>(
+        &mut self,
+        system: &mut S,
+        linear: &mut DiagonalSolver,
+        x: &mut [f64],
+        tol: f64,
+        work: &mut CostCounters,
+    ) -> Result<NewtonOutcome, SolveError> {
+        let entry = x.to_vec();
+        let out = self.inner.solve(system, linear, x, tol, work);
+        self.seen
+            .borrow_mut()
+            .push((entry, x.to_vec(), self.pending.take()));
+        out
+    }
+
+    fn invalidate(&mut self) {
+        Newton::<DiagonalSolver>::invalidate(&mut self.inner);
+    }
+
+    fn predicted(&mut self, displacement: Option<f64>) {
+        self.pending = displacement;
+    }
+}
+
+/// Backward Euler whose prediction moves every unknown by `shift`.
+#[derive(Debug)]
+struct ShiftingPrediction {
+    shift: f64,
+}
+
+impl Component for ShiftingPrediction {
+    fn name(&self) -> &'static str {
+        "shifting-prediction"
+    }
+
+    fn error_sources(&self) -> &'static [ErrorSource] {
+        &[ErrorSource::Time]
+    }
+}
+
+impl Integrator for ShiftingPrediction {
+    fn n_stages(&self) -> usize {
+        1
+    }
+
+    fn stage(&self, _: usize) -> StageCoefficients {
+        StageCoefficients::backward_euler()
+    }
+
+    fn order(&self) -> u32 {
+        1
+    }
+
+    fn weights(&self, layout: &Layout, x: &[f64], w: &mut [f64]) {
+        BackwardEuler.weights(layout, x, w);
+    }
+
+    fn estimate(&self, _: &[Vec<f64>], _: &[f64], _: f64) -> EstimatorTerm {
+        EstimatorTerm::zero(ErrorSource::Time)
+    }
+
+    fn predictor_depth(&self) -> usize {
+        1
+    }
+
+    fn predict(&self, _: &[PastStep], _: f64, x: &mut [f64]) {
+        for v in x {
+            *v += self.shift;
+        }
+    }
+}
+
+/// The recipe of the two-pass prediction test.
+type Recorded = Custom<
+    Noop<EosOut>,
+    ShiftingPrediction,
+    NoEvents,
+    Stages,
+    NoBurn,
+    NoTransport,
+    RecordingNewton,
+>;
+
+#[test]
+fn a_second_structure_solve_of_a_try_starts_from_the_first_solves_solution() {
+    // Two structure solves per try (a corrector pass). The first starts
+    // from the prediction (the start moved by the shift); the second must
+    // start from the first one's solution bit for bit, unpredicted, with
+    // no one-iteration estimate. The second step is checked: the first
+    // has no accepted past to predict from.
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let c = custom::<Exact, _, _, _, _, _, _>(
+        Noop::<EosOut>::default(),
+        ShiftingPrediction { shift: 0.25 },
+        NoEvents,
+        Stages::of(&[SplitOp::Structure, SplitOp::Structure]),
+        NoBurn::default(),
+        NoTransport::new(Fidelity::Full),
+        0,
+    );
+    let c: Components<Exact, Recorded> = Components {
+        eos: c.eos,
+        opacity: c.opacity,
+        neutrino: c.neutrino,
+        physics: c.physics,
+        mesh: c.mesh,
+        integrator: c.integrator,
+        controller: c.controller,
+        limits: c.limits,
+        events: c.events,
+        linear: c.linear,
+        newton: RecordingNewton {
+            seen: Rc::clone(&seen),
+            pending: None,
+            inner: noop_newton(),
+        },
+        splitting: c.splitting,
+        burn: c.burn,
+        transport: c.transport,
+    };
+    let mut e = Engine::new(
+        c,
+        NoExtras,
+        initial_state(),
+        settings(SpeedPreset::Full, shares()),
+    )
+    .expect("the test recipe builds");
+    e.step().expect("first step");
+    let start = {
+        let s = e.state();
+        let mut x = vec![0.0; s.n_zones() * e.layout().block_size()];
+        e.layout().gather(s, &mut x).expect("gather");
+        x
+    };
+    seen.borrow_mut().clear();
+    e.step().expect("second step");
+    let seen = seen.borrow();
+    assert_eq!(seen.len(), 2, "two structure solves");
+    let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+    let shifted: Vec<f64> = start.iter().map(|v| v + 0.25).collect();
+    assert_eq!(bits(&seen[0].0), bits(&shifted), "first solve: predicted");
+    assert_eq!(bits(&seen[1].0), bits(&seen[0].1), "second solve: pass 1");
+    assert_eq!(seen[1].2, None, "no one-iteration estimate in pass 2");
+}
+
 /// Refreshes the Jacobian only when no factorization is held.
 #[derive(Debug, Default)]
 struct KeepFactor;
@@ -1447,6 +1618,10 @@ where
 type PartsEngine<Eo, Me, Ct, Nw, Sp, Bu, X> =
     Engine<Exact, Parts<Eo, Me, Ct, Nw, Sp, Bu>, X>;
 
+/// [`try_parts`]'s result.
+type PartsResult<Eo, Me, Ct, Nw, Sp, Bu, X> =
+    Result<PartsEngine<Eo, Me, Ct, Nw, Sp, Bu, X>, EngineError>;
+
 #[allow(clippy::too_many_arguments)]
 fn parts<Eo, Me, Ct, Nw, Sp, Bu, X>(
     eos: Eo,
@@ -1483,7 +1658,7 @@ fn try_parts<Eo, Me, Ct, Nw, Sp, Bu, X>(
     burn: Bu,
     extras: X,
     shares: Vec<(ErrorSource, f64)>,
-) -> Result<PartsEngine<Eo, Me, Ct, Nw, Sp, Bu, X>, EngineError>
+) -> PartsResult<Eo, Me, Ct, Nw, Sp, Bu, X>
 where
     Eo: Eos<Exact>,
     Me: Mesh<Exact>,
