@@ -70,17 +70,20 @@ impl Provider<Exact> for OracleKap {
         out.resize(n);
         let ns = self.chem_id.len();
         // Zones whose EOS side data are missing or stale.
-        let side = self
-            .side
-            .lock()
-            .map_err(|_| MicroError::Oracle {
+        // Only this batch's zones of the side table (a zone chunk reads
+        // its own slice).
+        let side: Vec<_> = {
+            let all = self.side.lock().map_err(|_| MicroError::Oracle {
                 provider: NAME,
                 message: "poisoned side table".into(),
-            })?
-            .clone();
+            })?;
+            let lo = input.first_zone.min(all.len());
+            let hi = (input.first_zone + n).min(all.len());
+            all[lo..hi].to_vec()
+        };
         let stale: Vec<usize> = (0..n)
             .filter(|&k| {
-                side.get(input.first_zone + k).is_none_or(|z| {
+                side.get(k).is_none_or(|z| {
                     z.ln_rho_bits != input.ln_rho[k].to_bits()
                         || z.ln_t_bits != input.ln_t[k].to_bits()
                         || z.x_fp != x_fingerprint(input, k)
@@ -107,7 +110,7 @@ impl Provider<Exact> for OracleKap {
                     [r.res[I_ETA], r.d_dlnd[I_ETA], r.d_dln_t[I_ETA]],
                 )
             } else {
-                let z = side[input.first_zone + k];
+                let z = side[k];
                 (z.lnfree_e, z.eta)
             };
             for (s, v) in xa.iter_mut().enumerate() {

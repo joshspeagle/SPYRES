@@ -910,6 +910,7 @@ dependencies = [
 name = "spyres-next-star"
 version = "0.1.0"
 dependencies = [
+ "rayon",
  "spyres-next-capture",
  "spyres-next-engine",
  "spyres-next-micro",

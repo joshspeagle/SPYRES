@@ -28,14 +28,17 @@
 #![forbid(unsafe_code)]
 #![allow(clippy::similar_names, clippy::many_single_char_names)]
 
+pub mod chunked;
 pub mod consts;
 mod eos;
 mod kap;
 mod neu;
+pub mod pool;
 pub mod timers;
 
 use spyres_next_engine::Nuclide;
 
+pub use chunked::Chunked;
 pub use eos::{EosSide, OracleEos};
 pub use kap::OracleKap;
 pub use neu::OracleNeu;

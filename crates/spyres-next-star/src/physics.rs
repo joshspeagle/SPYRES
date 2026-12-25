@@ -389,7 +389,8 @@ pub fn fill_thermo_batch(state: &State, b: &mut ThermoBatch) {
 pub struct StructureScratch {
     batch: ThermoBatch,
     net: NetOut,
-    hints: NetHints,
+    /// One warm-start entry per zone chunk.
+    hints: Vec<NetHints>,
 }
 
 impl Clone for StructureScratch {
@@ -397,7 +398,7 @@ impl Clone for StructureScratch {
         Self {
             batch: self.batch.clone(),
             net: self.net.clone(),
-            hints: NetHints::default(),
+            hints: Vec::new(),
         }
     }
 }
@@ -485,13 +486,14 @@ impl StarStructure {
         work: &mut CostCounters,
     ) -> Result<(), SolveError> {
         fill_thermo_batch(trial, &mut scratch.batch);
-        Provider::<P>::eval_batch(
-            self.network.as_ref(),
+        spyres_next_micro::chunked::eval_chunked::<P, CompiledNetwork>(
+            &self.network,
             BatchKey::new(trial.model_number, 0),
             &scratch.batch,
             &mut scratch.net,
             &mut scratch.hints,
             work,
+            spyres_next_micro::chunked::DEFAULT_CHUNK,
         )?;
         Ok(())
     }
