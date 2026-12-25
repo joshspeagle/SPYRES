@@ -1418,11 +1418,17 @@ def parse_departure_mapping(
                 f"{origin}: invalid approval_status {approval_status!r} "
                 f"(expected one of {DEPARTURE_APPROVAL_STATUSES})"
             )
-        elif approval_status == "approved" and evidence == ():
-            errors.append(
-                f"{origin}: 'evidence' must be non-empty when "
-                "approval_status == 'approved'"
-            )
+        elif approval_status == "approved":
+            if evidence == ():
+                errors.append(
+                    f"{origin}: 'evidence' must be non-empty when "
+                    "approval_status == 'approved'"
+                )
+            if not (approved_by and approved_by.strip()):
+                errors.append(
+                    f"{origin}: 'approved_by' must be non-empty when "
+                    "approval_status == 'approved'"
+                )
     if deferred_issue:
         try:
             validate_issue_ref(deferred_issue)
@@ -1433,11 +1439,17 @@ def parse_departure_mapping(
             f"{origin}: invalid flag_expires {flag_expires!r} "
             "(expected YYYY-MM-DD or vX.Y.Z)"
         )
-    if flag_name and not (ledger_id and ledger_id.strip()):
-        errors.append(
-            f"{origin}: live experiment flag {flag_name!r} requires a "
-            "non-empty 'ledger_id'"
-        )
+    if flag_name:
+        if not (ledger_id and ledger_id.strip()):
+            errors.append(
+                f"{origin}: live experiment flag {flag_name!r} requires a "
+                "non-empty 'ledger_id'"
+            )
+        if not (flag_expires and flag_expires.strip()):
+            errors.append(
+                f"{origin}: live experiment flag {flag_name!r} requires a "
+                "non-empty 'flag_expires'"
+            )
     if notes and not notes.strip():
         errors.append(f"{origin}: 'notes' must not be whitespace-only")
 

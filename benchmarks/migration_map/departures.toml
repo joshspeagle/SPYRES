@@ -11,7 +11,7 @@
 #   control:<namelist>:<mesa_name> | column:<name> | hook:<name> |
 #   field:<name> | routine:<upstream_path>::<routine_name>
 #
-# Any row with a non-empty `flag_name` must set a non-empty `ledger_id`
-# referring to an open registered experiment in `--ledger`.
+# Any row with a non-empty `flag_name` must set both a non-empty `ledger_id`
+# referring to a registered experiment in `--ledger` and `flag_expires`.
 schema_version = 1
 departures = []

@@ -80,6 +80,7 @@ def _dep_block(**overrides: object) -> str:
         "affected_outputs": ["num_zones"],
         "evidence": ["case:star/timing"],
         "approval_status": "approved",
+        "approved_by": "project-lead",
         "algorithm_name": "spyres_adaptive_remesh",
     }
     data.update(overrides)
@@ -223,6 +224,14 @@ def test_departure_schema_rejects_malformed_and_policy_violations(
             "must be non-empty when approval_status == 'approved'",
         ),
         (
+            "approved without approved_by",
+            "schema_version = 1\n" + _dep_block(approved_by=None),
+            (
+                "'approved_by' must be non-empty when "
+                "approval_status == 'approved'"
+            ),
+        ),
+        (
             "bad deferred_issue",
             "schema_version = 1\n" + _dep_block(deferred_issue="not-an-issue"),
             "issue",
@@ -237,8 +246,15 @@ def test_departure_schema_rejects_malformed_and_policy_violations(
         ),
         (
             "live flag missing ledger_id",
-            "schema_version = 1\n" + _dep_block(flag_name="exp_flag"),
+            "schema_version = 1\n"
+            + _dep_block(flag_name="exp_flag", flag_expires="v0.3.0"),
             "requires a non-empty 'ledger_id'",
+        ),
+        (
+            "live flag missing flag_expires",
+            "schema_version = 1\n"
+            + _dep_block(flag_name="exp_flag", ledger_id="exp-1"),
+            "requires a non-empty 'flag_expires'",
         ),
         (
             "duplicate id",
@@ -298,7 +314,7 @@ def test_real_ledger_rejects_broken_hash_unknown_field_and_unregistered(
     )
     assert not r_hash.ok
     assert r_hash.ledger_error_count >= 1
-    assert any("not an open registered experiment" in e for e in r_hash.errors)
+    assert any("not a registered experiment" in e for e in r_hash.errors)
 
     # 2. Unknown field in ledger JSONL row.
     extra = _make_reg("exp-remesh-01")
@@ -329,7 +345,7 @@ def test_real_ledger_rejects_broken_hash_unknown_field_and_unregistered(
     )
     assert not r_other.ok
     assert r_other.ledger_error_count == 0
-    assert any("not an open registered experiment" in e for e in r_other.errors)
+    assert any("not a registered experiment" in e for e in r_other.errors)
 
     # 4. Release mode rejects live flags and proposed departures.
     rel_report = check.check_migration_map(

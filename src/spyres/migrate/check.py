@@ -116,13 +116,14 @@ class LedgerCheckSummary:
 
     Attributes:
         entry_count: Non-blank rows read from the ledger JSONL file.
-        open_experiments: Experiment ids with a valid ``registration`` row.
+        registered_experiments: Experiment ids with a valid ``registration``
+            row.
         all_experiments: All experiment ids seen in the ledger summary.
         errors: Deterministic tuple of ledger validation problem messages.
     """
 
     entry_count: int
-    open_experiments: frozenset[str]
+    registered_experiments: frozenset[str]
     all_experiments: frozenset[str]
     errors: tuple[str, ...]
 
@@ -135,7 +136,7 @@ def _default_ledger_validator(ledger_path: pathlib.Path) -> LedgerCheckSummary:
     if not ledger_path.is_file():
         return LedgerCheckSummary(
             entry_count=0,
-            open_experiments=frozenset(),
+            registered_experiments=frozenset(),
             all_experiments=frozenset(),
             errors=(f"ledger file does not exist: {ledger_path}",),
         )
@@ -144,13 +145,13 @@ def _default_ledger_validator(ledger_path: pathlib.Path) -> LedgerCheckSummary:
     except (OSError, UnicodeDecodeError) as exc:
         return LedgerCheckSummary(
             entry_count=0,
-            open_experiments=frozenset(),
+            registered_experiments=frozenset(),
             all_experiments=frozenset(),
             errors=(f"{ledger_path}: failed to read ledger: {exc}",),
         )
     summary = lab_ledger.summarize(text)
     all_exps = frozenset(e.experiment for e in summary.experiments)
-    open_exps = frozenset(
+    registered_exps = frozenset(
         e.experiment for e in summary.experiments if e.registered
     )
     problems = tuple(
@@ -158,7 +159,7 @@ def _default_ledger_validator(ledger_path: pathlib.Path) -> LedgerCheckSummary:
     )
     return LedgerCheckSummary(
         entry_count=summary.rows,
-        open_experiments=open_exps,
+        registered_experiments=registered_exps,
         all_experiments=all_exps,
         errors=problems,
     )
@@ -232,10 +233,10 @@ def _check_departures(
                 )
         if ledger_summary is not None:
             if dep.flag_name:
-                if dep.ledger_id not in ledger_summary.open_experiments:
+                if dep.ledger_id not in ledger_summary.registered_experiments:
                     errors.append(
                         f"{origin}: live experiment flag {dep.flag_name!r} "
-                        f"references {dep.ledger_id!r}, which is not an open "
+                        f"references {dep.ledger_id!r}, which is not a "
                         f"registered experiment in {ledger_path}"
                     )
             elif dep.ledger_id:
