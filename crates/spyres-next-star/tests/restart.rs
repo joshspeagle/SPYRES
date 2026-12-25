@@ -235,6 +235,43 @@ fn restore_continues_bit_identically_with_split_composition() {
     check_restart(&cfg);
 }
 
+/// The Ledoux criterion with MESA's composition term (`#2225`, P3a).
+fn ledoux_config() -> StarConfig {
+    let mut cfg = default_config();
+    cfg.conv.criterion = spyres_next_star::mlt::Criterion::Ledoux(
+        spyres_next_star::mlt::LedouxMlt::default(),
+    );
+    cfg
+}
+
+#[test]
+fn restore_continues_bit_identically_under_the_ledoux_criterion() {
+    // The held composition term is not part of the snapshot: the restored
+    // engine computes it from the restored start state.
+    check_restart(&ledoux_config());
+}
+
+#[test]
+fn the_ledoux_restart_tests_start_from_a_nonzero_composition_term() {
+    // Not vacuous: the start state has composition gradients.
+    let cfg = ledoux_config();
+    let micro = Micro::new(&cfg).expect("microphysics");
+    let (d, _) = micro.evaluate(start_state()).expect("evaluate");
+    let glc = micro.composition_term(start_state(), &d).expect("term");
+    let n = glc.iter().filter(|v| **v != 0.0).count();
+    assert!(n >= 10, "only {n} faces with a composition term");
+}
+
+#[test]
+fn restore_continues_bit_identically_under_ledoux_with_a_corrector_pass() {
+    // Two passes per try: the second pass holds the first pass's term.
+    let mut cfg = ledoux_config();
+    cfg.corrector = true;
+    cfg.passes = 2;
+    cfg.keep_first_pass_d = true;
+    check_restart(&cfg);
+}
+
 /// Fields of two states that differ, with the largest difference.
 fn diff(a: &State, b: &State) -> String {
     let mut out = String::new();

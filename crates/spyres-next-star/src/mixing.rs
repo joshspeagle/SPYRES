@@ -30,10 +30,12 @@ use spyres_next_engine::transport::{Corrector, Transport, TransportMode};
 use spyres_next_engine::Component;
 use spyres_next_num::{CostCounters, MathPolicy, Real, WorkEvent};
 
-use crate::consts::FOUR_PI;
-use crate::mlt::{Convection, FaceOut};
-use crate::physics::{face_convection, face_masses, Cell, CellData};
+use crate::consts::{FOUR_PI, G};
+use crate::ledoux::{FaceTerms, Smoothing};
+use crate::mlt::{Convection, Criterion, FaceOut, MixClass};
+use crate::physics::{face_masses, face_mixing, Cell, CellData};
 use crate::species::N_SPECIES;
+use spyres_next_eos::FastEos;
 use spyres_next_num::Plain;
 use std::sync::{Arc, Mutex};
 
@@ -54,6 +56,25 @@ pub fn face_profile<P: MathPolicy>(
     derived: &Derived,
     conv: Convection,
 ) -> Vec<(f64, FaceOut<Plain<P>>)> {
+    face_profile_with::<P>(state, derived, conv, &[])
+        .into_iter()
+        .map(|(rho, f, _)| (rho, f))
+        .collect()
+}
+
+/// One face of [`face_profile_with`]: face density (g cm^-3), convection
+/// and mixing class.
+pub type FaceMix<P> = (f64, FaceOut<Plain<P>>, MixClass);
+
+/// [`face_profile`] with the Ledoux composition term `glc` held per face
+/// (`nz` entries; empty: zero everywhere) and each face's mixing class.
+#[must_use]
+pub fn face_profile_with<P: MathPolicy>(
+    state: &State,
+    derived: &Derived,
+    conv: Convection,
+    glc: &[f64],
+) -> Vec<FaceMix<P>> {
     let nz = state.n_zones();
     let cells = CellData {
         trial: state,
@@ -66,6 +87,7 @@ pub fn face_profile<P: MathPolicy>(
         m: face_masses(&state.dm),
         ln_rho: state.ln_rho.clone(),
         conv,
+        glc: glc.to_vec(),
     };
     let pool = spyres_next_micro::pool::global();
     if pool.threads() < 2 || nz <= FACE_CHUNK {
@@ -93,20 +115,24 @@ struct FaceInputs<P: MathPolicy> {
     m: Vec<f64>,
     ln_rho: Vec<f64>,
     conv: Convection,
+    glc: Vec<f64>,
 }
 
 impl<P: MathPolicy> FaceInputs<P> {
-    /// Face density and convection at face `k` (face 1 stands in for 0).
-    fn face(&self, k: usize) -> (f64, FaceOut<Plain<P>>) {
+    /// Face density, convection and class at face `k` (face 1 stands in
+    /// for 0).
+    fn face(&self, k: usize) -> FaceMix<P> {
         let nz = self.dm.len();
         let kk = k.max(1).min(nz - 1);
-        let (_, f) = face_convection(
+        let glc = self.glc.get(kk).copied().unwrap_or(0.0);
+        let (_, f, class) = face_mixing(
             &self.cells[kk - 1],
             &self.cells[kk],
             self.dm[kk - 1],
             self.dm[kk],
             self.m[kk],
             self.conv,
+            glc,
         );
         let (wo, wi) = (
             self.dm[kk] / (self.dm[kk - 1] + self.dm[kk]),
@@ -114,8 +140,183 @@ impl<P: MathPolicy> FaceInputs<P> {
         );
         let rho =
             wo * P::exp(self.ln_rho[kk - 1]) + wi * P::exp(self.ln_rho[kk]);
-        (rho, f)
+        (rho, f, class)
     }
+}
+
+/// The Ledoux composition term of the mixing component (`#2225`, P3a):
+/// its settings, the EOS it needs and the table it shares with the
+/// structure equations.
+#[derive(Debug, Clone)]
+pub struct LedouxTerm {
+    /// Smoothing of the term (MESA's
+    /// `num_cells_for_smooth_gradL_composition_term` and
+    /// `threshold_for_smooth_gradL_composition_term`).
+    pub smoothing: Smoothing,
+    /// Shared with the structure equations, which read it in
+    /// `prepare_structure`.
+    pub face_terms: FaceTerms,
+    /// The equation of state of the star's species (network order).
+    pub eos: Arc<FastEos>,
+    /// `(model_number, age, dt, nz, glc)` of the try that computed the
+    /// held term.
+    held: Option<(u64, f64, f64, usize, Vec<f64>)>,
+}
+
+impl LedouxTerm {
+    /// A composition term with `smoothing`, published in `face_terms`,
+    /// with the EOS `eos`.
+    #[must_use]
+    pub const fn new(
+        smoothing: Smoothing,
+        face_terms: FaceTerms,
+        eos: Arc<FastEos>,
+    ) -> Self {
+        Self {
+            smoothing,
+            face_terms,
+            eos,
+            held: None,
+        }
+    }
+
+    /// The term for the try starting at `state` with step `dt`: computed
+    /// from the state of the try's first pass (a fresh copy of the
+    /// step's start state) and held for the try's later passes, which
+    /// receive the same model number, age, step and zone count. A retry
+    /// with another step computes it afresh; a retry with the same step
+    /// starts from the same state, so the held term is the one it would
+    /// compute. Nothing of it enters a snapshot: after a restore the first
+    /// pass computes it from the restored state, bit for bit as before.
+    fn term<P: MathPolicy>(
+        &mut self,
+        state: &State,
+        derived: &Derived,
+        dt: f64,
+    ) -> Result<Vec<f64>, EngineError> {
+        let nz = state.n_zones();
+        #[allow(clippy::float_cmp)]
+        if let Some((model, age, h, n, g)) = &self.held {
+            if *model == state.model_number
+                && *age == state.age
+                && *h == dt
+                && *n == nz
+            {
+                return Ok(g.clone());
+            }
+        }
+        let glc =
+            composition_term::<P>(state, derived, &self.eos, self.smoothing)
+                .map_err(|message| EngineError::Component {
+                    component: "star-convective-mixing",
+                    message,
+                })?;
+        let stamp = (state.model_number, state.age, dt);
+        self.face_terms
+            .publish(stamp, glc.clone())
+            .map_err(|message| EngineError::Component {
+                component: "star-convective-mixing",
+                message,
+            })?;
+        self.held = Some((state.model_number, state.age, dt, nz, glc.clone()));
+        Ok(glc)
+    }
+}
+
+/// Index of `ln P_gas` in the frozen EOS results (`spyres-eos`
+/// `types.rs`, MESA's `i_lnPgas`).
+const I_LN_PGAS: usize = 0;
+
+/// The smoothed Ledoux composition term of `state` at every face
+/// ([`crate::ledoux`]), with the EOS `eos` of the state's species.
+///
+/// # Errors
+///
+/// On an EOS failure or a non-finite `B` ([`crate::ledoux::brunt_b`]).
+pub fn composition_term<P: MathPolicy>(
+    state: &State,
+    derived: &Derived,
+    eos: &Arc<FastEos>,
+    smoothing: Smoothing,
+) -> Result<Vec<f64>, String> {
+    let nz = state.n_zones();
+    let ns = state.x.n_species();
+    let t: Vec<f64> = state.ln_t.iter().map(|v| P::exp(*v)).collect();
+    let rho: Vec<f64> = state.ln_rho.iter().map(|v| P::exp(*v)).collect();
+    let ln_peos = derived.eos.ln_p.val.clone();
+    let peos: Vec<f64> = ln_peos.iter().map(|v| P::exp(*v)).collect();
+    let r: Vec<f64> = state.ln_r.iter().map(|v| P::exp(*v)).collect();
+    let m = face_masses(&state.dm);
+    let dm_bar: Vec<f64> = (0..nz)
+        .map(|k| {
+            if k == 0 {
+                0.5 * state.dm[0]
+            } else {
+                0.5 * (state.dm[k - 1] + state.dm[k])
+            }
+        })
+        .collect();
+    let mut xa = vec![0.0; nz * ns];
+    for sp in 0..ns {
+        for (k, v) in state.x.species(sp).iter().enumerate() {
+            xa[k * ns + sp] = *v;
+        }
+    }
+    let inp = crate::ledoux::BruntIn {
+        dq: &state.dm,
+        t: &t,
+        rho: &rho,
+        chi_t: &derived.eos.chi_t.val,
+        peos: &peos,
+        ln_peos: &ln_peos,
+        m: &m,
+        r: &r,
+        dm_bar: &dm_bar,
+        cgrav: G,
+        xa: &xa,
+        ns,
+    };
+    // First pass: record the EOS points; they are evaluated on the pool
+    // and replayed in the same order by the second pass, so the result
+    // does not depend on the thread count.
+    let mut req: Vec<(f64, f64, Vec<f64>)> = Vec::new();
+    crate::ledoux::brunt_b::<P, _>(&inp, |rho, t, x| {
+        req.push((P::ln(rho), P::ln(t), x.to_vec()));
+        Ok(0.0)
+    })?;
+    let n = req.len();
+    let req = Arc::new(req);
+    let job = {
+        let req = Arc::clone(&req);
+        let eos = Arc::clone(eos);
+        move |c: usize| {
+            (c * FACE_CHUNK..((c + 1) * FACE_CHUNK).min(n))
+                .map(|i| {
+                    let (ln_rho, ln_t, x) = &req[i];
+                    eos.eval_zone(*ln_rho, *ln_t, x, i)
+                        .map(|z| z.res[I_LN_PGAS])
+                        .map_err(|e| format!("Ledoux term EOS: {e}"))
+                })
+                .collect::<Vec<_>>()
+        }
+    };
+    let chunks = n.div_ceil(FACE_CHUNK);
+    let pool = spyres_next_micro::pool::global();
+    let parts = if pool.threads() < 2 || chunks <= 1 {
+        (0..chunks).map(job).collect::<Vec<_>>()
+    } else {
+        spyres_next_micro::pool::map_chunks(pool, chunks, job)
+    };
+    let mut ln_pgas = Vec::with_capacity(n);
+    for v in parts.into_iter().flatten() {
+        ln_pgas.push(v?);
+    }
+    let mut next = ln_pgas.into_iter();
+    let b = crate::ledoux::brunt_b::<P, _>(&inp, |_, _, _| {
+        next.next()
+            .ok_or_else(|| "Ledoux term: EOS replay ran out".to_owned())
+    })?;
+    Ok(crate::ledoux::composition_term(&b, smoothing))
 }
 
 /// Lab diagnostic (`#2222`): per face `[grad_rad, grad_t, d_mix, a]` of
@@ -160,6 +361,9 @@ pub struct ConvectiveMixing {
     first_pass: Option<(f64, f64, Vec<f64>)>,
     /// Lab diagnostic: the face table of the last call.
     pub face_log: Option<FaceLog>,
+    /// The Ledoux composition term (`#2225`, P3a); required under
+    /// [`Criterion::Ledoux`] and refused otherwise.
+    pub ledoux: Option<LedouxTerm>,
 }
 
 /// MESA's `remove_mixing_singletons` on the face coefficients `a` (length
@@ -242,6 +446,7 @@ impl ConvectiveMixing {
             sig_term_limit: SIG_TERM_LIMIT,
             first_pass: None,
             face_log: None,
+            ledoux: None,
         }
     }
 
@@ -261,6 +466,7 @@ impl ConvectiveMixing {
             sig_term_limit: SIG_TERM_LIMIT,
             first_pass: None,
             face_log: None,
+            ledoux: None,
         }
     }
 }
@@ -346,7 +552,23 @@ impl<P: MathPolicy> Transport<P> for ConvectiveMixing {
         work: &mut CostCounters,
     ) -> Result<(), EngineError> {
         let nz = state.n_zones();
-        let prof = face_profile::<P>(state, derived, self.conv);
+        let glc = match (&self.conv.criterion, &mut self.ledoux) {
+            (Criterion::Schwarzschild, None) => Vec::new(),
+            (Criterion::Ledoux(_), Some(l)) => l.term::<P>(state, derived, dt)?,
+            (Criterion::Ledoux(_), None) => {
+                return Err(EngineError::Component {
+                    component: "star-convective-mixing",
+                    message: "the Ledoux criterion needs its composition term".into(),
+                })
+            }
+            (Criterion::Schwarzschild, Some(_)) => {
+                return Err(EngineError::Component {
+                    component: "star-convective-mixing",
+                    message: "a Ledoux composition term under the Schwarzschild criterion".into(),
+                })
+            }
+        };
+        let prof = face_profile_with::<P>(state, derived, self.conv, &glc);
         work.record(WorkEvent::ProviderZones, 0);
         let mut a = vec![0.0; nz + 1];
         for k in 1..nz {
@@ -374,7 +596,7 @@ impl<P: MathPolicy> Transport<P> for ConvectiveMixing {
         if let Some(f) = &self.face_log {
             if let Ok(mut v) = f.0.lock() {
                 v.clear();
-                v.extend(prof.iter().zip(&a).map(|((_, o), ak)| {
+                v.extend(prof.iter().zip(&a).map(|((_, o, _), ak)| {
                     [o.grad_rad.val(), o.grad_t.val(), o.d_mix.val(), *ak]
                 }));
             }

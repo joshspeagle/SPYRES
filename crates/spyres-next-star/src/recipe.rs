@@ -85,6 +85,9 @@ pub struct StarConfig {
     pub zbase: f64,
     /// Convection settings.
     pub conv: Convection,
+    /// Smoothing of the Ledoux composition term, read under
+    /// [`Criterion::Ledoux`] (`#2225`, P3a; MESA's defaults).
+    pub ledoux_smoothing: crate::ledoux::Smoothing,
     /// Target of the mean weighted absolute change of the structure
     /// unknowns per step (`varcontrol`).
     pub varcontrol_target: f64,
@@ -299,6 +302,7 @@ impl StarConfig {
                 alpha,
                 criterion: Criterion::Schwarzschild,
             },
+            ledoux_smoothing: crate::ledoux::Smoothing::default(),
             varcontrol_target: 1e-3,
             burn_target: 0.02,
             newton_target: 1e-4,
@@ -501,6 +505,25 @@ impl StarConfig {
         composer
     }
 
+    /// The Ledoux composition term under [`Criterion::Ledoux`] (`#2225`,
+    /// P3a): the mixing computes it at the start of each try and the
+    /// structure equations read it from the same table. An EOS that cannot
+    /// be built leaves it out, and the mixing then refuses the step.
+    fn ledoux_term(
+        &self,
+        eos: &OracleEos,
+    ) -> Option<crate::mixing::LedouxTerm> {
+        if !matches!(self.conv.criterion, Criterion::Ledoux(_)) {
+            return None;
+        }
+        let e = spyres_next_eos::FastEos::new(eos.chem_id().to_vec()).ok()?;
+        Some(crate::mixing::LedouxTerm::new(
+            self.ledoux_smoothing,
+            crate::ledoux::FaceTerms::default(),
+            Arc::new(e),
+        ))
+    }
+
     /// The components of the recipe.
     #[must_use]
     pub fn components(
@@ -538,6 +561,7 @@ impl StarConfig {
         let split_cell = composer
             .corrector
             .then(|| Arc::clone(&composer.split_error));
+        let ledoux = self.ledoux_term(&eos);
         Components {
             physics: {
                 let mut s = StarStructure::new(
@@ -550,6 +574,7 @@ impl StarConfig {
                 s.held_start_energy = self.start_energy == StartEnergy::Held;
                 s.eps_nuc_factor = self.structure_eps_nuc_factor;
                 s.lnuc_div_l.clone_from(&lnuc_div_l);
+                s.face_terms = ledoux.as_ref().map(|l| l.face_terms.clone());
                 s
             },
             eos,
@@ -598,6 +623,7 @@ impl StarConfig {
                 t.sig_term_limit = self.sig_term_limit;
                 t.mixed_faces = faces;
                 t.face_log.clone_from(&self.face_log);
+                t.ledoux = ledoux;
                 t
             },
         }
@@ -617,6 +643,7 @@ impl StarConfig {
             net_name,
             zbase,
             conv,
+            ledoux_smoothing,
             varcontrol_target,
             burn_target,
             newton_target,
@@ -688,6 +715,7 @@ impl StarConfig {
             ("zbase", d(zbase)),
             ("mixing_length_alpha", d(&conv.alpha)),
             ("criterion", d(&conv.criterion)),
+            ("ledoux_smoothing", d(ledoux_smoothing)),
             ("varcontrol_target", d(varcontrol_target)),
             ("burn_target", d(burn_target)),
             ("newton_target", d(newton_target)),

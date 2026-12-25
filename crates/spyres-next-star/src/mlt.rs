@@ -43,10 +43,78 @@ pub const HENYEY_Y: f64 = 1.0 / 3.0;
 pub const HENYEY_NU: f64 = 8.0;
 
 /// Which instability criterion decides where a face is convective.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Criterion {
     /// `grad_rad > grad_ad`.
     Schwarzschild,
+    /// `grad_rad > grad_L = grad_ad + B` with MESA's composition term `B`
+    /// held over the step (`use_Ledoux_criterion = .true.`), with
+    /// semiconvection and thermohaline mixing where the face is stable
+    /// ([`mlt_criterion`]).
+    Ledoux(LedouxMlt),
+}
+
+/// MESA's `semiconvection_option` (`turb/private/semiconvection.f90:84`,
+/// `:89`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Semiconvection {
+    /// `'Langer_85 mixing; gradT = gradr'` (MESA's default): Langer's `D`,
+    /// the radiative gradient.
+    #[default]
+    GradTIsGradr,
+    /// `'Langer_85'`: Langer's `D` and the gradient of the quadratic
+    /// luminosity balance.
+    Langer85,
+}
+
+/// Settings of the Ledoux branch of [`mlt_criterion`], with MESA's
+/// defaults (`star/defaults/controls.defaults`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LedouxMlt {
+    /// `alpha_semiconvection` (default 0: semiconvective faces are not
+    /// mixed).
+    pub alpha_semiconvection: f64,
+    /// `semiconvection_option`.
+    pub semiconvection: Semiconvection,
+    /// `thermohaline_coeff` (default 0) with `thermohaline_option =
+    /// 'Kippenhahn'`, the only option ported.
+    pub thermohaline_coeff: f64,
+    /// `remove_small_D_limit` (cm^2 s^-1, default `1e-6`): a face with a
+    /// smaller `D` is not mixed and takes the radiative gradient
+    /// (`star/private/turb_support.f90:421-429`).
+    pub remove_small_d_limit: f64,
+}
+
+impl Default for LedouxMlt {
+    fn default() -> Self {
+        Self {
+            alpha_semiconvection: 0.0,
+            semiconvection: Semiconvection::GradTIsGradr,
+            thermohaline_coeff: 0.0,
+            remove_small_d_limit: 1e-6,
+        }
+    }
+}
+
+/// MESA's mixing types (`const/public/const_def.f90:157-169`), with
+/// MESA's integer codes, which `remove_mixing_singletons` compares with
+/// `max` (`star/private/mix_info.f90:1022`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+#[repr(i8)]
+pub enum MixClass {
+    /// `no_mixing`.
+    #[default]
+    None = 0,
+    /// `convective_mixing`.
+    Convective = 1,
+    /// `overshoot_mixing`.
+    Overshoot = 2,
+    /// `semiconvective_mixing`.
+    Semiconvective = 3,
+    /// `thermohaline_mixing`.
+    Thermohaline = 4,
+    /// `minimum_mixing` (`set_min_D_mix`).
+    Minimum = 7,
 }
 
 /// Convection settings.
@@ -98,9 +166,160 @@ pub struct FaceOut<R> {
     pub h_p: R,
 }
 
-/// Evaluates convection at one face with mixing-length parameter `alpha`.
+/// Evaluates convection at one face with mixing-length parameter `alpha`
+/// under the Schwarzschild criterion.
 #[must_use]
 pub fn mlt<R: Real>(f: &FaceIn<R>, alpha: f64) -> FaceOut<R> {
+    mlt_core(f, alpha, f.grad_ad)
+}
+
+/// Convection at one face with the criterion of `conv`, and the face's
+/// mixing class. `grad_l_comp` is MESA's `gradL_composition_term` at the
+/// face, held over the step; it is read only under
+/// [`Criterion::Ledoux`].
+///
+/// Under [`Criterion::Schwarzschild`] this is [`mlt`] (bits unchanged),
+/// with the class convective where `D > 0`. Under [`Criterion::Ledoux`]
+/// it follows MESA's `Get_results` (`star/private/turb_support.f90`):
+/// mixing-length theory with `grad_L = grad_ad + B` where `grad_rad >
+/// grad_L`, convective where `grad_T - grad_L > 0` (`turb/private/
+/// mlt.f90`, C&G 14.79); where not convective, thermohaline mixing if
+/// `B < 0` and semiconvection if `grad_rad > grad_ad`; then no mixing,
+/// with the radiative gradient, where `D < remove_small_D_limit`. MESA's
+/// faces with a time-dependent convection model, `superad_reduction`,
+/// starspots or turbulent pressure are not handled: their controls are
+/// refused before a run.
+#[must_use]
+pub fn mlt_criterion<R: Real>(
+    f: &FaceIn<R>,
+    conv: &Convection,
+    grad_l_comp: f64,
+) -> (FaceOut<R>, MixClass) {
+    let led = match conv.criterion {
+        Criterion::Schwarzschild => {
+            let o = mlt(f, conv.alpha);
+            let class = if o.d_mix.val() > 0.0 {
+                MixClass::Convective
+            } else {
+                MixClass::None
+            };
+            return (o, class);
+        }
+        Criterion::Ledoux(l) => l,
+    };
+    let c = R::cst;
+    let grad_l = f.grad_ad + c(grad_l_comp);
+    let mut o = mlt_core(f, conv.alpha, grad_l);
+    // `mixing_type = convective_mixing` only where `Y_face > 0`
+    // (`turb/private/mlt.f90`, after C&G 14.79).
+    let mut class = if (o.grad_t - grad_l).val() > 0.0 {
+        MixClass::Convective
+    } else {
+        MixClass::None
+    };
+    let lam = c(conv.alpha) * o.h_p;
+    if class == MixClass::None {
+        if grad_l_comp < 0.0 {
+            // `set_thermohaline` with `'Kippenhahn'`
+            // (`turb/public/turb.f90:66-75`, `turb/private/
+            // thermohaline.f90:62-66`, `:91`).
+            let dgrad = if (f.grad_ad - o.grad_rad).val() > 1e-40 {
+                f.grad_ad - o.grad_rad
+            } else {
+                c(1e-40)
+            };
+            let t3 = f.t * f.t * f.t;
+            let k_therm =
+                c(4.0 * A_RAD * C_LIGHT) * t3 / (c(3.0) * f.kap * f.rho);
+            let d_thrm = c(-3.0) * k_therm / (c(2.0) * f.rho * f.cp)
+                * c(grad_l_comp)
+                / dgrad;
+            o.d_mix = c(led.thermohaline_coeff) * d_thrm;
+            o.grad_t = o.grad_rad;
+            o.v_c = c(3.0) * o.d_mix / lam;
+            class = MixClass::Thermohaline;
+        } else if o.grad_rad.val() > f.grad_ad.val() {
+            // `calc_semiconvection` (`turb/private/semiconvection.f90`).
+            let t3 = f.t * f.t * f.t;
+            let k_rad = c(4.0 / 3.0 * A_RAD * C_LIGHT) * t3 / (f.kap * f.rho);
+            let d = c(led.alpha_semiconvection) * k_rad
+                / (c(6.0) * f.cp * f.rho)
+                * (o.grad_rad - f.grad_ad)
+                / (grad_l - o.grad_rad);
+            // `D` is assigned before `if (D%val <= 0) return`.
+            o.d_mix = d;
+            if d.val() > 0.0 {
+                o.v_c = c(3.0) * d / lam;
+                o.grad_t = match led.semiconvection {
+                    Semiconvection::GradTIsGradr => o.grad_rad,
+                    Semiconvection::Langer85 => langer85_grad_t(
+                        f,
+                        grad_l,
+                        grad_l_comp,
+                        led.alpha_semiconvection,
+                    ),
+                };
+                class = MixClass::Semiconvective;
+            }
+        }
+    }
+    // `remove_small_D_limit` (`star/private/turb_support.f90:421-429`).
+    let dv = o.d_mix.val();
+    if dv < led.remove_small_d_limit || !dv.is_finite() {
+        o.grad_t = o.grad_rad;
+        o.v_c = c(0.0);
+        o.d_mix = c(0.0);
+        class = MixClass::None;
+    }
+    (o, class)
+}
+
+/// Langer (1985) temperature gradient of a semiconvective face
+/// (`turb/private/semiconvection.f90:96-122`), with `alpha =
+/// min(1, alpha_semiconvection)`.
+fn langer85_grad_t<R: Real>(
+    f: &FaceIn<R>,
+    grad_l: R,
+    grad_l_comp: f64,
+    alpha_semiconvection: f64,
+) -> R {
+    let c = R::cst;
+    let alpha = if alpha_semiconvection < 1.0 {
+        alpha_semiconvection
+    } else {
+        1.0
+    };
+    let t2 = f.t * f.t;
+    let pr = c(A_RAD) * t2 * t2 / c(3.0);
+    let beta = (f.p - pr) / f.p;
+    let grada = f.grad_ad;
+    let bc = c(32.0) - c(24.0) * beta - beta * beta;
+    let lg =
+        c(16.0 * crate::consts::PI * C_LIGHT * f.m * G) * pr / (f.p * f.kap);
+    let a0 = c(alpha * grad_l_comp) * lg;
+    let a1 = c(-2.0) * bc * f.lum;
+    let a2 = c(2.0 * alpha) * bc * grada * lg;
+    let a3 = c(-2.0) * bc * grad_l * lg;
+    let a4 = c(32.0) * a0;
+    let a5 = c(-36.0) * beta * a0;
+    let a6 = c(9.0) * beta * beta * a0;
+    let a = a1 + a2 + a3 + a4 + a5 + a6;
+    let b1 = c(32.0) - c(36.0) * beta + c(9.0) * beta * beta;
+    let b2 = b1 * a0;
+    let b3 = c(-2.0) * grad_l * f.lum + c(alpha) * grada * grada * lg;
+    let b4 = (c(-alpha) * grada + grad_l) * lg;
+    let b5 = -b2 + c(2.0) * bc * (f.lum + b4);
+    let b6 = b2 * grada + bc * b3;
+    let b7 = c(-4.0 * (alpha - 2.0)) * bc * lg * b6;
+    let b = b7 + b5 * b5;
+    let div = c(2.0 * (alpha - 2.0)) * bc * lg;
+    (a + b.sqrt()) / div
+}
+
+/// Mixing-length theory at one face with the gradient `grad_l` that
+/// decides instability and bounds `grad_T` (`grad_ad`, or `grad_ad + B`
+/// under Ledoux).
+fn mlt_core<R: Real>(f: &FaceIn<R>, alpha: f64, grad_l: R) -> FaceOut<R> {
     let c = R::cst;
     let g = c(G * f.m) / (f.r * f.r);
     let t2 = f.t * f.t;
@@ -110,7 +329,6 @@ pub fn mlt<R: Real>(f: &FaceIn<R>, alpha: f64) -> FaceOut<R> {
         * f.lum
         * f.p
         / (t2 * t2);
-    let grad_l = f.grad_ad;
     let h1 = f.p / (f.rho * g);
     let h2 = (f.p / c(G)).sqrt() / f.rho;
     let h_p = if h2.val() < h1.val() { h2 } else { h1 };
@@ -205,8 +423,122 @@ fn cubic_root<R: Real>(a0: R, d: R) -> R {
 
 #[cfg(test)]
 mod tests {
-    use super::cubic_root;
+    use super::{
+        cubic_root, mlt, mlt_criterion, Convection, Criterion, FaceIn, FaceOut,
+        LedouxMlt, MixClass,
+    };
+    use crate::consts::{A_RAD, C_LIGHT, FOUR_PI, G};
     use spyres_next_num::{Exact, Plain, Real};
+
+    type P = Plain<Exact>;
+
+    /// An interior face (T = 1e7 K, rho = 10 g cm^-3, ideal-gas pressure,
+    /// `grad_ad = 0.4`) with the luminosity that gives `grad_rad`.
+    fn face(grad_rad: f64) -> FaceIn<P> {
+        let (t, rho, kap, m) = (1e7, 10.0, 1.0, 1e33);
+        let p = rho * 1.380_649e-16 * t / (0.6 * 1.660_539e-24);
+        let lum =
+            grad_rad * 4.0 * FOUR_PI * A_RAD * C_LIGHT * G * m * t * t * t * t
+                / (3.0 * kap * p);
+        let c = P::new;
+        FaceIn {
+            t: c(t),
+            rho: c(rho),
+            p: c(p),
+            kap: c(kap),
+            cp: c(3e8),
+            grad_ad: c(0.4),
+            delta: c(1.0),
+            m,
+            r: c(1e10),
+            lum: c(lum),
+        }
+    }
+
+    fn bits(o: &FaceOut<P>) -> [u64; 5] {
+        [o.grad_rad, o.grad_t, o.v_c, o.d_mix, o.h_p].map(|v| v.val().to_bits())
+    }
+
+    const LEDOUX: Convection = Convection {
+        alpha: 1.8,
+        criterion: Criterion::Ledoux(LedouxMlt {
+            alpha_semiconvection: 0.0,
+            semiconvection: super::Semiconvection::GradTIsGradr,
+            thermohaline_coeff: 0.0,
+            remove_small_d_limit: 1e-6,
+        }),
+    };
+
+    #[test]
+    fn ledoux_without_composition_term_gives_the_schwarzschild_bits() {
+        // A convective and a radiative face: with B = 0 the Ledoux path
+        // is the Schwarzschild kernel (D far above remove_small_D_limit
+        // or zero), bit for bit, and so is the Schwarzschild criterion.
+        for gr in [0.6, 0.3] {
+            let f = face(gr);
+            let plain = mlt(&f, 1.8);
+            let (led, class) = mlt_criterion(&f, &LEDOUX, 0.0);
+            assert_eq!(bits(&led), bits(&plain), "grad_rad {gr}");
+            let want = if gr > 0.4 {
+                MixClass::Convective
+            } else {
+                MixClass::None
+            };
+            assert_eq!(class, want);
+            let sch = Convection {
+                alpha: 1.8,
+                criterion: Criterion::Schwarzschild,
+            };
+            let (s, sc) = mlt_criterion(&f, &sch, 0.25);
+            assert_eq!(bits(&s), bits(&plain));
+            assert_eq!(sc, want);
+        }
+        assert!(mlt(&face(0.6), 1.8).d_mix.val() > 1e6);
+    }
+
+    #[test]
+    fn composition_term_above_the_superadiabatic_excess_stops_convection() {
+        // grad_rad = 0.6 > grad_ad = 0.4 convects under Schwarzschild;
+        // with B = 0.25, grad_L = 0.65 > grad_rad: no MLT, and with
+        // MESA's default alpha_semiconvection = 0 the semiconvective D is
+        // zero, so the face is unmixed with grad_T = grad_rad.
+        let f = face(0.6);
+        let (o, class) = mlt_criterion(&f, &LEDOUX, 0.25);
+        assert_eq!(class, MixClass::None);
+        assert_eq!(o.d_mix.val().to_bits(), 0.0_f64.to_bits());
+        assert_eq!(o.v_c.val().to_bits(), 0.0_f64.to_bits());
+        assert_eq!(o.grad_t.val().to_bits(), o.grad_rad.val().to_bits());
+        assert_eq!(
+            o.grad_rad.val().to_bits(),
+            mlt(&f, 1.8).grad_rad.val().to_bits()
+        );
+    }
+
+    #[test]
+    fn composition_term_below_the_excess_keeps_convection_against_grad_l() {
+        // B = 0.1 < grad_rad - grad_ad = 0.2: convective, and the MLT
+        // runs against grad_L = grad_ad + B, which is the Schwarzschild
+        // kernel for a face whose grad_ad is 0.5.
+        let f = face(0.6);
+        let (o, class) = mlt_criterion(&f, &LEDOUX, 0.1);
+        assert_eq!(class, MixClass::Convective);
+        let mut g = f;
+        g.grad_ad = P::new(0.4) + P::new(0.1);
+        assert_eq!(bits(&o), bits(&mlt(&g, 1.8)));
+        assert!(o.grad_t.val() > 0.5 && o.grad_t.val() < 0.6);
+    }
+
+    #[test]
+    fn negative_composition_term_with_zero_thermohaline_coefficient_is_unmixed()
+    {
+        // A radiative face with B < 0: thermohaline with MESA's default
+        // coefficient 0 gives D = 0, removed by remove_small_D_limit.
+        let f = face(0.3);
+        let (o, class) = mlt_criterion(&f, &LEDOUX, -0.05);
+        assert_eq!(class, MixClass::None);
+        assert_eq!(o.d_mix.val().to_bits(), 0.0_f64.to_bits());
+        assert_eq!(o.grad_t.val().to_bits(), o.grad_rad.val().to_bits());
+    }
 
     #[test]
     fn cubic_root_solves_the_efficiency_cubic() {

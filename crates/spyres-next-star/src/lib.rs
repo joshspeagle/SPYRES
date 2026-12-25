@@ -35,6 +35,7 @@ mod dense;
 pub mod diag;
 pub mod dual;
 pub mod error;
+pub mod ledoux;
 pub mod linear;
 pub mod mesa_limits;
 pub mod mixing;

@@ -78,6 +78,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     stats("Cp", &d.eos.cp.val, &aux.cp, 0);
     stats("grada", &d.eos.grad_ad.val, &aux.grad_a, 0);
     println!("-- face convection (new Henyey MLT, face interpolation by mass) vs frozen");
+    if cfg.conv.criterion != spyres_next_star::mlt::Criterion::Schwarzschild {
+        return Err("star_replay compares Schwarzschild convection only".into());
+    }
     let prof = face_profile::<Exact>(&state, &d, cfg.conv);
     let gr: Vec<f64> = prof.iter().map(|f| f.1.grad_rad.val()).collect();
     let gt: Vec<f64> = prof.iter().map(|f| f.1.grad_t.val()).collect();

@@ -942,6 +942,10 @@ name = "spyres-next-star"
 version = "0.1.0"
 dependencies = [
  "rayon",
+ "spyres-chem",
+ "spyres-const",
+ "spyres-eos",
+ "spyres-math",
  "spyres-next-capture",
  "spyres-next-engine",
  "spyres-next-eos",
@@ -949,6 +953,7 @@ dependencies = [
  "spyres-next-net",
  "spyres-next-num",
  "spyres-next-toy",
+ "spyres-star",
 ]
 
 [[package]]

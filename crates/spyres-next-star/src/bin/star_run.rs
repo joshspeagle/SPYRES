@@ -296,6 +296,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     cfg.mesh_mesa_merge = matches!(mesh_mesa.as_deref(), Some("1" | "merge"));
     cfg.mesh_mesa_merge_only = mesh_mesa.as_deref() == Some("merge");
     cfg.remove_singletons = on("STAR_SINGLETONS")?;
+    // `STAR_LEDOUX=<cells>:<threshold>` (`#2225`, P3a): the Ledoux
+    // criterion with MESA's composition term, smoothed over `cells` cells
+    // where `|B| >= threshold` (MESA's defaults: `3:0`).
+    if let Some(v) = env.raw("STAR_LEDOUX") {
+        let bad = || format!("STAR_LEDOUX={v}: use <cells>:<threshold>");
+        let (c, th) = v.split_once(':').ok_or_else(bad)?;
+        let num_cells = c.parse().map_err(|_| bad())?;
+        let threshold: f64 = th.parse().map_err(|_| bad())?;
+        if threshold.is_nan() {
+            return Err(bad().into());
+        }
+        cfg.ledoux_smoothing = spyres_next_star::ledoux::Smoothing {
+            num_cells,
+            threshold,
+        };
+        cfg.conv.criterion = spyres_next_star::mlt::Criterion::Ledoux(
+            spyres_next_star::mlt::LedouxMlt::default(),
+        );
+    }
     // `STAR_MESH_MIN_XA=<dq>` (lab): the remesher's composition floor.
     if let Some(c) = num("STAR_MESH_MIN_XA")? {
         cfg.mesh_min_dq_for_xa = c;
@@ -954,6 +973,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_JITTER", Form::Count),
     ("STAR_KAP", Form::Words(&["fast", "frozen"])),
     ("STAR_KEEP_D", Form::Flag),
+    ("STAR_LEDOUX", Form::Text),
     ("STAR_LOG_L_UPPER", Form::Real),
     ("STAR_MESA_COEFF", Form::Real),
     ("STAR_MESA_GROWTH", Form::Real),

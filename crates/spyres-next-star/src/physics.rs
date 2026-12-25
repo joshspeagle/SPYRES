@@ -76,7 +76,7 @@ use spyres_next_num::{
 use crate::atm::grey;
 use crate::consts::{FOUR_PI, G, L_SUN};
 use crate::dual::Dual;
-use crate::mlt::{mlt, Convection, FaceIn, FaceOut};
+use crate::mlt::{mlt_criterion, Convection, FaceIn, FaceOut, MixClass};
 use crate::species::{A, N_SPECIES, Z};
 
 /// Unknowns per zone of the structure-only layout.
@@ -350,8 +350,11 @@ where
 }
 
 /// Convection at face `k >= 1` between cells `out` (`k - 1`) and `own`
-/// (`k`), with cell masses `dm_out`, `dm` and mass `m_face` inside the
-/// face. Returns the face pressure and the convection output.
+/// (`k`), with cell masses `dm_out`, `dm`, mass `m_face` inside the face
+/// and the held composition term `glc` of the Ledoux criterion (read only
+/// under [`crate::mlt::Criterion::Ledoux`]). Returns the face pressure and
+/// the convection output.
+#[inline]
 pub fn face_convection<R: Real>(
     out: &Cell<R>,
     own: &Cell<R>,
@@ -359,7 +362,23 @@ pub fn face_convection<R: Real>(
     dm: f64,
     m_face: f64,
     conv: Convection,
+    glc: f64,
 ) -> (R, FaceOut<R>) {
+    let (p, f, _) = face_mixing(out, own, dm_out, dm, m_face, conv, glc);
+    (p, f)
+}
+
+/// [`face_convection`] with the face's mixing class.
+#[inline]
+pub fn face_mixing<R: Real>(
+    out: &Cell<R>,
+    own: &Cell<R>,
+    dm_out: f64,
+    dm: f64,
+    m_face: f64,
+    conv: Convection,
+    glc: f64,
+) -> (R, FaceOut<R>, MixClass) {
     let c = R::cst;
     let (wo, wi) = (dm / (dm_out + dm), dm_out / (dm_out + dm));
     let mix = |a: R, b: R| c(wo) * a + c(wi) * b;
@@ -376,7 +395,8 @@ pub fn face_convection<R: Real>(
         r: own.ln_r.exp(),
         lum: own.lum,
     };
-    (p_face, mlt(&face, conv.alpha))
+    let (f, class) = mlt_criterion(&face, &conv, glc);
+    (p_face, f, class)
 }
 
 /// Constants of one zone's rows.
@@ -392,6 +412,9 @@ struct ZoneConst {
     dt: f64,
     l_scale: f64,
     conv: Convection,
+    /// Held composition term of the Ledoux criterion at the zone's outer
+    /// face (0 without one).
+    glc: f64,
     surface_half_cell: bool,
 }
 
@@ -441,8 +464,9 @@ fn zone_rows<R: Real, E: Extras>(
             (own.ln_p - bc.ln_p, own.ln_t - bc.ln_t)
         }
         Some(o) => {
-            let (p_face, fc) =
-                face_convection(&o, &own, z.dm_out, z.dm, z.m_face, z.conv);
+            let (p_face, fc) = face_convection(
+                &o, &own, z.dm_out, z.dm, z.m_face, z.conv, z.glc,
+            );
             let r = own.ln_r.exp();
             let r2 = r * r;
             let dm_bar = 0.5 * (z.dm_out + z.dm);
@@ -580,6 +604,11 @@ pub struct StarStructure {
     /// for the MESA limits' near-ZAMS gate (`#2226`): written after every
     /// evaluation, so after a try it holds the try's last iterate.
     pub lnuc_div_l: Option<Arc<AtomicU64>>,
+    /// The Ledoux composition term per face, published by the mixing at
+    /// the start of each try (`#2225`, P3a); `None` under Schwarzschild.
+    pub face_terms: Option<crate::ledoux::FaceTerms>,
+    /// The composition term held for this try's solve (empty: zero).
+    glc: Vec<f64>,
 }
 
 /// Start-of-step quantities for the energy budget (lab).
@@ -635,6 +664,8 @@ impl StarStructure {
             e_held: Vec::new(),
             eps_nuc_factor: 1.0,
             lnuc_div_l: None,
+            face_terms: None,
+            glc: Vec::new(),
         }
     }
 
@@ -689,6 +720,11 @@ impl StarStructure {
             dt: ctx_dt,
             l_scale: self.l_scale,
             conv: self.conv,
+            glc: if self.glc.is_empty() {
+                0.0
+            } else {
+                self.glc[k]
+            },
             surface_half_cell: self.surface_half_cell,
         }
     }
@@ -935,7 +971,7 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
         _start: &State,
         trial: &State,
         products: &StepProducts,
-        _dt: f64,
+        dt: f64,
         work: &mut CostCounters,
     ) -> Result<(), EngineError> {
         let nz = trial.n_zones();
@@ -948,11 +984,22 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
                 ),
             });
         }
+        // MESA holds `gradL_composition_term` through the solve
+        // (`skip_grads = .true.`, `star/private/solver_support.f90:831`).
+        self.glc = match &self.face_terms {
+            None => Vec::new(),
+            Some(t) => t
+                .held((trial.model_number, trial.age, dt), nz)
+                .map_err(|message| EngineError::Component {
+                    component: "star-structure",
+                    message,
+                })?,
+        };
         self.m_face = face_masses(&trial.dm);
         self.rho_start =
             self.ln_rho_start.iter().map(|v| Exact::exp(*v)).collect();
         if self.record_budget {
-            self.budget.dt = _dt;
+            self.budget.dt = dt;
             self.budget.rho_index.clone_from(&self.rho_start);
         }
         if self.held_start_energy {

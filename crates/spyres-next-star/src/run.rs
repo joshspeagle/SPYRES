@@ -26,7 +26,7 @@ use spyres_next_num::{CostCounters, Exact, MathPolicy, Real};
 
 use crate::consts::{FOUR_PI, L_SUN, M_SUN, R_SUN, SIGMA_SB, YEAR};
 use crate::error::ToyError as StarError;
-use crate::mixing::face_profile;
+use crate::mixing::face_profile_with;
 use crate::mlt::Convection;
 use crate::physics::{abar_zbar, thermo_batch};
 use crate::recipe::{StarConfig, StarRecipe};
@@ -43,9 +43,34 @@ pub struct Micro {
     pub kap: OracleKap,
     /// Compiled network.
     pub net: Arc<CompiledNetwork>,
+    /// Under the Ledoux criterion: the EOS of the composition term and
+    /// its smoothing, for the convection columns of the history rows.
+    pub ledoux: Option<(Arc<spyres_next_eos::FastEos>, crate::ledoux::Smoothing)>,
 }
 
 impl Micro {
+    /// The Ledoux composition term of `state` with its microphysics
+    /// `derived` ([`crate::mixing::composition_term`]); empty under the
+    /// Schwarzschild criterion.
+    ///
+    /// # Errors
+    /// On an EOS failure or a non-finite term.
+    pub fn composition_term(
+        &self,
+        state: &State,
+        derived: &Derived,
+    ) -> Result<Vec<f64>, StarError> {
+        self.ledoux.as_ref().map_or_else(
+            || Ok(Vec::new()),
+            |(eos, smoothing)| {
+                crate::mixing::composition_term::<Exact>(
+                    state, derived, eos, *smoothing,
+                )
+                .map_err(StarError::Model)
+            },
+        )
+    }
+
     /// Builds the microphysics for `cfg`, checking that the network's
     /// species are the ones this crate's species constants describe.
     ///
@@ -64,10 +89,19 @@ impl Micro {
         let kap = OracleKap::new(&eos, cfg.zbase, cfg.opacity)?;
         let net = CompiledNetwork::from_name(&cfg.net_name)
             .map_err(|e| StarError::Model(e.0))?;
+        let ledoux = match cfg.conv.criterion {
+            crate::mlt::Criterion::Schwarzschild => None,
+            crate::mlt::Criterion::Ledoux(_) => {
+                let e = spyres_next_eos::FastEos::new(eos.chem_id().to_vec())
+                    .map_err(|e| StarError::Model(e.to_string()))?;
+                Some((Arc::new(e), cfg.ledoux_smoothing))
+            }
+        };
         Ok(Self {
             eos,
             kap,
             net: Arc::new(net),
+            ledoux,
         })
     }
 
@@ -462,7 +496,8 @@ impl HistoryRow {
         retries: u64,
     ) -> Result<Self, StarError> {
         let eval = micro.evaluate(state)?;
-        Ok(Self::of_evaluated(state, dt, &eval, conv, iters, retries))
+        let glc = micro.composition_term(state, &eval.0)?;
+        Ok(Self::of_evaluated(state, dt, &eval, conv, &glc, iters, retries))
     }
 
     /// [`HistoryRow::of`] from a fresh evaluation of `state` already made
@@ -473,6 +508,7 @@ impl HistoryRow {
         dt: f64,
         eval: &(Derived, NetOut),
         conv: Convection,
+        glc: &[f64],
         iters: u64,
         retries: u64,
     ) -> Self {
@@ -484,7 +520,7 @@ impl HistoryRow {
         let teff4 = lum / (FOUR_PI * r * r * SIGMA_SB);
         let mass: f64 = state.dm.iter().sum();
         let lnuc: f64 = (0..nz).map(|k| state.dm[k] * net.eps_nuc.val[k]).sum();
-        let prof = face_profile::<Exact>(state, d, conv);
+        let prof = face_profile_with::<Exact>(state, d, conv, glc);
         // Convective core: from the centre outwards while faces convect.
         let mut mcc = 0.0;
         let mut m = 0.0;
@@ -728,11 +764,13 @@ fn start_rows(
     cfg: &StarConfig,
 ) -> Result<(Vec<HistoryRow>, Option<(State, (Derived, NetOut))>), StarError> {
     let start_eval = micro.evaluate(start)?;
+    let glc = micro.composition_term(start, &start_eval.0)?;
     let history = vec![HistoryRow::of_evaluated(
         start,
         start.dt,
         &start_eval,
         cfg.conv,
+        &glc,
         0,
         0,
     )];
@@ -1149,11 +1187,13 @@ pub fn evolve<P: MathPolicy>(
         if let Some(slot) = plan_slot {
             hand_to_plan(slot, engine.state(), &cur_eval, exact.as_deref());
         }
+        let glc = micro.composition_term(engine.state(), &cur_eval.0)?;
         let row = HistoryRow::of_evaluated(
             engine.state(),
             dt,
             &cur_eval,
             cfg.conv,
+            &glc,
             w.iterations,
             w.tries.saturating_sub(1),
         );
