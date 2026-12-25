@@ -126,7 +126,9 @@ pub struct RailLimit {
 /// Hard limits that cap the controller.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Rails {
-    /// Smallest step before the run fails (s).
+    /// Smallest step (s): the run fails before a step below it and when a
+    /// try at or below it fails (MESA's `min_timestep_limit`, evolve.f90:1845,
+    /// 2240).
     pub min_dt: f64,
     /// Largest step (s).
     pub max_dt: f64,

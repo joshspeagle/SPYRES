@@ -505,7 +505,6 @@ const NEWTON_ITERATION_TEXT: &str = "difference, effect on rejected tries not me
 /// MESA's default value, with what the engine does instead.
 const STEP_RULES: &[(&str, f64, &str)] = &[
     ("retry_limit", 100.0, "difference, not reached on timing, 1.3M and 16M (at most one retry in a step): a step fails after max_tries = 12 rejected tries, not counting failed solves, which end only at the smallest step; MESA stops after 100 retries of one step (evolve.f90:2214)"),
-    ("min_timestep_limit", 1e-6, "difference, reached only by a failing run: the run fails below a step of 1 s; MESA stops below 1e-6 s (evolve.f90:1845, 2240)"),
     ("redo_limit", 100.0, "the engine never redoes a step (MESA redoes on a request from the extras or the wind loop, evolve.f90:2155-2168), so the limit is not reached"),
     ("neg_mass_fraction_hold", 2.0, "difference, effect not measured: a mass fraction below min_xa_hard_limit fails the composition solve and the step is retried, as in MESA (solver_support.f90:1415), but the step is then held for retry_hold models; MESA holds it for max(retry_hold, neg_mass_fraction_hold) (evolve.f90:2269-2272)"),
 ];
@@ -630,6 +629,7 @@ pub const NAMED: &[(&str, &str)] = &[
     ("controls", "conv_core_gap_dq_limit"),
     ("controls", "max_model_number"),
     ("controls", "log_l_upper_limit"),
+    ("controls", "min_timestep_limit"),
     ("controls", "xa_central_lower_limit_species"),
     ("controls", "xa_central_lower_limit"),
     ("controls", "cool_wind_rgb_scheme"),
@@ -1412,6 +1412,13 @@ pub fn classify(
                 stops.max_model_number = (n >= 0.0).then_some(n as u64);
             }
             Class::Honoured("stop at this model number".to_owned())
+        }
+        "min_timestep_limit" => {
+            let m = real(get(name))?;
+            cfg.min_dt_s = m;
+            Class::Honoured(format!(
+                "smallest step {m:e} s: the run stops before a step below it and when a try at or below it fails (evolve.f90:1845, 2240)"
+            ))
         }
         "log_l_upper_limit" => {
             let l = real(get(name))?;

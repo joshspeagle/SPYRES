@@ -20,7 +20,9 @@ use spyres_next_engine::budget::{
 };
 use spyres_next_engine::burn::{BurnCoupling, BurnRegime};
 use spyres_next_engine::dial::{Fidelity, SpeedPreset};
-use spyres_next_engine::engine::{Prepared, TryResult, TryVerdict};
+use spyres_next_engine::engine::{
+    EngineSettings, Prepared, TryResult, TryVerdict,
+};
 use spyres_next_engine::error::{
     ConfigError, EngineError, LinearError, MicroError, RetryCause, SolveError,
 };
@@ -1668,6 +1670,41 @@ where
     Bu: BurnCoupling<Exact>,
     X: Extras,
 {
+    try_parts_at(
+        eos,
+        mesh,
+        controller,
+        newton,
+        splitting,
+        burn,
+        extras,
+        initial_state(),
+        settings(SpeedPreset::Full, shares),
+    )
+}
+
+/// As [`try_parts`] from `state` with `settings`.
+#[allow(clippy::too_many_arguments)]
+fn try_parts_at<Eo, Me, Ct, Nw, Sp, Bu, X>(
+    eos: Eo,
+    mesh: Me,
+    controller: Ct,
+    newton: Nw,
+    splitting: Sp,
+    burn: Bu,
+    extras: X,
+    state: State,
+    settings: EngineSettings,
+) -> PartsResult<Eo, Me, Ct, Nw, Sp, Bu, X>
+where
+    Eo: Eos<Exact>,
+    Me: Mesh<Exact>,
+    Ct: Controller,
+    Nw: Newton<DiagonalSolver>,
+    Sp: Splitting,
+    Bu: BurnCoupling<Exact>,
+    X: Extras,
+{
     Engine::new(
         Components {
             eos,
@@ -1686,8 +1723,8 @@ where
             transport: NoTransport::new(Fidelity::Full),
         },
         extras,
-        initial_state(),
-        settings(SpeedPreset::Full, shares),
+        state,
+        settings,
     )
 }
 
@@ -1808,7 +1845,8 @@ fn solve_failures_beyond_max_tries_still_cut_the_step_until_it_converges() {
 #[test]
 fn solve_failures_stop_only_at_the_minimum_step_with_the_last_cause() {
     // A solve that never converges: the step halves from DT = 3.15e7 s
-    // until it falls below `min_dt` = 1 s, after 25 failures.
+    // until a try at or below `min_dt` = 1 s fails (MESA's retry test,
+    // evolve.f90:2240): the 26th, at DT / 2^25 = 0.94 s.
     let mut e = parts(
         Noop::<EosOut>::default(),
         FixedMesh,
@@ -1826,7 +1864,99 @@ fn solve_failures_stop_only_at_the_minimum_step_with_the_last_cause() {
         }) => {}
         other => panic!("unexpected {other:?}"),
     }
-    assert_eq!(e.retries().solve, 25);
+    assert_eq!(e.retries().solve, 26);
+}
+
+/// Failures of a solve that never converges, from a first step `dt0`
+/// halved until a try at or below `min_dt` fails: the tries above it and
+/// that one.
+fn failures_to_minimum(dt0: f64, min_dt: f64) -> u64 {
+    let (mut dt, mut n) = (dt0, 1);
+    while dt > min_dt {
+        dt *= 0.5;
+        n += 1;
+    }
+    n
+}
+
+/// A never-converging solve from a step `dt0` with the rails' minimum
+/// `min_dt`: the step of the try that failed last and the failures.
+fn never_converging(dt0: f64, min_dt: f64) -> (f64, u64) {
+    let mut state = initial_state();
+    state.dt = dt0;
+    let mut cfg = settings(SpeedPreset::Full, shares());
+    cfg.rails.min_dt = min_dt;
+    let mut e = try_parts_at(
+        Noop::<EosOut>::default(),
+        FixedMesh,
+        KeepStep::new(0),
+        FailingNewton::new(u32::MAX, SolveError::Diverged { iteration: 3 }),
+        structure_only(),
+        NoBurn::default(),
+        NoExtras,
+        state,
+        cfg,
+    )
+    .expect("the test recipe builds");
+    match e.step() {
+        Err(EngineError::TimeStepTooSmall {
+            dt,
+            min_dt: m,
+            last_cause: Some(RetryCause::Solve(SolveError::Diverged { .. })),
+        }) => {
+            assert_eq!(m.to_bits(), min_dt.to_bits());
+            (dt, e.retries().solve)
+        }
+        other => panic!("unexpected {other:?}"),
+    }
+}
+
+#[test]
+fn a_failing_solve_stops_at_the_minimum_of_the_settings_not_at_one_second() {
+    // A case's min_timestep_limit of 1e-3 s: the run goes on below 1 s and
+    // stops at the first failed try at or below 1e-3 s.
+    let (dt, failures) = never_converging(DT, 1e-3);
+    assert!(dt <= 1e-3 && dt > 5e-4, "{dt:e}");
+    assert_eq!(failures, failures_to_minimum(DT, 1e-3));
+}
+
+#[test]
+fn failed_solves_from_1e6_s_to_1e_minus_20_s_end_after_88_halvings() {
+    // Failed solves do not count towards max_tries (5), so only the
+    // minimum ends them: 1e6 s halved 87 times is 6.5e-21 s.
+    let (dt, failures) = never_converging(1e6, 1e-20);
+    assert!(dt <= 1e-20 && dt > 5e-21, "{dt:e}");
+    assert_eq!(failures, failures_to_minimum(1e6, 1e-20));
+    assert_eq!(failures, 88);
+}
+
+#[test]
+fn a_step_planned_below_the_minimum_stops_before_it_is_tried() {
+    // MESA's test on the next step (evolve.f90:1845): the accepted
+    // state's step is below the minimum.
+    let mut state = initial_state();
+    state.dt = 0.5;
+    let mut e = try_parts_at(
+        Noop::<EosOut>::default(),
+        FixedMesh,
+        KeepStep::new(0),
+        noop_newton(),
+        structure_only(),
+        NoBurn::default(),
+        NoExtras,
+        state,
+        settings(SpeedPreset::Full, shares()),
+    )
+    .expect("the test recipe builds");
+    match e.step() {
+        Err(EngineError::TimeStepTooSmall {
+            dt,
+            last_cause: None,
+            ..
+        }) => assert_eq!(dt.to_bits(), 0.5_f64.to_bits()),
+        other => panic!("unexpected {other:?}"),
+    }
+    assert_eq!(e.work().tries, 0);
 }
 
 #[test]
@@ -1910,8 +2040,8 @@ fn an_eos_failure_at_a_newton_iterate_is_retried_and_counted_as_evaluation() {
 #[test]
 fn an_eos_failure_at_every_try_stops_at_the_minimum_step_with_its_message() {
     // The burn heats by 1 whatever the step: every try fails its EOS
-    // lookup, the step halves until it falls below `min_dt` and the run
-    // stops naming the provider's failure.
+    // lookup, the step halves until a try at or below `min_dt` fails (the
+    // 26th) and the run stops naming the provider's failure.
     let mut e = parts(
         OracleEcho { max_ln_t: 16.6 },
         FixedMesh,
@@ -1939,7 +2069,7 @@ fn an_eos_failure_at_every_try_stops_at_the_minimum_step_with_its_message() {
         other => panic!("unexpected {other:?}"),
     }
     assert!(text.contains("no table covers ln T = 17"), "{text}");
-    assert_eq!(e.retries().evaluation, 25);
+    assert_eq!(e.retries().evaluation, 26);
 }
 
 #[test]

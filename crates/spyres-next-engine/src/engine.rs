@@ -1407,7 +1407,9 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
     ///
     /// Returns [`EngineError`] when the accepted state's step or the hook's
     /// factor is not valid, the remesh or a preparation fails, or a failed
-    /// restore poisoned the engine ([`Engine::restore`]).
+    /// restore poisoned the engine ([`Engine::restore`]);
+    /// [`EngineError::TimeStepTooSmall`] when the accepted state's step is
+    /// below the minimum rail.
     pub fn prepare_step(&mut self) -> Result<Prepared, EngineError> {
         if let Some(message) = &self.poisoned {
             return Err(EngineError::Component {
@@ -1416,6 +1418,15 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             });
         }
         let mut dt = valid_dt(self.state.current().dt, "state")?;
+        // MESA stops before a step below the minimum (`dt_next <
+        // min_timestep_limit`, evolve.f90:1845).
+        if dt < self.rails.min_dt {
+            return Err(EngineError::TimeStepTooSmall {
+                dt,
+                min_dt: self.rails.min_dt,
+                last_cause: None,
+            });
+        }
         let mut last_cause = None;
         let view = StepView {
             state: self.state.current(),
@@ -1511,7 +1522,8 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
     /// # Errors
     ///
     /// Returns [`EngineError::InvalidStep`] when `dt` is not positive and
-    /// finite, [`EngineError::TimeStepTooSmall`] below the minimum rail and
+    /// finite, [`EngineError::TimeStepTooSmall`] when the try that failed was
+    /// at or below the minimum rail, and
     /// [`EngineError::TooManyTries`] after the last try; both carry `cause`.
     pub fn roll_back(
         &mut self,
@@ -1531,11 +1543,14 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
         if !solve {
             plan.tries += 1;
         }
+        // MESA stops when the try that failed was at or below the minimum
+        // (`dt <= min_timestep_limit` before the cut, evolve.f90:2240).
+        let failed = plan.dt;
         plan.dt = valid_dt(dt, "retry step")?;
         plan.last_cause = Some(cause);
-        if plan.dt < self.rails.min_dt {
+        if failed <= self.rails.min_dt {
             return Err(EngineError::TimeStepTooSmall {
-                dt: plan.dt,
+                dt: failed,
                 min_dt: self.rails.min_dt,
                 last_cause: plan.last_cause.clone(),
             });

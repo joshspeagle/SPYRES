@@ -272,6 +272,10 @@ pub struct StarConfig {
     pub split_target: f64,
     /// Photosphere temperature below which the cool wind is fully on (K).
     pub cool_wind_full_on_t: f64,
+    /// Smallest step (s): the run stops before a step below it and when a
+    /// try at or below it fails (MESA's `min_timestep_limit`,
+    /// evolve.f90:1845, 2240); 1 s outside a case.
+    pub min_dt_s: f64,
     /// Largest step (yr).
     pub max_dt_yr: f64,
     /// Largest growth factor of the step.
@@ -468,6 +472,7 @@ impl StarConfig {
             record_budget: false,
             split_target: 1e-3,
             cool_wind_full_on_t: 8.0e3,
+            min_dt_s: 1.0,
             max_dt_yr: 1e9,
             max_growth: 1.2,
             max_tries: 12,
@@ -627,7 +632,7 @@ impl StarConfig {
                 (ErrorSource::Split, split / sum),
             ],
             rails: Rails {
-                min_dt: 1.0,
+                min_dt: self.min_dt_s,
                 max_dt: self.max_dt_yr * YEAR,
                 max_growth: growth,
                 limits: Vec::new(),
@@ -952,6 +957,7 @@ impl StarConfig {
             record_budget,
             split_target,
             cool_wind_full_on_t,
+            min_dt_s,
             max_dt_yr,
             max_growth,
             max_tries,
@@ -1048,6 +1054,7 @@ impl StarConfig {
             ("record_budget", d(record_budget)),
             ("split_target", d(split_target)),
             ("cool_wind_full_on_t", d(cool_wind_full_on_t)),
+            ("min_dt_s", d(min_dt_s)),
             ("max_dt_yr", d(max_dt_yr)),
             ("max_growth", d(max_growth)),
             ("max_tries", d(max_tries)),
@@ -1098,5 +1105,15 @@ mod tests {
         assert_eq!(other.composition_sensitivity().expect("off"), 0.0);
         other.cache_composition_sensitivity = BASIC_NET_COMPOSITION_SENSITIVITY;
         assert!(other.composition_sensitivity().is_err());
+    }
+
+    #[test]
+    fn the_smallest_step_is_one_second_outside_a_case_and_reaches_the_rails() {
+        let mut cfg = StarConfig::new("basic.net", 0.02, 1.89);
+        let rails =
+            |c: &StarConfig| c.engine_settings(Vec::new()).unwrap().rails;
+        assert_eq!(rails(&cfg).min_dt.to_bits(), 1.0_f64.to_bits());
+        cfg.min_dt_s = 1e-20;
+        assert_eq!(rails(&cfg).min_dt.to_bits(), 1e-20_f64.to_bits());
     }
 }

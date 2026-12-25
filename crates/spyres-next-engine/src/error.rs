@@ -326,9 +326,10 @@ pub enum EngineError {
         /// Why the last try was not accepted.
         last_cause: Option<RetryCause>,
     },
-    /// The controller asked for a time step below the minimum rail.
+    /// A step was planned below the minimum rail, or a try at or below it
+    /// failed.
     TimeStepTooSmall {
-        /// Time step requested (s).
+        /// The planned step, or the step of the try that failed (s).
         dt: f64,
         /// Minimum allowed (s).
         min_dt: f64,
@@ -392,7 +393,10 @@ impl fmt::Display for EngineError {
                 min_dt,
                 last_cause,
             } => {
-                write!(f, "time step {dt:e} s below minimum {min_dt:e} s")?;
+                write!(
+                    f,
+                    "time step {dt:e} s not above the minimum {min_dt:e} s"
+                )?;
                 write_cause(f, last_cause.as_ref())
             }
             Self::InvalidStep { value, from } => {

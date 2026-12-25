@@ -443,7 +443,8 @@ fn timing_from_its_inlists_has_the_settings_of_the_hand_set_lab_run() {
     // singleton probe, MESA's remove_small_D_limit (default 1e-6),
     // MESA's total-energy form of the energy equation ('dedt'), MESA's
     // burning-gradient factors of the mesh and its surface and centre cell
-    // limits (defaults 1e-12 and 1e-7).
+    // limits (defaults 1e-12 and 1e-7), and MESA's smallest step
+    // (`min_timestep_limit`, default 1e-6 s, controls.defaults:1764).
     let h = header("timing", "inlist_timing_header");
     let allow: Vec<String> =
         TIMING_MISSING.iter().map(|s| (*s).to_owned()).collect();
@@ -457,6 +458,7 @@ fn timing_from_its_inlists_has_the_settings_of_the_hand_set_lab_run() {
     // And MESA's burning-gradient factors of the mesh at its defaults.
     hand.mesh_burn = Some(spyres_next_star::remesh::BurnFactors::default());
     hand.mesh_cell_limits = (Some(1e-12), Some(1e-7));
+    hand.min_dt_s = 1e-6;
     hand.mesa_limits = true;
     hand.energy_form = spyres_next_star::physics::EnergyForm::TotalEnergy;
     // The limits are read from the inlists either way.
@@ -833,7 +835,6 @@ fn the_evolve_and_solver_controls_are_classed_by_what_mesa_and_the_engine_do() {
         "max_tries1",
         "corr_param_factor",
         "retry_limit",
-        "min_timestep_limit",
         "redo_limit",
         "neg_mass_fraction_hold",
     ] {
@@ -844,15 +845,24 @@ fn the_evolve_and_solver_controls_are_classed_by_what_mesa_and_the_engine_do() {
         );
     }
     assert!(!c.report.refused_keys().contains("retry_limit"));
+    // MESA's smallest step is the engine's, at its default and as set.
+    assert!(matches!(
+        class(&c, "min_timestep_limit"),
+        Class::Honoured(_)
+    ));
+    assert_eq!(c.config.min_dt_s.to_bits(), 1e-6_f64.to_bits());
     // A step rule set away from MESA's default is refused.
     let s = scratch_case(
         "evolve_set",
-        "  retry_limit = 50\n  max_age_in_days = 10\n",
+        "  retry_limit = 50\n  max_age_in_days = 10\n  \
+         min_timestep_limit = 1d-20\n",
     );
     let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
     let refused = c.report.refused_keys();
     assert!(refused.contains("retry_limit"), "{refused:?}");
     assert!(refused.contains("max_age_in_days"), "{refused:?}");
+    assert!(!refused.contains("min_timestep_limit"), "{refused:?}");
+    assert_eq!(c.config.min_dt_s.to_bits(), 1e-20_f64.to_bits());
 }
 
 #[test]
