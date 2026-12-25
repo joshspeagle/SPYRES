@@ -39,7 +39,7 @@ use std::path::{Path, PathBuf};
 use spyres_next_engine::error::ConfigError;
 use spyres_schema::ControlValue;
 
-pub use table::{CaseStops, NAMED};
+pub use table::{table_names, CaseStops, NAMED};
 
 use read::{Defaults, Effective, Entry, FType};
 use spyres_next_star::mesa_limits::{LimitClass, MesaLimitControls, MesaValue};

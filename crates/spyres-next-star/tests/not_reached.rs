@@ -82,7 +82,40 @@ fn each_test_is_mesa_s_comparison_on_the_row() {
             },
             true,
         ),
+        (Reach::CenterLogTAbove(r.log_center_t - 1e-9), true),
+        (Reach::CenterLogTAbove(r.log_center_t), false),
+        (Reach::ZonesAbove(r.num_zones as f64 - 1.0), true),
+        (Reach::ZonesAbove(r.num_zones as f64), false),
+        // Conditions on cells never hold on the row alone.
+        (Reach::MaxLogTAbove(0.0), false),
+        (Reach::MaxAbarAbove(0.0), false),
     ] {
         assert_eq!(reach.met(&r), met, "{reach:?}");
     }
+}
+
+#[test]
+fn a_condition_on_cells_stops_the_run_naming_the_cell_and_its_value() {
+    let base = StarConfig::new("basic.net", 0.02, 1.89);
+    let plain = run(&base);
+    // The centre is the hottest cell of a main-sequence star.
+    let lgt = plain.history[1].log_center_t;
+    let mut cfg = base.clone();
+    cfg.not_reached = vec![guard(Reach::MaxLogTAbove(lgt + 1.0))];
+    let same = run(&cfg);
+    assert!(same.not_reached.is_none());
+    assert_eq!(same.history, plain.history);
+    // Below the first step's central log T: met on that step, at the
+    // centre or the first cell above the bound.
+    cfg.not_reached = vec![guard(Reach::MaxLogTAbove(lgt - 1e-3))];
+    let stopped = run(&cfg);
+    assert_eq!(stopped.steps.len(), 1, "{}", stopped.stop);
+    assert!(stopped.stop.contains(" at cell "), "{}", stopped.stop);
+    // abar of H and He lies between 1 and 4.
+    cfg.not_reached = vec![guard(Reach::MaxAbarAbove(4.0))];
+    assert!(run(&cfg).not_reached.is_none());
+    cfg.not_reached = vec![guard(Reach::MaxAbarAbove(1.0))];
+    let stopped = run(&cfg);
+    assert_eq!(stopped.steps.len(), 1, "{}", stopped.stop);
+    assert!(stopped.stop.contains(" at cell 0 "), "{}", stopped.stop);
 }

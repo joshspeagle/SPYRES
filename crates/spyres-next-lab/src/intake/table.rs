@@ -257,6 +257,59 @@ const AT_DEFAULT_REASONS: &[(&str, &str)] = &[
     ("x_integer_ctrl", "read only by run_star_extras"),
     ("x_logical_ctrl", "read only by run_star_extras"),
     ("x_character_ctrl", "read only by run_star_extras"),
+    // Mesh functions of weight 0 are not built (mesh_functions.f90:71-84).
+    ("e_function_weight", "mesh function off at weight 0 (mesh_functions.f90:72)"),
+    ("e_function_param", "parameter of a mesh function of weight 0 (mesh_functions.f90:193)"),
+    ("gam_function_weight", "mesh function off at weight 0 (mesh_functions.f90:83)"),
+    ("gam_function_param1", "parameter of a mesh function of weight 0 (mesh_functions.f90:253)"),
+    ("gam_function_param2", "parameter of a mesh function of weight 0 (mesh_functions.f90:253)"),
+    ("gradt_function_weight", "mesh function off at weight 0 (mesh_functions.f90:80)"),
+    ("log_kap_function_weight", "mesh function off at weight 0 (mesh_functions.f90:82)"),
+    ("log_tau_function_weight", "mesh function off at weight 0 (mesh_functions.f90:81)"),
+    ("m_function_weight", "mesh function off at weight 0 (mesh_functions.f90:79)"),
+    ("m_function_param", "parameter of a mesh function of weight 0 (mesh_functions.f90:233)"),
+    ("omega_function_weight", "mesh function off at weight 0 (mesh_functions.f90:84)"),
+    ("r_function_weight", "mesh function off at weight 0 (mesh_functions.f90:76)"),
+    ("r_function_param", "parameter of a mesh function of weight 0 (mesh_functions.f90:215)"),
+    ("r_function2_weight", "mesh function off at weight 0 (mesh_functions.f90:77)"),
+    ("r_function2_param1", "parameter of a mesh function of weight 0 (mesh_functions.f90:221)"),
+    ("r_function2_param2", "parameter of a mesh function of weight 0 (mesh_functions.f90:221)"),
+    ("r_function3_weight", "mesh function off at weight 0 (mesh_functions.f90:78)"),
+    ("t_function2_weight", "mesh function off at weight 0 (mesh_functions.f90:75)"),
+    ("t_function2_param", "parameter of a mesh function of weight 0 (mesh_functions.f90:209)"),
+    ("convective_bdy_weight", "mesh function off at weight 0 (mesh_functions.f90:71)"),
+    ("convective_bdy_dq_limit", "parameter of a mesh function of weight 0 (mesh_functions.f90:171)"),
+    ("convective_bdy_min_dt_yrs", "parameter of a mesh function of weight 0 (mesh_functions.f90:171)"),
+    // Off at the default value by MESA's own test.
+    ("xa_mesh_delta_coeff", "a factor of 1 is skipped (adjust_mesh.f90:172)"),
+    ("mesh_pgas_div_p_exponent", "acts only when nonzero (adjust_mesh_support.f90:98)"),
+    ("mesh_min_dr_div_cs", "acts only when positive (mesh_plan.f90:501, adjust_mesh.f90:234)"),
+    ("merge_if_dr_div_cs_too_small", "needs mesh_min_dr_div_cs > 0, off at its default -1 (mesh_plan.f90:840-846)"),
+    ("mesh_min_dr_div_drstar", "acts only when positive (mesh_plan.f90:506, 618)"),
+    ("merge_if_dr_div_drstar_too_small", "needs mesh_min_dr_div_dRstar > 0, off at its default -1 (mesh_plan.f90:618)"),
+    ("remesh_dt_limit", "acts only for dt below it, off at -1 (adjust_mesh.f90:99)"),
+    ("opacity_min", "acts only when positive (micro.f90:648)"),
+    ("opacity_max", "acts only when positive (micro.f90:642)"),
+    ("min_logt_for_opacity_factor_off", "acts only when positive (micro.f90:623)"),
+    ("min_logt_for_opacity_factor_on", "acts only with min_logT_for_opacity_factor_off > 0 (micro.f90:623-634)"),
+    ("max_logt_for_opacity_factor_off", "acts only with min_logT_for_opacity_factor_off > 0 (micro.f90:623-630)"),
+    ("max_logt_for_opacity_factor_on", "acts only with min_logT_for_opacity_factor_off > 0 (micro.f90:623-630)"),
+    ("mlt_gradt_fraction", "acts only between 0 and 1 (turb_info.f90:237)"),
+    ("smooth_outer_xa_big", "acts only with both smooth_outer_xa values positive (adjust_mass.f90:480)"),
+    ("smooth_outer_xa_small", "acts only with both smooth_outer_xa values positive (adjust_mass.f90:480)"),
+    ("drag_coefficient", "acts only when positive (hydro_energy.f90:285, 294)"),
+    ("irradiation_flux", "acts only when nonzero (hydro_vars.f90:259)"),
+    ("high_logt_op_mono_full_on", "OP mono opacities only when the on range is positive (micro.f90:111)"),
+    ("low_logt_op_mono_full_on", "OP mono opacities only when the on range is positive (micro.f90:111)"),
+    ("high_logt_op_mono_full_off", "OP mono opacities only when the on range is positive (micro.f90:111)"),
+    ("low_logt_op_mono_full_off", "OP mono opacities only when the on range is positive (micro.f90:111)"),
+    // Bounds no finite state reaches.
+    ("max_abs_eps_nuc", "clips |eps_nuc| above 1e99 erg/g/s (net.f90:311)"),
+    ("max_conv_vel_div_csound", "caps the convective velocity at 1e99 times the sound speed (turb_support.f90:273)"),
+    ("max_logt_for_mlt", "MLT is skipped above log T 99 (hydro_temperature.f90:83)"),
+    // The Jacobian's composition partials: composition is not an unknown
+    // of the structure solve.
+    ("fix_d_eos_dxa_partials", "Jacobian partials in composition only (hydro_eqns.f90:131); composition is not an unknown of the structure solve"),
 ];
 
 /// The reason a control at its default is inactive, if the table has one.
@@ -264,9 +317,93 @@ const AT_DEFAULT_REASONS: &[(&str, &str)] = &[
 pub fn at_default_reason(name: &str) -> Option<&'static str> {
     AT_DEFAULT_REASONS
         .iter()
-        .find(|(p, _)| name.starts_with(p))
+        .find(|(p, _)| name == *p || (p.ends_with('_') && name.starts_with(p)))
         .map(|(_, why)| *why)
 }
+
+/// Every control name of the tables of reasons and rules below that are
+/// matched by name (not by prefix), for the test that each is a member
+/// of `&controls`.
+#[must_use]
+pub fn table_names() -> Vec<&'static str> {
+    AT_DEFAULT_REASONS
+        .iter()
+        .map(|(n, _)| *n)
+        .filter(|n| !n.ends_with('_'))
+        .chain(UNIT_FACTORS.iter().copied())
+        .chain(OFF_SWITCHES.iter().map(|(n, _)| *n))
+        .chain(NEWTON_STOP.iter().copied())
+        .collect()
+}
+
+/// Factors MESA applies to its microphysics, with no effect at `1`; the
+/// engine applies none (`net.f90:180, 202`, `neu.f90:106`, `micro.f90:156`).
+const UNIT_FACTORS: &[&str] = &[
+    "eps_nuc_factor",
+    "dxdt_nuc_factor",
+    "opacity_factor",
+    "non_nuc_neu_factor",
+    "weak_rate_factor",
+    "reaction_neuqs_factor",
+];
+
+/// Switches of MESA physics the engine does not have, off at MESA's
+/// default `.false.`, with the line that reads them.
+const OFF_SWITCHES: &[(&str, &str)] = &[
+    ("use_starting_composition_for_kap", "micro.f90:589"),
+    ("use_simple_es_for_kap", "kap_support.f90:302"),
+    ("use_mass_corrections", "hydro_momentum.f90, brunt.f90:139"),
+    ("make_gradr_sticky_in_solver_iters", "hydro_vars.f90:568"),
+    ("mlt_make_surface_no_mixing", "turb_info.f90:138"),
+    ("okay_to_reduce_gradt_excess", "turb_info.f90:422"),
+    ("use_superad_reduction", "turb_support.f90:346"),
+    (
+        "include_mlt_pturb_in_thermodynamic_gradients",
+        "hydro_temperature.f90:413",
+    ),
+    ("use_momentum_outer_bc", "hydro_eqns.f90"),
+    ("use_compression_outer_bc", "hydro_eqns.f90"),
+    ("use_zero_pgas_outer_bc", "hydro_eqns.f90"),
+    ("use_fixed_psurf_outer_bc", "hydro_eqns.f90"),
+    ("use_fixed_vsurf_outer_bc", "hydro_eqns.f90"),
+    ("use_rsp_l_eqn_outer_bc", "hydro_temperature.f90:255"),
+];
+
+/// MESA's Newton tolerances, read only by its own convergence test
+/// (`star_solver.f90`, `solver_support.f90`, `struct_burn_mix.f90`).
+const NEWTON_STOP: &[&str] = &[
+    "tol_correction_norm",
+    "tol_max_correction",
+    "tol_residual_norm1",
+    "tol_residual_norm2",
+    "tol_residual_norm3",
+    "tol_max_residual1",
+    "tol_max_residual2",
+    "tol_max_residual3",
+    "tol_correction_high_t_limit",
+    "tol_correction_norm_high_t",
+    "tol_max_correction_high_t",
+    "tol_correction_extreme_t_limit",
+    "tol_correction_norm_extreme_t",
+    "tol_max_correction_extreme_t",
+    "gold_tol_residual_norm1",
+    "gold_tol_residual_norm2",
+    "gold_tol_residual_norm3",
+    "gold_tol_max_residual1",
+    "gold_tol_max_residual2",
+    "gold_tol_max_residual3",
+    "gold2_tol_residual_norm1",
+    "gold2_tol_residual_norm2",
+    "gold2_tol_residual_norm3",
+    "gold2_tol_max_residual1",
+    "gold2_tol_max_residual2",
+    "gold2_tol_max_residual3",
+    "solver_itermin",
+    "dedt_eqn_r_scale",
+];
+
+/// The class of the engine's own Newton stop in place of MESA's norms.
+const NEWTON_STOP_TEXT: &str = "the engine's own Newton stop (the remaining error at a tenth of its share of the step tolerance, newton_target) in place of MESA's correction and residual norms; ten times tighter moved age by at most 1e-6 and log L by 2e-6 on timing, 1.3M and 16M";
 
 /// Every name the rules below look up, so that a test can check each is a
 /// member of its group (a misspelt name would never match).
@@ -300,6 +437,22 @@ pub const NAMED: &[(&str, &str)] = &[
         "controls",
         "use_gradt_actual_vs_gradt_mlt_for_t_gradient_eqn",
     ),
+    ("controls", "screening_mode"),
+    ("controls", "max_num_merge_cells"),
+    ("controls", "max_num_merge_surface_cells"),
+    ("controls", "mesh_adjust_get_t_from_e"),
+    ("controls", "max_rel_delta_ie_for_mesh_total_energy_balance"),
+    ("controls", "set_rho_to_dm_div_dv"),
+    ("controls", "op_split_burn"),
+    ("controls", "max_delta_x_for_merge"),
+    ("controls", "min_dq_for_xa"),
+    ("controls", "logt_max_for_standard_mesh_delta_coeff"),
+    ("controls", "logt_min_for_hight_mesh_delta_coeff"),
+    ("controls", "remesh_max_allowed_logt"),
+    ("controls", "max_allowed_nz"),
+    ("controls", "max_logt_for_net"),
+    ("controls", "max_abar_for_burning"),
+    ("controls", "max_safe_logt_for_rates"),
     ("controls", "net_logtcut_lo"),
     ("controls", "net_logtcut_lim"),
     ("controls", "mixing_length_alpha"),
@@ -531,6 +684,40 @@ fn glitches(name: &str, v: &dyn Values, cfg: &mut StarConfig) -> Option<Class> {
     } else {
         "inactive: remove_mixing_glitches is off".to_owned()
     }))
+}
+
+/// MESA's mesh coefficient at high central temperature
+/// (`star/private/adjust_mesh.f90:143-152`): `mesh_delta_coeff` up to
+/// `logT_max_for_standard_mesh_delta_coeff`, blended to
+/// `mesh_delta_coeff_for_highT` at `logT_min_for_highT_mesh_delta_coeff`.
+/// The remesher has only `mesh_delta_coeff`: with the two coefficients
+/// equal the blend changes nothing; otherwise the run stops when the
+/// central log T passes the case's `logT_max_for_standard_mesh_delta_coeff`
+/// (the guard sits on `mesh_delta_coeff_for_highT`).
+fn high_t_mesh(name: &str, v: &dyn Values) -> Option<Class> {
+    let get = |n: &str| v.get("controls", n, 1);
+    let (std_c, high_c) = (
+        real(get("mesh_delta_coeff"))?,
+        real(get("mesh_delta_coeff_for_hight"))?,
+    );
+    let lgt = real(get("logt_max_for_standard_mesh_delta_coeff"))?;
+    #[allow(clippy::float_cmp)]
+    let same = std_c == high_c;
+    Some(match (name, same) {
+        (_, true) => Class::Honoured(format!(
+            "no effect: mesh_delta_coeff_for_highT equals mesh_delta_coeff ({std_c}) (adjust_mesh.f90:143-152)"
+        )),
+        ("mesh_delta_coeff_for_hight", false) => Class::NotReached {
+            key: name.to_owned(),
+            why: format!(
+                "the remesher keeps mesh_delta_coeff ({std_c}) where MESA blends to {high_c} above central log T {lgt} (adjust_mesh.f90:143-152)"
+            ),
+            reach: Reach::CenterLogTAbove(lgt),
+        },
+        (_, false) => Class::Honoured(format!(
+            "the temperature of the mesh_delta_coeff_for_highT guard (central log T {lgt}, adjust_mesh.f90:143-152)"
+        )),
+    })
 }
 
 /// MESA's `min_D_mix` floor (`set_min_D_mix` and its limits,
@@ -949,6 +1136,34 @@ pub fn classify(
                 refused(name, "the actual-gradient form of the temperature-gradient row is not implemented")
             }
         }
+        "max_logt_for_net" => {
+            let v = real(get(name))?;
+            if v > 0.0 {
+                Class::NotReached {
+                    key: name.to_owned(),
+                    why: "the network does not take T at max_logT_for_net above it (star/private/net.f90:189-193)".to_owned(),
+                    reach: Reach::MaxLogTAbove(v),
+                }
+            } else {
+                Class::Honoured("off at this value (star/private/net.f90:189)".to_owned())
+            }
+        }
+        "max_abar_for_burning" => Class::NotReached {
+            key: name.to_owned(),
+            why: "cells with abar above it still burn (star/private/net.f90:180-183)".to_owned(),
+            reach: Reach::MaxAbarAbove(real(get(name))?),
+        },
+        "max_safe_logt_for_rates" => {
+            // The network truncates its rates at its own value, MESA's
+            // default (rates/private/rates_support.f90:96-98,
+            // star/defaults/controls.defaults:11605).
+            #[allow(clippy::float_cmp)]
+            if real(get(name))? == 10.0 {
+                Class::Honoured("rates taken at log T 10 above it, as the network does (rates_support.f90:96-98)".to_owned())
+            } else {
+                refused(name, "the network truncates its rates at log T 10")
+            }
+        }
         "net_logtcut_lo" | "net_logtcut_lim" => {
             let v = real(get(name))?;
             let i = usize::from(name == "net_logtcut_lim");
@@ -1061,10 +1276,12 @@ pub fn classify(
                 if name == "max_surface_cell_dq" { "outermost" } else { "innermost" }
             ))
         }
-        "mesh_delta_coeff_for_hight" if remesh => refused(
-            name,
-            "MESA's delta above log T 9.5 (logT_max_for_standard_mesh_delta_coeff); not in the remesher",
-        ),
+        "mesh_delta_coeff_for_hight" | "logt_max_for_standard_mesh_delta_coeff"
+        | "logt_min_for_hight_mesh_delta_coeff"
+            if remesh =>
+        {
+            high_t_mesh(name, v)?
+        }
         n if remesh
             && (BURN_FACTORS.contains(&n) || BURN_SHARED.contains(&n)) =>
         {
@@ -1161,9 +1378,93 @@ pub fn classify(
             "atm_option",
             "grey Eddington T(tau) at the centre of the outer cell (or at tau = 2/3), not MESA's atmosphere at the face with its half-cell correction",
         ),
-        "use_gold_tolerances" | "use_gold2_tolerances" => Class::Shortcut(
-            "solver tolerances: the engine's own convergence test (newton_target)".to_owned(),
+        "use_gold_tolerances" | "use_gold2_tolerances" => {
+            Class::Shortcut(NEWTON_STOP_TEXT.to_owned())
+        }
+        n if NEWTON_STOP.contains(&n) => {
+            Class::Shortcut(NEWTON_STOP_TEXT.to_owned())
+        }
+        n if UNIT_FACTORS.contains(&n) => {
+            #[allow(clippy::float_cmp)]
+            if real(get(n))? == 1.0 {
+                Class::Honoured("a factor of 1: none applied".to_owned())
+            } else {
+                refused(n, "the engine applies no such factor")
+            }
+        }
+        n if OFF_SWITCHES.iter().any(|(m, _)| *m == n) => {
+            let at = OFF_SWITCHES.iter().find(|(m, _)| *m == n)?.1;
+            if flag(get(n)) == Some(false) {
+                Class::Honoured(format!("off, as the engine ({at})"))
+            } else {
+                refused(n, &format!("not implemented ({at})"))
+            }
+        }
+        "screening_mode" => {
+            if text(get(name)).eq_ignore_ascii_case("chugunov") {
+                Class::Honoured("Chugunov screening (net.f90)".to_owned())
+            } else {
+                refused(name, "only Chugunov screening")
+            }
+        }
+        "max_num_merge_cells" | "max_num_merge_surface_cells" => {
+            #[allow(clippy::float_cmp)]
+            if real(get(name))? == 2.0 {
+                Class::Honoured("cells merge in pairs (adjust_mesh.f90:284-285)".to_owned())
+            } else {
+                refused(name, "the remesher merges pairs of cells")
+            }
+        }
+        "mesh_adjust_get_t_from_e" => {
+            if flag(get(name)) == Some(true) {
+                Class::Honoured("T of a remapped cell solved from its energy (mesh_adjust.f90:1393)".to_owned())
+            } else {
+                refused(name, "the remap always solves T from the energy")
+            }
+        }
+        "max_rel_delta_ie_for_mesh_total_energy_balance" => {
+            let cap = real(get(name))?;
+            cfg.mesh_max_rel_delta_ie = cap;
+            Class::Honoured(format!(
+                "the remap keeps e + pe of split and merged cells, correcting e by at most {cap:e} of it (mesh_adjust.f90:1430, 1474), in the total-energy form; the local form ignores it. Open difference: MESA keeps the averaged ln T in cells with eta >= -1e-6 (mesh_adjust.f90:38, 1403), we solve T from the energy in every cell"
+            ))
+        }
+        "set_rho_to_dm_div_dv" => Class::Shortcut(
+            "rho is the solved unknown, consistent with dm/dV to the Newton tolerance: the largest |ln(rho dV/dm)| over every model is 2.5e-5, 6.8e-6, 4.4e-6 on timing, 1.3M, 16M, and 1.4e-7, 5.6e-7 on timing, 1.3M with newton_target ten times tighter (16M's 7.0e-5 in the surface cell is the rounding of the stored ln r, bound 5.6e-5); MESA resets rho = dm/dV at the start of each step (evolve.f90:1854)".to_owned(),
         ),
+        "op_split_burn" => Class::Shortcut(
+            "burning split from the structure solve (run notes: composition); MESA couples it in one Newton solve when op_split_burn is false and splits only above op_split_burn_min_T when true (struct_burn_mix.f90)".to_owned(),
+        ),
+        "max_delta_x_for_merge" => Class::Shortcut(
+            "difference, effect not measured: the lab merge block allows a composition difference of at most 0.01 unless MESA's merge rules are on (STAR_MESH_MESA); MESA allows this value with the same dominant species and no convective boundary (mesh_plan.f90:790-797)".to_owned(),
+        ),
+        "min_dq_for_xa" => Class::Shortcut(
+            "difference, effect not measured: one composition floor, min_dq_for_xa_convective, in every cell unless MESA's merge rules are on; MESA's floor is this value outside mixed faces (mesh_plan.f90:644-651)".to_owned(),
+        ),
+        "remesh_max_allowed_logt" => {
+            let t = real(get(name))?;
+            if t < 1e2 {
+                Class::NotReached {
+                    key: name.to_owned(),
+                    why: "MESA skips remeshing above it (adjust_mesh.f90:89-93)".to_owned(),
+                    reach: Reach::MaxLogTAbove(t),
+                }
+            } else {
+                Class::Honoured("off at 100 or more (adjust_mesh.f90:89)".to_owned())
+            }
+        }
+        "max_allowed_nz" => {
+            let n = real(get(name))?;
+            if n > 0.0 {
+                Class::NotReached {
+                    key: name.to_owned(),
+                    why: "MESA's remesh fails above it (mesh_plan.f90:405, 917)".to_owned(),
+                    reach: Reach::ZonesAbove(n),
+                }
+            } else {
+                Class::Honoured("off at 0 or less (mesh_plan.f90:405)".to_owned())
+            }
+        }
         "initial_mass" | "initial_z" | "initial_y" | "initial_he3" => Class::Borrowed(
             "start state: the frozen engine's capture of this case".to_owned(),
         ),

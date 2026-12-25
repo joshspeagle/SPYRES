@@ -592,6 +592,14 @@ pub struct HistoryRow {
     pub tri_alpha: f64,
 }
 
+/// `log10` of a quantity from its natural log, as the history's
+/// `log_center_T` and `log_center_Rho` are formed (and the guards of
+/// [`crate::not_reached`] on cells).
+#[must_use]
+pub fn log10_of_ln(ln: f64) -> f64 {
+    ln / core::f64::consts::LN_10
+}
+
 impl HistoryRow {
     /// The row of `state` after a step of `dt` (s), from a fresh
     /// evaluation of its microphysics.
@@ -702,8 +710,8 @@ impl HistoryRow {
             log_lnuc: l10(lnuc / L_SUN),
             center_h1: state.x.get(species.h1, c),
             center_he4: state.x.get(species.he4, c),
-            log_center_t: state.ln_t[c] / core::f64::consts::LN_10,
-            log_center_rho: state.ln_rho[c] / core::f64::consts::LN_10,
+            log_center_t: log10_of_ln(state.ln_t[c]),
+            log_center_rho: log10_of_ln(state.ln_rho[c]),
             mass_conv_core: mcc / M_SUN,
             mass_conv_env: menv / M_SUN,
             num_iters: iters,
@@ -1535,9 +1543,12 @@ pub fn evolve<P: MathPolicy>(
         on_step(&row, &rec, engine.state());
         history.push(row);
         steps.push(rec);
-        if let Some(g) = cfg.not_reached.iter().find(|g| g.met(&row)) {
+        if let Some((g, at)) = cfg.not_reached.iter().find_map(|g| {
+            g.met_on(&row, engine.state(), &micro.net.species)
+                .map(|at| (g, at))
+        }) {
             stop = format!(
-                "not reached: {} acts from here ({:?}); {}",
+                "not reached: {} acts from here ({:?}{at}); {}",
                 g.control, g.reach, g.lacks
             );
             not_reached = Some(g.clone());

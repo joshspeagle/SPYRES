@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use spyres_next_lab::intake::{read, CaseConfig, NAMED};
+use spyres_next_lab::intake::{read, table_names, CaseConfig, NAMED};
 use spyres_next_star::not_reached::Reach;
 
 fn inputs() -> PathBuf {
@@ -24,12 +24,8 @@ fn keys(list: &[&str]) -> BTreeSet<String> {
 /// What `timing` asks for that the engine does not do today (the
 /// allowance names, `#2225`). A change here is a change in what the
 /// engine does, and says which.
-const TIMING_MISSING: &[&str] = &[
-    "atm_option",
-    "eps_mdot_factor",
-    "hot_wind_full_on_t",
-    "mesh_delta_coeff_for_hight",
-];
+const TIMING_MISSING: &[&str] =
+    &["atm_option", "eps_mdot_factor", "hot_wind_full_on_t"];
 
 #[test]
 fn timing_without_allowance_lists_exactly_what_the_engine_lacks() {
@@ -74,9 +70,21 @@ fn timing_with_its_allowance_takes_physics_step_rule_and_stops_from_the_case() {
         .report
         .summary()
         .contains("allowed missing &controls atm_option"));
-    // The AGB wind is not reached: the run carries MESA's switch test.
-    assert_eq!(cfg.not_reached.len(), 1);
-    assert_eq!(cfg.not_reached[0].control, "cool_wind_agb_scheme");
+    // The AGB wind is not reached: the run carries MESA's switch test,
+    // besides the guards on the network's temperature and abar limits,
+    // the high-temperature mesh coefficient and the zone limit.
+    let guards: Vec<&str> =
+        cfg.not_reached.iter().map(|n| n.control.as_str()).collect();
+    assert_eq!(
+        guards,
+        [
+            "cool_wind_agb_scheme",
+            "max_abar_for_burning",
+            "max_allowed_nz",
+            "max_logt_for_net",
+            "mesh_delta_coeff_for_hight"
+        ]
+    );
     assert_eq!(
         cfg.not_reached[0].reach,
         Reach::CenterH1He4Below {
@@ -112,16 +120,26 @@ fn the_mesa_defaults_of_one_point_three_msun_count() {
         &inputs(),
     )
     .unwrap();
-    let want = vec![
-        "atm_option",
-        "max_abs_rel_run_e_err",
-        "mesh_delta_coeff_for_hight",
-        "mlt_option",
-    ];
+    let want = vec!["atm_option", "max_abs_rel_run_e_err", "mlt_option"];
     assert_eq!(c.report.refused_keys(), keys(&want));
-    // Its Teff stop is not reached on the main sequence.
-    assert_eq!(c.config.not_reached.len(), 1);
-    assert_eq!(c.config.not_reached[0].control, "teff_lower_limit");
+    // Its Teff stop is not reached on the main sequence, nor the limits
+    // of the network, the high-temperature mesh and the zone count.
+    let guards: Vec<&str> = c
+        .config
+        .not_reached
+        .iter()
+        .map(|n| n.control.as_str())
+        .collect();
+    assert_eq!(
+        guards,
+        [
+            "max_abar_for_burning",
+            "max_allowed_nz",
+            "max_logt_for_net",
+            "mesh_delta_coeff_for_hight",
+            "teff_lower_limit"
+        ]
+    );
     assert_eq!(c.config.conv.alpha, 2.0);
     assert_eq!(c.config.zbase, 0.04);
     assert_eq!(c.config.reimers_eta, 0.0);
@@ -136,6 +154,12 @@ fn every_name_the_rules_look_up_is_a_member_of_its_group() {
         assert!(
             types.contains_key(&((*g).to_owned(), (*n).to_owned())),
             "&{g} {n}"
+        );
+    }
+    for n in table_names() {
+        assert!(
+            types.contains_key(&("controls".to_owned(), n.to_owned())),
+            "&controls {n}"
         );
     }
 }
@@ -266,14 +290,10 @@ fn a_ledoux_case_sets_the_criterion_and_its_smoothing_from_the_inlist() {
     ] {
         assert!(!refused.contains(k), "{k}: {refused:?}");
     }
-    // What 16M is refused for: the high-T mesh delta, the atmosphere and
+    // What 16M is refused for: the atmosphere and
     // the energy-error stop; its burning factors, centre and surface cell
     // limits and predictive mixing set are taken.
-    let want = vec![
-        "atm_option",
-        "max_abs_rel_run_e_err",
-        "mesh_delta_coeff_for_hight",
-    ];
+    let want = vec!["atm_option", "max_abs_rel_run_e_err"];
     assert_eq!(refused, keys(&want));
     assert_eq!(c.config.predictive.sets.len(), 1);
 }
@@ -670,6 +690,110 @@ fn the_strong_rate_cut_of_the_network_comes_from_the_inlist_with_mesas_default_o
     );
     let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
     assert_eq!(c.config.net_log_tcut, [6.0, 6.1]);
+}
+
+#[test]
+fn the_networks_temperature_and_abar_limits_are_guards_that_stop_the_run_where_mesa_would_act(
+) {
+    use spyres_next_lab::intake::Class;
+    use spyres_next_star::not_reached::Reach;
+    let s = scratch_case("netlimits", "");
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    let class = |name: &str| {
+        c.report
+            .lines
+            .iter()
+            .find(|l| l.name == name)
+            .map(|l| l.class.clone())
+            .unwrap()
+    };
+    // MESA's defaults (controls.defaults): 10.2 and 199.
+    assert!(matches!(
+        class("max_logt_for_net"),
+        Class::NotReached { reach: Reach::MaxLogTAbove(t), .. } if t == 10.2
+    ));
+    assert!(matches!(
+        class("max_abar_for_burning"),
+        Class::NotReached { reach: Reach::MaxAbarAbove(a), .. } if a == 199.0
+    ));
+    assert!(matches!(
+        class("max_safe_logt_for_rates"),
+        Class::Honoured(_)
+    ));
+    let s = scratch_case(
+        "netlimits_set",
+        "  max_logT_for_net = -1\n  max_safe_logT_for_rates = 9.5\n",
+    );
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    let line = |name: &str| {
+        c.report
+            .lines
+            .iter()
+            .find(|l| l.name == name)
+            .unwrap()
+            .class
+            .clone()
+    };
+    assert!(matches!(line("max_logt_for_net"), Class::Honoured(_)));
+    assert!(c.report.refused_keys().contains("max_safe_logt_for_rates"));
+}
+
+#[test]
+fn the_high_temperature_mesh_coefficient_is_a_guard_at_the_cases_temperature_or_nothing_when_equal(
+) {
+    use spyres_next_lab::intake::Class;
+    let s = scratch_case(
+        "hight",
+        "  logT_max_for_standard_mesh_delta_coeff = 8.5\n",
+    );
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    let g: Vec<_> = c
+        .config
+        .not_reached
+        .iter()
+        .filter(|n| n.control == "mesh_delta_coeff_for_hight")
+        .collect();
+    assert_eq!(g.len(), 1);
+    assert_eq!(g[0].reach, Reach::CenterLogTAbove(8.5));
+    let s = scratch_case(
+        "hight_same",
+        "  mesh_delta_coeff = 3\n  mesh_delta_coeff_for_highT = 3\n",
+    );
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    assert!(!c
+        .config
+        .not_reached
+        .iter()
+        .any(|n| n.control == "mesh_delta_coeff_for_hight"));
+    let line = c
+        .report
+        .lines
+        .iter()
+        .find(|l| l.name == "mesh_delta_coeff_for_hight")
+        .unwrap();
+    assert!(matches!(line.class, Class::Honoured(_)));
+}
+
+#[test]
+fn the_remaps_energy_cap_comes_from_the_inlist() {
+    use spyres_next_lab::intake::Class;
+    let s = scratch_case("iecap", "");
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    // MESA's default (controls.defaults).
+    assert_eq!(c.config.mesh_max_rel_delta_ie, 0.05);
+    let s = scratch_case(
+        "iecap_set",
+        "  max_rel_delta_IE_for_mesh_total_energy_balance = 0.02\n",
+    );
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    assert_eq!(c.config.mesh_max_rel_delta_ie, 0.02);
+    let line = c
+        .report
+        .lines
+        .iter()
+        .find(|l| l.name == "max_rel_delta_ie_for_mesh_total_energy_balance")
+        .unwrap();
+    assert!(matches!(line.class, Class::Honoured(_)));
 }
 
 #[test]
