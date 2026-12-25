@@ -296,11 +296,30 @@ fn a_ledoux_case_sets_the_criterion_and_its_smoothing_from_the_inlist() {
         "use_ledoux_criterion",
         "num_cells_for_smooth_gradl_composition_term",
         "threshold_for_smooth_gradl_composition_term",
+        "num_cells_for_smooth_brunt_b",
+        "threshold_for_smooth_brunt_b",
+        "alpha_semiconvection",
+        "thermohaline_coeff",
     ] {
         assert!(!refused.contains(k), "{k}: {refused:?}");
     }
-    // Predictive mixing is not in the engine yet (P3b).
-    assert!(refused.contains("predictive_mix"), "{refused:?}");
+    // What 16M is refused for: the burning-gradient factors and the other
+    // mesh controls, the atmosphere, the energy-error stop, and predictive
+    // mixing (P3b).
+    let mut want = vec![
+        "atm_option",
+        "max_abs_rel_run_e_err",
+        "max_center_cell_dq",
+        "max_surface_cell_dq",
+        "mesh_delta_coeff_factor_smooth_iters",
+        "mesh_delta_coeff_for_hight",
+        "predictive_bdy_loc",
+        "predictive_mix",
+        "predictive_zone_loc",
+        "predictive_zone_type",
+    ];
+    want.extend(burn_factors());
+    assert_eq!(refused, keys(&want));
 }
 
 #[test]
@@ -415,4 +434,90 @@ fn glitch_removal_and_the_min_d_mix_floor_come_from_the_inlist() {
     let s = scratch_case("tmax", "  set_min_D_mix_below_Tmax = .true.\n");
     let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
     assert!(c.report.refused_keys().contains("set_min_d_mix_below_tmax"));
+}
+
+#[test]
+fn timing_from_its_inlists_has_the_settings_of_the_hand_set_lab_run() {
+    // The hand-set run the case run reproduced bit for bit (56 rows):
+    // `STAR_MESA_LIMITS=1 STAR_REMESH=1 STAR_SINGLETONS=1
+    // STAR_REIMERS_ETA=0.5`, `basic.net 0.02 1.89`, stop at center h1 0.5;
+    // since then the case takes MESA's glitch removal in place of the
+    // singleton probe, and MESA's remove_small_D_limit (default 1e-6).
+    let h = header("timing", "inlist_timing_header");
+    let allow: Vec<String> =
+        TIMING_MISSING.iter().map(|s| (*s).to_owned()).collect();
+    let case = CaseConfig::from_inlists(&h, &inputs(), &allow).unwrap();
+    let mut hand = spyres_next_star::StarConfig::new("basic.net", 0.02, 1.89);
+    hand.reimers_eta = 0.5;
+    hand.remesh = true;
+    hand.remesh_once = false;
+    hand.glitches = Some(spyres_next_star::glitches::Glitches::default());
+    hand.conv.schwarzschild_small_d_limit = Some(1e-6);
+    hand.mesa_limits = true;
+    // The limits are read from the inlists either way.
+    hand.mesa_controls = case.config.mesa_controls.clone();
+    hand.not_reached = case.config.not_reached.clone();
+    // MESA's default `log_L_upper_limit = 1d99` where the hand-set run
+    // has no limit (infinity): never reached by either.
+    hand.log_l_upper_limit = 1e99;
+    let differ: Vec<String> = case
+        .config
+        .settings()
+        .into_iter()
+        .zip(hand.settings())
+        .filter(|(a, b)| a != b)
+        .map(|(a, b)| format!("{}: case {} hand {}", a.0, a.1, b.1))
+        .collect();
+    assert!(differ.is_empty(), "{differ:#?}");
+    assert_eq!(case.stops.xc_h1_stop, Some(0.5));
+}
+
+#[test]
+fn overshoot_sets_and_henyey_parameters_are_taken_from_the_case() {
+    let head = |controls: &str| {
+        format!("&star_job\n/\n&controls\n{controls}/\n&kap\n  Zbase = 0.02\n/\n&eos\n/\n")
+    };
+    let s = Scratch::new(
+        "overshoot",
+        &[(
+            "head",
+            &head(
+                "  overshoot_scheme(1) = 'exponential'\n  \
+                 overshoot_zone_type(1) = 'burn_H'\n  \
+                 overshoot_zone_loc(1) = 'core'\n  \
+                 overshoot_bdy_loc(1) = 'top'\n  \
+                 overshoot_f(1) = 0.014\n  overshoot_f0(1) = 0.004\n  \
+                 overshoot_scheme(3) = 'step'\n  \
+                 overshoot_zone_type(3) = 'any'\n  \
+                 overshoot_zone_loc(3) = 'shell'\n  \
+                 overshoot_bdy_loc(3) = 'any'\n  \
+                 overshoot_f(3) = 0.1\n  overshoot_f0(3) = 0.01\n  \
+                 Henyey_MLT_y_param = 0.3\n  Henyey_MLT_nu_param = 7\n",
+            ),
+        )],
+    );
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    let o = &c.config.overshoot;
+    // Set 2 has no scheme and is skipped, as MESA skips it.
+    assert_eq!(o.sets.len(), 2);
+    assert_eq!((o.sets[0].f, o.sets[0].f0), (0.014, 0.004));
+    assert_eq!((o.sets[1].f, o.sets[1].f0), (0.1, 0.01));
+    assert_eq!(o.d_min, 1e-2);
+    assert!(!c.report.refused_keys().contains("overshoot_scheme"));
+    assert_eq!(c.config.conv.henyey_y, 0.3);
+    assert_eq!(c.config.conv.henyey_nu, 7.0);
+    // An unknown word, or f0 = 0, is refused under overshoot_scheme.
+    for bad in [
+        "  overshoot_scheme(1) = 'other'\n",
+        "  overshoot_scheme(1) = 'step'\n  overshoot_zone_type(1) = 'any'\n  \
+         overshoot_zone_loc(1) = 'any'\n  overshoot_bdy_loc(1) = 'any'\n  \
+         overshoot_f(1) = 0.1\n",
+    ] {
+        let s = Scratch::new("overshoot_bad", &[("head", &head(bad))]);
+        let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+        assert!(
+            c.report.refused_keys().contains("overshoot_scheme"),
+            "{bad}"
+        );
+    }
 }

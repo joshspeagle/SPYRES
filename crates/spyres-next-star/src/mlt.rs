@@ -37,9 +37,12 @@ use spyres_next_num::Real;
 
 use crate::consts::{A_RAD, C_LIGHT, FOUR_PI, G};
 
-/// Henyey parameter `y` (MESA default `Henyey_MLT_y_param`).
-pub const HENYEY_Y: f64 = 1.0 / 3.0;
-/// Henyey parameter `nu` (MESA default `Henyey_MLT_nu_param`).
+/// MESA's default Henyey parameter `y` (`Henyey_MLT_y_param =
+/// 0.33333333d0`, `star/defaults/controls.defaults:2441`): the decimal,
+/// not `1/3`.
+pub const HENYEY_Y: f64 = 0.333_333_33;
+/// MESA's default Henyey parameter `nu` (`Henyey_MLT_nu_param`,
+/// `controls.defaults:2442`).
 pub const HENYEY_NU: f64 = 8.0;
 
 /// Which instability criterion decides where a face is convective.
@@ -132,6 +135,11 @@ pub struct Convection {
     /// default is `1e-6`). Under [`Criterion::Ledoux`],
     /// [`LedouxMlt::remove_small_d_limit`] acts instead.
     pub schwarzschild_small_d_limit: Option<f64>,
+    /// Henyey parameter `y` (`Henyey_MLT_y_param`; default [`HENYEY_Y`]).
+    pub henyey_y: f64,
+    /// Henyey parameter `nu` (`Henyey_MLT_nu_param`; default
+    /// [`HENYEY_NU`]).
+    pub henyey_nu: f64,
 }
 
 /// Inputs of the convection kernel at one face (CGS).
@@ -175,10 +183,11 @@ pub struct FaceOut<R> {
 }
 
 /// Evaluates convection at one face with mixing-length parameter `alpha`
-/// under the Schwarzschild criterion.
+/// under the Schwarzschild criterion, with MESA's default Henyey
+/// parameters ([`HENYEY_Y`], [`HENYEY_NU`]).
 #[must_use]
 pub fn mlt<R: Real>(f: &FaceIn<R>, alpha: f64) -> FaceOut<R> {
-    mlt_core(f, alpha, f.grad_ad)
+    mlt_core(f, alpha, (HENYEY_Y, HENYEY_NU), f.grad_ad)
 }
 
 /// Convection at one face with the criterion of `conv`, and the face's
@@ -186,7 +195,8 @@ pub fn mlt<R: Real>(f: &FaceIn<R>, alpha: f64) -> FaceOut<R> {
 /// face, held over the step; it is read only under
 /// [`Criterion::Ledoux`].
 ///
-/// Under [`Criterion::Schwarzschild`] this is [`mlt`] (bits unchanged),
+/// Under [`Criterion::Schwarzschild`] this is [`mlt`] with the Henyey
+/// parameters of `conv` (bits unchanged at MESA's defaults),
 /// with the class convective where `D > 0`. Under [`Criterion::Ledoux`]
 /// it follows MESA's `Get_results` (`star/private/turb_support.f90`):
 /// mixing-length theory with `grad_L = grad_ad + B` where `grad_rad >
@@ -205,7 +215,12 @@ pub fn mlt_criterion<R: Real>(
 ) -> (FaceOut<R>, MixClass) {
     let led = match conv.criterion {
         Criterion::Schwarzschild => {
-            let mut o = mlt(f, conv.alpha);
+            let mut o = mlt_core(
+                f,
+                conv.alpha,
+                (conv.henyey_y, conv.henyey_nu),
+                f.grad_ad,
+            );
             let mut class = if o.d_mix.val() > 0.0 {
                 MixClass::Convective
             } else {
@@ -220,7 +235,8 @@ pub fn mlt_criterion<R: Real>(
     };
     let c = R::cst;
     let grad_l = f.grad_ad + c(grad_l_comp);
-    let mut o = mlt_core(f, conv.alpha, grad_l);
+    let mut o =
+        mlt_core(f, conv.alpha, (conv.henyey_y, conv.henyey_nu), grad_l);
     // `mixing_type = convective_mixing` only where `Y_face > 0`
     // (`turb/private/mlt.f90`, after C&G 14.79).
     let mut class = if (o.grad_t - grad_l).val() > 0.0 {
@@ -354,8 +370,13 @@ fn ad_div<R: Real>(x: R, y: R) -> R {
 
 /// Mixing-length theory at one face with the gradient `grad_l` that
 /// decides instability and bounds `grad_T` (`grad_ad`, or `grad_ad + B`
-/// under Ledoux).
-fn mlt_core<R: Real>(f: &FaceIn<R>, alpha: f64, grad_l: R) -> FaceOut<R> {
+/// under Ledoux), and the Henyey parameters `(y, nu)`.
+fn mlt_core<R: Real>(
+    f: &FaceIn<R>,
+    alpha: f64,
+    (henyey_y, henyey_nu): (f64, f64),
+    grad_l: R,
+) -> FaceOut<R> {
     let c = R::cst;
     let g = c(G * f.m) / (f.r * f.r);
     let t2 = f.t * f.t;
@@ -381,8 +402,9 @@ fn mlt_core<R: Real>(f: &FaceIn<R>, alpha: f64, grad_l: R) -> FaceOut<R> {
     let lam = c(alpha) * h_p;
     let q = f.delta;
     let omega = lam * f.rho * f.kap;
+    // `turb/private/mlt.f90:87-90`.
     let (ff1, ff2, ff3, ff4) =
-        (1.0 / HENYEY_NU, 0.5, 8.0 / HENYEY_Y, 1.0 / HENYEY_Y);
+        (1.0 / henyey_nu, 0.5, 8.0 / henyey_y, 1.0 / henyey_y);
     let gw = c(ff4) / (omega * omega) + c(1.0);
     let a0 = c(3.0 / 16.0 * ff2 * ff3) / gw;
     let a = c(4.0)
@@ -461,7 +483,7 @@ fn cubic_root<R: Real>(a0: R, d: R) -> R {
 mod tests {
     use super::{
         cubic_root, mlt, mlt_criterion, Convection, Criterion, FaceIn, FaceOut,
-        LedouxMlt, MixClass,
+        LedouxMlt, MixClass, HENYEY_NU, HENYEY_Y,
     };
     use crate::consts::{A_RAD, C_LIGHT, FOUR_PI, G};
     use spyres_next_num::{Exact, Plain, Real};
@@ -504,6 +526,8 @@ mod tests {
             remove_small_d_limit: 1e-6,
         }),
         schwarzschild_small_d_limit: None,
+        henyey_y: HENYEY_Y,
+        henyey_nu: HENYEY_NU,
     };
 
     #[test]
@@ -526,6 +550,8 @@ mod tests {
                 alpha: 1.8,
                 criterion: Criterion::Schwarzschild,
                 schwarzschild_small_d_limit: None,
+                henyey_y: HENYEY_Y,
+                henyey_nu: HENYEY_NU,
             };
             let (s, sc) = mlt_criterion(&f, &sch, 0.25);
             assert_eq!(bits(&s), bits(&plain));
@@ -545,6 +571,8 @@ mod tests {
             alpha: 1.8,
             criterion: Criterion::Schwarzschild,
             schwarzschild_small_d_limit: Some(limit),
+            henyey_y: HENYEY_Y,
+            henyey_nu: HENYEY_NU,
         };
         let (o, class) = mlt_criterion(&f, &with(1e-6), 0.0);
         assert_eq!(bits(&o), bits(&plain));

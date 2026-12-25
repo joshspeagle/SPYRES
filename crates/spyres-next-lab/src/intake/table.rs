@@ -210,12 +210,29 @@ pub fn at_default_reason(name: &str) -> Option<&'static str> {
 /// Every name the rules below look up, so that a test can check each is a
 /// member of its group (a misspelt name would never match).
 pub const NAMED: &[(&str, &str)] = &[
+    ("controls", "num_cells_for_smooth_brunt_b"),
+    ("controls", "threshold_for_smooth_brunt_b"),
     ("controls", "energy_eqn_option"),
     ("controls", "mixing_length_alpha"),
     ("controls", "mlt_option"),
     ("controls", "henyey_mlt_nu_param"),
     ("controls", "henyey_mlt_y_param"),
     ("controls", "use_ledoux_criterion"),
+    ("controls", "overshoot_scheme"),
+    ("controls", "overshoot_zone_type"),
+    ("controls", "overshoot_zone_loc"),
+    ("controls", "overshoot_bdy_loc"),
+    ("controls", "overshoot_f"),
+    ("controls", "overshoot_f0"),
+    ("controls", "overshoot_d0"),
+    ("controls", "overshoot_delta0"),
+    ("controls", "overshoot_d_min"),
+    ("controls", "min_overshoot_q"),
+    (
+        "controls",
+        "limit_overshoot_hp_using_size_of_convection_zone",
+    ),
+    ("controls", "overshoot_alpha"),
     ("controls", "num_cells_for_smooth_gradl_composition_term"),
     ("controls", "threshold_for_smooth_gradl_composition_term"),
     ("controls", "alpha_semiconvection"),
@@ -432,6 +449,124 @@ fn min_d_mix(
     }))
 }
 
+/// MESA's `NUM_OVERSHOOT_PARAM_SETS` (`star_data/public/
+/// star_data_def.inc:378`).
+const NUM_OVERSHOOT_SETS: usize = 16;
+
+/// The overshoot controls the engine reads (`overshoot.rs`); the mass
+/// ramp, `overshoot_brunt_B_max` and the predictive controls are judged
+/// by the generic rule (refused away from MESA's defaults).
+const OVERSHOOT: &[&str] = &[
+    "overshoot_scheme",
+    "overshoot_zone_type",
+    "overshoot_zone_loc",
+    "overshoot_bdy_loc",
+    "overshoot_f",
+    "overshoot_f0",
+    "overshoot_d0",
+    "overshoot_delta0",
+    "overshoot_d_min",
+    "min_overshoot_q",
+    "limit_overshoot_hp_using_size_of_convection_zone",
+    "overshoot_alpha",
+];
+
+/// The overshoot settings from all their controls at once, with the class
+/// of `name`. Sets follow MESA's order; a set with `overshoot_scheme(j) =
+/// ''` is skipped, as MESA skips it (`star/private/overshoot.f90:97`). A
+/// control without a value of its type is refused, not read as NaN.
+fn overshoot(name: &str, values: &dyn Values, cfg: &mut StarConfig) -> Class {
+    let _ = name;
+    match read_overshoot(values).and_then(|o| o.check().map(|()| o)) {
+        Ok(settings) => {
+            let n = settings.sets.len();
+            cfg.overshoot = settings;
+            Class::Honoured(if n == 0 {
+                "no overshooting (no parameter set)".to_owned()
+            } else {
+                format!("MESA's overshooting, {n} parameter set(s)")
+            })
+        }
+        Err(why) => refused(
+            "overshoot_scheme",
+            &format!(
+                "{why}: only the exponential, step and none schemes with \
+                 MESA's zone and boundary words, f and f0 > 0"
+            ),
+        ),
+    }
+}
+
+/// [`Overshoot`](spyres_next_star::overshoot::Overshoot) from the case's
+/// overshoot controls; an unknown word or a missing value is an error.
+fn read_overshoot(
+    values: &dyn Values,
+) -> Result<spyres_next_star::overshoot::Overshoot, String> {
+    use spyres_next_star::overshoot::{
+        BdyLoc, Overshoot, OvershootSet, Scheme, ZoneLoc, ZoneType,
+    };
+    let get = |n: &str, j: usize| values.get("controls", n, j);
+    let num = |n: &str, j: usize| {
+        real(get(n, j)).ok_or_else(|| format!("{n}({j}) has no real value"))
+    };
+    let unknown = |n: &str, j: usize, w: &str| format!("{n}({j}) = '{w}'");
+    let mut settings = Overshoot {
+        d_min: num("overshoot_d_min", 1)?,
+        min_q: num("min_overshoot_q", 1)?,
+        limit_hp_by_zone: flag(get(
+            "limit_overshoot_hp_using_size_of_convection_zone",
+            1,
+        ))
+        .ok_or(
+            "limit_overshoot_hp_using_size_of_convection_zone has no \
+                logical value",
+        )?,
+        overshoot_alpha: num("overshoot_alpha", 1)?,
+        ..Overshoot::default()
+    };
+    for j in 1..=NUM_OVERSHOOT_SETS {
+        let word = |n: &str| text(get(n, j));
+        let scheme = match word("overshoot_scheme").as_str() {
+            "" => continue,
+            "exponential" => Scheme::Exponential,
+            "step" => Scheme::Step,
+            "none" => Scheme::None,
+            w => return Err(unknown("overshoot_scheme", j, w)),
+        };
+        let zone_type = match word("overshoot_zone_type").as_str() {
+            "burn_H" => ZoneType::BurnH,
+            "burn_He" => ZoneType::BurnHe,
+            "burn_Z" => ZoneType::BurnZ,
+            "nonburn" => ZoneType::Nonburn,
+            "any" => ZoneType::Any,
+            w => return Err(unknown("overshoot_zone_type", j, w)),
+        };
+        let zone_loc = match word("overshoot_zone_loc").as_str() {
+            "core" => ZoneLoc::Core,
+            "shell" => ZoneLoc::Shell,
+            "any" => ZoneLoc::Any,
+            w => return Err(unknown("overshoot_zone_loc", j, w)),
+        };
+        let bdy_loc = match word("overshoot_bdy_loc").as_str() {
+            "bottom" => BdyLoc::Bottom,
+            "top" => BdyLoc::Top,
+            "any" => BdyLoc::Any,
+            w => return Err(unknown("overshoot_bdy_loc", j, w)),
+        };
+        settings.sets.push(OvershootSet {
+            scheme,
+            zone_type,
+            zone_loc,
+            bdy_loc,
+            f: num("overshoot_f", j)?,
+            f0: num("overshoot_f0", j)?,
+            d0: num("overshoot_d0", j)?,
+            delta0: num("overshoot_delta0", j)?,
+        });
+    }
+    Ok(settings)
+}
+
 /// The class of `group`/`name` when a rule names it, setting what it
 /// sets in `cfg` and `stops`; `None` leaves it to the generic rule.
 #[allow(clippy::too_many_lines)]
@@ -515,6 +650,11 @@ pub fn classify(
         || !text(v.get(group, "hot_wind_scheme", 1)).is_empty();
     let remesh = flag(v.get(group, "okay_to_remesh", 1)) != Some(false);
     let class = match name {
+        "num_cells_for_smooth_brunt_b" | "threshold_for_smooth_brunt_b" => {
+            Class::Inert(
+                "smooths brunt_B (brunt.f90:96-104), which feeds only brunt_N2 and the outputs built on it (history and profile columns, delta_Pg, the convective time scales); overshoot_brunt_B_max reads the unsmoothed brunt_B",
+            )
+        }
         "energy_eqn_option" => {
             if text(get(name)) == "dedt" {
                 cfg.start_energy = spyres_next_star::recipe::StartEnergy::Held;
@@ -536,22 +676,24 @@ pub fn classify(
             }
         }
         "henyey_mlt_nu_param" => {
-            if real(get(name)) == Some(spyres_next_star::mlt::HENYEY_NU) {
-                Class::Honoured("nu = 8".to_owned())
+            let nu = real(get(name))?;
+            if nu > 0.0 {
+                cfg.conv.henyey_nu = nu;
+                Class::Honoured(format!("Henyey nu {nu}"))
             } else {
-                refused(name, "the engine's Henyey MLT has nu = 8")
+                refused(name, "Henyey nu must be > 0")
             }
         }
         "henyey_mlt_y_param" => {
-            if at_default(name) {
-                Class::Shortcut(
-                    "the engine uses y = 1/3; MESA's default is 0.33333333 (relative difference 1e-8)"
-                        .to_owned(),
-                )
+            let y = real(get(name))?;
+            if y > 0.0 {
+                cfg.conv.henyey_y = y;
+                Class::Honoured(format!("Henyey y {y}"))
             } else {
-                refused(name, "the engine's Henyey MLT has y = 1/3")
+                refused(name, "Henyey y must be > 0")
             }
         }
+        n if OVERSHOOT.contains(&n) => overshoot(n, v, cfg),
         "use_ledoux_criterion"
         | "num_cells_for_smooth_gradl_composition_term"
         | "threshold_for_smooth_gradl_composition_term"
