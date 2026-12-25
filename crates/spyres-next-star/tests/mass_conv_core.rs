@@ -8,10 +8,16 @@
 
 #![allow(clippy::float_cmp)]
 
+use spyres_next_num::Exact;
 use spyres_next_star::consts::M_SUN;
+use spyres_next_star::consts::YEAR;
 use spyres_next_star::mixinfo::MixTable;
 use spyres_next_star::mlt::MixClass;
-use spyres_next_star::run::{render_history, HistoryRow};
+use spyres_next_star::physics::face_masses;
+use spyres_next_star::run::{evolve, render_history, HistoryRow};
+use spyres_next_star::StarConfig;
+use spyres_next_toy::model::zams_model;
+use spyres_next_toy::recipe::ToyConfig;
 
 const XMSTAR: f64 = 16.0 * M_SUN;
 
@@ -199,4 +205,37 @@ fn the_table_core_adds_a_mass_conv_core_end_column() {
     assert_eq!(names.last(), Some(&"mass_conv_core_end"));
     assert_eq!(names.len(), values.len());
     assert_eq!(plain.lines().count(), text.lines().count());
+}
+
+/// Without overshooting or predictive mixing, the table still places the
+/// core top inside its cell before the boundary masses are taken (MESA
+/// calls `set_cz_boundary_info` for every table, `mix_info.f90:193-196`),
+/// so the column does not sit on a face. Fixed mesh, a convective core,
+/// glitch removal as the only table stage (`#2225`).
+#[test]
+fn a_table_without_overshoot_reports_the_core_top_inside_its_cell() {
+    let mut cfg = StarConfig::new("basic.net", 0.02, 1.89);
+    cfg.glitches = Some(spyres_next_star::glitches::Glitches::default());
+    cfg.core_from_mixing = true;
+    cfg.remesh = false;
+    let toy = ToyConfig::baseline(1.5).with_resolution(2.0, 1.0);
+    let mut s = zams_model::<Exact>(&toy).expect("toy model").state;
+    s.dt = 1e6 * YEAR;
+    let faces: Vec<f64> =
+        face_masses(&s.dm).iter().map(|m| m / M_SUN).collect();
+    let out = evolve::<Exact>(&cfg, s, 0.0, 3, |_, _, _| {}).expect("run");
+    let rows = &out.history[1..];
+    assert!(!rows.is_empty());
+    for r in rows {
+        let core = r.mass_conv_core;
+        assert!(core > 0.0, "model {}: no convective core", r.model_number);
+        let k = faces.iter().rposition(|&m| m >= core).expect("inside");
+        let (outer, inner) =
+            (faces[k], faces.get(k + 1).copied().unwrap_or(0.0));
+        assert!(
+            inner < core && core < outer,
+            "model {}: core {core} on a face ({inner}, {outer})",
+            r.model_number
+        );
+    }
 }

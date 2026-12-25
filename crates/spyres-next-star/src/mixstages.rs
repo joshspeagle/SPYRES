@@ -70,9 +70,12 @@ impl ConvectiveMixing {
         if let Some(g) = &self.glitches {
             t.remove_glitches(g).map_err(mix_error)?;
         }
-        if self.overshoot.is_on() || self.predictive.is_some() {
-            t.set_cz_boundary_info().map_err(mix_error)?;
-        }
+        // MESA sets the boundaries' places inside their cells for every
+        // table, before predictive mixing and overshooting
+        // (`mix_info.f90:193-196`); without either they enter only the
+        // boundary masses (`set_cz_bdy_mass`, the `mass_conv_core`
+        // column).
+        t.set_cz_boundary_info().map_err(mix_error)?;
         if let Some(p) = &self.predictive {
             let b = t.locate_convection_boundaries(&self.overshoot.burn);
             p.run::<P>(
