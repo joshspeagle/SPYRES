@@ -86,8 +86,12 @@ def test_release_workflow_jobs_platforms_and_trusted_publishing() -> None:
         isinstance(j, dict) and j.get("name") == campaign_gate_name
         for j in campaign_jobs.values()
     )
-    assert campaign_gate_name in gate_runs
-    assert "campaign.yml/runs" in gate_runs
+    assert "scripts/ci/release_campaign_gate.py" in gate_runs
+    gate_script = (
+        REPO_ROOT / "scripts" / "ci" / "release_campaign_gate.py"
+    ).read_text("utf-8")
+    assert campaign_gate_name in gate_script
+    assert "campaign.yml/runs" in gate_script
     assert set(gate["outputs"]) == {
         "tag",
         "version",
