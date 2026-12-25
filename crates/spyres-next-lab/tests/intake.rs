@@ -797,6 +797,65 @@ fn the_remaps_energy_cap_comes_from_the_inlist() {
 }
 
 #[test]
+fn the_evolve_and_solver_controls_are_classed_by_what_mesa_and_the_engine_do() {
+    use spyres_next_lab::intake::Class;
+    let class = |c: &CaseConfig, name: &str| {
+        c.report
+            .lines
+            .iter()
+            .find(|l| l.name == name)
+            .unwrap_or_else(|| panic!("{name} listed"))
+            .class
+            .clone()
+    };
+    let s = scratch_case("evolve_default", "");
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    // Off at MESA's default (evolve.f90, star_solver.f90).
+    for name in [
+        "max_age_in_days",
+        "max_mdot_redo_cnt",
+        "iwind_lambda",
+        "restore_mesh_on_retry",
+        "solver_test_partials_call_number",
+        "scale_max_correction",
+    ] {
+        assert!(
+            matches!(class(&c, name), Class::AtDefault(_)),
+            "{name}: {:?}",
+            class(&c, name)
+        );
+    }
+    // The engine's own Newton stop and iteration, and its step rules at
+    // MESA's default.
+    for name in [
+        "iter_for_resid_tol2",
+        "gold2_iter_for_resid_tol3",
+        "max_tries1",
+        "corr_param_factor",
+        "retry_limit",
+        "min_timestep_limit",
+        "redo_limit",
+        "neg_mass_fraction_hold",
+    ] {
+        assert!(
+            matches!(class(&c, name), Class::Shortcut(_)),
+            "{name}: {:?}",
+            class(&c, name)
+        );
+    }
+    assert!(!c.report.refused_keys().contains("retry_limit"));
+    // A step rule set away from MESA's default is refused.
+    let s = scratch_case(
+        "evolve_set",
+        "  retry_limit = 50\n  max_age_in_days = 10\n",
+    );
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    let refused = c.report.refused_keys();
+    assert!(refused.contains("retry_limit"), "{refused:?}");
+    assert!(refused.contains("max_age_in_days"), "{refused:?}");
+}
+
+#[test]
 fn burning_gradient_factors_of_the_mesh_are_taken_by_category() {
     let s = Scratch::new(
         "meshburn",

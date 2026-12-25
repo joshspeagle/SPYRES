@@ -310,6 +310,70 @@ const AT_DEFAULT_REASONS: &[(&str, &str)] = &[
     // The Jacobian's composition partials: composition is not an unknown
     // of the structure solve.
     ("fix_d_eos_dxa_partials", "Jacobian partials in composition only (hydro_eqns.f90:131); composition is not an unknown of the structure solve"),
+    // evolve.f90: physics and step rules off at their defaults.
+    ("do_element_diffusion", "off at its default (evolve.f90:634)"),
+    ("do_diffusion_heating", "acts only with do_element_diffusion (evolve.f90:1254, hydro_energy.f90:252)"),
+    ("do_wd_sedimentation_heating", "acts only with do_element_diffusion (evolve.f90:1248, hydro_energy.f90:253)"),
+    ("do_phase_separation", "off at its default (evolve.f90:622)"),
+    ("do_conv_premix", "off at its default (evolve.f90:609)"),
+    ("premix_omega", "acts only with rotation (evolve.f90:648, struct_burn_mix.f90:235-243)"),
+    ("steps_before_use_tdc", "acts only when positive (evolve.f90:390)"),
+    ("use_split_merge_amr", "off at its default (evolve.f90:1975)"),
+    ("restore_mesh_on_retry", "off at its default (evolve.f90:1971, 2190)"),
+    ("num_steps_to_hold_mesh_after_retry", "acts only with restore_mesh_on_retry (evolve.f90:1971-1972)"),
+    ("op_split_burn_min_t", "acts only with op_split_burn (evolve.f90:1221-1225)"),
+    ("max_number_retries", "no limit at its default -1 (evolve.f90:2260)"),
+    ("max_timestep_hi_t_limit", "acts only when positive (evolve.f90:705)"),
+    ("hi_t_max_years_for_timestep", "acts only with max_timestep_hi_T_limit > 0 (evolve.f90:705-709)"),
+    ("force_timestep_min", "with force_timestep_min_years also 0, no step is below it (evolve.f90:1917-1919)"),
+    ("force_timestep_min_years", "with force_timestep_min also 0, no step is below it (evolve.f90:1917-1919)"),
+    ("force_timestep_min_factor", "acts only with a positive forced minimum step (evolve.f90:1920-1921)"),
+    ("force_timestep_years", "acts only when positive (evolve.f90:1926-1928)"),
+    ("max_age_in_days", "acts only when positive (evolve.f90:1834, 2083-2085)"),
+    ("max_age_in_seconds", "acts only when positive (evolve.f90:1835, 2086-2088)"),
+    ("num_adjusted_dt_steps_before_max_age", "acts only when positive (evolve.f90:2089)"),
+    ("dt_years_for_steps_before_max_age", "acts only with num_adjusted_dt_steps_before_max_age > 0 (evolve.f90:2089-2114)"),
+    ("reduction_factor_for_max_timestep", "acts only with num_adjusted_dt_steps_before_max_age > 0 (evolve.f90:2089-2119)"),
+    ("inject_uniform_extra_heat", "acts only when nonzero (evolve.f90:1656)"),
+    ("min_q_for_uniform_extra_heat", "acts only with inject_uniform_extra_heat nonzero (evolve.f90:1656-1658)"),
+    ("max_q_for_uniform_extra_heat", "acts only with inject_uniform_extra_heat nonzero (evolve.f90:1656-1659)"),
+    ("nonlocal_nico_decay_heat", "off at its default (evolve.f90:1675)"),
+    ("nonlocal_nico_kap_gamma", "acts only with nonlocal_NiCo_decay_heat (evolve.f90:1675-1676)"),
+    ("dtau_gamma_nico_decay_heat", "acts only with nonlocal_NiCo_decay_heat (evolve.f90:1675-1682)"),
+    ("total_mass_for_inject_extra_ergs_sec", "energy injection acts only when positive (evolve.f90:1692-1693)"),
+    ("inject_until_reach_model_with_total_energy", "energy injection acts only with total_mass_for_inject_extra_ergs_sec > 0 (evolve.f90:1692-1693)"),
+    ("inject_extra_ergs_sec", "energy injection acts only with total_mass_for_inject_extra_ergs_sec > 0 (evolve.f90:1692-1693)"),
+    ("base_of_inject_extra_ergs_sec", "energy injection acts only with total_mass_for_inject_extra_ergs_sec > 0 (evolve.f90:1692-1693)"),
+    ("start_time_for_inject_extra_ergs_sec", "energy injection acts only with total_mass_for_inject_extra_ergs_sec > 0 (evolve.f90:1692-1693)"),
+    ("duration_for_inject_extra_ergs_sec", "energy injection acts only with total_mass_for_inject_extra_ergs_sec > 0 (evolve.f90:1692-1693)"),
+    // MESA's wind redo loop returns at once with max_mdot_redo_cnt = 0
+    // (evolve.f90:794); the implicit wind and the rotational limits live in it.
+    ("max_mdot_redo_cnt", "the wind redo loop is off at its default 0 (evolve.f90:794)"),
+    ("max_tries_for_implicit_wind", "acts only in the wind redo loop, off at max_mdot_redo_cnt = 0 (evolve.f90:781, 794)"),
+    ("iwind_tolerance", "acts only in the wind redo loop, off at max_mdot_redo_cnt = 0 (evolve.f90:782, 794)"),
+    ("iwind_lambda", "acts only in the wind redo loop, off at max_mdot_redo_cnt = 0 (evolve.f90:783, 794)"),
+    ("implicit_mdot_boost", "acts only in the wind redo loop, off at max_mdot_redo_cnt = 0 (evolve.f90:794, 1020)"),
+    ("mdot_revise_factor", "acts only in the wind redo loop, off at max_mdot_redo_cnt = 0 (evolve.f90:794, 917)"),
+    ("min_years_dt_for_redo_mdot", "acts only in the wind redo loop, off at max_mdot_redo_cnt = 0 (evolve.f90:794, 896)"),
+    ("surf_omega_div_omega_crit_limit", "acts only in the wind redo loop with rotation (evolve.f90:794, 824)"),
+    ("surf_omega_div_omega_crit_tol", "acts only in the wind redo loop with rotation (evolve.f90:794, 824)"),
+    ("rotational_mdot_kh_fac", "acts only with rotation (evolve.f90:824, 839; winds.f90)"),
+    ("rotational_mdot_boost_fac", "acts only with rotation (evolve.f90:824, 840; winds.f90)"),
+    ("absolute_cumulative_energy_err", "how the cumulative energy error adds up (evolve.f90:1357-1362); it feeds only output and the stop max_abs_rel_run_E_err, and the engine reports neither"),
+    // Debugging aids, off at their defaults.
+    ("energy_conservation_dump_model_number", "a debugging dump, off at -1 (evolve.f90:1380)"),
+    ("solver_save_photo_call_number", "a debugging photo, off at -1 (evolve.f90:2345)"),
+    ("trace_evolve", "terminal tracing, off at its default (evolve.f90:55)"),
+    ("fill_arrays_with_nans", "a debugging fill, off at its default (evolve.f90:62)"),
+    ("stop_for_bad_nums", "a debugging stop, off at its default (star_solver.f90:374, 429)"),
+    ("solver_test_partials_", "the Jacobian check runs only at a call number given (star_solver.f90:636-640)"),
+    ("warning_limit_for_max_residual", "prints a warning only (star_solver.f90:615)"),
+    ("use_dgesvx_in_bcyclic", "off at its default (star_solver.f90:1015)"),
+    // star_solver.f90: correction checks no finite solve reaches.
+    ("scale_max_correction", "the correction cap of 1e99 is never reached (star_solver.f90:398)"),
+    ("ignore_min_corr_coeff_for_scale_max_correction", "acts only when scale_max_correction caps a correction (star_solver.f90:398-411)"),
+    ("corr_norm_jump_limit", "a jump of 1e99 times the smallest correction norm is never reached (star_solver.f90:543)"),
+    ("resid_norm_jump_limit", "a jump of 1e99 times the smallest residual norm is never reached (star_solver.f90:546)"),
 ];
 
 /// The reason a control at its default is inactive, if the table has one.
@@ -333,6 +397,8 @@ pub fn table_names() -> Vec<&'static str> {
         .chain(UNIT_FACTORS.iter().copied())
         .chain(OFF_SWITCHES.iter().map(|(n, _)| *n))
         .chain(NEWTON_STOP.iter().copied())
+        .chain(NEWTON_ITERATION.iter().copied())
+        .chain(STEP_RULES.iter().map(|(n, _, _)| *n))
         .collect()
 }
 
@@ -400,10 +466,49 @@ const NEWTON_STOP: &[&str] = &[
     "gold2_tol_max_residual3",
     "solver_itermin",
     "dedt_eqn_r_scale",
+    "iter_for_resid_tol2",
+    "iter_for_resid_tol3",
+    "gold_iter_for_resid_tol2",
+    "gold_iter_for_resid_tol3",
+    "gold2_iter_for_resid_tol2",
+    "gold2_iter_for_resid_tol3",
 ];
 
 /// The class of the engine's own Newton stop in place of MESA's norms.
 const NEWTON_STOP_TEXT: &str = "the engine's own Newton stop (the remaining error at a tenth of its share of the step tolerance, newton_target) in place of MESA's correction and residual norms; ten times tighter moved age by at most 1e-6 and log L by 2e-6 on timing, 1.3M and 16M";
+
+/// MESA's Newton iteration in `star_solver.f90`: correction scaling
+/// (383-411), rejection of a try (540-560), and iterations per try by
+/// retry count (284-296).
+const NEWTON_ITERATION: &[&str] = &[
+    "ignore_too_large_correction",
+    "corr_param_factor",
+    "scale_correction_norm",
+    "solver_itermin_until_reduce_min_corr_coeff",
+    "solver_reduced_min_corr_coeff",
+    "tiny_corr_coeff_limit",
+    "tiny_corr_factor",
+    "max_corr_jump_limit",
+    "max_resid_jump_limit",
+    "max_tries1",
+    "max_tries_for_retry",
+    "max_tries_after_5_retries",
+    "max_tries_after_10_retries",
+    "max_tries_after_20_retries",
+    "solver_max_tries_before_reject",
+];
+
+/// The class of the engine's own Newton iteration in place of MESA's.
+const NEWTON_ITERATION_TEXT: &str = "difference, effect on rejected tries not measured: the engine's own Newton iteration (trust-region damping, at most max_newton_iterations = 25 per solve) in place of MESA's correction scaling, jump tests and tries per retry count (star_solver.f90:284-296, 383-411, 540-560)";
+
+/// MESA's run-level step rules that the engine does differently, at
+/// MESA's default value, with what the engine does instead.
+const STEP_RULES: &[(&str, f64, &str)] = &[
+    ("retry_limit", 100.0, "difference, not reached on timing, 1.3M and 16M (at most one retry in a step): a step fails after max_tries = 12 rejected tries, not counting failed solves, which end only at the smallest step; MESA stops after 100 retries of one step (evolve.f90:2214)"),
+    ("min_timestep_limit", 1e-6, "difference, reached only by a failing run: the run fails below a step of 1 s; MESA stops below 1e-6 s (evolve.f90:1845, 2240)"),
+    ("redo_limit", 100.0, "the engine never redoes a step (MESA redoes on a request from the extras or the wind loop, evolve.f90:2155-2168), so the limit is not reached"),
+    ("neg_mass_fraction_hold", 2.0, "difference, effect not measured: a mass fraction below min_xa_hard_limit fails the composition solve and the step is retried, as in MESA (solver_support.f90:1415), but the step is then held for retry_hold models; MESA holds it for max(retry_hold, neg_mass_fraction_hold) (evolve.f90:2269-2272)"),
+];
 
 /// Every name the rules below look up, so that a test can check each is a
 /// member of its group (a misspelt name would never match).
@@ -1383,6 +1488,19 @@ pub fn classify(
         }
         n if NEWTON_STOP.contains(&n) => {
             Class::Shortcut(NEWTON_STOP_TEXT.to_owned())
+        }
+        n if NEWTON_ITERATION.contains(&n) => {
+            Class::Shortcut(NEWTON_ITERATION_TEXT.to_owned())
+        }
+        n if STEP_RULES.iter().any(|(m, _, _)| *m == n) => {
+            let &(_, default, why) =
+                STEP_RULES.iter().find(|(m, _, _)| *m == n)?;
+            #[allow(clippy::float_cmp)]
+            if real(get(n))? == default {
+                Class::Shortcut(why.to_owned())
+            } else {
+                refused(n, &format!("set by the case; {why}"))
+            }
         }
         n if UNIT_FACTORS.contains(&n) => {
             #[allow(clippy::float_cmp)]
