@@ -1511,6 +1511,10 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
                             &rate,
                             &mut self.work,
                         )?);
+                        if let Some(map) = self.components.mesh.take_mass_map()
+                        {
+                            self.products.mass_map = Some(map);
+                        }
                         before.invalidate_changed(&mut self.derived, trial);
                     }
                 }

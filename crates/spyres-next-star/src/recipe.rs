@@ -108,6 +108,21 @@ pub struct StarConfig {
     /// `cool_wind_full_on_t` (MESA's `cool_wind_RGB_scheme = 'Reimers'` with
     /// `Reimers_scaling_factor`). `0`: no wind.
     pub reimers_eta: f64,
+    /// A corrector pass: the composition solved again at the solved `rho`,
+    /// `T`, and the structure re-converged; its composition change is the
+    /// splitting estimate (tolerance `split_target`).
+    pub corrector: bool,
+    /// Grey boundary at the outer cell's centre (`true`, default) or at
+    /// the photosphere `tau = 2/3` ([`StarStructure::surface_half_cell`]).
+    pub surface_half_cell: bool,
+    /// Winds through the engine's conservative remap with a homologous
+    /// starting guess ([`WindMesh::engine_remap`]).
+    pub wind_engine_remap: bool,
+    /// Lab: record each step's energy budget ([`StarStructure::record_budget`]).
+    pub record_budget: bool,
+    /// Splitting error target (mass fraction, relative above the burn
+    /// floors), used with `corrector`.
+    pub split_target: f64,
     /// Photosphere temperature below which the cool wind is fully on (K).
     pub cool_wind_full_on_t: f64,
     /// Largest step (yr).
@@ -152,6 +167,11 @@ impl StarConfig {
             time_lte: false,
             burn_lte: false,
             reimers_eta: 0.0,
+            corrector: false,
+            surface_half_cell: true,
+            wind_engine_remap: true,
+            record_budget: false,
+            split_target: 1e-3,
             cool_wind_full_on_t: 8.0e3,
             max_dt_yr: 1e9,
             max_growth: 1.2,
@@ -185,9 +205,15 @@ impl StarConfig {
                 });
             }
         }
+        let split = if self.corrector {
+            self.split_target
+        } else {
+            0.0
+        };
         let sum = self.varcontrol_target
             + self.burn_target
             + self.newton_target
+            + split
             + self.cache_target;
         let growth = if self.schedule.is_empty() {
             self.max_growth
@@ -202,6 +228,7 @@ impl StarConfig {
                 (ErrorSource::Burn, self.burn_target / sum),
                 (ErrorSource::Newton, self.newton_target / sum),
                 (ErrorSource::Cache, self.cache_target / sum),
+                (ErrorSource::Split, split / sum),
             ],
             rails: Rails {
                 min_dt: 1.0,
@@ -222,16 +249,28 @@ impl StarConfig {
         net: Arc<CompiledNetwork>,
     ) -> Components<Exact, StarRecipe> {
         let kap = OracleKap::new(&eos, self.zbase);
+        let mut composer = Composer::new(Arc::clone(&net), self.x_floor);
+        composer.lte = self.burn_lte;
+        composer.stop = self.compose_stop;
+        composer.corrector = self.corrector && self.coupled_composition;
+        let split_cell = composer
+            .corrector
+            .then(|| Arc::clone(&composer.split_error));
         Components {
-            physics: StarStructure::new(
-                self.conv,
-                Arc::clone(&net),
-                eos.clone(),
-            ),
+            physics: {
+                let mut s = StarStructure::new(
+                    self.conv,
+                    Arc::clone(&net),
+                    eos.clone(),
+                );
+                s.surface_half_cell = self.surface_half_cell;
+                s.record_budget = self.record_budget;
+                s
+            },
             eos,
             opacity: kap,
             neutrino: OracleNeu,
-            mesh: WindMesh::default(),
+            mesh: WindMesh::new(self.wind_engine_remap),
             integrator: {
                 let mut i = BeVarcontrol::new(self.time_lte);
                 i.predict = self.guess != Guess::Start;
@@ -263,19 +302,14 @@ impl StarConfig {
                 TrustRegion::default(),
                 self.max_newton_iterations,
             ),
-            splitting: LieSplitting::new(self.reimers_eta > 0.0),
+            splitting: LieSplitting::new(self.reimers_eta > 0.0, split_cell),
             burn: SplitBurn::new(
                 self.coupled_composition,
                 self.x_floor,
                 Arc::clone(&net),
             ),
             transport: if self.coupled_composition {
-                ConvectiveMixing::coupled(self.conv, {
-                    let mut c = Composer::new(net, self.x_floor);
-                    c.lte = self.burn_lte;
-                    c.stop = self.compose_stop;
-                    c
-                })
+                ConvectiveMixing::coupled(self.conv, composer)
             } else {
                 ConvectiveMixing::new(self.conv)
             },

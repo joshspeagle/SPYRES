@@ -1,21 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The frozen `eosDT` blend as an engine EOS provider.
+//! The `eosDT` blend as an engine EOS provider, evaluated by
+//! `spyres-next-eos` (#2225): the combined `FreeEOS` table where the blend
+//! uses only `FreeEOS`, the frozen cascade elsewhere.
 
 use std::sync::{Arc, Mutex};
 
 use spyres_eos::{
-    eos_dt_get_zones_with_logs, EosConfig, HelmTable, I_CHI_RHO, I_CHI_T, I_CP,
-    I_ETA, I_GAMMA1, I_GRAD_AD, I_LN_E, I_LN_FREE_E, I_LN_PGAS, I_LN_S,
+    I_CHI_RHO, I_CHI_T, I_CP, I_ETA, I_GAMMA1, I_GRAD_AD, I_LN_E, I_LN_FREE_E,
+    I_LN_PGAS, I_LN_S,
 };
 use spyres_next_engine::error::MicroError;
 use spyres_next_engine::micro::{
     BatchKey, BatchOutput, EosOut, Provider, ProviderKind, ThermoBatch,
 };
+use spyres_next_eos::{FastEos, ZoneEos};
 use spyres_next_num::{CostCounters, Exact, MathPolicy, WorkEvent};
 
-use crate::consts::{CRAD, LN10};
+use crate::consts::CRAD;
 
-const NAME: &str = "oracle-eos (frozen spyres-eos)";
+const NAME: &str = "eos (spyres-next-eos over frozen spyres-eos)";
 
 /// EOS quantities the opacity needs, per zone, with the inputs they
 /// belong to.
@@ -42,18 +45,19 @@ pub type EosSide = Arc<Mutex<Vec<EosSideZone>>>;
 #[derive(Debug, Clone)]
 pub struct OracleEos {
     chem_id: Vec<usize>,
-    cfg: EosConfig,
     side: EosSide,
+    fast: Option<Arc<FastEos>>,
 }
 
 impl OracleEos {
     /// An EOS for the species with frozen chemical ids `chem_id`.
     #[must_use]
     pub fn new(chem_id: Vec<usize>) -> Self {
+        let fast = FastEos::new(chem_id.clone()).ok().map(Arc::new);
         Self {
             chem_id,
-            cfg: EosConfig::default(),
             side: Arc::new(Mutex::new(Vec::new())),
+            fast,
         }
     }
 
@@ -69,52 +73,31 @@ impl OracleEos {
         &self.chem_id
     }
 
-    /// Evaluates the raw frozen EOS on zones of `input`, returning one
-    /// result per zone.
+    /// Evaluates the EOS on zones `zones` of `input`, one result per zone.
     pub(crate) fn raw(
-        chem_id: &[usize],
-        cfg: &EosConfig,
+        &self,
         input: &ThermoBatch,
         zones: &[usize],
-    ) -> Result<Vec<spyres_eos::EosEvalOutput>, MicroError> {
-        let ht = HelmTable::builtin().map_err(|e| MicroError::Oracle {
+    ) -> Result<Vec<ZoneEos>, MicroError> {
+        let fast = self.fast.as_ref().ok_or(MicroError::Oracle {
             provider: NAME,
-            message: e.to_string(),
+            message: "unknown species or missing HELM table".into(),
         })?;
-        let ns = chem_id.len();
-        let n = zones.len();
-        let (mut rho, mut lrho, mut t, mut lt) = (
-            Vec::with_capacity(n),
-            Vec::with_capacity(n),
-            Vec::with_capacity(n),
-            Vec::with_capacity(n),
-        );
-        let mut xa = Vec::with_capacity(n * ns);
+        let ns = self.chem_id.len();
+        let mut xa = vec![0.0; ns];
+        let mut out = Vec::with_capacity(zones.len());
         for &k in zones {
-            let (a, b) = (input.ln_rho[k], input.ln_t[k]);
-            if !(a.is_finite() && b.is_finite()) {
-                return Err(MicroError::OutOfDomain {
-                    provider: NAME,
-                    zone: input.first_zone + k,
-                });
+            for (s, v) in xa.iter_mut().enumerate() {
+                *v = input.x.get(s, k);
             }
-            rho.push(Exact::exp(a));
-            lrho.push(a / LN10);
-            t.push(Exact::exp(b));
-            lt.push(b / LN10);
-            for s in 0..ns {
-                xa.push(input.x.get(s, k));
-            }
+            out.push(fast.eval_zone(
+                input.ln_rho[k],
+                input.ln_t[k],
+                &xa,
+                input.first_zone + k,
+            )?);
         }
-        eos_dt_get_zones_with_logs(ht, &rho, &lrho, &t, &lt, chem_id, &xa, cfg)
-            .map_err(|e| MicroError::Oracle {
-                provider: NAME,
-                message: e.to_string(),
-            })
-    }
-
-    pub(crate) fn cfg(&self) -> &EosConfig {
-        &self.cfg
+        Ok(out)
     }
 }
 
@@ -153,7 +136,7 @@ impl Provider<Exact> for OracleEos {
         let n = input.len();
         out.resize(n);
         let zones: Vec<usize> = (0..n).collect();
-        let res = Self::raw(&self.chem_id, &self.cfg, input, &zones)?;
+        let res = self.raw(input, &zones)?;
         let mut side = self.side.lock().map_err(|_| MicroError::Oracle {
             provider: NAME,
             message: "poisoned side table".into(),

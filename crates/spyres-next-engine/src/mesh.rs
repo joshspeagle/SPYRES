@@ -99,6 +99,13 @@ pub trait Mesh<P: MathPolicy>: Component + RowContributor<P> {
         None
     }
 
+    /// Where each cell's material came from in the last
+    /// [`Mesh::change_mass`] ([`MassMap`]), taken once by the engine into
+    /// [`crate::products::StepProducts::mass_map`]. The default is none.
+    fn take_mass_map(&mut self) -> Option<MassMap> {
+        None
+    }
+
     /// Carries an unknown vector of the old mesh (`from`, in the layout's
     /// order) onto `plan`, for the predictor's history
     /// ([`crate::time::Integrator::predict`]). `None`, the default, drops
@@ -227,12 +234,126 @@ struct Segment {
 /// Returns [`EngineError::Component`] when `dm` is not finite, the state has
 /// no cells, or the loss is not smaller than the star's mass, and the
 /// errors of [`MassRate::validate`] for a gain.
-#[allow(clippy::too_many_lines)]
 pub fn redistribute_mass(
     state: &mut State,
     dm: f64,
     rate: &MassRate,
 ) -> Result<EstimatorTerm, EngineError> {
+    redistribute_mass_within(state, dm, rate, MASS_CHANGE_MAX_FACTOR)
+}
+
+/// Where the material of each new cell came from after a mass change: for
+/// each new cell of the rescaled region `0..region`, the old cells (`None`
+/// for accreted material) and the mass (g) taken from each. Cells from
+/// `region` inward hold exactly their old material.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct MassMap {
+    /// Number of outer cells the change rescaled.
+    pub region: usize,
+    /// `starts[k]..starts[k + 1]` indexes the pieces of new cell `k`.
+    pub starts: Vec<usize>,
+    /// `(old cell or None, mass in g)`.
+    pub pieces: Vec<(Option<usize>, f64)>,
+}
+
+impl MassMap {
+    /// The mass-weighted average over each new cell's material of a
+    /// specific (per gram) quantity `old` of the old cells, with `accreted`
+    /// for accreted material: the conservative remap of `old`. Cells below
+    /// the region keep their value. `old.len()` is the zone count.
+    #[must_use]
+    pub fn remap_specific(&self, old: &[f64], accreted: f64) -> Vec<f64> {
+        let mut out = old.to_vec();
+        for (k, v) in out.iter_mut().enumerate().take(self.region) {
+            let (mut m, mut q) = (0.0, 0.0);
+            for &(cell, mass) in
+                &self.pieces[self.starts[k]..self.starts[k + 1]]
+            {
+                m += mass;
+                q += mass * cell.map_or(accreted, |j| old[j]);
+            }
+            *v = q / m;
+        }
+        out
+    }
+}
+
+/// The starting guess a mass change leaves for the structure solve.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StructureGuess {
+    /// `ln rho`, `ln T` and intensive fields of the material at each new
+    /// cell's mass midpoint, faces from the old face at or above
+    /// ([`redistribute_mass`]).
+    Midpoint,
+    /// Every cell keeps its own `ln rho`, `ln T`, `r`, `L`, velocity and
+    /// intensive fields: the old profile in relative mass position within
+    /// the uniformly rescaled region. Only a starting guess: the material
+    /// each cell holds (composition, conserved fields, and through
+    /// [`MassMap`] its start-of-step energy and volume) still comes from
+    /// the conservative remap.
+    Homologous,
+}
+
+/// [`redistribute_mass_within`] that also returns where each new cell's
+/// material came from ([`MassMap`]), with the structure starting guess
+/// `guess`.
+///
+/// Proposed in `#2222` for a wind far larger than the outer cells but
+/// tiny against the star: the midpoint guess hands the outer cells the
+/// `rho`, `T` of material from an exterior mass of about the loss, and a
+/// real star's structure solve then fails; the homologous guess with a
+/// factor near one does not. A physics component that needs the start of
+/// step energy of each cell's material takes [`MassMap`] from
+/// [`crate::products::StepProducts::mass_map`].
+///
+/// # Errors
+///
+/// As [`redistribute_mass_within`].
+pub fn redistribute_mass_mapped(
+    state: &mut State,
+    dm: f64,
+    rate: &MassRate,
+    max_factor: f64,
+    guess: StructureGuess,
+) -> Result<(EstimatorTerm, MassMap), EngineError> {
+    remap_mass(state, dm, rate, max_factor, guess)
+}
+
+/// [`redistribute_mass`] with the region chosen as the fewest outer cells
+/// whose rescaling factor lies within `[1 / max_factor, max_factor]`
+/// (`max_factor > 1`), or the whole star when none does.
+///
+/// Proposed in `#2222`: with the default `max_factor = 1.5`, a wind that
+/// removes `1e-8` of a star whose outer cells hold `1e-12` each compresses
+/// the outer few cells by a third every step, and the structure solve of a
+/// real star then fails to converge. A factor near one (say `1.001`)
+/// spreads the change over a region `~1/(max_factor - 1)` times the loss,
+/// and every cell's mass changes by at most `max_factor - 1`. The cost is
+/// that the remap mixes the region's composition over a sliver of each
+/// cell per step; a caller whose region crosses a composition gradient may
+/// prefer a larger factor.
+///
+/// # Errors
+///
+/// As [`redistribute_mass`], and when `max_factor` is not above one.
+pub fn redistribute_mass_within(
+    state: &mut State,
+    dm: f64,
+    rate: &MassRate,
+    max_factor: f64,
+) -> Result<EstimatorTerm, EngineError> {
+    remap_mass(state, dm, rate, max_factor, StructureGuess::Midpoint)
+        .map(|(t, _)| t)
+}
+
+#[allow(clippy::too_many_lines)]
+fn remap_mass(
+    state: &mut State,
+    dm: f64,
+    rate: &MassRate,
+    max_factor: f64,
+    guess: StructureGuess,
+) -> Result<(EstimatorTerm, MassMap), EngineError> {
     let bad = |message: &str| EngineError::Component {
         component: "mass-change",
         message: message.to_owned(),
@@ -241,11 +362,17 @@ pub fn redistribute_mass(
     if nz == 0 {
         return Err(bad("the state has no cells"));
     }
+    if max_factor.is_nan() || max_factor <= 1.0 {
+        return Err(bad("the largest rescaling factor must exceed one"));
+    }
     if !dm.is_finite() {
         return Err(bad("the mass change is not finite"));
     }
     if dm == 0.0 {
-        return Ok(EstimatorTerm::zero(ErrorSource::Remap));
+        return Ok((
+            EstimatorTerm::zero(ErrorSource::Remap),
+            MassMap::default(),
+        ));
     }
     let total: f64 = state.dm.iter().sum();
     if dm <= -total {
@@ -262,8 +389,8 @@ pub fn redistribute_mass(
         kb += 1;
         let factor = (m_reg + dm) / m_reg;
         if kb >= MASS_CHANGE_MIN_CELLS
-            && factor * MASS_CHANGE_MAX_FACTOR >= 1.0
-            && factor <= MASS_CHANGE_MAX_FACTOR
+            && factor * max_factor >= 1.0
+            && factor <= max_factor
         {
             break;
         }
@@ -317,6 +444,8 @@ pub fn redistribute_mass(
     let mut acc_f = vec![0.0; old.fields.len()];
     let (mut idx, mut left) = (0, column[0].mass);
     let (mut base, mut smear) = (0.0, 0.0);
+    // Pieces per new cell, collected from the base up.
+    let mut cell_pieces: Vec<Vec<(Option<usize>, f64)>> = vec![Vec::new(); kb];
     for k in (0..kb).rev() {
         let need_total = new_dm[k];
         let mid = base + 0.5 * need_total;
@@ -333,6 +462,7 @@ pub fn redistribute_mass(
             if pos <= mid && mid <= pos + ov {
                 mid_seg = seg;
             }
+            cell_pieces[k].push((seg.cell, ov));
             for (s, a) in acc_x.iter_mut().enumerate() {
                 *a += x_of(seg, s) * ov;
             }
@@ -351,7 +481,10 @@ pub fn redistribute_mass(
                 left = column[idx].mass;
             }
         }
-        let src = cell_of(mid_seg);
+        let src = match guess {
+            StructureGuess::Midpoint => cell_of(mid_seg),
+            StructureGuess::Homologous => k,
+        };
         state.dm[k] = need_total;
         for (s, a) in acc_x.iter().enumerate() {
             state.x.set(s, k, a / need_total);
@@ -372,7 +505,12 @@ pub fn redistribute_mass(
         smear += need_total * d * d;
         // The face value at or above the new face top.
         let top = base + need_total;
-        let f = (0..kb).rev().find(|&q| old_top[q] >= top).unwrap_or(0);
+        let f = match guess {
+            StructureGuess::Midpoint => {
+                (0..kb).rev().find(|&q| old_top[q] >= top).unwrap_or(0)
+            }
+            StructureGuess::Homologous => k,
+        };
         state.ln_r[k] = old.ln_r[f];
         state.lum[k] = old.lum[f];
         if let (Some(v), Some(ov)) = (state.vel.as_mut(), old.vel.as_ref()) {
@@ -380,8 +518,21 @@ pub fn redistribute_mass(
         }
         base = top;
     }
-    Ok(EstimatorTerm {
-        source: ErrorSource::Remap,
-        value: (smear / (total + dm)).sqrt(),
-    })
+    let mut map = MassMap {
+        region: kb,
+        starts: Vec::with_capacity(kb + 1),
+        pieces: Vec::new(),
+    };
+    for p in cell_pieces {
+        map.starts.push(map.pieces.len());
+        map.pieces.extend(p);
+    }
+    map.starts.push(map.pieces.len());
+    Ok((
+        EstimatorTerm {
+            source: ErrorSource::Remap,
+            value: (smear / (total + dm)).sqrt(),
+        },
+        map,
+    ))
 }

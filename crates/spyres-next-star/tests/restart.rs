@@ -15,6 +15,7 @@
 //! capture is needed; set `SPYRES_STAR_START` to a capture directory to run
 //! the same tests from a captured model ([`start_state`]).
 
+use std::fmt::Write as _;
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
@@ -135,9 +136,8 @@ fn check_restart(cfg: &StarConfig) {
 fn start_state() -> &'static State {
     static START: OnceLock<State> = OnceLock::new();
     START.get_or_init(|| {
-        let mut start = match std::env::var("SPYRES_STAR_START") {
-            Ok(dir) => load_start(Path::new(&dir), 1).expect("capture"),
-            Err(_) => {
+        let mut start = std::env::var("SPYRES_STAR_START").map_or_else(
+            |_| {
                 let toy = ToyConfig::baseline(1.5).with_resolution(2.0, 1.0);
                 let mut s = zams_model::<Exact>(&toy).expect("toy model").state;
                 s.dt = 1e6 * YEAR;
@@ -147,8 +147,9 @@ fn start_state() -> &'static State {
                 e.set_mass_rate(None).expect("no wind");
                 let _ = step(&mut e);
                 e.state().clone()
-            }
-        };
+            },
+            |dir| load_start(Path::new(&dir), 1).expect("capture"),
+        );
         start.dt = 4.8e4 * YEAR;
         start
     })
@@ -222,9 +223,8 @@ fn diff(a: &State, b: &State) -> String {
             .filter(|(p, q)| p.to_bits() != q.to_bits())
             .count();
         if n > 0 || x.len() != y.len() {
-            out.push_str(&format!(
-                "{name}: {n} differ, largest relative {m:.2e}; "
-            ));
+            let _ =
+                write!(out, "{name}: {n} differ, largest relative {m:.2e}; ");
         }
     };
     cmp("dm", &a.dm, &b.dm);

@@ -56,13 +56,14 @@ use spyres_next_engine::assembly::{AssemblyCtx, RowContributor};
 use spyres_next_engine::error::{ConfigError, EngineError, SolveError};
 use spyres_next_engine::extras::Extras;
 use spyres_next_engine::kernel::ZoneSample;
+use spyres_next_engine::mesh::MassMap;
 use spyres_next_engine::micro::{
     BatchKey, EosOut, Field, NetOut, Provider, ThermoBatch,
 };
 use spyres_next_engine::physics::{declare_hydrostatic, Physics};
 use spyres_next_engine::products::StepProducts;
 use spyres_next_engine::state::{
-    Derived, LayoutBuilder, State, StructVar, VarClass,
+    Derived, LayoutBuilder, SpeciesMajor, State, StructVar, VarClass,
 };
 use spyres_next_engine::Component;
 use spyres_next_micro::OracleEos;
@@ -269,6 +270,7 @@ struct ZoneConst {
     dt: f64,
     l_scale: f64,
     conv: Convection,
+    surface_half_cell: bool,
 }
 
 /// The four residual rows of one zone, in the order
@@ -306,7 +308,8 @@ fn zone_rows<R: Real, E: Extras>(
         None => {
             // Grey boundary condition at the centre of cell 0.
             let r2 = (c(2.0) * own.ln_r).exp();
-            let tau = c(2.0 / 3.0) + own.kap * c(z.dm / (2.0 * FOUR_PI)) / r2;
+            let half = if z.surface_half_cell { z.dm } else { 0.0 };
+            let tau = c(2.0 / 3.0) + own.kap * c(half / (2.0 * FOUR_PI)) / r2;
             let bc = grey(z.mass, own.ln_r, own.lum, own.kap, tau);
             (own.ln_p - bc.ln_p, own.ln_t - bc.ln_t)
         }
@@ -404,6 +407,10 @@ impl Clone for StructureScratch {
 pub struct StarStructure {
     /// Convection settings.
     pub conv: Convection,
+    /// Apply the grey boundary at the centre of the outer cell, at
+    /// `tau = 2/3 + kap dm_0 / (8 pi R^2)` (default); `false` applies it at
+    /// `tau = 2/3` to the outer cell's values (lab comparison).
+    pub surface_half_cell: bool,
     network: Arc<CompiledNetwork>,
     eos: OracleEos,
     ln_rho_start: Vec<f64>,
@@ -414,6 +421,36 @@ pub struct StarStructure {
     /// (erg g^-1) and the mass inside each face (g).
     e_start: Vec<f64>,
     m_face: Vec<f64>,
+    /// Lab: record the step's energy budget in [`crate::diag`] at
+    /// acceptance ([`StarStructure::budget`]).
+    pub record_budget: bool,
+    budget: BudgetMemory,
+}
+
+/// Start-of-step quantities for the energy budget (lab).
+#[derive(Debug, Clone, Default)]
+struct BudgetMemory {
+    /// Gravitational energy of the start state (erg), mass (g), radius (cm).
+    e_grav: f64,
+    mass: f64,
+    radius: f64,
+    /// Step (s) and start density per cell before any mass-change map.
+    dt: f64,
+    rho_index: Vec<f64>,
+}
+
+/// Discrete gravitational energy `-sum_k G m_k dm_bar_k / r_k` over faces
+/// (erg), with `dm_bar_k = (dm_{k-1} + dm_k) / 2` (`dm_0 / 2` at the
+/// surface): the weights of the hydrostatic rows, for which
+/// `dE_grav = sum P d(1/rho) dm` holds discretely to first order.
+fn grav_energy(dm: &[f64], ln_r: &[f64]) -> f64 {
+    let m = face_masses(dm);
+    let mut e = 0.0;
+    for k in 0..dm.len() {
+        let dm_bar = 0.5 * (if k > 0 { dm[k - 1] } else { 0.0 } + dm[k]);
+        e -= G * m[k] * dm_bar / Exact::exp(ln_r[k]);
+    }
+    e
 }
 
 impl StarStructure {
@@ -427,6 +464,7 @@ impl StarStructure {
     ) -> Self {
         Self {
             conv,
+            surface_half_cell: true,
             network,
             eos,
             ln_rho_start: Vec::new(),
@@ -435,6 +473,8 @@ impl StarStructure {
             l_scale: 1.0,
             e_start: Vec::new(),
             m_face: Vec::new(),
+            record_budget: false,
+            budget: BudgetMemory::default(),
         }
     }
 
@@ -469,7 +509,73 @@ impl StarStructure {
             dt: ctx_dt,
             l_scale: self.l_scale,
             conv: self.conv,
+            surface_half_cell: self.surface_half_cell,
         }
+    }
+
+    /// After a mass change, the start-of-step specific energy and density
+    /// of each rescaled cell from the material it holds ([`MassMap`]):
+    /// energy is the mass-weighted mean of `e` at each piece's start `rho`,
+    /// `T` (accreted material at the outer cell's) with the cell's try
+    /// composition, and specific volume the mass-weighted mean of `1/rho`.
+    fn remapped_start(
+        &mut self,
+        map: &MassMap,
+        trial: &State,
+        work: &mut CostCounters,
+    ) -> Result<(), EngineError> {
+        let np = map.starts.get(map.region).copied().unwrap_or(0);
+        if np == 0 {
+            return Ok(());
+        }
+        let ns = trial.x.n_species();
+        let mut b = ThermoBatch {
+            first_zone: 0,
+            ln_rho: vec![0.0; np],
+            ln_t: vec![0.0; np],
+            abar: vec![0.0; np],
+            zbar: vec![0.0; np],
+            x: SpeciesMajor::zeros(ns, np),
+        };
+        for k in 0..map.region {
+            let (abar, zbar) = abar_zbar(&trial.x, k);
+            for p in map.starts[k]..map.starts[k + 1] {
+                let j = map.pieces[p].0.unwrap_or(0);
+                b.ln_rho[p] = self.ln_rho_start[j];
+                b.ln_t[p] = self.ln_t_start[j];
+                (b.abar[p], b.zbar[p]) = (abar, zbar);
+                for s in 0..ns {
+                    b.x.set(s, p, trial.x.get(s, k));
+                }
+            }
+        }
+        let mut out = EosOut::default();
+        // Counted with the start-of-step batch (`#2225`).
+        timers::count(timers::Count::EosStart, np as u64);
+        Provider::<Exact>::eval_batch(
+            &self.eos,
+            BatchKey::new(trial.model_number, 2),
+            &b,
+            &mut out,
+            &mut (),
+            work,
+        )
+        .map_err(|e| EngineError::Component {
+            component: "star-structure",
+            message: format!("remapped start-of-step EOS: {e}"),
+        })?;
+        for k in 0..map.region {
+            let (mut m, mut e, mut v) = (0.0, 0.0, 0.0);
+            for p in map.starts[k]..map.starts[k + 1] {
+                let mass = map.pieces[p].1;
+                m += mass;
+                e += mass * out.e.val[p];
+                v += mass / Exact::exp(b.ln_rho[p]);
+            }
+            self.e_start[k] = e / m;
+            self.rho_start[k] = m / v;
+        }
+        Ok(())
     }
 
     fn check_prepared(&self, nz: usize) -> Result<(), SolveError> {
@@ -532,6 +638,64 @@ impl Component for StarStructure {
     fn name(&self) -> &'static str {
         "star-structure"
     }
+
+    fn on_accept(&mut self, accepted: &State) {
+        if self.record_budget {
+            if let Some(s) = self.budget_record(accepted) {
+                crate::diag::set("energy", s);
+            }
+        }
+    }
+}
+
+impl StarStructure {
+    /// The accepted step's mechanical energy budget (lab), as
+    /// `R/(dt L) R_hom/(dt L) dEgrav/(dt L) loss_g` where
+    /// `R = (E_grav,end - E_grav,kept) - sum_k dm_k P_k (1/rho_k -
+    /// 1/rho_start,k)`: in hydrostatic quasi-static evolution the change of
+    /// gravitational energy equals the pressure work, so `R` is the
+    /// budget's discretisation residual. `E_grav,kept` is the start
+    /// state's gravitational energy less that of the lost material,
+    /// `-G M |dm| / R`. `rho_start` is the mapped start density the solve
+    /// used; `R_hom` uses each cell's own start density instead (the
+    /// homologous values). `L` is the accepted surface luminosity.
+    fn budget_record(&self, st: &State) -> Option<String> {
+        let nz = st.n_zones();
+        let b = &self.budget;
+        if self.rho_start.len() != nz || b.rho_index.len() != nz || b.dt <= 0.0
+        {
+            return None;
+        }
+        let mut out = EosOut::default();
+        Provider::<Exact>::eval_batch(
+            &self.eos,
+            BatchKey::new(st.model_number, 3),
+            &thermo_batch(st),
+            &mut out,
+            &mut (),
+            &mut CostCounters::default(),
+        )
+        .ok()?;
+        let mass: f64 = st.dm.iter().sum();
+        let loss = (b.mass - mass).max(0.0);
+        let kept = b.e_grav + G * b.mass * loss / b.radius;
+        let d_grav = grav_energy(&st.dm, &st.ln_r) - kept;
+        let (mut w, mut w_hom) = (0.0, 0.0);
+        for k in 0..nz {
+            let p = Exact::exp(out.ln_p.val[k]);
+            let v = 1.0 / Exact::exp(st.ln_rho[k]);
+            w += st.dm[k] * p * (v - 1.0 / self.rho_start[k]);
+            w_hom += st.dm[k] * p * (v - 1.0 / b.rho_index[k]);
+        }
+        let scale = b.dt * st.lum[0];
+        Some(format!(
+            "{:+.3e} {:+.3e} {:+.3e} {:.3e}",
+            (d_grav - w) / scale,
+            (d_grav - w_hom) / scale,
+            d_grav / scale,
+            loss
+        ))
+    }
 }
 
 impl<P: MathPolicy> RowContributor<P> for StarStructure {
@@ -545,7 +709,7 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
         &mut self,
         _start: &State,
         trial: &State,
-        _products: &StepProducts,
+        products: &StepProducts,
         _dt: f64,
         work: &mut CostCounters,
     ) -> Result<(), EngineError> {
@@ -579,6 +743,15 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
             message: format!("start-of-step EOS: {e}"),
         })?;
         self.e_start.clone_from(&out.e.val);
+        self.rho_start =
+            self.ln_rho_start.iter().map(|v| Exact::exp(*v)).collect();
+        if self.record_budget {
+            self.budget.dt = _dt;
+            self.budget.rho_index.clone_from(&self.rho_start);
+        }
+        if let Some(map) = &products.mass_map {
+            self.remapped_start(map, trial, work)?;
+        }
         self.m_face = face_masses(&trial.dm);
         Ok(())
     }
@@ -697,6 +870,11 @@ impl<P: MathPolicy> Physics<P> for StarStructure {
         self.rho_start = state.ln_rho.iter().map(|v| P::exp(*v)).collect();
         let l_max = state.lum.iter().fold(0.0_f64, |a, l| a.max(l.abs()));
         self.l_scale = l_max.max(1e-6 * L_SUN);
+        if self.record_budget {
+            self.budget.e_grav = grav_energy(&state.dm, &state.ln_r);
+            self.budget.mass = state.dm.iter().sum();
+            self.budget.radius = Exact::exp(state.ln_r[0]);
+        }
         Ok(())
     }
 }

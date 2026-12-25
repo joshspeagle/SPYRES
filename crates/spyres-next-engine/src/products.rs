@@ -62,6 +62,9 @@ pub struct StepProducts {
     /// Specific energy released by the split burn over the try, per cell
     /// (erg g^-1). Empty or of length `n_zones`.
     pub eps_split_burn: Vec<f64>,
+    /// Where each cell's material came from, when a mass-change stage of
+    /// the try reported it ([`crate::mesh::Mesh::take_mass_map`]).
+    pub mass_map: Option<crate::mesh::MassMap>,
 }
 
 impl StepProducts {
@@ -71,6 +74,7 @@ impl StepProducts {
         self.mix_type.clear();
         self.boundaries.clear();
         self.eps_split_burn.clear();
+        self.mass_map = None;
     }
 
     /// Checks that every per-face and per-cell list is empty or has one

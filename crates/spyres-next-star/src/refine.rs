@@ -76,7 +76,8 @@ pub fn refine(state: &State, n: usize) -> Result<State, StarError> {
         for j in 0..n {
             #[allow(clippy::cast_precision_loss)]
             let f = j as f64 / n as f64; // 0 at the outer face, 1 at the inner
-            let r3 = r_out.powi(3) + f * (r_in.powi(3) - r_out.powi(3));
+            let cube = |r: f64| r * r * r;
+            let r3 = cube(r_out) + f * (cube(r_in) - cube(r_out));
             out.dm.push(sub);
             out.ln_r.push(Exact::ln(r3) / 3.0);
             out.lum.push(l_out + f * (l_in - l_out));

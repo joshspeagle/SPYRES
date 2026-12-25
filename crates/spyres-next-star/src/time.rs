@@ -406,7 +406,10 @@ impl Controller for MesaController {
         _rails: &Rails,
     ) -> StepDecision {
         let factor = if a.ratio > 0.0 {
-            (self.safety / a.ratio).powf(self.exponent)
+            <spyres_next_num::Exact as spyres_next_num::MathPolicy>::pow(
+                self.safety / a.ratio,
+                self.exponent,
+            )
         } else {
             self.max_factor
         };
@@ -542,19 +545,28 @@ impl Globalization for TrustRegion {
 /// Lie splitting: burn, then mixing, then the structure solve, each over
 /// the whole step.
 #[derive(Debug, Clone)]
-pub struct LieSplitting(Vec<SplitStage>);
+pub struct LieSplitting(
+    Vec<SplitStage>,
+    Option<std::sync::Arc<std::sync::Mutex<f64>>>,
+);
 
 impl Default for LieSplitting {
     fn default() -> Self {
-        Self::new(false)
+        Self::new(false, None)
     }
 }
 
 impl LieSplitting {
     /// Burn, transport, structure; with `mass_change`, a mass-change stage
-    /// first (winds at the start-of-step rate).
+    /// first (winds at the start-of-step rate); with a `corrector` error
+    /// cell, a second transport and structure pass (the composition solved
+    /// again at the solved `rho`, `T`), whose composition change is the
+    /// splitting estimate.
     #[must_use]
-    pub fn new(mass_change: bool) -> Self {
+    pub fn new(
+        mass_change: bool,
+        corrector: Option<std::sync::Arc<std::sync::Mutex<f64>>>,
+    ) -> Self {
         let st = |op| SplitStage { op, fraction: 1.0 };
         let mut v = Vec::with_capacity(4);
         if mass_change {
@@ -565,7 +577,10 @@ impl LieSplitting {
             st(SplitOp::Transport),
             st(SplitOp::Structure),
         ]);
-        Self(v)
+        if corrector.is_some() {
+            v.extend([st(SplitOp::Transport), st(SplitOp::Structure)]);
+        }
+        Self(v, corrector)
     }
 }
 
@@ -581,7 +596,14 @@ impl Splitting for LieSplitting {
     }
 
     fn estimate(&self) -> EstimatorTerm {
-        EstimatorTerm::zero(ErrorSource::Split)
+        self.1
+            .as_ref()
+            .map_or(EstimatorTerm::zero(ErrorSource::Split), |c| {
+                EstimatorTerm {
+                    source: ErrorSource::Split,
+                    value: c.lock().map_or(0.0, |v| *v),
+                }
+            })
     }
 }
 

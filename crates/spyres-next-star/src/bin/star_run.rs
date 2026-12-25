@@ -104,8 +104,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         (true, false) => spyres_next_star::recipe::Guess::Predict,
         (true, true) => spyres_next_star::recipe::Guess::PredictOneIteration,
     };
+    // `STAR_SURFACE=photosphere` (lab): grey boundary at tau = 2/3.
+    cfg.surface_half_cell =
+        std::env::var("STAR_SURFACE").map_or(true, |v| v != "photosphere");
     // `STAR_JITTER=<seed>` (lab): every scheduled step scaled by a factor
-    // uniform in [0.9, 1.1] from a fixed-seed generator (as core-star's).
+    // uniform in [0.9, 1.1] from a fixed-seed generator.
     if let Some(seed) = std::env::var("STAR_JITTER")
         .ok()
         .and_then(|v| v.parse::<u64>().ok())
@@ -136,6 +139,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     {
         cfg.cache_target = c;
     }
+    // `STAR_WIND_REMAP=legacy` (lab): winds by rescaling the outer layer
+    // keeping every value, instead of the engine's remap (default).
+    if std::env::var("STAR_WIND_REMAP").is_ok_and(|v| v == "legacy") {
+        cfg.wind_engine_remap = false;
+    }
+    // `STAR_BUDGET=1` (lab): energy budget per step in steps.tsv.
+    cfg.record_budget = std::env::var("STAR_BUDGET").is_ok_and(|v| v == "1");
+    // `STAR_CORRECTOR=1` (lab): corrector pass with its splitting estimate.
+    cfg.corrector = std::env::var("STAR_CORRECTOR").is_ok_and(|v| v == "1");
     let mut start = load_start(dir, 1)?;
     // `STAR_REFINE=N` (lab): split every starting cell into N cells.
     if let Some(n) = std::env::var("STAR_REFINE")
@@ -262,6 +274,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "zone evaluations per zone-step (total over {zone_steps} zone-steps):"
     );
     for (name, n) in spyres_next_micro::timers::COUNT_NAMES.iter().zip(ct) {
+        #[allow(clippy::cast_precision_loss)] // counts stay below 2^52
         let _ = write!(
             txt,
             " {name} {:.3} ({n})",
@@ -293,6 +306,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     let _ = writeln!(txt, "wall {:.2} s", res.wall_s);
     let _ = writeln!(txt, "math policy {:?}", Exact::ARITHMETIC);
+    let _ = writeln!(
+        txt,
+        "splitting error: {}",
+        if cfg.corrector {
+            "estimated by the corrector pass (composition change between predictor and corrector)"
+        } else {
+            "not estimated"
+        }
+    );
     let _ = writeln!(txt, "missing or simplified:");
     for m in MISSING {
         let _ = writeln!(txt, "  - {m}");

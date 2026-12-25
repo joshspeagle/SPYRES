@@ -22,7 +22,7 @@ const NAME: &str = "oracle-kap (frozen spyres-kap)";
 pub struct OracleKap {
     chem_id: Vec<usize>,
     cfg: KapConfig,
-    eos_cfg: spyres_eos::EosConfig,
+    eos: OracleEos,
     side: EosSide,
 }
 
@@ -37,7 +37,7 @@ impl OracleKap {
                 zbase,
                 ..KapConfig::default()
             },
-            eos_cfg: *eos.cfg(),
+            eos: eos.clone(),
             side: eos.side(),
         }
     }
@@ -90,7 +90,7 @@ impl Provider<Exact> for OracleKap {
         let fresh = if stale.is_empty() {
             Vec::new()
         } else {
-            OracleEos::raw(&self.chem_id, &self.eos_cfg, input, &stale)?
+            self.eos.raw(input, &stale)?
         };
         let mut xa = vec![0.0; ns];
         let mut j = 0;

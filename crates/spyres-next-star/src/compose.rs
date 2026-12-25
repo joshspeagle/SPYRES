@@ -75,7 +75,21 @@ pub struct Composer {
     /// The last solve's `(age, dt, change of (h1, he4) per cell)` and the
     /// previous accepted step's `(change, dt)`.
     changes: Mutex<ChangeMemory>,
+    /// Corrector pass: a second call in the same try (same age and step)
+    /// restarts from the step's start composition with the rates at the
+    /// solved `rho`, `T` the state now holds.
+    pub corrector: bool,
+    /// `(age, dt, start mass fractions species-major, (h1, he4) after the
+    /// predictor, passes done)` of the current try.
+    passes: Mutex<Option<PassMemory>>,
+    /// Splitting error of the last corrected step: the largest change of
+    /// `h1` or `he4` between predictor and corrector (relative above the
+    /// floors of the burn measure), shared with the splitting component.
+    pub split_error: Arc<Mutex<f64>>,
 }
+
+/// See [`Composer::passes`].
+type PassMemory = (f64, f64, Vec<f64>, Vec<[f64; 2]>, u8);
 
 /// See [`Composer::changes`].
 type ChangeMemory = (
@@ -88,6 +102,8 @@ impl Clone for Composer {
         let mut c = Self::new(Arc::clone(&self.net), self.x_floor);
         c.lte = self.lte;
         c.stop = self.stop;
+        c.corrector = self.corrector;
+        c.split_error = Arc::clone(&self.split_error);
         c
     }
 }
@@ -111,6 +127,9 @@ impl Composer {
             lte: false,
             stop: 1e-13,
             changes: Mutex::new((None, None)),
+            corrector: false,
+            passes: Mutex::new(None),
+            split_error: Arc::new(Mutex::new(0.0)),
         }
     }
 
@@ -176,10 +195,10 @@ impl Composer {
         Ok(())
     }
 
-    /// Local burn error `max_k |dX_n - (h_n / h_{n-1}) dX_{n-1}| h_n / (h_n
-    /// + h_{n-1}) / max(X, floor)` over `h1` and `he4`, with the previous
-    /// accepted step's changes; `None` without one. Records this solve's
-    /// changes.
+    /// Local burn error over `h1` and `he4`:
+    /// `max_k |dX_n - r dX_{n-1}| h_n / (h_n + h_{n-1}) / max(X, floor)`
+    /// with `r = h_n / h_{n-1}` and the previous accepted step's changes;
+    /// `None` without one. Records this solve's changes.
     fn local_error(
         &self,
         age: f64,
@@ -292,7 +311,38 @@ impl Composer {
             lo[k] = a[k] * f;
             up[k] = a[k + 1] * f;
         }
-        let (ln_rho, ln_t) = self.predict(state, dt)?;
+        // Predictor or corrector pass.
+        #[allow(clippy::float_cmp)]
+        let second = self.corrector
+            && self.passes.lock().ok().and_then(|p| {
+                p.as_ref().map(|(a, h, _, _, n)| {
+                    *a == state.age && *h == dt && *n == 1
+                })
+            }) == Some(true);
+        let (ln_rho, ln_t) = if second {
+            if let Ok(p) = self.passes.lock() {
+                if let Some((_, _, x0, _, _)) = p.as_ref() {
+                    for s in 0..N {
+                        state
+                            .x
+                            .species_mut(s)
+                            .copy_from_slice(&x0[s * nz..(s + 1) * nz]);
+                    }
+                }
+            }
+            let _ = self.predict(state, dt)?; // keeps the start-state record
+            (state.ln_rho.clone(), state.ln_t.clone())
+        } else {
+            if self.corrector {
+                if let Ok(mut p) = self.passes.lock() {
+                    let x0: Vec<f64> = (0..N)
+                        .flat_map(|s| state.x.species(s).to_vec())
+                        .collect();
+                    *p = Some((state.age, dt, x0, Vec::new(), 0));
+                }
+            }
+            self.predict(state, dt)?
+        };
         let y0: Vec<[f64; N]> = (0..nz)
             .map(|k| std::array::from_fn(|i| state.x.get(i, k) / A[i]))
             .collect();
@@ -445,6 +495,42 @@ impl Composer {
                 }
                 let edge = (1..nz).rev().find(|&k| a[k] == 0.0).unwrap_or(0);
                 crate::diag::set_core_edge(edge);
+                if self.corrector {
+                    let xs: Vec<[f64; 2]> = (0..nz)
+                        .map(|k| [A[H1] * y[k][H1], A[HE4] * y[k][HE4]])
+                        .collect();
+                    if let Ok(mut p) = self.passes.lock() {
+                        if let Some((_, _, _, x1, n)) = p.as_mut() {
+                            if second {
+                                let mut e: f64 = 0.0;
+                                for k in 0..nz {
+                                    let floor = if k == nz - 1 {
+                                        self.x_floor
+                                    } else {
+                                        1.0
+                                    };
+                                    for s in 0..2 {
+                                        e = e.max(
+                                            (xs[k][s] - x1[k][s]).abs()
+                                                / xs[k][s].max(floor),
+                                        );
+                                    }
+                                }
+                                if let Ok(mut se) = self.split_error.lock() {
+                                    *se = e;
+                                }
+                                crate::diag::set(
+                                    "split",
+                                    format!("corrector change {e:.3e}"),
+                                );
+                                *n = 2;
+                            } else {
+                                *x1 = xs;
+                                *n = 1;
+                            }
+                        }
+                    }
+                }
                 if self.lte {
                     let dx: Vec<[f64; 2]> = (0..nz)
                         .map(|k| {
