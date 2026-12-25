@@ -105,6 +105,12 @@ pub struct StarConfig {
     pub wind_engine_remap: bool,
     /// Lab: record each step's energy budget ([`StarStructure::record_budget`]).
     pub record_budget: bool,
+    /// Lab probe: self-consistent convective-core boundary
+    /// ([`crate::boundary`]); not MESA's rule.
+    pub self_consistent_boundary: bool,
+    /// Lab probe: with the self-consistent boundary, also test the trial
+    /// cell's own top face (variant b; otherwise b').
+    pub boundary_check_top_face: bool,
     /// Splitting error target (mass fraction, relative above the burn
     /// floors), used with `corrector`.
     pub split_target: f64,
@@ -146,6 +152,8 @@ impl StarConfig {
             surface_half_cell: true,
             wind_engine_remap: true,
             record_budget: false,
+            self_consistent_boundary: false,
+            boundary_check_top_face: true,
             split_target: 1e-3,
             cool_wind_full_on_t: 8.0e3,
             max_dt_yr: 1e9,

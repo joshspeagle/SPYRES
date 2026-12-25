@@ -124,6 +124,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     // `STAR_BUDGET=1` (lab): energy budget per step in steps.tsv.
     cfg.record_budget = std::env::var("STAR_BUDGET").is_ok_and(|v| v == "1");
+    // `STAR_BOUNDARY=self-consistent|convective-side` (lab probe): core
+    // boundary rule b or b'.
+    let rule = std::env::var("STAR_BOUNDARY").unwrap_or_default();
+    cfg.self_consistent_boundary =
+        rule == "self-consistent" || rule == "convective-side";
+    cfg.boundary_check_top_face = rule != "convective-side";
     // `STAR_CORRECTOR=1` (lab): corrector pass with its splitting estimate.
     cfg.corrector = std::env::var("STAR_CORRECTOR").is_ok_and(|v| v == "1");
     let mut start = load_start(dir, 1)?;

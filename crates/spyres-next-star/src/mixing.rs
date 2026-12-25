@@ -87,6 +87,11 @@ pub struct ConvectiveMixing {
     last_burn: f64,
     /// Mixing-length parameter (dimensionless).
     pub conv: Convection,
+    /// Lab probe: the self-consistent core boundary
+    /// ([`crate::boundary`]), with the microphysics it re-evaluates.
+    pub self_consistent: Option<std::sync::Arc<crate::run::Micro>>,
+    /// Lab probe: also test the trial cell's own top face (variant b).
+    pub boundary_check_top_face: bool,
 }
 
 impl ConvectiveMixing {
@@ -97,6 +102,8 @@ impl ConvectiveMixing {
             composer: None,
             last_burn: 0.0,
             conv,
+            self_consistent: None,
+            boundary_check_top_face: true,
         }
     }
 
@@ -110,6 +117,8 @@ impl ConvectiveMixing {
             composer: Some(composer),
             last_burn: 0.0,
             conv,
+            self_consistent: None,
+            boundary_check_top_face: true,
         }
     }
 }
@@ -172,7 +181,20 @@ impl<P: MathPolicy> Transport<P> for ConvectiveMixing {
         work: &mut CostCounters,
     ) -> Result<(), EngineError> {
         let nz = state.n_zones();
-        let prof = face_profile::<P>(state, derived, self.conv);
+        let mut prof = face_profile::<P>(state, derived, self.conv);
+        if let Some(micro) = &self.self_consistent {
+            crate::boundary::extend_core::<P>(
+                state,
+                micro,
+                self.conv,
+                self.boundary_check_top_face,
+                &mut prof,
+            )
+            .map_err(|e| EngineError::Component {
+                component: "star-convective-mixing",
+                message: e.to_string(),
+            })?;
+        }
         work.record(WorkEvent::ProviderZones, 0);
         let mut a = vec![0.0; nz + 1];
         for k in 1..nz {

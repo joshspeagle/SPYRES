@@ -385,7 +385,11 @@ pub fn evolve<P: MathPolicy>(
         nuclides(&species_of_net(&cfg.net_name).map_err(StarError::Model)?);
     let mut history =
         vec![HistoryRow::of(&start, start.dt, &micro, cfg.conv, 0, 0)?];
-    let comps = cfg.components(micro.eos.clone(), Arc::clone(&micro.net));
+    let mut comps = cfg.components(micro.eos.clone(), Arc::clone(&micro.net));
+    if cfg.self_consistent_boundary {
+        comps.transport.self_consistent = Some(Arc::new(Micro::new(cfg)?));
+        comps.transport.boundary_check_top_face = cfg.boundary_check_top_face;
+    }
     let mut engine =
         Engine::new(comps, NoExtras, start, cfg.engine_settings(species)?)?;
     let mut steps = Vec::new();

@@ -26,6 +26,7 @@
 #![allow(clippy::manual_midpoint)]
 
 pub mod atm;
+pub mod boundary;
 pub mod burn;
 pub mod compose;
 pub mod consts;
