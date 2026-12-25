@@ -232,6 +232,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
     }
+    // `STAR_REMESH_REFRESH=full|exact|held` (lab, `#2222`): microphysics
+    // after a remesh evaluated afresh in every cell, or moved for the
+    // cells the remesh kept (exact data only, the default, or also data a
+    // cache kept).
+    match std::env::var("STAR_REMESH_REFRESH").as_deref() {
+        Err(_) => {}
+        Ok("full") => cfg.remesh_refresh = spyres_next_engine::RemeshRefresh::Full,
+        Ok("exact") => cfg.remesh_refresh = spyres_next_engine::RemeshRefresh::Exact,
+        Ok("held") => cfg.remesh_refresh = spyres_next_engine::RemeshRefresh::Held,
+        Ok(v) => return Err(format!("STAR_REMESH_REFRESH={v}: use full, exact or held").into()),
+    }
     // `STAR_FAULT_EPS=<f>` (lab): plant a fault, the structure stage's
     // nuclear heating times `f`.
     if let Some(f) = num("STAR_FAULT_EPS") {
@@ -657,6 +668,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         r.hook
     );
     let _ = writeln!(txt, "wall {:.2} s", res.wall_s);
+    let _ = writeln!(
+        txt,
+        "remesh refresh: {:?}; cells moved instead of evaluated: {}",
+        cfg.remesh_refresh, res.moved_cells
+    );
     let _ = writeln!(txt, "math policy {:?}", Exact::ARITHMETIC);
     let _ = writeln!(
         txt,

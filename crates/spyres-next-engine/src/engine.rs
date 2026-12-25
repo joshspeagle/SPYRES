@@ -121,7 +121,7 @@ use crate::recipe::{Component, Components, Recipe};
 use crate::split::{SplitOp, Splitting};
 use crate::state::{
     Derived, DoubleBuffer, Layout, LayoutBuilder, SpeciesMajor, State,
-    StructVar, VarClass,
+    StructVar, VarClass, ZoneVersions,
 };
 use crate::time::{
     Controller, EventLocator, Integrator, PastStep, Rails, StageCoefficients,
@@ -174,6 +174,24 @@ pub enum StepOutcome {
         /// The hook's reason.
         reason: String,
     },
+}
+
+/// What the engine does with the shared microphysics after a remesh
+/// (`#2222`, `#2225`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RemeshRefresh {
+    /// Evaluate every cell afresh.
+    Full,
+    /// Move the data of cells the mesh reports unchanged
+    /// ([`crate::mesh::Mesh::moved_cells`], checked bit for bit) when they
+    /// were evaluated at that state; evaluate the rest. The result is the
+    /// full refresh's, bit for bit.
+    #[default]
+    Exact,
+    /// As [`RemeshRefresh::Exact`], and also move cells whose data a cache
+    /// kept from a nearby state, with their records (inputs, composition,
+    /// bound), as the end-of-step refresh left them.
+    Held,
 }
 
 struct MicroScratch<P: MathPolicy, R: Recipe<P>> {
@@ -842,6 +860,9 @@ pub struct Engine<P: MathPolicy, R: Recipe<P>, E: Extras> {
     /// Composition sensitivity `S` of the cached microphysics (`#2225`);
     /// `0` keeps no zone across a composition change.
     comp_sensitivity: f64,
+    remesh_refresh: RemeshRefresh,
+    /// Cells whose microphysics a remesh moved instead of evaluating.
+    moved_cells: u64,
     work: CostCounters,
     wasted: CostCounters,
     retries: RetryCounts,
@@ -951,6 +972,8 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             species: settings.species,
             max_tries: settings.max_tries,
             comp_sensitivity: 0.0,
+            remesh_refresh: RemeshRefresh::default(),
+            moved_cells: 0,
             work: CostCounters::default(),
             wasted: CostCounters::default(),
             retries: RetryCounts::default(),
@@ -986,6 +1009,105 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             std::slice::from_ref(&(0..self.state.current().n_zones())),
             &mut self.work,
         )
+    }
+
+    /// The shared microphysics of the accepted state right after a remesh
+    /// (the old state is in the trial): each new cell that `map` names
+    /// takes the old cell's data when its `ln rho`, `ln T` and composition
+    /// are bit-identical and the data qualify under the engine's
+    /// [`RemeshRefresh`]; every other cell is evaluated afresh. The
+    /// providers are deterministic per zone, so a moved cell evaluated at
+    /// its state holds exactly what a fresh evaluation gives.
+    fn refresh_moved(&mut self, map: &[Option<usize>]) -> Result<(), MicroError> {
+        let (new, old) = (self.state.current(), self.state.trial());
+        let (nz, onz, ns) = (new.n_zones(), old.n_zones(), new.x.n_species());
+        let d = &self.derived;
+        if map.len() != nz || d.versions.0.len() != onz || old.x.n_species() != ns {
+            return self.refresh_current();
+        }
+        let held = self.remesh_refresh == RemeshRefresh::Held;
+        let same = |a: f64, b: f64| a.to_bits() == b.to_bits();
+        let exact = |k: usize| {
+            d.extrapolated.get(k).is_none_or(|v| *v == 0.0)
+                && d.kept_inputs.get(k).is_none_or(|v| v[0].is_nan())
+                && d.kept_x.get(k * ns).is_none_or(|v| v.is_nan())
+        };
+        let src: Vec<Option<usize>> = (0..nz)
+            .map(|i| {
+                map[i].filter(|&k| {
+                    k < onz
+                        && d.versions.0[k] != 0
+                        && same(old.ln_rho[k], new.ln_rho[i])
+                        && same(old.ln_t[k], new.ln_t[i])
+                        && (0..ns).all(|s| same(old.x.get(s, k), new.x.get(s, i)))
+                        && (held || exact(k))
+                })
+            })
+            .collect();
+        let gather = |v: &[f64], fill: f64| -> Vec<f64> {
+            if v.is_empty() {
+                return Vec::new();
+            }
+            src.iter().map(|k| k.map_or(fill, |k| v[k])).collect()
+        };
+        let mut kept_x = Vec::new();
+        if !d.kept_x.is_empty() {
+            kept_x = vec![f64::NAN; nz * ns];
+            for (i, k) in src.iter().enumerate() {
+                if let Some(k) = k {
+                    kept_x[i * ns..(i + 1) * ns]
+                        .copy_from_slice(&d.kept_x[k * ns..(k + 1) * ns]);
+                }
+            }
+        }
+        let moved = Derived {
+            eos: d.eos.gather(&src),
+            kap: d.kap.gather(&src),
+            neu: d.neu.gather(&src),
+            versions: ZoneVersions(
+                src.iter().map(|k| u32::from(k.is_some())).collect(),
+            ),
+            extrapolated: gather(&d.extrapolated, 0.0),
+            kept_inputs: if d.kept_inputs.is_empty() {
+                Vec::new()
+            } else {
+                src.iter()
+                    .map(|k| k.map_or([f64::NAN; 2], |k| d.kept_inputs[k]))
+                    .collect()
+            },
+            kept_x,
+            comp_bound: gather(&d.comp_bound, 0.0),
+        };
+        self.derived = moved;
+        self.moved_cells += src.iter().filter(|k| k.is_some()).count() as u64;
+        let c = &self.components;
+        let micro = Micro::<P, R> {
+            eos: &c.eos,
+            opacity: &c.opacity,
+            neutrino: &c.neutrino,
+            species: &self.species,
+        };
+        let mut stale: Vec<Range<usize>> = Vec::new();
+        for (k, s) in src.iter().enumerate() {
+            if s.is_some() {
+                continue;
+            }
+            match stale.last_mut() {
+                Some(r) if r.end == k => r.end = k + 1,
+                _ => stale.push(k..k + 1),
+            }
+        }
+        for r in stale {
+            micro.refresh_range(
+                &mut self.scratch,
+                self.state.current(),
+                &mut self.derived,
+                r,
+                false,
+                &mut self.work,
+            )?;
+        }
+        Ok(())
     }
 
     /// Refreshes the shared microphysics for the trial state unless they
@@ -1121,6 +1243,19 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
         }
         self.comp_sensitivity = s;
         Ok(())
+    }
+
+    /// Cells whose microphysics remeshes moved to their new index instead
+    /// of evaluating them ([`RemeshRefresh`]), over the run.
+    #[must_use]
+    pub const fn moved_cells(&self) -> u64 {
+        self.moved_cells
+    }
+
+    /// Sets what happens to the shared microphysics after a remesh
+    /// ([`RemeshRefresh`], default [`RemeshRefresh::Exact`]).
+    pub fn set_remesh_refresh(&mut self, r: RemeshRefresh) {
+        self.remesh_refresh = r;
     }
 
     /// Sets the external mass-change rate (a binary driver's transfer
@@ -1639,8 +1774,15 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
                 }
                 None => self.past.clear(),
             }
+            let moved = match self.remesh_refresh {
+                RemeshRefresh::Full => None,
+                _ => c.mesh.moved_cells(),
+            };
             self.state.accept();
-            self.refresh_current()?;
+            match moved {
+                Some(map) => self.refresh_moved(&map)?,
+                None => self.refresh_current()?,
+            }
             self.for_each_component(|c| c.on_remesh());
             self.remap_term = Some(term);
         }

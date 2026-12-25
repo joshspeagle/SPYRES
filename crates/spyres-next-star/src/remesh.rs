@@ -250,6 +250,31 @@ pub struct StarMesh {
     pub once: bool,
     /// With `mesa_merge_rules`, also MESA's convective-only floor.
     pub mesa_floor: bool,
+    /// Microphysics of the state the next plan sees, if a driver already
+    /// has them (the history row's, [`crate::rowmicro`], `#2225`). Taken
+    /// by the plan; a cell whose `ln rho`, `ln T` or composition differ in
+    /// any bit from the state's is evaluated as without them.
+    pub plan_inputs: Arc<Mutex<Option<PlanInputs>>>,
+    /// Cells of the plans' inputs taken from [`StarMesh::plan_inputs`],
+    /// and cells evaluated.
+    pub plan_cells: (u64, u64),
+}
+
+/// The plan's microphysics of a state, per cell (surface first).
+#[derive(Debug, Clone, Default)]
+pub struct PlanInputs {
+    /// The inputs they belong to: `ln rho`, `ln T` and composition.
+    pub ln_rho: Vec<f64>,
+    /// See [`PlanInputs::ln_rho`].
+    pub ln_t: Vec<f64>,
+    /// See [`PlanInputs::ln_rho`].
+    pub x: SpeciesMajor,
+    /// `ln P` (P in dyn cm^-2).
+    pub ln_p: Vec<f64>,
+    /// Specific internal energy (erg g^-1).
+    pub e: Vec<f64>,
+    /// Nuclear heating (erg g^-1 s^-1).
+    pub eps_nuc: Vec<f64>,
 }
 
 impl StarMesh {
@@ -283,6 +308,8 @@ impl StarMesh {
             mesa_merge_rules: false,
             once: false,
             mesa_floor: true,
+            plan_inputs: Arc::new(Mutex::new(None)),
+            plan_cells: (0, 0),
         }
     }
 
@@ -568,22 +595,8 @@ impl StarMesh {
         if !self.enabled {
             return Ok(None);
         }
-        let mut b = ThermoBatch::default();
-        fill_thermo_batch(state, &mut b);
-        let eos =
-            self.eos_batch(BatchKey::new(state.model_number, PLAN_CHUNK), &b)?;
-        let mut w = CostCounters::default();
-        spyres_next_micro::chunked::eval_chunked::<Exact, CompiledNetwork>(
-            &self.net,
-            BatchKey::new(state.model_number, PLAN_CHUNK),
-            &b,
-            &mut self.net_out,
-            &mut self.hints.0,
-            &mut w,
-            spyres_next_micro::chunked::DEFAULT_CHUNK,
-        )
-        .map_err(|e| err(format!("network: {e}")))?;
-        let t = self.targets(state, &eos.ln_p.val, &self.net_out.eps_nuc.val);
+        let (ln_p, e, eps) = self.plan_micro(state)?;
+        let t = self.targets(state, &ln_p, &eps);
         let ops = self.plan_ops(state, &t);
         if ops.iter().all(|o| matches!(o, CellOp::Keep(_))) {
             return Ok(None);
@@ -604,8 +617,78 @@ impl StarMesh {
         }
         self.ops = ops;
         self.old_dm.clone_from(&state.dm);
-        self.old_e.clone_from(&eos.e.val);
+        self.old_e = e;
         Ok(Some(MeshPlan { dm }))
+    }
+
+    /// `ln P`, `e` and `eps_nuc` of every cell of `state`: from
+    /// [`StarMesh::plan_inputs`] where they belong to the cell's inputs
+    /// bit for bit, evaluated elsewhere.
+    #[allow(clippy::type_complexity)]
+    fn plan_micro(
+        &mut self,
+        state: &State,
+    ) -> Result<(Vec<f64>, Vec<f64>, Vec<f64>), EngineError> {
+        let nz = state.n_zones();
+        let ns = state.x.n_species();
+        let given = self.plan_inputs.lock().ok().and_then(|mut g| g.take());
+        let same = |a: f64, b: f64| a.to_bits() == b.to_bits();
+        let (mut ln_p, mut e, mut eps, cells): (_, _, _, Vec<usize>) =
+            match given {
+                Some(g) if g.ln_rho.len() == nz && g.x.n_species() == ns => {
+                    let cells = (0..nz)
+                        .filter(|&k| {
+                            !(same(g.ln_rho[k], state.ln_rho[k])
+                                && same(g.ln_t[k], state.ln_t[k])
+                                && (0..ns).all(|s| {
+                                    same(g.x.get(s, k), state.x.get(s, k))
+                                }))
+                        })
+                        .collect();
+                    (g.ln_p, g.e, g.eps_nuc, cells)
+                }
+                _ => (vec![0.0; nz], vec![0.0; nz], vec![0.0; nz], (0..nz).collect()),
+            };
+        self.plan_cells.0 += (nz - cells.len()) as u64;
+        self.plan_cells.1 += cells.len() as u64;
+        if cells.is_empty() {
+            return Ok((ln_p, e, eps));
+        }
+        let mut b = ThermoBatch::default();
+        if cells.len() == nz {
+            fill_thermo_batch(state, &mut b);
+        } else {
+            b.ln_rho = cells.iter().map(|&k| state.ln_rho[k]).collect();
+            b.ln_t = cells.iter().map(|&k| state.ln_t[k]).collect();
+            b.x = SpeciesMajor::zeros(ns, cells.len());
+            for (j, &k) in cells.iter().enumerate() {
+                for s in 0..ns {
+                    b.x.set(s, j, state.x.get(s, k));
+                }
+                let (a, z) = abar_zbar(&state.x, k);
+                b.abar.push(a);
+                b.zbar.push(z);
+            }
+        }
+        let key = BatchKey::new(state.model_number, PLAN_CHUNK);
+        let eos = self.eos_batch(key, &b)?;
+        let mut w = CostCounters::default();
+        spyres_next_micro::chunked::eval_chunked::<Exact, CompiledNetwork>(
+            &self.net,
+            key,
+            &b,
+            &mut self.net_out,
+            &mut self.hints.0,
+            &mut w,
+            spyres_next_micro::chunked::DEFAULT_CHUNK,
+        )
+        .map_err(|e| err(format!("network: {e}")))?;
+        for (j, &k) in cells.iter().enumerate() {
+            ln_p[k] = eos.ln_p.val[j];
+            e[k] = eos.e.val[j];
+            eps[k] = self.net_out.eps_nuc.val[j];
+        }
+        Ok((ln_p, e, eps))
     }
 }
 
@@ -738,6 +821,20 @@ impl<P: MathPolicy> Mesh<P> for StarMesh {
         let mut out = vec![0.0; plan.dm.len() * layout.block_size()];
         layout.gather(&new, &mut out).ok()?;
         Some(out)
+    }
+
+    /// Kept cells are copied bit for bit and the energy solve sets only
+    /// split and merged cells, so each kept cell names its old index.
+    fn moved_cells(&self) -> Option<Vec<Option<usize>>> {
+        let mut map = Vec::new();
+        for op in &self.ops {
+            match *op {
+                CellOp::Keep(k) => map.push(Some(k)),
+                CellOp::Split(_, n) => map.extend(std::iter::repeat_n(None, n)),
+                CellOp::Merge(..) => map.push(None),
+            }
+        }
+        Some(map)
     }
 }
 

@@ -54,6 +54,6 @@ pub mod state;
 pub mod time;
 pub mod transport;
 
-pub use engine::{Engine, EngineSettings, Nuclide, StepOutcome};
+pub use engine::{Engine, EngineSettings, Nuclide, RemeshRefresh, StepOutcome};
 pub use error::EngineError;
 pub use recipe::{Component, Components, Recipe};

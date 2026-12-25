@@ -118,6 +118,16 @@ pub trait Mesh<P: MathPolicy>: Component + RowContributor<P> {
     ) -> Option<Vec<f64>> {
         None
     }
+
+    /// After [`Mesh::remap`]: for each cell of the new mesh, the old cell
+    /// whose `ln rho`, `ln T` and composition it holds bit for bit, if
+    /// any. The engine moves that cell's microphysics to its new index
+    /// instead of evaluating them again, after checking the bits
+    /// ([`crate::RemeshRefresh`]). `None`, the default, refreshes every
+    /// cell.
+    fn moved_cells(&self) -> Option<Vec<Option<usize>>> {
+        None
+    }
 }
 
 /// A mass-change rate with what the gained material carries.

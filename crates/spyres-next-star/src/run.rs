@@ -30,6 +30,7 @@ use crate::mixing::face_profile;
 use crate::mlt::Convection;
 use crate::physics::{abar_zbar, thermo_batch};
 use crate::recipe::{StarConfig, StarRecipe};
+use crate::remesh::PlanInputs;
 use crate::rowmicro::{row_micro, RowMicro, ShiftStats};
 use crate::species::{H1, HE4, NAMES};
 
@@ -628,6 +629,9 @@ pub struct RunOutput {
     pub final_state: State,
     /// Wall time of the evolution (s).
     pub wall_s: f64,
+    /// Cells whose microphysics remeshes moved instead of evaluating
+    /// ([`spyres_next_engine::RemeshRefresh`]).
+    pub moved_cells: u64,
 }
 
 /// The largest ratio among the budgeted sources, for the report: a source
@@ -769,16 +773,78 @@ fn measure(
     Ok(eval)
 }
 
+/// Hands `eval`, the row microphysics of `state`, to the next remesh
+/// plan ([`crate::remesh::StarMesh::plan_inputs`]).
+fn hand_to_plan(slot: &PlanSlot, state: &State, eval: &(Derived, NetOut)) {
+    let (d, net) = eval;
+    let inputs = PlanInputs {
+        ln_rho: state.ln_rho.clone(),
+        ln_t: state.ln_t.clone(),
+        x: state.x.clone(),
+        ln_p: d.eos.ln_p.val.clone(),
+        e: d.eos.e.val.clone(),
+        eps_nuc: net.eps_nuc.val.clone(),
+    };
+    if let Ok(mut g) = slot.lock() {
+        *g = Some(inputs);
+    }
+}
+
+/// Lab diagnostic: every source's ratio and the proposed growth
+/// `growth = next_dt / dt` (only when the diagnostics are on).
+fn record_ratios(
+    assessment: &spyres_next_engine::budget::Assessment,
+    growth: f64,
+) {
+    if crate::diag::enabled() {
+        let r: Vec<String> = spyres_next_engine::budget::ErrorSource::ALL
+            .iter()
+            .zip(assessment.ratios.iter())
+            .filter(|(_, v)| **v != 0.0)
+            .map(|(s, v)| format!("{s:?}={v:.3e}"))
+            .collect();
+        crate::diag::set("ratios", format!("{} next/dt={growth:.4}", r.join(" ")));
+    }
+}
+
+/// Why [`evolve`] stops after `row`, the `n`-th step, if it does.
+fn stop_reason(
+    row: &HistoryRow,
+    cfg: &StarConfig,
+    xc_stop: f64,
+    n: usize,
+    max_steps: u64,
+) -> Option<String> {
+    if row.center_h1 <= xc_stop {
+        return Some(format!(
+            "xa_central_lower_limit: center h1 {} <= {xc_stop}",
+            row.center_h1
+        ));
+    }
+    if row.log_l >= cfg.log_l_upper_limit {
+        return Some(format!(
+            "log_L_upper_limit: log L {} >= {}",
+            row.log_l, cfg.log_l_upper_limit
+        ));
+    }
+    (n as u64 >= max_steps).then(|| format!("max_steps {max_steps}"))
+}
+
 /// The engine of [`evolve`].
 type StarEngine = Engine<Exact, StarRecipe, NoExtras>;
 
-/// The star's engine from `start`, and the remesher's count of remeshes
-/// (a step that changed it began on another mesh, `#2222`).
+/// The handle through which [`evolve`] hands the row's microphysics to the
+/// next remesh plan.
+type PlanSlot = Arc<std::sync::Mutex<Option<PlanInputs>>>;
+
+/// The star's engine from `start`, the remesher's count of remeshes (a
+/// step that changed it began on another mesh, `#2222`) and, with
+/// remeshing, the plan's input slot.
 fn star_engine(
     cfg: &StarConfig,
     micro: &Micro,
     start: State,
-) -> Result<(StarEngine, Arc<AtomicU64>), StarError> {
+) -> Result<(StarEngine, Arc<AtomicU64>, Option<PlanSlot>), StarError> {
     let species =
         nuclides(&species_of_net(&cfg.net_name).map_err(StarError::Model)?);
     let comps = cfg.components(
@@ -787,10 +853,12 @@ fn star_engine(
         Arc::clone(&micro.net),
     );
     let generation = Arc::clone(&comps.mesh.generation);
+    let plan_inputs = cfg.remesh.then(|| Arc::clone(&comps.mesh.plan_inputs));
     let mut engine =
         Engine::new(comps, NoExtras, start, cfg.engine_settings(species)?)?;
     engine.set_composition_sensitivity(cfg.composition_sensitivity()?)?;
-    Ok((engine, generation))
+    engine.set_remesh_refresh(cfg.remesh_refresh);
+    Ok((engine, generation, plan_inputs))
 }
 
 /// When the engine cannot be built or the outputs fail.
@@ -803,7 +871,11 @@ pub fn evolve<P: MathPolicy>(
 ) -> Result<RunOutput, StarError> {
     let micro = Micro::new(cfg)?;
     let (mut history, mut kept) = start_rows(&micro, &start, cfg)?;
-    let (mut engine, mesh_generation) = star_engine(cfg, &micro, start)?;
+    let (mut engine, mesh_generation, plan_slot) =
+        star_engine(cfg, &micro, start)?;
+    if let (Some(slot), Some((s, e))) = (&plan_slot, &kept) {
+        hand_to_plan(slot, s, e);
+    }
     let mut steps = Vec::new();
     let t_run = Instant::now();
     let stop;
@@ -827,21 +899,7 @@ pub fn evolve<P: MathPolicy>(
                 next_dt,
                 assessment,
             }) => {
-                // Lab diagnostic: every source's ratio and the proposed
-                // growth (only when the diagnostics are on).
-                if crate::diag::enabled() {
-                    let r: Vec<String> =
-                        spyres_next_engine::budget::ErrorSource::ALL
-                            .iter()
-                            .zip(assessment.ratios.iter())
-                            .filter(|(_, v)| **v != 0.0)
-                            .map(|(s, v)| format!("{s:?}={v:.3e}"))
-                            .collect();
-                    crate::diag::set(
-                        "ratios",
-                        format!("{} next/dt={:.4}", r.join(" "), next_dt / dt),
-                    );
-                }
+                record_ratios(&assessment, next_dt / dt);
                 (dt, assessment)
             }
             Ok(StepOutcome::Terminated { reason }) => {
@@ -875,6 +933,9 @@ pub fn evolve<P: MathPolicy>(
             steps.len() as u64,
             &mut rec,
         )?;
+        if let Some(slot) = &plan_slot {
+            hand_to_plan(slot, engine.state(), &cur_eval);
+        }
         let row = HistoryRow::of_evaluated(
             engine.state(),
             dt,
@@ -889,22 +950,9 @@ pub fn evolve<P: MathPolicy>(
         on_step(&row, &rec, engine.state());
         history.push(row);
         steps.push(rec);
-        if row.center_h1 <= xc_stop {
-            stop = format!(
-                "xa_central_lower_limit: center h1 {} <= {xc_stop}",
-                row.center_h1
-            );
-            break;
-        }
-        if row.log_l >= cfg.log_l_upper_limit {
-            stop = format!(
-                "log_L_upper_limit: log L {} >= {}",
-                row.log_l, cfg.log_l_upper_limit
-            );
-            break;
-        }
-        if steps.len() as u64 >= max_steps {
-            stop = format!("max_steps {max_steps}");
+        if let Some(why) = stop_reason(&row, cfg, xc_stop, steps.len(), max_steps)
+        {
+            stop = why;
             break;
         }
     }
@@ -917,5 +965,6 @@ pub fn evolve<P: MathPolicy>(
         stop,
         final_state: engine.state().clone(),
         wall_s: t_run.elapsed().as_secs_f64(),
+        moved_cells: engine.moved_cells(),
     })
 }

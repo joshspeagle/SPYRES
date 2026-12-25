@@ -262,6 +262,18 @@ impl Field {
             .max(max_rel(&self.d_ln_t, &o.d_ln_t))
     }
 
+    /// Zone `i` of the result is zone `from[i]` of `self`, `0` where
+    /// `from[i]` is `None`.
+    #[must_use]
+    pub fn gather(&self, from: &[Option<usize>]) -> Self {
+        let g = |v: &[f64]| from.iter().map(|k| k.map_or(0.0, |k| v[k])).collect();
+        Self {
+            val: g(&self.val),
+            d_ln_rho: g(&self.d_ln_rho),
+            d_ln_t: g(&self.d_ln_t),
+        }
+    }
+
     fn copy_into(&self, dst: &mut Self, first: usize) {
         copy_blocks(&self.val, &mut dst.val, 1, first);
         copy_blocks(&self.d_ln_rho, &mut dst.d_ln_rho, 1, first);
@@ -275,6 +287,17 @@ macro_rules! fields_output {
         #[derive(Debug, Clone, PartialEq, Default)]
         pub struct $name {
             $($(#[$fdoc])* pub $field: Field,)+
+        }
+
+        impl $name {
+            /// Zone `i` of the result is zone `from[i]` of `self`, with
+            /// zeros where `from[i]` is `None` (data to be evaluated).
+            #[must_use]
+            pub fn gather(&self, from: &[Option<usize>]) -> Self {
+                Self {
+                    $($field: self.$field.gather(from),)+
+                }
+            }
         }
 
         impl BatchOutput for $name {

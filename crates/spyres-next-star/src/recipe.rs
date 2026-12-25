@@ -213,6 +213,10 @@ pub struct StarConfig {
     /// and its partials (`1`, none, by default), so tests can show that the
     /// checks catch a stage that disagrees with the others.
     pub structure_eps_nuc_factor: f64,
+    /// What the engine does with the shared microphysics after a remesh
+    /// ([`spyres_next_engine::RemeshRefresh`], default moving the cells the
+    /// remesh kept when they were evaluated at their state).
+    pub remesh_refresh: spyres_next_engine::RemeshRefresh,
     /// Which opacity the run evaluates ([`KapSource`], default the fast
     /// provider; the frozen one only when chosen, `#2225`).
     pub opacity: KapSource,
@@ -322,6 +326,7 @@ impl StarConfig {
             energy_check: true,
             row_micro: crate::rowmicro::RowMicro::default(),
             structure_eps_nuc_factor: 1.0,
+            remesh_refresh: spyres_next_engine::RemeshRefresh::Exact,
             opacity: KapSource::Fast,
             mesa_limits: false,
             mesa_controls: crate::mesa_limits::MesaLimitControls::default(),
