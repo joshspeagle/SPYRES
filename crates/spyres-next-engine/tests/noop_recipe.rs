@@ -1980,8 +1980,8 @@ impl<P: MathPolicy> Mesh<P> for CarryingMesh {
         _: &MeshPlan,
         _: &Layout,
         from: &[f64],
-    ) -> Option<Vec<f64>> {
-        Some(from.to_vec())
+    ) -> Result<Option<Vec<f64>>, EngineError> {
+        Ok(Some(from.to_vec()))
     }
 }
 
@@ -2885,11 +2885,11 @@ impl<P: MathPolicy> Mesh<P> for GrowMesh {
         _: &MeshPlan,
         layout: &Layout,
         from: &[f64],
-    ) -> Option<Vec<f64>> {
+    ) -> Result<Option<Vec<f64>>, EngineError> {
         let nb = layout.block_size();
         let mut out = from[..nb].to_vec();
         out.extend_from_slice(from);
-        Some(out)
+        Ok(Some(out))
     }
 }
 

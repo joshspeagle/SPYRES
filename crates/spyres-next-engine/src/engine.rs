@@ -1793,6 +1793,8 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
                 .past
                 .iter()
                 .map(|p| c.mesh.remap_vector(&plan, &self.layout, &p.x))
+                .collect::<Result<Vec<_>, _>>()?
+                .into_iter()
                 .collect();
             match carried {
                 Some(xs) => {

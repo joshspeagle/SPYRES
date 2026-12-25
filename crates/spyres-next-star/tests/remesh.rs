@@ -127,6 +127,7 @@ fn split_then_merge_conserves_mass_species_and_internal_energy() {
     };
     let carried =
         <StarMesh as Mesh<Exact>>::remap_vector(&mesh, &plan, &layout, &x)
+            .expect("consistent")
             .expect("carried vector");
     let mut y = vec![0.0; fine.n_zones() * layout.block_size()];
     layout.gather(&fine, &mut y).expect("gather");
@@ -302,29 +303,45 @@ fn flags_inside(s: &State, m_b: f64) -> Vec<bool> {
 }
 
 /// Remeshes `s` up to eight times with the flags of a mixed region
-/// reaching `m_b`, returning the final state.
-fn refine_at_boundary(mesh: &mut StarMesh, s: &State, m_b: f64) -> State {
+/// reaching `m_b`, checking conservation through every remesh; returns
+/// the final state.
+fn refine_at_boundary(
+    mesh: &mut StarMesh,
+    eos: &OracleEos,
+    s: &State,
+    m_b: f64,
+) -> State {
     let faces = Arc::new(std::sync::Mutex::new(Vec::new()));
     mesh.mixed_faces = Some(Arc::clone(&faces));
+    let protect = mesh.controls.protect_outer;
     let mut cur = s.clone();
     for _ in 0..8 {
         *faces.lock().expect("flags") = flags_inside(&cur, m_b);
         match remesh(mesh, &cur, 1.0) {
-            Some(next) => cur = next,
+            Some(next) => {
+                check_conserved(eos, &cur, &next, protect);
+                cur = next;
+            }
             None => break,
         }
     }
     cur
 }
 
+/// The boundary cap (`#2222`): every cell that overlaps the zone of
+/// `boundary_width` caps around a mixing boundary ends at most
+/// `split_above` times the cap (the remesher splits a cell only above
+/// that multiple of its target, so the cap bounds cells to within that
+/// hysteresis), mass, species and internal energy are conserved through
+/// the splits, and with the cap off the same flags change nothing.
 #[test]
-fn cells_within_the_boundary_zone_are_refined_to_the_boundary_cell_size() {
+fn a_boundary_cap_refines_cells_near_a_mixing_boundary_and_conserves() {
     let cfg = StarConfig::new("basic.net", 0.02, 1.89);
     let micro = Micro::new(&cfg).expect("microphysics");
     let toy = ToyConfig::baseline(1.5).with_resolution(2.0, 1.0);
     let start = zams_model::<Exact>(&toy).expect("toy model").state;
-    let total: f64 = start.dm.iter().sum();
-    let m_b = 0.15 * total;
+    let check_eos = OracleEos::new(micro.eos.chem_id().to_vec());
+    let m_b = 0.15 * start.dm.iter().sum::<f64>();
     let largest_in_zone = |s: &State, cap: f64, width: f64| -> f64 {
         let mf = spyres_next_star::physics::face_masses(&s.dm);
         let (a, b) = (m_b - width * cap, m_b + width * cap);
@@ -346,17 +363,29 @@ fn cells_within_the_boundary_zone_are_refined_to_the_boundary_cell_size() {
     mesh.controls.boundary_dq = dq;
     let (split, width) =
         (mesh.controls.split_above, mesh.controls.boundary_width);
-    let refined = refine_at_boundary(&mut mesh, &start, m_b);
+    let refined = refine_at_boundary(&mut mesh, &check_eos, &start, m_b);
     let cap = dq * refined.dm.iter().sum::<f64>();
+    let largest = largest_in_zone(&refined, cap, width);
     assert!(
-        largest_in_zone(&refined, cap, width) <= split * cap,
-        "largest cell in the zone {:e} g, cap {cap:e} g",
-        largest_in_zone(&refined, cap, width)
+        largest <= split * cap,
+        "largest cell in the zone {largest:e} g, cap {cap:e} g"
     );
-    // Without the cap the same zone keeps a cell above that size.
+    assert!(refined.n_zones() > start.n_zones());
+
+    // Off: the same flags leave the plain mesh's plan, which keeps a
+    // cell above that size in the zone.
+    let mut off = new_mesh();
+    let with_flags = refine_at_boundary(&mut off, &check_eos, &start, m_b);
     let mut plain = new_mesh();
-    let unrefined = refine_at_boundary(&mut plain, &start, m_b);
-    assert!(largest_in_zone(&unrefined, cap, width) > split * cap);
+    let mut s = start.clone();
+    for _ in 0..8 {
+        match remesh(&mut plain, &s, 1.0) {
+            Some(next) => s = next,
+            None => break,
+        }
+    }
+    assert_eq!(with_flags.dm, s.dm, "cap off: flags change the mesh");
+    assert!(largest_in_zone(&with_flags, cap, width) > split * cap);
 }
 
 #[test]
@@ -400,6 +429,7 @@ fn a_carried_vector_agrees_with_the_remapped_state_in_cells_the_energy_solve_mov
     };
     let carried =
         <StarMesh as Mesh<Exact>>::remap_vector(&mesh, &plan, &layout, &x)
+            .expect("consistent")
             .expect("carried vector");
     let mut y = vec![0.0; coarse.n_zones() * layout.block_size()];
     layout.gather(&coarse, &mut y).expect("gather");
@@ -415,4 +445,48 @@ fn a_carried_vector_agrees_with_the_remapped_state_in_cells_the_energy_solve_mov
             );
         }
     }
+}
+
+#[test]
+fn a_carried_vector_with_a_plan_from_another_remesh_is_an_error() {
+    let cfg = StarConfig::new("basic.net", 0.02, 1.89);
+    let micro = Micro::new(&cfg).expect("microphysics");
+    let toy = ToyConfig::baseline(1.5).with_resolution(2.0, 1.0);
+    let start = zams_model::<Exact>(&toy).expect("toy model").state;
+    let mut mesh = StarMesh::new(
+        WindMesh::new(true),
+        &micro.eos,
+        Arc::clone(&micro.net),
+        true,
+    );
+    let mut b = LayoutBuilder::default();
+    for v in [
+        StructVar::LnRho,
+        StructVar::LnT,
+        StructVar::LnR,
+        StructVar::Lum,
+    ] {
+        b.push(VarClass::Structure(v)).expect("class");
+    }
+    let layout = b.build(|n| n);
+    let mut x = vec![0.0; start.n_zones() * layout.block_size()];
+    layout.gather(&start, &mut x).expect("gather");
+    // Before any remap there is nothing to carry.
+    let none = spyres_next_engine::mesh::MeshPlan {
+        dm: start.dm.clone(),
+    };
+    assert!(
+        <StarMesh as Mesh<Exact>>::remap_vector(&mesh, &none, &layout, &x)
+            .expect("no remap yet")
+            .is_none()
+    );
+    let coarse = remesh(&mut mesh, &start, 5.0).expect("a coarse mesh merges");
+    // A plan with another cell count than the last remap's.
+    let mut dm = coarse.dm.clone();
+    dm.push(dm[dm.len() - 1]);
+    let other = spyres_next_engine::mesh::MeshPlan { dm };
+    let err =
+        <StarMesh as Mesh<Exact>>::remap_vector(&mesh, &other, &layout, &x)
+            .expect_err("a plan from another remesh");
+    assert!(err.to_string().contains("last remap made"), "{err}");
 }

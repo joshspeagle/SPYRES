@@ -370,11 +370,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     cfg.keep_first_pass_d = on("STAR_KEEP_D");
     // `STAR_EDGE_DQ=<dq>` (lab, `#2222`): refine mixing boundaries to cells
     // of this fraction of the star's mass (`MeshControls::boundary_dq`).
-    if let Some(v) = std::env::var("STAR_EDGE_DQ")
-        .ok()
-        .and_then(|v| v.parse::<f64>().ok())
-    {
-        cfg.mesh_boundary_dq = v;
+    if let Ok(v) = std::env::var("STAR_EDGE_DQ") {
+        cfg.mesh_boundary_dq = v
+            .parse::<f64>()
+            .ok()
+            .filter(|d| d.is_finite() && *d >= 0.0)
+            .ok_or_else(|| {
+                format!(
+                    "STAR_EDGE_DQ={v}: not a number >= 0 (0 turns the cap off)"
+                )
+            })?;
     }
     // `STAR_LOG_L_UPPER=<v>`: MESA's `log_L_upper_limit`.
     if let Some(v) = std::env::var("STAR_LOG_L_UPPER")

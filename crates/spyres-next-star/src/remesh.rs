@@ -80,10 +80,12 @@ pub struct MeshControls {
     pub max_dq: f64,
     /// Largest ratio of neighbouring targets (`mesh_max_allowed_ratio`).
     pub max_ratio: f64,
-    /// Lab (`#2222`), not in MESA: largest cell mass, as a fraction of
-    /// the star, within `boundary_width` such cells of a mixing boundary
-    /// (a face where the last step's mixed flag changes); 0, the default,
-    /// turns it off. Beyond that zone the targets grade up by `max_ratio`.
+    /// Lab (`#2222`), not in MESA: target cell mass, as a fraction of the
+    /// star, within `boundary_width` such cells of a mixing boundary (a
+    /// face where the last step's mixed flag changes); 0, the default,
+    /// turns it off. Cells there settle at up to `split_above` times this
+    /// target, since a cell splits only above that multiple. Beyond that
+    /// zone the targets grade up by `max_ratio`.
     /// MESA resolves the same edges through its own mesh functions; ours
     /// left the cells just outside a core edge 3 to 7 times larger than
     /// MESA's, so a layer that joined the core brought a whole coarse cell
@@ -868,29 +870,50 @@ impl<P: MathPolicy> Mesh<P> for StarMesh {
 
     /// The carried vector (a past Newton solution) on the new mesh by the
     /// same reconstruction as the state, with the last remap's energy-solve
-    /// change of `ln T` added in the solved cells.
+    /// change of `ln T` added in the solved cells. The engine starts each
+    /// Newton solve from the integrator's prediction out of these vectors,
+    /// also after a remesh when it does not trust that prediction for the
+    /// error estimate, so the shift changes trajectories (1.3M, mesh 1.0:
+    /// fewer Newton iterations, measures in the seventh digit; `#2222`).
+    /// `Ok(None)` before any remap.
+    ///
+    /// # Errors
+    /// A vector that does not fit the layout, or a plan whose cell count
+    /// is not the last remap's (the plan and the shift would belong to
+    /// different remeshes).
     fn remap_vector(
         &self,
         plan: &MeshPlan,
         layout: &Layout,
         from: &[f64],
-    ) -> Option<Vec<f64>> {
-        let mut old = self.old_state.clone()?;
-        layout.scatter(from, &mut old).ok()?;
-        let (mut new, _) = self.reconstruct(&old, plan.dm.len()).ok()?;
+    ) -> Result<Option<Vec<f64>>, EngineError> {
+        let Some(mut old) = self.old_state.clone() else {
+            return Ok(None);
+        };
+        let fail = |message: String| EngineError::Component {
+            component: "star-mesh",
+            message,
+        };
+        if self.last_ln_t_shift.len() != plan.dm.len() {
+            return Err(fail(format!(
+                "carried vector: plan of {} cells, last remap made {}",
+                plan.dm.len(),
+                self.last_ln_t_shift.len()
+            )));
+        }
+        layout.scatter(from, &mut old)?;
+        let (mut new, _) = self.reconstruct(&old, plan.dm.len())?;
         // The remapped state's cells in solved groups had their `ln T`
         // moved by the energy solve; move the carried vector's by the same
         // amount, so that past and present agree in those cells to first
         // order (an energy solve per carried vector would be exact, at an
         // EOS batch each).
-        if self.last_ln_t_shift.len() == new.n_zones() {
-            for (t, d) in new.ln_t.iter_mut().zip(&self.last_ln_t_shift) {
-                *t += d;
-            }
+        for (t, d) in new.ln_t.iter_mut().zip(&self.last_ln_t_shift) {
+            *t += d;
         }
         let mut out = vec![0.0; plan.dm.len() * layout.block_size()];
-        layout.gather(&new, &mut out).ok()?;
-        Some(out)
+        layout.gather(&new, &mut out)?;
+        Ok(Some(out))
     }
 
     /// Kept cells are copied bit for bit and the energy solve sets only

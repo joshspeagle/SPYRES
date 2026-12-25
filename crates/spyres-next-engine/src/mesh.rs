@@ -108,15 +108,20 @@ pub trait Mesh<P: MathPolicy>: Component + RowContributor<P> {
 
     /// Carries an unknown vector of the old mesh (`from`, in the layout's
     /// order) onto `plan`, for the predictor's history
-    /// ([`crate::time::Integrator::predict`]). `None`, the default, drops
-    /// the history.
+    /// ([`crate::time::Integrator::predict`]). `Ok(None)`, the default,
+    /// drops the history; an error means the vector, the plan and the
+    /// mesh's last remap do not belong together, and stops the run.
+    ///
+    /// # Errors
+    /// An inconsistency between `from`, `layout`, `plan` and the last
+    /// [`Mesh::remap`].
     fn remap_vector(
         &self,
         _plan: &MeshPlan,
         _layout: &Layout,
         _from: &[f64],
-    ) -> Option<Vec<f64>> {
-        None
+    ) -> Result<Option<Vec<f64>>, EngineError> {
+        Ok(None)
     }
 
     /// After [`Mesh::remap`]: for each cell of the new mesh, the old cell
