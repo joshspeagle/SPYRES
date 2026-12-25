@@ -62,6 +62,9 @@ _DEFAULT_SDK = "x86_64-linux-26.6.1"
 _DEFAULT_COMPILER = "gfortran 15.2.0"
 _DEFAULT_MATH_BACKEND = "CRMATH"
 _DEFAULT_OMP_THREADS = "4"
+_RECONSTRUCTED_RUN_ENV_HEADER = (
+    "# reconstructed by build_mesa_full_chain.py; not recorded at run time"
+)
 
 
 def parse_testhub(text: str) -> list[dict[str, Any]]:
@@ -109,8 +112,14 @@ def _synthesize_run_env(
     mesasdk_version: str,
     omp_threads: str,
 ) -> bytes:
-    """Return clean host-path-free ``run.env`` text bytes."""
+    """Return clean host-path-free reconstructed ``run.env`` text bytes."""
     lines = [
+        _RECONSTRUCTED_RUN_ENV_HEADER,
+        "# source: history.data header (version_number) -> MESA_RELEASE",
+        "# source: history.data header (MESA_SDK_version) -> MESASDK_VERSION",
+        "# source: history.data header (compiler, build) -> COMPILER",
+        "# source: history.data header (math_backend) -> MATH_BACKEND",
+        "# source: CLI --omp-threads (run configuration) -> OMP_NUM_THREADS",
         "MESA_RELEASE=26.4.1",
         f"MESASDK_VERSION={mesasdk_version}",
         f"OMP_NUM_THREADS={omp_threads}",
@@ -380,10 +389,16 @@ def build_bundle(
     if regenerated is not None and regenerated not in by_name:
         raise ValueError(f"{regenerated} is not among the run's models")
 
+    aux_resolved = logs_dir.resolve() if logs_dir is not None else resolved_run
+    run_env_reconstructed = (
+        _resolve_aux_file(resolved_run, aux_resolved, ("run.env",)) is None
+        if multi_stage
+        else False
+    )
     env = dict(
         line.split("=", 1)
         for line in by_name["run.env"].decode("utf-8").splitlines()
-        if "=" in line
+        if "=" in line and not line.lstrip().startswith("#")
     )
     testhub_parts = parse_testhub(by_name["testhub.yml"].decode("utf-8"))
     if multi_stage:
@@ -423,6 +438,7 @@ def build_bundle(
             "compiler": env.get("COMPILER", _DEFAULT_COMPILER),
             "math_backend": env.get("MATH_BACKEND", _DEFAULT_MATH_BACKEND),
             "omp_num_threads": env.get("OMP_NUM_THREADS", omp_threads),
+            "run_env_reconstructed": run_env_reconstructed,
             "run_configuration": (
                 "upstream case directory unmodified, built with make -C make, "
                 "run with unmodified ./rn (non-invasive stage_logs capture "
@@ -459,6 +475,7 @@ def build_bundle(
             "mesasdk_version": env.get("MESASDK_VERSION", ""),
             "compiler": _DEFAULT_COMPILER,
             "omp_num_threads": env.get("OMP_NUM_THREADS", ""),
+            "run_env_reconstructed": False,
             "run_configuration": (
                 "upstream case directory unmodified, built with make -C make, "
                 "run with upstream ./rn; MESA_SKIP_OPTIONAL, "

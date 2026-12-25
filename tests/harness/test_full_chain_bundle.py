@@ -175,6 +175,13 @@ def test_build_mesa_full_chain_multi_stage_scrubs_and_is_deterministic(
     )
 
     prov = json.loads(members[f"{root}/PROVENANCE.json"].decode("utf-8"))
+    assert prov["run_env_reconstructed"] is True
+    run_env_lines = members[f"{root}/run.env"].decode("utf-8").splitlines()
+    assert run_env_lines[0] == (
+        "# reconstructed by build_mesa_full_chain.py; not recorded at run time"
+    )
+    assert "history.data header" in members[f"{root}/run.env"].decode("utf-8")
+    assert "OMP_NUM_THREADS" in members[f"{root}/run.env"].decode("utf-8")
     assert "part6_difference_note" in prov
     assert prov["mesa_release"] == "26.4.1"
     assert len(prov["parts"]) == 2
@@ -192,6 +199,22 @@ def test_build_mesa_full_chain_multi_stage_scrubs_and_is_deterministic(
         assert b"/tmp/" not in payload
         assert b"/mnt/" not in payload
     assert man1.is_file()
+
+    # When run.env exists in run_dir, preserve it and flag reconstructed=False.
+    recorded_env = "MESASDK_VERSION=x86_64-linux-26.6.1\nOMP_NUM_THREADS=2\n"
+    (run_dir / "run.env").write_text(recorded_env, encoding="utf-8")
+    out_rec = tmp_path / "mesa-toy-full-chain-v1.tar.zst"
+    res_rec = builder.build_bundle(
+        run_dir=run_dir,
+        logs_dir=logs_root,
+        case="toy_case",
+        multi_stage=True,
+        out=out_rec,
+    )
+    assert res_rec["provenance"]["run_env_reconstructed"] is False
+    assert res_rec["provenance"]["omp_num_threads"] == "2"
+    rec_members = _extract_tar_zst(out_rec)
+    assert rec_members[f"{root}/run.env"].decode("utf-8") == recorded_env
 
 
 def test_case_manifest_declares_12m_full_chain_bundle() -> None:
