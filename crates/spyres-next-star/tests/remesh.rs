@@ -248,14 +248,10 @@ fn split_cells_at_a_composition_step_keep_a_density_of_their_own_composition() {
         "the parent's state is the default"
     );
     let new = remesh(&mut mesh, &stepped, 1.0).expect("the step splits");
-    let split: usize = [k0 - 1, k0]
-        .iter()
-        .map(|&k| children(&stepped, &new, k).len())
-        .sum();
-    assert!(
-        split >= 2,
-        "both cells at the step split ({split} children)"
-    );
+    for k in [k0 - 1, k0] {
+        let n = children(&stepped, &new, k).len();
+        assert!(n >= 2, "cell {k} at the step splits ({n} children)");
+    }
     let bad = blended_children(&stepped, &new, k0);
     assert!(bad.is_empty(), "children with a blended density: {bad:?}");
 

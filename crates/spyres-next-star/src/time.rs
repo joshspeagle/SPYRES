@@ -477,6 +477,13 @@ impl RemainingError {
 impl Termination for RemainingError {
     fn check(&mut self, rec: &IterationRecord, tol: f64) -> Verdict {
         let c = rec.correction_norm;
+        // Lab diagnostic (`#2222`): the first correction of each solve.
+        if rec.iteration == 1 && std::env::var("STAR_NEWTON_DEBUG").is_ok() {
+            eprintln!(
+                "newton-first: correction {c:.3e} max {:.3e} zone {} tol {tol:.3e}",
+                rec.max_correction, rec.max_zone
+            );
+        }
         if !c.is_finite() {
             return Verdict::Diverged;
         }

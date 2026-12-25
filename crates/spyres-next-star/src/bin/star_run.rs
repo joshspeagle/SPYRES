@@ -198,7 +198,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // neighbouring centres (the parent's state is the default).
     cfg.mesh_split_parent =
         std::env::var("STAR_SPLIT_PARENT").map_or(true, |v| v != "0");
-    cfg.mesh_split_linear_x = flag("STAR_SPLIT_LINX");
     let ops = std::env::var("STAR_MESH_OPS").unwrap_or_default();
     cfg.mesh_ops = (ops != "merge", ops != "split");
     let face_log: Option<spyres_next_star::mixing::FaceLog> =

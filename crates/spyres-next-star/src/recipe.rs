@@ -142,8 +142,6 @@ pub struct StarConfig {
     /// lab choice that differs from MESA, see
     /// [`crate::remesh::MeshControls::split_parent_state`]).
     pub mesh_split_parent: bool,
-    /// Lab probe: split cells take MESA's limited linear composition.
-    pub mesh_split_linear_x: bool,
     /// Lab probe: transport and structure passes per try with `corrector`
     /// (2 = one corrector pass).
     pub passes: usize,
@@ -237,7 +235,6 @@ impl StarConfig {
             mesh_mesa_merge_only: false,
             mesh_ops: (true, true),
             mesh_split_parent: true,
-            mesh_split_linear_x: false,
             passes: 2,
             keep_first_pass_d: false,
             face_log: None,
@@ -336,7 +333,6 @@ impl StarConfig {
         mesh.once = self.remesh_once;
         (mesh.controls.allow_split, mesh.controls.allow_merge) = self.mesh_ops;
         mesh.controls.split_parent_state = self.mesh_split_parent;
-        mesh.controls.split_linear_x = self.mesh_split_linear_x;
         mesh.mesa_floor = !self.mesh_mesa_merge_only;
         let mut composer = Composer::new(Arc::clone(&net), self.x_floor);
         composer.lte = self.burn_lte;

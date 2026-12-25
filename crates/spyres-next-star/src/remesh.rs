@@ -104,10 +104,6 @@ pub struct MeshControls {
     /// pinned a growing convective core's edge in a 1.5 Msun main-sequence
     /// run.
     pub split_parent_state: bool,
-    /// Lab probe (`#2222`): split cells take MESA's limited linear
-    /// composition profile within the parent (`mesh_adjust.f90:255-283`,
-    /// `get1_lpp`), conserving each species, instead of copies.
-    pub split_linear_x: bool,
     /// Merge two cells that are both below this multiple of their targets.
     pub merge_below: f64,
     /// Largest difference of any mass fraction between cells that merge.
@@ -156,7 +152,6 @@ impl Default for MeshControls {
             allow_split: true,
             allow_merge: true,
             split_parent_state: true,
-            split_linear_x: false,
             merge_below: 0.5,
             max_dx_merge: 0.01,
             protect_outer: 20,
@@ -607,13 +602,22 @@ impl<P: MathPolicy> Mesh<P> for StarMesh {
         let (eg0, eg1) = (grav_energy(from), grav_energy(&out));
         let value = ((eg1 - eg0) / eg0).abs();
         if std::env::var("STAR_REMESH_DEBUG").is_ok() {
+            let mut fresh = vec![false; out.n_zones()];
+            for &(f, n, _) in &groups {
+                fresh[f..f + n].iter_mut().for_each(|v| *v = true);
+            }
+            let (new_max, _) = self.hydro_residual(&out, &fresh)?;
+            let (_, old_med) =
+                self.hydro_residual(from, &vec![false; from.n_zones()])?;
             eprintln!(
-                "remesh: model {} {} -> {} cells dE_grav {:.3e} erg = {:.3e} L dt",
+                "remesh: model {} {} -> {} cells dE_grav {:.3e} erg = {:.3e} L dt hydro new-cell max {:.3e} old median {:.3e}",
                 from.model_number,
                 from.n_zones(),
                 out.n_zones(),
                 eg1 - eg0,
-                (eg1 - eg0) / (from.lum[0] * from.dt)
+                (eg1 - eg0) / (from.lum[0] * from.dt),
+                new_max,
+                old_med
             );
         }
         *to = out;
@@ -751,14 +755,6 @@ impl StarMesh {
                     };
                     #[allow(clippy::cast_precision_loss)]
                     let sub = from.dm[k] / n as f64;
-                    let (c0, c1) = if self.controls.split_linear_x {
-                        lpp_linear(from, k)
-                    } else {
-                        (
-                            (0..ns).map(|s| from.x.get(s, k)).collect(),
-                            vec![0.0; ns],
-                        )
-                    };
                     for j in 0..n {
                         #[allow(clippy::cast_precision_loss)]
                         let f = j as f64 / n as f64;
@@ -780,12 +776,7 @@ impl StarMesh {
                             out.ln_t.push(centre(&from.ln_t, m));
                         }
                         for s in 0..ns {
-                            let x = if self.controls.split_linear_x {
-                                c0[s] + c1[s] * (m - mc[k])
-                            } else {
-                                from.x.get(s, k)
-                            };
-                            out.x.set(s, first + j, x);
+                            out.x.set(s, first + j, from.x.get(s, k));
                         }
                     }
                     groups.push((first, n, from.dm[k] * self.old_e[k]));
@@ -960,6 +951,42 @@ impl StarMesh {
 
     /// Shifts `ln T` of each group's cells by a common amount so that the
     /// group's internal energy equals its target.
+    /// Lab diagnostic (`#2222`): the relative hydrostatic residual
+    /// `(P_k - P_{k-1}) 4 pi r_k^4 / (G m_k dm_bar_k) - 1` at interior
+    /// faces; returns its largest magnitude over faces touching a flagged
+    /// cell and its median magnitude over all interior faces.
+    fn hydro_residual(
+        &self,
+        s: &State,
+        flagged: &[bool],
+    ) -> Result<(f64, f64), EngineError> {
+        let mut b = ThermoBatch::default();
+        fill_thermo_batch(s, &mut b);
+        let lnp = self
+            .eos_batch(BatchKey::new(s.model_number, PLAN_CHUNK + 500), &b)?
+            .ln_p
+            .val;
+        let m = face_masses(&s.dm);
+        let nz = s.n_zones();
+        let mut all = Vec::with_capacity(nz);
+        let mut worst = 0.0_f64;
+        for k in 1..nz {
+            let r = Exact::exp(s.ln_r[k]);
+            let dm_bar = 0.5 * (s.dm[k - 1] + s.dm[k]);
+            let want = G * m[k] * dm_bar
+                / (4.0 * std::f64::consts::PI * r * r * r * r);
+            let res = ((Exact::exp(lnp[k]) - Exact::exp(lnp[k - 1])) / want
+                - 1.0)
+                .abs();
+            all.push(res);
+            if flagged[k - 1] || flagged[k] {
+                worst = worst.max(res);
+            }
+        }
+        all.sort_by(f64::total_cmp);
+        Ok((worst, all.get(all.len() / 2).copied().unwrap_or(f64::NAN)))
+    }
+
     fn solve_energy(
         &self,
         out: &mut State,
@@ -1031,56 +1058,4 @@ impl StarMesh {
             "energy solve did not converge in {left} groups"
         )))
     }
-}
-
-/// MESA's limited linear profile of each mass fraction within cell `k`
-/// (`mesh_adjust.f90:255-283` with `get1_lpp`, linear case): returns the
-/// centre values (normalised to sum to one) and the slopes per gram,
-/// positive outward. Each slope is the mean of the two one-sided slopes
-/// when they agree in sign (zero otherwise), the smaller one when the
-/// mean overshoots a neighbour at a face. The slope of the species with the
-/// largest (smallest, if the sum is not positive) slope is then set so
-/// the slopes sum to zero, and all slopes are dropped if any face value
-/// would leave `[0, 1]`. Surface and centre cells are constant.
-fn lpp_linear(from: &State, k: usize) -> (Vec<f64>, Vec<f64>) {
-    let nz = from.n_zones();
-    let ns = from.x.n_species();
-    let sumx: f64 = (0..ns).map(|s| from.x.get(s, k)).sum();
-    let c0: Vec<f64> = (0..ns).map(|s| from.x.get(s, k) / sumx).collect();
-    let mut c1 = vec![0.0; ns];
-    if k == 0 || k + 1 >= nz {
-        return (c0, c1);
-    }
-    let (dm, dmo, dmi) = (from.dm[k], from.dm[k - 1], from.dm[k + 1]);
-    for (s, c) in c1.iter_mut().enumerate() {
-        let (vo, v, vi) =
-            (from.x.get(s, k - 1), from.x.get(s, k), from.x.get(s, k + 1));
-        let sm1 = (vo - v) / ((dmo + dm) / 2.0);
-        let s00 = (v - vi) / ((dm + dmi) / 2.0);
-        if sm1 * s00 <= 0.0 {
-            continue;
-        }
-        let mut slope = (sm1 + s00) / 2.0;
-        let (b1, b2) = (v + slope * dm / 2.0, v - slope * dm / 2.0);
-        if (vo - b1) * (b1 - v) < 0.0 || (v - b2) * (b2 - vi) < 0.0 {
-            slope = if sm1.abs() <= s00.abs() { sm1 } else { s00 };
-        }
-        *c = slope;
-    }
-    let total: f64 = c1.iter().sum();
-    let pick = if total > 0.0 {
-        (0..ns).fold(0, |b, s| if c1[s] > c1[b] { s } else { b })
-    } else {
-        (0..ns).fold(0, |b, s| if c1[s] < c1[b] { s } else { b })
-    };
-    c1[pick] = 0.0;
-    c1[pick] = -c1.iter().sum::<f64>();
-    for s in 0..ns {
-        let dx = c1[s].abs() * dm / 2.0;
-        if c0[s] + dx > 1.0 || c0[s] - dx < 0.0 {
-            c1.fill(0.0);
-            break;
-        }
-    }
-    (c0, c1)
 }
