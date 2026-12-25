@@ -60,6 +60,8 @@ def _evaluate_full_history_comparison(
     exact_row_match: bool,
     precomputed_full_comparison: (_hist_types.FullHistoryComparison | None),
     preserve_legacy_verdict: str | None,
+    full_stages: bool = False,
+    ref_case_dir_override: pathlib.Path | None = None,
 ) -> _hist_types.FullHistoryComparison | None:
     if precomputed_full_comparison is not None:
         return precomputed_full_comparison
@@ -83,13 +85,27 @@ def _evaluate_full_history_comparison(
     )
 
     if ref_file is None:
-        ref_file = _reference_paths.resolve_reference_history_path(
-            spec.reference_path, root_dir=base
-        )
+        if ref_case_dir_override is not None:
+            ref_file = ref_case_dir_override / "LOGS" / "history.data"
+        elif full_stages and spec.full_chain_bundle:
+            ref_case_dir_override = (
+                _reference_paths.resolve_full_chain_reference_dir(
+                    spec.full_chain_bundle, root_dir=base
+                )
+            )
+            ref_file = ref_case_dir_override / "LOGS" / "history.data"
+        else:
+            ref_file = _reference_paths.resolve_reference_history_path(
+                spec.reference_path, root_dir=base
+            )
 
     if is_runs_ref and is_runs_layout:
-        ref_case_dir = _reference_paths._infer_ref_case_dir(
-            ref_file, spec.suite, spec.case
+        ref_case_dir = (
+            ref_case_dir_override
+            if ref_case_dir_override is not None
+            else _reference_paths._infer_ref_case_dir(
+                ref_file, spec.suite, spec.case
+            )
         )
         run_case_dir = _infer_run_case_dir(run_file)
         if (
@@ -330,6 +346,7 @@ def evaluate_case_record(
     enforce_artifacts: bool = False,
     preserve_legacy_verdict: str | None = None,
     respect_intervals: bool = True,
+    full_stages: bool = False,
 ) -> _verdict_types.CaseHarnessRecord:
     """Combine manifest metadata, run outcome, and comparison into a verdict.
 
@@ -440,11 +457,23 @@ def evaluate_case_record(
     run_mean_iters = outcome.mean_iters
     run_final_steps: int | None = None
     ref_file: pathlib.Path | None = None
+    full_chain_dir: pathlib.Path | None = None
+    if (
+        full_stages
+        and spec.full_chain_bundle
+        and stage_ok
+        and _step_gate.has_history_reference(spec)
+    ):
+        full_chain_dir = _reference_paths.resolve_full_chain_reference_dir(
+            spec.full_chain_bundle, root_dir=base
+        )
+        ref_file = full_chain_dir / "LOGS" / "history.data"
 
     if comp is None and _step_gate.has_history_reference(spec) and stage_ok:
-        ref_file = _reference_paths.resolve_reference_history_path(
-            spec.reference_path, root_dir=base
-        )
+        if ref_file is None:
+            ref_file = _reference_paths.resolve_reference_history_path(
+                spec.reference_path, root_dir=base
+            )
         ref_tbl = history_types.load_run_history(ref_file)
         expected_ver = fetch.load_upstream_reference().version_number
         if (
@@ -682,6 +711,8 @@ def evaluate_case_record(
         exact_row_match=respect_intervals,
         precomputed_full_comparison=precomputed_full_comparison,
         preserve_legacy_verdict=preserve_legacy_verdict,
+        full_stages=full_stages,
+        ref_case_dir_override=full_chain_dir,
     )
 
     if max_steps is not None:

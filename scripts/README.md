@@ -26,7 +26,7 @@ release asset in `src/spyres/data/bundles.toml` (with its SHA-256 manifest in
 | `build_mesa_adipls_captures.py` | `mesa-adipls-captures-v1.tar.zst` (`mesa_adipls_captures`) | Writes `bundle_hashes/mesa_adipls_captures.sha256.tsv` |
 | `build_mesa_artifacts.py` | `mesa-artifacts-v2.tar.zst` (`mesa_artifacts`) | Writes `bundle_hashes/mesa_artifacts.sha256.tsv` (`#1024`, `#1735`, `#1742`, `#1756`) |
 | `build_mesa_field_types.py` | `tests/fixtures/mesa_field_types_26_4_1.tsv` | Parses `star_data/public/*.inc` and `binary/public/*.inc` for field types, ranks, shapes, and SHA-256 provenance (`#2245`; supports `--check`) |
-| `build_mesa_full_chain.py` | `mesa-13bvn-full-chain-v1.tar.zst` (`mesa_13bvn_full_chain`) | `on_demand = true` provenance bundle (`#866`) for regenerated `after_si_burn.mod` |
+| `build_mesa_full_chain.py` | `mesa-13bvn-full-chain-v1.tar.zst` (`mesa_13bvn_full_chain`), `mesa-12m-full-chain-v1.tar.zst` (`mesa_12m_full_chain`) | `on_demand = true` full-chain provenance & multi-stage reference bundles (`#866`, `#2210`) |
 | `build_mesa_histories.py` | `mesa-module-hex-v1.tar.zst` (`mesa_module_hex`) + shared tar/sanitization helpers | `Makefile` `data-histories`; history archive assembly moved to `scripts/mesa_reference/assemble_mesa_bundle.py`, while `build_mesa_histories.py` provides canonical `sanitize_text_bytes`, `thin_history_preserving_mesa_header`, tar helpers, and `mesa_module_hex` packaging |
 | `build_mesa_replay.py` | `mesa-replay-v1.tar.zst` (`mesa_replay`) | `on_demand = true` routine record/replay bundle (`#552`) |
 | `build_mesa_stella.py` | `mesa-stella-v1.tar.zst` (`mesa_stella`) | `on_demand = true` per-program STELLA `ccsn_IIp` reference outputs (`#172`); writes `bundle_hashes/mesa_stella.sha256.tsv` |

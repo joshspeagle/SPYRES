@@ -438,6 +438,15 @@ def _build_harness_parser() -> argparse.ArgumentParser:
         ),
     )
     p_run.add_argument(
+        "--full-stages",
+        action="store_true",
+        help=(
+            "Execute optional early ./rn stages instead of skipping them, "
+            "and compare against a case's manifest full_chain_bundle when "
+            "declared (#2210)."
+        ),
+    )
+    p_run.add_argument(
         "--list-bundles",
         action="store_true",
         help=(
@@ -632,6 +641,7 @@ def _execute_one_entry(
     via_config: bool = False,
     rust_extras: bool = False,
     rust_extras_bin: str | None = None,
+    full_stages: bool = False,
 ) -> _verdict_types.CaseHarnessRecord:
     if deadline is not None:
         # The deadline (monotonic seconds) bounds the whole run: a case that
@@ -655,6 +665,7 @@ def _execute_one_entry(
         case_dir,
         out_dir,
         max_steps=max_steps,
+        skip_optional=not full_stages,
         respect_intervals=True,
         keep_artifacts=compare_artifacts,
         numerics_mode=numerics_mode,
@@ -701,6 +712,7 @@ def _execute_one_entry(
         artifacts_comparison=arts_comp,
         enforce_artifacts=compare_artifacts,
         respect_intervals=True,
+        full_stages=full_stages,
     )
 
 
@@ -1082,6 +1094,7 @@ def _run_selected_entries(
             bool(getattr(ns, "via_config", False)),
             bool(getattr(ns, "rust_extras", False)),
             getattr(ns, "rust_extras_bin", None),
+            bool(getattr(ns, "full_stages", False)),
         )
         return dataclasses.replace(rec, max_rss_gb=cap)
 
@@ -1277,7 +1290,12 @@ def harness_main(argv: list[str] | None = None) -> int:
             print(f"cannot plan prefix runs: {exc}", file=sys.stderr)
             return 1
     if ns.list_bundles:
-        for name in sorted({n for e in selected for n in e.data_bundles}):
+        bundle_names = {n for e in selected for n in e.data_bundles}
+        if getattr(ns, "full_stages", False):
+            bundle_names.update(
+                e.full_chain_bundle for e in selected if e.full_chain_bundle
+            )
+        for name in sorted(bundle_names):
             print(name)
         return 0
     ns.short_budget_keys = _cli_common._short_budget_keys(ns, selected)
@@ -1439,6 +1457,7 @@ def harness_main(argv: list[str] | None = None) -> int:
             else None
         ),
         "rust_extras": bool(getattr(ns, "rust_extras", False)),
+        "full_stages": bool(getattr(ns, "full_stages", False)),
         "deadline_sec": ns.deadline_sec,
         "shard_plan": shard_plan,
         "untested_cases": [
