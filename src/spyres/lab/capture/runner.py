@@ -164,6 +164,14 @@ def _rel(base: pathlib.Path, p: pathlib.Path) -> str:
     return p.relative_to(base).as_posix()
 
 
+def _history_star_id(rel: str) -> int | None:
+    """Returns the star id inferred from ``LOGS<id>/history.data``, if any."""
+    for part in pathlib.PurePosixPath(rel).parts:
+        if part.startswith("LOGS") and part[4:].isdigit():
+            return int(part[4:])
+    return None
+
+
 def assemble(
     snapshot: pathlib.Path,
     target: Target,
@@ -210,10 +218,16 @@ def assemble(
     files = [mf.file_entry(snapshot, STEPDUMP, "stepdump", "stepdump")]
     histories = sorted((snapshot / TRACE_DIR).rglob("history.data"))
     ages: dict[int, float] = {}
+    ages_by_star: dict[int, dict[int, float]] = {}
     for h in histories:
         rel = _rel(snapshot, h)
         files.append(mf.file_entry(snapshot, rel, "history", "history"))
-        ages.update(read_star_ages(h))
+        star_ages = read_star_ages(h)
+        sid = _history_star_id(rel)
+        if sid is not None:
+            ages_by_star.setdefault(sid, {}).update(star_ages)
+        else:
+            ages.update(star_ages)
     for name in window.artifacts:
         hits = sorted((snapshot / TRACE_DIR).rglob(name))
         for h in hits:
@@ -229,21 +243,36 @@ def assemble(
         a for a in window.artifacts if a not in found_artifacts
     ]
     wanted = list(window.keep) if window.keep else list(window.models)
-    present = set(summary.models(1))
-    missing = [m for m in wanted if m not in present]
-    nvar = len(summary.names[1].variables) if 1 in summary.names else 0
-    incomplete: list[int] = []
-    for m in wanted:
-        first = next(
-            (c for c in summary.calls if c.star == 1 and c.model == m), None
+    missing_set: set[int] = set()
+    incomplete_set: set[int] = set()
+    for star_id in range(1, target.nstars + 1):
+        present = set(summary.models(star_id))
+        star_nvar = (
+            len(summary.names[star_id].variables)
+            if star_id in summary.names
+            else 0
         )
-        if first is None:
-            continue
-        if not first.has_zones() or (
-            jacobian_spec_covers(window.jacobian_zones, first.nz)
-            and not first.complete_jacobian_iterations(nvar)
-        ):
-            incomplete.append(m)
+        for m in wanted:
+            if m not in present:
+                missing_set.add(m)
+                continue
+            first = next(
+                (
+                    c
+                    for c in summary.calls
+                    if c.star == star_id and c.model == m
+                ),
+                None,
+            )
+            if first is None:
+                continue
+            if not first.has_zones() or (
+                jacobian_spec_covers(window.jacobian_zones, first.nz)
+                and not first.complete_jacobian_iterations(star_nvar)
+            ):
+                incomplete_set.add(m)
+    missing = sorted(missing_set)
+    incomplete = sorted(incomplete_set)
     snapshot_s = str(snapshot)
     request: dict[str, Any] = {
         "window": window.label,
@@ -281,6 +310,7 @@ def assemble(
         summary=summary,
         files=files,
         ages_yr=ages,
+        ages_by_star=ages_by_star or None,
         gaps=window_gaps(target, window),
         seconds_per_year=SECONDS_PER_YEAR,
         stepdump_path=STEPDUMP,

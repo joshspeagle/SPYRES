@@ -124,7 +124,7 @@ def stepdump_env(
         "SPYRES_STEPDUMP_STEPS": str(len(window.models)),
         "SPYRES_STEPDUMP_STAGE": str(target.part),
         "SPYRES_STEPDUMP_OCCURRENCE": str(window.occurrence),
-        "SPYRES_STEPDUMP_NSTARS": "1",
+        "SPYRES_STEPDUMP_NSTARS": str(target.nstars),
     }
     if window.every_call:
         env["SPYRES_STEPDUMP_EVERY_CALL"] = "1"

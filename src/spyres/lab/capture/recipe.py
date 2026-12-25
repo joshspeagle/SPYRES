@@ -103,7 +103,7 @@ class Target:
 
     Attributes:
         name: Target name, unique in the recipe.
-        suite: ``star`` (binary and astero are not supported yet).
+        suite: ``star`` or ``binary`` (astero is not supported yet).
         case: Case name under ``$MESA_DIR/<suite>/test_suite``.
         part: 1-based solver stage with ``MESA_SKIP_OPTIONAL`` set (the
             ``SPYRES_STEPDUMP_STAGE`` value).
@@ -115,6 +115,8 @@ class Target:
             the step dump.
         consumers: Prototypes fed by this target.
         windows: The windows.
+        nstars: Expected stars in the step dump (1 for ``star``, default 2
+            for ``binary``; range ``1..=16``).
     """
 
     name: str
@@ -127,6 +129,7 @@ class Target:
     rotation: bool
     consumers: tuple[str, ...]
     windows: tuple[Window, ...]
+    nstars: int = 1
 
     def window(self, label: str) -> Window:
         """Returns the window named ``label``.
@@ -173,6 +176,7 @@ _TARGET_KEYS = {
     "part",
     "part_inlist",
     "nvar",
+    "nstars",
     "op_split_burn",
     "rotation",
     "consumers",
@@ -230,8 +234,12 @@ def _target(d: dict[str, Any]) -> Target:
     if extra:
         raise ValueError(f"{ctx}: unknown keys {sorted(extra)}")
     suite = _req(d, "suite", str, ctx)
-    if suite != "star":
-        raise ValueError(f"{ctx}: only the star suite is supported")
+    if suite not in ("star", "binary"):
+        raise ValueError(f"{ctx}: suite must be 'star' or 'binary'")
+    default_nstars = 2 if suite == "binary" else 1
+    nstars = _opt(d, "nstars", int, default_nstars, ctx)
+    if not 1 <= nstars <= 16:
+        raise ValueError(f"{ctx}: nstars must be in 1..=16")
     part = _req(d, "part", int, ctx)
     if part < 1:
         raise ValueError(f"{ctx}: part must be >= 1")
@@ -253,6 +261,7 @@ def _target(d: dict[str, Any]) -> Target:
         rotation=_opt(d, "rotation", bool, False, ctx),
         consumers=tuple(str(c) for c in consumers),
         windows=tuple(wins),
+        nstars=nstars,
     )
 
 

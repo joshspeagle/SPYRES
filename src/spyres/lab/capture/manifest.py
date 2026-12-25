@@ -177,6 +177,7 @@ def build_manifest(
     summary: DumpSummary,
     files: Sequence[FileEntry],
     ages_yr: Mapping[int, float],
+    ages_by_star: Mapping[int, Mapping[int, float]] | None = None,
     gaps: Sequence[Mapping[str, str]],
     seconds_per_year: float,
     stepdump_path: str,
@@ -194,6 +195,8 @@ def build_manifest(
         summary: Scan of the (filtered) step dump.
         files: Hashed files.
         ages_yr: History ``star_age`` (yr) by model number.
+        ages_by_star: Optional per-star history ``star_age`` (yr) maps
+            (for multi-star captures such as ``LOGS1``/``LOGS2``).
         gaps: ``{quantity, reason}`` entries for quantities not captured.
         seconds_per_year: Conversion used for ``age_start_s``.
         stepdump_path: Manifest path of the step dump.
@@ -214,7 +217,12 @@ def build_manifest(
     )
     snaps: list[dict[str, Any]] = []
     for c in summary.calls:
-        age_yr = ages_yr.get(c.model - 1)
+        star_ages = (
+            ages_by_star[c.star]
+            if ages_by_star and c.star in ages_by_star
+            else ages_yr
+        )
+        age_yr = star_ages.get(c.model - 1)
         quantities, jac = call_quantities(
             c, nvar, has_age=age_yr is not None, op_split_burn=op_split_burn
         )

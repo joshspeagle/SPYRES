@@ -70,6 +70,11 @@ nvar = 12
 consumers = ["P-SPLIT", "P-LIN", "P-MESH"]
 
 [[targets.windows]]
+label = "start"
+models = "11-12"
+notes = "Start of the part (models 11-12; loaded start.mod is pre-MS model 10). Covers the pre-MS start before mid-ms and xc_0p5."
+
+[[targets.windows]]
 label = "mid-ms"
 models = "280-300"
 notes = "Mid main sequence (center_h1 at half its start value near model 290; reference history every 10 models). P-SPLIT 16M control."
@@ -96,6 +101,11 @@ nvar = 12
 consumers = ["P-DIFF"]
 
 [[targets.windows]]
+label = "start"
+models = "1-2"
+notes = "Start of the part (models 1-2; loaded 1.5_zams.mod is model 0). Covers the early main sequence before mid-ms and xc_0p3."
+
+[[targets.windows]]
 label = "mid-ms"
 models = "250-290"
 notes = "About 40 steps around mid main sequence (center_h1 at half its start value near model 270) for P-DIFF."
@@ -116,6 +126,12 @@ part_inlist = "inlist_to_end_core_he_burn_header"
 nvar = 27
 rotation = true
 consumers = ["P-NEWTON", "P-LIN"]
+
+[[targets.windows]]
+label = "start"
+models = "1-2"
+status = "provisional"
+notes = "Start of the part after change_initial_net to approx21_cr60_plus_co56.net (models 1-2; loaded 20M.mod is model 0). Note: j_rot_flag is false in this case (new_rotation_flag/new_d_omega_flag only), so stepdump omits j_rot and omega; rotation relaxation happens later near ZAMS."
 
 [[targets.windows]]
 label = "retry-cluster"
@@ -146,6 +162,12 @@ rotation = true
 consumers = ["P-BURN", "P-NEWTON", "P-LIN"]
 
 [[targets.windows]]
+label = "start"
+models = "2592-2593"
+status = "provisional"
+notes = "Start of part 6 (lgTmax.mod, log Tc ~ 9.6; reference history covers models 2592-2916). Confirm exact first solver call model number on first capture."
+
+[[targets.windows]]
 label = "states"
 models = "2679-2898"
 keep = "2679-2688,2850-2859,2898"
@@ -160,6 +182,23 @@ optional = true
 notes = "Full Jacobian of the first Newton iteration (P-LIN nvar 27)."
 
 [[targets]]
+name = "20M-part7"
+suite = "star"
+case = "20M_pre_ms_to_core_collapse"
+part = 1
+part_inlist = "inlist_to_cc_header"
+nvar = 27
+op_split_burn = true
+rotation = false
+consumers = ["P-BURN", "P-NEWTON", "P-LIN"]
+
+[[targets.windows]]
+label = "start"
+models = "2099-2100"
+status = "provisional"
+notes = "Start of part 7 (lgTmax.mod, log Tc ~ 9.6; reference history covers models 2099-2383). Rotation is off in inlist_to_cc. Confirm exact first solver call model number on first capture."
+
+[[targets]]
 name = "c13"
 suite = "star"
 case = "c13_pocket"
@@ -169,8 +208,30 @@ nvar = 22
 consumers = ["P-SPLIT", "P-KERN"]
 
 [[targets.windows]]
+label = "start"
+models = "1-2"
+status = "provisional"
+notes = "Start of the part (models 1-2; loaded standard_lgL_3.79.mod is model 0). Confirm first solver call model number on first capture."
+
+[[targets.windows]]
 label = "proton-ingestion"
 models = "110-150"
 optional = true
 status = "provisional"
 notes = "Third dredge-up after the first pulse: surface_c12 rises from model 90 to 150 in the reference history, so protons reach the C-rich intershell in this interval. Confirm the ingestion steps from profiles of a first capture."
+
+[[targets]]
+name = "evolve_both_stars"
+suite = "binary"
+case = "evolve_both_stars"
+part = 1
+part_inlist = "inlist"
+nvar = 12
+nstars = 2
+consumers = ["P-NEWTON", "P-SPLIT"]
+
+[[targets.windows]]
+label = "start"
+models = "1-2"
+status = "provisional"
+notes = "Start of the binary evolution (both stars, SPYRES_STEPDUMP_NSTARS=2; 1.0 + 0.8 Msun ZAMS pair at P = 0.5 d). Confirm first solver call model numbers and LOGS1/LOGS2 ages on first capture."

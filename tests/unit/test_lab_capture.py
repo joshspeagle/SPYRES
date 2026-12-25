@@ -34,7 +34,7 @@ from spyres.lab.capture.recipe import (
     load_recipe,
     parse_models,
 )
-from spyres.lab.capture.runner import jacobian_spec_covers
+from spyres.lab.capture.runner import assemble, jacobian_spec_covers
 from spyres.lab.capture.stepdump import filter_dump, scan
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
@@ -89,8 +89,22 @@ def test_committed_recipe_loads_and_covers_the_issue_targets() -> None:
         "1.5M_with_diffusion",
         "20M_z2m2_high_rotation",
         "12M_pre_ms_to_core_collapse",
+        "20M_pre_ms_to_core_collapse",
         "c13_pocket",
+        "evolve_both_stars",
     } <= cases
+    for name in (
+        "1.5M",
+        "16M",
+        "c13",
+        "20M-rotation",
+        "12M-part6",
+        "20M-part7",
+        "evolve_both_stars",
+    ):
+        assert targets[name].window("start")
+    assert targets["evolve_both_stars"].suite == "binary"
+    assert targets["evolve_both_stars"].nstars == 2
     twelve = next(
         t for t in targets.values() if t.case == "12M_pre_ms_to_core_collapse"
     )
@@ -323,3 +337,119 @@ def test_run_with_stand_in_engine_writes_verified_snapshots(
     # A second run into the same snapshot directory is refused.
     with pytest.raises(FileExistsError):
         cli.main(["run", *args, "--capture-dir", str(root), "syn:steps"])
+
+
+def test_binary_recipe_plan_and_assemble_use_two_stars_and_per_star_ages(
+    tmp_path: pathlib.Path,
+) -> None:
+    recipe = tmp_path / "binary.toml"
+    recipe.write_text(
+        'schema = "spyres-capture-targets/1"\n'
+        "[[targets]]\n"
+        'name = "bin"\nsuite = "binary"\ncase = "pair"\npart = 1\n'
+        'part_inlist = "inlist"\nnvar = 7\n'
+        "[[targets.windows]]\n"
+        'label = "start"\nmodels = "1-2"\n'
+    )
+    target = load_recipe(recipe)["bin"]
+    assert target.nstars == 2
+    window = target.window("start")
+    run = plan_run(target, window, tmp_path / "caps", ["spyres"])
+    assert run.env["SPYRES_STEPDUMP_NSTARS"] == "2"
+    assert run.argv[:5] == ("spyres", "trace", "binary", "pair", "--out")
+
+    sdir = run.snapshot_dir
+    (sdir / "trace" / "LOGS1").mkdir(parents=True)
+    (sdir / "trace" / "LOGS2").mkdir(parents=True)
+    (sdir / "trace" / "LOGS1" / "history.data").write_text(
+        "1 2\nmodel_number star_age\n0 1.0E+01\n1 2.0E+01\n"
+    )
+    (sdir / "trace" / "LOGS2" / "history.data").write_text(
+        "1 2\nmodel_number star_age\n0 1.0E+02\n1 2.0E+02\n"
+    )
+    star1_lines = SYN.dump_lines([1, 2])
+    star2_lines = [
+        line.replace("NAMES 1 ", "NAMES 2 ")
+        .replace("EQNAMES 1 ", "EQNAMES 2 ")
+        .replace("CALL 1 ", "CALL 2 ")
+        .replace("STATE 1 ", "STATE 2 ")
+        .replace("DM 1 ", "DM 2 ")
+        .replace("AUX 1 ", "AUX 2 ")
+        .replace("EQU 1 ", "EQU 2 ")
+        .replace("CORR 1 ", "CORR 2 ")
+        .replace("NEWTON 1 ", "NEWTON 2 ")
+        .replace("FOLD 1 ", "FOLD 2 ")
+        .replace("TRY 1 ", "TRY 2 ")
+        .replace("RESID 1 ", "RESID 2 ")
+        for line in star1_lines
+        if not line.startswith(("RUN", "DONE", "#", "XTRA"))
+    ]
+    (sdir / "stepdump.raw.txt").write_text(
+        "\n".join([*star1_lines[:-1], *star2_lines, "DONE"]) + "\n"
+    )
+    out = assemble(
+        sdir,
+        target,
+        window,
+        engine={
+            "name": "mesa-26.4.1",
+            "version": "0.2.0",
+            "version_line": "0.2.0",
+            "commit": "",
+            "command": ["spyres"],
+            "numerics_mode": "strict",
+        },
+        env=run.env,
+        created_at="2026-12-25T00:00:00.000000Z",
+    )
+    assert out.ok
+    doc = mf.read_manifest(sdir)
+    ages = {(s["star"], s["model"]): s["age_start_s"] for s in doc["snapshots"]}
+    assert ages[(1, 1)] == 10.0 * SECONDS_PER_YEAR
+    assert ages[(1, 2)] == 20.0 * SECONDS_PER_YEAR
+    assert ages[(2, 1)] == 100.0 * SECONDS_PER_YEAR
+    assert ages[(2, 2)] == 200.0 * SECONDS_PER_YEAR
+
+    # Missing star 2 model is reported as incomplete/missing.
+    sdir2 = tmp_path / "missing_star2"
+    (sdir2 / "trace" / "LOGS1").mkdir(parents=True)
+    (sdir2 / "trace" / "LOGS1" / "history.data").write_text(
+        "1 2\nmodel_number star_age\n0 1.0E+01\n1 2.0E+01\n"
+    )
+    (sdir2 / "stepdump.raw.txt").write_text("\n".join(star1_lines) + "\n")
+    out2 = assemble(
+        sdir2,
+        target,
+        window,
+        engine={
+            "name": "mesa-26.4.1",
+            "version": "0.2.0",
+            "version_line": "0.2.0",
+            "commit": "",
+            "command": ["spyres"],
+            "numerics_mode": "strict",
+        },
+        env=run.env,
+        created_at="2026-12-25T00:00:00.000000Z",
+    )
+    assert not out2.ok
+    assert out2.missing_models == [1, 2]
+
+
+def test_recipe_rejects_invalid_suite_and_nstars(
+    tmp_path: pathlib.Path,
+) -> None:
+    p = tmp_path / "bad.toml"
+    base = (
+        'schema = "spyres-capture-targets/1"\n[[targets]]\n'
+        'name = "a"\ncase = "c"\npart = 1\npart_inlist = "i"\nnvar = 12\n'
+        '[[targets.windows]]\nlabel = "w"\nmodels = "1-2"\n'
+    )
+    p.write_text(base.replace('case = "c"', 'suite = "astero"\ncase = "c"'))
+    with pytest.raises(ValueError, match=r"star.*binary"):
+        load_recipe(p)
+    p.write_text(
+        base.replace('case = "c"', 'suite = "binary"\ncase = "c"\nnstars = 0')
+    )
+    with pytest.raises(ValueError, match="nstars"):
+        load_recipe(p)
