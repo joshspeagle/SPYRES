@@ -709,9 +709,38 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let _ = writeln!(
             txt,
             "  species {i}: {:e} {:e} {:e}",
-            sg.xa_clean_moved[i], sg.xa_clean_moved_abs[i], sg.xa_clean_max_rel[i]
+            sg.xa_clean_moved[i],
+            sg.xa_clean_moved_abs[i],
+            sg.xa_clean_max_rel[i]
         );
     }
+    // The moved mass as if all of it were hydrogen burned to He-4 (26.73 MeV
+    // per four protons, 6.40e18 erg g^-1), over the nuclear energy of the
+    // run, sum over steps of L_nuc at the step's end times dt (`#2228`).
+    let q_h = 26.731 * 1.602_176_634e-6 / (4.0 * 1.007_825 * 1.660_539_07e-24);
+    let moved_abs: f64 = sg.xa_clean_moved_abs.iter().sum();
+    let e_nuc: f64 = res
+        .history
+        .iter()
+        .skip(1)
+        .map(|r| {
+            Exact::exp(r.log_lnuc * std::f64::consts::LN_10)
+                * spyres_next_star::consts::L_SUN
+                * Exact::exp(r.log_dt * std::f64::consts::LN_10)
+                * spyres_next_star::consts::YEAR
+        })
+        .sum();
+    let ratio = moved_abs * q_h / e_nuc;
+    let _ = writeln!(
+        txt,
+        "  energy equivalent of all moved mass as burned hydrogen / nuclear energy of the run: {ratio:e} ({:e} erg / {e_nuc:e} erg){}",
+        moved_abs * q_h,
+        if ratio > 1e-6 || !ratio.is_finite() {
+            "  WARNING: above 1e-6, the clean-up is no longer negligible"
+        } else {
+            ""
+        }
+    );
     let _ = writeln!(txt, "missing or simplified:");
     for m in MISSING {
         let _ = writeln!(txt, "  - {m}");

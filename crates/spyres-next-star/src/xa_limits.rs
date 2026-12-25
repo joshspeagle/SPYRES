@@ -20,6 +20,14 @@
 //!   zero. The physics of each iteration sees the cleaned values; the
 //!   Newton unknown keeps the raw ones.
 //!
+//! A converged solution can hold small negative mass fractions that the
+//! clean-up then clips: in the 1.3 Msun run after core hydrogen exhaustion,
+//! He-3 ends at down to -6.5e-9 in 50 to 190 cells under the hydrogen shell.
+//! That is the stop criterion of the Newton iteration (corrections below
+//! `compose_stop`, 1e-5 in X) acting on an abundance whose equilibrium is
+//! close to zero, not physics. The mass the clean-up moves is counted and
+//! reported in `run.txt` with its energy equivalent.
+//!
 //! Defaults are those of `star/defaults/controls.defaults`.
 
 /// The controls, in MESA's names.
