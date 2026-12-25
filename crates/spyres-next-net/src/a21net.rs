@@ -94,6 +94,17 @@ struct NeuTerm {
     fake: bool,
 }
 
+/// What an evaluation fills (#2228).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Want {
+    /// Energy outputs only ([`A21Net::eval_eps`]).
+    Eps,
+    /// `eps_nuc`, `dY/dt` and the Jacobian ([`A21Net::eval_compose`]).
+    Compose,
+    /// Everything ([`A21Net::eval`]).
+    Full,
+}
+
 /// Buffers and outputs.
 #[derive(Debug, Clone)]
 pub struct A21Ws {
@@ -108,6 +119,9 @@ pub struct A21Ws {
     dy1: Vec<f64>,
     dy2: Vec<f64>,
     dfdy: Vec<f64>,
+    /// The Jacobian of the last evaluation is the flux pass's (`a.jac`,
+    /// `Consistent`), not `dfdy` (#2228: read in place, not copied).
+    jac_in_a: bool,
     deny: Vec<f64>,
     a: A21Out,
     /// `d eps_neu / dY_j` (Consistent semantics).
@@ -143,10 +157,19 @@ impl A21Ws {
     }
 
     /// Molar outputs of the last evaluation: `dY_i/dt`, its `T` and `rho`
-    /// partials, and the row-major Jacobian `d(dY_i/dt)/dY_j`.
+    /// partials, and the row-major Jacobian `d(dY_i/dt)/dY_j`. The
+    /// Jacobian is the flux pass's own array (`a.jac`) under `Consistent`
+    /// semantics and the hand-written `approx21_dfdy` array (`dfdy`)
+    /// otherwise; all four borrow the workspace and hold until its next
+    /// evaluation.
     #[must_use]
     pub fn molar(&self) -> (&[f64], &[f64], &[f64], &[f64]) {
-        (&self.a.dydt, &self.a.dfdt, &self.a.dfdrho, &self.dfdy)
+        let jac = if self.jac_in_a {
+            &self.a.jac
+        } else {
+            &self.dfdy
+        };
+        (&self.a.dydt, &self.a.dfdt, &self.a.dfdrho, jac)
     }
 }
 
@@ -329,13 +352,21 @@ impl<'g> A21Net<'g> {
             raw: vec![0.0; nr],
             raw_t: vec![0.0; nr],
             raw_r: vec![0.0; nr],
-            sb: self.plan.buf(),
+            sb: {
+                // As long as `rs`: the two are swapped after screening.
+                let mut sb = self.plan.buf();
+                sb.rs.resize(nr, 0.0);
+                sb.rs_t.resize(nr, 0.0);
+                sb.rs_r.resize(nr, 0.0);
+                sb
+            },
             rs: vec![0.0; nr],
             rs_t: vec![0.0; nr],
             rs_r: vec![0.0; nr],
             dy1: vec![0.0; nr],
             dy2: vec![0.0; nr],
             dfdy: vec![0.0; ns * ns],
+            jac_in_a: false,
             deny: vec![0.0; ns],
             a: self.prog.out(),
             neu_dy: vec![0.0; ns],
@@ -556,7 +587,45 @@ impl<'g> A21Net<'g> {
             x,
             (t, log_t, rho, abar, zbar, ye),
             rate_factors,
-            true,
+            Want::Full,
+        )
+    }
+
+    /// As [`A21Net::eval`], but fills only what the composition solve
+    /// reads (#2228): `eps_nuc`, the abundance rates `dY/dt` and the
+    /// Jacobian, the same bits as [`A21Net::eval`]'s
+    /// ([`crate::a21::A21Program::eval_compose`]; the neutrino sum before
+    /// its `Y` derivatives). The `T` and `rho` partials, `eps_neu`, the
+    /// categories, `d eps_nuc / dX` and the mass-fraction outputs of `ws`
+    /// are left as they were. With semantics other than `Consistent` this
+    /// is [`A21Net::eval`].
+    ///
+    /// # Errors
+    /// As [`A21Net::eval`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn eval_compose<P: NetMath>(
+        &self,
+        ws: &mut A21Ws,
+        x: &[f64],
+        t: f64,
+        log_t: f64,
+        rho: f64,
+        abar: f64,
+        zbar: f64,
+        ye: f64,
+        rate_factors: &[f64],
+    ) -> Result<(), CompileError> {
+        let want = if self.sem == Semantics::Consistent {
+            Want::Compose
+        } else {
+            Want::Full
+        };
+        self.eval_mode::<P>(
+            ws,
+            x,
+            (t, log_t, rho, abar, zbar, ye),
+            rate_factors,
+            want,
         )
     }
 
@@ -583,13 +652,17 @@ impl<'g> A21Net<'g> {
         ye: f64,
         rate_factors: &[f64],
     ) -> Result<(), CompileError> {
-        let full = self.sem != Semantics::Consistent;
+        let want = if self.sem == Semantics::Consistent {
+            Want::Eps
+        } else {
+            Want::Full
+        };
         self.eval_mode::<P>(
             ws,
             x,
             (t, log_t, rho, abar, zbar, ye),
             rate_factors,
-            full,
+            want,
         )
     }
 
@@ -600,8 +673,9 @@ impl<'g> A21Net<'g> {
         x: &[f64],
         (mut t, mut log_t, rho, abar, zbar, ye): (f64, f64, f64, f64, f64, f64),
         rate_factors: &[f64],
-        full: bool,
+        want: Want,
     ) -> Result<(), CompileError> {
+        let full = want == Want::Full;
         let g: &NetGeneralInfo = &self.g;
         let (ns, m, nr) = (g.num_isos, self.m, self.nr);
         let e = |e: spyres_net::NetError| CompileError(e.to_string());
@@ -659,9 +733,12 @@ impl<'g> A21Net<'g> {
             abar,
             zbar,
         )?;
-        ws.rs[..m].copy_from_slice(&ws.sb.rs[..m]);
-        ws.rs_t[..m].copy_from_slice(&ws.sb.rs_t[..m]);
-        ws.rs_r[..m].copy_from_slice(&ws.sb.rs_r[..m]);
+        // The screened rates become `rs` by a swap (#2228): screening
+        // writes every entry below `m` on each call and reads none it has
+        // not written, so the buffer it gets back needs no clearing.
+        std::mem::swap(&mut ws.rs, &mut ws.sb.rs);
+        std::mem::swap(&mut ws.rs_t, &mut ws.sb.rs_t);
+        std::mem::swap(&mut ws.rs_r, &mut ws.sb.rs_r);
         ws.rs[m..nr].copy_from_slice(&ws.raw[m..nr]);
         ws.rs_t[m..nr].copy_from_slice(&ws.raw_t[m..nr]);
         ws.rs_r[m..nr].copy_from_slice(&ws.raw_r[m..nr]);
@@ -692,6 +769,18 @@ impl<'g> A21Net<'g> {
             dy1: &ws.dy1,
             dy2: &ws.dy2,
         };
+        if want == Want::Compose {
+            self.prog.eval_compose(&ws.y, &rates, t, &mut ws.a);
+            let ff = eval_fe56ec_fake_factor(
+                g.fe56ec_fake_factor,
+                g.min_t_for_fe56ec_fake_factor,
+                t,
+            );
+            let (en0, _, _) = self.eps_neu_consistent(ws, ff, None);
+            ws.eps_nuc = ws.a.eps_total - en0 * QCONV;
+            ws.jac_in_a = true;
+            return Ok(());
+        }
         self.prog.eval(
             &ws.y,
             &rates,
@@ -745,12 +834,13 @@ impl<'g> A21Net<'g> {
         }
 
         if consistent {
-            ws.dfdy.copy_from_slice(&ws.a.jac);
+            ws.jac_in_a = true;
             for j in 0..ns {
                 ws.d_eps_nuc_dx[j] =
                     (ws.a.deps_dy[j] - QCONV * ws.neu_dy[j]) / self.aion[j];
             }
         } else {
+            ws.jac_in_a = false;
             approx21_dfdy(
                 &self.idx,
                 ns,
@@ -780,14 +870,14 @@ impl<'g> A21Net<'g> {
                 ws.d_eps_nuc_dx[j] = (xx * conv2 - ws.deny[j]) / self.aion[j];
             }
         }
+        let jm = if ws.jac_in_a { &ws.a.jac } else { &ws.dfdy };
         for i in 0..ns {
             let ai = self.aion[i];
             ws.dxdt[i] = ws.a.dydt[i] * ai;
             ws.d_dxdt_dt[i] = ws.a.dfdt[i] * ai;
             ws.d_dxdt_drho[i] = ws.a.dfdrho[i] * ai;
             for j in 0..ns {
-                ws.d_dxdt_dx[i * ns + j] =
-                    ws.dfdy[i * ns + j] * ai / self.aion[j];
+                ws.d_dxdt_dx[i * ns + j] = jm[i * ns + j] * ai / self.aion[j];
             }
         }
         Ok(())

@@ -106,6 +106,123 @@ pub enum BlockFailure {
     NonFinite(usize),
 }
 
+/// A run of `n x n` blocks indexed as one flat array, stored in parts of
+/// whole blocks so that a producer working chunk by chunk can hand its
+/// parts over without concatenating them (`#2228`). Every part but the
+/// last has the same length; a slice index must lie inside one part,
+/// which a range within one block always does.
+#[derive(Debug, Clone, Default)]
+pub struct Blocks {
+    /// Elements per part (all but the last part).
+    per: usize,
+    parts: Vec<Vec<f64>>,
+    len: usize,
+}
+
+impl Blocks {
+    /// Blocks from parts that each hold whole blocks of `block` entries
+    /// (`n^2`; `1` when the block size is not known at the call).
+    ///
+    /// # Panics
+    ///
+    /// Panics when `block` is zero, when a part is not a whole number of
+    /// blocks, when a part other than the last differs in length from the
+    /// first, or when the last part is longer than the first.
+    #[must_use]
+    pub fn from_parts(parts: Vec<Vec<f64>>, block: usize) -> Self {
+        assert!(block > 0, "block size must be positive");
+        let per = parts.first().map_or(0, Vec::len);
+        assert!(
+            parts.iter().all(|p| p.len() % block == 0),
+            "every block part must hold whole blocks of {block} entries"
+        );
+        if let Some((last, init)) = parts.split_last() {
+            assert!(
+                init.iter().all(|p| p.len() == per),
+                "block parts other than the last must have equal length"
+            );
+            assert!(
+                last.len() <= per,
+                "the last block part must not be longer than the others"
+            );
+        }
+        let len = parts.iter().map(Vec::len).sum();
+        Self {
+            per: per.max(1),
+            parts,
+            len,
+        }
+    }
+
+    /// Number of elements.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    /// Whether there are no elements.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    fn locate(&self, i: usize) -> (usize, usize) {
+        (i / self.per, i % self.per)
+    }
+
+    fn range(&self, r: &std::ops::Range<usize>) -> (usize, usize, usize) {
+        let (p, a) = self.locate(r.start);
+        let b = a + (r.end - r.start);
+        assert!(
+            b <= self.parts.get(p).map_or(0, Vec::len) || r.is_empty(),
+            "block range {r:?} crosses a part boundary"
+        );
+        (p, a, b)
+    }
+}
+
+impl From<Vec<f64>> for Blocks {
+    fn from(v: Vec<f64>) -> Self {
+        Self::from_parts(vec![v], 1)
+    }
+}
+
+impl std::ops::Index<usize> for Blocks {
+    type Output = f64;
+    fn index(&self, i: usize) -> &f64 {
+        let (p, a) = self.locate(i);
+        &self.parts[p][a]
+    }
+}
+
+impl std::ops::IndexMut<usize> for Blocks {
+    fn index_mut(&mut self, i: usize) -> &mut f64 {
+        let (p, a) = self.locate(i);
+        &mut self.parts[p][a]
+    }
+}
+
+impl std::ops::Index<std::ops::Range<usize>> for Blocks {
+    type Output = [f64];
+    fn index(&self, r: std::ops::Range<usize>) -> &[f64] {
+        if r.is_empty() {
+            return &[];
+        }
+        let (p, a, b) = self.range(&r);
+        &self.parts[p][a..b]
+    }
+}
+
+impl std::ops::IndexMut<std::ops::Range<usize>> for Blocks {
+    fn index_mut(&mut self, r: std::ops::Range<usize>) -> &mut [f64] {
+        if r.is_empty() {
+            return &mut [];
+        }
+        let (p, a, b) = self.range(&r);
+        &mut self.parts[p][a..b]
+    }
+}
+
 /// The composition block system of one Newton iteration.
 #[derive(Debug, Clone)]
 pub struct BlockSystem {
@@ -113,7 +230,7 @@ pub struct BlockSystem {
     pub n: usize,
     /// Reaction blocks `B_k`, zone after zone, each `n x n` column-major
     /// (`b[k n^2 + j n + i]` is row `i`, column `j`); length `nz n^2`.
-    pub b: Vec<f64>,
+    pub b: Blocks,
     /// Coupling to the zone above, `lo_k` (`lo_0` unused); length `nz`.
     pub lo: Vec<f64>,
     /// Coupling to the zone below, `up_k` (`up_{nz-1}` unused); length `nz`.

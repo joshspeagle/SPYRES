@@ -55,7 +55,7 @@ use spyres_next_net::provider::NetWorkspace as Workspace;
 use spyres_next_net::provider::ZoneNet;
 use spyres_next_num::{CostCounters, MathPolicy, WorkEvent};
 
-use crate::block_solve::{self, BlockFailure, BlockSystem, Kernel};
+use crate::block_solve::{self, BlockFailure, BlockSystem, Blocks, Kernel};
 use crate::physics::abar_zbar;
 use crate::response::{self, ResponseCorrector, ResponseTry, SharedBurn};
 use crate::snap::{Reader, Writer};
@@ -72,10 +72,16 @@ struct NetMemo<const N: usize, const NN: usize, const N3: usize> {
     y: Arc<Vec<[f64; N]>>,
     /// `dY/dt` (mol g^-1 s^-1).
     dydt: Vec<[f64; N]>,
-    /// Column-major `d(dY_i/dt)/dY_j` (s^-1).
-    jac: Vec<[f64; NN]>,
+    /// The reaction blocks `B_k = I - dt_k J_k` of the iteration (`dt_k`
+    /// the cell's burn step, fixed within the solve that owns the memo), flat
+    /// (`NN` per zone, column-major), shared with its block system.
+    blk: Arc<BlockSystem>,
+    /// Column-major `d(dY_i/dt)/dY_j` (s^-1), flat (`NN` per zone); kept
+    /// only for the response corrector, empty otherwise.
+    jac: Vec<f64>,
     /// `eps_nuc` (erg g^-1 s^-1) and its `ln rho`, `ln T` partials at
-    /// fixed composition, for the response corrector.
+    /// fixed composition; the partials, and `pp`, are formed only for the
+    /// response corrector and are zero without it.
     eps: Vec<[f64; 3]>,
     /// `d(dY/dt)/d ln rho`, `d(dY/dt)/d ln T` and `d eps / dY`,
     /// species-wise, for the response corrector.
@@ -444,26 +450,27 @@ const AUDIT_ITERATIONS: u32 = 60;
 /// of the region. Zones with `rho_k > delta` were solved in full and add
 /// nothing. Returns the largest value over the regions (mass fraction).
 fn quiet_error<const N: usize, const NN: usize>(
-    blk: &[[f64; NN]],
+    blk: &Blocks,
     a: &[f64; N],
     lo: &[f64],
     up: &[f64],
     step: &[[f64; N]],
     delta: f64,
 ) -> f64 {
-    let nz = blk.len();
+    let nz = blk.len() / NN;
     let (mut worst, mut q, mut c) = (0.0_f64, 0.0_f64, 0.0_f64);
     for k in 0..nz {
         if k > 0 && lo[k] == 0.0 && up[k - 1] == 0.0 {
             worst = worst.max(q * c);
             (q, c) = (0.0, 0.0);
         }
+        let bk = &blk[k * NN..(k + 1) * NN];
         let mut rho: f64 = 0.0;
         for i in 0..N {
             let mut row = 0.0;
             for j in 0..N {
                 let id = if i == j { 1.0 } else { 0.0 };
-                row += (blk[k][j * N + i] - id).abs();
+                row += (bk[j * N + i] - id).abs();
             }
             rho = rho.max(row);
         }
@@ -486,16 +493,17 @@ impl Composer {
         &self,
         lo: &[f64],
         up: &[f64],
-        blk: &[[f64; NN]],
+        blk: Blocks,
         r: &[[f64; N]],
-    ) -> Result<Vec<[f64; N]>, EngineError> {
-        let nz = blk.len();
+    ) -> Result<(Vec<[f64; N]>, Arc<BlockSystem>), EngineError> {
+        let nz = r.len();
+        debug_assert_eq!(blk.len(), nz * NN);
         let (mut lo, mut up) = (lo.to_vec(), up.to_vec());
         lo[0] = 0.0;
         up[nz - 1] = 0.0;
         let sys = Arc::new(BlockSystem {
             n: N,
-            b: blk.iter().flatten().copied().collect(),
+            b: blk,
             lo,
             up,
             r: r.iter().flatten().copied().collect(),
@@ -520,7 +528,7 @@ impl Composer {
                 .record(|t| t.quiet_zones += sol.quiet_zones as u64);
         }
         let (zones, _) = sol.d.as_chunks::<N>();
-        Ok(zones.to_vec())
+        Ok((zones.to_vec(), sys))
     }
 
     /// A composer over `net`.
@@ -1213,7 +1221,10 @@ impl Composer {
         let dt_cells = Arc::new(dt_r.clone());
         let (ln_rho_a, ln_t_a) =
             (Arc::new(ln_rho.clone()), Arc::new(ln_t.clone()));
-        let mut sblk = vec![[0.0; NN]; nz];
+        // The reaction blocks of the last iteration (flat, `NN` per zone).
+        let mut sblk: Arc<BlockSystem>;
+        // The response corrector reads the Jacobians and the partials.
+        let keep_jac = self.response.is_some();
         let mut r = vec![[0.0; N]; nz];
         let mut f_burn = vec![[0.0; N]; nz];
         // Network outputs of the previous iteration, per zone: a zone whose
@@ -1251,7 +1262,7 @@ impl Composer {
             );
             // Zones are independent here, so chunks run in parallel and the
             // result is the same for every thread count.
-            {
+            let (y_used, blk, jac_all, eps_all, pp_all) = {
                 let yraw = Arc::new(y.clone());
                 let yy = Arc::new(yc);
                 let xca = Arc::new(xc);
@@ -1278,8 +1289,12 @@ impl Composer {
                         let hi = ((c + 1) * CHUNK).min(nz);
                         let mut fb = Vec::with_capacity(hi - c * CHUNK);
                         let mut rr = Vec::with_capacity(hi - c * CHUNK);
-                        let mut dd = Vec::with_capacity(hi - c * CHUNK);
-                        let mut jj = Vec::with_capacity(hi - c * CHUNK);
+                        let mut dd = Vec::with_capacity((hi - c * CHUNK) * NN);
+                        let mut jj = Vec::with_capacity(if keep_jac {
+                            (hi - c * CHUNK) * NN
+                        } else {
+                            0
+                        });
                         let mut eb = Vec::with_capacity(hi - c * CHUNK);
                         let mut pq = Vec::with_capacity(hi - c * CHUNK);
                         let mut xs = SpeciesMajor::zeros(N, 1);
@@ -1290,20 +1305,40 @@ impl Composer {
                                     .zip(&y[k])
                                     .all(|(a, b)| a.to_bits() == b.to_bits())
                             });
-                            let (dydt, jac, epsk, ppk) =
-                                if let Some(m) = reuse {
-                                    (m.dydt[k], m.jac[k], m.eps[k], m.pp[k])
-                                } else {
-                                    let x = xc[k];
-                                    for (i, &xi) in x.iter().enumerate() {
-                                        xs.set(i, 0, xi);
-                                    }
-                                    let (abar, zbar) =
-                                        abar_zbar(&net.species, &xs, 0);
+                            let (dydt, epsk, ppk) = if let Some(m) = reuse {
+                                // The same Jacobian at the same burn step
+                                // (`dtc` is fixed within this solve): the
+                                // same block.
+                                dd.extend_from_slice(
+                                    &m.blk.b[k * NN..(k + 1) * NN],
+                                );
+                                if keep_jac {
+                                    jj.extend_from_slice(
+                                        &m.jac[k * NN..(k + 1) * NN],
+                                    );
+                                }
+                                (m.dydt[k], m.eps[k], m.pp[k])
+                            } else {
+                                let x = xc[k];
+                                for (i, &xi) in x.iter().enumerate() {
+                                    xs.set(i, 0, xi);
+                                }
+                                let (abar, zbar) =
+                                    abar_zbar(&net.species, &xs, 0);
+                                // Without the response corrector the solve
+                                // reads eps_nuc, dY/dt and the Jacobian
+                                // only (#2228).
+                                if keep_jac {
                                     net.eval_zone::<P>(
                                         ws, &x, lr[k], lt[k], abar, zbar, zn,
                                     )
-                                    .map_err(|e| {
+                                } else {
+                                    net.eval_zone_compose::<P>(
+                                        ws, &x, lr[k], lt[k], abar, zbar, zn,
+                                    )
+                                }
+                                .map_err(
+                                    |e| {
                                         let detail = format!(
                                             "network at zone {k}: {}",
                                             e.0
@@ -1324,26 +1359,47 @@ impl Composer {
                                             ),
                                             detail,
                                         )
-                                    })?;
-                                    let mut dydt = [0.0; N];
-                                    dydt.copy_from_slice(&zn.dydt[..N]);
-                                    let mut jac = [0.0; NN];
-                                    jac.copy_from_slice(&zn.jac[..NN]);
-                                    let mut ppk = [0.0; N3];
+                                    },
+                                )?;
+                                let mut dydt = [0.0; N];
+                                dydt.copy_from_slice(&zn.dydt[..N]);
+                                // The reaction block B_k = I - dt_k J_k
+                                // (dt_k the cell's burn step, `dtc`),
+                                // column-major [j*N + i], written in
+                                // place; the mixing enters in the
+                                // elimination ([`crate::block_solve`],
+                                // `#2222`).
+                                let jac = &zn.jac[..NN];
+                                for j in 0..N {
+                                    for i in 0..N {
+                                        let mut v = -dtc[k] * jac[j * N + i];
+                                        if i == j {
+                                            v += 1.0;
+                                        }
+                                        dd.push(v);
+                                    }
+                                }
+                                if keep_jac {
+                                    jj.extend_from_slice(jac);
+                                }
+                                // The partials only for the response
+                                // corrector, their one reader.
+                                let mut ppk = [0.0; N3];
+                                let mut epsk = [zn.eps_nuc, 0.0, 0.0];
+                                if keep_jac {
                                     ppk[..N].copy_from_slice(
                                         &zn.d_dydt_d_ln_rho[..N],
                                     );
-                                    ppk[N..2 * N]
-                                        .copy_from_slice(&zn.d_dydt_d_ln_t[..N]);
+                                    ppk[N..2 * N].copy_from_slice(
+                                        &zn.d_dydt_d_ln_t[..N],
+                                    );
                                     ppk[2 * N..]
                                         .copy_from_slice(&zn.d_eps_dy[..N]);
-                                    let epsk = [
-                                        zn.eps_nuc,
-                                        zn.d_eps_d_ln_rho,
-                                        zn.d_eps_d_ln_t,
-                                    ];
-                                    (dydt, jac, epsk, ppk)
-                                };
+                                    epsk[1] = zn.d_eps_d_ln_rho;
+                                    epsk[2] = zn.d_eps_d_ln_t;
+                                }
+                                (dydt, epsk, ppk)
+                            };
                             let mut fk = [0.0; N];
                             let mut rk = [0.0; N];
                             for i in 0..N {
@@ -1364,27 +1420,17 @@ impl Composer {
                                     - mix_lo
                                     - mix_up);
                             }
-                            // The reaction block B_k = I - dt J_k, column-major
-                            // m[j*N + i]; the mixing enters in the elimination
-                            // ([`crate::block_solve`], `#2222`).
-                            let mut m = [0.0; NN];
-                            for j in 0..N {
-                                for i in 0..N {
-                                    m[j * N + i] = -dtc[k] * jac[j * N + i];
-                                }
-                                m[j * N + j] += 1.0;
-                            }
                             fb.push(fk);
                             rr.push(rk);
-                            dd.push(m);
-                            jj.push(jac);
                             eb.push(epsk);
                             pq.push(ppk);
                         }
                         Ok::<_, EngineError>((fb, rr, dd, jj, eb, pq))
                     },
                 );
-                let mut jac_all = vec![[0.0; NN]; nz];
+                let mut parts = Vec::with_capacity(chunks.len());
+                let mut jac_all =
+                    Vec::with_capacity(if keep_jac { nz * NN } else { 0 });
                 let mut eps_all = vec![[0.0; 3]; nz];
                 let mut pp_all = vec![[0.0; N3]; nz];
                 for (c, res) in chunks.into_iter().enumerate() {
@@ -1393,21 +1439,16 @@ impl Composer {
                         .copy_from_slice(&eb);
                     pp_all[c * CHUNK..c * CHUNK + pq.len()]
                         .copy_from_slice(&pq);
-                    jac_all[c * CHUNK..c * CHUNK + jj.len()]
-                        .copy_from_slice(&jj);
+                    jac_all.extend_from_slice(&jj);
                     let lo_k = c * CHUNK;
                     f_burn[lo_k..lo_k + fb.len()].copy_from_slice(&fb);
                     r[lo_k..lo_k + rr.len()].copy_from_slice(&rr);
-                    sblk[lo_k..lo_k + dd.len()].copy_from_slice(&dd);
+                    parts.push(dd);
                 }
-                memo = Some(Arc::new(NetMemo {
-                    y: y_used,
-                    dydt: f_burn.clone(),
-                    jac: jac_all,
-                    eps: eps_all,
-                    pp: pp_all,
-                }));
-            }
+                // Each chunk's blocks are handed over as they are.
+                let blk = Blocks::from_parts(parts, NN);
+                (y_used, blk, jac_all, eps_all, pp_all)
+            };
             work.record(WorkEvent::ProviderZones, nz as u64);
             work.record(WorkEvent::BurnSubsteps, nz as u64);
             spyres_next_micro::timers::count(
@@ -1418,7 +1459,16 @@ impl Composer {
             let lin_timer = spyres_next_micro::timers::guard(
                 spyres_next_micro::timers::Slot::ComposeLinear,
             );
-            let d = self.block_solve(&lo, &up, &sblk, &r)?;
+            let (d, sys) = self.block_solve::<N, NN>(&lo, &up, blk, &r)?;
+            sblk = Arc::clone(&sys);
+            memo = Some(Arc::new(NetMemo {
+                y: y_used,
+                dydt: f_burn.clone(),
+                blk: sys,
+                jac: jac_all,
+                eps: eps_all,
+                pp: pp_all,
+            }));
             work.record(WorkEvent::Factorization, 1);
             drop(lin_timer);
             // MESA's damping for negative mass fractions
@@ -1461,9 +1511,14 @@ impl Composer {
             }
             let c_prev = std::mem::replace(&mut c_last, change);
             let quiet_err = match self.block.quiet {
-                Some(delta) => {
-                    quiet_error(&sblk, &mass_number, &lo, &up, &step, delta)
-                }
+                Some(delta) => quiet_error::<N, NN>(
+                    &sblk.b,
+                    &mass_number,
+                    &lo,
+                    &up,
+                    &step,
+                    delta,
+                ),
                 _ => 0.0,
             };
             #[allow(clippy::float_cmp)]
@@ -2021,7 +2076,8 @@ impl Composer {
         let cut = r.fast_rate_above;
         let eps: Vec<[f64; 5]> = (0..nz)
             .map(|k| {
-                let (jac, pp, e) = (&m.jac[k], &m.pp[k], &m.eps[k]);
+                let (jac, pp, e) =
+                    (&m.jac[k * NN..(k + 1) * NN], &m.pp[k], &m.eps[k]);
                 let along = |df: &[f64], fixed: f64| {
                     response::along_solution(
                         dt[k],
@@ -2041,7 +2097,7 @@ impl Composer {
                 ]
             })
             .collect();
-        let jac: Vec<f64> = m.jac.iter().flatten().copied().collect();
+        let jac: Vec<f64> = m.jac.clone();
         let pp: Vec<f64> = m.pp.iter().flatten().copied().collect();
         let sp = &self.net.species;
         let region = response::region_response(

@@ -136,6 +136,17 @@ pub struct ZoneNet {
     pub cats: [f64; NUM_EPS_CATEGORIES],
 }
 
+/// What a zone evaluation fills (#2228).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Fill {
+    /// The energy outputs.
+    Eps,
+    /// `eps_nuc`, `dY/dt` and the Jacobian, for the composition solve.
+    Compose,
+    /// Everything.
+    Full,
+}
+
 impl CompiledNetwork {
     /// Loads the MESA network file `net_name` (for example `"basic.net"`)
     /// from the installed data and compiles it.
@@ -321,11 +332,12 @@ impl CompiledNetwork {
         abar: f64,
         zbar: f64,
     ) -> Result<(f64, f64), CompileError> {
-        self.eval_ws_mode::<P>(ws, x, ln_rho, ln_t, abar, zbar, true)
+        self.eval_ws_mode::<P>(ws, x, ln_rho, ln_t, abar, zbar, Fill::Full)
     }
 
-    /// As `eval_ws`; with `full = false` an `approx21` network fills only
-    /// the energy outputs ([`A21Net::eval_eps`]).
+    /// As `eval_ws`; an `approx21` network fills only the energy outputs
+    /// with [`Fill::Eps`] ([`A21Net::eval_eps`]) and what the composition
+    /// solve reads with [`Fill::Compose`] ([`A21Net::eval_compose`]).
     #[allow(clippy::too_many_arguments)]
     fn eval_ws_mode<P: MathPolicy>(
         &self,
@@ -335,14 +347,14 @@ impl CompiledNetwork {
         ln_t: f64,
         abar: f64,
         zbar: f64,
-        full: bool,
+        fill: Fill,
     ) -> Result<(f64, f64), CompileError> {
         match P::ARITHMETIC {
             Arithmetic::Exact => {
-                self.eval_with::<Exact>(ws, x, ln_rho, ln_t, abar, zbar, full)
+                self.eval_with::<Exact>(ws, x, ln_rho, ln_t, abar, zbar, fill)
             }
             Arithmetic::Fast => self
-                .eval_with::<PolyFast>(ws, x, ln_rho, ln_t, abar, zbar, full),
+                .eval_with::<PolyFast>(ws, x, ln_rho, ln_t, abar, zbar, fill),
         }
     }
 
@@ -355,7 +367,7 @@ impl CompiledNetwork {
         ln_t: f64,
         abar: f64,
         zbar: f64,
-        full: bool,
+        fill: Fill,
     ) -> Result<(f64, f64), CompileError> {
         let comp = get_composition_info_from_props(&self.props, x, true);
         let t = Exact::exp(ln_t);
@@ -375,8 +387,10 @@ impl CompiledNetwork {
                 comp.ye,
                 &self.rate_factors,
             ),
-            (Kind::Approx21(n), NetWorkspace::Approx21(w)) if full => n
-                .eval::<Q>(
+            (Kind::Approx21(n), NetWorkspace::Approx21(w))
+                if fill == Fill::Compose =>
+            {
+                n.eval_compose::<Q>(
                     w,
                     x,
                     t,
@@ -386,7 +400,23 @@ impl CompiledNetwork {
                     zbar,
                     comp.ye,
                     &self.rate_factors,
-                ),
+                )
+            }
+            (Kind::Approx21(n), NetWorkspace::Approx21(w))
+                if fill == Fill::Full =>
+            {
+                n.eval::<Q>(
+                    w,
+                    x,
+                    t,
+                    ln_t / ln10,
+                    rho,
+                    abar,
+                    zbar,
+                    comp.ye,
+                    &self.rate_factors,
+                )
+            }
             (Kind::Approx21(n), NetWorkspace::Approx21(w)) => n.eval_eps::<Q>(
                 w,
                 x,
@@ -523,6 +553,63 @@ impl CompiledNetwork {
         self.write(ws, t_rho, &mut eps, &mut dydt, 0, 1, &mut jac, Some(out));
         (out.dydt, out.jac) = (dydt, jac);
         [out.eps_nuc, out.d_eps_d_ln_t, out.d_eps_d_ln_rho] = eps;
+        Ok(())
+    }
+
+    /// As [`CompiledNetwork::eval_zone`], but fills only `eps_nuc`, `dydt`
+    /// and `jac` of `out`, the outputs the composition solve reads, with
+    /// the same bits (#2228); its other fields are left as they were in
+    /// release builds and set to `NaN` in debug builds. An
+    /// `approx21` network with `Consistent` semantics forms only these
+    /// ([`A21Net::eval_compose`]); other networks evaluate everything.
+    ///
+    /// # Errors
+    /// As [`CompiledNetwork::eval_zone`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn eval_zone_compose<P: MathPolicy>(
+        &self,
+        ws: &mut NetWorkspace,
+        x: &[f64],
+        ln_rho: f64,
+        ln_t: f64,
+        abar: f64,
+        zbar: f64,
+        out: &mut ZoneNet,
+    ) -> Result<(), CompileError> {
+        if !matches!(ws, NetWorkspace::Approx21(_)) {
+            return self.eval_zone::<P>(ws, x, ln_rho, ln_t, abar, zbar, out);
+        }
+        self.eval_ws_mode::<P>(ws, x, ln_rho, ln_t, abar, zbar, Fill::Compose)?;
+        let NetWorkspace::Approx21(w) = ws else {
+            unreachable!("checked above")
+        };
+        let n = self.ni;
+        out.dydt.resize(n, 0.0);
+        out.jac.resize(n * n, 0.0);
+        out.eps_nuc = w.eps_nuc;
+        // Debug builds mark the fields this evaluation does not form, so
+        // that a reader of them fails at once in the tests.
+        if cfg!(debug_assertions) {
+            out.d_eps_d_ln_rho = f64::NAN;
+            out.d_eps_d_ln_t = f64::NAN;
+            out.eps_neu_total = f64::NAN;
+            out.cats = [f64::NAN; NUM_EPS_CATEGORIES];
+            for v in [
+                &mut out.d_eps_dy,
+                &mut out.d_dydt_d_ln_rho,
+                &mut out.d_dydt_d_ln_t,
+            ] {
+                v.clear();
+                v.resize(n, f64::NAN);
+            }
+        }
+        let (dy, _, _, jm) = w.molar();
+        for i in 0..n {
+            out.dydt[i] = dy[i];
+            for j in 0..n {
+                out.jac[j * n + i] = jm[i * n + j];
+            }
+        }
         Ok(())
     }
 }
@@ -736,7 +823,7 @@ impl<P: MathPolicy> Provider<P> for EpsOnly {
                         ln_t,
                         input.abar[k],
                         input.zbar[k],
-                        false,
+                        Fill::Eps,
                     )
                     .map_err(|e| MicroError::Oracle {
                         provider: NAME,

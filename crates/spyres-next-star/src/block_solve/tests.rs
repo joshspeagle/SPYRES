@@ -46,7 +46,13 @@ fn system(n: usize, nz: usize, seed: u64) -> BlockSystem {
     let lo = (0..nz).map(|k| a[k]).collect();
     let up = (0..nz).map(|k| a[k + 1]).collect();
     let r = (0..nz * n).map(|_| next()).collect();
-    BlockSystem { n, b, lo, up, r }
+    BlockSystem {
+        n,
+        b: b.into(),
+        lo,
+        up,
+        r,
+    }
 }
 
 fn bits(v: &[f64]) -> Vec<u64> {
@@ -207,6 +213,51 @@ fn both_kernels_solve_the_system_and_agree() {
     }
 }
 
+#[test]
+fn blocks_in_parts_give_the_bits_of_one_flat_array() {
+    for n in [8, 22] {
+        let flat = system(n, 700, 0xb10c + n as u64);
+        let nn = n * n;
+        let all = flat.b[0..flat.b.len()].to_vec();
+        // Parts of 16 blocks, the last one short, as the composer makes them.
+        let parts: Vec<Vec<f64>> =
+            all.chunks(16 * nn).map(<[f64]>::to_vec).collect();
+        let split = BlockSystem {
+            b: super::Blocks::from_parts(parts, nn),
+            ..flat.clone()
+        };
+        assert_eq!(split.b.len(), all.len());
+        for k in [0, 15, 16, 17, 699] {
+            assert_eq!(
+                bits(&split.b[k * nn..(k + 1) * nn]),
+                bits(&all[k * nn..(k + 1) * nn])
+            );
+        }
+        for (a, b) in run_all(&flat).into_iter().zip(run_all(&split)) {
+            assert_eq!(bits(&a.unwrap()), bits(&b.unwrap()), "n {n}");
+        }
+    }
+}
+
+#[test]
+#[should_panic(expected = "crosses a part boundary")]
+fn a_range_across_two_parts_is_refused() {
+    let b = super::Blocks::from_parts(vec![vec![0.0; 4], vec![0.0; 4]], 4);
+    let _ = &b[2..6];
+}
+
+#[test]
+#[should_panic(expected = "must not be longer")]
+fn a_last_part_longer_than_the_others_is_refused() {
+    let _ = super::Blocks::from_parts(vec![vec![0.0; 4], vec![0.0; 8]], 4);
+}
+
+#[test]
+#[should_panic(expected = "whole blocks")]
+fn a_part_that_is_not_whole_blocks_is_refused() {
+    let _ = super::Blocks::from_parts(vec![vec![0.0; 6], vec![0.0; 6]], 4);
+}
+
 fn run_all(sys: &BlockSystem) -> Vec<Result<Vec<f64>, BlockFailure>> {
     let sys = Arc::new(sys.clone());
     let pool = Pool::new(4);
@@ -264,7 +315,7 @@ fn lu_kernel_does_not_cancel_a_large_neighbour_across_an_unmixed_face() {
     // Zone 30 alone: B_30 d = r_30 (lo_30 = up_30 = 0).
     let alone = BlockSystem {
         n,
-        b: sys.b[30 * 64..31 * 64].to_vec(),
+        b: sys.b[30 * 64..31 * 64].to_vec().into(),
         lo: vec![0.0],
         up: vec![0.0],
         r: sys.r[30 * 8..31 * 8].to_vec(),

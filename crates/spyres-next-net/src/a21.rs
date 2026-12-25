@@ -520,6 +520,111 @@ impl A21Program {
         o.deps_drho = er;
     }
 
+    /// The outputs the composition solve reads, `dydt`, `jac` and
+    /// `eps_total`, bit for bit as [`A21Program::eval`] with `jac` forms
+    /// them; the partials (`dfdt`, `dfdrho`, `deps_dt`, `deps_drho`,
+    /// `deps_dy`) are left as they were (#2228).
+    ///
+    /// A flux whose rate product `v` is zero (`+0.0` or `-0.0`) is formed
+    /// only through the terms of its `Y`-dependent rates, which leave out
+    /// one rate factor and so need not vanish. Its other terms, `c yp v`
+    /// in `dydt`, `q yp v` in the energy and `c v prod_{l != p} Y_l` in
+    /// the Jacobian, are products of a zero with finite numbers when every
+    /// `Y` is finite (each `Y` and each coefficient is finite, and a
+    /// product of at most four `Y <= 1` stays finite), so they are zeros
+    /// of either sign; each accumulator starts at `+0.0` and is never
+    /// `-0.0`, so adding them leaves it unchanged. With a non-finite `Y`
+    /// every flux is formed.
+    pub fn eval_compose(
+        &self,
+        y: &[f64],
+        r: &A21Rates<'_>,
+        t: f64,
+        o: &mut A21Out,
+    ) {
+        let ns = self.ns;
+        let ff = eval_fe56ec_fake_factor(self.fake_in, self.fake_tmin, t);
+        o.dydt.fill(0.0);
+        o.jac.fill(0.0);
+        let skip_zero = y[..ns].iter().all(|v| v.is_finite());
+        let mut e0 = 0.0;
+        let mut av = [0.0_f64; 4];
+        let mut dyv = [(0usize, 0.0_f64); 16];
+        for f in 0..self.nflux {
+            let ys =
+                &self.y_idx[self.y_off[f] as usize..self.y_off[f + 1] as usize];
+            let fc = &self.f_code
+                [self.f_off[f] as usize..self.f_off[f + 1] as usize];
+            let mut v = 1.0;
+            for (k, &c) in fc.iter().enumerate() {
+                let a = Self::value(c, r, ff);
+                av[k] = a;
+                v *= a;
+            }
+            let zero = skip_zero && v == 0.0;
+            let mut yp = 1.0;
+            for &j in ys {
+                yp *= y[j as usize];
+            }
+            let nus = self.nu_off[f] as usize..self.nu_off[f + 1] as usize;
+            let mut nd = 0;
+            if !zero {
+                let phi = yp * v;
+                for k in nus.clone() {
+                    let i = self.nu_sp[k] as usize;
+                    o.dydt[i] += self.nu_c[k] * phi;
+                }
+                e0 += self.q[f] * phi;
+                for p in 0..ys.len() {
+                    let mut prod = v;
+                    for (q2, &j) in ys.iter().enumerate() {
+                        if q2 != p {
+                            prod *= y[j as usize];
+                        }
+                    }
+                    dyv[nd] = (ys[p] as usize, prod);
+                    nd += 1;
+                }
+            }
+            for (k, &c) in fc.iter().enumerate() {
+                if c == FAKE {
+                    continue;
+                }
+                let (_, _, _, sign, rk) = Self::factor(c, r, ff);
+                for &(j, which) in &self.rate_dy[rk] {
+                    let d = if which == 0 { r.dy1[rk] } else { r.dy2[rk] };
+                    let mut prod = yp * f64::from(sign) * d;
+                    for (l, &a) in av[..fc.len()].iter().enumerate() {
+                        if l != k {
+                            prod *= a;
+                        }
+                    }
+                    dyv[nd] = (j as usize, prod);
+                    nd += 1;
+                }
+            }
+            for &(j, d) in &dyv[..nd] {
+                for k in nus.clone() {
+                    let i = self.nu_sp[k] as usize;
+                    o.jac[i * ns + j] += self.nu_c[k] * d;
+                }
+            }
+        }
+        o.eps_total = e0;
+    }
+
+    /// Value of factor code `c`.
+    #[inline]
+    fn value(c: u32, r: &A21Rates<'_>, ff: f64) -> f64 {
+        if c == FAKE {
+            ff
+        } else if c & ONE_MINUS != 0 {
+            1.0 - r.rs[(c & !ONE_MINUS) as usize]
+        } else {
+            r.rs[c as usize]
+        }
+    }
+
     /// Species whose abundance rate `r` depends on, with the partial array
     /// (`0`: `dratdumdy1`, `1`: `dratdumdy2`).
     #[must_use]
