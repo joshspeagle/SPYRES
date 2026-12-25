@@ -27,7 +27,7 @@ use spyres_next_engine::error::EngineError;
 use spyres_next_engine::products::StepProducts;
 use spyres_next_engine::state::{Derived, State};
 use spyres_next_engine::transport::{
-    CarryFn, CarryXFn, Corrector, Transport, TransportMode,
+    CarryFn, Corrector, Transport, TransportMode,
 };
 use spyres_next_engine::Component;
 use spyres_next_num::{CostCounters, MathPolicy, Real, WorkEvent};
@@ -435,18 +435,6 @@ impl<P: MathPolicy> Transport<P> for ConvectiveMixing {
     ) -> Result<(), EngineError> {
         match &self.composer {
             Some(c) => c.carry_starts(new_dm, carry),
-            None => Ok(()),
-        }
-    }
-
-    /// The composer's BDF2 history
-    /// ([`crate::compose::Composer::carry_history`]).
-    fn carry_composition_through_remesh(
-        &mut self,
-        carry: &mut CarryXFn<'_>,
-    ) -> Result<(), EngineError> {
-        match &self.composer {
-            Some(c) => c.carry_history(carry),
             None => Ok(()),
         }
     }

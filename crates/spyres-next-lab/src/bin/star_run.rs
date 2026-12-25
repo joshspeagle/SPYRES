@@ -640,11 +640,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // `STAR_KEEP_D=0` (lab probe): later passes re-evaluate the mixing
     // coefficients (default 1 with the corrector, `#2225`).
     cfg.keep_first_pass_d = flag("STAR_KEEP_D", cfg.keep_first_pass_d)?;
-    // `STAR_BDF2=1` (lab departure A', `#2226`): BDF2 for the coupled
-    // burn and mixing.
+    // `STAR_BDF2=1` (lab departure A'', `#2226`): BDF2 for the burn
+    // increment, mixing backward Euler.
     cfg.bdf2_burn = flag("STAR_BDF2", cfg.bdf2_burn)?;
     // `STAR_BDF2_FLOOR=<X>` (lab, `#2226`): the BDF2 burn tolerates mass
-    // fractions down to `-X` before it falls back to backward Euler.
+    // fractions down to `-X` before a cell falls back to backward Euler.
     if let Some(f) = num("STAR_BDF2_FLOOR")? {
         if !(f >= 0.0 && f.is_finite()) {
             return Err(
@@ -984,6 +984,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     std::fs::write(out.join("steps.tsv"), steps_tsv)?;
     let w = &res.work;
     let mut txt = preamble;
+    // A prescribed step the run did not take (#2226): in a case run
+    // MESA's step limits act as rails and cut a frozen schedule, and a
+    // retry shortens a step; either way the run is off the schedule.
+    let off: Vec<u64> = res
+        .steps
+        .iter()
+        .zip(&cfg.schedule)
+        .filter(|(r, d)| (r.dt - **d).abs() > 1e-12 * d.abs())
+        .map(|(r, _)| r.model)
+        .collect();
+    if let Some(first) = off.first() {
+        let _ = writeln!(
+            txt,
+            "WARNING: {} of {} prescribed steps were not taken as \
+             prescribed (first at model {first}): step limits act as rails \
+             on a frozen schedule (STAR_MESA_LIMITS=0 turns MESA's off), \
+             and retries shorten steps",
+            off.len(),
+            res.steps.len().min(cfg.schedule.len())
+        );
+    }
     let step_wall: f64 = res.steps.iter().map(|r| r.wall_s).sum();
     let mut tot = [0u64; spyres_next_micro::timers::N_SLOTS];
     for r in &res.steps {

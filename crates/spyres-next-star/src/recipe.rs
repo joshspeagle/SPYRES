@@ -239,10 +239,10 @@ pub struct StarConfig {
     /// passes, a splitting estimate that does not fall with `dt`. Off is a
     /// lab probe.
     pub keep_first_pass_d: bool,
-    /// Lab departure A' (`#2226`): BDF2 for the coupled burn and mixing
-    /// ([`Composer::bdf2`]); default off (backward Euler).
+    /// Lab departure A'' (`#2226`): BDF2 for the burn increment, mixing
+    /// backward Euler ([`Composer::bdf2`]); default off (backward Euler).
     pub bdf2_burn: bool,
-    /// Floor of the BDF2 burn's fallback tests, in mass fraction
+    /// Floor of the BDF2 burn's fallback test, in mass fraction
     /// ([`Composer::bdf2_floor`], lab, `#2226`); default `0`.
     pub bdf2_floor: f64,
     /// MESA's `sig_term_limit`

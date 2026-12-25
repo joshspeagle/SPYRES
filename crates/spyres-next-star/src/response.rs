@@ -93,8 +93,9 @@ pub(crate) struct ResponseTry {
     /// Per zone: `d(dY/dt)/d ln rho`, `d(dY/dt)/d ln T` and `d eps / dY`,
     /// species-wise, `3 n` per zone, zone after zone.
     pub pp: Vec<f64>,
-    /// The burn's step (s) and predicted `ln rho`, `ln T`.
-    pub dt: f64,
+    /// The burn's step per zone (s; `beta dt` in a BDF2 cell, `#2226`)
+    /// and predicted `ln rho`, `ln T`.
+    pub dt: Vec<f64>,
     pub ln_rho: Vec<f64>,
     pub ln_t: Vec<f64>,
     /// A burn waits for its back substitution.
@@ -217,7 +218,10 @@ pub fn zone_response(
 /// mixing gives `dY_h1 = dt sum_j dm_j (d f_h1 / d ln q)_j d ln q_j / (M
 /// (1 - dt <J>))`, `<J>` the mass mean of `d f_h1 / dY_h1`. `jac` and
 /// `pp` are per zone as in [`ResponseTry`] for `n` species, `h1` and
-/// `he4` the species indices.
+/// `he4` the species indices. `dt` is the burn's step per cell (s); a
+/// region whose cells burn over different steps (BDF2 and backward-Euler
+/// cells, `#2226`) takes `dY_h1 = sum_j dt_j dm_j (d f_h1 / d ln q)_j d ln
+/// q_j / (M - sum_j dt_j dm_j J_j)`.
 #[must_use]
 pub fn region_response(
     (n, h1, he4): (usize, usize, usize),
@@ -225,7 +229,7 @@ pub fn region_response(
     pp: &[f64],
     dm: &[f64],
     a: &[f64],
-    dt: f64,
+    dt: &[f64],
 ) -> Vec<[f64; 4]> {
     let nz = dm.len();
     let per: Vec<[f64; 4]> = (0..nz)
@@ -248,13 +252,19 @@ pub fn region_response(
             end += 1;
         }
         let m: f64 = dm[start..end].iter().sum();
-        let jbar: f64 =
-            (start..end).map(|k| dm[k] * per[k][2]).sum::<f64>() / m;
-        let den = m * (1.0 - dt * jbar);
+        #[allow(clippy::float_cmp)]
+        let uniform = dt[start..end].iter().all(|v| *v == dt[start]);
+        let den = if uniform {
+            let jbar: f64 =
+                (start..end).map(|k| dm[k] * per[k][2]).sum::<f64>() / m;
+            m * (1.0 - dt[start] * jbar)
+        } else {
+            m - (start..end).map(|k| dt[k] * dm[k] * per[k][2]).sum::<f64>()
+        };
         for k in start..end {
             out[k] = [
-                dt * dm[k] * per[k][0] / den,
-                dt * dm[k] * per[k][1] / den,
+                dt[k] * dm[k] * per[k][0] / den,
+                dt[k] * dm[k] * per[k][1] / den,
                 per[k][3],
                 region,
             ];
