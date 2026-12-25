@@ -362,6 +362,7 @@ impl<P: MathPolicy, R: Recipe<P>> Micro<'_, P, R> {
             derived.kept_inputs.resize(nz, [f64::NAN; 2]);
             derived.kept_inputs[zones.clone()].fill([f64::NAN; 2]);
         }
+        clear_kept_x(derived, nz, state.x.n_species(), zones.clone());
         for k in zones {
             derived.versions.bump(k);
         }
@@ -390,7 +391,17 @@ impl MicroInputs {
         }
     }
 
-    fn invalidate_changed(&self, derived: &mut Derived, s: &State) {
+    /// With `comp = Some((sens, tol))`, a zone whose `ln rho` and `ln T`
+    /// are bit-identical and whose composition changed keeps its data
+    /// when its bound plus `sens * sum_i |X_i - X_i^eval|` is at most
+    /// `tol`, recording the composition its data were evaluated at
+    /// ([`Derived::kept_x`]) and charging the term to the cache share.
+    fn invalidate_changed(
+        &self,
+        derived: &mut Derived,
+        s: &State,
+        comp: Option<(f64, f64)>,
+    ) {
         let nz = s.n_zones();
         let ns = s.x.n_species();
         if self.ln_rho.len() != nz
@@ -402,14 +413,83 @@ impl MicroInputs {
         }
         let same = |a: f64, b: f64| a.to_bits() == b.to_bits();
         for k in 0..nz {
-            let unchanged = same(self.ln_rho[k], s.ln_rho[k])
-                && same(self.ln_t[k], s.ln_t[k])
-                && (0..ns).all(|i| same(self.x.get(i, k), s.x.get(i, k)));
-            if !unchanged {
-                derived.versions.0[k] = 0;
+            let same_thermo = same(self.ln_rho[k], s.ln_rho[k])
+                && same(self.ln_t[k], s.ln_t[k]);
+            if same_thermo
+                && (0..ns).all(|i| same(self.x.get(i, k), s.x.get(i, k)))
+            {
+                continue;
             }
+            if let Some((sens, tol)) = comp {
+                if same_thermo
+                    && derived.versions.0[k] != 0
+                    && keep_composition(derived, &self.x, s, k, sens, tol)
+                {
+                    continue;
+                }
+            }
+            derived.versions.0[k] = 0;
         }
     }
+}
+
+/// Clears the composition records of `zones` ([`Derived::kept_x`]).
+fn clear_kept_x(d: &mut Derived, nz: usize, ns: usize, zones: Range<usize>) {
+    if !d.kept_x.is_empty() {
+        d.kept_x.resize(nz * ns, f64::NAN);
+        d.kept_x[zones.start * ns..zones.end * ns].fill(f64::NAN);
+    }
+    if !d.comp_bound.is_empty() {
+        d.comp_bound.resize(nz, 0.0);
+        d.comp_bound[zones].fill(0.0);
+    }
+}
+
+/// Keeps the data of zone `k` across a composition change from `before`
+/// to `s` when the bound allows (see [`MicroInputs::invalidate_changed`]);
+/// returns whether it kept them.
+fn keep_composition(
+    d: &mut Derived,
+    before: &SpeciesMajor,
+    s: &State,
+    k: usize,
+    sens: f64,
+    tol: f64,
+) -> bool {
+    let (nz, ns) = (s.n_zones(), s.x.n_species());
+    d.kept_x.resize(nz * ns, f64::NAN);
+    d.comp_bound.resize(nz, 0.0);
+    d.extrapolated.resize(nz, 0.0);
+    d.kept_inputs.resize(nz, [f64::NAN; 2]);
+    let row = k * ns..(k + 1) * ns;
+    let recorded = !d.kept_x[row.start].is_nan();
+    let eval = |i: usize| {
+        if recorded {
+            d.kept_x[row.start + i]
+        } else {
+            before.get(i, k)
+        }
+    };
+    let b = sens
+        * (0..ns)
+            .map(|i| (s.x.get(i, k) - eval(i)).abs())
+            .sum::<f64>();
+    let thermo = d.extrapolated[k] - d.comp_bound[k];
+    let total = thermo + b;
+    if total.is_nan() || total > tol {
+        return false;
+    }
+    if !recorded {
+        for i in 0..ns {
+            d.kept_x[row.start + i] = before.get(i, k);
+        }
+    }
+    if d.kept_inputs[k][0].is_nan() {
+        d.kept_inputs[k] = [s.ln_rho[k], s.ln_t[k]];
+    }
+    d.comp_bound[k] = b;
+    d.extrapolated[k] = total;
+    true
 }
 
 /// Per zone, a first-order bound on how far the microphysics held in
@@ -515,13 +595,16 @@ fn keep_settled(
     let bounds = input_moves(layout, from, derived, x);
     derived.extrapolated.resize(nz, 0.0);
     derived.kept_inputs.resize(nz, [f64::NAN; 2]);
+    let ns = from.x.n_species();
     for (k, b) in bounds.iter().enumerate() {
-        if *b <= cache_tol {
-            derived.extrapolated[k] = *b;
+        let c = derived.comp_bound.get(k).copied().unwrap_or(0.0);
+        if *b + c <= cache_tol {
+            derived.extrapolated[k] = *b + c;
             derived.kept_inputs[k] = [from.ln_rho[k], from.ln_t[k]];
         } else {
             derived.versions.0[k] = 0;
             derived.kept_inputs[k] = [f64::NAN; 2];
+            clear_kept_x(derived, nz, ns, k..k + 1);
         }
     }
 }
@@ -756,6 +839,9 @@ pub struct Engine<P: MathPolicy, R: Recipe<P>, E: Extras> {
     dials: Dials,
     species: Vec<Nuclide>,
     max_tries: u32,
+    /// Composition sensitivity `S` of the cached microphysics (`#2225`);
+    /// `0` keeps no zone across a composition change.
+    comp_sensitivity: f64,
     work: CostCounters,
     wasted: CostCounters,
     _policy: PhantomData<P>,
@@ -833,6 +919,7 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             dials: settings.dials,
             species: settings.species,
             max_tries: settings.max_tries,
+            comp_sensitivity: 0.0,
             work: CostCounters::default(),
             wasted: CostCounters::default(),
             _policy: PhantomData,
@@ -963,6 +1050,30 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
     /// The shared products of the last try ([`StepProducts`]).
     pub const fn products(&self) -> &StepProducts {
         &self.products
+    }
+
+    /// Sets the composition sensitivity `S` (largest `|d f / d X|` of the
+    /// cached fields, relative, with `ln P` absolute) with which a zone's
+    /// microphysics are kept across a split stage that changes only its
+    /// composition, charged as `S * sum_i |dX_i|` to the cache share;
+    /// `0` (default) re-evaluates every changed zone (`#2225`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::Component`] for a negative or non-finite
+    /// value.
+    pub fn set_composition_sensitivity(
+        &mut self,
+        s: f64,
+    ) -> Result<(), EngineError> {
+        if !(s.is_finite() && s >= 0.0) {
+            return Err(EngineError::Component {
+                component: "cache",
+                message: format!("composition sensitivity {s}"),
+            });
+        }
+        self.comp_sensitivity = s;
+        Ok(())
     }
 
     /// Sets the external mass-change rate (a binary driver's transfer
@@ -1248,11 +1359,21 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             .iter()
             .enumerate()
             .filter(|(_, v)| !v[0].is_nan())
-            .map(|(zone, v)| KeptZone {
-                zone,
-                ln_rho: v[0],
-                ln_t: v[1],
-                bound: d.extrapolated.get(zone).copied().unwrap_or(0.0),
+            .map(|(zone, v)| {
+                let ns = self.state.current().x.n_species();
+                let x = d
+                    .kept_x
+                    .get(zone * ns..(zone + 1) * ns)
+                    .filter(|r| !r[0].is_nan())
+                    .map_or_else(Vec::new, <[f64]>::to_vec);
+                KeptZone {
+                    zone,
+                    ln_rho: v[0],
+                    ln_t: v[1],
+                    bound: d.extrapolated.get(zone).copied().unwrap_or(0.0),
+                    x,
+                    comp_bound: d.comp_bound.get(zone).copied().unwrap_or(0.0),
+                }
             })
             .collect()
     }
@@ -1279,6 +1400,21 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             }
             at.ln_rho[z.zone] = z.ln_rho;
             at.ln_t[z.zone] = z.ln_t;
+            if !z.x.is_empty() {
+                if z.x.len() != at.x.n_species() {
+                    return Err(EngineError::Component {
+                        component: "snapshot",
+                        message: format!(
+                            "kept zone {} has {} mass fractions",
+                            z.zone,
+                            z.x.len()
+                        ),
+                    });
+                }
+                for (i, v) in z.x.iter().enumerate() {
+                    at.x.set(i, z.zone, *v);
+                }
+            }
         }
         let c = &self.components;
         let micro = Micro::<P, R> {
@@ -1297,9 +1433,16 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
         let d = &mut self.derived;
         d.extrapolated.resize(nz, 0.0);
         d.kept_inputs.resize(nz, [f64::NAN; 2]);
+        let ns = at.x.n_species();
         for z in kept {
             d.extrapolated[z.zone] = z.bound;
             d.kept_inputs[z.zone] = [z.ln_rho, z.ln_t];
+            if !z.x.is_empty() {
+                d.kept_x.resize(nz * ns, f64::NAN);
+                d.comp_bound.resize(nz, 0.0);
+                d.kept_x[z.zone * ns..(z.zone + 1) * ns].copy_from_slice(&z.x);
+                d.comp_bound[z.zone] = z.comp_bound;
+            }
         }
         Ok(())
     }
@@ -1460,6 +1603,9 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
     /// earlier try.
     fn attempt(&mut self, dt: f64) -> Result<Vec<EstimatorTerm>, EngineError> {
         let mut terms = Vec::new();
+        let tol = self.budget.tolerance(ErrorSource::Cache);
+        let comp = (self.comp_sensitivity > 0.0 && tol > 0.0)
+            .then_some((self.comp_sensitivity, tol));
         self.products.clear();
         let stages = self.components.splitting.stages().to_vec();
         for stage in stages {
@@ -1478,7 +1624,7 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
                         h,
                         &mut self.work,
                     )?;
-                    before.invalidate_changed(&mut self.derived, trial);
+                    before.invalidate_changed(&mut self.derived, trial, comp);
                     self.components
                         .transport
                         .write_products(&mut self.products);
@@ -1493,7 +1639,7 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
                         h,
                         &mut self.work,
                     )?;
-                    before.invalidate_changed(&mut self.derived, trial);
+                    before.invalidate_changed(&mut self.derived, trial, comp);
                     self.components.burn.write_products(&mut self.products);
                     self.check_products()?;
                 }
@@ -1515,7 +1661,11 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
                         {
                             self.products.mass_map = Some(map);
                         }
-                        before.invalidate_changed(&mut self.derived, trial);
+                        before.invalidate_changed(
+                            &mut self.derived,
+                            trial,
+                            comp,
+                        );
                     }
                 }
                 SplitOp::Structure => {
@@ -1961,7 +2111,7 @@ pub struct EngineSnapshot {
 
 /// A zone whose microphysics were kept from the last Newton iterate
 /// ([`EngineSnapshot::kept`]).
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct KeptZone {
     /// Zone index.
     pub zone: usize,
@@ -1971,6 +2121,12 @@ pub struct KeptZone {
     pub ln_t: f64,
     /// The error bound charged for them ([`Derived::extrapolated`]).
     pub bound: f64,
+    /// The mass fractions they were evaluated at, when a split stage
+    /// changed the composition under them ([`Derived::kept_x`]); empty
+    /// for the state's composition.
+    pub x: Vec<f64>,
+    /// The part of `bound` charged for that change.
+    pub comp_bound: f64,
 }
 
 /// A provider input found out of domain on a trial state, recovered by a
