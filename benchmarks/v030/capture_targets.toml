@@ -117,6 +117,12 @@ jacobian_zones = "1:100000"
 optional = true
 notes = "Full Jacobians at mid main sequence."
 
+[[targets.windows]]
+label = "late"
+models = "424-427"
+status = "ready"
+notes = "Late main sequence near end of part (run ends at model 430; no Jacobians) for element diffusion (P-DIFF). Verified m=424..427 (nz=1764,1770,1769,1766; 78/78 shared history cols, 0 diffs across models 1..420 vs mesa-histories-v4)."
+
 [[targets]]
 name = "20M-rotation"
 suite = "star"
