@@ -136,6 +136,9 @@ def test_ci_job_selection_runs_everything_unless_change_is_narrow() -> None:
         ".cargo/config.toml",
         "pyproject.toml",
         "build.rs",
+        ".github/workflows/ci.yml",
+        "scripts/ci/select_jobs.py",
+        "scripts/ci/check_freeze.py",
     ):
         assert sel.select([path, "docs/index.md"], "pull_request") == (
             all_with_frozen
@@ -150,8 +153,6 @@ def test_ci_job_selection_runs_everything_unless_change_is_narrow() -> None:
         "scripts/mesa_reference/run_all_oracles.py",
         "benchmarks/migration_map/controls.toml",
         "benchmarks/migration_map_evidence_allowlist.toml",
-        "scripts/ci/select_jobs.py",
-        ".github/workflows/ci.yml",
         "tests/fixtures/zams.mod",
         "tests/conftest.txt",
         "crates/spyres-math/tests/data/binary128_vectors.tsv",

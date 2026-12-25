@@ -640,6 +640,12 @@ def test_real_repo_freeze_guard_ci_and_release_wiring() -> None:
     assert "scripts/ci/check_freeze.py" in docs_runs
     assert "ruff format --check" in docs_runs and "check_freeze.py" in docs_runs
     assert "mypy --strict" in docs_runs and "check_freeze.py" in docs_runs
+    py_runs = "\n".join(
+        str(step["run"])
+        for step in jobs["python-jax-tests"]["steps"]
+        if isinstance(step, dict) and "run" in step
+    )
+    assert "refs/tags/v0.2.0" in py_runs
 
     t1_jobs = (
         "strict-cross-machine-gate",

@@ -22,7 +22,9 @@ runs on ``main`` after the merge.
 In addition, ``frozen_gates`` becomes ``true`` on any pull request that
 touches the shared workspace (``Cargo.toml``, ``Cargo.lock``,
 ``rust-toolchain.toml``, ``clippy.toml``, ``.clippy.toml``,
-``pyproject.toml``, ``build.rs``, ``.cargo/``),
+``pyproject.toml``, ``build.rs``, ``.cargo/``), the freeze-gate wiring
+(``.github/workflows/ci.yml``, ``scripts/ci/select_jobs.py``,
+``scripts/ci/check_freeze.py``),
 ``.claude/rules/verification-and-governance.md``, any crate manifest or
 ``build.rs``, ``crates/spyres-math/tests/math/routing_governance.rs``, or
 any non-test file of a frozen or shared crate listed in
@@ -69,6 +71,9 @@ _WORKSPACE_FILES = frozenset(
         ".clippy.toml",
         "pyproject.toml",
         "build.rs",
+        ".github/workflows/ci.yml",
+        "scripts/ci/select_jobs.py",
+        "scripts/ci/check_freeze.py",
     }
 )
 _CRATE_NAME_RE = re.compile(r"`(spyres-[a-z0-9-]+)`")
