@@ -175,8 +175,14 @@ impl Component for BeVarcontrol {
         Ok(())
     }
 
+    /// The local-error estimate is a time error; the change measure is a
+    /// limit on the next step ([`ErrorSource::Change`], `#2226`).
     fn error_sources(&self) -> &'static [ErrorSource] {
-        &[ErrorSource::Time]
+        if self.lte {
+            &[ErrorSource::Time]
+        } else {
+            &[ErrorSource::Change]
+        }
     }
 }
 
@@ -364,8 +370,13 @@ impl Integrator for BeVarcontrol {
         let s: f64 = c.iter().sum();
         #[allow(clippy::cast_precision_loss)] // unknown counts stay below 2^53
         let value = s / n as f64;
+        // The change measure is not a time error (`#2226`).
         EstimatorTerm {
-            source: ErrorSource::Time,
+            source: if self.lte {
+                ErrorSource::Time
+            } else {
+                ErrorSource::Change
+            },
             value,
         }
     }
@@ -428,10 +439,13 @@ impl Controller for MesaController {
         _rails: &Rails,
     ) -> StepDecision {
         // LAB (arm B): exponent 0 leaves the step to the rails; a ratio
-        // over `reject_above` is a veto.
+        // over `reject_above` is a veto. A non-finite ratio is refused
+        // whatever the veto: an infinite veto means "do not judge finite
+        // ratios", not "accept overflow" (`#2226`; the head accepted an
+        // infinite ratio under an infinite veto).
         #[allow(clippy::float_cmp)]
         if self.exponent == 0.0 {
-            if a.ratio.is_nan() || a.ratio > self.reject_above {
+            if !a.ratio.is_finite() || a.ratio > self.reject_above {
                 let f = if a.ratio.is_finite() {
                     (self.safety / a.ratio).max(self.min_factor)
                 } else {
@@ -461,6 +475,31 @@ impl Controller for MesaController {
                 next_dt: dt * factor.min(self.max_factor),
             }
         }
+    }
+
+    /// The change measure's bound on the next step: the accepted branch of
+    /// [`Controller::decide`] for that ratio alone, so that the bound and
+    /// the budget's own proposal together give the step the joint ratio
+    /// gave when the change measure counted as an error (`#2226`); none
+    /// with exponent `0` (MESA's limits set the step). A NaN ratio gives
+    /// a NaN bound, never `max_factor` (the engine refuses it).
+    fn limit(&self, dt: f64, ratio: f64) -> f64 {
+        if ratio.is_nan() {
+            return f64::NAN;
+        }
+        #[allow(clippy::float_cmp)]
+        if self.exponent == 0.0 {
+            return f64::MAX;
+        }
+        let factor = if ratio > 0.0 {
+            <spyres_next_num::Exact as spyres_next_num::MathPolicy>::pow(
+                self.safety / ratio,
+                self.exponent,
+            )
+        } else {
+            self.max_factor
+        };
+        dt * factor.min(self.max_factor)
     }
 
     fn on_failure(
@@ -725,6 +764,15 @@ impl Controller for StarController {
         }
     }
 
+    /// The fallback's bound; none while a schedule sets the step.
+    fn limit(&self, dt: f64, ratio: f64) -> f64 {
+        if self.schedule.is_empty() {
+            self.fallback.limit(dt, ratio)
+        } else {
+            f64::MAX
+        }
+    }
+
     fn accepted(&mut self, _dt: f64, _a: &Assessment) {
         if self.schedule.pop_front().is_some() {
             self.scheduled_taken += 1;
@@ -745,6 +793,87 @@ impl Controller for StarController {
 mod tests {
     use super::*;
     use spyres_next_num::{Exact, MathPolicy};
+
+    /// `#2226`: under MESA's limits (exponent 0) a non-finite budget ratio
+    /// is refused whatever the veto, an infinite veto included (the head
+    /// accepted an infinite ratio there), and a finite one is not judged.
+    #[test]
+    fn a_non_finite_ratio_is_refused_under_mesa_limits_even_with_an_infinite_veto(
+    ) {
+        let rails = Rails {
+            min_dt: 0.0,
+            max_dt: f64::MAX,
+            max_growth: f64::MAX,
+            limits: Vec::new(),
+        };
+        let assess = |r: f64| Assessment {
+            ratio: r,
+            limiting: Some(ErrorSource::Burn),
+            ratios: [0.0; spyres_next_engine::budget::N_SOURCES],
+        };
+        let mut c = MesaController {
+            exponent: 0.0,
+            reject_above: f64::INFINITY,
+            ..MesaController::default()
+        };
+        let dt = 3.7e13;
+        for r in [f64::INFINITY, f64::NAN] {
+            match c.decide(dt, &assess(r), 1, &rails) {
+                StepDecision::Reject { retry_dt } => {
+                    assert_eq!(retry_dt, dt * c.min_factor, "{r}");
+                }
+                StepDecision::Accept { .. } => panic!("{r} accepted"),
+            }
+        }
+        assert!(matches!(
+            c.decide(dt, &assess(1e300), 1, &rails),
+            StepDecision::Accept { next_dt }
+                if next_dt.to_bits() == f64::MAX.to_bits()
+        ));
+    }
+
+    /// `#2226`: the change measure as a limit gives, together with the
+    /// budget's own proposal, bit for bit the next step the joint ratio
+    /// gave when it counted as an error (exponent 1, the change-measure
+    /// controller), and no bound under MESA's limits (exponent 0).
+    #[test]
+    fn the_change_limit_and_the_budget_step_give_the_old_joint_step() {
+        let rails = Rails {
+            min_dt: 0.0,
+            max_dt: f64::MAX,
+            max_growth: f64::MAX,
+            limits: Vec::new(),
+        };
+        let assess = |r: f64| Assessment {
+            ratio: r,
+            limiting: None,
+            ratios: [0.0; spyres_next_engine::budget::N_SOURCES],
+        };
+        let mut c = MesaController::default();
+        let dt = 3.7e13;
+        for (rb, rc) in
+            [(0.3, 0.9), (0.9, 0.3), (0.0, 1.7), (2.5, 0.0), (0.01, 0.02)]
+        {
+            let joint = match c.decide(dt, &assess(f64::max(rb, rc)), 1, &rails)
+            {
+                StepDecision::Accept { next_dt } => next_dt,
+                StepDecision::Reject { .. } => unreachable!("never rejects"),
+            };
+            let budget = match c.decide(dt, &assess(rb), 1, &rails) {
+                StepDecision::Accept { next_dt } => next_dt,
+                StepDecision::Reject { .. } => unreachable!("never rejects"),
+            };
+            let split = budget.min(c.limit(dt, rc));
+            assert_eq!(joint.to_bits(), split.to_bits(), "{rb} {rc}");
+        }
+        // A NaN change measure is never a growth by `max_factor`; an
+        // infinite one gives a zero step, which the engine refuses.
+        assert!(c.limit(dt, f64::NAN).is_nan());
+        assert_eq!(c.limit(dt, f64::INFINITY), 0.0);
+        c.exponent = 0.0;
+        assert_eq!(c.limit(dt, 50.0), f64::MAX);
+        assert!(c.limit(dt, f64::NAN).is_nan());
+    }
 
     fn past(x0: &[f64], dt0: f64, x1: &[f64]) -> Vec<PastStep> {
         vec![

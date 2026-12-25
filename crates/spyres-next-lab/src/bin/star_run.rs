@@ -628,6 +628,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .max(cfg.mesa_controls.max_timestep_factor_at_high_t);
     }
     if let Some(v) = num("STAR_VETO")? {
+        // Only MESA's limits read the veto; the change measure is no
+        // longer an error it can judge (#2226), so a veto elsewhere
+        // would be a setting that does nothing.
+        if !cfg.mesa_limits {
+            return Err(format!(
+                "STAR_VETO={v} acts only with STAR_MESA_LIMITS=1 (and judges burn, splitting and lag errors, not the change measure, #2226); refused"
+            )
+            .into());
+        }
         cfg.veto = v;
     }
     // `STAR_CORRECTOR=1` (lab): corrector pass with its splitting estimate.
@@ -1292,6 +1301,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         r.event,
         r.hook
     );
+    // The run record names the time error honestly (`#2226`): the change
+    // measure is a next-step limit, so without the local-error estimate
+    // there is no time error estimate at all.
+    if cfg.time_lte {
+        let _ = writeln!(
+            txt,
+            "error budget: Time: local-error estimate, tolerance {:e}",
+            cfg.varcontrol_target
+        );
+    } else {
+        let _ = writeln!(
+            txt,
+            "error budget: Time: not estimated; Change (MESA varcontrol change measure): limit on the next step only, target {:e}",
+            cfg.varcontrol_target
+        );
+    }
     if cfg.mesa_limits {
         write_mesa_limits(&mut txt, &cfg, &species, &res.steps);
     }

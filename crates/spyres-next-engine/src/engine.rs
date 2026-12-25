@@ -2235,9 +2235,10 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
         let controller = c.controller.name();
         let next_dt =
             match c.controller.decide(dt, &basis, time_order, &self.rails) {
-                StepDecision::Accept { next_dt } => {
-                    valid_dt(next_dt, controller)?
-                }
+                StepDecision::Accept { next_dt } => valid_dt(
+                    limited_next(&c.controller, dt, &assessment, next_dt),
+                    controller,
+                )?,
                 StepDecision::Reject { retry_dt } => {
                     return Ok(TryVerdict::Retry {
                         dt: valid_dt(retry_dt, controller)?,
@@ -2563,6 +2564,23 @@ pub fn event_inside(fraction: f64, age: f64, dt: f64) -> bool {
     fraction * dt > slack && (1.0 - fraction) * dt > slack
 }
 
+/// The controller's proposal `next_dt` (s) bounded by every limit source
+/// ([`ErrorSource::is_limit`]) of `assessment` (`#2226`): a limit only
+/// shortens the next step. A NaN proposal or a NaN bound gives NaN, which
+/// `valid_dt` refuses naming the controller: a bound is never ignored.
+fn limited_next<C: Controller + ?Sized>(
+    controller: &C,
+    dt: f64,
+    assessment: &Assessment,
+    next_dt: f64,
+) -> f64 {
+    ErrorSource::ALL
+        .into_iter()
+        .filter(|s| s.is_limit())
+        .map(|s| controller.limit(dt, assessment.ratio_of(s)))
+        .fold(next_dt, |a, b| if b < a || b.is_nan() { b } else { a })
+}
+
 /// `dt` if it is a positive, finite step (s).
 fn valid_dt(dt: f64, from: &'static str) -> Result<f64, EngineError> {
     if dt.is_finite() && dt > 0.0 {
@@ -2616,7 +2634,8 @@ impl StallWatch {
                 ErrorSource::Time => time_order.max(1),
                 s => s.dt_order(),
             };
-            if order == 0 {
+            // A limit is not an error: it never stalls (`#2226`).
+            if order == 0 || source.is_limit() {
                 continue;
             }
             let e_a = sums[slot];

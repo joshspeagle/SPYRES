@@ -229,7 +229,9 @@ impl Integrator for BackwardEuler {
     }
 }
 
-/// Keeps the step, but rejects the first `rejections` tries.
+/// Keeps the step, but rejects the first `rejections` tries and any try
+/// whose budget ratio is above 1 or NaN (`#2226`: a NaN estimate is not a
+/// pass).
 #[derive(Debug, Default)]
 pub struct KeepStep {
     rejections: u32,
@@ -257,7 +259,7 @@ impl Controller for KeepStep {
         _: u32,
         _: &Rails,
     ) -> StepDecision {
-        if self.rejections > 0 || a.ratio > 1.0 {
+        if self.rejections > 0 || a.ratio > 1.0 || a.ratio.is_nan() {
             self.rejections = self.rejections.saturating_sub(1);
             StepDecision::Reject { retry_dt: dt * 0.5 }
         } else {

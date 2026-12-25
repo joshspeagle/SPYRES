@@ -57,11 +57,18 @@ pub enum ErrorSource {
     Remap,
     /// Spatial truncation (mesh resolution).
     Mesh,
+    /// Change of the state over the step (MESA's `varcontrol`, the mean
+    /// weighted change of the structure unknowns). Not an error estimate:
+    /// it contains changes that do not shrink with the step (a start model
+    /// settling, the heat of instantaneous mixing), so it is a limit on the
+    /// next step only ([`ErrorSource::is_limit`]): outside the budget's
+    /// verdict, never a rejection, never a stall (`#2226`).
+    Change,
 }
 
 impl ErrorSource {
     /// Every source, in budget order.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Time,
         Self::Newton,
         Self::InnerSolve,
@@ -71,7 +78,19 @@ impl ErrorSource {
         Self::Cache,
         Self::Remap,
         Self::Mesh,
+        Self::Change,
     ];
+
+    /// Whether this source is a limit on the next step and not an error:
+    /// a finite ratio is reported but left out of [`Assessment::ratio`]
+    /// and [`Assessment::limiting`], of rejections and of the stall rule,
+    /// and the controller turns it into a bound on the next step
+    /// ([`crate::time::Controller::limit`]); a non-finite ratio enters the
+    /// verdict like an error's, so it is refused, never a bound.
+    #[must_use]
+    pub const fn is_limit(self) -> bool {
+        matches!(self, Self::Change)
+    }
 
     pub(crate) const fn slot(self) -> usize {
         self as usize
@@ -86,7 +105,11 @@ impl ErrorSource {
     #[must_use]
     pub const fn dt_order(self) -> u32 {
         match self {
-            Self::Time | Self::Split | Self::Lag | Self::Burn => 1,
+            Self::Time
+            | Self::Split
+            | Self::Lag
+            | Self::Burn
+            | Self::Change => 1,
             Self::Newton
             | Self::InnerSolve
             | Self::Cache
@@ -99,9 +122,11 @@ impl ErrorSource {
     #[must_use]
     pub const fn remedy(self) -> Remedy {
         match self {
-            Self::Time | Self::Split | Self::Lag | Self::Burn => {
-                Remedy::ShorterStep
-            }
+            Self::Time
+            | Self::Split
+            | Self::Lag
+            | Self::Burn
+            | Self::Change => Remedy::ShorterStep,
             Self::Newton | Self::InnerSolve => Remedy::TighterSolve,
             Self::Cache => Remedy::Refresh,
             Self::Mesh => Remedy::Remesh,
@@ -269,7 +294,10 @@ impl ErrorBudget {
     }
 
     /// Tolerance of one source (dimensionless); zero for an unregistered
-    /// source.
+    /// source. A limit source ([`ErrorSource::is_limit`]) keeps its share
+    /// in the normalisation, so that every other source's tolerance is
+    /// the same number it was when the limit counted as an error
+    /// (`#2226`); it is still outside the budget's verdict.
     #[must_use]
     pub fn tolerance(&self, source: ErrorSource) -> f64 {
         self.total() * self.shares[source.slot()]
@@ -319,7 +347,11 @@ impl ErrorBudget {
                 f64::INFINITY
             };
             best.ratios[source.slot()] = r;
-            if !counts(source) {
+            // A limit source stays out of the verdict while it measures
+            // something; a non-finite ratio (a NaN estimate, or a value
+            // with no share) enters it as any error's would, so the
+            // controller refuses it as before (`#2226`).
+            if (source.is_limit() && r.is_finite()) || !counts(source) {
                 continue;
             }
             if best.limiting.is_none() || r > best.ratio || r.is_nan() {
@@ -568,6 +600,8 @@ mod tests {
                     | ErrorSource::Split
                     | ErrorSource::Lag
                     | ErrorSource::Burn
+                    // Shrinks in smooth evolution; a limit, not an error.
+                    | ErrorSource::Change
             );
             assert_eq!(s.dt_order() > 0, shrinks, "{s:?}");
             assert_eq!(

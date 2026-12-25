@@ -187,6 +187,16 @@ pub trait Controller: Component {
         rails: &Rails,
     ) -> StepDecision;
 
+    /// The longest next step (s) a limit source ([`ErrorSource::is_limit`])
+    /// with budget ratio `ratio` allows after an accepted try of length
+    /// `dt` (s). The default sets no bound.
+    ///
+    /// [`ErrorSource::is_limit`]: crate::budget::ErrorSource::is_limit
+    fn limit(&self, dt: f64, ratio: f64) -> f64 {
+        let _ = (dt, ratio);
+        f64::MAX
+    }
+
     /// Proposes a retry step (s) after a failed solve.
     fn on_failure(
         &mut self,

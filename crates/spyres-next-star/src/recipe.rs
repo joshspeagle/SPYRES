@@ -384,7 +384,9 @@ pub struct StarConfig {
     /// The case's timestep controls for `mesa_limits`.
     pub mesa_controls: crate::mesa_limits::MesaLimitControls,
     /// LAB: budget ratio above which a try is rejected under
-    /// `mesa_limits` (infinite: report only).
+    /// `mesa_limits` (infinite: report only). It judges the errors that
+    /// shrink with the step (burn, splitting, lag), never the change
+    /// measure, which is a limit and not an error (`#2226`).
     pub veto: f64,
 }
 
@@ -700,7 +702,17 @@ impl StarConfig {
             dials: SpeedPreset::Full.dials(),
             base_tolerance: sum,
             shares: vec![
-                (ErrorSource::Time, self.varcontrol_target / sum),
+                // The change measure is a limit on the next step, not a
+                // time error; with `time_lte` the local-error estimate is
+                // the time error (`#2226`).
+                (
+                    if self.time_lte {
+                        ErrorSource::Time
+                    } else {
+                        ErrorSource::Change
+                    },
+                    self.varcontrol_target / sum,
+                ),
                 (ErrorSource::Burn, self.burn_target / sum),
                 (ErrorSource::Newton, self.newton_target / sum),
                 (ErrorSource::Cache, self.cache_target / sum),

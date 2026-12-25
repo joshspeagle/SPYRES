@@ -3615,3 +3615,161 @@ fn a_restore_that_cannot_be_undone_poisons_the_engine_until_one_succeeds() {
     e.step().unwrap();
     assert_eq!(e.state().model_number, 1);
 }
+
+// ------------------------------------- the change measure is a limit only
+
+/// The source the change measure reports under (`#2226`).
+const CHANGE: ErrorSource = ErrorSource::Change;
+
+/// An integrator whose estimate does not shrink with the step, as the
+/// change measure on a start model settling or an instantaneous mixing
+/// jump: ratio `self.0` at every step, reported under [`CHANGE`].
+#[derive(Debug)]
+struct ConstantChange(f64);
+
+impl Component for ConstantChange {
+    fn name(&self) -> &'static str {
+        "constant-change"
+    }
+
+    fn error_sources(&self) -> &'static [ErrorSource] {
+        &[CHANGE]
+    }
+}
+
+impl Integrator for ConstantChange {
+    fn n_stages(&self) -> usize {
+        1
+    }
+
+    fn stage(&self, _: usize) -> StageCoefficients {
+        StageCoefficients::backward_euler()
+    }
+
+    fn order(&self) -> u32 {
+        1
+    }
+
+    fn weights(&self, layout: &Layout, x: &[f64], w: &mut [f64]) {
+        BackwardEuler.weights(layout, x, w);
+    }
+
+    fn estimate(&self, _: &[Vec<f64>], _: &[f64], _: f64) -> EstimatorTerm {
+        EstimatorTerm {
+            source: CHANGE,
+            value: self.0 * SPLIT_TOL,
+        }
+    }
+}
+
+#[test]
+fn a_change_ratio_above_ten_on_a_step_retried_for_splitting_does_not_stop_the_run(
+) {
+    // Change ratio 11 at every step (it never falls); the splitting error
+    // (3.6, 1.8, 0.9 at DT / 2^k) retries the step twice. When the change
+    // measure counted as a time error, the second try recorded it as
+    // stalled above the limit 10 and the run stopped (StallOverLimit); as
+    // a limit it neither rejects nor stalls, so the step is accepted at
+    // DT/4 with no model approximation.
+    let mut e = run_engine(
+        custom::<Exact, _, _, _, _, _, _>(
+            EchoEos,
+            ConstantChange(11.0),
+            NoEvents,
+            Stages::of(&[SplitOp::Transport, SplitOp::Structure]),
+            HeatBurn::default(),
+            CheckingTransport::new(SplitModel::FirstOrder(3.6)),
+            0,
+        ),
+        vec![
+            (CHANGE, 0.4),
+            (ErrorSource::Newton, 0.2),
+            (ErrorSource::Split, 0.4),
+        ],
+    );
+    let out = e.step().expect("the change measure never ends a run");
+    let StepOutcome::Accepted { dt, assessment, .. } = out else {
+        panic!("unexpected {out:?}")
+    };
+    assert_eq!(dt, 0.25 * DT);
+    assert_eq!(e.work().tries, 3);
+    assert_eq!(e.confidence().approximations, []);
+    // Reported, but outside the budget's verdict.
+    assert!((assessment.ratio_of(CHANGE) - 11.0).abs() < 1e-12);
+    assert_ne!(assessment.limiting, Some(CHANGE));
+    assert!(assessment.ratio <= 1.0);
+}
+
+#[test]
+fn every_other_source_keeps_its_tolerance_when_the_change_measure_leaves_the_verdict(
+) {
+    // The star recipe's budget: base = sum of the targets, share = target
+    // / sum, with the change measure's target first. Relabelling that
+    // share from Time to Change leaves the base and every other share
+    // untouched, so every other tolerance is bit for bit the same.
+    let (change, burn, newton, cache, split) = (1e-3, 0.02, 1e-4, 1e-4, 1e-3);
+    let sum = change + burn + newton + split + cache;
+    let shares = |first: ErrorSource| {
+        vec![
+            (first, change / sum),
+            (ErrorSource::Burn, burn / sum),
+            (ErrorSource::Newton, newton / sum),
+            (ErrorSource::Cache, cache / sum),
+            (ErrorSource::Split, split / sum),
+        ]
+    };
+    let acc = SpeedPreset::Full.dials().accuracy;
+    let old = ErrorBudget::new(sum, acc, &shares(ErrorSource::Time)).unwrap();
+    let new = ErrorBudget::new(sum, acc, &shares(CHANGE)).unwrap();
+    for src in ErrorSource::ALL {
+        if src == ErrorSource::Time || src == CHANGE {
+            continue;
+        }
+        assert_eq!(old.tolerance(src).to_bits(), new.tolerance(src).to_bits());
+    }
+    assert_eq!(
+        old.tolerance(ErrorSource::Time).to_bits(),
+        new.tolerance(CHANGE).to_bits()
+    );
+    // Time is left empty: not estimated.
+    assert_eq!(new.tolerance(ErrorSource::Time), 0.0);
+}
+
+#[test]
+fn a_non_finite_change_measure_is_refused_as_a_non_finite_time_error_was() {
+    // A NaN estimate, or one under a source with no share (ratio
+    // infinite), is not a measurement: it enters the verdict as an error's
+    // ratio did when the change measure counted as a time error, so every
+    // try is rejected and the step fails naming the source, never a stall
+    // and never a silent bound (`#2226`).
+    for value in [f64::NAN, f64::INFINITY] {
+        let mut e = run_engine(
+            custom::<Exact, _, _, _, _, _, _>(
+                EchoEos,
+                ConstantChange(value),
+                NoEvents,
+                Stages::of(&[SplitOp::Transport, SplitOp::Structure]),
+                HeatBurn::default(),
+                CheckingTransport::new(SplitModel::None),
+                0,
+            ),
+            vec![
+                (CHANGE, 0.4),
+                (ErrorSource::Newton, 0.2),
+                (ErrorSource::Split, 0.4),
+            ],
+        );
+        let err = e.step().unwrap_err();
+        let EngineError::TooManyTries {
+            last_cause: Some(RetryCause::Budget { limiting, ratio }),
+            ..
+        } = err
+        else {
+            panic!("unexpected {err:?} for {value}")
+        };
+        assert_eq!(limiting, Some(CHANGE), "{value}");
+        assert!(!ratio.is_finite(), "{value}");
+        assert_eq!(e.confidence().approximations, []);
+        assert_eq!(e.state().model_number, 0);
+    }
+}
