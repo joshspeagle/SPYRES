@@ -25,6 +25,7 @@ spyres-math = { path = "../spyres-math" }
 spyres-chem = { path = "../spyres-chem" }
 spyres-const = { path = "../spyres-const" }
 spyres-eos = { path = "../spyres-eos" }
+spyres-turb = { path = "../spyres-turb" }
 
 [lints]
 workspace = true

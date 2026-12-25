@@ -364,6 +364,9 @@ pub struct ConvectiveMixing {
     /// The Ledoux composition term (`#2225`, P3a); required under
     /// [`Criterion::Ledoux`] and refused otherwise.
     pub ledoux: Option<LedouxTerm>,
+    /// Why the Ledoux composition term could not be built, if it could
+    /// not; the mixing reports it when it refuses the step.
+    pub ledoux_unavailable: Option<String>,
 }
 
 /// MESA's `remove_mixing_singletons` on the face coefficients `a` (length
@@ -447,6 +450,7 @@ impl ConvectiveMixing {
             first_pass: None,
             face_log: None,
             ledoux: None,
+            ledoux_unavailable: None,
         }
     }
 
@@ -467,6 +471,7 @@ impl ConvectiveMixing {
             first_pass: None,
             face_log: None,
             ledoux: None,
+            ledoux_unavailable: None,
         }
     }
 }
@@ -558,7 +563,12 @@ impl<P: MathPolicy> Transport<P> for ConvectiveMixing {
             (Criterion::Ledoux(_), None) => {
                 return Err(EngineError::Component {
                     component: "star-convective-mixing",
-                    message: "the Ledoux criterion needs its composition term".into(),
+                    message: format!(
+                        "the Ledoux criterion needs its composition term{}",
+                        self.ledoux_unavailable
+                            .as_ref()
+                            .map_or_else(String::new, |e| format!(": {e}"))
+                    ),
                 })
             }
             (Criterion::Schwarzschild, Some(_)) => {

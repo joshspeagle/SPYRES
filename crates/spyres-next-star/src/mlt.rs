@@ -222,34 +222,37 @@ pub fn mlt_criterion<R: Real>(
         if grad_l_comp < 0.0 {
             // `set_thermohaline` with `'Kippenhahn'`
             // (`turb/public/turb.f90:66-75`, `turb/private/
-            // thermohaline.f90:62-66`, `:91`).
-            let dgrad = if (f.grad_ad - o.grad_rad).val() > 1e-40 {
-                f.grad_ad - o.grad_rad
-            } else {
-                c(1e-40)
-            };
-            let t3 = f.t * f.t * f.t;
+            // thermohaline.f90:62-66`, `:91`): `D` from the values only,
+            // without derivatives (`D = D_thrm`, a real).
+            let (ga, gr) = (f.grad_ad.val(), o.grad_rad.val());
+            let dgrad = if ga - gr > 1e-40 { ga - gr } else { 1e-40 };
+            let (t, kap, rho, cp) =
+                (f.t.val(), f.kap.val(), f.rho.val(), f.cp.val());
             let k_therm =
-                c(4.0 * A_RAD * C_LIGHT) * t3 / (c(3.0) * f.kap * f.rho);
-            let d_thrm = c(-3.0) * k_therm / (c(2.0) * f.rho * f.cp)
-                * c(grad_l_comp)
-                / dgrad;
-            o.d_mix = c(led.thermohaline_coeff) * d_thrm;
+                4.0 * A_RAD * C_LIGHT * (t * t * t) / (3.0 * kap * rho);
+            let d_thrm =
+                -3.0 * k_therm / (2.0 * rho * cp) * grad_l_comp / dgrad;
+            o.d_mix = c(led.thermohaline_coeff * d_thrm);
             o.grad_t = o.grad_rad;
-            o.v_c = c(3.0) * o.d_mix / lam;
+            o.v_c = ad_div(c(3.0) * o.d_mix, lam);
             class = MixClass::Thermohaline;
         } else if o.grad_rad.val() > f.grad_ad.val() {
             // `calc_semiconvection` (`turb/private/semiconvection.f90`).
+            // Divisions as MESA's `auto_diff` makes them ([`ad_div`]).
             let t3 = f.t * f.t * f.t;
-            let k_rad = c(4.0 / 3.0 * A_RAD * C_LIGHT) * t3 / (f.kap * f.rho);
-            let d = c(led.alpha_semiconvection) * k_rad
-                / (c(6.0) * f.cp * f.rho)
-                * (o.grad_rad - f.grad_ad)
-                / (grad_l - o.grad_rad);
+            let k_rad =
+                ad_div(c(4.0 / 3.0 * A_RAD * C_LIGHT) * t3, f.kap * f.rho);
+            let d = ad_div(
+                ad_div(
+                    c(led.alpha_semiconvection) * k_rad,
+                    c(6.0) * f.cp * f.rho,
+                ) * (o.grad_rad - f.grad_ad),
+                grad_l - o.grad_rad,
+            );
             // `D` is assigned before `if (D%val <= 0) return`.
             o.d_mix = d;
             if d.val() > 0.0 {
-                o.v_c = c(3.0) * d / lam;
+                o.v_c = ad_div(c(3.0) * d, lam);
                 o.grad_t = match led.semiconvection {
                     Semiconvection::GradTIsGradr => o.grad_rad,
                     Semiconvection::Langer85 => langer85_grad_t(
@@ -289,13 +292,16 @@ fn langer85_grad_t<R: Real>(
     } else {
         1.0
     };
-    let t2 = f.t * f.t;
-    let pr = c(A_RAD) * t2 * t2 / c(3.0);
-    let beta = (f.p - pr) / f.p;
+    // `Pr = crad*pow4(T)/3d0`, `beta = Pg/Ptot` (`star/private/
+    // turb_support.f90:253-255`), divided as `auto_diff` divides.
+    let pr = c(1.0 / 3.0) * (c(A_RAD) * (f.t * f.t * f.t * f.t));
+    let beta = ad_div(f.p - pr, f.p);
     let grada = f.grad_ad;
     let bc = c(32.0) - c(24.0) * beta - beta * beta;
-    let lg =
-        c(16.0 * crate::consts::PI * C_LIGHT * f.m * G) * pr / (f.p * f.kap);
+    let lg = ad_div(
+        c(16.0 * crate::consts::PI * C_LIGHT * f.m * G) * pr,
+        f.p * f.kap,
+    );
     let a0 = c(alpha * grad_l_comp) * lg;
     let a1 = c(-2.0) * bc * f.lum;
     let a2 = c(2.0 * alpha) * bc * grada * lg;
@@ -313,7 +319,16 @@ fn langer85_grad_t<R: Real>(
     let b7 = c(-4.0 * (alpha - 2.0)) * bc * lg * b6;
     let b = b7 + b5 * b5;
     let div = c(2.0 * (alpha - 2.0)) * bc * lg;
-    (a + b.sqrt()) / div
+    ad_div(a + b.sqrt(), div)
+}
+
+/// `x / y` as MESA's `auto_diff` evaluates it, `x * (1 / y)`
+/// (`div_self`, `auto_diff/private/auto_diff_real_1var_order1_module.
+/// f90:1074-1080`, and the `star_order1` module alike), so that the
+/// semiconvection and thermohaline values match MESA's bit for bit.
+#[inline]
+fn ad_div<R: Real>(x: R, y: R) -> R {
+    x * (R::cst(1.0) / y)
 }
 
 /// Mixing-length theory at one face with the gradient `grad_l` that

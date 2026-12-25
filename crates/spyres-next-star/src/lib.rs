@@ -13,7 +13,7 @@
 //! | microphysics | frozen EOS, opacity, neutrinos (`spyres-next-micro`) | `Eos`, `Opacity`, `Neutrino` | borrowed (oracle) |
 //! | [`network`] | compiled `basic.net` (`spyres-next-net`, `#2228`), backward-Euler split burn | `BurnIntegrator` | rates borrowed; integration new |
 //! | [`atm`] | grey Eddington `T(tau)` with fixed opacity at the centre of cell 0 | - | new; MESA `T_tau`/`Eddington`/`fixed` equivalent |
-//! | [`mlt`] | Henyey mixing-length theory, Schwarzschild criterion | kernel | new |
+//! | [`mlt`] | Henyey mixing-length theory, Schwarzschild or Ledoux criterion | kernel | new |
 //! | [`physics`] | Lagrangian hydrostatic structure rows, total-energy form | `Physics`, `RowContributor` | new |
 //! | [`burn`], [`mixing`] | split burning and convective mixing (no `D` floor by default) | `BurnCoupling`, `Transport` | new |
 //! | mesh | none: the starting mesh is kept (`FixedMesh`) | `Mesh` | **missing** |
@@ -103,9 +103,18 @@ pub fn missing(cfg: &StarConfig) -> Vec<String> {
     } else {
         "surface: grey Eddington at tau = 2/3 (photosphere); MESA applies T_tau at the face plus a half-cell correction".to_owned()
     });
+    let criterion = match cfg.conv.criterion {
+        crate::mlt::Criterion::Schwarzschild => "Schwarzschild criterion".to_owned(),
+        crate::mlt::Criterion::Ledoux(l) => format!(
+            "Ledoux criterion with MESA's composition term (smoothed over {} cells where |B| >= {}; alpha_semiconvection {}, thermohaline_coeff {}; no mass corrections)",
+            cfg.ledoux_smoothing.num_cells,
+            cfg.ledoux_smoothing.threshold,
+            l.alpha_semiconvection,
+            l.thermohaline_coeff
+        ),
+    };
     out.push(format!(
-        "convection: Henyey MLT, {:?} criterion (MESA's default MLT_option is TDC); {}",
-        cfg.conv.criterion,
+        "convection: Henyey MLT, {criterion} (MESA's default MLT_option is TDC); {}",
         if cfg.remove_singletons {
             "mixing singletons removed as in MESA, MESA's other glitch removal not done"
         } else {

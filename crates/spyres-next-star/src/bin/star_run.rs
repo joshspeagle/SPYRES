@@ -315,6 +315,40 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             spyres_next_star::mlt::LedouxMlt::default(),
         );
     }
+    // `STAR_SEMICONVECTION=<alpha_sc>[:langer85]` and
+    // `STAR_THERMOHALINE=<coeff>` (`#2225`, P3a), with `STAR_LEDOUX`:
+    // MESA's `alpha_semiconvection` (default 0) with `semiconvection_option`
+    // `'Langer_85 mixing; gradT = gradr'` (default) or `'Langer_85'`, and
+    // `thermohaline_coeff` (default 0) with `'Kippenhahn'`.
+    let semi = env.raw("STAR_SEMICONVECTION");
+    let thermo = num("STAR_THERMOHALINE")?;
+    if semi.is_some() || thermo.is_some() {
+        let spyres_next_star::mlt::Criterion::Ledoux(mut led) = cfg.conv.criterion
+        else {
+            return Err("STAR_SEMICONVECTION and STAR_THERMOHALINE need STAR_LEDOUX".into());
+        };
+        if let Some(v) = semi {
+            let bad = || format!("STAR_SEMICONVECTION={v}: use <alpha_sc>[:langer85]");
+            let (a, opt) = v.split_once(':').map_or((v.as_str(), None), |(a, o)| (a, Some(o)));
+            let alpha: f64 = a.parse().map_err(|_| bad())?;
+            if !(alpha >= 0.0 && alpha.is_finite()) {
+                return Err(bad().into());
+            }
+            led.alpha_semiconvection = alpha;
+            led.semiconvection = match opt {
+                None => spyres_next_star::mlt::Semiconvection::GradTIsGradr,
+                Some("langer85") => spyres_next_star::mlt::Semiconvection::Langer85,
+                Some(_) => return Err(bad().into()),
+            };
+        }
+        if let Some(c) = thermo {
+            if !(c >= 0.0 && c.is_finite()) {
+                return Err(format!("STAR_THERMOHALINE={c}: use a coefficient >= 0").into());
+            }
+            led.thermohaline_coeff = c;
+        }
+        cfg.conv.criterion = spyres_next_star::mlt::Criterion::Ledoux(led);
+    }
     // `STAR_MESH_MIN_XA=<dq>` (lab): the remesher's composition floor.
     if let Some(c) = num("STAR_MESH_MIN_XA")? {
         cfg.mesh_min_dq_for_xa = c;
@@ -995,11 +1029,13 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_ROW", Form::Words(&["fresh", "shifted"])),
     ("STAR_ROW_LIMIT", Form::Real),
     ("STAR_ROW_STRIDE", Form::Count),
+    ("STAR_SEMICONVECTION", Form::Text),
     ("STAR_SHIFT", Form::Real),
     ("STAR_SIG_TERM_LIMIT", Form::Real),
     ("STAR_SINGLETONS", Form::Flag),
     ("STAR_SPLIT_PARENT", Form::Flag),
     ("STAR_SURFACE", Form::Words(&["photosphere", "cell"])),
+    ("STAR_THERMOHALINE", Form::Real),
     ("STAR_VETO", Form::Real),
     ("STAR_WIND_REMAP", Form::Words(&["legacy", "engine"])),
 ];

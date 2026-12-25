@@ -512,16 +512,17 @@ impl StarConfig {
     fn ledoux_term(
         &self,
         eos: &OracleEos,
-    ) -> Option<crate::mixing::LedouxTerm> {
+    ) -> Result<Option<crate::mixing::LedouxTerm>, String> {
         if !matches!(self.conv.criterion, Criterion::Ledoux(_)) {
-            return None;
+            return Ok(None);
         }
-        let e = spyres_next_eos::FastEos::new(eos.chem_id().to_vec()).ok()?;
-        Some(crate::mixing::LedouxTerm::new(
+        let e = spyres_next_eos::FastEos::new(eos.chem_id().to_vec())
+            .map_err(|e| format!("its EOS could not be built: {e}"))?;
+        Ok(Some(crate::mixing::LedouxTerm::new(
             self.ledoux_smoothing,
             crate::ledoux::FaceTerms::default(),
             Arc::new(e),
-        ))
+        )))
     }
 
     /// The components of the recipe.
@@ -561,7 +562,10 @@ impl StarConfig {
         let split_cell = composer
             .corrector
             .then(|| Arc::clone(&composer.split_error));
-        let ledoux = self.ledoux_term(&eos);
+        let (ledoux, ledoux_unavailable) = match self.ledoux_term(&eos) {
+            Ok(l) => (l, None),
+            Err(e) => (None, Some(e)),
+        };
         Components {
             physics: {
                 let mut s = StarStructure::new(
@@ -624,6 +628,7 @@ impl StarConfig {
                 t.mixed_faces = faces;
                 t.face_log.clone_from(&self.face_log);
                 t.ledoux = ledoux;
+                t.ledoux_unavailable = ledoux_unavailable;
                 t
             },
         }

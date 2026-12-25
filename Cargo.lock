@@ -954,6 +954,7 @@ dependencies = [
  "spyres-next-num",
  "spyres-next-toy",
  "spyres-star",
+ "spyres-turb",
 ]
 
 [[package]]
