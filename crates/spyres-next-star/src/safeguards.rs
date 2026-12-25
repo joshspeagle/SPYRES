@@ -4,6 +4,8 @@
 
 use std::sync::{Arc, Mutex};
 
+use crate::species::N_SPECIES;
+
 /// Running totals of the safeguards.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct SafeguardTally {
@@ -14,11 +16,19 @@ pub struct SafeguardTally {
     pub energy_stall_max_rel: f64,
     /// Largest ratio of an accepted residual to its resolution limit.
     pub energy_stall_max_of_limit: f64,
-    /// Newton corrections of a negligible abundance set to take it to zero
-    /// ([`crate::compose`]).
-    pub negligible_clips: u64,
-    /// Largest mass fraction so clipped.
-    pub negligible_clip_max_x: f64,
+    /// Composition solves whose result was cleaned as in MESA's
+    /// `check1_chem` ([`crate::compose`], `#2228`); rejected tries and
+    /// corrector passes included.
+    pub xa_clean_solves: u64,
+    /// Per species, the mass the clean-up moved, summed over solves (g;
+    /// positive where it added mass).
+    pub xa_clean_moved: [f64; N_SPECIES],
+    /// Per species, the absolute mass moved, summed over cells and solves
+    /// (g).
+    pub xa_clean_moved_abs: [f64; N_SPECIES],
+    /// Per species, the largest absolute mass moved in one solve, over the
+    /// star's mass.
+    pub xa_clean_max_rel: [f64; N_SPECIES],
 }
 
 /// A shared tally; clones count into the same totals.

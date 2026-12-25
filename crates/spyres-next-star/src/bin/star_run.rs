@@ -695,13 +695,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let sg = cfg.safeguards.tally();
     let _ = writeln!(
         txt,
-        "safeguards: energy-solve groups accepted at the EOS resolution limit {} (largest relative residual {:e}, largest residual / limit {:.3}); negligible abundances clipped to zero {} (largest mass fraction {:e})",
+        "safeguards: energy-solve groups accepted at the EOS resolution limit {} (largest relative residual {:e}, largest residual / limit {:.3})",
         sg.energy_stalls,
         sg.energy_stall_max_rel,
         sg.energy_stall_max_of_limit,
-        sg.negligible_clips,
-        sg.negligible_clip_max_x
     );
+    let _ = writeln!(
+        txt,
+        "mass-fraction clean-up (MESA check1_chem, #2228) over {} composition solves, per species: moved mass (g, signed), absolute moved mass (g), largest absolute moved mass in one solve / star mass:",
+        sg.xa_clean_solves
+    );
+    for i in 0..sg.xa_clean_moved.len() {
+        let _ = writeln!(
+            txt,
+            "  species {i}: {:e} {:e} {:e}",
+            sg.xa_clean_moved[i], sg.xa_clean_moved_abs[i], sg.xa_clean_max_rel[i]
+        );
+    }
     let _ = writeln!(txt, "missing or simplified:");
     for m in MISSING {
         let _ = writeln!(txt, "  - {m}");

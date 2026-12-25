@@ -50,6 +50,7 @@ use crate::dense::{lu_factor_n, lu_solve_n};
 use crate::physics::abar_zbar;
 use crate::snap::{Reader, Writer};
 use crate::species::{A, H1, HE4, N_SPECIES};
+use crate::xa_limits::{Rejection, XaLimits};
 
 /// One zone chunk's network workspace, shared with the pool's workers.
 type ChunkWs = Arc<Mutex<(Workspace, ZoneNet)>>;
@@ -69,18 +70,6 @@ struct NetMemo {
 const CHUNK: usize = 16;
 
 const N: usize = N_SPECIES;
-
-/// Mass fraction below which a species that the Newton correction would
-/// make negative is set to zero rather than limiting the step of all
-/// cells (`#2222`, lab choice). MESA lets a trial solution carry mass
-/// fractions down to `min_xa_hard_limit = -1d-5` (rejecting the try below
-/// it) and, after renormalising, sets every mass fraction below
-/// `xa_clip_limit = 1d-99`, negative ones included, to zero
-/// (`star/private/solver_support.f90:1471-1475`, `check1_chem`). Here
-/// abundances stay non-negative throughout; only those already below
-/// this limit are taken to zero, which changes a mass fraction by less
-/// than 1e-30. Each use is counted in [`crate::safeguards`].
-const X_NEGLIGIBLE: f64 = 1e-30;
 
 /// `(age, ln rho, ln T)` of a step's start state.
 type StartState = (f64, Vec<f64>, Vec<f64>);
@@ -124,8 +113,11 @@ pub struct Composer {
     /// The block-Thomas form without cancellation of the mixing terms
     /// (`#2222`); `false` keeps the plain form.
     pub stable_thomas: bool,
-    /// Counts of the negligible-abundance clip (`#2222`).
+    /// Counts of the lab safeguards and of the mass moved by MESA's
+    /// clean-up of the solved mass fractions (`#2222`, `#2228`).
     pub safeguards: crate::safeguards::Safeguards,
+    /// MESA's limits on mass fractions in the solve (`#2228`).
+    pub xa_limits: XaLimits,
     /// Mesh of each start state, when `mesh_generation` is set: the count
     /// at the time and the cell-centre masses from the centre (g).
     start_meshes: Mutex<[Option<StartMesh>; 2]>,
@@ -186,6 +178,7 @@ impl Clone for Composer {
         c.mesh_generation.clone_from(&self.mesh_generation);
         c.stable_thomas = self.stable_thomas;
         c.safeguards = self.safeguards.clone();
+        c.xa_limits = self.xa_limits;
         c
     }
 }
@@ -330,13 +323,12 @@ fn invert(
     k: usize,
 ) -> Result<[f64; N * N], EngineError> {
     let mut lu = *m;
-    lu_factor_n::<N, { N * N }>(&mut lu, piv)
-        .map_err(|()| {
-            recoverable(
-                SolveError::Linear(LinearError::Singular { zone: k }),
-                format!("singular block at zone {k}"),
-            )
-        })?;
+    lu_factor_n::<N, { N * N }>(&mut lu, piv).map_err(|()| {
+        recoverable(
+            SolveError::Linear(LinearError::Singular { zone: k }),
+            format!("singular block at zone {k}"),
+        )
+    })?;
     let mut inv = [0.0; N * N];
     for j in 0..N {
         let mut e = [0.0; N];
@@ -365,8 +357,59 @@ impl Composer {
             mesh_generation: None,
             stable_thomas: false,
             safeguards: crate::safeguards::Safeguards::default(),
+            xa_limits: XaLimits::default(),
             start_meshes: Mutex::new([None, None]),
         }
+    }
+
+    /// The molar abundances `y` cleaned as in MESA's `check1_chem`
+    /// (`solver_support.f90:1384-1477`, `#2228`): mass fractions per cell
+    /// and the molar abundances to use in the mixing terms. A cell the
+    /// clean-up leaves unchanged keeps its `y` bit for bit.
+    ///
+    /// # Errors
+    ///
+    /// A mass fraction below `min_limit` or a cell sum off 1 by more than
+    /// `sum_limit` at Newton iteration `iteration`: MESA rejects the try,
+    /// so this is a recoverable [`EngineError::Solve`].
+    #[allow(clippy::type_complexity)]
+    fn clean(
+        &self,
+        y: &[[f64; N]],
+        min_limit: f64,
+        sum_limit: f64,
+        iteration: u32,
+    ) -> Result<(Vec<[f64; N]>, Vec<[f64; N]>), EngineError> {
+        let mut xc = vec![[0.0; N]; y.len()];
+        let mut yc = y.to_vec();
+        for (k, yk) in y.iter().enumerate() {
+            let x: [f64; N] = std::array::from_fn(|i| A[i] * yk[i]);
+            self.xa_limits
+                .clean(k, &x, min_limit, sum_limit, &mut xc[k])
+                .map_err(|r| {
+                    let detail = match r {
+                    Rejection::Negative { cell, species, x } => format!(
+                        "some xa < min_xa_hard_limit: cell {cell}, species {species}, X {x:e} < {min_limit:e}"
+                    ),
+                    Rejection::Sum { cell, sum } => format!(
+                        "mass fractions > sum_xa_hard_limit: cell {cell}, sum {sum:e}"
+                    ),
+                    };
+                    // MESA rejects the try (`check1_chem`): a shorter
+                    // step may cure it.
+                    recoverable(SolveError::Diverged { iteration }, detail)
+                })?;
+            if xc[k]
+                .iter()
+                .zip(&x)
+                .any(|(a, b)| a.to_bits() != b.to_bits())
+            {
+                for i in 0..N {
+                    yc[k][i] = xc[k][i] / A[i];
+                }
+            }
+        }
+        Ok((xc, yc))
     }
 
     /// After a remesh (`#2222`): drops the burn's local-error memory and
@@ -675,7 +718,16 @@ impl Composer {
         // inputs (T and rho are fixed in this solve), so its rates and
         // Jacobian are reused instead of recomputed (`#2228`).
         let mut memo: Option<Arc<NetMemo>> = None;
+        // MESA's hard limits at the central temperature of this solve
+        // (`star_utils.f90:3162-3196`; T is fixed within the solve).
+        let log_tc = ln_t[nz - 1] / std::f64::consts::LN_10;
+        let min_limit = self.xa_limits.min_xa_hard_limit_at(log_tc);
+        let sum_limit = self.xa_limits.sum_xa_hard_limit_at(log_tc);
         for it in 1..=40 {
+            // The physics of this iterate sees the mass fractions cleaned
+            // as in MESA's `check1_chem`; the Newton unknown keeps the raw
+            // ones (`#2228`).
+            let (xc, yc) = self.clean(&y, min_limit, sum_limit, it)?;
             // Network at every cell, and the Newton residual
             // r_k = -(Y_k - Y0_k - dt f_k - lo_k (Y_{k-1} - Y_k) - up_k (Y_{k+1} - Y_k)).
             let loop_timer = spyres_next_micro::timers::guard(
@@ -688,7 +740,9 @@ impl Composer {
             // Zones are independent here, so chunks run in parallel and the
             // result is the same for every thread count.
             {
-                let yy = Arc::new(y.clone());
+                let yraw = Arc::new(y.clone());
+                let yy = Arc::new(yc);
+                let xca = Arc::new(xc);
                 let y_used = Arc::clone(&yy);
                 let memo_prev = memo.take();
                 let (y0a, lo2, up2) =
@@ -701,6 +755,7 @@ impl Composer {
                     n_chunks,
                     move |c| {
                         let (y, y0, lo, up) = (&*yy, &*y0a, &*lo2, &*up2);
+                        let (yr, xc) = (&*yraw, &*xca);
                         let memo = memo_prev.as_deref();
                         let mut g = wss2[c]
                             .lock()
@@ -723,10 +778,9 @@ impl Composer {
                                 if let Some(m) = reuse {
                                     (m.dydt[k], m.jac[k])
                                 } else {
-                                    let mut x = [0.0; N];
-                                    for i in 0..N {
-                                        x[i] = A[i] * y[k][i];
-                                        xs.set(i, 0, x[i]);
+                                    let x = xc[k];
+                                    for (i, &xi) in x.iter().enumerate() {
+                                        xs.set(i, 0, xi);
                                     }
                                     let (abar, zbar) = abar_zbar(&xs, 0);
                                     net.eval_zone::<P>(
@@ -758,7 +812,7 @@ impl Composer {
                                     0.0
                                 };
                                 fk[i] = dydt[i];
-                                rk[i] = -(y[k][i]
+                                rk[i] = -(yr[k][i]
                                     - y0[k][i]
                                     - dt * dydt[i]
                                     - mix_lo
@@ -810,53 +864,30 @@ impl Composer {
             let lin_timer = spyres_next_micro::timers::guard(
                 spyres_next_micro::timers::Slot::ComposeLinear,
             );
-            let mut d = if self.stable_thomas {
+            let d = if self.stable_thomas {
                 thomas_stable(&lo, &up, &mut sblk, &mut dinv, &mut r, &mut piv)?
             } else {
                 thomas_plain(&lo, &up, &mut sblk, &mut dinv, &mut r, &mut piv)?
             };
             work.record(WorkEvent::Factorization, 1);
             drop(lin_timer);
-            // Positivity line search over all cells.
-            let mut lambda: f64 = 1.0;
-            let mut limit = (0, 0);
-            for k in 0..nz {
-                for i in 0..N {
-                    if y[k][i] <= 0.0 && d[k][i] < 0.0 {
-                        d[k][i] = 0.0;
-                    }
-                    // A negligible abundance that would go negative is
-                    // set to zero instead of shortening every cell's step
-                    // (`#2222`): near hydrogen exhaustion He-3 at the centre
-                    // sits at Y ~ 1e-40 with corrections of 1e-28.
-                    if y[k][i] + d[k][i] < 0.0 && A[i] * y[k][i] < X_NEGLIGIBLE
-                    {
-                        let x = A[i] * y[k][i];
-                        self.safeguards.record(|t| {
-                            t.negligible_clips += 1;
-                            t.negligible_clip_max_x =
-                                t.negligible_clip_max_x.max(x);
-                        });
-                        d[k][i] = -y[k][i];
-                        continue;
-                    }
-                    if y[k][i] + d[k][i] < 0.0 {
-                        let l = 0.9 * y[k][i] / -d[k][i];
-                        if l < lambda {
-                            lambda = l;
-                            limit = (k, i);
-                        }
-                    }
-                }
-            }
-            if !(lambda.is_finite() && lambda > 1e-12) {
-                let (k, i) = limit;
+            // MESA's damping for negative mass fractions
+            // (`solver_support.f90:680-706`, `Bdomain`, `#2228`).
+            let (lambda, limit) = {
+                let x: Vec<f64> = y
+                    .iter()
+                    .flat_map(|yk| (0..N).map(move |i| A[i] * yk[i]))
+                    .collect();
+                let dx: Vec<f64> = d
+                    .iter()
+                    .flat_map(|dk| (0..N).map(move |i| A[i] * dk[i]))
+                    .collect();
+                self.xa_limits.damping(&x, &dx, N, min_limit)
+            };
+            if !lambda.is_finite() {
                 return Err(recoverable(
                     SolveError::Diverged { iteration: it },
-                    format!(
-                        "line search collapsed ({lambda:e}) at cell {k} of {nz}, species {i}: Y {:e}, correction {:e}",
-                        y[k][i], d[k][i]
-                    ),
+                    format!("non-finite damping factor at {limit:?}"),
                 ));
             }
             let mut change: f64 = 0.0;
@@ -891,10 +922,31 @@ impl Composer {
                             at = (k, s);
                         }
                     }
+                }
+                // The solved mass fractions cleaned as in MESA's
+                // `check1_chem` (`#2228`), and the mass that moves.
+                let (xc, _) = self.clean(&y, min_limit, sum_limit, it)?;
+                let mut moved = [0.0; N];
+                let mut moved_abs = [0.0; N];
+                let mut mass = 0.0;
+                for k in 0..nz {
+                    mass += state.dm[k];
                     for i in 0..N {
-                        state.x.set(i, k, A[i] * y[k][i].max(0.0));
+                        let dx = xc[k][i] - A[i] * y[k][i];
+                        moved[i] += state.dm[k] * dx;
+                        moved_abs[i] += state.dm[k] * dx.abs();
+                        state.x.set(i, k, xc[k][i]);
                     }
                 }
+                self.safeguards.record(|t| {
+                    t.xa_clean_solves += 1;
+                    for i in 0..N {
+                        t.xa_clean_moved[i] += moved[i];
+                        t.xa_clean_moved_abs[i] += moved_abs[i];
+                        t.xa_clean_max_rel[i] =
+                            t.xa_clean_max_rel[i].max(moved_abs[i] / mass);
+                    }
+                });
                 let edge = (1..nz).rev().find(|&k| a[k] == 0.0).unwrap_or(0);
                 crate::diag::set_core_edge(edge);
                 if self.corrector {
