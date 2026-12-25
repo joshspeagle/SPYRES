@@ -136,6 +136,8 @@ pub struct StarConfig {
     pub mesh_mesa_merge: bool,
     /// Lab (`#2222`): [`crate::remesh::MeshControls::boundary_dq`]; 0 off.
     pub mesh_boundary_dq: f64,
+    /// [`crate::remesh::MeshControls::protect_outer`] (`#2225`).
+    pub mesh_protect_outer: usize,
     /// Lab probe (`#2222`): remove mixing singletons as MESA does
     /// ([`crate::mixing::ConvectiveMixing::remove_singletons`]).
     pub remove_singletons: bool,
@@ -319,6 +321,8 @@ impl StarConfig {
             mesh_min_dq_for_xa: 1e-6,
             mesh_mesa_merge: false,
             mesh_boundary_dq: 0.0,
+            mesh_protect_outer: crate::remesh::MeshControls::default()
+                .protect_outer,
             remove_singletons: false,
             remesh_once: false,
             mesh_mesa_merge_only: false,
@@ -542,6 +546,7 @@ impl StarConfig {
         mesh.controls.delta_coeff = self.mesh_delta_coeff;
         mesh.controls.min_dq_for_xa = self.mesh_min_dq_for_xa;
         mesh.controls.boundary_dq = self.mesh_boundary_dq;
+        mesh.controls.protect_outer = self.mesh_protect_outer;
         // The mixed faces feed MESA's merge rules and the boundary cap in
         // the remesher, and `check_dX` in the MESA limits.
         let faces = ((self.remesh
@@ -665,6 +670,7 @@ impl StarConfig {
             mesh_min_dq_for_xa,
             mesh_mesa_merge,
             mesh_boundary_dq,
+            mesh_protect_outer,
             remove_singletons,
             remesh_once,
             mesh_mesa_merge_only,
@@ -737,6 +743,7 @@ impl StarConfig {
             ("mesh_min_dq_for_xa", d(mesh_min_dq_for_xa)),
             ("mesh_mesa_merge", d(mesh_mesa_merge)),
             ("mesh_boundary_dq", d(mesh_boundary_dq)),
+            ("mesh_protect_outer", d(mesh_protect_outer)),
             ("remove_singletons", d(remove_singletons)),
             ("remesh_once", d(remesh_once)),
             ("mesh_mesa_merge_only", d(mesh_mesa_merge_only)),

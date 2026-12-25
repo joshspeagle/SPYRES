@@ -122,7 +122,15 @@ pub struct MeshControls {
     pub merge_below: f64,
     /// Largest difference of any mass fraction between cells that merge.
     pub max_dx_merge: f64,
-    /// Outer cells left alone (the wind layer and the photosphere).
+    /// Outer cells the remesher leaves alone. Default 1, the cell holding
+    /// the photosphere (`#2225`). It was 20, which kept the outer band of
+    /// a 16 Msun pre-main-sequence model from splitting while the hydrogen
+    /// ionization front crossed it, and the structure solve failed there at
+    /// every step size; the wind (`wind_mesh`) does not need the
+    /// protection: `timing` with Reimers 0.5 and `1.3M_ms_high_Z` give the
+    /// same retries, surface composition and energy errors with 1 and 20.
+    /// MESA protects no cells; it limits the first cell by
+    /// `max_surface_cell_dq` instead (not transcribed).
     pub protect_outer: usize,
     /// Inner cells left alone.
     pub protect_inner: usize,
@@ -170,7 +178,7 @@ impl Default for MeshControls {
             split_parent_state: true,
             merge_below: 0.5,
             max_dx_merge: 0.01,
-            protect_outer: 20,
+            protect_outer: 1,
             protect_inner: 2,
             p_weight: 40.0,
             t_weight: 110.0,
@@ -260,8 +268,8 @@ pub struct StarMesh {
     /// What the last remap did, for a driver's balance of the remap
     /// ([`RemapRecord`]); written by each remap, taken by the driver.
     pub remap_record: Arc<Mutex<Option<RemapRecord>>>,
-    /// Lab fault injection: added to `ln T` of the first merged cell (the
-    /// first split cell when nothing merges) after the energy solve (`0`,
+    /// Lab fault injection: added to `ln T` of the first cell of the
+    /// heaviest split or merged group after the energy solve (`0`,
     /// none, by default), so tests can show that the balance of the remap
     /// catches it.
     pub merged_ln_t_fault: f64,
@@ -783,10 +791,12 @@ impl<P: MathPolicy> Mesh<P> for StarMesh {
         let reconstructed = out.ln_t.clone();
         self.solve_energy(&mut out, &groups)?;
         if self.merged_ln_t_fault != 0.0 {
-            // Split groups hold at least two cells, merged ones one; a
-            // remap that merges nothing takes the first split cell.
-            if let Some(&(f, _, _)) =
-                groups.iter().find(|g| g.1 == 1).or_else(|| groups.first())
+            // The first cell of the heaviest group (split or merged)
+            // takes the fault, so that it does not land in an outer cell
+            // too light to show in the balance (`#2225`).
+            if let Some(&(f, _, _)) = groups
+                .iter()
+                .max_by(|a, b| out.dm[a.0].total_cmp(&out.dm[b.0]))
             {
                 out.ln_t[f] += self.merged_ln_t_fault;
             }

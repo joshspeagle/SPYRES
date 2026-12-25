@@ -349,6 +349,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         cfg.conv.criterion = spyres_next_star::mlt::Criterion::Ledoux(led);
     }
+    // `STAR_PROTECT_OUTER=<n>` (lab, `#2225`): outer cells the remesher
+    // leaves alone.
+    if let Some(n) = env.num::<usize>("STAR_PROTECT_OUTER")? {
+        cfg.mesh_protect_outer = n;
+    }
     // `STAR_MESH_MIN_XA=<dq>` (lab): the remesher's composition floor.
     if let Some(c) = num("STAR_MESH_MIN_XA")? {
         cfg.mesh_min_dq_for_xa = c;
@@ -1021,6 +1026,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_ONE", Form::Flag),
     ("STAR_PASSES", Form::Count),
     ("STAR_PREDICT", Form::Flag),
+    ("STAR_PROTECT_OUTER", Form::Count),
     ("STAR_REFINE", Form::Count),
     ("STAR_REIMERS_ETA", Form::Real),
     ("STAR_REMESH", Form::Words(&["0", "1", "once"])),

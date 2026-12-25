@@ -490,3 +490,63 @@ fn a_carried_vector_with_a_plan_from_another_remesh_is_an_error() {
             .expect_err("a plan from another remesh");
     assert!(err.to_string().contains("last remap made"), "{err}");
 }
+
+/// Old cells of `old_dm` that the plan `new_dm` splits: the cells holding
+/// the centre of a new, smaller cell (both arrays surface first).
+fn split_cells(old_dm: &[f64], new_dm: &[f64]) -> Vec<usize> {
+    let (mo, mn) = (
+        spyres_next_star::physics::face_masses(old_dm),
+        spyres_next_star::physics::face_masses(new_dm),
+    );
+    (0..old_dm.len())
+        .filter(|&k| {
+            (0..new_dm.len()).any(|j| {
+                let c = mn[j] - 0.5 * new_dm[j];
+                c < mo[k] && c > mo[k] - old_dm[k] && new_dm[j] < old_dm[k]
+            })
+        })
+        .collect()
+}
+
+#[test]
+fn a_temperature_jump_near_the_surface_is_split_unless_the_outer_cells_are_protected(
+) {
+    // A step of 0.3 in ln T between outer cells 9 and 10, as a hydrogen
+    // ionization front crossing a coarse outer band (16M_predictive_mix,
+    // `#2225`): MESA's mesh splits there; with 20 protected outer cells
+    // the remesher could not.
+    let cfg = StarConfig::new("basic.net", 0.02, 1.89);
+    let micro = Micro::new(&cfg).expect("microphysics");
+    let toy = ToyConfig::baseline(1.5).with_resolution(2.0, 1.0);
+    let mut start = zams_model::<Exact>(&toy).expect("toy model").state;
+    for k in 10..start.n_zones() {
+        start.ln_t[k] += 0.3;
+    }
+    let budget =
+        ErrorBudget::new(1e-4, Accuracy::One, &[(ErrorSource::Newton, 1.0)])
+            .expect("budget");
+    let split_near_jump = |protect: usize| {
+        let mut mesh = StarMesh::new(
+            WindMesh::new(true),
+            &micro.eos,
+            Arc::clone(&micro.net),
+            true,
+        );
+        mesh.controls.protect_outer = protect;
+        let plan = <StarMesh as Mesh<Exact>>::plan(&mut mesh, &start, &budget)
+            .expect("plan");
+        plan.map_or_else(Vec::new, |p| {
+            split_cells(&start.dm, &p.dm)
+                .into_iter()
+                .filter(|k| (8..=11).contains(k))
+                .collect()
+        })
+    };
+    let default = StarConfig::new("basic.net", 0.02, 1.89).mesh_protect_outer;
+    assert_eq!(default, 1, "only the photosphere's cell is protected");
+    assert!(
+        !split_near_jump(default).is_empty(),
+        "the jump is not split"
+    );
+    assert!(split_near_jump(20).is_empty(), "protected cells were split");
+}
