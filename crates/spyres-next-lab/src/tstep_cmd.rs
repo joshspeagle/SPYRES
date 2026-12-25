@@ -213,32 +213,36 @@ pub fn run(args: &[String]) -> Result<u8, String> {
     let mut failures = 0u8;
     for i in 0..n {
         for &arm in &o.arms {
-            let (setting, cfg) =
-                if matches!(arm, Arm::MesaLimits | Arm::A2CoupledLimits) {
-                    let Some(&c) = o.dt_coeffs.get(i) else {
-                        continue;
-                    };
-                    (
-                        format!("dt{c}"),
-                        TstepConfig {
-                            toy: toy.clone().with_resolution(o.mesh_coeff, c),
-                            arm,
-                            tol: 0.0,
-                            frozen_mesh: o.frozen,
-                        },
-                    )
-                } else {
-                    let Some(&t) = o.tols.get(i) else { continue };
-                    (
-                        format!("tol{t:e}"),
-                        TstepConfig {
-                            toy: toy.clone(),
-                            arm,
-                            tol: t,
-                            frozen_mesh: o.frozen,
-                        },
-                    )
+            let (setting, cfg) = if matches!(
+                arm,
+                Arm::MesaLimits
+                    | Arm::A2CoupledLimits
+                    | Arm::A3CoupledMidLimits
+            ) {
+                let Some(&c) = o.dt_coeffs.get(i) else {
+                    continue;
                 };
+                (
+                    format!("dt{c}"),
+                    TstepConfig {
+                        toy: toy.clone().with_resolution(o.mesh_coeff, c),
+                        arm,
+                        tol: 0.0,
+                        frozen_mesh: o.frozen,
+                    },
+                )
+            } else {
+                let Some(&t) = o.tols.get(i) else { continue };
+                (
+                    format!("tol{t:e}"),
+                    TstepConfig {
+                        toy: toy.clone(),
+                        arm,
+                        tol: t,
+                        frozen_mesh: o.frozen,
+                    },
+                )
+            };
             let dir = o.out.join(format!("{}_{setting}", arm.name()));
             std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
             let book = o.arm_name.clone().unwrap_or(arm.name().to_owned());
@@ -263,6 +267,7 @@ pub fn run(args: &[String]) -> Result<u8, String> {
                             "PTIME_COUPLE",
                             "PTIME_COUPLE_COEF",
                             "PTIME_FIXED_RAMP",
+                            "PTIME_DT_JITTER",
                         ]
                         .iter()
                         .filter_map(|k| {
@@ -386,7 +391,7 @@ pub fn run(args: &[String]) -> Result<u8, String> {
                     for h in &r.history {
                         let _ = writeln!(
                             hs,
-                            "{} {:.17e} {:.17e} {:.17e} {:.17e} {:.17e} {:.17e} {} {:.6e} {:.17e}",
+                            "{} {:.17e} {:.17e} {:.17e} {:.17e} {:.17e} {:.17e} {} {:.6e} {:.17e} {:.17e}",
                             h.model_number,
                             h.star_age,
                             h.center_h1,
@@ -396,7 +401,8 @@ pub fn run(args: &[String]) -> Result<u8, String> {
                             h.log_cntr_t,
                             h.num_zones,
                             h.log_dt,
-                            h.center_he3
+                            h.center_he3,
+                            h.he_core_mass
                         );
                     }
                     std::fs::write(dir.join("hist.txt"), hs)

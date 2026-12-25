@@ -395,7 +395,9 @@ impl Controller for ErrorControl {
             StepDecision::Reject { retry_dt: dt * f }
         } else {
             StepDecision::Accept {
-                next_dt: dt * factor.min(self.max_factor),
+                next_dt: dt
+                    * factor.min(self.max_factor)
+                    * crate::time::dt_jitter(),
             }
         }
     }
@@ -444,6 +446,9 @@ pub struct Strang2 {
     pub couple_mode: Option<crate::couple::CoupleMode>,
     /// What the composition step reports as its `Burn` estimate.
     pub report: CompReport,
+    /// Recompute the mixing coefficients from the mid-step composition
+    /// (two passes per step; also `PTIME_COUPLE_COEF=iter`).
+    pub two_pass: bool,
     /// Accepted composition states for the local-error estimate.
     snaps: Vec<CompSnap>,
     last_estimate: f64,
@@ -470,6 +475,7 @@ impl Strang2 {
             },
             couple_mode: None,
             report: CompReport::None,
+            two_pass: false,
             snaps: Vec::new(),
             last_estimate: 0.0,
             regimes: Vec::new(),
@@ -798,7 +804,9 @@ impl<P: MathPolicy> BurnCoupling<P> for Strang2 {
                 &mut self.couple,
                 work,
             )?;
-            if std::env::var("PTIME_COUPLE_COEF").as_deref() == Ok("iter") {
+            if self.two_pass
+                || std::env::var("PTIME_COUPLE_COEF").as_deref() == Ok("iter")
+            {
                 // Second pass: coefficients from the mid-step composition
                 // (mean of start and first-pass end) at mid-path structure.
                 for s in 0..N_SPECIES {
@@ -1223,6 +1231,11 @@ pub enum Arm {
     /// (e2) coupled SDIRK2 with error control on structure and
     /// composition.
     E2CoupledSdirk2Ec,
+    /// (a3) a2 with the mixing coefficients from the mid-step composition.
+    A3CoupledMidLimits,
+    /// (e2i) e2 with the mixing coefficients from the mid-step
+    /// composition.
+    E2iCoupledSdirk2MidEc,
 }
 
 impl Arm {
@@ -1240,6 +1253,8 @@ impl Arm {
             Self::A2CoupledLimits => "a2-cbe-mesa-limits",
             Self::E1CoupledBeEc => "e1-cbe-ec",
             Self::E2CoupledSdirk2Ec => "e2-csd-ec",
+            Self::A3CoupledMidLimits => "a3-cbe-mid-limits",
+            Self::E2iCoupledSdirk2MidEc => "e2i-csd-iter-ec",
         }
     }
 
@@ -1257,6 +1272,8 @@ impl Arm {
             Self::A2CoupledLimits,
             Self::E1CoupledBeEc,
             Self::E2CoupledSdirk2Ec,
+            Self::A3CoupledMidLimits,
+            Self::E2iCoupledSdirk2MidEc,
         ]
         .into_iter()
         .find(|a| a.name() == s || a.name().split('-').next() == Some(s))
@@ -1281,14 +1298,19 @@ pub struct TstepConfig {
 
 impl TstepConfig {
     fn settings(&self) -> Result<EngineSettings, ToyError> {
-        if matches!(self.arm, Arm::MesaLimits | Arm::A2CoupledLimits) {
+        if matches!(
+            self.arm,
+            Arm::MesaLimits | Arm::A2CoupledLimits | Arm::A3CoupledMidLimits
+        ) {
             return Ok(self.toy.engine_settings()?);
         }
         // The coupled error-controlled arms put the composition local error
         // under the same tolerance as the structure.
         let burn_target = if matches!(
             self.arm,
-            Arm::E1CoupledBeEc | Arm::E2CoupledSdirk2Ec
+            Arm::E1CoupledBeEc
+                | Arm::E2CoupledSdirk2Ec
+                | Arm::E2iCoupledSdirk2MidEc
         ) {
             self.tol
         } else {
@@ -1507,8 +1529,9 @@ pub fn evolve_tstep<P: MathPolicy>(
             let engine = Engine::new(c, NoExtras, start, settings)?;
             drive(cfg, engine, |e| e.components().burn.stats)
         }
-        Arm::A2CoupledLimits => {
+        Arm::A2CoupledLimits | Arm::A3CoupledMidLimits => {
             let mut burn = Strang2::new(toy.conv);
+            burn.two_pass = cfg.arm == Arm::A3CoupledMidLimits;
             burn.couple_mode = Some(crate::couple::CoupleMode::Be);
             burn.report = CompReport::Change {
                 x_floor: toy.x_floor,
@@ -1532,8 +1555,10 @@ pub fn evolve_tstep<P: MathPolicy>(
             let engine = Engine::new(c, NoExtras, start, settings)?;
             drive(cfg, engine, |e| e.components().burn.stats)
         }
-        Arm::E1CoupledBeEc | Arm::E2CoupledSdirk2Ec => {
-            let sd = cfg.arm == Arm::E2CoupledSdirk2Ec;
+        Arm::E1CoupledBeEc
+        | Arm::E2CoupledSdirk2Ec
+        | Arm::E2iCoupledSdirk2MidEc => {
+            let sd = cfg.arm != Arm::E1CoupledBeEc;
             let mut physics = ToyStructure::new(toy.conv);
             physics.general_stages = true;
             let mut burn = Strang2::new(toy.conv);
@@ -1545,6 +1570,7 @@ pub fn evolve_tstep<P: MathPolicy>(
             burn.report = CompReport::LocalError {
                 order: if sd { 2 } else { 1 },
             };
+            burn.two_pass = cfg.arm == Arm::E2iCoupledSdirk2MidEc;
             let c: Components<P, So2Recipe> = Components {
                 eos: ToyEos,
                 opacity: ToyOpacity,

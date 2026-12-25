@@ -49,7 +49,7 @@ pub const YC_END: f64 = 1e-3;
 pub const TERMINATION_CODE_HE: &str = "he_core_exhausted";
 
 /// History column names, in file order.
-pub const COLUMNS: [&str; 17] = [
+pub const COLUMNS: [&str; 18] = [
     "model_number",
     "star_age",
     "log_dt",
@@ -67,6 +67,7 @@ pub const COLUMNS: [&str; 17] = [
     "log_cntr_P",
     "mass_conv_core",
     "conv_core_flag",
+    "he_core_mass",
 ];
 
 /// One history row (units as in the column documentation of the toy-star
@@ -107,6 +108,35 @@ pub struct HistoryRow {
     pub mass_conv_core: f64,
     /// 1 when the innermost face is convective, else 0.
     pub conv_core_flag: u8,
+    /// Helium core mass (Msun): the outermost point where X(H1) falls to
+    /// 0.1 with X(He4) at least 0.1 (MESA's default boundary fractions),
+    /// linear in X(H1) between cell centres; 0 when no cell qualifies.
+    pub he_core_mass: f64,
+}
+
+/// Helium core mass (g) of `state`, as documented on
+/// [`HistoryRow::he_core_mass`]; `m_surf` is the mass inside face 0.
+fn he_core_mass(state: &State, m_surf: f64) -> f64 {
+    const H1_EDGE: f64 = 0.1;
+    const HE4_MIN: f64 = 0.1;
+    let nz = state.n_zones();
+    let mut m_out = m_surf;
+    let mut prev: Option<(f64, f64)> = None;
+    for k in 0..nz {
+        let mc = m_out - 0.5 * state.dm[k];
+        let h1 = state.x.get(H1, k);
+        if h1 <= H1_EDGE && state.x.get(HE4, k) >= HE4_MIN {
+            return match prev {
+                None => m_surf,
+                Some((m_p, h_p)) => {
+                    mc + (m_p - mc) * (H1_EDGE - h1) / (h_p - h1)
+                }
+            };
+        }
+        prev = Some((mc, h1));
+        m_out -= state.dm[k];
+    }
+    0.0
 }
 
 impl HistoryRow {
@@ -151,10 +181,11 @@ impl HistoryRow {
             log_cntr_p: prof.ln_p[c] / LN_10,
             mass_conv_core: mcc / M_SUN,
             conv_core_flag: u8::from(mcc > 0.0),
+            he_core_mass: he_core_mass(state, prof.m_face[0]) / M_SUN,
         })
     }
 
-    fn values(&self) -> [String; 17] {
+    fn values(&self) -> [String; 18] {
         let f = |v: f64| format!("{v:.16E}");
         [
             self.model_number.to_string(),
@@ -174,6 +205,7 @@ impl HistoryRow {
             f(self.log_cntr_p),
             f(self.mass_conv_core),
             self.conv_core_flag.to_string(),
+            f(self.he_core_mass),
         ]
     }
 }

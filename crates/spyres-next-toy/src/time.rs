@@ -151,6 +151,37 @@ impl Component for MesaController {
     }
 }
 
+thread_local! {
+    static JITTER_COUNT: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Probe (`#2226`): a factor in `[0.85, 1.15]` from a SplitMix64 hash of
+/// the seed in `PTIME_DT_JITTER` and a per-thread call counter, so that
+/// a run's step list can be perturbed reproducibly; 1 when unset.
+#[must_use]
+pub fn dt_jitter() -> f64 {
+    let Some(seed) = std::env::var("PTIME_DT_JITTER")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+    else {
+        return 1.0;
+    };
+    let n = JITTER_COUNT.with(|c| {
+        let n = c.get();
+        c.set(n + 1);
+        n
+    });
+    let mut z = seed
+        .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+        .wrapping_add(n.wrapping_mul(0xBF58_476D_1CE4_E5B9));
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^= z >> 31;
+    #[allow(clippy::cast_precision_loss)]
+    let u = (z >> 11) as f64 / (1u64 << 53) as f64;
+    1.0 + 0.15 * (2.0 * u - 1.0)
+}
+
 impl Controller for MesaController {
     fn decide(
         &mut self,
@@ -173,7 +204,7 @@ impl Controller for MesaController {
             StepDecision::Reject { retry_dt: dt * f }
         } else {
             StepDecision::Accept {
-                next_dt: dt * factor.min(self.max_factor),
+                next_dt: dt * factor.min(self.max_factor) * dt_jitter(),
             }
         }
     }
