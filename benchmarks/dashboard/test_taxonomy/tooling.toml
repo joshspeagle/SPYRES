@@ -170,6 +170,13 @@ module = "tooling"
 kind = "invariant"
 
 [[tests]]
+path = "tests/unit/test_lab_ledger.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+provenance = "Schema, canonical JSON, cross-language fixture, and rule-rejection tests for spyres.lab.ledger (#2212)."
+
+[[tests]]
 path = "tests/unit/test_ladder_overlay.py"
 language = "python"
 module = "tooling"
@@ -654,6 +661,13 @@ language = "python"
 module = "tooling"
 kind = "invariant"
 provenance = "Invariant checks for the MESA 26.4.1 internal control write catalogue against schema, namelist inventory, path exclusions, and spyres map check (#1814)."
+
+[[tests]]
+path = "tests/migrate/test_migration_map_departures.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+provenance = "Schema, cross-reference, live-flag ledger hook, and release-check tests for migration-map departure rows (#2209)."
 
 [[tests]]
 path = "tests/migrate/test_migration_map_routines.py"

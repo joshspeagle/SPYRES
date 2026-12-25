@@ -17,6 +17,7 @@ Standard fragment files live directly under `benchmarks/migration_map/`:
 | `fields.toml` | `[[rows]]` with `kind = "field"` | State derived-type fields (`Star_Info` / `s% ...`, `Binary_Info` / `b% ...`) |
 | `routines.toml` | `[[rows]]` with `kind = "routine"` | Explicit upstream Fortran subroutine/function overrides (canonical routine rows are wired dynamically from `routine_table` / `port_manifest` and `github_snapshot.json`, `#1822`) |
 | `internal_writes.toml` | `[[internal_writes]]` (`V2-S4`, `#1814`) | MESA-internal runtime `s% <ctrl> =` / `b% <ctrl> =` write sites outside `ctrls_io` |
+| `departures.toml` | `[[departures]]` (`#2209`) | Approved or proposed `spyres`-engine departures from MESA `26.4.1` (`spyres map check --ledger <path> --release-check`) |
 
 Sharded fragment stems using a standard prefix (such as `controls_star.toml` or
 `routines_kap.toml`) enforce the same `kind` constraint as the base stem. Custom

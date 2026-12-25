@@ -92,7 +92,7 @@ ISSUES_REQUIRED_STATUSES: frozenset[MigrationStatus] = frozenset(
 )
 
 ALLOWED_TOP_LEVEL_KEYS: frozenset[str] = frozenset(
-    {"schema_version", "rows", "internal_writes"}
+    {"schema_version", "rows", "internal_writes", "departures"}
 )
 
 REQUIRED_ROW_KEYS: frozenset[str] = frozenset(
@@ -140,6 +140,47 @@ OPTIONAL_INTERNAL_WRITE_KEYS: frozenset[str] = frozenset({"notes"})
 
 ALLOWED_INTERNAL_WRITE_KEYS: frozenset[str] = (
     REQUIRED_INTERNAL_WRITE_KEYS | OPTIONAL_INTERNAL_WRITE_KEYS
+)
+
+DEPARTURE_APPROVAL_STATUSES: tuple[str, ...] = (
+    "proposed",
+    "approved",
+    "rejected",
+    "retired",
+)
+
+REQUIRED_DEPARTURE_KEYS: frozenset[str] = frozenset(
+    {
+        "id",
+        "migration_map_row",
+        "batch",
+        "mechanism",
+        "affected_controls",
+        "affected_outputs",
+        "evidence",
+        "approval_status",
+    }
+)
+
+OPTIONAL_DEPARTURE_KEYS: frozenset[str] = frozenset(
+    {
+        "deferred_issue",
+        "algorithm_name",
+        "approved_by",
+        "flag_name",
+        "flag_expires",
+        "ledger_id",
+        "notes",
+    }
+)
+
+ALLOWED_DEPARTURE_KEYS: frozenset[str] = (
+    REQUIRED_DEPARTURE_KEYS | OPTIONAL_DEPARTURE_KEYS
+)
+
+_DEPARTURE_ID_RE: re.Pattern[str] = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]*$")
+_FLAG_EXPIRES_RE: re.Pattern[str] = re.compile(
+    r"^(?:\d{4}-\d{2}-\d{2}|v\d+\.\d+\.\d+(?:[A-Za-z0-9.-]+)?)$"
 )
 
 STANDARD_STEM_TO_KIND: dict[str, EntryKind] = {
@@ -354,6 +395,72 @@ class InternalWriteEntry:
     def identity_key(self) -> str:
         """Canonical case-insensitive ``site_id`` key for this entry."""
         return self.site_id.lower()
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class DepartureEntry:
+    """Departure record for ``spyres`` engine behavior differing from MESA.
+
+    Matches ``docs/design/spyres-engine-v030.md`` section 6 (``#2209``).
+    """
+
+    id: str
+    migration_map_row: str
+    batch: str
+    mechanism: str
+    affected_controls: tuple[str, ...]
+    affected_outputs: tuple[str, ...]
+    evidence: tuple[str, ...]
+    approval_status: str
+    deferred_issue: str = ""
+    algorithm_name: str = ""
+    approved_by: str = ""
+    flag_name: str = ""
+    flag_expires: str = ""
+    ledger_id: str = ""
+    notes: str = ""
+
+    @property
+    def identity_key(self) -> str:
+        """Canonical case-insensitive departure ``id`` key."""
+        return self.id.lower()
+
+
+def parse_migration_map_row_key(raw: str) -> tuple[str, ...] | None:
+    """Parse a departure's ``migration_map_row`` into a map identity key.
+
+    Accepted forms:
+    - ``control:<namelist>:<mesa_name>``
+    - ``column:<mesa_name>``
+    - ``hook:<mesa_name>``
+    - ``field:<mesa_name>``
+    - ``routine:<upstream_path>::<routine_name>``
+    """
+    stripped = raw.strip()
+    if not stripped:
+        return None
+    kind_raw, sep, rest = stripped.partition(":")
+    if not sep:
+        return None
+    kind = kind_raw.strip().lower()
+    if kind == EntryKind.CONTROL.value:
+        nl_raw, sep2, name_raw = rest.partition(":")
+        nl = nl_raw.strip().lower()
+        name = name_raw.strip().lower()
+        if not sep2 or not nl or not name:
+            return None
+        return (kind, nl, name)
+    if kind in {
+        EntryKind.COLUMN.value,
+        EntryKind.HOOK.value,
+        EntryKind.FIELD.value,
+        EntryKind.ROUTINE.value,
+    }:
+        name = rest.strip().lower()
+        if not name:
+            return None
+        return (kind, name)
+    return None
 
 
 def is_safe_relpath(rel: str) -> bool:
@@ -617,16 +724,19 @@ def find_source_path_evidence(
 
 def expected_stem_kind(
     stem: str,
-) -> EntryKind | Literal["internal_writes"] | None:
+) -> EntryKind | Literal["internal_writes", "departures"] | None:
     """Return the constrained kind for standard fragment stems, if any.
 
     Standard stems ``controls``, ``columns``, ``hooks``, ``fields``, and
     ``routines`` (plus ``<stem>_*`` sharded files) restrict ``[[rows]]`` to
-    that single ``EntryKind``. ``internal_writes`` (and ``internal_writes_*``)
-    restricts entries to ``[[internal_writes]]``. Custom stems return ``None``.
+    that single ``EntryKind``. ``internal_writes`` restricts entries to
+    ``[[internal_writes]]``, and ``departures`` restricts entries to
+    ``[[departures]]``. Custom stems return ``None``.
     """
     if stem == "internal_writes" or stem.startswith("internal_writes_"):
         return "internal_writes"
+    if stem == "departures" or stem.startswith("departures_"):
+        return "departures"
     for std_stem, kind in STANDARD_STEM_TO_KIND.items():
         if stem == std_stem or stem.startswith(f"{std_stem}_"):
             return kind
@@ -1201,6 +1311,184 @@ def parse_internal_write_mapping(
             trigger=trigger,
             evidence=evidence,
             issues=issues,
+            notes=notes,
+        ),
+        errors,
+    )
+
+
+def _check_str_list_field(
+    raw: Mapping[str, Any],
+    field: str,
+    *,
+    origin: str,
+    errors: list[str],
+) -> tuple[str, ...] | None:
+    if field not in raw:
+        return None
+    val = raw[field]
+    if not isinstance(val, list):
+        errors.append(f"{origin}: {field!r} must be a list of strings")
+        return None
+    out: list[str] = []
+    for idx, item in enumerate(val):
+        if not isinstance(item, str) or not item.strip():
+            errors.append(
+                f"{origin}: {field}[{idx}] must be a non-empty string"
+            )
+            return None
+        out.append(item.strip())
+    return tuple(out)
+
+
+def parse_departure_mapping(
+    raw: Mapping[str, Any],
+    *,
+    origin: str,
+) -> tuple[DepartureEntry | None, list[str]]:
+    """Parse and validate a single ``[[departures]]`` TOML table.
+
+    Args:
+        raw: Parsed TOML mapping for one departure row.
+        origin: Diagnostic prefix (e.g. ``departures.toml#departures[0]``).
+
+    Returns:
+        Tuple ``(entry, errors)``. ``entry`` is ``None`` if any error occurred.
+    """
+    errors: list[str] = []
+    extra = sorted(set(raw) - ALLOWED_DEPARTURE_KEYS)
+    if extra:
+        errors.append(f"{origin}: unknown field(s): {extra}")
+    missing = sorted(REQUIRED_DEPARTURE_KEYS - set(raw))
+    if missing:
+        errors.append(f"{origin}: missing required field(s): {missing}")
+
+    dep_id = _check_str_field(raw, "id", origin=origin, errors=errors)
+    map_row = _check_str_field(
+        raw, "migration_map_row", origin=origin, errors=errors
+    )
+    batch = _check_str_field(raw, "batch", origin=origin, errors=errors)
+    mechanism = _check_str_field(raw, "mechanism", origin=origin, errors=errors)
+    approval_status = _check_str_field(
+        raw, "approval_status", origin=origin, errors=errors
+    )
+    affected_controls = _check_str_list_field(
+        raw, "affected_controls", origin=origin, errors=errors
+    )
+    affected_outputs = _check_str_list_field(
+        raw, "affected_outputs", origin=origin, errors=errors
+    )
+    evidence = _check_str_list_field(
+        raw, "evidence", origin=origin, errors=errors
+    )
+
+    deferred_issue = _check_str_field(
+        raw, "deferred_issue", origin=origin, errors=errors
+    )
+    algorithm_name = _check_str_field(
+        raw, "algorithm_name", origin=origin, errors=errors
+    )
+    approved_by = _check_str_field(
+        raw, "approved_by", origin=origin, errors=errors
+    )
+    flag_name = _check_str_field(raw, "flag_name", origin=origin, errors=errors)
+    flag_expires = _check_str_field(
+        raw, "flag_expires", origin=origin, errors=errors
+    )
+    ledger_id = _check_str_field(raw, "ledger_id", origin=origin, errors=errors)
+    notes = _check_str_field(raw, "notes", origin=origin, errors=errors)
+
+    if dep_id is not None and "id" in raw:
+        if not dep_id or _DEPARTURE_ID_RE.fullmatch(dep_id) is None:
+            errors.append(f"{origin}: invalid departure id {dep_id!r}")
+    if map_row is not None and "migration_map_row" in raw:
+        if parse_migration_map_row_key(map_row) is None:
+            errors.append(
+                f"{origin}: malformed migration_map_row {map_row!r} "
+                "(expected control:<namelist>:<name>, column:<name>, "
+                "hook:<name>, field:<name>, or routine:<path>::<name>)"
+            )
+    if batch is not None and "batch" in raw and not batch.strip():
+        errors.append(f"{origin}: 'batch' must be non-empty")
+    if mechanism is not None and "mechanism" in raw and not mechanism.strip():
+        errors.append(f"{origin}: 'mechanism' must be non-empty")
+    if approval_status is not None and "approval_status" in raw:
+        if approval_status not in DEPARTURE_APPROVAL_STATUSES:
+            errors.append(
+                f"{origin}: invalid approval_status {approval_status!r} "
+                f"(expected one of {DEPARTURE_APPROVAL_STATUSES})"
+            )
+        elif approval_status == "approved":
+            if evidence == ():
+                errors.append(
+                    f"{origin}: 'evidence' must be non-empty when "
+                    "approval_status == 'approved'"
+                )
+            if not (approved_by and approved_by.strip()):
+                errors.append(
+                    f"{origin}: 'approved_by' must be non-empty when "
+                    "approval_status == 'approved'"
+                )
+    if deferred_issue:
+        try:
+            validate_issue_ref(deferred_issue)
+        except ValueError as exc:
+            errors.append(f"{origin}: {exc}")
+    if flag_expires and _FLAG_EXPIRES_RE.fullmatch(flag_expires) is None:
+        errors.append(
+            f"{origin}: invalid flag_expires {flag_expires!r} "
+            "(expected YYYY-MM-DD or vX.Y.Z)"
+        )
+    if flag_name:
+        if not (ledger_id and ledger_id.strip()):
+            errors.append(
+                f"{origin}: live experiment flag {flag_name!r} requires a "
+                "non-empty 'ledger_id'"
+            )
+        if not (flag_expires and flag_expires.strip()):
+            errors.append(
+                f"{origin}: live experiment flag {flag_name!r} requires a "
+                "non-empty 'flag_expires'"
+            )
+    if notes and not notes.strip():
+        errors.append(f"{origin}: 'notes' must not be whitespace-only")
+
+    if (
+        errors
+        or dep_id is None
+        or map_row is None
+        or batch is None
+        or mechanism is None
+        or approval_status is None
+        or affected_controls is None
+        or affected_outputs is None
+        or evidence is None
+        or deferred_issue is None
+        or algorithm_name is None
+        or approved_by is None
+        or flag_name is None
+        or flag_expires is None
+        or ledger_id is None
+        or notes is None
+    ):
+        return (None, errors)
+
+    return (
+        DepartureEntry(
+            id=dep_id,
+            migration_map_row=map_row,
+            batch=batch,
+            mechanism=mechanism,
+            affected_controls=affected_controls,
+            affected_outputs=affected_outputs,
+            evidence=evidence,
+            approval_status=approval_status,
+            deferred_issue=deferred_issue,
+            algorithm_name=algorithm_name,
+            approved_by=approved_by,
+            flag_name=flag_name,
+            flag_expires=flag_expires,
+            ledger_id=ledger_id,
             notes=notes,
         ),
         errors,

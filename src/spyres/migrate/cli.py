@@ -100,6 +100,23 @@ def build_parser(prog: str = "spyres map") -> argparse.ArgumentParser:
             "migration_map_unevidenced_ratchet.toml if present)."
         ),
     )
+    p_check.add_argument(
+        "--ledger",
+        type=pathlib.Path,
+        default=None,
+        help=(
+            "Optional spyres-exp-ledger/1 JSONL file to validate and "
+            "cross-check against departure ledger_id entries."
+        ),
+    )
+    p_check.add_argument(
+        "--release-check",
+        action="store_true",
+        help=(
+            "Fail on any departure with a live experiment flag or "
+            "approval_status == 'proposed' (release tag gate, #2209)."
+        ),
+    )
     output_group = p_check.add_mutually_exclusive_group()
     output_group.add_argument(
         "--json",
@@ -368,6 +385,7 @@ def _run_check(args: argparse.Namespace) -> int:
         if args.unevidenced_ratchet is not None
         else None
     )
+    ledger_path = args.ledger.resolve() if args.ledger is not None else None
     report = check.check_migration_map(
         map_dir,
         repo_root,
@@ -375,7 +393,12 @@ def _run_check(args: argparse.Namespace) -> int:
         include_routines=not args.no_routines,
         github_snapshot=github_snapshot,
         unevidenced_ratchet=ratchet_path,
+        ledger_path=ledger_path,
+        release_mode=bool(args.release_check),
     )
+
+    if ledger_path is None:
+        print("no ledger given: 0 entries checked", file=sys.stderr)
 
     if args.json:
         print(json.dumps(report.to_dict(), indent=2, sort_keys=True))

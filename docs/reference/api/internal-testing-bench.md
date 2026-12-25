@@ -211,6 +211,14 @@ The full-history bit-identity comparator compares parsed IEEE-754 `float64` valu
 
 ---
 
+## Lab Experiment Ledger (`spyres.lab`, `v0.3.0`)
+
+`spyres.lab.ledger` writes and reads the `spyres-exp-ledger/1` experiment ledger of the `v0.3.0` lab (`#2212`): pre-registrations hashed before any run, run-start and run-end rows, and a summary of runs started against runs finished. The Rust writer in the `spyres-next-lab` crate lives on the lab branch (`lab/v030`) and emits byte-identical rows. The schema is described in [Experiment Ledger v1](../../design/experiment-ledger-v1.md).
+
+::: spyres.lab.ledger
+
+---
+
 ## Compiled Rust Extension Bridge (`spyres._rust`)
 
 Low-level Safe Rust PyO3 bindings exposed via `spyres._rust` for tracing, log reading, and benchmark kernels (`_ArrF64` denotes a `float64` NumPy `ndarray`).
