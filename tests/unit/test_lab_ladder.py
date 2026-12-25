@@ -106,8 +106,8 @@ def _write_mesa_history(
     path.parent.mkdir(parents=True, exist_ok=True)
     header = [
         " 1 2 3",
-        " version 26.4.1",
-        " header",
+        " version_number compiler build",
+        ' "r26.4.1" "rustc" "spyres"',
         "",
         " " + " ".join(str(i + 1) for i in range(len(cols))),
         " " + " ".join(cols),
