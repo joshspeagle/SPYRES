@@ -148,9 +148,10 @@ where
     });
     // Hints back to the caller (a late worker may still hold the job).
     hints.extend(hs.iter().map(|m| {
-        m.lock()
-            .map(|mut g| std::mem::take(&mut *g))
-            .unwrap_or_default()
+        m.lock().map_or_else(
+            |_| Q::Hints::default(),
+            |mut g| std::mem::take(&mut *g),
+        )
     }));
     let mut first = true;
     for (c, r) in results.into_iter().enumerate() {
