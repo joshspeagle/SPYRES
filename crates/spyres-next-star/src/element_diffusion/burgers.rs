@@ -3,7 +3,7 @@
 
 use super::coeffs::Resist;
 use super::FaceError;
-use crate::dense::{lu_factor, lu_solve};
+use crate::dense::{lu_factor, lu_factor_n};
 
 /// Power of two nearest below `x > 0` (`2^floor(log2 x)`), exact.
 fn pow2_floor(x: f64) -> f64 {
@@ -244,71 +244,357 @@ pub(super) fn solve(
     let d = burgers_matrix(a, z, nd, &r.k, (&r.z0, &r.z1, &r.z2), thermal);
     let (rows, col_e) = scaling(a, z, nd, &r.k, thermal);
     let ds = scaled(&d, n, &rows, col_e);
-    let (lu, piv) = factor(&ds, n)?;
-    let mut alpha = vec![0.0_f64; n];
-    let mut nu = vec![0.0_f64; n];
-    for i in 0..m - 1 {
-        alpha[i] = nd[i] * a[i];
-        nu[i] = nd[i];
+    // Fixed sizes for the case's eight classes: the same operations in the
+    // same order, with loop bounds the compiler knows.
+    match (m, thermal) {
+        (9, true) => {
+            return solve_n::<19, 361, 10, 190>(a, nd, &ds, &rows, col_e, m)
+        }
+        (9, false) => {
+            return solve_n::<10, 100, 10, 100>(a, nd, &ds, &rows, col_e, m)
+        }
+        _ => {}
     }
-    if thermal {
+    solve_general(a, nd, &ds, &rows, col_e, m, n)
+}
+
+/// The part of [`solve`] after scaling for any size `n` (`m` particles).
+fn solve_general(
+    a: &[f64],
+    nd: &[f64],
+    ds: &[f64],
+    rows: &[f64],
+    col_e: f64,
+    m: usize,
+    n: usize,
+) -> Result<Gradients, FaceError> {
+    let (lu, piv) = factor(ds, n)?;
+    // The right-hand sides as the columns of `b` (row-major, `n x w`): the
+    // pressure term, the thermal term, and one per ion class.
+    let w = m + 1;
+    let mut b = vec![0.0_f64; n * w];
+    for i in 0..m - 1 {
+        b[i * w] = nd[i] * a[i];
+        b[i * w + 1] = nd[i];
+        b[i * w + 2 + i] = nd[i];
+    }
+    if n == 2 * m + 1 {
         for i in 0..m {
-            nu[i + m - 1] = 2.5 * nd[i];
+            b[(i + m - 1) * w + 1] = 2.5 * nd[i];
         }
     }
-    // Each right-hand side in the scaled system's rows, solved, refined
-    // once with the residual in working precision, and the field's
-    // component taken back to its unit. Without the refinement a minor
-    // class keeps errors of up to 3.5e-10 of its velocity in the core (he3
-    // at X 1.5e-6), with it 1e-15, against a 50-digit solve of the same
-    // matrix (#2225).
-    let solve1 = |v: &mut Vec<f64>| {
-        for (x, r) in v.iter_mut().zip(&rows) {
+    for (i, r) in rows.iter().enumerate() {
+        for x in &mut b[i * w..(i + 1) * w] {
             *x *= r;
         }
-        let b = v.clone();
-        lu_solve(&lu, n, &piv, v);
-        let mut res = vec![0.0_f64; n];
-        for r in 0..n {
-            let mut acc = b[r];
-            for c in 0..n {
-                acc -= ds[r * n + c] * v[c];
+    }
+    // One step of refinement on the residual, column by column the same
+    // operations as a single solve.
+    let rhs = b.clone();
+    lu_solve_columns(&lu, n, &piv, &mut b, w);
+    let mut res = rhs;
+    for r in 0..n {
+        for c in 0..n {
+            let f = ds[r * n + c];
+            for q in 0..w {
+                res[r * w + q] -= f * b[c * w + q];
             }
-            res[r] = acc;
-        }
-        lu_solve(&lu, n, &piv, &mut res);
-        for (x, d) in v.iter_mut().zip(&res) {
-            *x += d;
-        }
-        v[n - 1] *= col_e;
-    };
-    solve1(&mut alpha);
-    solve1(&mut nu);
-    // Right-hand side `j`: `nd_j` in row `j` (ions only).
-    let mut gam = vec![0.0_f64; n * n]; // gam[i * n + j]: row i, column j
-    let mut col = vec![0.0_f64; n];
-    for j in 0..n {
-        col.fill(0.0);
-        if j < m - 1 {
-            col[j] = nd[j];
-            solve1(&mut col);
-        }
-        for i in 0..n {
-            gam[i * n + j] = col[i];
         }
     }
+    lu_solve_columns(&lu, n, &piv, &mut res, w);
+    for (x, d) in b.iter_mut().zip(&res) {
+        *x += d;
+    }
+    for x in &mut b[(n - 1) * w..] {
+        *x *= col_e;
+    }
+    let col = |q: usize, i: usize| b[i * w + q];
     let mut ax = vec![0.0_f64; m * m];
     for i in 0..m {
-        for j in 0..m {
-            ax[i * m + j] = gam[i * n + j];
+        for j in 0..m - 1 {
+            ax[i * m + j] = col(2 + j, i);
         }
     }
     Ok(Gradients {
-        ap: alpha[..m].to_vec(),
-        at: nu[..m].to_vec(),
+        ap: (0..m).map(|i| col(0, i)).collect(),
+        at: (0..m).map(|i| col(1, i)).collect(),
         ar: vec![0.0; m],
         ax,
-        e_apr: [alpha[n - 1], nu[n - 1], 0.0],
-        e_ax: (0..m).map(|i| gam[(n - 1) * n + i]).collect(),
+        e_apr: [col(0, n - 1), col(1, n - 1), 0.0],
+        e_ax: (0..m)
+            .map(|j| if j < m - 1 { col(2 + j, n - 1) } else { 0.0 })
+            .collect(),
     })
+}
+
+/// The part of [`solve`] after scaling for a system of fixed size `N`
+/// (`NN = N * N`) with `W` right-hand sides (`NW = N * W`).
+fn solve_n<const N: usize, const NN: usize, const W: usize, const NW: usize>(
+    a: &[f64],
+    nd: &[f64],
+    ds: &[f64],
+    rows: &[f64],
+    col_e: f64,
+    m: usize,
+) -> Result<Gradients, FaceError> {
+    debug_assert_eq!(W, m + 1);
+    let mut lu = [0.0_f64; NN];
+    for row in 0..N {
+        for col in 0..N {
+            lu[col * N + row] = ds[row * N + col];
+        }
+    }
+    let mut piv = [0_usize; N];
+    lu_factor_n::<N, NN>(&mut lu, &mut piv).map_err(|()| {
+        FaceError(format!("singular Burgers system (n = {N})"))
+    })?;
+    let mut b = [0.0_f64; NW];
+    for i in 0..m - 1 {
+        b[i * W] = nd[i] * a[i];
+        b[i * W + 1] = nd[i];
+        b[i * W + 2 + i] = nd[i];
+    }
+    if N == 2 * m + 1 {
+        for i in 0..m {
+            b[(i + m - 1) * W + 1] = 2.5 * nd[i];
+        }
+    }
+    for i in 0..N {
+        for q in 0..W {
+            b[i * W + q] *= rows[i];
+        }
+    }
+    let rhs = b;
+    solve_columns_n::<N, NN, W, NW>(&lu, &piv, &mut b);
+    let mut res = rhs;
+    for r in 0..N {
+        for c in 0..N {
+            let f = ds[r * N + c];
+            for q in 0..W {
+                res[r * W + q] -= f * b[c * W + q];
+            }
+        }
+    }
+    solve_columns_n::<N, NN, W, NW>(&lu, &piv, &mut res);
+    for (x, d) in b.iter_mut().zip(&res) {
+        *x += d;
+    }
+    for x in &mut b[(N - 1) * W..] {
+        *x *= col_e;
+    }
+    let col = |q: usize, i: usize| b[i * W + q];
+    let mut ax = vec![0.0_f64; m * m];
+    for i in 0..m {
+        for j in 0..m - 1 {
+            ax[i * m + j] = col(2 + j, i);
+        }
+    }
+    Ok(Gradients {
+        ap: (0..m).map(|i| col(0, i)).collect(),
+        at: (0..m).map(|i| col(1, i)).collect(),
+        ar: vec![0.0; m],
+        ax,
+        e_apr: [col(0, N - 1), col(1, N - 1), 0.0],
+        e_ax: (0..m)
+            .map(|j| if j < m - 1 { col(2 + j, N - 1) } else { 0.0 })
+            .collect(),
+    })
+}
+
+/// [`lu_solve_columns`] for fixed sizes.
+fn solve_columns_n<
+    const N: usize,
+    const NN: usize,
+    const W: usize,
+    const NW: usize,
+>(
+    lu: &[f64; NN],
+    piv: &[usize; N],
+    b: &mut [f64; NW],
+) {
+    for (j, &p) in piv.iter().enumerate() {
+        if p != j {
+            for q in 0..W {
+                b.swap(j * W + q, p * W + q);
+            }
+        }
+    }
+    for j in 0..N {
+        for i in j + 1..N {
+            let l = lu[j * N + i];
+            for q in 0..W {
+                b[i * W + q] -= l * b[j * W + q];
+            }
+        }
+    }
+    for j in (0..N).rev() {
+        let d = lu[j * N + j];
+        for q in 0..W {
+            b[j * W + q] /= d;
+        }
+        for i in 0..j {
+            let u = lu[j * N + i];
+            for q in 0..W {
+                b[i * W + q] -= u * b[j * W + q];
+            }
+        }
+    }
+}
+
+/// [`crate::dense::lu_solve`] for the `w` columns of `b` (row-major `n x w`) at once,
+/// each column with the same operations in the same order.
+fn lu_solve_columns(
+    lu: &[f64],
+    n: usize,
+    piv: &[usize],
+    b: &mut [f64],
+    w: usize,
+) {
+    for (j, &p) in piv.iter().enumerate().take(n) {
+        if p != j {
+            for q in 0..w {
+                b.swap(j * w + q, p * w + q);
+            }
+        }
+    }
+    for j in 0..n {
+        for i in j + 1..n {
+            let l = lu[j * n + i];
+            for q in 0..w {
+                b[i * w + q] -= l * b[j * w + q];
+            }
+        }
+    }
+    for j in (0..n).rev() {
+        let d = lu[j * n + j];
+        for q in 0..w {
+            b[j * w + q] /= d;
+        }
+        for i in 0..j {
+            let u = lu[j * n + i];
+            for q in 0..w {
+                b[i * w + q] -= u * b[j * w + q];
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        burgers_matrix, factor, scaled, scaling, size, solve_general, solve_n,
+        Gradients,
+    };
+    use crate::consts::{AMU, M_ELECTRON};
+    use crate::element_diffusion::coeffs::resistances;
+    use crate::element_diffusion::{
+        face_composition, CellComposition, FaceState, Paquette,
+    };
+    use spyres_next_num::Exact;
+
+    const A: [f64; 8] = [1.0, 3.0, 4.0, 12.0, 14.0, 16.0, 20.0, 24.0];
+
+    /// The scaled Burgers system at a face between two cells of mass
+    /// fractions `x_out`, `x_in` and charges `z`, at `t` (K) and `rho`
+    /// (g cm^-3): `(a, nd, ds, rows, col_e)`.
+    #[allow(clippy::type_complexity)]
+    fn system(
+        x_out: &[f64; 8],
+        x_in: &[f64; 8],
+        z: &[f64; 8],
+        t: f64,
+        rho: f64,
+        thermal: bool,
+    ) -> (Vec<f64>, Vec<f64>, Vec<f64>, Vec<f64>, f64) {
+        let mut a = A.to_vec();
+        a.push(M_ELECTRON / AMU);
+        let outer = CellComposition::new(x_out, z, &a);
+        let inner = CellComposition::new(x_in, z, &a);
+        let comp = face_composition(&outer, &inner, &a, 0.5, 1e-9, -1e-10);
+        let s = FaceState {
+            t,
+            rho,
+            eta: -1.0,
+            grav: 1e5,
+            dln_t_dr: -1e-10,
+            limit_coeff: 1.0,
+            xm: 1e30,
+            dr: 1e8,
+            dt: 1e14,
+        };
+        let pq = Paquette::<Exact>::new();
+        let (charge, nd, r) = resistances::<Exact>(&a, &comp, &s, &pq);
+        let n = size(a.len(), thermal);
+        let d = burgers_matrix(
+            &a,
+            &charge,
+            &nd,
+            &r.k,
+            (&r.z0, &r.z1, &r.z2),
+            thermal,
+        );
+        let (rows, col_e) = scaling(&a, &charge, &nd, &r.k, thermal);
+        let ds = scaled(&d, n, &rows, col_e);
+        (a, nd, ds, rows, col_e)
+    }
+
+    fn bits(g: &Gradients) -> Vec<u64> {
+        g.ap.iter()
+            .chain(&g.at)
+            .chain(&g.ar)
+            .chain(&g.ax)
+            .chain(&g.e_apr)
+            .chain(&g.e_ax)
+            .map(|v| v.to_bits())
+            .collect()
+    }
+
+    /// Guards the fixed-size solve (`solve_n`): for the case's eight
+    /// classes, with and without the heat-flow terms, it gives the general
+    /// solve's every coefficient bit for bit, on faces where the
+    /// factorisation pivots.
+    #[test]
+    fn the_fixed_size_burgers_solve_is_the_general_one_bit_for_bit() {
+        let solar = [0.70, 3e-5, 0.28, 3e-3, 1e-3, 9e-3, 2e-3, 2e-3];
+        let helium = [1e-4, 1e-6, 0.98, 3e-3, 1e-2, 3e-3, 2e-3, 2e-3];
+        let trace = [0.999_99, 1e-12, 1e-8, 1e-12, 1e-12, 1e-12, 1e-12, 1e-12];
+        let full_z = [1.0, 2.0, 2.0, 6.0, 7.0, 8.0, 10.0, 12.0];
+        let part_z = [1.0, 1.5, 1.8, 4.0, 4.5, 5.0, 6.0, 7.0];
+        let faces = [
+            (solar, solar, full_z, 1.5e7, 100.0),
+            (solar, helium, full_z, 2.0e7, 150.0),
+            (solar, solar, part_z, 2.0e5, 1e-3),
+            (trace, solar, part_z, 5.0e4, 1e-6),
+            (helium, helium, full_z, 1.0e8, 1e4),
+        ];
+        let mut pivoted = [0_usize; 2];
+        for (x_out, x_in, z, t, rho) in faces {
+            for (i, thermal) in [true, false].into_iter().enumerate() {
+                let (a, nd, ds, rows, col_e) =
+                    system(&x_out, &x_in, &z, t, rho, thermal);
+                let m = a.len();
+                let n = size(m, thermal);
+                let (_, piv) = factor(&ds, n).expect("factor");
+                if piv.iter().enumerate().any(|(j, &p)| p != j) {
+                    pivoted[i] += 1;
+                }
+                let general = solve_general(&a, &nd, &ds, &rows, col_e, m, n)
+                    .expect("general");
+                let fixed = if thermal {
+                    solve_n::<19, 361, 10, 190>(&a, &nd, &ds, &rows, col_e, m)
+                } else {
+                    solve_n::<10, 100, 10, 100>(&a, &nd, &ds, &rows, col_e, m)
+                }
+                .expect("fixed");
+                assert_eq!(
+                    bits(&general),
+                    bits(&fixed),
+                    "T {t:e}, rho {rho:e}, thermal {thermal}"
+                );
+            }
+        }
+        // The factorisation swaps rows, with and without the heat-flow
+        // terms (on these faces it always does).
+        assert!(pivoted.iter().all(|&p| p > 0), "{pivoted:?}");
+    }
 }

@@ -29,9 +29,19 @@
 //!
 //! Only MESA's default path is implemented: the CGS solver
 //! (`diffusion_use_cgs_solver = .true.`), Stanton & Murillo ion
-//! coefficients (`diffusion_use_paquette = .false.`, Caplan off, so the
-//! plasma coupling does not enter), no radiative levitation. The other
-//! paths are refused by the intake.
+//! coefficients (`diffusion_use_paquette = .false.`) below the plasma
+//! coupling `Gamma = 3` where MESA's default `diffusion_use_caplan` would
+//! blend to Caplan, Bauer & Freeman (the operator refuses such a face), no
+//! radiative levitation. The lab intake reads the diffusion controls and
+//! refuses the other paths by name (`do_element_diffusion` and the
+//! controls that act with it).
+//!
+//! The rest of the operator: [`operator`] (the column's linear flux
+//! operator, TR-BDF2 advances and the controlled step), [`star_step`]
+//! (MESA's region, surface merge, typical charges and the call on a star
+//! state) and [`transport`] (the transport stage of the recipe: the
+//! mixing, then the diffusion; MESA diffuses before its coupled solve, a
+//! departure in the order of the split operators).
 //!
 //! Layouts: per-particle vectors have length `m` with the electrons at
 //! index `nc`; pair matrices are row-major `(m, m)`, entry `(i, j)` at
@@ -43,9 +53,13 @@ use spyres_next_num::MathPolicy;
 use crate::consts::{AMU, BOLTZM};
 
 mod burgers;
+mod charge;
 mod coeffs;
+pub mod operator;
 mod paquette;
 mod paquette_tables;
+pub mod star_step;
+pub mod transport;
 
 use burgers::{solve, Gradients};
 use coeffs::resistances;
@@ -330,6 +344,20 @@ pub fn face_velocities<M: MathPolicy>(
     pairs: &dyn PairCoefficients,
 ) -> Result<FaceVelocities, FaceError> {
     let nc = a.len() - 1;
+    if s.limit_coeff <= 0.0 {
+        // No diffusion across the face: nothing is solved, and the field
+        // coefficients (diagnostics only) are zero.
+        return Ok(FaceVelocities {
+            v_advection: vec![0.0; nc],
+            v_lnp: vec![0.0; nc],
+            v_lnt: vec![0.0; nc],
+            v_rad: vec![0.0; nc],
+            sigma_lnc: vec![0.0; nc * nc],
+            v_total: vec![0.0; nc],
+            e_apr: [0.0; 3],
+            e_ax: vec![0.0; nc + 1],
+        });
+    }
     let (charge, nd, kd) = resistances::<M>(a, comp, s, pairs);
     let g = if s.eta < ctl.eta_full_on {
         solve(a, &charge, &nd, &kd, true)?

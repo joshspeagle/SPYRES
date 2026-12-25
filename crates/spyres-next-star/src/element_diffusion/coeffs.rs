@@ -91,8 +91,11 @@ fn stanton_murillo<M: MathPolicy>(
     let kt = BOLTZM * t;
     let kbt32 = M::pow(kt, 1.5);
     let q2 = Q_ELECTRON * Q_ELECTRON;
+    // Every coefficient is symmetric in the pair, so each pair is computed
+    // once and mirrored (MESA computes both, which may differ in the last
+    // bit by the order of the products).
     for i in 0..nc {
-        for j in 0..nc {
+        for j in i..nc {
             let gp = z[i] * z[j] * q2 / (lambda * kt);
             let mut keff = [[0.0_f64; 3]; 2];
             if gp < 0.0 {
@@ -104,6 +107,10 @@ fn stanton_murillo<M: MathPolicy>(
                     #[allow(clippy::cast_precision_loss)]
                     let nf = (n + 1) as f64;
                     for o in 0..3 {
+                        if n == 1 && o != 1 {
+                            // Omega(2,1) and Omega(2,3) are not used.
+                            continue;
+                        }
                         let fac = if o == 2 { 2.0 } else { 1.0 };
                         keff[n][o] = (-nf / 4.0)
                             * fac
@@ -120,6 +127,9 @@ fn stanton_murillo<M: MathPolicy>(
                 let l = safe_ln(gp);
                 for n in 0..2 {
                     for o in 0..3 {
+                        if n == 1 && o != 1 {
+                            continue;
+                        }
                         keff[n][o] =
                             (B0[n][o] + B1[n][o] * l + B2[n][o] * l * l)
                                 / (1.0 + B3[n][o] * gp + B4[n][o] * gp * gp);
@@ -136,6 +146,11 @@ fn stanton_murillo<M: MathPolicy>(
             r.z1[idx] =
                 2.5 + (2.0 * om(0, 2) - 10.0 * om(0, 1)) / (5.0 * om(0, 0));
             r.z2[idx] = om(1, 1) / om(0, 0);
+            let mirror = j * m + i;
+            r.k[mirror] = r.k[idx];
+            r.z0[mirror] = r.z0[idx];
+            r.z1[mirror] = r.z1[idx];
+            r.z2[mirror] = r.z2[idx];
         }
     }
 }

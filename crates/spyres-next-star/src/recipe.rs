@@ -60,7 +60,7 @@ impl Recipe<Exact> for StarRecipe {
     type Newton = StarNewton;
     type Splitting = LieSplitting;
     type Burn = SplitBurn;
-    type Transport = ConvectiveMixing;
+    type Transport = crate::element_diffusion::transport::MixingAndDiffusion;
 }
 
 /// A second transport and structure pass in each try, with the coupled
@@ -273,6 +273,10 @@ pub struct StarConfig {
     pub compose_quiet_rule: bool,
     /// [`crate::compose::Composer::audit`] (lab, default off).
     pub compose_audit: bool,
+    /// Element diffusion in the transport stage, after the mixing
+    /// ([`crate::element_diffusion::transport`], `#2225`; `None`: off, as
+    /// MESA's default `do_element_diffusion`).
+    pub diffusion: Option<crate::element_diffusion::star_step::DiffusionSetup>,
     /// Counts of the lab safeguards, shared by every component built from
     /// this configuration ([`crate::safeguards`]).
     pub safeguards: crate::safeguards::Safeguards,
@@ -522,6 +526,7 @@ impl StarConfig {
             ),
             compose_quiet_rule: true,
             compose_audit: false,
+            diffusion: None,
             safeguards: crate::safeguards::Safeguards::default(),
             record_budget: false,
             split_target: 1e-3,
@@ -642,6 +647,22 @@ impl StarConfig {
                     value: v.to_string(),
                 });
             }
+        }
+        // Diffusion follows the mixing in every transport pass; a later
+        // pass restarts from the step's start composition only with the
+        // coupled composition solve (`Composer::corrector`).
+        if self.diffusion.is_some()
+            && self.passes > 1
+            && !self.coupled_composition
+        {
+            return Err(ConfigError::InvalidSetting {
+                name: "diffusion",
+                value: format!(
+                    "{} passes without the coupled composition solve would diffuse \
+                     the composition more than once in a try",
+                    self.passes
+                ),
+            });
         }
         if let CorrectorPass::Response(_) = self.corrector {
             let why = if self.schedule.is_empty() {
@@ -796,6 +817,12 @@ impl StarConfig {
     }
 
     /// The components of the recipe.
+    ///
+    /// # Panics
+    ///
+    /// Panics with element diffusion on when `eos` has no fast EOS or a
+    /// class representative is not a species of `net` (a setup error,
+    /// found before the first step).
     #[must_use]
     #[allow(clippy::too_many_lines)] // one block per component
     pub fn components(
@@ -804,6 +831,7 @@ impl StarConfig {
         kap: OracleKap,
         net: Arc<StarNetwork>,
     ) -> Components<Exact, StarRecipe> {
+        let diffusion_eos = eos.fast().cloned();
         let mut mesh = StarMesh::new(
             WindMesh::new(self.wind_engine_remap),
             &eos,
@@ -951,7 +979,31 @@ impl StarConfig {
                 };
                 t.core_mass = table_core
                     .then(|| Arc::new(std::sync::Mutex::new(f64::NAN)));
-                t
+                let diffusion = self.diffusion.as_ref().map(|setup| {
+                    crate::element_diffusion::transport::Diffusion {
+                        setup: setup.clone(),
+                        eos: diffusion_eos
+                            .clone()
+                            .expect("element diffusion needs the EOS"),
+                        species_a: net.species.a().to_vec(),
+                        species_z: net.species.z().to_vec(),
+                        rep: setup
+                            .class_rep
+                            .iter()
+                            .map(|n| {
+                                net.species.index(n).unwrap_or_else(|| {
+                                    panic!(
+                                        "diffusion class representative {n} is not in the network"
+                                    )
+                                })
+                            })
+                            .collect(),
+                        calls: Arc::new(std::sync::Mutex::new(Vec::new())),
+                    }
+                });
+                crate::element_diffusion::transport::MixingAndDiffusion::new(
+                    t, diffusion,
+                )
             },
         }
     }
@@ -1016,6 +1068,7 @@ impl StarConfig {
             compose_block,
             compose_quiet_rule,
             compose_audit,
+            diffusion,
             safeguards: _,
             record_budget,
             split_target,
@@ -1117,6 +1170,7 @@ impl StarConfig {
             ("compose_block", d(compose_block)),
             ("compose_quiet_rule", d(compose_quiet_rule)),
             ("compose_audit", d(compose_audit)),
+            ("diffusion", d(diffusion)),
             ("record_budget", d(record_budget)),
             ("split_target", d(split_target)),
             ("cool_wind_full_on_t", d(cool_wind_full_on_t)),

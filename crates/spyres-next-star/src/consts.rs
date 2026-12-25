@@ -31,6 +31,9 @@ pub const LN10: f64 = fz::LN10;
 /// Atomic mass unit (g).
 pub const AMU: f64 = fz::AMU;
 
+/// Avogadro constant (mol^-1).
+pub const AVO: f64 = fz::AVO;
+
 /// Boltzmann constant (erg K^-1).
 pub const BOLTZM: f64 = fz::BOLTZM;
 

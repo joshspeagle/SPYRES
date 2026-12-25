@@ -1,0 +1,1153 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The element-diffusion operator over one step (`#2225`): the classes'
+//! mass fractions in a column of cells move by the face fluxes of MESA's
+//! discretisation (`get1_dx_dt`, `diffusion.f90:1449-1534`), integrated
+//! over the step.
+//!
+//! MESA's flux of class `i` at a face is `GT_i X_face,i + sum_j X_face,i
+//! SIG_ij / X_face,j (C_j(k) - C_j(k-1))`, which is not linear in the mass
+//! fractions: the face coefficients (advective velocities and the
+//! concentration diffusion matrix, from [`super::face_velocities`]), the
+//! cells' concentration factors `C/X` and the ratios `X_face,i / X_face,j`
+//! all depend on them. All three are computed once, at the start of the
+//! call, and held; only then is the flux linear and the column a
+//! block-tridiagonal linear system `dX/dt = L X`. The ratio `X_face,i /
+//! X_face,j` changes fastest where a class falls steeply (the core edge,
+//! he3). MESA instead evaluates everything again at each stage of its
+//! Rosenbrock solver; the error of holding them is measured against the
+//! same discretisation converged with everything recomputed (`#2225`).
+//!
+//! The system is integrated by TR-BDF2 (`gamma = 2 - sqrt 2`) in equal
+//! substeps: L-stable and second order, and both of its stages solve with
+//! the same matrix `I - gamma h L / 2`, which is factored once per call.
+//!
+//! Conservation: each class's mass moves only between neighbouring cells,
+//! and no flux crosses the column's ends. At each face the most abundant
+//! class takes minus the sum of the others' fluxes, so the classes' fluxes
+//! sum to zero for any composition and `sum_i X_i` keeps its value. After
+//! the step, a negative mass fraction is raised to zero at the expense of
+//! its cell's most abundant class, and the class's mass so added is taken
+//! back from its positive cells (see [`Advanced::clipped`]).
+//!
+//! Layouts: cells `0..n` of the column, outermost first; face `k` lies
+//! between cells `k - 1` and `k` (faces `1..n`); per-cell class vectors
+//! are row-major `(n, nc)`. Units are CGS.
+
+use std::sync::Arc;
+
+use spyres_next_num::MathPolicy;
+
+use super::{
+    face_composition, face_velocities, CellComposition, FaceControls,
+    FaceError, FaceState, PairCoefficients,
+};
+use crate::consts::PI;
+use crate::dense::{lu_factor, lu_factor_n, lu_solve, lu_solve_n};
+
+/// Plasma coupling from which MESA's default (`diffusion_use_caplan`)
+/// leaves Stanton & Murillo for the Caplan coefficients (`Gamlo`,
+/// `diffusion_support.f90:406`).
+const CAPLAN_GAMMA: f64 = 3.0;
+
+/// Smallest `X_face` in a flux's denominator (`smallX`,
+/// `diffusion.f90:1486`).
+const SMALL_X: f64 = 1e-20;
+
+/// The structure of a column of cells and the classes' particles, held
+/// fixed over the step.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Column {
+    /// Particle masses (amu): the classes, then the electrons.
+    pub a: Vec<f64>,
+    /// Cell masses (g), length `n`.
+    pub dm: Vec<f64>,
+    /// Face masses `dm_bar` (g), length `n`; entry `k` is face `k`, entry
+    /// 0 unused.
+    pub dm_bar: Vec<f64>,
+    /// Face interpolation weights of the inner cell, `alfa_k = dm_{k-1} /
+    /// (dm_k + dm_{k-1})` from the cells' masses before any merging of the
+    /// column's outermost cell (`setup_struct_info`); entry 0 unused.
+    pub alfa: Vec<f64>,
+    /// Cell temperatures (K).
+    pub t: Vec<f64>,
+    /// Cell densities (g cm^-3).
+    pub rho: Vec<f64>,
+    /// Cell electron degeneracy `eta`; face `k` takes cell `k`'s, as MESA.
+    pub eta: Vec<f64>,
+    /// Cell plasma coupling `gam` (`micro.f90:480`); face `k` takes cell
+    /// `k`'s, as MESA.
+    pub gam: Vec<f64>,
+    /// Face radii (cm), face `k` the outer face of cell `k`.
+    pub r_face: Vec<f64>,
+    /// Cell mid radii (cm).
+    pub r_mid: Vec<f64>,
+    /// Face `d ln P / dm`, `d ln T / dm`, `d ln rho / dm` (g^-1).
+    pub dlnp_dm: Vec<f64>,
+    /// See [`Column::dlnp_dm`].
+    pub dlnt_dm: Vec<f64>,
+    /// See [`Column::dlnp_dm`].
+    pub dlnrho_dm: Vec<f64>,
+    /// Face gravity (cm s^-2).
+    pub grav: Vec<f64>,
+    /// Face limit coefficients in `[0, 1]`; a face at 0 carries no flux.
+    pub limit_coeff: Vec<f64>,
+    /// Mass above face `k` within the column (g).
+    pub xm: Vec<f64>,
+    /// Typical charges per cell and class, `(n, nc)`.
+    pub charge: Vec<f64>,
+    /// The star's step (s), for MESA's velocity limit.
+    pub star_dt: f64,
+}
+
+impl Column {
+    /// Number of cells.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.dm.len()
+    }
+
+    /// Whether the column has no cells.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.dm.is_empty()
+    }
+
+    fn nc(&self) -> usize {
+        self.a.len() - 1
+    }
+}
+
+/// The column's linear flux operator: per face `k`, the flux of class `i`
+/// is `sum_j p[k][i][j] X_j(k) + q[k][i][j] X_j(k - 1)` (g s^-1, positive
+/// outward), so that `dm_k dX(k)/dt = F(k + 1) - F(k)`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Linear {
+    nc: usize,
+    dm: Vec<f64>,
+    /// `(n, nc, nc)`, row-major per face; face 0 unused.
+    p: Vec<f64>,
+    /// See [`Linear::p`].
+    q: Vec<f64>,
+}
+
+impl Linear {
+    /// The operator extrapolated from `prev` (one call earlier, on the
+    /// same cells) to `self + r (self - prev)`. The majority rows of both
+    /// make the classes' fluxes sum to zero, so the combination does too.
+    ///
+    /// # Panics
+    ///
+    /// When the two have different shapes.
+    #[must_use]
+    pub fn extrapolated(&self, prev: &Self, r: f64) -> Self {
+        assert_eq!(self.p.len(), prev.p.len(), "operator shapes");
+        let ex = |a: &[f64], b: &[f64]| -> Vec<f64> {
+            a.iter().zip(b).map(|(&c, &p)| c + r * (c - p)).collect()
+        };
+        Self {
+            nc: self.nc,
+            dm: self.dm.clone(),
+            p: ex(&self.p, &prev.p),
+            q: ex(&self.q, &prev.q),
+        }
+    }
+
+    /// The flux blocks `(p, q)`, each `(n, nc, nc)` row-major per face.
+    #[must_use]
+    pub fn blocks(&self) -> (&[f64], &[f64]) {
+        (&self.p, &self.q)
+    }
+
+    /// From flux blocks `(p, q)` (each `(n, nc, nc)`) and cell masses.
+    ///
+    /// # Panics
+    ///
+    /// When the lengths do not match.
+    #[must_use]
+    pub fn from_blocks(
+        nc: usize,
+        dm: Vec<f64>,
+        p: Vec<f64>,
+        q: Vec<f64>,
+    ) -> Self {
+        assert_eq!(p.len(), dm.len() * nc * nc, "operator shapes");
+        assert_eq!(q.len(), p.len(), "operator shapes");
+        Self { nc, dm, p, q }
+    }
+
+    /// The class fluxes at face `k` (g s^-1, outward) for mass fractions
+    /// `x` (`(n, nc)`).
+    #[must_use]
+    pub fn flux(&self, x: &[f64], k: usize) -> Vec<f64> {
+        let nc = self.nc;
+        let b = k * nc * nc;
+        (0..nc)
+            .map(|i| {
+                let mut f = 0.0;
+                for j in 0..nc {
+                    f += self.p[b + i * nc + j] * x[k * nc + j]
+                        + self.q[b + i * nc + j] * x[(k - 1) * nc + j];
+                }
+                f
+            })
+            .collect()
+    }
+
+    /// `L x`: the rates of change of the mass fractions (s^-1).
+    #[must_use]
+    pub fn apply(&self, x: &[f64]) -> Vec<f64> {
+        let mut out = vec![0.0; x.len()];
+        self.apply_into(x, &mut out);
+        out
+    }
+
+    /// [`Self::apply`] into `out` (overwritten).
+    fn apply_into(&self, x: &[f64], out: &mut [f64]) {
+        if self.nc == 8 {
+            self.apply_fixed::<8>(x, out);
+            return;
+        }
+        let (n, nc) = (self.dm.len(), self.nc);
+        out.fill(0.0);
+        for k in 1..n {
+            let b = k * nc * nc;
+            for i in 0..nc {
+                let mut f = 0.0;
+                for j in 0..nc {
+                    f += self.p[b + i * nc + j] * x[k * nc + j]
+                        + self.q[b + i * nc + j] * x[(k - 1) * nc + j];
+                }
+                out[k * nc + i] -= f / self.dm[k];
+                out[(k - 1) * nc + i] += f / self.dm[k - 1];
+            }
+        }
+    }
+
+    /// [`Self::apply_into`] for `NC` classes, the same operations in the
+    /// same order.
+    fn apply_fixed<const NC: usize>(&self, x: &[f64], out: &mut [f64]) {
+        let n = self.dm.len();
+        out.fill(0.0);
+        for k in 1..n {
+            let b = k * NC * NC;
+            let p = &self.p[b..b + NC * NC];
+            let q = &self.q[b..b + NC * NC];
+            let xk = &x[k * NC..(k + 1) * NC];
+            let xm = &x[(k - 1) * NC..k * NC];
+            let mut f = [0.0_f64; NC];
+            for j in 0..NC {
+                for i in 0..NC {
+                    f[i] += p[i * NC + j] * xk[j] + q[i * NC + j] * xm[j];
+                }
+            }
+            let (dk, dm1) = (self.dm[k], self.dm[k - 1]);
+            for i in 0..NC {
+                out[k * NC + i] -= f[i] / dk;
+                out[(k - 1) * NC + i] += f[i] / dm1;
+            }
+        }
+    }
+}
+
+/// The face coefficients of a column from the face kernel: per face the
+/// classes' advective velocities (cm s^-1) and the concentration diffusion
+/// matrix `sigma_lnc` (g cm^-1 s^-1 per unit `d ln C / dr`, as
+/// [`super::FaceVelocities`]). Face 0 and faces without diffusion are zero.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FaceCoefficients {
+    nc: usize,
+    /// `(n, nc)`.
+    v: Vec<f64>,
+    /// `(n, nc, nc)`, row-major per face.
+    sigma: Vec<f64>,
+}
+
+impl FaceCoefficients {
+    /// From its parts: advective velocities `(n, nc)` and `sigma_lnc`
+    /// `(n, nc, nc)`.
+    ///
+    /// # Panics
+    ///
+    /// When the lengths do not match.
+    #[must_use]
+    pub fn from_parts(nc: usize, v: Vec<f64>, sigma: Vec<f64>) -> Self {
+        assert_eq!(v.len() * nc, sigma.len(), "coefficient shapes");
+        Self { nc, v, sigma }
+    }
+
+    /// Its parts: advective velocities `(n, nc)` and `sigma_lnc`
+    /// `(n, nc, nc)`.
+    #[must_use]
+    pub fn parts(&self) -> (&[f64], &[f64]) {
+        (&self.v, &self.sigma)
+    }
+
+    /// The coefficients extrapolated from `prev` (one call earlier) to
+    /// `self + r (self - prev)`; an entry whose extrapolation would change
+    /// its sign is held at its present value.
+    ///
+    /// # Panics
+    ///
+    /// When the two have different shapes.
+    #[must_use]
+    pub fn extrapolated(&self, prev: &Self, r: f64) -> Self {
+        assert_eq!(self.v.len(), prev.v.len(), "coefficient shapes");
+        let ex = |a: &[f64], b: &[f64]| -> Vec<f64> {
+            a.iter()
+                .zip(b)
+                .map(|(&c, &p)| {
+                    let e = c + r * (c - p);
+                    if e * c > 0.0 {
+                        e
+                    } else {
+                        c
+                    }
+                })
+                .collect()
+        };
+        Self {
+            nc: self.nc,
+            v: ex(&self.v, &prev.v),
+            sigma: ex(&self.sigma, &prev.sigma),
+        }
+    }
+}
+
+/// Runs the face kernel at every face of the column for the classes' mass
+/// fractions `x` (`(n, nc)`), one face per task on the engine's pool. This
+/// is the expensive part of the operator (a "kernel pass").
+///
+/// # Errors
+///
+/// When a face's Burgers system is singular, or a face's plasma coupling
+/// needs the Caplan coefficients (`diffusion_use_caplan`).
+pub fn face_coefficients<M, P>(
+    col: &Arc<Column>,
+    x: &[f64],
+    ctl: &Arc<FaceControls>,
+    pairs: &P,
+) -> Result<FaceCoefficients, FaceError>
+where
+    M: MathPolicy,
+    P: PairCoefficients + Clone + Send + Sync + 'static,
+{
+    let (n, nc) = (col.len(), col.nc());
+    let x = Arc::new(x.to_vec());
+    let (c2, x2, ctl2, pairs2) = (
+        Arc::clone(col),
+        Arc::clone(&x),
+        Arc::clone(ctl),
+        pairs.clone(),
+    );
+    let faces = spyres_next_micro::pool::map_chunks(
+        spyres_next_micro::pool::global(),
+        n.saturating_sub(1),
+        move |c| face_kernel::<M, P>(&c2, &x2, &ctl2, &pairs2, c + 1),
+    );
+    let mut v = vec![0.0; n * nc];
+    let mut sigma = vec![0.0; n * nc * nc];
+    for (c, f) in faces.into_iter().enumerate() {
+        if let Some((vk, sk)) = f? {
+            let k = c + 1;
+            v[k * nc..(k + 1) * nc].copy_from_slice(&vk);
+            sigma[k * nc * nc..(k + 1) * nc * nc].copy_from_slice(&sk);
+        }
+    }
+    Ok(FaceCoefficients { nc, v, sigma })
+}
+
+/// Builds the column's linear flux operator from the face coefficients at
+/// `x` (one kernel pass) and assembles it at the same `x`.
+///
+/// # Errors
+///
+/// As [`face_coefficients`].
+pub fn linearise<M, P>(
+    col: &Arc<Column>,
+    x: &[f64],
+    ctl: &Arc<FaceControls>,
+    pairs: &P,
+) -> Result<Linear, FaceError>
+where
+    M: MathPolicy,
+    P: PairCoefficients + Clone + Send + Sync + 'static,
+{
+    let fc = face_coefficients::<M, P>(col, x, ctl, pairs)?;
+    Ok(assemble(col, &fc, x))
+}
+
+/// The geometry and composition of face `k` at `x`.
+fn face_state(
+    col: &Column,
+    x: &[f64],
+    k: usize,
+) -> (
+    CellComposition,
+    CellComposition,
+    super::FaceComposition,
+    f64,
+) {
+    let nc = col.nc();
+    let a = &col.a;
+    let cell = |c: usize| {
+        CellComposition::new(
+            &x[c * nc..(c + 1) * nc],
+            &col.charge[c * nc..(c + 1) * nc],
+            a,
+        )
+    };
+    let (outer, inner) = (cell(k - 1), cell(k));
+    let alfa = col.alfa[k];
+    let rho = alfa * col.rho[k] + (1.0 - alfa) * col.rho[k - 1];
+    let r = col.r_face[k];
+    let area_rho = 4.0 * PI * r * r * rho;
+    let comp = face_composition(
+        &outer,
+        &inner,
+        a,
+        alfa,
+        area_rho / col.dm_bar[k],
+        area_rho * col.dlnrho_dm[k],
+    );
+    (outer, inner, comp, area_rho)
+}
+
+/// The face kernel at face `k`: its advective velocities and `sigma_lnc`,
+/// or `None` for a face without diffusion.
+#[allow(clippy::type_complexity)]
+fn face_kernel<M: MathPolicy, P: PairCoefficients>(
+    col: &Column,
+    x: &[f64],
+    ctl: &FaceControls,
+    pairs: &P,
+    k: usize,
+) -> Result<Option<(Vec<f64>, Vec<f64>)>, FaceError> {
+    if col.limit_coeff[k] <= 0.0 {
+        return Ok(None);
+    }
+    if col.gam[k] >= CAPLAN_GAMMA {
+        // MESA blends to Caplan, Bauer & Freeman (2022) from here
+        // (`diffusion_support.f90:404-424`); not implemented.
+        return Err(FaceError(format!(
+            "diffusion_use_caplan (true by default): the plasma coupling {} \
+             at face {k} is at or above 3, where MESA uses the Caplan, Bauer \
+             & Freeman ion coefficients, which the engine does not have",
+            col.gam[k]
+        )));
+    }
+    let (_, _, comp, area_rho) = face_state(col, x, k);
+    let alfa = col.alfa[k];
+    let beta = 1.0 - alfa;
+    let state = FaceState {
+        t: alfa * col.t[k] + beta * col.t[k - 1],
+        rho: alfa * col.rho[k] + beta * col.rho[k - 1],
+        eta: col.eta[k],
+        grav: col.grav[k],
+        dln_t_dr: area_rho * col.dlnt_dm[k],
+        limit_coeff: col.limit_coeff[k],
+        xm: col.xm[k],
+        dr: col.r_mid[k - 1] - col.r_mid[k],
+        dt: col.star_dt,
+    };
+    let v = face_velocities::<M>(&col.a, &comp, &state, ctl, pairs)?;
+    Ok(Some((v.v_advection, v.sigma_lnc)))
+}
+
+/// The column's linear flux operator from face coefficients `fc`, with the
+/// composition factors (face `X_i / X_j`, face and cell `C/X`, the
+/// majority class) taken at `x` (`(n, nc)`). No kernel pass.
+#[must_use]
+pub fn assemble(col: &Column, fc: &FaceCoefficients, x: &[f64]) -> Linear {
+    let (n, nc) = (col.len(), col.nc());
+    let nn = nc * nc;
+    let mut p = vec![0.0; n * nn];
+    let mut q = vec![0.0; n * nn];
+    for k in 1..n {
+        if col.limit_coeff[k] <= 0.0 {
+            continue;
+        }
+        let (pk, qk) =
+            (&mut p[k * nn..(k + 1) * nn], &mut q[k * nn..(k + 1) * nn]);
+        face_blocks(col, fc, x, k, pk, qk);
+    }
+    Linear {
+        nc,
+        dm: col.dm.clone(),
+        p,
+        q,
+    }
+}
+
+/// The flux blocks of face `k`: MESA's face flux (`get1_dx_dt`) with the
+/// face coefficients `fc` and the composition factors at `x`, the
+/// majority class's row replaced by minus the sum of the others'.
+fn face_blocks(
+    col: &Column,
+    fc: &FaceCoefficients,
+    x: &[f64],
+    k: usize,
+    p: &mut [f64],
+    q: &mut [f64],
+) {
+    let nc = col.nc();
+    let (outer, inner, comp, area_rho) = face_state(col, x, k);
+    let alfa = col.alfa[k];
+    let beta = 1.0 - alfa;
+    let v = &fc.v[k * nc..(k + 1) * nc];
+    let sigma = &fc.sigma[k * nc * nc..(k + 1) * nc * nc];
+    // MESA's flux at the face (get1_flow_coeffs, get1_dx_dt):
+    // F_i = GT_i X_face,i + sum_j X_face,i SIG_ij / X_face,j * dC_j,
+    // GT_i = 4 pi r^2 rho v_i, SIG_ij = (4 pi r^2 rho)^2 / dm_bar *
+    // sigma_ij / (C/X)_face,j, dC_j = (C/X)_j(k) X_j(k) - (C/X)_j(k-1)
+    // X_j(k-1).
+    let sig_c = area_rho * area_rho / col.dm_bar[k];
+    let cdx = |c: &CellComposition, j: usize| c.c[j] / c.x[j];
+    for i in 0..nc {
+        let gt = area_rho * v[i];
+        p[i * nc + i] += gt * alfa;
+        q[i * nc + i] += gt * beta;
+        for j in 0..nc {
+            let sig = sig_c * sigma[i * nc + j] / comp.c_div_x[j];
+            let coeff = comp.x[i] * sig / comp.x[j].max(SMALL_X);
+            p[i * nc + j] += coeff * cdx(&inner, j);
+            q[i * nc + j] -= coeff * cdx(&outer, j);
+        }
+    }
+    let major = (0..nc)
+        .max_by(|&i, &j| comp.x[i].total_cmp(&comp.x[j]))
+        .unwrap_or(0);
+    for j in 0..nc {
+        let (mut sp, mut sq) = (0.0, 0.0);
+        for i in (0..nc).filter(|&i| i != major) {
+            sp += p[i * nc + j];
+            sq += q[i * nc + j];
+        }
+        p[major * nc + j] = -sp;
+        q[major * nc + j] = -sq;
+    }
+}
+
+/// What a call of [`advance`] did.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Advanced {
+    /// Substeps taken.
+    pub substeps: usize,
+    /// Per class, the mass raised where its mass fraction went negative
+    /// (g), taken back from the same class in its other cells.
+    pub clipped: Vec<f64>,
+}
+
+/// The diffusion failed: a singular block of the step's matrix.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AdvanceError(pub String);
+
+/// Advances the mass fractions `x` (`(n, nc)`) by `dt` (s) under `lin` in
+/// `substeps` equal TR-BDF2 substeps.
+///
+/// # Errors
+///
+/// When a block of `I - gamma h L / 2` is singular.
+pub fn advance(
+    lin: &Linear,
+    x: &mut [f64],
+    dt: f64,
+    substeps: usize,
+) -> Result<Advanced, AdvanceError> {
+    let (adv, _) = advance_keeping(lin, x, dt, substeps, None)?;
+    Ok(adv)
+}
+
+/// [`advance`], also returning, when `keep` is `Some(j)`, the composition
+/// after the first `j` substeps with negative mass fractions removed as
+/// at the end: the same as [`advance`] over `j * dt / substeps` in `j`
+/// substeps, bit for bit, without a second factorisation.
+fn advance_keeping(
+    lin: &Linear,
+    x: &mut [f64],
+    dt: f64,
+    substeps: usize,
+    keep: Option<usize>,
+) -> Result<(Advanced, Option<Vec<f64>>), AdvanceError> {
+    let (n, nc) = (lin.dm.len(), lin.nc);
+    let substeps = substeps.max(1);
+    #[allow(clippy::cast_precision_loss)]
+    let h = dt / substeps as f64;
+    let gamma = 2.0 - core::f64::consts::SQRT_2;
+    let w = gamma * h / 2.0;
+    let sys = BlockTridiagonal::factor(lin, w)?;
+    let (c1, c2) = (
+        1.0 / (gamma * (2.0 - gamma)),
+        (1.0 - gamma) * (1.0 - gamma) / (gamma * (2.0 - gamma)),
+    );
+    let mut kept = None;
+    let mut y = vec![0.0; n * nc];
+    for s in 0..substeps {
+        if keep == Some(s) {
+            let mut xk = x.to_vec();
+            restore_positivity(&lin.dm, &mut xk, nc);
+            kept = Some(xk);
+        }
+        lin.apply_into(x, &mut y);
+        for (yi, xi) in y.iter_mut().zip(x.iter()) {
+            *yi = xi + w * *yi;
+        }
+        sys.solve(&mut y);
+        for (xi, yi) in x.iter_mut().zip(&y) {
+            *xi = c1 * yi - c2 * *xi;
+        }
+        sys.solve(x);
+    }
+    let clipped = restore_positivity(&lin.dm, x, nc);
+    Ok((Advanced { substeps, clipped }, kept))
+}
+
+/// Controls of [`step`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StepControls {
+    /// Tolerance on the estimated error of a sub-call: per class, the
+    /// largest change between the frozen and the midpoint result over the
+    /// class's largest change in the sub-call.
+    pub tol: f64,
+    /// TR-BDF2 substeps per sub-call (rounded up to an even count).
+    pub substeps: usize,
+    /// The predicted midpoint composition is held at or above this
+    /// fraction of a cell's start value, so that a class that drains
+    /// within the sub-call is not linearised at zero.
+    pub floor: f64,
+    /// Most sub-calls before the step fails.
+    pub max_sub_calls: usize,
+}
+
+impl StepControls {
+    /// The defaults: tolerance 1e-2, 8 substeps, floor 0.1, at most 64
+    /// sub-calls (`#2225`).
+    #[must_use]
+    pub const fn default_controls() -> Self {
+        Self {
+            tol: 1e-2,
+            substeps: 8,
+            floor: 0.1,
+            max_sub_calls: 64,
+        }
+    }
+}
+
+/// What a call of [`step`] did.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Stepped {
+    /// Kernel passes made.
+    pub passes: usize,
+    /// Face kernels evaluated over all passes (work counter).
+    pub faces: usize,
+    /// TR-BDF2 substeps taken over all advances, accepted or not (work
+    /// counter).
+    pub substeps: usize,
+    /// Sub-calls accepted.
+    pub sub_calls: usize,
+    /// Sub-calls retried with a shorter length.
+    pub rejected: usize,
+    /// Largest accepted error estimate.
+    pub est: f64,
+    /// Per class, the mass moved by the positivity step (g), summed over
+    /// the accepted sub-calls.
+    pub clipped: Vec<f64>,
+}
+
+/// The step failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StepError {
+    /// A face kernel failed.
+    Face(FaceError),
+    /// The step's matrix was singular.
+    Advance(AdvanceError),
+    /// The error control did not finish within its sub-calls.
+    SubCalls(usize),
+}
+
+/// Advances `x` (`(n, nc)`) by `dt` (s) with error control: sub-calls of
+/// adaptive length, each with coefficients at its start (frozen) and at a
+/// predicted midpoint, the midpoint result kept when the two agree within
+/// `sc.tol`. A rejected sub-call is retried shorter, reusing its start
+/// coefficients. The substeps per sub-call are `sc.substeps` rounded up
+/// to an even count (at least 2). A column of fewer than two cells has no
+/// face: `x` is left as it is and nothing is counted.
+///
+/// # Errors
+///
+/// As [`StepError`].
+///
+/// # Panics
+///
+/// Only on a broken internal invariant: the start coefficients are set
+/// before use, and the frozen run keeps its state at half its (even)
+/// substeps.
+pub fn step<M, P>(
+    col: &Arc<Column>,
+    x: &mut [f64],
+    dt: f64,
+    ctl: &Arc<FaceControls>,
+    pairs: &P,
+    sc: &StepControls,
+) -> Result<Stepped, StepError>
+where
+    M: MathPolicy,
+    P: PairCoefficients + Clone + Send + Sync + 'static,
+{
+    let (n, nc) = (col.len(), col.nc());
+    // An even count, so that the predicted midpoint is the frozen run's
+    // state after half of its substeps.
+    let sub = sc.substeps.max(2).div_ceil(2) * 2;
+    let mut out = Stepped {
+        passes: 0,
+        faces: 0,
+        substeps: 0,
+        sub_calls: 0,
+        rejected: 0,
+        est: 0.0,
+        clipped: vec![0.0; nc],
+    };
+    if n < 2 {
+        return Ok(out);
+    }
+    let (mut t, mut h) = (0.0, dt);
+    let mut fc0: Option<FaceCoefficients> = None;
+    while t < dt {
+        if out.sub_calls + out.rejected >= sc.max_sub_calls {
+            return Err(StepError::SubCalls(sc.max_sub_calls));
+        }
+        h = h.min(dt - t);
+        if fc0.is_none() {
+            fc0 = Some(
+                face_coefficients::<M, P>(col, x, ctl, pairs)
+                    .map_err(StepError::Face)?,
+            );
+            out.passes += 1;
+            out.faces += n - 1;
+        }
+        let lin0 = assemble(col, fc0.as_ref().expect("set"), x);
+        let mut xf = x.to_vec();
+        let (_, xh) = advance_keeping(&lin0, &mut xf, h, sub, Some(sub / 2))
+            .map_err(StepError::Advance)?;
+        let mut xh = xh.expect("kept at half the sub-call");
+        for k in 0..n {
+            let mut sum = 0.0;
+            for i in 0..nc {
+                let v = &mut xh[k * nc + i];
+                *v = v.max(sc.floor * x[k * nc + i]);
+                sum += *v;
+            }
+            for i in 0..nc {
+                xh[k * nc + i] /= sum;
+            }
+        }
+        let fch = face_coefficients::<M, P>(col, &xh, ctl, pairs)
+            .map_err(StepError::Face)?;
+        out.passes += 1;
+        out.faces += n - 1;
+        out.substeps += 2 * sub;
+        let lin_mid = assemble(col, &fch, &xh);
+        let mut xm = x.to_vec();
+        let adv =
+            advance(&lin_mid, &mut xm, h, sub).map_err(StepError::Advance)?;
+        let mut est: f64 = 0.0;
+        for i in 0..nc {
+            let (mut big, mut diff) = (0.0_f64, 0.0_f64);
+            for k in 0..n {
+                big = big.max((xm[k * nc + i] - x[k * nc + i]).abs());
+                diff = diff.max((xm[k * nc + i] - xf[k * nc + i]).abs());
+            }
+            est = est.max(diff / big.max(1e-14));
+        }
+        if est <= sc.tol {
+            x.copy_from_slice(&xm);
+            t += h;
+            out.sub_calls += 1;
+            out.est = out.est.max(est);
+            for i in 0..nc {
+                out.clipped[i] += adv.clipped[i];
+            }
+            fc0 = None;
+            h *= (0.9 * sc.tol / est.max(1e-300)).min(4.0);
+        } else {
+            out.rejected += 1;
+            h *= (0.9 * sc.tol / est).max(0.2);
+        }
+    }
+    Ok(out)
+}
+
+/// Mass of each class in the column (g).
+#[must_use]
+pub fn class_masses(dm: &[f64], x: &[f64], nc: usize) -> Vec<f64> {
+    let mut m = vec![0.0; nc];
+    for (k, &d) in dm.iter().enumerate() {
+        for i in 0..nc {
+            m[i] += d * x[k * nc + i];
+        }
+    }
+    m
+}
+
+/// Removes negative mass fractions keeping both each cell's `sum_i X_i`
+/// and each class's mass in the column: a negative `X_i` is raised to
+/// zero at the expense of the cell's most abundant class, and the mass of
+/// class `i` so added is then taken back from its positive cells in
+/// proportion to their mass of it, and given to those cells' most abundant
+/// class. Returns the mass raised (g).
+fn restore_positivity(dm: &[f64], x: &mut [f64], nc: usize) -> Vec<f64> {
+    let n = dm.len();
+    let major = |x: &[f64], k: usize| {
+        (0..nc)
+            .max_by(|&i, &j| x[k * nc + i].total_cmp(&x[k * nc + j]))
+            .unwrap_or(0)
+    };
+    let mut raised = vec![0.0; nc];
+    for i in 0..nc {
+        let mut excess = 0.0;
+        for k in 0..n {
+            let v = x[k * nc + i];
+            if v < 0.0 {
+                let m = major(x, k);
+                x[k * nc + m] += v;
+                x[k * nc + i] = 0.0;
+                excess -= dm[k] * v;
+            }
+        }
+        if excess == 0.0 {
+            continue;
+        }
+        raised[i] = excess;
+        // Taken back only where another class is the majority, to give it
+        // to.
+        let pos: f64 = (0..n)
+            .filter(|&k| major(x, k) != i)
+            .map(|k| dm[k] * x[k * nc + i])
+            .sum();
+        let f = (excess / pos).min(1.0);
+        for k in 0..n {
+            let m = major(x, k);
+            if m != i {
+                let take = f * x[k * nc + i];
+                x[k * nc + i] -= take;
+                x[k * nc + m] += take;
+            }
+        }
+    }
+    raised
+}
+
+/// The factors of `I - w L` by block Thomas elimination: the diagonal
+/// blocks' LU after elimination and the coupling blocks (column-major
+/// `nc x nc`, as [`crate::dense`]).
+struct BlockTridiagonal {
+    nc: usize,
+    lu: Vec<f64>,
+    piv: Vec<usize>,
+    /// Sub-diagonal blocks `A_k` (row `k`, column `k - 1`).
+    sub: Vec<f64>,
+    /// Super-diagonal blocks `C_k` (row `k`, column `k + 1`), already
+    /// multiplied by the inverse of the eliminated diagonal block `k`.
+    sup: Vec<f64>,
+}
+
+impl BlockTridiagonal {
+    fn factor(lin: &Linear, w: f64) -> Result<Self, AdvanceError> {
+        if lin.nc == 8 {
+            return Self::factor_fixed::<8, 64>(lin, w);
+        }
+        let (n, nc) = (lin.dm.len(), lin.nc);
+        let nn = nc * nc;
+        // Row k of L: (q_k / -dm_k) X_{k-1}, (q_{k+1} - p_k) / dm_k X_k,
+        // p_{k+1} / dm_k X_{k+1}; faces at the ends carry nothing.
+        let blk = |src: &[f64], k: usize, i: usize, j: usize| {
+            if k == 0 || k >= n {
+                0.0
+            } else {
+                src[k * nn + i * nc + j]
+            }
+        };
+        let mut lu = vec![0.0; n * nn];
+        let mut piv = vec![0; n * nc];
+        let mut sub = vec![0.0; n * nn];
+        let mut sup = vec![0.0; n * nn];
+        for k in 0..n {
+            let d = lin.dm[k];
+            // Column-major entries: [col * nc + row].
+            let mut dk = vec![0.0; nn];
+            for i in 0..nc {
+                for j in 0..nc {
+                    let l =
+                        (blk(&lin.q, k + 1, i, j) - blk(&lin.p, k, i, j)) / d;
+                    dk[j * nc + i] = f64::from(u8::from(i == j)) - w * l;
+                    sub[k * nn + j * nc + i] = w * blk(&lin.q, k, i, j) / d;
+                    sup[k * nn + j * nc + i] =
+                        -w * blk(&lin.p, k + 1, i, j) / d;
+                }
+            }
+            if k > 0 {
+                // D_k -= A_k * (D_{k-1}^-1 C_{k-1}).
+                for j in 0..nc {
+                    for i in 0..nc {
+                        let mut s = 0.0;
+                        for l in 0..nc {
+                            s += sub[k * nn + l * nc + i]
+                                * sup[(k - 1) * nn + j * nc + l];
+                        }
+                        dk[j * nc + i] -= s;
+                    }
+                }
+            }
+            let pk = &mut piv[k * nc..(k + 1) * nc];
+            lu_factor(&mut dk, nc, pk).map_err(|()| {
+                AdvanceError(format!("singular diffusion block at cell {k}"))
+            })?;
+            // C_k <- D_k^-1 C_k, column by column.
+            for j in 0..nc {
+                let col = &mut sup[k * nn + j * nc..k * nn + (j + 1) * nc];
+                lu_solve(&dk, nc, pk, col);
+            }
+            lu[k * nn..(k + 1) * nn].copy_from_slice(&dk);
+        }
+        Ok(Self {
+            nc,
+            lu,
+            piv,
+            sub,
+            sup,
+        })
+    }
+
+    /// [`Self::factor`] for `NC` classes (`NN = NC * NC`): the same
+    /// operations in the same order, with loop bounds the compiler knows.
+    fn factor_fixed<const NC: usize, const NN: usize>(
+        lin: &Linear,
+        w: f64,
+    ) -> Result<Self, AdvanceError> {
+        let n = lin.dm.len();
+        let zero = [0.0_f64; NN];
+        let blk = |src: &[f64], k: usize| -> [f64; NN] {
+            if k == 0 || k >= n {
+                zero
+            } else {
+                src[k * NN..(k + 1) * NN].try_into().expect("NN entries")
+            }
+        };
+        let mut lu = vec![0.0; n * NN];
+        let mut piv = vec![0; n * NC];
+        let mut sub = vec![0.0; n * NN];
+        let mut sup = vec![0.0; n * NN];
+        for k in 0..n {
+            let d = lin.dm[k];
+            let (qk1, pk, qk, pk1) = (
+                blk(&lin.q, k + 1),
+                blk(&lin.p, k),
+                blk(&lin.q, k),
+                blk(&lin.p, k + 1),
+            );
+            let mut dk = [0.0_f64; NN];
+            let mut sk = [0.0_f64; NN];
+            let mut ck = [0.0_f64; NN];
+            for i in 0..NC {
+                for j in 0..NC {
+                    let l = (qk1[i * NC + j] - pk[i * NC + j]) / d;
+                    dk[j * NC + i] = f64::from(u8::from(i == j)) - w * l;
+                    sk[j * NC + i] = w * qk[i * NC + j] / d;
+                    ck[j * NC + i] = -w * pk1[i * NC + j] / d;
+                }
+            }
+            if k > 0 {
+                let prev = &sup[(k - 1) * NN..k * NN];
+                for j in 0..NC {
+                    let mut s = [0.0_f64; NC];
+                    for l in 0..NC {
+                        let c = prev[j * NC + l];
+                        for i in 0..NC {
+                            s[i] += sk[l * NC + i] * c;
+                        }
+                    }
+                    for i in 0..NC {
+                        dk[j * NC + i] -= s[i];
+                    }
+                }
+            }
+            let mut pv = [0_usize; NC];
+            lu_factor_n::<NC, NN>(&mut dk, &mut pv).map_err(|()| {
+                AdvanceError(format!("singular diffusion block at cell {k}"))
+            })?;
+            for j in 0..NC {
+                let col: &mut [f64; NC] = (&mut ck[j * NC..(j + 1) * NC])
+                    .try_into()
+                    .expect("NC entries");
+                lu_solve_n::<NC, NN>(&dk, &pv, col);
+            }
+            lu[k * NN..(k + 1) * NN].copy_from_slice(&dk);
+            piv[k * NC..(k + 1) * NC].copy_from_slice(&pv);
+            sub[k * NN..(k + 1) * NN].copy_from_slice(&sk);
+            sup[k * NN..(k + 1) * NN].copy_from_slice(&ck);
+        }
+        Ok(Self {
+            nc: NC,
+            lu,
+            piv,
+            sub,
+            sup,
+        })
+    }
+
+    /// Solves `(I - w L) u = b` in place (`b` row-major `(n, nc)`).
+    fn solve(&self, b: &mut [f64]) {
+        if self.nc == 8 {
+            self.solve_fixed::<8, 64>(b);
+            return;
+        }
+        let nc = self.nc;
+        let nn = nc * nc;
+        let n = b.len() / nc;
+        for k in 0..n {
+            if k > 0 {
+                for i in 0..nc {
+                    let mut s = 0.0;
+                    for l in 0..nc {
+                        s +=
+                            self.sub[k * nn + l * nc + i] * b[(k - 1) * nc + l];
+                    }
+                    b[k * nc + i] -= s;
+                }
+            }
+            lu_solve(
+                &self.lu[k * nn..(k + 1) * nn],
+                nc,
+                &self.piv[k * nc..(k + 1) * nc],
+                &mut b[k * nc..(k + 1) * nc],
+            );
+        }
+        for k in (0..n.saturating_sub(1)).rev() {
+            for i in 0..nc {
+                let mut s = 0.0;
+                for l in 0..nc {
+                    s += self.sup[k * nn + l * nc + i] * b[(k + 1) * nc + l];
+                }
+                b[k * nc + i] -= s;
+            }
+        }
+    }
+
+    /// [`Self::solve`] for `NC` classes (`NN = NC * NC`): the same
+    /// operations in the same order, with loop bounds the compiler knows.
+    fn solve_fixed<const NC: usize, const NN: usize>(&self, b: &mut [f64]) {
+        let n = b.len() / NC;
+        for k in 0..n {
+            let (done, rest) = b.split_at_mut(k * NC);
+            let cur: &mut [f64; NC] =
+                (&mut rest[..NC]).try_into().expect("NC entries");
+            if k > 0 {
+                let prev = &done[(k - 1) * NC..];
+                let sub = &self.sub[k * NN..(k + 1) * NN];
+                let mut s = [0.0_f64; NC];
+                for l in 0..NC {
+                    let bl = prev[l];
+                    for i in 0..NC {
+                        s[i] += sub[l * NC + i] * bl;
+                    }
+                }
+                for i in 0..NC {
+                    cur[i] -= s[i];
+                }
+            }
+            let lu: &[f64; NN] = self.lu[k * NN..(k + 1) * NN]
+                .try_into()
+                .expect("NN entries");
+            let piv: &[usize; NC] = self.piv[k * NC..(k + 1) * NC]
+                .try_into()
+                .expect("NC pivots");
+            lu_solve_n::<NC, NN>(lu, piv, cur);
+        }
+        for k in (0..n.saturating_sub(1)).rev() {
+            let (head, tail) = b.split_at_mut((k + 1) * NC);
+            let next = &tail[..NC];
+            let cur = &mut head[k * NC..];
+            let sup = &self.sup[k * NN..(k + 1) * NN];
+            let mut s = [0.0_f64; NC];
+            for l in 0..NC {
+                let bl = next[l];
+                for i in 0..NC {
+                    s[i] += sup[l * NC + i] * bl;
+                }
+            }
+            for i in 0..NC {
+                cur[i] -= s[i];
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{advance, advance_keeping, Linear};
+
+    /// A column of `n` cells and three classes with diffusive fluxes
+    /// coupled between the classes, the third the majority (its rows make
+    /// the fluxes sum to zero), and a start composition with steps in it.
+    fn column(n: usize) -> (Linear, Vec<f64>) {
+        let nc = 3;
+        #[allow(clippy::cast_precision_loss)]
+        let dm: Vec<f64> = (0..n).map(|k| 1.0 + 0.1 * k as f64).collect();
+        let mut p = vec![0.0; n * nc * nc];
+        let mut q = vec![0.0; n * nc * nc];
+        for k in 1..n {
+            #[allow(clippy::cast_precision_loss)]
+            let c = 0.3 + 0.05 * (k % 3) as f64;
+            let b = k * nc * nc;
+            for (i, j, v) in [
+                (0, 0, c),
+                (0, 1, 0.1 * c),
+                (1, 1, 0.7 * c),
+                (1, 0, 0.05 * c),
+            ] {
+                p[b + i * nc + j] = v;
+                q[b + i * nc + j] = -v;
+            }
+            for j in 0..nc {
+                let s = p[b + j] + p[b + nc + j];
+                p[b + 2 * nc + j] = -s;
+                q[b + 2 * nc + j] = s;
+            }
+        }
+        let x = (0..n)
+            .flat_map(|k| {
+                let a = if k < n / 2 { 0.2 } else { 0.01 };
+                let b = if k % 4 == 0 { 0.05 } else { 0.1 };
+                [a, b, 1.0 - a - b]
+            })
+            .collect();
+        (Linear::from_blocks(nc, dm, p, q), x)
+    }
+
+    /// Guards the frozen run's kept midpoint in `step`: the composition
+    /// kept after half of an even number of substeps is, bit for bit,
+    /// the separate advance over half the sub-call in half the substeps
+    /// (the controller's predicted midpoint before the two were merged).
+    #[test]
+    fn the_kept_midpoint_is_the_separate_half_advance_bit_for_bit() {
+        let (lin, x0) = column(40);
+        for (dt, sub) in [(3.0, 8), (0.7, 16), (25.0, 2)] {
+            let mut full = x0.clone();
+            let (_, kept) =
+                advance_keeping(&lin, &mut full, dt, sub, Some(sub / 2))
+                    .expect("advance");
+            let mut half = x0.clone();
+            advance(&lin, &mut half, 0.5 * dt, sub / 2).expect("advance");
+            let kept: Vec<u64> =
+                kept.expect("kept").iter().map(|v| v.to_bits()).collect();
+            let half: Vec<u64> = half.iter().map(|v| v.to_bits()).collect();
+            assert_eq!(kept, half, "dt {dt}, {sub} substeps");
+            let mut plain = x0.clone();
+            advance(&lin, &mut plain, dt, sub).expect("advance");
+            assert_eq!(
+                full.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                plain.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                "keeping changes the full advance"
+            );
+        }
+    }
+}

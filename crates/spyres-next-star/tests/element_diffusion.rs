@@ -871,9 +871,57 @@ fn a_trace_class_moves_at_a_velocity_independent_of_its_abundance() {
     }
 }
 
+#[test]
+fn a_face_without_diffusion_solves_nothing_and_moves_nothing() {
+    // With a temperature of NaN any solve would return NaN or fail; a face
+    // with limit coefficient 0 must return zeros before it.
+    let ctl = FaceControls::mesa_default(8);
+    let a = particle_masses();
+    let mut f = mid_face_traces(-6);
+    f.state.limit_coeff = 0.0;
+    f.state.t = f64::NAN;
+    let v = face_velocities::<Exact>(
+        &a,
+        &f.comp,
+        &f.state,
+        &ctl,
+        &Paquette::<Exact>::new(),
+    )
+    .expect("face");
+    let all = [
+        &v.v_advection,
+        &v.v_lnp,
+        &v.v_lnt,
+        &v.v_rad,
+        &v.sigma_lnc,
+        &v.v_total,
+        &v.e_ax,
+    ];
+    assert!(all.iter().all(|w| w.iter().all(|x| *x == 0.0)));
+    assert!(v.e_apr.iter().all(|x| *x == 0.0));
+}
+
 /// Directory of the `1.5M_with_diffusion` capture windows (`p1_start`,
 /// `p1_mid-ms`, `p1_late`), from `SPYRES_DIFFUSION_CAPTURES`.
 const CAPTURES_VAR: &str = "SPYRES_DIFFUSION_CAPTURES";
+
+/// The capture directory. Unset, the test fails, as the project's rule on
+/// missing test inputs asks (`SPYRES_REQUIRE_ZERO_SKIPS`, on unless set to
+/// `0`); with `SPYRES_REQUIRE_ZERO_SKIPS=0` it says so and is skipped.
+fn captures(what: &str) -> Option<String> {
+    if let Ok(root) = std::env::var(CAPTURES_VAR) {
+        return Some(root);
+    }
+    let skip =
+        std::env::var("SPYRES_REQUIRE_ZERO_SKIPS").is_ok_and(|v| v == "0");
+    assert!(
+        skip,
+        "{CAPTURES_VAR} unset: {what} cannot be compared; set it to the \
+         case's capture directory, or SPYRES_REQUIRE_ZERO_SKIPS=0 to skip"
+    );
+    println!("SKIPPED: {CAPTURES_VAR} unset, {what} not compared");
+    None
+}
 
 /// The captured models the face test reads: start, two main-sequence
 /// states and the late window.
@@ -886,12 +934,9 @@ const WINDOWS: [(&str, u64); 4] = [
 
 #[test]
 #[allow(clippy::too_many_lines)]
-fn the_face_velocities_follow_the_frozen_kernel_at_every_face_of_four_models() {
-    let Ok(root) = std::env::var(CAPTURES_VAR) else {
-        println!(
-            "{CAPTURES_VAR} unset: the captured models were not compared \
-             (the three embedded faces are, in the test above)"
-        );
+fn the_face_velocities_follow_the_frozen_kernel_at_every_face_of_four_captured_models(
+) {
+    let Some(root) = captures("the faces of the captured models") else {
         return;
     };
     let ctl = FaceControls::mesa_default(8);

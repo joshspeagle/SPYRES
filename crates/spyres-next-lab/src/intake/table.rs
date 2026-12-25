@@ -311,9 +311,6 @@ const AT_DEFAULT_REASONS: &[(&str, &str)] = &[
     // of the structure solve.
     ("fix_d_eos_dxa_partials", "Jacobian partials in composition only (hydro_eqns.f90:131); composition is not an unknown of the structure solve"),
     // evolve.f90: physics and step rules off at their defaults.
-    ("do_element_diffusion", "off at its default (evolve.f90:634)"),
-    ("do_diffusion_heating", "acts only with do_element_diffusion (evolve.f90:1254, hydro_energy.f90:252)"),
-    ("do_wd_sedimentation_heating", "acts only with do_element_diffusion (evolve.f90:1248, hydro_energy.f90:253)"),
     ("do_phase_separation", "off at its default (evolve.f90:622)"),
     ("do_conv_premix", "off at its default (evolve.f90:609)"),
     ("premix_omega", "acts only with rotation (evolve.f90:648, struct_burn_mix.f90:235-243)"),
@@ -658,6 +655,9 @@ pub const NAMED: &[(&str, &str)] = &[
     ("controls", "max_age"),
     ("controls", "star_mass_min_limit"),
     ("controls", "star_mass_max_limit"),
+    ("controls", "do_element_diffusion"),
+    ("controls", "do_diffusion_heating"),
+    ("controls", "do_wd_sedimentation_heating"),
     ("star_job", "change_net"),
     ("star_job", "change_initial_net"),
     ("star_job", "new_net_name"),
@@ -850,6 +850,192 @@ fn min_d_mix(
     } else {
         "inactive: set_min_D_mix is off".to_owned()
     }))
+}
+
+/// MESA's solver controls of element diffusion, which the engine's own
+/// operator replaces (`#2225`).
+const DIFFUSION_SOLVER: &[&str] = &[
+    "diffusion_use_isolve",
+    "diffusion_rtol_for_isolve",
+    "diffusion_atol_for_isolve",
+    "diffusion_maxsteps_for_isolve",
+    "diffusion_isolve_solver",
+    "diffusion_dt_div_timescale",
+    "diffusion_min_num_substeps",
+    "diffusion_max_iters_per_substep",
+    "diffusion_max_retries_per_substep",
+    "diffusion_tol_correction_max",
+    "diffusion_tol_correction_norm",
+    "diffusion_min_x_hard_limit",
+    "diffusion_x_total_atol",
+    "diffusion_x_total_rtol",
+    "diffusion_steps_limit",
+    "diffusion_steps_hard_limit",
+    "diffusion_iters_limit",
+    "diffusion_iters_hard_limit",
+];
+
+/// Element diffusion (`do_element_diffusion` and the controls that act
+/// with it, `star/private/element_diffusion.f90`), set in `cfg` from all
+/// of them at once, with the class of `name` (`#2225`).
+#[allow(clippy::too_many_lines)]
+fn diffusion(
+    name: &str,
+    v: &dyn Values,
+    cfg: &mut StarConfig,
+) -> Option<Class> {
+    use spyres_next_star::element_diffusion::operator::StepControls;
+    use spyres_next_star::element_diffusion::star_step::DiffusionSetup;
+    use spyres_next_star::element_diffusion::FaceControls;
+    let g = "controls";
+    let get = |n: &str| v.get(g, n, 1);
+    let at_default = |n: &str| v.at_default(g, n, 1);
+    let on = flag(get("do_element_diffusion"))?;
+    if !on {
+        cfg.diffusion = None;
+        return Some(match name {
+            "do_element_diffusion" => Class::Honoured(
+                "no element diffusion (evolve.f90:634)".to_owned(),
+            ),
+            _ => Class::Inert(
+                "acts only with do_element_diffusion, which is off",
+            ),
+        });
+    }
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let nc = real(get("diffusion_num_classes"))?.max(0.0) as usize;
+    let reps: Vec<String> = (1..=nc)
+        .map(|k| text(v.get(g, "diffusion_class_representative", k)))
+        .collect();
+    let a_max: Vec<f64> = (1..=nc)
+        .map(|k| real(v.get(g, "diffusion_class_a_max", k)))
+        .collect::<Option<_>>()?;
+    let mut face = FaceControls::mesa_default(nc);
+    face.eta_full_on = real(get("cgs_thermal_diffusion_eta_full_on"))?;
+    face.eta_full_off = real(get("cgs_thermal_diffusion_eta_full_off"))?;
+    face.v_max = real(get("diffusion_v_max"))?;
+    face.vlimit = real(get("diffusion_vlimit"))?;
+    face.vlimit_dm_full_on = real(get("diffusion_vlimit_dm_full_on"))?;
+    face.vlimit_dm_full_off = real(get("diffusion_vlimit_dm_full_off"))?;
+    for (i, f) in face.class_factor.iter_mut().enumerate() {
+        *f = real(v.get(g, "diffusion_class_factor", i + 1)).unwrap_or(1.0);
+    }
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let nsmooth =
+        real(get("diffusion_nsmooth_typical_charge"))?.max(0.0) as usize;
+    cfg.diffusion = Some(DiffusionSetup {
+        class_rep: reps.clone(),
+        class_a_max: a_max,
+        d_mix_ignore: real(get("d_mix_ignore_diffusion"))?,
+        dt_limit: real(get("diffusion_dt_limit"))?,
+        t_full: (
+            real(get("diffusion_t_full_on"))?,
+            real(get("diffusion_t_full_off"))?,
+        ),
+        gamma_full: (
+            real(get("diffusion_gamma_full_on"))?,
+            real(get("diffusion_gamma_full_off"))?,
+        ),
+        min_t_at_surface: real(get("diffusion_min_t_at_surface"))?,
+        min_dq_ratio_at_surface: real(get(
+            "diffusion_min_dq_ratio_at_surface",
+        ))?,
+        min_dq_at_surface: real(get("diffusion_min_dq_at_surface"))?,
+        nsmooth_charge: nsmooth,
+        face,
+        step: StepControls::default_controls(),
+    });
+    let at_or = |n: &str, why: &str| {
+        if at_default(n) {
+            Class::Honoured(format!("MESA's default ({why})"))
+        } else {
+            refused(n, &format!("only MESA's default: {why}"))
+        }
+    };
+    Some(match name {
+        "do_element_diffusion" => Class::Honoured(format!(
+            "element diffusion of {nc} classes ({}) by the engine's operator, after the split mixing (#2225)",
+            reps.join(", ")
+        )),
+        "do_diffusion_heating" => {
+            if flag(get(name)) == Some(true) {
+                refused(
+                    name,
+                    "eps_diffusion, the energy of the composition change, is not in the energy equation yet (hydro_energy.f90:252-256)",
+                )
+            } else {
+                Class::Honoured("no diffusion heating".to_owned())
+            }
+        }
+        "do_wd_sedimentation_heating" => at_or(name, "no white-dwarf sedimentation heating"),
+        "min_xa_for_wd_sedimentation_heating" | "eps_wd_sedimentation_factor" => {
+            Class::Inert("acts only with do_WD_sedimentation_heating, which is off")
+        }
+        "use_other_diffusion" | "use_other_diffusion_factor" | "use_other_diffusion_coefficients" => {
+            at_or(name, "no user diffusion hooks")
+        }
+        "diffusion_use_paquette" => at_or(name, "Stanton & Murillo ion coefficients"),
+        "diffusion_use_iben_macdonald" => at_or(name, "screened, not pure Coulomb, coefficients"),
+        "diffusion_use_cgs_solver" => at_or(name, "the CGS Burgers solve"),
+        "diffusion_use_full_net" => at_or(name, "diffusion classes"),
+        "diffusion_calculates_ionization" => at_or(name, "typical charges from each cell's state"),
+        "diffusion_class_typical_charge" => {
+            Class::Inert("read only without diffusion_calculates_ionization, which is on")
+        }
+        "diffusion_use_caplan" => {
+            if flag(get(name)) == Some(true) {
+                Class::Honoured(
+                    "MESA's default; a face at plasma coupling 3 or above, where Caplan, Bauer & Freeman's coefficients apply, stops the run with an error".to_owned(),
+                )
+            } else {
+                refused(name, "only MESA's default")
+            }
+        }
+        "diffusion_max_t_for_radaccel" => at_or(name, "no radiative levitation (0: off)"),
+        "diffusion_min_t_for_radaccel"
+        | "diffusion_min_z_for_radaccel"
+        | "diffusion_max_z_for_radaccel"
+        | "diffusion_screening_for_radaccel" => {
+            if real(get("diffusion_max_t_for_radaccel")).is_some_and(|t| t <= 0.0) {
+                Class::Inert("acts only with radiative levitation, off at diffusion_max_T_for_radaccel 0")
+            } else {
+                refused(name, "radiative levitation is not implemented")
+            }
+        }
+        "diffusion_sig_factor" | "diffusion_gt_factor" => at_or(name, "factor 1"),
+        "diffusion_ad_dm_full_on" | "diffusion_ad_dm_full_off" | "diffusion_ad_boost_factor" => {
+            at_or(name, "no artificial diffusion")
+        }
+        "diffusion_upwind_abs_v_limit" => at_or(name, "MESA's default"),
+        "show_diffusion_info" | "show_diffusion_substep_info" | "show_diffusion_timing"
+        | "diffusion_dump_call_number" => Class::Inert("output control"),
+        n if DIFFUSION_SOLVER.contains(&n) => Class::Shortcut(
+            "the engine's operator (TR-BDF2 in sub-calls with error control at 1e-2 of each class's change, #2225) in place of MESA's solver and its controls".to_owned(),
+        ),
+        "diffusion_num_classes"
+        | "diffusion_class_representative"
+        | "diffusion_class_a_max"
+        | "diffusion_class_factor"
+        | "d_mix_ignore_diffusion"
+        | "diffusion_dt_limit"
+        | "diffusion_t_full_on"
+        | "diffusion_t_full_off"
+        | "diffusion_gamma_full_on"
+        | "diffusion_gamma_full_off"
+        | "diffusion_min_t_at_surface"
+        | "diffusion_min_dq_ratio_at_surface"
+        | "diffusion_min_dq_at_surface"
+        | "diffusion_nsmooth_typical_charge"
+        | "diffusion_v_max"
+        | "diffusion_vlimit"
+        | "diffusion_vlimit_dm_full_on"
+        | "diffusion_vlimit_dm_full_off"
+        | "cgs_thermal_diffusion_eta_full_on"
+        | "cgs_thermal_diffusion_eta_full_off" => {
+            Class::Honoured(format!("{name} as the case sets it"))
+        }
+        _ => return None,
+    })
 }
 
 /// MESA's `NUM_OVERSHOOT_PARAM_SETS` (`star_data/public/
@@ -1309,6 +1495,21 @@ pub fn classify(
             } else {
                 refused(name, "Henyey y must be > 0")
             }
+        }
+        n if n == "do_element_diffusion"
+            || n == "do_diffusion_heating"
+            || n == "do_wd_sedimentation_heating"
+            || n == "d_mix_ignore_diffusion"
+            || n == "cgs_thermal_diffusion_eta_full_on"
+            || n == "cgs_thermal_diffusion_eta_full_off"
+            || n == "use_other_diffusion"
+            || n == "use_other_diffusion_factor"
+            || n == "use_other_diffusion_coefficients"
+            || n == "min_xa_for_wd_sedimentation_heating"
+            || n == "eps_wd_sedimentation_factor"
+            || (n.starts_with("diffusion_") && n != "diffusion_dt_limit_extra") =>
+        {
+            diffusion(n, v, cfg)?
         }
         n if OVERSHOOT.contains(&n) => overshoot(n, v, cfg),
         n if PREDICTIVE.contains(&n) => predictive(v, cfg),
