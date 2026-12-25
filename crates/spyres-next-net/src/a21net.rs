@@ -264,6 +264,17 @@ impl<'g> A21Net<'g> {
         self.balance
     }
 
+    /// Sets the strong-rate cut ([`ScreenPlan::set_log_tcut`]).
+    pub fn set_log_tcut(&mut self, lo: f64, lim: f64) {
+        self.plan.set_log_tcut(lo, lim);
+    }
+
+    /// The strong-rate cut ([`ScreenPlan::log_tcut`]).
+    #[must_use]
+    pub fn log_tcut(&self) -> (f64, f64) {
+        self.plan.log_tcut()
+    }
+
     /// Fresh buffers.
     #[must_use]
     pub fn workspace(&self) -> A21Ws {

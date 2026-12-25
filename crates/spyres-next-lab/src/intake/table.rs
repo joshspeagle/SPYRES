@@ -300,6 +300,8 @@ pub const NAMED: &[(&str, &str)] = &[
         "controls",
         "use_gradt_actual_vs_gradt_mlt_for_t_gradient_eqn",
     ),
+    ("controls", "net_logtcut_lo"),
+    ("controls", "net_logtcut_lim"),
     ("controls", "mixing_length_alpha"),
     ("controls", "mlt_option"),
     ("controls", "henyey_mlt_nu_param"),
@@ -944,6 +946,16 @@ pub fn classify(
             } else {
                 refused(name, "the actual-gradient form of the temperature-gradient row is not implemented")
             }
+        }
+        "net_logtcut_lo" | "net_logtcut_lim" => {
+            let v = real(get(name))?;
+            let i = usize::from(name == "net_logtcut_lim");
+            cfg.net_log_tcut[i] = v;
+            Class::Honoured(if v > 0.0 {
+                format!("strong-rate cut at log T {v} (star/private/net.f90:741)")
+            } else {
+                format!("{v}: no strong-rate cut, as MESA's star passes it (star/private/net.f90:741)")
+            })
         }
         "mixing_length_alpha" => {
             let a = real(get(name))?;

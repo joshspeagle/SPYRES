@@ -127,3 +127,21 @@ fn composer_refuses_a_state_with_another_species_count() {
         .expect_err("10 species in the state, 8 in the network");
     assert!(format!("{e:?}").contains("10 species"), "{e:?}");
 }
+
+#[test]
+fn the_star_sets_the_networks_strong_rate_cut_from_its_settings_with_mesas_default_off(
+) {
+    // MESA's star passes net_logTcut_lo/lim unconditionally
+    // (star/private/net.f90:741); the defaults -1 turn the cut off.
+    let mut cfg = StarConfig::new("basic.net", 0.02, 2.0);
+    assert_eq!(cfg.net_log_tcut, [-1.0, -1.0]);
+    let micro = Micro::new(&cfg).expect("micro");
+    assert_eq!(micro.net.log_tcut(), (-1.0, -1.0));
+    assert_eq!(
+        StarNetwork::from_name("basic.net").expect("net").log_tcut(),
+        (-1.0, -1.0)
+    );
+    cfg.net_log_tcut = [6.0, 6.1];
+    let micro = Micro::new(&cfg).expect("micro");
+    assert_eq!(micro.net.log_tcut(), (6.0, 6.1));
+}

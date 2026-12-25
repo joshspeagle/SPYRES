@@ -222,27 +222,36 @@ impl StarNetwork {
         &self.net
     }
 
-    /// Loads and compiles the network file `net_name`.
+    /// Loads and compiles the network file `net_name` with MESA's default
+    /// strong-rate cut of a star (none,
+    /// [`crate::recipe::MESA_NET_LOG_TCUT`]).
     ///
     /// # Errors
     /// When the network cannot be compiled, or as [`StarNetwork::new`].
     pub fn from_name(net_name: &str) -> Result<Self, String> {
-        Self::from_name_with(net_name, A21Balance::default())
+        Self::from_name_with(
+            net_name,
+            A21Balance::default(),
+            crate::recipe::MESA_NET_LOG_TCUT,
+        )
     }
 
     /// As [`StarNetwork::from_name`], with the He4 balance of an `approx21`
-    /// network (`#526`; other networks ignore it).
+    /// network (`#526`; other networks ignore it) and the strong-rate cut
+    /// `[lo, lim]` in `log10 T` ([`CompiledNetwork::set_log_tcut`]), as a
+    /// star sets it from its controls (`star/private/net.f90:741`).
     ///
     /// # Errors
     /// As [`StarNetwork::from_name`].
     pub fn from_name_with(
         net_name: &str,
         balance: A21Balance,
+        [lo, lim]: [f64; 2],
     ) -> Result<Self, String> {
-        Self::new(
-            CompiledNetwork::from_name_with(net_name, balance)
-                .map_err(|e| e.0)?,
-        )
+        let mut net = CompiledNetwork::from_name_with(net_name, balance)
+            .map_err(|e| e.0)?;
+        net.set_log_tcut(lo, lim);
+        Self::new(net)
     }
 }
 

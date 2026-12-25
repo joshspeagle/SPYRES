@@ -632,6 +632,25 @@ fn the_temperature_gradient_row_switches_are_honoured_at_mesas_default_and_refus
 }
 
 #[test]
+fn the_strong_rate_cut_of_the_network_comes_from_the_inlist_with_mesas_default_off(
+) {
+    use spyres_next_lab::intake::Class;
+    let s = scratch_case("tcut_default", "");
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    assert_eq!(c.config.net_log_tcut, [-1.0, -1.0]);
+    for name in ["net_logtcut_lo", "net_logtcut_lim"] {
+        let line = c.report.lines.iter().find(|l| l.name == name).unwrap();
+        assert!(matches!(line.class, Class::Honoured(_)), "{name}");
+    }
+    let s = scratch_case(
+        "tcut_set",
+        "  net_logTcut_lo = 6.0\n  net_logTcut_lim = 6.1\n",
+    );
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    assert_eq!(c.config.net_log_tcut, [6.0, 6.1]);
+}
+
+#[test]
 fn burning_gradient_factors_of_the_mesh_are_taken_by_category() {
     let s = Scratch::new(
         "meshburn",

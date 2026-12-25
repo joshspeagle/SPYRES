@@ -257,6 +257,30 @@ impl CompiledNetwork {
         }
     }
 
+    /// Sets the strong-rate cut in `log10 T`: strong rates are zero at or
+    /// below `lo` and taper smoothly up to `lim` (MESA's
+    /// `net_set_logTcut`, `net/public/net_def.f90:595-606`). A star sets
+    /// it from its controls `net_logTcut_lo` and `net_logTcut_lim`
+    /// unconditionally (`star/private/net.f90:741`), so their default `-1`
+    /// turns the cut off; without a call the network's own cut applies
+    /// (`net_def.f90:402-403`).
+    pub fn set_log_tcut(&mut self, lo: f64, lim: f64) {
+        match &mut self.net {
+            Kind::General(n) => n.set_log_tcut(lo, lim),
+            Kind::Approx21(n) => n.set_log_tcut(lo, lim),
+        }
+    }
+
+    /// The strong-rate cut `(lo, lim)` in `log10 T`
+    /// ([`CompiledNetwork::set_log_tcut`]).
+    #[must_use]
+    pub fn log_tcut(&self) -> (f64, f64) {
+        match &self.net {
+            Kind::General(n) => n.log_tcut(),
+            Kind::Approx21(n) => n.log_tcut(),
+        }
+    }
+
     /// Sets per-reaction rate multipliers (MESA `rate_factors`), in the
     /// network's reaction order. Default: all `1`.
     ///

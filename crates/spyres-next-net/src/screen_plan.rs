@@ -338,6 +338,25 @@ impl ScreenPlan {
         })
     }
 
+    /// Sets the strong-rate cut: strong rates are zero for `log10 T <=
+    /// lo` and taper smoothly up to `lim`, MESA's `net_set_logTcut`
+    /// (`net/public/net_def.f90:595-606`). A star passes its controls
+    /// `net_logTcut_lo` and `net_logTcut_lim` unconditionally
+    /// (`star/private/net.f90:741`); at their default `-1` no physical
+    /// temperature is cut. The compiled default is the network's own,
+    /// `rattab_tlo` and `rattab_tlo + 0.1` (`net_def.f90:402-403`).
+    pub fn set_log_tcut(&mut self, lo: f64, lim: f64) {
+        self.log_tcut_lo = lo;
+        self.log_tcut_lim = lim;
+    }
+
+    /// The strong-rate cut `(lo, lim)` in `log10 T`
+    /// ([`ScreenPlan::set_log_tcut`]).
+    #[must_use]
+    pub fn log_tcut(&self) -> (f64, f64) {
+        (self.log_tcut_lo, self.log_tcut_lim)
+    }
+
     /// `(pp2, pp3, h1)` reaction and species indices of the pp-chain split.
     #[must_use]
     pub fn pp_split(&self) -> Option<(usize, usize, usize)> {

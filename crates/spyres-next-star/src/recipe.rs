@@ -109,6 +109,10 @@ pub enum Guess {
     PredictOneIteration,
 }
 
+/// MESA's defaults of `net_logTcut_lo` and `net_logTcut_lim`
+/// (`star/defaults/controls.defaults:6790, 6801`): no strong-rate cut.
+pub const MESA_NET_LOG_TCUT: [f64; 2] = [-1.0, -1.0];
+
 /// Settings of one run.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StarConfig {
@@ -116,6 +120,12 @@ pub struct StarConfig {
     pub net_name: String,
     /// Base metallicity of the opacity tables (`Zbase`).
     pub zbase: f64,
+    /// Strong-rate cut of the network `[lo, lim]` in `log10 T`, MESA's
+    /// `net_logTcut_lo` and `net_logTcut_lim`, set on the network
+    /// unconditionally as MESA's star does (`star/private/net.f90:741`);
+    /// the default `[-1, -1]` turns the cut off
+    /// ([`spyres_next_net::provider::CompiledNetwork::set_log_tcut`]).
+    pub net_log_tcut: [f64; 2],
     /// Convection settings.
     pub conv: Convection,
     /// Smoothing of the Ledoux composition term, read under
@@ -383,6 +393,7 @@ impl StarConfig {
         Self {
             net_name: net_name.to_owned(),
             zbase,
+            net_log_tcut: MESA_NET_LOG_TCUT,
             conv: Convection {
                 alpha,
                 criterion: Criterion::Schwarzschild,
@@ -847,6 +858,7 @@ impl StarConfig {
         let Self {
             net_name,
             zbase,
+            net_log_tcut,
             conv,
             ledoux_smoothing,
             varcontrol_target,
@@ -931,6 +943,7 @@ impl StarConfig {
         vec![
             ("net_name", net_name.clone()),
             ("zbase", d(zbase)),
+            ("net_log_tcut", d(net_log_tcut)),
             ("mixing_length_alpha", d(&conv.alpha)),
             ("criterion", d(&conv.criterion)),
             (
