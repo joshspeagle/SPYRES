@@ -14,6 +14,7 @@ spyres-chem = { path = "../spyres-chem" }
 spyres-const = { path = "../spyres-const" }
 spyres-autodiff = { path = "../spyres-autodiff" }
 spyres-math = { path = "../spyres-math" }
+spyres-utils = { path = "../spyres-utils" }
 spyres-next-capture = { path = "../spyres-next-capture" }
 spyres-next-engine = { path = "../spyres-next-engine" }
 spyres-next-num = { path = "../spyres-next-num" }

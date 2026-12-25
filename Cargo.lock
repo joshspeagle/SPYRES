@@ -860,6 +860,7 @@ dependencies = [
  "spyres-next-capture",
  "spyres-next-engine",
  "spyres-next-num",
+ "spyres-utils",
 ]
 
 [[package]]

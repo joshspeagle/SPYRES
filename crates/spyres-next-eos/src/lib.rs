@@ -8,6 +8,7 @@
 pub mod fast;
 pub mod oracle;
 pub mod skye;
+pub mod store;
 pub mod table;
 #[doc(hidden)]
 pub mod zones;

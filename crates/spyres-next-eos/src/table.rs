@@ -15,13 +15,15 @@
 //! `Locate_logT`, `eosdt_eval.f90:2023-2080`) and the bicubic formula
 //! (`Do_EoS_Interpolations`, `eosdt_support.f90:32-172`).
 
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use spyres_eos::{
-    EosDtTableKind, EosDtTableSet, EosDtVertex, EosDtXzTable, I_CHI_RHO,
+    eosdt_table_stem, EosDtTableKind, EosDtTableSet, EosDtXzTable, I_CHI_RHO,
     I_CHI_T, I_CP, I_ETA, I_GAMMA1, I_GRAD_AD, I_LN_E, I_LN_FREE_E, I_LN_PGAS,
     I_LN_S,
 };
+
+use crate::store::{pick, SliceMeta, SliceStore, StoreOptions, NC};
 
 /// Quantities evaluated, as indices into the frozen 16-value table.
 pub const QUANTITIES: [usize; NQ] = [
@@ -38,10 +40,7 @@ pub const QUANTITIES: [usize; NQ] = [
 ];
 /// Number of quantities evaluated.
 pub const NQ: usize = 10;
-/// [`QUANTITIES`] as contiguous runs of vertex coefficients:
-/// `(destination offset, source offset, length)`.
-const RUNS: [(usize, usize, usize); 3] =
-    [(0, 0, 12), (12, 16, 24), (36, 56, 4)];
+const _: () = assert!(NC == NQ * 4);
 
 const LN10: f64 = spyres_const::LN10;
 const ONE_SIXTH: f64 = 1.0 / 6.0;
@@ -92,13 +91,70 @@ pub struct TableOut {
 /// The `FreeEOS` tables with their uniform `(logQ, logT)` grid. Tables
 /// share the grid's origin, steps and `logT` extent; some end at a lower
 /// `logQ`, so the cell is checked against each table's own extent.
+///
+/// Each table comes from its tiled store ([`crate::store`]) when one is
+/// configured and its raw slice exists, and otherwise from the frozen
+/// loader. A store that fails in the middle of a run (an unreadable tile, a
+/// tile that fails its hash) hands its table to the frozen loader for the
+/// rest of the run, so a value is never taken from a bad tile.
 #[derive(Debug)]
 pub struct CombinedTable {
     set: &'static EosDtTableSet,
-    tables: Vec<Vec<OnceLock<Arc<EosDtXzTable>>>>,
+    tables: Vec<Vec<Slot>>,
+    opts: StoreOptions,
     use_linear_interp_for_x: bool,
     tiny: f64,
     grid: OnceLock<Option<Grid>>,
+}
+
+/// One `(X, Z)` table: its first source, and the frozen fallback taken
+/// when the store fails.
+#[derive(Debug, Default)]
+struct Slot {
+    src: OnceLock<Src>,
+    fallback: OnceLock<Option<Arc<EosDtXzTable>>>,
+}
+
+#[derive(Debug)]
+enum Src {
+    Store(SliceStore),
+    Frozen(Arc<EosDtXzTable>, SliceMeta),
+    /// The frozen loader failed too; the caller runs the frozen cascade,
+    /// which reports the error.
+    Missing,
+}
+
+static SOURCE_LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+pub(crate) fn log_source(line: String) {
+    SOURCE_LOG
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .push(line);
+}
+
+/// One line per `FreeEOS` table opened in this process, in order: the
+/// table, and whether it came from the store (and how the store's source
+/// was checked: metadata, full hash, or built) or from the frozen loader,
+/// including any store that failed during the run. For the run record.
+#[must_use]
+pub fn source_log() -> Vec<String> {
+    SOURCE_LOG
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+}
+
+/// How one table was served, for the run record.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TableSource {
+    /// Table file stem.
+    pub stem: String,
+    /// `store (<check>)`, `frozen loader`, `store failed, frozen loader:
+    /// <error>`, or `unavailable`.
+    pub source: String,
+    /// Tiles read from the store.
+    pub tiles_read: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -111,13 +167,13 @@ struct Grid {
 }
 
 impl Grid {
-    fn of(t: &EosDtXzTable) -> Self {
+    fn of(m: &SliceMeta) -> Self {
         Self {
-            q_min: t.log_q_min,
-            dq: t.del_log_q,
-            t_min: t.log_t_min,
-            dt: t.del_log_t,
-            nt: t.num_log_ts,
+            q_min: m.q_min,
+            dq: m.dq,
+            t_min: m.t_min,
+            dt: m.dt,
+            nt: m.nt,
         }
     }
 }
@@ -139,46 +195,212 @@ fn locate(v: f64, v_min: f64, del: f64, n: usize) -> Option<(usize, f64)> {
 }
 
 impl CombinedTable {
-    /// The frozen `FreeEOS` table set with the default controls.
+    /// The frozen `FreeEOS` table set with the default controls, with the
+    /// stores of [`StoreOptions::from_env`].
     #[must_use]
     pub fn free_eos(use_linear_interp_for_x: bool, tiny: f64) -> Self {
+        Self::free_eos_with_store(
+            use_linear_interp_for_x,
+            tiny,
+            StoreOptions::from_env(),
+        )
+    }
+
+    /// As [`CombinedTable::free_eos`] with explicit store options.
+    #[must_use]
+    pub fn free_eos_with_store(
+        use_linear_interp_for_x: bool,
+        tiny: f64,
+        opts: StoreOptions,
+    ) -> Self {
         let set = EosDtTableSet::builtin();
         let tables = set
             .free_xz
             .xs_for_z
             .iter()
-            .map(|xs| xs.iter().map(|_| OnceLock::new()).collect())
+            .map(|xs| xs.iter().map(|_| Slot::default()).collect())
             .collect();
         Self {
             set,
             tables,
+            opts,
             use_linear_interp_for_x,
             tiny,
             grid: OnceLock::new(),
         }
     }
 
-    fn table(&self, iz: usize, ix: usize) -> Result<&EosDtXzTable, Decline> {
-        let cell = self
-            .tables
-            .get(iz - 1)
-            .and_then(|r| r.get(ix - 1))
-            .ok_or(Decline::Grid)?;
-        if let Some(t) = cell.get() {
-            return Ok(t);
-        }
-        let t = self
-            .set
+    fn stem(&self, iz: usize, ix: usize) -> String {
+        eosdt_table_stem(EosDtTableKind::FreeEos, &self.set.free_xz, ix, iz)
+    }
+
+    fn frozen(&self, iz: usize, ix: usize) -> Option<Arc<EosDtXzTable>> {
+        self.set
             .get_table(EosDtTableKind::FreeEos, ix, iz)
-            .map_err(|_| Decline::Grid)?;
-        if t.dense.is_none() {
+            .ok()
+            .filter(|t| t.dense.is_some())
+    }
+
+    fn slot(&self, iz: usize, ix: usize) -> Result<&Slot, Decline> {
+        iz.checked_sub(1)
+            .and_then(|i| self.tables.get(i))
+            .and_then(|r| ix.checked_sub(1).and_then(|j| r.get(j)))
+            .ok_or(Decline::Grid)
+    }
+
+    /// The source of table `(iz, ix)`, opened on first use, with its grid
+    /// checked against the shared grid.
+    fn src(
+        &self,
+        iz: usize,
+        ix: usize,
+    ) -> Result<(&Slot, &SliceMeta), Decline> {
+        let slot = self.slot(iz, ix)?;
+        let src = slot.src.get_or_init(|| {
+            if let Some(dir) = &self.opts.dir {
+                let stem = self.stem(iz, ix);
+                if self.opts.raw_dir.join(format!("{stem}.raw")).is_file() {
+                    match SliceStore::open_or_build(
+                        dir,
+                        &self.opts.raw_dir,
+                        &stem,
+                        self.opts.full_hash,
+                    ) {
+                        Ok(s) => {
+                            log_source(format!("{stem}: store, source checked by {}", s.check()));
+                            return Src::Store(s);
+                        }
+                        Err(e) => {
+                            eprintln!(
+                                "spyres-next-eos: tile store for {stem} unavailable \
+                                 ({e}); using the frozen loader"
+                            );
+                            log_source(format!("{stem}: store unavailable ({e}); frozen loader"));
+                        }
+                    }
+                }
+            }
+            let src = self.frozen(iz, ix).map_or(Src::Missing, |t| {
+                let m = SliceMeta::of(&t);
+                Src::Frozen(t, m)
+            });
+            if !matches!(src, Src::Missing) {
+                log_source(format!("{}: frozen loader", self.stem(iz, ix)));
+            }
+            src
+        });
+        let meta = match src {
+            Src::Store(s) => s.meta(),
+            Src::Frozen(_, m) => m,
+            Src::Missing => return Err(Decline::Grid),
+        };
+        let g = Grid::of(meta);
+        if *self.grid.get_or_init(|| Some(g)) != Some(g) {
             return Err(Decline::Grid);
         }
-        let g = *self.grid.get_or_init(|| Some(Grid::of(&t)));
-        if g != Some(Grid::of(&t)) {
+        Ok((slot, meta))
+    }
+
+    /// Adds `wt` times the kept coefficients of the cell's four vertices
+    /// `(iq, jt)`, `(iq+1, jt)`, `(iq, jt+1)`, `(iq+1, jt+1)` of table
+    /// `(iz, ix)` to `c`.
+    fn add_cell(
+        &self,
+        c: &mut [[f64; NC]; 4],
+        iz: usize,
+        ix: usize,
+        iq: usize,
+        jt: usize,
+        wt: f64,
+    ) -> Result<(), Decline> {
+        const CORNERS: [(usize, usize); 4] = [(0, 0), (1, 0), (0, 1), (1, 1)];
+        let (slot, meta) = self.src(iz, ix)?;
+        // `Locate_logQ` on this table: the cell must lie inside it.
+        if iq >= meta.nq {
             return Err(Decline::Grid);
         }
-        Ok(cell.get_or_init(|| t))
+        if let (Some(Src::Store(s)), None) =
+            (slot.src.get(), slot.fallback.get())
+        {
+            let mut v = [&[0.0; NC]; 4];
+            let mut failed = None;
+            for (vk, (di, dj)) in v.iter_mut().zip(CORNERS) {
+                match s.vertex(iq + di, jt + dj) {
+                    Ok(x) => *vk = x,
+                    Err(e) => {
+                        failed = Some(e);
+                        break;
+                    }
+                }
+            }
+            match failed {
+                None => {
+                    for (cv, vk) in c.iter_mut().zip(v) {
+                        accumulate(cv, vk, wt);
+                    }
+                    return Ok(());
+                }
+                Some(e) => {
+                    slot.fallback.get_or_init(|| {
+                        let stem = self.stem(iz, ix);
+                        eprintln!(
+                            "spyres-next-eos: {e}; using the frozen loader \
+                             for {stem} from here on"
+                        );
+                        log_source(format!("{stem}: store failed during the run ({e}); frozen loader"));
+                        self.frozen(iz, ix)
+                    });
+                }
+            }
+        }
+        let ((_, Some(Some(t))) | (Some(Src::Frozen(t, _)), None)) =
+            (slot.src.get(), slot.fallback.get())
+        else {
+            return Err(Decline::Grid);
+        };
+        let dense = t.dense.as_deref().ok_or(Decline::Grid)?;
+        let nt = t.num_log_ts;
+        for (cv, (di, dj)) in c.iter_mut().zip(CORNERS) {
+            let k = (iq + di - 1) * nt + (jt + dj - 1);
+            let v = dense.get(k).ok_or(Decline::Grid)?;
+            accumulate(cv, &pick(&v.coeffs), wt);
+        }
+        Ok(())
+    }
+
+    /// How each table opened so far was served.
+    #[must_use]
+    pub fn sources(&self) -> Vec<TableSource> {
+        let mut out = Vec::new();
+        for (iz, row) in self.tables.iter().enumerate() {
+            for (ix, slot) in row.iter().enumerate() {
+                let Some(src) = slot.src.get() else { continue };
+                let (source, tiles_read) = match (src, slot.fallback.get()) {
+                    (Src::Store(s), None) => {
+                        (format!("store ({})", s.check()), s.tiles_read())
+                    }
+                    (Src::Store(s), Some(f)) => (
+                        format!(
+                            "store failed, {}",
+                            if f.is_some() {
+                                "frozen loader"
+                            } else {
+                                "unavailable"
+                            }
+                        ),
+                        s.tiles_read(),
+                    ),
+                    (Src::Frozen(..), _) => ("frozen loader".to_owned(), 0),
+                    (Src::Missing, _) => ("unavailable".to_owned(), 0),
+                };
+                out.push(TableSource {
+                    stem: self.stem(iz + 1, ix + 1),
+                    source,
+                    tiles_read,
+                });
+            }
+        }
+        out
     }
 
     /// The `X`/`Z` weights of `Get1_eosdt_Results` and `Get1_eosdt_for_X`.
@@ -346,9 +568,9 @@ impl CombinedTable {
         log_t: f64,
     ) -> Result<TableOut, Decline> {
         let ws = w.as_slice();
-        // Load the first table so that the grid is known.
+        // Open the first table so that the grid is known.
         let (iz0, ix0, _) = *ws.first().ok_or(Decline::Grid)?;
-        self.table(iz0, ix0)?;
+        self.src(iz0, ix0)?;
         let g = self.grid.get().copied().flatten().ok_or(Decline::Grid)?;
         let log_q = log_rho - 2.0 * log_t + 12.0;
         let (iq, q0) =
@@ -357,24 +579,9 @@ impl CombinedTable {
             locate(log_t, g.t_min, g.dt, g.nt).ok_or(Decline::Grid)?;
 
         // Combined coefficients of the four vertices: [vertex][q*4 + m].
-        let mut c = [[0.0_f64; NQ * 4]; 4];
+        let mut c = [[0.0_f64; NC]; 4];
         for &(iz, ix, wt) in ws {
-            let t = self.table(iz, ix)?;
-            // `Locate_logQ` on this table: the cell must lie inside it.
-            if iq >= t.num_log_qs {
-                return Err(Decline::Grid);
-            }
-            let dense = t.dense.as_deref().ok_or(Decline::Grid)?;
-            let idx = |i: usize, j: usize| (i - 1) * g.nt + (j - 1);
-            let verts: [&EosDtVertex; 4] = [
-                dense.get(idx(iq, jt)).ok_or(Decline::Grid)?,
-                dense.get(idx(iq + 1, jt)).ok_or(Decline::Grid)?,
-                dense.get(idx(iq, jt + 1)).ok_or(Decline::Grid)?,
-                dense.get(idx(iq + 1, jt + 1)).ok_or(Decline::Grid)?,
-            ];
-            for (cv, v) in c.iter_mut().zip(verts) {
-                accumulate(cv, &v.coeffs, wt);
-            }
+            self.add_cell(&mut c, iz, ix, iq, jt, wt)?;
         }
         let out = bicubic(&c, q0, log_q, q0 + g.dq, t0, log_t, t0 + g.dt);
         let ln_s = out.val[QI_LN_S];
@@ -394,22 +601,11 @@ impl CombinedTable {
     }
 }
 
-/// Adds `wt` times the [`RUNS`] of one vertex's coefficients to `cv`, with
-/// constant bounds so that the loops unroll and vectorise.
+/// Adds `wt` times one vertex's kept coefficients to `cv`.
 #[inline]
-fn accumulate(cv: &mut [f64; NQ * 4], vc: &[f64; 64], wt: f64) {
-    const _: () = assert!(RUNS[0].0 == 0 && RUNS[0].1 == 0 && RUNS[0].2 == 12);
-    const _: () =
-        assert!(RUNS[1].0 == 12 && RUNS[1].1 == 16 && RUNS[1].2 == 24);
-    const _: () = assert!(RUNS[2].0 == 36 && RUNS[2].1 == 56 && RUNS[2].2 == 4);
-    for i in 0..12 {
-        cv[i] += wt * vc[i];
-    }
-    for i in 0..24 {
-        cv[12 + i] += wt * vc[16 + i];
-    }
-    for i in 0..4 {
-        cv[36 + i] += wt * vc[56 + i];
+fn accumulate(cv: &mut [f64; NC], vc: &[f64; NC], wt: f64) {
+    for (c, v) in cv.iter_mut().zip(vc) {
+        *c += wt * v;
     }
 }
 
