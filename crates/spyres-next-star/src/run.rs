@@ -11,9 +11,11 @@ use std::time::Instant;
 
 use spyres_next_capture::Capture;
 use spyres_next_engine::extras::NoExtras;
-use spyres_next_engine::mesh::MassRate;
-use spyres_next_engine::micro::{BatchKey, EosOut, NetOut, Provider};
-use spyres_next_engine::state::{Derived, State};
+use spyres_next_engine::mesh::{MassMap, MassRate};
+use spyres_next_engine::micro::{
+    BatchKey, EosOut, NetOut, Provider, ThermoBatch,
+};
+use spyres_next_engine::state::{Derived, SpeciesMajor, State};
 use spyres_next_engine::{Engine, StepOutcome};
 use spyres_next_micro::{
     nuclides, species_of_net, OracleEos, OracleKap, OracleNeu,
@@ -25,7 +27,7 @@ use crate::consts::{FOUR_PI, L_SUN, M_SUN, R_SUN, SIGMA_SB, YEAR};
 use crate::error::ToyError as StarError;
 use crate::mixing::face_profile;
 use crate::mlt::Convection;
-use crate::physics::thermo_batch;
+use crate::physics::{abar_zbar, thermo_batch};
 use crate::recipe::StarConfig;
 use crate::species::{H1, HE4, NAMES};
 
@@ -67,14 +69,19 @@ impl Micro {
     }
 
     /// Energy balance of the structure equations over an accepted step
-    /// from `prev` to `cur` (`#2225`): returns `(error, L_surf)` in erg
-    /// s^-1, where `error = L_0 - sum_k dm_k (eps_nuc - eps_nu + eps_grav)`
-    /// is the sum of the luminosity rows ([`crate::physics`]) at `cur`
-    /// with fresh microphysics, `eps_grav = -(e - e^n) / dt - P (1/rho -
-    /// 1/rho^n) / dt` and `e^n` the energy at `prev`'s density and
-    /// temperature with `cur`'s composition. Zero for an exact solve with
-    /// exact microphysics; Newton termination and reused microphysics
-    /// leave it non-zero.
+    /// from `prev` to `cur` (`#2225`): returns `(error, conservative,
+    /// L_surf)` in erg s^-1, where `error = L_0 - sum_k dm_k (eps_nuc -
+    /// eps_nu + eps_grav)` is the sum of the luminosity rows
+    /// ([`crate::physics`]) at `cur` with fresh microphysics, `eps_grav =
+    /// -(e - e^n) / dt - P (1/rho - 1/rho^n) / dt` and `e^n` the energy at
+    /// `prev`'s density and temperature with `cur`'s composition; and
+    /// `conservative` the same with `e^n` the energy of `prev` itself (its
+    /// own composition), the balance of total energy that MESA's `dedt`
+    /// form conserves. `error` is zero for an exact solve with exact
+    /// microphysics of the recipe's default form; `conservative` is zero
+    /// for one of the held-start-energy form. For cells a mass change
+    /// rescaled (`map`, the accepted try's), `e^n` and `rho^n` come from the
+    /// material each holds, as the structure equations take them.
     ///
     /// # Errors
     /// On a provider failure.
@@ -82,9 +89,11 @@ impl Micro {
         &self,
         prev: &State,
         cur: &State,
+        map: Option<&MassMap>,
         dt: f64,
-    ) -> Result<(f64, f64), StarError> {
+    ) -> Result<(f64, f64, f64), StarError> {
         let (d, net) = self.evaluate(cur)?;
+        let (d_prev, _) = self.evaluate(prev)?;
         let mut b = thermo_batch(cur);
         b.ln_rho.clone_from(&prev.ln_rho);
         b.ln_t.clone_from(&prev.ln_t);
@@ -97,17 +106,96 @@ impl Micro {
             &mut (),
             &mut CostCounters::default(),
         )?;
-        let mut sources = 0.0;
+        let mut e_a = e0.e.val.clone();
+        let mut e_c = d_prev.eos.e.val.clone();
+        let mut rho0: Vec<f64> =
+            prev.ln_rho.iter().map(|v| Exact::exp(*v)).collect();
+        if let Some(map) = map {
+            self.mapped_start(
+                prev, cur, map, &d_prev, &mut e_a, &mut e_c, &mut rho0,
+            )?;
+        }
+        let (mut sources, mut sources_c) = (0.0, 0.0);
         for k in 0..cur.n_zones() {
             let rho = Exact::exp(cur.ln_rho[k]);
-            let rho0 = Exact::exp(prev.ln_rho[k]);
             let p = Exact::exp(d.eos.ln_p.val[k]);
-            let eps_grav = (e0.e.val[k] - d.eos.e.val[k]) / dt
-                - p * (1.0 / rho - 1.0 / rho0) / dt;
-            sources += cur.dm[k]
-                * (net.eps_nuc.val[k] - d.neu.eps_neu.val[k] + eps_grav);
+            let work = p * (1.0 / rho - 1.0 / rho0[k]) / dt;
+            let eps = net.eps_nuc.val[k] - d.neu.eps_neu.val[k];
+            let eps_grav = (e_a[k] - d.eos.e.val[k]) / dt - work;
+            let eps_grav_c = (e_c[k] - d.eos.e.val[k]) / dt - work;
+            sources += cur.dm[k] * (eps + eps_grav);
+            sources_c += cur.dm[k] * (eps + eps_grav_c);
         }
-        Ok((cur.lum[0] - sources, cur.lum[0]))
+        Ok((cur.lum[0] - sources, cur.lum[0] - sources_c, cur.lum[0]))
+    }
+
+    /// Start-of-step energies and density of the cells a mass change
+    /// rescaled, from the material each holds (`map`), as the structure
+    /// equations take them: `e_a` the mass-weighted mean of the energy at
+    /// each piece's start density and temperature with the cell's `cur`
+    /// composition, `e_c` the mass-weighted mean of the pieces' own start
+    /// energy (`d_prev`), `rho0` the mass harmonic mean of the pieces'
+    /// start density. Accreted material takes the outer cell's values.
+    #[allow(clippy::too_many_arguments)]
+    fn mapped_start(
+        &self,
+        prev: &State,
+        cur: &State,
+        map: &MassMap,
+        d_prev: &Derived,
+        e_a: &mut [f64],
+        e_c: &mut [f64],
+        rho0: &mut [f64],
+    ) -> Result<(), StarError> {
+        let np = map.starts.get(map.region).copied().unwrap_or(0);
+        if np == 0 {
+            return Ok(());
+        }
+        let ns = cur.x.n_species();
+        let mut b = ThermoBatch {
+            first_zone: 0,
+            ln_rho: vec![0.0; np],
+            ln_t: vec![0.0; np],
+            abar: vec![0.0; np],
+            zbar: vec![0.0; np],
+            x: SpeciesMajor::zeros(ns, np),
+        };
+        for k in 0..map.region {
+            let (abar, zbar) = abar_zbar(&cur.x, k);
+            for p in map.starts[k]..map.starts[k + 1] {
+                let j = map.pieces[p].0.unwrap_or(0);
+                b.ln_rho[p] = prev.ln_rho[j];
+                b.ln_t[p] = prev.ln_t[j];
+                (b.abar[p], b.zbar[p]) = (abar, zbar);
+                for s in 0..ns {
+                    b.x.set(s, p, cur.x.get(s, k));
+                }
+            }
+        }
+        let mut out = EosOut::default();
+        Provider::<Exact>::eval_batch(
+            &self.eos,
+            BatchKey::new(cur.model_number, 9),
+            &b,
+            &mut out,
+            &mut (),
+            &mut CostCounters::default(),
+        )?;
+        for k in 0..map.region {
+            let (mut m, mut ea, mut ec, mut v) = (0.0, 0.0, 0.0, 0.0);
+            for p in map.starts[k]..map.starts[k + 1] {
+                let (cell, mass) = map.pieces[p];
+                let j = cell.unwrap_or(0);
+                m += mass;
+                ea += mass * out.e.val[p];
+                ec += mass * d_prev.eos.e.val[j];
+                v += mass / Exact::exp(b.ln_rho[p]);
+            }
+            e_a[k] = ea / m;
+            e_c[k] = ec / m;
+            rho0[k] = m / v;
+        }
+        Ok(())
     }
 
     /// EOS, opacity, neutrinos and network of `state`.
@@ -355,9 +443,9 @@ pub struct StepRecord {
     /// Zones evaluated by counter over the step ([`timers::COUNT_NAMES`]
     /// order; history output excluded).
     pub counts: [u64; timers::N_COUNTS],
-    /// Energy balance of the step, `(error, L_surf)` (erg s^-1,
-    /// [`Micro::energy_balance`]).
-    pub energy: (f64, f64),
+    /// Energy balance of the step, `(error, conservative, L_surf)` (erg
+    /// s^-1, [`Micro::energy_balance`]).
+    pub energy: (f64, f64, f64),
 }
 
 /// What a run produced.
@@ -476,7 +564,12 @@ pub fn evolve<P: MathPolicy>(
             limiting: (assessment.limiting, assessment.ratio),
             timers: std::array::from_fn(|i| tm1[i] - tm0[i]),
             counts: std::array::from_fn(|i| ct1[i] - ct0[i]),
-            energy: micro.energy_balance(&prev, engine.state(), dt)?,
+            energy: micro.energy_balance(
+                &prev,
+                engine.state(),
+                engine.products().mass_map.as_ref(),
+                dt,
+            )?,
         };
         let row = HistoryRow::of(
             engine.state(),

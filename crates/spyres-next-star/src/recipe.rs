@@ -145,6 +145,22 @@ pub struct StarConfig {
     /// stops ([`crate::compose::Composer::stop`], default `1e-5`; the error
     /// left after a correction `c` is about `c^2`, `#2225`).
     pub compose_stop: f64,
+    /// Where the energy equation's start-of-step energy comes from.
+    pub start_energy: StartEnergy,
+}
+
+/// Source of the start-of-step specific energy in the energy equation
+/// (`#2225`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum StartEnergy {
+    /// One EOS batch at the start density and temperature with the try's
+    /// composition (after the split burn and mixing).
+    #[default]
+    TrialComposition,
+    /// The start state's own energy (its composition), from its held
+    /// microphysics, as MESA's `dedt` form
+    /// ([`crate::physics::StarStructure::held_start_energy`]).
+    Held,
 }
 
 impl StarConfig {
@@ -181,6 +197,7 @@ impl StarConfig {
             guess: Guess::Start,
             cache_target: 0.0,
             compose_stop: 1e-5,
+            start_energy: StartEnergy::TrialComposition,
         }
     }
 
@@ -265,6 +282,7 @@ impl StarConfig {
                 );
                 s.surface_half_cell = self.surface_half_cell;
                 s.record_budget = self.record_budget;
+                s.held_start_energy = self.start_energy == StartEnergy::Held;
                 s
             },
             eos,

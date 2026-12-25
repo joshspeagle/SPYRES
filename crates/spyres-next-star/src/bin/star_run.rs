@@ -133,6 +133,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(t) = num("STAR_COMPOSE_STOP") {
         cfg.compose_stop = t;
     }
+    // `STAR_E_START=held` (lab, `#2225`): start-of-step energy from the
+    // start state's held microphysics (its own composition).
+    if std::env::var("STAR_E_START").is_ok_and(|v| v == "held") {
+        cfg.start_energy = spyres_next_star::recipe::StartEnergy::Held;
+    }
     if let Some(c) = std::env::var("STAR_CACHE")
         .ok()
         .and_then(|v| v.parse::<f64>().ok())
@@ -289,16 +294,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Energy balance over the run (`#2225`): signed and absolute sums of
     // dt * error against the energy radiated, sum dt * L_surf.
     let (mut e_sum, mut e_abs, mut e_rad) = (0.0, 0.0, 0.0);
+    let (mut c_sum, mut c_abs) = (0.0, 0.0);
     for r in &res.steps {
         e_sum += r.dt * r.energy.0;
         e_abs += r.dt * r.energy.0.abs();
-        e_rad += r.dt * r.energy.1;
+        c_sum += r.dt * r.energy.1;
+        c_abs += r.dt * r.energy.1.abs();
+        e_rad += r.dt * r.energy.2;
     }
     let _ = writeln!(
         txt,
         "energy error / energy radiated: signed {:.3e} absolute {:.3e}",
         e_sum / e_rad,
         e_abs / e_rad
+    );
+    let _ = writeln!(
+        txt,
+        "conservative energy error / energy radiated: signed {:.3e} absolute {:.3e}",
+        c_sum / e_rad,
+        c_abs / e_rad
     );
     let _ = writeln!(txt, "mode {mode}; stop: {}", res.stop);
     let _ = writeln!(txt, "steps {} tries {} iterations {} residuals {} jacobians {} factorizations {} provider_zones {} burn_substeps {}",

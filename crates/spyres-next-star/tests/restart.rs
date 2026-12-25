@@ -26,7 +26,7 @@ use spyres_next_engine::{Engine, StepOutcome};
 use spyres_next_micro::{nuclides, species_of_net};
 use spyres_next_num::Exact;
 use spyres_next_star::consts::{M_SUN, YEAR};
-use spyres_next_star::recipe::Guess;
+use spyres_next_star::recipe::{Guess, StartEnergy};
 use spyres_next_star::run::{load_start, Micro};
 use spyres_next_star::{StarConfig, StarRecipe};
 use spyres_next_toy::model::zams_model;
@@ -237,4 +237,15 @@ fn diff(a: &State, b: &State) -> String {
     }
     cmp("dt/age", &[a.dt, a.age], &[b.dt, b.age]);
     out
+}
+
+#[test]
+fn restore_continues_bit_identically_with_the_held_start_energy() {
+    // The start-of-step energy comes from the held microphysics, which a
+    // restore rebuilds (kept zones at their recorded inputs).
+    let mut cfg = default_config();
+    cfg.start_energy = StartEnergy::Held;
+    cfg.guess = Guess::Predict;
+    cfg.cache_target = 1e-4;
+    check_restart(&cfg);
 }
