@@ -267,6 +267,7 @@ def test_bundles_manifest_and_directory_resolution(
         "mesa_adipls_captures",
         "mesa_stella",
         "mesa_13bvn_full_chain",
+        "mesa_12m_full_chain",
         "op_mono_op4stars",
         "op_mono_master_grid",
     }
@@ -277,6 +278,7 @@ def test_bundles_manifest_and_directory_resolution(
         "mesa_stepdump_windows",
         "mesa_stella",
         "mesa_13bvn_full_chain",
+        "mesa_12m_full_chain",
         "op_mono_op4stars",
         "op_mono_master_grid",
     }

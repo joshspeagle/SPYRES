@@ -127,6 +127,7 @@ case = "12M_pre_ms_to_core_collapse"
 reference_status = "mesa_26_4_1"
 reference_path = "runs/star/12M_pre_ms_to_core_collapse/LOGS/history.data"
 required_termination = "fe_core_infall_limit"
+full_chain_bundle = "mesa_12m_full_chain"
 
 [[cases]]
 suite = "star"

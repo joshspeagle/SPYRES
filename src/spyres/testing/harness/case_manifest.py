@@ -192,6 +192,10 @@ class CaseManifestEntry:
             OP monochromatic opacity data that upstream locates through an
             environment variable; empty for a case that needs only the
             default bundles.
+        full_chain_bundle: Optional on-demand full-chain reference bundle
+            name used when running the harness with ``--full-stages``
+            (``#2210``); empty when the case has no separate full-chain
+            bundle.
         max_rss_gb: Resident-memory ceiling (``GB``) the case needs when it
             is above a run's ``--max-rss-gb``. Under ``--case-rss-ceilings``
             such a case runs with that ceiling and with no other case at the
@@ -222,6 +226,7 @@ class CaseManifestEntry:
     artifact: artifact_compare.ArtifactSpec | None = None
     regenerated_inputs: tuple[regenerated_inputs.RegeneratedInput, ...] = ()
     data_bundles: tuple[str, ...] = ()
+    full_chain_bundle: str = ""
     max_rss_gb: float | None = None
     reference_rates_cache: ReferenceRatesCache = "warm"
     component_independent_var: str = "star_age"
@@ -327,6 +332,22 @@ def _parse_data_bundles(
     if len(set(names)) != len(names):
         raise ValueError(f"{context}: data_bundles repeats a name")
     return names
+
+
+def _parse_full_chain_bundle(
+    raw: Any, known: frozenset[str], context: str
+) -> str:
+    """Validate an optional ``full_chain_bundle`` on-demand bundle name."""
+    if raw is None:
+        return ""
+    if not isinstance(raw, str):
+        raise ValueError(f"{context}: full_chain_bundle must be a string")
+    name = raw.strip()
+    if name and name not in known:
+        raise ValueError(
+            f"{context}: full_chain_bundle {name!r} is not an on-demand bundle"
+        )
+    return name
 
 
 def _parse_max_rss_gb(raw: Any, context: str) -> float | None:
@@ -616,6 +637,9 @@ def load_case_manifest(
                 regenerated_inputs=regen,
                 data_bundles=_parse_data_bundles(
                     raw.get("data_bundles"), on_demand, ctx
+                ),
+                full_chain_bundle=_parse_full_chain_bundle(
+                    raw.get("full_chain_bundle"), on_demand, ctx
                 ),
                 max_rss_gb=_parse_max_rss_gb(raw.get("max_rss_gb"), ctx),
                 reference_rates_cache=ref_rates_cache,  # type: ignore[arg-type]

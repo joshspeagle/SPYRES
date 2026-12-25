@@ -61,6 +61,48 @@ def resolve_full_reference_case_dir(
     return None
 
 
+def resolve_full_chain_reference_dir(
+    bundle_name: str,
+    *,
+    root_dir: pathlib.Path | None = None,
+) -> pathlib.Path:
+    """Locate an unpacked on-demand full-chain reference bundle (``#2210``).
+
+    Checks ``<root_dir>/<bundle_name>`` when ``root_dir`` is provided and
+    differs from the repository root (for hermetic tests), then
+    ``fetch.resolve_data_dir() / <bundle_name>``. Does not fall back to
+    ``mesa_histories``.
+
+    Args:
+        bundle_name: On-demand bundle name (e.g. ``"mesa_12m_full_chain"``).
+        root_dir: Optional root directory override for tests.
+
+    Returns:
+        Path to the unpacked bundle directory holding ``LOGS/history.data``
+        and ``stage_logs/``.
+
+    Raises:
+        FileNotFoundError: If the bundle directory or its required layout
+            is missing.
+    """
+    if not bundle_name:
+        raise FileNotFoundError("empty full_chain_bundle name")
+    repo = case_manifest.repo_root()
+    candidates: list[pathlib.Path] = []
+    if root_dir is not None and root_dir.resolve() != repo.resolve():
+        candidates.append(root_dir / bundle_name)
+    candidates.append(fetch.resolve_data_dir() / bundle_name)
+    for cand in candidates:
+        if (cand / "LOGS" / "history.data").is_file() and (
+            cand / "stage_logs"
+        ).is_dir():
+            return cand
+    raise FileNotFoundError(
+        f"missing full-chain reference bundle {bundle_name!r} "
+        f"(run 'spyres data fetch --bundle {bundle_name}')"
+    )
+
+
 def resolve_binary_component_reference_paths(
     case: str,
     root_dir: pathlib.Path | None = None,
