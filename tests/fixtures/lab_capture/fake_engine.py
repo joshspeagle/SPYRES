@@ -59,6 +59,19 @@ def main(argv: list[str]) -> int:
     (out / "LOGS").mkdir(parents=True, exist_ok=True)
     surf_omega = float(os.environ.get("SPYRES_FAKE_SURF_AVG_OMEGA", "0.0"))
     profiles_on = _profiles_enabled(argv)
+    has_flag = "--write-profiles" in argv
+    if profiles_on and not has_flag:
+        print(
+            "fake engine: profiled run missing --write-profiles",
+            file=sys.stderr,
+        )
+        return 2
+    if not profiles_on and has_flag:
+        print(
+            "fake engine: baseline run got --write-profiles",
+            file=sys.stderr,
+        )
+        return 2
     hist_text = synthetic.history_text(models[-1], surf_avg_omega=surf_omega)
     if profiles_on and os.environ.get("SPYRES_FAKE_PROFILE_MUTATES_HISTORY"):
         hist_text += "! mutated by profile run\n"
