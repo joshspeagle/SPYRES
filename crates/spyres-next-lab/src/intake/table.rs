@@ -2403,14 +2403,26 @@ pub fn classify(
                     || ((on("change_rsp_flag")
                         || on("change_initial_rsp_flag"))
                         && on("new_rsp_flag"));
-                let z = v
-                    .get(group, name, 1)
-                    .map_or_else(String::new, |x| format!("{x:?}"));
+                let z_raw = v.get(group, name, 1);
+                let z =
+                    z_raw.as_ref().map_or_else(String::new, |x| format!("{x:?}"));
+                let pre_ms = on("create_pre_main_sequence_model");
                 Some(if rsp {
                     refused(
                         name,
                         "RSP reads the metal fractions every step (rsp_eval_eos_and_kap.f90:91)",
                     )
+                } else if pre_ms
+                    && matches!(z_raw, Some(ControlValue::Integer(0)))
+                {
+                    refused(
+                        name,
+                        "custom initial_zfracs = 0 is not implemented by init_prems",
+                    )
+                } else if pre_ms {
+                    Class::Honoured(format!(
+                        "mapped into PreMsSpec.pre_ms_initial_zfracs = {z} (init_prems)"
+                    ))
                 } else {
                     Class::Shortcut(format!(
                         "started from a saved state; the case asks for initial_zfracs = {z}, which MESA reads only when it builds a starting model (create_pre_ms, create_initial_model, set_uniform_initial_composition at run_star_support.f90:2198-2232) and for colour history columns"
@@ -2418,7 +2430,11 @@ pub fn classify(
                 })
             }
             "new_z" if !at_default(name) => Some(new_z(v)),
-            n if START_ONLY.contains(&n) || n.starts_with("pre_ms_") => {
+            n if n.starts_with("pre_ms_") => Some(Class::Borrowed(
+                "pre-MS start: mapped into init_prems::PreMsSpec (no relax loop yet)"
+                    .to_owned(),
+            )),
+            n if START_ONLY.contains(&n) => {
                 Some(Class::Borrowed(
                     "start state: the case's start (its saved model, or the frozen engine's capture)"
                         .to_owned(),

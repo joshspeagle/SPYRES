@@ -922,6 +922,7 @@ dependencies = [
  "spyres-next-star",
  "spyres-next-toy",
  "spyres-schema",
+ "spyres-turb",
  "spyres-utils",
 ]
 

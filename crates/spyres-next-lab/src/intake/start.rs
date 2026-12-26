@@ -14,8 +14,11 @@ use std::path::{Path, PathBuf};
 
 use spyres_next_star::consts::YEAR;
 use spyres_next_star::init_mod::{LoadedModel, StartOverrides};
+use spyres_next_star::init_prems::PreMsSpec;
 use spyres_next_star::init_zams::ZamsSpec;
 use spyres_next_star::mesa_limits::MesaLimitControls;
+use spyres_next_star::recipe::StarConfig;
+use spyres_turb::{MltOption, SemiconvectionOption};
 
 use super::Report;
 
@@ -36,6 +39,16 @@ pub struct ZamsStartRequest {
     /// Parameters and `&star_job` overrides passed to
     /// [`spyres_next_star::init_zams`].
     pub spec: ZamsSpec,
+}
+
+/// Parsed `create_pre_main_sequence_model = .true.` start request mapped into
+/// [`PreMsSpec`] (no relax loop is executed here; wiring into `star_run`
+/// waits for the general relax phase).
+#[derive(Debug, Clone, PartialEq)]
+pub struct PreMsStartRequest {
+    /// Typed parameters, microphysics options, and overrides for
+    /// [`spyres_next_star::init_prems::build_pre_ms_model`].
+    pub spec: PreMsSpec,
 }
 
 /// Resolved default ZAMS catalog path and parameters for a native start.
@@ -315,6 +328,313 @@ pub fn parse_zams_start_request(
             overrides,
         },
     }))
+}
+
+fn parse_opt_f64(
+    report: &Report,
+    group: &str,
+    name: &str,
+) -> Result<Option<f64>, String> {
+    let Some(raw) = report
+        .lines
+        .iter()
+        .find(|l| l.group == group && l.name == name)
+        .map(|l| l.value.as_str())
+    else {
+        return Ok(None);
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed == "(unset)" {
+        return Ok(None);
+    }
+    let val = trimmed
+        .replace(['D', 'd'], "E")
+        .parse::<f64>()
+        .map_err(|e| {
+            format!("&{group} {name} = {raw:?} is not a valid number ({e})")
+        })?;
+    if !val.is_finite() {
+        return Err(format!("&{group} {name} = {raw:?} must be finite"));
+    }
+    Ok(Some(val))
+}
+
+fn parse_opt_bool(
+    report: &Report,
+    group: &str,
+    name: &str,
+) -> Result<Option<bool>, String> {
+    let Some(raw) = report
+        .lines
+        .iter()
+        .find(|l| l.group == group && l.name == name)
+        .map(|l| l.value.as_str())
+    else {
+        return Ok(None);
+    };
+    let t = raw.trim();
+    if t.eq_ignore_ascii_case(".true.") || t.eq_ignore_ascii_case("true") {
+        Ok(Some(true))
+    } else if t.eq_ignore_ascii_case(".false.")
+        || t.eq_ignore_ascii_case("false")
+    {
+        Ok(Some(false))
+    } else if t.is_empty() || t == "(unset)" {
+        Ok(None)
+    } else {
+        Err(format!("&{group} {name} = {raw:?} is not a valid bool"))
+    }
+}
+
+fn parse_opt_i64(
+    report: &Report,
+    group: &str,
+    name: &str,
+) -> Result<Option<i64>, String> {
+    let Some(raw) = report
+        .lines
+        .iter()
+        .find(|l| l.group == group && l.name == name)
+        .map(|l| l.value.as_str())
+    else {
+        return Ok(None);
+    };
+    let t = raw.trim();
+    if t.is_empty() || t == "(unset)" {
+        return Ok(None);
+    }
+    t.parse::<i64>()
+        .map(Some)
+        .map_err(|e| format!("&{group} {name} = {raw:?} is not an int ({e})"))
+}
+
+fn parse_mlt_option(raw: &str) -> Result<MltOption, String> {
+    match raw.trim().trim_matches(['\'', '"']).trim() {
+        "TDC" => Ok(MltOption::Tdc),
+        "Cox" => Ok(MltOption::Cox),
+        "Henyey" => Ok(MltOption::Henyey),
+        "ML1" => Ok(MltOption::Ml1),
+        "ML2" => Ok(MltOption::Ml2),
+        "Mihalas" => Ok(MltOption::Mihalas),
+        "none" => Ok(MltOption::None),
+        other => Err(format!(
+            "&controls mlt_option = {other:?} is unsupported for pre-MS"
+        )),
+    }
+}
+
+fn parse_sc_option(raw: &str) -> Result<SemiconvectionOption, String> {
+    match raw.trim().trim_matches(['\'', '"']).trim() {
+        "Langer_85 mixing; gradT = gradr" => {
+            Ok(SemiconvectionOption::Langer85GradTIsGradr)
+        }
+        "Langer_85" => Ok(SemiconvectionOption::Langer85),
+        other => Err(format!(
+            "&controls semiconvection_option = {other:?} is unsupported for \
+             pre-MS"
+        )),
+    }
+}
+
+/// Extracts [`PreMsStartRequest`] when
+/// `&star_job create_pre_main_sequence_model = .true.`, mapping every
+/// [`PreMsSpec`] field explicitly and failing closed on unsupported values.
+/// Returns `Ok(None)` when `create_pre_main_sequence_model` is not `.true.`.
+///
+/// # Errors
+/// Returns a message naming any offending control (missing required scalar,
+/// non-finite/malformed value, custom `initial_zfracs = 0`, non-default `&eos`
+/// setting, unsupported MLT/semiconvection option, or blank `new_net_name`).
+#[allow(clippy::too_many_lines)]
+pub fn parse_pre_ms_start_request(
+    report: &Report,
+    cfg: &StarConfig,
+) -> Result<Option<PreMsStartRequest>, String> {
+    if !job_bool(report, "create_pre_main_sequence_model") {
+        return Ok(None);
+    }
+    if let Some(l) = report
+        .lines
+        .iter()
+        .find(|l| l.group == "eos" && l.source != "default")
+    {
+        return Err(format!(
+            "pre-MS intake does not yet map non-default &eos {} = {}",
+            l.name, l.value
+        ));
+    }
+    let initial_mass = parse_controls_required_f64(report, "initial_mass")?;
+    let initial_z = parse_controls_required_f64(report, "initial_z")?;
+    let initial_y = parse_controls_required_f64(report, "initial_y")?;
+    let mut spec = PreMsSpec::new(initial_mass, initial_z);
+    spec.initial_y = initial_y;
+    if let Some(v) = parse_opt_f64(report, "controls", "initial_he3")? {
+        spec.initial_he3 = v;
+    }
+    if let Some(v) = parse_opt_f64(report, "star_job", "pre_ms_t_c")? {
+        spec.pre_ms_t_c = v;
+    }
+    if let Some(v) = parse_opt_f64(report, "star_job", "pre_ms_guess_rho_c")? {
+        spec.pre_ms_guess_rho_c = v;
+    }
+    if let Some(v) = parse_opt_f64(report, "star_job", "pre_ms_d_log10_p")? {
+        spec.pre_ms_d_log10_p = v;
+    }
+    if let Some(v) =
+        parse_opt_f64(report, "star_job", "pre_ms_logt_surf_limit")?
+    {
+        spec.pre_ms_log_t_surf_limit = v;
+    }
+    if let Some(v) =
+        parse_opt_f64(report, "star_job", "pre_ms_logp_surf_limit")?
+    {
+        spec.pre_ms_log_p_surf_limit = v;
+    }
+    if let Some(v) =
+        parse_opt_i64(report, "star_job", "pre_ms_relax_num_steps")?
+    {
+        spec.pre_ms_relax_num_steps = v;
+    }
+    if let Some(v) = parse_opt_bool(
+        report,
+        "star_job",
+        "pre_ms_relax_to_start_radiative_core",
+    )? {
+        spec.pre_ms_relax_to_start_radiative_core = v;
+    }
+    if let Some(v) = parse_opt_i64(report, "star_job", "initial_zfracs")? {
+        let zf = i32::try_from(v).map_err(|e| {
+            format!("&star_job initial_zfracs = {v} out of range ({e})")
+        })?;
+        if zf == 0 {
+            return Err(String::from(
+                "pre-MS intake refuses custom &star_job initial_zfracs = 0 \
+                 (not supported by init_prems)",
+            ));
+        }
+        spec.pre_ms_initial_zfracs = zf;
+    }
+    if let Some(v) =
+        parse_opt_bool(report, "star_job", "dump_missing_metals_into_heaviest")?
+    {
+        spec.pre_ms_dump_missing_heaviest = v;
+    }
+    let overrides = parse_start_overrides(report)?;
+    spec.net_name = if overrides.net_change {
+        let raw = job_value(report, "new_net_name").ok_or_else(|| {
+            "&star_job change_net/change_initial_net requires new_net_name"
+                .to_owned()
+        })?;
+        let trimmed = raw.trim().trim_matches(['\'', '"']).trim();
+        if trimmed.is_empty() || trimmed == "(unset)" {
+            return Err(String::from(
+                "&star_job new_net_name must not be blank",
+            ));
+        }
+        trimmed.to_owned()
+    } else {
+        cfg.net_name.clone()
+    };
+    if let Some(v) = parse_opt_f64(report, "controls", "mixing_length_alpha")? {
+        spec.mixing_length_alpha = v;
+    }
+    if let Some(raw) = controls_value(report, "mlt_option") {
+        let t = raw.trim();
+        if !t.is_empty() && t != "(unset)" {
+            spec.mlt_option = parse_mlt_option(t)?;
+        }
+    }
+    if let Some(v) = parse_opt_f64(report, "controls", "henyey_mlt_nu_param")? {
+        spec.henyey_mlt_nu_param = v;
+    }
+    if let Some(v) = parse_opt_f64(report, "controls", "henyey_mlt_y_param")? {
+        spec.henyey_mlt_y_param = v;
+    }
+    if let Some(v) = parse_opt_bool(report, "controls", "use_ledoux_criterion")?
+    {
+        spec.use_ledoux_criterion = v;
+    }
+    if let Some(raw) = controls_value(report, "semiconvection_option") {
+        let t = raw.trim();
+        if !t.is_empty() && t != "(unset)" {
+            spec.semiconvection_option = parse_sc_option(t)?;
+        }
+    }
+    if let Some(v) = parse_opt_f64(report, "controls", "alpha_semiconvection")?
+    {
+        spec.alpha_semiconvection = v;
+    }
+    if let Some(v) =
+        parse_opt_bool(report, "controls", "use_simple_es_for_kap")?
+    {
+        spec.use_simple_es_for_kap = v;
+    }
+    if let Some(v) =
+        parse_opt_bool(report, "controls", "alt_scale_height_flag")?
+    {
+        spec.alt_scale_height_flag = v;
+    }
+    if let Some(v) = parse_opt_f64(report, "controls", "remove_small_d_limit")?
+    {
+        spec.remove_small_d_limit = v;
+    }
+    if let Some(v) = parse_opt_bool(
+        report,
+        "controls",
+        "do_normalize_dqs_as_part_of_set_qs",
+    )? {
+        spec.do_normalize_dqs_as_part_of_set_qs = v;
+    }
+    if let Some(v) = parse_opt_f64(
+        report,
+        "controls",
+        "tdc_num_innermost_cells_forced_nonturbulent",
+    )? {
+        spec.tdc_num_innermost_cells_forced_nonturbulent = v;
+    }
+    if let Some(v) = parse_opt_f64(
+        report,
+        "controls",
+        "tdc_num_outermost_cells_forced_nonturbulent",
+    )? {
+        spec.tdc_num_outermost_cells_forced_nonturbulent = v;
+    }
+    spec.kap_cfg = cfg.kap.clone();
+    spec.overrides = overrides;
+    Ok(Some(PreMsStartRequest { spec }))
+}
+
+/// Validates that a case may construct a pre-main-sequence start model via
+/// [`spyres_next_star::init_prems::build_pre_ms_model`], failing closed on
+/// competing start switches, unsupported composition/relax flags, or rotating
+/// starts.
+///
+/// # Errors
+/// Returns a message naming the offending control or gate.
+pub fn validate_pre_ms_start(
+    report: &Report,
+    cfg: &StarConfig,
+) -> Result<PreMsSpec, String> {
+    for sw in [
+        "create_merger_model",
+        "load_saved_model",
+        "create_initial_model",
+        "create_rsp_model",
+        "create_rsp2_model",
+    ] {
+        if job_bool(report, sw) {
+            return Err(format!(
+                "pre-MS start does not support &star_job {sw} = .true."
+            ));
+        }
+    }
+    validate_common_start_gates("pre-MS start", report)?;
+    let req = parse_pre_ms_start_request(report, cfg)?.ok_or_else(|| {
+        "pre-MS start requires &star_job create_pre_main_sequence_model = \
+         .true."
+            .to_owned()
+    })?;
+    Ok(req.spec)
 }
 
 /// Extracts [`SavedModSpec`] from a case intake report when
@@ -1330,5 +1650,173 @@ mod tests {
             validate_zams_start(&header, &r_miss, None, &mesa_dir).unwrap_err();
         assert!(e.contains("missing.data") && e.contains("MESA_DIR"), "{e}");
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn pre_ms_intake_maps_target_cases_and_refuses_unsupported() {
+        let make_report = |job: &[(&str, &str)],
+                           ctrl: &[(&str, &str)],
+                           eos: &[(&str, &str)]| {
+            let mut lines = Vec::new();
+            for &(k, v) in job {
+                lines.push(Line {
+                    group: "star_job",
+                    name: k.to_owned(),
+                    value: v.to_owned(),
+                    source: "inlist".to_owned(),
+                    class: Class::Honoured("test".to_owned()),
+                });
+            }
+            for &(k, v) in ctrl {
+                lines.push(Line {
+                    group: "controls",
+                    name: k.to_owned(),
+                    value: v.to_owned(),
+                    source: "inlist".to_owned(),
+                    class: Class::Honoured("test".to_owned()),
+                });
+            }
+            for &(k, v) in eos {
+                lines.push(Line {
+                    group: "eos",
+                    name: k.to_owned(),
+                    value: v.to_owned(),
+                    source: "inlist".to_owned(),
+                    class: Class::Honoured("test".to_owned()),
+                });
+            }
+            Report {
+                header: PathBuf::from("inlist"),
+                lines,
+                allowed: Vec::new(),
+                absent: Vec::new(),
+            }
+        };
+
+        // Inactive when create_pre_main_sequence_model is unset.
+        let mut cfg = StarConfig::new("basic.net", 0.02, 2.0);
+        cfg.kap.zbase = 0.02;
+        assert!(
+            parse_pre_ms_start_request(&make_report(&[], &[], &[]), &cfg)
+                .unwrap()
+                .is_none()
+        );
+
+        // 1. custom_colors (7 Msun, Z=0.02, relax_num_steps=10, rad_core=false)
+        let r_cc = make_report(
+            &[
+                ("create_pre_main_sequence_model", ".true."),
+                ("pre_ms_relax_num_steps", "10"),
+                ("pre_ms_relax_to_start_radiative_core", ".false."),
+            ],
+            &[
+                ("initial_mass", "7.0d0"),
+                ("initial_z", "0.02d0"),
+                ("initial_y", "-1"),
+            ],
+            &[],
+        );
+        let spec_cc = validate_pre_ms_start(&r_cc, &cfg).unwrap();
+        assert_eq!(spec_cc.initial_mass, 7.0);
+        assert_eq!(spec_cc.initial_z, 0.02);
+        assert_eq!(spec_cc.initial_y, -1.0);
+        assert_eq!(spec_cc.pre_ms_relax_num_steps, 10);
+        assert!(!spec_cc.pre_ms_relax_to_start_radiative_core);
+        assert_eq!(spec_cc.kap_cfg.zbase, 0.02);
+        assert_eq!(spec_cc.net_name, "basic.net");
+
+        // 2. make_zams (4 Msun, Z=0.01)
+        let mut cfg_mz = StarConfig::new("basic.net", 0.01, 2.0);
+        cfg_mz.kap.zbase = 0.01;
+        let r_mz = make_report(
+            &[("create_pre_main_sequence_model", ".true.")],
+            &[
+                ("initial_mass", "4"),
+                ("initial_z", "0.01d0"),
+                ("initial_y", "-1"),
+                ("mlt_option", "'Cox'"),
+                ("use_ledoux_criterion", ".true."),
+                ("mixing_length_alpha", "1.8"),
+            ],
+            &[],
+        );
+        let spec_mz = validate_pre_ms_start(&r_mz, &cfg_mz).unwrap();
+        assert_eq!(spec_mz.initial_mass, 4.0);
+        assert_eq!(spec_mz.initial_z, 0.01);
+        assert_eq!(spec_mz.pre_ms_relax_num_steps, 300);
+        assert!(spec_mz.pre_ms_relax_to_start_radiative_core);
+        assert_eq!(spec_mz.mlt_option, MltOption::Cox);
+        assert!(spec_mz.use_ledoux_criterion);
+        assert_eq!(spec_mz.mixing_length_alpha, 1.8);
+        assert_eq!(spec_mz.kap_cfg.zbase, 0.01);
+
+        // 3. make_zams_low_mass (0.085 Msun, Z=0.014) + change_net
+        let mut cfg_lm = StarConfig::new("basic.net", 0.014, 2.0);
+        cfg_lm.kap.zbase = 0.014;
+        let r_lm = make_report(
+            &[
+                ("create_pre_main_sequence_model", ".true."),
+                ("change_net", ".true."),
+                ("new_net_name", "'o18_and_ne22.net'"),
+                ("pre_ms_t_c", "2.5d5"),
+                ("pre_ms_d_log10_p", "0.005d0"),
+            ],
+            &[
+                ("initial_mass", "0.085d0"),
+                ("initial_z", "0.014d0"),
+                ("initial_y", "-1"),
+            ],
+            &[],
+        );
+        let spec_lm = validate_pre_ms_start(&r_lm, &cfg_lm).unwrap();
+        assert_eq!(spec_lm.initial_mass, 0.085);
+        assert_eq!(spec_lm.initial_z, 0.014);
+        assert_eq!(spec_lm.pre_ms_t_c, 2.5e5);
+        assert_eq!(spec_lm.pre_ms_d_log10_p, 0.005);
+        assert_eq!(spec_lm.net_name, "o18_and_ne22.net");
+        assert!(spec_lm.overrides.net_change);
+
+        // Refuses custom initial_zfracs = 0.
+        let r_zf = make_report(
+            &[
+                ("create_pre_main_sequence_model", ".true."),
+                ("initial_zfracs", "0"),
+            ],
+            &[
+                ("initial_mass", "1.0"),
+                ("initial_z", "0.02"),
+                ("initial_y", "-1"),
+            ],
+            &[],
+        );
+        let e = validate_pre_ms_start(&r_zf, &cfg).unwrap_err();
+        assert!(e.contains("initial_zfracs"), "{e}");
+
+        // Refuses non-default &eos control.
+        let r_eos = make_report(
+            &[("create_pre_main_sequence_model", ".true.")],
+            &[
+                ("initial_mass", "1.0"),
+                ("initial_z", "0.02"),
+                ("initial_y", "-1"),
+            ],
+            &[("use_skye", ".false.")],
+        );
+        let e = validate_pre_ms_start(&r_eos, &cfg).unwrap_err();
+        assert!(e.contains("use_skye"), "{e}");
+
+        // Refuses unsupported MLT option.
+        let r_mlt = make_report(
+            &[("create_pre_main_sequence_model", ".true.")],
+            &[
+                ("initial_mass", "1.0"),
+                ("initial_z", "0.02"),
+                ("initial_y", "-1"),
+                ("mlt_option", "'bogus'"),
+            ],
+            &[],
+        );
+        let e = validate_pre_ms_start(&r_mlt, &cfg).unwrap_err();
+        assert!(e.contains("mlt_option"), "{e}");
     }
 }

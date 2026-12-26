@@ -26,6 +26,8 @@ spyres-utils = { path = "../spyres-utils" }
 # MESA's nuclide names, for the intake's check of species named in
 # controls (`#2225`).
 spyres-chem = { path = "../spyres-chem" }
+# MLT/semiconvection option enums for `PreMsSpec` intake mapping (`#2205`).
+spyres-turb = { path = "../spyres-turb" }
 
 [dev-dependencies]
 # The frozen atmosphere as the oracle of the T_tau surface (`#2225`); tests
