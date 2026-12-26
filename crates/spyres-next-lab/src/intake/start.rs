@@ -504,11 +504,12 @@ pub fn parse_pre_ms_start_request(
     if !job_bool(report, "create_pre_main_sequence_model") {
         return Ok(None);
     }
-    if let Some(l) = report
-        .lines
-        .iter()
-        .find(|l| l.group == "eos" && l.source != "default")
-    {
+    if let Some(l) = report.lines.iter().find(|l| {
+        l.group == "eos"
+            && l.source != "default"
+            && !l.name.starts_with("read_extra_")
+            && !l.name.starts_with("extra_")
+    }) {
         return Err(format!(
             "pre-MS intake does not yet map non-default &eos {} = {}",
             l.name, l.value
@@ -651,6 +652,7 @@ pub fn parse_pre_ms_start_request(
         spec.tdc_num_outermost_cells_forced_nonturbulent = v;
     }
     spec.kap_cfg = cfg.kap.clone();
+    spec.kap_cfg.zbase = cfg.zbase;
     spec.overrides = overrides;
     Ok(Some(PreMsStartRequest { spec }))
 }
@@ -1774,8 +1776,7 @@ mod tests {
         };
 
         // Inactive when create_pre_main_sequence_model is unset.
-        let mut cfg = StarConfig::new("basic.net", 0.02, 2.0);
-        cfg.kap.zbase = 0.02;
+        let cfg = StarConfig::new("basic.net", 0.02, 2.0);
         assert!(
             parse_pre_ms_start_request(&make_report(&[], &[], &[]), &cfg)
                 .unwrap()
@@ -1806,8 +1807,7 @@ mod tests {
         assert_eq!(spec_cc.net_name, "basic.net");
 
         // 2. make_zams (4 Msun, Z=0.01)
-        let mut cfg_mz = StarConfig::new("basic.net", 0.01, 2.0);
-        cfg_mz.kap.zbase = 0.01;
+        let cfg_mz = StarConfig::new("basic.net", 0.01, 2.0);
         let r_mz = make_report(
             &[("create_pre_main_sequence_model", ".true.")],
             &[
@@ -1831,8 +1831,7 @@ mod tests {
         assert_eq!(spec_mz.kap_cfg.zbase, 0.01);
 
         // 3. make_zams_low_mass (0.085 Msun, Z=0.014) + change_net
-        let mut cfg_lm = StarConfig::new("basic.net", 0.014, 2.0);
-        cfg_lm.kap.zbase = 0.014;
+        let cfg_lm = StarConfig::new("basic.net", 0.014, 2.0);
         let r_lm = make_report(
             &[
                 ("create_pre_main_sequence_model", ".true."),
@@ -1898,5 +1897,39 @@ mod tests {
         );
         let e = validate_pre_ms_start(&r_mlt, &cfg).unwrap_err();
         assert!(e.contains("mlt_option"), "{e}");
+
+        // Extra-inlist include directives in &eos are accepted, while real
+        // non-default &eos controls alongside them remain refused.
+        let r_eos_inc = make_report(
+            &[("create_pre_main_sequence_model", ".true.")],
+            &[
+                ("initial_mass", "4.0"),
+                ("initial_z", "0.01"),
+                ("initial_y", "-1"),
+            ],
+            &[
+                ("read_extra_eos_inlist(1)", ".true."),
+                ("extra_eos_inlist_name(1)", "'inlist_zams'"),
+            ],
+        );
+        let spec_inc = validate_pre_ms_start(&r_eos_inc, &cfg_mz).unwrap();
+        assert_eq!(spec_inc.kap_cfg.zbase, 0.01);
+        assert_eq!(cfg_mz.kap.zbase, -1.0);
+
+        let r_eos_inc_bad = make_report(
+            &[("create_pre_main_sequence_model", ".true.")],
+            &[
+                ("initial_mass", "4.0"),
+                ("initial_z", "0.01"),
+                ("initial_y", "-1"),
+            ],
+            &[
+                ("read_extra_eos_inlist(1)", ".true."),
+                ("extra_eos_inlist_name(1)", "'inlist_zams'"),
+                ("use_skye", ".false."),
+            ],
+        );
+        let e = validate_pre_ms_start(&r_eos_inc_bad, &cfg_mz).unwrap_err();
+        assert!(e.contains("use_skye"), "{e}");
     }
 }
