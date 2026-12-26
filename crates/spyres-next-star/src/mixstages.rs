@@ -96,6 +96,7 @@ impl ConvectiveMixing {
                 dt,
             )?;
         }
+        self.record_boundaries(&t.class, dt);
         // MESA locates the mixing regions here, after predictive mixing
         // and before overshooting (`mix_info.f90:220-224`); the second
         // limit on the coefficients reads them ([`crate::sig_limit`]).

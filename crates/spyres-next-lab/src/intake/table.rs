@@ -1535,6 +1535,9 @@ pub const NAMED: &[(&str, &str)] = &[
     ("controls", "max_center_cell_dq"),
     ("controls", "max_surface_cell_dq"),
     ("controls", "mesh_delta_coeff_for_hight"),
+    ("controls", "convective_bdy_weight"),
+    ("controls", "convective_bdy_dq_limit"),
+    ("controls", "convective_bdy_min_dt_yrs"),
     ("controls", "mesh_delta_coeff_factor_smooth_iters"),
     ("controls", "sig_term_limit"),
     ("controls", "conv_core_gap_dq_limit"),
@@ -1751,6 +1754,41 @@ fn high_t_mesh(v: &dyn Values, cfg: &mut StarConfig) -> Option<Class> {
     });
     Some(Class::Honoured(format!(
         "mesh coefficient {std_c} up to central log T {lo}, blended linearly to {high_c} at {hi} and above; it scales the mesh functions' steps only, the cell-size caps keep mesh_delta_coeff (adjust_mesh.f90:143-152, 274, 280-284)"
+    )))
+}
+
+/// MESA's `convective_bdy` mesh function (`mesh_functions.f90:71, 171,
+/// 277-305`), set in `cfg` from all three controls at once when
+/// `convective_bdy_weight > 0` and the case remeshes, with the class of
+/// `name`; `None` at weight 0 with `name` at its default (the reason
+/// table's class).
+fn conv_bdy_mesh(
+    name: &str,
+    v: &dyn Values,
+    cfg: &mut StarConfig,
+    remesh: bool,
+) -> Option<Class> {
+    let get = |n: &str| real(v.get("controls", n, 1));
+    let weight = get("convective_bdy_weight")?;
+    if weight <= 0.0 {
+        return (!v.at_default("controls", name, 1)).then_some(Class::Inert(
+            "parameter of the convective_bdy mesh function, off at convective_bdy_weight <= 0 (mesh_functions.f90:71)",
+        ));
+    }
+    if !remesh {
+        return Some(Class::Inert(
+            "convective_bdy mesh function of a case that does not remesh (okay_to_remesh = .false.)",
+        ));
+    }
+    let f = spyres_next_star::remesh::ConvBdyFunction {
+        weight,
+        dq_limit: get("convective_bdy_dq_limit")?,
+        min_dt_yrs: get("convective_bdy_min_dt_yrs")?,
+    };
+    cfg.mesh_conv_bdy = Some(f);
+    Some(Class::Shortcut(format!(
+        "convective_bdy mesh function of weight {} at each convective boundary of the last step's mixing in a cell of dq >= {:e}, after steps of {:e} yr or more (mesh_functions.f90:277-305), entering the remesher's targets as its other mesh functions do; departure (#241): the neighbour cell takes the weight by the boundary's own top or bottom flag, where MESA 26.4.1 reads the flag at the mesh function's place in its list (mesh_functions.f90:294)",
+        f.weight, f.dq_limit, f.min_dt_yrs
     )))
 }
 
@@ -2686,6 +2724,9 @@ pub fn classify(
                 if name == "max_surface_cell_dq" { "outermost" } else { "innermost" }
             ))
         }
+        "convective_bdy_weight"
+        | "convective_bdy_dq_limit"
+        | "convective_bdy_min_dt_yrs" => conv_bdy_mesh(name, v, cfg, remesh)?,
         "mesh_delta_coeff_for_hight" | "logt_max_for_standard_mesh_delta_coeff"
         | "logt_min_for_hight_mesh_delta_coeff"
             if remesh =>

@@ -1205,6 +1205,11 @@ impl HrMaxDiff {
 #[test]
 #[allow(clippy::too_many_lines)]
 fn evolve_both_stars_10_steps_from_init_zams_matches_capture_and_mesa() {
+    // Pre-run bounds derived from MESA's own half-mesh + half-step (`Base` vs
+    // `F`) spread over m = 1..=11: Star 1 5.68e-4 / 1.61e-4 dex, Star 2
+    // 1.16e-3 / 2.98e-4 dex; m = 1 orbit spread 0.0.
+    const LOG_L_DEX_TOL: f64 = 2.5e-3;
+    const LOG_TEFF_DEX_TOL: f64 = 6.0e-4;
     let Some(dir) = binary_capture_dir(
         "evolve_both_stars_10_steps_from_init_zams_matches_capture_and_mesa",
     ) else {
@@ -1271,12 +1276,40 @@ fn evolve_both_stars_10_steps_from_init_zams_matches_capture_and_mesa() {
     )
     .expect("capture driver");
 
+    let assert_hr_mesa =
+        |model: u64, star: u8, got: (f64, f64), row: &HashMap<String, f64>| {
+            let dl = (got.0 - row["log_L"]).abs();
+            let dt = (got.1 - row["log_Teff"]).abs();
+            assert!(
+                dl <= LOG_L_DEX_TOL,
+                "m={model} star {star} |dlogL|={dl:.3e} > {LOG_L_DEX_TOL:.3e}"
+            );
+            assert!(
+            dt <= LOG_TEFF_DEX_TOL,
+            "m={model} star {star} |dlogTeff|={dt:.3e} > {LOG_TEFF_DEX_TOL:.3e}"
+        );
+        };
+
     // Step 1 (model 0 -> 1) from init_zams.
     let BinaryOutcome::Accepted(zrec1) = zdrv.step().expect("zams step 1")
     else {
         panic!("init_zams driver terminated at step 1");
     };
+    assert_eq!(zrec1.retries, 0, "unexpected retry at model 1");
     let zams_orbit1 = (zrec1.j_orb, zrec1.separation, zrec1.period);
+    assert_rel("m=1 J_orb vs MESA", zams_orbit1.0, r1["J_orb"], 1.0e-12);
+    assert_rel(
+        "m=1 separation vs MESA",
+        zams_orbit1.1,
+        r1["binary_separation"] * RSUN,
+        1.0e-12,
+    );
+    assert_rel(
+        "m=1 period vs MESA",
+        zams_orbit1.2 / DAY_S,
+        r1["period_days"],
+        1.0e-12,
+    );
     let mut zams_retries = zrec1.retries;
     let mut cap_retries = 0_u32;
 
@@ -1286,6 +1319,8 @@ fn evolve_both_stars_10_steps_from_init_zams_matches_capture_and_mesa() {
     let cap_s2_m1 = log_l_and_log_teff(cdrv.star2.state());
     let l1_m1 = row_by_model(&s1hist, 1);
     let l2_m1 = row_by_model(&s2hist, 1);
+    assert_hr_mesa(1, 1, zams_s1_m1, l1_m1);
+    assert_hr_mesa(1, 2, zams_s2_m1, l2_m1);
     eprintln!(
         "ZAMS->m1 vs capture: s1 dlogL={:.3e} dlogTeff={:.3e} | \
          s2 dlogL={:.3e} dlogTeff={:.3e} | J={:.3e} a={:.3e} P={:.3e} retries={}",
@@ -1343,6 +1378,8 @@ fn evolve_both_stars_10_steps_from_init_zams_matches_capture_and_mesa() {
         let zh2 = log_l_and_log_teff(zdrv.star2.state());
         let ch1 = log_l_and_log_teff(cdrv.star1.state());
         let ch2 = log_l_and_log_teff(cdrv.star2.state());
+        assert_hr_mesa(m, 1, zh1, l1m);
+        assert_hr_mesa(m, 2, zh2, l2m);
         hr_cap.update(zh1, ch1, zh2, ch2);
         hr_mesa.update(
             zh1,
@@ -1351,6 +1388,9 @@ fn evolve_both_stars_10_steps_from_init_zams_matches_capture_and_mesa() {
             (l2m["log_L"], l2m["log_Teff"]),
         );
     }
+
+    assert_eq!(zams_retries, 0, "unexpected init_zams retries");
+    assert_eq!(cap_retries, 0, "unexpected capture retries");
 
     let zams_delta = (
         zdrv.state.angular_momentum_j - zams_orbit1.0,

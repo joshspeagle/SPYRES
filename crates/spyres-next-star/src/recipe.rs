@@ -264,6 +264,11 @@ pub struct StarConfig {
     /// ([`crate::remesh::MeshControls::high_t`]; `None`, the default:
     /// `mesh_delta_coeff` at every temperature).
     pub mesh_high_t: Option<crate::remesh::HighTCoeff>,
+    /// MESA's `convective_bdy` mesh function in the remesher
+    /// ([`crate::remesh::MeshControls::conv_bdy`], with each boundary's own
+    /// top or bottom flag, a departure, `#241`); `None`, the default: off,
+    /// as at MESA's `convective_bdy_weight = 0` (`#2225`).
+    pub mesh_conv_bdy: Option<crate::remesh::ConvBdyFunction>,
     /// MESA's mesh functions of composition in the remesher
     /// ([`crate::remesh::MeshControls::xa`]; default MESA's, `he4` with
     /// weight 30 and parameter `1e-2`) (`#2225`).
@@ -706,6 +711,7 @@ impl StarConfig {
             mesh_burn: None,
             mesh_cell_limits: (None, None),
             mesh_high_t: None,
+            mesh_conv_bdy: None,
             mesh_xa: crate::remesh::MeshControls::default().xa,
             remove_singletons: false,
             overshoot: crate::overshoot::Overshoot::default(),
@@ -1173,6 +1179,12 @@ impl StarConfig {
             mesh.controls.max_center_cell_dq,
         ) = self.mesh_cell_limits;
         mesh.controls.high_t = self.mesh_high_t;
+        mesh.controls.conv_bdy = self.mesh_conv_bdy;
+        // The mixing's convective boundaries feed the remesher's
+        // `convective_bdy` mesh function.
+        let conv_bdys = (self.remesh && self.mesh_conv_bdy.is_some())
+            .then(|| Arc::new(std::sync::Mutex::new(None)));
+        mesh.conv_bdys.clone_from(&conv_bdys);
         mesh.controls.xa.clone_from(&self.mesh_xa);
         // The mixed faces feed MESA's merge rules and the boundary cap in
         // the remesher, and `check_dX` in the MESA limits.
@@ -1357,6 +1369,7 @@ impl StarConfig {
                 t.sig_limit = self.sig_limit;
                 t.tdc_start = tdc_shared;
                 t.mixed_faces = faces;
+                t.conv_bdys = conv_bdys;
                 t.face_sig = face_sig;
                 (t.face_d, t.face_floor_only) = floor_faces.unzip();
                 t.face_log.clone_from(&self.face_log);
@@ -1489,6 +1502,7 @@ impl StarConfig {
             mesh_burn,
             mesh_cell_limits,
             mesh_high_t,
+            mesh_conv_bdy,
             mesh_xa,
             remove_singletons,
             overshoot,
@@ -1615,6 +1629,7 @@ impl StarConfig {
             ("mesh_burn", d(mesh_burn)),
             ("mesh_cell_limits", d(mesh_cell_limits)),
             ("mesh_high_t", d(mesh_high_t)),
+            ("mesh_conv_bdy", d(mesh_conv_bdy)),
             ("remove_singletons", d(remove_singletons)),
             ("overshoot", d(overshoot)),
             ("glitches", d(glitches)),

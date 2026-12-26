@@ -252,6 +252,125 @@ pub struct MeshControls {
     /// ([`HighTCoeff`], [`MeshControls::gval_delta_coeff`]); `None`
     /// (default): `delta_coeff` at every temperature.
     pub high_t: Option<HighTCoeff>,
+    /// MESA's `convective_bdy` mesh function ([`ConvBdyFunction`],
+    /// [`conv_bdy_values`]); `None` (default): off, as at MESA's
+    /// `convective_bdy_weight = 0` (`mesh_functions.f90:71`). Needs
+    /// [`StarMesh::conv_bdys`].
+    pub conv_bdy: Option<ConvBdyFunction>,
+}
+
+/// MESA's `convective_bdy` mesh function (`do_conv_bdy`,
+/// `star/private/mesh_functions.f90:277-305`): a step of `weight` in the
+/// mesh function at each convective boundary, so that the plan resolves
+/// the boundary (`#2225`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ConvBdyFunction {
+    /// `convective_bdy_weight` (> 0).
+    pub weight: f64,
+    /// `convective_bdy_dq_limit`: a boundary in a cell of smaller `dq`
+    /// adds nothing (MESA default `3d-5`, `controls.defaults:6447`).
+    pub dq_limit: f64,
+    /// `convective_bdy_min_dt_yrs`: the function is zero after a step
+    /// shorter than this (yr; MESA default `1d-3`, `:6448`).
+    pub min_dt_yrs: f64,
+}
+
+/// Which neighbour of a boundary's cell takes the boundary's weight in
+/// [`conv_bdy_values`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum NeighbourFlag<'a> {
+    /// The cell below a top boundary, above a bottom one: the boundary's
+    /// own `top_conv_bdy(j)`. The engine's rule, a departure from MESA
+    /// `26.4.1` (`#241`).
+    Own,
+    /// MESA `26.4.1`'s reading, `top_conv_bdy(i)` with `i` the mesh
+    /// function's own 1-based place in its list of functions
+    /// (`mesh_functions.f90:294, 296`, `#241`): `top_conv_bdy` is MESA's
+    /// whole array (slots past the boundaries hold `false`,
+    /// `mix_info.f90:574`; its length is the array's size). For the
+    /// exact comparison with the frozen engine only.
+    MesaSlot {
+        /// `s% top_conv_bdy(:)`.
+        top_conv_bdy: &'a [bool],
+        /// `i`, 1-based.
+        slot: usize,
+    },
+}
+
+/// The convective boundaries of a step's mixing (`#2225`): the step's
+/// length (s), the cell count of the mesh they belong to, and MESA's
+/// `conv_bdy_loc` (0-based faces) and `top_conv_bdy` of each boundary,
+/// innermost first (located after predictive mixing and before
+/// overshooting, `mix_info.f90:163-170`). MESA's remesh at the start of
+/// the next step reads them with that step's `s% dt` (`evolve.f90:1883-
+/// 1886`, `s% dt` set to the new step's only at `:1915`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct StepBoundaries {
+    /// The step's length (s).
+    pub dt: f64,
+    /// Cells of the mesh.
+    pub nz: usize,
+    /// `conv_bdy_loc`, 0-based.
+    pub loc: Vec<usize>,
+    /// `top_conv_bdy`.
+    pub top: Vec<bool>,
+}
+
+/// The slot a step's mixing writes its [`StepBoundaries`] to and the
+/// remesher reads them from.
+pub type SharedBoundaries = Arc<Mutex<Option<StepBoundaries>>>;
+
+/// MESA's `convective_bdy` mesh function per cell, surface first
+/// (`do_conv_bdy`, `star/private/mesh_functions.f90:277-305`): zero after
+/// a step `dt` (s) shorter than `min_dt_yrs`; otherwise, for each boundary
+/// `j` at face `loc[j]` (0-based, MESA's `conv_bdy_loc(j) - 1`) whose cell
+/// has `dq >= dq_limit`, the cell and one neighbour (chosen by `flag`)
+/// take `weight`, and the column is summed from the surface inwards.
+/// `dq` is each cell's mass over the star's mass above the centre (MESA's
+/// `dq`).
+///
+/// # Errors
+/// With [`NeighbourFlag::MesaSlot`], when `slot` is past the array, where
+/// MESA reads past its end (`#241`). Never with [`NeighbourFlag::Own`].
+pub fn conv_bdy_values(
+    f: &ConvBdyFunction,
+    dt: f64,
+    dq: &[f64],
+    loc: &[usize],
+    top: &[bool],
+    flag: NeighbourFlag<'_>,
+) -> Result<Vec<f64>, String> {
+    let nz = dq.len();
+    let mut vals = vec![0.0; nz];
+    if dt < f.min_dt_yrs * crate::consts::YEAR {
+        return Ok(vals);
+    }
+    for (j, &k) in loc.iter().enumerate() {
+        if dq[k] < f.dq_limit {
+            continue;
+        }
+        vals[k] = f.weight;
+        let top_k = match flag {
+            NeighbourFlag::Own => top[j],
+            NeighbourFlag::MesaSlot { top_conv_bdy, slot } => {
+                *top_conv_bdy.get(slot.wrapping_sub(1)).ok_or_else(|| {
+                    format!(
+                        "do_conv_bdy reads top_conv_bdy({slot}) past the array's size {} (mesh_functions.f90:294, #241)",
+                        top_conv_bdy.len()
+                    )
+                })?
+            }
+        };
+        if k + 1 < nz && top_k {
+            vals[k + 1] = f.weight;
+        } else if k > 0 && !top_k {
+            vals[k - 1] = f.weight;
+        }
+    }
+    for k in 1..nz {
+        vals[k] += vals[k - 1];
+    }
+    Ok(vals)
 }
 
 /// MESA's mesh coefficient at high central temperature
@@ -526,6 +645,7 @@ impl Default for MeshControls {
             max_surface_cell_dq: None,
             max_center_cell_dq: None,
             high_t: None,
+            conv_bdy: None,
         }
     }
 }
@@ -592,6 +712,9 @@ pub struct StarMesh {
     pub safeguards: crate::safeguards::Safeguards,
     /// Which faces mixed in the last step, shared by the mixing (lab).
     pub mixed_faces: Option<Arc<Mutex<Vec<bool>>>>,
+    /// The convective boundaries of the last step's mixing, shared by the
+    /// mixing, for [`MeshControls::conv_bdy`] (`#2225`).
+    pub conv_bdys: Option<SharedBoundaries>,
     /// MESA's merge rules and composition floor (lab probe): no merge where
     /// the added cell holds a mixing boundary, where the dominant species
     /// changes or where `max |dX| > 0.1` (`mesh_plan.f90:790-797`), and
@@ -821,6 +944,7 @@ impl StarMesh {
             generation: Arc::new(AtomicU64::new(0)),
             safeguards: crate::safeguards::Safeguards::default(),
             mixed_faces: None,
+            conv_bdys: None,
             mesa_merge_rules: false,
             once: false,
             skip_first_plan: false,
@@ -910,6 +1034,22 @@ impl StarMesh {
         d
     }
 
+    /// The `convective_bdy` mesh function of `state` ([`conv_bdy_values`]
+    /// with the boundaries' own flags), from the boundaries of the last
+    /// step's mixing; `None` when the function is off or no boundaries of
+    /// this mesh were recorded.
+    fn conv_bdy_function(&self, state: &State) -> Option<Vec<f64>> {
+        let f = self.controls.conv_bdy?;
+        let nz = state.n_zones();
+        let b = self.conv_bdys.as_ref()?.lock().ok()?.clone()?;
+        if b.nz != nz {
+            return None;
+        }
+        let xm = face_masses(&state.dm)[0];
+        let dq: Vec<f64> = state.dm.iter().map(|m| m / xm).collect();
+        conv_bdy_values(&f, b.dt, &dq, &b.loc, &b.top, NeighbourFlag::Own).ok()
+    }
+
     /// Target cell masses (g) of `state` from its pressure `ln_p` and
     /// burning rate `eps` (erg g^-1 s^-1). Each mesh function is limited
     /// separately, as MESA picks each cell as the smallest over the
@@ -931,6 +1071,9 @@ impl StarMesh {
         ];
         // The composition functions follow; MESA floors their targets
         // (`is_xa_function`, `mesh_plan.f90:643-649`).
+        if let Some(v) = self.conv_bdy_function(state) {
+            funcs.push(v);
+        }
         let first_xa = funcs.len();
         funcs.extend(xa_function_values::<Exact>(
             &c.xa,

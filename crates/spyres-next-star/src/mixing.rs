@@ -214,6 +214,12 @@ pub struct ConvectiveMixing {
     /// Which faces mixed in the last step (`a > 0`), for the remesher's
     /// merge block and composition floor (lab, `#2222`).
     pub mixed_faces: Option<Arc<Mutex<Vec<bool>>>>,
+    /// The convective boundaries of the step's mixing, located after
+    /// predictive mixing and before overshooting as MESA does
+    /// (`mix_info.f90:163-170`), with the step's length, for the
+    /// remesher's `convective_bdy` mesh function (`#2225`,
+    /// [`crate::remesh::MeshControls::conv_bdy`]).
+    pub conv_bdys: Option<crate::remesh::SharedBoundaries>,
     /// The face coefficients `a` (g s^-1, `nz + 1`, surface first) that
     /// the step mixed with, after singleton removal and the
     /// `sig_term_limit` cap: MESA's `sig` (`get_convection_sigmas`,
@@ -384,6 +390,22 @@ pub struct Formed {
 }
 
 impl ConvectiveMixing {
+    /// Writes the convective boundaries of the face classes `class` and
+    /// the step's length `dt` (s) to [`Self::conv_bdys`], when shared.
+    pub(crate) fn record_boundaries(&self, class: &[MixClass], dt: f64) {
+        if let Some(slot) = &self.conv_bdys {
+            let (loc, top) = crate::mixinfo::convective_boundary_faces(class);
+            if let Ok(mut g) = slot.lock() {
+                *g = Some(crate::remesh::StepBoundaries {
+                    dt,
+                    nz: class.len(),
+                    loc,
+                    top,
+                });
+            }
+        }
+    }
+
     /// MESA's second limit ([`SigLimit::apply`]) on the coefficients `a`
     /// of `state` over the regions `bdys`, after the first limit ran.
     fn limit_sig_high_tc<P: MathPolicy>(
@@ -549,6 +571,7 @@ impl ConvectiveMixing {
             }
         } else {
             let class: Vec<MixClass> = prof.iter().map(|p| p.2).collect();
+            self.record_boundaries(&class, dt);
             bdys = locate_mixing_boundaries(&class);
             for k in 1..nz {
                 let r = P::exp(state.ln_r[k]);
@@ -692,6 +715,7 @@ impl ConvectiveMixing {
             conv,
             remove_singletons: false,
             mixed_faces: None,
+            conv_bdys: None,
             face_sig: None,
             face_d: None,
             face_floor_only: None,
@@ -729,6 +753,7 @@ impl ConvectiveMixing {
             conv,
             remove_singletons: false,
             mixed_faces: None,
+            conv_bdys: None,
             face_sig: None,
             face_d: None,
             face_floor_only: None,

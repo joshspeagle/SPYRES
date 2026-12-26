@@ -422,6 +422,40 @@ impl MixTable {
     }
 }
 
+/// The places and kinds of MESA's convective boundaries from the face
+/// classes `class` alone (surface first, `nz` faces): the `conv_bdy_loc`
+/// (0-based) and `top_conv_bdy` of [`MixTable::locate_convection_boundaries`]
+/// (`star/private/mix_info.f90:532-788`, without pruning), innermost
+/// first, for the remesher's `convective_bdy` mesh function (`#2225`).
+#[must_use]
+pub fn convective_boundary_faces(
+    class: &[MixClass],
+) -> (Vec<usize>, Vec<bool>) {
+    let nz = class.len();
+    let (mut loc, mut top) = (Vec::new(), Vec::new());
+    if nz < 2 {
+        return (loc, top);
+    }
+    let conv = |k: usize| class[k] == MixClass::Convective;
+    let mut in_region = conv(nz - 1);
+    for k in (1..nz - 1).rev() {
+        if in_region && !conv(k) {
+            loc.push(k);
+            top.push(true);
+            in_region = false;
+        } else if !in_region && conv(k) {
+            loc.push(k + 1);
+            top.push(false);
+            in_region = true;
+        }
+    }
+    if in_region {
+        loc.push(0);
+        top.push(true);
+    }
+    (loc, top)
+}
+
 /// MESA's `find0(xx1, yy1, xx2, yy2)` (`num/public/num_lib.f90:517-
 /// 534`): the zero of the line through `(xx1, yy1)` and `(xx2, yy2)`,
 /// held between `xx1` and `xx2` when `yy1` and `yy2` differ in sign.
