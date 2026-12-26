@@ -23,7 +23,7 @@ use spyres_next_star::hooks::{ControlUse, Declaration, StarHooks};
 pub use output_only::{Declared, DECLARED};
 pub use stops::{
     has_ignited, signed_log, wd_aic_test, CburnInward, CepheidBlueLoop,
-    ShockStop, WdAic, WdAicCentre,
+    InertPartStop, ShockStop, WdAic, WdAicCentre,
 };
 
 /// The values of the case's `x_*ctrl` entries that hooks read, by intake
@@ -54,11 +54,12 @@ pub fn hooks_for(
 }
 
 /// The cases with hooks that run, by test-suite directory name.
-pub const HOOKED: [&str; 4] = [
+pub const HOOKED: [&str; 5] = [
     "hse_riemann",
     "wd_aic",
     "5M_cepheid_blue_loop",
     "cburn_inward",
+    "make_o_ne_wd",
 ];
 
 struct Unset;

@@ -3,7 +3,8 @@
 //!
 //! Every `x_*ctrl` entry these cases set is read by nothing or only to
 //! form output; nothing the extras compute feeds a stop, a control or the
-//! state. Paths starting `src/` are relative to the case directory, those
+//! state. `testhub.yml`, which every case's test-suite hooks write, is
+//! listed by the case intake for every case and not here. Paths starting `src/` are relative to the case directory, those
 //! starting `star/` to MESA's tree at `26.4.1` (MESA's
 //! `include/gyre_in_mesa_extras_finish_step.inc` is the same file as
 //! `star/job/gyre_in_mesa_extras_finish_step.inc`).
@@ -21,10 +22,6 @@ impl StarHooks for Declared {
         self.0
     }
 }
-
-/// The test-suite file every case's extras include writes at the end.
-pub(crate) const TESTHUB: &str =
-    "testhub.yml (star/job/test_suite_extras.inc:16-57)";
 
 const fn out(
     name: &'static str,
@@ -57,7 +54,6 @@ const DYNAMO_15M: Declaration = Declaration {
     not_written: &[
         "end-of-run range checks of mass, rotation and mixing printed by \
          extras_after_evolve (src/run_star_extras.f90:87-115)",
-        TESTHUB,
     ],
 };
 
@@ -72,7 +68,6 @@ const HIGH_ROTATION_20M: Declaration = Declaration {
     ],
     not_written: &[
         "profile column zbar_div_abar (src/run_star_extras.f90:124-143)",
-        TESTHUB,
     ],
 };
 
@@ -87,7 +82,6 @@ const ADJUST_NET: Declaration = Declaration {
     not_written: &[
         "end-of-run species-count message and testhub value num_isos \
          (src/run_star_extras.f90:79-88)",
-        TESTHUB,
     ],
 };
 
@@ -106,11 +100,8 @@ const CONV_CORE_CPM: Declaration = Declaration {
             "src/run_star_extras.f90:94",
         ),
     ],
-    not_written: &[
-        "end-of-run range check of mass_conv_core \
-         (src/run_star_extras.f90:93-107)",
-        TESTHUB,
-    ],
+    not_written: &["end-of-run range check of mass_conv_core \
+         (src/run_star_extras.f90:93-107)"],
 };
 
 const DIFFUSION_SMOOTHNESS: Declaration = Declaration {
@@ -121,11 +112,8 @@ const DIFFUSION_SMOOTHNESS: Declaration = Declaration {
         "end-of-run smoothness check of brunt_N2_composition_term",
         "src/run_star_extras.f90:80",
     )],
-    not_written: &[
-        "end-of-run smoothness check of brunt_N2_composition_term \
-         (src/run_star_extras.f90:80-99)",
-        TESTHUB,
-    ],
+    not_written: &["end-of-run smoothness check of brunt_N2_composition_term \
+         (src/run_star_extras.f90:80-99)"],
 };
 
 /// The include all six GYRE cases call from `extras_finish_step`, cited
@@ -170,13 +158,12 @@ const GYRE_CONTROLS: [ControlDecl; 8] = [
     ),
 ];
 
-const GYRE_NOT_WRITTEN: [&str; 3] = [
+const GYRE_NOT_WRITTEN: [&str; 2] = [
     "GYRE mode table and the xtra/ixtra arrays it fills, read by nothing \
      (star/job/gyre_in_mesa_extras_finish_step.inc:45-76, 139-146)",
     "MESA ends the run when star_get_pulse_data fails \
      (star/job/gyre_in_mesa_extras_finish_step.inc:29, 51-55); the run \
      never calls GYRE, so that path cannot occur",
-    TESTHUB,
 ];
 
 /// SHA-256 of the six identical GYRE cases' `run_star_extras.f90`.
@@ -239,7 +226,6 @@ const HB_2M: Declaration = Declaration {
         "photo record of mass_conv_core_y050 (src/run_star_extras.f90:48-67)",
         "end-of-run range check and testhub value mass_conv_core_y050 \
          (src/run_star_extras.f90:123-147)",
-        TESTHUB,
     ],
 };
 

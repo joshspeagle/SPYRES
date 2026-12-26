@@ -29,6 +29,7 @@
 //! allowance list (`STAR_ALLOW_MISSING` in `star_run`: full control
 //! names, no patterns), and on an allowed name that nothing refuses. `&pgstar` is not read (plotting only).
 
+pub mod extras;
 pub mod read;
 mod table;
 
@@ -469,6 +470,7 @@ impl CaseConfig {
             }
         }
         limit_lines(&limits, &eff, &owned, &mut lines);
+        lines.extend(extras::gate_lines(header));
         // One run-time test per control that asks for a feature not yet
         // reached.
         for l in &lines {
@@ -544,6 +546,19 @@ impl CaseConfig {
         if let Some(d) = decl {
             case.apply_declaration(d)?;
         }
+        case.judge(allow)
+    }
+
+    /// Stops on every refusal of the read case whose name is not in
+    /// `allow`, and on a name in `allow` that nothing refuses; otherwise
+    /// records the allowance and returns the case.
+    ///
+    /// # Errors
+    ///
+    /// [`ConfigError::InvalidSetting`] listing every refusal not allowed,
+    /// or every allowance that matches no refusal.
+    pub fn judge(self, allow: &[String]) -> Result<Self, ConfigError> {
+        let mut case = self;
         // Control names as MESA writes them (any case) or as reported.
         let allow: Vec<String> =
             allow.iter().map(|a| a.to_ascii_lowercase()).collect();
@@ -615,18 +630,19 @@ impl CaseConfig {
             .header
             .parent()
             .map_or_else(PathBuf::new, Path::to_path_buf);
-        let path = dir.join("src").join("run_star_extras.f90");
-        let bytes =
-            std::fs::read(&path).map_err(|e| ConfigError::InvalidSetting {
+        let files = extras::read_extras(&dir).map_err(|e| {
+            ConfigError::InvalidSetting {
                 name: "run_star_extras",
-                value: format!("{}: {e}", path.display()),
-            })?;
-        let got = crate::sha256::hex_digest(&bytes);
+                value: e,
+            }
+        })?;
+        let path = files.main.clone();
+        let got = files.digest;
         if got != decl.extras_sha256 {
             return Err(ConfigError::InvalidSetting {
                 name: "run_star_extras",
                 value: format!(
-                    "{} has SHA-256 {got}; the case's hook declaration was \
+                    "{} has digest {got}; the case's hook declaration was \
                      written from {}",
                     path.display(),
                     decl.extras_sha256
@@ -645,6 +661,16 @@ impl CaseConfig {
                     c.name
                 ),
             });
+        }
+        for l in self
+            .report
+            .lines
+            .iter_mut()
+            .filter(|l| l.group == "extras" && l.name == extras::LINE)
+        {
+            l.class = Class::Honoured(
+                "the case's hook set was declared from this file".to_owned(),
+            );
         }
         let class_of = |c: &ControlDecl| match c.usage {
             ControlUse::Hook(h) => Class::Honoured(format!(

@@ -9,7 +9,6 @@ use spyres_next_num::{Exact, MathPolicy};
 use spyres_next_star::consts::M_SUN;
 use spyres_next_star::physics::face_masses;
 
-use crate::output_only::TESTHUB;
 use crate::CaseValues;
 
 /// `hse_riemann`'s `extras_finish_step` (`src/run_star_extras.f90:197-215`):
@@ -39,11 +38,8 @@ const HSE_RIEMANN: Declaration = Declaration {
             reads: "src/run_star_extras.f90:207, 209",
         },
     ],
-    not_written: &[
-        "end-of-run Mach-number and stop-time check \
-         (src/run_star_extras.f90:78-89)",
-        TESTHUB,
-    ],
+    not_written: &["end-of-run Mach-number and stop-time check \
+         (src/run_star_extras.f90:78-89)"],
 };
 
 impl StarHooks for ShockStop {
@@ -91,7 +87,6 @@ const WD_AIC: Declaration = Declaration {
         "profile column zbar_div_abar (src/run_star_extras.f90:202-230)",
         "termination codes t_xtra1-4 (src/run_star_extras.f90:149-170); the \
          run record carries the same text as its stop",
-        TESTHUB,
     ],
 };
 
@@ -247,7 +242,6 @@ const CEPHEID: Declaration = Declaration {
         "the crossing flags in the photo's extra_iwork, for a restart \
          (src/run_star_extras.f90:66-72, 214, 226-318)",
         "crossing messages (src/run_star_extras.f90:116, 121, 126)",
-        TESTHUB,
     ],
 };
 
@@ -331,7 +325,6 @@ const CBURN_INWARD: Declaration = Declaration {
          (src/run_star_extras.f90:257-287)",
         "end-of-run testhub values ign_mass, log(ign_den), ign_co_core_mass \
          (src/run_star_extras.f90:80-107)",
-        TESTHUB,
     ],
 };
 
@@ -451,6 +444,66 @@ impl StarHooks for CburnInward {
     }
 }
 
+/// `make_o_ne_wd`'s `extras_finish_step` (`src/run_star_extras.f90:160-180`):
+/// in part 2 (`x_integer_ctrl(1) == 2`, `:169`) the run stops once
+/// `L/Lsun`, `Teff` and `log10(power_he_burn)` pass `x_ctrl(1:3)`
+/// (`:170-179`). No inlist of the case sets any `x_*ctrl` entry, so
+/// `x_integer_ctrl(1)` holds MESA's default 0
+/// (`star/defaults/controls.defaults:11922`) and the stop never acts; a
+/// part 2 is refused at the first step, because the stop is not ported.
+#[derive(Debug, Clone, Copy)]
+pub struct InertPartStop {
+    /// `x_integer_ctrl(1)`, the part number.
+    pub part: i64,
+}
+
+const MAKE_O_NE_WD: Declaration = Declaration {
+    extras_sha256:
+        "c7111d0a4f485e41a2b50e088182f334884ed86e59d5c0b9cded1b6dc4025cee",
+    controls: &[
+        ControlDecl {
+            name: "x_integer_ctrl(1)",
+            usage: ControlUse::Hook("finish_step"),
+            reads: "src/run_star_extras.f90:169",
+        },
+        ControlDecl {
+            name: "x_ctrl(1)",
+            usage: ControlUse::Hook("finish_step"),
+            reads: "src/run_star_extras.f90:170, 173",
+        },
+        ControlDecl {
+            name: "x_ctrl(2)",
+            usage: ControlUse::Hook("finish_step"),
+            reads: "src/run_star_extras.f90:171, 174",
+        },
+        ControlDecl {
+            name: "x_ctrl(3)",
+            usage: ControlUse::Hook("finish_step"),
+            reads: "src/run_star_extras.f90:172, 176",
+        },
+    ],
+    not_written: &[],
+};
+
+impl StarHooks for InertPartStop {
+    fn declaration(&self) -> &Declaration {
+        &MAKE_O_NE_WD
+    }
+
+    fn finish_step(
+        &mut self,
+        _view: &FinishView<'_>,
+        _stopping: bool,
+    ) -> Result<StepAction, String> {
+        if self.part == 2 {
+            return Err("x_integer_ctrl(1) = 2: the part-2 stop of \
+                 src/run_star_extras.f90:170-179 is not ported"
+                .to_owned());
+        }
+        Ok(StepAction::Continue)
+    }
+}
+
 /// Parses an integer namelist value as the intake shows it; unset is
 /// MESA's default 0.
 fn int(values: &dyn CaseValues, name: &str) -> Result<i64, String> {
@@ -501,6 +554,9 @@ pub(crate) fn for_case(
             values,
             "x_integer_ctrl(1)",
         )?))),
+        "make_o_ne_wd" => Some(Box::new(InertPartStop {
+            part: int(values, "x_integer_ctrl(1)")?,
+        })),
         "wd_aic" => Some(Box::new(WdAic {
             part: int(values, "x_integer_ctrl(1)")?,
         })),

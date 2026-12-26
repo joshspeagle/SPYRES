@@ -7,7 +7,7 @@
 
 use std::path::PathBuf;
 
-use spyres_next_lab::intake::{CaseConfig, Class};
+use spyres_next_lab::intake::{extras, CaseConfig, Class};
 use spyres_next_star::hooks::{ControlDecl, ControlUse, Declaration};
 
 fn header() -> PathBuf {
@@ -45,6 +45,22 @@ fn class_of<'a>(c: &'a CaseConfig, name: &str) -> &'a Class {
         .class
 }
 
+fn class_of_extras(c: &CaseConfig) -> &Class {
+    &c.report
+        .lines
+        .iter()
+        .find(|l| l.group == "extras" && l.name == extras::LINE)
+        .expect("extras line")
+        .class
+}
+
+fn case_header(case: &str, file: &str) -> PathBuf {
+    spyres_utils::resolve_mesa_test_inputs_dir()
+        .join("star/test_suite")
+        .join(case)
+        .join(file)
+}
+
 #[test]
 fn without_a_declaration_the_set_x_ctrl_entries_are_refused() {
     let c = CaseConfig::read(
@@ -80,10 +96,12 @@ fn declared_output_only_entries_are_output_missing_and_listed() {
         .report
         .lines
         .iter()
-        .filter(|l| l.group == "extras")
+        .filter(|l| l.group == "extras" && l.name == "run_star_extras")
         .map(|l| &l.class)
         .collect();
     assert_eq!(listed.len(), 1);
+    // The extras file itself is now covered by the declaration.
+    assert!(matches!(class_of_extras(&c), Class::Honoured(_)));
     assert!(
         matches!(listed[0], Class::OutputMissing(w) if w.contains("98-107"))
     );
@@ -189,4 +207,104 @@ fn a_declaration_naming_an_engine_control_is_refused() {
         assert!(e.contains(name) && e.contains("not an x_ctrl"), "{e}");
         assert_eq!(c.report.lines, before, "{name}: the report changed");
     }
+}
+
+/// The extras gate: MESA's template extras are accepted with
+/// `testhub.yml` listed as not written; any other extras file without a
+/// declaration is refused under `run_star_extras`; a case directory
+/// without a readable `src/run_star_extras.f90` is refused too.
+#[test]
+fn the_extras_gate_accepts_mesa_s_templates_and_refuses_the_rest() {
+    let inputs = spyres_utils::resolve_mesa_test_inputs_dir();
+    let tmpl = CaseConfig::read(
+        &case_header("1.3M_ms_high_Z", "inlist_1.3M_ms_high_Z_header"),
+        &inputs,
+    )
+    .unwrap();
+    assert!(matches!(class_of_extras(&tmpl), Class::Honoured(_)));
+    assert!(!tmpl.report.refused_keys().contains(extras::KEY));
+    assert!(tmpl.report.lines.iter().any(|l| l.name == "testhub.yml"
+        && matches!(&l.class, Class::OutputMissing(w) if w.contains("test_suite_extras.inc"))));
+    // conv_core_cpm's extras are not a template.
+    let c = CaseConfig::read(&header(), &inputs).unwrap();
+    let Class::Refused { key, why } = class_of_extras(&c) else {
+        panic!("{:?}", class_of_extras(&c))
+    };
+    assert_eq!(key, extras::KEY);
+    assert!(why.contains("not one of MESA's template"), "{why}");
+    // With its declaration the case is not refused for its extras.
+    let decl = Declaration {
+        extras_sha256: SHA,
+        controls: BOTH,
+        not_written: &[],
+    };
+    let mut ok = c.clone();
+    ok.apply_declaration(&decl).unwrap();
+    assert!(!ok.report.refused_keys().contains(extras::KEY));
+    // Without it the refusal is judged like any other.
+    let other: Vec<String> = c
+        .report
+        .refused_keys()
+        .into_iter()
+        .filter(|k| k != extras::KEY)
+        .collect();
+    let e = c.judge(&other).unwrap_err().to_string();
+    assert!(e.contains("[run_star_extras]"), "{e}");
+    let other_ok: Vec<String> = ok.report.refused_keys().into_iter().collect();
+    assert!(ok.judge(&other_ok).is_ok());
+}
+
+#[test]
+fn a_case_directory_without_extras_is_refused_not_taken_for_a_template() {
+    let dir = std::env::temp_dir()
+        .join(format!("spyres_extras_gate_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let head = dir.join("head");
+    std::fs::write(&head, "&star_job\n/\n&eos\n/\n&kap\n/\n&controls\n/\n")
+        .unwrap();
+    let c =
+        CaseConfig::read(&head, &spyres_utils::resolve_mesa_test_inputs_dir());
+    let _ = std::fs::remove_file(&head);
+    let _ = std::fs::remove_dir(&dir);
+    let c = c.unwrap();
+    let Class::Refused { key, why } = class_of_extras(&c) else {
+        panic!("{:?}", class_of_extras(&c))
+    };
+    assert_eq!(key, extras::KEY);
+    assert!(why.contains("not assumed to be a template"), "{why}");
+}
+
+/// The digest of an extras file with case-local includes covers them:
+/// `ns_h` includes its own `other_cgrav.inc`, so its digest is not the
+/// hash of `run_star_extras.f90` alone.
+#[test]
+fn case_local_includes_are_part_of_the_digest() {
+    let dir = case_header("ns_h", "x").parent().unwrap().to_path_buf();
+    let f = extras::read_extras(&dir).unwrap();
+    assert_eq!(f.local.len(), 1);
+    assert!(f.local[0].ends_with("other_cgrav.inc"));
+    let alone =
+        spyres_next_lab::sha256::hex_digest(&std::fs::read(&f.main).unwrap());
+    assert_ne!(f.digest, alone);
+    let plain = extras::read_extras(header().parent().unwrap()).unwrap();
+    assert_eq!(plain.local.len(), 0);
+    assert_eq!(plain.digest, SHA);
+}
+
+/// Every template hash is the hash of some extras file of the bundle's
+/// star test suite, and those files include no case-local file.
+#[test]
+fn every_template_hash_names_a_bundled_extras_file() {
+    let suite =
+        spyres_utils::resolve_mesa_test_inputs_dir().join("star/test_suite");
+    let mut found = std::collections::BTreeSet::new();
+    for e in std::fs::read_dir(&suite).unwrap().flatten() {
+        if let Ok(f) = extras::read_extras(&e.path()) {
+            if extras::TEMPLATE_SHA256.contains(&f.digest.as_str()) {
+                assert_eq!(f.local.len(), 0);
+                found.insert(f.digest);
+            }
+        }
+    }
+    assert_eq!(found.len(), extras::TEMPLATE_SHA256.len());
 }

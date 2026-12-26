@@ -16,9 +16,10 @@ use std::path::Path;
 
 use spyres_next_net::a21::A21Balance;
 use spyres_next_num::{Exact, MathPolicy};
+use spyres_next_star::hooks::StarHooks;
 use spyres_next_star::recipe::CorrectorPass;
 use spyres_next_star::response::ResponseCorrector;
-use spyres_next_star::run::{evolve, load_start_for, render_history};
+use spyres_next_star::run::{evolve_hooked, load_start_for, render_history};
 use spyres_next_star::species::Species;
 use spyres_next_star::StarConfig;
 
@@ -83,12 +84,34 @@ fn frozen_dts(
 }
 
 /// The `star_run` command: reads its arguments and `STAR_*` variables
-/// from the process and runs (module docs).
+/// from the process and runs (module docs), with no case hooks.
 ///
 /// # Errors
 /// Any refusal of the arguments, variables or case, and any failure of
 /// the run or its outputs.
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
+    run_with(None)
+}
+
+/// What builds a case's hook set: given the case's test-suite directory
+/// name and its intake report (for the values of its `x_*ctrl` entries),
+/// the hooks of that case, or `None` when it has none.
+pub type HooksFor = dyn Fn(
+    &str,
+    &crate::intake::Report,
+) -> Result<Option<Box<dyn StarHooks>>, String>;
+
+/// As [`run`], in a case run (`STAR_INLISTS`) with the case's hooks from
+/// `hooks_for`: their declaration is applied in the intake before refusals
+/// are judged ([`crate::intake::CaseConfig::apply_declaration`]), and they
+/// run in the evolution ([`spyres_next_star::run::evolve_hooked`]).
+///
+/// # Errors
+/// As [`run`], and when `hooks_for` fails.
+pub fn run_with(
+    hooks_for: Option<&HooksFor>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut hooks: Option<Box<dyn StarHooks>> = None;
     let t_main = std::time::Instant::now();
     // Every `STAR_*` variable is checked before anything else: an unknown
     // name, or later a value that cannot be read, stops the run.
@@ -142,12 +165,24 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             // runs the time-dependent convection kernel; otherwise it is
             // refused, as before the kernel.
             let tdc = env.flag("STAR_TDC", false)?;
-            Some(crate::intake::CaseConfig::from_inlists_with(
+            let mut read = crate::intake::CaseConfig::read_with(
                 Path::new(header),
                 &spyres_utils::resolve_mesa_test_inputs_dir(),
-                &controls,
                 tdc,
-            )?)
+            )?;
+            if let Some(f) = hooks_for {
+                let name = Path::new(header)
+                    .parent()
+                    .and_then(Path::file_name)
+                    .map_or_else(String::new, |n| {
+                        n.to_string_lossy().into_owned()
+                    });
+                hooks = f(&name, &read.report)?;
+                if let Some(h) = &hooks {
+                    read.apply_declaration(h.declaration())?;
+                }
+            }
+            Some(read.judge(&controls)?)
         }
     };
     // In a case run, a `STAR_*` variable that overrides the case's physics
@@ -947,7 +982,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     let mut nuc_sums = (0.0_f64, 0.0_f64);
     let mut post_sum = 0.0_f64;
-    let res = evolve::<Exact>(
+    let res = evolve_hooked::<Exact>(
         &cfg,
         start,
         xc_stop,
@@ -1037,6 +1072,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             row.center_h1, w.iterations, w.tries, rec.wall_s
         );
         },
+        hooks.as_deref_mut().map(|h| h as &mut dyn StarHooks),
     )?;
     write_profile(&res.final_state)?;
     std::fs::write(
