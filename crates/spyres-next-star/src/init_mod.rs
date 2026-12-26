@@ -18,7 +18,7 @@
 use spyres_next_engine::state::{InnerBoundary, SpeciesMajor, State};
 use spyres_next_num::{Exact, MathPolicy};
 
-use crate::consts::{M_SUN, YEAR};
+use crate::consts::{LN10, M_SUN, YEAR};
 use crate::conv_speed;
 use crate::error::ToyError as StarError;
 use crate::species::Species;
@@ -188,10 +188,16 @@ pub struct StartOverrides {
     pub set_initial_cumulative_energy_error: Option<f64>,
     /// Override `num_retries`.
     pub set_initial_number_retries: Option<i32>,
-    /// Allow `change_net`/`change_initial_net`: remap abundances by elemental
-    /// bucket (matching MESA `remap_xa_for_network` + `do_clean1`) and refuse
-    /// unhandled non-zero solar-abundance injection into non-empty buckets.
+    /// Allow `change_net`/`change_initial_net`: remap abundances using MESA's
+    /// `set_x_new` / `set_new_abundances` + `do_clean1` (handles both added
+    /// and dropped species with solar injection and `lgT` ramp).
     pub net_change: bool,
+    /// `adjust_abundances_for_new_isos` (`None` uses MESA default `true`).
+    pub adjust_abundances_for_new_isos: Option<bool>,
+    /// `lgT_lo_for_set_new_abundances` (`None` uses MESA default `5.2`).
+    pub lgt_lo_for_set_new_abundances: Option<f64>,
+    /// `lgT_hi_for_set_new_abundances` (`None` uses MESA default `5.5`).
+    pub lgt_hi_for_set_new_abundances: Option<f64>,
 }
 
 /// Output of [`load_mod_str`] / [`load_mod_file`].
@@ -493,11 +499,40 @@ struct NetRemap {
     same_species_set: bool,
 }
 
+const DEFAULT_LGT_LO_SET_NEW_ABUND: f64 = 5.2;
+const DEFAULT_LGT_HI_SET_NEW_ABUND: f64 = 5.5;
+
+#[derive(Debug, Clone, Copy)]
+struct SetNewAbundParams {
+    initial_z: f64,
+    adjust: bool,
+    lgt_lo: f64,
+    lgt_hi: f64,
+}
+
+impl SetNewAbundParams {
+    fn from_overrides(initial_z: f64, ov: &StartOverrides) -> Self {
+        Self {
+            initial_z,
+            adjust: ov.adjust_abundances_for_new_isos.unwrap_or(true),
+            lgt_lo: ov
+                .lgt_lo_for_set_new_abundances
+                .unwrap_or(DEFAULT_LGT_LO_SET_NEW_ABUND),
+            lgt_hi: ov
+                .lgt_hi_for_set_new_abundances
+                .unwrap_or(DEFAULT_LGT_HI_SET_NEW_ABUND),
+        }
+    }
+}
+
 pub(crate) fn remap_species_major_for_net(
     old_x: &SpeciesMajor,
     file_iso: &[String],
     source_net_name: &str,
     target: &Species,
+    ln_t: &[f64],
+    initial_z: f64,
+    ov: &StartOverrides,
 ) -> Result<SpeciesMajor, StarError> {
     let mut iso_map = Vec::new();
     for (offset, name) in file_iso.iter().enumerate() {
@@ -531,9 +566,10 @@ pub(crate) fn remap_species_major_for_net(
         }
         return Ok(out);
     }
+    let params = SetNewAbundParams::from_overrides(initial_z, ov);
     let mut old_row = vec![0.0_f64; file_iso.len()];
     let mut new_row = vec![0.0_f64; ns];
-    for k in 0..nz {
+    for (k, &ln_t_k) in ln_t.iter().enumerate().take(nz) {
         for (offset, slot) in old_row.iter_mut().enumerate() {
             *slot = old_x.get(offset, k);
         }
@@ -543,6 +579,8 @@ pub(crate) fn remap_species_major_for_net(
             &cols,
             target,
             &remap,
+            ln_t_k,
+            params,
             &mut new_row,
         )?;
         for (s, &val) in new_row.iter().enumerate() {
@@ -603,17 +641,26 @@ fn build_net_remap(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 fn remap_net_change_row(
     zone: usize,
     old_row: &[f64],
     cols: &ZoneCols,
     target: &Species,
     remap: &NetRemap,
+    ln_t_k: f64,
+    params: SetNewAbundParams,
     new_row: &mut [f64],
 ) -> Result<(), StarError> {
     const MAX_SUM_ABS: f64 = 10.0;
     const XSUM_TOL: f64 = 1.0e-2;
     const TINY_X: f64 = 1.0e-99;
+
+    // `set_x_new` / `set_new_abundances` (`star/private/adjust_xyz.f90:203-629`)
+    // matching frozen `spyres_star::micro::micro::remap_xa_for_network`.
+    let zsol = spyres_chem::ag89_zsol();
+    let zfrac = params.initial_z / zsol;
+    let lg_t = ln_t_k / LN10;
 
     new_row.fill(0.0);
     let mut old_totals = [0.0_f64; 16];
@@ -623,18 +670,26 @@ fn remap_net_change_row(
     for &(offset, ti) in &cols.iso_map {
         new_row[ti] = old_row[offset];
     }
-    for (j, &b) in remap.new_buckets.iter().enumerate() {
-        let name = &target.names()[j];
-        if !remap.is_from_old[j]
-            && old_totals[b] > 0.0
-            && name != "prot"
-            && name != "neut"
-        {
-            return Err(StarError::Model(format!(
-                "init_mod: net_change cannot inject solar abundance for new \
-                 species '{name}' into non-empty bucket (Z={}) at zone {zone}",
-                target.z()[j]
-            )));
+    for j in 0..target.n() {
+        if remap.is_from_old[j] {
+            continue;
+        }
+        if !params.adjust {
+            new_row[j] = 0.0;
+        } else if target.z()[j] > 5.5 {
+            let xsol = spyres_chem::chem_xsol(&target.names()[j]);
+            new_row[j] = zfrac * xsol;
+        } else if lg_t >= params.lgt_hi {
+            new_row[j] = 0.0;
+        } else {
+            let xsol = spyres_chem::chem_xsol(&target.names()[j]);
+            if lg_t > params.lgt_lo {
+                let phase =
+                    (lg_t - params.lgt_lo) / (params.lgt_hi - params.lgt_lo);
+                new_row[j] = (xsol * 0.5) * (1.0 + spyres_math::cospi(phase));
+            } else {
+                new_row[j] = xsol;
+            }
         }
     }
 
@@ -669,8 +724,15 @@ fn remap_net_change_row(
             "init_mod: clean1 invalid abundance sum at zone {zone}: {abs_sum}"
         )));
     }
+    // `do_clean1` (`net/private/net_eval.f90:822-850`): explicit threshold
+    // comparisons leave `NaN` untouched.
+    #[allow(clippy::manual_clamp)]
     for val in &mut *new_row {
-        *val = val.clamp(TINY_X, 1.0);
+        if *val < TINY_X {
+            *val = TINY_X;
+        } else if *val > 1.0 {
+            *val = 1.0;
+        }
     }
     let xsum: f64 = new_row.iter().sum();
     if !xsum.is_finite() || (xsum - 1.0).abs() > XSUM_TOL {
@@ -840,7 +902,7 @@ fn read_zone_table<'a>(
     hdr: &ModHeader,
     cols: &ZoneCols,
     target: &Species,
-    net_change: bool,
+    overrides: &StartOverrides,
 ) -> Result<(State, Option<Vec<f64>>), StarError> {
     let nz = hdr.n_shells;
     let ns = target.n();
@@ -852,11 +914,12 @@ fn read_zone_table<'a>(
     let mut vel = cols.v.map(|_| vec![0.0_f64; nz]);
     let mut mlt_vc = cols.vc.map(|_| vec![0.0_f64; nz]);
     let mut x = SpeciesMajor::zeros(ns, nz);
-    let remap = if net_change {
+    let remap = if overrides.net_change {
         Some(build_net_remap(cols, &hdr.net_name, target)?)
     } else {
         None
     };
+    let params = SetNewAbundParams::from_overrides(hdr.initial_z, overrides);
     let mut old_row = vec![0.0_f64; cols.file_iso.len()];
     let mut new_row = vec![0.0_f64; ns];
 
@@ -910,6 +973,8 @@ fn read_zone_table<'a>(
                 cols,
                 target,
                 rm,
+                ln_t[k],
+                params,
                 &mut new_row,
             )?;
             for (s, &val) in new_row.iter().enumerate() {
@@ -1091,13 +1156,8 @@ pub fn load_mod_str(
         target,
         overrides.net_change,
     )?;
-    let (state, mlt_vc) = read_zone_table(
-        &mut lines,
-        &header,
-        &cols,
-        target,
-        overrides.net_change,
-    )?;
+    let (state, mlt_vc) =
+        read_zone_table(&mut lines, &header, &cols, target, overrides)?;
     let prev = if flags.has_prev_model() {
         read_prev_model_props(&mut lines)?
     } else {
@@ -1117,6 +1177,25 @@ pub fn load_mod_str(
     };
     apply_overrides(&mut loaded, overrides);
     Ok(loaded)
+}
+
+/// Reads `net_name` from a MESA ASCII `.mod` header without parsing the zone
+/// table.
+///
+/// # Errors
+/// Returns [`StarError::Io`] if the file cannot be read, or [`StarError::Model`]
+/// if the header has no non-empty `net_name`.
+pub fn read_mod_net_name(path: &std::path::Path) -> Result<String, StarError> {
+    let text = std::fs::read_to_string(path).map_err(StarError::Io)?;
+    let mut lines = text.lines();
+    let (header, _, _) = parse_header(&mut lines)?;
+    if header.net_name.trim().is_empty() {
+        return Err(StarError::Model(format!(
+            "init_mod: '{}' header has no net_name",
+            path.display()
+        )));
+    }
+    Ok(header.net_name)
 }
 
 /// Reads and parses a MESA `26.4.1` ASCII `.mod` file from disk.

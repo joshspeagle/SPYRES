@@ -387,6 +387,10 @@ pub fn run_with(
     // capture directory.
     let loaded_mod = match &start_source {
         Some(crate::intake::start::StartSource::SavedMod { spec, .. }) => {
+            if !spec.overrides.net_change {
+                cfg.net_name =
+                    spyres_next_star::init_mod::read_mod_net_name(&spec.path)?;
+            }
             let sp = Species::of_net_name(&cfg.net_name)
                 .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
             Some(spyres_next_star::init_mod::load_mod_file(

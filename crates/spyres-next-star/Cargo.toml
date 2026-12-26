@@ -15,6 +15,8 @@ spyres-next-micro = { path = "../spyres-next-micro" }
 spyres-next-eos = { path = "../spyres-next-eos" }
 spyres-next-net = { path = "../spyres-next-net" }
 spyres-next-capture = { path = "../spyres-next-capture" }
+spyres-chem = { path = "../spyres-chem" }
+spyres-math = { path = "../spyres-math" }
 rayon.workspace = true
 
 [dev-dependencies]
@@ -22,8 +24,6 @@ spyres-next-toy = { path = "../spyres-next-toy" }
 # Oracle tests only (`#2225`): the frozen engine's routines as reference.
 spyres-star = { path = "../spyres-star" }
 spyres-ionization = { path = "../spyres-ionization" }
-spyres-math = { path = "../spyres-math" }
-spyres-chem = { path = "../spyres-chem" }
 spyres-const = { path = "../spyres-const" }
 spyres-eos = { path = "../spyres-eos" }
 spyres-turb = { path = "../spyres-turb" }
