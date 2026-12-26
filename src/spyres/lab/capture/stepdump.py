@@ -74,6 +74,8 @@ class CallSummary:
     jac_entries: dict[int, dict[int, list[int]]] = dataclasses.field(
         default_factory=dict
     )
+    equ_width: int = 0
+    hydro_only: bool = False
 
     @property
     def dt(self) -> float:
@@ -232,7 +234,50 @@ def _scan_line(s: DumpSummary, line: str) -> None:
         )
         s.calls.append(CallSummary(star, model, call, int(p[3], 16)))
     elif tag in ZONE_TAGS:
-        c = _latest(s.calls, int(p[2]), int(p[1]))
+        star = int(p[1])
+        model = int(p[2])
+        if star not in s.names:
+            raise ValueError(f"record of star {star} before NAMES")
+        names = s.names[star]
+        c = _latest(s.calls, model, star)
+        width = len(p) - 4
+        if width < 1:
+            raise ValueError(f"{tag} needs at least 4 fields")
+        if tag == "STATE":
+            expected = names.nvar_hydro + names.species
+            if width != expected:
+                raise ValueError(
+                    f"STATE has {width} values, expected {expected}"
+                )
+        elif tag == "DM":
+            if width != 1:
+                raise ValueError(f"DM has {width} values, expected 1")
+        elif tag == "AUX":
+            if width != AUX_WIDTH:
+                raise ValueError(
+                    f"AUX has {width} values, expected {AUX_WIDTH}"
+                )
+        else:
+            nvar = len(names.variables)
+            nvh = names.nvar_hydro
+            if c.equ_width != 0:
+                if width != c.equ_width:
+                    raise ValueError(
+                        f"EQU has {width} values, expected {c.equ_width}"
+                    )
+            elif width == nvar:
+                c.equ_width = nvar
+                c.hydro_only = False
+            elif 0 < nvh < nvar and width == nvh:
+                c.equ_width = nvh
+                c.hydro_only = True
+            elif 0 < nvh < nvar:
+                raise ValueError(
+                    f"EQU has {width} values, expected {nvar} "
+                    f"(or hydro-only {nvh})"
+                )
+            else:
+                raise ValueError(f"EQU has {width} values, expected {nvar}")
         c.zone_counts[tag] = c.zone_counts.get(tag, 0) + 1
     elif tag in SOLVER_TAGS:
         c = _latest(s.calls, int(p[2]), int(p[1]))

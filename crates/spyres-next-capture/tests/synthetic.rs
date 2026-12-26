@@ -503,3 +503,87 @@ fn mlt_vc_loads_from_aux_column_6_and_validates_errors() {
         Err(CaptureError::Shape(_))
     ));
 }
+
+fn hex_vals(count: usize, val: f64) -> String {
+    (0..count)
+        .map(|_| format!("{:016X}", val.to_bits()))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+#[test]
+fn hydro_only_relax_equ_parses_and_rejects_bad_or_mixed_widths() {
+    let nvh = 5usize;
+    let sp = 22usize;
+    let nvar = nvh + sp;
+    let var_names = (0..nvar)
+        .map(|i| format!("v{i}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let eq_names = (0..nvar)
+        .map(|i| format!("e{i}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let dt = format!("{:016X}", 1.0_f64.to_bits());
+    let z0 = format!("{:016X}", 0.0_f64.to_bits());
+    let build = |m1_equ: usize, m2_equ: usize, m2_z2_equ: usize| {
+        format!(
+            "RUN\n\
+             NAMES 1 {nvar} {nvh} {sp} 2 {var_names}\n\
+             EQNAMES 1 {nvar} {eq_names}\n\
+             CALL 1 1 {dt} {z0} {z0} 0 0\n\
+             STATE 1 1 1 {s}\nDM 1 1 1 {z0}\nAUX 1 1 1 {a}\nEQU 1 1 1 {e1}\n\
+             CALL 1 2 {dt} {z0} {z0} 0 0\n\
+             STATE 1 2 1 {s}\nDM 1 2 1 {z0}\nAUX 1 2 1 {a}\nEQU 1 2 1 {e2}\n\
+             STATE 1 2 2 {s}\nDM 1 2 2 {z0}\nAUX 1 2 2 {a}\nEQU 1 2 2 {e2b}\n\
+             DONE\n",
+            s = hex_vals(nvar, 1.0),
+            a = hex_vals(AUX_COLUMNS.len(), 2.0),
+            e1 = hex_vals(m1_equ, 3.0),
+            e2 = hex_vals(m2_equ, 4.0),
+            e2b = hex_vals(m2_z2_equ, 5.0),
+        )
+    };
+
+    // Valid: m=1 full 27-col EQU, m=2 hydro-only 5-col EQU on every zone.
+    let dump = StepDump::parse_str(&build(nvar, nvh, nvh)).unwrap();
+    let z1 = dump.calls[0].zones.as_ref().unwrap();
+    assert!(!z1.hydro_only);
+    assert_eq!(z1.equ_width, nvar);
+    let z2 = dump.calls[1].zones.as_ref().unwrap();
+    assert!(z2.hydro_only);
+    assert_eq!(z2.equ_width, nvh);
+    assert_eq!(z2.equ.len(), 2 * nvh);
+
+    // mapping::residual refuses a hydro-only call cleanly instead of panicking.
+    let cap = Capture::open(&fixture()).unwrap();
+    let snap = cap.snapshot(1, 8, 1).unwrap();
+    let map = VarMap::from_names(snap.names).unwrap();
+    let layout = map.layout(|n| n).unwrap();
+    let hydro_zones = ZoneRecords {
+        nz: NZ,
+        equ: vec![0.0; NZ * NVH],
+        equ_width: NVH,
+        hydro_only: true,
+        ..ZoneRecords::default()
+    };
+    assert!(matches!(
+        residual(&map, &layout, &hydro_zones),
+        Err(CaptureError::Shape(_))
+    ));
+
+    // Invalid widths and mixed widths inside one call are rejected.
+    for (m1, m2, m2b) in [
+        (nvar, 4, 4),
+        (nvar, 6, 6),
+        (nvar, 26, 26),
+        (nvar, nvh, nvar),
+        (nvar, nvar, nvh),
+    ] {
+        let err = StepDump::parse_str(&build(m1, m2, m2b)).unwrap_err();
+        assert!(
+            matches!(err, CaptureError::Parse { .. }),
+            "expected Parse error for ({m1}, {m2}, {m2b}), got {err:?}"
+        );
+    }
+}

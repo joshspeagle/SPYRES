@@ -248,6 +248,8 @@ def build_manifest(
             )
         entry["quantities"] = quantities
         entry["jacobian_iterations"] = jac
+        if c.hydro_only:
+            entry["hydro_only"] = True
         entry["file"] = stepdump_path
         snaps.append(entry)
     doc: dict[str, Any] = {
@@ -358,6 +360,8 @@ def read_manifest(snapshot: pathlib.Path) -> dict[str, Any]:
             raise ValueError(f"unknown quantities {bad}")
         if s["file"] not in dumps_listed:
             raise ValueError(f"snapshot {ident} names unlisted {s['file']}")
+        if "hydro_only" in s and not isinstance(s["hydro_only"], bool):
+            raise ValueError(f"snapshot {ident}: hydro_only must be a bool")
     return doc
 
 

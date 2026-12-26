@@ -80,9 +80,15 @@ pub struct ZoneRecords {
     pub dm: Vec<f64>,
     /// `AUX`: `aux[k * 10 + c]` with columns [`AUX_COLUMNS`].
     pub aux: Vec<f64>,
-    /// `EQU`: residuals `equ[k * nvar + i]` at the solver call (before the
-    /// first linear solve), equation `i` in frozen slot order.
+    /// `EQU`: residuals `equ[k * equ_width + i]` at the solver call (before
+    /// the first linear solve), equation `i` in frozen slot order.
     pub equ: Vec<f64>,
+    /// Value width per zone of `EQU` (`nvar`, or `nvar_hydro` for a
+    /// hydro-only relax call; `0` when no `EQU` record has been seen).
+    pub equ_width: usize,
+    /// Whether `EQU` carried only the `nvar_hydro` hydro equations (e.g. a
+    /// relax call emitted without a separate `NAMES` header).
+    pub hydro_only: bool,
 }
 
 /// Jacobian blocks of one Newton iteration as the frozen engine stores
@@ -416,13 +422,13 @@ impl Parser {
             })
     }
 
-    fn widths(&self, star: usize) -> Result<(usize, usize), String> {
+    fn widths(&self, star: usize) -> Result<(usize, usize, usize), String> {
         let n = self
             .dump
             .names
             .get(&star)
             .ok_or_else(|| format!("record of star {star} before NAMES"))?;
-        Ok((n.nvar_hydro + n.species, n.nvar()))
+        Ok((n.nvar_hydro + n.species, n.nvar(), n.nvar_hydro))
     }
 
     fn zone(&mut self, toks: &[&str]) -> LineResult {
@@ -432,7 +438,7 @@ impl Parser {
         let star: usize = int(toks[1])?;
         let model: u64 = int(toks[2])?;
         let zone: usize = int(toks[3])?;
-        let (state_w, nvar) = self.widths(star)?;
+        let (state_w, nvar, nvar_hydro) = self.widths(star)?;
         let ci = self.current(star, model)?;
         let vals = toks[4..]
             .iter()
@@ -446,7 +452,34 @@ impl Parser {
             "STATE" => (&mut z.state, state_w),
             "DM" => (&mut z.dm, 1),
             "AUX" => (&mut z.aux, AUX_COLUMNS.len()),
-            _ => (&mut z.equ, nvar),
+            _ => {
+                let expected = if z.equ_width != 0 {
+                    z.equ_width
+                } else if vals.len() == nvar {
+                    z.equ_width = nvar;
+                    z.hydro_only = false;
+                    nvar
+                } else if nvar_hydro > 0
+                    && nvar_hydro < nvar
+                    && vals.len() == nvar_hydro
+                {
+                    z.equ_width = nvar_hydro;
+                    z.hydro_only = true;
+                    nvar_hydro
+                } else if nvar_hydro > 0 && nvar_hydro < nvar {
+                    return Err(format!(
+                        "EQU has {} values, expected {nvar} \
+                         (or hydro-only {nvar_hydro})",
+                        vals.len()
+                    ));
+                } else {
+                    return Err(format!(
+                        "EQU has {} values, expected {nvar}",
+                        vals.len()
+                    ));
+                };
+                (&mut z.equ, expected)
+            }
         };
         if vals.len() != width {
             return Err(format!(
@@ -557,7 +590,7 @@ impl Parser {
             .ok_or_else(|| {
                 format!("XTRA {sub} of model {model} before CALL")
             })?;
-        let (_, nvar) = self.widths(self.dump.calls[ci].star)?;
+        let (_, nvar, _) = self.widths(self.dump.calls[ci].star)?;
         if i == 0 || j == 0 || zone == 0 || i > nvar || j > nvar {
             return Err(format!("XTRA {sub} index ({i}, {j}, {zone}) invalid"));
         }
@@ -634,12 +667,13 @@ impl Parser {
         }
         for call in &self.dump.calls {
             if let Some(z) = &call.zones {
-                let (w, nvar) =
+                let (w, nvar, _) =
                     self.widths(call.star).map_err(CaptureError::Missing)?;
+                let equ_w = if z.equ_width != 0 { z.equ_width } else { nvar };
                 let ok = z.state.len() == z.nz * w
                     && z.dm.len() == z.nz
                     && z.aux.len() == z.nz * AUX_COLUMNS.len()
-                    && z.equ.len() == z.nz * nvar;
+                    && z.equ.len() == z.nz * equ_w;
                 if !ok {
                     return Err(CaptureError::Shape(format!(
                         "star {} model {} call {}: STATE, DM, AUX and EQU \
