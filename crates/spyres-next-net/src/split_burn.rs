@@ -137,15 +137,17 @@ pub fn burn_cell(
 /// The factor on `op_split_burn_eps` and `op_split_burn_odescal` with which
 /// a star's split burn integrates when it starts each cell from
 /// [`FIRST_SUBSTEP_FRACTION`] of the cell's rate time instead of MESA's
-/// `1d-16` s, chosen so that this costs no accuracy: against a burn `1e4`
-/// times tighter, the largest and the median error of the burned mass
-/// fractions and of `burn_avg_epsnuc` stay at or below those of MESA's
-/// start on the split cells of six `cburn_inward` steps (1751 cells) and
-/// of the first `20M_pre_ms_to_core_collapse` core-collapse step (506
-/// cells) (`#2348`). Not on every cell: on the third such step one cell
-/// (of 474) ends `1.4e-5` off in Fe54, where MESA's start is `3e-13` off
-/// (under investigation, `#2348`).
-pub const TOLERANCE_FACTOR: f64 = 0.1;
+/// `1d-16` s (`#2348`). Against a burn `1e4` times tighter, on the split
+/// cells of three `20M_pre_ms_to_core_collapse` core-collapse steps (1456
+/// cells) the largest mass-fraction error is `2.3e-7` (MESA's start:
+/// `2.0e-6`) and the 99th percentile `4.8e-8` (`3.8e-7`), with 14 % more
+/// right-hand-side evaluations than MESA's start; on eleven `cburn_inward`
+/// steps (3132 cells) they are `5.1e-12` (`3.8e-11`) and `6.4e-13`
+/// (`3.6e-12`), with 22 % fewer. Five cells of the 20M steps end more than
+/// 10 times (and more than `1e-10`) worse than from MESA's start. At `0.1`
+/// one 20M cell ended `1.4e-5` off in Fe54, where two successive columns
+/// of the extrapolation agreed on the wrong value.
+pub const TOLERANCE_FACTOR: f64 = 0.03;
 
 /// The first substep of a star's split burn (`#2348`) as a fraction of the
 /// cell's rate time `min_i max(Y_i, odescal) / |dY_i/dt|`, small enough that a

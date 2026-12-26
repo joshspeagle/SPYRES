@@ -267,3 +267,57 @@ fn closed_form_conduction_is_within_1e_13_of_the_frozen_blouin_conduction_up_to_
         }
     }
 }
+
+#[test]
+fn low_z_state_grid_matches_frozen_kap_get_bit_for_bit() {
+    let lz_cfg = KapConfig {
+        zbase: 0.0001,
+        use_type2_opacities: true,
+        ..KapConfig::default()
+    };
+    let ids = chem_ids();
+    let fk = FastKap::new_exact(&lz_cfg, &ids).unwrap();
+    // Cover low_z's MS evolution: X in [1e-6, 0.76], Z in [1e-4, 1e-3],
+    // logT in [3.75, 7.20], logRho in [-7.0, 2.2].
+    let lz_mixtures: [[f64; 8]; 4] = [
+        [0.7597, 0.0, 0.2402, 2e-5, 1e-5, 5e-5, 1e-5, 1e-5],
+        [0.35, 0.0, 0.6499, 2e-5, 1e-5, 5e-5, 1e-5, 1e-5],
+        [1e-6, 0.0, 0.999_899, 2e-5, 1e-5, 5e-5, 1e-5, 1e-5],
+        [0.7590, 0.0, 0.2400, 2e-4, 1e-4, 5e-4, 1e-4, 1e-4],
+    ];
+    let mut routes = Routes::default();
+    let mut ok_count = 0usize;
+    for x in lz_mixtures {
+        for i in 0..10 {
+            for j in 0..12 {
+                let log_rho = -7.0 + (9.2 / 9.0) * f64::from(i);
+                let log_t = 3.75 + (3.45 / 11.0) * f64::from(j);
+                let t = thermo(log_rho, log_t);
+                let g = fk.eval(&x, &t, &mut routes);
+                let f = kap_get(
+                    &lz_cfg,
+                    &ids,
+                    &x,
+                    t.log_rho,
+                    t.log_t,
+                    t.lnfree_e[0],
+                    t.lnfree_e[1],
+                    t.lnfree_e[2],
+                    t.eta[0],
+                    t.eta[1],
+                    t.eta[2],
+                );
+                match (f, g) {
+                    (Ok(f), Ok(g)) => {
+                        assert_eq!(bits(&f), bits(&g), "at {t:?} {x:?}");
+                        ok_count += 1;
+                    }
+                    (Err(_), Err(_)) => {}
+                    (f, g) => panic!("frozen {f:?} new {g:?} at {t:?} {x:?}"),
+                }
+            }
+        }
+    }
+    assert!(ok_count > 400, "ok_count={ok_count}");
+    assert!(routes.direct > 0 && routes.frozen > 0, "{routes:?}");
+}

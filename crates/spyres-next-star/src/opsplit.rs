@@ -28,8 +28,8 @@
 //! [`FIRST_SUBSTEP_FRACTION`](spyres_next_net::split_burn::FIRST_SUBSTEP_FRACTION)
 //! of each cell's rate time at the tolerances tightened by
 //! [`TOLERANCE_FACTOR`], where MESA starts every cell at `1d-16` s
-//! (`net/private/net_burn.f90:242-243`): fewer substeps, and as accurate on
-//! the measured steps except one cell (`#2348`). The degeneracy comes from
+//! (`net/private/net_burn.f90:242-243`); its measured accuracy and cost
+//! are at [`TOLERANCE_FACTOR`] (`#2348`). The degeneracy comes from
 //! one equation-of-state call per cell (`#2349`), and the reaction
 //! neutrinos are integrated over the burn ([`OpSplitSettings::neu`],
 //! `#2347`).

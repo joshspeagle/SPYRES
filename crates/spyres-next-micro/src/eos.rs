@@ -91,6 +91,12 @@ impl OracleEos {
         self.fast.as_ref()
     }
 
+    /// Whether a non-default `EosConfig` bypasses smooth `Skye` freezing.
+    #[must_use]
+    pub fn smooth_blur_bypassed(&self) -> bool {
+        self.fast.as_ref().is_some_and(|f| f.smooth_blur_bypassed())
+    }
+
     /// Frozen chemical ids, in network order.
     #[must_use]
     pub fn chem_id(&self) -> &[usize] {
