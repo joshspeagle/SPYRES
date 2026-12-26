@@ -34,9 +34,13 @@ use spyres_next_engine::micro::{
 use spyres_next_num::{CostCounters, Exact, MathPolicy, WorkEvent};
 
 use rayon::prelude::*;
-use std::sync::LazyLock;
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex};
 
-use crate::skye::{skye_liquid, SkyeResult, SolidConst};
+use crate::skye::{
+    skye_liquid, skye_phase_eval, PhaseBranchStats, SkyePhaseMode, SkyeResult,
+    SolidConst,
+};
 use crate::store::StoreOptions;
 use crate::table::{
     CombinedTable, Decline, TableOut, TableSource, NQ, QUANTITIES,
@@ -105,6 +109,13 @@ impl ZoneEos {
     }
 }
 
+#[derive(Debug, Default)]
+struct HeldState {
+    held: HashMap<usize, u8>,
+    last_true: HashMap<usize, u8>,
+    stats: PhaseBranchStats,
+}
+
 /// The equation of state for one species list.
 #[derive(Debug)]
 pub struct FastEos {
@@ -123,6 +134,8 @@ pub struct FastEos {
     table: CombinedTable,
     solid: Vec<SolidConst>,
     compiled_skye: bool,
+    phase_mode: SkyePhaseMode,
+    held: Mutex<HeldState>,
 }
 
 impl FastEos {
@@ -142,6 +155,55 @@ impl FastEos {
     pub fn with_compiled_skye(mut self, on: bool) -> Self {
         self.compiled_skye = on;
         self
+    }
+
+    /// Selects the prototype `Skye` phase-transition mode (default
+    /// [`SkyePhaseMode::Standard`]).
+    #[must_use]
+    pub fn with_phase_mode(mut self, mode: SkyePhaseMode) -> Self {
+        self.phase_mode = mode;
+        self
+    }
+
+    /// Current `Skye` phase-transition mode.
+    #[must_use]
+    pub fn phase_mode(&self) -> SkyePhaseMode {
+        self.phase_mode
+    }
+
+    /// Diagnostics recorded under [`SkyePhaseMode::HoldBranch`].
+    #[must_use]
+    pub fn phase_branch_stats(&self) -> PhaseBranchStats {
+        self.held
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .stats
+    }
+
+    /// Checks held branches against each zone's last instantaneous lower
+    /// free-energy branch, records stats, and clears held branches for the
+    /// next step.
+    pub fn end_phase_step(&self) {
+        if !matches!(self.phase_mode, SkyePhaseMode::HoldBranch) {
+            return;
+        }
+        let mut s = self
+            .held
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let (mut checked, mut wrong) = (0_u64, 0_u64);
+        for (&z, &held_b) in &s.held {
+            if let Some(&true_b) = s.last_true.get(&z) {
+                checked += 1;
+                if held_b != true_b {
+                    wrong += 1;
+                }
+            }
+        }
+        s.stats.steps_checked += checked;
+        s.stats.wrong_at_step_end += wrong;
+        s.held.clear();
+        s.last_true.clear();
     }
 
     /// As [`FastEos::new`] with explicit controls. Controls other than the
@@ -177,6 +239,8 @@ impl FastEos {
             .collect();
         Ok(Self {
             compiled_skye: true,
+            phase_mode: SkyePhaseMode::Standard,
+            held: Mutex::new(HeldState::default()),
             solid,
             chem_id,
             props,
@@ -294,7 +358,7 @@ impl FastEos {
         let comp = get_composition_info_from_props(&self.props, xa, true);
         if self.shortcuts {
             if let Some(z) = self
-                .fast_cascade(ln_rho, log_rho, ln_t, log_t, xa, &comp)
+                .fast_cascade(ln_rho, log_rho, ln_t, log_t, xa, &comp, zone)
                 .map_err(|message| MicroError::Oracle {
                     provider: NAME,
                     message,
@@ -344,7 +408,7 @@ impl FastEos {
     /// `FreeEOS`) on the fast paths; `None` sends the zone to the frozen
     /// cascade, and an error (a `FreeEOS` table its store cannot serve,
     /// [`crate::table::Decline::Store`]) stops the caller.
-    #[allow(clippy::float_cmp)] // exact blend-fraction tests, as the frozen cascade
+    #[allow(clippy::too_many_arguments, clippy::float_cmp)]
     fn fast_cascade(
         &self,
         ln_rho: f64,
@@ -353,6 +417,7 @@ impl FastEos {
         log_t: f64,
         xa: &[f64],
         comp: &CompositionResult,
+        zone: usize,
     ) -> Result<Option<ZoneEos>, String> {
         let (a, da_dlog_t, da_dlog_rho) = if log_t < SKYE_FREE_LOG_T
             && log_rho < SKYE_FREE_LOG_RHO
@@ -379,26 +444,70 @@ impl FastEos {
             return Ok(lower()?.map(|tb| ZoneEos::from_table(&tb)));
         }
         let mut sk = EosEvalOutput::zeros(0);
-        let r = skye_liquid(
-            &self.cfg.skye,
-            match Self::ht() {
-                Ok(ht) => ht,
-                Err(_) => return Ok(None),
-            },
-            Exact::exp(ln_t),
-            Exact::exp(ln_rho),
-            comp.abar,
-            comp.zbar,
-            xa,
-            &self.props.z_int,
-            &self.props.w,
-            &self.a_baryon,
-            &self.solid,
-            self.compiled_skye,
-            &mut sk,
-        );
-        if !matches!(r, Ok(SkyeResult::Liquid)) {
+        let Ok(ht) = Self::ht() else {
             return Ok(None);
+        };
+        if self.phase_mode.is_standard() {
+            let r = skye_liquid(
+                &self.cfg.skye,
+                ht,
+                Exact::exp(ln_t),
+                Exact::exp(ln_rho),
+                comp.abar,
+                comp.zbar,
+                xa,
+                &self.props.z_int,
+                &self.props.w,
+                &self.a_baryon,
+                &self.solid,
+                self.compiled_skye,
+                &mut sk,
+            );
+            if !matches!(r, Ok(SkyeResult::Liquid)) {
+                return Ok(None);
+            }
+        } else {
+            let held_b = if matches!(self.phase_mode, SkyePhaseMode::HoldBranch)
+            {
+                self.held
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .held
+                    .get(&zone)
+                    .copied()
+            } else {
+                None
+            };
+            let outcome = skye_phase_eval(
+                &self.cfg.skye,
+                ht,
+                Exact::exp(ln_t),
+                Exact::exp(ln_rho),
+                comp.abar,
+                comp.zbar,
+                xa,
+                &self.props.z_int,
+                &self.props.w,
+                &self.a_baryon,
+                self.phase_mode,
+                held_b,
+                &mut sk,
+            )
+            .map_err(|e| e.to_string())?;
+            if matches!(self.phase_mode, SkyePhaseMode::HoldBranch) {
+                let mut s = self
+                    .held
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                if outcome.in_window {
+                    s.stats.window_evals += 1;
+                    s.held.entry(zone).or_insert(outcome.chosen_branch);
+                    s.last_true.insert(zone, outcome.true_branch);
+                    if outcome.chosen_branch != outcome.true_branch {
+                        s.stats.wrong_evals += 1;
+                    }
+                }
+            }
         }
         if a == 0.0 {
             let mut z = ZoneEos::from_frozen(&sk);

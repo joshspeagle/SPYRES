@@ -139,7 +139,8 @@ impl Micro {
                 net.species.names()
             )));
         }
-        let eos = OracleEos::new(sp.iter().map(|s| s.chem_id).collect());
+        let eos = OracleEos::new(sp.iter().map(|s| s.chem_id).collect())
+            .with_skye_phase_mode(cfg.skye_phase_mode);
         let kap = OracleKap::new(
             &eos,
             &spyres_next_micro::KapConfig {
@@ -1525,6 +1526,9 @@ pub struct RunOutput {
     /// ([`crate::hooks::StarHooks::after_evolve`]); `None` without hooks
     /// or when they report nothing.
     pub ending: Option<crate::hooks::Ending>,
+    /// Diagnostics from [`spyres_next_eos::SkyePhaseMode::HoldBranch`], when
+    /// enabled.
+    pub skye_phase_stats: Option<spyres_next_eos::PhaseBranchStats>,
 }
 
 /// The work before a run's first step (`#2225`): the microphysics built
@@ -2874,6 +2878,9 @@ pub(crate) fn evolve_core(
             &mut cum_e_err,
         );
         rec.post_s = t_post.elapsed().as_secs_f64();
+        if let Some(f) = micro.eos.fast() {
+            f.end_phase_step();
+        }
         on_step(&row, &rec, engine.state());
         history.push(row);
         steps.push(rec);
@@ -2988,5 +2995,13 @@ pub(crate) fn evolve_core(
         startup,
         redos,
         ending,
+        skye_phase_stats: if matches!(
+            cfg.skye_phase_mode,
+            spyres_next_eos::SkyePhaseMode::HoldBranch
+        ) {
+            micro.eos.fast().map(|f| f.phase_branch_stats())
+        } else {
+            None
+        },
     })
 }

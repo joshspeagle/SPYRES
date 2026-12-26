@@ -25,11 +25,17 @@ use spyres_autodiff::AutoDiffReal2VarOrder3 as D3;
 use spyres_const::{
     AMU, BOLTZM, EULERNUM, FINE, FIVE_THIRDS, KERG, PI, QE, RBOHR,
 };
-use spyres_eos::skye::coulomb::{decide_phase, ocp_free_energy};
-use spyres_eos::skye::coulomb_liquid::{
-    excor7_order3, liquid_mixing_rule_correction, ME_IN_AMU,
+use spyres_eos::skye::coulomb::{
+    decide_phase, extrapolate_free_energy, ocp_free_energy,
 };
-use spyres_eos::skye::coulomb_solid::delta_g_ogata93;
+use spyres_eos::skye::coulomb_liquid::{
+    excor7_order3, liquid_mixing_rule_correction,
+    ocp_liquid_screening_free_energy_correction, ME_IN_AMU,
+};
+use spyres_eos::skye::coulomb_solid::{
+    delta_g_ogata93, ocp_solid_screening_free_energy_correction,
+    solid_mixing_rule_correction,
+};
 use spyres_eos::{
     compute_f_ideal_ion, compute_f_rad, compute_ion_offset_from_za,
     compute_xne, pack_for_export_into, sifac_constant, EosError, EosEvalOutput,
@@ -159,6 +165,279 @@ pub enum SkyeResult {
     Liquid,
     /// The phase test is not decided with margin; use the frozen path.
     Undecided,
+}
+
+/// Phase-transition handling mode for `Skye` in `spyres-next-eos`
+/// (prototype for `#2205`, off by default; frozen `spyres-eos` untouched).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub enum SkyePhaseMode {
+    /// Frozen `decide_phase`: unblurred `min(dF_liq, dF_sol)` with explicit
+    /// `latent_ddlnT` / `latent_ddlnRho` (default).
+    #[default]
+    Standard,
+    /// Form A: smooth log-sum-exp softmin of `dF_liq` and `dF_sol` with width
+    /// `kT / blur_divisor` (default `100.0`) for all thermodynamics and zero
+    /// explicit latent terms so heat is not double-counted. Outside
+    /// `20 * blur`, returns the exact frozen liquid or solid branch.
+    SmoothBlur {
+        /// Divisor `W` in `blur = kT / W` (e.g. `100.0`, `200.0`, `50.0`).
+        blur_divisor: f64,
+    },
+    /// Form B: hold the `liq`/`sol` branch fixed for a zone inside the
+    /// transition window (`|dF_liq - dF_sol| <= 20 * blur`) within a try,
+    /// with zero explicit latent terms.
+    HoldBranch,
+}
+
+impl SkyePhaseMode {
+    /// Whether this is the default frozen-matching mode.
+    #[must_use]
+    pub fn is_standard(self) -> bool {
+        matches!(self, Self::Standard)
+    }
+}
+
+/// Diagnostics recorded under [`SkyePhaseMode::HoldBranch`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PhaseBranchStats {
+    /// Zone evaluations that fell inside `|dF_liq - dF_sol| <= 20 * blur`.
+    pub window_evals: u64,
+    /// Evaluations where a previously held branch differed from the lower
+    /// instantaneous free energy (`dF_liq <= dF_sol`).
+    pub wrong_evals: u64,
+    /// Zone-steps checked at step end under `HoldBranch`.
+    pub steps_checked: u64,
+    /// Zone-steps whose held branch differed from the step-end lower free
+    /// energy.
+    pub wrong_at_step_end: u64,
+}
+
+/// Outcome of [`skye_phase_eval`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PhaseEvalOutcome {
+    /// Whether the zone fell inside `|dF_liq - dF_sol| <= 20 * blur`.
+    pub in_window: bool,
+    /// Branch actually evaluated (`1` = liquid, `2` = solid).
+    pub chosen_branch: u8,
+    /// Branch with lower instantaneous free energy (`1` = liquid, `2` = solid).
+    pub true_branch: u8,
+}
+
+/// Form A: smooth overflow-safe log-sum-exp softmin of `(df_liq, df_sol)`
+/// with blur width `kT / blur_divisor`. Outside `20 * blur`, returns the
+/// exact liquid or solid branch with zero latent terms.
+#[must_use]
+pub fn decide_phase_smooth(
+    df_liq: D3,
+    df_sol: D3,
+    kt: D3,
+    blur_divisor: f64,
+) -> (D3, D3, D3, D3) {
+    let blur = kt / blur_divisor;
+    let zero = D3::constant(0.0);
+    if df_liq.val < df_sol.val - 20.0 * blur.val {
+        return (df_liq, zero, zero, zero);
+    }
+    if df_sol.val < df_liq.val - 20.0 * blur.val {
+        return (df_sol, D3::constant(1.0), zero, zero);
+    }
+    let ex = ((df_liq - df_sol) / blur).exp();
+    let phase = ex / (ex + 1.0);
+    // Overflow-safe C^inf softmin: -blur * ln(exp(-a/blur) + exp(-b/blur)).
+    let df_soft = if df_liq.val <= df_sol.val {
+        df_liq
+            - blur
+                * (D3::constant(1.0) + ((df_liq - df_sol) / blur).exp()).log()
+    } else {
+        df_sol
+            - blur
+                * (D3::constant(1.0) + ((df_sol - df_liq) / blur).exp()).log()
+    };
+    (df_soft, phase, zero, zero)
+}
+
+/// Evaluates `get_Skye_for_eosdt` into `out` under [`SkyePhaseMode::SmoothBlur`]
+/// or [`SkyePhaseMode::HoldBranch`], calling the public frozen `spyres-eos`
+/// branch functions with full order-3 derivatives.
+///
+/// # Errors
+/// Returns any `EosError` from the frozen branch evaluations or packing.
+#[allow(clippy::too_many_arguments, clippy::similar_names)]
+pub fn skye_phase_eval(
+    config: &SkyeConfig,
+    ht: &HelmTable,
+    temp_in: f64,
+    den_in: f64,
+    abar: f64,
+    zbar: f64,
+    xa: &[f64],
+    z: &[usize],
+    acmi_in: &[f64],
+    a_in: &[f64],
+    mode: SkyePhaseMode,
+    held_branch: Option<u8>,
+    out: &mut EosEvalOutput,
+) -> Result<PhaseEvalOutcome, EosError> {
+    const TINY: f64 = 1.0e-7;
+    let species = xa.len().min(z.len()).min(acmi_in.len()).min(a_in.len());
+    let temp = D3::var1(temp_in);
+    let logtemp = temp.log10();
+    let den = D3::var2(den_in);
+    let logden = den.log10();
+    let ytot1 = 1.0 / abar;
+    let ye = ytot1 * zbar;
+    let din = ye * den.val;
+    let f_rad = compute_f_rad(temp, den);
+    let sel = select(config.mass_fraction_limit_for_skye, xa, z, acmi_in, a_in)
+        .ok_or_else(|| EosError::InvalidState {
+            context: "skye_phase_eval",
+            detail: String::from("too many species"),
+        })?;
+    let (azion, acmi, ay) =
+        (&sel.azion[..sel.n], &sel.acmi[..sel.n], &sel.ya[..sel.n]);
+    let mut f_ideal_ion = compute_f_ideal_ion(temp, den, abar, acmi, ay);
+    let xnefer = compute_xne(den, ytot1, zbar);
+
+    let (mut zmean, mut z2mean, mut z52, mut z53, mut z321, mut s_mix) =
+        (0.0, 0.0, 0.0, 0.0, 0.0, 0.0_f64);
+    for ix in 0..sel.n {
+        let y = ay[ix];
+        let zv = azion[ix];
+        zmean += y * zv;
+        z2mean += y * zv * zv;
+        z53 += y * spyres_math::pow(zv, FIVE_THIRDS);
+        z52 += y * spyres_math::pow5(zv.sqrt());
+        z321 += y * zv * spyres_math::pow3((zv + 1.0).sqrt());
+        s_mix -= y * spyres_math::log(y);
+    }
+    let dens = xnefer * (RBOHR * RBOHR * RBOHR);
+    let rs = (3.0 / ((4.0 * PI) * dens)).powf(1.0 / 3.0);
+    let game = (QE * QE) / ((RBOHR * BOLTZM) * temp * rs);
+    let f_phase_independent = excor7_order3(rs, game) * zmean - s_mix;
+
+    let mut df_liq_0 = D3::constant(0.0);
+    let mut df_sol_0 = D3::constant(0.0);
+    for i in 0..sel.n {
+        if ay[i] > TINY && azion[i] != 0.0 {
+            let f_l = extrapolate_free_energy(
+                0,
+                temp,
+                rs,
+                azion[i],
+                acmi[i],
+                config.skye_min_gamma_for_solid,
+                config.skye_max_gamma_for_liquid,
+            )? + ocp_liquid_screening_free_energy_correction(
+                azion[i], acmi[i], game, rs,
+            )?;
+            let f_s = extrapolate_free_energy(
+                1,
+                temp,
+                rs,
+                azion[i],
+                acmi[i],
+                config.skye_min_gamma_for_solid,
+                config.skye_max_gamma_for_liquid,
+            )? + ocp_solid_screening_free_energy_correction(
+                azion[i], acmi[i], game, rs,
+            )?;
+            df_liq_0 = df_liq_0 + f_l * ay[i];
+            df_sol_0 = df_sol_0 + f_s * ay[i];
+        }
+    }
+    df_liq_0 = df_liq_0
+        + liquid_mixing_rule_correction(
+            rs, game, zmean, z2mean, z52, z53, z321,
+        );
+    df_sol_0 = df_sol_0
+        + solid_mixing_rule_correction(
+            config.skye_solid_mixing_rule,
+            ay,
+            azion,
+            game,
+        );
+    let kt = (temp * KERG) / (abar * AMU);
+    let df_liq = (df_liq_0 + f_phase_independent) * kt;
+    let df_sol = (df_sol_0 + f_phase_independent) * kt;
+    let true_branch = if df_liq.val <= df_sol.val { 1 } else { 2 };
+    let (df, phase, lt, lr, in_window, chosen_branch) = match mode {
+        SkyePhaseMode::SmoothBlur { blur_divisor } => {
+            let blur_val = kt.val / blur_divisor;
+            let in_w = (df_liq.val - df_sol.val).abs() <= 20.0 * blur_val;
+            let (df, ph, lt, lr) =
+                decide_phase_smooth(df_liq, df_sol, kt, blur_divisor);
+            (df, ph, lt, lr, in_w, true_branch)
+        }
+        SkyePhaseMode::HoldBranch => {
+            let blur_val = kt.val / 100.0;
+            let zero = D3::constant(0.0);
+            if df_liq.val < df_sol.val - 20.0 * blur_val {
+                (df_liq, zero, zero, zero, false, 1)
+            } else if df_sol.val < df_liq.val - 20.0 * blur_val {
+                (df_sol, D3::constant(1.0), zero, zero, false, 2)
+            } else {
+                let pick = held_branch.unwrap_or(true_branch);
+                if pick == 1 {
+                    (df_liq, zero, zero, zero, true, 1)
+                } else {
+                    (df_sol, D3::constant(1.0), zero, zero, true, 2)
+                }
+            }
+        }
+        SkyePhaseMode::Standard => {
+            let o = decide_phase(df_liq, df_sol, kt, temp, den);
+            (
+                o.df,
+                o.phase,
+                o.latent_ddln_t,
+                o.latent_ddln_rho,
+                false,
+                true_branch,
+            )
+        }
+    };
+
+    if config.skye_use_ion_offsets {
+        let offset = compute_ion_offset_from_za(
+            &xa[..species],
+            &z[..species],
+            &a_in[..species],
+        );
+        f_ideal_ion = f_ideal_ion + offset;
+    }
+    let (f_ele, etaele, _) = ht.compute_ideal_ele(
+        temp.val,
+        den.val,
+        din,
+        logtemp.val,
+        logden.val,
+        zbar,
+        ytot1,
+        ye,
+    );
+    pack_for_export_into(
+        f_ideal_ion,
+        df,
+        f_rad,
+        f_ele,
+        temp,
+        den,
+        xnefer,
+        etaele,
+        abar,
+        zbar,
+        phase,
+        lt,
+        lr,
+        out,
+    )?;
+    out.d_dxa.fill([0.0; spyres_eos::NUM_EOS_D_DXA_RESULTS]);
+    out.set_single_component_fraction(I_FRAC_SKYE);
+    Ok(PhaseEvalOutcome {
+        in_window,
+        chosen_branch,
+        true_branch,
+    })
 }
 
 /// Species above the `Skye` mass-fraction limit (`with_skye_weights`).
