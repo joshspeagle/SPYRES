@@ -172,7 +172,7 @@ part = 1
 part_inlist = "inlist_to_cc_header"
 nvar = 27
 op_split_burn = true
-rotation = true
+rotation = false
 consumers = ["P-BURN", "P-NEWTON", "P-LIN"]
 
 [[targets.windows]]
@@ -203,7 +203,7 @@ part = 4
 part_inlist = "inlist_to_end_core_c_burn_header"
 nvar = 27
 op_split_burn = true
-rotation = true
+rotation = false
 full_stages = false
 single_stage = true
 consumers = ["P-BURN", "P-NEWTON", "P-LIN"]
@@ -222,7 +222,7 @@ part = 5
 part_inlist = "inlist_to_lgTmax_header"
 nvar = 27
 op_split_burn = true
-rotation = true
+rotation = false
 full_stages = false
 single_stage = true
 consumers = ["P-BURN", "P-NEWTON", "P-LIN"]

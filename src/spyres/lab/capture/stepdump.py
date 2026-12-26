@@ -30,6 +30,9 @@ SOLVER_TAGS = ("CORR", "NEWTON", "FOLD", "TRY", "RESID")
 AUX_WIDTH = 10
 """Values per ``AUX`` record (``Peos`` ... ``Cp``)."""
 
+ROTATION_VARIABLES = frozenset({"omega", "j_rot", "w_div_wc"})
+"""Exact ``NAMES`` variable tokens indicating rotation state is captured."""
+
 
 @dataclasses.dataclass
 class Names:

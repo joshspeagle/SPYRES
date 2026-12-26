@@ -11,6 +11,7 @@ synthetic one in tests) becomes a snapshot the same way.
 from __future__ import annotations
 
 import dataclasses
+import json
 import os
 import pathlib
 import subprocess
@@ -19,14 +20,23 @@ from datetime import UTC, datetime
 from typing import Any
 
 from spyres.lab.capture import manifest as mf
-from spyres.lab.capture.history import SECONDS_PER_YEAR, read_star_ages
+from spyres.lab.capture.history import (
+    SECONDS_PER_YEAR,
+    read_star_ages,
+    read_surf_avg_omega,
+)
 from spyres.lab.capture.plan import STEPDUMP, STEPDUMP_RAW, TRACE_DIR, Run
 from spyres.lab.capture.recipe import Target, Window
 from spyres.lab.capture.start_model import (
     part_first_model,
     resolve_start_model_file,
 )
-from spyres.lab.capture.stepdump import DumpSummary, filter_dump, scan
+from spyres.lab.capture.stepdump import (
+    ROTATION_VARIABLES,
+    DumpSummary,
+    filter_dump,
+    scan,
+)
 
 ENGINE_NAME = "mesa-26.4.1"
 """Name of the frozen engine recorded in manifests."""
@@ -166,6 +176,122 @@ def jacobian_spec_covers(spec: str, nz: int) -> bool:
 
 def _rel(base: pathlib.Path, p: pathlib.Path) -> str:
     return p.relative_to(base).as_posix()
+
+
+def has_rotation_state(summary: DumpSummary) -> bool:
+    """Whether any star's captured ``NAMES`` record holds a rotation variable.
+
+    Uses exact token membership against :data:`ROTATION_VARIABLES` so species
+    such as ``prot`` are never misclassified as rotation.
+    """
+    return any(
+        v in ROTATION_VARIABLES
+        for names in summary.names.values()
+        for v in names.variables
+    )
+
+
+def _read_run_record_rotation_flag(
+    snapshot: pathlib.Path,
+    captured_models: Sequence[int],
+) -> tuple[bool | None, str]:
+    """Reads ``provenance["controls.rotation_flag"]`` from run_record.json."""
+    rec_path = snapshot / TRACE_DIR / "run_record.json"
+    if not rec_path.is_file():
+        return None, "run_record.json missing"
+    data = json.loads(rec_path.read_text(encoding="utf-8"))
+    if not isinstance(data, Mapping):
+        return None, "run_record.json is not an object"
+    prov = data.get("provenance")
+    if not isinstance(prov, Mapping) or "controls.rotation_flag" not in prov:
+        return None, "controls.rotation_flag absent from provenance"
+    entry = prov["controls.rotation_flag"]
+    if not isinstance(entry, Mapping):
+        return None, "controls.rotation_flag is not an object"
+    eff = entry.get("effective_value")
+    hist = entry.get("history")
+    max_model = max(captured_models) if captured_models else None
+    hist_true = False
+    if isinstance(hist, list):
+        for item in hist:
+            if not isinstance(item, Mapping):
+                continue
+            val = item.get("value")
+            mnum = item.get("model_number")
+            if val is True and (
+                max_model is None
+                or not isinstance(mnum, int)
+                or mnum <= max_model
+            ):
+                hist_true = True
+                break
+    if eff is True or hist_true:
+        return True, "run_record controls.rotation_flag=true"
+    if eff is False:
+        return False, "run_record controls.rotation_flag=false"
+    return None, "controls.rotation_flag unresolved"
+
+
+def derive_rotation(
+    snapshot: pathlib.Path,
+    summary: DumpSummary,
+    histories: Sequence[pathlib.Path],
+    wanted_models: Sequence[int],
+) -> tuple[bool | None, str]:
+    """Derives whether a capture rotates from run record, history, and NAMES.
+
+    Returns:
+        ``(True | False | None, detail)`` where ``None`` means cannot tell.
+        Any positive signal wins; ``False`` requires at least one definitive
+        ``False`` source and no unresolved ``cannot_tell`` history check.
+    """
+    positives: list[str] = []
+    negatives: list[str] = []
+    unknowns: list[str] = []
+
+    all_models = sorted(
+        {m for sid in summary.names for m in summary.models(sid)}
+    ) or list(wanted_models)
+    rr_val, rr_msg = _read_run_record_rotation_flag(snapshot, all_models)
+    if rr_val is True:
+        positives.append(rr_msg)
+    elif rr_val is False:
+        negatives.append(rr_msg)
+
+    if not histories:
+        unknowns.append("no trace history.data")
+    else:
+        for h in histories:
+            rel = _rel(snapshot, h)
+            sid = _history_star_id(rel)
+            star_models = summary.models(sid if sid is not None else 1)
+            models = star_models if star_models else list(wanted_models)
+            omega_map = read_surf_avg_omega(h)
+            if omega_map is None:
+                unknowns.append(f"{rel}: surf_avg_omega column missing")
+                continue
+            checked = [m for m in models if m in omega_map]
+            if not checked:
+                unknowns.append(
+                    f"{rel}: no captured models present for surf_avg_omega"
+                )
+                continue
+            nonzero = [m for m in checked if abs(omega_map[m]) > 0.0]
+            if nonzero:
+                positives.append(
+                    f"{rel}: surf_avg_omega nonzero at model {nonzero[0]}"
+                )
+            else:
+                negatives.append(f"{rel}: surf_avg_omega=0")
+
+    if has_rotation_state(summary):
+        positives.append("stepdump NAMES contains rotation variable")
+
+    if positives:
+        return True, "; ".join(positives)
+    if negatives and not unknowns:
+        return False, "; ".join(negatives)
+    return None, "; ".join(unknowns or [rr_msg])
 
 
 def _history_star_id(rel: str) -> int | None:
@@ -309,6 +435,19 @@ def assemble(
         "missing_artifacts": missing_artifacts,
         "env": {k: v.replace(snapshot_s, "<snapshot>") for k, v in env.items()},
     }
+    derived_rotation, rot_detail = derive_rotation(
+        snapshot, summary, histories, wanted
+    )
+    if derived_rotation is None:
+        raise ValueError(
+            f"recipe rotation={target.rotation}, cannot tell from capture: "
+            f"{rot_detail}"
+        )
+    if derived_rotation != target.rotation:
+        raise ValueError(
+            f"recipe rotation={target.rotation} disagrees with derived "
+            f"rotation={derived_rotation}: {rot_detail}"
+        )
     case: dict[str, Any] = {
         "suite": target.suite,
         "case": target.case,
@@ -317,7 +456,7 @@ def assemble(
         "part_inlist": target.part_inlist,
         "skip_optional": not target.full_stages,
         "op_split_burn": target.op_split_burn,
-        "rotation": target.rotation,
+        "rotation": derived_rotation,
     }
     if target.single_stage:
         case["single_stage"] = True

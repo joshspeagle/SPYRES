@@ -40,8 +40,10 @@ def main(argv: list[str]) -> int:
     with open(os.environ["SPYRES_STEPDUMP"], "a", encoding="ascii") as fh:
         fh.write("\n".join(lines) + "\n")
     (out / "LOGS").mkdir(parents=True, exist_ok=True)
+    surf_omega = float(os.environ.get("SPYRES_FAKE_SURF_AVG_OMEGA", "0.0"))
     (out / "LOGS" / "history.data").write_text(
-        synthetic.history_text(models[-1]), encoding="ascii"
+        synthetic.history_text(models[-1], surf_avg_omega=surf_omega),
+        encoding="ascii",
     )
     if "--keep-artifacts" in argv:
         (out / "final.mod").write_text("synthetic final model\n")

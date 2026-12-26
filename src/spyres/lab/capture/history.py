@@ -10,6 +10,7 @@ row carries ``star_age``. ``spyres trace`` writes every model's row unless
 
 from __future__ import annotations
 
+import math
 import pathlib
 
 SECONDS_PER_YEAR = 365.25 * 86400.0
@@ -53,3 +54,46 @@ def read_star_ages(path: pathlib.Path) -> dict[int, float]:
     if names is None:
         raise ValueError(f"{path}: no model_number/star_age columns")
     return ages
+
+
+def read_surf_avg_omega(path: pathlib.Path) -> dict[int, float] | None:
+    """Reads ``surf_avg_omega`` (rad s^-1) by ``model_number`` from history.
+
+    Uses the same MESA layout and last-row-wins rule as
+    :func:`read_star_ages` (Fortran ``D``/``d`` exponents converted to ``E``).
+
+    Args:
+        path: ``history.data`` path.
+
+    Returns:
+        Model number to ``surf_avg_omega``, or ``None`` when the
+        ``surf_avg_omega`` column is absent.
+
+    Raises:
+        ValueError: If a parsed ``surf_avg_omega`` value is non-finite.
+    """
+    lines = path.read_text(encoding="ascii").splitlines()
+    names: list[str] | None = None
+    omega: dict[int, float] = {}
+    for line in lines:
+        toks = line.split()
+        if not toks:
+            continue
+        if names is None:
+            if "model_number" in toks and "surf_avg_omega" in toks:
+                names = toks
+            continue
+        if len(toks) != len(names):
+            continue
+        i_model = names.index("model_number")
+        i_omega = names.index("surf_avg_omega")
+        val = float(toks[i_omega].replace("D", "E").replace("d", "e"))
+        if not math.isfinite(val):
+            raise ValueError(
+                f"{path}: non-finite surf_avg_omega at model "
+                f"{int(toks[i_model])}: {toks[i_omega]!r}"
+            )
+        omega[int(toks[i_model])] = val
+    if names is None:
+        return None
+    return omega
