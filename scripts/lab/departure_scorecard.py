@@ -229,6 +229,37 @@ def _interp_at_yc(
     return _interp_row(hist, idx - 1, idx, w)
 
 
+def _interp_at_log_teff(
+    hist: dict[str, list[float]], log_teff: float
+) -> dict[str, float] | None:
+    """Interpolate at the first downward crossing ``log_Teff <= target``.
+
+    Intended for monotone cooling tracks (e.g. C/O white dwarfs where
+    ``center_h1 == center_he4 == 0``). Returns ``None`` if the track starts
+    strictly below ``log_teff``, never reaches ``log_teff``, or has a
+    non-finite left bracket value.
+    """
+    lt = hist.get("log_Teff")
+    age = hist.get("star_age")
+    if not lt or not age or len(lt) != len(age):
+        return None
+    if math.isfinite(lt[0]) and lt[0] < log_teff:
+        return None
+    idx = next(
+        (i for i, v in enumerate(lt) if math.isfinite(v) and v <= log_teff),
+        None,
+    )
+    if idx is None:
+        return None
+    if idx == 0:
+        return _interp_row(hist, 0, 0, 0.0)
+    if not math.isfinite(lt[idx - 1]):
+        return None
+    dt = lt[idx - 1] - lt[idx]
+    w = 0.0 if dt == 0.0 else (lt[idx - 1] - log_teff) / dt
+    return _interp_row(hist, idx - 1, idx, w)
+
+
 def _end_point(hist: dict[str, list[float]]) -> dict[str, float] | None:
     age = hist.get("star_age")
     if not age:
@@ -363,6 +394,7 @@ def summarize_run(
     label: str = "",
     xc_targets: tuple[float, ...] = DEFAULT_XC_TARGETS,
     yc_targets: tuple[float, ...] = DEFAULT_YC_TARGETS,
+    log_teff_targets: tuple[float, ...] = (),
 ) -> RunSummary:
     """Parse one saved ``star_run`` directory into a :class:`RunSummary`."""
     hist_path = run_dir / "LOGS" / "history.data"
@@ -459,6 +491,10 @@ def summarize_run(
         pt = _interp_at_yc(hist, yc)
         if pt is not None:
             checkpoints[f"Yc={yc:g}"] = pt
+    for lt in log_teff_targets:
+        pt = _interp_at_log_teff(hist, lt)
+        if pt is not None:
+            checkpoints[f"logTeff={lt:g}"] = pt
 
     return RunSummary(
         label=label or run_dir.name,
@@ -544,6 +580,7 @@ def _build_ladder(
     entries: list[tuple[str, pathlib.Path]],
     xc_targets: tuple[float, ...],
     yc_targets: tuple[float, ...],
+    log_teff_targets: tuple[float, ...] = (),
 ) -> VariantLadder:
     valid: list[RunSummary] = []
     excluded: list[tuple[str, str]] = []
@@ -564,6 +601,7 @@ def _build_ladder(
                 label=label,
                 xc_targets=xc_targets,
                 yc_targets=yc_targets,
+                log_teff_targets=log_teff_targets,
             )
         except FileNotFoundError as exc:
             excluded.append((label, f"missing file: {exc.filename or exc}"))
@@ -736,10 +774,11 @@ def score_case_ladders(
     on_label: str = "on",
     xc_targets: tuple[float, ...] = DEFAULT_XC_TARGETS,
     yc_targets: tuple[float, ...] = DEFAULT_YC_TARGETS,
+    log_teff_targets: tuple[float, ...] = (),
 ) -> CaseScorecard:
     """Build a :class:`CaseScorecard` from coarsest-to-finest ladders."""
-    off = _build_ladder(off_entries, xc_targets, yc_targets)
-    on = _build_ladder(on_entries, xc_targets, yc_targets)
+    off = _build_ladder(off_entries, xc_targets, yc_targets, log_teff_targets)
+    on = _build_ladder(on_entries, xc_targets, yc_targets, log_teff_targets)
     off_fine = off.levels[-1]
     on_fine = on.levels[-1]
     shift_fine = _diff_checkpoints(on_fine, off_fine)
@@ -801,6 +840,7 @@ def score_case(
     fine_label: str = "fine",
     xc_targets: tuple[float, ...] = DEFAULT_XC_TARGETS,
     yc_targets: tuple[float, ...] = DEFAULT_YC_TARGETS,
+    log_teff_targets: tuple[float, ...] = (),
 ) -> CaseScorecard:
     """Convenience wrapper for 2-level (``base``/``fine``) comparisons."""
     off_entries = [(base_label, off_base_dir)]
@@ -817,6 +857,7 @@ def score_case(
         on_label=on_label,
         xc_targets=xc_targets,
         yc_targets=yc_targets,
+        log_teff_targets=log_teff_targets,
     )
 
 
@@ -1108,8 +1149,17 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--on-label", default="on")
     parser.add_argument("--base-label", default="base")
     parser.add_argument("--fine-label", default="fine")
-    parser.add_argument("--xc", default="0.5,0.3,0.1,0.01")
-    parser.add_argument("--yc", default="0.8,0.5,0.2,0.05")
+    parser.add_argument("--xc", default=None)
+    parser.add_argument("--yc", default=None)
+    parser.add_argument(
+        "--log-teff",
+        default="",
+        help=(
+            "Comma-separated descending log_Teff thresholds (e.g. WDs); "
+            "stars crossing log_Teff more than once record the first "
+            "downward crossing only."
+        ),
+    )
     parser.add_argument("--format", choices=("md", "tsv", "json"), default="md")
     parser.add_argument("--output", type=pathlib.Path)
     return parser
@@ -1117,8 +1167,17 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    xc_targets = _parse_targets(args.xc)
-    yc_targets = _parse_targets(args.yc)
+    log_teff_targets = _parse_targets(args.log_teff)
+    xc_targets = (
+        _parse_targets(args.xc)
+        if args.xc is not None
+        else (() if log_teff_targets else DEFAULT_XC_TARGETS)
+    )
+    yc_targets = (
+        _parse_targets(args.yc)
+        if args.yc is not None
+        else (() if log_teff_targets else DEFAULT_YC_TARGETS)
+    )
     cards: list[CaseScorecard] = []
     if args.root is not None:
         discovered = discover_ladders(
@@ -1144,6 +1203,7 @@ def main(argv: list[str] | None = None) -> int:
                     on_label=args.on_label,
                     xc_targets=xc_targets,
                     yc_targets=yc_targets,
+                    log_teff_targets=log_teff_targets,
                 )
             )
     elif args.off_ladder and args.on_ladder:
@@ -1156,6 +1216,7 @@ def main(argv: list[str] | None = None) -> int:
                 on_label=args.on_label,
                 xc_targets=xc_targets,
                 yc_targets=yc_targets,
+                log_teff_targets=log_teff_targets,
             )
         )
     else:
@@ -1179,6 +1240,7 @@ def main(argv: list[str] | None = None) -> int:
                 fine_label=args.fine_label,
                 xc_targets=xc_targets,
                 yc_targets=yc_targets,
+                log_teff_targets=log_teff_targets,
             )
         )
 
