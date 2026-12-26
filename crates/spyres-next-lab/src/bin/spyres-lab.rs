@@ -33,8 +33,9 @@ const USAGE: &str = "usage:
 [--policy exact|fast] [--ledger PATH] [--json-out PATH]
   spyres-lab toy run|converge --mass M --out DIR [options]
   spyres-lab scoreboard --manifest PATH --mesa-dir PATH [--tdc] \
-[--captures-dir PATH] [--runs-dir PATH] [--include-unlisted] \
-[--git-rev REV] [--json-out PATH] [--md-out PATH]";
+[--captures-dir PATH] [--allowed-cases PATH] [--declarations-json PATH] \
+[--runs-dir PATH] [--include-unlisted] [--git-rev REV] [--json-out PATH] \
+[--md-out PATH]";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();

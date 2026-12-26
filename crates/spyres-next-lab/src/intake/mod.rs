@@ -47,7 +47,7 @@ pub(crate) use table::{is_stop_control, TDC};
 pub use table::{table_names, CaseStops, NAMED};
 
 use read::{Effective, Entry, FType};
-use spyres_next_star::hooks::{ControlDecl, ControlUse, Declaration};
+use spyres_next_star::hooks::{ControlUse, Declaration};
 use spyres_next_star::mesa_limits::{LimitClass, MesaLimitControls, MesaValue};
 use spyres_next_star::not_reached::{NotReached, Reach};
 use spyres_next_star::recipe::StarConfig;
@@ -631,6 +631,41 @@ fn push_not_reached(lines: &[Line], cfg: &mut StarConfig) {
     }
 }
 
+/// Owned counterpart of [`ControlUse`] for declarations loaded from JSON.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OwnedControlUse {
+    /// Read by the named hook of the case's hook set.
+    Hook(String),
+    /// Read only to form output that the run does not write.
+    OutputOnly(String),
+    /// Read by nothing in the case's extras.
+    Unread,
+}
+
+/// Owned counterpart of [`ControlDecl`] for declarations loaded from JSON.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OwnedControlDecl {
+    /// Entry name as the intake names it, lower case (e.g. `x_ctrl(2)`).
+    pub name: String,
+    /// How the extras use this entry.
+    pub usage: OwnedControlUse,
+    /// Upstream read locations (`file:line`), empty when unread.
+    pub reads: String,
+}
+
+/// Owned counterpart of [`Declaration`] for declarations loaded from JSON.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OwnedDeclaration {
+    /// Expected SHA-256 (lower-case hex) of `src/run_star_extras.f90`.
+    pub extras_sha256: String,
+    /// Declared `x_*ctrl` entries.
+    pub controls: Vec<OwnedControlDecl>,
+    /// Outputs MESA writes that the run does not.
+    pub not_written: Vec<String>,
+    /// Upstream `file:line` sites requesting step redo or retry.
+    pub redo_or_retry: Vec<String>,
+}
+
 impl CaseConfig {
     /// Applies the declaration `decl` of the case's hook set
     /// ([`spyres_next_star::hooks`]): each `x_*ctrl` entry it declares
@@ -649,6 +684,49 @@ impl CaseConfig {
     pub fn apply_declaration(
         &mut self,
         decl: &Declaration,
+    ) -> Result<(), ConfigError> {
+        let owned = OwnedDeclaration {
+            extras_sha256: decl.extras_sha256.to_owned(),
+            controls: decl
+                .controls
+                .iter()
+                .map(|c| OwnedControlDecl {
+                    name: c.name.to_owned(),
+                    usage: match c.usage {
+                        ControlUse::Hook(h) => {
+                            OwnedControlUse::Hook(h.to_owned())
+                        }
+                        ControlUse::OutputOnly(w) => {
+                            OwnedControlUse::OutputOnly(w.to_owned())
+                        }
+                        ControlUse::Unread => OwnedControlUse::Unread,
+                    },
+                    reads: c.reads.to_owned(),
+                })
+                .collect(),
+            not_written: decl
+                .not_written
+                .iter()
+                .map(|w| (*w).to_owned())
+                .collect(),
+            redo_or_retry: decl
+                .redo_or_retry
+                .iter()
+                .map(|r| (*r).to_owned())
+                .collect(),
+        };
+        self.apply_owned_declaration(&owned)
+    }
+
+    /// As [`Self::apply_declaration`], taking an owned [`OwnedDeclaration`]
+    /// parsed from JSON without leaking strings.
+    ///
+    /// # Errors
+    ///
+    /// Same validation errors as [`Self::apply_declaration`].
+    pub fn apply_owned_declaration(
+        &mut self,
+        decl: &OwnedDeclaration,
     ) -> Result<(), ConfigError> {
         let dir = self
             .report
@@ -689,7 +767,7 @@ impl CaseConfig {
         }
         // A declaration speaks only for the case's own entries: no engine
         // control can be declared honoured, output-only or inert.
-        if let Some(c) = decl.controls.iter().find(|c| !is_x_entry(c.name)) {
+        if let Some(c) = decl.controls.iter().find(|c| !is_x_entry(&c.name)) {
             return Err(ConfigError::InvalidSetting {
                 name: "run_star_extras",
                 value: format!(
@@ -710,21 +788,21 @@ impl CaseConfig {
                 "the case's hook set was declared from this file".to_owned(),
             );
         }
-        let class_of = |c: &ControlDecl| match c.usage {
-            ControlUse::Hook(h) => Class::Honoured(format!(
+        let class_of = |c: &OwnedControlDecl| match &c.usage {
+            OwnedControlUse::Hook(h) => Class::Honoured(format!(
                 "read by the case hook {h} ({})",
                 c.reads
             )),
-            ControlUse::OutputOnly(what) => Class::OutputMissing(format!(
+            OwnedControlUse::OutputOnly(what) => Class::OutputMissing(format!(
                 "read only for output the run does not write: {what} ({})",
                 c.reads
             )),
-            ControlUse::Unread => Class::Inert(
+            OwnedControlUse::Unread => Class::Inert(
                 "set by the case; read by nothing in its run_star_extras \
                  (declared by its hook set)",
             ),
         };
-        for c in decl.controls {
+        for c in &decl.controls {
             match self
                 .report
                 .lines
@@ -734,14 +812,14 @@ impl CaseConfig {
                 Some(l) => l.class = class_of(c),
                 None => self.report.lines.push(Line {
                     group: "controls",
-                    name: c.name.to_owned(),
+                    name: c.name.clone(),
                     value: "(default)".to_owned(),
                     source: "default".to_owned(),
                     class: class_of(c),
                 }),
             }
         }
-        for what in decl.not_written {
+        for what in &decl.not_written {
             self.report.lines.push(Line {
                 group: "extras",
                 name: "run_star_extras".to_owned(),

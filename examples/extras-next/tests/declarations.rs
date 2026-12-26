@@ -275,11 +275,15 @@ fn the_json_listing_has_every_case_and_entry() {
     let j = declarations_json();
     let all = all_declarations();
     assert_eq!(j.matches("\"case\": ").count(), all.len());
+    assert_eq!(j.matches("\"redo_or_retry\": ").count(), all.len());
     for (case, d) in &all {
         assert_eq!(j.matches(&format!("\"case\": \"{case}\"")).count(), 1);
         assert!(j.contains(d.extras_sha256));
         for c in d.controls {
             assert!(j.contains(&format!("\"name\": \"{}\"", c.name)));
+        }
+        for r in d.redo_or_retry {
+            assert!(j.contains(r));
         }
     }
     let n_out: usize = all.iter().map(|(_, d)| d.not_written.len()).sum();
