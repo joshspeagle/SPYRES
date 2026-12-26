@@ -1823,11 +1823,19 @@ fn solver_tuning_and_switched_off_controls_are_classed_and_live_ones_stay_refuse
     starts(&c, "controls", "warning_limit_for_max_residual", "Inert(");
     starts(&c, "controls", "op_split_burn_min_t", "Inert(");
     starts(&c, "controls", "gradt_excess_f2", "Inert(");
+    // The gradr latch is honoured off, as MESA's default (`#2222`).
+    starts(
+        &c,
+        "controls",
+        "make_gradr_sticky_in_solver_iters",
+        "Honoured(",
+    );
+    assert_eq!(c.config.gradr_sticky, (false, 1e99));
     // With the switches on, the start-state and shortcut classes apply,
     // and the live gradT excess reduction stays refused.
     let c = read(
         "  new_Z = 0.03\n  change_initial_Z = .true.\n",
-        "  op_split_burn = .true.\n  op_split_burn_min_T = 1d9\n  op_split_burn_min_T_for_variable_T_solver = 1d10\n  okay_to_reduce_gradT_excess = .true.\n  gradT_excess_f2 = 1d-2\n",
+        "  op_split_burn = .true.\n  op_split_burn_min_T = 1d9\n  op_split_burn_min_T_for_variable_T_solver = 1d10\n  okay_to_reduce_gradT_excess = .true.\n  gradT_excess_f2 = 1d-2\n  make_gradr_sticky_in_solver_iters = .true.\n  min_logT_for_make_gradr_sticky_in_solver_iters = 9.5d0\n",
     );
     starts(&c, "star_job", "new_z", "Borrowed(");
     // The split burn of the hot cells is ported (`#2205`); its
@@ -1836,6 +1844,20 @@ fn solver_tuning_and_switched_off_controls_are_classed_and_live_ones_stay_refuse
     starts(&c, "controls", "op_split_burn", "Honoured(");
     starts(&c, "controls", "op_split_burn_min_t", "Honoured(");
     starts(&c, "controls", "fe56ec_fake_factor", "Honoured(");
+    // Both keys of the gradr latch reach the configuration (`#2222`).
+    starts(
+        &c,
+        "controls",
+        "make_gradr_sticky_in_solver_iters",
+        "Honoured(",
+    );
+    starts(
+        &c,
+        "controls",
+        "min_logt_for_make_gradr_sticky_in_solver_iters",
+        "Honoured(",
+    );
+    assert_eq!(c.config.gradr_sticky, (true, 9.5));
     let refused = c.report.refused_keys();
     assert!(
         refused.contains("okay_to_reduce_gradt_excess"),

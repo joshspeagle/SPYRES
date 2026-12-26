@@ -158,6 +158,10 @@ pub struct StarConfig {
     /// default `.false.`) couples the burn of every cell to the
     /// composition solve.
     pub op_split: Option<crate::opsplit::OpSplitSettings>,
+    /// MESA's `make_gradr_sticky_in_solver_iters` and
+    /// `min_logT_for_make_gradr_sticky_in_solver_iters` ([`crate::sticky`]):
+    /// default `(false, 1e99)`, MESA's, never.
+    pub gradr_sticky: (bool, f64),
     /// Convection settings.
     pub conv: Convection,
     /// MESA's `steps_before_use_TDC` (`#2225`): with `N > 0` and
@@ -657,6 +661,7 @@ impl StarConfig {
             net_log_tcut: MESA_NET_LOG_TCUT,
             max_safe_logt_for_rates: 10.0,
             op_split: None,
+            gradr_sticky: (false, 1e99),
             conv: Convection {
                 alpha,
                 criterion: Criterion::Schwarzschild,
@@ -1259,6 +1264,10 @@ impl StarConfig {
                 s.burn_record.clone_from(&composer.burn_record);
                 s.burn_scheme.clone_from(&composer.scheme_record);
                 s.op_split = op_split;
+                s.sticky = crate::sticky::GradrSticky::new(
+                    self.gradr_sticky.0,
+                    self.gradr_sticky.1,
+                );
                 s.face_terms = ledoux.as_ref().map(|l| l.face_terms.clone());
                 s.plan_iterate = self.remesh.then(|| Arc::clone(&mesh.iterate));
                 s.plan_iterate_cats = self.remesh && self.mesh_burn.is_some();
@@ -1438,6 +1447,7 @@ impl StarConfig {
             net_log_tcut,
             max_safe_logt_for_rates,
             op_split,
+            gradr_sticky,
             conv,
             steps_before_use_tdc,
             ledoux_smoothing,
@@ -1554,6 +1564,7 @@ impl StarConfig {
             ("net_log_tcut", d(net_log_tcut)),
             ("max_safe_logt_for_rates", d(max_safe_logt_for_rates)),
             ("op_split", d(op_split)),
+            ("gradr_sticky", d(gradr_sticky)),
             ("mixing_length_alpha", d(&conv.alpha)),
             ("criterion", d(&conv.criterion)),
             (

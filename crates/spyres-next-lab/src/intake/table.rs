@@ -236,6 +236,34 @@ fn op_split_controls(
     })
 }
 
+/// MESA's `make_gradr_sticky_in_solver_iters` and its temperature switch
+/// (`turb_info.f90:48-62, 213-224`), honoured by the engine's latch
+/// (`spyres_next_star::sticky`, `#2222`); `None` for other controls.
+fn gradr_sticky_controls(
+    name: &str,
+    v: &dyn Values,
+    cfg: &mut StarConfig,
+) -> Option<Class> {
+    const SWITCH: &str = "make_gradr_sticky_in_solver_iters";
+    const MIN_LOG_T: &str = "min_logt_for_make_gradr_sticky_in_solver_iters";
+    if name != SWITCH && name != MIN_LOG_T {
+        return None;
+    }
+    let get = |n: &str| v.get("controls", n, 1);
+    let (Some(on), Some(min_log_t)) = (flag(get(SWITCH)), real(get(MIN_LOG_T)))
+    else {
+        return Some(refused(
+            name,
+            "the latch's switch or threshold has no value",
+        ));
+    };
+    cfg.gradr_sticky = (on, min_log_t);
+    Some(Class::Honoured(format!(
+        "{}: a face found with no_mixing in a Newton evaluation after the fourth correction (MESA's solver_iter > 3, the engine's evaluation 5 on) stays radiative, gradT = gradr, for the rest of the solve; on when the switch is or when the threshold is below 1d20 and the hottest start cell reaches it (turb_info.f90:48-62, 213-224, 291-330); cleared at each structure solve (hydro_vars.f90:567-570)",
+        if on || min_log_t < 1e20 { "on" } else { "off" }
+    )))
+}
+
 /// Controls set away from MESA's default that act only inside MESA's own
 /// Newton iteration or behind a switch that is off (`#2225`); `None` for
 /// the others.
@@ -797,7 +825,6 @@ const OFF_SWITCHES: &[(&str, &str)] = &[
     ("use_starting_composition_for_kap", "micro.f90:589"),
     ("use_simple_es_for_kap", "kap_support.f90:302"),
     ("use_mass_corrections", "hydro_momentum.f90, brunt.f90:139"),
-    ("make_gradr_sticky_in_solver_iters", "hydro_vars.f90:568"),
     ("okay_to_reduce_gradt_excess", "turb_info.f90:422"),
     ("use_superad_reduction", "turb_support.f90:346"),
     (
@@ -1409,6 +1436,8 @@ pub const NAMED: &[(&str, &str)] = &[
     ("controls", "op_split_burn_min_t_for_variable_t_solver"),
     ("controls", "op_split_burn_eps_nuc_infall_limit"),
     ("controls", "fe56ec_fake_factor"),
+    ("controls", "make_gradr_sticky_in_solver_iters"),
+    ("controls", "min_logt_for_make_gradr_sticky_in_solver_iters"),
     ("controls", "min_t_for_fe56ec_fake_factor"),
     ("controls", "max_delta_x_for_merge"),
     ("controls", "min_dq_for_xa"),
@@ -2262,6 +2291,9 @@ pub fn classify(
     }
     if group == "controls" {
         if let Some(c) = op_split_controls(name, v, cfg) {
+            return Some(c);
+        }
+        if let Some(c) = gradr_sticky_controls(name, v, cfg) {
             return Some(c);
         }
     }

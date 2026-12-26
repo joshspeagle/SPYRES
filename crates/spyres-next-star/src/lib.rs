@@ -73,6 +73,7 @@ pub mod safeguards;
 pub mod sig_limit;
 pub mod snap;
 pub mod species;
+pub mod sticky;
 pub mod stops;
 pub mod surface;
 pub mod surface_solve;

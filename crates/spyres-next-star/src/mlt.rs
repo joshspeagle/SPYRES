@@ -574,6 +574,22 @@ fn mlt_core<R: Real>(
     }
 }
 
+/// MESA's `set_no_mixing` at a face (`star/private/turb_info.f90:
+/// 291-330`): `gradT = gradr` with its partials, no convective speed and
+/// no mixing, class `no_mixing`.
+#[must_use]
+pub fn no_mixing<R: Real>(f: &FaceIn<R>) -> (FaceOut<R>, MixClass) {
+    let (grad_rad, h_p) = gradr_hp(f);
+    let out = FaceOut {
+        grad_rad,
+        grad_t: grad_rad,
+        v_c: R::cst(0.0),
+        d_mix: R::cst(0.0),
+        h_p,
+    };
+    (out, MixClass::None)
+}
+
 /// The radiative gradient and the pressure scale height at a face
 /// (module documentation).
 fn gradr_hp<R: Real>(f: &FaceIn<R>) -> (R, R) {

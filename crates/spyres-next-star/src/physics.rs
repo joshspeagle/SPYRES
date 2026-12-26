@@ -89,8 +89,8 @@ use crate::consts::{FOUR_PI, G, L_SUN};
 use crate::conv_speed::{kernel, TdcStart};
 use crate::dual::Dual;
 use crate::mlt::{
-    mlt_criterion, mlt_criterion_with, Convection, FaceIn, FaceOut, MixClass,
-    MltOption,
+    mlt_criterion, mlt_criterion_with, no_mixing, Convection, FaceIn, FaceOut,
+    MixClass, MltOption,
 };
 use crate::species::{Species, StarNetwork};
 use crate::surface::{Surface, SurfaceError};
@@ -670,6 +670,25 @@ struct ZoneConst {
     /// Time-dependent convection at the zone's outer face (`None`: the
     /// local theory, [`crate::mlt::mlt_criterion_with`]).
     tdc: Option<TdcStep>,
+    /// The zone's outer face is latched radiative
+    /// ([`crate::sticky::GradrSticky`]).
+    sticky: bool,
+}
+
+/// MESA's `do1_mlt_2` at the zone's outer face from its inputs `face`:
+/// `no_mixing` with `gradT = gradr` where the face is latched radiative
+/// (`set_no_mixing('gradr_sticky')`, `turb_info.f90:220-223`), else the
+/// mixing-length theory with the time-dependent context `tdc`.
+#[inline]
+fn face_mlt<R: Real>(
+    face: &FaceIn<R>,
+    z: &ZoneConst,
+    tdc: Option<&TdcStep>,
+) -> Result<(FaceOut<R>, MixClass), TdcError> {
+    if z.sticky {
+        return Ok(no_mixing(face));
+    }
+    mlt_criterion_with(face, &z.conv, z.glc, tdc.map(|s| (s, kernel::<R>())))
 }
 
 /// Constants of one zone's [`EnergyForm::TotalEnergy`] terms: its mass and
@@ -732,28 +751,11 @@ fn t_tau_rows<R: Real>(
         return Err(SurfaceError::Unavailable.into());
     };
     let r = own.ln_r.exp();
-    let face = FaceIn {
-        t: own.ln_t.exp(),
-        rho,
-        p,
-        kap: own.kap,
-        cp: own.cp,
-        grad_ad: own.grad_ad,
-        chi_rho: own.chi_rho,
-        chi_t: own.chi_t,
-        m: z.m_face,
-        r,
-        lum: own.lum,
-    };
+    let face = surface_face_in(z, own, rho, p, r);
     // MESA's `k = 1` takes TDC unless `mlt_make_surface_no_mixing` makes
     // it radiative before the convection is called (`turb_info.f90:137-140`).
     let tdc = z.tdc.as_ref().filter(|_| !s.surface_no_mixing);
-    let (fc, _) = mlt_criterion_with(
-        &face,
-        &z.conv,
-        z.glc,
-        tdc.map(|t| (t, kernel::<R>())),
-    )?;
+    let (fc, _) = face_mlt(&face, z, tdc)?;
     let grad_t = if s.surface_no_mixing {
         fc.grad_rad
     } else {
@@ -793,6 +795,33 @@ fn t_tau_rows<R: Real>(
         z.dm,
         atm,
     )?)
+}
+
+/// The mixing-length inputs at the surface face (MESA's `k = 1`): the
+/// outer cell's own values, with its density `rho`, pressure `p` and
+/// radius `r` (`get_grada_face` and the other face values at `k = 1`,
+/// `star/private/star_utils.f90:3947-3948`).
+#[inline]
+fn surface_face_in<R: Real>(
+    z: &ZoneConst,
+    own: &Cell<R>,
+    rho: R,
+    p: R,
+    r: R,
+) -> FaceIn<R> {
+    FaceIn {
+        t: own.ln_t.exp(),
+        rho,
+        p,
+        kap: own.kap,
+        cp: own.cp,
+        grad_ad: own.grad_ad,
+        chi_rho: own.chi_rho,
+        chi_t: own.chi_t,
+        m: z.m_face,
+        r,
+        lum: own.lum,
+    }
 }
 
 /// The four residual rows of one zone, in the order
@@ -885,12 +914,7 @@ fn zone_rows<R: Real, E: Extras>(
             let (t_out, t_own) = (o.ln_t.exp(), own.ln_t.exp());
             let face =
                 face_in(&o, &own, t_out, t_own, z.dm_out, z.dm, z.m_face);
-            let (fc, _) = mlt_criterion_with(
-                &face,
-                &z.conv,
-                z.glc,
-                z.tdc.as_ref().map(|s| (s, kernel::<R>())),
-            )?;
+            let (fc, _) = face_mlt(&face, z, z.tdc.as_ref())?;
             let p_face = face.p;
             let r = own.ln_r.exp();
             let r2 = r * r;
@@ -1489,6 +1513,9 @@ pub struct StarStructure {
     /// no partials (`hydro_energy.f90:228-232`) and the start energy is the
     /// burned composition's (`struct_burn_mix.f90:302`).
     pub op_split: Option<crate::opsplit::SharedOpSplit>,
+    /// MESA's `make_gradr_sticky_in_solver_iters` ([`crate::sticky`]):
+    /// faces latched radiative for the rest of the solve.
+    pub sticky: crate::sticky::GradrSticky,
     /// The Ledoux composition term per face, published by the mixing at
     /// the start of each try (`#2225`, P3a); `None` under Schwarzschild.
     pub face_terms: Option<crate::ledoux::FaceTerms>,
@@ -1737,6 +1764,7 @@ impl StarStructure {
             burn_record: None,
             burn_scheme: None,
             op_split: None,
+            sticky: crate::sticky::GradrSticky::default(),
             face_terms: None,
             alpha_slot: None,
             alpha_face: Vec::new(),
@@ -1906,6 +1934,7 @@ impl StarStructure {
                 ZoneAtm::default()
             },
             tdc: self.tdc_start.as_ref().and_then(|t| t.step(k, ctx_dt)),
+            sticky: self.sticky.is_latched(k),
         }
     }
 
@@ -2399,18 +2428,19 @@ impl StarStructure {
         (1..nz)
             .map(|k| {
                 let z = self.zone_const(self.dt_try, trial, k);
-                face_mixing_with(
-                    &cells.plain::<P>(k - 1),
-                    &cells.plain::<P>(k),
+                let (out, own) = (cells.plain::<P>(k - 1), cells.plain::<P>(k));
+                let face = face_in(
+                    &out,
+                    &own,
+                    out.ln_t.exp(),
+                    own.ln_t.exp(),
                     z.dm_out,
                     z.dm,
                     z.m_face,
-                    z.conv,
-                    z.glc,
-                    z.tdc.as_ref(),
-                )
-                .map(|(p, f, c)| (p.val(), f, c))
-                .map_err(|e| failure(e, k))
+                );
+                face_mlt(&face, &z, z.tdc.as_ref())
+                    .map(|(f, c)| (face.p.val(), f, c))
+                    .map_err(|e| failure(e, k))
             })
             .collect()
     }
@@ -2462,27 +2492,78 @@ impl StarStructure {
         };
         let own = cells.plain::<P>(0);
         let z = self.zone_const(self.dt_try, trial, 0);
-        let face = FaceIn {
-            t: own.ln_t.exp(),
-            rho: own.ln_rho.exp(),
-            p: own.ln_p.exp(),
-            kap: own.kap,
-            cp: own.cp,
-            grad_ad: own.grad_ad,
-            chi_rho: own.chi_rho,
-            chi_t: own.chi_t,
-            m: z.m_face,
-            r: own.ln_r.exp(),
-            lum: own.lum,
+        let face = surface_face_in(
+            &z,
+            &own,
+            own.ln_rho.exp(),
+            own.ln_p.exp(),
+            own.ln_r.exp(),
+        );
+        face_mlt(&face, &z, z.tdc.as_ref())
+            .map(|(fc, _)| fc.v_c.val())
+            .map_err(|e| failure(e, 0))
+    }
+
+    /// Latches the faces of `ctx.zones` that this evaluation finds
+    /// `no_mixing` ([`crate::sticky::GradrSticky::record`]), from the face
+    /// inputs the rows take; nothing unless the evaluation latches
+    /// (`turb_info.f90:55-61`). Under the grey boundary zone 0 has no
+    /// surface face; under `mlt_make_surface_no_mixing` the surface face is
+    /// `no_mixing` before the theory is called (`:137-140`).
+    fn latch_faces<P: MathPolicy, E: Extras>(
+        &self,
+        ctx: &AssemblyCtx<'_, E>,
+    ) -> Result<(), SolveError> {
+        if !self.sticky.latching() {
+            return Ok(());
+        }
+        let trial = ctx.trial;
+        let cells = CellData {
+            trial,
+            derived: ctx.derived,
+            net: None,
         };
-        mlt_criterion_with(
-            &face,
-            &z.conv,
-            z.glc,
-            z.tdc.as_ref().map(|t| (t, kernel::<Plain<P>>())),
-        )
-        .map(|(fc, _)| fc.v_c.val())
-        .map_err(|e| failure(e, 0))
+        for k in ctx.zones.clone() {
+            if self.sticky.is_latched(k) {
+                continue;
+            }
+            let z = self.zone_const(ctx.dt, trial, k);
+            let own = cells.plain::<P>(k);
+            let class = if k == 0 {
+                match z.surface.t_tau() {
+                    None => continue,
+                    Some(s) if s.surface_no_mixing => MixClass::None,
+                    Some(_) => {
+                        let face = surface_face_in(
+                            &z,
+                            &own,
+                            own.ln_rho.exp(),
+                            own.ln_p.exp(),
+                            own.ln_r.exp(),
+                        );
+                        face_mlt(&face, &z, z.tdc.as_ref())
+                            .map_err(|e| failure(e, 0))?
+                            .1
+                    }
+                }
+            } else {
+                let out = cells.plain::<P>(k - 1);
+                let face = face_in(
+                    &out,
+                    &own,
+                    out.ln_t.exp(),
+                    own.ln_t.exp(),
+                    z.dm_out,
+                    z.dm,
+                    z.m_face,
+                );
+                face_mlt(&face, &z, z.tdc.as_ref())
+                    .map_err(|e| failure(e, k))?
+                    .1
+            };
+            self.sticky.record(k, class);
+        }
+        Ok(())
     }
 }
 
@@ -2902,6 +2983,7 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
         }
         self.m_face = face_masses(&trial.dm);
         self.dt_try = dt;
+        self.sticky.start_solve(&self.ln_t_start, nz);
         self.eps_diffusion.clear();
         if self.diffusion_heat != 0.0 {
             // MESA's `eps_diffusion` of this try's diffusion call; none
@@ -3031,6 +3113,7 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
         work: &mut CostCounters,
     ) -> Result<(), SolveError> {
         let _timer = timers::guard(Slot::Net);
+        self.sticky.begin_evaluation();
         self.network_at::<P>(ctx.trial, scratch, work)?;
         if let Some(slot) = &self.plan_iterate {
             let (d, t) = (ctx.derived, ctx.trial);
@@ -3099,7 +3182,7 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
                     f[k * NV + pos] += r;
                 }
             }
-            return Ok(());
+            return self.latch_faces::<P, E>(ctx);
         }
         for k in ctx.zones.clone() {
             let z = self.zone_const(ctx.dt, trial, k);
@@ -3115,7 +3198,7 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
                 f[k * NV + pos] += r.val();
             }
         }
-        Ok(())
+        self.latch_faces::<P, E>(ctx)
     }
 
     fn jacobian<E: Extras>(
@@ -3157,7 +3240,7 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
                 let rows = rows.as_ref().map_err(|e| failure(*e, k))?;
                 add_jacobian_rows(jac, k, o, rows);
             }
-            return Ok(());
+            return self.latch_faces::<P, E>(ctx);
         }
         for k in ctx.zones.clone() {
             let z = self.zone_const(ctx.dt, trial, k);
@@ -3184,7 +3267,7 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
                 }
             }
         }
-        Ok(())
+        self.latch_faces::<P, E>(ctx)
     }
 
     /// One dual pass for both: the residual is the rows' values, which the
@@ -3214,7 +3297,7 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
             }
             add_jacobian_rows(jac, k, o, &rows.map(|(_, d)| d));
         }
-        Ok(())
+        self.latch_faces::<P, E>(ctx)
     }
 }
 
