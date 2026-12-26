@@ -234,7 +234,11 @@ pub fn work_dir_override(work_dir: &Path, net_name: &str) -> Option<String> {
         }
     }
     // The bundle also holds the folder's README.rst, which no network reads.
-    for n in nets.keys().filter(|n| !n.ends_with(".rst")) {
+    for n in nets.keys().filter(|n| {
+        !std::path::Path::new(n)
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("rst"))
+    }) {
         for p in [work_dir.join(n), work_dir.join("nets").join(n)] {
             if p.is_file() {
                 return Some(format!("local network file {}", p.display()));
@@ -271,7 +275,8 @@ pub fn catalog_reaction_id(g: &NetGeneralInfo, name: &str) -> Option<usize> {
 // Weak rates.
 
 /// `get_weaklib_rates` for `g`: from `im` when given, else the frozen
-/// evaluation. `im` is [`image_of`]`(g)`, resolved once by the caller when
+/// evaluation, with the degeneracy `eta = [eta, d/d ln rho, d/d ln T]`
+/// (read only by special weak rates, which an image never has). `im` is [`image_of`]`(g)`, resolved once by the caller when
 /// it compiles the network, so the hot path takes no lock.
 ///
 /// # Errors
@@ -290,6 +295,7 @@ pub fn weaklib_rates(
     abar: f64,
     zbar: f64,
     z2bar: f64,
+    eta: [f64; 3],
 ) -> Result<(), String> {
     match im {
         Some(im) => {
@@ -297,8 +303,8 @@ pub fn weaklib_rates(
             weak_rates(im, w, temp, rho, ye)
         }
         None => spyres_net::weak_eval::get_weaklib_rates(
-            g, w, temp, log_t, rho, log_rho, ye, abar, zbar, z2bar, 0.0, 0.0,
-            0.0, 1.0, false,
+            g, w, temp, log_t, rho, log_rho, ye, abar, zbar, z2bar, eta[0],
+            eta[2], eta[1], 1.0, false,
         )
         .map_err(|e| e.to_string()),
     }

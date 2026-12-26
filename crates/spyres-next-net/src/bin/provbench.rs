@@ -37,6 +37,7 @@ fn main() {
         abar: zones.iter().map(|z| z.abar).collect(),
         zbar: zones.iter().map(|z| z.zbar).collect(),
         x: xs,
+        eta: Vec::new(),
     };
     let mut out = NetOut::default();
     let mut h = NetHints::default();

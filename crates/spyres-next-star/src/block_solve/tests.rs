@@ -182,7 +182,7 @@ fn serial_and_1_2_4_threads_give_the_same_bits_for_both_kernels() {
 
 #[test]
 fn fixed_and_run_time_sizes_give_the_same_bits() {
-    for n in [8, 18, 21, 22] {
+    for n in [8, 10, 18, 21, 22, 25, 26] {
         let sys = Arc::new(system(n, 300, 0xf1d0 + n as u64));
         for kernel in [Kernel::Inverse, Kernel::Lu] {
             let fixed = solve(&sys, kernel, None).unwrap();

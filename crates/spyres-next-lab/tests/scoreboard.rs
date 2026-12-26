@@ -35,7 +35,8 @@ fn write_file(path: &Path, text: &str) {
 fn write_min_defaults(mesa_dir: &Path) {
     write_file(
         &mesa_dir.join("star/defaults/star_job.defaults"),
-        "create_pre_main_sequence_model = .false.\n\
+        "adjust_abundances_for_new_isos = .true.\n\
+         create_pre_main_sequence_model = .false.\n\
          load_saved_model = .false.\n\
          relax_initial_mass = .false.\n\
          relax_angular_momentum_constant_omega_center = .true.\n",

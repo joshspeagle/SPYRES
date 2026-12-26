@@ -42,6 +42,7 @@ fn main() {
                 lt * ln10,
                 comp.abar,
                 comp.zbar,
+                [0.0; 3],
                 &mut o,
             ) {
                 Ok(()) => ok += 1,

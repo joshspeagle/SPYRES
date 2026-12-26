@@ -35,6 +35,9 @@ spyres-ionization = { path = "../spyres-ionization" }
 spyres-next-capture = { path = "../spyres-next-capture" }
 # Face remap oracle (`#2225`): the frozen piecewise monotone cubic.
 spyres-interp1d = { path = "../spyres-interp1d" }
+# Weak-rate degeneracy oracle (`#2205`): the frozen network evaluation.
+spyres-net = { path = "../spyres-net" }
+spyres-rates = { path = "../spyres-rates" }
 
 [lints]
 workspace = true

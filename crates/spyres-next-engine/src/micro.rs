@@ -179,6 +179,12 @@ pub struct ThermoBatch {
     pub zbar: Vec<f64>,
     /// Mass fractions over the batch zones, species-major.
     pub x: SpeciesMajor,
+    /// Electron degeneracy `eta` per zone with its partials,
+    /// `[eta, d eta/d ln rho, d eta/d ln T]`, from the equation of state at
+    /// the same state, for providers that read it (the `approx21`
+    /// network's weak rates, #2205). Empty when the batch does not carry
+    /// it; a provider that needs it then fails.
+    pub eta: Vec<[f64; 3]>,
 }
 
 impl ThermoBatch {
@@ -194,7 +200,8 @@ impl ThermoBatch {
         self.ln_rho.is_empty()
     }
 
-    /// Checks that every vector has the batch length.
+    /// Checks that every vector has the batch length (`eta` may also be
+    /// empty).
     ///
     /// # Errors
     ///
@@ -205,6 +212,7 @@ impl ThermoBatch {
             && self.abar.len() == n
             && self.zbar.len() == n
             && self.x.n_zones() == n
+            && (self.eta.is_empty() || self.eta.len() == n)
         {
             Ok(())
         } else {
@@ -266,7 +274,8 @@ impl Field {
     /// `from[i]` is `None`.
     #[must_use]
     pub fn gather(&self, from: &[Option<usize>]) -> Self {
-        let g = |v: &[f64]| from.iter().map(|k| k.map_or(0.0, |k| v[k])).collect();
+        let g =
+            |v: &[f64]| from.iter().map(|k| k.map_or(0.0, |k| v[k])).collect();
         Self {
             val: g(&self.val),
             d_ln_rho: g(&self.d_ln_rho),

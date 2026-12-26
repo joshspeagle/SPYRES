@@ -209,7 +209,20 @@ fn setup() -> (NetGeneralInfo, Vec<f64>) {
     (g, rf)
 }
 
-/// Evaluates at `ln T`, `ln rho` (finite differences).
+/// A degeneracy that moves with `ln T` and `ln rho`, with its exact
+/// partials (`[eta, d/d ln rho, d/d ln T]`), so that finite differences in
+/// `T` and `rho` reach the weak rates' `eta` terms (#2205): the linear
+/// form of [`test_eta`] in natural logarithms, not an EOS value.
+fn moving_eta(ln_t: f64, ln_r: f64) -> [f64; 3] {
+    let ln10 = core::f64::consts::LN_10;
+    [
+        0.4 * ln_r / ln10 - 0.5 * ln_t / ln10 + 1.5,
+        0.4 / ln10,
+        -0.5 / ln10,
+    ]
+}
+
+/// Evaluates at `ln T`, `ln rho` with [`moving_eta`] (finite differences).
 fn eval(
     n: &A21Net,
     ws: &mut A21Ws,
@@ -229,6 +242,7 @@ fn eval(
         s.abar,
         s.zbar,
         s.ye,
+        moving_eta(ln_t, ln_r),
         rf,
     )
     .unwrap();
@@ -239,8 +253,17 @@ fn eval(
 /// it shows at `1e-13`).
 fn eval_at(n: &A21Net, ws: &mut A21Ws, s: &State, rf: &[f64]) {
     let (t, rho) = (Exact::pow(10.0, s.lt), Exact::pow(10.0, s.lr));
-    n.eval::<PolyFast>(ws, &s.x, t, s.lt, rho, s.abar, s.zbar, s.ye, rf)
-        .unwrap();
+    n.eval::<PolyFast>(
+        ws, &s.x, t, s.lt, rho, s.abar, s.zbar, s.ye, [0.0; 3], rf,
+    )
+    .unwrap();
+}
+
+/// A degeneracy `[eta, d/d ln rho, d/d ln T]` for batch tests at
+/// `log10 T = lt`, `log10 rho = lr`: a test input of the size the EOS gives
+/// in hot zones (#2205), not an EOS value.
+fn test_eta(lt: f64, lr: f64) -> [f64; 3] {
+    [0.4 * lr - 0.5 * lt + 1.5, 1.2, -2.5]
 }
 
 fn maxabs(v: &[f64]) -> f64 {
@@ -469,6 +492,7 @@ fn provider_run<P: MathPolicy>() {
         abar: st.iter().map(|s| s.abar).collect(),
         zbar: st.iter().map(|s| s.zbar).collect(),
         x: xs,
+        eta: st.iter().map(|s| test_eta(s.lt, s.lr)).collect(),
     };
     let (mut out, mut hints, mut work) = (
         NetOut::default(),
@@ -511,6 +535,7 @@ fn provider_run<P: MathPolicy>() {
                 s.abar,
                 s.zbar,
                 ye,
+                batch.eta[k],
                 &vec![1.0; g.num_reactions],
             ),
             Arithmetic::Fast => a21.eval::<PolyFast>(
@@ -522,12 +547,22 @@ fn provider_run<P: MathPolicy>() {
                 s.abar,
                 s.zbar,
                 ye,
+                batch.eta[k],
                 &vec![1.0; g.num_reactions],
             ),
         }
         .unwrap();
-        net.eval_zone::<P>(&mut pws, &s.x, lr, lt, s.abar, s.zbar, &mut zn)
-            .unwrap();
+        net.eval_zone::<P>(
+            &mut pws,
+            &s.x,
+            lr,
+            lt,
+            s.abar,
+            s.zbar,
+            batch.eta[k],
+            &mut zn,
+        )
+        .unwrap();
         assert_eq!(
             out.eps_nuc.val[k].to_bits(),
             ws.eps_nuc.to_bits(),
@@ -892,11 +927,13 @@ fn shortcuts_change_no_output_bit_over_a_grid_in_t_rho_and_x() {
                 let run = |net: &A21Net, ws: &mut A21Ws| {
                     if fast {
                         net.eval::<PolyFast>(
-                            ws, x, t, lt, rho, c.abar, c.zbar, c.ye, &fac,
+                            ws, x, t, lt, rho, c.abar, c.zbar, c.ye, [0.0; 3],
+                            &fac,
                         )
                     } else {
                         net.eval::<Exact>(
-                            ws, x, t, lt, rho, c.abar, c.zbar, c.ye, &fac,
+                            ws, x, t, lt, rho, c.abar, c.zbar, c.ye, [0.0; 3],
+                            &fac,
                         )
                     }
                     .map_err(|e| e.0)
@@ -1036,6 +1073,7 @@ fn eps_only_run<P: MathPolicy>(net_name: &str) {
         abar,
         zbar,
         x: sx,
+        eta: zones.iter().map(|z| test_eta(z.2, z.3)).collect(),
     };
     let (mut full, mut only) = (NetOut::default(), NetOut::default());
     let (mut h1, mut h2) = (NetHints::default(), NetHints::default());
@@ -1190,7 +1228,8 @@ fn flux_pass_without_jacobian_skips_zero_fluxes_without_changing_a_bit() {
                     (spyres_math::pow(10.0, lt), spyres_math::pow(10.0, lr));
                 if net
                     .eval::<Exact>(
-                        &mut ws, x, t, lt, rho, c.abar, c.zbar, c.ye, &fac,
+                        &mut ws, x, t, lt, rho, c.abar, c.zbar, c.ye, [0.0; 3],
+                        &fac,
                     )
                     .is_err()
                 {
@@ -1300,11 +1339,11 @@ fn compose_run<P: MathPolicy>(net_name: &str) {
             for lr in [-8.0, -1.0, 1.5, 5.5, 8.0] {
                 let (lnr, lnt) = (lr * ln10, lt * ln10);
                 net.eval_zone::<P>(
-                    &mut ws1, x, lnr, lnt, c.abar, c.zbar, &mut full,
+                    &mut ws1, x, lnr, lnt, c.abar, c.zbar, [0.0; 3], &mut full,
                 )
                 .unwrap();
                 net.eval_zone_compose::<P>(
-                    &mut ws2, x, lnr, lnt, c.abar, c.zbar, &mut comp,
+                    &mut ws2, x, lnr, lnt, c.abar, c.zbar, [0.0; 3], &mut comp,
                 )
                 .unwrap();
                 let at = format!("{net_name} log T {lt} log rho {lr}");
@@ -1375,8 +1414,10 @@ fn compose_pass_keeps_y_dependent_terms_of_zero_rate_fluxes() {
     let fac = vec![1.0; g.num_reactions];
     let (lt, lr) = (8.6, 4.0);
     let (t, rho) = (spyres_math::pow(10.0, lt), spyres_math::pow(10.0, lr));
-    net.eval::<Exact>(&mut ws, &x, t, lt, rho, c.abar, c.zbar, c.ye, &fac)
-        .unwrap();
+    net.eval::<Exact>(
+        &mut ws, &x, t, lt, rho, c.abar, c.zbar, c.ye, [0.0; 3], &fac,
+    )
+    .unwrap();
     let (rs0, rs_t, rs_r) = ws.rates();
     let mut rs = rs0.to_vec();
     let (mut dy1, mut dy2) = (vec![0.0; rs.len()], vec![0.0; rs.len()]);
@@ -1526,14 +1567,17 @@ fn special_rate_tables_and_factors_match_frozen_and_change_helium_burning() {
             he.abar,
             he.zbar,
             ye,
+            [0.0; 3],
             rf,
         )
         .unwrap();
         ws.eps_nuc
     };
     let eps_tab_fac = eps_of(&a21, &mut aws, &rf);
-    net.eval_zone::<Exact>(&mut pws, &he.x, lr, lt, he.abar, he.zbar, &mut zn)
-        .unwrap();
+    net.eval_zone::<Exact>(
+        &mut pws, &he.x, lr, lt, he.abar, he.zbar, [0.0; 3], &mut zn,
+    )
+    .unwrap();
     assert_eq!(
         zn.eps_nuc.to_bits(),
         eps_tab_fac.to_bits(),

@@ -62,6 +62,7 @@ fn grid_batch() -> ThermoBatch {
         abar: vec![1.0; n],
         zbar: vec![1.0; n],
         x,
+        eta: Vec::new(),
     }
 }
 
@@ -174,6 +175,7 @@ fn white_dwarf_batch() -> (Vec<usize>, ThermoBatch) {
         abar: vec![1.0; n],
         zbar: vec![1.0; n],
         x,
+        eta: Vec::new(),
     };
     (ids, b)
 }

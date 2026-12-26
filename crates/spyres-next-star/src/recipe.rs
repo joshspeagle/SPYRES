@@ -319,6 +319,17 @@ pub struct StarConfig {
     pub first_model_of_run: bool,
     /// Lab: with `mesh_mesa_merge`, keep this mesh's floor everywhere.
     pub mesh_mesa_merge_only: bool,
+    /// Lab (`#2225`): plan the mesh by MESA's planner
+    /// ([`crate::remesh::StarMesh::mesa_planner`]); `false` by default.
+    pub mesh_mesa_planner: bool,
+    /// MESA's `min_dq_for_xa` for MESA's planner
+    /// ([`crate::remesh::MeshControls::mesa_min_dq_for_xa`], default
+    /// `1e-14`).
+    pub mesh_mesa_min_dq_for_xa: f64,
+    /// `max_delta_x_for_merge` for MESA's planner
+    /// ([`crate::remesh::MeshControls::max_delta_x_for_merge`], default
+    /// `0.1`).
+    pub mesh_max_delta_x_for_merge: f64,
     /// Lab probe: (splits allowed, merges allowed) in the remesher.
     pub mesh_ops: (bool, bool),
     /// Split cells take the parent's density and temperature (default; a
@@ -729,6 +740,9 @@ impl StarConfig {
             remesh_once: false,
             first_model_of_run: false,
             mesh_mesa_merge_only: false,
+            mesh_mesa_planner: false,
+            mesh_mesa_min_dq_for_xa: 1e-14,
+            mesh_max_delta_x_for_merge: 0.1,
             mesh_ops: (true, true),
             mesh_split_parent: true,
             mesh_max_rel_delta_ie: 0.05,
@@ -1214,6 +1228,14 @@ impl StarConfig {
         mesh.controls.ratio_splits = self.mesh_ratio_splits;
         mesh.safeguards = self.safeguards.clone();
         mesh.mesa_floor = !self.mesh_mesa_merge_only;
+        mesh.mesa_planner = self.remesh && self.mesh_mesa_planner;
+        mesh.controls.mesa_min_dq_for_xa = self.mesh_mesa_min_dq_for_xa;
+        mesh.controls.max_delta_x_for_merge = self.mesh_max_delta_x_for_merge;
+        let mesa_faces = mesh
+            .mesa_planner
+            .then(|| Arc::new(std::sync::Mutex::new(Vec::new())));
+        mesh.mesa_faces.clone_from(&mesa_faces);
+        net.attach_eos(&eos);
         let mut composer = self.composer(&net, &mesh.generation);
         let sticky = crate::sticky::GradrSticky::new(
             self.gradr_sticky.0,
@@ -1375,6 +1397,7 @@ impl StarConfig {
                 t.sig_limit = self.sig_limit;
                 t.tdc_start = tdc_shared;
                 t.mixed_faces = faces;
+                t.mesa_faces = mesa_faces;
                 t.conv_bdys = conv_bdys;
                 t.face_sig = face_sig;
                 (t.face_d, t.face_floor_only) = floor_faces.unzip();
@@ -1405,13 +1428,7 @@ impl StarConfig {
                         rep: setup
                             .class_rep
                             .iter()
-                            .map(|n| {
-                                net.species.index(n).unwrap_or_else(|| {
-                                    panic!(
-                                        "diffusion class representative {n} is not in the network"
-                                    )
-                                })
-                            })
+                            .map(|n| nuclide_a_z(n))
                             .collect(),
                         calls: Arc::new(std::sync::Mutex::new(Vec::new())),
                         form_eps: self.diffusion_heat() != 0.0,
@@ -1523,6 +1540,9 @@ impl StarConfig {
             remesh_once,
             first_model_of_run,
             mesh_mesa_merge_only,
+            mesh_mesa_planner,
+            mesh_mesa_min_dq_for_xa,
+            mesh_max_delta_x_for_merge,
             mesh_ops,
             mesh_split_parent,
             mesh_max_rel_delta_ie,
@@ -1653,6 +1673,9 @@ impl StarConfig {
             ("remesh_once", d(remesh_once)),
             ("first_model_of_run", d(first_model_of_run)),
             ("mesh_mesa_merge_only", d(mesh_mesa_merge_only)),
+            ("mesh_mesa_planner", d(mesh_mesa_planner)),
+            ("mesh_mesa_min_dq_for_xa", d(mesh_mesa_min_dq_for_xa)),
+            ("mesh_max_delta_x_for_merge", d(mesh_max_delta_x_for_merge)),
             ("mesh_ops_split_merge", d(mesh_ops)),
             ("mesh_split_parent", d(mesh_split_parent)),
             ("mesh_max_rel_delta_ie", d(mesh_max_rel_delta_ie)),
@@ -1737,6 +1760,22 @@ impl StarConfig {
     }
 }
 
+/// Mass number `A = Z + N` and charge `Z` of nuclide `name` from MESA's
+/// isotope table (`chem_isos`), for a diffusion class representative.
+///
+/// # Panics
+/// For a name the table does not have, where MESA stops too
+/// (`star/private/element_diffusion.f90:228-232`).
+fn nuclide_a_z(name: &str) -> (f64, f64) {
+    let Some(e) = spyres_chem::NuclideCatalog::builtin_ref().get_by_name(name)
+    else {
+        panic!("bad entry for diffusion_class_representative: {name}")
+    };
+    #[allow(clippy::cast_precision_loss)]
+    let az = ((e.z + e.n) as f64, e.z as f64);
+    az
+}
+
 /// The cache's default composition sensitivity for network `net_name`:
 /// [`BASIC_NET_COMPOSITION_SENSITIVITY`] for the network it was measured
 /// on, none for the others.
@@ -1788,6 +1827,17 @@ fn opacity_setting(
 #[cfg(test)]
 mod tests {
     use super::{StarConfig, BASIC_NET_COMPOSITION_SENSITIVITY};
+
+    #[test]
+    fn diffusion_representatives_need_not_be_in_the_network() {
+        let sp = crate::species::Species::of_net_name("o18_and_ne22.net")
+            .expect("net");
+        assert!(sp.index("fe56").is_none());
+        assert_eq!(super::nuclide_a_z("fe56"), (56.0, 26.0));
+        for (i, n) in sp.names().iter().enumerate() {
+            assert_eq!(super::nuclide_a_z(n), (sp.a()[i], sp.z()[i]), "{n}");
+        }
+    }
 
     #[test]
     fn composition_sensitivity_is_on_for_basic_net_and_refused_elsewhere() {

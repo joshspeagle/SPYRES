@@ -433,21 +433,23 @@ impl<'g> A21Net<'g> {
 
     /// The weak rates of `approx21_weak_rates` with the derivatives MESA
     /// sets to zero (`net/private/net_approx21.f90:302-345`): `rpen` and
-    /// `rnep` from the dual-number `ecapnuc`, and the Ni56 and Co56 capture
-    /// rates with the derivatives `eval1_weak_rate` returns.
+    /// `rnep` from the dual-number `ecapnuc` at the degeneracy `eta`
+    /// (`[eta, d/d ln rho, d/d ln T]`, line 302), and the Ni56 and Co56
+    /// capture rates with the derivatives `eval1_weak_rate` returns.
     fn weak_rates(
         &self,
         ws: &mut A21Ws,
         t: f64,
         rho: f64,
         ye: f64,
+        eta: [f64; 3],
     ) -> Result<(), spyres_net::NetError> {
         let (i, g) = (&self.idx, &*self.g);
-        let (rp, rn) = crate::weak::ecapnuc_rates(0.0, t, rho);
+        let (rp, rn) = crate::weak::ecapnuc_rates(eta, t, rho);
         (ws.raw[i.irpen], ws.raw_t[i.irpen], ws.raw_r[i.irpen]) =
-            (rp[0], rp[1], 0.0);
+            (rp[0], rp[1], rp[2]);
         (ws.raw[i.irnep], ws.raw_t[i.irnep], ws.raw_r[i.irnep]) =
-            (rn[0], rn[1], 0.0);
+            (rn[0], rn[1], rn[2]);
         if let Some(weak) = self.weak.as_ref().filter(|_| self.shortcuts) {
             for (ir, w) in weak {
                 let v = w.eval(g, t, ye, rho)?;
@@ -473,7 +475,7 @@ impl<'g> A21Net<'g> {
                 t,
                 ye,
                 rho,
-                0.0,
+                eta[0],
                 0.0,
                 1.0,
                 false,
@@ -582,7 +584,11 @@ impl<'g> A21Net<'g> {
         (e0, et, er)
     }
 
-    /// Evaluates one zone into `ws`.
+    /// Evaluates one zone into `ws`. `eta` is the electron degeneracy with
+    /// its partials, `[eta, d eta/d ln rho, d eta/d ln T]`, from the
+    /// equation of state at the same state (MESA passes `s% eta(k)`,
+    /// `star/private/net.f90:249`); it enters the weak rates
+    /// (`net/private/net_approx21.f90:302`).
     ///
     /// # Errors
     /// When a frozen rate routine fails.
@@ -597,12 +603,13 @@ impl<'g> A21Net<'g> {
         abar: f64,
         zbar: f64,
         ye: f64,
+        eta: [f64; 3],
         rate_factors: &[f64],
     ) -> Result<(), CompileError> {
         self.eval_mode::<P>(
             ws,
             x,
-            (t, log_t, rho, abar, zbar, ye),
+            (t, log_t, rho, abar, zbar, ye, eta),
             rate_factors,
             Want::Full,
         )
@@ -630,6 +637,7 @@ impl<'g> A21Net<'g> {
         abar: f64,
         zbar: f64,
         ye: f64,
+        eta: [f64; 3],
         rate_factors: &[f64],
     ) -> Result<(), CompileError> {
         let want = if self.sem == Semantics::Consistent {
@@ -640,7 +648,7 @@ impl<'g> A21Net<'g> {
         self.eval_mode::<P>(
             ws,
             x,
-            (t, log_t, rho, abar, zbar, ye),
+            (t, log_t, rho, abar, zbar, ye, eta),
             rate_factors,
             want,
         )
@@ -667,6 +675,7 @@ impl<'g> A21Net<'g> {
         abar: f64,
         zbar: f64,
         ye: f64,
+        eta: [f64; 3],
         rate_factors: &[f64],
     ) -> Result<(), CompileError> {
         let want = if self.sem == Semantics::Consistent {
@@ -677,7 +686,7 @@ impl<'g> A21Net<'g> {
         self.eval_mode::<P>(
             ws,
             x,
-            (t, log_t, rho, abar, zbar, ye),
+            (t, log_t, rho, abar, zbar, ye, eta),
             rate_factors,
             want,
         )
@@ -688,7 +697,15 @@ impl<'g> A21Net<'g> {
         &self,
         ws: &mut A21Ws,
         x: &[f64],
-        (mut t, mut log_t, rho, abar, zbar, ye): (f64, f64, f64, f64, f64, f64),
+        (mut t, mut log_t, rho, abar, zbar, ye, eta): (
+            f64,
+            f64,
+            f64,
+            f64,
+            f64,
+            f64,
+            [f64; 3],
+        ),
         rate_factors: &[f64],
         want: Want,
     ) -> Result<(), CompileError> {
@@ -724,7 +741,7 @@ impl<'g> A21Net<'g> {
             &mut ws.raw_r,
         );
         if self.sem == Semantics::Consistent {
-            self.weak_rates(ws, t, rho, ye).map_err(e)?;
+            self.weak_rates(ws, t, rho, ye, eta).map_err(e)?;
         } else {
             approx21_weak_rates(
                 &self.idx,
@@ -734,7 +751,7 @@ impl<'g> A21Net<'g> {
                 t,
                 rho,
                 ye,
-                0.0,
+                eta[0],
                 1.0,
                 g.special_weak_rates.as_deref(),
                 |p| g.user_weak_table(p),

@@ -56,6 +56,11 @@ fn coupled_step_burns_hydrogen_found_by_name(
     assert_eq!(sp.names()[sp.h1], "h1");
     assert_eq!(sp.names()[sp.he4], "he4");
     assert_eq!((sp.a()[sp.h1], sp.a()[sp.he4]), (1.0, 4.0));
+    // `approx21` nets read the EOS degeneracy for their weak rates (#2205).
+    let sp_eos = spyres_next_micro::species_of_net(net_name).expect("species");
+    net.attach_eos(&spyres_next_micro::OracleEos::new(
+        sp_eos.iter().map(|s| s.chem_id).collect(),
+    ));
     let start = burning_cells(&net);
     let mut s = start.clone();
     let c = Composer::new(Arc::clone(&net), 0.01);
@@ -105,13 +110,13 @@ fn coupled_step_on_22_species_approx21_cr60_burns_h1_at_its_own_index() {
 }
 
 #[test]
-fn microphysics_for_a_10_species_network_is_refused_naming_the_sizes() {
-    assert!(!SIZES.contains(&10));
-    let cfg = StarConfig::new("o18_and_ne22.net", 0.02, 1.89);
-    let e = Micro::new(&cfg).expect_err("10 species is not compiled");
+fn microphysics_for_a_12_species_network_is_refused_naming_the_sizes() {
+    assert!(!SIZES.contains(&12));
+    let cfg = StarConfig::new("pp_extras.net", 0.02, 1.89);
+    let e = Micro::new(&cfg).expect_err("12 species is not compiled");
     let msg = format!("{e:?}");
     assert!(
-        msg.contains("10 species") && msg.contains("compiled"),
+        msg.contains("12 species") && msg.contains("compiled"),
         "{msg}"
     );
 }

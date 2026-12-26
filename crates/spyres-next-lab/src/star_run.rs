@@ -17,7 +17,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use spyres_next_net::a21::A21Balance;
-use spyres_next_num::{Exact, MathPolicy};
+use spyres_next_num::{Exact, MathPolicy, Real};
 use spyres_next_star::hooks::StarHooks;
 use spyres_next_star::recipe::CorrectorPass;
 use spyres_next_star::response::ResponseCorrector;
@@ -387,17 +387,61 @@ pub fn run_with(
     // capture directory.
     let loaded_mod = match &start_source {
         Some(crate::intake::start::StartSource::SavedMod { spec, .. }) => {
+            let mod_net =
+                spyres_next_star::init_mod::read_mod_net_name(&spec.path)?;
             if !spec.overrides.net_change {
-                cfg.net_name =
-                    spyres_next_star::init_mod::read_mod_net_name(&spec.path)?;
+                cfg.set_network(&mod_net);
+                let sp = Species::of_net_name(&cfg.net_name)
+                    .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
+                Some(spyres_next_star::init_mod::load_mod_file(
+                    &spec.path,
+                    &sp,
+                    &spec.overrides,
+                )?)
+            } else if mod_net != cfg.net_name {
+                let target_sp = Species::of_net_name(&cfg.net_name)
+                    .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
+                let old_sp = Species::of_net_name(&mod_net)
+                    .map_err(|e| format!("network {mod_net}: {e}"))?;
+                let no_change_ov = spyres_next_star::init_mod::StartOverrides {
+                    net_change: false,
+                    ..spec.overrides
+                };
+                let mut lm = spyres_next_star::init_mod::load_mod_file(
+                    &spec.path,
+                    &old_sp,
+                    &no_change_ov,
+                )?;
+                let mut old_cfg = cfg.clone();
+                old_cfg.set_network(&mod_net);
+                let old_micro = spyres_next_star::run::Micro::new(&old_cfg)?;
+                let (derived, _) = old_micro.evaluate(&lm.state)?;
+                let prof = spyres_next_star::mixing::face_profile_with::<Exact>(
+                    &lm.state,
+                    &derived,
+                    old_cfg.conv,
+                    &[],
+                );
+                let mlt_d: Vec<f64> =
+                    prof.iter().map(|p| p.1.d_mix.val()).collect();
+                spyres_next_star::init_mod::apply_net_change(
+                    &mut lm,
+                    &old_sp,
+                    &target_sp,
+                    &cfg.net_name,
+                    &spec.overrides,
+                    &mlt_d,
+                )?;
+                Some(lm)
+            } else {
+                let sp = Species::of_net_name(&cfg.net_name)
+                    .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
+                Some(spyres_next_star::init_mod::load_mod_file(
+                    &spec.path,
+                    &sp,
+                    &spec.overrides,
+                )?)
             }
-            let sp = Species::of_net_name(&cfg.net_name)
-                .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
-            Some(spyres_next_star::init_mod::load_mod_file(
-                &spec.path,
-                &sp,
-                &spec.overrides,
-            )?)
         }
         Some(crate::intake::start::StartSource::Zams { spec, .. }) => {
             let sp = Species::of_net_name(&cfg.net_name)
@@ -754,6 +798,10 @@ pub fn run_with(
     let mesh_mesa = env.word("STAR_MESH_MESA", &["0", "1", "merge"])?;
     cfg.mesh_mesa_merge = matches!(mesh_mesa.as_deref(), Some("1" | "merge"));
     cfg.mesh_mesa_merge_only = mesh_mesa.as_deref() == Some("merge");
+    // `STAR_MESH_PLANNER=mesa` (lab, `#2225`): MESA's mesh planner.
+    if let Some(p) = env.word("STAR_MESH_PLANNER", &["targets", "mesa"])? {
+        cfg.mesh_mesa_planner = p == "mesa";
+    }
     if env.vars.contains_key("STAR_SINGLETONS") {
         cfg.remove_singletons = on("STAR_SINGLETONS")?;
     }
@@ -2108,6 +2156,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_MESA_LIMITS", Form::Flag),
     ("STAR_MESH_DELTA", Form::Real),
     ("STAR_MESH_MESA", Form::Words(&["0", "1", "merge"])),
+    ("STAR_MESH_PLANNER", Form::Words(&["targets", "mesa"])),
     ("STAR_MESH_MIN_XA", Form::Real),
     ("STAR_MESH_RATIO", Form::Flag),
     ("STAR_MESH_OPS", Form::Words(&["split", "merge", "both"])),

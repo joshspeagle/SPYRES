@@ -160,7 +160,10 @@ pub fn row_micro(
             (state.ln_rho[k], state.ln_t[k])
         };
         let micro_d = (state.ln_rho[k] - lr, state.ln_t[k] - lt);
-        let net_d = (state.ln_rho[k] - net_in.ln_rho[k], state.ln_t[k] - net_in.ln_t[k]);
+        let net_d = (
+            state.ln_rho[k] - net_in.ln_rho[k],
+            state.ln_t[k] - net_in.ln_t[k],
+        );
         let mut ok = !other_x;
         for f in fields_mut(&mut d) {
             ok &= shift(f, k, micro_d, limit);
@@ -173,14 +176,16 @@ pub fn row_micro(
     } else {
         0
     };
-    let sampled: Vec<bool> = (0..nz)
-        .map(|k| stride > 0 && k % stride == phase)
-        .collect();
-    let exact: Vec<bool> =
-        (0..nz).map(|k| guarded[k] || sampled[k]).collect();
+    let sampled: Vec<bool> =
+        (0..nz).map(|k| stride > 0 && k % stride == phase).collect();
+    let exact: Vec<bool> = (0..nz).map(|k| guarded[k] || sampled[k]).collect();
     let zones: Vec<usize> = (0..nz).filter(|&k| exact[k]).collect();
     let mut tally = ShiftStats {
-        guarded: guarded.iter().zip(&sampled).filter(|(g, s)| **g && !**s).count(),
+        guarded: guarded
+            .iter()
+            .zip(&sampled)
+            .filter(|(g, s)| **g && !**s)
+            .count(),
         sampled: sampled.iter().filter(|s| **s).count(),
         ..ShiftStats::default()
     };
@@ -301,5 +306,6 @@ pub(crate) fn subset(
         abar,
         zbar,
         x,
+        eta: Vec::new(),
     }
 }

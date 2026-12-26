@@ -108,7 +108,15 @@ impl<P: MathPolicy> BurnCoupling<P> for SplitBurn {
             return Ok(());
         }
         let sp = &self.net.species;
-        let start = thermo_batch(sp, state);
+        let mut start = thermo_batch(sp, state);
+        if self.net.network().reads_eta() {
+            start.eta = self.net.eta_of(state).map_err(|message| {
+                EngineError::Component {
+                    component: "star-split-burn",
+                    message,
+                }
+            })?;
+        }
         let batch = BurnBatch {
             ln_rho_end: start.ln_rho.clone(),
             ln_t_end: start.ln_t.clone(),

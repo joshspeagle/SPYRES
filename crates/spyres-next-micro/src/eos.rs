@@ -41,6 +41,10 @@ pub struct EosSideZone {
 /// global zone.
 pub type EosSide = Arc<Mutex<Vec<EosSideZone>>>;
 
+/// `([ln free_e, d/d ln rho, d/d ln T], [eta, d/d ln rho, d/d ln T])` of
+/// one zone, as [`OracleEos::side_quantities`] returns them.
+pub type SideQuantities = ([f64; 3], [f64; 3]);
+
 /// The frozen EOS (`eosDT` with the default blend controls).
 #[derive(Debug, Clone)]
 pub struct OracleEos {
@@ -78,6 +82,78 @@ impl OracleEos {
     #[must_use]
     pub fn chem_id(&self) -> &[usize] {
         &self.chem_id
+    }
+
+    /// `ln free_e` and `eta`, each with its partials in `ln rho` and
+    /// `ln T`, for every zone of `input`: from the side table where its
+    /// entry belongs to the zone's inputs (the same `ln rho`, `ln T` and
+    /// composition bits), else by evaluating the EOS. The side table is
+    /// left as it was.
+    ///
+    /// # Errors
+    /// A poisoned side table, or as [`OracleEos::raw`].
+    pub fn side_quantities(
+        &self,
+        input: &ThermoBatch,
+    ) -> Result<Vec<SideQuantities>, MicroError> {
+        let n = input.len();
+        // Only this batch's zones of the side table (a zone chunk reads
+        // its own slice).
+        let side: Vec<_> = {
+            let all = self.side.lock().map_err(|_| MicroError::Oracle {
+                provider: NAME,
+                message: "poisoned side table".into(),
+            })?;
+            let lo = input.first_zone.min(all.len());
+            let hi = (input.first_zone + n).min(all.len());
+            all[lo..hi].to_vec()
+        };
+        let stale: Vec<usize> = (0..n)
+            .filter(|&k| {
+                side.get(k).is_none_or(|z| {
+                    z.ln_rho_bits != input.ln_rho[k].to_bits()
+                        || z.ln_t_bits != input.ln_t[k].to_bits()
+                        || z.x_fp != x_fingerprint(input, k)
+                })
+            })
+            .collect();
+        let fresh = if stale.is_empty() {
+            Vec::new()
+        } else {
+            self.raw(input, &stale)?
+        };
+        let mut j = 0;
+        Ok((0..n)
+            .map(|k| {
+                if stale.get(j) == Some(&k) {
+                    let r = &fresh[j];
+                    j += 1;
+                    (
+                        [
+                            r.res[I_LN_FREE_E],
+                            r.d_dlnd[I_LN_FREE_E],
+                            r.d_dln_t[I_LN_FREE_E],
+                        ],
+                        [r.res[I_ETA], r.d_dlnd[I_ETA], r.d_dln_t[I_ETA]],
+                    )
+                } else {
+                    (side[k].lnfree_e, side[k].eta)
+                }
+            })
+            .collect())
+    }
+
+    /// Sets `input.eta` to every zone's degeneracy with its partials
+    /// (`[eta, d/d ln rho, d/d ln T]`), as [`OracleEos::side_quantities`]
+    /// finds it: the network's weak rates read it (#2205).
+    ///
+    /// # Errors
+    /// As [`OracleEos::side_quantities`].
+    pub fn fill_eta(&self, input: &mut ThermoBatch) -> Result<(), MicroError> {
+        let q = self.side_quantities(input)?;
+        input.eta.clear();
+        input.eta.extend(q.iter().map(|z| z.1));
+        Ok(())
     }
 
     /// Evaluates the EOS on zones `zones` of `input`, one result per zone.

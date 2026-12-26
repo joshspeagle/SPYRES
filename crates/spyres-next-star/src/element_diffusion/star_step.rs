@@ -249,8 +249,8 @@ fn limit_coeffs(
 /// Applies element diffusion over `dt` (s) to `state`'s composition.
 /// `derived` is the start of the step's microphysics, `d_face` the
 /// mixing's face coefficients (cm^2 s^-1, length `nz`), `species_a` and
-/// `species_z` the species' mass and charge numbers, `rep` the species
-/// index of each class's representative.
+/// `species_z` the species' mass and charge numbers, `rep` the
+/// `(A, Z)` of each class's representative.
 ///
 /// # Errors
 ///
@@ -273,7 +273,7 @@ pub fn diffuse<M: MathPolicy>(
     eos: &FastEos,
     species_a: &[f64],
     species_z: &[f64],
-    rep: &[usize],
+    rep: &[(f64, f64)],
     dt: f64,
     first: f64,
 ) -> Result<DiffusionCall, String> {
@@ -364,13 +364,13 @@ pub fn diffuse<M: MathPolicy>(
     let class = class_map(species_a, &s.class_a_max, nc, false);
     let class_z: Vec<usize> = rep
         .iter()
-        .map(|&j| {
+        .map(|&(_, z)| {
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            let z = species_z[j].round() as usize;
+            let z = z.round() as usize;
             z
         })
         .collect();
-    let mut a: Vec<f64> = rep.iter().map(|&j| species_a[j]).collect();
+    let mut a: Vec<f64> = rep.iter().map(|&(a, _)| a).collect();
     a.push(M_ELECTRON / AMU);
     // Merge cells 0..=lo (diffusion.f90:317-330).
     let mtop: f64 = state.dm[..=lo].iter().sum();

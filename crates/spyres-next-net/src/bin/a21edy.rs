@@ -72,8 +72,11 @@ fn burn<P: NetMath>(n: &A21Net, z: &Zone, rf: &[f64]) -> Burn {
         for i in 0..ns {
             x[i] = z.x[i] + dx[i];
         }
-        n.eval::<P>(&mut ws, &x, z.t, z.log_t, z.rho, z.abar, z.zbar, z.ye, rf)
-            .unwrap();
+        n.eval::<P>(
+            &mut ws, &x, z.t, z.log_t, z.rho, z.abar, z.zbar, z.ye, [0.0; 3],
+            rf,
+        )
+        .unwrap();
         let mut r: Vec<f64> =
             (0..ns).map(|i| -(dx[i] - z.dt * ws.dxdt[i])).collect();
         resid = r.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
@@ -113,8 +116,10 @@ fn burn<P: NetMath>(n: &A21Net, z: &Zone, rf: &[f64]) -> Burn {
     for i in 0..ns {
         x[i] = z.x[i] + dx[i];
     }
-    n.eval::<P>(&mut ws, &x, z.t, z.log_t, z.rho, z.abar, z.zbar, z.ye, rf)
-        .unwrap();
+    n.eval::<P>(
+        &mut ws, &x, z.t, z.log_t, z.rho, z.abar, z.zbar, z.ye, [0.0; 3], rf,
+    )
+    .unwrap();
     let eps_total_end = ws.eps_nuc + ws.eps_neu;
     Burn {
         dx,
@@ -168,7 +173,8 @@ fn main() {
     let (mut ne, mut ne_hot, mut tot) = (0usize, 0usize, 0usize);
     for (k, z) in zones.iter().enumerate() {
         n.eval::<Exact>(
-            &mut ws, &z.x, z.t, z.log_t, z.rho, z.abar, z.zbar, z.ye, &rf,
+            &mut ws, &z.x, z.t, z.log_t, z.rho, z.abar, z.zbar, z.ye, [0.0; 3],
+            &rf,
         )
         .unwrap();
         let (_, ge) = n.gross(&ws, z.t);

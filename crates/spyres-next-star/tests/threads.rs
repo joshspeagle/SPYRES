@@ -47,6 +47,7 @@ fn batch(nz: usize) -> ThermoBatch {
         abar,
         zbar,
         x,
+        eta: Vec::new(),
     }
 }
 

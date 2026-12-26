@@ -525,12 +525,66 @@ impl SetNewAbundParams {
     }
 }
 
+/// Evaluate the test `log10(T)` used for light-element (`Z <= 5`) abundance
+/// injection (`get_test_lgT` in `star/private/adjust_xyz.f90:617-627`),
+/// walking inward while `mlt_d[k] >= 100.0` (cm^2 s^-1).
+#[must_use]
+pub fn get_test_log10_t(
+    ln_t: &[f64],
+    mlt_d: &[f64],
+    nz: usize,
+    loc: usize,
+) -> f64 {
+    let mut lg_t = ln_t.get(loc).copied().unwrap_or(0.0) / LN10;
+    let kmax = nz.min(ln_t.len()).min(mlt_d.len());
+    for (k, &d) in mlt_d.iter().enumerate().take(kmax).skip(loc + 1) {
+        if d < 100.0 {
+            break;
+        }
+        lg_t = ln_t[k] / LN10;
+    }
+    lg_t
+}
+
+/// Apply `set_new_abundances` to an already-loaded model when switching from
+/// `source` to `target` using `mlt_d` evaluated on `source` (cm^2 s^-1, one
+/// entry per face, surface first).
+///
+/// # Errors
+/// Returns [`StarError::Model`] if species charge resolution, abundance
+/// totals, or `clean1` bounds fail.
+pub fn apply_net_change(
+    loaded: &mut LoadedModel,
+    source: &Species,
+    target: &Species,
+    target_net_name: &str,
+    ov: &StartOverrides,
+    mlt_d: &[f64],
+) -> Result<(), StarError> {
+    let new_x = remap_species_major_for_net(
+        &loaded.state.x,
+        source.names(),
+        &loaded.header.net_name,
+        target,
+        &loaded.state.ln_t,
+        mlt_d,
+        loaded.header.initial_z,
+        ov,
+    )?;
+    loaded.state.x = new_x;
+    loaded.header.net_name = target_net_name.to_owned();
+    loaded.header.species_count = target.n();
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn remap_species_major_for_net(
     old_x: &SpeciesMajor,
     file_iso: &[String],
     source_net_name: &str,
     target: &Species,
     ln_t: &[f64],
+    mlt_d: &[f64],
     initial_z: f64,
     ov: &StartOverrides,
 ) -> Result<SpeciesMajor, StarError> {
@@ -569,17 +623,18 @@ pub(crate) fn remap_species_major_for_net(
     let params = SetNewAbundParams::from_overrides(initial_z, ov);
     let mut old_row = vec![0.0_f64; file_iso.len()];
     let mut new_row = vec![0.0_f64; ns];
-    for (k, &ln_t_k) in ln_t.iter().enumerate().take(nz) {
+    for k in 0..nz {
         for (offset, slot) in old_row.iter_mut().enumerate() {
             *slot = old_x.get(offset, k);
         }
+        let lg_t = get_test_log10_t(ln_t, mlt_d, nz, k);
         remap_net_change_row(
             k + 1,
             &old_row,
             &cols,
             target,
             &remap,
-            ln_t_k,
+            lg_t,
             params,
             &mut new_row,
         )?;
@@ -648,7 +703,7 @@ fn remap_net_change_row(
     cols: &ZoneCols,
     target: &Species,
     remap: &NetRemap,
-    ln_t_k: f64,
+    lg_t: f64,
     params: SetNewAbundParams,
     new_row: &mut [f64],
 ) -> Result<(), StarError> {
@@ -660,7 +715,6 @@ fn remap_net_change_row(
     // matching frozen `spyres_star::micro::micro::remap_xa_for_network`.
     let zsol = spyres_chem::ag89_zsol();
     let zfrac = params.initial_z / zsol;
-    let lg_t = ln_t_k / LN10;
 
     new_row.fill(0.0);
     let mut old_totals = [0.0_f64; 16];
@@ -903,6 +957,7 @@ fn read_zone_table<'a>(
     cols: &ZoneCols,
     target: &Species,
     overrides: &StartOverrides,
+    mlt_d: &[f64],
 ) -> Result<(State, Option<Vec<f64>>), StarError> {
     let nz = hdr.n_shells;
     let ns = target.n();
@@ -919,8 +974,14 @@ fn read_zone_table<'a>(
     } else {
         None
     };
+    let need_remap = remap.as_ref().is_some_and(|r| !r.same_species_set);
     let params = SetNewAbundParams::from_overrides(hdr.initial_z, overrides);
     let mut old_row = vec![0.0_f64; cols.file_iso.len()];
+    let mut old_rows: Vec<Vec<f64>> = if need_remap {
+        Vec::with_capacity(nz)
+    } else {
+        Vec::new()
+    };
     let mut new_row = vec![0.0_f64; ns];
 
     let mut k = 0_usize;
@@ -966,26 +1027,33 @@ fn read_zone_table<'a>(
             old_row[offset] =
                 parse_zone_f64(toks[1 + cols.iso_start + offset], zone, name)?;
         }
-        if let Some(rm) = remap.as_ref().filter(|r| !r.same_species_set) {
-            remap_net_change_row(
-                zone,
-                &old_row,
-                cols,
-                target,
-                rm,
-                ln_t[k],
-                params,
-                &mut new_row,
-            )?;
-            for (s, &val) in new_row.iter().enumerate() {
-                x.set(s, k, val);
-            }
+        if need_remap {
+            old_rows.push(old_row.clone());
         } else {
             for &(offset, ti) in &cols.iso_map {
                 x.set(ti, k, old_row[offset]);
             }
         }
         k += 1;
+    }
+
+    if let Some(rm) = remap.as_ref().filter(|r| !r.same_species_set) {
+        for (k, row) in old_rows.iter().enumerate() {
+            let lg_t = get_test_log10_t(&ln_t, mlt_d, nz, k);
+            remap_net_change_row(
+                k + 1,
+                row,
+                cols,
+                target,
+                rm,
+                lg_t,
+                params,
+                &mut new_row,
+            )?;
+            for (s, &val) in new_row.iter().enumerate() {
+                x.set(s, k, val);
+            }
+        }
     }
 
     Ok(assemble_zone_state(
@@ -1147,6 +1215,20 @@ pub fn load_mod_str(
     target: &Species,
     overrides: &StartOverrides,
 ) -> Result<LoadedModel, StarError> {
+    load_mod_str_with_mlt_d(text, target, overrides, &[])
+}
+
+/// As [`load_mod_str`], supplying pre-change convective diffusivities `mlt_d`
+/// (cm^2 s^-1, surface first) for `get_test_lgT` during `net_change`.
+///
+/// # Errors
+/// As [`load_mod_str`].
+pub fn load_mod_str_with_mlt_d(
+    text: &str,
+    target: &Species,
+    overrides: &StartOverrides,
+    mlt_d: &[f64],
+) -> Result<LoadedModel, StarError> {
     let mut lines = text.lines();
     let (header, flags, header_cols) = parse_header(&mut lines)?;
     let cols = build_zone_cols(
@@ -1157,7 +1239,7 @@ pub fn load_mod_str(
         overrides.net_change,
     )?;
     let (state, mlt_vc) =
-        read_zone_table(&mut lines, &header, &cols, target, overrides)?;
+        read_zone_table(&mut lines, &header, &cols, target, overrides, mlt_d)?;
     let prev = if flags.has_prev_model() {
         read_prev_model_props(&mut lines)?
     } else {

@@ -220,6 +220,13 @@ pub struct ConvectiveMixing {
     /// Which faces mixed in the last step (`a > 0`), for the remesher's
     /// merge block and composition floor (lab, `#2222`).
     pub mixed_faces: Option<Arc<Mutex<Vec<bool>>>>,
+    /// The faces as MESA's mesh planner reads them, `[convective,
+    /// gradr > grada]` per face (`nz`, face 0 the surface), written each
+    /// step for [`crate::remesh::StarMesh::mesa_faces`] (lab, `#2225`):
+    /// MESA's `mixing_type == convective_mixing` after singleton removal
+    /// and `gradr(k) > grada(k)` with the cell's `grada`
+    /// (`mesh_plan.f90:643-649, 785-797`).
+    pub mesa_faces: Option<Arc<Mutex<Vec<[bool; 2]>>>>,
     /// The convective boundaries of the step's mixing, located after
     /// predictive mixing and before overshooting as MESA does
     /// (`mix_info.f90:163-170`), with the step's length, for the
@@ -566,6 +573,7 @@ impl ConvectiveMixing {
         // ([`crate::sig_limit::locate_mixing_boundaries`]): of the table
         // before overshooting, or of the mixing-length pass.
         let bdys;
+        let mut classes: Vec<MixClass> = prof.iter().map(|p| p.2).collect();
         if (self.core_mass.is_some() || self.env_mass.is_some())
             && !self.table_on()
         {
@@ -605,6 +613,9 @@ impl ConvectiveMixing {
             if self.conv_mx.is_some() {
                 conv_mx = Some(t.conv_mx());
             }
+            if t.class.len() == nz {
+                classes.clone_from(&t.class);
+            }
             if let Some(l) = logged.as_mut() {
                 for (k, e) in l.iter_mut().enumerate() {
                     *e = [
@@ -635,6 +646,7 @@ impl ConvectiveMixing {
             for k in 1..nz {
                 if mixed[k] && a[k] == 0.0 {
                     grad_t[k] = prof[k].1.grad_rad.val();
+                    classes[k] = MixClass::None;
                 }
             }
         }
@@ -701,6 +713,18 @@ impl ConvectiveMixing {
             if let Ok(mut v) = f.lock() {
                 v.clear();
                 v.extend(a.iter().map(|x| *x > 0.0));
+            }
+        }
+        if let Some(f) = &self.mesa_faces {
+            if let Ok(mut v) = f.lock() {
+                let grada = &derived.eos.grad_ad.val;
+                v.clear();
+                v.extend((0..nz).map(|k| {
+                    [
+                        k > 0 && classes[k] == MixClass::Convective,
+                        k > 0 && prof[k].1.grad_rad.val() > grada[k],
+                    ]
+                }));
             }
         }
         if let Some(f) = &self.face_sig {
@@ -773,6 +797,7 @@ impl ConvectiveMixing {
             conv,
             remove_singletons: false,
             mixed_faces: None,
+            mesa_faces: None,
             conv_bdys: None,
             face_sig: None,
             face_d: None,
@@ -815,6 +840,7 @@ impl ConvectiveMixing {
             conv,
             remove_singletons: false,
             mixed_faces: None,
+            mesa_faces: None,
             conv_bdys: None,
             face_sig: None,
             face_d: None,

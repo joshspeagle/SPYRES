@@ -442,6 +442,17 @@ impl CompiledNetwork {
         self.set_rate_factors(f)
     }
 
+    /// Whether the evaluation reads the degeneracy `eta`: an `approx21`
+    /// network (its free-nucleon captures,
+    /// `net/private/net_approx21.f90:302`) or one with special weak rates.
+    #[must_use]
+    pub fn reads_eta(&self) -> bool {
+        match &self.net {
+            Kind::Approx21(_) => true,
+            Kind::General(n) => n.general_info().special_weak_rates.is_some(),
+        }
+    }
+
     /// Fresh buffers for [`CompiledNetwork::eval_zone`].
     #[must_use]
     pub fn workspace(&self) -> NetWorkspace {
@@ -453,6 +464,7 @@ impl CompiledNetwork {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn eval_ws<P: MathPolicy>(
         &self,
         ws: &mut NetWorkspace,
@@ -461,8 +473,9 @@ impl CompiledNetwork {
         ln_t: f64,
         abar: f64,
         zbar: f64,
+        eta: [f64; 3],
     ) -> Result<(f64, f64), CompileError> {
-        self.eval_ws_mode::<P>(ws, x, ln_rho, ln_t, abar, zbar, Fill::Full)
+        self.eval_ws_mode::<P>(ws, x, ln_rho, ln_t, abar, zbar, eta, Fill::Full)
     }
 
     /// As `eval_ws`; an `approx21` network fills only the energy outputs
@@ -477,14 +490,15 @@ impl CompiledNetwork {
         ln_t: f64,
         abar: f64,
         zbar: f64,
+        eta: [f64; 3],
         fill: Fill,
     ) -> Result<(f64, f64), CompileError> {
         match P::ARITHMETIC {
-            Arithmetic::Exact => {
-                self.eval_with::<Exact>(ws, x, ln_rho, ln_t, abar, zbar, fill)
-            }
-            Arithmetic::Fast => self
-                .eval_with::<PolyFast>(ws, x, ln_rho, ln_t, abar, zbar, fill),
+            Arithmetic::Exact => self
+                .eval_with::<Exact>(ws, x, ln_rho, ln_t, abar, zbar, eta, fill),
+            Arithmetic::Fast => self.eval_with::<PolyFast>(
+                ws, x, ln_rho, ln_t, abar, zbar, eta, fill,
+            ),
         }
     }
 
@@ -497,6 +511,7 @@ impl CompiledNetwork {
         ln_t: f64,
         abar: f64,
         zbar: f64,
+        eta: [f64; 3],
         fill: Fill,
     ) -> Result<(f64, f64), CompileError> {
         let comp = get_composition_info_from_props(&self.props, x, true);
@@ -515,6 +530,7 @@ impl CompiledNetwork {
                 zbar,
                 comp.z2bar,
                 comp.ye,
+                eta,
                 &self.rate_factors,
             ),
             (Kind::Approx21(n), NetWorkspace::Approx21(w))
@@ -529,6 +545,7 @@ impl CompiledNetwork {
                     abar,
                     zbar,
                     comp.ye,
+                    eta,
                     &self.rate_factors,
                 )
             }
@@ -544,6 +561,7 @@ impl CompiledNetwork {
                     abar,
                     zbar,
                     comp.ye,
+                    eta,
                     &self.rate_factors,
                 )
             }
@@ -556,6 +574,7 @@ impl CompiledNetwork {
                 abar,
                 zbar,
                 comp.ye,
+                eta,
                 &self.rate_factors,
             ),
             _ => Err(CompileError(
@@ -655,7 +674,9 @@ impl CompiledNetwork {
     /// `ln rho` partials of `dY/dt` that [`NetOut`] has no field for.
     ///
     /// `x` are mass fractions in network order; `abar`, `zbar` must
-    /// describe the same composition.
+    /// describe the same composition. `eta = [eta, d eta/d ln rho,
+    /// d eta/d ln T]` is the electron degeneracy of the equation of state
+    /// at the same state (MESA's `s% eta(k)`, `star/private/net.f90:249`).
     ///
     /// # Errors
     /// When the frozen rate tables or weak rates fail.
@@ -668,9 +689,10 @@ impl CompiledNetwork {
         ln_t: f64,
         abar: f64,
         zbar: f64,
+        eta: [f64; 3],
         out: &mut ZoneNet,
     ) -> Result<(), CompileError> {
-        let t_rho = self.eval_ws::<P>(ws, x, ln_rho, ln_t, abar, zbar)?;
+        let t_rho = self.eval_ws::<P>(ws, x, ln_rho, ln_t, abar, zbar, eta)?;
         let n = self.ni;
         out.d_eps_dy.resize(n, 0.0);
         out.dydt.resize(n, 0.0);
@@ -704,12 +726,23 @@ impl CompiledNetwork {
         ln_t: f64,
         abar: f64,
         zbar: f64,
+        eta: [f64; 3],
         out: &mut ZoneNet,
     ) -> Result<(), CompileError> {
         if !matches!(ws, NetWorkspace::Approx21(_)) {
-            return self.eval_zone::<P>(ws, x, ln_rho, ln_t, abar, zbar, out);
+            return self
+                .eval_zone::<P>(ws, x, ln_rho, ln_t, abar, zbar, eta, out);
         }
-        self.eval_ws_mode::<P>(ws, x, ln_rho, ln_t, abar, zbar, Fill::Compose)?;
+        self.eval_ws_mode::<P>(
+            ws,
+            x,
+            ln_rho,
+            ln_t,
+            abar,
+            zbar,
+            eta,
+            Fill::Compose,
+        )?;
         let NetWorkspace::Approx21(w) = ws else {
             unreachable!("checked above")
         };
@@ -741,6 +774,27 @@ impl CompiledNetwork {
             }
         }
         Ok(())
+    }
+}
+
+/// Zone `k`'s degeneracy from `input` (#2205). A network that reads it
+/// (`approx21`, or special weak rates) fails on a batch without it.
+fn batch_eta(
+    net: &CompiledNetwork,
+    input: &ThermoBatch,
+    k: usize,
+) -> Result<[f64; 3], MicroError> {
+    match input.eta.get(k) {
+        Some(e) => Ok(*e),
+        None if !net.reads_eta() => Ok([0.0; 3]),
+        None => Err(MicroError::Oracle {
+            provider: NAME,
+            message: format!(
+                "zone {}: the network reads the degeneracy eta and the \
+                 batch carries none",
+                input.first_zone + k
+            ),
+        }),
     }
 }
 
@@ -799,12 +853,14 @@ impl<P: MathPolicy> Provider<P> for CompiledNetwork {
             key.clear();
             key.push((input.first_zone + k) as u64);
             key.extend(x.iter().map(|v| v.to_bits()));
+            let eta = batch_eta(self, input, k)?;
             key.extend([
                 ln_t.to_bits(),
                 ln_rho.to_bits(),
                 input.abar[k].to_bits(),
                 input.zbar[k].to_bits(),
             ]);
+            key.extend(eta.map(f64::to_bits));
             let mz = &mut memo[k];
             if mz.key == *key {
                 out.eps_nuc.val[k] = mz.eps[0];
@@ -832,6 +888,7 @@ impl<P: MathPolicy> Provider<P> for CompiledNetwork {
                     ln_t,
                     input.abar[k],
                     input.zbar[k],
+                    eta,
                 )
                 .map_err(|e| MicroError::Oracle {
                     provider: NAME,
@@ -937,12 +994,14 @@ impl<P: MathPolicy> Provider<P> for EpsOnly {
             key.clear();
             key.push((input.first_zone + k) as u64);
             key.extend(x.iter().map(|v| v.to_bits()));
+            let eta = batch_eta(net, input, k)?;
             key.extend([
                 ln_t.to_bits(),
                 ln_rho.to_bits(),
                 input.abar[k].to_bits(),
                 input.zbar[k].to_bits(),
             ]);
+            key.extend(eta.map(f64::to_bits));
             let mz = &mut memo[k];
             if mz.key != *key {
                 let t_rho = net
@@ -953,6 +1012,7 @@ impl<P: MathPolicy> Provider<P> for EpsOnly {
                         ln_t,
                         input.abar[k],
                         input.zbar[k],
+                        eta,
                         Fill::Eps,
                     )
                     .map_err(|e| MicroError::Oracle {

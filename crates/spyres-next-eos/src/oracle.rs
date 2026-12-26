@@ -79,6 +79,7 @@ pub fn batch(zones: &[Zone]) -> ThermoBatch {
         abar: vec![1.0; n],
         zbar: vec![1.0; n],
         x,
+        eta: Vec::new(),
     }
 }
 

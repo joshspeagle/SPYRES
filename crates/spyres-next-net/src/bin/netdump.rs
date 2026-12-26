@@ -37,7 +37,7 @@ fn main() {
         let ln_t = z.log_t * spyres_const::LN10;
         let ln_rho = z.log_rho * spyres_const::LN10;
         net.eval_zone::<Exact>(
-            &mut ws, &z.x, ln_rho, ln_t, z.abar, z.zbar, &mut zn,
+            &mut ws, &z.x, ln_rho, ln_t, z.abar, z.zbar, [0.0; 3], &mut zn,
         )
         .unwrap();
         for v in [

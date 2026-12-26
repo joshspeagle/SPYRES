@@ -922,6 +922,7 @@ dependencies = [
  "spyres-next-star",
  "spyres-next-toy",
  "spyres-schema",
+ "spyres-turb",
  "spyres-utils",
 ]
 
@@ -979,6 +980,7 @@ dependencies = [
  "spyres-ionization",
  "spyres-kap",
  "spyres-math",
+ "spyres-net",
  "spyres-next-capture",
  "spyres-next-engine",
  "spyres-next-eos",
@@ -987,6 +989,7 @@ dependencies = [
  "spyres-next-num",
  "spyres-next-toy",
  "spyres-num",
+ "spyres-rates",
  "spyres-star",
  "spyres-turb",
 ]

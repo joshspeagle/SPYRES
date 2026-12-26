@@ -66,6 +66,7 @@ fn eps_diffusion_matches_the_frozen_eos_on_mesas_own_diffusion_call_cell_by_cell
             abar: vec![1.0; 2 * nz],
             zbar: vec![1.0; 2 * nz],
             x,
+            eta: Vec::new(),
         };
         let f = frozen_eos_out(&ids, &EosConfig::default(), &batch);
         let state = State {

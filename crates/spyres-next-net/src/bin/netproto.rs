@@ -67,7 +67,7 @@ fn new_eval<P: NetMath>(
 ) {
     cn.eval::<P>(
         ws, &z.x, z.t, z.log_t, z.rho, z.log_rho, z.abar, z.zbar, z.z2bar,
-        z.ye, rf,
+        z.ye, [0.0; 3], rf,
     )
     .expect("eval");
 }

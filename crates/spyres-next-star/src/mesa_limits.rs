@@ -649,6 +649,8 @@ enum RateSource<'a> {
         ws: spyres_next_net::provider::NetWorkspace,
         zn: spyres_next_net::provider::ZoneNet,
         xs: SpeciesMajor,
+        /// The EOS degeneracy of each cell (#2205).
+        eta: Vec<[f64; 3]>,
     },
     #[cfg(test)]
     Given(&'a [f64]),
@@ -666,6 +668,7 @@ impl<'a> CellRates<'a> {
                 ws: net.workspace(),
                 zn: spyres_next_net::provider::ZoneNet::default(),
                 xs: SpeciesMajor::zeros(sp, 1),
+                eta: net.eta_of(state)?,
             },
             #[cfg(test)]
             Some(NucRates::Given { dxdt, .. }) => RateSource::Given(dxdt),
@@ -685,7 +688,13 @@ impl<'a> CellRates<'a> {
     /// `dxdt_nuc(:, k)` (0-based cell `k`).
     fn cell(&mut self, k: usize) -> Result<&[f64], String> {
         match &mut self.src {
-            RateSource::Network { net, ws, zn, xs } => {
+            RateSource::Network {
+                net,
+                ws,
+                zn,
+                xs,
+                eta,
+            } => {
                 for (j, v) in self.out.iter_mut().enumerate() {
                     *v = self.state.x.get(j, k);
                     xs.set(j, 0, *v);
@@ -698,6 +707,7 @@ impl<'a> CellRates<'a> {
                     self.state.ln_t[k],
                     abar,
                     zbar,
+                    eta[k],
                     zn,
                 )
                 .map_err(|e| format!("network at cell {k}: {}", e.0))?;

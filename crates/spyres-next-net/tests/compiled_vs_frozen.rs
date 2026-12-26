@@ -48,7 +48,7 @@ fn compiled_basic_net_matches_frozen_net_get_to_1e_12_on_a_state_grid() {
             .unwrap();
             cn.eval::<PolyFast>(
                 &mut ws, &x, t, lt, rho, lr, comp.abar, comp.zbar, comp.z2bar,
-                comp.ye, &rf,
+                comp.ye, [0.0; 3], &rf,
             )
             .unwrap();
             let e = f.eps_nuc.unwrap();
@@ -117,7 +117,7 @@ fn the_rate_cap_reaches_the_general_network_past_log_t_ten() {
             .unwrap();
             cn.eval::<PolyFast>(
                 &mut ws, &x, temp, lt, rho, lr, comp.abar, comp.zbar,
-                comp.z2bar, comp.ye, &rf,
+                comp.z2bar, comp.ye, [0.0; 3], &rf,
             )
             .unwrap();
             let eps_f = fro.eps_nuc.unwrap();

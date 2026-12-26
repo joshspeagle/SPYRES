@@ -54,8 +54,10 @@ pub struct Diffusion {
     pub species_a: Vec<f64>,
     /// Species charge numbers, state order.
     pub species_z: Vec<f64>,
-    /// Species index of each class's representative.
-    pub rep: Vec<usize>,
+    /// `(A, Z)` of each class's representative. MESA reads only its
+    /// nuclide data (`star/private/element_diffusion.f90:226-235`), so the
+    /// representative need not be in the network.
+    pub rep: Vec<(f64, f64)>,
     /// The calls since the last accepted step (every try), for the run's
     /// diagnostics.
     pub calls: Arc<Mutex<Vec<DiffusionCall>>>,

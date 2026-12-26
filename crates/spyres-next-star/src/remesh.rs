@@ -222,6 +222,17 @@ pub struct MeshControls {
     /// everywhere. Without a floor, a composition step two cells wide
     /// halves its neighbours every step without end.
     pub min_dq_for_xa: f64,
+    /// MESA's `min_dq_for_xa` (default `1e-14`), the composition floor
+    /// outside `gradr > grada`, read by MESA's planner
+    /// ([`StarMesh::mesa_planner`]; `mesh_plan.f90:643-649`).
+    pub mesa_min_dq_for_xa: f64,
+    /// `max_delta_x_for_merge` of MESA's planner (default `0.1`,
+    /// `mesh_plan.f90:790`).
+    pub max_delta_x_for_merge: f64,
+    /// `mesh_min_dlnR` of MESA's planner (default `1e-9`): no split that
+    /// leaves a cell thinner than twice it in `ln r` (`adjust_mesh.f90:232`,
+    /// `mesh_plan.f90:470`).
+    pub min_dlnr: f64,
     /// Relative tolerance of the energy-conserving temperature solve.
     pub energy_tol: f64,
     /// `mesh_dlog_eps_min_for_extra`: burning below `10^this` erg g^-1 s^-1
@@ -636,6 +647,9 @@ impl Default for MeshControls {
                 param: 1e-2,
             }],
             min_dq_for_xa: 1e-6,
+            mesa_min_dq_for_xa: 1e-14,
+            max_delta_x_for_merge: 0.1,
+            min_dlnr: 1e-9,
             energy_tol: 1e-13,
             eps_min_log10: -2.0,
             burn_full_off: 1.0,
@@ -674,6 +688,9 @@ pub struct RemeshStats {
     /// total ([`MeshControls::ratio_splits`]): the cell below MESA's lower
     /// bound.
     pub ratio_refused: u64,
+    /// Plans of MESA's planner that cut a cell into unequal parts, made
+    /// equal ([`StarMesh::mesa_planner`]).
+    pub mesa_unequal_splits: u64,
 }
 
 /// The star's mesh: remeshing by MESA's mesh functions, and winds through
@@ -752,6 +769,15 @@ pub struct StarMesh {
     /// none, by default), so tests can show that the balance of the remap
     /// catches it.
     pub merged_ln_t_fault: f64,
+    /// Plan by MESA's planner ([`crate::mesa_plan`], lab, `#2225`):
+    /// `pick_new_points` on the mesh functions smoothed in cell index, in
+    /// place of the per-cell targets; `false` by default. Needs
+    /// [`StarMesh::mesa_faces`].
+    pub mesa_planner: bool,
+    /// The last step's faces as MESA's planner reads them, written by the
+    /// mixing: `[convective, gradr > grada]` per face (`nz`, face `k` the
+    /// top of cell `k`).
+    pub mesa_faces: Option<Arc<Mutex<Vec<[bool; 2]>>>>,
     /// Lab fault injection: every cell's `e` in the plan (the energy target
     /// of split and merged cells) times `1 + plan_e_fault` (`0`, none, by
     /// default), so tests can show that the balance of the remap catches
@@ -963,6 +989,8 @@ impl StarMesh {
             remap_record: Arc::new(Mutex::new(None)),
             old_energy: Arc::new(Mutex::new(None)),
             merged_ln_t_fault: 0.0,
+            mesa_planner: false,
+            mesa_faces: None,
             plan_e_fault: 0.0,
             plan_cells: (0, 0),
             iterate: Arc::new(Mutex::new(None)),
@@ -1194,6 +1222,135 @@ impl StarMesh {
             t[k] = t[k].min(c.max_ratio * t[k + 1]);
         }
         Ok(t)
+    }
+
+    /// The cell operations of MESA's planner ([`crate::mesa_plan`]) on
+    /// `state`: the mesh functions of [`StarMesh::targets`], smoothed in
+    /// cell index as MESA smooths them, `delta_gval_max` from
+    /// [`StarMesh::delta_max`] times the effective coefficient, and MESA's
+    /// limits scaled by `mesh_delta_coeff` (`adjust_mesh.f90:277-285`),
+    /// with the last step's faces of [`StarMesh::mesa_faces`]. A split
+    /// into unequal parts is made equal and counted
+    /// ([`RemeshStats::mesa_unequal_splits`]).
+    ///
+    /// # Errors
+    ///
+    /// No faces from the last step for this mesh, the planner failing
+    /// where MESA's returns an error, or a plan that is not whole-cell
+    /// merges and splits.
+    #[allow(clippy::too_many_lines)] // one field per MESA control
+    fn mesa_ops(
+        &mut self,
+        state: &State,
+        ln_p: &[f64],
+        eps: &[f64],
+        cats: &[f64],
+    ) -> Result<Vec<CellOp>, EngineError> {
+        use crate::mesa_plan::{fates, plan, smooth_gvals, PlanInput};
+        let c = &self.controls;
+        let nz = state.n_zones();
+        let ns = state.x.n_species();
+        let ln10 = crate::consts::LN10;
+        let faces = self
+            .mesa_faces
+            .as_ref()
+            .and_then(|f| f.lock().ok().map(|g| g.clone()))
+            .filter(|f| f.len() == nz)
+            .ok_or_else(|| {
+                err("mesa_plan: no faces of the last step for this mesh"
+                    .to_owned())
+            })?;
+        let mut funcs: Vec<Vec<f64>> = vec![
+            (0..nz).map(|k| c.p_weight * ln_p[k] / ln10).collect(),
+            (0..nz).map(|k| c.t_weight * state.ln_t[k] / ln10).collect(),
+        ];
+        let mut is_log_t = vec![false, true];
+        if let Some(v) = self.conv_bdy_function(state)? {
+            funcs.push(v);
+            is_log_t.push(false);
+        }
+        let first_xa = funcs.len();
+        funcs.extend(xa_function_values::<Exact>(
+            &c.xa,
+            &self.net.species,
+            state,
+        ));
+        is_log_t.resize(funcs.len(), false);
+        let coeff = c.gval_delta_coeff(state.ln_t[nz - 1]);
+        let mass: f64 = state.dm.iter().sum();
+        let dq: Vec<f64> = state.dm.iter().map(|d| d / mass).collect();
+        let r: Vec<f64> = state.ln_r.iter().map(|l| Exact::exp(*l)).collect();
+        let r_center = state.inner.r;
+        // adjust_mesh.f90:231-236, with mesh_min_dr_div_cs off (-1).
+        let do_not_split = (0..nz)
+            .map(|k| {
+                k + 1 < nz
+                    && state.ln_r[k] - state.ln_r[k + 1] < 2.0 * c.min_dlnr
+            })
+            .collect();
+        let mut xa = Vec::with_capacity(nz * ns);
+        for k in 0..nz {
+            xa.extend((0..ns).map(|j| state.x.get(j, k)));
+        }
+        let inp = PlanInput {
+            dq: dq.clone(),
+            is_xa: (0..funcs.len()).map(|i| i >= first_xa).collect(),
+            gvals: funcs.iter().map(|g| smooth_gvals(g)).collect(),
+            is_log_t,
+            delta_gval_max: self
+                .delta_max(ln_p, eps, cats)
+                .iter()
+                .map(|d| d * coeff)
+                .collect(),
+            do_not_split,
+            xa,
+            ns,
+            convective: faces.iter().map(|f| f[0]).collect(),
+            gradr_above_grada: faces.iter().map(|f| f[1]).collect(),
+            min_dq_for_xa: c.mesa_min_dq_for_xa,
+            min_dq_for_xa_convective: c.min_dq_for_xa,
+            max_delta_x_for_merge: c.max_delta_x_for_merge,
+            r,
+            ln_r: state.ln_r.clone(),
+            r_center,
+            csound: vec![0.0; nz],
+            min_dlnr: c.min_dlnr,
+            min_dr_div_cs: -1.0,
+            min_dr_div_drstar: -1.0,
+            merge_if_dlnr_too_small: false,
+            merge_if_dr_div_cs_too_small: true,
+            merge_if_dr_div_drstar_too_small: true,
+            min_dq: c.min_dq,
+            min_dq_for_split: c.min_dq_for_split,
+            min_dq_for_log_t: 1e-14,
+            max_dq: c.max_dq * c.delta_coeff,
+            max_ratio: c.max_ratio,
+            max_center_cell_dq: c.max_center_cell_dq.unwrap_or(1e-7)
+                * c.delta_coeff,
+            max_surface_cell_dq: c.max_surface_cell_dq.unwrap_or(1e-12)
+                * c.delta_coeff,
+            min_surface_cell_dq: 1e-99 * c.delta_coeff,
+            max_num_subcells: c.max_subcells,
+            max_num_merge_cells: 2,
+            max_num_merge_surface_cells: 2,
+            // The run stops above max_allowed_nz (a not-reached control).
+            max_allowed_nz: 0,
+        };
+        let p = plan(&inp).map_err(err)?;
+        let (groups, equal) = fates(&dq, &p).ok_or_else(|| {
+            err("mesa_plan: a new cell straddles an old face".to_owned())
+        })?;
+        if !equal {
+            self.stats.mesa_unequal_splits += 1;
+        }
+        Ok(groups
+            .into_iter()
+            .map(|(k, n, m)| match (n, m) {
+                (1, 1) => CellOp::Keep(k),
+                (n, 1) => CellOp::Split(k, n),
+                (_, m) => CellOp::Merge(k, m),
+            })
+            .collect())
     }
 
     /// The last step's mixed faces when they belong to the current mesh
@@ -1691,9 +1848,13 @@ impl StarMesh {
             let (ln_p, e, eps, cats) = self.plan_micro(state)?;
             (ln_p, Some(e), eps, cats)
         };
-        let t = self.targets(state, &ln_p, &eps, &cats)?;
-        let mut ops = self.plan_ops(state, &t);
-        if self.controls.ratio_splits {
+        let mut ops = if self.mesa_planner {
+            self.mesa_ops(state, &ln_p, &eps, &cats)?
+        } else {
+            let t = self.targets(state, &ln_p, &eps, &cats)?;
+            self.plan_ops(state, &t)
+        };
+        if self.controls.ratio_splits && !self.mesa_planner {
             self.smooth_ratio(state, &mut ops)?;
         }
         if ops.iter().all(|o| matches!(o, CellOp::Keep(_))) {
@@ -1867,6 +2028,13 @@ impl StarMesh {
         }
         let key = BatchKey::new(state.model_number, PLAN_CHUNK);
         let eos = self.eos_batch(key, &b)?;
+        if self.net.network().reads_eta() {
+            // The degeneracy this EOS batch just left in the side table,
+            // for the weak rates (#2205).
+            if let Some(o) = self.eos.as_deref() {
+                o.fill_eta(&mut b).map_err(|e| err(format!("EOS: {e}")))?;
+            }
+        }
         let mut w = CostCounters::default();
         spyres_next_micro::chunked::eval_chunked::<Exact, CompiledNetwork>(
             self.net.network(),
@@ -2791,6 +2959,7 @@ impl StarMesh {
             abar: b.abar[j..j + n].to_vec(),
             zbar: b.zbar[j..j + n].to_vec(),
             x: SpeciesMajor::zeros(ns, n),
+            eta: Vec::new(),
         };
         for c in 0..n {
             for s in 0..ns {
@@ -2866,6 +3035,7 @@ impl StarMesh {
             abar: Vec::with_capacity(pts * n),
             zbar: Vec::with_capacity(pts * n),
             x: SpeciesMajor::zeros(ns, pts * n),
+            eta: Vec::new(),
         };
         let mut u_max: f64 = 0.0;
         for i in -HALF..=HALF {
@@ -2926,6 +3096,7 @@ impl StarMesh {
             abar: Vec::with_capacity(cells.len()),
             zbar: Vec::with_capacity(cells.len()),
             x: SpeciesMajor::zeros(ns, cells.len()),
+            eta: Vec::new(),
         };
         for (j, &k) in cells.iter().enumerate() {
             for s in 0..ns {

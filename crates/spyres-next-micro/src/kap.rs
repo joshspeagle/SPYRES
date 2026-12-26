@@ -2,7 +2,6 @@
 //! The frozen Rosseland-mean opacity (radiative tables plus conduction) as
 //! an engine provider.
 
-use spyres_eos::{I_ETA, I_LN_FREE_E};
 use std::sync::Arc;
 
 use spyres_kap::kap_get;
@@ -17,7 +16,7 @@ use spyres_next_kap::fast::{FastKap, Routes, Thermo};
 use spyres_next_num::{CostCounters, Exact, WorkEvent};
 
 use crate::consts::LN10;
-use crate::eos::{x_fingerprint, EosSide, OracleEos};
+use crate::eos::OracleEos;
 
 const NAME: &str = "kap (spyres-next-kap over frozen spyres-kap)";
 
@@ -57,7 +56,6 @@ pub struct OracleKap {
     cfg: KapConfig,
     fast: Option<Arc<FastKap>>,
     eos: OracleEos,
-    side: EosSide,
 }
 
 impl OracleKap {
@@ -96,7 +94,6 @@ impl OracleKap {
             cfg,
             fast,
             eos: eos.clone(),
-            side: eos.side(),
         })
     }
 
@@ -192,50 +189,10 @@ impl Provider<Exact> for OracleKap {
         let n = input.len();
         out.resize(n);
         let ns = self.chem_id.len();
-        // Zones whose EOS side data are missing or stale.
-        // Only this batch's zones of the side table (a zone chunk reads
-        // its own slice).
-        let side: Vec<_> = {
-            let all = self.side.lock().map_err(|_| MicroError::Oracle {
-                provider: NAME,
-                message: "poisoned side table".into(),
-            })?;
-            let lo = input.first_zone.min(all.len());
-            let hi = (input.first_zone + n).min(all.len());
-            all[lo..hi].to_vec()
-        };
-        let stale: Vec<usize> = (0..n)
-            .filter(|&k| {
-                side.get(k).is_none_or(|z| {
-                    z.ln_rho_bits != input.ln_rho[k].to_bits()
-                        || z.ln_t_bits != input.ln_t[k].to_bits()
-                        || z.x_fp != x_fingerprint(input, k)
-                })
-            })
-            .collect();
-        let fresh = if stale.is_empty() {
-            Vec::new()
-        } else {
-            self.eos.raw(input, &stale)?
-        };
+        let q = self.eos.side_quantities(input)?;
         let mut xa = vec![0.0; ns];
-        let mut j = 0;
         for k in 0..n {
-            let (fe, eta) = if stale.get(j) == Some(&k) {
-                let r = &fresh[j];
-                j += 1;
-                (
-                    [
-                        r.res[I_LN_FREE_E],
-                        r.d_dlnd[I_LN_FREE_E],
-                        r.d_dln_t[I_LN_FREE_E],
-                    ],
-                    [r.res[I_ETA], r.d_dlnd[I_ETA], r.d_dln_t[I_ETA]],
-                )
-            } else {
-                let z = side[k];
-                (z.lnfree_e, z.eta)
-            };
+            let (fe, eta) = q[k];
             for (s, v) in xa.iter_mut().enumerate() {
                 *v = input.x.get(s, k);
             }

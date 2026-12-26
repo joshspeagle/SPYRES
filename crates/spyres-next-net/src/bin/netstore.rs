@@ -118,19 +118,23 @@ fn main() {
                 let (ra, rb) = if pol == 0 {
                     (
                         net_img.eval_zone::<Exact>(
-                            &mut wa, &x, lr, lt, comp.abar, comp.zbar, &mut oa,
+                            &mut wa, &x, lr, lt, comp.abar, comp.zbar,
+                            [0.0; 3], &mut oa,
                         ),
                         net_frz.eval_zone::<Exact>(
-                            &mut wb, &x, lr, lt, comp.abar, comp.zbar, &mut ob,
+                            &mut wb, &x, lr, lt, comp.abar, comp.zbar,
+                            [0.0; 3], &mut ob,
                         ),
                     )
                 } else {
                     (
                         net_img.eval_zone::<Fast>(
-                            &mut wa, &x, lr, lt, comp.abar, comp.zbar, &mut oa,
+                            &mut wa, &x, lr, lt, comp.abar, comp.zbar,
+                            [0.0; 3], &mut oa,
                         ),
                         net_frz.eval_zone::<Fast>(
-                            &mut wb, &x, lr, lt, comp.abar, comp.zbar, &mut ob,
+                            &mut wb, &x, lr, lt, comp.abar, comp.zbar,
+                            [0.0; 3], &mut ob,
                         ),
                     )
                 };

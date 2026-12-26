@@ -545,6 +545,19 @@ impl CaseConfig {
         start::parse_zams_start_request(&self.report)
     }
 
+    /// Parses the case's `create_pre_main_sequence_model = .true.` request
+    /// into [`spyres_next_star::init_prems::PreMsSpec`]. Returns `Ok(None)`
+    /// when `create_pre_main_sequence_model` is not `.true.`.
+    ///
+    /// # Errors
+    /// Returns a message naming any offending, missing, or unsupported
+    /// control.
+    pub fn pre_ms_start(
+        &self,
+    ) -> Result<Option<start::PreMsStartRequest>, String> {
+        start::parse_pre_ms_start_request(&self.report, &self.config)
+    }
+
     /// [`Self::read`], then stops on every refusal whose name is not in
     /// `allow`, and on a name in `allow` that nothing refuses.
     ///

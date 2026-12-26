@@ -51,6 +51,7 @@ fn run<P: MathPolicy>(tol: f64) {
         abar: vec![comp.abar; n],
         zbar: vec![comp.zbar; n],
         x: xs,
+        eta: Vec::new(),
     };
     let mut out = NetOut::default();
     let mut hints = NetHints::default();
@@ -136,6 +137,7 @@ fn run<P: MathPolicy>(tol: f64) {
             batch.ln_t[k],
             comp.abar,
             comp.zbar,
+            [0.0; 3],
             &mut zn,
         )
         .unwrap();
@@ -216,7 +218,7 @@ fn screened_against_frozen(lo: f64, lim: f64) -> Vec<(f64, Vec<f64>)> {
             .unwrap();
             cn.eval::<Exact>(
                 &mut ws, &x, t, lt, rho, lr, comp.abar, comp.zbar, comp.z2bar,
-                comp.ye, &rf,
+                comp.ye, [0.0; 3], &rf,
             )
             .unwrap();
             let mine = cn.screened(&ws).to_vec();

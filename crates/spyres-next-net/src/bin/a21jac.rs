@@ -30,11 +30,13 @@ fn main() {
     let mut per: BTreeMap<u64, [[(f64, usize, f64); 4]; 2]> = BTreeMap::new();
     for z in &zones {
         nc.eval::<Exact>(
-            &mut wc, &z.x, z.t, z.log_t, z.rho, z.abar, z.zbar, z.ye, &rf,
+            &mut wc, &z.x, z.t, z.log_t, z.rho, z.abar, z.zbar, z.ye, [0.0; 3],
+            &rf,
         )
         .unwrap();
         nf.eval::<Exact>(
-            &mut wf, &z.x, z.t, z.log_t, z.rho, z.abar, z.zbar, z.ye, &rf,
+            &mut wf, &z.x, z.t, z.log_t, z.rho, z.abar, z.zbar, z.ye, [0.0; 3],
+            &rf,
         )
         .unwrap();
         // Dimensionless: change in the energy row per unit d ln T (or ln rho),

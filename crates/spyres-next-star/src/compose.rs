@@ -94,7 +94,7 @@ const CHUNK: usize = 16;
 /// Species counts the composition solve is compiled for: one fixed-size
 /// instance per count, picked once per call from the network's count
 /// (`#2228`). Other counts are refused.
-pub const SIZES: &[usize] = &[8, 18, 21, 22];
+pub const SIZES: &[usize] = &[8, 10, 18, 21, 22, 25, 26];
 
 /// `(age, ln rho, ln T)` of a step's start state.
 type StartState = (f64, Vec<f64>, Vec<f64>);
@@ -578,6 +578,47 @@ impl Composer {
         }
     }
 
+    /// The degeneracy `[eta, d/d ln rho, d/d ln T]` per zone at `ln_rho`,
+    /// `ln_t` with `state`'s composition, for the weak rates (#2205): the
+    /// EOS value at `state`'s own `rho`, `T` (from the side table where it
+    /// is current), moved to `ln_rho`, `ln_t` at first order in its
+    /// partials. Zeros when the network does not read `eta`.
+    ///
+    /// The shift starts from `state`, the state whose EOS gives the value:
+    /// the start of a first pass, the structure's solved state in a
+    /// corrector pass (whose `ln_rho`, `ln_t` are that state's own, so the
+    /// shift is zero). A caller passes the state it took `ln_rho`, `ln_t`
+    /// against and never shifts an already shifted value.
+    ///
+    /// `eta` is held over the solve, as `rho` and `T` are, so its change
+    /// with the composition the solve produces (burning and mixing) is left
+    /// out: a small departure of the composer from MESA, which evaluates
+    /// the network at each iterate's EOS. Over a split-burned cell's burn
+    /// at 20M model 2099 that change is at most 6.2e-3 (mean 3.5e-4).
+    ///
+    /// # Errors
+    /// As [`StarNetwork::eta_of`].
+    fn eta_at(
+        &self,
+        state: &State,
+        ln_rho: &[f64],
+        ln_t: &[f64],
+    ) -> Result<Vec<[f64; 3]>, EngineError> {
+        let eta = self.net.eta_of(state).map_err(err)?;
+        Ok((0..state.n_zones())
+            .map(|k| {
+                let [e, er, et] = eta[k];
+                let (dr, dt) =
+                    (ln_rho[k] - state.ln_rho[k], ln_t[k] - state.ln_t[k]);
+                if dr == 0.0 && dt == 0.0 {
+                    [e, er, et]
+                } else {
+                    [e + er * dr + et * dt, er, et]
+                }
+            })
+            .collect())
+    }
+
     /// The molar abundances `y` cleaned as in MESA's `check1_chem`
     /// (`solver_support.f90:1384-1477`, `#2228`): mass fractions per cell
     /// and the molar abundances to use in the mixing terms. A cell the
@@ -1039,9 +1080,12 @@ impl Composer {
         }
         match n {
             8 => self.solve::<P, 8, 64, 24>(state, a, dt, work),
+            10 => self.solve::<P, 10, 100, 30>(state, a, dt, work),
             18 => self.solve::<P, 18, 324, 54>(state, a, dt, work),
             21 => self.solve::<P, 21, 441, 63>(state, a, dt, work),
             22 => self.solve::<P, 22, 484, 66>(state, a, dt, work),
+            25 => self.solve::<P, 25, 625, 75>(state, a, dt, work),
+            26 => self.solve::<P, 26, 676, 78>(state, a, dt, work),
             _ => Err(err(format!(
                 "the composition solve is compiled for {SIZES:?} species, \
                  not {n}"
@@ -1268,6 +1312,8 @@ impl Composer {
         let dt_cells = Arc::new(dt_r.clone());
         let (ln_rho_a, ln_t_a) =
             (Arc::new(ln_rho.clone()), Arc::new(ln_t.clone()));
+        // Fixed within this solve, as `rho` and `T` are.
+        let eta_a = Arc::new(self.eta_at(state, &ln_rho, &ln_t)?);
         // The reaction blocks of the last iteration (flat, `NN` per zone).
         let mut sblk: Arc<BlockSystem>;
         // The response corrector reads the Jacobians and the partials.
@@ -1332,6 +1378,7 @@ impl Composer {
                 let (y0a, lo2, up2) =
                     (Arc::clone(&y0a), Arc::clone(&lo), Arc::clone(&up));
                 let (lr, lt) = (Arc::clone(&ln_rho_a), Arc::clone(&ln_t_a));
+                let eta = Arc::clone(&eta_a);
                 let (net, wss2) = (Arc::clone(&self.net), Arc::clone(&wss));
                 let at_start = !extrapolated && it == 1;
                 let sg = self.safeguards.clone();
@@ -1405,11 +1452,13 @@ impl Composer {
                                 // only (#2228).
                                 if keep_jac {
                                     net.eval_zone::<P>(
-                                        ws, &x, lr[k], lt[k], abar, zbar, zn,
+                                        ws, &x, lr[k], lt[k], abar, zbar,
+                                        eta[k], zn,
                                     )
                                 } else {
                                     net.eval_zone_compose::<P>(
-                                        ws, &x, lr[k], lt[k], abar, zbar, zn,
+                                        ws, &x, lr[k], lt[k], abar, zbar,
+                                        eta[k], zn,
                                     )
                                 }
                                 .map_err(
@@ -2357,6 +2406,7 @@ impl Composer {
             (g.0, g.1)
         };
         let nz = trial.n_zones();
+        let eta = self.eta_at(trial, &trial.ln_rho, &trial.ln_t)?;
         let mut ws = self.net.workspace();
         let mut zn = ZoneNet::default();
         let sp = &self.net.species;
@@ -2378,6 +2428,7 @@ impl Composer {
                     trial.ln_t[k],
                     abar,
                     zbar,
+                    eta[k],
                     &mut zn,
                 )
                 .map_err(|e| err(format!("mismatch gate zone {k}: {}", e.0)))?;
@@ -2418,6 +2469,7 @@ impl Composer {
         ) {
             return Ok(());
         }
+        let eta = self.eta_at(trial, &trial.ln_rho, &trial.ln_t)?;
         let mut ws = self.net.workspace();
         let mut zn = ZoneNet::default();
         let sp = &self.net.species;
@@ -2441,6 +2493,7 @@ impl Composer {
                     trial.ln_t[k],
                     abar,
                     zbar,
+                    eta[k],
                     &mut zn,
                 )
                 .map_err(|e| err(format!("energy check zone {k}: {}", e.0)))?;

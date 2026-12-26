@@ -35,7 +35,8 @@ pub struct ZoneBurn {
 }
 
 /// Burns one zone for `dt` (s) with backward Euler at fixed `ln rho`,
-/// `ln T`, to a mass-fraction correction of at most `1e-13`.
+/// `ln T` and degeneracy `eta = [eta, d/d ln rho, d/d ln T]`, to a
+/// mass-fraction correction of at most `1e-13`.
 ///
 /// A correction that would make an abundance negative is shortened (a
 /// line search towards the positive orthant), and a negative correction to
@@ -54,6 +55,7 @@ pub fn burn_zone<P: MathPolicy>(
     zn: &mut ZoneNet,
     ln_rho: f64,
     ln_t: f64,
+    eta: [f64; 3],
     y0: &[f64],
     dt: f64,
     zone: usize,
@@ -79,7 +81,7 @@ pub fn burn_zone<P: MathPolicy>(
             xs.set(i, 0, x[i]);
         }
         let (abar, zbar) = abar_zbar(sp, &xs, 0);
-        net.eval_zone::<P>(ws, &x, ln_rho, ln_t, abar, zbar, zn)
+        net.eval_zone::<P>(ws, &x, ln_rho, ln_t, abar, zbar, eta, zn)
             .map_err(|e| MicroError::Oracle {
                 provider: NAME,
                 message: e.0,
@@ -196,8 +198,31 @@ impl<P: MathPolicy> BurnIntegrator<P> for NetBurn {
             let y0: Vec<f64> = (0..ns).map(|i| b.x.get(i, k) / a[i]).collect();
             let zone = b.first_zone + k;
             let (lr, lt) = (batch.ln_rho_end[k], batch.ln_t_end[k]);
-            let res =
-                burn_zone::<P>(&self.net, ws, zn, lr, lt, &y0, batch.dt, zone)?;
+            // The start state's degeneracy, moved to the end `rho`, `T` at
+            // first order (#2205).
+            let eta = match b.eta.get(k) {
+                Some(&[e, er, et]) => {
+                    let (dr, dt) = (lr - b.ln_rho[k], lt - b.ln_t[k]);
+                    if dr == 0.0 && dt == 0.0 {
+                        [e, er, et]
+                    } else {
+                        [e + er * dr + et * dt, er, et]
+                    }
+                }
+                None if self.net.network().reads_eta() => {
+                    return Err(MicroError::Oracle {
+                        provider: NAME,
+                        message: format!(
+                            "zone {zone}: the network reads the degeneracy \
+                             eta and the batch carries none"
+                        ),
+                    })
+                }
+                None => [0.0; 3],
+            };
+            let res = burn_zone::<P>(
+                &self.net, ws, zn, lr, lt, eta, &y0, batch.dt, zone,
+            )?;
             for i in 0..ns {
                 out.x_end.set(i, k, a[i] * res.y[i]);
             }

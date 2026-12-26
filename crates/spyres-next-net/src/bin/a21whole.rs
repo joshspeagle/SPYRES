@@ -116,8 +116,10 @@ fn frozen_full(g: &NetGeneralInfo, z: &Zone, rf: &[f64]) -> Frz {
 }
 
 fn run<P: NetMath>(n: &A21Net, ws: &mut A21Ws, z: &Zone, rf: &[f64]) {
-    n.eval::<P>(ws, &z.x, z.t, z.log_t, z.rho, z.abar, z.zbar, z.ye, rf)
-        .expect("composed");
+    n.eval::<P>(
+        ws, &z.x, z.t, z.log_t, z.rho, z.abar, z.zbar, z.ye, [0.0; 3], rf,
+    )
+    .expect("composed");
 }
 
 fn med(v: &[f64]) -> f64 {

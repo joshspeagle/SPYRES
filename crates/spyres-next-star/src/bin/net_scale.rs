@@ -63,6 +63,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             st.ln_t[k],
                             abar,
                             zbar,
+                            [0.0; 3],
                             zn,
                         )
                         .expect("network");

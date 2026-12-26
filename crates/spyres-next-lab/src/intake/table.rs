@@ -1599,6 +1599,9 @@ pub const NAMED: &[(&str, &str)] = &[
     ("star_job", "change_net"),
     ("star_job", "change_initial_net"),
     ("star_job", "new_net_name"),
+    ("star_job", "adjust_abundances_for_new_isos"),
+    ("controls", "lgt_lo_for_set_new_abundances"),
+    ("controls", "lgt_hi_for_set_new_abundances"),
     ("kap", "zbase"),
 ];
 
@@ -2334,6 +2337,26 @@ pub fn classify(
         if let Some(c) = gradr_sticky_controls(name, v, cfg) {
             return Some(c);
         }
+        if matches!(
+            name,
+            "lgt_lo_for_set_new_abundances" | "lgt_hi_for_set_new_abundances"
+        ) {
+            let lo =
+                real(v.get("controls", "lgt_lo_for_set_new_abundances", 1));
+            let hi =
+                real(v.get("controls", "lgt_hi_for_set_new_abundances", 1));
+            return Some(match (lo, hi) {
+                (Some(a), Some(b)) if a.is_finite() && b.is_finite() && a < b => {
+                    Class::Honoured(format!(
+                        "set_new_abundances lgT ramp [{a}, {b}] (adjust_xyz.f90)"
+                    ))
+                }
+                _ => refused(
+                    name,
+                    "requires finite lgT_lo_for_set_new_abundances < lgT_hi_for_set_new_abundances",
+                ),
+            });
+        }
     }
     if let Some(c) = super::rotation::classify(group, name, v) {
         return Some(c);
@@ -2379,6 +2402,15 @@ pub fn classify(
                     ))
                 }
             }
+            "adjust_abundances_for_new_isos" => match flag(get(name)) {
+                Some(b) => Some(Class::Honoured(format!(
+                    "set_new_abundances adjust_abundances_for_new_isos = {b} (adjust_xyz.f90)"
+                ))),
+                None => Some(refused(
+                    name,
+                    "adjust_abundances_for_new_isos must be logical",
+                )),
+            },
             n if TAU_FACTOR_CONTROLS.contains(&n) && !at_default(n) => Some(match tau_factor(v) {
                 Err(why) => refused(n, &why),
                 // MESA's exact test (`star/private/atm_support.f90:487`).
@@ -2403,14 +2435,26 @@ pub fn classify(
                     || ((on("change_rsp_flag")
                         || on("change_initial_rsp_flag"))
                         && on("new_rsp_flag"));
-                let z = v
-                    .get(group, name, 1)
-                    .map_or_else(String::new, |x| format!("{x:?}"));
+                let z_raw = v.get(group, name, 1);
+                let z =
+                    z_raw.as_ref().map_or_else(String::new, |x| format!("{x:?}"));
+                let pre_ms = on("create_pre_main_sequence_model");
                 Some(if rsp {
                     refused(
                         name,
                         "RSP reads the metal fractions every step (rsp_eval_eos_and_kap.f90:91)",
                     )
+                } else if pre_ms
+                    && matches!(z_raw, Some(ControlValue::Integer(0)))
+                {
+                    refused(
+                        name,
+                        "custom initial_zfracs = 0 is not implemented by init_prems",
+                    )
+                } else if pre_ms {
+                    Class::Honoured(format!(
+                        "mapped into PreMsSpec.pre_ms_initial_zfracs = {z} (init_prems)"
+                    ))
                 } else {
                     Class::Shortcut(format!(
                         "started from a saved state; the case asks for initial_zfracs = {z}, which MESA reads only when it builds a starting model (create_pre_ms, create_initial_model, set_uniform_initial_composition at run_star_support.f90:2198-2232) and for colour history columns"
@@ -2418,7 +2462,11 @@ pub fn classify(
                 })
             }
             "new_z" if !at_default(name) => Some(new_z(v)),
-            n if START_ONLY.contains(&n) || n.starts_with("pre_ms_") => {
+            n if n.starts_with("pre_ms_") => Some(Class::Borrowed(
+                "pre-MS start: mapped into init_prems::PreMsSpec (no relax loop yet)"
+                    .to_owned(),
+            )),
+            n if START_ONLY.contains(&n) => {
                 Some(Class::Borrowed(
                     "start state: the case's start (its saved model, or the frozen engine's capture)"
                         .to_owned(),
@@ -2989,12 +3037,20 @@ pub fn classify(
                 }
             ))
         }
-        "max_delta_x_for_merge" => Class::Shortcut(
-            "difference, effect not measured: the lab merge block allows a composition difference of at most 0.01 unless MESA's merge rules are on (STAR_MESH_MESA); MESA allows this value with the same dominant species and no convective boundary (mesh_plan.f90:790-797)".to_owned(),
-        ),
-        "min_dq_for_xa" => Class::Shortcut(
-            "difference, effect not measured: one composition floor, min_dq_for_xa_convective, in every cell unless MESA's merge rules are on; MESA's floor is this value outside mixed faces (mesh_plan.f90:644-651)".to_owned(),
-        ),
+        "max_delta_x_for_merge" => {
+            let c = real(get(name))?;
+            cfg.mesh_max_delta_x_for_merge = c;
+            Class::Shortcut(format!(
+                "honoured by MESA's planner (STAR_MESH_PLANNER=mesa) as {c}, with the same dominant species and no convective boundary (mesh_plan.f90:790-797); the default planner's merge block allows a composition difference of at most 0.01 unless MESA's merge rules are on (STAR_MESH_MESA)"
+            ))
+        }
+        "min_dq_for_xa" => {
+            let c = real(get(name))?;
+            cfg.mesh_mesa_min_dq_for_xa = c;
+            Class::Shortcut(format!(
+                "honoured by MESA's planner (STAR_MESH_PLANNER=mesa) as {c} outside gradr > grada (mesh_plan.f90:643-649); the default planner keeps one floor, min_dq_for_xa_convective, in every cell unless MESA's merge rules are on"
+            ))
+        }
         "remesh_max_allowed_logt" => {
             let t = real(get(name))?;
             if t < 1e2 {

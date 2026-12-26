@@ -41,8 +41,13 @@ pub fn slice_batch(
         ln_rho: input.ln_rho[range.clone()].to_vec(),
         ln_t: input.ln_t[range.clone()].to_vec(),
         abar: input.abar[range.clone()].to_vec(),
-        zbar: input.zbar[range].to_vec(),
+        zbar: input.zbar[range.clone()].to_vec(),
         x,
+        eta: if input.eta.is_empty() {
+            Vec::new()
+        } else {
+            input.eta[range].to_vec()
+        },
     }
 }
 
@@ -220,11 +225,12 @@ where
         work: &mut CostCounters,
     ) -> Result<(), MicroError> {
         input.check(self.inner.name())?;
-        let _wall = crate::timers::guard(if self.inner.name().contains("kap") {
-            crate::timers::Slot::KapWall
-        } else {
-            crate::timers::Slot::NeuWall
-        });
+        let _wall =
+            crate::timers::guard(if self.inner.name().contains("kap") {
+                crate::timers::Slot::KapWall
+            } else {
+                crate::timers::Slot::NeuWall
+            });
         eval_chunked::<P, Q>(
             &self.inner,
             key,

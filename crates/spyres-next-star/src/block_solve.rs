@@ -627,9 +627,12 @@ pub fn solve_with(
     }
     match n {
         8 => dispatch(Fixed::<8>, sys, set, pool),
+        10 => dispatch(Fixed::<10>, sys, set, pool),
         18 => dispatch(Fixed::<18>, sys, set, pool),
         21 => dispatch(Fixed::<21>, sys, set, pool),
         22 => dispatch(Fixed::<22>, sys, set, pool),
+        25 => dispatch(Fixed::<25>, sys, set, pool),
+        26 => dispatch(Fixed::<26>, sys, set, pool),
         _ => dispatch(Dyn(n), sys, set, pool),
     }
 }

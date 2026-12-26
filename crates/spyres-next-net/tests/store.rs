@@ -202,10 +202,10 @@ fn compare(net: &str, opts: &StoreOptions) -> usize {
         for j in 0..12 {
             let ln_rho = (-2.0 + 0.6 * f64::from(j)) * std::f64::consts::LN_10;
             let ra = net_img.eval_zone::<Exact>(
-                &mut wa, &x, ln_rho, ln_t, 1.3, 1.1, &mut oa,
+                &mut wa, &x, ln_rho, ln_t, 1.3, 1.1, [0.0; 3], &mut oa,
             );
             let rb = net_frz.eval_zone::<Exact>(
-                &mut wb, &x, ln_rho, ln_t, 1.3, 1.1, &mut ob,
+                &mut wb, &x, ln_rho, ln_t, 1.3, 1.1, [0.0; 3], &mut ob,
             );
             match (&ra, &rb) {
                 (Ok(()), Ok(())) => {

@@ -94,6 +94,7 @@ fn f(
         s.zbar,
         s.z2bar,
         s.ye,
+        [0.0; 3],
         rf,
     )
     .unwrap();
@@ -224,7 +225,7 @@ fn frozen_semantics_match_frozen_net_get_derivatives() {
         .unwrap();
         cn.eval::<PolyFast>(
             &mut ws, &s.x, t, s.lt, rho, s.lr, s.abar, s.zbar, s.z2bar, s.ye,
-            &rf,
+            [0.0; 3], &rf,
         )
         .unwrap();
         let rel =
@@ -265,12 +266,12 @@ fn frozen_semantics_miss_the_pp_split_derivative_that_consistent_ones_include()
         let (t, rho) = (Exact::pow(10.0, s.lt), Exact::pow(10.0, s.lr));
         c.eval::<PolyFast>(
             &mut wc, &s.x, t, s.lt, rho, s.lr, s.abar, s.zbar, s.z2bar, s.ye,
-            &rf,
+            [0.0; 3], &rf,
         )
         .unwrap();
         fz.eval::<PolyFast>(
             &mut wf, &s.x, t, s.lt, rho, s.lr, s.abar, s.zbar, s.z2bar, s.ye,
-            &rf,
+            [0.0; 3], &rf,
         )
         .unwrap();
         assert_eq!(

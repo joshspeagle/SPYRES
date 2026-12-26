@@ -493,6 +493,7 @@ impl Micro {
             abar: vec![0.0; np],
             zbar: vec![0.0; np],
             x: SpeciesMajor::zeros(ns, np),
+            eta: Vec::new(),
         };
         for k in 0..map.region {
             let (abar, zbar) = abar_zbar(&self.net.species, &cur.x, k);
@@ -594,6 +595,17 @@ impl Micro {
             &mut w,
             DEFAULT_CHUNK,
         )?;
+        // The weak rates read the degeneracy this EOS batch just left in
+        // the side table (#2205).
+        let with_eta;
+        let b = if self.net.network().reads_eta() && b.eta.is_empty() {
+            let mut c = b.clone();
+            self.eos.fill_eta(&mut c)?;
+            with_eta = c;
+            &with_eta
+        } else {
+            b
+        };
         let mut net = NetOut::default();
         eval_chunked::<Exact, _>(
             self.net.network(),

@@ -524,7 +524,10 @@ impl<'g> CompiledNet<'g> {
     /// Evaluates one zone into `ws.out`.
     ///
     /// `t` in K, `log_t = log10 T`, `rho` in g cm^-3, `x` mass fractions in
-    /// network order; `rate_factors` as for the frozen `net_get`.
+    /// network order; `eta = [eta, d eta/d ln rho, d eta/d ln T]` the
+    /// electron degeneracy of the equation of state (read only by special
+    /// weak rates, which take the frozen route); `rate_factors` as for the
+    /// frozen `net_get`.
     ///
     /// # Errors
     /// When the frozen rate tables or weak rates fail.
@@ -541,6 +544,7 @@ impl<'g> CompiledNet<'g> {
         zbar: f64,
         z2bar: f64,
         ye: f64,
+        eta: [f64; 3],
         rate_factors: &[f64],
     ) -> Result<(), CompileError> {
         self.eval_prefix::<P>(
@@ -554,6 +558,7 @@ impl<'g> CompiledNet<'g> {
             zbar,
             z2bar,
             ye,
+            eta,
             rate_factors,
             4,
         )
@@ -578,6 +583,7 @@ impl<'g> CompiledNet<'g> {
         zbar: f64,
         z2bar: f64,
         ye: f64,
+        eta: [f64; 3],
         rate_factors: &[f64],
         stop: u8,
     ) -> Result<(), CompileError> {
@@ -606,6 +612,7 @@ impl<'g> CompiledNet<'g> {
                 abar,
                 zbar,
                 z2bar,
+                eta,
             )
             .map_err(CompileError)?;
         }

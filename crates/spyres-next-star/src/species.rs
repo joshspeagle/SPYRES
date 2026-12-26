@@ -203,6 +203,9 @@ pub struct StarNetwork {
     eps: Arc<EpsOnly>,
     /// The network's species.
     pub species: Arc<Species>,
+    /// The equation of state whose degeneracy the weak rates read
+    /// (#2205), attached once by the recipe.
+    eos: std::sync::OnceLock<spyres_next_micro::OracleEos>,
 }
 
 impl StarNetwork {
@@ -217,7 +220,38 @@ impl StarNetwork {
             eps: Arc::new(EpsOnly(Arc::clone(&net))),
             net,
             species,
+            eos: std::sync::OnceLock::new(),
         })
+    }
+
+    /// Attaches the equation of state whose degeneracy `eta` the network
+    /// reads (#2205). A second call keeps the first EOS.
+    pub fn attach_eos(&self, eos: &spyres_next_micro::OracleEos) {
+        let _ = self.eos.set(eos.clone());
+    }
+
+    /// The degeneracy `[eta, d/d ln rho, d/d ln T]` of every zone of
+    /// `state` from the attached EOS (its side table where current), for
+    /// direct zone evaluations; zeros when the network does not read
+    /// `eta`.
+    ///
+    /// # Errors
+    /// No EOS attached while the network reads `eta`, or an EOS failure.
+    pub fn eta_of(
+        &self,
+        state: &spyres_next_engine::state::State,
+    ) -> Result<Vec<[f64; 3]>, String> {
+        if !self.net.reads_eta() {
+            return Ok(vec![[0.0; 3]; state.n_zones()]);
+        }
+        let eos = self.eos.get().ok_or_else(|| {
+            "the network reads the EOS degeneracy eta and no EOS is attached"
+                .to_string()
+        })?;
+        let mut b = crate::physics::thermo_batch(&self.species, state);
+        eos.fill_eta(&mut b)
+            .map_err(|e| format!("EOS degeneracy: {e}"))?;
+        Ok(b.eta)
     }
 
     /// The shared compiled network (for the chunked evaluations, which

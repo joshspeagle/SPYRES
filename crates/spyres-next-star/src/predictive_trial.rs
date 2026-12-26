@@ -205,6 +205,8 @@ struct StartRates<'a> {
     zn: ZoneNet,
     xs: SpeciesMajor,
     x: Vec<f64>,
+    /// The EOS degeneracy of each cell (#2205).
+    eta: Vec<[f64; 3]>,
 }
 
 impl<'a> StartRates<'a> {
@@ -228,6 +230,7 @@ impl<'a> StartRates<'a> {
             zn: ZoneNet::default(),
             xs: SpeciesMajor::zeros(sp, 1),
             x: vec![0.0; sp],
+            eta: net.eta_of(state).map_err(mix_error)?,
         })
     }
 
@@ -253,6 +256,7 @@ impl<'a> StartRates<'a> {
                 self.state.ln_t[k],
                 abar,
                 zbar,
+                self.eta[k],
                 &mut self.zn,
             )
             .map_err(|e| {

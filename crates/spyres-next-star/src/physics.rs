@@ -1416,6 +1416,7 @@ pub fn fill_thermo_batch(sp: &Species, state: &State, b: &mut ThermoBatch) {
     b.ln_rho.clone_from(&state.ln_rho);
     b.ln_t.clone_from(&state.ln_t);
     b.x.clone_from(&state.x);
+    b.eta.clear();
     b.abar.resize(nz, 0.0);
     b.zbar.resize(nz, 0.0);
     for k in 0..nz {
@@ -1859,6 +1860,11 @@ impl StarStructure {
         work: &mut CostCounters,
     ) -> Result<(), SolveError> {
         fill_thermo_batch(&self.network.species, trial, &mut scratch.batch);
+        // The weak rates read the EOS degeneracy at the iterate (#2205),
+        // which the iterate's EOS evaluation left in the side table.
+        if self.network.network().reads_eta() {
+            self.eos.fill_eta(&mut scratch.batch)?;
+        }
         timers::count(timers::Count::NetStructure, trial.n_zones() as u64);
         // Only the energy outputs: the structure reads `eps_nuc` with its
         // partials, the row and plan carry-overs also the categories.
@@ -2192,6 +2198,7 @@ impl StarStructure {
             abar: vec![0.0; np],
             zbar: vec![0.0; np],
             x: SpeciesMajor::zeros(ns, np),
+            eta: Vec::new(),
         };
         for k in 0..map.region {
             let (abar, zbar) = abar_zbar(&self.network.species, &trial.x, k);

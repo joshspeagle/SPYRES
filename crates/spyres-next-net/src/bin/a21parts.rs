@@ -87,7 +87,8 @@ fn main() {
         .iter()
         .map(|z| {
             n.eval::<PolyFast>(
-                &mut ws, &z.x, z.t, z.log_t, z.rho, z.abar, z.zbar, z.ye, &rf,
+                &mut ws, &z.x, z.t, z.log_t, z.rho, z.abar, z.zbar, z.ye,
+                [0.0; 3], &rf,
             )
             .unwrap();
             let y: Vec<f64> =
