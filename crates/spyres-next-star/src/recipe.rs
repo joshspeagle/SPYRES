@@ -159,9 +159,18 @@ pub struct StarConfig {
     pub reimers_eta: f64,
     /// The corrector pass ([`CorrectorPass`], default off).
     pub corrector: CorrectorPass,
+    /// Lab gate on [`CorrectorPass::HeldD`] (`#2226`): the second pass
+    /// runs only on tries whose first pass leaves the structure's and the
+    /// burn's nuclear energy apart by more than this fraction
+    /// ([`crate::compose::Composer::mismatch_gate`]). `None`: every try.
+    pub mismatch_gate: Option<f64>,
     /// Grey boundary at the outer cell's centre (`true`, default) or at
     /// the photosphere `tau = 2/3` ([`StarStructure::surface_half_cell`]).
     pub surface_half_cell: bool,
+    /// The outer boundary ([`crate::surface::Surface`]): grey (default,
+    /// for runs that name it or have no case) or MESA's `T_tau`
+    /// atmosphere, which the case intake sets for `atm_option = 'T_tau'`.
+    pub surface: crate::surface::Surface,
     /// Winds through the engine's conservative remap with a homologous
     /// starting guess ([`WindMesh::engine_remap`]).
     pub wind_engine_remap: bool,
@@ -564,7 +573,9 @@ impl StarConfig {
             burn_lte: false,
             reimers_eta: 0.0,
             corrector: CorrectorPass::Off,
+            mismatch_gate: None,
             surface_half_cell: true,
+            surface: crate::surface::Surface::Grey,
             wind_engine_remap: true,
             remesh: false,
             mesh_delta_coeff: 1.0,
@@ -833,6 +844,9 @@ impl StarConfig {
         composer.quiet_rule = self.compose_quiet_rule;
         composer.audit = self.compose_audit;
         composer.bdf2 = self.bdf2_burn;
+        composer.mismatch_gate = self
+            .mismatch_gate
+            .filter(|_| matches!(self.corrector, CorrectorPass::HeldD));
         composer
     }
 
@@ -963,6 +977,7 @@ impl StarConfig {
                     eos.clone(),
                 );
                 s.surface_half_cell = self.surface_half_cell;
+                s.surface = self.surface;
                 s.record_budget = self.record_budget;
                 s.held_start_energy = self.start_energy == StartEnergy::Held;
                 s.energy_form = self.energy_form;
@@ -1114,7 +1129,9 @@ impl StarConfig {
             burn_lte,
             reimers_eta,
             corrector,
+            mismatch_gate,
             surface_half_cell,
+            surface,
             wind_engine_remap,
             remesh,
             mesh_delta_coeff,
@@ -1219,7 +1236,9 @@ impl StarConfig {
             ("burn_lte", d(burn_lte)),
             ("reimers_eta", d(reimers_eta)),
             ("corrector", d(corrector)),
+            ("mismatch_gate", d(mismatch_gate)),
             ("surface_half_cell", d(surface_half_cell)),
+            ("surface", surface.describe()),
             ("wind_engine_remap", d(wind_engine_remap)),
             ("remesh", d(remesh)),
             ("mesh_delta_coeff", d(mesh_delta_coeff)),

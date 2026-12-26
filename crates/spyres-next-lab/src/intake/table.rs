@@ -527,6 +527,72 @@ pub(crate) const TDC: &[&str] = &[
     "tdc_num_outermost_cells_forced_nonturbulent",
 ];
 
+/// The surface boundary (`#2225`): MESA's `atm_option = 'T_tau'` with
+/// one of its four relations, `'fixed'` opacity and any `Pextra_factor`
+/// ([`spyres_next_star::surface`]); every other choice is refused. Each of
+/// the four controls is classed on its own; `atm_option` sets the boundary
+/// when all of them are implemented.
+fn atmosphere(
+    v: &dyn Values,
+    cfg: &mut StarConfig,
+    name: &str,
+) -> Option<Class> {
+    use spyres_next_star::surface::{Surface, TTau, TTauOpacity, TTauRelation};
+    let g = "controls";
+    let option = text(v.get(g, "atm_option", 1));
+    let rel_name = text(v.get(g, "atm_t_tau_relation", 1));
+    let opacity = text(v.get(g, "atm_t_tau_opacity", 1));
+    let relation = TTauRelation::from_mesa(&rel_name);
+    let t_tau = option == "T_tau";
+    Some(match name {
+        "atm_option" if !t_tau => refused(
+            "atm_option",
+            "only 'T_tau' is implemented (MESA's atmosphere at the surface face with the half-cell offsets)",
+        ),
+        "atm_option" => match (relation, opacity.as_str()) {
+            (Some(relation), "fixed") => {
+                let pextra_factor = real(v.get(g, "pextra_factor", 1))?;
+                let surface_no_mixing =
+                    flag(v.get(g, "mlt_make_surface_no_mixing", 1))?;
+                cfg.surface = Surface::TTau(TTau {
+                    relation,
+                    opacity: TTauOpacity::Fixed,
+                    pextra_factor,
+                    surface_no_mixing,
+                });
+                Class::Honoured(format!(
+                    "MESA's {} at the surface face with the half-cell offsets (star/private/hydro_eqns.f90:857-865)",
+                    cfg.surface.describe()
+                ))
+            }
+            // Its relation or opacity is refused under its own name.
+            _ => Class::Honoured(
+                "T_tau, but its relation or opacity is not implemented (refused under its own name)".to_owned(),
+            ),
+        },
+        "atm_t_tau_relation" | "atm_t_tau_opacity" | "pextra_factor"
+            if !t_tau =>
+        {
+            Class::Honoured(
+                "not read: atm_option is not 'T_tau' (refused under its own name)".to_owned(),
+            )
+        }
+        "atm_t_tau_relation" => match relation {
+            Some(r) => Class::Honoured(format!("T(tau) relation {}", r.mesa_name())),
+            None => refused("atm_t_tau_relation", "not one of MESA's four T(tau) relations"),
+        },
+        "atm_t_tau_opacity" => match opacity.as_str() {
+            "fixed" => Class::Honoured("the outer cell's current opacity (star/private/atm_support.f90:283-284)".to_owned()),
+            _ => refused("atm_t_tau_opacity", "only 'fixed' is implemented ('iterated' and 'varying' are not)"),
+        },
+        // `pextra_factor` under T_tau.
+        _ => Class::Honoured(format!(
+            "Pextra_factor {}",
+            real(v.get(g, "pextra_factor", 1))?
+        )),
+    })
+}
+
 /// `MLT_option`: `'Henyey'`, `'Cox'`, or, opted in with `tdc`, `'TDC'`
 /// with the parameters of its kernel read at once
 /// (`spyres_next_star::tdc::TdcControls`); without `tdc`, `'TDC'` (MESA's
@@ -771,6 +837,7 @@ pub const NAMED: &[(&str, &str)] = &[
     ("controls", "atm_option"),
     ("controls", "atm_t_tau_relation"),
     ("controls", "atm_t_tau_opacity"),
+    ("controls", "pextra_factor"),
     ("controls", "use_gold_tolerances"),
     ("controls", "use_gold2_tolerances"),
     ("controls", "initial_mass"),
@@ -1842,10 +1909,8 @@ pub fn classify(
                 refused(name, "the energy term of mass change (eps_mdot) is not implemented")
             }
         }
-        "atm_option" | "atm_t_tau_relation" | "atm_t_tau_opacity" => refused(
-            "atm_option",
-            "grey Eddington T(tau) at the centre of the outer cell (or at tau = 2/3), not MESA's atmosphere at the face with its half-cell correction",
-        ),
+        "atm_option" | "atm_t_tau_relation" | "atm_t_tau_opacity"
+        | "pextra_factor" => atmosphere(v, cfg, name)?,
         "use_gold_tolerances" | "use_gold2_tolerances" => {
             Class::Shortcut(NEWTON_STOP_TEXT.to_owned())
         }

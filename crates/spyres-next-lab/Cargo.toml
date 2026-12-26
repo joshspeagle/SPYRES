@@ -21,5 +21,10 @@ spyres-next-net = { path = "../spyres-next-net" }
 spyres-schema = { path = "../spyres-schema" }
 spyres-utils = { path = "../spyres-utils" }
 
+[dev-dependencies]
+# The frozen atmosphere as the oracle of the T_tau surface (`#2225`); tests
+# only, so the star crate's build does not depend on it.
+spyres-atm = { path = "../spyres-atm" }
+
 [lints]
 workspace = true

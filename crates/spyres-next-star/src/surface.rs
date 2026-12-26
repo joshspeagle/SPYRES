@@ -1,0 +1,348 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The outer boundary of the structure: MESA's `T_tau` atmosphere at the
+//! surface face, with the half-cell offsets to the centre of the outer cell
+//! (`#2225`, `atm_option = 'T_tau'`).
+//!
+//! MESA evaluates the surface pressure and temperature at
+//! `tau_surf = tau_factor * tau_base` on the outer face of cell 1
+//! (`star/private/hydro_vars.f90:829`) and sets the outer cell to
+//! `P_bc = P_surf + G m dm_1 / (8 pi r^4)` and
+//! `T_bc = T_surf + dP0 gradT_1 T_1 / P_1`
+//! (`star/private/hydro_eqns.f90:857-865`), with residuals
+//! `(ln P_bc - ln P_1) / max(1, ln P_1)` and the same for `T`
+//! (`hydro_eqns.f90`, `set_Psurf_BC` and `set_Tsurf_BC`). With
+//! `atm_T_tau_opacity = 'fixed'` the atmosphere takes the outer cell's
+//! current opacity (`star/private/atm_support.f90:283-284`,
+//! `s% opacity(1)`, which the solver re-evaluates at every iterate:
+//! `skip_kap = .false.` in `set_vars_for_solver`,
+//! `star/private/solver_support.f90:826`), so the boundary depends on the
+//! cell's density and temperature through it; the rows here are generic
+//! in the dual type and carry those partials exactly.
+//!
+//! Only `tau_factor = 1` is implemented: the photosphere is then the
+//! surface face (`star/private/star_utils.f90:1149-1157`) and `Teff` is the
+//! black-body temperature of the face's `L` (at least 1 erg s^-1) and `r`.
+
+use spyres_next_num::Real;
+
+use crate::consts::{C_LIGHT, FOUR_PI, G, LN10, PI, SIGMA_SB};
+
+/// MESA's `T(tau)` relations (`atm/private/atm_t_tau_relations.f90`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TTauRelation {
+    /// `q(tau) = 2/3`.
+    Eddington,
+    /// Solar Hopf function (Sonoi et al. 2019).
+    SolarHopf,
+    /// Krishna Swamy (1966).
+    KrishnaSwamy,
+    /// Ball (2021) fit to Trampedach et al. (2014).
+    TrampedachSolar,
+}
+
+impl TTauRelation {
+    /// The relation named by MESA's `atm_T_tau_relation`, if one of the four.
+    #[must_use]
+    pub fn from_mesa(name: &str) -> Option<Self> {
+        match name {
+            "Eddington" => Some(Self::Eddington),
+            "solar_Hopf" => Some(Self::SolarHopf),
+            "Krishna_Swamy" => Some(Self::KrishnaSwamy),
+            "Trampedach_solar" => Some(Self::TrampedachSolar),
+            _ => None,
+        }
+    }
+
+    /// MESA's name of the relation.
+    #[must_use]
+    pub const fn mesa_name(self) -> &'static str {
+        match self {
+            Self::Eddington => "Eddington",
+            Self::SolarHopf => "solar_Hopf",
+            Self::KrishnaSwamy => "Krishna_Swamy",
+            Self::TrampedachSolar => "Trampedach_solar",
+        }
+    }
+
+    /// `tau_base`, where `T = Teff` (`get_T_tau_base`,
+    /// `atm_t_tau_relations.f90`).
+    #[must_use]
+    pub const fn tau_base(self) -> f64 {
+        match self {
+            Self::Eddington => 2.0 / 3.0,
+            Self::SolarHopf => 0.411_643_350_2,
+            Self::KrishnaSwamy => 0.312_156_3,
+            Self::TrampedachSolar => 0.514_792_905_805_714_7,
+        }
+    }
+
+    /// `ln T` at optical depth `tau` for effective temperature `teff` (K):
+    /// `T^4 = 3/4 Teff^4 (tau + q(tau))` (`eval_T_tau`).
+    #[must_use]
+    pub fn ln_t<R: Real>(self, tau: f64, teff: R) -> R {
+        let c = R::cst;
+        let teff4 = teff * teff * teff * teff;
+        let neg_exp = |q: f64| c(-(tau * q)).exp();
+        let tq = match self {
+            Self::Eddington => c(tau + 2.0 / 3.0),
+            Self::SolarHopf => {
+                c(tau + 1.0361)
+                    + c(-0.3134) * neg_exp(2.447_999_95)
+                    + c(-0.295_899_99) * neg_exp(30.0)
+            }
+            Self::KrishnaSwamy => {
+                c(tau + 1.39)
+                    + c(-0.815) * neg_exp(2.54)
+                    + c(-0.025) * neg_exp(30.0)
+            }
+            Self::TrampedachSolar => {
+                const C0: f64 = 0.688_730_200_592_965_6;
+                const C1: f64 = 0.066_869_786_083_344_9;
+                const A: f64 = 0.926_212_649_769_125;
+                const V: f64 = 0.765_785_689_340_246_6;
+                const B: f64 = 0.114_874_290_276_943_3;
+                let x = c(tau).ln() / c(LN10);
+                c(tau + C0)
+                    + c(C1) * (x - c(B))
+                    + c(V) * ((x - c(A)) / c(V)).exp()
+            }
+        };
+        c(0.25) * (tq * (c(0.75) * teff4)).ln()
+    }
+}
+
+/// MESA's `atm_T_tau_opacity`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TTauOpacity {
+    /// The outer cell's current opacity (`'fixed'`).
+    Fixed,
+}
+
+/// The `T_tau` boundary's settings.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TTau {
+    /// `atm_T_tau_relation`.
+    pub relation: TTauRelation,
+    /// `atm_T_tau_opacity`.
+    pub opacity: TTauOpacity,
+    /// MESA's `Pextra_factor` (default 1): the extra surface pressure
+    /// `Pextra_factor (kap / tau) (L / M) / (6 pi c G)` as a fraction of
+    /// `tau g / kap` (`atm/private/atm_t_tau_uniform.f90`, `eval_data`).
+    pub pextra_factor: f64,
+    /// MESA's `mlt_make_surface_no_mixing`: the surface face is radiative,
+    /// so its `gradT` is `gradr`.
+    pub surface_no_mixing: bool,
+}
+
+/// The outer boundary of the structure.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum Surface {
+    /// This crate's grey Eddington condition at the centre of the outer
+    /// cell ([`crate::atm::grey`]); the default for runs without a case.
+    #[default]
+    Grey,
+    /// MESA's `T_tau` atmosphere at the surface face.
+    TTau(TTau),
+}
+
+impl Surface {
+    /// One line for the run record.
+    #[must_use]
+    pub fn describe(&self) -> String {
+        match self {
+            Self::Grey => "grey".to_owned(),
+            Self::TTau(t) => format!(
+                "T_tau {} {} Pextra_factor {} tau_factor 1{}",
+                t.relation.mesa_name(),
+                match t.opacity {
+                    TTauOpacity::Fixed => "fixed",
+                },
+                t.pextra_factor,
+                if t.surface_no_mixing {
+                    " surface_no_mixing"
+                } else {
+                    ""
+                }
+            ),
+        }
+    }
+}
+
+/// Why the atmosphere cannot serve a surface state; the step is retried
+/// shorter, as MESA's `ierr` from `get_surf_PT` fails the solver
+/// iteration.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SurfaceError {
+    /// `L`, `R` or `M` not positive (`eval_T_tau_uniform`; `L_surf < 0`
+    /// in `get_surf_PT`).
+    NonPositive,
+    /// A non-finite `ln P`, `ln T` or boundary value (`is_bad` in
+    /// `eval_data` and `PT_eqns_surf`).
+    NonFinite,
+}
+
+/// Surface values at `tau_surf`.
+#[derive(Debug, Clone, Copy)]
+pub struct SurfacePt<R> {
+    /// `ln T_surf`.
+    pub ln_t: R,
+    /// `ln P_surf` (total pressure).
+    pub ln_p: R,
+    /// `Teff` (K).
+    pub teff: R,
+}
+
+/// MESA's `T_tau` atmosphere with `'fixed'` opacity
+/// (`atm_eval_T_tau_uniform` with `max_iters = 0`,
+/// `atm/private/atm_t_tau_uniform.f90`) at optical depth `tau_surf` for
+/// the surface luminosity `lum` (erg s^-1), radius `r` (cm), mass `m` (g)
+/// and opacity `kap` (cm^2 g^-1).
+///
+/// # Errors
+///
+/// [`SurfaceError::NonPositive`] when `lum`, `r` or `m` is not positive,
+/// [`SurfaceError::NonFinite`] when `ln P` or `ln T` is not finite.
+pub fn t_tau_fixed<R: Real>(
+    s: &TTau,
+    tau_surf: f64,
+    lum: R,
+    r: R,
+    m: f64,
+    kap: R,
+) -> Result<SurfacePt<R>, SurfaceError> {
+    let c = R::cst;
+    // `eval_T_tau_uniform` refuses L, R or M <= 0; a NaN fails too.
+    if !(lum.val() > 0.0 && r.val() > 0.0 && m > 0.0) {
+        return Err(SurfaceError::NonPositive);
+    }
+    // `set_phot_info`: the black-body temperature of max(1, L(1)) and r(1)
+    // (`atm_black_body_T`); MESA's partials take `d ln Teff / dL = 1/(4L)`.
+    let l_phot = if lum.val() < 1.0 { c(1.0) } else { lum };
+    let teff =
+        (c(0.25) * (l_phot / (c(FOUR_PI * SIGMA_SB) * r * r)).ln()).exp();
+    let g = c(G * m) / (r * r);
+    let p0 = c(tau_surf) * g / kap;
+    let pextra = c(s.pextra_factor) * (kap / c(tau_surf)) * (lum / c(m))
+        / c(6.0 * PI * C_LIGHT * G);
+    let p = p0 * (c(1.0) + pextra);
+    let ln_p = p.ln();
+    let ln_t = s.relation.ln_t(tau_surf, teff);
+    if !(ln_p.val().is_finite() && ln_t.val().is_finite()) {
+        return Err(SurfaceError::NonFinite);
+    }
+    Ok(SurfacePt { ln_t, ln_p, teff })
+}
+
+/// The two boundary residuals of the outer cell (pressure, temperature) in
+/// MESA's form (`PT_eqns_surf`, `star/private/hydro_eqns.f90`): the
+/// atmosphere at `tau_surf = tau_base` on the surface face, offset to the
+/// cell centre by `dP0 = G m dm_1 / (8 pi r^4)` and
+/// `dT0 = dP0 gradT_1 T_1 / P_1`. `ln_p` and `ln_t` are the cell's, `kap`
+/// its opacity, `grad_t` the surface face's `gradT`, `lum` and `r` the
+/// face's, `m` the star's mass and `dm` the cell's (g).
+///
+/// # Errors
+///
+/// As [`t_tau_fixed`], and [`SurfaceError::NonFinite`] for a non-finite
+/// boundary value.
+#[allow(clippy::too_many_arguments)]
+pub fn boundary_rows<R: Real>(
+    s: &TTau,
+    ln_p: R,
+    ln_t: R,
+    kap: R,
+    grad_t: R,
+    lum: R,
+    r: R,
+    m: f64,
+    dm: f64,
+) -> Result<(R, R), SurfaceError> {
+    let c = R::cst;
+    let pt = t_tau_fixed(s, s.relation.tau_base(), lum, r, m, kap)?;
+    let r2 = r * r;
+    let dp0 = c(G * m * dm / (8.0 * PI)) / (r2 * r2);
+    let dt0 = dp0 * grad_t * ln_t.exp() / ln_p.exp();
+    let log_pressure_bc = (pt.ln_p.exp() + dp0).ln();
+    let log_temperature_bc = (pt.ln_t.exp() + dt0).ln();
+    if !(log_pressure_bc.val().is_finite()
+        && log_temperature_bc.val().is_finite())
+    {
+        return Err(SurfaceError::NonFinite);
+    }
+    let scale = |x: R| if x.val() > 1.0 { x } else { c(1.0) };
+    Ok((
+        (log_pressure_bc - ln_p) / scale(ln_p),
+        (log_temperature_bc - ln_t) / scale(ln_t),
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{t_tau_fixed, TTau, TTauOpacity, TTauRelation};
+    use crate::consts::{C_LIGHT, FOUR_PI, PI, SIGMA_SB};
+    use spyres_next_num::{Exact, Plain, Real};
+
+    type P = Plain<Exact>;
+    fn p(x: f64) -> P {
+        P::new(x)
+    }
+
+    fn fixed(pf: f64) -> TTau {
+        TTau {
+            relation: TTauRelation::Eddington,
+            opacity: TTauOpacity::Fixed,
+            pextra_factor: pf,
+            surface_no_mixing: false,
+        }
+    }
+
+    #[test]
+    fn the_eddington_relation_gives_teff_at_tau_two_thirds() {
+        let t = TTauRelation::Eddington
+            .ln_t(2.0 / 3.0, p(5777.0))
+            .exp()
+            .val();
+        assert!((t / 5777.0 - 1.0).abs() < 1e-12, "{t}");
+    }
+
+    #[test]
+    fn every_relation_gives_teff_at_its_base_to_the_fits_digits() {
+        for rel in [
+            TTauRelation::SolarHopf,
+            TTauRelation::KrishnaSwamy,
+            TTauRelation::TrampedachSolar,
+        ] {
+            let t = rel.ln_t(rel.tau_base(), p(6000.0)).exp().val();
+            assert!((t / 6000.0 - 1.0).abs() < 1e-6, "{rel:?} {t}");
+        }
+    }
+
+    #[test]
+    fn pextra_adds_l_over_6_pi_c_r2_and_teff_is_the_black_body_value() {
+        let (l, r, m, kap) = (3.828e33, 6.957e10, 1.989e33, 0.3);
+        let a =
+            t_tau_fixed(&fixed(0.0), 2.0 / 3.0, p(l), p(r), m, p(kap)).unwrap();
+        let b =
+            t_tau_fixed(&fixed(1.0), 2.0 / 3.0, p(l), p(r), m, p(kap)).unwrap();
+        // P(1) - P(0) = (tau g / kap) (kap / tau) L / (6 pi c G M)
+        // = L / (6 pi c r^2).
+        let extra = l / (6.0 * PI * C_LIGHT * r * r);
+        let d = b.ln_p.exp().val() - a.ln_p.exp().val();
+        assert!((d / extra - 1.0).abs() < 1e-10, "{d} {extra}");
+        let teff4 = l / (FOUR_PI * SIGMA_SB * r * r);
+        let t = a.teff.val();
+        assert!((t * t * t * t / teff4 - 1.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn a_non_positive_or_nan_luminosity_is_an_error() {
+        let s = fixed(1.0);
+        assert!(
+            t_tau_fixed(&s, 2.0 / 3.0, p(-1.0), p(1e11), 2e33, p(0.3)).is_err()
+        );
+        assert!(
+            t_tau_fixed(&s, 2.0 / 3.0, p(f64::NAN), p(1e11), 2e33, p(0.3))
+                .is_err()
+        );
+    }
+}

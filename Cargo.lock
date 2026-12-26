@@ -838,6 +838,12 @@ dependencies = [
  "spyres-binary",
  "spyres-const",
  "spyres-math",
+ "spyres-next-capture",
+ "spyres-next-engine",
+ "spyres-next-micro",
+ "spyres-next-num",
+ "spyres-next-star",
+ "spyres-next-toy",
 ]
 
 [[package]]
@@ -902,6 +908,7 @@ dependencies = [
 name = "spyres-next-lab"
 version = "0.1.0"
 dependencies = [
+ "spyres-atm",
  "spyres-next-engine",
  "spyres-next-eos",
  "spyres-next-micro",

@@ -30,6 +30,7 @@
 #![allow(clippy::manual_midpoint)]
 
 pub mod atm;
+pub mod binary_diag;
 pub mod block_solve;
 pub mod burn;
 pub mod compose;
@@ -65,6 +66,7 @@ pub mod run;
 pub mod safeguards;
 pub mod snap;
 pub mod species;
+pub mod surface;
 pub mod tdc;
 pub mod time;
 pub mod wind_mesh;
@@ -150,7 +152,9 @@ pub fn missing(cfg: &StarConfig) -> Vec<String> {
             }
         }
     }
-    out.push(if cfg.surface_half_cell {
+    out.push(if let crate::surface::Surface::TTau(_) = cfg.surface {
+        format!("surface: MESA's {} at the surface face with the half-cell offsets (tau_factor 1 only)", cfg.surface.describe())
+    } else if cfg.surface_half_cell {
         "surface: grey Eddington at the centre of cell 0; MESA applies T_tau at the face plus a half-cell correction".to_owned()
     } else {
         "surface: grey Eddington at tau = 2/3 (photosphere); MESA applies T_tau at the face plus a half-cell correction".to_owned()

@@ -13,6 +13,14 @@ use spyres_schema::{ControlDefault, ControlValue, NamelistBlock};
 /// The namelist groups the intake reads. `&pgstar` (plotting) is not read.
 pub const GROUPS: [&str; 4] = ["star_job", "controls", "kap", "eos"];
 
+/// Groups whose reader takes a file without the namelist as setting
+/// nothing: MESA warns and keeps the values read so far, the defaults at
+/// the top level (`eos/private/eos_ctrls_io.f90:318-323`,
+/// `kap/private/kap_ctrls_io.f90:181-186`). For `&star_job` and
+/// `&controls` the same file is an error (`star/private/ctrls_io.f90:677-690`,
+/// `star/private/star_job_ctrls_io.f90:575-590`).
+pub const MAY_BE_ABSENT: [&str; 2] = ["kap", "eos"];
+
 /// MESA's `max_extra_inlists` (`star/private/ctrls_io.f90:30`).
 const MAX_EXTRA: usize = 5;
 
@@ -123,51 +131,85 @@ fn type_ok(t: FType, v: &ControlValue) -> bool {
 ///
 /// # Errors
 ///
-/// An unreadable file, a file without the group's namelist, a member the
-/// group does not have, a value of the wrong type, a subscript on a scalar
+/// An unreadable file, a file without the group's namelist (for a group
+/// not in [`MAY_BE_ABSENT`]; for those the file is pushed to `absent` and
+/// sets nothing), a member the group does not have, a value of the wrong type, a subscript on a scalar
 /// or outside an array, or more than ten levels of nesting.
 #[allow(clippy::implicit_hasher)]
 pub fn read_group(
     header: &Path,
     group: &'static str,
     types: &HashMap<(String, String), (FType, usize)>,
+    absent: &mut Vec<PathBuf>,
 ) -> Result<Vec<Entry>, ConfigError> {
     let dir = header.parent().unwrap_or_else(|| Path::new(".")).to_owned();
     let mut flags = [false; MAX_EXTRA];
     let mut names: [Option<String>; MAX_EXTRA] = Default::default();
     let mut out = Vec::new();
     read_file(
-        &dir, header, group, 0, types, &mut flags, &mut names, &mut out,
+        &dir,
+        header,
+        group,
+        0,
+        types,
+        &mut Reading {
+            flags: &mut flags,
+            names: &mut names,
+            out: &mut out,
+            absent,
+        },
     )?;
     Ok(out)
 }
 
-#[allow(clippy::too_many_arguments)]
+/// The first `&group` namelist of `path`, as gfortran's
+/// `read(unit, nml=group)` reads it; `None` when the file has none and
+/// the group may be absent ([`MAY_BE_ABSENT`]).
+fn group_block(
+    path: &Path,
+    group: &str,
+) -> Result<Option<NamelistBlock>, ConfigError> {
+    let blocks: Vec<NamelistBlock> =
+        spyres_schema::parse_namelist_file(path)
+            .map_err(|e| err(format!("{}: {e}", path.display())))?;
+    match blocks
+        .into_iter()
+        .find(|b| b.name.eq_ignore_ascii_case(group))
+    {
+        Some(b) => Ok(Some(b)),
+        None if MAY_BE_ABSENT.contains(&group) => Ok(None),
+        None => Err(err(format!("{}: no &{group} namelist", path.display()))),
+    }
+}
+
+/// The state [`read_file`] carries between files: MESA's module variables
+/// for the extra inlists, and what has been read.
+struct Reading<'a> {
+    flags: &'a mut [bool; MAX_EXTRA],
+    names: &'a mut [Option<String>; MAX_EXTRA],
+    out: &'a mut Vec<Entry>,
+    absent: &'a mut Vec<PathBuf>,
+}
+
 fn read_file(
     dir: &Path,
     path: &Path,
     group: &'static str,
     level: usize,
     types: &HashMap<(String, String), (FType, usize)>,
-    flags: &mut [bool; MAX_EXTRA],
-    names: &mut [Option<String>; MAX_EXTRA],
-    out: &mut Vec<Entry>,
+    st: &mut Reading<'_>,
 ) -> Result<(), ConfigError> {
     if level >= MAX_LEVEL {
         return Err(err(format!(
             "&{group}: more than {MAX_LEVEL} levels of extra inlists"
         )));
     }
-    let blocks: Vec<NamelistBlock> =
-        spyres_schema::parse_namelist_file(path)
-            .map_err(|e| err(format!("{}: {e}", path.display())))?;
-    // gfortran's `read(unit, nml=group)` reads the first such group.
-    let block = blocks
-        .into_iter()
-        .find(|b| b.name.eq_ignore_ascii_case(group))
-        .ok_or_else(|| {
-            err(format!("{}: no &{group} namelist", path.display()))
-        })?;
+    let Some(block) = group_block(path, group)? else {
+        // MESA returns before its extra-inlist loop, so the flags of the
+        // file that named this one stay as they are.
+        st.absent.push(path.to_owned());
+        return Ok(());
+    };
     let flag_key = format!("read_extra_{group}_inlist");
     let name_key = format!("extra_{group}_inlist_name");
     if let Some((n, _, line)) = block.null_assignments.first() {
@@ -226,13 +268,15 @@ fn read_file(
             }
             match &a.value {
                 ControlValue::Logical(b) if name == flag_key => {
-                    flags[slot - 1] = *b;
+                    st.flags[slot - 1] = *b;
                 }
-                ControlValue::String(s) => names[slot - 1] = Some(s.clone()),
+                ControlValue::String(s) => {
+                    st.names[slot - 1] = Some(s.clone());
+                }
                 _ => {}
             }
         }
-        out.push(Entry {
+        st.out.push(Entry {
             group,
             name,
             subscript,
@@ -242,8 +286,8 @@ fn read_file(
         });
     }
     for i in 0..MAX_EXTRA {
-        let on = std::mem::replace(&mut flags[i], false);
-        let name = names[i].take();
+        let on = std::mem::replace(&mut st.flags[i], false);
+        let name = st.names[i].take();
         if on {
             let name = name.ok_or_else(|| {
                 err(format!(
@@ -253,7 +297,7 @@ fn read_file(
                 ))
             })?;
             let next = dir.join(name.trim());
-            read_file(dir, &next, group, level + 1, types, flags, names, out)?;
+            read_file(dir, &next, group, level + 1, types, st)?;
         }
     }
     Ok(())

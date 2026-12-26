@@ -139,6 +139,9 @@ pub struct Report {
     pub lines: Vec<Line>,
     /// The allowance names this run used.
     pub allowed: Vec<String>,
+    /// Inlists read for a group of [`read::MAY_BE_ABSENT`] that hold no
+    /// such namelist; each sets nothing, as in MESA.
+    pub absent: Vec<(&'static str, PathBuf)>,
 }
 
 impl Report {
@@ -169,6 +172,20 @@ impl Report {
                 self.allowed.join(", ")
             }
         );
+        for (g, f) in &self.absent {
+            let at = if *g == "eos" {
+                "eos/private/eos_ctrls_io.f90:318-323"
+            } else {
+                "kap/private/kap_ctrls_io.f90:181-186"
+            };
+            let _ = writeln!(
+                s,
+                "case inlist without &{g}: {}; as MESA ({at}) it sets \
+                 nothing, and the &{g} controls keep the values read so far \
+                 (MESA's defaults at the top level)",
+                f.display()
+            );
+        }
         let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
         for l in &self.lines {
             *counts.entry(l.class.label()).or_default() += 1;
@@ -228,6 +245,23 @@ impl Report {
         }
         s
     }
+}
+
+/// The entries of every group of [`read::GROUPS`], and the inlists that
+/// hold no namelist of a group that may be absent.
+#[allow(clippy::type_complexity)]
+fn read_all(
+    header: &Path,
+    types: &std::collections::HashMap<(String, String), (FType, usize)>,
+) -> Result<(Vec<Entry>, Vec<(&'static str, PathBuf)>), ConfigError> {
+    let mut entries = Vec::new();
+    let mut absent = Vec::new();
+    for g in read::GROUPS {
+        let mut files = Vec::new();
+        entries.extend(read::read_group(header, g, types, &mut files)?);
+        absent.extend(files.into_iter().map(|f| (g, f)));
+    }
+    Ok((entries, absent))
 }
 
 /// Values of a case: what it sets, over MESA's defaults.
@@ -332,10 +366,7 @@ impl CaseConfig {
     ) -> Result<Self, ConfigError> {
         let types = read::member_types();
         let defaults = Defaults::load(mesa_dir)?;
-        let mut entries: Vec<Entry> = Vec::new();
-        for g in read::GROUPS {
-            entries.extend(read::read_group(header, g, &types)?);
-        }
+        let (entries, absent) = read_all(header, &types)?;
         let eff = Effective::new(&entries);
         let values = CaseValues {
             eff: &eff,
@@ -421,6 +452,7 @@ impl CaseConfig {
                 header: header.to_owned(),
                 lines,
                 allowed: Vec::new(),
+                absent,
             },
         })
     }
