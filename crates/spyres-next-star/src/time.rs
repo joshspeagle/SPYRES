@@ -517,15 +517,22 @@ impl Controller for MesaController {
 /// left is `c q / (1 - q)` once `q < 0.9`, and `c` before that. Stops when
 /// it is at most [`RemainingError::STOP_FRACTION`] of the tolerance;
 /// reports divergence when the correction grows by more than a factor 2 at
-/// the third iteration or later, or is not finite.
+/// the third iteration or later (from iteration
+/// [`crate::sticky::GROWTH_TEST_FROM_WHEN_LATCHING`] while MESA's
+/// `make_gradr_sticky_in_solver_iters` rule holds, [`RemainingError::latch`]),
+/// or is not finite.
 ///
 /// Stopping well inside the tolerance keeps the Newton term of the budget
 /// at a ratio of at most 0.1, so it never sets the step: the controller
 /// sees only the largest ratio, and a solver term sitting near 1 would hold
 /// the step fixed however small the change limits are.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct RemainingError {
     remaining: f64,
+    /// Whether the latch rule holds in the current solve
+    /// ([`crate::sticky::GradrSticky::active_flag`]); `None` (no latch)
+    /// keeps the growth test from the third iteration.
+    pub latch: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     /// At the first iteration of a solve started from a trusted
     /// prediction, take the ratio of the correction to the prediction's
     /// displacement as the contraction when below 0.5, so a solve can stop
@@ -544,7 +551,21 @@ impl RemainingError {
     pub fn with_prediction(use_prediction: bool) -> Self {
         Self {
             remaining: 0.0,
+            latch: None,
             use_prediction,
+        }
+    }
+
+    /// The rule, deferring the growth test while the latch rule read
+    /// through `latch` holds ([`RemainingError::latch`]).
+    #[must_use]
+    pub fn with_latch(
+        self,
+        latch: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ) -> Self {
+        Self {
+            latch: Some(latch),
+            ..self
         }
     }
 }
@@ -569,7 +590,16 @@ impl Termination for RemainingError {
                 .filter(|q| *q < 0.5)
                 .unwrap_or(1.0)
         });
-        if rec.iteration >= 3 && q > 2.0 {
+        let latching = self
+            .latch
+            .as_ref()
+            .is_some_and(|f| f.load(std::sync::atomic::Ordering::Relaxed));
+        let growth_from = if latching {
+            crate::sticky::GROWTH_TEST_FROM_WHEN_LATCHING
+        } else {
+            3
+        };
+        if rec.iteration >= growth_from && q > 2.0 {
             return Verdict::Diverged;
         }
         self.remaining = if q < 0.9 { c * q / (1.0 - q) } else { c };
@@ -793,6 +823,46 @@ impl Controller for StarController {
 mod tests {
     use super::*;
     use spyres_next_num::{Exact, MathPolicy};
+
+    /// A correction that grows threefold at each iteration from norm 1e-3
+    /// (no prediction).
+    fn growing(iteration: u32) -> IterationRecord {
+        IterationRecord {
+            iteration,
+            correction_norm: 1e-3
+                * 3f64.powi(i32::try_from(iteration).unwrap()),
+            contraction: (iteration > 1).then_some(3.0),
+            step_fraction: 1.0,
+            max_zone: 0,
+            max_correction: 0.0,
+            prediction: None,
+        }
+    }
+
+    /// `#2222`: without the latch, or with the latch rule off in the solve,
+    /// a correction growing by more than 2 is divergence from the third
+    /// iteration; while the rule holds the test waits until iteration
+    /// `GROWTH_TEST_FROM_WHEN_LATCHING` (7), so the latch can act first.
+    #[test]
+    fn growth_test_waits_for_the_latch_only_while_the_latch_rule_holds() {
+        use std::sync::atomic::AtomicBool;
+        use std::sync::Arc;
+        let first_divergence = |mut t: RemainingError| {
+            (1..=25).find(|&i| t.check(&growing(i), 1e-6) == Verdict::Diverged)
+        };
+        assert_eq!(first_divergence(RemainingError::default()), Some(3));
+        let off = Arc::new(AtomicBool::new(false));
+        assert_eq!(
+            first_divergence(RemainingError::default().with_latch(off)),
+            Some(3)
+        );
+        let on = Arc::new(AtomicBool::new(true));
+        assert_eq!(
+            first_divergence(RemainingError::default().with_latch(on)),
+            Some(crate::sticky::GROWTH_TEST_FROM_WHEN_LATCHING)
+        );
+        assert_eq!(crate::sticky::GROWTH_TEST_FROM_WHEN_LATCHING, 7);
+    }
 
     /// `#2226`: under MESA's limits (exponent 0) a non-finite budget ratio
     /// is refused whatever the veto, an infinite veto included (the head

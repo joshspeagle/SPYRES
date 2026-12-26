@@ -1197,6 +1197,11 @@ impl StarConfig {
         mesh.safeguards = self.safeguards.clone();
         mesh.mesa_floor = !self.mesh_mesa_merge_only;
         let mut composer = self.composer(&net, &mesh.generation);
+        let sticky = crate::sticky::GradrSticky::new(
+            self.gradr_sticky.0,
+            self.gradr_sticky.1,
+        );
+        let latch = sticky.active_flag();
         let op_split = self.op_split.map(|o| {
             assert!(
                 self.coupled_composition
@@ -1273,10 +1278,7 @@ impl StarConfig {
                 s.burn_record.clone_from(&composer.burn_record);
                 s.burn_scheme.clone_from(&composer.scheme_record);
                 s.op_split = op_split;
-                s.sticky = crate::sticky::GradrSticky::new(
-                    self.gradr_sticky.0,
-                    self.gradr_sticky.1,
-                );
+                s.sticky = sticky;
                 s.face_terms = ledoux.as_ref().map(|l| l.face_terms.clone());
                 s.plan_iterate = self.remesh.then(|| Arc::clone(&mesh.iterate));
                 s.plan_iterate_cats = self.remesh && self.mesh_burn.is_some();
@@ -1315,7 +1317,8 @@ impl StarConfig {
             newton: ModularNewton::new(
                 RemainingError::with_prediction(
                     self.guess == Guess::PredictOneIteration,
-                ),
+                )
+                .with_latch(latch),
                 AlwaysRefresh,
                 TrustRegion::default(),
                 self.max_newton_iterations,

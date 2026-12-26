@@ -28,12 +28,25 @@
 //! ([`GradrSticky::start_solve`]) and held until the next.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::Arc;
 
 use crate::mlt::MixClass;
 
 /// MESA's `solver_iter` above which an evaluation latches
 /// (`turb_info.f90:56`).
 const LATCH_AFTER_SOLVER_ITER: u32 = 3;
+
+/// First Newton iteration at which [`crate::time::RemainingError`] may
+/// report a growing correction as divergence while the rule holds: the
+/// latch first acts in evaluation `LATCH_AFTER_SOLVER_ITER + 2` (5), whose
+/// correction is iteration 5, and the growth test waits until two
+/// corrections after it have been compared, from iteration 7. MESA's own
+/// jump limits are off at their defaults (`corr_norm_jump_limit = 1d99`,
+/// `max_corr_jump_limit = 1d12`, `controls.defaults:8927-8957`,
+/// `star_solver.f90:543-553`), so a solve of a latching star cycles until
+/// the latch acts and converges after it; an earlier growth test stops it
+/// first (`#2222`).
+pub const GROWTH_TEST_FROM_WHEN_LATCHING: u32 = LATCH_AFTER_SOLVER_ITER + 4;
 
 /// MESA's `1d20` below which `min_logT_for_make_gradr_sticky_in_solver_iters`
 /// is read (`turb_info.f90:215`).
@@ -50,6 +63,9 @@ pub struct GradrSticky {
     pub min_log_t: f64,
     /// The rule holds in this solve.
     active: bool,
+    /// [`GradrSticky::active`] shared with the Newton termination
+    /// ([`GradrSticky::active_flag`]); clones share it.
+    active_flag: Arc<AtomicBool>,
     /// Evaluations of this solve so far.
     evals: AtomicU32,
     /// Latched faces (entry `k` is face `k`, 0 the surface face).
@@ -62,6 +78,7 @@ impl Default for GradrSticky {
             on: false,
             min_log_t: 1e99,
             active: false,
+            active_flag: Arc::new(AtomicBool::new(false)),
             evals: AtomicU32::new(0),
             latched: Vec::new(),
         }
@@ -74,6 +91,7 @@ impl Clone for GradrSticky {
             on: self.on,
             min_log_t: self.min_log_t,
             active: self.active,
+            active_flag: Arc::clone(&self.active_flag),
             evals: AtomicU32::new(self.evals.load(Ordering::Relaxed)),
             latched: self
                 .latched
@@ -105,6 +123,7 @@ impl GradrSticky {
                 && ln_t_start.iter().copied().reduce(f64::max).is_some_and(
                     |t| t / crate::consts::LN10 >= self.min_log_t,
                 ));
+        self.active_flag.store(self.active, Ordering::Relaxed);
         *self.evals.get_mut() = 0;
         self.latched.clear();
         if self.active {
@@ -116,6 +135,14 @@ impl GradrSticky {
     #[must_use]
     pub const fn active(&self) -> bool {
         self.active
+    }
+
+    /// A handle that reads [`GradrSticky::active`] of the current solve,
+    /// for the Newton termination
+    /// ([`crate::time::RemainingError::latch`]).
+    #[must_use]
+    pub fn active_flag(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.active_flag)
     }
 
     /// Counts one evaluation of the solve (call once per evaluation,
@@ -229,5 +256,22 @@ mod tests {
         }
         assert_eq!(s.n_latched(), 0);
         assert!(!s.is_latched(0));
+    }
+
+    /// `#2222`: the flag handed to the Newton termination follows the rule
+    /// of each solve, through clones as well.
+    #[test]
+    fn the_shared_flag_follows_the_rule_of_each_solve() {
+        use std::sync::atomic::Ordering;
+        let ln10 = crate::consts::LN10;
+        let mut s = GradrSticky::new(false, 9.5);
+        let flag = s.active_flag();
+        let copy = s.clone();
+        assert!(!flag.load(Ordering::Relaxed));
+        s.start_solve(&[9.6 * ln10], 1);
+        assert!(flag.load(Ordering::Relaxed));
+        assert!(copy.active_flag().load(Ordering::Relaxed));
+        s.start_solve(&[9.4 * ln10], 1);
+        assert!(!flag.load(Ordering::Relaxed));
     }
 }
