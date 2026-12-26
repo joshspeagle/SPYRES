@@ -84,6 +84,9 @@ pub struct JMassChange {
     /// `do_adjust_J_lost` off, where MESA leaves the value unchanged. The
     /// `adjust_J_q` timestep limit reads it.
     pub adjust_j_q: Option<f64>,
+    /// How many contained intervals [`clip_overshoot`] clipped (MESA adds
+    /// the overshoot there instead, `#244`).
+    pub overshoots: usize,
 }
 
 /// `j_rot` (cm^2 s^-1, per cell) through the mass change `c`, as
@@ -124,6 +127,7 @@ pub fn carry_j_rot(
         return Ok(JMassChange {
             j_removed: 0.0,
             adjust_j_q: None,
+            overshoots: 0,
         });
     }
     if c.delta_m > 0.0 {
@@ -136,7 +140,7 @@ pub fn carry_j_rot(
     // `:221-224`, `:296`: both from the old `j_rot`.
     let starting_j_rot_surf = j_rot[0];
     let j_removed = angular_momentum_removed(c.old_dm, j_rot, c.delta_m);
-    set_omega_adjust_mass(j_rot, c)?;
+    let overshoots = set_omega_adjust_mass(j_rot, c)?;
     let adjust_j_q = if controls.do_adjust {
         Some(adjust_j_lost(
             j_rot,
@@ -151,7 +155,28 @@ pub fn carry_j_rot(
     Ok(JMassChange {
         j_removed,
         adjust_j_q,
+        overshoots,
     })
+}
+
+/// The weight of an old interval that lies wholly inside the new one, when
+/// adding it takes the running sum `sum + d` past the new interval's size
+/// `target` by rounding: `(weight, new running sum, whether it did)`.
+///
+/// Departure from MESA (#244): MESA sets `d = d - (target - sum')` with
+/// `sum' = sum + d` already past `target` (`adjust_mass.f90:1385-1388`,
+/// `mesh_adjust.f90:2033-2037`), which adds the overshoot to the weight
+/// instead of removing it; here the weight is `d - (sum' - target)`, so
+/// the weights sum to `target` to one rounding, as the comment there
+/// ("dq too large -- numerical roundoff problems") intends.
+#[must_use]
+pub fn clip_overshoot(d: f64, sum: f64, target: f64) -> (f64, f64, bool) {
+    let next = sum + d;
+    if next > target {
+        (d - (next - target), target, true)
+    } else {
+        (d, next, false)
+    }
 }
 
 /// `angular_momentum_removed` (`:527-552`): the old `j_rot` over the
@@ -185,11 +210,12 @@ pub fn angular_momentum_removed(
 }
 
 /// `set_omega_adjust_mass` for mass loss (`:1114-1229`,
-/// `k_below_just_added = 1`): `set1_omega` in cells `1..=k_const_mass`.
+/// `k_below_just_added = 1`): `set1_omega` in cells `1..=k_const_mass`;
+/// returns how many times [`clip_overshoot`] removed an overshoot.
 fn set_omega_adjust_mass(
     j_rot: &mut [f64],
     c: &MassChange<'_>,
-) -> Result<(), String> {
+) -> Result<usize, String> {
     let nz = j_rot.len();
     let (old_m, new_m) = (c.old_dm, c.new_dm);
     let mut old_xout = vec![0.0_f64; nz];
@@ -224,8 +250,11 @@ fn set_omega_adjust_mass(
         mmax,
         m_center: c.m_center,
     };
+    let mut hits = 0;
     for (k, j) in j_rot.iter_mut().enumerate().take(c.k_const_mass + 1) {
-        *j = i.set1_omega(k)?;
+        let (v, h) = i.set1_omega(k)?;
+        *j = v;
+        hits += h;
     }
     if let Some(k) = j_rot.iter().position(|j| !j.is_finite()) {
         return Err(format!(
@@ -235,7 +264,7 @@ fn set_omega_adjust_mass(
             j_rot[k]
         ));
     }
-    Ok(())
+    Ok(hits)
 }
 
 /// The point-centred mass intervals of `set1_omega`.
@@ -252,7 +281,7 @@ struct Intervals<'a> {
 impl Intervals<'_> {
     /// `set1_omega` (`:1261-1471`) for mass loss: the new `j_rot` of cell
     /// `k` (0-based).
-    fn set1_omega(&self, k: usize) -> Result<f64, String> {
+    fn set1_omega(&self, k: usize) -> Result<(f64, usize), String> {
         let nz = self.old_xout.len();
         let (ox, od, oj) = (self.old_xout, self.old_dmbar, self.old_j);
         let fail = |why: &str| format!("set1_omega at cell {}: {why}", k + 1);
@@ -279,7 +308,7 @@ impl Intervals<'_> {
             }
             p - 1
         };
-        let (mut dm_sum, mut j_tot) = (0.0_f64, 0.0_f64);
+        let (mut dm_sum, mut j_tot, mut hits) = (0.0_f64, 0.0_f64, 0);
         for kk in k_outer..nz {
             let xm0 = ox[kk];
             if xm0 >= xm_inner {
@@ -301,12 +330,12 @@ impl Intervals<'_> {
             }
             if xm0 >= xm_outer && xm1 <= xm_inner {
                 // The whole old interval is in the new one (`:1383-1393`).
-                let mut dm = od[kk];
-                dm_sum += dm;
-                if dm_sum > new_point_dmbar {
-                    dm -= new_point_dmbar - dm_sum;
-                    dm_sum = new_point_dmbar;
-                }
+                // Departure from MESA (#244): the overshoot is removed from
+                // the weight, not added ([`clip_overshoot`]).
+                let (dm, sum, hit) =
+                    clip_overshoot(od[kk], dm_sum, new_point_dmbar);
+                dm_sum = sum;
+                hits += usize::from(hit);
                 j_tot += oj[kk] * dm;
             } else if xm0 <= xm_outer && xm1 >= xm_inner {
                 // The whole new interval is in the old one (`:1395-1399`).
@@ -349,7 +378,7 @@ impl Intervals<'_> {
                 return Err(fail("the old intervals do not cover the new one"));
             }
         }
-        Ok(j_tot / new_point_dmbar)
+        Ok((j_tot / new_point_dmbar, hits))
     }
 }
 
@@ -431,8 +460,9 @@ fn adjust_j_lost(
 /// old cell new cell `k` comes from (a kept or merged cell's first old
 /// cell, a split cell's parent), where the search starts (`:1996-2004`).
 ///
-/// MESA's `dq too large` correction (`:2033-2037`) is reproduced as it is,
-/// with its sign: the correction adds the overshoot (deferred issue `#244`).
+/// Departure from MESA (#244): MESA's `dq too large` correction
+/// (`:2033-2037`) adds the overshoot to the weight; here it is removed
+/// ([`clip_overshoot`]).
 /// `w_div_w_crit_roche`, `i_rot` and `omega`, which `adjust1_omega` also
 /// sets (`:2098-2103`), are not state here; the tidal blend of `i_rot`
 /// that reads `omega` before it is set (deferred issue `#1780`) needs a
@@ -445,10 +475,27 @@ fn adjust_j_lost(
 pub fn adjust_omega(
     old_dq: &[f64],
     new_dq: &[f64],
-    (old_total, new_total): (f64, f64),
+    totals: (f64, f64),
     comes_from: &[usize],
     old_j: &[f64],
 ) -> Result<Vec<f64>, String> {
+    adjust_omega_counted(old_dq, new_dq, totals, comes_from, old_j)
+        .map(|(j, _)| j)
+}
+
+/// [`adjust_omega`], with the new cells (0-based) where
+/// [`clip_overshoot`] clipped a contained interval.
+///
+/// # Errors
+///
+/// As [`adjust_omega`].
+pub fn adjust_omega_counted(
+    old_dq: &[f64],
+    new_dq: &[f64],
+    (old_total, new_total): (f64, f64),
+    comes_from: &[usize],
+    old_j: &[f64],
+) -> Result<(Vec<f64>, Vec<usize>), String> {
     let (no, nn) = (old_dq.len(), new_dq.len());
     if old_j.len() != no || comes_from.len() != nn || no < 2 || nn < 2 {
         return Err(format!(
@@ -464,17 +511,22 @@ pub fn adjust_omega(
     }
     let (old_dqbar, old_xout) = point_intervals(old_dq);
     let (new_dqbar, new_xout) = point_intervals(new_dq);
-    (0..nn)
-        .map(|k| {
-            adjust1_omega(
-                k,
-                (&old_xout, &old_dqbar, old_total),
-                (&new_xout, &new_dqbar, new_total),
-                comes_from,
-                old_j,
-            )
-        })
-        .collect()
+    let mut out = Vec::with_capacity(nn);
+    let mut hits = Vec::new();
+    for k in 0..nn {
+        let (j, h) = adjust1_omega(
+            k,
+            (&old_xout, &old_dqbar, old_total),
+            (&new_xout, &new_dqbar, new_total),
+            comes_from,
+            old_j,
+        )?;
+        out.push(j);
+        if h > 0 {
+            hits.push(k);
+        }
+    }
+    Ok((out, hits))
 }
 
 /// MESA's `dqbar` and `xout` of cells `dq` (`mesh_adjust.f90:139-167`),
@@ -503,7 +555,7 @@ fn adjust1_omega(
     (nxout, ndqbar, new_total): (&[f64], &[f64], f64),
     comes_from: &[usize],
     old_j: &[f64],
-) -> Result<f64, String> {
+) -> Result<(f64, usize), String> {
     let (no, nn) = (oxout.len(), nxout.len());
     let fail = |why: &str| format!("adjust1_omega at cell {}: {why}", k + 1);
     let xq_outer = nxout[k];
@@ -513,7 +565,7 @@ fn adjust1_omega(
     } else {
         new_total
     };
-    let (mut dq_sum, mut j_tot) = (0.0_f64, 0.0_f64);
+    let (mut dq_sum, mut j_tot, mut hits) = (0.0_f64, 0.0_f64, 0);
     let k_outer = if xq_outer >= oxout[no - 1] {
         no - 1
     } else if k == 0 {
@@ -545,12 +597,12 @@ fn adjust1_omega(
         }
         if xq0 >= xq_outer && xq1 <= xq_inner {
             // The whole old interval is in the new one (`:2028-2039`).
-            let mut dq = odqbar[kk];
-            dq_sum += dq;
-            if dq_sum > new_point_dqbar {
-                dq -= new_point_dqbar - dq_sum;
-                dq_sum = new_point_dqbar;
-            }
+            // Departure from MESA (#244): the overshoot is removed from the
+            // weight, not added ([`clip_overshoot`]).
+            let (dq, sum, hit) =
+                clip_overshoot(odqbar[kk], dq_sum, new_point_dqbar);
+            dq_sum = sum;
+            hits += usize::from(hit);
             j_tot += old_j[kk] * dq;
         } else if xq0 <= xq_outer && xq1 >= xq_inner {
             // The whole new interval is in the old one (`:2041-2045`).
@@ -584,5 +636,5 @@ fn adjust1_omega(
             break;
         }
     }
-    Ok(j_tot / dq_sum)
+    Ok((j_tot / dq_sum, hits))
 }

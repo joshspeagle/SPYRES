@@ -717,6 +717,7 @@ impl<'a> CellRates<'a> {
 
 /// MESA's default limits as a rail cap (lab `#2226`).
 #[derive(Debug, Clone)]
+#[allow(clippy::struct_excessive_bools)] // MESA's own flags, one per field.
 pub struct MesaLimits {
     /// Off: no caps (the recipe default).
     pub enabled: bool,
@@ -728,6 +729,10 @@ pub struct MesaLimits {
     /// ([`crate::rotation::TryAdjustJq`], `#2225`); `None` without
     /// rotation, and a state that carries `j_rot` is refused.
     pub adjust_j_q: Option<crate::rotation::TryAdjustJq>,
+    /// MESA's `doing_relax`: on while a relaxation evolves the model
+    /// (`relax.f90:4063`); `check_adjust_J_q` then sets no limit
+    /// (`timestep.f90:1949`; `#2225`).
+    pub doing_relax: bool,
     /// `L_nuc / L_surf` of the try, written by the structure solve.
     lnuc_div_l: Option<Arc<AtomicU64>>,
     /// The try's burning powers, written by the structure solve.
@@ -877,6 +882,7 @@ impl MesaLimits {
             controls,
             mixed,
             adjust_j_q: None,
+            doing_relax: false,
             lnuc_div_l: None,
             burn_powers: None,
             pending_powers: None,
@@ -1867,14 +1873,18 @@ impl MesaLimits {
     /// `check_adjust_J_q` (`timestep.f90:1941-1958`): with rotation,
     /// `do_adjust_J_lost` and mass loss in the try, `1 - adjust_J_q`
     /// against `1 - adjust_J_q_limit` and `1 - adjust_J_q_hard_limit`,
-    /// the hard limit never skipped (`skip_hard_limit = .false.`, `:1957`).
-    /// MESA's `doing_relax` return (`:1949`) waits for the engine's
-    /// relaxation (rotation slice step 6). `delta_lg_star_mass` and
+    /// the hard limit never skipped (`skip_hard_limit = .false.`, `:1957`);
+    /// the ratio is `0` on every early return (`:1948`), and while
+    /// [`MesaLimits::doing_relax`] (`:1949`). `delta_lg_star_mass` and
     /// `delta_mdot` come before it, `delta_lgL` after (`:290-308`).
     fn adjust_j_q(&self, t: &Try) -> Ck {
         let c = &self.controls;
+        // `dt_limit_ratio = 0d0` before every return (`:1948`).
+        if self.doing_relax {
+            return Ck::Set(0.0);
+        }
         let cell = match (&self.adjust_j_q, t.s1.j_rot.is_some()) {
-            (_, false) => return Ck::Skip,
+            (_, false) => return Ck::Set(0.0),
             (None, true) => {
                 return Ck::Stop(
                     "check_adjust_J_q: the state rotates but the limits \
@@ -1888,16 +1898,16 @@ impl MesaLimits {
             Err(m) => return Ck::Stop(format!("check_adjust_J_q: {m}")),
             // `mstar_dot < 0` and `do_adjust_J_lost`, `:1950`.
             Ok(Some((dm, Some(q)))) if dm < 0.0 => q,
-            Ok(_) => return Ck::Skip,
+            Ok(_) => return Ck::Set(0.0),
         };
-        check_change(
+        zero_first(check_change(
             1.0 - q,
             1.0 - c.adjust_j_q_limit,
             1.0 - c.adjust_j_q_hard_limit,
             c.time_delta_coeff,
             false,
             "check_adjust_J_q",
-        )
+        ))
     }
 
     /// `check_delta_lgL` (`timestep.f90:1961-1987`), `L_surf` in Lsun.

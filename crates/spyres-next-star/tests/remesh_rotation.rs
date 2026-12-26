@@ -14,7 +14,9 @@ use spyres_next_star::physics::face_masses;
 use spyres_next_star::rotation::{
     enclosed_masses, gradr_factors, HeldRotation, StructureRotation,
 };
-use spyres_next_star::rotation_mass::adjust_omega;
+use spyres_next_star::rotation_mass::{
+    adjust_omega, adjust_omega_counted, clip_overshoot,
+};
 use spyres_next_toy::model::zams_model;
 use spyres_next_toy::recipe::ToyConfig;
 use spyres_star::mesh::remap::remap_onto_dq;
@@ -135,7 +137,7 @@ fn mixed_plan(dq: &[f64]) -> (Vec<f64>, Vec<usize>) {
 /// [`adjust_omega`] on the same old and new `dq` (in `q` units, total 1)
 /// give the same `j_rot` to the bit in every cell.
 #[test]
-fn j_rot_through_a_remesh_of_keeps_splits_and_merges_is_the_frozen_engines_bit_for_bit(
+fn j_rot_through_a_remesh_of_keeps_splits_and_merges_is_the_frozen_engines_bit_for_bit_outside_the_overshoot_cells(
 ) {
     let mut model = frozen_rotating();
     let (old_dq, old_j) = (model.dq.clone(), model.j_rot.clone());
@@ -150,9 +152,17 @@ fn j_rot_through_a_remesh_of_keeps_splits_and_merges_is_the_frozen_engines_bit_f
     // The frozen plan may adjust the tail `dq` (`fix_tail_dq`); the kernel
     // reads the `dq` it took.
     let new_dq = model.dq.clone();
-    let ours = adjust_omega(&old_dq, &new_dq, (1.0, 1.0), &from, &old_j)
-        .expect("ours");
+    let (ours, hits) =
+        adjust_omega_counted(&old_dq, &new_dq, (1.0, 1.0), &from, &old_j)
+            .expect("ours");
+    // Departure from MESA (`#244`): where the `dq too large` branch fires
+    // the frozen engine adds the overshoot and this crate removes it; those
+    // cells are checked against the bound of [`assert_overshoot_cells`],
+    // every other cell to the bit.
+    assert_eq!(hits.len(), 3, "cells where the branch fires: {hits:?}");
+    assert_overshoot_cells(&new_dq, &old_j, &ours, &model.j_rot, &hits);
     let differ: Vec<usize> = (0..ours.len())
+        .filter(|&k| !hits.contains(&k))
         .filter(|&k| ours[k].to_bits() != model.j_rot[k].to_bits())
         .collect();
     assert!(
@@ -164,7 +174,13 @@ fn j_rot_through_a_remesh_of_keeps_splits_and_merges_is_the_frozen_engines_bit_f
         ours[differ[0]],
         model.j_rot[differ[0]]
     );
-    assert_eq!(bits(&ours), bits(&model.j_rot[..ours.len()]));
+    let keep = |v: &[f64]| -> Vec<u64> {
+        (0..ours.len())
+            .filter(|k| !hits.contains(k))
+            .map(|k| v[k].to_bits())
+            .collect()
+    };
+    assert_eq!(keep(&ours), keep(&model.j_rot));
     // Not vacuous: most cells moved.
     let moved = ours
         .iter()
@@ -286,4 +302,179 @@ fn the_rotation_factors_count_the_inner_boundarys_mass() {
         .expect("factor");
     assert_eq!(bits(&on), bits(&want));
     assert_ne!(on, off, "the core mass moves the factors");
+}
+
+/// `(hi, lo)` with `hi + lo == a + b` exactly (Knuth's two-sum).
+fn two_sum(a: f64, b: f64) -> (f64, f64) {
+    let hi = a + b;
+    let bb = hi - a;
+    (hi, (a - (hi - bb)) + (b - bb))
+}
+
+/// `(sum + w) - target`, exactly (`sum + w` and `target` within a factor 2
+/// of each other, so `hi - target` is exact by Sterbenz's lemma).
+fn residual(sum: f64, w: f64, target: f64) -> f64 {
+    let (hi, lo) = two_sum(sum, w);
+    (hi - target) + lo
+}
+
+/// `ulp(x)` for positive normal `x`.
+fn ulp(x: f64) -> f64 {
+    f64::from_bits(x.to_bits() + 1) - x
+}
+
+/// Departure from MESA (`#244`), the clip itself: when adding a contained
+/// interval `d` to the running sum `s` rounds past the new interval's size
+/// `t` (`S = fl(s + d) > t`), the clipped weight `w = fl(d - (S - t))`
+/// leaves `s + w` within `ulp(S)` of `t`. Derivation: `S - t` is exact
+/// (Sterbenz), so `s + w - t = (s + d - S) + (w - (d - (S - t)))`, two
+/// roundings of at most `ulp(S)/2` each (`w <= d <= S`). MESA's weight
+/// `fl(d + (S - t))` leaves `2 (S - t)` plus the same two roundings, so at
+/// least `2 (S - t) - ulp(S)`. Cases from a seeded search over sums of
+/// three to six parts in `[0.5, 1.5)`, `t` summed in the other order.
+#[test]
+fn a_clipped_overshoot_leaves_the_weights_within_one_ulp_of_the_interval() {
+    let mut rng = 0x9e37_79b9_7f4a_7c15_u64;
+    let mut next = || {
+        rng ^= rng << 13;
+        rng ^= rng >> 7;
+        rng ^= rng << 17;
+        #[allow(clippy::cast_precision_loss)]
+        let u = (rng >> 11) as f64 / (1u64 << 53) as f64;
+        0.5 + u
+    };
+    let (mut found, mut mesa_further) = (0, 0);
+    for i in 0..200_000 {
+        let n = 3 + (i % 4);
+        let parts: Vec<f64> = (0..n).map(|_| next()).collect();
+        let t = parts.iter().rev().fold(0.0, |a, b| a + b);
+        let s: f64 = parts[..n - 1].iter().sum();
+        let d = parts[n - 1];
+        let (w, sum, hit) = clip_overshoot(d, s, t);
+        if !hit {
+            continue;
+        }
+        found += 1;
+        assert_eq!(sum.to_bits(), t.to_bits());
+        let big = s + d;
+        let over = big - t;
+        let fixed = residual(s, w, t).abs();
+        assert!(fixed <= ulp(big), "fixed {fixed:e} vs ulp {:e}", ulp(big));
+        let mesa = residual(s, d - (t - big), t).abs();
+        assert!(mesa >= 2.0 * over - ulp(big), "MESA's {mesa:e}");
+        mesa_further += usize::from(mesa > fixed);
+        if found == 50 {
+            break;
+        }
+    }
+    assert_eq!(found, 50, "the search found {found} overshoots");
+    eprintln!("#244 clip: MESA's weights further from t in {mesa_further}/50");
+}
+
+/// Departure from MESA (`#244`) in the cells where the `dq too large`
+/// branch fires: this crate's `j_rot` and the frozen engine's (MESA's,
+/// which adds the overshoot `ov` to the weight instead of removing it)
+/// differ by `2 ov old_j / dqbar` to first order. Bound on `ov`: the
+/// branch fires when the interval coordinates `xout` (running sums over
+/// the whole star, total `1`) call an old interval contained while the
+/// running sum of the `dqbar` passes the new `dqbar`; each `xout` is off
+/// from the exact sum by at most `(n - 1) u` (recursive summation of
+/// positive terms below `1`, `u = 2^-53`), and four of them (old and new,
+/// both ends) decide containment, so `ov <= 4 (n_old + n_new) u`, plus `m
+/// u dqbar` from the running sum of `m <= 8` terms. So
+/// `|ours - frozen| <= 2 (4 (n_old + n_new) + 8) u jmax / dqbar_k`.
+fn assert_overshoot_cells(
+    new_dq: &[f64],
+    old_j: &[f64],
+    ours: &[f64],
+    frozen: &[f64],
+    hits: &[usize],
+) {
+    let u = f64::EPSILON / 2.0;
+    #[allow(clippy::cast_precision_loss)]
+    let n = (old_j.len() + new_dq.len()) as f64;
+    let jmax = old_j.iter().fold(0.0_f64, |a, &b| a.max(b.abs()));
+    let ndqbar = dqbar(new_dq);
+    for &k in hits {
+        let d = (ours[k] - frozen[k]).abs();
+        let bound = 2.0 * (4.0 * n + 8.0) * u * jmax / ndqbar[k];
+        assert!(d <= bound, "cell {k}: {d:e} > {bound:e}");
+        eprintln!(
+            "#244 cell {k}: |ours - frozen| / j = {:e} (bound {:e})",
+            d / frozen[k].abs(),
+            bound / frozen[k].abs()
+        );
+    }
+}
+
+/// The `#244` branch on remeshes of merges: a seeded search over plans of
+/// merges of two to six cells on the frozen engine's rotating model finds
+/// plans where it fires. There this crate and the frozen engine differ
+/// only in those cells, within the bound of [`assert_overshoot_cells`],
+/// and a uniform old `j_rot` comes back to `(3 m + 2) u` with `m = 8`
+/// (`2 m` roundings in `j_tot`, `m` in the weights' sum, one in the
+/// division), where MESA's weights leave it `2 ov / dqbar` off.
+#[test]
+fn where_the_overshoot_branch_fires_the_fix_moves_only_those_cells() {
+    let model0 = frozen_rotating();
+    let old_dq = model0.dq.clone();
+    let old_j = model0.j_rot.clone();
+    let nz = model0.nz;
+    let mut rng = 0x2545_f491_4f6c_dd1d_u64;
+    let mut plan = None;
+    for _ in 0..200 {
+        let (mut target, mut from) = (Vec::new(), Vec::new());
+        let mut k = 0;
+        while k < nz {
+            rng ^= rng << 13;
+            rng ^= rng >> 7;
+            rng ^= rng << 17;
+            #[allow(clippy::cast_possible_truncation)]
+            let g = (2 + (rng % 5) as usize).min(nz - k);
+            target.push(old_dq[k..k + g].iter().sum::<f64>());
+            from.push(k);
+            k += g;
+        }
+        let (_, hits) =
+            adjust_omega_counted(&old_dq, &target, (1.0, 1.0), &from, &old_j)
+                .expect("search");
+        if !hits.is_empty() {
+            plan = Some((target, from));
+            break;
+        }
+    }
+    let (target, from) = plan.expect("a plan where the branch fires");
+    let mut model = model0.clone();
+    remap_onto_dq(&mut model, &target).expect("frozen remesh");
+    let new_dq = model.dq.clone();
+    let (ours, hits) =
+        adjust_omega_counted(&old_dq, &new_dq, (1.0, 1.0), &from, &old_j)
+            .expect("ours");
+    assert!(
+        !hits.is_empty(),
+        "the branch fires on the frozen engine's dq"
+    );
+    assert_overshoot_cells(&new_dq, &old_j, &ours, &model.j_rot, &hits);
+    let differ: Vec<usize> = (0..ours.len())
+        .filter(|&k| ours[k].to_bits() != model.j_rot[k].to_bits())
+        .collect();
+    assert!(
+        differ.iter().all(|k| hits.contains(k)),
+        "cells moved outside the branch: {differ:?} vs {hits:?}"
+    );
+    let u = f64::EPSILON / 2.0;
+    let uni = vec![3.0e17; old_j.len()];
+    let (back, _) =
+        adjust_omega_counted(&old_dq, &new_dq, (1.0, 1.0), &from, &uni)
+            .expect("uniform");
+    for (k, v) in back.iter().enumerate() {
+        let e = (v / 3.0e17 - 1.0).abs();
+        assert!(e <= 26.0 * u, "cell {k}: {e:e}");
+    }
+    eprintln!(
+        "#244 on merges: {} cells hit, {} moved, of {}",
+        hits.len(),
+        differ.len(),
+        ours.len()
+    );
 }

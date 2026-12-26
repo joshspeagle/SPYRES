@@ -69,6 +69,8 @@ pub mod report;
 pub mod response;
 pub mod rotation;
 pub mod rotation_mass;
+pub mod rotation_relax;
+pub mod rotation_surface;
 pub mod rowmicro;
 pub mod run;
 pub mod safeguards;

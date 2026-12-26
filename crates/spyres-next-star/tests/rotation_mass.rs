@@ -115,6 +115,10 @@ fn against_frozen(s: &State, delta_m: f64, qs: (f64, f64)) -> (f64, usize) {
         &JLostControls::default(),
     )
     .expect("ours");
+    // The bit-for-bit claim holds only where the `#244` branch never fires
+    // (there the frozen engine adds the overshoot and this crate removes
+    // it).
+    assert_eq!(out.overshoots, 0, "overshoots at delta_m {delta_m:e}");
     for k in 0..nz {
         assert_eq!(
             j[k].to_bits(),

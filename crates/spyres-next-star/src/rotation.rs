@@ -140,6 +140,66 @@ pub fn w_of_j<P: MathPolicy>(
     }
 }
 
+/// `rpsi_from_re_factor` (`hydro_rotation.f90:874-880`, Fabry et al. 2022
+/// eq. A.2).
+fn rpsi_from_re(o2: f64, o4: f64, o6: f64) -> f64 {
+    1.0 - ONE_SIXTH * o2 + 0.02025 * o4 - 0.03870 * o6
+}
+
+/// `pow(w, 2/3) rpsi_from_re_factor(w^2, w^4, w^6)`: the dimensionless
+/// `r_psi (omega^2 / G m)^(1/3)` of `w`.
+fn dimless_rpsi<P: MathPolicy>(w: f64) -> f64 {
+    P::pow(w, TWO_THIRDS) * rpsi_from_re(p2(w), p4(w), p6(w))
+}
+
+/// `w_div_w_roche_omega` (`hydro_rotation.f90:56-108`): `w` of a face of
+/// angular velocity `omega` (rad s^-1), volume-equivalent radius `rpsi`
+/// (cm) and enclosed mass `m` (g), by bisection to `1e-6`, under the
+/// gravitational constant `cgrav` (cgs) (`#2225`, rotation slice S2 step 6).
+#[must_use]
+pub fn w_of_omega<P: MathPolicy>(
+    rpsi: f64,
+    m: f64,
+    omega: f64,
+    cgrav: f64,
+    c: &RotationControls,
+) -> f64 {
+    if omega == 0.0 {
+        return 0.0;
+    }
+    let mut dimless =
+        rpsi * P::pow(omega.abs(), TWO_THIRDS) / P::pow(cgrav * m, 1.0 / 3.0);
+    let mut wr;
+    if c.w_div_wc_flag {
+        let lim1 = dimless_rpsi::<P>(c.w_max);
+        let lim2 = dimless_rpsi::<P>(c.w_max2);
+        wr = c.w_max2;
+        if dimless.abs() > lim1 {
+            dimless = sigmoid::<P>(dimless.abs(), lim1, lim2);
+        }
+    } else {
+        wr = c.w_max;
+        if dimless > dimless_rpsi::<P>(wr) {
+            return wr;
+        }
+    }
+    let (mut hi, mut lo) = (wr, 0.0_f64);
+    while hi - lo > 1.0e-6 {
+        wr = 0.5 * (hi + lo);
+        if dimless > dimless_rpsi::<P>(wr) {
+            lo = wr;
+        } else {
+            hi = wr;
+        }
+    }
+    let w = 0.5 * (hi + lo);
+    if omega < 0.0 {
+        -w
+    } else {
+        w
+    }
+}
+
 /// `eval_i_rot` (`hydro_rotation.f90:181-226`): the specific moment of
 /// inertia (cm^2) of a face of radius `r` (cm) at `w`.
 #[must_use]

@@ -1962,6 +1962,10 @@ fn adjust_j_q_limit_reads_the_tries_own_value_and_never_skips_its_hard_limit() {
         };
         assert!(m.contains("check_adjust_J_q hard limit"), "{m}");
     }
+    // While a relaxation evolves the model: no limit (`timestep.f90:1949`).
+    lim.doing_relax = true;
+    assert_eq!(ratios(&lim, &a, &b)[tlim::ADJUST_J_Q], 0.0);
+    lim.doing_relax = false;
     // A value of another try is refused.
     let mut c = b.clone();
     c.dt = 0.5 * DT;
