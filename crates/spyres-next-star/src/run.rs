@@ -241,7 +241,7 @@ impl Micro {
         dt: f64,
     ) -> Result<(f64, f64, f64), StarError> {
         self.energy_balance_with(
-            prev, d_prev, cur, cur_eval, map, dt, true, None, &mut None,
+            prev, d_prev, cur, cur_eval, map, dt, true, None, None, &mut None,
         )
     }
 
@@ -272,45 +272,58 @@ impl Micro {
         dt: f64,
         trial: bool,
         bdf: Option<&crate::physics::Bdf2Terms>,
+        eps_mdot: Option<&crate::physics::EpsMdotStepData>,
         ledger: &mut Option<Ledger>,
     ) -> Result<(f64, f64, f64), StarError> {
         let (d, net) = cur_eval;
-        let mut e_a = if trial {
-            let mut b = thermo_batch(&self.net.species, cur);
-            b.ln_rho.clone_from(&prev.ln_rho);
-            b.ln_t.clone_from(&prev.ln_t);
-            let mut e0 = EosOut::default();
-            Provider::<Exact>::eval_batch(
-                &self.eos,
-                BatchKey::new(cur.model_number, 8),
-                &b,
-                &mut e0,
-                &mut (),
-                &mut CostCounters::default(),
-            )?;
-            e0.e.val
+        let (mut e_a, mut e_c) = if let Some(em) = eps_mdot {
+            (em.e_post_adjust.clone(), em.e_post_adjust.clone())
         } else {
-            vec![f64::NAN; cur.n_zones()]
+            let ea = if trial {
+                let mut b = thermo_batch(&self.net.species, cur);
+                b.ln_rho.clone_from(&prev.ln_rho);
+                b.ln_t.clone_from(&prev.ln_t);
+                let mut e0 = EosOut::default();
+                Provider::<Exact>::eval_batch(
+                    &self.eos,
+                    BatchKey::new(cur.model_number, 8),
+                    &b,
+                    &mut e0,
+                    &mut (),
+                    &mut CostCounters::default(),
+                )?;
+                e0.e.val
+            } else {
+                vec![f64::NAN; cur.n_zones()]
+            };
+            (ea, d_prev.eos.e.val.clone())
         };
-        let mut e_c = d_prev.eos.e.val.clone();
         let mut rho0: Vec<f64> =
             prev.ln_rho.iter().map(|v| Exact::exp(*v)).collect();
-        if let Some(map) = map {
-            self.mapped_start(
-                prev, cur, map, d_prev, trial, &mut e_a, &mut e_c, &mut rho0,
-            )?;
+        if eps_mdot.is_none() {
+            if let Some(map) = map {
+                self.mapped_start(
+                    prev, cur, map, d_prev, trial, &mut e_a, &mut e_c,
+                    &mut rho0,
+                )?;
+            }
         }
         // MESA's `dedt` form: the potential and work-flux terms per zone,
-        // with the start radii at the same mass coordinates.
+        // with the start radii at the same mass coordinates (or the
+        // post-adjust start radii when `eps_mdot` is active).
         let total_form =
             self.energy_form == crate::physics::EnergyForm::TotalEnergy;
-        let r0 = total_form.then(|| {
-            crate::physics::start_radii(
-                &crate::physics::face_masses(&cur.dm),
-                &crate::physics::face_masses(&prev.dm),
-                &prev.ln_r,
-            )
-        });
+        let r0 = if let Some(em) = eps_mdot {
+            Some(em.r_post_adjust.clone())
+        } else {
+            total_form.then(|| {
+                crate::physics::start_radii(
+                    &crate::physics::face_masses(&cur.dm),
+                    &crate::physics::face_masses(&prev.dm),
+                    &prev.ln_r,
+                )
+            })
+        };
         let total = r0.as_ref().map(|r0| {
             crate::physics::total_energy_rates(
                 &cur.dm,
@@ -326,7 +339,8 @@ impl Micro {
         // the cells' kinetic energy over the step, as the energy row takes
         // it ([`crate::velocity::kinetic_rate`]).
         let vels = kinetic_pair(prev, cur)?;
-        let (mut sources, mut sources_c, mut lsrc) = (0.0, 0.0, 0.0);
+        let (mut sources, mut sources_c, mut lsrc, mut mdot_src) =
+            (0.0, 0.0, 0.0, 0.0);
         for k in 0..cur.n_zones() {
             let rho = Exact::exp(cur.ln_rho[k]);
             let p = Exact::exp(d.eos.ln_p.val[k]);
@@ -335,6 +349,7 @@ impl Micro {
                 None => p * (1.0 / rho - 1.0 / rho0[k]) / dt,
             };
             let eps = net.eps_nuc.val[k] - d.neu.eps_neu.val[k];
+            let em_k = eps_mdot.map_or(0.0, |em| em.eps_mdot[k]);
             let (mut eps_grav, mut eps_grav_c) = match bdf {
                 None => (
                     (e_a[k] - d.eos.e.val[k]) / dt - work,
@@ -350,9 +365,10 @@ impl Micro {
                 eps_grav -= ke;
                 eps_grav_c -= ke;
             }
-            sources += cur.dm[k] * (eps + eps_grav);
-            sources_c += cur.dm[k] * (eps + eps_grav_c);
+            sources += cur.dm[k] * (eps + eps_grav + em_k);
+            sources_c += cur.dm[k] * (eps + eps_grav_c + em_k);
             lsrc += cur.dm[k] * eps;
+            mdot_src += cur.dm[k] * em_k;
         }
         if let Some(r0) = &r0 {
             *ledger = Some(step_ledger(
@@ -360,7 +376,7 @@ impl Micro {
                 d,
                 &e_c,
                 r0,
-                (dt, lsrc),
+                (dt, lsrc + mdot_src),
                 bdf,
                 vels.map(|(v0, _)| v0),
             ));
@@ -387,6 +403,7 @@ impl Micro {
         dt: f64,
         trial: bool,
         bdf: Option<&crate::physics::Bdf2Terms>,
+        eps_mdot: Option<&crate::physics::EpsMdotStepData>,
         ledger: &mut Option<Ledger>,
     ) -> Result<(f64, f64, f64), StarError> {
         let Some(prev) = prev.filter(|p| p.n_zones() == cur.n_zones()) else {
@@ -401,7 +418,7 @@ impl Micro {
             }
         };
         self.energy_balance_with(
-            prev, d_prev, cur, cur_eval, map, dt, trial, bdf, ledger,
+            prev, d_prev, cur, cur_eval, map, dt, trial, bdf, eps_mdot, ledger,
         )
     }
 
@@ -1205,6 +1222,8 @@ pub struct StepRecord {
     /// one ([`crate::compose::Composer::scheme_record`]): `bdf2`, or why
     /// backward Euler.
     pub burn_scheme: Option<&'static str>,
+    /// Wall time spent in `eval_eps_mdot` for the accepted try (`ms`).
+    pub eps_mdot_ms: f64,
 }
 
 /// The step's [`Ledger`] in the total-energy form: the state `cur` with its
@@ -1668,6 +1687,7 @@ fn measure(
     step: u64,
     rec: &mut StepRecord,
     scheme: Option<&crate::physics::Bdf2Record>,
+    eps_mdot: Option<&crate::physics::EpsMdotStepData>,
 ) -> Result<Measured, StarError> {
     let t = Instant::now();
     let (eval, shift, exact) = row_micro(
@@ -1709,6 +1729,7 @@ fn measure(
             rec.dt,
             trial,
             bdf,
+            eps_mdot,
             &mut ledger,
         )?,
         // The step began from the remapped state: its balance starts
@@ -1733,6 +1754,7 @@ fn measure(
                 rec.dt,
                 trial,
                 bdf,
+                eps_mdot,
                 &mut ledger,
             )?
         }
@@ -2189,6 +2211,9 @@ struct MeshHandles {
     /// With a case's alpha rule, its per-face alpha of the latest try
     /// ([`crate::alpha_mlt`]), for the history row.
     alpha: Option<crate::alpha_mlt::AlphaSlot>,
+    /// When `eps_mdot_factor != 0.0`, the accepted try's `eval_eps_mdot` output.
+    eps_mdot:
+        Option<Arc<std::sync::Mutex<Option<crate::physics::EpsMdotStepData>>>>,
 }
 
 /// The star's engine from `start`, the handles it shares with [`evolve`],
@@ -2241,6 +2266,7 @@ fn star_engine(
         core: comps.transport.core_mass.clone(),
         env: comps.transport.env_mass.clone(),
         alpha: comps.physics.alpha_slot.clone(),
+        eps_mdot: comps.physics.eps_mdot_out.clone(),
     };
     let settings = cfg.engine_settings(species)?;
     let budgeted = settings
@@ -2288,6 +2314,7 @@ pub fn evolve_hooked<P: MathPolicy>(
     mut hooks: Option<&mut dyn crate::hooks::StarHooks>,
 ) -> Result<RunOutput, StarError> {
     let t_micro = Instant::now();
+    cfg.validate_eps_mdot()?;
     let micro = Micro::new(cfg)?;
     let micro_s = t_micro.elapsed().as_secs_f64();
     let t_tables = Instant::now();
@@ -2437,7 +2464,13 @@ pub fn evolve_hooked<P: MathPolicy>(
                 .burn
                 .as_ref()
                 .and_then(|s| s.lock().ok().and_then(|mut g| g.take())),
+            eps_mdot_ms: 0.0,
         };
+        let eps_mdot_step = mesh
+            .eps_mdot
+            .as_ref()
+            .and_then(|s| s.lock().ok().and_then(|mut g| g.take()));
+        rec.eps_mdot_ms = eps_mdot_step.as_ref().map_or(0.0, |em| em.eval_ms);
         let scheme = mesh
             .bdf
             .as_ref()
@@ -2466,6 +2499,7 @@ pub fn evolve_hooked<P: MathPolicy>(
             steps.len() as u64,
             &mut rec,
             scheme.as_ref(),
+            eps_mdot_step.as_ref(),
         )?;
         if let Some(slot) = plan_slot {
             hand_to_plan(slot, engine.state(), &cur_eval, exact.as_deref());

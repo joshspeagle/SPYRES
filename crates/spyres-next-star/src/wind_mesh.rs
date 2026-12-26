@@ -18,6 +18,8 @@
 //!   `r`, `L`, and velocity while remapping composition, `j_rot`, and
 //!   conserved fields conservatively and emitting [`MassMap`]).
 
+use std::sync::{Arc, Mutex};
+
 use spyres_next_engine::assembly::RowContributor;
 use spyres_next_engine::budget::{ErrorBudget, ErrorSource, EstimatorTerm};
 use spyres_next_engine::error::EngineError;
@@ -29,9 +31,45 @@ use spyres_next_engine::Component;
 use spyres_next_num::dd::Dd;
 use spyres_next_num::{CostCounters, MathPolicy};
 
-use crate::consts::LN10;
+use crate::consts::{FOUR_PI, LN10};
 
 const COMPONENT_NAME: &str = "fixed-mesh-thick-layer-wind";
+
+/// Pre- and post-adjustment geometry handed from [`WindMesh::change_mass`] to
+/// `StarStructure::prepare_structure` for once-per-try `eval_eps_mdot`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AdjustMassStepRecord {
+    /// Cell masses before mass adjustment (`g`, length `nz`, surface first).
+    pub dm_before: Vec<f64>,
+    /// Upstream 1-based `k_below_const_q` (`k_a + 1`).
+    pub k_below_const_q_1based: usize,
+    /// Upstream 1-based `k_const_mass` (`k_b + 1`).
+    pub k_const_mass_1based: usize,
+    /// Fractional mass changes `[outer, mid, inner]`.
+    pub frac_sub1: [f64; 3],
+    /// Mass-change rate (`g s^-1`; negative for loss, positive for gain).
+    pub mdot: f64,
+    /// Whether `ln_r` was recomputed center-outward via [`update_radius`].
+    pub radius_updated: bool,
+}
+
+/// Recomputes outer face radii `ln_r` center-outward from `dm` and `ln_rho`
+/// (zero inner boundary `r_center = 0`), matching frozen
+/// `adjust_mass::update_radius` (`star/private/adjust_mass.f90:158-160`,
+/// `adjust_mass.rs:858-882`).
+pub fn update_radius(dm: &[f64], ln_rho: &[f64], ln_r: &mut [f64]) {
+    let four_thirds_pi = FOUR_PI / 3.0;
+    let one_third = 1.0 / 3.0;
+    let mut vol = 0.0_f64;
+    for j in (0..dm.len()).rev() {
+        let rho = spyres_next_num::Exact::exp(ln_rho[j]);
+        vol += dm[j] / rho;
+        let r_new = spyres_next_num::Exact::exp(
+            spyres_next_num::Exact::ln(vol / four_thirds_pi) * one_third,
+        );
+        ln_r[j] = spyres_next_num::Exact::ln(r_new);
+    }
+}
 
 /// Mass-adjustment mesh rule used by [`WindMesh`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -615,6 +653,13 @@ pub struct WindMesh {
     pub rule: WindMassRule,
     /// Region-boundary controls for [`WindMassRule::MesaThreeRegion`].
     pub adjust_mass: AdjustMassControls,
+    /// When `rule == MesaThreeRegion`, recompute `ln_r` center-outward after
+    /// `remap_three_region` (required when `eps_mdot_factor != 0.0`; kept
+    /// `false` when `eps_mdot_factor == 0.0` so PR 1 runs stay bit-identical).
+    pub update_radius_for_eps_mdot: bool,
+    /// Shared slot publishing [`AdjustMassStepRecord`] to `StarStructure`
+    /// once per step try (allocated only when `eps_mdot_factor != 0.0`).
+    pub adjust_record: Option<Arc<Mutex<Option<AdjustMassStepRecord>>>>,
     map: Option<MassMap>,
     last_revised: Option<RevisedMassMesh>,
 }
@@ -635,6 +680,8 @@ impl WindMesh {
             engine_remap,
             rule: WindMassRule::ThickLayer,
             adjust_mass: AdjustMassControls::default(),
+            update_radius_for_eps_mdot: false,
+            adjust_record: None,
             map: None,
             last_revised: None,
         }
@@ -644,6 +691,25 @@ impl WindMesh {
     #[must_use]
     pub fn with_rule(mut self, rule: WindMassRule) -> Self {
         self.rule = rule;
+        self
+    }
+
+    /// Enables or disables center-outward [`update_radius`] after
+    /// [`WindMassRule::MesaThreeRegion`].
+    #[must_use]
+    pub fn with_update_radius_for_eps_mdot(mut self, on: bool) -> Self {
+        self.update_radius_for_eps_mdot = on;
+        self
+    }
+
+    /// Installs the shared [`AdjustMassStepRecord`] slot consumed by
+    /// `StarStructure::prepare_structure`.
+    #[must_use]
+    pub fn with_adjust_record(
+        mut self,
+        slot: Option<Arc<Mutex<Option<AdjustMassStepRecord>>>>,
+    ) -> Self {
+        self.adjust_record = slot;
         self
     }
 
@@ -673,6 +739,82 @@ impl Component for WindMesh {
 
 impl<P: MathPolicy> RowContributor<P> for WindMesh {
     type Scratch = ();
+}
+
+impl WindMesh {
+    fn change_mass_three_region(
+        &mut self,
+        state: &mut State,
+        dm: f64,
+        rate: &MassRate,
+    ) -> Result<EstimatorTerm, EngineError> {
+        self.map = None;
+        self.last_revised = None;
+        if let Some(slot) = &self.adjust_record {
+            if let Ok(mut g) = slot.lock() {
+                *g = None;
+            }
+        }
+        if !dm.is_finite() {
+            return Err(bad_mesh(format!(
+                "the mass change is not finite (dm = {dm:e})"
+            )));
+        }
+        if dm == 0.0 {
+            return Ok(EstimatorTerm::zero(ErrorSource::Remap));
+        }
+        if dm > 0.0 {
+            rate.validate(state.x.n_species())?;
+        }
+        let dm_before = if self.adjust_record.is_some() {
+            state.dm.clone()
+        } else {
+            Vec::new()
+        };
+        let dom: Vec<usize> = (0..state.n_zones())
+            .map(|k| dominant_species_cell(state, k))
+            .collect();
+        let revised = revise_q_and_dq(
+            &state.dm,
+            &state.ln_t,
+            &dom,
+            dm,
+            &self.adjust_mass,
+        )?;
+        let region_old_m: f64 = state.dm[..revised.k_b].iter().sum();
+        let remap_region = if revised.frac_sub1[2].abs() > 1.0e-12
+            || region_old_m + dm <= 0.0
+        {
+            state.n_zones()
+        } else {
+            revised.k_b
+        };
+        let (term, map) = remap_three_region(
+            state,
+            &revised.dm_target,
+            remap_region,
+            dm,
+            rate,
+        )?;
+        if self.update_radius_for_eps_mdot {
+            update_radius(&state.dm, &state.ln_rho, &mut state.ln_r);
+        }
+        if let Some(slot) = &self.adjust_record {
+            if let Ok(mut g) = slot.lock() {
+                *g = Some(AdjustMassStepRecord {
+                    dm_before,
+                    k_below_const_q_1based: revised.k_below_const_q_1based,
+                    k_const_mass_1based: revised.k_const_mass_1based,
+                    frac_sub1: revised.frac_sub1,
+                    mdot: rate.mdot,
+                    radius_updated: self.update_radius_for_eps_mdot,
+                });
+            }
+        }
+        self.map = Some(map);
+        self.last_revised = Some(revised);
+        Ok(term)
+    }
 }
 
 impl<P: MathPolicy> Mesh<P> for WindMesh {
@@ -710,47 +852,7 @@ impl<P: MathPolicy> Mesh<P> for WindMesh {
         _work: &mut CostCounters,
     ) -> Result<EstimatorTerm, EngineError> {
         if self.rule == WindMassRule::MesaThreeRegion {
-            self.map = None;
-            self.last_revised = None;
-            if !dm.is_finite() {
-                return Err(bad_mesh(format!(
-                    "the mass change is not finite (dm = {dm:e})"
-                )));
-            }
-            if dm == 0.0 {
-                return Ok(EstimatorTerm::zero(ErrorSource::Remap));
-            }
-            if dm > 0.0 {
-                rate.validate(state.x.n_species())?;
-            }
-            let dom: Vec<usize> = (0..state.n_zones())
-                .map(|k| dominant_species_cell(state, k))
-                .collect();
-            let revised = revise_q_and_dq(
-                &state.dm,
-                &state.ln_t,
-                &dom,
-                dm,
-                &self.adjust_mass,
-            )?;
-            let region_old_m: f64 = state.dm[..revised.k_b].iter().sum();
-            let remap_region = if revised.frac_sub1[2].abs() > 1.0e-12
-                || region_old_m + dm <= 0.0
-            {
-                state.n_zones()
-            } else {
-                revised.k_b
-            };
-            let (term, map) = remap_three_region(
-                state,
-                &revised.dm_target,
-                remap_region,
-                dm,
-                rate,
-            )?;
-            self.map = Some(map);
-            self.last_revised = Some(revised);
-            return Ok(term);
+            return self.change_mass_three_region(state, dm, rate);
         }
 
         if self.engine_remap {

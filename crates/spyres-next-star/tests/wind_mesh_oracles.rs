@@ -296,6 +296,93 @@ fn composition_boundary_early_stop_backs_up_kb_by_five() {
         rev.qfrac
     );
 
+    // Exact parity against frozen `do_adjust_mass_step` on the same
+    // composition-jump model (verifying `k_a`, `k_b - 5` backup, `dq`, `q`,
+    // `dm_target`, and `frac_sub1` match verbatim).
+    {
+        let cat = spyres_chem::NuclideCatalog::default();
+        let chem_id: Vec<usize> =
+            ["h1", "he3", "he4", "c12", "n14", "o16", "ne20", "mg24"]
+                .iter()
+                .map(|n| cat.get_nuclide_index(n).expect(n))
+                .collect();
+        let ns = chem_id.len();
+        let mut fctrl = StarControls::default();
+        fctrl.zbase = 0.02;
+        fctrl.mix_wind.eps_mdot_factor = 0.0;
+        fctrl.mix_wind.min_q_for_k_below_const_q =
+            ctrl.min_q_for_k_below_const_q;
+        fctrl.mix_wind.max_q_for_k_below_const_q =
+            ctrl.max_q_for_k_below_const_q;
+        fctrl.mix_wind.max_logt_for_k_below_const_q =
+            ctrl.max_logt_for_k_below_const_q;
+        fctrl.mix_wind.min_q_for_k_const_mass = ctrl.min_q_for_k_const_mass;
+        fctrl.mix_wind.max_q_for_k_const_mass = ctrl.max_q_for_k_const_mass;
+        fctrl.mix_wind.max_logt_for_k_const_mass =
+            ctrl.max_logt_for_k_const_mass;
+        fctrl.mix_wind.min_star_mass_for_loss = 0.0;
+        let nz = st.n_zones();
+        let mut fm = spyres_star::StarModel::new(
+            nz,
+            chem_id,
+            StarJobControls::default(),
+            fctrl,
+        );
+        fm.xmstar = old_m;
+        fm.mstar = old_m;
+        fm.m_center = 0.0;
+        fm.r_center = 0.0;
+        fm.dm.clone_from(&st.dm);
+        fm.dq = st.dm.iter().map(|d| d / old_m).collect();
+        let mut sum_dq = 0.0_f64;
+        for k in 0..nz {
+            fm.q[k] = 1.0 - sum_dq;
+            sum_dq += fm.dq[k];
+            fm.ln_t[k] = st.ln_t[k];
+            fm.lnd[k] = st.ln_rho[k];
+            fm.ln_r[k] = st.ln_r[k];
+            fm.rho[k] = st.ln_rho[k].exp();
+            fm.t[k] = st.ln_t[k].exp();
+            fm.r[k] = st.ln_r[k].exp();
+            fm.rmid[k] = fm.r[k];
+            fm.lum[k] = st.lum[k];
+            fm.energy[k] = 1.0e14;
+            fm.peos[k] = 1.0e12;
+            fm.cp[k] = 1.0e8;
+            fm.grada[k] = 0.4;
+            fm.gradt[k] = 0.4;
+            fm.xa[k * ns] = st.x.get(0, k); // h1
+            fm.xa[k * ns + 2] = st.x.get(1, k); // he4
+            fm.xa[k * ns + 3] = st.x.get(2, k); // c12
+        }
+        fm.set_m_and_dm();
+        fm.m_grav.clone_from(&fm.m);
+        fm.mstar_dot = delta_m; // dt = 1.0 s -> dm = delta_m
+        do_adjust_mass_step(&mut fm, 1.0).expect("frozen boundary backup");
+        assert_eq!(
+            rev.k_below_const_q_1based, fm.aux.k_below_const_q,
+            "k_below_const_q mismatch"
+        );
+        assert_eq!(rev.k_b, fm.aux.k_const_mass, "0-based k_const_mass");
+        assert_eq!(rev.k_b, 55);
+        let max_dm = (0..nz)
+            .map(|k| rel_err(rev.dm_target[k], fm.dm[k]))
+            .fold(0.0_f64, f64::max);
+        let max_dq = (0..nz)
+            .map(|k| (rev.dq[k] - fm.dq[k]).abs())
+            .fold(0.0_f64, f64::max);
+        let max_q = (0..nz)
+            .map(|k| (rev.q[k] - fm.q[k]).abs())
+            .fold(0.0_f64, f64::max);
+        eprintln!(
+            "comp_boundary_backup: ka={} kb={} qf={:.12e} max_dm_rel={max_dm:e} max_dq_abs={max_dq:e} max_q_abs={max_q:e}",
+            rev.k_a, rev.k_b, rev.qfrac
+        );
+        assert!(max_dm <= 1.0e-12, "max_dm={max_dm:e}");
+        assert!(max_dq <= 5.0e-14, "max_dq={max_dq:e}");
+        assert!(max_q <= 5.0e-14, "max_q={max_q:e}");
+    }
+
     // Also run WindMesh::change_mass and verify global mass, species, and MassMap.
     let mut state = st;
     let old = state.clone();

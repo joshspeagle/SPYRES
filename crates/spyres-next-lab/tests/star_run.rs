@@ -53,12 +53,11 @@ fn timing_header() -> String {
 fn star_run_in_case_mode_refuses_what_the_case_asks_and_the_engine_lacks() {
     let h = timing_header();
     let f = "frozen-dt";
-    // No allowance: every refused control is named.
-    let e = refusal(&[("STAR_INLISTS", &h)], f);
-    assert!(e.contains("[eps_mdot_factor]"), "{e}");
-    assert!(!e.contains("[hot_wind_full_on_t]"), "{e}");
-    // A pattern is not a control name: nothing is refused under it.
+    // `timing` now has zero refused controls (`eps_mdot_factor` and
+    // `hot_wind_full_on_t` are both honoured).
     let e =
         refusal(&[("STAR_INLISTS", &h), ("STAR_ALLOW_MISSING", "mesh_*")], f);
+    assert!(!e.contains("[eps_mdot_factor]"), "{e}");
+    assert!(!e.contains("[hot_wind_full_on_t]"), "{e}");
     assert!(e.contains("mesh_*: nothing in the case is refused"), "{e}");
 }

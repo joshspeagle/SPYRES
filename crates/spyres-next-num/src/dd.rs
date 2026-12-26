@@ -8,9 +8,13 @@
 //! across `x86_64` and `aarch64` under [`crate::Exact`].
 //!
 //! # Precision and domain
-//! - Relative rounding error for normalized `Dd` values is `<= ~4 * 2^-106`
-//!   (`~5e-32`) for `+`, `-`, `*`, `/` when intermediates stay within normal
-//!   `f64` range.
+//! - Single-operation relative rounding error for normalized `Dd` values is
+//!   `<= ~4 * 2^-106` (`~5e-32`) for `+`, `-`, `*`, `/` when intermediates
+//!   stay within normal `f64` range.
+//! - Multi-term sums and cancellations across `D` decades lose digits
+//!   proportional to `ulp(Dd(max_term)) / |result|` rather than staying at
+//!   the single-operation bound; double-double preserves full `f64` accuracy
+//!   only while `D` stays well within ~15–20 decades.
 //! - Dekker splitting multiplies by `2^27 + 1 = 134_217_729.0`; inputs to
 //!   `TwoProd` must satisfy `|x| <= ~1e150` (with finite product) to avoid
 //!   intermediate overflow. This comfortably covers CGS stellar masses and

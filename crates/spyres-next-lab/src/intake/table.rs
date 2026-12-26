@@ -2647,10 +2647,29 @@ pub fn classify(
             }
         }
         "eps_mdot_factor" if winds => {
-            if real(get(name)) == Some(0.0) {
+            let Some(val) = real(get(name)) else {
+                return Some(refused(
+                    name,
+                    "eps_mdot_factor must be a finite number",
+                ));
+            };
+            if !val.is_finite() {
+                refused(name, "eps_mdot_factor must be finite")
+            } else if val == 0.0 {
+                cfg.eps_mdot_factor = 0.0;
                 Class::Honoured("no mass-change energy term".to_owned())
+            } else if text(v.get(group, "energy_eqn_option", 1)) != "dedt" {
+                refused(
+                    name,
+                    "eps_mdot_factor != 0 requires energy_eqn_option = 'dedt'",
+                )
             } else {
-                refused(name, "the energy term of mass change (eps_mdot) is not implemented")
+                cfg.eps_mdot_factor = val;
+                cfg.wind_mass_rule =
+                    spyres_next_star::wind_mesh::WindMassRule::MesaThreeRegion;
+                Class::Honoured(format!(
+                    "mass-change energy term (eps_mdot_factor = {val}) via three-region wind mesh"
+                ))
             }
         }
         "atm_option" | "atm_t_tau_relation" | "atm_t_tau_opacity"

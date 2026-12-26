@@ -475,13 +475,27 @@ pub fn run_with(
     {
         cfg.wind_engine_remap = false;
     }
-    if env
+    match env
         .word("STAR_WIND_RULE", &["thick", "three-region"])?
         .as_deref()
-        == Some("three-region")
     {
-        cfg.wind_mass_rule =
-            spyres_next_star::wind_mesh::WindMassRule::MesaThreeRegion;
+        Some("thick") => {
+            cfg.wind_mass_rule =
+                spyres_next_star::wind_mesh::WindMassRule::ThickLayer;
+        }
+        Some("three-region") => {
+            cfg.wind_mass_rule =
+                spyres_next_star::wind_mesh::WindMassRule::MesaThreeRegion;
+        }
+        _ => {}
+    }
+    if let Some(f) = env.f64("STAR_EPS_MDOT_FACTOR")? {
+        cfg.eps_mdot_factor = f;
+        #[allow(clippy::float_cmp)]
+        if f != 0.0 {
+            cfg.wind_mass_rule =
+                spyres_next_star::wind_mesh::WindMassRule::MesaThreeRegion;
+        }
     }
     // `STAR_ENERGY=0|1` (lab, `#2225`): the energy check of every step;
     // unset keeps the default (on).
@@ -1560,6 +1574,28 @@ pub fn run_with(
         write_mesa_limits(&mut txt, &cfg, &species, &res.steps);
     }
     let _ = writeln!(txt, "wall {:.2} s", res.wall_s);
+    let em_times: Vec<f64> = res
+        .steps
+        .iter()
+        .map(|s| s.eps_mdot_ms)
+        .filter(|&ms| ms > 0.0)
+        .collect();
+    if !em_times.is_empty() {
+        let mut sorted = em_times.clone();
+        sorted.sort_by(f64::total_cmp);
+        let n_em = f64::from(u32::try_from(em_times.len()).unwrap_or(u32::MAX));
+        let mean = em_times.iter().sum::<f64>() / n_em;
+        let median = sorted[sorted.len() / 2];
+        let max = sorted[sorted.len() - 1];
+        let _ = writeln!(
+            txt,
+            "eval_eps_mdot: {} steps, mean {:.3} ms, median {:.3} ms, max {:.3} ms",
+            em_times.len(),
+            mean,
+            median,
+            max
+        );
+    }
     let _ = writeln!(
         txt,
         "remesh refresh: {:?}; cells moved instead of evaluated: {}",
@@ -1798,6 +1834,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_VETO", Form::Real),
     ("STAR_WIND_REMAP", Form::Words(&["legacy", "engine"])),
     ("STAR_WIND_RULE", Form::Words(&["thick", "three-region"])),
+    ("STAR_EPS_MDOT_FACTOR", Form::Real),
 ];
 
 /// One `STAR_OVERSHOOT` set (see where `main` reads it).
@@ -1876,6 +1913,7 @@ enum Form {
 const CASE_OVERRIDES: &[&str] = &[
     "STAR_A21_BALANCE",
     "STAR_ENERGY_FORM",
+    "STAR_EPS_MDOT_FACTOR",
     "STAR_TIME_SCHEME",
     "STAR_VELOCITY",
     "STAR_GLITCHES",
