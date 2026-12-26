@@ -34,7 +34,12 @@ from spyres.lab.capture.recipe import (
     load_recipe,
     parse_models,
 )
-from spyres.lab.capture.runner import assemble, execute, jacobian_spec_covers
+from spyres.lab.capture.runner import (
+    assemble,
+    execute,
+    has_rotation_state,
+    jacobian_spec_covers,
+)
 from spyres.lab.capture.start_model import (
     part_first_model,
     resolve_start_model_file,
@@ -118,6 +123,9 @@ def test_committed_recipe_loads_and_covers_the_issue_targets() -> None:
     kept = {m for w in twelve.windows for m in (w.keep or w.models)}
     assert {2679, 2850, 2898} <= kept
     assert twelve.op_split_burn
+    for name in ("12M-part4", "12M-part5", "12M-part6"):
+        assert targets[name].rotation is False
+    assert targets["20M-rotation"].rotation is True
     hz = next(t for t in targets.values() if t.case == "1.3M_ms_high_Z")
     covered = {m for w in hz.windows for m in w.models}
     assert set(range(10, 201)) <= covered
@@ -935,6 +943,78 @@ def test_capture_records_engine_and_capture_commit_round_trip(
     doc = mf.read_manifest(snap)
     assert doc["engine"]["commit"] == eng_sha
     assert doc["engine"]["capture_commit"] == cap_sha
+
+
+def test_case_rotation_is_derived_from_captured_state(
+    tmp_path: pathlib.Path,
+) -> None:
+    """``case.rotation`` matches exact rotation tokens (never ``prot``)."""
+    # Non-rotating capture with species 'prot' and recipe rotation=True.
+    lines_nonrot = SYN.dump_lines([7])
+    lines_nonrot = [
+        line.replace("h1 he4", "h1 prot") if line.startswith("NAMES ") else line
+        for line in lines_nonrot
+    ]
+    w = Window(label="start", models=(7,))
+    target_typo = _target(rotation=True, windows=(w,))
+    sdir = tmp_path / "nonrot"
+    (sdir / "trace" / "LOGS").mkdir(parents=True)
+    (sdir / "trace" / "LOGS" / "history.data").write_text(
+        "1 2\nmodel_number star_age\n7 1.0E+01\n"
+    )
+    (sdir / "stepdump.raw.txt").write_text("\n".join(lines_nonrot) + "\n")
+    s_nonrot = scan(sdir / "stepdump.raw.txt")
+    assert has_rotation_state(s_nonrot) is False
+    out = assemble(
+        sdir,
+        target_typo,
+        w,
+        engine={
+            "name": "mesa-26.4.1",
+            "version": "0.2.0",
+            "version_line": "0.2.0",
+            "commit": "test-engine-commit",
+            "command": ["spyres"],
+            "numerics_mode": "strict",
+        },
+        env={},
+        created_at="2026-12-26T00:00:00.000000Z",
+    )
+    assert out.ok
+    assert mf.read_manifest(sdir)["case"]["rotation"] is False
+
+    # Rotating capture with exact rotation token sets case.rotation=True.
+    for tok in ("omega", "j_rot", "w_div_wc"):
+        lines_rot = [
+            line.replace(" v ", f" {tok} ")
+            if line.startswith("NAMES ")
+            else line
+            for line in SYN.dump_lines([7])
+        ]
+        sdir_r = tmp_path / f"rot_{tok}"
+        (sdir_r / "trace" / "LOGS").mkdir(parents=True)
+        (sdir_r / "trace" / "LOGS" / "history.data").write_text(
+            "1 2\nmodel_number star_age\n7 1.0E+01\n"
+        )
+        (sdir_r / "stepdump.raw.txt").write_text("\n".join(lines_rot) + "\n")
+        assert has_rotation_state(scan(sdir_r / "stepdump.raw.txt")) is True
+        out_r = assemble(
+            sdir_r,
+            _target(rotation=False, windows=(w,)),
+            w,
+            engine={
+                "name": "mesa-26.4.1",
+                "version": "0.2.0",
+                "version_line": "0.2.0",
+                "commit": "test-engine-commit",
+                "command": ["spyres"],
+                "numerics_mode": "strict",
+            },
+            env={},
+            created_at="2026-12-26T00:00:00.000000Z",
+        )
+        assert out_r.ok
+        assert mf.read_manifest(sdir_r)["case"]["rotation"] is True
 
 
 def test_hydro_only_relax_equ_scans_manifest_and_rejects_bad_widths(

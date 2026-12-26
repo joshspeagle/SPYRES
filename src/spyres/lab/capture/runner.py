@@ -26,7 +26,12 @@ from spyres.lab.capture.start_model import (
     part_first_model,
     resolve_start_model_file,
 )
-from spyres.lab.capture.stepdump import DumpSummary, filter_dump, scan
+from spyres.lab.capture.stepdump import (
+    ROTATION_VARIABLES,
+    DumpSummary,
+    filter_dump,
+    scan,
+)
 
 ENGINE_NAME = "mesa-26.4.1"
 """Name of the frozen engine recorded in manifests."""
@@ -166,6 +171,19 @@ def jacobian_spec_covers(spec: str, nz: int) -> bool:
 
 def _rel(base: pathlib.Path, p: pathlib.Path) -> str:
     return p.relative_to(base).as_posix()
+
+
+def has_rotation_state(summary: DumpSummary) -> bool:
+    """Whether any star's captured ``NAMES`` record holds a rotation variable.
+
+    Uses exact token membership against :data:`ROTATION_VARIABLES` so species
+    such as ``prot`` are never misclassified as rotation.
+    """
+    return any(
+        v in ROTATION_VARIABLES
+        for names in summary.names.values()
+        for v in names.variables
+    )
 
 
 def _history_star_id(rel: str) -> int | None:
@@ -317,7 +335,7 @@ def assemble(
         "part_inlist": target.part_inlist,
         "skip_optional": not target.full_stages,
         "op_split_burn": target.op_split_burn,
-        "rotation": target.rotation,
+        "rotation": has_rotation_state(summary),
     }
     if target.single_stage:
         case["single_stage"] = True
