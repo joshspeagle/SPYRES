@@ -70,8 +70,79 @@ def test_classify_outcome_covers_all_s1_groups() -> None:
             False,
             90.0,
             0,
+            required_termination="xa_central_lower_limit",
         )[0]
         == "1_reached_termination"
+    )
+    assert (
+        mod.classify_outcome(
+            "mode control; stop: engine error: time step 5.3e-7 s not above "
+            "the minimum",
+            "",
+            False,
+            90.0,
+            0,
+            required_termination="xa_central_lower_limit",
+        )[0]
+        == "8_engine_error"
+    )
+    assert (
+        mod.classify_outcome(
+            "mode control; stop: some unexpected text",
+            "",
+            False,
+            90.0,
+            0,
+            required_termination="xa_central_lower_limit",
+        )[0]
+        == "9_other_error"
+    )
+    assert (
+        mod.classify_outcome(
+            "mode control; stop: xa_central_lower_limit(1) h1 < 0.01",
+            "",
+            False,
+            90.0,
+            0,
+            required_termination="",
+        )[0]
+        == "9_other_error"
+    )
+    # `case hook:` stops satisfy only extras_check_model / extras_finish_step.
+    assert (
+        mod.classify_outcome(
+            "mode control; stop: case hook: crossed blue edge to start "
+            "3rd crossing",
+            "",
+            False,
+            90.0,
+            0,
+            required_termination="extras_check_model",
+        )[0]
+        == "1_reached_termination"
+    )
+    assert (
+        mod.classify_outcome(
+            "mode control; stop: Case Hook: reached custom finish condition",
+            "",
+            False,
+            90.0,
+            0,
+            required_termination="extras_finish_step",
+        )[0]
+        == "1_reached_termination"
+    )
+    assert (
+        mod.classify_outcome(
+            "mode control; stop: case hook: crossed blue edge despite "
+            "xa_central_lower_limit",
+            "",
+            False,
+            90.0,
+            0,
+            required_termination="xa_central_lower_limit",
+        )[0]
+        == "9_other_error"
     )
     assert (
         mod.classify_outcome(
