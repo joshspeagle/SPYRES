@@ -11,7 +11,7 @@ use spyres_next_star::consts::{FOUR_PI, M_SUN, YEAR};
 use spyres_next_star::conv_speed::{self, MLT_VC};
 use spyres_next_star::init_mod::{
     decode_file_type, load_mod_file, load_mod_str, parse_fortran_f64,
-    yrs_for_init_timestep, StartOverrides,
+    read_mod_net_name, yrs_for_init_timestep, StartOverrides,
 };
 use spyres_next_star::mlt::MltOption;
 use spyres_next_star::run::{evolve, load_speeds, load_start_for};
@@ -801,20 +801,40 @@ lnd lnT lnR L dq h1 he3 he4 c12 n14 o16 ne20 mg24
         );
     }
 
-    // Unhandled solar-abundance injection into a non-empty bucket is refused
-    // explicitly by species name (basic.net -> agb.net adds h2 into Z=1).
+    // Solar-abundance injection into a non-empty bucket (basic.net -> agb.net,
+    // adding h2 into Z=1) now follows set_x_new / set_new_abundances bit for
+    // bit against the frozen engine, across both adjust=true and adjust=false.
     let agb = Species::of_net_name("agb.net").expect("agb.net");
-    let ov_net = StartOverrides {
-        net_change: true,
-        ..StartOverrides::default()
-    };
-    let err = load_mod_str(base_mod, &agb, &ov_net)
-        .expect_err("solar injection into non-empty bucket must fail")
-        .to_string();
-    assert!(
-        err.contains("h2") && err.contains("zone 1"),
-        "expected 'h2' and 'zone 1' in '{err}'"
-    );
+    for adjust in [true, false] {
+        let ov_net = StartOverrides {
+            net_change: true,
+            adjust_abundances_for_new_isos: Some(adjust),
+            ..StartOverrides::default()
+        };
+        let loaded = load_mod_str(base_mod, &agb, &ov_net)
+            .expect("net_change set_new_abundances must succeed");
+        let mut sc = StarControls::default();
+        sc.initial_z = loaded.header.initial_z;
+        let mut job = StarJobControls::default();
+        "basic.net".clone_into(&mut job.net_name);
+        let mut fm = do_read_saved_model(base_mod, sc, job, None)
+            .expect("frozen do_read_saved_model");
+        spyres_star::micro::micro::change_model_network_with_adjust(
+            &mut fm, "agb.net", None, adjust,
+        )
+        .expect("frozen change_model_network_with_adjust");
+        for k in 0..fm.nz {
+            let frow = fm.cell_xa(k);
+            for s in 0..agb.n() {
+                assert_eq!(
+                    loaded.state.x.get(s, k).to_bits(),
+                    frow[s].to_bits(),
+                    "basic->agb adjust={adjust} zone={k} species={}",
+                    agb.names()[s]
+                );
+            }
+        }
+    }
 }
 
 #[test]
@@ -886,4 +906,171 @@ fn level1_20m_net_change_matches_frozen_change_model_network() {
         "20M net_change mismatch vs frozen: max_abs={max_abs:.3e} \
          max_rel={max_rel:.3e} first_diff={first_diff:?}"
     );
+}
+
+#[test]
+fn lgt_ramp_cospi_injection_matches_frozen_bits() {
+    let basic = Species::of_net_name("basic.net").expect("basic.net");
+    let agb = Species::of_net_name("agb.net").expect("agb.net");
+    assert!(basic.n() < agb.n());
+    // Three zones straddling lgT_lo = 5.2 and lgT_hi = 5.5:
+    // 5.0 (full xsol), 5.35 (cospi midpoint), 5.8 (zero).
+    let ln10 = spyres_next_star::consts::LN10;
+    let mod_text = format!(
+        "\
+32 -- three-zone lgT ramp test
+M/Msun      1.0000000000000000D+00
+model_number                   1
+star_age      1.0000000000000000D+00
+initial_z     2.0000000000000000D-02
+n_shells                       3
+net_name   'basic.net'
+species                        8
+lnd lnT lnR L dq mlt_vc h1 he3 he4 c12 n14 o16 ne20 mg24
+1 -1.0D+01 {:.16e} 2.4D+01 1.0D+33 3.0D-01 0.0D+00 0.70D+00 1.0D-05 0.28D+00 4.0D-03 1.0D-03 1.0D-02 2.0D-03 2.99D-03
+2 -9.0D+00 {:.16e} 2.3D+01 1.0D+33 3.0D-01 0.0D+00 0.70D+00 1.0D-05 0.28D+00 4.0D-03 1.0D-03 1.0D-02 2.0D-03 2.99D-03
+3 -8.0D+00 {:.16e} 2.2D+01 1.0D+33 4.0D-01 0.0D+00 0.70D+00 1.0D-05 0.28D+00 4.0D-03 1.0D-03 1.0D-02 2.0D-03 2.99D-03
+",
+        5.0 * ln10,
+        5.35 * ln10,
+        5.8 * ln10
+    );
+    let ov = StartOverrides {
+        net_change: true,
+        ..StartOverrides::default()
+    };
+    let loaded = load_mod_str(&mod_text, &agb, &ov).expect("load ramp");
+    let mut sc = StarControls::default();
+    sc.initial_z = 0.02;
+    let mut job = StarJobControls::default();
+    "basic.net".clone_into(&mut job.net_name);
+    let mut fm = do_read_saved_model(&mod_text, sc, job, None).expect("frozen");
+    spyres_star::micro::micro::change_model_network_with_adjust(
+        &mut fm, "agb.net", None, true,
+    )
+    .expect("frozen ramp");
+    let ih2 = agb.index("h2").expect("h2");
+    assert!(loaded.state.x.get(ih2, 0) > loaded.state.x.get(ih2, 1));
+    assert!(loaded.state.x.get(ih2, 1) > loaded.state.x.get(ih2, 2));
+    for k in 0..3 {
+        let frow = fm.cell_xa(k);
+        for s in 0..agb.n() {
+            assert_eq!(
+                loaded.state.x.get(s, k).to_bits(),
+                frow[s].to_bits(),
+                "ramp zone={k} species={}",
+                agb.names()[s]
+            );
+        }
+    }
+}
+
+#[test]
+fn level1_six_cases_net_change_and_drop_match_frozen_bits() {
+    let Some(suite) = mesa_suite_dir() else {
+        assert!(
+            !require_zero_skips(),
+            "MESA_DIR unset for 6-case net_change"
+        );
+        eprintln!(
+            "SKIPPED level1_six_cases_net_change_and_drop_match_frozen_bits: \
+             MESA_DIR unset"
+        );
+        return;
+    };
+    let cases = [
+        (
+            "high_z",
+            "standard_zams.mod",
+            "basic.net",
+            "o18_and_ne22.net",
+        ),
+        ("hot_cool_wind", "zams.mod", "basic.net", "o18_and_ne22.net"),
+        (
+            "semiconvection",
+            "1.5_zams_a09.mod",
+            "basic.net",
+            "pp_and_cno_extras.net",
+        ),
+        (
+            "5M_cepheid_blue_loop",
+            "standard_start.mod",
+            "pp_cno_extras_o18_ne22.net",
+            "basic.net",
+        ),
+        (
+            "7M_prems_to_AGB",
+            "standard_start.mod",
+            "o18_and_ne22.net",
+            "basic.net",
+        ),
+        (
+            "cburn_inward",
+            "standard_end_core_he_burn.mod",
+            "sagb_NeNa_MgAl.net",
+            "basic.net",
+        ),
+    ];
+    let ov = StartOverrides {
+        net_change: true,
+        ..StartOverrides::default()
+    };
+    for (case, mod_file, src_net, dst_net) in cases {
+        let dir = suite.join(case);
+        let path = dir.join(mod_file);
+        assert_eq!(read_mod_net_name(&path).expect("net_name"), src_net);
+        let target = Species::of_net_name(dst_net).expect("target net");
+        let loaded = load_mod_file(&path, &target, &ov).expect("new load");
+
+        let text = std::fs::read_to_string(&path).expect("read mod");
+        let mut sc = StarControls::default();
+        sc.initial_z = loaded.header.initial_z;
+        let mut job = StarJobControls::default();
+        src_net.clone_into(&mut job.net_name);
+        let mut fm = do_read_saved_model(&text, sc, job, Some(&dir))
+            .expect("frozen read");
+        spyres_star::micro::micro::change_model_network_with_adjust(
+            &mut fm,
+            dst_net,
+            Some(&dir),
+            true,
+        )
+        .expect("frozen change_net");
+
+        let nz = fm.nz;
+        let ns = target.n();
+        assert_eq!(loaded.state.n_zones(), nz, "{case}: nz mismatch");
+        assert_eq!(fm.species, ns, "{case}: ns mismatch");
+        let mut eq = true;
+        let mut max_abs = 0.0_f64;
+        let mut max_rel = 0.0_f64;
+        let mut first_diff: Option<(usize, usize, f64, f64)> = None;
+        for k in 0..nz {
+            let frow = fm.cell_xa(k);
+            for s in 0..ns {
+                let a = loaded.state.x.get(s, k);
+                let b = frow[s];
+                if a.to_bits() != b.to_bits() {
+                    eq = false;
+                    if first_diff.is_none() {
+                        first_diff = Some((k, s, a, b));
+                    }
+                }
+                let ad = (a - b).abs();
+                let rd = if b != 0.0 { ad / b.abs() } else { ad };
+                max_abs = max_abs.max(ad);
+                max_rel = max_rel.max(rd);
+            }
+        }
+        eprintln!(
+            "NET_CHANGE {case}/{mod_file} ({src_net} -> {dst_net}, \
+             {nz}x{ns}): bit_eq={eq} max_abs={max_abs:.3e} \
+             max_rel={max_rel:.3e} first_diff={first_diff:?}"
+        );
+        assert!(
+            eq,
+            "{case} ({src_net}->{dst_net}) mismatch: max_abs={max_abs:.3e} \
+             max_rel={max_rel:.3e} first_diff={first_diff:?}"
+        );
+    }
 }

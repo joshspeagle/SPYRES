@@ -684,6 +684,9 @@ fn build_zams_model(
             &e1.iso_names,
             &hdr.net_name,
             target,
+            &ln_t,
+            hdr.initial_z,
+            &spec.overrides,
         )?
     } else {
         return Err(StarError::Model(format!(
