@@ -472,6 +472,13 @@ pub fn residual(
 ) -> Result<Vec<f64>, CaptureError> {
     let perm = map.permutation(layout)?;
     let (nz, nvar, n) = (zones.nz, map.nvar(), layout.block_size());
+    if zones.hydro_only || zones.equ.len() != nz * nvar {
+        return Err(CaptureError::Shape(format!(
+            "cannot map EQU of width {} (hydro_only={}) onto full \
+             {nvar}-unknown layout",
+            zones.equ_width, zones.hydro_only
+        )));
+    }
     let mut f = vec![0.0; nz * n];
     for k in 0..nz {
         for (r, &fr) in perm.iter().enumerate() {

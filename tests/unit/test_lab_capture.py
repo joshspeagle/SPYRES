@@ -816,3 +816,123 @@ def test_capture_records_engine_and_capture_commit_round_trip(
     doc = mf.read_manifest(snap)
     assert doc["engine"]["commit"] == eng_sha
     assert doc["engine"]["capture_commit"] == cap_sha
+
+
+def test_hydro_only_relax_equ_scans_manifest_and_rejects_bad_widths(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Option 2 accepts ``nvar_hydro`` EQU consistently and rejects others."""
+    nvh, sp = 5, 22
+    nvar = nvh + sp
+    vnames = " ".join(f"v{i}" for i in range(nvar))
+    enames = " ".join(f"e{i}" for i in range(nvar))
+    dt = "3FF0000000000000"
+    z0 = "0000000000000000"
+
+    def _vals(k: int) -> str:
+        return " ".join([dt] * k)
+
+    def _build(
+        *,
+        m1_equ: int = nvar,
+        m2_equ: int = nvh,
+        m2_z2_equ: int = nvh,
+        m1_state: int = nvar,
+        m1_aux: int = 10,
+        m1_dm: int = 1,
+    ) -> str:
+        return (
+            "RUN\n"
+            f"NAMES 1 {nvar} {nvh} {sp} 2 {vnames}\n"
+            f"EQNAMES 1 {nvar} {enames}\n"
+            f"CALL 1 1 {dt} {z0} {z0} 0 0\n"
+            f"STATE 1 1 1 {_vals(m1_state)}\n"
+            f"DM 1 1 1 {_vals(m1_dm)}\n"
+            f"AUX 1 1 1 {_vals(m1_aux)}\n"
+            f"EQU 1 1 1 {_vals(m1_equ)}\n"
+            f"CALL 1 2 {dt} {z0} {z0} 0 0\n"
+            f"STATE 1 2 1 {_vals(nvar)}\n"
+            f"DM 1 2 1 {z0}\n"
+            f"AUX 1 2 1 {_vals(10)}\n"
+            f"EQU 1 2 1 {_vals(m2_equ)}\n"
+            f"STATE 1 2 2 {_vals(nvar)}\n"
+            f"DM 1 2 2 {z0}\n"
+            f"AUX 1 2 2 {_vals(10)}\n"
+            f"EQU 1 2 2 {_vals(m2_z2_equ)}\n"
+            "DONE\n"
+        )
+
+    dump = tmp_path / "rot.txt"
+    dump.write_text(_build(), encoding="ascii")
+    s = scan(dump)
+    assert s.calls[0].hydro_only is False
+    assert s.calls[0].equ_width == nvar
+    assert s.calls[1].hydro_only is True
+    assert s.calls[1].equ_width == nvh
+    assert s.calls[1].has_zones() is True
+
+    doc = mf.build_manifest(
+        created_at="2026-12-26T00:00:00.000000Z",
+        engine={
+            "name": "mesa-26.4.1",
+            "version": "0.2.0",
+            "version_line": "0.2.0",
+            "commit": "test-engine-commit",
+            "command": ["spyres"],
+            "numerics_mode": "strict",
+        },
+        case={
+            "suite": "star",
+            "case": "20M_z2m2_high_rotation",
+            "part": 1,
+            "part_inlist": "inlist_to_end_core_he_burn_header",
+            "skip_optional": True,
+            "op_split_burn": False,
+            "rotation": True,
+        },
+        request={"window": "start"},
+        summary=s,
+        files=(
+            mf.FileEntry(
+                path="stepdump.txt",
+                role="stepdump",
+                facility="stepdump",
+                sha256="0" * 64,
+                bytes=dump.stat().st_size,
+            ),
+        ),
+        ages_yr={},
+        gaps=(),
+        seconds_per_year=SECONDS_PER_YEAR,
+        stepdump_path="stepdump.txt",
+        op_split_burn=False,
+    )
+    assert "hydro_only" not in doc["snapshots"][0]
+    assert doc["snapshots"][1]["hydro_only"] is True
+    snap = tmp_path / "snap"
+    snap.mkdir()
+    mpath = snap / mf.MANIFEST_NAME
+    text = mf.dumps(doc)
+    mpath.write_text(text, encoding="utf-8")
+    assert mf.read_manifest(snap)["snapshots"][1]["hydro_only"] is True
+    mpath.write_text(
+        text.replace("hydro_only = true", 'hydro_only = "yes"'),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="hydro_only"):
+        mf.read_manifest(snap)
+
+    for kw, match in (
+        ({"m2_equ": 4, "m2_z2_equ": 4}, "EQU"),
+        ({"m2_equ": 6, "m2_z2_equ": 6}, "EQU"),
+        ({"m2_equ": 26, "m2_z2_equ": 26}, "EQU"),
+        ({"m2_equ": nvh, "m2_z2_equ": nvar}, "EQU"),
+        ({"m2_equ": nvar, "m2_z2_equ": nvh}, "EQU"),
+        ({"m1_state": nvar - 1}, "STATE"),
+        ({"m1_aux": 9}, "AUX"),
+        ({"m1_dm": 2}, "DM"),
+    ):
+        bad = tmp_path / "bad.txt"
+        bad.write_text(_build(**kw), encoding="ascii")
+        with pytest.raises(ValueError, match=match):
+            scan(bad)
