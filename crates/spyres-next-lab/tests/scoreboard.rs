@@ -7,8 +7,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use spyres_next_lab::json::Value;
 use spyres_next_lab::scoreboard_cmd::{
-    build_report, classify_refused_group, parse_manifest, resolve_rn_stages,
-    run as run_scoreboard, CaseState, Options, StartProvenance, SCHEMA,
+    build_report, classify_refused_group, parse_declarations_json,
+    parse_manifest, resolve_rn_stages, run as run_scoreboard, CaptureAccess,
+    CaseState, Options, StartProvenance, SCHEMA,
 };
 
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
@@ -43,9 +44,13 @@ fn write_min_defaults(mesa_dir: &Path) {
     write_file(
         &mesa_dir.join("star/defaults/controls.defaults"),
         "atm_option = 'T_tau'\n\
+         atm_t_tau_relation = 'Eddington'\n\
+         atm_t_tau_opacity = 'fixed'\n\
+         tau_factor = 1d0\n\
          mlt_option = 'TDC'\n\
          opacity_factor = 1d0\n\
-         max_model_number = -1\n",
+         max_model_number = -1\n\
+         x_ctrl(1:num_x_ctrls) = 0d0\n",
     );
     write_file(&mesa_dir.join("star/defaults/controls_dev.defaults"), "\n");
     write_file(
@@ -262,11 +267,16 @@ fn build_fixture(root: &Path) -> Options {
          required_termination = \"max_model_number\"\n",
     );
 
+    let allowed = root.join("allowed.txt");
+    write_file(&allowed, "# allowed cases\nstar/c_multi\n");
+
     Options {
         manifest,
         mesa_dir: mesa,
         tdc: false,
         captures_dir: Some(captures),
+        allowed_cases: Some(allowed),
+        declarations_json: None,
         runs_dir: Some(runs),
         include_unlisted: false,
         git_rev: Some("rev0".to_owned()),
@@ -382,6 +392,8 @@ fn live_manifest_reproduces_baseline_when_env_set() {
         mesa_dir: PathBuf::from(mesa_dir),
         tdc: false,
         captures_dir: None,
+        allowed_cases: None,
+        declarations_json: None,
         runs_dir: None,
         include_unlisted: false,
         git_rev: None,
@@ -412,4 +424,348 @@ fn live_manifest_reproduces_baseline_when_env_set() {
         + report.total.reader_error
         + report.total.unsupported_suite;
     assert_eq!(sum, report.total.total);
+}
+
+#[test]
+fn captures_dir_without_allowed_cases_fails_closed() {
+    let args = vec![
+        "--manifest".to_owned(),
+        "manifest.toml".to_owned(),
+        "--mesa-dir".to_owned(),
+        "mesa".to_owned(),
+        "--captures-dir".to_owned(),
+        "caps".to_owned(),
+    ];
+    let err = run_scoreboard(&args).unwrap_err();
+    assert!(err.contains("--allowed-cases"), "{err}");
+}
+
+fn copy_real_defaults(mesa_dir: &Path) {
+    let src = spyres_utils::resolve_mesa_test_inputs_dir();
+    for rel in [
+        "star/defaults/star_job.defaults",
+        "star/defaults/star_job_dev.defaults",
+        "star/defaults/controls.defaults",
+        "star/defaults/controls_dev.defaults",
+        "kap/defaults/kap.defaults",
+        "eos/defaults/eos.defaults",
+    ] {
+        let dst = mesa_dir.join(rel);
+        if let Some(p) = dst.parent() {
+            fs::create_dir_all(p).unwrap();
+        }
+        fs::copy(src.join(rel), dst).unwrap();
+    }
+}
+
+#[test]
+fn allowed_cases_blocks_disallowed_capture_and_allows_listed_capture() {
+    let root = temp_dir("allowed");
+    let mesa = root.join("mesa");
+    copy_real_defaults(&mesa);
+    let extras_body = "module run_star_extras\n! synthetic\nend module\n";
+    for name in ["c_allowed", "c_blocked"] {
+        write_case(
+            &mesa,
+            "star",
+            name,
+            "do_one inlist_h final.mod\n",
+            "inlist_h",
+            CaseNamelists {
+                star_job: "",
+                controls: "energy_eqn_option = 'dedt'\nmlt_option = 'TDC'\n",
+                kap: "Zbase = 0.02d0\n",
+            },
+        );
+        write_file(
+            &mesa.join(format!(
+                "star/test_suite/{name}/src/run_star_extras.f90"
+            )),
+            extras_body,
+        );
+    }
+    let digest = spyres_next_lab::intake::extras::read_extras(
+        &mesa.join("star/test_suite/c_allowed"),
+    )
+    .unwrap()
+    .digest;
+    let decls = root.join("decls.json");
+    write_file(
+        &decls,
+        &format!(
+            "[\n\
+               {{\"case\": \"c_allowed\", \"extras_sha256\": \"{digest}\", \
+                 \"controls\": [], \"not_written\": [], \"redo_or_retry\": []}},\n\
+               {{\"case\": \"c_blocked\", \"extras_sha256\": \"{digest}\", \
+                 \"controls\": [], \"not_written\": [], \"redo_or_retry\": []}}\n\
+             ]\n"
+        ),
+    );
+    let captures = root.join("captures");
+    for name in ["c_allowed", "c_blocked"] {
+        write_file(
+            &captures.join(format!("star/{name}/p1_start/manifest.toml")),
+            &format!(
+                "[case]\nsuite = \"star\"\ncase = \"{name}\"\npart = 1\n\n\
+                 [request]\nwindow = \"start\"\nfirst_model = 1\n\
+                 missing_models = []\nincomplete_models = []\n"
+            ),
+        );
+    }
+    let allowed = root.join("allowed.txt");
+    write_file(&allowed, "# only c_allowed\n\nstar/c_allowed\n");
+    let manifest = root.join("case_manifest.toml");
+    write_file(
+        &manifest,
+        "[metadata]\nmesa_release = \"26.4.1\"\n\n\
+         [[cases]]\nsuite = \"star\"\ncase = \"c_allowed\"\n\
+         [[cases]]\nsuite = \"star\"\ncase = \"c_blocked\"\n",
+    );
+
+    let report = build_report(&Options {
+        manifest,
+        mesa_dir: mesa,
+        tdc: true,
+        captures_dir: Some(captures),
+        allowed_cases: Some(allowed),
+        declarations_json: Some(decls),
+        runs_dir: None,
+        include_unlisted: false,
+        git_rev: None,
+        json_out: None,
+        md_out: None,
+    })
+    .unwrap();
+
+    assert_eq!(
+        report.total.settings_accepted,
+        2,
+        "cases={:?}",
+        report
+            .cases
+            .iter()
+            .map(|c| (&c.case, c.state, &c.refused_keys, &c.reader_error))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(report.total.start, 1);
+    assert_eq!(report.total.starts_from_saved_state, 1);
+    assert_eq!(report.total.capture_disallowed, 1);
+
+    let ok = report.cases.iter().find(|c| c.case == "c_allowed").unwrap();
+    assert_eq!(
+        ok.state,
+        CaseState::Start,
+        "refused={:?} err={:?}",
+        ok.refused_keys,
+        ok.reader_error
+    );
+    assert_eq!(ok.start_provenance, StartProvenance::SavedState);
+    assert_eq!(ok.capture_access, CaptureAccess::Allowed);
+
+    let blk = report.cases.iter().find(|c| c.case == "c_blocked").unwrap();
+    assert_eq!(blk.state, CaseState::SettingsAccepted);
+    assert_eq!(blk.start_provenance, StartProvenance::None);
+    assert_eq!(blk.capture_access, CaptureAccess::Disallowed);
+    assert!(!blk.stages[0].has_verified_capture);
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn declarations_json_classifies_output_missing_and_rejects_bad_digest_or_key() {
+    let root = temp_dir("decls");
+    let mesa = root.join("mesa");
+    copy_real_defaults(&mesa);
+    let write_extras_case = |name: &str, body: &str| {
+        write_case(
+            &mesa,
+            "star",
+            name,
+            "do_one inlist_h final.mod\n",
+            "inlist_h",
+            CaseNamelists {
+                star_job: "",
+                controls: "energy_eqn_option = 'dedt'\nmlt_option = 'TDC'\n\
+                           x_ctrl(1) = 1d0\n",
+                kap: "Zbase = 0.02d0\n",
+            },
+        );
+        write_file(
+            &mesa.join(format!(
+                "star/test_suite/{name}/src/run_star_extras.f90"
+            )),
+            body,
+        );
+    };
+    let extras_body = "module run_star_extras\n! marker\nend module\n";
+    write_extras_case("c_out", extras_body);
+    write_extras_case("c_bad_sha", extras_body);
+    write_extras_case("c_bad_key", extras_body);
+
+    let digest = spyres_next_lab::intake::extras::read_extras(
+        &mesa.join("star/test_suite/c_out"),
+    )
+    .unwrap()
+    .digest;
+
+    let decls = root.join("decls.json");
+    write_file(
+        &decls,
+        &format!(
+            "[\n\
+               {{\"case\": \"c_out\", \"extras_sha256\": \"{digest}\", \
+                 \"controls\": [{{\"name\": \"x_ctrl(1)\", \"usage\": \"output_only\", \
+                 \"hook_or_output\": \"diag.txt\", \"reads\": \"run_star_extras.f90:1\"}}], \
+                 \"not_written\": [\"custom output\"], \"redo_or_retry\": []}},\n\
+               {{\"case\": \"c_bad_sha\", \"extras_sha256\": \"0000\", \
+                 \"controls\": [], \"not_written\": [], \"redo_or_retry\": []}},\n\
+               {{\"case\": \"c_bad_key\", \"extras_sha256\": \"{digest}\", \
+                 \"controls\": [{{\"name\": \"atm_option\", \"usage\": \"unread\", \
+                 \"hook_or_output\": \"\", \"reads\": \"\"}}], \"not_written\": [], \
+                 \"redo_or_retry\": []}}\n\
+             ]\n"
+        ),
+    );
+    let manifest = root.join("case_manifest.toml");
+    write_file(
+        &manifest,
+        "[metadata]\nmesa_release = \"26.4.1\"\n\n\
+         [[cases]]\nsuite = \"star\"\ncase = \"c_out\"\n\
+         [[cases]]\nsuite = \"star\"\ncase = \"c_bad_sha\"\n\
+         [[cases]]\nsuite = \"star\"\ncase = \"c_bad_key\"\n",
+    );
+
+    let report = build_report(&Options {
+        manifest,
+        mesa_dir: mesa,
+        tdc: true,
+        captures_dir: None,
+        allowed_cases: None,
+        declarations_json: Some(decls),
+        runs_dir: None,
+        include_unlisted: false,
+        git_rev: None,
+        json_out: None,
+        md_out: None,
+    })
+    .unwrap();
+
+    assert_eq!(
+        report.total.starts_outputs_missing,
+        1,
+        "cases={:?}",
+        report
+            .cases
+            .iter()
+            .map(|c| (&c.case, c.state, &c.refused_keys, &c.reader_error))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(report.total.settings_accepted, 1);
+    assert_eq!(report.total.start, 0);
+    assert_eq!(report.total.reader_error, 2);
+
+    let c_out = report.cases.iter().find(|c| c.case == "c_out").unwrap();
+    assert_eq!(c_out.state, CaseState::StartsOutputsMissing);
+    assert_eq!(c_out.output_missing_count, 2);
+
+    let bad_sha = report.cases.iter().find(|c| c.case == "c_bad_sha").unwrap();
+    assert_eq!(bad_sha.state, CaseState::ReaderError);
+
+    let bad_key = report.cases.iter().find(|c| c.case == "c_bad_key").unwrap();
+    assert_eq!(bad_key.state, CaseState::ReaderError);
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn declarations_json_refuses_redo_or_retry_by_name() {
+    let root = temp_dir("redo_retry");
+    let mesa = root.join("mesa");
+    copy_real_defaults(&mesa);
+    let extras_body = "module run_star_extras\n! synthetic\nend module\n";
+    write_case(
+        &mesa,
+        "star",
+        "c_redo",
+        "do_one inlist_h final.mod\n",
+        "inlist_h",
+        CaseNamelists {
+            star_job: "",
+            controls: "energy_eqn_option = 'dedt'\nmlt_option = 'TDC'\n",
+            kap: "Zbase = 0.02d0\n",
+        },
+    );
+    write_file(
+        &mesa.join("star/test_suite/c_redo/src/run_star_extras.f90"),
+        extras_body,
+    );
+    let digest = spyres_next_lab::intake::extras::read_extras(
+        &mesa.join("star/test_suite/c_redo"),
+    )
+    .unwrap()
+    .digest;
+    let decls = root.join("decls.json");
+    write_file(
+        &decls,
+        &format!(
+            "[{{\"case\": \"c_redo\", \"extras_sha256\": \"{digest}\", \
+               \"controls\": [], \"not_written\": [], \
+               \"redo_or_retry\": [\"src/run_star_extras.f90:111\"]}}]\n"
+        ),
+    );
+    let manifest = root.join("case_manifest.toml");
+    write_file(
+        &manifest,
+        "[metadata]\nmesa_release = \"26.4.1\"\n\n\
+         [[cases]]\nsuite = \"star\"\ncase = \"c_redo\"\n",
+    );
+    let report = build_report(&Options {
+        manifest,
+        mesa_dir: mesa,
+        tdc: true,
+        captures_dir: None,
+        allowed_cases: None,
+        declarations_json: Some(decls),
+        runs_dir: None,
+        include_unlisted: false,
+        git_rev: None,
+        json_out: None,
+        md_out: None,
+    })
+    .unwrap();
+
+    assert_eq!(report.total.settings_accepted, 0);
+    assert_eq!(report.total.starts_outputs_missing, 0);
+    assert_eq!(report.total.start, 0);
+    assert_eq!(report.total.refused, 1);
+    let c = report.cases.iter().find(|c| c.case == "c_redo").unwrap();
+    assert_eq!(c.state, CaseState::Refused);
+    assert!(c.refused_groups.contains(&"hooks_extras".to_owned()));
+    assert!(
+        c.refused_keys.iter().any(|k| k.contains("run_star_extras")),
+        "{:?}",
+        c.refused_keys
+    );
+    assert!(
+        c.refused_keys
+            .iter()
+            .any(|k| k.contains("src/run_star_extras.f90:111")),
+        "{:?}",
+        c.refused_keys
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn parse_declarations_json_requires_redo_or_retry_array() {
+    let missing = "[{\"case\": \"c\", \"extras_sha256\": \"abcd\", \
+                    \"controls\": [], \"not_written\": []}]";
+    let err = parse_declarations_json(missing).unwrap_err();
+    assert!(err.contains("redo_or_retry"), "{err}");
+
+    let bad_type = "[{\"case\": \"c\", \"extras_sha256\": \"abcd\", \
+                     \"controls\": [], \"not_written\": [], \
+                     \"redo_or_retry\": [42]}]";
+    let err2 = parse_declarations_json(bad_type).unwrap_err();
+    assert!(err2.contains("redo_or_retry"), "{err2}");
 }

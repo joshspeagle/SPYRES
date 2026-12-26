@@ -1263,6 +1263,10 @@ pub struct RunOutput {
     pub moved_cells: u64,
     /// What was set up before the first step.
     pub startup: Startup,
+    /// Tries rolled back by `compare_to_target`'s redo
+    /// (`do_one_utils.f90:1427-1446`); counted among the hook rejections
+    /// of [`Self::retries`] too, and not a failed solve.
+    pub redos: u64,
 }
 
 /// The work before a run's first step (`#2225`): the microphysics built
@@ -1352,11 +1356,12 @@ fn diff(a: &CostCounters, b: &CostCounters) -> CostCounters {
     d
 }
 
-/// Evolves `start` with `cfg` until the central H mass fraction falls
-/// below `xc_stop` (MESA's `xa_central_lower_limit`, off when `xc_stop <=
-/// 0`, [`below_central_limit`]), `max_steps` accepted
-/// steps, or an engine error (reported in [`RunOutput::stop`], with what
-/// was done so far).
+/// Evolves `start` with `cfg` until a stop condition holds (the case's,
+/// `log_l_upper_limit`, and the central H mass fraction below `xc_stop`,
+/// MESA's `xa_central_lower_limit` of `center_avg_x`, off when `xc_stop
+/// <= 0`; [`crate::stops`]), after `max_steps` accepted steps, or on an
+/// engine error (reported in [`RunOutput::stop`], with what was done so
+/// far).
 ///
 /// Checks that every non-default wind control has its required inputs
 /// supplied by [`wind_mass_rate`].
@@ -1855,38 +1860,188 @@ fn record_ratios(
     }
 }
 
-/// MESA's `xa_central_lower_limit` test (`do_one_utils.f90:1270,1284`):
-/// a limit `<= 0` is off, and otherwise the centre must lie strictly
-/// below it, so a centre cleaned to exactly zero never meets a limit of
-/// zero.
+/// The stop conditions of a run: the case's ([`StarConfig::stops`]),
+/// `log_l_upper_limit`, and the central h1 limit `xc_stop`
+/// (`xa_central_lower_limit(1)` for `h1`, off at zero), in MESA's order.
 ///
-/// Known departure: MESA tests `center_avg_x`, the abundance averaged
-/// over a small central mass; this tests the centre cell's
-/// `center_h1`.
-fn below_central_limit(center_h1: f64, limit: f64) -> bool {
-    limit > 0.0 && center_h1 < limit
+/// # Errors
+/// When a condition is given twice, or the tolerances let a condition
+/// ask for a redo that a try cannot measure.
+fn run_stops(
+    cfg: &StarConfig,
+    species: &Species,
+    xc_stop: f64,
+) -> Result<crate::stops::Stops, StarError> {
+    let mut stops = cfg.stops.clone();
+    // A central limit of a species outside the network is skipped, as
+    // MESA skips it (`do_one_utils.f90:1261`).
+    let _skipped = stops.resolve(|n| species.index(n));
+    let model = |e: crate::stops::StopError| StarError::Model(e.0);
+    if cfg.log_l_upper_limit.is_finite() {
+        stops
+            .push("log_l_upper_limit", cfg.log_l_upper_limit)
+            .map_err(model)?;
+    }
+    if stops
+        .conditions()
+        .iter()
+        .any(|c| c.name.starts_with("xa_central_lower_limit(1)"))
+        && xc_stop > 0.0
+    {
+        return Err(StarError::Model(
+            "xa_central_lower_limit(1) given twice".to_owned(),
+        ));
+    }
+    stops.push_central(true, 1, "h1", Some(species.h1), xc_stop);
+    if !cfg.energy_check
+        && stops
+            .conditions()
+            .iter()
+            .any(|c| c.quantity == crate::stops::Quantity::RelRunEErr)
+    {
+        return Err(StarError::Model(
+            "max_abs_rel_run_e_err needs the energy check".to_owned(),
+        ));
+    }
+    let lacking = stops.redo_without_state();
+    if !lacking.is_empty() {
+        return Err(StarError::Model(format!(
+            "when_to_stop tolerances let {} ask for a redo, which a try \
+             cannot measure",
+            lacking.join(", ")
+        )));
+    }
+    Ok(stops)
 }
 
-/// Why [`evolve`] stops after `row`, the `n`-th step, if it does.
-fn stop_reason(
-    row: &HistoryRow,
+/// The stop conditions on the accepted `state` (species `species`) with
+/// its row's network output `net` and step record `rec`, whose energy
+/// balance adds to `cum_e_err`, MESA's `cumulative_energy_error` of its
+/// default `absolute_cumulative_energy_err` (erg, `evolve.f90:1356-1361`):
+/// the step's error is the energy check's total-energy balance times the
+/// step.
+fn accepted_verdict(
+    stops: &crate::stops::Stops,
     cfg: &StarConfig,
-    xc_stop: f64,
-    n: usize,
-    max_steps: u64,
+    (state, species): (&State, &Species),
+    net: &NetOut,
+    rec: &StepRecord,
+    cum_e_err: &mut f64,
+) -> Result<crate::stops::Verdict, crate::stops::StopError> {
+    let rel_run_e_err = if cfg.energy_check {
+        if let Some((_, conservative, _)) = rec.energy {
+            *cum_e_err += (conservative * rec.dt).abs();
+        }
+        let rel = (*cum_e_err / rec.total_energy).abs();
+        if rel.is_finite() {
+            Ok(rel)
+        } else {
+            Err(format!(
+                "energy balance not measured at model {}",
+                rec.model
+            ))
+        }
+    } else {
+        Err("needs the energy check".to_owned())
+    };
+    let m = crate::stops::StateMeasure::accepted(
+        state,
+        species,
+        cfg.report,
+        (&net.eps_nuc.val, &net.eps_cats),
+        rel_run_e_err,
+    );
+    stops.check(&m, crate::stops::Phase::Accepted)
+}
+
+/// [`Engine::step`] with the stop conditions tested on the try the
+/// controller would accept, as MESA's `do_check_limits` is
+/// (`star/job/run_star_support.f90:210-213`): a redo of
+/// `compare_to_target` (`do_one_utils.f90:1427-1446`) rolls the try back
+/// with half its step, a rejection by a hook rather than a failed solve.
+/// With `cap` (s), the step is at most `cap`
+/// ([`crate::stops::Stops::age_cap`]).
+///
+/// # Errors
+/// As [`Engine::step`], and when measuring a stop condition fails.
+fn step_checked(
+    engine: &mut StarEngine,
+    stops: &crate::stops::Stops,
+    species: &Species,
+    ctl: crate::report::ReportControls,
+    cap: Option<f64>,
+    redos: &mut u64,
+) -> Result<StepOutcome, spyres_next_engine::EngineError> {
+    use spyres_next_engine::engine::{Prepared, TryResult, TryVerdict};
+    use spyres_next_engine::error::RetryCause;
+    let prepared = match cap {
+        Some(c) => engine.prepare_step_at_most(c)?,
+        None => engine.prepare_step()?,
+    };
+    let mut plan = match prepared {
+        Prepared::Ready(plan) => plan,
+        Prepared::Terminated { reason } => {
+            return Ok(StepOutcome::Terminated { reason })
+        }
+    };
+    loop {
+        let (dt, cause) = match engine.try_step(&mut plan)? {
+            TryResult::Finished(terms) => {
+                match engine.assess_try(&mut plan, &terms)? {
+                    TryVerdict::Accept(acceptance) => {
+                        let m = crate::stops::StateMeasure::of_try(
+                            engine.trial_state(),
+                            species,
+                            ctl,
+                        );
+                        match stops.check(&m, crate::stops::Phase::Try) {
+                            Ok(crate::stops::Verdict::Redo(_)) => {
+                                *redos += 1;
+                                (
+                                    0.5 * plan.dt(),
+                                    RetryCause::Hook {
+                                        hook: "when_to_stop",
+                                        dt_factor: 0.5,
+                                    },
+                                )
+                            }
+                            Ok(_) => return engine.commit(plan, acceptance),
+                            Err(e) => return Err(
+                                spyres_next_engine::EngineError::Component {
+                                    component: "stops",
+                                    message: e.0,
+                                },
+                            ),
+                        }
+                    }
+                    TryVerdict::Retry { dt, cause } => (dt, cause),
+                }
+            }
+            TryResult::Retry { dt, cause } => (dt, cause),
+        };
+        engine.roll_back(&mut plan, dt, cause)?;
+    }
+}
+
+/// Why the run stops on the accepted state's verdict, if it does: a
+/// stop, a failed measurement, or a redo, which only a try can take.
+fn verdict_stop(
+    verdict: Result<crate::stops::Verdict, crate::stops::StopError>,
 ) -> Option<String> {
-    if below_central_limit(row.center_h1, xc_stop) {
-        return Some(format!(
-            "xa_central_lower_limit: center h1 {} < {xc_stop}",
-            row.center_h1
-        ));
+    match verdict {
+        Ok(crate::stops::Verdict::Continue) => None,
+        Ok(crate::stops::Verdict::Stop(why)) => Some(why),
+        Ok(crate::stops::Verdict::Redo(why)) => Some(format!(
+            "stop error: the accepted state asks for a redo ({why}), which \
+             only a try can take"
+        )),
+        Err(e) => Some(format!("stop error: {e}")),
     }
-    if row.log_l >= cfg.log_l_upper_limit {
-        return Some(format!(
-            "log_L_upper_limit: log L {} >= {}",
-            row.log_l, cfg.log_l_upper_limit
-        ));
-    }
+}
+
+/// Why [`evolve`] stops after the `n`-th step besides its stop
+/// conditions ([`run_stops`]), if it does.
+fn stop_reason(cfg: &StarConfig, n: usize, max_steps: u64) -> Option<String> {
     if matches!(cfg.corrector, crate::recipe::CorrectorPass::Response(_))
         && n >= cfg.schedule.len()
     {
@@ -2036,6 +2191,9 @@ pub fn evolve_hooked<P: MathPolicy>(
     if let (Some(slot), Some((s, e))) = (plan_slot, &kept) {
         hand_to_plan(slot, s, e, None);
     }
+    let stop_table = run_stops(cfg, &micro.net.species, xc_stop)?;
+    let mut cum_e_err = 0.0;
+    let mut redos = 0;
     let mut steps = Vec::new();
     let t_run = Instant::now();
     let stop;
@@ -2052,7 +2210,25 @@ pub fn evolve_hooked<P: MathPolicy>(
         let tm0 = timers::snapshot();
         let ct0 = timers::counts();
         let tr0 = spyres_next_eos::store::tile_reads();
-        let outcome = engine.step();
+        let cap = stop_table.age_cap(engine.state().age, engine.state().dt);
+        if cap.is_some_and(|c| c <= 0.0) {
+            stop = "max_age: the age is reached, no step left \
+                    (evolve.f90:1830-1836)"
+                .to_owned();
+            break;
+        }
+        let outcome = if stop_table.can_redo() || cap.is_some() {
+            step_checked(
+                &mut engine,
+                &stop_table,
+                &micro.net.species,
+                cfg.report,
+                cap,
+                &mut redos,
+            )
+        } else {
+            engine.step()
+        };
         let tiles = spyres_next_eos::store::tile_reads().since(tr0);
         let tm1 = timers::snapshot();
         let ct1 = timers::counts();
@@ -2163,6 +2339,14 @@ pub fn evolve_hooked<P: MathPolicy>(
                 row.with_env(env)
             };
         }
+        let verdict = accepted_verdict(
+            &stop_table,
+            cfg,
+            (engine.state(), &micro.net.species),
+            &cur_eval.1,
+            &rec,
+            &mut cum_e_err,
+        );
         rec.post_s = t_post.elapsed().as_secs_f64();
         on_step(&row, &rec, engine.state());
         history.push(row);
@@ -2178,16 +2362,18 @@ pub fn evolve_hooked<P: MathPolicy>(
             not_reached = Some(g.clone());
             break;
         }
-        let built_in = stop_reason(&row, cfg, xc_stop, steps.len(), max_steps);
+        // MESA's built-in stops (do_check_limits) first, then the
+        // lab's step limits.
+        let built_in = verdict_stop(verdict)
+            .or_else(|| stop_reason(cfg, steps.len(), max_steps));
         if let Some(h) = hooks.as_deref_mut() {
             // The report quantities of this step, formed only when the hook
-            // asks; the core-boundary controls are at MESA's defaults,
-            // since the intake refuses a case that sets them.
+            // asks.
             let report = crate::report::Report::new(
                 engine.state(),
                 &micro.net.species,
                 &cur_eval.1.eps_cats,
-                crate::report::ReportControls::default(),
+                cfg.report,
             );
             let view = crate::hooks::FinishView {
                 state: engine.state(),
@@ -2235,24 +2421,6 @@ pub fn evolve_hooked<P: MathPolicy>(
         wall_s: t_run.elapsed().as_secs_f64(),
         moved_cells: engine.moved_cells(),
         startup,
+        redos,
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::below_central_limit;
-
-    #[test]
-    fn the_central_limit_is_off_at_zero_and_strict_otherwise() {
-        // A centre cleaned to exactly zero does not meet a limit of zero,
-        // nor does anything else (MESA skips a limit <= 0).
-        assert!(!below_central_limit(0.0, 0.0));
-        assert!(!below_central_limit(-1e-30, 0.0));
-        assert!(!below_central_limit(0.0, -1.0));
-        // Equal to the limit does not stop; strictly below does.
-        assert!(!below_central_limit(1e-6, 1e-6));
-        assert!(below_central_limit(0.999_999e-6, 1e-6));
-        assert!(below_central_limit(0.0, 1e-6));
-        assert!(!below_central_limit(0.5, 1e-6));
-    }
 }

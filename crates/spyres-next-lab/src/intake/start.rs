@@ -1,0 +1,479 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The start of a case run (`#2225`): the engine starts only from a saved
+//! state, the frozen engine's capture of the case. The case's own start
+//! (`&star_job`'s `load_saved_model`, `create_pre_main_sequence_model`,
+//! or MESA's default ZAMS model) is a shortcut: the run starts from the
+//! capture, so the capture must be of the same case and part, and must
+//! begin at the part's first model unless the run says it starts late.
+//!
+//! [`capture_start`] is the rule, shared by `star_run` and the scoreboard:
+//! it reads only the manifest text and what the caller passes.
+
+use std::fmt;
+use std::path::Path;
+
+use super::Report;
+
+/// `&star_job` switches that build or load the start model, in the order
+/// MESA tests them (`star/job/run_star_support.f90`).
+const START_SWITCHES: &[&str] = &[
+    "create_merger_model",
+    "load_saved_model",
+    "create_pre_main_sequence_model",
+    "create_initial_model",
+    "create_rsp_model",
+    "create_rsp2_model",
+];
+
+/// What a capture is, for a case and part.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CaptureStart {
+    /// Of this case and part, beginning at the part's first model.
+    Start {
+        /// The capture's first model.
+        first_model: u64,
+    },
+    /// Of this case and part, beginning after the part's first model
+    /// (`part_first_model`), or where the part's first model cannot be
+    /// told (`None`).
+    Late {
+        /// The capture's first model.
+        first_model: u64,
+        /// The part's first model.
+        part_first_model: Option<u64>,
+    },
+    /// Of another case or part.
+    WrongCase {
+        /// The manifest's suite, case and part inlist.
+        found: String,
+    },
+    /// The manifest does not say what the capture is.
+    Incomplete(String),
+}
+
+impl fmt::Display for CaptureStart {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Start { first_model } => write!(
+                f,
+                "begins at model {first_model}, the part's first model"
+            ),
+            Self::Late {
+                first_model,
+                part_first_model: Some(p),
+            } => write!(
+                f,
+                "begins at model {first_model}, later than the part's first \
+                 model {p}"
+            ),
+            Self::Late { first_model, .. } => write!(
+                f,
+                "begins at model {first_model}; the part's first model is not \
+                 known (the manifest has no [case] part_first_model and the \
+                 case's start model cannot be read)"
+            ),
+            Self::WrongCase { found } => write!(f, "is of {found}"),
+            Self::Incomplete(why) => write!(f, "manifest incomplete: {why}"),
+        }
+    }
+}
+
+/// The value of `key` in `[section]` of a capture manifest (TOML, read
+/// line by line: a quoted string, or a bare number or word).
+fn manifest_value(text: &str, section: &str, key: &str) -> Option<String> {
+    let mut current = "";
+    for line in text.lines() {
+        let l = line.trim();
+        if let Some(s) = l.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+            current = s.trim();
+            continue;
+        }
+        if current != section {
+            continue;
+        }
+        let Some((k, v)) = l.split_once('=') else {
+            continue;
+        };
+        if k.trim() == key {
+            let v = v.trim();
+            return Some(match v.strip_prefix('"') {
+                Some(q) => q.split('"').next().unwrap_or("").to_owned(),
+                None => v.split_whitespace().next().unwrap_or("").to_owned(),
+            });
+        }
+    }
+    None
+}
+
+/// What the capture whose `manifest.toml` text is `manifest` is, for case
+/// `case` of `suite` and the part whose header inlist is named `part`.
+///
+/// The capture's case is `[case] suite`, `case` and the first word of
+/// `part_inlist`; its first model is `[request] first_model`. The part's
+/// first model is `[case] part_first_model` when the manifest records it,
+/// else `part_first_model` (from the case's start model,
+/// [`part_first_model`]).
+#[must_use]
+pub fn capture_start(
+    manifest: &str,
+    suite: &str,
+    case: &str,
+    part: &str,
+    part_first_model: Option<u64>,
+) -> CaptureStart {
+    let field = |s: &str, k: &str| manifest_value(manifest, s, k);
+    let (Some(m_suite), Some(m_case), Some(m_part)) = (
+        field("case", "suite"),
+        field("case", "case"),
+        field("case", "part_inlist"),
+    ) else {
+        return CaptureStart::Incomplete(
+            "[case] needs suite, case and part_inlist".to_owned(),
+        );
+    };
+    let m_part = m_part.split_whitespace().next().unwrap_or("");
+    if (m_suite.as_str(), m_case.as_str(), m_part) != (suite, case, part) {
+        return CaptureStart::WrongCase {
+            found: format!("{m_suite}/{m_case} part {m_part}"),
+        };
+    }
+    let Some(first_model) =
+        field("request", "first_model").and_then(|v| v.parse::<u64>().ok())
+    else {
+        return CaptureStart::Incomplete(
+            "[request] needs first_model".to_owned(),
+        );
+    };
+    let part_first = field("case", "part_first_model")
+        .and_then(|v| v.parse::<u64>().ok())
+        .or(part_first_model);
+    match part_first {
+        Some(p) if first_model == p => CaptureStart::Start { first_model },
+        Some(p) if first_model < p => CaptureStart::Incomplete(format!(
+            "the capture begins at model {first_model}, before the part's \
+             first model {p}"
+        )),
+        p => CaptureStart::Late {
+            first_model,
+            part_first_model: p,
+        },
+    }
+}
+
+/// The value of `&star_job` member `name` in the intake's account.
+fn job_value<'a>(report: &'a Report, name: &str) -> Option<&'a str> {
+    report
+        .lines
+        .iter()
+        .find(|l| l.group == "star_job" && l.name == name)
+        .map(|l| l.value.as_str())
+}
+
+/// The start the case asks for: the first switch it sets (with the model
+/// file it loads), or MESA's default ZAMS model.
+#[must_use]
+pub fn case_start(report: &Report) -> String {
+    let on = |n: &str| job_value(report, n) == Some(".true.");
+    match START_SWITCHES.iter().find(|n| on(n)) {
+        Some(&"load_saved_model") => format!(
+            "&star_job load_saved_model = .true. ({})",
+            job_value(report, "load_model_filename").unwrap_or("?")
+        ),
+        Some(n) => format!("&star_job {n} = .true."),
+        None => {
+            "MESA's default ZAMS model (no load or create switch)".to_owned()
+        }
+    }
+}
+
+/// The part's first model, the model number after the start model's:
+/// `initial_model_number` under `set_initial_model_number`
+/// (`run_star_support.f90`), else the saved model's `model_number`
+/// (`read_model.f90:284`) for `load_saved_model`, else 0, which every
+/// other start keeps from `set_starting_star_data` (`init.f90:676`); then
+/// plus one. `model_path` gives the file of `load_model_filename` when
+/// it exists; `None` when it cannot be told (a saved model that is not
+/// there, such as one an earlier part writes).
+#[must_use]
+pub fn part_first_model(
+    report: &Report,
+    model_path: &dyn Fn(&str) -> Option<std::path::PathBuf>,
+) -> Option<u64> {
+    let on = |n: &str| job_value(report, n) == Some(".true.");
+    let start = if on("set_initial_model_number") {
+        job_value(report, "initial_model_number")?
+            .parse::<u64>()
+            .ok()?
+    } else if on("load_saved_model") {
+        let file = job_value(report, "load_model_filename")?
+            .trim_matches('\'')
+            .trim();
+        let model = std::fs::read_to_string(model_path(file)?).ok()?;
+        model.lines().take(400).find_map(|l| {
+            let mut w = l.split_whitespace();
+            (w.next() == Some("model_number"))
+                .then(|| w.next()?.parse::<u64>().ok())
+                .flatten()
+        })?
+    } else {
+        0
+    };
+    Some(start + 1)
+}
+
+/// The capture window `[request] window` and models `first_model` to
+/// `last_model` of a manifest, for the run record.
+#[must_use]
+pub fn capture_window(manifest: &str) -> String {
+    let f = |k: &str| {
+        manifest_value(manifest, "request", k).unwrap_or_else(|| "?".into())
+    };
+    format!(
+        "window {} (models {} to {})",
+        f("window"),
+        f("first_model"),
+        f("last_model")
+    )
+}
+
+/// Checks the capture in `capture_dir` for the case whose header inlist is
+/// `header` ([`capture_start`]): the case is the header's directory name,
+/// or `case_name` when the case files are a copy (`STAR_CASE_NAME`), and
+/// a capture that begins after the part's first model is taken only with
+/// `start_late` (`STAR_START_LATE`). Returns the run record's line.
+///
+/// # Errors
+/// A capture of another case or part, an incomplete manifest, or a late
+/// capture without `start_late`, naming the case's start.
+pub fn check_capture(
+    header: &Path,
+    case_name: Option<&str>,
+    start_late: bool,
+    capture_dir: &Path,
+    report: &Report,
+) -> Result<String, String> {
+    let start = case_start(report);
+    let case = case_name.map_or_else(
+        || {
+            header
+                .parent()
+                .and_then(Path::file_name)
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        },
+        str::to_owned,
+    );
+    let part = header
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let manifest = capture_dir.join("manifest.toml");
+    let text = std::fs::read_to_string(&manifest).map_err(|e| {
+        format!(
+            "{start}: the engine starts only from the frozen engine's capture of this case, and {} cannot be read ({e})",
+            manifest.display()
+        )
+    })?;
+    let part_first = header.parent().and_then(|d| {
+        part_first_model(report, &|f: &str| {
+            Some(d.join(f)).filter(|p| p.is_file())
+        })
+    });
+    let verdict = capture_start(&text, "star", &case, &part, part_first);
+    let what = format!(
+        "started from a saved state, the capture {} of star/{case} part {part}, {}; it {verdict}; the case asks for {start}",
+        capture_dir.display(),
+        capture_window(&text)
+    );
+    match verdict {
+        CaptureStart::Start { .. } => Ok(what),
+        CaptureStart::Late { .. } if start_late => {
+            Ok(format!("{what} (STAR_START_LATE)"))
+        }
+        CaptureStart::Late { .. } => Err(format!(
+            "{what}: a late start needs STAR_START_LATE=1"
+        )),
+        CaptureStart::WrongCase { .. } | CaptureStart::Incomplete(_) => {
+            Err(format!(
+                "{what}: the engine starts only from the frozen engine's capture of this case and part (set STAR_CASE_NAME when the case files are a copy)"
+            ))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::intake::{Class, Line};
+
+    fn manifest(case: &str, part: &str, first: u64, extra: &str) -> String {
+        format!(
+            "schema = \"spyres-capture/1\"\n[engine]\nname = \"mesa-26.4.1\"\n\
+             [case]\nsuite = \"star\"\ncase = \"{case}\"\npart = 1\n\
+             part_inlist = \"{part}\"\n{extra}[request]\nwindow = \"w\"\n\
+             first_model = {first}\nlast_model = {}\n",
+            first + 1
+        )
+    }
+
+    #[test]
+    fn a_capture_at_the_parts_first_model_is_a_start() {
+        let m = manifest("c1", "inlist_a_header", 393, "");
+        let got = capture_start(&m, "star", "c1", "inlist_a_header", Some(393));
+        assert_eq!(got, CaptureStart::Start { first_model: 393 });
+    }
+
+    #[test]
+    fn a_later_capture_is_late_relative_to_the_parts_own_first_model() {
+        let m = manifest("c1", "inlist_a_header", 90, "");
+        let got = capture_start(&m, "star", "c1", "inlist_a_header", Some(1));
+        assert_eq!(
+            got,
+            CaptureStart::Late {
+                first_model: 90,
+                part_first_model: Some(1)
+            }
+        );
+        // Unknown part start: late, with no model to compare.
+        let got = capture_start(&m, "star", "c1", "inlist_a_header", None);
+        assert_eq!(
+            got,
+            CaptureStart::Late {
+                first_model: 90,
+                part_first_model: None
+            }
+        );
+        // The manifest's own part_first_model wins over the caller's.
+        let m =
+            manifest("c1", "inlist_a_header", 90, "part_first_model = 90\n");
+        let got = capture_start(&m, "star", "c1", "inlist_a_header", Some(1));
+        assert_eq!(got, CaptureStart::Start { first_model: 90 });
+    }
+
+    #[test]
+    fn another_case_part_or_suite_is_wrong_and_missing_fields_incomplete() {
+        let m = manifest("c1", "inlist_a_header", 1, "");
+        let wrong = |s, c, p| {
+            matches!(
+                capture_start(&m, s, c, p, Some(1)),
+                CaptureStart::WrongCase { .. }
+            )
+        };
+        assert!(wrong("star", "c2", "inlist_a_header"));
+        assert!(wrong("star", "c1", "inlist_b_header"));
+        assert!(wrong("binary", "c1", "inlist_a_header"));
+        let m = "[case]\ncase = \"c1\"\npart_inlist = \"inlist_a_header\"\n";
+        assert!(matches!(
+            capture_start(m, "star", "c1", "inlist_a_header", Some(1)),
+            CaptureStart::Incomplete(_)
+        ));
+        let m = "[case]\nsuite = \"star\"\ncase = \"c1\"\n\
+                 part_inlist = \"inlist_a_header (copy)\"\n";
+        assert!(matches!(
+            capture_start(m, "star", "c1", "inlist_a_header", Some(1)),
+            CaptureStart::Incomplete(w) if w.contains("first_model")
+        ));
+        // Earlier than the part can start: inconsistent.
+        let m = manifest("c1", "inlist_a_header", 3, "");
+        assert!(matches!(
+            capture_start(&m, "star", "c1", "inlist_a_header", Some(10)),
+            CaptureStart::Incomplete(_)
+        ));
+    }
+
+    #[test]
+    fn a_first_model_outside_the_request_section_is_not_read() {
+        let m = "[case]\nsuite = \"star\"\ncase = \"c1\"\n\
+                 part_inlist = \"h\"\nfirst_model = 1\n";
+        assert!(matches!(
+            capture_start(m, "star", "c1", "h", Some(1)),
+            CaptureStart::Incomplete(_)
+        ));
+    }
+
+    fn report(lines: &[(&str, &str)]) -> Report {
+        Report {
+            header: "h".into(),
+            lines: lines
+                .iter()
+                .map(|(n, v)| Line {
+                    group: "star_job",
+                    name: (*n).to_owned(),
+                    value: (*v).to_owned(),
+                    source: "inlist:1".to_owned(),
+                    class: Class::Inert("test"),
+                })
+                .collect(),
+            allowed: Vec::new(),
+            absent: Vec::new(),
+        }
+    }
+
+    fn scratch(tag: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir()
+            .join(format!("spyres-start-test-{}-{tag}", std::process::id()));
+        std::fs::create_dir_all(&d).expect("dir");
+        d
+    }
+
+    fn at(d: &Path) -> impl Fn(&str) -> Option<std::path::PathBuf> + '_ {
+        move |f| Some(d.join(f)).filter(|p| p.is_file())
+    }
+
+    #[test]
+    fn the_parts_first_model_follows_the_start_model() {
+        let d = scratch("mod");
+        std::fs::write(
+            d.join("m.mod"),
+            "! header\n      model_number                             392\n",
+        )
+        .expect("mod");
+        let load = [
+            ("load_saved_model", ".true."),
+            ("load_model_filename", "'m.mod'"),
+        ];
+        assert_eq!(part_first_model(&report(&load), &at(&d)), Some(393));
+        let set = [
+            ("load_saved_model", ".true."),
+            ("load_model_filename", "'m.mod'"),
+            ("set_initial_model_number", ".true."),
+            ("initial_model_number", "0"),
+        ];
+        assert_eq!(part_first_model(&report(&set), &at(&d)), Some(1));
+        let pre = [("create_pre_main_sequence_model", ".true.")];
+        assert_eq!(part_first_model(&report(&pre), &at(&d)), Some(1));
+        // A saved model that is not there: not known.
+        let gone = [
+            ("load_saved_model", ".true."),
+            ("load_model_filename", "'x.mod'"),
+        ];
+        assert_eq!(part_first_model(&report(&gone), &at(&d)), None);
+        // MESA's default ZAMS model keeps model number 0.
+        assert_eq!(part_first_model(&report(&[]), &at(&d)), Some(1));
+    }
+
+    #[test]
+    fn check_capture_refuses_late_without_the_switch_and_names_the_start() {
+        let d = scratch("late");
+        std::fs::write(
+            d.join("manifest.toml"),
+            manifest("c1", "inlist_a_header", 90, ""),
+        )
+        .expect("manifest");
+        let r = report(&[("create_pre_main_sequence_model", ".true.")]);
+        let h = Path::new("/x/c1/inlist_a_header");
+        let e = check_capture(h, None, false, &d, &r).unwrap_err();
+        assert!(e.contains("STAR_START_LATE"), "{e}");
+        assert!(e.contains("create_pre_main_sequence_model"), "{e}");
+        let ok = check_capture(h, None, true, &d, &r).expect("late allowed");
+        assert!(ok.contains("model 90") && ok.contains("window w"), "{ok}");
+        // A copy named by STAR_CASE_NAME is still checked for lateness.
+        let h = Path::new("/x/copy/inlist_a_header");
+        assert!(check_capture(h, None, true, &d, &r).is_err());
+        assert!(check_capture(h, Some("c1"), false, &d, &r).is_err());
+        assert!(check_capture(h, Some("c1"), true, &d, &r).is_ok());
+        let e = check_capture(h, Some("c1"), true, &scratch("none"), &r)
+            .unwrap_err();
+        assert!(e.contains("cannot be read"), "{e}");
+    }
+}

@@ -21,6 +21,18 @@ fn keys(list: &[&str]) -> BTreeSet<String> {
     list.iter().map(|s| (*s).to_owned()).collect()
 }
 
+/// The central limits of a configuration's stop table, as
+/// `"<control>(j) <species> <limit>"`, every species placed.
+fn central(cfg: &spyres_next_star::StarConfig) -> Vec<String> {
+    let mut s = cfg.stops.clone();
+    s.resolve(|n| Some(usize::from(n == "h1")));
+    s.conditions()
+        .iter()
+        .filter(|c| c.name.starts_with("xa_central"))
+        .map(|c| format!("{} {}", c.name, c.limit))
+        .collect()
+}
+
 /// What `timing` asks for that the engine does not do today (the
 /// allowance names, `#2225`). A change here is a change in what the
 /// engine does, and says which.
@@ -96,7 +108,7 @@ fn timing_with_its_allowance_takes_physics_step_rule_and_stops_from_the_case() {
     assert!(cfg.mesa_limits);
     assert_eq!(cfg.mesa_controls.max_years_for_timestep, 1e9);
     assert_eq!(c.stops.max_model_number, Some(500));
-    assert_eq!(c.stops.xc_h1_stop, Some(0.5));
+    assert_eq!(central(&cfg), ["xa_central_lower_limit(1) h1 0.5"]);
     assert!(c
         .report
         .summary()
@@ -135,29 +147,44 @@ fn timing_with_its_allowance_takes_physics_step_rule_and_stops_from_the_case() {
     pattern.push("mesh_*".to_owned());
     assert!(CaseConfig::from_inlists(&h, &inputs(), &pattern).is_err());
     // A name that nothing refuses is an error.
-    allow.push("mlt_option".to_owned());
+    allow.push("henyey_mlt_nu_param".to_owned());
     let e = CaseConfig::from_inlists(&h, &inputs(), &allow)
         .unwrap_err()
         .to_string();
     assert!(
-        e.contains("mlt_option: nothing in the case is refused"),
+        e.contains("henyey_mlt_nu_param: nothing in the case is refused"),
         "{e}"
     );
 }
 
 #[test]
 fn the_mesa_defaults_of_one_point_three_msun_count() {
-    // 1.3M sets neither MLT_option nor a wind: MESA's default TDC is
-    // refused, and with no wind the wind blend and eps_mdot are not.
+    // 1.3M sets neither MLT_option nor a wind: MESA's default TDC runs,
+    // and with no wind the wind blend and eps_mdot are not refused.
     let c = CaseConfig::read(
         &header("1.3M_ms_high_Z", "inlist_1.3M_ms_high_Z_header"),
         &inputs(),
     )
     .unwrap();
-    let want = vec!["max_abs_rel_run_e_err", "mlt_option"];
+    let want: Vec<&str> = vec![];
     assert_eq!(c.report.refused_keys(), keys(&want));
-    // Its Teff stop is not reached on the main sequence, nor the limits
-    // of the network, the high-temperature mesh and the zone count.
+    // Its energy-error stop turns the energy check on.
+    assert!(c.config.energy_check);
+    assert!(matches!(
+        c.config.conv.option,
+        spyres_next_star::mlt::MltOption::Tdc(_)
+    ));
+    // Its Teff stop is in the stop table; the limits of the network, the
+    // high-temperature mesh and the zone count are not reached on the
+    // main sequence.
+    let names: Vec<&str> = c
+        .config
+        .stops
+        .conditions()
+        .iter()
+        .map(|c| c.name.as_str())
+        .collect();
+    assert_eq!(names, ["max_abs_rel_run_e_err", "teff_lower_limit"]);
     let guards: Vec<&str> = c
         .config
         .not_reached
@@ -171,14 +198,13 @@ fn the_mesa_defaults_of_one_point_three_msun_count() {
             "max_allowed_nz",
             "max_logt_for_net",
             "mesh_delta_coeff_for_hight",
-            "teff_lower_limit"
         ]
     );
     assert_eq!(c.config.conv.alpha, 2.0);
     assert_eq!(c.config.zbase, 0.04);
     assert_eq!(c.config.reimers_eta, 0.0);
     assert_eq!(c.config.log_l_upper_limit, 0.7);
-    assert_eq!(c.stops.xc_h1_stop, None);
+    assert!(central(&c.config).is_empty());
 }
 
 #[test]
@@ -419,10 +445,10 @@ fn a_ledoux_case_sets_the_criterion_and_its_smoothing_from_the_inlist() {
     ] {
         assert!(!refused.contains(k), "{k}: {refused:?}");
     }
-    // What 16M is refused for: the energy-error stop; its atmosphere,
-    // burning factors, centre and surface cell limits and predictive
-    // mixing set are taken.
-    let want = vec!["max_abs_rel_run_e_err"];
+    // 16M refuses nothing: its atmosphere, energy-error stop, burning
+    // factors, centre and surface cell limits and predictive mixing set
+    // are taken.
+    let want: Vec<&str> = vec![];
     assert_eq!(refused, keys(&want));
     assert_eq!(c.config.predictive.sets.len(), 1);
 }
@@ -542,6 +568,73 @@ fn glitch_removal_and_the_min_d_mix_floor_come_from_the_inlist() {
 }
 
 #[test]
+fn stop_conditions_of_the_table_are_read_and_the_rest_refused() {
+    let s = scratch_case(
+        "stops1",
+        "  xa_central_lower_limit_species(1) = 'he4'\n  \
+         xa_central_lower_limit(1) = 1d-4\n  \
+         xa_central_upper_limit_species(1) = 'c12'\n  \
+         xa_central_upper_limit(1) = 0.05\n  \
+         when_to_stop_rtol = 1d-3\n  when_to_stop_atol = 1d-5\n  \
+         stop_near_zams = .true.\n  Lnuc_div_L_zams_limit = 0.95\n  \
+         log_center_temp_lower_limit = 6d0\n  \
+         power_he_burn_upper_limit = 10\n",
+    );
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    let refused = c.report.refused_keys();
+    // Every control is accepted; the scratch case has no extras file, which
+    // is refused by its own name.
+    assert_eq!(
+        refused.iter().map(String::as_str).collect::<Vec<_>>(),
+        ["run_star_extras"]
+    );
+    let st = &c.config.stops;
+    assert_eq!((st.rtol, st.atol), (1e-3, 1e-5));
+    let mut names: Vec<String> = st
+        .conditions()
+        .iter()
+        .map(|c| format!("{} {}", c.name, c.limit))
+        .collect();
+    // MESA's order: the chain, then the central loops.
+    assert_eq!(
+        names,
+        [
+            "log_center_temp_lower_limit 6",
+            "power_he_burn_upper_limit 10",
+            "stop_near_zams 0.95"
+        ]
+    );
+    names = central(&c.config);
+    assert_eq!(
+        names,
+        [
+            "xa_central_lower_limit(1) he4 0.0001",
+            "xa_central_upper_limit(1) c12 0.05"
+        ]
+    );
+    // A power limit cannot be measured on a try: with finite tolerances
+    // the run refuses it.
+    assert_eq!(st.redo_without_state(), ["power_he_burn_upper_limit"]);
+    // Stops the engine does not apply stay refused, by name.
+    let s = scratch_case(
+        "stops2",
+        "  xa_surface_lower_limit_species(1) = 'h1'\n  \
+         xa_surface_lower_limit(1) = 0.1\n  fe_core_infall_limit = 1d8\n  \
+         gamma_center_limit = 10\n",
+    );
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    let refused = c.report.refused_keys();
+    for k in [
+        "xa_surface_lower_limit",
+        "fe_core_infall_limit",
+        "gamma_center_limit",
+    ] {
+        assert!(refused.contains(k), "{k}: {refused:?}");
+    }
+    assert!(c.config.stops.conditions().is_empty());
+}
+
+#[test]
 fn the_boundary_origin_says_whether_the_case_named_the_rule() {
     use spyres_next_star::recipe::BoundaryOrigin;
     let s = scratch_case("bdy0", "");
@@ -554,8 +647,7 @@ fn the_boundary_origin_says_whether_the_case_named_the_rule() {
 }
 
 #[test]
-fn mlt_option_tdc_opted_in_reads_the_kernel_controls_and_refuses_what_it_lacks()
-{
+fn mlt_option_tdc_by_default_reads_its_controls_and_refuses_what_it_lacks() {
     use spyres_next_star::mlt::MltOption;
     use spyres_next_star::tdc::TdcControls;
     // At MESA's defaults: the kernel's parameters, nothing refused.
@@ -603,10 +695,17 @@ fn mlt_option_tdc_opted_in_reads_the_kernel_controls_and_refuses_what_it_lacks()
     let c = CaseConfig::read_with(&s.path("head"), &inputs(), true).unwrap();
     assert_eq!(c.config.conv.option, MltOption::Henyey);
     assert!(!c.report.refused_keys().contains("tdc_alpha_c"));
-    // Not opted in, MESA's default TDC is refused as before the kernel,
-    // and the TDC controls are left unread.
+    // Left at MESA's default, MLT_option is TDC and its controls are read.
     let s = scratch_case("tdc3", "  TDC_alpha_C = 0.5\n");
     let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    let MltOption::Tdc(k) = c.config.conv.option else {
+        panic!("{:?}", c.config.conv.option)
+    };
+    assert_eq!(k.alpha_c, 0.5);
+    assert!(!c.report.refused_keys().contains("mlt_option"));
+    // Turned off (`STAR_TDC=0`), MESA's default TDC is refused as before
+    // the kernel was the default, and the TDC controls are left unread.
+    let c = CaseConfig::read_with(&s.path("head"), &inputs(), false).unwrap();
     assert_eq!(c.config.conv.option, MltOption::Henyey);
     let refused = c.report.refused_keys();
     assert!(refused.contains("mlt_option"), "{refused:?}");
@@ -678,6 +777,8 @@ fn timing_from_its_inlists_has_the_settings_of_the_hand_set_lab_run() {
     // The limits are read from the inlists either way.
     hand.mesa_controls = case.config.mesa_controls.clone();
     hand.not_reached = case.config.not_reached.clone();
+    // The stop table, h1 0.5, which the hand-set run took as an argument.
+    hand.stops = case.config.stops.clone();
     // MESA's default `log_L_upper_limit = 1d99` where the hand-set run
     // has no limit (infinity): never reached by either.
     hand.log_l_upper_limit = 1e99;
@@ -711,7 +812,7 @@ fn timing_from_its_inlists_has_the_settings_of_the_hand_set_lab_run() {
         .map(|(a, b)| format!("{}: case {} hand {}", a.0, a.1, b.1))
         .collect();
     assert!(differ.is_empty(), "{differ:#?}");
-    assert_eq!(case.stops.xc_h1_stop, Some(0.5));
+    assert_eq!(central(&case.config), ["xa_central_lower_limit(1) h1 0.5"]);
 }
 
 #[test]
@@ -1095,7 +1196,9 @@ fn the_evolve_and_solver_controls_are_classed_by_what_mesa_and_the_engine_do() {
     let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
     let refused = c.report.refused_keys();
     assert!(refused.contains("retry_limit"), "{refused:?}");
-    assert!(refused.contains("max_age_in_days"), "{refused:?}");
+    // The age limit is a stop of the table, with MESA's step clip.
+    assert!(!refused.contains("max_age_in_days"), "{refused:?}");
+    assert_eq!(c.config.stops.conditions().len(), 1);
     assert!(!refused.contains("min_timestep_limit"), "{refused:?}");
     assert_eq!(c.config.min_dt_s.to_bits(), 1e-20_f64.to_bits());
 }
@@ -1535,4 +1638,159 @@ fn a_user_table_set_an_unset_zbase_with_type2_and_initial_zfracs_under_rsp_stay_
             c.report.refused_keys()
         );
     }
+}
+
+#[test]
+fn solver_tuning_and_switched_off_controls_are_classed_and_live_ones_stay_refused(
+) {
+    let read = |star_job: &str, controls: &str| {
+        let s = Scratch::new(
+            "small",
+            &[(
+                "head",
+                &format!("&star_job\n{star_job}/\n&eos\n/\n&kap\n  Zbase = 0.02\n/\n&controls\n{controls}/\n"),
+            )],
+        );
+        CaseConfig::read(&s.path("head"), &inputs()).unwrap()
+    };
+    let starts = |c: &CaseConfig, g: &str, n: &str, p: &str| {
+        let k = class_of(c, g, n);
+        assert!(k.starts_with(p), "{n}: {k}");
+    };
+    let c = read(
+        "  new_Z = 0.03\n  dump_missing_metals_into_heaviest = .false.\n",
+        "  convergence_ignore_equL_residuals = .true.\n  scale_max_correction = 0.1\n  ignore_species_in_max_correction = .true.\n  warning_limit_for_max_residual = 1d99\n  op_split_burn_min_T = 1d9\n  gradT_excess_f2 = 1d-2\n",
+    );
+    starts(&c, "star_job", "new_z", "Inert(");
+    starts(
+        &c,
+        "star_job",
+        "dump_missing_metals_into_heaviest",
+        "Borrowed(",
+    );
+    starts(
+        &c,
+        "controls",
+        "convergence_ignore_equl_residuals",
+        "Shortcut(",
+    );
+    starts(&c, "controls", "scale_max_correction", "Shortcut(");
+    starts(
+        &c,
+        "controls",
+        "ignore_species_in_max_correction",
+        "Shortcut(",
+    );
+    starts(&c, "controls", "warning_limit_for_max_residual", "Inert(");
+    starts(&c, "controls", "op_split_burn_min_t", "Inert(");
+    starts(&c, "controls", "gradt_excess_f2", "Inert(");
+    // With the switches on, the start-state and shortcut classes apply,
+    // and the live gradT excess reduction stays refused.
+    let c = read(
+        "  new_Z = 0.03\n  change_initial_Z = .true.\n",
+        "  op_split_burn = .true.\n  op_split_burn_min_T = 1d9\n  okay_to_reduce_gradT_excess = .true.\n  gradT_excess_f2 = 1d-2\n",
+    );
+    starts(&c, "star_job", "new_z", "Borrowed(");
+    starts(&c, "controls", "op_split_burn_min_t", "Shortcut(");
+    let refused = c.report.refused_keys();
+    assert!(
+        refused.contains("okay_to_reduce_gradt_excess"),
+        "{refused:?}"
+    );
+    assert!(refused.contains("gradt_excess_f2"), "{refused:?}");
+}
+
+#[test]
+fn c13_pocket_s_mesh_functions_of_composition_reach_the_remesher() {
+    use spyres_next_star::remesh::XaFunction;
+    let c = CaseConfig::read(
+        &header("c13_pocket", "inlist_c13_pocket_header"),
+        &inputs(),
+    )
+    .unwrap();
+    for k in [
+        "xa_function_species",
+        "xa_function_weight",
+        "xa_function_param",
+    ] {
+        assert!(!c.report.refused_keys().contains(k), "{k} refused");
+    }
+    // inlist_TP_AGB:4-15 over MESA's defaults (slot 1 he4, 30, 1e-2).
+    let slot = |s: &str, weight: f64, param: f64| XaFunction {
+        species: s.to_owned(),
+        weight,
+        param,
+    };
+    let want = [
+        slot("h1", 5.0, 3e-4),
+        slot("he4", 5.0, 1e-2),
+        slot("c13", 4.0, 1e-3),
+        slot("n14", 3.0, 1e-2),
+    ];
+    assert_eq!(c.config.mesh_xa.len(), 9);
+    assert_eq!(c.config.mesh_xa[..4], want);
+    // Slots 5-9 make no function (MESA's empty name and weight 0).
+    assert!(c.config.mesh_xa[4..]
+        .iter()
+        .all(|f| f.species.is_empty() && f.weight == 0.0 && f.param == 0.0));
+    let line = c
+        .report
+        .lines
+        .iter()
+        .find(|l| l.name == "xa_function_species(3)")
+        .expect("line");
+    assert!(
+        format!("{:?}", line.class).contains("c13 4e0 1e-3"),
+        "{:?}",
+        line.class
+    );
+}
+
+#[test]
+fn a_case_at_mesa_s_mesh_functions_keeps_the_remesher_default() {
+    let c =
+        CaseConfig::read(&header("timing", "inlist_timing_header"), &inputs())
+            .unwrap();
+    // No slot is set, so the intake leaves the remesher's default.
+    assert_eq!(
+        c.config.mesh_xa,
+        spyres_next_star::remesh::MeshControls::default().xa
+    );
+}
+
+#[test]
+fn a_mesh_function_of_an_unknown_nuclide_is_reported_as_mesa_s_warning() {
+    let s = scratch_case(
+        "xa_unknown",
+        "  xa_function_species(2) = 'he5'\n  xa_function_weight(2) = 10\n",
+    );
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    let line = c
+        .report
+        .lines
+        .iter()
+        .find(|l| l.name.starts_with("xa_function_"))
+        .expect("line");
+    let text = format!("{:?}", line.class);
+    assert!(
+        text.contains("'he5' is not a nuclide name")
+            && text.contains("unknown species name for mesh function"),
+        "{text}"
+    );
+    // Slot 2 takes MESA's starting param 0 (ctrls_io.f90:740), not slot 1's.
+    assert_eq!(c.config.mesh_xa[1].param, 0.0);
+}
+
+#[test]
+fn xa_mesh_delta_coeff_away_from_its_default_is_refused() {
+    let s = scratch_case("xa_coeff", "  xa_mesh_delta_coeff(1) = 0.5\n");
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    assert!(
+        c.report
+            .refused_keys()
+            .iter()
+            .any(|k| k.starts_with("xa_mesh_delta_coeff")),
+        "{:?}",
+        c.report.refused_keys()
+    );
 }

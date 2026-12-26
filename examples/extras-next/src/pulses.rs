@@ -70,6 +70,7 @@ const C13_POCKET: Declaration = Declaration {
             reads: "src/run_star_extras.f90:551",
         },
     ],
+    redo_or_retry: &[],
     not_written: &[
         "part 4's end-of-run values max_c13, mass_max_c13, pocket_mass_c13 \
          and delta_surface_c12, and their check against x_ctrl(1:4) \

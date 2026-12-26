@@ -17,8 +17,6 @@ use spyres_next_star::recipe::StarConfig;
 pub struct CaseStops {
     /// `max_model_number` (`None`: no limit).
     pub max_model_number: Option<u64>,
-    /// `xa_central_lower_limit(1)` for `h1` (`None`: off).
-    pub xc_h1_stop: Option<f64>,
 }
 
 /// Effective values of the case, by group and name, defaults included.
@@ -64,6 +62,64 @@ fn refused(key: &str, why: &str) -> Class {
         key: key.to_owned(),
         why: why.to_owned(),
     }
+}
+
+/// `new_Z`: MESA reads it only to change or relax Z when the run starts
+/// (`run_star_support.f90:2290-2298, 2386-2398`), before the capture the
+/// engine starts from.
+fn new_z(v: &dyn Values) -> Class {
+    let on = |n: &str| flag(v.get("star_job", n, 1)) == Some(true);
+    if ["change_z", "change_initial_z", "relax_z", "relax_initial_z"]
+        .iter()
+        .any(|n| on(n))
+    {
+        Class::Borrowed(
+            "start state: the frozen engine's capture of this case, taken after Z was changed or relaxed"
+                .to_owned(),
+        )
+    } else {
+        Class::Inert(
+            "read only with change_Z, change_initial_Z, relax_Z or relax_initial_Z (run_star_support.f90:2290-2298, 2386-2398), all off",
+        )
+    }
+}
+
+/// Controls set away from MESA's default that act only inside MESA's own
+/// Newton iteration or behind a switch that is off (`#2225`); `None` for
+/// the others.
+fn solver_and_switch_controls(name: &str, v: &dyn Values) -> Option<Class> {
+    let get = |n: &str| v.get("controls", n, 1);
+    Some(match name {
+        "convergence_ignore_equl_residuals" => Class::Shortcut(format!(
+            "{NEWTON_STOP_TEXT}; MESA here leaves the temperature-gradient equation out of its residual norms (solver_support.f90:217)"
+        )),
+        "scale_max_correction" | "ignore_species_in_max_correction" => {
+            Class::Shortcut(format!(
+                "{NEWTON_ITERATION_TEXT}; MESA here caps or measures its largest correction (star_solver.f90:398-411, solver_support.f90:443-488)"
+            ))
+        }
+        "warning_limit_for_max_residual" => {
+            Class::Inert("prints a warning only (star_solver.f90:615-617)")
+        }
+        "op_split_burn_min_t" => {
+            if flag(get("op_split_burn")) == Some(true) {
+                Class::Shortcut(
+                    "the engine splits burning from the structure solve at every T; MESA splits it only in cells above op_split_burn_min_T and couples it below (hydro_chem_eqns.f90:113, net.f90:162)"
+                        .to_owned(),
+                )
+            } else {
+                Class::Inert("acts only with op_split_burn (evolve.f90:1221-1225)")
+            }
+        }
+        n if n.starts_with("gradt_excess_")
+            && flag(get("okay_to_reduce_gradt_excess")) != Some(true) =>
+        {
+            Class::Inert(
+                "acts only with okay_to_reduce_gradT_excess, off: gradT_excess_alpha is then 0 and no cell is boosted (turb_info.f90:369, 422-425)",
+            )
+        }
+        _ => return None,
+    })
 }
 
 /// What the opacity's fast route serves, for the run record (`#2225`).
@@ -220,6 +276,10 @@ pub(crate) const START_ONLY: &[&str] = &[
     "set_initial_dt",
     "years_for_initial_dt",
     "seconds_for_initial_dt",
+    // Read only when a start model's composition is built: the pre-main-
+    // sequence and initial models and set_uniform_initial_composition
+    // (run_star_support.f90:1665, 1694, 2232).
+    "dump_missing_metals_into_heaviest",
 ];
 
 /// MESA's mass-fraction limits (`xa_limits.rs`), applied at their defaults.
@@ -238,47 +298,99 @@ const XA_LIMITS: &[&str] = &[
 
 /// Stop conditions MESA checks that the run does not (`#2225`, P11), and
 /// that the history row cannot test: refused when set.
-pub(crate) const STOPS_NOT_IMPLEMENTED: &[&str] = &[
-    "lnuc_div_l_zams_limit",
-    "stop_near_zams",
-    "max_abs_rel_run_e_err",
+const STOPS_NOT_IMPLEMENTED: &[&str] = &[
     "center_degeneracy_limit",
     "gamma_center_limit",
-    "xa_central_upper_limit",
     "xa_surface_lower_limit",
     "xa_surface_upper_limit",
     "xa_average_lower_limit",
     "xa_average_upper_limit",
-    "he_core_mass_limit",
-    "co_core_mass_limit",
     "fe_core_mass_limit",
-    "power_he_burn_upper_limit",
-    "power_nuc_burn_upper_limit",
 ];
 
-/// MESA's test of a stop control's value (`None`: off at this value).
-type StopTest = fn(f64) -> Option<Reach>;
-
-/// Stop conditions the run does not apply but the history row can test
-/// (`do_one_utils.f90`): *not reached* while the condition does not hold,
-/// with MESA's test of the value (`None`: the value switches it off).
-const STOPS_NOT_REACHED: &[(&str, StopTest)] = &[
-    ("teff_lower_limit", |v| Some(Reach::TeffAtMost(v))),
-    ("teff_upper_limit", |v| Some(Reach::TeffAtLeast(v))),
-    ("log_teff_lower_limit", |v| Some(Reach::LogTeffAtMost(v))),
-    ("log_teff_upper_limit", |v| Some(Reach::LogTeffAtLeast(v))),
-    ("log_l_lower_limit", |v| Some(Reach::LogLAtMost(v))),
-    ("max_age", |v| (v > 0.0).then_some(Reach::AgeAtLeast(v))),
-    ("star_mass_min_limit", |v| {
-        (v > 0.0).then_some(Reach::MassAtMost(v))
-    }),
-    ("star_mass_max_limit", |v| {
-        (v > 0.0).then_some(Reach::MassAtLeast(v))
-    }),
+/// Stops of the engine's table (`spyres_next_star::stops::KINDS`) read
+/// by the rules below rather than as a plain limit.
+const STOPS_OWN_RULE: &[&str] = &[
+    "max_abs_rel_run_e_err",
+    "max_model_number",
+    "log_l_upper_limit",
+    "stop_near_zams",
+    "xa_central_lower_limit",
+    "xa_central_upper_limit",
 ];
 
-pub(crate) fn is_stop_not_reached(name: &str) -> bool {
-    STOPS_NOT_REACHED.iter().any(|(m, _)| *m == name)
+/// Whether `name` is one of MESA's stop conditions, run by the engine or
+/// refused by name (the scoreboard's grouping).
+pub(crate) fn is_stop_control(name: &str) -> bool {
+    STOPS_NOT_IMPLEMENTED.contains(&name)
+        || STOPS_OWN_RULE.contains(&name)
+        || table_stop(name)
+}
+
+/// A stop of the engine's table with a plain limit.
+fn table_stop(name: &str) -> bool {
+    !STOPS_OWN_RULE.contains(&name)
+        && spyres_next_star::stops::KINDS
+            .iter()
+            .any(|k| k.control == name)
+}
+
+/// The line of a stop's test in MESA's `do_check_limits`.
+fn stop_line(name: &str) -> u32 {
+    spyres_next_star::stops::KINDS
+        .iter()
+        .find(|k| k.control == name)
+        .map_or(0, |k| k.line)
+}
+
+/// Adds the stop `name` at `limit` to the run's table.
+fn table_push(cfg: &mut StarConfig, name: &str, limit: f64) -> Class {
+    match cfg.stops.push(name, limit) {
+        Ok(true) => Class::Honoured(format!(
+            "stop condition (do_one_utils.f90:{})",
+            stop_line(name)
+        )),
+        Ok(false) => Class::Honoured("off at this value".to_owned()),
+        Err(e) => refused(name, &e.0),
+    }
+}
+
+/// The central mass-fraction limits `xa_central_<lower|upper>_limit` with
+/// their species: each element the case names is added to the run's
+/// table, placed by the network at the run's start.
+fn central_limits(v: &dyn Values, cfg: &mut StarConfig, lower: bool) -> Class {
+    let (sp, lim) = if lower {
+        ("xa_central_lower_limit_species", "xa_central_lower_limit")
+    } else {
+        ("xa_central_upper_limit_species", "xa_central_upper_limit")
+    };
+    let group = "controls";
+    let mut elems = v.set_elements(group, sp);
+    elems.extend(v.set_elements(group, lim));
+    elems.sort_unstable();
+    elems.dedup();
+    let mut named = Vec::new();
+    for j in elems {
+        let species = text(v.get(group, sp, j));
+        let Some(limit) = real(v.get(group, lim, j)) else {
+            continue;
+        };
+        if species.is_empty() {
+            continue;
+        }
+        cfg.stops.push_central_named(lower, j, &species, limit);
+        named.push(format!("{species} {limit:e}"));
+    }
+    if named.is_empty() {
+        Class::Honoured("off".to_owned())
+    } else {
+        Class::Honoured(format!(
+            "stop on center_avg_x of {} (do_one_utils.f90:{}); a species \
+             outside the network is skipped, as MESA skips it",
+            named.join(", "),
+            stop_line(lim)
+        ))
+    }
 }
 
 /// MESA's burning-gradient factors of the mesh (`mesh_dlog_<cat>_dlogP_extra`,
@@ -906,10 +1018,10 @@ fn t_tau_opacity(v: &dyn Values, name: &str) -> Option<OpacityChoice> {
     })
 }
 
-/// `MLT_option`: `'Henyey'`, `'Cox'`, or, opted in with `tdc`, `'TDC'`
-/// with the parameters of its kernel read at once
-/// (`spyres_next_star::tdc::TdcControls`); without `tdc`, `'TDC'` (MESA's
-/// default) is refused.
+/// `MLT_option`: `'Henyey'`, `'Cox'`, or `'TDC'` (MESA's default) with the
+/// parameters of its kernel read at once
+/// (`spyres_next_star::tdc::TdcControls`); with `tdc` off (`STAR_TDC=0`),
+/// `'TDC'` is refused.
 fn mlt_option(
     v: &dyn Values,
     cfg: &mut StarConfig,
@@ -928,7 +1040,7 @@ fn mlt_option(
         }
         "TDC" if !tdc => refused(
             "mlt_option",
-            "time-dependent convection is opt-in in the lab (STAR_TDC=1)",
+            "time-dependent convection is turned off (STAR_TDC=0)",
         ),
         "TDC" => {
             let r = |n: &str| real(v.get(g, n, 1));
@@ -1138,6 +1250,13 @@ pub const NAMED: &[(&str, &str)] = &[
     ("controls", "min_timestep_limit"),
     ("controls", "xa_central_lower_limit_species"),
     ("controls", "xa_central_lower_limit"),
+    ("controls", "xa_central_upper_limit_species"),
+    ("controls", "xa_central_upper_limit"),
+    ("controls", "when_to_stop_rtol"),
+    ("controls", "when_to_stop_atol"),
+    ("controls", "stop_near_zams"),
+    ("controls", "lnuc_div_l_zams_limit"),
+    ("controls", "max_abs_rel_run_e_err"),
     ("controls", "cool_wind_rgb_scheme"),
     ("controls", "cool_wind_agb_scheme"),
     ("controls", "rgb_to_agb_wind_switch"),
@@ -1666,6 +1785,79 @@ fn read_overshoot(
     Ok(settings)
 }
 
+/// MESA's mesh functions of composition from all nine slots of
+/// `xa_function_species`, `xa_function_weight` and `xa_function_param`
+/// (defaults included: slot 1 is `he4`, 30, `1e-2`), for the remesher
+/// ([`spyres_next_star::remesh::xa_functions`] says which slots make a
+/// function). A slot whose species is not in the case's network makes no
+/// function, as in MESA (`star/private/mesh_functions.f90:37-62`).
+fn xa_functions(
+    values: &dyn Values,
+    remesh: bool,
+    cfg: &mut StarConfig,
+) -> Class {
+    use spyres_next_star::remesh::{XaFunction, NUM_XA_FUNCTION};
+    let get = |n: &str, j: usize| values.get("controls", n, j);
+    let mut xa = Vec::with_capacity(NUM_XA_FUNCTION);
+    for j in 1..=NUM_XA_FUNCTION {
+        let (Some(weight), Some(param)) = (
+            real(get("xa_function_weight", j)),
+            real(get("xa_function_param", j)),
+        ) else {
+            return refused(
+                "xa_function_weight",
+                &format!("xa_function_weight({j}) or xa_function_param({j}) has no real value"),
+            );
+        };
+        xa.push(XaFunction {
+            species: text(get("xa_function_species", j)),
+            weight,
+            param,
+        });
+    }
+    if !remesh {
+        return Class::Inert("okay_to_remesh = .false.: no remeshing reads it");
+    }
+    let names = [
+        "xa_function_species",
+        "xa_function_weight",
+        "xa_function_param",
+    ];
+    if names
+        .iter()
+        .all(|n| values.set_elements("controls", n).is_empty())
+    {
+        // MESA's default slots: the remesher's default, so that the run
+        // record of such a run does not change.
+        return Class::Honoured(
+            "MESA's default mesh function of composition, 30*log10(X(he4) + 1e-2)".to_owned(),
+        );
+    }
+    let catalog = spyres_chem::NuclideCatalog::builtin_ref();
+    let made: Vec<String> = xa
+        .iter()
+        .filter(|f| f.weight > 0.0 && !f.species.is_empty())
+        .map(|f| {
+            if catalog.get_nuclide_index(&f.species).is_some() {
+                format!("{} {:e} {:e}", f.species, f.weight, f.param)
+            } else {
+                // MESA warns and makes no function (mesh_functions.f90:44-49).
+                format!(
+                    "'{}' is not a nuclide name: MESA prints 'unknown species name for \
+                     mesh function' and makes no function",
+                    f.species
+                )
+            }
+        })
+        .collect();
+    cfg.mesh_xa = xa;
+    Class::Honoured(format!(
+        "MESA's mesh functions of composition weight*log10(X + param): {}; a species \
+         outside the network makes none (mesh_functions.f90:37-62)",
+        if made.is_empty() { "none".to_owned() } else { made.join(", ") }
+    ))
+}
+
 /// MESA's `NUM_PREDICTIVE_PARAM_SETS` (`star_data/public/
 /// star_data_def.inc:379`).
 const NUM_PREDICTIVE_SETS: usize = spyres_next_star::predictive::MAX_SETS;
@@ -1852,6 +2044,7 @@ pub fn classify(
                     ))
                 })
             }
+            "new_z" if !at_default(name) => Some(new_z(v)),
             n if START_ONLY.contains(&n) || n.starts_with("pre_ms_") => {
                 Some(Class::Borrowed(
                     "start state: the frozen engine's capture of this case"
@@ -1867,6 +2060,11 @@ pub fn classify(
         };
     }
     // &controls.
+    if !at_default(name) {
+        if let Some(c) = solver_and_switch_controls(name, v) {
+            return Some(c);
+        }
+    }
     let winds = !text(v.get(group, "cool_wind_rgb_scheme", 1)).is_empty()
         || !text(v.get(group, "cool_wind_agb_scheme", 1)).is_empty()
         || !text(v.get(group, "hot_wind_scheme", 1)).is_empty();
@@ -2015,7 +2213,7 @@ pub fn classify(
             Class::Honoured(format!("alpha {a}"))
         }
         "mlt_option" => mlt_option(v, cfg, tdc)?,
-        // Without the opt-in they are classed as before it (unread).
+        // With TDC turned off they are classed as before it (unread).
         n if tdc && TDC.contains(&n) => tdc_control(n, v)?,
         "henyey_mlt_nu_param" => {
             let nu = real(get(name))?;
@@ -2104,8 +2302,10 @@ pub fn classify(
             cfg.mesh_ops.1 = flag(get(name)) != Some(false);
             Class::Honoured("merges as set".to_owned())
         }
-        "max_dq" | "mesh_max_allowed_ratio" | "p_function_weight" | "t_function1_weight"
-        | "xa_function_species" | "xa_function_weight" | "xa_function_param" => {
+        "xa_function_species" | "xa_function_weight" | "xa_function_param" => {
+            xa_functions(v, remesh, cfg)
+        }
+        "max_dq" | "mesh_max_allowed_ratio" | "p_function_weight" | "t_function1_weight" => {
             if v.set_elements(group, name).iter().all(|k| v.at_default(group, name, *k))
                 && at_default(name)
             {
@@ -2174,24 +2374,49 @@ pub fn classify(
             cfg.log_l_upper_limit = l;
             Class::Honoured("stop above this log L".to_owned())
         }
-        "xa_central_lower_limit_species" | "xa_central_lower_limit" => {
-            let sp = "xa_central_lower_limit_species";
-            let mut elems = v.set_elements(group, sp);
-            elems.extend(v.set_elements(group, "xa_central_lower_limit"));
-            elems.sort_unstable();
-            elems.dedup();
-            let used: Vec<usize> = elems
-                .into_iter()
-                .filter(|k| !text(v.get(group, sp, *k)).is_empty())
-                .collect();
-            match used.as_slice() {
-                [] => Class::Honoured("off".to_owned()),
-                [1] if text(v.get(group, sp, 1)) == "h1" => {
-                    stops.xc_h1_stop = real(v.get(group, "xa_central_lower_limit", 1));
-                    Class::Honoured("stop at central h1".to_owned())
-                }
-                _ => refused(sp, "only xa_central_lower_limit(1) for h1"),
+        // Classed once per pair, on the limit; the species is read with
+        // it.
+        "xa_central_lower_limit" => central_limits(v, cfg, true),
+        "xa_central_upper_limit" => central_limits(v, cfg, false),
+        "xa_central_lower_limit_species" | "xa_central_upper_limit_species" => {
+            Class::Honoured("read with its limit".to_owned())
+        }
+        "when_to_stop_rtol" | "when_to_stop_atol" => {
+            let x = real(get(name))?;
+            if name == "when_to_stop_rtol" {
+                cfg.stops.rtol = x;
+            } else {
+                cfg.stops.atol = x;
             }
+            Class::Honoured("compare_to_target: a stop farther from its limit than the tolerances redoes the try with half the step (do_one_utils.f90:1427-1446)".to_owned())
+        }
+        "stop_near_zams" => {
+            if flag(get(name))? {
+                let l = real(get("lnuc_div_l_zams_limit"))?;
+                table_push(cfg, name, l)
+            } else {
+                Class::Honoured("off".to_owned())
+            }
+        }
+        "lnuc_div_l_zams_limit" => Class::Honoured("read with stop_near_zams".to_owned()),
+        "max_abs_rel_run_e_err" => {
+            let l = real(get(name))?;
+            if l > 0.0 {
+                cfg.energy_check = true;
+            }
+            match table_push(cfg, name, l) {
+                Class::Honoured(_) if l > 0.0 => Class::Honoured(format!(
+                    "stop when |sum over steps of |E_end - E_start - dt (L_nuc - L_nu - L_surf)|| / E_total exceeds it (do_one_utils.f90:713, evolve.f90:1356-1361); the error is the energy check's total-energy balance, which turns the check on (do_one_utils.f90:{})",
+                    stop_line(name)
+                )),
+                c => c,
+            }
+        }
+        n if table_stop(n) => {
+            if at_default(n) {
+                return Some(Class::AtDefault("a stop condition, off at its default"));
+            }
+            table_push(cfg, n, real(get(n))?)
         }
         "cool_wind_rgb_scheme" | "reimers_scaling_factor" => {
             use spyres_next_star::winds::WindScheme;
@@ -2385,20 +2610,6 @@ pub fn classify(
                 Class::Honoured("MESA's mass-fraction limits (xa_limits)".to_owned())
             } else {
                 refused(n, "the composition solve holds MESA's default")
-            }
-        }
-        n if STOPS_NOT_REACHED.iter().any(|(m, _)| *m == n) => {
-            if at_default(n) {
-                return Some(Class::AtDefault("a stop condition, off at its default"));
-            }
-            let test = STOPS_NOT_REACHED.iter().find(|(m, _)| *m == n)?.1;
-            match test(real(get(n))?) {
-                Some(reach) => Class::NotReached {
-                    key: n.to_owned(),
-                    why: "stop condition not implemented (P11)".to_owned(),
-                    reach,
-                },
-                None => Class::Honoured("off at this value".to_owned()),
             }
         }
         n if STOPS_NOT_IMPLEMENTED.contains(&n) => {

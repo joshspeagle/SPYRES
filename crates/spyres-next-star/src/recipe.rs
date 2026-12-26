@@ -202,6 +202,10 @@ pub struct StarConfig {
     /// remesher ([`crate::remesh::MeshControls::max_surface_cell_dq`];
     /// `None`, the default: no limit) (`#2225`).
     pub mesh_cell_limits: (Option<f64>, Option<f64>),
+    /// MESA's mesh functions of composition in the remesher
+    /// ([`crate::remesh::MeshControls::xa`]; default MESA's, `he4` with
+    /// weight 30 and parameter `1e-2`) (`#2225`).
+    pub mesh_xa: Vec<crate::remesh::XaFunction>,
     /// Lab probe (`#2222`): remove mixing singletons as MESA does
     /// ([`crate::mixing::ConvectiveMixing::remove_singletons`]).
     pub remove_singletons: bool,
@@ -333,6 +337,12 @@ pub struct StarConfig {
     /// on the history row; the run stops with an error when one is met
     /// (`#2225`; empty: none).
     pub not_reached: Vec<crate::not_reached::NotReached>,
+    /// The case's stop conditions, in MESA's order, beyond
+    /// `log_l_upper_limit` and the run's central h1 stop (`#2225`;
+    /// default: none).
+    pub stops: crate::stops::Stops,
+    /// The controls of the report quantities the stops read.
+    pub report: crate::report::ReportControls,
     /// Steps to take from a schedule first (s), e.g. the frozen run's.
     pub schedule: Vec<f64>,
     /// Starting guess of the structure solve (`#2225`).
@@ -561,6 +571,7 @@ impl StarConfig {
     /// Settings for a network, `Zbase` and mixing-length `alpha`, with
     /// MESA-like targets (`varcontrol_target = 1e-3`, the MESA default).
     #[must_use]
+    #[allow(clippy::too_many_lines)] // one line per field, by design
     pub fn new(net_name: &str, zbase: f64, alpha: f64) -> Self {
         Self {
             net_name: net_name.to_owned(),
@@ -598,6 +609,7 @@ impl StarConfig {
                 .protect_outer,
             mesh_burn: None,
             mesh_cell_limits: (None, None),
+            mesh_xa: crate::remesh::MeshControls::default().xa,
             remove_singletons: false,
             overshoot: crate::overshoot::Overshoot::default(),
             glitches: None,
@@ -639,6 +651,8 @@ impl StarConfig {
             max_newton_iterations: 25,
             log_l_upper_limit: f64::INFINITY,
             not_reached: Vec::new(),
+            stops: crate::stops::Stops::default(),
+            report: crate::report::ReportControls::default(),
             schedule: Vec::new(),
             guess: Guess::PredictOneIteration,
             cache_target: 1e-4,
@@ -965,6 +979,7 @@ impl StarConfig {
             mesh.controls.max_surface_cell_dq,
             mesh.controls.max_center_cell_dq,
         ) = self.mesh_cell_limits;
+        mesh.controls.xa.clone_from(&self.mesh_xa);
         // The mixed faces feed MESA's merge rules and the boundary cap in
         // the remesher, and `check_dX` in the MESA limits.
         let faces = ((self.remesh
@@ -1215,6 +1230,7 @@ impl StarConfig {
             mesh_protect_outer,
             mesh_burn,
             mesh_cell_limits,
+            mesh_xa,
             remove_singletons,
             overshoot,
             glitches,
@@ -1254,6 +1270,8 @@ impl StarConfig {
             max_newton_iterations,
             log_l_upper_limit,
             not_reached,
+            stops,
+            report,
             schedule,
             guess,
             cache_target,
@@ -1288,7 +1306,7 @@ impl StarConfig {
                 schedule[schedule.len() - 1]
             )
         };
-        vec![
+        let mut v = vec![
             ("net_name", net_name.clone()),
             ("zbase", d(zbase)),
             ("net_log_tcut", d(net_log_tcut)),
@@ -1365,6 +1383,8 @@ impl StarConfig {
             ("max_newton_iterations", d(max_newton_iterations)),
             ("log_l_upper_limit", d(log_l_upper_limit)),
             ("not_reached", d(not_reached)),
+            ("stops", d(stops)),
+            ("report", d(report)),
             ("schedule", sched),
             ("guess", d(guess)),
             ("cache_target", d(cache_target)),
@@ -1388,7 +1408,22 @@ impl StarConfig {
             ("mesa_limits", d(mesa_limits)),
             ("mesa_controls", d(mesa_controls)),
             ("veto", d(veto)),
-        ]
+        ];
+        // Recorded only when a case sets its own, so that the records of
+        // runs at MESA's default do not change.
+        if *mesh_xa != crate::remesh::MeshControls::default().xa {
+            v.push((
+                "mesh_xa_functions",
+                mesh_xa
+                    .iter()
+                    .map(|f| {
+                        format!("{} {:e} {:e}", f.species, f.weight, f.param)
+                    })
+                    .collect::<Vec<_>>()
+                    .join("; "),
+            ));
+        }
+        v
     }
 }
 

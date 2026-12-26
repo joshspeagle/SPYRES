@@ -678,11 +678,14 @@ fn t_tau_rows<R: Real>(
         r,
         lum: own.lum,
     };
+    // MESA's `k = 1` takes TDC unless `mlt_make_surface_no_mixing` makes
+    // it radiative before the convection is called (`turb_info.f90:137-140`).
+    let tdc = z.tdc.as_ref().filter(|_| !s.surface_no_mixing);
     let (fc, _) = mlt_criterion_with(
         &face,
         &z.conv,
         z.glc,
-        z.tdc.as_ref().map(|t| (t, kernel::<R>())),
+        tdc.map(|t| (t, kernel::<R>())),
     )?;
     let grad_t = if s.surface_no_mixing {
         fc.grad_rad
@@ -2008,11 +2011,12 @@ impl StarStructure {
     /// Under [`MltOption::Tdc`], the convective speed (cm s^-1) at every
     /// face of the solved `trial` ([`Self::row_faces`]): MESA's `mlt_vc`
     /// at the end of the step (`star/private/turb_support.f90:312-445`).
-    /// Face 0, where the rows take the surface boundary instead, takes
-    /// face 1's value: a placeholder, not MESA's surface speed. The next
-    /// step's kernel never reads it at face 0, which falls back to `'Cox'`
-    /// (`conv_speed`'s fallback rule); a remesh can carry it into a new
-    /// face between old faces 0 and 1. `None` under another option.
+    /// Face 0 under the `T_tau` boundary takes the speed of the surface
+    /// face as its rows evaluate it (the outer cell's values, MESA's
+    /// `k = 1`), 0 under `mlt_make_surface_no_mixing`
+    /// (`turb_info.f90:137-140`); under the grey boundary, which has no
+    /// surface face, face 1's value as a placeholder. `None` under another
+    /// option.
     ///
     /// # Errors
     /// As [`Self::row_faces`].
@@ -2028,10 +2032,51 @@ impl StarStructure {
         let mut v: Vec<f64> = std::iter::once(0.0)
             .chain(faces.iter().map(|f| f.1.v_c.val()))
             .collect();
-        if v.len() > 1 {
-            v[0] = v[1];
+        match &self.surface {
+            Surface::TTau(s) if s.surface_no_mixing => v[0] = 0.0,
+            Surface::TTau(_) => {
+                v[0] = self.surface_face_speed::<P>(trial, derived)?;
+            }
+            Surface::Grey if v.len() > 1 => v[0] = v[1],
+            Surface::Grey => {}
         }
         Ok(Some(v))
+    }
+
+    /// The convective speed (cm s^-1) of the surface face of `trial` as the
+    /// outer cell's `T_tau` rows evaluate it ([`t_tau_rows`]).
+    fn surface_face_speed<P: MathPolicy>(
+        &self,
+        trial: &State,
+        derived: &Derived,
+    ) -> Result<f64, SolveError> {
+        let cells = CellData {
+            trial,
+            derived,
+            net: None,
+        };
+        let own = cells.plain::<P>(0);
+        let z = self.zone_const(self.dt_try, trial, 0);
+        let face = FaceIn {
+            t: own.ln_t.exp(),
+            rho: own.ln_rho.exp(),
+            p: own.ln_p.exp(),
+            kap: own.kap,
+            cp: own.cp,
+            grad_ad: own.grad_ad,
+            delta: own.delta,
+            m: z.m_face,
+            r: own.ln_r.exp(),
+            lum: own.lum,
+        };
+        mlt_criterion_with(
+            &face,
+            &z.conv,
+            z.glc,
+            z.tdc.as_ref().map(|t| (t, kernel::<Plain<P>>())),
+        )
+        .map(|(fc, _)| fc.v_c.val())
+        .map_err(|e| failure(e, 0))
     }
 }
 

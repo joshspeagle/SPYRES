@@ -69,6 +69,13 @@ pub struct Declaration {
     /// Outputs MESA writes for this case that the run does not, each with
     /// its upstream `file:line`.
     pub not_written: &'static [&'static str],
+    /// Every upstream `file:line` where the extras ask MESA to redo or
+    /// retry a step (`extras_check_model = redo` or `retry`). The hooks
+    /// run once per accepted step and can only carry on or stop
+    /// ([`StepAction`]); a redo or retry needs a call on each try, before
+    /// the step is accepted, which the engine does not make yet, so the
+    /// intake refuses a declaration that lists any.
+    pub redo_or_retry: &'static [&'static str],
 }
 
 impl Declaration {
@@ -79,7 +86,8 @@ impl Declaration {
     }
 }
 
-/// What a step hook asks for.
+/// What a step hook asks for. There is no redo or retry: the hooks see
+/// accepted steps only (see [`Declaration::redo_or_retry`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StepAction {
     /// Carry on.
@@ -116,7 +124,10 @@ pub trait StarHooks {
     /// stop condition has ended the run (`run_star_support.f90:211-212`).
     /// Upstream calls it on every converged try, before the timestep
     /// limits judge the try; here it sees only accepted steps, since the
-    /// engine's tries are not MESA's.
+    /// engine's tries are not MESA's. That is enough for a hook that only
+    /// stops the run; one that asks for a redo or retry needs the per-try
+    /// call, and its declaration is refused until that exists
+    /// ([`Declaration::redo_or_retry`]).
     ///
     /// # Errors
     /// As [`Self::finish_step`].

@@ -7,8 +7,10 @@
 //! (`star/private/mesh_functions.f90:94`, `adjust_mesh.f90`,
 //! `mesh_plan.f90`), the mesh function of a cell is
 //! `g = 40 log10 P + 110 log10 T + 30 log10(X(he4) + 0.01)` (the default
-//! `P_function_weight`, `T_function1_weight` and `xa_function` controls),
-//! and a cell may change `g` by at most `delta = mesh_delta_coeff`. The
+//! `P_function_weight`, `T_function1_weight` and `xa_function` controls;
+//! a case's own `xa_function` entries replace the last term, one term per
+//! entry, [`XaFunction`]), and a cell may change `g` by at most
+//! `delta = mesh_delta_coeff`. The
 //! target cell mass is `delta / |dg/dm|`, with `|dg/dm|` the centred
 //! difference between the neighbouring cell centres, capped at
 //! `max_dq` of the star and limited so that neighbouring targets differ
@@ -66,7 +68,7 @@ use crate::consts::G;
 use crate::physics::{
     abar_zbar, cell_specific_pe, face_masses, fill_thermo_batch,
 };
-use crate::species::StarNetwork;
+use crate::species::{Species, StarNetwork};
 use crate::wind_mesh::WindMesh;
 
 const NAME: &str = "star-remesh";
@@ -205,10 +207,13 @@ pub struct MeshControls {
     pub p_weight: f64,
     /// Weight of `log10 T` (`T_function1_weight`).
     pub t_weight: f64,
-    /// Weight of `log10(X(he4) + he4_param)` (`xa_function_weight(1)`).
-    pub he4_weight: f64,
-    /// `xa_function_param(1)`.
-    pub he4_param: f64,
+    /// MESA's mesh functions of composition, in slot order
+    /// (`xa_function_species`, `xa_function_weight` and
+    /// `xa_function_param`, at most [`NUM_XA_FUNCTION`]; MESA's default is
+    /// one, `he4` with weight 30 and parameter `1e-2`,
+    /// `controls.defaults:6270-6277`). See [`xa_functions`] for which
+    /// entries make a function and with what weight.
+    pub xa: Vec<XaFunction>,
     /// Smallest target from the composition function, as a fraction of
     /// the star. **Lab choice, not MESA's**: MESA floors it at
     /// `min_dq_for_xa_convective = 1e-6` in convective cells and
@@ -243,6 +248,73 @@ pub struct MeshControls {
     /// `max(1e-20, this, 0.75 dq_old(nz))` (`max_dq_cntr`,
     /// `mesh_plan.f90:151`). `None` (default): no limit.
     pub max_center_cell_dq: Option<f64>,
+}
+
+/// MESA's `num_xa_function` (`star_data/public/star_data_def.inc:371`).
+pub const NUM_XA_FUNCTION: usize = 9;
+
+/// One slot of MESA's mesh functions of composition: the function
+/// `weight * log10(X(species) + param)` of each cell
+/// (`star/private/mesh_functions.f90:307-323`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct XaFunction {
+    /// `xa_function_species(j)`, the nuclide name (empty: no function).
+    pub species: String,
+    /// `xa_function_weight(j)` (no function when `<= 0`).
+    pub weight: f64,
+    /// `xa_function_param(j)`.
+    pub param: f64,
+}
+
+/// The mesh functions of composition that MESA forms from the slots
+/// `xa`, as `(species index, weight, param)` in its order, with `index`
+/// giving a name's position in the network.
+///
+/// As `mesh_functions.f90` does: a slot makes a function when its weight
+/// is positive and its species is in the network (`do_mass_function`,
+/// `:54-62`; `get_net_iso`, `:37-51`, skips an empty name, an unknown
+/// one and one outside the net); the function is named by its species,
+/// and every slot of that name, whatever its weight, then writes it in
+/// slot order (`do1_xa_function`, `:307-323`, called for each slot at
+/// `:266-268`), so the last slot of a name sets the weight and parameter
+/// of every function of that name.
+#[must_use]
+pub fn xa_functions(
+    xa: &[XaFunction],
+    index: impl Fn(&str) -> Option<usize>,
+) -> Vec<(usize, f64, f64)> {
+    let name = |f: &XaFunction| f.species.trim().to_owned();
+    xa.iter()
+        .filter(|f| f.weight > 0.0 && !name(f).is_empty())
+        .filter_map(|f| {
+            let n = name(f);
+            let j = index(&n)?;
+            let last = xa.iter().rev().find(|g| name(g) == n)?;
+            Some((j, last.weight, last.param))
+        })
+        .collect()
+}
+
+/// The values of each mesh function of composition of `state` (per
+/// cell, surface first), in MESA's order ([`xa_functions`] over the
+/// network `species`), as `set_mesh_function_data` forms them
+/// (`mesh_functions.f90:318-320`), with the logarithm of `P` (the
+/// remesher uses [`Exact`], correctly rounded to nearest; MESA's
+/// `log10` rounds toward zero, `crmath`).
+#[must_use]
+pub fn xa_function_values<P: MathPolicy>(
+    xa: &[XaFunction],
+    species: &Species,
+    state: &State,
+) -> Vec<Vec<f64>> {
+    xa_functions(xa, |n| species.index(n))
+        .into_iter()
+        .map(|(j, w, p)| {
+            (0..state.n_zones())
+                .map(|k| w * P::log10(state.x.get(j, k) + p))
+                .collect()
+        })
+        .collect()
 }
 
 /// MESA's reductions of the mesh's `delta` where one reaction category's
@@ -395,8 +467,11 @@ impl Default for MeshControls {
             max_rel_delta_ie: 0.0,
             p_weight: 40.0,
             t_weight: 110.0,
-            he4_weight: 30.0,
-            he4_param: 1e-2,
+            xa: vec![XaFunction {
+                species: "he4".to_owned(),
+                weight: 30.0,
+                param: 1e-2,
+            }],
             min_dq_for_xa: 1e-6,
             energy_tol: 1e-13,
             eps_min_log10: -2.0,
@@ -796,17 +871,18 @@ impl StarMesh {
         let c = &self.controls;
         let nz = state.n_zones();
         let ln10 = crate::consts::LN10;
-        let he4 = self.net.species.he4;
-        let funcs: [Vec<f64>; 3] = [
+        let mut funcs: Vec<Vec<f64>> = vec![
             (0..nz).map(|k| c.p_weight * ln_p[k] / ln10).collect(),
             (0..nz).map(|k| c.t_weight * state.ln_t[k] / ln10).collect(),
-            (0..nz)
-                .map(|k| {
-                    c.he4_weight
-                        * Exact::log10(state.x.get(he4, k) + c.he4_param)
-                })
-                .collect(),
         ];
+        // The composition functions follow; MESA floors their targets
+        // (`is_xa_function`, `mesh_plan.f90:643-649`).
+        let first_xa = funcs.len();
+        funcs.extend(xa_function_values::<Exact>(
+            &c.xa,
+            &self.net.species,
+            state,
+        ));
         let delta = self.delta_max(ln_p, eps, cats);
         let mf = face_masses(&state.dm);
         let mass = mf[0];
@@ -822,7 +898,7 @@ impl StarMesh {
                     let slope = ((g[a] - g[b]) / (mc[a] - mc[b])).abs();
                     if slope > 0.0 {
                         let mut ti = dk / slope;
-                        if i == 2 {
+                        if i >= first_xa {
                             let floor = match &mixed {
                                 Some(f)
                                     if self.mesa_merge_rules
