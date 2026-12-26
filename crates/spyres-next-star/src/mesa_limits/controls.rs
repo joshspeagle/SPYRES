@@ -563,15 +563,27 @@ const LG_GATE_OFF: f64 = 99.0;
 
 const OFF_RULES: &[OffRule] = &[
     (
-        &["delta_lgp_limit", "delta_lgp_hard_limit", "delta_lgp_limit_min_lgp"],
-        |c| both_off(c.delta_lgp_limit, c.delta_lgp_hard_limit)
-            || c.delta_lgp_limit_min_lgp >= LG_GATE_OFF,
+        &[
+            "delta_lgp_limit",
+            "delta_lgp_hard_limit",
+            "delta_lgp_limit_min_lgp",
+        ],
+        |c| {
+            both_off(c.delta_lgp_limit, c.delta_lgp_hard_limit)
+                || c.delta_lgp_limit_min_lgp >= LG_GATE_OFF
+        },
         "the EOS pressure of each cell is not passed to the limits",
     ),
     (
-        &["delta_lge_limit", "delta_lge_hard_limit", "delta_lge_limit_min_lge"],
-        |c| both_off(c.delta_lge_limit, c.delta_lge_hard_limit)
-            || c.delta_lge_limit_min_lge >= LG_GATE_OFF,
+        &[
+            "delta_lge_limit",
+            "delta_lge_hard_limit",
+            "delta_lge_limit_min_lge",
+        ],
+        |c| {
+            both_off(c.delta_lge_limit, c.delta_lge_hard_limit)
+                || c.delta_lge_limit_min_lge >= LG_GATE_OFF
+        },
         "the specific internal energy of each cell is not passed to the limits",
     ),
     (
@@ -595,7 +607,10 @@ const OFF_RULES: &[OffRule] = &[
         "the mass-loss rate is not passed to the limits",
     ),
     (
-        &["dt_div_dt_cell_collapse_limit", "dt_div_dt_cell_collapse_hard_limit"],
+        &[
+            "dt_div_dt_cell_collapse_limit",
+            "dt_div_dt_cell_collapse_hard_limit",
+        ],
         |c| {
             both_off(
                 c.dt_div_dt_cell_collapse_limit,
@@ -605,7 +620,10 @@ const OFF_RULES: &[OffRule] = &[
         "cell collapse times (velocities) are not passed to the limits",
     ),
     (
-        &["dt_div_min_dr_div_cs_limit", "dt_div_min_dr_div_cs_hard_limit"],
+        &[
+            "dt_div_min_dr_div_cs_limit",
+            "dt_div_min_dr_div_cs_hard_limit",
+        ],
         |c| {
             both_off(
                 c.dt_div_min_dr_div_cs_limit,
@@ -620,10 +638,16 @@ const OFF_RULES: &[OffRule] = &[
         "other_timestep_limit hooks are not supported",
     ),
     (
-        &["mix_factor", "dxdt_nuc_factor"],
+        &["mix_factor"],
         #[allow(clippy::float_cmp)] // MESA's own default, exactly 1
-        |c| c.mix_factor == 1.0 && c.dxdt_nuc_factor == 1.0,
-        "mix_factor and dxdt_nuc_factor change mixing and burning, not only the limits",
+        |c| c.mix_factor == 1.0,
+        "mix_factor changes mixing, not only the limits",
+    ),
+    (
+        &["dxdt_nuc_factor"],
+        #[allow(clippy::float_cmp)] // MESA's own default, exactly 1
+        |c| c.dxdt_nuc_factor == 1.0,
+        "dxdt_nuc_factor changes burning, not only the limits",
     ),
 ];
 

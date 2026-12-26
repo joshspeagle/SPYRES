@@ -296,6 +296,17 @@ pub(crate) fn classify(
              rotation call in the case's extras; the start is checked to \
              carry no rotation"
         ))
+    } else if group == "star_job"
+        && name == "new_rotation_flag"
+        && !flag(v, "change_rotation_flag")
+        && !flag(v, "change_initial_rotation_flag")
+    {
+        Class::Inert(
+            "read only with change_rotation_flag or \
+             change_initial_rotation_flag (run_star_support.f90:2131-2136); \
+             every do_rotation_near_zams branch overwrites it to .true. \
+             (run_star_support.f90:1002-1056)",
+        )
     } else {
         Class::Refused {
             key: name.to_owned(),

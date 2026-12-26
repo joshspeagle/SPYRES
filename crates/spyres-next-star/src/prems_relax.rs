@@ -68,7 +68,11 @@ pub struct PreMsRelaxOutput {
 /// `start` (`init.f90:1077-1110`), under `cfg` with the outer boundary
 /// replaced by [`pre_ms_relax_surface`] for all of them
 /// (`setup_for_relax_after_create_pre_ms_model`, `:1126-1135`); the
-/// caller's `cfg` is the run's after them (`:1137-1142`).
+/// caller's `cfg` is the run's after them (`:1137-1142`). The first relax
+/// takes no remesh before its first step, as the first model of the run.
+/// MESA marks the first model of the run again after the relaxes
+/// (`init.f90:1120`), so a caller that evolves the result should set
+/// [`StarConfig::first_model_of_run`] for that run.
 ///
 /// The mass step compares MESA's scalar `mstar`, which the builder sets
 /// to `initial_mass` clamped to `[0.03, 90]` Msun
@@ -108,6 +112,18 @@ pub fn relax_after_pre_ms_observed<P: MathPolicy>(
     }
     let mut rcfg = cfg.clone();
     rcfg.surface = pre_ms_relax_surface(cfg);
+    // The built star is the first model of the run
+    // (`doing_first_model_of_run`, `init.f90:921`), so MESA does not
+    // remesh before the first relax's first step (`evolve.f90:1883`); the
+    // flag is cleared after that step (`:2366`) and stays clear through
+    // the later relaxes.
+    rcfg.first_model_of_run = true;
+    // MESA's later relaxes remesh at their first step with the faces of
+    // the relax before (`s% mixing_type` is kept): the relaxes share one
+    // table for MESA's planner.
+    if rcfg.mesa_faces.is_none() {
+        rcfg.mesa_faces = Some(crate::remesh::MesaFaces::default());
+    }
     let mut relaxes = Vec::new();
     let mut state = start;
     if built < spec.initial_mass {
@@ -122,6 +138,7 @@ pub fn relax_after_pre_ms_observed<P: MathPolicy>(
         let (out, _) = relax::<P>(&rcfg, state, &mut op)?;
         state = out.final_state.clone();
         relaxes.push(out);
+        rcfg.first_model_of_run = false;
     }
     let mut op = Observed {
         op: RelaxNumSteps {
@@ -133,6 +150,7 @@ pub fn relax_after_pre_ms_observed<P: MathPolicy>(
     let (out, _) = relax::<P>(&rcfg, state, &mut op)?;
     state = out.final_state.clone();
     relaxes.push(out);
+    rcfg.first_model_of_run = false;
     if let Some(c) = spec.radiative_core {
         let mut op = Observed {
             op: RelaxToRadiativeCore::new(c),

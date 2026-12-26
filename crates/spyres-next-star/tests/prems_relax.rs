@@ -10,7 +10,9 @@ use spyres_next_star::prems_relax::{
     relax_after_pre_ms, relax_after_pre_ms_observed, PreMsRelax,
 };
 use spyres_next_star::relax::relax;
-use spyres_next_star::relax_ops::{lnuc_div_lphot, RelaxMassScale};
+use spyres_next_star::relax_ops::{
+    lnuc_div_lphot, RelaxMassScale, RelaxNumSteps,
+};
 use spyres_next_star::species::Species;
 use spyres_next_star::StarConfig;
 
@@ -65,6 +67,32 @@ fn the_pre_ms_relaxes_heat_the_centre_and_end_on_a_radiative_core() {
     );
     assert!(t_end > 2.0 * t0, "Tc {t_end:e} from {t0:e}");
     assert_eq!(out.final_state.dt, dt);
+}
+
+/// MESA's planner reads the faces of the last step's mixing
+/// (`mesh_plan.f90:643-649, 785-797`). The built star is the first model
+/// of the run, which MESA does not remesh (`evolve.f90:1883`,
+/// `init.f90:921`), and its later relaxes remesh at their first step with
+/// the faces the relax before left (`s% mixing_type` is kept). So the
+/// relaxes run under MESA's planner to the radiative core, while a relax
+/// that starts mid-run with no faces of its own is refused at its first
+/// plan (`#2225`).
+#[test]
+fn mesas_planner_runs_the_relaxes_on_the_faces_of_the_relax_before() {
+    let (mut cfg, s, dt) = built(4.0);
+    cfg.remesh = true;
+    cfg.mesh_mesa_planner = true;
+    cfg.mesh_cell_limits = (Some(1e-12), Some(1e-7));
+    cfg.min_dt_s = 1e-6;
+    let mut op = RelaxNumSteps { n: 3, max_dt: dt };
+    let err = relax::<Exact>(&cfg, s.clone(), &mut op)
+        .expect_err("no faces at the first plan");
+    assert!(err.to_string().contains("no faces"), "{err}");
+    let out = relax_after_pre_ms::<Exact>(&cfg, s, &PreMsRelax::mesa(4.0, dt))
+        .expect("relaxes under MESA's planner");
+    assert_eq!(out.relaxes.len(), 2);
+    assert_eq!(out.relaxes[0].steps, 300);
+    assert!(out.relaxes[1].steps > 0, "{}", out.relaxes[1].stop);
 }
 
 /// `relax_mass_scale` waits for the step to reach `0.9 *

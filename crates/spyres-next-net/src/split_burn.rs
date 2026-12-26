@@ -137,16 +137,27 @@ pub fn burn_cell(
 /// The factor on `op_split_burn_eps` and `op_split_burn_odescal` with which
 /// a star's split burn integrates when it starts each cell from
 /// [`FIRST_SUBSTEP_FRACTION`] of the cell's rate time instead of MESA's
-/// `1d-16` s (`#2348`). Against a burn `1e4` times tighter, on the split
-/// cells of three `20M_pre_ms_to_core_collapse` core-collapse steps (1456
-/// cells) the largest mass-fraction error is `2.3e-7` (MESA's start:
-/// `2.0e-6`) and the 99th percentile `4.8e-8` (`3.8e-7`), with 14 % more
-/// right-hand-side evaluations than MESA's start; on eleven `cburn_inward`
-/// steps (3132 cells) they are `5.1e-12` (`3.8e-11`) and `6.4e-13`
-/// (`3.6e-12`), with 22 % fewer. Five cells of the 20M steps end more than
-/// 10 times (and more than `1e-10`) worse than from MESA's start. At `0.1`
-/// one 20M cell ended `1.4e-5` off in Fe54, where two successive columns
-/// of the extrapolation agreed on the wrong value.
+/// `1d-16` s (`#2348`). Measured against a burn `1e4` times tighter
+/// (errors are the largest absolute mass-fraction error of a cell; costs
+/// are right-hand-side evaluations):
+/// - 15 `20M_pre_ms_to_core_collapse` core-collapse steps spread over 300
+///   models (7424 cells): largest error `4.7e-7` (MESA's start `2.0e-6`),
+///   99th percentile `2.3e-8` (`3.1e-7`), at 1.31 times MESA's cost; 7
+///   cells end more than 10 times worse than from MESA's start and above
+///   `1e-8` (the tighter burn's own error is about `1e-9`);
+/// - 11 `cburn_inward` steps (3132 cells): largest error `5.1e-12`
+///   (`3.8e-11`), 99th percentile `6.4e-13` (`3.6e-12`), at 0.78 times
+///   MESA's cost; no cell more than 10 times worse above `1e-10`.
+///
+/// At equal accuracy MESA's start costs more: tightened by the same `0.03`
+/// it reaches about the same 99th percentile on `cburn_inward` (`5.9e-13`)
+/// at 1.38 times MESA's cost (this start is 43 % cheaper), and on the 20M
+/// steps it stays less accurate (largest `1.1e-6`, 99th percentile
+/// `3.4e-8`) at 1.64 times (factors `0.3` and `0.1` are less accurate).
+///
+/// At `0.1` one 20M cell ended `1.4e-5` off in Fe54: two successive columns
+/// of the extrapolation agreed on the same wrong value, so the error
+/// estimate, their difference, was small.
 pub const TOLERANCE_FACTOR: f64 = 0.03;
 
 /// The first substep of a star's split burn (`#2348`) as a fraction of the

@@ -19,12 +19,10 @@
 //! At the inlists' resolution it is +0.0031, +0.0008, +0.0007 and -1.1 %.
 //! Refinement moves MESA's own log L there by +0.0093 and age by -2.4 %.
 
+use spyres_next_lab::intake::start::build_and_relax_pre_ms;
 use spyres_next_lab::intake::CaseConfig;
 use spyres_next_num::Exact;
-use spyres_next_star::init_prems::build_pre_ms_model;
-use spyres_next_star::prems_relax::{relax_after_pre_ms, PreMsRelax};
 use spyres_next_star::run::evolve;
-use spyres_next_star::species::Species;
 
 /// The frozen engine's make_zams rows near the stop
 /// (`tests/data/make_zams_frozen_x1_rows.txt`, header there): each
@@ -68,20 +66,13 @@ fn make_zams_reaches_mesas_zams_within_the_provisional_marks() {
         .expect("pre-MS")
         .expect("a pre-MS start");
     let cfg = &case.config;
-    let sp = Species::of_net_name(&cfg.net_name).expect("species");
-    let built = build_pre_ms_model(&sp, &req.spec).expect("pre-MS build");
-    let dt = built.dt_next.expect("dt_next");
-    let mut spec = PreMsRelax::mesa(req.spec.initial_mass, dt);
-    spec.relax_num_steps =
-        u64::try_from(req.spec.pre_ms_relax_num_steps).expect("steps");
-    if !req.spec.pre_ms_relax_to_start_radiative_core {
-        spec.radiative_core = None;
-    }
-    let relaxed =
-        relax_after_pre_ms::<Exact>(cfg, built.state, &spec).expect("relax");
-    let run =
-        evolve::<Exact>(cfg, relaxed.final_state, -1.0, 20_000, |_, _, _| {})
-            .expect("evolve");
+    let start = build_and_relax_pre_ms(cfg, &req).expect("pre-MS start");
+    // MESA marks the first model of the run again after the relaxes
+    // (`init.f90:1120`): no remesh before the run's first step.
+    let mut run_cfg = cfg.clone();
+    run_cfg.first_model_of_run = true;
+    let run = evolve::<Exact>(&run_cfg, start, -1.0, 20_000, |_, _, _| {})
+        .expect("evolve");
     assert!(run.stop.contains("stop_near_zams"), "{}", run.stop);
     // Compared at equal Lnuc/L, not at the stop: each engine's last row
     // falls where its step lands past the limit (MESA 0.956, ours 0.940).

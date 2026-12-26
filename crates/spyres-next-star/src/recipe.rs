@@ -389,6 +389,13 @@ pub struct StarConfig {
     pub sig_limit: crate::sig_limit::SigLimit,
     /// Lab diagnostic (`#2222`): the mixing operator's last face table.
     pub face_log: Option<crate::mixing::FaceLog>,
+    /// With `mesh_mesa_planner`, the faces its planner reads, shared with
+    /// the runs before and after this one ([`crate::remesh::MesaFaces`]):
+    /// MESA's relaxes keep the last step's `mixing_type` for the next
+    /// relax's first remesh. `None` (default): the run starts with none,
+    /// which its first plan refuses unless the run skips that plan
+    /// ([`StarConfig::first_model_of_run`]).
+    pub mesa_faces: Option<crate::remesh::MesaFaces>,
     /// Which definition the history's `mass_conv_core` and `mass_conv_env`
     /// take ([`CoreDefinition`], `#2225`); default [`CoreDefinition::Auto`]:
     /// the mixing table's wherever it exists.
@@ -788,6 +795,7 @@ impl StarConfig {
             sig_term_limit: crate::mixing::SIG_TERM_LIMIT,
             sig_limit: crate::sig_limit::SigLimit::default(),
             face_log: None,
+            mesa_faces: None,
             core_definition: CoreDefinition::Auto,
             core_end_column: false,
             conv_mx_rows: false,
@@ -1293,9 +1301,12 @@ impl StarConfig {
         mesh.mesa_planner = self.remesh && self.mesh_mesa_planner;
         mesh.controls.mesa_min_dq_for_xa = self.mesh_mesa_min_dq_for_xa;
         mesh.controls.max_delta_x_for_merge = self.mesh_max_delta_x_for_merge;
-        let mesa_faces = mesh
-            .mesa_planner
-            .then(|| Arc::new(std::sync::Mutex::new(Vec::new())));
+        let mesa_faces = mesh.mesa_planner.then(|| {
+            self.mesa_faces.as_ref().map_or_else(
+                || Arc::new(std::sync::Mutex::new(Vec::new())),
+                |f| Arc::clone(&f.0),
+            )
+        });
         mesh.mesa_faces.clone_from(&mesa_faces);
         net.attach_eos(&eos);
         let mut composer = self.composer(&net, &mesh.generation);
@@ -1617,6 +1628,7 @@ impl StarConfig {
             sig_term_limit,
             sig_limit,
             face_log,
+            mesa_faces,
             core_definition,
             core_end_column,
             conv_mx_rows,
@@ -1755,6 +1767,7 @@ impl StarConfig {
             ("sig_term_limit", d(sig_term_limit)),
             ("sig_limit", d(sig_limit)),
             ("face_log", d(&face_log.is_some())),
+            ("mesa_faces", d(&mesa_faces.is_some())),
             ("core_definition", core_definition.resolved(self)),
             ("core_end_column", d(core_end_column)),
             ("conv_mx_rows", d(conv_mx_rows)),

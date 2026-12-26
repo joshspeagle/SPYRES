@@ -2269,3 +2269,177 @@ fn user_kap_grid_controls_are_inert_for_builtin_prefix_and_refused_for_custom()
         );
     }
 }
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn nonactive_g18_b2_keys_are_inert_only_when_unused_and_not_paired() {
+    use spyres_next_lab::intake::Class;
+    let line_class = |c: &CaseConfig, group: &str, name: &str| {
+        c.report
+            .lines
+            .iter()
+            .find(|l| l.group == group && l.name == name)
+            .unwrap_or_else(|| panic!("missing &{group} {name}"))
+            .class
+            .clone()
+    };
+
+    // Dead/overwritten controls are inert even when set away from default.
+    let s = Scratch::new(
+        "nonactive_dead",
+        &[(
+            "head",
+            "&star_job\n/\n&eos\n/\n&kap\n  Zbase = 0.02\n/\n&controls\n  \
+             gold2_solver_iters_timestep_limit = 20\n  \
+             max_q_for_k_below_const_q = 0.995\n/\n",
+        )],
+    );
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    for key in [
+        "gold2_solver_iters_timestep_limit",
+        "max_q_for_k_below_const_q",
+    ] {
+        assert!(!c.report.refused_keys().contains(key), "{key} refused");
+        assert!(matches!(line_class(&c, "controls", key), Class::Inert(_)));
+    }
+
+    // mass_change_full_{on,off}_dt are inert with no wind scheme and stay
+    // refused when a wind scheme is set.
+    let s = Scratch::new(
+        "nonactive_wind_off",
+        &[(
+            "head",
+            "&star_job\n/\n&eos\n/\n&kap\n  Zbase = 0.02\n/\n&controls\n  \
+             mass_change_full_on_dt = 1d7\n  \
+             mass_change_full_off_dt = 1d6\n/\n",
+        )],
+    );
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    for key in ["mass_change_full_on_dt", "mass_change_full_off_dt"] {
+        assert!(!c.report.refused_keys().contains(key), "{key} refused");
+        assert!(matches!(line_class(&c, "controls", key), Class::Inert(_)));
+    }
+    let s = Scratch::new(
+        "nonactive_wind_on",
+        &[(
+            "head",
+            "&star_job\n/\n&eos\n/\n&kap\n  Zbase = 0.02\n/\n&controls\n  \
+             hot_wind_scheme = 'Dutch'\n  \
+             mass_change_full_on_dt = 1d7\n  \
+             mass_change_full_off_dt = 1d6\n/\n",
+        )],
+    );
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    for key in ["mass_change_full_on_dt", "mass_change_full_off_dt"] {
+        assert!(
+            c.report.refused_keys().contains(key),
+            "{key} must stay refused with wind scheme on"
+        );
+    }
+
+    // new_rotation_flag is inert when both change flags are false even if a
+    // near-ZAMS rotation trigger fires, and stays refused when either change
+    // flag is true.
+    let s = Scratch::new(
+        "nonactive_rot_near_zams",
+        &[(
+            "head",
+            "&star_job\n  new_rotation_flag = .true.\n  \
+             change_rotation_flag = .false.\n  \
+             change_initial_rotation_flag = .false.\n  \
+             near_zams_relax_initial_surface_rotation_v = .true.\n  \
+             new_surface_rotation_v = 10\n/\n&eos\n/\n&kap\n  Zbase = 0.02\n\
+             /\n&controls\n/\n",
+        )],
+    );
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    let refused = c.report.refused_keys();
+    assert!(!refused.contains("new_rotation_flag"), "{refused:?}");
+    assert!(matches!(
+        line_class(&c, "star_job", "new_rotation_flag"),
+        Class::Inert(_)
+    ));
+    assert!(
+        refused.contains("near_zams_relax_initial_surface_rotation_v"),
+        "{refused:?}"
+    );
+    let s = Scratch::new(
+        "nonactive_rot_change_on",
+        &[(
+            "head",
+            "&star_job\n  new_rotation_flag = .true.\n  \
+             change_rotation_flag = .true.\n/\n&eos\n/\n&kap\n  Zbase = 0.02\n\
+             /\n&controls\n/\n",
+        )],
+    );
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    assert!(c.report.refused_keys().contains("new_rotation_flag"));
+
+    // set_cumulative_energy_error_at_step is inert when max_abs_rel_run_E_err
+    // is off (default <= 0 or >= 1e99) and refused when the stop is active.
+    for (tag, ctrl, expect_inert) in [
+        ("nonactive_cee_default", "", true),
+        (
+            "nonactive_cee_1e99",
+            "  max_abs_rel_run_E_err = 1d99\n",
+            true,
+        ),
+        (
+            "nonactive_cee_active",
+            "  max_abs_rel_run_E_err = 1d-2\n",
+            false,
+        ),
+    ] {
+        let s = Scratch::new(
+            tag,
+            &[(
+                "head",
+                &format!(
+                    "&star_job\n  set_cumulative_energy_error_at_step = 1\n/\n\
+                     &eos\n/\n&kap\n  Zbase = 0.02\n/\n&controls\n{ctrl}/\n"
+                ),
+            )],
+        );
+        let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+        let cls =
+            line_class(&c, "star_job", "set_cumulative_energy_error_at_step");
+        if expect_inert {
+            assert!(
+                !c.report
+                    .refused_keys()
+                    .contains("set_cumulative_energy_error_at_step"),
+                "{tag}"
+            );
+            assert!(matches!(cls, Class::Inert(_)), "{tag}: {cls:?}");
+        } else {
+            assert!(
+                c.report
+                    .refused_keys()
+                    .contains("set_cumulative_energy_error_at_step"),
+                "{tag}"
+            );
+            assert!(matches!(cls, Class::Refused { .. }), "{tag}: {cls:?}");
+        }
+    }
+
+    // mix_factor and dxdt_nuc_factor are no longer paired-refusal phantoms.
+    for (tag, set_key, other_key) in [
+        ("nonactive_mix_only", "mix_factor", "dxdt_nuc_factor"),
+        ("nonactive_dxdt_only", "dxdt_nuc_factor", "mix_factor"),
+    ] {
+        let s = Scratch::new(
+            tag,
+            &[(
+                "head",
+                &format!(
+                    "&star_job\n/\n&eos\n/\n&kap\n  Zbase = 0.02\n/\n\
+                     &controls\n  {set_key} = 0\n/\n"
+                ),
+            )],
+        );
+        let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+        let refused = c.report.refused_keys();
+        assert!(refused.contains(set_key), "{tag}: {refused:?}");
+        assert!(!refused.contains(other_key), "{tag}: {refused:?}");
+    }
+}

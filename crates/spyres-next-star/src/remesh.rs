@@ -693,6 +693,20 @@ pub struct RemeshStats {
     pub mesa_unequal_splits: u64,
 }
 
+/// The faces MESA's planner reads, `[convective, gradr > grada]` per face,
+/// held by the star between runs as MESA holds `s% mixing_type` across
+/// its relaxes (`#2225`): a run given one reads the faces the last run
+/// wrote at its first plan, where a fresh run has none. Two handles are
+/// equal when they share the same table.
+#[derive(Debug, Clone, Default)]
+pub struct MesaFaces(pub Arc<Mutex<Vec<[bool; 2]>>>);
+
+impl PartialEq for MesaFaces {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
 /// The star's mesh: remeshing by MESA's mesh functions, and winds through
 /// [`WindMesh`].
 #[derive(Debug, Clone)]

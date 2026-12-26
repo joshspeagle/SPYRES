@@ -2471,6 +2471,20 @@ pub fn classify(
                 })
             }
             "new_z" if !at_default(name) => Some(new_z(v)),
+            "set_cumulative_energy_error_at_step" if !at_default(name) => {
+                let limit = real(v.get("controls", "max_abs_rel_run_e_err", 1));
+                let stop_off = limit.is_none_or(|x| x <= 0.0 || x >= 1e99);
+                Some(if stop_off {
+                    Class::Inert(
+                        "resets logged cumulative_energy_error only; no stellar state change and max_abs_rel_run_E_err is off (run_star_support.f90:689-692, 2764-2767)",
+                    )
+                } else {
+                    refused(
+                        name,
+                        "resets cumulative_energy_error, which the stop max_abs_rel_run_E_err tests (do_one_utils.f90:713, run_star_support.f90:689-692, 2764-2767)",
+                    )
+                })
+            }
             n if n.starts_with("pre_ms_") => Some(Class::Borrowed(
                 "pre-MS start: mapped into init_prems::PreMsSpec (no relax loop yet)"
                     .to_owned(),
@@ -2500,6 +2514,19 @@ pub fn classify(
         || !text(v.get(group, "hot_wind_scheme", 1)).is_empty();
     let remesh = flag(v.get(group, "okay_to_remesh", 1)) != Some(false);
     let class = match name {
+        "gold2_solver_iters_timestep_limit" => Class::Inert(
+            "dead control in MESA 26.4.1: declared in controls.defaults:9348,9389 and copied in ctrls_io.f90:371,1967,3678, read nowhere else (#2356)",
+        ),
+        "max_q_for_k_below_const_q" => Class::Inert(
+            "overwritten unconditionally by mold_o_mnew before read in MESA 26.4.1 (adjust_mass.f90:657,688,700)",
+        ),
+        "mass_change_full_on_dt" | "mass_change_full_off_dt"
+            if !winds && !at_default(name) =>
+        {
+            Class::Inert(
+                "read only inside if (using_wind_scheme_mdot) (winds.f90:194-214); no wind scheme is set",
+            )
+        }
         "num_cells_for_smooth_brunt_b" | "threshold_for_smooth_brunt_b" => {
             Class::Inert(
                 "smooths brunt_B (brunt.f90:96-104), which feeds only brunt_N2 and the outputs built on it (history and profile columns, delta_Pg, the convective time scales); overshoot_brunt_B_max reads the unsmoothed brunt_B",

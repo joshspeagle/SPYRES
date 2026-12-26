@@ -45,6 +45,7 @@ fn is_first_model_of_run(
         Some(
             crate::intake::start::StartSource::SavedMod { .. }
                 | crate::intake::start::StartSource::Zams { .. }
+                | crate::intake::start::StartSource::PreMs { .. }
         )
     )
 }
@@ -255,10 +256,11 @@ pub fn run_with(
             Some(read.judge(&controls)?)
         }
     };
-    // `STAR_START=capture|mod|zams`: default `mod` when `STAR_INLISTS` loads a
-    // `.mod` and `STAR_START_LATE` is off; `capture` otherwise or when
+    // `STAR_START=capture|mod|zams|prems`: default `mod` when `STAR_INLISTS`
+    // loads a `.mod` and `STAR_START_LATE` is off; `capture` otherwise or when
     // explicitly requested (`STAR_START=capture`, `#2205`).
-    let explicit_start = env.word("STAR_START", &["capture", "mod", "zams"])?;
+    let explicit_start =
+        env.word("STAR_START", &["capture", "mod", "zams", "prems"])?;
     let start_late = env.flag("STAR_START_LATE", false)?;
     let chosen_start = if let Some(s) = explicit_start.as_deref() {
         s
@@ -275,12 +277,20 @@ pub fn run_with(
     if chosen_start == "zams" && case.is_none() {
         return Err("STAR_START=zams requires STAR_INLISTS".into());
     }
+    if chosen_start == "prems" && case.is_none() {
+        return Err("STAR_START=prems requires STAR_INLISTS".into());
+    }
     if chosen_start == "mod" && start_late {
         return Err("STAR_START_LATE cannot be used with STAR_START=mod".into());
     }
     if chosen_start == "zams" && start_late {
         return Err(
             "STAR_START_LATE cannot be used with STAR_START=zams".into()
+        );
+    }
+    if chosen_start == "prems" && start_late {
+        return Err(
+            "STAR_START_LATE cannot be used with STAR_START=prems".into()
         );
     }
     let mesa_dir = spyres_utils::resolve_mesa_test_inputs_dir();
@@ -310,6 +320,23 @@ pub fn run_with(
             );
             Some(crate::intake::start::StartSource::Zams { spec, note })
         }
+        (Some(c), Some(_)) if chosen_start == "prems" => {
+            let req = c.pre_ms_start()?.ok_or(
+                "STAR_START=prems requires create_pre_main_sequence_model = .true.",
+            )?;
+            let note = format!(
+                "pre-main-sequence model (M={}, Z={}, Y={}, relax_steps={}, rad_core={})",
+                req.spec.initial_mass,
+                req.spec.initial_z,
+                req.spec.initial_y,
+                req.spec.pre_ms_relax_num_steps,
+                req.spec.pre_ms_relax_to_start_radiative_core
+            );
+            Some(crate::intake::start::StartSource::PreMs {
+                req: Box::new(req),
+                note,
+            })
+        }
         (Some(c), Some(header)) => {
             let note = crate::intake::start::check_capture(
                 Path::new(header),
@@ -338,12 +365,16 @@ pub fn run_with(
     let start_note = start_source.as_ref().map(|s| match s {
         crate::intake::start::StartSource::Capture { note, .. }
         | crate::intake::start::StartSource::SavedMod { note, .. }
-        | crate::intake::start::StartSource::Zams { note, .. } => note.clone(),
+        | crate::intake::start::StartSource::Zams { note, .. }
+        | crate::intake::start::StartSource::PreMs { note, .. } => note.clone(),
     });
     let native_start = is_first_model_of_run(start_source.as_ref());
     let native_start_label = match &start_source {
         Some(crate::intake::start::StartSource::Zams { .. }) => {
             "STAR_START=zams"
+        }
+        Some(crate::intake::start::StartSource::PreMs { .. }) => {
+            "STAR_START=prems"
         }
         _ => "STAR_START=mod",
     };
@@ -465,10 +496,20 @@ pub fn run_with(
                 &spec.path, &sp, &spec.spec,
             )?)
         }
-        Some(crate::intake::start::StartSource::Capture { .. }) | None => None,
+        Some(crate::intake::start::StartSource::Capture { .. })
+        | Some(crate::intake::start::StartSource::PreMs { .. })
+        | None => None,
+    };
+    let loaded_prems = match &start_source {
+        Some(crate::intake::start::StartSource::PreMs { req, .. }) => {
+            Some(crate::intake::start::build_and_relax_pre_ms(&cfg, req)?)
+        }
+        _ => None,
     };
     let first_model: u64 = if let Some(lm) = &loaded_mod {
         lm.state.model_number + 1
+    } else if let Some(st) = &loaded_prems {
+        st.model_number + 1
     } else {
         std::fs::read_to_string(dir.join("stepdump.txt"))
             .ok()
@@ -501,6 +542,13 @@ pub fn run_with(
                 lm,
                 &cfg.mesa_controls,
             )]
+        }
+    } else if let Some(st) = &loaded_prems {
+        if mode.starts_with("frozen-dt") || env.raw("STAR_DT_HISTORY").is_some()
+        {
+            frozen_dts(&env, dir, first_model)?
+        } else {
+            vec![st.dt]
         }
     } else {
         frozen_dts(&env, dir, first_model)?
@@ -1123,14 +1171,18 @@ pub fn run_with(
     let species =
         Species::of_net_in_dir(&cfg.net_name, cfg.special_rates.dir.as_deref())
             .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
-    let start_has_mlt_vc = loaded_mod.as_ref().map(|lm| lm.has_mlt_vc);
+    let start_has_mlt_vc = loaded_mod
+        .as_ref()
+        .map(|lm| lm.has_mlt_vc)
+        .or_else(|| loaded_prems.as_ref().map(|_| false));
     // A saved model or default ZAMS catalog starts a run: MESA does not remesh
     // before its first step (`star/private/evolve.f90:1883`); a captured state
     // is taken later in a run and is remeshed as any step.
     cfg.first_model_of_run = is_first_model_of_run(start_source.as_ref());
-    let mut start = match loaded_mod {
-        Some(lm) => lm.state,
-        None => load_start_for(dir, first_model, &species)?,
+    let mut start = match (loaded_mod, loaded_prems) {
+        (Some(lm), _) => lm.state,
+        (None, Some(st)) => st,
+        (None, None) => load_start_for(dir, first_model, &species)?,
     };
     // The engine does not evolve rotation and will not drop it (rotation
     // plan S0): a start state with angular momentum stops the run.
@@ -1302,6 +1354,9 @@ pub fn run_with(
                 Some(crate::intake::start::StartSource::Zams { .. }) => {
                     "zams".to_owned()
                 }
+                Some(crate::intake::start::StartSource::PreMs { .. }) => {
+                    "prems".to_owned()
+                }
                 Some(crate::intake::start::StartSource::Capture { .. })
                 | None => std::fs::read_to_string(dir.join("manifest.toml"))
                     .map_or_else(
@@ -1337,6 +1392,13 @@ pub fn run_with(
         Some(crate::intake::start::StartSource::Zams { spec, .. }) => {
             record.push(("start_source".into(), "zams".into()));
             record.push(("start_path".into(), spec.path.display().to_string()));
+            record.push((
+                "start_has_mlt_vc".into(),
+                start_has_mlt_vc.unwrap_or(false).to_string(),
+            ));
+        }
+        Some(crate::intake::start::StartSource::PreMs { .. }) => {
+            record.push(("start_source".into(), "prems".into()));
             record.push((
                 "start_has_mlt_vc".into(),
                 start_has_mlt_vc.unwrap_or(false).to_string(),
@@ -2330,7 +2392,10 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_SPLIT_PARENT", Form::Flag),
     ("STAR_SPLIT_X", Form::Words(&["parent", "linear"])),
     ("STAR_SPLIT_STATE", Form::Words(&["parent", "slopes"])),
-    ("STAR_START", Form::Words(&["capture", "mod", "zams"])),
+    (
+        "STAR_START",
+        Form::Words(&["capture", "mod", "zams", "prems"]),
+    ),
     ("STAR_TDC", Form::Flag),
     ("STAR_SURFACE", Form::Words(&["photosphere", "cell"])),
     ("STAR_THERMOHALINE", Form::Real),
