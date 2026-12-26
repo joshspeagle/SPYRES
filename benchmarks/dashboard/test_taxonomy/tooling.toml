@@ -183,6 +183,12 @@ module = "tooling"
 kind = "invariant"
 
 [[tests]]
+path = "tests/unit/test_capture_batch.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+
+[[tests]]
 path = "tests/unit/test_cli_cov3.py"
 language = "python"
 module = "tooling"
