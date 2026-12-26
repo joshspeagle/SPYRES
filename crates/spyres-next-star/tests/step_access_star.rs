@@ -346,8 +346,24 @@ fn star_recipe_redo_is_bit_identical_with_prediction_and_finish_try() {
     let ref_next_dt = a_ref.next_dt();
     e_ref.commit(p_ref, a_ref).unwrap();
 
-    // Redo path: try -> redo -> try -> assess -> commit.
+    // Redo without enable_redo fails without touching counters.
+    let mut e_unopt = star_engine(5e5, true);
+    let mut p_unopt = ready(e_unopt.prepare_step().unwrap());
+    assert!(!p_unopt.redo_enabled());
+    let _ = finished(e_unopt.try_step(&mut p_unopt).unwrap());
+    assert!(matches!(
+        e_unopt.redo(&mut p_unopt, 2),
+        Err(spyres_next_engine::EngineError::Component { .. })
+    ));
+    assert_eq!(e_unopt.redos(), 0);
+    assert_eq!(p_unopt.redos(), 0);
+    assert_eq!(e_unopt.wasted_work().tries, 0);
+
+    // Redo path: enable_redo -> try -> redo -> try -> assess -> commit.
     let mut p_redo = ready(e_redo.prepare_step().unwrap());
+    assert!(!p_redo.redo_enabled());
+    e_redo.enable_redo(&mut p_redo).unwrap();
+    assert!(p_redo.redo_enabled());
     let dt_plan = p_redo.dt();
     let _ = finished(e_redo.try_step(&mut p_redo).unwrap());
     e_redo.redo(&mut p_redo, 2).unwrap();

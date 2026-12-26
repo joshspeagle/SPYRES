@@ -528,6 +528,7 @@ fn prepare_step_at_most_and_lower_plan_dt_match_direct_step_and_enforce_guards()
 
     // prepare_step_at_most(cap).
     let mut p_at_most = ready(e_at_most.prepare_step_at_most(cap).unwrap());
+    assert!(!p_at_most.redo_enabled());
     assert_eq!(p_at_most.dt().to_bits(), cap.to_bits());
     let t_at_most = finished(e_at_most.try_step(&mut p_at_most).unwrap());
     let a_at_most =
@@ -536,6 +537,7 @@ fn prepare_step_at_most_and_lower_plan_dt_match_direct_step_and_enforce_guards()
 
     // prepare_step + lower_plan_dt(cap) (larger cap first never raises).
     let mut p_lowered = ready(e_lowered.prepare_step().unwrap());
+    assert!(!p_lowered.redo_enabled());
     e_lowered.lower_plan_dt(&mut p_lowered, DT * 5.0).unwrap();
     assert_eq!(p_lowered.dt().to_bits(), DT.to_bits());
     e_lowered.lower_plan_dt(&mut p_lowered, cap).unwrap();
@@ -561,6 +563,7 @@ fn prepare_step_at_most_and_lower_plan_dt_match_direct_step_and_enforce_guards()
         Err(EngineError::TimeStepTooSmall { .. })
     ));
     let mut plan = ready(e_err.prepare_step().unwrap());
+    assert!(!plan.redo_enabled());
     for bad in [0.0, -DT, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
         assert!(matches!(
             e_err.lower_plan_dt(&mut plan, bad),
@@ -571,10 +574,16 @@ fn prepare_step_at_most_and_lower_plan_dt_match_direct_step_and_enforce_guards()
         e_err.lower_plan_dt(&mut plan, min_dt * 0.5),
         Err(EngineError::TimeStepTooSmall { .. })
     ));
+    e_err.enable_redo(&mut plan).unwrap();
+    assert!(plan.redo_enabled());
     // Refused after try_step.
     let _ = finished(e_err.try_step(&mut plan).unwrap());
     assert!(matches!(
         e_err.lower_plan_dt(&mut plan, cap),
+        Err(EngineError::Component { .. })
+    ));
+    assert!(matches!(
+        e_err.enable_redo(&mut plan),
         Err(EngineError::Component { .. })
     ));
     // Refused after redo.
@@ -583,6 +592,39 @@ fn prepare_step_at_most_and_lower_plan_dt_match_direct_step_and_enforce_guards()
         e_err.lower_plan_dt(&mut plan, cap),
         Err(EngineError::Component { .. })
     ));
+    assert!(matches!(
+        e_err.enable_redo(&mut plan),
+        Err(EngineError::Component { .. })
+    ));
+}
+
+#[test]
+fn redo_requires_enable_redo_and_fails_without_mutation() {
+    let (mut e, log) = spy_engine(DT);
+    let mut plan = ready(e.prepare_step().unwrap());
+    assert!(!plan.redo_enabled());
+    let _ = finished(e.try_step(&mut plan).unwrap());
+    assert!(matches!(
+        e.redo(&mut plan, 1),
+        Err(EngineError::Component {
+            component: "engine",
+            ..
+        })
+    ));
+    assert_eq!(e.redos(), 0);
+    assert_eq!(plan.redos(), 0);
+    assert_eq!(e.wasted_work().tries, 0);
+    assert_eq!(log.borrow().rejects, [] as [&str; 0]);
+    assert_eq!(log.borrow().invalidations, 0);
+    // Enabling redo after try_step is also refused.
+    assert!(matches!(
+        e.enable_redo(&mut plan),
+        Err(EngineError::Component {
+            component: "engine",
+            ..
+        })
+    ));
+    assert!(!plan.redo_enabled());
 }
 
 #[test]
@@ -596,8 +638,13 @@ fn redo_is_bit_identical_calls_on_reject_tracks_counters_and_enforces_limit() {
     let a_ref = accepted(e_ref.assess_try(&mut p_ref, &t_ref).unwrap());
     e_ref.commit(p_ref, a_ref).unwrap();
 
-    // Redo path: try -> redo -> try -> commit.
+    // Redo path: enable_redo (idempotent) -> try -> redo -> try -> commit.
     let mut p_redo = ready(e_redo.prepare_step().unwrap());
+    assert!(!p_redo.redo_enabled());
+    e_redo.enable_redo(&mut p_redo).unwrap();
+    assert!(p_redo.redo_enabled());
+    e_redo.enable_redo(&mut p_redo).unwrap();
+    assert!(p_redo.redo_enabled());
     let _ = finished(e_redo.try_step(&mut p_redo).unwrap());
     let work_after_first = e_redo.work().tries;
     assert_eq!(work_after_first, 1);
@@ -624,6 +671,7 @@ fn redo_is_bit_identical_calls_on_reject_tracks_counters_and_enforces_limit() {
     // max_redos = 0 fails on the first redo.
     let (mut e0, _) = spy_engine(DT);
     let mut p0 = ready(e0.prepare_step().unwrap());
+    e0.enable_redo(&mut p0).unwrap();
     let _ = finished(e0.try_step(&mut p0).unwrap());
     assert!(matches!(
         e0.redo(&mut p0, 0),
@@ -633,6 +681,7 @@ fn redo_is_bit_identical_calls_on_reject_tracks_counters_and_enforces_limit() {
     // max_redos = 1 succeeds on the first redo and fails on the second.
     let (mut e1, _) = spy_engine(DT);
     let mut p1 = ready(e1.prepare_step().unwrap());
+    e1.enable_redo(&mut p1).unwrap();
     let _ = finished(e1.try_step(&mut p1).unwrap());
     e1.redo(&mut p1, 1).unwrap();
     let _ = finished(e1.try_step(&mut p1).unwrap());

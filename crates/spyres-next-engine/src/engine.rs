@@ -1438,6 +1438,10 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
     /// one, and the per-step preparation of physics and burn. Returns the
     /// plan the tries of this step share.
     ///
+    /// Redo snapshots are not captured here; a driver that may call
+    /// [`Engine::redo`] opts in via [`Engine::enable_redo`] before the
+    /// first try.
+    ///
     /// # Errors
     ///
     /// Returns [`EngineError`] when the accepted state's step or the hook's
@@ -1451,7 +1455,8 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
 
     /// [`Engine::prepare_step`], capping the step to at most `max_dt` (s)
     /// before the minimum-rail check and keeping it at most `max_dt` after
-    /// the start-step hook.
+    /// the start-step hook. Redo snapshots remain opt-in via
+    /// [`Engine::enable_redo`].
     ///
     /// # Errors
     ///
@@ -1529,9 +1534,35 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             last_cause,
             watch: StallWatch::default(),
             mark: self.work,
-            start_derived: self.derived.clone(),
-            start_products: self.products.clone(),
+            redo_start: None,
         }))
+    }
+
+    /// Opts an open step plan into [`Engine::redo`] by snapshotting the
+    /// shared microphysics and products at the start of the step.
+    ///
+    /// Idempotent when called more than once before the first try.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::Component`] when a try has already been run,
+    /// rolled back, or redone on `plan`.
+    pub fn enable_redo(&self, plan: &mut StepPlan) -> Result<(), EngineError> {
+        if plan.attempted
+            || plan.tries > 0
+            || plan.retried > 0
+            || plan.redos > 0
+        {
+            return Err(EngineError::Component {
+                component: "engine",
+                message: "cannot enable redo after a try has been run, rolled back, or redone".to_owned(),
+            });
+        }
+        if plan.redo_start.is_none() {
+            plan.redo_start =
+                Some(Box::new((self.derived.clone(), self.products.clone())));
+        }
+        Ok(())
     }
 
     /// Lowers an open plan's step (s) to at most `max_dt` before any try
@@ -1676,24 +1707,32 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
     /// without counting a retry or changing `plan.dt` (for a coupled driver
     /// repeating a step with an updated external input).
     ///
-    /// Counts the abandoned try's work as wasted, calls
-    /// [`Component::on_reject`] on every component, restores the shared
-    /// microphysics and products to the state at the start of the step, and
-    /// drops any held Newton factorization.
+    /// Requires [`Engine::enable_redo`] to have been called on `plan`
+    /// before the first try. Counts the abandoned try's work as wasted,
+    /// calls [`Component::on_reject`] on every component, restores the
+    /// shared microphysics and products to the snapshot taken by
+    /// [`Engine::enable_redo`], and drops any held Newton factorization.
     ///
     /// # Errors
     ///
-    /// Returns [`EngineError::TooManyTries`] when `plan.redos` exceeds
-    /// `max_redos`.
+    /// Returns [`EngineError::Component`] when redo was not enabled on
+    /// `plan` (without mutating counters, components, or state), and
+    /// [`EngineError::TooManyTries`] when `plan.redos` exceeds `max_redos`.
     pub fn redo(
         &mut self,
         plan: &mut StepPlan,
         max_redos: u32,
     ) -> Result<(), EngineError> {
+        let Some(redo_start) = plan.redo_start.as_deref() else {
+            return Err(EngineError::Component {
+                component: "engine",
+                message: "cannot redo a step plan without redo enabled; call Engine::enable_redo before the first try".to_owned(),
+            });
+        };
         self.wasted.accumulate(&self.work.since(&plan.mark));
         self.for_each_component(|c| c.on_reject());
-        self.derived.clone_from(&plan.start_derived);
-        self.products.clone_from(&plan.start_products);
+        self.derived.clone_from(&redo_start.0);
+        self.products.clone_from(&redo_start.1);
         self.components.newton.invalidate();
         self.redos += 1;
         plan.redos += 1;
@@ -2592,10 +2631,9 @@ pub struct StepPlan {
     last_cause: Option<RetryCause>,
     watch: StallWatch,
     mark: CostCounters,
-    /// Shared microphysics at the start of the step, restored by `redo`.
-    start_derived: Derived,
-    /// Shared products at the start of the step, restored by `redo`.
-    start_products: StepProducts,
+    /// Shared microphysics and products at the start of the step, taken
+    /// only when the driver opted into redo via [`Engine::enable_redo`].
+    redo_start: Option<Box<(Derived, StepProducts)>>,
 }
 
 impl StepPlan {
@@ -2623,6 +2661,13 @@ impl StepPlan {
     #[must_use]
     pub const fn redos(&self) -> u32 {
         self.redos
+    }
+
+    /// Whether [`Engine::enable_redo`] has captured the start-of-step
+    /// snapshot for this plan.
+    #[must_use]
+    pub fn redo_enabled(&self) -> bool {
+        self.redo_start.is_some()
     }
 }
 
