@@ -20,6 +20,9 @@ spyres-next-eos = { path = "../spyres-next-eos" }
 spyres-next-net = { path = "../spyres-next-net" }
 spyres-schema = { path = "../spyres-schema" }
 spyres-utils = { path = "../spyres-utils" }
+# MESA's nuclide names, for the intake's check of species named in
+# controls (`#2225`).
+spyres-chem = { path = "../spyres-chem" }
 
 [dev-dependencies]
 # The frozen atmosphere as the oracle of the T_tau surface (`#2225`); tests

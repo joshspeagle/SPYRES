@@ -723,7 +723,6 @@ fn evaluate_stage(
     header: &str,
     case_dir: &Path,
     copies: &BTreeMap<String, String>,
-    prior_outputs: &BTreeSet<String>,
     defaults: &Defaults,
     tdc: bool,
     captures_dir: Option<&Path>,
@@ -752,8 +751,7 @@ fn evaluate_stage(
                 );
             }
         };
-    let expected_first_model =
-        expected_first_model(&parsed, case_dir, copies, prior_outputs);
+    let expected_first_model = expected_first_model(&parsed, case_dir, copies);
     let capture_status = captures_dir.map_or(CaptureStatus::None, |dir| {
         stage_capture_status(dir, mc, part, expected_first_model)
     });
@@ -784,72 +782,19 @@ fn evaluate_stage(
     )
 }
 
-/// Computes the expected first evolved model number of an active stage from
-/// its parsed `star_job` settings and loaded `.mod` header (`None` when
-/// provisional because an earlier active stage writes the `.mod` or the file
-/// is missing).
-///
-/// NOTE: once `intake/start.rs` lands on `lab/2225-real-star`, call that
-/// shared helper directly instead of this local parser.
+/// The expected first evolved model number of an active stage
+/// ([`crate::intake::start::part_first_model`]), reading the loaded `.mod`
+/// under its name on disk (`copies`); `None` when provisional because an
+/// earlier active stage writes the `.mod` or the file is missing.
 fn expected_first_model(
     parsed: &CaseConfig,
     case_dir: &Path,
     copies: &BTreeMap<String, String>,
-    prior_outputs: &BTreeSet<String>,
 ) -> Option<u64> {
-    let mut set_init_num = false;
-    let mut init_num: Option<u64> = None;
-    let mut load_saved = false;
-    let mut load_file: Option<String> = None;
-    for l in &parsed.report.lines {
-        if l.group != "star_job" {
-            continue;
-        }
-        match l.name.as_str() {
-            "set_initial_model_number" => set_init_num = l.value == ".true.",
-            "initial_model_number" => {
-                init_num = l.value.trim().parse::<u64>().ok();
-            }
-            "load_saved_model" => load_saved = l.value == ".true.",
-            "load_model_filename" => {
-                load_file = parse_toml_string(l.value.trim()).ok();
-            }
-            _ => {}
-        }
-    }
-    if set_init_num {
-        return init_num.map(|n| n.saturating_add(1));
-    }
-    if !load_saved {
-        return Some(1);
-    }
-    let fname = load_file?;
-    let fname = fname.trim();
-    if fname.is_empty() {
-        return Some(1);
-    }
-    let disk_name = copies.get(fname).map_or(fname, String::as_str);
-    let mod_path = case_dir.join(disk_name);
-    if mod_path.is_file() {
-        return parse_mod_model_number(&mod_path).map(|n| n.saturating_add(1));
-    }
-    if prior_outputs.contains(fname) {
-        return None;
-    }
-    None
-}
-
-fn parse_mod_model_number(path: &Path) -> Option<u64> {
-    let text = fs::read_to_string(path).ok()?;
-    for raw in text.lines().take(40) {
-        let s = raw.trim();
-        if s.contains("model_number") {
-            let mut toks = s.split_whitespace();
-            let _ = toks.next();
-            return toks.next()?.parse::<u64>().ok();
-        }
-    }
-    None
+    crate::intake::start::part_first_model(&parsed.report, &|f: &str| {
+        let disk = copies.get(f).map_or(f, String::as_str);
+        Some(case_dir.join(disk)).filter(|p| p.is_file())
+    })
 }
 
 fn stage_error_record(part: usize, header: String, msg: String) -> StageRecord {
@@ -965,7 +910,6 @@ fn evaluate_case(
     };
     let mut stages = Vec::with_capacity(resolved.active.len());
     let mut key_groups = BTreeSet::new();
-    let mut prior_outputs = BTreeSet::new();
     for (idx, header) in resolved.active.iter().enumerate() {
         let (st, kg) = evaluate_stage(
             mc,
@@ -973,14 +917,10 @@ fn evaluate_case(
             header,
             &case_dir,
             &resolved.copies,
-            &prior_outputs,
             defaults,
             tdc,
             captures_dir,
         );
-        if let Some(Some(out_mod)) = resolved.active_outputs.get(idx) {
-            prior_outputs.insert(out_mod.clone());
-        }
         key_groups.extend(kg);
         stages.push(st);
     }

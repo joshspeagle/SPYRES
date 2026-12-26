@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 use spyres_next_engine::error::ConfigError;
 use spyres_schema::{ControlDefault, ControlValue, NamelistBlock};
 
+use super::initial;
+
 /// The namelist groups the intake reads. `&pgstar` (plotting) is not read.
 pub const GROUPS: [&str; 4] = ["star_job", "controls", "kap", "eos"];
 
@@ -329,6 +331,8 @@ const DEFAULT_FILES: [(&str, &[&str]); 4] = [
 #[derive(Debug, Clone)]
 pub struct Defaults {
     by_name: HashMap<(String, String), ControlDefault>,
+    /// How the defaults lines cover each member ([`initial::Cover`]).
+    covers: HashMap<(String, String), initial::Cover>,
 }
 
 impl Defaults {
@@ -340,9 +344,23 @@ impl Defaults {
     /// A missing or unreadable defaults file.
     pub fn load(mesa_dir: &Path) -> Result<Self, ConfigError> {
         let mut by_name = HashMap::new();
+        let mut covers: HashMap<(String, String), initial::Cover> =
+            HashMap::new();
         for (group, files) in DEFAULT_FILES {
             for f in files {
                 let path = mesa_dir.join(f);
+                let text = std::fs::read_to_string(&path)
+                    .map_err(|e| err(format!("{}: {e}", path.display())))?;
+                for (name, c) in initial::covers(&text) {
+                    let e =
+                        covers.entry(((*group).to_owned(), name)).or_default();
+                    e.whole |= c.whole;
+                    e.open_from = match (e.open_from, c.open_from) {
+                        (Some(a), Some(b)) => Some(a.min(b)),
+                        (a, b) => a.or(b),
+                    };
+                    e.listed.extend(c.listed);
+                }
                 for d in spyres_schema::parse_defaults_file(&path)
                     .map_err(|e| err(format!("{}: {e}", path.display())))?
                 {
@@ -352,7 +370,30 @@ impl Defaults {
                 }
             }
         }
-        Ok(Self { by_name })
+        // An array whose defaults lines leave elements unnamed needs
+        // MESA's starting value (or every element listed): anything else
+        // would be a guess.
+        let mut unknown: Vec<String> = covers
+            .iter()
+            .filter(|((g, n), c)| {
+                !c.all()
+                    && initial::start(g, n).is_none()
+                    && !initial::LISTED.iter().any(|(lg, ln, len, _)| {
+                        lg == g && ln == n && c.first(*len)
+                    })
+            })
+            .map(|((g, n), _)| format!("&{g} {n}"))
+            .collect();
+        unknown.sort();
+        if !unknown.is_empty() {
+            return Err(err(format!(
+                "MESA's defaults name only some elements of {}, and the \
+                 intake has no starting value for the rest \
+                 (intake::initial::START)",
+                unknown.join(", ")
+            )));
+        }
+        Ok(Self { by_name, covers })
     }
 
     /// The default of element `k` (1-based; 1 for a scalar), if MESA's
@@ -364,8 +405,19 @@ impl Defaults {
         name: &str,
         k: usize,
     ) -> Option<ControlValue> {
-        let d = self.by_name.get(&(group.to_owned(), name.to_owned()))?;
-        let mut v = d.default_value.clone();
+        let key = (group.to_owned(), name.to_owned());
+        let init = initial::start(group, name);
+        let Some(d) = self.by_name.get(&key) else {
+            // Set by MESA's reader, named by no defaults line.
+            return init.map(|i| i.value(None));
+        };
+        // An element no defaults line names keeps MESA's starting value
+        // (`set_default_controls`, `ctrls_io.f90:714-764`).
+        let covered = self.covers.get(&key).is_none_or(initial::Cover::all);
+        let mut v = match init {
+            Some(i) if !covered => i.value(Some(d.control_type)),
+            _ => d.default_value.clone(),
+        };
         for (sub, x) in &d.element_overrides {
             let sub = sub.trim();
             let hit = sub == ":"

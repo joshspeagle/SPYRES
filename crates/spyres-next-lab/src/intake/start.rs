@@ -189,12 +189,16 @@ pub fn case_start(report: &Report) -> String {
 /// The part's first model, the model number after the start model's:
 /// `initial_model_number` under `set_initial_model_number`
 /// (`run_star_support.f90`), else the saved model's `model_number`
-/// (`read_model.f90:284`) for `load_saved_model`, else 0 for a
-/// pre-main-sequence model (`init.f90:367`); then plus one. `None` when it
-/// cannot be told: a saved model not shipped in `case_dir`, MESA's default
-/// ZAMS model, or another start.
+/// (`read_model.f90:284`) for `load_saved_model`, else 0, which every
+/// other start keeps from `set_starting_star_data` (`init.f90:676`); then
+/// plus one. `model_path` gives the file of `load_model_filename` when
+/// it exists; `None` when it cannot be told (a saved model that is not
+/// there, such as one an earlier part writes).
 #[must_use]
-pub fn part_first_model(report: &Report, case_dir: &Path) -> Option<u64> {
+pub fn part_first_model(
+    report: &Report,
+    model_path: &dyn Fn(&str) -> Option<std::path::PathBuf>,
+) -> Option<u64> {
     let on = |n: &str| job_value(report, n) == Some(".true.");
     let start = if on("set_initial_model_number") {
         job_value(report, "initial_model_number")?
@@ -204,17 +208,15 @@ pub fn part_first_model(report: &Report, case_dir: &Path) -> Option<u64> {
         let file = job_value(report, "load_model_filename")?
             .trim_matches('\'')
             .trim();
-        let model = std::fs::read_to_string(case_dir.join(file)).ok()?;
+        let model = std::fs::read_to_string(model_path(file)?).ok()?;
         model.lines().take(400).find_map(|l| {
             let mut w = l.split_whitespace();
             (w.next() == Some("model_number"))
                 .then(|| w.next()?.parse::<u64>().ok())
                 .flatten()
         })?
-    } else if on("create_pre_main_sequence_model") {
-        0
     } else {
-        return None;
+        0
     };
     Some(start + 1)
 }
@@ -272,7 +274,11 @@ pub fn check_capture(
             manifest.display()
         )
     })?;
-    let part_first = header.parent().and_then(|d| part_first_model(report, d));
+    let part_first = header.parent().and_then(|d| {
+        part_first_model(report, &|f: &str| {
+            Some(d.join(f)).filter(|p| p.is_file())
+        })
+    });
     let verdict = capture_start(&text, "star", &case, &part, part_first);
     let what = format!(
         "started from a saved state, the capture {} of star/{case} part {part}, {}; it {verdict}; the case asks for {start}",
@@ -410,6 +416,10 @@ mod tests {
         d
     }
 
+    fn at(d: &Path) -> impl Fn(&str) -> Option<std::path::PathBuf> + '_ {
+        move |f| Some(d.join(f)).filter(|p| p.is_file())
+    }
+
     #[test]
     fn the_parts_first_model_follows_the_start_model() {
         let d = scratch("mod");
@@ -422,23 +432,24 @@ mod tests {
             ("load_saved_model", ".true."),
             ("load_model_filename", "'m.mod'"),
         ];
-        assert_eq!(part_first_model(&report(&load), &d), Some(393));
+        assert_eq!(part_first_model(&report(&load), &at(&d)), Some(393));
         let set = [
             ("load_saved_model", ".true."),
             ("load_model_filename", "'m.mod'"),
             ("set_initial_model_number", ".true."),
             ("initial_model_number", "0"),
         ];
-        assert_eq!(part_first_model(&report(&set), &d), Some(1));
+        assert_eq!(part_first_model(&report(&set), &at(&d)), Some(1));
         let pre = [("create_pre_main_sequence_model", ".true.")];
-        assert_eq!(part_first_model(&report(&pre), &d), Some(1));
-        // Not shipped, or MESA's default ZAMS model: not known.
+        assert_eq!(part_first_model(&report(&pre), &at(&d)), Some(1));
+        // A saved model that is not there: not known.
         let gone = [
             ("load_saved_model", ".true."),
             ("load_model_filename", "'x.mod'"),
         ];
-        assert_eq!(part_first_model(&report(&gone), &d), None);
-        assert_eq!(part_first_model(&report(&[]), &d), None);
+        assert_eq!(part_first_model(&report(&gone), &at(&d)), None);
+        // MESA's default ZAMS model keeps model number 0.
+        assert_eq!(part_first_model(&report(&[]), &at(&d)), Some(1));
     }
 
     #[test]

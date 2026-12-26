@@ -1692,7 +1692,7 @@ fn c13_pocket_s_mesh_functions_of_composition_reach_the_remesher() {
     // Slots 5-9 make no function (MESA's empty name and weight 0).
     assert!(c.config.mesh_xa[4..]
         .iter()
-        .all(|f| f.species.is_empty() && f.weight == 0.0));
+        .all(|f| f.species.is_empty() && f.weight == 0.0 && f.param == 0.0));
     let line = c
         .report
         .lines
@@ -1715,5 +1715,42 @@ fn a_case_at_mesa_s_mesh_functions_keeps_the_remesher_default() {
     assert_eq!(
         c.config.mesh_xa,
         spyres_next_star::remesh::MeshControls::default().xa
+    );
+}
+
+#[test]
+fn a_mesh_function_of_an_unknown_nuclide_is_reported_as_mesa_s_warning() {
+    let s = scratch_case(
+        "xa_unknown",
+        "  xa_function_species(2) = 'he5'\n  xa_function_weight(2) = 10\n",
+    );
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    let line = c
+        .report
+        .lines
+        .iter()
+        .find(|l| l.name.starts_with("xa_function_"))
+        .expect("line");
+    let text = format!("{:?}", line.class);
+    assert!(
+        text.contains("'he5' is not a nuclide name")
+            && text.contains("unknown species name for mesh function"),
+        "{text}"
+    );
+    // Slot 2 takes MESA's starting param 0 (ctrls_io.f90:740), not slot 1's.
+    assert_eq!(c.config.mesh_xa[1].param, 0.0);
+}
+
+#[test]
+fn xa_mesh_delta_coeff_away_from_its_default_is_refused() {
+    let s = scratch_case("xa_coeff", "  xa_mesh_delta_coeff(1) = 0.5\n");
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    assert!(
+        c.report
+            .refused_keys()
+            .iter()
+            .any(|k| k.starts_with("xa_mesh_delta_coeff")),
+        "{:?}",
+        c.report.refused_keys()
     );
 }

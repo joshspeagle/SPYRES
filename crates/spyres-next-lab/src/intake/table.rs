@@ -1833,10 +1833,22 @@ fn xa_functions(
             "MESA's default mesh function of composition, 30*log10(X(he4) + 1e-2)".to_owned(),
         );
     }
+    let catalog = spyres_chem::NuclideCatalog::builtin_ref();
     let made: Vec<String> = xa
         .iter()
         .filter(|f| f.weight > 0.0 && !f.species.is_empty())
-        .map(|f| format!("{} {:e} {:e}", f.species, f.weight, f.param))
+        .map(|f| {
+            if catalog.get_nuclide_index(&f.species).is_some() {
+                format!("{} {:e} {:e}", f.species, f.weight, f.param)
+            } else {
+                // MESA warns and makes no function (mesh_functions.f90:44-49).
+                format!(
+                    "'{}' is not a nuclide name: MESA prints 'unknown species name for \
+                     mesh function' and makes no function",
+                    f.species
+                )
+            }
+        })
         .collect();
     cfg.mesh_xa = xa;
     Class::Honoured(format!(
