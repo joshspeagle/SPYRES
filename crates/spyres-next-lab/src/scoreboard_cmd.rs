@@ -947,10 +947,11 @@ pub fn parse_declarations_json(
                 "hook" => OwnedControlUse::Hook(what.to_owned()),
                 "output_only" => OwnedControlUse::OutputOnly(what.to_owned()),
                 "unread" => OwnedControlUse::Unread,
+                "refused" => OwnedControlUse::Refused(what.to_owned()),
                 other => {
                     return Err(format!(
                         "{cctx}: unknown usage `{other}` \
-                         (expected hook, output_only, or unread)"
+                         (expected hook, output_only, unread, or refused)"
                     ));
                 }
             };

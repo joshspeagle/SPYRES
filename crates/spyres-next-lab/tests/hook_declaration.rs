@@ -439,3 +439,55 @@ fn an_other_hook_declaration_leaves_a_switch_the_part_does_not_turn_on_alone_and
         .to_string();
     assert!(e.contains("not a use_other_* switch"), "{e}");
 }
+
+#[test]
+fn a_refused_control_declaration_stays_refused_with_its_reason() {
+    let mut c = CaseConfig::read(
+        &header(),
+        &spyres_utils::resolve_mesa_test_inputs_dir(),
+    )
+    .unwrap();
+    const CONTROLS: &[ControlDecl] = &[
+        ControlDecl {
+            name: "x_ctrl(1)",
+            usage: ControlUse::Refused("unimplemented side effect"),
+            reads: "src/run_star_extras.f90:93",
+        },
+        BOTH[1],
+    ];
+    let decl = Declaration {
+        extras_sha256: SHA,
+        controls: CONTROLS,
+        redo_or_retry: &[],
+        other_hooks: &[],
+        not_written: &[],
+    };
+    c.apply_declaration(&decl).unwrap();
+    let Class::Refused { key, why } = class_of(&c, "x_ctrl(1)") else {
+        panic!("{:?}", class_of(&c, "x_ctrl(1)"))
+    };
+    assert_eq!(key, "x_ctrl(1)");
+    assert!(why.contains("unimplemented side effect"), "{why}");
+    assert!(why.contains("src/run_star_extras.f90:93"), "{why}");
+    assert!(c.report.refused_keys().contains("x_ctrl(1)"));
+    assert!(!c.report.refused_keys().contains("x_ctrl(2)"));
+    assert!(!c.report.refused_keys().contains(extras::KEY));
+
+    // JSON round-trip preserves "refused" and its reason.
+    let json = format!(
+        "[{{\"case\": \"conv_core_cpm\", \"extras_sha256\": \"{SHA}\", \
+         \"controls\": [{{\"name\": \"x_ctrl(1)\", \"usage\": \"refused\", \
+         \"hook_or_output\": \"unimplemented side effect\", \
+         \"reads\": \"src/run_star_extras.f90:93\"}}], \
+         \"other_hooks\": [], \"not_written\": [], \"redo_or_retry\": []}}]"
+    );
+    let parsed =
+        spyres_next_lab::scoreboard_cmd::parse_declarations_json(&json)
+            .unwrap();
+    assert_eq!(
+        parsed["conv_core_cpm"].controls[0].usage,
+        spyres_next_lab::intake::OwnedControlUse::Refused(
+            "unimplemented side effect".to_owned()
+        )
+    );
+}

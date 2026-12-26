@@ -682,6 +682,9 @@ pub enum OwnedControlUse {
     OutputOnly(String),
     /// Read by nothing in the case's extras.
     Unread,
+    /// Has an effect the engine does not do yet; kept refused with this
+    /// reason so the scoreboard shows why.
+    Refused(String),
 }
 
 /// Owned counterpart of [`ControlDecl`] for declarations loaded from JSON.
@@ -764,6 +767,9 @@ impl CaseConfig {
                             OwnedControlUse::OutputOnly(w.to_owned())
                         }
                         ControlUse::Unread => OwnedControlUse::Unread,
+                        ControlUse::Refused(why) => {
+                            OwnedControlUse::Refused(why.to_owned())
+                        }
                     },
                     reads: c.reads.to_owned(),
                 })
@@ -879,6 +885,10 @@ impl CaseConfig {
                 "set by the case; read by nothing in its run_star_extras \
                  (declared by its hook set)",
             ),
+            OwnedControlUse::Refused(why) => Class::Refused {
+                key: c.name.clone(),
+                why: format!("{why} ({})", c.reads),
+            },
         };
         for c in &decl.controls {
             match self

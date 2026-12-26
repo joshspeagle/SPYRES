@@ -257,10 +257,52 @@ const HB_2M: Declaration = Declaration {
     ],
 };
 
+const HOT_COOL_WIND: Declaration = Declaration {
+    extras_sha256:
+        "c3933ef9b055130c7265b4320146efa7931e91ee1e419ecd44c1861da7695f43",
+    controls: &[],
+    redo_or_retry: &[],
+    other_hooks: &[],
+    not_written: &[
+        "end-of-run tolerance check of log_surface_luminosity and mass \
+         printed by extras_after_evolve (src/run_star_extras.f90:78-86)",
+    ],
+};
+
+const SEMICONVECTION: Declaration = Declaration {
+    extras_sha256:
+        "7d9f33814788dd6bdf45b8ef90d6df895e614f25ac4aafc0b8a759d9865aa468",
+    controls: &[],
+    redo_or_retry: &[],
+    other_hooks: &[],
+    not_written: &[
+        "end-of-run mixing-type, logT and logRho checks printed by \
+         extras_after_evolve (src/run_star_extras.f90:86-107)",
+    ],
+};
+
+const R_CRB_STAR: Declaration = Declaration {
+    extras_sha256:
+        "8dcce1031bb41e09c783fff79072bad69b808a79bc4ddecc8071fd4ab73baace",
+    controls: &[ControlDecl {
+        name: "x_logical_ctrl(1)",
+        usage: ControlUse::Refused(
+            "extras_after_evolve writes inlist_nzhi, which part 2 reads",
+        ),
+        reads: "src/run_star_extras.f90:83",
+    }],
+    redo_or_retry: &[],
+    other_hooks: &[],
+    not_written: &["inlist_nzhi written by extras_after_evolve \
+         (src/run_star_extras.f90:83-93) and read by part 2 \
+         (inlist_change_abundances:15)"],
+};
+
 /// The declared cases, by test-suite directory name.
 pub const DECLARED: &[(&str, &Declaration)] = &[
     ("15M_dynamo", &DYNAMO_15M),
     ("20M_z2m2_high_rotation", &HIGH_ROTATION_20M),
+    ("R_CrB_star", &R_CRB_STAR),
     ("adjust_net", &ADJUST_NET),
     ("conv_core_cpm", &CONV_CORE_CPM),
     ("diffusion_smoothness", &DIFFUSION_SMOOTHNESS),
@@ -271,4 +313,6 @@ pub const DECLARED: &[(&str, &Declaration)] = &[
     ("gyre_in_mesa_spb", &GYRE),
     ("gyre_in_mesa_wd", &GYRE),
     ("hb_2M", &HB_2M),
+    ("hot_cool_wind", &HOT_COOL_WIND),
+    ("semiconvection", &SEMICONVECTION),
 ];

@@ -129,6 +129,7 @@ pub fn declarations_json() -> String {
                         ControlUse::Hook(h) => ("hook", h),
                         ControlUse::OutputOnly(w) => ("output_only", w),
                         ControlUse::Unread => ("unread", ""),
+                        ControlUse::Refused(why) => ("refused", why),
                     };
                     format!(
                         "{{\"name\": {}, \"usage\": {}, \"hook_or_output\": {}, \
