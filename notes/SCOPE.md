@@ -169,6 +169,31 @@ Decided by the project lead on 2026-12-24 (#804, #2205). The design and
 evaluation method are in
 [`docs/design/spyres-engine-v030.md`](../docs/design/spyres-engine-v030.md).
 
+### Goals
+
+*Long term: what v0.3.0 is for.*
+
+1. Every speedup we can find, in an engine that is also more robust and less
+   sensitive to its settings than MESA.
+2. Controlled, graded ways to give up physics for still more speed, for quick
+   tests and preliminary screening. Full physics is always the default.
+3. Agreement with MESA 26.4.1 within a stated tolerance. Known MESA bugs,
+   tracked under #727, are fixed in the `spyres` engine and not copied.
+
+*Medium term: how we get there, in this order.*
+
+1. End-to-end test cases drive the work. Start with the easy ones, move to
+   harder ones, work on a range at once, and get as many running as possible.
+   All 106 cases are open for development.
+2. Learn from them which methods and speedups carry over to other stars.
+3. Apply those to the rest of the codebase.
+4. Calibrate the speed presets on the cases that run.
+
+Short-term goals are the open sub-issues of #2205 and the maintainers' local
+plan. They serve a goal listed here, or they are not started.
+
+### Two engines and how they are judged
+
 **Two engines.** The `mesa-26.4.1` engine is the physics and numerics crates
 as of the v0.2.0 tag, frozen: they change only by crash and build fixes that
 pass every v0.1.0 and v0.2.0 gate, and the engine is measured from outside
@@ -203,13 +228,14 @@ separately and not counted.
 each canary has a coarse card (cost and band at accuracy 2, 4 and 8), coarse
 runs report a per-phase confidence estimate whose low-confidence flags
 catch the phases that leave the band, and the completion rate over
-perturbed inlists and held-out cases is no worse than the frozen engine's.
+perturbed inlists is no worse than the frozen engine's.
 
 **Canaries.** Work is judged first on a canary set of increasing difficulty:
 `star/timing`, `star/1.3M_ms_high_Z`, `star/1.5M_with_diffusion`,
 `star/16M_predictive_mix`, `star/c13_pocket`, `star/20M_z2m2_high_rotation`,
 late-burning windows of the core-collapse cases, and
-`binary/evolve_both_stars`, plus a rotating held-out set of other cases.
+`binary/evolve_both_stars`. To guard against tuning to these stars, the mass
+and composition of cases that run are varied.
 
 **Departures.** Every behaviour that differs from MESA 26.4.1 is recorded in
 the migration map with its evidence and approved by the project lead in

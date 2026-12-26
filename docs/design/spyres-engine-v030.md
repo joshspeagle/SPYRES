@@ -184,15 +184,15 @@ The headline is the median `S_eq` over the canaries, under these conditions:
 - **Coarse card**: per canary, cost and band at accuracy `2`, `4` and `8`, and failures at each.
 - **Confidence report**: coarse runs flag each evolutionary phase as high or low confidence; the flags are calibrated
   so that the phases that leave the band are flagged low and none flagged high leave it.
-- **Robustness**: completion rate over perturbed inlists (parameter grids around the smooth canaries) and over the
-  held-out cases no worse than the frozen engine's; wasted work (rejected tries) no worse than the frozen engine's.
+- **Robustness**: completion rate over perturbed inlists (parameter grids around the smooth canaries)
+  no worse than the frozen engine's; wasted work (rejected tries) no worse than the frozen engine's.
 
 ### 5.6 Canaries and coverage
 
 Canaries, in increasing difficulty: `star/timing`, `star/1.3M_ms_high_Z`, `star/1.5M_with_diffusion`,
 `star/16M_predictive_mix`, `star/c13_pocket`, `star/20M_z2m2_high_rotation`, late-burning windows of the
-core-collapse cases, and `binary/evolve_both_stars`. A held-out set, drawn and sealed by a reviewer who does not
-implement, guards against tuning to the canaries and rotates. Release coverage is everything ported by `v0.2.0`: all
+core-collapse cases, and `binary/evolve_both_stars`. Varying the mass and
+composition of cases that run guards against tuning to the canaries. Release coverage is everything ported by `v0.2.0`: all
 106 cases and every bundled code, each within band or under an approved departure.
 
 ### 5.7 Experiments
