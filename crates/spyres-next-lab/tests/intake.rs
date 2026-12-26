@@ -1496,3 +1496,63 @@ fn a_user_table_set_an_unset_zbase_with_type2_and_initial_zfracs_under_rsp_stay_
         );
     }
 }
+
+#[test]
+fn solver_tuning_and_switched_off_controls_are_classed_and_live_ones_stay_refused(
+) {
+    let read = |star_job: &str, controls: &str| {
+        let s = Scratch::new(
+            "small",
+            &[(
+                "head",
+                &format!("&star_job\n{star_job}/\n&eos\n/\n&kap\n  Zbase = 0.02\n/\n&controls\n{controls}/\n"),
+            )],
+        );
+        CaseConfig::read(&s.path("head"), &inputs()).unwrap()
+    };
+    let starts = |c: &CaseConfig, g: &str, n: &str, p: &str| {
+        let k = class_of(c, g, n);
+        assert!(k.starts_with(p), "{n}: {k}");
+    };
+    let c = read(
+        "  new_Z = 0.03\n  dump_missing_metals_into_heaviest = .false.\n",
+        "  convergence_ignore_equL_residuals = .true.\n  scale_max_correction = 0.1\n  ignore_species_in_max_correction = .true.\n  warning_limit_for_max_residual = 1d99\n  op_split_burn_min_T = 1d9\n  gradT_excess_f2 = 1d-2\n",
+    );
+    starts(&c, "star_job", "new_z", "Inert(");
+    starts(
+        &c,
+        "star_job",
+        "dump_missing_metals_into_heaviest",
+        "Borrowed(",
+    );
+    starts(
+        &c,
+        "controls",
+        "convergence_ignore_equl_residuals",
+        "Shortcut(",
+    );
+    starts(&c, "controls", "scale_max_correction", "Shortcut(");
+    starts(
+        &c,
+        "controls",
+        "ignore_species_in_max_correction",
+        "Shortcut(",
+    );
+    starts(&c, "controls", "warning_limit_for_max_residual", "Inert(");
+    starts(&c, "controls", "op_split_burn_min_t", "Inert(");
+    starts(&c, "controls", "gradt_excess_f2", "Inert(");
+    // With the switches on, the start-state and shortcut classes apply,
+    // and the live gradT excess reduction stays refused.
+    let c = read(
+        "  new_Z = 0.03\n  change_initial_Z = .true.\n",
+        "  op_split_burn = .true.\n  op_split_burn_min_T = 1d9\n  okay_to_reduce_gradT_excess = .true.\n  gradT_excess_f2 = 1d-2\n",
+    );
+    starts(&c, "star_job", "new_z", "Borrowed(");
+    starts(&c, "controls", "op_split_burn_min_t", "Shortcut(");
+    let refused = c.report.refused_keys();
+    assert!(
+        refused.contains("okay_to_reduce_gradt_excess"),
+        "{refused:?}"
+    );
+    assert!(refused.contains("gradt_excess_f2"), "{refused:?}");
+}

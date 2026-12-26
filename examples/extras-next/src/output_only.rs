@@ -51,6 +51,7 @@ const DYNAMO_15M: Declaration = Declaration {
         "end-of-run range checks",
         "src/run_star_extras.f90:87",
     )],
+    redo_or_retry: &[],
     not_written: &[
         "end-of-run range checks of mass, rotation and mixing printed by \
          extras_after_evolve (src/run_star_extras.f90:87-115)",
@@ -66,6 +67,7 @@ const HIGH_ROTATION_20M: Declaration = Declaration {
         unread("x_ctrl(23)"),
         unread("x_ctrl(24)"),
     ],
+    redo_or_retry: &[],
     not_written: &[
         "profile column zbar_div_abar (src/run_star_extras.f90:124-143)",
     ],
@@ -79,6 +81,7 @@ const ADJUST_NET: Declaration = Declaration {
         "end-of-run species count and testhub value",
         "src/run_star_extras.f90:79",
     )],
+    redo_or_retry: &[],
     not_written: &[
         "end-of-run species-count message and testhub value num_isos \
          (src/run_star_extras.f90:79-88)",
@@ -100,6 +103,7 @@ const CONV_CORE_CPM: Declaration = Declaration {
             "src/run_star_extras.f90:94",
         ),
     ],
+    redo_or_retry: &[],
     not_written: &["end-of-run range check of mass_conv_core \
          (src/run_star_extras.f90:93-107)"],
 };
@@ -112,6 +116,7 @@ const DIFFUSION_SMOOTHNESS: Declaration = Declaration {
         "end-of-run smoothness check of brunt_N2_composition_term",
         "src/run_star_extras.f90:80",
     )],
+    redo_or_retry: &[],
     not_written: &["end-of-run smoothness check of brunt_N2_composition_term \
          (src/run_star_extras.f90:80-99)"],
 };
@@ -173,6 +178,7 @@ const GYRE_SHA: &str =
 const GYRE: Declaration = Declaration {
     extras_sha256: GYRE_SHA,
     controls: &GYRE_CONTROLS,
+    redo_or_retry: &[],
     not_written: &GYRE_NOT_WRITTEN,
 };
 
@@ -194,6 +200,7 @@ const GYRE_RSG: Declaration = Declaration {
         unread("x_ctrl(23)"),
         unread("x_ctrl(24)"),
     ],
+    redo_or_retry: &[],
     not_written: &GYRE_NOT_WRITTEN,
 };
 
@@ -218,6 +225,7 @@ const HB_2M: Declaration = Declaration {
             "src/run_star_extras.f90:136",
         ),
     ],
+    redo_or_retry: &[],
     not_written: &[
         "history column mass_conv_core_y050 (src/run_star_extras.f90:172-186), \
          set by extras_finish_step at the first step with center_he4 < 0.5 \

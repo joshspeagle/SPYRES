@@ -66,6 +66,64 @@ fn refused(key: &str, why: &str) -> Class {
     }
 }
 
+/// `new_Z`: MESA reads it only to change or relax Z when the run starts
+/// (`run_star_support.f90:2290-2298, 2386-2398`), before the capture the
+/// engine starts from.
+fn new_z(v: &dyn Values) -> Class {
+    let on = |n: &str| flag(v.get("star_job", n, 1)) == Some(true);
+    if ["change_z", "change_initial_z", "relax_z", "relax_initial_z"]
+        .iter()
+        .any(|n| on(n))
+    {
+        Class::Borrowed(
+            "start state: the frozen engine's capture of this case, taken after Z was changed or relaxed"
+                .to_owned(),
+        )
+    } else {
+        Class::Inert(
+            "read only with change_Z, change_initial_Z, relax_Z or relax_initial_Z (run_star_support.f90:2290-2298, 2386-2398), all off",
+        )
+    }
+}
+
+/// Controls set away from MESA's default that act only inside MESA's own
+/// Newton iteration or behind a switch that is off (`#2225`); `None` for
+/// the others.
+fn solver_and_switch_controls(name: &str, v: &dyn Values) -> Option<Class> {
+    let get = |n: &str| v.get("controls", n, 1);
+    Some(match name {
+        "convergence_ignore_equl_residuals" => Class::Shortcut(format!(
+            "{NEWTON_STOP_TEXT}; MESA here leaves the temperature-gradient equation out of its residual norms (solver_support.f90:217)"
+        )),
+        "scale_max_correction" | "ignore_species_in_max_correction" => {
+            Class::Shortcut(format!(
+                "{NEWTON_ITERATION_TEXT}; MESA here caps or measures its largest correction (star_solver.f90:398-411, solver_support.f90:443-488)"
+            ))
+        }
+        "warning_limit_for_max_residual" => {
+            Class::Inert("prints a warning only (star_solver.f90:615-617)")
+        }
+        "op_split_burn_min_t" => {
+            if flag(get("op_split_burn")) == Some(true) {
+                Class::Shortcut(
+                    "the engine splits burning from the structure solve at every T; MESA splits it only in cells above op_split_burn_min_T and couples it below (hydro_chem_eqns.f90:113, net.f90:162)"
+                        .to_owned(),
+                )
+            } else {
+                Class::Inert("acts only with op_split_burn (evolve.f90:1221-1225)")
+            }
+        }
+        n if n.starts_with("gradt_excess_")
+            && flag(get("okay_to_reduce_gradt_excess")) != Some(true) =>
+        {
+            Class::Inert(
+                "acts only with okay_to_reduce_gradT_excess, off: gradT_excess_alpha is then 0 and no cell is boosted (turb_info.f90:369, 422-425)",
+            )
+        }
+        _ => return None,
+    })
+}
+
 /// What the opacity's fast route serves, for the run record (`#2225`).
 const KAP_ROUTES: &str = "the fast route serves Type 1 points above the low-T blend; low T, the blends, Type 2 and Compton points take the frozen kap_get";
 
@@ -220,6 +278,10 @@ pub(crate) const START_ONLY: &[&str] = &[
     "set_initial_dt",
     "years_for_initial_dt",
     "seconds_for_initial_dt",
+    // Read only when a start model's composition is built: the pre-main-
+    // sequence and initial models and set_uniform_initial_composition
+    // (run_star_support.f90:1665, 1694, 2232).
+    "dump_missing_metals_into_heaviest",
 ];
 
 /// MESA's mass-fraction limits (`xa_limits.rs`), applied at their defaults.
@@ -1852,6 +1914,7 @@ pub fn classify(
                     ))
                 })
             }
+            "new_z" if !at_default(name) => Some(new_z(v)),
             n if START_ONLY.contains(&n) || n.starts_with("pre_ms_") => {
                 Some(Class::Borrowed(
                     "start state: the frozen engine's capture of this case"
@@ -1867,6 +1930,11 @@ pub fn classify(
         };
     }
     // &controls.
+    if !at_default(name) {
+        if let Some(c) = solver_and_switch_controls(name, v) {
+            return Some(c);
+        }
+    }
     let winds = !text(v.get(group, "cool_wind_rgb_scheme", 1)).is_empty()
         || !text(v.get(group, "cool_wind_agb_scheme", 1)).is_empty()
         || !text(v.get(group, "hot_wind_scheme", 1)).is_empty();

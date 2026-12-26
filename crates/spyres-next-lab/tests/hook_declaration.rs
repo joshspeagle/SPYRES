@@ -77,6 +77,7 @@ fn declared_output_only_entries_are_output_missing_and_listed() {
     let decl = Declaration {
         extras_sha256: SHA,
         controls: BOTH,
+        redo_or_retry: &[],
         not_written: &["end-of-run check message (run_star_extras.f90:98-107)"],
     };
     let mut c = CaseConfig::read(
@@ -113,6 +114,7 @@ fn an_undeclared_set_entry_stays_refused() {
     let decl = Declaration {
         extras_sha256: SHA,
         controls: &BOTH[..1],
+        redo_or_retry: &[],
         not_written: &[],
     };
     let mut c = CaseConfig::read(
@@ -130,6 +132,7 @@ fn a_declaration_from_another_extras_file_is_refused() {
     let decl = Declaration {
         extras_sha256: "00",
         controls: BOTH,
+        redo_or_retry: &[],
         not_written: &[],
     };
     let e = CaseConfig::from_inlists_hooked(
@@ -142,6 +145,26 @@ fn a_declaration_from_another_extras_file_is_refused() {
     .unwrap_err()
     .to_string();
     assert!(e.contains("run_star_extras") && e.contains(SHA), "{e}");
+}
+
+#[test]
+fn a_declaration_that_asks_for_a_redo_or_retry_is_refused() {
+    let decl = Declaration {
+        extras_sha256: SHA,
+        controls: BOTH,
+        redo_or_retry: &["src/run_star_extras.f90:1"],
+        not_written: &[],
+    };
+    let e = CaseConfig::from_inlists_hooked(
+        &header(),
+        &spyres_utils::resolve_mesa_test_inputs_dir(),
+        &[],
+        false,
+        Some(&decl),
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(e.contains("redo or retry") && e.contains(":1"), "{e}");
 }
 
 #[test]
@@ -158,6 +181,7 @@ fn entries_read_at_their_default_and_unread_entries_get_lines() {
     let decl = Declaration {
         extras_sha256: SHA,
         controls: WITH_DEFAULT,
+        redo_or_retry: &[],
         not_written: &[],
     };
     let mut c = CaseConfig::read(
@@ -195,6 +219,7 @@ fn a_declaration_naming_an_engine_control_is_refused() {
         let decl = Declaration {
             extras_sha256: SHA,
             controls,
+            redo_or_retry: &[],
             not_written: &[],
         };
         let mut c = CaseConfig::read(
@@ -236,6 +261,7 @@ fn the_extras_gate_accepts_mesa_s_templates_and_refuses_the_rest() {
     let decl = Declaration {
         extras_sha256: SHA,
         controls: BOTH,
+        redo_or_retry: &[],
         not_written: &[],
     };
     let mut ok = c.clone();

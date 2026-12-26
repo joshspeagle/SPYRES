@@ -638,8 +638,9 @@ impl CaseConfig {
     /// # Errors
     ///
     /// [`ConfigError::InvalidSetting`] when the declaration names anything
-    /// but an `x_*ctrl` entry, or when the case's `src/run_star_extras.f90`
-    /// cannot be read or is not the file the declaration was written from.
+    /// but an `x_*ctrl` entry or lists a redo or retry, or when the case's
+    /// `src/run_star_extras.f90` cannot be read or is not the file the
+    /// declaration was written from.
     pub fn apply_declaration(
         &mut self,
         decl: &Declaration,
@@ -665,6 +666,19 @@ impl CaseConfig {
                      written from {}",
                     path.display(),
                     decl.extras_sha256
+                ),
+            });
+        }
+        // The hooks see accepted steps only; a redo or retry asked by the
+        // extras needs the per-try call, which does not exist yet.
+        if !decl.redo_or_retry.is_empty() {
+            return Err(ConfigError::InvalidSetting {
+                name: "run_star_extras",
+                value: format!(
+                    "the case's extras ask for a redo or retry of the step \
+                     ({}); case hooks run on accepted steps only, and the \
+                     call on each try that this needs is not implemented",
+                    decl.redo_or_retry.join(", ")
                 ),
             });
         }
