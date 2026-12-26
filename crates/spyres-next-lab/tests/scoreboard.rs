@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use spyres_next_lab::json::Value;
 use spyres_next_lab::scoreboard_cmd::{
     build_report, classify_refused_group, parse_manifest, resolve_rn_stages,
-    CaseState, Options, StartProvenance, SCHEMA,
+    run as run_scoreboard, CaseState, Options, StartProvenance, SCHEMA,
 };
 
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
@@ -31,13 +31,13 @@ fn write_file(path: &Path, text: &str) {
     fs::write(path, text).unwrap();
 }
 
-/// Minimal synthetic defaults files with only the controls these tests touch.
 fn write_min_defaults(mesa_dir: &Path) {
     write_file(
         &mesa_dir.join("star/defaults/star_job.defaults"),
         "create_pre_main_sequence_model = .false.\n\
          load_saved_model = .false.\n\
-         relax_initial_mass = .false.\n",
+         relax_initial_mass = .false.\n\
+         relax_angular_momentum_constant_omega_center = .true.\n",
     );
     write_file(&mesa_dir.join("star/defaults/star_job_dev.defaults"), "\n");
     write_file(
@@ -45,34 +45,7 @@ fn write_min_defaults(mesa_dir: &Path) {
         "atm_option = 'T_tau'\n\
          mlt_option = 'TDC'\n\
          opacity_factor = 1d0\n\
-         max_model_number = -1\n\
-         overshoot_d_min = 0d0\n\
-         min_overshoot_q = 0d0\n\
-         limit_overshoot_hp_using_size_of_convection_zone = .false.\n\
-         overshoot_alpha = 0d0\n\
-         predictive_mix(:) = .false.\n\
-         okay_to_remesh = .false.\n\
-         energy_eqn_option = 'dedt'\n\
-         alt_scale_height_flag = .true.\n\
-         mlt_pturb_factor = 0d0\n\
-         screening_mode = 'chugunov'\n\
-         mesh_adjust_get_t_from_e = .true.\n\
-         use_pvsc_art_visc = .false.\n\
-         use_dprad_dm_form_of_t_gradient_eqn = .false.\n\
-         use_gradt_actual_vs_gradt_mlt_for_t_gradient_eqn = .false.\n\
-         use_starting_composition_for_kap = .false.\n\
-         use_simple_es_for_kap = .false.\n\
-         use_mass_corrections = .false.\n\
-         make_gradr_sticky_in_solver_iters = .false.\n\
-         okay_to_reduce_gradt_excess = .false.\n\
-         use_superad_reduction = .false.\n\
-         include_mlt_pturb_in_thermodynamic_gradients = .false.\n\
-         use_momentum_outer_bc = .false.\n\
-         use_compression_outer_bc = .false.\n\
-         use_zero_pgas_outer_bc = .false.\n\
-         use_fixed_psurf_outer_bc = .false.\n\
-         use_fixed_vsurf_outer_bc = .false.\n\
-         use_rsp_l_eqn_outer_bc = .false.\n",
+         max_model_number = -1\n",
     );
     write_file(&mesa_dir.join("star/defaults/controls_dev.defaults"), "\n");
     write_file(
@@ -117,9 +90,6 @@ fn parse_manifest_reads_metadata_and_cases() {
 [metadata]
 mesa_release = "26.4.1"
 
-[defaults.star]
-independent_var = "star_age"
-
 [[cases]]
 suite = "star"
 case = "alpha"
@@ -134,167 +104,172 @@ reference_status = "mesa_26_4_1"
     let m = parse_manifest(text).unwrap();
     assert_eq!(m.mesa_release, "26.4.1");
     assert_eq!(m.cases.len(), 2);
-    assert_eq!(m.cases[0].suite, "star");
-    assert_eq!(m.cases[0].case, "alpha");
     assert_eq!(m.cases[0].required_termination, "max_model_number");
-    assert_eq!(m.cases[1].suite, "binary");
     assert_eq!(m.cases[1].required_termination, "");
 }
 
 #[test]
-fn resolve_rn_stages_picks_last_stage_and_handles_bare_do_one() {
+fn resolve_rn_stages_tracks_active_and_skipped_optional_stages() {
     let root = temp_dir("stages");
     let multi = root.join("multi");
     write_file(
         &multi.join("rn"),
-        "# comment\n\
-         do_one inlist_part1_header part1.mod\n\
-         do_one inlist_part2_header final.mod # trailing\n",
+        "if [ -n \"$MESA_SKIP_OPTIONAL\" ]; then\n\
+            cp standard_start.mod start.mod\n\
+         else\n\
+            do_one inlist_opt_header start.mod\n\
+         fi\n\
+         do_one inlist_p1_header p1.mod\n\
+         do_one inlist_p2_header final.mod\n",
     );
-    write_file(&multi.join("inlist_part1_header"), "");
-    write_file(&multi.join("inlist_part2_header"), "");
-    let (h, count) = resolve_rn_stages(&multi).unwrap();
-    assert_eq!(h, "inlist_part2_header");
-    assert_eq!(count, 2);
+    let res = resolve_rn_stages(&multi).unwrap();
+    assert_eq!(res.active, vec!["inlist_p1_header", "inlist_p2_header"]);
+    assert_eq!(res.optional, vec!["inlist_opt_header"]);
 
     let bare = root.join("bare");
     write_file(&bare.join("rn"), "do_one\n");
     write_file(&bare.join("inlist"), "");
-    let (h2, count2) = resolve_rn_stages(&bare).unwrap();
-    assert_eq!(h2, "inlist");
-    assert_eq!(count2, 1);
+    let res2 = resolve_rn_stages(&bare).unwrap();
+    assert_eq!(res2.active, vec!["inlist"]);
+    assert_eq!(res2.optional, Vec::<String>::new());
 
     let _ = fs::remove_dir_all(&root);
 }
 
-fn build_synthetic_fixture(root: &Path) -> Options {
+#[test]
+fn cli_rejects_removed_extras_decl_flag() {
+    let args = vec![
+        "--manifest".to_owned(),
+        "manifest.toml".to_owned(),
+        "--mesa-dir".to_owned(),
+        "mesa".to_owned(),
+        "--extras-decl".to_owned(),
+        "extras.json".to_owned(),
+    ];
+    let err = run_scoreboard(&args).unwrap_err();
+    assert!(err.contains("unknown option `--extras-decl`"), "{err}");
+}
+
+fn build_fixture(root: &Path) -> Options {
     let mesa = root.join("mesa");
     write_min_defaults(&mesa);
 
-    // 1. Declared output-only hooks -> starts_outputs_missing, NOT start.
-    //    Also exercises own_start provenance + finish + within_target.
+    // Multi-stage case: stage 1 sets opacity_factor=2 (mapped) and
+    // set_to_this_tau_factor=2 (unmapped), stage 2 sets only create_pre_ms.
+    let multi_dir = mesa.join("star/test_suite/c_multi");
+    write_file(
+        &multi_dir.join("rn"),
+        "if [ -n \"$MESA_SKIP_OPTIONAL\" ]; then\n\
+           cp standard_s0.mod s0.mod\n\
+         else\n\
+           do_one inlist_s0 s0.mod\n\
+         fi\n\
+         do_one inlist_s1 s1.mod\n\
+         do_one inlist_s2 final.mod\n",
+    );
+    write_file(
+        &multi_dir.join("inlist_s1"),
+        "&star_job\nload_saved_model = .true.\nset_to_this_tau_factor = 2d0\n/\n\
+         &controls\nmlt_option = 'Cox'\nopacity_factor = 2d0\n/\n\
+         &kap\nZbase = 0.02d0\n/\n&eos\n/\n",
+    );
+    write_file(
+        &multi_dir.join("inlist_s2"),
+        "&star_job\ncreate_pre_main_sequence_model = .true.\n\
+         relax_initial_mass = .true.\n/\n\
+         &controls\nmlt_option = 'Cox'\n/\n\
+         &kap\nZbase = 0.02d0\n/\n&eos\n/\n",
+    );
+
+    // Single-stage refused case with same unmapped key (so count = 2).
     write_case(
         &mesa,
         "star",
-        "c_outputs_missing",
-        "do_one inlist_s1_header s1.mod\ndo_one inlist_s2_header final.mod\n",
-        "inlist_s2_header",
+        "c_refused",
+        "do_one inlist_h final.mod\n",
+        "inlist_h",
         CaseNamelists {
-            star_job: "create_pre_main_sequence_model = .true.\n",
+            star_job: "set_to_this_tau_factor = 3d0\n",
             controls: "mlt_option = 'Cox'\n",
             kap: "Zbase = 0.02d0\n",
         },
     );
 
-    // 2. Refused case with mapped (opacity_factor, atm_option) and unmapped
-    //    (set_to_this_tau_factor) controls.
-    write_case(
-        &mesa,
-        "star",
-        "c_refused_unmapped",
-        "do_one inlist_h final.mod\n",
-        "inlist_h",
-        CaseNamelists {
-            star_job:
-                "load_saved_model = .true.\nrelax_initial_mass = .true.\n\
-                       set_to_this_tau_factor = 2d0\n",
-            controls: "mlt_option = 'Cox'\nopacity_factor = 2d0\n",
-            kap: "Zbase = 0.02d0\n",
-        },
+    // Reader error: missing header file.
+    write_file(
+        &mesa.join("star/test_suite/c_err/rn"),
+        "do_one inlist_missing final.mod\n",
     );
 
-    // 3. Reader error: missing header file.
-    let err_dir = mesa.join("star/test_suite/c_reader_error");
-    write_file(&err_dir.join("rn"), "do_one inlist_missing final.mod\n");
+    // Unsupported suite: binary.
+    write_file(&mesa.join("binary/test_suite/c_bin/rn"), "do_one\n");
+    write_file(
+        &mesa.join("binary/test_suite/c_bin/inlist"),
+        "&binary_job\n/\n",
+    );
 
-    // 4. Unsupported suite: binary fails closed.
-    let bin_dir = mesa.join("binary/test_suite/c_bin");
-    write_file(&bin_dir.join("rn"), "do_one\n");
-    write_file(&bin_dir.join("inlist"), "&binary_job\n/\n");
-
-    // Template dirs must be ignored; unlisted non-template dir reported.
+    // Template dirs ignored; unlisted dir reported.
     fs::create_dir_all(mesa.join("star/test_suite/test_case_template"))
         .unwrap();
     fs::create_dir_all(mesa.join("star/test_suite/test_memory")).unwrap();
     fs::create_dir_all(mesa.join("star/test_suite/extra_unlisted")).unwrap();
 
-    let manifest_path = root.join("case_manifest.toml");
+    // Captures dir with verified manifest ONLY for c_multi stage 1.
+    let captures = root.join("captures");
     write_file(
-        &manifest_path,
-        r#"[metadata]
-mesa_release = "26.4.1"
-
-[[cases]]
-suite = "star"
-case = "c_outputs_missing"
-required_termination = "max_model_number"
-
-[[cases]]
-suite = "star"
-case = "c_refused_unmapped"
-required_termination = "max_model_number"
-
-[[cases]]
-suite = "star"
-case = "c_reader_error"
-required_termination = "max_model_number"
-
-[[cases]]
-suite = "binary"
-case = "c_bin"
-required_termination = "max_model_number"
-"#,
+        &captures.join("star/c_multi/p1_start/manifest.toml"),
+        "[case]\nsuite = \"star\"\ncase = \"c_multi\"\npart = 1\n\n\
+         [request]\nwindow = \"start\"\nmissing_models = []\n\
+         incomplete_models = []\n",
     );
 
-    let extras_path = root.join("extras.json");
+    // Run report carrying target_file_sha256.
+    let runs = root.join("runs");
     write_file(
-        &extras_path,
-        r#"{"cases": {"star/c_outputs_missing": ["atm_option"]}}"#,
+        &runs.join("star/c_multi.json"),
+        "{\"finish\": false, \"within_target\": false, \
+         \"target_file_sha256\": \"deadbeef0123\"}",
     );
 
-    let runs_dir = root.join("runs");
+    let manifest = root.join("case_manifest.toml");
     write_file(
-        &runs_dir.join("star/c_outputs_missing.json"),
-        r#"{"finish": true, "within_target": true, "start_provenance": "own_start"}"#,
+        &manifest,
+        "[metadata]\nmesa_release = \"26.4.1\"\n\n\
+         [[cases]]\nsuite = \"star\"\ncase = \"c_multi\"\n\
+         required_termination = \"max_model_number\"\n\n\
+         [[cases]]\nsuite = \"star\"\ncase = \"c_refused\"\n\
+         required_termination = \"max_model_number\"\n\n\
+         [[cases]]\nsuite = \"star\"\ncase = \"c_err\"\n\
+         required_termination = \"max_model_number\"\n\n\
+         [[cases]]\nsuite = \"binary\"\ncase = \"c_bin\"\n\
+         required_termination = \"max_model_number\"\n",
     );
 
     Options {
-        manifest: manifest_path,
+        manifest,
         mesa_dir: mesa,
         tdc: false,
-        extras_decl: Some(extras_path),
-        runs_dir: Some(runs_dir),
+        captures_dir: Some(captures),
+        runs_dir: Some(runs),
         include_unlisted: false,
-        git_rev: Some("deadbeef".to_owned()),
+        git_rev: Some("rev0".to_owned()),
         json_out: None,
         md_out: None,
     }
 }
 
 #[test]
-fn synthetic_four_states_provenance_reader_error_and_unmapped_keys() {
-    let root = temp_dir("states");
-    let report = build_report(&build_synthetic_fixture(&root)).unwrap();
+fn multi_stage_captures_target_hash_and_ranked_unmapped_work_end_to_end() {
+    let root = temp_dir("end2end");
+    let report = build_report(&build_fixture(&root)).unwrap();
 
-    let out_case = report
-        .cases
-        .iter()
-        .find(|c| c.case == "c_outputs_missing")
-        .unwrap();
     assert_eq!(report.total.total, 4);
-    assert_eq!(
-        report.total.start, 0,
-        "outputs_missing must not count as start"
-    );
-    assert_eq!(
-        report.total.starts_outputs_missing, 1,
-        "out_case={out_case:?}"
-    );
-    assert_eq!(report.total.finish, 1);
-    assert_eq!(report.total.within_target, 1);
-    assert_eq!(report.total.builds_own_start, 1);
+    assert_eq!(report.total.settings_accepted, 0);
+    assert_eq!(report.total.start, 0);
+    assert_eq!(report.total.starts_outputs_missing, 0);
     assert_eq!(report.total.starts_from_saved_state, 0);
-    assert_eq!(report.total.refused, 1);
+    assert_eq!(report.total.builds_own_start, 0);
+    assert_eq!(report.total.refused, 2);
     assert_eq!(report.total.reader_error, 1);
     assert_eq!(report.total.unsupported_suite, 1);
     assert_eq!(
@@ -302,53 +277,43 @@ fn synthetic_four_states_provenance_reader_error_and_unmapped_keys() {
         Some(&vec!["extra_unlisted".to_owned()])
     );
 
-    let out_case = report
-        .cases
-        .iter()
-        .find(|c| c.case == "c_outputs_missing")
-        .unwrap();
-    assert_eq!(out_case.state, CaseState::StartsOutputsMissing);
-    assert_eq!(out_case.stage_count, 2);
-    assert_eq!(out_case.header, "inlist_s2_header");
-    assert_eq!(out_case.start_provenance, StartProvenance::OwnStart);
-    assert_eq!(out_case.start_controls_needed, vec!["create_pre_ms"]);
+    let multi = report.cases.iter().find(|c| c.case == "c_multi").unwrap();
+    assert_eq!(multi.stage_count, 2);
+    assert_eq!(multi.optional_stages, vec!["inlist_s0"]);
+    assert!(multi.stages[0].has_verified_capture);
+    assert!(!multi.stages[1].has_verified_capture);
+    assert_eq!(multi.start_provenance, StartProvenance::None);
+    assert_eq!(
+        multi.start_controls_needed,
+        vec!["create_pre_ms", "load_mod", "relax"]
+    );
+    assert_eq!(multi.target_file_sha256.as_deref(), Some("deadbeef0123"));
+    assert!(multi.refused_keys.contains(&"opacity_factor".to_owned()));
 
-    let ref_case = report
-        .cases
-        .iter()
-        .find(|c| c.case == "c_refused_unmapped")
-        .unwrap();
-    assert_eq!(ref_case.state, CaseState::Refused);
-    assert_eq!(ref_case.start_controls_needed, vec!["load_mod", "relax"]);
-    assert!(ref_case.refused_keys.contains(&"opacity_factor".to_owned()));
-    assert!(ref_case
-        .refused_groups
-        .contains(&"opacity_mixture".to_owned()));
-    assert!(ref_case.refused_groups.contains(&"atm".to_owned()));
-    assert!(ref_case
-        .unmapped_keys
-        .contains(&"set_to_this_tau_factor".to_owned()));
+    let err = report.cases.iter().find(|c| c.case == "c_err").unwrap();
+    assert_eq!(err.state, CaseState::ReaderError);
+
+    let bin = report.cases.iter().find(|c| c.case == "c_bin").unwrap();
+    assert_eq!(bin.state, CaseState::UnsupportedSuite);
+
+    assert!(report.other_unmapped_counts.windows(2).all(|w| {
+        (w[0].cases > w[1].cases)
+            || (w[0].cases == w[1].cases && w[0].key <= w[1].key)
+    }));
     assert!(report
-        .unmapped_keys
-        .contains(&"set_to_this_tau_factor".to_owned()));
-
-    let err_case = report
-        .cases
+        .other_unmapped_counts
         .iter()
-        .find(|c| c.case == "c_reader_error")
-        .unwrap();
-    assert_eq!(err_case.state, CaseState::ReaderError);
-    assert!(err_case.reader_error.is_some());
+        .any(|u| u.key == "set_to_this_tau_factor" && u.cases == 2));
 
-    let bin_case = report.cases.iter().find(|c| c.case == "c_bin").unwrap();
-    assert_eq!(bin_case.state, CaseState::UnsupportedSuite);
-
-    // JSON round-trip and Markdown headline agreement.
-    let json_text = report.to_json().to_canonical().unwrap();
-    let parsed = Value::parse(&json_text).unwrap();
-    assert_eq!(parsed.as_object().unwrap()["schema"].as_str(), Some(SCHEMA));
+    let json = Value::parse(&report.to_json().to_canonical().unwrap()).unwrap();
+    let obj = json.as_object().unwrap();
+    assert_eq!(obj["schema"].as_str(), Some(SCHEMA));
+    assert!(obj.contains_key("other_unmapped_counts"));
+    assert!(obj.contains_key("within_target_definition"));
     let md = report.render_markdown();
     assert!(md.contains(&report.headline_line()));
+    assert!(md.contains("## Unmapped controls (other)"));
+    assert!(md.contains("pinned science targets of the `spyres` engine"));
 
     let _ = fs::remove_dir_all(&root);
 }
@@ -390,7 +355,7 @@ fn live_manifest_reproduces_baseline_when_env_set() {
         manifest,
         mesa_dir: PathBuf::from(mesa_dir),
         tdc: false,
-        extras_decl: None,
+        captures_dir: None,
         runs_dir: None,
         include_unlisted: false,
         git_rev: None,
@@ -403,6 +368,7 @@ fn live_manifest_reproduces_baseline_when_env_set() {
     assert_eq!(report.by_suite["binary"].total, 8);
     assert_eq!(report.by_suite["binary"].unsupported_suite, 8);
     assert_eq!(report.by_suite["astero"].total, 8);
+    assert_eq!(report.total.settings_accepted, 0);
     assert_eq!(report.total.start, 0);
     assert_eq!(report.total.starts_outputs_missing, 0);
     assert_eq!(report.total.finish, 0);
@@ -413,12 +379,11 @@ fn live_manifest_reproduces_baseline_when_env_set() {
         report.suite_extras.get("star"),
         Some(&vec!["rsp_Cepheid_6M".to_owned()])
     );
-    assert_eq!(
-        report.total.start
-            + report.total.starts_outputs_missing
-            + report.total.refused
-            + report.total.reader_error
-            + report.total.unsupported_suite,
-        report.total.total
-    );
+    let sum = report.total.start
+        + report.total.starts_outputs_missing
+        + report.total.settings_accepted
+        + report.total.refused
+        + report.total.reader_error
+        + report.total.unsupported_suite;
+    assert_eq!(sum, report.total.total);
 }

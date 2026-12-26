@@ -3,18 +3,20 @@
 //!
 //! ```text
 //! spyres-lab scoreboard --manifest PATH --mesa-dir PATH
-//!                       [--tdc] [--extras-decl PATH] [--runs-dir PATH]
+//!                       [--tdc] [--captures-dir PATH] [--runs-dir PATH]
 //!                       [--include-unlisted] [--git-rev REV]
 //!                       [--json-out PATH] [--md-out PATH]
 //! ```
 //!
-//! Runs every case in `case_manifest.toml` through [`crate::intake`]
-//! unchanged, resolves the scored header inlist from each case's `rn` script,
-//! separates the four headline states (`start`, `starts_outputs_missing`,
-//! `finish`, `within_target`), tracks start provenance separately
-//! (`starts_from_saved_state` vs `builds_own_start`), surfaces reader errors
-//! and unsupported suites explicitly, and groups every refused control into a
-//! single feature bucket with an `other` / `unmapped_keys` catch-all.
+//! Runs every active `MESA_SKIP_OPTIONAL=t` stage of every case in
+//! `case_manifest.toml` through [`crate::intake`] unchanged (loading MESA's
+//! defaults once), separates `settings_accepted` from verified `start`
+//! (requiring either verified captures for every active stage under
+//! `--captures-dir` or an `own_start` run record in `--runs-dir`), keeps
+//! `starts_outputs_missing` at `0` until `CaseConfig::apply_declaration`
+//! lands (with `run_star_extras.f90` SHA-256 and `x_*ctrl`-only validation),
+//! and documents `within_target` as meeting the pinned science targets of the
+//! `spyres` engine (not the frozen engine's `case_manifest.toml` tolerances).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -22,13 +24,14 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::intake::{
-    is_stop_not_reached, CaseConfig, Class, STOPS_NOT_IMPLEMENTED, TDC,
+    is_stop_not_reached, CaseConfig, Class, Defaults, STOPS_NOT_IMPLEMENTED,
+    TDC,
 };
 use crate::json::Value;
 
 /// Usage string for `spyres-lab scoreboard`.
 pub const USAGE: &str = "  spyres-lab scoreboard --manifest PATH \
---mesa-dir PATH [--tdc] [--extras-decl PATH] [--runs-dir PATH] \
+--mesa-dir PATH [--tdc] [--captures-dir PATH] [--runs-dir PATH] \
 [--include-unlisted] [--git-rev REV] [--json-out PATH] [--md-out PATH]";
 
 /// Schema identifier written into the scoreboard JSON document.
@@ -80,16 +83,31 @@ pub struct ManifestCase {
     pub unlisted: bool,
 }
 
-/// Disjoint intake/suite state for one case.
+/// Active and skipped-optional stages resolved from `<case_dir>/rn` with
+/// `MESA_SKIP_OPTIONAL=t`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResolvedStages {
+    /// Active `do_one` header inlists in execution order (1-based `part`).
+    pub active: Vec<String>,
+    /// Optional `do_one` header inlists skipped under `MESA_SKIP_OPTIONAL=t`.
+    pub optional: Vec<String>,
+}
+
+/// Disjoint intake/start state for one case or stage.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum CaseState {
-    /// Accepted with no refusals and no unwritten output-only hooks.
+    /// All active stages accepted AND every active stage has a verified
+    /// capture (or the case has an `own_start` run report).
     Start,
-    /// Accepted only because output-only hooks are declared not written.
+    /// Reserved at `0` until `CaseConfig::apply_declaration` validates
+    /// `run_star_extras.f90` SHA-256 and `x_*ctrl`-only declarations.
     StartsOutputsMissing,
-    /// Blocked by one or more refused controls (not covered by declarations).
+    /// All active stages accepted with zero refusals/errors, awaiting verified
+    /// captures for every active stage or an `own_start` run report.
+    SettingsAccepted,
+    /// Blocked by one or more refused controls across active stages.
     Refused,
-    /// Intake or `rn`/header resolution failed with an explicit error.
+    /// Intake or `rn`/header resolution failed on at least one active stage.
     ReaderError,
     /// Suite is not supported by the current intake (`binary`).
     UnsupportedSuite,
@@ -102,6 +120,7 @@ impl CaseState {
         match self {
             Self::Start => "start",
             Self::StartsOutputsMissing => "starts_outputs_missing",
+            Self::SettingsAccepted => "settings_accepted",
             Self::Refused => "refused",
             Self::ReaderError => "reader_error",
             Self::UnsupportedSuite => "unsupported_suite",
@@ -112,9 +131,9 @@ impl CaseState {
 /// Whether a starting case loads a frozen capture or builds its own start.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StartProvenance {
-    /// Loaded from a frozen-engine saved state.
+    /// Loaded from verified frozen-engine captures for every active stage.
     SavedState,
-    /// Builds or loads its own starting model without a frozen capture.
+    /// Builds or loads its own starting model without frozen captures.
     OwnStart,
     /// Does not start.
     None,
@@ -132,6 +151,34 @@ impl StartProvenance {
     }
 }
 
+/// Per-stage result inside a [`CaseRecord`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StageRecord {
+    /// 1-based active stage index (`SPYRES_STEPDUMP_STAGE`).
+    pub part: usize,
+    /// Header inlist file name (empty when unresolved).
+    pub header: String,
+    /// Stage state (`settings_accepted`, `refused`, `reader_error`,
+    /// `unsupported_suite`).
+    pub state: CaseState,
+    /// Whether `--captures-dir` holds a verified capture for this stage.
+    pub has_verified_capture: bool,
+    /// Reader/resolution error message, if any.
+    pub reader_error: Option<String>,
+    /// Start-model categories requested by this stage.
+    pub start_controls_needed: Vec<String>,
+    /// Sorted refused control keys for this stage.
+    pub refused_keys: Vec<String>,
+    /// Sorted feature groups holding this stage's refused keys or error.
+    pub refused_groups: Vec<String>,
+    /// Sorted refused keys that landed in `other` for this stage.
+    pub unmapped_keys: Vec<String>,
+    /// Sorted `not_reached` control keys for this stage.
+    pub not_reached_keys: Vec<String>,
+    /// Count of `not_looked_at` controls for this stage.
+    pub not_looked_at_count: usize,
+}
+
 /// Per-case result stored in the scoreboard report.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CaseRecord {
@@ -139,38 +186,43 @@ pub struct CaseRecord {
     pub suite: String,
     /// Case directory name.
     pub case: String,
-    /// Scored header inlist file name (empty when unresolved).
+    /// Last active header inlist file name (empty when unresolved).
     pub header: String,
-    /// Number of `do_one` stages in `rn`.
+    /// Number of active `MESA_SKIP_OPTIONAL=t` stages.
     pub stage_count: usize,
+    /// Optional stage headers skipped under `MESA_SKIP_OPTIONAL=t`.
+    pub optional_stages: Vec<String>,
+    /// Per-stage records in execution order.
+    pub stages: Vec<StageRecord>,
     /// Whether this case was unlisted in the manifest (`--include-unlisted`).
     pub unlisted: bool,
     /// Disjoint case state.
     pub state: CaseState,
     /// Start provenance (`saved_state`, `own_start`, or `none`).
     pub start_provenance: StartProvenance,
-    /// Start-model categories requested by the case (for G13).
+    /// Union of start-model categories across active stages (for G13).
     pub start_controls_needed: Vec<String>,
-    /// Reader/resolution error message, if any.
+    /// First reader/resolution error message across active stages, if any.
     pub reader_error: Option<String>,
-    /// Output-only hooks declared not written for this case.
-    pub output_only_hooks: Vec<String>,
-    /// Sorted refused control keys.
+    /// Sorted union of refused control keys across active stages.
     pub refused_keys: Vec<String>,
-    /// Sorted feature groups holding this case's refused keys or reader error.
+    /// Sorted union of feature groups across active stages.
     pub refused_groups: Vec<String>,
-    /// Sorted refused keys that landed in `other`.
+    /// Sorted union of refused keys landing in `other` across active stages.
     pub unmapped_keys: Vec<String>,
-    /// Sorted `not_reached` control keys.
+    /// Sorted union of `not_reached` control keys across active stages.
     pub not_reached_keys: Vec<String>,
-    /// Count of `not_looked_at` controls.
+    /// Sum of `not_looked_at` controls across active stages.
     pub not_looked_at_count: usize,
     /// Manifest `required_termination`.
     pub required_termination: String,
     /// Whether the case finished from a run report.
     pub finish: bool,
-    /// Whether the case met manifest tolerances from a run report.
+    /// Whether the case met the **pinned science targets of the `spyres`
+    /// engine** (NOT the frozen engine's `case_manifest.toml` tolerances).
     pub within_target: bool,
+    /// Optional SHA-256 of the pinned science-target file from `--runs-dir`.
+    pub target_file_sha256: Option<String>,
 }
 
 /// Aggregate counts for all cases or one suite.
@@ -178,23 +230,25 @@ pub struct CaseRecord {
 pub struct Counts {
     /// Total cases counted.
     pub total: usize,
-    /// Full starts (excludes `starts_outputs_missing`).
+    /// Verified starts (all active stages accepted + captures or `own_start`).
     pub start: usize,
-    /// Starts only because output-only hooks are declared not written.
+    /// Reserved at `0` awaiting verified output-only hook declarations.
     pub starts_outputs_missing: usize,
+    /// All active stages accepted, awaiting captures or `own_start`.
+    pub settings_accepted: usize,
     /// Cases with `finish == true`.
     pub finish: usize,
-    /// Cases with `within_target == true`.
+    /// Cases meeting the pinned science targets of the `spyres` engine.
     pub within_target: usize,
-    /// Starting cases loaded from a frozen-engine capture.
+    /// Starting cases loaded from verified frozen-engine captures.
     pub starts_from_saved_state: usize,
     /// Starting cases that build/load their own start.
     pub builds_own_start: usize,
-    /// Cases with a reader or header-resolution error.
+    /// Cases with a reader or header-resolution error on any active stage.
     pub reader_error: usize,
     /// Cases in an unsupported suite.
     pub unsupported_suite: usize,
-    /// Cases blocked by refused controls.
+    /// Cases blocked by refused controls on any active stage.
     pub refused: usize,
 }
 
@@ -206,6 +260,7 @@ impl Counts {
             CaseState::StartsOutputsMissing => {
                 self.starts_outputs_missing += 1;
             }
+            CaseState::SettingsAccepted => self.settings_accepted += 1,
             CaseState::Refused => self.refused += 1,
             CaseState::ReaderError => self.reader_error += 1,
             CaseState::UnsupportedSuite => self.unsupported_suite += 1,
@@ -216,8 +271,7 @@ impl Counts {
         if r.within_target {
             self.within_target += 1;
         }
-        if matches!(r.state, CaseState::Start | CaseState::StartsOutputsMissing)
-        {
+        if r.state == CaseState::Start {
             match r.start_provenance {
                 StartProvenance::SavedState => {
                     self.starts_from_saved_state += 1;
@@ -235,6 +289,10 @@ impl Counts {
         m.insert(
             "starts_outputs_missing".to_owned(),
             usize_val(self.starts_outputs_missing),
+        );
+        m.insert(
+            "settings_accepted".to_owned(),
+            usize_val(self.settings_accepted),
         );
         m.insert("finish".to_owned(), usize_val(self.finish));
         m.insert("within_target".to_owned(), usize_val(self.within_target));
@@ -259,10 +317,19 @@ impl Counts {
 /// Group tally for blocked cases.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GroupSummary {
-    /// Number of cases blocked by this group.
+    /// Number of cases blocked by this group (any active stage).
     pub case_count: usize,
     /// Sorted unique refused keys in this group.
     pub refused_keys: BTreeSet<String>,
+}
+
+/// Ranked unmapped control count (`other` bucket).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnmappedCount {
+    /// Control key name.
+    pub key: String,
+    /// Number of distinct cases refusing this key across active stages.
+    pub cases: usize,
 }
 
 /// Full scoreboard output document.
@@ -284,20 +351,23 @@ pub struct ScoreboardReport {
     pub by_suite: BTreeMap<String, Counts>,
     /// Counts per feature group.
     pub groups: BTreeMap<String, GroupSummary>,
-    /// Counts per G13 start-control category.
+    /// Counts per G13 start-control category across all active stages.
     pub start_controls_counts: BTreeMap<String, usize>,
     /// Sorted union of refused keys that landed in `other`.
     pub unmapped_keys: Vec<String>,
+    /// Keys in `other` ranked by descending case count, then key name.
+    pub other_unmapped_counts: Vec<UnmappedCount>,
     /// Sorted per-case records.
     pub cases: Vec<CaseRecord>,
 }
 
 /// Optional run-artifact outcome loaded from `--runs-dir`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct RunOutcome {
     finish: bool,
     within_target: bool,
     start_provenance: Option<StartProvenance>,
+    target_file_sha256: Option<String>,
 }
 
 /// Parsed CLI options.
@@ -309,8 +379,8 @@ pub struct Options {
     pub mesa_dir: PathBuf,
     /// Enable opt-in TDC kernel during intake.
     pub tdc: bool,
-    /// Optional file or directory declaring output-only hooks.
-    pub extras_decl: Option<PathBuf>,
+    /// Optional root holding `<suite>/<case>/p<part>_*/manifest.toml`.
+    pub captures_dir: Option<PathBuf>,
     /// Optional directory holding per-case JSON run reports.
     pub runs_dir: Option<PathBuf>,
     /// Evaluate unlisted non-template test-suite dirs too.
@@ -323,12 +393,11 @@ pub struct Options {
     pub md_out: Option<PathBuf>,
 }
 
-/// Parses CLI arguments for `spyres-lab scoreboard`.
 fn parse_args(args: &[String]) -> Result<Options, String> {
     let mut manifest = None;
     let mut mesa_dir = None;
     let mut tdc = false;
-    let mut extras_decl = None;
+    let mut captures_dir = None;
     let mut runs_dir = None;
     let mut include_unlisted = false;
     let mut git_rev = None;
@@ -345,7 +414,7 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
             "--manifest" => manifest = Some(PathBuf::from(next_val()?)),
             "--mesa-dir" => mesa_dir = Some(PathBuf::from(next_val()?)),
             "--tdc" => tdc = true,
-            "--extras-decl" => extras_decl = Some(PathBuf::from(next_val()?)),
+            "--captures-dir" => captures_dir = Some(PathBuf::from(next_val()?)),
             "--runs-dir" => runs_dir = Some(PathBuf::from(next_val()?)),
             "--include-unlisted" => include_unlisted = true,
             "--git-rev" => git_rev = Some(next_val()?),
@@ -360,7 +429,7 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
         mesa_dir: mesa_dir
             .ok_or_else(|| format!("`--mesa-dir` is required\n{USAGE}"))?,
         tdc,
-        extras_decl,
+        captures_dir,
         runs_dir,
         include_unlisted,
         git_rev,
@@ -374,7 +443,7 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
 /// # Errors
 ///
 /// Returns a user-facing error message for invalid flags, unreadable inputs,
-/// malformed manifests/declarations/run reports, or failed output writes.
+/// malformed manifests/run reports, or failed output writes.
 pub fn run(args: &[String]) -> Result<u8, String> {
     let opts = parse_args(args)?;
     let report = build_report(&opts)?;
@@ -409,18 +478,16 @@ fn write_file(path: &Path, content: &str) -> Result<(), String> {
 ///
 /// # Errors
 ///
-/// Returns an error if the manifest, declarations, or run reports are invalid
-/// or unreadable.
+/// Returns an error if the manifest, defaults, or run reports are invalid or
+/// unreadable.
 pub fn build_report(opts: &Options) -> Result<ScoreboardReport, String> {
     let manifest_text = fs::read_to_string(&opts.manifest)
         .map_err(|e| format!("{}: {e}", opts.manifest.display()))?;
     let manifest = parse_manifest(&manifest_text)
         .map_err(|e| format!("{}: {e}", opts.manifest.display()))?;
+    let defaults = Defaults::load(&opts.mesa_dir)
+        .map_err(|e| format!("{}: {e}", opts.mesa_dir.display()))?;
     let manifest_cases = manifest.cases.len();
-    let extras_decl = match &opts.extras_decl {
-        Some(path) => load_extras_decl(path)?,
-        None => BTreeMap::new(),
-    };
     let mut suite_extras = scan_suite_extras(&opts.mesa_dir, &manifest.cases);
     let mut all_cases = manifest.cases;
     if opts.include_unlisted {
@@ -436,13 +503,10 @@ pub fn build_report(opts: &Options) -> Result<ScoreboardReport, String> {
             }
         }
     }
-    // Keep only non-empty entries for clean canonical output.
     suite_extras.retain(|_, v| !v.is_empty());
 
     let mut pairs = Vec::with_capacity(all_cases.len());
     for mc in &all_cases {
-        let key = format!("{}/{}", mc.suite, mc.case);
-        let decl = extras_decl.get(&key).map_or_default(Vec::as_slice);
         let run_outcome = match &opts.runs_dir {
             Some(dir) => load_run_outcome(dir, &mc.suite, &mc.case)?,
             None => None,
@@ -450,8 +514,9 @@ pub fn build_report(opts: &Options) -> Result<ScoreboardReport, String> {
         pairs.push(evaluate_case(
             mc,
             &opts.mesa_dir,
+            &defaults,
             opts.tdc,
-            decl,
+            opts.captures_dir.as_deref(),
             run_outcome,
         ));
     }
@@ -488,31 +553,34 @@ fn assemble_report(
         .iter()
         .map(|c| ((*c).to_owned(), 0))
         .collect();
-    let mut unmapped = BTreeSet::new();
+    let mut other_counts: BTreeMap<String, usize> = BTreeMap::new();
     let mut cases = Vec::with_capacity(pairs.len());
 
     for (rec, key_groups) in pairs {
         total.record(&rec);
         by_suite.entry(rec.suite.clone()).or_default().record(&rec);
         for g in &rec.refused_groups {
-            let entry = groups.entry(g.clone()).or_default();
-            entry.case_count += 1;
+            groups.entry(g.clone()).or_default().case_count += 1;
         }
         for (grp, key) in key_groups {
-            groups
-                .entry(grp.clone())
-                .or_default()
-                .refused_keys
-                .insert(key.clone());
-            if grp == "other" {
-                unmapped.insert(key);
-            }
+            groups.entry(grp).or_default().refused_keys.insert(key);
+        }
+        for key in &rec.unmapped_keys {
+            *other_counts.entry(key.clone()).or_default() += 1;
         }
         for cat in &rec.start_controls_needed {
             *start_controls_counts.entry(cat.clone()).or_default() += 1;
         }
         cases.push(rec);
     }
+
+    let unmapped_keys: Vec<String> = other_counts.keys().cloned().collect();
+    let mut other_unmapped_counts: Vec<UnmappedCount> = other_counts
+        .into_iter()
+        .map(|(key, cases)| UnmappedCount { key, cases })
+        .collect();
+    other_unmapped_counts
+        .sort_by(|a, b| b.cases.cmp(&a.cases).then_with(|| a.key.cmp(&b.key)));
 
     ScoreboardReport {
         git_rev,
@@ -524,12 +592,12 @@ fn assemble_report(
         by_suite,
         groups,
         start_controls_counts,
-        unmapped_keys: unmapped.into_iter().collect(),
+        unmapped_keys,
+        other_unmapped_counts,
         cases,
     }
 }
 
-/// Findings extracted from one parsed `CaseConfig::report`.
 struct IntakeFindings {
     refused_keys: BTreeSet<String>,
     refused_groups: BTreeSet<String>,
@@ -578,152 +646,271 @@ fn collect_intake_findings(parsed: &CaseConfig) -> IntakeFindings {
     f
 }
 
-fn unsupported_suite_record(
+fn evaluate_stage(
     mc: &ManifestCase,
-    output_only_hooks: Vec<String>,
-) -> CaseRecord {
-    CaseRecord {
-        suite: mc.suite.clone(),
-        case: mc.case.clone(),
-        header: String::new(),
-        stage_count: 0,
-        unlisted: mc.unlisted,
-        state: CaseState::UnsupportedSuite,
-        start_provenance: StartProvenance::None,
-        start_controls_needed: Vec::new(),
-        reader_error: None,
-        output_only_hooks,
-        refused_keys: Vec::new(),
-        refused_groups: Vec::new(),
-        unmapped_keys: Vec::new(),
-        not_reached_keys: Vec::new(),
-        not_looked_at_count: 0,
-        required_termination: mc.required_termination.clone(),
-        finish: false,
-        within_target: false,
-    }
-}
-
-/// Evaluates a single manifest case against `<mesa-dir>`.
-fn evaluate_case(
-    mc: &ManifestCase,
-    mesa_dir: &Path,
+    part: usize,
+    header: &str,
+    case_dir: &Path,
+    defaults: &Defaults,
     tdc: bool,
-    output_only_hooks: &[String],
-    run_outcome: Option<RunOutcome>,
-) -> (CaseRecord, Vec<(String, String)>) {
-    let mut decl: Vec<String> = output_only_hooks
-        .iter()
-        .map(|s| s.to_ascii_lowercase())
-        .collect();
-    decl.sort();
-    decl.dedup();
-    if mc.suite == "binary" {
-        return (unsupported_suite_record(mc, decl), Vec::new());
+    captures_dir: Option<&Path>,
+) -> (StageRecord, BTreeSet<(String, String)>) {
+    let has_verified_capture = captures_dir
+        .is_some_and(|dir| has_verified_stage_capture(dir, mc, part));
+    let header_path = case_dir.join(header);
+    if !header_path.is_file() {
+        return (
+            stage_error_record(
+                part,
+                header.to_owned(),
+                format!(
+                    "{}: scored header `{header}` not found",
+                    case_dir.display()
+                ),
+                has_verified_capture,
+            ),
+            BTreeSet::new(),
+        );
     }
-    let case_dir = mesa_dir.join(&mc.suite).join("test_suite").join(&mc.case);
-    let (header, stage_count) = match resolve_rn_stages(&case_dir) {
-        Ok(res) => res,
-        Err(msg) => {
-            return (
-                reader_error_record(mc, String::new(), 0, msg, decl, vec![]),
-                Vec::new(),
-            );
-        }
-    };
     let parsed =
-        match CaseConfig::read_with(&case_dir.join(&header), mesa_dir, tdc) {
+        match CaseConfig::read_with_defaults(defaults, &header_path, tdc) {
             Ok(c) => c,
             Err(e) => {
                 return (
-                    reader_error_record(
-                        mc,
-                        header,
-                        stage_count,
+                    stage_error_record(
+                        part,
+                        header.to_owned(),
                         e.to_string(),
-                        decl,
-                        vec![],
+                        has_verified_capture,
                     ),
-                    Vec::new(),
+                    BTreeSet::new(),
                 );
             }
         };
     let f = collect_intake_findings(&parsed);
-    let decl_set: BTreeSet<&str> = decl.iter().map(String::as_str).collect();
-    let state = if f
-        .refused_keys
-        .iter()
-        .any(|k| !decl_set.contains(k.as_str()))
-    {
-        CaseState::Refused
-    } else if !decl.is_empty() {
-        CaseState::StartsOutputsMissing
+    let state = if f.refused_keys.is_empty() {
+        CaseState::SettingsAccepted
     } else {
-        CaseState::Start
-    };
-    let (finish, within_target, start_provenance) = match state {
-        CaseState::Start | CaseState::StartsOutputsMissing => run_outcome
-            .map_or((false, false, StartProvenance::SavedState), |ro| {
-                (
-                    ro.finish,
-                    ro.within_target,
-                    ro.start_provenance.unwrap_or(StartProvenance::SavedState),
-                )
-            }),
-        _ => (false, false, StartProvenance::None),
+        CaseState::Refused
     };
     (
-        CaseRecord {
-            suite: mc.suite.clone(),
-            case: mc.case.clone(),
-            header,
-            stage_count,
-            unlisted: mc.unlisted,
+        StageRecord {
+            part,
+            header: header.to_owned(),
             state,
-            start_provenance,
-            start_controls_needed: f.start_controls.into_iter().collect(),
+            has_verified_capture,
             reader_error: None,
-            output_only_hooks: decl,
+            start_controls_needed: f.start_controls.into_iter().collect(),
             refused_keys: f.refused_keys.into_iter().collect(),
             refused_groups: f.refused_groups.into_iter().collect(),
             unmapped_keys: f.unmapped_keys.into_iter().collect(),
             not_reached_keys: f.not_reached_keys.into_iter().collect(),
             not_looked_at_count: f.not_looked_at_count,
-            required_termination: mc.required_termination.clone(),
-            finish,
-            within_target,
         },
-        f.key_groups.into_iter().collect(),
+        f.key_groups,
     )
 }
 
-fn reader_error_record(
-    mc: &ManifestCase,
+fn stage_error_record(
+    part: usize,
     header: String,
-    stage_count: usize,
     msg: String,
-    output_only_hooks: Vec<String>,
-    start_controls_needed: Vec<String>,
-) -> CaseRecord {
-    CaseRecord {
-        suite: mc.suite.clone(),
-        case: mc.case.clone(),
+    has_verified_capture: bool,
+) -> StageRecord {
+    StageRecord {
+        part,
         header,
-        stage_count,
-        unlisted: mc.unlisted,
         state: CaseState::ReaderError,
-        start_provenance: StartProvenance::None,
-        start_controls_needed,
+        has_verified_capture,
         reader_error: Some(msg),
-        output_only_hooks,
+        start_controls_needed: Vec::new(),
         refused_keys: Vec::new(),
         refused_groups: vec!["reader_defaults".to_owned()],
         unmapped_keys: Vec::new(),
         not_reached_keys: Vec::new(),
         not_looked_at_count: 0,
+    }
+}
+
+fn unsupported_case(
+    mc: &ManifestCase,
+    run_outcome: Option<&RunOutcome>,
+) -> (CaseRecord, Vec<(String, String)>) {
+    let stage = StageRecord {
+        part: 1,
+        header: "inlist".to_owned(),
+        state: CaseState::UnsupportedSuite,
+        has_verified_capture: false,
+        reader_error: None,
+        start_controls_needed: Vec::new(),
+        refused_keys: Vec::new(),
+        refused_groups: Vec::new(),
+        unmapped_keys: Vec::new(),
+        not_reached_keys: Vec::new(),
+        not_looked_at_count: 0,
+    };
+    (
+        CaseRecord {
+            suite: mc.suite.clone(),
+            case: mc.case.clone(),
+            header: "inlist".to_owned(),
+            stage_count: 1,
+            optional_stages: Vec::new(),
+            stages: vec![stage],
+            unlisted: mc.unlisted,
+            state: CaseState::UnsupportedSuite,
+            start_provenance: StartProvenance::None,
+            start_controls_needed: Vec::new(),
+            reader_error: None,
+            refused_keys: Vec::new(),
+            refused_groups: Vec::new(),
+            unmapped_keys: Vec::new(),
+            not_reached_keys: Vec::new(),
+            not_looked_at_count: 0,
+            required_termination: mc.required_termination.clone(),
+            finish: false,
+            within_target: false,
+            target_file_sha256: run_outcome
+                .and_then(|ro| ro.target_file_sha256.clone()),
+        },
+        Vec::new(),
+    )
+}
+
+fn evaluate_case(
+    mc: &ManifestCase,
+    mesa_dir: &Path,
+    defaults: &Defaults,
+    tdc: bool,
+    captures_dir: Option<&Path>,
+    run_outcome: Option<RunOutcome>,
+) -> (CaseRecord, Vec<(String, String)>) {
+    if mc.suite == "binary" {
+        return unsupported_case(mc, run_outcome.as_ref());
+    }
+    let case_dir = mesa_dir.join(&mc.suite).join("test_suite").join(&mc.case);
+    let resolved = match resolve_rn_stages(&case_dir) {
+        Ok(r) => r,
+        Err(msg) => {
+            let st = stage_error_record(1, String::new(), msg.clone(), false);
+            return (
+                CaseRecord {
+                    suite: mc.suite.clone(),
+                    case: mc.case.clone(),
+                    header: String::new(),
+                    stage_count: 0,
+                    optional_stages: Vec::new(),
+                    stages: vec![st],
+                    unlisted: mc.unlisted,
+                    state: CaseState::ReaderError,
+                    start_provenance: StartProvenance::None,
+                    start_controls_needed: Vec::new(),
+                    reader_error: Some(msg),
+                    refused_keys: Vec::new(),
+                    refused_groups: vec!["reader_defaults".to_owned()],
+                    unmapped_keys: Vec::new(),
+                    not_reached_keys: Vec::new(),
+                    not_looked_at_count: 0,
+                    required_termination: mc.required_termination.clone(),
+                    finish: false,
+                    within_target: false,
+                    target_file_sha256: run_outcome
+                        .and_then(|ro| ro.target_file_sha256),
+                },
+                Vec::new(),
+            );
+        }
+    };
+    let mut stages = Vec::with_capacity(resolved.active.len());
+    let mut key_groups = BTreeSet::new();
+    for (idx, header) in resolved.active.iter().enumerate() {
+        let (st, kg) = evaluate_stage(
+            mc,
+            idx + 1,
+            header,
+            &case_dir,
+            defaults,
+            tdc,
+            captures_dir,
+        );
+        key_groups.extend(kg);
+        stages.push(st);
+    }
+    (
+        rollup_case(mc, resolved, stages, run_outcome),
+        key_groups.into_iter().collect(),
+    )
+}
+
+fn rollup_case(
+    mc: &ManifestCase,
+    resolved: ResolvedStages,
+    stages: Vec<StageRecord>,
+    run_outcome: Option<RunOutcome>,
+) -> CaseRecord {
+    let mut refused_keys = BTreeSet::new();
+    let mut refused_groups = BTreeSet::new();
+    let mut unmapped_keys = BTreeSet::new();
+    let mut not_reached_keys = BTreeSet::new();
+    let mut start_controls = BTreeSet::new();
+    let mut not_looked_at_count = 0usize;
+    let mut first_error = None;
+    for st in &stages {
+        refused_keys.extend(st.refused_keys.iter().cloned());
+        refused_groups.extend(st.refused_groups.iter().cloned());
+        unmapped_keys.extend(st.unmapped_keys.iter().cloned());
+        not_reached_keys.extend(st.not_reached_keys.iter().cloned());
+        start_controls.extend(st.start_controls_needed.iter().cloned());
+        not_looked_at_count += st.not_looked_at_count;
+        if first_error.is_none() {
+            first_error.clone_from(&st.reader_error);
+        }
+    }
+    let all_accepted = stages
+        .iter()
+        .all(|s| s.state == CaseState::SettingsAccepted);
+    let all_captured = stages.iter().all(|s| s.has_verified_capture);
+    let is_own_start = run_outcome.as_ref().and_then(|ro| ro.start_provenance)
+        == Some(StartProvenance::OwnStart);
+    let (state, start_provenance) = if first_error.is_some() {
+        (CaseState::ReaderError, StartProvenance::None)
+    } else if !all_accepted {
+        (CaseState::Refused, StartProvenance::None)
+    } else if is_own_start {
+        (CaseState::Start, StartProvenance::OwnStart)
+    } else if all_captured {
+        (CaseState::Start, StartProvenance::SavedState)
+    } else {
+        (CaseState::SettingsAccepted, StartProvenance::None)
+    };
+    let (finish, within_target) = if state == CaseState::Start {
+        run_outcome
+            .as_ref()
+            .map_or((false, false), |ro| (ro.finish, ro.within_target))
+    } else {
+        (false, false)
+    };
+    CaseRecord {
+        suite: mc.suite.clone(),
+        case: mc.case.clone(),
+        header: resolved.active.last().cloned().unwrap_or_default(),
+        stage_count: stages.len(),
+        optional_stages: resolved.optional,
+        stages,
+        unlisted: mc.unlisted,
+        state,
+        start_provenance,
+        start_controls_needed: start_controls.into_iter().collect(),
+        reader_error: first_error,
+        refused_keys: refused_keys.into_iter().collect(),
+        refused_groups: refused_groups.into_iter().collect(),
+        unmapped_keys: unmapped_keys.into_iter().collect(),
+        not_reached_keys: not_reached_keys.into_iter().collect(),
+        not_looked_at_count,
         required_termination: mc.required_termination.clone(),
-        finish: false,
-        within_target: false,
+        finish,
+        within_target,
+        target_file_sha256: run_outcome.and_then(|ro| ro.target_file_sha256),
     }
 }
 
@@ -752,6 +939,98 @@ fn collect_start_control(
     {
         out.insert("relax".to_owned());
     }
+}
+
+/// Checks `<captures-dir>/<suite>/<case>/p<part>_*/manifest.toml` for a
+/// matching `(suite, case, part)` with empty `missing_models` and
+/// `incomplete_models`.
+fn has_verified_stage_capture(
+    captures_dir: &Path,
+    mc: &ManifestCase,
+    part: usize,
+) -> bool {
+    let dir = captures_dir.join(&mc.suite).join(&mc.case);
+    let prefix = format!("p{part}_");
+    let Ok(rd) = fs::read_dir(&dir) else {
+        return false;
+    };
+    for entry in rd.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !name.starts_with(&prefix) {
+            continue;
+        }
+        let manifest = entry.path().join("manifest.toml");
+        if let Ok(text) = fs::read_to_string(&manifest) {
+            if capture_manifest_matches(&text, &mc.suite, &mc.case, part) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn capture_manifest_matches(
+    text: &str,
+    suite: &str,
+    case: &str,
+    part: usize,
+) -> bool {
+    #[derive(PartialEq, Eq)]
+    enum Sec {
+        Other,
+        Case,
+        Request,
+    }
+    let mut sec = Sec::Other;
+    let mut got_suite = None;
+    let mut got_case = None;
+    let mut got_part = None;
+    let mut missing_ok = false;
+    let mut incomplete_ok = false;
+    for raw in text.lines() {
+        let line = strip_shell_comment(raw).trim();
+        if line.is_empty() {
+            continue;
+        }
+        if line == "[case]" {
+            sec = Sec::Case;
+            continue;
+        }
+        if line == "[request]" {
+            sec = Sec::Request;
+            continue;
+        }
+        if line.starts_with('[') && line.ends_with(']') {
+            sec = Sec::Other;
+            continue;
+        }
+        let Some((k, v)) = line.split_once('=') else {
+            continue;
+        };
+        let key = k.trim();
+        let val = v.trim();
+        match sec {
+            Sec::Case if key == "suite" => {
+                got_suite = parse_toml_string(val).ok();
+            }
+            Sec::Case if key == "case" => {
+                got_case = parse_toml_string(val).ok();
+            }
+            Sec::Case if key == "part" => got_part = val.parse::<usize>().ok(),
+            Sec::Request if key == "missing_models" => {
+                missing_ok = val.replace(' ', "") == "[]";
+            }
+            Sec::Request if key == "incomplete_models" => {
+                incomplete_ok = val.replace(' ', "") == "[]";
+            }
+            _ => {}
+        }
+    }
+    got_suite.as_deref() == Some(suite)
+        && got_case.as_deref() == Some(case)
+        && got_part == Some(part)
+        && missing_ok
+        && incomplete_ok
 }
 
 /// Maps one refused `(group, key)` pair to its single feature-group bucket.
@@ -796,28 +1075,7 @@ pub fn classify_refused_group(group: &str, key: &str) -> &'static str {
     {
         return "hooks_extras";
     }
-    if key.starts_with("cool_wind_")
-        || key.starts_with("hot_wind_")
-        || key == "reimers_scaling_factor"
-        || key == "blocker_scaling_factor"
-        || key.starts_with("dutch_")
-        || key == "mass_change"
-        || key == "eps_mdot_factor"
-        || key == "max_mdot_redo_cnt"
-        || key.starts_with("vink_")
-        || key.starts_with("mdot_")
-        || key.starts_with("implicit_mdot_")
-        || key == "max_tries_for_implicit_wind"
-        || key.starts_with("iwind_")
-        || key == "min_years_dt_for_redo_mdot"
-        || key.starts_with("rotational_mdot_")
-        || key.starts_with("surf_omega_div_omega_crit_")
-        || key == "rgb_to_agb_wind_switch"
-        || key == "max_wind"
-        || key == "super_eddington_scaling_factor"
-        || key == "super_eddington_wind_ledd_factor"
-        || key == "van_loon_scaling_factor"
-    {
+    if is_wind_key(key) {
         return "winds_mass_change";
     }
     if group == "kap"
@@ -838,6 +1096,30 @@ pub fn classify_refused_group(group: &str, key: &str) -> &'static str {
         return "opacity_mixture";
     }
     "other"
+}
+
+fn is_wind_key(key: &str) -> bool {
+    key.starts_with("cool_wind_")
+        || key.starts_with("hot_wind_")
+        || key == "reimers_scaling_factor"
+        || key == "blocker_scaling_factor"
+        || key.starts_with("dutch_")
+        || key == "mass_change"
+        || key == "eps_mdot_factor"
+        || key == "max_mdot_redo_cnt"
+        || key.starts_with("vink_")
+        || key.starts_with("mdot_")
+        || key.starts_with("implicit_mdot_")
+        || key == "max_tries_for_implicit_wind"
+        || key.starts_with("iwind_")
+        || key == "min_years_dt_for_redo_mdot"
+        || key.starts_with("rotational_mdot_")
+        || key.starts_with("surf_omega_div_omega_crit_")
+        || key == "rgb_to_agb_wind_switch"
+        || key == "max_wind"
+        || key == "super_eddington_scaling_factor"
+        || key == "super_eddington_wind_ledd_factor"
+        || key == "van_loon_scaling_factor"
 }
 
 fn is_stopping_key(key: &str) -> bool {
@@ -875,47 +1157,74 @@ fn is_stopping_key(key: &str) -> bool {
         || key == "max_model_number"
 }
 
-/// Resolves `(scored_header, stage_count)` from `<case_dir>/rn`.
+/// Resolves all active `MESA_SKIP_OPTIONAL=t` stages and skipped optional
+/// stages from `<case_dir>/rn`.
 ///
 /// # Errors
 ///
-/// Returns an error if `rn` is missing/unreadable or if no header inlist is
-/// found.
-pub fn resolve_rn_stages(case_dir: &Path) -> Result<(String, usize), String> {
+/// Returns an error if `rn` is missing/unreadable or declares no stages and
+/// no `inlist` file exists.
+pub fn resolve_rn_stages(case_dir: &Path) -> Result<ResolvedStages, String> {
     let rn_path = case_dir.join("rn");
     let text = fs::read_to_string(&rn_path)
         .map_err(|e| format!("{}: {e}", rn_path.display()))?;
-    let mut stages = Vec::new();
+    let mut stack: Vec<(bool, bool, bool)> = Vec::new();
+    let is_active = |st: &[(bool, bool, bool)]| {
+        st.iter()
+            .all(|&(cond, _, in_else)| if in_else { !cond } else { cond })
+    };
+    let mut active = Vec::new();
+    let mut optional = Vec::new();
     for raw in text.lines() {
         let stripped = strip_shell_comment(raw).trim();
+        if stripped.is_empty() {
+            continue;
+        }
+        if stripped.starts_with("if ") || stripped.starts_with("if\t") {
+            let parent = is_active(&stack);
+            let cond = if stripped.contains("MESA_SKIP_OPTIONAL") {
+                !(stripped.contains("-z") || stripped.contains("=="))
+            } else {
+                true
+            };
+            stack.push((cond && parent, parent, false));
+            continue;
+        }
+        if stripped == "else" {
+            if let Some((c, p, _)) = stack.pop() {
+                stack.push((c, p, true));
+            }
+            continue;
+        }
+        if stripped == "fi" {
+            let _ = stack.pop();
+            continue;
+        }
         if stripped == "do_one"
             || stripped.starts_with("do_one ")
             || stripped.starts_with("do_one\t")
         {
             let mut toks = stripped.split_whitespace();
             let _ = toks.next();
-            let header = toks.next().unwrap_or("inlist");
-            stages.push(header.to_owned());
+            let header = toks.next().unwrap_or("inlist").to_owned();
+            if is_active(&stack) {
+                active.push(header);
+            } else {
+                optional.push(header);
+            }
         }
     }
-    if let Some(last) = stages.last() {
-        let path = case_dir.join(last);
-        if !path.is_file() {
+    if active.is_empty() {
+        if case_dir.join("inlist").is_file() {
+            active.push("inlist".to_owned());
+        } else {
             return Err(format!(
-                "{}: scored header `{last}` not found",
+                "{}: no active `do_one` stage and no `inlist` found",
                 rn_path.display()
             ));
         }
-        return Ok((last.clone(), stages.len()));
     }
-    let fallback = case_dir.join("inlist");
-    if fallback.is_file() {
-        return Ok(("inlist".to_owned(), 0));
-    }
-    Err(format!(
-        "{}: no `do_one` stage and no `inlist` found",
-        rn_path.display()
-    ))
+    Ok(ResolvedStages { active, optional })
 }
 
 fn strip_shell_comment(line: &str) -> &str {
@@ -961,10 +1270,10 @@ fn scan_suite_extras(
             if EXCLUDED_DIRS.contains(&name.as_str()) {
                 continue;
             }
-            let in_manifest = known
+            if !known
                 .get(suite)
-                .is_some_and(|set| set.contains(name.as_str()));
-            if !in_manifest {
+                .is_some_and(|set| set.contains(name.as_str()))
+            {
                 names.push(name);
             }
         }
@@ -991,7 +1300,6 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
     let mut mesa_release = String::new();
     let mut cases = Vec::new();
     let mut current: Option<BTreeMap<String, String>> = None;
-
     let flush = |cur: &mut Option<BTreeMap<String, String>>,
                  out: &mut Vec<ManifestCase>|
      -> Result<(), String> {
@@ -1023,7 +1331,6 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
         });
         Ok(())
     };
-
     for (idx, raw) in text.lines().enumerate() {
         let line = strip_shell_comment(raw).trim();
         if line.is_empty() {
@@ -1055,19 +1362,19 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
                 mesa_release = parse_toml_string(val)
                     .map_err(|e| format!("line {}: {e}", idx + 1))?;
             }
-            Section::Case => {
+            Section::Case
                 if matches!(
                     key,
                     "suite"
                         | "case"
                         | "required_termination"
                         | "reference_status"
-                ) {
-                    let s = parse_toml_string(val)
-                        .map_err(|e| format!("line {}: {e}", idx + 1))?;
-                    if let Some(map) = current.as_mut() {
-                        map.insert(key.to_owned(), s);
-                    }
+                ) =>
+            {
+                let s = parse_toml_string(val)
+                    .map_err(|e| format!("line {}: {e}", idx + 1))?;
+                if let Some(map) = current.as_mut() {
+                    map.insert(key.to_owned(), s);
                 }
             }
             _ => {}
@@ -1094,127 +1401,6 @@ fn parse_toml_string(raw: &str) -> Result<String, String> {
         return Ok(inner.to_owned());
     }
     Err(format!("expected quoted string, got `{raw}`"))
-}
-
-fn load_extras_decl(
-    path: &Path,
-) -> Result<BTreeMap<String, Vec<String>>, String> {
-    let mut out: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    if path.is_dir() {
-        let mut entries: Vec<PathBuf> = fs::read_dir(path)
-            .map_err(|e| format!("{}: {e}", path.display()))?
-            .filter_map(|e| e.ok().map(|x| x.path()))
-            .filter(|p| {
-                p.is_file()
-                    && matches!(
-                        p.extension().and_then(|s| s.to_str()),
-                        Some("json" | "toml")
-                    )
-            })
-            .collect();
-        entries.sort();
-        for file in entries {
-            merge_extras_file(&file, &mut out)?;
-        }
-        return Ok(out);
-    }
-    merge_extras_file(path, &mut out)?;
-    Ok(out)
-}
-
-fn merge_extras_file(
-    path: &Path,
-    out: &mut BTreeMap<String, Vec<String>>,
-) -> Result<(), String> {
-    let text = fs::read_to_string(path)
-        .map_err(|e| format!("{}: {e}", path.display()))?;
-    let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("");
-    let parsed = if ext == "json" || text.trim_start().starts_with('{') {
-        parse_extras_json(&text)
-    } else {
-        parse_extras_toml(&text)
-    }
-    .map_err(|e| format!("{}: {e}", path.display()))?;
-    for (k, mut v) in parsed {
-        let entry = out.entry(k).or_default();
-        entry.append(&mut v);
-        entry.sort();
-        entry.dedup();
-    }
-    Ok(())
-}
-
-fn parse_extras_json(
-    text: &str,
-) -> Result<BTreeMap<String, Vec<String>>, String> {
-    let val = Value::parse(text).map_err(|e| e.to_string())?;
-    let root = val
-        .as_object()
-        .ok_or("extras declaration JSON must be an object")?;
-    let map = root.get("cases").and_then(Value::as_object).unwrap_or(root);
-    let mut out = BTreeMap::new();
-    for (case_key, hooks_val) in map {
-        let arr = hooks_val.as_array().ok_or_else(|| {
-            format!("extras declaration `{case_key}` must map to an array")
-        })?;
-        let mut hooks = Vec::with_capacity(arr.len());
-        for item in arr {
-            let s = item.as_str().ok_or_else(|| {
-                format!("extras declaration `{case_key}` holds non-string")
-            })?;
-            hooks.push(s.to_ascii_lowercase());
-        }
-        out.insert(case_key.clone(), hooks);
-    }
-    Ok(out)
-}
-
-fn parse_extras_toml(
-    text: &str,
-) -> Result<BTreeMap<String, Vec<String>>, String> {
-    let mut out: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    let mut in_table = false;
-    for (idx, raw) in text.lines().enumerate() {
-        let line = strip_shell_comment(raw).trim();
-        if line.is_empty() {
-            continue;
-        }
-        if line == "[output_only_hooks]" {
-            in_table = true;
-            continue;
-        }
-        if line.starts_with('[') && line.ends_with(']') {
-            in_table = false;
-            continue;
-        }
-        if !in_table {
-            continue;
-        }
-        let Some((k, v)) = line.split_once('=') else {
-            return Err(format!("line {}: expected `key = [...]`", idx + 1));
-        };
-        let key = parse_toml_string(k.trim())
-            .or_else(|_| Ok::<String, String>(k.trim().to_owned()))?;
-        let inner = v
-            .trim()
-            .strip_prefix('[')
-            .and_then(|s| s.strip_suffix(']'))
-            .ok_or_else(|| format!("line {}: expected array", idx + 1))?;
-        let mut hooks = Vec::new();
-        for tok in inner.split(',') {
-            let t = tok.trim();
-            if t.is_empty() {
-                continue;
-            }
-            hooks.push(
-                parse_toml_string(t)
-                    .map_err(|e| format!("line {}: {e}", idx + 1))?
-                    .to_ascii_lowercase(),
-            );
-        }
-        out.insert(key, hooks);
-    }
-    Ok(out)
 }
 
 fn load_run_outcome(
@@ -1270,10 +1456,21 @@ fn load_run_outcome(
             ));
         }
     };
+    let target_file_sha256 = match obj.get("target_file_sha256") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(s)) => Some(s.clone()),
+        Some(_) => {
+            return Err(format!(
+                "{}: `target_file_sha256` must be a string",
+                path.display()
+            ));
+        }
+    };
     Ok(Some(RunOutcome {
         finish,
         within_target,
         start_provenance,
+        target_file_sha256,
     }))
 }
 
@@ -1297,6 +1494,12 @@ impl ScoreboardReport {
             usize_val(self.manifest_cases),
         );
         root.insert(
+            "within_target_definition".to_owned(),
+            Value::from(
+                "pinned science targets of the spyres engine (not frozen case_manifest.toml tolerances)",
+            ),
+        );
+        root.insert(
             "suite_extras".to_owned(),
             Value::Object(
                 self.suite_extras
@@ -1305,7 +1508,6 @@ impl ScoreboardReport {
                     .collect(),
             ),
         );
-
         let mut counts = BTreeMap::new();
         counts.insert("total".to_owned(), self.total.to_json());
         counts.insert(
@@ -1318,7 +1520,6 @@ impl ScoreboardReport {
             ),
         );
         root.insert("counts".to_owned(), Value::Object(counts));
-
         root.insert(
             "groups".to_owned(),
             Value::Object(
@@ -1355,6 +1556,23 @@ impl ScoreboardReport {
         );
         root.insert("unmapped_keys".to_owned(), str_array(&self.unmapped_keys));
         root.insert(
+            "other_unmapped_counts".to_owned(),
+            Value::Array(
+                self.other_unmapped_counts
+                    .iter()
+                    .map(|u| {
+                        let mut um = BTreeMap::new();
+                        um.insert(
+                            "key".to_owned(),
+                            Value::from(u.key.as_str()),
+                        );
+                        um.insert("cases".to_owned(), usize_val(u.cases));
+                        Value::Object(um)
+                    })
+                    .collect(),
+            ),
+        );
+        root.insert(
             "cases".to_owned(),
             Value::Array(self.cases.iter().map(case_to_json).collect()),
         );
@@ -1365,9 +1583,10 @@ impl ScoreboardReport {
     #[must_use]
     pub fn headline_line(&self) -> String {
         format!(
-            "scoreboard ({} cases, tdc={}): start {} / starts_outputs_missing {} / finish {} / within_target {} | saved_state {} / own_start {} | refused {} / reader_error {} / unsupported_suite {}",
+            "scoreboard ({} cases, tdc={}): settings_accepted {} / start {} / starts_outputs_missing {} / finish {} / within_target {} | saved_state {} / own_start {} | refused {} / reader_error {} / unsupported_suite {}",
             self.total.total,
             self.tdc_opt_in,
+            self.total.settings_accepted,
             self.total.start,
             self.total.starts_outputs_missing,
             self.total.finish,
@@ -1391,6 +1610,14 @@ impl ScoreboardReport {
             "- manifest_cases: {} | mesa_release: {}",
             self.manifest_cases, self.mesa_release
         );
+        let _ = writeln!(
+            s,
+            "- `within_target`: meets the pinned science targets of the `spyres` engine (not the frozen engine's `case_manifest.toml` tolerances)."
+        );
+        let _ = writeln!(
+            s,
+            "- `starts_outputs_missing`: reserved at `0` pending `CaseConfig::apply_declaration` (`run_star_extras.f90` SHA-256 and `x_*ctrl`-only validation)."
+        );
         if !self.suite_extras.is_empty() {
             let parts: Vec<String> = self
                 .suite_extras
@@ -1410,24 +1637,32 @@ impl ScoreboardReport {
             .collect();
         let _ = writeln!(
             s,
-            "- start_controls_needed (G13, scored stage): {}\n",
+            "- start_controls_needed (G13, all active stages): {}\n",
             start_parts.join(", ")
         );
+        self.write_suite_markdown(&mut s);
+        self.write_groups_markdown(&mut s);
+        self.write_unmapped_markdown(&mut s);
+        self.write_cases_markdown(&mut s);
+        s
+    }
 
+    fn write_suite_markdown(&self, s: &mut String) {
         let _ = writeln!(s, "## By suite\n");
         let _ = writeln!(
             s,
-            "| suite | total | start | outputs_missing | finish | within_target | saved_state | own_start | refused | reader_error | unsupported |"
+            "| suite | total | accepted | start | outputs_missing | finish | within_target | saved_state | own_start | refused | reader_error | unsupported |"
         );
         let _ = writeln!(
             s,
-            "| :-- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: |"
+            "| :-- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: |"
         );
         for (suite, c) in &self.by_suite {
             let _ = writeln!(
                 s,
-                "| {suite} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |",
+                "| {suite} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |",
                 c.total,
+                c.settings_accepted,
                 c.start,
                 c.starts_outputs_missing,
                 c.finish,
@@ -1439,10 +1674,6 @@ impl ScoreboardReport {
                 c.unsupported_suite
             );
         }
-
-        self.write_groups_markdown(&mut s);
-        self.write_cases_markdown(&mut s);
-        s
     }
 
     fn write_groups_markdown(&self, s: &mut String) {
@@ -1465,12 +1696,18 @@ impl ScoreboardReport {
                 );
             }
         }
-        if !self.unmapped_keys.is_empty() {
-            let _ = writeln!(
-                s,
-                "\nUnmapped keys: {}\n",
-                self.unmapped_keys.join(", ")
-            );
+    }
+
+    fn write_unmapped_markdown(&self, s: &mut String) {
+        let _ = writeln!(s, "\n## Unmapped controls (other)\n");
+        if self.other_unmapped_counts.is_empty() {
+            let _ = writeln!(s, "None.");
+            return;
+        }
+        let _ = writeln!(s, "| key | cases |");
+        let _ = writeln!(s, "| :-- | --: |");
+        for u in &self.other_unmapped_counts {
+            let _ = writeln!(s, "| {} | {} |", u.key, u.cases);
         }
     }
 
@@ -1486,8 +1723,6 @@ impl ScoreboardReport {
                 err.replace('|', "/")
             } else if !c.refused_keys.is_empty() {
                 c.refused_keys.join(", ")
-            } else if !c.output_only_hooks.is_empty() {
-                format!("outputs missing: {}", c.output_only_hooks.join(", "))
             } else {
                 "-".to_owned()
             };
@@ -1511,12 +1746,48 @@ impl ScoreboardReport {
     }
 }
 
+fn stage_to_json(s: &StageRecord) -> Value {
+    let mut m = BTreeMap::new();
+    m.insert("part".to_owned(), usize_val(s.part));
+    m.insert("header".to_owned(), Value::from(s.header.as_str()));
+    m.insert("state".to_owned(), Value::from(s.state.as_str()));
+    m.insert(
+        "has_verified_capture".to_owned(),
+        Value::Bool(s.has_verified_capture),
+    );
+    m.insert(
+        "reader_error".to_owned(),
+        s.reader_error.as_deref().map_or(Value::Null, Value::from),
+    );
+    m.insert(
+        "start_controls_needed".to_owned(),
+        str_array(&s.start_controls_needed),
+    );
+    m.insert("refused_keys".to_owned(), str_array(&s.refused_keys));
+    m.insert("refused_groups".to_owned(), str_array(&s.refused_groups));
+    m.insert("unmapped_keys".to_owned(), str_array(&s.unmapped_keys));
+    m.insert(
+        "not_reached_keys".to_owned(),
+        str_array(&s.not_reached_keys),
+    );
+    m.insert(
+        "not_looked_at_count".to_owned(),
+        usize_val(s.not_looked_at_count),
+    );
+    Value::Object(m)
+}
+
 fn case_to_json(c: &CaseRecord) -> Value {
     let mut m = BTreeMap::new();
     m.insert("suite".to_owned(), Value::from(c.suite.as_str()));
     m.insert("case".to_owned(), Value::from(c.case.as_str()));
     m.insert("header".to_owned(), Value::from(c.header.as_str()));
     m.insert("stage_count".to_owned(), usize_val(c.stage_count));
+    m.insert("optional_stages".to_owned(), str_array(&c.optional_stages));
+    m.insert(
+        "stages".to_owned(),
+        Value::Array(c.stages.iter().map(stage_to_json).collect()),
+    );
     m.insert("unlisted".to_owned(), Value::Bool(c.unlisted));
     m.insert("state".to_owned(), Value::from(c.state.as_str()));
     m.insert(
@@ -1530,10 +1801,6 @@ fn case_to_json(c: &CaseRecord) -> Value {
     m.insert(
         "reader_error".to_owned(),
         c.reader_error.as_deref().map_or(Value::Null, Value::from),
-    );
-    m.insert(
-        "output_only_hooks".to_owned(),
-        str_array(&c.output_only_hooks),
     );
     m.insert("refused_keys".to_owned(), str_array(&c.refused_keys));
     m.insert("refused_groups".to_owned(), str_array(&c.refused_groups));
@@ -1552,6 +1819,12 @@ fn case_to_json(c: &CaseRecord) -> Value {
     );
     m.insert("finish".to_owned(), Value::Bool(c.finish));
     m.insert("within_target".to_owned(), Value::Bool(c.within_target));
+    m.insert(
+        "target_file_sha256".to_owned(),
+        c.target_file_sha256
+            .as_deref()
+            .map_or(Value::Null, Value::from),
+    );
     Value::Object(m)
 }
 
@@ -1567,61 +1840,198 @@ fn str_array(items: &[String]) -> Value {
 mod tests {
     use super::*;
 
-    fn stub_case(
-        name: &str,
+    fn stub_stage(
+        part: usize,
         state: CaseState,
-        prov: StartProvenance,
-    ) -> (CaseRecord, Vec<(String, String)>) {
-        (
-            CaseRecord {
-                suite: "star".to_owned(),
-                case: name.to_owned(),
-                header: "inlist".to_owned(),
-                stage_count: 1,
-                unlisted: false,
-                state,
-                start_provenance: prov,
-                start_controls_needed: Vec::new(),
-                reader_error: None,
-                output_only_hooks: Vec::new(),
-                refused_keys: Vec::new(),
-                refused_groups: Vec::new(),
-                unmapped_keys: Vec::new(),
-                not_reached_keys: Vec::new(),
-                not_looked_at_count: 0,
-                required_termination: "max_model_number".to_owned(),
-                finish: false,
-                within_target: false,
-            },
-            Vec::new(),
-        )
+        captured: bool,
+    ) -> StageRecord {
+        StageRecord {
+            part,
+            header: format!("inlist_{part}"),
+            state,
+            has_verified_capture: captured,
+            reader_error: None,
+            start_controls_needed: Vec::new(),
+            refused_keys: Vec::new(),
+            refused_groups: Vec::new(),
+            unmapped_keys: Vec::new(),
+            not_reached_keys: Vec::new(),
+            not_looked_at_count: 0,
+        }
+    }
+
+    fn mc(name: &str) -> ManifestCase {
+        ManifestCase {
+            suite: "star".to_owned(),
+            case: name.to_owned(),
+            required_termination: "max_model_number".to_owned(),
+            reference_status: "mesa_26_4_1".to_owned(),
+            unlisted: false,
+        }
+    }
+
+    fn resolved(n: usize) -> ResolvedStages {
+        ResolvedStages {
+            active: (1..=n).map(|i| format!("inlist_{i}")).collect(),
+            optional: Vec::new(),
+        }
     }
 
     #[test]
-    fn saved_state_and_own_start_counts_are_separate() {
+    fn accepted_without_capture_is_not_start_or_saved_state() {
+        let rec = rollup_case(
+            &mc("a"),
+            resolved(2),
+            vec![
+                stub_stage(1, CaseState::SettingsAccepted, true),
+                stub_stage(2, CaseState::SettingsAccepted, false),
+            ],
+            None,
+        );
+        assert_eq!(rec.state, CaseState::SettingsAccepted);
+        assert_eq!(rec.start_provenance, StartProvenance::None);
+        let report = assemble_report(
+            None,
+            "26.4.1".to_owned(),
+            false,
+            1,
+            BTreeMap::new(),
+            vec![(rec, Vec::new())],
+        );
+        assert_eq!(report.total.settings_accepted, 1);
+        assert_eq!(report.total.start, 0);
+        assert_eq!(report.total.starts_from_saved_state, 0);
+        assert_eq!(report.total.builds_own_start, 0);
+    }
+
+    #[test]
+    fn accepted_with_all_captures_counts_as_start_and_saved_state() {
+        let rec = rollup_case(
+            &mc("b"),
+            resolved(2),
+            vec![
+                stub_stage(1, CaseState::SettingsAccepted, true),
+                stub_stage(2, CaseState::SettingsAccepted, true),
+            ],
+            Some(RunOutcome {
+                finish: true,
+                within_target: true,
+                start_provenance: None,
+                target_file_sha256: Some("abc123".to_owned()),
+            }),
+        );
+        assert_eq!(rec.state, CaseState::Start);
+        assert_eq!(rec.start_provenance, StartProvenance::SavedState);
+        assert_eq!(rec.target_file_sha256.as_deref(), Some("abc123"));
+        let report = assemble_report(
+            None,
+            "26.4.1".to_owned(),
+            false,
+            1,
+            BTreeMap::new(),
+            vec![(rec, Vec::new())],
+        );
+        assert_eq!(report.total.start, 1);
+        assert_eq!(report.total.settings_accepted, 0);
+        assert_eq!(report.total.starts_from_saved_state, 1);
+        assert_eq!(report.total.finish, 1);
+        assert_eq!(report.total.within_target, 1);
+    }
+
+    #[test]
+    fn accepted_with_own_start_counts_builds_own_start() {
+        let rec = rollup_case(
+            &mc("c"),
+            resolved(1),
+            vec![stub_stage(1, CaseState::SettingsAccepted, false)],
+            Some(RunOutcome {
+                finish: false,
+                within_target: false,
+                start_provenance: Some(StartProvenance::OwnStart),
+                target_file_sha256: None,
+            }),
+        );
+        assert_eq!(rec.state, CaseState::Start);
+        assert_eq!(rec.start_provenance, StartProvenance::OwnStart);
+        let report = assemble_report(
+            None,
+            "26.4.1".to_owned(),
+            false,
+            1,
+            BTreeMap::new(),
+            vec![(rec, Vec::new())],
+        );
+        assert_eq!(report.total.start, 1);
+        assert_eq!(report.total.builds_own_start, 1);
+        assert_eq!(report.total.starts_from_saved_state, 0);
+    }
+
+    #[test]
+    fn multi_stage_refusal_in_stage1_blocks_case_even_if_stage2_accepted() {
+        let mut s1 = stub_stage(1, CaseState::Refused, true);
+        s1.refused_keys = vec!["atm_option".to_owned()];
+        s1.refused_groups = vec!["atm".to_owned()];
+        let s2 = stub_stage(2, CaseState::SettingsAccepted, true);
+        let rec = rollup_case(&mc("d"), resolved(2), vec![s1, s2], None);
+        assert_eq!(rec.state, CaseState::Refused);
+        assert_eq!(rec.start_provenance, StartProvenance::None);
+        assert_eq!(rec.refused_keys, vec!["atm_option"]);
+    }
+
+    #[test]
+    fn extras_decl_flag_is_rejected() {
+        let args = vec![
+            "--manifest".to_owned(),
+            "m.toml".to_owned(),
+            "--mesa-dir".to_owned(),
+            "d".to_owned(),
+            "--extras-decl".to_owned(),
+            "e.json".to_owned(),
+        ];
+        assert!(parse_args(&args).is_err());
+    }
+
+    #[test]
+    fn other_unmapped_counts_sorted_desc_then_key() {
+        let mut r1 = rollup_case(
+            &mc("c1"),
+            resolved(1),
+            vec![stub_stage(1, CaseState::Refused, false)],
+            None,
+        );
+        r1.unmapped_keys = vec!["zeta".to_owned(), "alpha".to_owned()];
+        let mut r2 = rollup_case(
+            &mc("c2"),
+            resolved(1),
+            vec![stub_stage(1, CaseState::Refused, false)],
+            None,
+        );
+        r2.unmapped_keys = vec!["beta".to_owned(), "alpha".to_owned()];
         let report = assemble_report(
             None,
             "26.4.1".to_owned(),
             false,
             2,
             BTreeMap::new(),
-            vec![
-                stub_case(
-                    "saved_case",
-                    CaseState::Start,
-                    StartProvenance::SavedState,
-                ),
-                stub_case(
-                    "own_case",
-                    CaseState::StartsOutputsMissing,
-                    StartProvenance::OwnStart,
-                ),
-            ],
+            vec![(r1, Vec::new()), (r2, Vec::new())],
         );
-        assert_eq!(report.total.start, 1);
-        assert_eq!(report.total.starts_outputs_missing, 1);
-        assert_eq!(report.total.starts_from_saved_state, 1);
-        assert_eq!(report.total.builds_own_start, 1);
+        assert_eq!(
+            report.other_unmapped_counts,
+            vec![
+                UnmappedCount {
+                    key: "alpha".to_owned(),
+                    cases: 2
+                },
+                UnmappedCount {
+                    key: "beta".to_owned(),
+                    cases: 1
+                },
+                UnmappedCount {
+                    key: "zeta".to_owned(),
+                    cases: 1
+                },
+            ]
+        );
     }
 
     #[test]

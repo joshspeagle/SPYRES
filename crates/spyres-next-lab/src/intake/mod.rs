@@ -39,10 +39,11 @@ use std::path::{Path, PathBuf};
 use spyres_next_engine::error::ConfigError;
 use spyres_schema::ControlValue;
 
+pub use read::Defaults;
 pub(crate) use table::{is_stop_not_reached, STOPS_NOT_IMPLEMENTED, TDC};
 pub use table::{table_names, CaseStops, NAMED};
 
-use read::{Defaults, Effective, Entry, FType};
+use read::{Effective, Entry, FType};
 use spyres_next_star::mesa_limits::{LimitClass, MesaLimitControls, MesaValue};
 use spyres_next_star::not_reached::{NotReached, Reach};
 use spyres_next_star::recipe::StarConfig;
@@ -364,13 +365,27 @@ impl CaseConfig {
         mesa_dir: &Path,
         tdc: bool,
     ) -> Result<Self, ConfigError> {
-        let types = read::member_types();
         let defaults = Defaults::load(mesa_dir)?;
+        Self::read_with_defaults(&defaults, header, tdc)
+    }
+
+    /// As [`Self::read_with`], reusing pre-loaded MESA [`Defaults`] so batch
+    /// scanners such as `spyres-lab scoreboard` parse the defaults files once.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::read`].
+    pub fn read_with_defaults(
+        defaults: &Defaults,
+        header: &Path,
+        tdc: bool,
+    ) -> Result<Self, ConfigError> {
+        let types = read::member_types();
         let (entries, absent) = read_all(header, &types)?;
         let eff = Effective::new(&entries);
         let values = CaseValues {
             eff: &eff,
-            defaults: &defaults,
+            defaults,
         };
         // The MESA limits read their `&controls` entries in order.
         let mut limits = MesaLimitControls::default();
