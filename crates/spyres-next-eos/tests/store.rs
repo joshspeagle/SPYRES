@@ -7,8 +7,10 @@ use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 
 use spyres_eos::{eosdt_table_stem, EosDtTableKind, EosDtTableSet};
-use spyres_next_eos::store::{pick, SliceStore, SourceCheck, StoreOptions};
-use spyres_next_eos::table::{CombinedTable, TableOut};
+use spyres_next_eos::store::{
+    open_shared, pick, SliceStore, SourceCheck, StoreOptions,
+};
+use spyres_next_eos::table::{CombinedTable, Decline, TableOut};
 
 const STEM: &str = "mesa-FreeEOS_02z70x";
 
@@ -220,54 +222,155 @@ fn tile_failures_mid_run_give_errors_naming_the_file() {
 }
 
 #[test]
-fn combined_table_falls_back_to_the_frozen_loader_on_bad_tiles() {
+fn bad_tiles_are_an_error_naming_the_store_and_a_repaired_file_is_read_again() {
     let pts = points();
     let frozen = eval_all(
         &CombinedTable::free_eos_with_store(false, 1e-20, StoreOptions::off()),
         &pts,
     );
     assert!(frozen.iter().filter(|o| o.is_some()).count() > pts.len() / 2);
-    let dir = fresh_dir("fallback");
-    let t = CombinedTable::free_eos_with_store(false, 1e-20, opts(&dir));
-    assert!(
-        same(&eval_all(&t, &pts), &frozen),
-        "store differs from frozen"
-    );
-    let stems: Vec<String> = t.sources().into_iter().map(|s| s.stem).collect();
-    assert!(t
-        .sources()
-        .iter()
-        .all(|s| s.source.starts_with("store (built")));
-    drop(t);
-    // Damage every tile of every store, in copies under another directory:
-    // the process shares one store per file (`open_shared`), so the stores
-    // above stay open, with their tiles read, for the rest of the process.
-    let damaged = fresh_dir("fallback_damaged");
-    for e in fs::read_dir(&dir).unwrap() {
-        let p = e.unwrap().path();
-        fs::copy(&p, damaged.join(p.file_name().unwrap())).unwrap();
-    }
-    for stem in &stems {
-        let s = SliceStore::open_or_build(&damaged, &raw_dir(), stem, false)
-            .unwrap();
-        let f = OpenOptions::new().write(true).open(s.path()).unwrap();
+    // Build the stores the points read outside the shared map, keep good
+    // copies, and damage every tile; no table of this process has read
+    // them yet.
+    let dir = fresh_dir("bad_tiles");
+    let good = fresh_dir("bad_tiles_good");
+    let off =
+        CombinedTable::free_eos_with_store(false, 1e-20, StoreOptions::off());
+    let set = EosDtTableSet::builtin();
+    let mut files = Vec::new();
+    for (iz, ix) in off.tables_for(pts.iter().map(|p| (p.0, p.1))) {
+        let stem =
+            eosdt_table_stem(EosDtTableKind::FreeEos, &set.free_xz, ix, iz);
+        let s =
+            SliceStore::open_or_build(&dir, &raw_dir(), &stem, false).unwrap();
+        let p = s.path().to_path_buf();
+        fs::copy(&p, good.join(p.file_name().unwrap())).unwrap();
+        let f = OpenOptions::new().write(true).open(&p).unwrap();
         for (a, _) in s.tile_byte_ranges() {
             f.write_all_at(&[0xFF; 8], a).unwrap();
         }
+        files.push(p);
     }
-    let t = CombinedTable::free_eos_with_store(false, 1e-20, opts(&damaged));
+    let t = CombinedTable::free_eos_with_store(false, 1e-20, opts(&dir));
+    let mut errors = 0;
+    for (k, &(x, z, r, lt)) in pts.iter().enumerate() {
+        match t.eval(x, z, r, lt) {
+            Err(Decline::Store(e)) => {
+                assert!(
+                    e.starts_with("FreeEOS table mesa-FreeEOS_")
+                        && e.contains(&dir.display().to_string())
+                        && e.contains(".tiles"),
+                    "the error does not name the table and its store: {e}"
+                );
+                errors += 1;
+            }
+            Ok(_) => panic!("point {k} took a value from a damaged store"),
+            Err(_) => assert!(frozen[k].is_none(), "point {k}"),
+        }
+    }
+    assert_eq!(
+        errors,
+        frozen.iter().filter(|o| o.is_some()).count(),
+        "every point the table serves must stop on the damaged store"
+    );
+    drop(t);
+    // Repair the files: a new table in the same process reads them again.
+    for p in &files {
+        fs::copy(good.join(p.file_name().unwrap()), p).unwrap();
+    }
+    let t = CombinedTable::free_eos_with_store(false, 1e-20, opts(&dir));
     assert!(
         same(&eval_all(&t, &pts), &frozen),
-        "fallback differs from frozen"
-    );
-    let src = t.sources();
-    assert!(
-        src.iter()
-            .all(|s| s.source == "store failed, frozen loader"),
-        "{src:?}"
+        "the repaired stores differ from frozen"
     );
     let _ = fs::remove_dir_all(&dir);
-    let _ = fs::remove_dir_all(&damaged);
+    let _ = fs::remove_dir_all(&good);
+}
+
+#[test]
+fn a_table_first_needed_later_without_its_raw_slice_is_an_error_and_a_restored_one_is_read(
+) {
+    let t0 =
+        CombinedTable::free_eos_with_store(false, 1e-20, StoreOptions::off());
+    let near = t0.weights(0.7, 0.02).unwrap();
+    let far = t0.weights(0.7, 0.0001).unwrap();
+    let key = |w: &spyres_next_eos::table::Weights| {
+        w.as_slice().iter().map(|e| (e.0, e.1)).collect::<Vec<_>>()
+    };
+    let (near, far) = (key(&near), key(&far));
+    assert!(far.iter().any(|f| !near.contains(f)), "{near:?} {far:?}");
+    // A raw directory holding only the slices the first composition reads.
+    let raws = fresh_dir("later_raw");
+    let set = EosDtTableSet::builtin();
+    let stem = |(iz, ix): (usize, usize)| {
+        eosdt_table_stem(EosDtTableKind::FreeEos, &set.free_xz, ix, iz)
+    };
+    for &k in &near {
+        let f = format!("{}.raw", stem(k));
+        std::os::unix::fs::symlink(raw_dir().join(&f), raws.join(&f)).unwrap();
+    }
+    let dir = fresh_dir("later_store");
+    let o = StoreOptions {
+        dir: Some(dir.clone()),
+        raw_dir: raws.clone(),
+        full_hash: false,
+    };
+    let (lr, lt) = (-2.0, 6.0);
+    let t = CombinedTable::free_eos_with_store(false, 1e-20, o.clone());
+    for &(iz, ix) in &near {
+        t.open_strict(iz, ix).unwrap();
+    }
+    let first = t.eval(0.7, 0.02, lr, lt).expect("the opened tables serve");
+    assert!(same(&[Some(first)], &[t0.eval(0.7, 0.02, lr, lt).ok()]));
+    // Later in the run the star needs another metallicity.
+    let unopened: Vec<String> = far
+        .iter()
+        .filter(|f| !near.contains(f))
+        .map(|&f| stem(f))
+        .collect();
+    match t.eval(0.7, 0.0001, lr, lt) {
+        Err(Decline::Store(e)) => assert!(
+            unopened
+                .iter()
+                .any(|u| e.contains(&format!("FreeEOS table {u}:")))
+                && e.contains("raw slice")
+                && e.contains("missing"),
+            "{e}"
+        ),
+        other => panic!("expected a store error, got {other:?}"),
+    }
+    // Restore every slice: a new table in the same process reads them.
+    for &k in &far {
+        let f = format!("{}.raw", stem(k));
+        if !raws.join(&f).exists() {
+            std::os::unix::fs::symlink(raw_dir().join(&f), raws.join(&f))
+                .unwrap();
+        }
+    }
+    let t = CombinedTable::free_eos_with_store(false, 1e-20, o);
+    assert!(same(
+        &[t.eval(0.7, 0.0001, lr, lt).ok()],
+        &[t0.eval(0.7, 0.0001, lr, lt).ok()]
+    ));
+    assert!(t.eval(0.7, 0.0001, lr, lt).is_ok());
+    let _ = fs::remove_dir_all(&dir);
+    let _ = fs::remove_dir_all(&raws);
+}
+
+#[test]
+fn open_strict_with_the_store_off_serves_the_frozen_loader() {
+    let t =
+        CombinedTable::free_eos_with_store(false, 1e-20, StoreOptions::off());
+    let (iz, ix) = indices(STEM);
+    t.open_strict(iz, ix)
+        .expect("the frozen loader serves the table");
+    let src = t.sources();
+    assert_eq!(src.len(), 1, "{src:?}");
+    assert_eq!(src[0].stem, STEM);
+    assert_eq!(src[0].source, "frozen loader");
+    assert_eq!(src[0].tiles_read, 0);
+    let e = t.open_strict(iz, 999).unwrap_err();
+    assert!(e.contains("not in the grid"), "{e}");
 }
 
 #[test]
@@ -345,4 +448,25 @@ fn a_cold_store_shared_by_threads_gives_the_frozen_values() {
         }
         let _ = fs::remove_dir_all(&dir);
     }
+}
+
+#[test]
+fn a_store_that_failed_to_open_is_opened_again_once_repaired() {
+    // The store directory is a regular file: no store opens or builds.
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("reopen_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let _ = fs::remove_file(&dir);
+    fs::write(&dir, b"not a directory").unwrap();
+    let e = open_shared(&dir, &raw_dir(), STEM, false).unwrap_err();
+    assert!(e.contains(&dir.display().to_string()), "{e}");
+    // Repaired in the same process: the next call opens it.
+    fs::remove_file(&dir).unwrap();
+    fs::create_dir_all(&dir).unwrap();
+    let (s, opened) = open_shared(&dir, &raw_dir(), STEM, false)
+        .expect("the repaired directory serves the store");
+    assert!(opened);
+    let (again, opened) = open_shared(&dir, &raw_dir(), STEM, false).unwrap();
+    assert!(!opened && std::sync::Arc::ptr_eq(&s, &again));
+    let _ = fs::remove_dir_all(&dir);
 }

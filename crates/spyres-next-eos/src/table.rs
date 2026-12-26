@@ -24,7 +24,7 @@ use spyres_eos::{
 };
 
 use crate::store::{
-    open_shared, pick, SliceMeta, SliceStore, StoreOptions, NC,
+    forget_shared, open_shared, pick, SliceMeta, SliceStore, StoreOptions, NC,
 };
 
 /// Quantities evaluated, as indices into the frozen 16-value table.
@@ -49,14 +49,20 @@ const ONE_SIXTH: f64 = 1.0 / 6.0;
 /// Position of `ln S` in [`QUANTITIES`].
 const QI_LN_S: usize = 2;
 
-/// Why the combined path declined a zone; the caller then runs the frozen
-/// cascade, which handles every case below in its own way.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Why the combined path declined a zone. On [`Decline::Grid`] and
+/// [`Decline::Bad`] the caller runs the frozen cascade, which handles those
+/// cases in its own way; [`Decline::Store`] is an error that stops the
+/// caller (`#2225`).
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Decline {
     /// Outside the table grid, or a grid the combined path does not handle.
     Grid,
     /// A non-finite or out-of-range result.
     Bad,
+    /// A table the zone needs cannot be served by its store: its raw slice
+    /// is missing, the store does not open or pass its check, or a tile
+    /// fails its hash. The message names the table and the file.
+    Store(String),
 }
 
 /// Up to eight `(iz, ix, weight)` table weights, 1-based indices.
@@ -94,11 +100,13 @@ pub struct TableOut {
 /// share the grid's origin, steps and `logT` extent; some end at a lower
 /// `logQ`, so the cell is checked against each table's own extent.
 ///
-/// Each table comes from its tiled store ([`crate::store`]) when one is
-/// configured and its raw slice exists, and otherwise from the frozen
-/// loader. A store that fails in the middle of a run (an unreadable tile, a
-/// tile that fails its hash) hands its table to the frozen loader for the
-/// rest of the run, so a value is never taken from a bad tile.
+/// Each table comes from its tiled store ([`crate::store`]) when a store
+/// directory is configured, and from the frozen loader when the store is
+/// turned off. With the store on, a table whose store cannot serve it (a
+/// missing raw slice, a store that does not open or pass its check, an
+/// unreadable tile or one that fails its hash) is a [`Decline::Store`]
+/// error whenever the table is needed, at the start of a run or later;
+/// there is no fall back to the frozen loader (`#2225`).
 #[derive(Debug)]
 pub struct CombinedTable {
     set: &'static EosDtTableSet,
@@ -109,21 +117,19 @@ pub struct CombinedTable {
     grid: OnceLock<Option<Grid>>,
 }
 
-/// One `(X, Z)` table: its first source, and the frozen fallback taken
-/// when the store fails.
+/// One `(X, Z)` table and its source, set on first use.
 #[derive(Debug, Default)]
 struct Slot {
     src: OnceLock<Src>,
-    fallback: OnceLock<Option<Arc<EosDtXzTable>>>,
-    /// Why the store did not serve the table, when it was asked to: its
-    /// raw slice is missing, or opening or checking the store failed.
-    store_failed: OnceLock<String>,
 }
 
 #[derive(Debug)]
 enum Src {
     Store(Arc<SliceStore>),
     Frozen(Arc<EosDtXzTable>, SliceMeta),
+    /// The store was asked for the table and could not serve it; the
+    /// message names the table and the file.
+    Failed(String),
     /// The frozen loader failed too; the caller runs the frozen cascade,
     /// which reports the error.
     Missing,
@@ -155,8 +161,8 @@ pub fn source_log() -> Vec<String> {
 pub struct TableSource {
     /// Table file stem.
     pub stem: String,
-    /// `store (<check>)`, `frozen loader`, `store failed, frozen loader:
-    /// <error>`, or `unavailable`.
+    /// `store (<check>)`, `frozen loader`, `failed: <error>`, or
+    /// `unavailable`.
     pub source: String,
     /// Tiles read from the store.
     pub tiles_read: usize,
@@ -262,45 +268,25 @@ impl CombinedTable {
     ) -> Result<(&Slot, &SliceMeta), Decline> {
         let slot = self.slot(iz, ix)?;
         let src = slot.src.get_or_init(|| {
+            let stem = self.stem(iz, ix);
             if let Some(dir) = &self.opts.dir {
-                let stem = self.stem(iz, ix);
-                let raw = self.opts.raw_dir.join(format!("{stem}.raw"));
-                if raw.is_file() {
-                    match open_shared(
-                        dir,
-                        &self.opts.raw_dir,
-                        &stem,
-                        self.opts.full_hash,
-                    ) {
-                        Ok((s, _)) => return Src::Store(s),
-                        Err(e) => {
-                            eprintln!(
-                                "spyres-next-eos: tile store for {stem} unavailable \
-                                 ({e}); using the frozen loader"
-                            );
-                            log_source(format!("{stem}: store unavailable ({e}); frozen loader"));
-                            let _ = slot.store_failed.set(e);
-                        }
-                    }
-                } else {
-                    let _ = slot.store_failed.set(format!(
-                        "raw slice {} missing",
-                        raw.display()
-                    ));
-                }
+                return self
+                    .open_store(dir, &stem)
+                    .map_or_else(Src::Failed, Src::Store);
             }
             let src = self.frozen(iz, ix).map_or(Src::Missing, |t| {
                 let m = SliceMeta::of(&t);
                 Src::Frozen(t, m)
             });
             if !matches!(src, Src::Missing) {
-                log_source(format!("{}: frozen loader", self.stem(iz, ix)));
+                log_source(format!("{stem}: frozen loader"));
             }
             src
         });
         let meta = match src {
             Src::Store(s) => s.meta(),
             Src::Frozen(_, m) => m,
+            Src::Failed(e) => return Err(Decline::Store(e.clone())),
             Src::Missing => return Err(Decline::Grid),
         };
         let g = Grid::of(meta);
@@ -321,53 +307,53 @@ impl CombinedTable {
     ///
     /// The table cannot be served from that source, with the reason.
     pub fn open_strict(&self, iz: usize, ix: usize) -> Result<(), String> {
+        if self.slot(iz, ix).is_err() {
+            return Err(format!(
+                "FreeEOS table (iz {iz}, ix {ix}): not in the grid"
+            ));
+        }
         let stem = self.stem(iz, ix);
-        // The store first, so a failing one stops before the frozen
-        // loader is read as a fall back.
-        if let Some(dir) = &self.opts.dir {
-            let raw = self.opts.raw_dir.join(format!("{stem}.raw"));
-            let store = dir.join(SliceStore::file_name(&stem));
-            if !raw.is_file() {
-                return Err(format!(
-                    "FreeEOS table {stem}: store {} unavailable: raw slice \
-                     {} missing",
-                    store.display(),
-                    raw.display()
-                ));
-            }
-            open_shared(dir, &self.opts.raw_dir, &stem, self.opts.full_hash)
-                .map_err(|e| {
-                    format!(
-                        "FreeEOS table {stem}: store {} unavailable: {e}",
-                        store.display()
-                    )
-                })?;
-        }
-        let opened = self.src(iz, ix);
-        let slot = self
-            .slot(iz, ix)
-            .map_err(|_| format!("FreeEOS table {stem}: not in the grid"))?;
-        match (slot.src.get(), &self.opts.dir) {
-            (Some(Src::Store(_)), Some(_)) | (Some(Src::Frozen(..)), None) => {}
-            (_, Some(dir)) => {
-                let why =
-                    slot.store_failed.get().cloned().unwrap_or_else(|| {
-                        "not served by its store".to_owned()
-                    });
-                return Err(format!(
-                    "FreeEOS table {stem}: store {} unavailable: {why}",
-                    dir.join(SliceStore::file_name(&stem)).display()
-                ));
-            }
-            (_, None) => {
-                return Err(format!(
+        match self.src(iz, ix) {
+            Ok(_) => Ok(()),
+            Err(Decline::Store(e)) => Err(e),
+            Err(_) => match self.slot(iz, ix).ok().and_then(|s| s.src.get()) {
+                None => Err(format!("FreeEOS table {stem}: not opened")),
+                Some(Src::Missing) => Err(format!(
                     "FreeEOS table {stem}: the frozen loader has no table"
-                ));
-            }
+                )),
+                Some(_) => Err(format!(
+                    "FreeEOS table {stem}: grid differs from the other tables"
+                )),
+            },
         }
-        opened.map(|_| ()).map_err(|_| {
-            format!("FreeEOS table {stem}: grid differs from the other tables")
-        })
+    }
+
+    /// The shared store of table `stem` in `dir`
+    /// ([`crate::store::open_shared`]), or the reason it cannot serve the
+    /// table, naming the table and the file.
+    fn open_store(
+        &self,
+        dir: &std::path::Path,
+        stem: &str,
+    ) -> Result<Arc<SliceStore>, String> {
+        let raw = self.opts.raw_dir.join(format!("{stem}.raw"));
+        let store = dir.join(SliceStore::file_name(stem));
+        if !raw.is_file() {
+            return Err(format!(
+                "FreeEOS table {stem}: store {} unavailable: raw slice {} \
+                 missing",
+                store.display(),
+                raw.display()
+            ));
+        }
+        open_shared(dir, &self.opts.raw_dir, stem, self.opts.full_hash)
+            .map(|(s, _)| s)
+            .map_err(|e| {
+                format!(
+                    "FreeEOS table {stem}: store {} unavailable: {e}",
+                    store.display()
+                )
+            })
     }
 
     /// Every table `(iz, ix)` that compositions with hydrogen and metal
@@ -413,44 +399,25 @@ impl CombinedTable {
         if iq >= meta.nq {
             return Err(Decline::Grid);
         }
-        if let (Some(Src::Store(s)), None) =
-            (slot.src.get(), slot.fallback.get())
-        {
-            let mut v = [&[0.0; NC]; 4];
-            let mut failed = None;
-            for (vk, (di, dj)) in v.iter_mut().zip(CORNERS) {
-                match s.vertex(iq + di, jt + dj) {
-                    Ok(x) => *vk = x,
-                    Err(e) => {
-                        failed = Some(e);
-                        break;
-                    }
-                }
-            }
-            match failed {
-                None => {
-                    for (cv, vk) in c.iter_mut().zip(v) {
-                        accumulate(cv, vk, wt);
-                    }
-                    return Ok(());
-                }
-                Some(e) => {
-                    slot.fallback.get_or_init(|| {
+        let t = match slot.src.get() {
+            Some(Src::Store(s)) => {
+                let mut v = [&[0.0; NC]; 4];
+                for (vk, (di, dj)) in v.iter_mut().zip(CORNERS) {
+                    *vk = s.vertex(iq + di, jt + dj).map_err(|e| {
                         let stem = self.stem(iz, ix);
-                        eprintln!(
-                            "spyres-next-eos: {e}; using the frozen loader \
-                             for {stem} from here on"
-                        );
-                        log_source(format!("{stem}: store failed during the run ({e}); frozen loader"));
-                        self.frozen(iz, ix)
-                    });
+                        if let Some(dir) = &self.opts.dir {
+                            forget_shared(dir, &stem, self.opts.full_hash, s);
+                        }
+                        Decline::Store(format!("FreeEOS table {stem}: {e}"))
+                    })?;
                 }
+                for (cv, vk) in c.iter_mut().zip(v) {
+                    accumulate(cv, vk, wt);
+                }
+                return Ok(());
             }
-        }
-        let ((_, Some(Some(t))) | (Some(Src::Frozen(t, _)), None)) =
-            (slot.src.get(), slot.fallback.get())
-        else {
-            return Err(Decline::Grid);
+            Some(Src::Frozen(t, _)) => t,
+            _ => return Err(Decline::Grid),
         };
         let dense = t.dense.as_deref().ok_or(Decline::Grid)?;
         let nt = t.num_log_ts;
@@ -469,23 +436,13 @@ impl CombinedTable {
         for (iz, row) in self.tables.iter().enumerate() {
             for (ix, slot) in row.iter().enumerate() {
                 let Some(src) = slot.src.get() else { continue };
-                let (source, tiles_read) = match (src, slot.fallback.get()) {
-                    (Src::Store(s), None) => {
+                let (source, tiles_read) = match src {
+                    Src::Store(s) => {
                         (format!("store ({})", s.check()), s.tiles_read())
                     }
-                    (Src::Store(s), Some(f)) => (
-                        format!(
-                            "store failed, {}",
-                            if f.is_some() {
-                                "frozen loader"
-                            } else {
-                                "unavailable"
-                            }
-                        ),
-                        s.tiles_read(),
-                    ),
-                    (Src::Frozen(..), _) => ("frozen loader".to_owned(), 0),
-                    (Src::Missing, _) => ("unavailable".to_owned(), 0),
+                    Src::Frozen(..) => ("frozen loader".to_owned(), 0),
+                    Src::Failed(e) => (format!("failed: {e}"), 0),
+                    Src::Missing => ("unavailable".to_owned(), 0),
                 };
                 out.push(TableSource {
                     stem: self.stem(iz + 1, ix + 1),

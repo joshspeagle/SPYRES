@@ -499,49 +499,98 @@ fn tile_wall(start: bool) {
     }
 }
 
-/// One process-wide store per store file and hash setting, opened on the
-/// first request; a failure is kept and returned to every later caller.
-type Shared = Arc<OnceLock<Result<Arc<SliceStore>, String>>>;
+/// One process-wide store per store file and hash setting. Only stores
+/// that opened are kept: a failed open is retried by the next caller, so a
+/// file repaired inside one process is read again (`#2225`). The per-key
+/// mutex is held only while that store is opened; tiles are read without
+/// it ([`SliceStore::vertex`]).
+type Shared = Arc<Mutex<Option<Arc<SliceStore>>>>;
 static STORES: Mutex<BTreeMap<(PathBuf, bool), Shared>> =
     Mutex::new(BTreeMap::new());
+
+/// The map key of slice `stem` in `dir`: the store file under the
+/// canonical directory, so two spellings of one directory share a store.
+fn store_key(dir: &Path, stem: &str, full_hash: bool) -> (PathBuf, bool) {
+    let dir = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+    (dir.join(SliceStore::file_name(stem)), full_hash)
+}
+
+fn shared_cell(key: (PathBuf, bool)) -> Shared {
+    Arc::clone(
+        STORES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .entry(key)
+            .or_default(),
+    )
+}
 
 /// [`SliceStore::open_or_build`] once per process for each store file and
 /// hash setting (`#2225`): every table of every EOS instance that reads
 /// slice `stem` shares the one store, so the store is opened and checked
 /// once and each tile is read, hashed and decoded once. Returns the store
 /// and whether this call opened it; the error names the store or raw file.
+/// A failure is not kept: the next call tries again.
 ///
 /// # Errors
 ///
-/// The error of [`SliceStore::open_or_build`] as text, the same for every
-/// caller.
+/// The error of [`SliceStore::open_or_build`] as text.
 pub fn open_shared(
     dir: &Path,
     raw_dir: &Path,
     stem: &str,
     full_hash: bool,
 ) -> Result<(Arc<SliceStore>, bool), String> {
-    let key = (dir.join(SliceStore::file_name(stem)), full_hash);
-    let cell = Arc::clone(
-        STORES
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .entry(key)
-            .or_default(),
+    let cell = shared_cell(store_key(dir, stem, full_hash));
+    let mut held = cell
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(s) = held.as_ref() {
+        return Ok((Arc::clone(s), false));
+    }
+    let s = Arc::new(
+        SliceStore::open_or_build(dir, raw_dir, stem, full_hash)
+            .map_err(|e| e.to_string())?,
     );
-    let mut opened = false;
-    let r = cell.get_or_init(|| {
-        opened = true;
-        let r = SliceStore::open_or_build(dir, raw_dir, stem, full_hash);
-        if let Ok(s) = &r {
-            crate::table::log_source(format!(
-                "{stem}: store, source checked by {}",
-                s.check()
-            ));
-        }
-        r.map(Arc::new).map_err(|e| e.to_string())
-    });
-    r.clone().map(|s| (s, opened))
+    crate::table::log_source(format!(
+        "{stem}: store, source checked by {}",
+        s.check()
+    ));
+    *held = Some(Arc::clone(&s));
+    Ok((s, true))
+}
+
+/// Drops `store` from the process-wide map after one of its tiles failed
+/// (`#2225`), so the next table that needs the slice opens the file again;
+/// tables that already hold `store` keep it, and with it the failure.
+pub fn forget_shared(
+    dir: &Path,
+    stem: &str,
+    full_hash: bool,
+    store: &Arc<SliceStore>,
+) {
+    let cell = shared_cell(store_key(dir, stem, full_hash));
+    let mut held = cell
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if held.as_ref().is_some_and(|s| Arc::ptr_eq(s, store)) {
+        *held = None;
+    }
+}
+
+/// The number of stores the process-wide map holds.
+#[must_use]
+pub fn shared_stores() -> usize {
+    STORES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .values()
+        .filter(|c| {
+            c.lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .is_some()
+        })
+        .count()
 }
 
 impl SliceStore {

@@ -38,7 +38,9 @@ use std::sync::LazyLock;
 
 use crate::skye::{skye_liquid, SkyeResult, SolidConst};
 use crate::store::StoreOptions;
-use crate::table::{CombinedTable, TableOut, TableSource, NQ, QUANTITIES};
+use crate::table::{
+    CombinedTable, Decline, TableOut, TableSource, NQ, QUANTITIES,
+};
 
 const NAME: &str = "spyres-next-eos (eosDT, combined FreeEOS table)";
 const LN10: f64 = spyres_const::LN10;
@@ -272,7 +274,8 @@ impl FastEos {
     /// # Errors
     ///
     /// [`MicroError::OutOfDomain`] for non-finite inputs (zone index
-    /// `zone`), [`MicroError::Oracle`] where the frozen cascade fails.
+    /// `zone`), [`MicroError::Oracle`] where the frozen cascade fails or a
+    /// `FreeEOS` table the zone needs cannot be served by its store.
     pub fn eval_zone(
         &self,
         ln_rho: f64,
@@ -290,8 +293,12 @@ impl FastEos {
         let log_t = ln_t / LN10;
         let comp = get_composition_info_from_props(&self.props, xa, true);
         if self.shortcuts {
-            if let Some(z) =
-                self.fast_cascade(ln_rho, log_rho, ln_t, log_t, xa, &comp)
+            if let Some(z) = self
+                .fast_cascade(ln_rho, log_rho, ln_t, log_t, xa, &comp)
+                .map_err(|message| MicroError::Oracle {
+                    provider: NAME,
+                    message,
+                })?
             {
                 return Ok(z);
             }
@@ -335,7 +342,8 @@ impl FastEos {
 
     /// The default blend's top levels (no `CMS`, `Skye`, no `PC`, then
     /// `FreeEOS`) on the fast paths; `None` sends the zone to the frozen
-    /// cascade.
+    /// cascade, and an error (a `FreeEOS` table its store cannot serve,
+    /// [`crate::table::Decline::Store`]) stops the caller.
     #[allow(clippy::float_cmp)] // exact blend-fraction tests, as the frozen cascade
     fn fast_cascade(
         &self,
@@ -345,7 +353,7 @@ impl FastEos {
         log_t: f64,
         xa: &[f64],
         comp: &CompositionResult,
-    ) -> Option<ZoneEos> {
+    ) -> Result<Option<ZoneEos>, String> {
         let (a, da_dlog_t, da_dlog_rho) = if log_t < SKYE_FREE_LOG_T
             && log_rho < SKYE_FREE_LOG_RHO
         {
@@ -359,17 +367,24 @@ impl FastEos {
             if get_free_eos_alfa(&self.cfg.free_eos, log_rho, log_t, comp.xz).0
                 != 0.0
             {
-                return None;
+                return Ok(None);
             }
-            self.table.eval(comp.xh, comp.xz, log_rho, log_t).ok()
+            match self.table.eval(comp.xh, comp.xz, log_rho, log_t) {
+                Ok(tb) => Ok(Some(tb)),
+                Err(Decline::Store(e)) => Err(e),
+                Err(_) => Ok(None),
+            }
         };
         if a == 1.0 {
-            return lower().map(|tb| ZoneEos::from_table(&tb));
+            return Ok(lower()?.map(|tb| ZoneEos::from_table(&tb)));
         }
         let mut sk = EosEvalOutput::zeros(0);
         let r = skye_liquid(
             &self.cfg.skye,
-            Self::ht().ok()?,
+            match Self::ht() {
+                Ok(ht) => ht,
+                Err(_) => return Ok(None),
+            },
             Exact::exp(ln_t),
             Exact::exp(ln_rho),
             comp.abar,
@@ -383,17 +398,20 @@ impl FastEos {
             &mut sk,
         );
         if !matches!(r, Ok(SkyeResult::Liquid)) {
-            return None;
+            return Ok(None);
         }
         if a == 0.0 {
             let mut z = ZoneEos::from_frozen(&sk);
             z.route = Route::Skye;
-            return Some(z);
+            return Ok(Some(z));
         }
         if !(a > 0.0 && a < 1.0) {
-            return None;
+            return Ok(None);
         }
-        let tb = ZoneEos::from_table(&lower()?);
+        let Some(tb) = lower()? else {
+            return Ok(None);
+        };
+        let tb = ZoneEos::from_table(&tb);
         let lo = EosEvalOutput {
             res: tb.res,
             d_dlnd: tb.d_dlnd,
@@ -404,7 +422,7 @@ impl FastEos {
         let b = blend_eos_results(a, da_dlog_t, da_dlog_rho, false, &lo, &sk);
         let mut z = ZoneEos::from_frozen(&b);
         z.route = Route::SkyeBlend;
-        Some(z)
+        Ok(Some(z))
     }
 
     /// Zones `start..end` of `input`, in order, on the calling thread: the
