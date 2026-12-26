@@ -28,18 +28,40 @@ fn parse_args_defaults_to_mesa_limits_and_rlof() {
     assert!((opts.varcontrol_target - 1.0e-3).abs() <= 1.0e-15);
 }
 
+fn required_zams_path(what: &str) -> Option<PathBuf> {
+    if let Ok(mesa_dir) = std::env::var("MESA_DIR") {
+        let zams = PathBuf::from(mesa_dir)
+            .join("data/star_data/zams_models/zams_z2m2_y28.data");
+        if zams.is_file() {
+            return Some(zams);
+        }
+        let skip =
+            std::env::var("SPYRES_REQUIRE_ZERO_SKIPS").is_ok_and(|v| v == "0");
+        assert!(
+            skip,
+            "{} missing: {what} cannot run; provide MESA_DIR with zams_z2m2_y28.data or set SPYRES_REQUIRE_ZERO_SKIPS=0 to skip",
+            zams.display()
+        );
+        eprintln!("SKIPPED: {} missing, {what} not run", zams.display());
+        return None;
+    }
+    let skip =
+        std::env::var("SPYRES_REQUIRE_ZERO_SKIPS").is_ok_and(|v| v == "0");
+    assert!(
+        skip,
+        "MESA_DIR unset: {what} cannot run; set it or set SPYRES_REQUIRE_ZERO_SKIPS=0 to skip"
+    );
+    eprintln!("SKIPPED: MESA_DIR unset, {what} not run");
+    None
+}
+
 #[test]
 fn binary_run_smoke_writes_history_and_summary() {
-    let Ok(mesa_dir) = std::env::var("MESA_DIR") else {
-        eprintln!("MESA_DIR unset: skipping binary_run smoke");
+    let Some(zams) =
+        required_zams_path("binary_run_smoke_writes_history_and_summary")
+    else {
         return;
     };
-    let zams = PathBuf::from(mesa_dir)
-        .join("data/star_data/zams_models/zams_z2m2_y28.data");
-    if !zams.is_file() {
-        eprintln!("ZAMS model missing: skipping binary_run smoke");
-        return;
-    }
     let out_dir = std::env::temp_dir()
         .join(format!("spyres-binary-run-smoke-{}", std::process::id()));
     let _ = fs::remove_dir_all(&out_dir);
