@@ -72,6 +72,7 @@ pub mod surface_solve;
 pub mod tdc;
 pub mod time;
 pub mod wind_mesh;
+pub mod winds;
 pub mod xa_limits;
 
 pub use error::ToyError as StarError;

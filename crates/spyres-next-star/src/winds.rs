@@ -1,0 +1,883 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Pure stellar wind, fixed mass-change, and super-Eddington mass-loss kernels
+//! matching MESA `26.4.1` (`star/private/winds.f90`) and frozen
+//! `spyres-star::winds` (`#2205`, G12 Step 1).
+//!
+//! No engine coupling is done here: every function is a pure value-in /
+//! value-out kernel using [`spyres_next_num::Exact`] for elementary functions
+//! and [`crate::consts`] for MESA physical constants.
+//!
+//! Explicitly deferred to later slices:
+//! - Heger, Langer & Woosley (2000) rotational wind enhancement (`omega`),
+//! - critical-rotation implicit wind redo loop (`mdot_redo`),
+//! - single-star Roche-lobe overflow wind (`eval_rlo_wind`),
+//! - `other_wind` and `other_adjust_mdot` user hooks, and
+//! - `calculate_eps_mdot` (frozen `eps_mdot.rs` requires `real(qp)` `Quad`,
+//!   `AccurateReal`, `mass_utils`, and `eval_energy_integrals_kernel`; see
+//!   [`find_mass_flux_f64`] for the `f64` flux mirror).
+
+use spyres_next_num::{Exact, MathPolicy};
+
+use crate::consts::{C_LIGHT, FOUR_PI, L_SUN, M_SUN, R_SUN, YEAR};
+use crate::error::ToyError as StarError;
+
+/// Solar metallicity adopted by Vink et al. (2001) (`star/private/winds.f90:69`).
+const VINK_Z_SOLAR: f64 = 0.019;
+
+/// Reference solar metallicity adopted by Björklund et al. (2023)
+/// (`star/private/winds.f90:481`).
+const BJORKLUND_Z_SOLAR: f64 = 0.014;
+
+/// Correctly rounded `10^x` via [`Exact::pow`].
+#[inline]
+fn exp10(x: f64) -> f64 {
+    Exact::pow(10.0, x)
+}
+
+/// Square `x * x`.
+#[inline]
+fn pow2(x: f64) -> f64 {
+    x * x
+}
+
+/// Stellar wind mass-loss prescription (`cool_wind_RGB_scheme`,
+/// `cool_wind_AGB_scheme`, and `hot_wind_scheme` in `star/private/winds.f90`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum WindScheme {
+    /// Zero wind mass loss (`""`).
+    #[default]
+    None,
+    /// Reimers (1975) red-giant wind (`"Reimers"`).
+    Reimers,
+    /// Blöcker (1995) AGB superwind (`"Blocker"`).
+    Blocker,
+    /// Vink, de Koter & Lamers (2001) OB-star line-driven wind (`"Vink"`).
+    Vink,
+    /// Nieuwenhuijzen & de Jager (1990) empirical wind (`"Nieuwenhuijzen"`).
+    Nieuwenhuijzen,
+    /// de Jager, Nieuwenhuijzen & van der Hucht (1988) cool wind (`"de Jager"`).
+    DeJager,
+    /// van Loon et al. (2005) dust-driven supergiant/AGB wind (`"van Loon"`).
+    VanLoon,
+    /// Björklund et al. (2023) radiation-driven O-star wind (`"Bjorklund"`).
+    Bjorklund,
+    /// Composite Dutch wind (`"Dutch"`).
+    Dutch,
+    /// User-supplied `other_wind` hook (`"other"`, `winds.f90:319`; deferred).
+    Other,
+}
+
+impl WindScheme {
+    /// Parses a MESA wind scheme name using Fortran string equality
+    /// (case-sensitive, trailing spaces ignored), matching frozen
+    /// `spyres_star::winds::winds::WindScheme::parse_name` and
+    /// `star/private/winds.f90:319-399`.
+    #[must_use]
+    pub fn parse_name(name: &str) -> Option<Self> {
+        match name.trim_end_matches(' ') {
+            "" => Some(Self::None),
+            "other" => Some(Self::Other),
+            "Reimers" => Some(Self::Reimers),
+            "Blocker" => Some(Self::Blocker),
+            "Vink" => Some(Self::Vink),
+            "Nieuwenhuijzen" => Some(Self::Nieuwenhuijzen),
+            "de Jager" => Some(Self::DeJager),
+            "van Loon" => Some(Self::VanLoon),
+            "Bjorklund" => Some(Self::Bjorklund),
+            "Dutch" => Some(Self::Dutch),
+            _ => None,
+        }
+    }
+}
+
+/// Low-$T_{\mathrm{eff}}$ prescription inside [`WindScheme::Dutch`]
+/// (`Dutch_wind_lowT_scheme` in `star/private/winds.f90:574-593`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DutchLowTScheme {
+    /// de Jager et al. (1988) cool wind (`"de Jager"`, default).
+    #[default]
+    DeJager,
+    /// van Loon et al. (2005) dust-driven wind (`"van Loon"`).
+    VanLoon,
+    /// Nieuwenhuijzen & de Jager (1990) wind (`"Nieuwenhuijzen"`).
+    Nieuwenhuijzen,
+    /// Any other string: MESA prints a warning and returns `0.0`
+    /// (`star/private/winds.f90:587-591`).
+    Unknown,
+}
+
+impl DutchLowTScheme {
+    /// Parses `Dutch_wind_lowT_scheme` using Fortran string equality
+    /// (case-sensitive, trailing spaces ignored; `star/private/winds.f90:577-586`).
+    #[must_use]
+    pub fn parse_name(name: &str) -> Option<Self> {
+        match name.trim_end_matches(' ') {
+            "de Jager" => Some(Self::DeJager),
+            "van Loon" => Some(Self::VanLoon),
+            "Nieuwenhuijzen" => Some(Self::Nieuwenhuijzen),
+            _ => None,
+        }
+    }
+}
+
+/// Reimers (1975) red-giant wind mass-loss rate (`Msun yr^-1`, positive for
+/// mass loss; `star/private/winds.f90:323, 363`).
+///
+/// Inputs: `l_surf` (`erg s^-1`), `m_surf` (`g`), `r_surf` (`cm`),
+/// `eta` (`Reimers_scaling_factor`, dimensionless).
+#[must_use]
+#[inline]
+pub fn eval_reimers_wind(
+    l_surf: f64,
+    m_surf: f64,
+    r_surf: f64,
+    eta: f64,
+) -> f64 {
+    (4.0e-13 * (l_surf * r_surf / m_surf) / (L_SUN * R_SUN / M_SUN)) * eta
+}
+
+/// Blöcker (1995) AGB superwind mass-loss rate (`Msun yr^-1`, positive for
+/// mass loss; `eval_blocker_wind`, `star/private/winds.f90:556-561`).
+///
+/// Inputs: `l_surf` (`erg s^-1`), `m_surf` (`g`), `r_surf` (`cm`),
+/// `eta` (`Blocker_scaling_factor`, dimensionless).
+#[must_use]
+#[inline]
+pub fn eval_blocker_wind(
+    l_surf: f64,
+    m_surf: f64,
+    r_surf: f64,
+    eta: f64,
+) -> f64 {
+    let w_reimers_1 =
+        4.0e-13 * (l_surf * r_surf / m_surf) / (L_SUN * R_SUN / M_SUN);
+    w_reimers_1
+        * eta
+        * 4.83e-9
+        * Exact::pow(m_surf / M_SUN, -2.1)
+        * Exact::pow(l_surf / L_SUN, 2.7)
+}
+
+/// Vink, de Koter & Lamers (2001) OB-star line-driven wind mass-loss rate
+/// (`Msun yr^-1`, positive for mass loss; `eval_Vink_wind`,
+/// `star/private/winds.f90:500-553`).
+///
+/// Includes the metallicity-dependent bistability jump ramp over
+/// `[22_500, 27_500] K` with `Z_solar = 0.019`.
+///
+/// Inputs: `l_surf` (`erg s^-1`), `m_surf` (`g`), `t_surf` (`K`),
+/// `z_surf` (mass fraction, dimensionless), `eta` (`Vink_scaling_factor`).
+#[must_use]
+pub fn eval_vink_wind(
+    l_surf: f64,
+    m_surf: f64,
+    t_surf: f64,
+    z_surf: f64,
+    eta: f64,
+) -> f64 {
+    // `star/private/winds.f90:504-516`
+    let alfa = if t_surf > 27_500.0 {
+        1.0
+    } else if t_surf < 22_500.0 {
+        0.0
+    } else {
+        let teff_jump = 1.0e3
+            * (61.2
+                + 2.59
+                    * (-13.636 + 0.889 * Exact::log10(z_surf / VINK_Z_SOLAR)));
+        let d_t = 100.0;
+        if t_surf > teff_jump + d_t {
+            1.0
+        } else if t_surf < teff_jump - d_t {
+            0.0
+        } else {
+            0.5 * (t_surf - (teff_jump - d_t)) / d_t
+        }
+    };
+
+    // `star/private/winds.f90:518-531`
+    let w1 = if alfa > 0.0 {
+        let vinf_div_vesc = 2.6 * Exact::pow(z_surf / VINK_Z_SOLAR, 0.13);
+        let log_mdot = -6.697 + 2.194 * Exact::log10(l_surf / L_SUN / 1.0e5)
+            - 1.313 * Exact::log10(m_surf / M_SUN / 30.0)
+            - 1.226 * Exact::log10(vinf_div_vesc / 2.0)
+            + 0.933 * Exact::log10(t_surf / 4.0e4)
+            - 10.92 * pow2(Exact::log10(t_surf / 4.0e4))
+            + 0.85 * Exact::log10(z_surf / VINK_Z_SOLAR);
+        exp10(log_mdot)
+    } else {
+        0.0
+    };
+
+    // `star/private/winds.f90:534-547`
+    let w2 = if alfa < 1.0 {
+        let vinf_div_vesc = 1.3 * Exact::pow(z_surf / VINK_Z_SOLAR, 0.13);
+        let log_mdot = -6.688 + 2.210 * Exact::log10(l_surf / L_SUN / 1.0e5)
+            - 1.339 * Exact::log10(m_surf / M_SUN / 30.0)
+            - 1.601 * Exact::log10(vinf_div_vesc / 2.0)
+            + 1.07 * Exact::log10(t_surf / 2.0e4)
+            + 0.85 * Exact::log10(z_surf / VINK_Z_SOLAR);
+        exp10(log_mdot)
+    } else {
+        0.0
+    };
+
+    (alfa * w1 + (1.0 - alfa) * w2) * eta
+}
+
+/// Björklund et al. (2023) radiation-driven O-star wind mass-loss rate
+/// (`Msun yr^-1`, positive for mass loss; `eval_Bjorklund_wind`,
+/// `star/private/winds.f90:479-495`).
+///
+/// Inputs: `l_surf` (`erg s^-1`), `m_surf` (`g`), `t_surf` (`K`),
+/// `z_surf` (mass fraction), `cgrav_surf` (`cm^3 g^-1 s^-2`),
+/// `eta` (`Bjorklund_scaling_factor`).
+#[must_use]
+pub fn eval_bjorklund_wind(
+    l_surf: f64,
+    m_surf: f64,
+    t_surf: f64,
+    z_surf: f64,
+    cgrav_surf: f64,
+    eta: f64,
+) -> f64 {
+    let m_eff = m_surf
+        * (1.0 - 0.34 * l_surf / (FOUR_PI * C_LIGHT * cgrav_surf * m_surf));
+    let log_w = -5.52 + 2.39 * Exact::log10(l_surf / (1.0e6 * L_SUN))
+        - 1.48 * Exact::log10(m_eff / (4.5e1 * M_SUN))
+        + 2.12 * Exact::log10(t_surf / 4.5e4)
+        + (0.75 - 1.87 * Exact::log10(t_surf / 4.5e4))
+            * Exact::log10(z_surf / BJORKLUND_Z_SOLAR);
+    eta * exp10(log_w)
+}
+
+/// Nieuwenhuijzen & de Jager (1990) empirical wind mass-loss rate
+/// (`Msun yr^-1`, positive for mass loss; `eval_Nieuwenhuijzen_wind`,
+/// `star/private/winds.f90:619-632`).
+///
+/// Inputs: `l_surf` (`erg s^-1`), `m_surf` (`g`), `r_surf` (`cm`),
+/// `eta` (`Nieuwenhuijzen_scaling_factor`).
+#[must_use]
+#[inline]
+pub fn eval_nieuwenhuijzen_wind(
+    l_surf: f64,
+    m_surf: f64,
+    r_surf: f64,
+    eta: f64,
+) -> f64 {
+    let log_w = -14.02
+        + 1.24 * Exact::log10(l_surf / L_SUN)
+        + 0.16 * Exact::log10(m_surf / M_SUN)
+        + 0.81 * Exact::log10(r_surf / R_SUN);
+    eta * exp10(log_w)
+}
+
+/// de Jager et al. (1988) cool-star wind mass-loss rate (`Msun yr^-1`,
+/// positive for mass loss; `eval_de_Jager_wind`,
+/// `star/private/winds.f90:596-606`).
+///
+/// Inputs: `l_surf` (`erg s^-1`), `t_surf` (`K`), `eta`
+/// (`de_Jager_scaling_factor`).
+#[must_use]
+#[inline]
+pub fn eval_de_jager_wind(l_surf: f64, t_surf: f64, eta: f64) -> f64 {
+    let log_w = 1.769 * Exact::log10(l_surf / L_SUN)
+        - 1.676 * Exact::log10(t_surf)
+        - 8.158;
+    eta * exp10(log_w)
+}
+
+/// van Loon et al. (2005) dust-driven supergiant/AGB wind mass-loss rate
+/// (`Msun yr^-1`, positive for mass loss; `eval_van_Loon_wind`,
+/// `star/private/winds.f90:609-616`).
+///
+/// Inputs: `l_surf` (`erg s^-1`), `t_surf` (`K`), `eta`
+/// (`van_Loon_scaling_factor`).
+#[must_use]
+#[inline]
+pub fn eval_van_loon_wind(l_surf: f64, t_surf: f64, eta: f64) -> f64 {
+    let log_w = -5.65 + 1.05 * Exact::log10(l_surf / (1.0e4 * L_SUN))
+        - 6.3 * Exact::log10(t_surf / 3.5e3);
+    eta * exp10(log_w)
+}
+
+/// Nugis & Lamers (2000) Wolf-Rayet wind mass-loss rate (`Msun yr^-1`,
+/// positive for mass loss; `eval_highT_Dutch`,
+/// `star/private/winds.f90:567-568`).
+///
+/// Inputs: `l_surf` (`erg s^-1`), `y_surf` and `z_surf` (mass fractions),
+/// `eta` (`Dutch_scaling_factor`).
+#[must_use]
+#[inline]
+pub fn eval_nugis_lamers_wind(
+    l_surf: f64,
+    y_surf: f64,
+    z_surf: f64,
+    eta: f64,
+) -> f64 {
+    1.0e-11
+        * Exact::pow(l_surf / L_SUN, 1.29)
+        * Exact::pow(y_surf, 1.7)
+        * Exact::sqrt(z_surf)
+        * eta
+}
+
+/// Composite Dutch wind mass-loss rate (`Msun yr^-1`, positive for mass
+/// loss; `star/private/winds.f90:342-356, 564-593`).
+///
+/// Uses the high-$T$ branch (`Nugis-Lamers` for `x_surf < 0.4`, else `Vink`)
+/// for `t_surf >= 11_000 K`, the selected `low_t_scheme` for
+/// `t_surf <= 10_000 K`, and linear blending in `t_surf` between them.
+#[must_use]
+#[allow(clippy::too_many_arguments)]
+pub fn eval_dutch_wind(
+    l_surf: f64,
+    m_surf: f64,
+    r_surf: f64,
+    t_surf: f64,
+    x_surf: f64,
+    y_surf: f64,
+    z_surf: f64,
+    low_t_scheme: DutchLowTScheme,
+    eta: f64,
+) -> f64 {
+    let eval_high = || {
+        if x_surf < 0.4 {
+            eval_nugis_lamers_wind(l_surf, y_surf, z_surf, 1.0)
+        } else {
+            eval_vink_wind(l_surf, m_surf, t_surf, z_surf, 1.0)
+        }
+    };
+    let eval_low = || match low_t_scheme {
+        DutchLowTScheme::DeJager => eval_de_jager_wind(l_surf, t_surf, 1.0),
+        DutchLowTScheme::VanLoon => eval_van_loon_wind(l_surf, t_surf, 1.0),
+        DutchLowTScheme::Nieuwenhuijzen => {
+            eval_nieuwenhuijzen_wind(l_surf, m_surf, r_surf, 1.0)
+        }
+        DutchLowTScheme::Unknown => 0.0,
+    };
+    let (t_high, t_low) = (11_000.0, 10_000.0);
+    #[allow(clippy::float_cmp)]
+    let w = if eta == 0.0 {
+        0.0
+    } else if t_surf <= t_low {
+        eval_low()
+    } else if t_surf >= t_high {
+        eval_high()
+    } else {
+        let w1 = eval_low();
+        let w2 = eval_high();
+        let alfa = (t_surf - t_low) / (t_high - t_low);
+        (1.0 - alfa) * w1 + alfa * w2
+    };
+    eta * w
+}
+
+/// Super-Eddington wind mass-loss rate (`g s^-1`, `>= 0.0`;
+/// `eval_super_eddington_wind`, `star/private/winds.f90:637-658`).
+///
+/// Inputs: `l_surf` (`erg s^-1`), `m_surf` (`g`), `r_surf` (`cm`),
+/// `prev_ledd` (`erg s^-1`), `cgrav_surf` (`cm^3 g^-1 s^-2`),
+/// `scaling_factor` (`super_eddington_scaling_factor`),
+/// `ledd_factor` (`super_eddington_wind_Ledd_factor`).
+#[must_use]
+pub fn eval_super_eddington_wind(
+    l_surf: f64,
+    m_surf: f64,
+    r_surf: f64,
+    prev_ledd: f64,
+    cgrav_surf: f64,
+    scaling_factor: f64,
+    ledd_factor: f64,
+) -> f64 {
+    if scaling_factor <= 0.0 {
+        return 0.0;
+    }
+    let leff = l_surf / ledd_factor;
+    if leff <= prev_ledd {
+        return 0.0;
+    }
+    let vesc2 = 2.0 * cgrav_surf * m_surf / r_surf;
+    scaling_factor * (leff - prev_ledd) / (0.5 * vesc2)
+}
+
+/// Maximum `|mdot|` (`g s^-1`) for `&star_job` mass relaxation
+/// (`relax_mass`, `star/private/relax.f90:207-313`,
+/// `lg_max_abs_mdot <= -100.0` picks MESA's mass-dependent default).
+///
+/// Inputs: `star_mass_msun` (`Msun`), `lg_max_abs_mdot`
+/// (`log10(|mdot| / (Msun yr^-1))`).
+#[must_use]
+pub fn relax_max_abs_mdot(star_mass_msun: f64, lg_max_abs_mdot: f64) -> f64 {
+    let lg = if lg_max_abs_mdot <= -100.0 {
+        if star_mass_msun < 0.003 {
+            -7.0
+        } else if star_mass_msun < 0.006 {
+            -6.3
+        } else if star_mass_msun < 0.01 {
+            -6.0
+        } else if star_mass_msun < 0.1 {
+            -4.0
+        } else {
+            -3.0
+        }
+    } else {
+        lg_max_abs_mdot
+    };
+    exp10(lg) * (M_SUN / YEAR)
+}
+
+/// Wind and fixed mass-change controls with MESA `26.4.1` defaults
+/// (`star/defaults/controls.defaults`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct WindControls {
+    /// Cool wind scheme on RGB (`cool_wind_RGB_scheme`).
+    pub cool_wind_rgb_scheme: WindScheme,
+    /// Cool wind scheme on AGB (`cool_wind_AGB_scheme`).
+    pub cool_wind_agb_scheme: WindScheme,
+    /// Hot wind scheme (`hot_wind_scheme`).
+    pub hot_wind_scheme: WindScheme,
+    /// Low-$T$ branch for [`WindScheme::Dutch`] (`Dutch_wind_lowT_scheme`).
+    pub dutch_wind_lowt_scheme: DutchLowTScheme,
+    /// Temperature below which only cool wind applies (`cool_wind_full_on_T`, `K`).
+    pub cool_wind_full_on_t: f64,
+    /// Temperature above which only hot wind applies (`hot_wind_full_on_T`, `K`).
+    pub hot_wind_full_on_t: f64,
+    /// Central `he4` threshold switching RGB to AGB wind when central `h1 < 0.01`
+    /// (`rgb_to_agb_wind_switch`).
+    pub rgb_to_agb_wind_switch: f64,
+    /// Reimers scaling factor (`Reimers_scaling_factor`).
+    pub reimers_scaling_factor: f64,
+    /// Blöcker scaling factor (`Blocker_scaling_factor`).
+    pub blocker_scaling_factor: f64,
+    /// Vink scaling factor (`Vink_scaling_factor`).
+    pub vink_scaling_factor: f64,
+    /// Nieuwenhuijzen scaling factor (`Nieuwenhuijzen_scaling_factor`).
+    pub nieuwenhuijzen_scaling_factor: f64,
+    /// de Jager scaling factor (`de_Jager_scaling_factor`).
+    pub de_jager_scaling_factor: f64,
+    /// van Loon scaling factor (`van_Loon_scaling_factor`).
+    pub van_loon_scaling_factor: f64,
+    /// Björklund scaling factor (`Bjorklund_scaling_factor`).
+    pub bjorklund_scaling_factor: f64,
+    /// Dutch scaling factor (`Dutch_scaling_factor`).
+    pub dutch_scaling_factor: f64,
+    /// Explicit mass-change rate (`mass_change`, `Msun yr^-1`; positive for
+    /// accretion, negative for mass loss).
+    pub mass_change: f64,
+    /// Timestep above which wind-scheme mass loss is full strength
+    /// (`mass_change_full_on_dt`, `s`).
+    pub mass_change_full_on_dt: f64,
+    /// Timestep below which wind-scheme mass loss is zero
+    /// (`mass_change_full_off_dt`, `s`).
+    pub mass_change_full_off_dt: f64,
+    /// Minimum wind mass-loss rate (`min_wind`, `Msun yr^-1`).
+    pub min_wind: f64,
+    /// Maximum wind mass-loss rate (`max_wind`, `Msun yr^-1`; `<= 0` disables).
+    pub max_wind: f64,
+    /// Super-Eddington wind scaling factor (`super_eddington_scaling_factor`).
+    pub super_eddington_scaling_factor: f64,
+    /// Divisor on `L` for super-Eddington wind onset
+    /// (`super_eddington_wind_Ledd_factor`).
+    pub super_eddington_wind_ledd_factor: f64,
+    /// `L / L_Edd` where wind boost begins (`wind_boost_full_off_L_div_Ledd`).
+    pub wind_boost_full_off_l_div_ledd: f64,
+    /// `L / L_Edd` where wind boost saturates (`wind_boost_full_on_L_div_Ledd`).
+    pub wind_boost_full_on_l_div_ledd: f64,
+    /// Maximum multiplicative wind boost (`super_eddington_wind_max_boost`).
+    pub super_eddington_wind_max_boost: f64,
+    /// Central temperature above which wind mass loss vanishes
+    /// (`max_T_center_for_any_mass_loss`, `K`).
+    pub max_t_center_for_any_mass_loss: f64,
+    /// Central temperature above which wind mass loss tapers down
+    /// (`max_T_center_for_full_mass_loss`, `K`).
+    pub max_t_center_for_full_mass_loss: f64,
+    /// Suppress wind when `h_env_mass < limit` (`wind_H_envelope_limit`, `Msun`).
+    pub wind_h_envelope_limit: f64,
+    /// Suppress wind when `h_he_env_mass < limit` (`wind_H_He_envelope_limit`, `Msun`).
+    pub wind_h_he_envelope_limit: f64,
+    /// Suppress wind when `he_layer_mass < limit` (`wind_He_layer_limit`, `Msun`).
+    pub wind_he_layer_limit: f64,
+}
+
+impl Default for WindControls {
+    fn default() -> Self {
+        Self {
+            cool_wind_rgb_scheme: WindScheme::None,
+            cool_wind_agb_scheme: WindScheme::None,
+            hot_wind_scheme: WindScheme::None,
+            dutch_wind_lowt_scheme: DutchLowTScheme::DeJager,
+            cool_wind_full_on_t: 8.0e3,
+            hot_wind_full_on_t: 1.2e4,
+            rgb_to_agb_wind_switch: 1.0e-4,
+            reimers_scaling_factor: 0.0,
+            blocker_scaling_factor: 0.0,
+            vink_scaling_factor: 0.0,
+            nieuwenhuijzen_scaling_factor: 0.0,
+            de_jager_scaling_factor: 0.0,
+            van_loon_scaling_factor: 0.0,
+            bjorklund_scaling_factor: 0.0,
+            dutch_scaling_factor: 0.0,
+            mass_change: 0.0,
+            mass_change_full_on_dt: 1.0e-99,
+            mass_change_full_off_dt: 1.0e-99,
+            min_wind: 0.0,
+            max_wind: 0.0,
+            super_eddington_scaling_factor: 0.0,
+            super_eddington_wind_ledd_factor: 1.0,
+            wind_boost_full_off_l_div_ledd: 1.5,
+            wind_boost_full_on_l_div_ledd: 5.0,
+            super_eddington_wind_max_boost: 1.0,
+            max_t_center_for_any_mass_loss: 2.0e9,
+            max_t_center_for_full_mass_loss: 1.0e9,
+            wind_h_envelope_limit: 0.0,
+            wind_h_he_envelope_limit: 0.0,
+            wind_he_layer_limit: 0.0,
+        }
+    }
+}
+
+impl WindControls {
+    fn scheme_eta(&self, scheme: WindScheme) -> f64 {
+        match scheme {
+            WindScheme::None | WindScheme::Other => 0.0,
+            WindScheme::Reimers => self.reimers_scaling_factor,
+            WindScheme::Blocker => self.blocker_scaling_factor,
+            WindScheme::Vink => self.vink_scaling_factor,
+            WindScheme::Nieuwenhuijzen => self.nieuwenhuijzen_scaling_factor,
+            WindScheme::DeJager => self.de_jager_scaling_factor,
+            WindScheme::VanLoon => self.van_loon_scaling_factor,
+            WindScheme::Bjorklund => self.bjorklund_scaling_factor,
+            WindScheme::Dutch => self.dutch_scaling_factor,
+        }
+    }
+}
+
+/// Stellar surface and core inputs for [`eval_mdot`] (CGS / dimensionless).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WindStarInputs {
+    /// Photospheric luminosity (`erg s^-1`).
+    pub l_surf: f64,
+    /// Stellar mass (`g`).
+    pub m_surf: f64,
+    /// Photospheric radius (`cm`, `sqrt(L / (pi * a * c * T_eff^4))`).
+    pub r_surf: f64,
+    /// Effective temperature (`K`).
+    pub t_surf: f64,
+    /// Surface gravity constant (`cm^3 g^-1 s^-2`).
+    pub cgrav_surf: f64,
+    /// Surface `h1` mass fraction.
+    pub surface_h1: f64,
+    /// Surface `he4` mass fraction.
+    pub surface_he4: f64,
+    /// Surface metallicity (`Zbase` when `>= 0`, else `1 - (X + Y)`).
+    pub z_surf: f64,
+    /// Central `h1` mass fraction (selects RGB vs AGB cool wind).
+    pub center_h1: f64,
+    /// Central `he4` mass fraction (selects RGB vs AGB cool wind).
+    pub center_he4: f64,
+    /// Start-of-step Eddington luminosity (`erg s^-1`, `prev_Ledd`).
+    pub prev_ledd: f64,
+    /// Start-of-step central temperature (`K`, `starting_T_center`).
+    pub starting_t_center: f64,
+    /// Current timestep (`s`).
+    pub dt: f64,
+    /// Total star mass (`Msun`) for envelope-mass wind limits.
+    pub star_mass_msun: f64,
+    /// Helium core mass (`Msun`) for envelope-mass wind limits.
+    pub he_core_mass_msun: f64,
+    /// Carbon-oxygen core mass (`Msun`) for envelope-mass wind limits.
+    pub co_core_mass_msun: f64,
+}
+
+/// Output of [`eval_mdot`] (CGS).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WindResult {
+    /// Net mass-change rate (`g s^-1`; negative for mass loss, positive for
+    /// accretion).
+    pub mstar_dot: f64,
+    /// Super-Eddington wind component (`g s^-1`, `>= 0.0`).
+    pub super_eddington_mdot: f64,
+    /// Whether a wind prescription (rather than `mass_change` or
+    /// super-Eddington wind) set the rate.
+    pub using_wind_scheme: bool,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn eval_scheme_checked(
+    scheme: WindScheme,
+    dutch_low_t: DutchLowTScheme,
+    eta: f64,
+    star: &WindStarInputs,
+) -> Result<f64, StarError> {
+    if scheme == WindScheme::None {
+        return Ok(0.0);
+    }
+    if scheme == WindScheme::Other {
+        return Err(StarError::Model(
+            "other_wind hook is not supported in pure wind kernel".to_owned(),
+        ));
+    }
+    // `star/private/winds.f90:323-330`
+    let wind = 4.0e-13 * (star.l_surf * star.r_surf / star.m_surf)
+        / (L_SUN * R_SUN / M_SUN);
+    if wind <= 0.0 || !wind.is_finite() {
+        return Err(StarError::Model(format!(
+            "bad value for wind: {wind:e} (L={:e}, R={:e}, M={:e})",
+            star.l_surf, star.r_surf, star.m_surf
+        )));
+    }
+    let w = match scheme {
+        WindScheme::None | WindScheme::Other => 0.0,
+        WindScheme::Reimers => {
+            eval_reimers_wind(star.l_surf, star.m_surf, star.r_surf, eta)
+        }
+        WindScheme::Blocker => {
+            eval_blocker_wind(star.l_surf, star.m_surf, star.r_surf, eta)
+        }
+        WindScheme::Vink => eval_vink_wind(
+            star.l_surf,
+            star.m_surf,
+            star.t_surf,
+            star.z_surf,
+            eta,
+        ),
+        WindScheme::Nieuwenhuijzen => {
+            eval_nieuwenhuijzen_wind(star.l_surf, star.m_surf, star.r_surf, eta)
+        }
+        WindScheme::DeJager => {
+            eval_de_jager_wind(star.l_surf, star.t_surf, eta)
+        }
+        WindScheme::VanLoon => {
+            eval_van_loon_wind(star.l_surf, star.t_surf, eta)
+        }
+        WindScheme::Bjorklund => eval_bjorklund_wind(
+            star.l_surf,
+            star.m_surf,
+            star.t_surf,
+            star.z_surf,
+            star.cgrav_surf,
+            eta,
+        ),
+        WindScheme::Dutch => eval_dutch_wind(
+            star.l_surf,
+            star.m_surf,
+            star.r_surf,
+            star.t_surf,
+            star.surface_h1,
+            star.surface_he4,
+            star.z_surf,
+            dutch_low_t,
+            eta,
+        ),
+    };
+    Ok(w)
+}
+
+fn apply_wind_post_gates(
+    ctrl: &WindControls,
+    star: &WindStarInputs,
+    mut wind_mdot: f64,
+) -> f64 {
+    // 5. Super-Eddington wind boost (`winds.f90:216-236`).
+    if wind_mdot >= 0.0 && ctrl.super_eddington_scaling_factor <= 0.0 {
+        let l_div_ledd = star.l_surf / star.prev_ledd;
+        let full_off = ctrl.wind_boost_full_off_l_div_ledd;
+        if l_div_ledd > full_off {
+            let full_on = ctrl.wind_boost_full_on_l_div_ledd;
+            let max_boost = ctrl.super_eddington_wind_max_boost;
+            let boost = if l_div_ledd >= full_on {
+                max_boost
+            } else {
+                1.0 + (max_boost - 1.0) * (l_div_ledd - full_off)
+                    / (full_on - full_off)
+            };
+            wind_mdot *= boost;
+        }
+    }
+
+    // 6. `min_wind` and `max_wind` (`winds.f90:240-252`).
+    if wind_mdot >= 0.0 && ctrl.min_wind > 0.0 {
+        let min_w = ctrl.min_wind * M_SUN / YEAR;
+        if wind_mdot < min_w {
+            wind_mdot = min_w;
+        }
+    }
+    if wind_mdot >= 0.0 && ctrl.max_wind > 0.0 {
+        let max_w = ctrl.max_wind * M_SUN / YEAR;
+        if wind_mdot > max_w {
+            wind_mdot = max_w;
+        }
+    }
+
+    // 7. Central-temperature mass-loss taper (`winds.f90:255-268`).
+    if wind_mdot >= 0.0 {
+        if star.starting_t_center > ctrl.max_t_center_for_any_mass_loss {
+            wind_mdot = 0.0;
+        } else if star.starting_t_center > ctrl.max_t_center_for_full_mass_loss
+        {
+            wind_mdot *= (ctrl.max_t_center_for_any_mass_loss
+                - star.starting_t_center)
+                / (ctrl.max_t_center_for_any_mass_loss
+                    - ctrl.max_t_center_for_full_mass_loss);
+        }
+    }
+
+    // 8. Envelope-mass wind limits (`winds.f90:270-285`).
+    if wind_mdot >= 0.0 {
+        let h_env_mass = star.star_mass_msun - star.he_core_mass_msun;
+        let h_he_env_mass = star.star_mass_msun - star.co_core_mass_msun;
+        let he_layer_mass = star.he_core_mass_msun - star.co_core_mass_msun;
+        if (ctrl.wind_h_envelope_limit > 0.0
+            && h_env_mass < ctrl.wind_h_envelope_limit)
+            || (ctrl.wind_h_he_envelope_limit > 0.0
+                && h_he_env_mass < ctrl.wind_h_he_envelope_limit)
+            || (ctrl.wind_he_layer_limit > 0.0
+                && he_layer_mass < ctrl.wind_he_layer_limit)
+        {
+            wind_mdot = 0.0;
+        }
+    }
+
+    wind_mdot
+}
+
+/// Evaluates the non-rotating wind and fixed `mass_change` rate matching
+/// MESA's `do_set_mdot` (`star/private/winds.f90:54-287`).
+///
+/// Sign convention: `mstar_dot < 0` is mass loss, `mstar_dot > 0` is accretion.
+///
+/// # Errors
+/// Returns [`StarError::Model`] if `hot_wind_full_on_t < cool_wind_full_on_t`,
+/// if a requested scheme is [`WindScheme::Other`] (deferred), or if the
+/// Reimers base wind is non-positive or non-finite.
+pub fn eval_mdot(
+    ctrl: &WindControls,
+    star: &WindStarInputs,
+) -> Result<WindResult, StarError> {
+    let mut wind_mdot = 0.0_f64;
+    let mut using_wind_scheme = false;
+
+    // 1. Super-Eddington wind (`winds.f90:92-102, 637-658`).
+    let sedd_mdot = eval_super_eddington_wind(
+        star.l_surf,
+        star.m_surf,
+        star.r_surf,
+        star.prev_ledd,
+        star.cgrav_surf,
+        ctrl.super_eddington_scaling_factor,
+        ctrl.super_eddington_wind_ledd_factor,
+    );
+    if sedd_mdot > wind_mdot {
+        wind_mdot = sedd_mdot;
+    }
+
+    // 2. Explicit `mass_change` (`Msun yr^-1`, positive = accretion -> negative
+    //    `wind_mdot`, `winds.f90:133-141`).
+    #[allow(clippy::float_cmp)]
+    if (ctrl.mass_change > 0.0 && wind_mdot == 0.0)
+        || (ctrl.mass_change < 0.0
+            && -ctrl.mass_change * M_SUN / YEAR > wind_mdot)
+    {
+        wind_mdot = -ctrl.mass_change * M_SUN / YEAR;
+    }
+
+    // `star/private/winds.f90:144-148`.
+    if ctrl.hot_wind_full_on_t < ctrl.cool_wind_full_on_t {
+        return Err(StarError::Model(
+            "hot_wind_full_on_t < cool_wind_full_on_t".to_owned(),
+        ));
+    }
+
+    // 3. Hot/cool wind prescriptions and T_eff blend (`winds.f90:150-190`).
+    let hot_on = ctrl.hot_wind_full_on_t;
+    let cool_on = ctrl.cool_wind_full_on_t;
+    let hot_w = if star.t_surf >= cool_on {
+        eval_scheme_checked(
+            ctrl.hot_wind_scheme,
+            ctrl.dutch_wind_lowt_scheme,
+            ctrl.scheme_eta(ctrl.hot_wind_scheme),
+            star,
+        )?
+    } else {
+        0.0
+    };
+    let cool_w = if star.t_surf <= hot_on {
+        let cool_scheme = if star.center_h1 < 0.01
+            && star.center_he4 < ctrl.rgb_to_agb_wind_switch
+        {
+            ctrl.cool_wind_agb_scheme
+        } else {
+            ctrl.cool_wind_rgb_scheme
+        };
+        eval_scheme_checked(
+            cool_scheme,
+            ctrl.dutch_wind_lowt_scheme,
+            ctrl.scheme_eta(cool_scheme),
+            star,
+        )?
+    } else {
+        0.0
+    };
+
+    #[allow(clippy::float_cmp)]
+    let wind_msun_yr = if star.t_surf >= hot_on {
+        hot_w
+    } else if star.t_surf <= cool_on {
+        cool_w
+    } else if hot_on == cool_on {
+        0.5 * (hot_w + cool_w)
+    } else {
+        let beta = ((hot_on - star.t_surf) / (hot_on - cool_on)).min(1.0);
+        let alfa = 1.0 - beta;
+        alfa * hot_w + beta * cool_w
+    };
+
+    let wind_cgs = wind_msun_yr * M_SUN / YEAR;
+    if wind_cgs > wind_mdot.abs() {
+        using_wind_scheme = true;
+        wind_mdot = wind_cgs;
+    }
+
+    // 4. Wind-scheme timestep ramp (`winds.f90:200-214`).
+    if using_wind_scheme
+        && star.dt > 0.0
+        && star.dt < ctrl.mass_change_full_on_dt
+    {
+        if star.dt <= ctrl.mass_change_full_off_dt {
+            return Ok(WindResult {
+                mstar_dot: 0.0,
+                super_eddington_mdot: sedd_mdot,
+                using_wind_scheme,
+            });
+        }
+        let alfa = (star.dt - ctrl.mass_change_full_off_dt)
+            / (ctrl.mass_change_full_on_dt - ctrl.mass_change_full_off_dt);
+        wind_mdot *= alfa;
+    }
+
+    let wind_mdot = apply_wind_post_gates(ctrl, star, wind_mdot);
+    Ok(WindResult {
+        mstar_dot: -wind_mdot,
+        super_eddington_mdot: sedd_mdot,
+        using_wind_scheme,
+    })
+}
+
+/// Downward inter-cell mass flux `F[0..=nz]` (`g`) from per-cell mass changes
+/// `change_in_dm[0..nz]` (`dm_new - dm_old`, surface first), with
+/// `F[nz] = 0.0` at the center and `F[0] = sum(change_in_dm)` at the surface
+/// (`find_mass_flux`, `star/private/eps_mdot.f90:64-80`).
+///
+/// This is an `f64` mirror; MESA's full `calculate_eps_mdot` uses `real(qp)`
+/// (`spyres_math::Quad`) and `AccurateReal` and is deferred until a quad/
+/// accurate-sum API is chosen for `spyres-next-num`.
+#[must_use]
+pub fn find_mass_flux_f64(change_in_dm: &[f64]) -> Vec<f64> {
+    let nz = change_in_dm.len();
+    let mut flux = vec![0.0_f64; nz + 1];
+    for k in (0..nz).rev() {
+        flux[k] = flux[k + 1] + change_in_dm[k];
+    }
+    flux
+}
