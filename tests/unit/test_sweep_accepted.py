@@ -252,3 +252,254 @@ def test_run_sweep_end_to_end_with_mock_case_run(
     md_text = out_md.read_text()
     assert "Reached required termination (1)" in md_text
     assert ".mod species absent from target network (1)" in md_text
+
+
+def test_classify_max_model_number_group_one_at_mesa_end() -> None:
+    mod = _load_module()
+    group, why = mod.classify_outcome(
+        "mode control; stop: max_steps 20",
+        "",
+        False,
+        90.0,
+        0,
+        required_termination="max_model_number|extras_finish_step",
+        spy_final_model=20,
+        mesa_final_model=20,
+    )
+    assert group == "1_reached_termination"
+    assert "MESA end" in why
+
+    group_short, _ = mod.classify_outcome(
+        "mode control; stop: max_steps 19",
+        "",
+        False,
+        90.0,
+        0,
+        required_termination="max_model_number|extras_finish_step",
+        spy_final_model=19,
+        mesa_final_model=20,
+    )
+    assert group_short == "2_max_model_number"
+
+    group_other_req, _ = mod.classify_outcome(
+        "mode control; stop: max_steps 199",
+        "",
+        False,
+        90.0,
+        0,
+        required_termination="xa_central_lower_limit",
+        spy_final_model=199,
+        mesa_final_model=199,
+    )
+    assert group_other_req == "2_max_model_number"
+
+
+def test_compute_xc_rows_ratios_tiny_shift_guard_and_flag() -> None:
+    mod = _load_module()
+    # Base ages: 1000 at Xc=0.50, 2000 at Xc=0.01.
+    # F ages: +0.10% at Xc=0.50 (max shift), +0.005% at Xc=0.01 (tiny!).
+    # SPY ages: +0.25% at Xc=0.50 (2.5x -> [>2x]), +0.10% at Xc=0.01 (1.0x*max).
+    base_rows = [
+        {
+            "center_h1": 0.50,
+            "star_age": 1000.0,
+            "log_L": 0.50,
+            "log_Teff": 3.80,
+            "log_cntr_T": 7.30,
+        },
+        {
+            "center_h1": 0.01,
+            "star_age": 2000.0,
+            "log_L": 0.80,
+            "log_Teff": 3.70,
+            "log_cntr_T": 7.45,
+        },
+    ]
+    f_rows = [
+        {
+            "center_h1": 0.50,
+            "star_age": 1001.0,
+            "log_L": 0.501,
+            "log_Teff": 3.801,
+            "log_cntr_T": 7.301,
+        },
+        {
+            "center_h1": 0.01,
+            "star_age": 2000.1,
+            "log_L": 0.801,
+            "log_Teff": 3.701,
+            "log_cntr_T": 7.451,
+        },
+    ]
+    spy_rows = [
+        {
+            "center_h1": 0.50,
+            "star_age": 1002.5,
+            "log_L": 0.5005,
+            "log_Teff": 3.8002,
+            "log_center_T": 7.3002,
+        },
+        {
+            "center_h1": 0.01,
+            "star_age": 2002.0,
+            "log_L": 0.8005,
+            "log_Teff": 3.7002,
+            "log_center_T": 7.4502,
+        },
+    ]
+    rows = mod.compute_xc_rows("demo", spy_rows, base_rows, base_rows, f_rows)
+    assert len(rows) == 4
+    r50, r01 = rows[0], rows[3]
+    assert r50.xc == 0.50 and r01.xc == 0.01
+    assert abs(r50.age_ratio - 2.5) < 1e-9
+    assert "age" in r50.flagged_fields
+    assert "age" not in r50.max_unit_fields
+
+    # At Xc=0.01, 0.005% < 0.25 * 0.10%, so unit falls back to 0.10% -> 1.0x.
+    assert abs(r01.age_ratio - 1.0) < 1e-9
+    assert "age" in r01.max_unit_fields
+    assert "age" not in r01.flagged_fields
+
+    md = mod.render_xc_markdown(rows)
+    assert "[>2x]" in md
+    assert "*max" in md
+    assert "0.25 * max_over_4_Xc" in md
+
+
+def test_find_ladder_histories_nested_and_flat(
+    tmp_path: pathlib.Path,
+) -> None:
+    mod = _load_module()
+    nested = tmp_path / "nested"
+    _write_history(
+        nested / "c1" / "Base" / "trace" / "LOGS" / "history.data",
+        ["model_number"],
+        [["1"]],
+    )
+    _write_history(
+        nested / "c1" / "F" / "trace" / "LOGS" / "history.data",
+        ["model_number"],
+        [["1"]],
+    )
+    b1, f1 = mod.find_ladder_histories(nested, "c1")
+    assert b1 is not None and f1 is not None
+
+    flat = tmp_path / "flat"
+    _write_history(
+        flat
+        / "ladder-overlay-star-c2-Base"
+        / "trace"
+        / "LOGS"
+        / "history.data",
+        ["model_number"],
+        [["1"]],
+    )
+    _write_history(
+        flat / "ladder-overlay-star-c2-F" / "trace" / "LOGS" / "history.data",
+        ["model_number"],
+        [["1"]],
+    )
+    b2, f2 = mod.find_ladder_histories(flat, "c2")
+    assert b2 is not None and f2 is not None
+
+
+def test_match_same_point_prefers_xc_and_guards_coarse_age() -> None:
+    mod = _load_module()
+    ref_ms = [
+        {
+            "model_number": 1.0,
+            "star_age": 1.0e5,
+            "log_L": 0.5,
+            "center_h1": 0.70,
+        },
+        {
+            "model_number": 50.0,
+            "star_age": 8.6e8,
+            "log_L": 0.7,
+            "center_h1": 0.49,
+        },
+    ]
+    spy_ms = [
+        {
+            "model_number": 49.0,
+            "star_age": 8.4e8,
+            "log_L": 0.69,
+            "center_h1": 0.50,
+        }
+    ]
+    out_xc = mod._match_same_point(spy_ms, ref_ms)
+    assert out_xc.startswith("@Xc ")
+    assert "dage=" in out_xc
+
+    # Post-MS (center_h1=0) with coarse MESA age gap rejects age interp.
+    ref_coarse = [
+        {
+            "model_number": 1.0,
+            "star_age": 1.0e5,
+            "log_L": 4.0,
+            "center_h1": 0.0,
+        },
+        {
+            "model_number": 10.0,
+            "star_age": 5.0e5,
+            "log_L": 4.5,
+            "center_h1": 0.0,
+        },
+    ]
+    spy_post = [
+        {
+            "model_number": 15.0,
+            "star_age": 3.0e5,
+            "log_L": 4.2,
+            "center_h1": 0.0,
+        }
+    ]
+    assert mod._match_same_point(spy_post, ref_coarse) == "no_close_match"
+
+    # Close MESA age spacing (1% gap) permits @SPY_age matching.
+    ref_fine = [
+        {
+            "model_number": 1.0,
+            "star_age": 1.00e8,
+            "log_L": 4.0,
+            "center_h1": 0.0,
+        },
+        {
+            "model_number": 2.0,
+            "star_age": 1.01e8,
+            "log_L": 4.1,
+            "center_h1": 0.0,
+        },
+    ]
+    spy_fine = [
+        {
+            "model_number": 2.0,
+            "star_age": 1.005e8,
+            "log_L": 4.05,
+            "center_h1": 0.0,
+        }
+    ]
+    assert mod._match_same_point(spy_fine, ref_fine).startswith("@SPY_age ")
+
+
+def test_header_metadata_commit_and_date(tmp_path: pathlib.Path) -> None:
+    mod = _load_module()
+    assert mod.detect_engine_commit("abc123456") == "abc123456"
+    assert mod.detect_scoreboard_date("2026-12-26", {}) == "2026-12-26"
+    assert (
+        mod.detect_scoreboard_date(None, {"generated_at": "2026-12-25"})
+        == "2026-12-25"
+    )
+    sb_file = tmp_path / "sb.json"
+    sb_file.write_text("{}")
+    got_date = mod.detect_scoreboard_date(None, {}, sb_file)
+    assert len(got_date) == 10 and got_date[4] == "-"
+    assert mod.detect_scoreboard_date(None, {}, None) == "unknown"
+
+    md = mod.render_grouped_markdown(
+        [],
+        engine_commit="9565261e6",
+        scoreboard_date="2026-12-26",
+    )
+    assert "Engine commit: `9565261e6`" in md
+    assert "Scoreboard date: `2026-12-26`" in md
