@@ -29,7 +29,8 @@ on:
       overlays_json:
         description: >-
           JSON array (1..16) of {"label":"...","overlay":{"controls":{...}}}
-          entries (allowed sections: star_job, eos, kap, controls)
+          entries (allowed sections: star_job, eos, kap, controls; plus
+          binary_job, binary_controls for binary cases)
         required: true
         type: string
       base_overlay_json:

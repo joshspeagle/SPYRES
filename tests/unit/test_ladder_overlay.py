@@ -725,3 +725,285 @@ def test_plan_and_workflow_plumb_allow_max_model_number() -> None:
     wf_text = WORKFLOW_PATH.read_text(encoding="utf-8")
     assert "ladder_overlay.py check-result" in wf_text
     assert "--allow-max-model-number" in wf_text
+
+
+def _make_binary_mesa_fixture(
+    tmp_path: pathlib.Path,
+    *,
+    case: str = "evolve_both_stars",
+    evolve_both: bool = True,
+    inlist1_name: str = "inlist1",
+    inlist2_name: str = "inlist2",
+) -> pathlib.Path:
+    mesa_dir = tmp_path / "mesa"
+    star_ts = mesa_dir / "star" / "test_suite"
+    star_ts.mkdir(parents=True)
+    (star_ts / "test_suite_helpers").write_text("# helpers\n", encoding="utf-8")
+
+    case_dir = mesa_dir / "binary" / "test_suite" / case
+    case_dir.mkdir(parents=True)
+    (case_dir / "rn").write_text(
+        "#!/usr/bin/env bash\ndo_one\n", encoding="utf-8"
+    )
+    (case_dir / "inlist").write_text(
+        "&binary_job\n"
+        "   read_extra_binary_job_inlist(1) = .true.\n"
+        "   extra_binary_job_inlist_name(1) = 'inlist_project'\n"
+        "/\n"
+        "&binary_controls\n"
+        "   read_extra_binary_controls_inlist(1) = .true.\n"
+        "   extra_binary_controls_inlist_name(1) = 'inlist_project'\n"
+        "/\n",
+        encoding="utf-8",
+    )
+    both_lit = ".true." if evolve_both else ".false."
+    (case_dir / "inlist_project").write_text(
+        "&binary_job\n"
+        f"   inlist_names(1) = '{inlist1_name}'\n"
+        f"   inlist_names(2) = '{inlist2_name}'\n"
+        f"   evolve_both_stars = {both_lit}\n"
+        "/ ! end binary_job\n"
+        "&binary_controls\n"
+        "   m1 = 1.0d0\n"
+        "   m2 = 0.8d0\n"
+        "/ ! end binary_controls\n",
+        encoding="utf-8",
+    )
+    star_text = (
+        "&star_job\n"
+        "   show_log_description_at_start = .false.\n"
+        "/\n"
+        "&eos\n/\n"
+        "&kap\n"
+        "   Zbase = 0.02\n"
+        "/\n"
+        "&controls\n"
+        "   history_interval = 10\n"
+        "   varcontrol_target = 1d-3\n"
+        "/\n"
+    )
+    for fname in (inlist1_name, inlist2_name):
+        if "/" in fname or ".." in fname:
+            continue
+        (case_dir / fname).write_text(star_text, encoding="utf-8")
+    return mesa_dir
+
+
+def test_plan_binary_injects_both_history_intervals_and_rejects_bad() -> None:
+    """Binary ``plan`` injects binary + star history_interval and validates."""
+    mod = _load_module()
+    outputs = mod.plan(
+        {
+            "CASE": "binary/evolve_both_stars",
+            "BASE_OVERLAY_JSON": json.dumps(
+                {
+                    "binary_controls": {"m1": 1.0},
+                    "controls": {"mesh_delta_coeff": 0.5},
+                }
+            ),
+            "OVERLAYS_JSON": json.dumps(
+                [
+                    {
+                        "label": "T_plus",
+                        "overlay": {
+                            "binary_controls": {"time_delta_coeff": 0.5},
+                            "controls": {"time_delta_coeff": 0.5},
+                        },
+                    }
+                ]
+            ),
+        },
+        REPO_ROOT,
+    )
+    assert outputs["suite"] == "binary"
+    matrix = json.loads(outputs["matrix"])["include"]
+    ov = json.loads(matrix[0]["overlay_json"])
+    assert ov["binary_controls"] == {
+        "history_interval": 1,
+        "m1": 1.0,
+        "time_delta_coeff": 0.5,
+    }
+    assert ov["controls"] == {
+        "history_interval": 1,
+        "mesh_delta_coeff": 0.5,
+        "time_delta_coeff": 0.5,
+    }
+
+    # Conflict on non-1 binary_controls.history_interval fails closed.
+    with pytest.raises(
+        mod.InputError, match=r"binary_controls\.history_interval"
+    ):
+        mod.plan(
+            {
+                "CASE": "binary/evolve_both_stars",
+                "BASE_OVERLAY_JSON": json.dumps(
+                    {"binary_controls": {"history_interval": 5}}
+                ),
+                "OVERLAYS_JSON": json.dumps(
+                    [
+                        {
+                            "label": "b",
+                            "overlay": {"controls": {"time_delta_coeff": 1.0}},
+                        }
+                    ]
+                ),
+            },
+            REPO_ROOT,
+        )
+
+    # binary_controls / binary_job must remain rejected on star suite.
+    for sec in ("binary_controls", "binary_job"):
+        with pytest.raises(
+            mod.InputError, match="not allowed for suite 'star'"
+        ):
+            mod.plan(
+                {
+                    "CASE": "star/1.3M_ms_high_Z",
+                    "OVERLAYS_JSON": json.dumps(
+                        [{"label": "bad", "overlay": {sec: {"foo": 1}}}]
+                    ),
+                },
+                REPO_ROOT,
+            )
+
+
+def test_prepare_binary_patches_project_and_both_star_inlists(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Binary ``prepare`` patches project + star inlists and records files."""
+    mod = _load_module()
+    mesa_dir = _make_binary_mesa_fixture(tmp_path, evolve_both=True)
+    case_dir = mesa_dir / "binary" / "test_suite" / "evolve_both_stars"
+    orig_proj = (case_dir / "inlist_project").read_bytes()
+    orig_s1 = (case_dir / "inlist1").read_bytes()
+    orig_s2 = (case_dir / "inlist2").read_bytes()
+
+    # Replace inlist1 and inlist2 with symlinks to verify symlink-safe unlink.
+    ext1 = tmp_path / "ext_inlist1"
+    ext2 = tmp_path / "ext_inlist2"
+    ext1.write_bytes(orig_s1)
+    ext2.write_bytes(orig_s2)
+    (case_dir / "inlist1").unlink()
+    (case_dir / "inlist2").unlink()
+    (case_dir / "inlist1").symlink_to(ext1)
+    (case_dir / "inlist2").symlink_to(ext2)
+
+    overlay_root = tmp_path / "overlay_root"
+    out_dir = tmp_path / "out"
+    rec = mod.prepare(
+        mesa_dir=mesa_dir,
+        overlay_root=overlay_root,
+        out_dir=out_dir,
+        suite="binary",
+        case="evolve_both_stars",
+        label="F",
+        mode="point",
+        overlay_json=json.dumps(
+            {
+                "binary_controls": {
+                    "history_interval": 1,
+                    "time_delta_coeff": 0.5,
+                },
+                "controls": {
+                    "history_interval": 1,
+                    "mesh_delta_coeff": 0.5,
+                    "time_delta_coeff": 0.5,
+                },
+            }
+        ),
+        photo_model=None,
+        history_interval_one=True,
+        target_inlist_name="",
+        step_summary_path=None,
+    )
+
+    # Originals and symlink targets are untouched.
+    assert (case_dir / "inlist_project").read_bytes() == orig_proj
+    assert ext1.read_bytes() == orig_s1
+    assert ext2.read_bytes() == orig_s2
+
+    dst_case = overlay_root / "binary" / "test_suite" / "evolve_both_stars"
+    proj_text = (dst_case / "inlist_project").read_text(encoding="utf-8")
+    assert "history_interval = 1" in proj_text
+    assert "time_delta_coeff = 0.5d0" in proj_text
+
+    for name in ("inlist1", "inlist2"):
+        p = dst_case / name
+        assert p.is_file() and not p.is_symlink()
+        txt = p.read_text(encoding="utf-8")
+        assert "history_interval = 1" in txt
+        assert "mesh_delta_coeff = 0.5d0" in txt
+        assert "time_delta_coeff = 0.5d0" in txt
+
+    patched_files = rec["patched_files"]
+    assert isinstance(patched_files, list)
+    assert [f["path"] for f in patched_files] == [
+        "inlist_project",
+        "inlist1",
+        "inlist2",
+    ]
+    assert rec["target_inlist"] == "inlist_project"
+    assert (
+        rec["original_inlist_sha256"] == hashlib.sha256(orig_proj).hexdigest()
+    )
+    assert (
+        rec["patched_inlist_sha256"]
+        == hashlib.sha256(
+            (dst_case / "inlist_project").read_bytes()
+        ).hexdigest()
+    )
+    assert "a/inlist_project" in str(rec["unified_diff"])
+    assert "a/inlist1" in str(rec["unified_diff"])
+    assert "a/inlist2" in str(rec["unified_diff"])
+
+
+def test_prepare_binary_single_star_and_rejects_traversal(
+    tmp_path: pathlib.Path,
+) -> None:
+    """1-star binary patches only inlist1; traversal in inlist_names fails."""
+    mod = _load_module()
+    mesa_single = _make_binary_mesa_fixture(
+        tmp_path / "single", evolve_both=False
+    )
+    rec = mod.prepare(
+        mesa_dir=mesa_single,
+        overlay_root=tmp_path / "single_root",
+        out_dir=tmp_path / "single_out",
+        suite="binary",
+        case="evolve_both_stars",
+        label="Base",
+        mode="point",
+        overlay_json=json.dumps(
+            {
+                "binary_controls": {"history_interval": 1},
+                "controls": {"history_interval": 1},
+            }
+        ),
+        photo_model=None,
+        history_interval_one=True,
+        target_inlist_name="",
+        step_summary_path=None,
+    )
+    assert [f["path"] for f in rec["patched_files"]] == [
+        "inlist_project",
+        "inlist1",
+    ]
+
+    mesa_evil = _make_binary_mesa_fixture(
+        tmp_path / "evil", evolve_both=True, inlist2_name="../outside"
+    )
+    with pytest.raises(mod.InputError, match="plain filename"):
+        mod.prepare(
+            mesa_dir=mesa_evil,
+            overlay_root=tmp_path / "evil_root",
+            out_dir=tmp_path / "evil_out",
+            suite="binary",
+            case="evolve_both_stars",
+            label="bad",
+            mode="point",
+            overlay_json=json.dumps({"controls": {"history_interval": 1}}),
+            photo_model=None,
+            history_interval_one=True,
+            target_inlist_name="",
+            step_summary_path=None,
+        )
