@@ -79,6 +79,25 @@ struct Worst {
     faces: usize,
 }
 
+impl Worst {
+    /// Takes the worst values of `o`, the models after this one's.
+    fn merge(&mut self, o: &Self) {
+        for i in 0..NAMES.len() {
+            if o.rel[i] > self.rel[i] || o.rel[i].is_nan() {
+                self.rel[i] = o.rel[i];
+                self.at[i] = o.at[i];
+            }
+        }
+        for i in 0..EOS.len() {
+            self.eos[i] = self.eos[i].max(o.eos[i]);
+        }
+        if o.gradr.0 > self.gradr.0 {
+            self.gradr = o.gradr;
+        }
+        self.faces += o.faces;
+    }
+}
+
 fn rel(a: f64, b: f64) -> f64 {
     ((a - b) / b).abs()
 }
@@ -95,8 +114,42 @@ fn compare(label: &str, header: &Path, dir: &Path) -> Worst {
             None => models.push((e.model, e.call)),
         }
     }
+    // The models are independent: four threads, merged in model order.
     let mut w = Worst::default();
-    for (model, call) in models {
+    std::thread::scope(|sc| {
+        let parts: Vec<_> = models
+            .chunks(models.len().div_ceil(4).max(1))
+            .map(|m| sc.spawn(|| compare_models(m, dir, &micro)))
+            .collect();
+        for part in parts {
+            w.merge(&part.join().expect("a model's comparison"));
+        }
+    });
+    println!("{label}: {} faces", w.faces);
+    for i in 0..NAMES.len() {
+        println!(
+            "  {:8} max rel {:.3e} (model {}, face {}), bound {:e}",
+            NAMES[i], w.rel[i], w.at[i].0, w.at[i].1, BOUNDS[i]
+        );
+    }
+    for i in 0..EOS.len() {
+        println!(
+            "  cell {:8} ours against frozen: max rel {:.3e}",
+            EOS[i], w.eos[i]
+        );
+    }
+    println!(
+        "  gradr (engine's own inputs) against AUX: max rel {:.3e} (model {}, face {})",
+        w.gradr.0, w.gradr.1, w.gradr.2
+    );
+    w
+}
+
+/// The faces of `models` (model, first solver call) of the capture `dir`.
+fn compare_models(models: &[(u64, usize)], dir: &Path, micro: &Micro) -> Worst {
+    let cap = Capture::open(dir).expect("capture");
+    let mut w = Worst::default();
+    for &(model, call) in models {
         let aux = cap
             .snapshot(1, model, call)
             .expect("snapshot")
@@ -212,58 +265,43 @@ fn compare(label: &str, header: &Path, dir: &Path) -> Worst {
             w.faces += 1;
         }
     }
-    println!("{label}: {} faces", w.faces);
-    for i in 0..NAMES.len() {
-        println!(
-            "  {:8} max rel {:.3e} (model {}, face {}), bound {:e}",
-            NAMES[i], w.rel[i], w.at[i].0, w.at[i].1, BOUNDS[i]
-        );
-    }
-    for i in 0..EOS.len() {
-        println!(
-            "  cell {:8} ours against frozen: max rel {:.3e}",
-            EOS[i], w.eos[i]
-        );
-    }
-    println!(
-        "  gradr (engine's own inputs) against AUX: max rel {:.3e} (model {}, face {})",
-        w.gradr.0, w.gradr.1, w.gradr.2
-    );
     w
 }
 
-#[test]
-fn the_face_formula_on_the_frozen_cells_gives_mesas_face_values() {
-    let mut failed = Vec::new();
-    let cases = [
-        (
-            "1.3M_ms_high_Z",
-            "star/test_suite/1.3M_ms_high_Z/inlist_1.3M_ms_high_Z_header",
-            dir_from("SPYRES_TDC_CAPTURE", "star/1.3M_ms_high_Z/p1_m10-200"),
-        ),
-        (
-            "20M_pre_ms_to_core_collapse",
-            "star/test_suite/20M_pre_ms_to_core_collapse/inlist_to_cc_header",
-            dir_from(
-                "SPYRES_ALPHA_FACES_CAPTURE",
-                "star/20M_pre_ms_to_core_collapse/p1_states",
-            ),
-        ),
-    ];
-    for (label, header, dir) in cases {
-        let Some(dir) = dir else {
-            continue;
-        };
-        let w = compare(label, Path::new(header), &dir);
-        assert!(w.faces > 1000, "{label}: {} faces", w.faces);
-        for i in 0..NAMES.len() {
-            if !(w.rel[i] <= BOUNDS[i]) {
-                failed.push(format!(
-                    "{label} {}: {:e} > {:e}",
-                    NAMES[i], w.rel[i], BOUNDS[i]
-                ));
-            }
-        }
-    }
+/// Every quantity of `label`'s faces within its bound; nothing without the
+/// capture.
+fn check(label: &str, header: &str, dir: Option<PathBuf>) {
+    let Some(dir) = dir else {
+        return;
+    };
+    let w = compare(label, Path::new(header), &dir);
+    assert!(w.faces > 1000, "{label}: {} faces", w.faces);
+    let failed: Vec<String> = (0..NAMES.len())
+        .filter(|&i| !(w.rel[i] <= BOUNDS[i]))
+        .map(|i| {
+            format!("{label} {}: {:e} > {:e}", NAMES[i], w.rel[i], BOUNDS[i])
+        })
+        .collect();
     assert!(failed.is_empty(), "{failed:#?}");
+}
+
+#[test]
+fn the_face_formula_on_the_frozen_cells_gives_mesas_face_values_at_1_3_msun() {
+    check(
+        "1.3M_ms_high_Z",
+        "star/test_suite/1.3M_ms_high_Z/inlist_1.3M_ms_high_Z_header",
+        dir_from("SPYRES_TDC_CAPTURE", "star/1.3M_ms_high_Z/p1_m10-200"),
+    );
+}
+
+#[test]
+fn the_face_formula_on_the_frozen_cells_gives_mesas_face_values_at_20_msun() {
+    check(
+        "20M_pre_ms_to_core_collapse",
+        "star/test_suite/20M_pre_ms_to_core_collapse/inlist_to_cc_header",
+        dir_from(
+            "SPYRES_ALPHA_FACES_CAPTURE",
+            "star/20M_pre_ms_to_core_collapse/p1_states",
+        ),
+    );
 }
