@@ -229,17 +229,37 @@ pub fn run_with(
             Some(read.judge(&controls)?)
         }
     };
-    // The engine starts only from the capture: it must be of this case
-    // and part (`STAR_CASE_NAME` names the case of copied case files),
-    // and begin at the part's first model unless `STAR_START_LATE=1`.
-    let start_note = match (&case, &inlists) {
-        (Some(c), Some(header)) => Some(crate::intake::start::check_capture(
-            Path::new(header),
-            env.raw("STAR_CASE_NAME").as_deref(),
-            env.flag("STAR_START_LATE", false)?,
-            dir,
-            &c.report,
-        )?),
+    // `STAR_START=capture|mod` (default `capture`): start from the frozen
+    // engine's capture or natively from the case's `.mod` file (`#2205`).
+    let start_mode = env
+        .word("STAR_START", &["capture", "mod"])?
+        .unwrap_or_else(|| "capture".to_owned());
+    let start_from_mod = start_mode == "mod";
+    if start_from_mod && case.is_none() {
+        return Err("STAR_START=mod requires STAR_INLISTS".into());
+    }
+    if start_from_mod && env.flag("STAR_START_LATE", false)? {
+        return Err("STAR_START_LATE cannot be used with STAR_START=mod".into());
+    }
+    let (saved_mod_spec, start_note) = match (&case, &inlists) {
+        (Some(c), Some(_)) if start_from_mod => {
+            let spec = crate::intake::start::validate_saved_mod_start(
+                &c.report,
+                c.start_model.as_ref(),
+            )?;
+            let note = format!("saved model {}", spec.path.display());
+            (Some(spec), Some(note))
+        }
+        (Some(c), Some(header)) => (
+            None,
+            Some(crate::intake::start::check_capture(
+                Path::new(header),
+                env.raw("STAR_CASE_NAME").as_deref(),
+                env.flag("STAR_START_LATE", false)?,
+                dir,
+                &c.report,
+            )?),
+        ),
         _ => {
             for k in ["STAR_CASE_NAME", "STAR_START_LATE"] {
                 if env.vars.contains_key(k) {
@@ -248,7 +268,7 @@ pub fn run_with(
                     );
                 }
             }
-            None
+            (None, None)
         }
     };
     // In a case run, a `STAR_*` variable that overrides the case's physics
@@ -286,22 +306,57 @@ pub fn run_with(
     };
     // The capture's first model (`# first_model:` in its step dump; 1 when
     // absent): the run starts from its snapshot and the frozen schedule
-    // from its step.
-    let first_model: u64 = std::fs::read_to_string(dir.join("stepdump.txt"))
-        .ok()
-        .and_then(|t| {
-            t.lines().find_map(|l| {
-                l.strip_prefix("# first_model:")
-                    .and_then(|v| v.trim().parse().ok())
+    // from its step. When starting natively from a `.mod`, we load the
+    // model here so `first_model` and `dts` need no capture directory.
+    let loaded_mod = if let Some(spec) = &saved_mod_spec {
+        let sp = Species::of_net_name(&cfg.net_name)
+            .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
+        Some(spyres_next_star::init_mod::load_mod_file(
+            &spec.path,
+            &sp,
+            &spec.overrides,
+        )?)
+    } else {
+        None
+    };
+    let first_model: u64 = if let Some(lm) = &loaded_mod {
+        lm.state.model_number + 1
+    } else {
+        std::fs::read_to_string(dir.join("stepdump.txt"))
+            .ok()
+            .and_then(|t| {
+                t.lines().find_map(|l| {
+                    l.strip_prefix("# first_model:")
+                        .and_then(|v| v.trim().parse().ok())
+                })
             })
-        })
-        .unwrap_or(1);
+            .unwrap_or(1)
+    };
     // MESA stops once the model number reaches `max_model_number`.
     let max_steps = match case.as_ref().and_then(|c| c.stops.max_model_number) {
         Some(m) => arg_max_steps.min(m.saturating_sub(first_model)),
         None => arg_max_steps,
     };
-    let dts: Vec<f64> = frozen_dts(&env, dir, first_model)?;
+    let dts: Vec<f64> = if let Some(lm) = &loaded_mod {
+        if mode.starts_with("frozen-dt") {
+            if dir == Path::new("-") && env.raw("STAR_DT_HISTORY").is_none() {
+                return Err(
+                    "STAR_START=mod with mode frozen-dt requires STAR_DT_HISTORY (or a capture dir)"
+                        .into(),
+                );
+            }
+            frozen_dts(&env, dir, first_model)?
+        } else if env.raw("STAR_DT_HISTORY").is_some() {
+            frozen_dts(&env, dir, first_model)?
+        } else {
+            vec![crate::intake::start::initial_dt_for_mod(
+                lm,
+                &cfg.mesa_controls,
+            )]
+        }
+    } else {
+        frozen_dts(&env, dir, first_model)?
+    };
     // `control[-lte][:target]`: own error control with the change measure
     // or the local-error estimate, and an optional time tolerance.
     let (kind, target) = mode
@@ -867,7 +922,11 @@ pub fn run_with(
     // the same order.
     let species = Species::of_net_name(&cfg.net_name)
         .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
-    let mut start = load_start_for(dir, first_model, &species)?;
+    let start_has_mlt_vc = loaded_mod.as_ref().map(|lm| lm.has_mlt_vc);
+    let mut start = match loaded_mod {
+        Some(lm) => lm.state,
+        None => load_start_for(dir, first_model, &species)?,
+    };
     // The engine does not evolve rotation and will not drop it (rotation
     // plan S0): a start state with angular momentum stops the run.
     if start.j_rot.is_some() {
@@ -879,8 +938,11 @@ pub fn run_with(
         .into());
     }
     // Time-dependent convection starts from the capture's speeds, MESA's
-    // `mlt_vc_old` of that step (`#2225`).
-    if matches!(cfg.conv.option, spyres_next_star::mlt::MltOption::Tdc(_)) {
+    // `mlt_vc_old` of that step (`#2225`). On `STAR_START=mod`, `init_mod`
+    // already attached `MLT_VC` iff file_type bit 5 was set.
+    if saved_mod_spec.is_none()
+        && matches!(cfg.conv.option, spyres_next_star::mlt::MltOption::Tdc(_))
+    {
         let v = spyres_next_star::run::load_speeds(dir, first_model)?;
         spyres_next_star::conv_speed::store(&mut start, v);
     }
@@ -1026,10 +1088,14 @@ pub fn run_with(
         ("start_age".into(), format!("{:?}", start.age)),
         (
             "capture_window".into(),
-            std::fs::read_to_string(dir.join("manifest.toml")).map_or_else(
-                |_| "no manifest".to_owned(),
-                |m| crate::intake::start::capture_window(&m),
-            ),
+            if saved_mod_spec.is_some() {
+                "saved_mod".to_owned()
+            } else {
+                std::fs::read_to_string(dir.join("manifest.toml")).map_or_else(
+                    |_| "no manifest".to_owned(),
+                    |m| crate::intake::start::capture_window(&m),
+                )
+            },
         ),
         ("max_steps".into(), max_steps.to_string()),
         ("xc_stop".into(), format!("{xc_stop:?}")),
@@ -1046,6 +1112,14 @@ pub fn run_with(
             },
         ),
     ];
+    if let Some(spec) = &saved_mod_spec {
+        record.push(("start_source".into(), "saved_mod".into()));
+        record.push(("start_path".into(), spec.path.display().to_string()));
+        record.push((
+            "start_has_mlt_vc".into(),
+            start_has_mlt_vc.unwrap_or(false).to_string(),
+        ));
+    }
     record.extend(cfg.settings().into_iter().map(|(k, v)| (k.to_owned(), v)));
     let header: Vec<(String, String)> = record
         .iter()
@@ -1904,6 +1978,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_SPLIT_PARENT", Form::Flag),
     ("STAR_SPLIT_X", Form::Words(&["parent", "linear"])),
     ("STAR_SPLIT_STATE", Form::Words(&["parent", "slopes"])),
+    ("STAR_START", Form::Words(&["capture", "mod"])),
     ("STAR_TDC", Form::Flag),
     ("STAR_SURFACE", Form::Words(&["photosphere", "cell"])),
     ("STAR_THERMOHALINE", Form::Real),

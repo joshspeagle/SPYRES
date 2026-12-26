@@ -10,9 +10,225 @@
 //! it reads only the manifest text and what the caller passes.
 
 use std::fmt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+use spyres_next_star::consts::YEAR;
+use spyres_next_star::init_mod::{LoadedModel, StartOverrides};
+use spyres_next_star::mesa_limits::MesaLimitControls;
 
 use super::Report;
+
+/// Resolved `.mod` file and `&star_job` overrides for a native start.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SavedModSpec {
+    /// Path to the `.mod` file on disk (may not exist when validation fails).
+    pub path: PathBuf,
+    /// `&star_job` overrides mapped into [`StartOverrides`].
+    pub overrides: StartOverrides,
+}
+
+/// How a `star_run` invocation obtains its starting state.
+#[derive(Debug, Clone, PartialEq)]
+pub enum StartSource {
+    /// Frozen-engine capture directory (`manifest.toml` + `stepdump.txt`).
+    Capture {
+        /// Capture directory.
+        dir: PathBuf,
+        /// First evolved model number in the capture.
+        first_model: u64,
+        /// Run-record description line.
+        note: String,
+    },
+    /// Native MESA `.mod` start loaded by [`spyres_next_star::init_mod`].
+    SavedMod {
+        /// Resolved `.mod` path and overrides.
+        spec: SavedModSpec,
+        /// Run-record description line.
+        note: String,
+    },
+}
+
+/// Resolves `load_model_filename` inside `case_dir`, checking `<file>` first
+/// and then `standard_<file>` (shipped test-suite model copies).
+#[must_use]
+pub fn resolve_mod_file(case_dir: &Path, filename: &str) -> Option<PathBuf> {
+    let trimmed = filename.trim_matches('\'').trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let direct = case_dir.join(trimmed);
+    if direct.is_file() {
+        return Some(direct);
+    }
+    let std_name = case_dir.join(format!("standard_{trimmed}"));
+    std_name.is_file().then_some(std_name)
+}
+
+fn job_f64(report: &Report, name: &str) -> Option<f64> {
+    job_value(report, name)?
+        .trim()
+        .replace(['D', 'd'], "E")
+        .parse::<f64>()
+        .ok()
+}
+
+fn job_bool(report: &Report, name: &str) -> bool {
+    job_value(report, name)
+        .is_some_and(|v| v.trim().eq_ignore_ascii_case(".true."))
+}
+
+/// Extracts [`SavedModSpec`] from a case intake report when
+/// `load_saved_model = .true.` and `load_model_filename` is set.
+#[must_use]
+pub fn parse_saved_mod(header: &Path, report: &Report) -> Option<SavedModSpec> {
+    if !job_bool(report, "load_saved_model") {
+        return None;
+    }
+    let raw_file = job_value(report, "load_model_filename")?
+        .trim_matches('\'')
+        .trim();
+    if raw_file.is_empty() {
+        return None;
+    }
+    let case_dir = header.parent()?;
+    let path = resolve_mod_file(case_dir, raw_file)
+        .unwrap_or_else(|| case_dir.join(raw_file));
+    let mut ov = StartOverrides::default();
+    if job_bool(report, "set_initial_age") {
+        ov.set_initial_age_yr = job_f64(report, "initial_age");
+    }
+    if job_bool(report, "set_initial_model_number") {
+        ov.set_initial_model_number = job_value(report, "initial_model_number")
+            .and_then(|v| v.trim().parse::<u64>().ok());
+    }
+    if job_bool(report, "set_initial_dt") {
+        if let Some(yr) =
+            job_f64(report, "years_for_initial_dt").filter(|&v| v > 0.0)
+        {
+            ov.set_initial_dt_yr = Some(yr);
+        } else if let Some(sec) =
+            job_f64(report, "seconds_for_initial_dt").filter(|&v| v > 0.0)
+        {
+            ov.set_initial_dt_sec = Some(sec);
+        }
+    }
+    if job_bool(report, "limit_initial_dt") {
+        if let Some(yr) =
+            job_f64(report, "years_for_initial_dt").filter(|&v| v > 0.0)
+        {
+            ov.limit_initial_dt_yr = Some(yr);
+        } else if let Some(sec) =
+            job_f64(report, "seconds_for_initial_dt").filter(|&v| v > 0.0)
+        {
+            ov.limit_initial_dt_sec = Some(sec);
+        }
+    }
+    if job_bool(report, "set_initial_cumulative_energy_error") {
+        ov.set_initial_cumulative_energy_error =
+            job_f64(report, "new_cumulative_energy_error");
+    }
+    if job_bool(report, "set_initial_number_retries") {
+        ov.set_initial_number_retries =
+            job_value(report, "initial_number_retries")
+                .and_then(|v| v.trim().parse::<i32>().ok());
+    }
+    ov.net_change = job_bool(report, "change_net")
+        || job_bool(report, "change_initial_net");
+    Some(SavedModSpec {
+        path,
+        overrides: ov,
+    })
+}
+
+/// Validates that a case may start natively from a `.mod` file
+/// (`STAR_START=mod`), failing closed by name on unsupported start switches,
+/// composition/relaxation steps, missing files, or rotating starts.
+///
+/// # Errors
+/// Returns a message naming the offending control, file, or rotation gate.
+pub fn validate_saved_mod_start(
+    report: &Report,
+    spec: Option<&SavedModSpec>,
+) -> Result<SavedModSpec, String> {
+    for sw in [
+        "create_merger_model",
+        "create_pre_main_sequence_model",
+        "create_initial_model",
+        "create_rsp_model",
+        "create_rsp2_model",
+    ] {
+        if job_bool(report, sw) {
+            return Err(format!(
+                "STAR_START=mod does not support &star_job {sw} = .true."
+            ));
+        }
+    }
+    if report.lines.iter().any(|l| {
+        matches!(
+            &l.class,
+            super::Class::Refused { key, .. }
+                if key == super::rotation::START_KEY
+        )
+    }) {
+        return Err(format!(
+            "STAR_START=mod refused: rotating start model [{}; not allowable]",
+            super::rotation::START_KEY
+        ));
+    }
+    if job_bool(report, "change_initial_z") || job_bool(report, "change_z") {
+        let key = if job_bool(report, "change_initial_z") {
+            "change_initial_z"
+        } else {
+            "change_z"
+        };
+        return Err(format!(
+            "STAR_START=mod does not support &star_job {key} = .true."
+        ));
+    }
+    for l in report.lines.iter().filter(|l| l.group == "star_job") {
+        if (l.name.starts_with("relax_initial_")
+            || l.name.starts_with("near_zams_relax_"))
+            && l.value.trim().eq_ignore_ascii_case(".true.")
+        {
+            return Err(format!(
+                "STAR_START=mod does not support &star_job {} = .true.",
+                l.name
+            ));
+        }
+    }
+    let Some(spec) = spec else {
+        return Err(
+            "STAR_START=mod requires &star_job load_saved_model = .true. with \
+             load_model_filename"
+                .to_owned(),
+        );
+    };
+    if !spec.path.is_file() {
+        return Err(format!(
+            "STAR_START=mod: saved model file '{}' does not exist",
+            spec.path.display()
+        ));
+    }
+    Ok(spec.clone())
+}
+
+/// Computes step-1 `dt_next` (`s`) after loading a `.mod`, matching MESA's
+/// `model_builder` tail (`star/private/init.f90:1052-1053`,
+/// `max_years_for_timestep` and `max_timestep`).
+#[must_use]
+pub fn initial_dt_for_mod(
+    loaded: &LoadedModel,
+    limits: &MesaLimitControls,
+) -> f64 {
+    let mut dt = loaded.dt_next.unwrap_or(loaded.state.dt);
+    if limits.max_years_for_timestep > 0.0 {
+        dt = dt.min(YEAR * limits.max_years_for_timestep);
+    }
+    if limits.max_timestep > 0.0 {
+        dt = dt.min(limits.max_timestep);
+    }
+    dt
+}
 
 /// `&star_job` switches that build or load the start model, in the order
 /// MESA tests them (`star/job/run_star_support.f90`).

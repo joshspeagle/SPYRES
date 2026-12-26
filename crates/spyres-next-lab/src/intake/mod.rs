@@ -376,6 +376,8 @@ pub struct CaseConfig {
     pub stops: CaseStops,
     /// Every control with its class.
     pub report: Report,
+    /// Resolved `.mod` start specification when `load_saved_model = .true.`.
+    pub start_model: Option<start::SavedModSpec>,
 }
 
 impl CaseConfig {
@@ -511,10 +513,12 @@ impl CaseConfig {
         if let Some(path) = start_model_path(&report, header) {
             rotation::check_start_model(&mut report, &path);
         }
+        let start_model = start::parse_saved_mod(header, &report);
         Ok(Self {
             config: cfg,
             stops,
             report,
+            start_model,
         })
     }
 
@@ -643,8 +647,7 @@ fn start_model_path(report: &Report, header: &Path) -> Option<PathBuf> {
         return None;
     }
     let file = job("load_model_filename")?;
-    let path = header.parent()?.join(file.trim_matches('\'').trim());
-    path.is_file().then_some(path)
+    start::resolve_mod_file(header.parent()?, &file)
 }
 
 fn push_not_reached(lines: &[Line], cfg: &mut StarConfig) {
