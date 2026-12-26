@@ -894,12 +894,14 @@ impl CaseConfig {
 }
 
 /// The `use_other_*` hooks the engine applies, with the [`StarHooks`]
-/// method that gives each. Empty until the engine applies an alpha rule
-/// ([`spyres_next_star::hooks::AlphaRule`]); a case that declares one is
-/// refused until then.
+/// method that gives each: the alpha rule
+/// ([`spyres_next_star::hooks::AlphaRule`], applied per face by
+/// [`spyres_next_star::alpha_mlt`]). A case that declares any other hook
+/// is refused.
 ///
 /// [`StarHooks`]: spyres_next_star::hooks::StarHooks
-const APPLIED_OTHER_HOOKS: &[(&str, &str)] = &[];
+const APPLIED_OTHER_HOOKS: &[(&str, &str)] =
+    &[("use_other_alpha_mlt", "alpha_mlt")];
 
 /// The class of a declared `use_other_*` switch.
 fn other_class(o: &OwnedOtherDecl) -> Result<Class, ConfigError> {

@@ -64,7 +64,7 @@ impl ConvectiveMixing {
             derived,
             prof,
             glc,
-            self.conv.alpha,
+            (self.conv.alpha, &self.alpha_face),
             &self.species,
         );
         // MESA sets the surface face in its mixing-length pass, before the
@@ -89,6 +89,7 @@ impl ConvectiveMixing {
                 state,
                 derived,
                 self.conv,
+                &self.alpha_face,
                 &self.species,
                 dt,
             )?;
@@ -128,7 +129,7 @@ pub fn mix_table<P: MathPolicy>(
     derived: &Derived,
     prof: &[FaceMix<P>],
     glc: &[f64],
-    alpha: f64,
+    (alpha, alpha_face): (f64, &[f64]),
     species: &[(f64, f64)],
 ) -> MixTable {
     let nz = state.n_zones();
@@ -173,8 +174,18 @@ pub fn mix_table<P: MathPolicy>(
             .collect(),
         grada,
         scale_height: prof.iter().map(|p| p.1.h_p.val()).collect(),
-        mixing_length: prof.iter().map(|p| alpha * p.1.h_p.val()).collect(),
-        alpha_mlt: vec![alpha; nz],
+        mixing_length: prof
+            .iter()
+            .enumerate()
+            .map(|(k, p)| {
+                alpha_face.get(k).copied().unwrap_or(alpha) * p.1.h_p.val()
+            })
+            .collect(),
+        alpha_mlt: if alpha_face.is_empty() {
+            vec![alpha; nz]
+        } else {
+            alpha_face.to_vec()
+        },
         grav: (0..nz).map(|k| G * m[k] / (r[k] * r[k])).collect(),
         q: m.iter().map(|v| v / xmstar).collect(),
         dq: state.dm.iter().map(|v| v / xmstar).collect(),

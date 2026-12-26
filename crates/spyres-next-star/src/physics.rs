@@ -120,13 +120,24 @@ impl From<SurfaceError> for RowError {
 }
 
 /// A row failure at zone `zone` as a recoverable solve failure, so the
-/// step is retried shorter: a TDC failure as
+/// step is retried shorter (except a refused `tau_base` change wholly off
+/// an atmosphere table, which stops the run): a TDC failure as
 /// [`crate::conv_speed::failure`], an atmosphere failure as MESA's `ierr`
 /// from `get_surf_PT`, which fails the solver iteration
 /// (`star/private/hydro_eqns.f90`, `PT_eqns_surf`).
 fn failure(e: impl Into<RowError>, zone: usize) -> SolveError {
     match e.into() {
         RowError::Tdc(t) => crate::conv_speed::failure(t, zone),
+        // Not a state a shorter step should avoid: MESA takes it, and the
+        // engine does not follow MESA there, so the run stops.
+        RowError::Surface(SurfaceError::Table(t))
+            if t.failure == crate::surface_table::TableFailure::TauBaseChange =>
+        {
+            SolveError::Micro(MicroError::Unsupported {
+                provider: t.describe(),
+                what: "the tau_base change wholly off an atmosphere table",
+            })
+        }
         RowError::Surface(a) => SolveError::Micro(MicroError::OutOfDomain {
             provider: match a {
                 SurfaceError::NonPositive => {
@@ -612,6 +623,9 @@ struct ZoneConst {
     /// Held composition term of the Ledoux criterion at the zone's outer
     /// face (0 without one).
     glc: f64,
+    /// Heat from element diffusion added to the zone's sources
+    /// (erg g^-1 s^-1; [`StarStructure::diffusion_heat`]), 0 without.
+    eps_diffusion: f64,
     surface_half_cell: bool,
     /// The outer boundary (read at zone 0).
     surface: Surface,
@@ -785,6 +799,13 @@ fn zone_rows<R: Real, E: Extras>(
         lum: own.lum,
     };
     let extra = extras.extra_heat(&sample).unwrap_or(c(0.0));
+    // MESA's `eps_diffusion` enters `others`, with no partials
+    // (`star/private/hydro_energy.f90:249-257`).
+    let extra = if z.eps_diffusion == 0.0 {
+        extra
+    } else {
+        extra + c(z.eps_diffusion)
+    };
     let lumin = (own.lum
         - l_in
         - c(z.dm) * (own.eps + extra + eps_grav + c(z.eps_mdot)))
@@ -1332,6 +1353,21 @@ pub struct StarStructure {
     /// evaluating the EOS at the start density and temperature with the
     /// try's composition (`false`, kept for comparisons, `#2225`).
     pub held_start_energy: bool,
+    /// Multiple of MESA's `eps_diffusion` (the try's
+    /// [`StepProducts::eps_diffusion`]) added to the sources: `heating -
+    /// held`, where `heating` is `do_diffusion_heating` and `held` is 1
+    /// when the start energy is taken before diffusion
+    /// ([`Self::held_start_energy`]). MESA resets `energy_start` after
+    /// diffusion (`star/private/struct_burn_mix.f90:302`, noted at
+    /// `element_diffusion.f90:78-80`), so its `e - e_start` holds none of
+    /// diffusion's change and `eps_diffusion` adds it back when heating is
+    /// on (`hydro_energy.f90:252-256`); the held start energy keeps the
+    /// change in `e - e_start` already, so with heating on it needs
+    /// nothing (0, the default) and with heating off it takes it out (-1).
+    pub diffusion_heat: f64,
+    /// The try's source from [`Self::diffusion_heat`] per cell
+    /// (erg g^-1 s^-1; empty: none).
+    eps_diffusion: Vec<f64>,
     /// Specific energy of the step's start state, from its held
     /// microphysics (erg g^-1).
     e_held: Vec<f64>,
@@ -1346,6 +1382,10 @@ pub struct StarStructure {
     /// for the MESA limits' near-ZAMS gate (`#2226`): written after every
     /// evaluation, so after a try it holds the try's last iterate.
     pub lnuc_div_l: Option<Arc<AtomicU64>>,
+    /// Where each network evaluation writes the burning powers of the
+    /// iterate ([`crate::mesa_limits::BurnPowers`]), for
+    /// [`crate::mesa_limits::MesaLimits`] (`None`: the limits are off).
+    pub burn_powers: Option<crate::mesa_limits::PowerSlot>,
     /// With the response corrector: the last composition pass's record
     /// ([`crate::response::structure_eps`]) replaces the network's
     /// `eps_nuc` and its partials (`#2226`).
@@ -1356,6 +1396,14 @@ pub struct StarStructure {
     /// The Ledoux composition term per face, published by the mixing at
     /// the start of each try (`#2225`, P3a); `None` under Schwarzschild.
     pub face_terms: Option<crate::ledoux::FaceTerms>,
+    /// The case's `other_alpha_mlt` rule and the per-face alpha it gives,
+    /// shared with the mixing ([`crate::alpha_mlt`], `#2225`); `None`: the
+    /// scalar [`Convection::alpha`] at every face.
+    pub alpha_slot: Option<crate::alpha_mlt::AlphaSlot>,
+    /// The per-face alpha of the current try (empty without a rule), read
+    /// from the slot when the structure solve is prepared and held
+    /// through its iterations.
+    alpha_face: Vec<f64>,
     /// With remeshing, the remesh plan's slot for the last iterate
     /// ([`crate::remesh::StarMesh::iterate`]): `ln P` and `eps_nuc` per cell,
     /// written after every network evaluation, so after a step it holds the
@@ -1568,12 +1616,17 @@ impl StarStructure {
             record_budget: false,
             budget: BudgetMemory::default(),
             held_start_energy: true,
+            diffusion_heat: 0.0,
+            eps_diffusion: Vec::new(),
             e_held: Vec::new(),
             eps_nuc_factor: 1.0,
             lnuc_div_l: None,
+            burn_powers: None,
             burn_record: None,
             burn_scheme: None,
             face_terms: None,
+            alpha_slot: None,
+            alpha_face: Vec::new(),
             plan_iterate: None,
             plan_iterate_cats: false,
             glc: Vec::new(),
@@ -1642,6 +1695,17 @@ impl StarStructure {
                 .sum();
             slot.store((lnuc / trial.lum[0]).to_bits(), Ordering::Relaxed);
         }
+        if let Some(slot) = &self.burn_powers {
+            // `set_power_info` (`report.f90:76-101`).
+            let p = crate::mesa_limits::BurnPowers::of(
+                &trial.dm,
+                &scratch.net.eps_nuc.val,
+                &scratch.net.eps_cats,
+            );
+            if let Ok(mut s) = slot.lock() {
+                *s = p.unwrap_or(crate::mesa_limits::BurnPowers::UNSET);
+            }
+        }
         // A poisoned record (a panic elsewhere) leaves the network's.
         if let Some(rec) = self.burn_record.as_ref().and_then(|c| c.lock().ok())
         {
@@ -1684,12 +1748,20 @@ impl StarStructure {
             } else {
                 self.eps_mdot[k]
             },
-            conv: self.conv,
+            conv: if self.alpha_face.is_empty() {
+                self.conv
+            } else {
+                Convection {
+                    alpha: self.alpha_face[k],
+                    ..self.conv
+                }
+            },
             glc: if self.glc.is_empty() {
                 0.0
             } else {
                 self.glc[k]
             },
+            eps_diffusion: self.eps_diffusion.get(k).copied().unwrap_or(0.0),
             surface_half_cell: self.surface_half_cell,
             surface: self.surface,
             atm: if k == 0 {
@@ -2061,6 +2133,12 @@ impl StarStructure {
                 });
             }
         }
+        if !self.alpha_face.is_empty() && self.alpha_face.len() != nz {
+            return Err(SolveError::Shape {
+                expected: nz,
+                got: self.alpha_face.len(),
+            });
+        }
         Ok(())
     }
 
@@ -2406,13 +2484,21 @@ impl StarStructure {
             } else {
                 self.glc[k]
             };
+            let conv = if self.alpha_face.is_empty() {
+                self.conv
+            } else {
+                Convection {
+                    alpha: self.alpha_face[k],
+                    ..self.conv
+                }
+            };
             let (_, face, _) = face_mixing_with(
                 &cells.plain::<Exact>(k - 1),
                 &cells.plain::<Exact>(k),
                 trial.dm[k - 1],
                 trial.dm[k],
                 self.m_face[k],
-                self.conv,
+                conv,
                 glc,
                 tdc.as_ref(),
             )
@@ -2580,8 +2666,40 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
                     message,
                 })?,
         };
+        // The try's alpha per face, held through the solve
+        // (`solver_support.f90:835`).
+        match &self.alpha_slot {
+            Some(slot) => {
+                self.alpha_face = slot.held(nz).map_err(|message| {
+                    EngineError::Component {
+                        component: "star-structure",
+                        message,
+                    }
+                })?;
+            }
+            None => self.alpha_face.clear(),
+        }
         self.m_face = face_masses(&trial.dm);
         self.dt_try = dt;
+        self.eps_diffusion.clear();
+        if self.diffusion_heat != 0.0 {
+            // MESA's `eps_diffusion` of this try's diffusion call; none
+            // when the call was skipped or not formed.
+            if !products.eps_diffusion.is_empty() {
+                if products.eps_diffusion.len() != nz {
+                    return Err(EngineError::Component {
+                        component: "star-structure",
+                        message: format!(
+                            "eps_diffusion has {} cells, the trial {nz}",
+                            products.eps_diffusion.len()
+                        ),
+                    });
+                }
+                let f = self.diffusion_heat;
+                self.eps_diffusion
+                    .extend(products.eps_diffusion.iter().map(|e| f * e));
+            }
+        }
         if let Some(t) = &mut self.tdc_start {
             t.set_moved(&trial.dm);
         }
@@ -2973,6 +3091,15 @@ impl<P: MathPolicy> Physics<P> for StarStructure {
             MltOption::Tdc(_) => TdcStart::of(state),
             MltOption::Henyey | MltOption::Cox => None,
         };
+        // MESA forms `alpha_mlt` on each try's start state
+        // (`hydro_vars.f90:571-573`); this is the step's, which a try
+        // without a mass change keeps ([`crate::alpha_mlt`]).
+        if let Some(slot) = &self.alpha_slot {
+            slot.form(state).map_err(|message| EngineError::Component {
+                component: "star-structure",
+                message,
+            })?;
+        }
         if let Some(h) = &self.tdc_shared {
             h.lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)

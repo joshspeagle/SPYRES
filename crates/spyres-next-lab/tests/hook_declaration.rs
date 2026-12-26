@@ -369,7 +369,7 @@ fn rotation_decl(other: &'static [OtherDecl]) -> Declaration {
 }
 
 #[test]
-fn an_other_hook_the_extras_never_point_is_inert_and_one_they_point_is_refused_for_now(
+fn an_other_hook_the_extras_never_point_is_inert_the_alpha_hook_is_honoured_and_another_is_refused(
 ) {
     let c = rotation_case();
     assert!(c.report.refused_keys().contains("use_other_alpha_mlt"));
@@ -385,11 +385,24 @@ fn an_other_hook_the_extras_never_point_is_inert_and_one_they_point_is_refused_f
         class_of(&c, "use_other_alpha_mlt"),
         &Class::InertByCase("never pointed (test)".to_owned())
     );
-    // A hook the engine does not apply yet stays refused, by name.
+    // The alpha rule is applied by the engine (`#2225`).
     let mut c = rotation_case();
     c.apply_declaration(&rotation_decl(&[OtherDecl {
         name: "use_other_alpha_mlt",
         usage: OtherUse::Hook("alpha_mlt"),
+        reads: "src/run_star_extras.f90:63-93",
+    }]))
+    .unwrap();
+    assert!(!c.report.refused_keys().contains("use_other_alpha_mlt"));
+    let Class::Honoured(how) = class_of(&c, "use_other_alpha_mlt") else {
+        panic!("{:?}", class_of(&c, "use_other_alpha_mlt"))
+    };
+    assert!(how.contains("alpha_mlt"), "{how}");
+    // A hook the engine does not apply stays refused, by name.
+    let mut c = rotation_case();
+    c.apply_declaration(&rotation_decl(&[OtherDecl {
+        name: "use_other_alpha_mlt",
+        usage: OtherUse::Hook("some_other_method"),
         reads: "src/run_star_extras.f90:63-93",
     }]))
     .unwrap();

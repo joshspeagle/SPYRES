@@ -62,6 +62,11 @@ pub struct StepProducts {
     /// Specific energy released by the split burn over the try, per cell
     /// (erg g^-1). Empty or of length `n_zones`.
     pub eps_split_burn: Vec<f64>,
+    /// Heating from element diffusion over the try, per cell
+    /// (erg g^-1 s^-1): the specific energy at the cell's density and
+    /// temperature before the diffusion call less that after it, over the
+    /// step (MESA's `eps_diffusion`). Empty when not formed.
+    pub eps_diffusion: Vec<f64>,
     /// Where each cell's material came from, when a mass-change stage of
     /// the try reported it ([`crate::mesh::Mesh::take_mass_map`]).
     pub mass_map: Option<crate::mesh::MassMap>,
@@ -74,6 +79,7 @@ impl StepProducts {
         self.mix_type.clear();
         self.boundaries.clear();
         self.eps_split_burn.clear();
+        self.eps_diffusion.clear();
         self.mass_map = None;
     }
 
@@ -88,6 +94,7 @@ impl StepProducts {
             ("d_mix", self.d_mix.len()),
             ("mix_type", self.mix_type.len()),
             ("eps_split_burn", self.eps_split_burn.len()),
+            ("eps_diffusion", self.eps_diffusion.len()),
         ] {
             if len != 0 && len != n_zones {
                 return Err(format!(

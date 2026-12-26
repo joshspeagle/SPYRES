@@ -855,6 +855,7 @@ impl StarConfig {
         &self,
         faces: Option<Arc<std::sync::Mutex<Vec<bool>>>>,
         lnuc_div_l: Option<Arc<std::sync::atomic::AtomicU64>>,
+        burn_powers: Option<crate::mesa_limits::PowerSlot>,
         species: Arc<crate::species::Species>,
     ) -> crate::mesa_limits::MesaLimits {
         crate::mesa_limits::MesaLimits::new(
@@ -864,6 +865,7 @@ impl StarConfig {
             species,
         )
         .with_lnuc_div_l(lnuc_div_l)
+        .with_burn_powers(burn_powers)
     }
 
     /// The coupled burning and mixing solve, set up from this
@@ -974,6 +976,19 @@ impl StarConfig {
             )
         });
         Some(crate::surface_solve::AtmMicro::new(fast, kap.clone()))
+    }
+
+    /// Multiple of MESA's `eps_diffusion` the structure adds
+    /// ([`crate::physics::StarStructure::diffusion_heat`]): with element
+    /// diffusion on, `do_diffusion_heating` (1 or 0) less 1 when the start
+    /// energy is held (taken before diffusion, so already holding
+    /// diffusion's change); 0 without diffusion.
+    #[must_use]
+    pub fn diffusion_heat(&self) -> f64 {
+        self.diffusion.as_ref().map_or(0.0, |d| {
+            f64::from(u8::from(d.heating))
+                - f64::from(u8::from(self.start_energy == StartEnergy::Held))
+        })
     }
 
     /// The model-atmosphere tables when the surface is MESA's `'table'`
@@ -1093,6 +1108,7 @@ impl StarConfig {
         mesh.mesa_floor = !self.mesh_mesa_merge_only;
         let composer = self.composer(&net, &mesh.generation);
         let lnuc_div_l = crate::mesa_limits::lnuc_slot(self.mesa_limits);
+        let burn_powers = crate::mesa_limits::power_slot(self.mesa_limits);
         let split_cell = composer
             .corrector
             .then(|| Arc::clone(&composer.split_error));
@@ -1119,6 +1135,7 @@ impl StarConfig {
                 s.atm_tables = self.atm_tables();
                 s.record_budget = self.record_budget;
                 s.held_start_energy = self.start_energy == StartEnergy::Held;
+                s.diffusion_heat = self.diffusion_heat();
                 s.energy_form = self.energy_form;
                 s.time_scheme = self.time_scheme;
                 s.bdf_history_fault = self.bdf_history_fault;
@@ -1130,6 +1147,7 @@ impl StarConfig {
                 }
                 s.eps_nuc_factor = self.structure_eps_nuc_factor;
                 s.lnuc_div_l.clone_from(&lnuc_div_l);
+                s.burn_powers.clone_from(&burn_powers);
                 s.burn_record.clone_from(&composer.burn_record);
                 s.burn_scheme.clone_from(&composer.scheme_record);
                 s.face_terms = ledoux.as_ref().map(|l| l.face_terms.clone());
@@ -1159,6 +1177,7 @@ impl StarConfig {
             limits: self.limits(
                 faces.clone(),
                 lnuc_div_l,
+                burn_powers,
                 Arc::clone(&net.species),
             ),
             events: NoEvents,
@@ -1238,6 +1257,7 @@ impl StarConfig {
                             })
                             .collect(),
                         calls: Arc::new(std::sync::Mutex::new(Vec::new())),
+                        form_eps: self.diffusion_heat() != 0.0,
                     }
                 });
                 crate::element_diffusion::transport::MixingAndDiffusion::new(

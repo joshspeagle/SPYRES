@@ -40,9 +40,9 @@
 //! ([`MesaLimitControls::finish`]); the solver and energy limits are left
 //! out by decision (`#2226`; the run record names them and reports the
 //! relative energy error beside its limits);
-//! `delta_lgL_He_limit` needs `power_he_burn`, which the network provider
-//! does not pass on, so the rule stops the run once the hottest cell
-//! reaches `10^7.9` K.
+//! the `lgL` category limits (`check_lgL`, for H, He, metals,
+//! photodisintegration and all burning) read the burning powers of the
+//! try, which the structure solve passes on (approximation 5).
 //!
 //! Approximations, named so that nobody mistakes the rule for an exact
 //! copy:
@@ -60,6 +60,12 @@
 //!    because `dxdt_nuc` and the mixing coefficients are not passed on.
 //!    MESA compares `chem_isos% W` with `dX_nuc_drop_max_A_limit`; the rule
 //!    uses the mass number, which gives the same set for any integer limit.
+//! 5. The burning powers of `check_lgL` (`power_h_burn`, ...) are those of
+//!    the try's last Newton iterate ([`MesaLimits::with_burn_powers`]), as
+//!    in approximation 2; `power_nuc_burn` sums the network's `eps_nuc`
+//!    in every cell (MESA takes the split burn's mean `eps_nuc` in cells
+//!    hotter than `op_split_burn_min_T`). The old powers are those of the
+//!    last accepted try.
 
 mod controls;
 
@@ -223,12 +229,102 @@ pub fn why_str(i: usize) -> &'static str {
         .map_or("", |(_, s)| s)
 }
 
-/// `log10 T_max` from which the rule stops for `delta_lgL_He_limit` while
-/// `power_he_burn` is not passed on. The unscreened triple-alpha rate at
-/// `10^7.9` K gives `4e-4` Lsun per Msun at `1e6` g/cm^3, almost six orders
-/// below the gate `lgL_He_burn_min = 2.5`; at `1e8` K and that density only
-/// about one order is left.
-const LG_T_FOR_HE_GUARD: f64 = 7.9;
+/// MESA's reaction categories (`chem_def.f90:414-439`), zero-based.
+const IPP: usize = 0;
+const ICNO: usize = 1;
+const I3ALF: usize = 2;
+const IPHOTO: usize = 20;
+
+/// The burning powers of a model (Lsun), MESA's `power_nuc_burn`,
+/// `power_h_burn`, `power_he_burn`, `power_z_burn` and `power_photo`
+/// (`report.f90:76-101`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BurnPowers {
+    /// `sum dm eps_nuc / Lsun`.
+    pub nuc: f64,
+    /// The `pp` and `cno` categories.
+    pub h: f64,
+    /// The triple-alpha category.
+    pub he: f64,
+    /// `nuc - (h + he)`.
+    pub z: f64,
+    /// The photodisintegration category.
+    pub photo: f64,
+}
+
+impl BurnPowers {
+    /// Not written yet.
+    pub const UNSET: Self = Self {
+        nuc: f64::NAN,
+        h: f64::NAN,
+        he: f64::NAN,
+        z: f64::NAN,
+        photo: f64::NAN,
+    };
+
+    /// The powers of cells of mass `dm` (g) with `eps_nuc` (erg g^-1
+    /// s^-1) and the category powers `eps_cats`
+    /// ([`spyres_next_engine::micro::NUM_EPS_CATEGORIES`] per cell, cell
+    /// major), summed in `set_power_info`'s order; `None` when the
+    /// lengths disagree.
+    #[must_use]
+    pub fn of(dm: &[f64], eps_nuc: &[f64], eps_cats: &[f64]) -> Option<Self> {
+        use spyres_next_engine::micro::NUM_EPS_CATEGORIES as N;
+        let nz = dm.len();
+        if eps_nuc.len() != nz || eps_cats.len() != N * nz {
+            return None;
+        }
+        let cat = |j: usize| {
+            let mut s = 0.0;
+            for (k, m) in dm.iter().enumerate() {
+                s += m * eps_cats[k * N + j];
+            }
+            s / L_SUN
+        };
+        let mut nuc = 0.0;
+        for (m, e) in dm.iter().zip(eps_nuc) {
+            nuc += e * m;
+        }
+        let nuc = nuc / L_SUN;
+        let (h, he) = (cat(IPP) + cat(ICNO), cat(I3ALF));
+        Some(Self {
+            nuc,
+            h,
+            he,
+            z: nuc - (h + he),
+            photo: cat(IPHOTO),
+        })
+    }
+
+    /// Whether every power is finite.
+    fn is_finite(&self) -> bool {
+        [self.nuc, self.h, self.he, self.z, self.photo]
+            .iter()
+            .all(|v| v.is_finite())
+    }
+}
+
+/// A slot for the burning powers of each try, shared by the structure
+/// solve (writer) and [`MesaLimits`] (reader) of one engine; `None` when
+/// the limits are off. [`BurnPowers::UNSET`] until the first network
+/// evaluation.
+pub type PowerSlot = Arc<Mutex<BurnPowers>>;
+
+/// A [`PowerSlot`] when `on`.
+#[must_use]
+pub fn power_slot(on: bool) -> Option<PowerSlot> {
+    on.then(|| Arc::new(Mutex::new(BurnPowers::UNSET)))
+}
+
+/// Which `check_lgL` (`timestep.f90:989-1095`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Burn {
+    H,
+    He,
+    Z,
+    Photo,
+    Nuc,
+}
 
 /// A slot for `L_nuc / L_surf` of each try, shared by the structure solve
 /// (writer) and [`MesaLimits`] (reader) of one engine; `None` when the
@@ -413,6 +509,10 @@ struct Try<'a> {
     mixed: Vec<bool>,
     /// `L_nuc / L_phot` of the try (approximation 2), if passed in.
     lnuc_div_l: Option<f64>,
+    /// The try's burning powers (approximation 5), if passed in.
+    powers: Option<BurnPowers>,
+    /// The last accepted try's, if any.
+    powers_old: Option<BurnPowers>,
     skip_hard: bool,
     /// The largest `ln T` of the new model.
     ln_t_max: f64,
@@ -437,7 +537,11 @@ const CHECKS: &[(usize, Check)] = &[
     (tlim::DLGRHO, MesaLimits::dlg_rho),
     (tlim::DLGT, MesaLimits::dlg_t),
     (tlim::DLGR, MesaLimits::dlg_r),
-    (tlim::DLGL_HE, MesaLimits::lgl_he),
+    (tlim::DLGL_H, |m, t| m.lgl(t, Burn::H)),
+    (tlim::DLGL_HE, |m, t| m.lgl(t, Burn::He)),
+    (tlim::DLGL_Z, |m, t| m.lgl(t, Burn::Z)),
+    (tlim::DLGL_POWER_PHOTO, |m, t| m.lgl(t, Burn::Photo)),
+    (tlim::DLGL_NUC, |m, t| m.lgl(t, Burn::Nuc)),
     (tlim::DLGTEFF, MesaLimits::dlg_teff),
     (tlim::DLGRHO_CNTR, MesaLimits::dlg_rho_cntr),
     (tlim::DLGT_CNTR, MesaLimits::dlg_t_cntr),
@@ -516,6 +620,13 @@ pub struct MesaLimits {
     pub mixed: Option<Arc<Mutex<Vec<bool>>>>,
     /// `L_nuc / L_surf` of the try, written by the structure solve.
     lnuc_div_l: Option<Arc<AtomicU64>>,
+    /// The try's burning powers, written by the structure solve.
+    burn_powers: Option<PowerSlot>,
+    /// The last judged try's powers, which become `powers_old` when it is
+    /// accepted.
+    pending_powers: Option<BurnPowers>,
+    /// The last accepted try's powers (MESA's `power_*_old`).
+    powers_old: Option<BurnPowers>,
     /// The last judged try's `(dt, ratio)`, which become `old` when it is
     /// accepted.
     pending: Option<(f64, f64)>,
@@ -554,12 +665,17 @@ impl Component for MesaLimits {
         if let Some(p) = self.pending.take() {
             self.old = Some(p);
         }
+        if let Some(p) = self.pending_powers.take() {
+            self.powers_old = Some(p);
+        }
     }
 
     /// `[dt_old, ratio_old (0: none), timestep_hold,
-    /// model_number_for_last_retry, started (0 or 1)]`.
+    /// model_number_for_last_retry, started (0 or 1)]` and the old burning
+    /// powers `[nuc, h, he, z, photo]` (NaN: none).
     fn snapshot(&self) -> Vec<f64> {
         let (d, r) = self.old.unwrap_or((0.0, 0.0));
+        let p = self.powers_old.unwrap_or(BurnPowers::UNSET);
         #[allow(clippy::cast_precision_loss)]
         let v = vec![
             d,
@@ -567,18 +683,32 @@ impl Component for MesaLimits {
             self.hold as f64,
             self.last_retry_model as f64,
             f64::from(u8::from(self.started)),
+            p.nuc,
+            p.h,
+            p.he,
+            p.z,
+            p.photo,
         ];
         v
     }
 
     fn restore(&mut self, data: &[f64]) -> Result<(), String> {
-        let [d, r, h, l, s] = data else {
+        let [d, r, h, l, s, nuc, ph, he, z, photo] = data else {
             return Err(format!(
-                "{}: a snapshot has 5 numbers, got {}",
+                "{}: a snapshot has 10 numbers, got {}",
                 self.name(),
                 data.len()
             ));
         };
+        let p = BurnPowers {
+            nuc: *nuc,
+            h: *ph,
+            he: *he,
+            z: *z,
+            photo: *photo,
+        };
+        self.powers_old = p.is_finite().then_some(p);
+        self.pending_powers = None;
         self.old = (*r > 0.0).then_some((*d, *r));
         #[allow(clippy::cast_possible_truncation)]
         {
@@ -607,6 +737,9 @@ impl MesaLimits {
             controls,
             mixed,
             lnuc_div_l: None,
+            burn_powers: None,
+            pending_powers: None,
+            powers_old: None,
             pending: None,
             old: None,
             rejected: false,
@@ -633,6 +766,23 @@ impl MesaLimits {
     pub fn with_lnuc_div_l(mut self, slot: Option<Arc<AtomicU64>>) -> Self {
         self.lnuc_div_l = slot;
         self
+    }
+
+    /// Takes the burning powers of each try from `slot`, which the
+    /// structure solve fills
+    /// ([`crate::physics::StarStructure::burn_powers`]).
+    #[must_use]
+    pub fn with_burn_powers(mut self, slot: Option<PowerSlot>) -> Self {
+        self.burn_powers = slot;
+        self
+    }
+
+    /// The burning powers in the slot, if written and finite.
+    fn powers_now(&self) -> Option<BurnPowers> {
+        self.burn_powers
+            .as_ref()
+            .and_then(|m| m.lock().ok().map(|p| *p))
+            .filter(BurnPowers::is_finite)
     }
 
     /// The limiting reason (MESA's `dt_why_str`) and the next step (s) of
@@ -688,6 +838,8 @@ impl MesaLimits {
                 .as_ref()
                 .map(|a| f64::from_bits(a.load(Ordering::Relaxed)))
                 .filter(|v| v.is_finite()),
+            powers: self.powers_now(),
+            powers_old: self.powers_old,
             skip_hard,
             ln_t_max: ln_t_max(end),
             lg_t_max: lg_t_max(end),
@@ -931,22 +1083,138 @@ impl MesaLimits {
         )
     }
 
-    /// `check_lgL_He_change` (`timestep.f90:1128-1135`) needs
-    /// `power_he_burn`, which is not passed on: while the limit is on, the
-    /// rule stops once `lgT_max` reaches [`LG_T_FOR_HE_GUARD`].
-    fn lgl_he(&self, t: &Try) -> Ck {
+    /// The controls of `check_lgL` for `which` at `log10 T_max = lg_t`:
+    /// `(lim, hard_lim, lgL_min, drop_factor, relative_limit, msg)`, or
+    /// `None` where the temperature gates skip the check.
+    fn lgl_controls(
+        &self,
+        which: Burn,
+        lg_t: f64,
+    ) -> Option<(f64, f64, f64, f64, f64, &'static str)> {
         let c = &self.controls;
-        if c.delta_lgl_he_limit <= 0.0 && c.delta_lgl_he_hard_limit <= 0.0 {
+        Some(match which {
+            Burn::H => (
+                c.delta_lgl_h_limit,
+                c.delta_lgl_h_hard_limit,
+                c.lgl_h_burn_min,
+                c.lgl_h_drop_factor,
+                c.lgl_h_burn_relative_limit,
+                "check_lgL_H_change",
+            ),
+            Burn::He => (
+                c.delta_lgl_he_limit,
+                c.delta_lgl_he_hard_limit,
+                c.lgl_he_burn_min,
+                c.lgl_he_drop_factor,
+                c.lgl_he_burn_relative_limit,
+                "check_lgL_He_change",
+            ),
+            Burn::Z => (
+                c.delta_lgl_z_limit,
+                c.delta_lgl_z_hard_limit,
+                c.lgl_z_burn_min,
+                c.lgl_z_drop_factor,
+                c.lgl_z_burn_relative_limit,
+                "check_lgL_z_change",
+            ),
+            Burn::Photo => {
+                if lg_t < c.min_lgt_for_lgl_power_photo_limit {
+                    return None;
+                }
+                (
+                    c.delta_lgl_power_photo_limit,
+                    c.delta_lgl_power_photo_hard_limit,
+                    c.lgl_power_photo_burn_min,
+                    c.lgl_power_photo_drop_factor,
+                    0.0,
+                    "check_lgL_power_photo_change",
+                )
+            }
+            Burn::Nuc => {
+                if lg_t > c.max_lgt_for_lgl_nuc_limit {
+                    return None;
+                }
+                let high_t = lg_t > c.delta_lgl_nuc_at_high_t_limit_lgt_min;
+                let (l, h) = if high_t {
+                    (
+                        c.delta_lgl_nuc_at_high_t_limit,
+                        c.delta_lgl_nuc_at_high_t_hard_limit,
+                    )
+                } else {
+                    (c.delta_lgl_nuc_limit, c.delta_lgl_nuc_hard_limit)
+                };
+                (
+                    l,
+                    h,
+                    c.lgl_nuc_burn_min,
+                    c.lgl_nuc_drop_factor,
+                    0.0,
+                    "check_lgL_nuc_change",
+                )
+            }
+        })
+    }
+
+    /// `check_lgL` (`timestep.f90:989-1095`) for `which`: the change of
+    /// `log10` of the burning power, skipped below its `lgL_*_burn_min`,
+    /// while a stronger other power exceeds it by `lgL_*_burn_relative_
+    /// limit`, and before any power was computed (MESA's `-1`). A stop
+    /// when the limit is on and the try's powers were not passed in.
+    fn lgl(&self, t: &Try, which: Burn) -> Ck {
+        let c = &self.controls;
+        let Some((lim, hard, lgl_min, drop, rel, msg)) =
+            self.lgl_controls(which, t.lg_t_max)
+        else {
+            return Ck::Skip;
+        };
+        // With both limits off no path below changes the slot.
+        if lim <= 0.0 && hard <= 0.0 {
             return Ck::Skip;
         }
-        if t.lg_t_max >= LG_T_FOR_HE_GUARD {
+        let Some(p) = t.powers else {
             return Ck::Stop(format!(
-                "delta_lgL_He_limit: power_he_burn is not passed to the \
-                 limits, and log10 T_max = {:.3} >= {LG_T_FOR_HE_GUARD}",
-                t.lg_t_max
+                "{msg}: the try's burning powers are not passed to the limits"
             ));
+        };
+        let Some(o) = t.powers_old else {
+            return Ck::Skip;
+        };
+        let (new_l, other_l, old_l) = match which {
+            Burn::H => (p.h, p.he.max(p.z), o.h),
+            Burn::He => (p.he, p.h.max(p.z), o.he),
+            Burn::Z => (p.z, p.h.max(p.he), o.z),
+            Burn::Photo => (p.photo.abs(), 0.0, o.photo.abs()),
+            Burn::Nuc => (p.nuc, 0.0, o.nuc),
+        };
+        if old_l < 0.0 {
+            return Ck::Skip;
         }
-        Ck::Skip
+        let (mut lim, mut hard) =
+            (lim * c.time_delta_coeff, hard * c.time_delta_coeff);
+        if new_l < old_l {
+            lim *= drop;
+            hard *= drop;
+        }
+        if new_l <= 0.0 || old_l <= 0.0 {
+            return Ck::Skip;
+        }
+        let lgl = safe_log10(new_l);
+        if lgl < lgl_min {
+            return Ck::Skip;
+        }
+        if other_l > 0.0 && safe_log10(other_l) - rel > lgl {
+            return Ck::Skip;
+        }
+        let abs_change = (lgl - safe_log10(old_l)).abs();
+        if hard > 0.0 && abs_change > hard && !t.skip_hard {
+            return Ck::Retry(format!("{msg} hard limit"));
+        }
+        if lim <= 0.0 {
+            return Ck::Skip;
+        }
+        let relative_excess = (abs_change - lim) / lim;
+        let r = 1.0 / Exact::pow(c.timestep_dt_factor, relative_excess);
+        Ck::Set(if r <= 1.0 { 0.0 } else { r })
     }
 
     /// `check_dlgTeff_change` (`timestep.f90:1261-1278`).
@@ -1507,6 +1775,7 @@ impl<P: MathPolicy> TimestepLimits<P> for MesaLimits {
         if !self.enabled {
             return;
         }
+        self.pending_powers = self.powers_now();
         let model = Self::try_model(start);
         let c = &self.controls;
         if std::mem::take(&mut self.rejected) {

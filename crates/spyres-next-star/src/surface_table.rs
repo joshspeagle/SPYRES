@@ -276,8 +276,10 @@ impl TableEval {
 ///
 /// # Errors
 /// As [`table_point`] (the table is not evaluated when `beta = 0`), the
-/// provider's grid error, and [`TableFailure::OffTable`] when `alfa > 0`
-/// without an off-table atmosphere ([`TableAtm::off_table_t_tau`]).
+/// provider's grid error, [`TableFailure::OffTable`] when `alfa > 0`
+/// without an off-table atmosphere ([`TableAtm::off_table_t_tau`]), and
+/// [`TableFailure::TauBaseChange`] wholly off a table whose `tau_base`
+/// differs from the off-table relation's.
 pub fn table_eval(
     source: &dyn AtmTableSource,
     s: &TableAtm,
@@ -323,6 +325,16 @@ pub fn table_eval_at(
         return Err(AtmTableError {
             table: s.table,
             failure: TableFailure::OffTable,
+        }
+        .into());
+    }
+    // MESA's exact test `s% tau_base /= tau_base`
+    // (`star/private/atm_support.f90:548`).
+    #[allow(clippy::float_cmp)]
+    if w.beta == 0.0 && s.table.tau_base() != s.off_table.relation.tau_base() {
+        return Err(AtmTableError {
+            table: s.table,
+            failure: TableFailure::TauBaseChange,
         }
         .into());
     }

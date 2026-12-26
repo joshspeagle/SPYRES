@@ -121,6 +121,13 @@ pub enum TableFailure {
     /// The surface state lies off the table, or in its margin, and no
     /// off-table atmosphere is chosen (`atm_off_table_option = ''`).
     OffTable,
+    /// The surface state lies wholly off the table (`beta = 0`) and the
+    /// table's `tau_base` differs from the off-table relation's: MESA then
+    /// moves `s% tau_base` to the relation's
+    /// (`star/private/atm_support.f90:530-551`), which other parts of the
+    /// star read (`tau(1)`, `star/private/star_utils.f90:882`). The engine
+    /// does not follow that change, so it refuses the state.
+    TauBaseChange,
 }
 
 /// A table failure, naming the table: recoverable, as MESA's `ierr` from
@@ -147,6 +154,12 @@ macro_rules! described {
                     "atmosphere table '",
                     $n,
                     "' (surface state off the table with no atm_off_table_option)"
+                ),
+                (AtmTableName::$t, TableFailure::TauBaseChange) => concat!(
+                    "atmosphere table '",
+                    $n,
+                    "' (surface state wholly off the table, where MESA moves \
+                     tau_base to the T_tau relation's; not implemented)"
                 ),
             )*
         }

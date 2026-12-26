@@ -130,9 +130,44 @@ fn faces() -> Arc<Mutex<Vec<bool>>> {
     Arc::new(Mutex::new(vec![false; 7]))
 }
 
+/// No burning: every power zero, so no `check_lgL` applies.
+const NO_BURN: BurnPowers = BurnPowers {
+    nuc: 0.0,
+    h: 0.0,
+    he: 0.0,
+    z: 0.0,
+    photo: 0.0,
+};
+
 fn mk_lnuc(c: MesaLimitControls, lnuc_div_l: f64) -> MesaLimits {
     let slot = Arc::new(AtomicU64::new(lnuc_div_l.to_bits()));
-    MesaLimits::new(true, c, Some(faces()), basic()).with_lnuc_div_l(Some(slot))
+    MesaLimits::new(true, c, Some(faces()), basic())
+        .with_lnuc_div_l(Some(slot))
+        .with_burn_powers(Some(Arc::new(Mutex::new(NO_BURN))))
+}
+
+/// A rule whose try has the burning powers `new`, after an accepted try
+/// with `old`.
+fn mk_powers(
+    c: MesaLimitControls,
+    new: BurnPowers,
+    old: Option<BurnPowers>,
+) -> MesaLimits {
+    let mut lim = mk(c).with_burn_powers(Some(Arc::new(Mutex::new(new))));
+    lim.powers_old = old;
+    lim
+}
+
+/// Powers with only the given ones burning (`h`, `he`, `nuc`), log10 Lsun.
+fn burning(h: Option<f64>, he: Option<f64>, nuc: Option<f64>) -> BurnPowers {
+    let p = |v: Option<f64>| v.map_or(0.0, |l| Exact::pow(10.0, l));
+    BurnPowers {
+        nuc: p(nuc),
+        h: p(h),
+        he: p(he),
+        z: 0.0,
+        photo: 0.0,
+    }
 }
 
 fn ratios(lim: &MesaLimits, a: &State, b: &State) -> Vec<f64> {
@@ -381,28 +416,140 @@ fn dx_nuc_drop_is_exact_below_the_limit_and_stops_above() {
 }
 
 #[test]
-fn helium_luminosity_limit_stops_only_when_helium_can_burn() {
-    let (a, mut b) = pair();
-    let lim = mk(MesaLimitControls::default());
-    assert!(matches!(
-        lim.evaluate(&a, &b, false, false),
-        Outcome::Ratios(_)
-    ));
-    // Just below and just above the guard at log T_max = 7.9.
-    b.ln_t[5] = 7.89 * LN10;
-    assert!(matches!(lim.evaluate(&a, &b, false, false), Outcome::Ratios(_)));
-    b.ln_t[5] = 7.91 * LN10;
-    let Outcome::Stop(m) = lim.evaluate(&a, &b, false, false) else {
+fn helium_luminosity_limit_honours_lg_l_he_burn_min_of_c13_pocket() {
+    // check_lgL (timestep.f90:989-1095): lgL_He from 2.1 to 2.2 against
+    // delta_lgL_He_limit 0.025: relative excess 3, ratio 1 / 0.9^3.
+    let (a, b) = pair();
+    let he = |l| burning(None, Some(l), None);
+    let at = |c: MesaLimitControls, new, old| {
+        ratios(&mk_powers(c, new, Some(old)), &a, &b)[tlim::DLGL_HE]
+    };
+    let expected = 1.0 / (0.9 * 0.9 * 0.9);
+    // The default lgL_He_burn_min 2.5 ignores lgL_He = 2.2.
+    let c = MesaLimitControls::default();
+    assert_eq!(at(c.clone(), he(2.2), he(2.1)), 0.0);
+    // c13_pocket's 2.0 does not.
+    let mut c = c;
+    c.set_text("lgL_He_burn_min", "2.0").unwrap();
+    let r = at(c.clone(), he(2.2), he(2.1));
+    assert!((r - expected).abs() < 1e-9, "{r}");
+    // Below 2.0 it is ignored again.
+    assert_eq!(at(c.clone(), he(1.95), he(1.85)), 0.0);
+    // A drop with lgL_He_drop_factor 2: limit 0.05, excess 1.
+    let mut d = c.clone();
+    d.set_text("lgL_He_drop_factor", "2").unwrap();
+    let r = at(d, he(2.1), he(2.2));
+    assert!((r - 1.0 / 0.9).abs() < 1e-9, "{r}");
+    // H burning more than lgL_He_burn_relative_limit = 3 above it: ignored.
+    let with_h = |h| burning(Some(h), Some(2.2), None);
+    assert_eq!(at(c.clone(), with_h(5.3), he(2.1)), 0.0);
+    let r = at(c.clone(), with_h(5.1), he(2.1));
+    assert!((r - expected).abs() < 1e-9, "{r}");
+    // The hard limit retries.
+    let mut h = c.clone();
+    h.set_text("delta_lgL_He_hard_limit", "0.05").unwrap();
+    let lim = mk_powers(h, he(2.2), Some(he(2.1)));
+    let Outcome::Retry(m) = lim.evaluate(&a, &b, false, false) else {
         panic!()
     };
-    assert!(m.contains("delta_lgL_He_limit"), "{m}");
+    assert_eq!(m, "check_lgL_He_change hard limit");
+}
+
+#[test]
+fn luminosity_limits_need_the_powers_only_while_on() {
+    let (a, b) = pair();
+    let c = MesaLimitControls::default();
+    // No old powers yet (MESA's -1): nothing to compare.
+    let new = burning(None, Some(3.0), None);
+    let r = ratios(&mk_powers(c.clone(), new, None), &a, &b);
+    assert_eq!(r[tlim::DLGL_HE], 0.0);
+    // The try's powers not passed in while delta_lgL_He_limit is on: a
+    // stop, not a guess.
+    let mut none = mk(c.clone());
+    none.burn_powers = None;
+    let Outcome::Stop(m) = none.evaluate(&a, &b, false, false) else {
+        panic!()
+    };
+    assert!(m.contains("check_lgL_He_change"), "{m}");
+    let mut off = c;
+    off.set_text("delta_lgL_He_limit", "-1").unwrap();
+    let mut lim = mk(off);
+    lim.burn_powers = None;
+    let out = lim.evaluate(&a, &b, false, false);
+    assert!(matches!(out, Outcome::Ratios(_)));
+}
+
+#[test]
+fn hydrogen_and_nuclear_luminosity_limits_honour_their_burn_minimum() {
+    let (a, b) = pair();
+    let expected = 1.0 / 0.9;
+    // delta_lgL_H_limit 0.05, lgL_H 1.1 -> 1.2: excess 1, unless below
+    // lgL_H_burn_min (default 1.5).
     let mut c = MesaLimitControls::default();
-    c.set_text("delta_lgL_He_limit", "-1").unwrap();
-    let lim = mk(c);
-    assert!(matches!(
-        lim.evaluate(&a, &b, false, false),
-        Outcome::Ratios(_)
-    ));
+    c.set_text("delta_lgL_H_limit", "0.05").unwrap();
+    let h = |l| burning(Some(l), None, None);
+    let r = |c: &MesaLimitControls, slot| {
+        ratios(&mk_powers(c.clone(), h(1.2), Some(h(1.1))), &a, &b)[slot]
+    };
+    assert_eq!(r(&c, tlim::DLGL_H), 0.0);
+    c.set_text("lgL_H_burn_min", "1.0").unwrap();
+    assert!((r(&c, tlim::DLGL_H) - expected).abs() < 1e-9);
+    // delta_lgL_nuc_limit 0.05 on power_nuc_burn, gated by lgL_nuc_burn_min.
+    let mut c = MesaLimitControls::default();
+    c.set_text("delta_lgL_nuc_limit", "0.05").unwrap();
+    let n = |l| burning(None, None, Some(l));
+    let nuc = |c: &MesaLimitControls| {
+        ratios(&mk_powers(c.clone(), n(1.2), Some(n(1.1))), &a, &b)
+            [tlim::DLGL_NUC]
+    };
+    assert!((nuc(&c) - expected).abs() < 1e-9, "{}", nuc(&c));
+    c.set_text("lgL_nuc_burn_min", "1.5").unwrap();
+    assert_eq!(nuc(&c), 0.0);
+}
+
+#[test]
+fn the_accepted_try_and_not_a_rejected_one_gives_the_old_powers() {
+    let (a, _) = pair();
+    let b = a.clone();
+    let p1 = burning(None, Some(2.0), None);
+    let p2 = burning(None, Some(3.0), None);
+    let mut lim = mk_powers(MesaLimitControls::default(), p1, None);
+    lim.started = true;
+    let mut caps = Vec::new();
+    TimestepLimits::<Exact>::limits(&mut lim, &a, &b, 7.0, &mut caps);
+    Component::on_reject(&mut lim);
+    *lim.burn_powers.as_ref().unwrap().lock().unwrap() = p2;
+    TimestepLimits::<Exact>::limits(&mut lim, &a, &b, 3.0, &mut caps);
+    assert_eq!(lim.powers_old, None);
+    Component::on_accept(&mut lim, &b);
+    assert_eq!(lim.powers_old, Some(p2));
+    let mut back = mk(MesaLimitControls::default());
+    Component::restore(&mut back, &Component::snapshot(&lim)).unwrap();
+    assert_eq!(back.powers_old, Some(p2));
+}
+
+#[test]
+fn burn_powers_sum_the_categories_as_set_power_info_does() {
+    use spyres_next_engine::micro::NUM_EPS_CATEGORIES as N;
+    // Two cells of mass L_SUN g: powers are sums of eps in Lsun.
+    let dm = [L_SUN, L_SUN];
+    let mut cats = vec![0.0; 2 * N];
+    cats[IPP] = 1.0;
+    cats[N + ICNO] = 2.0;
+    cats[I3ALF] = 4.0;
+    cats[N + IPHOTO] = -8.0;
+    let p = BurnPowers::of(&dm, &[3.0, 13.0], &cats).unwrap();
+    assert_eq!(
+        p,
+        BurnPowers {
+            nuc: 16.0,
+            h: 3.0,
+            he: 4.0,
+            z: 9.0,
+            photo: -8.0,
+        }
+    );
+    assert_eq!(BurnPowers::of(&dm, &[1.0], &cats), None);
 }
 
 fn judge(
@@ -496,7 +643,10 @@ fn mixed_faces_that_are_missing_or_of_the_wrong_length_stop_the_run() {
     let slot = || Some(Arc::new(AtomicU64::new(1.0_f64.to_bits())));
     let none =
         MesaLimits::new(true, c.clone(), None, basic()).with_lnuc_div_l(slot());
-    assert!(matches!(none.evaluate(&a, &b, false, false), Outcome::Stop(_)));
+    assert!(matches!(
+        none.evaluate(&a, &b, false, false),
+        Outcome::Stop(_)
+    ));
     let short = Some(Arc::new(Mutex::new(vec![false; 6])));
     let lim = MesaLimits::new(true, c, short, basic()).with_lnuc_div_l(slot());
     let Outcome::Stop(m) = lim.evaluate(&a, &b, false, false) else {
@@ -504,7 +654,10 @@ fn mixed_faces_that_are_missing_or_of_the_wrong_length_stop_the_run() {
     };
     assert!(m.contains("6 entries for 6 cells"), "{m}");
     // The first model needs varcontrol only.
-    assert!(matches!(lim.evaluate(&a, &b, false, true), Outcome::Ratios(_)));
+    assert!(matches!(
+        lim.evaluate(&a, &b, false, true),
+        Outcome::Ratios(_)
+    ));
 }
 
 #[test]
@@ -515,15 +668,25 @@ fn near_zams_gate_reads_lnuc_div_l_of_the_try_and_stops_without_it() {
     b.ln_t[5] += 0.02 * LN10;
     let c = MesaLimitControls::default();
     let r = ratios(&mk_lnuc(c.clone(), 1.0), &a, &b);
-    assert!((r[tlim::DLGT_CNTR] - 2.0).abs() < 1e-9, "{}", r[tlim::DLGT_CNTR]);
+    assert!(
+        (r[tlim::DLGT_CNTR] - 2.0).abs() < 1e-9,
+        "{}",
+        r[tlim::DLGT_CNTR]
+    );
     // L_nuc / L = 0.5 < Lnuc_div_L_zams_limit 0.9: before ZAMS, ratio 0.
     let r = ratios(&mk_lnuc(c.clone(), 0.5), &a, &b);
     assert_eq!(r[tlim::DLGT_CNTR], 0.0);
     // Not passed in (or not yet written, NaN): a stop, not a guess.
     let none = MesaLimits::new(true, c.clone(), Some(faces()), basic());
-    assert!(matches!(none.evaluate(&a, &b, false, false), Outcome::Stop(_)));
+    assert!(matches!(
+        none.evaluate(&a, &b, false, false),
+        Outcome::Stop(_)
+    ));
     let nan = mk_lnuc(c, f64::NAN);
-    assert!(matches!(nan.evaluate(&a, &b, false, false), Outcome::Stop(_)));
+    assert!(matches!(
+        nan.evaluate(&a, &b, false, false),
+        Outcome::Stop(_)
+    ));
 }
 
 #[test]

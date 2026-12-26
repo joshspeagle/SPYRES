@@ -342,3 +342,84 @@ fn tdc_kernel_matches_the_frozen_engine_on_captured_faces_and_a_sweep() {
         "branch flips (mark d)"
     );
 }
+
+/// `12M_pre_ms_to_core_collapse`'s `other_alpha_mlt`
+/// (`run_star_extras.f90:63-93`, `inlist_common` `x_ctrl(21:23)`): alpha
+/// `3.0` at face `k` where cell `k`'s hydrogen mass fraction is at least
+/// `0.5`, else `1.5` (`#2225`).
+fn alpha_12m(h1: f64) -> f64 {
+    if h1 >= 0.5 {
+        3.0
+    } else {
+        1.5
+    }
+}
+
+/// The TDC kernel with the per-face alpha of `12M_pre_ms_to_core_collapse`
+/// against the frozen engine's, on every face of a captured window of that
+/// case (`SPYRES_ALPHA_CAPTURE`), under marks d and e as above (`#2225`,
+/// `other_alpha_mlt`). The case's other TDC controls are MESA's defaults,
+/// as in [`tdc_capture::CONTROLS`]. Not vacuous: both alphas occur on
+/// faces where the kernel finds convection.
+#[test]
+fn tdc_kernel_with_the_per_face_alpha_of_12m_matches_the_frozen_engine() {
+    let dir = match std::env::var("SPYRES_ALPHA_CAPTURE") {
+        Ok(d) => std::path::PathBuf::from(d),
+        Err(_) => {
+            let skip = std::env::var("SPYRES_REQUIRE_ZERO_SKIPS")
+                .is_ok_and(|v| v == "0");
+            assert!(
+                skip,
+                "SPYRES_ALPHA_CAPTURE unset: set it to a captured \
+                 12M_pre_ms_to_core_collapse window, or \
+                 SPYRES_REQUIRE_ZERO_SKIPS=0 to skip"
+            );
+            println!("SKIPPED: SPYRES_ALPHA_CAPTURE unset");
+            return;
+        }
+    };
+    let calls = tdc_capture::faces_and_h1(&dir);
+    assert!(!calls.is_empty(), "no captured call with zones");
+    let mut t = Tally::default();
+    let mut convective = [0usize; 2];
+    for (c, (call, h1)) in calls.iter().enumerate() {
+        for (j, x) in call.iter().enumerate() {
+            // `call[j]` is face `j + 1`, the outer face of cell `j + 1`.
+            let k = j + 1;
+            let mut y = *x;
+            y.k.alpha = alpha_12m(h1[k]);
+            t.compare(&format!("call {c} face {k} alpha {}", y.k.alpha), &y);
+            let face = y.ours::<V>();
+            if let Ok(o) = tdc(&y.k, &y.step, &face) {
+                if o.convective {
+                    convective[usize::from(h1[k] >= 0.5)] += 1;
+                }
+            }
+        }
+    }
+    eprintln!(
+        "12M per-face alpha: {} inputs, {} where both refuse; convective \
+         faces at alpha 1.5: {}, at 3.0: {}",
+        t.n, t.both_err, convective[0], convective[1]
+    );
+    eprintln!("  paths {:?}", t.paths);
+    for (k, (r, at)) in &t.worst {
+        eprintln!("  worst {k:6} {r:9.2e} of its bound at {at}");
+    }
+    for f in t.fails.iter().take(20) {
+        eprintln!("FAIL {f}");
+    }
+    for f in t.flips.iter().take(10) {
+        eprintln!("  flip {f}");
+    }
+    assert!(
+        convective[0] > 0 && convective[1] > 0,
+        "both alphas on convective faces: {convective:?}"
+    );
+    assert!(
+        t.fails.is_empty(),
+        "{} values outside mark e",
+        t.fails.len()
+    );
+    assert!(t.flips.is_empty(), "branch flips (mark d)");
+}

@@ -914,7 +914,10 @@ fn atmosphere(
         ),
         "atm_table" => match table {
             Some(t) => Class::Honoured(format!(
-                "table {} (tau_base {})",
+                "table {} (tau_base {}); wholly off the table, where MESA \
+                 moves tau_base to the T_tau relation's \
+                 (star/private/atm_support.f90:530-551), the run stops \
+                 unless the two are equal",
                 t.mesa_name(),
                 t.tau_base()
             )),
@@ -1706,6 +1709,7 @@ fn diffusion(
         nsmooth_charge: nsmooth,
         face,
         step: StepControls::default_controls(),
+        heating: flag(get("do_diffusion_heating"))?,
     });
     let at_or = |n: &str, why: &str| {
         if at_default(n) {
@@ -1721,12 +1725,15 @@ fn diffusion(
         )),
         "do_diffusion_heating" => {
             if flag(get(name)) == Some(true) {
-                refused(
-                    name,
-                    "eps_diffusion, the energy of the composition change, is not in the energy equation yet (hydro_energy.f90:252-256)",
+                Class::Honoured(
+                    "diffusion heating: the energy of the composition change by diffusion at fixed rho and T is heat (eps_diffusion, element_diffusion.f90:577, hydro_energy.f90:252-256); with the held start energy it stays in e - e_start, otherwise it is added"
+                        .to_owned(),
                 )
             } else {
-                Class::Honoured("no diffusion heating".to_owned())
+                refused(
+                    name,
+                    "without diffusion heating the composition change's energy is taken out of e - e_start (struct_burn_mix.f90:302); its effect on a whole run is not confirmed against MESA yet",
+                )
             }
         }
         "do_wd_sedimentation_heating" => at_or(name, "no white-dwarf sedimentation heating"),

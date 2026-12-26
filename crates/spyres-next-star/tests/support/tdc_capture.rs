@@ -172,10 +172,35 @@ fn sqrt(x: f64) -> f64 {
 /// When the capture cannot be read or lacks per-zone records or the
 /// structure variables `lnd, lnT, lnR, L` in the first slots.
 pub fn faces(dir: &std::path::Path) -> Vec<Vec<Inputs>> {
+    faces_where(dir, false)
+        .into_iter()
+        .map(|(c, _)| c)
+        .collect()
+}
+
+/// [`faces`] with each call's hydrogen-1 mass fraction per cell (surface
+/// first), over the calls that hold per-zone records (a capture may list
+/// retried calls without them).
+///
+/// # Panics
+///
+/// As [`faces`], and when the capture's variables hold no `h1`.
+#[allow(dead_code)] // used by some of the files that include this module
+pub fn faces_and_h1(dir: &std::path::Path) -> Vec<(Vec<Inputs>, Vec<f64>)> {
+    faces_where(dir, true)
+}
+
+fn faces_where(
+    dir: &std::path::Path,
+    skip_zoneless: bool,
+) -> Vec<(Vec<Inputs>, Vec<f64>)> {
     let cap = Capture::open(dir).expect("capture");
     let mut out = Vec::new();
     for e in &cap.manifest.snapshots {
         let s = cap.snapshot(e.star, e.model, e.call).expect("snapshot");
+        if skip_zoneless && s.call.zones.as_ref().is_none_or(|z| z.nz == 0) {
+            continue;
+        }
         assert_eq!(
             s.names.variables[..4],
             ["lnd", "lnT", "lnR", "L"],
@@ -225,7 +250,18 @@ pub fn faces(dir: &std::path::Path) -> Vec<Vec<Inputs>> {
                 captured_grad_t: aux.grad_t[k],
             });
         }
-        out.push(call);
+        let h1 = if skip_zoneless {
+            let j = s
+                .names
+                .variables
+                .iter()
+                .position(|v| v == "h1")
+                .expect("h1 among the captured variables");
+            (0..nz).map(|k| col(k, j)).collect()
+        } else {
+            Vec::new()
+        };
+        out.push((call, h1));
     }
     out
 }

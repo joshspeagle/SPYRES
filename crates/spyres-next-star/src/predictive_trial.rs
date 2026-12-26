@@ -91,7 +91,9 @@ pub struct PredictiveMixing {
 impl PredictiveMixing {
     /// Runs MESA's search on the table `t` with boundaries `b` of `state`
     /// (the start state of the try) over the step `dt`, with the face
-    /// microphysics of `derived`, convection `conv` and species `(A, Z)`.
+    /// microphysics of `derived`, convection `conv` with the per-face
+    /// alpha `alpha` (MESA's `alpha_mlt(k)`, `predictive_mix.f90:801`;
+    /// empty: `conv.alpha` at every face) and species `(A, Z)`.
     ///
     /// # Errors
     ///
@@ -105,6 +107,7 @@ impl PredictiveMixing {
         state: &State,
         derived: &Derived,
         conv: Convection,
+        alpha: &[f64],
         species: &[(f64, f64)],
         dt: f64,
     ) -> Result<Vec<Outcome>, EngineError> {
@@ -146,7 +149,8 @@ impl PredictiveMixing {
             ledoux: matches!(conv.criterion, crate::mlt::Criterion::Ledoux(_)),
         };
         let mut trial =
-            LabTrial::<P>::new(state, derived, conv, eos, self.kap.clone());
+            LabTrial::<P>::new(state, derived, conv, eos, self.kap.clone())
+                .with_alpha(alpha.to_vec());
         let out =
             add_predictive_mixing(t, b, &self.settings, &cells, &mut trial)
                 .map_err(mix_error)?;
@@ -271,6 +275,8 @@ pub struct LabTrial<P: MathPolicy> {
     dm: Vec<f64>,
     m: Vec<f64>,
     conv: Convection,
+    /// Alpha per face (empty: `conv.alpha` at every face).
+    alpha: Vec<f64>,
     eos: Arc<FastEos>,
     kap: OracleKap,
     /// The trial begun last: its cells, composition, and the mixed cells
@@ -318,6 +324,7 @@ impl<P: MathPolicy> LabTrial<P> {
             dm: state.dm.clone(),
             m: face_masses(&state.dm),
             conv,
+            alpha: Vec::new(),
             eos,
             kap,
             k_top: 0,
@@ -328,6 +335,14 @@ impl<P: MathPolicy> LabTrial<P> {
             cells_evaluated: 0,
             max_residual: 0.0,
         }
+    }
+
+    /// The trials with alpha `alpha[k]` at face `k` (MESA's `alpha_mlt`,
+    /// `predictive_mix.f90:801`; empty: `conv.alpha` at every face).
+    #[must_use]
+    pub fn with_alpha(mut self, alpha: Vec<f64>) -> Self {
+        self.alpha = alpha;
+        self
     }
 
     /// `ln P_gas` and `eta` of cell `k` at the start state.
@@ -544,7 +559,10 @@ impl<P: MathPolicy> TrialMix for LabTrial<P> {
                 self.dm[k - 1],
                 self.dm[k],
                 self.m[k],
-                self.conv,
+                match self.alpha.get(k) {
+                    Some(&alpha) => Convection { alpha, ..self.conv },
+                    None => self.conv,
+                },
                 0.0,
             );
             let (dmo, dmi) = (self.dm[k - 1], self.dm[k]);

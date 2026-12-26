@@ -525,6 +525,63 @@ fn without_an_off_table_atmosphere_a_state_in_the_margin_fails_naming_the_table_
     assert_eq!(fa, fb);
 }
 
+/// `table` with the `T_tau` atmosphere of `relation` off the table.
+fn table_of(table: AtmTableName, relation: TTauRelation) -> Surface {
+    Surface::Table(TableAtm {
+        table,
+        off_table: TTau {
+            relation,
+            opacity: TTauOpacity::Fixed,
+            pextra_factor: 1.0,
+            tau_factor: 1.0,
+            surface_no_mixing: false,
+        },
+        off_table_t_tau: true,
+    })
+}
+
+#[test]
+fn wholly_off_a_table_whose_tau_base_differs_from_the_relation_the_run_stops_naming_the_table(
+) {
+    // Hotter than the hot edge (beta = 0), and in the hot margin (beta > 0).
+    let off = || -> Arc<dyn AtmTableSource> {
+        Arc::new(MockTables(grid_at(-0.1, 0.7)))
+    };
+    let margin = || -> Arc<dyn AtmTableSource> {
+        Arc::new(MockTables(grid_at(0.005, 0.7)))
+    };
+    for (table, relation, name) in [
+        (AtmTableName::Tau100, TTauRelation::Eddington, "'tau_100'"),
+        (
+            AtmTableName::WdTau25,
+            TTauRelation::Eddington,
+            "'WD_tau_25'",
+        ),
+        (
+            AtmTableName::Photosphere,
+            TTauRelation::KrishnaSwamy,
+            "'photosphere'",
+        ),
+    ] {
+        let s = table_of(table, relation);
+        let (phys, start, trial, micro) = prepared_with(s, Some(off()));
+        let e = eval(&phys, &micro, &start, &trial, None)
+            .expect_err("a tau_base change wholly off the table");
+        assert!(!e.is_recoverable(), "{name}: {e}");
+        let m = e.to_string();
+        assert!(m.contains(name) && m.contains("tau_base"), "{m}");
+        // In the margin MESA keeps the table's tau_base: the state is taken.
+        let (phys, start, trial, micro) = prepared_with(s, Some(margin()));
+        eval(&phys, &micro, &start, &trial, None)
+            .unwrap_or_else(|e| panic!("{name} in the margin: {e}"));
+    }
+    // Equal bases (photosphere and Eddington, both 2/3): taken off the
+    // table too.
+    let s = table_of(AtmTableName::Photosphere, TTauRelation::Eddington);
+    let (phys, start, trial, micro) = prepared_with(s, Some(off()));
+    eval(&phys, &micro, &start, &trial, None).expect("equal tau_base");
+}
+
 type StarEngine =
     spyres_next_engine::Engine<Exact, spyres_next_star::StarRecipe, NoExtras>;
 

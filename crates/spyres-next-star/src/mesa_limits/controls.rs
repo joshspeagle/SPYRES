@@ -585,42 +585,6 @@ const OFF_RULES: &[OffRule] = &[
         "luminosity by burning category is not passed to the limits",
     ),
     (
-        &["delta_lgl_h_limit", "delta_lgl_h_hard_limit"],
-        |c| both_off(c.delta_lgl_h_limit, c.delta_lgl_h_hard_limit),
-        "power_h_burn (burning categories) is not passed to the limits",
-    ),
-    (
-        &["delta_lgl_z_limit", "delta_lgl_z_hard_limit"],
-        |c| both_off(c.delta_lgl_z_limit, c.delta_lgl_z_hard_limit),
-        "power_z_burn (burning categories) is not passed to the limits",
-    ),
-    (
-        &["delta_lgl_power_photo_limit", "delta_lgl_power_photo_hard_limit"],
-        |c| {
-            both_off(
-                c.delta_lgl_power_photo_limit,
-                c.delta_lgl_power_photo_hard_limit,
-            )
-        },
-        "power_photo (burning categories) is not passed to the limits",
-    ),
-    (
-        &[
-            "delta_lgl_nuc_limit",
-            "delta_lgl_nuc_hard_limit",
-            "delta_lgl_nuc_at_high_t_limit",
-            "delta_lgl_nuc_at_high_t_hard_limit",
-        ],
-        |c| {
-            both_off(c.delta_lgl_nuc_limit, c.delta_lgl_nuc_hard_limit)
-                && both_off(
-                    c.delta_lgl_nuc_at_high_t_limit,
-                    c.delta_lgl_nuc_at_high_t_hard_limit,
-                )
-        },
-        "power_nuc_burn (burning categories) is not passed to the limits",
-    ),
-    (
         &["delta_log_eps_nuc_limit", "delta_log_eps_nuc_hard_limit"],
         |c| both_off(c.delta_log_eps_nuc_limit, c.delta_log_eps_nuc_hard_limit),
         "eps_nuc, mixing types and scale heights are not passed to the limits",
@@ -723,33 +687,15 @@ const NOT_APPLIED: &[(&str, &str)] = &[
 
 /// Controls that `timestep.f90` reads and the rule does not, other than
 /// whole limits ([`OFF_RULES`], [`NOT_APPLIED`]): thresholds and factors
-/// of limits the rule refuses while on, and `timestep_dt_factor` of the
-/// `lgL` category checks. Generated from `star/private/timestep.f90` at
+/// of limits the rule refuses while on. Generated from `star/private/timestep.f90` at
 /// tag 26.4.1 (every `s% name` that `controls.defaults` defines, less the
 /// names the rule reads). Refused away from their defaults (`#2226`).
 const AT_DEFAULT_ONLY: &[&str] = &[
-    "delta_lgl_nuc_at_high_t_limit_lgt_min",
     "delta_mdot_atol",
     "delta_mdot_rtol",
     "dx_nuc_drop_min_yrs_for_dt",
-    "lgl_h_burn_min",
-    "lgl_h_burn_relative_limit",
-    "lgl_h_drop_factor",
-    "lgl_he_burn_min",
-    "lgl_he_burn_relative_limit",
-    "lgl_he_drop_factor",
-    "lgl_nuc_burn_min",
     "lgl_nuc_cat_burn_min",
-    "lgl_nuc_drop_factor",
     "lgl_nuc_mix_dist_limit",
-    "lgl_power_photo_burn_min",
-    "lgl_power_photo_drop_factor",
-    "lgl_z_burn_min",
-    "lgl_z_burn_relative_limit",
-    "lgl_z_drop_factor",
-    "max_lgt_for_lgl_nuc_limit",
-    "min_lgt_for_lgl_power_photo_limit",
-    "timestep_dt_factor",
 ];
 
 impl MesaLimitControls {
@@ -1032,13 +978,13 @@ mod tests {
             "{e}"
         );
         let mut c = MesaLimitControls::default();
-        c.set_text("delta_lgL_nuc_limit", "0.1").unwrap();
+        c.set_text("delta_lgL_nuc_cat_limit", "0.1").unwrap();
         assert!(c
             .finish()
             .unwrap_err()
             .to_string()
-            .contains("power_nuc_burn"));
-        c.set_text("delta_lgL_nuc_limit", "-1").unwrap();
+            .contains("burning category"));
+        c.set_text("delta_lgL_nuc_cat_limit", "-1").unwrap();
         c.finish().unwrap();
         c.set_text("varcontrol_target", "1d-5").unwrap();
         assert!(c.finish().is_err());
@@ -1052,7 +998,9 @@ mod tests {
         let get = |n: &str| e.iter().find(|x| x.name == n).unwrap().class;
         assert_eq!(get("delta_lgteff_limit"), LimitClass::Honoured);
         assert!(matches!(get("delta_lgp_limit"), LimitClass::Refused(_)));
-        assert_eq!(get("delta_lgl_nuc_limit"), LimitClass::Off);
+        assert_eq!(get("delta_lgl_nuc_cat_limit"), LimitClass::Off);
+        assert_eq!(get("delta_lgl_nuc_limit"), LimitClass::Honoured);
+        assert_eq!(get("lgl_he_burn_min"), LimitClass::Honoured);
         assert!(matches!(
             get("solver_iters_timestep_limit"),
             LimitClass::NotApplied(_)
