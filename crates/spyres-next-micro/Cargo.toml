@@ -11,6 +11,7 @@ publish = false
 [dependencies]
 spyres-next-engine = { path = "../spyres-next-engine" }
 spyres-next-num = { path = "../spyres-next-num" }
+spyres-atm = { path = "../spyres-atm" }
 spyres-eos = { path = "../spyres-eos" }
 spyres-kap = { path = "../spyres-kap" }
 spyres-neu = { path = "../spyres-neu" }

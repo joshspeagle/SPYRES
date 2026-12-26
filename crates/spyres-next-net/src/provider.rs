@@ -37,6 +37,7 @@ use spyres_next_engine::micro::{
     NUM_EPS_CATEGORIES,
 };
 use spyres_next_num::{Arithmetic, CostCounters, Exact, MathPolicy, WorkEvent};
+use spyres_rates::RateTable1D;
 
 use crate::a21::A21Balance;
 use crate::a21net::{A21Net, A21Ws};
@@ -310,6 +311,104 @@ impl CompiledNetwork {
         }
         self.rate_factors = f;
         Ok(())
+    }
+
+    /// The network definition.
+    #[must_use]
+    pub fn general_info(&self) -> &NetGeneralInfo {
+        match &self.net {
+            Kind::General(n) => n.general_info(),
+            Kind::Approx21(n) => n.general_info(),
+        }
+    }
+
+    /// Loads `net_name` with the case's special rate tables, borrowed
+    /// from the frozen construction (labelled, `#2225`): each
+    /// `(reaction, table)` replaces that reaction's raw rate table, and a
+    /// reverse reaction follows it by detailed balance, as MESA's
+    /// `read_rates_from_files` (`rates/public/rates_lib.f90:135-150`,
+    /// called at `star/private/net.f90:735`) and `rate_from_file` do. No
+    /// network image is used for such a network. Without tables, as
+    /// [`CompiledNetwork::from_name_with`].
+    ///
+    /// # Errors
+    /// As [`CompiledNetwork::from_name`], or when a table names a reaction
+    /// that is neither in the network nor in MESA's reaction catalogue.
+    pub fn from_name_with_tables(
+        net_name: &str,
+        tables: &[(String, Arc<RateTable1D>)],
+        balance: A21Balance,
+    ) -> Result<Self, CompileError> {
+        if tables.is_empty() {
+            return Self::from_name_with(net_name, balance);
+        }
+        let g = NetGeneralInfo::from_name_or_dir_with_rate_overrides(
+            net_name, None, tables,
+        )
+        .map_err(|e| CompileError(e.to_string()))?;
+        Self::new_with(Arc::new(g), balance)
+    }
+
+    /// As [`CompiledNetwork::from_name_with_tables`], loading each table
+    /// file as MESA's `get_interp_table` opens it: in `search_dir` (the
+    /// case's work directory) first, then in the rate tables of the rates
+    /// data (`rates/private/raw_rates.f90:946-958`, the frozen
+    /// `RateTable1D::resolve_and_load`). A case that sets
+    /// `rate_tables_dir` is not handled here.
+    ///
+    /// # Errors
+    /// As [`CompiledNetwork::from_name_with_tables`], or when a file cannot
+    /// be found or read.
+    pub fn from_name_with_table_files(
+        net_name: &str,
+        files: &[(String, String)],
+        search_dir: Option<&std::path::Path>,
+        balance: A21Balance,
+    ) -> Result<Self, CompileError> {
+        let mut tables = Vec::with_capacity(files.len());
+        for (rxn, file) in files {
+            let t = RateTable1D::resolve_and_load(file, search_dir).map_err(
+                |e| {
+                    CompileError(format!(
+                        "filename_of_special_rate '{file}' for '{rxn}': {e}"
+                    ))
+                },
+            )?;
+            tables.push((rxn.clone(), Arc::new(t)));
+        }
+        Self::from_name_with_tables(net_name, &tables, balance)
+    }
+
+    /// Sets MESA's special rate factors: `rate_factors` is `1` except at
+    /// each named reaction, as `set_rate_factors`
+    /// (`star/job/run_star_support.f90:1493, 1506-1523`) sets it. The
+    /// factor multiplies that reaction's raw rate alone
+    /// (`eval_using_rate_tables`, `rates/public/rates_lib.f90:770`, from
+    /// `net/private/net_eval.f90:608-611`, one factor per reaction); a
+    /// reverse reaction is a reaction of its own and keeps factor `1`.
+    ///
+    /// # Errors
+    /// When a named reaction is not in the network, where MESA stops the
+    /// run (`run_star_support.f90:1510-1517, 1525`).
+    pub fn set_special_rate_factors(
+        &mut self,
+        factors: &[(String, f64)],
+    ) -> Result<(), CompileError> {
+        let mut f = vec![1.0; self.nr];
+        let mut missing = Vec::new();
+        for (name, fac) in factors {
+            match self.general_info().reaction_index_by_name(name) {
+                Some(j) if j >= 1 && j <= self.nr => f[j - 1] = *fac,
+                _ => missing.push(name.trim().to_owned()),
+            }
+        }
+        if !missing.is_empty() {
+            return Err(CompileError(format!(
+                "reaction_for_special_factor not in the network: {}",
+                missing.join(", ")
+            )));
+        }
+        self.set_rate_factors(f)
     }
 
     /// Fresh buffers for [`CompiledNetwork::eval_zone`].

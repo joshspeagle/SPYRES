@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! `c13_pocket`: the run stops after a count of thermal pulses (`#2225`).
+//! `c13_pocket`: the run stops after a count of thermal pulses, and part 4
+//! reports its carbon-13 pocket at the end (`#2225`).
 
+use spyres_next_star::consts::M_SUN;
 use spyres_next_star::hooks::{
-    ControlDecl, ControlUse, Declaration, FinishView, StarHooks, StepAction,
+    ControlDecl, ControlUse, Declaration, EndView, Ending, FinishView,
+    StarHooks, StartView, StepAction,
 };
 
 /// `c13_pocket`'s `extras_finish_step` (`src/run_star_extras.f90:317-463`),
@@ -15,6 +18,11 @@ use spyres_next_star::hooks::{
 /// is over (`:439-446`). Parts 1 and 3 never stop: part 1 records
 /// lifetimes and the depth of first dredge-up for its end-of-run values
 /// only (`:335-373`), which this run does not write.
+///
+/// Part 4 also records `surface_c12` at startup (`:159`) and at the end
+/// reports the pocket: the peak `c13` abundance and its mass coordinate,
+/// the mass where `c13` exceeds `5e-3`, and the change of `surface_c12`,
+/// checked against `x_ctrl(1:4)` as upstream does (`:515-576`).
 #[derive(Debug, Clone, Copy)]
 pub struct C13Pocket {
     /// `x_integer_ctrl(1)`, the part number.
@@ -32,7 +40,23 @@ pub struct C13Pocket {
     /// `TP_with_3DUP`, the pulse at which dredge-up was first seen
     /// (part 2; 0 at the start, `:153`).
     pub tp_with_3dup: i64,
+    /// `x_ctrl(1:4)`: the expected `max_c13`, `mass_max_c13`,
+    /// `pocket_mass_c13` and `delta_surface_c12` of part 4 (`:548-551`).
+    pub expected: [f64; 4],
+    /// `initial_surface_c12`, `surface_c12` at startup (part 4, `:159`;
+    /// 0 until then).
+    pub initial_surface_c12: f64,
 }
+
+/// Part 4's tolerances of its check (`:553`, `:558`, `:563`, `:568`).
+const TOLERANCES: [f64; 4] = [1e-2, 1e-2, 1e-5, 6e-4];
+/// Names of part 4's end-of-run values, upstream's order (`:540-543`).
+const ENDING_NAMES: [&str; 4] = [
+    "max_c13",
+    "mass_max_c13",
+    "pocket_mass_c13",
+    "delta_surface_c12",
+];
 
 /// Part 2's termination text (`:416`).
 pub const THIRD_PULSE: &str = "third pulse with 3DUP has occurred";
@@ -51,31 +75,30 @@ const C13_POCKET: Declaration = Declaration {
         },
         ControlDecl {
             name: "x_ctrl(1)",
-            usage: ControlUse::OutputOnly("after_evolve"),
+            usage: ControlUse::Hook("after_evolve"),
             reads: "src/run_star_extras.f90:548",
         },
         ControlDecl {
             name: "x_ctrl(2)",
-            usage: ControlUse::OutputOnly("after_evolve"),
+            usage: ControlUse::Hook("after_evolve"),
             reads: "src/run_star_extras.f90:549",
         },
         ControlDecl {
             name: "x_ctrl(3)",
-            usage: ControlUse::OutputOnly("after_evolve"),
+            usage: ControlUse::Hook("after_evolve"),
             reads: "src/run_star_extras.f90:550",
         },
         ControlDecl {
             name: "x_ctrl(4)",
-            usage: ControlUse::OutputOnly("after_evolve"),
+            usage: ControlUse::Hook("after_evolve"),
             reads: "src/run_star_extras.f90:551",
         },
     ],
     redo_or_retry: &[],
     not_written: &[
-        "part 4's end-of-run values max_c13, mass_max_c13, pocket_mass_c13 \
-         and delta_surface_c12, and their check against x_ctrl(1:4) \
-         (src/run_star_extras.f90:515-576; delta_surface_c12 needs \
-         surface_c12 at startup, :159)",
+        "part 4's TestHub file of its end-of-run values \
+         (src/run_star_extras.f90:540-543); the values and the check go to \
+         the run record",
         "parts 1 and 2's end-of-run values (src/run_star_extras.f90:485-512) \
          and what part 1 records for them (:335-373)",
         "the pulse and lifetime records in the photo, for a restart \
@@ -96,7 +119,74 @@ impl C13Pocket {
             mcore_at_tp: 0.0,
             mcore_min_after_tp: 0.0,
             tp_with_3dup: 0,
+            expected: [0.0; 4],
+            initial_surface_c12: 0.0,
         }
+    }
+
+    /// As [`Self::new`], with part 4's expected values `x_ctrl(1:4)`.
+    #[must_use]
+    pub const fn with_expected(mut self, expected: [f64; 4]) -> Self {
+        self.expected = expected;
+        self
+    }
+
+    /// Part 4's end-of-run values from the last state (`:519-538`):
+    /// `max_c13`, the first largest `c13` abundance; `mass_max_c13`
+    /// (Msun), `mstar*(q + dq/2)/Msun` at its cell; `pocket_mass_c13`
+    /// (Msun), the `dq` of every cell with `c13 > 5e-3` times
+    /// `star_mass`; and `delta_surface_c12`, `surface_c12` less its value
+    /// at startup. `x(k)` is the `c13` abundance of cell `k` (surface
+    /// first), `q`, `dq` and `mstar` (g) as MESA's, `surface_c12` now.
+    #[must_use]
+    pub fn pocket(
+        &self,
+        x: impl Fn(usize) -> f64,
+        q: &[f64],
+        dq: &[f64],
+        mstar: f64,
+        surface_c12: f64,
+    ) -> [f64; 4] {
+        // Fortran `maxloc`: the first cell holding the largest value.
+        let mut k_max = 0;
+        for k in 1..q.len() {
+            if x(k) > x(k_max) {
+                k_max = k;
+            }
+        }
+        let max_c13 = x(k_max);
+        let mass_max_c13 = mstar * (q[k_max] + dq[k_max] / 2.0) / M_SUN;
+        let mut pocket = 0.0;
+        for (k, &d) in dq.iter().enumerate() {
+            if x(k) > 5e-3 {
+                pocket += d;
+            }
+        }
+        let star_mass = mstar / M_SUN;
+        pocket *= star_mass;
+        [
+            max_c13,
+            mass_max_c13,
+            pocket,
+            surface_c12 - self.initial_surface_c12,
+        ]
+    }
+
+    /// Upstream's check of part 4's values against [`Self::expected`]:
+    /// the first value outside its tolerance, or that all are within
+    /// (`:553-575`).
+    #[must_use]
+    pub fn verdict(&self, values: &[f64; 4]) -> String {
+        for i in 0..4 {
+            let diff = values[i] - self.expected[i];
+            if diff.abs() > TOLERANCES[i] {
+                return format!(
+                    "bad value for {}: {:e}, expected {:e}, difference {:e}",
+                    ENDING_NAMES[i], values[i], self.expected[i], diff
+                );
+            }
+        }
+        "all values are within tolerance".to_owned()
     }
 
     /// One step's pulse bookkeeping, from `power_h_burn` `l_h` and
@@ -161,6 +251,44 @@ impl C13Pocket {
 impl StarHooks for C13Pocket {
     fn declaration(&self) -> &Declaration {
         &C13_POCKET
+    }
+
+    fn startup(&mut self, view: &StartView<'_>) -> Result<(), String> {
+        if self.part == 4 {
+            self.tp_count = 0;
+            self.in_lhe_peak = false;
+            self.initial_surface_c12 =
+                view.report.surface_avg_x(view.species.c12);
+        }
+        Ok(())
+    }
+
+    fn after_evolve(
+        &mut self,
+        view: &EndView<'_>,
+    ) -> Result<Option<Ending>, String> {
+        if self.part != 4 {
+            return Ok(None);
+        }
+        // `s% net_iso(ic13)` is 0 without c13, and the reads at `:523-531`
+        // would leave the array: no defined value.
+        let c13 = view.species.index("c13").ok_or_else(|| {
+            "c13_pocket part 4 reads c13 at the end \
+             (src/run_star_extras.f90:519-531), and the network has none"
+                .to_owned()
+        })?;
+        let r = view.report;
+        let values = self.pocket(
+            |k| view.state.x.get(c13, k),
+            r.q(),
+            r.dq(),
+            r.mstar(),
+            r.surface_avg_x(view.species.c12),
+        );
+        Ok(Some(Ending {
+            values: ENDING_NAMES.iter().copied().zip(values).collect(),
+            lines: vec![self.verdict(&values)],
+        }))
     }
 
     fn finish_step(

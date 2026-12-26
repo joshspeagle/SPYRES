@@ -71,6 +71,7 @@ pub mod species;
 pub mod stops;
 pub mod surface;
 pub mod surface_solve;
+pub mod surface_table;
 pub mod tdc;
 pub mod time;
 pub mod wind_mesh;

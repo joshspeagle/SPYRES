@@ -19,7 +19,9 @@ use spyres_extras_next::{C13Pocket, ONE_PULSE, THIRD_PULSE};
 use spyres_next_engine::micro::{NetOut, NUM_EPS_CATEGORIES};
 use spyres_next_engine::state::{Derived, SpeciesMajor, State};
 use spyres_next_star::consts::{L_SUN, M_SUN};
-use spyres_next_star::hooks::{FinishView, StarHooks, StepAction};
+use spyres_next_star::hooks::{
+    EndView, FinishView, StarHooks, StartView, StepAction,
+};
 use spyres_next_star::physics::face_masses;
 use spyres_next_star::report::{Report, ReportControls};
 use spyres_next_star::run::HistoryRow;
@@ -243,5 +245,140 @@ fn part_2_stops_with_the_frozen_handler_after_the_second_pulse_past_dredge_up()
 fn parts_1_and_3_never_stop() {
     for part in [1, 3] {
         assert_eq!(run(part), Vec::new(), "part {part}");
+    }
+}
+
+/// A state for part 4's start and end: [`ours`] of a quiet step with
+/// four thin surface cells (so `surface_avg_x` sums several, and stops
+/// before the thick fifth), surface `c12` of `c12` rising inward, and
+/// `c13` set in the cells `c13`.
+fn pocket_state(c12: f64, c13: &[(usize, f64)]) -> State {
+    let (mut s, _) = ours(&SEQUENCE[0]);
+    for k in 0..4 {
+        s.dm[k] = 2.0 * M_SUN * 3e-9;
+        // Different in each thin cell, so the mean weighs them.
+        s.x.set(2, k, c12 + 1e-4 * k as f64);
+    }
+    for &(k, v) in c13 {
+        s.x.set(3, k, v);
+    }
+    s
+}
+
+/// Part 4's startup and end on both sides, with expected values
+/// `x_ctrl`; returns our values and line, and the frozen engine's values
+/// and verdict.
+fn part_4_ending(x_ctrl: [f64; 4]) -> ([f64; 4], String, [f64; 4], bool) {
+    let sp = species();
+    let cat = NuclideCatalog::builtin_ref();
+    let chem_id = N
+        .iter()
+        .map(|n| cat.get_nuclide_index(n).expect("nuclide"))
+        .collect();
+    let mut ctrl = StarControls {
+        x_integer_ctrl: vec![0; 100],
+        x_ctrl: vec![0.0; 100],
+        ..StarControls::default()
+    };
+    ctrl.x_integer_ctrl[0] = 4;
+    ctrl.x_ctrl[..4].copy_from_slice(&x_ctrl);
+    let mut m = StarModel::new(NZ, chem_id, StarJobControls::default(), ctrl);
+    let no_eps = vec![0.0; NUM_EPS_CATEGORIES * NZ];
+    let start = pocket_state(0.01, &[]);
+    // The peak sits twice (cells 70 and 75): the first is taken.
+    let end = pocket_state(
+        0.0103,
+        &[(68, 4e-3), (69, 6e-3), (70, 0.05), (71, 0.02), (75, 0.05)],
+    );
+    let report_ctl = ReportControls::default();
+
+    frozen_fill(&mut m, &start, &no_eps);
+    let mut theirs = C13PocketStarExtras::new();
+    theirs
+        .extras_startup(&mut m, false)
+        .expect("frozen startup");
+    let mut hook = C13Pocket::new(4).with_expected(x_ctrl);
+    let report = Report::new(&start, &sp, &[], report_ctl);
+    hook.startup(&StartView {
+        state: &start,
+        species: &sp,
+        report: &report,
+    })
+    .expect("startup");
+    assert_eq!(hook.initial_surface_c12, theirs.initial_surface_c12);
+    // The mean of the four thin cells, not the fifth's 0.01.
+    assert!((hook.initial_surface_c12 - 0.01015).abs() < 1e-12);
+
+    frozen_fill(&mut m, &end, &no_eps);
+    theirs
+        .extras_after_evolve(&mut m)
+        .expect("frozen after_evolve");
+    let report = Report::new(&end, &sp, &[], report_ctl);
+    let e = hook
+        .after_evolve(&EndView {
+            state: &end,
+            species: &sp,
+            report: &report,
+            stop: ONE_PULSE,
+        })
+        .expect("after_evolve")
+        .expect("part 4 reports");
+    let names = [
+        "max_c13",
+        "mass_max_c13",
+        "pocket_mass_c13",
+        "delta_surface_c12",
+    ];
+    assert_eq!(e.values.iter().map(|(n, _)| *n).collect::<Vec<_>>(), names);
+    let ours: [f64; 4] = std::array::from_fn(|i| e.values[i].1);
+    let frozen: [f64; 4] =
+        std::array::from_fn(|i| theirs.testhub_extras[names[i]]);
+    (
+        ours,
+        e.lines.join("\n"),
+        frozen,
+        theirs.within_tolerance.expect("frozen verdict"),
+    )
+}
+
+#[test]
+fn part_4_s_pocket_and_surface_c12_change_equal_the_frozen_handler_s() {
+    let (ours, line, frozen, ok) = part_4_ending([0.05, 0.0, 0.0, 3e-4]);
+    for i in 0..4 {
+        assert_eq!(ours[i].to_bits(), frozen[i].to_bits(), "value {i}");
+    }
+    assert_eq!(ours[0], 0.05);
+    // Cells 69, 70, 71 and 75 hold more than 5e-3, each 1/100 of 2 Msun.
+    assert!((ours[2] - 0.08).abs() < 1e-12, "{}", ours[2]);
+    assert!((ours[3] - 3e-4).abs() < 1e-12, "{}", ours[3]);
+    // mass_max_c13 is off by far.
+    assert!(!ok);
+    assert!(line.starts_with("bad value for mass_max_c13"), "{line}");
+}
+
+#[test]
+fn part_4_s_check_passes_with_the_frozen_handler_when_every_value_is_close() {
+    let (first, ..) = part_4_ending([0.0; 4]);
+    let near = [first[0] + 5e-3, first[1] - 5e-3, first[2], first[3] + 5e-4];
+    let (_, line, _, ok) = part_4_ending(near);
+    assert!(ok);
+    assert_eq!(line, "all values are within tolerance");
+}
+
+#[test]
+fn parts_other_than_4_report_nothing_at_the_end() {
+    let sp = species();
+    let s = pocket_state(0.01, &[]);
+    let report = Report::new(&s, &sp, &[], ReportControls::default());
+    for part in [0, 1, 2, 3] {
+        let e = C13Pocket::new(part)
+            .after_evolve(&EndView {
+                state: &s,
+                species: &sp,
+                report: &report,
+                stop: "",
+            })
+            .expect("after_evolve");
+        assert_eq!(e, None, "part {part}");
     }
 }

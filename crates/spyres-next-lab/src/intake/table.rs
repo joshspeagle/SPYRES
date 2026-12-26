@@ -64,6 +64,81 @@ fn refused(key: &str, why: &str) -> Class {
     }
 }
 
+/// MESA's special rates (`#2225`): every slot with a reaction and a file
+/// replaces that reaction's rate table (`read_rates_from_files`,
+/// `rates/public/rates_lib.f90:135-150`, from `star/private/net.f90:735`),
+/// whatever `num_special_rate_factors` is; slots
+/// `1..=num_special_rate_factors` with a reaction set its rate factor
+/// (`set_rate_factors`, `star/job/run_star_support.f90:1476-1527`). The
+/// run's network carries both ([`StarConfig::special_rates`]); a reaction
+/// with a factor that is not in the network stops the run when the network
+/// is built, as MESA stops (`:1510-1517, 1525`).
+fn special_rates(name: &str, v: &dyn Values, cfg: &mut StarConfig) -> Class {
+    const G: &str = "star_job";
+    if !v.at_default(G, "rate_tables_dir", 1) {
+        return refused(name, "special rates with a local rate_tables_dir");
+    }
+    let mut slots = v.set_elements(G, "reaction_for_special_factor");
+    slots.extend(v.set_elements(G, "filename_of_special_rate"));
+    slots.extend(v.set_elements(G, "special_rate_factor"));
+    slots.sort_unstable();
+    slots.dedup();
+    let rxn = |k: usize| text(v.get(G, "reaction_for_special_factor", k));
+    let tables: Vec<(String, String)> = slots
+        .iter()
+        .map(|&k| (rxn(k), text(v.get(G, "filename_of_special_rate", k))))
+        .filter(|(r, f)| !r.is_empty() && !f.is_empty())
+        .collect();
+    let num = match v.get(G, "num_special_rate_factors", 1) {
+        Some(ControlValue::Integer(n)) => usize::try_from(n).unwrap_or(0),
+        _ => 0,
+    };
+    let mut factors = Vec::new();
+    for k in 1..=num {
+        let r = rxn(k);
+        if r.is_empty() {
+            continue;
+        }
+        let Some(f) = real(v.get(G, "special_rate_factor", k)) else {
+            return refused(name, "special_rate_factor is not a number");
+        };
+        factors.push((r, f));
+    }
+    cfg.special_rates = spyres_next_star::recipe::SpecialRates {
+        tables,
+        factors,
+        dir: v.case_dir().map(std::path::Path::to_path_buf),
+    };
+    let sr = &cfg.special_rates;
+    let list = |xs: Vec<String>| {
+        if xs.is_empty() {
+            "none".to_owned()
+        } else {
+            xs.join(", ")
+        }
+    };
+    let t = list(
+        sr.tables
+            .iter()
+            .map(|(r, f)| format!("{r} from {f}"))
+            .collect(),
+    );
+    let f = list(
+        sr.factors
+            .iter()
+            .map(|(r, x)| format!("{r} x {x}"))
+            .collect(),
+    );
+    match name {
+        "reaction_for_special_factor" | "filename_of_special_rate" => Class::Borrowed(format!(
+            "special rate tables through the frozen network construction ({t}); factors: {f}"
+        )),
+        _ => Class::Honoured(format!(
+            "special rate factors on the run's network ({f}); tables: {t}"
+        )),
+    }
+}
+
 /// `new_Z`: MESA reads it only to change or relax Z when the run starts
 /// (`run_star_support.f90:2290-2298, 2386-2398`), before the capture the
 /// engine starts from.
@@ -758,39 +833,71 @@ pub(crate) const TDC: &[&str] = &[
 
 /// The surface boundary (`#2225`): MESA's `atm_option = 'T_tau'` with
 /// one of its four relations, `'fixed'`, `'iterated'` or `'varying'`
-/// opacity and any `Pextra_factor` ([`spyres_next_star::surface`]); every
-/// other choice is refused. Each control is classed on its own;
-/// `atm_option` sets the boundary when all of them are implemented.
+/// opacity and any `Pextra_factor` ([`spyres_next_star::surface`]), or
+/// `'table'` with one of MESA's tables, blended with that `T_tau`
+/// atmosphere off the table or without one
+/// ([`spyres_next_star::surface_table`]); every other choice is refused.
+/// Each control is classed on its own; `atm_option` sets the boundary
+/// when all of them are implemented.
+#[allow(clippy::too_many_lines)] // one arm per control
 fn atmosphere(
     v: &dyn Values,
     cfg: &mut StarConfig,
     name: &str,
 ) -> Option<Class> {
     use spyres_next_star::surface::{Surface, TTau, TTauOpacity, TTauRelation};
+    use spyres_next_star::surface_table::{AtmTableName, TableAtm};
     let g = "controls";
     let option = text(v.get(g, "atm_option", 1));
     let rel_name = text(v.get(g, "atm_t_tau_relation", 1));
     let opacity = text(v.get(g, "atm_t_tau_opacity", 1));
     let relation = TTauRelation::from_mesa(&rel_name);
+    let table_name = text(v.get(g, "atm_table", 1));
+    let table = AtmTableName::from_mesa(&table_name);
+    let off_table = text(v.get(g, "atm_off_table_option", 1));
     let t_tau = option == "T_tau";
+    let tabled = option == "table";
     Some(match name {
-        "atm_option" if !t_tau => refused(
+        "atm_option" if !(t_tau || tabled) => refused(
             "atm_option",
-            "only 'T_tau' is implemented (MESA's atmosphere at the surface face with the half-cell offsets)",
+            "only 'T_tau' and 'table' are implemented (MESA's atmosphere at the surface face with the half-cell offsets)",
         ),
         "atm_option" => match (relation, t_tau_opacity(v, &opacity)?, tau_factor(v)) {
             (_, _, Err(why)) => refused("tau_factor", &why),
+            // MESA stops a table run with tau_factor /= 1, an exact test
+            // (`star/private/atm_support.f90:487-490`).
+            #[allow(clippy::float_cmp)]
+            (_, _, Ok(t)) if tabled && t != 1.0 => refused(
+                "tau_factor",
+                &format!("tau_factor {t} under atm_option 'table', which MESA stops (star/private/atm_support.f90:487-490)"),
+            ),
             (Some(relation), OpacityChoice::Known(opacity), Ok(tau_factor)) => {
                 let pextra_factor = real(v.get(g, "pextra_factor", 1))?;
                 let surface_no_mixing =
                     flag(v.get(g, "mlt_make_surface_no_mixing", 1))?;
-                cfg.surface = Surface::TTau(TTau {
+                let t = TTau {
                     relation,
                     opacity,
                     pextra_factor,
                     tau_factor,
                     surface_no_mixing,
-                });
+                };
+                match (tabled, table, off_table.as_str()) {
+                    (false, _, _) => cfg.surface = Surface::TTau(t),
+                    (true, Some(table), o @ ("T_tau" | "")) => {
+                        cfg.surface = Surface::Table(TableAtm {
+                            table,
+                            off_table: t,
+                            off_table_t_tau: o == "T_tau",
+                        });
+                    }
+                    // Refused under its own name.
+                    (true, _, _) => {
+                        return Some(Class::Honoured(
+                            "table, but its table or off-table option is not implemented (refused under its own name)".to_owned(),
+                        ))
+                    }
+                }
                 Class::Honoured(format!(
                     "MESA's {} at the surface face with the half-cell offsets (star/private/hydro_eqns.f90:857-865)",
                     cfg.surface.describe()
@@ -801,16 +908,40 @@ fn atmosphere(
                 "T_tau, but its relation or opacity is not implemented (refused under its own name)".to_owned(),
             ),
         },
+        "atm_table" | "atm_off_table_option" if !tabled => Class::Honoured(
+            "not read: atm_option is not 'table' (refused under its own name)"
+                .to_owned(),
+        ),
+        "atm_table" => match table {
+            Some(t) => Class::Honoured(format!(
+                "table {} (tau_base {})",
+                t.mesa_name(),
+                t.tau_base()
+            )),
+            None => refused("atm_table", "not one of MESA's seven tables"),
+        },
+        "atm_off_table_option" => match off_table.as_str() {
+            "T_tau" => Class::Honoured(
+                "the T_tau atmosphere off the table and in its margins (star/private/atm_support.f90:607-619)".to_owned(),
+            ),
+            "" => Class::Honoured(
+                "none: a state off the table or in its margins fails the step, naming the table, where MESA stops (star/private/atm_support.f90:621-625)".to_owned(),
+            ),
+            _ => refused(
+                "atm_off_table_option",
+                "not 'T_tau' or blank (star/private/atm_support.f90:627-630)",
+            ),
+        },
         "atm_t_tau_relation"
         | "atm_t_tau_opacity"
         | "pextra_factor"
         | "atm_t_tau_errtol"
         | "atm_t_tau_max_iters"
         | "atm_t_tau_max_steps"
-            if !t_tau =>
+            if !(t_tau || tabled) =>
         {
             Class::Honoured(
-                "not read: atm_option is not 'T_tau' (refused under its own name)".to_owned(),
+                "not read: atm_option is not 'T_tau' or 'table' (refused under its own name)".to_owned(),
             )
         }
         "atm_t_tau_relation" => match relation {
@@ -1267,6 +1398,8 @@ pub const NAMED: &[(&str, &str)] = &[
     ("controls", "hot_wind_full_on_t"),
     ("controls", "eps_mdot_factor"),
     ("controls", "atm_option"),
+    ("controls", "atm_table"),
+    ("controls", "atm_off_table_option"),
     ("controls", "atm_t_tau_relation"),
     ("controls", "atm_t_tau_opacity"),
     ("controls", "pextra_factor"),
@@ -2017,13 +2150,22 @@ pub fn classify(
             }
             n if TAU_FACTOR_CONTROLS.contains(&n) && !at_default(n) => Some(match tau_factor(v) {
                 Err(why) => refused(n, &why),
-                Ok(_) if text(v.get("controls", "atm_option", 1)) != "T_tau" => {
-                    refused(n, "tau_factor acts only on the T_tau atmosphere")
+                // MESA's exact test (`star/private/atm_support.f90:487`).
+                #[allow(clippy::float_cmp)]
+                Ok(t) if text(v.get("controls", "atm_option", 1)) == "table" && t != 1.0 => {
+                    refused(n, "tau_factor other than 1 under atm_option 'table', which MESA stops (star/private/atm_support.f90:487-490)")
+                }
+                Ok(_) if !matches!(text(v.get("controls", "atm_option", 1)).as_str(), "T_tau" | "table") => {
+                    refused(n, "tau_factor acts only on the T_tau and table atmospheres")
                 }
                 Ok(t) => Class::Honoured(format!(
                     "tau_factor {t} at the start state (run_star_support.f90:1949-1953, 2542-2548); a relaxation runs in the frozen engine before the capture"
                 )),
             }),
+            "num_special_rate_factors"
+            | "reaction_for_special_factor"
+            | "special_rate_factor"
+            | "filename_of_special_rate" => Some(special_rates(name, v, cfg)),
             "initial_zfracs" if !at_default(name) => {
                 let on = |n: &str| flag(get(n)) == Some(true);
                 let rsp = on("create_rsp_model")
@@ -2501,7 +2643,9 @@ pub fn classify(
         }
         "atm_option" | "atm_t_tau_relation" | "atm_t_tau_opacity"
         | "pextra_factor" | "atm_t_tau_errtol" | "atm_t_tau_max_iters"
-        | "atm_t_tau_max_steps" => atmosphere(v, cfg, name)?,
+        | "atm_t_tau_max_steps" | "atm_table" | "atm_off_table_option" => {
+            atmosphere(v, cfg, name)?
+        }
         "use_gold_tolerances" | "use_gold2_tolerances" => {
             Class::Shortcut(NEWTON_STOP_TEXT.to_owned())
         }

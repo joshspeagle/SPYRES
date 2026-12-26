@@ -1415,3 +1415,153 @@ fn compose_pass_keeps_y_dependent_terms_of_zero_rate_fluxes() {
         );
     }
 }
+
+/// The special rate tables of `12M_pre_ms_to_core_collapse` and
+/// `20M_pre_ms_to_core_collapse` (deBoer `c12(a,g)` and CF88 triple
+/// alpha) with factors other than `1` (#2225): the provider network built
+/// from the table files with the factors set by name evaluates as the
+/// composed network on the frozen definition with the same tables and the
+/// same factor vector, bit for bit, and that composed evaluation matches
+/// the frozen evaluation within the rounding bound of
+/// `composed_matches_frozen_within_rounding_of_the_gross_flux`. The tables
+/// and the factors each change helium-burning `eps_nuc`, so the check is
+/// not vacuous. A factor on a reaction outside the network is an error.
+#[test]
+fn special_rate_tables_and_factors_match_frozen_and_change_helium_burning() {
+    use spyres_next_net::provider::{CompiledNetwork, ZoneNet};
+    use spyres_rates::RateTable1D;
+    use std::sync::Arc;
+    let files = [
+        ("r_c12_ag_o16", "c12ag_deboer_sigma_0p0_2000_Tgrid.dat"),
+        ("r_he4_he4_he4_to_c12", "r_he4_he4_he4_to_c12_cf88.txt"),
+    ];
+    let tables: Vec<(String, Arc<RateTable1D>)> = files
+        .iter()
+        .map(|(r, f)| {
+            (
+                (*r).to_owned(),
+                Arc::new(RateTable1D::resolve_and_load(f, None).unwrap()),
+            )
+        })
+        .collect();
+    let g = NetGeneralInfo::from_name_or_dir_with_rate_overrides(
+        NET, None, &tables,
+    )
+    .unwrap();
+    let factors = [
+        ("r_c12_ag_o16".to_owned(), 1.7),
+        ("r_he4_he4_he4_to_c12".to_owned(), 0.6),
+    ];
+    let mut rf = vec![1.0; g.num_reactions];
+    for (r, f) in &factors {
+        rf[g.reaction_index_by_name(r).unwrap() - 1] = *f;
+    }
+    assert_eq!(
+        rf.iter()
+            .filter(|x: &&f64| x.to_bits() != 1f64.to_bits())
+            .count(),
+        2
+    );
+    let st = states(&g);
+    frozen(&g, &st[0], &rf); // sets the approx21 positions
+
+    // Composed on the table definition against frozen, with the factors.
+    let n = A21Net::compile_with::<PolyFast>(
+        &g,
+        Semantics::Frozen,
+        A21Balance::AsMesa,
+    )
+    .unwrap();
+    let mut ws = n.workspace();
+    for s in &st {
+        let f = frozen(&g, s, &rf);
+        eval_at(&n, &mut ws, s, &rf);
+        let (gsp, ge) = n.gross(&ws, Exact::pow(10.0, s.lt));
+        let r =
+            |a: f64, b: f64, sc: f64| (a - b).abs() / sc.max(f64::MIN_POSITIVE);
+        assert!(
+            r(ws.eps_nuc, f.eps[0], ge.max(f.eps[0].abs())) < 2e-14,
+            "{} eps",
+            s.name
+        );
+        for i in 0..g.num_isos {
+            assert!(
+                r(ws.dxdt[i], f.dxdt[i], gsp[i].max(f.dxdt[i].abs())) < 2e-14,
+                "{} dX/dt {i}",
+                s.name
+            );
+        }
+    }
+
+    // The provider path: files by name, factors by name.
+    let file_pairs: Vec<(String, String)> = files
+        .iter()
+        .map(|(r, f)| ((*r).to_owned(), (*f).to_owned()))
+        .collect();
+    let mut net = CompiledNetwork::from_name_with_table_files(
+        NET,
+        &file_pairs,
+        None,
+        A21Balance::default(),
+    )
+    .unwrap();
+    net.set_special_rate_factors(&factors).unwrap();
+    let a21 = A21Net::compile::<Exact>(&g).unwrap();
+    let mut aws = a21.workspace();
+    let mut pws = net.workspace();
+    let mut zn = ZoneNet::default();
+    let cat = NuclideCatalog::builtin_ref();
+    let he = st.iter().find(|s| s.name == "He burning").unwrap();
+    let (lt, lr) = (he.lt * spyres_const::LN10, he.lr * spyres_const::LN10);
+    let ye = get_composition_info(cat, &g.chem_id, &he.x, true)
+        .unwrap()
+        .ye;
+    let eps_of = |a: &A21Net, ws: &mut A21Ws, rf: &[f64]| {
+        a.eval::<Exact>(
+            ws,
+            &he.x,
+            Exact::exp(lt),
+            lt / spyres_const::LN10,
+            Exact::exp(lr),
+            he.abar,
+            he.zbar,
+            ye,
+            rf,
+        )
+        .unwrap();
+        ws.eps_nuc
+    };
+    let eps_tab_fac = eps_of(&a21, &mut aws, &rf);
+    net.eval_zone::<Exact>(&mut pws, &he.x, lr, lt, he.abar, he.zbar, &mut zn)
+        .unwrap();
+    assert_eq!(
+        zn.eps_nuc.to_bits(),
+        eps_tab_fac.to_bits(),
+        "provider with tables and factors"
+    );
+
+    // Not vacuous: the factors and the tables each move eps_nuc.
+    let ones = vec![1.0; g.num_reactions];
+    let eps_tab = eps_of(&a21, &mut aws, &ones);
+    let g0 = NetGeneralInfo::from_name(NET).unwrap();
+    let a0 = A21Net::compile::<Exact>(&g0).unwrap();
+    let mut ws0 = a0.workspace();
+    let eps_default = eps_of(&a0, &mut ws0, &ones);
+    assert!(
+        (eps_tab_fac - eps_tab).abs() > 1e-3 * eps_tab.abs(),
+        "factors act"
+    );
+    assert!(
+        (eps_tab - eps_default).abs() > 1e-6 * eps_default.abs(),
+        "tables act"
+    );
+
+    // A factor on a reaction the network does not have stops the run.
+    let err = net
+        .set_special_rate_factors(&[(
+            "r_ni56_wk_co56_nonexistent".to_owned(),
+            2.0,
+        )])
+        .unwrap_err();
+    assert!(err.0.contains("not in the network"), "{}", err.0);
+}

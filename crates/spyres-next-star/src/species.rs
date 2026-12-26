@@ -268,6 +268,38 @@ impl StarNetwork {
     }
 }
 
+impl StarNetwork {
+    /// The network of a run: as [`StarNetwork::from_name_with`], with the
+    /// case's special rate tables (borrowed from the frozen network
+    /// construction, labelled) and factors
+    /// ([`crate::recipe::SpecialRates`], `#2225`).
+    ///
+    /// # Errors
+    /// As [`StarNetwork::from_name_with`], when a table file cannot be
+    /// read, or when a reaction with a factor is not in the network.
+    pub fn for_config(cfg: &crate::recipe::StarConfig) -> Result<Self, String> {
+        let sr = &cfg.special_rates;
+        if sr.tables.is_empty() && sr.factors.is_empty() {
+            return Self::from_name_with(
+                &cfg.net_name,
+                cfg.a21_balance,
+                cfg.net_log_tcut,
+            );
+        }
+        let mut net = CompiledNetwork::from_name_with_table_files(
+            &cfg.net_name,
+            &sr.tables,
+            sr.dir.as_deref(),
+            cfg.a21_balance,
+        )
+        .map_err(|e| e.0)?;
+        net.set_special_rate_factors(&sr.factors).map_err(|e| e.0)?;
+        let [lo, lim] = cfg.net_log_tcut;
+        net.set_log_tcut(lo, lim);
+        Self::new(net)
+    }
+}
+
 impl Deref for StarNetwork {
     type Target = CompiledNetwork;
 
@@ -330,5 +362,37 @@ mod tests {
         names.swap(0, 1);
         assert!(sp.check_names(&names, "capture").is_err());
         assert!(sp.check_names(sp.names(), "capture").is_ok());
+    }
+
+    #[test]
+    fn the_core_collapse_cases_special_rates_build_on_their_network() {
+        // The rate lines of MESA's core-collapse cases, on the network
+        // they evolve with.
+        let mut cfg = crate::recipe::StarConfig::new(
+            "approx21_cr60_plus_co56.net",
+            0.02,
+            2.0,
+        );
+        let net0 = super::StarNetwork::for_config(&cfg).expect("default");
+        cfg.special_rates.tables = vec![
+            (
+                "r_c12_ag_o16".to_owned(),
+                "c12ag_deboer_sigma_0p0_2000_Tgrid.dat".to_owned(),
+            ),
+            (
+                "r_he4_he4_he4_to_c12".to_owned(),
+                "r_he4_he4_he4_to_c12_cf88.txt".to_owned(),
+            ),
+        ];
+        cfg.special_rates.factors = vec![
+            ("r_c12_ag_o16".to_owned(), 1.0),
+            ("r_he4_he4_he4_to_c12".to_owned(), 1.0),
+        ];
+        let net = super::StarNetwork::for_config(&cfg).expect("tables");
+        assert_eq!(net.species.n(), net0.species.n());
+        // A factor on a reaction outside the network stops the build.
+        cfg.special_rates.factors =
+            vec![("r_mg24_ag_si28_not_here".to_owned(), 2.0)];
+        assert!(super::StarNetwork::for_config(&cfg).is_err());
     }
 }

@@ -154,8 +154,8 @@ fn teff_of(lum: f64, r: f64) -> f64 {
 }
 
 /// `'iterated'`: the uniform-opacity atmosphere at the opacity of its own
-/// surface point (`eval_T_tau_uniform` with `max_iters > 0`), at surface
-/// luminosity `lum`, `ln r = ln_r` and mass `m`.
+/// surface point (`eval_T_tau_uniform` with `max_iters > 0`) at optical
+/// depth `tau`, at surface luminosity `lum`, `ln r = ln_r` and mass `m`.
 ///
 /// # Errors
 ///
@@ -163,9 +163,11 @@ fn teff_of(lum: f64, r: f64) -> f64 {
 /// opacity fails; [`SurfaceError::NotConverged`] after `max_iters`
 /// iterations without convergence.
 #[allow(clippy::similar_names)]
+#[allow(clippy::too_many_arguments)]
 pub fn iterated(
     micro: &AtmMicro,
     s: &TTau,
+    tau: f64,
     (errtol, max_iters): (f64, u32),
     lum: f64,
     ln_r: f64,
@@ -173,7 +175,6 @@ pub fn iterated(
     cell: &OuterCell<'_>,
 ) -> Result<AtmPoint, SurfaceError> {
     type D = Dual<Exact, 3>;
-    let tau = s.tau_surf();
     // Partials in L, ln R and ln kap, as `eval_data` returns them.
     let eval = |kap: f64| {
         t_tau_fixed(
@@ -258,7 +259,7 @@ pub struct VaryingParts {
 
 /// `'varying'`: hydrostatic equilibrium through the atmosphere with the
 /// opacity of each point (`eval_T_tau_varying`), at surface luminosity
-/// `lum`, `ln r = ln_r` and mass `m`, to `tau_base` of the relation.
+/// `lum`, `ln r = ln_r` and mass `m`, to optical depth `tau`.
 ///
 /// The partials in `ln R` include the dependence through the gravity
 /// `g = G M / R^2` (`d ln P / d ln R = -d ln P / d ln Teff / 2 - 2 d ln P
@@ -270,16 +271,18 @@ pub struct VaryingParts {
 /// # Errors
 ///
 /// As [`varying_parts`].
+#[allow(clippy::too_many_arguments)]
 pub fn varying(
     micro: &AtmMicro,
     s: &TTau,
+    tau: f64,
     limits: (f64, u32),
     lum: f64,
     ln_r: f64,
     m: f64,
     cell: &OuterCell<'_>,
 ) -> Result<AtmPoint, SurfaceError> {
-    let v = varying_parts(micro, s, limits, lum, ln_r, m, cell)?;
+    let v = varying_parts(micro, s, tau, limits, lum, ln_r, m, cell)?;
     // d ln Teff / dL = 1 / (4 L), d ln Teff / d ln R = -1/2,
     // d ln g / d ln R = -2.
     let (dte_dl, dte_dlnr, dg_dlnr) = (0.25 / lum, -0.5, -2.0);
@@ -303,9 +306,11 @@ pub fn varying(
 /// [`SurfaceError::NonPositive`] when `lum`, `r` or `m` is not positive;
 /// [`SurfaceError::Microphysics`] or [`SurfaceError::NotConverged`] when
 /// every try of an integration fails.
+#[allow(clippy::too_many_arguments)]
 pub fn varying_parts(
     micro: &AtmMicro,
     s: &TTau,
+    tau: f64,
     (errtol, max_steps): (f64, u32),
     lum: f64,
     ln_r: f64,
@@ -319,7 +324,6 @@ pub fn varying_parts(
         return Err(SurfaceError::NonPositive);
     }
     let ln_g = Exact::ln(G * m / (r * r));
-    let tau = s.tau_surf();
     let reference = micro.reference(cell.ln_rho, cell.ln_t, cell.xa)?;
     let ln_teff = Exact::ln(teff_of(lum, r));
     let run = |lnte: f64, lng: f64| {
@@ -352,7 +356,8 @@ pub fn varying_parts(
 }
 
 /// `eval_data`: up to three tries, each from ten times the outer depth of
-/// the last with ten times the tolerance.
+/// the last; the second and third with ten times the original tolerance
+/// (`atm_t_tau_varying.f90:237-238`).
 #[allow(clippy::too_many_arguments)]
 fn integrate_tries(
     micro: &AtmMicro,

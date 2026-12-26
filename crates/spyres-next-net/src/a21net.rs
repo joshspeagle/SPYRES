@@ -326,6 +326,12 @@ impl<'g> A21Net<'g> {
         self.plan.set_skip_zero_pairs(on);
     }
 
+    /// The network definition.
+    #[must_use]
+    pub fn general_info(&self) -> &NetGeneralInfo {
+        &self.g
+    }
+
     /// How the He4 equation counts `he3(a,g)` (#526).
     #[must_use]
     pub fn balance(&self) -> A21Balance {

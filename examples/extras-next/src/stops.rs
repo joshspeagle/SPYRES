@@ -559,10 +559,15 @@ pub(crate) fn for_case(
             values,
             "x_integer_ctrl(1)",
         )?))),
-        "c13_pocket" => Some(Box::new(crate::pulses::C13Pocket::new(int(
-            values,
-            "x_integer_ctrl(1)",
-        )?))),
+        "c13_pocket" => Some(Box::new(
+            crate::pulses::C13Pocket::new(int(values, "x_integer_ctrl(1)")?)
+                .with_expected([
+                    real(values, "x_ctrl(1)")?,
+                    real(values, "x_ctrl(2)")?,
+                    real(values, "x_ctrl(3)")?,
+                    real(values, "x_ctrl(4)")?,
+                ]),
+        )),
         "make_o_ne_wd" => Some(Box::new(InertPartStop {
             part: int(values, "x_integer_ctrl(1)")?,
         })),

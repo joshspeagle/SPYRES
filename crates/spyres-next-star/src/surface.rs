@@ -197,14 +197,34 @@ pub enum Surface {
     Grey,
     /// MESA's `T_tau` atmosphere at the surface face.
     TTau(TTau),
+    /// MESA's model-atmosphere table at the surface face, blended with the
+    /// `T_tau` atmosphere off the table ([`crate::surface_table`]).
+    Table(crate::surface_table::TableAtm),
 }
 
 impl Surface {
+    /// The `T_tau` settings: the boundary's, or the off-table atmosphere's
+    /// under a table; `None` for the grey boundary.
+    #[must_use]
+    pub const fn t_tau(&self) -> Option<&TTau> {
+        match self {
+            Self::Grey => None,
+            Self::TTau(t) => Some(t),
+            Self::Table(t) => Some(&t.off_table),
+        }
+    }
+
     /// One line for the run record.
     #[must_use]
     pub fn describe(&self) -> String {
         match self {
             Self::Grey => "grey".to_owned(),
+            Self::Table(t) => format!(
+                "table {} off-table {}{}",
+                t.table.mesa_name(),
+                if t.off_table_t_tau { "" } else { "none, " },
+                Self::TTau(t.off_table).describe()
+            ),
             Self::TTau(t) => format!(
                 "T_tau {} {} Pextra_factor {} tau_factor {}{}",
                 t.relation.mesa_name(),
@@ -241,6 +261,15 @@ pub enum SurfaceError {
     /// The structure has no atmosphere solve for this choice of opacity
     /// (a setup error).
     Unavailable,
+    /// A model-atmosphere table failed, named in the error
+    /// ([`crate::surface_table`]).
+    Table(crate::surface_table::AtmTableError),
+}
+
+impl From<crate::surface_table::AtmTableError> for SurfaceError {
+    fn from(e: crate::surface_table::AtmTableError) -> Self {
+        Self::Table(e)
+    }
 }
 
 /// An atmosphere evaluated at one surface state, with its partials in the
@@ -267,7 +296,7 @@ impl AtmPoint {
     /// `ln T_surf` and `ln P_surf` at surface luminosity `lum` and
     /// `ln r = ln_r` to first order about the point: exact at the point,
     /// with its partials.
-    fn at<R: Real>(&self, lum: R, ln_r: R) -> (R, R) {
+    pub(crate) fn at<R: Real>(&self, lum: R, ln_r: R) -> (R, R) {
         let c = R::cst;
         let (dl, dr) = (lum - c(self.lum), ln_r - c(self.ln_r));
         let lin = |v: [f64; 3]| c(v[0]) + c(v[1]) * dl + c(v[2]) * dr;
@@ -355,15 +384,43 @@ pub fn boundary_rows<R: Real>(
     dm: f64,
     atm: Option<&AtmPoint>,
 ) -> Result<(R, R), SurfaceError> {
-    let c = R::cst;
-    let (temperature_surf, pressure_surf) = match (s.opacity, atm) {
+    let surf = t_tau_surface(s, s.tau_surf(), kap, lum, (ln_r, r), m, atm)?;
+    surface_residuals(ln_p, ln_t, grad_t, surf, r, m, dm)
+}
+
+/// `(ln T, ln P)` of the `T_tau` atmosphere at optical depth `tau`: in the
+/// row under `'fixed'`, from `atm` otherwise.
+pub(crate) fn t_tau_surface<R: Real>(
+    s: &TTau,
+    tau: f64,
+    kap: R,
+    lum: R,
+    (ln_r, r): (R, R),
+    m: f64,
+    atm: Option<&AtmPoint>,
+) -> Result<(R, R), SurfaceError> {
+    match (s.opacity, atm) {
         (TTauOpacity::Fixed, _) => {
-            let pt = t_tau_fixed(s, s.tau_surf(), lum, r, m, kap)?;
-            (pt.ln_t, pt.ln_p)
+            let pt = t_tau_fixed(s, tau, lum, r, m, kap)?;
+            Ok((pt.ln_t, pt.ln_p))
         }
-        (_, Some(a)) => a.at(lum, ln_r),
-        (_, None) => return Err(SurfaceError::Unavailable),
-    };
+        (_, Some(a)) => Ok(a.at(lum, ln_r)),
+        (_, None) => Err(SurfaceError::Unavailable),
+    }
+}
+
+/// The two residual rows of the outer cell from the atmosphere's
+/// `(ln T, ln P)` at the surface face, `surf` (see [`boundary_rows`]).
+pub(crate) fn surface_residuals<R: Real>(
+    ln_p: R,
+    ln_t: R,
+    grad_t: R,
+    (temperature_surf, pressure_surf): (R, R),
+    r: R,
+    m: f64,
+    dm: f64,
+) -> Result<(R, R), SurfaceError> {
+    let c = R::cst;
     let r2 = r * r;
     let dp0 = c(G * m * dm / (8.0 * PI)) / (r2 * r2);
     let dt0 = dp0 * grad_t * ln_t.exp() / ln_p.exp();

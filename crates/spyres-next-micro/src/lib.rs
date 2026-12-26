@@ -22,12 +22,14 @@
 //! result never depends on call order.
 //!
 //! The crate also holds the species list of a frozen network
-//! ([`species_of_net`]) and the frozen physical constants the star needs
-//! ([`consts`]).
+//! ([`species_of_net`]), the frozen physical constants the star needs
+//! ([`consts`]), and MESA's model-atmosphere tables over the frozen
+//! `spyres-atm` interpolation ([`atm_table`]).
 
 #![forbid(unsafe_code)]
 #![allow(clippy::similar_names, clippy::many_single_char_names)]
 
+pub mod atm_table;
 pub mod chunked;
 pub mod consts;
 mod eos;

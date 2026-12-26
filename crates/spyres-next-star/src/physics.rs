@@ -141,6 +141,7 @@ fn failure(e: impl Into<RowError>, zone: usize) -> SolveError {
                 SurfaceError::Unavailable => {
                     "atmosphere (no solve for this opacity choice)"
                 }
+                SurfaceError::Table(t) => t.describe(),
             },
             zone,
         }),
@@ -611,9 +612,9 @@ struct ZoneConst {
     surface_half_cell: bool,
     /// The outer boundary (read at zone 0).
     surface: Surface,
-    /// At zone 0 under a `T_tau` opacity choice that needs the
-    /// microphysics: the atmosphere at the trial's surface state.
-    atm: Option<Result<crate::surface::AtmPoint, SurfaceError>>,
+    /// At zone 0: the parts of the atmosphere at the trial's surface
+    /// state that are computed outside the rows.
+    atm: ZoneAtm,
     /// Time-dependent convection at the zone's outer face (`None`: the
     /// local theory, [`crate::mlt::mlt_criterion_with`]).
     tdc: Option<TdcStep>,
@@ -661,10 +662,12 @@ struct BdfZone {
 fn t_tau_rows<R: Real>(
     z: &ZoneConst,
     own: &Cell<R>,
-    s: &crate::surface::TTau,
     rho: R,
     p: R,
 ) -> Result<(R, R), RowError> {
+    let Some(s) = z.surface.t_tau() else {
+        return Err(SurfaceError::Unavailable.into());
+    };
     let r = own.ln_r.exp();
     let face = FaceIn {
         t: own.ln_t.exp(),
@@ -692,11 +695,28 @@ fn t_tau_rows<R: Real>(
     } else {
         fc.grad_t
     };
-    let atm = match &z.atm {
+    let atm = match &z.atm.point {
         Some(Ok(a)) => Some(a),
         Some(Err(e)) => return Err((*e).into()),
         None => None,
     };
+    if let Surface::Table(tb) = &z.surface {
+        let eval = match &z.atm.table {
+            Some(Ok(e)) => e,
+            Some(Err(e)) => return Err((*e).into()),
+            None => return Err(SurfaceError::Unavailable.into()),
+        };
+        return Ok(crate::surface_table::table_rows(
+            tb,
+            eval,
+            atm,
+            (own.ln_p, own.ln_t, own.kap, grad_t),
+            own.lum,
+            (own.ln_r, r),
+            z.mass,
+            z.dm,
+        )?);
+    }
     Ok(crate::surface::boundary_rows(
         s,
         own.ln_p,
@@ -773,7 +793,9 @@ fn zone_rows<R: Real, E: Extras>(
             let bc = grey(z.mass, own.ln_r, own.lum, own.kap, tau);
             (own.ln_p - bc.ln_p, own.ln_t - bc.ln_t)
         }
-        (None, Surface::TTau(s)) => t_tau_rows(z, &own, &s, rho, p)?,
+        (None, Surface::TTau(_) | Surface::Table(_)) => {
+            t_tau_rows(z, &own, rho, p)?
+        }
         (Some(o), _) => {
             let (t_out, t_own) = (o.ln_t.exp(), own.ln_t.exp());
             let face =
@@ -1251,13 +1273,18 @@ impl Clone for StructureScratch {
     }
 }
 
+/// The parts of the atmosphere at one surface state that are computed
+/// outside the rows: the table boundary (under a table) and the `T_tau`
+/// atmosphere of an opacity choice that needs the microphysics.
+#[derive(Debug, Clone, Copy, Default)]
+struct ZoneAtm {
+    point: Option<Result<crate::surface::AtmPoint, SurfaceError>>,
+    table: Option<Result<crate::surface_table::TableEval, SurfaceError>>,
+}
+
 /// The last atmosphere a structure evaluated, keyed by the bits of its
 /// inputs.
-type AtmMemo = Arc<
-    std::sync::Mutex<
-        Option<(Vec<u64>, Result<crate::surface::AtmPoint, SurfaceError>)>,
-    >,
->;
+type AtmMemo = Arc<std::sync::Mutex<Option<(Vec<u64>, ZoneAtm)>>>;
 
 /// The structure equations.
 // Independent switches of the equations, not a state machine.
@@ -1276,6 +1303,9 @@ pub struct StarStructure {
     /// The atmosphere's microphysics, for the `T_tau` opacity choices
     /// that need it ([`crate::surface_solve`]).
     pub atm_micro: Option<crate::surface_solve::AtmMicro>,
+    /// The model-atmosphere tables, for a table boundary
+    /// ([`crate::surface_table`]).
+    pub atm_tables: Option<Arc<dyn crate::surface_table::AtmTableSource>>,
     /// The last atmosphere evaluated, with its inputs.
     atm_memo: AtmMemo,
     /// The outer cell's opacity at the start of the step (cm^2 g^-1).
@@ -1483,6 +1513,7 @@ impl StarStructure {
             surface_half_cell: true,
             surface: Surface::Grey,
             atm_micro: None,
+            atm_tables: None,
             atm_memo: AtmMemo::default(),
             kap_start_surface: f64::NAN,
             network,
@@ -1609,29 +1640,52 @@ impl StarStructure {
             },
             surface_half_cell: self.surface_half_cell,
             surface: self.surface,
-            atm: (k == 0).then(|| self.atmosphere(trial)).flatten(),
+            atm: if k == 0 {
+                self.atmosphere(trial)
+            } else {
+                ZoneAtm::default()
+            },
             tdc: self.tdc_start.as_ref().and_then(|t| t.step(k, ctx_dt)),
         }
     }
 
-    /// The atmosphere at `trial`'s surface state under a `T_tau` opacity
-    /// choice that needs the microphysics (`None` otherwise), computed
-    /// once per surface state: the last answer is kept with its inputs.
-    fn atmosphere(
+    /// The table boundary `t` at a surface state with outer-cell mass
+    /// fractions `xa`, everything but its `T_tau` part
+    /// ([`crate::surface_table::table_eval`]); without tables, a setup
+    /// error.
+    fn table_part(
         &self,
-        trial: &State,
-    ) -> Option<Result<crate::surface::AtmPoint, SurfaceError>> {
+        t: &crate::surface_table::TableAtm,
+        xa: &[f64],
+        lum: f64,
+        ln_r: f64,
+        m: f64,
+    ) -> Result<crate::surface_table::TableEval, SurfaceError> {
+        let Some(src) = &self.atm_tables else {
+            return Err(SurfaceError::Unavailable);
+        };
+        let z = crate::surface_table::metallicity(xa, self.network.species.z());
+        crate::surface_table::table_eval(src.as_ref(), t, z, lum, ln_r, m)
+    }
+
+    /// The parts of the atmosphere at `trial`'s surface state computed
+    /// outside the rows (none under the grey boundary or a `'fixed'`
+    /// `T_tau` atmosphere), once per surface state: the last answer is
+    /// kept with its inputs.
+    fn atmosphere(&self, trial: &State) -> ZoneAtm {
         use crate::surface::TTauOpacity;
         use crate::surface_solve::{iterated, varying, OuterCell};
-        let Surface::TTau(s) = self.surface else {
-            return None;
+        let Some(s) = self.surface.t_tau().copied() else {
+            return ZoneAtm::default();
         };
-        if s.opacity == TTauOpacity::Fixed {
-            return None;
+        let table = match self.surface {
+            Surface::Table(t) => Some(t),
+            _ => None,
+        };
+        let micro_part = s.opacity != TTauOpacity::Fixed;
+        if table.is_none() && !micro_part {
+            return ZoneAtm::default();
         }
-        let Some(micro) = &self.atm_micro else {
-            return Some(Err(SurfaceError::Unavailable));
-        };
         let ns = trial.x.n_species();
         let xa: Vec<f64> = (0..ns).map(|i| trial.x.get(i, 0)).collect();
         let (lum, ln_r, m) = (trial.lum[0], trial.ln_r[0], self.m_face[0]);
@@ -1653,26 +1707,61 @@ impl StarStructure {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some((k, a)) = memo.as_ref() {
             if *k == key {
-                return Some(*a);
+                return *a;
             }
         }
-        let cell = OuterCell {
-            xa: &xa,
-            ln_rho: trial.ln_rho[0],
-            ln_t: trial.ln_t[0],
-            kap_start: self.kap_start_surface,
-        };
-        let a = match s.opacity {
-            TTauOpacity::Fixed => return None,
-            TTauOpacity::Iterated { errtol, max_iters } => {
-                iterated(micro, &s, (errtol, max_iters), lum, ln_r, m, &cell)
-            }
-            TTauOpacity::Varying { errtol, max_steps } => {
-                varying(micro, &s, (errtol, max_steps), lum, ln_r, m, &cell)
+        let mut out = ZoneAtm::default();
+        // The optical depth of the T_tau part, when one is needed.
+        let tau = match table {
+            None => Some(s.tau_surf()),
+            Some(t) => {
+                let e = self.table_part(&t, &xa, lum, ln_r, m);
+                out.table = Some(e);
+                match e {
+                    Ok(e) if e.alfa[0] != 0.0 => Some(e.tau_off),
+                    _ => None,
+                }
             }
         };
-        *memo = Some((key, a));
-        Some(a)
+        if let (true, Some(tau)) = (micro_part, tau) {
+            let cell = OuterCell {
+                xa: &xa,
+                ln_rho: trial.ln_rho[0],
+                ln_t: trial.ln_t[0],
+                kap_start: self.kap_start_surface,
+            };
+            out.point = Some(match (&self.atm_micro, s.opacity) {
+                (None, _) | (_, TTauOpacity::Fixed) => {
+                    Err(SurfaceError::Unavailable)
+                }
+                (Some(micro), TTauOpacity::Iterated { errtol, max_iters }) => {
+                    iterated(
+                        micro,
+                        &s,
+                        tau,
+                        (errtol, max_iters),
+                        lum,
+                        ln_r,
+                        m,
+                        &cell,
+                    )
+                }
+                (Some(micro), TTauOpacity::Varying { errtol, max_steps }) => {
+                    varying(
+                        micro,
+                        &s,
+                        tau,
+                        (errtol, max_steps),
+                        lum,
+                        ln_r,
+                        m,
+                        &cell,
+                    )
+                }
+            });
+        }
+        *memo = Some((key, out));
+        out
     }
 
     /// The owned row inputs of `ctx.zones` for [`rows_on_pool`], or `None`
@@ -2011,8 +2100,8 @@ impl StarStructure {
     /// Under [`MltOption::Tdc`], the convective speed (cm s^-1) at every
     /// face of the solved `trial` ([`Self::row_faces`]): MESA's `mlt_vc`
     /// at the end of the step (`star/private/turb_support.f90:312-445`).
-    /// Face 0 under the `T_tau` boundary takes the speed of the surface
-    /// face as its rows evaluate it (the outer cell's values, MESA's
+    /// Face 0 under a `T_tau` or table boundary takes the speed of the
+    /// surface face as its rows evaluate it (the outer cell's values, MESA's
     /// `k = 1`), 0 under `mlt_make_surface_no_mixing`
     /// (`turb_info.f90:137-140`); under the grey boundary, which has no
     /// surface face, face 1's value as a placeholder. `None` under another
@@ -2032,19 +2121,17 @@ impl StarStructure {
         let mut v: Vec<f64> = std::iter::once(0.0)
             .chain(faces.iter().map(|f| f.1.v_c.val()))
             .collect();
-        match &self.surface {
-            Surface::TTau(s) if s.surface_no_mixing => v[0] = 0.0,
-            Surface::TTau(_) => {
-                v[0] = self.surface_face_speed::<P>(trial, derived)?;
-            }
-            Surface::Grey if v.len() > 1 => v[0] = v[1],
-            Surface::Grey => {}
+        match self.surface.t_tau() {
+            Some(s) if s.surface_no_mixing => v[0] = 0.0,
+            Some(_) => v[0] = self.surface_face_speed::<P>(trial, derived)?,
+            None if v.len() > 1 => v[0] = v[1],
+            None => {}
         }
         Ok(Some(v))
     }
 
     /// The convective speed (cm s^-1) of the surface face of `trial` as the
-    /// outer cell's `T_tau` rows evaluate it ([`t_tau_rows`]).
+    /// outer cell's `T_tau` or table rows evaluate it ([`t_tau_rows`]).
     fn surface_face_speed<P: MathPolicy>(
         &self,
         trial: &State,
