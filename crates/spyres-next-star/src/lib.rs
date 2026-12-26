@@ -58,6 +58,7 @@ pub mod predictive_trial;
 pub mod recipe;
 pub mod refine;
 pub mod remesh;
+pub mod report;
 pub mod response;
 pub mod rowmicro;
 pub mod run;

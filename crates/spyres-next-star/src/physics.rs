@@ -1806,7 +1806,10 @@ impl StarStructure {
     /// face of the solved `trial` ([`Self::row_faces`]): MESA's `mlt_vc`
     /// at the end of the step (`star/private/turb_support.f90:312-445`).
     /// Face 0, where the rows take the surface boundary instead, takes
-    /// face 1's value. `None` under another option.
+    /// face 1's value: a placeholder, not MESA's surface speed. The next
+    /// step's kernel never reads it at face 0, which falls back to `'Cox'`
+    /// (`conv_speed`'s fallback rule); a remesh can carry it into a new
+    /// face between old faces 0 and 1. `None` under another option.
     ///
     /// # Errors
     /// As [`Self::row_faces`].

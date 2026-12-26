@@ -1,0 +1,498 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! MESA's report quantities that stop conditions and case hooks read
+//! (`star/private/report.f90`), each formed only when asked (`#2225`).
+//!
+//! MESA forms these in `do_report` after every step, whether anything reads
+//! them or not. Here [`Report`] holds borrowed inputs of the accepted state
+//! and forms a quantity on the first call of its method, so a run whose
+//! stops and hooks read none of them pays nothing. Every quantity follows
+//! MESA's definition and order of operations, cited at its method; the
+//! history columns of [`crate::run::HistoryRow`] are not changed by this
+//! module (its `center_h1` is the central cell's, not MESA's
+//! `center_avg_x`).
+
+use std::cell::OnceCell;
+
+use spyres_next_engine::micro::NUM_EPS_CATEGORIES;
+use spyres_next_engine::state::State;
+
+use crate::consts::{LN10, L_SUN, M_SUN};
+use crate::error::ToyError as StarError;
+use crate::mixinfo::MixTable;
+use crate::mlt::MixClass;
+use crate::physics::face_masses;
+use crate::species::Species;
+
+/// MESA's `ipp`, `icno` and `i3alf` (`chem/public/chem_def.f90`), as
+/// 0-based category indices of the network output.
+const IPP: usize = 0;
+const ICNO: usize = 1;
+const I3ALF: usize = 2;
+
+/// Mass numbers at which a dominant species marks a core
+/// (`report.f90:1036-1041`).
+const A_MAX_FE: f64 = 47.0;
+const A_MAX_CO: f64 = 16.0;
+const A_MAX_HE: f64 = 4.0;
+
+/// The controls the report reads, with MESA's defaults.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ReportControls {
+    /// `center_avg_value_dq` (`controls.defaults:837`).
+    pub center_avg_value_dq: f64,
+    /// `he_core_boundary_h1_fraction` (`controls.defaults:872`); negative:
+    /// the boundary is where the dominant species first has `A >= 4`.
+    pub he_core_boundary_h1_fraction: f64,
+    /// `co_core_boundary_he4_fraction` (`controls.defaults:884`).
+    pub co_core_boundary_he4_fraction: f64,
+    /// `fe_core_boundary_si28_fraction` (`controls.defaults:909`); read
+    /// because finding the iron core ends the core search
+    /// (`report.f90:1103`, `1118`).
+    pub fe_core_boundary_si28_fraction: f64,
+    /// `min_boundary_fraction` (`controls.defaults:929`).
+    pub min_boundary_fraction: f64,
+    /// `eps_nuc_factor` (`controls.defaults:8200`); zero sets the burning
+    /// powers to zero (`report.f90:76-82`).
+    pub eps_nuc_factor: f64,
+}
+
+impl Default for ReportControls {
+    fn default() -> Self {
+        Self {
+            center_avg_value_dq: 1e-8,
+            he_core_boundary_h1_fraction: 0.1,
+            co_core_boundary_he4_fraction: 0.1,
+            fe_core_boundary_si28_fraction: 0.1,
+            min_boundary_fraction: 0.1,
+            eps_nuc_factor: 1.0,
+        }
+    }
+}
+
+/// He and CO core masses (Msun) of one core search.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Cores {
+    he: f64,
+    co: f64,
+}
+
+/// Report quantities of one state, each formed on first use.
+#[derive(Debug)]
+pub struct Report<'a> {
+    state: &'a State,
+    species: &'a Species,
+    eps_cats: &'a [f64],
+    ctl: ReportControls,
+    /// MESA's `q` and `dq` of each cell, surface first.
+    q_dq: OnceCell<(Vec<f64>, Vec<f64>)>,
+    cores: OnceCell<Result<Cores, String>>,
+}
+
+impl<'a> Report<'a> {
+    /// The report of `state` (species `species`), with `eps_cats` the
+    /// network's category powers of that state (erg g^-1 s^-1,
+    /// `NUM_EPS_CATEGORIES` per cell, cell-major; may be empty when no
+    /// burning power is asked) and the controls `ctl`.
+    #[must_use]
+    pub fn new(
+        state: &'a State,
+        species: &'a Species,
+        eps_cats: &'a [f64],
+        ctl: ReportControls,
+    ) -> Self {
+        Self {
+            state,
+            species,
+            eps_cats,
+            ctl,
+            q_dq: OnceCell::new(),
+            cores: OnceCell::new(),
+        }
+    }
+
+    /// MESA's `q` (mass inside the outer face over `xmstar`) and `dq`
+    /// (`dm / xmstar`) of each cell, surface first.
+    fn q_dq(&self) -> &(Vec<f64>, Vec<f64>) {
+        self.q_dq.get_or_init(|| {
+            let m = face_masses(&self.state.dm);
+            let xmstar = m[0];
+            (
+                m.iter().map(|v| v / xmstar).collect(),
+                self.state.dm.iter().map(|v| v / xmstar).collect(),
+            )
+        })
+    }
+
+    /// `L_surf` (Lsun): `L(1)/Lsun` (`star_utils.f90:1111-1118`).
+    #[must_use]
+    pub fn l_surf(&self) -> f64 {
+        self.state.lum[0] / L_SUN
+    }
+
+    /// `L_by_category(cat)` (Lsun): `dot_product(dm, eps_nuc_categories
+    /// (cat,:))/Lsun` (`report.f90:62-64`).
+    fn l_by_category(&self, cat: usize) -> Result<f64, StarError> {
+        let nz = self.state.n_zones();
+        if self.eps_cats.len() != NUM_EPS_CATEGORIES * nz {
+            return Err(StarError::Model(format!(
+                "the report needs the network's category powers: {} values \
+                 for {nz} cells",
+                self.eps_cats.len()
+            )));
+        }
+        let mut s = 0.0;
+        for k in 0..nz {
+            s += self.state.dm[k] * self.eps_cats[k * NUM_EPS_CATEGORIES + cat];
+        }
+        Ok(s / L_SUN)
+    }
+
+    /// `power_h_burn` (Lsun): `L_by_category(ipp) + L_by_category(icno)`,
+    /// zero when `eps_nuc_factor == 0` (`report.f90:76-99`).
+    ///
+    /// # Errors
+    /// When the network's category powers were not given.
+    pub fn power_h_burn(&self) -> Result<f64, StarError> {
+        #[allow(clippy::float_cmp)]
+        if self.ctl.eps_nuc_factor == 0.0 {
+            return Ok(0.0);
+        }
+        Ok(self.l_by_category(IPP)? + self.l_by_category(ICNO)?)
+    }
+
+    /// `power_he_burn` (Lsun): `L_by_category(i3alf)`, zero when
+    /// `eps_nuc_factor == 0` (`report.f90:76-100`).
+    ///
+    /// # Errors
+    /// When the network's category powers were not given.
+    pub fn power_he_burn(&self) -> Result<f64, StarError> {
+        #[allow(clippy::float_cmp)]
+        if self.ctl.eps_nuc_factor == 0.0 {
+            return Ok(0.0);
+        }
+        self.l_by_category(I3ALF)
+    }
+
+    /// MESA's `center_value` of a cell quantity `p` (surface first): its
+    /// `dq`-weighted mean over the innermost `center_avg_value_dq`
+    /// (`star_utils.f90:1210-1229`).
+    #[must_use]
+    pub fn center_value(&self, p: &[f64]) -> f64 {
+        let (_, dq) = self.q_dq();
+        center_mean(dq, self.ctl.center_avg_value_dq, |k| p[k])
+    }
+
+    /// MESA's `center_avg_x` of species `sp` (`None`: not in the network,
+    /// zero; `star_utils.f90:3632-3655`).
+    #[must_use]
+    pub fn center_avg_x(&self, sp: Option<usize>) -> f64 {
+        let Some(j) = sp else { return 0.0 };
+        let (_, dq) = self.q_dq();
+        center_mean(dq, self.ctl.center_avg_value_dq, |k| {
+            self.state.x.get(j, k)
+        })
+    }
+
+    /// `log_center_density`: `center_value(lnd)/ln10` (`report.f90:173`).
+    #[must_use]
+    pub fn log_center_density(&self) -> f64 {
+        self.center_value(&self.state.ln_rho) / LN10
+    }
+
+    /// `log_center_temperature`: `center_value(lnT)/ln10`
+    /// (`report.f90:175`).
+    #[must_use]
+    pub fn log_center_temperature(&self) -> f64 {
+        self.center_value(&self.state.ln_t) / LN10
+    }
+
+    /// `he_core_mass` (Msun) of MESA's `get_core_info`
+    /// (`report.f90:1029-1190`).
+    ///
+    /// # Errors
+    /// Where MESA stops in `set_core_info` (`report.f90:1238-1240`).
+    pub fn he_core_mass(&self) -> Result<f64, StarError> {
+        self.cores().map(|c| c.he)
+    }
+
+    /// `co_core_mass` (Msun) of the same search.
+    ///
+    /// # Errors
+    /// As [`Report::he_core_mass`].
+    pub fn co_core_mass(&self) -> Result<f64, StarError> {
+        self.cores().map(|c| c.co)
+    }
+
+    fn cores(&self) -> Result<Cores, StarError> {
+        self.cores
+            .get_or_init(|| self.core_search())
+            .clone()
+            .map_err(StarError::Model)
+    }
+
+    /// The He and CO parts of `get_core_info` (`report.f90:1093-1188`),
+    /// with its iron-core test, whose hit ends the search for every core
+    /// (`exit`, `report.f90:1103` and `1118`). The neutron-rich and O-Ne
+    /// searches do not change these two and are left out.
+    #[allow(clippy::needless_range_loop)] // upstream's indexing
+    fn core_search(&self) -> Result<Cores, String> {
+        let st = self.state;
+        let nz = st.n_zones();
+        let ns = st.x.n_species();
+        let a = self.species.a();
+        let ctl = &self.ctl;
+        let min_x = ctl.min_boundary_fraction;
+        let (h1, he4) = (Some(self.species.h1), Some(self.species.he4));
+        let (c12, o16) = (self.species.c12, self.species.o16);
+        let si28 = self.species.index("si28");
+        let (mut he, mut co) = (0.0, 0.0);
+        let (mut have_he, mut have_co) = (false, false);
+        for k in 0..nz {
+            let a_max = a[maxloc(ns, |j| st.x.get(j, k))];
+            let x = |j: usize| st.x.get(j, k);
+            let hit_fe = if ctl.fe_core_boundary_si28_fraction < 0.0 {
+                a_max >= A_MAX_FE
+            } else if let Some(si) = si28 {
+                if x(si) <= ctl.fe_core_boundary_si28_fraction {
+                    let mut sumx = 0.0;
+                    for j in 0..ns {
+                        if a[j] >= A_MAX_FE {
+                            sumx += x(j);
+                        }
+                    }
+                    sumx >= min_x
+                } else {
+                    false
+                }
+            } else {
+                false
+            };
+            if hit_fe {
+                break;
+            }
+            if !have_co {
+                let hit = if ctl.co_core_boundary_he4_fraction < 0.0 {
+                    a_max >= A_MAX_CO
+                } else if let (Some(y), Some(c), Some(o)) = (he4, c12, o16) {
+                    x(y) <= ctl.co_core_boundary_he4_fraction
+                        && x(c) + x(o) >= min_x
+                } else {
+                    false
+                };
+                if hit {
+                    co = self.core_mass_at(k)?;
+                    have_co = true;
+                }
+            }
+            if !have_he {
+                let hit = if ctl.he_core_boundary_h1_fraction < 0.0 {
+                    a_max >= A_MAX_HE
+                } else if let (Some(h), Some(y)) = (h1, he4) {
+                    x(h) <= ctl.he_core_boundary_h1_fraction && x(y) >= min_x
+                } else {
+                    false
+                };
+                if hit {
+                    he = self.core_mass_at(k)?;
+                    have_he = true;
+                }
+            }
+        }
+        Ok(Cores { he, co })
+    }
+
+    /// `core_m` of `set_core_info` at cell `k` (0-based; MESA's `k + 1`):
+    /// the crossing of the two dominant species between the centres of
+    /// cells `k - 1` and `k`, then `get_info_at_q` (`report.f90:1212-1259`).
+    fn core_mass_at(&self, k: usize) -> Result<f64, String> {
+        let (q, dq) = self.q_dq();
+        let st = self.state;
+        let ns = st.x.n_species();
+        let core_q = if k == 0 {
+            1.0
+        } else {
+            let jm1 = maxloc(ns, |j| st.x.get(j, k - 1));
+            let j00 = maxloc(ns, |j| st.x.get(j, k));
+            let qm1 = q[k - 1] - 0.5 * dq[k - 1];
+            let q00 = q[k] - 0.5 * dq[k];
+            let dm1 = st.x.get(j00, k - 1) - st.x.get(jm1, k - 1);
+            let d00 = st.x.get(j00, k) - st.x.get(jm1, k);
+            #[allow(clippy::float_cmp)]
+            if dm1 * d00 > 0.0 {
+                return Err(format!(
+                    "bad args for set_core_info at cell {}: {dm1:e} {d00:e} \
+                     (report.f90:1238-1240)",
+                    k + 1
+                ));
+            } else if dm1 == 0.0 && d00 == 0.0 {
+                0.5 * (qm1 + q00)
+            } else if dm1 == 0.0 {
+                qm1
+            } else if d00 == 0.0 {
+                q00
+            } else {
+                find0(qm1, dm1, q00, d00)
+            }
+        };
+        Ok(self.mass_at_q(core_q))
+    }
+
+    /// `bdy_m` of `get_info_at_q` (Msun, `report.f90:1262-1330`): zero for
+    /// `q <= 0` and when the boundary lies in the innermost cell (MESA
+    /// returns there before setting it, `report.f90:1291-1294`), the star's
+    /// mass in the outermost cell, else `(M_center + xmstar q)/Msun`.
+    fn mass_at_q(&self, bdy_q: f64) -> f64 {
+        let (q, _) = self.q_dq();
+        let nz = q.len();
+        if bdy_q <= 0.0 {
+            return 0.0;
+        }
+        let k = k_for_q(q, bdy_q);
+        let m_center = self.state.inner.m;
+        let xmstar = face_masses(&self.state.dm)[0];
+        if k >= nz {
+            0.0
+        } else if k <= 1 {
+            (m_center + xmstar) / M_SUN
+        } else {
+            (m_center + xmstar * bdy_q) / M_SUN
+        }
+    }
+}
+
+/// The `dq`-weighted mean of `f(k)` over the innermost `cdq` of the star,
+/// cells taken from the centre outwards, as MESA's `center_value` and
+/// `center_avg_x` form it (`star_utils.f90:1210-1229`, `3632-3655`).
+fn center_mean(dq: &[f64], cdq: f64, f: impl Fn(usize) -> f64) -> f64 {
+    let (mut sum_x, mut sum_dq) = (0.0, 0.0);
+    for k in (0..dq.len()).rev() {
+        let d = dq[k];
+        let dx = f(k) * d;
+        if sum_dq + d >= cdq {
+            sum_x += dx * (cdq - sum_dq) / d;
+            sum_dq = cdq;
+            break;
+        }
+        sum_x += dx;
+        sum_dq += d;
+    }
+    sum_x / sum_dq
+}
+
+/// Fortran's `maxloc` over `n` values `x(j)`: the first index of the
+/// largest (0-based).
+fn maxloc(n: usize, x: impl Fn(usize) -> f64) -> usize {
+    let mut best = 0;
+    for j in 1..n {
+        if x(j) > x(best) {
+            best = j;
+        }
+    }
+    best
+}
+
+/// MESA's `k_for_q`, 1-based: `k` with `q(k) >= bdy_q > q(k) - dq(k)`
+/// (`star_utils.f90:309-326`); `q` is 0-based, surface first.
+#[allow(clippy::needless_range_loop)] // upstream's indexing
+fn k_for_q(q: &[f64], bdy_q: f64) -> usize {
+    let nz = q.len();
+    if bdy_q >= 1.0 {
+        return 1;
+    } else if bdy_q <= q[nz - 1] {
+        return nz;
+    }
+    for k in 1..nz {
+        if bdy_q > q[k] {
+            return k;
+        }
+    }
+    nz
+}
+
+/// `find0` (`num/public/num_lib.f90:517-534`): the zero of the line
+/// through `(x1, y1)` and `(x2, y2)`, kept between them when the ends
+/// bracket it.
+#[must_use]
+pub fn find0(x1: f64, y1: f64, x2: f64, y2: f64) -> f64 {
+    let a = (x1 * y2) - (x2 * y1);
+    let b = y2 - y1;
+    // Upstream's two midpoint branches, in its order.
+    let mut x = if (a.abs() >= b.abs() * 1e99
+        && ((y1 >= 0.0 && y2 <= 0.0) || (y1 <= 0.0 && y2 >= 0.0)))
+        || b == 0.0
+    {
+        0.5 * (x1 + x2)
+    } else {
+        a / b
+    };
+    if y1 * y2 <= 0.0 {
+        if x > x1.max(x2) {
+            x = x1.max(x2);
+        }
+        if x < x1.min(x2) {
+            x = x1.min(x2);
+        }
+    }
+    x
+}
+
+/// `conv_mx1_top` and `conv_mx1_bot` (fractions of `xmstar`) of the mixing
+/// table `t`: the top and bottom of its convective region of largest `dq`,
+/// each `q - cz_bdy_dq` at its end face, both zero when no region convects
+/// (`find_conv_mx_regions`, `report.f90:595-640`, over the regions of
+/// `get_mixing_regions`, `report.f90:1389-1417`).
+#[must_use]
+pub fn conv_mx1(t: &MixTable) -> (f64, f64) {
+    let mut best: Option<(usize, usize)> = None;
+    let mut best_dq = 0.0;
+    for (class, top, bot) in mixing_regions(&t.class) {
+        if class != MixClass::Convective {
+            continue;
+        }
+        let mut mx_dq = 0.0;
+        for d in &t.dq[top..=bot] {
+            mx_dq += d;
+        }
+        if mx_dq > best_dq {
+            best_dq = mx_dq;
+            best = Some((top, bot));
+        }
+    }
+    best.map_or((0.0, 0.0), |(top, bot)| {
+        (t.q[top] - t.cz_bdy_dq[top], t.q[bot] - t.cz_bdy_dq[bot])
+    })
+}
+
+/// MESA's `max_num_mixing_regions` (`star_data/public/star_data_def.inc`).
+const MAX_NUM_MIXING_REGIONS: usize = 100;
+
+/// `get_mixing_regions` (`report.f90:1389-1417`): runs of one mixing type
+/// other than none, as `(type, top, bottom)` (0-based faces, surface
+/// first), at most `max_num_mixing_regions`.
+#[must_use]
+#[allow(clippy::needless_range_loop)] // upstream's indexing
+pub fn mixing_regions(class: &[MixClass]) -> Vec<(MixClass, usize, usize)> {
+    let nz = class.len();
+    let mut out = Vec::new();
+    if nz == 0 {
+        return out;
+    }
+    let mut cur = class[0];
+    let mut cur_top = 0;
+    for k in 1..nz {
+        let prev = cur;
+        cur = class[k];
+        if cur == prev && k + 1 < nz {
+            continue;
+        }
+        if prev != MixClass::None {
+            let bot = if k + 1 == nz { k } else { k - 1 };
+            out.push((prev, cur_top, bot));
+            if out.len() == MAX_NUM_MIXING_REGIONS {
+                break;
+            }
+        }
+        cur_top = k;
+    }
+    out
+}

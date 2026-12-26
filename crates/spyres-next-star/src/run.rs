@@ -587,9 +587,10 @@ fn load_start_checked(
 }
 
 /// The convective speeds (cm s^-1, one per face, surface first) a capture
-/// holds for star 1 at the start of `model`'s first solver call: the start
-/// speeds of that step (MESA's `mlt_vc_old`), for a run with
-/// time-dependent convection ([`crate::conv_speed`]).
+/// holds for star 1 at the start of `model`'s first captured solver call
+/// ([`load_speeds_star`]): the start speeds of that step (MESA's
+/// `mlt_vc_old`), for a run with time-dependent convection
+/// ([`crate::conv_speed`]).
 ///
 /// # Errors
 /// When the capture cannot be read or holds no speeds for `model`.
@@ -598,9 +599,10 @@ pub fn load_speeds(dir: &Path, model: u64) -> Result<Vec<f64>, StarError> {
 }
 
 /// The convective speeds (cm s^-1, one per face, surface first) a capture
-/// holds for `star` (1 or 2) at the start of `model`'s first solver call:
-/// the start speeds of that step (MESA's `mlt_vc_old`), for a run with
-/// time-dependent convection ([`crate::conv_speed`]).
+/// holds for `star` (1 or 2) at the start of `model`'s first captured
+/// solver call (the smallest call number the capture holds for that star
+/// and model): the start speeds of that step (MESA's `mlt_vc_old`), for a
+/// run with time-dependent convection ([`crate::conv_speed`]).
 ///
 /// # Errors
 /// When the capture cannot be read or holds no speeds for `star` and
@@ -612,8 +614,21 @@ pub fn load_speeds_star(
 ) -> Result<Vec<f64>, StarError> {
     let cap =
         Capture::open(dir).map_err(|e| StarError::Model(e.to_string()))?;
+    let call = cap
+        .manifest
+        .snapshots
+        .iter()
+        .filter(|s| s.star == star && s.model == model)
+        .map(|s| s.call)
+        .min()
+        .ok_or_else(|| {
+            StarError::Model(format!(
+                "capture {} holds no call of star {star}, model {model}",
+                dir.display()
+            ))
+        })?;
     let snap = cap
-        .snapshot(star, model, 1)
+        .snapshot(star, model, call)
         .map_err(|e| StarError::Model(e.to_string()))?;
     Ok(snap
         .mlt_vc_field()

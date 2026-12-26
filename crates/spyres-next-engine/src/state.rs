@@ -142,8 +142,13 @@ pub enum RemapPolicy {
     Lagged,
     /// A non-negative point value at each cell's outer face (entry `k` at
     /// the outer face of cell `k`), from the previous step: a lagged
-    /// convective speed. A remesh interpolates it in mass between faces;
-    /// a mass change moves it with the face values.
+    /// convective speed. The engine's own remaps copy the face value at or
+    /// above each new face (a mass change takes the old face at or above
+    /// the new face top, with the radius and luminosity); a component's
+    /// remesher may instead interpolate it in mass between the faces (the
+    /// star's does, `conv_speed::remap_faces`). The star's time-dependent
+    /// convection takes `'Cox'` at the faces a mass change moved, so the
+    /// copied value is not read there.
     FacePoint,
 }
 
