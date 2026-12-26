@@ -442,10 +442,11 @@ pub enum BoundaryOrigin {
     /// A new setup that names no rule: predictive mixing at MESA's
     /// default thresholds ([`crate::predictive::Predictive::new_setup_default`]).
     NewSetupDefault,
-    /// A converted MESA setup: the case's own controls, MESA's defaults
-    /// written out where it names nothing (plain Schwarzschild, no
-    /// predictive mixing).
-    Case,
+    /// A converted MESA setup whose controls name the rule.
+    CaseRule,
+    /// A converted MESA setup that names no rule: MESA's default (no
+    /// predictive mixing), written out.
+    CaseDefault,
     /// Set by hand in a lab run.
     Lab,
 }
@@ -472,7 +473,8 @@ impl BoundaryOrigin {
         };
         let from = match self {
             Self::NewSetupDefault => "the default of a new setup",
-            Self::Case => "the case (MESA's defaults where it names nothing)",
+            Self::CaseRule => "the rule named by the case",
+            Self::CaseDefault => "MESA's default because the case names none",
             Self::Lab => "a lab setting",
         };
         format!("{rule}, from {from}")

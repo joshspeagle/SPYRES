@@ -27,6 +27,10 @@ spyres-chem = { path = "../spyres-chem" }
 spyres-const = { path = "../spyres-const" }
 spyres-eos = { path = "../spyres-eos" }
 spyres-turb = { path = "../spyres-turb" }
+# TDC face comparison and cost (`#2225`): captured windows, and the frozen
+# kernel's dual type.
+spyres-next-capture = { path = "../spyres-next-capture" }
+spyres-autodiff = { path = "../spyres-autodiff" }
 
 [lints]
 workspace = true

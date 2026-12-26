@@ -439,7 +439,7 @@ fn mlt_core<R: Real>(
 
 /// Positive real root of `a0 x^3 + x^2 + x - d = 0` (`a0, d > 0`), by
 /// Cardano's formula in the form that stays real for every `a0 > 0`.
-fn cubic_root<R: Real>(a0: R, d: R) -> R {
+pub(crate) fn cubic_root<R: Real>(a0: R, d: R) -> R {
     let c = R::cst;
     let t = c(3.0) * a0 - c(1.0);
     let f = c(9.0) * a0 - c(2.0) + c(27.0) * a0 * a0 * d;

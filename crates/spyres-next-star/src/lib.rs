@@ -63,6 +63,7 @@ pub mod run;
 pub mod safeguards;
 pub mod snap;
 pub mod species;
+pub mod tdc;
 pub mod time;
 pub mod wind_mesh;
 pub mod xa_limits;

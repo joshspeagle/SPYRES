@@ -413,6 +413,18 @@ fn glitch_removal_and_the_min_d_mix_floor_come_from_the_inlist() {
 }
 
 #[test]
+fn the_boundary_origin_says_whether_the_case_named_the_rule() {
+    use spyres_next_star::recipe::BoundaryOrigin;
+    let s = scratch_case("bdy0", "");
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    assert_eq!(c.config.boundary_origin, BoundaryOrigin::CaseDefault);
+    let s = scratch_case("bdy1", "  predictive_mix(1) = .false.\n");
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    assert_eq!(c.config.boundary_origin, BoundaryOrigin::CaseRule);
+    assert!(!c.config.predictive.is_on());
+}
+
+#[test]
 fn a_surface_face_without_mixing_is_read_into_the_configuration() {
     // `mlt_make_surface_no_mixing` (`turb_info.f90:138-141`): set, the
     // surface face of the mixing table does not mix; at MESA's default
@@ -474,7 +486,9 @@ fn timing_from_its_inlists_has_the_settings_of_the_hand_set_lab_run() {
     // The hand-set run predates the new-setup boundary default: MESA's
     // rule (no predictive mixing), as the case reader writes it out.
     hand.predictive = spyres_next_star::predictive::Predictive::default();
-    hand.boundary_origin = spyres_next_star::recipe::BoundaryOrigin::Case;
+    // `timing` names no predictive control.
+    hand.boundary_origin =
+        spyres_next_star::recipe::BoundaryOrigin::CaseDefault;
     let differ: Vec<String> = case
         .config
         .settings()
