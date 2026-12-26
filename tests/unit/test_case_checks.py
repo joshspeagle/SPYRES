@@ -125,24 +125,37 @@ def test_hot_cool_wind_and_core_collapse_bounds() -> None:
     )
     assert cc.check_hot_cool_wind({"log_L": [4.1]}).status == "n/a"
 
-    assert (
-        cc.check_core_collapse(
-            "12M_pre_ms_to_core_collapse",
-            {"fe_core_mass": [0.5, 1.3], "fe_core_infall": [1e5, 2e7]},
-        ).status
-        == "PASS"
+    # history.data reports fe_core_infall in km/s (cm/s * 1e-5); default limit
+    # 1.0e7 cm/s equals 100 km/s.
+    res_cc_ok = cc.check_core_collapse(
+        "12M_pre_ms_to_core_collapse",
+        {"fe_core_mass": [0.5, 1.3], "fe_core_infall": [1.0, 200.0]},
+    )
+    assert res_cc_ok.status == "PASS"
+    assert "km/s" in res_cc_ok.summary
+    assert res_cc_ok.details["fe_core_infall_limit_km_s"] == pytest.approx(
+        100.0
     )
     assert (
         cc.check_core_collapse(
             "20M_pre_ms_to_core_collapse",
-            {"fe_core_mass": [0.9], "fe_core_infall": [2e7]},
+            {"fe_core_mass": [0.9], "fe_core_infall": [200.0]},
         ).status
         == "FAIL"
     )
+    # Boundary: 100.0 km/s is not strictly > 100.0 km/s -> FAIL.
     assert (
         cc.check_core_collapse(
             "12M_pre_ms_to_core_collapse",
-            {"fe_core_mass": [1.3], "fe_core_infall": [1e7]},
+            {"fe_core_mass": [1.3], "fe_core_infall": [100.0]},
+        ).status
+        == "FAIL"
+    )
+    # Values below 100 km/s fail (regression guard vs raw cm/s comparison).
+    assert (
+        cc.check_core_collapse(
+            "12M_pre_ms_to_core_collapse",
+            {"fe_core_mass": [1.3], "fe_core_infall": [50.0]},
         ).status
         == "FAIL"
     )
@@ -268,11 +281,47 @@ def test_diffusion_smoothness_buggy_vs_proper_second_diff(
     assert res.details["proper_terms"] == 150
     assert res.details["buggy_terms"] == 149
     assert res.details["mesa_buggy"] == pytest.approx(expected_buggy, rel=1e-12)
-    assert "mesa_buggy=" in res.summary
+    assert res.summary == (
+        f"PASS (proper={0.0:.2e} PASS, mesa={expected_buggy:.2e} PASS <0.05)"
+    )
 
-    # Inject a huge spike at k = 100 -> mean |d2/N2| = 0.066 >= 0.05 -> FAIL.
+    # All 4 verdict combinations: overall PASS iff BOTH proper and mesa PASS.
+    def _make_prof(values: list[float]) -> cc.ProfileData:
+        return cc.ProfileData(
+            source_path=prof_path,
+            m_msun=[0.0] * len(values),
+            dq=[1.0] * len(values),
+            log_t=[7.0] * len(values),
+            log_rho=[1.0] * len(values),
+            mixing_type=None,
+            brunt_n2_comp=values,
+        )
+
+    # (a) proper PASS, mesa FAIL: steep geometric ramp N2[k] = r^(nz - 1 - k)
+    # where proper 2nd diff is (0.5*(r + 1/r) - 1) and mesa half-first-diff
+    # is ~0.5*(r - 1). For r = 1.15: proper = 0.00978 < 0.05,
+    # mesa = 0.0751 > 0.05.
+    r = 1.15
+    n2_geo = [r ** (nz - 1 - k) for k in range(nz)]
+    res_pm = cc.check_diffusion_smoothness(_make_prof(n2_geo))
+    assert res_pm.details["proper_pass"] is True
+    assert res_pm.details["mesa_buggy_pass"] is False
+    assert res_pm.status == "FAIL"
+    assert "PASS, mesa=" in res_pm.summary and "FAIL <0.05)" in res_pm.summary
+
+    # (b) proper FAIL, mesa PASS: period-2 zigzag 100 <-> 108 gives proper
+    # 2nd diff ~0.077 (> 0.05, FAIL), while MESA's half-first-diff gives
+    # ~0.038 (< 0.05, PASS).
+    n2_zig = [100.0 if k % 2 == 0 else 108.0 for k in range(nz)]
+    res_mp = cc.check_diffusion_smoothness(_make_prof(n2_zig))
+    assert res_mp.details["proper_pass"] is False
+    assert res_mp.details["mesa_buggy_pass"] is True
+    assert res_mp.status == "FAIL"
+    assert "FAIL, mesa=" in res_mp.summary and "PASS <0.05)" in res_mp.summary
+
+    # (c) proper FAIL, mesa FAIL: inject a huge spike at k = 100.
     n2_bad = list(n2)
-    n2_bad[100] = 2000.0
+    n2_bad[100] = 4000.0
     rows_bad = [
         [f"{(nz - k) / nz:.6f}", "7.0", "1.0", f"{1.0 / nz:.6f}", f"{v:.12e}"]
         for k, v in enumerate(n2_bad)
@@ -281,7 +330,10 @@ def test_diffusion_smoothness_buggy_vs_proper_second_diff(
     _write_mesa_profile(bad_dir / "LOGS" / "profile2.data", cols, rows_bad)
     res_bad = cc.evaluate_case_dir("diffusion_smoothness", bad_dir)
     assert res_bad.status == "FAIL"
+    assert res_bad.details["proper_pass"] is False
+    assert res_bad.details["mesa_buggy_pass"] is False
     assert res_bad.details["proper_d2"] > 0.05
+    assert "FAIL, mesa=" in res_bad.summary and "FAIL <0.05)" in res_bad.summary
 
     # TSV profile without brunt_N2_composition_term -> n/a.
     tsv_dir = tmp_path / "tsv_only"
