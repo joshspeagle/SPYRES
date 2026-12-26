@@ -357,7 +357,13 @@ fn relax_config(
     }
     // MESA disables time-centred eps_grav during relax (`eps_grav.f90:173`,
     // `.not. doing_relax`).
-    c.time_centered_local_work = false;
+    if c.time_centered_local_work {
+        c.time_centered_local_work = false;
+        swapped.push(
+            "time_centered_local_work true -> false (eps_grav.f90:173)"
+                .to_owned(),
+        );
+    }
     // `:86-88`.
     if matches!(c.conv.option, MltOption::Tdc(_)) {
         c.conv.option = MltOption::Cox;
@@ -375,8 +381,14 @@ mod tests {
         let mut cfg = StarConfig::new("basic.net", 0.02, 2.0);
         cfg.time_centered_local_work = true;
         let ctl = RelaxControls::mesa();
-        let out = relax_config(&cfg, &ctl).expect("relax_config");
+        let (out, swapped) = relax_config(&cfg, &ctl).expect("relax_config");
         assert!(!out.time_centered_local_work);
+        assert!(
+            swapped
+                .iter()
+                .any(|s| s.starts_with("time_centered_local_work")),
+            "expected time_centered_local_work in swapped, got {swapped:?}"
+        );
     }
 }
 
