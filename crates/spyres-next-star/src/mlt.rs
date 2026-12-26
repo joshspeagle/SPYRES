@@ -177,8 +177,13 @@ pub struct FaceIn<R> {
     pub cp: R,
     /// Adiabatic gradient (dimensionless).
     pub grad_ad: R,
-    /// `delta = chi_T / chi_rho` (dimensionless).
-    pub delta: R,
+    /// `chi_rho = (d ln P / d ln rho)_T` at the face (dimensionless). MESA
+    /// takes `chi_rho` and `chi_T` to the face separately and forms
+    /// `chi_T / chi_rho` there (`star/private/turb_support.f90:169-170`,
+    /// `turb/private/mlt.f90:76`).
+    pub chi_rho: R,
+    /// `chi_T = (d ln P / d ln T)_rho` at the face (dimensionless).
+    pub chi_t: R,
     /// Mass inside the face (g); a constant.
     pub m: f64,
     /// Radius of the face (cm).
@@ -320,8 +325,7 @@ fn local_mlt<R: Real>(
     }
 }
 
-/// The inputs of [`crate::tdc`] at a face: `chi_T / chi_rho` as
-/// `delta / 1`, gravity `G m / r^2`, and no `dV`, `Eq_div_w` or specific
+/// The inputs of [`crate::tdc`] at a face: `chi_T` and `chi_rho`, gravity `G m / r^2`, and no `dV`, `Eq_div_w` or specific
 /// energy (read only by `TDC_alpha_Pt`, eddy viscosity and the enthalpy
 /// flux limiter, which are refused before a run).
 fn tdc_face<R: Real>(
@@ -332,8 +336,8 @@ fn tdc_face<R: Real>(
 ) -> TdcFace<R> {
     let c = R::cst;
     TdcFace {
-        chi_t: f.delta,
-        chi_rho: c(1.0),
+        chi_t: f.chi_t,
+        chi_rho: f.chi_rho,
         gradr: grad_rad,
         r: f.r,
         p: f.p,
@@ -532,7 +536,8 @@ fn mlt_core<R: Real>(
         return radiative;
     }
     let lam = c(alpha) * h_p;
-    let q = f.delta;
+    // `Q = chiT/chiRho` (`turb/private/mlt.f90:76`).
+    let q = f.chi_t / f.chi_rho;
     let omega = lam * f.rho * f.kap;
     // `turb/private/mlt.f90:87-90`.
     let (ff1, ff2, ff3, ff4) =
@@ -656,7 +661,8 @@ mod tests {
             kap: c(kap),
             cp: c(3e8),
             grad_ad: c(0.4),
-            delta: c(1.0),
+            chi_rho: c(1.0),
+            chi_t: c(1.0),
             m,
             r: c(1e10),
             lum: c(lum),
@@ -808,7 +814,8 @@ mod tests {
             kap: c(50.0),
             cp: c(2.0e9),
             grad_ad: c(0.3),
-            delta: c(1.2),
+            chi_rho: c(1.0),
+            chi_t: c(1.2),
             m: 2.0e33,
             r: c(5.0e10),
             lum: c(3.8e33),
@@ -849,8 +856,8 @@ mod tests {
             .val()
             .min(((f.p / c(G)).sqrt() / f.rho).val());
         let face = TdcFace {
-            chi_t: f.delta,
-            chi_rho: c(1.0),
+            chi_t: f.chi_t,
+            chi_rho: f.chi_rho,
             gradr,
             r: f.r,
             p: f.p,

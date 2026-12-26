@@ -306,8 +306,10 @@ pub struct Cell<R> {
     pub grad_ad: R,
     /// Specific heat at constant pressure.
     pub cp: R,
-    /// `chi_T / chi_rho`.
-    pub delta: R,
+    /// `chi_rho = (d ln P / d ln rho)_T`.
+    pub chi_rho: R,
+    /// `chi_T = (d ln P / d ln T)_rho`.
+    pub chi_t: R,
     /// Opacity.
     pub kap: R,
     /// `eps_nuc - eps_neu` (erg g^-1 s^-1).
@@ -350,7 +352,8 @@ impl CellData<'_> {
             e: v(&d.eos.e),
             grad_ad: v(&d.eos.grad_ad),
             cp: v(&d.eos.cp),
-            delta: v(&d.eos.delta),
+            chi_rho: v(&d.eos.chi_rho),
+            chi_t: v(&d.eos.chi_t),
             kap: v(&d.kap.kap),
             eps: Plain::new(self.eps(k).0),
             ln_r: Plain::new(self.trial.ln_r[k]),
@@ -383,7 +386,8 @@ impl CellData<'_> {
             e: lift(&d.eos.e),
             grad_ad: lift(&d.eos.grad_ad),
             cp: lift(&d.eos.cp),
-            delta: lift(&d.eos.delta),
+            chi_rho: lift(&d.eos.chi_rho),
+            chi_t: lift(&d.eos.chi_t),
             kap: lift(&d.kap.kap),
             eps: D12::with_partials(e, &[sr, st], &[er, et]),
             ln_r: D12::var(self.trial.ln_r[k], s * NV + o.r),
@@ -406,7 +410,8 @@ impl CellData<'_> {
                 f(&d.eos.e),
                 f(&d.eos.grad_ad),
                 f(&d.eos.cp),
-                f(&d.eos.delta),
+                f(&d.eos.chi_rho),
+                f(&d.eos.chi_t),
                 f(&d.kap.kap),
                 [e, er, et],
             ],
@@ -416,14 +421,15 @@ impl CellData<'_> {
 
 /// One cell's row inputs, owned so pool tasks can hold them (`#2225`):
 /// the unknowns, and value, `d/d ln rho` and `d/d ln T` of ln P, e,
-/// `grad_ad`, cp, delta, kap and `eps_nuc - eps_neu`, in that order.
+/// `grad_ad`, cp, `chi_rho`, `chi_T`, kap and `eps_nuc - eps_neu`, in that
+/// order.
 #[derive(Debug, Clone, Copy)]
 struct CellIn {
     ln_rho: f64,
     ln_t: f64,
     ln_r: f64,
     lum: f64,
-    f: [[f64; 3]; 7],
+    f: [[f64; 3]; 8],
 }
 
 impl CellIn {
@@ -437,9 +443,10 @@ impl CellIn {
             e: v(1),
             grad_ad: v(2),
             cp: v(3),
-            delta: v(4),
-            kap: v(5),
-            eps: v(6),
+            chi_rho: v(4),
+            chi_t: v(5),
+            kap: v(6),
+            eps: v(7),
             ln_r: Plain::new(self.ln_r),
             lum: Plain::new(self.lum),
         }
@@ -459,9 +466,10 @@ impl CellIn {
             e: lift(1),
             grad_ad: lift(2),
             cp: lift(3),
-            delta: lift(4),
-            kap: lift(5),
-            eps: lift(6),
+            chi_rho: lift(4),
+            chi_t: lift(5),
+            kap: lift(6),
+            eps: lift(7),
             ln_r: D12::var(self.ln_r, s * NV + o.r),
             lum: D12::var(self.lum, s * NV + o.l),
         }
@@ -597,11 +605,35 @@ fn face_in<R: Real>(
         kap: mix(out.kap, own.kap),
         cp: mix(out.cp, own.cp),
         grad_ad: mix(out.grad_ad, own.grad_ad),
-        delta: mix(out.delta, own.delta),
+        chi_rho: mix(out.chi_rho, own.chi_rho),
+        chi_t: mix(out.chi_t, own.chi_t),
         m: m_face,
         r: own.ln_r.exp(),
         lum: own.lum,
     }
+}
+
+/// The mixing-length inputs at face `k >= 1` of `data`'s state as the
+/// rows form them, between cells `k - 1` and `k`, with mass `m_face` (g)
+/// inside the face; for oracles against MESA's `get_*_face`
+/// (`star/private/star_utils.f90:3785-3938`, `#2225`).
+#[must_use]
+pub fn face_inputs<P: MathPolicy>(
+    data: &CellData<'_>,
+    k: usize,
+    m_face: f64,
+) -> FaceIn<Plain<P>> {
+    let (out, own) = (data.plain::<P>(k - 1), data.plain::<P>(k));
+    let dm = &data.trial.dm;
+    face_in(
+        &out,
+        &own,
+        out.ln_t.exp(),
+        own.ln_t.exp(),
+        dm[k - 1],
+        dm[k],
+        m_face,
+    )
 }
 
 /// Constants of one zone's rows.
@@ -707,7 +739,8 @@ fn t_tau_rows<R: Real>(
         kap: own.kap,
         cp: own.cp,
         grad_ad: own.grad_ad,
-        delta: own.delta,
+        chi_rho: own.chi_rho,
+        chi_t: own.chi_t,
         m: z.m_face,
         r,
         lum: own.lum,
@@ -2368,7 +2401,8 @@ impl StarStructure {
             kap: own.kap,
             cp: own.cp,
             grad_ad: own.grad_ad,
-            delta: own.delta,
+            chi_rho: own.chi_rho,
+            chi_t: own.chi_t,
             m: z.m_face,
             r: own.ln_r.exp(),
             lum: own.lum,

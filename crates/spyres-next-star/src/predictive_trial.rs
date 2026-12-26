@@ -402,7 +402,7 @@ impl<P: MathPolicy> LabTrial<P> {
         // `star_utils.f90:3785-3796`; the `rho_face` it sets at
         // `predictive_mix.f90:794-798` is not read there): the trial's
         // coefficients use the start state's density with the mixed
-        // cell's `Cp`, `chi_T / chi_rho`, `grad_ad` and opacity (`#277`;
+        // cell's `Cp`, `chi_rho`, `chi_T`, `grad_ad` and opacity (`#277`;
         // the consistent density is a listed departure).
         let cell = Cell {
             ln_rho: base.ln_rho,
@@ -411,7 +411,8 @@ impl<P: MathPolicy> LabTrial<P> {
             e: c(f[1][0]),
             grad_ad: c(f[3][0]),
             cp: c(f[4][0]),
-            delta: c(f[8][0]),
+            chi_rho: c(f[6][0]),
+            chi_t: c(f[7][0]),
             kap: c(kap[0]),
             eps: base.eps,
             ln_r: base.ln_r,
