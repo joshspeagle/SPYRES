@@ -714,3 +714,80 @@ fn frozen_parity_mdot_gain_foreign_accreted_x_and_loss() {
     check_frozen_parity_case("gain_foreign_he", 1.0e-5);
     check_frozen_parity_case("loss", -1.0e-5);
 }
+
+#[test]
+fn local_work_eps_mdot_matches_dedt_on_one_mass_loss_step() {
+    let run_one = |energy_form: spyres_next_star::physics::EnergyForm,
+                   time_centered: bool| {
+        let mut cfg = StarConfig::new("basic.net", 0.02, 2.0);
+        cfg.external_mass_change = true;
+        cfg.wind_mass_rule = WindMassRule::MesaThreeRegion;
+        cfg.energy_form = energy_form;
+        cfg.time_centered_local_work = time_centered;
+        cfg.eps_mdot_factor = 1.0;
+        cfg.winds.mass_change = -1.0e-5;
+        cfg.schedule = vec![1.0e2 * SECYER];
+        let micro = Micro::new(&cfg).expect("microphysics");
+        let toy = ToyConfig::baseline(1.0).with_resolution(2.0, 1.0);
+        let mut start = zams_model::<Exact>(&toy).expect("toy model").state;
+        start.dt = 1.0e2 * SECYER;
+        let comps = cfg.components(
+            micro.eos.clone(),
+            micro.kap.clone(),
+            Arc::clone(&micro.net),
+        );
+        let eps_out = comps.physics.eps_mdot_out.clone().expect("eps_out");
+        let nucls = nuclides(&species_of_net(&cfg.net_name).expect("nuclides"));
+        let ns = start.x.n_species();
+        let mut eng = Engine::new(
+            comps,
+            NoExtras,
+            start,
+            cfg.engine_settings(nucls).expect("settings"),
+        )
+        .expect("engine");
+        eng.set_composition_sensitivity(
+            cfg.composition_sensitivity()
+                .expect("composition sensitivity"),
+        )
+        .expect("composition sensitivity");
+        let mut acc_x = vec![0.0_f64; ns];
+        acc_x[0] = 1.0;
+        eng.set_mass_rate(Some(MassRate {
+            mdot: -1.0e-5 * M_SUN / SECYER,
+            accreted_x: acc_x,
+            accreted_j: 0.0,
+        }))
+        .expect("set_mass_rate");
+        eng.step().expect("step");
+        let out = eps_out
+            .lock()
+            .expect("lock")
+            .clone()
+            .expect("eps_mdot populated");
+        out
+    };
+    let dedt =
+        run_one(spyres_next_star::physics::EnergyForm::TotalEnergy, false);
+    let lw_be =
+        run_one(spyres_next_star::physics::EnergyForm::LocalWork, false);
+    let lw_tc = run_one(spyres_next_star::physics::EnergyForm::LocalWork, true);
+    assert!(
+        dedt.eps_mdot.iter().any(|&v| v.abs() > 0.0),
+        "expected nonzero eps_mdot on mass-loss step"
+    );
+    for (label, got) in [("LocalWork BE", &lw_be), ("LocalWork TC", &lw_tc)] {
+        assert_eq!(got.eps_mdot.len(), dedt.eps_mdot.len(), "{label} len");
+        let max_rel = got
+            .eps_mdot
+            .iter()
+            .zip(&dedt.eps_mdot)
+            .map(|(&a, &b)| rel_err(a, b))
+            .fold(0.0_f64, f64::max);
+        assert!(
+            max_rel == 0.0,
+            "{label} eps_mdot must match TotalEnergy bit-for-bit on the first \
+             step (identical post-adjust start), got max_rel={max_rel:e}"
+        );
+    }
+}

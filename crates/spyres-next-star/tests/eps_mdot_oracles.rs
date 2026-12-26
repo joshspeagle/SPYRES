@@ -491,13 +491,11 @@ fn validate_eps_mdot_refuses_thick_layer_and_local_work_by_name() {
         .expect_err("ThickLayer + eps_mdot_factor must fail");
     assert!(err.to_string().contains("MesaThreeRegion"), "{err}");
 
-    // LocalWork + nonzero eps_mdot_factor -> refused naming TotalEnergy.
+    // LocalWork + MesaThreeRegion + nonzero eps_mdot_factor -> allowed.
     cfg.energy_form = EnergyForm::LocalWork;
     cfg.wind_mass_rule = WindMassRule::MesaThreeRegion;
-    let err = cfg
-        .validate_eps_mdot()
-        .expect_err("LocalWork + eps_mdot_factor must fail");
-    assert!(err.to_string().contains("TotalEnergy"), "{err}");
+    cfg.validate_eps_mdot()
+        .expect("LocalWork + MesaThreeRegion + eps_mdot_factor must pass");
 
     // Non-finite eps_mdot_factor -> refused.
     cfg.energy_form = EnergyForm::TotalEnergy;

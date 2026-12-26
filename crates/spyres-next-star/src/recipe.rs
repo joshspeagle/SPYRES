@@ -243,8 +243,8 @@ pub struct StarConfig {
     pub wind_mass_rule: crate::wind_mesh::WindMassRule,
     /// Scale factor on MESA's mass-change energy heating term (`eps_mdot`,
     /// `0.0` default so prior runs remain bit-identical; `1.0` enables full
-    /// `eval_eps_mdot` wiring and requires [`EnergyForm::TotalEnergy`] and
-    /// [`WindMassRule::MesaThreeRegion`]).
+    /// `eval_eps_mdot` wiring and requires [`WindMassRule::MesaThreeRegion`],
+    /// supported in both `TotalEnergy` and `LocalWork`).
     pub eps_mdot_factor: f64,
     /// Scale on the `eps_mdot` radiative leakage fraction
     /// (`eps_mdot_leak_frac_factor`, default `1.0`, must be finite and `>= 0`).
@@ -1171,7 +1171,7 @@ impl StarConfig {
     /// # Errors
     /// Returns [`crate::error::ToyError::Model`] if `eps_mdot_factor` is
     /// non-finite, `eps_mdot_leak_frac_factor` is non-finite or negative, or
-    /// `eps_mdot_factor` is non-zero without [`EnergyForm::TotalEnergy`] and
+    /// `eps_mdot_factor` is non-zero without
     /// [`WindMassRule::MesaThreeRegion`].
     pub fn validate_eps_mdot(&self) -> Result<(), crate::error::ToyError> {
         if !self.eps_mdot_factor.is_finite() {
@@ -1189,21 +1189,14 @@ impl StarConfig {
             )));
         }
         #[allow(clippy::float_cmp)]
-        if self.eps_mdot_factor != 0.0 {
-            if self.energy_form != crate::physics::EnergyForm::TotalEnergy {
-                return Err(crate::error::ToyError::Model(
-                    "eps_mdot_factor != 0 requires EnergyForm::TotalEnergy"
-                        .to_owned(),
-                ));
-            }
-            if self.wind_mass_rule
+        if self.eps_mdot_factor != 0.0
+            && self.wind_mass_rule
                 != crate::wind_mesh::WindMassRule::MesaThreeRegion
-            {
-                return Err(crate::error::ToyError::Model(
-                    "eps_mdot_factor != 0 requires WindMassRule::MesaThreeRegion"
-                        .to_owned(),
-                ));
-            }
+        {
+            return Err(crate::error::ToyError::Model(
+                "eps_mdot_factor != 0 requires WindMassRule::MesaThreeRegion"
+                    .to_owned(),
+            ));
         }
         Ok(())
     }
