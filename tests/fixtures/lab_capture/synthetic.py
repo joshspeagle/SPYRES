@@ -182,9 +182,9 @@ def dump_lines(
     return out
 
 
-def history_text(last_model: int) -> str:
+def history_text(last_model: int, *, surf_avg_omega: float = 0.0) -> str:
     """MESA-layout history with rows for models ``1..last_model``."""
-    cols = ["model_number", "num_zones", "star_age"]
+    cols = ["model_number", "num_zones", "star_age", "surf_avg_omega"]
     w = 40
 
     def row(vals: list[str]) -> str:
@@ -199,7 +199,16 @@ def history_text(last_model: int) -> str:
         row(cols),
     ]
     for m in range(1, last_model + 1):
-        lines.append(row([str(m), str(NZ), f"{age_yr(m):.16E}"]))
+        lines.append(
+            row(
+                [
+                    str(m),
+                    str(NZ),
+                    f"{age_yr(m):.16E}",
+                    f"{surf_avg_omega:.16E}",
+                ]
+            )
+        )
     return "\n".join(lines) + "\n"
 
 

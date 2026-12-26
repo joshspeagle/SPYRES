@@ -10,6 +10,7 @@ to be exactly what the library writes.
 from __future__ import annotations
 
 import importlib.util
+import json
 import pathlib
 import shlex
 import sys
@@ -20,7 +21,11 @@ import pytest
 
 from spyres.lab.capture import _toml, cli
 from spyres.lab.capture import manifest as mf
-from spyres.lab.capture.history import SECONDS_PER_YEAR, read_star_ages
+from spyres.lab.capture.history import (
+    SECONDS_PER_YEAR,
+    read_star_ages,
+    read_surf_avg_omega,
+)
 from spyres.lab.capture.plan import (
     CAPTURE_DIR_ENV,
     ENGINE_CMD_ENV,
@@ -36,6 +41,7 @@ from spyres.lab.capture.recipe import (
 )
 from spyres.lab.capture.runner import (
     assemble,
+    derive_rotation,
     execute,
     has_rotation_state,
     jacobian_spec_covers,
@@ -307,8 +313,11 @@ def test_verify_detects_a_changed_file(tmp_path: pathlib.Path) -> None:
 
 
 def test_run_with_stand_in_engine_writes_verified_snapshots(
-    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setenv("SPYRES_FAKE_SURF_AVG_OMEGA", "1e-5")
     recipe = tmp_path / "r.toml"
     recipe.write_text(
         'schema = "spyres-capture-targets/1"\n'
@@ -387,10 +396,12 @@ def test_binary_recipe_plan_and_assemble_use_two_stars_and_per_star_ages(
     (sdir / "trace" / "LOGS1").mkdir(parents=True)
     (sdir / "trace" / "LOGS2").mkdir(parents=True)
     (sdir / "trace" / "LOGS1" / "history.data").write_text(
-        "1 2\nmodel_number star_age\n0 1.0E+01\n1 2.0E+01\n"
+        "1 2 3\nmodel_number star_age surf_avg_omega\n"
+        "0 1.0E+01 0.0E+00\n1 2.0E+01 0.0E+00\n"
     )
     (sdir / "trace" / "LOGS2" / "history.data").write_text(
-        "1 2\nmodel_number star_age\n0 1.0E+02\n1 2.0E+02\n"
+        "1 2 3\nmodel_number star_age surf_avg_omega\n"
+        "0 1.0E+02 0.0E+00\n1 2.0E+02 0.0E+00\n"
     )
     (sdir / "trace" / "binary_history.data").write_text(
         "1 2\nmodel_number age period_days\n1 1.0E+01 5.0E-01\n"
@@ -450,7 +461,8 @@ def test_binary_recipe_plan_and_assemble_use_two_stars_and_per_star_ages(
     sdir2 = tmp_path / "missing_star2"
     (sdir2 / "trace" / "LOGS1").mkdir(parents=True)
     (sdir2 / "trace" / "LOGS1" / "history.data").write_text(
-        "1 2\nmodel_number star_age\n0 1.0E+01\n1 2.0E+01\n"
+        "1 2 3\nmodel_number star_age surf_avg_omega\n"
+        "0 1.0E+01 0.0E+00\n1 2.0E+01 0.0E+00\n"
     )
     (sdir2 / "stepdump.raw.txt").write_text("\n".join(star1_lines) + "\n")
     out2 = assemble(
@@ -512,7 +524,7 @@ def test_full_stages_passthrough_and_manifest_skip_optional(
         sdir = run.snapshot_dir
         (sdir / "trace" / "LOGS").mkdir(parents=True)
         (sdir / "trace" / "LOGS" / "history.data").write_text(
-            "1 2\nmodel_number star_age\n1 1.0E+01\n"
+            "1 2 3\nmodel_number star_age surf_avg_omega\n1 1.0E+01 0.0E+00\n"
         )
         (sdir / "stepdump.raw.txt").write_text(
             "\n".join(SYN.dump_lines([1, 2])) + "\n"
@@ -608,7 +620,8 @@ def test_part_first_model_from_mesa_setup_never_window_bounds(
         sdir = tmp_path / f"snap_{label}"
         (sdir / "trace" / "LOGS").mkdir(parents=True)
         (sdir / "trace" / "LOGS" / "history.data").write_text(
-            "1 2\nmodel_number star_age\n1 1.0E+01\n"
+            "1 2 3\nmodel_number star_age surf_avg_omega\n"
+            f"{w.first} 1.0E+01 0.0E+00\n"
         )
         (sdir / "stepdump.raw.txt").write_text(
             "\n".join(SYN.dump_lines(list(w.models))) + "\n"
@@ -777,7 +790,7 @@ def test_single_stage_plan_provenance_and_validation(
     sdir = run.snapshot_dir
     (sdir / "trace" / "LOGS").mkdir(parents=True)
     (sdir / "trace" / "LOGS" / "history.data").write_text(
-        "1 2\nmodel_number star_age\n1217 2.0E+07\n"
+        "1 2 3\nmodel_number star_age surf_avg_omega\n1217 2.0E+07 0.0E+00\n"
     )
     (sdir / "stepdump.raw.txt").write_text(
         "\n".join(SYN.dump_lines([1217, 1218])) + "\n"
@@ -948,42 +961,159 @@ def test_capture_records_engine_and_capture_commit_round_trip(
 def test_case_rotation_is_derived_from_captured_state(
     tmp_path: pathlib.Path,
 ) -> None:
-    """``case.rotation`` matches exact rotation tokens (never ``prot``)."""
-    # Non-rotating capture with species 'prot' and recipe rotation=True.
-    lines_nonrot = SYN.dump_lines([7])
-    lines_nonrot = [
-        line.replace("h1 he4", "h1 prot") if line.startswith("NAMES ") else line
-        for line in lines_nonrot
-    ]
+    """``derive_rotation`` checks run_record, surf_avg_omega, and NAMES."""
+    eng = {
+        "name": "mesa-26.4.1",
+        "version": "0.2.0",
+        "version_line": "0.2.0",
+        "commit": "test-engine-commit",
+        "command": ["spyres"],
+        "numerics_mode": "strict",
+    }
     w = Window(label="start", models=(7,))
-    target_typo = _target(rotation=True, windows=(w,))
-    sdir = tmp_path / "nonrot"
-    (sdir / "trace" / "LOGS").mkdir(parents=True)
-    (sdir / "trace" / "LOGS" / "history.data").write_text(
-        "1 2\nmodel_number star_age\n7 1.0E+01\n"
+
+    def _setup(
+        name: str,
+        lines: list[str],
+        hist_text: str,
+        run_record: dict[str, object] | None = None,
+    ) -> pathlib.Path:
+        sdir = tmp_path / name
+        (sdir / "trace" / "LOGS").mkdir(parents=True)
+        (sdir / "trace" / "LOGS" / "history.data").write_text(hist_text)
+        (sdir / "stepdump.raw.txt").write_text("\n".join(lines) + "\n")
+        if run_record is not None:
+            (sdir / "trace" / "run_record.json").write_text(
+                json.dumps(run_record)
+            )
+        return sdir
+
+    # 1. Non-rotating with species 'prot' + surf_avg_omega=0 -> False.
+    lines_prot = [
+        line.replace("h1 he4", "h1 prot") if line.startswith("NAMES ") else line
+        for line in SYN.dump_lines([7])
+    ]
+    hist_zero = (
+        "1 2 3\nmodel_number star_age surf_avg_omega\n7 1.0E+01 0.0D+00\n"
     )
-    (sdir / "stepdump.raw.txt").write_text("\n".join(lines_nonrot) + "\n")
-    s_nonrot = scan(sdir / "stepdump.raw.txt")
-    assert has_rotation_state(s_nonrot) is False
+    s_nonrot = _setup("nonrot", lines_prot, hist_zero)
+    assert has_rotation_state(scan(s_nonrot / "stepdump.raw.txt")) is False
+    assert (
+        derive_rotation(
+            s_nonrot,
+            scan(s_nonrot / "stepdump.raw.txt"),
+            [s_nonrot / "trace" / "LOGS" / "history.data"],
+            [7],
+        )[0]
+        is False
+    )
+    with pytest.raises(
+        ValueError, match=r"recipe rotation=True.*derived rotation=False"
+    ):
+        assemble(
+            s_nonrot,
+            _target(rotation=True, windows=(w,)),
+            w,
+            engine=eng,
+            env={},
+            created_at="2026-12-26T00:00:00.000000Z",
+        )
     out = assemble(
-        sdir,
-        target_typo,
+        s_nonrot,
+        _target(rotation=False, windows=(w,)),
         w,
-        engine={
-            "name": "mesa-26.4.1",
-            "version": "0.2.0",
-            "version_line": "0.2.0",
-            "commit": "test-engine-commit",
-            "command": ["spyres"],
-            "numerics_mode": "strict",
-        },
+        engine=eng,
         env={},
         created_at="2026-12-26T00:00:00.000000Z",
     )
     assert out.ok
-    assert mf.read_manifest(sdir)["case"]["rotation"] is False
+    assert mf.read_manifest(s_nonrot)["case"]["rotation"] is False
 
-    # Rotating capture with exact rotation token sets case.rotation=True.
+    # 2. Rotating via run_record controls.rotation_flag=True with omega=0 and
+    #    NO rotation field in NAMES (exact 20M_z2m2_high_rotation scenario).
+    rr_rot: dict[str, object] = {
+        "provenance": {
+            "controls.rotation_flag": {
+                "effective_value": True,
+                "history": [{"model_number": 7, "value": True}],
+            }
+        }
+    }
+    s_rr = _setup("rr_rot", SYN.dump_lines([7]), hist_zero, rr_rot)
+    with pytest.raises(
+        ValueError, match=r"recipe rotation=False.*derived rotation=True"
+    ):
+        assemble(
+            s_rr,
+            _target(rotation=False, windows=(w,)),
+            w,
+            engine=eng,
+            env={},
+            created_at="2026-12-26T00:00:00.000000Z",
+        )
+    out_rr = assemble(
+        s_rr,
+        _target(rotation=True, windows=(w,)),
+        w,
+        engine=eng,
+        env={},
+        created_at="2026-12-26T00:00:00.000000Z",
+    )
+    assert out_rr.ok
+    assert mf.read_manifest(s_rr)["case"]["rotation"] is True
+
+    # 3. Rotating via nonzero surf_avg_omega with NO rotation field in NAMES.
+    hist_nz = (
+        "1 2 3\nmodel_number star_age surf_avg_omega\n"
+        "7 1.0E+01 0.0D+00\n7 1.0E+01 2.5D-05\n"
+    )
+    s_om = _setup("om_nz", SYN.dump_lines([7]), hist_nz)
+    om_map = read_surf_avg_omega(s_om / "trace" / "LOGS" / "history.data")
+    assert om_map == {7: 2.5e-5}
+    assert (
+        assemble(
+            s_om,
+            _target(rotation=True, windows=(w,)),
+            w,
+            engine=eng,
+            env={},
+            created_at="2026-12-26T00:00:00.000000Z",
+        ).ok
+        is True
+    )
+    assert mf.read_manifest(s_om)["case"]["rotation"] is True
+
+    # 4. Missing surf_avg_omega column and no controls.rotation_flag -> error.
+    s_miss = _setup(
+        "miss_col",
+        SYN.dump_lines([7]),
+        "1 2\nmodel_number star_age\n7 1.0E+01\n",
+    )
+    assert (
+        read_surf_avg_omega(s_miss / "trace" / "LOGS" / "history.data") is None
+    )
+    with pytest.raises(
+        ValueError,
+        match=r"recipe rotation=False.*cannot tell.*surf_avg_omega column",
+    ):
+        assemble(
+            s_miss,
+            _target(rotation=False, windows=(w,)),
+            w,
+            engine=eng,
+            env={},
+            created_at="2026-12-26T00:00:00.000000Z",
+        )
+
+    # 5. Non-finite surf_avg_omega raises ValueError.
+    bad_hist = tmp_path / "bad_omega.data"
+    bad_hist.write_text(
+        "1 2 3\nmodel_number star_age surf_avg_omega\n7 1.0E+01 NaN\n"
+    )
+    with pytest.raises(ValueError, match="non-finite"):
+        read_surf_avg_omega(bad_hist)
+
+    # 6. Rotating capture via exact NAMES token (omega / j_rot / w_div_wc).
     for tok in ("omega", "j_rot", "w_div_wc"):
         lines_rot = [
             line.replace(" v ", f" {tok} ")
@@ -991,29 +1121,30 @@ def test_case_rotation_is_derived_from_captured_state(
             else line
             for line in SYN.dump_lines([7])
         ]
-        sdir_r = tmp_path / f"rot_{tok}"
-        (sdir_r / "trace" / "LOGS").mkdir(parents=True)
-        (sdir_r / "trace" / "LOGS" / "history.data").write_text(
-            "1 2\nmodel_number star_age\n7 1.0E+01\n"
-        )
-        (sdir_r / "stepdump.raw.txt").write_text("\n".join(lines_rot) + "\n")
+        sdir_r = _setup(f"rot_{tok}", lines_rot, hist_zero)
         assert has_rotation_state(scan(sdir_r / "stepdump.raw.txt")) is True
-        out_r = assemble(
-            sdir_r,
-            _target(rotation=False, windows=(w,)),
-            w,
-            engine={
-                "name": "mesa-26.4.1",
-                "version": "0.2.0",
-                "version_line": "0.2.0",
-                "commit": "test-engine-commit",
-                "command": ["spyres"],
-                "numerics_mode": "strict",
-            },
-            env={},
-            created_at="2026-12-26T00:00:00.000000Z",
+        with pytest.raises(
+            ValueError, match=r"recipe rotation=False.*derived rotation=True"
+        ):
+            assemble(
+                sdir_r,
+                _target(rotation=False, windows=(w,)),
+                w,
+                engine=eng,
+                env={},
+                created_at="2026-12-26T00:00:00.000000Z",
+            )
+        assert (
+            assemble(
+                sdir_r,
+                _target(rotation=True, windows=(w,)),
+                w,
+                engine=eng,
+                env={},
+                created_at="2026-12-26T00:00:00.000000Z",
+            ).ok
+            is True
         )
-        assert out_r.ok
         assert mf.read_manifest(sdir_r)["case"]["rotation"] is True
 
 
