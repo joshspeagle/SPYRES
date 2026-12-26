@@ -25,6 +25,20 @@ use spyres_next_star::run::{evolve_hooked, load_start_for, render_history};
 use spyres_next_star::species::Species;
 use spyres_next_star::StarConfig;
 
+/// Whether `source` begins a fresh run (`.mod` or default ZAMS model,
+/// `star/private/evolve.f90:1883`) rather than resuming from a capture.
+fn is_first_model_of_run(
+    source: Option<&crate::intake::start::StartSource>,
+) -> bool {
+    matches!(
+        source,
+        Some(
+            crate::intake::start::StartSource::SavedMod { .. }
+                | crate::intake::start::StartSource::Zams { .. }
+        )
+    )
+}
+
 /// The capture's own history: the single `trace/LOGS*/history.data` (a
 /// case may name its log directory, as `LOGS_<suffix>`).
 ///
@@ -231,45 +245,75 @@ pub fn run_with(
             Some(read.judge(&controls)?)
         }
     };
-    // `STAR_START=capture|mod`: default `mod` when `STAR_INLISTS` loads a
+    // `STAR_START=capture|mod|zams`: default `mod` when `STAR_INLISTS` loads a
     // `.mod` and `STAR_START_LATE` is off; `capture` otherwise or when
     // explicitly requested (`STAR_START=capture`, `#2205`).
-    let explicit_start = env.word("STAR_START", &["capture", "mod"])?;
+    let explicit_start = env.word("STAR_START", &["capture", "mod", "zams"])?;
     let start_late = env.flag("STAR_START_LATE", false)?;
-    let start_from_mod = match explicit_start.as_deref() {
-        Some("mod") => true,
-        Some("capture") => false,
-        None => {
-            case.as_ref().is_some_and(|c| c.start_model.is_some())
-                && !start_late
-        }
-        Some(_) => unreachable!(),
+    let chosen_start = if let Some(s) = explicit_start.as_deref() {
+        s
+    } else if case.as_ref().is_some_and(|c| c.start_model.is_some())
+        && !start_late
+    {
+        "mod"
+    } else {
+        "capture"
     };
-    if start_from_mod && case.is_none() {
+    if chosen_start == "mod" && case.is_none() {
         return Err("STAR_START=mod requires STAR_INLISTS".into());
     }
-    if start_from_mod && start_late {
+    if chosen_start == "zams" && case.is_none() {
+        return Err("STAR_START=zams requires STAR_INLISTS".into());
+    }
+    if chosen_start == "mod" && start_late {
         return Err("STAR_START_LATE cannot be used with STAR_START=mod".into());
     }
-    let (saved_mod_spec, start_note) = match (&case, &inlists) {
-        (Some(c), Some(_)) if start_from_mod => {
+    if chosen_start == "zams" && start_late {
+        return Err(
+            "STAR_START_LATE cannot be used with STAR_START=zams".into()
+        );
+    }
+    let mesa_dir = spyres_utils::resolve_mesa_test_inputs_dir();
+    let start_source = match (&case, &inlists) {
+        (Some(c), Some(_)) if chosen_start == "mod" => {
             let spec = crate::intake::start::validate_saved_mod_start(
                 &c.report,
                 c.start_model.as_ref(),
             )?;
             let note = format!("saved model {}", spec.path.display());
-            (Some(spec), Some(note))
+            Some(crate::intake::start::StartSource::SavedMod { spec, note })
         }
-        (Some(c), Some(header)) => (
-            None,
-            Some(crate::intake::start::check_capture(
+        (Some(c), Some(header)) if chosen_start == "zams" => {
+            let req = c.zams_start()?;
+            let spec = crate::intake::start::validate_zams_start(
+                Path::new(header),
+                &c.report,
+                req.as_ref(),
+                &mesa_dir,
+            )?;
+            let note = format!(
+                "default ZAMS model {} (M={}, Z={}, Y={})",
+                spec.path.display(),
+                spec.spec.initial_mass,
+                spec.spec.initial_z,
+                spec.spec.initial_y
+            );
+            Some(crate::intake::start::StartSource::Zams { spec, note })
+        }
+        (Some(c), Some(header)) => {
+            let note = crate::intake::start::check_capture(
                 Path::new(header),
                 env.raw("STAR_CASE_NAME").as_deref(),
                 start_late,
                 dir,
                 &c.report,
-            )?),
-        ),
+            )?;
+            Some(crate::intake::start::StartSource::Capture {
+                dir: dir.to_path_buf(),
+                first_model: 1,
+                note,
+            })
+        }
         _ => {
             for k in ["STAR_CASE_NAME", "STAR_START_LATE"] {
                 if env.vars.contains_key(k) {
@@ -278,8 +322,20 @@ pub fn run_with(
                     );
                 }
             }
-            (None, None)
+            None
         }
+    };
+    let start_note = start_source.as_ref().map(|s| match s {
+        crate::intake::start::StartSource::Capture { note, .. }
+        | crate::intake::start::StartSource::SavedMod { note, .. }
+        | crate::intake::start::StartSource::Zams { note, .. } => note.clone(),
+    });
+    let native_start = is_first_model_of_run(start_source.as_ref());
+    let native_start_label = match &start_source {
+        Some(crate::intake::start::StartSource::Zams { .. }) => {
+            "STAR_START=zams"
+        }
+        _ => "STAR_START=mod",
     };
     // In a case run, a `STAR_*` variable that overrides the case's physics
     // stops the run unless allowed by name.
@@ -316,18 +372,27 @@ pub fn run_with(
     };
     // The capture's first model (`# first_model:` in its step dump; 1 when
     // absent): the run starts from its snapshot and the frozen schedule
-    // from its step. When starting natively from a `.mod`, we load the
-    // model here so `first_model` and `dts` need no capture directory.
-    let loaded_mod = if let Some(spec) = &saved_mod_spec {
-        let sp = Species::of_net_name(&cfg.net_name)
-            .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
-        Some(spyres_next_star::init_mod::load_mod_file(
-            &spec.path,
-            &sp,
-            &spec.overrides,
-        )?)
-    } else {
-        None
+    // from its step. When starting natively from a `.mod` or default ZAMS
+    // catalog, we load the model here so `first_model` and `dts` need no
+    // capture directory.
+    let loaded_mod = match &start_source {
+        Some(crate::intake::start::StartSource::SavedMod { spec, .. }) => {
+            let sp = Species::of_net_name(&cfg.net_name)
+                .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
+            Some(spyres_next_star::init_mod::load_mod_file(
+                &spec.path,
+                &sp,
+                &spec.overrides,
+            )?)
+        }
+        Some(crate::intake::start::StartSource::Zams { spec, .. }) => {
+            let sp = Species::of_net_name(&cfg.net_name)
+                .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
+            Some(spyres_next_star::init_zams::load_zams_file(
+                &spec.path, &sp, &spec.spec,
+            )?)
+        }
+        Some(crate::intake::start::StartSource::Capture { .. }) | None => None,
     };
     let first_model: u64 = if let Some(lm) = &loaded_mod {
         lm.state.model_number + 1
@@ -350,10 +415,10 @@ pub fn run_with(
     let dts: Vec<f64> = if let Some(lm) = &loaded_mod {
         if mode.starts_with("frozen-dt") {
             if dir == Path::new("-") && env.raw("STAR_DT_HISTORY").is_none() {
-                return Err(
-                    "STAR_START=mod with mode frozen-dt requires STAR_DT_HISTORY (or a capture dir)"
-                        .into(),
-                );
+                return Err(format!(
+                    "{native_start_label} with mode frozen-dt requires STAR_DT_HISTORY (or a capture dir)"
+                )
+                .into());
             }
             frozen_dts(&env, dir, first_model)?
         } else if env.raw("STAR_DT_HISTORY").is_some() {
@@ -933,10 +998,10 @@ pub fn run_with(
     let species = Species::of_net_name(&cfg.net_name)
         .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
     let start_has_mlt_vc = loaded_mod.as_ref().map(|lm| lm.has_mlt_vc);
-    // A saved model starts a run: MESA does not remesh before its first
-    // step (`star/private/evolve.f90:1883`); a captured state is taken
-    // later in a run and is remeshed as any step.
-    cfg.first_model_of_run = loaded_mod.is_some();
+    // A saved model or default ZAMS catalog starts a run: MESA does not remesh
+    // before its first step (`star/private/evolve.f90:1883`); a captured state
+    // is taken later in a run and is remeshed as any step.
+    cfg.first_model_of_run = is_first_model_of_run(start_source.as_ref());
     let mut start = match loaded_mod {
         Some(lm) => lm.state,
         None => load_start_for(dir, first_model, &species)?,
@@ -953,9 +1018,10 @@ pub fn run_with(
     }
     // Time-dependent convection starts from the captured state's speeds
     // after MESA's first evaluation of the step, not from its
-    // `mlt_vc_old`, which only a saved model holds (`#2225`). On `STAR_START=mod`, `init_mod`
-    // already attached `MLT_VC` iff file_type bit 5 was set.
-    if saved_mod_spec.is_none()
+    // `mlt_vc_old`, which only a saved model holds (`#2225`). On
+    // `STAR_START=mod`, `init_mod` already attached `MLT_VC` iff file_type
+    // bit 5 was set; on `STAR_START=zams`, `init_zams` omits `MLT_VC`.
+    if !native_start
         && matches!(cfg.conv.option, spyres_next_star::mlt::MltOption::Tdc(_))
     {
         let v = spyres_next_star::run::load_speeds(dir, first_model)?;
@@ -1103,13 +1169,19 @@ pub fn run_with(
         ("start_age".into(), format!("{:?}", start.age)),
         (
             "capture_window".into(),
-            if saved_mod_spec.is_some() {
-                "saved_mod".to_owned()
-            } else {
-                std::fs::read_to_string(dir.join("manifest.toml")).map_or_else(
-                    |_| "no manifest".to_owned(),
-                    |m| crate::intake::start::capture_window(&m),
-                )
+            match &start_source {
+                Some(crate::intake::start::StartSource::SavedMod {
+                    ..
+                }) => "saved_mod".to_owned(),
+                Some(crate::intake::start::StartSource::Zams { .. }) => {
+                    "zams".to_owned()
+                }
+                Some(crate::intake::start::StartSource::Capture { .. })
+                | None => std::fs::read_to_string(dir.join("manifest.toml"))
+                    .map_or_else(
+                        |_| "no manifest".to_owned(),
+                        |m| crate::intake::start::capture_window(&m),
+                    ),
             },
         ),
         ("max_steps".into(), max_steps.to_string()),
@@ -1127,13 +1199,24 @@ pub fn run_with(
             },
         ),
     ];
-    if let Some(spec) = &saved_mod_spec {
-        record.push(("start_source".into(), "saved_mod".into()));
-        record.push(("start_path".into(), spec.path.display().to_string()));
-        record.push((
-            "start_has_mlt_vc".into(),
-            start_has_mlt_vc.unwrap_or(false).to_string(),
-        ));
+    match &start_source {
+        Some(crate::intake::start::StartSource::SavedMod { spec, .. }) => {
+            record.push(("start_source".into(), "saved_mod".into()));
+            record.push(("start_path".into(), spec.path.display().to_string()));
+            record.push((
+                "start_has_mlt_vc".into(),
+                start_has_mlt_vc.unwrap_or(false).to_string(),
+            ));
+        }
+        Some(crate::intake::start::StartSource::Zams { spec, .. }) => {
+            record.push(("start_source".into(), "zams".into()));
+            record.push(("start_path".into(), spec.path.display().to_string()));
+            record.push((
+                "start_has_mlt_vc".into(),
+                start_has_mlt_vc.unwrap_or(false).to_string(),
+            ));
+        }
+        Some(crate::intake::start::StartSource::Capture { .. }) | None => {}
     }
     record.extend(cfg.settings().into_iter().map(|(k, v)| (k.to_owned(), v)));
     let header: Vec<(String, String)> = record
@@ -2031,7 +2114,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_SPLIT_PARENT", Form::Flag),
     ("STAR_SPLIT_X", Form::Words(&["parent", "linear"])),
     ("STAR_SPLIT_STATE", Form::Words(&["parent", "slopes"])),
-    ("STAR_START", Form::Words(&["capture", "mod"])),
+    ("STAR_START", Form::Words(&["capture", "mod", "zams"])),
     ("STAR_TDC", Form::Flag),
     ("STAR_SURFACE", Form::Words(&["photosphere", "cell"])),
     ("STAR_THERMOHALINE", Form::Real),
@@ -2321,7 +2404,7 @@ fn write_mesa_limits(
 
 #[cfg(test)]
 mod tests {
-    use super::{run_exit_error, trace_history};
+    use super::{is_first_model_of_run, run_exit_error, trace_history};
     use spyres_next_star::run::StopKind;
 
     #[test]
@@ -2410,5 +2493,41 @@ mod tests {
         let e = trace_history(&dir).expect_err("two histories").to_string();
         assert!(e.contains("more than one") && e.contains("LOGS_b"), "{e}");
         std::fs::remove_dir_all(&dir).expect("test dir removed");
+    }
+
+    #[test]
+    fn first_model_of_run_is_true_for_saved_mod_and_zams_only() {
+        use crate::intake::start::{SavedModSpec, StartSource, ZamsStartSpec};
+        use spyres_next_star::init_mod::StartOverrides;
+        use spyres_next_star::init_zams::ZamsSpec;
+
+        let saved = StartSource::SavedMod {
+            spec: SavedModSpec {
+                path: "m.mod".into(),
+                overrides: StartOverrides::default(),
+            },
+            note: String::new(),
+        };
+        let zams = StartSource::Zams {
+            spec: ZamsStartSpec {
+                path: "zams.data".into(),
+                spec: ZamsSpec {
+                    initial_mass: 1.0,
+                    initial_z: 0.02,
+                    initial_y: 0.28,
+                    overrides: StartOverrides::default(),
+                },
+            },
+            note: String::new(),
+        };
+        let capture = StartSource::Capture {
+            dir: "cap".into(),
+            first_model: 1,
+            note: String::new(),
+        };
+        assert!(is_first_model_of_run(Some(&saved)));
+        assert!(is_first_model_of_run(Some(&zams)));
+        assert!(!is_first_model_of_run(Some(&capture)));
+        assert!(!is_first_model_of_run(None));
     }
 }

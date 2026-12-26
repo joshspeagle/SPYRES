@@ -705,3 +705,78 @@ fn star_run_default_start_uses_mod_and_respects_overrides() {
     );
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn star_run_zams_start_dispatch_and_refusals() {
+    let mesa = mesa_dir();
+    let bin = env!("CARGO_BIN_EXE_star_run");
+    let header = mesa.join("star/test_suite/timing/inlist_timing_header");
+    let tmp = std::env::temp_dir()
+        .join(format!("spyres-star-run-zams-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).expect("mkdir");
+
+    // 1. STAR_START=zams with STAR_START_LATE=1 is refused.
+    let out1 = tmp.join("zams_late");
+    let st1 = std::process::Command::new(bin)
+        .env("STAR_INLISTS", &header)
+        .env("STAR_START", "zams")
+        .env("STAR_START_LATE", "1")
+        .env_remove("STAR_ALLOW_MISSING")
+        .env("MESA_DIR", &mesa)
+        .args(["-", out1.to_str().expect("out1"), "control", "1"])
+        .output()
+        .expect("run star_run zams late");
+    assert!(!st1.status.success());
+    let err1 = String::from_utf8_lossy(&st1.stderr);
+    assert!(
+        err1.contains("STAR_START_LATE") && err1.contains("STAR_START=zams"),
+        "unexpected stderr: {err1}"
+    );
+
+    // 2. STAR_START=zams on a case with load_saved_model = .true. refuses by name.
+    let out2 = tmp.join("zams_on_mod");
+    let st2 = std::process::Command::new(bin)
+        .env("STAR_INLISTS", &header)
+        .env("STAR_START", "zams")
+        .env_remove("STAR_START_LATE")
+        .env_remove("STAR_ALLOW_MISSING")
+        .env("MESA_DIR", &mesa)
+        .args(["-", out2.to_str().expect("out2"), "control", "1"])
+        .output()
+        .expect("run star_run zams on mod");
+    assert!(!st2.status.success());
+    let err2 = String::from_utf8_lossy(&st2.stderr);
+    assert!(
+        err2.contains("STAR_START=zams") && err2.contains("load_saved_model"),
+        "unexpected stderr: {err2}"
+    );
+
+    // 3. STAR_START=zams with out-of-range initial_mass refuses naming do_relax_mass.
+    let bad_dir = tmp.join("zams_bad_mass_case");
+    std::fs::create_dir_all(bad_dir.join("src")).expect("mkdir src");
+    std::fs::copy(
+        mesa.join("star/test_suite/timing/src/run_star_extras.f90"),
+        bad_dir.join("src/run_star_extras.f90"),
+    )
+    .expect("copy template extras");
+    std::fs::write(
+        bad_dir.join("inlist_zams_bad"),
+        "&star_job\n/\n&eos\n/\n&kap\nZbase = 0.02\n/\n&controls\ninitial_mass = 0.05d0\n/\n",
+    )
+    .expect("write inlist");
+    let out3 = tmp.join("zams_bad_mass_out");
+    let st3 = std::process::Command::new(bin)
+        .env("STAR_INLISTS", bad_dir.join("inlist_zams_bad"))
+        .env("STAR_START", "zams")
+        .env_remove("STAR_START_LATE")
+        .env_remove("STAR_ALLOW_MISSING")
+        .env("MESA_DIR", &mesa)
+        .args(["-", out3.to_str().expect("out3"), "control", "1"])
+        .output()
+        .expect("run star_run zams bad mass");
+    assert!(!st3.status.success());
+    let err3 = String::from_utf8_lossy(&st3.stderr);
+    assert!(err3.contains("do_relax_mass"), "unexpected stderr: {err3}");
+    let _ = std::fs::remove_dir_all(&tmp);
+}

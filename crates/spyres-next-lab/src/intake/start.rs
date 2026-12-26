@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 
 use spyres_next_star::consts::YEAR;
 use spyres_next_star::init_mod::{LoadedModel, StartOverrides};
+use spyres_next_star::init_zams::ZamsSpec;
 use spyres_next_star::mesa_limits::MesaLimitControls;
 
 use super::Report;
@@ -25,6 +26,26 @@ pub struct SavedModSpec {
     pub path: PathBuf,
     /// `&star_job` overrides mapped into [`StartOverrides`].
     pub overrides: StartOverrides,
+}
+
+/// Parsed default ZAMS start request before catalog path resolution.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZamsStartRequest {
+    /// Catalog filename from `&controls zams_filename`.
+    pub filename: String,
+    /// Parameters and `&star_job` overrides passed to
+    /// [`spyres_next_star::init_zams`].
+    pub spec: ZamsSpec,
+}
+
+/// Resolved default ZAMS catalog path and parameters for a native start.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZamsStartSpec {
+    /// Path to the `zams_*.data` catalog on disk.
+    pub path: PathBuf,
+    /// Parameters and `&star_job` overrides passed to
+    /// [`spyres_next_star::init_zams`].
+    pub spec: ZamsSpec,
 }
 
 /// How a `star_run` invocation obtains its starting state.
@@ -43,6 +64,14 @@ pub enum StartSource {
     SavedMod {
         /// Resolved `.mod` path and overrides.
         spec: SavedModSpec,
+        /// Run-record description line.
+        note: String,
+    },
+    /// Native MESA default ZAMS start loaded by
+    /// [`spyres_next_star::init_zams`].
+    Zams {
+        /// Resolved ZAMS catalog path, parameters, and overrides.
+        spec: ZamsStartSpec,
         /// Run-record description line.
         note: String,
     },
@@ -129,42 +158,7 @@ fn job_bool(report: &Report, name: &str) -> bool {
         .is_some_and(|v| v.trim().eq_ignore_ascii_case(".true."))
 }
 
-/// Extracts [`SavedModSpec`] from a case intake report when
-/// `load_saved_model = .true.`. Returns `Ok(None)` when `load_saved_model` is
-/// `.false.` or absent.
-///
-/// # Errors
-/// Returns a message naming the offending `&star_job` control when
-/// `load_saved_model = .true.` and `load_model_filename` is blank/missing, or
-/// when any enabled `set_initial_*` / `limit_initial_dt` override has a
-/// missing, unparseable, non-finite, or out-of-domain value.
-pub fn parse_saved_mod(
-    header: &Path,
-    report: &Report,
-) -> Result<Option<SavedModSpec>, String> {
-    if !job_bool(report, "load_saved_model") {
-        return Ok(None);
-    }
-    let raw_file = job_value(report, "load_model_filename")
-        .ok_or_else(|| {
-            "&star_job load_saved_model = .true. requires load_model_filename"
-                .to_owned()
-        })?
-        .trim_matches('\'')
-        .trim();
-    if raw_file.is_empty() {
-        return Err("&star_job load_model_filename must not be blank when \
-             load_saved_model = .true."
-            .to_owned());
-    }
-    let case_dir = header.parent().ok_or_else(|| {
-        format!(
-            "cannot determine case directory for header {}",
-            header.display()
-        )
-    })?;
-    let path = resolve_mod_file(case_dir, raw_file)
-        .unwrap_or_else(|| case_dir.join(raw_file));
+fn parse_start_overrides(report: &Report) -> Result<StartOverrides, String> {
     let mut ov = StartOverrides::default();
     if job_bool(report, "set_initial_age") {
         ov.set_initial_age_yr =
@@ -221,10 +215,190 @@ pub fn parse_saved_mod(
     }
     ov.net_change = job_bool(report, "change_net")
         || job_bool(report, "change_initial_net");
-    Ok(Some(SavedModSpec {
-        path,
-        overrides: ov,
+    Ok(ov)
+}
+
+fn parse_controls_required_f64(
+    report: &Report,
+    name: &str,
+) -> Result<f64, String> {
+    let raw = controls_value(report, name)
+        .ok_or_else(|| format!("&controls {name} is missing or unset"))?;
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed == "(unset)" {
+        return Err(format!("&controls {name} is missing or unset"));
+    }
+    let val = trimmed
+        .replace(['D', 'd'], "E")
+        .parse::<f64>()
+        .map_err(|e| {
+            format!("&controls {name} = {raw:?} is not a valid number ({e})")
+        })?;
+    if !val.is_finite() {
+        return Err(format!("&controls {name} = {raw:?} must be finite"));
+    }
+    Ok(val)
+}
+
+fn is_default_zams(report: &Report) -> bool {
+    !START_SWITCHES.iter().any(|sw| job_bool(report, sw))
+}
+
+/// Resolves `zams_filename` inside `case_dir` first, then
+/// `<mesa_dir>/data/star_data/zams_models/<filename>`
+/// (`star/private/init_model.f90:162-173`).
+///
+/// # Errors
+/// Returns a message naming `zams_filename` and the searched paths when blank
+/// or absent.
+pub fn resolve_zams_file(
+    case_dir: &Path,
+    mesa_dir: &Path,
+    filename: &str,
+) -> Result<PathBuf, String> {
+    let trimmed = filename.trim_matches(['\'', '"']).trim();
+    if trimmed.is_empty() || trimmed == "(unset)" {
+        return Err("&controls zams_filename must not be blank".to_owned());
+    }
+    let local = case_dir.join(trimmed);
+    if local.is_file() {
+        return Ok(local);
+    }
+    let mesa_path = mesa_dir
+        .join("data")
+        .join("star_data")
+        .join("zams_models")
+        .join(trimmed);
+    if mesa_path.is_file() {
+        return Ok(mesa_path);
+    }
+    Err(format!(
+        "STAR_START=zams: zams_filename '{trimmed}' not found at '{}' or '{}' \
+         (set MESA_DIR to a MESA installation)",
+        local.display(),
+        mesa_path.display()
+    ))
+}
+
+/// Extracts [`ZamsStartRequest`] from a case intake report when no explicit
+/// start switch in `START_SWITCHES` is `.true.`. Returns `Ok(None)` when the
+/// case uses another start switch.
+///
+/// # Errors
+/// Returns a message naming the offending `&controls` or `&star_job` control
+/// when `zams_filename`, `initial_mass`, `initial_z`, `initial_y`, or an
+/// enabled override is missing, blank, unparseable, or non-finite.
+pub fn parse_zams_start_request(
+    report: &Report,
+) -> Result<Option<ZamsStartRequest>, String> {
+    if !is_default_zams(report) {
+        return Ok(None);
+    }
+    let raw_file =
+        controls_value(report, "zams_filename").ok_or_else(|| {
+            "&controls zams_filename is missing or unset".to_owned()
+        })?;
+    let filename = raw_file.trim_matches(['\'', '"']).trim();
+    if filename.is_empty() || filename == "(unset)" {
+        return Err("&controls zams_filename must not be blank".to_owned());
+    }
+    let initial_mass = parse_controls_required_f64(report, "initial_mass")?;
+    let initial_z = parse_controls_required_f64(report, "initial_z")?;
+    let initial_y = parse_controls_required_f64(report, "initial_y")?;
+    let overrides = parse_start_overrides(report)?;
+    Ok(Some(ZamsStartRequest {
+        filename: filename.to_owned(),
+        spec: ZamsSpec {
+            initial_mass,
+            initial_z,
+            initial_y,
+            overrides,
+        },
     }))
+}
+
+/// Extracts [`SavedModSpec`] from a case intake report when
+/// `load_saved_model = .true.`. Returns `Ok(None)` when `load_saved_model` is
+/// `.false.` or absent.
+///
+/// # Errors
+/// Returns a message naming the offending `&star_job` control when
+/// `load_saved_model = .true.` and `load_model_filename` is blank/missing, or
+/// when any enabled `set_initial_*` / `limit_initial_dt` override has a
+/// missing, unparseable, non-finite, or out-of-domain value.
+pub fn parse_saved_mod(
+    header: &Path,
+    report: &Report,
+) -> Result<Option<SavedModSpec>, String> {
+    if !job_bool(report, "load_saved_model") {
+        return Ok(None);
+    }
+    let raw_file = job_value(report, "load_model_filename")
+        .ok_or_else(|| {
+            "&star_job load_saved_model = .true. requires load_model_filename"
+                .to_owned()
+        })?
+        .trim_matches('\'')
+        .trim();
+    if raw_file.is_empty() {
+        return Err("&star_job load_model_filename must not be blank when \
+             load_saved_model = .true."
+            .to_owned());
+    }
+    let case_dir = header.parent().ok_or_else(|| {
+        format!(
+            "cannot determine case directory for header {}",
+            header.display()
+        )
+    })?;
+    let path = resolve_mod_file(case_dir, raw_file)
+        .unwrap_or_else(|| case_dir.join(raw_file));
+    let overrides = parse_start_overrides(report)?;
+    Ok(Some(SavedModSpec { path, overrides }))
+}
+
+fn validate_common_start_gates(
+    mode: &str,
+    report: &Report,
+) -> Result<(), String> {
+    if report.lines.iter().any(|l| {
+        matches!(
+            &l.class,
+            super::Class::Refused { key, .. }
+                if key == super::rotation::START_KEY
+        )
+    }) {
+        return Err(format!(
+            "{mode} refused: rotating start model [{}; not allowable]",
+            super::rotation::START_KEY
+        ));
+    }
+    if job_bool(report, "change_initial_z") || job_bool(report, "change_z") {
+        let key = if job_bool(report, "change_initial_z") {
+            "change_initial_z"
+        } else {
+            "change_z"
+        };
+        return Err(format!(
+            "{mode} does not support &star_job {key} = .true."
+        ));
+    }
+    for l in report.lines.iter().filter(|l| l.group == "star_job") {
+        if (l.name.starts_with("relax_initial_")
+            || l.name.starts_with("near_zams_relax_"))
+            && l.value.trim().eq_ignore_ascii_case(".true.")
+            && !matches!(
+                l.class,
+                super::Class::Inert(_) | super::Class::InertByCase(_)
+            )
+        {
+            return Err(format!(
+                "{mode} does not support &star_job {} = .true.",
+                l.name
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Validates that a case may start natively from a `.mod` file
@@ -250,43 +424,7 @@ pub fn validate_saved_mod_start(
             ));
         }
     }
-    if report.lines.iter().any(|l| {
-        matches!(
-            &l.class,
-            super::Class::Refused { key, .. }
-                if key == super::rotation::START_KEY
-        )
-    }) {
-        return Err(format!(
-            "STAR_START=mod refused: rotating start model [{}; not allowable]",
-            super::rotation::START_KEY
-        ));
-    }
-    if job_bool(report, "change_initial_z") || job_bool(report, "change_z") {
-        let key = if job_bool(report, "change_initial_z") {
-            "change_initial_z"
-        } else {
-            "change_z"
-        };
-        return Err(format!(
-            "STAR_START=mod does not support &star_job {key} = .true."
-        ));
-    }
-    for l in report.lines.iter().filter(|l| l.group == "star_job") {
-        if (l.name.starts_with("relax_initial_")
-            || l.name.starts_with("near_zams_relax_"))
-            && l.value.trim().eq_ignore_ascii_case(".true.")
-            && !matches!(
-                l.class,
-                super::Class::Inert(_) | super::Class::InertByCase(_)
-            )
-        {
-            return Err(format!(
-                "STAR_START=mod does not support &star_job {} = .true.",
-                l.name
-            ));
-        }
-    }
+    validate_common_start_gates("STAR_START=mod", report)?;
     let Some(spec) = spec else {
         return Err(
             "STAR_START=mod requires &star_job load_saved_model = .true. with \
@@ -301,6 +439,54 @@ pub fn validate_saved_mod_start(
         ));
     }
     Ok(spec.clone())
+}
+
+/// Validates that a case may start natively from MESA's default ZAMS catalog
+/// (`STAR_START=zams`), failing closed by name on explicit start switches,
+/// unsupported composition/relaxation steps, rotating starts, missing
+/// parameters, or missing catalog files.
+///
+/// # Errors
+/// Returns a message naming the offending control, file, or gate.
+pub fn validate_zams_start(
+    header: &Path,
+    report: &Report,
+    req: Option<&ZamsStartRequest>,
+    mesa_dir: &Path,
+) -> Result<ZamsStartSpec, String> {
+    for sw in START_SWITCHES {
+        if job_bool(report, sw) {
+            return Err(format!(
+                "STAR_START=zams does not support &star_job {sw} = .true."
+            ));
+        }
+    }
+    validate_common_start_gates("STAR_START=zams", report)?;
+    let parsed = if req.is_none() {
+        Some(parse_zams_start_request(report)?.ok_or_else(|| {
+            "STAR_START=zams requires default ZAMS start (no load or \
+             create switch)"
+                .to_owned()
+        })?)
+    } else {
+        None
+    };
+    let req = req.or(parsed.as_ref()).ok_or_else(|| {
+        "STAR_START=zams requires default ZAMS start (no load or \
+         create switch)"
+            .to_owned()
+    })?;
+    let case_dir = header.parent().ok_or_else(|| {
+        format!(
+            "cannot determine case directory for header {}",
+            header.display()
+        )
+    })?;
+    let path = resolve_zams_file(case_dir, mesa_dir, &req.filename)?;
+    Ok(ZamsStartSpec {
+        path,
+        spec: req.spec,
+    })
 }
 
 /// Computes step-1 `dt_next` (`s`) after loading a `.mod`, matching MESA's
@@ -473,6 +659,15 @@ fn job_value<'a>(report: &'a Report, name: &str) -> Option<&'a str> {
         .lines
         .iter()
         .find(|l| l.group == "star_job" && l.name == name)
+        .map(|l| l.value.as_str())
+}
+
+/// The value of `&controls` member `name` in the intake's account.
+fn controls_value<'a>(report: &'a Report, name: &str) -> Option<&'a str> {
+    report
+        .lines
+        .iter()
+        .find(|l| l.group == "controls" && l.name == name)
         .map(|l| l.value.as_str())
 }
 
@@ -997,5 +1192,143 @@ mod tests {
         assert_eq!(parsed.overrides.set_initial_age_yr, Some(150.0));
         assert_eq!(parsed.overrides.set_initial_dt_yr, Some(2000.0));
         assert_eq!(parsed.overrides.set_initial_number_retries, Some(0));
+    }
+
+    fn zams_report(job: &[(&str, &str)], controls: &[(&str, &str)]) -> Report {
+        let mut lines: Vec<Line> = job
+            .iter()
+            .map(|(n, v)| Line {
+                group: "star_job",
+                name: (*n).to_owned(),
+                value: (*v).to_owned(),
+                source: "inlist:1".to_owned(),
+                class: Class::Inert("test"),
+            })
+            .collect();
+        lines.extend(controls.iter().map(|(n, v)| Line {
+            group: "controls",
+            name: (*n).to_owned(),
+            value: (*v).to_owned(),
+            source: "inlist:1".to_owned(),
+            class: Class::Inert("test"),
+        }));
+        Report {
+            header: "h".into(),
+            lines,
+            allowed: Vec::new(),
+            absent: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn parse_and_validate_zams_start_handles_ok_and_refusals() {
+        let d = scratch("zams-start");
+        let case_dir = d.join("case");
+        let mesa_dir = d.join("mesa");
+        let zams_dir = mesa_dir.join("data/star_data/zams_models");
+        std::fs::create_dir_all(&case_dir).expect("case dir");
+        std::fs::create_dir_all(&zams_dir).expect("zams dir");
+        let zams_file = zams_dir.join("zams_z2m2_y28.data");
+        std::fs::write(&zams_file, "placeholder").expect("zams file");
+        let header = case_dir.join("inlist_header");
+
+        let base_ctrl = [
+            ("zams_filename", "'zams_z2m2_y28.data'"),
+            ("initial_mass", "1.0d0"),
+            ("initial_z", "2.0D-2"),
+            ("initial_y", "-1"),
+        ];
+        // Ok via MESA_DIR fallback.
+        let r_ok = zams_report(&[], &base_ctrl);
+        let req = parse_zams_start_request(&r_ok)
+            .expect("parse ok")
+            .expect("default zams");
+        let spec = validate_zams_start(&header, &r_ok, Some(&req), &mesa_dir)
+            .expect("validate ok");
+        assert_eq!(spec.path, zams_file);
+        assert_eq!(spec.spec.initial_mass, 1.0);
+        assert_eq!(spec.spec.initial_z, 0.02);
+        assert_eq!(spec.spec.initial_y, -1.0);
+
+        // Case-local zams_filename takes precedence.
+        let local_zams = case_dir.join("zams_z2m2_y28.data");
+        std::fs::write(&local_zams, "local").expect("local");
+        let spec_local = validate_zams_start(&header, &r_ok, None, &mesa_dir)
+            .expect("validate local");
+        assert_eq!(spec_local.path, local_zams);
+
+        // Explicit start switches return Ok(None) from parse and Err from validate.
+        for sw in [
+            "load_saved_model",
+            "create_pre_main_sequence_model",
+            "create_initial_model",
+        ] {
+            let r_sw = zams_report(&[(sw, ".true.")], &base_ctrl);
+            assert_eq!(parse_zams_start_request(&r_sw).unwrap(), None);
+            let e = validate_zams_start(&header, &r_sw, None, &mesa_dir)
+                .unwrap_err();
+            assert!(e.contains(sw), "expected {sw} in '{e}'");
+        }
+
+        // Active (non-inert) relax_initial_mass and change_initial_z fail closed.
+        let mut r_relax =
+            zams_report(&[("relax_initial_mass", ".true.")], &base_ctrl);
+        r_relax.lines[0].class = Class::Refused {
+            key: "relax_initial_mass".to_owned(),
+            why: "active relaxation".to_owned(),
+        };
+        let e = validate_zams_start(&header, &r_relax, None, &mesa_dir)
+            .unwrap_err();
+        assert!(e.contains("relax_initial_mass"), "{e}");
+        // InertByCase near_zams_relax_* is allowed (same gate as STAR_START=mod).
+        let mut r_inert = zams_report(
+            &[("near_zams_relax_omega_div_omega_crit", ".true.")],
+            &base_ctrl,
+        );
+        r_inert.lines[0].class = Class::InertByCase("zero target".to_owned());
+        assert!(validate_zams_start(&header, &r_inert, None, &mesa_dir).is_ok());
+        let r_cz = zams_report(&[("change_initial_z", ".true.")], &base_ctrl);
+        let e =
+            validate_zams_start(&header, &r_cz, None, &mesa_dir).unwrap_err();
+        assert!(e.contains("change_initial_z"), "{e}");
+
+        // Missing or non-finite required controls fail closed by name.
+        for (drop_name, bad_val) in [
+            ("zams_filename", "''"),
+            ("initial_mass", "NaN"),
+            ("initial_z", "bad"),
+            ("initial_y", "inf"),
+        ] {
+            let ctrls: Vec<(&str, &str)> = base_ctrl
+                .iter()
+                .map(
+                    |&(k, v)| {
+                        if k == drop_name {
+                            (k, bad_val)
+                        } else {
+                            (k, v)
+                        }
+                    },
+                )
+                .collect();
+            let e = parse_zams_start_request(&zams_report(&[], &ctrls))
+                .unwrap_err();
+            assert!(e.contains(drop_name), "expected {drop_name} in '{e}'");
+        }
+
+        // Missing catalog file names zams_filename and searched paths.
+        let r_miss = zams_report(
+            &[],
+            &[
+                ("zams_filename", "'missing.data'"),
+                ("initial_mass", "1.0"),
+                ("initial_z", "0.02"),
+                ("initial_y", "0.28"),
+            ],
+        );
+        let e =
+            validate_zams_start(&header, &r_miss, None, &mesa_dir).unwrap_err();
+        assert!(e.contains("missing.data") && e.contains("MESA_DIR"), "{e}");
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

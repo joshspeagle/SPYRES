@@ -478,6 +478,84 @@ lnd lnT lnR L dq h1 he3 he4 c12 n14 o16 ne20 mg24
     );
 }
 
+#[test]
+fn refusals_missing_date_zy_and_index_mismatch_both_paths() {
+    let basic = Species::of_net_name("basic.net").expect("basic.net");
+    let base = "\
+          1 -- mesa/star zams
+     year_month_day_when_created   20260411
+                        net_name   'basic.net'
+                         species          8
+                       initial_z        2.00000000000000E-02
+                       initial_y        2.80000000000000E-01
+          M/Msun           n_shells
+        0.50000000           2
+        1.00000000           2
+          1
+M/Msun 5.0D-01
+n_shells 2
+lnd lnT lnR L dq h1 he3 he4 c12 n14 o16 ne20 mg24
+1 -1.0D+01 1.0D+01 2.5D+01 1.0D+33 5.0D-01 7.0D-01 0.0D+00 2.8D-01 4.0D-03 1.0D-03 1.0D-02 2.0D-03 3.0D-03
+2 -9.0D+00 1.1D+01 2.4D+01 5.0D+32 5.0D-01 7.0D-01 0.0D+00 2.8D-01 4.0D-03 1.0D-03 1.0D-02 2.0D-03 3.0D-03
+M/Msun 1.0D+00
+n_shells 2
+lnd lnT lnR L dq h1 he3 he4 c12 n14 o16 ne20 mg24
+1 -1.0D+01 1.0D+01 2.5D+01 1.0D+33 5.0D-01 7.0D-01 0.0D+00 2.8D-01 4.0D-03 1.0D-03 1.0D-02 2.0D-03 3.0D-03
+2 -9.0D+00 1.1D+01 2.4D+01 5.0D+32 5.0D-01 7.0D-01 0.0D+00 2.8D-01 4.0D-03 1.0D-03 1.0D-02 2.0D-03 3.0D-03
+";
+    let ok_spec = ZamsSpec {
+        initial_mass: 0.8,
+        initial_z: 0.02,
+        initial_y: 0.28,
+        overrides: StartOverrides::default(),
+    };
+    let tmp = std::env::temp_dir()
+        .join(format!("spyres-zams-refusals-{}", std::process::id()));
+    std::fs::create_dir_all(&tmp).expect("mkdir");
+    let check_both = |tag: &str, text: &str, needle: &str| {
+        let e_cat = ZamsCatalog::parse_ascii(text)
+            .expect_err(&format!("{tag}: parse_ascii must fail"))
+            .to_string();
+        assert!(
+            e_cat.contains(needle),
+            "{tag} parse_ascii: expected '{needle}' in '{e_cat}'"
+        );
+        let p = tmp.join(format!("{tag}.data"));
+        std::fs::write(&p, text).expect("write");
+        let e_stream = load_zams_file(&p, &basic, &ok_spec)
+            .expect_err(&format!("{tag}: load_zams_file must fail"))
+            .to_string();
+        assert!(
+            e_stream.contains(needle),
+            "{tag} stream: expected '{needle}' in '{e_stream}'"
+        );
+    };
+
+    // 1. Missing year_month_day_when_created (MESA starts from -1).
+    let no_date =
+        base.replace("     year_month_day_when_created   20260411\n", "");
+    check_both("missing_date", &no_date, "year_month_day_when_created");
+
+    // 2. Missing initial_Z or initial_Y (no silent 0.02 / 0.28 defaults).
+    let no_z = base.replace(
+        "                       initial_z        2.00000000000000E-02\n",
+        "",
+    );
+    check_both("missing_z", &no_z, "initial_Z");
+    let no_y = base.replace(
+        "                       initial_y        2.80000000000000E-01\n",
+        "",
+    );
+    check_both("missing_y", &no_y, "initial_Y");
+
+    // 3. Block n_shells != index n_shells, and |M_block - M_index| > 1e-4.
+    let bad_nz = base.replacen("n_shells 2", "n_shells 3", 1);
+    check_both("bad_nz", &bad_nz, "n_shells");
+    let bad_mass = base.replacen("M/Msun 5.0D-01", "M/Msun 5.002D-01", 1);
+    check_both("bad_mass", &bad_mass, "index mass");
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
 fn parse_hex_f64(tok: &str) -> f64 {
     let bits = u64::from_str_radix(tok, 16).expect("hex f64");
     f64::from_bits(bits)
