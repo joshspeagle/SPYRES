@@ -159,6 +159,11 @@ pub struct StarConfig {
     pub reimers_eta: f64,
     /// The corrector pass ([`CorrectorPass`], default off).
     pub corrector: CorrectorPass,
+    /// Lab gate on [`CorrectorPass::HeldD`] (`#2226`): the second pass
+    /// runs only on tries whose first pass leaves the structure's and the
+    /// burn's nuclear energy apart by more than this fraction
+    /// ([`crate::compose::Composer::mismatch_gate`]). `None`: every try.
+    pub mismatch_gate: Option<f64>,
     /// Grey boundary at the outer cell's centre (`true`, default) or at
     /// the photosphere `tau = 2/3` ([`StarStructure::surface_half_cell`]).
     pub surface_half_cell: bool,
@@ -564,6 +569,7 @@ impl StarConfig {
             burn_lte: false,
             reimers_eta: 0.0,
             corrector: CorrectorPass::Off,
+            mismatch_gate: None,
             surface_half_cell: true,
             wind_engine_remap: true,
             remesh: false,
@@ -833,6 +839,9 @@ impl StarConfig {
         composer.quiet_rule = self.compose_quiet_rule;
         composer.audit = self.compose_audit;
         composer.bdf2 = self.bdf2_burn;
+        composer.mismatch_gate = self
+            .mismatch_gate
+            .filter(|_| matches!(self.corrector, CorrectorPass::HeldD));
         composer
     }
 
@@ -1114,6 +1123,7 @@ impl StarConfig {
             burn_lte,
             reimers_eta,
             corrector,
+            mismatch_gate,
             surface_half_cell,
             wind_engine_remap,
             remesh,
@@ -1219,6 +1229,7 @@ impl StarConfig {
             ("burn_lte", d(burn_lte)),
             ("reimers_eta", d(reimers_eta)),
             ("corrector", d(corrector)),
+            ("mismatch_gate", d(mismatch_gate)),
             ("surface_half_cell", d(surface_half_cell)),
             ("wind_engine_remap", d(wind_engine_remap)),
             ("remesh", d(remesh)),

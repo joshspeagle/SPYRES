@@ -905,3 +905,26 @@ fn under_tdc_the_history_walks_read_the_speeds_the_structure_solved_with() {
         "the speeds walk the same faces as the criterion"
     );
 }
+
+/// The recipe's defaults with the mismatch gate on the held-D corrector
+/// (`#2226`): the gate keeps its memory within a try only.
+fn gated_config() -> StarConfig {
+    let mut cfg = default_config();
+    cfg.corrector = CorrectorPass::HeldD;
+    cfg.keep_first_pass_d = true;
+    cfg.mismatch_gate = Some(1e-2);
+    cfg
+}
+
+#[test]
+fn restore_continues_bit_identically_with_the_mismatch_gate() {
+    check_restart(&gated_config());
+}
+
+#[test]
+fn restore_continues_bit_identically_with_the_mismatch_gate_and_remeshing() {
+    let mut cfg = gated_config();
+    cfg.remesh = true;
+    cfg.mesh_delta_coeff = 0.3;
+    check_restart_with_a_carried_start(&cfg);
+}

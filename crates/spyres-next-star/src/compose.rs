@@ -193,6 +193,15 @@ pub struct Composer {
     /// Burn increments for `bdf2`: the accepted step's and the last
     /// solve's.
     increments: Mutex<Increments>,
+    /// Lab gate on the plain corrector pass (`#2226`): with `corrector`
+    /// and no `response`, the second pass of a try runs only when the
+    /// first pass's structure and burn disagree on the nuclear energy of
+    /// the step by more than this fraction ([`Composer::after_structure`]).
+    /// `None` runs the pass every try.
+    pub mismatch_gate: Option<f64>,
+    /// The gate's memory within a try: `(burn energy of the first pass
+    /// (erg), its step (s), waiting for the structure)`.
+    gate_try: Mutex<(f64, f64, bool)>,
 }
 
 /// The sign test's floor for hydrogen off the centre cell, in mass
@@ -410,6 +419,7 @@ impl Clone for Composer {
         c.safeguards = self.safeguards.clone();
         c.xa_limits = self.xa_limits;
         c.bdf2 = self.bdf2;
+        c.mismatch_gate = self.mismatch_gate;
         c
     }
 }
@@ -558,6 +568,8 @@ impl Composer {
             start_meshes: Mutex::new([None, None]),
             bdf2: false,
             increments: Mutex::new(Increments::default()),
+            mismatch_gate: None,
+            gate_try: Mutex::new((0.0, 0.0, false)),
         }
     }
 
@@ -934,7 +946,7 @@ impl Composer {
         dt: f64,
         work: &mut CostCounters,
     ) -> Result<f64, EngineError> {
-        if self.response.is_none() {
+        if self.response.is_none() && self.mismatch_gate.is_none() {
             return self.solve_n::<P>(state, a, dt, work);
         }
         #[allow(clippy::float_cmp)]
@@ -951,7 +963,12 @@ impl Composer {
         if second && !t.go {
             t.skipped = true;
             if let Ok(mut se) = self.split_error.lock() {
-                *se = t.estimate;
+                // The gate has no splitting estimate for a skipped pass.
+                *se = if self.response.is_some() {
+                    t.estimate
+                } else {
+                    0.0
+                };
             }
             self.safeguards.record(|s| s.response_skipped += 1);
             return Ok(t.first_burn);
@@ -969,6 +986,12 @@ impl Composer {
             self.safeguards.record(|s| s.response_passes += 1);
         } else {
             t.first_burn = burn;
+            if self.mismatch_gate.is_some() {
+                let e = self.safeguards.tally().burn_energy_last;
+                if let Ok(mut g) = self.gate_try.lock() {
+                    *g = (e, dt, true);
+                }
+            }
         }
         Ok(burn)
     }
@@ -2156,6 +2179,9 @@ impl Composer {
         trial: &mut State,
     ) -> Result<bool, EngineError> {
         let Some(r) = self.response else {
+            if let Some(m0) = self.mismatch_gate {
+                self.gate::<P>(trial, m0)?;
+            }
             return Ok(false);
         };
         let mut t = self
@@ -2256,6 +2282,66 @@ impl Composer {
             self.energy_mismatch::<P>(trial, &rec)?;
         }
         Ok(changed)
+    }
+
+    /// The lab gate ([`Composer::mismatch_gate`]) after the first
+    /// structure solve of a try: the structure's nuclear energy over the
+    /// step, `dt sum dm eps_nuc` with the network at `trial`'s `rho`, `T`
+    /// and composition (what the structure rows used at the converged
+    /// iterate), against the first pass's burn energy. The second pass
+    /// runs when `|E_struct / E_burn - 1| > m0`. Records `mismatch_gate`.
+    fn gate<P: MathPolicy>(
+        &self,
+        trial: &State,
+        m0: f64,
+    ) -> Result<(), EngineError> {
+        let (e_burn, dt) = {
+            let Ok(mut g) = self.gate_try.lock() else {
+                return Err(err("poisoned gate memory".into()));
+            };
+            if !std::mem::take(&mut g.2) {
+                return Ok(());
+            }
+            (g.0, g.1)
+        };
+        let nz = trial.n_zones();
+        let mut ws = self.net.workspace();
+        let mut zn = ZoneNet::default();
+        let sp = &self.net.species;
+        let n = sp.n();
+        let mut xs = SpeciesMajor::zeros(n, 1);
+        let mut x = vec![0.0; n];
+        let mut e = 0.0;
+        for k in 0..nz {
+            for (i, xi) in x.iter_mut().enumerate() {
+                *xi = trial.x.get(i, k);
+                xs.set(i, 0, *xi);
+            }
+            let (abar, zbar) = abar_zbar(sp, &xs, 0);
+            self.net
+                .eval_zone::<P>(
+                    &mut ws,
+                    &x,
+                    trial.ln_rho[k],
+                    trial.ln_t[k],
+                    abar,
+                    zbar,
+                    &mut zn,
+                )
+                .map_err(|e| err(format!("mismatch gate zone {k}: {}", e.0)))?;
+            e += trial.dm[k] * zn.eps_nuc;
+        }
+        e *= dt;
+        let m = (e / e_burn - 1.0).abs();
+        let go = m > m0 || m.is_nan();
+        if let Ok(mut t) = self.response_try.lock() {
+            t.go = go;
+        }
+        crate::diag::set(
+            "mismatch_gate",
+            format!("m {m:.4e} struct {e:.6e} burn {e_burn:.6e} pass {go}"),
+        );
+        Ok(())
     }
 
     /// Diagnostic (`burn_energy`): `sum (eps_struct - eps_net) dm / sum
@@ -2911,5 +2997,17 @@ mod tests {
         let m0: f64 = dm_old.iter().zip(&v).map(|(m, x)| m * x[0]).sum();
         let m1: f64 = dm_new.iter().zip(&got).map(|(m, x)| m * x[0]).sum();
         assert!((m0 - m1).abs() <= 1e-15 * m0.abs());
+    }
+
+    #[test]
+    fn a_cloned_composer_keeps_the_mismatch_gate() {
+        // `#2226`: a clone that dropped the gate would run the corrector
+        // pass on every try.
+        let mut c = composer();
+        c.corrector = true;
+        c.mismatch_gate = Some(1e-2);
+        let d = c.clone();
+        assert_eq!(d.mismatch_gate, Some(1e-2));
+        assert!(d.corrector);
     }
 }

@@ -657,6 +657,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if on("STAR_CORRECTOR")? {
         cfg.corrector = CorrectorPass::HeldD;
     }
+    // `STAR_MISMATCH_GATE=<m0>` (lab, `#2226`): with `STAR_CORRECTOR=1`,
+    // the second pass only where structure and burn disagree on the
+    // step's nuclear energy by more than `m0`.
+    if let Some(m0) = num("STAR_MISMATCH_GATE")? {
+        if !matches!(cfg.corrector, CorrectorPass::HeldD) {
+            return Err("STAR_MISMATCH_GATE needs STAR_CORRECTOR=1".into());
+        }
+        cfg.mismatch_gate = Some(m0);
+    }
     // `STAR_CORRECTOR_RESPONSE=1` (`#2226`): the response corrector, with
     // `STAR_RESPONSE_PASS_ABOVE=<estimate>` its second-pass threshold.
     if on("STAR_CORRECTOR_RESPONSE")? {
@@ -1548,6 +1557,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_ENV_END", Form::Flag),
     ("STAR_CORRECTOR", Form::Flag),
     ("STAR_CORRECTOR_RESPONSE", Form::Flag),
+    ("STAR_MISMATCH_GATE", Form::Real),
     ("STAR_DT_HISTORY", Form::Text),
     ("STAR_EDGE_DQ", Form::Real),
     ("STAR_ENERGY", Form::Flag),
