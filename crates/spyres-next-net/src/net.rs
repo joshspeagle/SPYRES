@@ -483,6 +483,12 @@ impl<'g> CompiledNet<'g> {
         self.plan.set_max_safe_logt(v);
     }
 
+    /// `max_safe_logT_for_rates` ([`ScreenPlan::max_safe_logt`]).
+    #[must_use]
+    pub fn max_safe_logt(&self) -> f64 {
+        self.plan.max_safe_logt()
+    }
+
     /// Whether the weak-library rates are needed by any reaction.
     #[must_use]
     pub fn needs_weak(&self) -> bool {

@@ -946,6 +946,7 @@ version = "0.1.0"
 dependencies = [
  "spyres-chem",
  "spyres-const",
+ "spyres-eos",
  "spyres-math",
  "spyres-net",
  "spyres-next-capture",

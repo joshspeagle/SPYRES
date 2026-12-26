@@ -13,6 +13,8 @@ spyres-next-num = { path = "../spyres-next-num" }
 spyres-next-capture = { path = "../spyres-next-capture" }
 spyres-next-engine = { path = "../spyres-next-engine" }
 spyres-net = { path = "../spyres-net" }
+# The split burn's one-zone integrator reads the EOS (`split_burn`, `#2205`).
+spyres-eos = { path = "../spyres-eos" }
 spyres-rates = { path = "../spyres-rates" }
 spyres-chem = { path = "../spyres-chem" }
 spyres-const = { path = "../spyres-const" }

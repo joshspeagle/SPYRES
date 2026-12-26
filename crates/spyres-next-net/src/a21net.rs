@@ -354,6 +354,12 @@ impl<'g> A21Net<'g> {
         self.plan.set_max_safe_logt(v);
     }
 
+    /// `max_safe_logT_for_rates` ([`ScreenPlan::max_safe_logt`]).
+    #[must_use]
+    pub fn max_safe_logt(&self) -> f64 {
+        self.plan.max_safe_logt()
+    }
+
     /// Fresh buffers.
     #[must_use]
     pub fn workspace(&self) -> A21Ws {

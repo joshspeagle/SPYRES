@@ -109,6 +109,12 @@ pub enum Guess {
     PredictOneIteration,
 }
 
+/// MESA's defaults of `fe56ec_fake_factor` and
+/// `min_T_for_fe56ec_fake_factor` (K) (`star/defaults/controls.defaults:
+/// 8245-8246`), which a star sets on its network unconditionally
+/// (`star/private/net.f90:747-748`); the split burn uses them.
+pub const MESA_FE56EC: (f64, f64) = (1e-7, 3e9);
+
 /// MESA's defaults of `net_logTcut_lo` and `net_logTcut_lim`
 /// (`star/defaults/controls.defaults:6790, 6801`): no strong-rate cut.
 pub const MESA_NET_LOG_TCUT: [f64; 2] = [-1.0, -1.0];
@@ -148,6 +154,10 @@ pub struct StarConfig {
     /// derivative (`rates/private/rates_support.f90:96-100, 135-137`)
     /// ([`spyres_next_net::provider::CompiledNetwork::set_max_safe_logt`]).
     pub max_safe_logt_for_rates: f64,
+    /// MESA's `op_split_burn` ([`crate::opsplit`]): `None` (MESA's
+    /// default `.false.`) couples the burn of every cell to the
+    /// composition solve.
+    pub op_split: Option<crate::opsplit::OpSplitSettings>,
     /// Convection settings.
     pub conv: Convection,
     /// MESA's `steps_before_use_TDC` (`#2225`): with `N > 0` and
@@ -644,6 +654,7 @@ impl StarConfig {
             zbase,
             net_log_tcut: MESA_NET_LOG_TCUT,
             max_safe_logt_for_rates: 10.0,
+            op_split: None,
             conv: Convection {
                 alpha,
                 criterion: Criterion::Schwarzschild,
@@ -1168,7 +1179,25 @@ impl StarConfig {
         mesh.controls.ratio_splits = self.mesh_ratio_splits;
         mesh.safeguards = self.safeguards.clone();
         mesh.mesa_floor = !self.mesh_mesa_merge_only;
-        let composer = self.composer(&net, &mesh.generation);
+        let mut composer = self.composer(&net, &mesh.generation);
+        let op_split = self.op_split.map(|o| {
+            assert!(
+                self.coupled_composition
+                    && composer.response.is_none()
+                    && !self.bdf2_burn
+                    && self.start_energy == StartEnergy::Held,
+                "op_split_burn needs the coupled composition solve with \
+                 backward Euler, no response corrector, and the held start \
+                 energy"
+            );
+            Arc::new(crate::opsplit::OpSplit::new(
+                o,
+                net.network(),
+                self.net_log_tcut,
+                MESA_FE56EC,
+            ))
+        });
+        composer.op_split.clone_from(&op_split);
         let lnuc_div_l = crate::mesa_limits::lnuc_slot(self.mesa_limits);
         let burn_powers = crate::mesa_limits::power_slot(self.mesa_limits);
         // The face coefficients the step mixed with, for `dX_nuc_drop`.
@@ -1226,6 +1255,7 @@ impl StarConfig {
                 s.burn_powers.clone_from(&burn_powers);
                 s.burn_record.clone_from(&composer.burn_record);
                 s.burn_scheme.clone_from(&composer.scheme_record);
+                s.op_split = op_split;
                 s.face_terms = ledoux.as_ref().map(|l| l.face_terms.clone());
                 s.plan_iterate = self.remesh.then(|| Arc::clone(&mesh.iterate));
                 s.plan_iterate_cats = self.remesh && self.mesh_burn.is_some();
@@ -1403,6 +1433,7 @@ impl StarConfig {
             zbase,
             net_log_tcut,
             max_safe_logt_for_rates,
+            op_split,
             conv,
             steps_before_use_tdc,
             ledoux_smoothing,
@@ -1517,6 +1548,7 @@ impl StarConfig {
             ("zbase", d(zbase)),
             ("net_log_tcut", d(net_log_tcut)),
             ("max_safe_logt_for_rates", d(max_safe_logt_for_rates)),
+            ("op_split", d(op_split)),
             ("mixing_length_alpha", d(&conv.alpha)),
             ("criterion", d(&conv.criterion)),
             (

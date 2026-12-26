@@ -56,6 +56,7 @@ pub mod mixstages;
 pub mod mlt;
 pub mod network;
 pub mod not_reached;
+pub mod opsplit;
 pub mod overshoot;
 pub mod physics;
 pub mod predictive;

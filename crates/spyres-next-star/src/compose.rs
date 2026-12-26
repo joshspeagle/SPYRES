@@ -199,6 +199,10 @@ pub struct Composer {
     /// the step by more than this fraction ([`Composer::after_structure`]).
     /// `None` runs the pass every try.
     pub mismatch_gate: Option<f64>,
+    /// MESA's operator-split burn of the hot cells (`op_split_burn`,
+    /// [`crate::opsplit`]): the first pass of each try burns them alone
+    /// first, and the coupled solve then has no burn terms in them.
+    pub op_split: Option<crate::opsplit::SharedOpSplit>,
     /// The gate's memory within a try: `(burn energy of the first pass
     /// (erg), its step (s), waiting for the structure)`.
     gate_try: Mutex<(f64, f64, bool)>,
@@ -569,6 +573,7 @@ impl Composer {
             bdf2: false,
             increments: Mutex::new(Increments::default()),
             mismatch_gate: None,
+            op_split: None,
             gate_try: Mutex::new((0.0, 0.0, false)),
         }
     }
@@ -946,6 +951,13 @@ impl Composer {
         dt: f64,
         work: &mut CostCounters,
     ) -> Result<f64, EngineError> {
+        if let Some(os) = &self.op_split {
+            // A later pass of the same try restores the first pass's start,
+            // which is already burned.
+            if !self.later_pass(state, dt) {
+                os.burn(state, dt)?;
+            }
+        }
         if self.response.is_none() && self.mismatch_gate.is_none() {
             return self.solve_n::<P>(state, a, dt, work);
         }
@@ -994,6 +1006,18 @@ impl Composer {
             }
         }
         Ok(burn)
+    }
+
+    /// Whether this call is a later (corrector) pass of the try that
+    /// started at `state.age` with step `dt`.
+    #[allow(clippy::float_cmp)]
+    fn later_pass(&self, state: &State, dt: f64) -> bool {
+        self.corrector
+            && self.passes.lock().ok().and_then(|p| {
+                p.as_ref().map(|(a, h, _, _, n)| {
+                    *a == state.age && *h == dt && *n >= 1
+                })
+            }) == Some(true)
     }
 
     /// [`Composer::solve`] for the network's species count, one of
@@ -1248,6 +1272,20 @@ impl Composer {
         let mut sblk: Arc<BlockSystem>;
         // The response corrector reads the Jacobians and the partials.
         let keep_jac = self.response.is_some();
+        // Cells burned alone this step: no burn terms here.
+        let split: Option<Arc<Vec<bool>>> = match &self.op_split {
+            Some(os) => {
+                let rec = os.record()?;
+                if rec.cells.len() != nz {
+                    return Err(err(format!(
+                        "op_split_burn: the try burned {} cells, the solve has {nz}",
+                        rec.cells.len()
+                    )));
+                }
+                Some(Arc::new(rec.cells))
+            }
+            None => None,
+        };
         let mut r = vec![[0.0; N]; nz];
         let mut f_burn = vec![[0.0; N]; nz];
         // Network outputs of the previous iteration, per zone: a zone whose
@@ -1298,6 +1336,7 @@ impl Composer {
                 let at_start = !extrapolated && it == 1;
                 let sg = self.safeguards.clone();
                 let dtc = Arc::clone(&dt_cells);
+                let split = split.clone();
                 let chunks = spyres_next_micro::pool::map_chunks(
                     spyres_next_micro::pool::global(),
                     n_chunks,
@@ -1328,7 +1367,20 @@ impl Composer {
                                     .zip(&y[k])
                                     .all(|(a, b)| a.to_bits() == b.to_bits())
                             });
-                            let (dydt, epsk, ppk) = if let Some(m) = reuse {
+                            let alone = split.as_ref().is_some_and(|c| c[k]);
+                            let (dydt, epsk, ppk) = if alone {
+                                // No burn terms: the block is the
+                                // identity (`hydro_chem_eqns.f90:113-114`).
+                                for j in 0..N {
+                                    for i in 0..N {
+                                        dd.push(if i == j { 1.0 } else { 0.0 });
+                                    }
+                                }
+                                if keep_jac {
+                                    jj.extend(std::iter::repeat_n(0.0, NN));
+                                }
+                                ([0.0; N], [0.0; 3], [0.0; N3])
+                            } else if let Some(m) = reuse {
                                 // The same Jacobian at the same burn step
                                 // (`dtc` is fixed within this solve): the
                                 // same block.

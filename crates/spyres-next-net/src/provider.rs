@@ -328,6 +328,22 @@ impl CompiledNetwork {
         Ok(())
     }
 
+    /// `max_safe_logT_for_rates` ([`CompiledNetwork::set_max_safe_logt`]).
+    #[must_use]
+    pub fn max_safe_logt(&self) -> f64 {
+        match &self.net {
+            Kind::General(n) => n.max_safe_logt(),
+            Kind::Approx21(n) => n.max_safe_logt(),
+        }
+    }
+
+    /// Per-reaction rate multipliers (MESA `rate_factors`), in the
+    /// network's reaction order.
+    #[must_use]
+    pub fn rate_factors(&self) -> &[f64] {
+        &self.rate_factors
+    }
+
     /// The network definition.
     #[must_use]
     pub fn general_info(&self) -> &NetGeneralInfo {

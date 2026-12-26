@@ -1827,16 +1827,30 @@ fn solver_tuning_and_switched_off_controls_are_classed_and_live_ones_stay_refuse
     // and the live gradT excess reduction stays refused.
     let c = read(
         "  new_Z = 0.03\n  change_initial_Z = .true.\n",
-        "  op_split_burn = .true.\n  op_split_burn_min_T = 1d9\n  okay_to_reduce_gradT_excess = .true.\n  gradT_excess_f2 = 1d-2\n",
+        "  op_split_burn = .true.\n  op_split_burn_min_T = 1d9\n  op_split_burn_min_T_for_variable_T_solver = 1d10\n  okay_to_reduce_gradT_excess = .true.\n  gradT_excess_f2 = 1d-2\n",
     );
     starts(&c, "star_job", "new_z", "Borrowed(");
-    starts(&c, "controls", "op_split_burn_min_t", "Shortcut(");
+    // The split burn of the hot cells is ported (`#2205`); its
+    // constant-density branch is not, and a threshold that selects it is
+    // refused by name.
+    starts(&c, "controls", "op_split_burn", "Honoured(");
+    starts(&c, "controls", "op_split_burn_min_t", "Honoured(");
+    starts(&c, "controls", "fe56ec_fake_factor", "Honoured(");
     let refused = c.report.refused_keys();
     assert!(
         refused.contains("okay_to_reduce_gradt_excess"),
         "{refused:?}"
     );
     assert!(refused.contains("gradt_excess_f2"), "{refused:?}");
+    assert!(
+        refused.contains("op_split_burn_min_t_for_variable_t_solver"),
+        "{refused:?}"
+    );
+    assert_eq!(
+        c.config.op_split.map(|o| (o.min_t, o.burn.max_steps)),
+        Some((1e9, 20000)),
+        "MESA's burn_steps_hard_limit default caps the split burn"
+    );
 }
 
 #[test]

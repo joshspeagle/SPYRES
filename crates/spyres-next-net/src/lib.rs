@@ -29,6 +29,7 @@ pub mod provider;
 mod raw;
 pub mod screen;
 pub mod screen_plan;
+pub mod split_burn;
 pub mod states;
 pub mod store;
 pub mod weak;

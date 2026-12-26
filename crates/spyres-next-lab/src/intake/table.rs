@@ -161,6 +161,81 @@ fn new_z(v: &dyn Values) -> Class {
     }
 }
 
+/// MESA's operator-split burn (`op_split_burn`, `#2205`): with it on, the
+/// run burns the cells at or above `op_split_burn_min_T` alone before the
+/// composition solve ([`spyres_next_star::opsplit`]); `None` with it off
+/// (the other rules then apply).
+fn op_split_controls(
+    name: &str,
+    v: &dyn Values,
+    cfg: &mut StarConfig,
+) -> Option<Class> {
+    let get = |n: &str| v.get("controls", n, 1);
+    if flag(get("op_split_burn")) != Some(true) {
+        return None;
+    }
+    Some(match name {
+        "op_split_burn" => {
+            let (Some(min_t), Some(eps), Some(odescal), Some(steps)) = (
+                real(get("op_split_burn_min_t")),
+                real(get("op_split_burn_eps")),
+                real(get("op_split_burn_odescal")),
+                real(get("burn_steps_hard_limit")),
+            ) else {
+                return Some(refused(name, "an op_split_burn control has no value"));
+            };
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let max_steps = steps.max(1.0) as usize;
+            cfg.op_split = Some(spyres_next_star::opsplit::OpSplitSettings {
+                min_t,
+                burn: spyres_next_net::split_burn::SplitBurnControls {
+                    eps,
+                    odescal,
+                    max_steps,
+                },
+            });
+            Class::Honoured(format!(
+                "cells with T_start >= {min_t:e} K burn alone at their start rho and T over the step, before the composition solve, with no burn terms in that solve, eps_nuc = burn_avg_epsnuc without partials and the start energy after the burn (struct_burn_mix.f90:100-118, 954-1151; hydro_energy.f90:230-232); cooler cells keep the engine's composition solve before the structure, where MESA couples them in one Newton solve"
+            ))
+        }
+        "op_split_burn_min_t" | "op_split_burn_eps" | "op_split_burn_odescal" => Class::Honoured(
+            "the split burn's threshold and one-zone integrator controls (struct_burn_mix.f90:860, 1013-1014)".to_owned(),
+        ),
+        "op_split_burn_min_t_for_variable_t_solver" => match real(get(name)) {
+            Some(t) if t >= 1e99 => Class::Honoured(
+                "no cell takes the constant-density solver at 1d99 (struct_burn_mix.f90:825, 1053)".to_owned(),
+            ),
+            _ => refused(
+                name,
+                "the constant-density one-zone burn (struct_burn_mix.f90:1053-1077) is not ported; only values >= 1d99 are taken",
+            ),
+        },
+        "op_split_burn_eps_nuc_infall_limit" => match real(get(name)) {
+            Some(t) if t >= 1e99 => Class::Honoured(
+                "no infall skips the burn at 1d99 (struct_burn_mix.f90:875)"
+                    .to_owned(),
+            ),
+            _ => refused(
+                name,
+                "skipping the split burn on infall (struct_burn_mix.f90:875) is not ported; only values >= 1d99 are taken",
+            ),
+        },
+        "fe56ec_fake_factor" | "min_t_for_fe56ec_fake_factor" => {
+            if v.at_default("controls", name, 1) {
+                Class::Honoured(
+                    "the split burn's fake Fe56 electron captures at MESA's default, which a star sets on its network (net.f90:747-748)".to_owned(),
+                )
+            } else {
+                refused(
+                    name,
+                    "the split burn takes MESA's default fake Fe56 electron captures (1d-7 above 3d9 K); other values are not read",
+                )
+            }
+        }
+        _ => return None,
+    })
+}
+
 /// Controls set away from MESA's default that act only inside MESA's own
 /// Newton iteration or behind a switch that is off (`#2225`); `None` for
 /// the others.
@@ -178,15 +253,9 @@ fn solver_and_switch_controls(name: &str, v: &dyn Values) -> Option<Class> {
         "warning_limit_for_max_residual" => {
             Class::Inert("prints a warning only (star_solver.f90:615-617)")
         }
+        // With op_split_burn on, `op_split_controls` classes it.
         "op_split_burn_min_t" => {
-            if flag(get("op_split_burn")) == Some(true) {
-                Class::Shortcut(
-                    "the engine splits burning from the structure solve at every T; MESA splits it only in cells above op_split_burn_min_T and couples it below (hydro_chem_eqns.f90:113, net.f90:162)"
-                        .to_owned(),
-                )
-            } else {
-                Class::Inert("acts only with op_split_burn (evolve.f90:1221-1225)")
-            }
+            Class::Inert("acts only with op_split_burn (evolve.f90:1221-1225)")
         }
         n if n.starts_with("gradt_excess_")
             && flag(get("okay_to_reduce_gradt_excess")) != Some(true) =>
@@ -1321,6 +1390,12 @@ pub const NAMED: &[(&str, &str)] = &[
     ("controls", "max_rel_delta_ie_for_mesh_total_energy_balance"),
     ("controls", "set_rho_to_dm_div_dv"),
     ("controls", "op_split_burn"),
+    ("controls", "op_split_burn_eps"),
+    ("controls", "op_split_burn_odescal"),
+    ("controls", "op_split_burn_min_t_for_variable_t_solver"),
+    ("controls", "op_split_burn_eps_nuc_infall_limit"),
+    ("controls", "fe56ec_fake_factor"),
+    ("controls", "min_t_for_fe56ec_fake_factor"),
     ("controls", "max_delta_x_for_merge"),
     ("controls", "min_dq_for_xa"),
     ("controls", "logt_max_for_standard_mesh_delta_coeff"),
@@ -2170,6 +2245,11 @@ pub fn classify(
         && group != "eos"
     {
         return Some(Class::Inert("output, terminal or include control"));
+    }
+    if group == "controls" {
+        if let Some(c) = op_split_controls(name, v, cfg) {
+            return Some(c);
+        }
     }
     if let Some(c) = super::rotation::classify(group, name, v) {
         return Some(c);

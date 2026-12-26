@@ -650,11 +650,11 @@ const NOT_APPLIED: &[(&str, &str)] = &[
     ),
     (
         "burn_steps_limit",
-        "op_split_burn only (not supported, refused by the intake)",
+        "the split burn's substep count is not a timestep limit here (timestep.f90:411-424)",
     ),
     (
         "burn_steps_hard_limit",
-        "op_split_burn only (not supported, refused by the intake)",
+        "the split burn's substep count is not a timestep limit here (timestep.f90:411-424); it caps the split burn's substeps (struct_burn_mix.f90:1015)",
     ),
     (
         "diffusion_steps_limit",

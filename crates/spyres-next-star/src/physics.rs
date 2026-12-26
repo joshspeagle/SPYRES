@@ -1484,6 +1484,11 @@ pub struct StarStructure {
     /// The composer's time-scheme word ([`crate::compose::SharedScheme`]),
     /// carried here for the run (`#2225`).
     pub burn_scheme: Option<crate::compose::SharedScheme>,
+    /// MESA's operator-split burn ([`crate::opsplit`]): in the cells the
+    /// try burned alone, `eps_nuc` is the constant `burn_avg_epsnuc` with
+    /// no partials (`hydro_energy.f90:228-232`) and the start energy is the
+    /// burned composition's (`struct_burn_mix.f90:302`).
+    pub op_split: Option<crate::opsplit::SharedOpSplit>,
     /// The Ledoux composition term per face, published by the mixing at
     /// the start of each try (`#2225`, P3a); `None` under Schwarzschild.
     pub face_terms: Option<crate::ledoux::FaceTerms>,
@@ -1731,6 +1736,7 @@ impl StarStructure {
             burn_powers: None,
             burn_record: None,
             burn_scheme: None,
+            op_split: None,
             face_terms: None,
             alpha_slot: None,
             alpha_face: Vec::new(),
@@ -1829,6 +1835,16 @@ impl StarStructure {
                 &mut f.d_ln_rho,
                 &mut f.d_ln_t,
             );
+        }
+        if let Some(os) = &self.op_split {
+            if let Some((cells, avg)) = os.eps_of(trial.n_zones()) {
+                let f = &mut scratch.net.eps_nuc;
+                for (k, _) in cells.iter().enumerate().filter(|(_, c)| **c) {
+                    f.val[k] = avg[k];
+                    f.d_ln_rho[k] = 0.0;
+                    f.d_ln_t[k] = 0.0;
+                }
+            }
         }
         Ok(())
     }
@@ -2104,6 +2120,58 @@ impl StarStructure {
     /// start energies of the cells its material came from (accreted
     /// material at the outer cell's), and its start density the mass
     /// harmonic mean of theirs. No EOS evaluation (`#2225`).
+    /// With the operator-split burn, the start energy of each cell the try
+    /// burned alone: the EOS at the burn's density and temperature with the
+    /// burned composition, MESA's `energy_start` after `do_burn`
+    /// (`struct_burn_mix.f90:112, 163, 302`).
+    fn split_start_energy(
+        &mut self,
+        trial: &State,
+        products: &StepProducts,
+        work: &mut CostCounters,
+    ) -> Result<(), EngineError> {
+        let Some(os) = &self.op_split else {
+            return Ok(());
+        };
+        let rec = os.record()?;
+        if !rec.cells.contains(&true) {
+            return Ok(());
+        }
+        let bad = |message: String| EngineError::Component {
+            component: "star-structure",
+            message,
+        };
+        let nz = trial.n_zones();
+        if rec.cells.len() != nz {
+            return Err(bad(format!(
+                "op_split_burn: the try burned {} cells, the structure has {nz}",
+                rec.cells.len()
+            )));
+        }
+        if let Some(map) = &products.mass_map {
+            if rec.cells[..map.region].contains(&true) {
+                return Err(bad(
+                    "op_split_burn in a cell the mass change rescaled".into(),
+                ));
+            }
+        }
+        let mut out = EosOut::default();
+        timers::count(timers::Count::EosStart, nz as u64);
+        Provider::<Exact>::eval_batch(
+            &self.eos,
+            BatchKey::new(trial.model_number, 9),
+            &rec.burned_batch(&self.network.species),
+            &mut out,
+            &mut (),
+            work,
+        )
+        .map_err(|e| bad(format!("split-burn start EOS: {e}")))?;
+        for (k, _) in rec.cells.iter().enumerate().filter(|(_, c)| **c) {
+            self.e_start[k] = out.e.val[k];
+        }
+        Ok(())
+    }
+
     fn remapped_held_start(&mut self, map: &MassMap) {
         for k in 0..map.region {
             let (mut m, mut e, mut v) = (0.0, 0.0, 0.0);
@@ -2910,8 +2978,15 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
             if let Some(map) = &products.mass_map {
                 self.remapped_held_start(map);
             }
+            self.split_start_energy(trial, products, work)?;
             self.set_bdf_try(products, dt);
             return Ok(());
+        }
+        if self.op_split.is_some() {
+            return Err(EngineError::Component {
+                component: "star-structure",
+                message: "op_split_burn needs the held start energy".into(),
+            });
         }
         if self.time_scheme == TimeScheme::Bdf2 {
             return Err(EngineError::Component {
