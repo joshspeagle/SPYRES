@@ -147,6 +147,9 @@ pub struct Composer {
     /// `h1` or `he4` between predictor and corrector (relative above the
     /// floors of the burn measure), shared with the splitting component.
     pub split_error: Arc<Mutex<f64>>,
+    /// The response corrector's bound on the next step, shared with the
+    /// step controller ([`crate::time::StepHint`], `#2226`).
+    pub dt_hint: crate::time::StepHint,
     /// The remesher's count of remeshes (`#2222`), when the mesh changes:
     /// a start state recorded on an earlier mesh is then interpolated onto
     /// the current one for the prediction. `None` keeps a fixed mesh.
@@ -425,6 +428,7 @@ impl Clone for Composer {
         c.burn_record.clone_from(&self.burn_record);
         c.scheme_record.clone_from(&self.scheme_record);
         c.split_error = Arc::clone(&self.split_error);
+        c.dt_hint = self.dt_hint.clone();
         c.mesh_generation.clone_from(&self.mesh_generation);
         c.block = self.block.clone();
         c.quiet_rule = self.quiet_rule;
@@ -572,6 +576,7 @@ impl Composer {
             scheme_record: None,
             response_try: Mutex::new(ResponseTry::default()),
             split_error: Arc::new(Mutex::new(0.0)),
+            dt_hint: crate::time::StepHint::default(),
             mesh_generation: None,
             block: block_solve::Settings::new(Kernel::Lu),
             quiet_rule: true,
@@ -1038,6 +1043,7 @@ impl Composer {
         }
         if !second {
             t.go = false;
+            t.pass = 0;
         }
         drop(t);
         let burn = self.solve_n::<P>(state, a, dt, work)?;
@@ -2325,10 +2331,13 @@ impl Composer {
                 t.ln_t.len()
             )));
         }
+        self.refuse_split_cells()?;
         let est =
             response::estimate(&rec.eps, &trial.dm, &trial.ln_rho, &trial.ln_t);
         t.estimate = est;
         t.go = est > r.second_pass_above;
+        t.pass += 1;
+        let first = t.pass == 1;
         let s = response::region_h1_change(
             &rec.region,
             &trial.ln_rho,
@@ -2340,6 +2349,7 @@ impl Composer {
         let n = sp.n();
         let mut changed = false;
         let mut clipped = 0u64;
+        let mut max_clip = 0.0f64;
         let mut inc: Option<Vec<Vec<f64>>> = if self.bdf2 {
             self.increments
                 .lock()
@@ -2363,17 +2373,20 @@ impl Composer {
             })?;
             dy[sp.h1] += s[k];
             dy[sp.he4] -= 0.25 * s[k];
+            let mut clip = 0.0;
             let mut x: Vec<f64> = (0..n)
                 .map(|i| {
                     let v = trial.x.get(i, k) + sp.a()[i] * dy[i];
                     if v < 0.0 {
                         clipped += 1;
+                        clip -= v;
                         0.0
                     } else {
                         v
                     }
                 })
                 .collect();
+            max_clip = max_clip.max(clip);
             let sum: f64 = x.iter().sum();
             for v in &mut x {
                 *v /= sum;
@@ -2387,6 +2400,9 @@ impl Composer {
                 }
                 trial.x.set(i, k, v);
             }
+        }
+        if first {
+            self.step_control(r, &t, trial, &rec, max_clip)?;
         }
         drop(t);
         // The correction is part of the step's burn increment (`#2226`).
@@ -2404,6 +2420,88 @@ impl Composer {
             self.energy_mismatch::<P>(trial, &rec)?;
         }
         Ok(changed)
+    }
+
+    /// Refuses a try in which a cell burned alone (`op_split_burn`): the
+    /// response corrector has no burn record to move it by (`#2226`).
+    fn refuse_split_cells(&self) -> Result<(), EngineError> {
+        match &self.op_split {
+            Some(os) if os.record()?.cells.iter().any(|&c| c) => Err(err(
+                "response corrector: a cell burned alone (op_split_burn) has \
+                 no burn record for the move; not supported (#2226)"
+                    .into(),
+            )),
+            _ => Ok(()),
+        }
+    }
+
+    /// The response corrector's step control after the first structure
+    /// stage of a try (`#2226`): the neglected burn energy against the
+    /// gross burning ([`response::estimate_gross`]) sets the bound on the
+    /// next step, `0.9 dt (limit / estimate)^(1 / order)`
+    /// ([`ResponseCorrector::est_order`]), and the try is rejected,
+    /// recoverably, when the estimate is over
+    /// [`ResponseCorrector::reject_est_above`] or the move clipped more
+    /// than [`ResponseCorrector::reject_clip_above`] from one cell
+    /// (`max_clip`, a mass fraction). The retry takes the bound
+    /// ([`crate::time::StarController`]).
+    fn step_control(
+        &self,
+        r: ResponseCorrector,
+        t: &ResponseTry,
+        trial: &State,
+        rec: &response::BurnRecord,
+        max_clip: f64,
+    ) -> Result<(), EngineError> {
+        let on = r.reject_est_above.is_finite();
+        if !on && !r.reject_clip_above.is_finite() {
+            return Ok(());
+        }
+        let est = response::estimate_gross(
+            &rec.eps,
+            &trial.dm,
+            &trial.ln_rho,
+            &trial.ln_t,
+        );
+        let dt = t.dt.first().copied().unwrap_or(0.0);
+        let hint = (on && r.est_order > 0.0).then(|| {
+            if est > 0.0 {
+                0.9 * dt
+                    * <spyres_next_num::Exact as MathPolicy>::pow(
+                        r.reject_est_above / est,
+                        1.0 / r.est_order,
+                    )
+            } else {
+                f64::MAX
+            }
+        });
+        self.dt_hint.set(hint);
+        if crate::diag::enabled() {
+            crate::diag::set(
+                "response_step",
+                format!(
+                    "estimate {est:.3e} clipped {max_clip:.3e} dt {dt:.4e} \
+                     bound {:.4e}",
+                    hint.unwrap_or(f64::NAN)
+                ),
+            );
+        }
+        if est > r.reject_est_above || max_clip > r.reject_clip_above {
+            self.safeguards.record(|s| s.response_rejected += 1);
+            return Err(recoverable(
+                SolveError::Micro(MicroError::OutOfDomain {
+                    provider: crate::time::RESPONSE_REJECT,
+                    zone: 0,
+                }),
+                format!(
+                    "response corrector: try rejected, estimate {est:.3e} \
+                     (limit {:.1e}), clipped mass fraction {max_clip:.3e} \
+                     (limit {:.1e})",
+                    r.reject_est_above, r.reject_clip_above
+                ),
+            ));
+        }
+        Ok(())
     }
 
     /// The lab gate ([`Composer::mismatch_gate`]) after the first

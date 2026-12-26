@@ -70,6 +70,9 @@ pub struct SafeguardTally {
     /// Negative mass fractions the response corrector's back substitution
     /// set to zero ([`crate::compose::Composer::after_structure`]).
     pub response_clipped: u64,
+    /// Tries the response corrector's step control rejected
+    /// ([`crate::compose::Composer::after_structure`], `#2226`).
+    pub response_rejected: u64,
     /// Nuclear energy of the latest composition solve (erg): `dt sum dm
     /// eps_nuc` with the network at the solve's last iterate and its
     /// predicted `rho`, `T` ([`crate::compose::Composer::advance`]). Under

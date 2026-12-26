@@ -2457,6 +2457,7 @@ fn stop_reason(
 ) -> Option<(StopKind, String)> {
     if matches!(cfg.corrector, crate::recipe::CorrectorPass::Response(_))
         && n >= cfg.schedule.len()
+        && !cfg.response_unscheduled()
     {
         // Error control would take the skipped passes' estimates as the
         // splitting error (`#2226`).

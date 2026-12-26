@@ -1008,11 +1008,23 @@ pub fn run_with(
         cfg.mismatch_gate = Some(m0);
     }
     // `STAR_CORRECTOR_RESPONSE=1` (`#2226`): the response corrector, with
-    // `STAR_RESPONSE_PASS_ABOVE=<estimate>` its second-pass threshold.
+    // `STAR_RESPONSE_PASS_ABOVE=<estimate>` its second-pass threshold and
+    // its step control's limits `STAR_RESPONSE_REJECT_EST=<estimate>`,
+    // `STAR_RESPONSE_REJECT_CLIP=<mass fraction>` (infinite: off) and
+    // order `STAR_RESPONSE_EST_ORDER=<p>` (0: no step bound).
     if on("STAR_CORRECTOR_RESPONSE")? {
         let mut r = ResponseCorrector::default();
         if let Some(t) = num("STAR_RESPONSE_PASS_ABOVE")? {
             r.second_pass_above = t;
+        }
+        if let Some(t) = num("STAR_RESPONSE_REJECT_EST")? {
+            r.reject_est_above = t;
+        }
+        if let Some(t) = num("STAR_RESPONSE_REJECT_CLIP")? {
+            r.reject_clip_above = t;
+        }
+        if let Some(t) = num("STAR_RESPONSE_EST_ORDER")? {
+            r.est_order = t;
         }
         cfg.corrector = CorrectorPass::Response(r);
     }
@@ -2006,8 +2018,8 @@ pub fn run_with(
     if let CorrectorPass::Response(_) = cfg.corrector {
         let _ = writeln!(
             txt,
-            "response corrector (#2226): second passes run {}, skipped {}; negative mass fractions clipped in the back substitution {}",
-            sg.response_passes, sg.response_skipped, sg.response_clipped
+            "response corrector (#2226): second passes run {}, skipped {}; negative mass fractions clipped in the back substitution {}; tries rejected by its step control {}",
+            sg.response_passes, sg.response_skipped, sg.response_clipped, sg.response_rejected
         );
     }
     let _ = writeln!(
@@ -2197,7 +2209,10 @@ const KNOWN_ENV: &[(&str, Form)] = &[
         "STAR_REMESH_REFRESH",
         Form::Words(&["full", "exact", "held"]),
     ),
+    ("STAR_RESPONSE_EST_ORDER", Form::Real),
     ("STAR_RESPONSE_PASS_ABOVE", Form::Real),
+    ("STAR_RESPONSE_REJECT_CLIP", Form::Real),
+    ("STAR_RESPONSE_REJECT_EST", Form::Real),
     ("STAR_ROW", Form::Words(&["fresh", "shifted"])),
     ("STAR_ROW_LIMIT", Form::Real),
     ("STAR_ROW_STRIDE", Form::Count),

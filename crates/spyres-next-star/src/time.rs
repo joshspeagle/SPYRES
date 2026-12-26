@@ -737,6 +737,43 @@ impl Splitting for LieSplitting {
     }
 }
 
+/// The provider named by the response corrector's rejection of a try
+/// ([`crate::compose::Composer::after_structure`], `#2226`).
+pub const RESPONSE_REJECT: &str = "response corrector move";
+
+/// The response corrector's bound on the next step (s), written by the
+/// composition solve after the first structure stage of each try and read
+/// once by [`StarController`] (`#2226`): a bound on the accepted step's
+/// successor, and the retry step after the corrector rejected the try.
+/// Clones share one slot; equality compares the held values.
+#[derive(Debug, Clone, Default)]
+pub struct StepHint(std::sync::Arc<std::sync::Mutex<Option<f64>>>);
+
+impl StepHint {
+    /// Replaces the held bound.
+    pub fn set(&self, h: Option<f64>) {
+        if let Ok(mut g) = self.0.lock() {
+            *g = h;
+        }
+    }
+
+    /// Takes the held bound, leaving none.
+    #[must_use]
+    pub fn take(&self) -> Option<f64> {
+        self.0.lock().ok().and_then(|mut g| g.take())
+    }
+
+    fn peek(&self) -> Option<f64> {
+        self.0.lock().ok().and_then(|g| *g)
+    }
+}
+
+impl PartialEq for StepHint {
+    fn eq(&self, other: &Self) -> bool {
+        self.peek().map(f64::to_bits) == other.peek().map(f64::to_bits)
+    }
+}
+
 /// A controller that takes its steps from a schedule (for example the
 /// frozen engine's steps, to compare at equal `dt`), and after the
 /// schedule ends behaves as `fallback`. It accepts every scheduled try and
@@ -749,6 +786,10 @@ pub struct StarController {
     pub fallback: MesaController,
     /// Steps taken from the schedule so far.
     pub scheduled_taken: u64,
+    /// The response corrector's step bound (`#2226`): after the schedule
+    /// it bounds the next step; a try the corrector rejected retries at
+    /// the bound, kept within `[0.1, retry_factor] dt`.
+    pub hint: StepHint,
 }
 
 impl Component for StarController {
@@ -785,8 +826,14 @@ impl Controller for StarController {
         order: u32,
         rails: &Rails,
     ) -> StepDecision {
+        let hint = self.hint.take();
         if self.schedule.is_empty() {
-            return self.fallback.decide(dt, a, order, rails);
+            return match self.fallback.decide(dt, a, order, rails) {
+                StepDecision::Accept { next_dt } => StepDecision::Accept {
+                    next_dt: hint.map_or(next_dt, |h| next_dt.min(h)),
+                },
+                reject @ StepDecision::Reject { .. } => reject,
+            };
         }
         // `dt` was the scheduled step: accept and move to the next one.
         StepDecision::Accept {
@@ -815,6 +862,19 @@ impl Controller for StarController {
         failure: &SolveError,
         rails: &Rails,
     ) -> f64 {
+        let hint = self.hint.take();
+        if let (
+            SolveError::Micro(
+                spyres_next_engine::error::MicroError::OutOfDomain {
+                    provider: RESPONSE_REJECT,
+                    ..
+                },
+            ),
+            Some(h),
+        ) = (failure, hint)
+        {
+            return h.clamp(0.1 * dt, dt * self.fallback.retry_factor);
+        }
         self.fallback.on_failure(dt, failure, rails)
     }
 }
@@ -900,6 +960,62 @@ mod tests {
             StepDecision::Accept { next_dt }
                 if next_dt.to_bits() == f64::MAX.to_bits()
         ));
+    }
+
+    /// `#2226`: the response corrector's step bound caps the next step
+    /// after an accepted try, a try it rejected retries at the bound kept
+    /// within `[0.1, retry_factor] dt`, another failure ignores it, and
+    /// each bound is read once.
+    #[test]
+    fn the_response_bound_caps_the_next_step_and_sets_the_retry_once() {
+        let rails = Rails {
+            min_dt: 0.0,
+            max_dt: f64::MAX,
+            max_growth: f64::MAX,
+            limits: Vec::new(),
+        };
+        let a = Assessment {
+            ratio: 0.5,
+            limiting: None,
+            ratios: [0.0; spyres_next_engine::budget::N_SOURCES],
+        };
+        let hint = StepHint::default();
+        let mut c = StarController {
+            fallback: MesaController {
+                exponent: 0.0,
+                retry_factor: 0.75,
+                ..MesaController::default()
+            },
+            hint: hint.clone(),
+            ..StarController::default()
+        };
+        let next = |c: &mut StarController| match c.decide(1e4, &a, 1, &rails) {
+            StepDecision::Accept { next_dt } => next_dt,
+            StepDecision::Reject { .. } => unreachable!("ratio 0.5"),
+        };
+        hint.set(Some(2.5e3));
+        assert_eq!(next(&mut c), 2.5e3);
+        assert_eq!(next(&mut c), f64::MAX, "read once");
+        let reject = SolveError::Micro(
+            spyres_next_engine::error::MicroError::OutOfDomain {
+                provider: RESPONSE_REJECT,
+                zone: 0,
+            },
+        );
+        for (h, retry) in [(2.5e3, 2.5e3), (1.0, 1e3), (9e3, 7.5e3)] {
+            hint.set(Some(h));
+            assert_eq!(c.on_failure(1e4, &reject, &rails), retry, "{h}");
+        }
+        assert_eq!(c.on_failure(1e4, &reject, &rails), 7.5e3, "no bound");
+        hint.set(Some(2.5e3));
+        let other = SolveError::Micro(
+            spyres_next_engine::error::MicroError::OutOfDomain {
+                provider: "eos",
+                zone: 3,
+            },
+        );
+        assert_eq!(c.on_failure(1e4, &other, &rails), 7.5e3);
+        assert_eq!(hint.take(), None, "taken by the failure");
     }
 
     /// `#2226`: the change measure as a limit gives, together with the

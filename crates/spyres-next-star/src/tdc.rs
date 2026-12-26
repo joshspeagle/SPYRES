@@ -73,8 +73,14 @@ pub const Z_BRACKET: (f64, f64) = (-100.0, 100.0);
 /// Scaled residual `|Q| / scale` at which the root is accepted.
 pub const RESIDUAL_TOL: f64 = 1e-12;
 /// MESA's residual tolerance of the TDC root (`tdc.f90:245`): a root whose
-/// bracket has collapsed to rounding is accepted only at or below it.
+/// bracket has collapsed to rounding is accepted at or below it (or below
+/// [`MESA_CORRECTION_TOL`] in the Newton correction).
 pub const MESA_RESIDUAL_TOL: f64 = 1e-8;
+/// MESA's correction tolerance of the TDC root (`tdc.f90:244,308`): when a
+/// collapsed bracket has residual above [`MESA_RESIDUAL_TOL`], it is still
+/// accepted if `dQ/dZ` is finite and nonzero (`>= 1e-99`) and
+/// `|Q / (dQ/dZ)| < MESA_CORRECTION_TOL`.
+pub const MESA_CORRECTION_TOL: f64 = 1e-13;
 
 /// TDC controls, MESA's names and defaults (`star/defaults/
 /// controls.defaults`).
@@ -234,8 +240,10 @@ pub struct RootInfo {
     pub residual: f64,
     /// `dQ/dY` at the root (erg s^-1).
     pub dq_dy: f64,
-    /// Accepted because the bracket collapsed to rounding, with `residual`
-    /// above [`RESIDUAL_TOL`] (and at most [`MESA_RESIDUAL_TOL`]).
+    /// Accepted because the bracket collapsed to rounding with `residual`
+    /// above [`RESIDUAL_TOL`], either at or below [`MESA_RESIDUAL_TOL`]
+    /// (`tdc.f90:245`) or with finite nonzero `dQ/dZ` (`>= 1e-99`) and
+    /// `|Q / (dQ/dZ)| < MESA_CORRECTION_TOL` (`tdc.f90:244,297-308`).
     pub collapsed: bool,
     /// `d v_c / dY` at the root (cm s^-1).
     pub dvc_dy: f64,
@@ -663,7 +671,15 @@ fn root<P: MathPolicy>(
             hi = z;
         }
         if hi - lo <= 4.0 * f64::EPSILON * lo.abs().max(hi.abs()).max(1.0) {
-            if info.residual > MESA_RESIDUAL_TOL {
+            // Match `tdc.f90:245,297-308`: accept a collapsed bracket if the
+            // residual meets MESA's limit, or else if `dQ/dZ` is finite and
+            // nonzero and `|Q / (dQ/dZ)| < 1e-13`; keep the error for jumps
+            // with large residuals and for degenerate derivatives.
+            let small_correction = dqdz.is_finite() && dqdz.abs() >= 1e-99 && {
+                let corr = q / dqdz;
+                corr.is_finite() && corr.abs() < MESA_CORRECTION_TOL
+            };
+            if info.residual > MESA_RESIDUAL_TOL && !small_correction {
                 return Err(TdcError::NotConverged);
             }
             info.collapsed = true;
@@ -891,4 +907,132 @@ pub fn tdc<R: Real>(
         path: sol.path,
         root: sol.root,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use spyres_next_num::Exact;
+
+    use super::*;
+
+    fn linear_terms(l: f64, l0: f64) -> TdcTerms<D1<Exact>> {
+        let c = D1::<Exact>::cst;
+        TdcTerms {
+            a0: c(0.0),
+            c0: c(0.0),
+            l: c(l),
+            l0: c(l0),
+            gradl: c(0.0),
+            grada: c(0.3),
+            t: c(1.0e5),
+            rho: c(1.0e-3),
+            dv: c(0.0),
+            cp: c(1.0e8),
+            kap: c(1.0),
+            hp: c(1.0e9),
+            corr: c(1.0),
+            eq_div_w: c(0.0),
+            h: c(1.0e13),
+        }
+    }
+
+    fn linear_controls() -> TdcControls {
+        let mut k = TdcControls::mesa(2.0);
+        k.include_mlt_corr = false;
+        k
+    }
+
+    #[test]
+    fn collapsed_bracket_with_small_correction_is_accepted() {
+        let k = linear_controls();
+        // Bracket collapses on iteration 1 at z_mid = -0.5 * eps, where
+        // exp(-0.5 * eps) = 1 - 0.5 * eps so q = eps > 0, residual > 1e-8,
+        // and |Q / (dQ/dZ)| ~ 0.5 * eps < 1e-13.
+        let terms = linear_terms(2.0, 2.0);
+        let scale = 1.0e-10;
+        let (lo, hi) = (-2.0 * f64::EPSILON, f64::EPSILON);
+        let z_mid = 0.5 * (lo + hi);
+        let (q, dqdz, _, _, _) = q_at(&k, 1.0, &terms, true, z_mid);
+        assert!(q.abs() / scale > MESA_RESIDUAL_TOL);
+        assert!(dqdz.is_finite() && dqdz.abs() >= 1.0e-99);
+        assert!((q / dqdz).abs() < MESA_CORRECTION_TOL);
+        let (z, info) = root(&k, 1.0, scale, &terms, true, (lo, hi))
+            .expect("small correction at collapsed bracket should accept");
+        assert_eq!(z, z_mid);
+        assert!(info.collapsed);
+        assert!(info.residual > MESA_RESIDUAL_TOL);
+    }
+
+    #[test]
+    fn collapsed_bracket_with_small_residual_and_large_correction_is_accepted()
+    {
+        let k = linear_controls();
+        // At Z ~ 500, 4 * eps * Z ~ 4.44e-13 > MESA_CORRECTION_TOL. With
+        // scale = l * 1e-4, residual ~ 1.39e-9 is in (RESIDUAL_TOL, 1e-8], so
+        // the residual rule accepts even though |Q / (dQ/dZ)| >= 1e-13.
+        let z0 = 500.0;
+        let step = f64::EPSILON * z0;
+        let lo = z0;
+        let hi = z0 + 3.0 * step;
+        let z_mid = 0.5 * (lo + hi);
+        let z_star = z0 + 2.75 * step;
+        let l = z_star.exp();
+        let terms = linear_terms(l, 1.0);
+        let scale = l * 1.0e-4;
+        let (q, dqdz, _, _, _) = q_at(&k, 1.0, &terms, true, z_mid);
+        let residual = q.abs() / scale;
+        assert!(residual > RESIDUAL_TOL && residual <= MESA_RESIDUAL_TOL);
+        assert!((q / dqdz).abs() >= MESA_CORRECTION_TOL);
+        let (_, info) = root(&k, 1.0, scale, &terms, true, (lo, hi))
+            .expect("residual <= MESA_RESIDUAL_TOL should accept");
+        assert!(info.collapsed);
+        assert!(info.residual > RESIDUAL_TOL);
+        assert!(info.residual <= MESA_RESIDUAL_TOL);
+    }
+
+    #[test]
+    fn collapsed_bracket_with_large_residual_and_large_correction_is_rejected()
+    {
+        let k = linear_controls();
+        // Same collapsed bracket with residual > MESA_RESIDUAL_TOL and
+        // |Q / (dQ/dZ)| >= 1e-13 must still fail.
+        let z0 = 500.0;
+        let step = f64::EPSILON * z0;
+        let lo = z0;
+        let hi = z0 + 3.0 * step;
+        let z_mid = 0.5 * (lo + hi);
+        let z_star = z0 + 2.75 * step;
+        let l = z_star.exp();
+        let terms = linear_terms(l, 1.0);
+        let scale = l * 1.0e-6;
+        let (q, dqdz, _, _, _) = q_at(&k, 1.0, &terms, true, z_mid);
+        let residual = q.abs() / scale;
+        assert!(residual > MESA_RESIDUAL_TOL);
+        assert!((q / dqdz).abs() >= MESA_CORRECTION_TOL);
+        assert_eq!(
+            root(&k, 1.0, scale, &terms, true, (lo, hi)),
+            Err(TdcError::NotConverged)
+        );
+    }
+
+    #[test]
+    fn collapsed_bracket_with_degenerate_derivative_is_rejected() {
+        let k = linear_controls();
+        // Same collapsed bracket as the accepted case, scaled by 2^-400 so
+        // residual > MESA_RESIDUAL_TOL and |dQ/dZ| < 1e-99 rejects per
+        // `tdc.f90:297`.
+        let s = 2.0_f64.powi(-400);
+        let terms = linear_terms(2.0 * s, 2.0 * s);
+        let scale = 1.0e-10 * s;
+        let (lo, hi) = (-2.0 * f64::EPSILON, f64::EPSILON);
+        let z_mid = 0.5 * (lo + hi);
+        let (q, dqdz, _, _, _) = q_at(&k, 1.0, &terms, true, z_mid);
+        assert!(q.abs() / scale > MESA_RESIDUAL_TOL);
+        assert!(dqdz.abs() < 1.0e-99);
+        assert!((q / dqdz).abs() < MESA_CORRECTION_TOL);
+        assert_eq!(
+            root(&k, 1.0, scale, &terms, true, (lo, hi)),
+            Err(TdcError::NotConverged)
+        );
+    }
 }

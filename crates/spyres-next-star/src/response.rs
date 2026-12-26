@@ -47,25 +47,50 @@ use crate::dense::{lu_factor, lu_solve};
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ResponseCorrector {
     /// A second pass runs when the estimated neglected burn energy, as a
-    /// fraction of the step's nuclear energy ([`estimate`]), exceeds this
-    /// (default `1e-4`).
+    /// fraction of the step's nuclear energy ([`estimate`]), exceeds this.
+    /// Default infinite (no second pass): the step control of
+    /// [`ResponseCorrector::reject_est_above`] keeps the estimate small
+    /// instead, at a fraction of the cost (`#2226`).
     pub second_pass_above: f64,
     /// A species follows its balance in the response when `dt |J_ii|`
-    /// exceeds this (default `10`); slower species keep their abundance.
+    /// exceeds this; slower species keep their abundance. Default `0`:
+    /// every species, the full backward Euler linearisation, which keeps
+    /// `sum_i A_i dY_i = 0` to round-off; a positive cut drops what fast
+    /// fuels hand to slow products, so the sum of mass fractions departs
+    /// from 1 at first order (`#2226`).
     pub fast_rate_above: f64,
     /// The composition solve's stop with this corrector (default `1e-7`,
     /// in place of the single pass's
     /// [`crate::recipe::StarConfig::compose_stop`]): at `1e-5` the
     /// stopping error dominated the energy mismatch the corrector removes.
     pub compose_stop: f64,
+    /// Step control (`#2226`): a try is rejected when its neglected burn
+    /// energy, against the gross burning `sum dm |eps|` of the star
+    /// ([`estimate_gross`]), exceeds this (default `1e-4`); infinite
+    /// turns the step control off.
+    pub reject_est_above: f64,
+    /// Step control (`#2226`): a try is rejected when the move clips more
+    /// than this mass fraction from one cell, fuel the linear move
+    /// overshot (default `5e-4`, MESA's `sum_xa_hard_limit` before
+    /// silicon burning); infinite turns this test off.
+    pub reject_clip_above: f64,
+    /// The estimate's order in `dt` for the step control (default `1`,
+    /// measured: the order is near 1 at long steps and 2 to 3.5 at short
+    /// ones, so `1` never overshoots). The next step, and the retry after
+    /// a rejection, is bounded by `0.9 dt (limit / estimate)^(1 / order)`
+    /// ([`crate::time::StepHint`]); `0` sets no bound.
+    pub est_order: f64,
 }
 
 impl Default for ResponseCorrector {
     fn default() -> Self {
         Self {
-            second_pass_above: 1e-4,
-            fast_rate_above: 10.0,
+            second_pass_above: f64::INFINITY,
+            fast_rate_above: 0.0,
             compose_stop: 1e-7,
+            reject_est_above: 1e-4,
+            reject_clip_above: 5e-4,
+            est_order: 1.0,
         }
     }
 }
@@ -109,6 +134,9 @@ pub(crate) struct ResponseTry {
     pub estimate: f64,
     /// The first pass's burn measure, returned by a skipped pass.
     pub first_burn: f64,
+    /// Structure stages of this try that read a burn (`0` before the
+    /// first).
+    pub pass: u32,
 }
 
 /// Which of the `n` species are fast on the step: `dt |J_ii| > cut`.
@@ -373,9 +401,53 @@ pub fn estimate(
     }
 }
 
+/// [`estimate`]'s neglected energy rate against the gross burning of the
+/// whole star, `sum dm eps (d ln eps)^2 / 2` over cells with `eps > 0`
+/// divided by `sum dm |eps|` over all cells (`#2226`). Unlike the net
+/// release, the gross burning does not vanish where production and
+/// losses cancel, so the ratio stays a measure of the step's error there.
+#[must_use]
+pub fn estimate_gross(
+    rec: &[[f64; 5]],
+    dm: &[f64],
+    ln_rho: &[f64],
+    ln_t: &[f64],
+) -> f64 {
+    let (mut num, mut den) = (0.0f64, 0.0f64);
+    for k in 0..rec.len() {
+        let [e, er, et, lr, lt] = rec[k];
+        den += dm[k] * e.abs();
+        if e > 0.0 {
+            let d = (er * (ln_rho[k] - lr) + et * (ln_t[k] - lt)) / e;
+            num += dm[k] * e * d * d * 0.5;
+        }
+    }
+    if den > 0.0 {
+        num / den
+    } else {
+        0.0
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `#2226`: [`estimate_gross`] divides the neglected energy of the
+    /// burning cells by the gross burning of every cell, so a cell with
+    /// losses lowers it where [`estimate`] ignores the cell; values exact
+    /// in binary.
+    #[test]
+    fn the_gross_estimate_counts_losses_in_the_denominator() {
+        // Cell 0 burns at eps 2 with d eps / d ln T = 4 and moved 0.125
+        // in ln T (d ln eps = 0.25); cell 1 loses 6 and did not move.
+        let rec = [[2.0, 0.0, 4.0, 0.0, 0.0], [-6.0, 0.0, 1.0, 0.0, 0.0]];
+        let (dm, ln_rho, ln_t) = ([1.0, 1.0], [0.0, 0.0], [0.125, 0.0]);
+        assert_eq!(estimate(&rec, &dm, &ln_rho, &ln_t), 0.03125);
+        assert_eq!(estimate_gross(&rec, &dm, &ln_rho, &ln_t), 0.007_812_5);
+        let quiet = [[0.0; 5], [0.0; 5]];
+        assert_eq!(estimate_gross(&quiet, &dm, &ln_rho, &ln_t), 0.0);
+    }
 
     /// Species in the test blocks (two take part in the chain).
     const N: usize = 8;

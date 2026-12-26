@@ -540,10 +540,19 @@ fn restore_continues_bit_identically_with_remeshing_and_the_response_corrector()
     // (it is refused under error control), with remeshing, both its second
     // pass and its skip must occur. The steps are long enough for that on
     // the default mesh: at 1e5 yr and below every second pass is skipped
-    // since cells split with slopes and by the neighbour ratio.
+    // since cells split with slopes and by the neighbour ratio. The second
+    // pass is off by default (`#2226`); it runs here at its former
+    // threshold `1e-4`, without the step control, which would reject the
+    // tries the pass is for.
     let mut cfg = default_config();
     cfg.remesh = true;
-    cfg.corrector = CorrectorPass::Response(ResponseCorrector::default());
+    cfg.corrector = CorrectorPass::Response(ResponseCorrector {
+        second_pass_above: 1e-4,
+        reject_est_above: f64::INFINITY,
+        reject_clip_above: f64::INFINITY,
+        est_order: 0.0,
+        ..ResponseCorrector::default()
+    });
     cfg.schedule = SCHEDULE.iter().map(|f| f * 2e5 * YEAR).collect();
     check_restart_with_a_carried_start(&cfg);
     let t = cfg.safeguards.tally();
@@ -552,6 +561,27 @@ fn restore_continues_bit_identically_with_remeshing_and_the_response_corrector()
         "second passes run {}, skipped {}",
         t.response_passes,
         t.response_skipped
+    );
+}
+
+#[test]
+fn restore_continues_bit_identically_with_the_response_corrector_step_control()
+{
+    // The default corrector: no second pass, the step control rejects the
+    // tries whose estimated neglected burn energy is over its limit and
+    // sets the retry step; the bound lives within one step, so a restore
+    // between steps carries nothing of it (`#2226`).
+    let mut cfg = default_config();
+    cfg.remesh = true;
+    cfg.corrector = CorrectorPass::Response(ResponseCorrector::default());
+    cfg.schedule = SCHEDULE.iter().map(|f| f * 2e5 * YEAR).collect();
+    check_restart_with_a_carried_start(&cfg);
+    let t = cfg.safeguards.tally();
+    assert!(
+        t.response_rejected > 0 && t.response_passes == 0,
+        "tries rejected {}, second passes run {}",
+        t.response_rejected,
+        t.response_passes
     );
 }
 

@@ -837,6 +837,17 @@ impl StarConfig {
         }
     }
 
+    /// Whether the response corrector may run past the step schedule:
+    /// under MESA's limits with no veto, where MESA's limits and the
+    /// corrector's own step control choose the step and no splitting
+    /// estimate judges it (`#2226`). The lab's error control would take
+    /// the skipped passes' estimates as the splitting error, so it stays
+    /// refused there.
+    #[must_use]
+    pub fn response_unscheduled(&self) -> bool {
+        self.mesa_limits && self.veto == f64::INFINITY
+    }
+
     /// The controller used after the schedule: none of its own under
     /// `mesa_limits` (MESA's limits set the step through the rails; a
     /// budget ratio over `veto` rejects the try), the local-error
@@ -917,8 +928,10 @@ impl StarConfig {
             }
         }
         if let CorrectorPass::Response(_) = self.corrector {
-            let why = if self.schedule.is_empty() {
-                Some("needs a step schedule (refused under error control)")
+            let why = if self.schedule.is_empty()
+                && !self.response_unscheduled()
+            {
+                Some("needs a step schedule or MESA's limits without a veto (refused under the lab's error control)")
             } else if !self.coupled_composition {
                 Some("needs the coupled composition solve")
             } else if self.passes != 2 {
@@ -1294,14 +1307,15 @@ impl StarConfig {
         );
         let latch = sticky.active_flag();
         let op_split = self.op_split.map(|o| {
+            // With the response corrector a cell burned alone is refused
+            // when it occurs ([`crate::compose::Composer::after_structure`],
+            // `#2226`).
             assert!(
                 self.coupled_composition
-                    && composer.response.is_none()
                     && !self.bdf2_burn
                     && self.start_energy == StartEnergy::Held,
                 "op_split_burn needs the coupled composition solve with \
-                 backward Euler, no response corrector, and the held start \
-                 energy"
+                 backward Euler and the held start energy"
             );
             Arc::new(crate::opsplit::OpSplit::new(
                 o,
@@ -1395,6 +1409,7 @@ impl StarConfig {
                 schedule: self.schedule.iter().copied().collect(),
                 fallback: self.fallback_controller(),
                 scheduled_taken: 0,
+                hint: composer.dt_hint.clone(),
             },
             limits: self.limits(
                 faces.clone(),
