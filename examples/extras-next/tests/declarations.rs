@@ -145,10 +145,15 @@ fn every_entry_any_inlist_sets_is_declared() {
         for f in inlist_files(&case_dir(case)) {
             set.extend(x_entries(&std::fs::read_to_string(&f).unwrap()));
         }
-        // make_o_ne_wd sets none: its declared entries are read at their
-        // defaults, which keeps its stop inert.
+        // make_o_ne_wd sets none (its declared entries are read at their
+        // defaults, keeping its stop inert); hot_cool_wind and semiconvection
+        // set and read none, only printing end-of-run checks.
         assert!(
-            !set.is_empty() || case == "make_o_ne_wd",
+            !set.is_empty()
+                || matches!(
+                    case,
+                    "make_o_ne_wd" | "hot_cool_wind" | "semiconvection"
+                ),
             "{case}: no x_*ctrl entry found"
         );
         for e in &set {
@@ -328,18 +333,42 @@ fn every_readable_part_has_no_refused_x_entry_after_its_declaration() {
             let mut c = match CaseConfig::read(&f, &inputs()) {
                 Ok(c) => c,
                 Err(e) if e.to_string().contains("namelist") => continue,
+                // R_CrB_star part 2 includes inlist_nzhi, written by part 1's
+                // extras_after_evolve.
+                Err(e)
+                    if case == "R_CrB_star"
+                        && e.to_string().contains("inlist_nzhi") =>
+                {
+                    continue;
+                }
                 Err(e) => panic!("{}: {e}", f.display()),
             };
             c.apply_declaration(&d).unwrap();
             for l in &c.report.lines {
                 if l.name.starts_with("x_") {
-                    assert!(
-                        !matches!(l.class, Class::Refused { .. }),
-                        "{}: {} {:?}",
-                        f.display(),
-                        l.name,
-                        l.class
-                    );
+                    match d.control(&l.name).map(|cd| cd.usage) {
+                        Some(ControlUse::Refused(expected_why)) => {
+                            let Class::Refused { key, why } = &l.class else {
+                                panic!(
+                                    "{}: {} expected Refused, got {:?}",
+                                    f.display(),
+                                    l.name,
+                                    l.class
+                                );
+                            };
+                            assert_eq!(key, &l.name);
+                            assert!(why.contains(expected_why), "{why}");
+                        }
+                        _ => {
+                            assert!(
+                                !matches!(l.class, Class::Refused { .. }),
+                                "{}: {} {:?}",
+                                f.display(),
+                                l.name,
+                                l.class
+                            );
+                        }
+                    }
                 }
             }
             assert!(c

@@ -50,6 +50,9 @@ pub enum ControlUse {
     OutputOnly(&'static str),
     /// Read by nothing in the case's extras.
     Unread,
+    /// Has an effect the engine does not do yet; the intake keeps the
+    /// entry refused with this reason so the scoreboard shows why.
+    Refused(&'static str),
 }
 
 /// One `x_*ctrl` entry of a case and its use.
