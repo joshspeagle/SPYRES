@@ -309,7 +309,214 @@ pub fn limit_sig(a: &mut [f64], dm: &[f64], dt: f64, limit: f64) {
     }
 }
 
+/// The faces' mixing of one transport call, formed before anything is
+/// mixed ([`ConvectiveMixing::form`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Formed {
+    /// Face coefficients `a_k = (4 pi r^2 rho)^2 D / dm_bar` (g s^-1, per
+    /// face, `nz + 1`).
+    pub a: Vec<f64>,
+    /// Face mixing coefficients `D` (cm^2 s^-1, `nz`; face 0 unused).
+    pub d_face: Vec<f64>,
+}
+
 impl ConvectiveMixing {
+    /// The first half of a transport call: the faces' mixing (the Ledoux
+    /// term, the face profile, the mixing table where it is on, singleton
+    /// removal and the sig cap) formed from `state` before anything is
+    /// mixed, with the bookkeeping of the call (face D, core mass, logs).
+    /// [`Self::apply`] then mixes with it; `split_step` is the two in turn.
+    ///
+    /// # Errors
+    ///
+    /// As the transport's `split_step`.
+    #[allow(clippy::too_many_lines)]
+    pub fn form<P: MathPolicy>(
+        &mut self,
+        state: &State,
+        derived: &Derived,
+        dt: f64,
+        work: &mut CostCounters,
+    ) -> Result<Formed, EngineError> {
+        let nz = state.n_zones();
+        let glc = match (&self.conv.criterion, &mut self.ledoux) {
+            (Criterion::Schwarzschild, None) => Vec::new(),
+            (Criterion::Ledoux(_), Some(l)) => l.term::<P>(state, derived, dt)?,
+            (Criterion::Ledoux(_), None) => {
+                return Err(EngineError::Component {
+                    component: "star-convective-mixing",
+                    message: format!(
+                        "the Ledoux criterion needs its composition term{}",
+                        self.ledoux_unavailable
+                            .as_ref()
+                            .map_or_else(String::new, |e| format!(": {e}"))
+                    ),
+                })
+            }
+            (Criterion::Schwarzschild, Some(_)) => {
+                return Err(EngineError::Component {
+                    component: "star-convective-mixing",
+                    message: "a Ledoux composition term under the Schwarzschild criterion".into(),
+                })
+            }
+        };
+        let prof = face_profile_with::<P>(state, derived, self.conv, &glc);
+        work.record(WorkEvent::ProviderZones, 0);
+        let mut a = vec![0.0; nz + 1];
+        let mut d_face = vec![0.0; nz];
+        let mut logged =
+            self.face_log.as_ref().map(|_| vec![[f64::NAN; 4]; nz]);
+        let (mut core, mut env) = (None, None);
+        if (self.core_mass.is_some() || self.env_mass.is_some())
+            && !self.table_on()
+        {
+            return Err(EngineError::Component {
+                component: "star-convective-mixing",
+                message: "the core or envelope mass of the mixing table needs the mixing table (glitch removal, overshoot, predictive mixing or a D_mix floor)".into(),
+            });
+        }
+        if self.table_on() {
+            // MESA's sigma reads `D_mix` (`get_convection_sigmas`,
+            // `star/private/mix_info.f90:1406-1423`), with this crate's face
+            // density as on the plain path.
+            let t = self.mixing_table::<P>(state, derived, &prof, &glc, dt)?;
+            for k in 1..nz {
+                let r = P::exp(state.ln_r[k]);
+                let s = FOUR_PI * r * r * prof[k].0;
+                let dm_bar = 0.5 * (state.dm[k - 1] + state.dm[k]);
+                a[k] = s * s * t.d[k] / dm_bar;
+            }
+            d_face[1..nz].copy_from_slice(&t.d[1..nz]);
+            if self.core_mass.is_some() {
+                core = Some(t.mass_conv_core(self.conv_core_gap_dq_limit));
+            }
+            if self.env_mass.is_some() {
+                env = Some(t.mass_conv_env());
+            }
+            if let Some(l) = logged.as_mut() {
+                for (k, e) in l.iter_mut().enumerate() {
+                    *e = [
+                        f64::from(t.class[k] as u8),
+                        t.d[k],
+                        t.grada[k],
+                        t.grad_l[k],
+                    ];
+                }
+            }
+        } else {
+            for k in 1..nz {
+                let r = P::exp(state.ln_r[k]);
+                let s = FOUR_PI * r * r * prof[k].0;
+                let dm_bar = 0.5 * (state.dm[k - 1] + state.dm[k]);
+                let d = prof[k].1.d_mix.val().max(MIN_D_MIX);
+                a[k] = s * s * d / dm_bar;
+                d_face[k] = d;
+            }
+        }
+        if self.remove_singletons {
+            remove_singletons(&mut a, &state.dm);
+        }
+        limit_sig(&mut a, &state.dm, dt, self.sig_term_limit);
+        let mut held = false;
+        if self.keep_first_pass_d {
+            #[allow(clippy::float_cmp)]
+            match &self.first_pass {
+                Some((age, h, a0))
+                    if *age == state.age && *h == dt && a0.len() == a.len() =>
+                {
+                    a.clone_from(a0);
+                    held = true;
+                }
+                _ => self.first_pass = Some((state.age, dt, a.clone())),
+            }
+        }
+        if let (Some(f), false) = (&self.face_d, held) {
+            if let Ok(mut v) = f.lock() {
+                v.clone_from(&d_face);
+            }
+        }
+        for (slot, value) in [(&self.core_mass, core), (&self.env_mass, env)] {
+            if let (Some(f), Some(c), false) = (slot, value, held) {
+                if let Ok(mut v) = f.lock() {
+                    *v = c;
+                }
+            }
+        }
+        if let Some(f) = &self.face_log {
+            if let Ok(mut v) = f.0.lock() {
+                v.clear();
+                let none = vec![[f64::NAN; 4]; nz];
+                let l = logged.as_ref().unwrap_or(&none);
+                v.extend(prof.iter().zip(&a).zip(l).map(
+                    |(((_, o, _), ak), e)| {
+                        [
+                            o.grad_rad.val(),
+                            o.grad_t.val(),
+                            o.d_mix.val(),
+                            *ak,
+                            e[0],
+                            e[1],
+                            e[2],
+                            e[3],
+                        ]
+                    },
+                ));
+            }
+        }
+        if let Some(f) = &self.mixed_faces {
+            if let Ok(mut v) = f.lock() {
+                v.clear();
+                v.extend(a.iter().map(|x| *x > 0.0));
+            }
+        }
+        Ok(Formed { a, d_face })
+    }
+
+    /// The second half of a transport call: mixes `state` with `formed`
+    /// (coupled to the burn with the composer, else the mixing alone).
+    ///
+    /// # Errors
+    ///
+    /// As the transport's `split_step`.
+    pub fn apply<P: MathPolicy>(
+        &mut self,
+        state: &mut State,
+        formed: &Formed,
+        dt: f64,
+        work: &mut CostCounters,
+    ) -> Result<(), EngineError> {
+        let nz = state.n_zones();
+        let a = &formed.a;
+        if let Some(c) = &self.composer {
+            self.last_burn = c.advance::<P>(state, a, dt, work)?;
+            return Ok(());
+        }
+        if a.iter().all(|v| *v == 0.0) {
+            return Ok(());
+        }
+        let (mut lo, mut up) = (vec![0.0; nz], vec![0.0; nz]);
+        for k in 0..nz {
+            let f = dt / state.dm[k];
+            lo[k] = a[k] * f;
+            up[k] = a[k + 1] * f;
+        }
+        let mut cols: Vec<Vec<f64>> = (0..state.x.n_species())
+            .map(|s| state.x.species(s).to_vec())
+            .collect();
+        let mut views: Vec<&mut [f64]> =
+            cols.iter_mut().map(Vec::as_mut_slice).collect();
+        thomas(&lo, &up, &mut views);
+        for (s, col) in cols.iter().enumerate() {
+            if let Some(k) = col.iter().position(|v| !v.is_finite()) {
+                return Err(EngineError::Component {
+                    component: "star-convective-mixing",
+                    message: format!("non-finite abundance at zone {k}"),
+                });
+            }
+            state.x.species_mut(s).copy_from_slice(col);
+        }
+        Ok(())
+    }
     /// Mixing with convection settings `conv`.
     #[must_use]
     pub fn new(conv: Convection) -> Self {
@@ -474,7 +681,6 @@ impl<P: MathPolicy> Transport<P> for ConvectiveMixing {
         }
     }
 
-    #[allow(clippy::too_many_lines)]
     fn split_step(
         &mut self,
         state: &mut State,
@@ -483,166 +689,8 @@ impl<P: MathPolicy> Transport<P> for ConvectiveMixing {
         dt: f64,
         work: &mut CostCounters,
     ) -> Result<(), EngineError> {
-        let nz = state.n_zones();
-        let glc = match (&self.conv.criterion, &mut self.ledoux) {
-            (Criterion::Schwarzschild, None) => Vec::new(),
-            (Criterion::Ledoux(_), Some(l)) => l.term::<P>(state, derived, dt)?,
-            (Criterion::Ledoux(_), None) => {
-                return Err(EngineError::Component {
-                    component: "star-convective-mixing",
-                    message: format!(
-                        "the Ledoux criterion needs its composition term{}",
-                        self.ledoux_unavailable
-                            .as_ref()
-                            .map_or_else(String::new, |e| format!(": {e}"))
-                    ),
-                })
-            }
-            (Criterion::Schwarzschild, Some(_)) => {
-                return Err(EngineError::Component {
-                    component: "star-convective-mixing",
-                    message: "a Ledoux composition term under the Schwarzschild criterion".into(),
-                })
-            }
-        };
-        let prof = face_profile_with::<P>(state, derived, self.conv, &glc);
-        work.record(WorkEvent::ProviderZones, 0);
-        let mut a = vec![0.0; nz + 1];
-        let mut d_face = vec![0.0; nz];
-        let mut logged =
-            self.face_log.as_ref().map(|_| vec![[f64::NAN; 4]; nz]);
-        let (mut core, mut env) = (None, None);
-        if (self.core_mass.is_some() || self.env_mass.is_some())
-            && !self.table_on()
-        {
-            return Err(EngineError::Component {
-                component: "star-convective-mixing",
-                message: "the core or envelope mass of the mixing table needs the mixing table (glitch removal, overshoot, predictive mixing or a D_mix floor)".into(),
-            });
-        }
-        if self.table_on() {
-            // MESA's sigma reads `D_mix` (`get_convection_sigmas`,
-            // `star/private/mix_info.f90:1406-1423`), with this crate's face
-            // density as on the plain path.
-            let t = self.mixing_table::<P>(state, derived, &prof, &glc, dt)?;
-            for k in 1..nz {
-                let r = P::exp(state.ln_r[k]);
-                let s = FOUR_PI * r * r * prof[k].0;
-                let dm_bar = 0.5 * (state.dm[k - 1] + state.dm[k]);
-                a[k] = s * s * t.d[k] / dm_bar;
-            }
-            d_face[1..nz].copy_from_slice(&t.d[1..nz]);
-            if self.core_mass.is_some() {
-                core = Some(t.mass_conv_core(self.conv_core_gap_dq_limit));
-            }
-            if self.env_mass.is_some() {
-                env = Some(t.mass_conv_env());
-            }
-            if let Some(l) = logged.as_mut() {
-                for (k, e) in l.iter_mut().enumerate() {
-                    *e = [
-                        f64::from(t.class[k] as u8),
-                        t.d[k],
-                        t.grada[k],
-                        t.grad_l[k],
-                    ];
-                }
-            }
-        } else {
-            for k in 1..nz {
-                let r = P::exp(state.ln_r[k]);
-                let s = FOUR_PI * r * r * prof[k].0;
-                let dm_bar = 0.5 * (state.dm[k - 1] + state.dm[k]);
-                let d = prof[k].1.d_mix.val().max(MIN_D_MIX);
-                a[k] = s * s * d / dm_bar;
-                d_face[k] = d;
-            }
-        }
-        if self.remove_singletons {
-            remove_singletons(&mut a, &state.dm);
-        }
-        limit_sig(&mut a, &state.dm, dt, self.sig_term_limit);
-        let mut held = false;
-        if self.keep_first_pass_d {
-            #[allow(clippy::float_cmp)]
-            match &self.first_pass {
-                Some((age, h, a0))
-                    if *age == state.age && *h == dt && a0.len() == a.len() =>
-                {
-                    a.clone_from(a0);
-                    held = true;
-                }
-                _ => self.first_pass = Some((state.age, dt, a.clone())),
-            }
-        }
-        if let (Some(f), false) = (&self.face_d, held) {
-            if let Ok(mut v) = f.lock() {
-                v.clone_from(&d_face);
-            }
-        }
-        for (slot, value) in [(&self.core_mass, core), (&self.env_mass, env)] {
-            if let (Some(f), Some(c), false) = (slot, value, held) {
-                if let Ok(mut v) = f.lock() {
-                    *v = c;
-                }
-            }
-        }
-        if let Some(f) = &self.face_log {
-            if let Ok(mut v) = f.0.lock() {
-                v.clear();
-                let none = vec![[f64::NAN; 4]; nz];
-                let l = logged.as_ref().unwrap_or(&none);
-                v.extend(prof.iter().zip(&a).zip(l).map(
-                    |(((_, o, _), ak), e)| {
-                        [
-                            o.grad_rad.val(),
-                            o.grad_t.val(),
-                            o.d_mix.val(),
-                            *ak,
-                            e[0],
-                            e[1],
-                            e[2],
-                            e[3],
-                        ]
-                    },
-                ));
-            }
-        }
-        if let Some(f) = &self.mixed_faces {
-            if let Ok(mut v) = f.lock() {
-                v.clear();
-                v.extend(a.iter().map(|x| *x > 0.0));
-            }
-        }
-        if let Some(c) = &self.composer {
-            self.last_burn = c.advance::<P>(state, &a, dt, work)?;
-            return Ok(());
-        }
-        if a.iter().all(|v| *v == 0.0) {
-            return Ok(());
-        }
-        let (mut lo, mut up) = (vec![0.0; nz], vec![0.0; nz]);
-        for k in 0..nz {
-            let f = dt / state.dm[k];
-            lo[k] = a[k] * f;
-            up[k] = a[k + 1] * f;
-        }
-        let mut cols: Vec<Vec<f64>> = (0..state.x.n_species())
-            .map(|s| state.x.species(s).to_vec())
-            .collect();
-        let mut views: Vec<&mut [f64]> =
-            cols.iter_mut().map(Vec::as_mut_slice).collect();
-        thomas(&lo, &up, &mut views);
-        for (s, col) in cols.iter().enumerate() {
-            if let Some(k) = col.iter().position(|v| !v.is_finite()) {
-                return Err(EngineError::Component {
-                    component: "star-convective-mixing",
-                    message: format!("non-finite abundance at zone {k}"),
-                });
-            }
-            state.x.species_mut(s).copy_from_slice(col);
-        }
-        Ok(())
+        let formed = self.form::<P>(state, derived, dt, work)?;
+        self.apply::<P>(state, &formed, dt, work)
     }
 
     fn estimate(&self) -> EstimatorTerm {
