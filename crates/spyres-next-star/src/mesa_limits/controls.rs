@@ -620,10 +620,16 @@ const OFF_RULES: &[OffRule] = &[
         "other_timestep_limit hooks are not supported",
     ),
     (
-        &["mix_factor", "dxdt_nuc_factor"],
+        &["mix_factor"],
         #[allow(clippy::float_cmp)] // MESA's own default, exactly 1
-        |c| c.mix_factor == 1.0 && c.dxdt_nuc_factor == 1.0,
-        "mix_factor and dxdt_nuc_factor change mixing and burning, not only the limits",
+        |c| c.mix_factor == 1.0,
+        "mix_factor changes mixing, not only the limits",
+    ),
+    (
+        &["dxdt_nuc_factor"],
+        #[allow(clippy::float_cmp)] // MESA's own default, exactly 1
+        |c| c.dxdt_nuc_factor == 1.0,
+        "dxdt_nuc_factor changes burning, not only the limits",
     ),
 ];
 
