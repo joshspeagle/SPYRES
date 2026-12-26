@@ -228,6 +228,10 @@ def assemble(
             ages_by_star.setdefault(sid, {}).update(star_ages)
         else:
             ages.update(star_ages)
+    for bh in sorted((snapshot / TRACE_DIR).rglob("binary_history.data")):
+        files.append(
+            mf.file_entry(snapshot, _rel(snapshot, bh), "history", "history")
+        )
     for name in window.artifacts:
         hits = sorted((snapshot / TRACE_DIR).rglob(name))
         for h in hits:

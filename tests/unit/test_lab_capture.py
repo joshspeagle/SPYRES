@@ -105,6 +105,9 @@ def test_committed_recipe_loads_and_covers_the_issue_targets() -> None:
         assert targets[name].window("start")
     assert targets["evolve_both_stars"].suite == "binary"
     assert targets["evolve_both_stars"].nstars == 2
+    assert targets["evolve_both_stars"].window("detached").models == tuple(
+        range(1, 31)
+    )
     twelve = next(
         t for t in targets.values() if t.case == "12M_pre_ms_to_core_collapse"
     )
@@ -367,6 +370,9 @@ def test_binary_recipe_plan_and_assemble_use_two_stars_and_per_star_ages(
     (sdir / "trace" / "LOGS2" / "history.data").write_text(
         "1 2\nmodel_number star_age\n0 1.0E+02\n1 2.0E+02\n"
     )
+    (sdir / "trace" / "binary_history.data").write_text(
+        "1 2\nmodel_number age period_days\n1 1.0E+01 5.0E-01\n"
+    )
     star1_lines = SYN.dump_lines([1, 2])
     star2_lines = [
         line.replace("NAMES 1 ", "NAMES 2 ")
@@ -409,6 +415,14 @@ def test_binary_recipe_plan_and_assemble_use_two_stars_and_per_star_ages(
     assert ages[(1, 2)] == 20.0 * SECONDS_PER_YEAR
     assert ages[(2, 1)] == 100.0 * SECONDS_PER_YEAR
     assert ages[(2, 2)] == 200.0 * SECONDS_PER_YEAR
+    hist_files = {
+        f["path"]: (f["role"], f["facility"])
+        for f in doc["files"]
+        if f["role"] == "history"
+    }
+    assert hist_files["trace/binary_history.data"] == ("history", "history")
+    assert hist_files["trace/LOGS1/history.data"] == ("history", "history")
+    assert hist_files["trace/LOGS2/history.data"] == ("history", "history")
 
     # Missing star 2 model is reported as incomplete/missing.
     sdir2 = tmp_path / "missing_star2"
