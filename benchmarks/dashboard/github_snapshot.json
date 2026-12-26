@@ -430,9 +430,9 @@
   ],
   "open_pull_requests": [
     {
-      "number": 2248,
-      "title": "ci(freeze): add freeze guard and workspace-change frozen-gate triggers (#2209)",
-      "draft": true
+      "number": 2318,
+      "title": "docs: state the v0.3.0 goals and fix the set of core documents",
+      "draft": false
     }
   ],
   "deferred_169": [
@@ -3599,6 +3599,54 @@
     {
       "number": 2239,
       "title": "[Deferred bug] net/private/net_approx21.f90:305-343,951-954,1691,2003: approx21 leaves terms out of the T, Rho and composition derivatives of rates and eps_neu",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2257,
+      "title": "[Deferred bug] star/private/paquette_coeffs.f90:134-145,195-215: collision integrals of electron-ion pairs jump by 1 to 6 % at psi = 4",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": true
+    },
+    {
+      "number": 2260,
+      "title": "[Deferred bug] Element diffusion with isolve: fixup inside every evaluation keeps the solution from converging with the tolerance",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2266,
+      "title": "[Deferred bug] turb: TDC eval_Af returns a positive speed after a zero crossing in the hyperbolic branch (tdc_support.f90)",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2304,
+      "title": "[Deferred bug] star: the infall mass sums behind fe_core_infall_limit count every cell moving inwards, not those above the limit",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2308,
+      "title": "[Deferred bug] star: the high-temperature mixing limit compares a region's mass in grams with controls meant in solar masses",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2312,
+      "title": "[Deferred bug] other_alpha_mlt never reaches the mixing-length theory or TDC of the model",
       "state": "open",
       "kind": "upstream-bug",
       "parity_pending": false,
