@@ -245,18 +245,23 @@ def read_profile_tsv(path: pathlib.Path) -> ProfileData:
     header = lines[0].split("\t")
     has_face = any(col.startswith("face:") for col in header)
     has_x_block = "x[0..n]" in header
-    n2_idx = (
-        header.index("brunt_N2_composition_term")
-        if (not has_x_block and "brunt_N2_composition_term" in header)
-        else None
-    )
+    has_n2 = "brunt_N2_composition_term" in header
+    n2_abs_idx: int | None = None
+    n2_rel_idx: int | None = None
+    if has_n2:
+        if has_x_block:
+            # Written immediately after variable-width x[0..n], before the 8
+            # optional trailing face columns.
+            n2_rel_idx = -9 if has_face else -1
+        else:
+            n2_abs_idx = header.index("brunt_N2_composition_term")
 
     m_face_g: list[float] = []
     dm_g: list[float] = []
     log_t: list[float] = []
     log_rho: list[float] = []
     mixing_type: list[int | None] | None = [] if has_face else None
-    brunt_n2: list[float] | None = [] if n2_idx is not None else None
+    brunt_n2: list[float] | None = [] if has_n2 else None
 
     for lineno, line in enumerate(lines[1:], start=2):
         stripped = line.strip()
@@ -279,9 +284,16 @@ def read_profile_tsv(path: pathlib.Path) -> ProfileData:
             else:
                 # 8 trailing face columns; mixing_type is 5th of 8 (index -4).
                 mixing_type.append(_parse_optional_int(parts[-4]))
-        if brunt_n2 is not None and n2_idx is not None:
-            if n2_idx < len(parts):
-                brunt_n2.append(_parse_float(parts[n2_idx]))
+        if brunt_n2 is not None:
+            if n2_rel_idx is not None:
+                min_cols = 18 if has_face else 10
+                brunt_n2.append(
+                    _parse_float(parts[n2_rel_idx])
+                    if len(parts) >= min_cols
+                    else math.nan
+                )
+            elif n2_abs_idx is not None and n2_abs_idx < len(parts):
+                brunt_n2.append(_parse_float(parts[n2_abs_idx]))
             else:
                 brunt_n2.append(math.nan)
 
