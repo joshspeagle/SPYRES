@@ -78,6 +78,7 @@ use spyres_next_engine::state::{
 };
 use spyres_next_engine::Component;
 use spyres_next_micro::OracleEos;
+use spyres_next_micro::OracleKap;
 use spyres_next_net::provider::{EpsOnly, NetHints};
 use spyres_next_num::{
     BlockTridiagonal, CostCounters, Exact, MathPolicy, Plain, Real,
@@ -605,6 +606,8 @@ struct ZoneConst {
     total: Option<TotalConst>,
     dt: f64,
     l_scale: f64,
+    /// Per-cell mass-change heating rate (`erg g^-1 s^-1`; `0.0` when off).
+    eps_mdot: f64,
     conv: Convection,
     /// Held composition term of the Ledoux criterion at the zone's outer
     /// face (0 without one).
@@ -782,7 +785,9 @@ fn zone_rows<R: Real, E: Extras>(
         lum: own.lum,
     };
     let extra = extras.extra_heat(&sample).unwrap_or(c(0.0));
-    let lumin = (own.lum - l_in - c(z.dm) * (own.eps + extra + eps_grav))
+    let lumin = (own.lum
+        - l_in
+        - c(z.dm) * (own.eps + extra + eps_grav + c(z.eps_mdot)))
         / c(z.l_scale);
     let (hydro, tgrad) = match (out, z.surface) {
         (None, Surface::Grey) => {
@@ -1407,6 +1412,42 @@ pub struct StarStructure {
     bdf_events: Bdf2Events,
     /// The try's step (s).
     dt_try: f64,
+    /// Scale factor on `eps_mdot` (`0.0`: disabled).
+    pub eps_mdot_factor: f64,
+    /// Shared slot receiving [`crate::wind_mesh::AdjustMassStepRecord`] from
+    /// `WindMesh::change_mass` (allocated only when `eps_mdot_factor != 0.0`).
+    pub adjust_record: Option<
+        Arc<std::sync::Mutex<Option<crate::wind_mesh::AdjustMassStepRecord>>>,
+    >,
+    /// Shared slot publishing [`EpsMdotStepData`] to `run.rs` for the energy
+    /// check, ledger, and timing stats.
+    pub eps_mdot_out: Option<Arc<std::sync::Mutex<Option<EpsMdotStepData>>>>,
+    /// Opacity provider used for post-adjust MLT `gradt` when `eps_mdot` runs.
+    pub kap_eps_mdot: Option<OracleKap>,
+    /// Per-cell `eps_mdot` held fixed across Newton iterations of the try
+    /// (`erg g^-1 s^-1`; empty means zero).
+    eps_mdot: Vec<f64>,
+    /// Start-of-step face velocity (`v_flag`, `cm s^-1`), saved in `prepare`.
+    vel_start: Option<Vec<f64>>,
+}
+
+/// Per-try output of `eval_eps_mdot` shared with `run.rs` so the energy
+/// balance and ledger use the exact same post-adjust start state and heating
+/// term as the structure equations (zero double-counting).
+#[derive(Debug, Clone, PartialEq)]
+pub struct EpsMdotStepData {
+    /// Per-cell `eps_mdot` (`erg g^-1 s^-1`, length `nz`).
+    pub eps_mdot: Vec<f64>,
+    /// Surface acoustic work rate (`erg s^-1`).
+    pub mdot_acoustic_surface: f64,
+    /// Surface adiabatic energy rate (`erg s^-1`).
+    pub mdot_adiabatic_surface: f64,
+    /// Specific internal energy of the post-adjust start state (`erg g^-1`).
+    pub e_post_adjust: Vec<f64>,
+    /// Face radii of the post-adjust start state (`cm`).
+    pub r_post_adjust: Vec<f64>,
+    /// Wall time spent inside `eval_eps_mdot` (`ms`).
+    pub eval_ms: f64,
 }
 
 /// What an accepted step leaves for the next under [`TimeScheme::Bdf2`],
@@ -1554,6 +1595,12 @@ impl StarStructure {
             bdf_step_reason: "off",
             bdf_events: Bdf2Events::default(),
             dt_try: 0.0,
+            eps_mdot_factor: 0.0,
+            adjust_record: None,
+            eps_mdot_out: None,
+            kap_eps_mdot: None,
+            eps_mdot: Vec::new(),
+            vel_start: None,
         }
     }
 
@@ -1632,6 +1679,11 @@ impl StarStructure {
             }),
             dt: ctx_dt,
             l_scale: self.l_scale,
+            eps_mdot: if self.eps_mdot.is_empty() {
+                0.0
+            } else {
+                self.eps_mdot[k]
+            },
             conv: self.conv,
             glc: if self.glc.is_empty() {
                 0.0
@@ -2287,6 +2339,209 @@ impl StarStructure {
             loss
         ))
     }
+
+    /// Evaluates EOS and opacity on the post-adjust structure for `eps_mdot`.
+    fn eval_post_adjust_micro(
+        &self,
+        trial: &State,
+        kap: &OracleKap,
+        work: &mut CostCounters,
+    ) -> Result<Derived, EngineError> {
+        let bad = |message: String| EngineError::Component {
+            component: "star-structure",
+            message,
+        };
+        let b = thermo_batch(&self.network.species, trial);
+        let key = BatchKey::new(trial.model_number, 5);
+        let mut d_post = Derived::default();
+        Provider::<Exact>::eval_batch(
+            &self.eos,
+            key,
+            &b,
+            &mut d_post.eos,
+            &mut (),
+            work,
+        )
+        .map_err(|e| bad(format!("eps_mdot post-adjust EOS: {e}")))?;
+        spyres_next_micro::chunked::eval_chunked::<Exact, _>(
+            &Arc::new(kap.clone()),
+            key,
+            &b,
+            &mut d_post.kap,
+            &mut Vec::new(),
+            work,
+            spyres_next_micro::chunked::DEFAULT_CHUNK,
+        )
+        .map_err(|e| bad(format!("eps_mdot post-adjust kap: {e}")))?;
+        Ok(d_post)
+    }
+
+    /// Computes post-adjust MLT `gradt` across every zone for `eps_mdot`.
+    fn post_adjust_gradt(
+        &self,
+        trial: &State,
+        d_post: &mut Derived,
+        dt: f64,
+    ) -> Result<Vec<f64>, EngineError> {
+        let bad = |message: String| EngineError::Component {
+            component: "star-structure",
+            message,
+        };
+        let nz = trial.n_zones();
+        // `face_mixing_with` does not read `eps`; zero-fill `eps_neu` so
+        // `CellData::plain` does not index an empty neutrino buffer.
+        d_post.neu.eps_neu.val.resize(nz, 0.0);
+        d_post.neu.eps_neu.d_ln_rho.resize(nz, 0.0);
+        d_post.neu.eps_neu.d_ln_t.resize(nz, 0.0);
+        let cells = CellData {
+            trial,
+            derived: d_post,
+            net: None,
+        };
+        let mut gradt = vec![0.0_f64; nz];
+        for (k, g_out) in gradt.iter_mut().enumerate().skip(1) {
+            let tdc = self.tdc_start.as_ref().and_then(|t| t.step(k, dt));
+            let glc = if self.glc.is_empty() {
+                0.0
+            } else {
+                self.glc[k]
+            };
+            let (_, face, _) = face_mixing_with(
+                &cells.plain::<Exact>(k - 1),
+                &cells.plain::<Exact>(k),
+                trial.dm[k - 1],
+                trial.dm[k],
+                self.m_face[k],
+                self.conv,
+                glc,
+                tdc.as_ref(),
+            )
+            .map_err(|e| {
+                bad(format!("eps_mdot post-adjust MLT face {k}: {e:?}"))
+            })?;
+            *g_out = face.grad_t.val();
+        }
+        gradt[0] = if nz > 1 {
+            gradt[1]
+        } else {
+            d_post.eos.grad_ad.val[0]
+        };
+        Ok(gradt)
+    }
+
+    /// Evaluates `eps_mdot` once per step try after `WindMesh::change_mass`
+    /// and sets `e_start`, `r_start`, and `rho_start` to the post-adjust
+    /// state (bypassing `MassMap` remapping to prevent double-counting).
+    fn prepare_eps_mdot(
+        &mut self,
+        trial: &State,
+        dt: f64,
+        rec: &crate::wind_mesh::AdjustMassStepRecord,
+        work: &mut CostCounters,
+    ) -> Result<(), EngineError> {
+        let bad = |message: String| EngineError::Component {
+            component: "star-structure",
+            message,
+        };
+        if self.energy_form != EnergyForm::TotalEnergy {
+            return Err(bad(
+                "eps_mdot_factor != 0 requires EnergyForm::TotalEnergy"
+                    .to_owned(),
+            ));
+        }
+        if !(dt > 0.0 && dt.is_finite()) {
+            return Err(bad(format!(
+                "eps_mdot requires positive finite dt, got {dt}"
+            )));
+        }
+        let nz = trial.n_zones();
+        if rec.dm_before.len() != nz
+            || self.ln_r_start.len() != nz
+            || self.e_held.len() != nz
+        {
+            return Err(bad(format!(
+                "eps_mdot: inconsistent pre-adjust profile lengths for nz={nz}"
+            )));
+        }
+        let kap = self.kap_eps_mdot.as_ref().ok_or_else(|| {
+            bad("eps_mdot requires kap_eps_mdot provider".to_owned())
+        })?;
+        let total_energy_profile_before =
+            crate::eps_mdot::total_energy_profile(
+                &rec.dm_before,
+                &self.ln_r_start,
+                &self.e_held,
+                self.vel_start.as_deref(),
+            )
+            .map_err(|e| bad(e.to_string()))?;
+
+        let mut d_post = self.eval_post_adjust_micro(trial, kap, work)?;
+        let gradt = self.post_adjust_gradt(trial, &mut d_post, dt)?;
+
+        let peos: Vec<f64> =
+            d_post.eos.ln_p.val.iter().map(|v| Exact::exp(*v)).collect();
+        let rho: Vec<f64> =
+            trial.ln_rho.iter().map(|v| Exact::exp(*v)).collect();
+        let t: Vec<f64> = trial.ln_t.iter().map(|v| Exact::exp(*v)).collect();
+        let e_post_adjust = d_post.eos.e.val;
+        let total_energy_profile_after = crate::eps_mdot::total_energy_profile(
+            &trial.dm,
+            &trial.ln_r,
+            &e_post_adjust,
+            trial.vel.as_deref(),
+        )
+        .map_err(|e| bad(e.to_string()))?;
+
+        let regions = crate::eps_mdot::AdjustMassRegions {
+            dm_before: rec.dm_before.clone(),
+            total_energy_profile_before,
+            outer_frac_sub1: rec.frac_sub1[0],
+            mid_frac_sub1: rec.frac_sub1[1],
+            inner_frac_sub1: rec.frac_sub1[2],
+            k_below_const_q: rec.k_below_const_q_1based,
+            k_const_mass: rec.k_const_mass_1based,
+        };
+        let inputs = crate::eps_mdot::EpsMdotInputs {
+            dm_after: &trial.dm,
+            peos: &peos,
+            rho: &rho,
+            t: &t,
+            cp: &d_post.eos.cp.val,
+            grada: &d_post.eos.grad_ad.val,
+            gradt: &gradt,
+            lum: &trial.lum,
+            total_energy_profile_after: &total_energy_profile_after,
+            regions: &regions,
+            mstar_dot: rec.mdot,
+            dt,
+            eps_mdot_factor: self.eps_mdot_factor,
+            eps_mdot_leak_frac_factor: 1.0,
+        };
+        let t0 = std::time::Instant::now();
+        let out = crate::eps_mdot::eval_eps_mdot(&inputs)
+            .map_err(|e| bad(e.to_string()))?;
+        let eval_ms = t0.elapsed().as_secs_f64() * 1.0e3;
+
+        let r_post_adjust: Vec<f64> =
+            trial.ln_r.iter().map(|v| Exact::exp(*v)).collect();
+        self.e_start.clone_from(&e_post_adjust);
+        self.r_start.clone_from(&r_post_adjust);
+        self.rho_start = rho;
+        self.eps_mdot.clone_from(&out.eps_mdot);
+        if let Some(slot) = &self.eps_mdot_out {
+            if let Ok(mut g) = slot.lock() {
+                *g = Some(EpsMdotStepData {
+                    eps_mdot: out.eps_mdot,
+                    mdot_acoustic_surface: out.mdot_acoustic_surface,
+                    mdot_adiabatic_surface: out.mdot_adiabatic_surface,
+                    e_post_adjust,
+                    r_post_adjust,
+                    eval_ms,
+                });
+            }
+        }
+        Ok(())
+    }
 }
 
 impl<P: MathPolicy> RowContributor<P> for StarStructure {
@@ -2347,6 +2602,26 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
         if self.record_budget {
             self.budget.dt = dt;
             self.budget.rho_index.clone_from(&self.rho_start);
+        }
+        self.eps_mdot.clear();
+        if let Some(slot) = &self.eps_mdot_out {
+            if let Ok(mut g) = slot.lock() {
+                *g = None;
+            }
+        }
+        let adjust_rec = self
+            .adjust_record
+            .as_ref()
+            .and_then(|s| s.lock().ok().and_then(|mut g| g.take()));
+        #[allow(clippy::float_cmp)]
+        if self.eps_mdot_factor != 0.0 {
+            if let Some(rec) = adjust_rec {
+                if rec.mdot != 0.0 {
+                    self.prepare_eps_mdot(trial, dt, &rec, work)?;
+                    self.set_bdf_try(products, dt);
+                    return Ok(());
+                }
+            }
         }
         if self.held_start_energy {
             // The start state's own energy (its composition): the energy
@@ -2692,6 +2967,7 @@ impl<P: MathPolicy> Physics<P> for StarStructure {
             derived.kap.kap.val.first().copied().unwrap_or(f64::NAN);
         self.rho_start = state.ln_rho.iter().map(|v| P::exp(*v)).collect();
         self.ln_r_start.clone_from(&state.ln_r);
+        self.vel_start.clone_from(&state.vel);
         self.m_face_start = face_masses(&state.dm);
         self.tdc_start = match self.conv.option {
             MltOption::Tdc(_) => TdcStart::of(state),

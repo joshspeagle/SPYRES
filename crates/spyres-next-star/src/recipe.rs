@@ -199,6 +199,11 @@ pub struct StarConfig {
     pub wind_engine_remap: bool,
     /// Mass-adjustment mesh rule used by [`WindMesh`].
     pub wind_mass_rule: crate::wind_mesh::WindMassRule,
+    /// Scale factor on MESA's mass-change energy heating term (`eps_mdot`,
+    /// `0.0` default so prior runs remain bit-identical; `1.0` enables full
+    /// `eval_eps_mdot` wiring and requires [`EnergyForm::TotalEnergy`] and
+    /// [`WindMassRule::MesaThreeRegion`]).
+    pub eps_mdot_factor: f64,
     /// Remesh every step by MESA's mesh functions ([`StarMesh`]); `false`
     /// keeps the starting mesh.
     pub remesh: bool,
@@ -623,6 +628,7 @@ impl StarConfig {
             surface: crate::surface::Surface::Grey,
             wind_engine_remap: true,
             wind_mass_rule: crate::wind_mesh::WindMassRule::ThickLayer,
+            eps_mdot_factor: 0.0,
             remesh: false,
             mesh_delta_coeff: 1.0,
             mesh_min_dq_for_xa: 1e-6,
@@ -988,6 +994,40 @@ impl StarConfig {
         Some(Arc::new(p))
     }
 
+    /// Validates `eps_mdot_factor` against the active energy form and wind
+    /// mass rule.
+    ///
+    /// # Errors
+    /// Returns [`crate::error::ToyError::Model`] if `eps_mdot_factor` is
+    /// non-finite, or non-zero without [`EnergyForm::TotalEnergy`] and
+    /// [`WindMassRule::MesaThreeRegion`].
+    pub fn validate_eps_mdot(&self) -> Result<(), crate::error::ToyError> {
+        if !self.eps_mdot_factor.is_finite() {
+            return Err(crate::error::ToyError::Model(format!(
+                "eps_mdot_factor must be finite, got {}",
+                self.eps_mdot_factor
+            )));
+        }
+        #[allow(clippy::float_cmp)]
+        if self.eps_mdot_factor != 0.0 {
+            if self.energy_form != crate::physics::EnergyForm::TotalEnergy {
+                return Err(crate::error::ToyError::Model(
+                    "eps_mdot_factor != 0 requires EnergyForm::TotalEnergy"
+                        .to_owned(),
+                ));
+            }
+            if self.wind_mass_rule
+                != crate::wind_mesh::WindMassRule::MesaThreeRegion
+            {
+                return Err(crate::error::ToyError::Model(
+                    "eps_mdot_factor != 0 requires WindMassRule::MesaThreeRegion"
+                        .to_owned(),
+                ));
+            }
+        }
+        Ok(())
+    }
+
     /// The components of the recipe.
     ///
     /// # Panics
@@ -1005,9 +1045,17 @@ impl StarConfig {
         net: Arc<StarNetwork>,
     ) -> Components<Exact, StarRecipe> {
         let diffusion_eos = eos.fast().cloned();
+        #[allow(clippy::float_cmp)]
+        let eps_mdot_on = self.eps_mdot_factor != 0.0;
+        let adjust_record =
+            eps_mdot_on.then(|| Arc::new(std::sync::Mutex::new(None)));
+        let eps_mdot_out =
+            eps_mdot_on.then(|| Arc::new(std::sync::Mutex::new(None)));
         let mut mesh = StarMesh::new(
             WindMesh::new(self.wind_engine_remap)
-                .with_rule(self.wind_mass_rule),
+                .with_rule(self.wind_mass_rule)
+                .with_update_radius_for_eps_mdot(eps_mdot_on)
+                .with_adjust_record(adjust_record.clone()),
             &eos,
             Arc::clone(&net),
             self.remesh,
@@ -1088,6 +1136,10 @@ impl StarConfig {
                 s.plan_iterate = self.remesh.then(|| Arc::clone(&mesh.iterate));
                 s.plan_iterate_cats = self.remesh && self.mesh_burn.is_some();
                 s.tdc_shared.clone_from(&tdc_shared);
+                s.eps_mdot_factor = self.eps_mdot_factor;
+                s.adjust_record = adjust_record;
+                s.eps_mdot_out = eps_mdot_out;
+                s.kap_eps_mdot = eps_mdot_on.then(|| kap.clone());
                 s
             },
             eos,
@@ -1266,6 +1318,7 @@ impl StarConfig {
             surface,
             wind_engine_remap,
             wind_mass_rule,
+            eps_mdot_factor,
             remesh,
             mesh_delta_coeff,
             mesh_min_dq_for_xa,
@@ -1380,6 +1433,7 @@ impl StarConfig {
             ("surface", surface.describe()),
             ("wind_engine_remap", d(wind_engine_remap)),
             ("wind_mass_rule", d(wind_mass_rule)),
+            ("eps_mdot_factor", d(eps_mdot_factor)),
             ("remesh", d(remesh)),
             ("mesh_delta_coeff", d(mesh_delta_coeff)),
             ("mesh_min_dq_for_xa", d(mesh_min_dq_for_xa)),

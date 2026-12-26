@@ -9,7 +9,8 @@ use spyres_const::{M_SUN, SECYER};
 use spyres_math::{exp10, Quad};
 use spyres_next_num::dd::Dd;
 use spyres_next_star::eps_mdot::{
-    eval_eps_mdot, find_mass_flux, AdjustMassRegions, EpsMdotInputs,
+    eval_eps_mdot, find_mass_flux, total_energy_profile, AdjustMassRegions,
+    EpsMdotInputs,
 };
 use spyres_star::mesh::eps_mdot::{
     calculate_eps_mdot as ref_calculate_eps_mdot,
@@ -379,4 +380,267 @@ fn eval_eps_mdot_zero_factor_and_zero_mdot_are_exact_zero() {
     assert!(out_z.eps_mdot.iter().all(|&v| v == 0.0));
     assert_eq!(out_z.mdot_acoustic_surface, 0.0);
     assert_eq!(out_z.mdot_adiabatic_surface, 0.0);
+}
+
+#[test]
+fn eval_eps_mdot_refuses_nonpositive_or_nonfinite_dt_when_mdot_nonzero() {
+    let spec = CaseSpec {
+        tag: "bad_dt",
+        nz: 24,
+        mstar_dot_msun_yr: -1.0e-7,
+        dt_yr: 1.0,
+        k_below_const_q: 4,
+        k_const_mass: 10,
+        eps_mdot_factor: 1.0,
+        leak_factor: 1.0,
+        nonunit_leak: false,
+    };
+    let (m, _frozen, next, after, _dt) = build_case(&spec);
+    for bad_dt in [0.0, -1.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let err = eval_eps_mdot(&EpsMdotInputs {
+            dm_after: &m.dm,
+            peos: &m.peos,
+            rho: &m.rho,
+            t: &m.t,
+            cp: &m.cp,
+            grada: &m.grada,
+            gradt: &m.gradt,
+            lum: &m.lum,
+            total_energy_profile_after: &after,
+            regions: &next,
+            mstar_dot: m.mstar_dot,
+            dt: bad_dt,
+            eps_mdot_factor: 1.0,
+            eps_mdot_leak_frac_factor: 1.0,
+        })
+        .expect_err("bad dt with nonzero mstar_dot must fail closed");
+        assert!(err.to_string().contains("dt"), "{bad_dt}: {err}");
+    }
+}
+
+#[test]
+fn total_energy_profile_matches_frozen_and_grav_energy() {
+    let spec = CaseSpec {
+        tag: "te_prof",
+        nz: 32,
+        mstar_dot_msun_yr: -1.0e-7,
+        dt_yr: 1.0,
+        k_below_const_q: 5,
+        k_const_mass: 12,
+        eps_mdot_factor: 1.0,
+        leak_factor: 1.0,
+        nonunit_leak: false,
+    };
+    let (mut m, _frozen, _next, _after, _dt) = build_case(&spec);
+    let mut mass_above = 0.0_f64;
+    for k in 0..m.nz {
+        m.ln_r[k] = m.r[k].ln();
+        m.ln_t[k] = m.t[k].ln();
+        m.m[k] = m.mstar - mass_above;
+        m.m_grav[k] = m.m[k];
+        m.cgrav[k] = spyres_const::STANDARD_CGRAV;
+        mass_above += m.dm[k];
+    }
+    let frozen_prof =
+        ref_eval_total_energy_profile(&m).expect("frozen profile");
+    let got_prof = total_energy_profile(&m.dm, &m.ln_r, &m.energy, None)
+        .expect("next total_energy_profile");
+    let mut worst_rel = 0.0_f64;
+    for (k, (&got, &want)) in got_prof.iter().zip(&frozen_prof).enumerate() {
+        let r = rel_err(got, want);
+        worst_rel = worst_rel.max(r);
+        assert!(
+            r <= REL_TOL,
+            "zone {k}: got={got:.16e} want={want:.16e} rel={r:.3e}"
+        );
+    }
+    let expected_sum: f64 =
+        m.dm.iter()
+            .zip(&m.energy)
+            .map(|(dm, e)| dm * e)
+            .sum::<f64>()
+            + spyres_next_star::physics::grav_energy(&m.dm, &m.ln_r);
+    let got_sum: f64 = got_prof.iter().sum();
+    let sum_rel = rel_err(got_sum, expected_sum);
+    assert!(
+        sum_rel <= 1.0e-13,
+        "sum mismatch: got={got_sum:.16e} want={expected_sum:.16e} rel={sum_rel:.3e}"
+    );
+    // Inconsistent length fails closed.
+    let err = total_energy_profile(&m.dm, &m.ln_r[..m.nz - 1], &m.energy, None)
+        .expect_err("length mismatch must fail");
+    assert!(err.to_string().contains("inconsistent"), "{err}");
+    println!(
+        "total_energy_profile worst_rel={worst_rel:.3e} sum_rel={sum_rel:.3e}"
+    );
+}
+
+#[test]
+fn validate_eps_mdot_refuses_thick_layer_and_local_work_by_name() {
+    use spyres_next_star::physics::EnergyForm;
+    use spyres_next_star::recipe::StarConfig;
+    use spyres_next_star::wind_mesh::WindMassRule;
+
+    // ThickLayer + nonzero eps_mdot_factor -> refused naming MesaThreeRegion.
+    let mut cfg = StarConfig::new("basic.net", 0.02, 1.89);
+    cfg.energy_form = EnergyForm::TotalEnergy;
+    cfg.wind_mass_rule = WindMassRule::ThickLayer;
+    cfg.eps_mdot_factor = 1.0;
+    let err = cfg
+        .validate_eps_mdot()
+        .expect_err("ThickLayer + eps_mdot_factor must fail");
+    assert!(err.to_string().contains("MesaThreeRegion"), "{err}");
+
+    // LocalWork + nonzero eps_mdot_factor -> refused naming TotalEnergy.
+    cfg.energy_form = EnergyForm::LocalWork;
+    cfg.wind_mass_rule = WindMassRule::MesaThreeRegion;
+    let err = cfg
+        .validate_eps_mdot()
+        .expect_err("LocalWork + eps_mdot_factor must fail");
+    assert!(err.to_string().contains("TotalEnergy"), "{err}");
+
+    // Non-finite eps_mdot_factor -> refused.
+    cfg.energy_form = EnergyForm::TotalEnergy;
+    cfg.eps_mdot_factor = f64::NAN;
+    let err = cfg
+        .validate_eps_mdot()
+        .expect_err("NaN eps_mdot_factor must fail");
+    assert!(err.to_string().contains("finite"), "{err}");
+
+    // Valid combo passes.
+    cfg.eps_mdot_factor = 1.0;
+    cfg.validate_eps_mdot().expect("valid combo must pass");
+}
+
+#[test]
+fn eps_mdot_loss_and_gain_match_frozen_on_revised_three_region_mesh() {
+    use spyres_next_star::wind_mesh::{
+        revise_q_and_dq, update_radius, AdjustMassControls,
+    };
+
+    let ctrl = AdjustMassControls::default();
+    for (tag, mdot_msun_yr, dt_yr) in
+        [("loss_3reg", -5.0e-7, 1.0), ("gain_3reg", 2.0e-7, 1.0)]
+    {
+        let spec = CaseSpec {
+            tag,
+            nz: 48,
+            mstar_dot_msun_yr: mdot_msun_yr,
+            dt_yr,
+            k_below_const_q: 1,
+            k_const_mass: 2,
+            eps_mdot_factor: 1.0,
+            leak_factor: 1.0,
+            nonunit_leak: false,
+        };
+        let (mut m, _unused_f, _unused_n, _unused_a, dt) = build_case(&spec);
+        let mut mass_above0 = 0.0_f64;
+        for k in 0..m.nz {
+            m.ln_r[k] = m.r[k].ln();
+            m.ln_t[k] = m.t[k].ln();
+            m.m[k] = m.mstar - mass_above0;
+            m.m_grav[k] = m.m[k];
+            m.cgrav[k] = spyres_const::STANDARD_CGRAV;
+            mass_above0 += m.dm[k];
+        }
+        let dm_before = m.dm.clone();
+        let ln_r_before = m.ln_r.clone();
+        let e_before = m.energy.clone();
+        let dom: Vec<usize> = vec![0; m.nz];
+        let delta_m = m.mstar_dot * dt;
+        let rev = revise_q_and_dq(&dm_before, &m.ln_t, &dom, delta_m, &ctrl)
+            .expect("revise_q_and_dq");
+        let prof_before_next =
+            total_energy_profile(&dm_before, &ln_r_before, &e_before, None)
+                .expect("before");
+        let prof_before_frozen =
+            ref_eval_total_energy_profile(&m).expect("frozen before");
+
+        m.dm.clone_from(&rev.dm_target);
+        m.dq.clone_from(&rev.dq);
+        m.q.clone_from(&rev.q);
+        m.xmstar += delta_m;
+        m.mstar = m.xmstar + m.m_center;
+        let mut ln_r_after = ln_r_before.clone();
+        let ln_rho: Vec<f64> = m.rho.iter().map(|r| r.ln()).collect();
+        update_radius(&m.dm, &ln_rho, &mut ln_r_after);
+        m.ln_r.clone_from(&ln_r_after);
+        for k in 0..m.nz {
+            m.r[k] = ln_r_after[k].exp();
+        }
+        let mut mass_above = 0.0_f64;
+        for k in 0..m.nz {
+            m.m[k] = m.mstar - mass_above;
+            m.m_grav[k] = m.m[k];
+            mass_above += m.dm[k];
+        }
+        let prof_after_next =
+            total_energy_profile(&m.dm, &m.ln_r, &m.energy, None)
+                .expect("after");
+
+        let frozen_rec = AdjustMassRecord {
+            dm_before: dm_before.clone(),
+            total_energy_profile_before: prof_before_frozen,
+            outer_frac_sub1: rev.frac_sub1[0],
+            mid_frac_sub1: rev.frac_sub1[1],
+            inner_frac_sub1: rev.frac_sub1[2],
+            k_below_const_q: rev.k_below_const_q_1based,
+            k_const_mass: rev.k_const_mass_1based,
+        };
+        let frozen_surf =
+            ref_calculate_eps_mdot(&mut m, &frozen_rec, dt).expect("frozen");
+        let next_rec = AdjustMassRegions {
+            dm_before,
+            total_energy_profile_before: prof_before_next,
+            outer_frac_sub1: rev.frac_sub1[0],
+            mid_frac_sub1: rev.frac_sub1[1],
+            inner_frac_sub1: rev.frac_sub1[2],
+            k_below_const_q: rev.k_below_const_q_1based,
+            k_const_mass: rev.k_const_mass_1based,
+        };
+        let next_out = eval_eps_mdot(&EpsMdotInputs {
+            dm_after: &m.dm,
+            peos: &m.peos,
+            rho: &m.rho,
+            t: &m.t,
+            cp: &m.cp,
+            grada: &m.grada,
+            gradt: &m.gradt,
+            lum: &m.lum,
+            total_energy_profile_after: &prof_after_next,
+            regions: &next_rec,
+            mstar_dot: m.mstar_dot,
+            dt,
+            eps_mdot_factor: 1.0,
+            eps_mdot_leak_frac_factor: 1.0,
+        })
+        .expect("next");
+
+        let (mut worst_rel, mut worst_abs) = (0.0_f64, 0.0_f64);
+        for (k, (&got, &want)) in
+            next_out.eps_mdot.iter().zip(&m.eps_mdot).enumerate()
+        {
+            let a = (got - want).abs();
+            let r = rel_err(got, want);
+            worst_abs = worst_abs.max(a);
+            worst_rel = worst_rel.max(r);
+            assert!(
+                r <= 1.0e-12 || a <= 1.0e-12,
+                "{tag} k={k}: got={got:.16e} want={want:.16e} rel={r:.3e} abs={a:.3e}"
+            );
+        }
+        let ac_rel = rel_err(
+            next_out.mdot_acoustic_surface,
+            frozen_surf.mdot_acoustic_surface,
+        );
+        let ad_rel = rel_err(
+            next_out.mdot_adiabatic_surface,
+            frozen_surf.mdot_adiabatic_surface,
+        );
+        println!(
+            "{tag}: kA={} kB={} worst_rel={worst_rel:.3e} worst_abs={worst_abs:.3e} ac_rel={ac_rel:.3e} ad_rel={ad_rel:.3e}",
+            rev.k_below_const_q_1based, rev.k_const_mass_1based
+        );
+        assert!(ac_rel <= 1.0e-13 && ad_rel <= 1.0e-13);
+    }
 }

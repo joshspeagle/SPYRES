@@ -36,7 +36,7 @@ fn central(cfg: &spyres_next_star::StarConfig) -> Vec<String> {
 /// What `timing` asks for that the engine does not do today (the
 /// allowance names, `#2225`). A change here is a change in what the
 /// engine does, and says which.
-const TIMING_MISSING: &[&str] = &["eps_mdot_factor"];
+const TIMING_MISSING: &[&str] = &[];
 
 #[test]
 fn c13_pocket_wind_keys_are_honoured_with_blocker_and_blend() {
@@ -60,7 +60,17 @@ fn c13_pocket_wind_keys_are_honoured_with_blocker_and_blend() {
     assert_eq!(w.cool_wind_full_on_t, 8.0e3);
     assert_eq!(w.hot_wind_full_on_t, 1.2e4);
     let refused = c.report.refused_keys();
+    // `c13_pocket` uses `energy_eqn_option = 'eps_grav'`, so nonzero
+    // `eps_mdot_factor` stays refused until `eps_grav` mode exists.
     assert!(refused.contains("eps_mdot_factor"));
+    assert_eq!(c.config.eps_mdot_factor, 0.0);
+    assert!(
+        c.report
+            .summary()
+            .contains("requires energy_eqn_option = 'dedt'"),
+        "{}",
+        c.report.summary()
+    );
     assert!(!refused.contains("hot_wind_full_on_t"));
     assert!(!refused.contains("cool_wind_agb_scheme"));
     assert!(!c
@@ -75,26 +85,28 @@ fn timing_without_allowance_lists_exactly_what_the_engine_lacks() {
     let h = header("timing", "inlist_timing_header");
     let c = CaseConfig::read(&h, &inputs()).unwrap();
     assert_eq!(c.report.refused_keys(), keys(TIMING_MISSING));
-    let e = CaseConfig::from_inlists(&h, &inputs(), &[])
-        .unwrap_err()
-        .to_string();
-    for k in TIMING_MISSING {
-        assert!(e.contains(&format!("[{k}]")), "{k}: {e}");
-    }
+    let c_ok = CaseConfig::from_inlists(&h, &inputs(), &[])
+        .expect("timing now has zero refused controls");
+    assert_eq!(c_ok.config.eps_mdot_factor, 1.0);
+    assert_eq!(
+        c_ok.config.wind_mass_rule,
+        spyres_next_star::wind_mesh::WindMassRule::MesaThreeRegion
+    );
 }
 
 #[test]
 fn timing_with_its_allowance_takes_physics_step_rule_and_stops_from_the_case() {
     let h = header("timing", "inlist_timing_header");
-    // MESA's spelling is accepted for the allowance names.
-    let mut allow: Vec<String> =
-        TIMING_MISSING.iter().map(|s| (*s).to_owned()).collect();
-    allow[0] = "EPS_MDOT_FACTOR".to_owned();
-    let c = CaseConfig::from_inlists(&h, &inputs(), &allow).unwrap();
+    let c = CaseConfig::from_inlists(&h, &inputs(), &[]).unwrap();
     let cfg = &c.config;
     assert_eq!(cfg.conv.alpha, 1.89);
     assert_eq!(cfg.zbase, 0.02);
     assert_eq!(cfg.reimers_eta, 0.5);
+    assert_eq!(cfg.eps_mdot_factor, 1.0);
+    assert_eq!(
+        cfg.wind_mass_rule,
+        spyres_next_star::wind_mesh::WindMassRule::MesaThreeRegion
+    );
     assert!(cfg.remesh && !cfg.remesh_once);
     // MESA's glitch removal at its defaults, no D floor, and
     // remove_small_D_limit under Schwarzschild (`#2225`, P3a).
@@ -109,10 +121,7 @@ fn timing_with_its_allowance_takes_physics_step_rule_and_stops_from_the_case() {
     assert_eq!(cfg.mesa_controls.max_years_for_timestep, 1e9);
     assert_eq!(c.stops.max_model_number, Some(500));
     assert_eq!(central(&cfg), ["xa_central_lower_limit(1) h1 0.5"]);
-    assert!(c
-        .report
-        .summary()
-        .contains("allowed missing &controls eps_mdot_factor"));
+    assert!(!c.report.summary().contains("allowed missing &controls"));
     assert!(matches!(
         cfg.surface,
         spyres_next_star::surface::Surface::TTau(_)
@@ -139,6 +148,7 @@ fn timing_with_its_allowance_takes_physics_step_rule_and_stops_from_the_case() {
         ]
     );
     // A pattern is not a name.
+    let mut allow: Vec<String> = Vec::new();
     let mut pattern: Vec<String> = allow
         .iter()
         .filter(|a| !a.starts_with("mesh_"))
@@ -755,6 +765,9 @@ fn timing_from_its_inlists_has_the_settings_of_the_hand_set_lab_run() {
     let case = CaseConfig::from_inlists(&h, &inputs(), &allow).unwrap();
     let mut hand = spyres_next_star::StarConfig::new("basic.net", 0.02, 1.89);
     hand.reimers_eta = 0.5;
+    hand.eps_mdot_factor = 1.0;
+    hand.wind_mass_rule =
+        spyres_next_star::wind_mesh::WindMassRule::MesaThreeRegion;
     hand.winds.cool_wind_rgb_scheme =
         spyres_next_star::winds::WindScheme::Reimers;
     hand.winds.reimers_scaling_factor = 0.5;

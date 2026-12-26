@@ -14,7 +14,9 @@
 //! "unset") so every line remains directly checkable against MESA Fortran.
 
 use spyres_next_num::dd::{AccurateSum, Dd};
+use spyres_next_num::MathPolicy;
 
+use crate::consts::G;
 use crate::error::ToyError as StarError;
 
 /// Returns a 1-based array of `n` zeros (length `n + 1`).
@@ -772,24 +774,85 @@ fn build_face_context(
     }
 }
 
+/// Per-cell total energy profile (`erg`, length `nz`, surface first) matching
+/// [`crate::physics::grav_energy`] and MESA's `eval_deltaM_total_energy_integrals`
+/// / `eval_total_energy_profile` (`star/private/star_utils.f90:2439-2560`) for
+/// non-rotating stars without turbulent energy:
+/// `dm[k] * (e[k] + 0.5 * (-G * m_k / r_k - G * m_{k+1} / r_{k+1}) + ke[k])`.
+///
+/// The inner face of zone `nz - 1` has `m = 0` (`r_center = 0`). When `vel` is
+/// supplied (`v_flag` face velocities in `cm s^-1`), `ke[k]` is
+/// `0.25 * (v[k]^2 + v[k+1]^2)` (`0.25 * v[nz-1]^2` at the center).
+///
+/// # Errors
+/// Returns [`StarError::Model`] if slice lengths disagree with `dm.len()`.
+pub fn total_energy_profile(
+    dm: &[f64],
+    ln_r: &[f64],
+    e: &[f64],
+    vel: Option<&[f64]>,
+) -> Result<Vec<f64>, StarError> {
+    let nz = dm.len();
+    if ln_r.len() != nz || e.len() != nz {
+        return Err(StarError::Model(format!(
+            "total_energy_profile: inconsistent lengths for nz={nz}"
+        )));
+    }
+    if let Some(v) = vel {
+        if v.len() != nz {
+            return Err(StarError::Model(format!(
+                "total_energy_profile: vel length {} != nz={nz}",
+                v.len()
+            )));
+        }
+    }
+    let m_face = crate::physics::face_masses(dm);
+    let mut profile = Vec::with_capacity(nz);
+    for k in 0..nz {
+        let r0 = spyres_next_num::Exact::exp(ln_r[k]);
+        let grav0 = -(G * m_face[k] / r0);
+        let grav1 = if k + 1 < nz {
+            let r1 = spyres_next_num::Exact::exp(ln_r[k + 1]);
+            -(G * m_face[k + 1] / r1)
+        } else {
+            0.0
+        };
+        let pe = 0.5 * (grav0 + grav1);
+        let ke = vel.map_or(0.0, |v| {
+            let v0 = v[k];
+            let v1 = if k + 1 < nz { v[k + 1] } else { 0.0 };
+            0.25 * (v0 * v0 + v1 * v1)
+        });
+        profile.push(dm[k] * (e[k] + ke + pe));
+    }
+    Ok(profile)
+}
+
 /// Computes per-cell mass-change heating `eps_mdot` (`erg g^-1 s^-1`) and
 /// surface acoustic/adiabatic energy rates matching MESA's `calculate_eps_mdot`
 /// (`star/private/eps_mdot.f90:472-704`).
 ///
 /// # Errors
-/// Returns [`StarError::Model`] if `nz < 2` or any input slice length
-/// disagrees with `inputs.dm_after.len()`.
+/// Returns [`StarError::Model`] if `mstar_dot != 0.0` and `dt` is non-positive
+/// or non-finite, if `nz < 2`, or if any input slice length disagrees with
+/// `inputs.dm_after.len()`.
 pub fn eval_eps_mdot(
     inputs: &EpsMdotInputs<'_>,
 ) -> Result<EpsMdotOutput, StarError> {
     let nz = inputs.dm_after.len();
     #[allow(clippy::float_cmp)]
-    if inputs.mstar_dot == 0.0 || inputs.dt <= 0.0 {
+    if inputs.mstar_dot == 0.0 {
         return Ok(EpsMdotOutput {
             eps_mdot: vec![0.0; nz],
             mdot_acoustic_surface: 0.0,
             mdot_adiabatic_surface: 0.0,
         });
+    }
+    if !(inputs.dt > 0.0 && inputs.dt.is_finite()) {
+        return Err(StarError::Model(format!(
+            "eval_eps_mdot: non-positive or non-finite dt={}",
+            inputs.dt
+        )));
     }
     let reg = inputs.regions;
     let len_ok = nz >= 2
