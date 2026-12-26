@@ -644,3 +644,39 @@ def test_part_first_model_from_mesa_setup_never_window_bounds(
     # 4. Missing .mod with load_saved_model = .true. fails loudly.
     with pytest.raises(FileNotFoundError):
         part_first_model(mod_case, "inlist_main_header", skip_optional=False)
+
+    # 5. Missing case_dir, missing part_inlist, missing extra inlist fail.
+    with pytest.raises(FileNotFoundError, match="directory"):
+        part_first_model(tmp_path / "no_such_case", "inlist_header")
+    with pytest.raises(FileNotFoundError, match="part_inlist"):
+        part_first_model(pre, "no_such_inlist")
+    miss_extra = _case("miss_extra")
+    (miss_extra / "inlist_header").write_text(
+        "&star_job\n"
+        "  read_extra_star_job_inlist(1) = .true.\n"
+        "  extra_star_job_inlist_name(1) = 'missing_extra'\n"
+        "/\n"
+    )
+    with pytest.raises(FileNotFoundError, match="missing_extra"):
+        part_first_model(miss_extra, "inlist_header")
+
+    # 6. Unknown if-line or elif-line in rn raises ValueError.
+    bad_if = _case("bad_if")
+    (bad_if / "inlist_header").write_text("&star_job\n/\n")
+    (bad_if / "rn").write_text(
+        'if [ -n "$OTHER_FLAG" ]; then\n  cp a.mod b.mod\nfi\n'
+    )
+    with pytest.raises(ValueError, match="unsupported if"):
+        part_first_model(bad_if, "inlist_header")
+
+    bad_elif = _case("bad_elif")
+    (bad_elif / "inlist_header").write_text("&star_job\n/\n")
+    (bad_elif / "rn").write_text(
+        'if [ -n "$MESA_SKIP_OPTIONAL" ]; then\n'
+        "  cp a.mod b.mod\n"
+        'elif [ -n "$OTHER" ]; then\n'
+        "  cp c.mod b.mod\n"
+        "fi\n"
+    )
+    with pytest.raises(ValueError, match="unsupported elif"):
+        part_first_model(bad_elif, "inlist_header")

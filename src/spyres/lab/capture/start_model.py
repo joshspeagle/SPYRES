@@ -97,8 +97,10 @@ def _collect_star_job(
 ) -> dict[str, str]:
     """Reads ``&star_job`` following ``read_extra_star_job_inlist`` in order."""
     path = (case_dir / inlist_name).resolve()
-    if path in seen or not path.is_file():
+    if path in seen:
         return {}
+    if not path.is_file():
+        raise FileNotFoundError(f"{path}: star_job inlist not found")
     seen.add(path)
     scalars, read_extra, extra_name = _parse_star_job_raw(path)
     merged: dict[str, str] = dict(scalars)
@@ -125,14 +127,13 @@ def _rn_copy_map(
         s = raw.strip()
         if not s or s.startswith("#"):
             continue
-        if s.startswith("if "):
-            if "MESA_SKIP_OPTIONAL" in s:
-                stack.append(
-                    "skip_else" if _SKIP_NEG_RE.search(s) else "skip_then"
-                )
-            else:
-                stack.append("other")
+        if s.startswith("if ") or s.startswith("if["):
+            if "MESA_SKIP_OPTIONAL" not in s:
+                raise ValueError(f"{rn_path}: unsupported if line in rn: {s!r}")
+            stack.append("skip_else" if _SKIP_NEG_RE.search(s) else "skip_then")
             continue
+        if s.startswith("elif ") or s.startswith("elif["):
+            raise ValueError(f"{rn_path}: unsupported elif line in rn: {s!r}")
         if s == "else" and stack:
             top = stack[-1]
             if top == "skip_then":
@@ -239,9 +240,11 @@ def part_first_model(
             cannot be resolved under ``case_dir``.
         ValueError: If a boolean/integer setting or ``.mod`` header is invalid.
     """
+    if not case_dir.is_dir():
+        raise FileNotFoundError(f"{case_dir}: test-case directory not found")
     inlist_path = case_dir / part_inlist
     if not inlist_path.is_file():
-        return 1
+        raise FileNotFoundError(f"{inlist_path}: part_inlist not found")
     cp_map = _rn_copy_map(
         case_dir / "rn", part_inlist, skip_optional=skip_optional
     )

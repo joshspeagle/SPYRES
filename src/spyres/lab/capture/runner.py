@@ -320,12 +320,11 @@ def assemble(
         case_dir = (
             pathlib.Path(mesa_dir) / target.suite / "test_suite" / target.case
         )
-        if case_dir.is_dir():
-            case["part_first_model"] = part_first_model(
-                case_dir,
-                target.part_inlist,
-                skip_optional=not target.full_stages,
-            )
+        case["part_first_model"] = part_first_model(
+            case_dir,
+            target.part_inlist,
+            skip_optional=not target.full_stages,
+        )
     doc = mf.build_manifest(
         created_at=created_at,
         engine=engine,
