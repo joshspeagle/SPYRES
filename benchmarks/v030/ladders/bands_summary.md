@@ -44,41 +44,96 @@ Rules: `decision3_limit = max(2 * |Base - lim|, sc_span)` (or `2 * |Base - lim|`
 | `T_plus2` | 1531 | 0 | 1998 | 940.88 | 3.04 | 1.507e-02 | 1.305e-02 | 9.590e+03 |
 | `F2` | 1524 | 0 | 4105 | 1303.74 | 3.13 | 1.335e-02 | 1.346e-02 | 9.189e+02 |
 
-## `star/1.5M_with_diffusion` (0/20 resolved)
+## `star/1.5M_with_diffusion` (3/20 resolved)
 
-- 9-rung ladder (Base..T_plus2 + F) with 9-mesh scatter.
+- 10-rung ladder (Base..T_plus3 + F) with 9-mesh scatter; non-extrapolated bracketing (`T_plus3+d_mesh` / `fallback_F`) replaces `time_p1+d_mesh` because successive time-ladder differences do NOT fall by a constant factor.
 - 1.5M F2 was not run due to hosted time limit: F took 7930.56 s (132.2 min).
 - Fixed-Xc surface abundances replace retired late-MS end-point surface diagnostics (c12 sc_span=1.03 dex, o16 sc_span=0.75 dex).
 
-| Metric | `Base` | `lim` | method | `default_err` (`%`) | `u_extrap` | `sc_span` | `decision3_limit` | `cap` | status |
-| :-- | --: | --: | :-- | --: | --: | --: | --: | --: | :-- |
-| `age_at_end` | 2.115705e+09 | 2.122164e+09 | `time_p1+d_mesh` | -6.459e+06 (-0.304%) | 6.287e+06 | 3.780e+06 | **1.292e+07** | 3.230e+07 | `not resolved` |
-| `log_surface_c12_at_xc_0p5` | -15.1522 | -15.12233 | `fallback_F` | -2.988e-02 (-0.198%) | 3.589e-02 | 6.734e-03 | **5.976e-02** | 1.494e-01 | `not resolved` |
-| `log_surface_c12_at_xc_0p3` | -15.1353 | -15.08399 | `fallback_F` | -5.131e-02 (-0.340%) | 2.915e-02 | 1.366e-02 | **1.026e-01** | 2.566e-01 | `not resolved` |
-| `log_surface_c12_at_xc_0p1` | -9.734142 | -9.62991 | `fallback_F` | -1.042e-01 (-1.082%) | 3.616e-01 | 1.365e-01 | **2.085e-01** | 5.212e-01 | `not resolved` |
-| `log_surface_o16_at_xc_0p5` | -15.18976 | -15.15895 | `fallback_F` | -3.081e-02 (-0.203%) | 3.631e-02 | 1.657e-02 | **6.162e-02** | 1.541e-01 | `not resolved` |
-| `log_surface_o16_at_xc_0p3` | -15.17315 | -15.11857 | `fallback_F` | -5.458e-02 (-0.361%) | 3.472e-02 | 1.992e-02 | **1.092e-01** | 2.729e-01 | `not resolved` |
-| `log_surface_o16_at_xc_0p1` | -7.504568 | -7.390197 | `fallback_F` | -1.144e-01 (-1.548%) | 3.688e-01 | 1.364e-01 | **2.287e-01** | 5.719e-01 | `not resolved` |
-| `log_L_at_end` | 0.8504658 | 0.8511192 | `fallback_F` | -6.533e-04 (-0.077%) | 1.342e-03 | 4.852e-03 | **4.852e-03** | 4.852e-03 | `not resolved` |
-| `log_Teff_at_end` | 3.794548 | 3.794501 | `time_p1+d_mesh` | +4.746e-05 (+0.001%) | 9.213e-04 | 1.376e-03 | **1.376e-03** | 1.376e-03 | `not resolved` |
-| `age_at_xc_0p3` | 1.483433e+09 | 1.491694e+09 | `time_p1+d_mesh` | -8.261e+06 (-0.554%) | 6.226e+06 | 2.230e+06 | **1.652e+07** | 4.131e+07 | `not resolved` |
-| `age_at_xc_0p1` | 1.958226e+09 | 1.965413e+09 | `time_p1+d_mesh` | -7.188e+06 (-0.366%) | 6.891e+06 | 2.427e+06 | **1.438e+07** | 3.594e+07 | `not resolved` |
-| `he_core_mass_at_end` | 0.1072999 | 0.1058265 | `fallback_F` | +1.473e-03 (+1.392%) | 3.941e-04 | 2.535e-03 | **2.947e-03** | 7.367e-03 | `not resolved` |
-| `mass_conv_core_at_xc_0p3` | 0.1299535 | 0.1302082 | `fallback_F` | -2.547e-04 (-0.196%) | 3.477e-04 | 8.228e-04 | **8.228e-04** | 1.274e-03 | `not resolved` |
-| `age_at_xc_0p5` | 8.171315e+08 | 8.207259e+08 | `time_p1+d_mesh` | -3.594e+06 (-0.438%) | 3.574e+06 | 2.200e+06 | **7.189e+06** | 1.797e+07 | `not resolved` |
-| `mean_log_L_1p2e9_1p95e9` | 0.7889971 | 0.788966 | `fallback_F` | +3.115e-05 (+0.004%) | 1.344e-04 | 1.240e-04 | **1.240e-04** | 1.557e-04 | `not resolved` |
-| `mean_log_Teff_1p2e9_1p95e9` | 3.811498 | 3.811667 | `time_p1+d_mesh` | -1.690e-04 (-0.004%) | 1.222e-04 | 6.712e-05 | **3.381e-04** | 8.452e-04 | `not resolved` |
-| `mean_log_R_1p2e9_1p95e9` | 0.294155 | 0.2938452 | `time_p1+d_mesh` | +3.098e-04 (+0.105%) | 1.773e-04 | 7.224e-05 | **6.196e-04** | 1.549e-03 | `not resolved` |
-| `mean_center_h1_1p2e9_1p95e9` | 0.2604236 | 0.2633351 | `time_p1+d_mesh` | -2.911e-03 (-1.106%) | 2.398e-03 | 8.769e-04 | **5.823e-03** | 1.456e-02 | `not resolved` |
-| `mean_mass_conv_core_1p2e9_1p95e9` | 0.1249895 | 0.1252846 | `time_p1+d_mesh` | -2.951e-04 (-0.236%) | 1.644e-04 | 2.242e-04 | **5.902e-04** | 1.475e-03 | `not resolved` |
-| `mean_age_xc_0p60_0p50` | 6.196994e+08 | 6.218336e+08 | `time_p1+d_mesh` | -2.134e+06 (-0.343%) | 3.166e+06 | 1.804e+06 | **4.268e+06** | 1.067e+07 | `not resolved` |
+| Metric | `Base` | `T_plus3` | `lim` | method | `default_err` (`%`) | `u_extrap` | `sc_span` | `decision3_limit` | `cap` | status |
+| :-- | --: | --: | --: | :-- | --: | --: | --: | --: | --: | :-- |
+| `age_at_end` | 2.115705e+09 | 2.12291e+09 | 2.119715e+09 | `T_plus3+d_mesh` | -4.010e+06 (-0.189%) | 3.838e+06 | 3.780e+06 | **8.020e+06** | 2.005e+07 | `not resolved` |
+| `log_surface_c12_at_xc_0p5` | -15.1522 | -15.07632 | -15.06202 | `T_plus3+d_mesh` | -9.019e-02 (-0.599%) | 3.873e-02 | 6.734e-03 | **1.804e-01** | 4.509e-01 | `resolved` |
+| `log_surface_c12_at_xc_0p3` | -15.1353 | -15.06331 | -15.03973 | `T_plus3+d_mesh` | -9.558e-02 (-0.635%) | 3.870e-02 | 1.366e-02 | **1.912e-01** | 4.779e-01 | `resolved` |
+| `log_surface_c12_at_xc_0p1` | -9.734142 | -9.47357 | -9.62991 | `fallback_F` | -1.042e-01 (-1.082%) | 3.616e-01 | 1.365e-01 | **2.085e-01** | 5.212e-01 | `not resolved` |
+| `log_surface_o16_at_xc_0p5` | -15.18976 | -15.11717 | -15.15895 | `fallback_F` | -3.081e-02 (-0.203%) | 4.178e-02 | 1.657e-02 | **6.162e-02** | 1.541e-01 | `not resolved` |
+| `log_surface_o16_at_xc_0p3` | -15.17315 | -15.09664 | -15.05924 | `T_plus3+d_mesh` | -1.139e-01 (-0.756%) | 6.201e-02 | 1.992e-02 | **2.278e-01** | 5.695e-01 | `not resolved` |
+| `log_surface_o16_at_xc_0p1` | -7.504568 | -7.278727 | -7.390197 | `fallback_F` | -1.144e-01 (-1.548%) | 3.688e-01 | 1.364e-01 | **2.287e-01** | 5.719e-01 | `not resolved` |
+| `log_L_at_end` | 0.8504658 | 0.8500761 | 0.8511192 | `fallback_F` | -6.533e-04 (-0.077%) | 1.043e-03 | 4.852e-03 | **4.852e-03** | 4.852e-03 | `not resolved` |
+| `log_Teff_at_end` | 3.794548 | 3.793799 | 3.794596 | `T_plus3+d_mesh` | -4.810e-05 (-0.001%) | 8.257e-04 | 1.376e-03 | **1.376e-03** | 1.376e-03 | `not resolved` |
+| `age_at_xc_0p3` | 1.483433e+09 | 1.491916e+09 | 1.489005e+09 | `T_plus3+d_mesh` | -5.573e+06 (-0.374%) | 3.537e+06 | 2.230e+06 | **1.115e+07** | 2.786e+07 | `not resolved` |
+| `age_at_xc_0p1` | 1.958226e+09 | 1.966441e+09 | 1.962764e+09 | `T_plus3+d_mesh` | -4.538e+06 (-0.231%) | 4.241e+06 | 2.427e+06 | **9.077e+06** | 2.269e+07 | `not resolved` |
+| `he_core_mass_at_end` | 0.1072999 | 0.1071659 | 0.1058265 | `fallback_F` | +1.473e-03 (+1.392%) | 1.733e-03 | 2.535e-03 | **2.947e-03** | 7.367e-03 | `not resolved` |
+| `mass_conv_core_at_xc_0p3` | 0.1299535 | 0.130173 | 0.1302082 | `fallback_F` | -2.547e-04 (-0.196%) | 3.477e-04 | 8.228e-04 | **8.228e-04** | 1.274e-03 | `not resolved` |
+| `age_at_xc_0p5` | 8.171315e+08 | 8.225001e+08 | 8.204389e+08 | `T_plus3+d_mesh` | -3.307e+06 (-0.403%) | 3.287e+06 | 2.200e+06 | **6.615e+06** | 1.654e+07 | `not resolved` |
+| `mean_log_L_1p2e9_1p95e9` | 0.7889971 | 0.789102 | 0.788966 | `fallback_F` | +3.115e-05 (+0.004%) | 1.360e-04 | 1.240e-04 | **1.240e-04** | 1.557e-04 | `not resolved` |
+| `mean_log_Teff_1p2e9_1p95e9` | 3.811498 | 3.811676 | 3.811616 | `T_plus3+d_mesh` | -1.178e-04 (-0.003%) | 7.094e-05 | 6.712e-05 | **2.355e-04** | 5.888e-04 | `not resolved` |
+| `mean_log_R_1p2e9_1p95e9` | 0.294155 | 0.2938514 | 0.2939266 | `T_plus3+d_mesh` | +2.283e-04 (+0.078%) | 9.580e-05 | 7.224e-05 | **4.566e-04** | 1.142e-03 | `resolved` |
+| `mean_center_h1_1p2e9_1p95e9` | 0.2604236 | 0.2635911 | 0.2623746 | `T_plus3+d_mesh` | -1.951e-03 (-0.744%) | 1.437e-03 | 8.769e-04 | **3.902e-03** | 9.755e-03 | `not resolved` |
+| `mean_mass_conv_core_1p2e9_1p95e9` | 0.1249895 | 0.125123 | 0.1250674 | `fallback_F` | -7.792e-05 (-0.062%) | 1.088e-04 | 2.242e-04 | **2.242e-04** | 3.896e-04 | `not resolved` |
+| `mean_age_xc_0p60_0p50` | 6.196994e+08 | 6.234685e+08 | 6.214712e+08 | `T_plus3+d_mesh` | -1.772e+06 (-0.285%) | 2.804e+06 | 1.804e+06 | **3.544e+06** | 8.859e+06 | `not resolved` |
 
 ### Retired End-Point Diagnostics (Not Usable)
 
-| Metric | `Base` | `lim` | method | `default_err` (`%`) | `u_extrap` | `sc_span` | `decision3_limit` | `cap` | status |
-| :-- | --: | --: | :-- | --: | --: | --: | --: | --: | :-- |
-| `log_surface_c12_at_end` | -6.880194 | -6.983602 | `fallback_F` | +1.034e-01 (+1.481%) | 4.148e-01 | 1.030e+00 | **1.030e+00** | 1.030e+00 | `not resolved` |
-| `log_surface_o16_at_end` | -4.953845 | -5.152892 | `fallback_F` | +1.990e-01 (+3.863%) | 4.054e-01 | 7.510e-01 | **7.510e-01** | 9.952e-01 | `not resolved` |
+| Metric | `Base` | `T_plus3` | `lim` | method | `default_err` (`%`) | `u_extrap` | `sc_span` | `decision3_limit` | `cap` | status |
+| :-- | --: | --: | --: | :-- | --: | --: | --: | --: | --: | :-- |
+| `log_surface_c12_at_end` | -6.880194 | -6.144207 | -6.983602 | `fallback_F` | +1.034e-01 (+1.481%) | 8.394e-01 | 1.030e+00 | **1.030e+00** | 1.030e+00 | `not resolved` |
+| `log_surface_o16_at_end` | -4.953845 | -4.847939 | -5.553295 | `T_plus3+d_mesh` | +5.995e-01 (+10.794%) | 8.058e-01 | 7.510e-01 | **1.199e+00** | 2.997e+00 | `not resolved` |
+
+### `1.5M` Three Successive Time-Ladder Differences
+
+- Successive differences do NOT fall by a constant factor across early-MS vs late-MS (`r1 = 1.12-1.50` -> `r2 = 4.81-5.70` on late-MS clocks and `mean_center_h1`, `r1 = 1.74-1.80` -> `r2 = 1.10-1.27` on early-MS, sign reversal at `Xc = 0.1` for surface `c12`/`o16`), so neither `p = 1` nor `p = 2` Richardson extrapolation is applied.
+
+| Observable | `d1=Base-T+` | `d2=T+-T+2` | `d3=T+2-T+3` | `r1=d1/d2` | `r2=d2/d3` | `p1` | `p2` | `mono` |
+| :-- | --: | --: | --: | --: | --: | --: | --: | :-- |
+| `age_at_end` | -3.471e+06 | -3.092e+06 | -6.427e+05 | 1.122 | 4.810 | 0.17 | 2.27 | True |
+| `age_at_xc_0p5` | -2.630e+06 | -1.513e+06 | -1.226e+06 | 1.738 | 1.234 | 0.80 | 0.30 | True |
+| `age_at_xc_0p3` | -4.544e+06 | -3.314e+06 | -6.258e+05 | 1.371 | 5.296 | 0.46 | 2.40 | True |
+| `age_at_xc_0p1` | -4.438e+06 | -3.213e+06 | -5.641e+05 | 1.381 | 5.696 | 0.47 | 2.51 | True |
+| `mean_center_h1_1p2e9_1p95e9` | -1.766e-03 | -1.181e-03 | -2.205e-04 | 1.495 | 5.356 | 0.58 | 2.42 | True |
+| `he_core_mass_at_end` | +1.867e-03 | -1.332e-15 | -1.733e-03 | -1401744776629.938 | 0.000 | 40.35 | -40.24 | False |
+| `log_L_at_end` | +7.265e-04 | -3.753e-05 | -2.992e-04 | -19.358 | 0.125 | 4.27 | -3.00 | False |
+| `log_Teff_at_end` | +5.950e-04 | +1.246e-04 | +2.903e-05 | 4.775 | 4.292 | 2.26 | 2.10 | True |
+| `mean_log_L_1p2e9_1p95e9` | -5.936e-05 | -4.385e-05 | -1.668e-06 | 1.354 | 26.290 | 0.44 | 4.72 | True |
+| `mean_log_Teff_1p2e9_1p95e9` | -1.053e-04 | -6.200e-05 | -1.072e-05 | 1.698 | 5.785 | 0.76 | 2.53 | True |
+| `log_surface_c12_at_xc_0p5` | -1.557e-02 | -3.589e-02 | -2.442e-02 | 0.434 | 1.470 | -1.20 | 0.56 | True |
+| `log_surface_c12_at_xc_0p3` | -2.773e-02 | -2.915e-02 | -1.511e-02 | 0.951 | 1.929 | -0.07 | 0.95 | True |
+| `log_surface_c12_at_xc_0p1` | -5.497e-02 | -3.616e-01 | +1.560e-01 | 0.152 | -2.318 | -2.72 | 1.21 | False |
+| `log_surface_o16_at_xc_0p5` | -2.233e-03 | -3.631e-02 | -3.405e-02 | 0.062 | 1.066 | -4.02 | 0.09 | True |
+| `log_surface_o16_at_xc_0p3` | -1.718e-02 | -3.472e-02 | -2.461e-02 | 0.495 | 1.411 | -1.02 | 0.50 | True |
+| `log_surface_o16_at_xc_0p1` | -4.459e-02 | -3.688e-01 | +1.876e-01 | 0.121 | -1.966 | -3.05 | 0.98 | False |
+
+### `1.5M` Fixed-Age `center_h1` & `mass_conv_core` (all 10 rungs reach > 2.0 Gyr)
+
+- Convective-core mass `Mc` exhibits discrete cell-boundary plateaus across `T_plus`/`T_plus2`/`T_plus3` (`0.122355` at `0.5 Gyr`, `0.130173` at `Xc = 0.3`, `0.101571` at `2.0 Gyr`), driving non-monotone late-MS differences.
+
+| Rung | `0.5 Gyr` (`Xc / Mc`) | `1.0 Gyr` (`Xc / Mc`) | `1.5 Gyr` (`Xc / Mc`) | `2.0 Gyr` (`Xc / Mc`) |
+| :-- | --: | --: | --: | --: |
+| `C4` | 0.583460 / 0.123266 | 0.453413 / 0.134311 | 0.296278 / 0.128153 | 0.084591 / 0.105316 |
+| `C2` | 0.581186 / 0.123195 | 0.450876 / 0.133181 | 0.294630 / 0.128312 | 0.079549 / 0.102961 |
+| `T_minus` | 0.579326 / 0.121466 | 0.448582 / 0.131156 | 0.291522 / 0.129627 | 0.074806 / 0.101947 |
+| `M_minus` | 0.581556 / 0.123195 | 0.452330 / 0.133739 | 0.296106 / 0.129275 | 0.082279 / 0.102036 |
+| `Base` | 0.579867 / 0.121910 | 0.450480 / 0.132787 | 0.294068 / 0.129783 | 0.078223 / 0.101768 |
+| `M_plus` | 0.579377 / 0.121616 | 0.450024 / 0.132394 | 0.293643 / 0.129929 | 0.077128 / 0.101787 |
+| `T_plus` | 0.580214 / 0.122355 | 0.451394 / 0.133165 | 0.295732 / 0.130123 | 0.080534 / 0.101571 |
+| `T_plus2` | 0.580407 / 0.122355 | 0.451911 / 0.133311 | 0.296824 / 0.129408 | 0.082259 / 0.101571 |
+| `T_plus3` | 0.580583 / 0.122629 | 0.452318 / 0.133451 | 0.297151 / 0.130173 | 0.082565 / 0.101571 |
+| `F` | 0.579607 / 0.121385 | 0.450742 / 0.132545 | 0.294643 / 0.129680 | 0.078556 / 0.101693 |
+
+### `1.5M` Per-Rung End Age & `dt_limit` Counts
+
+| Rung | `age_at_end` (yr) | `steps` | `retries` | `nz_end` | `wall_s` | `rss_gb` | `dt_limit` (`max_inc / dX_X / lg_XH`) | `% at max` |
+| :-- | --: | --: | --: | --: | --: | --: | :-- | --: |
+| `C4` | 2.1323813172e+09 | 112 | 1 | 453 | 76.91 | 3.44 | `104 / 5 / 2` | 92.9% |
+| `C2` | 2.1209297520e+09 | 218 | 0 | 885 | 226.31 | 3.50 | `208 / 7 / 3` | 95.4% |
+| `T_minus` | 2.1109891360e+09 | 217 | 0 | 1774 | 1042.84 | 3.50 | `207 / 7 / 3` | 95.4% |
+| `M_minus` | 2.1247031920e+09 | 432 | 0 | 885 | 252.91 | 3.50 | `416 / 9 / 7` | 96.3% |
+| `Base` | 2.1157051016e+09 | 430 | 0 | 1767 | 623.86 | 3.50 | `415 / 9 / 6` | 96.5% |
+| `M_plus` | 2.1143379852e+09 | 430 | 0 | 3453 | 2361.11 | 3.60 | `414 / 9 / 7` | 96.3% |
+| `T_plus` | 2.1191756511e+09 | 863 | 0 | 1764 | 1069.23 | 3.46 | `832 / 16 / 15` | 96.4% |
+| `T_plus2` | 2.1222674901e+09 | 1739 | 0 | 1743 | 1153.36 | 3.44 | `1675 / 31 / 33` | 96.3% |
+| `T_plus3` | 2.1229102173e+09 | 3503 | 0 | 1757 | 1534.40 | 3.36 | `3382 / 52 / 69` | 96.5% |
+| `F` | 2.1159805235e+09 | 870 | 2 | 3444 | 7930.56 | 3.51 | `838 / 16 / 16` | 96.3% |
 
 ### `1.5M` Step-Limiter & Overlay-Scaling Context
 
@@ -91,23 +146,25 @@ Rules: `decision3_limit = max(2 * |Base - lim|, sc_span)` (or `2 * |Base - lim|`
 | `Base` | 415 | 9 | 6 | 5.00e+06 | 95.8% |
 | `T_plus` | 832 | 16 | 15 | 2.50e+06 | 95.6% |
 | `T_plus2` | 1675 | 31 | 33 | 1.25e+06 | 95.0% |
+| `T_plus3` | 3382 | 52 | 69 | 6.25e+05 | 96.5% |
 | `F` | 838 | 16 | 16 | 2.50e+06 | 93.7% |
 
-- Next step: T_plus3 (c=0.125, hosted, timeout_sec=5400) is being dispatched next to inspect 3 successive differences (age_at_end, age_at_xc_{0p5,0p3,0p1}, mean_center_h1).
+- Next step: T_plus3 (c=0.125, hosted run 51879858570, 3503 steps, 0 retries, 1534.40 s) completed; successive differences do NOT fall by a constant factor, so neither p=1 nor p=2 Richardson extrapolation is applied.
 
 ### `1.5M_with_diffusion` Cost-Error Front
 
 | Arm | `steps` | `retries` | `num_zones_end` | `wall_s` | `peak_rss_gb` | `|age_at_end-lim|` | `|log_surface_c12_at_xc_0p3-lim|` | `|mean_log_L_1p2e9_1p95e9-lim|` |
 | :-- | --: | --: | --: | --: | --: | --: | --: | --: |
-| `C4` | 112 | 1 | 453 | 76.91 | 3.44 | 1.022e+07 | 4.794e-01 | 9.787e-05 |
-| `C2` | 218 | 0 | 885 | 226.31 | 3.50 | 1.234e+06 | 1.089e-01 | 4.248e-05 |
-| `T_minus` | 217 | 0 | 1774 | 1042.84 | 3.50 | 1.118e+07 | 5.396e-02 | 7.358e-05 |
-| `M_minus` | 432 | 0 | 885 | 252.91 | 3.50 | 2.539e+06 | 1.081e-01 | 1.469e-05 |
-| `Base` | 430 | 0 | 1767 | 623.86 | 3.50 | 6.459e+06 | 5.131e-02 | 3.115e-05 |
-| `M_plus` | 430 | 0 | 3453 | 2361.11 | 3.60 | 7.826e+06 | 1.619e-02 | 9.913e-05 |
-| `T_plus` | 863 | 0 | 1764 | 1069.23 | 3.46 | 2.989e+06 | 2.358e-02 | 9.051e-05 |
-| `F` | 870 | 2 | 3444 | 7930.56 | 3.51 | 6.184e+06 | 0.000e+00 | 0.000e+00 |
-| `T_plus2` | 1739 | 0 | 1743 | 1153.36 | 3.44 | 1.033e+05 | 5.567e-03 | 1.344e-04 |
+| `C4` | 112 | 1 | 453 | 76.91 | 3.44 | 1.267e+07 | 5.237e-01 | 9.787e-05 |
+| `C2` | 218 | 0 | 885 | 226.31 | 3.50 | 1.215e+06 | 1.532e-01 | 4.248e-05 |
+| `T_minus` | 217 | 0 | 1774 | 1042.84 | 3.50 | 8.726e+06 | 9.823e-02 | 7.358e-05 |
+| `M_minus` | 432 | 0 | 885 | 252.91 | 3.50 | 4.988e+06 | 1.523e-01 | 1.469e-05 |
+| `Base` | 430 | 0 | 1767 | 623.86 | 3.50 | 4.010e+06 | 9.558e-02 | 3.115e-05 |
+| `M_plus` | 430 | 0 | 3453 | 2361.11 | 3.60 | 5.377e+06 | 6.046e-02 | 9.913e-05 |
+| `T_plus` | 863 | 0 | 1764 | 1069.23 | 3.46 | 5.394e+05 | 6.785e-02 | 9.051e-05 |
+| `T_plus2` | 1739 | 0 | 1743 | 1153.36 | 3.44 | 2.552e+06 | 3.870e-02 | 1.344e-04 |
+| `T_plus3` | 3503 | 0 | 1757 | 1534.40 | 3.36 | 3.195e+06 | 2.358e-02 | 1.360e-04 |
+| `F` | 870 | 2 | 3444 | 7930.56 | 3.51 | 3.735e+06 | 4.427e-02 | 0.000e+00 |
 
 ## `star/1.3M_ms_high_Z` (10/22 resolved)
 
@@ -193,7 +250,7 @@ Rules: `decision3_limit = max(2 * |Base - lim|, sc_span)` (or `2 * |Base - lim|`
 ## Conservation Gates (`log_rel_run_E_err_at_end`, separate)
 
 - `16M_predictive_mix`: `Base=-9.6184`, `F=-8.9743`, `F2=-8.5249`, `T_plus2=-8.4425`, `sc_span=2.127e-01`
-- `1.5M_with_diffusion`: `Base=-9.5994`, `F=-8.9968`, `T_plus2=-8.9926`, `sc_span=5.496e-02`
+- `1.5M_with_diffusion`: `Base=-9.5994`, `F=-8.9968`, `T_plus3=-8.6881`, `T_plus2=-8.9926`, `sc_span=5.496e-02`
 
 ## Provenance (Relative Artifacts & GitHub Run IDs)
 
@@ -201,7 +258,8 @@ Rules: `decision3_limit = max(2 * |Base - lim|, sc_span)` (or `2 * |Base - lim|`
 | :-- | :-- | :-- | :-- |
 | `16M_predictive_mix_10rung` | `51843479096+51859898856+51872768619` | `16M_predictive_mix/scores_10rung.json` | `c239d46e3661fa64714b7eb2b1786bce490b85b3572fe324b26a1053bad8ea2d` |
 | `16M_predictive_mix_9mesh_scatter` | `51867107051` | `16M_predictive_mix/scores_9mesh_scatter.json` | `82be3e39c960f0323b7cb1dbec699eed9a4e51446b50e135641ddaad3fcbf8ad` |
-| `1.5M_with_diffusion_9rung_fixed_xc` | `51843482421+51859907416` | `1.5M_with_diffusion/scores_9rung_fixed_xc.json` | `73ef0c6521c9a096472319d5bf601cb1e5c6bd3224ad16250b6ec50c34ba56f8` |
+| `1.5M_with_diffusion_10rung` | `51843482421+51859907416+51879858570` | `1.5M_with_diffusion/scores_10rung.json` | `09c0d795fdd6af4d5b1ef1f735f6f56eed601d4f9e49b542b91d5998e1f71811` |
+| `1.5M_with_diffusion_tplus3_diagnostics` | `51879858570` | `1.5M_with_diffusion/tplus3_diagnostics.json` | `39fe145be88f07066524c97746c9ab7ee691221fa5755c57c2e69a4faea15dd6` |
 | `1.5M_with_diffusion_9mesh_scatter_fixed_xc` | `51872776712` | `1.5M_with_diffusion/scores_9mesh_scatter_fixed_xc.json` | `65b5cb554a81f6e972863a6cb5884b128b4151a75ed48419f47d8478d1d486e9` |
 | `1.3M_ms_high_Z_9rung` | `51870540330` | `1.3M_ms_high_Z/scores_9rung.json` | `c840a2609e5bd08cf6ffb1bfee08ce7f90ae6a5e7bf5aba100c7469ad6ddf8c1` |
 | `timing_9rung` | `51869354870` | `timing/scores_9rung.json` | `8b376fa579afce9183bd45b585698bb4b77e5123dbcdef8631a6beec4d7e690b` |

@@ -53,6 +53,18 @@ RUNGS_9: tuple[str, ...] = (
     "F",
     "T_plus2",
 )
+RUNGS_15M: tuple[str, ...] = (
+    "C4",
+    "C2",
+    "T_minus",
+    "M_minus",
+    "Base",
+    "M_plus",
+    "T_plus",
+    "T_plus2",
+    "T_plus3",
+    "F",
+)
 SCATTER_ARMS: tuple[str, ...] = (
     "m0.44",
     "m0.455",
@@ -340,6 +352,48 @@ def _analyze_joint_16m(
     }
 
 
+def _eval_tplus3_rule(
+    *,
+    base: float,
+    tp: float,
+    tp2: float,
+    tp3: float,
+    f1: float,
+    sc_std: float | None,
+) -> dict[str, Any]:
+    """Non-extrapolated bracketing rule for 1.5M with T_plus3 present."""
+    d1_t = base - tp
+    d2_t = tp - tp2
+    d3_t = tp2 - tp3
+    r1_t = (d1_t / d2_t) if d2_t != 0.0 else None
+    r2_t = (d2_t / d3_t) if d3_t != 0.0 else None
+    p1_t = math.log2(abs(r1_t)) if (r1_t is not None and r1_t != 0.0) else None
+    p2_t = math.log2(abs(r2_t)) if (r2_t is not None and r2_t != 0.0) else None
+    d_mesh = f1 - tp
+    sc_ok = True if sc_std is None else (abs(d1_t) > 1.5 * sc_std)
+    if d2_t * d3_t > 0.0 and abs(d3_t) < abs(d2_t) and sc_ok:
+        lim = tp3 + d_mesh
+        u_extrap = abs(d3_t) + abs(d_mesh)
+        method = "T_plus3+d_mesh"
+    else:
+        lim = f1
+        u_extrap = max(abs(f1 - tp3), abs(tp2 - tp3), abs(tp - tp2))
+        method = "fallback_F"
+    return {
+        "d1_T": d1_t,
+        "d2_T": d2_t,
+        "d3_T": d3_t,
+        "r1_T": r1_t,
+        "r2_T": r2_t,
+        "p1_T": p1_t,
+        "p2_T": p2_t,
+        "d_mesh": d_mesh,
+        "lim": lim,
+        "u_extrap": u_extrap,
+        "method": method,
+    }
+
+
 def _analyze_time_plus_mesh(
     *,
     case: str,
@@ -352,6 +406,8 @@ def _analyze_time_plus_mesh(
 ) -> dict[str, Any]:
     j_res = json.loads(res_path.read_text(encoding="utf-8"))
     by_arm = {a["label"]: a for a in j_res["arms"]}
+    has_tplus3 = "T_plus3" in by_arm
+    rungs = RUNGS_15M if has_tplus3 else RUNGS_9
     j_sc = (
         json.loads(sc_path.read_text(encoding="utf-8"))
         if sc_path is not None
@@ -374,6 +430,61 @@ def _analyze_time_plus_mesh(
             if sc_by_arm is not None
             else None
         )
+        d_mesh_base = mp - base
+        lim_t = 2.0 * tp2 - tp
+
+        if has_tplus3:
+            tp3 = float(by_arm["T_plus3"]["metrics"][metric])
+            ev = _eval_tplus3_rule(
+                base=base,
+                tp=tp,
+                tp2=tp2,
+                tp3=tp3,
+                f1=f1,
+                sc_std=sc["std"] if sc is not None else None,
+            )
+            default_err = base - ev["lim"]
+            d3 = _decision3(
+                default_err=default_err,
+                u_extrap=ev["u_extrap"],
+                sc_span=sc["full_span"] if sc is not None else None,
+            )
+            return {
+                "metric": metric,
+                "units": units.get(metric, ""),
+                "floor": floors.get(metric),
+                "Base": base,
+                "M_plus": mp,
+                "T_plus": tp,
+                "F": f1,
+                "T_plus2": tp2,
+                "T_plus3": tp3,
+                "d1_T": ev["d1_T"],
+                "d2_T": ev["d2_T"],
+                "d3_T": ev["d3_T"],
+                "r1_T": ev["r1_T"],
+                "r2_T": ev["r2_T"],
+                "p1_T": ev["p1_T"],
+                "p2_T": ev["p2_T"],
+                "r_T": ev["r1_T"],
+                "p_obs_T": ev["p1_T"],
+                "d_mesh": ev["d_mesh"],
+                "d_mesh_base": d_mesh_base,
+                "lim_T": lim_t,
+                "lim": ev["lim"],
+                "method": ev["method"],
+                "default_err": default_err,
+                "default_err_rel_pct": _rel_pct(default_err, ev["lim"]),
+                "Base_minus_lim_T": base - lim_t,
+                "Base_minus_T_plus3": base - tp3,
+                "Base_minus_F": base - f1,
+                "u_extrap": ev["u_extrap"],
+                "sc_std": sc["std"] if sc is not None else None,
+                "sc_span": sc["full_span"] if sc is not None else None,
+                "scatter": sc,
+                **d3,
+            }
+
         d1_t = base - tp
         d2_t = tp - tp2
         r_t = (d1_t / d2_t) if d2_t != 0.0 else None
@@ -383,8 +494,6 @@ def _analyze_time_plus_mesh(
             else None
         )
         d_mesh = f1 - tp
-        d_mesh_base = mp - base
-        lim_t = 2.0 * tp2 - tp
         sc_ok = True if sc is None else (abs(d1_t) > 1.5 * sc["std"])
 
         if d1_t * d2_t > 0.0 and r_t is not None and r_t > 1.1 and sc_ok:
@@ -442,7 +551,7 @@ def _analyze_time_plus_mesh(
             "floor": floors.get(CONSERVATION_KEY),
             "by_rung": {
                 lbl: float(by_arm[lbl]["metrics"][CONSERVATION_KEY])
-                for lbl in RUNGS_9
+                for lbl in rungs
             },
             "scatter": (
                 _scatter_stats(
@@ -458,7 +567,7 @@ def _analyze_time_plus_mesh(
 
     return {
         "case": case,
-        "rungs": list(RUNGS_9),
+        "rungs": list(rungs),
         "notes": notes or [],
         "window": j_res["window"],
         "interpolation_rules": j_res["interpolation_rules"],
@@ -466,7 +575,7 @@ def _analyze_time_plus_mesh(
         "rows": rows,
         "retired_rows": retired_rows,
         "conservation_gate": cons_gate,
-        "cost_error_front": _cost_error_front(by_arm, RUNGS_9, lim_by_metric),
+        "cost_error_front": _cost_error_front(by_arm, rungs, lim_by_metric),
     }
 
 
@@ -476,11 +585,16 @@ def _fmt_opt(val: float | None, spec: str = ".3e") -> str:
     return format(val, spec)
 
 
-def _format_row_table(rows: list[dict[str, Any]]) -> list[str]:
+def _format_row_table(
+    rows: list[dict[str, Any]], *, include_tplus3: bool = False
+) -> list[str]:
+    t3_hdr = " `T_plus3` |" if include_tplus3 else ""
+    t3_sep = " --: |" if include_tplus3 else ""
     lines = [
-        "| Metric | `Base` | `lim` | method | `default_err` (`%`) | "
+        f"| Metric | `Base` |{t3_hdr} `lim` | method | `default_err` (`%`) | "
         "`u_extrap` | `sc_span` | `decision3_limit` | `cap` | status |",
-        "| :-- | --: | --: | :-- | --: | --: | --: | --: | --: | :-- |",
+        f"| :-- | --: |{t3_sep} --: | :-- | --: | --: | --: | --: | --: "
+        "| :-- |",
     ]
     for r in rows:
         rel = (
@@ -488,12 +602,80 @@ def _format_row_table(rows: list[dict[str, Any]]) -> list[str]:
             if r["default_err_rel_pct"] is not None
             else "n/a"
         )
+        t3_col = (
+            f" {r['T_plus3']:.7g} |"
+            if include_tplus3 and "T_plus3" in r
+            else ""
+        )
         lines.append(
-            f"| `{r['metric']}` | {r['Base']:.7g} | {r['lim']:.7g} | "
+            f"| `{r['metric']}` | {r['Base']:.7g} |{t3_col} {r['lim']:.7g} | "
             f"`{r['method']}` | {r['default_err']:+.3e} ({rel}) | "
             f"{r['u_extrap']:.3e} | {_fmt_opt(r['sc_span'])} | "
             f"**{r['decision3_limit']:.3e}** | {r['cap']:.3e} | "
             f"`{r['status']}` |"
+        )
+    return lines
+
+
+def _format_tplus3_diffs_table(diffs: dict[str, Any]) -> list[str]:
+    lines = [
+        "| Observable | `d1=Base-T+` | `d2=T+-T+2` | `d3=T+2-T+3` | "
+        "`r1=d1/d2` | `r2=d2/d3` | `p1` | `p2` | `mono` |",
+        "| :-- | --: | --: | --: | --: | --: | --: | --: | :-- |",
+    ]
+    for k, x in diffs.items():
+        r1 = _fmt_opt(x["r1_d1_over_d2"], ".3f")
+        r2 = _fmt_opt(x["r2_d2_over_d3"], ".3f")
+        p1 = _fmt_opt(x["p1_eff"], ".2f")
+        p2 = _fmt_opt(x["p2_eff"], ".2f")
+        lines.append(
+            f"| `{k}` | {x['d1_Base_minus_Tplus']:+.3e} | "
+            f"{x['d2_Tplus_minus_Tplus2']:+.3e} | "
+            f"{x['d3_Tplus2_minus_Tplus3']:+.3e} | {r1} | {r2} | "
+            f"{p1} | {p2} | {x['same_sign_all3']} |"
+        )
+    return lines
+
+
+def _format_fixed_age_table(rows: list[dict[str, Any]]) -> list[str]:
+    lines = [
+        "| Rung | `0.5 Gyr` (`Xc / Mc`) | `1.0 Gyr` (`Xc / Mc`) | "
+        "`1.5 Gyr` (`Xc / Mc`) | `2.0 Gyr` (`Xc / Mc`) |",
+        "| :-- | --: | --: | --: | --: |",
+    ]
+    for r in rows:
+        cells = []
+        for akey in ("0.5Gyr", "1.0Gyr", "1.5Gyr", "2.0Gyr"):
+            v = r["ages"][akey]
+            xc = v["center_h1"]
+            mc = v["mass_conv_core"]
+            if xc is None or mc is None:
+                cells.append("ended")
+            else:
+                cells.append(f"{xc:.6f} / {mc:.6f}")
+        lines.append(f"| `{r['label']}` | {' | '.join(cells)} |")
+    return lines
+
+
+def _format_per_rung_dt_table(rows: list[dict[str, Any]]) -> list[str]:
+    lines = [
+        "| Rung | `age_at_end` (yr) | `steps` | `retries` | `nz_end` | "
+        "`wall_s` | `rss_gb` | `dt_limit` (`max_inc / dX_X / lg_XH`) | "
+        "`% at max` |",
+        "| :-- | --: | --: | --: | --: | --: | --: | :-- | --: |",
+    ]
+    for r in rows:
+        dt = r["dt_limit"]
+        mi = int(dt["max_increase"])
+        dx = int(dt["dX_X"])
+        lh = int(dt["lg_XH_cntr"])
+        steps = int(r["steps"])
+        pct = 100.0 * mi / steps if steps > 0 else 0.0
+        lines.append(
+            f"| `{r['label']}` | {r['age_at_end']:.10e} | {steps} | "
+            f"{int(r['retries'])} | {int(r['num_zones_end'])} | "
+            f"{float(r['wall_s']):.2f} | {float(r['peak_rss_gb']):.2f} | "
+            f"`{mi} / {dx} / {lh}` | {pct:.1f}% |"
         )
     return lines
 
@@ -580,7 +762,10 @@ def render_markdown(summary: dict[str, Any]) -> str:
             lines.append(f"- {note}")
         if cdata["notes"]:
             lines.append("")
-        lines.extend(_format_row_table(cdata["rows"]))
+        include_t3 = bool(cdata["rows"] and "T_plus3" in cdata["rows"][0])
+        lines.extend(
+            _format_row_table(cdata["rows"], include_tplus3=include_t3)
+        )
         lines.append("")
 
         if cdata.get("retired_rows"):
@@ -590,7 +775,56 @@ def render_markdown(summary: dict[str, Any]) -> str:
                     "",
                 ]
             )
-            lines.extend(_format_row_table(cdata["retired_rows"]))
+            lines.extend(
+                _format_row_table(
+                    cdata["retired_rows"], include_tplus3=include_t3
+                )
+            )
+            lines.append("")
+
+        if cdata.get("time_ladder_diffs"):
+            lines.extend(
+                [
+                    "### `1.5M` Three Successive Time-Ladder Differences",
+                    "",
+                    "- Successive differences do NOT fall by a constant factor "
+                    "across early-MS vs late-MS (`r1 = 1.12-1.50` -> "
+                    "`r2 = 4.81-5.70` on late-MS clocks and `mean_center_h1`, "
+                    "`r1 = 1.74-1.80` -> `r2 = 1.10-1.27` on early-MS, sign "
+                    "reversal at `Xc = 0.1` for surface `c12`/`o16`), so "
+                    "neither `p = 1` nor `p = 2` Richardson extrapolation is "
+                    "applied.",
+                    "",
+                ]
+            )
+            lines.extend(_format_tplus3_diffs_table(cdata["time_ladder_diffs"]))
+            lines.append("")
+
+        if cdata.get("fixed_age_table"):
+            lines.extend(
+                [
+                    "### `1.5M` Fixed-Age `center_h1` & `mass_conv_core` "
+                    "(all 10 rungs reach > 2.0 Gyr)",
+                    "",
+                    "- Convective-core mass `Mc` exhibits discrete cell-"
+                    "boundary plateaus across `T_plus`/`T_plus2`/`T_plus3` "
+                    "(`0.122355` at `0.5 Gyr`, `0.130173` at `Xc = 0.3`, "
+                    "`0.101571` at `2.0 Gyr`), driving non-monotone late-MS "
+                    "differences.",
+                    "",
+                ]
+            )
+            lines.extend(_format_fixed_age_table(cdata["fixed_age_table"]))
+            lines.append("")
+
+        if cdata.get("per_rung_dt_limits"):
+            lines.extend(
+                [
+                    "### `1.5M` Per-Rung End Age & `dt_limit` Counts",
+                    "",
+                ]
+            )
+            lines.extend(_format_per_rung_dt_table(cdata["per_rung_dt_limits"]))
             lines.append("")
 
         if cdata.get("step_limiter_context"):
@@ -630,10 +864,14 @@ def render_markdown(summary: dict[str, Any]) -> str:
     for case in ("16M_predictive_mix", "1.5M_with_diffusion"):
         cg = summary["cases"][case]["conservation_gate"]
         by_r = cg["by_rung"]
-        f2_txt = f", `F2={by_r['F2']:.4f}`" if "F2" in by_r else ""
+        extra_txt = ""
+        if "F2" in by_r:
+            extra_txt += f", `F2={by_r['F2']:.4f}`"
+        if "T_plus3" in by_r:
+            extra_txt += f", `T_plus3={by_r['T_plus3']:.4f}`"
         lines.append(
             f"- `{case}`: `Base={by_r['Base']:.4f}`, `F={by_r['F']:.4f}`"
-            f"{f2_txt}, `T_plus2={by_r['T_plus2']:.4f}`, "
+            f"{extra_txt}, `T_plus2={by_r['T_plus2']:.4f}`, "
             f"`sc_span={cg['scatter']['full_span']:.3e}`"
         )
 
@@ -678,7 +916,22 @@ def _run_self_test(json_path: pathlib.Path | None = None) -> int:
     assert ok_row["cap"] >= ok_row["decision3_limit"], ok_row
     assert ok_row["status"] == "resolved", ok_row
 
-    # 3. Optional full-JSON assertion across all 4 stars + retired rows.
+    # 3. Synthetic T_plus3+d_mesh contracting and fallback_F branches.
+    t3_ok = _eval_tplus3_rule(
+        base=10.0, tp=11.0, tp2=11.5, tp3=11.75, f1=11.1, sc_std=0.1
+    )
+    assert t3_ok["method"] == "T_plus3+d_mesh", t3_ok
+    assert math.isclose(t3_ok["d_mesh"], 0.1)
+    assert math.isclose(t3_ok["lim"], 11.85)
+    assert math.isclose(t3_ok["u_extrap"], 0.35)
+    t3_fb = _eval_tplus3_rule(
+        base=10.0, tp=11.0, tp2=11.2, tp3=11.1, f1=11.1, sc_std=0.1
+    )
+    assert t3_fb["method"] == "fallback_F", t3_fb
+    assert math.isclose(t3_fb["lim"], 11.1)
+    assert math.isclose(t3_fb["u_extrap"], 0.2)
+
+    # 4. Optional full-JSON assertion across all 4 stars + retired rows.
     n_checked = 0
     if json_path is not None:
         data = json.loads(json_path.read_text(encoding="utf-8"))
@@ -710,6 +963,7 @@ def main() -> int:
     parser.add_argument("--s16-scatter", type=pathlib.Path)
     parser.add_argument("--s15-res", type=pathlib.Path)
     parser.add_argument("--s15-scatter", type=pathlib.Path)
+    parser.add_argument("--tplus3-diag", type=pathlib.Path, default=None)
     parser.add_argument("--s13-res", type=pathlib.Path)
     parser.add_argument("--stiming-res", type=pathlib.Path)
     parser.add_argument("--out-json", type=pathlib.Path)
@@ -738,6 +992,28 @@ def main() -> int:
         res_path=args.s16_res,
         sc_path=args.s16_scatter,
     )
+    t3_diag = (
+        json.loads(args.tplus3_diag.read_text(encoding="utf-8"))
+        if args.tplus3_diag is not None
+        else None
+    )
+    c15_has_t3 = "T_plus3" in {
+        a["label"] for a in json.loads(args.s15_res.read_text())["arms"]
+    }
+    c15_notes = [
+        (
+            "10-rung ladder (Base..T_plus3 + F) with 9-mesh scatter; "
+            "non-extrapolated bracketing (`T_plus3+d_mesh` / `fallback_F`) "
+            "replaces `time_p1+d_mesh` because successive time-ladder "
+            "differences do NOT fall by a constant factor."
+            if c15_has_t3
+            else "9-rung ladder (Base..T_plus2 + F) with 9-mesh scatter."
+        ),
+        "1.5M F2 was not run due to hosted time limit: F took "
+        "7930.56 s (132.2 min).",
+        "Fixed-Xc surface abundances replace retired late-MS end-point "
+        "surface diagnostics (c12 sc_span=1.03 dex, o16 sc_span=0.75 dex).",
+    ]
     c15 = _analyze_time_plus_mesh(
         case="1.5M_with_diffusion",
         repo_root=args.repo_root,
@@ -745,14 +1021,13 @@ def main() -> int:
         sc_path=args.s15_scatter,
         metrics=METRICS_15M_MAIN,
         retired_metrics=METRICS_15M_RETIRED,
-        notes=[
-            "9-rung ladder (Base..T_plus2 + F) with 9-mesh scatter.",
-            "1.5M F2 was not run due to hosted time limit: F took "
-            "7930.56 s (132.2 min).",
-            "Fixed-Xc surface abundances replace retired late-MS end-point "
-            "surface diagnostics (c12 sc_span=1.03 dex, o16 sc_span=0.75 dex).",
-        ],
+        notes=c15_notes,
     )
+    if t3_diag is not None:
+        c15["time_ladder_diffs"] = t3_diag["time_ladder_diffs"]
+        c15["fixed_age_table"] = t3_diag["fixed_age_table"]
+        c15["fixed_age_time_drift"] = t3_diag["fixed_age_time_drift"]
+        c15["per_rung_dt_limits"] = t3_diag["per_rung"]
     c15["step_limiter_context"] = {
         "scaled_controls": (
             "time_delta_coeff = c, varcontrol_target = 1e-3 * c, "
@@ -794,6 +1069,14 @@ def main() -> int:
                 "pct_at_max": 95.0,
             },
             {
+                "arm": "T_plus3",
+                "max_increase": 3382,
+                "dx_over_x": 52,
+                "lg_xh_cntr": 69,
+                "dt_max_yr": 6.25e5,
+                "pct_at_max": 96.5,
+            },
+            {
                 "arm": "F",
                 "max_increase": 838,
                 "dx_over_x": 16,
@@ -803,9 +1086,10 @@ def main() -> int:
             },
         ],
         "next_step_note": (
-            "T_plus3 (c=0.125, hosted, timeout_sec=5400) is being dispatched "
-            "next to inspect 3 successive differences (age_at_end, "
-            "age_at_xc_{0p5,0p3,0p1}, mean_center_h1)."
+            "T_plus3 (c=0.125, hosted run 51879858570, 3503 steps, 0 retries, "
+            "1534.40 s) completed; successive differences do NOT fall by a "
+            "constant factor, so neither p=1 nor p=2 Richardson extrapolation "
+            "is applied."
         ),
     }
     c13 = _analyze_time_plus_mesh(
@@ -843,11 +1127,35 @@ def main() -> int:
             "sha256": _sha256(args.s16_scatter),
         },
         {
-            "dataset": "1.5M_with_diffusion_9rung_fixed_xc",
-            "run_ids": "51843482421+51859907416",
-            "artifact": "1.5M_with_diffusion/scores_9rung_fixed_xc.json",
+            "dataset": (
+                "1.5M_with_diffusion_10rung"
+                if c15_has_t3
+                else "1.5M_with_diffusion_9rung_fixed_xc"
+            ),
+            "run_ids": (
+                "51843482421+51859907416+51879858570"
+                if c15_has_t3
+                else "51843482421+51859907416"
+            ),
+            "artifact": (
+                "1.5M_with_diffusion/scores_10rung.json"
+                if c15_has_t3
+                else "1.5M_with_diffusion/scores_9rung_fixed_xc.json"
+            ),
             "sha256": _sha256(args.s15_res),
         },
+        *(
+            [
+                {
+                    "dataset": "1.5M_with_diffusion_tplus3_diagnostics",
+                    "run_ids": "51879858570",
+                    "artifact": "1.5M_with_diffusion/tplus3_diagnostics.json",
+                    "sha256": _sha256(args.tplus3_diag),
+                }
+            ]
+            if args.tplus3_diag is not None
+            else []
+        ),
         {
             "dataset": "1.5M_with_diffusion_9mesh_scatter_fixed_xc",
             "run_ids": "51872776712",
