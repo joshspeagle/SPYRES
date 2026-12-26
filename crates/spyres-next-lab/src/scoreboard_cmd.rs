@@ -26,8 +26,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::intake::{
-    is_stop_not_reached, CaseConfig, Class, Defaults, OwnedControlDecl,
-    OwnedControlUse, OwnedDeclaration, STOPS_NOT_IMPLEMENTED, TDC,
+    is_stop_control, CaseConfig, Class, Defaults, OwnedControlDecl,
+    OwnedControlUse, OwnedDeclaration, TDC,
 };
 use crate::json::Value;
 
@@ -1625,8 +1625,7 @@ fn is_wind_key(key: &str) -> bool {
 }
 
 fn is_stopping_key(key: &str) -> bool {
-    STOPS_NOT_IMPLEMENTED.contains(&key)
-        || is_stop_not_reached(key)
+    is_stop_control(key)
         || key.starts_with("xa_central_lower_limit")
         || key.starts_with("xa_surface_")
         || key.starts_with("xa_average_")

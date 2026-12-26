@@ -327,6 +327,12 @@ pub struct StarConfig {
     /// on the history row; the run stops with an error when one is met
     /// (`#2225`; empty: none).
     pub not_reached: Vec<crate::not_reached::NotReached>,
+    /// The case's stop conditions, in MESA's order, beyond
+    /// `log_l_upper_limit` and the run's central h1 stop (`#2225`;
+    /// default: none).
+    pub stops: crate::stops::Stops,
+    /// The controls of the report quantities the stops read.
+    pub report: crate::report::ReportControls,
     /// Steps to take from a schedule first (s), e.g. the frozen run's.
     pub schedule: Vec<f64>,
     /// Starting guess of the structure solve (`#2225`).
@@ -555,6 +561,7 @@ impl StarConfig {
     /// Settings for a network, `Zbase` and mixing-length `alpha`, with
     /// MESA-like targets (`varcontrol_target = 1e-3`, the MESA default).
     #[must_use]
+    #[allow(clippy::too_many_lines)] // one line per field, by design
     pub fn new(net_name: &str, zbase: f64, alpha: f64) -> Self {
         Self {
             net_name: net_name.to_owned(),
@@ -632,6 +639,8 @@ impl StarConfig {
             max_newton_iterations: 25,
             log_l_upper_limit: f64::INFINITY,
             not_reached: Vec::new(),
+            stops: crate::stops::Stops::default(),
+            report: crate::report::ReportControls::default(),
             schedule: Vec::new(),
             guess: Guess::PredictOneIteration,
             cache_target: 1e-4,
@@ -1206,6 +1215,8 @@ impl StarConfig {
             max_newton_iterations,
             log_l_upper_limit,
             not_reached,
+            stops,
+            report,
             schedule,
             guess,
             cache_target,
@@ -1316,6 +1327,8 @@ impl StarConfig {
             ("max_newton_iterations", d(max_newton_iterations)),
             ("log_l_upper_limit", d(log_l_upper_limit)),
             ("not_reached", d(not_reached)),
+            ("stops", d(stops)),
+            ("report", d(report)),
             ("schedule", sched),
             ("guess", d(guess)),
             ("cache_target", d(cache_target)),

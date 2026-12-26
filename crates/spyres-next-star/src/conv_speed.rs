@@ -121,11 +121,13 @@ impl TdcStart {
     }
 
     /// The TDC context of face `k` over a step `dt` (s); `None` where MESA
-    /// falls back to `'Cox'`: `dt <= 0`, the surface face, or a face the
-    /// mass change moved (`turb_support.f90:229-234`).
+    /// falls back to `'Cox'`: `dt <= 0` or a face the mass change moved
+    /// (`turb_support.f90:229-234`). The surface face (MESA's `k = 1`)
+    /// takes TDC: MESA's `k <= 0` there is the call that builds a model
+    /// (`get_gradT`), not a face of the star.
     #[must_use]
     pub fn step(&self, k: usize, dt: f64) -> Option<TdcStep> {
-        if dt <= 0.0 || k == 0 || k < self.moved || k >= self.vc.len() {
+        if dt <= 0.0 || k < self.moved || k >= self.vc.len() {
             return None;
         }
         Some(TdcStep {
@@ -264,7 +266,24 @@ pub fn remap_faces(
 
 #[cfg(test)]
 mod tests {
-    use super::{pm_slopes, remap_faces};
+    use super::{pm_slopes, remap_faces, TdcStart};
+
+    #[test]
+    fn the_surface_face_takes_tdc_and_falls_back_only_without_a_step_or_where_mass_moved(
+    ) {
+        let t = TdcStart {
+            vc: vec![3.0, 2.0, 1.0],
+            scale: vec![1.0; 3],
+            dm: vec![1.0; 3],
+            moved: 0,
+        };
+        assert_eq!(t.step(0, 1.0).map(|s| s.vc_start), Some(3.0));
+        assert!(t.step(0, 0.0).is_none());
+        let mut m = t.clone();
+        m.set_moved(&[1.5, 1.0, 1.0]);
+        assert!(m.step(0, 1.0).is_none());
+        assert_eq!(m.step(1, 1.0).map(|s| s.vc_start), Some(2.0));
+    }
 
     #[test]
     fn kept_faces_keep_their_value_and_new_faces_stay_within_their_neighbours()
