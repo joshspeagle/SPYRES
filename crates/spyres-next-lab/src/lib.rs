@@ -31,3 +31,6 @@ pub use spyres_next_num::CostCounters;
 
 /// Version string recorded in every experiment-ledger row.
 pub const LAB_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// Engine build stamp (`<commit>[+<hash>]`, or `"unknown"` without `.git`).
+pub const ENGINE_STAMP: &str = env!("SPYRES_ENGINE_STAMP");
