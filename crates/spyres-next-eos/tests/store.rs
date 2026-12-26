@@ -239,16 +239,23 @@ fn combined_table_falls_back_to_the_frozen_loader_on_bad_tiles() {
         .iter()
         .all(|s| s.source.starts_with("store (built")));
     drop(t);
-    // Damage every tile of every store.
+    // Damage every tile of every store, in copies under another directory:
+    // the process shares one store per file (`open_shared`), so the stores
+    // above stay open, with their tiles read, for the rest of the process.
+    let damaged = fresh_dir("fallback_damaged");
+    for e in fs::read_dir(&dir).unwrap() {
+        let p = e.unwrap().path();
+        fs::copy(&p, damaged.join(p.file_name().unwrap())).unwrap();
+    }
     for stem in &stems {
-        let s =
-            SliceStore::open_or_build(&dir, &raw_dir(), stem, false).unwrap();
+        let s = SliceStore::open_or_build(&damaged, &raw_dir(), stem, false)
+            .unwrap();
         let f = OpenOptions::new().write(true).open(s.path()).unwrap();
         for (a, _) in s.tile_byte_ranges() {
             f.write_all_at(&[0xFF; 8], a).unwrap();
         }
     }
-    let t = CombinedTable::free_eos_with_store(false, 1e-20, opts(&dir));
+    let t = CombinedTable::free_eos_with_store(false, 1e-20, opts(&damaged));
     assert!(
         same(&eval_all(&t, &pts), &frozen),
         "fallback differs from frozen"
@@ -260,6 +267,7 @@ fn combined_table_falls_back_to_the_frozen_loader_on_bad_tiles() {
         "{src:?}"
     );
     let _ = fs::remove_dir_all(&dir);
+    let _ = fs::remove_dir_all(&damaged);
 }
 
 #[test]

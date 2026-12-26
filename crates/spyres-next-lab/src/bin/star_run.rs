@@ -789,7 +789,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         };
         let _ = write!(steps_tsv, "\t{name}_{unit}");
     }
-    steps_tsv.push_str("\trow_ms\trow_guarded\trow_sampled\trow_sample_eps\trow_sample_micro\tstep_energy_err\tremap_dE_int\tremap_dE_grav\tremap_dm\tremap_dX\tnuc_struct_erg\tnuc_comp_erg\tpost_ms\trow_glc_calls\tdiagnostics\n");
+    steps_tsv.push_str("\trow_ms\trow_guarded\trow_sampled\trow_sample_eps\trow_sample_micro\tstep_energy_err\tremap_dE_int\tremap_dE_grav\tremap_dm\tremap_dX\tnuc_struct_erg\tnuc_comp_erg\tpost_ms\trow_glc_calls\ttile_n\ttile_cpu_ms\ttile_wall_ms\tdiagnostics\n");
     let write_profile =
         |s: &spyres_next_engine::state::State| -> std::io::Result<()> {
             if profile_interval.is_none() {
@@ -988,6 +988,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             post_sum += post;
             let _ =
                 write!(steps_tsv, "\t{:.3}\t{}", post * 1e3, rec.row_glc_calls);
+            let _ = write!(
+                steps_tsv,
+                "\t{}\t{:.3}\t{:.3}",
+                rec.tiles.count,
+                rec.tiles.cpu_s * 1e3,
+                rec.tiles.wall_s * 1e3
+            );
             let d: Vec<String> = spyres_next_star::diag::take()
                 .into_iter()
                 .map(|(k, v)| format!("{k}: {v}"))
@@ -1044,12 +1051,42 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     let run_s = t_main.elapsed().as_secs_f64();
+    let boot = res.startup;
+    let startup_s = boot.micro_s + boot.tables_s;
     let _ = writeln!(
         txt,
-        "run time: {run_s:.3} s = engine.step {step_wall:.3} s + rows \
-         {post_sum:.3} s (post_ms: row microphysics, energy balance, \
-         composition term, convection, writing) + start and end {:.3} s",
-        run_s - step_wall - post_sum
+        "run time: {run_s:.3} s = start-up {startup_s:.3} s + engine.step \
+         {step_wall:.3} s + rows {post_sum:.3} s (post_ms: row \
+         microphysics, energy balance, composition term, convection, \
+         writing) + other start and end {:.3} s",
+        run_s - startup_s - step_wall - post_sum
+    );
+    let _ = writeln!(
+        txt,
+        "start-up before the first step: microphysics built in {:.3} s; \
+         {} FreeEOS tables opened and checked in {:.3} s on a pool of {} thread(s)",
+        boot.micro_s, boot.tables, boot.tables_s, boot.threads
+    );
+    let tiles_all = spyres_next_eos::store::tile_reads();
+    let mut tiles_steps = spyres_next_eos::store::TileReads::default();
+    for r in &res.steps {
+        tiles_steps.count += r.tiles.count;
+        tiles_steps.cpu_s += r.tiles.cpu_s;
+        tiles_steps.wall_s += r.tiles.wall_s;
+    }
+    let _ = writeln!(
+        txt,
+        "FreeEOS tile reads (each tile read, hashed and decoded once): {} \
+         in the run, {:.3} s summed over threads, {:.3} s wall; in \
+         engine.step {} ({:.3} s summed, {:.3} s wall, {:.1}% of \
+         engine.step)",
+        tiles_all.count,
+        tiles_all.cpu_s,
+        tiles_all.wall_s,
+        tiles_steps.count,
+        tiles_steps.cpu_s,
+        tiles_steps.wall_s,
+        100.0 * tiles_steps.wall_s / step_wall
     );
     let _ = writeln!(
         txt,
@@ -1459,11 +1496,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for l in spyres_next_eos::table::source_log() {
         let _ = writeln!(txt, "eos table: {l}");
     }
-    let (n, secs) = spyres_next_eos::store::tile_reads();
-    let _ = writeln!(
-        txt,
-        "eos tiles read: {n} in {secs:.4} s (summed over threads)"
-    );
     for l in spyres_next_net::store::source_log() {
         let _ = writeln!(txt, "net: {l}");
     }

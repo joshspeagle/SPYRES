@@ -20,12 +20,14 @@
 
 #![allow(clippy::many_single_char_names)] // header fields, tile indices
 
+use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::os::unix::fs::{FileExt, MetadataExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::OnceLock;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Instant;
 
 use spyres_eos::EosDtXzTable;
 
@@ -432,13 +434,114 @@ static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
 static TILES_READ: AtomicU64 = AtomicU64::new(0);
 static TILE_NANOS: AtomicU64 = AtomicU64::new(0);
 
-/// Tiles read from stores in this process and the time spent reading,
-/// hashing and decoding them (seconds, summed over threads).
+/// Wall time during which at least one thread reads a tile: the number of
+/// threads reading, since when, and the closed intervals' total (ns).
+static TILE_WALL: Mutex<(u32, Option<Instant>, u64)> = Mutex::new((0, None, 0));
+
+/// Tiles read from stores in this process so far, with the time spent
+/// reading, hashing and decoding them.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct TileReads {
+    /// Tiles read.
+    pub count: u64,
+    /// Time summed over threads (s).
+    pub cpu_s: f64,
+    /// Wall time during which at least one thread was reading (s).
+    pub wall_s: f64,
+}
+
+impl TileReads {
+    /// The reads since `earlier`.
+    #[must_use]
+    pub fn since(self, earlier: Self) -> Self {
+        Self {
+            count: self.count - earlier.count,
+            cpu_s: self.cpu_s - earlier.cpu_s,
+            wall_s: self.wall_s - earlier.wall_s,
+        }
+    }
+}
+
+/// [`TileReads`] of this process so far.
 #[must_use]
-pub fn tile_reads() -> (u64, f64) {
+pub fn tile_reads() -> TileReads {
+    let wall = TILE_WALL.lock().map_or(0, |g| g.2);
     #[allow(clippy::cast_precision_loss)]
-    let s = TILE_NANOS.load(Ordering::Relaxed) as f64 * 1e-9;
-    (TILES_READ.load(Ordering::Relaxed), s)
+    TileReads {
+        count: TILES_READ.load(Ordering::Relaxed),
+        cpu_s: TILE_NANOS.load(Ordering::Relaxed) as f64 * 1e-9,
+        wall_s: wall as f64 * 1e-9,
+    }
+}
+
+fn nanos(d: std::time::Duration) -> u64 {
+    u64::try_from(d.as_nanos()).unwrap_or(u64::MAX)
+}
+
+/// Marks a thread starting (`true`) or ending a tile read for the wall
+/// clock of [`TileReads::wall_s`].
+fn tile_wall(start: bool) {
+    let mut g = TILE_WALL
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if start {
+        if g.0 == 0 {
+            g.1 = Some(Instant::now());
+        }
+        g.0 += 1;
+    } else {
+        g.0 = g.0.saturating_sub(1);
+        if g.0 == 0 {
+            if let Some(t) = g.1.take() {
+                g.2 += nanos(t.elapsed());
+            }
+        }
+    }
+}
+
+/// One process-wide store per store file and hash setting, opened on the
+/// first request; a failure is kept and returned to every later caller.
+type Shared = Arc<OnceLock<Result<Arc<SliceStore>, String>>>;
+static STORES: Mutex<BTreeMap<(PathBuf, bool), Shared>> =
+    Mutex::new(BTreeMap::new());
+
+/// [`SliceStore::open_or_build`] once per process for each store file and
+/// hash setting (`#2225`): every table of every EOS instance that reads
+/// slice `stem` shares the one store, so the store is opened and checked
+/// once and each tile is read, hashed and decoded once. Returns the store
+/// and whether this call opened it; the error names the store or raw file.
+///
+/// # Errors
+///
+/// The error of [`SliceStore::open_or_build`] as text, the same for every
+/// caller.
+pub fn open_shared(
+    dir: &Path,
+    raw_dir: &Path,
+    stem: &str,
+    full_hash: bool,
+) -> Result<(Arc<SliceStore>, bool), String> {
+    let key = (dir.join(SliceStore::file_name(stem)), full_hash);
+    let cell = Arc::clone(
+        STORES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .entry(key)
+            .or_default(),
+    );
+    let mut opened = false;
+    let r = cell.get_or_init(|| {
+        opened = true;
+        let r = SliceStore::open_or_build(dir, raw_dir, stem, full_hash);
+        if let Ok(s) = &r {
+            crate::table::log_source(format!(
+                "{stem}: store, source checked by {}",
+                s.check()
+            ));
+        }
+        r.map(Arc::new).map_err(|e| e.to_string())
+    });
+    r.clone().map(|s| (s, opened))
 }
 
 impl SliceStore {
@@ -675,13 +778,12 @@ impl SliceStore {
     }
 
     fn read_tile(&self, k: usize, i: usize, j: usize) -> Tile {
-        let t0 = std::time::Instant::now();
+        tile_wall(true);
+        let t0 = Instant::now();
         let out = self.read_tile_untimed(k, i, j);
         TILES_READ.fetch_add(1, Ordering::Relaxed);
-        TILE_NANOS.fetch_add(
-            u64::try_from(t0.elapsed().as_nanos()).unwrap_or(u64::MAX),
-            Ordering::Relaxed,
-        );
+        TILE_NANOS.fetch_add(nanos(t0.elapsed()), Ordering::Relaxed);
+        tile_wall(false);
         out
     }
 

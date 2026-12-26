@@ -1005,6 +1005,9 @@ pub struct StepRecord {
     pub limiting: (Option<spyres_next_engine::budget::ErrorSource>, f64),
     /// Wall time by component over the step (ns, [`timers::NAMES`] order).
     pub timers: [u64; timers::N_SLOTS],
+    /// `FreeEOS` tiles read in the step's `engine.step`, with their time
+    /// summed over threads and as wall time.
+    pub tiles: spyres_next_eos::store::TileReads,
     /// Zones evaluated by counter over the step ([`timers::COUNT_NAMES`]
     /// order; history output excluded).
     pub counts: [u64; timers::N_COUNTS],
@@ -1141,6 +1144,58 @@ pub struct RunOutput {
     /// Cells whose microphysics remeshes moved instead of evaluating
     /// ([`spyres_next_engine::RemeshRefresh`]).
     pub moved_cells: u64,
+    /// What was set up before the first step.
+    pub startup: Startup,
+}
+
+/// The work before a run's first step (`#2225`): the microphysics built
+/// (network, opacity tables) and every `FreeEOS` table the start model
+/// reads opened and checked, in parallel on the run's zone pool.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Startup {
+    /// Wall time of building the microphysics (s).
+    pub micro_s: f64,
+    /// `FreeEOS` tables opened and checked.
+    pub tables: usize,
+    /// Wall time of opening and checking them (s).
+    pub tables_s: f64,
+    /// Threads of the zone pool they were opened on.
+    pub threads: usize,
+}
+
+/// Opens and checks, in parallel on the zone pool, every `FreeEOS` table
+/// the zones of `state` read and every hydrogen table of their
+/// metallicities ([`spyres_next_eos::FastEos::tables_for`]). A table that
+/// is missing or whose store fails its check stops the run here, before
+/// the first step, with the file named (`#2225`). Returns the number of
+/// tables.
+///
+/// # Errors
+///
+/// The first table that could not be opened, in table order.
+pub fn open_eos_tables(
+    micro: &Micro,
+    state: &State,
+) -> Result<usize, StarError> {
+    let Some(fast) = micro.eos.fast() else {
+        return Ok(0);
+    };
+    let ns = state.x.n_species();
+    let rows: Vec<Vec<f64>> = (0..state.n_zones())
+        .map(|k| (0..ns).map(|i| state.x.get(i, k)).collect())
+        .collect();
+    let tables = fast.tables_for(rows.iter().map(Vec::as_slice));
+    let n = tables.len();
+    let (fast, list) = (Arc::clone(fast), Arc::new(tables));
+    let pool = spyres_next_micro::pool::global();
+    spyres_next_micro::pool::map_chunks(pool, n, move |c| {
+        let (iz, ix) = list[c];
+        fast.open_table(iz, ix)
+    })
+    .into_iter()
+    .collect::<Result<Vec<()>, _>>()
+    .map_err(|e| StarError::Model(e.to_string()))?;
+    Ok(n)
 }
 
 /// The largest ratio among the budgeted sources, for the report: a source
@@ -1672,7 +1727,17 @@ pub fn evolve<P: MathPolicy>(
     max_steps: u64,
     mut on_step: impl FnMut(&HistoryRow, &StepRecord, &State),
 ) -> Result<RunOutput, StarError> {
+    let t_micro = Instant::now();
     let micro = Micro::new(cfg)?;
+    let micro_s = t_micro.elapsed().as_secs_f64();
+    let t_tables = Instant::now();
+    let tables = open_eos_tables(&micro, &start)?;
+    let startup = Startup {
+        micro_s,
+        tables,
+        tables_s: t_tables.elapsed().as_secs_f64(),
+        threads: spyres_next_micro::pool::global().threads(),
+    };
     let (mut history, mut kept) = start_rows(&micro, &start, cfg)?;
     let mut start = start;
     // MESA clips the loaded model's next step to `max_years_for_timestep`
@@ -1710,7 +1775,9 @@ pub fn evolve<P: MathPolicy>(
         let t0 = Instant::now();
         let tm0 = timers::snapshot();
         let ct0 = timers::counts();
+        let tr0 = spyres_next_eos::store::tile_reads();
         let outcome = engine.step();
+        let tiles = spyres_next_eos::store::tile_reads().since(tr0);
         let tm1 = timers::snapshot();
         let ct1 = timers::counts();
         let wall = t0.elapsed().as_secs_f64();
@@ -1741,6 +1808,7 @@ pub fn evolve<P: MathPolicy>(
             work: w,
             limiting: budgeted_limiting(&assessment, &budgeted),
             timers: std::array::from_fn(|i| tm1[i] - tm0[i]),
+            tiles,
             counts: std::array::from_fn(|i| ct1[i] - ct0[i]),
             energy: None,
             total_energy: f64::NAN,
@@ -1855,6 +1923,7 @@ pub fn evolve<P: MathPolicy>(
         final_state: engine.state().clone(),
         wall_s: t_run.elapsed().as_secs_f64(),
         moved_cells: engine.moved_cells(),
+        startup,
     })
 }
 

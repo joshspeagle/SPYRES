@@ -23,7 +23,9 @@ use spyres_eos::{
     I_LN_S,
 };
 
-use crate::store::{pick, SliceMeta, SliceStore, StoreOptions, NC};
+use crate::store::{
+    open_shared, pick, SliceMeta, SliceStore, StoreOptions, NC,
+};
 
 /// Quantities evaluated, as indices into the frozen 16-value table.
 pub const QUANTITIES: [usize; NQ] = [
@@ -113,11 +115,14 @@ pub struct CombinedTable {
 struct Slot {
     src: OnceLock<Src>,
     fallback: OnceLock<Option<Arc<EosDtXzTable>>>,
+    /// Why the store did not serve the table, when it was asked to: its
+    /// raw slice is missing, or opening or checking the store failed.
+    store_failed: OnceLock<String>,
 }
 
 #[derive(Debug)]
 enum Src {
-    Store(SliceStore),
+    Store(Arc<SliceStore>),
     Frozen(Arc<EosDtXzTable>, SliceMeta),
     /// The frozen loader failed too; the caller runs the frozen cascade,
     /// which reports the error.
@@ -259,25 +264,29 @@ impl CombinedTable {
         let src = slot.src.get_or_init(|| {
             if let Some(dir) = &self.opts.dir {
                 let stem = self.stem(iz, ix);
-                if self.opts.raw_dir.join(format!("{stem}.raw")).is_file() {
-                    match SliceStore::open_or_build(
+                let raw = self.opts.raw_dir.join(format!("{stem}.raw"));
+                if raw.is_file() {
+                    match open_shared(
                         dir,
                         &self.opts.raw_dir,
                         &stem,
                         self.opts.full_hash,
                     ) {
-                        Ok(s) => {
-                            log_source(format!("{stem}: store, source checked by {}", s.check()));
-                            return Src::Store(s);
-                        }
+                        Ok((s, _)) => return Src::Store(s),
                         Err(e) => {
                             eprintln!(
                                 "spyres-next-eos: tile store for {stem} unavailable \
                                  ({e}); using the frozen loader"
                             );
                             log_source(format!("{stem}: store unavailable ({e}); frozen loader"));
+                            let _ = slot.store_failed.set(e);
                         }
                     }
+                } else {
+                    let _ = slot.store_failed.set(format!(
+                        "raw slice {} missing",
+                        raw.display()
+                    ));
                 }
             }
             let src = self.frozen(iz, ix).map_or(Src::Missing, |t| {
@@ -299,6 +308,91 @@ impl CombinedTable {
             return Err(Decline::Grid);
         }
         Ok((slot, meta))
+    }
+
+    /// Opens table `(iz, ix)` from the source this table is set up for:
+    /// its store when a store directory is set (the tile store of
+    /// [`crate::store::open_shared`], shared by the whole process), else
+    /// the frozen loader (`#2225`). Before a run's first step: a missing
+    /// table or a store that fails to open or pass its check is an error
+    /// naming the file, never a silent fall back to the frozen loader.
+    ///
+    /// # Errors
+    ///
+    /// The table cannot be served from that source, with the reason.
+    pub fn open_strict(&self, iz: usize, ix: usize) -> Result<(), String> {
+        let stem = self.stem(iz, ix);
+        // The store first, so a failing one stops before the frozen
+        // loader is read as a fall back.
+        if let Some(dir) = &self.opts.dir {
+            let raw = self.opts.raw_dir.join(format!("{stem}.raw"));
+            let store = dir.join(SliceStore::file_name(&stem));
+            if !raw.is_file() {
+                return Err(format!(
+                    "FreeEOS table {stem}: store {} unavailable: raw slice \
+                     {} missing",
+                    store.display(),
+                    raw.display()
+                ));
+            }
+            open_shared(dir, &self.opts.raw_dir, &stem, self.opts.full_hash)
+                .map_err(|e| {
+                    format!(
+                        "FreeEOS table {stem}: store {} unavailable: {e}",
+                        store.display()
+                    )
+                })?;
+        }
+        let opened = self.src(iz, ix);
+        let slot = self
+            .slot(iz, ix)
+            .map_err(|_| format!("FreeEOS table {stem}: not in the grid"))?;
+        match (slot.src.get(), &self.opts.dir) {
+            (Some(Src::Store(_)), Some(_)) | (Some(Src::Frozen(..)), None) => {}
+            (_, Some(dir)) => {
+                let why =
+                    slot.store_failed.get().cloned().unwrap_or_else(|| {
+                        "not served by its store".to_owned()
+                    });
+                return Err(format!(
+                    "FreeEOS table {stem}: store {} unavailable: {why}",
+                    dir.join(SliceStore::file_name(&stem)).display()
+                ));
+            }
+            (_, None) => {
+                return Err(format!(
+                    "FreeEOS table {stem}: the frozen loader has no table"
+                ));
+            }
+        }
+        opened.map(|_| ()).map_err(|_| {
+            format!("FreeEOS table {stem}: grid differs from the other tables")
+        })
+    }
+
+    /// Every table `(iz, ix)` that compositions with hydrogen and metal
+    /// fractions `(xh, xz)` read: all hydrogen tables of each metallicity
+    /// the weights of [`CombinedTable::weights`] touch, so that a star
+    /// burning its hydrogen finds its tables open. Sorted, without
+    /// repeats.
+    #[must_use]
+    pub fn tables_for(
+        &self,
+        comps: impl IntoIterator<Item = (f64, f64)>,
+    ) -> Vec<(usize, usize)> {
+        let mut zs = std::collections::BTreeSet::new();
+        for (xh, xz) in comps {
+            if let Ok(w) = self.weights(xh, xz) {
+                zs.extend(w.as_slice().iter().map(|e| e.0));
+            }
+        }
+        zs.into_iter()
+            .flat_map(|iz| {
+                let n =
+                    self.set.free_xz.xs_for_z.get(iz - 1).map_or(0, Vec::len);
+                (1..=n).map(move |ix| (iz, ix))
+            })
+            .collect()
     }
 
     /// Adds `wt` times the kept coefficients of the cell's four vertices

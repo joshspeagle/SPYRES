@@ -201,6 +201,38 @@ impl FastEos {
         self
     }
 
+    /// The `FreeEOS` tables `(iz, ix)` that zones with mass fractions
+    /// `xa` (one slice per zone, in this EOS's species order) read, with
+    /// every hydrogen table of their metallicities
+    /// ([`CombinedTable::tables_for`]), for opening them before a run's
+    /// first step (`#2225`).
+    #[must_use]
+    pub fn tables_for<'a>(
+        &self,
+        xa: impl IntoIterator<Item = &'a [f64]>,
+    ) -> Vec<(usize, usize)> {
+        self.table.tables_for(xa.into_iter().map(|x| {
+            let c = get_composition_info_from_props(&self.props, x, true);
+            (c.xh, c.xz)
+        }))
+    }
+
+    /// Opens `FreeEOS` table `(iz, ix)` from its store (or, with the store
+    /// off, the frozen loader), failing instead of falling back
+    /// ([`CombinedTable::open_strict`]).
+    ///
+    /// # Errors
+    ///
+    /// [`MicroError::Oracle`] naming the table and the file.
+    pub fn open_table(&self, iz: usize, ix: usize) -> Result<(), MicroError> {
+        self.table
+            .open_strict(iz, ix)
+            .map_err(|message| MicroError::Oracle {
+                provider: NAME,
+                message,
+            })
+    }
+
     /// How each `FreeEOS` table opened so far was served, for the run
     /// record: the store and how its source was checked, or the frozen
     /// loader.
