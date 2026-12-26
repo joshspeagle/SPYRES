@@ -690,6 +690,10 @@ pub struct StarMesh {
     /// The case's `other_alpha_mlt` slot, formed again after each mass
     /// change ([`crate::alpha_mlt`], `#2225`); `None` without a rule.
     pub alpha_slot: Option<crate::alpha_mlt::AlphaSlot>,
+    /// Rotation: `j_rot` through each try's mass change and the mixing's
+    /// factors recorded before it ([`crate::rotation::MeshRotation`],
+    /// `#2225`); `None`: off, and a state that carries `j_rot` is refused.
+    pub rotation: Option<crate::rotation::MeshRotation>,
     eos: Option<Arc<OracleEos>>,
     net: Arc<StarNetwork>,
     net_out: NetOut,
@@ -935,6 +939,7 @@ impl StarMesh {
             controls: MeshControls::default(),
             enabled,
             alpha_slot: None,
+            rotation: None,
             eos: enabled
                 .then(|| Arc::new(OracleEos::new(eos.chem_id().to_vec()))),
             net,
@@ -1416,6 +1421,17 @@ impl Component for StarMesh {
         if let Some(slot) = &self.conv_bdys {
             self.accepted_bdys = slot.lock().ok().and_then(|g| g.clone());
         }
+        if let Some(r) = &self.rotation {
+            r.record.clear();
+        }
+    }
+
+    /// Drops the mixing's rotation record of the rejected try
+    /// ([`crate::rotation::MixingRotationRecord`]).
+    fn on_reject(&mut self) {
+        if let Some(r) = &self.rotation {
+            r.record.clear();
+        }
     }
 
     /// The mesh functions held for the next plan ([`StarMesh::held`]):
@@ -1533,6 +1549,100 @@ fn split_boundaries(
             top,
         }),
     ))
+}
+
+/// `j_rot` and cell masses of the state entering a mass change.
+type EnteringRotation = (Vec<f64>, Vec<f64>);
+
+impl StarMesh {
+    /// Before a try's mass change: with rotation, the mixing's factors of
+    /// the entering state recorded ([`crate::rotation::MixingRotationRecord`])
+    /// and its `j_rot` and cell masses returned for
+    /// [`StarMesh::carry_j_rot`].
+    fn rotation_before<P: MathPolicy>(
+        &self,
+        state: &State,
+    ) -> Result<Option<EnteringRotation>, EngineError> {
+        let fail = |message: String| EngineError::Component {
+            component: "star-mesh",
+            message,
+        };
+        match (&self.rotation, state.j_rot.as_deref()) {
+            (None, None) => Ok(None),
+            (None, Some(_)) => Err(fail(
+                "the state carries j_rot but the mesh has no rotation".into(),
+            )),
+            (Some(_), None) => Err(fail(
+                "rotation is on but the state carries no j_rot".into(),
+            )),
+            (Some(r), Some(j)) => {
+                if self.wind.rule
+                    != crate::wind_mesh::WindMassRule::MesaThreeRegion
+                {
+                    return Err(fail(
+                        "rotation: j_rot crosses a mass change only by MESA's \
+                         three-region rule (adjust_mass.f90)"
+                            .into(),
+                    ));
+                }
+                r.record.record::<P>(&r.structure, state).map_err(fail)?;
+                Ok(Some((j.to_vec(), state.dm.clone())))
+            }
+        }
+    }
+
+    /// `j_rot` through the mass change just made, as MESA's
+    /// `do_adjust_mass` sets it ([`crate::rotation_mass::carry_j_rot`]),
+    /// from the entering `old_j` and cell masses `old_dm`, the signed
+    /// change `dm` (g) and the revised mesh of the change.
+    fn carry_j_rot(
+        &mut self,
+        state: &mut State,
+        mut old_j: Vec<f64>,
+        old_dm: &[f64],
+        dm: f64,
+    ) -> Result<(), EngineError> {
+        let fail = |message: String| EngineError::Component {
+            component: "star-mesh",
+            message,
+        };
+        let Some(r) = self.rotation.as_mut() else {
+            return Ok(());
+        };
+        let Some(rev) = self.wind.last_revised() else {
+            // No change made (`dm = 0`): `j_rot` stays.
+            state.j_rot = Some(old_j);
+            return Ok(());
+        };
+        let kb = rev.k_b;
+        let new_dm: Vec<f64> = (0..old_dm.len())
+            .map(|k| if k < kb { rev.dm_target[k] } else { old_dm[k] })
+            .collect();
+        // `old_xmstar`, then `new_xmstar = old_xmstar/frac` with
+        // `frac = old_xmstar/new_xmstar` (`adjust_mass.f90:260-265`).
+        let old_x: f64 = old_dm.iter().sum();
+        let new_x = old_x / (old_x / (old_x + dm));
+        let mc = state.inner.m;
+        let change = crate::rotation_mass::MassChange {
+            old_dm,
+            new_dm: &new_dm,
+            dm: &rev.dm_target,
+            q: &rev.q,
+            k_const_mass: kb,
+            delta_m: dm,
+            old_mstar: old_x + mc,
+            new_mstar: new_x + mc,
+            m_center: mc,
+        };
+        let out =
+            crate::rotation_mass::carry_j_rot(&mut old_j, &change, &r.j_lost)
+                .map_err(fail)?;
+        if out.adjust_j_q.is_some() {
+            r.adjust_j_q = out.adjust_j_q;
+        }
+        state.j_rot = Some(old_j);
+        Ok(())
+    }
 }
 
 impl<P: MathPolicy> RowContributor<P> for StarMesh {
@@ -1905,6 +2015,7 @@ impl<P: MathPolicy> Mesh<P> for StarMesh {
         rate: &MassRate,
         work: &mut CostCounters,
     ) -> Result<EstimatorTerm, EngineError> {
+        let before = self.rotation_before::<P>(state)?;
         let term = <WindMesh as Mesh<P>>::change_mass(
             &mut self.wind,
             state,
@@ -1912,6 +2023,9 @@ impl<P: MathPolicy> Mesh<P> for StarMesh {
             rate,
             work,
         )?;
+        if let Some((old_j, old_dm)) = before {
+            self.carry_j_rot(state, old_j, &old_dm, dm)?;
+        }
         // MESA sets the mixing information, `alpha_mlt` with it, on the
         // try's state after its mass change (`evolve.f90:569-632`,
         // `hydro_vars.f90:571-573`); a retry loses a different mass.

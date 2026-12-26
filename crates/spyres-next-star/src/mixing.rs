@@ -270,6 +270,11 @@ pub struct ConvectiveMixing {
     /// ([`crate::rotation::gradr_factors`], `#2225`); `None`: off, and a
     /// state that carries `j_rot` is refused.
     pub rotation: Option<crate::rotation::StructureRotation>,
+    /// The factors formed by the mesh on the state entering the try's mass
+    /// change, which the mixing reads in place of its own state's
+    /// ([`crate::rotation::MixingRotationRecord`], `#2225`); `None`, or no
+    /// record for the try (no mass change): formed on the mixing's state.
+    pub rotation_record: Option<crate::rotation::MixingRotationRecord>,
     /// The factor on the radiative gradient per face of the current
     /// formation (empty: `1`), read by the face profile and predictive
     /// mixing.
@@ -508,12 +513,22 @@ impl ConvectiveMixing {
             }
             None => self.alpha_face.clear(),
         }
-        self.gradr_face =
-            crate::rotation::gradr_factors::<P>(self.rotation.as_ref(), state)
-                .map_err(|message| EngineError::Component {
-                    component: "star-convective-mixing",
-                    message,
-                })?;
+        let recorded = match (&self.rotation_record, &state.j_rot) {
+            (Some(r), Some(_)) if self.rotation.is_some() => r.read(state),
+            _ => Ok(None),
+        };
+        self.gradr_face = recorded
+            .and_then(|g| match g {
+                Some(g) => Ok(g),
+                None => crate::rotation::gradr_factors::<P>(
+                    self.rotation.as_ref(),
+                    state,
+                ),
+            })
+            .map_err(|message| EngineError::Component {
+                component: "star-convective-mixing",
+                message,
+            })?;
         let prof = match self.conv.option {
             // The trial's speeds are the start speeds until the structure
             // writes the try's own ([`crate::conv_speed`]).
@@ -728,6 +743,13 @@ impl ConvectiveMixing {
         }
         Ok(())
     }
+    /// The factor on the radiative gradient per face of the last formation
+    /// (empty: `1` at every face; `#2225`).
+    #[must_use]
+    pub fn gradr_face(&self) -> &[f64] {
+        &self.gradr_face
+    }
+
     /// Mixing with convection settings `conv`.
     #[must_use]
     pub fn new(conv: Convection) -> Self {
@@ -748,6 +770,7 @@ impl ConvectiveMixing {
             alpha_slot: None,
             alpha_face: Vec::new(),
             rotation: None,
+            rotation_record: None,
             gradr_face: Vec::new(),
             first_pass: None,
             face_log: None,
@@ -788,6 +811,7 @@ impl ConvectiveMixing {
             alpha_slot: None,
             alpha_face: Vec::new(),
             rotation: None,
+            rotation_record: None,
             gradr_face: Vec::new(),
             first_pass: None,
             face_log: None,

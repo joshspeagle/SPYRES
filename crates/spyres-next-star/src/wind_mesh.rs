@@ -724,6 +724,13 @@ impl WindMesh {
         self
     }
 
+    /// The revised mesh of the last three-region mass change of the try,
+    /// kept (`None` before one, after `dm = 0`, or under another rule).
+    #[must_use]
+    pub fn last_revised(&self) -> Option<&RevisedMassMesh> {
+        self.last_revised.as_ref()
+    }
+
     /// Takes the most recent [`RevisedMassMesh`] produced by
     /// [`WindMassRule::MesaThreeRegion`].
     pub fn take_revised_mesh(&mut self) -> Option<RevisedMassMesh> {

@@ -391,3 +391,154 @@ pub fn gradr_factors<P: MathPolicy>(
         .gradr_factor(),
     }
 }
+
+/// The mixing's factor on the radiative gradient, formed on the state that
+/// enters a try's mass change and read by the mixing after it (`#2225`,
+/// rotation slice S2 step 1a).
+///
+/// MESA's mixing reads `fp_rot` and `ft_rot` formed from the stored
+/// `w_div_w_crit_roche` (`set_rotation_info(s, .true.)` in
+/// `set_hydro_vars`, `hydro_vars.f90:539-541`, called by
+/// `set_vars_if_needed` at `evolve.f90:593` before `set_mixing_info` at
+/// `:629`). The mass change (`do_adjust_mass`, `evolve.f90:590`) does not
+/// store `w` (`set1_irot` keeps it local, `adjust_mass.f90:1232-1258`), so
+/// `w` is the one formed before it: after a remesh by `adjust1_omega`
+/// (`mesh_adjust.f90:2099`), otherwise by `use_xh_to_update_i_rot` at the
+/// start of the step (`evolve.f90:343`). `fp` and `ft` depend on `w` alone
+/// (`eval_fp_ft`, `hydro_rotation.f90:748-806`), so the factors are those
+/// of the state entering the mass change, cell by cell. This engine's
+/// mixing runs after the mass change ([`crate::time::LieSplitting`]), so
+/// the mesh forms them there ([`MixingRotationRecord::record`]) and the
+/// mixing reads them ([`MixingRotationRecord::read`]).
+///
+/// Until this engine's remesh carries `j_rot` as `adjust1_omega` does
+/// (slice step 1b) the remesh refuses `j_rot`, so the state entering the
+/// mass change is never a remeshed one; `adjust1_omega` forms `w` by the
+/// same bisection, on the remapped `j_rot` at the new radii and masses.
+///
+/// The record is formed again on every try, keyed by the try's age, step
+/// and cell count, and cleared when the try ends (accepted or rejected):
+/// a record from another try is an error, never a value.
+#[derive(Debug, Clone, Default)]
+pub struct MixingRotationRecord(
+    std::sync::Arc<std::sync::Mutex<Option<GradrRecord>>>,
+);
+
+/// The factors of one try ([`MixingRotationRecord`]).
+#[derive(Debug, Clone, PartialEq)]
+struct GradrRecord {
+    age: u64,
+    dt: u64,
+    nz: usize,
+    gradr: Vec<f64>,
+}
+
+impl MixingRotationRecord {
+    /// Forms the factors of `state`, the try's state entering its mass
+    /// change, under `rot` ([`gradr_factors`]), and keeps them for the try.
+    ///
+    /// # Errors
+    ///
+    /// As [`gradr_factors`]; a poisoned lock.
+    pub fn record<P: MathPolicy>(
+        &self,
+        rot: &StructureRotation,
+        state: &spyres_next_engine::state::State,
+    ) -> Result<(), String> {
+        let gradr = gradr_factors::<P>(Some(rot), state)?;
+        let mut g = self
+            .0
+            .lock()
+            .map_err(|_| "rotation record: poisoned lock")?;
+        *g = Some(GradrRecord {
+            age: state.age.to_bits(),
+            dt: state.dt.to_bits(),
+            nz: state.n_zones(),
+            gradr,
+        });
+        Ok(())
+    }
+
+    /// The factors recorded for the try of `state`; `None` when the try
+    /// made no mass change.
+    ///
+    /// # Errors
+    ///
+    /// A record of another try (age, step or cell count differ); a
+    /// poisoned lock.
+    pub fn read(
+        &self,
+        state: &spyres_next_engine::state::State,
+    ) -> Result<Option<Vec<f64>>, String> {
+        let g = self
+            .0
+            .lock()
+            .map_err(|_| "rotation record: poisoned lock")?;
+        match g.as_ref() {
+            None => Ok(None),
+            Some(r)
+                if r.age == state.age.to_bits()
+                    && r.dt == state.dt.to_bits()
+                    && r.nz == state.n_zones() =>
+            {
+                Ok(Some(r.gradr.clone()))
+            }
+            Some(r) => Err(format!(
+                "rotation record of another try (age {:e}, dt {:e}, {} cells) \
+                 read by the try at age {:e}, dt {:e}, {} cells",
+                f64::from_bits(r.age),
+                f64::from_bits(r.dt),
+                r.nz,
+                state.age,
+                state.dt,
+                state.n_zones()
+            )),
+        }
+    }
+
+    /// Drops the record (the try ended).
+    pub fn clear(&self) {
+        if let Ok(mut g) = self.0.lock() {
+            *g = None;
+        }
+    }
+}
+
+/// Rotation in the mesh component: how `j_rot` crosses a try's mass change
+/// ([`crate::rotation_mass`]) and the mixing's factors recorded before it
+/// ([`MixingRotationRecord`]).
+#[derive(Debug, Clone, Default)]
+pub struct MeshRotation {
+    /// How `w`, `fp` and `ft` are formed, and the corrections on.
+    pub structure: StructureRotation,
+    /// `adjust_J_lost`'s controls.
+    pub j_lost: crate::rotation_mass::JLostControls,
+    /// Shared with the mixing.
+    pub record: MixingRotationRecord,
+    /// `s% adjust_J_q` after the last mass change that set it (read by the
+    /// `adjust_J_q` timestep limit, slice step 1b).
+    pub adjust_j_q: Option<f64>,
+}
+
+/// Gives rotation `rot` to the structure, the mixing and the mesh, with
+/// `adjust_J_lost` controls `j_lost`; the mesh and the mixing share one
+/// [`MixingRotationRecord`].
+pub fn install(
+    comps: &mut spyres_next_engine::Components<
+        spyres_next_num::Exact,
+        crate::StarRecipe,
+    >,
+    rot: StructureRotation,
+    j_lost: crate::rotation_mass::JLostControls,
+) {
+    let record = MixingRotationRecord::default();
+    comps.physics.rotation = Some(rot);
+    comps.transport.rotation = Some(rot);
+    comps.transport.rotation_record = Some(record.clone());
+    comps.mesh.rotation = Some(MeshRotation {
+        structure: rot,
+        j_lost,
+        record,
+        adjust_j_q: None,
+    });
+}
