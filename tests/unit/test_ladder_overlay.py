@@ -727,6 +727,43 @@ def test_plan_and_workflow_plumb_allow_max_model_number() -> None:
     assert "--allow-max-model-number" in wf_text
 
 
+def test_plan_and_workflow_plumb_keep_artifacts() -> None:
+    """``plan`` and the point job pass ``--keep-artifacts`` only on request."""
+    mod = _load_module()
+    base_env = {
+        "CASE": "star/1.3M_ms_high_Z",
+        "OVERLAYS_JSON": json.dumps(
+            [
+                {
+                    "label": "m1",
+                    "overlay": {"controls": {"mesh_delta_coeff": 1.0}},
+                }
+            ]
+        ),
+    }
+    assert mod.plan(base_env, REPO_ROOT)["keep_artifacts"] == "false"
+    assert (
+        mod.plan({**base_env, "KEEP_ARTIFACTS": "true"}, REPO_ROOT)[
+            "keep_artifacts"
+        ]
+        == "true"
+    )
+
+    doc = _load_yaml(WORKFLOW_PATH)
+    triggers = doc.get("on", doc.get(True))
+    assert isinstance(triggers, dict)
+    assert (
+        triggers["workflow_dispatch"]["inputs"]["keep_artifacts"]["default"]
+        is False
+    )
+    assert (
+        doc["jobs"]["plan"]["outputs"]["keep_artifacts"]
+        == "${{ steps.plan.outputs.keep_artifacts }}"
+    )
+    wf_text = WORKFLOW_PATH.read_text(encoding="utf-8")
+    assert "TRACE_ARGS+=(--keep-artifacts)" in wf_text
+
+
 def _make_binary_mesa_fixture(
     tmp_path: pathlib.Path,
     *,
