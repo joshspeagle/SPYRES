@@ -49,6 +49,9 @@ pub struct Micro {
         Option<(Arc<spyres_next_eos::FastEos>, crate::ledoux::Smoothing)>,
     /// The structure equations' energy form, for the energy balance.
     pub energy_form: crate::physics::EnergyForm,
+    /// Whether the energy balance counts the face velocities' kinetic
+    /// energy (off only under [`StarConfig::kinetic_balance_fault`]).
+    pub kinetic_in_balance: bool,
 }
 
 impl Micro {
@@ -185,6 +188,7 @@ impl Micro {
             net: Arc::new(net),
             ledoux,
             energy_form: cfg.energy_form,
+            kinetic_in_balance: !cfg.kinetic_balance_fault,
         })
     }
 
@@ -338,7 +342,11 @@ impl Micro {
         // With face velocities (total form only, `#2225`), the change of
         // the cells' kinetic energy over the step, as the energy row takes
         // it ([`crate::velocity::kinetic_rate`]).
-        let vels = kinetic_pair(prev, cur)?;
+        let vels = if self.kinetic_in_balance {
+            kinetic_pair(prev, cur)?
+        } else {
+            None
+        };
         let (mut sources, mut sources_c, mut lsrc, mut mdot_src) =
             (0.0, 0.0, 0.0, 0.0);
         for k in 0..cur.n_zones() {

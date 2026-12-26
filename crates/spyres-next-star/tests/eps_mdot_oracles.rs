@@ -644,3 +644,20 @@ fn eps_mdot_loss_and_gain_match_frozen_on_revised_three_region_mesh() {
         assert!(ac_rel <= 1.0e-13 && ad_rel <= 1.0e-13);
     }
 }
+
+#[test]
+fn validate_eps_mdot_checks_leak_frac_factor_domain_by_name() {
+    let mut cfg =
+        spyres_next_star::recipe::StarConfig::new("basic.net", 0.02, 1.89);
+    cfg.eps_mdot_leak_frac_factor = -0.1;
+    let err = cfg.validate_eps_mdot().unwrap_err().to_string();
+    assert!(err.contains("eps_mdot_leak_frac_factor"), "{err}");
+
+    cfg.eps_mdot_leak_frac_factor = f64::NAN;
+    let err = cfg.validate_eps_mdot().unwrap_err().to_string();
+    assert!(err.contains("eps_mdot_leak_frac_factor"), "{err}");
+
+    cfg.eps_mdot_leak_frac_factor = 0.0;
+    cfg.validate_eps_mdot()
+        .expect("eps_mdot_leak_frac_factor = 0.0 is valid");
+}

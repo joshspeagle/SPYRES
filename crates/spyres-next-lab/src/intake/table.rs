@@ -1402,6 +1402,7 @@ pub const NAMED: &[(&str, &str)] = &[
     ("controls", "cool_wind_full_on_t"),
     ("controls", "hot_wind_full_on_t"),
     ("controls", "eps_mdot_factor"),
+    ("controls", "eps_mdot_leak_frac_factor"),
     ("controls", "atm_option"),
     ("controls", "atm_table"),
     ("controls", "atm_off_table_option"),
@@ -2675,6 +2676,25 @@ pub fn classify(
                     spyres_next_star::wind_mesh::WindMassRule::MesaThreeRegion;
                 Class::Honoured(format!(
                     "mass-change energy term (eps_mdot_factor = {val}) via three-region wind mesh"
+                ))
+            }
+        }
+        "eps_mdot_leak_frac_factor" => {
+            let Some(val) = real(get(name)) else {
+                return Some(refused(
+                    name,
+                    "eps_mdot_leak_frac_factor must be a finite number >= 0",
+                ));
+            };
+            if !val.is_finite() || val < 0.0 {
+                refused(
+                    name,
+                    "eps_mdot_leak_frac_factor must be finite and >= 0",
+                )
+            } else {
+                cfg.eps_mdot_leak_frac_factor = val;
+                Class::Honoured(format!(
+                    "eps_mdot radiative leakage fraction scale ({val})"
                 ))
             }
         }

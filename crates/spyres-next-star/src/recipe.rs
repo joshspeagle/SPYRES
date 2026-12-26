@@ -209,6 +209,9 @@ pub struct StarConfig {
     /// `eval_eps_mdot` wiring and requires [`EnergyForm::TotalEnergy`] and
     /// [`WindMassRule::MesaThreeRegion`]).
     pub eps_mdot_factor: f64,
+    /// Scale on the `eps_mdot` radiative leakage fraction
+    /// (`eps_mdot_leak_frac_factor`, default `1.0`, must be finite and `>= 0`).
+    pub eps_mdot_leak_frac_factor: f64,
     /// Remesh every step by MESA's mesh functions ([`StarMesh`]); `false`
     /// keeps the starting mesh.
     pub remesh: bool,
@@ -415,6 +418,10 @@ pub struct StarConfig {
     /// Lab fault injection: the remesh plan's `e` of every cell times
     /// `1 + plan_e_fault` (`0`, none, by default).
     pub plan_e_fault: f64,
+    /// Lab fault injection (`#2225`): the energy check leaves the face
+    /// velocities' kinetic energy out of its balance and ledger (`false`,
+    /// none, by default), so a test can show the check needs it.
+    pub kinetic_balance_fault: bool,
     /// Lab fault injection (`#2225`): factor `1 + bdf_history_fault` on
     /// the held energy changes that [`crate::physics::TimeScheme::Bdf2`]
     /// carries through a remesh (`0`, none, by default), for the test of
@@ -641,6 +648,7 @@ impl StarConfig {
             wind_engine_remap: true,
             wind_mass_rule: crate::wind_mesh::WindMassRule::ThickLayer,
             eps_mdot_factor: 0.0,
+            eps_mdot_leak_frac_factor: 1.0,
             remesh: false,
             mesh_delta_coeff: 1.0,
             mesh_min_dq_for_xa: 1e-6,
@@ -708,6 +716,7 @@ impl StarConfig {
             row_micro: crate::rowmicro::RowMicro::default(),
             structure_eps_nuc_factor: 1.0,
             remap_ln_t_fault: 0.0,
+            kinetic_balance_fault: false,
             plan_e_fault: 0.0,
             bdf_history_fault: 0.0,
             remesh_refresh: spyres_next_engine::RemeshRefresh::Held,
@@ -1022,18 +1031,27 @@ impl StarConfig {
         Some(Arc::new(p))
     }
 
-    /// Validates `eps_mdot_factor` against the active energy form and wind
-    /// mass rule.
+    /// Validates `eps_mdot_factor` and `eps_mdot_leak_frac_factor` against
+    /// the active energy form and wind mass rule.
     ///
     /// # Errors
     /// Returns [`crate::error::ToyError::Model`] if `eps_mdot_factor` is
-    /// non-finite, or non-zero without [`EnergyForm::TotalEnergy`] and
+    /// non-finite, `eps_mdot_leak_frac_factor` is non-finite or negative, or
+    /// `eps_mdot_factor` is non-zero without [`EnergyForm::TotalEnergy`] and
     /// [`WindMassRule::MesaThreeRegion`].
     pub fn validate_eps_mdot(&self) -> Result<(), crate::error::ToyError> {
         if !self.eps_mdot_factor.is_finite() {
             return Err(crate::error::ToyError::Model(format!(
                 "eps_mdot_factor must be finite, got {}",
                 self.eps_mdot_factor
+            )));
+        }
+        if !self.eps_mdot_leak_frac_factor.is_finite()
+            || self.eps_mdot_leak_frac_factor < 0.0
+        {
+            return Err(crate::error::ToyError::Model(format!(
+                "eps_mdot_leak_frac_factor must be finite and >= 0, got {}",
+                self.eps_mdot_leak_frac_factor
             )));
         }
         #[allow(clippy::float_cmp)]
@@ -1168,6 +1186,7 @@ impl StarConfig {
                 s.plan_iterate_cats = self.remesh && self.mesh_burn.is_some();
                 s.tdc_shared.clone_from(&tdc_shared);
                 s.eps_mdot_factor = self.eps_mdot_factor;
+                s.eps_mdot_leak_frac_factor = self.eps_mdot_leak_frac_factor;
                 s.adjust_record = adjust_record;
                 s.eps_mdot_out = eps_mdot_out;
                 s.kap_eps_mdot = eps_mdot_on.then(|| kap.clone());
@@ -1352,6 +1371,7 @@ impl StarConfig {
             wind_engine_remap,
             wind_mass_rule,
             eps_mdot_factor,
+            eps_mdot_leak_frac_factor,
             remesh,
             mesh_delta_coeff,
             mesh_min_dq_for_xa,
@@ -1411,6 +1431,7 @@ impl StarConfig {
             row_micro,
             structure_eps_nuc_factor,
             remap_ln_t_fault,
+            kinetic_balance_fault,
             plan_e_fault,
             bdf_history_fault,
             remesh_refresh,
@@ -1468,6 +1489,7 @@ impl StarConfig {
             ("wind_engine_remap", d(wind_engine_remap)),
             ("wind_mass_rule", d(wind_mass_rule)),
             ("eps_mdot_factor", d(eps_mdot_factor)),
+            ("eps_mdot_leak_frac_factor", d(eps_mdot_leak_frac_factor)),
             ("remesh", d(remesh)),
             ("mesh_delta_coeff", d(mesh_delta_coeff)),
             ("mesh_min_dq_for_xa", d(mesh_min_dq_for_xa)),
@@ -1531,6 +1553,7 @@ impl StarConfig {
             ("row_micro", d(row_micro)),
             ("structure_eps_nuc_factor", d(structure_eps_nuc_factor)),
             ("remap_ln_t_fault", d(remap_ln_t_fault)),
+            ("kinetic_balance_fault", d(kinetic_balance_fault)),
             ("plan_e_fault", d(plan_e_fault)),
             ("bdf_history_fault", d(bdf_history_fault)),
             ("remesh_refresh", d(remesh_refresh)),

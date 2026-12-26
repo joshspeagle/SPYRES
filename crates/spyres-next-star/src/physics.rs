@@ -1525,6 +1525,8 @@ pub struct StarStructure {
     dt_try: f64,
     /// Scale factor on `eps_mdot` (`0.0`: disabled).
     pub eps_mdot_factor: f64,
+    /// Scale on the `eps_mdot` radiative leakage fraction (`1.0` default).
+    pub eps_mdot_leak_frac_factor: f64,
     /// Shared slot receiving [`crate::wind_mesh::AdjustMassStepRecord`] from
     /// `WindMesh::change_mass` (allocated only when `eps_mdot_factor != 0.0`).
     pub adjust_record: Option<
@@ -1714,6 +1716,7 @@ impl StarStructure {
             bdf_events: Bdf2Events::default(),
             dt_try: 0.0,
             eps_mdot_factor: 0.0,
+            eps_mdot_leak_frac_factor: 1.0,
             adjust_record: None,
             eps_mdot_out: None,
             kap_eps_mdot: None,
@@ -2592,6 +2595,7 @@ impl StarStructure {
     /// Evaluates `eps_mdot` once per step try after `WindMesh::change_mass`
     /// and sets `e_start`, `r_start`, and `rho_start` to the post-adjust
     /// state (bypassing `MassMap` remapping to prevent double-counting).
+    /// Note: our burn runs before the mass change, so `e_post_adjust` has the burnt composition, and `(te_before * dm - after)` gives that difference back.
     fn prepare_eps_mdot(
         &mut self,
         trial: &State,
@@ -2675,7 +2679,7 @@ impl StarStructure {
             mstar_dot: rec.mdot,
             dt,
             eps_mdot_factor: self.eps_mdot_factor,
-            eps_mdot_leak_frac_factor: 1.0,
+            eps_mdot_leak_frac_factor: self.eps_mdot_leak_frac_factor,
         };
         let t0 = std::time::Instant::now();
         let out = crate::eps_mdot::eval_eps_mdot(&inputs)

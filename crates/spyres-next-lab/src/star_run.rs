@@ -574,6 +574,9 @@ pub fn run_with(
     if let Some(d) = num("STAR_FAULT_REMAP_T")? {
         cfg.remap_ln_t_fault = d;
     }
+    // `STAR_FAULT_KINETIC=1` (lab, `#2225`): plant a fault, the energy
+    // check without the kinetic energy of the face velocities.
+    cfg.kinetic_balance_fault = flag("STAR_FAULT_KINETIC", false)?;
     // `STAR_FAULT_PLAN_E=<f>` (lab): plant a fault, the remesh plan's `e`
     // (the energy target of split and merged cells) times `1 + f`.
     if let Some(f) = num("STAR_FAULT_PLAN_E")? {
@@ -882,10 +885,19 @@ pub fn run_with(
         spyres_next_star::conv_speed::store(&mut start, v);
     }
     // `STAR_VELOCITY=1` (lab, `#2225`): start with face velocities, all
-    // zero, as MESA's `set_v_flag` inserts them (`set_flags.f90:116`);
-    // they need `STAR_ENERGY_FORM=total`.
-    if on("STAR_VELOCITY")? && start.vel.is_none() {
-        start.vel = Some(vec![0.0; start.n_zones()]);
+    // zero, as MESA's `set_v_flag` inserts them (`set_flags.f90:116`),
+    // when the start has none; `STAR_VELOCITY=0`: start without them,
+    // whatever the start and the case ask for. Velocities need
+    // `STAR_ENERGY_FORM=total` or a case in the total-energy form.
+    if env.vars.contains_key("STAR_VELOCITY") {
+        if on("STAR_VELOCITY")? {
+            if start.vel.is_none() {
+                start.vel = Some(vec![0.0; start.n_zones()]);
+            }
+        } else {
+            start.vel = None;
+            cfg.v_flag = None;
+        }
     }
     // `STAR_REFINE=N` (lab): split every starting cell into N cells.
     if let Some(n) = env.num::<usize>("STAR_REFINE")? {
@@ -1108,6 +1120,21 @@ pub fn run_with(
     }
     let mut nuc_sums = (0.0_f64, 0.0_f64);
     let mut post_sum = 0.0_f64;
+    // With face velocities (`#2225`): per step the kinetic energy and the
+    // energy check, in `kinetic.tsv`, and the face velocities of every
+    // accepted state, in `faces/<model>.tsv`.
+    let kinetic = |s: &spyres_next_engine::state::State| {
+        s.vel
+            .as_deref()
+            .map(|v| spyres_next_star::velocity::kinetic_energy(&s.dm, v))
+    };
+    let mut prev_ke = kinetic(&start);
+    let mut kinetic_tsv = String::from(
+        "model\tdt_s\tke_erg\td_ke_erg\tstep_err_erg\tconservative_err_erg\tledger_pred_erg\tledger_actual_erg\n",
+    );
+    if prev_ke.is_some() {
+        std::fs::create_dir_all(out.join("faces"))?;
+    }
     let res = evolve_hooked::<Exact>(
         &cfg,
         start,
@@ -1115,6 +1142,42 @@ pub fn run_with(
         max_steps,
         |row, rec, st| {
             let t_write = std::time::Instant::now();
+            if let (Some(ke), Some(v)) = (kinetic(st), st.vel.as_deref()) {
+                let (e, l) = (
+                    rec.energy.unwrap_or((f64::NAN, f64::NAN, f64::NAN)),
+                    rec.ledger
+                        .map_or((f64::NAN, f64::NAN), |l| (l.pred, l.actual)),
+                );
+                let _ = writeln!(
+                    kinetic_tsv,
+                    "{}\t{:.6e}\t{:.15e}\t{:.15e}\t{:.15e}\t{:.15e}\t{:.15e}\t{:.15e}",
+                    st.model_number,
+                    rec.dt,
+                    ke,
+                    ke - prev_ke.unwrap_or(f64::NAN),
+                    rec.dt * e.0,
+                    rec.dt * e.1,
+                    l.0,
+                    l.1
+                );
+                prev_ke = Some(ke);
+                // Faces from the surface: mass outside the face (g),
+                // radius (cm), velocity (cm s^-1).
+                let mut f = String::from("k\tm_ext_g\tr_cm\tv_cm_s\n");
+                let mut ext = 0.0;
+                for (k, vk) in v.iter().enumerate() {
+                    let _ = writeln!(
+                        f,
+                        "{k}\t{ext:.17e}\t{:.17e}\t{vk:.17e}",
+                        Exact::exp(st.ln_r[k])
+                    );
+                    ext += st.dm[k];
+                }
+                let _ = std::fs::write(
+                    out.join(format!("faces/{}.tsv", st.model_number)),
+                    f,
+                );
+            }
             if profile_interval.is_some_and(|n| st.model_number % n == 0) {
                 let _ = write_profile(st);
             }
@@ -1212,6 +1275,9 @@ pub fn run_with(
         ),
     )?;
     std::fs::write(out.join("steps.tsv"), steps_tsv)?;
+    if prev_ke.is_some() {
+        std::fs::write(out.join("kinetic.tsv"), kinetic_tsv)?;
+    }
     let w = &res.work;
     let mut txt = preamble;
     // A prescribed step the run did not take (#2226): in a case run
@@ -1785,6 +1851,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_TIME_SCHEME", Form::Words(&["be", "bdf2"])),
     ("STAR_FACE_LOG", Form::Flag),
     ("STAR_FAULT_EPS", Form::Real),
+    ("STAR_FAULT_KINETIC", Form::Flag),
     ("STAR_FAULT_PLAN_E", Form::Real),
     ("STAR_FAULT_REMAP_T", Form::Real),
     ("STAR_GLITCHES", Form::Flag),
