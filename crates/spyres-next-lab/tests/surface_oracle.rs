@@ -22,8 +22,8 @@ use spyres_next_star::surface::{
     t_tau_fixed, SurfaceError, TTau, TTauOpacity, TTauRelation,
 };
 use spyres_next_star::surface_table::{
-    table_eval, table_eval_at, table_surface, AtmTableName, AtmTableSource,
-    FrozenAtmTables, TableAtm, TableGrid,
+    table_eval, table_eval_at, table_surface, AtmTableError, AtmTableName,
+    AtmTableSource, FrozenAtmTables, TableAtm, TableFailure, TableGrid,
 };
 use spyres_next_star::StarConfig;
 
@@ -529,6 +529,7 @@ fn the_table_boundary_and_its_partials_match_the_frozen_get_table_in_every_blend
     let sigma = spyres_next_star::consts::SIGMA_SB;
     let four_pi = spyres_next_star::consts::FOUR_PI;
     let (mut n, mut worst_v, mut worst_d) = (0, 0.0_f64, 0.0_f64);
+    let mut refused = 0;
     for table in [AtmTableName::Photosphere, AtmTableName::WdTau25] {
         for rel in [TTauRelation::Eddington, TTauRelation::KrishnaSwamy] {
             let s = TableAtm {
@@ -585,6 +586,26 @@ fn the_table_boundary_and_its_partials_match_the_frozen_get_table_in_every_blend
                             spyres_math::log10(teff),
                             spyres_math::log10(cgrav * m / (r_exact * r_exact)),
                         );
+                        // Wholly off a table whose tau_base is not the
+                        // relation's, the engine refuses the state, naming
+                        // the table: MESA moves s% tau_base there, which
+                        // the engine does not follow.
+                        #[allow(clippy::float_cmp)]
+                        let base_moves = table.tau_base() != rel.tau_base();
+                        if label.starts_with("off") && base_moves {
+                            let e = table_boundary(&src, &s, z, state, None)
+                                .expect_err(&what);
+                            assert_eq!(
+                                e,
+                                SurfaceError::Table(AtmTableError {
+                                    table,
+                                    failure: TableFailure::TauBaseChange,
+                                }),
+                                "{what}"
+                            );
+                            refused += 1;
+                            continue;
+                        }
                         let (t, p) =
                             table_boundary(&src, &s, z, state, Some(logs))
                                 .unwrap_or_else(|e| panic!("{what}: {e:?}"));
@@ -728,6 +749,6 @@ fn the_table_boundary_and_its_partials_match_the_frozen_get_table_in_every_blend
         }
     }
     println!(
-        "{n} table states: worst relative difference from the frozen values {worst_v:e}, of the partials in MESA's form from the frozen ones {worst_d:e}"
+        "{n} table states: worst relative difference from the frozen values {worst_v:e}, of the partials in MESA's form from the frozen ones {worst_d:e}; {refused} wholly off a table whose tau_base moves, refused"
     );
 }

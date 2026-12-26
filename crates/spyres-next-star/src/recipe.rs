@@ -846,6 +846,7 @@ impl StarConfig {
         &self,
         faces: Option<Arc<std::sync::Mutex<Vec<bool>>>>,
         lnuc_div_l: Option<Arc<std::sync::atomic::AtomicU64>>,
+        burn_powers: Option<crate::mesa_limits::PowerSlot>,
         species: Arc<crate::species::Species>,
     ) -> crate::mesa_limits::MesaLimits {
         crate::mesa_limits::MesaLimits::new(
@@ -855,6 +856,7 @@ impl StarConfig {
             species,
         )
         .with_lnuc_div_l(lnuc_div_l)
+        .with_burn_powers(burn_powers)
     }
 
     /// The coupled burning and mixing solve, set up from this
@@ -1041,6 +1043,7 @@ impl StarConfig {
         mesh.mesa_floor = !self.mesh_mesa_merge_only;
         let composer = self.composer(&net, &mesh.generation);
         let lnuc_div_l = crate::mesa_limits::lnuc_slot(self.mesa_limits);
+        let burn_powers = crate::mesa_limits::power_slot(self.mesa_limits);
         let split_cell = composer
             .corrector
             .then(|| Arc::clone(&composer.split_error));
@@ -1078,6 +1081,7 @@ impl StarConfig {
                 }
                 s.eps_nuc_factor = self.structure_eps_nuc_factor;
                 s.lnuc_div_l.clone_from(&lnuc_div_l);
+                s.burn_powers.clone_from(&burn_powers);
                 s.burn_record.clone_from(&composer.burn_record);
                 s.burn_scheme.clone_from(&composer.scheme_record);
                 s.face_terms = ledoux.as_ref().map(|l| l.face_terms.clone());
@@ -1103,6 +1107,7 @@ impl StarConfig {
             limits: self.limits(
                 faces.clone(),
                 lnuc_div_l,
+                burn_powers,
                 Arc::clone(&net.species),
             ),
             events: NoEvents,

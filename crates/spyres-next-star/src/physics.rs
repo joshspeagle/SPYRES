@@ -119,13 +119,24 @@ impl From<SurfaceError> for RowError {
 }
 
 /// A row failure at zone `zone` as a recoverable solve failure, so the
-/// step is retried shorter: a TDC failure as
+/// step is retried shorter (except a refused `tau_base` change wholly off
+/// an atmosphere table, which stops the run): a TDC failure as
 /// [`crate::conv_speed::failure`], an atmosphere failure as MESA's `ierr`
 /// from `get_surf_PT`, which fails the solver iteration
 /// (`star/private/hydro_eqns.f90`, `PT_eqns_surf`).
 fn failure(e: impl Into<RowError>, zone: usize) -> SolveError {
     match e.into() {
         RowError::Tdc(t) => crate::conv_speed::failure(t, zone),
+        // Not a state a shorter step should avoid: MESA takes it, and the
+        // engine does not follow MESA there, so the run stops.
+        RowError::Surface(SurfaceError::Table(t))
+            if t.failure == crate::surface_table::TableFailure::TauBaseChange =>
+        {
+            SolveError::Micro(MicroError::Unsupported {
+                provider: t.describe(),
+                what: "the tau_base change wholly off an atmosphere table",
+            })
+        }
         RowError::Surface(a) => SolveError::Micro(MicroError::OutOfDomain {
             provider: match a {
                 SurfaceError::NonPositive => {
@@ -1341,6 +1352,10 @@ pub struct StarStructure {
     /// for the MESA limits' near-ZAMS gate (`#2226`): written after every
     /// evaluation, so after a try it holds the try's last iterate.
     pub lnuc_div_l: Option<Arc<AtomicU64>>,
+    /// Where each network evaluation writes the burning powers of the
+    /// iterate ([`crate::mesa_limits::BurnPowers`]), for
+    /// [`crate::mesa_limits::MesaLimits`] (`None`: the limits are off).
+    pub burn_powers: Option<crate::mesa_limits::PowerSlot>,
     /// With the response corrector: the last composition pass's record
     /// ([`crate::response::structure_eps`]) replaces the network's
     /// `eps_nuc` and its partials (`#2226`).
@@ -1530,6 +1545,7 @@ impl StarStructure {
             e_held: Vec::new(),
             eps_nuc_factor: 1.0,
             lnuc_div_l: None,
+            burn_powers: None,
             burn_record: None,
             burn_scheme: None,
             face_terms: None,
@@ -1594,6 +1610,17 @@ impl StarStructure {
                 .map(|(dm, e)| dm * e)
                 .sum();
             slot.store((lnuc / trial.lum[0]).to_bits(), Ordering::Relaxed);
+        }
+        if let Some(slot) = &self.burn_powers {
+            // `set_power_info` (`report.f90:76-101`).
+            let p = crate::mesa_limits::BurnPowers::of(
+                &trial.dm,
+                &scratch.net.eps_nuc.val,
+                &scratch.net.eps_cats,
+            );
+            if let Ok(mut s) = slot.lock() {
+                *s = p.unwrap_or(crate::mesa_limits::BurnPowers::UNSET);
+            }
         }
         // A poisoned record (a panic elsewhere) leaves the network's.
         if let Some(rec) = self.burn_record.as_ref().and_then(|c| c.lock().ok())

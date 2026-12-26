@@ -366,6 +366,7 @@ fn the_json_listing_has_every_case_and_entry() {
     let all = all_declarations();
     assert_eq!(j.matches("\"case\": ").count(), all.len());
     assert_eq!(j.matches("\"redo_or_retry\": ").count(), all.len());
+    assert_eq!(j.matches("\"other_hooks\": ").count(), all.len());
     for (case, d) in &all {
         assert_eq!(j.matches(&format!("\"case\": \"{case}\"")).count(), 1);
         assert!(j.contains(d.extras_sha256));
@@ -382,4 +383,38 @@ fn the_json_listing_has_every_case_and_entry() {
     assert!(n_out >= all.len() - 1);
     assert_eq!(j.matches('[').count(), j.matches(']').count());
     assert_eq!(j.matches('{').count(), j.matches('}').count());
+}
+
+/// The lab's reader of the JSON listing gives back every declaration as
+/// written, with its `use_other_*` switches.
+#[test]
+fn the_lab_reads_the_json_listing_back_to_the_declarations() {
+    use spyres_next_lab::intake::OwnedOtherUse;
+    use spyres_next_star::hooks::OtherUse;
+    let parsed = spyres_next_lab::scoreboard_cmd::parse_declarations_json(
+        &declarations_json(),
+    )
+    .unwrap();
+    let all = all_declarations();
+    assert_eq!(parsed.len(), all.len());
+    for (case, d) in &all {
+        let o = &parsed[*case];
+        assert_eq!(o.extras_sha256, d.extras_sha256);
+        assert_eq!(o.controls.len(), d.controls.len(), "{case}");
+        assert_eq!(o.not_written, d.not_written, "{case}");
+        assert_eq!(o.redo_or_retry, d.redo_or_retry, "{case}");
+        assert_eq!(o.other_hooks.len(), d.other_hooks.len(), "{case}");
+        for (a, b) in o.other_hooks.iter().zip(d.other_hooks) {
+            assert_eq!(a.name, b.name);
+            assert_eq!(a.reads, b.reads);
+            let same = match (&a.usage, b.usage) {
+                (OwnedOtherUse::Hook(x), OtherUse::Hook(y))
+                | (OwnedOtherUse::NotPointed(x), OtherUse::NotPointed(y)) => {
+                    x == y
+                }
+                _ => false,
+            };
+            assert!(same, "{case} {}", a.name);
+        }
+    }
 }

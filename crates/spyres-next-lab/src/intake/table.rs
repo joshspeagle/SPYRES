@@ -914,7 +914,10 @@ fn atmosphere(
         ),
         "atm_table" => match table {
             Some(t) => Class::Honoured(format!(
-                "table {} (tau_base {})",
+                "table {} (tau_base {}); wholly off the table, where MESA \
+                 moves tau_base to the T_tau relation's \
+                 (star/private/atm_support.f90:530-551), the run stops \
+                 unless the two are equal",
                 t.mesa_name(),
                 t.tau_base()
             )),
