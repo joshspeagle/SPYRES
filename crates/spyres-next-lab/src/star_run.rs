@@ -1517,7 +1517,7 @@ pub fn run_with(
         std::fs::write(out.join("kinetic.tsv"), kinetic_tsv)?;
     }
     let w = &res.work;
-    let mut txt = preamble;
+    let mut txt = format!("engine: {}\n{preamble}", crate::ENGINE_STAMP);
     // A prescribed step the run did not take (#2226): in a case run
     // MESA's step limits act as rails and cut a frozen schedule, and a
     // retry shortens a step; either way the run is off the schedule.
