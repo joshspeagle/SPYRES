@@ -446,7 +446,9 @@ fn decision4_saved_mod_validation_and_refusals() {
     let tmp = std::env::temp_dir()
         .join(format!("spyres-saved-mod-val-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
-    std::fs::create_dir_all(&tmp).expect("mkdir");
+    std::fs::create_dir_all(tmp.join("src")).expect("mkdir");
+    std::fs::write(tmp.join("src/run_star_extras.f90"), "! no rotation\n")
+        .expect("write extras");
     let mod_src = mesa.join("star/test_suite/timing/standard_zams.mod");
     std::fs::copy(&mod_src, tmp.join("ok.mod")).expect("copy mod");
 
@@ -472,10 +474,94 @@ fn decision4_saved_mod_validation_and_refusals() {
         "relax_initial_mass",
     );
     check_refused(
-        "near_zams",
-        "&star_job\n  load_saved_model = .true.\n  load_model_filename = 'ok.mod'\n  near_zams_relax_omega_div_omega_crit = .true.\n/\n",
+        "near_zams_nonzero",
+        "&star_job\n  load_saved_model = .true.\n  load_model_filename = 'ok.mod'\n  near_zams_relax_omega_div_omega_crit = .true.\n  new_omega_div_omega_crit = 0.3\n/\n",
         "near_zams_relax_omega_div_omega_crit",
     );
+    // near_zams_relax_omega_div_omega_crit = .true. with zero target and
+    // rotation off is a no-op (Class::InertByCase) and must be accepted.
+    {
+        let p = tmp.join("inlist_near_zams_zero");
+        std::fs::write(
+            &p,
+            "&star_job\n  load_saved_model = .true.\n  load_model_filename = 'ok.mod'\n  near_zams_relax_omega_div_omega_crit = .true.\n  new_omega_div_omega_crit = 0.0\n/\n&controls\n/\n",
+        )
+        .expect("write");
+        let c = CaseConfig::read(&p, &mesa).expect("read near_zams_zero");
+        let line = c
+            .report
+            .lines
+            .iter()
+            .find(|l| l.name == "near_zams_relax_omega_div_omega_crit")
+            .expect("near_zams line");
+        assert!(
+            matches!(
+                line.class,
+                spyres_next_lab::intake::Class::InertByCase(_)
+            ),
+            "expected InertByCase, got {:?}",
+            line.class
+        );
+        validate_saved_mod_start(&c.report, c.start_model.as_ref())
+            .expect("near_zams_zero must be accepted");
+    }
+    // near_zams_relax_omega_div_omega_crit with nonzero target is refused by
+    // BOTH intake and validate_saved_mod_start.
+    {
+        let p = tmp.join("inlist_near_zams_nonzero");
+        let c = CaseConfig::read(&p, &mesa).expect("read near_zams_nonzero");
+        let line = c
+            .report
+            .lines
+            .iter()
+            .find(|l| l.name == "near_zams_relax_omega_div_omega_crit")
+            .expect("near_zams nonzero line");
+        match &line.class {
+            spyres_next_lab::intake::Class::Refused { why, .. } => {
+                assert!(
+                    why.contains("new_omega_div_omega_crit = 0.3"),
+                    "unexpected refusal reason: {why}"
+                );
+            }
+            other => panic!("expected Refused, got {other:?}"),
+        }
+    }
+    // Real 12M_pre_ms_to_core_collapse headers must agree with scoreboard:
+    // near_zams_relax_omega_div_omega_crit is InertByCase (zero target).
+    for hdr in ["inlist_to_zams_header", "inlist_to_end_core_he_burn_header"] {
+        let p = mesa
+            .join("star/test_suite/12M_pre_ms_to_core_collapse")
+            .join(hdr);
+        let c = CaseConfig::read(&p, &mesa).expect("read 12M");
+        let line = c
+            .report
+            .lines
+            .iter()
+            .find(|l| l.name == "near_zams_relax_omega_div_omega_crit")
+            .unwrap_or_else(|| panic!("{hdr}: missing near_zams line"));
+        assert!(
+            matches!(
+                line.class,
+                spyres_next_lab::intake::Class::InertByCase(_)
+            ),
+            "{hdr}: expected InertByCase, got {:?}",
+            line.class
+        );
+        assert!(
+            !c.report
+                .refused_keys()
+                .contains("near_zams_relax_omega_div_omega_crit"),
+            "{hdr}: unexpectedly refused"
+        );
+        if let Err(err) =
+            validate_saved_mod_start(&c.report, c.start_model.as_ref())
+        {
+            assert!(
+                !err.contains("near_zams_relax_omega_div_omega_crit"),
+                "{hdr}: validate_saved_mod_start refused near_zams: {err}"
+            );
+        }
+    }
     check_refused(
         "pre_ms",
         "&star_job\n  create_pre_main_sequence_model = .true.\n/\n",

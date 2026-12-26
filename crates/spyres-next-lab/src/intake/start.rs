@@ -276,6 +276,10 @@ pub fn validate_saved_mod_start(
         if (l.name.starts_with("relax_initial_")
             || l.name.starts_with("near_zams_relax_"))
             && l.value.trim().eq_ignore_ascii_case(".true.")
+            && !matches!(
+                l.class,
+                super::Class::Inert(_) | super::Class::InertByCase(_)
+            )
         {
             return Err(format!(
                 "STAR_START=mod does not support &star_job {} = .true.",

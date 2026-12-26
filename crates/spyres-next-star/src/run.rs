@@ -1319,6 +1319,23 @@ pub struct Ledger {
     pub b: f64,
 }
 
+/// How a star evolution run stopped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StopKind {
+    /// A case stop control (`when_to_stop`, `max_age`, or `xc_stop`).
+    CaseStop,
+    /// A case hook's `StepAction::Terminate`.
+    CaseHook,
+    /// The run reached `max_steps`.
+    StepLimit,
+    /// A missing feature's activation condition was reached (`not_reached`).
+    NotReached,
+    /// An engine error, failed stop measurement, or redo on an accepted state.
+    EngineError,
+    /// Any other `StepOutcome::Terminated` or non-`max_steps` stop.
+    OtherTermination,
+}
+
 /// What a run produced.
 #[derive(Debug, Clone)]
 pub struct RunOutput {
@@ -1332,6 +1349,8 @@ pub struct RunOutput {
     pub wasted: CostCounters,
     /// Rejected tries by cause.
     pub retries: spyres_next_engine::engine::RetryCounts,
+    /// How the run stopped.
+    pub stop_kind: StopKind,
     /// Why the run stopped.
     pub stop: String,
     /// The missing feature whose condition stopped the run
@@ -2233,32 +2252,43 @@ fn step_checked(
 /// stop, a failed measurement, or a redo, which only a try can take.
 fn verdict_stop(
     verdict: Result<crate::stops::Verdict, crate::stops::StopError>,
-) -> Option<String> {
+) -> Option<(StopKind, String)> {
     match verdict {
         Ok(crate::stops::Verdict::Continue) => None,
-        Ok(crate::stops::Verdict::Stop(why)) => Some(why),
-        Ok(crate::stops::Verdict::Redo(why)) => Some(format!(
-            "stop error: the accepted state asks for a redo ({why}), which \
-             only a try can take"
+        Ok(crate::stops::Verdict::Stop(why)) => Some((StopKind::CaseStop, why)),
+        Ok(crate::stops::Verdict::Redo(why)) => Some((
+            StopKind::EngineError,
+            format!(
+                "stop error: the accepted state asks for a redo ({why}), which \
+                 only a try can take"
+            ),
         )),
-        Err(e) => Some(format!("stop error: {e}")),
+        Err(e) => Some((StopKind::EngineError, format!("stop error: {e}"))),
     }
 }
 
 /// Why [`evolve`] stops after the `n`-th step besides its stop
 /// conditions ([`run_stops`]), if it does.
-fn stop_reason(cfg: &StarConfig, n: usize, max_steps: u64) -> Option<String> {
+fn stop_reason(
+    cfg: &StarConfig,
+    n: usize,
+    max_steps: u64,
+) -> Option<(StopKind, String)> {
     if matches!(cfg.corrector, crate::recipe::CorrectorPass::Response(_))
         && n >= cfg.schedule.len()
     {
         // Error control would take the skipped passes' estimates as the
         // splitting error (`#2226`).
-        return Some(format!(
-            "schedule ended after {n} steps (the response corrector is \
-             refused under error control)"
+        return Some((
+            StopKind::OtherTermination,
+            format!(
+                "schedule ended after {n} steps (the response corrector is \
+                 refused under error control)"
+            ),
         ));
     }
-    (n as u64 >= max_steps).then(|| format!("max_steps {max_steps}"))
+    (n as u64 >= max_steps)
+        .then(|| (StopKind::StepLimit, format!("max_steps {max_steps}")))
 }
 
 /// The engine of [`evolve`].
@@ -2465,6 +2495,7 @@ pub fn evolve_hooked<P: MathPolicy>(
     let mut redos = 0;
     let mut steps = Vec::new();
     let t_run = Instant::now();
+    let stop_kind;
     let stop;
     let mut not_reached = None;
     loop {
@@ -2481,6 +2512,7 @@ pub fn evolve_hooked<P: MathPolicy>(
         let tr0 = spyres_next_eos::store::tile_reads();
         let cap = stop_table.age_cap(engine.state().age, engine.state().dt);
         if cap.is_some_and(|c| c <= 0.0) {
+            stop_kind = StopKind::CaseStop;
             stop = "max_age: the age is reached, no step left \
                     (evolve.f90:1830-1836)"
                 .to_owned();
@@ -2513,10 +2545,12 @@ pub fn evolve_hooked<P: MathPolicy>(
                 (dt, assessment)
             }
             Ok(StepOutcome::Terminated { reason }) => {
+                stop_kind = StopKind::OtherTermination;
                 stop = format!("terminated: {reason}");
                 break;
             }
             Err(e) => {
+                stop_kind = StopKind::EngineError;
                 stop = format!("engine error: {e}");
                 break;
             }
@@ -2638,6 +2672,7 @@ pub fn evolve_hooked<P: MathPolicy>(
             g.met_on(&row, engine.state(), &micro.net.species)
                 .map(|at| (g, at))
         }) {
+            stop_kind = StopKind::NotReached;
             stop = format!(
                 "not reached: {} acts from here ({:?}{at}); {}",
                 g.control, g.reach, g.lacks
@@ -2679,12 +2714,14 @@ pub fn evolve_hooked<P: MathPolicy>(
                 if let crate::hooks::StepAction::Terminate(why) =
                     if stopping { checked } else { finished }
                 {
+                    stop_kind = StopKind::CaseHook;
                     stop = format!("case hook: {why}");
                     break;
                 }
             }
         }
-        if let Some(why) = built_in {
+        if let Some((kind, why)) = built_in {
+            stop_kind = kind;
             stop = why;
             break;
         }
@@ -2716,6 +2753,7 @@ pub fn evolve_hooked<P: MathPolicy>(
         work: *engine.work(),
         wasted: *engine.wasted_work(),
         retries: *engine.retries(),
+        stop_kind,
         stop,
         not_reached,
         final_state: engine.state().clone(),
