@@ -439,7 +439,11 @@ fn parse_header<'a>(
     Ok((hdr, flags, header_cols))
 }
 
-fn parse_zone_f64(tok: &str, zone: usize, col: &str) -> Result<f64, StarError> {
+pub(crate) fn parse_zone_f64(
+    tok: &str,
+    zone: usize,
+    col: &str,
+) -> Result<f64, StarError> {
     let val = parse_fortran_f64(tok).map_err(|_| {
         StarError::Model(format!(
             "init_mod: invalid float '{tok}' at zone {zone} column '{col}'"
@@ -487,6 +491,65 @@ struct NetRemap {
     new_buckets: Vec<usize>,
     is_from_old: Vec<bool>,
     same_species_set: bool,
+}
+
+pub(crate) fn remap_species_major_for_net(
+    old_x: &SpeciesMajor,
+    file_iso: &[String],
+    source_net_name: &str,
+    target: &Species,
+) -> Result<SpeciesMajor, StarError> {
+    let mut iso_map = Vec::new();
+    for (offset, name) in file_iso.iter().enumerate() {
+        if let Some(ti) = target.index(name) {
+            iso_map.push((offset, ti));
+        }
+    }
+    let cols = ZoneCols {
+        total: 0,
+        lnd: 0,
+        lnt: 0,
+        lnr: 0,
+        lum: 0,
+        dq: 0,
+        v: None,
+        vc: None,
+        vc_name: None,
+        iso_start: 0,
+        file_iso: file_iso.to_vec(),
+        iso_map,
+    };
+    let remap = build_net_remap(&cols, source_net_name, target)?;
+    let nz = old_x.n_zones();
+    let ns = target.n();
+    let mut out = SpeciesMajor::zeros(ns, nz);
+    if remap.same_species_set {
+        for &(offset, ti) in &cols.iso_map {
+            for k in 0..nz {
+                out.set(ti, k, old_x.get(offset, k));
+            }
+        }
+        return Ok(out);
+    }
+    let mut old_row = vec![0.0_f64; file_iso.len()];
+    let mut new_row = vec![0.0_f64; ns];
+    for k in 0..nz {
+        for (offset, slot) in old_row.iter_mut().enumerate() {
+            *slot = old_x.get(offset, k);
+        }
+        remap_net_change_row(
+            k + 1,
+            &old_row,
+            &cols,
+            target,
+            &remap,
+            &mut new_row,
+        )?;
+        for (s, &val) in new_row.iter().enumerate() {
+            out.set(s, k, val);
+        }
+    }
+    Ok(out)
 }
 
 fn build_net_remap(
@@ -974,7 +1037,7 @@ fn read_prev_model_props<'a>(
     Ok(prev)
 }
 
-fn apply_overrides(loaded: &mut LoadedModel, ov: &StartOverrides) {
+pub(crate) fn apply_overrides(loaded: &mut LoadedModel, ov: &StartOverrides) {
     if let Some(age_yr) = ov.set_initial_age_yr {
         loaded.state.age = age_yr * YEAR;
     }
