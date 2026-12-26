@@ -22,6 +22,7 @@ from spyres.lab.capture import manifest as mf
 from spyres.lab.capture.history import SECONDS_PER_YEAR, read_star_ages
 from spyres.lab.capture.plan import STEPDUMP, STEPDUMP_RAW, TRACE_DIR, Run
 from spyres.lab.capture.recipe import Target, Window
+from spyres.lab.capture.start_model import part_first_model
 from spyres.lab.capture.stepdump import DumpSummary, filter_dump, scan
 
 ENGINE_NAME = "mesa-26.4.1"
@@ -172,6 +173,14 @@ def _history_star_id(rel: str) -> int | None:
     return None
 
 
+def _argv_mesa_dir(argv: Sequence[str]) -> pathlib.Path | None:
+    """Returns the ``--mesa-dir`` value from a planned engine argv, if any."""
+    for i, tok in enumerate(argv[:-1]):
+        if tok == "--mesa-dir":
+            return pathlib.Path(argv[i + 1])
+    return None
+
+
 def assemble(
     snapshot: pathlib.Path,
     target: Target,
@@ -180,6 +189,7 @@ def assemble(
     engine: Mapping[str, Any],
     env: Mapping[str, str],
     created_at: str,
+    mesa_dir: pathlib.Path | str | None = None,
 ) -> Outcome:
     """Turns the files in a snapshot directory into a verified snapshot.
 
@@ -296,7 +306,7 @@ def assemble(
         "missing_artifacts": missing_artifacts,
         "env": {k: v.replace(snapshot_s, "<snapshot>") for k, v in env.items()},
     }
-    case = {
+    case: dict[str, Any] = {
         "suite": target.suite,
         "case": target.case,
         "target": target.name,
@@ -306,6 +316,16 @@ def assemble(
         "op_split_burn": target.op_split_burn,
         "rotation": target.rotation,
     }
+    if mesa_dir is not None:
+        case_dir = (
+            pathlib.Path(mesa_dir) / target.suite / "test_suite" / target.case
+        )
+        if case_dir.is_dir():
+            case["part_first_model"] = part_first_model(
+                case_dir,
+                target.part_inlist,
+                skip_optional=not target.full_stages,
+            )
     doc = mf.build_manifest(
         created_at=created_at,
         engine=engine,
@@ -384,6 +404,7 @@ def execute(
         engine=engine,
         env=run.env,
         created_at=created_at,
+        mesa_dir=_argv_mesa_dir(run.argv),
     )
     if not keep_raw:
         raw.unlink()

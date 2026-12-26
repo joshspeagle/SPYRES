@@ -35,6 +35,7 @@ from spyres.lab.capture.recipe import (
     parse_models,
 )
 from spyres.lab.capture.runner import assemble, jacobian_spec_covers
+from spyres.lab.capture.start_model import part_first_model
 from spyres.lab.capture.stepdump import filter_dump, scan
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
@@ -521,3 +522,125 @@ def test_full_stages_passthrough_and_manifest_skip_optional(
     argv_full, skip_full = _run_case(full_stages=True)
     assert "--full-stages" in argv_full
     assert skip_full is False
+
+
+def test_part_first_model_from_mesa_setup_never_window_bounds(
+    tmp_path: pathlib.Path,
+) -> None:
+    def _case(name: str) -> pathlib.Path:
+        d = tmp_path / "star" / "test_suite" / name
+        d.mkdir(parents=True)
+        return d
+
+    # 1. Pre-MS / new model -> 1.
+    pre = _case("pre")
+    (pre / "inlist_header").write_text(
+        "&star_job\n"
+        "  read_extra_star_job_inlist(1) = .true.\n"
+        "  extra_star_job_inlist_name(1) = 'inlist_pre'\n"
+        "/\n"
+    )
+    (pre / "inlist_pre").write_text(
+        "&star_job\n  create_pre_main_sequence_model = .true.\n/\n"
+    )
+    assert part_first_model(pre, "inlist_header") == 1
+
+    # 2. Loaded .mod (m=10) via MESA_SKIP_OPTIONAL cp mapping -> 11,
+    #    even when assemble() is called on a mid-run window (280-300).
+    mod_case = _case("mod10")
+    (mod_case / "rn").write_text(
+        "#!/usr/bin/env bash\n"
+        'if [ -n "$MESA_SKIP_OPTIONAL" ]; then\n'
+        "  cp standard_start.mod start.mod\n"
+        "else\n"
+        "  do_one inlist_start start.mod\n"
+        "  cp start.mod standard_start.mod\n"
+        "fi\n"
+        "do_one inlist_main_header final.mod\n"
+    )
+    (mod_case / "inlist_main_header").write_text(
+        "&star_job\n"
+        "  read_extra_star_job_inlist(1) = .true.\n"
+        "  extra_star_job_inlist_name(1) = 'inlist_main'\n"
+        "/\n"
+    )
+    (mod_case / "inlist_main").write_text(
+        "&star_job\n"
+        "  load_saved_model = .true.\n"
+        "  load_model_filename = 'start.mod'\n"
+        "/\n"
+    )
+    (mod_case / "standard_start.mod").write_text("! header\nmodel_number 10\n")
+    assert part_first_model(mod_case, "inlist_main_header") == 11
+
+    target = _target(
+        case="mod10",
+        part=1,
+        part_inlist="inlist_main_header",
+        windows=(
+            Window(label="start", models=(11, 12)),
+            Window(label="mid-ms", models=(280, 281)),
+        ),
+    )
+    for label in ("start", "mid-ms"):
+        w = target.window(label)
+        sdir = tmp_path / f"snap_{label}"
+        (sdir / "trace" / "LOGS").mkdir(parents=True)
+        (sdir / "trace" / "LOGS" / "history.data").write_text(
+            "1 2\nmodel_number star_age\n1 1.0E+01\n"
+        )
+        (sdir / "stepdump.raw.txt").write_text(
+            "\n".join(SYN.dump_lines(list(w.models))) + "\n"
+        )
+        out = assemble(
+            sdir,
+            target,
+            w,
+            engine={
+                "name": "mesa-26.4.1",
+                "version": "0.2.0",
+                "version_line": "0.2.0",
+                "commit": "",
+                "command": ["spyres"],
+                "numerics_mode": "strict",
+            },
+            env={},
+            created_at="2026-12-26T00:00:00.000000Z",
+            mesa_dir=tmp_path,
+        )
+        assert out.ok
+        doc = mf.read_manifest(sdir)
+        assert doc["case"]["part_first_model"] == 11
+
+    # 3. Loaded .mod + set_initial_model_number = .true. -> init + 1.
+    reset = _case("reset")
+    (reset / "inlist_reset_header").write_text(
+        "&star_job\n"
+        "  read_extra_star_job_inlist(1) = .true.\n"
+        "  extra_star_job_inlist_name(1) = 'inlist_reset'\n"
+        "/\n"
+    )
+    (reset / "inlist_reset").write_text(
+        "&star_job\n"
+        "  load_saved_model = .true.\n"
+        "  load_model_filename = 'lgL.mod'\n"
+        "  set_initial_model_number = .true.\n"
+        "  initial_model_number = 0\n"
+        "/\n"
+    )
+    (reset / "lgL.mod").write_text("model_number 1259\n")
+    assert part_first_model(reset, "inlist_reset_header") == 1
+
+    (reset / "inlist_reset").write_text(
+        "&star_job\n"
+        "  load_saved_model = .true.\n"
+        "  load_model_filename = 'lgL.mod'\n"
+        "  set_initial_model_number = .true.\n"
+        "  initial_model_number = 42\n"
+        "/\n"
+    )
+    assert part_first_model(reset, "inlist_reset_header") == 43
+
+    # 4. Missing .mod with load_saved_model = .true. fails loudly.
+    with pytest.raises(FileNotFoundError):
+        part_first_model(mod_case, "inlist_main_header", skip_optional=False)
