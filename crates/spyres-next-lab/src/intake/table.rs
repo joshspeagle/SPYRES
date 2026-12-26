@@ -349,8 +349,11 @@ pub(crate) const START_ONLY: &[&str] = &[
     "initial_age",
     "set_initial_cumulative_energy_error",
     "new_cumulative_energy_error",
+    "set_initial_number_retries",
+    "initial_number_retries",
     "create_pre_main_sequence_model",
     "set_initial_dt",
+    "limit_initial_dt",
     "years_for_initial_dt",
     "seconds_for_initial_dt",
     // Read only when a start model's composition is built: the pre-main-
