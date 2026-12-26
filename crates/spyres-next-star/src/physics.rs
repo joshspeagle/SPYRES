@@ -1489,6 +1489,15 @@ pub struct StarStructure {
     /// scales from the start state ([`TdcStart`]; `None`: no speeds, or
     /// another option).
     tdc_start: Option<TdcStart>,
+    /// MESA's `steps_before_use_TDC` under [`MltOption::Tdc`]: a step whose
+    /// start state's model number is below it runs `'Cox'` at every face
+    /// ([`TdcStart::cox`], shared with the mixing) and still writes its solved speeds, as MESA's
+    /// `'Cox'` sets `mlt_vc` (`star/private/turb_info.f90:266, 309`), so
+    /// the first TDC step starts from the last `'Cox'` step's speeds
+    /// carried through the remesh (`evolve.f90:390-396`,
+    /// `evolve_support.f90:58`, `turb_support.f90:314-315`); `0` never
+    /// switches.
+    pub steps_before_use_tdc: u64,
     /// The step's start, published to the mixing
     /// ([`crate::conv_speed::SharedStart`]) when set.
     pub tdc_shared: Option<crate::conv_speed::SharedStart>,
@@ -1702,6 +1711,7 @@ impl StarStructure {
             v_start: Vec::new(),
             cs_start: Vec::new(),
             tdc_start: None,
+            steps_before_use_tdc: 0,
             tdc_shared: None,
             time_scheme: TimeScheme::BackwardEuler,
             bdf_history_fault: 0.0,
@@ -3249,7 +3259,16 @@ impl<P: MathPolicy> Physics<P> for StarStructure {
                 .collect()
         };
         self.tdc_start = match self.conv.option {
-            MltOption::Tdc(_) => TdcStart::of(state),
+            // MESA chooses at a new step from the start model's number,
+            // before it becomes the new model's (`evolve.f90:390-396`,
+            // `:2012`); a retry keeps the step's choice.
+            MltOption::Tdc(_)
+                if state.model_number >= self.steps_before_use_tdc =>
+            {
+                TdcStart::of(state)
+            }
+            // Before the switch: 'Cox' at every face, in the mixing too.
+            MltOption::Tdc(_) => Some(TdcStart::cox()),
             MltOption::Henyey | MltOption::Cox => None,
         };
         // MESA forms `alpha_mlt` on each try's start state

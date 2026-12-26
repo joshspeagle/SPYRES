@@ -145,6 +145,13 @@ pub struct StarConfig {
     pub net_log_tcut: [f64; 2],
     /// Convection settings.
     pub conv: Convection,
+    /// MESA's `steps_before_use_TDC` (`#2225`): with `N > 0` and
+    /// [`MltOption::Tdc`](crate::mlt::MltOption::Tdc), a step whose start
+    /// model number is below `N` runs `'Cox'` at every face and a later one
+    /// TDC, chosen once per step (`star/private/evolve.f90:390-396`), so
+    /// the step that makes model `n` takes TDC when `n - 1 >= N`; `0`
+    /// (MESA's default) never switches.
+    pub steps_before_use_tdc: u64,
     /// Smoothing of the Ledoux composition term, read under
     /// [`Criterion::Ledoux`] (`#2225`, P3a; MESA's defaults).
     pub ledoux_smoothing: crate::ledoux::Smoothing,
@@ -635,6 +642,7 @@ impl StarConfig {
                 henyey_nu: crate::mlt::HENYEY_NU,
                 option: crate::mlt::MltOption::Henyey,
             },
+            steps_before_use_tdc: 0,
             ledoux_smoothing: crate::ledoux::Smoothing::default(),
             varcontrol_target: 1e-3,
             burn_target: 0.02,
@@ -1175,6 +1183,7 @@ impl StarConfig {
                 );
                 s.surface_half_cell = self.surface_half_cell;
                 s.surface = self.surface;
+                s.steps_before_use_tdc = self.steps_before_use_tdc;
                 s.atm_micro = self.atm_micro(&eos, &kap);
                 s.atm_tables = self.atm_tables();
                 s.record_budget = self.record_budget;
@@ -1369,6 +1378,7 @@ impl StarConfig {
             zbase,
             net_log_tcut,
             conv,
+            steps_before_use_tdc,
             ledoux_smoothing,
             varcontrol_target,
             burn_target,
@@ -1488,6 +1498,7 @@ impl StarConfig {
             ("henyey_mlt_y_param", d(&conv.henyey_y)),
             ("henyey_mlt_nu_param", d(&conv.henyey_nu)),
             ("mlt_option", d(&conv.option)),
+            ("steps_before_use_tdc", d(steps_before_use_tdc)),
             ("ledoux_smoothing", d(ledoux_smoothing)),
             ("varcontrol_target", d(varcontrol_target)),
             ("burn_target", d(burn_target)),

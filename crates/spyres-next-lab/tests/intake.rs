@@ -2038,3 +2038,61 @@ fn eps_mdot_leak_frac_factor_honours_nonnegative_and_refuses_invalid_by_name() {
         .to_string();
     assert!(err.contains("NaN"), "{err}");
 }
+
+#[test]
+fn steps_before_use_tdc_is_honoured_when_positive_and_overrides_the_inlists_mlt_option(
+) {
+    use spyres_next_lab::intake::Class;
+    use spyres_next_star::mlt::MltOption;
+    let class = |c: &CaseConfig, name: &str| {
+        c.report
+            .lines
+            .iter()
+            .find(|l| l.name == name)
+            .map(|l| l.class.clone())
+            .unwrap()
+    };
+    // N > 0 makes MESA run 'TDC' (with 'Cox' before the switch) whatever
+    // MLT_option says (evolve.f90:390-396, controls.defaults:2339).
+    let s = scratch_case(
+        "tdc_steps",
+        "  MLT_option = 'Henyey'\n  steps_before_use_TDC = 30\n",
+    );
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    let refused = c.report.refused_keys();
+    assert!(!refused.contains("steps_before_use_tdc"), "{refused:?}");
+    assert!(!refused.contains("mlt_option"), "{refused:?}");
+    assert_eq!(c.config.steps_before_use_tdc, 30);
+    assert!(matches!(c.config.conv.option, MltOption::Tdc(_)));
+    for name in ["steps_before_use_tdc", "mlt_option"] {
+        assert!(
+            matches!(class(&c, name), Class::Honoured(_)),
+            "{name}: {:?}",
+            class(&c, name)
+        );
+    }
+    assert!(
+        c.config
+            .settings()
+            .iter()
+            .any(|(k, v)| *k == "steps_before_use_tdc" && v == "30"),
+        "no settings entry"
+    );
+    // At 0 (MESA's default) or below it does nothing.
+    for (tag, n) in [("tdc_steps0", "0"), ("tdc_steps_neg", "-2")] {
+        let s = scratch_case(
+            tag,
+            &format!("  MLT_option = 'Henyey'\n  steps_before_use_TDC = {n}\n"),
+        );
+        let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+        assert_eq!(c.config.steps_before_use_tdc, 0, "{n}");
+        assert_eq!(c.config.conv.option, MltOption::Henyey, "{n}");
+        assert!(
+            matches!(
+                class(&c, "steps_before_use_tdc"),
+                Class::AtDefault(_) | Class::Inert(_)
+            ),
+            "{n}"
+        );
+    }
+}

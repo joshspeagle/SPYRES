@@ -658,9 +658,9 @@ fn load_start_checked(
 
 /// The convective speeds (cm s^-1, one per face, surface first) a capture
 /// holds for star 1 at the start of `model`'s first captured solver call
-/// ([`load_speeds_star`]): the start speeds of that step (MESA's
-/// `mlt_vc_old`), for a run with time-dependent convection
-/// ([`crate::conv_speed`]).
+/// ([`load_speeds_star`]), for a run with time-dependent convection
+/// ([`crate::conv_speed`]). Not MESA's `mlt_vc_old`: see
+/// [`load_speeds_star`].
 ///
 /// # Errors
 /// When the capture cannot be read or holds no speeds for `model`.
@@ -671,8 +671,13 @@ pub fn load_speeds(dir: &Path, model: u64) -> Result<Vec<f64>, StarError> {
 /// The convective speeds (cm s^-1, one per face, surface first) a capture
 /// holds for `star` (1 or 2) at the start of `model`'s first captured
 /// solver call (the smallest call number the capture holds for that star
-/// and model): the start speeds of that step (MESA's `mlt_vc_old`), for a
-/// run with time-dependent convection ([`crate::conv_speed`]).
+/// and model), for a run with time-dependent convection
+/// ([`crate::conv_speed`]). The capture writes them after the call's first
+/// evaluation of the equations, during which MESA sets `mlt_vc` at every
+/// face (`star/private/turb_info.f90:266`, `309`): they are the speeds of
+/// the captured state over that step (TDC from `mlt_vc_old`, or `'Cox'`),
+/// not the step's start speeds `mlt_vc_old`, which only a saved model
+/// holds.
 ///
 /// # Errors
 /// When the capture cannot be read or holds no speeds for `star` and

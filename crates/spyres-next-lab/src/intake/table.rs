@@ -627,7 +627,6 @@ const AT_DEFAULT_REASONS: &[(&str, &str)] = &[
     ("do_phase_separation", "off at its default (evolve.f90:622)"),
     ("do_conv_premix", "off at its default (evolve.f90:609)"),
     ("premix_omega", "acts only with rotation (evolve.f90:648, struct_burn_mix.f90:235-243)"),
-    ("steps_before_use_tdc", "acts only when positive (evolve.f90:390)"),
     ("use_split_merge_amr", "off at its default (evolve.f90:1975)"),
     ("restore_mesh_on_retry", "off at its default (evolve.f90:1971, 2190)"),
     ("num_steps_to_hold_mesh_after_retry", "acts only with restore_mesh_on_retry (evolve.f90:1971-1972)"),
@@ -1157,10 +1156,31 @@ fn t_tau_opacity(v: &dyn Values, name: &str) -> Option<OpacityChoice> {
     })
 }
 
+/// MESA's `steps_before_use_TDC` (0 when unset or not an integer).
+fn steps_before_use_tdc(v: &dyn Values) -> i64 {
+    match v.get("controls", "steps_before_use_tdc", 1) {
+        Some(ControlValue::Integer(n)) => i64::from(n),
+        _ => 0,
+    }
+}
+
+/// The `MLT_option` MESA runs: `'TDC'` (with `'Cox'` before the switch)
+/// whenever `steps_before_use_TDC > 0`, which overrides the inlist's
+/// choice (`star/private/evolve.f90:390-396`,
+/// `star/defaults/controls.defaults:2339`), else the inlist's.
+fn mlt_choice(v: &dyn Values) -> String {
+    if steps_before_use_tdc(v) > 0 {
+        "TDC".to_owned()
+    } else {
+        text(v.get("controls", "mlt_option", 1))
+    }
+}
+
 /// `MLT_option`: `'Henyey'`, `'Cox'`, or `'TDC'` (MESA's default) with the
 /// parameters of its kernel read at once
 /// (`spyres_next_star::tdc::TdcControls`); with `tdc` off (`STAR_TDC=0`),
-/// `'TDC'` is refused.
+/// `'TDC'` is refused. `steps_before_use_TDC > 0` makes it `'TDC'`
+/// ([`mlt_choice`]).
 fn mlt_option(
     v: &dyn Values,
     cfg: &mut StarConfig,
@@ -1168,7 +1188,14 @@ fn mlt_option(
 ) -> Option<Class> {
     use spyres_next_star::mlt::MltOption;
     let g = "controls";
-    Some(match text(v.get(g, "mlt_option", 1)).as_str() {
+    let steps = steps_before_use_tdc(v);
+    if steps > 0 && !tdc {
+        return Some(refused(
+            "mlt_option",
+            "steps_before_use_TDC > 0 asks for time-dependent convection, which is turned off (STAR_TDC=0)",
+        ));
+    }
+    Some(match mlt_choice(v).as_str() {
         "Henyey" => {
             cfg.conv.option = MltOption::Henyey;
             Class::Honoured("Henyey MLT".to_owned())
@@ -1194,8 +1221,13 @@ fn mlt_option(
                 use_flux_limiter: false,
             };
             cfg.conv.option = MltOption::Tdc(k);
+            let over = if steps > 0 {
+                format!(" (MLT_option {:?} overridden by steps_before_use_TDC = {steps}, evolve.f90:390-396)", text(v.get(g, "mlt_option", 1)))
+            } else {
+                String::new()
+            };
             Class::Honoured(format!(
-                "time-dependent convection (turb_support.f90:229-340), Cox where MESA falls back: alpha_D {} alpha_R {} alpha_C {} alpha_S {} MLT correction {}",
+                "time-dependent convection (turb_support.f90:229-340), Cox where MESA falls back: alpha_D {} alpha_R {} alpha_C {} alpha_S {} MLT correction {}{over}",
                 k.alpha_d, k.alpha_r, k.alpha_c, k.alpha_s, k.include_mlt_corr
             ))
         }
@@ -1208,7 +1240,7 @@ fn mlt_option(
 /// do, inert under another option.
 fn tdc_control(n: &str, v: &dyn Values) -> Option<Class> {
     let g = "controls";
-    let tdc = text(v.get(g, "mlt_option", 1)) == "TDC";
+    let tdc = mlt_choice(v) == "TDC";
     let at_default = v.at_default(g, n, 1);
     let x = || real(v.get(g, n, 1));
     Some(match n {
@@ -1302,6 +1334,7 @@ pub const NAMED: &[(&str, &str)] = &[
     ("controls", "net_logtcut_lim"),
     ("controls", "mixing_length_alpha"),
     ("controls", "mlt_option"),
+    ("controls", "steps_before_use_tdc"),
     ("controls", "tdc_alpha_d"),
     ("controls", "tdc_alpha_r"),
     ("controls", "tdc_alpha_pt"),
@@ -2377,6 +2410,27 @@ pub fn classify(
             Class::Honoured(format!("alpha {a}"))
         }
         "mlt_option" => mlt_option(v, cfg, tdc)?,
+        "steps_before_use_tdc" => {
+            let n = steps_before_use_tdc(v);
+            if n <= 0 {
+                const OFF: &str = "acts only when positive (evolve.f90:390)";
+                return Some(if at_default(name) {
+                    Class::AtDefault(OFF)
+                } else {
+                    Class::Inert(OFF)
+                });
+            }
+            if !tdc {
+                return Some(refused(
+                    name,
+                    "time-dependent convection is turned off (STAR_TDC=0)",
+                ));
+            }
+            cfg.steps_before_use_tdc = n.unsigned_abs();
+            Class::Honoured(format!(
+                "'Cox' in steps from a model below {n}, TDC after, chosen once per step (evolve.f90:390-396): the step that makes model m takes TDC when m - 1 >= {n}; the 'Cox' steps keep their speeds for the first TDC step (turb_info.f90:266)"
+            ))
+        }
         // With TDC turned off they are classed as before it (unread).
         n if tdc && TDC.contains(&n) => tdc_control(n, v)?,
         "henyey_mlt_nu_param" => {

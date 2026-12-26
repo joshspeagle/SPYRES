@@ -937,8 +937,9 @@ pub fn run_with(
         )
         .into());
     }
-    // Time-dependent convection starts from the capture's speeds, MESA's
-    // `mlt_vc_old` of that step (`#2225`). On `STAR_START=mod`, `init_mod`
+    // Time-dependent convection starts from the captured state's speeds
+    // after MESA's first evaluation of the step, not from its
+    // `mlt_vc_old`, which only a saved model holds (`#2225`). On `STAR_START=mod`, `init_mod`
     // already attached `MLT_VC` iff file_type bit 5 was set.
     if saved_mod_spec.is_none()
         && matches!(cfg.conv.option, spyres_next_star::mlt::MltOption::Tdc(_))

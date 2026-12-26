@@ -109,6 +109,16 @@ impl TdcStart {
         })
     }
 
+    /// A step that runs `'Cox'` at every face: no face has a TDC context
+    /// ([`TdcStart::step`] is `None` throughout). Published to the mixing
+    /// in place of "nothing shared", so it does not fall back to the
+    /// state's speeds ([`steps_from`]); MESA's `'Cox'` steps before
+    /// `steps_before_use_TDC` (`star/private/evolve.f90:390-396`).
+    #[must_use]
+    pub fn cox() -> Self {
+        Self::default()
+    }
+
     /// Marks the faces a mass change moved: the outer cells whose mass
     /// differs between the start state and `trial_dm`. MESA falls back to
     /// `'Cox'` there (`check_if_must_fall_back_to_MLT`,
