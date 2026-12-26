@@ -68,6 +68,12 @@ class Window:
             number, or 0 for all.
         artifacts: Output files of the run to keep (for example a saved
             ``.mod``), matched by name under the trace output.
+        profiles: Run a staged copy with ``profile_interval`` and archive
+            ``trace/LOGS*/profile*.data`` + ``profiles.index`` as ``step_end``.
+        profile_interval: Profile output cadence injected into the staged
+            copy's ``&controls`` block (default ``1``; requires ``profiles``).
+        profile_columns: Extra columns appended to the staged copy's
+            ``profile_columns.list`` if not already active.
         optional: Not needed for the package's done criterion.
         status: ``"ready"`` or ``"provisional"`` (model numbers to be
             confirmed; see ``notes``).
@@ -82,6 +88,9 @@ class Window:
     jacobian_zones: str = ""
     jacobian_iterations: int = 0
     artifacts: tuple[str, ...] = ()
+    profiles: bool = False
+    profile_interval: int = 1
+    profile_columns: tuple[str, ...] = ()
     optional: bool = False
     status: str = "ready"
     notes: str = ""
@@ -117,6 +126,11 @@ class Target:
         windows: The windows.
         nstars: Expected stars in the step dump (1 for ``star``, default 2
             for ``binary``; range ``1..=16``).
+        full_stages: Pass ``--full-stages`` to ``spyres trace`` so optional
+            early ``./rn`` stages run instead of being skipped.
+        single_stage: Pass ``--stage-inlist <part_inlist>`` to
+            ``spyres trace`` so only that single stage runs from its shipped
+            ``standard_*.mod`` input (``SPYRES_STEPDUMP_STAGE=1``).
     """
 
     name: str
@@ -130,6 +144,8 @@ class Target:
     consumers: tuple[str, ...]
     windows: tuple[Window, ...]
     nstars: int = 1
+    full_stages: bool = False
+    single_stage: bool = False
 
     def window(self, label: str) -> Window:
         """Returns the window named ``label``.
@@ -165,6 +181,9 @@ _WINDOW_KEYS = {
     "jacobian_zones",
     "jacobian_iterations",
     "artifacts",
+    "profiles",
+    "profile_interval",
+    "profile_columns",
     "optional",
     "status",
     "notes",
@@ -177,6 +196,8 @@ _TARGET_KEYS = {
     "part_inlist",
     "nvar",
     "nstars",
+    "full_stages",
+    "single_stage",
     "op_split_burn",
     "rotation",
     "consumers",
@@ -212,6 +233,17 @@ def _window(d: dict[str, Any], ctx: str) -> Window:
     arts = _opt(d, "artifacts", list, [], ctx)
     if not all(isinstance(a, str) and "/" not in a for a in arts):
         raise ValueError(f"{ctx}: artifacts must be file names")
+    profiles = _opt(d, "profiles", bool, False, ctx)
+    pinterval = _opt(d, "profile_interval", int, 1, ctx)
+    if pinterval < 1:
+        raise ValueError(f"{ctx}: profile_interval must be >= 1")
+    if pinterval != 1 and not profiles:
+        raise ValueError(f"{ctx}: profile_interval requires profiles = true")
+    pcols = _opt(d, "profile_columns", list, [], ctx)
+    if not all(isinstance(c, str) and c.strip() for c in pcols):
+        raise ValueError(f"{ctx}: profile_columns must be non-empty strings")
+    if pcols and not profiles:
+        raise ValueError(f"{ctx}: profile_columns requires profiles = true")
     return Window(
         label=label,
         models=tuple(models),
@@ -221,6 +253,9 @@ def _window(d: dict[str, Any], ctx: str) -> Window:
         jacobian_zones=jac,
         jacobian_iterations=jit,
         artifacts=tuple(arts),
+        profiles=profiles,
+        profile_interval=pinterval,
+        profile_columns=tuple(pcols),
         optional=_opt(d, "optional", bool, False, ctx),
         status=status,
         notes=_opt(d, "notes", str, "", ctx),
@@ -250,6 +285,12 @@ def _target(d: dict[str, Any]) -> Target:
     if len(set(labels)) != len(labels):
         raise ValueError(f"{ctx}: duplicate window labels")
     consumers = _opt(d, "consumers", list, [], ctx)
+    full_stages = _opt(d, "full_stages", bool, False, ctx)
+    single_stage = _opt(d, "single_stage", bool, False, ctx)
+    if full_stages and single_stage:
+        raise ValueError(
+            f"{ctx}: full_stages and single_stage are mutually exclusive"
+        )
     return Target(
         name=name,
         suite=suite,
@@ -262,6 +303,8 @@ def _target(d: dict[str, Any]) -> Target:
         consumers=tuple(str(c) for c in consumers),
         windows=tuple(wins),
         nstars=nstars,
+        full_stages=full_stages,
+        single_stage=single_stage,
     )
 
 

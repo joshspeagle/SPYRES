@@ -38,7 +38,10 @@ DEFAULT_RECIPE = pathlib.Path("benchmarks/v030/capture_targets.toml")
 """Recipe path, relative to the repository root, used by default."""
 
 COMMIT_ENV = "SPYRES_LAB_ENGINE_COMMIT"
-"""Environment variable with the frozen engine's git commit, if known."""
+"""Environment variable with the frozen engine's git commit."""
+
+CAPTURE_COMMIT_ENV = "SPYRES_LAB_CAPTURE_COMMIT"
+"""Environment variable with the capture tooling's git commit, if known."""
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -108,7 +111,14 @@ def _parser() -> argparse.ArgumentParser:
             sp.add_argument(
                 "--engine-commit",
                 default=None,
-                help=f"Engine git commit to record (default: ${COMMIT_ENV}).",
+                help=f"Engine git commit to record (required; default: "
+                f"${COMMIT_ENV}).",
+            )
+            sp.add_argument(
+                "--capture-commit",
+                default=None,
+                help=f"Capture tooling git commit to record (optional; "
+                f"default: ${CAPTURE_COMMIT_ENV}).",
             )
             sp.add_argument(
                 "--keep-raw",
@@ -194,15 +204,32 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(r.describe())
         return 0
     cmd = engine_command(ns.engine_cmd)
+    engine_commit = (
+        ns.engine_commit
+        if ns.engine_commit is not None
+        else os.environ.get(COMMIT_ENV, "")
+    ).strip()
+    if not engine_commit:
+        raise ValueError(
+            f"engine commit is required: pass --engine-commit or set "
+            f"{COMMIT_ENV}"
+        )
+    capture_commit = (
+        ns.capture_commit
+        if ns.capture_commit is not None
+        else os.environ.get(CAPTURE_COMMIT_ENV, "")
+    ).strip()
     version, line = engine_version(cmd)
-    engine = {
+    engine: dict[str, object] = {
         "name": ENGINE_NAME,
         "version": version,
         "version_line": line,
-        "commit": ns.engine_commit or os.environ.get(COMMIT_ENV, ""),
+        "commit": engine_commit,
         "command": cmd,
         "numerics_mode": "strict",
     }
+    if capture_commit:
+        engine["capture_commit"] = capture_commit
     status = 0
     for r in runs:
         print(f"capture {r.target.name}:{r.window.label} -> {r.snapshot_dir}")

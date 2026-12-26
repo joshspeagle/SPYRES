@@ -118,11 +118,12 @@ def stepdump_env(
     Returns:
         Variable to value, in a fixed order.
     """
+    stage_sel = 1 if target.single_stage else target.part
     env = {
         "SPYRES_STEPDUMP": str(dump_path),
         "SPYRES_STEPDUMP_FIRST": str(window.first),
         "SPYRES_STEPDUMP_STEPS": str(len(window.models)),
-        "SPYRES_STEPDUMP_STAGE": str(target.part),
+        "SPYRES_STEPDUMP_STAGE": str(stage_sel),
         "SPYRES_STEPDUMP_OCCURRENCE": str(window.occurrence),
         "SPYRES_STEPDUMP_NSTARS": str(target.nstars),
     }
@@ -168,6 +169,10 @@ def plan_run(
         "--numerics-mode",
         "strict",
     ]
+    if target.full_stages:
+        argv.append("--full-stages")
+    if target.single_stage:
+        argv += ["--stage-inlist", target.part_inlist]
     if window.artifacts:
         argv.append("--keep-artifacts")
     if mesa_dir is not None:

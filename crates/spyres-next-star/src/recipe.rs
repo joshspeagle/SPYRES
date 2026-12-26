@@ -336,6 +336,9 @@ pub struct StarConfig {
     /// MESA's `sig_term_limit`
     /// ([`crate::mixing::ConvectiveMixing::sig_term_limit`]).
     pub sig_term_limit: f64,
+    /// MESA's second limit on the coefficients
+    /// ([`crate::mixing::ConvectiveMixing::sig_limit`]).
+    pub sig_limit: crate::sig_limit::SigLimit,
     /// Lab diagnostic (`#2222`): the mixing operator's last face table.
     pub face_log: Option<crate::mixing::FaceLog>,
     /// Which definition the history's `mass_conv_core` and `mass_conv_env`
@@ -711,6 +714,7 @@ impl StarConfig {
             keep_first_pass_d: true,
             bdf2_burn: false,
             sig_term_limit: crate::mixing::SIG_TERM_LIMIT,
+            sig_limit: crate::sig_limit::SigLimit::default(),
             face_log: None,
             core_definition: CoreDefinition::Auto,
             core_end_column: false,
@@ -1329,6 +1333,7 @@ impl StarConfig {
                 t.keep_first_pass_d =
                     self.keep_first_pass_d && self.corrector.is_on();
                 t.sig_term_limit = self.sig_term_limit;
+                t.sig_limit = self.sig_limit;
                 t.tdc_start = tdc_shared;
                 t.mixed_faces = faces;
                 t.face_sig = face_sig;
@@ -1482,6 +1487,7 @@ impl StarConfig {
             keep_first_pass_d,
             bdf2_burn,
             sig_term_limit,
+            sig_limit,
             face_log,
             core_definition,
             core_end_column,
@@ -1607,6 +1613,7 @@ impl StarConfig {
             ("keep_first_pass_d", d(keep_first_pass_d)),
             ("bdf2_burn", d(bdf2_burn)),
             ("sig_term_limit", d(sig_term_limit)),
+            ("sig_limit", d(sig_limit)),
             ("face_log", d(&face_log.is_some())),
             ("core_definition", core_definition.resolved(self)),
             ("core_end_column", d(core_end_column)),

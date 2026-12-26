@@ -35,6 +35,7 @@ pub mod initial;
 mod output_only;
 pub mod read;
 pub mod rotation;
+mod silent;
 pub mod start;
 mod table;
 mod winds;

@@ -14,6 +14,7 @@ use crate::glitches::ye;
 use crate::mixinfo::MixTable;
 use crate::mixing::{ConvectiveMixing, FaceMix};
 use crate::physics::face_masses;
+use crate::sig_limit::{locate_mixing_boundaries, MixBdy};
 
 pub(crate) fn mix_error(message: String) -> EngineError {
     EngineError::Component {
@@ -36,8 +37,9 @@ impl ConvectiveMixing {
     /// (`star/private/mix_info.f90:157-246`) that are on: the glitch
     /// removal, the convective boundaries, `add_predictive_mixing` (over
     /// the step `dt`), the boundaries again and `add_overshooting`, and
-    /// `set_min_D_mix`, in MESA's order. Not done: `T_mix_limit` (default
-    /// 0), RTI, rotation.
+    /// `set_min_D_mix`, in MESA's order, with the mixing regions located
+    /// before the overshooting (`locate_mixing_boundaries`). Not done:
+    /// `T_mix_limit` (default 0), RTI, rotation.
     pub(crate) fn mixing_table<P: MathPolicy>(
         &self,
         state: &State,
@@ -45,7 +47,7 @@ impl ConvectiveMixing {
         prof: &[FaceMix<P>],
         glc: &[f64],
         dt: f64,
-    ) -> Result<MixTable, EngineError> {
+    ) -> Result<(MixTable, Vec<MixBdy>), EngineError> {
         self.overshoot.check().map_err(mix_error)?;
         if self.species.len() != state.x.n_species() {
             return Err(mix_error(format!(
@@ -94,6 +96,10 @@ impl ConvectiveMixing {
                 dt,
             )?;
         }
+        // MESA locates the mixing regions here, after predictive mixing
+        // and before overshooting (`mix_info.f90:220-224`); the second
+        // limit on the coefficients reads them ([`crate::sig_limit`]).
+        let bdys = locate_mixing_boundaries(&t.class);
         if self.overshoot.is_on() {
             let b = t.locate_convection_boundaries(&self.overshoot.burn);
             crate::overshoot::add_overshooting::<P>(
@@ -110,7 +116,7 @@ impl ConvectiveMixing {
                 .collect();
             t.apply_min_d_mix(md, ye(&x, &self.species), M_SUN);
         }
-        Ok(t)
+        Ok((t, bdys))
     }
 }
 

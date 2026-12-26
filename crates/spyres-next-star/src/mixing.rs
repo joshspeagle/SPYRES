@@ -39,6 +39,7 @@ pub use crate::ledoux_term::{composition_term, LedouxTerm};
 pub use crate::mixstages::mix_table;
 use crate::mlt::{Convection, Criterion, FaceOut, MixClass, MltOption};
 use crate::overshoot::Overshoot;
+use crate::sig_limit::{locate_mixing_boundaries, MixBdy, SigCells, SigLimit};
 use crate::physics::{face_masses, face_mixing_with, Cell, CellData};
 use crate::tdc::{TdcError, TdcStep};
 use spyres_next_num::Plain;
@@ -267,6 +268,9 @@ pub struct ConvectiveMixing {
     /// `sig_term_limit * min(dm_k, dm_{k-1}) / dt`, which keeps the mixing
     /// terms `dt a / dm` of the composition solve below `sig_term_limit`.
     pub sig_term_limit: f64,
+    /// MESA's second limit on the coefficients above a central
+    /// temperature of `2.8e9` K ([`crate::sig_limit`]).
+    pub sig_limit: SigLimit,
     /// The structure's start of the step under [`MltOption::Tdc`]
     /// ([`SharedStart`]): the mixing evaluates each face with the same
     /// start speed and residual scale as the structure's rows.
@@ -371,13 +375,11 @@ pub const SIG_TERM_LIMIT: f64 = 1e13;
 /// ill-conditioned once `2 c >> 1`; above `c ~ 1e16` the solve no longer
 /// conserves each cell's nucleons to the sum limit (lab `#2225`).
 ///
-/// MESA's second limit, "limit sigma to avoid negative mass fractions"
-/// (`mix_info.f90:1448-1557`), acts only for a central temperature above
-/// `Tcenter_max_for_sig_min_factor_full_off` (default `2.8e9` K) and is
-/// not transcribed.
-pub fn limit_sig(a: &mut [f64], dm: &[f64], dt: f64, limit: f64) {
+/// Returns whether it ran: MESA's second limit, "limit sigma to avoid
+/// negative mass fractions" ([`crate::sig_limit`]), follows it only then.
+pub fn limit_sig(a: &mut [f64], dm: &[f64], dt: f64, limit: f64) -> bool {
     if a.iter().all(|&v| v < 1.0) {
-        return;
+        return false;
     }
     let nz = dm.len();
     for (k, v) in a.iter_mut().enumerate().take(nz) {
@@ -390,6 +392,7 @@ pub fn limit_sig(a: &mut [f64], dm: &[f64], dt: f64, limit: f64) {
             *v = lim;
         }
     }
+    true
 }
 
 /// The faces' mixing of one transport call, formed before anything is
@@ -408,6 +411,44 @@ pub struct Formed {
 }
 
 impl ConvectiveMixing {
+    /// MESA's second limit ([`SigLimit::apply`]) on the coefficients `a`
+    /// of `state` over the regions `bdys`, after the first limit ran.
+    fn limit_sig_high_tc<P: MathPolicy>(
+        &self,
+        a: &mut [f64],
+        bdys: &[MixBdy],
+        state: &State,
+        dt: f64,
+    ) -> Result<(), EngineError> {
+        let nz = state.n_zones();
+        let t_center = P::exp(state.ln_t[nz - 1]);
+        if self.sig_limit.factor_at(t_center).is_none() {
+            return Ok(());
+        }
+        // `q` and `m` as the mixing table forms them
+        // ([`crate::mixstages::mix_table`]).
+        let m = face_masses(&state.dm);
+        let xmstar = m[0];
+        let q: Vec<f64> = m.iter().map(|v| v / xmstar).collect();
+        let x = |j: usize, k: usize| state.x.get(j, k);
+        let cells = SigCells {
+            t_center,
+            q: &q,
+            m: &m,
+            xmstar,
+            dm: &state.dm,
+            x: &x,
+            n_species: state.x.n_species(),
+        };
+        self.sig_limit
+            .apply(a, bdys, &cells, dt)
+            .map(|_| ())
+            .map_err(|message| EngineError::Component {
+                component: "star-convective-mixing",
+                message,
+            })
+    }
+
     /// The first half of a transport call: the faces' mixing (the Ledoux
     /// term, the face profile, the mixing table where it is on, singleton
     /// removal and the sig cap) formed from `state` before anything is
@@ -485,6 +526,10 @@ impl ConvectiveMixing {
         let mut logged =
             self.face_log.as_ref().map(|_| vec![[f64::NAN; 4]; nz]);
         let (mut core, mut env) = (None, None);
+        // MESA's mixing regions for the second limit
+        // ([`crate::sig_limit::locate_mixing_boundaries`]): of the table
+        // before overshooting, or of the mixing-length pass.
+        let bdys;
         if (self.core_mass.is_some() || self.env_mass.is_some())
             && !self.table_on()
         {
@@ -501,7 +546,9 @@ impl ConvectiveMixing {
             // MESA's sigma reads `D_mix` (`get_convection_sigmas`,
             // `star/private/mix_info.f90:1406-1423`), with this crate's face
             // density as on the plain path.
-            let t = self.mixing_table::<P>(state, derived, &prof, &glc, dt)?;
+            let (t, b) =
+                self.mixing_table::<P>(state, derived, &prof, &glc, dt)?;
+            bdys = b;
             for k in 1..nz {
                 let r = P::exp(state.ln_r[k]);
                 let s = FOUR_PI * r * r * prof[k].0;
@@ -530,6 +577,8 @@ impl ConvectiveMixing {
                 }
             }
         } else {
+            let class: Vec<MixClass> = prof.iter().map(|p| p.2).collect();
+            bdys = locate_mixing_boundaries(&class);
             for k in 1..nz {
                 let r = P::exp(state.ln_r[k]);
                 let s = FOUR_PI * r * r * prof[k].0;
@@ -549,7 +598,9 @@ impl ConvectiveMixing {
                 }
             }
         }
-        limit_sig(&mut a, &state.dm, dt, self.sig_term_limit);
+        if limit_sig(&mut a, &state.dm, dt, self.sig_term_limit) {
+            self.limit_sig_high_tc::<P>(&mut a, &bdys, state, dt)?;
+        }
         let mut held = false;
         if self.keep_first_pass_d {
             #[allow(clippy::float_cmp)]
@@ -675,6 +726,7 @@ impl ConvectiveMixing {
             face_floor_only: None,
             keep_first_pass_d: false,
             sig_term_limit: SIG_TERM_LIMIT,
+            sig_limit: SigLimit::default(),
             tdc_start: None,
             alpha_slot: None,
             alpha_face: Vec::new(),
@@ -711,6 +763,7 @@ impl ConvectiveMixing {
             face_floor_only: None,
             keep_first_pass_d: false,
             sig_term_limit: SIG_TERM_LIMIT,
+            sig_limit: SigLimit::default(),
             tdc_start: None,
             alpha_slot: None,
             alpha_face: Vec::new(),

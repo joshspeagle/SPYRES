@@ -8,7 +8,7 @@ created_at = "2026-12-24T00:00:00.000000Z"
 name = "mesa-26.4.1"
 version = "0.2.0"
 version_line = "0.2.0 (synthetic fixture)"
-commit = ""
+commit = "synthetic-fixture"
 command = ["spyres"]
 numerics_mode = "strict"
 
@@ -131,8 +131,8 @@ bytes = 132077
 path = "trace/LOGS/history.data"
 role = "history"
 facility = "history"
-sha256 = "ba57402fbb16f3b4c2192716da8c0d36ad1be597dc3377d9e76a9bf93165ab48"
-bytes = 1454
+sha256 = "be6df0d5383ea62bbf6f0a0fa67bd7fcf4d4240ab7f7e43c8d333e6c7de14ae2"
+bytes = 1854
 
 [[snapshots]]
 star = 1
@@ -153,6 +153,7 @@ quantities = [
   "age",
 ]
 jacobian_iterations = [1, 2]
+state_point = "first_solver_call"
 file = "stepdump.txt"
 
 [[snapshots]]
@@ -174,6 +175,7 @@ quantities = [
   "age",
 ]
 jacobian_iterations = [1, 2]
+state_point = "first_solver_call"
 file = "stepdump.txt"
 
 [[snapshots]]
@@ -186,6 +188,7 @@ age_start_s = 221013651600.0
 age_source = "history star_age of model 7 (yr) times 31557600.0 s/yr"
 quantities = ["solver_scalars", "age"]
 jacobian_iterations = []
+state_point = "first_solver_call"
 file = "stepdump.txt"
 
 [[gaps]]

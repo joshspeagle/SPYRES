@@ -50,6 +50,12 @@ nvar = 12
 consumers = ["P-NEWTON", "P-LIN", "P-KERN"]
 
 [[targets.windows]]
+label = "start"
+models = "1-2"
+status = "ready"
+notes = "Start of the part (models 1-2; loaded standard_zams_0.040_1.30.mod is model 0). Verified m=1 (nz=807, mlt_vc nonzero 546/807, max 3.201768e5 cm/s, no row-0 age_start_s) and m=2 (nz=811, mlt_vc nonzero 549/811, max 3.150956e5 cm/s); 60/60 shared history cols match mesa-histories-v4 (0.0 diff); spyres-next-capture loaded with mlt_vc attached."
+
+[[targets.windows]]
 label = "m10-200"
 models = "10-200"
 notes = "One-step replays for P-NEWTON (models 10-200 of 219)."
@@ -72,7 +78,8 @@ consumers = ["P-SPLIT", "P-LIN", "P-MESH"]
 [[targets.windows]]
 label = "start"
 models = "11-12"
-notes = "Start of the part (models 11-12; loaded start.mod is pre-MS model 10). Covers the pre-MS start before mid-ms and xc_0p5."
+status = "ready"
+notes = "Start of the part (models 11-12; loaded start.mod is pre-MS model 10). Verified m=11 (nz=912, mlt_vc nonzero 832/912, max 4.717602e5 cm/s, no row-10 age_start_s) and m=12 (nz=912, mlt_vc nonzero 832/912, max 4.717591e5 cm/s); 78/78 shared history cols match mesa-histories-v4 (0.0 diff); spyres-next-capture loaded with mlt_vc attached."
 
 [[targets.windows]]
 label = "mid-ms"
@@ -103,7 +110,8 @@ consumers = ["P-DIFF"]
 [[targets.windows]]
 label = "start"
 models = "1-2"
-notes = "Start of the part (models 1-2; loaded 1.5_zams.mod is model 0). Covers the early main sequence before mid-ms and xc_0p3."
+status = "ready"
+notes = "Start of the part (models 1-2; loaded 1.5_zams.mod is model 0). Verified m=1 (nz=1673, mlt_vc nonzero 362/1673, max 6.471094e5 cm/s, no row-0 age_start_s) and m=2 (nz=1682, mlt_vc nonzero 307/1682, max 7.155055e5 cm/s); 78/78 shared history cols match mesa-histories-v4 (0.0 diff); spyres-next-capture loaded with mlt_vc attached."
 
 [[targets.windows]]
 label = "mid-ms"
@@ -116,6 +124,23 @@ models = "270"
 jacobian_zones = "1:100000"
 optional = true
 notes = "Full Jacobians at mid main sequence."
+
+[[targets.windows]]
+label = "late"
+models = "424-427"
+status = "ready"
+notes = "Late main sequence near end of part (run ends at model 430; no Jacobians) for element diffusion (P-DIFF). Verified m=424..427 (nz=1764,1770,1769,1766; 78/78 shared history cols, 0 diffs across models 1..420 vs mesa-histories-v4)."
+
+[[targets.windows]]
+label = "core-edge-profiles"
+models = "73-376"
+keep = "75,80,85,90,95,100,105,110,115,120,125,330,335,340,345,350,355,360,365,370,375"
+profiles = true
+profile_interval = 5
+profile_columns = ["mixing_type", "mlt_mixing_type", "gradL", "gradL_composition_term"]
+status = "ready"
+optional = true
+notes = "Convective core-edge windows (Xc 0.62-0.55: m 73-129; Xc 0.25-0.15: m 330-376), every 5th model (21 kept) with step_end profiles (profile_interval = 5, filtered to keep). Brunt terms, gradr, grada, and log_D_mix are already active in profile_columns.list and calculate_Brunt_N2 defaults to true."
 
 [[targets]]
 name = "20M-rotation"
@@ -131,7 +156,7 @@ consumers = ["P-NEWTON", "P-LIN"]
 label = "start"
 models = "1-2"
 status = "provisional"
-notes = "Start of the part after change_initial_net to approx21_cr60_plus_co56.net (models 1-2; loaded 20M.mod is model 0). Note: j_rot_flag is false in this case (new_rotation_flag/new_d_omega_flag only), so stepdump omits j_rot and omega; rotation relaxation happens later near ZAMS."
+notes = "Start of the part after change_initial_net to approx21_cr60_plus_co56.net (m=1 nz=945, m=2 nz=1752; loaded 20M.mod is m=0). Verified m=1 matches reference history exactly (0.0 diff). Rotation is OFF at m=1 (center_omega=0, log_total_angular_momentum=-99) and activates right after m=1 via near_zams_relax_omega_div_omega_crit=0.75 (50-step relax, ~376 s wall, 1.96 GB peak RSS); j_rot_flag is false so stepdump omits j_rot and omega. Caveat: CALL 1 2 inside the relax emits hydro-only EQU (5 cols) without re-emitting NAMES (27 cols), so load_capture rejects m=2 line 3815."
 
 [[targets.windows]]
 label = "retry-cluster"
@@ -158,14 +183,14 @@ part = 1
 part_inlist = "inlist_to_cc_header"
 nvar = 27
 op_split_burn = true
-rotation = true
+rotation = false
 consumers = ["P-BURN", "P-NEWTON", "P-LIN"]
 
 [[targets.windows]]
 label = "start"
 models = "2592-2593"
-status = "provisional"
-notes = "Start of part 6 (lgTmax.mod, log Tc ~ 9.6; reference history covers models 2592-2916). Confirm exact first solver call model number on first capture."
+status = "ready"
+notes = "Start of part 6 (lgTmax.mod m=2591, log Tc ~ 9.6; verified m=2592 nz=1892, m=2593 nz=1912, 0.0 diff vs reference history; m=2592 lacks age_start_s because history.data starts at m=2592). Because op_split_burn=true (min_T=1e9 K), the first dumped STATE is written AFTER MESA's split burn, so its composition is already burned for the first try's dt (center zone 1892: fe54 0.8033->0.6876, fe56 0.1814->0.3018 vs lgTmax.mod). Use lgTmax.mod for exact pre-burn inputs, or an overlay with op_split_burn=.false. (pre-burn STATE/DM only, changes EQU/JAC)."
 
 [[targets.windows]]
 label = "states"
@@ -181,6 +206,53 @@ jacobian_iterations = 1
 optional = true
 notes = "Full Jacobian of the first Newton iteration (P-LIN nvar 27)."
 
+[[targets.windows]]
+label = "states-profiles"
+models = "2592-2603"
+profiles = true
+profile_columns = ["mlt_vc", "eps_mdot", "eps_grav_plus_eps_mdot", "ergs_error"]
+status = "ready"
+optional = true
+notes = "Staged-copy profile_interval = 1 capture over models 2592-2603 (state_point = 'step_end', 17-digit decimal round-off). Byte-identical history.data verified against un-profiled baseline."
+
+[[targets]]
+name = "12M-part4"
+suite = "star"
+case = "12M_pre_ms_to_core_collapse"
+part = 4
+part_inlist = "inlist_to_end_core_c_burn_header"
+nvar = 27
+op_split_burn = true
+rotation = false
+full_stages = false
+single_stage = true
+consumers = ["P-BURN", "P-NEWTON", "P-LIN"]
+
+[[targets.windows]]
+label = "start"
+models = "1217-1218"
+status = "ready"
+notes = "Start of part 4 (core C burning; shipped MESA 26.4.1 standard_after_core_he_burn.mod is m=1216, first=1217). Runs single-stage via spyres trace --stage-inlist inlist_to_end_core_c_burn_header with SPYRES_STEPDUMP_STAGE=1 (depends on the --stage-inlist runner PR on main)."
+
+[[targets]]
+name = "12M-part5"
+suite = "star"
+case = "12M_pre_ms_to_core_collapse"
+part = 5
+part_inlist = "inlist_to_lgTmax_header"
+nvar = 27
+op_split_burn = true
+rotation = false
+full_stages = false
+single_stage = true
+consumers = ["P-BURN", "P-NEWTON", "P-LIN"]
+
+[[targets.windows]]
+label = "start"
+models = "1521-1522"
+status = "ready"
+notes = "Start of part 5 (post-C burning to log_max_temp_upper_limit=9.600; shipped MESA 26.4.1 standard_after_core_c_burn.mod is m=1520, first=1521). Runs single-stage via spyres trace --stage-inlist inlist_to_lgTmax_header with SPYRES_STEPDUMP_STAGE=1 (depends on the --stage-inlist runner PR on main)."
+
 [[targets]]
 name = "20M-part7"
 suite = "star"
@@ -195,8 +267,23 @@ consumers = ["P-BURN", "P-NEWTON", "P-LIN"]
 [[targets.windows]]
 label = "start"
 models = "2099-2100"
-status = "provisional"
-notes = "Start of part 7 (lgTmax.mod, log Tc ~ 9.6; reference history covers models 2099-2383). Rotation is off in inlist_to_cc. Confirm exact first solver call model number on first capture."
+status = "ready"
+notes = "Start of part 7 (lgTmax.mod m=2098, log Tc ~ 9.6; verified m=2099 nz=1805, m=2100 nz=1776, 0.0 diff vs reference history; m=2099 lacks age_start_s because history.data starts at m=2099). Rotation is off in inlist_to_cc. Because op_split_burn=true (min_T=1e9 K), the first dumped STATE is written AFTER MESA's split burn, so its composition is already burned for the first try's dt. Use lgTmax.mod for exact pre-burn inputs, or an overlay with op_split_burn=.false. (pre-burn STATE/DM only, changes EQU/JAC)."
+
+[[targets.windows]]
+label = "states"
+models = "2099-2110"
+status = "ready"
+notes = "Captures models 2099-2110 solver calls (state_point = 'first_solver_call', carrying v, mlt_vc, eps_nuc, L, scalar dt) plus bundled standard_lgTmax.mod as step_start at m = 2099. Note: non_nuc_neu and eps_grav / dE/dt are not in the step dump AUX record."
+
+[[targets.windows]]
+label = "states-profiles"
+models = "2099-2110"
+profiles = true
+profile_columns = ["mlt_vc", "eps_mdot", "eps_grav_plus_eps_mdot", "ergs_error"]
+status = "ready"
+optional = true
+notes = "Staged-copy profile_interval = 1 capture over models 2099-2110 (state_point = 'step_end', 17-digit decimal round-off). Byte-identical history.data verified against un-profiled baseline."
 
 [[targets]]
 name = "c13"
@@ -210,8 +297,8 @@ consumers = ["P-SPLIT", "P-KERN"]
 [[targets.windows]]
 label = "start"
 models = "1-2"
-status = "provisional"
-notes = "Start of the part (models 1-2; loaded standard_lgL_3.79.mod is model 0). Confirm first solver call model number on first capture."
+status = "ready"
+notes = "Start of the part (loaded lgL_3.79.mod reset to m=0; verified m=1 nz=1776, m=2 nz=1770, nvar=22 agb.net, 0.0 diff vs reference history; m=1 lacks age_start_s because history.data starts at m=1)."
 
 [[targets.windows]]
 label = "proton-ingestion"
@@ -233,5 +320,70 @@ consumers = ["P-NEWTON", "P-SPLIT"]
 [[targets.windows]]
 label = "start"
 models = "1-2"
-status = "provisional"
-notes = "Start of the binary evolution (both stars, SPYRES_STEPDUMP_NSTARS=2; 1.0 + 0.8 Msun ZAMS pair at P = 0.5 d). Confirm first solver call model numbers and LOGS1/LOGS2 ages on first capture."
+status = "ready"
+notes = "Start of the binary evolution (both stars, SPYRES_STEPDUMP_NSTARS=2; 1.0 + 0.8 Msun ZAMS pair at P = 0.5 d). Verified m=1 (nz=3813 both stars, no row-0 age_start_s) and m=2 (star 1 nz=1928, star 2 nz=1921, LOGS1/LOGS2 ages verified, 0.0 diff vs reference history). Note: spyres-binary does not check stop_after_window(), so the run continues to termination after writing DONE at m=2 (~681 s wall, 2.88 GB peak RSS)."
+
+[[targets.windows]]
+label = "detached"
+models = "1-30"
+notes = "Detached orbital decay: m=1-11 ZAMS MB-off (jdot_gr only) and m=20-30 active magnetic braking (P13 Step 2)."
+
+[[targets]]
+name = "make_zams"
+suite = "star"
+case = "make_zams"
+part = 1
+part_inlist = "inlist_zams_header"
+nvar = 12
+consumers = ["G14"]
+
+[[targets.windows]]
+label = "start"
+models = "1-2"
+status = "ready"
+notes = "Start of pre-MS evolution (M=4 Msun, Z=0.01, basic.net; stop_near_zams). Verified first_model=1, m=1 (nz=1419, mlt_vc nonzero 1416/1419, max 4.539358e5 cm/s) and m=2 (nz=762, mlt_vc nonzero 725/762, max 1.408681e6 cm/s); stepdump_window_done writes no LOGS/history.data at m=2 so both models load via state_with_mlt_vc_and_age."
+
+[[targets]]
+name = "make_zams_low_mass"
+suite = "star"
+case = "make_zams_low_mass"
+part = 1
+part_inlist = "inlist_zams_header"
+nvar = 12
+consumers = ["G14"]
+
+[[targets.windows]]
+label = "start"
+models = "1-2"
+status = "ready"
+notes = "Start of pre-MS evolution (M=0.085 Msun, Z=0.014, basic.net; stop_near_zams). Verified first_model=1, m=1 (nz=1705, mlt_vc nonzero 1705/1705, max 1.670566e5 cm/s) and m=2 (nz=915, mlt_vc nonzero 832/915, max 1.279020e6 cm/s); stepdump_window_done writes no LOGS/history.data at m=2 so both models load via state_with_mlt_vc_and_age."
+
+[[targets]]
+name = "custom_colors"
+suite = "star"
+case = "custom_colors"
+part = 1
+part_inlist = "inlist_colors_header"
+nvar = 12
+consumers = ["G14"]
+
+[[targets.windows]]
+label = "start"
+models = "1-2"
+status = "ready"
+notes = "Start of pre-MS evolution (M=7 Msun, Z=0.02, gs98, colors module; requires MESA_DIR for colors data). Verified first_model=1, m=1 (nz=1254, mlt_vc nonzero 1254/1254, max 5.792087e5 cm/s) and m=2 (nz=849, mlt_vc nonzero 825/849, max 1.423482e6 cm/s); stepdump_window_done writes no LOGS/history.data at m=2 so both models load via state_with_mlt_vc_and_age."
+
+[[targets]]
+name = "high_mass"
+suite = "star"
+case = "high_mass"
+part = 1
+part_inlist = "inlist_high_mass_header"
+nvar = 12
+consumers = ["G14"]
+
+[[targets.windows]]
+label = "start"
+models = "393-394"
+status = "ready"
+notes = "Start after loading zams.mod (model 392, M=300 Msun, basic.net, nz=928). Verified first_model=393, m=393 (nz=928, mlt_vc nonzero 382/928, max 1.363415e5 cm/s, no row-392 age_start_s) and m=394 (nz=924, mlt_vc nonzero 375/924, max 1.419586e5 cm/s, manifest age_start_s present); 74/74 shared history cols match mesa-histories-v4 (0.0 diff); spyres-next-capture loaded with mlt_vc attached."

@@ -1354,6 +1354,20 @@ fn tdc_control(n: &str, v: &dyn Values) -> Option<Class> {
 /// Every name the rules below look up, so that a test can check each is a
 /// member of its group (a misspelt name would never match).
 pub const NAMED: &[(&str, &str)] = &[
+    ("controls", "calculate_brunt_b"),
+    ("controls", "gradt_excess_f1"),
+    ("controls", "okay_to_reduce_gradt_excess"),
+    ("controls", "d_dsi_factor"),
+    ("controls", "d_omega_mixing_rate"),
+    ("controls", "d_omega_mixing_across_convection_boundary"),
+    ("controls", "use_superad_reduction"),
+    ("controls", "sig_min_factor_for_high_tcenter"),
+    ("controls", "tcenter_min_for_sig_min_factor_full_on"),
+    ("controls", "tcenter_max_for_sig_min_factor_full_off"),
+    ("controls", "max_delta_m_to_bdy_for_sig_min_factor"),
+    ("controls", "delta_m_upper_for_sig_min_factor"),
+    ("controls", "delta_m_lower_for_sig_min_factor"),
+    ("controls", "xa_scale"),
     ("controls", "num_cells_for_smooth_brunt_b"),
     ("controls", "threshold_for_smooth_brunt_b"),
     ("controls", "energy_eqn_option"),
@@ -2257,6 +2271,9 @@ pub fn classify(
     if let Some(c) = super::output_only::classify(group, name, v) {
         return Some(c);
     }
+    if let Some(c) = super::silent::classify(group, name, v) {
+        return Some(c);
+    }
     if group == "kap" || group == "eos" {
         if group == "kap" {
             if let Some(c) = classify_kap(name, v, cfg) {
@@ -2652,6 +2669,30 @@ pub fn classify(
             let s = real(get(name))?;
             cfg.sig_term_limit = s;
             Class::Honoured(format!("mixing coefficient cap {s:e}"))
+        }
+        "sig_min_factor_for_high_tcenter"
+        | "tcenter_min_for_sig_min_factor_full_on"
+        | "tcenter_max_for_sig_min_factor_full_off"
+        | "max_delta_m_to_bdy_for_sig_min_factor"
+        | "delta_m_upper_for_sig_min_factor"
+        | "delta_m_lower_for_sig_min_factor" => {
+            let x = real(get(name))?;
+            let l = &mut cfg.sig_limit;
+            match name {
+                "sig_min_factor_for_high_tcenter" => l.factor = x,
+                "tcenter_min_for_sig_min_factor_full_on" => l.full_on = x,
+                "tcenter_max_for_sig_min_factor_full_off" => l.full_off = x,
+                "max_delta_m_to_bdy_for_sig_min_factor" => {
+                    l.max_delta_m_to_bdy = x;
+                }
+                "delta_m_upper_for_sig_min_factor" => l.delta_m_upper = x,
+                _ => l.delta_m_lower = x,
+            }
+            Class::Honoured(format!(
+                "{x:e} in MESA's second limit on the mixing coefficients, \
+                 on above Tcenter_max_for_sig_min_factor_full_off \
+                 (mix_info.f90:1447-1557)"
+            ))
         }
         "conv_core_gap_dq_limit" => {
             let g = real(get(name))?;
