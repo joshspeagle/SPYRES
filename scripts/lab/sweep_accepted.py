@@ -511,25 +511,11 @@ def compute_xc_rows(
     return rows
 
 
-def detect_engine_commit(
-    explicit: str | None, repo_root: pathlib.Path | None = None
-) -> str:
-    """Resolve engine commit SHA from explicit flag, git HEAD, or `unknown`."""
-    if explicit:
+def detect_engine_commit(explicit: str | None) -> str:
+    """Return explicit engine commit SHA, or `"unknown"` when omitted."""
+    if explicit and explicit.strip():
         return explicit.strip()
-    root = repo_root or pathlib.Path(__file__).resolve().parents[2]
-    try:
-        out = subprocess.run(
-            ["git", "-C", str(root), "rev-parse", "--short=9", "HEAD"],
-            check=True,
-            capture_output=True,
-            text=True,
-            timeout=10,
-        )
-        sha = out.stdout.strip()
-        return sha if sha else "unknown"
-    except (OSError, subprocess.SubprocessError):
-        return "unknown"
+    return "unknown"
 
 
 def detect_scoreboard_date(
