@@ -210,9 +210,10 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install "${{ runner.temp }}"/wheel/*.whl
-          SO=$(cd "${{ runner.temp }}" && python -c 'import spyres._rust as r; print(r.__file__)')
-          cp "$SO" capture-src/src/spyres/
-          echo "PYTHONPATH=$PWD/capture-src/src" >> "$GITHUB_ENV"
+          python -c 'import pathlib, shutil, spyres; root = pathlib.Path(spyres.__file__).parent; shutil.copytree("capture-src/src/spyres/lab", root / "lab", dirs_exist_ok=True); shutil.copytree("src/spyres/testing/harness", root / "testing" / "harness", dirs_exist_ok=True)'
+          python -m spyres.lab.capture --help >/dev/null
+          spyres trace --help | grep -q -- --stage-inlist
+          spyres harness run --cases star/timing --list-bundles >/dev/null
 
       - name: Cache SPYRES data and test bundles
         uses: actions/cache@v6
