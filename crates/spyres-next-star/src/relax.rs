@@ -1,0 +1,432 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! A relax phase (`#2225`, rotation slice S2 step 6b): MESA `26.4.1`'s
+//! `do_internal_evolve` (`star/private/relax.f90:3905-4286`) as a general
+//! piece of the engine, with the operation that drives it behind
+//! [`RelaxOp`].
+//!
+//! MESA relaxes a model by evolving it under changed controls until the
+//! operation's `check_model` says it is done, and then puts the age, the
+//! model number and the next step back (`restore_stuff`), so the relaxed
+//! model starts the run where the unrelaxed one would have. The changes
+//! every relax makes are [`RelaxControls`]: `setup_before_relax`
+//! (`:3878-3903`: no composition change by burning, no age limit,
+//! `max_timestep_factor = 2`, winds off) and `do_internal_evolve` itself
+//! (`:76-138`: no history, `relax_max_number_retries`, `'TDC'` run as
+//! `'Cox'`). The operation makes its own changes in
+//! [`RelaxOp::configure`] (MESA's `before_evolve`), judges each accepted
+//! model in [`RelaxOp::check`] (MESA's `check_model`), and may change the
+//! accepted state or cap the next step there.
+//!
+//! The run is this crate's [`crate::run::evolve_hooked`] loop in its relax
+//! mode: none of the run's stop conditions apply, since the relax
+//! `check_model` calls only `do_bare_bones_check_model`
+//! (`do_one_utils.f90:539-551`). After the relax MESA zeroes `dt`,
+//! `dt_old` and `timestep_hold` (`:209-212`), so a caller builds a fresh
+//! engine on [`RelaxOutput::final_state`].
+//!
+//! Not provided yet, refused by name when an operation asks: a per-try
+//! `adjust_model` (only `relax_composition` has one), an extra energy or
+//! torque term inside the step (`relax_entropy`,
+//! `relax_angular_momentum`), control changes during the relax that the
+//! engine would have to be rebuilt for (`relax_tau_factor`,
+//! `relax_irradiation`, `relax_core`), a prescribed mass-loss rate
+//! (`relax_mass`), no composition change by burning (the coupled
+//! composition solve has no such switch yet) and mixing off.
+
+use spyres_next_engine::engine::RetryCounts;
+use spyres_next_engine::micro::NetOut;
+use spyres_next_engine::state::{Derived, State};
+use spyres_next_num::MathPolicy;
+
+use crate::consts::YEAR;
+use crate::error::ToyError as StarError;
+use crate::hooks::{Declaration, FinishView, StarHooks, StepAction, StepEdit};
+use crate::mlt::MltOption;
+use crate::recipe::StarConfig;
+use crate::run::{HistoryRow, StopKind};
+use crate::species::Species;
+
+/// What MESA's relax loop changes for its own run, before the operation's
+/// [`RelaxOp::configure`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RelaxControls {
+    /// A limit on the relax's models, counted from its own model `0`;
+    /// `None` (default) for none, which is MESA's. MESA's operations set
+    /// `max_model_number`, but only `do_check_limits` reads it
+    /// (`do_one_utils.f90:798`) and the relax `check_model` calls
+    /// `do_bare_bones_check_model` alone (`:539-551`), so a relax ends only
+    /// by its operation. `Some(n)` is the caller's guard: reaching it
+    /// before the operation is done fails the relax, as any end other than
+    /// `t_relax_finished_okay` does (`relax.f90:202-203`).
+    pub max_steps: Option<u64>,
+    /// `max_timestep` (s), and `max_years_for_timestep` with it; `None`
+    /// keeps the run's.
+    pub max_dt: Option<f64>,
+    /// The first step (s), MESA's `dt_next`; `None` keeps the start's.
+    pub dt_next: Option<f64>,
+    /// `max_timestep_factor` (`2`, `setup_before_relax`).
+    pub max_timestep_factor: f64,
+    /// Composition changes by burning (`dxdt_nuc_factor`, `0` in
+    /// `setup_before_relax`, so `false`;
+    /// [`StarConfig::burn_composition`]). With `false`, `eps_nuc` still
+    /// heats the structure.
+    pub burn_composition: bool,
+    /// Mixing (`mix_factor`; the operation's choice, kept `true` by
+    /// default). `false` is refused until the transport can be switched
+    /// off.
+    pub mixing: bool,
+    /// `relax_max_number_retries` (`controls.defaults`, `300`): the relax
+    /// fails on the model whose rejected tries take the relax's count past
+    /// it. MESA's other `relax_*` solver controls (tolerances, gold
+    /// tolerances) set its own Newton targets, which this engine does not
+    /// share, so they are not taken.
+    pub max_retries: u64,
+    /// `restore_at_end`: the age, model number and next step are put back.
+    pub restore_at_end: bool,
+}
+
+impl RelaxControls {
+    /// `setup_before_relax` and `do_internal_evolve`'s settings.
+    #[must_use]
+    pub const fn mesa() -> Self {
+        Self {
+            max_steps: None,
+            max_dt: None,
+            dt_next: None,
+            max_timestep_factor: 2.0,
+            burn_composition: false,
+            mixing: true,
+            max_retries: 300,
+            restore_at_end: true,
+        }
+    }
+}
+
+/// An accepted model of the relax, as its `check_model` sees it.
+#[derive(Debug, Clone, Copy)]
+pub struct RelaxView<'a> {
+    /// The accepted state; its `model_number` counts the relax's models
+    /// from `1`.
+    pub state: &'a State,
+    /// Its species, in the order of `state.x`.
+    pub species: &'a Species,
+    /// Its equation of state, opacity and the quantities derived from them.
+    pub derived: &'a Derived,
+    /// Its nuclear network output.
+    pub net: &'a NetOut,
+    /// Its history quantities.
+    pub row: &'a HistoryRow,
+    /// The relax run's controls.
+    pub cfg: &'a StarConfig,
+}
+
+/// What [`RelaxOp::check`] changes before the next step.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct RelaxEdit {
+    /// The accepted state to carry on from (same cells and species).
+    pub state: Option<State>,
+    /// A cap on the next step (s).
+    pub max_dt: Option<f64>,
+}
+
+/// What [`RelaxOp::check`] decides.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RelaxAction {
+    /// Carry on (`keep_going`).
+    KeepGoing,
+    /// Done (`terminate` with `t_relax_finished_okay`).
+    Finished,
+    /// Failed (`terminate` with any other code), with the reason.
+    Fail(String),
+}
+
+/// One relax operation: MESA's `before_evolve`, `check_model` and the
+/// end actions of a `do_relax_*` routine.
+pub trait RelaxOp {
+    /// The operation's name for the run's output (`relax_num_steps`).
+    fn name(&self) -> &'static str;
+
+    /// A reason MESA's `do_relax_*` returns at once without relaxing
+    /// (`relax_num_steps` with no steps, `relax_to_radiative_core` below
+    /// its mass); [`relax`] then hands back the start unchanged.
+    fn skip(&self, start: &State) -> Option<String> {
+        let _ = start;
+        None
+    }
+
+    /// MESA's `before_evolve`: the operation's own control changes, on the
+    /// relax run's copy of the controls, and the state it starts from.
+    ///
+    /// # Errors
+    /// A start the operation refuses.
+    fn configure(
+        &mut self,
+        cfg: &mut StarConfig,
+        ctl: &mut RelaxControls,
+        start: &State,
+    ) -> Result<(), String>;
+
+    /// MESA's `check_model`, on each accepted model.
+    ///
+    /// # Errors
+    /// A measurement the operation cannot make.
+    fn check(
+        &mut self,
+        view: &RelaxView<'_>,
+        edit: &mut RelaxEdit,
+    ) -> Result<RelaxAction, String>;
+
+    /// The end actions that set a control of the run rather than restore it
+    /// (`relax_tau_factor`'s `force_tau_factor`), on the run's controls.
+    ///
+    /// # Errors
+    /// A change the operation cannot make.
+    fn finish(&mut self, cfg: &mut StarConfig) -> Result<(), String> {
+        let _ = cfg;
+        Ok(())
+    }
+
+    /// Physics MESA has during this relax that this engine leaves out,
+    /// named in the run's output.
+    fn missing(&self) -> &[&'static str] {
+        &[]
+    }
+}
+
+/// What a relax produced.
+#[derive(Debug, Clone)]
+pub struct RelaxOutput {
+    /// The relaxed state; with `restore_at_end`, the start's age, model
+    /// number and next step.
+    pub final_state: State,
+    /// Models the relax took.
+    pub steps: u64,
+    /// Its rejected tries by cause.
+    pub retries: RetryCounts,
+    /// Why it stopped.
+    pub stop: String,
+    /// [`RelaxOp::missing`].
+    pub missing: Vec<&'static str>,
+    /// Wall time (s).
+    pub wall_s: f64,
+}
+
+/// The declaration of the relax driver: no case extras.
+static RELAX_DECLARATION: Declaration = Declaration {
+    extras_sha256: "",
+    controls: &[],
+    not_written: &[],
+    redo_or_retry: &[],
+    other_hooks: &[],
+};
+
+/// The relax operation as the evolve loop's hook: the operation's check
+/// runs as the loop's `check_model`, its edit is handed over in
+/// `edit_step`.
+struct Driver<'o> {
+    op: &'o mut dyn RelaxOp,
+    cfg: StarConfig,
+    max_steps: Option<u64>,
+    max_retries: u64,
+    retries: u64,
+    pending: StepEdit,
+    end: Option<Result<(), String>>,
+}
+
+impl StarHooks for Driver<'_> {
+    fn declaration(&self) -> &Declaration {
+        &RELAX_DECLARATION
+    }
+
+    fn check_model(
+        &mut self,
+        view: &FinishView<'_>,
+    ) -> Result<StepAction, String> {
+        let v = RelaxView {
+            state: view.state,
+            species: view.species,
+            derived: view.derived,
+            net: view.net,
+            row: view.row,
+            cfg: &self.cfg,
+        };
+        self.retries += view.row.num_retries;
+        if self.retries > self.max_retries {
+            self.end = Some(Err(format!(
+                "{} rejected tries, more than relax_max_number_retries {}",
+                self.retries, self.max_retries
+            )));
+            return Ok(StepAction::Terminate(RELAX_END.to_owned()));
+        }
+        let mut edit = RelaxEdit::default();
+        let action = self.op.check(&v, &mut edit)?;
+        self.pending = StepEdit {
+            state: edit.state,
+            max_dt: edit.max_dt,
+        };
+        let end = match action {
+            RelaxAction::KeepGoing
+                if self
+                    .max_steps
+                    .is_some_and(|n| view.state.model_number >= n) =>
+            {
+                // The caller's step guard reached before the operation is done.
+                Err(format!(
+                    "max_steps {} reached",
+                    self.max_steps.unwrap_or(0)
+                ))
+            }
+            RelaxAction::KeepGoing => return Ok(StepAction::Continue),
+            RelaxAction::Finished => Ok(()),
+            RelaxAction::Fail(why) => Err(why),
+        };
+        self.end = Some(end);
+        Ok(StepAction::Terminate(RELAX_END.to_owned()))
+    }
+
+    fn edit_step(&mut self, view: &FinishView<'_>) -> Result<StepEdit, String> {
+        let _ = view;
+        Ok(std::mem::take(&mut self.pending))
+    }
+}
+
+/// The reason the driver ends the evolve loop with.
+const RELAX_END: &str = "relax ended";
+
+/// The relax run's controls: `cfg` with `ctl` applied.
+fn relax_config(
+    cfg: &StarConfig,
+    ctl: &RelaxControls,
+) -> Result<StarConfig, StarError> {
+    let refuse = |why: &str| Err(StarError::Model(format!("relax: {why}")));
+    if !ctl.mixing {
+        return refuse("mixing off (mix_factor = 0) is not available yet");
+    }
+    let mut c = cfg.clone();
+    // `dxdt_nuc_factor = 0d0` (`:3880`): the composition solve and the
+    // `dX_nuc_drop` limit both read it.
+    c.burn_composition = ctl.burn_composition;
+    if !ctl.burn_composition {
+        c.mesa_controls.dxdt_nuc_factor = 0.0;
+    }
+    // `turn_off_winds` (`:3890-3903`): the scaling factors and
+    // `mass_change` zeroed, `use_other_wind` off; the super-Eddington
+    // wind, which it leaves, stays.
+    let keep = c.winds.super_eddington_scaling_factor;
+    c.winds = crate::winds::WindControls {
+        super_eddington_scaling_factor: keep,
+        super_eddington_wind_ledd_factor: c
+            .winds
+            .super_eddington_wind_ledd_factor,
+        ..crate::winds::WindControls::default()
+    };
+    c.reimers_eta = 0.0;
+    // `max_age` 1d50 and no stop conditions: the relax mode of the loop.
+    c.stops = crate::stops::Stops::default();
+    c.mesa_controls.max_timestep_factor = ctl.max_timestep_factor;
+    c.max_growth = ctl
+        .max_timestep_factor
+        .max(c.mesa_controls.max_timestep_factor_at_high_t);
+    if let Some(dt) = ctl.max_dt {
+        c.mesa_controls.max_timestep = dt;
+        c.mesa_controls.max_years_for_timestep = dt / YEAR;
+        c.max_dt_yr = dt / YEAR;
+    }
+    // `:86-88`.
+    if matches!(c.conv.option, MltOption::Tdc(_)) {
+        c.conv.option = MltOption::Cox;
+    }
+    Ok(c)
+}
+
+/// Relaxes `start` by `op` under `cfg` (MESA's `do_internal_evolve`).
+/// Returns what the relax produced and the run's controls after the
+/// operation's end actions.
+///
+/// # Errors
+/// An operation that refuses its start or fails, a relax that reaches
+/// `max_steps` or `max_retries` first, a control [`RelaxControls`] cannot
+/// provide yet, and any error of the evolve loop.
+pub fn relax<P: MathPolicy>(
+    cfg: &StarConfig,
+    start: State,
+    op: &mut dyn RelaxOp,
+) -> Result<(RelaxOutput, StarConfig), StarError> {
+    let name = op.name();
+    if let Some(why) = op.skip(&start) {
+        return Ok((
+            RelaxOutput {
+                final_state: start,
+                steps: 0,
+                retries: RetryCounts::default(),
+                stop: format!("{name} skipped: {why}"),
+                missing: Vec::new(),
+                wall_s: 0.0,
+            },
+            cfg.clone(),
+        ));
+    }
+    let mut ctl = RelaxControls::mesa();
+    let mut run_cfg = cfg.clone();
+    op.configure(&mut run_cfg, &mut ctl, &start)
+        .map_err(|e| StarError::Model(format!("{name}: {e}")))?;
+    let run_cfg = relax_config(&run_cfg, &ctl)?;
+    let (age, model, dt) = (start.age, start.model_number, start.dt);
+    let mut s0 = start;
+    s0.model_number = 0;
+    if let Some(dt) = ctl.dt_next {
+        s0.dt = dt;
+    }
+    let mut driver = Driver {
+        op,
+        cfg: run_cfg.clone(),
+        max_steps: ctl.max_steps,
+        max_retries: ctl.max_retries,
+        retries: 0,
+        pending: StepEdit::default(),
+        end: None,
+    };
+    let out = crate::run::evolve_core(
+        &run_cfg,
+        s0,
+        (0.0, u64::MAX),
+        |_, _, _| {},
+        Some(&mut driver),
+        true,
+    )?;
+    let missing = driver.op.missing().to_vec();
+    match driver.end.take() {
+        Some(Ok(())) if out.stop_kind == StopKind::CaseHook => {}
+        Some(Err(why)) => {
+            return Err(StarError::Model(format!("{name}: {why}")));
+        }
+        _ => {
+            return Err(StarError::Model(format!(
+                "{name}: the relax stopped before it was done: {}",
+                out.stop
+            )));
+        }
+    }
+    let mut final_state = out.final_state;
+    if ctl.restore_at_end {
+        final_state.age = age;
+        final_state.model_number = model;
+        final_state.dt = dt;
+    }
+    let mut end_cfg = cfg.clone();
+    driver
+        .op
+        .finish(&mut end_cfg)
+        .map_err(|e| StarError::Model(format!("{name}: {e}")))?;
+    Ok((
+        RelaxOutput {
+            final_state,
+            steps: out.steps.len() as u64,
+            retries: out.retries,
+            stop: out.stop,
+            missing,
+            wall_s: out.wall_s,
+        },
+        end_cfg,
+    ))
+}

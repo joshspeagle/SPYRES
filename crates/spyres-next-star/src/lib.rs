@@ -66,6 +66,8 @@ pub mod predictive;
 pub mod predictive_trial;
 pub mod recipe;
 pub mod refine;
+pub mod relax;
+pub mod relax_ops;
 pub mod remesh;
 pub mod report;
 pub mod response;
@@ -102,7 +104,7 @@ pub const MISSING: &[&str] = &[
     "burn: backward Euler at rho, T extrapolated linearly from the previous step (start-of-step on the first); eps_nuc in the structure solve at the iterate",
     "mixing: diffusion D = D_MLT implicit, split",
     "energy: cell-centred P dV (the start-energy source is written on its own line)",
-    "network: species and their count from the network (species.rs); the composition solve is compiled for 8, 10, 18, 21, 22, 25 and 26 species and refuses other counts; only basic.net has been run in a star",
+    "network: species and their count from the network (species.rs); the composition solve is compiled for the counts in compose::SIZES (4 to 29 species) and refuses others, so mesa_80.net does not run",
     "stops: only xa_central_lower_limit (h1), log_L_upper_limit and the step count; Teff_lower_limit, Lnuc_div_L_zams_limit, stop_near_zams and MESA's other stop conditions are not implemented",
 ];
 

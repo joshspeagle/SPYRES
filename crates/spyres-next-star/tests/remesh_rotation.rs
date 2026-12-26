@@ -160,7 +160,14 @@ fn j_rot_through_a_remesh_of_keeps_splits_and_merges_is_the_frozen_engines_bit_f
     // cells are checked against the bound of [`assert_overshoot_cells`],
     // every other cell to the bit.
     assert_eq!(hits.len(), 3, "cells where the branch fires: {hits:?}");
-    assert_overshoot_cells(&new_dq, &old_j, &ours, &model.j_rot, &hits);
+    assert_overshoot_cells(
+        &old_dq,
+        &new_dq,
+        &old_j,
+        &ours,
+        &model.j_rot,
+        &hits,
+    );
     let differ: Vec<usize> = (0..ours.len())
         .filter(|&k| !hits.contains(&k))
         .filter(|&k| ours[k].to_bits() != model.j_rot[k].to_bits())
@@ -382,8 +389,13 @@ fn a_clipped_overshoot_leaves_the_weights_within_one_ulp_of_the_interval() {
 /// positive terms below `1`, `u = 2^-53`), and four of them (old and new,
 /// both ends) decide containment, so `ov <= 4 (n_old + n_new) u`, plus `m
 /// u dqbar` from the running sum of `m <= 8` terms. So
-/// `|ours - frozen| <= 2 (4 (n_old + n_new) + 8) u jmax / dqbar_k`.
+/// `|ours - frozen| <= 2 (4 (n_old + n_new) + 8) u jmax / dqbar_k`. That
+/// bound passes 1 relative in a cell as small as the centre one, so the
+/// cell's angular momentum is bounded too: `|ours - frozen| dqbar_k <= 2
+/// (4 (n_old + n_new) + 8) u jmax`, checked against the star's total
+/// `sum old_j old_dqbar`.
 fn assert_overshoot_cells(
+    old_dq: &[f64],
     new_dq: &[f64],
     old_j: &[f64],
     ours: &[f64],
@@ -395,10 +407,19 @@ fn assert_overshoot_cells(
     let n = (old_j.len() + new_dq.len()) as f64;
     let jmax = old_j.iter().fold(0.0_f64, |a, &b| a.max(b.abs()));
     let ndqbar = dqbar(new_dq);
+    let total: f64 = old_j.iter().zip(dqbar(old_dq)).map(|(j, d)| j * d).sum();
     for &k in hits {
         let d = (ours[k] - frozen[k]).abs();
         let bound = 2.0 * (4.0 * n + 8.0) * u * jmax / ndqbar[k];
         assert!(d <= bound, "cell {k}: {d:e} > {bound:e}");
+        let cell = d * ndqbar[k];
+        let cell_bound = 2.0 * (4.0 * n + 8.0) * u * jmax;
+        assert!(cell <= cell_bound, "cell {k}: J {cell:e} > {cell_bound:e}");
+        eprintln!(
+            "#244 cell {k}: |delta J_cell| / J = {:e} (bound {:e})",
+            cell / total,
+            cell_bound / total
+        );
         eprintln!(
             "#244 cell {k}: |ours - frozen| / j = {:e} (bound {:e})",
             d / frozen[k].abs(),
@@ -454,7 +475,14 @@ fn where_the_overshoot_branch_fires_the_fix_moves_only_those_cells() {
         !hits.is_empty(),
         "the branch fires on the frozen engine's dq"
     );
-    assert_overshoot_cells(&new_dq, &old_j, &ours, &model.j_rot, &hits);
+    assert_overshoot_cells(
+        &old_dq,
+        &new_dq,
+        &old_j,
+        &ours,
+        &model.j_rot,
+        &hits,
+    );
     let differ: Vec<usize> = (0..ours.len())
         .filter(|&k| ours[k].to_bits() != model.j_rot[k].to_bits())
         .collect();

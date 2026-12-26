@@ -13,9 +13,10 @@
 //! `net_screen.f90`); the raw rates come from the frozen rate tables,
 //! called as a library.
 //!
-//! Scope of the prototype: non-`approx21` networks whose reactions are all of
-//! the general (`other`) reaclib kind, without `use_3a_fl87`; anything else is
-//! refused at compile time with an explicit error.
+//! Scope: non-`approx21` networks without `use_3a_fl87`, with reactions of
+//! the general (`other`) reaclib kind and paired forward/reverse reactions
+//! of every paired kind (`get_basic_*`, `get_general_*`, `#2205`); anything
+//! else is refused at compile time with an explicit error.
 
 use spyres_chem::NuclideCatalog;
 use spyres_const::{AVO, QCONV};
@@ -41,7 +42,7 @@ const _: f64 = AVO;
 #[derive(Debug, Clone, Copy, Default)]
 struct Mono {
     coef: f64,
-    f: [u16; 3],
+    f: [u16; 6],
     n: u8,
 }
 
@@ -49,13 +50,30 @@ impl Mono {
     fn new(coef: f64, f: &[usize]) -> Self {
         let mut m = Self {
             coef,
-            f: [0; 3],
+            f: [0; 6],
             n: f.len() as u8,
         };
         for (k, &s) in f.iter().enumerate() {
             m.f[k] = s as u16;
         }
         m
+    }
+    /// The product of `self` and `o`: coefficients multiplied, factors
+    /// concatenated (`None` past six factors).
+    fn times(&self, o: &Self) -> Option<Self> {
+        let n = usize::from(self.n) + usize::from(o.n);
+        if n > 6 {
+            return None;
+        }
+        let mut m = Self {
+            coef: self.coef * o.coef,
+            f: [0; 6],
+            n: n as u8,
+        };
+        m.f[..usize::from(self.n)]
+            .copy_from_slice(&self.f[..usize::from(self.n)]);
+        m.f[usize::from(self.n)..n].copy_from_slice(&o.f[..usize::from(o.n)]);
+        Some(m)
     }
     #[inline]
     fn eval(&self, y: &[f64]) -> f64 {
@@ -81,6 +99,9 @@ struct RxProg {
     icat: usize,
     /// Weak-library slot, when the reaction takes its rate from it.
     weak: Option<usize>,
+    /// Whether flux below `R_MIN` is dropped (`get1_derivs`); the paired
+    /// forward/reverse kernels have no such cut.
+    cutoff: bool,
 }
 
 /// The network definition a [`CompiledNet`] evaluates: borrowed, or shared
@@ -277,11 +298,20 @@ impl<'g> CompiledNet<'g> {
                 qneu,
                 icat: category(rx.category, &rx.name)?,
                 weak: None,
+                cutoff: true,
             });
         }
+        let mut reverse_of_pair = false;
         for i in 0..nr {
+            // The reverse partner of a pair is evaluated with its forward
+            // reaction (`net/private/net_derivs.f90:117-163`, `i += 2`).
+            if std::mem::take(&mut reverse_of_pair) {
+                continue;
+            }
             if g.reaction_reaclib_kind[i] != ReaclibKind::Other {
-                return err(format!("reaction {} has a paired reaclib kind (not in the prototype)", g.reactions[i].name));
+                prog.extend(paired(g, i, &net_iso)?);
+                reverse_of_pair = true;
+                continue;
             }
             let rx = &g.reactions[i];
             if rx.out_num[0] == 0 || rx.name == "rn14ag_lite" {
@@ -440,6 +470,7 @@ impl<'g> CompiledNet<'g> {
                 qneu,
                 icat: category(rx.category, &rx.name)?,
                 weak,
+                cutoff: true,
             });
         }
         let n_pairs = plan.pairs().len();
@@ -680,7 +711,7 @@ impl<'g> CompiledNet<'g> {
                 dqn_r = 0.0;
             }
             let mut r = p.r.eval(&ws.y);
-            if r < R_MIN || rs < R_MIN {
+            if p.cutoff && (r < R_MIN || rs < R_MIN) {
                 r = 0.0;
             }
             let rv = [r * rs, r * rs_t, r * rs_r];
@@ -785,6 +816,138 @@ impl<'g> CompiledNet<'g> {
     pub fn pair_consts(&self) -> &[PairConst] {
         self.plan.pairs()
     }
+}
+
+/// `y^c / c!` of species `a` and its derivative, as the paired kernels form
+/// them (`net/private/net_derivs.f90:246-260`, counts 1 to 3).
+fn power(c: u8, a: usize, name: &str) -> Result<(Mono, Mono), CompileError> {
+    match c {
+        1 => Ok((Mono::new(1.0, &[a]), Mono::new(1.0, &[]))),
+        2 => Ok((Mono::new(0.5, &[a, a]), Mono::new(1.0, &[a]))),
+        3 => Ok((Mono::new(1.0 / 6.0, &[a, a, a]), Mono::new(0.5, &[a, a]))),
+        _ => err(format!("{name}: stoichiometric count {c} > 3")),
+    }
+}
+
+/// One side of a pair: the product of the powers of its species, and the
+/// partial of that product in each of them.
+fn side(
+    sp: &[(usize, u8)],
+    name: &str,
+) -> Result<(Mono, Vec<(usize, Mono)>), CompileError> {
+    let pw: Vec<(Mono, Mono)> = sp
+        .iter()
+        .map(|&(a, c)| power(c, a, name))
+        .collect::<Result<_, _>>()?;
+    let too_many = || CompileError(format!("{name}: more than six factors"));
+    let mut prod = Mono::new(1.0, &[]);
+    for (m, _) in &pw {
+        prod = prod.times(m).ok_or_else(too_many)?;
+    }
+    let mut dr = Vec::new();
+    for (k, &(a, _)) in sp.iter().enumerate() {
+        let mut d = Mono::new(1.0, &[]);
+        for (j, (m, dm)) in pw.iter().enumerate() {
+            d = d.times(if j == k { dm } else { m }).ok_or_else(too_many)?;
+        }
+        dr.push((a, d));
+    }
+    Ok((prod, dr))
+}
+
+/// The forward and reverse programs of the pair starting at reaction `i`
+/// (`get_basic_2_to_1_derivs`, `get_basic_2_to_2_derivs` and
+/// `get_general_{1_to_1,2_to_1,2_to_2}_derivs`,
+/// `net/private/net_derivs.f90:166-1000`): the forward flux on the
+/// reactants' powers and the reverse flux on the products' powers, both
+/// with the forward reaction's species and `Q` (the reverse with `-Q`),
+/// each in its own category, no neutrino loss and no `R_MIN` cut.
+fn paired(
+    g: &NetGeneralInfo,
+    i: usize,
+    net_iso: &dyn Fn(usize) -> usize,
+) -> Result<[RxProg; 2], CompileError> {
+    let rx = &g.reactions[i];
+    if i + 1 >= g.num_reactions {
+        return err(format!("{}: paired reaction without a reverse", rx.name));
+    }
+    let slot = |cid: u16| -> Result<usize, CompileError> {
+        match net_iso(usize::from(cid)) {
+            0 => err(format!("{}: species {cid} not in the network", rx.name)),
+            s => Ok(s - 1),
+        }
+    };
+    let basic = matches!(
+        g.reaction_reaclib_kind[i],
+        ReaclibKind::Ng
+            | ReaclibKind::Pg
+            | ReaclibKind::Ag
+            | ReaclibKind::Pn
+            | ReaclibKind::Ap
+            | ReaclibKind::An
+    );
+    let (n_in, n_out) = match g.reaction_reaclib_kind[i] {
+        ReaclibKind::Ng
+        | ReaclibKind::Pg
+        | ReaclibKind::Ag
+        | ReaclibKind::GeneralTwoOne => (2, 1),
+        ReaclibKind::Pn
+        | ReaclibKind::Ap
+        | ReaclibKind::An
+        | ReaclibKind::GeneralTwoTwo => (2, 2),
+        ReaclibKind::GeneralOneOne => (1, 1),
+        ReaclibKind::Other => {
+            return err(format!("{}: not a paired reaction", rx.name))
+        }
+    };
+    // Basic pairs read one of each species; general pairs their counts.
+    let count = |c: u8| if basic { 1 } else { c };
+    let mut fwd = Vec::new();
+    for k in 0..n_in {
+        fwd.push((slot(rx.in_iso[k])?, count(rx.in_num[k])));
+    }
+    let mut rev = Vec::new();
+    for k in 0..n_out {
+        rev.push((slot(rx.out_iso[k])?, count(rx.out_num[k])));
+    }
+    let mut terms = Vec::new();
+    for &(a, c) in &fwd {
+        terms.push((a, -f64::from(c)));
+    }
+    for &(a, c) in &rev {
+        terms.push((a, f64::from(c)));
+    }
+    let rterms: Vec<(usize, f64)> =
+        terms.iter().map(|&(a, c)| (a, -c)).collect();
+    let (rf, drf) = side(&fwd, &rx.name)?;
+    let (rr, drr) = side(&rev, &rx.name)?;
+    let r_i = i + 1;
+    let rxr = &g.reactions[r_i];
+    let q = rx.std_q;
+    Ok([
+        RxProg {
+            i,
+            r: rf,
+            dr: drf,
+            terms,
+            q,
+            qneu: 0.0,
+            icat: category(rx.category, &rx.name)?,
+            weak: None,
+            cutoff: false,
+        },
+        RxProg {
+            i: r_i,
+            r: rr,
+            dr: drr,
+            terms: rterms,
+            q: -q,
+            qneu: 0.0,
+            icat: category(rxr.category, &rxr.name)?,
+            weak: None,
+            cutoff: false,
+        },
+    ])
 }
 
 fn category(c: u8, name: &str) -> Result<usize, CompileError> {

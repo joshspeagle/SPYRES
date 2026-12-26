@@ -1971,6 +1971,14 @@ impl MesaLimits {
         if c.mix_factor == 0.0 && c.dxdt_nuc_factor == 0.0 {
             return Ck::Skip;
         }
+        // MESA scales `dxdt_nuc` by the factor (`net.f90:374-378`), so at
+        // `0` no species burns down and the largest drop is `0`
+        // (`timestep.f90:2196`, `:2149`). Other factors are refused at
+        // setup.
+        #[allow(clippy::float_cmp)]
+        if c.dxdt_nuc_factor == 0.0 {
+            return Ck::Skip;
+        }
         let hard = c.dx_nuc_drop_hard_limit * c.time_delta_coeff;
         let mut lim = c.dx_nuc_drop_limit * c.time_delta_coeff;
         if t.lg_t_max >= 9.45 && c.dx_nuc_drop_limit_at_high_t > 0.0 {

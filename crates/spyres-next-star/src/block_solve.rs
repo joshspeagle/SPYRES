@@ -626,13 +626,21 @@ pub fn solve_with(
         return dispatch(Dyn(n), sys, set, pool);
     }
     match n {
+        4 => dispatch(Fixed::<4>, sys, set, pool),
         8 => dispatch(Fixed::<8>, sys, set, pool),
+        9 => dispatch(Fixed::<9>, sys, set, pool),
         10 => dispatch(Fixed::<10>, sys, set, pool),
+        11 => dispatch(Fixed::<11>, sys, set, pool),
+        12 => dispatch(Fixed::<12>, sys, set, pool),
+        13 => dispatch(Fixed::<13>, sys, set, pool),
+        16 => dispatch(Fixed::<16>, sys, set, pool),
         18 => dispatch(Fixed::<18>, sys, set, pool),
         21 => dispatch(Fixed::<21>, sys, set, pool),
         22 => dispatch(Fixed::<22>, sys, set, pool),
+        24 => dispatch(Fixed::<24>, sys, set, pool),
         25 => dispatch(Fixed::<25>, sys, set, pool),
         26 => dispatch(Fixed::<26>, sys, set, pool),
+        29 => dispatch(Fixed::<29>, sys, set, pool),
         _ => dispatch(Dyn(n), sys, set, pool),
     }
 }

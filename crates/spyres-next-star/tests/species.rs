@@ -110,13 +110,13 @@ fn coupled_step_on_22_species_approx21_cr60_burns_h1_at_its_own_index() {
 }
 
 #[test]
-fn microphysics_for_a_12_species_network_is_refused_naming_the_sizes() {
-    assert!(!SIZES.contains(&12));
-    let cfg = StarConfig::new("pp_extras.net", 0.02, 1.89);
-    let e = Micro::new(&cfg).expect_err("12 species is not compiled");
+fn microphysics_for_a_23_species_network_is_refused_naming_the_sizes() {
+    assert!(!SIZES.contains(&23));
+    let cfg = StarConfig::new("cno_extras_o18_to_mg26.net", 0.02, 1.89);
+    let e = Micro::new(&cfg).expect_err("23 species is not compiled");
     let msg = format!("{e:?}");
     assert!(
-        msg.contains("12 species") && msg.contains("compiled"),
+        msg.contains("23 species") && msg.contains("compiled"),
         "{msg}"
     );
 }

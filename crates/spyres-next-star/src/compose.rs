@@ -94,7 +94,8 @@ const CHUNK: usize = 16;
 /// Species counts the composition solve is compiled for: one fixed-size
 /// instance per count, picked once per call from the network's count
 /// (`#2228`). Other counts are refused.
-pub const SIZES: &[usize] = &[8, 10, 18, 21, 22, 25, 26];
+pub const SIZES: &[usize] =
+    &[4, 8, 9, 10, 11, 12, 13, 16, 18, 21, 22, 24, 25, 26, 29];
 
 /// `(age, ln rho, ln T)` of a step's start state.
 type StartState = (f64, Vec<f64>, Vec<f64>);
@@ -203,6 +204,14 @@ pub struct Composer {
     /// [`crate::opsplit`]): the first pass of each try burns them alone
     /// first, and the coupled solve then has no burn terms in them.
     pub op_split: Option<crate::opsplit::SharedOpSplit>,
+    /// Burning changes the composition (default `true`). `false` is MESA's
+    /// `dxdt_nuc_factor = 0` (`do_burn = dxdt_nuc_factor > 0`,
+    /// `struct_burn_mix.f90:79`; `dxdt_nuc` scaled by the factor,
+    /// `net.f90:374-378`), which every relax sets (`relax.f90:3880`): every
+    /// cell's block is the identity, as in a cell burned alone, so the
+    /// solve only mixes. The structure still heats by `eps_nuc` at the
+    /// current composition, which it evaluates itself.
+    pub burn_composition: bool,
     /// The gate's memory within a try: `(burn energy of the first pass
     /// (erg), its step (s), waiting for the structure)`.
     gate_try: Mutex<(f64, f64, bool)>,
@@ -574,6 +583,7 @@ impl Composer {
             increments: Mutex::new(Increments::default()),
             mismatch_gate: None,
             op_split: None,
+            burn_composition: true,
             gate_try: Mutex::new((0.0, 0.0, false)),
         }
     }
@@ -1079,13 +1089,21 @@ impl Composer {
             )));
         }
         match n {
+            4 => self.solve::<P, 4, 16, 12>(state, a, dt, work),
             8 => self.solve::<P, 8, 64, 24>(state, a, dt, work),
+            9 => self.solve::<P, 9, 81, 27>(state, a, dt, work),
             10 => self.solve::<P, 10, 100, 30>(state, a, dt, work),
+            11 => self.solve::<P, 11, 121, 33>(state, a, dt, work),
+            12 => self.solve::<P, 12, 144, 36>(state, a, dt, work),
+            13 => self.solve::<P, 13, 169, 39>(state, a, dt, work),
+            16 => self.solve::<P, 16, 256, 48>(state, a, dt, work),
             18 => self.solve::<P, 18, 324, 54>(state, a, dt, work),
             21 => self.solve::<P, 21, 441, 63>(state, a, dt, work),
             22 => self.solve::<P, 22, 484, 66>(state, a, dt, work),
+            24 => self.solve::<P, 24, 576, 72>(state, a, dt, work),
             25 => self.solve::<P, 25, 625, 75>(state, a, dt, work),
             26 => self.solve::<P, 26, 676, 78>(state, a, dt, work),
+            29 => self.solve::<P, 29, 841, 87>(state, a, dt, work),
             _ => Err(err(format!(
                 "the composition solve is compiled for {SIZES:?} species, \
                  not {n}"
@@ -1384,6 +1402,7 @@ impl Composer {
                 let sg = self.safeguards.clone();
                 let dtc = Arc::clone(&dt_cells);
                 let split = split.clone();
+                let burn = self.burn_composition;
                 let chunks = spyres_next_micro::pool::map_chunks(
                     spyres_next_micro::pool::global(),
                     n_chunks,
@@ -1414,10 +1433,12 @@ impl Composer {
                                     .zip(&y[k])
                                     .all(|(a, b)| a.to_bits() == b.to_bits())
                             });
-                            let alone = split.as_ref().is_some_and(|c| c[k]);
+                            let alone =
+                                !burn || split.as_ref().is_some_and(|c| c[k]);
                             let (dydt, epsk, ppk) = if alone {
                                 // No burn terms: the block is the
-                                // identity (`hydro_chem_eqns.f90:113-114`).
+                                // identity (`hydro_chem_eqns.f90:113-114`;
+                                // without `do_burn` likewise, `:114-118`).
                                 for j in 0..N {
                                     for i in 0..N {
                                         dd.push(if i == j { 1.0 } else { 0.0 });
@@ -2886,6 +2907,41 @@ mod tests {
                 q1 < 1.3 && q2 < 1.3,
                 "backward Euler orders {q1:.2} {q2:.2}"
             );
+        }
+    }
+
+    #[test]
+    fn without_burning_and_mixing_a_hot_zone_keeps_every_mass_fraction() {
+        // MESA's `dxdt_nuc_factor = 0` (`struct_burn_mix.f90:79`): four
+        // hot cells that burn with the default lose hydrogen; with
+        // `burn_composition` off and no mixing every mass fraction keeps
+        // its bits, so each cell's sum and each species' total too.
+        let dt = 2e14;
+        let t4: Vec<f64> = [2.3e7, 2.4e7, 2.5e7, 2.6e7]
+            .iter()
+            .map(|t| <Exact as MathPolicy>::ln(*t))
+            .collect();
+        let x: Vec<[f64; 8]> =
+            [0.7, 0.65, 0.6, 0.55].iter().map(|h| comp(*h)).collect();
+        let start = zone(1e13, &t4, &x);
+        let still = faces(4, &[], 0.0, dt);
+        let mut on = start.clone();
+        step(&composer(), &mut on, &still, dt);
+        for k in 0..4 {
+            assert!(on.x.get(0, k) < start.x.get(0, k), "cell {k} burns");
+        }
+        let mut off_c = composer();
+        off_c.burn_composition = false;
+        let mut off = start.clone();
+        step(&off_c, &mut off, &still, dt);
+        for k in 0..4 {
+            for i in 0..8 {
+                assert_eq!(
+                    off.x.get(i, k).to_bits(),
+                    start.x.get(i, k).to_bits(),
+                    "species {i} cell {k}"
+                );
+            }
         }
     }
 

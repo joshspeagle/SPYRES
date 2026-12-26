@@ -2594,8 +2594,23 @@ pub fn evolve_hooked<P: MathPolicy>(
     start: State,
     xc_stop: f64,
     max_steps: u64,
+    on_step: impl FnMut(&HistoryRow, &StepRecord, &State),
+    hooks: Option<&mut dyn crate::hooks::StarHooks>,
+) -> Result<RunOutput, StarError> {
+    evolve_core(cfg, start, (xc_stop, max_steps), on_step, hooks, false)
+}
+
+/// [`evolve_hooked`]; with `relax`, as MESA's relax loop runs it
+/// (`relax.f90:3905-4286`): none of the run's stop conditions, since the
+/// relax `check_model` calls only `do_bare_bones_check_model`
+/// (`do_one_utils.f90:539-551`) and never `do_check_limits`.
+pub(crate) fn evolve_core(
+    cfg: &StarConfig,
+    start: State,
+    (xc_stop, max_steps): (f64, u64),
     mut on_step: impl FnMut(&HistoryRow, &StepRecord, &State),
     mut hooks: Option<&mut dyn crate::hooks::StarHooks>,
+    relax: bool,
 ) -> Result<RunOutput, StarError> {
     let mut start = start;
     crate::velocity::apply_v_flag(cfg.v_flag, &mut start);
@@ -2654,7 +2669,11 @@ pub fn evolve_hooked<P: MathPolicy>(
     if let (Some(slot), Some((s, e))) = (plan_slot, &kept) {
         hand_to_plan(slot, s, e, None);
     }
-    let stop_table = run_stops(cfg, &micro.net.species, xc_stop)?;
+    let stop_table = if relax {
+        crate::stops::Stops::default()
+    } else {
+        run_stops(cfg, &micro.net.species, xc_stop)?
+    };
     let mut cum_e_err = 0.0;
     let mut redos = 0;
     let mut steps = Vec::new();
@@ -2874,6 +2893,7 @@ pub fn evolve_hooked<P: MathPolicy>(
         // lab's step limits.
         let built_in = verdict_stop(verdict)
             .or_else(|| stop_reason(cfg, steps.len(), max_steps));
+        let mut edit = crate::hooks::StepEdit::default();
         if let Some(h) = hooks.as_deref_mut() {
             // The report quantities of this step, formed only when the hook
             // asks.
@@ -2908,12 +2928,28 @@ pub fn evolve_hooked<P: MathPolicy>(
                     stop = format!("case hook: {why}");
                     break;
                 }
+                edit = h.edit_step(&view).map_err(StarError::Hook)?;
             }
         }
         if let Some((kind, why)) = built_in {
             stop_kind = kind;
             stop = why;
             break;
+        }
+        if !edit.is_empty() {
+            // The hook's change to the accepted state, put in through the
+            // engine's own snapshot and restore so every input of the next
+            // step is defined again (`Engine::restore`).
+            let mut snap = engine.snapshot();
+            if let Some(s) = edit.state {
+                snap.state = s;
+            }
+            if let Some(cap) = edit.max_dt {
+                snap.state.dt = snap.state.dt.min(cap);
+            }
+            engine.restore(&snap)?;
+            kept = None;
+            continue;
         }
         if cfg.energy_check {
             kept = Some((engine.state().clone(), cur_eval));

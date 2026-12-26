@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Regression snapshot (`#2225`): a plain `evolve` (no hooks) on the toy
+//! ZAMS model gives the same history, every row and field, as before the
+//! loop was shared with the relax phase (`evolve_core`). The hash was
+//! taken on the lab head before that change; it is a regression snapshot
+//! of this engine's own output, not a MESA reference.
+
+use spyres_next_num::Exact;
+use spyres_next_star::consts::YEAR;
+use spyres_next_star::run::evolve;
+use spyres_next_star::StarConfig;
+use spyres_next_toy::model::zams_model;
+use spyres_next_toy::recipe::ToyConfig;
+
+/// FNV-1a over the rows' `Debug` text: Rust prints an `f64` in the
+/// shortest form that reads back to the same bits, so equal text is equal
+/// bits (signed zeros and NaN payloads apart).
+fn fnv(text: &str) -> u64 {
+    text.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+#[test]
+fn a_plain_evolve_keeps_its_history_bits_through_the_shared_loop() {
+    let mut cfg = StarConfig::new("basic.net", 0.02, 1.89);
+    cfg.remesh = false;
+    let toy = ToyConfig::baseline(1.5).with_resolution(2.0, 1.0);
+    let mut s = zams_model::<Exact>(&toy).expect("toy model").state;
+    s.dt = 1e6 * YEAR;
+    let out = evolve::<Exact>(&cfg, s, 0.0, 12, |_, _, _| {}).expect("evolve");
+    // Everything but wall times and work counters.
+    let mut text = format!(
+        "{:?}\n{:?}\n{:?}\n{}\n",
+        out.history, out.final_state, out.retries, out.stop
+    );
+    for r in &out.steps {
+        text.push_str(&format!(
+            "{} {:?} {:?} {:?} {:?} {:?}\n",
+            r.model, r.dt, r.limiting, r.energy, r.total_energy, r.nuc_heating
+        ));
+    }
+    eprintln!(
+        "snapshot hash {:#018x} over {} bytes, {} steps, stop {}",
+        fnv(&text),
+        text.len(),
+        out.steps.len(),
+        out.stop
+    );
+    assert_eq!(out.steps.len(), 12, "{}", out.stop);
+    assert_eq!(fnv(&text), SNAPSHOT);
+}
+
+/// Taken on the lab head before the shared loop (`bfde32835`).
+const SNAPSHOT: u64 = 0x59d2_7be7_622f_0146;

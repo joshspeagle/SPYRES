@@ -323,4 +323,35 @@ pub trait StarHooks {
         let _ = (view, stopping);
         Ok(StepAction::Continue)
     }
+
+    /// A change to the accepted state before the next step, asked after
+    /// [`Self::finish_step`] on a step that did not stop the run. Case
+    /// extras have none; the relax operations ([`crate::relax`]) set the
+    /// rotation or cap the next step here, as MESA's relax `check_model`
+    /// does on the model it accepts (`relax.f90:1309-1371`).
+    ///
+    /// # Errors
+    /// As [`Self::finish_step`].
+    fn edit_step(&mut self, view: &FinishView<'_>) -> Result<StepEdit, String> {
+        let _ = view;
+        Ok(StepEdit::default())
+    }
+}
+
+/// What [`StarHooks::edit_step`] changes before the next step.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct StepEdit {
+    /// The accepted state to carry on from, replacing the engine's (same
+    /// cells and species; put in by the engine's snapshot and restore).
+    pub state: Option<State>,
+    /// A cap on the next step (s).
+    pub max_dt: Option<f64>,
+}
+
+impl StepEdit {
+    /// Whether the edit changes nothing.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.state.is_none() && self.max_dt.is_none()
+    }
 }

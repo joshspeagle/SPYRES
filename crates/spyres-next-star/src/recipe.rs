@@ -365,6 +365,16 @@ pub struct StarConfig {
     /// Lab departure A'' (`#2226`): BDF2 for the burn increment, mixing
     /// backward Euler ([`Composer::bdf2`]); default off (backward Euler).
     pub bdf2_burn: bool,
+    /// Burning changes the composition (default `true`); `false` is MESA's
+    /// `dxdt_nuc_factor = 0`, which the relaxes set
+    /// ([`Composer::burn_composition`]). MESA also drops the energy
+    /// equation's composition partials by the same factor
+    /// (`hydro_energy.f90:482`, `:498`); here composition is not a Newton
+    /// unknown of the structure, so there are none to drop. Needs the
+    /// coupled composition solve, and refuses the settings that carry
+    /// burning outside it: operator-split burning, BDF2's carried burn
+    /// increment and the response corrector's burn record.
+    pub burn_composition: bool,
     /// MESA's `sig_term_limit`
     /// ([`crate::mixing::ConvectiveMixing::sig_term_limit`]).
     pub sig_term_limit: f64,
@@ -752,6 +762,7 @@ impl StarConfig {
             passes: 2,
             keep_first_pass_d: true,
             bdf2_burn: false,
+            burn_composition: true,
             sig_term_limit: crate::mixing::SIG_TERM_LIMIT,
             sig_limit: crate::sig_limit::SigLimit::default(),
             face_log: None,
@@ -902,6 +913,25 @@ impl StarConfig {
                 });
             }
         }
+        if !self.burn_composition {
+            let why = if !self.coupled_composition {
+                Some("needs the coupled composition solve")
+            } else if self.op_split_burn_min_t.is_some() {
+                Some("operator-split burning changes the composition")
+            } else if self.bdf2_burn {
+                Some("BDF2 carries the last step's burn increment")
+            } else if matches!(self.corrector, CorrectorPass::Response(_)) {
+                Some("the response corrector's burn record sets eps_nuc")
+            } else {
+                None
+            };
+            if let Some(why) = why {
+                return Err(ConfigError::InvalidSetting {
+                    name: "burn_composition",
+                    value: format!("false: {why}"),
+                });
+            }
+        }
         let split = if self.corrector.is_on() {
             self.split_target
         } else {
@@ -1000,6 +1030,7 @@ impl StarConfig {
         composer.quiet_rule = self.compose_quiet_rule;
         composer.audit = self.compose_audit;
         composer.bdf2 = self.bdf2_burn;
+        composer.burn_composition = self.burn_composition;
         composer.mismatch_gate = self
             .mismatch_gate
             .filter(|_| matches!(self.corrector, CorrectorPass::HeldD));
@@ -1552,6 +1583,7 @@ impl StarConfig {
             passes,
             keep_first_pass_d,
             bdf2_burn,
+            burn_composition,
             sig_term_limit,
             sig_limit,
             face_log,
@@ -1685,6 +1717,7 @@ impl StarConfig {
             ("passes", d(passes)),
             ("keep_first_pass_d", d(keep_first_pass_d)),
             ("bdf2_burn", d(bdf2_burn)),
+            ("burn_composition", d(burn_composition)),
             ("sig_term_limit", d(sig_term_limit)),
             ("sig_limit", d(sig_limit)),
             ("face_log", d(&face_log.is_some())),
