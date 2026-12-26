@@ -18,7 +18,11 @@
 //!   `extras_check_model` and `extras_finish_step`, called after each
 //!   accepted step in MESA's order: built-in stop conditions, then
 //!   `check_model` if none stopped, then `finish_step` always
-//!   (`star/job/run_star_support.f90:211-212, 733-737`).
+//!   (`star/job/run_star_support.f90:211-212, 733-737`);
+//! - [`StarHooks::startup`] and [`StarHooks::after_evolve`] are MESA's
+//!   `extras_startup`, once before the first step, and
+//!   `extras_after_evolve`, once after the last
+//!   (`run_star_support.f90:478-480, 880-881`).
 //!
 //! The engine-level [`spyres_next_engine::extras::Extras`] keeps the
 //! per-zone and per-try hooks (`extra_heat`, and its own per-try
@@ -115,10 +119,74 @@ pub struct FinishView<'a> {
     pub report: &'a Report<'a>,
 }
 
+/// What [`StarHooks::startup`] sees: the model the run starts from.
+#[derive(Debug, Clone, Copy)]
+pub struct StartView<'a> {
+    /// The starting state.
+    pub state: &'a State,
+    /// Its species, in the order of `state.x`.
+    pub species: &'a Species,
+    /// Its report quantities, formed on demand, without the network's
+    /// category powers (the burning powers return an error).
+    pub report: &'a Report<'a>,
+}
+
+/// What [`StarHooks::after_evolve`] sees: the last state of the run and
+/// why the run stopped.
+#[derive(Debug, Clone, Copy)]
+pub struct EndView<'a> {
+    /// The last state: the last accepted step's, or the starting state
+    /// when no step was accepted.
+    pub state: &'a State,
+    /// Its species, in the order of `state.x`.
+    pub species: &'a Species,
+    /// Its report quantities, formed on demand, without the network's
+    /// category powers (the burning powers return an error).
+    pub report: &'a Report<'a>,
+    /// Why the run stopped, as the run record gives it.
+    pub stop: &'a str,
+}
+
+/// What [`StarHooks::after_evolve`] reports: the values upstream writes
+/// at the end of the run, for the run record, and the lines it prints.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Ending {
+    /// Named values, in upstream's order.
+    pub values: Vec<(&'static str, f64)>,
+    /// The lines upstream prints about them, such as the outcome of its
+    /// own check against expected values.
+    pub lines: Vec<String>,
+}
+
 /// A case's hook set.
 pub trait StarHooks {
     /// What the case's extras do.
     fn declaration(&self) -> &Declaration;
+
+    /// MESA's `extras_startup`, once before the first step, on the model
+    /// the run starts from (`run_star_support.f90:478-480`, after the
+    /// model is loaded and the star-job changes are made).
+    ///
+    /// # Errors
+    /// As [`Self::finish_step`].
+    fn startup(&mut self, view: &StartView<'_>) -> Result<(), String> {
+        let _ = view;
+        Ok(())
+    }
+
+    /// MESA's `extras_after_evolve`, once after the evolution loop
+    /// however the run stopped (`run_star_support.f90:880-881`); not
+    /// called when the run ends with an error.
+    ///
+    /// # Errors
+    /// As [`Self::finish_step`].
+    fn after_evolve(
+        &mut self,
+        view: &EndView<'_>,
+    ) -> Result<Option<Ending>, String> {
+        let _ = view;
+        Ok(None)
+    }
 
     /// MESA's `extras_check_model`, on each accepted step when no built-in
     /// stop condition has ended the run (`run_star_support.f90:211-212`).

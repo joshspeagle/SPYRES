@@ -113,6 +113,23 @@ pub enum Guess {
 /// (`star/defaults/controls.defaults:6790, 6801`): no strong-rate cut.
 pub const MESA_NET_LOG_TCUT: [f64; 2] = [-1.0, -1.0];
 
+/// MESA's special rates of `&star_job` (`#2225`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SpecialRates {
+    /// `(reaction, file)` of every slot with both set: MESA reads the
+    /// tables of all slots, whatever `num_special_rate_factors` is
+    /// (`read_rates_from_files`, `rates/public/rates_lib.f90:142-148`,
+    /// skipping blank slots in `rate_from_file`).
+    pub tables: Vec<(String, String)>,
+    /// `(reaction, factor)` of slots `1..=num_special_rate_factors` with
+    /// a reaction (`set_rate_factors`,
+    /// `star/job/run_star_support.f90:1494, 1506-1523`).
+    pub factors: Vec<(String, f64)>,
+    /// Where the table files are looked for first (the case's work
+    /// directory).
+    pub dir: Option<std::path::PathBuf>,
+}
+
 /// Settings of one run.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StarConfig {
@@ -398,6 +415,9 @@ pub struct StarConfig {
     /// blend settings, MESA's defaults otherwise. Its `zbase` is not read:
     /// `Zbase` is [`StarConfig::zbase`].
     pub kap: spyres_next_micro::KapConfig,
+    /// The case's special rate tables and factors (`#2225`, empty by
+    /// default).
+    pub special_rates: SpecialRates,
     /// Where the energy equation's start-of-step energy comes from
     /// (default [`StartEnergy::Held`]).
     pub start_energy: StartEnergy,
@@ -664,6 +684,7 @@ impl StarConfig {
             remesh_refresh: spyres_next_engine::RemeshRefresh::Held,
             opacity: KapSource::Fast,
             kap: spyres_next_micro::KapConfig::default(),
+            special_rates: SpecialRates::default(),
             mesa_limits: false,
             mesa_controls: crate::mesa_limits::MesaLimitControls::default(),
             veto: f64::INFINITY,
@@ -926,9 +947,7 @@ impl StarConfig {
         eos: &OracleEos,
         kap: &OracleKap,
     ) -> Option<crate::surface_solve::AtmMicro> {
-        let crate::surface::Surface::TTau(t) = self.surface else {
-            return None;
-        };
+        let t = self.surface.t_tau()?;
         if t.opacity == crate::surface::TTauOpacity::Fixed {
             return None;
         }
@@ -941,13 +960,32 @@ impl StarConfig {
         Some(crate::surface_solve::AtmMicro::new(fast, kap.clone()))
     }
 
+    /// The model-atmosphere tables when the surface is MESA's `'table'`
+    /// boundary: the frozen interpolation through `spyres-next-micro`.
+    ///
+    /// # Panics
+    ///
+    /// When the table is not built in (a setup error, found before the
+    /// first step).
+    fn atm_tables(
+        &self,
+    ) -> Option<Arc<dyn crate::surface_table::AtmTableSource>> {
+        let crate::surface::Surface::Table(t) = &self.surface else {
+            return None;
+        };
+        let p = crate::surface_table::FrozenAtmTables::load(&[t.table])
+            .unwrap_or_else(|e| panic!("{e}"));
+        Some(Arc::new(p))
+    }
+
     /// The components of the recipe.
     ///
     /// # Panics
     ///
     /// Panics with element diffusion on when `eos` has no fast EOS or a
     /// class representative is not a species of `net` (a setup error,
-    /// found before the first step), and as [`StarConfig::atm_micro`].
+    /// found before the first step), and as [`StarConfig::atm_micro`] and
+    /// [`StarConfig::atm_tables`].
     #[must_use]
     #[allow(clippy::too_many_lines)] // one block per component
     pub fn components(
@@ -1019,6 +1057,7 @@ impl StarConfig {
                 s.surface_half_cell = self.surface_half_cell;
                 s.surface = self.surface;
                 s.atm_micro = self.atm_micro(&eos, &kap);
+                s.atm_tables = self.atm_tables();
                 s.record_budget = self.record_budget;
                 s.held_start_energy = self.start_energy == StartEnergy::Held;
                 s.energy_form = self.energy_form;
@@ -1245,6 +1284,7 @@ impl StarConfig {
             mesa_limits,
             mesa_controls,
             veto,
+            special_rates,
         } = self;
         let d = |v: &dyn std::fmt::Debug| format!("{v:?}");
         let sched = if schedule.is_empty() {
@@ -1352,6 +1392,13 @@ impl StarConfig {
             ("bdf_history_fault", d(bdf_history_fault)),
             ("remesh_refresh", d(remesh_refresh)),
             ("opacity", opacity_setting(*opacity, kap)),
+            (
+                "special_rates",
+                format!(
+                    "tables {:?}, factors {:?}",
+                    special_rates.tables, special_rates.factors
+                ),
+            ),
             ("start_energy", d(start_energy)),
             ("energy_form", d(energy_form)),
             ("time_scheme", d(time_scheme)),

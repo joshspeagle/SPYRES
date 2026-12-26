@@ -114,12 +114,7 @@ impl Micro {
     /// by name ([`Species::new`]), or has a number of species the
     /// composition solve is not compiled for ([`crate::compose::SIZES`]).
     pub fn new(cfg: &StarConfig) -> Result<Self, StarError> {
-        let net = StarNetwork::from_name_with(
-            &cfg.net_name,
-            cfg.a21_balance,
-            cfg.net_log_tcut,
-        )
-        .map_err(|e| {
+        let net = StarNetwork::for_config(cfg).map_err(|e| {
             StarError::Model(format!("network {}: {e}", cfg.net_name))
         })?;
         let n = net.species.n();
@@ -1267,6 +1262,10 @@ pub struct RunOutput {
     /// (`do_one_utils.f90:1427-1446`); counted among the hook rejections
     /// of [`Self::retries`] too, and not a failed solve.
     pub redos: u64,
+    /// What the case hooks' `extras_after_evolve` reported
+    /// ([`crate::hooks::StarHooks::after_evolve`]); `None` without hooks
+    /// or when they report nothing.
+    pub ending: Option<crate::hooks::Ending>,
 }
 
 /// The work before a run's first step (`#2225`): the microphysics built
@@ -2044,6 +2043,20 @@ pub fn evolve_hooked<P: MathPolicy>(
             .dt
             .min(YEAR * cfg.mesa_controls.max_years_for_timestep);
     }
+    if let Some(h) = hooks.as_deref_mut() {
+        let report = crate::report::Report::new(
+            &start,
+            &micro.net.species,
+            &[],
+            cfg.report,
+        );
+        h.startup(&crate::hooks::StartView {
+            state: &start,
+            species: &micro.net.species,
+            report: &report,
+        })
+        .map_err(StarError::Hook)?;
+    }
     let (mut engine, mesh, budgeted) = star_engine(cfg, &micro, start)?;
     let (mesh_generation, plan_slot) = (&mesh.generation, &mesh.plan);
     for r in &mut history {
@@ -2274,6 +2287,24 @@ pub fn evolve_hooked<P: MathPolicy>(
             kept = Some((engine.state().clone(), cur_eval));
         }
     }
+    let ending = match hooks {
+        Some(h) => {
+            let report = crate::report::Report::new(
+                engine.state(),
+                &micro.net.species,
+                &[],
+                cfg.report,
+            );
+            h.after_evolve(&crate::hooks::EndView {
+                state: engine.state(),
+                species: &micro.net.species,
+                report: &report,
+                stop: &stop,
+            })
+            .map_err(StarError::Hook)?
+        }
+        None => None,
+    };
     Ok(RunOutput {
         history,
         steps,
@@ -2287,5 +2318,6 @@ pub fn evolve_hooked<P: MathPolicy>(
         moved_cells: engine.moved_cells(),
         startup,
         redos,
+        ending,
     })
 }

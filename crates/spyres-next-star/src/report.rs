@@ -40,6 +40,8 @@ const A_MAX_HE: f64 = 4.0;
 pub struct ReportControls {
     /// `center_avg_value_dq` (`controls.defaults:837`).
     pub center_avg_value_dq: f64,
+    /// `surface_avg_abundance_dq` (`controls.defaults:847`).
+    pub surface_avg_abundance_dq: f64,
     /// `he_core_boundary_h1_fraction` (`controls.defaults:872`); negative:
     /// the boundary is where the dominant species first has `A >= 4`.
     pub he_core_boundary_h1_fraction: f64,
@@ -60,6 +62,7 @@ impl Default for ReportControls {
     fn default() -> Self {
         Self {
             center_avg_value_dq: 1e-8,
+            surface_avg_abundance_dq: 1e-8,
             he_core_boundary_h1_fraction: 0.1,
             co_core_boundary_he4_fraction: 0.1,
             fe_core_boundary_si28_fraction: 0.1,
@@ -121,6 +124,46 @@ impl<'a> Report<'a> {
                 self.state.dm.iter().map(|v| v / xmstar).collect(),
             )
         })
+    }
+
+    /// MESA's `q` of each cell, surface first: the mass inside its outer
+    /// face over the star's mass.
+    #[must_use]
+    pub fn q(&self) -> &[f64] {
+        &self.q_dq().0
+    }
+
+    /// MESA's `dq` of each cell, surface first: its mass over the star's.
+    #[must_use]
+    pub fn dq(&self) -> &[f64] {
+        &self.q_dq().1
+    }
+
+    /// MESA's `mstar` (g): the mass of the cells plus the mass inside the
+    /// inner face (`M_center`).
+    #[must_use]
+    pub fn mstar(&self) -> f64 {
+        face_masses(&self.state.dm).first().copied().unwrap_or(0.0)
+            + self.state.inner.m
+    }
+
+    /// MESA's `surface_avg_x` of species `sp` (`None`: not in the network,
+    /// zero): the `dq`-weighted mean from the surface inward over the
+    /// first cells whose `dq` reaches `surface_avg_abundance_dq`
+    /// (`star_utils.f90:3611-3629`).
+    #[must_use]
+    pub fn surface_avg_x(&self, sp: Option<usize>) -> f64 {
+        let Some(j) = sp else { return 0.0 };
+        let (_, dq) = self.q_dq();
+        let (mut sum_x, mut sum_dq) = (0.0, 0.0);
+        for (k, &d) in dq.iter().enumerate() {
+            sum_x += self.state.x.get(j, k) * d;
+            sum_dq += d;
+            if sum_dq >= self.ctl.surface_avg_abundance_dq {
+                break;
+            }
+        }
+        sum_x / sum_dq
     }
 
     /// `L_surf` (Lsun): `L(1)/Lsun` (`star_utils.f90:1111-1118`).

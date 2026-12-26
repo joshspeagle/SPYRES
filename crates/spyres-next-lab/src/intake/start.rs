@@ -236,6 +236,23 @@ pub fn capture_window(manifest: &str) -> String {
     )
 }
 
+/// The test-suite name of the case whose header inlist is `header`:
+/// `case_name` when given (`STAR_CASE_NAME`, for a copy of the case's
+/// files), else the name of the header's directory.
+#[must_use]
+pub fn case_name(header: &Path, case_name: Option<&str>) -> String {
+    case_name.map_or_else(
+        || {
+            header
+                .parent()
+                .and_then(Path::file_name)
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        },
+        str::to_owned,
+    )
+}
+
 /// Checks the capture in `capture_dir` for the case whose header inlist is
 /// `header` ([`capture_start`]): the case is the header's directory name,
 /// or `case_name` when the case files are a copy (`STAR_CASE_NAME`), and
@@ -253,16 +270,7 @@ pub fn check_capture(
     report: &Report,
 ) -> Result<String, String> {
     let start = case_start(report);
-    let case = case_name.map_or_else(
-        || {
-            header
-                .parent()
-                .and_then(Path::file_name)
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default()
-        },
-        str::to_owned,
-    );
+    let case = self::case_name(header, case_name);
     let part = header
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())

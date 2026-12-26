@@ -1320,7 +1320,6 @@ fn the_atmosphere_is_taken_for_t_tau_fixed_and_refused_otherwise() {
     // boundary stays grey.
     for (controls, key) in [
         ("  atm_T_tau_opacity = 'bogus'\n", "atm_t_tau_opacity"),
-        ("  atm_option = 'table'\n", "atm_option"),
         ("  atm_option = 'irradiated_grey'\n", "atm_option"),
         ("  atm_T_tau_relation = 'Bogus'\n", "atm_t_tau_relation"),
     ] {
@@ -1332,6 +1331,104 @@ fn the_atmosphere_is_taken_for_t_tau_fixed_and_refused_otherwise() {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
+fn the_table_atmosphere_is_taken_with_its_table_and_off_table_choice_and_refused_otherwise(
+) {
+    use spyres_next_star::surface::{Surface, TTau, TTauOpacity, TTauRelation};
+    use spyres_next_star::surface_table::{AtmTableName, TableAtm};
+    let head = |star_job: &str, controls: &str| {
+        format!("&star_job\n{star_job}/\n&controls\n{controls}/\n&kap\n  Zbase = 0.02\n/\n&eos\n/\n")
+    };
+    let read = |star_job: &str, controls: &str| {
+        let s =
+            Scratch::new("atm_table", &[("head", &head(star_job, controls))]);
+        CaseConfig::read(&s.path("head"), &inputs()).unwrap()
+    };
+    let t_tau = |relation, opacity| TTau {
+        relation,
+        opacity,
+        pextra_factor: 1.0,
+        tau_factor: 1.0,
+        surface_no_mixing: false,
+    };
+    // MESA's defaults under 'table' (controls.defaults: atm_table
+    // 'tau_100', atm_off_table_option 'T_tau'), c13_pocket's settings, and
+    // a blank off-table option.
+    for (controls, want) in [
+        (
+            "  atm_option = 'table'\n",
+            TableAtm {
+                table: AtmTableName::Tau100,
+                off_table: t_tau(TTauRelation::Eddington, TTauOpacity::Fixed),
+                off_table_t_tau: true,
+            },
+        ),
+        (
+            "  atm_option = 'table'\n  atm_table = 'photosphere'\n  \
+             atm_off_table_option = 'T_tau'\n  atm_T_tau_relation = 'Eddington'\n  \
+             atm_T_tau_opacity = 'iterated'\n",
+            TableAtm {
+                table: AtmTableName::Photosphere,
+                off_table: t_tau(
+                    TTauRelation::Eddington,
+                    TTauOpacity::Iterated {
+                        errtol: 1e-7,
+                        max_iters: 50,
+                    },
+                ),
+                off_table_t_tau: true,
+            },
+        ),
+        (
+            "  atm_option = 'table'\n  atm_table = 'WD_tau_25'\n  \
+             atm_off_table_option = ''\n",
+            TableAtm {
+                table: AtmTableName::WdTau25,
+                off_table: t_tau(TTauRelation::Eddington, TTauOpacity::Fixed),
+                off_table_t_tau: false,
+            },
+        ),
+    ] {
+        let c = read("", controls);
+        let refused = c.report.refused_keys();
+        assert!(
+            refused.iter().all(|k| !k.starts_with("atm") && !k.contains("tau")),
+            "{controls}: {refused:?}"
+        );
+        assert_eq!(c.config.surface, Surface::Table(want), "{controls}");
+    }
+    // An unknown table or off-table option, and tau_factor other than 1,
+    // which MESA stops (atm_support.f90:487-490), are refused under their
+    // own names and leave the boundary grey.
+    for (star_job, controls, key) in [
+        ("", "  atm_option = 'table'\n  atm_table = 'tau_1000'\n", "atm_table"),
+        (
+            "",
+            "  atm_option = 'table'\n  atm_off_table_option = 'grey'\n",
+            "atm_off_table_option",
+        ),
+        (
+            "  set_initial_tau_factor = .true.\n  set_to_this_tau_factor = 100\n",
+            "  atm_option = 'table'\n",
+            "tau_factor",
+        ),
+    ] {
+        let c = read(star_job, controls);
+        let refused = c.report.refused_keys();
+        assert!(refused.contains(key), "{controls}: {refused:?}");
+        assert_eq!(c.config.surface, Surface::Grey, "{controls}");
+    }
+    // The table controls are not read under T_tau.
+    let c = read(
+        "",
+        "  atm_table = 'photosphere'\n  atm_off_table_option = ''\n",
+    );
+    assert!(matches!(c.config.surface, Surface::TTau(_)));
+    assert!(!c.report.refused_keys().iter().any(|k| k.starts_with("atm")));
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
 fn tau_factor_is_taken_at_the_start_state_and_refused_where_it_changes_during_the_run(
 ) {
     use spyres_next_star::surface::Surface;
@@ -1348,7 +1445,7 @@ fn tau_factor_is_taken_at_the_start_state_and_refused_where_it_changes_during_th
     };
     let tau = |c: &CaseConfig| match c.config.surface {
         Surface::TTau(t) => Some(t.tau_factor),
-        Surface::Grey => None,
+        _ => None,
     };
     let model = "! note\n!\n            44 -- model for mesa/star\n\n  \
                  version_number   'x'\n  tau_factor      1.5000000000000000D+07\n  \
@@ -1750,6 +1847,59 @@ fn xa_mesh_delta_coeff_away_from_its_default_is_refused() {
             .refused_keys()
             .iter()
             .any(|k| k.starts_with("xa_mesh_delta_coeff")),
+        "{:?}",
+        c.report.refused_keys()
+    );
+}
+
+#[test]
+fn special_rate_tables_cover_every_slot_and_factors_only_the_counted_ones() {
+    // MESA reads the table of every slot (rates_lib.f90:142-148) and sets
+    // factors for slots 1..=num_special_rate_factors only
+    // (run_star_support.f90:1506-1523).
+    let read = |star_job: &str| {
+        let s = Scratch::new(
+            "special",
+            &[(
+                "head",
+                &format!("&star_job\n{star_job}/\n&eos\n/\n&kap\n  Zbase = 0.02\n/\n&controls\n/\n"),
+            )],
+        );
+        CaseConfig::read(&s.path("head"), &inputs()).unwrap()
+    };
+    let c = read(
+        "  num_special_rate_factors = 1\n  reaction_for_special_factor(1) = 'r_c12_ag_o16'\n  special_rate_factor(1) = 1.5\n  filename_of_special_rate(1) = 'c12ag_deboer_sigma_0p0_2000_Tgrid.dat'\n  reaction_for_special_factor(2) = 'r_he4_he4_he4_to_c12'\n  special_rate_factor(2) = 3\n  filename_of_special_rate(2) = 'r_he4_he4_he4_to_c12_cf88.txt'\n",
+    );
+    let sr = &c.config.special_rates;
+    assert_eq!(
+        sr.tables,
+        vec![
+            (
+                "r_c12_ag_o16".to_owned(),
+                "c12ag_deboer_sigma_0p0_2000_Tgrid.dat".to_owned()
+            ),
+            (
+                "r_he4_he4_he4_to_c12".to_owned(),
+                "r_he4_he4_he4_to_c12_cf88.txt".to_owned()
+            ),
+        ]
+    );
+    assert_eq!(sr.factors, vec![("r_c12_ag_o16".to_owned(), 1.5)]);
+    for (n, p) in [
+        ("reaction_for_special_factor(2)", "Borrowed("),
+        ("filename_of_special_rate(1)", "Borrowed("),
+        ("special_rate_factor(2)", "Honoured("),
+        ("num_special_rate_factors", "Honoured("),
+    ] {
+        let k = class_of(&c, "star_job", n);
+        assert!(k.starts_with(p), "{n}: {k}");
+    }
+    // A local rate_tables_dir is not handled: refused.
+    let c = read(
+        "  rate_tables_dir = 'tables_x'\n  reaction_for_special_factor(1) = 'r_c12_ag_o16'\n  filename_of_special_rate(1) = 'x.dat'\n",
+    );
+    assert!(
+        c.report.refused_keys().contains("filename_of_special_rate"),
         "{:?}",
         c.report.refused_keys()
     );

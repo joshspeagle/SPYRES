@@ -93,8 +93,8 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     run_with(None)
 }
 
-/// What builds a case's hook set: given the case's test-suite directory
-/// name and its intake report (for the values of its `x_*ctrl` entries),
+/// What builds a case's hook set: given the case's test-suite name
+/// ([`crate::intake::start::case_name`]) and its intake report (for the values of its `x_*ctrl` entries),
 /// the hooks of that case, or `None` when it has none.
 pub type HooksFor = dyn Fn(
     &str,
@@ -172,12 +172,12 @@ pub fn run_with(
                 tdc,
             )?;
             if let Some(f) = hooks_for {
-                let name = Path::new(header)
-                    .parent()
-                    .and_then(Path::file_name)
-                    .map_or_else(String::new, |n| {
-                        n.to_string_lossy().into_owned()
-                    });
+                // The case as the start check names it: `STAR_CASE_NAME`
+                // for copied case files, else the header's directory.
+                let name = crate::intake::start::case_name(
+                    Path::new(header),
+                    env.raw("STAR_CASE_NAME").as_deref(),
+                );
                 hooks = f(&name, &read.report)?;
                 if let Some(h) = &hooks {
                     read.apply_declaration(h.declaration())?;
@@ -1437,6 +1437,17 @@ pub fn run_with(
         }
     }
     let _ = writeln!(txt, "mode {mode}; stop: {}", res.stop);
+    // What the case's `extras_after_evolve` reports: its values, and its
+    // own lines about them (such as upstream's check against expected
+    // values), as upstream prints them; not a judgement of the run.
+    if let Some(e) = &res.ending {
+        let v: Vec<String> =
+            e.values.iter().map(|(k, x)| format!("{k} {x:e}")).collect();
+        let _ = writeln!(txt, "after_evolve: {}", v.join(", "));
+        for l in &e.lines {
+            let _ = writeln!(txt, "after_evolve says: {l}");
+        }
+    }
     let _ = writeln!(txt, "steps {} tries {} iterations {} residuals {} jacobians {} factorizations {} provider_zones {} burn_substeps {}",
         w.steps, w.tries, w.iterations, w.residuals, w.jacobians, w.factorizations, w.provider_zones, w.burn_substeps);
     let _ = writeln!(

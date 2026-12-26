@@ -437,6 +437,7 @@ dependencies = [
 name = "spyres-next-micro"
 version = "0.1.0"
 dependencies = [
+ "spyres-atm",
  "spyres-chem",
  "spyres-const",
  "spyres-eos",
