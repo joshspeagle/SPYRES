@@ -470,3 +470,74 @@ def test_center_he4_after_h_exhaustion_and_end_point(
     assert card["off"]["errors"][0]["end_diff"]["dage_pct"] == pytest.approx(
         1.0
     )
+
+
+def test_log_teff_checkpoints_on_wd_ladder(tmp_path: pathlib.Path) -> None:
+    # C/O WD cooling tracks: center_h1 == center_he4 == 0 throughout.
+    # off (dedt): errors 4.0% (m1, w=1), 1.0% (m0.5, w=4), ref (m0.25, w=8)
+    # on (epsgrav): errors 2.0% (m1, w=2), 0.5% (m0.5, w=8), ref (m0.25, w=16)
+    # Overlap is [1.0, 2.0] -> target = 2.0%, wall ratio = 1.00x;
+    # shift_fine = 0.1% < 0.5 * 2.0% -> ranking = "epsgrav".
+    specs = {
+        ("dedt", "m1"): (104.0, 208.0, 1.0),
+        ("dedt", "m0.5"): (101.0, 202.0, 4.0),
+        ("dedt", "m0.25"): (100.0, 200.0, 8.0),
+        ("epsgrav", "m1"): (102.1, 204.2, 2.0),
+        ("epsgrav", "m0.5"): (100.6, 201.2, 8.0),
+        ("epsgrav", "m0.25"): (100.1, 200.2, 16.0),
+    }
+    for (variant, mesh), (a45, a42, w) in specs.items():
+        p = tmp_path / f"wd.{variant}.{mesh}"
+        _write_history(
+            p,
+            [
+                (0, 0.0, 400, 0.0, 0.0, -1.0, 4.70, 7.60),
+                (1, 0.5 * a45, 400, 0.0, 0.0, -1.5, 4.60, 7.50),
+                (2, 1.5 * a45, 400, 0.0, 0.0, -2.0, 4.40, 7.30),
+                (3, a42, 400, 0.0, 0.0, -2.8, 4.20, 7.10),
+                (4, a42 * 1.2, 400, 0.0, 0.0, -3.2, 4.05, 6.95),
+            ],
+        )
+        _write_steps(p, [(1, w, 1, 10, 1e33, 0.0, 1e-17)])
+
+    out_json = tmp_path / "wd.json"
+    rc = ds.main(
+        [
+            "--root",
+            str(tmp_path),
+            "--off-label",
+            "dedt",
+            "--on-label",
+            "epsgrav",
+            "--log-teff",
+            "4.80,4.50,4.20,4.00",
+            "--format",
+            "json",
+            "--output",
+            str(out_json),
+        ]
+    )
+    assert rc == 0
+    card = json.loads(out_json.read_text(encoding="utf-8"))[0]
+    off_cp = card["off"]["levels"][0]["checkpoints"]
+    # Thresholds above start (4.80) and below end (4.00) must be absent;
+    # default Xc/Yc checkpoints must be suppressed when only --log-teff is set.
+    assert sorted(off_cp.keys()) == ["logTeff=4.2", "logTeff=4.5"]
+    assert off_cp["logTeff=4.5"]["star_age"] == pytest.approx(104.0)
+    assert off_cp["logTeff=4.5"]["log_L"] == pytest.approx(-1.75)
+    assert off_cp["logTeff=4.5"]["log_Teff"] == pytest.approx(4.50)
+    assert off_cp["logTeff=4.5"]["log_Tc"] == pytest.approx(7.40)
+    assert off_cp["logTeff=4.2"]["star_age"] == pytest.approx(208.0)
+
+    # Nonzero self-error, shift_fine ranking, and overlapping eq-err cost.
+    assert card["off"]["errors"][0]["max_abs_dage_pct"] == pytest.approx(4.0)
+    assert card["on"]["errors"][0]["max_abs_dage_pct"] == pytest.approx(
+        100.0 * 2.0 / 100.1
+    )
+    assert card["shift_fine_max_dage_pct"] == pytest.approx(0.1)
+    assert card["ranking_status"] == "epsgrav"
+    eq = card["equal_error_cost"]
+    assert eq["status"] == "interpolated"
+    assert eq["target_dage_pct"] == pytest.approx(100.0 * 2.0 / 100.1)
+    assert eq["wall_ratio_vs_off_base"] == pytest.approx(2.0 / eq["off_wall_s"])
+    assert eq["wall_ratio_vs_off_base"] == pytest.approx(1.0, rel=1e-2)
