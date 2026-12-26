@@ -1423,6 +1423,7 @@ impl Component for StarMesh {
         }
         if let Some(r) = &self.rotation {
             r.record.clear();
+            r.adjust_j_q.clear();
         }
     }
 
@@ -1433,6 +1434,7 @@ impl Component for StarMesh {
         self.wind.on_reject();
         if let Some(r) = &self.rotation {
             r.record.clear();
+            r.adjust_j_q.clear();
         }
     }
 
@@ -1639,9 +1641,7 @@ impl StarMesh {
         let out =
             crate::rotation_mass::carry_j_rot(&mut old_j, &change, &r.j_lost)
                 .map_err(fail)?;
-        if out.adjust_j_q.is_some() {
-            r.adjust_j_q = out.adjust_j_q;
-        }
+        r.adjust_j_q.set(state, dm, out.adjust_j_q);
         state.j_rot = Some(old_j);
         Ok(())
     }
@@ -2284,6 +2284,20 @@ impl StarMesh {
         crate::velocity::remap(&from.dm, v, new_dm, &copy, &comes_from)
     }
 
+    /// The old cell each new cell of this plan comes from (MESA's
+    /// `comes_from`): a kept or merged cell's first old cell, a split
+    /// cell's parent.
+    fn comes_from(&self) -> Vec<usize> {
+        let mut out = Vec::new();
+        for op in &self.ops {
+            match *op {
+                CellOp::Keep(k) | CellOp::Merge(k, _) => out.push(k),
+                CellOp::Split(k, n) => out.extend(std::iter::repeat_n(k, n)),
+            }
+        }
+        out
+    }
+
     /// The state on the new mesh before the energy solve, and the groups
     /// of new cells whose temperatures the solve sets. Kept cells are
     /// copied bit for bit.
@@ -2293,15 +2307,13 @@ impl StarMesh {
         from: &State,
         nn: usize,
     ) -> Result<(State, Groups), EngineError> {
-        if from.j_rot.is_some()
-            || from
-                .fields
-                .iter()
-                .any(|f| f.policy != RemapPolicy::FacePoint)
+        if from
+            .fields
+            .iter()
+            .any(|f| f.policy != RemapPolicy::FacePoint)
         {
             return Err(err(
-                "rotation and fields other than face points are not remapped"
-                    .into(),
+                "fields other than face points are not remapped".into()
             ));
         }
         let nz = from.n_zones();
@@ -2452,6 +2464,21 @@ impl StarMesh {
             };
             same.push(Some(k));
             same.extend(std::iter::repeat_n(None, n - 1));
+        }
+        // Specific angular momentum: MESA's `adjust_omega`
+        // ([`crate::rotation_mass::adjust_omega`]) in cell masses.
+        if let Some(j) = &from.j_rot {
+            let totals = (from.dm.iter().sum(), out.dm.iter().sum());
+            out.j_rot = Some(
+                crate::rotation_mass::adjust_omega(
+                    &from.dm,
+                    &out.dm,
+                    totals,
+                    &self.comes_from(),
+                    j,
+                )
+                .map_err(err)?,
+            );
         }
         // Face velocities: MESA's kinetic-energy remap
         // ([`crate::velocity::remap`]).

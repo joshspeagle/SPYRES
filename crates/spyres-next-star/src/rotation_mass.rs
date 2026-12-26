@@ -413,3 +413,176 @@ fn adjust_j_lost(
     }
     Ok(qlast)
 }
+
+/// `j_rot` (cm^2 s^-1) on a remeshed mesh, as MESA's `adjust_omega` and
+/// `adjust1_omega` set it (`star/private/mesh_adjust.f90:232-243,
+/// 1927-2112`; `#2225`, rotation slice S2 step 1b): each new cell's `j_rot`
+/// is the old `j_rot` averaged over the old point-centred intervals its
+/// own interval overlaps.
+///
+/// `old_dq` and `new_dq` are the old and new cell sizes and `total` the
+/// size of the whole star in the same unit (MESA: `dq`, total `1`; this
+/// engine's remesh passes cell masses in g and the star's mass), surface
+/// first; the coordinates start at `0` at the surface (MESA's `xq(1)`,
+/// which is `0`). The point intervals are MESA's `dqbar`
+/// (`mesh_adjust.f90:139-152`): `dq_1 / 2` at the surface, `(dq_{k-1} +
+/// dq_k) / 2` inside and `dq_{nz-1} / 2 + dq_nz` at the centre, and their
+/// outer ends `xout` the running sums (`:159-167`). `comes_from[k]` is the
+/// old cell new cell `k` comes from (a kept or merged cell's first old
+/// cell, a split cell's parent), where the search starts (`:1996-2004`).
+///
+/// MESA's `dq too large` correction (`:2033-2037`) is reproduced as it is,
+/// with its sign: the correction adds the overshoot (deferred issue `#244`).
+/// `w_div_w_crit_roche`, `i_rot` and `omega`, which `adjust1_omega` also
+/// sets (`:2098-2103`), are not state here; the tidal blend of `i_rot`
+/// that reads `omega` before it is set (deferred issue `#1780`) needs a
+/// binary's hook, which this engine's single star does not have.
+///
+/// # Errors
+///
+/// Lengths that disagree, fewer than two cells, and MESA's `ierr = -1`
+/// paths (`:2031, 2079`).
+pub fn adjust_omega(
+    old_dq: &[f64],
+    new_dq: &[f64],
+    (old_total, new_total): (f64, f64),
+    comes_from: &[usize],
+    old_j: &[f64],
+) -> Result<Vec<f64>, String> {
+    let (no, nn) = (old_dq.len(), new_dq.len());
+    if old_j.len() != no || comes_from.len() != nn || no < 2 || nn < 2 {
+        return Err(format!(
+            "adjust_omega: {no} old cells, {} j_rot, {nn} new cells, {} sources",
+            old_j.len(),
+            comes_from.len()
+        ));
+    }
+    if let Some(k) = comes_from.iter().position(|&c| c >= no) {
+        return Err(format!(
+            "adjust_omega: new cell {k} comes from beyond {no}"
+        ));
+    }
+    let (old_dqbar, old_xout) = point_intervals(old_dq);
+    let (new_dqbar, new_xout) = point_intervals(new_dq);
+    (0..nn)
+        .map(|k| {
+            adjust1_omega(
+                k,
+                (&old_xout, &old_dqbar, old_total),
+                (&new_xout, &new_dqbar, new_total),
+                comes_from,
+                old_j,
+            )
+        })
+        .collect()
+}
+
+/// MESA's `dqbar` and `xout` of cells `dq` (`mesh_adjust.f90:139-167`),
+/// `xout` from `0`.
+fn point_intervals(dq: &[f64]) -> (Vec<f64>, Vec<f64>) {
+    let n = dq.len();
+    let mut dqbar = vec![0.0; n];
+    for k in 1..n - 1 {
+        dqbar[k] = 0.5 * (dq[k - 1] + dq[k]);
+    }
+    dqbar[0] = 0.5 * dq[0];
+    dqbar[n - 1] = 0.5 * dq[n - 2] + dq[n - 1];
+    let mut xout = vec![0.0; n];
+    for k in 1..n {
+        xout[k] = xout[k - 1] + dqbar[k - 1];
+    }
+    (dqbar, xout)
+}
+
+/// `adjust1_omega` (`mesh_adjust.f90:1955-2112`) for new cell `k`
+/// (0-based); `(xout, dqbar, total)` of the old and the new mesh.
+#[allow(clippy::similar_names)]
+fn adjust1_omega(
+    k: usize,
+    (oxout, odqbar, old_total): (&[f64], &[f64], f64),
+    (nxout, ndqbar, new_total): (&[f64], &[f64], f64),
+    comes_from: &[usize],
+    old_j: &[f64],
+) -> Result<f64, String> {
+    let (no, nn) = (oxout.len(), nxout.len());
+    let fail = |why: &str| format!("adjust1_omega at cell {}: {why}", k + 1);
+    let xq_outer = nxout[k];
+    let new_point_dqbar = ndqbar[k];
+    let xq_inner = if k + 1 < nn {
+        xq_outer + new_point_dqbar
+    } else {
+        new_total
+    };
+    let (mut dq_sum, mut j_tot) = (0.0_f64, 0.0_f64);
+    let k_outer = if xq_outer >= oxout[no - 1] {
+        no - 1
+    } else if k == 0 {
+        0
+    } else {
+        comes_from[k - 1]
+    };
+    for kk in k_outer..no {
+        let xq1 = if kk + 1 == no {
+            old_total
+        } else {
+            oxout[kk + 1]
+        };
+        if xq1 <= xq_outer {
+            continue;
+        }
+        let xq0 = oxout[kk];
+        if xq0 >= xq_inner {
+            if dq_sum < new_point_dqbar && kk > 0 {
+                // `:2014-2019`.
+                let dq = new_point_dqbar - dq_sum;
+                dq_sum = new_point_dqbar;
+                j_tot += old_j[kk - 1] * dq;
+            }
+            break;
+        }
+        if xq1 < xq_outer {
+            return Err(fail("xq1 < xq_outer"));
+        }
+        if xq0 >= xq_outer && xq1 <= xq_inner {
+            // The whole old interval is in the new one (`:2028-2039`).
+            let mut dq = odqbar[kk];
+            dq_sum += dq;
+            if dq_sum > new_point_dqbar {
+                dq -= new_point_dqbar - dq_sum;
+                dq_sum = new_point_dqbar;
+            }
+            j_tot += old_j[kk] * dq;
+        } else if xq0 <= xq_outer && xq1 >= xq_inner {
+            // The whole new interval is in the old one (`:2041-2045`).
+            let dq = ndqbar[k];
+            dq_sum += dq;
+            j_tot += old_j[kk] * dq;
+        } else {
+            // Part of the old interval (`:2047-2082`).
+            let dq = if xq_inner <= xq1 {
+                let dq = new_point_dqbar - dq_sum;
+                dq_sum = new_point_dqbar;
+                dq
+            } else {
+                let mut dq = if xq1 - xq_outer > 0.0 {
+                    xq1 - xq_outer
+                } else {
+                    0.0
+                };
+                if dq_sum + dq > new_point_dqbar {
+                    dq = new_point_dqbar - dq_sum;
+                }
+                dq_sum += dq;
+                dq
+            };
+            j_tot += old_j[kk] * dq;
+            if dq <= 0.0 {
+                return Err(fail("dq <= 0"));
+            }
+        }
+        if dq_sum >= new_point_dqbar {
+            break;
+        }
+    }
+    Ok(j_tot / dq_sum)
+}

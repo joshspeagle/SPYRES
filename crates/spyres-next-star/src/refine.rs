@@ -7,7 +7,8 @@
 //! `ln T` linearly in mass between neighbouring cell centres (held at the
 //! end values beyond the outermost and innermost centres); the composition
 //! is copied (so every species' mass is conserved exactly and steps stay
-//! sharp). The result is close to, but not exactly in, hydrostatic and
+//! sharp), and `j_rot` is averaged over the new point intervals as MESA's
+//! remesh does ([`crate::rotation_mass::adjust_omega`]). The result is close to, but not exactly in, hydrostatic and
 //! thermal balance on the new mesh; the first structure solve absorbs the
 //! difference, and its start-of-step energy carries an interpolation
 //! error into the first step's `eps_grav`.
@@ -22,13 +23,12 @@ use crate::StarError;
 /// `state` with every cell split into `n` cells of equal mass.
 ///
 /// # Errors
-/// `n == 0`, or a state with velocities, rotation or fields other than
+/// `n == 0`, or a state with velocities or fields other than
 /// face points (moved as the remesher moves them,
 /// [`crate::conv_speed::remap_faces`]).
 pub fn refine(state: &State, n: usize) -> Result<State, StarError> {
     if n == 0
         || state.vel.is_some()
-        || state.j_rot.is_some()
         || state
             .fields
             .iter()
@@ -94,6 +94,16 @@ pub fn refine(state: &State, n: usize) -> Result<State, StarError> {
                 out.x.set(s, k * n + j, state.x.get(s, k));
             }
         }
+    }
+    if let Some(j) = &state.j_rot {
+        let parents: Vec<usize> = (0..nn).map(|i| i / n).collect();
+        let totals = (state.dm.iter().sum(), out.dm.iter().sum());
+        out.j_rot = Some(
+            crate::rotation_mass::adjust_omega(
+                &state.dm, &out.dm, totals, &parents, j,
+            )
+            .map_err(StarError::Model)?,
+        );
     }
     let same: Vec<Option<usize>> =
         (0..nn).map(|i| (i % n == 0).then_some(i / n)).collect();

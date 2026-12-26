@@ -585,6 +585,7 @@ const CHECKS: &[(usize, Check)] = &[
     (tlim::XO_CNTR, MesaLimits::xo_cntr),
     (tlim::XSI_CNTR, MesaLimits::xsi_cntr),
     (tlim::DMSTAR, MesaLimits::dmstar),
+    (tlim::ADJUST_J_Q, MesaLimits::adjust_j_q),
     (tlim::LGL, MesaLimits::dlg_l),
     (tlim::DELTA_HR, MesaLimits::delta_hr),
     (tlim::DX_NUC_DROP, MesaLimits::dx_nuc_drop),
@@ -723,6 +724,10 @@ pub struct MesaLimits {
     pub controls: MesaLimitControls,
     /// Mixed faces of the last split stage (`nz + 1`, surface first).
     pub mixed: Option<Arc<Mutex<Vec<bool>>>>,
+    /// The try's `adjust_J_q`, written by the mesh's mass change
+    /// ([`crate::rotation::TryAdjustJq`], `#2225`); `None` without
+    /// rotation, and a state that carries `j_rot` is refused.
+    pub adjust_j_q: Option<crate::rotation::TryAdjustJq>,
     /// `L_nuc / L_surf` of the try, written by the structure solve.
     lnuc_div_l: Option<Arc<AtomicU64>>,
     /// The try's burning powers, written by the structure solve.
@@ -871,6 +876,7 @@ impl MesaLimits {
             enabled,
             controls,
             mixed,
+            adjust_j_q: None,
             lnuc_div_l: None,
             burn_powers: None,
             pending_powers: None,
@@ -1081,11 +1087,6 @@ impl MesaLimits {
             ln_t_max: ln_t_max(end),
             lg_t_max: lg_t_max(end),
         };
-        if end.j_rot.is_some() {
-            return Outcome::Stop(
-                "adjust_J_q_limit: rotation is not in the limits".into(),
-            );
-        }
         match self.dx_ratios(&t) {
             Ok((a, b)) => {
                 r[tlim::DX] = a;
@@ -1861,6 +1862,42 @@ impl MesaLimits {
         }
         let r = d / lim;
         Ck::Set(if r <= 1.0 { 0.0 } else { r })
+    }
+
+    /// `check_adjust_J_q` (`timestep.f90:1941-1958`): with rotation,
+    /// `do_adjust_J_lost` and mass loss in the try, `1 - adjust_J_q`
+    /// against `1 - adjust_J_q_limit` and `1 - adjust_J_q_hard_limit`,
+    /// the hard limit never skipped (`skip_hard_limit = .false.`, `:1957`).
+    /// MESA's `doing_relax` return (`:1949`) waits for the engine's
+    /// relaxation (rotation slice step 6). `delta_lg_star_mass` and
+    /// `delta_mdot` come before it, `delta_lgL` after (`:290-308`).
+    fn adjust_j_q(&self, t: &Try) -> Ck {
+        let c = &self.controls;
+        let cell = match (&self.adjust_j_q, t.s1.j_rot.is_some()) {
+            (_, false) => return Ck::Skip,
+            (None, true) => {
+                return Ck::Stop(
+                    "check_adjust_J_q: the state rotates but the limits \
+                     have no adjust_J_q from the mesh"
+                        .into(),
+                )
+            }
+            (Some(cell), true) => cell,
+        };
+        let q = match cell.get(t.s1) {
+            Err(m) => return Ck::Stop(format!("check_adjust_J_q: {m}")),
+            // `mstar_dot < 0` and `do_adjust_J_lost`, `:1950`.
+            Ok(Some((dm, Some(q)))) if dm < 0.0 => q,
+            Ok(_) => return Ck::Skip,
+        };
+        check_change(
+            1.0 - q,
+            1.0 - c.adjust_j_q_limit,
+            1.0 - c.adjust_j_q_hard_limit,
+            c.time_delta_coeff,
+            false,
+            "check_adjust_J_q",
+        )
     }
 
     /// `check_delta_lgL` (`timestep.f90:1961-1987`), `L_surf` in Lsun.

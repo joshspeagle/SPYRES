@@ -1928,3 +1928,54 @@ mod frozen_min_d_mix {
         assert_eq!(checked, 6);
     }
 }
+
+/// `check_adjust_J_q` (`timestep.f90:1941-1958`): `1 - adjust_J_q`
+/// against `1 - 0.99` and the hard `1 - 0.98`, the hard limit never
+/// skipped; read only for a rotating try that lost mass, and a value of
+/// another try or a missing hook is refused (`#2225`).
+#[test]
+fn adjust_j_q_limit_reads_the_tries_own_value_and_never_skips_its_hard_limit() {
+    let (mut a, mut b) = pair();
+    a.j_rot = Some(vec![1e15; 6]);
+    b.j_rot = Some(vec![1e15; 6]);
+    b.age = 1.0;
+    b.dt = DT;
+    let cell = crate::rotation::TryAdjustJq::default();
+    let mut lim = mk(MesaLimitControls::default());
+    lim.adjust_j_q = Some(cell.clone());
+    // No mass change in the try: no ratio.
+    assert_eq!(ratios(&lim, &a, &b)[tlim::ADJUST_J_Q], 0.0);
+    // q = 0.985: (1 - 0.985) / 0.01 = 1.5 (to rounding of 1 - q).
+    cell.set(&b, -1e25, Some(0.985));
+    let r = ratios(&lim, &a, &b)[tlim::ADJUST_J_Q];
+    assert_eq!(r, (1.0 - 0.985) / (1.0 - 0.99));
+    // A gain, or do_adjust_J_lost off (None): no ratio.
+    cell.set(&b, 1e25, Some(0.985));
+    assert_eq!(ratios(&lim, &a, &b)[tlim::ADJUST_J_Q], 0.0);
+    cell.set(&b, -1e25, None);
+    assert_eq!(ratios(&lim, &a, &b)[tlim::ADJUST_J_Q], 0.0);
+    // Past the hard limit (q < 0.98): a retry, even with skip_hard.
+    cell.set(&b, -1e25, Some(0.975));
+    for skip in [false, true] {
+        let Outcome::Retry(m) = lim.evaluate(&a, &b, DT, skip, false) else {
+            panic!("retry expected");
+        };
+        assert!(m.contains("check_adjust_J_q hard limit"), "{m}");
+    }
+    // A value of another try is refused.
+    let mut c = b.clone();
+    c.dt = 0.5 * DT;
+    let Outcome::Stop(m) = lim.evaluate(&a, &c, DT, false, false) else {
+        panic!("stop expected");
+    };
+    assert!(m.contains("another try"), "{m}");
+    // Cleared: no ratio.
+    cell.clear();
+    assert_eq!(ratios(&lim, &a, &c)[tlim::ADJUST_J_Q], 0.0);
+    // Rotating without the hook: refused.
+    lim.adjust_j_q = None;
+    let Outcome::Stop(m) = lim.evaluate(&a, &b, DT, false, false) else {
+        panic!("stop expected");
+    };
+    assert!(m.contains("no adjust_J_q"), "{m}");
+}

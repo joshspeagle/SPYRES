@@ -672,14 +672,6 @@ const NOT_APPLIED: &[(&str, &str)] = &[
         "diffusion_iters_hard_limit",
         "element diffusion only (not in the engine yet)",
     ),
-    (
-        "adjust_j_q_limit",
-        "rotation only (refused at run time if the state rotates)",
-    ),
-    (
-        "adjust_j_q_hard_limit",
-        "rotation only (refused at run time if the state rotates)",
-    ),
 ];
 
 /// Controls that `timestep.f90` reads and the rule does not, other than

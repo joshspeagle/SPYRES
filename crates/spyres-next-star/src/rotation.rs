@@ -384,12 +384,25 @@ pub fn gradr_factors<P: MathPolicy>(
         (Some(r), Some(j)) => HeldRotation::form::<P>(
             r,
             &state.ln_r,
-            &crate::physics::face_masses(&state.dm),
+            &enclosed_masses(state),
             j,
             crate::consts::G,
         )?
         .gradr_factor(),
     }
+}
+
+/// MESA's `s% m` per face of `state`: the mass inside the face, the inner
+/// boundary's `M_center` included (`m(k) = M_center + q(k) xmstar`), which
+/// `w_div_w_roche_jrot` reads (`hydro_rotation.f90:55-97`; `#2225`).
+#[must_use]
+pub fn enclosed_masses(state: &spyres_next_engine::state::State) -> Vec<f64> {
+    let mc = state.inner.m;
+    let mut m = crate::physics::face_masses(&state.dm);
+    for v in &mut m {
+        *v += mc;
+    }
+    m
 }
 
 /// The mixing's factor on the radiative gradient, formed on the state that
@@ -411,10 +424,10 @@ pub fn gradr_factors<P: MathPolicy>(
 /// the mesh forms them there ([`MixingRotationRecord::record`]) and the
 /// mixing reads them ([`MixingRotationRecord::read`]).
 ///
-/// Until this engine's remesh carries `j_rot` as `adjust1_omega` does
-/// (slice step 1b) the remesh refuses `j_rot`, so the state entering the
-/// mass change is never a remeshed one; `adjust1_omega` forms `w` by the
-/// same bisection, on the remapped `j_rot` at the new radii and masses.
+/// After a remesh the state entering the mass change carries the `j_rot`
+/// of [`crate::rotation_mass::adjust_omega`], and the record forms `w` on
+/// it at the new radii and masses, by the same bisection that
+/// `adjust1_omega` uses to set the stored `w` (`mesh_adjust.f90:2099`).
 ///
 /// The record is formed again on every try, keyed by the try's age, step
 /// and cell count, and cleared when the try ends (accepted or rejected):
@@ -515,14 +528,96 @@ pub struct MeshRotation {
     pub j_lost: crate::rotation_mass::JLostControls,
     /// Shared with the mixing.
     pub record: MixingRotationRecord,
-    /// `s% adjust_J_q` after the last mass change that set it (read by the
-    /// `adjust_J_q` timestep limit, slice step 1b).
-    pub adjust_j_q: Option<f64>,
+    /// The try's `s% adjust_J_q`, shared with the timestep limits.
+    pub adjust_j_q: TryAdjustJq,
 }
 
-/// Gives rotation `rot` to the structure, the mixing and the mesh, with
-/// `adjust_J_lost` controls `j_lost`; the mesh and the mixing share one
-/// [`MixingRotationRecord`].
+/// `s% adjust_J_q` of the current try, which `adjust_J_lost` writes in the
+/// try's mass change (`adjust_mass.f90:1493, 1515, 1547`) and the
+/// `adjust_J_q` timestep limit reads at the end of the same try
+/// (`check_adjust_J_q`, `timestep.f90:1941-1958`; `#2225`, rotation slice
+/// S2 step 1b).
+///
+/// MESA keeps the value between tries and steps, but its only reader acts
+/// only with `do_adjust_J_lost` and `mstar_dot < 0` (`timestep.f90:1950`),
+/// and then the try's own mass change ran `adjust_J_lost`, which set it
+/// (`mass_lost > 0`). So the value read is always the try's own, and a
+/// restart has nothing to carry. Here the mesh keeps it per try, keyed by
+/// the try's age and step, and clears it when the try ends (accepted or
+/// rejected): a value from another try is an error, never read.
+#[derive(Debug, Clone, Default)]
+pub struct TryAdjustJq(std::sync::Arc<std::sync::Mutex<Option<JqEntry>>>);
+
+/// One try's mass change as the `adjust_J_q` limit reads it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct JqEntry {
+    age: u64,
+    dt: u64,
+    delta_m: f64,
+    adjust_j_q: Option<f64>,
+}
+
+impl TryAdjustJq {
+    /// Keeps, for the try of `state`, its mass change `delta_m` (g) and
+    /// the `adjust_J_q` it set (`None`: `do_adjust_J_lost` off).
+    pub fn set(
+        &self,
+        state: &spyres_next_engine::state::State,
+        delta_m: f64,
+        adjust_j_q: Option<f64>,
+    ) {
+        if let Ok(mut g) = self.0.lock() {
+            *g = Some(JqEntry {
+                age: state.age.to_bits(),
+                dt: state.dt.to_bits(),
+                delta_m,
+                adjust_j_q,
+            });
+        }
+    }
+
+    /// `(delta_m, adjust_J_q)` of the try of `state`; `None` when the try
+    /// made no mass change.
+    ///
+    /// # Errors
+    ///
+    /// A value of another try; a poisoned lock.
+    pub fn get(
+        &self,
+        state: &spyres_next_engine::state::State,
+    ) -> Result<Option<(f64, Option<f64>)>, String> {
+        let g = self.0.lock().map_err(|_| "adjust_J_q: poisoned lock")?;
+        match g.as_ref() {
+            None => Ok(None),
+            Some(e)
+                if e.age == state.age.to_bits()
+                    && e.dt == state.dt.to_bits() =>
+            {
+                Ok(Some((e.delta_m, e.adjust_j_q)))
+            }
+            Some(e) => Err(format!(
+                "adjust_J_q of another try (age {:e}, dt {:e}) read by the \
+                 try at age {:e}, dt {:e}",
+                f64::from_bits(e.age),
+                f64::from_bits(e.dt),
+                state.age,
+                state.dt
+            )),
+        }
+    }
+
+    /// Drops the value (the try ended).
+    pub fn clear(&self) {
+        if let Ok(mut g) = self.0.lock() {
+            *g = None;
+        }
+    }
+}
+
+/// Gives rotation `rot` to the structure, the mixing, the mesh and the
+/// timestep limits, with `adjust_J_lost` controls `j_lost`; the mesh and
+/// the mixing share one [`MixingRotationRecord`], the mesh and the limits
+/// one [`TryAdjustJq`].
 pub fn install(
     comps: &mut spyres_next_engine::Components<
         spyres_next_num::Exact,
@@ -532,6 +627,8 @@ pub fn install(
     j_lost: crate::rotation_mass::JLostControls,
 ) {
     let record = MixingRotationRecord::default();
+    let adjust_j_q = TryAdjustJq::default();
+    comps.limits.adjust_j_q = Some(adjust_j_q.clone());
     comps.physics.rotation = Some(rot);
     comps.transport.rotation = Some(rot);
     comps.transport.rotation_record = Some(record.clone());
@@ -539,6 +636,6 @@ pub fn install(
         structure: rot,
         j_lost,
         record,
-        adjust_j_q: None,
+        adjust_j_q,
     });
 }

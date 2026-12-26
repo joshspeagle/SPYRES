@@ -12,13 +12,14 @@ use spyres_chem::NuclideCatalog;
 use spyres_next_engine::mesh::{MassRate, Mesh};
 use spyres_next_engine::recipe::Component;
 use spyres_next_engine::state::State;
-use spyres_next_num::{CostCounters, Exact};
+use spyres_next_num::{CostCounters, Exact, MathPolicy};
 use spyres_next_star::consts::{G, YEAR};
 use spyres_next_star::mixing::ConvectiveMixing;
 use spyres_next_star::physics::face_masses;
 use spyres_next_star::remesh::StarMesh;
 use spyres_next_star::rotation::{
     gradr_factors, MeshRotation, MixingRotationRecord, StructureRotation,
+    TryAdjustJq,
 };
 use spyres_next_star::rotation_mass::{
     angular_momentum_removed, carry_j_rot, JLostControls, MassChange,
@@ -38,7 +39,7 @@ fn rotating() -> State {
     let mut s = zams_model::<Exact>(&toy).expect("toy model").state;
     s.dt = 1e5 * YEAR;
     let m = face_masses(&s.dm);
-    let r: Vec<f64> = s.ln_r.iter().map(|v| v.exp()).collect();
+    let r: Vec<f64> = s.ln_r.iter().map(|&v| Exact::exp(v)).collect();
     let omega = 0.33 * (G * m[0] / (r[0] * r[0] * r[0])).sqrt();
     s.j_rot = Some(r.iter().map(|r| 2.0 / 3.0 * r * r * omega).collect());
     s
@@ -76,7 +77,7 @@ fn against_frozen(s: &State, delta_m: f64, qs: (f64, f64)) -> (f64, usize) {
     fm.q = m.iter().map(|v| v / old_x).collect();
     fm.m.clone_from(&m);
     fm.ln_r.clone_from(&s.ln_r);
-    fm.r = s.ln_r.iter().map(|v| v.exp()).collect();
+    fm.r = s.ln_r.iter().map(|&v| Exact::exp(v)).collect();
     fm.cgrav = vec![G; nz];
     for k in 0..nz {
         for j in 0..ns {
@@ -163,7 +164,7 @@ fn the_star_loses_the_removed_angular_momentum_or_the_surface_js_share() {
                 if k == 0 {
                     dm[0] / 2.0
                 } else {
-                    (dm[k - 1] + dm[k]) / 2.0
+                    dm[k - 1].midpoint(dm[k])
                 }
             })
             .collect();
@@ -288,7 +289,7 @@ fn the_mixings_factors_are_those_of_the_state_entering_the_mass_change() {
         structure: rot,
         j_lost: JLostControls::default(),
         record: record.clone(),
-        adjust_j_q: None,
+        adjust_j_q: TryAdjustJq::default(),
     });
     let mut mixing = ConvectiveMixing::new(cfg.conv);
     mixing.rotation = Some(rot);
@@ -310,7 +311,9 @@ fn the_mixings_factors_are_those_of_the_state_entering_the_mass_change() {
         &mut CostCounters::default(),
     )
     .expect("mass change");
-    assert!(mesh.rotation.as_ref().and_then(|r| r.adjust_j_q).is_some());
+    let jq = mesh.rotation.as_ref().expect("rotation").adjust_j_q.clone();
+    let (d, q) = jq.get(&post).expect("this try").expect("set");
+    assert!(d < 0.0 && q.is_some_and(|q| q < 1.0), "adjust_J_q {q:?}");
 
     let g_pre = gradr_factors::<Exact>(Some(&rot), &pre).expect("pre");
     let g_post = gradr_factors::<Exact>(Some(&rot), &post).expect("post");
@@ -334,6 +337,7 @@ fn the_mixings_factors_are_those_of_the_state_entering_the_mass_change() {
     // The try ends: without a record (a try with no mass change) the
     // mixing forms them on its own state.
     <StarMesh as Component>::on_reject(&mut mesh);
+    assert_eq!(jq.get(&post).expect("cleared"), None, "adjust_J_q cleared");
     mixing
         .form::<Exact>(&post, &d, post.dt, &mut work)
         .expect("mixing");

@@ -2008,7 +2008,7 @@ impl StarStructure {
                 let held = crate::rotation::HeldRotation::form::<P>(
                     rot,
                     &trial.ln_r,
-                    &self.m_face,
+                    &crate::rotation::enclosed_masses(trial),
                     j,
                     G,
                 )
