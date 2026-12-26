@@ -601,6 +601,10 @@ pub struct StarMesh {
     /// Remesh at the first plan only, then keep that mesh (lab: fixed
     /// meshes that are not nested in each other).
     pub once: bool,
+    /// Plan nothing at the next plan, then plan as usual: the first step
+    /// of a run from a saved or new model, which MESA does not remesh
+    /// (`star/private/evolve.f90:1883`, `doing_first_model_of_run`).
+    pub skip_first_plan: bool,
     /// With `mesa_merge_rules`, also MESA's convective-only floor.
     pub mesa_floor: bool,
     /// Microphysics of the state the next plan sees, if a driver already
@@ -819,6 +823,7 @@ impl StarMesh {
             mixed_faces: None,
             mesa_merge_rules: false,
             once: false,
+            skip_first_plan: false,
             mesa_floor: true,
             plan_inputs: Arc::new(Mutex::new(None)),
             remap_record: Arc::new(Mutex::new(None)),
@@ -1291,6 +1296,13 @@ impl StarMesh {
         state: &State,
     ) -> Result<Option<MeshPlan>, EngineError> {
         if !self.enabled {
+            return Ok(None);
+        }
+        if self.skip_first_plan {
+            self.skip_first_plan = false;
+            // Values held for this state are not for a later one.
+            self.held = None;
+            drop(self.plan_inputs.lock().ok().and_then(|mut g| g.take()));
             return Ok(None);
         }
         let nz = state.n_zones();

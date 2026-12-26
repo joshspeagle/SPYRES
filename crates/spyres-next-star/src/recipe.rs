@@ -300,6 +300,13 @@ pub struct StarConfig {
     pub boundary_origin: BoundaryOrigin,
     /// Lab: remesh at the first step only ([`crate::remesh::StarMesh::once`]).
     pub remesh_once: bool,
+    /// The run starts from a saved or new model, MESA's
+    /// `doing_first_model_of_run` (`star/private/init.f90:921, 1120`,
+    /// cleared at `evolve.f90:2366`): no remesh before its first step
+    /// (`evolve.f90:1883`, [`crate::remesh::StarMesh::skip_first_plan`]).
+    /// `false` (default): the start is a state taken later in a run, which
+    /// MESA remeshes as any step.
+    pub first_model_of_run: bool,
     /// Lab: with `mesh_mesa_merge`, keep this mesh's floor everywhere.
     pub mesh_mesa_merge_only: bool,
     /// Lab probe: (splits allowed, merges allowed) in the remesher.
@@ -708,6 +715,7 @@ impl StarConfig {
             predictive: crate::predictive::Predictive::new_setup_default(),
             boundary_origin: BoundaryOrigin::NewSetupDefault,
             remesh_once: false,
+            first_model_of_run: false,
             mesh_mesa_merge_only: false,
             mesh_ops: (true, true),
             mesh_split_parent: true,
@@ -1175,6 +1183,7 @@ impl StarConfig {
         mesh.mixed_faces.clone_from(&faces);
         mesh.mesa_merge_rules = self.mesh_mesa_merge;
         mesh.once = self.remesh_once;
+        mesh.skip_first_plan = self.first_model_of_run;
         mesh.merged_ln_t_fault = self.remap_ln_t_fault;
         mesh.plan_e_fault = self.plan_e_fault;
         (mesh.controls.allow_split, mesh.controls.allow_merge) = self.mesh_ops;
@@ -1486,6 +1495,7 @@ impl StarConfig {
             predictive,
             boundary_origin,
             remesh_once,
+            first_model_of_run,
             mesh_mesa_merge_only,
             mesh_ops,
             mesh_split_parent,
@@ -1613,6 +1623,7 @@ impl StarConfig {
                 boundary_origin.describe(conv.criterion, predictive),
             ),
             ("remesh_once", d(remesh_once)),
+            ("first_model_of_run", d(first_model_of_run)),
             ("mesh_mesa_merge_only", d(mesh_mesa_merge_only)),
             ("mesh_ops_split_merge", d(mesh_ops)),
             ("mesh_split_parent", d(mesh_split_parent)),

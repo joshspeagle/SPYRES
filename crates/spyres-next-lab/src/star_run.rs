@@ -933,6 +933,10 @@ pub fn run_with(
     let species = Species::of_net_name(&cfg.net_name)
         .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
     let start_has_mlt_vc = loaded_mod.as_ref().map(|lm| lm.has_mlt_vc);
+    // A saved model starts a run: MESA does not remesh before its first
+    // step (`star/private/evolve.f90:1883`); a captured state is taken
+    // later in a run and is remeshed as any step.
+    cfg.first_model_of_run = loaded_mod.is_some();
     let mut start = match loaded_mod {
         Some(lm) => lm.state,
         None => load_start_for(dir, first_model, &species)?,
