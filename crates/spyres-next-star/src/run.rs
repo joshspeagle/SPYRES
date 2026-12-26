@@ -25,7 +25,7 @@ use crate::consts::{FOUR_PI, L_SUN, M_SUN, R_SUN, SIGMA_SB, YEAR};
 use crate::error::ToyError as StarError;
 use crate::ledoux_term::WindowedTerm;
 use crate::mixing::face_profile_with;
-use crate::mlt::Convection;
+use crate::mlt::{Convection, MltOption};
 use crate::physics::{
     abar_zbar, face_masses, face_mixing, thermo_batch, CellData,
 };
@@ -715,6 +715,22 @@ pub struct HistoryRow {
     pub mass_conv_env_end: Option<f64>,
 }
 
+/// Under [`MltOption::Tdc`], the speeds of `state` (cm s^-1, one per face,
+/// surface first; [`crate::conv_speed`]): those the structure solved the
+/// state with, which the history walks read as its convection (a face
+/// convects where its speed is positive, as the TDC `D = v_c alpha H_p /
+/// 3` is), instead of the `'Cox'` that a face without a TDC context takes
+/// (`#2225`). `None` otherwise, and for a state without speeds, which the
+/// structure also evaluates with `'Cox'`.
+fn tdc_speeds(state: &State, conv: Convection) -> Option<&[f64]> {
+    match conv.option {
+        MltOption::Tdc(_) => state
+            .field(crate::conv_speed::MLT_VC)
+            .map(|f| f.values.as_slice()),
+        MltOption::Henyey | MltOption::Cox => None,
+    }
+}
+
 /// `log10` of a quantity from its natural log, as the history's
 /// `log_center_T` and `log_center_Rho` are formed (and the guards of
 /// [`crate::not_reached`] on cells).
@@ -772,7 +788,10 @@ impl HistoryRow {
         iters: u64,
         retries: u64,
     ) -> Self {
-        let prof = face_profile_with::<Exact>(state, &eval.0, conv, glc);
+        let speeds = tdc_speeds(state, conv);
+        let prof = speeds
+            .is_none()
+            .then(|| face_profile_with::<Exact>(state, &eval.0, conv, glc));
         let walked = Self::of_walks(
             species,
             state,
@@ -781,7 +800,11 @@ impl HistoryRow {
             (iters, retries),
             (true, true),
             |k, _| {
-                Ok::<_, core::convert::Infallible>(prof[k].1.d_mix.val() > 0.0)
+                Ok::<_, core::convert::Infallible>(match (speeds, &prof) {
+                    (Some(v), _) => v[k] > 0.0,
+                    (None, Some(p)) => p[k].1.d_mix.val() > 0.0,
+                    (None, None) => unreachable!("a profile without speeds"),
+                })
             },
         );
         match walked {
@@ -820,7 +843,9 @@ impl HistoryRow {
             net: None,
         };
         let m = face_masses(&state.dm);
+        let speeds = tdc_speeds(state, conv);
         let mut term = ledoux
+            .filter(|_| speeds.is_none())
             .map(|(eos, sm)| WindowedTerm::<Exact>::new(state, d, eos, sm));
         let row = Self::of_walks(
             species,
@@ -830,6 +855,9 @@ impl HistoryRow {
             (iters, retries),
             walks,
             |k, outward| {
+                if let Some(v) = speeds {
+                    return Ok(v[k] > 0.0);
+                }
                 let glc = match term.as_mut() {
                     Some(t) => {
                         t.at_walking(k, outward).map_err(StarError::Model)?

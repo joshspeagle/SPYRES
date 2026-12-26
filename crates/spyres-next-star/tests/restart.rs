@@ -848,3 +848,60 @@ fn the_rows_and_the_mixing_evaluate_a_tdc_face_with_the_same_bits() {
     }
     assert!(convective >= 10, "only {convective} convective faces");
 }
+
+#[test]
+fn under_tdc_the_history_walks_read_the_speeds_the_structure_solved_with() {
+    // The history's face definitions of mass_conv_core and mass_conv_env
+    // (the columns without the mixing table, or the `_end` columns) walk
+    // the faces that convect. Under TDC they read the state's speeds, the
+    // ones the structure solved it with (`#2225`), not 'Cox': with speeds
+    // only on the five innermost and the faces 1 to 3, the core is the
+    // five innermost cells and the envelope the outer three.
+    let cfg = tdc_config();
+    let micro = Micro::new(&cfg).expect("microphysics");
+    let mut e = engine(&cfg, &micro, start_state());
+    for _ in 0..3 {
+        let _ = step(&mut e);
+    }
+    let mut s = e.state().clone();
+    let nz = s.n_zones();
+    let v: Vec<f64> = (0..nz)
+        .map(|k| {
+            if (1..=3).contains(&k) || k >= nz - 5 {
+                1e4
+            } else {
+                0.0
+            }
+        })
+        .collect();
+    spyres_next_star::conv_speed::store(&mut s, v);
+    let eval = micro.evaluate(&s).expect("evaluate");
+    let want_core = s.dm[nz - 5..].iter().sum::<f64>() / M_SUN;
+    let want_env = s.dm[..3].iter().sum::<f64>() / M_SUN;
+    let (windowed, _) = micro
+        .history_row(&s, s.dt, &eval, cfg.conv, (0, 0), (true, true))
+        .expect("row");
+    let whole = spyres_next_star::run::HistoryRow::of_evaluated(
+        &micro.net.species,
+        &s,
+        s.dt,
+        &eval,
+        cfg.conv,
+        &[],
+        0,
+        0,
+    );
+    for (what, row) in [("windowed", &windowed), ("whole", &whole)] {
+        assert_eq!(row.mass_conv_core.to_bits(), want_core.to_bits(), "{what}");
+        assert_eq!(row.mass_conv_env.to_bits(), want_env.to_bits(), "{what}");
+    }
+    // Not vacuous: 'Cox' (Henyey here) walks other faces on this state.
+    let henyey = default_config();
+    let (cox, _) = micro
+        .history_row(&s, s.dt, &eval, henyey.conv, (0, 0), (true, true))
+        .expect("row");
+    assert!(
+        cox.mass_conv_core != want_core || cox.mass_conv_env != want_env,
+        "the speeds walk the same faces as the criterion"
+    );
+}
