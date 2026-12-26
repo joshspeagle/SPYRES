@@ -2125,6 +2125,9 @@ pub fn classify(
     {
         return Some(Class::Inert("output, terminal or include control"));
     }
+    if let Some(c) = super::rotation::classify(group, name, v) {
+        return Some(c);
+    }
     if group == "kap" || group == "eos" {
         if group == "kap" {
             if let Some(c) = classify_kap(name, v, cfg) {

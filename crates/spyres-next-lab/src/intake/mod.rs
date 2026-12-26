@@ -32,6 +32,7 @@
 pub mod extras;
 pub mod initial;
 pub mod read;
+pub mod rotation;
 pub mod start;
 mod table;
 
@@ -498,15 +499,21 @@ impl CaseConfig {
         push_not_reached(&lines, &mut cfg);
         cfg.mesa_limits = true;
         cfg.mesa_controls = limits;
+        let mut report = Report {
+            header: header.to_owned(),
+            lines,
+            allowed: Vec::new(),
+            absent,
+        };
+        // The model the case loads, when it is in the case directory
+        // under its own name (rotation plan S0).
+        if let Some(path) = start_model_path(&report, header) {
+            rotation::check_start_model(&mut report, &path);
+        }
         Ok(Self {
             config: cfg,
             stops,
-            report: Report {
-                header: header.to_owned(),
-                lines,
-                allowed: Vec::new(),
-                absent,
-            },
+            report,
         })
     }
 
@@ -596,7 +603,9 @@ impl CaseConfig {
             .lines
             .iter()
             .filter_map(|l| match &l.class {
-                Class::Refused { key, why } if !allow.contains(key) => {
+                Class::Refused { key, why }
+                    if !allow.contains(key) || key == rotation::START_KEY =>
+                {
                     Some(format!(
                         "&{} {} = {} [{key}]: {why}",
                         l.group, l.name, l.value
@@ -617,6 +626,24 @@ impl CaseConfig {
         case.report.allowed = allow.to_vec();
         Ok(case)
     }
+}
+
+/// The file of `load_saved_model`'s `load_model_filename` in the case
+/// directory of `header`, when the case loads one and it is there.
+fn start_model_path(report: &Report, header: &Path) -> Option<PathBuf> {
+    let job = |n: &str| {
+        report
+            .lines
+            .iter()
+            .find(|l| l.group == "star_job" && l.name == n)
+            .map(|l| l.value.clone())
+    };
+    if job("load_saved_model").as_deref() != Some(".true.") {
+        return None;
+    }
+    let file = job("load_model_filename")?;
+    let path = header.parent()?.join(file.trim_matches('\'').trim());
+    path.is_file().then_some(path)
 }
 
 fn push_not_reached(lines: &[Line], cfg: &mut StarConfig) {

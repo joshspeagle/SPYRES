@@ -287,6 +287,15 @@ pub fn check_capture(
             Some(d.join(f)).filter(|p| p.is_file())
         })
     });
+    // A capture of a part that evolves rotation (`[case] rotation`) starts
+    // a rotating star, which the engine does not evolve (rotation plan S0).
+    if manifest_value(&text, "case", "rotation").as_deref() == Some("true") {
+        return Err(format!(
+            "{start}: the capture {} says the part evolves rotation ([case] rotation = true); the engine does not evolve rotation and will not drop it [{}; not allowable]",
+            capture_dir.display(),
+            super::rotation::START_KEY
+        ));
+    }
     let verdict = capture_start(&text, "star", &case, &part, part_first);
     let what = format!(
         "started from a saved state, the capture {} of star/{case} part {part}, {}; it {verdict}; the case asks for {start}",
@@ -483,5 +492,33 @@ mod tests {
         let e = check_capture(h, Some("c1"), true, &scratch("none"), &r)
             .unwrap_err();
         assert!(e.contains("cannot be read"), "{e}");
+    }
+
+    #[test]
+    fn a_capture_of_a_part_that_evolves_rotation_is_refused_by_name() {
+        let d = scratch("rot");
+        let r = report(&[("load_saved_model", ".true.")]);
+        let h = Path::new("/x/c1/inlist_a_header");
+        for (flag, refused) in [("true", true), ("false", false)] {
+            std::fs::write(
+                d.join("manifest.toml"),
+                manifest(
+                    "c1",
+                    "inlist_a_header",
+                    1,
+                    &format!("rotation = {flag}\npart_first_model = 1\n"),
+                ),
+            )
+            .expect("manifest");
+            let got = check_capture(h, None, false, &d, &r);
+            assert_eq!(got.is_err(), refused, "rotation = {flag}: {got:?}");
+            if let Err(e) = got {
+                assert!(
+                    e.contains(crate::intake::rotation::START_KEY)
+                        && e.contains("not allowable"),
+                    "{e}"
+                );
+            }
+        }
     }
 }

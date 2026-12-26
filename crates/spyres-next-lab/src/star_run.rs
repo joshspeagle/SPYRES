@@ -865,6 +865,16 @@ pub fn run_with(
     let species = Species::of_net_name(&cfg.net_name)
         .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
     let mut start = load_start_for(dir, first_model, &species)?;
+    // The engine does not evolve rotation and will not drop it (rotation
+    // plan S0): a start state with angular momentum stops the run.
+    if start.j_rot.is_some() {
+        return Err(format!(
+            "the start state of {} carries j_rot: the engine does not evolve rotation and will not drop it [{}; not allowable]",
+            dir.display(),
+            crate::intake::rotation::START_KEY
+        )
+        .into());
+    }
     // Time-dependent convection starts from the capture's speeds, MESA's
     // `mlt_vc_old` of that step (`#2225`).
     if matches!(cfg.conv.option, spyres_next_star::mlt::MltOption::Tdc(_)) {

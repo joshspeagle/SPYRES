@@ -1,0 +1,416 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Rotation settings in runs where rotation never turns on (`#2225`,
+//! rotation plan slice S0).
+//!
+//! The rule: a rotation setting is inert when no setting, hook, extras
+//! call or start model turns rotation on; otherwise it is refused by name.
+//! Each way rotation turns on in MESA `26.4.1` gets its own test on a
+//! scratch case. The oracle for the rule's verdict on real cases uses the
+//! allowed cases only, `12M_pre_ms_to_core_collapse` and
+//! `20M_pre_ms_to_core_collapse` (part `inlist_to_cc_header`):
+//!
+//! * MESA `26.4.1`'s own saved models of the case carry no rotation
+//!   (`SPYRES_MESA_RUNS`, the stored reference runs, `<root>/star/<case>`);
+//! * the frozen engine's run of the part keeps rotation off: its history
+//!   has `surf_avg_omega` and `surf_avg_omega_crit` 0 on every row
+//!   (`SPYRES_LAB_CAPTURES`, `<root>/star/<case>/p1_*/trace/LOGS`; MESA
+//!   sets `omega_crit` only with rotation, `hydro_rotation.f90:588-739`).
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+use spyres_next_lab::intake::rotation::{
+    model_rotates, INERT_PREFIX, START_KEY,
+};
+use spyres_next_lab::intake::{CaseConfig, Class};
+
+fn inputs() -> PathBuf {
+    spyres_utils::resolve_mesa_test_inputs_dir()
+}
+
+/// The settings both allowed cases refused before this rule (scoreboard,
+/// head 403fdf31f).
+const CASE_ROTATION_SETTINGS: &[&str] = &[
+    "am_d_mix_factor",
+    "am_nu_visc_factor",
+    "change_d_omega_flag",
+    "d_es_factor",
+    "d_gsf_factor",
+    "d_sh_factor",
+    "d_ssi_factor",
+    "d_st_factor",
+    "new_d_omega_flag",
+];
+
+const ALLOWED_NON_ROTATING: &[&str] =
+    &["12M_pre_ms_to_core_collapse", "20M_pre_ms_to_core_collapse"];
+
+fn env_dir(var: &str) -> Option<PathBuf> {
+    if let Ok(d) = std::env::var(var) {
+        return Some(d.into());
+    }
+    let skip =
+        std::env::var("SPYRES_REQUIRE_ZERO_SKIPS").is_ok_and(|v| v == "0");
+    assert!(
+        skip,
+        "{var} unset: set it, or SPYRES_REQUIRE_ZERO_SKIPS=0 to skip"
+    );
+    println!("SKIPPED: {var} unset");
+    None
+}
+
+fn class_of<'a>(c: &'a CaseConfig, name: &str) -> &'a Class {
+    &c.report
+        .lines
+        .iter()
+        .find(|l| l.name == name)
+        .unwrap_or_else(|| panic!("{name} not in the report"))
+        .class
+}
+
+fn inert(c: &CaseConfig, name: &str) -> bool {
+    matches!(class_of(c, name), Class::InertByCase(w) if w.starts_with(INERT_PREFIX))
+}
+
+fn refused(c: &CaseConfig, name: &str) -> Option<String> {
+    match class_of(c, name) {
+        Class::Refused { key, why } if key == name => Some(why.clone()),
+        _ => None,
+    }
+}
+
+#[test]
+fn the_allowed_cases_that_never_rotate_take_their_rotation_settings_as_inert() {
+    for case in ALLOWED_NON_ROTATING {
+        let h = inputs()
+            .join("star/test_suite")
+            .join(case)
+            .join("inlist_to_cc_header");
+        let c = CaseConfig::read(&h, &inputs()).unwrap();
+        let keys = c.report.refused_keys();
+        for n in CASE_ROTATION_SETTINGS {
+            assert!(inert(&c, n), "{case}: {n} is {:?}", class_of(&c, n));
+            assert!(!keys.contains(*n), "{case}: {n} still refused");
+        }
+        assert!(!keys.contains(START_KEY), "{case}");
+        // The reason names every condition it checked.
+        let Class::InertByCase(why) = class_of(&c, "d_es_factor") else {
+            unreachable!()
+        };
+        for word in [
+            "change_rotation_flag",
+            "change_initial_rotation_flag",
+            "near-ZAMS",
+            "torque hook",
+            "extras",
+            "start",
+        ] {
+            assert!(why.contains(word), "{case}: reason lacks {word}: {why}");
+        }
+        // The shipped start model of the part (copied to lgTmax.mod by
+        // the case's `rn`) carries no rotation.
+        let m = h.with_file_name("standard_lgTmax.mod");
+        assert!(!model_rotates(&m).unwrap(), "{case}: {}", m.display());
+    }
+}
+
+#[test]
+fn the_oracle_mesa_and_the_frozen_engine_keep_rotation_off_in_those_cases() {
+    let (Some(runs), Some(caps)) =
+        (env_dir("SPYRES_MESA_RUNS"), env_dir("SPYRES_LAB_CAPTURES"))
+    else {
+        return;
+    };
+    for case in ALLOWED_NON_ROTATING {
+        let dir = runs.join("star").join(case);
+        let mut models = 0;
+        for e in std::fs::read_dir(&dir).unwrap() {
+            let p = e.unwrap().path();
+            if p.extension().is_some_and(|x| x == "mod") {
+                assert!(!model_rotates(&p).unwrap(), "MESA {}", p.display());
+                models += 1;
+            }
+        }
+        assert!(
+            dir.join("final.mod").is_file() && models >= 2,
+            "{case}: {models}"
+        );
+        let mut rows = 0;
+        for e in std::fs::read_dir(caps.join("star").join(case)).unwrap() {
+            let h = e.unwrap().path().join("trace/LOGS/history.data");
+            if h.is_file() {
+                rows += zero_rotation_rows(&h);
+            }
+        }
+        assert!(rows > 0, "{case}: no frozen history rows");
+    }
+}
+
+/// Rows of a history file, asserting `surf_avg_omega` and
+/// `surf_avg_omega_crit` are 0 on each.
+fn zero_rotation_rows(h: &Path) -> usize {
+    let text = std::fs::read_to_string(h).unwrap();
+    let lines: Vec<&str> = text.lines().collect();
+    let names: Vec<&str> = lines[5].split_whitespace().collect();
+    let cols: Vec<usize> = ["surf_avg_omega", "surf_avg_omega_crit"]
+        .iter()
+        .map(|c| names.iter().position(|n| n == c).expect(c))
+        .collect();
+    let mut n = 0;
+    for r in &lines[6..] {
+        let v: Vec<&str> = r.split_whitespace().collect();
+        if v.len() != names.len() {
+            continue;
+        }
+        for &i in &cols {
+            let x: f64 = v[i].parse().unwrap();
+            assert!(x == 0.0, "{}: {} = {x}", h.display(), names[i]);
+        }
+        n += 1;
+    }
+    n
+}
+
+/// A scratch case with `job` in `&star_job` and `controls` (which always
+/// set `D_ES_factor = 1`) in `&controls`, plus `files`.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new(
+        tag: &str,
+        job: &str,
+        controls: &str,
+        files: &[(&str, &str)],
+    ) -> Self {
+        let dir = std::env::temp_dir()
+            .join(format!("spyres_rotation_{tag}_{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::write(
+            dir.join("head"),
+            format!(
+                "&star_job\n{job}/\n&eos\n/\n&kap\n  Zbase = 0.02\n/\n\
+                 &controls\n  D_ES_factor = 1\n{controls}/\n"
+            ),
+        )
+        .unwrap();
+        for (f, t) in files {
+            std::fs::write(dir.join(f), t).unwrap();
+        }
+        Self(dir)
+    }
+    fn read(&self) -> CaseConfig {
+        CaseConfig::read(&self.0.join("head"), &inputs()).unwrap()
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        for f in ["head", "m.mod", "src/run_star_extras.f90"] {
+            let _ = std::fs::remove_file(self.0.join(f));
+        }
+        let _ = std::fs::remove_dir(self.0.join("src"));
+        let _ = std::fs::remove_dir(&self.0);
+    }
+}
+
+/// Reads the case and asserts `D_ES_factor` and each of `named` are
+/// refused by name, with `cause` in the reason of `D_ES_factor`.
+fn assert_turns_on(
+    tag: &str,
+    job: &str,
+    controls: &str,
+    named: &[&str],
+    cause: &str,
+) {
+    let s = Scratch::new(tag, job, controls, &[]);
+    let c = s.read();
+    let why = refused(&c, "d_es_factor").unwrap_or_else(|| {
+        panic!("{tag}: d_es_factor is {:?}", class_of(&c, "d_es_factor"))
+    });
+    assert!(why.contains(cause), "{tag}: {why}");
+    for n in named {
+        assert!(
+            refused(&c, n).is_some(),
+            "{tag}: {n} is {:?}",
+            class_of(&c, n)
+        );
+    }
+}
+
+/// Reads the case and asserts `D_ES_factor` and each of `named` are inert.
+fn assert_stays_off(tag: &str, job: &str, named: &[&str]) {
+    let s = Scratch::new(tag, job, "", &[]);
+    let c = s.read();
+    for n in ["d_es_factor"].iter().chain(named) {
+        assert!(inert(&c, n), "{tag}: {n} is {:?}", class_of(&c, n));
+    }
+}
+
+#[test]
+fn nothing_set_but_a_rotation_factor_leaves_it_inert() {
+    assert_stays_off("none", "", &[]);
+}
+
+#[test]
+fn change_rotation_flag_with_new_rotation_flag_refuses() {
+    let job = "  change_rotation_flag = .true.\n  new_rotation_flag = .true.\n";
+    assert_turns_on(
+        "change",
+        job,
+        "",
+        &["change_rotation_flag", "new_rotation_flag"],
+        "change_rotation_flag",
+    );
+    // Turning rotation off turns nothing on.
+    assert_stays_off(
+        "change_off",
+        "  change_rotation_flag = .true.\n  new_rotation_flag = .false.\n",
+        &["change_rotation_flag"],
+    );
+}
+
+#[test]
+fn change_initial_rotation_flag_with_new_rotation_flag_refuses() {
+    let job = "  change_initial_rotation_flag = .true.\n  new_rotation_flag = .true.\n";
+    assert_turns_on(
+        "change_initial",
+        job,
+        "",
+        &["change_initial_rotation_flag", "new_rotation_flag"],
+        "change_initial_rotation_flag",
+    );
+    // new_rotation_flag alone changes nothing: MESA sets it itself in
+    // each near-ZAMS branch.
+    assert_stays_off(
+        "new_alone",
+        "  new_rotation_flag = .true.\n",
+        &["new_rotation_flag"],
+    );
+}
+
+/// One near-ZAMS trigger: refused with a nonzero target, inert with the
+/// target zero.
+fn near_zams(switch: &str, on: &str, target: &str) {
+    let job = format!("  {switch} = {on}\n  {target} = 0.5\n");
+    assert_turns_on(switch, &job, "", &[switch, target], switch);
+    let off = format!("  {switch} = {on}\n  {target} = 0\n");
+    assert_stays_off(&format!("{switch}_zero"), &off, &[switch]);
+}
+
+#[test]
+fn near_zams_surface_rotation_v_steps_with_a_target_refuses() {
+    near_zams(
+        "set_near_zams_surface_rotation_v_steps",
+        "10",
+        "new_surface_rotation_v",
+    );
+}
+
+#[test]
+fn near_zams_omega_steps_with_a_target_refuses() {
+    near_zams("set_near_zams_omega_steps", "10", "new_omega");
+}
+
+#[test]
+fn near_zams_omega_div_omega_crit_steps_with_a_target_refuses() {
+    near_zams(
+        "set_near_zams_omega_div_omega_crit_steps",
+        "10",
+        "new_omega_div_omega_crit",
+    );
+}
+
+#[test]
+fn near_zams_relax_omega_with_a_target_refuses() {
+    near_zams("near_zams_relax_omega", ".true.", "new_omega");
+}
+
+#[test]
+fn near_zams_relax_omega_div_omega_crit_with_a_target_refuses() {
+    near_zams(
+        "near_zams_relax_omega_div_omega_crit",
+        ".true.",
+        "new_omega_div_omega_crit",
+    );
+}
+
+#[test]
+fn near_zams_relax_initial_surface_rotation_v_with_a_target_refuses() {
+    near_zams(
+        "near_zams_relax_initial_surface_rotation_v",
+        ".true.",
+        "new_surface_rotation_v",
+    );
+}
+
+#[test]
+fn use_other_torque_refuses() {
+    assert_turns_on(
+        "torque",
+        "",
+        "  use_other_torque = .true.\n",
+        &[],
+        "use_other_torque",
+    );
+}
+
+#[test]
+fn use_other_torque_implicit_refuses() {
+    assert_turns_on(
+        "torque_implicit",
+        "",
+        "  use_other_torque_implicit = .true.\n",
+        &[],
+        "use_other_torque_implicit",
+    );
+}
+
+#[test]
+fn extras_that_turn_rotation_on_refuse() {
+    let extras = "subroutine x(id)\n  ! star_set_uniform_omega in a comment does not count\n  \
+                  call star_set_rotation_flag(id, .true., ierr)\nend subroutine\n";
+    let s =
+        Scratch::new("extras", "", "", &[("src/run_star_extras.f90", extras)]);
+    let c = s.read();
+    let why = refused(&c, "d_es_factor").expect("refused");
+    assert!(why.contains("set_rotation_flag"), "{why}");
+    assert!(
+        !why.contains("set_uniform_omega"),
+        "a comment counted: {why}"
+    );
+}
+
+/// A saved model of file type `kind`.
+fn model(kind: u32) -> String {
+    format!("! test\n!\n{kind:>14} -- model for mesa/star\n      model_number    1\n")
+}
+
+#[test]
+fn a_start_model_that_carries_rotation_refuses_by_name_and_no_allowance_lifts_it(
+) {
+    let job = "  load_saved_model = .true.\n  load_model_filename = 'm.mod'\n";
+    // File type 44: velocities and mlt_vc, no rotation (12M's lgTmax.mod).
+    let s = Scratch::new("start_off", job, "", &[("m.mod", &model(44))]);
+    let c = s.read();
+    assert!(inert(&c, "d_es_factor"));
+    assert!(!c.report.refused_keys().contains(START_KEY));
+    // Bit 4 (omega) and bit 12 (j_rot), each alone.
+    for (tag, kind) in [
+        ("start_omega", 0x2C | (1 << 4)),
+        ("start_jrot", 0x2C | (1 << 12)),
+    ] {
+        let s = Scratch::new(tag, job, "", &[("m.mod", &model(kind))]);
+        let c = s.read();
+        let keys = c.report.refused_keys();
+        assert!(keys.contains(START_KEY), "{tag}: {keys:?}");
+        let why = refused(&c, "d_es_factor").expect("refused by name");
+        assert!(why.contains("m.mod"), "{tag}: {why}");
+        // Allowing every refusal, the start one included, still stops.
+        let allow: Vec<String> = keys.iter().cloned().collect();
+        let e = c.clone().judge(&allow).unwrap_err().to_string();
+        assert!(e.contains(START_KEY), "{tag}: {e}");
+        let without: BTreeSet<_> =
+            keys.iter().filter(|k| *k != START_KEY).collect();
+        assert!(without.contains(&"d_es_factor".to_owned()), "{tag}");
+    }
+}

@@ -1080,6 +1080,11 @@ fn evaluate_stage(
             );
         }
     }
+    // The model the stage loads, under its name on disk: rotation in it
+    // refuses the stage by name (rotation plan S0).
+    if let Some(path) = loaded_model(&parsed, case_dir, copies) {
+        crate::intake::rotation::check_start_model(&mut parsed.report, &path);
+    }
     let expected_first_model = expected_first_model(&parsed, case_dir, copies);
     let capture_status = captures_dir.map_or(CaptureStatus::None, |dir| {
         stage_capture_status(dir, mc, part, expected_first_model)
@@ -1110,6 +1115,29 @@ fn evaluate_stage(
         },
         f.key_groups,
     )
+}
+
+/// The file of the stage's `load_model_filename` under its name on disk
+/// (`copies`), when the stage loads a saved model and the file is there.
+fn loaded_model(
+    parsed: &CaseConfig,
+    case_dir: &Path,
+    copies: &BTreeMap<String, String>,
+) -> Option<PathBuf> {
+    let job = |n: &str| {
+        parsed
+            .report
+            .lines
+            .iter()
+            .find(|l| l.group == "star_job" && l.name == n)
+            .map(|l| l.value.trim_matches('\'').trim().to_owned())
+    };
+    if job("load_saved_model").as_deref() != Some(".true.") {
+        return None;
+    }
+    let file = job("load_model_filename")?;
+    let disk = copies.get(&file).map_or(file.as_str(), String::as_str);
+    Some(case_dir.join(disk)).filter(|p| p.is_file())
 }
 
 /// The expected first evolved model number of an active stage
