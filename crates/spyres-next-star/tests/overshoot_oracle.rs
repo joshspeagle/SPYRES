@@ -381,3 +381,74 @@ fn boundaries_and_overshooting_match_the_frozen_routines_bit_for_bit() {
     assert!(overshoot_faces >= 50, "{overshoot_faces} overshoot faces");
     assert!(unmixed_cases >= 1, "the rest-of-zone unmixing never ran");
 }
+
+/// MESA's `other_alpha_mlt` in the scale-height limit (`#2225`;
+/// `overshoot_utils.f90:219`, with `overshoot_alpha <= 0`: `if
+/// (s%alpha_mlt(k)*Hp > dr) Hp = dr/s%mixing_length_alpha`, two different
+/// alphas): every case again with `alpha_mlt = ALPHA_H` on every other face
+/// and `mixing_length_alpha` elsewhere, bit for bit against the
+/// frozen routines. Not vacuous: some case's `D_mix` moves with the
+/// per-face alpha.
+/// The per-face alpha of the per-face check: well below
+/// `mixing_length_alpha`, so that `alpha_mlt(k) Hp > dr` fails at zone
+/// edges of this model where `mixing_length_alpha Hp > dr` holds (its
+/// zones are thin against `Hp`).
+const ALPHA_H: f64 = 0.1;
+
+#[test]
+fn overshooting_with_a_per_face_alpha_matches_the_frozen_routines_bit_for_bit()
+{
+    let uniform = model();
+    let nz = uniform.nz;
+    let mut m0 = uniform.clone();
+    let base = m0.controls.mixing_length_alpha;
+    for k in (0..nz).step_by(2) {
+        m0.aux.mixing.alpha_mlt[k] = ALPHA_H;
+    }
+    assert_ne!(base, ALPHA_H, "two different alphas");
+    let mut moved = 0;
+    for (name, o) in cases() {
+        let mut d_bits = Vec::new();
+        for start in [&uniform, &m0] {
+            let mut fm = start.clone();
+            let sets = o.sets.clone();
+            let (d_min, min_q, limit, alpha) =
+                (o.d_min, o.min_q, o.limit_hp_by_zone, o.overshoot_alpha);
+            fm.override_controls_with("test:overshoot_oracle", "case", |c| {
+                for (j, s) in sets.iter().enumerate() {
+                    c.mix_wind.overshoot_sets[j] = frozen_set(s);
+                }
+                c.mix_wind.overshoot_d_min = d_min;
+                c.mix_wind.min_overshoot_q = min_q;
+                c.mix_wind.limit_overshoot_hp_using_size_of_convection_zone =
+                    limit;
+                c.mix_wind.overshoot_alpha = alpha;
+            })
+            .expect("controls");
+            let mut t = table(&fm);
+            let burn = BurnRegions::default();
+            spyres_star::mix::mix_info::locate_convection_boundaries(&mut fm)
+                .expect("frozen locate");
+            t.set_cz_boundary_info().expect("cz_bdy_dq");
+            let b = t.locate_convection_boundaries(&burn);
+            spyres_star::mix::overshoot::add_overshooting(&mut fm)
+                .expect("frozen overshoot");
+            add_overshooting::<MesaMath>(&mut t, &b, &o).expect(name);
+            assert_eq!(bits(&t.d), bits(&fm.d_mix[..nz]), "{name}: D_mix");
+            assert_eq!(
+                bits(&t.cdc),
+                bits(&fm.aux.mixing.cdc[..nz]),
+                "{name}: cdc"
+            );
+            let fc: Vec<MixClass> =
+                fm.mixing_type[..nz].iter().map(|x| class_of(*x)).collect();
+            assert_eq!(t.class, fc, "{name}: mixing_type");
+            d_bits.push(bits(&t.d));
+        }
+        if d_bits[0] != d_bits[1] {
+            moved += 1;
+        }
+    }
+    println!("cases whose D_mix moves with the per-face alpha: {moved}");
+    assert!(moved >= 1, "the per-face alpha never reached the overshoot");
+}

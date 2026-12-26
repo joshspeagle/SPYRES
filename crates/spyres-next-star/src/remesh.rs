@@ -522,6 +522,9 @@ pub struct StarMesh {
     pub controls: MeshControls,
     /// Remeshing on (`false`: a fixed mesh, exactly [`WindMesh`]).
     pub enabled: bool,
+    /// The case's `other_alpha_mlt` slot, formed again after each mass
+    /// change ([`crate::alpha_mlt`], `#2225`); `None` without a rule.
+    pub alpha_slot: Option<crate::alpha_mlt::AlphaSlot>,
     eos: Option<Arc<OracleEos>>,
     net: Arc<StarNetwork>,
     net_out: NetOut,
@@ -754,6 +757,7 @@ impl StarMesh {
             wind,
             controls: MeshControls::default(),
             enabled,
+            alpha_slot: None,
             eos: enabled
                 .then(|| Arc::new(OracleEos::new(eos.chem_id().to_vec()))),
             net,
@@ -1591,13 +1595,23 @@ impl<P: MathPolicy> Mesh<P> for StarMesh {
         rate: &MassRate,
         work: &mut CostCounters,
     ) -> Result<EstimatorTerm, EngineError> {
-        <WindMesh as Mesh<P>>::change_mass(
+        let term = <WindMesh as Mesh<P>>::change_mass(
             &mut self.wind,
             state,
             dm,
             rate,
             work,
-        )
+        )?;
+        // MESA sets the mixing information, `alpha_mlt` with it, on the
+        // try's state after its mass change (`evolve.f90:569-632`,
+        // `hydro_vars.f90:571-573`); a retry loses a different mass.
+        if let Some(slot) = &self.alpha_slot {
+            slot.form(state).map_err(|message| EngineError::Component {
+                component: "star-mesh",
+                message,
+            })?;
+        }
+        Ok(term)
     }
 
     fn take_mass_map(&mut self) -> Option<MassMap> {

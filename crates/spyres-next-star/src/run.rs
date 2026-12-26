@@ -2088,6 +2088,7 @@ fn star_engine(
     cfg: &StarConfig,
     micro: &Micro,
     start: State,
+    alpha_rule: Option<crate::hooks::AlphaRule>,
 ) -> Result<
     (
         StarEngine,
@@ -2097,11 +2098,22 @@ fn star_engine(
     StarError,
 > {
     let species = micro.net.species.nuclides();
-    let comps = cfg.components(
+    let mut comps = cfg.components(
         micro.eos.clone(),
         micro.kap.clone(),
         Arc::clone(&micro.net),
     );
+    // The case's `other_alpha_mlt`: formed by the structure when it
+    // prepares the step and by the mesh after each try's mass change, read
+    // by the structure and the mixing ([`crate::alpha_mlt`], `#2225`).
+    if let Some(rule) = alpha_rule {
+        crate::alpha_mlt::install(
+            &mut comps,
+            rule,
+            Arc::clone(&micro.net.species),
+            cfg.conv.alpha,
+        );
+    }
     let handles = MeshHandles {
         generation: Arc::clone(&comps.mesh.generation),
         plan: cfg.remesh.then(|| Arc::clone(&comps.mesh.plan_inputs)),
@@ -2178,15 +2190,6 @@ pub fn evolve_hooked<P: MathPolicy>(
             .min(YEAR * cfg.mesa_controls.max_years_for_timestep);
     }
     if let Some(h) = hooks.as_deref_mut() {
-        // The engine does not apply an alpha rule yet; the intake refuses
-        // a case that declares one, so this is not reached from a case.
-        if h.alpha_mlt().is_some() {
-            return Err(StarError::Hook(
-                "the case's hooks give an other_alpha_mlt rule, which the \
-                 engine does not apply yet"
-                    .to_owned(),
-            ));
-        }
         let report = crate::report::Report::new(
             &start,
             &micro.net.species,
@@ -2200,7 +2203,11 @@ pub fn evolve_hooked<P: MathPolicy>(
         })
         .map_err(StarError::Hook)?;
     }
-    let (mut engine, mesh, budgeted) = star_engine(cfg, &micro, start)?;
+    let alpha_rule = hooks
+        .as_deref()
+        .and_then(crate::hooks::StarHooks::alpha_mlt);
+    let (mut engine, mesh, budgeted) =
+        star_engine(cfg, &micro, start, alpha_rule)?;
     let (mesh_generation, plan_slot) = (&mesh.generation, &mesh.plan);
     for r in &mut history {
         if mesh.core.is_some() && cfg.core_end_column {

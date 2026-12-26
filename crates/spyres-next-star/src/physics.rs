@@ -1391,6 +1391,14 @@ pub struct StarStructure {
     /// The Ledoux composition term per face, published by the mixing at
     /// the start of each try (`#2225`, P3a); `None` under Schwarzschild.
     pub face_terms: Option<crate::ledoux::FaceTerms>,
+    /// The case's `other_alpha_mlt` rule and the per-face alpha it gives,
+    /// shared with the mixing ([`crate::alpha_mlt`], `#2225`); `None`: the
+    /// scalar [`Convection::alpha`] at every face.
+    pub alpha_slot: Option<crate::alpha_mlt::AlphaSlot>,
+    /// The per-face alpha of the current try (empty without a rule), read
+    /// from the slot when the structure solve is prepared and held
+    /// through its iterations.
+    alpha_face: Vec<f64>,
     /// With remeshing, the remesh plan's slot for the last iterate
     /// ([`crate::remesh::StarMesh::iterate`]): `ln P` and `eps_nuc` per cell,
     /// written after every network evaluation, so after a step it holds the
@@ -1576,6 +1584,8 @@ impl StarStructure {
             burn_record: None,
             burn_scheme: None,
             face_terms: None,
+            alpha_slot: None,
+            alpha_face: Vec::new(),
             plan_iterate: None,
             plan_iterate_cats: false,
             glc: Vec::new(),
@@ -1686,7 +1696,14 @@ impl StarStructure {
             }),
             dt: ctx_dt,
             l_scale: self.l_scale,
-            conv: self.conv,
+            conv: if self.alpha_face.is_empty() {
+                self.conv
+            } else {
+                Convection {
+                    alpha: self.alpha_face[k],
+                    ..self.conv
+                }
+            },
             glc: if self.glc.is_empty() {
                 0.0
             } else {
@@ -2064,6 +2081,12 @@ impl StarStructure {
                 });
             }
         }
+        if !self.alpha_face.is_empty() && self.alpha_face.len() != nz {
+            return Err(SolveError::Shape {
+                expected: nz,
+                got: self.alpha_face.len(),
+            });
+        }
         Ok(())
     }
 
@@ -2380,6 +2403,19 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
                     message,
                 })?,
         };
+        // The try's alpha per face, held through the solve
+        // (`solver_support.f90:835`).
+        match &self.alpha_slot {
+            Some(slot) => {
+                self.alpha_face = slot.held(nz).map_err(|message| {
+                    EngineError::Component {
+                        component: "star-structure",
+                        message,
+                    }
+                })?;
+            }
+            None => self.alpha_face.clear(),
+        }
         self.m_face = face_masses(&trial.dm);
         self.dt_try = dt;
         self.eps_diffusion.clear();
@@ -2771,6 +2807,15 @@ impl<P: MathPolicy> Physics<P> for StarStructure {
             MltOption::Tdc(_) => TdcStart::of(state),
             MltOption::Henyey | MltOption::Cox => None,
         };
+        // MESA forms `alpha_mlt` on each try's start state
+        // (`hydro_vars.f90:571-573`); this is the step's, which a try
+        // without a mass change keeps ([`crate::alpha_mlt`]).
+        if let Some(slot) = &self.alpha_slot {
+            slot.form(state).map_err(|message| EngineError::Component {
+                component: "star-structure",
+                message,
+            })?;
+        }
         if let Some(h) = &self.tdc_shared {
             h.lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)

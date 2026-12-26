@@ -29,6 +29,7 @@
 #![allow(clippy::many_single_char_names)]
 #![allow(clippy::manual_midpoint)]
 
+pub mod alpha_mlt;
 pub mod atm;
 pub mod binary_diag;
 pub mod block_solve;
