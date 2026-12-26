@@ -22,6 +22,11 @@ import re
 import sys
 from typing import Any
 
+_SCRIPT_DIR = str(pathlib.Path(__file__).resolve().parent)
+if _SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPT_DIR)
+import case_checks  # noqa: E402
+
 DEFAULT_XC_TARGETS: tuple[float, ...] = (0.5, 0.3, 0.1, 0.01)
 DEFAULT_YC_TARGETS: tuple[float, ...] = (0.8, 0.5, 0.2, 0.05)
 H_EXHAUSTION_LIMIT = 1.0e-3
@@ -314,6 +319,7 @@ class RunSummary:
     incomplete_tsv_lines: int
     checkpoints: dict[str, dict[str, float]]
     end_point: dict[str, float] | None
+    case_own_check: str = "—"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -395,6 +401,8 @@ def summarize_run(
     xc_targets: tuple[float, ...] = DEFAULT_XC_TARGETS,
     yc_targets: tuple[float, ...] = DEFAULT_YC_TARGETS,
     log_teff_targets: tuple[float, ...] = (),
+    case: str | None = None,
+    test_suite_dir: pathlib.Path | None = None,
 ) -> RunSummary:
     """Parse one saved ``star_run`` directory into a :class:`RunSummary`."""
     hist_path = run_dir / "LOGS" / "history.data"
@@ -496,6 +504,14 @@ def summarize_run(
         if pt is not None:
             checkpoints[f"logTeff={lt:g}"] = pt
 
+    own_check = (
+        case_checks.evaluate_case_dir(
+            case, run_dir, test_suite_dir=test_suite_dir
+        ).summary
+        if case is not None
+        else "—"
+    )
+
     return RunSummary(
         label=label or run_dir.name,
         path=str(run_dir),
@@ -526,6 +542,7 @@ def summarize_run(
         incomplete_tsv_lines=incomplete_tsv_lines,
         checkpoints=checkpoints,
         end_point=_end_point(hist),
+        case_own_check=own_check,
     )
 
 
@@ -581,6 +598,9 @@ def _build_ladder(
     xc_targets: tuple[float, ...],
     yc_targets: tuple[float, ...],
     log_teff_targets: tuple[float, ...] = (),
+    *,
+    case: str | None = None,
+    test_suite_dir: pathlib.Path | None = None,
 ) -> VariantLadder:
     valid: list[RunSummary] = []
     excluded: list[tuple[str, str]] = []
@@ -602,6 +622,8 @@ def _build_ladder(
                 xc_targets=xc_targets,
                 yc_targets=yc_targets,
                 log_teff_targets=log_teff_targets,
+                case=case,
+                test_suite_dir=test_suite_dir,
             )
         except FileNotFoundError as exc:
             excluded.append((label, f"missing file: {exc.filename or exc}"))
@@ -775,10 +797,25 @@ def score_case_ladders(
     xc_targets: tuple[float, ...] = DEFAULT_XC_TARGETS,
     yc_targets: tuple[float, ...] = DEFAULT_YC_TARGETS,
     log_teff_targets: tuple[float, ...] = (),
+    test_suite_dir: pathlib.Path | None = None,
 ) -> CaseScorecard:
     """Build a :class:`CaseScorecard` from coarsest-to-finest ladders."""
-    off = _build_ladder(off_entries, xc_targets, yc_targets, log_teff_targets)
-    on = _build_ladder(on_entries, xc_targets, yc_targets, log_teff_targets)
+    off = _build_ladder(
+        off_entries,
+        xc_targets,
+        yc_targets,
+        log_teff_targets,
+        case=case,
+        test_suite_dir=test_suite_dir,
+    )
+    on = _build_ladder(
+        on_entries,
+        xc_targets,
+        yc_targets,
+        log_teff_targets,
+        case=case,
+        test_suite_dir=test_suite_dir,
+    )
     off_fine = off.levels[-1]
     on_fine = on.levels[-1]
     shift_fine = _diff_checkpoints(on_fine, off_fine)
@@ -841,6 +878,7 @@ def score_case(
     xc_targets: tuple[float, ...] = DEFAULT_XC_TARGETS,
     yc_targets: tuple[float, ...] = DEFAULT_YC_TARGETS,
     log_teff_targets: tuple[float, ...] = (),
+    test_suite_dir: pathlib.Path | None = None,
 ) -> CaseScorecard:
     """Convenience wrapper for 2-level (``base``/``fine``) comparisons."""
     off_entries = [(base_label, off_base_dir)]
@@ -858,6 +896,7 @@ def score_case(
         xc_targets=xc_targets,
         yc_targets=yc_targets,
         log_teff_targets=log_teff_targets,
+        test_suite_dir=test_suite_dir,
     )
 
 
@@ -881,8 +920,9 @@ def format_markdown(cards: list[CaseScorecard]) -> str:
         "| case | variant (base->ref) | self max \\|dage\\| (%) | "
         "self max \\|dlogL\\| | self max \\|dlogTeff\\| | "
         "self max \\|dlogTc\\| | energy cons max | remap dX max | "
-        "retries (max/step) | steps | wall (s) | mean nz | excl / inc |",
-        "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|",
+        "retries (max/step) | steps | wall (s) | mean nz | excl / inc | "
+        "Case's own check |",
+        "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---|",
     ]
     for card in cards:
         for vlabel, lad in (
@@ -916,7 +956,8 @@ def format_markdown(cards: list[CaseScorecard]) -> str:
                 f"{_fmt_num(r.steps, 'd')} | "
                 f"{_fmt_num(r.wall_s, '.2f')} | "
                 f"{_fmt_num(r.mean_zones, '.0f')} | "
-                f"{excl_str} / {inc_str} |"
+                f"{excl_str} / {inc_str} | "
+                f"{r.case_own_check.replace('|', '\\|')} |"
             )
     lines.append("")
     lines.append(
@@ -992,6 +1033,7 @@ def format_tsv(cards: list[CaseScorecard]) -> str:
         "eq_err_status",
         "eq_err_wall_ratio",
         "eq_err_iter_ratio",
+        "case_own_check",
     )
     rows = ["\t".join(cols)]
     for card in cards:
@@ -1028,6 +1070,7 @@ def format_tsv(cards: list[CaseScorecard]) -> str:
                 eq.status,
                 _fmt_num(eq.wall_ratio_vs_off_base, ".4f"),
                 _fmt_num(eq.iter_ratio_vs_off_base, ".4f"),
+                r.case_own_check.replace("\t", " ").replace("\n", " "),
             )
             rows.append("\t".join(vals))
     return "\n".join(rows) + "\n"
@@ -1162,6 +1205,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--format", choices=("md", "tsv", "json"), default="md")
     parser.add_argument("--output", type=pathlib.Path)
+    parser.add_argument(
+        "--test-suite-dir",
+        type=pathlib.Path,
+        default=None,
+        help="Optional MESA star/test_suite dir for case check thresholds.",
+    )
     return parser
 
 
@@ -1204,6 +1253,7 @@ def main(argv: list[str] | None = None) -> int:
                     xc_targets=xc_targets,
                     yc_targets=yc_targets,
                     log_teff_targets=log_teff_targets,
+                    test_suite_dir=args.test_suite_dir,
                 )
             )
     elif args.off_ladder and args.on_ladder:
@@ -1217,6 +1267,7 @@ def main(argv: list[str] | None = None) -> int:
                 xc_targets=xc_targets,
                 yc_targets=yc_targets,
                 log_teff_targets=log_teff_targets,
+                test_suite_dir=args.test_suite_dir,
             )
         )
     else:
@@ -1241,6 +1292,7 @@ def main(argv: list[str] | None = None) -> int:
                 xc_targets=xc_targets,
                 yc_targets=yc_targets,
                 log_teff_targets=log_teff_targets,
+                test_suite_dir=args.test_suite_dir,
             )
         )
 

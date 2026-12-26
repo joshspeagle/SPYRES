@@ -323,6 +323,10 @@ def test_run_sweep_end_to_end_with_mock_case_run(
     md_text = out_md.read_text()
     assert "Reached required termination (1)" in md_text
     assert ".mod species absent from target network (1)" in md_text
+    assert "Case's own check" in md_text
+    assert tsv_lines[0].endswith("\tcase_own_check")
+    assert records[0].case_own_check == "—"
+    assert records[1].case_own_check == "—"
 
 
 def test_classify_max_model_number_group_one_at_mesa_end() -> None:

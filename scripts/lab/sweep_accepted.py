@@ -26,6 +26,11 @@ import sys
 import time
 from typing import Any
 
+_SCRIPT_DIR = str(pathlib.Path(__file__).resolve().parent)
+if _SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPT_DIR)
+import case_checks  # noqa: E402
+
 ACCEPTED_STATES = frozenset(
     {"settings_accepted", "starts_outputs_missing", "start"}
 )
@@ -58,6 +63,7 @@ TSV_COLUMNS: tuple[str, ...] = (
     "wall_s",
     "diff_same_point",
     "diff_end_vs_end",
+    "case_own_check",
 )
 
 
@@ -169,6 +175,7 @@ class SweepRecord:
         wall_s: Wall-clock duration in seconds, formatted to two decimals.
         diff_same_point: Comparison against MESA at a matched point.
         diff_end_vs_end: End-to-end comparison against MESA's final row.
+        case_own_check: Outcome of the case's own MESA extras check.
     """
 
     group: str
@@ -182,6 +189,7 @@ class SweepRecord:
     wall_s: str
     diff_same_point: str
     diff_end_vs_end: str
+    case_own_check: str = "—"
 
     def as_tsv_row(self) -> str:
         """Format this record as a single tab-separated row."""
@@ -893,10 +901,19 @@ def run_single_case(entry: dict[str, Any], cfg: SweepConfig) -> SweepRecord:
         how_far, steps_retries, diff_same, diff_end = _summarize_completed(
             run_txt, hist, ref
         )
+        case_own_check = case_checks.evaluate_case_dir(
+            case, case_out, test_suite_dir=cfg.test_suite_dir
+        ).summary
     elif timed_out:
         how_far, steps_retries, diff_same, diff_end = _summarize_timeout(
             stderr_text or "", ref
         )
+        if case in case_checks.CHECKED_CASES:
+            case_own_check = "n/a (timeout)"
+        elif case in case_checks.STOP_RULE_CASES:
+            case_own_check = "— (stop_rule)"
+        else:
+            case_own_check = "—"
     else:
         how_far, steps_retries, diff_same, diff_end = (
             "no_step",
@@ -904,6 +921,12 @@ def run_single_case(entry: dict[str, Any], cfg: SweepConfig) -> SweepRecord:
             "-",
             "-",
         )
+        if case in case_checks.CHECKED_CASES:
+            case_own_check = "n/a (did not finish)"
+        elif case in case_checks.STOP_RULE_CASES:
+            case_own_check = "— (stop_rule)"
+        else:
+            case_own_check = "—"
 
     return SweepRecord(
         group=group,
@@ -917,6 +940,7 @@ def run_single_case(entry: dict[str, Any], cfg: SweepConfig) -> SweepRecord:
         wall_s=f"{wall_s:.2f}",
         diff_same_point=diff_same,
         diff_end_vs_end=diff_end,
+        case_own_check=case_own_check,
     )
 
 
@@ -995,23 +1019,24 @@ def render_grouped_markdown(
         f"Total accepted cases swept: {len(records)}",
         "",
         "| Case | Start | How far | Why it stopped | Steps (retries)"
-        " | Wall (s) | Diff vs MESA @ same point |",
-        "|---|---|---|---|---:|---:|---|",
+        " | Wall (s) | Diff vs MESA @ same point | Case's own check |",
+        "|---|---|---|---|---:|---:|---|---|",
     ]
     for key, title in GROUP_ORDER:
         items = sorted(by_group.get(key, []), key=lambda r: r.case)
         if not items:
             continue
-        lines.append(f"| **{title} ({counts[key]})** | | | | | | |")
+        lines.append(f"| **{title} ({counts[key]})** | | | | | | | |")
         for rec in items:
             why_short = rec.why_stopped.replace("|", "\\|")
             diff_text = rec.diff_same_point
             if rec.diff_end_vs_end not in ("-", ""):
                 diff_text = f"{diff_text} (end: {rec.diff_end_vs_end})"
+            check_short = rec.case_own_check.replace("|", "\\|")
             lines.append(
                 f"| `{rec.case}` | `{rec.start}` | {rec.how_far} "
                 f"| {why_short} | {rec.steps_retries} | {rec.wall_s} "
-                f"| {diff_text} |"
+                f"| {diff_text} | {check_short} |"
             )
     body = "\n".join(lines) + "\n"
     if xc_rows:
