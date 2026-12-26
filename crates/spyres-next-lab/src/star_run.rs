@@ -475,6 +475,14 @@ pub fn run_with(
     {
         cfg.wind_engine_remap = false;
     }
+    if env
+        .word("STAR_WIND_RULE", &["thick", "three-region"])?
+        .as_deref()
+        == Some("three-region")
+    {
+        cfg.wind_mass_rule =
+            spyres_next_star::wind_mesh::WindMassRule::MesaThreeRegion;
+    }
     // `STAR_ENERGY=0|1` (lab, `#2225`): the energy check of every step;
     // unset keeps the default (on).
     cfg.energy_check = flag("STAR_ENERGY", cfg.energy_check)?;
@@ -1772,6 +1780,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_THERMOHALINE", Form::Real),
     ("STAR_VETO", Form::Real),
     ("STAR_WIND_REMAP", Form::Words(&["legacy", "engine"])),
+    ("STAR_WIND_RULE", Form::Words(&["thick", "three-region"])),
 ];
 
 /// One `STAR_OVERSHOOT` set (see where `main` reads it).

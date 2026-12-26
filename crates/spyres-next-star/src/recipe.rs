@@ -197,6 +197,8 @@ pub struct StarConfig {
     /// Winds through the engine's conservative remap with a homologous
     /// starting guess ([`WindMesh::engine_remap`]).
     pub wind_engine_remap: bool,
+    /// Mass-adjustment mesh rule used by [`WindMesh`].
+    pub wind_mass_rule: crate::wind_mesh::WindMassRule,
     /// Remesh every step by MESA's mesh functions ([`StarMesh`]); `false`
     /// keeps the starting mesh.
     pub remesh: bool,
@@ -620,6 +622,7 @@ impl StarConfig {
             surface_half_cell: true,
             surface: crate::surface::Surface::Grey,
             wind_engine_remap: true,
+            wind_mass_rule: crate::wind_mesh::WindMassRule::ThickLayer,
             remesh: false,
             mesh_delta_coeff: 1.0,
             mesh_min_dq_for_xa: 1e-6,
@@ -1005,7 +1008,8 @@ impl StarConfig {
     ) -> Components<Exact, StarRecipe> {
         let diffusion_eos = eos.fast().cloned();
         let mut mesh = StarMesh::new(
-            WindMesh::new(self.wind_engine_remap),
+            WindMesh::new(self.wind_engine_remap)
+                .with_rule(self.wind_mass_rule),
             &eos,
             Arc::clone(&net),
             self.remesh,
@@ -1266,6 +1270,7 @@ impl StarConfig {
             surface_half_cell,
             surface,
             wind_engine_remap,
+            wind_mass_rule,
             remesh,
             mesh_delta_coeff,
             mesh_min_dq_for_xa,
@@ -1379,6 +1384,7 @@ impl StarConfig {
             ("surface_half_cell", d(surface_half_cell)),
             ("surface", surface.describe()),
             ("wind_engine_remap", d(wind_engine_remap)),
+            ("wind_mass_rule", d(wind_mass_rule)),
             ("remesh", d(remesh)),
             ("mesh_delta_coeff", d(mesh_delta_coeff)),
             ("mesh_min_dq_for_xa", d(mesh_min_dq_for_xa)),
