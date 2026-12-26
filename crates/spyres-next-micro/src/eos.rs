@@ -13,7 +13,7 @@ use spyres_next_engine::error::MicroError;
 use spyres_next_engine::micro::{
     BatchKey, BatchOutput, EosOut, Provider, ProviderKind, ThermoBatch,
 };
-use spyres_next_eos::{FastEos, ZoneEos};
+use spyres_next_eos::{FastEos, SkyePhaseMode, ZoneEos};
 use spyres_next_num::{CostCounters, Exact, MathPolicy, WorkEvent};
 
 use crate::consts::CRAD;
@@ -63,6 +63,19 @@ impl OracleEos {
             side: Arc::new(Mutex::new(Vec::new())),
             fast,
         }
+    }
+
+    /// Rebuilds with the given `Skye` phase-transition mode when it differs
+    /// from the current mode.
+    #[must_use]
+    pub fn with_skye_phase_mode(mut self, mode: SkyePhaseMode) -> Self {
+        if self.fast.as_ref().is_some_and(|f| f.phase_mode() == mode) {
+            return self;
+        }
+        self.fast = FastEos::new(self.chem_id.clone())
+            .ok()
+            .map(|f| Arc::new(f.with_phase_mode(mode)));
+        self
     }
 
     /// The side table the opacity oracle reads.

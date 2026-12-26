@@ -104,7 +104,6 @@ pub const MISSING: &[&str] = &[
     "composition: burn and mixing coupled implicitly, then the structure (Lie split); MESA couples all in one Newton",
     "burn: backward Euler at rho, T extrapolated linearly from the previous step (start-of-step on the first); eps_nuc in the structure solve at the iterate",
     "mixing: diffusion D = D_MLT implicit, split",
-    "energy: cell-centred P dV (the start-energy source is written on its own line)",
     "network: species and their count from the network (species.rs); the composition solve is compiled for the counts in compose::SIZES (4 to 29 species) and refuses others, so mesa_80.net does not run",
     "stops: only xa_central_lower_limit (h1), log_L_upper_limit and the step count; Teff_lower_limit, Lnuc_div_L_zams_limit, stop_near_zams and MESA's other stop conditions are not implemented",
 ];
@@ -249,6 +248,10 @@ pub fn missing(cfg: &StarConfig) -> Vec<String> {
             m.min_d_mix
         ),
     ));
+    out.push(match cfg.energy_form {
+        crate::physics::EnergyForm::TotalEnergy => "energy: MESA's dedt total-energy form (face work and potential; the start-energy source is written on its own line)".to_owned(),
+        crate::physics::EnergyForm::LocalWork => "energy: cell-centred P dV (LocalWork; the start-energy source is written on its own line)".to_owned(),
+    });
     out.extend(MISSING.iter().map(|m| (*m).to_owned()));
     out
 }

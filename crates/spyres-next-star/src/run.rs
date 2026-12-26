@@ -139,7 +139,8 @@ impl Micro {
                 net.species.names()
             )));
         }
-        let eos = OracleEos::new(sp.iter().map(|s| s.chem_id).collect());
+        let eos = OracleEos::new(sp.iter().map(|s| s.chem_id).collect())
+            .with_skye_phase_mode(cfg.skye_phase_mode);
         let kap = OracleKap::new(
             &eos,
             &spyres_next_micro::KapConfig {

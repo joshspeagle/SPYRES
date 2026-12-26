@@ -12,14 +12,22 @@
 //! already borrows, so the burned composition and `burn_avg_epsnuc` are
 //! MESA's.
 
-use spyres_const::LN10;
-use spyres_eos::{EosConfig, HelmTable};
-use spyres_net::{burn_1_zone, Burn1ZoneInput};
+use std::sync::Arc;
+
+use spyres_chem::{get_composition_info, NuclideCatalog, SpeciesProps};
+use spyres_const::{LN10, QCONV};
+use spyres_eos::{
+    eos_dt_get_from_weights_with_tables, CmsTableSet, EosConfig, EosDtTableSet,
+    HelmTable, I_ETA,
+};
+use spyres_net::burn_stepper::{stifbs, StifbsState};
+use spyres_net::{burn_1_zone, Burn1ZoneInput, NetError};
 
 pub use spyres_net::NetGeneralInfo;
+use spyres_next_num::{Exact, MathPolicy as _};
 use spyres_rates::ScreeningMode;
 
-use crate::provider::CompiledNetwork;
+use crate::provider::{CompiledNetwork, NetWorkspace, ZoneNet};
 
 /// MESA's controls of the split burn (`star/defaults/controls.defaults`).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -122,4 +130,393 @@ pub fn burn_cell(
         eps_neu_total: out.eps_neu_total,
         accepted: out.naccpt,
     })
+}
+
+/// The factor on `op_split_burn_eps` and `op_split_burn_odescal` with which
+/// a star's split burn integrates when it starts each cell from
+/// [`FIRST_SUBSTEP_FRACTION`] of the cell's rate time instead of MESA's
+/// `1d-16` s, chosen so that this costs no accuracy: against a burn `1e4`
+/// times tighter, the largest and the median error of the burned mass
+/// fractions and of `burn_avg_epsnuc` stay at or below those of MESA's
+/// start on the split cells of six `cburn_inward` steps (1751 cells) and
+/// of the first `20M_pre_ms_to_core_collapse` core-collapse step (506
+/// cells) (`#2205`).
+pub const TOLERANCE_FACTOR: f64 = 0.1;
+
+/// The first substep of a star's split burn as a fraction of the cell's
+/// rate time `min_i max(Y_i, odescal) / |dY_i/dt|`, small enough that a
+/// cell whose composition was just mixed out of equilibrium resolves its
+/// fast species, as MESA's `1d-16` s does (a cell's substep at the end
+/// of its previous burn, carried over, does not: on `cburn_inward` it
+/// left `burn_avg_epsnuc` errors of up to `1e-2` of the largest).
+pub const FIRST_SUBSTEP_FRACTION: f64 = 1e-6;
+
+/// `|Delta ln Ye|` since the last equation-of-state call above which a
+/// cell's degeneracy is taken from a new call ([`SplitBurner`]).
+pub const ETA_REFRESH_DLN_YE: f64 = 1e-2;
+
+/// The smallest substep of the integration (s), MESA's
+/// `stpmin = stptry * 1d-12` with `stptry = 1d-16`
+/// (`net/private/net_burn.f90:242-244`).
+const STPMIN: f64 = 1e-28;
+
+/// One cell's split burn by [`SplitBurner::burn`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct BurnedCell {
+    /// The burned cell, as [`burn_cell`] reports it.
+    pub cell: SplitBurnCell,
+    /// Right-hand-side and Jacobian evaluations.
+    pub evals: (usize, usize),
+    /// The largest `|Delta ln Ye|` of an accepted state from the
+    /// equation-of-state call whose degeneracy the network read (0 when
+    /// it reads none).
+    pub max_dln_ye: f64,
+    /// Equation-of-state calls of the burn.
+    pub eos_calls: usize,
+}
+
+/// The degeneracy of a cell as its electron fraction changes: `eta` and
+/// `d eta / d ln rho` (at fixed `T` and composition, which for the
+/// electron gas is `d eta / d ln(rho Ye)`) from one equation-of-state call
+/// at `Ye = ye0`, `eta(Ye) = eta0 + slope ln(Ye / ye0)`.
+#[derive(Debug, Clone, Copy)]
+struct EtaOfYe {
+    eta0: f64,
+    slope: f64,
+    d_eta_d_ln_t: f64,
+    ln_ye0: f64,
+}
+
+/// The work of one cell's burn ([`SplitBurner::burn`]).
+struct Work {
+    ws: NetWorkspace,
+    zn: ZoneNet,
+    /// Mass fractions of the evaluated state.
+    x: Vec<f64>,
+    eta: Option<EtaOfYe>,
+    max_dln_ye: f64,
+    eos_calls: usize,
+    /// Whether the evaluated state is an accepted one.
+    accepted: bool,
+    evals: (usize, usize),
+}
+
+/// The operator-split burn of one cell on the run's compiled network
+/// (`#2205`): MESA's integrator (`spyres-net`'s port of `netint` and
+/// `stifbs`, `net/private/net_burn_support.f90`) with the compiled
+/// network's right-hand side and Jacobian, where MESA's `burn_1_zone`
+/// evaluates its own network and calls the equation of state at every
+/// evaluation for a degeneracy that only weak rates read
+/// (`net/private/net_burn.f90:406-470`). A network that reads no
+/// degeneracy ([`CompiledNetwork::reads_eta`]) makes no equation-of-state
+/// call; one that does takes `eta` from one call per cell, follows its
+/// electron fraction (`EtaOfYe`), and calls again when `|Delta ln Ye|`
+/// at an accepted state passes [`ETA_REFRESH_DLN_YE`]. The Jacobian omits `d eta / dY`, as
+/// MESA's does.
+///
+/// Departures from MESA's split burn: the degeneracy as above, and the
+/// network's arithmetic from `ln T` and `ln rho`; a star also chooses the
+/// first substep and tolerances ([`FIRST_SUBSTEP_FRACTION`],
+/// [`TOLERANCE_FACTOR`]).
+#[derive(Debug)]
+pub struct SplitBurner {
+    net: Arc<CompiledNetwork>,
+    chem_id: Vec<usize>,
+    aion: Vec<f64>,
+    qiso: Vec<f64>,
+    props: SpeciesProps,
+    eos: Option<(
+        &'static HelmTable,
+        &'static EosDtTableSet,
+        &'static CmsTableSet,
+    )>,
+}
+
+impl SplitBurner {
+    /// The burner of `net`, with every table it reads loaded (so the
+    /// burns that follow, on any number of threads, find them loaded).
+    ///
+    /// # Errors
+    /// An unknown isotope or a missing equation-of-state table.
+    pub fn new(net: Arc<CompiledNetwork>) -> Result<Self, String> {
+        let nuc = NuclideCatalog::builtin_ref();
+        let chem_id = net.general_info().chem_id.clone();
+        let props = SpeciesProps::from_catalog(nuc, &chem_id)
+            .map_err(|e| format!("split burn: {e}"))?;
+        // `aion`: MESA's `chem_isos% Z_plus_N`.
+        let aion = props.a.clone();
+        let qiso = chem_id
+            .iter()
+            .map(|&c| nuc.get_q(c).map_err(|e| format!("split burn: {e}")))
+            .collect::<Result<Vec<_>, _>>()?;
+        let eos = if net.reads_eta() {
+            let ht =
+                HelmTable::builtin().map_err(|e| format!("HELM table: {e}"))?;
+            Some((ht, EosDtTableSet::builtin(), CmsTableSet::builtin()))
+        } else {
+            None
+        };
+        Ok(Self {
+            net,
+            chem_id,
+            aion,
+            qiso,
+            props,
+            eos,
+        })
+    }
+
+    /// The degeneracy of mass fractions `x` at `(lg_rho, lg_t)`.
+    fn eta_at(
+        &self,
+        x: &[f64],
+        lg_rho: f64,
+        lg_t: f64,
+    ) -> Result<EtaOfYe, NetError> {
+        let Some((ht, dt_tables, cms)) = self.eos else {
+            return Err(NetError::IntegrationError("no EOS tables".into()));
+        };
+        let nuc = NuclideCatalog::builtin_ref();
+        let comp = get_composition_info(nuc, &self.chem_id, x, false)
+            .map_err(|e| NetError::IntegrationError(e.to_string()))?;
+        let eos = eos_dt_get_from_weights_with_tables(
+            ht,
+            dt_tables,
+            cms,
+            comp.xh,
+            comp.xz,
+            spyres_math::exp10(lg_rho),
+            lg_rho,
+            spyres_math::exp10(lg_t),
+            lg_t,
+            comp.abar,
+            comp.zbar,
+            x,
+            &self.props.z_int,
+            &self.props.z,
+            &self.props.w,
+            &self.props.a,
+            &EosConfig::default(),
+        )
+        .map_err(|e| NetError::IntegrationError(e.to_string()))?;
+        Ok(EtaOfYe {
+            eta0: eos.res[I_ETA],
+            slope: eos.d_dlnd[I_ETA],
+            d_eta_d_ln_t: eos.d_dln_t[I_ETA],
+            ln_ye0: Exact::ln(comp.ye),
+        })
+    }
+
+    /// Burns one cell of mass fractions `x` (network order) for `dt`
+    /// seconds at fixed `ln T` and `ln rho`, starting from the substep
+    /// `h0` (s), or from [`FIRST_SUBSTEP_FRACTION`] of the cell's rate
+    /// time when `None`.
+    ///
+    /// # Errors
+    /// The integrator's or the network's failure, as text.
+    #[allow(clippy::too_many_lines)]
+    pub fn burn(
+        &self,
+        x: &[f64],
+        ln_t: f64,
+        ln_rho: f64,
+        dt: f64,
+        ctl: &SplitBurnControls,
+        h0: Option<f64>,
+    ) -> Result<BurnedCell, String> {
+        let ns = self.aion.len();
+        if x.len() != ns {
+            return Err(format!(
+                "split burn: {} mass fractions for {ns} species",
+                x.len()
+            ));
+        }
+        let (lg_t, lg_rho) = (ln_t / LN10, ln_rho / LN10);
+        let nuc = NuclideCatalog::builtin_ref();
+        let mut w = Work {
+            ws: self.net.workspace(),
+            zn: ZoneNet::default(),
+            x: vec![0.0; ns],
+            eta: None,
+            max_dln_ye: 0.0,
+            eos_calls: 0,
+            accepted: false,
+            evals: (0, 0),
+        };
+        let eval = |y: &mut [f64], w: &mut Work| -> Result<(), NetError> {
+            for i in 0..ns {
+                if !y[i].is_finite() {
+                    return Err(NetError::IntegrationError(format!(
+                        "bad y[{i}]={}",
+                        y[i]
+                    )));
+                }
+                // `net_burn.f90:427-430`, as `burn_1_zone`.
+                y[i] = y[i].clamp(1e-30, 1.0);
+                w.x[i] = y[i] * self.aion[i];
+            }
+            let comp = get_composition_info(nuc, &self.chem_id, &w.x, false)
+                .map_err(|e| NetError::IntegrationError(e.to_string()))?;
+            let mut eta = [0.0; 3];
+            if self.eos.is_some() {
+                let ln_ye = Exact::ln(comp.ye);
+                // The equation of state is called only at accepted
+                // states: the trial states of a substep may be far from
+                // any composition the cell reaches.
+                let e = match w.eta {
+                    Some(e) if !w.accepted => e,
+                    Some(e)
+                        if (ln_ye - e.ln_ye0).abs() <= ETA_REFRESH_DLN_YE =>
+                    {
+                        w.max_dln_ye =
+                            w.max_dln_ye.max((ln_ye - e.ln_ye0).abs());
+                        e
+                    }
+                    _ => {
+                        if let Some(e) = w.eta {
+                            w.max_dln_ye =
+                                w.max_dln_ye.max((ln_ye - e.ln_ye0).abs());
+                        }
+                        w.eos_calls += 1;
+                        let e = self.eta_at(&w.x, lg_rho, lg_t)?;
+                        w.eta = Some(e);
+                        e
+                    }
+                };
+                eta = [
+                    e.eta0 + e.slope * (ln_ye - e.ln_ye0),
+                    e.slope,
+                    e.d_eta_d_ln_t,
+                ];
+            }
+            self.net
+                .eval_zone::<Exact>(
+                    &mut w.ws, &w.x, ln_rho, ln_t, comp.abar, comp.zbar, eta,
+                    &mut w.zn,
+                )
+                .map_err(|e| NetError::IntegrationError(e.0))
+        };
+        let mut derivs =
+            |_t: f64, y: &mut [f64], f: &mut [f64], w: &mut Work| {
+                w.evals.0 += 1;
+                eval(y, w)?;
+                f[..ns].copy_from_slice(&w.zn.dydt);
+                Ok(())
+            };
+        let mut jakob =
+            |_t: f64, y: &mut [f64], dfdy: &mut [f64], w: &mut Work| {
+                w.evals.1 += 1;
+                eval(y, w)?;
+                // Row-major for the integrator; the network's is column-major.
+                for i in 0..ns {
+                    for j in 0..ns {
+                        dfdy[i * ns + j] = w.zn.jac[i + j * ns];
+                    }
+                }
+                Ok(())
+            };
+        let eps = ctl.eps;
+        let odescal = ctl.odescal;
+        let max_steps = ctl.max_steps.max(1);
+        let mut y: Vec<f64> =
+            x.iter().zip(&self.aion).map(|(x, a)| x / a).collect();
+        let mut state = StifbsState::default();
+        let (mut dens, mut dmat) = (vec![0.0; ns * ns], vec![0.0; ns * ns]);
+        let mut dydx = vec![0.0; ns];
+        let mut yscal = vec![0.0; ns];
+        let (mut t, mut hdid, mut hnext) = (0.0_f64, 0.0_f64, 0.0_f64);
+        let mut nok = 0_usize;
+        let mut h = 0.0_f64;
+        let mut done = false;
+        let fail = |e: NetError| format!("split burn: {e}");
+        for nstp in 1..=max_steps {
+            for v in &mut y {
+                *v = v.clamp(1e-30, 1.0);
+            }
+            w.accepted = true;
+            derivs(t, &mut y, &mut dydx, &mut w).map_err(fail)?;
+            w.accepted = false;
+            for i in 0..ns {
+                yscal[i] = y[i].abs().max(odescal);
+            }
+            if nstp == 1 {
+                h = h0.unwrap_or_else(|| {
+                    FIRST_SUBSTEP_FRACTION * rate_time(&yscal, &dydx)
+                });
+            }
+            if t + h > dt {
+                h = dt - t;
+            }
+            stifbs(
+                &mut y,
+                &dydx,
+                ns,
+                &mut t,
+                h,
+                eps,
+                &yscal,
+                &mut hdid,
+                &mut hnext,
+                &mut state,
+                &mut dens,
+                &mut dmat,
+                &mut w,
+                &mut derivs,
+                &mut jakob,
+            )
+            .map_err(fail)?;
+            // MESA's `burn_num_iters` counts the steps taken at the
+            // tried size (`net_burn_support.f90:96-100`).
+            nok += usize::from(hdid == h);
+            if t >= dt {
+                done = true;
+                break;
+            }
+            h = hnext;
+            if h.abs() < STPMIN {
+                return Err(format!(
+                    "split burn: |h|={} < stpmin={STPMIN}",
+                    h.abs()
+                ));
+            }
+        }
+        if !done {
+            return Err(format!("split burn: more than {max_steps} steps"));
+        }
+        let mut ergs = 0.0;
+        let mut x_end = vec![0.0; ns];
+        for i in 0..ns {
+            x_end[i] = y[i] * self.aion[i];
+            ergs += self.qiso[i] * (x_end[i] - x[i]) / self.aion[i];
+        }
+        let eps_neu_total = w.zn.eps_neu_total;
+        Ok(BurnedCell {
+            cell: SplitBurnCell {
+                x_end,
+                avg_eps_nuc: ergs * QCONV / dt - eps_neu_total,
+                eps_neu_total,
+                accepted: nok,
+            },
+            evals: w.evals,
+            max_dln_ye: w.max_dln_ye,
+            eos_calls: w.eos_calls,
+        })
+    }
+}
+
+/// A cell's rate time (s): the shortest time in which a species changes
+/// by its error scale, `min_i yscal_i / |dY_i/dt|` (MESA's `1d-16` s when
+/// nothing changes).
+fn rate_time(yscal: &[f64], dydt: &[f64]) -> f64 {
+    let mut h = f64::INFINITY;
+    for (s, f) in yscal.iter().zip(dydt) {
+        if *f != 0.0 {
+            h = h.min(s / f.abs());
+        }
+    }
+    if h.is_finite() {
+        h
+    } else {
+        1e-16
+    }
 }

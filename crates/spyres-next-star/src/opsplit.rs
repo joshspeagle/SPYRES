@@ -22,6 +22,14 @@
 //! A cell keeps its branch for the whole step (the test is on the start
 //! temperature), and every try burns again from the unburned start, as
 //! MESA's retry restores `xa` from `xa_start` before the next attempt.
+//!
+//! The burn itself is [`SplitBurner`]'s, on the run's compiled network,
+//! from a first substep of
+//! [`FIRST_SUBSTEP_FRACTION`](spyres_next_net::split_burn::FIRST_SUBSTEP_FRACTION)
+//! of each cell's rate time at the tolerances tightened by
+//! [`TOLERANCE_FACTOR`], where MESA starts every cell at `1d-16` s
+//! (`net/private/net_burn.f90:242-243`): as accurate, with fewer substeps
+//! (`#2205`).
 
 use std::sync::{Arc, Mutex};
 
@@ -30,9 +38,8 @@ use rayon::prelude::*;
 use spyres_next_engine::error::EngineError;
 use spyres_next_engine::state::{SpeciesMajor, State};
 use spyres_next_net::provider::CompiledNetwork;
-use spyres_next_net::split_burn::NetGeneralInfo;
 use spyres_next_net::split_burn::{
-    burn_cell, star_net_info, SplitBurnControls,
+    SplitBurnControls, SplitBurner, TOLERANCE_FACTOR,
 };
 use spyres_next_num::{Exact, MathPolicy as _};
 
@@ -80,8 +87,7 @@ impl SplitTry {
 #[derive(Debug)]
 pub struct OpSplit {
     settings: OpSplitSettings,
-    g: NetGeneralInfo,
-    rate_factors: Vec<f64>,
+    burner: SplitBurner,
     record: Mutex<SplitTry>,
 }
 
@@ -89,20 +95,20 @@ pub struct OpSplit {
 pub type SharedOpSplit = Arc<OpSplit>;
 
 impl OpSplit {
-    /// The split burn on `net`, with the star's strong-rate cut `log_tcut`
-    /// and fake Fe56 electron-capture settings `fe56ec` (factor,
-    /// threshold K; [`star_net_info`]).
+    /// The split burn on the run's network `net`, which carries the
+    /// star's strong-rate cut, fake Fe56 electron-capture settings and
+    /// rate factors.
+    ///
+    /// # Panics
+    /// When a table the burn reads is missing (a setup error, found
+    /// before the first step).
     #[must_use]
-    pub fn new(
-        settings: OpSplitSettings,
-        net: &CompiledNetwork,
-        log_tcut: [f64; 2],
-        fe56ec: (f64, f64),
-    ) -> Self {
+    pub fn new(settings: OpSplitSettings, net: &Arc<CompiledNetwork>) -> Self {
+        let burner = SplitBurner::new(Arc::clone(net))
+            .unwrap_or_else(|e| panic!("op_split_burn: {e}"));
         Self {
             settings,
-            g: star_net_info(net, log_tcut, fe56ec.0, fe56ec.1),
-            rate_factors: net.rate_factors().to_vec(),
+            burner,
             record: Mutex::new(SplitTry::default()),
         }
     }
@@ -136,33 +142,45 @@ impl OpSplit {
             .iter()
             .map(|&k| (0..ns).map(|s| state.x.get(s, k)).collect())
             .collect();
+        let ctl = SplitBurnControls {
+            eps: self.settings.burn.eps * TOLERANCE_FACTOR,
+            odescal: self.settings.burn.odescal * TOLERANCE_FACTOR,
+            ..self.settings.burn
+        };
         let outs = hot
             .par_iter()
             .zip(starts.par_iter())
             .map(|(&k, x)| {
-                burn_cell(
-                    &self.g,
-                    &self.rate_factors,
-                    x,
-                    state.ln_t[k],
-                    state.ln_rho[k],
-                    dt,
-                    &self.settings.burn,
-                )
-                .map_err(|e| EngineError::Component {
-                    component: "star-op-split-burn",
-                    message: format!("zone {k}: {e}"),
-                })
+                self.burner
+                    .burn(x, state.ln_t[k], state.ln_rho[k], dt, &ctl, None)
+                    .map_err(|e| EngineError::Component {
+                        component: "star-op-split-burn",
+                        message: format!("zone {k}: {e}"),
+                    })
             })
             .collect::<Result<Vec<_>, _>>()?;
         let mut avg_eps = vec![0.0; nz];
         let mut max_steps = 0;
+        let mut max_dln_ye = 0.0_f64;
         for (&k, o) in hot.iter().zip(&outs) {
-            for (s, v) in o.x_end.iter().enumerate() {
+            for (s, v) in o.cell.x_end.iter().enumerate() {
                 state.x.species_mut(s)[k] = *v;
             }
-            avg_eps[k] = o.avg_eps_nuc;
-            max_steps = max_steps.max(o.accepted);
+            avg_eps[k] = o.cell.avg_eps_nuc;
+            max_steps = max_steps.max(o.cell.accepted);
+            max_dln_ye = max_dln_ye.max(o.max_dln_ye);
+        }
+        if std::env::var_os("SPYRES_SPLIT_STATS").is_some() {
+            let (nf, nj, ne) = outs.iter().fold((0, 0, 0), |a, o| {
+                (a.0 + o.evals.0, a.1 + o.evals.1, a.2 + o.eos_calls)
+            });
+            eprintln!(
+                "split burn: age {:e} dt {dt:e} cells {} \
+                 rhs {nf} jac {nj} eos {ne} max_steps {max_steps} \
+                 max|dlnYe| {max_dln_ye:e}",
+                state.age,
+                hot.len()
+            );
         }
         let x_burned = state.x.clone();
         let mut rec = self.record.lock().map_err(|_| poisoned())?;

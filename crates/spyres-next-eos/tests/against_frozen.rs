@@ -1,5 +1,7 @@
 //! The new EOS against the frozen `eosDT` blend at identical inputs, on a
-//! grid of states and compositions that needs no captures (#2225).
+//! grid of states and compositions that needs no captures (#2225). The
+//! comparisons across freezing use [`SkyePhaseMode::Standard`], MESA's form;
+//! the default smooth form departs from it there on purpose (#2341).
 
 use spyres_eos::{
     get_skye_alfa, EosConfig, HelmTable, SkyeSolidMixingRule, I_LATENT_DDLNT,
@@ -10,7 +12,7 @@ use spyres_next_engine::micro::{
 };
 use spyres_next_engine::state::SpeciesMajor;
 use spyres_next_eos::oracle::frozen_eos_out;
-use spyres_next_eos::{FastEos, Route};
+use spyres_next_eos::{FastEos, Route, SkyePhaseMode};
 use spyres_next_num::CostCounters;
 
 /// h1, he3, he4, c12, n14, o16, ne20, mg24 by frozen chemical id.
@@ -77,7 +79,9 @@ fn fields(o: &EosOut) -> [&Field; 9] {
 fn new_eos_matches_frozen_within_1e_12_on_a_state_grid() {
     let ids = chem_ids();
     let b = grid_batch();
-    let eos = FastEos::new(ids.clone()).unwrap();
+    let eos = FastEos::new(ids.clone())
+        .unwrap()
+        .with_phase_mode(SkyePhaseMode::Standard);
     let mut n_out = EosOut::default();
     n_out.resize(b.len());
     eos.eval_batch(
@@ -195,7 +199,9 @@ fn skye_liquid_shortcut_is_taken_only_where_the_frozen_phase_is_exactly_liquid_a
 ) {
     let (ids, b) = white_dwarf_batch();
     let cfg = EosConfig::default();
-    let eos = FastEos::new(ids.clone()).unwrap();
+    let eos = FastEos::new(ids.clone())
+        .unwrap()
+        .with_phase_mode(SkyePhaseMode::Standard);
     let routes = eos.eval_zones(&b).unwrap();
     let frozen = spyres_next_eos::oracle::frozen_zones(&ids, &cfg, &b);
     let (mut shortcut, mut solid, mut blurred, mut crossings) = (0, 0, 0, 0);
@@ -260,6 +266,48 @@ fn skye_liquid_shortcut_is_taken_only_where_the_frozen_phase_is_exactly_liquid_a
             );
         }
     }
+}
+
+#[test]
+#[allow(clippy::float_cmp)] // exact phase values
+fn default_smooth_freezing_equals_frozen_wherever_a_zone_is_wholly_liquid_or_solid(
+) {
+    let (ids, b) = white_dwarf_batch();
+    let cfg = EosConfig::default();
+    let eos = FastEos::new(ids.clone()).unwrap();
+    let mut n_out = EosOut::default();
+    n_out.resize(b.len());
+    eos.eval_batch(
+        BatchKey::default(),
+        &b,
+        &mut n_out,
+        &mut (),
+        &mut CostCounters::default(),
+    )
+    .unwrap();
+    let f_out = frozen_eos_out(&ids, &cfg, &b);
+    let frozen = spyres_next_eos::oracle::frozen_zones(&ids, &cfg, &b);
+    let (mut liquid, mut solid, mut departs) = (0, 0, 0);
+    for (k, zone) in frozen.iter().enumerate() {
+        let same = fields(&n_out)
+            .iter()
+            .zip(fields(&f_out))
+            .all(|(nf, ff)| within_bounds(nf, ff, k));
+        let phase = zone.res[I_PHASE];
+        if phase == 0.0 || phase == 1.0 {
+            assert!(same, "zone {k} with phase {phase} departs");
+            if phase == 0.0 {
+                liquid += 1;
+            } else {
+                solid += 1;
+            }
+        } else if !same {
+            departs += 1;
+        }
+    }
+    eprintln!("liquid {liquid}, solid {solid}, departs {departs}");
+    assert!(liquid > 0 && solid > 0, "liquid {liquid}, solid {solid}");
+    assert!(departs > 0, "the smooth form differs at the transition");
 }
 
 #[test]

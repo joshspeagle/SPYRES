@@ -36,7 +36,10 @@ use spyres_next_num::{CostCounters, Exact, MathPolicy, WorkEvent};
 use rayon::prelude::*;
 use std::sync::LazyLock;
 
-use crate::skye::{skye_liquid, SkyeResult, SolidConst};
+use crate::skye::{
+    skye_liquid, skye_liquid_with_blur, skye_phase_eval, SkyePhaseMode,
+    SkyeResult, SolidConst,
+};
 use crate::store::StoreOptions;
 use crate::table::{
     CombinedTable, Decline, TableOut, TableSource, NQ, QUANTITIES,
@@ -123,6 +126,7 @@ pub struct FastEos {
     table: CombinedTable,
     solid: Vec<SolidConst>,
     compiled_skye: bool,
+    phase_mode: SkyePhaseMode,
 }
 
 impl FastEos {
@@ -142,6 +146,20 @@ impl FastEos {
     pub fn with_compiled_skye(mut self, on: bool) -> Self {
         self.compiled_skye = on;
         self
+    }
+
+    /// Selects the `Skye` phase-transition mode (default
+    /// [`SkyePhaseMode::SmoothBlur`] with `blur_divisor = 100.0`).
+    #[must_use]
+    pub fn with_phase_mode(mut self, mode: SkyePhaseMode) -> Self {
+        self.phase_mode = mode;
+        self
+    }
+
+    /// Current `Skye` phase-transition mode.
+    #[must_use]
+    pub fn phase_mode(&self) -> SkyePhaseMode {
+        self.phase_mode
     }
 
     /// As [`FastEos::new`] with explicit controls. Controls other than the
@@ -177,6 +195,7 @@ impl FastEos {
             .collect();
         Ok(Self {
             compiled_skye: true,
+            phase_mode: SkyePhaseMode::default(),
             solid,
             chem_id,
             props,
@@ -344,7 +363,7 @@ impl FastEos {
     /// `FreeEOS`) on the fast paths; `None` sends the zone to the frozen
     /// cascade, and an error (a `FreeEOS` table its store cannot serve,
     /// [`crate::table::Decline::Store`]) stops the caller.
-    #[allow(clippy::float_cmp)] // exact blend-fraction tests, as the frozen cascade
+    #[allow(clippy::too_many_arguments, clippy::float_cmp)]
     fn fast_cascade(
         &self,
         ln_rho: f64,
@@ -379,26 +398,68 @@ impl FastEos {
             return Ok(lower()?.map(|tb| ZoneEos::from_table(&tb)));
         }
         let mut sk = EosEvalOutput::zeros(0);
-        let r = skye_liquid(
-            &self.cfg.skye,
-            match Self::ht() {
-                Ok(ht) => ht,
-                Err(_) => return Ok(None),
-            },
-            Exact::exp(ln_t),
-            Exact::exp(ln_rho),
-            comp.abar,
-            comp.zbar,
-            xa,
-            &self.props.z_int,
-            &self.props.w,
-            &self.a_baryon,
-            &self.solid,
-            self.compiled_skye,
-            &mut sk,
-        );
-        if !matches!(r, Ok(SkyeResult::Liquid)) {
+        let Ok(ht) = Self::ht() else {
             return Ok(None);
+        };
+        match self.phase_mode {
+            SkyePhaseMode::Standard => {
+                let r = skye_liquid(
+                    &self.cfg.skye,
+                    ht,
+                    Exact::exp(ln_t),
+                    Exact::exp(ln_rho),
+                    comp.abar,
+                    comp.zbar,
+                    xa,
+                    &self.props.z_int,
+                    &self.props.w,
+                    &self.a_baryon,
+                    &self.solid,
+                    self.compiled_skye,
+                    &mut sk,
+                );
+                if !matches!(r, Ok(SkyeResult::Liquid)) {
+                    return Ok(None);
+                }
+            }
+            SkyePhaseMode::SmoothBlur { blur_divisor } => {
+                // Fast liquid-only path outside `20 * blur`: avoids solid
+                // order-3 derivatives and matches `Standard` bit-for-bit at
+                // `blur_divisor == 100.0`.
+                let r = skye_liquid_with_blur(
+                    &self.cfg.skye,
+                    ht,
+                    Exact::exp(ln_t),
+                    Exact::exp(ln_rho),
+                    comp.abar,
+                    comp.zbar,
+                    xa,
+                    &self.props.z_int,
+                    &self.props.w,
+                    &self.a_baryon,
+                    &self.solid,
+                    self.compiled_skye,
+                    blur_divisor,
+                    &mut sk,
+                );
+                if !matches!(r, Ok(SkyeResult::Liquid)) {
+                    skye_phase_eval(
+                        &self.cfg.skye,
+                        ht,
+                        Exact::exp(ln_t),
+                        Exact::exp(ln_rho),
+                        comp.abar,
+                        comp.zbar,
+                        xa,
+                        &self.props.z_int,
+                        &self.props.w,
+                        &self.a_baryon,
+                        self.phase_mode,
+                        &mut sk,
+                    )
+                    .map_err(|e| e.to_string())?;
+                }
+            }
         }
         if a == 0.0 {
             let mut z = ZoneEos::from_frozen(&sk);

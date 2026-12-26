@@ -649,6 +649,30 @@ pub fn run_with(
         }
         None => {}
     }
+    // `STAR_SKYE_PHASE=standard|blur:<divisor>` (default `blur:100`, `#2341`).
+    if let Some(raw) = env.raw("STAR_SKYE_PHASE") {
+        cfg.skye_phase_mode = match raw.as_str() {
+            "standard" => spyres_next_eos::SkyePhaseMode::Standard,
+            s if s.starts_with("blur:") => {
+                let d: f64 = s["blur:".len()..].parse().map_err(|_| {
+                    format!("STAR_SKYE_PHASE: bad blur divisor in {raw}")
+                })?;
+                if !(d.is_finite() && d > 0.0) {
+                    return Err(format!(
+                        "STAR_SKYE_PHASE: blur divisor must be positive finite, got {d}"
+                    )
+                    .into());
+                }
+                spyres_next_eos::SkyePhaseMode::SmoothBlur { blur_divisor: d }
+            }
+            _ => {
+                return Err(format!(
+                    "STAR_SKYE_PHASE must be standard or blur:<W>, got {raw}"
+                )
+                .into());
+            }
+        };
+    }
     // `STAR_A21_BALANCE=as-mesa|conserving` (lab, `#526`): an `approx21`
     // network's He4 equation counts `he3(a,g)` twice as MESA, or once
     // (the default; every reaction conserves baryon number).
@@ -2164,6 +2188,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_E_START", Form::Words(&["trial", "held"])),
     ("STAR_ENERGY_FORM", Form::Words(&["local", "total"])),
     ("STAR_TIME_SCHEME", Form::Words(&["be", "bdf2"])),
+    ("STAR_SKYE_PHASE", Form::Text),
     ("STAR_FACE_LOG", Form::Flag),
     ("STAR_FAULT_EPS", Form::Real),
     ("STAR_FAULT_KINETIC", Form::Flag),
@@ -2313,6 +2338,7 @@ const CASE_OVERRIDES: &[&str] = &[
     "STAR_ENERGY_FORM",
     "STAR_EPS_MDOT_FACTOR",
     "STAR_TIME_SCHEME",
+    "STAR_SKYE_PHASE",
     "STAR_VELOCITY",
     "STAR_GLITCHES",
     "STAR_LEDOUX",
