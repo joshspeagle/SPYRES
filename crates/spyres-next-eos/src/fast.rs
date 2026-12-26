@@ -162,6 +162,14 @@ impl FastEos {
         self.phase_mode
     }
 
+    /// Whether a non-default [`EosConfig`] bypasses `fast_cascade` while
+    /// [`SkyePhaseMode::SmoothBlur`] is active, falling back to the frozen
+    /// cascade's unsmoothed `min(dF_liq, dF_sol)`.
+    #[must_use]
+    pub fn smooth_blur_bypassed(&self) -> bool {
+        !self.shortcuts && !self.phase_mode.is_standard()
+    }
+
     /// As [`FastEos::new`] with explicit controls. Controls other than the
     /// defaults run every zone through the frozen cascade.
     ///
@@ -469,15 +477,51 @@ impl FastEos {
         if !(a > 0.0 && a < 1.0) {
             return Ok(None);
         }
-        let Some(tb) = lower()? else {
-            return Ok(None);
-        };
-        let tb = ZoneEos::from_table(&tb);
-        let lo = EosEvalOutput {
-            res: tb.res,
-            d_dlnd: tb.d_dlnd,
-            d_dln_t: tb.d_dln_t,
-            d_dxa: Vec::new(),
+        let lo = match lower()? {
+            Some(tb) => {
+                let tb = ZoneEos::from_table(&tb);
+                EosEvalOutput {
+                    res: tb.res,
+                    d_dlnd: tb.d_dlnd,
+                    d_dln_t: tb.d_dln_t,
+                    d_dxa: Vec::new(),
+                }
+            }
+            None if self.phase_mode.is_standard()
+                || sk.res[spyres_eos::I_PHASE] == 0.0
+                || sk.res[spyres_eos::I_PHASE] == 1.0 =>
+            {
+                return Ok(None);
+            }
+            None => {
+                // Keep the smoothed `Skye` evaluation and blend it against
+                // the frozen lower cascade (`use_skye = false`) instead of
+                // dropping back to frozen unsmoothed `min(dF_liq, dF_sol)`.
+                let mut lo_cfg = self.cfg;
+                lo_cfg.use_skye = false;
+                let mut lo = eos_dt_get_from_weights_with_tables(
+                    ht,
+                    self.dt,
+                    self.cms,
+                    comp.xh,
+                    comp.xz,
+                    Exact::exp(ln_rho),
+                    log_rho,
+                    Exact::exp(ln_t),
+                    log_t,
+                    comp.abar,
+                    comp.zbar,
+                    xa,
+                    &self.props.z_int,
+                    &self.azion,
+                    &self.props.w,
+                    &self.a_baryon,
+                    &lo_cfg,
+                )
+                .map_err(|e| e.to_string())?;
+                lo.d_dxa.clear();
+                lo
+            }
         };
         sk.d_dxa.clear();
         let b = blend_eos_results(a, da_dlog_t, da_dlog_rho, false, &lo, &sk);

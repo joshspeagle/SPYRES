@@ -1570,6 +1570,12 @@ pub fn run_with(
     }
     let w = &res.work;
     let mut txt = format!("engine: {}\n{preamble}", crate::ENGINE_STAMP);
+    if res.smooth_blur_bypassed {
+        let _ = writeln!(
+            txt,
+            "skye_smooth_blur: bypassed (non-default EosConfig uses frozen unsmoothed min(dF_liq, dF_sol))"
+        );
+    }
     // A prescribed step the run did not take (#2226): in a case run
     // MESA's step limits act as rails and cut a frozen schedule, and a
     // retry shortens a step; either way the run is off the schedule.

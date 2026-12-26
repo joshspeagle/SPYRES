@@ -257,3 +257,118 @@ fn default_mode_is_blur_100_and_liquid_fast_path_matches_standard_bit_identicall
         ms_def / ms_std.max(1e-9)
     );
 }
+
+#[test]
+fn blended_skye_overlap_matches_fd_and_is_bit_identical_outside_20_widths() {
+    let cat = spyres_chem::NuclideCatalog::builtin_ref();
+    let chem_id: Vec<usize> = ["c12", "o16", "ne22", "si28", "ne20", "mg24"]
+        .iter()
+        .map(|n| cat.get_by_name(n).expect("nuclide").chem_id)
+        .collect();
+    let eos_def = FastEos::new(chem_id.clone()).expect("FastEos default");
+    let eos_std = FastEos::new(chem_id.clone())
+        .expect("FastEos standard")
+        .with_phase_mode(SkyePhaseMode::Standard);
+    let (xa, _, _, abar, zbar) = wd_mixture();
+    let ht = HelmTable::builtin().expect("builtin HELM");
+
+    // 1. Verify `smooth_blur_bypassed()` surfaces non-default EosConfig.
+    assert!(!eos_def.smooth_blur_bypassed());
+    assert!(!eos_std.smooth_blur_bypassed());
+    let mut non_def_cfg = spyres_eos::EosConfig::default();
+    non_def_cfg.skye.use_simple_skye_blends = true;
+    let eos_nd = FastEos::with_config(chem_id, non_def_cfg).expect("non-def");
+    assert!(eos_nd.smooth_blur_bypassed());
+    assert!(!eos_nd
+        .with_phase_mode(SkyePhaseMode::Standard)
+        .smooth_blur_bypassed());
+
+    // 2. Blended CO_wd_z771 overlap point (logRho=3.82, logT in 5.62..5.85,
+    // alfa ~ 0.35): select a point inside Skye's 20 * blur window (where
+    // `fast_cascade` stays on `Route::SkyeBlend` rather than returning
+    // `Ok(None)` for exact frozen parity outside the blur window), verify zero
+    // latent terms, and check primary EOS partials against central FD.
+    let log_rho = 3.82_f64;
+    let ln_rho = log_rho * spyres_const::LN10;
+    let mut overlap_log_t = None;
+    for i in 0..=46 {
+        let log_t = 5.62 + 0.005 * f64::from(i);
+        let (a, _, _) =
+            spyres_eos::get_skye_alfa(ht, log_rho, log_t, abar, zbar);
+        let z = eos_def
+            .eval_zone(ln_rho, log_t * spyres_const::LN10, &xa, 0)
+            .expect("eval overlap");
+        let p = z.res[I_PHASE];
+        if a > 0.0
+            && a < 1.0
+            && z.route == spyres_next_eos::Route::SkyeBlend
+            && p > 0.05
+            && p < 0.95
+        {
+            assert_eq!(z.res[I_LATENT_DDLNT], 0.0);
+            assert_eq!(z.res[I_LATENT_DDLNRHO], 0.0);
+            overlap_log_t = Some((log_t, a, p));
+            break;
+        }
+    }
+    let (log_t0, alfa0, phase0) =
+        overlap_log_t.expect("expected blended overlap point at logRho=3.82");
+    let ln_t0 = log_t0 * spyres_const::LN10;
+    let z0 = eos_def.eval_zone(ln_rho, ln_t0, &xa, 0).expect("z0");
+    let h = 1.0e-6_f64;
+    let ztp = eos_def.eval_zone(ln_rho, ln_t0 + h, &xa, 0).expect("ztp");
+    let ztm = eos_def.eval_zone(ln_rho, ln_t0 - h, &xa, 0).expect("ztm");
+    let zdp = eos_def.eval_zone(ln_rho + h, ln_t0, &xa, 0).expect("zdp");
+    let zdm = eos_def.eval_zone(ln_rho - h, ln_t0, &xa, 0).expect("zdm");
+    let (mut max_rel_t, mut max_rel_d) = (0.0_f64, 0.0_f64);
+    for ch in [I_LN_PGAS, I_LN_E, I_LN_S, I_CHI_T] {
+        let fd_t = (ztp.res[ch] - ztm.res[ch]) / (2.0 * h);
+        let rel_t = (z0.d_dln_t[ch] - fd_t).abs() / fd_t.abs().max(1.0);
+        let fd_d = (zdp.res[ch] - zdm.res[ch]) / (2.0 * h);
+        let rel_d = (z0.d_dlnd[ch] - fd_d).abs() / fd_d.abs().max(1.0);
+        max_rel_t = max_rel_t.max(rel_t);
+        max_rel_d = max_rel_d.max(rel_d);
+    }
+    eprintln!(
+        "BLENDED_OVERLAP logRho={log_rho:.2} logT={log_t0:.3} alfa={alfa0:.3} \
+         phase={phase0:.3} max_rel_t={max_rel_t:.3e} max_rel_d={max_rel_d:.3e}"
+    );
+    assert!(
+        max_rel_t <= 2.0e-4 && max_rel_d <= 2.0e-4,
+        "blended overlap FD mismatch: rel_t={max_rel_t:e} rel_d={max_rel_d:e}"
+    );
+
+    // 3. Bit-identity (0 ULP) with the frozen blend outside 20 blur widths.
+    for log_t in [6.30_f64, 5.00] {
+        let (a, _, _) =
+            spyres_eos::get_skye_alfa(ht, log_rho, log_t, abar, zbar);
+        assert!(
+            a > 0.0 && a < 1.0,
+            "expected blend at logT={log_t}, got a={a}"
+        );
+        let ln_t = log_t * spyres_const::LN10;
+        let z_b = eos_def.eval_zone(ln_rho, ln_t, &xa, 0).expect("blur blend");
+        let z_s = eos_std.eval_zone(ln_rho, ln_t, &xa, 0).expect("std blend");
+        assert_eq!(z_b.route, z_s.route);
+        for ch in [
+            I_LN_PGAS, I_LN_E, I_LN_S, I_CP, I_CV, I_GRAD_AD, I_CHI_T,
+            I_CHI_RHO, I_PHASE,
+        ] {
+            assert_eq!(
+                z_b.res[ch].to_bits(),
+                z_s.res[ch].to_bits(),
+                "logT={log_t} ch={ch} val mismatch"
+            );
+            assert_eq!(
+                z_b.d_dln_t[ch].to_bits(),
+                z_s.d_dln_t[ch].to_bits(),
+                "logT={log_t} ch={ch} d_dln_t mismatch"
+            );
+            assert_eq!(
+                z_b.d_dlnd[ch].to_bits(),
+                z_s.d_dlnd[ch].to_bits(),
+                "logT={log_t} ch={ch} d_dlnd mismatch"
+            );
+        }
+    }
+}
