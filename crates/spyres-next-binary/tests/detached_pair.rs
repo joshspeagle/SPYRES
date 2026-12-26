@@ -1462,3 +1462,186 @@ fn evolve_both_stars_10_steps_from_init_zams_matches_capture_and_mesa() {
         3.0e-2,
     );
 }
+
+fn load_zams_star_mesa_limits(
+    zams_path: &Path,
+    mass_msun: f64,
+) -> (StarEngine, StarConfig, Species) {
+    let mut cfg = StarConfig::new("basic.net", 0.02, 2.0);
+    cfg.first_model_of_run = true;
+    cfg.remesh = true;
+    cfg.varcontrol_target = 1.0e-3;
+    cfg.mesa_limits = true;
+    cfg.mesa_controls =
+        spyres_next_star::mesa_limits::MesaLimitControls::default();
+    cfg.schedule = Vec::new();
+    cfg.conv.option = spyres_next_star::mlt::MltOption::Tdc(
+        spyres_next_star::tdc::TdcControls::mesa(cfg.conv.alpha),
+    );
+    let sp = Species::of_net_name(&cfg.net_name).expect("species");
+    let spec = spyres_next_star::init_zams::ZamsSpec {
+        initial_mass: mass_msun,
+        initial_z: 0.02,
+        initial_y: 0.28,
+        overrides: spyres_next_star::init_mod::StartOverrides::default(),
+    };
+    let loaded =
+        spyres_next_star::init_zams::load_zams_file(zams_path, &sp, &spec)
+            .expect("load_zams_file");
+    let mut state = loaded.state;
+    state.dt = loaded.dt_next.expect("dt_next");
+    let micro = Micro::new(&cfg).expect("microphysics");
+    let comps = cfg.components(
+        micro.eos.clone(),
+        micro.kap.clone(),
+        Arc::clone(&micro.net),
+    );
+    let nucls = nuclides(&species_of_net(&cfg.net_name).expect("nuclides"));
+    let mut e = Engine::new(
+        comps,
+        NoExtras,
+        state,
+        cfg.engine_settings(nucls).expect("settings"),
+    )
+    .expect("engine");
+    e.set_composition_sensitivity(
+        cfg.composition_sensitivity()
+            .expect("composition sensitivity"),
+    )
+    .expect("composition sensitivity");
+    (e, cfg, sp)
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn evolve_both_stars_mesa_limits_mb_onset_at_17() {
+    const LOG_L_DEX_TOL: f64 = 2.5e-3;
+    const LOG_TEFF_DEX_TOL: f64 = 6.0e-4;
+    const P_REL_TOL: f64 = 1.0e-3;
+    const MAX_MODEL: u64 = 200;
+
+    let Some(dir) =
+        binary_capture_dir("evolve_both_stars_mesa_limits_mb_onset_at_17")
+    else {
+        return;
+    };
+    let zams_path = if let Some(d) = std::env::var_os("MESA_DIR") {
+        PathBuf::from(d).join("data/star_data/zams_models/zams_z2m2_y28.data")
+    } else {
+        let skip =
+            std::env::var("SPYRES_REQUIRE_ZERO_SKIPS").is_ok_and(|v| v == "0");
+        assert!(skip, "MESA_DIR unset: cannot locate zams_z2m2_y28.data");
+        return;
+    };
+    assert!(
+        zams_path.is_file(),
+        "missing ZAMS catalog at {}",
+        zams_path.display()
+    );
+
+    let trace = dir.join("trace");
+    let bhist = parse_binary_history(&trace.join("binary_history.data"));
+    let s1hist =
+        parse_binary_history(&trace.join("LOGS1").join("history.data"));
+    let s2hist =
+        parse_binary_history(&trace.join("LOGS2").join("history.data"));
+
+    let (e1, c1, sp1) = load_zams_star_mesa_limits(&zams_path, 1.0);
+    let (e2, c2, sp2) = load_zams_star_mesa_limits(&zams_path, 0.8);
+    eprintln!(
+        "controller=mesa_limits=true star1(mesa_limits={}, varcontrol_target={}) \
+         star2(mesa_limits={}, varcontrol_target={}) max_model={MAX_MODEL}",
+        c1.mesa_limits,
+        c1.mesa_controls.varcontrol_target,
+        c2.mesa_limits,
+        c2.mesa_controls.varcontrol_target,
+    );
+
+    let mut ctrl = BinaryControls::default();
+    ctrl.timestep.fr = 0.01;
+    ctrl.timestep.fr_limit = 1.0e-3;
+    ctrl.max_tries = 12;
+
+    let mut drv = BinaryDriver::new(
+        e1,
+        e2,
+        [c1.conv, c2.conv],
+        [sp1, sp2],
+        0.5 * DAY_S,
+        0.0,
+        ctrl,
+    )
+    .expect("driver");
+
+    let t0 = std::time::Instant::now();
+    let mut total_retries = 0_u32;
+    let mut first_mb_model: Option<u64> = None;
+    let mut last_p_days = 0.0_f64;
+    let mut last_age_yr = 0.0_f64;
+    for m in 1..=MAX_MODEL {
+        let BinaryOutcome::Accepted(rec) = drv.step().expect("binary step")
+        else {
+            panic!("unexpected termination at model {m}");
+        };
+        total_retries += rec.retries;
+        assert_eq!(rec.retries, 0, "unexpected retry at model {m}");
+        assert!(!rec.using_jdot_mb[1], "star 2 MB unexpectedly on at m={m}");
+        if m <= 16 {
+            assert_eq!(rec.jdot_mb, 0.0, "jdot_mb must be 0.0 at m={m}");
+            assert!(!rec.using_jdot_mb[0], "star 1 MB on early at m={m}");
+        } else if m == 17 {
+            assert!(
+                rec.using_jdot_mb[0] && rec.jdot_mb < 0.0,
+                "expected star 1 MB onset at m=17, got {:?} jdot_mb={:.3e}",
+                rec.using_jdot_mb,
+                rec.jdot_mb
+            );
+        }
+        if rec.using_jdot_mb[0] && first_mb_model.is_none() {
+            first_mb_model = Some(m);
+        }
+        last_p_days = rec.period / DAY_S;
+        last_age_yr = rec.age / SECYER;
+    }
+    let elapsed_s = t0.elapsed().as_secs_f64();
+    assert_eq!(first_mb_model, Some(17), "star 1 MB onset must be model 17");
+    assert_eq!(total_retries, 0, "unexpected retries");
+
+    // Compare final model against MESA Base (direct m=MAX_MODEL + HR sanity).
+    let bm = row_by_model(&bhist, MAX_MODEL);
+    let s1m = row_by_model(&s1hist, MAX_MODEL);
+    let s2m = row_by_model(&s2hist, MAX_MODEL);
+    assert_rel(
+        "final P_days vs MESA Base",
+        last_p_days,
+        bm["period_days"],
+        P_REL_TOL,
+    );
+    let h1 = log_l_and_log_teff(drv.star1.state());
+    let h2 = log_l_and_log_teff(drv.star2.state());
+    assert!(
+        (h1.0 - s1m["log_L"]).abs() <= LOG_L_DEX_TOL
+            && (h1.1 - s1m["log_Teff"]).abs() <= LOG_TEFF_DEX_TOL,
+        "star 1 HR mismatch at m={MAX_MODEL}: got={h1:?} mesa=({}, {})",
+        s1m["log_L"],
+        s1m["log_Teff"]
+    );
+    assert!(
+        (h2.0 - s2m["log_L"]).abs() <= LOG_L_DEX_TOL
+            && (h2.1 - s2m["log_Teff"]).abs() <= LOG_TEFF_DEX_TOL,
+        "star 2 HR mismatch at m={MAX_MODEL}: got={h2:?} mesa=({}, {})",
+        s2m["log_L"],
+        s2m["log_Teff"]
+    );
+    eprintln!(
+        "mb17_test: m={MAX_MODEL} wall_s={elapsed_s:.3} age_myr={:.4} \
+         mb_onset={first_mb_model:?} retries={total_retries} \
+         P_rel={:.3e} s1_hr=({:+.3e},{:+.3e}) s2_hr=({:+.3e},{:+.3e})",
+        last_age_yr / 1.0e6,
+        rel_diff(last_p_days, bm["period_days"]),
+        h1.0 - s1m["log_L"],
+        h1.1 - s1m["log_Teff"],
+        h2.0 - s2m["log_L"],
+        h2.1 - s2m["log_Teff"],
+    );
+}
