@@ -1785,6 +1785,67 @@ fn read_overshoot(
     Ok(settings)
 }
 
+/// MESA's mesh functions of composition from all nine slots of
+/// `xa_function_species`, `xa_function_weight` and `xa_function_param`
+/// (defaults included: slot 1 is `he4`, 30, `1e-2`), for the remesher
+/// ([`spyres_next_star::remesh::xa_functions`] says which slots make a
+/// function). A slot whose species is not in the case's network makes no
+/// function, as in MESA (`star/private/mesh_functions.f90:37-62`).
+fn xa_functions(
+    values: &dyn Values,
+    remesh: bool,
+    cfg: &mut StarConfig,
+) -> Class {
+    use spyres_next_star::remesh::{XaFunction, NUM_XA_FUNCTION};
+    let get = |n: &str, j: usize| values.get("controls", n, j);
+    let mut xa = Vec::with_capacity(NUM_XA_FUNCTION);
+    for j in 1..=NUM_XA_FUNCTION {
+        let (Some(weight), Some(param)) = (
+            real(get("xa_function_weight", j)),
+            real(get("xa_function_param", j)),
+        ) else {
+            return refused(
+                "xa_function_weight",
+                &format!("xa_function_weight({j}) or xa_function_param({j}) has no real value"),
+            );
+        };
+        xa.push(XaFunction {
+            species: text(get("xa_function_species", j)),
+            weight,
+            param,
+        });
+    }
+    if !remesh {
+        return Class::Inert("okay_to_remesh = .false.: no remeshing reads it");
+    }
+    let names = [
+        "xa_function_species",
+        "xa_function_weight",
+        "xa_function_param",
+    ];
+    if names
+        .iter()
+        .all(|n| values.set_elements("controls", n).is_empty())
+    {
+        // MESA's default slots: the remesher's default, so that the run
+        // record of such a run does not change.
+        return Class::Honoured(
+            "MESA's default mesh function of composition, 30*log10(X(he4) + 1e-2)".to_owned(),
+        );
+    }
+    let made: Vec<String> = xa
+        .iter()
+        .filter(|f| f.weight > 0.0 && !f.species.is_empty())
+        .map(|f| format!("{} {:e} {:e}", f.species, f.weight, f.param))
+        .collect();
+    cfg.mesh_xa = xa;
+    Class::Honoured(format!(
+        "MESA's mesh functions of composition weight*log10(X + param): {}; a species \
+         outside the network makes none (mesh_functions.f90:37-62)",
+        if made.is_empty() { "none".to_owned() } else { made.join(", ") }
+    ))
+}
+
 /// MESA's `NUM_PREDICTIVE_PARAM_SETS` (`star_data/public/
 /// star_data_def.inc:379`).
 const NUM_PREDICTIVE_SETS: usize = spyres_next_star::predictive::MAX_SETS;
@@ -2229,8 +2290,10 @@ pub fn classify(
             cfg.mesh_ops.1 = flag(get(name)) != Some(false);
             Class::Honoured("merges as set".to_owned())
         }
-        "max_dq" | "mesh_max_allowed_ratio" | "p_function_weight" | "t_function1_weight"
-        | "xa_function_species" | "xa_function_weight" | "xa_function_param" => {
+        "xa_function_species" | "xa_function_weight" | "xa_function_param" => {
+            xa_functions(v, remesh, cfg)
+        }
+        "max_dq" | "mesh_max_allowed_ratio" | "p_function_weight" | "t_function1_weight" => {
             if v.set_elements(group, name).iter().all(|k| v.at_default(group, name, *k))
                 && at_default(name)
             {

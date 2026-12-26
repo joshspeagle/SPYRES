@@ -1659,3 +1659,61 @@ fn solver_tuning_and_switched_off_controls_are_classed_and_live_ones_stay_refuse
     );
     assert!(refused.contains("gradt_excess_f2"), "{refused:?}");
 }
+
+#[test]
+fn c13_pocket_s_mesh_functions_of_composition_reach_the_remesher() {
+    use spyres_next_star::remesh::XaFunction;
+    let c = CaseConfig::read(
+        &header("c13_pocket", "inlist_c13_pocket_header"),
+        &inputs(),
+    )
+    .unwrap();
+    for k in [
+        "xa_function_species",
+        "xa_function_weight",
+        "xa_function_param",
+    ] {
+        assert!(!c.report.refused_keys().contains(k), "{k} refused");
+    }
+    // inlist_TP_AGB:4-15 over MESA's defaults (slot 1 he4, 30, 1e-2).
+    let slot = |s: &str, weight: f64, param: f64| XaFunction {
+        species: s.to_owned(),
+        weight,
+        param,
+    };
+    let want = [
+        slot("h1", 5.0, 3e-4),
+        slot("he4", 5.0, 1e-2),
+        slot("c13", 4.0, 1e-3),
+        slot("n14", 3.0, 1e-2),
+    ];
+    assert_eq!(c.config.mesh_xa.len(), 9);
+    assert_eq!(c.config.mesh_xa[..4], want);
+    // Slots 5-9 make no function (MESA's empty name and weight 0).
+    assert!(c.config.mesh_xa[4..]
+        .iter()
+        .all(|f| f.species.is_empty() && f.weight == 0.0));
+    let line = c
+        .report
+        .lines
+        .iter()
+        .find(|l| l.name == "xa_function_species(3)")
+        .expect("line");
+    assert!(
+        format!("{:?}", line.class).contains("c13 4e0 1e-3"),
+        "{:?}",
+        line.class
+    );
+}
+
+#[test]
+fn a_case_at_mesa_s_mesh_functions_keeps_the_remesher_default() {
+    let c =
+        CaseConfig::read(&header("timing", "inlist_timing_header"), &inputs())
+            .unwrap();
+    // No slot is set, so the intake leaves the remesher's default.
+    assert_eq!(
+        c.config.mesh_xa,
+        spyres_next_star::remesh::MeshControls::default().xa
+    );
+}
