@@ -478,6 +478,11 @@ impl<'g> CompiledNet<'g> {
         self.plan.log_tcut()
     }
 
+    /// Sets `max_safe_logT_for_rates` ([`ScreenPlan::set_max_safe_logt`]).
+    pub fn set_max_safe_logt(&mut self, v: f64) {
+        self.plan.set_max_safe_logt(v);
+    }
+
     /// Whether the weak-library rates are needed by any reaction.
     #[must_use]
     pub fn needs_weak(&self) -> bool {
@@ -604,6 +609,7 @@ impl<'g> CompiledNet<'g> {
             log_t,
             t,
             rho,
+            self.plan.max_safe_logt(),
             rate_factors,
             &mut ws.raw,
             &mut ws.raw_t,

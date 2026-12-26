@@ -74,6 +74,10 @@ pub struct ScreenPlan {
     nonweak: Vec<bool>,
     log_tcut_lo: f64,
     log_tcut_lim: f64,
+    /// `max_safe_logT_for_rates`: rates are taken at this `log10 T` above
+    /// it, with no temperature derivative
+    /// (`rates/private/rates_support.f90:96-100, 135-137`).
+    max_safe_logt: f64,
     semantics: Semantics,
     /// Reactions with at least one pair factor.
     pub n_screened: usize,
@@ -345,6 +349,7 @@ impl ScreenPlan {
             nonweak: (0..nr).map(|i| g.weak_reaction_index[i] == 0).collect(),
             log_tcut_lo: g.log_tcut_lo,
             log_tcut_lim: g.log_tcut_lim,
+            max_safe_logt: g.max_safe_logt_for_rates,
             semantics,
             n_screened,
             pair_users,
@@ -369,6 +374,20 @@ impl ScreenPlan {
     #[must_use]
     pub fn log_tcut(&self) -> (f64, f64) {
         (self.log_tcut_lo, self.log_tcut_lim)
+    }
+
+    /// Sets `max_safe_logT_for_rates`, which MESA's star sets for every
+    /// rate evaluation (`star/job/run_star_support.f90:1549-1550`,
+    /// `rates/public/rates_lib.f90:98-106`); the network's own value
+    /// (MESA's default, 10) applies without a call.
+    pub fn set_max_safe_logt(&mut self, v: f64) {
+        self.max_safe_logt = v;
+    }
+
+    /// `max_safe_logT_for_rates` ([`ScreenPlan::set_max_safe_logt`]).
+    #[must_use]
+    pub fn max_safe_logt(&self) -> f64 {
+        self.max_safe_logt
     }
 
     /// `(pp2, pp3, h1)` reaction and species indices of the pp-chain split.

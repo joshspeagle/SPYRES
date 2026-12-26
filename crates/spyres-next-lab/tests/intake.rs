@@ -1086,7 +1086,13 @@ fn the_networks_temperature_and_abar_limits_are_guards_that_stop_the_run_where_m
             .clone()
     };
     assert!(matches!(line("max_logt_for_net"), Class::Honoured(_)));
-    assert!(c.report.refused_keys().contains("max_safe_logt_for_rates"));
+    // The cap is a network setting since the 12M keys (patch C): any value
+    // is honoured and reaches the run.
+    assert!(matches!(
+        line("max_safe_logt_for_rates"),
+        Class::Honoured(_)
+    ));
+    assert_eq!(c.config.max_safe_logt_for_rates, 9.5);
 }
 
 #[test]

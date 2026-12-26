@@ -286,6 +286,18 @@ impl CompiledNetwork {
         }
     }
 
+    /// Sets `max_safe_logT_for_rates`, the `log10 T` above which the
+    /// tabulated rates of both network kinds are taken at that value with
+    /// no temperature derivative (`rates/private/rates_support.f90:96-100,
+    /// 135-137`); without a call the network's own value, MESA's default
+    /// 10, applies.
+    pub fn set_max_safe_logt(&mut self, v: f64) {
+        match &mut self.net {
+            Kind::General(n) => n.set_max_safe_logt(v),
+            Kind::Approx21(n) => n.set_max_safe_logt(v),
+        }
+    }
+
     /// The strong-rate cut `(lo, lim)` in `log10 T`
     /// ([`CompiledNetwork::set_log_tcut`]).
     #[must_use]

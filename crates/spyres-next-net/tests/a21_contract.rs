@@ -1565,3 +1565,59 @@ fn special_rate_tables_and_factors_match_frozen_and_change_helium_burning() {
         .unwrap_err();
     assert!(err.0.contains("not in the network"), "{}", err.0);
 }
+
+/// `max_safe_logT_for_rates` reaches the `approx21` network: past log T 10
+/// (near equilibrium at 10.1 and 10.25), the network with the cap set
+/// (`A21Net::set_max_safe_logt`) agrees with the frozen network built
+/// with the same cap within the bounds of
+/// `composed_matches_frozen_within_rounding_of_the_gross_flux`, for the
+/// default 10 and for 10.5 (12M, 20M), and the two caps give different
+/// rates there.
+#[test]
+fn the_rate_cap_reaches_the_approx21_network_past_log_t_ten() {
+    let (g0, rf) = setup();
+    let base = states(&g0).pop().unwrap();
+    let mut eps_at = Vec::new();
+    for cap in [10.0, 10.5] {
+        let mut capped = g0.clone();
+        capped.max_safe_logt_for_rates = cap;
+        let mut net = A21Net::compile_with::<PolyFast>(
+            &g0,
+            Semantics::Frozen,
+            A21Balance::AsMesa,
+        )
+        .unwrap();
+        net.set_max_safe_logt(cap);
+        let mut ws = net.workspace();
+        for lt in [10.1, 10.25] {
+            let st = State {
+                lt,
+                lr: 9.5,
+                x: base.x.clone(),
+                ..base
+            };
+            let fro = frozen(&capped, &st, &rf);
+            eval_at(&net, &mut ws, &st, &rf);
+            let (gsp, ge) = net.gross(&ws, Exact::pow(10.0, st.lt));
+            let rel = |a: f64, b: f64, sc: f64| {
+                (a - b).abs() / sc.max(f64::MIN_POSITIVE)
+            };
+            let e_eps = rel(ws.eps_nuc, fro.eps[0], ge.max(fro.eps[0].abs()));
+            let e_dt = rel(ws.d_eps_nuc_dt, fro.eps[1], fro.eps[1].abs());
+            let e_x = (0..capped.num_isos)
+                .map(|i| {
+                    rel(ws.dxdt[i], fro.dxdt[i], gsp[i].max(fro.dxdt[i].abs()))
+                })
+                .fold(0.0, f64::max);
+            assert!(
+                e_eps < 2e-14 && e_dt < 2e-14 && e_x < 2e-14,
+                "cap {cap} logT {lt}: eps {e_eps:e}, deps/dT {e_dt:e}, dX/dt {e_x:e}"
+            );
+            eps_at.push(ws.eps_nuc);
+        }
+    }
+    assert_ne!(
+        eps_at[0], eps_at[2],
+        "the cap changes nothing at log T 10.1"
+    );
+}

@@ -89,6 +89,7 @@ pub(crate) fn raw_rates(
     log_t_in: f64,
     btemp: f64,
     bden: f64,
+    cap_logt: f64,
     rate_factors: &[f64],
     rate_raw: &mut [f64],
     rate_raw_dt: &mut [f64],
@@ -97,7 +98,6 @@ pub(crate) fn raw_rates(
 ) -> Result<(), String> {
     let reactions = &g.reactions;
     let splines = &g.rattab_splines;
-    let cap_logt = g.max_safe_logt_for_rates;
     let logttab = global_logttab();
     let n = reactions.len();
     if logttab.is_empty() {
@@ -243,7 +243,16 @@ mod tests {
                     .unwrap();
                     for zs in [None, Some(&z)] {
                         raw_rates(
-                            &g, ye, lt, t, rho, &fac, &mut b, &mut bt, &mut br,
+                            &g,
+                            ye,
+                            lt,
+                            t,
+                            rho,
+                            g.max_safe_logt_for_rates,
+                            &fac,
+                            &mut b,
+                            &mut bt,
+                            &mut br,
                             zs,
                         )
                         .unwrap();
@@ -258,5 +267,77 @@ mod tests {
             }
         }
         assert!(skipped > 0);
+    }
+
+    /// `max_safe_logT_for_rates` reaches the tabulated path: for the
+    /// default 10, a value inside the table (10.2) and one above its top
+    /// (10.5, as 12M and 20M set), `raw_rates` with and without the
+    /// zero-interval skip gives the frozen `eval_raw_rates_from_tables`
+    /// with that value bit for bit, or the same error, on a `log T` grid
+    /// from 9.95 past the table's top (10.30103), through every node with
+    /// one ulp either side and through each cap.
+    #[test]
+    fn raw_rates_follow_the_frozen_tables_for_each_max_safe_logt() {
+        for net in ["approx21_cr60_plus_co56.net", "basic.net"] {
+            let g0 = NetGeneralInfo::from_name(net).unwrap();
+            let z = ZeroIntervals::new(&g0);
+            let n = g0.num_reactions;
+            let fac = vec![1.0; n];
+            for cap in [10.0, 10.2, 10.5] {
+                let mut g = g0.clone();
+                g.max_safe_logt_for_rates = cap;
+                let mut lts = Vec::new();
+                for &x in global_logttab()
+                    .iter()
+                    .filter(|&&x| (9.95..=10.31).contains(&x))
+                    .chain([cap, 10.31, 10.4, 10.5].iter())
+                {
+                    lts.extend([
+                        f64::from_bits(x.to_bits() - 1),
+                        x,
+                        f64::from_bits(x.to_bits() + 1),
+                    ]);
+                }
+                let (mut a, mut at, mut ar) =
+                    (vec![0.0; n], vec![0.0; n], vec![0.0; n]);
+                let (mut b, mut bt, mut br) =
+                    (vec![0.0; n], vec![0.0; n], vec![0.0; n]);
+                let (mut ok, mut err) = (0usize, 0usize);
+                for &lt in &lts {
+                    let t = spyres_math::pow(10.0, lt);
+                    for lr in [6.5, 9.0] {
+                        let rho = spyres_math::pow(10.0, lr);
+                        let fro = g.eval_raw_rates_from_tables(
+                            0.46, lt, t, rho, &fac, &mut a, &mut at, &mut ar,
+                        );
+                        for zs in [None, Some(&z)] {
+                            let ours = raw_rates(
+                                &g0, 0.46, lt, t, rho, cap, &fac, &mut b,
+                                &mut bt, &mut br, zs,
+                            );
+                            assert_eq!(
+                                fro.is_ok(),
+                                ours.is_ok(),
+                                "{net} cap {cap} logT {lt}"
+                            );
+                            if fro.is_err() {
+                                err += 1;
+                                continue;
+                            }
+                            ok += 1;
+                            for i in 0..n {
+                                assert_eq!(a[i].to_bits(), b[i].to_bits());
+                                assert_eq!(at[i].to_bits(), bt[i].to_bits());
+                                assert_eq!(ar[i].to_bits(), br[i].to_bits());
+                            }
+                        }
+                    }
+                }
+                assert!(ok > 0, "{net} cap {cap}: nothing compared");
+                // Above the table's top the rates fail only when the cap
+                // lets log T through.
+                assert_eq!(err > 0, cap > RATTAB_THI, "{net} cap {cap}");
+            }
+        }
     }
 }

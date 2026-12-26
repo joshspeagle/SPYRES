@@ -1330,6 +1330,7 @@ pub const NAMED: &[(&str, &str)] = &[
     ("controls", "max_logt_for_net"),
     ("controls", "max_abar_for_burning"),
     ("controls", "max_safe_logt_for_rates"),
+    ("controls", "warn_rates_for_high_temp"),
     ("controls", "net_logtcut_lo"),
     ("controls", "net_logtcut_lim"),
     ("controls", "mixing_length_alpha"),
@@ -2384,16 +2385,15 @@ pub fn classify(
             reach: Reach::MaxAbarAbove(real(get(name))?),
         },
         "max_safe_logt_for_rates" => {
-            // The network truncates its rates at its own value, MESA's
-            // default (rates/private/rates_support.f90:96-98,
-            // star/defaults/controls.defaults:11605).
-            #[allow(clippy::float_cmp)]
-            if real(get(name))? == 10.0 {
-                Class::Honoured("rates taken at log T 10 above it, as the network does (rates_support.f90:96-98)".to_owned())
-            } else {
-                refused(name, "the network truncates its rates at log T 10")
-            }
+            let v = real(get(name))?;
+            cfg.max_safe_logt_for_rates = v;
+            Class::Honoured(format!(
+                "tabulated rates of both network kinds taken at log T {v} above it, with no temperature derivative (rates/private/rates_support.f90:96-100, 135-137); above the table's top, log T 10.30103, the rates fail as MESA's do (:104-107)"
+            ))
         }
+        "warn_rates_for_high_temp" => Class::Inert(
+            "prints a warning when rates are truncated (rates/private/rates_support.f90:90-93)",
+        ),
         "net_logtcut_lo" | "net_logtcut_lim" => {
             let v = real(get(name))?;
             let i = usize::from(name == "net_logtcut_lim");

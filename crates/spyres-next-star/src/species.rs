@@ -280,11 +280,13 @@ impl StarNetwork {
     pub fn for_config(cfg: &crate::recipe::StarConfig) -> Result<Self, String> {
         let sr = &cfg.special_rates;
         if sr.tables.is_empty() && sr.factors.is_empty() {
-            return Self::from_name_with(
-                &cfg.net_name,
-                cfg.a21_balance,
-                cfg.net_log_tcut,
-            );
+            let mut net =
+                CompiledNetwork::from_name_with(&cfg.net_name, cfg.a21_balance)
+                    .map_err(|e| e.0)?;
+            let [lo, lim] = cfg.net_log_tcut;
+            net.set_log_tcut(lo, lim);
+            net.set_max_safe_logt(cfg.max_safe_logt_for_rates);
+            return Self::new(net);
         }
         let mut net = CompiledNetwork::from_name_with_table_files(
             &cfg.net_name,
@@ -296,6 +298,7 @@ impl StarNetwork {
         net.set_special_rate_factors(&sr.factors).map_err(|e| e.0)?;
         let [lo, lim] = cfg.net_log_tcut;
         net.set_log_tcut(lo, lim);
+        net.set_max_safe_logt(cfg.max_safe_logt_for_rates);
         Self::new(net)
     }
 }

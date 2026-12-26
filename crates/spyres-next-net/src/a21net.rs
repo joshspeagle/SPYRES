@@ -349,6 +349,11 @@ impl<'g> A21Net<'g> {
         self.plan.log_tcut()
     }
 
+    /// Sets `max_safe_logT_for_rates` ([`ScreenPlan::set_max_safe_logt`]).
+    pub fn set_max_safe_logt(&mut self, v: f64) {
+        self.plan.set_max_safe_logt(v);
+    }
+
     /// Fresh buffers.
     #[must_use]
     pub fn workspace(&self) -> A21Ws {
@@ -698,6 +703,7 @@ impl<'g> A21Net<'g> {
             log_t,
             t,
             rho,
+            self.plan.max_safe_logt(),
             rate_factors,
             &mut ws.raw[..m],
             &mut ws.raw_t[..m],

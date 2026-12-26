@@ -143,6 +143,11 @@ pub struct StarConfig {
     /// the default `[-1, -1]` turns the cut off
     /// ([`spyres_next_net::provider::CompiledNetwork::set_log_tcut`]).
     pub net_log_tcut: [f64; 2],
+    /// MESA's `max_safe_logT_for_rates` (default 10): the tabulated rates
+    /// are taken at this `log10 T` above it, with no temperature
+    /// derivative (`rates/private/rates_support.f90:96-100, 135-137`)
+    /// ([`spyres_next_net::provider::CompiledNetwork::set_max_safe_logt`]).
+    pub max_safe_logt_for_rates: f64,
     /// Convection settings.
     pub conv: Convection,
     /// MESA's `steps_before_use_TDC` (`#2225`): with `N > 0` and
@@ -634,6 +639,7 @@ impl StarConfig {
             net_name: net_name.to_owned(),
             zbase,
             net_log_tcut: MESA_NET_LOG_TCUT,
+            max_safe_logt_for_rates: 10.0,
             conv: Convection {
                 alpha,
                 criterion: Criterion::Schwarzschild,
@@ -1377,6 +1383,7 @@ impl StarConfig {
             net_name,
             zbase,
             net_log_tcut,
+            max_safe_logt_for_rates,
             conv,
             steps_before_use_tdc,
             ledoux_smoothing,
@@ -1489,6 +1496,7 @@ impl StarConfig {
             ("net_name", net_name.clone()),
             ("zbase", d(zbase)),
             ("net_log_tcut", d(net_log_tcut)),
+            ("max_safe_logt_for_rates", d(max_safe_logt_for_rates)),
             ("mixing_length_alpha", d(&conv.alpha)),
             ("criterion", d(&conv.criterion)),
             (
