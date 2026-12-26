@@ -193,6 +193,11 @@ impl Scratch {
             ),
         )
         .unwrap();
+        std::fs::write(
+            dir.join("src/run_star_extras.f90"),
+            "subroutine extras_check_model(id)\nend subroutine\n",
+        )
+        .unwrap();
         for (f, t) in files {
             std::fs::write(dir.join(f), t).unwrap();
         }
@@ -413,4 +418,13 @@ fn a_start_model_that_carries_rotation_refuses_by_name_and_no_allowance_lifts_it
             keys.iter().filter(|k| *k != START_KEY).collect();
         assert!(without.contains(&"d_es_factor".to_owned()), "{tag}");
     }
+}
+
+#[test]
+fn extras_that_cannot_be_read_refuse() {
+    let s = Scratch::new("no_extras", "", "", &[]);
+    std::fs::remove_file(s.0.join("src/run_star_extras.f90")).unwrap();
+    let c = s.read();
+    let why = refused(&c, "d_es_factor").expect("refused");
+    assert!(why.contains("cannot be checked"), "{why}");
 }

@@ -251,50 +251,18 @@ pub fn triggers(v: &dyn Values) -> Vec<String> {
         }
     }
     if let Some(dir) = v.case_dir() {
-        for call in extras_calls(&dir.join("src")) {
-            on.push(format!("the case's extras call {call}"));
+        match super::extras::mentions(dir, EXTRAS_CALLS) {
+            Ok(calls) => {
+                for call in calls {
+                    on.push(format!("the case's extras call {call}"));
+                }
+            }
+            Err(e) => on.push(format!(
+                "the case's extras cannot be checked for rotation calls ({e})"
+            )),
         }
     }
     on
-}
-
-/// The routines of [`EXTRAS_CALLS`] named outside comments in the Fortran
-/// files of `src`.
-fn extras_calls(src: &Path) -> Vec<String> {
-    let Ok(dir) = std::fs::read_dir(src) else {
-        return Vec::new();
-    };
-    let mut found = std::collections::BTreeSet::new();
-    let mut files: Vec<_> =
-        dir.filter_map(Result::ok).map(|e| e.path()).collect();
-    files.sort();
-    for f in files {
-        let fortran = f
-            .extension()
-            .is_some_and(|e| e == "f90" || e == "inc" || e == "f");
-        let Ok(text) =
-            std::fs::read_to_string(&f).map(|t| t.to_ascii_lowercase())
-        else {
-            continue;
-        };
-        if !fortran {
-            continue;
-        }
-        for line in text.lines() {
-            let code = line.split('!').next().unwrap_or("");
-            for call in EXTRAS_CALLS {
-                if code.contains(call) {
-                    found.insert(format!(
-                        "{call} ({})",
-                        f.file_name().map_or_else(String::new, |n| n
-                            .to_string_lossy()
-                            .into_owned())
-                    ));
-                }
-            }
-        }
-    }
-    found.into_iter().collect()
 }
 
 /// Where MESA reads `name` of `group` only with rotation, if it does.

@@ -2128,6 +2128,9 @@ pub fn classify(
     if let Some(c) = super::rotation::classify(group, name, v) {
         return Some(c);
     }
+    if let Some(c) = super::output_only::classify(group, name, v) {
+        return Some(c);
+    }
     if group == "kap" || group == "eos" {
         if group == "kap" {
             if let Some(c) = classify_kap(name, v, cfg) {

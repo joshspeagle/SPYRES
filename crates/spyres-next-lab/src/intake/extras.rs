@@ -146,6 +146,53 @@ pub fn extras_digest(case_dir: &Path) -> Result<String, String> {
     read_extras(case_dir).map(|f| f.digest)
 }
 
+/// The words of `words` (lower case) named outside comments in the
+/// Fortran files (`.f90`, `.f`, `.inc`) of the case's `src` folder, each
+/// as `"<word> (<file>)"`, sorted.
+///
+/// # Errors
+///
+/// The case's `src/run_star_extras.f90` cannot be read: what the extras
+/// do is then not known.
+pub(crate) fn mentions(
+    case_dir: &Path,
+    words: &[&str],
+) -> Result<Vec<String>, String> {
+    let src = case_dir.join("src");
+    let main = src.join("run_star_extras.f90");
+    std::fs::read_to_string(&main)
+        .map_err(|e| format!("{}: {e}", main.display()))?;
+    let dir = std::fs::read_dir(&src)
+        .map_err(|e| format!("{}: {e}", src.display()))?;
+    let mut files: Vec<PathBuf> =
+        dir.filter_map(Result::ok).map(|e| e.path()).collect();
+    files.sort();
+    let mut found = std::collections::BTreeSet::new();
+    for f in files {
+        let fortran = f
+            .extension()
+            .is_some_and(|e| e == "f90" || e == "inc" || e == "f");
+        if !fortran {
+            continue;
+        }
+        let text = std::fs::read_to_string(&f)
+            .map_err(|e| format!("{}: {e}", f.display()))?
+            .to_ascii_lowercase();
+        let name = f
+            .file_name()
+            .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        for line in text.lines() {
+            let code = line.split('!').next().unwrap_or("");
+            for w in words {
+                if code.contains(w) {
+                    found.insert(format!("{w} ({name})"));
+                }
+            }
+        }
+    }
+    Ok(found.into_iter().collect())
+}
+
 /// The intake lines for the extras of the case whose header inlist is
 /// `header`: the extras file itself (MESA's template, or refused), and
 /// `testhub.yml` as output missing when the file calls MESA's test-suite

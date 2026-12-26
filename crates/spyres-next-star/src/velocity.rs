@@ -156,7 +156,9 @@ pub fn newton_weight(r: f64, r0: f64, v0: f64, dt: f64, cs0: f64) -> f64 {
 /// When the lengths disagree, the totals of `old_dm` and `new_dm` differ
 /// by more than `1e-12` of the mass, a copied face has no old face, or
 /// the total kinetic energy changes by more than [`REMAP_KE_TOLERANCE`]
-/// of the new total (MESA's retry `failed in mesh_adjust do_v`, `:2162`).
+/// of the new total: MESA retries the step there (`failed in
+/// mesh_adjust do_v`, `:2162`); this engine stops, as its remesh is not
+/// retried.
 pub fn remap(
     old_dm: &[f64],
     old_v: &[f64],
@@ -220,9 +222,10 @@ pub fn remap(
     let (ke_old, ke_new) = (total(&dqbar_old, old_v), total(&dqbar_new, &v));
     if (ke_old - ke_new).abs() > REMAP_KE_TOLERANCE * ke_new {
         return Err(format!(
-            "velocity remap: kinetic energy {ke_old:e} before and {ke_new:e} \
-             after (MESA's 'failed in mesh_adjust do_v', \
-             mesh_adjust.f90:2162)"
+            "velocity remap failed in do_v: kinetic energy {ke_old:e} erg \
+             before and {ke_new:e} erg after, beyond {REMAP_KE_TOLERANCE:e} \
+             (mesh_adjust.f90:2162; MESA retries the step there, this \
+             engine stops)"
         ));
     }
     Ok(v)
