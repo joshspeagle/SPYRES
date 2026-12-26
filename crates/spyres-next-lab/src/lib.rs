@@ -18,6 +18,7 @@ pub mod intake;
 pub mod json;
 pub mod ledger;
 pub mod sha256;
+pub mod star_run;
 pub mod time_cmd;
 pub mod timing;
 pub mod toy_cmd;
