@@ -10,7 +10,7 @@
 use spyres_eos::{
     get_skye_for_eosdt_into, EosEvalOutput, HelmTable, SkyeConfig, I_CHI_RHO,
     I_CHI_T, I_CP, I_CV, I_GRAD_AD, I_LATENT_DDLNRHO, I_LATENT_DDLNT, I_LN_E,
-    I_LN_PGAS, I_LN_S, I_PHASE,
+    I_LN_PGAS, I_LN_S, I_PHASE, NUM_EOS_BASIC_RESULTS,
 };
 use spyres_next_eos::skye::skye_phase_eval;
 use spyres_next_eos::{FastEos, SkyePhaseMode};
@@ -371,4 +371,291 @@ fn blended_skye_overlap_matches_fd_and_is_bit_identical_outside_20_widths() {
             );
         }
     }
+}
+
+struct WdParams<'a> {
+    ht: &'a HelmTable,
+    eos_def: &'a FastEos,
+    xa: &'a [f64],
+    z: &'a [usize],
+    w: &'a [f64],
+    a: &'a [f64],
+    abar: f64,
+    zbar: f64,
+}
+
+fn eval_skye_phase(p: &WdParams<'_>, log_rho: f64, log_t: f64) -> f64 {
+    let mut out = EosEvalOutput::zeros(p.xa.len());
+    let ln_t = log_t * spyres_const::LN10;
+    let ln_rho = log_rho * spyres_const::LN10;
+    skye_phase_eval(
+        &SkyeConfig::default(),
+        p.ht,
+        Exact::exp(ln_t),
+        Exact::exp(ln_rho),
+        p.abar,
+        p.zbar,
+        p.xa,
+        p.z,
+        p.w,
+        p.a,
+        SkyePhaseMode::default(),
+        &mut out,
+    )
+    .expect("skye_phase_eval");
+    out.res[I_PHASE]
+}
+
+fn find_seam_log_t(
+    p: &WdParams<'_>,
+    log_rho: f64,
+    lo_init: f64,
+    hi_init: f64,
+    target_solid: bool,
+) -> (f64, f64) {
+    // Bisect directly on `FastEos` entering `Route::SkyeBlend` from the solid
+    // (`lo_init`) or liquid (`hi_init`) side of Skye's `20 * blur` window.
+    let ln_rho = log_rho * spyres_const::LN10;
+    let mut lo = lo_init;
+    let mut hi = hi_init;
+    for _ in 0..48 {
+        let mid = f64::midpoint(lo, hi);
+        let z = p
+            .eos_def
+            .eval_zone(ln_rho, mid * spyres_const::LN10, p.xa, 0)
+            .expect("eval seam");
+        let is_blend = z.route == spyres_next_eos::Route::SkyeBlend;
+        if target_solid {
+            if is_blend {
+                hi = mid;
+            } else {
+                lo = mid;
+            }
+        } else if is_blend {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    let pick = if target_solid { hi } else { lo };
+    (pick, eval_skye_phase(p, log_rho, pick))
+}
+
+#[test]
+fn blended_skye_seam_matches_standard_within_1e6_at_three_densities() {
+    let cat = spyres_chem::NuclideCatalog::builtin_ref();
+    let chem_id: Vec<usize> = ["c12", "o16", "ne22", "si28", "ne20", "mg24"]
+        .iter()
+        .map(|n| cat.get_by_name(n).expect("nuclide").chem_id)
+        .collect();
+    let props =
+        spyres_chem::SpeciesProps::from_catalog(cat, &chem_id).expect("props");
+    let (xa, _, _, _, _) = wd_mixture();
+    let comp = spyres_chem::get_composition_info(cat, &chem_id, &xa, true)
+        .expect("comp");
+    let eos_def = FastEos::new(chem_id.clone()).expect("FastEos default");
+    let eos_std = FastEos::new(chem_id)
+        .expect("FastEos standard")
+        .with_phase_mode(SkyePhaseMode::Standard);
+    let ht = HelmTable::builtin().expect("builtin HELM");
+    let params = WdParams {
+        ht,
+        eos_def: &eos_def,
+        xa: &xa,
+        z: &props.z_int,
+        w: &props.w,
+        a: &props.a,
+        abar: comp.abar,
+        zbar: comp.zbar,
+    };
+
+    let mut worst_seen = 0.0_f64;
+    for log_rho in [3.80_f64, 3.82, 3.85] {
+        let ln_rho = log_rho * spyres_const::LN10;
+        let (mut sol_br, mut mid_br, mut liq_br) = (None, None, None);
+        for i in 0..=80 {
+            let log_t = 5.40 + 0.01 * f64::from(i);
+            let z = eos_def
+                .eval_zone(ln_rho, log_t * spyres_const::LN10, &xa, 0)
+                .expect("scan");
+            if z.route == spyres_next_eos::Route::SkyeBlend {
+                if mid_br.is_none() {
+                    mid_br = Some(log_t);
+                }
+            } else if mid_br.is_none() {
+                sol_br = Some(log_t);
+            } else if liq_br.is_none() {
+                liq_br = Some(log_t);
+                break;
+            }
+        }
+        let s_lo = sol_br.expect("solid bracket");
+        let s_mid = mid_br.expect("blend bracket");
+        let s_hi = liq_br.expect("liquid bracket");
+        let (t_sol, p_sol) =
+            find_seam_log_t(&params, log_rho, s_lo, s_mid, true);
+        let (t_liq, p_liq) =
+            find_seam_log_t(&params, log_rho, s_mid, s_hi, false);
+        assert!(
+            (1.0 - 1.0e-6..1.0).contains(&p_sol),
+            "logRho={log_rho} solid seam phase={p_sol:e}"
+        );
+        assert!(
+            p_liq > 0.0 && p_liq <= 1.0e-6,
+            "logRho={log_rho} liquid seam phase={p_liq:e}"
+        );
+
+        for (side, log_t, sk_phase) in
+            [("solid", t_sol, p_sol), ("liquid", t_liq, p_liq)]
+        {
+            let (alfa, _, _) = spyres_eos::get_skye_alfa(
+                ht, log_rho, log_t, comp.abar, comp.zbar,
+            );
+            assert!(
+                alfa > 0.0 && alfa < 1.0,
+                "expected 0 < alfa < 1 at logRho={log_rho} logT={log_t}, got {alfa}"
+            );
+            let ln_t = log_t * spyres_const::LN10;
+            let zb = eos_def.eval_zone(ln_rho, ln_t, &xa, 0).expect("blur");
+            let zs = eos_std.eval_zone(ln_rho, ln_t, &xa, 0).expect("std");
+            assert_eq!(zb.route, spyres_next_eos::Route::SkyeBlend);
+            assert_eq!(zs.route, spyres_next_eos::Route::Frozen);
+            assert_eq!(zb.res[I_LATENT_DDLNT], 0.0);
+            assert_eq!(zb.res[I_LATENT_DDLNRHO], 0.0);
+            let (mut max_rel_val, mut max_rel_prim, mut max_rel_all) =
+                (0.0_f64, 0.0_f64, 0.0_f64);
+            let mut worst_all = (0_usize, "val");
+            for ch in 0..NUM_EOS_BASIC_RESULTS {
+                if ch == I_LATENT_DDLNT || ch == I_LATENT_DDLNRHO {
+                    continue;
+                }
+                let denom_v = zs.res[ch].abs().max(1.0e-30);
+                let rel_v = if zb.res[ch] == zs.res[ch] {
+                    0.0
+                } else {
+                    (zb.res[ch] - zs.res[ch]).abs() / denom_v
+                };
+                max_rel_val = max_rel_val.max(rel_v);
+                for (name, vb, vs) in [
+                    ("val", zb.res[ch], zs.res[ch]),
+                    ("d_dln_t", zb.d_dln_t[ch], zs.d_dln_t[ch]),
+                    ("d_dlnd", zb.d_dlnd[ch], zs.d_dlnd[ch]),
+                ] {
+                    let denom = vs.abs().max(1.0e-30);
+                    let rel = if vb == vs {
+                        0.0
+                    } else {
+                        (vb - vs).abs() / denom
+                    };
+                    if ch <= spyres_eos::I_ETA
+                        || ch == I_PHASE
+                        || ch > I_LATENT_DDLNRHO
+                    {
+                        max_rel_prim = max_rel_prim.max(rel);
+                    }
+                    if rel > max_rel_all {
+                        max_rel_all = rel;
+                        worst_all = (ch, name);
+                    }
+                }
+            }
+            // Also verify directly that `eos_dt_get_from_weights_with_tables`
+            // with `use_skye = false` produces the exact same lower state
+            // used by the frozen blend (all 26 channels + both partials).
+            let (alfa_f, da_dt, da_dr) = spyres_eos::get_skye_alfa(
+                ht, log_rho, log_t, comp.abar, comp.zbar,
+            );
+            let lo_cfg = spyres_eos::EosConfig {
+                use_skye: false,
+                ..spyres_eos::EosConfig::default()
+            };
+            let t_val = Exact::exp(ln_t);
+            let d_val = Exact::exp(ln_rho);
+            let lo = spyres_eos::eos_dt_get_from_weights_with_tables(
+                ht,
+                spyres_eos::EosDtTableSet::builtin(),
+                spyres_eos::CmsTableSet::builtin(),
+                comp.xh,
+                comp.xz,
+                d_val,
+                log_rho,
+                t_val,
+                log_t,
+                comp.abar,
+                comp.zbar,
+                &xa,
+                &props.z_int,
+                &props.z,
+                &props.w,
+                &props.a,
+                &lo_cfg,
+            )
+            .expect("lower cascade");
+            let mut sk_frz = EosEvalOutput::zeros(xa.len());
+            get_skye_for_eosdt_into(
+                &SkyeConfig::default(),
+                ht,
+                t_val,
+                d_val,
+                comp.abar,
+                comp.zbar,
+                &xa,
+                &props.z_int,
+                &props.w,
+                &props.a,
+                &mut sk_frz,
+            )
+            .expect("frozen skye");
+            let reblended = spyres_eos::blend_eos_results(
+                alfa_f, da_dt, da_dr, false, &lo, &sk_frz,
+            );
+            let mut max_rel_lo = 0.0_f64;
+            let mut worst_lo = (0_usize, "val", 0.0_f64, 0.0_f64);
+            for ch in 0..NUM_EOS_BASIC_RESULTS {
+                for (name, vb, vs) in [
+                    ("val", reblended.res[ch], zs.res[ch]),
+                    ("d_dln_t", reblended.d_dln_t[ch], zs.d_dln_t[ch]),
+                    ("d_dlnd", reblended.d_dlnd[ch], zs.d_dlnd[ch]),
+                ] {
+                    let denom = vs.abs().max(1.0e-30);
+                    let rel = if vb == vs {
+                        0.0
+                    } else {
+                        (vb - vs).abs() / denom
+                    };
+                    if rel > max_rel_lo {
+                        max_rel_lo = rel;
+                        worst_lo = (ch, name, vb, vs);
+                    }
+                }
+            }
+            if max_rel_lo > 1.0e-12 {
+                eprintln!(
+                    "  LO_DIFF logRho={log_rho:.2} {side} ch={} {}: \
+                     vb={:.15e} vs={:.15e} rel={max_rel_lo:.3e}",
+                    worst_lo.0, worst_lo.1, worst_lo.2, worst_lo.3
+                );
+            }
+            assert!(
+                max_rel_lo <= 1.0e-6,
+                "logRho={log_rho} {side} lower-state mismatch: {max_rel_lo:e}"
+            );
+            assert!(
+                max_rel_val <= 1.0e-6 && max_rel_prim <= 1.0e-6,
+                "logRho={log_rho} {side} val={max_rel_val:e} prim={max_rel_prim:e}"
+            );
+            worst_seen = worst_seen.max(max_rel_val).max(max_rel_prim);
+            eprintln!(
+                "SEAM logRho={log_rho:.2} {side} logT={log_t:.6} alfa={alfa:.4} \
+                 sk_phase={sk_phase:.9} z_phase={:.6} max_rel_lo={max_rel_lo:.3e} \
+                 max_rel_val={max_rel_val:.3e} max_rel_prim={max_rel_prim:.3e} \
+                 max_rel_3rd={max_rel_all:.3e} (ch={}, {})",
+                zb.res[I_PHASE], worst_all.0, worst_all.1
+            );
+        }
+    }
+    assert!(
+        worst_seen <= 1.0e-6,
+        "blended Skye seam exceeded 1e-6: worst_seen={worst_seen:e}"
+    );
 }
