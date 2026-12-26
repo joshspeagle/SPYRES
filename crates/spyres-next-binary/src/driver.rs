@@ -486,6 +486,7 @@ fn advance_orbit_impl(
 
     let mut using_jdot_mb = [false, false];
     let mut jdot_mb = 0.0;
+    let mut change_factor = prev.change_factor;
     for i in [d_i, a_i] {
         if i == a_i && !ctrl.include_accretor_mb {
             continue;
@@ -509,6 +510,11 @@ fn advance_orbit_impl(
                 mass_frac_for_scale: ctrl.jdot_mb_mass_frac_for_scale,
             };
             jdot_mb += eval_jdot_mb(&params)?;
+        } else if prev.using_jdot_mb[i] {
+            // MESA `binary_jdot.f90:289,319`: turning MB off resets
+            // `change_factor = max_change_factor` so the implicit solver does
+            // not get stuck after a sharp drop in required |mdot|.
+            change_factor = ctrl.rlof.max_change_factor;
         }
     }
 
@@ -617,7 +623,7 @@ fn advance_orbit_impl(
         qconv_env: inputs.qconv_env,
         env_mass_msun: inputs.env_mass_msun,
         mtransfer_rate,
-        change_factor: prev.change_factor,
+        change_factor,
         dt_reason: Some(reason),
     };
 
@@ -1122,6 +1128,17 @@ impl<E1: Extras, E2: Extras> BinaryDriver<E1, E2> {
             };
 
             if do_rlof {
+                let d_i = self.controls.donor_index;
+                let a_i = 1 - d_i;
+                let mb_turned_off = (self.state.using_jdot_mb[d_i]
+                    && !adv.next.using_jdot_mb[d_i])
+                    || (self.controls.include_accretor_mb
+                        && self.state.using_jdot_mb[a_i]
+                        && !adv.next.using_jdot_mb[a_i]);
+                if mb_turned_off {
+                    rlo_solver.change_factor =
+                        self.controls.rlof.max_change_factor;
+                }
                 let explicit_mdot =
                     self.eval_explicit_ritter_mdot(m_new, r_new, adv.next.rl)?;
                 match rlo_solver.evaluate_try(mdot_try, explicit_mdot) {

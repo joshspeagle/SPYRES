@@ -544,3 +544,101 @@ fn change_factor_updates_from_boosted_solver_value_at_try_21() {
         ref_update_change_factor(false, boosted, m_prev_step, accepted, &bctrl),
     );
 }
+
+#[test]
+fn mb_off_transition_resets_change_factor_to_max() {
+    use spyres_next_binary::driver::{
+        advance_detached_orbit_step, BinaryState, DetachedOrbitInputs,
+        DetachedOrbitStep,
+    };
+
+    let m = [1.0 * MSUN, 0.8 * MSUN];
+    let r = [0.9 * RSUN, 0.7 * RSUN];
+    let mut prev = BinaryState::from_period(m, r, 0.5 * 86_400.0, 0.0)
+        .expect("BinaryState");
+    prev.using_jdot_mb = [true, true];
+    prev.change_factor = 1.08;
+
+    let ctrl_donor_only = BinaryControls {
+        do_jdot_gr: false,
+        do_jdot_mb: true,
+        include_accretor_mb: false,
+        ..BinaryControls::default()
+    };
+    let inputs_acc_off = DetachedOrbitInputs {
+        m_new: m,
+        r_new: r,
+        // Star 1 stays convective-envelope + radiative-core (MB on);
+        // star 2 has no convective envelope (MB off).
+        qconv_core: [0.0, 0.0],
+        qconv_env: [0.2, 0.0],
+        env_mass_msun: [1.0, 0.8],
+        dt: 1.0e4 * SECYER,
+    };
+    let adv_no_reset = match advance_detached_orbit_step(
+        &prev,
+        &inputs_acc_off,
+        &ctrl_donor_only,
+    )
+    .expect("step acc off without include_accretor_mb")
+    {
+        DetachedOrbitStep::Advanced(a) => a,
+        other @ DetachedOrbitStep::NegativeJ { .. } => {
+            panic!("unexpected step result: {other:?}")
+        }
+    };
+    assert!(adv_no_reset.next.using_jdot_mb[0]);
+    assert!(!adv_no_reset.next.using_jdot_mb[1]);
+    assert_bits_eq(
+        "accretor MB off ignored when include_accretor_mb=false",
+        adv_no_reset.next.change_factor,
+        1.08,
+    );
+
+    let ctrl_with_acc = BinaryControls {
+        include_accretor_mb: true,
+        ..ctrl_donor_only.clone()
+    };
+    let adv_acc_reset = match advance_detached_orbit_step(
+        &prev,
+        &inputs_acc_off,
+        &ctrl_with_acc,
+    )
+    .expect("step acc off with include_accretor_mb")
+    {
+        DetachedOrbitStep::Advanced(a) => a,
+        other @ DetachedOrbitStep::NegativeJ { .. } => {
+            panic!("unexpected step result: {other:?}")
+        }
+    };
+    assert!(adv_acc_reset.next.using_jdot_mb[0]);
+    assert!(!adv_acc_reset.next.using_jdot_mb[1]);
+    assert_bits_eq(
+        "accretor MB off resets change_factor to max_change_factor",
+        adv_acc_reset.next.change_factor,
+        ctrl_with_acc.rlof.max_change_factor,
+    );
+
+    let inputs_donor_off = DetachedOrbitInputs {
+        qconv_env: [0.0, 0.2],
+        ..inputs_acc_off
+    };
+    let adv_donor_reset = match advance_detached_orbit_step(
+        &prev,
+        &inputs_donor_off,
+        &ctrl_donor_only,
+    )
+    .expect("step donor off")
+    {
+        DetachedOrbitStep::Advanced(a) => a,
+        other @ DetachedOrbitStep::NegativeJ { .. } => {
+            panic!("unexpected step result: {other:?}")
+        }
+    };
+    assert!(!adv_donor_reset.next.using_jdot_mb[0]);
+    assert_bits_eq(
+        "donor MB off resets change_factor to max_change_factor",
+        adv_donor_reset.next.change_factor,
+        ctrl_donor_only.rlof.max_change_factor,
+    );
+}

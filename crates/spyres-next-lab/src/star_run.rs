@@ -25,6 +25,16 @@ use spyres_next_star::run::{evolve_hooked, load_start_for, render_history};
 use spyres_next_star::species::Species;
 use spyres_next_star::StarConfig;
 
+/// Number of steps needed to evolve from `first_model` (inclusive) through
+/// `max_model_number` (inclusive), matching MESA's stop check
+/// (`star/private/evolve.f90`: stops once `model_number >= max_model_number`).
+const fn max_steps_for_model_limit(
+    first_model: u64,
+    max_model_number: u64,
+) -> u64 {
+    max_model_number.saturating_sub(first_model.saturating_sub(1))
+}
+
 /// Whether `source` begins a fresh run (`.mod` or default ZAMS model,
 /// `star/private/evolve.f90:1883`) rather than resuming from a capture.
 fn is_first_model_of_run(
@@ -409,7 +419,7 @@ pub fn run_with(
     };
     // MESA stops once the model number reaches `max_model_number`.
     let max_steps = match case.as_ref().and_then(|c| c.stops.max_model_number) {
-        Some(m) => arg_max_steps.min(m.saturating_sub(first_model)),
+        Some(m) => arg_max_steps.min(max_steps_for_model_limit(first_model, m)),
         None => arg_max_steps,
     };
     let dts: Vec<f64> = if let Some(lm) = &loaded_mod {
@@ -2545,5 +2555,15 @@ mod tests {
         assert!(is_first_model_of_run(Some(&zams)));
         assert!(!is_first_model_of_run(Some(&capture)));
         assert!(!is_first_model_of_run(None));
+    }
+
+    #[test]
+    fn max_steps_for_model_limit_is_inclusive_of_first_and_last_model() {
+        use super::max_steps_for_model_limit;
+        assert_eq!(max_steps_for_model_limit(1, 20), 20);
+        assert_eq!(max_steps_for_model_limit(1, 200), 200);
+        assert_eq!(max_steps_for_model_limit(393, 400), 8);
+        assert_eq!(max_steps_for_model_limit(21, 20), 0);
+        assert_eq!(max_steps_for_model_limit(0, 20), 20);
     }
 }
