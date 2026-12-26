@@ -844,7 +844,8 @@ fn find_target_do_one_stage(
         parse_rn_stages_with_multi_stars(case_dir, false)?;
     if multi_stars.is_some() {
         return Err(StarError::InvalidInput(format!(
-            "stage_inlist '{trimmed}' is not supported for multi_stars cases"
+            "stage_inlist '{trimmed}' applies only to single-star cases, \
+             not multi_stars"
         )));
     }
     let full_matches: Vec<&RnStage> = full_stages
