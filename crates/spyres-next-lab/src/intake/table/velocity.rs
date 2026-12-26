@@ -28,8 +28,7 @@ const CONVECTION_CUTS: &[&str] = &[
 
 /// The class of a velocity control, or `None` for any other control.
 /// `star_job`'s `change_v_flag`, `change_initial_v_flag` and `new_v_flag`
-/// set [`StarConfig::v_flag`], which the run checks against the start
-/// state.
+/// set [`StarConfig::v_flag`], which the run applies to the start state.
 pub(super) fn classify(
     group: &str,
     name: &str,
@@ -54,8 +53,12 @@ pub(super) fn classify(
             let want = on("star_job", "new_v_flag");
             cfg.v_flag = Some(want);
             Some(Class::Honoured(format!(
-                "v_flag {want}, applied by the frozen engine before the capture; the run refuses a start state {} face velocities",
-                if want { "without" } else { "with" }
+                "v_flag {want}: {} (star/private/set_flags.f90, set_v_flag)",
+                if want {
+                    "a start state without face velocities gets v = 0"
+                } else {
+                    "the start state's face velocities are dropped"
+                }
             )))
         }
         ("controls", n) if FORCE_ZERO.contains(&n) => {

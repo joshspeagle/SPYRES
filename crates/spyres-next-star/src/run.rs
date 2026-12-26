@@ -2340,15 +2340,6 @@ fn star_engine(
     ),
     StarError,
 > {
-    if let Some(want) = cfg.v_flag {
-        if want != start.vel.is_some() {
-            return Err(StarError::Model(format!(
-                "the part asks for new_v_flag = {want}, and the start state \
-                 {} face velocities",
-                if start.vel.is_some() { "has" } else { "has no" }
-            )));
-        }
-    }
     let species = micro.net.species.nuclides();
     let mut comps = cfg.components(
         micro.eos.clone(),
@@ -2422,6 +2413,8 @@ pub fn evolve_hooked<P: MathPolicy>(
     mut on_step: impl FnMut(&HistoryRow, &StepRecord, &State),
     mut hooks: Option<&mut dyn crate::hooks::StarHooks>,
 ) -> Result<RunOutput, StarError> {
+    let mut start = start;
+    crate::velocity::apply_v_flag(cfg.v_flag, &mut start);
     let t_micro = Instant::now();
     cfg.validate_eps_mdot()?;
     let micro = Micro::new(cfg)?;
@@ -2453,7 +2446,6 @@ pub fn evolve_hooked<P: MathPolicy>(
     };
     let (mut history, mut kept) =
         start_rows(&micro, &start, cfg, &start_alpha)?;
-    let mut start = start;
     // MESA clips the loaded model's next step to `max_years_for_timestep`
     // (`init.f90:1052-1053`); later steps take it in the controller. The
     // start's history row keeps the step that made it.

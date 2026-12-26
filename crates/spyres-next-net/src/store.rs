@@ -233,7 +233,8 @@ pub fn work_dir_override(work_dir: &Path, net_name: &str) -> Option<String> {
             return Some(format!("local {f} in the working directory"));
         }
     }
-    for n in nets.keys() {
+    // The bundle also holds the folder's README.rst, which no network reads.
+    for n in nets.keys().filter(|n| !n.ends_with(".rst")) {
         for p in [work_dir.join(n), work_dir.join("nets").join(n)] {
             if p.is_file() {
                 return Some(format!("local network file {}", p.display()));

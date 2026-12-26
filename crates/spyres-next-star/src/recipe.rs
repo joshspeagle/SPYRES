@@ -483,10 +483,9 @@ pub struct StarConfig {
     pub time_scheme: crate::physics::TimeScheme,
     /// The face velocities a part asks for with `change_v_flag` (or
     /// `change_initial_v_flag`) and `new_v_flag` (`#2225`): `None` when it
-    /// asks for no change. The engine runs with velocities when the start
-    /// state has them ([`crate::velocity`]); the frozen engine applied the
-    /// request before the capture the run starts from, so a start state
-    /// that disagrees with it is refused.
+    /// asks for no change. Applied to the start state before the first
+    /// step ([`crate::velocity::apply_v_flag`]); the engine then runs with
+    /// velocities when the state has them ([`crate::velocity`]).
     pub v_flag: Option<bool>,
     /// How an `approx21` network's He4 equation counts `he3(a,g)` (`#526`):
     /// once by default (every reaction conserves baryon number); twice as

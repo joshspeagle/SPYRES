@@ -43,9 +43,26 @@
 //! velocity at the outer face of the cell it comes from, and the total
 //! kinetic energy must agree to `1e-7`.
 
+use spyres_next_engine::state::State;
 use spyres_next_num::{Exact, MathPolicy, Real};
 
 use crate::consts::FOUR_PI;
+
+/// Applies a part's request for face velocities (`change_v_flag` or
+/// `change_initial_v_flag` with `new_v_flag`) to the start state, as
+/// MESA's `set_v_flag` does (`star/private/set_flags.f90`): a state that
+/// already agrees keeps its velocities, a state without them gets `v = 0`
+/// (cm/s) at every face, and a state asked to have none loses them.
+/// `None` asks for no change.
+pub fn apply_v_flag(want: Option<bool>, start: &mut State) {
+    match want {
+        Some(true) if start.vel.is_none() => {
+            start.vel = Some(vec![0.0; start.ln_r.len()]);
+        }
+        Some(false) => start.vel = None,
+        _ => {}
+    }
+}
 
 /// MESA's tolerance on the relative change of the total kinetic energy in
 /// a remesh (`mesh_adjust.f90:2162`).
@@ -256,4 +273,50 @@ fn face_intervals(dm: &[f64]) -> (Vec<f64>, Vec<f64>) {
         out[k] = out[k - 1] + dqbar[k - 1];
     }
     (dqbar, out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::apply_v_flag;
+    use spyres_next_engine::state::{InnerBoundary, SpeciesMajor, State};
+
+    fn state(vel: Option<Vec<f64>>) -> State {
+        State {
+            dm: vec![1.0; 3],
+            ln_rho: vec![0.0; 3],
+            ln_t: vec![0.0; 3],
+            ln_r: vec![0.0; 3],
+            lum: vec![0.0; 3],
+            vel,
+            j_rot: None,
+            x: SpeciesMajor::zeros(1, 3),
+            age: 0.0,
+            dt: 1.0,
+            model_number: 0,
+            inner: InnerBoundary {
+                m: 0.0,
+                r: 0.0,
+                l: 0.0,
+            },
+            fields: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_v_flag_request_starts_at_rest_keeps_existing_velocities_or_drops_them()
+    {
+        let v = Some(vec![1.0, -2.0, 3.0]);
+        for (want, before, after) in [
+            (Some(true), None, Some(vec![0.0; 3])),
+            (Some(true), v.clone(), v.clone()),
+            (Some(false), v.clone(), None),
+            (Some(false), None, None),
+            (None, v.clone(), v.clone()),
+            (None, None, None),
+        ] {
+            let mut s = state(before);
+            apply_v_flag(want, &mut s);
+            assert_eq!(s.vel, after, "{want:?}");
+        }
+    }
 }

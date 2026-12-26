@@ -277,6 +277,8 @@ fn local_net_files_and_rate_lists_in_the_work_dir_take_the_frozen_path() {
     assert!(store::work_dir_override(&work, "nets/basic.net").is_some());
     assert!(store::work_dir_override(&work, "my_own.net").is_some());
     fs::write(work.join("inlist"), "unrelated").unwrap();
+    // A case's own README.rst shares its name with the network folder's.
+    fs::write(work.join("README.rst"), "unrelated").unwrap();
     assert!(store::work_dir_override(&work, NET).is_none());
     for f in ["reactions.list", "skip_warnings.list", "basic.net"] {
         fs::write(work.join(f), "").unwrap();
