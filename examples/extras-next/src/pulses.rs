@@ -95,6 +95,7 @@ const C13_POCKET: Declaration = Declaration {
         },
     ],
     redo_or_retry: &[],
+    other_hooks: &[],
     not_written: &[
         "part 4's TestHub file of its end-of-run values \
          (src/run_star_extras.f90:540-543); the values and the check go to \

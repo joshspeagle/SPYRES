@@ -2561,48 +2561,79 @@ pub fn classify(
             table_push(cfg, n, real(get(n))?)
         }
         "cool_wind_rgb_scheme" | "reimers_scaling_factor" => {
+            use spyres_next_star::winds::WindScheme;
             match text(v.get(group, "cool_wind_rgb_scheme", 1)).as_str() {
                 "" => {
+                    cfg.winds.cool_wind_rgb_scheme = WindScheme::None;
+                    cfg.winds.reimers_scaling_factor = 0.0;
                     cfg.reimers_eta = 0.0;
                     Class::Honoured("no RGB wind".to_owned())
                 }
                 "Reimers" => {
-                    cfg.reimers_eta = real(v.get(group, "reimers_scaling_factor", 1))?;
-                    Class::Honoured(format!("Reimers wind, eta {}", cfg.reimers_eta))
+                    let eta = real(v.get(group, "reimers_scaling_factor", 1))?;
+                    cfg.winds.cool_wind_rgb_scheme = WindScheme::Reimers;
+                    cfg.winds.reimers_scaling_factor = eta;
+                    cfg.reimers_eta = eta;
+                    Class::Honoured(format!("Reimers RGB wind, eta {eta}"))
                 }
-                _ => refused("cool_wind_rgb_scheme", "only the Reimers RGB wind (P7)"),
+                _ => refused(
+                    "cool_wind_rgb_scheme",
+                    "only the Reimers RGB wind (P7)",
+                ),
             }
         }
-        "cool_wind_agb_scheme" | "rgb_to_agb_wind_switch" | "blocker_scaling_factor" => {
-            if text(v.get(group, "cool_wind_agb_scheme", 1)).is_empty() {
-                Class::Honoured("no AGB wind".to_owned())
-            } else {
-                Class::NotReached {
-                    key: "cool_wind_agb_scheme".to_owned(),
-                    why: "no AGB wind (P7)".to_owned(),
-                    reach: Reach::CenterH1He4Below {
-                        h1: 0.01,
-                        he4: real(v.get(group, "rgb_to_agb_wind_switch", 1))?,
-                    },
+        "cool_wind_agb_scheme"
+        | "rgb_to_agb_wind_switch"
+        | "blocker_scaling_factor" => {
+            use spyres_next_star::winds::WindScheme;
+            match text(v.get(group, "cool_wind_agb_scheme", 1)).as_str() {
+                "" => {
+                    cfg.winds.cool_wind_agb_scheme = WindScheme::None;
+                    cfg.winds.blocker_scaling_factor = 0.0;
+                    Class::Honoured("no AGB wind".to_owned())
                 }
+                "Blocker" => {
+                    let eta = real(v.get(group, "blocker_scaling_factor", 1))?;
+                    let sw = real(v.get(group, "rgb_to_agb_wind_switch", 1))?;
+                    cfg.winds.cool_wind_agb_scheme = WindScheme::Blocker;
+                    cfg.winds.blocker_scaling_factor = eta;
+                    cfg.winds.rgb_to_agb_wind_switch = sw;
+                    Class::Honoured(format!(
+                        "Blocker AGB wind, eta {eta}, switch {sw:e}"
+                    ))
+                }
+                _ => refused(
+                    "cool_wind_agb_scheme",
+                    "only the Blocker AGB wind (P7)",
+                ),
             }
         }
         "hot_wind_scheme" => {
             if text(get(name)).is_empty() {
+                cfg.winds.hot_wind_scheme =
+                    spyres_next_star::winds::WindScheme::None;
                 Class::Honoured("no hot wind".to_owned())
             } else {
                 refused(name, "no hot wind (P7)")
             }
         }
-        "cool_wind_full_on_t" => {
-            let t = real(get(name))?;
-            cfg.cool_wind_full_on_t = t;
-            Class::Honoured(format!("cool wind below Teff {t}"))
+        "cool_wind_full_on_t" | "hot_wind_full_on_t" => {
+            let cool = real(v.get(group, "cool_wind_full_on_t", 1))?;
+            let hot = real(v.get(group, "hot_wind_full_on_t", 1))?;
+            if hot < cool {
+                refused(
+                    "hot_wind_full_on_t",
+                    "hot_wind_full_on_t must be >= cool_wind_full_on_t",
+                )
+            } else {
+                cfg.cool_wind_full_on_t = cool;
+                cfg.winds.cool_wind_full_on_t = cool;
+                cfg.winds.hot_wind_full_on_t = hot;
+                Class::Honoured(format!(
+                    "cool wind blend over Teff {cool}..{hot} K"
+                ))
+            }
         }
-        "hot_wind_full_on_t" if winds => refused(
-            name,
-            "MESA blends the cool wind down between cool_wind_full_on_T and hot_wind_full_on_T; the engine stops it at cool_wind_full_on_T",
-        ),
         "eps_mdot_factor" if winds => {
             if real(get(name)) == Some(0.0) {
                 Class::Honoured("no mass-change energy term".to_owned())

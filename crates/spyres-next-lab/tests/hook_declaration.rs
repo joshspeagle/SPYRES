@@ -8,7 +8,9 @@
 use std::path::PathBuf;
 
 use spyres_next_lab::intake::{extras, CaseConfig, Class};
-use spyres_next_star::hooks::{ControlDecl, ControlUse, Declaration};
+use spyres_next_star::hooks::{
+    ControlDecl, ControlUse, Declaration, OtherDecl, OtherUse,
+};
 
 fn header() -> PathBuf {
     spyres_utils::resolve_mesa_test_inputs_dir()
@@ -78,6 +80,7 @@ fn declared_output_only_entries_are_output_missing_and_listed() {
         extras_sha256: SHA,
         controls: BOTH,
         redo_or_retry: &[],
+        other_hooks: &[],
         not_written: &["end-of-run check message (run_star_extras.f90:98-107)"],
     };
     let mut c = CaseConfig::read(
@@ -115,6 +118,7 @@ fn an_undeclared_set_entry_stays_refused() {
         extras_sha256: SHA,
         controls: &BOTH[..1],
         redo_or_retry: &[],
+        other_hooks: &[],
         not_written: &[],
     };
     let mut c = CaseConfig::read(
@@ -133,6 +137,7 @@ fn a_declaration_from_another_extras_file_is_refused() {
         extras_sha256: "00",
         controls: BOTH,
         redo_or_retry: &[],
+        other_hooks: &[],
         not_written: &[],
     };
     let e = CaseConfig::from_inlists_hooked(
@@ -153,6 +158,7 @@ fn a_declaration_that_asks_for_a_redo_or_retry_is_refused() {
         extras_sha256: SHA,
         controls: BOTH,
         redo_or_retry: &["src/run_star_extras.f90:1"],
+        other_hooks: &[],
         not_written: &[],
     };
     let e = CaseConfig::from_inlists_hooked(
@@ -182,6 +188,7 @@ fn entries_read_at_their_default_and_unread_entries_get_lines() {
         extras_sha256: SHA,
         controls: WITH_DEFAULT,
         redo_or_retry: &[],
+        other_hooks: &[],
         not_written: &[],
     };
     let mut c = CaseConfig::read(
@@ -220,6 +227,7 @@ fn a_declaration_naming_an_engine_control_is_refused() {
             extras_sha256: SHA,
             controls,
             redo_or_retry: &[],
+            other_hooks: &[],
             not_written: &[],
         };
         let mut c = CaseConfig::read(
@@ -262,6 +270,7 @@ fn the_extras_gate_accepts_mesa_s_templates_and_refuses_the_rest() {
         extras_sha256: SHA,
         controls: BOTH,
         redo_or_retry: &[],
+        other_hooks: &[],
         not_written: &[],
     };
     let mut ok = c.clone();
@@ -333,4 +342,87 @@ fn every_template_hash_names_a_bundled_extras_file() {
         }
     }
     assert_eq!(found.len(), extras::TEMPLATE_SHA256.len());
+}
+
+/// `20M_z2m2_high_rotation`, whose inlist sets `use_other_alpha_mlt`.
+fn rotation_case() -> CaseConfig {
+    CaseConfig::read(
+        &case_header(
+            "20M_z2m2_high_rotation",
+            "inlist_to_end_core_he_burn_header",
+        ),
+        &spyres_utils::resolve_mesa_test_inputs_dir(),
+    )
+    .unwrap()
+}
+
+/// A declaration of that case with `other` as its `use_other_*` part.
+fn rotation_decl(other: &'static [OtherDecl]) -> Declaration {
+    Declaration {
+        extras_sha256:
+            "b1096089f4aae91a18f85fa2fe8520976de3db3f22cfb6d3ef2bbd22f7f73d8c",
+        controls: &[],
+        redo_or_retry: &[],
+        other_hooks: other,
+        not_written: &[],
+    }
+}
+
+#[test]
+fn an_other_hook_the_extras_never_point_is_inert_and_one_they_point_is_refused_for_now(
+) {
+    let c = rotation_case();
+    assert!(c.report.refused_keys().contains("use_other_alpha_mlt"));
+    let mut c = rotation_case();
+    c.apply_declaration(&rotation_decl(&[OtherDecl {
+        name: "use_other_alpha_mlt",
+        usage: OtherUse::NotPointed("never pointed (test)"),
+        reads: "star/other/other_alpha_mlt.f90:30-39",
+    }]))
+    .unwrap();
+    assert!(!c.report.refused_keys().contains("use_other_alpha_mlt"));
+    assert_eq!(
+        class_of(&c, "use_other_alpha_mlt"),
+        &Class::InertByCase("never pointed (test)".to_owned())
+    );
+    // A hook the engine does not apply yet stays refused, by name.
+    let mut c = rotation_case();
+    c.apply_declaration(&rotation_decl(&[OtherDecl {
+        name: "use_other_alpha_mlt",
+        usage: OtherUse::Hook("alpha_mlt"),
+        reads: "src/run_star_extras.f90:63-93",
+    }]))
+    .unwrap();
+    let Class::Refused { key, why } = class_of(&c, "use_other_alpha_mlt")
+    else {
+        panic!("{:?}", class_of(&c, "use_other_alpha_mlt"))
+    };
+    assert_eq!(key, "use_other_alpha_mlt");
+    assert!(why.contains("does not apply yet"), "{why}");
+}
+
+#[test]
+fn an_other_hook_declaration_leaves_a_switch_the_part_does_not_turn_on_alone_and_refuses_a_name_not_use_other(
+) {
+    // The part does not set use_other_wind: nothing changes.
+    let mut c = rotation_case();
+    let before = c.report.lines.len();
+    c.apply_declaration(&rotation_decl(&[OtherDecl {
+        name: "use_other_wind",
+        usage: OtherUse::NotPointed("never pointed (test)"),
+        reads: "",
+    }]))
+    .unwrap();
+    assert_eq!(c.report.lines.len(), before);
+    assert!(!c.report.lines.iter().any(|l| l.name == "use_other_wind"
+        && l.class == Class::InertByCase("never pointed (test)".to_owned())));
+    let e = rotation_case()
+        .apply_declaration(&rotation_decl(&[OtherDecl {
+            name: "mixing_length_alpha",
+            usage: OtherUse::NotPointed("never pointed (test)"),
+            reads: "",
+        }]))
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("not a use_other_* switch"), "{e}");
 }

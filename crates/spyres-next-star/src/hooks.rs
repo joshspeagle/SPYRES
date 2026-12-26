@@ -22,7 +22,11 @@
 //! - [`StarHooks::startup`] and [`StarHooks::after_evolve`] are MESA's
 //!   `extras_startup`, once before the first step, and
 //!   `extras_after_evolve`, once after the last
-//!   (`run_star_support.f90:478-480, 880-881`).
+//!   (`run_star_support.f90:478-480, 880-881`);
+//! - [`StarHooks::alpha_mlt`] hands the engine a rule for MESA's
+//!   `other_alpha_mlt` ([`AlphaRule`]), and [`Declaration::other_hooks`]
+//!   says what the extras do with each `use_other_*` switch the case
+//!   sets.
 //!
 //! The engine-level [`spyres_next_engine::extras::Extras`] keeps the
 //! per-zone and per-try hooks (`extra_heat`, and its own per-try
@@ -80,6 +84,34 @@ pub struct Declaration {
     /// the step is accepted, which the engine does not make yet, so the
     /// intake refuses a declaration that lists any.
     pub redo_or_retry: &'static [&'static str],
+    /// Every `use_other_*` switch the case's inlists set to `.true.`,
+    /// and what the extras do with it.
+    pub other_hooks: &'static [OtherDecl],
+}
+
+/// What a case's extras do with one `use_other_*` switch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OtherUse {
+    /// `extras_controls` points the routine at the case's own, which the
+    /// named method of this set reproduces (such as
+    /// [`StarHooks::alpha_mlt`]).
+    Hook(&'static str),
+    /// `extras_controls` never points the routine, so MESA's default
+    /// runs; the text says why that default changes nothing, citing it.
+    NotPointed(&'static str),
+}
+
+/// One `use_other_*` switch of a case and its use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OtherDecl {
+    /// The switch as the intake names it, lower case:
+    /// `use_other_alpha_mlt`.
+    pub name: &'static str,
+    /// What the extras do with it.
+    pub usage: OtherUse,
+    /// Upstream `file:line` of the routine that runs (the case's, or
+    /// MESA's default).
+    pub reads: &'static str,
 }
 
 impl Declaration {
@@ -158,6 +190,63 @@ pub struct Ending {
     pub lines: Vec<String>,
 }
 
+/// What an [`AlphaRule`] sees: the start state of a try, after the
+/// remesh and the mass change, as MESA's `set_vars` at the start of the
+/// step (`evolve.f90:569-632`).
+#[derive(Debug, Clone, Copy)]
+pub struct AlphaView<'a> {
+    /// The state, surface first.
+    pub state: &'a State,
+    /// Its species, in the order of `state.x`.
+    pub species: &'a Species,
+    /// `mixing_length_alpha`, which every face takes without the rule.
+    pub mixing_length_alpha: f64,
+}
+
+/// MESA's `other_alpha_mlt` (`hydro_vars.f90:571-573`) as a rule the
+/// engine evaluates on each try's start state ([`AlphaView`]) and holds
+/// through the iterations. `Ok(None)`: every face keeps
+/// `mixing_length_alpha` (upstream's fill at `:571`). `Ok(Some(v))`:
+/// `v[k]` is the alpha of the outer face of cell `k`, MESA's
+/// `alpha_mlt(k+1)`; check it with [`alpha_per_face`]. `Err`: the step
+/// fails with the text.
+pub type AlphaRule = std::sync::Arc<
+    dyn Fn(&AlphaView<'_>) -> Result<Option<Vec<f64>>, String> + Send + Sync,
+>;
+
+/// Evaluates `rule` on `view` and checks its result: one value per cell,
+/// each finite and positive.
+///
+/// # Errors
+/// The rule's own error, or a result of the wrong length or with a value
+/// that is not finite and positive, naming the cell.
+pub fn alpha_per_face(
+    rule: &AlphaRule,
+    view: &AlphaView<'_>,
+) -> Result<Option<Vec<f64>>, String> {
+    let Some(v) = rule(view)? else {
+        return Ok(None);
+    };
+    let nz = view.state.n_zones();
+    if v.len() != nz {
+        return Err(format!(
+            "other_alpha_mlt gave {} values for {nz} cells",
+            v.len()
+        ));
+    }
+    if let Some((k, a)) = v
+        .iter()
+        .enumerate()
+        .find(|(_, a)| !(a.is_finite() && **a > 0.0))
+    {
+        return Err(format!(
+            "other_alpha_mlt gave alpha {a:e} at cell {k} (surface first): \
+             it must be finite and positive"
+        ));
+    }
+    Ok(Some(v))
+}
+
 /// A case's hook set.
 pub trait StarHooks {
     /// What the case's extras do.
@@ -186,6 +275,13 @@ pub trait StarHooks {
     ) -> Result<Option<Ending>, String> {
         let _ = view;
         Ok(None)
+    }
+
+    /// The rule for MESA's `other_alpha_mlt`, asked once before the first
+    /// step; `None` when the case's extras do not point it (declared in
+    /// [`Declaration::other_hooks`]).
+    fn alpha_mlt(&self) -> Option<AlphaRule> {
+        None
     }
 
     /// MESA's `extras_check_model`, on each accepted step when no built-in

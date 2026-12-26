@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use spyres_extras_next::{all_declarations, declarations_json};
 use spyres_next_lab::intake::{CaseConfig, Class};
-use spyres_next_star::hooks::{ControlUse, Declaration};
+use spyres_next_star::hooks::{ControlUse, Declaration, OtherUse};
 
 fn inputs() -> PathBuf {
     spyres_utils::resolve_mesa_test_inputs_dir()
@@ -219,6 +219,96 @@ fn no_entry_is_read_anywhere_else_in_the_case_s_extras() {
             }
         }
     }
+}
+
+/// `use_other_*` switches `text` turns on, comments dropped, lower case.
+fn other_switches_on(text: &str) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    for line in text.lines() {
+        let code: String = line
+            .split('!')
+            .next()
+            .unwrap_or("")
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect::<String>()
+            .to_lowercase();
+        if let Some((name, value)) = code.split_once('=') {
+            if name.starts_with("use_other_") && value == ".true." {
+                out.insert(name.to_owned());
+            }
+        }
+    }
+    out
+}
+
+/// The lines of the extras file `text` that point MESA's routine
+/// `other_x` (the switch's name without `use_`) at the case's own.
+fn pointer_lines(text: &str, switch: &str) -> Vec<usize> {
+    let routine = switch.trim_start_matches("use_");
+    let target = format!("%{routine}=>");
+    text.lines()
+        .enumerate()
+        .filter(|(_, l)| {
+            let code: String = l
+                .split('!')
+                .next()
+                .unwrap_or("")
+                .chars()
+                .filter(|c| !c.is_whitespace())
+                .collect::<String>()
+                .to_lowercase();
+            code.contains(&target)
+        })
+        .map(|(i, _)| i + 1)
+        .collect()
+}
+
+/// Every `use_other_*` switch any of a case's inlists turns on is
+/// declared, and only those; a switch declared as hooked is pointed by
+/// the extras at the first cited line, and one declared as not pointed is
+/// pointed nowhere in the file.
+#[test]
+fn every_other_switch_the_case_turns_on_is_declared_as_its_extras_point_it() {
+    let mut hooked = 0;
+    for (case, d) in all() {
+        let mut on = BTreeSet::new();
+        for f in inlist_files(&case_dir(case)) {
+            on.extend(other_switches_on(&std::fs::read_to_string(&f).unwrap()));
+        }
+        let declared: BTreeSet<String> =
+            d.other_hooks.iter().map(|o| o.name.to_owned()).collect();
+        assert_eq!(declared, on, "{case}");
+        let text = std::fs::read_to_string(
+            case_dir(case).join("src/run_star_extras.f90"),
+        )
+        .unwrap();
+        for o in d.other_hooks {
+            let at = pointer_lines(&text, o.name);
+            match o.usage {
+                OtherUse::Hook(_) => {
+                    let first: usize = o
+                        .reads
+                        .strip_prefix("src/run_star_extras.f90:")
+                        .and_then(|l| l.split(',').next())
+                        .and_then(|n| n.trim().parse().ok())
+                        .unwrap_or_else(|| panic!("{case}: {}", o.reads));
+                    assert_eq!(at, vec![first], "{case} {}", o.name);
+                    hooked += 1;
+                }
+                OtherUse::NotPointed(_) => {
+                    assert_eq!(at, Vec::<usize>::new(), "{case} {}", o.name);
+                }
+            }
+        }
+    }
+    assert_eq!(hooked, 2);
+    // The scan finds a pointer where upstream has one.
+    let text = std::fs::read_to_string(
+        case_dir("12M_pre_ms_to_core_collapse").join("src/run_star_extras.f90"),
+    )
+    .unwrap();
+    assert_eq!(pointer_lines(&text, "use_other_alpha_mlt"), vec![59]);
 }
 
 /// Every part the intake can read today has no refused `x_*ctrl` entry

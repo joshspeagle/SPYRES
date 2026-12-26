@@ -1,0 +1,177 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! `12M_pre_ms_to_core_collapse` and `20M_pre_ms_to_core_collapse`: a
+//! mixing length that follows the hydrogen abundance (`#2225`).
+//!
+//! Both cases point MESA's `other_alpha_mlt` at `alpha_mlt_routine`
+//! (`src/run_star_extras.f90:59`, `:63-93`): every face whose cell holds
+//! hydrogen at or above `x_ctrl(23)` takes `x_ctrl(21)`, the others
+//! `x_ctrl(22)`. The two extras files differ only in the part number of
+//! the end-of-run iron-core check (`:125`, part 6 against part 7).
+
+use std::sync::Arc;
+
+use spyres_next_star::hooks::{
+    AlphaRule, ControlDecl, ControlUse, Declaration, OtherDecl, OtherUse,
+    StarHooks,
+};
+
+/// `alpha_mlt_routine` (`src/run_star_extras.f90:63-93`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HydrogenAlpha {
+    /// `alpha_H = x_ctrl(21)`.
+    pub alpha_h: f64,
+    /// `alpha_other = x_ctrl(22)`.
+    pub alpha_other: f64,
+    /// `H_limit = x_ctrl(23)`.
+    pub h_limit: f64,
+    /// The case's declaration (12 or 20 solar masses).
+    decl: &'static Declaration,
+}
+
+impl HydrogenAlpha {
+    /// The rule of case `case` from its `x_ctrl(21..23)`; `None` for any
+    /// other case.
+    #[must_use]
+    pub fn for_case(case: &str, x: [f64; 3]) -> Option<Self> {
+        let decl = match case {
+            "12M_pre_ms_to_core_collapse" => &CC_12M,
+            "20M_pre_ms_to_core_collapse" => &CC_20M,
+            _ => return None,
+        };
+        Some(Self {
+            alpha_h: x[0],
+            alpha_other: x[1],
+            h_limit: x[2],
+            decl,
+        })
+    }
+
+    /// The alpha of each face (surface first) from the hydrogen
+    /// abundance `x_h1(k)` of its cell, `nz` cells; `None` where upstream
+    /// returns early and leaves `mixing_length_alpha`
+    /// (`alpha_H <= 0 .or. alpha_other <= 0`, `:83`; the engine's
+    /// networks always hold `h1`, so the `h1 <= 0` test never returns).
+    /// Upstream's tests as written: a NaN control does not return early.
+    #[must_use]
+    pub fn alpha(
+        &self,
+        nz: usize,
+        x_h1: impl Fn(usize) -> f64,
+    ) -> Option<Vec<f64>> {
+        if self.alpha_h <= 0.0 || self.alpha_other <= 0.0 {
+            return None;
+        }
+        Some(
+            (0..nz)
+                .map(|k| {
+                    if x_h1(k) >= self.h_limit {
+                        self.alpha_h
+                    } else {
+                        self.alpha_other
+                    }
+                })
+                .collect(),
+        )
+    }
+}
+
+impl StarHooks for HydrogenAlpha {
+    fn declaration(&self) -> &Declaration {
+        self.decl
+    }
+
+    fn alpha_mlt(&self) -> Option<AlphaRule> {
+        let rule = *self;
+        Some(Arc::new(move |v| {
+            let (x, h1) = (&v.state.x, v.species.h1);
+            Ok(rule.alpha(v.state.n_zones(), |k| x.get(h1, k)))
+        }))
+    }
+}
+
+const fn decl(
+    name: &'static str,
+    usage: ControlUse,
+    reads: &'static str,
+) -> ControlDecl {
+    ControlDecl { name, usage, reads }
+}
+
+/// The entries both cases set, with the same reads in both files.
+const CONTROLS: &[ControlDecl] = &[
+    decl(
+        "x_ctrl(21)",
+        ControlUse::Hook("alpha_mlt"),
+        "src/run_star_extras.f90:74",
+    ),
+    decl(
+        "x_ctrl(22)",
+        ControlUse::Hook("alpha_mlt"),
+        "src/run_star_extras.f90:75",
+    ),
+    decl(
+        "x_ctrl(23)",
+        ControlUse::Hook("alpha_mlt"),
+        "src/run_star_extras.f90:76",
+    ),
+    // "use other_alpha_mlt only if star_mass >= this limit"
+    // (inlist_common:109), but the extras never read it.
+    decl("x_ctrl(24)", ControlUse::Unread, ""),
+    // Each read only returns early, with nothing after it, so the hooks'
+    // doing nothing is what upstream does.
+    decl(
+        "x_logical_ctrl(37)",
+        ControlUse::Hook("startup, after_evolve, finish_step"),
+        "src/run_star_extras.f90:106, 140, 218",
+    ),
+    decl(
+        "x_integer_ctrl(5)",
+        ControlUse::OutputOnly(
+            "the end-of-run iron-core check and its testhub value",
+        ),
+        "src/run_star_extras.f90:124",
+    ),
+    // GYRE settings (inlist_common), which nothing in this file reads;
+    // 12M also sets x_integer_ctrl(1) as an "Inlist part number" in two
+    // parts, read by nothing either.
+    decl("x_integer_ctrl(1)", ControlUse::Unread, ""),
+    decl("x_integer_ctrl(2)", ControlUse::Unread, ""),
+    decl("x_integer_ctrl(3)", ControlUse::Unread, ""),
+    decl("x_integer_ctrl(4)", ControlUse::Unread, ""),
+    decl("x_logical_ctrl(1)", ControlUse::Unread, ""),
+    decl("x_logical_ctrl(2)", ControlUse::Unread, ""),
+    decl("x_ctrl(1)", ControlUse::Unread, ""),
+    decl("x_ctrl(2)", ControlUse::Unread, ""),
+];
+
+const OTHER: &[OtherDecl] = &[OtherDecl {
+    name: "use_other_alpha_mlt",
+    usage: OtherUse::Hook("alpha_mlt"),
+    reads: "src/run_star_extras.f90:59, 63-93",
+}];
+
+const CC_12M: Declaration = Declaration {
+    extras_sha256:
+        "0238d1e35645507beb4e28f17b17d627ff1b60825986230c7ba40b88cb330554",
+    controls: CONTROLS,
+    redo_or_retry: &[],
+    other_hooks: OTHER,
+    not_written: &[
+        "part 6's testhub value fe_core_mass and its check against 1 Msun \
+         and fe_core_infall_limit (src/run_star_extras.f90:124-138)",
+        "profile column zbar_div_abar (src/run_star_extras.f90:179-207)",
+    ],
+};
+
+const CC_20M: Declaration = Declaration {
+    extras_sha256:
+        "d2d825374195637179f493a3fa3c337a1a7e0a65d32998bbcca54e9c86bc277b",
+    controls: CONTROLS,
+    redo_or_retry: &[],
+    other_hooks: OTHER,
+    not_written: &[
+        "part 7's testhub value fe_core_mass and its check against 1 Msun \
+         and fe_core_infall_limit (src/run_star_extras.f90:124-138)",
+        "profile column zbar_div_abar (src/run_star_extras.f90:179-207)",
+    ],
+};

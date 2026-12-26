@@ -1362,27 +1362,161 @@ fn diff(a: &CostCounters, b: &CostCounters) -> CostCounters {
 /// engine error (reported in [`RunOutput::stop`], with what was done so
 /// far).
 ///
+/// Checks that every non-default wind control has its required inputs
+/// supplied by [`wind_mass_rate`].
+fn check_wind_controls_supported(
+    w: &crate::winds::WindControls,
+    dt: f64,
+) -> Result<(), StarError> {
+    #[allow(clippy::float_cmp)]
+    fn changed(v: f64, default: f64) -> bool {
+        !(v == default)
+    }
+    let d = crate::winds::WindControls::default();
+    for (v, default, name, missing) in [
+        (
+            w.super_eddington_scaling_factor,
+            d.super_eddington_scaling_factor,
+            "super_eddington_scaling_factor",
+            "prev_ledd",
+        ),
+        (
+            w.super_eddington_wind_ledd_factor,
+            d.super_eddington_wind_ledd_factor,
+            "super_eddington_wind_ledd_factor",
+            "prev_ledd",
+        ),
+        (
+            w.wind_boost_full_off_l_div_ledd,
+            d.wind_boost_full_off_l_div_ledd,
+            "wind_boost_full_off_l_div_ledd",
+            "prev_ledd",
+        ),
+        (
+            w.wind_boost_full_on_l_div_ledd,
+            d.wind_boost_full_on_l_div_ledd,
+            "wind_boost_full_on_l_div_ledd",
+            "prev_ledd",
+        ),
+        (
+            w.super_eddington_wind_max_boost,
+            d.super_eddington_wind_max_boost,
+            "super_eddington_wind_max_boost",
+            "prev_ledd",
+        ),
+        (
+            w.wind_h_envelope_limit,
+            d.wind_h_envelope_limit,
+            "wind_h_envelope_limit",
+            "he_core_mass_msun",
+        ),
+        (
+            w.wind_h_he_envelope_limit,
+            d.wind_h_he_envelope_limit,
+            "wind_h_he_envelope_limit",
+            "co_core_mass_msun",
+        ),
+        (
+            w.wind_he_layer_limit,
+            d.wind_he_layer_limit,
+            "wind_he_layer_limit",
+            "he_core_mass_msun and co_core_mass_msun",
+        ),
+    ] {
+        if changed(v, default) {
+            return Err(StarError::Model(format!(
+                "wind_mass_rate: control `{name}` requires {missing}, which is not yet supplied"
+            )));
+        }
+    }
+    for (v, default, name) in [
+        (
+            w.mass_change_full_on_dt,
+            d.mass_change_full_on_dt,
+            "mass_change_full_on_dt",
+        ),
+        (
+            w.mass_change_full_off_dt,
+            d.mass_change_full_off_dt,
+            "mass_change_full_off_dt",
+        ),
+    ] {
+        if changed(v, default) && !(dt > 0.0 && dt.is_finite()) {
+            return Err(StarError::Model(format!(
+                "wind_mass_rate: control `{name}` requires a positive finite dt, got {dt}"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Evaluates the configured wind mass-loss rate at state `s` using
+/// [`crate::winds::eval_mdot`] (Reimers RGB, Blöcker AGB,
+/// `rgb_to_agb_wind_switch`, and linear `cool_wind_full_on_t..hot_wind_full_on_t`
+/// blending). Returns `Ok(None)` when the net rate is zero.
+///
+/// Lost material takes the outer cell's normalized composition.
+///
 /// # Errors
-/// The Reimers (1975) wind rate at the state's surface, or `None` when the
-/// photosphere is hotter than the cool-wind threshold. Lost material takes
-/// the outer cell's composition.
-fn reimers(cfg: &StarConfig, s: &State) -> Option<MassRate> {
+/// Returns [`StarError::Model`] when a non-default control needs an unsupplied
+/// input or valid timestep, or when `eval_mdot` rejects the wind controls or
+/// stellar surface inputs.
+pub fn wind_mass_rate(
+    cfg: &StarConfig,
+    s: &State,
+    species: &Species,
+) -> Result<Option<MassRate>, StarError> {
+    let w = cfg.effective_winds();
+    let nz = s.dm.len();
+    if nz == 0 {
+        return Ok(None);
+    }
+    check_wind_controls_supported(&w, s.dt)?;
     let m: f64 = s.dm.iter().sum::<f64>() + s.inner.m;
     let r = Exact::exp(s.ln_r[0]);
     let l = s.lum[0];
     let teff = Exact::pow(l / (FOUR_PI * r * r * SIGMA_SB), 0.25);
-    (teff < cfg.cool_wind_full_on_t).then(|| {
-        let msun_per_yr =
-            4e-13 * cfg.reimers_eta * (l / L_SUN) * (r / R_SUN) / (m / M_SUN);
-        let n = s.x.n_species();
-        let x: Vec<f64> = (0..n).map(|i| s.x.get(i, 0)).collect();
-        let sum: f64 = x.iter().sum();
-        MassRate {
-            mdot: -msun_per_yr * M_SUN / YEAR,
-            accreted_x: x.iter().map(|v| v / sum).collect(),
-            accreted_j: 0.0,
-        }
-    })
+    let h1_idx = species.index("h1");
+    let he4_idx = species.index("he4");
+    let surface_h1 = h1_idx.map_or(0.0, |i| s.x.get(i, 0));
+    let surface_he4 = he4_idx.map_or(0.0, |i| s.x.get(i, 0));
+    let center_h1 = h1_idx.map_or(0.0, |i| s.x.get(i, nz - 1));
+    let center_he4 = he4_idx.map_or(0.0, |i| s.x.get(i, nz - 1));
+    let z_surf = if cfg.zbase >= 0.0 {
+        cfg.zbase
+    } else {
+        (1.0 - (surface_h1 + surface_he4)).max(0.0)
+    };
+    let inputs = crate::winds::WindStarInputs {
+        l_surf: l,
+        m_surf: m,
+        r_surf: r,
+        t_surf: teff,
+        cgrav_surf: spyres_next_micro::consts::STANDARD_CGRAV,
+        surface_h1,
+        surface_he4,
+        z_surf,
+        center_h1,
+        center_he4,
+        prev_ledd: f64::INFINITY,
+        starting_t_center: Exact::exp(s.ln_t[nz - 1]),
+        dt: s.dt,
+        star_mass_msun: m / M_SUN,
+        he_core_mass_msun: 0.0,
+        co_core_mass_msun: 0.0,
+    };
+    let res = crate::winds::eval_mdot(&w, &inputs)?;
+    if res.mstar_dot == 0.0 {
+        return Ok(None);
+    }
+    let n = s.x.n_species();
+    let x: Vec<f64> = (0..n).map(|i| s.x.get(i, 0)).collect();
+    let sum: f64 = x.iter().sum();
+    Ok(Some(MassRate {
+        mdot: res.mstar_dot,
+        accreted_x: x.iter().map(|v| v / sum).collect(),
+        accreted_j: 0.0,
+    }))
 }
 
 /// The history row of the start state and, when the energy check is on,
@@ -2044,6 +2178,15 @@ pub fn evolve_hooked<P: MathPolicy>(
             .min(YEAR * cfg.mesa_controls.max_years_for_timestep);
     }
     if let Some(h) = hooks.as_deref_mut() {
+        // The engine does not apply an alpha rule yet; the intake refuses
+        // a case that declares one, so this is not reached from a case.
+        if h.alpha_mlt().is_some() {
+            return Err(StarError::Hook(
+                "the case's hooks give an other_alpha_mlt rule, which the \
+                 engine does not apply yet"
+                    .to_owned(),
+            ));
+        }
         let report = crate::report::Report::new(
             &start,
             &micro.net.species,
@@ -2078,8 +2221,9 @@ pub fn evolve_hooked<P: MathPolicy>(
     let stop;
     let mut not_reached = None;
     loop {
-        if cfg.reimers_eta > 0.0 {
-            engine.set_mass_rate(reimers(cfg, engine.state()))?;
+        if cfg.has_active_winds() {
+            let rate = wind_mass_rate(cfg, engine.state(), &micro.net.species)?;
+            engine.set_mass_rate(rate)?;
         }
         let before = *engine.work();
         let prev = engine.state().clone();

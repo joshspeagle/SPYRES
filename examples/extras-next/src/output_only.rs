@@ -10,7 +10,7 @@
 //! `star/job/gyre_in_mesa_extras_finish_step.inc`).
 
 use spyres_next_star::hooks::{
-    ControlDecl, ControlUse, Declaration, StarHooks,
+    ControlDecl, ControlUse, Declaration, OtherDecl, OtherUse, StarHooks,
 };
 
 /// A hook set that only declares: no hook runs.
@@ -52,6 +52,7 @@ const DYNAMO_15M: Declaration = Declaration {
         "src/run_star_extras.f90:87",
     )],
     redo_or_retry: &[],
+    other_hooks: &[],
     not_written: &[
         "end-of-run range checks of mass, rotation and mixing printed by \
          extras_after_evolve (src/run_star_extras.f90:87-115)",
@@ -68,6 +69,19 @@ const HIGH_ROTATION_20M: Declaration = Declaration {
         unread("x_ctrl(24)"),
     ],
     redo_or_retry: &[],
+    // The inlist sets use_other_alpha_mlt (inlist_to_end_core_he_burn:134)
+    // but extras_controls (src/run_star_extras.f90:38-54) never points
+    // other_alpha_mlt.
+    other_hooks: &[OtherDecl {
+        name: "use_other_alpha_mlt",
+        usage: OtherUse::NotPointed(
+            "the case's extras never point other_alpha_mlt, so MESA's \
+             default_other_alpha_mlt runs (star/private/init.f90:617), which \
+             sets alpha_mlt to mixing_length_alpha, as without the switch \
+             (star/other/other_alpha_mlt.f90:30-39)",
+        ),
+        reads: "star/other/other_alpha_mlt.f90:30-39",
+    }],
     not_written: &[
         "profile column zbar_div_abar (src/run_star_extras.f90:124-143)",
     ],
@@ -82,6 +96,7 @@ const ADJUST_NET: Declaration = Declaration {
         "src/run_star_extras.f90:79",
     )],
     redo_or_retry: &[],
+    other_hooks: &[],
     not_written: &[
         "end-of-run species-count message and testhub value num_isos \
          (src/run_star_extras.f90:79-88)",
@@ -104,6 +119,7 @@ const CONV_CORE_CPM: Declaration = Declaration {
         ),
     ],
     redo_or_retry: &[],
+    other_hooks: &[],
     not_written: &["end-of-run range check of mass_conv_core \
          (src/run_star_extras.f90:93-107)"],
 };
@@ -117,6 +133,7 @@ const DIFFUSION_SMOOTHNESS: Declaration = Declaration {
         "src/run_star_extras.f90:80",
     )],
     redo_or_retry: &[],
+    other_hooks: &[],
     not_written: &["end-of-run smoothness check of brunt_N2_composition_term \
          (src/run_star_extras.f90:80-99)"],
 };
@@ -179,6 +196,7 @@ const GYRE: Declaration = Declaration {
     extras_sha256: GYRE_SHA,
     controls: &GYRE_CONTROLS,
     redo_or_retry: &[],
+    other_hooks: &[],
     not_written: &GYRE_NOT_WRITTEN,
 };
 
@@ -201,6 +219,7 @@ const GYRE_RSG: Declaration = Declaration {
         unread("x_ctrl(24)"),
     ],
     redo_or_retry: &[],
+    other_hooks: &[],
     not_written: &GYRE_NOT_WRITTEN,
 };
 
@@ -226,6 +245,7 @@ const HB_2M: Declaration = Declaration {
         ),
     ],
     redo_or_retry: &[],
+    other_hooks: &[],
     not_written: &[
         "history column mass_conv_core_y050 (src/run_star_extras.f90:172-186), \
          set by extras_finish_step at the first step with center_he4 < 0.5 \

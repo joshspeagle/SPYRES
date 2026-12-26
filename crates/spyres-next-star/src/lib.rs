@@ -103,6 +103,40 @@ pub const REMESH_MISSING: &[&str] = &[
     "remap: T of every split or merged cell solved from its energy; MESA keeps the averaged ln T in cells with eta_old >= -1e-6 (do1_lnT, mesh_adjust.f90:38, 1403-1411)",
 ];
 
+fn scheme_eta(w: &winds::WindControls, scheme: winds::WindScheme) -> f64 {
+    match scheme {
+        winds::WindScheme::None | winds::WindScheme::Other => 0.0,
+        winds::WindScheme::Reimers => w.reimers_scaling_factor,
+        winds::WindScheme::Blocker => w.blocker_scaling_factor,
+        winds::WindScheme::Vink => w.vink_scaling_factor,
+        winds::WindScheme::Nieuwenhuijzen => w.nieuwenhuijzen_scaling_factor,
+        winds::WindScheme::DeJager => w.de_jager_scaling_factor,
+        winds::WindScheme::VanLoon => w.van_loon_scaling_factor,
+        winds::WindScheme::Bjorklund => w.bjorklund_scaling_factor,
+        winds::WindScheme::Dutch => w.dutch_scaling_factor,
+    }
+}
+
+fn describe_winds(cfg: &StarConfig) -> String {
+    if !cfg.has_active_winds() {
+        return "winds: none in this run".to_owned();
+    }
+    let w = cfg.effective_winds();
+    format!(
+        "winds: RGB {:?} (eta {}), AGB {:?} (eta {}, switch {:e}), \
+         blend Teff {}..{} K, lost from a thick outer layer of fixed \
+         composition by rescaling its cells (wind_mesh); no mass-change \
+         term in eps_grav",
+        w.cool_wind_rgb_scheme,
+        scheme_eta(&w, w.cool_wind_rgb_scheme),
+        w.cool_wind_agb_scheme,
+        scheme_eta(&w, w.cool_wind_agb_scheme),
+        w.rgb_to_agb_wind_switch,
+        w.cool_wind_full_on_t,
+        w.hot_wind_full_on_t
+    )
+}
+
 /// What this run leaves out or simplifies: the lines that depend on its
 /// settings (mesh, winds, step rule, surface, convection), then
 /// [`MISSING`].
@@ -122,14 +156,7 @@ pub fn missing(cfg: &StarConfig) -> Vec<String> {
         // Steps of MESA's remap that no control names (`#2225`).
         out.extend(REMESH_MISSING.iter().map(|m| (*m).to_owned()));
     }
-    out.push(if cfg.reimers_eta > 0.0 {
-        format!(
-            "winds: Reimers only (eta {}), lost from a thick outer layer of fixed composition by rescaling its cells (wind_mesh); no Blocker or other wind, no RGB-to-AGB switch, no hot/cool blend, no mass-change term in eps_grav",
-            cfg.reimers_eta
-        )
-    } else {
-        "winds: none in this run (reimers_eta = 0)".to_owned()
-    });
+    out.push(describe_winds(cfg));
     out.push(if cfg.mesa_limits {
         "timestep: MESA's timestep limits as transcribed (mesa_limits); limits not transcribed must be off".to_owned()
     } else {

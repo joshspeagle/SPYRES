@@ -174,6 +174,12 @@ pub struct StarConfig {
     /// `cool_wind_full_on_t` (MESA's `cool_wind_RGB_scheme = 'Reimers'` with
     /// `Reimers_scaling_factor`). `0`: no wind.
     pub reimers_eta: f64,
+    /// Stellar wind controls (`#2205`, G12 Step 2b: RGB/AGB cool schemes,
+    /// `rgb_to_agb_wind_switch`, `cool_wind_full_on_t` / `hot_wind_full_on_t`
+    /// blend). When a legacy caller sets `reimers_eta > 0.0` with
+    /// `winds.cool_wind_rgb_scheme == None`, [`Self::effective_winds`]
+    /// mirrors it automatically.
+    pub winds: crate::winds::WindControls,
     /// The corrector pass ([`CorrectorPass`], default off).
     pub corrector: CorrectorPass,
     /// Lab gate on [`CorrectorPass::HeldD`] (`#2226`): the second pass
@@ -608,6 +614,7 @@ impl StarConfig {
             time_lte: false,
             burn_lte: false,
             reimers_eta: 0.0,
+            winds: crate::winds::WindControls::default(),
             corrector: CorrectorPass::Off,
             mismatch_gate: None,
             surface_half_cell: true,
@@ -1109,7 +1116,7 @@ impl StarConfig {
                 self.max_newton_iterations,
             ),
             splitting: LieSplitting::with_passes(
-                self.reimers_eta > 0.0,
+                self.has_active_winds(),
                 split_cell,
                 self.passes,
             ),
@@ -1186,6 +1193,46 @@ impl StarConfig {
 }
 
 impl StarConfig {
+    /// Returns effective [`crate::winds::WindControls`], folding legacy
+    /// `reimers_eta` and `cool_wind_full_on_t` overrides when `winds` leaves
+    /// them at their defaults.
+    #[must_use]
+    pub fn effective_winds(&self) -> crate::winds::WindControls {
+        let mut w = self.winds.clone();
+        if self.reimers_eta > 0.0
+            && w.cool_wind_rgb_scheme == crate::winds::WindScheme::None
+            && w.cool_wind_agb_scheme == crate::winds::WindScheme::None
+        {
+            w.cool_wind_rgb_scheme = crate::winds::WindScheme::Reimers;
+            w.cool_wind_agb_scheme = crate::winds::WindScheme::Reimers;
+            w.reimers_scaling_factor = self.reimers_eta;
+        }
+        #[allow(clippy::float_cmp)]
+        if w.cool_wind_full_on_t == 8.0e3 && self.cool_wind_full_on_t != 8.0e3 {
+            w.cool_wind_full_on_t = self.cool_wind_full_on_t;
+            // Legacy callers (before `hot_wind_full_on_t` existed) raise
+            // `cool_wind_full_on_t` alone to keep cool winds full on.
+            if w.hot_wind_full_on_t == 1.2e4
+                && w.hot_wind_full_on_t < w.cool_wind_full_on_t
+            {
+                w.hot_wind_full_on_t = w.cool_wind_full_on_t;
+            }
+        }
+        w
+    }
+
+    /// Whether any wind prescription, fixed `mass_change`, or super-Eddington
+    /// wind is enabled on this configuration.
+    #[must_use]
+    pub fn has_active_winds(&self) -> bool {
+        let w = self.effective_winds();
+        w.cool_wind_rgb_scheme != crate::winds::WindScheme::None
+            || w.cool_wind_agb_scheme != crate::winds::WindScheme::None
+            || w.hot_wind_scheme != crate::winds::WindScheme::None
+            || w.mass_change != 0.0
+            || w.super_eddington_scaling_factor > 0.0
+    }
+
     /// Every setting of the run as `(name, value)`, in field order, for the
     /// run record (`run.txt` and the history header). The destructuring
     /// names every field, so a new field does not compile until it is
@@ -1208,6 +1255,7 @@ impl StarConfig {
             time_lte,
             burn_lte,
             reimers_eta,
+            winds,
             corrector,
             mismatch_gate,
             surface_half_cell,
@@ -1320,6 +1368,7 @@ impl StarConfig {
             ("time_lte", d(time_lte)),
             ("burn_lte", d(burn_lte)),
             ("reimers_eta", d(reimers_eta)),
+            ("winds", d(winds)),
             ("corrector", d(corrector)),
             ("mismatch_gate", d(mismatch_gate)),
             ("surface_half_cell", d(surface_half_cell)),

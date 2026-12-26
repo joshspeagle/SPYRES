@@ -27,7 +27,7 @@ use std::path::{Path, PathBuf};
 
 use crate::intake::{
     is_stop_control, CaseConfig, Class, Defaults, OwnedControlDecl,
-    OwnedControlUse, OwnedDeclaration, TDC,
+    OwnedControlUse, OwnedDeclaration, OwnedOtherDecl, OwnedOtherUse, TDC,
 };
 use crate::json::Value;
 
@@ -869,6 +869,40 @@ fn req_str<'a>(
     }
 }
 
+/// The `other_hooks` array of one declaration.
+fn parse_other_hooks(
+    obj: &BTreeMap<String, Value>,
+    ctx: &str,
+) -> Result<Vec<OwnedOtherDecl>, String> {
+    let Some(raw) = obj.get("other_hooks").and_then(Value::as_array) else {
+        return Err(format!("{ctx}: missing or non-array `other_hooks`"));
+    };
+    let mut out = Vec::with_capacity(raw.len());
+    for (i, v) in raw.iter().enumerate() {
+        let octx = format!("{ctx}.other_hooks[{i}]");
+        let Some(o) = v.as_object() else {
+            return Err(format!("{octx}: entry must be an object"));
+        };
+        let what = req_str(o, "hook_or_reason", &octx)?.to_owned();
+        let usage = match req_str(o, "usage", &octx)? {
+            "hook" => OwnedOtherUse::Hook(what),
+            "not_pointed" => OwnedOtherUse::NotPointed(what),
+            other => {
+                return Err(format!(
+                    "{octx}: unknown usage `{other}` \
+                     (expected hook or not_pointed)"
+                ));
+            }
+        };
+        out.push(OwnedOtherDecl {
+            name: req_str(o, "name", &octx)?.to_owned(),
+            usage,
+            reads: req_str(o, "reads", &octx)?.to_owned(),
+        });
+    }
+    Ok(out)
+}
+
 /// Parses the JSON array emitted by `examples/extras-next`'s
 /// `declarations_json` binary.
 ///
@@ -922,6 +956,7 @@ pub fn parse_declarations_json(
             };
             controls.push(OwnedControlDecl { name, usage, reads });
         }
+        let other_hooks = parse_other_hooks(obj, &ctx)?;
         let Some(raw_nw) = obj.get("not_written").and_then(Value::as_array)
         else {
             return Err(format!("{ctx}: missing or non-array `not_written`"));
@@ -954,6 +989,7 @@ pub fn parse_declarations_json(
                 OwnedDeclaration {
                     extras_sha256,
                     controls,
+                    other_hooks,
                     not_written,
                     redo_or_retry,
                 },

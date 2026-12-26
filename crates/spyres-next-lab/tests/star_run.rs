@@ -56,7 +56,7 @@ fn star_run_in_case_mode_refuses_what_the_case_asks_and_the_engine_lacks() {
     // No allowance: every refused control is named.
     let e = refusal(&[("STAR_INLISTS", &h)], f);
     assert!(e.contains("[eps_mdot_factor]"), "{e}");
-    assert!(e.contains("[hot_wind_full_on_t]"), "{e}");
+    assert!(!e.contains("[hot_wind_full_on_t]"), "{e}");
     // A pattern is not a control name: nothing is refused under it.
     let e =
         refusal(&[("STAR_INLISTS", &h), ("STAR_ALLOW_MISSING", "mesh_*")], f);

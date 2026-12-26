@@ -22,31 +22,50 @@ use spyres_next_star::surface::{
     t_tau_fixed, SurfaceError, TTau, TTauOpacity, TTauRelation,
 };
 use spyres_next_star::surface_table::{
-    table_eval, table_surface, AtmTableName, AtmTableSource, FrozenAtmTables,
-    TableAtm, TableGrid,
+    table_eval, table_eval_at, table_surface, AtmTableName, AtmTableSource,
+    FrozenAtmTables, TableAtm, TableGrid,
 };
 use spyres_next_star::StarConfig;
 
 const CAPTURE_VAR: &str = "SPYRES_TDC_CAPTURE";
 
+/// The start capture of `c13_pocket` (part 1, `agb.net`), whose surface
+/// lies in the photosphere table's low-gravity margin.
+const TABLE_CAPTURE_VAR: &str = "SPYRES_TABLE_CAPTURE";
+
 fn capture_dir() -> Option<PathBuf> {
-    if let Ok(dir) = std::env::var(CAPTURE_VAR) {
+    named_capture_dir(CAPTURE_VAR, "a captured 1.3M_ms_high_Z window")
+}
+
+/// The capture directory in `var`, or `None` (skipped) when it is unset
+/// and `SPYRES_REQUIRE_ZERO_SKIPS=0`; unset otherwise fails.
+fn named_capture_dir(var: &str, what: &str) -> Option<PathBuf> {
+    if let Ok(dir) = std::env::var(var) {
         return Some(PathBuf::from(dir));
     }
     let skip =
         std::env::var("SPYRES_REQUIRE_ZERO_SKIPS").is_ok_and(|v| v == "0");
     assert!(
         skip,
-        "{CAPTURE_VAR} unset: the surface oracle cannot run; set it to a \
-         captured 1.3M_ms_high_Z window, or SPYRES_REQUIRE_ZERO_SKIPS=0 to skip"
+        "{var} unset: the surface oracle cannot run; set it to {what}, or \
+         SPYRES_REQUIRE_ZERO_SKIPS=0 to skip"
     );
-    println!("SKIPPED: {CAPTURE_VAR} unset, the surface oracle not run");
+    println!("SKIPPED: {var} unset, the surface oracle not run");
     None
 }
 
 /// `(model, L, ln r, M, kap)` of up to `n` captured models.
 fn surface_states(dir: &Path, n: usize) -> Vec<(u64, f64, f64, f64, f64)> {
-    let cfg = StarConfig::new("basic.net", 0.02, 2.0);
+    surface_states_of(dir, "basic.net", n)
+}
+
+/// [`surface_states`] of a capture whose network is `net`.
+fn surface_states_of(
+    dir: &Path,
+    net: &str,
+    n: usize,
+) -> Vec<(u64, f64, f64, f64, f64)> {
+    let cfg = StarConfig::new(net, 0.02, 2.0);
     let micro = Micro::new(&cfg).expect("microphysics");
     let mut out = Vec::new();
     for model in 1..=2000 {
@@ -427,14 +446,21 @@ mod spyres_atm_idx {
 }
 
 /// `(ln T, ln P)` of a table boundary with 'fixed' off-table opacity at
-/// one surface state, with partials in `(L, ln R, ln kap)`.
+/// one surface state, with partials in `(L, ln R, ln kap)`: from the
+/// state's own `Teff` and logarithms ([`table_eval`]), or from the given
+/// `(Teff, log Teff, log g)` ([`table_eval_at`]).
+#[allow(clippy::many_single_char_names)]
 fn table_boundary(
     src: &FrozenAtmTables,
     s: &TableAtm,
     z: f64,
     (l, ln_r, m, kap): (f64, f64, f64, f64),
+    logs: Option<(f64, f64, f64)>,
 ) -> Result<(D3, D3), SurfaceError> {
-    let eval = table_eval(src, s, z, l, ln_r, m)?;
+    let eval = match logs {
+        None => table_eval(src, s, z, l, ln_r, m)?,
+        Some(x) => table_eval_at(src, s, z, l, ln_r, x)?,
+    };
     let lv = D3::var(l, 0);
     let lrv = D3::var(ln_r, 1);
     let kv = D3::var(Plain::<Exact>::new(kap).ln().val(), 2).exp();
@@ -486,8 +512,18 @@ fn blend_targets(g: &TableGrid) -> Vec<(&'static str, f64, f64)> {
 fn the_table_boundary_and_its_partials_match_the_frozen_get_table_in_every_blend_region(
 ) {
     let Some(dir) = capture_dir() else { return };
-    let states = surface_states(&dir, 3);
+    let Some(c13) = named_capture_dir(
+        TABLE_CAPTURE_VAR,
+        "the c13_pocket start capture (part 1)",
+    ) else {
+        return;
+    };
+    let mut states = surface_states(&dir, 3);
     assert!(states.len() >= 3, "only {} captured states", states.len());
+    // The capture holds models 1 and 2.
+    let agb = surface_states_of(&c13, "agb.net", 2);
+    assert!(agb.len() >= 2, "only {} c13_pocket states", agb.len());
+    states.extend(&agb);
     let src = FrozenAtmTables::load(&AtmTableName::ALL).expect("tables");
     let cgrav = spyres_next_star::consts::G;
     let sigma = spyres_next_star::consts::SIGMA_SB;
@@ -507,28 +543,55 @@ fn the_table_boundary_and_its_partials_match_the_frozen_get_table_in_every_blend
                 off_table_t_tau: true,
             };
             let grid = src.grid(table).expect("grid").clone();
-            for &(model, _, _, m0, kap) in &states {
-                for (label, lt, lg) in blend_targets(&grid) {
-                    // The star's mass at log g, as a radius, and L at Teff.
-                    let m = if table == AtmTableName::WdTau25 {
-                        1.2e33
-                    } else {
-                        m0
-                    };
-                    let r = Exact::sqrt(cgrav * m / Exact::pow(10.0, lg));
-                    let l =
-                        four_pi * r * r * sigma * Exact::pow(10.0, 4.0 * lt);
-                    let ln_r = Exact::ln(r);
+            for &(model, l0, ln_r0, m0, kap) in &states {
+                // The star's mass at log g, as a radius, and L at Teff.
+                let m = if table == AtmTableName::WdTau25 {
+                    1.2e33
+                } else {
+                    m0
+                };
+                let mut points: Vec<(&str, f64, f64)> = blend_targets(&grid)
+                    .into_iter()
+                    .map(|(label, lt, lg)| {
+                        let r = Exact::sqrt(cgrav * m / Exact::pow(10.0, lg));
+                        let l = four_pi
+                            * r
+                            * r
+                            * sigma
+                            * Exact::pow(10.0, 4.0 * lt);
+                        (label, l, Exact::ln(r))
+                    })
+                    .collect();
+                // The captured surface itself (c13_pocket's lies in the
+                // photosphere table's low-gravity margin).
+                if table == AtmTableName::Photosphere {
+                    points.push(("captured surface", l0, ln_r0));
+                }
+                for (label, l, ln_r) in points {
                     for z in [1e-3, 0.02, 0.04] {
                         let what = format!(
                             "model {model} {} {rel:?} {label} Z {z}",
                             table.mesa_name()
                         );
-                        let (t, p) =
-                            table_boundary(&src, &s, z, (l, ln_r, m, kap))
-                                .unwrap_or_else(|e| panic!("{what}: {e:?}"));
+                        let state = (l, ln_r, m, kap);
                         let r_exact = Plain::<Exact>::new(ln_r).exp().val();
+                        // The frozen routine's own Teff, log Teff and log g
+                        // (`get_table_alfa_beta`: its log10 rounds toward
+                        // zero, ours to nearest), fed to both sides for the
+                        // blend and the partials.
                         let teff = spyres_atm::atm_black_body_t(l, r_exact);
+                        let logs = (
+                            teff,
+                            spyres_math::log10(teff),
+                            spyres_math::log10(cgrav * m / (r_exact * r_exact)),
+                        );
+                        let (t, p) =
+                            table_boundary(&src, &s, z, state, Some(logs))
+                                .unwrap_or_else(|e| panic!("{what}: {e:?}"));
+                        // The values along our own Teff and log10.
+                        let (t_own, p_own) =
+                            table_boundary(&src, &s, z, state, None)
+                                .unwrap_or_else(|e| panic!("{what}: {e:?}"));
                         let (frozen, _) = spyres_atm::eval_table_atm(
                             l,
                             r_exact,
@@ -554,6 +617,8 @@ fn the_table_boundary_and_its_partials_match_the_frozen_get_table_in_every_blend
                         for (ours, theirs, name) in [
                             (t.v, frozen.ln_t, "ln T"),
                             (p.v, frozen.ln_p, "ln P"),
+                            (t_own.v, frozen.ln_t, "ln T (own log10)"),
+                            (p_own.v, frozen.ln_p, "ln P (own log10)"),
                         ] {
                             let d = (ours - theirs).abs() / theirs.abs();
                             worst_v = worst_v.max(d);
@@ -567,8 +632,8 @@ fn the_table_boundary_and_its_partials_match_the_frozen_get_table_in_every_blend
                         // weight's own partials, d alfa (T_tau - table),
                         // and the radiation pressure's dependence on log g
                         // through the table's T.
-                        let eval =
-                            table_eval(&src, &s, z, l, ln_r, m).expect("eval");
+                        let eval = table_eval_at(&src, &s, z, l, ln_r, logs)
+                            .expect("eval");
                         let off = t_tau_fixed(
                             &s.off_table,
                             eval.tau_off,
@@ -580,11 +645,8 @@ fn the_table_boundary_and_its_partials_match_the_frozen_get_table_in_every_blend
                         .expect("T_tau part");
                         let (tab_t, tab_p, prad_logg) = match &eval.table {
                             Some(tb) => {
-                                let lg_exact = Exact::log10(
-                                    cgrav * m / (r_exact * r_exact),
-                                );
                                 let v = src
-                                    .values(table, z, lg_exact, teff)
+                                    .values(table, z, logs.2, teff)
                                     .expect("table values");
                                 let prad = spyres_next_star::consts::A_RAD
                                     * v.t
@@ -609,47 +671,6 @@ fn the_table_boundary_and_its_partials_match_the_frozen_get_table_in_every_blend
                             (off.ln_t.v, off.ln_p.v)
                         } else {
                             (0.0, 0.0)
-                        };
-                        // The size of the terms a partial is the sum of:
-                        // the blend weight differs from the frozen one by
-                        // up to ulp(log g) / 0.01 (log10 rounds to nearest
-                        // here and toward zero in the frozen port), which
-                        // enters every term.
-                        let term_size = |q: usize, row: usize| {
-                            let (od, td, o, tb) = if row == 0 {
-                                (
-                                    off.ln_t.d[q],
-                                    eval.table.map_or(0.0, |x| {
-                                        x.ln_t
-                                            .get(q + 1)
-                                            .copied()
-                                            .unwrap_or(0.0)
-                                    }),
-                                    off_t,
-                                    tab_t,
-                                )
-                            } else {
-                                (
-                                    off.ln_p.d[q],
-                                    eval.table.map_or(0.0, |x| {
-                                        x.ln_p
-                                            .get(q + 1)
-                                            .copied()
-                                            .unwrap_or(0.0)
-                                    }),
-                                    off_p,
-                                    tab_p,
-                                )
-                            };
-                            let od = if has_off { od } else { 0.0 };
-                            let blend_term = if q < 2 {
-                                eval.alfa[q + 1] * (o - tb)
-                            } else {
-                                0.0
-                            };
-                            (eval.alfa[0] * od).abs()
-                                + (beta * td).abs()
-                                + blend_term.abs()
                         };
                         let mesa_form = |q: usize, ours: f64, row: usize| {
                             let (o, tb) = if row == 0 {
@@ -684,10 +705,15 @@ fn the_table_boundary_and_its_partials_match_the_frozen_get_table_in_every_blend
                             for (row, ours) in [(0, t.d[q]), (1, p.d[q])] {
                                 let a = mesa_form(q, ours, row);
                                 let b = theirs[row][q];
+                                // Relative to the frozen partial (the L
+                                // partial times L); a zero frozen partial
+                                // asks for zero.
                                 let scale = if q == 0 { l } else { 1.0 };
-                                let size = b.abs().max(term_size(q, row));
-                                let d = (a - b).abs() * scale
-                                    / (size * scale).max(1e-6);
+                                let d = if b == 0.0 {
+                                    (a * scale).abs()
+                                } else {
+                                    (a - b).abs() / b.abs()
+                                };
                                 worst_d = worst_d.max(d);
                                 assert!(
                                     d <= 1e-11,

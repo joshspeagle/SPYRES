@@ -23,6 +23,49 @@ use spyres_next_star::run::{evolve_hooked, load_start_for, render_history};
 use spyres_next_star::species::Species;
 use spyres_next_star::StarConfig;
 
+/// The capture's own history: the single `trace/LOGS*/history.data` (a
+/// case may name its log directory, as `LOGS_<suffix>`).
+///
+/// # Errors
+///
+/// Returns a message when no such history exists, or more than one does.
+fn trace_history(
+    dir: &Path,
+) -> Result<std::path::PathBuf, Box<dyn std::error::Error>> {
+    let trace = dir.join("trace");
+    let mut found = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(&trace) {
+        for e in entries {
+            let e = e?;
+            let logs = e.file_name().to_string_lossy().starts_with("LOGS");
+            let h = e.path().join("history.data");
+            if logs && h.is_file() {
+                found.push(h);
+            }
+        }
+    }
+    found.sort();
+    match found.len() {
+        1 => Ok(found.swap_remove(0)),
+        0 => Err(format!(
+            "the capture has no trace history ({}/LOGS*/history.data)",
+            trace.display()
+        )
+        .into()),
+        _ => Err(format!(
+            "more than one history under {}/LOGS* ({}); give one with \
+             STAR_DT_HISTORY",
+            trace.display(),
+            found
+                .iter()
+                .map(|p| p.display().to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+        .into()),
+    }
+}
+
 /// The frozen steps (s) from the step that made `first_model` on, looked
 /// up by model number in a history: the step that made model `m` is the
 /// age from the row of model `m - 1` (age 0 before model 1). Steps run
@@ -36,10 +79,10 @@ fn frozen_dts(
     // `STAR_DT_HISTORY=<history.data>`: take the frozen steps from another
     // run's history (e.g. the full reference run when the capture window
     // ends early).
-    let path = env.raw("STAR_DT_HISTORY").map_or_else(
-        || dir.join("trace/LOGS/history.data"),
-        std::path::PathBuf::from,
-    );
+    let path = match env.raw("STAR_DT_HISTORY") {
+        Some(p) => std::path::PathBuf::from(p),
+        None => trace_history(dir)?,
+    };
     let text = std::fs::read_to_string(&path)?;
     let lines: Vec<&str> = text.lines().collect();
     let names: Vec<&str> = lines[5].split_whitespace().collect();
@@ -2003,5 +2046,51 @@ fn write_mesa_limits(
             (cum / last.total_energy).abs(),
             last.model
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::trace_history;
+
+    /// A fresh capture directory with the given `trace/` log directories,
+    /// each holding a `history.data`.
+    fn capture(tag: &str, logs: &[&str]) -> std::path::PathBuf {
+        let dir = std::env::temp_dir()
+            .join(format!("spyres-trace-history-{tag}-{}", std::process::id()));
+        if dir.exists() {
+            std::fs::remove_dir_all(&dir).expect("old test dir removed");
+        }
+        for l in logs {
+            let d = dir.join("trace").join(l);
+            std::fs::create_dir_all(&d).expect("log dir");
+            std::fs::write(d.join("history.data"), "").expect("history");
+        }
+        std::fs::create_dir_all(dir.join("trace/other")).expect("other dir");
+        dir
+    }
+
+    #[test]
+    fn the_single_trace_logs_history_is_taken_whatever_its_suffix() {
+        let dir = capture("one", &["LOGS_c"]);
+        let h = trace_history(&dir).expect("one history");
+        assert!(h.ends_with("trace/LOGS_c/history.data"), "{}", h.display());
+        std::fs::remove_dir_all(&dir).expect("test dir removed");
+        let dir = capture("plain", &["LOGS"]);
+        let h = trace_history(&dir).expect("one history");
+        assert!(h.ends_with("trace/LOGS/history.data"), "{}", h.display());
+        std::fs::remove_dir_all(&dir).expect("test dir removed");
+    }
+
+    #[test]
+    fn no_trace_logs_history_or_more_than_one_is_an_error() {
+        let dir = capture("none", &[]);
+        let e = trace_history(&dir).expect_err("no history").to_string();
+        assert!(e.contains("no trace history"), "{e}");
+        std::fs::remove_dir_all(&dir).expect("test dir removed");
+        let dir = capture("two", &["LOGS", "LOGS_b"]);
+        let e = trace_history(&dir).expect_err("two histories").to_string();
+        assert!(e.contains("more than one") && e.contains("LOGS_b"), "{e}");
+        std::fs::remove_dir_all(&dir).expect("test dir removed");
     }
 }

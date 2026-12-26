@@ -194,6 +194,22 @@ pub fn table_point(
     }
     let teff = teff_of(lum, r);
     let logg = Exact::log10(G * m / (r * r));
+    table_point_at(source, table, z, lum, ln_r, (teff, logg))
+}
+
+/// [`table_point`] at a given `Teff` (K) and `log10 g`, as the surface
+/// state forms them (`lum`, `ln_r` positive and consistent with them).
+///
+/// # Errors
+/// As [`table_point`].
+pub fn table_point_at(
+    source: &dyn AtmTableSource,
+    table: AtmTableName,
+    z: f64,
+    lum: f64,
+    ln_r: f64,
+    (teff, logg): (f64, f64),
+) -> Result<AtmPoint, SurfaceError> {
     let v = source.values(table, z, logg, teff)?;
     let ln_t = Exact::ln(v.t);
     let prad = A_RAD * v.t * v.t * v.t * v.t / 3.0;
@@ -275,8 +291,25 @@ pub fn table_eval(
         return Err(SurfaceError::NonPositive);
     }
     let teff = teff_of(lum, r);
-    let logg = Exact::log10(G * m / (r * r));
-    let w = blend(source.grid(s.table)?, Exact::log10(teff), logg);
+    let logs = (teff, Exact::log10(teff), Exact::log10(G * m / (r * r)));
+    table_eval_at(source, s, z, lum, ln_r, logs)
+}
+
+/// [`table_eval`] at a given `Teff` (K), `log10 Teff` and `log10 g`, as
+/// the surface state forms them (`lum`, `ln_r` positive and consistent
+/// with them): the blend and the table part both read these.
+///
+/// # Errors
+/// As [`table_eval`].
+pub fn table_eval_at(
+    source: &dyn AtmTableSource,
+    s: &TableAtm,
+    z: f64,
+    lum: f64,
+    ln_r: f64,
+    (teff, logteff, logg): (f64, f64, f64),
+) -> Result<TableEval, SurfaceError> {
+    let w = blend(source.grid(s.table)?, logteff, logg);
     // log10 Teff = (ln L / 4 - ln R / 2 + const) / ln 10 for L > 1.
     let dlogteff_dl = if lum > 1.0 { 0.25 / (lum * LN10) } else { 0.0 };
     let dlogteff_dlnr = -0.5 / LN10;
@@ -296,7 +329,7 @@ pub fn table_eval(
     let table = if w.beta == 0.0 {
         None
     } else {
-        Some(table_point(source, s.table, z, lum, ln_r, m)?)
+        Some(table_point_at(source, s.table, z, lum, ln_r, (teff, logg))?)
     };
     let tau_off = if w.beta == 0.0 {
         s.off_table.relation.tau_base()

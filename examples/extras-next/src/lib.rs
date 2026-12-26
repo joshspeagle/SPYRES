@@ -13,14 +13,16 @@
 
 #![forbid(unsafe_code)]
 
+mod alpha;
 mod output_only;
 mod pulses;
 mod stops;
 
 use std::fmt::Write as _;
 
-use spyres_next_star::hooks::{ControlUse, Declaration, StarHooks};
+use spyres_next_star::hooks::{ControlUse, Declaration, OtherUse, StarHooks};
 
+pub use alpha::HydrogenAlpha;
 pub use output_only::{Declared, DECLARED};
 pub use pulses::{C13Pocket, ONE_PULSE, THIRD_PULSE};
 pub use stops::{
@@ -56,13 +58,15 @@ pub fn hooks_for(
 }
 
 /// The cases with hooks that run, by test-suite directory name.
-pub const HOOKED: [&str; 6] = [
+pub const HOOKED: [&str; 8] = [
     "c13_pocket",
     "hse_riemann",
     "wd_aic",
     "5M_cepheid_blue_loop",
     "cburn_inward",
     "make_o_ne_wd",
+    "12M_pre_ms_to_core_collapse",
+    "20M_pre_ms_to_core_collapse",
 ];
 
 struct Unset;
@@ -109,9 +113,9 @@ fn json_str(s: &str) -> String {
 }
 
 /// All declarations as a JSON array of objects `{case, extras_sha256,
-/// controls: [{name, usage, hook_or_output, reads}], not_written,
-/// redo_or_retry}`, for tools that apply them through the case intake's
-/// `apply_declaration`.
+/// controls: [{name, usage, hook_or_output, reads}], other_hooks: [{name,
+/// usage, hook_or_reason, reads}], not_written, redo_or_retry}`, for tools
+/// that apply them through the case intake's `apply_declaration`.
 #[must_use]
 pub fn declarations_json() -> String {
     let cases: Vec<String> = all_declarations()
@@ -136,16 +140,36 @@ pub fn declarations_json() -> String {
                     )
                 })
                 .collect();
+            let other: Vec<String> = d
+                .other_hooks
+                .iter()
+                .map(|o| {
+                    let (usage, what) = match o.usage {
+                        OtherUse::Hook(h) => ("hook", h),
+                        OtherUse::NotPointed(w) => ("not_pointed", w),
+                    };
+                    format!(
+                        "{{\"name\": {}, \"usage\": {}, \"hook_or_reason\": {}, \
+                         \"reads\": {}}}",
+                        json_str(o.name),
+                        json_str(usage),
+                        json_str(what),
+                        json_str(o.reads)
+                    )
+                })
+                .collect();
             let not_written: Vec<String> =
                 d.not_written.iter().map(|w| json_str(w)).collect();
             let redo_or_retry: Vec<String> =
                 d.redo_or_retry.iter().map(|r| json_str(r)).collect();
             format!(
                 "  {{\"case\": {}, \"extras_sha256\": {}, \"controls\": [{}], \
-                 \"not_written\": [{}], \"redo_or_retry\": [{}]}}",
+                 \"other_hooks\": [{}], \"not_written\": [{}], \
+                 \"redo_or_retry\": [{}]}}",
                 json_str(case),
                 json_str(d.extras_sha256),
                 controls.join(", "),
+                other.join(", "),
                 not_written.join(", "),
                 redo_or_retry.join(", ")
             )

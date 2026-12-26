@@ -39,6 +39,7 @@ const HSE_RIEMANN: Declaration = Declaration {
         },
     ],
     redo_or_retry: &[],
+    other_hooks: &[],
     not_written: &["end-of-run Mach-number and stop-time check \
          (src/run_star_extras.f90:78-89)"],
 };
@@ -85,6 +86,7 @@ const WD_AIC: Declaration = Declaration {
         reads: "src/run_star_extras.f90:132",
     }],
     redo_or_retry: &[],
+    other_hooks: &[],
     not_written: &[
         "profile column zbar_div_abar (src/run_star_extras.f90:202-230)",
         "termination codes t_xtra1-4 (src/run_star_extras.f90:149-170); the \
@@ -241,6 +243,7 @@ const CEPHEID: Declaration = Declaration {
         },
     ],
     redo_or_retry: &[],
+    other_hooks: &[],
     not_written: &[
         "the crossing flags in the photo's extra_iwork, for a restart \
          (src/run_star_extras.f90:66-72, 214, 226-318)",
@@ -322,6 +325,7 @@ const CBURN_INWARD: Declaration = Declaration {
         reads: "src/run_star_extras.f90:90, 194, 266, 282",
     }],
     redo_or_retry: &[],
+    other_hooks: &[],
     not_written: &[
         "history columns ign_mass, log(ign_den), ign_co_core_mass, \
          flame_mass (src/run_star_extras.f90:122-150)",
@@ -487,6 +491,7 @@ const MAKE_O_NE_WD: Declaration = Declaration {
         },
     ],
     redo_or_retry: &[],
+    other_hooks: &[],
     not_written: &[],
 };
 
@@ -535,7 +540,7 @@ fn real(values: &dyn CaseValues, name: &str) -> Result<f64, String> {
     }
 }
 
-/// The stop hooks of case `case`, if it has any here.
+/// The hook sets that run, of case `case`, if it has one here.
 pub(crate) fn for_case(
     case: &str,
     values: &dyn CaseValues,
@@ -568,6 +573,17 @@ pub(crate) fn for_case(
                     real(values, "x_ctrl(4)")?,
                 ]),
         )),
+        "12M_pre_ms_to_core_collapse" | "20M_pre_ms_to_core_collapse" => {
+            crate::alpha::HydrogenAlpha::for_case(
+                case,
+                [
+                    real(values, "x_ctrl(21)")?,
+                    real(values, "x_ctrl(22)")?,
+                    real(values, "x_ctrl(23)")?,
+                ],
+            )
+            .map(|h| Box::new(h) as Box<dyn StarHooks>)
+        }
         "make_o_ne_wd" => Some(Box::new(InertPartStop {
             part: int(values, "x_integer_ctrl(1)")?,
         })),

@@ -28,6 +28,9 @@ spyres-chem = { path = "../spyres-chem" }
 # The frozen atmosphere as the oracle of the T_tau surface (`#2225`); tests
 # only, so the star crate's build does not depend on it.
 spyres-atm = { path = "../spyres-atm" }
+# The frozen log10 (rounding toward zero), so the table oracle feeds both
+# sides the same log g and log Teff (`#2225`).
+spyres-math = { path = "../spyres-math" }
 
 [lints]
 workspace = true

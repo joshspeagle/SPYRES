@@ -47,7 +47,7 @@ pub(crate) use table::{is_stop_control, TDC};
 pub use table::{table_names, CaseStops, NAMED};
 
 use read::{Effective, Entry, FType};
-use spyres_next_star::hooks::{ControlUse, Declaration};
+use spyres_next_star::hooks::{ControlUse, Declaration, OtherUse};
 use spyres_next_star::mesa_limits::{LimitClass, MesaLimitControls, MesaValue};
 use spyres_next_star::not_reached::{NotReached, Reach};
 use spyres_next_star::recipe::StarConfig;
@@ -63,6 +63,8 @@ pub enum Class {
     Shortcut(String),
     /// Output, terminal or include control.
     Inert(&'static str),
+    /// As [`Self::Inert`], with the reason the case's hook set declares.
+    InertByCase(String),
     /// Not read by the engine; at a MESA default that turns nothing on,
     /// for the reason given.
     AtDefault(&'static str),
@@ -100,7 +102,7 @@ impl Class {
             Self::Honoured(_) => "honoured",
             Self::Borrowed(_) => "borrowed",
             Self::Shortcut(_) => "shortcut",
-            Self::Inert(_) => "inert",
+            Self::Inert(_) | Self::InertByCase(_) => "inert",
             Self::AtDefault(_) => "at default",
             Self::NotLookedAt => "not looked at yet",
             Self::NotReached { .. } => "not reached",
@@ -115,7 +117,8 @@ impl Class {
             Self::Honoured(s)
             | Self::Borrowed(s)
             | Self::Shortcut(s)
-            | Self::OutputMissing(s) => s.clone(),
+            | Self::OutputMissing(s)
+            | Self::InertByCase(s) => s.clone(),
             Self::Inert(s) | Self::AtDefault(s) => (*s).to_owned(),
             Self::NotLookedAt => {
                 "not read by the engine; no reason recorded yet".to_owned()
@@ -653,6 +656,26 @@ pub struct OwnedControlDecl {
     pub reads: String,
 }
 
+/// Owned counterpart of [`OtherUse`] for declarations loaded from JSON.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OwnedOtherUse {
+    /// The case's routine is reproduced by the named hook.
+    Hook(String),
+    /// Never pointed; the text says why MESA's default changes nothing.
+    NotPointed(String),
+}
+
+/// Owned counterpart of [`spyres_next_star::hooks::OtherDecl`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OwnedOtherDecl {
+    /// The `use_other_*` switch, lower case.
+    pub name: String,
+    /// What the extras do with it.
+    pub usage: OwnedOtherUse,
+    /// Upstream `file:line` of the routine that runs.
+    pub reads: String,
+}
+
 /// Owned counterpart of [`Declaration`] for declarations loaded from JSON.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OwnedDeclaration {
@@ -660,6 +683,8 @@ pub struct OwnedDeclaration {
     pub extras_sha256: String,
     /// Declared `x_*ctrl` entries.
     pub controls: Vec<OwnedControlDecl>,
+    /// Declared `use_other_*` switches.
+    pub other_hooks: Vec<OwnedOtherDecl>,
     /// Outputs MESA writes that the run does not.
     pub not_written: Vec<String>,
     /// Upstream `file:line` sites requesting step redo or retry.
@@ -702,6 +727,20 @@ impl CaseConfig {
                         ControlUse::Unread => OwnedControlUse::Unread,
                     },
                     reads: c.reads.to_owned(),
+                })
+                .collect(),
+            other_hooks: decl
+                .other_hooks
+                .iter()
+                .map(|o| OwnedOtherDecl {
+                    name: o.name.to_owned(),
+                    usage: match o.usage {
+                        OtherUse::Hook(h) => OwnedOtherUse::Hook(h.to_owned()),
+                        OtherUse::NotPointed(w) => {
+                            OwnedOtherUse::NotPointed(w.to_owned())
+                        }
+                    },
+                    reads: o.reads.to_owned(),
                 })
                 .collect(),
             not_written: decl
@@ -819,6 +858,7 @@ impl CaseConfig {
                 }),
             }
         }
+        self.apply_other_hooks(&decl.other_hooks)?;
         for what in &decl.not_written {
             self.report.lines.push(Line {
                 group: "extras",
@@ -830,6 +870,69 @@ impl CaseConfig {
         }
         Ok(())
     }
+}
+
+impl CaseConfig {
+    /// The classes of the declared `use_other_*` switches
+    /// ([`Declaration::other_hooks`]), where this part turns the switch
+    /// on: the declaration covers every part of the case, and a part that
+    /// leaves the switch off calls no routine.
+    fn apply_other_hooks(
+        &mut self,
+        other: &[OwnedOtherDecl],
+    ) -> Result<(), ConfigError> {
+        for o in other {
+            let class = other_class(o)?;
+            if let Some(l) = self.report.lines.iter_mut().find(|l| {
+                l.group == "controls" && l.name == o.name && l.value == ".true."
+            }) {
+                l.class = class;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The `use_other_*` hooks the engine applies, with the [`StarHooks`]
+/// method that gives each. Empty until the engine applies an alpha rule
+/// ([`spyres_next_star::hooks::AlphaRule`]); a case that declares one is
+/// refused until then.
+///
+/// [`StarHooks`]: spyres_next_star::hooks::StarHooks
+const APPLIED_OTHER_HOOKS: &[(&str, &str)] = &[];
+
+/// The class of a declared `use_other_*` switch.
+fn other_class(o: &OwnedOtherDecl) -> Result<Class, ConfigError> {
+    if !o.name.starts_with("use_other_") {
+        return Err(ConfigError::InvalidSetting {
+            name: "run_star_extras",
+            value: format!(
+                "the case's hook declaration names {} among its other_* \
+                 hooks, which is not a use_other_* switch",
+                o.name
+            ),
+        });
+    }
+    Ok(match &o.usage {
+        OwnedOtherUse::NotPointed(why) => Class::InertByCase(why.clone()),
+        OwnedOtherUse::Hook(m) => {
+            if APPLIED_OTHER_HOOKS.contains(&(o.name.as_str(), m.as_str())) {
+                Class::Honoured(format!(
+                    "the case's routine, reproduced by its hook {m} ({})",
+                    o.reads
+                ))
+            } else {
+                Class::Refused {
+                    key: o.name.clone(),
+                    why: format!(
+                        "the case's routine ({}) has a hook ({m}), which the \
+                         engine does not apply yet",
+                        o.reads
+                    ),
+                }
+            }
+        }
+    })
 }
 
 /// Whether `name` is an `x_*ctrl(n)` entry, `n` a positive integer, in
