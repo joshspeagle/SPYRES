@@ -354,6 +354,10 @@ pub struct Formed {
     pub a: Vec<f64>,
     /// Face mixing coefficients `D` (cm^2 s^-1, `nz`; face 0 unused).
     pub d_face: Vec<f64>,
+    /// The faces' temperature gradient `dlnT/dlnP` from the convection
+    /// (MESA's `s% gradT`, dimensionless, `nz`; face 0 unused), which the
+    /// element diffusion reads (`element_diffusion.f90:565`).
+    pub grad_t: Vec<f64>,
 }
 
 impl ConvectiveMixing {
@@ -424,6 +428,10 @@ impl ConvectiveMixing {
                 message: "the core or envelope mass of the mixing table needs the mixing table (glitch removal, overshoot, predictive mixing or a D_mix floor)".into(),
             });
         }
+        // MESA's `s% gradT` after the mixing information: the convection's
+        // value, `gradr` where a face was switched to radiative.
+        let mut grad_t: Vec<f64> =
+            prof.iter().map(|p| p.1.grad_t.val()).collect();
         if self.table_on() {
             // MESA's sigma reads `D_mix` (`get_convection_sigmas`,
             // `star/private/mix_info.f90:1406-1423`), with this crate's face
@@ -436,6 +444,7 @@ impl ConvectiveMixing {
                 a[k] = s * s * t.d[k] / dm_bar;
             }
             d_face[1..nz].copy_from_slice(&t.d[1..nz]);
+            grad_t.clone_from(&t.grad_t);
             if self.core_mass.is_some() {
                 core = Some(t.mass_conv_core(self.conv_core_gap_dq_limit));
             }
@@ -463,7 +472,14 @@ impl ConvectiveMixing {
             }
         }
         if self.remove_singletons {
+            let mixed: Vec<bool> = a.iter().map(|v| *v != 0.0).collect();
             remove_singletons(&mut a, &state.dm);
+            // A face unmixed here is MESA's `set_use_gradr`.
+            for k in 1..nz {
+                if mixed[k] && a[k] == 0.0 {
+                    grad_t[k] = prof[k].1.grad_rad.val();
+                }
+            }
         }
         limit_sig(&mut a, &state.dm, dt, self.sig_term_limit);
         let mut held = false;
@@ -518,7 +534,8 @@ impl ConvectiveMixing {
                 v.extend(a.iter().map(|x| *x > 0.0));
             }
         }
-        Ok(Formed { a, d_face })
+        grad_t[0] = 0.0;
+        Ok(Formed { a, d_face, grad_t })
     }
 
     /// The second half of a transport call: mixes `state` with `formed`

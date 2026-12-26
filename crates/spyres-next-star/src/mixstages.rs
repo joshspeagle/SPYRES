@@ -167,6 +167,7 @@ pub fn mix_table<P: MathPolicy>(
         class: prof.iter().map(|p| p.2).collect(),
         cz_bdy_dq: vec![0.0; nz],
         gradr: prof.iter().map(|p| p.1.grad_rad.val()).collect(),
+        grad_t: prof.iter().map(|p| p.1.grad_t.val()).collect(),
         grad_l: (0..nz)
             .map(|k| grada[k] + glc.get(k).copied().unwrap_or(0.0))
             .collect(),

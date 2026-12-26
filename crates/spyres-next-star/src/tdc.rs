@@ -72,6 +72,9 @@ const X_ALFAP: f64 = 2.0 / 3.0;
 pub const Z_BRACKET: (f64, f64) = (-100.0, 100.0);
 /// Scaled residual `|Q| / scale` at which the root is accepted.
 pub const RESIDUAL_TOL: f64 = 1e-12;
+/// MESA's residual tolerance of the TDC root (`tdc.f90:245`): a root whose
+/// bracket has collapsed to rounding is accepted only at or below it.
+pub const MESA_RESIDUAL_TOL: f64 = 1e-8;
 
 /// TDC controls, MESA's names and defaults (`star/defaults/
 /// controls.defaults`).
@@ -214,6 +217,12 @@ pub enum TdcError {
     /// `Af = 0` at an end of the `dQ/dZ` search (a `mesa_error` upstream,
     /// `tdc_support.f90`).
     AfZeroInSlopeSearch,
+    /// A non-finite `Q` inside a root solve, a non-finite residual scale or
+    /// start-speed term, or a non-finite convective speed. MESA has no
+    /// such check. Its dispatch is kept: a NaN `Q(0)` fails `Q(0) > 0` and
+    /// takes the radiative branches, where `Y = radY` may be a NaN, as
+    /// MESA returns it (it then reaches `gradT`).
+    NonFinite,
 }
 
 /// The root solve's record, where one ran.
@@ -225,6 +234,9 @@ pub struct RootInfo {
     pub residual: f64,
     /// `dQ/dY` at the root (erg s^-1).
     pub dq_dy: f64,
+    /// Accepted because the bracket collapsed to rounding, with `residual`
+    /// above [`RESIDUAL_TOL`] (and at most [`MESA_RESIDUAL_TOL`]).
+    pub collapsed: bool,
     /// `d v_c / dY` at the root (cm s^-1).
     pub dvc_dy: f64,
 }
@@ -631,11 +643,15 @@ fn root<P: MathPolicy>(
     let mut z = 0.5 * (lo + hi);
     for iters in 1..=200 {
         let (q, dqdz, _, y, daf) = qf(z);
-        let info = RootInfo {
+        if !q.is_finite() {
+            return Err(TdcError::NonFinite);
+        }
+        let mut info = RootInfo {
             iters,
             residual: q.abs() / scale,
             dq_dy: dqdz / y,
             dvc_dy: SQRT_2_DIV_3 * daf,
+            collapsed: false,
         };
         if info.residual <= RESIDUAL_TOL {
             return Ok((z, info));
@@ -647,6 +663,10 @@ fn root<P: MathPolicy>(
             hi = z;
         }
         if hi - lo <= 4.0 * f64::EPSILON * lo.abs().max(hi.abs()).max(1.0) {
+            if info.residual > MESA_RESIDUAL_TOL {
+                return Err(TdcError::NotConverged);
+            }
+            info.collapsed = true;
             return Ok((z, info));
         }
         let zn = z - q / dqdz;
@@ -750,6 +770,9 @@ pub fn get_tdc_solution<R: Real>(
     if k.alpha == 0.0 || dt <= 0.0 {
         return Err(TdcError::BadCall);
     }
+    if !(scale.is_finite() && i.a0.val().is_finite()) {
+        return Err(TdcError::NonFinite);
+    }
     let c = R::cst;
     let v = i.values();
     let at = |z: f64| q_at(k, dt, &v, false, z);
@@ -790,9 +813,13 @@ pub fn get_tdc_solution<R: Real>(
             (c(yv) - (qx - c(qx.val())) / c(info.dq_dy), Some(info))
         }
     };
+    let v_c = c(SQRT_2_DIV_3) * compute_q(k, dt, i, y).1;
+    if !v_c.val().is_finite() {
+        return Err(TdcError::NonFinite);
+    }
     Ok(TdcSolution {
         y,
-        v_c: c(SQRT_2_DIV_3) * compute_q(k, dt, i, y).1,
+        v_c,
         path,
         root: root_info,
     })

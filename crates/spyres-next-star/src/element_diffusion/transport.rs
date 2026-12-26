@@ -1,17 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The star's transport with element diffusion (`#2225`): the convective
-//! mixing ([`ConvectiveMixing`]), then, when the case turns it on, element
-//! diffusion ([`super::star_step::diffuse`]) over the same step, with the
-//! region set by the mixing's face coefficients of this step.
+//! The star's transport with element diffusion (`#2225`), in MESA's order
+//! (`evolve.f90:632-644`): the convective mixing ([`ConvectiveMixing`])
+//! forms its faces' mixing from the start state ([`ConvectiveMixing::form`],
+//! MESA's mixing info at the start of the step); element diffusion
+//! ([`super::star_step::diffuse`]) runs over the step with its region set by
+//! those face coefficients; then the state is mixed (with the burn, by the
+//! coupled composition solve) with the same faces
+//! ([`ConvectiveMixing::apply`]), from the diffused composition as MESA's
+//! `xa_start` (`struct_burn_mix.f90:344`). The mixing thus also mixes away
+//! what diffusion leaves inside a mixed region, such as helium settled into
+//! the region's innermost cell inside a convective core.
 //!
-//! MESA diffuses before its coupled burn, mix and structure solve
-//! (`evolve.f90:634-644`), from the start of the step's mixing; here the
-//! diffusion follows the mixing (or the coupled burn and mixing) within the
-//! transport stage, so the order of the split operators differs from
-//! MESA's. A corrector pass of the coupled composition solve restarts from
-//! the step's start composition, so diffusion follows it again and only
-//! the last pass's diffusion is kept. Without diffusion every call goes to
-//! the mixing unchanged.
+//! What MESA does that this does not: it holds the mixing info fixed after
+//! diffusion (`okay_to_set_mixing_info = .false.`) but solves the burn and
+//! the mixing together with the structure in one Newton system, with the
+//! mixing's composition terms re-evaluated in each iteration; here the
+//! faces formed at the start of the step mix a composition whose structure
+//! is solved afterwards. A corrector pass of the coupled composition solve
+//! (same try) restarts from the step's start composition, which already
+//! holds this try's diffusion, so diffusion runs once per try. Without
+//! diffusion every call goes to the mixing unchanged.
 
 use std::ops::{Deref, DerefMut};
 use std::sync::{Arc, Mutex};
@@ -45,8 +53,8 @@ pub struct Diffusion {
     pub species_z: Vec<f64>,
     /// Species index of each class's representative.
     pub rep: Vec<usize>,
-    /// The calls since the last accepted step (every transport pass of
-    /// every try), for the run's diagnostics.
+    /// The calls since the last accepted step (every try), for the run's
+    /// diagnostics.
     pub calls: Arc<Mutex<Vec<DiffusionCall>>>,
 }
 
@@ -57,20 +65,22 @@ pub struct MixingAndDiffusion {
     pub mixing: ConvectiveMixing,
     /// Element diffusion (`None`: off).
     pub diffusion: Option<Diffusion>,
+    /// `(age, dt)` of the try this diffusion already ran in.
+    diffused: Option<(f64, f64)>,
 }
 
 impl MixingAndDiffusion {
-    /// The mixing with `diffusion`; the mixing then reports its face
-    /// coefficients, which set the diffusion region.
+    /// The mixing with `diffusion`.
     #[must_use]
-    pub fn new(
-        mut mixing: ConvectiveMixing,
+    pub const fn new(
+        mixing: ConvectiveMixing,
         diffusion: Option<Diffusion>,
     ) -> Self {
-        if diffusion.is_some() && mixing.face_d.is_none() {
-            mixing.face_d = Some(Arc::new(Mutex::new(Vec::new())));
+        Self {
+            mixing,
+            diffusion,
+            diffused: None,
         }
-        Self { mixing, diffusion }
     }
 }
 
@@ -107,6 +117,7 @@ impl Component for MixingAndDiffusion {
 
     fn on_accept(&mut self, accepted: &State) {
         self.mixing.on_accept(accepted);
+        self.diffused = None;
         if let Some(d) = &self.diffusion {
             if let Ok(mut c) = d.calls.lock() {
                 c.clear();
@@ -116,10 +127,12 @@ impl Component for MixingAndDiffusion {
 
     fn on_remesh(&mut self) {
         self.mixing.on_remesh();
+        self.diffused = None;
     }
 
     fn on_reject(&mut self) {
         self.mixing.on_reject();
+        self.diffused = None;
     }
 
     fn snapshot(&self) -> Vec<f64> {
@@ -148,59 +161,59 @@ impl<P: MathPolicy> Transport<P> for MixingAndDiffusion {
         dt: f64,
         work: &mut CostCounters,
     ) -> Result<(), EngineError> {
-        <ConvectiveMixing as Transport<P>>::split_step(
-            &mut self.mixing,
-            state,
-            derived,
-            products,
-            dt,
-            work,
-        )?;
         let Some(d) = &self.diffusion else {
-            return Ok(());
-        };
-        let fail = |message: String| EngineError::Component {
-            component: "star-element-diffusion",
-            message,
-        };
-        let d_face = self
-            .mixing
-            .face_d
-            .as_ref()
-            .and_then(|f| f.lock().ok().map(|v| v.clone()))
-            .ok_or_else(|| {
-                fail("the mixing reported no face coefficients".into())
-            })?;
-        let call = diffuse::<P>(
-            &d.setup,
-            state,
-            derived,
-            &d_face,
-            &d.eos,
-            &d.species_a,
-            &d.species_z,
-            &d.rep,
-            dt,
-        )
-        .map_err(fail)?;
-        if let Ok(mut calls) = d.calls.lock() {
-            let line = call.line();
-            calls.push(call);
-            let passes: usize = calls
-                .iter()
-                .filter_map(|c| c.stepped.as_ref().map(|s| s.passes))
-                .sum();
-            let wall: f64 = calls.iter().map(|c| c.wall_s).sum();
-            crate::diag::set(
-                "diffusion",
-                format!(
-                    "{} calls this step, {passes} passes, {:.2} ms; last: {line}",
-                    calls.len(),
-                    wall * 1e3
-                ),
+            return <ConvectiveMixing as Transport<P>>::split_step(
+                &mut self.mixing,
+                state,
+                derived,
+                products,
+                dt,
+                work,
             );
+        };
+        let formed = self.mixing.form::<P>(state, derived, dt, work)?;
+        // A later pass of the same try restarts the coupled solve from the
+        // try's start composition, already diffused.
+        #[allow(clippy::float_cmp)]
+        let again = self.diffused == Some((state.age, dt));
+        if !again {
+            let fail = |message: String| EngineError::Component {
+                component: "star-element-diffusion",
+                message,
+            };
+            let call = diffuse::<P>(
+                &d.setup,
+                state,
+                derived,
+                &formed.d_face,
+                &formed.grad_t,
+                &d.eos,
+                &d.species_a,
+                &d.species_z,
+                &d.rep,
+                dt,
+            )
+            .map_err(fail)?;
+            self.diffused = Some((state.age, dt));
+            if let Ok(mut calls) = d.calls.lock() {
+                let line = call.line();
+                calls.push(call);
+                let passes: usize = calls
+                    .iter()
+                    .filter_map(|c| c.stepped.as_ref().map(|s| s.passes))
+                    .sum();
+                let wall: f64 = calls.iter().map(|c| c.wall_s).sum();
+                crate::diag::set(
+                    "diffusion",
+                    format!(
+                        "{} calls this step, {passes} passes, {:.2} ms; last: {line}",
+                        calls.len(),
+                        wall * 1e3
+                    ),
+                );
+            }
         }
-        Ok(())
+        self.mixing.apply::<P>(state, &formed, dt, work)
     }
 
     fn reads_derived(&self) -> bool {

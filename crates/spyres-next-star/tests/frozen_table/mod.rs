@@ -79,6 +79,7 @@ pub fn table(m: &StarModel) -> MixTable {
         class: m.mixing_type[..nz].iter().map(|t| class_of(*t)).collect(),
         cz_bdy_dq: vec![0.0; nz],
         gradr: m.gradr[..nz].to_vec(),
+        grad_t: m.gradt[..nz].to_vec(),
         grad_l: m.gradl[..nz].to_vec(),
         grada: m.aux.mixing.grada_face[..nz].to_vec(),
         scale_height: m.scale_height[..nz].to_vec(),

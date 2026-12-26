@@ -39,6 +39,10 @@ pub struct MixTable {
     // Per face, from the mixing-length results.
     /// Radiative gradient `gradr`.
     pub gradr: Vec<f64>,
+    /// Temperature gradient `gradT` from the convection, set to `gradr`
+    /// where a face is switched to radiative (`switch_to_radiative`,
+    /// `star/private/turb_info.f90:389-399`).
+    pub grad_t: Vec<f64>,
     /// Ledoux gradient `gradL` (`grada_face + gradL_composition_term`).
     pub grad_l: Vec<f64>,
     /// Adiabatic gradient at the face `grada_face`.

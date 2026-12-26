@@ -36,7 +36,7 @@ use spyres_next_num::MathPolicy;
 
 use super::charge::{smooth, typical_charge};
 use super::operator::{step, Column, StepControls, Stepped};
-use super::{class_map, FaceControls, Paquette};
+use super::{class_map, FaceControls, Paquette, TINY_X};
 use crate::consts::{AMU, AVO, BOLTZM, G, M_ELECTRON, PI, Q_ELECTRON};
 
 /// The case's diffusion controls the engine reads.
@@ -263,6 +263,7 @@ pub fn diffuse<M: MathPolicy>(
     state: &mut State,
     derived: &Derived,
     d_face: &[f64],
+    grad_t: &[f64],
     eos: &FastEos,
     species_a: &[f64],
     species_z: &[f64],
@@ -281,10 +282,12 @@ pub fn diffuse<M: MathPolicy>(
     let nz = state.n_zones();
     let ns = species_a.len();
     let nc = rep.len();
-    if d_face.len() != nz {
+    if d_face.len() != nz || grad_t.len() != nz {
         return Err(format!(
-            "diffusion needs the mixing's {nz} face coefficients, got {}",
-            d_face.len()
+            "diffusion needs the mixing's {nz} face coefficients and \
+             gradients, got {} and {}",
+            d_face.len(),
+            grad_t.len()
         ));
     }
     // Cells: (nz, ns) mass fractions, structure.
@@ -373,23 +376,42 @@ pub fn diffuse<M: MathPolicy>(
         xa_top[j] = acc / mtop;
     }
     xa[lo * ns..(lo + 1) * ns].copy_from_slice(&xa_top);
-    let class_x = |xa: &[f64], k: usize| {
+    // Class mass fractions of each cell from the species floored at
+    // `tiny_X`, normalised (diffusion.f90:296-315); the merged cell takes
+    // the mass-weighted average of the merged cells' classes, normalised
+    // (diffusion.f90:322-330). Read from the cells before the merge.
+    let class_x = |k: usize| {
         let mut x = vec![0.0; nc];
         for j in 0..ns {
-            x[class[j]] += xa[k * ns + j];
+            x[class[j]] += state.x.get(j, k).max(TINY_X);
+        }
+        for v in &mut x {
+            if *v <= 0.0 {
+                *v = TINY_X;
+            }
+        }
+        let tmp: f64 = x.iter().sum();
+        for v in &mut x {
+            *v /= tmp;
         }
         x
     };
     let mut x = vec![0.0; n * nc];
-    for k in lo..=hi {
-        let mut xk = class_x(&xa, k);
-        if k == lo {
-            let sum: f64 = xk.iter().sum();
-            for v in &mut xk {
-                *v /= sum;
-            }
+    for k in lo + 1..=hi {
+        x[(k - lo) * nc..(k - lo + 1) * nc].copy_from_slice(&class_x(k));
+    }
+    let mut top = vec![0.0; nc];
+    for (k, &dmk) in state.dm.iter().enumerate().take(lo + 1) {
+        for (t, xi) in top.iter_mut().zip(class_x(k)) {
+            *t += dmk * xi;
         }
-        x[(k - lo) * nc..(k - lo + 1) * nc].copy_from_slice(&xk);
+    }
+    for v in &mut top {
+        *v /= mtop;
+    }
+    let sumx: f64 = top.iter().sum();
+    for (i, v) in top.iter().enumerate() {
+        x[i] = v / sumx;
     }
     let x_init = x.clone();
     // Typical charges.
@@ -408,7 +430,9 @@ pub fn diffuse<M: MathPolicy>(
         }
     }
     smooth(&mut charge, n, nc, s.nsmooth_charge)?;
-    // Faces: mass, radius, gradients (element_diffusion.f90:270-295).
+    // Faces: mass, radius, gradients (element_diffusion.f90:270-295,
+    // 551-566): dlnP/dm from hydrostatic equilibrium, dlnT/dm from it and
+    // the convection's face gradT.
     let m_inner = state.inner.m;
     let mut m_face = vec![0.0; nz];
     let mut acc = total + m_inner;
@@ -425,16 +449,14 @@ pub fn diffuse<M: MathPolicy>(
         let area = 4.0 * PI * r[k] * r[k];
         let p_face = 0.5 * (p[k] + p[k - 1]);
         let dp = -grav[k] / (area * p_face);
-        let grad_t = (state.ln_t[k - 1] - state.ln_t[k])
-            / (derived.eos.ln_p.val[k - 1] - derived.eos.ln_p.val[k]);
         let alfa = state.dm[k - 1] / (state.dm[k] + state.dm[k - 1]);
         let chi_t = alfa * derived.eos.chi_t.val[k]
             + (1.0 - alfa) * derived.eos.chi_t.val[k - 1];
         let chi_rho = alfa * derived.eos.chi_rho.val[k]
             + (1.0 - alfa) * derived.eos.chi_rho.val[k - 1];
         dlnp_dm[k - lo] = dp;
-        dlnt_dm[k - lo] = grad_t * dp;
-        dlnrho_dm[k - lo] = (1.0 - chi_t * grad_t) / chi_rho * dp;
+        dlnt_dm[k - lo] = grad_t[k] * dp;
+        dlnrho_dm[k - lo] = (1.0 - chi_t * grad_t[k]) / chi_rho * dp;
     }
     let r_center = state.inner.r;
     let r_mid: Vec<f64> = (lo..=hi)
@@ -514,6 +536,9 @@ pub fn diffuse<M: MathPolicy>(
             let v = xa[k * ns + j] * x[row * nc + i] / x0;
             xa[k * ns + j] = v;
             sum += v;
+        }
+        if sum <= 0.0 || !sum.is_finite() {
+            return Err(format!("species at cell {k} sum to {sum}"));
         }
         for j in 0..ns {
             xa[k * ns + j] /= sum;
