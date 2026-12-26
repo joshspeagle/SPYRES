@@ -81,6 +81,8 @@ def _dep_block(**overrides: object) -> str:
         "evidence": ["case:star/timing"],
         "approval_status": "approved",
         "approved_by": "project-lead",
+        "mesa_shift": "dlogL=+0.0001 at matched Xc; adaptive remesh boundary",
+        "physics_argument": "Conserves mass and internal energy per zone.",
         "algorithm_name": "spyres_adaptive_remesh",
     }
     data.update(overrides)
@@ -118,17 +120,26 @@ def _write_jsonl(
     return path
 
 
-def test_repo_empty_departures_passes_with_zero_warnings() -> None:
-    """Repo's initial ``departures.toml`` passes with zero extra warnings."""
+def test_repo_initial_departures_pass_with_zero_warnings() -> None:
+    """Repo's initial ``departures.toml`` proposed rows pass cleanly."""
     map_dir = REPO_ROOT / "benchmarks" / "migration_map"
     report = check.check_migration_map(map_dir, REPO_ROOT)
     assert report.ok, report.errors
-    assert report.departure_count == 0
+    assert report.departure_count == 3
     assert report.warnings == ()
     payload = report.to_dict()
-    assert payload["departure_count"] == 0
+    assert payload["departure_count"] == 3
     assert payload["ledger_entries_checked"] == 0
     assert payload["ledger_error_count"] == 0
+    loaded = store.load_migration_map(map_dir)
+    for dep_id in (
+        "dep-2239-approx21-capture-derivs",
+        "dep-181-surf-avg-opacity",
+        "dep-244-adjust1-roundoff-overshoot",
+    ):
+        row = loaded.get_departure(dep_id)
+        assert row is not None
+        assert row.approval_status == "proposed"
 
 
 def test_cli_warns_when_no_ledger_given(
@@ -230,6 +241,24 @@ def test_departure_schema_rejects_malformed_and_policy_violations(
                 "'approved_by' must be non-empty when "
                 "approval_status == 'approved'"
             ),
+        ),
+        (
+            "approved without mesa_shift",
+            "schema_version = 1\n" + _dep_block(mesa_shift=None),
+            (
+                "'mesa_shift' must be non-empty when "
+                "approval_status == 'approved'"
+            ),
+        ),
+        (
+            "blank mesa_shift",
+            "schema_version = 1\n" + _dep_block(mesa_shift="   "),
+            "'mesa_shift' must be non-empty when approval_status == 'approved'",
+        ),
+        (
+            "blank physics_argument",
+            "schema_version = 1\n" + _dep_block(physics_argument="   "),
+            "'physics_argument' must not be whitespace-only",
         ),
         (
             "bad deferred_issue",

@@ -5,7 +5,9 @@
 #   required: id, migration_map_row, batch, mechanism, affected_controls,
 #             affected_outputs, evidence, approval_status
 #   optional: deferred_issue, algorithm_name, approved_by, flag_name,
-#             flag_expires (YYYY-MM-DD or vX.Y.Z), ledger_id, notes
+#             flag_expires (YYYY-MM-DD or vX.Y.Z), ledger_id,
+#             mesa_shift (required when approval_status == "approved"),
+#             physics_argument, notes
 #
 # `migration_map_row` uses canonical map keys:
 #   control:<namelist>:<mesa_name> | column:<name> | hook:<name> |
@@ -14,4 +16,36 @@
 # Any row with a non-empty `flag_name` must set both a non-empty `ledger_id`
 # referring to a registered experiment in `--ledger` and `flag_expires`.
 schema_version = 1
-departures = []
+
+[[departures]]
+id = "dep-2239-approx21-capture-derivs"
+migration_map_row = "routine:net/private/net_approx21.f90::approx21_dydt"
+batch = "proposed-v030"
+mechanism = "net/private/net_approx21.f90:305-343,951-954,1691,2003 omits or zeros capture-rate derivatives (irpen, irnep, irn56ec, irco56ec, d eps_neu, fII, fe56ec_fake_factor)."
+affected_controls = ["controls.fe56ec_fake_factor", "controls.min_T_for_fe56ec_fake_factor"]
+affected_outputs = ["eps_nuc", "eps_nuc_neu_total", "dxdt_nuc"]
+evidence = []
+approval_status = "proposed"
+deferred_issue = "#2239"
+
+[[departures]]
+id = "dep-181-surf-avg-opacity"
+migration_map_row = "routine:star/private/hydro_rotation.f90::set_surf_avg_rotation_info"
+batch = "proposed-v030"
+mechanism = "Double kap_sum accumulation in set_surf_avg_rotation_info doubles surf_avg_opacity."
+affected_controls = []
+affected_outputs = ["surf_avg_opacity"]
+evidence = []
+approval_status = "proposed"
+deferred_issue = "#181"
+
+[[departures]]
+id = "dep-244-adjust1-roundoff-overshoot"
+migration_map_row = "routine:star/private/mesh_adjust.f90::adjust1_omega"
+batch = "proposed-v030"
+mechanism = "adjust1_omega, adjust1_v, adjust1_u, and adjust1_etrb subtract negative roundoff overshoot instead of adding."
+affected_controls = []
+affected_outputs = ["omega", "v", "u", "w"]
+evidence = []
+approval_status = "proposed"
+deferred_issue = "#244"

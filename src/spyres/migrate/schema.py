@@ -170,6 +170,8 @@ OPTIONAL_DEPARTURE_KEYS: frozenset[str] = frozenset(
         "flag_name",
         "flag_expires",
         "ledger_id",
+        "mesa_shift",
+        "physics_argument",
         "notes",
     }
 )
@@ -418,6 +420,8 @@ class DepartureEntry:
     flag_name: str = ""
     flag_expires: str = ""
     ledger_id: str = ""
+    mesa_shift: str = ""
+    physics_argument: str = ""
     notes: str = ""
 
     @property
@@ -1396,6 +1400,12 @@ def parse_departure_mapping(
         raw, "flag_expires", origin=origin, errors=errors
     )
     ledger_id = _check_str_field(raw, "ledger_id", origin=origin, errors=errors)
+    mesa_shift = _check_str_field(
+        raw, "mesa_shift", origin=origin, errors=errors
+    )
+    physics_argument = _check_str_field(
+        raw, "physics_argument", origin=origin, errors=errors
+    )
     notes = _check_str_field(raw, "notes", origin=origin, errors=errors)
 
     if dep_id is not None and "id" in raw:
@@ -1429,6 +1439,11 @@ def parse_departure_mapping(
                     f"{origin}: 'approved_by' must be non-empty when "
                     "approval_status == 'approved'"
                 )
+            if not (mesa_shift and mesa_shift.strip()):
+                errors.append(
+                    f"{origin}: 'mesa_shift' must be non-empty when "
+                    "approval_status == 'approved'"
+                )
     if deferred_issue:
         try:
             validate_issue_ref(deferred_issue)
@@ -1450,6 +1465,20 @@ def parse_departure_mapping(
                 f"{origin}: live experiment flag {flag_name!r} requires a "
                 "non-empty 'flag_expires'"
             )
+    if (
+        mesa_shift is not None
+        and "mesa_shift" in raw
+        and not mesa_shift.strip()
+    ):
+        errors.append(f"{origin}: 'mesa_shift' must not be whitespace-only")
+    if (
+        physics_argument is not None
+        and "physics_argument" in raw
+        and not physics_argument.strip()
+    ):
+        errors.append(
+            f"{origin}: 'physics_argument' must not be whitespace-only"
+        )
     if notes and not notes.strip():
         errors.append(f"{origin}: 'notes' must not be whitespace-only")
 
@@ -1469,6 +1498,8 @@ def parse_departure_mapping(
         or flag_name is None
         or flag_expires is None
         or ledger_id is None
+        or mesa_shift is None
+        or physics_argument is None
         or notes is None
     ):
         return (None, errors)
@@ -1489,6 +1520,8 @@ def parse_departure_mapping(
             flag_name=flag_name,
             flag_expires=flag_expires,
             ledger_id=ledger_id,
+            mesa_shift=mesa_shift,
+            physics_argument=physics_argument,
             notes=notes,
         ),
         errors,
