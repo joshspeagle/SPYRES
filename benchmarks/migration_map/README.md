@@ -130,6 +130,38 @@ Rejected source-path, free-text, and path-like forms include `crates/`, `src/`, 
 
 `spyres map check` rejects any non-empty `evidence` value that contains a disallowed source-path, free-text, or unrecognized token as an error (zero transitional allowlisted source-path warnings). It also validates that every `test:` token resolves to a real test in the repository: Python `test:tests/...py::...` node ids via AST (stripping `[...]` parametrize suffixes) and Rust `test:<crate>::<path>::<fn>` ids against `crates/<crate>/` `src/` (including `#[path = "..."]` module mounts) and `tests/` sources (normalizing `_` to `-` in `<crate>`). For `#2058`, a routine row is evidenced only by a test that executes the routine's normal path and checks its result, either by calling `rust_target` directly or through a call chain named in a one-line `# call chain: <test> -> <caller> -> <rust_target>` comment on the row; a test of only an error path, or a test that merely runs nearby code, does not count. An `internal_write` row is evidenced only when the written control named in `mesa_name` itself is checked, either (a) by a test assertion on that control's value during or after the routine (for example a temporary sentinel or the restored value afterwards) or (b) by campaign `run_record.json` internal-write evidence (`CFG-RTW-003`) naming that `site_id`, cited by run and case (via `case:<suite>/<case>` and a one-line `# run_record: campaign <run_id> <case> CFG-RTW-003 <site_id>` comment). Rows whose status requires evidence but currently have no mechanically derivable `case:`, `oracle:`, or `test:` identifier carry `evidence = ""` and cite `#2058` in `issues`. The committed ratchet file (`benchmarks/migration_map_unevidenced_ratchet.toml`) enforces exact downward-only ceilings keyed by `"<kind>:<status>"` (`720` total at `#2004` closeout): `actual > ceiling`, `actual < ceiling`, an undeclared bucket with `actual > 0`, empty `evidence` without `#2058`, or non-empty `evidence` that still cites `#2058` all fail validation. `benchmarks/migration_map_evidence_allowlist.toml` was retired in `#2004`.
 
+### Non-Namelist Defaults Entries (`#2249`)
+
+Sixteen entries present in MESA `26.4.1` `.defaults` files (`7` in
+`&controls`, `9` in `&kap`) are absent from the corresponding Fortran
+`namelist` statements (`star/private/ctrls_io.f90:35-551` and
+`kap/private/kap_ctrls_io.f90:92-130`), so MESA rejects any inlist that
+assigns them. These rows remain in the migration map (to preserve the
+bijective `.defaults` inventory) with `issues = ["#2249"]`:
+
+| Namelist | Key | Status | `mesa_source` | Namelist span | Declaration / copy / read `file:line` |
+|---|---|---|---|---|---|
+| `controls` | `burn_h_mix_region_logT` | `partial` | `star/defaults/controls.defaults:2842` | `star/private/ctrls_io.f90:35-551` | copy `star/private/ctrls_io.f90:1101,2822`; read `star/private/mix_info.f90:731,909` |
+| `controls` | `burn_he_mix_region_logT` | `partial` | `star/defaults/controls.defaults:2841` | `star/private/ctrls_io.f90:35-551` | copy `star/private/ctrls_io.f90:1100,2821`; read `star/private/mix_info.f90:725,904` |
+| `controls` | `burn_z_mix_region_logT` | `partial` | `star/defaults/controls.defaults:2840` | `star/private/ctrls_io.f90:35-551` | copy `star/private/ctrls_io.f90:1099,2820`; read `star/private/mix_info.f90:719,899` |
+| `controls` | `report_max_infall_inside_fe_core` | `partial` | `star/defaults/controls.defaults:1794` | `star/private/ctrls_io.f90:35-551` | copy `star/private/ctrls_io.f90:1910,3621`; read `star/private/report.f90:410` |
+| `controls` | `steps_before_start_stress_test` | `unused` | `star/defaults/controls.defaults:11716` | `star/private/ctrls_io.f90:35-551` | copy `star/private/ctrls_io.f90:2483,4199`; unread (`CONTROLS_UNREAD`) |
+| `controls` | `stress_test_relax` | `unused` | `star/defaults/controls.defaults:11717` | `star/private/ctrls_io.f90:35-551` | copy `star/private/ctrls_io.f90:2484,4200`; unread (`CONTROLS_UNREAD`) |
+| `controls` | `surface_accel_div_grav_limit` | `unused` | `star/defaults/controls.defaults:1086` | `star/private/ctrls_io.f90:35-551` | copy `star/private/ctrls_io.f90:2482,4192`; unread (`CONTROLS_UNREAD`) |
+| `kap` | `dbg` | `not_applicable` | `kap/defaults/kap.defaults:512` | `kap/private/kap_ctrls_io.f90:92-130` | decl `kap/private/kap_ctrls_io.f90:77` |
+| `kap` | `logT_lo` | `not_applicable` | `kap/defaults/kap.defaults:513` | `kap/private/kap_ctrls_io.f90:92-130` | decl `kap/private/kap_ctrls_io.f90:78` |
+| `kap` | `logT_hi` | `not_applicable` | `kap/defaults/kap.defaults:514` | `kap/private/kap_ctrls_io.f90:92-130` | decl `kap/private/kap_ctrls_io.f90:78` |
+| `kap` | `logRho_lo` | `not_applicable` | `kap/defaults/kap.defaults:515` | `kap/private/kap_ctrls_io.f90:92-130` | decl `kap/private/kap_ctrls_io.f90:79` |
+| `kap` | `logRho_hi` | `not_applicable` | `kap/defaults/kap.defaults:516` | `kap/private/kap_ctrls_io.f90:92-130` | decl `kap/private/kap_ctrls_io.f90:79` |
+| `kap` | `X_lo` | `not_applicable` | `kap/defaults/kap.defaults:517` | `kap/private/kap_ctrls_io.f90:92-130` | decl `kap/private/kap_ctrls_io.f90:80` |
+| `kap` | `X_hi` | `not_applicable` | `kap/defaults/kap.defaults:518` | `kap/private/kap_ctrls_io.f90:92-130` | decl `kap/private/kap_ctrls_io.f90:80` |
+| `kap` | `Z_lo` | `not_applicable` | `kap/defaults/kap.defaults:519` | `kap/private/kap_ctrls_io.f90:92-130` | decl `kap/private/kap_ctrls_io.f90:81` |
+| `kap` | `Z_hi` | `not_applicable` | `kap/defaults/kap.defaults:520` | `kap/private/kap_ctrls_io.f90:92-130` | decl `kap/private/kap_ctrls_io.f90:81` |
+
+Note that `&star_job`, `&eos`, binary, and astero namelists have not yet been
+audited for non-member defaults entries. Runtime converter/parser rejection and
+`regenerate --check` namelist validation are tracked under `#2249`.
+
 ## 6. Citation and Issue Grammars
 
 - **`mesa_source`:** Normalized relative POSIX path with a MESA package prefix

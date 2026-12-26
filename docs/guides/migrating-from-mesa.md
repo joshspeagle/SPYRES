@@ -403,6 +403,15 @@ When porting Fortran `s%` or `b%` lookups to `star_get_field` / `binary_get_fiel
 
 See `benchmarks/migration_map/fields_star.toml` and `benchmarks/migration_map/fields.toml` for the per-field annotations.
 
+### 2.4 Non-Namelist Defaults Settings (`#2249`)
+
+Sixteen settings appear in MESA `26.4.1` `.defaults` files even though they are absent from the corresponding Fortran `namelist` statements, so MESA rejects any inlist that assigns them:
+
+- **`&controls` (7; absent from `namelist /controls/` at `star/private/ctrls_io.f90:35-551`):** `burn_h_mix_region_logT`, `burn_he_mix_region_logT`, `burn_z_mix_region_logT`, `report_max_infall_inside_fe_core` (`partial`, read at runtime from their default values), and `steps_before_start_stress_test`, `stress_test_relax`, `surface_accel_div_grav_limit` (`unused`).
+- **`&kap` (9; absent from `namelist /kap/` at `kap/private/kap_ctrls_io.f90:92-130`):** `dbg`, `logT_lo`, `logT_hi`, `logRho_lo`, `logRho_hi`, `X_lo`, `X_hi`, `Z_lo`, `Z_hi` (`not_applicable`, module-private debug variables; note that the same 9 names remain valid members of `&eos`).
+
+Do not set these keys in migrated inlists. See `benchmarks/migration_map/README.md`, `benchmarks/migration_map/controls.toml`, and `benchmarks/migration_map/controls_micro.toml` for per-key source citations and status details. Runtime converter/parser rejection and checks for remaining namelists are tracked under `#2249`.
+
 ## Walkthrough 3: Stock MESA `26.4.1` Work Templates
 
 All three stock MESA `26.4.1` work directories (`star/work`, `binary/work`, and `astero/work`) convert with `0` unclassified items, `0` extras refusals, and `0` validation errors, and execute end to end through `spyres run --numerics-mode strict` against reference outputs recorded in `benchmarks/fortran_mesa/stock_work_oracles/` (recipe: `benchmarks/fortran_mesa/recipes/stock_work_oracles.toml`, manifest: `mesa_26_4_1_stock_work_manifest.tsv`, saved comparison output: `comparison_summary.json`, path-redacted execution records: `*/run_record.json`).

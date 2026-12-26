@@ -936,10 +936,11 @@ mesa_source = "star/defaults/controls.defaults:2842"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-star/src/controls/mix_wind.rs::MixWindControls::burn_h_mix_region_logt"
 python_name = "controls.burn_h_mix_region_logt"
-status = "ported"
+status = "partial"
 transform = "identity"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
-issues = []
+issues = ["#2249"]
+notes = "Not a member of Fortran namelist /controls/ in MESA 26.4.1 (star/private/ctrls_io.f90:35-551); copied in store_controls/set_controls_for_writing (star/private/ctrls_io.f90:1101,2822) and read at runtime from its default value (star/private/mix_info.f90:731,909). MESA rejects an inlist assigning this key; pending converter/parser rejection (#2249)."
 
 [[rows]]
 kind = "control"
@@ -949,10 +950,11 @@ mesa_source = "star/defaults/controls.defaults:2841"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-star/src/controls/mix_wind.rs::MixWindControls::burn_he_mix_region_logt"
 python_name = "controls.burn_he_mix_region_logt"
-status = "ported"
+status = "partial"
 transform = "identity"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
-issues = []
+issues = ["#2249"]
+notes = "Not a member of Fortran namelist /controls/ in MESA 26.4.1 (star/private/ctrls_io.f90:35-551); copied in store_controls/set_controls_for_writing (star/private/ctrls_io.f90:1100,2821) and read at runtime from its default value (star/private/mix_info.f90:725,904). MESA rejects an inlist assigning this key; pending converter/parser rejection (#2249)."
 
 [[rows]]
 kind = "control"
@@ -1014,10 +1016,11 @@ mesa_source = "star/defaults/controls.defaults:2840"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-star/src/controls/mix_wind.rs::MixWindControls::burn_z_mix_region_logt"
 python_name = "controls.burn_z_mix_region_logt"
-status = "ported"
+status = "partial"
 transform = "identity"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
-issues = []
+issues = ["#2249"]
+notes = "Not a member of Fortran namelist /controls/ in MESA 26.4.1 (star/private/ctrls_io.f90:35-551); copied in store_controls/set_controls_for_writing (star/private/ctrls_io.f90:1099,2820) and read at runtime from its default value (star/private/mix_info.f90:719,899). MESA rejects an inlist assigning this key; pending converter/parser rejection (#2249)."
 
 [[rows]]
 kind = "control"
@@ -11948,10 +11951,11 @@ mesa_source = "star/defaults/controls.defaults:1794"
 fortran_type = "logical"
 rust_target = "crates/spyres-star/src/controls/output.rs::OutputControls::report_max_infall_inside_fe_core"
 python_name = "controls.report_max_infall_inside_fe_core"
-status = "ported"
+status = "partial"
 transform = "identity"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
-issues = []
+issues = ["#2249"]
+notes = "Not a member of Fortran namelist /controls/ in MESA 26.4.1 (star/private/ctrls_io.f90:35-551); copied in store_controls/set_controls_for_writing (star/private/ctrls_io.f90:1910,3621) and read at runtime from its default value (star/private/report.f90:410). MESA rejects an inlist assigning this key; pending converter/parser rejection (#2249)."
 
 [[rows]]
 kind = "control"
@@ -15528,8 +15532,8 @@ python_name = ""
 status = "unused"
 transform = "identity"
 evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_unused_rows_accepted_with_no_runtime_effect"
-issues = []
-notes = "Upstream reads and stores this key in ctrls_io without reading it during stellar evolution (CONTROLS_UNREAD)."
+issues = ["#2249"]
+notes = "Not a member of Fortran namelist /controls/ in MESA 26.4.1 (star/private/ctrls_io.f90:35-551); only copied in store_controls/set_controls_for_writing (star/private/ctrls_io.f90:2483,4199) and never read during evolution (CONTROLS_UNREAD). MESA rejects an inlist assigning this key (#2249)."
 
 [[rows]]
 kind = "control"
@@ -15802,8 +15806,8 @@ python_name = ""
 status = "unused"
 transform = "identity"
 evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_unused_rows_accepted_with_no_runtime_effect"
-issues = []
-notes = "Upstream reads and stores this key in ctrls_io without reading it during stellar evolution (CONTROLS_UNREAD)."
+issues = ["#2249"]
+notes = "Not a member of Fortran namelist /controls/ in MESA 26.4.1 (star/private/ctrls_io.f90:35-551); only copied in store_controls/set_controls_for_writing (star/private/ctrls_io.f90:2484,4200) and never read during evolution (CONTROLS_UNREAD). MESA rejects an inlist assigning this key (#2249)."
 
 [[rows]]
 kind = "control"
@@ -15998,8 +16002,8 @@ python_name = ""
 status = "unused"
 transform = "identity"
 evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_unused_rows_accepted_with_no_runtime_effect"
-issues = []
-notes = "Upstream reads and stores this key in ctrls_io without reading it during stellar evolution (CONTROLS_UNREAD)."
+issues = ["#2249"]
+notes = "Not a member of Fortran namelist /controls/ in MESA 26.4.1 (star/private/ctrls_io.f90:35-551); only copied in store_controls/set_controls_for_writing (star/private/ctrls_io.f90:2482,4192) and never read during evolution (CONTROLS_UNREAD). MESA rejects an inlist assigning this key (#2249)."
 
 [[rows]]
 kind = "control"
