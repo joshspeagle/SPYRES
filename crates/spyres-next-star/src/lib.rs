@@ -34,6 +34,7 @@ pub mod block_solve;
 pub mod burn;
 pub mod compose;
 pub mod consts;
+pub mod conv_speed;
 mod dense;
 pub mod diag;
 pub mod dual;
@@ -89,7 +90,7 @@ pub const MISSING: &[&str] = &[
 pub const REMESH_MISSING: &[&str] = &[
     "mesh: a cell splits only above 1.5 times its target (and into at most two); MESA splits once the target is below 0.99 of the cell (okay_to_split1, mesh_plan.f90:464-522), so its cells stay at or below the target. On 16M MESA's threshold halves the cells at the core edge (0.026 to 0.013 Msun) for 20% more zones and 26% more wall time, and moves the core mass at Xc 0.5/0.3/0.1/0.025 from -0.35/-0.52/-0.41/-0.07% to -0.31/-0.30/-0.55/-0.49% of MESA's and the age by 0.05 to 0.08 points towards it",
     "remap: luminosity at the new faces of a split cell linear in mass between the parent's faces; MESA interpolates L over all old faces and L_center with a piecewise-monotone cubic in q (interp_pm, do_L, mesh_adjust.f90:698-754)",
-    "remap: D_mix and mlt_vc are not carried to the new faces (the next step computes them from the state); MESA interpolates both with interp_pm (mesh_adjust.f90:233-251); no effect expected until TDC, which reads the remapped mlt_vc",
+    "remap: D_mix is not carried to the new faces (the next step computes it from the state); MESA interpolates it with interp_pm (mesh_adjust.f90:233-244). The convective speed mlt_vc, read by TDC, is carried as MESA carries it (interp_pm, centre 0, non-negative, mesh_adjust.f90:245-248, 812-871), in mass from the surface where MESA takes its fraction q, and copied, not interpolated, at the outer face of every kept, split or merged cell",
     "remap: T of every split or merged cell solved from its energy; MESA keeps the averaged ln T in cells with eta_old >= -1e-6 (do1_lnT, mesh_adjust.f90:38, 1403-1411)",
 ];
 
@@ -168,8 +169,9 @@ pub fn missing(cfg: &StarConfig) -> Vec<String> {
             l.thermohaline_coeff
         ),
     };
+    let mlt = mlt_line(cfg, &criterion);
     out.push(format!(
-        "convection: Henyey MLT, {criterion} (MESA's default MLT_option is TDC); {}; {}",
+        "convection: {mlt}; {}; {}",
         if cfg.glitches.is_some() {
             "MESA's remove_mixing_glitches"
         } else if cfg.remove_singletons {
@@ -195,4 +197,17 @@ pub fn missing(cfg: &StarConfig) -> Vec<String> {
     ));
     out.extend(MISSING.iter().map(|m| (*m).to_owned()));
     out
+}
+
+/// The convection line's MLT option, with the criterion `criterion`.
+fn mlt_line(cfg: &StarConfig, criterion: &str) -> String {
+    match cfg.conv.option {
+        crate::mlt::MltOption::Henyey => {
+            format!("Henyey MLT, {criterion} (MESA's default MLT_option is TDC)")
+        }
+        crate::mlt::MltOption::Cox => format!("Cox MLT, {criterion}"),
+        crate::mlt::MltOption::Tdc(_) => format!(
+            "time-dependent convection (Cox where MESA falls back), {criterion}; no TDC_alpha_Pt, TDC_alpha_M, turbulent energy or speed cap; diagnostic outputs without the start speeds take Cox"
+        ),
+    }
 }

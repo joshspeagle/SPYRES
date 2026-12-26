@@ -242,7 +242,8 @@ struct Segment {
 /// the material it overlaps for species, `j_rot` and conserved fields.
 /// Intensive and lagged fields, `ln_rho` and `ln_t` take the value of the
 /// material at the cell's mass midpoint; face values (`ln_r`, `lum`,
-/// `vel`) take the value of the old face at or above the new face in mass.
+/// `vel`, face-point fields) take the value of the old face at or above the
+/// new face in mass.
 /// The structure is a starting point for the structure solve, which
 /// restores hydrostatic and thermal balance.
 ///
@@ -543,6 +544,8 @@ fn remap_mass(
             f.values[k] = match f.policy {
                 RemapPolicy::Conserved => a / need_total,
                 RemapPolicy::Intensive | RemapPolicy::Lagged => of.values[src],
+                // Set with the face values below.
+                RemapPolicy::FacePoint => f.values[k],
             };
         }
         state.ln_rho[k] = old.ln_rho[src];
@@ -561,6 +564,11 @@ fn remap_mass(
         state.lum[k] = old.lum[f];
         if let (Some(v), Some(ov)) = (state.vel.as_mut(), old.vel.as_ref()) {
             v[k] = ov[f];
+        }
+        for (fl, of) in state.fields.iter_mut().zip(&old.fields) {
+            if fl.policy == RemapPolicy::FacePoint {
+                fl.values[k] = of.values[f];
+            }
         }
         base = top;
     }

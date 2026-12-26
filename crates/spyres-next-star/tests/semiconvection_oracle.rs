@@ -70,6 +70,7 @@ fn conv(led: LedouxMlt) -> Convection {
         schwarzschild_small_d_limit: None,
         henyey_y: spyres_next_star::mlt::HENYEY_Y,
         henyey_nu: spyres_next_star::mlt::HENYEY_NU,
+        option: spyres_next_star::mlt::MltOption::Henyey,
     }
 }
 

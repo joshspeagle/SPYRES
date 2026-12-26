@@ -314,6 +314,21 @@ impl CaseConfig {
     /// a value of the wrong type, a subscript on a scalar or outside its
     /// array, or an entry the MESA limits refuse to read.
     pub fn read(header: &Path, mesa_dir: &Path) -> Result<Self, ConfigError> {
+        Self::read_with(header, mesa_dir, false)
+    }
+
+    /// As [`Self::read`]; with `tdc`, `MLT_option = 'TDC'` runs the
+    /// time-dependent convection kernel (`#2225`, P4), which is opt-in
+    /// in the lab: without it the option is refused, as before.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::read`].
+    pub fn read_with(
+        header: &Path,
+        mesa_dir: &Path,
+        tdc: bool,
+    ) -> Result<Self, ConfigError> {
         let types = read::member_types();
         let defaults = Defaults::load(mesa_dir)?;
         let mut entries: Vec<Entry> = Vec::new();
@@ -351,7 +366,7 @@ impl CaseConfig {
                 continue;
             }
             let class =
-                table::classify(group, n, &values, &mut cfg, &mut stops);
+                table::classify(group, n, &values, &mut cfg, &mut stops, tdc);
             let mut elems = if rank == 0 {
                 vec![1]
             } else {
@@ -433,7 +448,22 @@ impl CaseConfig {
         mesa_dir: &Path,
         allow: &[String],
     ) -> Result<Self, ConfigError> {
-        let mut case = Self::read(header, mesa_dir)?;
+        Self::from_inlists_with(header, mesa_dir, allow, false)
+    }
+
+    /// As [`Self::from_inlists`], with the opt-in `tdc` of
+    /// [`Self::read_with`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::from_inlists`].
+    pub fn from_inlists_with(
+        header: &Path,
+        mesa_dir: &Path,
+        allow: &[String],
+        tdc: bool,
+    ) -> Result<Self, ConfigError> {
+        let mut case = Self::read_with(header, mesa_dir, tdc)?;
         // Control names as MESA writes them (any case) or as reported.
         let allow: Vec<String> =
             allow.iter().map(|a| a.to_ascii_lowercase()).collect();

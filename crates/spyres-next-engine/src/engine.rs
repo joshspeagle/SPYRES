@@ -2069,8 +2069,18 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
         ]);
         terms.extend(self.remap_term);
         self.ensure_trial_derived()?;
+        self.finish_try(dt)?;
         terms.extend(self.derived.cache_term());
         Ok(terms)
+    }
+
+    /// The physics' end of the try ([`Physics::finish_try`]) on the
+    /// solved trial and its microphysics.
+    fn finish_try(&mut self, dt: f64) -> Result<(), EngineError> {
+        let (start, trial) = self.state.split();
+        self.components
+            .physics
+            .finish_try(start, trial, &self.derived, dt)
     }
 
     /// Checks the lengths of the shared products against the trial state.

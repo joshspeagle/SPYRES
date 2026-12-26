@@ -1438,3 +1438,74 @@ fn ratio_splits_refuse_a_ratio_below_root_two_and_cells_below_the_lower_bound()
         .expect_err("a ratio below sqrt(2) is refused");
     assert!(e.to_string().contains("sqrt(2)"), "{e}");
 }
+
+#[test]
+fn a_face_point_field_moves_with_the_faces_through_a_split_and_a_merge() {
+    // MESA's mlt_vc (mesh_adjust.f90:245-248, 812-871): faces the remesh
+    // keeps keep their value bit for bit, new faces take the monotone
+    // cubic in mass, which never leaves the range of its neighbours or
+    // goes negative.
+    let cfg = StarConfig::new("basic.net", 0.02, 1.89);
+    let micro = Micro::new(&cfg).expect("microphysics");
+    let toy = ToyConfig::baseline(1.5).with_resolution(2.0, 1.0);
+    let mut start = zams_model::<Exact>(&toy).expect("toy model").state;
+    let n = start.n_zones();
+    // A speed profile with a convective core and envelope and a gap.
+    let v: Vec<f64> = (0..n)
+        .map(|k| {
+            let q = k as f64 / n as f64;
+            if q < 0.2 {
+                1e5 * q
+            } else if q < 0.7 {
+                0.0
+            } else {
+                3e3 * (1.0 - q)
+            }
+        })
+        .collect();
+    spyres_next_star::conv_speed::store(&mut start, v.clone());
+    let mut mesh = StarMesh::new(
+        WindMesh::new(true),
+        &micro.eos,
+        Arc::clone(&micro.net),
+        true,
+    );
+    let fine = remesh(&mut mesh, &start, 0.2).expect("a fine mesh splits");
+    let check = |a: &State, b: &State| {
+        let (fa, fb) = (
+            &a.field("mlt_vc").expect("old field").values,
+            &b.field("mlt_vc").expect("new field").values,
+        );
+        assert_eq!(fb.len(), b.n_zones());
+        // Faces by mass from the surface.
+        let mass = |s: &State| {
+            let mut m = vec![0.0; s.n_zones()];
+            for k in 1..s.n_zones() {
+                m[k] = m[k - 1] + s.dm[k - 1];
+            }
+            m
+        };
+        let (ma, mb) = (mass(a), mass(b));
+        let (lo, hi) = fa
+            .iter()
+            .fold((f64::MAX, 0.0_f64), |(l, h), x| (l.min(*x), h.max(*x)));
+        let mut kept = 0;
+        for (j, m) in mb.iter().enumerate() {
+            assert!(fb[j] >= 0.0 && fb[j] >= lo.min(0.0) && fb[j] <= hi);
+            // An old face (equal mass from the surface to round-off): the
+            // outer face of a kept cell, of the first part of a split cell
+            // or of a merged group.
+            if let Some(k) = ma
+                .iter()
+                .position(|x| (x - m).abs() <= 1e-13 * mb[mb.len() - 1])
+            {
+                assert_eq!(fb[j].to_bits(), fa[k].to_bits(), "face {j}");
+                kept += 1;
+            }
+        }
+        assert!(kept >= 10, "only {kept} kept faces");
+    };
+    check(&start, &fine);
+    let coarse = remesh(&mut mesh, &fine, 5.0).expect("a coarse mesh merges");
+    check(&fine, &coarse);
+}

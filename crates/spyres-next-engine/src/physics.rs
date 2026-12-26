@@ -35,6 +35,27 @@ pub trait Physics<P: MathPolicy>: Component + RowContributor<P> {
         derived: &Derived,
         work: &mut CostCounters,
     ) -> Result<(), EngineError>;
+
+    /// Called once at the end of each try, after the split sequence, with
+    /// the step's start state, the solved trial and its microphysics, and
+    /// the step `dt` (s): the place to write a lagged per-zone field of
+    /// the trial from the solved structure (a convective speed carried to
+    /// the next step), so an accepted try carries it and a retry starts
+    /// again from the start state's. The default does nothing.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError`] when the field cannot be computed; a
+    /// recoverable [`crate::error::SolveError`] retries the step.
+    fn finish_try(
+        &mut self,
+        _start: &State,
+        _trial: &mut State,
+        _derived: &Derived,
+        _dt: f64,
+    ) -> Result<(), EngineError> {
+        Ok(())
+    }
 }
 
 /// Declares the four hydrostatic structure unknowns (`ln rho`, `ln T`,

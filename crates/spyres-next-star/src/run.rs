@@ -554,6 +554,25 @@ fn load_start_checked(
         .map_err(|e| StarError::Model(e.to_string()))
 }
 
+/// The convective speeds (cm s^-1, one per face, surface first) a capture
+/// holds at the start of `model`'s first solver call: the start speeds of
+/// that step (MESA's `mlt_vc_old`), for a run with time-dependent
+/// convection ([`crate::conv_speed`]).
+///
+/// # Errors
+/// When the capture cannot be read or holds no speeds for `model`.
+pub fn load_speeds(dir: &Path, model: u64) -> Result<Vec<f64>, StarError> {
+    let cap =
+        Capture::open(dir).map_err(|e| StarError::Model(e.to_string()))?;
+    let snap = cap
+        .snapshot(1, model, 1)
+        .map_err(|e| StarError::Model(e.to_string()))?;
+    Ok(snap
+        .mlt_vc_field()
+        .map_err(|e| StarError::Model(e.to_string()))?
+        .values)
+}
+
 /// History column names, in file order.
 pub const COLUMNS: [&str; 20] = [
     "model_number",

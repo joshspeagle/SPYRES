@@ -31,6 +31,8 @@ spyres-turb = { path = "../spyres-turb" }
 # kernel's dual type.
 spyres-next-capture = { path = "../spyres-next-capture" }
 spyres-autodiff = { path = "../spyres-autodiff" }
+# Face remap oracle (`#2225`): the frozen piecewise monotone cubic.
+spyres-interp1d = { path = "../spyres-interp1d" }
 
 [lints]
 workspace = true

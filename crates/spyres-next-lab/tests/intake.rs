@@ -425,6 +425,66 @@ fn the_boundary_origin_says_whether_the_case_named_the_rule() {
 }
 
 #[test]
+fn mlt_option_tdc_opted_in_reads_the_kernel_controls_and_refuses_what_it_lacks()
+{
+    use spyres_next_star::mlt::MltOption;
+    use spyres_next_star::tdc::TdcControls;
+    // At MESA's defaults: the kernel's parameters, nothing refused.
+    let s = scratch_case("tdc0", "  MLT_option = 'TDC'\n");
+    let c = CaseConfig::read_with(&s.path("head"), &inputs(), true).unwrap();
+    let alpha = c.config.conv.alpha;
+    assert_eq!(
+        c.config.conv.option,
+        MltOption::Tdc(TdcControls::mesa(alpha))
+    );
+    let refused = c.report.refused_keys();
+    assert!(!refused.iter().any(|k| k.contains("tdc")), "{refused:?}");
+    // The case's own parameters are read.
+    let s = scratch_case(
+        "tdc1",
+        "  MLT_option = 'TDC'\n  TDC_alpha_C = 0.5\n  include_mlt_corr_to_TDC = .false.\n",
+    );
+    let c = CaseConfig::read_with(&s.path("head"), &inputs(), true).unwrap();
+    let MltOption::Tdc(k) = c.config.conv.option else {
+        panic!("{:?}", c.config.conv.option)
+    };
+    assert_eq!((k.alpha_c, k.include_mlt_corr), (0.5, false));
+    // Turbulent pressure in TDC, and cells forced non-turbulent, are not
+    // implemented.
+    let s = scratch_case(
+        "tdc2",
+        "  MLT_option = 'TDC'\n  TDC_alpha_Pt = 1d0\n  TDC_num_outermost_cells_forced_nonturbulent = 3\n",
+    );
+    let c = CaseConfig::read_with(&s.path("head"), &inputs(), true).unwrap();
+    let refused = c.report.refused_keys();
+    assert!(refused.contains("tdc_alpha_pt"), "{refused:?}");
+    assert!(
+        refused.contains("tdc_num_outermost_cells_forced_nonturbulent"),
+        "{refused:?}"
+    );
+    // Cox is read; under Henyey the TDC controls are inert.
+    let s = scratch_case("cox", "  MLT_option = 'Cox'\n  TDC_alpha_C = 0.5\n");
+    let c = CaseConfig::read_with(&s.path("head"), &inputs(), true).unwrap();
+    assert_eq!(c.config.conv.option, MltOption::Cox);
+    assert!(!c.report.refused_keys().contains("tdc_alpha_c"));
+    let s = scratch_case(
+        "henyey",
+        "  MLT_option = 'Henyey'\n  TDC_alpha_C = 0.5\n",
+    );
+    let c = CaseConfig::read_with(&s.path("head"), &inputs(), true).unwrap();
+    assert_eq!(c.config.conv.option, MltOption::Henyey);
+    assert!(!c.report.refused_keys().contains("tdc_alpha_c"));
+    // Not opted in, MESA's default TDC is refused as before the kernel,
+    // and the TDC controls are left unread.
+    let s = scratch_case("tdc3", "  TDC_alpha_C = 0.5\n");
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    assert_eq!(c.config.conv.option, MltOption::Henyey);
+    let refused = c.report.refused_keys();
+    assert!(refused.contains("mlt_option"), "{refused:?}");
+    assert!(refused.contains("tdc_alpha_c"), "{refused:?}");
+}
+
+#[test]
 fn a_surface_face_without_mixing_is_read_into_the_configuration() {
     // `mlt_make_surface_no_mixing` (`turb_info.f90:138-141`): set, the
     // surface face of the mixing table does not mix; at MESA's default

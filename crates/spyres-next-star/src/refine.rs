@@ -12,7 +12,7 @@
 //! difference, and its start-of-step energy carries an interpolation
 //! error into the first step's `eps_grav`.
 
-use spyres_next_engine::state::{SpeciesMajor, State};
+use spyres_next_engine::state::{RemapPolicy, SpeciesMajor, State, ZoneField};
 
 use spyres_next_num::{Exact, MathPolicy};
 
@@ -22,12 +22,17 @@ use crate::StarError;
 /// `state` with every cell split into `n` cells of equal mass.
 ///
 /// # Errors
-/// `n == 0`, or a state with velocities, rotation or extra fields.
+/// `n == 0`, or a state with velocities, rotation or fields other than
+/// face points (moved as the remesher moves them,
+/// [`crate::conv_speed::remap_faces`]).
 pub fn refine(state: &State, n: usize) -> Result<State, StarError> {
     if n == 0
         || state.vel.is_some()
         || state.j_rot.is_some()
-        || !state.fields.is_empty()
+        || state
+            .fields
+            .iter()
+            .any(|f| f.policy != RemapPolicy::FacePoint)
     {
         return Err(StarError::Model(
             "refine: n >= 1 and a plain state required".into(),
@@ -89,6 +94,20 @@ pub fn refine(state: &State, n: usize) -> Result<State, StarError> {
                 out.x.set(s, k * n + j, state.x.get(s, k));
             }
         }
+    }
+    let same: Vec<Option<usize>> =
+        (0..nn).map(|i| (i % n == 0).then_some(i / n)).collect();
+    for f in &state.fields {
+        let values = crate::conv_speed::remap_faces(
+            &state.dm, &f.values, &out.dm, &same,
+        )
+        .map_err(StarError::Model)?;
+        out.fields.push(ZoneField {
+            name: f.name,
+            owner: f.owner,
+            policy: f.policy,
+            values,
+        });
     }
     Ok(out)
 }

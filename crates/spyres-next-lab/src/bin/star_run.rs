@@ -117,6 +117,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     "STAR_ALLOW_MISSING acts only with STAR_INLISTS".into()
                 );
             }
+            if env.vars.contains_key("STAR_TDC") {
+                return Err("STAR_TDC acts only with STAR_INLISTS".into());
+            }
             None
         }
         Some(header) => {
@@ -128,10 +131,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .filter(|n| !n.starts_with("STAR_"))
                 .cloned()
                 .collect();
-            Some(spyres_next_lab::intake::CaseConfig::from_inlists(
+            // `STAR_TDC=1` (`#2225`, P4): the case's MLT_option = 'TDC'
+            // runs the time-dependent convection kernel; otherwise it is
+            // refused, as before the kernel.
+            let tdc = env.flag("STAR_TDC", false)?;
+            Some(spyres_next_lab::intake::CaseConfig::from_inlists_with(
                 Path::new(header),
                 &spyres_utils::resolve_mesa_test_inputs_dir(),
                 &controls,
+                tdc,
             )?)
         }
     };
@@ -717,6 +725,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let species = Species::of_net_name(&cfg.net_name)
         .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
     let mut start = load_start_for(dir, first_model, &species)?;
+    // Time-dependent convection starts from the capture's speeds, MESA's
+    // `mlt_vc_old` of that step (`#2225`).
+    if matches!(cfg.conv.option, spyres_next_star::mlt::MltOption::Tdc(_)) {
+        let v = spyres_next_star::run::load_speeds(dir, first_model)?;
+        spyres_next_star::conv_speed::store(&mut start, v);
+    }
     // `STAR_REFINE=N` (lab): split every starting cell into N cells.
     if let Some(n) = env.num::<usize>("STAR_REFINE")? {
         start = spyres_next_star::refine::refine(&start, n)?;
@@ -1592,6 +1606,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_SPLIT_PARENT", Form::Flag),
     ("STAR_SPLIT_X", Form::Words(&["parent", "linear"])),
     ("STAR_SPLIT_STATE", Form::Words(&["parent", "slopes"])),
+    ("STAR_TDC", Form::Flag),
     ("STAR_SURFACE", Form::Words(&["photosphere", "cell"])),
     ("STAR_THERMOHALINE", Form::Real),
     ("STAR_VETO", Form::Real),

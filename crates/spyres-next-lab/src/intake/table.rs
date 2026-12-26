@@ -505,6 +505,117 @@ const STEP_RULES: &[(&str, f64, &str)] = &[
     ("neg_mass_fraction_hold", 2.0, "difference, effect not measured: a mass fraction below min_xa_hard_limit fails the composition solve and the step is retried, as in MESA (solver_support.f90:1415), but the step is then held for retry_hold models; MESA holds it for max(retry_hold, neg_mass_fraction_hold) (evolve.f90:2269-2272)"),
 ];
 
+/// MESA's time-dependent convection controls (`star/defaults/
+/// controls.defaults:2343-2426`), read with `MLT_option = 'TDC'`
+/// ([`mlt_option`], [`tdc_control`]).
+const TDC: &[&str] = &[
+    "tdc_alpha_d",
+    "tdc_alpha_r",
+    "tdc_alpha_pt",
+    "tdc_alpha_c",
+    "tdc_alpha_s",
+    "tdc_alpha_m",
+    "tdc_alpha_m_use_explicit_mlt_vc_in_momentum_equation",
+    "include_mlt_corr_to_tdc",
+    "use_tdc_enthalpy_flux_limiter",
+    "tdc_include_eturb_in_energy_equation",
+    "tdc_num_innermost_cells_forced_nonturbulent",
+    "tdc_num_outermost_cells_forced_nonturbulent",
+];
+
+/// `MLT_option`: `'Henyey'`, `'Cox'`, or, opted in with `tdc`, `'TDC'`
+/// with the parameters of its kernel read at once
+/// (`spyres_next_star::tdc::TdcControls`); without `tdc`, `'TDC'` (MESA's
+/// default) is refused.
+fn mlt_option(
+    v: &dyn Values,
+    cfg: &mut StarConfig,
+    tdc: bool,
+) -> Option<Class> {
+    use spyres_next_star::mlt::MltOption;
+    let g = "controls";
+    Some(match text(v.get(g, "mlt_option", 1)).as_str() {
+        "Henyey" => {
+            cfg.conv.option = MltOption::Henyey;
+            Class::Honoured("Henyey MLT".to_owned())
+        }
+        "Cox" => {
+            cfg.conv.option = MltOption::Cox;
+            Class::Honoured("Cox MLT (turb/private/mlt.f90:77)".to_owned())
+        }
+        "TDC" if !tdc => refused(
+            "mlt_option",
+            "time-dependent convection is opt-in in the lab (STAR_TDC=1)",
+        ),
+        "TDC" => {
+            let r = |n: &str| real(v.get(g, n, 1));
+            let k = spyres_next_star::tdc::TdcControls {
+                alpha: cfg.conv.alpha,
+                alpha_d: r("tdc_alpha_d")?,
+                alpha_r: r("tdc_alpha_r")?,
+                alpha_pt: r("tdc_alpha_pt")?,
+                alpha_c: r("tdc_alpha_c")?,
+                alpha_s: r("tdc_alpha_s")?,
+                include_mlt_corr: flag(v.get(g, "include_mlt_corr_to_tdc", 1))?,
+                use_flux_limiter: false,
+            };
+            cfg.conv.option = MltOption::Tdc(k);
+            Class::Honoured(format!(
+                "time-dependent convection (turb_support.f90:229-340), Cox where MESA falls back: alpha_D {} alpha_R {} alpha_C {} alpha_S {} MLT correction {}",
+                k.alpha_d, k.alpha_r, k.alpha_c, k.alpha_s, k.include_mlt_corr
+            ))
+        }
+        _ => refused("mlt_option", "only Henyey, Cox and TDC"),
+    })
+}
+
+/// The class of a TDC control: read into the kernel under `'TDC'`
+/// ([`mlt_option`]), refused where it asks for what the kernel does not
+/// do, inert under another option.
+fn tdc_control(n: &str, v: &dyn Values) -> Option<Class> {
+    let g = "controls";
+    let tdc = text(v.get(g, "mlt_option", 1)) == "TDC";
+    let at_default = v.at_default(g, n, 1);
+    let x = || real(v.get(g, n, 1));
+    Some(match n {
+        _ if !tdc => {
+            if at_default {
+                return None;
+            }
+            Class::Inert("read only with MLT_option = 'TDC'")
+        }
+        "tdc_alpha_d"
+        | "tdc_alpha_r"
+        | "tdc_alpha_c"
+        | "tdc_alpha_s"
+        | "include_mlt_corr_to_tdc" => {
+            Class::Honoured("read with MLT_option".to_owned())
+        }
+        "tdc_alpha_pt" | "tdc_alpha_m" => {
+            if x()? == 0.0 {
+                Class::Honoured("off (0)".to_owned())
+            } else {
+                refused(n, "needs the change of specific volume or the eddy viscosity at the face, not implemented")
+            }
+        }
+        "tdc_num_innermost_cells_forced_nonturbulent"
+        | "tdc_num_outermost_cells_forced_nonturbulent" => {
+            if x()? == 0.0 {
+                Class::Honoured("no cells forced non-turbulent".to_owned())
+            } else {
+                refused(n, "forced non-turbulent cells are not implemented")
+            }
+        }
+        _ => {
+            if flag(v.get(g, n, 1))? {
+                refused(n, "not implemented with TDC")
+            } else {
+                Class::Honoured("off".to_owned())
+            }
+        }
+    })
+}
+
 /// Every name the rules below look up, so that a test can check each is a
 /// member of its group (a misspelt name would never match).
 pub const NAMED: &[(&str, &str)] = &[
@@ -557,6 +668,21 @@ pub const NAMED: &[(&str, &str)] = &[
     ("controls", "net_logtcut_lim"),
     ("controls", "mixing_length_alpha"),
     ("controls", "mlt_option"),
+    ("controls", "tdc_alpha_d"),
+    ("controls", "tdc_alpha_r"),
+    ("controls", "tdc_alpha_pt"),
+    ("controls", "tdc_alpha_c"),
+    ("controls", "tdc_alpha_s"),
+    ("controls", "tdc_alpha_m"),
+    (
+        "controls",
+        "tdc_alpha_m_use_explicit_mlt_vc_in_momentum_equation",
+    ),
+    ("controls", "include_mlt_corr_to_tdc"),
+    ("controls", "use_tdc_enthalpy_flux_limiter"),
+    ("controls", "tdc_include_eturb_in_energy_equation"),
+    ("controls", "tdc_num_innermost_cells_forced_nonturbulent"),
+    ("controls", "tdc_num_outermost_cells_forced_nonturbulent"),
     ("controls", "henyey_mlt_nu_param"),
     ("controls", "henyey_mlt_y_param"),
     ("controls", "use_ledoux_criterion"),
@@ -1271,6 +1397,7 @@ pub fn classify(
     v: &dyn Values,
     cfg: &mut StarConfig,
     stops: &mut CaseStops,
+    tdc: bool,
 ) -> Option<Class> {
     let get = |n: &str| v.get(group, n, 1);
     let at_default = |n: &str| v.at_default(group, n, 1);
@@ -1482,13 +1609,9 @@ pub fn classify(
             cfg.conv.alpha = a;
             Class::Honoured(format!("alpha {a}"))
         }
-        "mlt_option" => {
-            if text(get(name)) == "Henyey" {
-                Class::Honoured("Henyey MLT".to_owned())
-            } else {
-                refused(name, "only Henyey MLT (TDC is P4)")
-            }
-        }
+        "mlt_option" => mlt_option(v, cfg, tdc)?,
+        // Without the opt-in they are classed as before it (unread).
+        n if tdc && TDC.contains(&n) => tdc_control(n, v)?,
         "henyey_mlt_nu_param" => {
             let nu = real(get(name))?;
             if nu > 0.0 {

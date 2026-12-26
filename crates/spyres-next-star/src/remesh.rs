@@ -54,7 +54,9 @@ use spyres_next_engine::mesh::{MassMap, MassRate, Mesh, MeshPlan};
 use spyres_next_engine::micro::{
     BatchKey, EosOut, Field, NetOut, Provider, ThermoBatch, NUM_EPS_CATEGORIES,
 };
-use spyres_next_engine::state::{Layout, SpeciesMajor, State};
+use spyres_next_engine::state::{
+    Layout, RemapPolicy, SpeciesMajor, State, ZoneField,
+};
 use spyres_next_engine::Component;
 use spyres_next_micro::OracleEos;
 use spyres_next_net::provider::{CompiledNetwork, NetHints};
@@ -1737,10 +1739,15 @@ impl StarMesh {
         from: &State,
         nn: usize,
     ) -> Result<(State, Groups), EngineError> {
-        if from.vel.is_some() || from.j_rot.is_some() || !from.fields.is_empty()
+        if from.vel.is_some()
+            || from.j_rot.is_some()
+            || from
+                .fields
+                .iter()
+                .any(|f| f.policy != RemapPolicy::FacePoint)
         {
             return Err(err(
-                "velocities, rotation and fields are not remapped".into(),
+                "velocities, rotation and fields other than face points are not remapped".into(),
             ));
         }
         let nz = from.n_zones();
@@ -1879,6 +1886,30 @@ impl StarMesh {
         }
         if out.dm.len() != nn {
             return Err(err("plan and operations disagree".into()));
+        }
+        // Face-point fields (the convective speed, `crate::conv_speed`):
+        // the outer face of each operation's first new cell is the old
+        // face of its first old cell.
+        let mut same = Vec::with_capacity(nn);
+        for op in &self.ops {
+            let (k, n) = match *op {
+                CellOp::Keep(k) | CellOp::Merge(k, _) => (k, 1),
+                CellOp::Split(k, n) => (k, n),
+            };
+            same.push(Some(k));
+            same.extend(std::iter::repeat_n(None, n - 1));
+        }
+        for f in &from.fields {
+            let values = crate::conv_speed::remap_faces(
+                &from.dm, &f.values, &out.dm, &same,
+            )
+            .map_err(err)?;
+            out.fields.push(ZoneField {
+                name: f.name,
+                owner: f.owner,
+                policy: f.policy,
+                values,
+            });
         }
         Ok((out, groups))
     }

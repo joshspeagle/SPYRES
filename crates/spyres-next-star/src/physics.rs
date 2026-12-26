@@ -82,9 +82,14 @@ use spyres_next_num::{
 
 use crate::atm::grey;
 use crate::consts::{FOUR_PI, G, L_SUN};
+use crate::conv_speed::{failure, kernel, TdcStart};
 use crate::dual::Dual;
-use crate::mlt::{mlt_criterion, Convection, FaceIn, FaceOut, MixClass};
+use crate::mlt::{
+    mlt_criterion, mlt_criterion_with, Convection, FaceIn, FaceOut, MixClass,
+    MltOption,
+};
 use crate::species::{Species, StarNetwork};
+use crate::tdc::{TdcError, TdcStep};
 
 /// Form of the work and gravitational terms of the energy equation
 /// (`#2225`).
@@ -473,6 +478,31 @@ pub fn face_mixing<R: Real>(
     (face.p, f, class)
 }
 
+/// [`face_mixing`] with the face's time-dependent convection context
+/// ([`crate::mlt::mlt_criterion_with`]).
+///
+/// # Errors
+///
+/// The TDC kernel's failure.
+#[inline]
+#[allow(clippy::too_many_arguments)]
+pub fn face_mixing_with<R: Real>(
+    out: &Cell<R>,
+    own: &Cell<R>,
+    dm_out: f64,
+    dm: f64,
+    m_face: f64,
+    conv: Convection,
+    glc: f64,
+    tdc: Option<&TdcStep>,
+) -> Result<(R, FaceOut<R>, MixClass), TdcError> {
+    let face =
+        face_in(out, own, out.ln_t.exp(), own.ln_t.exp(), dm_out, dm, m_face);
+    let (f, class) =
+        mlt_criterion_with(&face, &conv, glc, tdc.map(|s| (s, kernel::<R>())))?;
+    Ok((face.p, f, class))
+}
+
 /// The mixing-length inputs at face `k >= 1` between cells `out` and `own`
 /// (temperatures `t_out`, `t_own` in K, masses `dm_out`, `dm` in g, mass
 /// `m_face` inside the face), each interpolated linearly in mass between
@@ -523,6 +553,9 @@ struct ZoneConst {
     /// face (0 without one).
     glc: f64,
     surface_half_cell: bool,
+    /// Time-dependent convection at the zone's outer face (`None`: the
+    /// local theory, [`crate::mlt::mlt_criterion_with`]).
+    tdc: Option<TdcStep>,
 }
 
 /// Constants of one zone's [`EnergyForm::TotalEnergy`] terms: its mass and
@@ -570,7 +603,7 @@ fn zone_rows<R: Real, E: Extras>(
     own: Cell<R>,
     inn: Option<Cell<R>>,
     extras: &E,
-) -> [R; 4] {
+) -> Result<[R; 4], TdcError> {
     let c = R::cst;
     let rho = own.ln_rho.exp();
     let p = own.ln_p.exp();
@@ -623,7 +656,12 @@ fn zone_rows<R: Real, E: Extras>(
             let (t_out, t_own) = (o.ln_t.exp(), own.ln_t.exp());
             let face =
                 face_in(&o, &own, t_out, t_own, z.dm_out, z.dm, z.m_face);
-            let (fc, _) = mlt_criterion(&face, &z.conv, z.glc);
+            let (fc, _) = mlt_criterion_with(
+                &face,
+                &z.conv,
+                z.glc,
+                z.tdc.as_ref().map(|s| (s, kernel::<R>())),
+            )?;
             let p_face = face.p;
             let r = own.ln_r.exp();
             let r2 = r * r;
@@ -642,7 +680,7 @@ fn zone_rows<R: Real, E: Extras>(
             (hydro, tgrad)
         }
     };
-    [hydro, tgrad, radius, lumin]
+    Ok([hydro, tgrad, radius, lumin])
 }
 
 /// The temperature-gradient row at face `k >= 1` from the temperatures
@@ -1161,6 +1199,10 @@ pub struct StarStructure {
     ln_r_start: Vec<f64>,
     m_face_start: Vec<f64>,
     r_start: Vec<f64>,
+    /// Under [`MltOption::Tdc`], the step's start speeds and residual
+    /// scales from the start state ([`TdcStart`]; `None`: no speeds, or
+    /// another option).
+    tdc_start: Option<TdcStart>,
     /// Time discretisation of the energy equation.
     pub time_scheme: TimeScheme,
     /// Lab fault injection: factor `1 + bdf_history_fault` on the held
@@ -1320,6 +1362,7 @@ impl StarStructure {
             ln_r_start: Vec::new(),
             m_face_start: Vec::new(),
             r_start: Vec::new(),
+            tdc_start: None,
             time_scheme: TimeScheme::BackwardEuler,
             bdf_history_fault: 0.0,
             history_split_volume: false,
@@ -1417,6 +1460,7 @@ impl StarStructure {
                 self.glc[k]
             },
             surface_half_cell: self.surface_half_cell,
+            tdc: self.tdc_start.as_ref().and_then(|t| t.step(k, ctx_dt)),
         }
     }
 
@@ -1690,7 +1734,7 @@ impl StarStructure {
             derived,
             net: Some(net),
         };
-        Ok((0..nz)
+        (0..nz)
             .map(|k| {
                 let z = self.zone_const(dt, trial, k);
                 zone_rows(
@@ -1700,15 +1744,64 @@ impl StarStructure {
                     (k + 1 < nz).then(|| cells.plain::<P>(k + 1)),
                     extras,
                 )
-                .map(Real::val)
+                .map(|r| r.map(Real::val))
+                .map_err(|e| failure(e, k))
             })
-            .collect())
+            .collect()
     }
 
     /// The `L` scale of the luminosity rows (erg s^-1).
     #[must_use]
     pub fn l_scale(&self) -> f64 {
         self.l_scale
+    }
+
+    /// Under [`MltOption::Tdc`], the convective speed (cm s^-1) at every
+    /// face of the solved `trial` with its microphysics `derived`, as the
+    /// structure's rows evaluate it in the try prepared last (start speeds,
+    /// step, held composition term): MESA's `mlt_vc` at the end of the
+    /// step, after the small-`D` limit and the mixing of stable faces
+    /// (`star/private/turb_support.f90:312-445`). Face 0, where the rows
+    /// take the surface boundary instead, takes face 1's value. `None`
+    /// under another option.
+    ///
+    /// # Errors
+    /// A TDC failure at a face ([`crate::conv_speed::failure`]).
+    pub fn tdc_end_speeds<P: MathPolicy>(
+        &self,
+        trial: &State,
+        derived: &Derived,
+    ) -> Result<Option<Vec<f64>>, SolveError> {
+        if !matches!(self.conv.option, MltOption::Tdc(_)) {
+            return Ok(None);
+        }
+        let nz = trial.n_zones();
+        self.check_prepared(nz)?;
+        let cells = CellData {
+            trial,
+            derived,
+            net: None,
+        };
+        let mut v = vec![0.0; nz];
+        for (k, vk) in v.iter_mut().enumerate().skip(1) {
+            let z = self.zone_const(self.dt_try, trial, k);
+            let (_, f, _) = face_mixing_with(
+                &cells.plain::<P>(k - 1),
+                &cells.plain::<P>(k),
+                z.dm_out,
+                z.dm,
+                z.m_face,
+                z.conv,
+                z.glc,
+                z.tdc.as_ref(),
+            )
+            .map_err(|e| failure(e, k))?;
+            *vk = f.v_c.val();
+        }
+        if nz > 1 {
+            v[0] = v[1];
+        }
+        Ok(Some(v))
     }
 }
 
@@ -1872,6 +1965,9 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
         };
         self.m_face = face_masses(&trial.dm);
         self.dt_try = dt;
+        if let Some(t) = &mut self.tdc_start {
+            t.set_moved(&trial.dm);
+        }
         if self.time_scheme == TimeScheme::Bdf2
             && self.energy_form != EnergyForm::TotalEnergy
         {
@@ -2003,10 +2099,11 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
                         inn.map(CellIn::plain::<P>),
                         &NoExtras,
                     )
-                    .map(Real::val)
+                    .map(|r| r.map(Real::val))
                 },
             );
             for (k, rows) in ctx.zones.clone().zip(rows.iter().flatten()) {
+                let rows = rows.as_ref().map_err(|e| failure(*e, k))?;
                 for (pos, r) in [o.rho, o.t, o.r, o.l].into_iter().zip(rows) {
                     f[k * NV + pos] += r;
                 }
@@ -2021,7 +2118,8 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
                 cells.plain::<P>(k),
                 (k + 1 < nz).then(|| cells.plain::<P>(k + 1)),
                 ctx.extras,
-            );
+            )
+            .map_err(|e| failure(e, k))?;
             for (pos, r) in [o.rho, o.t, o.r, o.l].into_iter().zip(rows) {
                 f[k * NV + pos] += r.val();
             }
@@ -2061,10 +2159,11 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
                         inn.map(|c| c.dual::<P>(2, o)),
                         &NoExtras,
                     )
-                    .map(|r| r.d)
+                    .map(|r| r.map(|r| r.d))
                 },
             );
             for (k, rows) in ctx.zones.clone().zip(rows.iter().flatten()) {
+                let rows = rows.as_ref().map_err(|e| failure(*e, k))?;
                 add_jacobian_rows(jac, k, o, rows);
             }
             return Ok(());
@@ -2077,7 +2176,8 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
                 cells.dual::<P>(k, 1, o),
                 (k + 1 < nz).then(|| cells.dual::<P>(k + 1, 2, o)),
                 ctx.extras,
-            );
+            )
+            .map_err(|e| failure(e, k))?;
             for (pos, r) in [o.rho, o.t, o.r, o.l].into_iter().zip(rows) {
                 for (s, d) in r.d.iter().enumerate() {
                     if *d == 0.0 {
@@ -2116,7 +2216,7 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
             derived: ctx.derived,
             net: Some(&scratch.net),
         };
-        let rows = self.dual_rows::<P, E>(ctx, &cells, o);
+        let rows = self.dual_rows::<P, E>(ctx, &cells, o)?;
         for (k, rows) in ctx.zones.clone().zip(&rows) {
             for (pos, (v, _)) in [o.rho, o.t, o.r, o.l].into_iter().zip(rows) {
                 f[k * NV + pos] += v;
@@ -2130,12 +2230,17 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
 impl StarStructure {
     /// The rows of `ctx.zones` with their partials, in the order of
     /// [`zone_rows`]: value and stencil-slot partials of each row.
+    ///
+    /// # Errors
+    ///
+    /// A time-dependent convection failure at the first face that has one.
+    #[allow(clippy::type_complexity)]
     fn dual_rows<P: MathPolicy, E: Extras>(
         &self,
         ctx: &AssemblyCtx<'_, E>,
         cells: &CellData<'_>,
         o: Offsets,
-    ) -> Vec<[(f64, [f64; NS]); 4]> {
+    ) -> Result<Vec<[(f64, [f64; NS]); 4]>, SolveError> {
         let nz = ctx.trial.n_zones();
         if let Some((consts, packed)) = self.pool_inputs(ctx, cells) {
             return rows_on_pool(
@@ -2151,11 +2256,13 @@ impl StarStructure {
                         inn.map(|c| c.dual::<P>(2, o)),
                         &NoExtras,
                     )
-                    .map(|r| (r.val(), r.d))
+                    .map(|rows| rows.map(|r| (r.val(), r.d)))
                 },
             )
             .into_iter()
             .flatten()
+            .zip(ctx.zones.clone())
+            .map(|(rows, k)| rows.map_err(|e| failure(e, k)))
             .collect();
         }
         ctx.zones
@@ -2169,7 +2276,8 @@ impl StarStructure {
                     (k + 1 < nz).then(|| cells.dual::<P>(k + 1, 2, o)),
                     ctx.extras,
                 )
-                .map(|r| (r.val(), r.d))
+                .map(|rows| rows.map(|r| (r.val(), r.d)))
+                .map_err(|e| failure(e, k))
             })
             .collect()
     }
@@ -2222,6 +2330,10 @@ impl<P: MathPolicy> Physics<P> for StarStructure {
         self.rho_start = state.ln_rho.iter().map(|v| P::exp(*v)).collect();
         self.ln_r_start.clone_from(&state.ln_r);
         self.m_face_start = face_masses(&state.dm);
+        self.tdc_start = match self.conv.option {
+            MltOption::Tdc(_) => TdcStart::of(state),
+            MltOption::Henyey | MltOption::Cox => None,
+        };
         if self.held_start_energy {
             // Data a cache kept were evaluated at `kept_inputs`, not at the
             // state: carry the energy to the state's `ln rho`, `ln T` to
@@ -2255,6 +2367,22 @@ impl<P: MathPolicy> Physics<P> for StarStructure {
             self.budget.e_grav = grav_energy(&state.dm, &state.ln_r);
             self.budget.mass = state.dm.iter().sum();
             self.budget.radius = Exact::exp(state.ln_r[0]);
+        }
+        Ok(())
+    }
+
+    /// Under [`MltOption::Tdc`], writes the solved trial's convective
+    /// speeds into its [`crate::conv_speed::MLT_VC`] field
+    /// ([`StarStructure::tdc_end_speeds`]); nothing under another option.
+    fn finish_try(
+        &mut self,
+        _start: &State,
+        trial: &mut State,
+        derived: &Derived,
+        _dt: f64,
+    ) -> Result<(), EngineError> {
+        if let Some(v) = self.tdc_end_speeds::<P>(trial, derived)? {
+            crate::conv_speed::store(trial, v);
         }
         Ok(())
     }

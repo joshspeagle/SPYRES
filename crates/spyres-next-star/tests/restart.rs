@@ -338,7 +338,55 @@ fn diff(a: &State, b: &State) -> String {
         cmp(&format!("x{i}"), a.x.species(i), b.x.species(i));
     }
     cmp("dt/age", &[a.dt, a.age], &[b.dt, b.age]);
+    for (f, g) in a.fields.iter().zip(&b.fields) {
+        cmp(f.name, &f.values, &g.values);
+    }
+    if a.fields.len() != b.fields.len() {
+        let _ =
+            write!(out, "fields: {} and {}; ", a.fields.len(), b.fields.len());
+    }
     out
+}
+
+/// Time-dependent convection at MESA's defaults (`#2225`, P4).
+fn tdc_config() -> StarConfig {
+    let mut cfg = default_config();
+    cfg.conv.option = spyres_next_star::mlt::MltOption::Tdc(
+        spyres_next_star::tdc::TdcControls::mesa(cfg.conv.alpha),
+    );
+    cfg
+}
+
+#[test]
+fn restore_continues_bit_identically_with_time_dependent_convection() {
+    // The start speeds are the state's own field, so the snapshot's state
+    // carries them; the start state has none, so the first step runs Cox
+    // and the field appears at its end (the wind moves the outer faces,
+    // which fall back to Cox at every step).
+    check_restart(&tdc_config());
+}
+
+#[test]
+fn time_dependent_convection_carries_speeds_and_changes_the_run() {
+    // Not vacuous: after the first step the state carries one speed per
+    // face, convective faces among them, and the run differs from the
+    // Henyey run of the same steps.
+    let cfg = tdc_config();
+    let micro = Micro::new(&cfg).expect("microphysics");
+    let mut t = engine(&cfg, &micro, start_state());
+    let mut h = engine(&default_config(), &micro, start_state());
+    assert!(t.state().field("mlt_vc").is_none());
+    for _ in 0..3 {
+        let _ = (step(&mut t), step(&mut h));
+    }
+    let v = &t.state().field("mlt_vc").expect("speeds").values;
+    assert_eq!(v.len(), t.state().n_zones());
+    let n = v.iter().filter(|x| **x > 0.0).count();
+    assert!(n >= 10, "only {n} convective faces");
+    assert!(h.state().field("mlt_vc").is_none());
+    let mut a = t.state().clone();
+    a.fields.clear();
+    assert_ne!(diff(&a, h.state()), "", "TDC changed nothing");
 }
 
 #[test]

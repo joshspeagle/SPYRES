@@ -36,6 +36,7 @@
 use spyres_next_num::Real;
 
 use crate::consts::{A_RAD, C_LIGHT, FOUR_PI, G};
+use crate::tdc::{cox, TdcControls, TdcError, TdcFace, TdcKernel, TdcStep};
 
 /// MESA's default Henyey parameter `y` (`Henyey_MLT_y_param =
 /// 0.33333333d0`, `star/defaults/controls.defaults:2441`): the decimal,
@@ -120,6 +121,23 @@ pub enum MixClass {
     Minimum = 7,
 }
 
+/// Which mixing-length theory a face uses (MESA's `MLT_option`).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum MltOption {
+    /// `'Henyey'` (this crate's default).
+    #[default]
+    Henyey,
+    /// `'Cox'`: the optically thick theory ([`crate::tdc::cox`]).
+    Cox,
+    /// `'TDC'` with these settings (their `alpha` is replaced by
+    /// [`Convection::alpha`]): time-dependent convection
+    /// ([`crate::tdc::tdc`]) at a face with a start speed and a step, and
+    /// `'Cox'` at any other face, as MESA falls back
+    /// (`star/private/turb_support.f90:229-234`, `turb/private/
+    /// mlt.f90:31`, `:77`).
+    Tdc(TdcControls),
+}
+
 /// Convection settings.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Convection {
@@ -140,6 +158,8 @@ pub struct Convection {
     /// Henyey parameter `nu` (`Henyey_MLT_nu_param`; default
     /// [`HENYEY_NU`]).
     pub henyey_nu: f64,
+    /// Mixing-length theory (default [`MltOption::Henyey`]).
+    pub option: MltOption,
 }
 
 /// Inputs of the convection kernel at one face (CGS).
@@ -203,9 +223,11 @@ pub fn mlt<R: Real>(f: &FaceIn<R>, alpha: f64) -> FaceOut<R> {
 /// grad_L`, convective where `grad_T - grad_L > 0` (`turb/private/
 /// mlt.f90`, C&G 14.79); where not convective, thermohaline mixing if
 /// `B < 0` and semiconvection if `grad_rad > grad_ad`; then no mixing,
-/// with the radiative gradient, where `D < remove_small_D_limit`. MESA's
-/// faces with a time-dependent convection model, `superad_reduction`,
-/// starspots or turbulent pressure are not handled: their controls are
+/// with the radiative gradient, where `D < remove_small_D_limit`. Under
+/// [`MltOption::Cox`] and [`MltOption::Tdc`] the local theory is `'Cox'`
+/// (time-dependent convection takes [`mlt_criterion_with`]), and the face
+/// is convective where that theory says so. MESA's `superad_reduction`,
+/// starspots and turbulent pressure are not handled: their controls are
 /// refused before a run.
 #[must_use]
 pub fn mlt_criterion<R: Real>(
@@ -213,15 +235,137 @@ pub fn mlt_criterion<R: Real>(
     conv: &Convection,
     grad_l_comp: f64,
 ) -> (FaceOut<R>, MixClass) {
+    let grad_l = grad_l_of(f, conv, grad_l_comp);
+    classify(f, conv, grad_l_comp, grad_l, local_mlt(f, conv, grad_l))
+}
+
+/// [`mlt_criterion`] with the face's time-dependent convection context:
+/// under [`MltOption::Tdc`], `tdc` (the step's start speed, step and
+/// residual scale, and the kernel) selects TDC at this face, and `None`
+/// selects MESA's fallback to `'Cox'` (no start speed, no step, or a face
+/// the step's mass change moved, `turb_support.f90:46-55`, `:229-234`).
+/// Under the other options `tdc` is not read.
+///
+/// # Errors
+///
+/// The kernel's [`TdcError`]; MESA fails the solver iteration there
+/// (`turb_support.f90:337-340`).
+pub fn mlt_criterion_with<R: Real>(
+    f: &FaceIn<R>,
+    conv: &Convection,
+    grad_l_comp: f64,
+    tdc: Option<(&TdcStep, TdcKernel<R>)>,
+) -> Result<(FaceOut<R>, MixClass), TdcError> {
+    let grad_l = grad_l_of(f, conv, grad_l_comp);
+    let local = match (conv.option, tdc) {
+        (MltOption::Tdc(k), Some((step, kernel))) => {
+            let (grad_rad, h_p) = gradr_hp(f);
+            let k = TdcControls {
+                alpha: conv.alpha,
+                ..k
+            };
+            let o = kernel(&k, step, &tdc_face(f, grad_rad, h_p, grad_l))?;
+            let out = FaceOut {
+                grad_rad,
+                grad_t: o.grad_t,
+                v_c: o.v_c,
+                d_mix: o.d_mix,
+                h_p,
+            };
+            (out, Some(o.convective))
+        }
+        _ => local_mlt(f, conv, grad_l),
+    };
+    Ok(classify(f, conv, grad_l_comp, grad_l, local))
+}
+
+/// `grad_L`: `grad_ad`, plus the held composition term under
+/// [`Criterion::Ledoux`].
+fn grad_l_of<R: Real>(f: &FaceIn<R>, conv: &Convection, glc: f64) -> R {
+    match conv.criterion {
+        Criterion::Schwarzschild => f.grad_ad,
+        Criterion::Ledoux(_) => f.grad_ad + R::cst(glc),
+    }
+}
+
+/// The local theory of `conv.option` at a face (`'TDC'` without its
+/// context falls back to `'Cox'`), and the kernel's own verdict on
+/// convection where it gives one (`None` for Henyey, whose class
+/// [`classify`] decides from the criterion).
+fn local_mlt<R: Real>(
+    f: &FaceIn<R>,
+    conv: &Convection,
+    grad_l: R,
+) -> (FaceOut<R>, Option<bool>) {
+    match conv.option {
+        MltOption::Henyey => (
+            mlt_core(f, conv.alpha, (conv.henyey_y, conv.henyey_nu), grad_l),
+            None,
+        ),
+        MltOption::Cox | MltOption::Tdc(_) => {
+            let (grad_rad, h_p) = gradr_hp(f);
+            let face = tdc_face(f, grad_rad, h_p, grad_l);
+            // No speed cap: MESA's default `max_conv_vel_div_csound =
+            // 1d99` (`controls.defaults:3479`).
+            let o = cox(&face, conv.alpha, R::cst(conv.alpha) * h_p, 1e99);
+            let out = FaceOut {
+                grad_rad,
+                grad_t: o.grad_t,
+                v_c: o.v_c,
+                d_mix: o.d_mix,
+                h_p,
+            };
+            (out, Some(o.convective))
+        }
+    }
+}
+
+/// The inputs of [`crate::tdc`] at a face: `chi_T / chi_rho` as
+/// `delta / 1`, gravity `G m / r^2`, and no `dV`, `Eq_div_w` or specific
+/// energy (read only by `TDC_alpha_Pt`, eddy viscosity and the enthalpy
+/// flux limiter, which are refused before a run).
+fn tdc_face<R: Real>(
+    f: &FaceIn<R>,
+    grad_rad: R,
+    h_p: R,
+    grad_l: R,
+) -> TdcFace<R> {
+    let c = R::cst;
+    TdcFace {
+        chi_t: f.delta,
+        chi_rho: c(1.0),
+        gradr: grad_rad,
+        r: f.r,
+        p: f.p,
+        t: f.t,
+        rho: f.rho,
+        dv: c(0.0),
+        cp: f.cp,
+        kap: f.kap,
+        hp: h_p,
+        gradl: grad_l,
+        grada: f.grad_ad,
+        eq_div_w: c(0.0),
+        grav: c(G * f.m) / (f.r * f.r),
+        energy: c(0.0),
+        m: f.m,
+        cgrav: G,
+    }
+}
+
+/// The class of a face from the local theory's output and its verdict
+/// (`None`: from the criterion), then MESA's mixing of stable faces and
+/// the small-`D` limit.
+fn classify<R: Real>(
+    f: &FaceIn<R>,
+    conv: &Convection,
+    grad_l_comp: f64,
+    grad_l: R,
+    (mut o, verdict): (FaceOut<R>, Option<bool>),
+) -> (FaceOut<R>, MixClass) {
     let led = match conv.criterion {
         Criterion::Schwarzschild => {
-            let mut o = mlt_core(
-                f,
-                conv.alpha,
-                (conv.henyey_y, conv.henyey_nu),
-                f.grad_ad,
-            );
-            let mut class = if o.d_mix.val() > 0.0 {
+            let mut class = if verdict.unwrap_or(o.d_mix.val() > 0.0) {
                 MixClass::Convective
             } else {
                 MixClass::None
@@ -234,12 +378,9 @@ pub fn mlt_criterion<R: Real>(
         Criterion::Ledoux(l) => l,
     };
     let c = R::cst;
-    let grad_l = f.grad_ad + c(grad_l_comp);
-    let mut o =
-        mlt_core(f, conv.alpha, (conv.henyey_y, conv.henyey_nu), grad_l);
     // `mixing_type = convective_mixing` only where `Y_face > 0`
     // (`turb/private/mlt.f90`, after C&G 14.79).
-    let mut class = if (o.grad_t - grad_l).val() > 0.0 {
+    let mut class = if verdict.unwrap_or((o.grad_t - grad_l).val() > 0.0) {
         MixClass::Convective
     } else {
         MixClass::None
@@ -378,17 +519,8 @@ fn mlt_core<R: Real>(
     grad_l: R,
 ) -> FaceOut<R> {
     let c = R::cst;
-    let g = c(G * f.m) / (f.r * f.r);
-    let t2 = f.t * f.t;
-    let t3 = t2 * f.t;
-    let grad_rad = c(3.0 / (4.0 * FOUR_PI * A_RAD * C_LIGHT * G * f.m))
-        * f.kap
-        * f.lum
-        * f.p
-        / (t2 * t2);
-    let h1 = f.p / (f.rho * g);
-    let h2 = (f.p / c(G)).sqrt() / f.rho;
-    let h_p = if h2.val() < h1.val() { h2 } else { h1 };
+    let t3 = f.t * f.t * f.t;
+    let (grad_rad, h_p) = gradr_hp(f);
     let radiative = FaceOut {
         grad_rad,
         grad_t: grad_rad,
@@ -437,6 +569,23 @@ fn mlt_core<R: Real>(
     }
 }
 
+/// The radiative gradient and the pressure scale height at a face
+/// (module documentation).
+fn gradr_hp<R: Real>(f: &FaceIn<R>) -> (R, R) {
+    let c = R::cst;
+    let g = c(G * f.m) / (f.r * f.r);
+    let t2 = f.t * f.t;
+    let grad_rad = c(3.0 / (4.0 * FOUR_PI * A_RAD * C_LIGHT * G * f.m))
+        * f.kap
+        * f.lum
+        * f.p
+        / (t2 * t2);
+    let h1 = f.p / (f.rho * g);
+    let h2 = (f.p / c(G)).sqrt() / f.rho;
+    let h_p = if h2.val() < h1.val() { h2 } else { h1 };
+    (grad_rad, h_p)
+}
+
 /// Positive real root of `a0 x^3 + x^2 + x - d = 0` (`a0, d > 0`), by
 /// Cardano's formula in the form that stays real for every `a0 > 0`.
 pub(crate) fn cubic_root<R: Real>(a0: R, d: R) -> R {
@@ -482,8 +631,9 @@ pub(crate) fn cubic_root<R: Real>(a0: R, d: R) -> R {
 #[cfg(test)]
 mod tests {
     use super::{
-        cubic_root, mlt, mlt_criterion, Convection, Criterion, FaceIn, FaceOut,
-        LedouxMlt, MixClass, HENYEY_NU, HENYEY_Y,
+        cubic_root, mlt, mlt_criterion, mlt_criterion_with, Convection,
+        Criterion, FaceIn, FaceOut, LedouxMlt, MixClass, MltOption, HENYEY_NU,
+        HENYEY_Y,
     };
     use crate::consts::{A_RAD, C_LIGHT, FOUR_PI, G};
     use spyres_next_num::{Exact, Plain, Real};
@@ -528,6 +678,7 @@ mod tests {
         schwarzschild_small_d_limit: None,
         henyey_y: HENYEY_Y,
         henyey_nu: HENYEY_NU,
+        option: MltOption::Henyey,
     };
 
     #[test]
@@ -552,6 +703,7 @@ mod tests {
                 schwarzschild_small_d_limit: None,
                 henyey_y: HENYEY_Y,
                 henyey_nu: HENYEY_NU,
+                option: MltOption::Henyey,
             };
             let (s, sc) = mlt_criterion(&f, &sch, 0.25);
             assert_eq!(bits(&s), bits(&plain));
@@ -573,6 +725,7 @@ mod tests {
             schwarzschild_small_d_limit: Some(limit),
             henyey_y: HENYEY_Y,
             henyey_nu: HENYEY_NU,
+            option: MltOption::Henyey,
         };
         let (o, class) = mlt_criterion(&f, &with(1e-6), 0.0);
         assert_eq!(bits(&o), bits(&plain));
@@ -640,5 +793,90 @@ mod tests {
                 assert!(r.abs() <= 1e-9 * d.max(1.0), "a0={a0} d={d} r={r}");
             }
         }
+    }
+
+    #[test]
+    fn tdc_at_a_face_is_the_kernel_on_the_face_inputs_and_henyey_is_unchanged()
+    {
+        use crate::tdc::{tdc, TdcControls, TdcFace, TdcStep};
+        let c = P::new;
+        // A convective envelope face (CGS).
+        let f = FaceIn {
+            t: c(2.0e5),
+            rho: c(1.0e-3),
+            p: c(3.0e10),
+            kap: c(50.0),
+            cp: c(2.0e9),
+            grad_ad: c(0.3),
+            delta: c(1.2),
+            m: 2.0e33,
+            r: c(5.0e10),
+            lum: c(3.8e33),
+        };
+        let mut conv = Convection {
+            alpha: 2.0,
+            criterion: Criterion::Schwarzschild,
+            schwarzschild_small_d_limit: Some(1e-6),
+            henyey_y: HENYEY_Y,
+            henyey_nu: HENYEY_NU,
+            option: MltOption::Henyey,
+        };
+        let step = TdcStep {
+            dt: 3e10,
+            vc_start: 1e5,
+            scale: 3.8e33,
+            max_conv_vel: 1e99,
+        };
+        let kernel: crate::tdc::TdcKernel<P> = tdc::<P>;
+        // Henyey: the context is not read and the bits are mlt_criterion's.
+        let (a, ca) = mlt_criterion(&f, &conv, 0.0);
+        let (b, cb) =
+            mlt_criterion_with(&f, &conv, 0.0, Some((&step, kernel))).unwrap();
+        assert_eq!(format!("{a:?}{ca:?}"), format!("{b:?}{cb:?}"));
+        // TDC: the kernel's result on the face's own inputs.
+        let k = TdcControls::mesa(2.0);
+        conv.option = MltOption::Tdc(k);
+        let (o, class) =
+            mlt_criterion_with(&f, &conv, 0.0, Some((&step, kernel))).unwrap();
+        let g = c(G * f.m) / (f.r * f.r);
+        let t2 = f.t * f.t;
+        let gradr = c(3.0 / (4.0 * FOUR_PI * A_RAD * C_LIGHT * G * f.m))
+            * f.kap
+            * f.lum
+            * f.p
+            / (t2 * t2);
+        let hp = (f.p / (f.rho * g))
+            .val()
+            .min(((f.p / c(G)).sqrt() / f.rho).val());
+        let face = TdcFace {
+            chi_t: f.delta,
+            chi_rho: c(1.0),
+            gradr,
+            r: f.r,
+            p: f.p,
+            t: f.t,
+            rho: f.rho,
+            dv: c(0.0),
+            cp: f.cp,
+            kap: f.kap,
+            hp: c(hp),
+            gradl: f.grad_ad,
+            grada: f.grad_ad,
+            eq_div_w: c(0.0),
+            grav: g,
+            energy: c(0.0),
+            m: f.m,
+            cgrav: G,
+        };
+        let want = tdc(&k, &step, &face).unwrap();
+        assert_eq!(o.grad_t.val().to_bits(), want.grad_t.val().to_bits());
+        assert_eq!(o.v_c.val().to_bits(), want.v_c.val().to_bits());
+        assert_eq!(o.d_mix.val().to_bits(), want.d_mix.val().to_bits());
+        assert!(want.v_c.val() > 0.0 && class == MixClass::Convective);
+        // Without its context the face falls back to Cox.
+        let (x, _) = mlt_criterion_with(&f, &conv, 0.0, None).unwrap();
+        let (y, _) = mlt_criterion(&f, &conv, 0.0);
+        assert_eq!(x.grad_t.val().to_bits(), y.grad_t.val().to_bits());
+        assert_ne!(x.grad_t.val().to_bits(), o.grad_t.val().to_bits());
     }
 }

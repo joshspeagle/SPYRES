@@ -140,6 +140,11 @@ pub enum RemapPolicy {
     /// A value from the previous step used as a lagged term; carried as an
     /// intensive value and recomputed at the next step.
     Lagged,
+    /// A non-negative point value at each cell's outer face (entry `k` at
+    /// the outer face of cell `k`), from the previous step: a lagged
+    /// convective speed. A remesh interpolates it in mass between faces;
+    /// a mass change moves it with the face values.
+    FacePoint,
 }
 
 /// A per-zone field owned by a component.

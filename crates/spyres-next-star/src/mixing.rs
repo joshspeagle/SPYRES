@@ -33,12 +33,14 @@ use spyres_next_engine::Component;
 use spyres_next_num::{CostCounters, MathPolicy, Real, WorkEvent};
 
 use crate::consts::FOUR_PI;
+use crate::conv_speed::{failure, steps_of};
 use crate::glitches::{Glitches, MinDMix};
 pub use crate::ledoux_term::{composition_term, LedouxTerm};
 pub use crate::mixstages::mix_table;
-use crate::mlt::{Convection, Criterion, FaceOut, MixClass};
+use crate::mlt::{Convection, Criterion, FaceOut, MixClass, MltOption};
 use crate::overshoot::Overshoot;
-use crate::physics::{face_masses, face_mixing, Cell, CellData};
+use crate::physics::{face_masses, face_mixing_with, Cell, CellData};
+use crate::tdc::{TdcError, TdcStep};
 use spyres_next_num::Plain;
 use std::sync::{Arc, Mutex};
 
@@ -78,6 +80,27 @@ pub fn face_profile_with<P: MathPolicy>(
     conv: Convection,
     glc: &[f64],
 ) -> Vec<FaceMix<P>> {
+    // Cannot fail: only the TDC kernel fails, and no face has a TDC
+    // context here (under [`MltOption::Tdc`] every face takes `'Cox'`).
+    face_profile_steps::<P>(state, derived, conv, glc, Vec::new())
+        .unwrap_or_default()
+}
+
+/// [`face_profile_with`] with each face's time-dependent convection
+/// context (`steps[k]` for face `k`; empty: none), as the mixing forms it
+/// under [`MltOption::Tdc`] ([`crate::conv_speed::steps_of`]).
+///
+/// # Errors
+///
+/// A TDC failure at a face, as a recoverable solve failure
+/// ([`crate::conv_speed::failure`]).
+pub fn face_profile_steps<P: MathPolicy>(
+    state: &State,
+    derived: &Derived,
+    conv: Convection,
+    glc: &[f64],
+    steps: Vec<Option<TdcStep>>,
+) -> Result<Vec<FaceMix<P>>, EngineError> {
     let nz = state.n_zones();
     let cells = CellData {
         trial: state,
@@ -91,24 +114,31 @@ pub fn face_profile_with<P: MathPolicy>(
         ln_rho: state.ln_rho.clone(),
         conv,
         glc: glc.to_vec(),
+        tdc: steps,
     };
     let pool = spyres_next_micro::pool::global();
-    if pool.threads() < 2 || nz <= FACE_CHUNK {
-        return (0..nz).map(|k| inputs.face(k)).collect();
-    }
-    let inputs = std::sync::Arc::new(inputs);
-    spyres_next_micro::pool::map_chunks(
-        pool,
-        nz.div_ceil(FACE_CHUNK),
-        move |c| {
-            (c * FACE_CHUNK..((c + 1) * FACE_CHUNK).min(nz))
-                .map(|k| inputs.face(k))
-                .collect::<Vec<_>>()
-        },
-    )
-    .into_iter()
-    .flatten()
-    .collect()
+    let faces: Vec<_> = if pool.threads() < 2 || nz <= FACE_CHUNK {
+        (0..nz).map(|k| inputs.face(k)).collect()
+    } else {
+        let inputs = std::sync::Arc::new(inputs);
+        spyres_next_micro::pool::map_chunks(
+            pool,
+            nz.div_ceil(FACE_CHUNK),
+            move |c| {
+                (c * FACE_CHUNK..((c + 1) * FACE_CHUNK).min(nz))
+                    .map(|k| inputs.face(k))
+                    .collect::<Vec<_>>()
+            },
+        )
+        .into_iter()
+        .flatten()
+        .collect()
+    };
+    faces
+        .into_iter()
+        .enumerate()
+        .map(|(k, f)| f.map_err(|e| EngineError::Solve(failure(e, k))))
+        .collect()
 }
 
 /// Owned inputs of [`face_profile`], so pool tasks can hold them.
@@ -119,16 +149,17 @@ struct FaceInputs<P: MathPolicy> {
     ln_rho: Vec<f64>,
     conv: Convection,
     glc: Vec<f64>,
+    tdc: Vec<Option<TdcStep>>,
 }
 
 impl<P: MathPolicy> FaceInputs<P> {
     /// Face density, convection and class at face `k` (face 1 stands in
     /// for 0).
-    fn face(&self, k: usize) -> FaceMix<P> {
+    fn face(&self, k: usize) -> Result<FaceMix<P>, TdcError> {
         let nz = self.dm.len();
         let kk = k.max(1).min(nz - 1);
         let glc = self.glc.get(kk).copied().unwrap_or(0.0);
-        let (_, f, class) = face_mixing(
+        let (_, f, class) = face_mixing_with(
             &self.cells[kk - 1],
             &self.cells[kk],
             self.dm[kk - 1],
@@ -136,14 +167,15 @@ impl<P: MathPolicy> FaceInputs<P> {
             self.m[kk],
             self.conv,
             glc,
-        );
+            self.tdc.get(kk).copied().flatten().as_ref(),
+        )?;
         let (wo, wi) = (
             self.dm[kk] / (self.dm[kk - 1] + self.dm[kk]),
             self.dm[kk - 1] / (self.dm[kk - 1] + self.dm[kk]),
         );
         let rho =
             wo * P::exp(self.ln_rho[kk - 1]) + wi * P::exp(self.ln_rho[kk]);
-        (rho, f, class)
+        Ok((rho, f, class))
     }
 }
 
@@ -360,7 +392,20 @@ impl ConvectiveMixing {
                 })
             }
         };
-        let prof = face_profile_with::<P>(state, derived, self.conv, &glc);
+        let prof = match self.conv.option {
+            // The trial's speeds are the start speeds until the structure
+            // writes the try's own ([`crate::conv_speed`]).
+            MltOption::Tdc(_) => face_profile_steps::<P>(
+                state,
+                derived,
+                self.conv,
+                &glc,
+                steps_of(state, dt),
+            )?,
+            MltOption::Henyey | MltOption::Cox => {
+                face_profile_with::<P>(state, derived, self.conv, &glc)
+            }
+        };
         work.record(WorkEvent::ProviderZones, 0);
         let mut a = vec![0.0; nz + 1];
         let mut d_face = vec![0.0; nz];
