@@ -1431,6 +1431,11 @@ pub fn run_with(
             row.model_number, rec.dt / spyres_next_star::consts::YEAR, row.log_l, row.log_teff,
             row.center_h1, w.iterations, w.tries, rec.wall_s
         );
+            if let Some(why) =
+                d.iter().find_map(|e| e.strip_prefix("rejected: "))
+            {
+                eprintln!("  rejected tries: {why}");
+            }
         },
         hooks.as_deref_mut().map(|h| h as &mut dyn StarHooks),
     )?;

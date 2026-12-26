@@ -887,6 +887,9 @@ pub struct Engine<P: MathPolicy, R: Recipe<P>, E: Extras> {
     wasted: CostCounters,
     retries: RetryCounts,
     redos: u64,
+    /// Each rolled-back try of the current step: its step (s) and cause,
+    /// in order ([`Engine::step_rejections`]).
+    step_rejections: Vec<(f64, RetryCause)>,
     _policy: PhantomData<P>,
 }
 
@@ -1016,6 +1019,7 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             wasted: CostCounters::default(),
             retries: RetryCounts::default(),
             redos: 0,
+            step_rejections: Vec::new(),
             _policy: PhantomData,
         };
         engine.refresh_current()?;
@@ -1270,6 +1274,14 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
         &self.retries
     }
 
+    /// The rolled-back tries of the current (or last finished) step, in
+    /// order: each try's step (s) and why it was rolled back. Cleared when
+    /// the next step is prepared.
+    #[must_use]
+    pub fn step_rejections(&self) -> &[(f64, RetryCause)] {
+        &self.step_rejections
+    }
+
     /// Redos so far over the run (separate from [`Engine::retries`]).
     #[must_use]
     pub const fn redos(&self) -> u64 {
@@ -1475,6 +1487,7 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
         &mut self,
         max_dt: Option<f64>,
     ) -> Result<Prepared, EngineError> {
+        self.step_rejections.clear();
         if let Some(message) = &self.poisoned {
             return Err(EngineError::Component {
                 component: "engine",
@@ -1678,6 +1691,7 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
         // own rejections.
         let solve = matches!(cause, RetryCause::Solve(_));
         self.retries.record(&cause);
+        self.step_rejections.push((plan.dt, cause.clone()));
         plan.retried += 1;
         if !solve {
             plan.tries += 1;

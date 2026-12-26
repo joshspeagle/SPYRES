@@ -1800,6 +1800,17 @@ fn a_recoverable_solve_failure_is_retried_with_the_failure_step() {
     );
     assert_eq!(accepted_dt(e.step().unwrap()), 0.5 * DT);
     assert_eq!((e.work().tries, e.wasted_work().tries), (2, 1));
+    // The rolled-back try is kept with its step and cause until the next
+    // step is prepared.
+    assert_eq!(
+        e.step_rejections(),
+        &[(
+            DT,
+            RetryCause::Solve(SolveError::NotConverged { iterations: 10 })
+        )]
+    );
+    let _ = accepted_dt(e.step().unwrap());
+    assert!(e.step_rejections().is_empty(), "cleared by the next step");
 }
 
 #[test]

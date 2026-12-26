@@ -2659,6 +2659,16 @@ pub fn evolve_hooked<P: MathPolicy>(
         } else {
             engine.step()
         };
+        // Why each rolled-back try of this step was rejected, for the
+        // diagnostics column (only when the diagnostics are on).
+        if crate::diag::enabled() && !engine.step_rejections().is_empty() {
+            let why: Vec<String> = engine
+                .step_rejections()
+                .iter()
+                .map(|(dt, cause)| format!("dt {dt:.4e} s: {cause}"))
+                .collect();
+            crate::diag::set("rejected", why.join(" | "));
+        }
         let tiles = spyres_next_eos::store::tile_reads().since(tr0);
         let tm1 = timers::snapshot();
         let ct1 = timers::counts();
