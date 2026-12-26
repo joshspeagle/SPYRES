@@ -50,6 +50,12 @@ nvar = 12
 consumers = ["P-NEWTON", "P-LIN", "P-KERN"]
 
 [[targets.windows]]
+label = "start"
+models = "1-2"
+status = "ready"
+notes = "Start of the part (models 1-2; loaded standard_zams_0.040_1.30.mod is model 0). Verified m=1 (nz=807, mlt_vc nonzero 546/807, max 3.201768e5 cm/s, no row-0 age_start_s) and m=2 (nz=811, mlt_vc nonzero 549/811, max 3.150956e5 cm/s); 60/60 shared history cols match mesa-histories-v4 (0.0 diff); spyres-next-capture loaded with mlt_vc attached."
+
+[[targets.windows]]
 label = "m10-200"
 models = "10-200"
 notes = "One-step replays for P-NEWTON (models 10-200 of 219)."
@@ -72,7 +78,8 @@ consumers = ["P-SPLIT", "P-LIN", "P-MESH"]
 [[targets.windows]]
 label = "start"
 models = "11-12"
-notes = "Start of the part (models 11-12; loaded start.mod is pre-MS model 10). Covers the pre-MS start before mid-ms and xc_0p5."
+status = "ready"
+notes = "Start of the part (models 11-12; loaded start.mod is pre-MS model 10). Verified m=11 (nz=912, mlt_vc nonzero 832/912, max 4.717602e5 cm/s, no row-10 age_start_s) and m=12 (nz=912, mlt_vc nonzero 832/912, max 4.717591e5 cm/s); 78/78 shared history cols match mesa-histories-v4 (0.0 diff); spyres-next-capture loaded with mlt_vc attached."
 
 [[targets.windows]]
 label = "mid-ms"
@@ -103,7 +110,8 @@ consumers = ["P-DIFF"]
 [[targets.windows]]
 label = "start"
 models = "1-2"
-notes = "Start of the part (models 1-2; loaded 1.5_zams.mod is model 0). Covers the early main sequence before mid-ms and xc_0p3."
+status = "ready"
+notes = "Start of the part (models 1-2; loaded 1.5_zams.mod is model 0). Verified m=1 (nz=1673, mlt_vc nonzero 362/1673, max 6.471094e5 cm/s, no row-0 age_start_s) and m=2 (nz=1682, mlt_vc nonzero 307/1682, max 7.155055e5 cm/s); 78/78 shared history cols match mesa-histories-v4 (0.0 diff); spyres-next-capture loaded with mlt_vc attached."
 
 [[targets.windows]]
 label = "mid-ms"
