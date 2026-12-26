@@ -16,8 +16,15 @@ use crate::sha256::hash_file;
 use crate::SCHEMA;
 
 /// Source facilities a file can come from.
-pub const FACILITIES: [&str; 6] =
-    ["stepdump", "history", "photo", "model", "replay_tap", "log"];
+pub const FACILITIES: [&str; 7] = [
+    "stepdump",
+    "history",
+    "photo",
+    "model",
+    "replay_tap",
+    "log",
+    "profile",
+];
 
 /// Quantities a snapshot can hold.
 pub const QUANTITIES: [&str; 8] = [
@@ -61,6 +68,29 @@ pub struct StepStart {
     pub path: String,
     /// Original file name from the case or trace directory.
     pub source_file: String,
+}
+
+/// Profile-derived end-of-step metadata (`[step_end]`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StepEnd {
+    /// Always `"step_end"`.
+    pub state_point: String,
+    /// Always `"profile"`.
+    pub source: String,
+    /// Floating-point format string emitted by the frozen engine.
+    pub float_format: String,
+    /// Significant decimal digits printed by `float_format`.
+    pub significant_digits: u64,
+    /// Always `true` (enforced on load).
+    pub history_byte_identical: bool,
+    /// SHA-256 of the profiled run's history output.
+    pub history_sha256: String,
+    /// SHA-256 of the un-profiled baseline run's history output.
+    pub baseline_history_sha256: String,
+    /// Precision caveat explaining decimal round-off of base-10 log columns.
+    pub precision_note: String,
+    /// Relative paths of profile files (each listed in `files`).
+    pub files: Vec<String>,
 }
 
 /// One captured solver call.
@@ -121,6 +151,8 @@ pub struct Manifest {
     pub step_start: Option<StepStart>,
     /// Reason a non-shipped starting model was not bundled, when recorded.
     pub step_start_missing: Option<String>,
+    /// Profile-derived end-of-step metadata, when captured.
+    pub step_end: Option<StepEnd>,
 }
 
 fn err(msg: impl Into<String>) -> CaptureError {
@@ -139,6 +171,18 @@ fn string(t: &Table, key: &str, ctx: &str) -> Result<String, CaptureError> {
         .and_then(Item::as_str)
         .map(str::to_owned)
         .ok_or_else(|| err(format!("{ctx}.{key} must be a string")))
+}
+
+fn boolean(t: &Table, key: &str, ctx: &str) -> Result<bool, CaptureError> {
+    t.get(key)
+        .and_then(Item::as_bool)
+        .ok_or_else(|| err(format!("{ctx}.{key} must be a bool")))
+}
+
+fn is_sha256(s: &str) -> bool {
+    s.len() == 64
+        && s.bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 fn integer(t: &Table, key: &str, ctx: &str) -> Result<i64, CaptureError> {
@@ -210,12 +254,7 @@ impl FileEntry {
         if !FACILITIES.contains(&f.facility.as_str()) {
             return Err(err(format!("unknown facility {:?}", f.facility)));
         }
-        if f.sha256.len() != 64
-            || !f
-                .sha256
-                .bytes()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-        {
+        if !is_sha256(&f.sha256) {
             return Err(err(format!("{}: malformed sha256", f.path)));
         }
         if f.path.starts_with('/') || f.path.split('/').any(|p| p == "..") {
@@ -281,6 +320,82 @@ impl StepStart {
             model: unsigned(t, "model", "step_start")?,
             path,
             source_file: string(t, "source_file", "step_start")?,
+        })
+    }
+}
+
+impl StepEnd {
+    fn parse(t: &Table, files: &[FileEntry]) -> Result<Self, CaptureError> {
+        let ctx = "step_end";
+        let sp = string(t, "state_point", ctx)?;
+        if sp != "step_end" {
+            return Err(err(format!(
+                "step_end.state_point {sp:?}, expected \"step_end\""
+            )));
+        }
+        let source = string(t, "source", ctx)?;
+        if source != "profile" {
+            return Err(err(format!(
+                "step_end.source {source:?}, expected \"profile\""
+            )));
+        }
+        let float_format = string(t, "float_format", ctx)?;
+        if float_format.trim().is_empty() {
+            return Err(err(
+                "step_end.float_format must be a non-empty string",
+            ));
+        }
+        let significant_digits: u64 = unsigned(t, "significant_digits", ctx)?;
+        if significant_digits < 1 {
+            return Err(err("step_end.significant_digits must be >= 1"));
+        }
+        let history_byte_identical = boolean(t, "history_byte_identical", ctx)?;
+        if !history_byte_identical {
+            return Err(err("step_end.history_byte_identical must be true"));
+        }
+        let history_sha256 = string(t, "history_sha256", ctx)?;
+        let baseline_history_sha256 =
+            string(t, "baseline_history_sha256", ctx)?;
+        if !is_sha256(&history_sha256) {
+            return Err(err("step_end.history_sha256: malformed sha256"));
+        }
+        if !is_sha256(&baseline_history_sha256) {
+            return Err(err(
+                "step_end.baseline_history_sha256: malformed sha256",
+            ));
+        }
+        if history_sha256 != baseline_history_sha256 {
+            return Err(err(
+                "step_end.history_sha256 must equal baseline_history_sha256",
+            ));
+        }
+        let precision_note = string(t, "precision_note", ctx)?;
+        if precision_note.trim().is_empty() {
+            return Err(err(
+                "step_end.precision_note must be a non-empty string",
+            ));
+        }
+        let se_files = strings(t, "files", ctx)?;
+        if se_files.is_empty() {
+            return Err(err("step_end.files must be non-empty"));
+        }
+        for rel in &se_files {
+            if !files.iter().any(|f| &f.path == rel) {
+                return Err(err(format!(
+                    "step_end.files entry {rel:?} is not listed in files"
+                )));
+            }
+        }
+        Ok(Self {
+            state_point: sp,
+            source,
+            float_format,
+            significant_digits,
+            history_byte_identical,
+            history_sha256,
+            baseline_history_sha256,
+            precision_note,
+            files: se_files,
         })
     }
 }
@@ -380,6 +495,15 @@ impl Manifest {
         }
         let (step_start, step_start_missing) =
             parse_step_start_fields(root, &files)?;
+        let step_end = match root.get("step_end") {
+            None => None,
+            Some(item) => {
+                let st = item
+                    .as_table()
+                    .ok_or_else(|| err("step_end must be a table"))?;
+                Some(StepEnd::parse(st, &files)?)
+            }
+        };
         Ok(Self {
             suite: string(case, "suite", "case")?,
             case: string(case, "case", "case")?,
@@ -392,6 +516,7 @@ impl Manifest {
             snapshots,
             step_start,
             step_start_missing,
+            step_end,
         })
     }
 

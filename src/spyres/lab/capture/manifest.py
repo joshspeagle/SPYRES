@@ -30,14 +30,42 @@ WRITER = "spyres.lab.capture 0.1.0"
 MANIFEST_NAME = "manifest.toml"
 """File name of the manifest inside a snapshot directory."""
 
-FACILITIES = ("stepdump", "history", "photo", "model", "replay_tap", "log")
+FACILITIES = (
+    "stepdump",
+    "history",
+    "photo",
+    "model",
+    "replay_tap",
+    "log",
+    "profile",
+)
 """Frozen-engine facilities a file can come from."""
 
-ROLES = ("stepdump", "history", "artifact", "engine_log", "start_model")
+ROLES = (
+    "stepdump",
+    "history",
+    "artifact",
+    "engine_log",
+    "start_model",
+    "profile",
+)
 """Roles of the files in a snapshot."""
 
 STATE_POINTS = ("first_solver_call", "step_start", "step_end")
 """Points in a step at which captured state is recorded."""
+
+PROFILE_FLOAT_FORMAT = "(1pes40.16e3, 1x)"
+"""Default frozen-engine profile floating-point format."""
+
+PROFILE_SIGNIFICANT_DIGITS = 17
+"""Significant decimal digits emitted by :data:`PROFILE_FLOAT_FORMAT`."""
+
+PROFILE_PRECISION_NOTE = (
+    "lnT, lnR, and lnd come from printed base-10 log columns "
+    "(logT, logR_cm, logRho) to 17-digit decimal round-off and must not "
+    "be used for bit-exact binary64 checks."
+)
+"""Precision caveat recorded in ``[step_end]`` for profile captures."""
 
 QUANTITIES = (
     "start_state",
@@ -187,6 +215,7 @@ def build_manifest(
     op_split_burn: bool,
     step_start: Mapping[str, Any] | None = None,
     step_start_missing: str | None = None,
+    step_end: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Assembles a manifest document.
 
@@ -309,6 +338,9 @@ def build_manifest(
         doc["step_start"] = dict(step_start)
     if step_start_missing is not None:
         doc["step_start_missing"] = step_start_missing
+    if step_end is not None:
+        _validate_step_end(step_end, paths={f.path for f in files})
+        doc["step_end"] = dict(step_end)
     if gaps:
         doc["gaps"] = [dict(g) for g in gaps]
     return doc
@@ -323,6 +355,55 @@ def dumps(doc: Mapping[str, Any]) -> str:
             "Local only: never commit snapshot directories."
         ),
     )
+
+
+def _is_sha256(value: Any) -> bool:
+    return (
+        isinstance(value, str)
+        and len(value) == 64
+        and all(ch in "0123456789abcdef" for ch in value)
+    )
+
+
+def _validate_step_end(se: Any, paths: set[str]) -> None:
+    """Validates a ``[step_end]`` table against snapshot file paths."""
+    if not isinstance(se, Mapping):
+        raise ValueError("step_end must be a table")
+    if se.get("state_point") != "step_end":
+        raise ValueError("step_end.state_point must be 'step_end'")
+    if se.get("source") != "profile":
+        raise ValueError("step_end.source must be 'profile'")
+    fmt = se.get("float_format")
+    if not isinstance(fmt, str) or not fmt.strip():
+        raise ValueError("step_end.float_format must be a non-empty string")
+    digits = se.get("significant_digits")
+    if not isinstance(digits, int) or isinstance(digits, bool) or digits < 1:
+        raise ValueError("step_end.significant_digits must be a positive int")
+    if se.get("history_byte_identical") is not True:
+        raise ValueError("step_end.history_byte_identical must be true")
+    h_sha = se.get("history_sha256")
+    b_sha = se.get("baseline_history_sha256")
+    if not _is_sha256(h_sha):
+        raise ValueError("step_end.history_sha256: malformed sha256")
+    if not _is_sha256(b_sha):
+        raise ValueError("step_end.baseline_history_sha256: malformed sha256")
+    if h_sha != b_sha:
+        raise ValueError(
+            "step_end.history_sha256 must equal baseline_history_sha256"
+        )
+    note = se.get("precision_note")
+    if not isinstance(note, str) or not note.strip():
+        raise ValueError("step_end.precision_note must be a non-empty string")
+    se_files = se.get("files")
+    if (
+        not isinstance(se_files, list)
+        or not se_files
+        or not all(isinstance(p, str) for p in se_files)
+    ):
+        raise ValueError("step_end.files must be a non-empty list of strings")
+    for rel in se_files:
+        if rel not in paths:
+            raise ValueError(f"step_end.files names unlisted {rel!r}")
 
 
 def read_manifest(snapshot: pathlib.Path) -> dict[str, Any]:
@@ -419,6 +500,8 @@ def read_manifest(snapshot: pathlib.Path) -> dict[str, Any]:
         ssm = doc["step_start_missing"]
         if not isinstance(ssm, str) or not ssm.strip():
             raise ValueError("step_start_missing must be a non-empty string")
+    if "step_end" in doc:
+        _validate_step_end(doc["step_end"], paths)
     return doc
 
 

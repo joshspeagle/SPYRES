@@ -68,6 +68,10 @@ class Window:
             number, or 0 for all.
         artifacts: Output files of the run to keep (for example a saved
             ``.mod``), matched by name under the trace output.
+        profiles: Run a staged copy with ``profile_interval = 1`` and archive
+            ``trace/LOGS*/profile*.data`` + ``profiles.index`` as ``step_end``.
+        profile_columns: Extra columns appended to the staged copy's
+            ``profile_columns.list`` if not already active.
         optional: Not needed for the package's done criterion.
         status: ``"ready"`` or ``"provisional"`` (model numbers to be
             confirmed; see ``notes``).
@@ -82,6 +86,8 @@ class Window:
     jacobian_zones: str = ""
     jacobian_iterations: int = 0
     artifacts: tuple[str, ...] = ()
+    profiles: bool = False
+    profile_columns: tuple[str, ...] = ()
     optional: bool = False
     status: str = "ready"
     notes: str = ""
@@ -172,6 +178,8 @@ _WINDOW_KEYS = {
     "jacobian_zones",
     "jacobian_iterations",
     "artifacts",
+    "profiles",
+    "profile_columns",
     "optional",
     "status",
     "notes",
@@ -221,6 +229,12 @@ def _window(d: dict[str, Any], ctx: str) -> Window:
     arts = _opt(d, "artifacts", list, [], ctx)
     if not all(isinstance(a, str) and "/" not in a for a in arts):
         raise ValueError(f"{ctx}: artifacts must be file names")
+    profiles = _opt(d, "profiles", bool, False, ctx)
+    pcols = _opt(d, "profile_columns", list, [], ctx)
+    if not all(isinstance(c, str) and c.strip() for c in pcols):
+        raise ValueError(f"{ctx}: profile_columns must be non-empty strings")
+    if pcols and not profiles:
+        raise ValueError(f"{ctx}: profile_columns requires profiles = true")
     return Window(
         label=label,
         models=tuple(models),
@@ -230,6 +244,8 @@ def _window(d: dict[str, Any], ctx: str) -> Window:
         jacobian_zones=jac,
         jacobian_iterations=jit,
         artifacts=tuple(arts),
+        profiles=profiles,
+        profile_columns=tuple(pcols),
         optional=_opt(d, "optional", bool, False, ctx),
         status=status,
         notes=_opt(d, "notes", str, "", ctx),

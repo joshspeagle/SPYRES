@@ -1600,3 +1600,176 @@ def test_step_start_missing_non_shipped_and_step_end(
     doc_end = mf.read_manifest(s_one)
     assert doc_end["snapshots"][0]["state_point"] == "step_end"
     mpath.write_text(orig, encoding="utf-8")
+
+
+def test_staged_profile_step_end_capture_and_validation(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Staged ``profile_interval = 1`` capture, byte-identity, and recipe."""
+    # Recipe parses 20M-part7:states-profiles without disturbing states.
+    targets = load_recipe(RECIPE)
+    p7 = targets["20M-part7"]
+    w_states = p7.window("states")
+    assert w_states.profiles is False
+    w_prof = p7.window("states-profiles")
+    assert w_prof.models == tuple(range(2099, 2111))
+    assert w_prof.profiles is True
+    assert w_prof.optional is True
+    assert w_prof.status == "ready"
+    assert w_prof.profile_columns == (
+        "mlt_vc",
+        "eps_mdot",
+        "eps_grav_plus_eps_mdot",
+        "ergs_error",
+        "total_energy_start",
+    )
+
+    # Reject profile_columns without profiles = true, and empty column names.
+    for extra in (
+        'profile_columns = ["mlt_vc"]\n',
+        'profiles = true\nprofile_columns = [""]\n',
+    ):
+        bad = tmp_path / "bad_prof.toml"
+        bad.write_text(
+            'schema = "spyres-capture-targets/1"\n'
+            "[[targets]]\n"
+            'name = "t"\nsuite = "star"\ncase = "c"\npart = 1\n'
+            'part_inlist = "inlist"\nnvar = 7\n'
+            "[[targets.windows]]\n"
+            'label = "w"\nmodels = "4-5"\n' + extra
+        )
+        with pytest.raises(ValueError, match="profile_columns"):
+            load_recipe(bad)
+
+    # Build a synthetic MESA_DIR with header -> extra controls inlist + sibling.
+    mesa_dir = tmp_path / "mesa"
+    data_dir = mesa_dir / "data"
+    data_dir.mkdir(parents=True)
+    (data_dir / "keep.txt").write_text("shared data\n")
+    sibling = mesa_dir / "star" / "test_suite" / "other_case"
+    sibling.mkdir(parents=True)
+    case_dir = mesa_dir / "star" / "test_suite" / "prof_case"
+    case_dir.mkdir(parents=True)
+    orig_header = (
+        "&controls\n"
+        "  read_extra_controls_inlist(1) = .true.\n"
+        "  extra_controls_inlist_name(1) = 'inlist_main'\n"
+        "/\n"
+    )
+    orig_main = "&controls\n  profile_interval = 100\n/\n"
+    orig_pcols = "! mlt_vc\nlogRho\nlogT\n"
+    (case_dir / "inlist_header").write_text(orig_header)
+    (case_dir / "inlist_main").write_text(orig_main)
+    (case_dir / "profile_columns.list").write_text(orig_pcols)
+
+    recipe = tmp_path / "prof.toml"
+    recipe.write_text(
+        'schema = "spyres-capture-targets/1"\n'
+        "[[targets]]\n"
+        'name = "p"\nsuite = "star"\ncase = "prof_case"\npart = 1\n'
+        'part_inlist = "inlist_header"\nnvar = 7\n'
+        "[[targets.windows]]\n"
+        'label = "sp"\nmodels = "4-5"\n'
+        "profiles = true\n"
+        'profile_columns = ["mlt_vc", "eps_mdot", "logT"]\n'
+    )
+    target = load_recipe(recipe)["p"]
+    win = target.window("sp")
+    engine_cmd = [sys.executable, str(FIXTURES / "fake_engine.py")]
+    eng = {
+        "name": "mesa-26.4.1",
+        "version": "0.2.0",
+        "version_line": "0.2.0",
+        "commit": "test-engine-commit",
+        "command": engine_cmd,
+        "numerics_mode": "strict",
+    }
+
+    # Byte-identical run passes, leaves mesa_dir untouched, verifies manifest.
+    run_ok = plan_run(
+        target,
+        win,
+        tmp_path / "caps_ok",
+        engine_cmd,
+        mesa_dir=str(mesa_dir),
+    )
+    out = execute(run_ok, engine=eng)
+    assert out.ok
+    assert (case_dir / "inlist_header").read_text() == orig_header
+    assert (case_dir / "inlist_main").read_text() == orig_main
+    assert (case_dir / "profile_columns.list").read_text() == orig_pcols
+    doc = mf.read_manifest(out.snapshot_dir)
+    se = doc["step_end"]
+    assert se["state_point"] == "step_end"
+    assert se["source"] == "profile"
+    assert se["float_format"] == mf.PROFILE_FLOAT_FORMAT
+    assert se["significant_digits"] == 17
+    assert se["history_byte_identical"] is True
+    assert se["history_sha256"] == se["baseline_history_sha256"]
+    assert se["precision_note"] == mf.PROFILE_PRECISION_NOTE
+    assert se["files"] == [
+        "trace/LOGS/profile1.data",
+        "trace/LOGS/profiles.index",
+    ]
+    prof_entries = [f for f in doc["files"] if f["role"] == "profile"]
+    assert len(prof_entries) == 2
+    assert all(f["facility"] == "profile" for f in prof_entries)
+    assert mf.verify(out.snapshot_dir) == []
+
+    # Invalid [step_end] fields are rejected by read_manifest.
+    mpath = out.snapshot_dir / mf.MANIFEST_NAME
+    orig_m = mpath.read_text(encoding="utf-8")
+    bad_sha = "f" * 64
+    for old, new, pat in (
+        (
+            "history_byte_identical = true",
+            "history_byte_identical = false",
+            "history_byte_identical",
+        ),
+        (
+            f'baseline_history_sha256 = "{se["baseline_history_sha256"]}"',
+            f'baseline_history_sha256 = "{bad_sha}"',
+            "baseline_history_sha256",
+        ),
+        (
+            f'precision_note = "{se["precision_note"]}"',
+            'precision_note = ""',
+            "precision_note",
+        ),
+    ):
+        mpath.write_text(orig_m.replace(old, new, 1), encoding="utf-8")
+        with pytest.raises(ValueError, match=pat):
+            mf.read_manifest(out.snapshot_dir)
+    mpath.write_text(orig_m, encoding="utf-8")
+
+    # Staged-copy mutation check: verify active overrides + appended columns.
+    from spyres.lab.capture.runner import _stage_profile_mesa_dir
+
+    stage = tmp_path / "stage_check"
+    dst_case = _stage_profile_mesa_dir(mesa_dir, target, win, stage)
+    assert (stage / "data").is_symlink()
+    assert (stage / "star" / "test_suite" / "other_case").is_symlink()
+    assert not (dst_case / "inlist_main").is_symlink()
+    staged_main = (dst_case / "inlist_main").read_text()
+    assert "profile_interval = 1" in staged_main
+    assert "max_num_profile_models = 400000" in staged_main
+    staged_cols = (dst_case / "profile_columns.list").read_text().splitlines()
+    assert staged_cols.count("logT") == 1
+    assert "mlt_vc" in staged_cols
+    assert "eps_mdot" in staged_cols
+
+    # Mutated history.data fails closed naming both SHA-256 digests.
+    monkeypatch.setenv("SPYRES_FAKE_PROFILE_MUTATES_HISTORY", "1")
+    run_bad = plan_run(
+        target,
+        win,
+        tmp_path / "caps_bad",
+        engine_cmd,
+        mesa_dir=str(mesa_dir),
+    )
+    pat_both = (
+        r"history_sha256=[0-9a-f]{64}.*baseline_history_sha256=[0-9a-f]{64}"
+    )
+    with pytest.raises(ValueError, match=pat_both):
+        execute(run_bad, engine=eng)

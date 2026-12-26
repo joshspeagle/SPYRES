@@ -11,11 +11,14 @@ synthetic one in tests) becomes a snapshot the same way.
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
+import tempfile
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
@@ -311,6 +314,240 @@ def _argv_mesa_dir(argv: Sequence[str]) -> pathlib.Path | None:
     return None
 
 
+def _argv_replace_flag(
+    argv: Sequence[str], flag: str, value: str
+) -> tuple[str, ...]:
+    """Returns ``argv`` with ``flag``'s value replaced by ``value``."""
+    out = list(argv)
+    idx = out.index(flag)
+    out[idx + 1] = value
+    return tuple(out)
+
+
+_CONTROLS_KV_RE = re.compile(
+    r"^\s*([A-Za-z_][A-Za-z0-9_]*)"
+    r"(?:\(\s*(\d+)\s*\))?\s*=\s*(.+?)\s*$"
+)
+
+
+def _strip_fortran_comment(line: str) -> str:
+    """Strips a Fortran ``!`` comment outside single/double quotes."""
+    in_quote: str | None = None
+    for i, ch in enumerate(line):
+        if in_quote is not None:
+            if ch == in_quote:
+                in_quote = None
+        elif ch in ("'", '"'):
+            in_quote = ch
+        elif ch == "!":
+            return line[:i]
+    return line
+
+
+def _unquote_fortran(val: str) -> str:
+    s = val.strip().rstrip(",").strip()
+    if len(s) >= 2 and s[0] == s[-1] and s[0] in ("'", '"'):
+        return s[1:-1]
+    return s
+
+
+def _controls_chain(
+    case_dir: pathlib.Path,
+    inlist_name: str,
+    seen: set[pathlib.Path],
+) -> list[pathlib.Path]:
+    """Follows ``read_extra_controls_inlist`` in active evaluation order."""
+    path = (case_dir / inlist_name).resolve()
+    if path in seen or not path.is_file():
+        return []
+    seen.add(path)
+    read_extra: dict[int, bool] = {}
+    extra_name: dict[int, str] = {}
+    in_controls = False
+    for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = _strip_fortran_comment(raw).strip()
+        if not line:
+            continue
+        low = line.lower()
+        if not in_controls:
+            if low == "&controls" or low.startswith("&controls "):
+                in_controls = True
+            continue
+        if low == "/" or low.startswith("/"):
+            in_controls = False
+            continue
+        m = _CONTROLS_KV_RE.match(line)
+        if not m:
+            continue
+        key = m.group(1).lower()
+        idx_s = m.group(2)
+        val = m.group(3)
+        if key == "read_extra_controls_inlist" and idx_s is not None:
+            read_extra[int(idx_s)] = _unquote_fortran(val).lower() in (
+                ".true.",
+                "t",
+                "true",
+            )
+        elif key == "extra_controls_inlist_name" and idx_s is not None:
+            extra_name[int(idx_s)] = _unquote_fortran(val)
+    chain = [path]
+    for idx in sorted(read_extra):
+        if read_extra[idx] and idx in extra_name:
+            chain.extend(_controls_chain(case_dir, extra_name[idx], seen))
+    return chain
+
+
+def _inject_controls_overrides(
+    path: pathlib.Path,
+    overrides: Sequence[tuple[str, int]],
+) -> None:
+    """Inserts overrides before the closing ``/`` of the last ``&controls``."""
+    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    in_controls = False
+    close_idx: int | None = None
+    for i, raw in enumerate(lines):
+        stripped = _strip_fortran_comment(raw).strip().lower()
+        if not in_controls:
+            if stripped == "&controls" or stripped.startswith("&controls "):
+                in_controls = True
+            continue
+        if stripped == "/" or stripped.startswith("/"):
+            close_idx = i
+            in_controls = False
+    if close_idx is None:
+        raise ValueError(f"{path}: no closed &controls block found")
+    inserted = [f"  {k} = {v}" for k, v in overrides]
+    new_lines = lines[:close_idx] + inserted + lines[close_idx:]
+    path.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+
+
+def _stage_profile_mesa_dir(
+    mesa_dir: pathlib.Path,
+    target: Target,
+    window: Window,
+    staging_dir: pathlib.Path,
+) -> pathlib.Path:
+    """Copies only ``target.case`` and symlinks the rest of ``mesa_dir``."""
+    src_case = mesa_dir / target.suite / "test_suite" / target.case
+    if not src_case.is_dir():
+        raise FileNotFoundError(f"{src_case}: test-case directory not found")
+    staging_dir.mkdir(parents=True, exist_ok=True)
+    for entry in mesa_dir.iterdir():
+        if entry.name != target.suite:
+            (staging_dir / entry.name).symlink_to(entry.resolve())
+            continue
+        dst_suite = staging_dir / target.suite
+        dst_suite.mkdir(parents=True, exist_ok=True)
+        for child in entry.iterdir():
+            if child.name != "test_suite":
+                (dst_suite / child.name).symlink_to(child.resolve())
+                continue
+            dst_ts = dst_suite / "test_suite"
+            dst_ts.mkdir(parents=True, exist_ok=True)
+            for case_entry in child.iterdir():
+                if case_entry.name == target.case:
+                    shutil.copytree(
+                        case_entry, dst_ts / case_entry.name, symlinks=True
+                    )
+                else:
+                    (dst_ts / case_entry.name).symlink_to(case_entry.resolve())
+    dst_case = staging_dir / target.suite / "test_suite" / target.case
+    chain = _controls_chain(dst_case, target.part_inlist, set())
+    if not chain:
+        raise FileNotFoundError(
+            f"{dst_case / target.part_inlist}: part_inlist not found"
+        )
+    target_inlist: pathlib.Path | None = None
+    for cand in reversed(chain):
+        raw = cand.read_text(encoding="utf-8", errors="replace")
+        if any(
+            (s := _strip_fortran_comment(ln).strip().lower()) == "&controls"
+            or s.startswith("&controls ")
+            for ln in raw.splitlines()
+        ):
+            target_inlist = cand
+            break
+    if target_inlist is None:
+        raise ValueError(
+            f"{dst_case / target.part_inlist}: no &controls block found"
+        )
+    max_models = max(400000, len(window.models) + 100)
+    _inject_controls_overrides(
+        target_inlist,
+        [("profile_interval", 1), ("max_num_profile_models", max_models)],
+    )
+    if window.profile_columns:
+        pcol_path = dst_case / "profile_columns.list"
+        if not pcol_path.is_file():
+            raise FileNotFoundError(
+                f"{pcol_path}: profile_columns.list not found"
+            )
+        existing_lines = pcol_path.read_text(
+            encoding="utf-8", errors="replace"
+        ).splitlines()
+        active_cols = {
+            toks[0]
+            for ln in existing_lines
+            if (toks := _strip_fortran_comment(ln).split())
+        }
+        to_add = [c for c in window.profile_columns if c not in active_cols]
+        if to_add:
+            pcol_path.write_text(
+                "\n".join(existing_lines + to_add) + "\n", encoding="utf-8"
+            )
+    return dst_case
+
+
+def _history_sha256_summary(
+    base_trace: pathlib.Path,
+    prof_trace: pathlib.Path,
+) -> tuple[str, str]:
+    """Checks all ``history.data`` files are byte-identical; returns hashes."""
+    base_hists = {
+        _rel(base_trace, p): p for p in sorted(base_trace.rglob("history.data"))
+    }
+    prof_hists = {
+        _rel(prof_trace, p): p for p in sorted(prof_trace.rglob("history.data"))
+    }
+    if not prof_hists or set(base_hists) != set(prof_hists):
+        raise ValueError(
+            f"profile run history files {sorted(prof_hists)} do not match "
+            f"baseline {sorted(base_hists)}"
+        )
+    prof_shas: list[tuple[str, str]] = []
+    base_shas: list[tuple[str, str]] = []
+    for rel in sorted(prof_hists):
+        h_sha, _ = mf.sha256_file(prof_hists[rel])
+        b_sha, _ = mf.sha256_file(base_hists[rel])
+        if h_sha != b_sha:
+            raise ValueError(
+                f"profile run changed {rel}: "
+                f"history_sha256={h_sha} != baseline_history_sha256={b_sha}"
+            )
+        prof_shas.append((rel, h_sha))
+        base_shas.append((rel, b_sha))
+    if len(prof_shas) == 1:
+        return prof_shas[0][1], base_shas[0][1]
+    digest_p = hashlib.sha256(
+        "".join(f"{r}:{s}\n" for r, s in prof_shas).encode("utf-8")
+    ).hexdigest()
+    digest_b = hashlib.sha256(
+        "".join(f"{r}:{s}\n" for r, s in base_shas).encode("utf-8")
+    ).hexdigest()
+    return digest_p, digest_b
+
+
+def _collect_profile_files(snapshot: pathlib.Path) -> list[pathlib.Path]:
+    """Returns sorted ``trace/LOGS*/profiles.index`` and ``profile*.data``."""
+    trace = snapshot / TRACE_DIR
+    found: set[pathlib.Path] = set()
+    for pat in ("profiles.index", "profile*.data"):
+        for p in trace.rglob(pat):
+            if p.is_file() and p.parent.name.startswith("LOGS"):
+                found.add(p)
+    return sorted(found, key=lambda p: _rel(snapshot, p))
+
+
 def assemble(
     snapshot: pathlib.Path,
     target: Target,
@@ -320,6 +557,7 @@ def assemble(
     env: Mapping[str, str],
     created_at: str,
     mesa_dir: pathlib.Path | str | None = None,
+    profiles_info: Mapping[str, str] | None = None,
 ) -> Outcome:
     """Turns the files in a snapshot directory into a verified snapshot.
 
@@ -372,6 +610,30 @@ def assemble(
         files.append(
             mf.file_entry(snapshot, _rel(snapshot, bh), "history", "history")
         )
+    step_end: dict[str, Any] | None = None
+    if profiles_info is not None:
+        profile_paths = _collect_profile_files(snapshot)
+        if not profile_paths:
+            raise ValueError(
+                "profiles requested but no trace/LOGS*/profiles.index or "
+                "profile*.data files were written"
+            )
+        profile_rels: list[str] = []
+        for pp in profile_paths:
+            rel = _rel(snapshot, pp)
+            files.append(mf.file_entry(snapshot, rel, "profile", "profile"))
+            profile_rels.append(rel)
+        step_end = {
+            "state_point": "step_end",
+            "source": "profile",
+            "float_format": mf.PROFILE_FLOAT_FORMAT,
+            "significant_digits": mf.PROFILE_SIGNIFICANT_DIGITS,
+            "history_byte_identical": True,
+            "history_sha256": profiles_info["history_sha256"],
+            "baseline_history_sha256": profiles_info["baseline_history_sha256"],
+            "precision_note": mf.PROFILE_PRECISION_NOTE,
+            "files": profile_rels,
+        }
     for name in window.artifacts:
         hits = sorted((snapshot / TRACE_DIR).rglob(name))
         for h in hits:
@@ -545,6 +807,7 @@ def assemble(
         op_split_burn=target.op_split_burn,
         step_start=step_start,
         step_start_missing=step_start_missing,
+        step_end=step_end,
     )
     (snapshot / mf.MANIFEST_NAME).write_text(mf.dumps(doc), encoding="utf-8")
     problems = mf.verify(snapshot)
@@ -597,27 +860,93 @@ def execute(
         env["OMP_NUM_THREADS"] = str(threads)
         env["RAYON_NUM_THREADS"] = str(threads)
     created_at = utc_now()
-    with (sdir / "engine.log").open("w", encoding="utf-8") as log:
-        proc = subprocess.run(
-            list(run.argv),
-            env=env,
-            stdout=log,
-            stderr=subprocess.STDOUT,
-            check=False,
-            preexec_fn=(lambda: os.nice(niceness)) if niceness else None,
+    mesa_dir = _argv_mesa_dir(run.argv)
+    if not run.window.profiles:
+        with (sdir / "engine.log").open("w", encoding="utf-8") as log:
+            proc = subprocess.run(
+                list(run.argv),
+                env=env,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                check=False,
+                preexec_fn=(lambda: os.nice(niceness)) if niceness else None,
+            )
+        raw = sdir / STEPDUMP_RAW
+        if not raw.is_file():
+            return Outcome(
+                sdir, proc.returncode, list(run.window.models), [], []
+            )
+        outcome = assemble(
+            sdir,
+            run.target,
+            run.window,
+            engine=engine,
+            env=run.env,
+            created_at=created_at,
+            mesa_dir=mesa_dir,
         )
-    raw = sdir / STEPDUMP_RAW
-    if not raw.is_file():
-        return Outcome(sdir, proc.returncode, list(run.window.models), [], [])
-    outcome = assemble(
-        sdir,
-        run.target,
-        run.window,
-        engine=engine,
-        env=run.env,
-        created_at=created_at,
-        mesa_dir=_argv_mesa_dir(run.argv),
-    )
-    if not keep_raw:
-        raw.unlink()
-    return dataclasses.replace(outcome, returncode=proc.returncode)
+        if not keep_raw:
+            raw.unlink()
+        return dataclasses.replace(outcome, returncode=proc.returncode)
+
+    if mesa_dir is None:
+        raise ValueError(
+            "window.profiles requires --mesa-dir to stage a copy of the case"
+        )
+    base_dir = pathlib.Path(tempfile.mkdtemp(prefix="spyres-profile-base-"))
+    stage_dir = pathlib.Path(tempfile.mkdtemp(prefix="spyres-profile-stage-"))
+    try:
+        base_trace = base_dir / TRACE_DIR
+        base_dump = base_dir / STEPDUMP_RAW
+        base_argv = _argv_replace_flag(run.argv, "--out", str(base_trace))
+        base_env = dict(env)
+        base_env["SPYRES_STEPDUMP"] = str(base_dump)
+        with (base_dir / "engine.log").open("w", encoding="utf-8") as blog:
+            base_proc = subprocess.run(
+                list(base_argv),
+                env=base_env,
+                stdout=blog,
+                stderr=subprocess.STDOUT,
+                check=False,
+                preexec_fn=(lambda: os.nice(niceness)) if niceness else None,
+            )
+        if base_proc.returncode != 0:
+            raise ValueError(
+                f"baseline un-profiled run exited {base_proc.returncode}"
+            )
+        _stage_profile_mesa_dir(mesa_dir, run.target, run.window, stage_dir)
+        staged_argv = _argv_replace_flag(run.argv, "--mesa-dir", str(stage_dir))
+        with (sdir / "engine.log").open("w", encoding="utf-8") as log:
+            proc = subprocess.run(
+                list(staged_argv),
+                env=env,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                check=False,
+                preexec_fn=(lambda: os.nice(niceness)) if niceness else None,
+            )
+        raw = sdir / STEPDUMP_RAW
+        if not raw.is_file():
+            return Outcome(
+                sdir, proc.returncode, list(run.window.models), [], []
+            )
+        h_sha, b_sha = _history_sha256_summary(base_trace, sdir / TRACE_DIR)
+        outcome = assemble(
+            sdir,
+            run.target,
+            run.window,
+            engine=engine,
+            env=run.env,
+            created_at=created_at,
+            mesa_dir=mesa_dir,
+            profiles_info={
+                "history_sha256": h_sha,
+                "baseline_history_sha256": b_sha,
+            },
+        )
+        if not keep_raw:
+            raw.unlink()
+        return dataclasses.replace(outcome, returncode=proc.returncode)
+    finally:
+        shutil.rmtree(stage_dir)
+        shutil.rmtree(base_dir)
