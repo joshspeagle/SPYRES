@@ -582,8 +582,11 @@ def check_core_collapse(
 ) -> CaseCheckResult:
     """Check ``12M``/``20M_pre_ms_to_core_collapse`` final Fe core metrics.
 
-    Matches ``src/run_star_extras.f90:125-138``:
-    ``fe_core_mass >= 1.0`` Msun and ``fe_core_infall > fe_core_infall_limit``.
+    Matches ``src/run_star_extras.f90:125-138`` and ``history.f90:2130-2131``:
+    ``history.data`` writes ``fe_core_infall`` in km s^-1
+    (``s% fe_core_infall * 1e-5``), while ``fe_core_infall_limit`` in
+    ``inlist_to_cc`` is in cm s^-1 (default ``1.0e7`` cm s^-1 = ``100``
+    km s^-1).
     """
     m_col = hist.get("fe_core_mass", [])
     v_col = hist.get("fe_core_infall", [])
@@ -597,11 +600,12 @@ def check_core_collapse(
         return CaseCheckResult(
             case, "n/a", "n/a (non-finite fe_core_mass/fe_core_infall)"
         )
-    passed = fe_mass >= fe_core_mass_min and fe_infall > fe_core_infall_limit
+    limit_km_s = fe_core_infall_limit * 1.0e-5
+    passed = fe_mass >= fe_core_mass_min and fe_infall > limit_km_s
     status = "PASS" if passed else "FAIL"
     summary = (
         f"{status} (M_Fe={fe_mass:.3f} vs >={fe_core_mass_min:g}, "
-        f"v_infall={fe_infall:.2e} vs >{fe_core_infall_limit:.1e})"
+        f"v_infall={fe_infall:.2f} km/s vs >{limit_km_s:g} km/s)"
     )
     return CaseCheckResult(
         case,
@@ -612,6 +616,7 @@ def check_core_collapse(
             "fe_core_mass_min": fe_core_mass_min,
             "fe_core_infall": fe_infall,
             "fe_core_infall_limit": fe_core_infall_limit,
+            "fe_core_infall_limit_km_s": limit_km_s,
         },
     )
 
@@ -748,9 +753,10 @@ def check_diffusion_smoothness(
     ``abs(0.5*(N2m1 + N2p1) - N200)/N200``, yielding a half first difference
     that skips ``nz-1`` (149 terms divided by 150).
 
-    Both metrics are computed and reported side by side. Overall PASS/FAIL
-    uses the proper centered 2nd difference
-    ``mean(|0.5*(N2[k-1]+N2[k+1]) - N2[k]| / |N2[k]|) < limit``.
+    Both metrics are computed and reported side by side. Overall ``PASS``
+    requires **both** the proper centered 2nd difference
+    ``mean(|0.5*(N2[k-1]+N2[k+1]) - N2[k]| / |N2[k]|) < limit`` and MESA's
+    formula ``< limit``.
     """
     if profile is None:
         return CaseCheckResult(
@@ -819,12 +825,17 @@ def check_diffusion_smoothness(
         )
 
     proper = sum_proper / proper_terms
-    passed = proper < limit
+    proper_pass = proper < limit
+    buggy_finite = math.isfinite(mesa_buggy)
+    buggy_pass = buggy_finite and mesa_buggy < limit
+    passed = proper_pass and buggy_pass
     status = "PASS" if passed else "FAIL"
-    buggy_pass = math.isfinite(mesa_buggy) and mesa_buggy < limit
-    buggy_str = f"{mesa_buggy:.2e}" if math.isfinite(mesa_buggy) else "n/a"
+    proper_v = "PASS" if proper_pass else "FAIL"
+    buggy_v = "PASS" if buggy_pass else ("FAIL" if buggy_finite else "n/a")
+    buggy_str = f"{mesa_buggy:.2e}" if buggy_finite else "n/a"
     summary = (
-        f"{status} (2nd={proper:.2e} vs <{limit:g}; mesa_buggy={buggy_str})"
+        f"{status} (proper={proper:.2e} {proper_v}, "
+        f"mesa={buggy_str} {buggy_v} <{limit:g})"
     )
     return CaseCheckResult(
         "diffusion_smoothness",
@@ -832,7 +843,7 @@ def check_diffusion_smoothness(
         summary,
         {
             "proper_d2": proper,
-            "proper_pass": passed,
+            "proper_pass": proper_pass,
             "proper_terms": proper_terms,
             "proper_skipped": proper_skipped,
             "mesa_buggy": mesa_buggy if math.isfinite(mesa_buggy) else None,
