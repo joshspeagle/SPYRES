@@ -254,3 +254,63 @@ notes = "Start of the binary evolution (both stars, SPYRES_STEPDUMP_NSTARS=2; 1.
 label = "detached"
 models = "1-30"
 notes = "Detached orbital decay: m=1-11 ZAMS MB-off (jdot_gr only) and m=20-30 active magnetic braking (P13 Step 2)."
+
+[[targets]]
+name = "make_zams"
+suite = "star"
+case = "make_zams"
+part = 1
+part_inlist = "inlist_zams_header"
+nvar = 12
+consumers = ["G14"]
+
+[[targets.windows]]
+label = "start"
+models = "1-2"
+status = "ready"
+notes = "Start of pre-MS evolution (M=4 Msun, Z=0.01, basic.net; stop_near_zams). Verified first_model=1, m=1 (nz=1419, mlt_vc nonzero 1416/1419, max 4.539358e5 cm/s) and m=2 (nz=762, mlt_vc nonzero 725/762, max 1.408681e6 cm/s); stepdump_window_done writes no LOGS/history.data at m=2 so both models load via state_with_mlt_vc_and_age."
+
+[[targets]]
+name = "make_zams_low_mass"
+suite = "star"
+case = "make_zams_low_mass"
+part = 1
+part_inlist = "inlist_zams_header"
+nvar = 12
+consumers = ["G14"]
+
+[[targets.windows]]
+label = "start"
+models = "1-2"
+status = "ready"
+notes = "Start of pre-MS evolution (M=0.085 Msun, Z=0.014, basic.net; stop_near_zams). Verified first_model=1, m=1 (nz=1705, mlt_vc nonzero 1705/1705, max 1.670566e5 cm/s) and m=2 (nz=915, mlt_vc nonzero 832/915, max 1.279020e6 cm/s); stepdump_window_done writes no LOGS/history.data at m=2 so both models load via state_with_mlt_vc_and_age."
+
+[[targets]]
+name = "custom_colors"
+suite = "star"
+case = "custom_colors"
+part = 1
+part_inlist = "inlist_colors_header"
+nvar = 12
+consumers = ["G14"]
+
+[[targets.windows]]
+label = "start"
+models = "1-2"
+status = "ready"
+notes = "Start of pre-MS evolution (M=7 Msun, Z=0.02, gs98, colors module; requires MESA_DIR for colors data). Verified first_model=1, m=1 (nz=1254, mlt_vc nonzero 1254/1254, max 5.792087e5 cm/s) and m=2 (nz=849, mlt_vc nonzero 825/849, max 1.423482e6 cm/s); stepdump_window_done writes no LOGS/history.data at m=2 so both models load via state_with_mlt_vc_and_age."
+
+[[targets]]
+name = "high_mass"
+suite = "star"
+case = "high_mass"
+part = 1
+part_inlist = "inlist_high_mass_header"
+nvar = 12
+consumers = ["G14"]
+
+[[targets.windows]]
+label = "start"
+models = "393-394"
+status = "ready"
+notes = "Start after loading zams.mod (model 392, M=300 Msun, basic.net, nz=928). Verified first_model=393, m=393 (nz=928, mlt_vc nonzero 382/928, max 1.363415e5 cm/s, no row-392 age_start_s) and m=394 (nz=924, mlt_vc nonzero 375/924, max 1.419586e5 cm/s, manifest age_start_s present); 74/74 shared history cols match mesa-histories-v4 (0.0 diff); spyres-next-capture loaded with mlt_vc attached."

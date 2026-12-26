@@ -302,7 +302,7 @@ def assemble(
         "target": target.name,
         "part": target.part,
         "part_inlist": target.part_inlist,
-        "skip_optional": True,
+        "skip_optional": not target.full_stages,
         "op_split_burn": target.op_split_burn,
         "rotation": target.rotation,
     }

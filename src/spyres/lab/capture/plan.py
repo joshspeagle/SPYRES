@@ -168,6 +168,8 @@ def plan_run(
         "--numerics-mode",
         "strict",
     ]
+    if target.full_stages:
+        argv.append("--full-stages")
     if window.artifacts:
         argv.append("--keep-artifacts")
     if mesa_dir is not None:
