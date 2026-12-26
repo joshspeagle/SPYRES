@@ -5,6 +5,12 @@
 //! [`TdcError::NonFinite`] where a root solve, the residual scale, the
 //! start speed or the speed is not finite; elsewhere the NaN reaches
 //! `gradT`, where the solver sees it. Never a finite answer from a NaN.
+//!
+//! Untested here: the root's `NotConverged` when its bracket collapses to
+//! rounding with `|Q| / scale` above MESA's `1e-8` (`tdc.f90:245`). No
+//! input is known that collapses the bracket: over the oracle vectors, the
+//! captured 1.3M faces and a full 1.3M run (about 1.08 million roots) every
+//! root met the `1e-12` residual first.
 
 use spyres_next_num::{Exact, Plain, Real};
 use spyres_next_star::tdc::{tdc, TdcControls, TdcError, TdcFace, TdcStep};

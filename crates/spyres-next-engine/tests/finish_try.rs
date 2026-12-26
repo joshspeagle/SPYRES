@@ -17,7 +17,9 @@ use std::rc::Rc;
 use spyres_next_engine::assembly::{AssemblyCtx, RowContributor};
 use spyres_next_engine::budget::{ErrorSource, EstimatorTerm};
 use spyres_next_engine::dial::{Fidelity, SpeedPreset};
-use spyres_next_engine::error::{ConfigError, EngineError, SolveError};
+use spyres_next_engine::error::{
+    ConfigError, EngineError, MicroError, SolveError,
+};
 use spyres_next_engine::extras::{Extras, NoExtras};
 use spyres_next_engine::micro::{Cached, EosOut, KapOut, NeuOut};
 use spyres_next_engine::newton::ModularNewton;
@@ -51,6 +53,9 @@ enum Write {
     Probe,
     /// Writes `probe`, then a field another component owns.
     Foreign,
+    /// On its first call writes a wrong `probe` and fails recoverably
+    /// (as a TDC failure at a face does); then as `Probe`.
+    FailFirst,
 }
 
 #[derive(Debug)]
@@ -141,6 +146,16 @@ impl Physics<Exact> for ProbePhysics {
         assert!(trial.fields.is_empty(), "the trial's fields are lent out");
         if self.write == Write::Nothing {
             return Ok(());
+        }
+        if self.write == Write::FailFirst && self.seen.borrow().calls.len() == 1
+        {
+            fields.set("probe", RemapPolicy::Lagged, vec![1e9; NZ])?;
+            return Err(EngineError::Solve(SolveError::Micro(
+                MicroError::OutOfDomain {
+                    provider: "probe",
+                    zone: 0,
+                },
+            )));
         }
         let base = old.unwrap_or_else(|| vec![0.0; NZ]);
         let v = (0..NZ)
@@ -343,6 +358,55 @@ fn a_rejected_try_then_its_retry_equal_a_fresh_try_at_the_shorter_step() {
         let calls = &seen_c.borrow().calls;
         assert_eq!(calls.len(), 2, "two tries");
         assert!(calls.iter().all(|c| c.1), "a try saw another try's field");
+    }
+}
+
+#[test]
+fn a_recoverable_failure_of_the_hook_retries_from_the_start_and_equals_a_fresh_try(
+) {
+    // The hook writes a wrong field and fails recoverably on the first
+    // try; the engine retries at a shorter step from the start state. A
+    // fresh engine started at the retry's step must give the same bits,
+    // field included, from a state without and with the field.
+    for passes in [1, 2] {
+        let (mut failing, seen_a) = engine(Write::FailFirst, passes, 0, DT);
+        let _ = accepted(failing.step().expect("step"));
+        let calls = seen_a.borrow().calls.clone();
+        assert_eq!(calls.len(), 2, "the failed try and its retry");
+        assert!(calls[1].0 < calls[0].0, "the retry is shorter");
+        assert!(calls.iter().all(|c| c.1), "a try saw another try's field");
+        let (mut fresh_engine, _) = engine(Write::Probe, passes, 0, calls[1].0);
+        let _ = accepted(fresh_engine.step().expect("step"));
+        assert_eq!(
+            bits(failing.state()),
+            bits(fresh_engine.state()),
+            "{passes} passes"
+        );
+        // From a state that has the field (one accepted step).
+        let (mut warm, _) = engine(Write::Probe, passes, 0, DT);
+        let _ = accepted(warm.step().expect("step"));
+        let start = warm.state().clone();
+        let mk = |s: State, write: Write| {
+            let (mut e, seen) = engine(write, passes, 0, s.dt);
+            let mut snap = e.snapshot();
+            snap.state = s;
+            e.restore(&snap).expect("restore");
+            (e, seen)
+        };
+        let (mut failing2, seen_c) = mk(start.clone(), Write::FailFirst);
+        let _ = accepted(failing2.step().expect("step"));
+        let calls = seen_c.borrow().calls.clone();
+        assert_eq!(calls.len(), 2, "the failed try and its retry");
+        assert!(calls.iter().all(|c| c.1), "a try saw another try's field");
+        let mut fresh = start;
+        fresh.dt = calls[1].0;
+        let (mut fresh2, _) = mk(fresh, Write::Probe);
+        let _ = accepted(fresh2.step().expect("step"));
+        assert_eq!(
+            bits(failing2.state()),
+            bits(fresh2.state()),
+            "{passes} passes"
+        );
     }
 }
 

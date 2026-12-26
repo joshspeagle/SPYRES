@@ -73,6 +73,11 @@ pub type FaceMix<P> = (f64, FaceOut<Plain<P>>, MixClass);
 
 /// [`face_profile`] with the Ledoux composition term `glc` held per face
 /// (`nz` entries; empty: zero everywhere) and each face's mixing class.
+///
+/// # Panics
+///
+/// If a face fails, which only the TDC kernel can do; no face has a TDC
+/// context here (under [`MltOption::Tdc`] every face takes `'Cox'`).
 #[must_use]
 pub fn face_profile_with<P: MathPolicy>(
     state: &State,
@@ -80,10 +85,8 @@ pub fn face_profile_with<P: MathPolicy>(
     conv: Convection,
     glc: &[f64],
 ) -> Vec<FaceMix<P>> {
-    // Cannot fail: only the TDC kernel fails, and no face has a TDC
-    // context here (under [`MltOption::Tdc`] every face takes `'Cox'`).
     face_profile_steps::<P>(state, derived, conv, glc, Vec::new())
-        .unwrap_or_default()
+        .expect("no face has a TDC context here, and only TDC fails")
 }
 
 /// [`face_profile_with`] with each face's time-dependent convection

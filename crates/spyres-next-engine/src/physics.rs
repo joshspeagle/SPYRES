@@ -45,8 +45,10 @@ pub trait Physics<P: MathPolicy>: Component + RowContributor<P> {
     /// microphysics and `dt` the step (s).
     ///
     /// Contract (`#2225`): the hook may write only auxiliary per-zone
-    /// fields the physics owns, through `fields` (the trial's fields; the
-    /// trial passed here holds none while the hook runs). It cannot change
+    /// fields the physics owns, through `fields`. These are the trial's
+    /// fields, moved out for the call: `trial.fields` is empty while the
+    /// hook runs, so read any field through [`OwnedFields::get`], never
+    /// through `trial.fields`. It cannot change
     /// an unknown, the composition, `dt` or anything else `derived` is
     /// computed from: `trial` is shared, and [`OwnedFields`] refuses a
     /// field another component owns. Nothing in [`Derived`], in the try's
