@@ -1,0 +1,307 @@
+name: Capture Batch
+
+# Dispatches a bounded batch (1..16) of frozen-engine `spyres.lab.capture`
+# snapshots across hosted runners (`max-parallel: 8`), builds the release wheel
+# once, verifies every snapshot manifest, and uploads compact capture
+# artifacts.
+#
+# Dispatch manually with `workflow_dispatch`:
+#
+#   gh workflow run capture-batch.yml --ref main \
+#     -f capture_ref="lab/v030" \
+#     -f recipe="benchmarks/v030/capture_targets.toml" \
+#     -f targets="make_zams make_zams_low_mass custom_colors high_mass"
+
+on:
+  workflow_dispatch:
+    inputs:
+      capture_ref:
+        description: >-
+          Branch holding src/spyres/lab/capture and the recipe TOML
+        required: false
+        type: string
+        default: "lab/v030"
+      recipe:
+        description: >-
+          Recipe TOML path inside capture_ref
+        required: false
+        type: string
+        default: "benchmarks/v030/capture_targets.toml"
+      targets:
+        description: >-
+          Space-separated target or target:window specs (1..16 per dispatch)
+        required: true
+        type: string
+      default_window:
+        description: >-
+          Default window label when :window is omitted from a target spec
+        required: false
+        type: string
+        default: "start"
+      timeout_sec:
+        description: >-
+          Per-target timeout in seconds
+        required: false
+        type: string
+        default: "1800"
+      max_rss_gb:
+        description: >-
+          Per-target RSS memory budget in GiB (0.5..14.0)
+        required: false
+        type: string
+        default: "6.0"
+      keep_raw_dump:
+        description: >-
+          Keep stepdump.raw.txt in the uploaded artifact (default false)
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: capture-batch-${{ github.ref }}-${{ inputs.capture_ref }}
+  cancel-in-progress: false
+
+env:
+  OMP_NUM_THREADS: "4"
+  OPENBLAS_NUM_THREADS: "4"
+  MKL_NUM_THREADS: "4"
+  RAYON_NUM_THREADS: "4"
+  JAX_PLATFORMS: "cpu"
+
+jobs:
+  plan:
+    name: Validate Targets and Plan Matrix
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      capture_ref: ${{ steps.plan.outputs.capture_ref }}
+      recipe: ${{ steps.plan.outputs.recipe }}
+      timeout_sec: ${{ steps.plan.outputs.timeout_sec }}
+      job_minutes: ${{ steps.plan.outputs.job_minutes }}
+      max_rss_gb: ${{ steps.plan.outputs.max_rss_gb }}
+      keep_raw_dump: ${{ steps.plan.outputs.keep_raw_dump }}
+      target_count: ${{ steps.plan.outputs.target_count }}
+    steps:
+      - name: Checkout main workflow helpers
+        uses: actions/checkout@v7
+
+      - name: Checkout capture_ref (shallow)
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.capture_ref }}
+          path: capture-src
+          fetch-depth: 1
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Validate capture batch specification
+        id: plan
+        env:
+          CAPTURE_REF: ${{ inputs.capture_ref }}
+          RECIPE: ${{ inputs.recipe }}
+          TARGETS: ${{ inputs.targets }}
+          DEFAULT_WINDOW: ${{ inputs.default_window }}
+          TIMEOUT_SEC: ${{ inputs.timeout_sec }}
+          MAX_RSS_GB: ${{ inputs.max_rss_gb }}
+          KEEP_RAW_DUMP: ${{ inputs.keep_raw_dump }}
+        run: >-
+          python scripts/ci/capture_batch.py plan
+          --recipe-file "capture-src/$RECIPE"
+          --github-output "$GITHUB_OUTPUT"
+
+  build-wheel:
+    name: Build Release Wheel
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up toolchain
+        uses: ./.github/actions/setup-spyres
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          install-python-pkg: "false"
+          fetch-args: "status"
+          rust-cache-key: capture-batch
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Build a non-editable release wheel
+        run: |
+          python -m pip install --upgrade pip "maturin==1.16.0"
+          MATURIN_PEP517_ARGS="--profile=release" \
+            python -m pip wheel --no-build-isolation --no-deps -w dist .
+
+      - name: Upload wheel
+        uses: actions/upload-artifact@v7
+        with:
+          name: capture-batch-wheel
+          retention-days: 3
+          if-no-files-found: error
+          path: dist/*.whl
+
+  capture:
+    name: capture ${{ matrix.target }}:${{ matrix.window }}
+    needs: [plan, build-wheel]
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ matrix.job_minutes }}
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - name: Checkout main workflow helpers
+        uses: actions/checkout@v7
+
+      - name: Checkout capture_ref (shallow)
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.capture_ref }}
+          path: capture-src
+          fetch-depth: 1
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Download wheel
+        uses: actions/download-artifact@v8
+        with:
+          name: capture-batch-wheel
+          path: ${{ runner.temp }}/wheel
+
+      - name: Install SPYRES from the wheel
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "${{ runner.temp }}"/wheel/*.whl
+          SO=$(cd "${{ runner.temp }}" && python -c 'import spyres._rust as r; print(r.__file__)')
+          cp "$SO" capture-src/src/spyres/
+          echo "PYTHONPATH=$PWD/capture-src/src" >> "$GITHUB_ENV"
+
+      - name: Cache SPYRES data and test bundles
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/spyres
+          key: spyres-data-v1-${{ hashFiles('src/spyres/data/bundles.toml') }}
+
+      - name: Fetch verified physics and test bundles
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SPYRES_DATA_URL: ${{ github.repository_owner == 'joshspeagle' && format('https://github.com/{0}/releases/download/data-v1', github.repository) || '' }}
+        run: |
+          command -v zstd >/dev/null || (sudo apt-get update && sudo apt-get install -y zstd)
+          python3 src/spyres/data/fetch.py fetch --include-test-inputs
+          echo "SPYRES_DATA_DIR=$HOME/.cache/spyres/data" >> "$GITHUB_ENV"
+          echo "MESA_DIR=$HOME/.cache/spyres/mesa_test_inputs" >> "$GITHUB_ENV"
+
+      - name: Fetch on-demand data bundles of the case
+        uses: ./.github/actions/fetch-case-bundles
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          harness-args: --cases ${{ matrix.suite }}/${{ matrix.case }}
+          include-artifacts: "false"
+
+      - name: Restore the rate-table cache
+        uses: ./.github/actions/rates-cache
+
+      - name: Run capture and verify snapshot
+        env:
+          RECIPE: ${{ needs.plan.outputs.recipe }}
+          TARGET: ${{ matrix.target }}
+          WINDOW: ${{ matrix.window }}
+          SNAPSHOT_REL: ${{ matrix.snapshot_rel }}
+          TIMEOUT_SEC: ${{ needs.plan.outputs.timeout_sec }}
+          MAX_RSS_GB: ${{ needs.plan.outputs.max_rss_gb }}
+          KEEP_RAW_DUMP: ${{ needs.plan.outputs.keep_raw_dump }}
+        run: |
+          OUT_ROOT="${{ runner.temp }}/captures"
+          RESULT_DIR="${{ runner.temp }}/capture-result"
+          mkdir -p "$OUT_ROOT" "$RESULT_DIR"
+          KEEP_ARGS=()
+          if [ "$KEEP_RAW_DUMP" = "true" ]; then
+            KEEP_ARGS+=(--keep-raw)
+          fi
+          T0=$(python -c 'import time; print(time.monotonic())')
+          RUN_STATUS=0
+          python -m spyres.lab.capture run \
+            --recipe "capture-src/$RECIPE" \
+            --capture-dir "$OUT_ROOT" \
+            --mesa-dir "$MESA_DIR" \
+            --timeout-sec "$TIMEOUT_SEC" \
+            --max-rss-gb "$MAX_RSS_GB" \
+            --threads 4 \
+            "${KEEP_ARGS[@]}" \
+            "${TARGET}:${WINDOW}" || RUN_STATUS=$?
+          WALL_S=$(python -c "import time; print(round(time.monotonic() - float('$T0'), 2))")
+          python scripts/ci/capture_batch.py verify-snapshot \
+            --snapshot-dir "$OUT_ROOT/$SNAPSHOT_REL" \
+            --target "$TARGET" \
+            --window "$WINDOW" \
+            --keep-raw-dump "$KEEP_RAW_DUMP" \
+            --wall-s "$WALL_S" \
+            --step-summary "$GITHUB_STEP_SUMMARY" \
+            --result-json "$RESULT_DIR/result.json"
+          if [ "$RUN_STATUS" -ne 0 ]; then
+            exit "$RUN_STATUS"
+          fi
+
+      - name: Upload snapshot artifact
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.artifact_name }}
+          retention-days: 14
+          if-no-files-found: ignore
+          include-hidden-files: true
+          path: ${{ runner.temp }}/captures/${{ matrix.snapshot_rel }}/
+
+      - name: Upload capture result metadata
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: capture-result-${{ matrix.target }}-${{ matrix.window }}
+          retention-days: 7
+          if-no-files-found: ignore
+          path: ${{ runner.temp }}/capture-result/result.json
+
+  summary:
+    name: Capture Batch Summary
+    if: always()
+    needs: [plan, capture]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout main workflow helpers
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Download capture result metadata
+        uses: actions/download-artifact@v8
+        with:
+          pattern: capture-result-*
+          path: ${{ runner.temp }}/results
+
+      - name: Write workflow summary
+        run: >-
+          python scripts/ci/capture_batch.py summarize
+          --results-dir "${{ runner.temp }}/results"
+          --step-summary "$GITHUB_STEP_SUMMARY"
