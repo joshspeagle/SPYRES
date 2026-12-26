@@ -1146,6 +1146,11 @@ impl StarMesh {
             state,
         ));
         let delta = self.delta_max(ln_p, eps, cats);
+        // The slopes below divide by differences of cell-centre masses
+        // counted from the centre, which lose all digits in a cell below
+        // about 1e-16 of the star (one rounding of `mf`); MESA's `xq` counts
+        // from the surface. The `min_dq` floor on the targets keeps cells far
+        // above that.
         let mf = face_masses(&state.dm);
         let mass = mf[0];
         let mc: Vec<f64> = (0..nz).map(|k| mf[k] - 0.5 * state.dm[k]).collect();
@@ -1221,6 +1226,17 @@ impl StarMesh {
         for k in (0..nz - 1).rev() {
             t[k] = t[k].min(c.max_ratio * t[k + 1]);
         }
+        // Unlike MESA's planner, which lays a new grid along the old profile
+        // (`pick_new_points`), this plan splits cells in place, and a split
+        // gives both children the parent's values. Until a solve moves them,
+        // the profile is a staircase, and a cell next to a step keeps a
+        // target proportional to its own mass: repeated remeshes without a
+        // solve halve it without end (the toy star of the settling test in
+        // `tests/remesh.rs`, down to the floor below). In runs every remesh
+        // is followed by a solve: over a whole `7M_prems_to_AGB` and
+        // `hot_cool_wind` run, cells split again within five remeshes of
+        // their split were 0.28 % and 0.40 % of the zones per remesh, and
+        // none of them still held a copied value (`#2225`).
         // MESA picks no new cell below `min_dq` of the star, whatever the
         // mesh functions ask (`pick_next_dq`, `mesh_plan.f90:1052, 1075`;
         // `min_dq` is not scaled by `mesh_delta_coeff`,

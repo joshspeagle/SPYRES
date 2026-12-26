@@ -226,6 +226,8 @@ pub fn decide_phase_smooth(
 ) -> (D3, D3, D3, D3) {
     let blur = kt / blur_divisor;
     let zero = D3::constant(0.0);
+    // At this 20-width cutoff all values match Standard within 7e-8; the
+    // 7e-5..4e-4 softmin tail in Cp/grad_ad partials affects the Jacobian only.
     if df_liq.val < df_sol.val - 20.0 * blur.val {
         return (df_liq, zero, zero, zero);
     }

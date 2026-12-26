@@ -715,10 +715,11 @@ fn settle(
 /// floor `max(min_dq_for_split, 2 min_dq)` of the star when the limit is
 /// below that (`mesh_plan.f90:160, 476`), and at least `min_dq` (`pick_next_dq`,
 /// `:1052, 1075`). The limits are set far below the end cells (below even
-/// `min_dq`), just below them, and above them. The toy star's own mesh
-/// functions refine without end near two steps in its profile, at
-/// `1 - q` of about 0.01 and 0.027, until the cells there reach the
-/// `min_dq` floor, so the star first settles without limits.
+/// `min_dq`), just below them, and above them. The star first settles
+/// without limits, which takes about 85 remeshes: a split gives both
+/// children the parent's values, and with no solve between remeshes the
+/// cells next to the steps so made, near `1 - q` of 0.0101 and 0.0266,
+/// halve until they reach the `min_dq` floor (see `StarMesh::targets`).
 #[test]
 fn repeated_remeshes_of_an_unchanged_star_settle_for_any_end_cell_limit() {
     let cfg = StarConfig::new("basic.net", 0.02, 1.89);

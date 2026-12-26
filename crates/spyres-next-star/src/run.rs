@@ -1559,6 +1559,9 @@ pub struct RunOutput {
     /// ([`crate::hooks::StarHooks::after_evolve`]); `None` without hooks
     /// or when they report nothing.
     pub ending: Option<crate::hooks::Ending>,
+    /// Whether a non-default `EosConfig` bypassed smooth `Skye` freezing
+    /// (causing the frozen cascade's unsmoothed `min(dF_liq, dF_sol)`).
+    pub smooth_blur_bypassed: bool,
 }
 
 /// The work before a run's first step (`#2225`): the microphysics built
@@ -3023,5 +3026,6 @@ pub(crate) fn evolve_core(
         startup,
         redos,
         ending,
+        smooth_blur_bypassed: micro.eos.smooth_blur_bypassed(),
     })
 }
