@@ -68,8 +68,10 @@ class Window:
             number, or 0 for all.
         artifacts: Output files of the run to keep (for example a saved
             ``.mod``), matched by name under the trace output.
-        profiles: Run a staged copy with ``profile_interval = 1`` and archive
+        profiles: Run a staged copy with ``profile_interval`` and archive
             ``trace/LOGS*/profile*.data`` + ``profiles.index`` as ``step_end``.
+        profile_interval: Profile output cadence injected into the staged
+            copy's ``&controls`` block (default ``1``; requires ``profiles``).
         profile_columns: Extra columns appended to the staged copy's
             ``profile_columns.list`` if not already active.
         optional: Not needed for the package's done criterion.
@@ -87,6 +89,7 @@ class Window:
     jacobian_iterations: int = 0
     artifacts: tuple[str, ...] = ()
     profiles: bool = False
+    profile_interval: int = 1
     profile_columns: tuple[str, ...] = ()
     optional: bool = False
     status: str = "ready"
@@ -179,6 +182,7 @@ _WINDOW_KEYS = {
     "jacobian_iterations",
     "artifacts",
     "profiles",
+    "profile_interval",
     "profile_columns",
     "optional",
     "status",
@@ -230,6 +234,11 @@ def _window(d: dict[str, Any], ctx: str) -> Window:
     if not all(isinstance(a, str) and "/" not in a for a in arts):
         raise ValueError(f"{ctx}: artifacts must be file names")
     profiles = _opt(d, "profiles", bool, False, ctx)
+    pinterval = _opt(d, "profile_interval", int, 1, ctx)
+    if pinterval < 1:
+        raise ValueError(f"{ctx}: profile_interval must be >= 1")
+    if pinterval != 1 and not profiles:
+        raise ValueError(f"{ctx}: profile_interval requires profiles = true")
     pcols = _opt(d, "profile_columns", list, [], ctx)
     if not all(isinstance(c, str) and c.strip() for c in pcols):
         raise ValueError(f"{ctx}: profile_columns must be non-empty strings")
@@ -245,6 +254,7 @@ def _window(d: dict[str, Any], ctx: str) -> Window:
         jacobian_iterations=jit,
         artifacts=tuple(arts),
         profiles=profiles,
+        profile_interval=pinterval,
         profile_columns=tuple(pcols),
         optional=_opt(d, "optional", bool, False, ctx),
         status=status,

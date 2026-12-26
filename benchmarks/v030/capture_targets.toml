@@ -131,6 +131,17 @@ models = "424-427"
 status = "ready"
 notes = "Late main sequence near end of part (run ends at model 430; no Jacobians) for element diffusion (P-DIFF). Verified m=424..427 (nz=1764,1770,1769,1766; 78/78 shared history cols, 0 diffs across models 1..420 vs mesa-histories-v4)."
 
+[[targets.windows]]
+label = "core-edge-profiles"
+models = "73-376"
+keep = "75,80,85,90,95,100,105,110,115,120,125,330,335,340,345,350,355,360,365,370,375"
+profiles = true
+profile_interval = 5
+profile_columns = ["mixing_type", "mlt_mixing_type", "gradL", "gradL_composition_term"]
+status = "ready"
+optional = true
+notes = "Convective core-edge windows (Xc 0.62-0.55: m 73-129; Xc 0.25-0.15: m 330-376), every 5th model (21 kept) with step_end profiles (profile_interval = 5, filtered to keep). Brunt terms, gradr, grada, and log_D_mix are already active in profile_columns.list and calculate_Brunt_N2 defaults to true."
+
 [[targets]]
 name = "20M-rotation"
 suite = "star"

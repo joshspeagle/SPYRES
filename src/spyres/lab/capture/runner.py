@@ -474,7 +474,10 @@ def _stage_profile_mesa_dir(
     max_models = max(400000, len(window.models) + 100)
     _inject_controls_overrides(
         target_inlist,
-        [("profile_interval", 1), ("max_num_profile_models", max_models)],
+        [
+            ("profile_interval", window.profile_interval),
+            ("max_num_profile_models", max_models),
+        ],
     )
     if window.profile_columns:
         pcol_path = dst_case / "profile_columns.list"
@@ -552,6 +555,90 @@ def _history_sha256_summary(
     return digest_p, digest_b
 
 
+_PROFILE_FILE_RE = re.compile(r"^profile(\d+)\.data$")
+_PROFILE_HDR_RE = re.compile(r"^(\s*)(\d+)(\s+)(models?\.)?(.*)$")
+
+
+def _rewrite_profiles_index_header(header: str, count: int) -> str:
+    """Updates the entry count (and ``model.``/``models.`` noun) in header."""
+    m = _PROFILE_HDR_RE.match(header)
+    if not m:
+        raise ValueError(f"malformed profiles.index header: {header!r}")
+    noun = m.group(4)
+    if noun is not None:
+        noun = "model." if count == 1 else "models."
+        return f"{count:12}{m.group(3)}{noun}{m.group(5)}"
+    return f"{count:12}{m.group(3)}{m.group(5)}"
+
+
+def _filter_profiles_to_keep(snapshot: pathlib.Path, keep: set[int]) -> None:
+    """Filters ``profiles.index`` and unlinks unkept ``profile*.data`` files."""
+    trace = snapshot / TRACE_DIR
+    indices = sorted(
+        (
+            p
+            for p in trace.rglob("profiles.index")
+            if p.is_file() and p.parent.name.startswith("LOGS")
+        ),
+        key=lambda p: _rel(snapshot, p),
+    )
+    if not indices:
+        raise ValueError(
+            "profiles requested with keep, but no "
+            "trace/LOGS*/profiles.index files were written"
+        )
+    for index_path in indices:
+        raw_lines = [
+            ln
+            for ln in index_path.read_text(
+                encoding="utf-8", errors="replace"
+            ).splitlines()
+            if ln.strip()
+        ]
+        if not raw_lines:
+            raise ValueError(
+                f"{_rel(snapshot, index_path)}: empty profiles.index"
+            )
+        header = raw_lines[0]
+        kept_lines: list[str] = []
+        kept_models: set[int] = set()
+        kept_profs: set[int] = set()
+        for ln in raw_lines[1:]:
+            toks = ln.split()
+            if len(toks) < 3:
+                raise ValueError(
+                    f"{_rel(snapshot, index_path)}: malformed row {ln!r}"
+                )
+            try:
+                model_num = int(toks[0])
+                _priority = int(toks[1])
+                prof_num = int(toks[2])
+            except ValueError as exc:
+                raise ValueError(
+                    f"{_rel(snapshot, index_path)}: malformed row {ln!r}"
+                ) from exc
+            if model_num in keep:
+                kept_lines.append(ln)
+                kept_models.add(model_num)
+                kept_profs.add(prof_num)
+        missing = sorted(keep - kept_models)
+        if missing:
+            raise ValueError(
+                f"{_rel(snapshot, index_path)}: missing profiles for kept "
+                f"models {missing}"
+            )
+        new_header = _rewrite_profiles_index_header(header, len(kept_lines))
+        index_path.write_text(
+            "\n".join([new_header, *kept_lines]) + "\n", encoding="utf-8"
+        )
+        for p in sorted(index_path.parent.iterdir()):
+            if not p.is_file():
+                continue
+            fm = _PROFILE_FILE_RE.match(p.name)
+            if fm and int(fm.group(1)) not in kept_profs:
+                p.unlink()
+
+
 def _collect_profile_files(snapshot: pathlib.Path) -> list[pathlib.Path]:
     """Returns sorted ``trace/LOGS*/profiles.index`` and ``profile*.data``."""
     trace = snapshot / TRACE_DIR
@@ -627,6 +714,8 @@ def assemble(
         )
     step_end: dict[str, Any] | None = None
     if profiles_info is not None:
+        if keep is not None:
+            _filter_profiles_to_keep(snapshot, keep)
         profile_paths = _collect_profile_files(snapshot)
         if not profile_paths:
             raise ValueError(

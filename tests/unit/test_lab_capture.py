@@ -1895,3 +1895,167 @@ def test_profile_run_nonzero_exit_includes_log_tail(
     msg = str(exc_info.value)
     assert "profile run exited 1" in msg
     assert "FATAL: bad profile column bogus_col" in msg
+
+
+def test_profile_interval_keep_filtering_and_15m_core_edge(
+    tmp_path: pathlib.Path,
+) -> None:
+    """``profile_interval``, ``keep`` pruning, and ``1.5M`` core-edge."""
+    # 1. Recipe validates 1.5M:core-edge-profiles.
+    targets = load_recipe(RECIPE)
+    t15 = targets["1.5M"]
+    assert t15.case == "1.5M_with_diffusion"
+    w_ce = t15.window("core-edge-profiles")
+    assert w_ce.first == 73
+    assert w_ce.last == 376
+    assert len(w_ce.keep) == 21
+    assert w_ce.profile_interval == 5
+    assert w_ce.profiles is True
+    assert w_ce.optional is True
+    assert w_ce.status == "ready"
+    assert w_ce.profile_columns == (
+        "mixing_type",
+        "mlt_mixing_type",
+        "gradL",
+        "gradL_composition_term",
+    )
+
+    # 2. Invalid profile_interval values fail closed.
+    for extra in (
+        "profiles = true\nprofile_interval = 0\n",
+        "profiles = true\nprofile_interval = -2\n",
+        "profile_interval = 5\n",
+    ):
+        bad = tmp_path / "bad_pi.toml"
+        bad.write_text(
+            'schema = "spyres-capture-targets/1"\n'
+            "[[targets]]\n"
+            'name = "t"\nsuite = "star"\ncase = "c"\npart = 1\n'
+            'part_inlist = "inlist"\nnvar = 7\n'
+            "[[targets.windows]]\n"
+            'label = "w"\nmodels = "1-5"\n' + extra
+        )
+        with pytest.raises(ValueError, match="profile_interval"):
+            load_recipe(bad)
+
+    # 3. Synthetic staged run with profile_interval = 5 and keep = "2,4".
+    mesa_dir = tmp_path / "mesa"
+    case_dir = mesa_dir / "star" / "test_suite" / "pi_case"
+    case_dir.mkdir(parents=True)
+    (case_dir / "inlist_header").write_text(
+        "&controls\n  profile_interval = 100\n/\n"
+    )
+    (case_dir / "profile_columns.list").write_text("logRho\nlogT\n")
+
+    fake = tmp_path / "pi_engine.py"
+    fake.write_text(
+        "import os, pathlib, re, sys\n"
+        f"sys.path.insert(0, {str(FIXTURES)!r})\n"
+        "import synthetic\n"
+        "argv = sys.argv[1:]\n"
+        "out = pathlib.Path(argv[argv.index('--out') + 1])\n"
+        "first = int(os.environ['SPYRES_STEPDUMP_FIRST'])\n"
+        "steps = int(os.environ['SPYRES_STEPDUMP_STEPS'])\n"
+        "models = list(range(first, first + steps))\n"
+        "with open(os.environ['SPYRES_STEPDUMP'], 'a') as fh:\n"
+        "    fh.write('\\n'.join(synthetic.dump_lines(models)) + '\\n')\n"
+        "logs = out / 'LOGS'\n"
+        "logs.mkdir(parents=True, exist_ok=True)\n"
+        "(logs / 'history.data').write_text(\n"
+        "    synthetic.history_text(models[-1])\n"
+        ")\n"
+        "mdir = pathlib.Path(argv[argv.index('--mesa-dir') + 1])\n"
+        "inlist = (mdir / argv[1] / 'test_suite' / argv[2] / 'inlist_header')"
+        ".read_text()\n"
+        "if re.search(r'^\\s*profile_interval\\s*=\\s*5\\b', inlist, re.M):\n"
+        "    skip = os.environ.get('SPYRES_FAKE_SKIP_MODEL')\n"
+        "    rows = [m for m in models if str(m) != skip]\n"
+        "    hdr = (\n"
+        "        f'{len(rows):12} models.    lines hold model number, '\n"
+        "        'priority, and profile number.\\n'\n"
+        "    )\n"
+        "    body = ''.join(\n"
+        "        f'{m:12}{1:12}{m:12}\\n' for m in rows\n"
+        "    )\n"
+        "    (logs / 'profiles.index').write_text(hdr + body)\n"
+        "    for m in rows:\n"
+        "        (logs / f'profile{m}.data').write_text(\n"
+        "            f'   1\\nmodel_number\\n{m}\\n'\n"
+        "        )\n"
+    )
+
+    recipe = tmp_path / "pi.toml"
+    recipe.write_text(
+        'schema = "spyres-capture-targets/1"\n'
+        "[[targets]]\n"
+        'name = "pi"\nsuite = "star"\ncase = "pi_case"\npart = 1\n'
+        'part_inlist = "inlist_header"\nnvar = 7\n'
+        "[[targets.windows]]\n"
+        'label = "kp"\nmodels = "1-5"\nkeep = "2,4"\n'
+        "profiles = true\nprofile_interval = 5\n"
+    )
+    target = load_recipe(recipe)["pi"]
+    win = target.window("kp")
+
+    from spyres.lab.capture.runner import _stage_profile_mesa_dir
+
+    stage = tmp_path / "stage_pi"
+    dst_case = _stage_profile_mesa_dir(mesa_dir, target, win, stage)
+    assert "profile_interval = 5" in (dst_case / "inlist_header").read_text()
+
+    engine_cmd = [sys.executable, str(fake)]
+    eng = {
+        "name": "mesa-26.4.1",
+        "version": "0.2.0",
+        "version_line": "0.2.0",
+        "commit": "test-engine-commit",
+        "command": engine_cmd,
+        "numerics_mode": "strict",
+    }
+    run_ok = plan_run(
+        target,
+        win,
+        tmp_path / "caps_ok",
+        engine_cmd,
+        mesa_dir=str(mesa_dir),
+    )
+    out = execute(run_ok, engine=eng)
+    assert out.ok
+    assert mf.verify(out.snapshot_dir) == []
+    logs_dir = out.snapshot_dir / "trace" / "LOGS"
+    remaining = sorted(p.name for p in logs_dir.glob("profile*.data"))
+    assert remaining == ["profile2.data", "profile4.data"]
+    idx_lines = (logs_dir / "profiles.index").read_text().splitlines()
+    assert idx_lines[0].startswith("           2 models.")
+    assert [int(ln.split()[0]) for ln in idx_lines[1:]] == [2, 4]
+    se = mf.read_manifest(out.snapshot_dir)["step_end"]
+    assert se["files"] == [
+        "trace/LOGS/profile2.data",
+        "trace/LOGS/profile4.data",
+        "trace/LOGS/profiles.index",
+    ]
+
+    # 4. Missing kept model in profiles.index fails closed naming the model.
+    run_miss = plan_run(
+        target,
+        win,
+        tmp_path / "caps_miss",
+        engine_cmd,
+        mesa_dir=str(mesa_dir),
+    )
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setenv("SPYRES_FAKE_SKIP_MODEL", "4")
+        with pytest.raises(ValueError, match=r"missing profiles.*\[4\]"):
+            execute(run_miss, engine=eng)
+
+    # 5. Single kept model updates header noun to singular 'model.'.
+    from spyres.lab.capture.runner import _rewrite_profiles_index_header
+
+    hdr_in = (
+        "           5 models.    lines hold model number, "
+        "priority, and profile number."
+    )
+    hdr_one = _rewrite_profiles_index_header(hdr_in, 1)
+    assert hdr_one.startswith("           1 model.    ")
+    hdr_two = _rewrite_profiles_index_header(hdr_one, 2)
+    assert hdr_two.startswith("           2 models.    ")
