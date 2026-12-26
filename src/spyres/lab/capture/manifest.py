@@ -36,7 +36,7 @@ FACILITIES = ("stepdump", "history", "photo", "model", "replay_tap", "log")
 ROLES = ("stepdump", "history", "artifact", "engine_log", "start_model")
 """Roles of the files in a snapshot."""
 
-STATE_POINTS = ("first_solver_call", "step_start")
+STATE_POINTS = ("first_solver_call", "step_start", "step_end")
 """Points in a step at which captured state is recorded."""
 
 QUANTITIES = (
@@ -186,6 +186,7 @@ def build_manifest(
     stepdump_path: str,
     op_split_burn: bool,
     step_start: Mapping[str, Any] | None = None,
+    step_start_missing: str | None = None,
 ) -> dict[str, Any]:
     """Assembles a manifest document.
 
@@ -213,6 +214,12 @@ def build_manifest(
         ValueError: If ``engine["commit"]`` is missing/blank, or if the dump
             has no ``NAMES`` record for star 1.
     """
+    if step_start is not None and step_start_missing is not None:
+        raise ValueError(
+            "step_start and step_start_missing are mutually exclusive"
+        )
+    if step_start_missing is not None and not step_start_missing.strip():
+        raise ValueError("step_start_missing must be a non-empty string")
     engine_commit = str(engine.get("commit", "")).strip()
     if not engine_commit:
         raise ValueError(
@@ -300,6 +307,8 @@ def build_manifest(
     doc["snapshots"] = snaps
     if step_start is not None:
         doc["step_start"] = dict(step_start)
+    if step_start_missing is not None:
+        doc["step_start_missing"] = step_start_missing
     if gaps:
         doc["gaps"] = [dict(g) for g in gaps]
     return doc
@@ -388,6 +397,10 @@ def read_manifest(snapshot: pathlib.Path) -> dict[str, Any]:
             raise ValueError(
                 f"snapshot {ident}: invalid state_point {s['state_point']!r}"
             )
+    if "step_start" in doc and "step_start_missing" in doc:
+        raise ValueError(
+            "manifest cannot define both step_start and step_start_missing"
+        )
     if "step_start" in doc:
         ss = doc["step_start"]
         if not isinstance(ss, dict):
@@ -402,6 +415,10 @@ def read_manifest(snapshot: pathlib.Path) -> dict[str, Any]:
             raise ValueError("step_start.path must name a listed file")
         if not isinstance(ss.get("source_file"), str):
             raise ValueError("step_start.source_file must be a string")
+    if "step_start_missing" in doc:
+        ssm = doc["step_start_missing"]
+        if not isinstance(ssm, str) or not ssm.strip():
+            raise ValueError("step_start_missing must be a non-empty string")
     return doc
 
 
