@@ -188,8 +188,9 @@ pub struct StartOverrides {
     pub set_initial_cumulative_energy_error: Option<f64>,
     /// Override `num_retries`.
     pub set_initial_number_retries: Option<i32>,
-    /// Allow `change_net`/`change_initial_net`: zero-fill added species, drop
-    /// removed species, and renormalize cell compositions.
+    /// Allow `change_net`/`change_initial_net`: remap abundances by elemental
+    /// bucket (matching MESA `remap_xa_for_network` + `do_clean1`) and refuse
+    /// unhandled non-zero solar-abundance injection into non-empty buckets.
     pub net_change: bool,
 }
 
@@ -438,6 +439,189 @@ fn parse_header<'a>(
     Ok((hdr, flags, header_cols))
 }
 
+fn parse_zone_f64(tok: &str, zone: usize, col: &str) -> Result<f64, StarError> {
+    let val = parse_fortran_f64(tok).map_err(|_| {
+        StarError::Model(format!(
+            "init_mod: invalid float '{tok}' at zone {zone} column '{col}'"
+        ))
+    })?;
+    if !val.is_finite() {
+        return Err(StarError::Model(format!(
+            "init_mod: non-finite value '{tok}' at zone {zone} column '{col}'"
+        )));
+    }
+    Ok(val)
+}
+
+const fn net_composition_bucket(z: usize) -> usize {
+    match z {
+        0 => 0,   // neut
+        1 => 1,   // h
+        2 => 2,   // he
+        6 => 3,   // c
+        7 => 4,   // n
+        8 => 5,   // o
+        10 => 6,  // ne
+        12 => 7,  // mg
+        14 => 8,  // si
+        16 => 9,  // s
+        18 => 10, // ar
+        20 => 11, // ca
+        // `star/private/adjust_xyz.f90:342-343,431-432,533-536` accumulates
+        // `Z = 28` (Ni) into `total_fe`, leaving bucket 14 zero.
+        26 | 28 => 12, // fe
+        27 => 13,      // co
+        _ => 15,       // other
+    }
+}
+
+fn z_to_bucket(z: f64) -> usize {
+    let z_int = (0_u8..=118)
+        .find(|&k| (f64::from(k) - z).abs() < 0.5)
+        .map_or(15_usize, usize::from);
+    net_composition_bucket(z_int)
+}
+
+struct NetRemap {
+    old_buckets: Vec<usize>,
+    new_buckets: Vec<usize>,
+    is_from_old: Vec<bool>,
+    same_species_set: bool,
+}
+
+fn build_net_remap(
+    cols: &ZoneCols,
+    source_net_name: &str,
+    target: &Species,
+) -> Result<NetRemap, StarError> {
+    let mut net_species = None;
+    let mut old_buckets = Vec::with_capacity(cols.file_iso.len());
+    for name in &cols.file_iso {
+        let z = if let Some(ti) = target.index(name) {
+            target.z()[ti]
+        } else {
+            if net_species.is_none() {
+                let sp = spyres_next_micro::species_of_net(source_net_name)
+                    .map_err(|e| {
+                        StarError::Model(format!(
+                            "init_mod: net_change cannot resolve source \
+                             species '{name}' from net '{source_net_name}': {e}"
+                        ))
+                    })?;
+                net_species = Some(sp);
+            }
+            let Some(found) = net_species
+                .as_deref()
+                .and_then(|sp| sp.iter().find(|s| s.name == *name))
+            else {
+                return Err(StarError::Model(format!(
+                    "init_mod: net_change cannot determine charge Z for \
+                     source species '{name}' (not in target or net \
+                     '{source_net_name}')"
+                )));
+            };
+            found.z
+        };
+        old_buckets.push(z_to_bucket(z));
+    }
+    let new_buckets: Vec<usize> =
+        target.z().iter().map(|&z| z_to_bucket(z)).collect();
+    let mut is_from_old = vec![false; target.n()];
+    for &(_, ti) in &cols.iso_map {
+        is_from_old[ti] = true;
+    }
+    let same_species_set = cols.file_iso.len() == target.n()
+        && is_from_old.iter().all(|&present| present);
+    Ok(NetRemap {
+        old_buckets,
+        new_buckets,
+        is_from_old,
+        same_species_set,
+    })
+}
+
+fn remap_net_change_row(
+    zone: usize,
+    old_row: &[f64],
+    cols: &ZoneCols,
+    target: &Species,
+    remap: &NetRemap,
+    new_row: &mut [f64],
+) -> Result<(), StarError> {
+    const MAX_SUM_ABS: f64 = 10.0;
+    const XSUM_TOL: f64 = 1.0e-2;
+    const TINY_X: f64 = 1.0e-99;
+
+    new_row.fill(0.0);
+    let mut old_totals = [0.0_f64; 16];
+    for (offset, &b) in remap.old_buckets.iter().enumerate() {
+        old_totals[b] += old_row[offset];
+    }
+    for &(offset, ti) in &cols.iso_map {
+        new_row[ti] = old_row[offset];
+    }
+    for (j, &b) in remap.new_buckets.iter().enumerate() {
+        let name = &target.names()[j];
+        if !remap.is_from_old[j]
+            && old_totals[b] > 0.0
+            && name != "prot"
+            && name != "neut"
+        {
+            return Err(StarError::Model(format!(
+                "init_mod: net_change cannot inject solar abundance for new \
+                 species '{name}' into non-empty bucket (Z={}) at zone {zone}",
+                target.z()[j]
+            )));
+        }
+    }
+
+    let mut totals = [0.0_f64; 16];
+    for (j, &b) in remap.new_buckets.iter().enumerate() {
+        totals[b] += new_row[j];
+    }
+    let mut did = [false; 16];
+    for (j, &b) in remap.new_buckets.iter().enumerate() {
+        if totals[b] > 0.0 {
+            new_row[j] = (new_row[j] * old_totals[b]) / totals[b];
+            did[b] = true;
+        }
+    }
+    let last = target.n() - 1;
+    for (&old_total, &did_flag) in old_totals.iter().zip(&did) {
+        if old_total > 0.0 && !did_flag {
+            new_row[last] += old_total;
+        }
+    }
+
+    let pre_clean_sum: f64 = new_row.iter().sum();
+    if !pre_clean_sum.is_finite() || (pre_clean_sum - 1.0).abs() > 0.1 {
+        return Err(StarError::Model(format!(
+            "init_mod: set_new_abundances sum out of range at zone {zone}: \
+             {pre_clean_sum}"
+        )));
+    }
+    let abs_sum: f64 = new_row.iter().map(|v| v.abs()).sum();
+    if !abs_sum.is_finite() || abs_sum > MAX_SUM_ABS {
+        return Err(StarError::Model(format!(
+            "init_mod: clean1 invalid abundance sum at zone {zone}: {abs_sum}"
+        )));
+    }
+    for val in &mut *new_row {
+        *val = val.clamp(TINY_X, 1.0);
+    }
+    let xsum: f64 = new_row.iter().sum();
+    if !xsum.is_finite() || (xsum - 1.0).abs() > XSUM_TOL {
+        return Err(StarError::Model(format!(
+            "init_mod: clean1 mass-fraction sum out of tolerance at zone \
+             {zone}: {xsum}"
+        )));
+    }
+    for val in &mut *new_row {
+        *val /= xsum;
+    }
+    Ok(())
+}
+
 struct ZoneCols {
     total: usize,
     lnd: usize,
@@ -447,7 +631,9 @@ struct ZoneCols {
     dq: usize,
     v: Option<usize>,
     vc: Option<usize>,
+    vc_name: Option<String>,
     iso_start: usize,
+    file_iso: Vec<String>,
     /// `(file_iso_offset, target_species_idx)` pairs matching by name.
     iso_map: Vec<(usize, usize)>,
 }
@@ -484,11 +670,15 @@ fn build_zone_cols(
     );
     let mut v = None;
     let mut vc = None;
+    let mut vc_name = None;
     for (idx, &col) in pre.iter().enumerate() {
         match col {
             "lnd" | "lnT" | "lnR" | "L" | "dq" => {}
             "v" => v = Some(idx),
-            "mlt_vc" | "conv_vel" => vc = Some(idx),
+            "mlt_vc" | "conv_vel" => {
+                vc = Some(idx);
+                vc_name = Some(col.to_owned());
+            }
             other => {
                 return Err(StarError::Model(format!(
                     "init_mod: unsupported .mod column '{other}'"
@@ -502,6 +692,12 @@ fn build_zone_cols(
                 .to_owned(),
         ));
     }
+    if !flags.has_vel() && v.is_some() {
+        return Err(StarError::Model(
+            "init_mod: column 'v' present, but file_type velocity bit 3 is clear"
+                .to_owned(),
+        ));
+    }
     if flags.has_mlt_vc() && vc.is_none() {
         return Err(StarError::Model(
             "init_mod: file_type sets mlt_vc bit 5, but neither 'mlt_vc' nor \
@@ -509,7 +705,42 @@ fn build_zone_cols(
                 .to_owned(),
         ));
     }
+    if !flags.has_mlt_vc() {
+        if let Some(name) = vc_name.as_deref() {
+            return Err(StarError::Model(format!(
+                "init_mod: column '{name}' present, but file_type mlt_vc bit 5 \
+                 is clear"
+            )));
+        }
+    }
 
+    let sp_map = resolve_species_map(file_iso, target, net_change)?;
+    Ok(ZoneCols {
+        total: header_cols.len(),
+        lnd,
+        lnt,
+        lnr,
+        lum,
+        dq,
+        v,
+        vc,
+        vc_name,
+        iso_start,
+        file_iso: sp_map.file_iso,
+        iso_map: sp_map.iso_map,
+    })
+}
+
+struct SpeciesMap {
+    file_iso: Vec<String>,
+    iso_map: Vec<(usize, usize)>,
+}
+
+fn resolve_species_map(
+    file_iso: &[&str],
+    target: &Species,
+    net_change: bool,
+) -> Result<SpeciesMap, StarError> {
     let mut iso_map = Vec::new();
     for (offset, &name) in file_iso.iter().enumerate() {
         match target.index(name) {
@@ -535,16 +766,8 @@ fn build_zone_cols(
              from .mod (set net_change for change_net/change_initial_net)"
         )));
     }
-    Ok(ZoneCols {
-        total: header_cols.len(),
-        lnd,
-        lnt,
-        lnr,
-        lum,
-        dq,
-        v,
-        vc,
-        iso_start,
+    Ok(SpeciesMap {
+        file_iso: file_iso.iter().map(|&s| s.to_owned()).collect(),
         iso_map,
     })
 }
@@ -566,6 +789,13 @@ fn read_zone_table<'a>(
     let mut vel = cols.v.map(|_| vec![0.0_f64; nz]);
     let mut mlt_vc = cols.vc.map(|_| vec![0.0_f64; nz]);
     let mut x = SpeciesMajor::zeros(ns, nz);
+    let remap = if net_change {
+        Some(build_net_remap(cols, &hdr.net_name, target)?)
+    } else {
+        None
+    };
+    let mut old_row = vec![0.0_f64; cols.file_iso.len()];
+    let mut new_row = vec![0.0_f64; ns];
 
     let mut k = 0_usize;
     while k < nz {
@@ -578,49 +808,53 @@ fn read_zone_table<'a>(
         if toks.is_empty() {
             continue;
         }
+        let zone = k + 1;
         if toks.len() < 1 + cols.total {
             return Err(StarError::Model(format!(
-                "init_mod: short row at zone {}: expected {}, got {}",
-                k + 1,
+                "init_mod: short row at zone {zone}: expected {}, got {}",
                 1 + cols.total,
                 toks.len()
             )));
         }
         let j = toks[0].parse::<usize>().unwrap_or(0);
-        if j != k + 1 {
+        if j != zone {
             return Err(StarError::Model(format!(
-                "init_mod: zone index mismatch at row {}: got {j}, expected {}",
-                k + 1,
-                k + 1
+                "init_mod: zone index mismatch at row {zone}: got {j}, \
+                 expected {zone}"
             )));
         }
-        ln_rho[k] = parse_fortran_f64(toks[1 + cols.lnd])?;
-        ln_t[k] = parse_fortran_f64(toks[1 + cols.lnt])?;
-        ln_r[k] = parse_fortran_f64(toks[1 + cols.lnr])?;
-        lum[k] = parse_fortran_f64(toks[1 + cols.lum])?;
-        dq[k] = parse_fortran_f64(toks[1 + cols.dq])?;
+        ln_rho[k] = parse_zone_f64(toks[1 + cols.lnd], zone, "lnd")?;
+        ln_t[k] = parse_zone_f64(toks[1 + cols.lnt], zone, "lnT")?;
+        ln_r[k] = parse_zone_f64(toks[1 + cols.lnr], zone, "lnR")?;
+        lum[k] = parse_zone_f64(toks[1 + cols.lum], zone, "L")?;
+        dq[k] = parse_zone_f64(toks[1 + cols.dq], zone, "dq")?;
         if let (Some(vi), Some(dst)) = (cols.v, vel.as_mut()) {
-            dst[k] = parse_fortran_f64(toks[1 + vi])?;
+            dst[k] = parse_zone_f64(toks[1 + vi], zone, "v")?;
         }
-        if let (Some(ci), Some(dst)) = (cols.vc, mlt_vc.as_mut()) {
-            dst[k] = parse_fortran_f64(toks[1 + ci])?;
+        if let (Some(ci), Some(dst), Some(cname)) =
+            (cols.vc, mlt_vc.as_mut(), cols.vc_name.as_deref())
+        {
+            dst[k] = parse_zone_f64(toks[1 + ci], zone, cname)?;
         }
-        let mut sum_x = 0.0_f64;
-        for &(offset, ti) in &cols.iso_map {
-            let val = parse_fortran_f64(toks[1 + cols.iso_start + offset])?;
-            x.set(ti, k, val);
-            sum_x += val;
+        for (offset, name) in cols.file_iso.iter().enumerate() {
+            old_row[offset] =
+                parse_zone_f64(toks[1 + cols.iso_start + offset], zone, name)?;
         }
-        if net_change {
-            if sum_x <= 0.0 || !sum_x.is_finite() {
-                return Err(StarError::Model(format!(
-                    "init_mod: non-positive species sum {sum_x:e} at zone {} \
-                     during net change",
-                    k + 1
-                )));
+        if let Some(rm) = remap.as_ref().filter(|r| !r.same_species_set) {
+            remap_net_change_row(
+                zone,
+                &old_row,
+                cols,
+                target,
+                rm,
+                &mut new_row,
+            )?;
+            for (s, &val) in new_row.iter().enumerate() {
+                x.set(s, k, val);
             }
-            for s in 0..ns {
-                x.set(s, k, x.get(s, k) / sum_x);
+        } else {
+            for &(offset, ti) in &cols.iso_map {
+                x.set(ti, k, old_row[offset]);
             }
         }
         k += 1;
