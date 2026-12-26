@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Runs the first-star recipe from a captured start state: the body of the
-//! `star_run` binary, in the library so that other binaries can run it.
+//! Runs the first-star recipe from a `.mod` starting model (default when
+//! `STAR_INLISTS` loads a `.mod` and `STAR_START_LATE` is off) or from a
+//! captured start state: the body of the `star_run` binary, in the library so
+//! that other binaries can run it.
 //!
 //! Usage: `star_run <snapshot dir> <out dir> <mode> <max steps> [xc_stop]
 //! [net] [zbase] [alpha]`, where `mode` is `frozen-dt` (take the frozen
@@ -229,16 +231,24 @@ pub fn run_with(
             Some(read.judge(&controls)?)
         }
     };
-    // `STAR_START=capture|mod` (default `capture`): start from the frozen
-    // engine's capture or natively from the case's `.mod` file (`#2205`).
-    let start_mode = env
-        .word("STAR_START", &["capture", "mod"])?
-        .unwrap_or_else(|| "capture".to_owned());
-    let start_from_mod = start_mode == "mod";
+    // `STAR_START=capture|mod`: default `mod` when `STAR_INLISTS` loads a
+    // `.mod` and `STAR_START_LATE` is off; `capture` otherwise or when
+    // explicitly requested (`STAR_START=capture`, `#2205`).
+    let explicit_start = env.word("STAR_START", &["capture", "mod"])?;
+    let start_late = env.flag("STAR_START_LATE", false)?;
+    let start_from_mod = match explicit_start.as_deref() {
+        Some("mod") => true,
+        Some("capture") => false,
+        None => {
+            case.as_ref().is_some_and(|c| c.start_model.is_some())
+                && !start_late
+        }
+        Some(_) => unreachable!(),
+    };
     if start_from_mod && case.is_none() {
         return Err("STAR_START=mod requires STAR_INLISTS".into());
     }
-    if start_from_mod && env.flag("STAR_START_LATE", false)? {
+    if start_from_mod && start_late {
         return Err("STAR_START_LATE cannot be used with STAR_START=mod".into());
     }
     let (saved_mod_spec, start_note) = match (&case, &inlists) {
@@ -255,7 +265,7 @@ pub fn run_with(
             Some(crate::intake::start::check_capture(
                 Path::new(header),
                 env.raw("STAR_CASE_NAME").as_deref(),
-                env.flag("STAR_START_LATE", false)?,
+                start_late,
                 dir,
                 &c.report,
             )?),
