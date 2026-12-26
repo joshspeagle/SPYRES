@@ -206,8 +206,15 @@ def build_manifest(
         The manifest as nested mappings, ready for :func:`dumps`.
 
     Raises:
-        ValueError: If the dump has no ``NAMES`` record for star 1.
+        ValueError: If ``engine["commit"]`` is missing/blank, or if the dump
+            has no ``NAMES`` record for star 1.
     """
+    engine_commit = str(engine.get("commit", "")).strip()
+    if not engine_commit:
+        raise ValueError(
+            "engine.commit must be a non-empty string "
+            "(pass --engine-commit or set SPYRES_LAB_ENGINE_COMMIT)"
+        )
     if 1 not in summary.names:
         raise ValueError("step dump has no NAMES record for star 1")
     names = summary.names[1]
@@ -320,6 +327,10 @@ def read_manifest(snapshot: pathlib.Path) -> dict[str, Any]:
     for key in ("engine", "case", "conventions", "layout", "units"):
         if not isinstance(doc.get(key), dict):
             raise ValueError(f"missing table [{key}]")
+    if "capture_commit" in doc["engine"] and not isinstance(
+        doc["engine"]["capture_commit"], str
+    ):
+        raise ValueError("engine.capture_commit must be a string")
     paths: set[str] = set()
     dumps_listed: set[str] = set()
     for f in doc.get("files", []):

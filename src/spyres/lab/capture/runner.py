@@ -373,7 +373,13 @@ def execute(
 
     Raises:
         FileExistsError: If the snapshot directory exists and is not empty.
+        ValueError: If ``engine["commit"]`` is missing or blank.
     """
+    if not str(engine.get("commit", "")).strip():
+        raise ValueError(
+            "engine.commit must be a non-empty string "
+            "(pass --engine-commit or set SPYRES_LAB_ENGINE_COMMIT)"
+        )
     sdir = run.snapshot_dir
     if sdir.exists() and any(sdir.iterdir()):
         raise FileExistsError(f"{sdir} exists and is not empty")

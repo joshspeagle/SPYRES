@@ -252,7 +252,7 @@ def write_fixture(snapshot: pathlib.Path) -> None:
         "name": "mesa-26.4.1",
         "version": "0.2.0",
         "version_line": "0.2.0 (synthetic fixture)",
-        "commit": "",
+        "commit": "synthetic-fixture",
         "command": ["spyres"],
         "numerics_mode": "strict",
     }

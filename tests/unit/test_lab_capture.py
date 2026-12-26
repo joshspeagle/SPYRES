@@ -34,7 +34,7 @@ from spyres.lab.capture.recipe import (
     load_recipe,
     parse_models,
 )
-from spyres.lab.capture.runner import assemble, jacobian_spec_covers
+from spyres.lab.capture.runner import assemble, execute, jacobian_spec_covers
 from spyres.lab.capture.start_model import part_first_model
 from spyres.lab.capture.stepdump import filter_dump, scan
 
@@ -340,7 +340,17 @@ def test_run_with_stand_in_engine_writes_verified_snapshots(
     assert not (snap / "stepdump.raw.txt").exists()
     # A second run into the same snapshot directory is refused.
     with pytest.raises(FileExistsError):
-        cli.main(["run", *args, "--capture-dir", str(root), "syn:steps"])
+        cli.main(
+            [
+                "run",
+                *args,
+                "--capture-dir",
+                str(root),
+                "--engine-commit",
+                "abc",
+                "syn:steps",
+            ]
+        )
 
 
 def test_binary_recipe_plan_and_assemble_use_two_stars_and_per_star_ages(
@@ -402,7 +412,7 @@ def test_binary_recipe_plan_and_assemble_use_two_stars_and_per_star_ages(
             "name": "mesa-26.4.1",
             "version": "0.2.0",
             "version_line": "0.2.0",
-            "commit": "",
+            "commit": "test-engine-commit",
             "command": ["spyres"],
             "numerics_mode": "strict",
         },
@@ -440,7 +450,7 @@ def test_binary_recipe_plan_and_assemble_use_two_stars_and_per_star_ages(
             "name": "mesa-26.4.1",
             "version": "0.2.0",
             "version_line": "0.2.0",
-            "commit": "",
+            "commit": "test-engine-commit",
             "command": ["spyres"],
             "numerics_mode": "strict",
         },
@@ -504,7 +514,7 @@ def test_full_stages_passthrough_and_manifest_skip_optional(
                 "name": "mesa-26.4.1",
                 "version": "0.2.0",
                 "version_line": "0.2.0",
-                "commit": "",
+                "commit": "test-engine-commit",
                 "command": ["spyres"],
                 "numerics_mode": "strict",
             },
@@ -600,7 +610,7 @@ def test_part_first_model_from_mesa_setup_never_window_bounds(
                 "name": "mesa-26.4.1",
                 "version": "0.2.0",
                 "version_line": "0.2.0",
-                "commit": "",
+                "commit": "test-engine-commit",
                 "command": ["spyres"],
                 "numerics_mode": "strict",
             },
@@ -680,3 +690,129 @@ def test_part_first_model_from_mesa_setup_never_window_bounds(
     )
     with pytest.raises(ValueError, match="unsupported elif"):
         part_first_model(bad_elif, "inlist_header")
+
+
+def test_capture_refuses_empty_or_whitespace_engine_commit(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``build_manifest``, ``execute``, and ``cli.main`` refuse blank commit."""
+    dump = tmp_path / "stepdump.txt"
+    dump.write_text("\n".join(SYN.dump_lines([7])) + "\n", encoding="ascii")
+    summary = scan(dump)
+    for bad_commit in ("", "   "):
+        with pytest.raises(ValueError, match=r"engine\.commit"):
+            mf.build_manifest(
+                created_at="2026-12-26T00:00:00.000000Z",
+                engine={
+                    "name": "mesa-26.4.1",
+                    "version": "0.2.0",
+                    "version_line": "0.2.0",
+                    "commit": bad_commit,
+                    "command": ["spyres"],
+                    "numerics_mode": "strict",
+                },
+                case={
+                    "suite": "star",
+                    "case": "c",
+                    "part": 1,
+                    "part_inlist": "inlist",
+                    "skip_optional": True,
+                    "op_split_burn": False,
+                    "rotation": False,
+                },
+                request={"window": "start"},
+                summary=summary,
+                files=(),
+                ages_yr={},
+                gaps=(),
+                seconds_per_year=SECONDS_PER_YEAR,
+                stepdump_path="stepdump.txt",
+                op_split_burn=False,
+            )
+
+    w = Window(label="start", models=(7,))
+    run = plan_run(_target(windows=(w,)), w, tmp_path / "caps", ["spyres"])
+    for bad_commit in ("", "   "):
+        with pytest.raises(ValueError, match=r"engine\.commit"):
+            execute(
+                run,
+                engine={
+                    "name": "mesa-26.4.1",
+                    "version": "0.2.0",
+                    "version_line": "0.2.0",
+                    "commit": bad_commit,
+                    "command": ["spyres"],
+                    "numerics_mode": "strict",
+                },
+            )
+
+    recipe = tmp_path / "r.toml"
+    recipe.write_text(
+        'schema = "spyres-capture-targets/1"\n'
+        "[[targets]]\n"
+        'name = "syn"\nsuite = "star"\ncase = "syn_case"\npart = 1\n'
+        'part_inlist = "inlist_syn_header"\nnvar = 7\n'
+        "[[targets.windows]]\n"
+        'label = "steps"\nmodels = "4-5"\n'
+    )
+    engine = f"{shlex.quote(sys.executable)} " + shlex.quote(
+        str(FIXTURES / "fake_engine.py")
+    )
+    monkeypatch.delenv(cli.COMMIT_ENV, raising=False)
+    for extra in ([], ["--engine-commit", "   "]):
+        with pytest.raises(ValueError, match="engine commit is required"):
+            cli.main(
+                [
+                    "run",
+                    "--recipe",
+                    str(recipe),
+                    "--engine-cmd",
+                    engine,
+                    "--capture-dir",
+                    str(tmp_path / "cli_caps"),
+                    *extra,
+                ]
+            )
+
+
+def test_capture_records_engine_and_capture_commit_round_trip(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Non-empty ``commit`` and ``capture_commit`` round-trip and verify."""
+    recipe = tmp_path / "r.toml"
+    recipe.write_text(
+        'schema = "spyres-capture-targets/1"\n'
+        "[[targets]]\n"
+        'name = "syn"\nsuite = "star"\ncase = "syn_case"\npart = 1\n'
+        'part_inlist = "inlist_syn_header"\nnvar = 7\n'
+        "[[targets.windows]]\n"
+        'label = "steps"\nmodels = "4-5"\n'
+    )
+    engine = f"{shlex.quote(sys.executable)} " + shlex.quote(
+        str(FIXTURES / "fake_engine.py")
+    )
+    root = tmp_path / "caps"
+    eng_sha = "1111111111111111111111111111111111111111"
+    cap_sha = "2222222222222222222222222222222222222222"
+    rc = cli.main(
+        [
+            "run",
+            "--recipe",
+            str(recipe),
+            "--engine-cmd",
+            engine,
+            "--capture-dir",
+            str(root),
+            "--engine-commit",
+            eng_sha,
+            "--capture-commit",
+            cap_sha,
+        ]
+    )
+    assert rc == 0
+    snap = root / "star" / "syn_case" / "p1_steps"
+    assert mf.verify(snap) == []
+    doc = mf.read_manifest(snap)
+    assert doc["engine"]["commit"] == eng_sha
+    assert doc["engine"]["capture_commit"] == cap_sha

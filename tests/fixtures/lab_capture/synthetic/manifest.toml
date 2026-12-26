@@ -8,7 +8,7 @@ created_at = "2026-12-24T00:00:00.000000Z"
 name = "mesa-26.4.1"
 version = "0.2.0"
 version_line = "0.2.0 (synthetic fixture)"
-commit = ""
+commit = "synthetic-fixture"
 command = ["spyres"]
 numerics_mode = "strict"
 
