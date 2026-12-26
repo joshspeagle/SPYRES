@@ -1,0 +1,472 @@
+"""Unit tests for scripts/lab/departure_scorecard.py."""
+
+from __future__ import annotations
+
+import json
+import pathlib
+import sys
+
+import pytest
+
+REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO_ROOT / "scripts" / "lab"))
+
+import departure_scorecard as ds  # noqa: E402
+
+
+def _write_history(
+    run_dir: pathlib.Path,
+    rows: list[tuple[int, float, float, float, float, float, float, float]],
+) -> None:
+    logs = run_dir / "LOGS"
+    logs.mkdir(parents=True, exist_ok=True)
+    header = [
+        "1 2 3",
+        "recipe mode capture",
+        '"r" "m" "-"',
+        "",
+        "1 2 3 4 5 6 7 8",
+        "model_number star_age num_zones center_h1 center_he4 "
+        "log_L log_Teff log_center_T",
+    ]
+    body = [
+        f"{m} {a:.12E} {nz:.0f} {xc:.10f} {yc:.10f} {ll:.8f} {lt:.8f} {tc:.8f}"
+        for m, a, nz, xc, yc, ll, lt, tc in rows
+    ]
+    (logs / "history.data").write_text(
+        "\n".join(header + body) + "\n", encoding="utf-8"
+    )
+
+
+def _write_steps(
+    run_dir: pathlib.Path,
+    rows: list[tuple[int, float, int, int, float, float, float]],
+) -> None:
+    header = (
+        "model\twall_s\ttries\titerations\tstep_energy_err\t"
+        "remap_dm\tremap_dX\n"
+    )
+    body = "".join(
+        f"{m}\t{w}\t{t}\t{it}\t{ee:.3e}\t{dm:.3e}\t{dx:.3e}\n"
+        for m, w, t, it, ee, dm, dx in rows
+    )
+    (run_dir / "steps.tsv").write_text(header + body, encoding="utf-8")
+
+
+def _write_energy(
+    run_dir: pathlib.Path,
+    rows: list[tuple[int, str, str, str, str, int, str, str]],
+) -> None:
+    lines = [
+        "# comment line should be skipped",
+        "model\tconservative_signed\tconservative_abs\terror_signed\t"
+        "error_abs\tunmeasured\tremap_signed\tremap_abs",
+    ]
+    for r in rows:
+        lines.append("\t".join(str(x) for x in r))
+    (run_dir / "energy.tsv").write_text(
+        "\n".join(lines) + "\n", encoding="utf-8"
+    )
+
+
+def test_equal_error_interpolation_and_excluded_failed_run(
+    tmp_path: pathlib.Path,
+) -> None:
+    # off: base error = 1.0% vs off fine
+    ob = tmp_path / "s.off.m1"
+    of = tmp_path / "s.off.m0.5"
+    _write_history(
+        ob,
+        [
+            (0, 0.0, 100, 0.7, 0.28, 1.0, 3.8, 7.0),
+            (1, 101.0, 100, 0.5, 0.48, 1.1, 3.8, 7.1),
+        ],
+    )
+    _write_history(
+        of,
+        [
+            (0, 0.0, 200, 0.7, 0.28, 1.0, 3.8, 7.0),
+            (1, 100.0, 200, 0.5, 0.48, 1.1, 3.8, 7.1),
+        ],
+    )
+    _write_steps(ob, [(1, 2.0, 1, 10, 1e33, 0.0, 1e-17)])
+    _write_steps(of, [(1, 4.0, 1, 20, 1e32, 0.0, 1e-18)])
+
+    # on: errors 2.0% (m1), 0.5% (m0.7), ref (m0.5); m0.25 fails in .log
+    n1 = tmp_path / "s.on.m1"
+    n2 = tmp_path / "s.on.m0.7"
+    n3 = tmp_path / "s.on.m0.5"
+    n_bad = tmp_path / "s.on.m0.25"
+    _write_history(
+        n1,
+        [
+            (0, 0.0, 100, 0.7, 0.28, 1.0, 3.8, 7.0),
+            (1, 102.0, 100, 0.5, 0.48, 1.1, 3.8, 7.1),
+        ],
+    )
+    _write_history(
+        n2,
+        [
+            (0, 0.0, 200, 0.7, 0.28, 1.0, 3.8, 7.0),
+            (1, 100.5, 200, 0.5, 0.48, 1.1, 3.8, 7.1),
+        ],
+    )
+    _write_history(
+        n3,
+        [
+            (0, 0.0, 400, 0.7, 0.28, 1.0, 3.8, 7.0),
+            (1, 100.0, 400, 0.5, 0.48, 1.1, 3.8, 7.1),
+        ],
+    )
+    _write_history(n_bad, [(0, 0.0, 900, 0.7, 0.28, 1.0, 3.8, 7.0)])
+    (tmp_path / "s.on.m0.25.log").write_text(
+        'Error: "max_allowed_nz reached"\n', encoding="utf-8"
+    )
+    _write_steps(n1, [(1, 1.0, 1, 10, 1e33, 0.0, 2e-17)])
+    _write_steps(n2, [(1, 4.0, 1, 40, 1e32, 0.0, 1e-17)])
+    _write_steps(n3, [(1, 8.0, 1, 80, 1e31, 0.0, 1e-18)])
+    _write_energy(
+        n1, [(1, "1e-12", "1e-12", "NaN", "NaN", 0, "1e-17", "2e-17")]
+    )
+
+    card = ds.score_case_ladders(
+        "s",
+        [("m1", ob), ("m0.5", of)],
+        [("m1", n1), ("m0.7", n2), ("m0.5", n3), ("m0.25", n_bad)],
+        xc_targets=(0.5,),
+    )
+    assert [lbl for lbl, _ in card.on.excluded] == ["m0.25"]
+    assert card.on.ref_label == "m0.5"
+    assert card.equal_error_cost.status == "interpolated"
+    # Halfway in log-error between 2.0 and 0.5 is 1.0 -> geom mean of costs.
+    assert card.equal_error_cost.target_dage_pct == pytest.approx(1.0)
+    assert card.equal_error_cost.wall_s == pytest.approx(2.0)
+    assert card.equal_error_cost.iterations == pytest.approx(20.0)
+    assert card.ranking_status == "off"
+    md = ds.format_markdown([card])
+    assert "m0.25" in md
+    assert "1.0000" in md
+    assert "wall=2.00s" in md
+
+
+def test_missing_and_unfinished_history_excluded_and_ranking_labels(
+    tmp_path: pathlib.Path,
+) -> None:
+    # Unfinished run directory with no history.data and one with header only.
+    ob = tmp_path / "r.off.m1"
+    of = tmp_path / "r.off.m0.5"
+    o_missing = tmp_path / "r.off.m0.25"
+    o_missing.mkdir()
+    o_empty = tmp_path / "r.off.m0.2"
+    (o_empty / "LOGS").mkdir(parents=True)
+    (o_empty / "LOGS" / "history.data").write_text(
+        "1 2 3\nh\n\n", encoding="utf-8"
+    )
+    _write_history(
+        ob,
+        [
+            (0, 0.0, 100, 0.7, 0.28, 1.0, 3.8, 7.0),
+            (1, 102.0, 100, 0.5, 0.48, 1.1, 3.8, 7.1),
+        ],
+    )
+    _write_history(
+        of,
+        [
+            (0, 0.0, 200, 0.7, 0.28, 1.0, 3.8, 7.0),
+            (1, 100.0, 200, 0.5, 0.48, 1.1, 3.8, 7.1),
+        ],
+    )
+    # on has smaller error (1.0% vs 2.0%), shift_fine = 0.2% < 0.5 * 1.0%
+    nb = tmp_path / "r.on.m1"
+    nf = tmp_path / "r.on.m0.5"
+    _write_history(
+        nb,
+        [
+            (0, 0.0, 100, 0.7, 0.28, 1.0, 3.8, 7.0),
+            (1, 101.2, 100, 0.5, 0.48, 1.1, 3.8, 7.1),
+        ],
+    )
+    _write_history(
+        nf,
+        [
+            (0, 0.0, 200, 0.7, 0.28, 1.0, 3.8, 7.0),
+            (1, 100.2, 200, 0.5, 0.48, 1.1, 3.8, 7.1),
+        ],
+    )
+    card = ds.score_case_ladders(
+        "r",
+        [("m1", ob), ("m0.5", of), ("m0.25", o_missing), ("m0.2", o_empty)],
+        [("m1", nb), ("m0.5", nf)],
+        off_label="floor",
+        on_label="mesa",
+        xc_targets=(0.5,),
+    )
+    assert [lbl for lbl, _ in card.off.excluded] == ["m0.25", "m0.2"]
+    assert card.ranking_status == "mesa"
+
+    # Tie case: |off_err - on_err| = 0.05 < shift_fine = 0.20 < 0.5 * 1.0
+    _write_history(
+        ob,
+        [
+            (0, 0.0, 100, 0.7, 0.28, 1.0, 3.8, 7.0),
+            (1, 101.05, 100, 0.5, 0.48, 1.1, 3.8, 7.1),
+        ],
+    )
+    card_tie = ds.score_case_ladders(
+        "r",
+        [("m1", ob), ("m0.5", of)],
+        [("m1", nb), ("m0.5", nf)],
+        off_label="floor",
+        on_label="mesa",
+        xc_targets=(0.5,),
+    )
+    assert card_tie.ranking_status == "tie"
+
+    # Cannot rank when shift_fine >= 0.5 * min(off_err, on_err)
+    _write_history(
+        nf,
+        [
+            (0, 0.0, 200, 0.7, 0.28, 1.0, 3.8, 7.0),
+            (1, 100.6, 200, 0.5, 0.48, 1.1, 3.8, 7.1),
+        ],
+    )
+    _write_history(
+        nb,
+        [
+            (0, 0.0, 100, 0.7, 0.28, 1.0, 3.8, 7.0),
+            (1, 101.6, 100, 0.5, 0.48, 1.1, 3.8, 7.1),
+        ],
+    )
+    card_cr = ds.score_case_ladders(
+        "r",
+        [("m1", ob), ("m0.5", of)],
+        [("m1", nb), ("m0.5", nf)],
+        off_label="floor",
+        on_label="mesa",
+        xc_targets=(0.5,),
+    )
+    assert card_cr.ranking_status == "cannot rank"
+
+
+def test_overlapping_equal_error_target_and_no_overlap(
+    tmp_path: pathlib.Path,
+) -> None:
+    # off: errors 4.0% (w=1), 1.0% (w=4), ref
+    # on:  errors 2.0% (w=2), 0.5% (w=8), ref
+    # overlap is [1.0, 2.0] -> target = 2.0%, off_w = 2.0, on_w = 2.0 -> 1.00x
+    paths = {}
+    specs = {
+        ("off", "m1"): (104.0, 1.0),
+        ("off", "m0.7"): (101.0, 4.0),
+        ("off", "m0.5"): (100.0, 8.0),
+        ("on", "m1"): (102.0, 2.0),
+        ("on", "m0.7"): (100.5, 8.0),
+        ("on", "m0.5"): (100.0, 16.0),
+    }
+    for (v, m), (age, w) in specs.items():
+        p = tmp_path / f"ov.{v}.{m}"
+        _write_history(
+            p,
+            [
+                (0, 0.0, 100, 0.7, 0.28, 1.0, 3.8, 7.0),
+                (1, age, 100, 0.5, 0.48, 1.1, 3.8, 7.1),
+            ],
+        )
+        _write_steps(p, [(1, w, 1, 10, 1e33, 0.0, 1e-17)])
+        paths[(v, m)] = p
+    card = ds.score_case_ladders(
+        "ov",
+        [
+            ("m1", paths[("off", "m1")]),
+            ("m0.7", paths[("off", "m0.7")]),
+            ("m0.5", paths[("off", "m0.5")]),
+        ],
+        [
+            ("m1", paths[("on", "m1")]),
+            ("m0.7", paths[("on", "m0.7")]),
+            ("m0.5", paths[("on", "m0.5")]),
+        ],
+        xc_targets=(0.5,),
+    )
+    assert card.equal_error_cost.status == "interpolated"
+    assert card.equal_error_cost.target_dage_pct == pytest.approx(2.0)
+    assert card.equal_error_cost.wall_s == pytest.approx(2.0)
+    assert card.equal_error_cost.off_wall_s == pytest.approx(2.0)
+    assert card.equal_error_cost.wall_ratio_vs_off_base == pytest.approx(1.0)
+    assert "eq-err target (%)" in ds.format_markdown([card])
+
+    # Non-overlapping error ranges -> n/a (no overlap)
+    _write_history(
+        paths[("on", "m1")],
+        [
+            (0, 0.0, 100, 0.7, 0.28, 1.0, 3.8, 7.0),
+            (1, 100.8, 100, 0.5, 0.48, 1.1, 3.8, 7.1),
+        ],
+    )
+    card_no = ds.score_case_ladders(
+        "ov",
+        [
+            ("m1", paths[("off", "m1")]),
+            ("m0.7", paths[("off", "m0.7")]),
+            ("m0.5", paths[("off", "m0.5")]),
+        ],
+        [
+            ("m1", paths[("on", "m1")]),
+            ("m0.7", paths[("on", "m0.7")]),
+            ("m0.5", paths[("on", "m0.5")]),
+        ],
+        xc_targets=(0.5,),
+    )
+    assert card_no.equal_error_cost.status == "n/a (no overlap)"
+    assert card_no.equal_error_cost.target_dage_pct is None
+
+
+def test_no_trend_outside_range_and_cannot_rank(tmp_path: pathlib.Path) -> None:
+    ob = tmp_path / "c.off.m1"
+    of = tmp_path / "c.off.m0.5"
+    _write_history(
+        ob,
+        [
+            (0, 0.0, 100, 0.7, 0.28, 1.0, 3.8, 7.0),
+            (1, 100.2, 100, 0.5, 0.48, 1.1, 3.8, 7.1),
+        ],
+    )
+    _write_history(
+        of,
+        [
+            (0, 0.0, 200, 0.7, 0.28, 1.0, 3.8, 7.0),
+            (1, 100.0, 200, 0.5, 0.48, 1.1, 3.8, 7.1),
+        ],
+    )
+
+    # on: non-monotone errors (0.5%, 1.0%, ref) and large shift_fine (2.0%)
+    n1 = tmp_path / "c.on.m1"
+    n2 = tmp_path / "c.on.m0.7"
+    n3 = tmp_path / "c.on.m0.5"
+    _write_history(
+        n1,
+        [
+            (0, 0.0, 100, 0.7, 0.28, 1.0, 3.8, 7.0),
+            (1, 102.5, 100, 0.5, 0.48, 1.1, 3.8, 7.1),
+        ],
+    )
+    _write_history(
+        n2,
+        [
+            (0, 0.0, 200, 0.7, 0.28, 1.0, 3.8, 7.0),
+            (1, 103.0, 200, 0.5, 0.48, 1.1, 3.8, 7.1),
+        ],
+    )
+    _write_history(
+        n3,
+        [
+            (0, 0.0, 400, 0.7, 0.28, 1.0, 3.8, 7.0),
+            (1, 102.0, 400, 0.5, 0.48, 1.1, 3.8, 7.1),
+        ],
+    )
+    card = ds.score_case_ladders(
+        "c",
+        [("m1", ob), ("m0.5", of)],
+        [("m1", n1), ("m0.7", n2), ("m0.5", n3)],
+        xc_targets=(0.5,),
+    )
+    assert card.equal_error_cost.status == "no trend (on)"
+    assert card.ranking_status == "cannot rank"
+
+    # Non-overlapping measured ranges (off=0.2% < min on err 0.5%).
+    _write_history(
+        n1,
+        [
+            (0, 0.0, 100, 0.7, 0.28, 1.0, 3.8, 7.0),
+            (1, 102.0, 100, 0.5, 0.48, 1.1, 3.8, 7.1),
+        ],
+    )
+    _write_history(
+        n2,
+        [
+            (0, 0.0, 200, 0.7, 0.28, 1.0, 3.8, 7.0),
+            (1, 100.5, 200, 0.5, 0.48, 1.1, 3.8, 7.1),
+        ],
+    )
+    _write_history(
+        n3,
+        [
+            (0, 0.0, 400, 0.7, 0.28, 1.0, 3.8, 7.0),
+            (1, 100.0, 400, 0.5, 0.48, 1.1, 3.8, 7.1),
+        ],
+    )
+    card2 = ds.score_case_ladders(
+        "c",
+        [("m1", ob), ("m0.5", of)],
+        [("m1", n1), ("m0.7", n2), ("m0.5", n3)],
+        xc_targets=(0.5,),
+    )
+    assert card2.equal_error_cost.status == "n/a (no overlap)"
+
+
+def test_strict_tsv_errors_and_incomplete_last_line(
+    tmp_path: pathlib.Path,
+) -> None:
+    good_tail = tmp_path / "tail.tsv"
+    good_tail.write_text(
+        "model\ttries\twall_s\n1\t2\t1.0\n2\t1\n", encoding="utf-8"
+    )
+    tbl = ds.read_tsv(good_tail)
+    assert tbl.incomplete_last_line == 1
+    assert ds._int_col(tbl, "tries", good_tail) == [2]
+
+    bad_mid = tmp_path / "mid.tsv"
+    bad_mid.write_text(
+        "model\ttries\twall_s\n1\t2\n2\t1\t1.0\n", encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match=r"mid\.tsv:2"):
+        ds.read_tsv(bad_mid)
+
+    bad_int = tmp_path / "int.tsv"
+    bad_int.write_text("model\ttries\n1\tnotanint\n", encoding="utf-8")
+    t_int = ds.read_tsv(bad_int)
+    with pytest.raises(ValueError, match=r"int\.tsv:2.*tries"):
+        ds._int_col(t_int, "tries", bad_int)
+
+
+def test_center_he4_after_h_exhaustion_and_end_point(
+    tmp_path: pathlib.Path,
+) -> None:
+    ob = tmp_path / "hb.off.m1"
+    of = tmp_path / "hb.off.m0.5"
+    nb = tmp_path / "hb.on.m1"
+    nf = tmp_path / "hb.on.m0.5"
+    # Pre-exhaustion row has center_he4=0.50 (must not trigger Yc=0.5 yet).
+    for path, age_he, age_end in (
+        (ob, 202.0, 303.0),
+        (of, 200.0, 300.0),
+        (nb, 201.0, 301.0),
+        (nf, 200.0, 300.0),
+    ):
+        _write_history(
+            path,
+            [
+                (0, 10.0, 100, 0.2, 0.50, 1.0, 3.8, 7.0),
+                (1, 100.0, 100, 0.0, 0.90, 1.5, 3.7, 8.0),
+                (2, age_he, 100, 0.0, 0.50, 1.6, 3.7, 8.1),
+                (3, age_end, 100, 0.0, 0.01, 1.8, 3.6, 8.2),
+            ],
+        )
+    rc = ds.main(
+        [
+            "--root",
+            str(tmp_path),
+            "--format",
+            "json",
+            "--output",
+            str(tmp_path / "out.json"),
+        ]
+    )
+    assert rc == 0
+    card = json.loads((tmp_path / "out.json").read_text(encoding="utf-8"))[0]
+    assert card["off"]["levels"][0]["checkpoints"]["Yc=0.5"][
+        "star_age"
+    ] == pytest.approx(202.0)
+    assert card["off"]["errors"][0]["end_diff"]["dage_pct"] == pytest.approx(
+        1.0
+    )
