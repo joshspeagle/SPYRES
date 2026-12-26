@@ -140,6 +140,8 @@ class SweepConfig:
         max_steps: Step limit passed to `case_run`.
         workers: Maximum concurrent worker processes.
         threads_per_worker: Rayon thread cap per worker process.
+        extra_env: Additional `STAR_*` environment variable overrides from
+            repeatable `--set STAR_X=y` flags.
     """
 
     case_run: pathlib.Path
@@ -157,6 +159,7 @@ class SweepConfig:
     max_steps: int = 50000
     workers: int = 2
     threads_per_worker: int = 2
+    extra_env: tuple[tuple[str, str], ...] = ()
 
 
 @dataclasses.dataclass(frozen=True)
@@ -684,6 +687,74 @@ def _find_load_model(case_dir: pathlib.Path, header_name: str) -> str | None:
     return scan(case_dir / header_name)
 
 
+def parse_star_env(items: list[str] | None) -> tuple[tuple[str, str], ...]:
+    """Validate and parse repeatable `--set STAR_X=y` CLI entries.
+
+    Raises:
+        ValueError: If any entry omits `=`, has an empty or non-`STAR_` key,
+            or contains invalid key characters.
+    """
+    if not items:
+        return ()
+    parsed: list[tuple[str, str]] = []
+    for raw in items:
+        if "=" not in raw:
+            raise ValueError(
+                f"invalid --set entry {raw!r}: expected STAR_NAME=VALUE"
+            )
+        key, val = raw.split("=", 1)
+        if not re.fullmatch(r"STAR_[A-Za-z0-9_]+", key):
+            raise ValueError(
+                f"invalid --set key {key!r}: must start with STAR_ and "
+                "contain only ASCII letters, digits, or '_'"
+            )
+        parsed.append((key, val))
+    return tuple(parsed)
+
+
+def _uses_create_pre_ms(
+    case_dir: pathlib.Path,
+    header_name: str,
+    entry: dict[str, Any] | None = None,
+) -> bool:
+    """Return True when the case starts via `create_pre_main_sequence_model`."""
+    seen: set[pathlib.Path] = set()
+    last: bool | None = None
+
+    def scan(path: pathlib.Path) -> None:
+        nonlocal last
+        if not path.is_file() or path in seen:
+            return
+        seen.add(path)
+        code = "\n".join(
+            ln.split("!", 1)[0]
+            for ln in path.read_text(errors="replace").splitlines()
+        )
+        for match in re.finditer(
+            r"(?i)\bcreate_pre_main_sequence_model\s*=\s*\.(true|false)\.",
+            code,
+        ):
+            last = match.group(1).lower() == "true"
+        for inc in re.findall(
+            r"""(?i)extra_\w+_inlist_name\s*\(\d+\)\s*=\s*['"]([^'"]+)['"]""",
+            code,
+        ):
+            scan(case_dir / inc)
+
+    scan(case_dir / header_name)
+    if last is not None:
+        return last
+    if entry is not None:
+        start_val = str(entry.get("start", "")).strip().lower()
+        return start_val in {
+            "prems",
+            "pre_ms",
+            "create_pre_ms",
+            "create_pre_main_sequence_model",
+        }
+    return False
+
+
 def _match_same_point(
     hist: list[dict[str, float]],
     ref: list[dict[str, float]],
@@ -820,6 +891,10 @@ def run_single_case(entry: dict[str, Any], cfg: SweepConfig) -> SweepRecord:
     env["MESA_DIR"] = str(cfg.mesa_dir)
     env["SPYRES_DATA_DIR"] = str(cfg.data_dir)
     env["STAR_INLISTS"] = str(header_path)
+    if _uses_create_pre_ms(cfg.test_suite_dir / case, header, entry):
+        env["STAR_START"] = "prems"
+    for key, val in cfg.extra_env:
+        env[key] = val
     env["RAYON_NUM_THREADS"] = str(cfg.threads_per_worker)
     env["OMP_NUM_THREADS"] = "1"
     env["OPENBLAS_NUM_THREADS"] = "1"
@@ -947,10 +1022,18 @@ def run_single_case(entry: dict[str, Any], cfg: SweepConfig) -> SweepRecord:
     )
 
 
-def write_tsv(records: list[SweepRecord], path: pathlib.Path) -> None:
+def write_tsv(
+    records: list[SweepRecord],
+    path: pathlib.Path,
+    extra_env: tuple[tuple[str, str], ...] = (),
+) -> None:
     """Write sorted sweep records to a tab-separated file."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    lines = ["\t".join(TSV_COLUMNS)]
+    lines: list[str] = []
+    if extra_env:
+        pairs = " ".join(f"{k}={v}" for k, v in extra_env)
+        lines.append(f"# set: {pairs}")
+    lines.append("\t".join(TSV_COLUMNS))
     lines.extend(rec.as_tsv_row() for rec in records)
     path.write_text("\n".join(lines) + "\n")
 
@@ -1009,6 +1092,7 @@ def render_grouped_markdown(
     engine_commit: str = "unknown",
     scoreboard_date: str = "unknown",
     xc_rows: list[XcComparisonRow] | None = None,
+    extra_env: tuple[tuple[str, str], ...] = (),
 ) -> str:
     """Render sweep records as a grouped markdown summary table."""
     counts = collections.Counter(rec.group for rec in records)
@@ -1020,11 +1104,18 @@ def render_grouped_markdown(
         f"Engine commit: `{engine_commit}` "
         f"| Scoreboard date: `{scoreboard_date}`",
         f"Total accepted cases swept: {len(records)}",
-        "",
-        "| Case | Start | How far | Why it stopped | Steps (retries)"
-        " | Wall (s) | Diff vs MESA @ same point | Case's own check |",
-        "|---|---|---|---|---:|---:|---|---|",
     ]
+    if extra_env:
+        pairs = " ".join(f"`{k}={v}`" for k, v in extra_env)
+        lines.append(f"Set: {pairs}")
+    lines.extend(
+        [
+            "",
+            "| Case | Start | How far | Why it stopped | Steps (retries)"
+            " | Wall (s) | Diff vs MESA @ same point | Case's own check |",
+            "|---|---|---|---|---:|---:|---|---|",
+        ]
+    )
     for key, title in GROUP_ORDER:
         items = sorted(by_group.get(key, []), key=lambda r: r.case)
         if not items:
@@ -1090,7 +1181,7 @@ def run_sweep(
 
     rank = {key: i for i, (key, _) in enumerate(GROUP_ORDER)}
     records.sort(key=lambda r: (rank.get(r.group, len(rank)), r.case))
-    write_tsv(records, cfg.out_tsv)
+    write_tsv(records, cfg.out_tsv, extra_env=cfg.extra_env)
     if cfg.out_md is not None:
         xc_rows = collect_xc_rows(records, cfg)
         cfg.out_md.parent.mkdir(parents=True, exist_ok=True)
@@ -1100,6 +1191,7 @@ def run_sweep(
                 engine_commit=cfg.engine_commit,
                 scoreboard_date=cfg.scoreboard_date,
                 xc_rows=xc_rows,
+                extra_env=cfg.extra_env,
             )
         )
     return records
@@ -1198,12 +1290,26 @@ def build_parser() -> argparse.ArgumentParser:
         default=2,
         help="Rayon thread cap per worker.",
     )
+    parser.add_argument(
+        "--set",
+        dest="extra_sets",
+        action="append",
+        default=[],
+        metavar="STAR_X=y",
+        help="Pass a STAR_* environment variable override to case_run "
+        "(repeatable).",
+    )
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     """CLI entry point for running an accepted-case sweep."""
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        extra_env = parse_star_env(args.extra_sets)
+    except ValueError as exc:
+        parser.error(str(exc))
     scoreboard = json.loads(args.scoreboard.read_text())
     workers = choose_workers(args.workers, args.threads)
     cfg = SweepConfig(
@@ -1224,6 +1330,7 @@ def main(argv: list[str] | None = None) -> int:
         max_steps=args.max_steps,
         workers=workers,
         threads_per_worker=args.threads,
+        extra_env=extra_env,
     )
     records = run_sweep(scoreboard, cfg)
     xc_rows = collect_xc_rows(records, cfg)
@@ -1233,6 +1340,7 @@ def main(argv: list[str] | None = None) -> int:
             engine_commit=cfg.engine_commit,
             scoreboard_date=cfg.scoreboard_date,
             xc_rows=xc_rows,
+            extra_env=cfg.extra_env,
         )
     )
     return 0

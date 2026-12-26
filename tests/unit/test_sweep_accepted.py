@@ -634,3 +634,128 @@ def test_header_metadata_commit_and_date(tmp_path: pathlib.Path) -> None:
     )
     assert "Engine commit: `9565261e6`" in md
     assert "Scoreboard date: `2026-12-26`" in md
+
+
+def test_prems_auto_start_and_repeatable_set_env(
+    tmp_path: pathlib.Path,
+) -> None:
+    import json
+
+    import pytest
+
+    mod = _load_module()
+    mock_bin = tmp_path / "case_run_env.py"
+    mock_bin.write_text(
+        "#!/usr/bin/env python3\n"
+        "import json, os, pathlib, sys\n"
+        "out = pathlib.Path(sys.argv[2])\n"
+        "out.mkdir(parents=True, exist_ok=True)\n"
+        "star_env = {k: v for k, v in os.environ.items() "
+        "if k.startswith('STAR_')}\n"
+        "(out / 'env.json').write_text(json.dumps(star_env))\n"
+        "(out / 'run.txt').write_text(\n"
+        "    'mode control; stop: stop_near_zams: 0.91 >= 0.9\\n'\n"
+        "    'steps 5 tries 5 iterations 10\\n'\n"
+        ")\n"
+        "sys.exit(0)\n"
+    )
+    mock_bin.chmod(mock_bin.stat().st_mode | stat.S_IEXEC)
+
+    mesa_dir = tmp_path / "mesa"
+    prems_dir = mesa_dir / "star" / "test_suite" / "prems_case"
+    prems_dir.mkdir(parents=True)
+    (prems_dir / "inlist_header").write_text(
+        "&star_job\n"
+        "  ! create_pre_main_sequence_model = .false.\n"
+        "  create_pre_main_sequence_model = .true.\n"
+        "/\n"
+    )
+    scoreboard = {
+        "cases": [
+            {
+                "case": "prems_case",
+                "suite": "star",
+                "state": "starts_outputs_missing",
+                "header": "inlist_header",
+                "required_termination": "stop_near_zams",
+            }
+        ]
+    }
+    sb_path = tmp_path / "sb.json"
+    sb_path.write_text(json.dumps(scoreboard))
+    out_tsv = tmp_path / "out.tsv"
+    out_md = tmp_path / "out.md"
+
+    rc = mod.main(
+        [
+            "--scoreboard",
+            str(sb_path),
+            "--case-run",
+            str(mock_bin),
+            "--mesa-dir",
+            str(mesa_dir),
+            "--data-dir",
+            str(tmp_path / "data"),
+            "--out-dir",
+            str(tmp_path / "runs"),
+            "--out-tsv",
+            str(out_tsv),
+            "--out-md",
+            str(out_md),
+            "--workers",
+            "1",
+            "--threads",
+            "1",
+            "--set",
+            "STAR_FOO=bar",
+            "--set",
+            "STAR_BAZ=1",
+        ]
+    )
+    assert rc == 0
+    seen_env = json.loads(
+        (tmp_path / "runs" / "prems_case" / "env.json").read_text()
+    )
+    assert seen_env["STAR_START"] == "prems"
+    assert seen_env["STAR_FOO"] == "bar"
+    assert seen_env["STAR_BAZ"] == "1"
+
+    tsv_lines = out_tsv.read_text().splitlines()
+    assert tsv_lines[0] == "# set: STAR_FOO=bar STAR_BAZ=1"
+    assert tsv_lines[1].startswith("group\tcase\t")
+    assert tsv_lines[2].startswith("1_reached_termination\tprems_case\t")
+    md_text = out_md.read_text()
+    assert "Set: `STAR_FOO=bar` `STAR_BAZ=1`" in md_text
+
+    # Commented-out create_pre_main_sequence_model = .true. must NOT trigger.
+    commented_dir = mesa_dir / "star" / "test_suite" / "commented_case"
+    commented_dir.mkdir(parents=True)
+    (commented_dir / "inlist_header").write_text(
+        "&star_job\n  ! create_pre_main_sequence_model = .true.\n/\n"
+    )
+    assert mod._uses_create_pre_ms(commented_dir, "inlist_header") is False
+
+    # Invalid --set tokens fail cleanly via parser.error (SystemExit(2)).
+    for bad in ("NOT_STAR=1", "FOO", "=bar", "STAR_=1", "STAR_BAD-KEY=1"):
+        with pytest.raises(ValueError, match="invalid --set"):
+            mod.parse_star_env([bad])
+    with pytest.raises(SystemExit) as exc_info:
+        mod.main(
+            [
+                "--scoreboard",
+                str(sb_path),
+                "--case-run",
+                str(mock_bin),
+                "--mesa-dir",
+                str(mesa_dir),
+                "--data-dir",
+                str(tmp_path / "data"),
+                "--out-dir",
+                str(tmp_path / "runs2"),
+                "--out-tsv",
+                str(tmp_path / "out2.tsv"),
+                "--set",
+                "NOT_STAR=1",
+            ]
+        )
+    assert exc_info.value.code == 2
