@@ -24,8 +24,7 @@ fn keys(list: &[&str]) -> BTreeSet<String> {
 /// What `timing` asks for that the engine does not do today (the
 /// allowance names, `#2225`). A change here is a change in what the
 /// engine does, and says which.
-const TIMING_MISSING: &[&str] =
-    &["atm_option", "eps_mdot_factor", "hot_wind_full_on_t"];
+const TIMING_MISSING: &[&str] = &["eps_mdot_factor", "hot_wind_full_on_t"];
 
 #[test]
 fn timing_without_allowance_lists_exactly_what_the_engine_lacks() {
@@ -46,7 +45,7 @@ fn timing_with_its_allowance_takes_physics_step_rule_and_stops_from_the_case() {
     // MESA's spelling is accepted for the allowance names.
     let mut allow: Vec<String> =
         TIMING_MISSING.iter().map(|s| (*s).to_owned()).collect();
-    allow[1] = "EPS_MDOT_FACTOR".to_owned();
+    allow[0] = "EPS_MDOT_FACTOR".to_owned();
     let c = CaseConfig::from_inlists(&h, &inputs(), &allow).unwrap();
     let cfg = &c.config;
     assert_eq!(cfg.conv.alpha, 1.89);
@@ -69,7 +68,11 @@ fn timing_with_its_allowance_takes_physics_step_rule_and_stops_from_the_case() {
     assert!(c
         .report
         .summary()
-        .contains("allowed missing &controls atm_option"));
+        .contains("allowed missing &controls eps_mdot_factor"));
+    assert!(matches!(
+        cfg.surface,
+        spyres_next_star::surface::Surface::TTau(_)
+    ));
     // The AGB wind is not reached: the run carries MESA's switch test,
     // besides the guards on the network's temperature and abar limits,
     // the high-temperature mesh coefficient and the zone limit.
@@ -120,7 +123,7 @@ fn the_mesa_defaults_of_one_point_three_msun_count() {
         &inputs(),
     )
     .unwrap();
-    let want = vec!["atm_option", "max_abs_rel_run_e_err", "mlt_option"];
+    let want = vec!["max_abs_rel_run_e_err", "mlt_option"];
     assert_eq!(c.report.refused_keys(), keys(&want));
     // Its Teff stop is not reached on the main sequence, nor the limits
     // of the network, the high-temperature mesh and the zone count.
@@ -290,10 +293,10 @@ fn a_ledoux_case_sets_the_criterion_and_its_smoothing_from_the_inlist() {
     ] {
         assert!(!refused.contains(k), "{k}: {refused:?}");
     }
-    // What 16M is refused for: the atmosphere and
-    // the energy-error stop; its burning factors, centre and surface cell
-    // limits and predictive mixing set are taken.
-    let want = vec!["atm_option", "max_abs_rel_run_e_err"];
+    // What 16M is refused for: the energy-error stop; its atmosphere,
+    // burning factors, centre and surface cell limits and predictive
+    // mixing set are taken.
+    let want = vec!["max_abs_rel_run_e_err"];
     assert_eq!(refused, keys(&want));
     assert_eq!(c.config.predictive.sets.len(), 1);
 }
@@ -549,6 +552,20 @@ fn timing_from_its_inlists_has_the_settings_of_the_hand_set_lab_run() {
     // `timing` names no predictive control.
     hand.boundary_origin =
         spyres_next_star::recipe::BoundaryOrigin::CaseDefault;
+    // The hand-set run predates the case atmosphere (`#2225`): `timing`
+    // takes MESA's default `T_tau` Eddington boundary with 'fixed'
+    // opacity and `Pextra_factor` 1.
+    {
+        use spyres_next_star::surface::{
+            Surface, TTau, TTauOpacity, TTauRelation,
+        };
+        hand.surface = Surface::TTau(TTau {
+            relation: TTauRelation::Eddington,
+            opacity: TTauOpacity::Fixed,
+            pextra_factor: 1.0,
+            surface_no_mixing: false,
+        });
+    }
     let differ: Vec<String> = case
         .config
         .settings()
@@ -1019,4 +1036,56 @@ fn the_case_network_from_change_net_or_change_initial_net_is_honoured_with_its_c
         c.config.cache_composition_sensitivity,
         BASIC_NET_COMPOSITION_SENSITIVITY
     );
+}
+
+#[test]
+fn the_atmosphere_is_taken_for_t_tau_fixed_and_refused_otherwise() {
+    use spyres_next_star::surface::{Surface, TTau, TTauOpacity, TTauRelation};
+    let head = |controls: &str| {
+        format!("&star_job\n/\n&controls\n{controls}/\n&kap\n  Zbase = 0.02\n/\n&eos\n/\n")
+    };
+    let read = |controls: &str| {
+        let s = Scratch::new("atm", &[("head", &head(controls))]);
+        CaseConfig::read(&s.path("head"), &inputs()).unwrap()
+    };
+    // MESA's defaults: T_tau, Eddington, 'fixed', Pextra_factor 1.
+    let c = read("");
+    assert_eq!(
+        c.config.surface,
+        Surface::TTau(TTau {
+            relation: TTauRelation::Eddington,
+            opacity: TTauOpacity::Fixed,
+            pextra_factor: 1.0,
+            surface_no_mixing: false,
+        })
+    );
+    assert!(!c.report.refused_keys().iter().any(|k| k.starts_with("atm")));
+    // Any Pextra_factor, the other relations and a radiative surface face.
+    let c = read(
+        "  Pextra_factor = 120\n  atm_T_tau_relation = 'Trampedach_solar'\n  \
+         mlt_make_surface_no_mixing = .true.\n",
+    );
+    assert_eq!(
+        c.config.surface,
+        Surface::TTau(TTau {
+            relation: TTauRelation::TrampedachSolar,
+            opacity: TTauOpacity::Fixed,
+            pextra_factor: 120.0,
+            surface_no_mixing: true,
+        })
+    );
+    // What is not implemented stays refused, under its own name, and the
+    // boundary stays grey.
+    for (controls, key) in [
+        ("  atm_T_tau_opacity = 'iterated'\n", "atm_t_tau_opacity"),
+        ("  atm_T_tau_opacity = 'varying'\n", "atm_t_tau_opacity"),
+        ("  atm_option = 'table'\n", "atm_option"),
+        ("  atm_option = 'irradiated_grey'\n", "atm_option"),
+        ("  atm_T_tau_relation = 'Bogus'\n", "atm_t_tau_relation"),
+    ] {
+        let c = read(controls);
+        let refused = c.report.refused_keys();
+        assert!(refused.contains(key), "{controls}: {refused:?}");
+        assert_eq!(c.config.surface, Surface::Grey, "{controls}");
+    }
 }

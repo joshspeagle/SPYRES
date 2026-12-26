@@ -167,6 +167,10 @@ pub struct StarConfig {
     /// Grey boundary at the outer cell's centre (`true`, default) or at
     /// the photosphere `tau = 2/3` ([`StarStructure::surface_half_cell`]).
     pub surface_half_cell: bool,
+    /// The outer boundary ([`crate::surface::Surface`]): grey (default,
+    /// for runs that name it or have no case) or MESA's `T_tau`
+    /// atmosphere, which the case intake sets for `atm_option = 'T_tau'`.
+    pub surface: crate::surface::Surface,
     /// Winds through the engine's conservative remap with a homologous
     /// starting guess ([`WindMesh::engine_remap`]).
     pub wind_engine_remap: bool,
@@ -571,6 +575,7 @@ impl StarConfig {
             corrector: CorrectorPass::Off,
             mismatch_gate: None,
             surface_half_cell: true,
+            surface: crate::surface::Surface::Grey,
             wind_engine_remap: true,
             remesh: false,
             mesh_delta_coeff: 1.0,
@@ -972,6 +977,7 @@ impl StarConfig {
                     eos.clone(),
                 );
                 s.surface_half_cell = self.surface_half_cell;
+                s.surface = self.surface;
                 s.record_budget = self.record_budget;
                 s.held_start_energy = self.start_energy == StartEnergy::Held;
                 s.energy_form = self.energy_form;
@@ -1125,6 +1131,7 @@ impl StarConfig {
             corrector,
             mismatch_gate,
             surface_half_cell,
+            surface,
             wind_engine_remap,
             remesh,
             mesh_delta_coeff,
@@ -1231,6 +1238,7 @@ impl StarConfig {
             ("corrector", d(corrector)),
             ("mismatch_gate", d(mismatch_gate)),
             ("surface_half_cell", d(surface_half_cell)),
+            ("surface", surface.describe()),
             ("wind_engine_remap", d(wind_engine_remap)),
             ("remesh", d(remesh)),
             ("mesh_delta_coeff", d(mesh_delta_coeff)),

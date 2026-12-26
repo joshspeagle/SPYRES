@@ -61,7 +61,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use spyres_next_engine::assembly::{AssemblyCtx, RowContributor};
-use spyres_next_engine::error::{ConfigError, EngineError, SolveError};
+use spyres_next_engine::error::{
+    ConfigError, EngineError, MicroError, SolveError,
+};
 use spyres_next_engine::extras::{Extras, NoExtras};
 use spyres_next_engine::kernel::ZoneSample;
 use spyres_next_engine::mesh::MassMap;
@@ -83,14 +85,58 @@ use spyres_next_num::{
 
 use crate::atm::grey;
 use crate::consts::{FOUR_PI, G, L_SUN};
-use crate::conv_speed::{failure, kernel, TdcStart};
+use crate::conv_speed::{kernel, TdcStart};
 use crate::dual::Dual;
 use crate::mlt::{
     mlt_criterion, mlt_criterion_with, Convection, FaceIn, FaceOut, MixClass,
     MltOption,
 };
 use crate::species::{Species, StarNetwork};
+use crate::surface::{Surface, SurfaceError};
 use crate::tdc::{TdcError, TdcStep};
+
+/// Why a zone's rows could not be formed: a TDC failure at a face, or a
+/// surface state the atmosphere cannot serve. Both are recoverable
+/// ([`failure`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RowError {
+    /// The TDC kernel failed ([`crate::conv_speed::failure`]).
+    Tdc(TdcError),
+    /// The atmosphere failed ([`crate::surface::SurfaceError`]).
+    Surface(SurfaceError),
+}
+
+impl From<TdcError> for RowError {
+    fn from(e: TdcError) -> Self {
+        Self::Tdc(e)
+    }
+}
+
+impl From<SurfaceError> for RowError {
+    fn from(e: SurfaceError) -> Self {
+        Self::Surface(e)
+    }
+}
+
+/// A row failure at zone `zone` as a recoverable solve failure, so the
+/// step is retried shorter: a TDC failure as
+/// [`crate::conv_speed::failure`], an atmosphere failure as MESA's `ierr`
+/// from `get_surf_PT`, which fails the solver iteration
+/// (`star/private/hydro_eqns.f90`, `PT_eqns_surf`).
+fn failure(e: impl Into<RowError>, zone: usize) -> SolveError {
+    match e.into() {
+        RowError::Tdc(t) => crate::conv_speed::failure(t, zone),
+        RowError::Surface(a) => SolveError::Micro(MicroError::OutOfDomain {
+            provider: match a {
+                SurfaceError::NonPositive => {
+                    "atmosphere (L, R or M not positive)"
+                }
+                SurfaceError::NonFinite => "atmosphere (non-finite value)",
+            },
+            zone,
+        }),
+    }
+}
 
 /// Form of the work and gravitational terms of the energy equation
 /// (`#2225`).
@@ -554,6 +600,8 @@ struct ZoneConst {
     /// face (0 without one).
     glc: f64,
     surface_half_cell: bool,
+    /// The outer boundary (read at zone 0).
+    surface: Surface,
     /// Time-dependent convection at the zone's outer face (`None`: the
     /// local theory, [`crate::mlt::mlt_criterion_with`]).
     tdc: Option<TdcStep>,
@@ -591,6 +639,49 @@ struct BdfZone {
     r_prev_in: f64,
 }
 
+/// The outer cell's pressure and temperature rows under MESA's `T_tau`
+/// boundary ([`crate::surface::boundary_rows`]), with MESA's `gradT(1)`:
+/// the mixing-length theory at the surface face on the current iterate,
+/// with the outer cell's own values there (`get_grada_face` and the other
+/// face values at k = 1, `star/private/star_utils.f90:3947-3948`);
+/// radiative with `mlt_make_surface_no_mixing`. `rho` and `p` are the
+/// cell's.
+fn t_tau_rows<R: Real>(
+    z: &ZoneConst,
+    own: &Cell<R>,
+    s: &crate::surface::TTau,
+    rho: R,
+    p: R,
+) -> Result<(R, R), RowError> {
+    let r = own.ln_r.exp();
+    let face = FaceIn {
+        t: own.ln_t.exp(),
+        rho,
+        p,
+        kap: own.kap,
+        cp: own.cp,
+        grad_ad: own.grad_ad,
+        delta: own.delta,
+        m: z.m_face,
+        r,
+        lum: own.lum,
+    };
+    let (fc, _) = mlt_criterion_with(
+        &face,
+        &z.conv,
+        z.glc,
+        z.tdc.as_ref().map(|t| (t, kernel::<R>())),
+    )?;
+    let grad_t = if s.surface_no_mixing {
+        fc.grad_rad
+    } else {
+        fc.grad_t
+    };
+    Ok(crate::surface::boundary_rows(
+        s, own.ln_p, own.ln_t, own.kap, grad_t, own.lum, r, z.mass, z.dm,
+    )?)
+}
+
 /// The four residual rows of one zone, in the order
 /// (hydrostatic, temperature gradient, radius, luminosity).
 // Inlined at every call site: with the pool path a second call site for
@@ -604,7 +695,7 @@ fn zone_rows<R: Real, E: Extras>(
     own: Cell<R>,
     inn: Option<Cell<R>>,
     extras: &E,
-) -> Result<[R; 4], TdcError> {
+) -> Result<[R; 4], RowError> {
     let c = R::cst;
     let rho = own.ln_rho.exp();
     let p = own.ln_p.exp();
@@ -644,8 +735,8 @@ fn zone_rows<R: Real, E: Extras>(
     let extra = extras.extra_heat(&sample).unwrap_or(c(0.0));
     let lumin = (own.lum - l_in - c(z.dm) * (own.eps + extra + eps_grav))
         / c(z.l_scale);
-    let (hydro, tgrad) = match out {
-        None => {
+    let (hydro, tgrad) = match (out, z.surface) {
+        (None, Surface::Grey) => {
             // Grey boundary condition at the centre of cell 0.
             let r2 = (c(2.0) * own.ln_r).exp();
             let half = if z.surface_half_cell { z.dm } else { 0.0 };
@@ -653,7 +744,8 @@ fn zone_rows<R: Real, E: Extras>(
             let bc = grey(z.mass, own.ln_r, own.lum, own.kap, tau);
             (own.ln_p - bc.ln_p, own.ln_t - bc.ln_t)
         }
-        Some(o) => {
+        (None, Surface::TTau(s)) => t_tau_rows(z, &own, &s, rho, p)?,
+        (Some(o), _) => {
             let (t_out, t_own) = (o.ln_t.exp(), own.ln_t.exp());
             let face =
                 face_in(&o, &own, t_out, t_own, z.dm_out, z.dm, z.m_face);
@@ -1141,6 +1233,9 @@ pub struct StarStructure {
     /// `tau = 2/3 + kap dm_0 / (8 pi R^2)` (default); `false` applies it at
     /// `tau = 2/3` to the outer cell's values (lab comparison).
     pub surface_half_cell: bool,
+    /// The outer boundary: [`Surface::Grey`] (default) or MESA's `T_tau`
+    /// atmosphere ([`crate::surface`]).
+    pub surface: Surface,
     network: Arc<StarNetwork>,
     eos: OracleEos,
     ln_rho_start: Vec<f64>,
@@ -1342,6 +1437,7 @@ impl StarStructure {
         Self {
             conv,
             surface_half_cell: true,
+            surface: Surface::Grey,
             network,
             eos,
             ln_rho_start: Vec::new(),
@@ -1465,6 +1561,7 @@ impl StarStructure {
                 self.glc[k]
             },
             surface_half_cell: self.surface_half_cell,
+            surface: self.surface,
             tdc: self.tdc_start.as_ref().and_then(|t| t.step(k, ctx_dt)),
         }
     }
