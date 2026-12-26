@@ -195,8 +195,103 @@ impl Drop for Scratch {
 }
 
 fn read_controls(dir: &Path) -> Result<Vec<read::Entry>, String> {
-    read::read_group(&dir.join("head"), "controls", &read::member_types())
-        .map_err(|e| e.to_string())
+    let mut absent = Vec::new();
+    let got = read::read_group(
+        &dir.join("head"),
+        "controls",
+        &read::member_types(),
+        &mut absent,
+    )
+    .map_err(|e| e.to_string())?;
+    assert!(absent.is_empty(), "&controls is never absent: {absent:?}");
+    Ok(got)
+}
+
+fn read_kap(dir: &Path) -> (Vec<read::Entry>, Vec<String>) {
+    let mut absent = Vec::new();
+    let got = read::read_group(
+        &dir.join("head"),
+        "kap",
+        &read::member_types(),
+        &mut absent,
+    )
+    .unwrap();
+    let names = absent
+        .iter()
+        .map(|f| f.file_name().unwrap().to_string_lossy().into_owned())
+        .collect();
+    (got, names)
+}
+
+#[test]
+fn a_header_without_kap_sets_no_kap_control_as_in_mesa() {
+    let s = Scratch::new(
+        "nokap",
+        &[("head", "&controls\n  mesh_delta_coeff = 1.0\n/\n")],
+    );
+    let (got, absent) = read_kap(&s.0);
+    assert!(got.is_empty(), "{got:?}");
+    assert_eq!(absent, ["head"]);
+}
+
+#[test]
+fn an_extra_inlist_without_kap_keeps_the_outer_values_and_the_outer_flags() {
+    // head sets a value and names extras 1 (no &kap) and 2. MESA returns
+    // from the extra file before its own extra loop, so head's value
+    // stands and head's slot 2 is still read afterwards.
+    let s = Scratch::new(
+        "nestkap",
+        &[
+            (
+                "head",
+                "&kap\n  kap_file_prefix = 'a09'\n  \
+                 read_extra_kap_inlist(1) = .true.\n  \
+                 extra_kap_inlist_name(1) = 'a'\n  \
+                 read_extra_kap_inlist(2) = .true.\n  \
+                 extra_kap_inlist_name(2) = 'b'\n/\n",
+            ),
+            ("a", "&controls\n  mesh_delta_coeff = 0.5\n/\n"),
+            ("b", "&kap\n  zbase = 0.02\n/\n"),
+        ],
+    );
+    let (got, absent) = read_kap(&s.0);
+    assert_eq!(absent, ["a"]);
+    let set: Vec<(String, String)> = got
+        .iter()
+        .filter(|e| !e.name.contains("extra_kap_inlist"))
+        .map(|e| {
+            (
+                e.name.clone(),
+                e.file.file_name().unwrap().to_string_lossy().into_owned(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        set,
+        [
+            ("kap_file_prefix".to_owned(), "head".to_owned()),
+            ("zbase".to_owned(), "b".to_owned())
+        ]
+    );
+}
+
+#[test]
+fn a_real_case_whose_extra_inlist_lacks_eos_reads_and_records_it() {
+    let h = header("high_z", "inlist_zams_header");
+    let c = CaseConfig::read(&h, &inputs()).unwrap();
+    let eos: Vec<String> = c
+        .report
+        .absent
+        .iter()
+        .filter(|(g, _)| *g == "eos")
+        .map(|(_, f)| f.file_name().unwrap().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(eos, ["inlist_zams"]);
+    assert!(
+        c.report.summary().contains("without &eos: "),
+        "{}",
+        c.report.summary()
+    );
 }
 
 #[test]
