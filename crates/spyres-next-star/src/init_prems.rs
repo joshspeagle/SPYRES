@@ -42,8 +42,10 @@ const TWO_THIRDS: f64 = 2.0 / 3.0;
 const ARG_NOT_PROVIDED: f64 = -9.0e99;
 const MAX_ITER_FOR_SOLVE: usize = 100;
 const IMAX: usize = 100;
-const MIN_MASS_MSUN: f64 = 0.03;
-const MAX_MASS_MSUN: f64 = 90.0;
+/// `min_mass_to_create` (Msun, `pre_ms_model.f90:61`).
+pub const MIN_MASS_MSUN: f64 = 0.03;
+/// `max_mass_to_create` (Msun, `pre_ms_model.f90:61`).
+pub const MAX_MASS_MSUN: f64 = 90.0;
 const LOGRHO_TOL: f64 = 1.0e-6;
 const LOGPGAS_TOL: f64 = 1.0e-6;
 const DELTA_LOGPGAS: f64 = 0.004;

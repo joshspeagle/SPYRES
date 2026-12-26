@@ -982,7 +982,9 @@ fn the_dedt_form_and_its_time_centring_companions_are_classed_by_what_the_engine
     ] {
         assert!(matches!(class(&c, name), Class::Inert(_)), "{name}");
     }
-    // Time centring on, the eps_grav form, or no H_P cap: refused.
+    // The eps_grav form is taken as local work, with MESA's defaults for the
+    // options the case does not name: the pressure time-centred.
+    // Velocity time centring on, or no H_P cap: refused.
     let s = scratch_case(
         "centred",
         "  steps_before_use_velocity_time_centering = 0\n  \
@@ -993,11 +995,20 @@ fn the_dedt_form_and_its_time_centring_companions_are_classed_by_what_the_engine
     for name in [
         "steps_before_use_velocity_time_centering",
         "include_p_in_velocity_time_centering",
-        "energy_eqn_option",
-        "use_time_centered_eps_grav",
         "alt_scale_height_flag",
     ] {
         assert!(refused.contains(name), "{name}: {refused:?}");
+    }
+    assert_eq!(c.config.energy_form, EnergyForm::LocalWork);
+    assert!(c.config.time_centered_local_work);
+    for name in [
+        "energy_eqn_option",
+        "use_time_centered_eps_grav",
+        "include_composition_in_eps_grav",
+        "eps_grav_factor",
+    ] {
+        assert!(matches!(class(&c, name), Class::Honoured(_)), "{name}");
+        assert!(!refused.contains(name), "{name}: {refused:?}");
     }
 }
 

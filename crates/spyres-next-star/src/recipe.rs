@@ -154,6 +154,12 @@ pub struct StarConfig {
     /// derivative (`rates/private/rates_support.f90:96-100, 135-137`)
     /// ([`spyres_next_net::provider::CompiledNetwork::set_max_safe_logt`]).
     pub max_safe_logt_for_rates: f64,
+    /// MESA's `fe56ec_fake_factor` and `min_T_for_fe56ec_fake_factor`
+    /// (K), default [`MESA_FE56EC`]: a star sets them on its network
+    /// (`star/private/net.f90:747-748`), so the structure, the composition
+    /// and the split burn all take them
+    /// ([`spyres_next_net::provider::CompiledNetwork::set_fe56ec`]).
+    pub fe56ec: (f64, f64),
     /// MESA's `op_split_burn` ([`crate::opsplit`]): `None` (MESA's
     /// default `.false.`) couples the burn of every cell to the
     /// composition solve.
@@ -392,6 +398,13 @@ pub struct StarConfig {
     /// mixing table (`#2225`); default off. It costs the history row a walk
     /// of the convection of every core face, with its composition term.
     pub core_end_column: bool,
+    /// MESA's `conv_mx1_top` ... `conv_mx2_bot` in the history row also
+    /// when the run has no mixing table (default off): the mixing table is
+    /// built from the step's mixing-length profile for its convective
+    /// regions alone and the run mixes as without it. MESA always has
+    /// them; `relax_to_radiative_core` reads `conv_mx1_bot`
+    /// ([`crate::relax_ops::RelaxToRadiativeCore`], `#2225`).
+    pub conv_mx_rows: bool,
     /// The same for `mass_conv_env_end`, the face definition of the
     /// envelope mass, when `mass_conv_env` comes from the mixing table
     /// (`#2225`); default off. It costs the history row the envelope walk
@@ -521,6 +534,10 @@ pub struct StarConfig {
     /// ([`crate::physics::EnergyForm`], `#2225`): local pressure work by
     /// default; MESA's `dedt` total-energy form under measurement.
     pub energy_form: crate::physics::EnergyForm,
+    /// Use time-centred pressure `0.5 * (P + P_start)` in
+    /// [`crate::physics::EnergyForm::LocalWork`]
+    /// (`use_time_centered_eps_grav`, default `false`).
+    pub time_centered_local_work: bool,
     /// Time discretisation of the energy equation
     /// ([`crate::physics::TimeScheme`], `#2225`): backward Euler as MESA
     /// by default; BDF2 (a departure, with the total-energy form) under
@@ -701,6 +718,7 @@ impl StarConfig {
             zbase,
             net_log_tcut: MESA_NET_LOG_TCUT,
             max_safe_logt_for_rates: 10.0,
+            fe56ec: MESA_FE56EC,
             op_split: None,
             gradr_sticky: (false, 1e99),
             conv: Convection {
@@ -771,6 +789,7 @@ impl StarConfig {
             face_log: None,
             core_definition: CoreDefinition::Auto,
             core_end_column: false,
+            conv_mx_rows: false,
             env_end_column: false,
             conv_core_gap_dq_limit: 0.0,
             compose_block: crate::block_solve::Settings::new(
@@ -799,6 +818,7 @@ impl StarConfig {
             compose_stop: 1e-5,
             start_energy: StartEnergy::Held,
             energy_form: crate::physics::EnergyForm::LocalWork,
+            time_centered_local_work: false,
             time_scheme: crate::physics::TimeScheme::BackwardEuler,
             skye_phase_mode: spyres_next_eos::SkyePhaseMode::Standard,
             v_flag: None,
@@ -1291,7 +1311,7 @@ impl StarConfig {
                 o,
                 net.network(),
                 self.net_log_tcut,
-                MESA_FE56EC,
+                self.fe56ec,
             ))
         });
         composer.op_split.clone_from(&op_split);
@@ -1339,6 +1359,7 @@ impl StarConfig {
                 s.held_start_energy = self.start_energy == StartEnergy::Held;
                 s.diffusion_heat = self.diffusion_heat();
                 s.energy_form = self.energy_form;
+                s.time_centered_local_work = self.time_centered_local_work;
                 s.time_scheme = self.time_scheme;
                 s.bdf_history_fault = self.bdf_history_fault;
                 s.history_split_volume = self.mesh_split_slopes;
@@ -1450,7 +1471,7 @@ impl StarConfig {
                     .then(|| Arc::new(std::sync::Mutex::new(f64::NAN)));
                 t.env_mass = table_core
                     .then(|| Arc::new(std::sync::Mutex::new(f64::NAN)));
-                t.conv_mx = table_core
+                t.conv_mx = (table_core || self.conv_mx_rows)
                     .then(|| Arc::new(std::sync::Mutex::new([f64::NAN; 4])));
                 let diffusion = self.diffusion.as_ref().map(|setup| {
                     crate::element_diffusion::transport::Diffusion {
@@ -1531,6 +1552,7 @@ impl StarConfig {
             zbase,
             net_log_tcut,
             max_safe_logt_for_rates,
+            fe56ec,
             op_split,
             gradr_sticky,
             conv,
@@ -1593,6 +1615,7 @@ impl StarConfig {
             face_log,
             core_definition,
             core_end_column,
+            conv_mx_rows,
             env_end_column,
             conv_core_gap_dq_limit,
             compose_block,
@@ -1629,6 +1652,7 @@ impl StarConfig {
             kap,
             start_energy,
             energy_form,
+            time_centered_local_work,
             time_scheme,
             skye_phase_mode,
             v_flag,
@@ -1656,6 +1680,7 @@ impl StarConfig {
             ("zbase", d(zbase)),
             ("net_log_tcut", d(net_log_tcut)),
             ("max_safe_logt_for_rates", d(max_safe_logt_for_rates)),
+            ("fe56ec", d(fe56ec)),
             ("op_split", d(op_split)),
             ("gradr_sticky", d(gradr_sticky)),
             ("mixing_length_alpha", d(&conv.alpha)),
@@ -1728,6 +1753,7 @@ impl StarConfig {
             ("face_log", d(&face_log.is_some())),
             ("core_definition", core_definition.resolved(self)),
             ("core_end_column", d(core_end_column)),
+            ("conv_mx_rows", d(conv_mx_rows)),
             ("env_end_column", d(env_end_column)),
             ("conv_core_gap_dq_limit", d(conv_core_gap_dq_limit)),
             ("compose_block", d(compose_block)),
@@ -1772,6 +1798,7 @@ impl StarConfig {
             ),
             ("start_energy", d(start_energy)),
             ("energy_form", d(energy_form)),
+            ("time_centered_local_work", d(time_centered_local_work)),
             ("time_scheme", d(time_scheme)),
             ("v_flag", d(v_flag)),
             ("a21_balance", a21_balance.name().to_owned()),

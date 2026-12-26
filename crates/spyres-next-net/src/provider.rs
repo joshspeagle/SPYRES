@@ -286,6 +286,32 @@ impl CompiledNetwork {
         }
     }
 
+    /// Sets the fake Fe56 electron-capture factor and its threshold
+    /// temperature (K) of an `approx21` network, as a star sets them on
+    /// its network handle unconditionally (`star/private/net.f90:747-748`,
+    /// from `fe56ec_fake_factor`, `min_T_for_fe56ec_fake_factor`; star
+    /// defaults `1d-7`, `3d9`). Without a call the definition's values,
+    /// the net module's `1d-4` and `3d9`, apply. Other networks have no
+    /// fake capture and ignore it.
+    pub fn set_fe56ec(&mut self, factor: f64, min_t: f64) {
+        if let Kind::Approx21(n) = &mut self.net {
+            n.set_fe56ec(factor, min_t);
+        }
+    }
+
+    /// The fake Fe56 electron-capture factor and threshold (K) in use
+    /// ([`CompiledNetwork::set_fe56ec`]).
+    #[must_use]
+    pub fn fe56ec(&self) -> (f64, f64) {
+        match &self.net {
+            Kind::Approx21(n) => n.fe56ec(),
+            Kind::General(n) => {
+                let g = n.general_info();
+                (g.fe56ec_fake_factor, g.min_t_for_fe56ec_fake_factor)
+            }
+        }
+    }
+
     /// Sets `max_safe_logT_for_rates`, the `log10 T` above which the
     /// tabulated rates of both network kinds are taken at that value with
     /// no temperature derivative (`rates/private/rates_support.f90:96-100,

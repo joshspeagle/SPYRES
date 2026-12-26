@@ -63,6 +63,9 @@ pub struct A21Net<'g> {
     pub prog: A21Program,
     qs: Approx21ReactionQs,
     rfe56ec: (f64, f64),
+    /// Fake Fe56 electron-capture factor and threshold (K): the
+    /// definition's until [`A21Net::set_fe56ec`].
+    fe56ec: (f64, f64),
     aion: Vec<f64>,
     m: usize,
     nr: usize,
@@ -298,6 +301,7 @@ impl<'g> A21Net<'g> {
         } else {
             None
         };
+        let fe56ec = (g.fe56ec_fake_factor, g.min_t_for_fe56ec_fake_factor);
         Ok(Self {
             g: gref,
             idx,
@@ -305,6 +309,7 @@ impl<'g> A21Net<'g> {
             prog,
             qs,
             rfe56ec,
+            fe56ec,
             aion,
             m,
             nr,
@@ -330,6 +335,22 @@ impl<'g> A21Net<'g> {
     #[must_use]
     pub fn general_info(&self) -> &NetGeneralInfo {
         &self.g
+    }
+
+    /// Sets the fake Fe56 electron-capture factor and its threshold
+    /// temperature (K), as a star sets them on its network handle
+    /// (`star/private/net.f90:747-748`, from `fe56ec_fake_factor` and
+    /// `min_T_for_fe56ec_fake_factor`). Without a call the definition's
+    /// values apply (the net module's `1d-4`, `3d9`).
+    pub fn set_fe56ec(&mut self, factor: f64, min_t: f64) {
+        self.fe56ec = (factor, min_t);
+        self.prog.set_fe56ec(factor, min_t);
+    }
+
+    /// The fake Fe56 electron-capture factor and threshold (K) in use.
+    #[must_use]
+    pub fn fe56ec(&self) -> (f64, f64) {
+        self.fe56ec
     }
 
     /// How the He4 equation counts `he3(a,g)` (#526).
@@ -806,11 +827,7 @@ impl<'g> A21Net<'g> {
         };
         if want == Want::Compose {
             self.prog.eval_compose(&ws.y, &rates, t, &mut ws.a);
-            let ff = eval_fe56ec_fake_factor(
-                g.fe56ec_fake_factor,
-                g.min_t_for_fe56ec_fake_factor,
-                t,
-            );
+            let ff = eval_fe56ec_fake_factor(self.fe56ec.0, self.fe56ec.1, t);
             let (en0, _, _) = self.eps_neu_consistent(ws, ff, None);
             ws.eps_nuc = ws.a.eps_total - en0 * QCONV;
             ws.jac_in_a = true;
@@ -825,11 +842,7 @@ impl<'g> A21Net<'g> {
             &mut ws.a,
         );
 
-        let ff = eval_fe56ec_fake_factor(
-            g.fe56ec_fake_factor,
-            g.min_t_for_fe56ec_fake_factor,
-            t,
-        );
+        let ff = eval_fe56ec_fake_factor(self.fe56ec.0, self.fe56ec.1, t);
         let f_ii = approx21_eval_ppii_fraction(&self.idx, &ws.y, &ws.rs);
         let (en0, ent, enr) = if consistent && !full {
             let (a, b, c) = self.eps_neu_consistent(ws, ff, None);
@@ -883,8 +896,8 @@ impl<'g> A21Net<'g> {
                 &ws.rs,
                 &ws.dy1,
                 &ws.dy2,
-                g.fe56ec_fake_factor,
-                g.min_t_for_fe56ec_fake_factor,
+                self.fe56ec.0,
+                self.fe56ec.1,
                 g.fe56ec_n_neut,
                 t,
                 &mut ws.dfdy,

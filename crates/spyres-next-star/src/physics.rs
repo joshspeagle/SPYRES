@@ -670,6 +670,9 @@ struct ZoneConst {
     mass: f64,
     e_start: f64,
     rho_start: f64,
+    /// Start-of-step pressure (dyn cm^-2) when time-centred
+    /// [`EnergyForm::LocalWork`] is enabled (`use_time_centered_eps_grav`).
+    p_start: Option<f64>,
     /// The constants of [`EnergyForm::TotalEnergy`] (`None`: local work).
     total: Option<TotalConst>,
     /// Face velocities ([`crate::velocity`]; `None`: none).
@@ -894,8 +897,15 @@ fn zone_rows<R: Real, E: Extras>(
                 inn.map(|i| (i.ln_p, i.ln_r)),
             )
     } else {
-        (c(z.e_start) - own.e) / c(z.dt)
-            - p * (c(1.0) / rho - c(1.0 / z.rho_start)) / c(z.dt)
+        local_work_eps_grav(
+            own.e,
+            z.e_start,
+            rho,
+            z.rho_start,
+            p,
+            z.p_start,
+            z.dt,
+        )
     };
     // The cell's kinetic energy (MESA's `dke_dt`, `hydro_energy.f90:111`).
     let eps_grav = match &z.vel {
@@ -1031,6 +1041,37 @@ fn t_gradient_row<R: Real>(
 /// neighbour (none at the surface), the zone and the inner neighbour, and
 /// the zone's and inner neighbour's outer-face `ln r` (none at the centre,
 /// where `r = 0`: no work and no potential term).
+/// [`EnergyForm::LocalWork`] specific gravitational/work heating rate
+/// (erg g^-1 s^-1): `-(e - e_start)/dt - P_work (1/rho - 1/rho_start)/dt`,
+/// where `P_work = 0.5 (P + P_start)` when `p_start` is `Some`
+/// (`use_time_centered_eps_grav`) and `P` otherwise.
+///
+/// Departure from MESA (`#2336`): MESA `26.4.1` (`star/private/eps_grav.f90`,
+/// `do_std_eps_grav`) evaluates
+/// `-T cp ((1 - grada chi_T) dlnT/dt - grada chi_rho dlnrho/dt)` plus
+/// explicit latent-heat and composition terms (or `-T ds/dt` for strongly
+/// coupled PC cells). `spyres-next` evaluates the thermodynamic definition
+/// `-De/Dt - P D(1/rho)/Dt` directly (with optional time-centred
+/// `P_work = 0.5 (P + P_start)`).
+#[inline]
+pub fn local_work_eps_grav<R: Real>(
+    e: R,
+    e_start: f64,
+    rho: R,
+    rho_start: f64,
+    p: R,
+    p_start: Option<f64>,
+    dt: f64,
+) -> R {
+    let c = R::cst;
+    let p_work = match p_start {
+        Some(p0) => c(0.5) * (p + c(p0)),
+        None => p,
+    };
+    (c(e_start) - e) / c(dt)
+        - p_work * (c(1.0) / rho - c(1.0 / rho_start)) / c(dt)
+}
+
 fn total_energy_terms<R: Real>(
     z: &TotalConst,
     ln_p_out: Option<R>,
@@ -1526,6 +1567,14 @@ pub struct StarStructure {
     /// Specific energy of the step's start state, from its held
     /// microphysics (erg g^-1).
     e_held: Vec<f64>,
+    /// Start-of-step pressure from the held microphysics (dyn cm^-2) and
+    /// per-try pressure used by time-centred [`EnergyForm::LocalWork`].
+    p_held: Vec<f64>,
+    p_start: Vec<f64>,
+    /// Use time-centred pressure `0.5 * (P + P_start)` in
+    /// [`EnergyForm::LocalWork`] (`use_time_centered_eps_grav`; default
+    /// `false`).
+    pub time_centered_local_work: bool,
     /// Lab: record the step's energy budget in [`crate::diag`] at
     /// acceptance (kept in the private `budget` memory).
     pub record_budget: bool,
@@ -1807,6 +1856,9 @@ impl StarStructure {
             diffusion_heat: 0.0,
             eps_diffusion: Vec::new(),
             e_held: Vec::new(),
+            p_held: Vec::new(),
+            p_start: Vec::new(),
+            time_centered_local_work: false,
             eps_nuc_factor: 1.0,
             lnuc_div_l: None,
             burn_powers: None,
@@ -1942,6 +1994,9 @@ impl StarStructure {
             mass: self.m_face[0],
             e_start: self.e_start[k],
             rho_start: self.rho_start[k],
+            p_start: (self.energy_form == EnergyForm::LocalWork
+                && self.time_centered_local_work)
+                .then(|| self.p_start[k]),
             total: (self.energy_form == EnergyForm::TotalEnergy).then(|| {
                 total_zone(
                     k,
@@ -2228,15 +2283,21 @@ impl StarStructure {
             message: format!("remapped start-of-step EOS: {e}"),
         })?;
         for k in 0..map.region {
-            let (mut m, mut e, mut v) = (0.0, 0.0, 0.0);
+            let (mut m, mut e, mut v, mut p_sum) = (0.0, 0.0, 0.0, 0.0);
             for p in map.starts[k]..map.starts[k + 1] {
                 let mass = map.pieces[p].1;
                 m += mass;
                 e += mass * out.e.val[p];
                 v += mass / Exact::exp(b.ln_rho[p]);
+                p_sum += mass * Exact::exp(out.ln_p.val[p]);
             }
             self.e_start[k] = e / m;
             self.rho_start[k] = m / v;
+            if self.energy_form == EnergyForm::LocalWork
+                && self.time_centered_local_work
+            {
+                self.p_start[k] = p_sum / m;
+            }
         }
         Ok(())
     }
@@ -2299,16 +2360,24 @@ impl StarStructure {
     }
 
     fn remapped_held_start(&mut self, map: &MassMap) {
+        let need_p = self.energy_form == EnergyForm::LocalWork
+            && self.time_centered_local_work;
         for k in 0..map.region {
-            let (mut m, mut e, mut v) = (0.0, 0.0, 0.0);
+            let (mut m, mut e, mut v, mut p_sum) = (0.0, 0.0, 0.0, 0.0);
             for &(cell, mass) in &map.pieces[map.starts[k]..map.starts[k + 1]] {
                 let j = cell.unwrap_or(0);
                 m += mass;
                 e += mass * self.e_held[j];
                 v += mass / Exact::exp(self.ln_rho_start[j]);
+                if need_p {
+                    p_sum += mass * self.p_held[j];
+                }
             }
             self.e_start[k] = e / m;
             self.rho_start[k] = m / v;
+            if need_p {
+                self.p_start[k] = p_sum / m;
+            }
         }
     }
 
@@ -2446,6 +2515,15 @@ impl StarStructure {
                     got: v.len(),
                 });
             }
+        }
+        if self.energy_form == EnergyForm::LocalWork
+            && self.time_centered_local_work
+            && self.p_start.len() != nz
+        {
+            return Err(SolveError::Shape {
+                expected: nz,
+                got: self.p_start.len(),
+            });
         }
         Ok(())
     }
@@ -3192,6 +3270,13 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
             // released by the change of composition over the step enters
             // `e - e_start`, as in MESA's `dedt` form. No EOS evaluation.
             self.e_start.clone_from(&self.e_held);
+            if self.energy_form == EnergyForm::LocalWork
+                && self.time_centered_local_work
+            {
+                self.p_start.clone_from(&self.p_held);
+            } else {
+                self.p_start.clear();
+            }
             if let Some(map) = &products.mass_map {
                 self.remapped_held_start(map);
             }
@@ -3233,6 +3318,14 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
             message: format!("start-of-step EOS: {e}"),
         })?;
         self.e_start.clone_from(&out.e.val);
+        if self.energy_form == EnergyForm::LocalWork
+            && self.time_centered_local_work
+        {
+            self.p_start =
+                out.ln_p.val.iter().map(|&lp| Exact::exp(lp)).collect();
+        } else {
+            self.p_start.clear();
+        }
         if let Some(map) = &products.mass_map {
             self.remapped_start(map, trial, work)?;
         }
@@ -3625,6 +3718,22 @@ impl<P: MathPolicy> Physics<P> for StarStructure {
                         + e.d_ln_t[k] * (state.ln_t[k] - kept[1]);
                 }
             }
+        }
+        if self.time_centered_local_work {
+            let ln_p = &derived.eos.ln_p;
+            self.p_held.resize(nz, 0.0);
+            for k in 0..nz {
+                let mut lp = ln_p.val[k];
+                if let Some(kept) = derived.kept_inputs.get(k) {
+                    if kept[0].is_finite() && kept[1].is_finite() {
+                        lp += ln_p.d_ln_rho[k] * (state.ln_rho[k] - kept[0])
+                            + ln_p.d_ln_t[k] * (state.ln_t[k] - kept[1]);
+                    }
+                }
+                self.p_held[k] = P::exp(lp);
+            }
+        } else {
+            self.p_held.clear();
         }
         if self.time_scheme == TimeScheme::Bdf2 {
             match self.bdf_history() {
@@ -4095,5 +4204,118 @@ mod t_gradient_tests {
                 r.d[i]
             );
         }
+    }
+
+    #[test]
+    fn time_centered_local_work_derivatives_match_central_fd() {
+        // Degenerate WD-like state with an ideal+electron-like EOS surrogate
+        // depending on (ln_rho, ln_T, xa) to check exact partials and both
+        // include_composition_in_eps_grav modes.
+        let (ln_rho0, ln_t0, xa0): (f64, f64, f64) = (13.8, 16.1, 0.5);
+        let rho_start = (ln_rho0 - 0.08).exp();
+        let p_start = 1.15e22;
+        let dt = 3.15576e9;
+
+        let eos = |lnd: D4, lnt: D4, xa: D4| -> (D4, D4) {
+            let c = D4::cst;
+            // Smooth EOS with strong degeneracy + composition dependence.
+            let mu_inv = c(0.5) + c(0.5) * xa;
+            let p = c(1.0e13) * (lnd * c(5.0 / 3.0)).exp() * mu_inv
+                + c(8.0e7) * lnd.exp() * lnt.exp() * mu_inv;
+            let e = c(1.5e13) * (lnd * c(2.0 / 3.0)).exp() * mu_inv
+                + c(1.2e8) * lnt.exp() * mu_inv;
+            (e, p)
+        };
+        let eval_at =
+            |x: [f64; 3], p0: Option<f64>, include_comp: bool| -> D4 {
+                let lnd = D4::var(x[0], 0);
+                let lnt = D4::var(x[1], 1);
+                let xa = D4::var(x[2], 2);
+                let (e, p) = eos(lnd, lnt, xa);
+                let e_start = if include_comp {
+                    eos(
+                        D4::cst(ln_rho0 - 0.08),
+                        D4::cst(ln_t0 + 0.05),
+                        D4::cst(xa0),
+                    )
+                    .0
+                    .v
+                } else {
+                    eos(D4::cst(ln_rho0 - 0.08), D4::cst(ln_t0 + 0.05), xa).0.v
+                };
+                local_work_eps_grav(e, e_start, lnd.exp(), rho_start, p, p0, dt)
+            };
+
+        let x0 = [ln_rho0, ln_t0, xa0];
+        for include_comp in [true, false] {
+            for p0 in [None, Some(p_start)] {
+                let r = eval_at(x0, p0, include_comp);
+                for i in 0..3 {
+                    let h = 1e-6;
+                    let (mut xp, mut xm) = (x0, x0);
+                    xp[i] += h;
+                    xm[i] -= h;
+                    let fd = (eval_at(xp, p0, include_comp).v
+                        - eval_at(xm, p0, include_comp).v)
+                        / (2.0 * h);
+                    // When include_comp=false, e_start shifts with xa; the
+                    // structure solve holds xa fixed so only i in {0, 1} enter
+                    // the Newton Jacobian.
+                    if !include_comp && i == 2 {
+                        assert!(r.d[2].is_finite() && fd.is_finite());
+                        continue;
+                    }
+                    let rel = (r.d[i] - fd).abs() / fd.abs().max(1.0);
+                    assert!(
+                        rel <= 1e-8,
+                        "include_comp={include_comp} p0={p0:?} i={i}: \
+                         dual={:e} fd={fd:e} rel={rel:e}",
+                        r.d[i]
+                    );
+                }
+            }
+        }
+        // Time-centred work equals midpoint between backward-Euler P and P0.
+        let (e, p) = eos(D4::cst(ln_rho0), D4::cst(ln_t0), D4::cst(xa0));
+        let e_start =
+            eos(D4::cst(ln_rho0 - 0.08), D4::cst(ln_t0 + 0.05), D4::cst(xa0))
+                .0
+                .v;
+        let rho = ln_rho0.exp();
+        let eps_be = local_work_eps_grav(
+            e,
+            e_start,
+            D4::cst(rho),
+            rho_start,
+            p,
+            None,
+            dt,
+        )
+        .v;
+        let eps_tc = local_work_eps_grav(
+            e,
+            e_start,
+            D4::cst(rho),
+            rho_start,
+            p,
+            Some(p_start),
+            dt,
+        )
+        .v;
+        let eps_p0 = local_work_eps_grav(
+            e,
+            e_start,
+            D4::cst(rho),
+            rho_start,
+            D4::cst(p_start),
+            None,
+            dt,
+        )
+        .v;
+        let mid = 0.5 * (eps_be + eps_p0);
+        assert!(
+            (eps_tc - mid).abs() <= 1e-14 * mid.abs().max(1.0),
+            "tc={eps_tc:e} mid={mid:e}"
+        );
     }
 }

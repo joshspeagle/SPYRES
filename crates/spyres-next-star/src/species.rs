@@ -111,7 +111,22 @@ impl Species {
     /// # Errors
     /// When the network cannot be loaded, or as [`Species::new`].
     pub fn of_net_name(net_name: &str) -> Result<Self, String> {
-        let sp = spyres_next_micro::species_of_net(net_name)?;
+        Self::of_net_in_dir(net_name, None)
+    }
+
+    /// As [`Species::of_net_name`], reading the network file from the
+    /// case's work directory `dir` first, as MESA does
+    /// (`net/private/net_initialize.f90:286-302`;
+    /// [`spyres_next_micro::species_of_net_in_dir`]). Every caller with a
+    /// case passes its folder (`StarConfig::special_rates.dir`).
+    ///
+    /// # Errors
+    /// As [`Species::of_net_name`].
+    pub fn of_net_in_dir(
+        net_name: &str,
+        dir: Option<&std::path::Path>,
+    ) -> Result<Self, String> {
+        let sp = spyres_next_micro::species_of_net_in_dir(net_name, dir)?;
         Self::new(
             sp.iter().map(|s| s.name.clone()).collect(),
             sp.iter().map(|s| s.a).collect(),
@@ -328,6 +343,8 @@ impl StarNetwork {
         let [lo, lim] = cfg.net_log_tcut;
         net.set_log_tcut(lo, lim);
         net.set_max_safe_logt(cfg.max_safe_logt_for_rates);
+        let (ff, min_t) = cfg.fe56ec;
+        net.set_fe56ec(ff, min_t);
         Self::new(net)
     }
 }

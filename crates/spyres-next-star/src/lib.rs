@@ -64,6 +64,7 @@ pub mod overshoot;
 pub mod physics;
 pub mod predictive;
 pub mod predictive_trial;
+pub mod prems_relax;
 pub mod recipe;
 pub mod refine;
 pub mod relax;
