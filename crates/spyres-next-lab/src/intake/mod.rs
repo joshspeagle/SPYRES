@@ -513,7 +513,13 @@ impl CaseConfig {
         if let Some(path) = start_model_path(&report, header) {
             rotation::check_start_model(&mut report, &path);
         }
-        let start_model = start::parse_saved_mod(header, &report);
+        let start_model =
+            start::parse_saved_mod(header, &report).map_err(|value| {
+                ConfigError::InvalidSetting {
+                    name: "star_job",
+                    value,
+                }
+            })?;
         Ok(Self {
             config: cfg,
             stops,

@@ -5,7 +5,9 @@
 use std::path::{Path, PathBuf};
 
 use spyres_next_engine::mesh::Mesh;
+use spyres_next_engine::products::StepProducts;
 use spyres_next_engine::state::State;
+use spyres_next_engine::transport::Transport;
 use spyres_next_lab::intake::start::{
     initial_dt_for_mod, validate_saved_mod_start,
 };
@@ -13,9 +15,10 @@ use spyres_next_lab::intake::CaseConfig;
 use spyres_next_num::{CostCounters, Exact, MathPolicy};
 use spyres_next_star::consts::FOUR_PI;
 use spyres_next_star::conv_speed;
+use spyres_next_star::element_diffusion::transport::MixingAndDiffusion;
 use spyres_next_star::init_mod::load_mod_file;
 use spyres_next_star::run::{
-    evolve, load_speeds, load_start_for, wind_mass_rate,
+    evolve, load_speeds, load_start_for, wind_mass_rate, Micro,
 };
 use spyres_next_star::species::Species;
 use spyres_next_star::wind_mesh::WindMesh;
@@ -336,6 +339,79 @@ fn decision3_presolver_stage_diff_table() {
                 );
             }
         }
+        if c.config.diffusion.is_some() {
+            let micro = Micro::new(&c.config)
+                .unwrap_or_else(|e| panic!("{}: Micro::new: {e}", spec.label));
+            let (derived, _) = micro
+                .evaluate(&loaded.state)
+                .unwrap_or_else(|e| panic!("{}: evaluate: {e}", spec.label));
+            let mut comps =
+                c.config.components(micro.eos, micro.kap, micro.net);
+            let mut after_settling = loaded.state.clone();
+            let mut work = CostCounters::default();
+            <MixingAndDiffusion as Transport<Exact>>::split_step(
+                &mut comps.transport,
+                &mut after_settling,
+                &derived,
+                &StepProducts::default(),
+                dt,
+                &mut work,
+            )
+            .unwrap_or_else(|e| panic!("{}: split_step: {e}", spec.label));
+            print_state_diff_clean(
+                "after_settling",
+                &after_settling,
+                &cap_state,
+                cap_vc.as_deref(),
+            );
+            println!("  [per-species raw_mod -> after_settling vs cap_state]");
+            let mut raw_max_x = 0.0_f64;
+            let mut set_max_x = 0.0_f64;
+            for (si, sname) in sp.names().iter().enumerate() {
+                let mut r_abs = 0.0_f64;
+                let mut r_rel = 0.0_f64;
+                let mut r_k = 0usize;
+                let mut s_abs = 0.0_f64;
+                let mut s_rel = 0.0_f64;
+                let mut s_k = 0usize;
+                for k in 0..cap_state.n_zones() {
+                    let want = cap_state.x.get(si, k);
+                    let d_raw = (loaded.state.x.get(si, k) - want).abs();
+                    if d_raw > r_abs {
+                        r_abs = d_raw;
+                        r_rel = d_raw / want.abs().max(1.0e-300);
+                        r_k = k;
+                    }
+                    let d_set = (after_settling.x.get(si, k) - want).abs();
+                    if d_set > s_abs {
+                        s_abs = d_set;
+                        s_rel = d_set / want.abs().max(1.0e-300);
+                        s_k = k;
+                    }
+                }
+                raw_max_x = raw_max_x.max(r_abs);
+                set_max_x = set_max_x.max(s_abs);
+                println!(
+                    "    {sname:6}: raw_max=({r_abs:.3e}/{r_rel:.3e} @k={r_k:4})  after_settling=({s_abs:.3e}/{s_rel:.3e} @k={s_k:4})"
+                );
+            }
+            let h1_i = sp.index("h1").expect("h1");
+            println!("  [diag h1 near k=323 (surface convection base)]");
+            for k in 319..=327 {
+                println!(
+                    "    k={k:4}: raw={:.6e}  after={:.6e}  cap={:.6e}  after-cap={:+.3e}",
+                    loaded.state.x.get(h1_i, k),
+                    after_settling.x.get(h1_i, k),
+                    cap_state.x.get(h1_i, k),
+                    after_settling.x.get(h1_i, k) - cap_state.x.get(h1_i, k),
+                );
+            }
+            assert!(
+                set_max_x < 0.25 * raw_max_x,
+                "{}: expected after_settling max|dX| ({set_max_x:.3e}) < 0.25 * raw_mod ({raw_max_x:.3e})",
+                spec.label
+            );
+        }
     }
 }
 
@@ -449,4 +525,97 @@ fn saved_mod_start_smoke_timing_and_1p3m_no_double_first_step() {
             spec.label
         );
     }
+}
+
+#[test]
+fn star_run_default_start_uses_mod_and_respects_overrides() {
+    let mesa = mesa_dir();
+    let bin = env!("CARGO_BIN_EXE_star_run");
+    let header = mesa.join("star/test_suite/timing/inlist_timing_header");
+    let tmp = std::env::temp_dir().join(format!(
+        "spyres-star-run-default-mod-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).expect("mkdir");
+
+    // 1. STAR_START unset, dir = "-", control, 1 step -> runs from .mod.
+    let out1 = tmp.join("mod_default");
+    std::fs::create_dir_all(&out1).expect("mkdir out1");
+    let st1 = std::process::Command::new(bin)
+        .env("STAR_INLISTS", &header)
+        .env_remove("STAR_START")
+        .env_remove("STAR_START_LATE")
+        .env_remove("STAR_ALLOW_MISSING")
+        .env("MESA_DIR", &mesa)
+        .args(["-", out1.to_str().expect("out1"), "control", "1"])
+        .output()
+        .expect("run star_run default mod");
+    assert!(
+        st1.status.success(),
+        "default mod failed: {}",
+        String::from_utf8_lossy(&st1.stderr)
+    );
+    let run_txt =
+        std::fs::read_to_string(out1.join("run.txt")).expect("run.txt");
+    assert!(
+        run_txt.contains("saved model"),
+        "expected 'saved model' in run.txt:\n{run_txt}"
+    );
+    let hist = std::fs::read_to_string(out1.join("LOGS/history.data"))
+        .expect("history.data");
+    assert!(
+        hist.lines()
+            .any(|l| l.split_whitespace().next() == Some("1")),
+        "expected model 1 in history.data:\n{hist}"
+    );
+
+    // 2. Explicit STAR_START=capture with nonexistent dir -> missing capture.
+    let out2 = tmp.join("explicit_capture");
+    let st2 = std::process::Command::new(bin)
+        .env("STAR_INLISTS", &header)
+        .env("STAR_START", "capture")
+        .env_remove("STAR_START_LATE")
+        .env_remove("STAR_ALLOW_MISSING")
+        .env("MESA_DIR", &mesa)
+        .args([
+            "/nonexistent-capture",
+            out2.to_str().expect("out2"),
+            "control",
+            "1",
+        ])
+        .output()
+        .expect("run star_run explicit capture");
+    assert!(!st2.status.success());
+    let err2 = String::from_utf8_lossy(&st2.stderr);
+    assert!(
+        err2.contains("cannot be read")
+            && err2.contains("/nonexistent-capture"),
+        "unexpected stderr: {err2}"
+    );
+
+    // 3. STAR_START_LATE=1 with STAR_START unset -> defaults to capture.
+    let out3 = tmp.join("late_default_capture");
+    let st3 = std::process::Command::new(bin)
+        .env("STAR_INLISTS", &header)
+        .env_remove("STAR_START")
+        .env("STAR_START_LATE", "1")
+        .env_remove("STAR_ALLOW_MISSING")
+        .env("MESA_DIR", &mesa)
+        .args([
+            "/nonexistent-capture",
+            out3.to_str().expect("out3"),
+            "control",
+            "1",
+        ])
+        .output()
+        .expect("run star_run late capture");
+    assert!(!st3.status.success());
+    let err3 = String::from_utf8_lossy(&st3.stderr);
+    assert!(
+        err3.contains("cannot be read")
+            && !err3.contains("cannot be used with STAR_START=mod"),
+        "unexpected stderr: {err3}"
+    );
+    let _ = std::fs::remove_dir_all(&tmp);
 }

@@ -64,12 +64,64 @@ pub fn resolve_mod_file(case_dir: &Path, filename: &str) -> Option<PathBuf> {
     std_name.is_file().then_some(std_name)
 }
 
-fn job_f64(report: &Report, name: &str) -> Option<f64> {
-    job_value(report, name)?
-        .trim()
+fn parse_required_f64(report: &Report, name: &str) -> Result<f64, String> {
+    let raw = job_value(report, name)
+        .ok_or_else(|| format!("&star_job {name} is missing or unset"))?;
+    let val =
+        raw.trim()
+            .replace(['D', 'd'], "E")
+            .parse::<f64>()
+            .map_err(|e| {
+                format!(
+                    "&star_job {name} = {raw:?} is not a valid number ({e})"
+                )
+            })?;
+    if !val.is_finite() {
+        return Err(format!("&star_job {name} = {raw:?} must be finite"));
+    }
+    Ok(val)
+}
+
+fn parse_optional_f64(
+    report: &Report,
+    name: &str,
+) -> Result<Option<f64>, String> {
+    let Some(raw) = job_value(report, name) else {
+        return Ok(None);
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    let val = trimmed
         .replace(['D', 'd'], "E")
         .parse::<f64>()
-        .ok()
+        .map_err(|e| {
+            format!("&star_job {name} = {raw:?} is not a valid number ({e})")
+        })?;
+    if !val.is_finite() {
+        return Err(format!("&star_job {name} = {raw:?} must be finite"));
+    }
+    Ok(Some(val))
+}
+
+fn parse_dt_override(
+    report: &Report,
+    switch_name: &str,
+) -> Result<(Option<f64>, Option<f64>), String> {
+    let yr = parse_optional_f64(report, "years_for_initial_dt")?;
+    let sec = parse_optional_f64(report, "seconds_for_initial_dt")?;
+    if let Some(y) = yr.filter(|&v| v > 0.0) {
+        Ok((Some(y), None))
+    } else if let Some(s) = sec.filter(|&v| v > 0.0) {
+        Ok((None, Some(s)))
+    } else {
+        Err(format!(
+            "&star_job {switch_name} = .true. requires positive \
+             years_for_initial_dt or seconds_for_initial_dt \
+             (got years_for_initial_dt={yr:?}, seconds_for_initial_dt={sec:?})"
+        ))
+    }
 }
 
 fn job_bool(report: &Report, name: &str) -> bool {
@@ -78,66 +130,101 @@ fn job_bool(report: &Report, name: &str) -> bool {
 }
 
 /// Extracts [`SavedModSpec`] from a case intake report when
-/// `load_saved_model = .true.` and `load_model_filename` is set.
-#[must_use]
-pub fn parse_saved_mod(header: &Path, report: &Report) -> Option<SavedModSpec> {
+/// `load_saved_model = .true.`. Returns `Ok(None)` when `load_saved_model` is
+/// `.false.` or absent.
+///
+/// # Errors
+/// Returns a message naming the offending `&star_job` control when
+/// `load_saved_model = .true.` and `load_model_filename` is blank/missing, or
+/// when any enabled `set_initial_*` / `limit_initial_dt` override has a
+/// missing, unparseable, non-finite, or out-of-domain value.
+pub fn parse_saved_mod(
+    header: &Path,
+    report: &Report,
+) -> Result<Option<SavedModSpec>, String> {
     if !job_bool(report, "load_saved_model") {
-        return None;
+        return Ok(None);
     }
-    let raw_file = job_value(report, "load_model_filename")?
+    let raw_file = job_value(report, "load_model_filename")
+        .ok_or_else(|| {
+            "&star_job load_saved_model = .true. requires load_model_filename"
+                .to_owned()
+        })?
         .trim_matches('\'')
         .trim();
     if raw_file.is_empty() {
-        return None;
+        return Err("&star_job load_model_filename must not be blank when \
+             load_saved_model = .true."
+            .to_owned());
     }
-    let case_dir = header.parent()?;
+    let case_dir = header.parent().ok_or_else(|| {
+        format!(
+            "cannot determine case directory for header {}",
+            header.display()
+        )
+    })?;
     let path = resolve_mod_file(case_dir, raw_file)
         .unwrap_or_else(|| case_dir.join(raw_file));
     let mut ov = StartOverrides::default();
     if job_bool(report, "set_initial_age") {
-        ov.set_initial_age_yr = job_f64(report, "initial_age");
+        ov.set_initial_age_yr =
+            Some(parse_required_f64(report, "initial_age")?);
     }
     if job_bool(report, "set_initial_model_number") {
-        ov.set_initial_model_number = job_value(report, "initial_model_number")
-            .and_then(|v| v.trim().parse::<u64>().ok());
+        let raw =
+            job_value(report, "initial_model_number").ok_or_else(|| {
+                "&star_job set_initial_model_number = .true. requires \
+             initial_model_number"
+                    .to_owned()
+            })?;
+        ov.set_initial_model_number =
+            Some(raw.trim().parse::<u64>().map_err(|e| {
+                format!(
+                    "&star_job initial_model_number = {raw:?} is not a valid \
+                     u64 ({e})"
+                )
+            })?);
     }
     if job_bool(report, "set_initial_dt") {
-        if let Some(yr) =
-            job_f64(report, "years_for_initial_dt").filter(|&v| v > 0.0)
-        {
-            ov.set_initial_dt_yr = Some(yr);
-        } else if let Some(sec) =
-            job_f64(report, "seconds_for_initial_dt").filter(|&v| v > 0.0)
-        {
-            ov.set_initial_dt_sec = Some(sec);
-        }
+        let (yr, sec) = parse_dt_override(report, "set_initial_dt")?;
+        ov.set_initial_dt_yr = yr;
+        ov.set_initial_dt_sec = sec;
     }
     if job_bool(report, "limit_initial_dt") {
-        if let Some(yr) =
-            job_f64(report, "years_for_initial_dt").filter(|&v| v > 0.0)
-        {
-            ov.limit_initial_dt_yr = Some(yr);
-        } else if let Some(sec) =
-            job_f64(report, "seconds_for_initial_dt").filter(|&v| v > 0.0)
-        {
-            ov.limit_initial_dt_sec = Some(sec);
-        }
+        let (yr, sec) = parse_dt_override(report, "limit_initial_dt")?;
+        ov.limit_initial_dt_yr = yr;
+        ov.limit_initial_dt_sec = sec;
     }
     if job_bool(report, "set_initial_cumulative_energy_error") {
         ov.set_initial_cumulative_energy_error =
-            job_f64(report, "new_cumulative_energy_error");
+            Some(parse_required_f64(report, "new_cumulative_energy_error")?);
     }
     if job_bool(report, "set_initial_number_retries") {
-        ov.set_initial_number_retries =
-            job_value(report, "initial_number_retries")
-                .and_then(|v| v.trim().parse::<i32>().ok());
+        let raw =
+            job_value(report, "initial_number_retries").ok_or_else(|| {
+                "&star_job set_initial_number_retries = .true. requires \
+             initial_number_retries"
+                    .to_owned()
+            })?;
+        let val = raw.trim().parse::<i32>().map_err(|e| {
+            format!(
+                "&star_job initial_number_retries = {raw:?} is not a valid \
+                 i32 ({e})"
+            )
+        })?;
+        if val < 0 {
+            return Err(format!(
+                "&star_job initial_number_retries = {val} must be >= 0"
+            ));
+        }
+        ov.set_initial_number_retries = Some(val);
     }
     ov.net_change = job_bool(report, "change_net")
         || job_bool(report, "change_initial_net");
-    Some(SavedModSpec {
+    Ok(Some(SavedModSpec {
         path,
         overrides: ov,
-    })
+    }))
 }
 
 /// Validates that a case may start natively from a `.mod` file
@@ -736,5 +823,175 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn parse_saved_mod_fails_closed_on_bad_filename_age_and_model() {
+        let h = Path::new("/x/c1/inlist_a_header");
+        let base = [
+            ("load_saved_model", ".true."),
+            ("load_model_filename", "'m.mod'"),
+        ];
+        assert_eq!(
+            parse_saved_mod(
+                h,
+                &report(&[
+                    ("load_saved_model", ".false."),
+                    ("years_for_initial_dt", "-1"),
+                    ("seconds_for_initial_dt", "-1"),
+                ])
+            )
+            .unwrap(),
+            None
+        );
+        let ok = parse_saved_mod(
+            h,
+            &report(&[
+                ("load_saved_model", ".true."),
+                ("load_model_filename", "'m.mod'"),
+                ("set_initial_dt", ".false."),
+                ("limit_initial_dt", ".false."),
+                ("years_for_initial_dt", "-1"),
+                ("seconds_for_initial_dt", "-1"),
+            ]),
+        )
+        .unwrap()
+        .expect("saved mod");
+        assert_eq!(ok.overrides.set_initial_dt_yr, None);
+        assert_eq!(ok.overrides.set_initial_dt_sec, None);
+
+        let check_err = |extra: &[(&str, &str)], needle: &str| {
+            let mut lines = base.to_vec();
+            lines.extend_from_slice(extra);
+            let err = parse_saved_mod(h, &report(&lines)).unwrap_err();
+            assert!(
+                err.contains(needle),
+                "expected '{needle}' in error '{err}' for {extra:?}"
+            );
+        };
+        let err = parse_saved_mod(
+            h,
+            &report(&[
+                ("load_saved_model", ".true."),
+                ("load_model_filename", "'   '"),
+            ]),
+        )
+        .unwrap_err();
+        assert!(err.contains("load_model_filename"), "{err}");
+        let err =
+            parse_saved_mod(h, &report(&[("load_saved_model", ".true.")]))
+                .unwrap_err();
+        assert!(err.contains("load_model_filename"), "{err}");
+        check_err(&[("set_initial_age", ".true.")], "initial_age");
+        check_err(
+            &[("set_initial_age", ".true."), ("initial_age", "abc")],
+            "initial_age",
+        );
+        check_err(
+            &[("set_initial_age", ".true."), ("initial_age", "NaN")],
+            "initial_age",
+        );
+        check_err(
+            &[("set_initial_model_number", ".true.")],
+            "initial_model_number",
+        );
+        check_err(
+            &[
+                ("set_initial_model_number", ".true."),
+                ("initial_model_number", "-5"),
+            ],
+            "initial_model_number",
+        );
+    }
+
+    #[test]
+    fn parse_saved_mod_fails_closed_on_bad_dt_energy_and_retries() {
+        let h = Path::new("/x/c1/inlist_a_header");
+        let base = [
+            ("load_saved_model", ".true."),
+            ("load_model_filename", "'m.mod'"),
+        ];
+        let check_err = |extra: &[(&str, &str)], needle: &str| {
+            let mut lines = base.to_vec();
+            lines.extend_from_slice(extra);
+            let err = parse_saved_mod(h, &report(&lines)).unwrap_err();
+            assert!(
+                err.contains(needle),
+                "expected '{needle}' in error '{err}' for {extra:?}"
+            );
+        };
+        check_err(
+            &[
+                ("set_initial_dt", ".true."),
+                ("years_for_initial_dt", "-1"),
+                ("seconds_for_initial_dt", "-1"),
+            ],
+            "set_initial_dt",
+        );
+        check_err(
+            &[
+                ("limit_initial_dt", ".true."),
+                ("years_for_initial_dt", "0"),
+                ("seconds_for_initial_dt", "-1"),
+            ],
+            "limit_initial_dt",
+        );
+        check_err(
+            &[
+                ("set_initial_dt", ".true."),
+                ("years_for_initial_dt", "inf"),
+            ],
+            "years_for_initial_dt",
+        );
+        check_err(
+            &[
+                ("limit_initial_dt", ".true."),
+                ("seconds_for_initial_dt", "bad"),
+            ],
+            "seconds_for_initial_dt",
+        );
+        check_err(
+            &[("set_initial_cumulative_energy_error", ".true.")],
+            "new_cumulative_energy_error",
+        );
+        check_err(
+            &[
+                ("set_initial_cumulative_energy_error", ".true."),
+                ("new_cumulative_energy_error", "NaN"),
+            ],
+            "new_cumulative_energy_error",
+        );
+        check_err(
+            &[("set_initial_number_retries", ".true.")],
+            "initial_number_retries",
+        );
+        check_err(
+            &[
+                ("set_initial_number_retries", ".true."),
+                ("initial_number_retries", "-1"),
+            ],
+            "initial_number_retries",
+        );
+        check_err(
+            &[
+                ("set_initial_number_retries", ".true."),
+                ("initial_number_retries", "notint"),
+            ],
+            "initial_number_retries",
+        );
+        let mut ok_lines = base.to_vec();
+        ok_lines.extend_from_slice(&[
+            ("set_initial_age", ".true."),
+            ("initial_age", "1.5d2"),
+            ("set_initial_dt", ".true."),
+            ("years_for_initial_dt", "2.0D3"),
+            ("set_initial_number_retries", ".true."),
+            ("initial_number_retries", "0"),
+        ]);
+        let parsed =
+            parse_saved_mod(h, &report(&ok_lines)).unwrap().expect("ok");
+        assert_eq!(parsed.overrides.set_initial_age_yr, Some(150.0));
+        assert_eq!(parsed.overrides.set_initial_dt_yr, Some(2000.0));
+        assert_eq!(parsed.overrides.set_initial_number_retries, Some(0));
     }
 }
