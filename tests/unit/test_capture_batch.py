@@ -308,6 +308,12 @@ def test_capture_batch_workflow_schema_and_safety() -> None:
     assert "--capture-commit" in run_step["run"]
     assert "--expected-engine-commit" in run_step["run"]
     assert "--expected-capture-commit" in run_step["run"]
+    install_step = next(
+        s for s in cap_steps if s.get("name") == "Install SPYRES from the wheel"
+    )
+    assert "capture-src/src/spyres/lab" in install_step["run"]
+    assert "PYTHONPATH=" not in install_step["run"]
+    assert "--stage-inlist" in install_step["run"]
 
     for job_name, job in jobs.items():
         for step in job["steps"]:
