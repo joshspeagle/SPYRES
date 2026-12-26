@@ -647,6 +647,7 @@ def _trace_star_once(
     via_config: bool,
     mesa_dir: str | None,
     extras_handler: str | None,
+    stage_inlist: str | None = None,
 ) -> dict[str, Any]:
     if not via_config:
         return dict(
@@ -661,8 +662,11 @@ def _trace_star_once(
                 numerics_mode=numerics_mode,
                 allow_unsupported_controls=allow_unsupported_controls,
                 extras=extras,
+                stage_inlist=stage_inlist,
             )
         )
+    if stage_inlist is not None:
+        raise ValueError("stage_inlist cannot be combined with via_config=True")
     with tempfile.TemporaryDirectory(prefix="spyres_cfg_") as cfg_tmp:
         staged = config_stage.stage_case_config(
             target_dir,
@@ -709,21 +713,38 @@ def run_star_case_with_stage_logs(
     via_config: bool = False,
     mesa_dir: str | None = None,
     extras_handler: str | None = None,
+    stage_inlist: str | None = None,
 ) -> dict[str, Any]:
     """Execute one ``star`` case, snapshotting ``stage_logs/`` and artifacts."""
+    if stage_inlist is not None:
+        stage_inlist = stage_inlist.strip()
+        if not stage_inlist:
+            raise ValueError("stage_inlist must not be empty")
+        if not skip_optional:
+            raise ValueError(
+                "stage_inlist cannot be combined with skip_optional=False"
+            )
+        if via_config:
+            raise ValueError(
+                "stage_inlist cannot be combined with via_config=True"
+            )
     eff_extras_single = (
         extras
         if extras is not None
         else (extras_resolver(case_dir) if extras_resolver else None)
     )
     single_extras_meta = _extras_provenance_meta(eff_extras_single)
-    if not is_logs_dir or (case_dir / "inlist_multi_stars_job").is_file():
+    if (
+        stage_inlist is not None
+        or not is_logs_dir
+        or (case_dir / "inlist_multi_stars_job").is_file()
+    ):
         if keep_artifacts and is_logs_dir:
             out_target.mkdir(parents=True, exist_ok=True)
             with tempfile.TemporaryDirectory(prefix="spyres_stage_") as tmp_dir:
                 staged_dir = _stage_case_tree(case_dir, pathlib.Path(tmp_dir))
                 pre_snap = snapshot_dir_hashes(staged_dir)
-                default_inlist = (
+                default_inlist = stage_inlist or (
                     "inlist"
                     if (staged_dir / "inlist").is_file()
                     else "inlist_multi_stars_job"
@@ -745,6 +766,7 @@ def run_star_case_with_stage_logs(
                     via_config=via_config,
                     mesa_dir=mesa_dir,
                     extras_handler=extras_handler,
+                    stage_inlist=stage_inlist,
                 )
                 _attach_extras_to_run_record(
                     out_target / "run_record.json", single_extras_meta
@@ -766,6 +788,7 @@ def run_star_case_with_stage_logs(
             via_config=via_config,
             mesa_dir=mesa_dir,
             extras_handler=extras_handler,
+            stage_inlist=stage_inlist,
         )
         if is_logs_dir:
             _attach_extras_to_run_record(

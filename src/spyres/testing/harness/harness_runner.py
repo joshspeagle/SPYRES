@@ -66,6 +66,7 @@ def run_trace_inprocess(
     extras: Any = None,
     via_config: bool = False,
     mesa_dir: str | None = None,
+    stage_inlist: str | None = None,
 ) -> dict[str, Any]:
     """Invoke the compiled Safe Rust tracer directly in the current process.
 
@@ -99,6 +100,20 @@ def run_trace_inprocess(
     """
     if max_steps is not None and max_steps < 0:
         raise ValueError(f"max_steps must be non-negative, got {max_steps}")
+    if stage_inlist is not None:
+        stage_inlist = stage_inlist.strip()
+        if not stage_inlist:
+            raise ValueError("stage_inlist must not be empty")
+        if suite != "star":
+            raise ValueError("stage_inlist supports only the 'star' suite")
+        if not skip_optional:
+            raise ValueError(
+                "stage_inlist cannot be combined with skip_optional=False"
+            )
+        if via_config:
+            raise ValueError(
+                "stage_inlist cannot be combined with via_config=True"
+            )
     eff_mode = runner_paths.resolve_effective_numerics_mode(numerics_mode)
     if is_logs_dir:
         out_target.mkdir(parents=True, exist_ok=True)
@@ -132,6 +147,7 @@ def run_trace_inprocess(
             via_config=via_config,
             mesa_dir=mesa_dir,
             extras_handler=extras_factory,
+            stage_inlist=stage_inlist,
         )
     resolved_extras = extras
     if resolved_extras is None and factory is not None:
@@ -218,6 +234,7 @@ _RUST_WORKER_BOOTSTRAP = "\n".join(
         "g.add_argument('--explicit-file', action='store_true')",
         "p.add_argument('--max-steps', type=int, default=None)",
         "p.add_argument('--full-stages', action='store_true')",
+        "p.add_argument('--stage-inlist', default=None)",
         "p.add_argument('--respect-intervals', action='store_true')",
         "p.add_argument('--write-profiles', action='store_true')",
         "p.add_argument('--keep-artifacts', action='store_true')",
@@ -248,6 +265,7 @@ _RUST_WORKER_BOOTSTRAP = "\n".join(
         "        ),",
         "        via_config=bool(ns.via_config),",
         "        mesa_dir=ns.mesa_dir,",
+        "        stage_inlist=ns.stage_inlist,",
         "    )",
         "elif (",
         "    ns.suite in ('binary', 'astero')",
@@ -459,6 +477,7 @@ def _run_traced_worker(
     step_cap: int | None = None,
     via_config: bool = False,
     mesa_dir: str | None = None,
+    stage_inlist: str | None = None,
 ) -> _trace_types.TraceRunOutcome:
     case_name = case_dir.name
     with tempfile.TemporaryDirectory(prefix="spyres_worker_") as meta_dir:
@@ -506,6 +525,8 @@ def _run_traced_worker(
             cmd.extend(["--max-steps", str(max_steps)])
         if not skip_optional:
             cmd.append("--full-stages")
+        if stage_inlist is not None:
+            cmd.extend(["--stage-inlist", stage_inlist])
         if respect_intervals:
             cmd.append("--respect-intervals")
         if write_profiles:
@@ -750,6 +771,7 @@ def run_traced_case(
     mesa_dir: str | None = None,
     rust_extras: bool = False,
     rust_extras_bin: str | pathlib.Path | None = None,
+    stage_inlist: str | None = None,
 ) -> _trace_types.TraceRunOutcome:
     """Execute one upstream case with optional wall-time and RSS guards.
 
@@ -806,6 +828,24 @@ def run_traced_case(
         raise ValueError(f"max_steps must be non-negative, got {max_steps}")
     if rates_cache not in ("warm", "cold"):
         raise ValueError(f"rates_cache must be warm or cold, got {rates_cache}")
+    if stage_inlist is not None:
+        stage_inlist = stage_inlist.strip()
+        if not stage_inlist:
+            raise ValueError("stage_inlist must not be empty")
+        if suite != "star":
+            raise ValueError("stage_inlist supports only the 'star' suite")
+        if not skip_optional:
+            raise ValueError(
+                "stage_inlist cannot be combined with skip_optional=False"
+            )
+        if via_config:
+            raise ValueError(
+                "stage_inlist cannot be combined with via_config=True"
+            )
+        if rust_extras:
+            raise ValueError(
+                "stage_inlist cannot be combined with rust_extras=True"
+            )
     eff_mode = runner_paths.resolve_effective_numerics_mode(numerics_mode)
 
     def once(
@@ -842,6 +882,7 @@ def run_traced_case(
                 mesa_dir=mesa_dir,
                 rust_extras=rust_extras,
                 rust_extras_bin=rust_extras_bin,
+                stage_inlist=stage_inlist,
             )
 
     seed_dir = _resolve_warm_seed_dir() if rates_cache == "warm" else None
@@ -1058,10 +1099,18 @@ def _run_traced_case_once(
     mesa_dir: str | None = None,
     rust_extras: bool = False,
     rust_extras_bin: str | pathlib.Path | None = None,
+    stage_inlist: str | None = None,
 ) -> _trace_types.TraceRunOutcome:
     """Run one case once, without the stale-output clearing of the caller."""
     if via_config and rust_extras:
         raise ValueError("via_config and rust_extras cannot be combined")
+    if stage_inlist is not None and (
+        suite != "star" or not skip_optional or via_config or rust_extras
+    ):
+        raise ValueError(
+            "stage_inlist requires suite='star', skip_optional=True, "
+            "via_config=False, and rust_extras=False"
+        )
     eff_mode = runner_paths.resolve_effective_numerics_mode(numerics_mode)
     case_name = case_dir.name
     t0 = time.monotonic()
@@ -1117,6 +1166,7 @@ def _run_traced_case_once(
             step_cap=step_cap,
             via_config=via_config,
             mesa_dir=mesa_dir,
+            stage_inlist=stage_inlist,
         )
 
     # The in-process path does not capture stdout (stdout_text stays None),
@@ -1138,6 +1188,7 @@ def _run_traced_case_once(
             extras_factory=extras_factory,
             via_config=via_config,
             mesa_dir=mesa_dir,
+            stage_inlist=stage_inlist,
         )
         wall = time.monotonic() - t0
         hist = runner_paths.locate_written_history(

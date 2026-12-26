@@ -671,6 +671,285 @@ pub fn run_test_suite_case_with_extras(
     Ok(report)
 }
 
+/// Executes a single `do_one` stage matching `stage_inlist` (with preceding
+/// `MESA_SKIP_OPTIONAL=t` checkpoint copies) from an upstream MESA
+/// `test_suite` case directory (`#2222`).
+///
+/// Scans the full `./rn` script to locate `stage_inlist` even when it sits
+/// inside an optional `else` branch, executes only the active
+/// `MESA_SKIP_OPTIONAL=t` `cp` mappings from strictly earlier blocks, and
+/// runs the target `do_one` alone as `stage_1` (so `SPYRES_STEPDUMP_STAGE=1`
+/// selects it). Fails closed when `skip_optional` is `false`, `stage_inlist`
+/// is empty, missing, duplicated, or belongs to a `multi_stars` job.
+///
+/// # Errors
+/// Returns [`StarError`] if arguments, `./rn` selection, inlist parsing,
+/// stage execution, or log output fails.
+#[allow(clippy::too_many_arguments)]
+pub fn run_test_suite_case_for_stage_inlist(
+    orig_case_dir: &Path,
+    stage_inlist: &str,
+    skip_optional: bool,
+    max_steps_per_stage: Option<usize>,
+    verify_restart: bool,
+    logs_opts: StarLogsOptions<'_>,
+    load_opts: InlistLoadOptions,
+    extras: &mut dyn StarExtras,
+) -> Result<CaseRunReport, StarError> {
+    if !skip_optional {
+        return Err(StarError::InvalidInput(String::from(
+            "stage_inlist cannot be combined with skip_optional=false (--full-stages)",
+        )));
+    }
+    let trimmed = stage_inlist.trim();
+    if trimmed.is_empty() {
+        return Err(StarError::InvalidInput(String::from(
+            "stage_inlist must not be empty",
+        )));
+    }
+    let (report, _record) = run_star_case_inner(
+        orig_case_dir,
+        StarRunOptions {
+            skip_optional: true,
+            max_steps_per_stage,
+            verify_restart,
+            logs_opts,
+            load_opts,
+        },
+        extras,
+        Vec::new(),
+        Some(trimmed),
+    )?;
+    Ok(report)
+}
+
+/// Evaluates whether an `if`/`elif` line conditions on `MESA_SKIP_OPTIONAL`.
+/// Returns `Some(true)`/`Some(false)` for `skip_optional = true`, or `None`
+/// when unrelated.
+fn eval_skip_optional_cond(toks: &[&str], skip_optional: bool) -> Option<bool> {
+    let has_skip = toks.iter().any(|t| t.contains("MESA_SKIP_OPTIONAL"));
+    let has_run = toks.iter().any(|t| t.contains("MESA_RUN_OPTIONAL"));
+    if !has_skip && !has_run {
+        return None;
+    }
+    let has_z = toks.contains(&"-z");
+    let negated = toks.iter().filter(|&&t| t == "!").count() % 2 == 1;
+    let var_nonempty = if has_run {
+        !skip_optional
+    } else {
+        skip_optional
+    };
+    let base = if has_z { !var_nonempty } else { var_nonempty };
+    Some(if negated { !base } else { base })
+}
+
+/// Updates the `MESA_SKIP_OPTIONAL=t` branch stack for `if`/`elif`/`else`/`fi`.
+/// Returns `true` when `head` was a control-flow keyword and handled.
+fn update_skip_if_stack(
+    head: &str,
+    toks: &[&str],
+    if_stack: &mut Vec<(bool, bool, Option<bool>, usize)>,
+    prior_len: usize,
+) -> bool {
+    match head {
+        "if" | "if[" => {
+            let parent_active = if_stack
+                .last()
+                .is_none_or(|&(pa, _, cur, _)| pa && cur != Some(false));
+            let branch = eval_skip_optional_cond(toks, true);
+            if_stack.push((
+                parent_active,
+                branch == Some(true),
+                branch,
+                prior_len,
+            ));
+            true
+        }
+        "elif" | "elif[" => {
+            if let Some(top) = if_stack.last_mut() {
+                if top.1 {
+                    top.2 = Some(false);
+                } else if top.2.is_some() {
+                    let branch = eval_skip_optional_cond(toks, true);
+                    if branch == Some(true) {
+                        top.1 = true;
+                        top.2 = Some(true);
+                    } else if branch == Some(false) {
+                        top.2 = Some(false);
+                    } else {
+                        top.1 = true;
+                        top.2 = None;
+                    }
+                }
+            }
+            true
+        }
+        "else" => {
+            if let Some(top) = if_stack.last_mut() {
+                if top.1 {
+                    top.2 = Some(false);
+                } else if let Some(prev) = top.2 {
+                    let nxt = !prev;
+                    top.1 = top.1 || nxt;
+                    top.2 = Some(nxt);
+                }
+            }
+            true
+        }
+        "fi" => {
+            if_stack.pop();
+            true
+        }
+        "then" => true,
+        _ => false,
+    }
+}
+
+/// Parses a `cp [flags] <src> <dst>` statement into [`RnStage::CopyCheckpoint`].
+fn parse_cp_stage(toks: &[&str]) -> Option<RnStage> {
+    let mut operands = Vec::new();
+    let mut after_sep = false;
+    for arg in &toks[1..] {
+        if !after_sep && *arg == "--" {
+            after_sep = true;
+            continue;
+        }
+        if !after_sep && arg.starts_with('-') && arg.len() > 1 {
+            continue;
+        }
+        operands.push(*arg);
+    }
+    if operands.len() >= 2 {
+        Some(RnStage::CopyCheckpoint {
+            src_mod: operands[0].to_string(),
+            dst_mod: operands[1].to_string(),
+        })
+    } else {
+        None
+    }
+}
+
+/// Finds the unique `RnStage::DoOne` matching `trimmed` across the full
+/// `./rn` script (including `else` branches), rejecting `multi_stars` cases.
+fn find_target_do_one_stage(
+    case_dir: &Path,
+    trimmed: &str,
+) -> Result<RnStage, StarError> {
+    if trimmed.is_empty() {
+        return Err(StarError::InvalidInput(String::from(
+            "stage_inlist must not be empty",
+        )));
+    }
+    let (full_stages, multi_stars) =
+        parse_rn_stages_with_multi_stars(case_dir, false)?;
+    if multi_stars.is_some() {
+        return Err(StarError::InvalidInput(format!(
+            "stage_inlist '{trimmed}' is not supported for multi_stars cases"
+        )));
+    }
+    let full_matches: Vec<&RnStage> = full_stages
+        .iter()
+        .filter(
+            |s| matches!(s, RnStage::DoOne { inlist, .. } if inlist == trimmed),
+        )
+        .collect();
+    if full_matches.is_empty() {
+        return Err(StarError::InvalidInput(format!(
+            "stage_inlist '{trimmed}' not found in case rn script"
+        )));
+    }
+    if full_matches.len() > 1 {
+        return Err(StarError::InvalidInput(format!(
+            "stage_inlist '{trimmed}' matches {} do_one stages in case rn script; expected 1",
+            full_matches.len()
+        )));
+    }
+    Ok(full_matches[0].clone())
+}
+
+/// Selects the active `MESA_SKIP_OPTIONAL=t` checkpoint copies from strictly
+/// earlier blocks in `./rn` plus the single `RnStage::DoOne` matching
+/// `target_inlist` (`#2222`).
+fn select_stage_inlist_stages(
+    case_dir: &Path,
+    target_inlist: &str,
+) -> Result<Vec<RnStage>, StarError> {
+    let trimmed = target_inlist.trim();
+    let target_stage = find_target_do_one_stage(case_dir, trimmed)?;
+    let rn_path = case_dir.join("rn");
+    if !rn_path.is_file() {
+        return Ok(vec![target_stage]);
+    }
+    let text = fs::read_to_string(&rn_path).map_err(|e| {
+        StarError::IoError(format!("failed to read {}: {e}", rn_path.display()))
+    })?;
+    let mut if_stack: Vec<(bool, bool, Option<bool>, usize)> = Vec::new();
+    let mut prior_copies: Vec<RnStage> = Vec::new();
+    let mut found_in_rn = false;
+    let mut pending = String::new();
+    for raw_line in text.lines() {
+        let stripped = raw_line.split('#').next().unwrap_or("").trim();
+        if stripped.is_empty() {
+            continue;
+        }
+        if let Some(cont) = stripped.strip_suffix('\\') {
+            pending.push_str(cont);
+            pending.push(' ');
+            continue;
+        }
+        pending.push_str(stripped);
+        let logical = std::mem::take(&mut pending);
+        for stmt in logical.split(';') {
+            let toks: Vec<&str> = stmt.split_whitespace().collect();
+            let Some(&head) = toks.first() else {
+                continue;
+            };
+            if update_skip_if_stack(
+                head,
+                &toks,
+                &mut if_stack,
+                prior_copies.len(),
+            ) {
+                continue;
+            }
+            let active_skip = if_stack
+                .last()
+                .is_none_or(|&(pa, _, cur, _)| pa && cur != Some(false));
+            if head == "do_one" {
+                let inlist = toks
+                    .get(1)
+                    .copied()
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("inlist");
+                if inlist == trimmed {
+                    // Discard any `MESA_SKIP_OPTIONAL=t` fallback copy from
+                    // the same enclosing `if` block.
+                    if let Some(&(_, _, _, block_start)) = if_stack.first() {
+                        prior_copies.truncate(block_start);
+                    }
+                    found_in_rn = true;
+                    break;
+                }
+            } else if active_skip && head == "cp" {
+                if let Some(cp) = parse_cp_stage(&toks) {
+                    prior_copies.push(cp);
+                }
+            }
+        }
+        if found_in_rn {
+            break;
+        }
+    }
+    if !found_in_rn {
+        return Err(StarError::InvalidInput(format!(
+            "stage_inlist '{trimmed}' could not be located uniquely in {}",
+            rn_path.display()
+        )));
+    }
+    prior_copies.push(target_stage);
+    Ok(prior_copies)
+}
+
 /// Executes [`run_star_case`] and returns the assembled `spyres-run-record/1`
 /// provenance record alongside the [`CaseRunReport`].
 ///
@@ -728,6 +1007,17 @@ pub(crate) fn run_star_case_with_unstaged_logs(
     extras: &mut dyn StarExtras,
     unstaged_logs: Vec<(String, ControlWriteLog)>,
 ) -> Result<(CaseRunReport, RunRecord), StarError> {
+    run_star_case_inner(orig_case_dir, opts, extras, unstaged_logs, None)
+}
+
+#[allow(clippy::too_many_lines)]
+fn run_star_case_inner(
+    orig_case_dir: &Path,
+    opts: StarRunOptions<'_>,
+    extras: &mut dyn StarExtras,
+    unstaged_logs: Vec<(String, ControlWriteLog)>,
+    stage_inlist: Option<&str>,
+) -> Result<(CaseRunReport, RunRecord), StarError> {
     let StarRunOptions {
         skip_optional,
         max_steps_per_stage,
@@ -750,8 +1040,10 @@ pub(crate) fn run_star_case_with_unstaged_logs(
         .unwrap_or("unknown")
         .to_string();
 
-    let (rn_stages, multi_stars) =
-        parse_rn_stages_with_multi_stars(case_dir, skip_optional)?;
+    let (rn_stages, multi_stars) = match stage_inlist {
+        Some(target) => (select_stage_inlist_stages(case_dir, target)?, None),
+        None => parse_rn_stages_with_multi_stars(case_dir, skip_optional)?,
+    };
 
     let mut last_stage_model: Option<StarModel> = None;
     let mut stage_reports = Vec::with_capacity(rn_stages.len());
@@ -2387,5 +2679,114 @@ max_model_number = 1
             .is_file());
         assert!(!out_root.join("LOGS").exists());
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn select_stage_inlist_keeps_prior_skip_optional_copies_and_rejects_bad_targets(
+    ) {
+        let root = scratch_dir("stage_inlist_rn");
+        fs::create_dir_all(&root).unwrap();
+        let rn = r#"#!/usr/bin/env bash
+if [ -n "$MESA_SKIP_OPTIONAL" ]; then
+   cp standard_a.mod a.mod
+else
+   do_one inlist_a_header a.mod
+   cp a.mod standard_a.mod
+fi
+
+if [ -n "$MESA_SKIP_OPTIONAL" ]; then
+   cp standard_b.mod b.mod
+else
+   do_one inlist_b_header b.mod
+   cp b.mod standard_b.mod
+fi
+
+do_one inlist_c_header final.mod
+"#;
+        fs::write(root.join("rn"), rn).unwrap();
+
+        let selected =
+            select_stage_inlist_stages(&root, "inlist_b_header").unwrap();
+        assert_eq!(
+            selected,
+            vec![
+                RnStage::CopyCheckpoint {
+                    src_mod: "standard_a.mod".to_string(),
+                    dst_mod: "a.mod".to_string(),
+                },
+                RnStage::DoOne {
+                    inlist: "inlist_b_header".to_string(),
+                    output_mod: Some("b.mod".to_string()),
+                    logs_dir: None,
+                },
+            ]
+        );
+
+        let selected_c =
+            select_stage_inlist_stages(&root, "inlist_c_header").unwrap();
+        assert_eq!(
+            selected_c,
+            vec![
+                RnStage::CopyCheckpoint {
+                    src_mod: "standard_a.mod".to_string(),
+                    dst_mod: "a.mod".to_string(),
+                },
+                RnStage::CopyCheckpoint {
+                    src_mod: "standard_b.mod".to_string(),
+                    dst_mod: "b.mod".to_string(),
+                },
+                RnStage::DoOne {
+                    inlist: "inlist_c_header".to_string(),
+                    output_mod: Some("final.mod".to_string()),
+                    logs_dir: None,
+                },
+            ]
+        );
+
+        let err_missing =
+            select_stage_inlist_stages(&root, "inlist_nope").unwrap_err();
+        assert!(
+            err_missing.to_string().contains("not found"),
+            "{err_missing}"
+        );
+
+        let err_empty = select_stage_inlist_stages(&root, "   ").unwrap_err();
+        assert!(
+            err_empty.to_string().contains("must not be empty"),
+            "{err_empty}"
+        );
+
+        // Duplicate `do_one` target must fail closed.
+        let dup_root = scratch_dir("stage_inlist_dup");
+        fs::create_dir_all(&dup_root).unwrap();
+        fs::write(
+            dup_root.join("rn"),
+            "do_one inlist_dup a.mod\ndo_one inlist_dup b.mod\n",
+        )
+        .unwrap();
+        let err_dup =
+            select_stage_inlist_stages(&dup_root, "inlist_dup").unwrap_err();
+        assert!(err_dup.to_string().contains("matches 2"), "{err_dup}");
+
+        // `skip_optional = false` must fail closed before running.
+        let mut extras = DefaultStarExtras;
+        let err_skip = run_test_suite_case_for_stage_inlist(
+            &root,
+            "inlist_b_header",
+            false,
+            Some(1),
+            false,
+            StarLogsOptions::default(),
+            InlistLoadOptions::default(),
+            &mut extras,
+        )
+        .unwrap_err();
+        assert!(
+            err_skip.to_string().contains("skip_optional=false"),
+            "{err_skip}"
+        );
+
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&dup_root);
     }
 }

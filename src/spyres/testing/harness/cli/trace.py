@@ -46,6 +46,7 @@ def _run_worker(argv: list[str]) -> int:
     mode.add_argument("--explicit-file", action="store_true")
     parser.add_argument("--max-steps", type=_non_negative_int, default=None)
     parser.add_argument("--full-stages", action="store_true")
+    parser.add_argument("--stage-inlist", default=None)
     parser.add_argument("--respect-intervals", action="store_true")
     parser.add_argument("--write-profiles", action="store_true")
     parser.add_argument("--keep-artifacts", action="store_true")
@@ -75,6 +76,7 @@ def _run_worker(argv: list[str]) -> int:
         extras_factory=ns.extras_factory,
         via_config=bool(ns.via_config),
         mesa_dir=ns.mesa_dir,
+        stage_inlist=ns.stage_inlist,
     )
     payload = {
         "termination_code": rep.get("termination_code", ""),
@@ -199,6 +201,17 @@ def _build_trace_parser() -> argparse.ArgumentParser:
         "--full-stages",
         action="store_true",
         help="Execute optional early ./rn stages instead of skipping them.",
+    )
+    parser.add_argument(
+        "--stage-inlist",
+        default=None,
+        metavar="HEADER",
+        help=(
+            "Run only the single ./rn do_one stage matching HEADER as stage 1 "
+            "using preceding MESA_SKIP_OPTIONAL=t shipped .mod copies "
+            "(star suite only; mutually exclusive with --full-stages, "
+            "--photo, --restart, and --via-config)."
+        ),
     )
     parser.add_argument(
         "--respect-intervals",
@@ -645,6 +658,19 @@ def trace_main(argv: list[str] | None = None) -> int:
             parser.error("--restart-stage requires --restart")
         if ns.suite != "star":
             parser.error("--restart-stage supports only the 'star' suite")
+    if ns.stage_inlist is not None:
+        if not ns.stage_inlist.strip():
+            parser.error("--stage-inlist must not be empty")
+        if ns.suite != "star":
+            parser.error("--stage-inlist supports only the 'star' suite")
+        if ns.full_stages:
+            parser.error("--stage-inlist cannot be combined with --full-stages")
+        if ns.photo is not None:
+            parser.error("--stage-inlist cannot be combined with --photo")
+        if ns.restart is not None:
+            parser.error("--stage-inlist cannot be combined with --restart")
+        if getattr(ns, "via_config", False):
+            parser.error("--stage-inlist cannot be combined with --via-config")
     eff_mode = runner_paths.resolve_effective_numerics_mode(ns.numerics_mode)
     case_dir = runner_paths.resolve_case_dir(
         ns.suite, ns.case, mesa_dir=ns.mesa_dir
@@ -779,6 +805,7 @@ def trace_main(argv: list[str] | None = None) -> int:
             timeout_sec=ns.timeout_sec,
             max_rss_gb=max_rss_gb,
             rates_cache=ns.rates_cache,
+            stage_inlist=ns.stage_inlist,
         )
     print(f"rates cache: {outcome.rates_cache_state}", file=sys.stderr)
     mesa_total_steps: int | None = None

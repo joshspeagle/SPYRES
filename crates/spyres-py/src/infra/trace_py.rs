@@ -20,7 +20,8 @@ use spyres_runner::{
     run_binary_test_suite_case_with_extras,
     run_binary_test_suite_photo_restart_with_extras,
     run_binary_test_suite_restart_with_extras, run_star_config_with_run_record,
-    run_test_suite_case_with_extras, run_test_suite_photo_restart_with_extras,
+    run_test_suite_case_for_stage_inlist, run_test_suite_case_with_extras,
+    run_test_suite_photo_restart_with_extras,
     run_test_suite_restart_with_extras,
 };
 use spyres_schema::run_record::RunRecord;
@@ -225,7 +226,8 @@ pub fn trace_binary_photo_restart<'py>(
     is_logs_dir=true,
     numerics_mode=None,
     allow_unsupported_controls=false,
-    extras=None
+    extras=None,
+    stage_inlist=None
 ))]
 #[allow(clippy::too_many_arguments)]
 pub fn trace_star_case<'py>(
@@ -240,6 +242,7 @@ pub fn trace_star_case<'py>(
     numerics_mode: Option<&str>,
     allow_unsupported_controls: bool,
     extras: Option<Py<PyAny>>,
+    stage_inlist: Option<&str>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let mode = parse_opt_mode(numerics_mode)?;
     let load_opts = InlistLoadOptions {
@@ -253,8 +256,18 @@ pub fn trace_star_case<'py>(
         write_profiles,
     );
     let rep = run_with_star_extras(py, extras, |ex| {
-        run_in_opt_mode(mode, || {
-            run_test_suite_case_with_extras(
+        run_in_opt_mode(mode, || match stage_inlist {
+            Some(target) => run_test_suite_case_for_stage_inlist(
+                Path::new(case_dir),
+                target,
+                skip_optional,
+                max_steps_per_stage,
+                false,
+                opts,
+                load_opts,
+                ex,
+            ),
+            None => run_test_suite_case_with_extras(
                 Path::new(case_dir),
                 skip_optional,
                 max_steps_per_stage,
@@ -262,7 +275,7 @@ pub fn trace_star_case<'py>(
                 opts,
                 load_opts,
                 ex,
-            )
+            ),
         })
     })?;
     case_report_to_pydict(py, &rep)

@@ -198,3 +198,166 @@ def test_cli_module_exposes_valid_file_path_when_argv_set(
         assert capsys.readouterr().err == ""
     finally:
         sys.argv = old_argv
+
+
+@pytest.mark.parametrize(
+    ("extra_args", "match"),
+    [
+        (["--stage-inlist", "   "], "must not be empty"),
+        (["--stage-inlist", "inlist_b", "--full-stages"], "--full-stages"),
+        (["--stage-inlist", "inlist_b", "--photo", "p.mod"], "--photo"),
+        (["--stage-inlist", "inlist_b", "--restart"], "--restart"),
+    ],
+)
+def test_trace_stage_inlist_rejects_invalid_combinations(
+    tmp_path: pathlib.Path,
+    extra_args: list[str],
+    match: str,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """spyres trace --stage-inlist fails closed on invalid flag combinations."""
+    from spyres.testing.harness.cli import trace as trace_cli
+
+    with pytest.raises(SystemExit) as exc:
+        trace_cli.trace_main(
+            [
+                "star",
+                "12M_pre_ms_to_core_collapse",
+                "--out",
+                str(tmp_path / "out"),
+                *extra_args,
+            ]
+        )
+    assert exc.value.code == 2
+    assert match in capsys.readouterr().err
+
+
+def test_trace_stage_inlist_rejects_non_star_suite(
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """spyres trace --stage-inlist rejects binary and astero suites."""
+    from spyres.testing.harness.cli import trace as trace_cli
+
+    with pytest.raises(SystemExit) as exc:
+        trace_cli.trace_main(
+            [
+                "binary",
+                "some_case",
+                "--out",
+                str(tmp_path / "out"),
+                "--stage-inlist",
+                "inlist_b",
+            ]
+        )
+    assert exc.value.code == 2
+    assert "only the 'star' suite" in capsys.readouterr().err
+
+
+def test_trace_stage_inlist_forwards_to_runner_and_stage_logs(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """--stage-inlist threads through trace_main, worker, and stage_logs."""
+    from spyres.testing.harness import (
+        _stage_logs_runner,
+        _trace_types,
+        harness_runner,
+        runner_paths,
+    )
+    from spyres.testing.harness.cli import trace as trace_cli
+
+    case_dir = tmp_path / "case"
+    case_dir.mkdir()
+    captured: dict[str, object] = {}
+
+    def fake_run_traced_case(*args: object, **kwargs: object) -> object:
+        captured["kwargs"] = dict(kwargs)
+
+        class _Outcome:
+            suite = "star"
+            case = "case"
+            status = "ok"
+            termination_code = "normal"
+            steps = 1
+            retries = 0
+            wall_time_sec = 0.1
+            peak_rss_gb = 0.1
+            history_path = None
+            rates_cache_state = "cold"
+            error_message = ""
+            extras = None
+
+            @property
+            def counters(self) -> None:
+                return None
+
+        return _Outcome()
+
+    monkeypatch.setattr(harness_runner, "run_traced_case", fake_run_traced_case)
+    monkeypatch.setattr(
+        runner_paths, "resolve_case_dir", lambda *a, **kw: case_dir
+    )
+    monkeypatch.setattr(
+        _trace_types,
+        "format_trace_summary_line",
+        lambda **kw: "summary",
+    )
+
+    # Reject empty / invalid directly in run_trace_inprocess & stage_logs
+    with pytest.raises(ValueError, match="must not be empty"):
+        harness_runner.run_trace_inprocess(
+            "star", case_dir, tmp_path / "out", stage_inlist="  "
+        )
+    with pytest.raises(ValueError, match="via_config=True"):
+        _stage_logs_runner.run_star_case_with_stage_logs(
+            case_dir,
+            tmp_path / "out",
+            stage_inlist="inlist_to_end_core_c_burn_header",
+            via_config=True,
+        )
+    with pytest.raises(ValueError, match="skip_optional=False"):
+        _stage_logs_runner.run_star_case_with_stage_logs(
+            case_dir,
+            tmp_path / "out",
+            stage_inlist="inlist_to_end_core_c_burn_header",
+            skip_optional=False,
+        )
+
+    assert "--stage-inlist" in harness_runner._RUST_WORKER_BOOTSTRAP
+
+    # Mock _rust.trace_star_case inside _stage_logs_runner._trace_star_once
+    rust_calls: list[dict[str, object]] = []
+
+    class _FakeRust:
+        @staticmethod
+        def trace_star_case(
+            *args: object, **kwargs: object
+        ) -> dict[str, object]:
+            rust_calls.append(dict(kwargs))
+            return {"total_steps": 1, "termination_code": "normal"}
+
+    monkeypatch.setattr(_stage_logs_runner, "_rust", _FakeRust())
+    _stage_logs_runner.run_star_case_with_stage_logs(
+        case_dir,
+        tmp_path / "out2",
+        stage_inlist="inlist_to_end_core_c_burn_header",
+        is_logs_dir=False,
+    )
+    assert rust_calls[0]["stage_inlist"] == "inlist_to_end_core_c_burn_header"
+
+    rc = trace_cli.trace_main(
+        [
+            "star",
+            str(case_dir),
+            "--out",
+            str(tmp_path / "out3"),
+            "--stage-inlist",
+            "inlist_to_end_core_c_burn_header",
+        ]
+    )
+    assert rc == 0
+    assert (
+        captured["kwargs"]["stage_inlist"]  # type: ignore[index]
+        == "inlist_to_end_core_c_burn_header"
+    )
