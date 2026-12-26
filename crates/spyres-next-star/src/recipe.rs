@@ -180,6 +180,11 @@ pub struct StarConfig {
     /// Smoothing of the Ledoux composition term, read under
     /// [`Criterion::Ledoux`] (`#2225`, P3a; MESA's defaults).
     pub ledoux_smoothing: crate::ledoux::Smoothing,
+    /// Smoothing of `brunt_B` when computing `brunt_N2_composition_term`
+    /// for the end profile (MESA's defaults: `num_cells_for_smooth_brunt_B
+    /// = 2`, `threshold_for_smooth_brunt_B = 0`, `controls.defaults:7936,
+    /// 7949`).
+    pub brunt_b_smoothing: crate::ledoux::Smoothing,
     /// Target of the mean weighted absolute change of the structure
     /// unknowns per step (`varcontrol`).
     pub varcontrol_target: f64,
@@ -732,6 +737,10 @@ impl StarConfig {
             },
             steps_before_use_tdc: 0,
             ledoux_smoothing: crate::ledoux::Smoothing::default(),
+            brunt_b_smoothing: crate::ledoux::Smoothing {
+                num_cells: 2,
+                threshold: 0.0,
+            },
             varcontrol_target: 1e-3,
             burn_target: 0.02,
             newton_target: 1e-6,
@@ -1569,6 +1578,7 @@ impl StarConfig {
             conv,
             steps_before_use_tdc,
             ledoux_smoothing,
+            brunt_b_smoothing,
             varcontrol_target,
             burn_target,
             newton_target,
@@ -1705,6 +1715,7 @@ impl StarConfig {
             ("mlt_option", d(&conv.option)),
             ("steps_before_use_tdc", d(steps_before_use_tdc)),
             ("ledoux_smoothing", d(ledoux_smoothing)),
+            ("brunt_b_smoothing", d(brunt_b_smoothing)),
             ("varcontrol_target", d(varcontrol_target)),
             ("burn_target", d(burn_target)),
             ("newton_target", d(newton_target)),
