@@ -1,0 +1,730 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Oracle tests for [`spyres_next_star::init_mod`] (`.mod` parser, `file_type`
+//! bitmask gates, species-name mapping, Level 1 bit-exact parity vs frozen
+//! `do_read_saved_model` / `finish_load_model_standalone_for`, and Level 2
+//! start + post-step-1 comparison vs local start captures; `#2205`, G13 PR 1).
+
+use std::path::PathBuf;
+
+use spyres_next_engine::state::State;
+use spyres_next_star::consts::{FOUR_PI, M_SUN, YEAR};
+use spyres_next_star::conv_speed::{self, MLT_VC};
+use spyres_next_star::init_mod::{
+    decode_file_type, load_mod_file, load_mod_str, parse_fortran_f64,
+    yrs_for_init_timestep, StartOverrides,
+};
+use spyres_next_star::mlt::MltOption;
+use spyres_next_star::run::{evolve, load_speeds, load_start_for};
+use spyres_next_star::species::Species;
+use spyres_next_star::tdc::TdcControls;
+use spyres_next_star::StarConfig;
+use spyres_star::io::model_io::do_read_saved_model;
+use spyres_star::{StarControls, StarJobControls};
+
+fn mesa_suite_dir() -> Option<PathBuf> {
+    std::env::var_os("MESA_DIR")
+        .map(|d| PathBuf::from(d).join("star/test_suite"))
+        .filter(|p| p.is_dir())
+}
+
+fn require_zero_skips() -> bool {
+    !std::env::var("SPYRES_REQUIRE_ZERO_SKIPS").is_ok_and(|v| v == "0")
+}
+
+fn diff_slice(label: &str, a: &[f64], b: &[f64]) -> (bool, f64, f64) {
+    assert_eq!(a.len(), b.len(), "{label}: length mismatch");
+    let mut eq = true;
+    let mut max_abs = 0.0_f64;
+    let mut max_rel = 0.0_f64;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        if x.to_bits() != y.to_bits() {
+            eq = false;
+        }
+        let ad = (x - y).abs();
+        let rd = if y != 0.0 { ad / y.abs() } else { ad };
+        max_abs = max_abs.max(ad);
+        max_rel = max_rel.max(rd);
+    }
+    (eq, max_abs, max_rel)
+}
+
+#[test]
+fn d_exponent_and_fortran_float_match_frozen_bits() {
+    let sp = Species::of_net_name("basic.net").expect("basic.net");
+    let mod_text = "\
+! synthetic D-exponent and 3-digit exponent test
+44 -- model with v and mlt_vc
+M/Msun      1.5000000000000000D+00
+model_number                   10
+star_age      1.2345678901234567D+06
+initial_z     2.0000000000000000D-02
+n_shells                        2
+net_name   'basic.net'
+species                         8
+xmstar      2.9826112500000000D+33
+R_center    0.0000000000000000D+00
+L_center    0.0000000000000000D+00
+v_center    0.0000000000000000D+00
+total_energy -1.2345678901234567D+48
+cumulative_energy_error  3.2100000000000000D+41
+num_retries                     2
+
+lnd lnT lnR L dq v mlt_vc h1 he3 he4 c12 n14 o16 ne20 mg24
+1 -1.2345678901234567D+01 8.1234567890123456D+00 2.5123456789012345D+01 3.8461234567890123D+33 4.0000000000000000D-01 -1.2345678901234567d+02 5.4321098765432109D+04 7.0000000000000000D-01 1.2345678901234567-100 2.8000000000000000D-01 4.0000000000000000D-03 1.0000000000000000D-03 1.0000000000000000D-02 2.0000000000000000D-03 3.0000000000000000D-03
+2 -9.8765432109876543D+00 1.6123456789012345D+01 2.4123456789012345D+01 1.9230617283945061D+33 6.0000000000000000D-01 9.8765432109876543D+01 0.0000000000000000D+00 5.0000000000000000D-01 2.3456789012345678-105 4.8000000000000000D-01 4.0000000000000000D-03 1.0000000000000000D-03 1.0000000000000000D-02 2.0000000000000000D-03 3.0000000000000000D-03
+
+        previous model
+               previous n_shells                             2
+           previous mass (grams)     2.9826112500000000D+33
+              timestep (seconds)     1.5314010772113567D+13
+               dt_next (seconds)     1.5218121980779482D+13
+";
+    let loaded =
+        load_mod_str(mod_text, &sp, &StartOverrides::default()).expect("new");
+    let mut job = StarJobControls::default();
+    "basic.net".clone_into(&mut job.net_name);
+    let fm = do_read_saved_model(mod_text, StarControls::default(), job, None)
+        .expect("frozen");
+
+    assert_eq!(
+        parse_fortran_f64("1.2345678901234567-100").unwrap(),
+        1.2345678901234567e-100
+    );
+    assert!(loaded.has_mlt_vc);
+    assert_eq!(loaded.state.model_number, fm.model_number as u64);
+    assert_eq!(loaded.state.age.to_bits(), fm.time_sec.to_bits());
+    assert_eq!(loaded.num_retries, 2);
+    assert_eq!(
+        loaded.cumulative_energy_error.to_bits(),
+        fm.aux.cumulative_energy_error.to_bits()
+    );
+    assert!(diff_slice("ln_rho", &loaded.state.ln_rho, &fm.lnd[..2]).0);
+    assert!(diff_slice("ln_t", &loaded.state.ln_t, &fm.ln_t[..2]).0);
+    assert!(diff_slice("ln_r", &loaded.state.ln_r, &fm.ln_r[..2]).0);
+    assert!(diff_slice("lum", &loaded.state.lum, &fm.lum[..2]).0);
+    assert!(diff_slice("dm", &loaded.state.dm, &fm.dm[..2]).0);
+    assert!(
+        diff_slice("vel", loaded.state.vel.as_deref().unwrap(), &fm.v[..2]).0
+    );
+    let vc = &loaded.state.field(MLT_VC).unwrap().values;
+    assert!(diff_slice("mlt_vc", vc, &fm.mlt_vc[..2]).0);
+    for k in 0..2 {
+        let frow = fm.cell_xa(k);
+        for s in 0..sp.n() {
+            assert_eq!(
+                loaded.state.x.get(s, k).to_bits(),
+                frow[s].to_bits(),
+                "species {s} zone {k}"
+            );
+        }
+    }
+}
+
+#[test]
+fn bitmask_refusals_conv_vel_alias_overrides_and_species_rules() {
+    for (bit, needle) in [
+        (1, "lnPgas"),
+        (4, "rotation"),
+        (6, "RSP2"),
+        (7, "RTI"),
+        (8, "reserved_bit_8"),
+        (9, "u"),
+        (10, "D_omega"),
+        (11, "am_nu_rot"),
+        (12, "j_rot"),
+        (13, "reserved_bit_13"),
+        (14, "reserved_bit_14"),
+        (15, "RSP"),
+        (16, "no_L_basic_variable"),
+    ] {
+        let err = decode_file_type(1_u32 << bit)
+            .expect_err("bit must be refused")
+            .to_string();
+        assert!(
+            err.contains(needle),
+            "bit {bit}: expected '{needle}' in '{err}'"
+        );
+    }
+    let unk = decode_file_type(1_u32 << 20)
+        .expect_err("unknown bit must fail")
+        .to_string();
+    assert!(unk.contains("20"), "unexpected error: {unk}");
+
+    let basic = Species::of_net_name("basic.net").expect("basic.net");
+    let a21 = Species::of_net_name("approx21_cr60_plus_co56.net").expect("a21");
+    let basic_mod = "\
+36 -- model with conv_vel
+M/Msun 2.0D+01
+model_number 205
+star_age 1.0D+03
+initial_z 2.0D-02
+n_shells 1
+net_name 'basic.net'
+species 8
+lnd lnT lnR L dq conv_vel h1 he3 he4 c12 n14 o16 ne20 mg24
+1 -1.0D+01 1.0D+01 2.5D+01 1.0D+38 1.0D+00 2.5D+05 7.0D-01 0.0D+00 2.8D-01 4.0D-03 1.0D-03 1.0D-02 2.0D-03 3.0D-03
+
+        previous model
+               previous n_shells                             1
+           previous mass (grams)     3.9768150000000000D+34
+              timestep (seconds)     1.0D+08
+               dt_next (seconds)     1.0D+08
+";
+    // conv_vel aliases mlt_vc identically.
+    let ov = StartOverrides {
+        set_initial_age_yr: Some(0.0),
+        set_initial_model_number: Some(0),
+        set_initial_dt_yr: Some(50.0),
+        limit_initial_dt_yr: Some(10.0),
+        set_initial_cumulative_energy_error: Some(0.0),
+        set_initial_number_retries: Some(0),
+        net_change: false,
+        ..StartOverrides::default()
+    };
+    let loaded = load_mod_str(basic_mod, &basic, &ov).expect("conv_vel ok");
+    assert!(loaded.has_mlt_vc);
+    assert_eq!(loaded.state.field(MLT_VC).unwrap().values, vec![2.5e5]);
+    assert_eq!(loaded.state.age, 0.0);
+    assert_eq!(loaded.state.model_number, 0);
+    assert_eq!(loaded.dt_next, Some(10.0 * YEAR));
+    assert_eq!(loaded.cumulative_energy_error, 0.0);
+    assert_eq!(loaded.num_retries, 0);
+
+    // Without bit 5, MLT_VC is omitted (no second Cox switch).
+    let no_vc_mod = basic_mod
+        .replace("36 -- model with conv_vel", "0 -- minimal model")
+        .replace(" conv_vel", "")
+        .replace(" 2.5D+05", "");
+    let l0 = load_mod_str(&no_vc_mod, &basic, &StartOverrides::default())
+        .expect("no vc ok");
+    assert!(!l0.has_mlt_vc);
+    assert!(l0.state.fields.is_empty());
+    assert_eq!(l0.dt_next, Some(yrs_for_init_timestep(20.0) * YEAR));
+
+    // Missing species fails without net_change; succeeds with net_change.
+    assert!(load_mod_str(basic_mod, &a21, &StartOverrides::default()).is_err());
+    let ov_net = StartOverrides {
+        net_change: true,
+        ..StartOverrides::default()
+    };
+    let remapped = load_mod_str(basic_mod, &a21, &ov_net).expect("net_change");
+    let sum_x: f64 = (0..a21.n()).map(|s| remapped.state.x.get(s, 0)).sum();
+    assert!((sum_x - 1.0).abs() <= 1.0e-15, "sum_x={sum_x}");
+    assert_eq!(remapped.state.x.get(a21.index("h1").unwrap(), 0), 0.70);
+    assert_eq!(remapped.state.x.get(a21.index("ni56").unwrap(), 0), 0.0);
+}
+
+#[test]
+fn level1_load_mod_matches_frozen_bit_for_bit() {
+    let Some(suite) = mesa_suite_dir() else {
+        assert!(!require_zero_skips(), "MESA_DIR unset for level1 oracle");
+        eprintln!("SKIPPED level1_load_mod_matches_frozen_bit_for_bit: MESA_DIR unset");
+        return;
+    };
+    let cases = [
+        ("timing", "standard_zams.mod", "basic.net", 0.02),
+        (
+            "1.3M_ms_high_Z",
+            "standard_zams_0.040_1.30.mod",
+            "basic.net",
+            0.04,
+        ),
+        (
+            "1.5M_with_diffusion",
+            "standard_1.5_zams.mod",
+            "basic.net",
+            0.02,
+        ),
+        (
+            "16M_predictive_mix",
+            "standard_start.mod",
+            "basic.net",
+            0.02,
+        ),
+        ("c13_pocket", "standard_lgL_3.79.mod", "agb.net", 0.01),
+        (
+            "12M_pre_ms_to_core_collapse",
+            "standard_after_core_he_burn.mod",
+            "approx21_cr60_plus_co56.net",
+            0.0142,
+        ),
+        (
+            "12M_pre_ms_to_core_collapse",
+            "standard_after_core_c_burn.mod",
+            "approx21_cr60_plus_co56.net",
+            0.0142,
+        ),
+        (
+            "12M_pre_ms_to_core_collapse",
+            "standard_lgTmax.mod",
+            "approx21_cr60_plus_co56.net",
+            0.0142,
+        ),
+        (
+            "20M_pre_ms_to_core_collapse",
+            "standard_lgTmax.mod",
+            "approx21_cr60_plus_co56.net",
+            0.0142,
+        ),
+    ];
+    for (case, file, net_name, zbase) in cases {
+        let dir = suite.join(case);
+        let path = dir.join(file);
+        let text = std::fs::read_to_string(&path).expect("read .mod");
+        let sp = Species::of_net_name(net_name).expect("species");
+        let loaded =
+            load_mod_file(&path, &sp, &StartOverrides::default()).expect("new");
+
+        let mut sc = StarControls::default();
+        sc.zbase = zbase;
+        let mut job = StarJobControls::default();
+        net_name.clone_into(&mut job.net_name);
+        let fm = do_read_saved_model(&text, sc, job, Some(&dir))
+            .expect("frozen do_read_saved_model");
+        let nz = fm.nz;
+        assert_eq!(loaded.state.n_zones(), nz, "{case}/{file}");
+        assert_eq!(loaded.state.model_number, fm.model_number as u64);
+        assert_eq!(loaded.state.age.to_bits(), fm.time_sec.to_bits());
+        assert_eq!(loaded.state.inner.m.to_bits(), fm.m_center.to_bits());
+        assert_eq!(loaded.state.inner.r.to_bits(), fm.r_center.to_bits());
+        assert_eq!(loaded.state.inner.l.to_bits(), fm.l_center.to_bits());
+        assert_eq!(
+            loaded.dt_next.unwrap().to_bits(),
+            fm.dt_next.to_bits(),
+            "{case}/{file} dt_next"
+        );
+        assert!(
+            diff_slice("dm", &loaded.state.dm, &fm.dm[..nz]).0,
+            "{case}/{file} dm"
+        );
+        assert!(
+            diff_slice("ln_rho", &loaded.state.ln_rho, &fm.lnd[..nz]).0,
+            "{case}/{file} ln_rho"
+        );
+        assert!(
+            diff_slice("ln_t", &loaded.state.ln_t, &fm.ln_t[..nz]).0,
+            "{case}/{file} ln_t"
+        );
+        assert!(
+            diff_slice("ln_r", &loaded.state.ln_r, &fm.ln_r[..nz]).0,
+            "{case}/{file} ln_r"
+        );
+        assert!(
+            diff_slice("lum", &loaded.state.lum, &fm.lum[..nz]).0,
+            "{case}/{file} lum"
+        );
+        if let Some(vel) = loaded.state.vel.as_deref() {
+            assert!(diff_slice("vel", vel, &fm.v[..nz]).0, "{case}/{file} vel");
+        }
+        if loaded.has_mlt_vc {
+            let vc = &loaded.state.field(MLT_VC).unwrap().values;
+            assert!(
+                diff_slice("mlt_vc", vc, &fm.mlt_vc[..nz]).0,
+                "{case}/{file} mlt_vc"
+            );
+        }
+        for k in 0..nz {
+            let frow = fm.cell_xa(k);
+            for s in 0..sp.n() {
+                assert_eq!(
+                    loaded.state.x.get(s, k).to_bits(),
+                    frow[s].to_bits(),
+                    "{case}/{file} x[{s},{k}]"
+                );
+            }
+        }
+        eprintln!(
+            "LEVEL1 {case}/{file}: nz={nz} sp={} vel={} mlt_vc={} BIT_EQ (vs do_read_saved_model)",
+            sp.n(),
+            loaded.state.vel.is_some(),
+            loaded.has_mlt_vc
+        );
+    }
+    let _ = M_SUN;
+}
+
+#[test]
+fn level2_mod_vs_capture_start_and_step1_diff_report() {
+    let Some(suite) = mesa_suite_dir() else {
+        assert!(!require_zero_skips(), "MESA_DIR unset");
+        return;
+    };
+    let Some(cap_root) = std::env::var_os("SPYRES_LAB_CAPTURES")
+        .or_else(|| std::env::var_os("SPYRES_CAPTURES_ROOT"))
+        .map(PathBuf::from)
+        .filter(|p| p.is_dir())
+    else {
+        assert!(
+            !require_zero_skips(),
+            "SPYRES_LAB_CAPTURES and SPYRES_CAPTURES_ROOT unset"
+        );
+        eprintln!(
+            "SKIPPED level2: SPYRES_LAB_CAPTURES and SPYRES_CAPTURES_ROOT unset"
+        );
+        return;
+    };
+
+    let targets = [
+        (
+            "timing",
+            "standard_zams.mod",
+            "p1_steps",
+            1_u64,
+            "basic.net",
+            0.02,
+            1.89,
+            true,
+        ),
+        (
+            "1.3M_ms_high_Z",
+            "standard_zams_0.040_1.30.mod",
+            "p1_start",
+            1,
+            "basic.net",
+            0.04,
+            2.0,
+            true,
+        ),
+        (
+            "1.5M_with_diffusion",
+            "standard_1.5_zams.mod",
+            "p1_start",
+            1,
+            "basic.net",
+            0.02,
+            1.8,
+            false,
+        ),
+        (
+            "16M_predictive_mix",
+            "standard_start.mod",
+            "p1_start",
+            11,
+            "basic.net",
+            0.02,
+            1.8,
+            false,
+        ),
+        (
+            "c13_pocket",
+            "standard_lgL_3.79.mod",
+            "p1_start",
+            1,
+            "agb.net",
+            0.01,
+            1.73,
+            false,
+        ),
+        (
+            "12M_pre_ms_to_core_collapse",
+            "standard_after_core_he_burn.mod",
+            "p4_start",
+            1217,
+            "approx21_cr60_plus_co56.net",
+            0.0142,
+            1.5,
+            false,
+        ),
+        (
+            "12M_pre_ms_to_core_collapse",
+            "standard_after_core_c_burn.mod",
+            "p5_start",
+            1521,
+            "approx21_cr60_plus_co56.net",
+            0.0142,
+            1.5,
+            false,
+        ),
+        (
+            "12M_pre_ms_to_core_collapse",
+            "standard_lgTmax.mod",
+            "p1_start",
+            2592,
+            "approx21_cr60_plus_co56.net",
+            0.0142,
+            1.5,
+            false,
+        ),
+        (
+            "20M_pre_ms_to_core_collapse",
+            "standard_lgTmax.mod",
+            "p1_start",
+            2099,
+            "approx21_cr60_plus_co56.net",
+            0.0142,
+            1.5,
+            false,
+        ),
+    ];
+
+    for (case, mod_file, cap_sub, model, net_name, zbase, alpha, run_step1) in
+        targets
+    {
+        let cap_dir = cap_root.join("star").join(case).join(cap_sub);
+        if !cap_dir.is_dir() {
+            eprintln!("LEVEL2 {case}/{cap_sub}: capture dir absent, skipped");
+            continue;
+        }
+        let sp = Species::of_net_name(net_name).expect("species");
+        let ov = if matches!(
+            case,
+            "timing" | "1.3M_ms_high_Z" | "1.5M_with_diffusion" | "c13_pocket"
+        ) {
+            StartOverrides {
+                set_initial_age_yr: Some(0.0),
+                set_initial_model_number: Some(0),
+                set_initial_cumulative_energy_error: Some(0.0),
+                ..StartOverrides::default()
+            }
+        } else {
+            StartOverrides::default()
+        };
+        let mut from_mod =
+            load_mod_file(&suite.join(case).join(mod_file), &sp, &ov)
+                .expect("load_mod_file")
+                .state;
+        let mut from_cap =
+            load_start_for(&cap_dir, model, &sp).expect("load_start_for");
+        let cap_vc = load_speeds(&cap_dir, model).ok();
+
+        eprintln!("=== LEVEL2 START {case}/{cap_sub} m={model} (mod_nz={} cap_nz={}) ===", from_mod.n_zones(), from_cap.n_zones());
+        if from_mod.n_zones() != from_cap.n_zones() {
+            eprintln!("  nz DIFFERS: mod={} cap={} (capture likely post-wind/remesh/pre-solve)", from_mod.n_zones(), from_cap.n_zones());
+            continue;
+        }
+        for (name, a, b) in [
+            ("dm", &from_mod.dm[..], &from_cap.dm[..]),
+            ("ln_rho", &from_mod.ln_rho[..], &from_cap.ln_rho[..]),
+            ("ln_t", &from_mod.ln_t[..], &from_cap.ln_t[..]),
+            ("ln_r", &from_mod.ln_r[..], &from_cap.ln_r[..]),
+            ("lum", &from_mod.lum[..], &from_cap.lum[..]),
+        ] {
+            let (eq, ad, rd) = diff_slice(name, a, b);
+            eprintln!("  start.{name:8}: bit_eq={eq} max_abs={ad:.3e} max_rel={rd:.3e}");
+        }
+        let (mut x_eq, mut x_ad, mut x_rd) = (true, 0.0_f64, 0.0_f64);
+        for s in 0..sp.n() {
+            let (e, a, r) =
+                diff_slice("x", from_mod.x.species(s), from_cap.x.species(s));
+            x_eq &= e;
+            x_ad = x_ad.max(a);
+            x_rd = x_rd.max(r);
+        }
+        eprintln!("  start.x       : bit_eq={x_eq} max_abs={x_ad:.3e} max_rel={x_rd:.3e}");
+        let v_status = match (from_mod.vel.as_deref(), from_cap.vel.as_deref())
+        {
+            (Some(a), Some(b)) => {
+                let (e, ad, rd) = diff_slice("vel", a, b);
+                format!("bit_eq={e} max_abs={ad:.3e} max_rel={rd:.3e}")
+            }
+            (None, None) => "both None".to_owned(),
+            (a, b) => {
+                format!("PRESENCE DIFF mod={} cap={}", a.is_some(), b.is_some())
+            }
+        };
+        eprintln!("  start.vel     : {v_status}");
+        let vc_status = match (
+            from_mod.field(MLT_VC).map(|f| &f.values[..]),
+            cap_vc.as_deref(),
+        ) {
+            (Some(a), Some(b)) => {
+                let (e, ad, rd) = diff_slice("mlt_vc", a, b);
+                format!("bit_eq={e} max_abs={ad:.3e} max_rel={rd:.3e}")
+            }
+            (None, None) => "both None".to_owned(),
+            (a, b) => {
+                format!("PRESENCE DIFF mod={} cap={}", a.is_some(), b.is_some())
+            }
+        };
+        eprintln!("  start.mlt_vc  : {vc_status}");
+        let nz = from_cap.n_zones();
+        let dm_div_dv_lnd: Vec<f64> = (0..nz)
+            .map(|k| {
+                let r_out = from_cap.ln_r[k].exp();
+                let r_in = if k + 1 < nz {
+                    from_cap.ln_r[k + 1].exp()
+                } else {
+                    from_cap.inner.r
+                };
+                let dv = (FOUR_PI / 3.0)
+                    * (r_out * r_out * r_out - r_in * r_in * r_in);
+                (from_cap.dm[k] / dv).ln()
+            })
+            .collect();
+        let (dv_eq, dv_ad, dv_rd) =
+            diff_slice("lnd_vs_dm_div_dv", &from_cap.ln_rho, &dm_div_dv_lnd);
+        eprintln!(
+            "  start.lnd_vs_dm_div_dv: bit_eq={dv_eq} max_abs={dv_ad:.3e} max_rel={dv_rd:.3e}"
+        );
+        eprintln!(
+            "  start.age     : mod={:.6e} cap={:.6e} bit_eq={}",
+            from_mod.age,
+            from_cap.age,
+            from_mod.age.to_bits() == from_cap.age.to_bits()
+        );
+        eprintln!(
+            "  start.model   : mod={} cap={}",
+            from_mod.model_number, from_cap.model_number
+        );
+
+        if run_step1 {
+            if let Some(vc) = cap_vc {
+                conv_speed::store(&mut from_cap, vc);
+            }
+            from_mod.dt = from_cap.dt;
+            from_mod.age = from_cap.age;
+            let mut cfg = StarConfig::new(net_name, zbase, alpha);
+            cfg.schedule = vec![from_cap.dt];
+            cfg.remesh = true;
+            let mut sm_opt: Option<State> = None;
+            let _ = evolve::<spyres_next_num::Exact>(
+                &cfg,
+                from_mod,
+                0.0,
+                1,
+                |_, _, st| sm_opt = Some(st.clone()),
+            )
+            .expect("step1 from_mod");
+            let mut sc_opt: Option<State> = None;
+            let _ = evolve::<spyres_next_num::Exact>(
+                &cfg,
+                from_cap,
+                0.0,
+                1,
+                |_, _, st| sc_opt = Some(st.clone()),
+            )
+            .expect("step1 from_cap");
+            let sm = sm_opt.expect("mod end state");
+            let sc = sc_opt.expect("cap end state");
+            eprintln!(
+                "  --- POST STEP 1 {case} (mod_nz={} cap_nz={}) ---",
+                sm.n_zones(),
+                sc.n_zones()
+            );
+            if sm.n_zones() == sc.n_zones() {
+                for (name, a, b) in [
+                    ("dm", &sm.dm[..], &sc.dm[..]),
+                    ("ln_rho", &sm.ln_rho[..], &sc.ln_rho[..]),
+                    ("ln_t", &sm.ln_t[..], &sc.ln_t[..]),
+                    ("ln_r", &sm.ln_r[..], &sc.ln_r[..]),
+                    ("lum", &sm.lum[..], &sc.lum[..]),
+                ] {
+                    let (eq, ad, rd) = diff_slice(name, a, b);
+                    eprintln!("  step1.{name:8}: bit_eq={eq} max_abs={ad:.3e} max_rel={rd:.3e}");
+                }
+                let (mut sx_eq, mut sx_ad, mut sx_rd) =
+                    (true, 0.0_f64, 0.0_f64);
+                for s in 0..sp.n() {
+                    let (e, a, r) =
+                        diff_slice("x", sm.x.species(s), sc.x.species(s));
+                    sx_eq &= e;
+                    sx_ad = sx_ad.max(a);
+                    sx_rd = sx_rd.max(r);
+                }
+                eprintln!("  step1.x       : bit_eq={sx_eq} max_abs={sx_ad:.3e} max_rel={sx_rd:.3e}");
+            }
+        }
+    }
+}
+
+#[test]
+fn bit5_mlt_vc_controls_tdc_cox_fallback_on_step1() {
+    let Some(suite) = mesa_suite_dir() else {
+        assert!(!require_zero_skips(), "MESA_DIR unset");
+        return;
+    };
+    let sp = Species::of_net_name("basic.net").expect("basic.net");
+    let path = suite.join("timing/standard_zams.mod");
+    let text_with = std::fs::read_to_string(&path).expect("read timing .mod");
+    let ov = StartOverrides {
+        set_initial_age_yr: Some(0.0),
+        set_initial_model_number: Some(0),
+        set_initial_cumulative_energy_error: Some(0.0),
+        ..StartOverrides::default()
+    };
+    let with_vc = load_mod_str(&text_with, &sp, &ov).expect("with bit 5");
+    assert!(with_vc.has_mlt_vc);
+    assert!(with_vc.state.field(MLT_VC).is_some());
+
+    // Build equivalent .mod with bit 5 cleared and the conv_vel column dropped.
+    let mut lines_no = Vec::new();
+    let mut vc_col: Option<usize> = None;
+    for line in text_with.lines() {
+        let t = line.trim();
+        if t.starts_with("36 --") {
+            lines_no.push("0 -- model without mlt_vc".to_owned());
+        } else if t.starts_with("lnd ") {
+            let cols: Vec<&str> = t.split_whitespace().collect();
+            vc_col =
+                cols.iter().position(|&c| c == "conv_vel" || c == "mlt_vc");
+            let kept: Vec<&str> = cols
+                .into_iter()
+                .filter(|&c| c != "conv_vel" && c != "mlt_vc")
+                .collect();
+            lines_no.push(kept.join(" "));
+        } else if let Some(ci) = vc_col {
+            if t.starts_with("previous ")
+                || t.starts_with("timestep ")
+                || t.starts_with("dt_next ")
+            {
+                vc_col = None;
+                lines_no.push(line.to_owned());
+                continue;
+            }
+            let toks: Vec<&str> = t.split_whitespace().collect();
+            if toks.len() > 1 + ci {
+                let mut out = Vec::with_capacity(toks.len() - 1);
+                for (i, tok) in toks.into_iter().enumerate() {
+                    if i != 1 + ci {
+                        out.push(tok);
+                    }
+                }
+                lines_no.push(out.join(" "));
+            } else {
+                lines_no.push(line.to_owned());
+            }
+        } else {
+            lines_no.push(line.to_owned());
+        }
+    }
+    let text_no = lines_no.join("\n");
+    let no_vc = load_mod_str(&text_no, &sp, &ov).expect("without bit 5");
+    assert!(!no_vc.has_mlt_vc);
+    assert!(no_vc.state.field(MLT_VC).is_none());
+
+    // Run step 1 under TDC: without bit 5 starts with no MLT_VC (Cox) and
+    // gains MLT_VC after step 1; with bit 5 keeps its saved speeds into step 1.
+    let mut cfg = StarConfig::new("basic.net", 0.02, 1.89);
+    cfg.conv.option = MltOption::Tdc(TdcControls::mesa(1.89));
+    let dt = 1.0e5 * YEAR;
+    let mut s_with = with_vc.state;
+    let mut s_no = no_vc.state;
+    s_with.dt = dt;
+    s_no.dt = dt;
+    cfg.schedule = vec![dt];
+    let mut end_with: Option<State> = None;
+    let _ =
+        evolve::<spyres_next_num::Exact>(&cfg, s_with, 0.0, 1, |_, _, st| {
+            end_with = Some(st.clone())
+        })
+        .expect("step 1 with bit 5");
+    let mut end_no: Option<State> = None;
+    let _ = evolve::<spyres_next_num::Exact>(&cfg, s_no, 0.0, 1, |_, _, st| {
+        end_no = Some(st.clone())
+    })
+    .expect("step 1 without bit 5");
+    let end_with = end_with.expect("with end");
+    let end_no = end_no.expect("no end");
+    let vc_after_with =
+        &end_with.field(MLT_VC).expect("with has MLT_VC").values;
+    let vc_after_no = &end_no.field(MLT_VC).expect("no gains MLT_VC").values;
+    assert_eq!(vc_after_with.len(), end_with.n_zones());
+    assert_eq!(vc_after_no.len(), end_no.n_zones());
+    let (_, ad, rd) =
+        diff_slice("tdc_step1_mlt_vc", vc_after_with, vc_after_no);
+    eprintln!("BIT5 TDC step1: no_vc gained MLT_VC; diff vs with_vc max_abs={ad:.3e} max_rel={rd:.3e}");
+    assert!(
+        ad > 0.0,
+        "expected step 1 TDC output to differ between saved mlt_vc (bit 5) and Cox fallback (no bit 5)"
+    );
+}
