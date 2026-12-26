@@ -53,6 +53,7 @@ pub const fn failure(e: TdcError, zone: usize) -> SolveError {
         TdcError::NoBracket => "tdc (no root bracket)",
         TdcError::NotConverged => "tdc (root not converged)",
         TdcError::AfZeroInSlopeSearch => "tdc (Af = 0 in the slope search)",
+        TdcError::NonFinite => "tdc (non-finite input or result)",
     };
     SolveError::Micro(MicroError::OutOfDomain { provider, zone })
 }
