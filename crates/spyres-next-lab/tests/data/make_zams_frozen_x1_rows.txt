@@ -1,0 +1,14 @@
+# Output of the frozen SPYRES engine that matches MESA 26.4.1's stored rows: every row of
+# MESA's stored make_zams history (mesa-histories-v4, every fifth model and the last) is
+# bit-identical in this run, so the rows between them are the frozen engine's, not MESA's.
+# Engine: the frozen mesa-26.4.1 engine, strict mode, at main commit 816e1f0.
+# Case: star/test_suite/make_zams from mesa-test-inputs-v2, inlists unmodified.
+# Command: spyres trace star make_zams --out <dir>  (192 models, termination Lnuc_div_L_zams_limit)
+# Rows: models 188..192, from the last row with Lnuc/L below 0.6 to the end,
+# where Lnuc/L = 10^(log_Lnuc - log_L). Values are copied as written in the history file.
+# model_number star_age log_L log_Teff log_cntr_T log_Lnuc
+188 1.0995148025855697E+006 2.5259811751032526E+000 4.1992076781489285E+000 7.3963566465333264E+000 2.1978388983540627E+000
+189 1.1365281901755091E+006 2.5121936649632937E+000 4.2048567057108750E+000 7.4076186794909269E+000 2.2915051126871107E+000
+190 1.1807871139985709E+006 2.4927316335803003E+000 4.2077895891215968E+000 7.4171971431882646E+000 2.3716756968074719E+000
+191 1.2338978225862454E+006 2.4686721393336581E+000 4.2078827327181019E+000 7.4229074113364861E+000 2.4147233746930867E+000
+192 1.2976306728914545E+006 2.4461926369174321E+000 4.2063873725595746E+000 7.4254113354412521E+000 2.4267644775369024E+000

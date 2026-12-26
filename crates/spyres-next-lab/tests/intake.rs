@@ -59,16 +59,13 @@ fn c13_pocket_wind_keys_are_honoured_with_blocker_and_blend() {
     assert_eq!(w.cool_wind_full_on_t, 8.0e3);
     assert_eq!(w.hot_wind_full_on_t, 1.2e4);
     let refused = c.report.refused_keys();
-    // `c13_pocket` uses `energy_eqn_option = 'eps_grav'`, so nonzero
-    // `eps_mdot_factor` stays refused until `eps_grav` mode exists.
-    assert!(refused.contains("eps_mdot_factor"));
-    assert_eq!(c.config.eps_mdot_factor, 0.0);
-    assert!(
-        c.report
-            .summary()
-            .contains("requires energy_eqn_option = 'dedt'"),
-        "{}",
-        c.report.summary()
+    // `c13_pocket` uses `energy_eqn_option = 'eps_grav'` (`LocalWork`), which
+    // now carries the same `eps_mdot` term as `dedt`.
+    assert!(!refused.contains("eps_mdot_factor"));
+    assert_eq!(c.config.eps_mdot_factor, 1.0);
+    assert_eq!(
+        c.config.energy_form,
+        spyres_next_star::physics::EnergyForm::LocalWork
     );
     assert!(!refused.contains("hot_wind_full_on_t"));
     assert!(!refused.contains("cool_wind_agb_scheme"));

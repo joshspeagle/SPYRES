@@ -80,9 +80,10 @@ struct NetMemo<const N: usize, const NN: usize, const N3: usize> {
     /// only for the response corrector, empty otherwise.
     jac: Vec<f64>,
     /// `eps_nuc` (erg g^-1 s^-1) and its `ln rho`, `ln T` partials at
-    /// fixed composition; the partials, and `pp`, are formed only for the
+    /// fixed composition, then the nuclear neutrino loss `eps_neu_total`
+    /// (erg g^-1 s^-1); the partials, and `pp`, are formed only for the
     /// response corrector and are zero without it.
-    eps: Vec<[f64; 3]>,
+    eps: Vec<[f64; 4]>,
     /// `d(dY/dt)/d ln rho`, `d(dY/dt)/d ln T` and `d eps / dY`,
     /// species-wise, for the response corrector.
     pp: Vec<[f64; N3]>,
@@ -1011,7 +1012,7 @@ impl Composer {
             // A later pass of the same try restores the first pass's start,
             // which is already burned.
             if !self.later_pass(state, dt) {
-                os.burn(state, dt)?;
+                os.burn(state, dt, work)?;
             }
         }
         if self.response.is_none() && self.mismatch_gate.is_none() {
@@ -1453,7 +1454,7 @@ impl Composer {
                                 if keep_jac {
                                     jj.extend(std::iter::repeat_n(0.0, NN));
                                 }
-                                ([0.0; N], [0.0; 3], [0.0; N3])
+                                ([0.0; N], [0.0; 4], [0.0; N3])
                             } else if let Some(m) = reuse {
                                 // The same Jacobian at the same burn step
                                 // (`dtc` is fixed within this solve): the
@@ -1536,7 +1537,8 @@ impl Composer {
                                 // The partials only for the response
                                 // corrector, their one reader.
                                 let mut ppk = [0.0; N3];
-                                let mut epsk = [zn.eps_nuc, 0.0, 0.0];
+                                let mut epsk =
+                                    [zn.eps_nuc, 0.0, 0.0, zn.eps_neu_total];
                                 if keep_jac {
                                     ppk[..N].copy_from_slice(
                                         &zn.d_dydt_d_ln_rho[..N],
@@ -1582,7 +1584,7 @@ impl Composer {
                 let mut parts = Vec::with_capacity(chunks.len());
                 let mut jac_all =
                     Vec::with_capacity(if keep_jac { nz * NN } else { 0 });
-                let mut eps_all = vec![[0.0; 3]; nz];
+                let mut eps_all = vec![[0.0; 4]; nz];
                 let mut pp_all = vec![[0.0; N3]; nz];
                 for (c, res) in chunks.into_iter().enumerate() {
                     let (fb, rr, dd, jj, eb, pq) = res?;
@@ -1824,7 +1826,14 @@ impl Composer {
                         * (0..nz)
                             .map(|k| state.dm[k] * m.eps[k][0])
                             .sum::<f64>();
-                    self.safeguards.record(|t| t.burn_energy_last = e);
+                    let nu: f64 = dt
+                        * (0..nz)
+                            .map(|k| state.dm[k] * m.eps[k][3])
+                            .sum::<f64>();
+                    self.safeguards.record(|t| {
+                        t.burn_energy_last = e;
+                        t.burn_neu_last = nu;
+                    });
                 }
                 let edge = (1..nz).rev().find(|&k| a[k] == 0.0).unwrap_or(0);
                 crate::diag::set_core_edge(edge);
@@ -2350,6 +2359,9 @@ impl Composer {
         let mut changed = false;
         let mut clipped = 0u64;
         let mut max_clip = 0.0f64;
+        // The largest `|sum X - 1|` of a cell after the move and the clip,
+        // before the renormalisation, with its cell.
+        let (mut sum_dev, mut sum_cell) = (0.0f64, 0usize);
         let mut inc: Option<Vec<Vec<f64>>> = if self.bdf2 {
             self.increments
                 .lock()
@@ -2388,6 +2400,9 @@ impl Composer {
                 .collect();
             max_clip = max_clip.max(clip);
             let sum: f64 = x.iter().sum();
+            if (sum - 1.0).abs() > sum_dev {
+                (sum_dev, sum_cell) = ((sum - 1.0).abs(), k);
+            }
             for v in &mut x {
                 *v /= sum;
             }
@@ -2403,6 +2418,26 @@ impl Composer {
         }
         if first {
             self.step_control(r, &t, trial, &rec, max_clip)?;
+        }
+        // MESA's `check1_chem` on the moved composition (`#2226`): a cell
+        // whose mass fractions sum off 1 by more than `sum_xa_hard_limit`
+        // (at the solved central temperature) rejects the try, as the
+        // composition solve's own check does.
+        let log_tc = trial.ln_t[nz - 1] / crate::consts::LN10;
+        let sum_limit = self.xa_limits.sum_xa_hard_limit_at(log_tc);
+        if sum_dev > sum_limit {
+            self.safeguards.record(|s| s.response_sum_rejected += 1);
+            return Err(recoverable(
+                SolveError::Micro(MicroError::OutOfDomain {
+                    provider: "response corrector sum of mass fractions",
+                    zone: sum_cell,
+                }),
+                format!(
+                    "response corrector: mass fractions sum off 1 by \
+                     {sum_dev:.3e} in cell {sum_cell} after the move \
+                     (sum_xa_hard_limit {sum_limit:.1e})"
+                ),
+            ));
         }
         drop(t);
         // The correction is part of the step's burn increment (`#2226`).
@@ -2477,11 +2512,36 @@ impl Composer {
         });
         self.dt_hint.set(hint);
         if crate::diag::enabled() {
+            // The largest per-cell value, `(d ln eps)^2 / 2` against the
+            // cell's own burning, and that cell's share of the star's
+            // gross burning (lab diagnostic).
+            let (mut cmax, mut kmax) = (0.0f64, 0usize);
+            for (k, &[e, er, et, lr, lt]) in rec.eps.iter().enumerate() {
+                if e > 0.0 {
+                    let d = (er * (trial.ln_rho[k] - lr)
+                        + et * (trial.ln_t[k] - lt))
+                        / e;
+                    if 0.5 * d * d > cmax {
+                        (cmax, kmax) = (0.5 * d * d, k);
+                    }
+                }
+            }
+            let gross: f64 = rec
+                .eps
+                .iter()
+                .zip(&trial.dm)
+                .map(|(e, m)| m * e[0].abs())
+                .sum();
+            let share = rec
+                .eps
+                .get(kmax)
+                .map_or(0.0, |e| trial.dm[kmax] * e[0].abs() / gross);
             crate::diag::set(
                 "response_step",
                 format!(
                     "estimate {est:.3e} clipped {max_clip:.3e} dt {dt:.4e} \
-                     bound {:.4e}",
+                     bound {:.4e} cell max {cmax:.3e} at {kmax} share \
+                     {share:.3e}",
                     hint.unwrap_or(f64::NAN)
                 ),
             );

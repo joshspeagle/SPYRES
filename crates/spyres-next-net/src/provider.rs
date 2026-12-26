@@ -134,6 +134,9 @@ pub struct ZoneNet {
     pub jac: Vec<f64>,
     /// Neutrino energy carried off by reactions (erg g^-1 s^-1).
     pub eps_neu_total: f64,
+    /// `d eps_neu_total / dY_j` (erg s^-1 mol^-1) at fixed `T` and `rho`,
+    /// length `n_species` (#2347).
+    pub d_eps_neu_dy: Vec<f64>,
     /// Energy generation by reaction category (erg g^-1 s^-1), MESA's
     /// `eps_nuc_categories`, `pp` first.
     pub cats: [f64; NUM_EPS_CATEGORIES],
@@ -685,6 +688,7 @@ impl CompiledNetwork {
                 }
                 if let Some(z) = extra {
                     z.eps_neu_total = o.eps_neu_total;
+                    z.d_eps_neu_dy.clone_from(&o.d_eps_neu_dy);
                     z.cats = o.cats;
                     for j in 0..ni {
                         z.d_eps_dy[j] = o.d_eps_nuc_dx[j] * a[j];
@@ -704,6 +708,7 @@ impl CompiledNetwork {
                 }
                 if let Some(z) = extra {
                     z.eps_neu_total = w.eps_neu;
+                    z.d_eps_neu_dy.clone_from(&w.d_eps_neu_dy);
                     z.cats = w.cats;
                     for j in 0..ni {
                         z.d_eps_dy[j] = w.d_eps_nuc_dx[j] * a[j];

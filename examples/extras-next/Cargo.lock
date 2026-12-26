@@ -474,6 +474,7 @@ dependencies = [
  "spyres-const",
  "spyres-eos",
  "spyres-math",
+ "spyres-mtx",
  "spyres-net",
  "spyres-next-capture",
  "spyres-next-engine",

@@ -10,9 +10,7 @@ use spyres_next_star::prems_relax::{
     relax_after_pre_ms, relax_after_pre_ms_observed, PreMsRelax,
 };
 use spyres_next_star::relax::relax;
-use spyres_next_star::relax_ops::{
-    lnuc_div_lphot, RadiativeCoreControls, RelaxMassScale,
-};
+use spyres_next_star::relax_ops::{lnuc_div_lphot, RelaxMassScale};
 use spyres_next_star::species::Species;
 use spyres_next_star::StarConfig;
 
@@ -33,13 +31,9 @@ fn t_center(s: &spyres_next_engine::state::State) -> f64 {
 /// takes its 300 models, then the radiative-core relax heats the centre as
 /// the star contracts and ends on `conv_mx1_bot` (`relax.f90:3500-3530`):
 /// the bottom of the largest convective region leaves the centre after the
-/// smallest seen fell below `pre_ms_check_radiative_core_start`.
-///
-/// That control is `2e-5` here, not MESA's `1d-6`: the built star's
-/// innermost cell holds `q_at_nz = 1d-5` of the mass
-/// (`pre_ms_model.f90:397`), a fully convective core reads that as its
-/// bottom, and this engine's remesh does not yet shrink the centre cell
-/// toward `max_center_cell_dq` as MESA's does (`mesh_plan.f90:151`).
+/// smallest seen fell below `pre_ms_check_radiative_core_start` (`1d-6`).
+/// That needs the centre cell, built at `q_at_nz = 1d-5`
+/// (`pre_ms_model.f90:397`), to shrink toward `max_center_cell_dq`.
 #[test]
 fn the_pre_ms_relaxes_heat_the_centre_and_end_on_a_radiative_core() {
     let (mut cfg, s, dt) = built(4.0);
@@ -50,11 +44,7 @@ fn the_pre_ms_relaxes_heat_the_centre_and_end_on_a_radiative_core() {
     cfg.min_dt_s = 1e-6;
     let t0 = t_center(&s);
     let mut core: Vec<(f64, f64, f64)> = Vec::new();
-    let mut spec = PreMsRelax::mesa(4.0, dt);
-    spec.radiative_core = Some(RadiativeCoreControls {
-        start: 2e-5,
-        ..RadiativeCoreControls::default()
-    });
+    let spec = PreMsRelax::mesa(4.0, dt);
     let out =
         relax_after_pre_ms_observed::<Exact>(&cfg, s, &spec, &mut |name, v| {
             if name == "relax_to_radiative_core" {
@@ -69,7 +59,7 @@ fn the_pre_ms_relaxes_heat_the_centre_and_end_on_a_radiative_core() {
     let (t_end, last_bot, last_ratio) = *core.last().expect("a core model");
     let min_bot = core.iter().map(|c| c.1).fold(f64::INFINITY, f64::min);
     assert!(
-        min_bot < 2e-5 && last_bot > 1e-3 && last_ratio <= 0.1,
+        min_bot < 1e-6 && last_bot > 1e-3 && last_ratio <= 0.1,
         "ended with conv_mx1_bot {last_bot:e} (smallest {min_bot:e}), \
          Lnuc/L {last_ratio:e}"
     );

@@ -193,6 +193,7 @@ fn op_split_controls(
                     odescal,
                     max_steps,
                 },
+                neu: spyres_next_net::split_burn::NEU_LOSS_DEFAULT,
             });
             Class::Honoured(format!(
                 "cells with T_start >= {min_t:e} K burn alone at their start rho and T over the step, before the composition solve, with no burn terms in that solve, eps_nuc = burn_avg_epsnuc without partials and the start energy after the burn (struct_burn_mix.f90:100-118, 954-1151; hydro_energy.f90:230-232); cooler cells keep the engine's composition solve before the structure, where MESA couples them in one Newton solve"
@@ -2980,10 +2981,13 @@ pub fn classify(
             } else if val == 0.0 {
                 cfg.eps_mdot_factor = 0.0;
                 Class::Honoured("no mass-change energy term".to_owned())
-            } else if text(v.get(group, "energy_eqn_option", 1)) != "dedt" {
+            } else if !matches!(
+                text(v.get(group, "energy_eqn_option", 1)).as_str(),
+                "dedt" | "eps_grav"
+            ) {
                 refused(
                     name,
-                    "eps_mdot_factor != 0 requires energy_eqn_option = 'dedt'",
+                    "eps_mdot_factor != 0 requires energy_eqn_option = 'dedt' or 'eps_grav'",
                 )
             } else {
                 cfg.eps_mdot_factor = val;
@@ -3257,5 +3261,28 @@ mod tests {
             ),
             Some(Class::Refused { .. })
         ));
+        // `eps_mdot_factor != 0` is honoured for `eps_grav` as well as `dedt`
+        // when winds are active.
+        let mut mdot_map = vals.0.clone();
+        mdot_map.insert(
+            ("controls", "cool_wind_rgb_scheme"),
+            ControlValue::String("Reimers".to_owned()),
+        );
+        mdot_map
+            .insert(("controls", "eps_mdot_factor"), ControlValue::Float(1.0));
+        let mdot_vals = FakeValues(mdot_map);
+        let mdot_cls = classify(
+            "controls",
+            "eps_mdot_factor",
+            &mdot_vals,
+            &mut cfg,
+            &mut stops,
+            false,
+        )
+        .expect("classified");
+        assert!(
+            matches!(mdot_cls, Class::Honoured(_)),
+            "expected Honoured for eps_mdot_factor with eps_grav, got {mdot_cls:?}"
+        );
     }
 }

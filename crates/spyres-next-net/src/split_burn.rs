@@ -21,6 +21,8 @@ use spyres_eos::{
     HelmTable, I_ETA,
 };
 use spyres_net::burn_stepper::{stifbs, StifbsState};
+
+use crate::burn_quad::{stifbs_quad, QuadStifbsState};
 use spyres_net::{burn_1_zone, Burn1ZoneInput, NetError};
 
 pub use spyres_net::NetGeneralInfo;
@@ -140,11 +142,13 @@ pub fn burn_cell(
 /// fractions and of `burn_avg_epsnuc` stay at or below those of MESA's
 /// start on the split cells of six `cburn_inward` steps (1751 cells) and
 /// of the first `20M_pre_ms_to_core_collapse` core-collapse step (506
-/// cells) (`#2205`).
+/// cells) (`#2348`). Not on every cell: on the third such step one cell
+/// (of 474) ends `1.4e-5` off in Fe54, where MESA's start is `3e-13` off
+/// (under investigation, `#2348`).
 pub const TOLERANCE_FACTOR: f64 = 0.1;
 
-/// The first substep of a star's split burn as a fraction of the cell's
-/// rate time `min_i max(Y_i, odescal) / |dY_i/dt|`, small enough that a
+/// The first substep of a star's split burn (`#2348`) as a fraction of the
+/// cell's rate time `min_i max(Y_i, odescal) / |dY_i/dt|`, small enough that a
 /// cell whose composition was just mixed out of equilibrium resolves its
 /// fast species, as MESA's `1d-16` s does (a cell's substep at the end
 /// of its previous burn, carried over, does not: on `cburn_inward` it
@@ -152,7 +156,7 @@ pub const TOLERANCE_FACTOR: f64 = 0.1;
 pub const FIRST_SUBSTEP_FRACTION: f64 = 1e-6;
 
 /// `|Delta ln Ye|` since the last equation-of-state call above which a
-/// cell's degeneracy is taken from a new call ([`SplitBurner`]).
+/// cell's degeneracy is taken from a new call ([`SplitBurner`], `#2349`).
 pub const ETA_REFRESH_DLN_YE: f64 = 1e-2;
 
 /// The smallest substep of the integration (s), MESA's
@@ -160,11 +164,40 @@ pub const ETA_REFRESH_DLN_YE: f64 = 1e-2;
 /// (`net/private/net_burn.f90:242-244`).
 const STPMIN: f64 = 1e-28;
 
+/// How a split burn books the reaction neutrino energy of a cell
+/// (`#2347`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum NeuLoss {
+    /// MESA's: the loss of the integrator's last evaluation times the
+    /// step (`net/private/net_burn.f90:273`, `avg_eps_nuc = burn_ergs /
+    /// dt - eps_neu_total`), whatever state that evaluation was at.
+    LastEval,
+    /// The loss integrated over the step as a quadrature variable of the
+    /// burn ([`crate::burn_quad`]). With `norm_fraction` `None` it stays
+    /// out of the error norm, so the abundances are those of
+    /// [`NeuLoss::LastEval`] bit for bit; with `Some(f)` it enters with
+    /// the scale `max(|E|, f |Q dY|)`.
+    Integrated {
+        /// The fraction `f` of the nuclear energy in `E`'s error scale.
+        norm_fraction: Option<f64>,
+    },
+}
+
+/// The engine's default [`NeuLoss`]: integrated over the step.
+/// Departure from MESA (#2347): MESA books the loss of the last evaluation.
+pub const NEU_LOSS_DEFAULT: NeuLoss = NeuLoss::Integrated {
+    norm_fraction: None,
+};
+
 /// One cell's split burn by [`SplitBurner::burn`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct BurnedCell {
     /// The burned cell, as [`burn_cell`] reports it.
     pub cell: SplitBurnCell,
+    /// Integrator steps (calls of `stifbs`, each with its own retries):
+    /// what `burn_steps_hard_limit` bounds (`max_steps`,
+    /// `net/private/net_burn_support.f90:84-121`).
+    pub steps: usize,
     /// Right-hand-side and Jacobian evaluations.
     pub evals: (usize, usize),
     /// The largest `|Delta ln Ye|` of an accepted state from the
@@ -201,8 +234,8 @@ struct Work {
     evals: (usize, usize),
 }
 
-/// The operator-split burn of one cell on the run's compiled network
-/// (`#2205`): MESA's integrator (`spyres-net`'s port of `netint` and
+/// The operator-split burn of one cell on the run's compiled network:
+/// MESA's integrator (`spyres-net`'s port of `netint` and
 /// `stifbs`, `net/private/net_burn_support.f90`) with the compiled
 /// network's right-hand side and Jacobian, where MESA's `burn_1_zone`
 /// evaluates its own network and calls the equation of state at every
@@ -211,13 +244,14 @@ struct Work {
 /// degeneracy ([`CompiledNetwork::reads_eta`]) makes no equation-of-state
 /// call; one that does takes `eta` from one call per cell, follows its
 /// electron fraction (`EtaOfYe`), and calls again when `|Delta ln Ye|`
-/// at an accepted state passes [`ETA_REFRESH_DLN_YE`]. The Jacobian omits `d eta / dY`, as
-/// MESA's does.
+/// at an accepted state passes [`ETA_REFRESH_DLN_YE`]. The Jacobian omits
+/// `d eta / dY`, as MESA's does.
 ///
-/// Departures from MESA's split burn: the degeneracy as above, and the
-/// network's arithmetic from `ln T` and `ln rho`; a star also chooses the
-/// first substep and tolerances ([`FIRST_SUBSTEP_FRACTION`],
-/// [`TOLERANCE_FACTOR`]).
+/// Departures from MESA's split burn: the degeneracy as above (`#2349`),
+/// and the network's arithmetic from `ln T` and `ln rho`; a star also
+/// chooses the first substep and tolerances ([`FIRST_SUBSTEP_FRACTION`],
+/// [`TOLERANCE_FACTOR`], `#2348`) and how the reaction neutrinos are
+/// booked ([`NeuLoss`], `#2347`).
 #[derive(Debug)]
 pub struct SplitBurner {
     net: Arc<CompiledNetwork>,
@@ -307,14 +341,85 @@ impl SplitBurner {
         })
     }
 
+    /// The network's rates at the abundances `y[..ns]`, which it clamps
+    /// to `[1e-30, 1]` in place as `burn_1_zone` does
+    /// (`net_burn.f90:427-430`), into `w.zn`.
+    fn eval(
+        &self,
+        y: &mut [f64],
+        w: &mut Work,
+        (ln_t, ln_rho): (f64, f64),
+    ) -> Result<(), NetError> {
+        let ns = self.aion.len();
+        for i in 0..ns {
+            if !y[i].is_finite() {
+                return Err(NetError::IntegrationError(format!(
+                    "bad y[{i}]={}",
+                    y[i]
+                )));
+            }
+            y[i] = y[i].clamp(1e-30, 1.0);
+            w.x[i] = y[i] * self.aion[i];
+        }
+        let nuc = NuclideCatalog::builtin_ref();
+        let comp = get_composition_info(nuc, &self.chem_id, &w.x, false)
+            .map_err(|e| NetError::IntegrationError(e.to_string()))?;
+        let mut eta = [0.0; 3];
+        if self.eos.is_some() {
+            let ln_ye = Exact::ln(comp.ye);
+            // The equation of state is called only at accepted states: the
+            // trial states of a substep may be far from any composition the
+            // cell reaches.
+            let e = match w.eta {
+                Some(e) if !w.accepted => e,
+                Some(e) if (ln_ye - e.ln_ye0).abs() <= ETA_REFRESH_DLN_YE => {
+                    w.max_dln_ye = w.max_dln_ye.max((ln_ye - e.ln_ye0).abs());
+                    e
+                }
+                _ => {
+                    if let Some(e) = w.eta {
+                        w.max_dln_ye =
+                            w.max_dln_ye.max((ln_ye - e.ln_ye0).abs());
+                    }
+                    w.eos_calls += 1;
+                    let e = self.eta_at(&w.x, ln_rho / LN10, ln_t / LN10)?;
+                    w.eta = Some(e);
+                    e
+                }
+            };
+            eta = [
+                e.eta0 + e.slope * (ln_ye - e.ln_ye0),
+                e.slope,
+                e.d_eta_d_ln_t,
+            ];
+        }
+        self.net
+            .eval_zone::<Exact>(
+                &mut w.ws, &w.x, ln_rho, ln_t, comp.abar, comp.zbar, eta,
+                &mut w.zn,
+            )
+            .map_err(|e| NetError::IntegrationError(e.0))
+    }
+
+    /// The row-major abundance Jacobian of the last evaluation into
+    /// `dfdy` (the network's is column-major).
+    fn jac_row_major(&self, w: &Work, dfdy: &mut [f64]) {
+        let ns = self.aion.len();
+        for i in 0..ns {
+            for j in 0..ns {
+                dfdy[i * ns + j] = w.zn.jac[i + j * ns];
+            }
+        }
+    }
+
     /// Burns one cell of mass fractions `x` (network order) for `dt`
     /// seconds at fixed `ln T` and `ln rho`, starting from the substep
     /// `h0` (s), or from [`FIRST_SUBSTEP_FRACTION`] of the cell's rate
-    /// time when `None`.
+    /// time when `None`, booking the reaction neutrinos as `neu` says.
     ///
     /// # Errors
     /// The integrator's or the network's failure, as text.
-    #[allow(clippy::too_many_lines)]
+    #[allow(clippy::too_many_lines, clippy::too_many_arguments)]
     pub fn burn(
         &self,
         x: &[f64],
@@ -323,6 +428,7 @@ impl SplitBurner {
         dt: f64,
         ctl: &SplitBurnControls,
         h0: Option<f64>,
+        neu: NeuLoss,
     ) -> Result<BurnedCell, String> {
         let ns = self.aion.len();
         if x.len() != ns {
@@ -331,8 +437,7 @@ impl SplitBurner {
                 x.len()
             ));
         }
-        let (lg_t, lg_rho) = (ln_t / LN10, ln_rho / LN10);
-        let nuc = NuclideCatalog::builtin_ref();
+        let at = (ln_t, ln_rho);
         let mut w = Work {
             ws: self.net.workspace(),
             zn: ZoneNet::default(),
@@ -343,94 +448,57 @@ impl SplitBurner {
             accepted: false,
             evals: (0, 0),
         };
-        let eval = |y: &mut [f64], w: &mut Work| -> Result<(), NetError> {
-            for i in 0..ns {
-                if !y[i].is_finite() {
-                    return Err(NetError::IntegrationError(format!(
-                        "bad y[{i}]={}",
-                        y[i]
-                    )));
-                }
-                // `net_burn.f90:427-430`, as `burn_1_zone`.
-                y[i] = y[i].clamp(1e-30, 1.0);
-                w.x[i] = y[i] * self.aion[i];
-            }
-            let comp = get_composition_info(nuc, &self.chem_id, &w.x, false)
-                .map_err(|e| NetError::IntegrationError(e.to_string()))?;
-            let mut eta = [0.0; 3];
-            if self.eos.is_some() {
-                let ln_ye = Exact::ln(comp.ye);
-                // The equation of state is called only at accepted
-                // states: the trial states of a substep may be far from
-                // any composition the cell reaches.
-                let e = match w.eta {
-                    Some(e) if !w.accepted => e,
-                    Some(e)
-                        if (ln_ye - e.ln_ye0).abs() <= ETA_REFRESH_DLN_YE =>
-                    {
-                        w.max_dln_ye =
-                            w.max_dln_ye.max((ln_ye - e.ln_ye0).abs());
-                        e
-                    }
-                    _ => {
-                        if let Some(e) = w.eta {
-                            w.max_dln_ye =
-                                w.max_dln_ye.max((ln_ye - e.ln_ye0).abs());
-                        }
-                        w.eos_calls += 1;
-                        let e = self.eta_at(&w.x, lg_rho, lg_t)?;
-                        w.eta = Some(e);
-                        e
-                    }
-                };
-                eta = [
-                    e.eta0 + e.slope * (ln_ye - e.ln_ye0),
-                    e.slope,
-                    e.d_eta_d_ln_t,
-                ];
-            }
-            self.net
-                .eval_zone::<Exact>(
-                    &mut w.ws, &w.x, ln_rho, ln_t, comp.abar, comp.zbar, eta,
-                    &mut w.zn,
-                )
-                .map_err(|e| NetError::IntegrationError(e.0))
-        };
+        // With the neutrino energy integrated, `y[ns]` carries it (erg/g).
+        let quad = !matches!(neu, NeuLoss::LastEval);
+        let m = ns + usize::from(quad);
         let mut derivs =
             |_t: f64, y: &mut [f64], f: &mut [f64], w: &mut Work| {
                 w.evals.0 += 1;
-                eval(y, w)?;
+                self.eval(y, w, at)?;
                 f[..ns].copy_from_slice(&w.zn.dydt);
+                if quad {
+                    f[ns] = w.zn.eps_neu_total;
+                }
                 Ok(())
             };
         let mut jakob =
             |_t: f64, y: &mut [f64], dfdy: &mut [f64], w: &mut Work| {
                 w.evals.1 += 1;
-                eval(y, w)?;
-                // Row-major for the integrator; the network's is column-major.
-                for i in 0..ns {
-                    for j in 0..ns {
-                        dfdy[i * ns + j] = w.zn.jac[i + j * ns];
-                    }
-                }
+                self.eval(y, w, at)?;
+                self.jac_row_major(w, dfdy);
                 Ok(())
             };
+        let mut jakob_quad = |_t: f64,
+                              y: &mut [f64],
+                              dfdy: &mut [f64],
+                              g: &mut [f64],
+                              w: &mut Work| {
+            w.evals.1 += 1;
+            self.eval(y, w, at)?;
+            self.jac_row_major(w, dfdy);
+            g.copy_from_slice(&w.zn.d_eps_neu_dy);
+            Ok(())
+        };
         let eps = ctl.eps;
         let odescal = ctl.odescal;
         let max_steps = ctl.max_steps.max(1);
         let mut y: Vec<f64> =
             x.iter().zip(&self.aion).map(|(x, a)| x / a).collect();
+        y.resize(m, 0.0);
+        let y0: Vec<f64> = y[..ns].to_vec();
         let mut state = StifbsState::default();
+        let mut qstate = QuadStifbsState::default();
         let (mut dens, mut dmat) = (vec![0.0; ns * ns], vec![0.0; ns * ns]);
-        let mut dydx = vec![0.0; ns];
+        let mut g = vec![0.0; ns];
+        let mut dydx = vec![0.0; m];
         let mut yscal = vec![0.0; ns];
         let (mut t, mut hdid, mut hnext) = (0.0_f64, 0.0_f64, 0.0_f64);
         let mut nok = 0_usize;
         let mut h = 0.0_f64;
-        let mut done = false;
+        let mut steps = 0_usize;
         let fail = |e: NetError| format!("split burn: {e}");
         for nstp in 1..=max_steps {
-            for v in &mut y {
+            for v in &mut y[..ns] {
                 *v = v.clamp(1e-30, 1.0);
             }
             w.accepted = true;
@@ -441,35 +509,61 @@ impl SplitBurner {
             }
             if nstp == 1 {
                 h = h0.unwrap_or_else(|| {
-                    FIRST_SUBSTEP_FRACTION * rate_time(&yscal, &dydx)
+                    FIRST_SUBSTEP_FRACTION * rate_time(&yscal, &dydx[..ns])
                 });
             }
             if t + h > dt {
                 h = dt - t;
             }
-            stifbs(
-                &mut y,
-                &dydx,
-                ns,
-                &mut t,
-                h,
-                eps,
-                &yscal,
-                &mut hdid,
-                &mut hnext,
-                &mut state,
-                &mut dens,
-                &mut dmat,
-                &mut w,
-                &mut derivs,
-                &mut jakob,
-            )
+            if quad {
+                let yscal_e = match neu {
+                    NeuLoss::Integrated {
+                        norm_fraction: Some(f),
+                    } => Some(self.neu_scale(&y, &y0, &dydx, h, f)),
+                    _ => None,
+                };
+                stifbs_quad(
+                    &mut y,
+                    &dydx,
+                    ns,
+                    &mut t,
+                    h,
+                    eps,
+                    (&yscal, yscal_e),
+                    &mut hdid,
+                    &mut hnext,
+                    &mut qstate,
+                    (&mut dens, &mut g),
+                    &mut dmat,
+                    &mut w,
+                    &mut derivs,
+                    &mut jakob_quad,
+                )
+            } else {
+                stifbs(
+                    &mut y,
+                    &dydx,
+                    ns,
+                    &mut t,
+                    h,
+                    eps,
+                    &yscal,
+                    &mut hdid,
+                    &mut hnext,
+                    &mut state,
+                    &mut dens,
+                    &mut dmat,
+                    &mut w,
+                    &mut derivs,
+                    &mut jakob,
+                )
+            }
             .map_err(fail)?;
             // MESA's `burn_num_iters` counts the steps taken at the
             // tried size (`net_burn_support.f90:96-100`).
             nok += usize::from(hdid == h);
             if t >= dt {
-                done = true;
+                steps = nstp;
                 break;
             }
             h = hnext;
@@ -480,27 +574,60 @@ impl SplitBurner {
                 ));
             }
         }
-        if !done {
+        if steps == 0 {
             return Err(format!("split burn: more than {max_steps} steps"));
         }
-        let mut ergs = 0.0;
-        let mut x_end = vec![0.0; ns];
-        for i in 0..ns {
-            x_end[i] = y[i] * self.aion[i];
-            ergs += self.qiso[i] * (x_end[i] - x[i]) / self.aion[i];
-        }
-        let eps_neu_total = w.zn.eps_neu_total;
+        let x_end: Vec<f64> =
+            y[..ns].iter().zip(&self.aion).map(|(y, a)| y * a).collect();
+        let q_dy = self.q_dy(x, &x_end);
+        // MESA's loss of the last evaluation (`net_burn.f90:273`), or the
+        // integrated loss over the step.
+        let eps_neu_total = if quad { y[ns] / dt } else { w.zn.eps_neu_total };
         Ok(BurnedCell {
             cell: SplitBurnCell {
                 x_end,
-                avg_eps_nuc: ergs * QCONV / dt - eps_neu_total,
+                avg_eps_nuc: q_dy / dt - eps_neu_total,
                 eps_neu_total,
                 accepted: nok,
             },
+            steps,
             evals: w.evals,
             max_dln_ye: w.max_dln_ye,
             eos_calls: w.eos_calls,
         })
+    }
+
+    /// The nuclear energy (erg/g) of the change from mass fractions `x` to
+    /// `x_end`, MESA's `burn_ergs` (`net/private/net_burn.f90:260-270`).
+    #[must_use]
+    pub fn q_dy(&self, x: &[f64], x_end: &[f64]) -> f64 {
+        let mut ergs = 0.0;
+        for i in 0..self.aion.len() {
+            ergs += self.qiso[i] * (x_end[i] - x[i]) / self.aion[i];
+        }
+        ergs * QCONV
+    }
+
+    /// The error scale of the integrated neutrino energy `y[ns]` (erg/g)
+    /// for a substep `h` from the state `y` with rates `dydx`:
+    /// `max(|E|, f (|Q . (Y - Y0)| + h |Q . dY/dt|))`, a fraction `f` of
+    /// the nuclear energy released so far and in the substep.
+    fn neu_scale(
+        &self,
+        y: &[f64],
+        y0: &[f64],
+        dydx: &[f64],
+        h: f64,
+        f: f64,
+    ) -> f64 {
+        let ns = self.aion.len();
+        let (mut done, mut rate) = (0.0, 0.0);
+        for i in 0..ns {
+            done += self.qiso[i] * (y[i] - y0[i]);
+            rate += self.qiso[i] * dydx[i];
+        }
+        let q = QCONV * (done.abs() + h * rate.abs());
+        y[ns].abs().max(f * q)
     }
 }
 

@@ -28,10 +28,13 @@
 //! [`FIRST_SUBSTEP_FRACTION`](spyres_next_net::split_burn::FIRST_SUBSTEP_FRACTION)
 //! of each cell's rate time at the tolerances tightened by
 //! [`TOLERANCE_FACTOR`], where MESA starts every cell at `1d-16` s
-//! (`net/private/net_burn.f90:242-243`): as accurate, with fewer substeps
-//! (`#2205`).
+//! (`net/private/net_burn.f90:242-243`): fewer substeps, and as accurate on
+//! the measured steps except one cell (`#2348`). The degeneracy comes from
+//! one equation-of-state call per cell (`#2349`), and the reaction
+//! neutrinos are integrated over the burn ([`OpSplitSettings::neu`],
+//! `#2347`).
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use rayon::prelude::*;
 
@@ -39,9 +42,9 @@ use spyres_next_engine::error::EngineError;
 use spyres_next_engine::state::{SpeciesMajor, State};
 use spyres_next_net::provider::CompiledNetwork;
 use spyres_next_net::split_burn::{
-    SplitBurnControls, SplitBurner, TOLERANCE_FACTOR,
+    NeuLoss, SplitBurnControls, SplitBurner, TOLERANCE_FACTOR,
 };
-use spyres_next_num::{Exact, MathPolicy as _};
+use spyres_next_num::{CostCounters, Exact, MathPolicy as _, WorkEvent};
 
 /// MESA's `op_split_burn` settings of a run.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -51,6 +54,11 @@ pub struct OpSplitSettings {
     pub min_t: f64,
     /// The one-zone integrator's controls.
     pub burn: SplitBurnControls,
+    /// How a burned cell books its reaction neutrino energy:
+    /// [`NeuLoss::LastEval`] is MESA's (the loss at the integrator's last
+    /// evaluation times the step); the engine's default integrates it over
+    /// the step. Departure from MESA (#2347).
+    pub neu: NeuLoss,
 }
 
 /// The split burn of one try.
@@ -69,8 +77,19 @@ pub struct SplitTry {
     pub ln_rho: Vec<f64>,
     /// See [`SplitTry::ln_rho`].
     pub ln_t: Vec<f64>,
-    /// The largest number of accepted integrator steps of a cell.
+    /// The largest number of accepted integrator steps of a cell (MESA's
+    /// `burn_num_iters`).
     pub max_steps: usize,
+    /// The largest number of integrator steps of a cell, accepted or not:
+    /// what `burn_steps_hard_limit` bounds.
+    pub max_integrator_steps: usize,
+    /// Right-hand-side and Jacobian evaluations, summed over the cells.
+    pub evals: (usize, usize),
+    /// Equation-of-state calls, summed over the cells.
+    pub eos_calls: usize,
+    /// The largest `|Delta ln Ye|` of a cell between its
+    /// equation-of-state calls (0 when the network reads no degeneracy).
+    pub max_dln_ye: f64,
 }
 
 impl SplitTry {
@@ -87,7 +106,10 @@ impl SplitTry {
 #[derive(Debug)]
 pub struct OpSplit {
     settings: OpSplitSettings,
-    burner: SplitBurner,
+    net: Arc<CompiledNetwork>,
+    /// Built at the first burn, before its cells are shared out, so the
+    /// tables are read once and a missing one stops the run as an error.
+    burner: OnceLock<Result<SplitBurner, String>>,
     record: Mutex<SplitTry>,
 }
 
@@ -98,17 +120,12 @@ impl OpSplit {
     /// The split burn on the run's network `net`, which carries the
     /// star's strong-rate cut, fake Fe56 electron-capture settings and
     /// rate factors.
-    ///
-    /// # Panics
-    /// When a table the burn reads is missing (a setup error, found
-    /// before the first step).
     #[must_use]
     pub fn new(settings: OpSplitSettings, net: &Arc<CompiledNetwork>) -> Self {
-        let burner = SplitBurner::new(Arc::clone(net))
-            .unwrap_or_else(|e| panic!("op_split_burn: {e}"));
         Self {
             settings,
-            burner,
+            net: Arc::clone(net),
+            burner: OnceLock::new(),
             record: Mutex::new(SplitTry::default()),
         }
     }
@@ -121,12 +138,28 @@ impl OpSplit {
 
     /// Burns the cells of `state` at or above `min_t` alone for `dt` at
     /// the state's density and temperature (the try's start), writes the
-    /// burned composition into `state` and records the try.
+    /// burned composition into `state` and records the try. The
+    /// integrator steps of the cells are counted in `work` as
+    /// [`WorkEvent::BurnSubsteps`].
     ///
     /// # Errors
     /// A cell whose burn fails stops the run, as MESA's `mesa_error` after
-    /// a failed `do_burn` does (`struct_burn_mix.f90:106-110, 923-929`).
-    pub fn burn(&self, state: &mut State, dt: f64) -> Result<(), EngineError> {
+    /// a failed `do_burn` does (`struct_burn_mix.f90:106-110, 923-929`),
+    /// and so does a table the burn cannot read.
+    pub fn burn(
+        &self,
+        state: &mut State,
+        dt: f64,
+        work: &mut CostCounters,
+    ) -> Result<(), EngineError> {
+        let burner = self
+            .burner
+            .get_or_init(|| SplitBurner::new(Arc::clone(&self.net)))
+            .as_ref()
+            .map_err(|e| EngineError::Component {
+                component: "star-op-split-burn",
+                message: e.clone(),
+            })?;
         let nz = state.n_zones();
         let ns = state.x.n_species();
         // `T_start(k) >= op_split_burn_min_T` (`struct_burn_mix.f90:860,
@@ -151,8 +184,16 @@ impl OpSplit {
             .par_iter()
             .zip(starts.par_iter())
             .map(|(&k, x)| {
-                self.burner
-                    .burn(x, state.ln_t[k], state.ln_rho[k], dt, &ctl, None)
+                burner
+                    .burn(
+                        x,
+                        state.ln_t[k],
+                        state.ln_rho[k],
+                        dt,
+                        &ctl,
+                        None,
+                        self.settings.neu,
+                    )
                     .map_err(|e| EngineError::Component {
                         component: "star-op-split-burn",
                         message: format!("zone {k}: {e}"),
@@ -160,7 +201,8 @@ impl OpSplit {
             })
             .collect::<Result<Vec<_>, _>>()?;
         let mut avg_eps = vec![0.0; nz];
-        let mut max_steps = 0;
+        let (mut max_steps, mut max_integrator_steps) = (0, 0);
+        let (mut evals, mut eos_calls, mut substeps) = ((0, 0), 0, 0);
         let mut max_dln_ye = 0.0_f64;
         for (&k, o) in hot.iter().zip(&outs) {
             for (s, v) in o.cell.x_end.iter().enumerate() {
@@ -168,20 +210,16 @@ impl OpSplit {
             }
             avg_eps[k] = o.cell.avg_eps_nuc;
             max_steps = max_steps.max(o.cell.accepted);
+            max_integrator_steps = max_integrator_steps.max(o.steps);
+            substeps += o.steps;
+            evals = (evals.0 + o.evals.0, evals.1 + o.evals.1);
+            eos_calls += o.eos_calls;
             max_dln_ye = max_dln_ye.max(o.max_dln_ye);
         }
-        if std::env::var_os("SPYRES_SPLIT_STATS").is_some() {
-            let (nf, nj, ne) = outs.iter().fold((0, 0, 0), |a, o| {
-                (a.0 + o.evals.0, a.1 + o.evals.1, a.2 + o.eos_calls)
-            });
-            eprintln!(
-                "split burn: age {:e} dt {dt:e} cells {} \
-                 rhs {nf} jac {nj} eos {ne} max_steps {max_steps} \
-                 max|dlnYe| {max_dln_ye:e}",
-                state.age,
-                hot.len()
-            );
-        }
+        work.record(
+            WorkEvent::BurnSubsteps,
+            u64::try_from(substeps).unwrap_or(u64::MAX),
+        );
         let x_burned = state.x.clone();
         let mut rec = self.record.lock().map_err(|_| poisoned())?;
         *rec = SplitTry {
@@ -192,6 +230,10 @@ impl OpSplit {
             ln_rho: state.ln_rho.clone(),
             ln_t: state.ln_t.clone(),
             max_steps,
+            max_integrator_steps,
+            evals,
+            eos_calls,
+            max_dln_ye,
         };
         Ok(())
     }

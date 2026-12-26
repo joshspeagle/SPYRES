@@ -646,12 +646,12 @@ fn a_temperature_jump_near_the_surface_is_split_unless_the_outer_cells_are_prote
     assert!(split_near_jump(20).is_empty(), "protected cells were split");
 }
 
-/// MESA's `max_surface_cell_dq` limits the outermost target, and the
-/// ratio limit grades the cells next to it: with a limit far below the
-/// outer cell, the first free cell splits where it is kept without the
-/// limit (`#2225`).
+/// MESA's `max_surface_cell_dq` acts on the outermost cell itself,
+/// protected or not (`pick_next_dq`, `mesh_plan.f90:633, 698-700`): with
+/// a limit far below it, the outer cell splits in two equal halves, and
+/// without the limit it is kept (`#2225`).
 #[test]
-fn a_surface_cell_limit_splits_the_first_free_cell_below_it() {
+fn a_surface_cell_limit_splits_the_outermost_cell_in_two() {
     let cfg = StarConfig::new("basic.net", 0.02, 1.89);
     let micro = Micro::new(&cfg).expect("microphysics");
     let toy = ToyConfig::baseline(1.5).with_resolution(2.0, 1.0);
@@ -669,16 +669,94 @@ fn a_surface_cell_limit_splits_the_first_free_cell_below_it() {
     let outer = fine.dm[0] / mass;
     let delta = 1.0;
     let free = remesh(&mut mesh(), &fine, delta);
+    let free_0 = free.as_ref().map_or(fine.dm[0], |f| f.dm[0]);
+    assert_eq!(free_0, fine.dm[0], "kept without the limit");
     let mut limited = mesh();
     limited.controls.max_surface_cell_dq = Some(outer / 100.0);
     let lim = remesh(&mut limited, &fine, delta).expect("the limit splits");
-    let k = limited.controls.protect_outer;
-    let free_k = free.as_ref().map_or(fine.dm[k], |f| f.dm[k]);
-    assert!(
-        lim.dm[k] < 0.75 * free_k,
-        "first free cell {:e}, without the limit {free_k:e}",
-        lim.dm[k]
+    assert_eq!(lim.dm[0], 0.5 * fine.dm[0]);
+    assert_eq!(lim.dm[1], 0.5 * fine.dm[0]);
+}
+
+/// Remeshes `from` again and again with `mesh`, never evolving it, until
+/// a plan keeps every cell; returns the settled state and the number of
+/// remeshes that changed it. Panics after `max_rounds`, or as soon as the
+/// zone count passes four times its start (at least 4000), so that a
+/// runaway fails at once.
+fn settle(
+    mesh: &mut StarMesh,
+    from: &State,
+    max_rounds: usize,
+) -> (State, usize) {
+    let mut s = from.clone();
+    for round in 0..max_rounds {
+        match remesh(mesh, &s, 1.0) {
+            Some(next) => {
+                assert!(
+                    next.n_zones() <= 4 * from.n_zones().max(1000),
+                    "the zone count runs away: {} -> {} zones in remesh {round}",
+                    s.n_zones(),
+                    next.n_zones()
+                );
+                s = next;
+            }
+            None => return (s, round),
+        }
+    }
+    panic!(
+        "the zone count has not settled after {max_rounds} remeshes: {} zones",
+        s.n_zones()
     );
+}
+
+/// Repeated remeshes of one unchanged star settle, whatever MESA's limits
+/// on its end cells (`max_surface_cell_dq`, `max_center_cell_dq`) ask
+/// (`#2225`). Each settled end cell is at most its limit, or at MESA's
+/// floor `max(min_dq_for_split, 2 min_dq)` of the star when the limit is
+/// below that (`mesh_plan.f90:160, 476`), and at least `min_dq` (`pick_next_dq`,
+/// `:1052, 1075`). The limits are set far below the end cells (below even
+/// `min_dq`), just below them, and above them. The toy star's own mesh
+/// functions refine without end near two steps in its profile, at
+/// `1 - q` of about 0.01 and 0.027, until the cells there reach the
+/// `min_dq` floor, so the star first settles without limits.
+#[test]
+fn repeated_remeshes_of_an_unchanged_star_settle_for_any_end_cell_limit() {
+    let cfg = StarConfig::new("basic.net", 0.02, 1.89);
+    let micro = Micro::new(&cfg).expect("microphysics");
+    let toy = ToyConfig::baseline(1.5).with_resolution(2.0, 1.0);
+    let start = zams_model::<Exact>(&toy).expect("toy model").state;
+    let mesh = || {
+        StarMesh::new(
+            WindMesh::new(true),
+            &micro.eos,
+            Arc::clone(&micro.net),
+            true,
+        )
+    };
+    let (base, _) = settle(&mut mesh(), &start, 300);
+    let mass: f64 = base.dm.iter().sum();
+    let nz = base.n_zones();
+    let (outer, centre) = (base.dm[0] / mass, base.dm[nz - 1] / mass);
+    let defaults = mesh().controls;
+    let floor = defaults.min_dq_for_split.max(2.0 * defaults.min_dq);
+    for (name, surface, cntr) in [
+        ("far below", Some(1e-20), Some(1e-20)),
+        ("just below", Some(0.9 * outer), Some(0.9 * centre)),
+        ("above", Some(2.0 * outer), Some(2.0 * centre)),
+    ] {
+        let mut m = mesh();
+        m.controls.max_surface_cell_dq = surface;
+        m.controls.max_center_cell_dq = cntr;
+        let (s, rounds) = settle(&mut m, &base, 80);
+        let n = s.n_zones();
+        let (o, c) = (s.dm[0] / mass, s.dm[n - 1] / mass);
+        println!("{name}: {rounds} remeshes, {nz} -> {n} zones, outer {o:.3e}, centre {c:.3e}");
+        assert!(o >= defaults.min_dq && c >= defaults.min_dq, "{name}");
+        for (cell, limit) in [(o, surface), (c, cntr)] {
+            let limit = limit.expect("a limit");
+            assert!(cell <= limit.max(floor), "{name}: {cell} above {limit}");
+        }
+    }
 }
 
 /// `start` with `h1` lowered (and `he4` raised) by a ramp from 0 at face

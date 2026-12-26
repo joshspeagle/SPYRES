@@ -137,6 +137,9 @@ pub struct A21Ws {
     pub d_eps_nuc_drho: f64,
     /// Reaction neutrino losses (erg g^-1 s^-1).
     pub eps_neu: f64,
+    /// `d eps_neu / dY_j` (erg s^-1 mol^-1) of the last full evaluation
+    /// (#2347).
+    pub d_eps_neu_dy: Vec<f64>,
     /// `dX_i/dt` (s^-1).
     pub dxdt: Vec<f64>,
     /// `d(dX_i/dt)/dT`.
@@ -408,6 +411,7 @@ impl<'g> A21Net<'g> {
             deny: vec![0.0; ns],
             a: self.prog.out(),
             neu_dy: vec![0.0; ns],
+            d_eps_neu_dy: vec![0.0; ns],
             eps_nuc: 0.0,
             d_eps_nuc_dt: 0.0,
             d_eps_nuc_drho: 0.0,
@@ -886,6 +890,7 @@ impl<'g> A21Net<'g> {
             for j in 0..ns {
                 ws.d_eps_nuc_dx[j] =
                     (ws.a.deps_dy[j] - QCONV * ws.neu_dy[j]) / self.aion[j];
+                ws.d_eps_neu_dy[j] = QCONV * ws.neu_dy[j];
             }
         } else {
             ws.jac_in_a = false;
@@ -917,6 +922,7 @@ impl<'g> A21Net<'g> {
                 }
                 ws.d_eps_nuc_dx[j] = (xx * conv2 - ws.deny[j]) / self.aion[j];
             }
+            ws.d_eps_neu_dy.copy_from_slice(&ws.deny);
         }
         let jm = if ws.jac_in_a { &ws.a.jac } else { &ws.dfdy };
         for i in 0..ns {

@@ -17,7 +17,8 @@ use std::sync::Arc;
 
 use spyres_next_net::provider::CompiledNetwork;
 use spyres_next_net::split_burn::{
-    burn_cell, star_net_info, SplitBurnControls, SplitBurner,
+    burn_cell, star_net_info, BurnedCell, NeuLoss, SplitBurnControls,
+    SplitBurner, TOLERANCE_FACTOR,
 };
 
 const TIGHT: SplitBurnControls = SplitBurnControls {
@@ -97,7 +98,7 @@ fn compare(
     c: &Cell,
     ctl: &SplitBurnControls,
     h0: Option<f64>,
-) -> (f64, f64, spyres_next_net::split_burn::BurnedCell) {
+) -> (f64, f64, BurnedCell) {
     let (net, x) = setup(c);
     let (lo, lim) = net.log_tcut();
     let (ff, min_t) = net.fe56ec();
@@ -106,7 +107,9 @@ fn compare(
         burn_cell(&g, net.rate_factors(), &x, c.ln_t, c.ln_rho, c.dt, ctl)
             .unwrap();
     let burner = SplitBurner::new(Arc::clone(&net)).unwrap();
-    let ours = burner.burn(&x, c.ln_t, c.ln_rho, c.dt, ctl, h0).unwrap();
+    let ours = burner
+        .burn(&x, c.ln_t, c.ln_rho, c.dt, ctl, h0, NeuLoss::LastEval)
+        .unwrap();
     let dx = frozen
         .x_end
         .iter()
@@ -157,12 +160,114 @@ fn from_mesas_first_substep_the_burner_takes_the_frozen_burns_steps() {
                 .unwrap();
         let ours = SplitBurner::new(Arc::clone(&net))
             .unwrap()
-            .burn(&x, c.ln_t, c.ln_rho, c.dt, &RUN, Some(1e-16))
+            .burn(
+                &x,
+                c.ln_t,
+                c.ln_rho,
+                c.dt,
+                &RUN,
+                Some(1e-16),
+                NeuLoss::LastEval,
+            )
             .unwrap();
         println!(
             "{}: steps frozen {} burner {}",
             c.net, frozen.accepted, ours.cell.accepted
         );
         assert_eq!(ours.cell.accepted, frozen.accepted, "{}", c.net);
+    }
+}
+
+/// A run's split-burn controls as a star integrates them: `RUN` tightened
+/// by [`TOLERANCE_FACTOR`], from the rate-time start.
+const STAR: SplitBurnControls = SplitBurnControls {
+    eps: RUN.eps * TOLERANCE_FACTOR,
+    odescal: RUN.odescal * TOLERANCE_FACTOR,
+    max_steps: RUN.max_steps,
+};
+
+fn burn(c: &Cell, ctl: &SplitBurnControls, neu: NeuLoss) -> BurnedCell {
+    let (net, x) = setup(c);
+    SplitBurner::new(net)
+        .unwrap()
+        .burn(&x, c.ln_t, c.ln_rho, c.dt, ctl, None, neu)
+        .unwrap()
+}
+
+/// The nuclear energy of the composition change (erg/g), `Q . Delta Y`.
+fn q_dy(c: &Cell, o: &BurnedCell) -> f64 {
+    let (net, x) = setup(c);
+    SplitBurner::new(net).unwrap().q_dy(&x, &o.cell.x_end)
+}
+
+#[test]
+fn integrating_the_neutrinos_outside_the_norm_leaves_every_abundance_bit_identical(
+) {
+    let int = NeuLoss::Integrated {
+        norm_fraction: None,
+    };
+    for c in [&CARBON, &SILICON] {
+        for ctl in [&STAR, &TIGHT] {
+            let last = burn(c, ctl, NeuLoss::LastEval);
+            let ours = burn(c, ctl, int);
+            println!(
+                "{}: steps {} evals {:?}; neu last-eval {:e} integrated {:e}",
+                c.net,
+                ours.steps,
+                ours.evals,
+                last.cell.eps_neu_total,
+                ours.cell.eps_neu_total
+            );
+            let bits =
+                |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+            assert_eq!(
+                bits(&last.cell.x_end),
+                bits(&ours.cell.x_end),
+                "{}",
+                c.net
+            );
+            assert_eq!(
+                (last.steps, last.cell.accepted, last.evals),
+                (ours.steps, ours.cell.accepted, ours.evals),
+                "{}",
+                c.net
+            );
+        }
+    }
+}
+
+/// The integrated loss against a burn `100` times tighter, and MESA's
+/// last-evaluation loss against the same, with the booked energy
+/// `Q . Delta Y - E_neu = burn_avg_epsnuc dt` to rounding.
+#[test]
+fn the_integrated_neutrino_loss_matches_a_burn_100_times_tighter() {
+    let int = NeuLoss::Integrated {
+        norm_fraction: None,
+    };
+    let tight = SplitBurnControls {
+        eps: STAR.eps * 1e-2,
+        odescal: STAR.odescal * 1e-2,
+        max_steps: 20_000,
+    };
+    for c in [&CARBON, &SILICON] {
+        let truth = burn(c, &tight, int);
+        let ours = burn(c, &STAR, int);
+        let last = burn(c, &STAR, NeuLoss::LastEval);
+        let e = |o: &BurnedCell| o.cell.eps_neu_total * c.dt;
+        let qdy = q_dy(c, &ours);
+        let err_int = (e(&ours) - e(&truth)).abs() / qdy.abs();
+        let err_last = (e(&last) - e(&truth)).abs() / qdy.abs();
+        let identity =
+            (qdy - e(&ours) - ours.cell.avg_eps_nuc * c.dt).abs() / qdy.abs();
+        println!(
+            "{}: Q dY {qdy:e} E_neu truth {:e} integrated {:e} last-eval {:e}; \
+             |error|/|Q dY| integrated {err_int:e} last-eval {err_last:e}; identity {identity:e}",
+            c.net,
+            e(&truth),
+            e(&ours),
+            e(&last)
+        );
+        assert!(err_int <= 1e-6, "{}: integrated error {err_int:e}", c.net);
+        assert!(identity <= 1e-14, "{}: identity {identity:e}", c.net);
     }
 }

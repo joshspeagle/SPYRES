@@ -49,6 +49,8 @@ pub struct Micro {
         Option<(Arc<spyres_next_eos::FastEos>, crate::ledoux::Smoothing)>,
     /// The structure equations' energy form, for the energy balance.
     pub energy_form: crate::physics::EnergyForm,
+    /// Whether time-centred pressure is enabled for [`EnergyForm::LocalWork`].
+    pub time_centered_local_work: bool,
     /// Whether the energy balance counts the face velocities' kinetic
     /// energy (off only under [`StarConfig::kinetic_balance_fault`]).
     pub kinetic_in_balance: bool,
@@ -163,6 +165,7 @@ impl Micro {
             net: Arc::new(net),
             ledoux,
             energy_form: cfg.energy_form,
+            time_centered_local_work: cfg.time_centered_local_work,
             kinetic_in_balance: !cfg.kinetic_balance_fault,
         })
     }
@@ -322,14 +325,42 @@ impl Micro {
             };
             (ea, d_prev.eos.e.val.clone())
         };
-        let mut rho0: Vec<f64> =
-            prev.ln_rho.iter().map(|v| Exact::exp(*v)).collect();
+        let mut rho0: Vec<f64> = if let Some(em) = eps_mdot {
+            em.rho_post_adjust.clone()
+        } else {
+            prev.ln_rho.iter().map(|v| Exact::exp(*v)).collect()
+        };
+        let total_form =
+            self.energy_form == crate::physics::EnergyForm::TotalEnergy;
+        let mut p0: Option<Vec<f64>> =
+            if !total_form && self.time_centered_local_work {
+                Some(if let Some(em) = eps_mdot {
+                    em.p_post_adjust.clone()
+                } else {
+                    d_prev.eos.ln_p.val.iter().map(|v| Exact::exp(*v)).collect()
+                })
+            } else {
+                None
+            };
         if eps_mdot.is_none() {
             if let Some(map) = map {
                 self.mapped_start(
                     prev, cur, map, d_prev, trial, &mut e_a, &mut e_c,
                     &mut rho0,
                 )?;
+                if let Some(ps) = &mut p0 {
+                    for k in 0..map.region {
+                        let (mut m, mut p_sum) = (0.0, 0.0);
+                        for &(cell, mass) in
+                            &map.pieces[map.starts[k]..map.starts[k + 1]]
+                        {
+                            let j = cell.unwrap_or(0);
+                            m += mass;
+                            p_sum += mass * Exact::exp(d_prev.eos.ln_p.val[j]);
+                        }
+                        ps[k] = p_sum / m;
+                    }
+                }
             }
         }
         // MESA's start energy plus `non_epsnuc_energy_change_from_split_burn`:
@@ -344,18 +375,16 @@ impl Micro {
         // MESA's `dedt` form: the potential and work-flux terms per zone,
         // with the start radii at the same mass coordinates (or the
         // post-adjust start radii when `eps_mdot` is active).
-        let total_form =
-            self.energy_form == crate::physics::EnergyForm::TotalEnergy;
-        let r0 = if let Some(em) = eps_mdot {
+        let r0 = if !total_form {
+            None
+        } else if let Some(em) = eps_mdot {
             Some(em.r_post_adjust.clone())
         } else {
-            total_form.then(|| {
-                crate::physics::start_radii(
-                    &crate::physics::face_masses(&cur.dm),
-                    &crate::physics::face_masses(&prev.dm),
-                    &prev.ln_r,
-                )
-            })
+            Some(crate::physics::start_radii(
+                &crate::physics::face_masses(&cur.dm),
+                &crate::physics::face_masses(&prev.dm),
+                &prev.ln_r,
+            ))
         };
         let total = r0.as_ref().map(|r0| {
             crate::physics::total_energy_rates(
@@ -383,7 +412,11 @@ impl Micro {
             let p = Exact::exp(d.eos.ln_p.val[k]);
             let work = match &total {
                 Some(t) => t[k],
-                None => p * (1.0 / rho - 1.0 / rho0[k]) / dt,
+                None => {
+                    let p_work =
+                        p0.as_deref().map_or(p, |ps| 0.5 * (p + ps[k]));
+                    p_work * (1.0 / rho - 1.0 / rho0[k]) / dt
+                }
             };
             let eps_nuc = split
                 .map_or(net.eps_nuc.val[k], |h| h.eps(k, net.eps_nuc.val[k]));

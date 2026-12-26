@@ -156,6 +156,8 @@ pub struct Workspace {
     dydt: Vec<[f64; 3]>,
     jac: Vec<f64>,
     d_eps_dy: Vec<f64>,
+    /// `d eps_neu / dY_j` before `QCONV` (#2347).
+    d_neu_dy: Vec<f64>,
     /// `r * rate` per reaction (for the gross-flux diagnostic).
     rv0: Vec<f64>,
     wk: Option<NetWorkState>,
@@ -184,6 +186,9 @@ pub struct NetOut {
     pub d_dxdt_dx: Vec<f64>,
     /// Neutrino losses from reactions (erg g^-1 s^-1).
     pub eps_neu_total: f64,
+    /// `d eps_neu_total / dY_j` (erg s^-1 mol^-1), at fixed `T` and `rho`
+    /// (#2347).
+    pub d_eps_neu_dy: Vec<f64>,
     /// Energy by category.
     pub cats: [f64; 24],
 }
@@ -539,6 +544,7 @@ impl<'g> CompiledNet<'g> {
             dydt: vec![[0.0; 3]; ni],
             jac: vec![0.0; ni * ni],
             d_eps_dy: vec![0.0; ni],
+            d_neu_dy: vec![0.0; ni],
             rv0: vec![0.0; nr],
             wk: self.need_weak.then(|| NetWorkState::new(&self.g)),
             out: NetOut {
@@ -547,6 +553,7 @@ impl<'g> CompiledNet<'g> {
                 d_dxdt_dt: vec![0.0; ni],
                 d_dxdt_drho: vec![0.0; ni],
                 d_dxdt_dx: vec![0.0; ni * ni],
+                d_eps_neu_dy: vec![0.0; ni],
                 ..NetOut::default()
             },
         }
@@ -683,6 +690,7 @@ impl<'g> CompiledNet<'g> {
         ws.dydt.fill([0.0; 3]);
         ws.jac.fill(0.0);
         ws.d_eps_dy.fill(0.0);
+        ws.d_neu_dy.fill(0.0);
         let mut eps = [0.0; 3];
         let mut eps_neu = 0.0;
         let mut cats = [0.0; 24];
@@ -749,6 +757,7 @@ impl<'g> CompiledNet<'g> {
             eps_neu += rv[0] * qneu;
             for &(idx, dv) in &dk[..ndr] {
                 ws.d_eps_dy[idx] += dv * qn;
+                ws.d_neu_dy[idx] += dv * qneu;
             }
         }
 
@@ -763,6 +772,7 @@ impl<'g> CompiledNet<'g> {
             o.d_dxdt_dt[i] = a * ws.dydt[i][1];
             o.d_dxdt_drho[i] = a * ws.dydt[i][2];
             o.d_eps_nuc_dx[i] = QCONV * ws.d_eps_dy[i] / a;
+            o.d_eps_neu_dy[i] = QCONV * ws.d_neu_dy[i];
             for j in 0..ni {
                 o.d_dxdt_dx[i * ni + j] =
                     ws.jac[i * ni + j] * self.ratio[i * ni + j];

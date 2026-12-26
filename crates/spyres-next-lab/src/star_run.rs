@@ -684,6 +684,18 @@ pub fn run_with(
         Some(_) => cfg.a21_balance = A21Balance::Conserving,
         None => {}
     }
+    // `STAR_SPLIT_NEU=integrated|last-eval` (`#2347`): a split-burned
+    // cell books its reaction neutrinos integrated over the step (the
+    // default) or, as MESA, at the integrator's last evaluation.
+    if let Some(w) = env.word("STAR_SPLIT_NEU", &["integrated", "last-eval"])? {
+        if let Some(o) = cfg.op_split.as_mut() {
+            o.neu = if w == "last-eval" {
+                spyres_next_net::split_burn::NeuLoss::LastEval
+            } else {
+                spyres_next_net::split_burn::NEU_LOSS_DEFAULT
+            };
+        }
+    }
     if let Some(c) = num("STAR_CACHE")? {
         cfg.cache_target = c;
     }
@@ -1405,6 +1417,39 @@ pub fn run_with(
         );
     }
     let mut nuc_sums = (0.0_f64, 0.0_f64);
+    // Heat ledger (`#2226`): the rest-mass energy the composition change of
+    // each accepted step releases, `sum_k dm_k sum_i X_ik Q_i / (A_i m_u)`
+    // with `Q_i` the nuclide's binding (from its mass excess), minus the
+    // burn's nuclear neutrino energy, against the nuclear energy the
+    // structure counted; per accepted step `(model, structure, ledger)` in
+    // erg, summed into `energy.tsv`.
+    let cat = spyres_chem::NuclideCatalog::builtin_ref();
+    let q_per_a: Vec<f64> = species
+        .names()
+        .iter()
+        .zip(species.a())
+        .map(|(n, a)| {
+            let id = cat
+                .get_nuclide_index(n)
+                .ok_or_else(|| format!("species {n} not in the catalogue"))?;
+            let q = cat.get_q(id).map_err(|e| e.to_string())?;
+            Ok(q / a * spyres_next_star::consts::AVO * 1.602_176_634e-6)
+        })
+        .collect::<Result<_, String>>()?;
+    let binding = |s: &spyres_next_engine::state::State| -> f64 {
+        (0..s.n_zones())
+            .map(|k| {
+                s.dm[k]
+                    * q_per_a
+                        .iter()
+                        .enumerate()
+                        .map(|(i, q)| s.x.get(i, k) * q)
+                        .sum::<f64>()
+            })
+            .sum()
+    };
+    let mut prev_binding = binding(&start);
+    let mut heat_ledger: Vec<(u64, f64, f64)> = Vec::new();
     let mut post_sum = 0.0_f64;
     // With face velocities (`#2225`): per step the kinetic energy and the
     // energy check, in `kinetic.tsv`, and the face velocities of every
@@ -1519,6 +1564,14 @@ pub fn run_with(
             let e_comp = cfg.safeguards.tally().burn_energy_last;
             nuc_sums.0 += e_struct;
             nuc_sums.1 += e_comp;
+            let b_now = binding(st);
+            let e_neu = cfg.safeguards.tally().burn_neu_last;
+            heat_ledger.push((
+                st.model_number,
+                e_struct,
+                b_now - prev_binding - e_neu,
+            ));
+            prev_binding = b_now;
             let _ = write!(steps_tsv, "\t{e_struct:.6e}\t{e_comp:.6e}");
             // The row's work after engine.step (rec.post_s) and this
             // callback's writing up to here; what is left of it (one line
@@ -1737,7 +1790,22 @@ pub fn run_with(
                 cfg.row_micro
             );
         }
-        t.push_str("model\tconservative_signed\tconservative_abs\terror_signed\terror_abs\tunmeasured\tremap_signed\tremap_abs\n");
+        t.push_str("model\tconservative_signed\tconservative_abs\terror_signed\terror_abs\tunmeasured\tremap_signed\tremap_abs\tnuc_struct_erg\tnuc_ledger_erg\tledger_gap_rel\tledger_gap_abs_rel\n");
+        // Heat ledger sums to each model (`#2226`): the structure's and
+        // the ledger's nuclear energy, their signed relative difference,
+        // and the sum of per-step absolute differences over the ledger.
+        let ledger_at: std::collections::HashMap<u64, (f64, f64, f64)> = {
+            let (mut s_s, mut s_l, mut s_a) = (0.0, 0.0, 0.0);
+            heat_ledger
+                .iter()
+                .map(|&(m, es, el)| {
+                    s_s += es;
+                    s_l += el;
+                    s_a += (es - el).abs();
+                    (m, (s_s, s_l, s_a))
+                })
+                .collect()
+        };
         let (mut cs, mut ca, mut es, mut ea, mut er, mut un) =
             (0.0, 0.0, 0.0, 0.0, 0.0, 0_usize);
         let (mut rs, mut ra) = (0.0, 0.0);
@@ -1758,16 +1826,22 @@ pub fn run_with(
                 }
             }
             if (i + 1) % 10 == 0 || i + 1 == res.steps.len() {
+                let (ls, ll, la) = ledger_at
+                    .get(&r.model)
+                    .copied()
+                    .unwrap_or((f64::NAN, f64::NAN, f64::NAN));
                 let _ = writeln!(
                     t,
-                    "{}\t{:.3e}\t{:.3e}\t{:.3e}\t{:.3e}\t{un}\t{:.3e}\t{:.3e}",
+                    "{}\t{:.3e}\t{:.3e}\t{:.3e}\t{:.3e}\t{un}\t{:.3e}\t{:.3e}\t{ls:.6e}\t{ll:.6e}\t{:.3e}\t{:.3e}",
                     r.model,
                     cs / er,
                     ca / er,
                     es / er,
                     ea / er,
                     rs / er,
-                    ra / er
+                    ra / er,
+                    ls / ll - 1.0,
+                    la / ll
                 );
             }
         }
@@ -2042,8 +2116,8 @@ pub fn run_with(
     if let CorrectorPass::Response(_) = cfg.corrector {
         let _ = writeln!(
             txt,
-            "response corrector (#2226): second passes run {}, skipped {}; negative mass fractions clipped in the back substitution {}; tries rejected by its step control {}",
-            sg.response_passes, sg.response_skipped, sg.response_clipped, sg.response_rejected
+            "response corrector (#2226): second passes run {}, skipped {}; negative mass fractions clipped in the back substitution {}; tries rejected by its step control {}, by the sum of mass fractions after the move {}",
+            sg.response_passes, sg.response_skipped, sg.response_clipped, sg.response_rejected, sg.response_sum_rejected
         );
     }
     let _ = writeln!(
@@ -2203,6 +2277,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_KEEP_D", Form::Flag),
     ("STAR_BDF2", Form::Flag),
     ("STAR_LEDOUX", Form::Text),
+    ("STAR_SPLIT_NEU", Form::Words(&["integrated", "last-eval"])),
     ("STAR_LOG_L_UPPER", Form::Real),
     ("STAR_MESA_COEFF", Form::Real),
     ("STAR_MESA_GROWTH", Form::Real),
@@ -2339,6 +2414,7 @@ const CASE_OVERRIDES: &[&str] = &[
     "STAR_EPS_MDOT_FACTOR",
     "STAR_TIME_SCHEME",
     "STAR_SKYE_PHASE",
+    "STAR_SPLIT_NEU",
     "STAR_VELOCITY",
     "STAR_GLITCHES",
     "STAR_LEDOUX",

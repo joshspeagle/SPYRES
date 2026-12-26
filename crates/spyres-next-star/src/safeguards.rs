@@ -73,6 +73,10 @@ pub struct SafeguardTally {
     /// Tries the response corrector's step control rejected
     /// ([`crate::compose::Composer::after_structure`], `#2226`).
     pub response_rejected: u64,
+    /// Tries rejected because a cell's mass fractions summed off 1 by
+    /// more than `sum_xa_hard_limit` after the response corrector's move
+    /// ([`crate::compose::Composer::after_structure`], `#2226`).
+    pub response_sum_rejected: u64,
     /// Nuclear energy of the latest composition solve (erg): `dt sum dm
     /// eps_nuc` with the network at the solve's last iterate and its
     /// predicted `rho`, `T` ([`crate::compose::Composer::advance`]). Under
@@ -83,6 +87,11 @@ pub struct SafeguardTally {
     /// nuclear. The response corrector's move of the composition after
     /// the structure solve is not in it.
     pub burn_energy_last: f64,
+    /// The nuclear neutrino energy of the latest composition solve (erg):
+    /// `dt sum dm eps_neu_total` with the network as for
+    /// [`SafeguardTally::burn_energy_last`]; the heat ledger subtracts it
+    /// from the binding energy of the composition change (`#2226`).
+    pub burn_neu_last: f64,
 }
 
 /// A shared tally; clones count into the same totals.

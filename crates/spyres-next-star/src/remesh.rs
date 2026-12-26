@@ -1221,6 +1221,16 @@ impl StarMesh {
         for k in (0..nz - 1).rev() {
             t[k] = t[k].min(c.max_ratio * t[k + 1]);
         }
+        // MESA picks no new cell below `min_dq` of the star, whatever the
+        // mesh functions ask (`pick_next_dq`, `mesh_plan.f90:1052, 1075`;
+        // `min_dq` is not scaled by `mesh_delta_coeff`,
+        // `adjust_mesh.f90:279`). Without the floor a target that shrinks
+        // with its cell (the outermost one, whose function step stays as
+        // the cell halves) would keep splitting it (`#2225`).
+        let floor = c.min_dq * mass;
+        for tk in &mut t {
+            *tk = tk.max(floor);
+        }
         Ok(t)
     }
 
@@ -1385,9 +1395,39 @@ impl StarMesh {
                 (state.x.get(s, k) - state.x.get(s, j)).abs() <= c.max_dx_merge
             }),
         };
+        // MESA's limits on the outermost and innermost cells act on those
+        // cells themselves; MESA protects no cell. Its planner picks the
+        // first new cell at most `max_surface_cell_dq` (`pick_next_dq`,
+        // `mesh_plan.f90:633, 698-700`) and ends at the centre once what is
+        // left is below `max_dq_cntr = max(1d-20, max_center_cell_dq,
+        // 0.75 dq_old(nz))` (`:151, 891`), both limits times
+        // `mesh_delta_coeff` (`adjust_mesh.f90:283`), as `t` has them. With
+        // the split rule's margin (`split_above`) a centre target of `0.75
+        // dq_old(nz)` could never split the cell, so an end cell with its
+        // limit on splits in two whenever it is above its target at all
+        // (`#2225`). The centre cell so halves per remesh where MESA's
+        // shrinks to at most 0.75 of the old cell; both stop at the limit.
+        // MESA splits the surface cell only while it is above
+        // `max(max_surface_cell_dq, 2 min_dq, min_dq_for_split)`
+        // (`mesh_plan.f90:160`), and splits no cell below
+        // `max(min_dq_for_split, 2 min_dq)` (`okay_to_split1`, `:476`): no
+        // end cell below that floor splits, so neither halves without end
+        // (`#2225`).
+        let mass: f64 = state.dm.iter().sum();
+        let smallest = c.min_dq_for_split.max(2.0 * c.min_dq) * mass;
+        let end_cell = |k: usize| {
+            ((k == 0 && c.max_surface_cell_dq.is_some())
+                || (k + 1 == nz && c.max_center_cell_dq.is_some()))
+                && state.dm[k] > smallest
+        };
         let mut ops = Vec::with_capacity(nz);
         let mut k = 0;
         while k < nz {
+            if c.allow_split && end_cell(k) && state.dm[k] > t[k] {
+                ops.push(CellOp::Split(k, 2));
+                k += 1;
+                continue;
+            }
             if !free(k) {
                 ops.push(CellOp::Keep(k));
                 k += 1;

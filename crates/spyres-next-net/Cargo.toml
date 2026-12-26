@@ -19,6 +19,8 @@ spyres-rates = { path = "../spyres-rates" }
 spyres-chem = { path = "../spyres-chem" }
 spyres-const = { path = "../spyres-const" }
 spyres-math = { path = "../spyres-math" }
+# The split burn's quadrature step reuses the frozen dense LU (`#2347`).
+spyres-mtx = { path = "../spyres-mtx" }
 spyres-utils = { path = "../spyres-utils" }
 
 [lints]
