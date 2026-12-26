@@ -2441,3 +2441,228 @@ def test_partial_zone_jacobian_completeness() -> None:
     )
     assert "jacobian" not in q_miss
     assert jac_miss == []
+
+
+def test_history_columns_activation_staging_and_silicon_burn_targets(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Multi-token ``history_columns`` staging, validation, and recipe."""
+    from spyres.lab.capture.runner import (
+        _activate_column_list,
+        _stage_history_mesa_dir,
+        _stage_profile_mesa_dir,
+    )
+
+    # Reject empty/blank history_columns strings.
+    bad = tmp_path / "bad_hist.toml"
+    bad.write_text(
+        'schema = "spyres-capture-targets/1"\n'
+        "[[targets]]\n"
+        'name = "t"\nsuite = "star"\ncase = "c"\npart = 1\n'
+        'part_inlist = "inlist"\nnvar = 7\n'
+        "[[targets.windows]]\n"
+        'label = "w"\nmodels = "4-5"\n'
+        'history_columns = ["center h1", "  "]\n'
+    )
+    with pytest.raises(ValueError, match="history_columns"):
+        load_recipe(bad)
+
+    # Multi-token match must not conflate "center h1" with "center si28".
+    hlist = tmp_path / "history_columns.list"
+    hlist.write_text(
+        "center h1\n"
+        "      !center_degeneracy ! mu/kT\n"
+        "      !center si28\n"
+        "!power_photo\n"
+    )
+    default_h = tmp_path / "default_history_columns.list"
+    default_h.write_text("center h1\n")
+    _activate_column_list(
+        hlist,
+        default_h,
+        ("center h1", "center si28", "center fe54", "center_degeneracy"),
+        label="history_columns",
+    )
+    out_lines = hlist.read_text(encoding="utf-8").splitlines()
+    assert out_lines[0] == "center h1"
+    assert out_lines[1] == "      center_degeneracy ! mu/kT"
+    assert out_lines[2] == "      center si28"
+    assert out_lines[3] == "!power_photo"
+    assert "center fe54" in out_lines
+    stripped = [ln.strip() for ln in out_lines]
+    assert stripped.count("center h1") == 1
+    assert stripped.count("center si28") == 1
+
+    # Re-read verification raises ValueError naming inactive columns.
+    bad_col_list = tmp_path / "bad_cols.list"
+    bad_col_list.write_text("center h1\n")
+    with pytest.raises(
+        ValueError,
+        match=r"requested history_columns not active: \['!commented'\]",
+    ):
+        _activate_column_list(
+            bad_col_list,
+            default_h,
+            ("!commented",),
+            label="history_columns",
+        )
+
+    # Both baseline and profiled staging get identical history_columns.list.
+    mesa_dir = tmp_path / "mesa"
+    defaults_dir = mesa_dir / "star" / "defaults"
+    defaults_dir.mkdir(parents=True)
+    (defaults_dir / "history_columns.list").write_text(
+        "center h1\n!power_photo\n!center_degeneracy\n"
+    )
+    (defaults_dir / "profile_columns.list").write_text("mass\n!logT\n")
+    case_dir = mesa_dir / "star" / "test_suite" / "si_case"
+    case_dir.mkdir(parents=True)
+    (case_dir / "inlist_header").write_text(
+        "&controls\n  profile_interval = 100\n/\n"
+    )
+    target = Target(
+        name="si",
+        suite="star",
+        case="si_case",
+        part=1,
+        part_inlist="inlist_header",
+        nvar=27,
+        op_split_burn=True,
+        rotation=False,
+        consumers=(),
+        windows=(
+            Window(
+                label="w",
+                models=(5,),
+                profiles=True,
+                profile_interval=50,
+                profile_columns=("mass", "logT"),
+                history_columns=("center_degeneracy", "center si28"),
+            ),
+        ),
+    )
+    win = target.window("w")
+    base_case = _stage_history_mesa_dir(mesa_dir, target, win, tmp_path / "b")
+    prof_case = _stage_profile_mesa_dir(mesa_dir, target, win, tmp_path / "p")
+    assert (base_case / "history_columns.list").read_text() == (
+        prof_case / "history_columns.list"
+    ).read_text()
+    assert not (case_dir / "history_columns.list").exists()
+    assert not (case_dir / "profile_columns.list").exists()
+
+    # Single-run (profiles=False) with history_columns stages a copy too.
+    fake_script = tmp_path / "check_hist_engine.py"
+    fake_script.write_text(
+        "import pathlib, sys\n"
+        "args = sys.argv[1:]\n"
+        "mdir = pathlib.Path(args[args.index('--mesa-dir') + 1])\n"
+        "hcol = mdir / 'star/test_suite/si_case/history_columns.list'\n"
+        f"pathlib.Path({str(tmp_path / 'seen.txt')!r}).write_text("
+        "hcol.read_text())\n"
+    )
+    win_np = Window(
+        label="wnp",
+        models=(5,),
+        profiles=False,
+        history_columns=("center_degeneracy", "center si28"),
+    )
+    target_np = Target(
+        name="sinp",
+        suite="star",
+        case="si_case",
+        part=1,
+        part_inlist="inlist_header",
+        nvar=27,
+        op_split_burn=True,
+        rotation=False,
+        consumers=(),
+        windows=(win_np,),
+    )
+    run_np = plan_run(
+        target_np,
+        win_np,
+        tmp_path / "caps_np",
+        [sys.executable, str(fake_script)],
+        mesa_dir=str(mesa_dir),
+    )
+    out_np = execute(
+        run_np,
+        engine={
+            "name": "mesa-26.4.1",
+            "version": "0.2.0",
+            "version_line": "0.2.0",
+            "commit": "test-commit",
+            "command": [sys.executable, str(fake_script)],
+            "numerics_mode": "strict",
+        },
+    )
+    assert out_np.returncode == 0
+    seen_txt = (tmp_path / "seen.txt").read_text(encoding="utf-8")
+    assert "center_degeneracy" in seen_txt
+    assert "center si28" in seen_txt
+    assert not (case_dir / "history_columns.list").exists()
+
+    # Committed silicon-burning targets parse cleanly.
+    recipes = load_recipe(RECIPE)
+    expected_pcols = (
+        "mass",
+        "logT",
+        "logRho",
+        "ye",
+        "eps_nuc",
+        "non_nuc_neu",
+        "log_D_mix",
+        "gradT",
+    )
+    expected_hcols = (
+        "center_degeneracy",
+        "lg_Lphoto",
+        "power_photo",
+        "center neut",
+        "center prot",
+        "center he3",
+        "center n14",
+        "center ne20",
+        "center mg24",
+        "center si28",
+        "center s32",
+        "center ar36",
+        "center ca40",
+        "center ti44",
+        "center cr48",
+        "center cr60",
+        "center fe52",
+        "center fe54",
+        "center fe56",
+        "center co56",
+        "center ni56",
+    )
+    w12 = recipes["12M-part5"].window("to-lgtmax")
+    assert w12.models == (2591,)
+    assert w12.profiles is True
+    assert w12.profile_interval == 50
+    assert w12.artifacts == ("lgTmax.mod",)
+    assert w12.optional is True
+    assert w12.status == "ready"
+    assert w12.profile_columns == expected_pcols
+    assert w12.history_columns == expected_hcols
+
+    t20 = recipes["20M-part6"]
+    assert t20.suite == "star"
+    assert t20.case == "20M_pre_ms_to_core_collapse"
+    assert t20.part == 6
+    assert t20.part_inlist == "inlist_to_lgTmax_header"
+    assert t20.nvar == 27
+    assert t20.op_split_burn is True
+    assert t20.rotation is False
+    assert t20.full_stages is False
+    assert t20.single_stage is True
+    w20 = t20.window("to-lgtmax")
+    assert w20.models == (2098,)
+    assert w20.profiles is True
+    assert w20.profile_interval == 50
+    assert w20.artifacts == ("lgTmax.mod",)
+    assert w20.optional is True
+    assert w20.status == "ready"
+    assert w20.profile_columns == expected_pcols
+    assert w20.history_columns == expected_hcols

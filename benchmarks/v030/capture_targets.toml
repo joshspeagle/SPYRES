@@ -253,6 +253,43 @@ models = "1521-1522"
 status = "ready"
 notes = "Start of part 5 (post-C burning to log_max_temp_upper_limit=9.600; shipped MESA 26.4.1 standard_after_core_c_burn.mod is m=1520, first=1521). Runs single-stage via spyres trace --stage-inlist inlist_to_lgTmax_header with SPYRES_STEPDUMP_STAGE=1 (depends on the --stage-inlist runner PR on main)."
 
+[[targets.windows]]
+label = "to-lgtmax"
+models = "2591"
+profiles = true
+profile_interval = 50
+artifacts = ["lgTmax.mod"]
+profile_columns = ["mass", "logT", "logRho", "ye", "eps_nuc", "non_nuc_neu", "log_D_mix", "gradT"]
+history_columns = ["center_degeneracy", "lg_Lphoto", "power_photo", "center neut", "center prot", "center he3", "center n14", "center ne20", "center mg24", "center si28", "center s32", "center ar36", "center ca40", "center ti44", "center cr48", "center cr60", "center fe52", "center fe54", "center fe56", "center co56", "center ni56"]
+status = "ready"
+optional = true
+notes = "Single-stage silicon-burning capture from standard_after_core_c_burn.mod (m=1520) to lgTmax.mod (m=2591), saving step_end profiles (profile_interval = 50) and full approx21_cr60_plus_co56 center abundances, center_degeneracy, lg_Lphoto, and power_photo in history.data."
+
+[[targets]]
+name = "20M-part6"
+suite = "star"
+case = "20M_pre_ms_to_core_collapse"
+part = 6
+part_inlist = "inlist_to_lgTmax_header"
+nvar = 27
+op_split_burn = true
+rotation = false
+full_stages = false
+single_stage = true
+consumers = ["P-BURN", "P-NEWTON", "P-LIN"]
+
+[[targets.windows]]
+label = "to-lgtmax"
+models = "2098"
+profiles = true
+profile_interval = 50
+artifacts = ["lgTmax.mod"]
+profile_columns = ["mass", "logT", "logRho", "ye", "eps_nuc", "non_nuc_neu", "log_D_mix", "gradT"]
+history_columns = ["center_degeneracy", "lg_Lphoto", "power_photo", "center neut", "center prot", "center he3", "center n14", "center ne20", "center mg24", "center si28", "center s32", "center ar36", "center ca40", "center ti44", "center cr48", "center cr60", "center fe52", "center fe54", "center fe56", "center co56", "center ni56"]
+status = "ready"
+optional = true
+notes = "Single-stage silicon-burning capture from standard_after_core_c_burn.mod (m=1545) to lgTmax.mod (m=2098), saving step_end profiles (profile_interval = 50) and full approx21_cr60_plus_co56 center abundances, center_degeneracy, lg_Lphoto, and power_photo in history.data."
+
 [[targets]]
 name = "20M-part7"
 suite = "star"

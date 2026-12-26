@@ -556,10 +556,74 @@ def _inject_controls_overrides(
     path.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
 
 
-def _stage_profile_mesa_dir(
+def _activate_column_list(
+    dst_path: pathlib.Path,
+    default_path: pathlib.Path,
+    columns: Sequence[str],
+    *,
+    label: str,
+    allow_multi_token: bool = True,
+) -> None:
+    """Ensures every requested (possibly multi-token) column spec is active."""
+    if not dst_path.is_file():
+        if not default_path.is_file():
+            raise FileNotFoundError(
+                f"{dst_path} and {default_path}: {dst_path.name} not found"
+            )
+        shutil.copy2(default_path, dst_path)
+    lines = dst_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    active_toks = [
+        toks for ln in lines if (toks := _strip_fortran_comment(ln).split())
+    ]
+
+    def _is_active(tok_rows: Sequence[list[str]], c_toks: list[str]) -> bool:
+        n = len(c_toks)
+        return any(row[:n] == c_toks for row in tok_rows)
+
+    to_append: list[str] = []
+    for col in columns:
+        c_toks = col.split()
+        if not c_toks:
+            continue
+        if not allow_multi_token and len(c_toks) != 1:
+            raise ValueError(
+                f"{dst_path}: requested {label} not active: {[col]}"
+            )
+        if _is_active(active_toks, c_toks):
+            continue
+        joined = r"\s+".join(re.escape(t) for t in c_toks)
+        pat = re.compile(rf"^(\s*)!+\s*({joined}(?:\s*!.*|\s*))$")
+        uncommented = False
+        for idx, ln in enumerate(lines):
+            m = pat.match(ln)
+            if m:
+                lines[idx] = f"{m.group(1)}{m.group(2)}"
+                active_toks.append(c_toks)
+                uncommented = True
+                break
+        if not uncommented:
+            to_append.append(col)
+            active_toks.append(c_toks)
+    dst_path.write_text("\n".join(lines + to_append) + "\n", encoding="utf-8")
+    verify_toks = [
+        toks
+        for ln in dst_path.read_text(
+            encoding="utf-8", errors="replace"
+        ).splitlines()
+        if (toks := _strip_fortran_comment(ln).split())
+    ]
+    missing_cols = [
+        c for c in columns if not _is_active(verify_toks, c.split())
+    ]
+    if missing_cols:
+        raise ValueError(
+            f"{dst_path}: requested {label} not active: {missing_cols}"
+        )
+
+
+def _stage_mesa_dir_copy(
     mesa_dir: pathlib.Path,
     target: Target,
-    window: Window,
     staging_dir: pathlib.Path,
 ) -> pathlib.Path:
     """Copies only ``target.case`` and symlinks the rest of ``mesa_dir``."""
@@ -586,7 +650,35 @@ def _stage_profile_mesa_dir(
                     )
                 else:
                     (dst_ts / case_entry.name).symlink_to(case_entry.resolve())
-    dst_case = staging_dir / target.suite / "test_suite" / target.case
+    return staging_dir / target.suite / "test_suite" / target.case
+
+
+def _stage_history_mesa_dir(
+    mesa_dir: pathlib.Path,
+    target: Target,
+    window: Window,
+    staging_dir: pathlib.Path,
+) -> pathlib.Path:
+    """Stages a case copy with ``window.history_columns`` activated."""
+    dst_case = _stage_mesa_dir_copy(mesa_dir, target, staging_dir)
+    if window.history_columns:
+        _activate_column_list(
+            dst_case / "history_columns.list",
+            mesa_dir / target.suite / "defaults" / "history_columns.list",
+            window.history_columns,
+            label="history_columns",
+        )
+    return dst_case
+
+
+def _stage_profile_mesa_dir(
+    mesa_dir: pathlib.Path,
+    target: Target,
+    window: Window,
+    staging_dir: pathlib.Path,
+) -> pathlib.Path:
+    """Stages a case copy for profile output (and optional column lists)."""
+    dst_case = _stage_mesa_dir_copy(mesa_dir, target, staging_dir)
     chain = _controls_chain(dst_case, target.part_inlist, set())
     if not chain:
         raise FileNotFoundError(
@@ -616,59 +708,20 @@ def _stage_profile_mesa_dir(
         ],
     )
     if window.profile_columns:
-        pcol_path = dst_case / "profile_columns.list"
-        if not pcol_path.is_file():
-            default_pcol = (
-                mesa_dir / target.suite / "defaults" / "profile_columns.list"
-            )
-            if not default_pcol.is_file():
-                raise FileNotFoundError(
-                    f"{pcol_path} and {default_pcol}: "
-                    "profile_columns.list not found"
-                )
-            shutil.copy2(default_pcol, pcol_path)
-        lines = pcol_path.read_text(
-            encoding="utf-8", errors="replace"
-        ).splitlines()
-        active_cols = {
-            toks[0]
-            for ln in lines
-            if (toks := _strip_fortran_comment(ln).split())
-        }
-        to_append: list[str] = []
-        for col in window.profile_columns:
-            if col in active_cols:
-                continue
-            pat = re.compile(rf"^(\s*)!+\s*({re.escape(col)}(?:\s*!.*|\s*))$")
-            uncommented = False
-            for idx, ln in enumerate(lines):
-                m = pat.match(ln)
-                if m:
-                    lines[idx] = f"{m.group(1)}{m.group(2)}"
-                    active_cols.add(col)
-                    uncommented = True
-                    break
-            if not uncommented:
-                to_append.append(col)
-                active_cols.add(col)
-        pcol_path.write_text(
-            "\n".join(lines + to_append) + "\n", encoding="utf-8"
+        _activate_column_list(
+            dst_case / "profile_columns.list",
+            mesa_dir / target.suite / "defaults" / "profile_columns.list",
+            window.profile_columns,
+            label="profile_columns",
+            allow_multi_token=False,
         )
-        verify_active = {
-            toks[0]
-            for ln in pcol_path.read_text(
-                encoding="utf-8", errors="replace"
-            ).splitlines()
-            if (toks := _strip_fortran_comment(ln).split())
-        }
-        missing_cols = [
-            c for c in window.profile_columns if c not in verify_active
-        ]
-        if missing_cols:
-            raise ValueError(
-                f"{pcol_path}: requested profile_columns not active: "
-                f"{missing_cols}"
-            )
+    if window.history_columns:
+        _activate_column_list(
+            dst_case / "history_columns.list",
+            mesa_dir / target.suite / "defaults" / "history_columns.list",
+            window.history_columns,
+            label="history_columns",
+        )
     return dst_case
 
 
@@ -1157,15 +1210,38 @@ def execute(
     created_at = utc_now()
     mesa_dir = _argv_mesa_dir(run.argv)
     if not run.window.profiles:
-        with (sdir / "engine.log").open("w", encoding="utf-8") as log:
-            proc = subprocess.run(
-                list(run.argv),
-                env=env,
-                stdout=log,
-                stderr=subprocess.STDOUT,
-                check=False,
-                preexec_fn=(lambda: os.nice(niceness)) if niceness else None,
-            )
+        hist_stage_dir: pathlib.Path | None = None
+        argv = run.argv
+        try:
+            if run.window.history_columns:
+                if mesa_dir is None:
+                    raise ValueError(
+                        "window.history_columns requires --mesa-dir to stage "
+                        "a copy of the case"
+                    )
+                hist_stage_dir = pathlib.Path(
+                    tempfile.mkdtemp(prefix="spyres-history-stage-")
+                )
+                _stage_history_mesa_dir(
+                    mesa_dir, run.target, run.window, hist_stage_dir
+                )
+                argv = _argv_replace_flag(
+                    run.argv, "--mesa-dir", str(hist_stage_dir)
+                )
+            with (sdir / "engine.log").open("w", encoding="utf-8") as log:
+                proc = subprocess.run(
+                    list(argv),
+                    env=env,
+                    stdout=log,
+                    stderr=subprocess.STDOUT,
+                    check=False,
+                    preexec_fn=(lambda: os.nice(niceness))
+                    if niceness
+                    else None,
+                )
+        finally:
+            if hist_stage_dir is not None:
+                shutil.rmtree(hist_stage_dir)
         raw = sdir / STEPDUMP_RAW
         if not raw.is_file():
             return Outcome(
@@ -1189,11 +1265,22 @@ def execute(
             "window.profiles requires --mesa-dir to stage a copy of the case"
         )
     base_dir = pathlib.Path(tempfile.mkdtemp(prefix="spyres-profile-base-"))
+    base_mesa_dir: pathlib.Path | None = None
     stage_dir = pathlib.Path(tempfile.mkdtemp(prefix="spyres-profile-stage-"))
     try:
         base_trace = base_dir / TRACE_DIR
         base_dump = base_dir / STEPDUMP_RAW
         base_argv = _argv_replace_flag(run.argv, "--out", str(base_trace))
+        if run.window.history_columns:
+            base_mesa_dir = pathlib.Path(
+                tempfile.mkdtemp(prefix="spyres-profile-base-mesa-")
+            )
+            _stage_history_mesa_dir(
+                mesa_dir, run.target, run.window, base_mesa_dir
+            )
+            base_argv = _argv_replace_flag(
+                base_argv, "--mesa-dir", str(base_mesa_dir)
+            )
         base_env = dict(env)
         base_env["SPYRES_STEPDUMP"] = str(base_dump)
         with (base_dir / "engine.log").open("w", encoding="utf-8") as blog:
@@ -1259,4 +1346,6 @@ def execute(
         return dataclasses.replace(outcome, returncode=proc.returncode)
     finally:
         shutil.rmtree(stage_dir)
+        if base_mesa_dir is not None:
+            shutil.rmtree(base_mesa_dir)
         shutil.rmtree(base_dir)
