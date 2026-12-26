@@ -39,9 +39,9 @@
 //! The rest of the operator: [`operator`] (the column's linear flux
 //! operator, TR-BDF2 advances and the controlled step), [`star_step`]
 //! (MESA's region, surface merge, typical charges and the call on a star
-//! state) and [`transport`] (the transport stage of the recipe: the
-//! mixing, then the diffusion; MESA diffuses before its coupled solve, a
-//! departure in the order of the split operators).
+//! state) and [`transport`] (the transport stage of the recipe, in MESA's
+//! order: the mixing formed from the start state, the diffusion with its
+//! face coefficients, then the mixing with the same faces).
 //!
 //! Layouts: per-particle vectors have length `m` with the electrons at
 //! index `nc`; pair matrices are row-major `(m, m)`, entry `(i, j)` at

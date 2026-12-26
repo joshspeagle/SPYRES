@@ -14,9 +14,10 @@
 //!
 //! A face MESA switches to radiative (`set_use_gradr`, `switch_to_radiative`
 //! in `star/private/turb_info.f90:388-397`) also loses its mixing length,
-//! which the overshooting reads afterwards; its `gradT` is reset there too,
-//! which here does not reach the structure equations: they evaluate their
-//! own convection at every iterate.
+//! which the overshooting reads afterwards, and its `gradT` becomes `gradr`
+//! (the table's `grad_t`, which the element diffusion reads); that reset
+//! does not reach the structure equations, which evaluate their own
+//! convection at every iterate.
 //!
 //! The face table's entry 0 (the surface face, which this crate does not
 //! evaluate) stands in face 1's values, as in [`crate::mixing`].
@@ -98,6 +99,7 @@ impl MixTable {
     /// `switch_to_radiative` as it touches the table, then [`Self::unmix`].
     fn switch_to_radiative(&mut self, k: usize) {
         self.mixing_length[k] = 0.0;
+        self.grad_t[k] = self.gradr[k];
         self.unmix(k);
     }
 

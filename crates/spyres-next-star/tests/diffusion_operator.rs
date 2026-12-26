@@ -328,18 +328,61 @@ fn the_default_step_meets_marks_a_and_b_on_the_main_sequence() {
     }
 }
 
-/// Guards mark b in the first two steps, where the abundance steps are
-/// sharpest. Mark a is not asserted there. At model 1 it is a known miss:
-/// h1 0.28 and he4 0.29 of MESA's error against the registered 0.1
-/// (measured at the default controls), recorded as missed (`#2225`); at
-/// model 2 it is met (0.04 at most) but was registered as mark b only.
+/// Guards the first two steps, where the abundance steps are sharpest:
+/// mark b on models 1 and 2, and mark a on model 2 (every class at most a
+/// tenth of MESA's error; met at 0.04, while one sub-call without error
+/// control gives 0.107 and 2 substeps 0.31). Mark a is not asserted on
+/// model 1: it is a known miss, h1 0.28 and he4 0.29 of MESA's error
+/// against the registered 0.1 (measured at the default controls),
+/// recorded as missed (`#2225`).
 #[test]
-fn the_default_step_meets_mark_b_in_the_first_two_steps() {
+fn the_default_step_meets_mark_b_in_the_first_two_steps_and_mark_a_on_the_second(
+) {
     if captures("the marks in the first steps").is_none() {
         return;
     }
     for model in [1, 2] {
-        let (_, b) = marks("p1_start", model);
+        let (a, b) = marks("p1_start", model);
         assert!(b <= 1e-2, "m{model} mark b: {b:.2e}");
+        if model == 2 {
+            for (i, r) in a.iter().enumerate() {
+                assert!(*r <= 0.1, "m2 mark a, class {i}: {r:.3}");
+            }
+        }
+    }
+}
+
+/// Guards the non-finite checks of `step`: a NaN in the start composition
+/// or in the start coefficients is an error naming the cell or face and
+/// the class, and gives no number (without the checks, `f64::max` drops
+/// NaN from the error estimate and the sub-call is accepted).
+#[test]
+fn a_non_finite_start_is_an_error_naming_the_cell_and_class() {
+    if captures("the non-finite checks").is_none() {
+        return;
+    }
+    let pq = Paquette::<Exact>::new();
+    let sc = StepControls::default_controls();
+    let c = cached("p1_mid-ms", 250);
+    let (k, i) = (c.col.len() / 2, 3);
+    let mut x = c.x0.clone();
+    x[k * NC + i] = f64::NAN;
+    let r = step::<Exact, _>(&c.col, &mut x, c.s.dt, &ctl(), &pq, &sc);
+    match r {
+        Err(StepError::NonFinite(m)) => {
+            assert!(m.contains(&format!("class {i} at cell {k}")), "{m}")
+        }
+        other => panic!("expected the start-composition error: {other:?}"),
+    }
+    let mut col = (*c.col).clone();
+    col.grav[k] = f64::NAN;
+    let col = Arc::new(col);
+    let mut x = c.x0.clone();
+    let r = step::<Exact, _>(&col, &mut x, c.s.dt, &ctl(), &pq, &sc);
+    match r {
+        Err(StepError::NonFinite(m)) => {
+            assert!(m.contains(&format!("at face {k}")), "{m}");
+        }
+        other => panic!("expected the start-coefficient error: {other:?}"),
     }
 }

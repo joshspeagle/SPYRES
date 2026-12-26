@@ -726,22 +726,6 @@ impl StarConfig {
                 });
             }
         }
-        // Diffusion follows the mixing in every transport pass; a later
-        // pass restarts from the step's start composition only with the
-        // coupled composition solve (`Composer::corrector`).
-        if self.diffusion.is_some()
-            && self.passes > 1
-            && !self.coupled_composition
-        {
-            return Err(ConfigError::InvalidSetting {
-                name: "diffusion",
-                value: format!(
-                    "{} passes without the coupled composition solve would diffuse \
-                     the composition more than once in a try",
-                    self.passes
-                ),
-            });
-        }
         if let CorrectorPass::Response(_) = self.corrector {
             let why = if self.schedule.is_empty() {
                 Some("needs a step schedule (refused under error control)")

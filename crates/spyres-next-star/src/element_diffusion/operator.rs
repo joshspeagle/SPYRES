@@ -662,6 +662,63 @@ pub enum StepError {
     Advance(AdvanceError),
     /// The error control did not finish within its sub-calls.
     SubCalls(usize),
+    /// The start composition or the start coefficients of a sub-call are
+    /// not finite (where, which cell or face and class); not retried.
+    NonFinite(String),
+}
+
+/// The first non-finite entry of `x` (`(n, nc)`) as `(cell, class)`.
+fn first_non_finite(x: &[f64], nc: usize) -> Option<(usize, usize)> {
+    x.iter()
+        .position(|v| !v.is_finite())
+        .map(|p| (p / nc, p % nc))
+}
+
+/// The first non-finite face coefficient as `(face, class)`.
+fn non_finite_coefficient(
+    fc: &FaceCoefficients,
+    nc: usize,
+) -> Option<(usize, usize)> {
+    if let Some(p) = fc.v.iter().position(|v| !v.is_finite()) {
+        return Some((p / nc, p % nc));
+    }
+    fc.sigma
+        .iter()
+        .position(|v| !v.is_finite())
+        .map(|p| (p / (nc * nc), (p % (nc * nc)) / nc))
+}
+
+/// Floors each class of the kept midpoint `xh` at `floor` times its start
+/// value in `x` and renormalises each cell (both `[n * nc]`, mass fractions
+/// of the classes).
+fn floor_midpoint(xh: &mut [f64], x: &[f64], nc: usize, floor: f64) {
+    for (xhk, xk) in xh.chunks_exact_mut(nc).zip(x.chunks_exact(nc)) {
+        let mut sum = 0.0;
+        for (v, &x0) in xhk.iter_mut().zip(xk) {
+            *v = v.max(floor * x0);
+            sum += *v;
+        }
+        for v in xhk.iter_mut() {
+            *v /= sum;
+        }
+    }
+}
+
+/// The error estimate of one sub-call: per class, the largest change between
+/// the frozen run `xf` and the midpoint run `xm`, over the largest change of
+/// `xm` from the start `x` (all `[n * nc]`); the maximum over classes.
+fn class_estimate(x: &[f64], xf: &[f64], xm: &[f64], nc: usize) -> f64 {
+    let n = x.len() / nc;
+    let mut est: f64 = 0.0;
+    for i in 0..nc {
+        let (mut big, mut diff) = (0.0_f64, 0.0_f64);
+        for k in 0..n {
+            big = big.max((xm[k * nc + i] - x[k * nc + i]).abs());
+            diff = diff.max((xm[k * nc + i] - xf[k * nc + i]).abs());
+        }
+        est = est.max(diff / big.max(1e-14));
+    }
+    est
 }
 
 /// Advances `x` (`(n, nc)`) by `dt` (s) with error control: sub-calls of
@@ -670,7 +727,11 @@ pub enum StepError {
 /// `sc.tol`. A rejected sub-call is retried shorter, reusing its start
 /// coefficients. The substeps per sub-call are `sc.substeps` rounded up
 /// to an even count (at least 2). A column of fewer than two cells has no
-/// face: `x` is left as it is and nothing is counted.
+/// face: `x` is left as it is and nothing is counted. A non-finite value
+/// in the frozen or midpoint results, the predicted midpoint or the
+/// midpoint coefficients rejects the sub-call (checked before the
+/// midpoint floor, which would hide it); a non-finite start composition
+/// or start coefficients are an error.
 ///
 /// # Errors
 ///
@@ -709,6 +770,12 @@ where
     if n < 2 {
         return Ok(out);
     }
+    if let Some((k, i)) = first_non_finite(x, nc) {
+        return Err(StepError::NonFinite(format!(
+            "start composition: class {i} at cell {k} is {}",
+            x[k * nc + i]
+        )));
+    }
     let (mut t, mut h) = (0.0, dt);
     let mut fc0: Option<FaceCoefficients> = None;
     while t < dt {
@@ -717,47 +784,52 @@ where
         }
         h = h.min(dt - t);
         if fc0.is_none() {
-            fc0 = Some(
-                face_coefficients::<M, P>(col, x, ctl, pairs)
-                    .map_err(StepError::Face)?,
-            );
+            let fc = face_coefficients::<M, P>(col, x, ctl, pairs)
+                .map_err(StepError::Face)?;
             out.passes += 1;
             out.faces += n - 1;
+            if let Some((k, i)) = non_finite_coefficient(&fc, nc) {
+                return Err(StepError::NonFinite(format!(
+                    "start coefficients: class {i} at face {k}"
+                )));
+            }
+            fc0 = Some(fc);
         }
         let lin0 = assemble(col, fc0.as_ref().expect("set"), x);
         let mut xf = x.to_vec();
         let (_, xh) = advance_keeping(&lin0, &mut xf, h, sub, Some(sub / 2))
             .map_err(StepError::Advance)?;
         let mut xh = xh.expect("kept at half the sub-call");
-        for k in 0..n {
-            let mut sum = 0.0;
-            for i in 0..nc {
-                let v = &mut xh[k * nc + i];
-                *v = v.max(sc.floor * x[k * nc + i]);
-                sum += *v;
-            }
-            for i in 0..nc {
-                xh[k * nc + i] /= sum;
-            }
+        if first_non_finite(&xf, nc).is_some()
+            || first_non_finite(&xh, nc).is_some()
+        {
+            out.rejected += 1;
+            out.substeps += sub;
+            h *= 0.2;
+            continue;
         }
+        floor_midpoint(&mut xh, x, nc, sc.floor);
         let fch = face_coefficients::<M, P>(col, &xh, ctl, pairs)
             .map_err(StepError::Face)?;
         out.passes += 1;
         out.faces += n - 1;
+        if non_finite_coefficient(&fch, nc).is_some() {
+            out.rejected += 1;
+            out.substeps += sub;
+            h *= 0.2;
+            continue;
+        }
         out.substeps += 2 * sub;
         let lin_mid = assemble(col, &fch, &xh);
         let mut xm = x.to_vec();
         let adv =
             advance(&lin_mid, &mut xm, h, sub).map_err(StepError::Advance)?;
-        let mut est: f64 = 0.0;
-        for i in 0..nc {
-            let (mut big, mut diff) = (0.0_f64, 0.0_f64);
-            for k in 0..n {
-                big = big.max((xm[k * nc + i] - x[k * nc + i]).abs());
-                diff = diff.max((xm[k * nc + i] - xf[k * nc + i]).abs());
-            }
-            est = est.max(diff / big.max(1e-14));
+        if first_non_finite(&xm, nc).is_some() {
+            out.rejected += 1;
+            h *= 0.2;
+            continue;
         }
+        let est = class_estimate(x, &xf, &xm, nc);
         if est <= sc.tol {
             x.copy_from_slice(&xm);
             t += h;
