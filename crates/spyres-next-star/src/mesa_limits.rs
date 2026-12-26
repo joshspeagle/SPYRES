@@ -31,8 +31,7 @@
 //! changes; `lgTeff`; centre `lgRho` and `lgT`; `lgT_max` and
 //! `lgT_max_at_high_T`; `Ye` at high `T`; centre `dX/X`; centre `lg X` and
 //! `X` of H, He, C, Ne, O and Si; star mass; surface `lgL`; the HR step;
-//! `dX_nuc_drop` where the actual drops decide it; and the hard limits of
-//! all of these.
+//! `dX_nuc_drop`; and the hard limits of all of these.
 //!
 //! Not evaluated ([`MesaLimitControls::entries`] gives each control's
 //! class): limits whose quantity is not passed to the rule, and every
@@ -55,24 +54,33 @@
 //!    model's, after the last correction.
 //! 3. `Teff` is `(L / (4 pi R^2 sigma))^(1/4)` at the outer face, as in the
 //!    run's history; MESA's comes from the atmosphere.
-//! 4. `dX_nuc_drop` bounds the burning drop by the actual drop: exact while
-//!    no metal drops by more than the limit; beyond that the run stops,
-//!    because `dxdt_nuc` and the mixing coefficients are not passed on.
-//!    MESA compares `chem_isos% W` with `dX_nuc_drop_max_A_limit`; the rule
-//!    uses the mass number, which gives the same set for any integer limit.
+//! 4. `dX_nuc_drop` reads the mixing coefficients the step mixed with
+//!    (MESA's start-of-step `sig`, here those of the try's split transport
+//!    stage, as in approximation 1) and `dxdt_nuc` of the network at the
+//!    new model ([`MesaLimits::with_nuc_drop`]). The rates are evaluated
+//!    only when the actual drops, an upper bound on MESA's drop, exceed a
+//!    limit, and then only in cells whose actual drop can still set the
+//!    largest one; below that the verdict is the same.
 //! 5. The burning powers of `check_lgL` (`power_h_burn`, ...) are those of
 //!    the try's last Newton iterate ([`MesaLimits::with_burn_powers`]), as
 //!    in approximation 2; `power_nuc_burn` sums the network's `eps_nuc`
 //!    in every cell (MESA takes the split burn's mean `eps_nuc` in cells
 //!    hotter than `op_split_burn_min_T`). The old powers are those of the
-//!    last accepted try.
+//!    last accepted try. On the first step MESA evaluates only
+//!    `varcontrol` (`doing_first_model_of_run`, `timestep.f90:130`), so
+//!    the `-1` that a loaded model holds in `power_*_burn` (`init.f90:
+//!    375-379`; `finish_load_model` calls `do_report`, which does not call
+//!    `set_power_info`, `read_model.f90:198`) is never read: the first
+//!    step's own powers (`set_power_info`, `evolve.f90:715`) become the
+//!    old ones of the second (`new_generation`, `evolve_support.f90:
+//!    95-99`), as the first accepted try's do here.
 
 mod controls;
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use spyres_next_engine::state::State;
+use spyres_next_engine::state::{SpeciesMajor, State};
 use spyres_next_engine::time::{LimitVerdict, RailLimit, TimestepLimits};
 use spyres_next_engine::Component;
 use spyres_next_num::{Exact, MathPolicy};
@@ -82,7 +90,7 @@ pub use controls::{
 };
 
 use crate::consts::{FOUR_PI, L_SUN, M_SUN, SIGMA_SB, YEAR};
-use crate::species::Species;
+use crate::species::{Species, StarNetwork};
 
 const LN10: f64 = crate::consts::LN10;
 
@@ -505,6 +513,8 @@ fn lg_t_max(s: &State) -> f64 {
 struct Try<'a> {
     s0: &'a State,
     s1: &'a State,
+    /// The try's step (s).
+    dt: f64,
     /// Mixed faces (`nz + 1`, surface first).
     mixed: Vec<bool>,
     /// `L_nuc / L_phot` of the try (approximation 2), if passed in.
@@ -609,6 +619,88 @@ pub fn skipped_for_species(
         .collect()
 }
 
+/// `dxdt_nuc` (s^-1) of one cell of the new model at a time, from the
+/// network (each cell on its own, as MESA's `do1_net`,
+/// `star/private/net.f90:165-378`) or from given rates.
+struct CellRates<'a> {
+    state: &'a State,
+    out: Vec<f64>,
+    src: RateSource<'a>,
+}
+
+#[allow(clippy::large_enum_variant)] // one per evaluation, not stored
+enum RateSource<'a> {
+    Network {
+        net: &'a StarNetwork,
+        ws: spyres_next_net::provider::NetWorkspace,
+        zn: spyres_next_net::provider::ZoneNet,
+        xs: SpeciesMajor,
+    },
+    #[cfg(test)]
+    Given(&'a [f64]),
+}
+
+impl<'a> CellRates<'a> {
+    fn new(
+        nuc: Option<&'a NucRates>,
+        state: &'a State,
+        sp: usize,
+    ) -> Result<Self, String> {
+        let src = match nuc {
+            Some(NucRates::Network(net)) => RateSource::Network {
+                net,
+                ws: net.workspace(),
+                zn: spyres_next_net::provider::ZoneNet::default(),
+                xs: SpeciesMajor::zeros(sp, 1),
+            },
+            #[cfg(test)]
+            Some(NucRates::Given { dxdt, .. }) => RateSource::Given(dxdt),
+            None => {
+                return Err("dxdt_nuc is needed and the network is not \
+                            passed to the limits"
+                    .into())
+            }
+        };
+        Ok(Self {
+            state,
+            out: vec![0.0; sp],
+            src,
+        })
+    }
+
+    /// `dxdt_nuc(:, k)` (0-based cell `k`).
+    fn cell(&mut self, k: usize) -> Result<&[f64], String> {
+        match &mut self.src {
+            RateSource::Network { net, ws, zn, xs } => {
+                for (j, v) in self.out.iter_mut().enumerate() {
+                    *v = self.state.x.get(j, k);
+                    xs.set(j, 0, *v);
+                }
+                let (abar, zbar) = net.species.abar_zbar(xs, 0);
+                net.eval_zone::<Exact>(
+                    ws,
+                    &self.out,
+                    self.state.ln_rho[k],
+                    self.state.ln_t[k],
+                    abar,
+                    zbar,
+                    zn,
+                )
+                .map_err(|e| format!("network at cell {k}: {}", e.0))?;
+                for (j, o) in self.out.iter_mut().enumerate() {
+                    *o = zn.dydt[j] * net.species.a()[j];
+                }
+            }
+            #[cfg(test)]
+            RateSource::Given(dxdt) => {
+                let n = self.out.len();
+                self.out.copy_from_slice(&dxdt[k * n..(k + 1) * n]);
+            }
+        }
+        Ok(&self.out)
+    }
+}
+
 /// MESA's default limits as a rail cap (lab `#2226`).
 #[derive(Debug, Clone)]
 pub struct MesaLimits {
@@ -647,6 +739,28 @@ pub struct MesaLimits {
     last_why: Option<(&'static str, f64)>,
     /// The network's species: names (`net_iso`), `A` and `Z`.
     species: Arc<Species>,
+    /// The face coefficients the try mixed with (MESA's `sig`, g s^-1,
+    /// `nz + 1`, surface first), written by the transport stage.
+    face_sig: Option<Arc<Mutex<Vec<f64>>>>,
+    /// The source of `dxdt_nuc` and `chem_isos% W` for `dX_nuc_drop`.
+    nuc: Option<NucRates>,
+    /// `op_split_burn_min_T` (K) when the case splits burning.
+    split_burn_min_t: Option<f64>,
+    /// The `log10` of the `check_lgL` limits: [`Exact`]'s, rounded to
+    /// nearest. MESA's rounds toward zero; the tests put that one in to
+    /// compare the rule with the frozen engine bit for bit.
+    log10: fn(f64) -> f64,
+}
+
+/// Where `check_dX_nuc_drop` takes `dxdt_nuc` (s^-1) and the atomic weights
+/// `W` from.
+#[derive(Debug, Clone)]
+enum NucRates {
+    /// The run's network, evaluated at the new model.
+    Network(Arc<StarNetwork>),
+    /// Given rates (`dxdt[k * species + j]`) and weights, for the tests.
+    #[cfg(test)]
+    Given { w: Vec<f64>, dxdt: Vec<f64> },
 }
 
 impl Component for MesaLimits {
@@ -750,6 +864,10 @@ impl MesaLimits {
             verdict: None,
             last_why: None,
             species,
+            face_sig: None,
+            nuc: None,
+            split_burn_min_t: None,
+            log10: Exact::log10,
         }
     }
 
@@ -777,6 +895,30 @@ impl MesaLimits {
         self
     }
 
+    /// Takes the face coefficients of each try from `face_sig`, which the
+    /// transport stage fills
+    /// ([`crate::mixing::ConvectiveMixing::face_sig`]), and `dxdt_nuc`
+    /// from `net` at the new model, for `check_dX_nuc_drop`.
+    #[must_use]
+    pub fn with_nuc_drop(
+        mut self,
+        face_sig: Option<Arc<Mutex<Vec<f64>>>>,
+        net: Option<Arc<StarNetwork>>,
+    ) -> Self {
+        self.face_sig = face_sig;
+        self.nuc = net.map(NucRates::Network);
+        self
+    }
+
+    /// MESA's `op_split_burn_min_T` (K) when the case sets
+    /// `op_split_burn`: the `check_lgL` limits then stop the run while a
+    /// cell of the start model is at least that hot.
+    #[must_use]
+    pub const fn with_split_burn(mut self, min_t: Option<f64>) -> Self {
+        self.split_burn_min_t = min_t;
+        self
+    }
+
     /// The burning powers in the slot, if written and finite.
     fn powers_now(&self) -> Option<BurnPowers> {
         self.burn_powers
@@ -792,9 +934,10 @@ impl MesaLimits {
         self.last_why
     }
 
-    /// Every slot's ratio for the try `start -> end`, or the retry or stop
-    /// that ends the evaluation (`do_timestep_limits`, `timestep.f90:
-    /// 93-381`, up to the `maxloc`). `first` is `doing_first_model_of_run`:
+    /// Every slot's ratio for the try `start -> end` of step `dt` (s), or
+    /// the retry or stop that ends the evaluation (`do_timestep_limits`,
+    /// `timestep.f90:93-381`, up to the `maxloc`). `first` is
+    /// `doing_first_model_of_run`:
     /// only `varcontrol` is evaluated. A stop when the mixed faces are
     /// missing or do not match the zone count.
     #[must_use]
@@ -802,6 +945,7 @@ impl MesaLimits {
         &self,
         start: &State,
         end: &State,
+        dt: f64,
         skip_hard: bool,
         first: bool,
     ) -> Outcome {
@@ -832,6 +976,7 @@ impl MesaLimits {
         let t = Try {
             s0: start,
             s1: end,
+            dt,
             mixed,
             lnuc_div_l: self
                 .lnuc_div_l
@@ -1171,6 +1316,18 @@ impl MesaLimits {
         if lim <= 0.0 && hard <= 0.0 {
             return Ck::Skip;
         }
+        // With op_split_burn MESA's powers in cells with T_start >=
+        // op_split_burn_min_T come from the split burn: its categories
+        // (net.f90:160-162) and its mean eps_nuc (hydro_vars.f90:157-162).
+        if let Some(min_t) = self.split_burn_min_t {
+            if t.s0.ln_t.iter().any(|v| Exact::exp(*v) >= min_t) {
+                return Ck::Stop(format!(
+                    "{msg}: with op_split_burn the burning powers of cells \
+                     hotter than op_split_burn_min_T = {min_t:e} K come from \
+                     the split burn, which is not passed to the limits"
+                ));
+            }
+        }
         let Some(p) = t.powers else {
             return Ck::Stop(format!(
                 "{msg}: the try's burning powers are not passed to the limits"
@@ -1198,14 +1355,15 @@ impl MesaLimits {
         if new_l <= 0.0 || old_l <= 0.0 {
             return Ck::Skip;
         }
-        let lgl = safe_log10(new_l);
+        let lg10 = |x: f64| (self.log10)(x.max(1e-99)); // `safe_log10`
+        let lgl = lg10(new_l);
         if lgl < lgl_min {
             return Ck::Skip;
         }
-        if other_l > 0.0 && safe_log10(other_l) - rel > lgl {
+        if other_l > 0.0 && lg10(other_l) - rel > lgl {
             return Ck::Skip;
         }
-        let abs_change = (lgl - safe_log10(old_l)).abs();
+        let abs_change = (lgl - lg10(old_l)).abs();
         if hard > 0.0 && abs_change > hard && !t.skip_hard {
             return Ck::Retry(format!("{msg} hard limit"));
         }
@@ -1653,45 +1811,154 @@ impl MesaLimits {
         )
     }
 
-    /// `check_dX_nuc_drop` (`timestep.f90:2100-2241`) bounded by the actual
-    /// drops (approximation 4): skipped while no drop decides it, a stop
-    /// otherwise.
+    /// `check_dX_nuc_drop` (`timestep.f90:2100-2241`): the largest drop of
+    /// a metal (`Z > 2`, `W <= dX_nuc_drop_max_A_limit`, `X >=
+    /// dX_nuc_drop_min_X_limit`) that burns, by burning plus the larger
+    /// inflow, at most the actual drop.
     fn dx_nuc_drop(&self, t: &Try) -> Ck {
-        let (c, sp) = (&self.controls, &*self.species);
+        let c = &self.controls;
+        // `timestep.f90:2116`
+        #[allow(clippy::float_cmp)] // MESA's own test, exactly zero
+        if c.mix_factor == 0.0 && c.dxdt_nuc_factor == 0.0 {
+            return Ck::Skip;
+        }
         let hard = c.dx_nuc_drop_hard_limit * c.time_delta_coeff;
         let mut lim = c.dx_nuc_drop_limit * c.time_delta_coeff;
         if t.lg_t_max >= 9.45 && c.dx_nuc_drop_limit_at_high_t > 0.0 {
             lim = c.dx_nuc_drop_limit_at_high_t;
         }
-        let mut top = (0.0_f64, 0usize, 0usize);
-        for k in 0..t.s1.n_zones() {
-            for j in 0..sp.n() {
-                if sp.a()[j] > c.dx_nuc_drop_max_a_limit || sp.z()[j] <= 2.0 {
+        let w = match &self.nuc {
+            Some(NucRates::Network(net)) => {
+                net.species().iter().map(|s| s.w).collect()
+            }
+            #[cfg(test)]
+            Some(NucRates::Given { w, .. }) => w.clone(),
+            None => Vec::new(),
+        };
+        // Each cell's largest actual drop of a species the check reads:
+        // MESA's drop of that cell is at most this.
+        let bound = self.nuc_drop_bounds(t, &w);
+        let u = bound.iter().fold(0.0_f64, |a, b| a.max(*b));
+        let hard_quiet = hard <= 0.0 || t.skip_hard || u <= hard;
+        if hard_quiet && (lim <= 0.0 || u <= lim) {
+            // The ratio is at most 1 (so 0) and no retry: MESA's verdict.
+            return Ck::Skip;
+        }
+        let (drop, j, k) = match self.nuc_drop_max(t, &w, &bound) {
+            Ok(v) => v,
+            Err(m) => return Ck::Stop(format!("dX_nuc_drop_limit: {m}")),
+        };
+        if crate::diag::enabled() && drop > 0.0 {
+            crate::diag::set(
+                "nuc_drop",
+                format!(
+                    "{} drops by {drop:e} in cell {k} (actual drops up to \
+                     {u:e})",
+                    self.species.names()[j]
+                ),
+            );
+        }
+        // `timestep.f90:2134-2147`
+        if hard > 0.0 && !t.skip_hard && drop > hard {
+            return Ck::Retry("dX_nuc_drop_hard_limit".into());
+        }
+        // `timestep.f90:2149-2156`
+        if lim <= 0.0 || drop <= 0.0 {
+            return Ck::Skip;
+        }
+        let min_dt = YEAR * c.dx_nuc_drop_min_yrs_for_dt;
+        if t.dt < min_dt {
+            return Ck::Skip;
+        }
+        let r = (drop / lim).min(1.0 * t.dt / min_dt);
+        Ck::Set(if r <= 1.0 { 0.0 } else { r })
+    }
+
+    /// Whether `check_dX_nuc_drop` reads species `j` (`timestep.f90:
+    /// 2170-2189`): `W` at most `dX_nuc_drop_max_A_limit` (the mass
+    /// number when no weights are passed) and `Z > 2`.
+    fn nuc_drop_reads(&self, w: &[f64], j: usize) -> bool {
+        let wj = w.get(j).copied().unwrap_or(self.species.a()[j]);
+        wj <= self.controls.dx_nuc_drop_max_a_limit && self.species.z()[j] > 2.0
+    }
+
+    /// Each cell's largest actual drop `X_old - X` over the species the
+    /// check reads with `X >= dX_nuc_drop_min_X_limit` (0 when none).
+    fn nuc_drop_bounds(&self, t: &Try, w: &[f64]) -> Vec<f64> {
+        let x_lim = self.controls.dx_nuc_drop_min_x_limit;
+        (0..t.s1.n_zones())
+            .map(|k| {
+                (0..self.species.n())
+                    .filter(|&j| self.nuc_drop_reads(w, j))
+                    .map(|j| (t.s1.x.get(j, k), t.s0.x.get(j, k)))
+                    .filter(|(x, _)| *x >= x_lim)
+                    .fold(0.0_f64, |a, (x, x0)| a.max(x0 - x))
+            })
+            .collect()
+    }
+
+    /// MESA's `max_dx_nuc_drop` with its species and cell (0-based), the
+    /// `do1` loop (`timestep.f90:2157-2238`) in MESA's order. A cell whose
+    /// `bound` cannot exceed the largest drop so far is passed over (the
+    /// drop is at most the actual one), so the network is evaluated only
+    /// where it can change the result.
+    #[allow(clippy::similar_names)] // MESA's flux00 and fluxp1
+    fn nuc_drop_max(
+        &self,
+        t: &Try,
+        w: &[f64],
+        bound: &[f64],
+    ) -> Result<(f64, usize, usize), String> {
+        let sig = self
+            .face_sig
+            .as_ref()
+            .and_then(|m| m.lock().ok().map(|v| v.clone()))
+            .unwrap_or_default();
+        let (s1, nz, sp) = (t.s1, t.s1.n_zones(), self.species.n());
+        if sig.len() != nz + 1 {
+            return Err(format!(
+                "the mixing coefficients hold {} entries for {nz} cells \
+                 (nz + 1 needed)",
+                sig.len()
+            ));
+        }
+        let mut rates = CellRates::new(self.nuc.as_ref(), s1, sp)?;
+        let x_lim = self.controls.dx_nuc_drop_min_x_limit;
+        let mut best = (0.0_f64, 0, 0);
+        for k in 0..nz {
+            if bound[k] <= best.0 {
+                continue;
+            }
+            let dxdt = rates.cell(k)?;
+            let dt_dm = t.dt / s1.dm[k];
+            for (j, &rate) in dxdt.iter().enumerate() {
+                let x = s1.x.get(j, k);
+                if !self.nuc_drop_reads(w, j) || x < x_lim || rate >= 0.0 {
                     continue;
                 }
-                let x = t.s1.x.get(j, k);
-                if x < c.dx_nuc_drop_min_x_limit {
-                    continue;
+                let dx_burning = rate * t.dt;
+                let flux00 = if k > 0 {
+                    -sig[k] * (s1.x.get(j, k - 1) - x)
+                } else {
+                    0.0
+                };
+                let fluxp1 = if k + 1 < nz {
+                    -sig[k + 1] * (x - s1.x.get(j, k + 1))
+                } else {
+                    0.0
+                };
+                let dx_inflow = 0.0_f64.max(fluxp1).max(-flux00) * dt_dm;
+                let mut dx_drop = -(dx_burning + dx_inflow);
+                let dx = t.s0.x.get(j, k) - x;
+                if dx < dx_drop {
+                    dx_drop = dx;
                 }
-                let d = t.s0.x.get(j, k) - x;
-                if d > top.0 {
-                    top = (d, j, k);
+                if dx_drop > best.0 {
+                    best = (dx_drop, j, k);
                 }
             }
         }
-        let u = top.0;
-        let hard_decided = hard <= 0.0 || t.skip_hard || u <= hard;
-        let soft_decided = lim <= 0.0 || u <= lim;
-        if hard_decided && soft_decided {
-            return Ck::Skip;
-        }
-        Ck::Stop(format!(
-            "dX_nuc_drop_limit: {} drops by {u:e} in cell {} (limit {lim:e}, \
-             hard limit {hard:e}); dxdt_nuc and the mixing coefficients are \
-             not passed to the limits",
-            sp.names()[top.1],
-            top.2
-        ))
+        Ok(best)
     }
 
     /// The model number this try makes (MESA's `model_number` in a try).
@@ -1791,7 +2058,8 @@ impl<P: MathPolicy> TimestepLimits<P> for MesaLimits {
                 || (c.relax_hard_limits_after_retry
                     && self.last_retry_model == model));
         let factor = c.timestep_factor_for_retries;
-        let ratios = match self.evaluate(start, end, skip_hard, !self.started) {
+        let first = !self.started;
+        let ratios = match self.evaluate(start, end, dt, skip_hard, first) {
             Outcome::Ratios(r) => r,
             Outcome::Retry(m) => {
                 self.last_why = Some(("retry", dt * factor));

@@ -241,6 +241,12 @@ pub struct ConvectiveMixing {
     /// Which faces mixed in the last step (`a > 0`), for the remesher's
     /// merge block and composition floor (lab, `#2222`).
     pub mixed_faces: Option<Arc<Mutex<Vec<bool>>>>,
+    /// The face coefficients `a` (g s^-1, `nz + 1`, surface first) that
+    /// the step mixed with, after singleton removal and the
+    /// `sig_term_limit` cap: MESA's `sig` (`get_convection_sigmas`,
+    /// `star/private/mix_info.f90:1406-1445`), which `check_dX_nuc_drop`
+    /// reads for the inflow (`star/private/timestep.f90:2201-2222`).
+    pub face_sig: Option<Arc<Mutex<Vec<f64>>>>,
     /// MESA's `D_mix` at each face (cm^2 s^-1; entry 0, the surface,
     /// zero) of the try's first pass, after the mixing table's stages and
     /// before the `sig_term_limit` cap, for the timestep limits (MESA's
@@ -588,6 +594,11 @@ impl ConvectiveMixing {
                 v.extend(a.iter().map(|x| *x > 0.0));
             }
         }
+        if let Some(f) = &self.face_sig {
+            if let Ok(mut v) = f.lock() {
+                v.clone_from(&a);
+            }
+        }
         grad_t[0] = 0.0;
         Ok(Formed { a, d_face, grad_t })
     }
@@ -646,6 +657,7 @@ impl ConvectiveMixing {
             conv,
             remove_singletons: false,
             mixed_faces: None,
+            face_sig: None,
             face_d: None,
             keep_first_pass_d: false,
             sig_term_limit: SIG_TERM_LIMIT,
@@ -680,6 +692,7 @@ impl ConvectiveMixing {
             conv,
             remove_singletons: false,
             mixed_faces: None,
+            face_sig: None,
             face_d: None,
             keep_first_pass_d: false,
             sig_term_limit: SIG_TERM_LIMIT,

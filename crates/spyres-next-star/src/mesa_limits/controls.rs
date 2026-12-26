@@ -693,7 +693,6 @@ const NOT_APPLIED: &[(&str, &str)] = &[
 const AT_DEFAULT_ONLY: &[&str] = &[
     "delta_mdot_atol",
     "delta_mdot_rtol",
-    "dx_nuc_drop_min_yrs_for_dt",
     "lgl_nuc_cat_burn_min",
     "lgl_nuc_mix_dist_limit",
 ];

@@ -55,6 +55,8 @@ pub struct SpeciesInfo {
     pub a: f64,
     /// Charge number `Z` (dimensionless).
     pub z: f64,
+    /// Atomic weight `W` (MESA's `chem_isos% W`, in atomic mass units).
+    pub w: f64,
 }
 
 /// A compiled reaction network, usable as an engine `Network` provider.
@@ -209,6 +211,7 @@ impl CompiledNetwork {
                     .map_or_else(String::new, |n| n.name.clone()),
                 a: props.a[i],
                 z: props.z[i],
+                w: props.w[i],
             })
             .collect();
         let (ni, nr) = (g.num_isos, g.num_reactions);

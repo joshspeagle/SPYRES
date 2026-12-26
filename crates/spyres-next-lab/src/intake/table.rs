@@ -2773,9 +2773,22 @@ pub fn classify(
         "set_rho_to_dm_div_dv" => Class::Shortcut(
             "rho is the solved unknown, consistent with dm/dV to the Newton tolerance: the largest |ln(rho dV/dm)| over every model is 2.5e-5, 6.8e-6, 4.4e-6 on timing, 1.3M, 16M, and 1.4e-7, 5.6e-7 on timing, 1.3M with newton_target ten times tighter (16M's 7.0e-5 in the surface cell is the rounding of the stored ln r, bound 5.6e-5); MESA resets rho = dm/dV at the start of each step (evolve.f90:1854)".to_owned(),
         ),
-        "op_split_burn" => Class::Shortcut(
-            "burning split from the structure solve (run notes: composition); MESA couples it in one Newton solve when op_split_burn is false and splits only above op_split_burn_min_T when true (struct_burn_mix.f90)".to_owned(),
-        ),
+        "op_split_burn" => {
+            let on = flag(get(name)) == Some(true);
+            cfg.op_split_burn_min_t = if on {
+                real(get("op_split_burn_min_t")).or(Some(2e9))
+            } else {
+                None
+            };
+            Class::Shortcut(format!(
+                "burning split from the structure solve (run notes: composition); MESA couples it in one Newton solve when op_split_burn is false and splits only above op_split_burn_min_T when true (struct_burn_mix.f90){}",
+                if on {
+                    "; while a start cell is hotter than op_split_burn_min_T the delta_lgL_* limits stop the run, since MESA's burning powers there come from the split burn (net.f90:160-162, hydro_vars.f90:157-162), which is not passed to the limits"
+                } else {
+                    ""
+                }
+            ))
+        }
         "max_delta_x_for_merge" => Class::Shortcut(
             "difference, effect not measured: the lab merge block allows a composition difference of at most 0.01 unless MESA's merge rules are on (STAR_MESH_MESA); MESA allows this value with the same dominant species and no convective boundary (mesh_plan.f90:790-797)".to_owned(),
         ),

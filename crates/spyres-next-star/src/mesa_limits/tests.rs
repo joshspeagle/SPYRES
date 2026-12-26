@@ -170,8 +170,23 @@ fn burning(h: Option<f64>, he: Option<f64>, nuc: Option<f64>) -> BurnPowers {
     }
 }
 
+/// The step of the tests' tries (s).
+const DT: f64 = 1e10;
+
+/// `lim` with the face coefficients `sig` (`nz + 1`) and given
+/// `dxdt_nuc` (`dxdt[k * 8 + j]`, s^-1) for `dX_nuc_drop`; weights are the
+/// mass numbers.
+fn with_rates(lim: MesaLimits, sig: Vec<f64>, dxdt: Vec<f64>) -> MesaLimits {
+    let mut lim = lim.with_nuc_drop(Some(Arc::new(Mutex::new(sig))), None);
+    lim.nuc = Some(NucRates::Given {
+        w: basic().a().to_vec(),
+        dxdt,
+    });
+    lim
+}
+
 fn ratios(lim: &MesaLimits, a: &State, b: &State) -> Vec<f64> {
-    match lim.evaluate(a, b, false, false) {
+    match lim.evaluate(a, b, DT, false, false) {
         Outcome::Ratios(r) => r,
         other => panic!("{other:?}"),
     }
@@ -354,11 +369,11 @@ fn whole_star_limits_need_their_gate() {
     c.set_text("delta_lgRho_hard_limit", "0.3").unwrap();
     let lim = mk(c);
     assert_eq!(
-        lim.evaluate(&a, &b, false, false),
+        lim.evaluate(&a, &b, DT, false, false),
         Outcome::Retry("delta_lgRho hard limit".into())
     );
     assert!(matches!(
-        lim.evaluate(&a, &b, true, false),
+        lim.evaluate(&a, &b, DT, true, false),
         Outcome::Ratios(_)
     ));
 }
@@ -367,7 +382,7 @@ fn whole_star_limits_need_their_gate() {
 fn first_model_evaluates_varcontrol_only() {
     let (a, b) = pair();
     let lim = mk(MesaLimitControls::default());
-    let Outcome::Ratios(r) = lim.evaluate(&a, &b, false, true) else {
+    let Outcome::Ratios(r) = lim.evaluate(&a, &b, DT, false, true) else {
         panic!()
     };
     assert!(r.iter().skip(2).all(|v| *v == 0.0));
@@ -396,7 +411,7 @@ fn dx_limit_species_z_and_upstream_x_quirk() {
 }
 
 #[test]
-fn dx_nuc_drop_is_exact_below_the_limit_and_stops_above() {
+fn dx_nuc_drop_below_every_limit_needs_no_rates_and_stops_without_them() {
     let (mut a, mut b) = pair();
     for k in 0..6 {
         a.x.set(C12, k, 0.02);
@@ -404,15 +419,62 @@ fn dx_nuc_drop_is_exact_below_the_limit_and_stops_above() {
     }
     b.x.set(C12, 4, 0.01);
     let lim = mk(MesaLimitControls::default());
-    // Drop 0.01 <= 0.05: decided, slot 0.
+    // Actual drop 0.01 <= 0.05 bounds MESA's drop: slot 0, no rates read.
     assert_eq!(ratios(&lim, &a, &b)[tlim::DX_NUC_DROP], 0.0);
     let mut c = MesaLimitControls::default();
     c.set_text("dX_nuc_drop_limit", "5d-3").unwrap();
     let lim = mk(c);
-    let Outcome::Stop(m) = lim.evaluate(&a, &b, false, false) else {
+    let Outcome::Stop(m) = lim.evaluate(&a, &b, DT, false, false) else {
         panic!()
     };
-    assert!(m.contains("dX_nuc_drop_limit") && m.contains("c12"), "{m}");
+    assert!(m.contains("dX_nuc_drop_limit"), "{m}");
+    assert!(m.contains("mixing coefficients"), "{m}");
+}
+
+#[test]
+fn dx_nuc_drop_is_burning_less_inflow_capped_by_the_actual_drop() {
+    // timestep.f90:2200-2236 on six cells of 1e30 g over DT: c12 0.02 ->
+    // 0.01 in cell 4 (actual drop 0.01), limit 5e-3.
+    let (mut a, mut b) = pair();
+    for k in 0..6 {
+        a.x.set(C12, k, 0.02);
+        b.x.set(C12, k, 0.02);
+    }
+    b.x.set(C12, 4, 0.01);
+    let mut c = MesaLimitControls::default();
+    c.set_text("dX_nuc_drop_limit", "5d-3").unwrap();
+    let sp = 8;
+    let burning = |d: f64| {
+        let mut v = vec![0.0; 6 * sp];
+        v[4 * sp + C12] = d / DT;
+        v
+    };
+    let run = |sig: Vec<f64>, dxdt: Vec<f64>| {
+        let lim = with_rates(mk(c.clone()), sig, dxdt);
+        ratios(&lim, &a, &b)[tlim::DX_NUC_DROP]
+    };
+    let none = vec![0.0; 7];
+    // Burning alone, 6e-3 over DT, below the actual drop.
+    let want = -(-6e-3 / DT * DT) / 5e-3;
+    assert_eq!(run(none.clone(), burning(-6e-3)).to_bits(), want.to_bits());
+    // Inflow from below (face 5) replaces 2e-3 of a 9e-3 burning drop.
+    let mut sig = none.clone();
+    sig[5] = 2e-3 * 1e30 / (0.01 * DT);
+    let inflow = 0.0_f64.max(-sig[5] * (0.01 - 0.02)) * (DT / 1e30);
+    let want = -(-9e-3 / DT * DT + inflow) / 5e-3;
+    assert!((want - 1.4).abs() < 1e-12, "{want}");
+    assert_eq!(run(sig, burning(-9e-3)).to_bits(), want.to_bits());
+    // Burning beyond the actual drop is capped by it.
+    assert_eq!(
+        run(none.clone(), burning(-0.03)).to_bits(),
+        (0.01_f64 / 5e-3).to_bits()
+    );
+    // Inflow from above (face 4) replaces nearly all of it: below the limit.
+    let mut sig = none.clone();
+    sig[4] = 8e-3 * 1e30 / (0.01 * DT);
+    assert_eq!(run(sig, burning(-9e-3)), 0.0);
+    // A species that does not burn is passed over, whatever it drops.
+    assert_eq!(run(none, burning(1e-20)), 0.0);
 }
 
 #[test]
@@ -449,10 +511,48 @@ fn helium_luminosity_limit_honours_lg_l_he_burn_min_of_c13_pocket() {
     let mut h = c.clone();
     h.set_text("delta_lgL_He_hard_limit", "0.05").unwrap();
     let lim = mk_powers(h, he(2.2), Some(he(2.1)));
-    let Outcome::Retry(m) = lim.evaluate(&a, &b, false, false) else {
+    let Outcome::Retry(m) = lim.evaluate(&a, &b, DT, false, false) else {
         panic!()
     };
     assert_eq!(m, "check_lgL_He_change hard limit");
+}
+
+#[test]
+fn luminosity_limits_stop_while_a_split_burn_cell_is_hot() {
+    // With op_split_burn MESA's powers of cells with T_start >=
+    // op_split_burn_min_T come from the split burn (net.f90:160-162,
+    // hydro_vars.f90:157-162). The test cells are at T = e K.
+    let (a, b) = pair();
+    let he = |l| burning(None, Some(l), None);
+    let mut c = MesaLimitControls::default();
+    c.set_text("lgL_He_burn_min", "2.0").unwrap();
+    let lim = |min_t| {
+        mk_powers(c.clone(), he(2.2), Some(he(2.1))).with_split_burn(min_t)
+    };
+    let Outcome::Stop(m) = lim(Some(2.0)).evaluate(&a, &b, DT, false, false)
+    else {
+        panic!()
+    };
+    assert!(
+        m.contains("check_lgL_He") && m.contains("split burn"),
+        "{m}"
+    );
+    // Every cell below op_split_burn_min_T: the limit as without it.
+    let r = ratios(&lim(Some(3.0)), &a, &b)[tlim::DLGL_HE];
+    assert_eq!(
+        r.to_bits(),
+        ratios(&lim(None), &a, &b)[tlim::DLGL_HE].to_bits()
+    );
+    assert!(r > 1.0, "{r}");
+    // A limit that is off does not stop.
+    let mut off = MesaLimitControls::default();
+    off.set_text("delta_lgL_He_limit", "-1").unwrap();
+    let quiet =
+        mk_powers(off, he(2.2), Some(he(2.1))).with_split_burn(Some(2.0));
+    assert!(matches!(
+        quiet.evaluate(&a, &b, DT, false, false),
+        Outcome::Ratios(_)
+    ));
 }
 
 #[test]
@@ -467,7 +567,7 @@ fn luminosity_limits_need_the_powers_only_while_on() {
     // stop, not a guess.
     let mut none = mk(c.clone());
     none.burn_powers = None;
-    let Outcome::Stop(m) = none.evaluate(&a, &b, false, false) else {
+    let Outcome::Stop(m) = none.evaluate(&a, &b, DT, false, false) else {
         panic!()
     };
     assert!(m.contains("check_lgL_He_change"), "{m}");
@@ -475,7 +575,7 @@ fn luminosity_limits_need_the_powers_only_while_on() {
     off.set_text("delta_lgL_He_limit", "-1").unwrap();
     let mut lim = mk(off);
     lim.burn_powers = None;
-    let out = lim.evaluate(&a, &b, false, false);
+    let out = lim.evaluate(&a, &b, DT, false, false);
     assert!(matches!(out, Outcome::Ratios(_)));
 }
 
@@ -644,18 +744,18 @@ fn mixed_faces_that_are_missing_or_of_the_wrong_length_stop_the_run() {
     let none =
         MesaLimits::new(true, c.clone(), None, basic()).with_lnuc_div_l(slot());
     assert!(matches!(
-        none.evaluate(&a, &b, false, false),
+        none.evaluate(&a, &b, DT, false, false),
         Outcome::Stop(_)
     ));
     let short = Some(Arc::new(Mutex::new(vec![false; 6])));
     let lim = MesaLimits::new(true, c, short, basic()).with_lnuc_div_l(slot());
-    let Outcome::Stop(m) = lim.evaluate(&a, &b, false, false) else {
+    let Outcome::Stop(m) = lim.evaluate(&a, &b, DT, false, false) else {
         panic!()
     };
     assert!(m.contains("6 entries for 6 cells"), "{m}");
     // The first model needs varcontrol only.
     assert!(matches!(
-        lim.evaluate(&a, &b, false, true),
+        lim.evaluate(&a, &b, DT, false, true),
         Outcome::Ratios(_)
     ));
 }
@@ -679,12 +779,12 @@ fn near_zams_gate_reads_lnuc_div_l_of_the_try_and_stops_without_it() {
     // Not passed in (or not yet written, NaN): a stop, not a guess.
     let none = MesaLimits::new(true, c.clone(), Some(faces()), basic());
     assert!(matches!(
-        none.evaluate(&a, &b, false, false),
+        none.evaluate(&a, &b, DT, false, false),
         Outcome::Stop(_)
     ));
     let nan = mk_lnuc(c, f64::NAN);
     assert!(matches!(
-        nan.evaluate(&a, &b, false, false),
+        nan.evaluate(&a, &b, DT, false, false),
         Outcome::Stop(_)
     ));
 }
@@ -710,4 +810,711 @@ fn the_accepted_try_and_not_a_rejected_one_feeds_the_low_pass_filter() {
     let mut back = mk(MesaLimitControls::default());
     Component::restore(&mut back, &Component::snapshot(&lim)).unwrap();
     assert_eq!(back.old, lim.old);
+}
+
+/// The frozen engine's fixture for the oracle tests below: its ZAMS model
+/// after a step that changed nothing, with the limits that read the
+/// composition or the helium power off.
+mod frozen {
+    use spyres_star::state::star_lib_namelist::set_control;
+    use spyres_star::{
+        load_zams_model, set_hydro_vars, StarControls, StarJobControls,
+        StarModel,
+    };
+
+    /// Limits that read the composition, off on both sides, so that only
+    /// `dX_nuc_drop` sees the metals change.
+    pub(super) const QUIET: &[&str] = &[
+        "delta_dX_div_X_cntr_limit",
+        "delta_lg_XH_cntr_limit",
+        "delta_lg_XHe_cntr_limit",
+        "delta_lg_XC_cntr_limit",
+        "delta_lg_XNe_cntr_limit",
+        "delta_lg_XO_cntr_limit",
+        "delta_lg_XSi_cntr_limit",
+        "delta_XH_cntr_limit",
+        "delta_XHe_cntr_limit",
+        "delta_XC_cntr_limit",
+        "delta_XNe_cntr_limit",
+        "delta_XO_cntr_limit",
+        "delta_XSi_cntr_limit",
+        "delta_lgL_He_limit",
+    ];
+
+    /// The frozen ZAMS model after a step that changed nothing.
+    pub(super) fn frozen_base() -> StarModel {
+        let controls = StarControls {
+            initial_mass: 1.0,
+            initial_z: 0.02,
+            zbase: 0.02,
+            ..StarControls::default()
+        };
+        let mut m = load_zams_model(controls, StarJobControls::default())
+            .expect("zams");
+        set_hydro_vars(&mut m, false, false).expect("set_hydro_vars");
+        spyres_star::io::report::set_phot_info(&mut m);
+        m.save_start_values().expect("save_start_values");
+        m.save_old_values();
+        m.aux.step_hist.total_energy_end = -1.0e48;
+        m.doing_first_model_of_run = false;
+        m.dt = m.dt_next;
+        for n in QUIET {
+            set_control(&mut m, n, "-1").expect(n);
+        }
+        m
+    }
+}
+
+/// `check_dX_nuc_drop` against the frozen engine's own port
+/// (`spyres_star::timestep_controller`, `check_dx_nuc_drop_full`) on the
+/// same cells, rates and coefficients: the frozen engine is the oracle,
+/// so a misreading of `timestep.f90` shared by tests worked out by hand
+/// does not pass unseen.
+mod frozen_nuc_drop {
+    use super::frozen::{frozen_base, QUIET};
+    use super::*;
+    use spyres_star::state::star_lib_namelist::set_control;
+    use spyres_star::{timestep_controller, StarModel, TimestepAction};
+
+    /// The try: cells `(k, species, X_old, X)`, rates `(k, species,
+    /// dxdt_nuc dt)` and faces `(face, sig dt / dm_k)` (MESA's face `k`
+    /// is this crate's face `k - 1`; faces given with this crate's
+    /// numbering), with the controls of both sides.
+    struct Case {
+        what: &'static str,
+        set: &'static [(&'static str, &'static str)],
+        x: &'static [(usize, usize, f64, f64)],
+        burn: &'static [(usize, usize, f64)],
+        sig: &'static [(usize, f64)],
+    }
+
+    /// Fills the frozen model's `xa`, `xa_old`, `dxdt_nuc` and `sig`.
+    fn apply(m: &mut StarModel, case: &Case) {
+        let (nz, sp, dt) = (m.nz, m.species, m.dt);
+        assert_eq!(m.xa_old.len(), nz * sp);
+        assert_eq!(m.dxdt_nuc.len(), nz * sp);
+        for v in &mut m.dxdt_nuc[..nz * sp] {
+            *v = 0.0;
+        }
+        for v in &mut m.sig[..nz] {
+            *v = 0.0;
+        }
+        for &(k, j, x0, x) in case.x {
+            m.xa_old[k * sp + j] = x0;
+            m.xa[k * sp + j] = x;
+        }
+        for &(k, j, d) in case.burn {
+            m.dxdt_nuc[k * sp + j] = d / dt;
+        }
+        for &(f, s) in case.sig {
+            m.sig[f] = s * m.dm[f] / dt;
+        }
+    }
+
+    /// The frozen verdict: `Ok(ratio)` (zero unless `dX_nuc_drop` limits
+    /// the step) or `Err(retry)`, with the model it judged.
+    fn frozen(case: &Case) -> (Result<f64, String>, StarModel) {
+        let mut m = frozen_base();
+        for (n, v) in case.set {
+            set_control(&mut m, n, v).expect(n);
+        }
+        apply(&mut m, case);
+        let (act, rep) = timestep_controller(&mut m);
+        let v = match act {
+            TimestepAction::KeepGoing => {
+                if rep.dt_limit_ratio > 0.0 {
+                    assert_eq!(
+                        rep.why_tlim,
+                        tlim::DX_NUC_DROP,
+                        "{}",
+                        case.what
+                    );
+                }
+                Ok(rep.dt_limit_ratio)
+            }
+            TimestepAction::Retry(msg) => Err(msg),
+            other => panic!("{}: {other:?}", case.what),
+        };
+        (v, m)
+    }
+
+    /// The rule's verdict on the frozen model's cells.
+    fn ours(case: &Case, m: &StarModel) -> Result<f64, String> {
+        let (nz, sp) = (m.nz, m.species);
+        let cat = spyres_chem::NuclideCatalog::builtin_ref();
+        let iso: Vec<_> = m.chem_id[..sp]
+            .iter()
+            .map(|c| cat.get_by_id(*c).expect("chem id"))
+            .collect();
+        #[allow(clippy::cast_precision_loss)]
+        let species = Arc::new(
+            Species::new(
+                iso.iter().map(|n| n.name.trim_end().to_owned()).collect(),
+                iso.iter().map(|n| n.z_plus_n as f64).collect(),
+                iso.iter().map(|n| n.z as f64).collect(),
+            )
+            .expect("species"),
+        );
+        let mut x0 = SpeciesMajor::zeros(sp, nz);
+        let mut x1 = SpeciesMajor::zeros(sp, nz);
+        for k in 0..nz {
+            for j in 0..sp {
+                x0.set(j, k, m.xa_old[k * sp + j]);
+                x1.set(j, k, m.xa[k * sp + j]);
+            }
+        }
+        let a = State {
+            dm: m.dm[..nz].to_vec(),
+            ln_rho: m.lnd[..nz].to_vec(),
+            ln_t: m.ln_t[..nz].to_vec(),
+            ln_r: m.ln_r[..nz].to_vec(),
+            lum: m.lum[..nz].to_vec(),
+            x: x0,
+            ..State::default()
+        };
+        let b = State { x: x1, ..a.clone() };
+        let mut c = MesaLimitControls::default();
+        for n in QUIET {
+            c.set_text(n, "-1").expect(n);
+        }
+        for (n, v) in case.set {
+            c.set_text(n, v).expect(n);
+        }
+        let mut sig = m.sig[..nz].to_vec();
+        sig.push(0.0);
+        let lim = MesaLimits::new(
+            true,
+            c,
+            Some(Arc::new(Mutex::new(vec![false; nz + 1]))),
+            species,
+        )
+        .with_lnuc_div_l(Some(Arc::new(AtomicU64::new(1.0_f64.to_bits()))))
+        .with_burn_powers(Some(Arc::new(Mutex::new(NO_BURN))));
+        let mut lim = lim.with_nuc_drop(Some(Arc::new(Mutex::new(sig))), None);
+        lim.nuc = Some(NucRates::Given {
+            w: iso.iter().map(|n| n.w).collect(),
+            dxdt: m.dxdt_nuc[..nz * sp].to_vec(),
+        });
+        match lim.evaluate(&a, &b, m.dt, false, false) {
+            Outcome::Ratios(r) => Ok(r[tlim::DX_NUC_DROP]),
+            Outcome::Retry(msg) => Err(msg),
+            Outcome::Stop(msg) => panic!("{}: {msg}", case.what),
+        }
+    }
+
+    const C: usize = 3;
+    const N: usize = 4;
+    const HE: usize = 2;
+
+    #[allow(clippy::too_many_lines)]
+    fn cases(nz: usize) -> Vec<Case> {
+        let (s, e) = (0, nz - 1);
+        // Leaked so the cell numbers of the centre can be static.
+        let leak =
+            |v: Vec<(usize, usize, f64, f64)>| -> &'static [_] { Vec::leak(v) };
+        let leak_b =
+            |v: Vec<(usize, usize, f64)>| -> &'static [_] { Vec::leak(v) };
+        let x_c = leak(vec![(400, C, 0.004, 0.0028)]);
+        vec![
+            Case {
+                what: "nothing changes",
+                set: &[],
+                x: &[],
+                burn: &[],
+                sig: &[],
+            },
+            Case {
+                what: "actual drop below the limit",
+                set: &[],
+                x: leak(vec![(400, C, 0.004, 0.003)]),
+                burn: &[(400, C, -1e-3)],
+                sig: &[],
+            },
+            Case {
+                what: "burning sets the drop",
+                set: &[("dX_nuc_drop_limit", "5d-4")],
+                x: x_c,
+                burn: &[(400, C, -9e-4)],
+                sig: &[],
+            },
+            Case {
+                what: "the actual drop caps the burning",
+                set: &[("dX_nuc_drop_limit", "5d-4")],
+                x: x_c,
+                burn: &[(400, C, -3e-3)],
+                sig: &[],
+            },
+            Case {
+                what: "inflow from below offsets burning",
+                set: &[("dX_nuc_drop_limit", "5d-4")],
+                x: leak(vec![(400, C, 0.004, 0.0028), (401, C, 0.004, 0.0035)]),
+                burn: &[(400, C, -1.1e-3)],
+                sig: &[(401, 0.4)],
+            },
+            Case {
+                what: "inflow from above offsets burning",
+                set: &[("dX_nuc_drop_limit", "5d-4")],
+                x: leak(vec![(399, C, 0.004, 0.0036), (400, C, 0.004, 0.0028)]),
+                burn: &[(400, C, -1.1e-3)],
+                sig: &[(400, 0.3), (401, 0.2)],
+            },
+            Case {
+                what: "a species that does not burn is passed over",
+                set: &[("dX_nuc_drop_limit", "5d-4")],
+                x: x_c,
+                burn: &[(400, C, 1e-6)],
+                sig: &[],
+            },
+            Case {
+                what: "below dX_nuc_drop_min_X_limit",
+                set: &[
+                    ("dX_nuc_drop_limit", "5d-4"),
+                    ("dX_nuc_drop_min_X_limit", "3d-3"),
+                ],
+                x: x_c,
+                burn: &[(400, C, -9e-4)],
+                sig: &[],
+            },
+            Case {
+                what: "helium (Z = 2) is passed over",
+                set: &[("dX_nuc_drop_limit", "5d-4")],
+                x: leak(vec![(400, HE, 0.3, 0.29)]),
+                burn: &[(400, HE, -0.01)],
+                sig: &[],
+            },
+            Case {
+                what: "n14 has W 14.003 above a limit of 14",
+                set: &[
+                    ("dX_nuc_drop_limit", "5d-4"),
+                    ("dX_nuc_drop_max_A_limit", "14"),
+                ],
+                x: leak(vec![(400, N, 0.002, 0.001)]),
+                burn: &[(400, N, -9e-4)],
+                sig: &[],
+            },
+            Case {
+                what: "c12 has W 12 at a limit of 12",
+                set: &[
+                    ("dX_nuc_drop_limit", "5d-4"),
+                    ("dX_nuc_drop_max_A_limit", "12"),
+                ],
+                x: x_c,
+                burn: &[(400, C, -9e-4)],
+                sig: &[],
+            },
+            Case {
+                what: "hard limit retries",
+                set: &[("dX_nuc_drop_hard_limit", "8d-4")],
+                x: x_c,
+                burn: &[(400, C, -9e-4)],
+                sig: &[],
+            },
+            Case {
+                what: "time_delta_coeff scales both limits",
+                set: &[
+                    ("dX_nuc_drop_limit", "5d-4"),
+                    ("dX_nuc_drop_hard_limit", "8d-4"),
+                    ("time_delta_coeff", "2"),
+                ],
+                x: x_c,
+                burn: &[(400, C, -9e-4)],
+                sig: &[],
+            },
+            Case {
+                what: "the step is below dX_nuc_drop_min_yrs_for_dt",
+                set: &[
+                    ("dX_nuc_drop_limit", "5d-4"),
+                    ("dX_nuc_drop_min_yrs_for_dt", "1d30"),
+                ],
+                x: x_c,
+                burn: &[(400, C, -9e-4)],
+                sig: &[],
+            },
+            Case {
+                what: "the largest drop in two cells, surface and centre",
+                set: &[("dX_nuc_drop_limit", "5d-4")],
+                x: leak(vec![(s, C, 0.004, 0.003), (e, C, 0.004, 0.0029)]),
+                burn: leak_b(vec![(s, C, -8e-4), (e, C, -7e-4)]),
+                sig: &[],
+            },
+        ]
+    }
+
+    #[test]
+    fn dx_nuc_drop_matches_the_frozen_engine_on_every_branch() {
+        let nz = frozen_base().nz;
+        let mut decided = 0;
+        for case in cases(nz) {
+            let (want, m) = frozen(&case);
+            let got = ours(&case, &m);
+            match (&want, &got) {
+                (Ok(w), Ok(g)) => {
+                    assert_eq!(w.to_bits(), g.to_bits(), "{}", case.what);
+                    decided += usize::from(*w > 0.0);
+                }
+                (Err(w), Err(g)) => {
+                    assert_eq!(w, g, "{}", case.what);
+                    decided += 1;
+                }
+                _ => panic!("{}: frozen {want:?}, rule {got:?}", case.what),
+            }
+        }
+        // The cases are not all quiet: several set a ratio or a retry.
+        assert_eq!(decided, 7);
+    }
+}
+
+mod frozen_lgl {
+    use super::frozen::frozen_base;
+    use super::*;
+    use spyres_star::state::star_lib_namelist::set_control;
+    use spyres_star::{
+        compute_power_categories, timestep_controller, StarModel,
+        TimestepAction,
+    };
+
+    /// `log10 T_max` of the frozen model, as `check_lgL` reads it.
+    fn frozen_lg_t(m: &StarModel) -> f64 {
+        m.ln_t[..m.nz].iter().fold(f64::MIN, |a, v| a.max(*v)) / LN10
+    }
+
+    /// One case: controls `(name, value)` for both engines (a value of
+    /// `"GATE+x"` is the engine's own `log10 T_max + x`), the try's powers
+    /// (Lsun, in the order `nuc, h, he, z, photo`) and the old powers.
+    struct Case {
+        what: &'static str,
+        set: &'static [(&'static str, &'static str)],
+        new: [f64; 5],
+        old: [f64; 5],
+        slot: usize,
+    }
+
+    fn value(v: &str, lg_t: f64) -> String {
+        v.strip_prefix("GATE").map_or_else(
+            || v.to_owned(),
+            |x| format!("{:e}", lg_t + x.parse::<f64>().expect("offset")),
+        )
+    }
+
+    /// The frozen engine's verdict: `Ok(largest ratio)` or `Err(retry)`.
+    fn frozen(case: &Case) -> (Result<f64, String>, BurnPowers) {
+        let mut m = frozen_base();
+        let lg_t = frozen_lg_t(&m);
+        for (n, v) in case.set {
+            set_control(&mut m, n, &value(v, lg_t)).expect(n);
+        }
+        let dm0 = m.dm[0];
+        for e in &mut m.eps_nuc[..m.nz] {
+            *e = 0.0;
+        }
+        for c in &mut m.aux.eps_nuc_categories[..m.nz] {
+            *c = [0.0; spyres_chem::NUM_CATEGORIES];
+        }
+        let [nuc, h, he, _, photo] = case.new;
+        m.eps_nuc[0] = nuc * L_SUN / dm0;
+        m.aux.eps_nuc_categories[0][IPP] = h * L_SUN / dm0;
+        m.aux.eps_nuc_categories[0][I3ALF] = he * L_SUN / dm0;
+        m.aux.eps_nuc_categories[0][IPHOTO] = photo * L_SUN / dm0;
+        let p = compute_power_categories(&m).expect("powers");
+        let sh = &mut m.aux.step_hist;
+        [
+            sh.power_nuc_burn_old,
+            sh.power_h_burn_old,
+            sh.power_he_burn_old,
+            sh.power_z_burn_old,
+            sh.power_photo_old,
+        ] = case.old;
+        let (act, rep) = timestep_controller(&mut m);
+        let verdict = match act {
+            TimestepAction::KeepGoing => Ok(rep.dt_limit_ratio),
+            TimestepAction::Retry(msg) => Err(msg),
+            other => panic!("{}: {other:?}", case.what),
+        };
+        let powers = BurnPowers {
+            nuc: p.power_nuc_burn,
+            h: p.power_h_burn,
+            he: p.power_he_burn,
+            z: p.power_z_burn,
+            photo: p.power_photo,
+        };
+        (verdict, powers)
+    }
+
+    /// The rule's verdict on the same powers: `Ok(slot ratio)` or
+    /// `Err(retry)`.
+    fn ours(case: &Case, new: BurnPowers) -> Result<f64, String> {
+        let (a, mut b) = pair();
+        // No composition change: only the luminosity limits move.
+        b.x = a.x.clone();
+        let lg_t = lg_t_max(&b);
+        let mut c = MesaLimitControls::default();
+        c.set_text("delta_lgL_He_limit", "-1").unwrap();
+        for (n, v) in case.set {
+            c.set_text(n, &value(v, lg_t)).expect(n);
+        }
+        let [nuc, h, he, z, photo] = case.old;
+        let old = BurnPowers {
+            nuc,
+            h,
+            he,
+            z,
+            photo,
+        };
+        let mut lim = mk_powers(c, new, Some(old));
+        // MESA's `-1` (no power yet) is an old power below zero.
+        lim.powers_old = Some(old);
+        // MESA's `log10` (`math_lib_crmath.f90`), where the engine's own
+        // rounds to nearest: with it the rule must match bit for bit.
+        lim.log10 = spyres_math::crlibm::log10_rz;
+        match lim.evaluate(&a, &b, DT, false, false) {
+            Outcome::Ratios(r) => Ok(r[case.slot]),
+            Outcome::Retry(m) => Err(m),
+            Outcome::Stop(m) => panic!("{}: {m}", case.what),
+        }
+    }
+
+    const fn p(nuc: f64, h: f64, he: f64, photo: f64) -> [f64; 5] {
+        // `z` is formed from the others by both engines.
+        [nuc, h, he, 0.0, photo]
+    }
+
+    fn old(nuc: f64, h: f64, he: f64, z: f64, photo: f64) -> [f64; 5] {
+        [nuc, h, he, z, photo]
+    }
+
+    /// Every early return of `check_lgL` and the cases where it acts.
+    #[allow(clippy::too_many_lines)] // one entry per case
+    fn cases() -> Vec<Case> {
+        use tlim::{DLGL_H, DLGL_HE, DLGL_NUC, DLGL_POWER_PHOTO, DLGL_Z};
+        let he_on: &[(&str, &str)] = &[("delta_lgL_He_limit", "0.025")];
+        vec![
+            Case {
+                what: "He: no old power yet (-1)",
+                set: he_on,
+                new: p(0.0, 0.0, 400.0, 0.0),
+                old: old(-1.0, -1.0, -1.0, -1.0, -1.0),
+                slot: DLGL_HE,
+            },
+            Case {
+                what: "He: no new power",
+                set: he_on,
+                new: p(0.0, 0.0, 0.0, 0.0),
+                old: old(0.0, 0.0, 300.0, 0.0, 0.0),
+                slot: DLGL_HE,
+            },
+            Case {
+                what: "He: below lgL_He_burn_min 2.5",
+                set: he_on,
+                new: p(0.0, 0.0, 200.0, 0.0),
+                old: old(0.0, 0.0, 150.0, 0.0, 0.0),
+                slot: DLGL_HE,
+            },
+            Case {
+                what: "He: c13_pocket's lgL_He_burn_min 2.0",
+                set: &[
+                    ("delta_lgL_He_limit", "0.025"),
+                    ("lgL_He_burn_min", "2.0"),
+                ],
+                new: p(0.0, 0.0, 200.0, 0.0),
+                old: old(0.0, 0.0, 150.0, 0.0, 0.0),
+                slot: DLGL_HE,
+            },
+            Case {
+                what: "He: H stronger by more than the relative limit",
+                set: he_on,
+                new: p(0.0, 5e6, 400.0, 0.0),
+                old: old(0.0, 5e6, 300.0, 0.0, 0.0),
+                slot: DLGL_HE,
+            },
+            Case {
+                what: "He: H stronger, within the relative limit",
+                set: he_on,
+                new: p(0.0, 2e5, 400.0, 0.0),
+                old: old(0.0, 2e5, 300.0, 0.0, 0.0),
+                slot: DLGL_HE,
+            },
+            Case {
+                what: "He: a drop under lgL_He_drop_factor 3",
+                set: &[
+                    ("delta_lgL_He_limit", "0.025"),
+                    ("lgL_He_drop_factor", "3"),
+                ],
+                new: p(0.0, 0.0, 300.0, 0.0),
+                old: old(0.0, 0.0, 400.0, 0.0, 0.0),
+                slot: DLGL_HE,
+            },
+            Case {
+                what: "He: within the limit (ratio <= 1 is 0)",
+                set: he_on,
+                new: p(0.0, 0.0, 400.0, 0.0),
+                old: old(0.0, 0.0, 390.0, 0.0, 0.0),
+                slot: DLGL_HE,
+            },
+            Case {
+                what: "He: the hard limit",
+                set: &[
+                    ("delta_lgL_He_limit", "0.025"),
+                    ("delta_lgL_He_hard_limit", "0.1"),
+                ],
+                new: p(0.0, 0.0, 400.0, 0.0),
+                old: old(0.0, 0.0, 300.0, 0.0, 0.0),
+                slot: DLGL_HE,
+            },
+            Case {
+                what: "He: hard limit only, not exceeded",
+                set: &[
+                    ("delta_lgL_He_limit", "-1"),
+                    ("delta_lgL_He_hard_limit", "0.5"),
+                ],
+                new: p(0.0, 0.0, 400.0, 0.0),
+                old: old(0.0, 0.0, 300.0, 0.0, 0.0),
+                slot: DLGL_HE,
+            },
+            Case {
+                what: "He: time_delta_coeff and timestep_dt_factor",
+                set: &[
+                    ("delta_lgL_He_limit", "0.025"),
+                    ("time_delta_coeff", "2"),
+                    ("timestep_dt_factor", "0.75"),
+                ],
+                new: p(0.0, 0.0, 400.0, 0.0),
+                old: old(0.0, 0.0, 300.0, 0.0, 0.0),
+                slot: DLGL_HE,
+            },
+            Case {
+                what: "H: above lgL_H_burn_min, He the other",
+                set: &[("delta_lgL_H_limit", "0.05")],
+                new: p(0.0, 100.0, 1.0, 0.0),
+                old: old(0.0, 80.0, 1.0, 0.0, 0.0),
+                slot: DLGL_H,
+            },
+            Case {
+                what: "H: below lgL_H_burn_min",
+                set: &[("delta_lgL_H_limit", "0.05")],
+                new: p(0.0, 20.0, 0.0, 0.0),
+                old: old(0.0, 10.0, 0.0, 0.0, 0.0),
+                slot: DLGL_H,
+            },
+            Case {
+                what: "Z: nuc minus H and He",
+                set: &[("delta_lgL_z_limit", "0.05")],
+                new: p(2000.0, 100.0, 100.0, 0.0),
+                old: old(0.0, 0.0, 0.0, 1500.0, 0.0),
+                slot: DLGL_Z,
+            },
+            Case {
+                what: "photo: below min_lgT_for_lgL_power_photo_limit",
+                set: &[
+                    ("delta_lgL_power_photo_limit", "0.05"),
+                    ("min_lgT_for_lgL_power_photo_limit", "GATE+0.1"),
+                    ("lgL_power_photo_burn_min", "1"),
+                ],
+                new: p(0.0, 0.0, 0.0, -400.0),
+                old: old(0.0, 0.0, 0.0, 0.0, -300.0),
+                slot: DLGL_POWER_PHOTO,
+            },
+            Case {
+                what: "photo: above the gate, |power|",
+                set: &[
+                    ("delta_lgL_power_photo_limit", "0.05"),
+                    ("min_lgT_for_lgL_power_photo_limit", "GATE-0.1"),
+                    ("lgL_power_photo_burn_min", "1"),
+                ],
+                new: p(0.0, 0.0, 0.0, -400.0),
+                old: old(0.0, 0.0, 0.0, 0.0, -300.0),
+                slot: DLGL_POWER_PHOTO,
+            },
+            Case {
+                what: "nuc: low-T limit",
+                set: &[("delta_lgL_nuc_limit", "0.05")],
+                new: p(100.0, 0.0, 0.0, 0.0),
+                old: old(80.0, 0.0, 0.0, 0.0, 0.0),
+                slot: DLGL_NUC,
+            },
+            Case {
+                what: "nuc: above max_lgT_for_lgL_nuc_limit",
+                set: &[
+                    ("delta_lgL_nuc_limit", "0.05"),
+                    ("max_lgT_for_lgL_nuc_limit", "GATE-0.1"),
+                ],
+                new: p(100.0, 0.0, 0.0, 0.0),
+                old: old(80.0, 0.0, 0.0, 0.0, 0.0),
+                slot: DLGL_NUC,
+            },
+            Case {
+                what: "nuc: the high-T limit above its lgT_min",
+                set: &[
+                    ("delta_lgL_nuc_limit", "0.05"),
+                    ("delta_lgL_nuc_at_high_T_limit", "0.02"),
+                    ("delta_lgL_nuc_at_high_T_limit_lgT_min", "GATE-0.1"),
+                ],
+                new: p(100.0, 0.0, 0.0, 0.0),
+                old: old(80.0, 0.0, 0.0, 0.0, 0.0),
+                slot: DLGL_NUC,
+            },
+            Case {
+                what: "nuc: a drop under lgL_nuc_drop_factor 10",
+                set: &[("delta_lgL_nuc_limit", "0.01")],
+                new: p(80.0, 0.0, 0.0, 0.0),
+                old: old(100.0, 0.0, 0.0, 0.0, 0.0),
+                slot: DLGL_NUC,
+            },
+        ]
+    }
+
+    #[test]
+    fn check_lgl_matches_the_frozen_engine_on_every_early_return() {
+        let (base, _) = frozen(&Case {
+            what: "nothing limits",
+            set: &[],
+            new: p(0.0, 0.0, 0.0, 0.0),
+            old: old(-1.0, -1.0, -1.0, -1.0, -1.0),
+            slot: tlim::DLGL_HE,
+        });
+        assert_eq!(base, Ok(0.0), "the frozen fixture limits by itself");
+        let mut applied = 0;
+        for case in &cases() {
+            let (want, powers) = frozen(case);
+            let got = ours(case, powers);
+            eprintln!("{}: frozen {want:?}, ours {got:?}", case.what);
+            let bits = |r: &Result<f64, String>| r.clone().map(f64::to_bits);
+            assert_eq!(bits(&got), bits(&want), "{}", case.what);
+            if matches!(want, Ok(r) if r > 0.0) || want.is_err() {
+                applied += 1;
+            }
+        }
+        // The cases where the limit acts, not only the early returns.
+        assert!(applied >= 9, "{applied}");
+    }
+
+    #[test]
+    fn burn_powers_match_the_frozen_set_power_info() {
+        use spyres_next_engine::micro::NUM_EPS_CATEGORIES as N;
+        let mut m = frozen_base();
+        let nz = m.nz;
+        let mut cats = vec![0.0; nz * N];
+        let parts = [(IPP, 1.1), (ICNO, 0.7), (I3ALF, 0.3), (IPHOTO, -0.2)];
+        for k in 0..nz {
+            let f = f64::from(u32::try_from(k).unwrap() + 1);
+            m.eps_nuc[k] = 3.1 * f;
+            m.aux.eps_nuc_categories[k] = [0.0; spyres_chem::NUM_CATEGORIES];
+            for (j, v) in parts {
+                m.aux.eps_nuc_categories[k][j] = v * f;
+                cats[k * N + j] = v * f;
+            }
+        }
+        let p = compute_power_categories(&m).expect("powers");
+        let ours = BurnPowers::of(&m.dm[..nz], &m.eps_nuc[..nz], &cats)
+            .expect("lengths");
+        assert_eq!(
+            ours,
+            BurnPowers {
+                nuc: p.power_nuc_burn,
+                h: p.power_h_burn,
+                he: p.power_he_burn,
+                z: p.power_z_burn,
+                photo: p.power_photo,
+            }
+        );
+    }
 }

@@ -471,6 +471,10 @@ pub struct StarConfig {
     pub mesa_limits: bool,
     /// The case's timestep controls for `mesa_limits`.
     pub mesa_controls: crate::mesa_limits::MesaLimitControls,
+    /// MESA's `op_split_burn_min_T` (K) when the case sets `op_split_burn`,
+    /// for the `check_lgL` limits ([`crate::mesa_limits`]); `None` when
+    /// off.
+    pub op_split_burn_min_t: Option<f64>,
     /// LAB: budget ratio above which a try is rejected under
     /// `mesa_limits` (infinite: report only). It judges the errors that
     /// shrink with the step (burn, splitting, lag), never the change
@@ -725,6 +729,7 @@ impl StarConfig {
             special_rates: SpecialRates::default(),
             mesa_limits: false,
             mesa_controls: crate::mesa_limits::MesaLimitControls::default(),
+            op_split_burn_min_t: None,
             veto: f64::INFINITY,
         }
     }
@@ -871,23 +876,27 @@ impl StarConfig {
         })
     }
 
-    /// MESA's timestep limits with the mixed-face and `L_nuc / L` slots
-    /// they share with the transport stage and the structure solve.
+    /// MESA's timestep limits with the mixed-face, face-coefficient and
+    /// `L_nuc / L` slots they share with the transport stage and the
+    /// structure solve, and the network for `dxdt_nuc`.
     fn limits(
         &self,
         faces: Option<Arc<std::sync::Mutex<Vec<bool>>>>,
+        face_sig: Option<Arc<std::sync::Mutex<Vec<f64>>>>,
         lnuc_div_l: Option<Arc<std::sync::atomic::AtomicU64>>,
         burn_powers: Option<crate::mesa_limits::PowerSlot>,
-        species: Arc<crate::species::Species>,
+        net: &Arc<StarNetwork>,
     ) -> crate::mesa_limits::MesaLimits {
         crate::mesa_limits::MesaLimits::new(
             self.mesa_limits,
             self.mesa_controls.clone(),
             faces,
-            species,
+            Arc::clone(&net.species),
         )
         .with_lnuc_div_l(lnuc_div_l)
         .with_burn_powers(burn_powers)
+        .with_nuc_drop(face_sig, Some(Arc::clone(net)))
+        .with_split_burn(self.op_split_burn_min_t)
     }
 
     /// The coupled burning and mixing solve, set up from this
@@ -1140,6 +1149,10 @@ impl StarConfig {
         let composer = self.composer(&net, &mesh.generation);
         let lnuc_div_l = crate::mesa_limits::lnuc_slot(self.mesa_limits);
         let burn_powers = crate::mesa_limits::power_slot(self.mesa_limits);
+        // The face coefficients the step mixed with, for `dX_nuc_drop`.
+        let face_sig = self
+            .mesa_limits
+            .then(|| Arc::new(std::sync::Mutex::new(Vec::new())));
         let split_cell = composer
             .corrector
             .then(|| Arc::clone(&composer.split_error));
@@ -1208,9 +1221,10 @@ impl StarConfig {
             },
             limits: self.limits(
                 faces.clone(),
+                face_sig.clone(),
                 lnuc_div_l,
                 burn_powers,
-                Arc::clone(&net.species),
+                &net,
             ),
             events: NoEvents,
             linear: BlockThomas,
@@ -1255,6 +1269,7 @@ impl StarConfig {
                 t.sig_term_limit = self.sig_term_limit;
                 t.tdc_start = tdc_shared;
                 t.mixed_faces = faces;
+                t.face_sig = face_sig;
                 t.face_log.clone_from(&self.face_log);
                 t.conv_core_gap_dq_limit = self.conv_core_gap_dq_limit;
                 t.ledoux = ledoux;
@@ -1444,6 +1459,7 @@ impl StarConfig {
             a21_balance,
             mesa_limits,
             mesa_controls,
+            op_split_burn_min_t,
             veto,
             special_rates,
         } = self;
@@ -1572,6 +1588,7 @@ impl StarConfig {
             ("a21_balance", a21_balance.name().to_owned()),
             ("mesa_limits", d(mesa_limits)),
             ("mesa_controls", d(mesa_controls)),
+            ("op_split_burn_min_t", d(op_split_burn_min_t)),
             ("veto", d(veto)),
         ];
         // Recorded only when a case sets its own, so that the records of
