@@ -426,3 +426,139 @@ def test_stale_profile_and_unfinished_run_return_na(
     res_mesa = cc.evaluate_case_dir("semiconvection", mesa_dir)
     assert res_mesa.status == "n/a"
     assert res_mesa.summary == "n/a (profile at model 42, end 100)"
+
+
+def test_profile_tsv_with_x_block_and_brunt_n2_parses_both_layouts(
+    tmp_path: pathlib.Path,
+) -> None:
+    def _write_n2_tsv(
+        path: pathlib.Path,
+        rows: Sequence[
+            tuple[int, float, float, float, float, list[float], float, float]
+        ],
+        *,
+        with_face: bool,
+    ) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        header = (
+            "k\tm_face_g\tdm_g\tln_r\tlum\tln_t\tln_rho\th1\the4\t"
+            "x[0..n]\tbrunt_N2_composition_term"
+        )
+        if with_face:
+            header += (
+                "\tface: grad_rad grad_t d_mix a mixing_type D_mix "
+                "grada_face gradL"
+            )
+        lines = [header]
+        for k, m_msun, dm_g, log_t, log_rho, xs, n2_val, mix in rows:
+            m_g = m_msun * cc.MSUN_G
+            ln_t = log_t * cc.LN10
+            ln_rho = log_rho * cc.LN10
+            x_str = "\t".join(f"{x:.6e}" for x in xs)
+            row = (
+                f"{k}\t{m_g:.17e}\t{dm_g:.17e}\t0.0\t0.0\t"
+                f"{ln_t:.17e}\t{ln_rho:.17e}\t0.7\t0.28\t{x_str}\t"
+                f"{n2_val:.17e}"
+            )
+            if with_face:
+                row += f"\t0.0\t0.0\t0.0\t0.0\t{mix:.6e}\t0.0\t0.0\t0.0"
+            lines.append(row)
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    # Layout 1: x[0..n] + brunt_N2_composition_term + 8 trailing face columns.
+    nz = 200
+    n2 = [100.0 + float(k) for k in range(nz)]
+    face_rows = [
+        (
+            k,
+            0.160 - 0.0004 * k,
+            1.0,
+            7.25,
+            1.78,
+            [0.7, 0.28, 0.02],
+            n2[k],
+            cc.NO_MIXING,
+        )
+        for k in range(nz)
+    ]
+    with_face_dir = tmp_path / "with_face"
+    _write_n2_tsv(
+        with_face_dir / "profiles" / "profile_50.tsv",
+        face_rows,
+        with_face=True,
+    )
+    res_ds_face = cc.evaluate_case_dir("diffusion_smoothness", with_face_dir)
+    assert res_ds_face.status == "PASS"
+    assert res_ds_face.details["proper_d2"] == pytest.approx(0.0, abs=1e-14)
+
+    # Semiconvection reads mixing_type at index -4 alongside brunt_N2 at -9.
+    sc_rows = [
+        (0, 0.160, 1.0, 7.00, 1.50, [0.7, 0.28, 0.02], 1.0e-9, cc.NO_MIXING),
+        (1, 0.146, 1.0, 7.20, 1.76, [0.7, 0.28, 0.02], 2.0e-9, cc.NO_MIXING),
+        (
+            2,
+            0.140,
+            2.0,
+            7.25,
+            1.78,
+            [0.7, 0.28, 0.02],
+            3.0e-9,
+            cc.SEMICONVECTIVE_MIXING,
+        ),
+        (
+            3,
+            0.136,
+            1.0,
+            7.30,
+            1.80,
+            [0.7, 0.28, 0.02],
+            4.0e-9,
+            cc.SEMICONVECTIVE_MIXING,
+        ),
+        (
+            4,
+            0.126,
+            1.0,
+            7.40,
+            1.90,
+            [0.7, 0.28, 0.02],
+            5.0e-9,
+            cc.CONVECTIVE_MIXING,
+        ),
+        (
+            5,
+            0.100,
+            1.0,
+            7.50,
+            2.00,
+            [0.7, 0.28, 0.02],
+            6.0e-9,
+            cc.CONVECTIVE_MIXING,
+        ),
+    ]
+    sc_dir = tmp_path / "sc_with_n2"
+    _write_n2_tsv(
+        sc_dir / "profiles" / "profile_20.tsv", sc_rows, with_face=True
+    )
+    prof_sc = cc.read_profile_tsv(sc_dir / "profiles" / "profile_20.tsv")
+    assert prof_sc.brunt_n2_comp == pytest.approx(
+        [1e-9, 2e-9, 3e-9, 4e-9, 5e-9, 6e-9]
+    )
+    res_sc = cc.evaluate_case_dir("semiconvection", sc_dir)
+    assert res_sc.status == "PASS"
+    assert res_sc.details["avg_log_t"] == pytest.approx(7.25)
+    assert res_sc.details["avg_log_rho"] == pytest.approx(1.78)
+
+    # Layout 2: x[0..n] + brunt_N2_composition_term without face columns (-1).
+    no_face_dir = tmp_path / "no_face"
+    _write_n2_tsv(
+        no_face_dir / "profiles" / "profile_50.tsv",
+        face_rows,
+        with_face=False,
+    )
+    res_ds_no_face = cc.evaluate_case_dir("diffusion_smoothness", no_face_dir)
+    assert res_ds_no_face.status == "PASS"
+    assert res_ds_no_face.details["proper_d2"] == pytest.approx(0.0, abs=1e-14)
+    prof_nf = cc.read_profile_tsv(no_face_dir / "profiles" / "profile_50.tsv")
+    assert prof_nf.mixing_type is None
+    assert prof_nf.brunt_n2_comp == pytest.approx(n2)
