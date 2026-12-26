@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Build the v0.3.0 canary feature inventory and manage the held-out seal.
+"""Build the v0.3.0 canary feature inventory.
 
 Package ``I0.3`` (#2213). For every case of the MESA ``26.4.1`` test suites
 the script resolves the inlists of the stages that the stored reference run
@@ -14,34 +14,22 @@ and from the reference ``final.mod`` header, and writes:
 
 Rerunning on the same inputs gives byte-identical files.
 
-The held-out set is drawn once with ``--draw-heldout`` by a referee. Its
-plaintext goes to a private path outside the repository; only the seal
-(``benchmarks/v030/heldout_seal.toml``) is committed. ``--verify-seal``
-recomputes the hash from the private plaintext.
-
 Usage:
     python scripts/lab/build_canary_inventory.py [--mesa-inputs DIR]
         [--histories DIR] [--out-dir benchmarks/v030] [--check]
-    python scripts/lab/build_canary_inventory.py --draw-heldout PLAINTEXT
-    python scripts/lab/build_canary_inventory.py --verify-seal PLAINTEXT
 """
 
 from __future__ import annotations
 
 import argparse
-import datetime
-import hashlib
 import json
 import pathlib
-import secrets
 import sys
-import tomllib
 from dataclasses import dataclass, field
 from typing import Any
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import canary_lib as lib
-import heldout_seal as hs
 import lab_toml
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
@@ -67,39 +55,6 @@ CANARIES: tuple[tuple[str, tuple[str, ...]], ...] = (
         ),
     ),
     ("evolve_both_stars", ("binary/evolve_both_stars",)),
-)
-
-# Held-out size from #2213 (12 to 15 of the 106) and its quotas per wave
-# stratum: heldout_seal.proportional_quotas of the pool sizes, with W7 held
-# at 0 so its single case stays available for development. main() checks
-# that these constants still match the pools before any draw.
-HELDOUT_SET_ID = "heldout-v1"
-HELDOUT_TOTAL = 13
-HELDOUT_ZERO = ("W7",)
-HELDOUT_QUOTAS = {"W1": 4, "W2": 4, "W3": 1, "W4": 1, "W5": 1, "W6": 2}
-DRAWN_BY = (
-    "a referee agent that implements no prototypes and has no role in "
-    "tuning the spyres engine"
-)
-
-SELECTION_RULE = (
-    "Pool: every case of the 106 that is not a canary member. Stratum: the "
-    "wave assigned by canary_lib.assign_wave and recorded in "
-    "canary_inventory.toml [waves]. Within each stratum, rank pool cases by "
-    "SHA-256(salt || 0x00 || case_id) and take the first quota cases. The "
-    "salt is 32 random bytes from the operating system, stored only in the "
-    "private plaintext."
-)
-
-ROTATION_POLICY = (
-    "heldout-v1 is scored only by the referee, from the first held-out "
-    "scoring (M2.3) through gate G4 (M2.4) and the generalization step "
-    "M3.2. It is then retired: its cases become ordinary development cases "
-    "of their waves. Each coverage wave after the canaries starts with a "
-    "fresh draw (heldout-v2, -v3, ...) with a new salt, from cases of the "
-    "next wave and later waves that no implementer has tuned on, following "
-    "the plan rule that the held-out rotation draws from the next wave. A "
-    "set whose names reach an implementer is retired at once and redrawn."
 )
 
 
@@ -656,109 +611,6 @@ def _waves_section(cases: dict[str, CaseInfo], found: list[str]) -> list[str]:
     return md
 
 
-def draw_and_seal(
-    cases: dict[str, CaseInfo],
-    found: list[str],
-    plaintext: pathlib.Path,
-    seal_path: pathlib.Path,
-    inventory_sha: str,
-    date: str,
-) -> dict[str, dict[str, int]]:
-    """Draw the held-out set, write the private plaintext and the seal.
-
-    Args:
-        cases: Collected cases.
-        found: Canary member ids (excluded from the pool).
-        plaintext: Private output path (must not exist).
-        seal_path: Repository seal path.
-        inventory_sha: SHA-256 of the inventory TOML used for strata.
-        date: Seal date (ISO).
-
-    Returns:
-        Per-stratum ``pool`` and ``drawn`` counts.
-
-    Raises:
-        FileExistsError: If the plaintext already exists.
-    """
-    if plaintext.exists():
-        raise FileExistsError(f"{plaintext} exists; refusing to redraw")
-    pool = {c: i.wave for c, i in cases.items() if c not in found}
-    salt = secrets.token_bytes(32)
-    drawn = hs.draw_heldout(salt, pool, HELDOUT_QUOTAS)
-    strata = {
-        w: {
-            "pool": sum(1 for s in pool.values() if s == w),
-            "drawn": sum(1 for s in drawn.values() if s == w),
-        }
-        for w in lib.WAVES
-    }
-    digest = hs.seal_hash(salt, drawn)
-    plain: dict[str, lab_toml.TomlValue] = {
-        "schema": hs.PLAINTEXT_SCHEMA,
-        "set_id": HELDOUT_SET_ID,
-        "sealed_on": date,
-        "salt_hex": salt.hex(),
-        "cases": sorted(drawn),
-        "strata": dict(drawn),
-    }
-    plaintext.parent.mkdir(parents=True, exist_ok=True)
-    plaintext.write_text(
-        lab_toml.dump_toml(
-            plain, "PRIVATE: held-out plaintext (#2213). Never commit or share."
-        )
-    )
-    seal: dict[str, lab_toml.TomlValue] = {
-        "schema": hs.SEAL_SCHEMA,
-        "set_id": HELDOUT_SET_ID,
-        "sealed_on": date,
-        "drawn_by": DRAWN_BY,
-        "sha256": digest,
-        "n_cases": len(drawn),
-        "canonical_form": "UTF-8 lines joined by newline with a trailing "
-        f"newline: '{hs.PLAINTEXT_SCHEMA}', 'salt=<64 hex>', then the "
-        "sorted case ids (suite/case)",
-        "selection_rule": SELECTION_RULE,
-        "inventory_sha256": inventory_sha,
-        "rotation_policy": ROTATION_POLICY,
-        "total": HELDOUT_TOTAL,
-        "quota_rule": "proportional to stratum pools (largest share "
-        "deficit first), at least 1 per non-empty stratum, W7 fixed at 0",
-        "quotas": dict(HELDOUT_QUOTAS),
-        "strata": {w: dict(v) for w, v in strata.items()},
-    }
-    seal_path.write_text(
-        lab_toml.dump_toml(
-            seal,
-            "Held-out seal (#2213). The case list is private; "
-            "verify with --verify-seal.",
-        )
-    )
-    return strata
-
-
-def verify_seal(plaintext: pathlib.Path, seal_path: pathlib.Path) -> bool:
-    """Recompute the seal hash and stratum counts from the plaintext.
-
-    Args:
-        plaintext: Private held-out plaintext.
-        seal_path: Committed seal.
-
-    Returns:
-        ``True`` when hash, case count and drawn counts all match.
-    """
-    plain = tomllib.loads(plaintext.read_text())
-    seal = tomllib.loads(seal_path.read_text())
-    salt = bytes.fromhex(plain["salt_hex"])
-    ok = hs.seal_hash(salt, plain["cases"]) == seal["sha256"]
-    ok &= len(plain["cases"]) == seal["n_cases"]
-    drawn: dict[str, int] = {}
-    for s in plain["strata"].values():
-        drawn[s] = drawn.get(s, 0) + 1
-    for w, counts in seal["strata"].items():
-        ok &= drawn.get(w, 0) == counts["drawn"]
-    return bool(ok)
-
-
 def _default_dirs() -> tuple[pathlib.Path, pathlib.Path]:
     from spyres.data import fetch
 
@@ -779,16 +631,7 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="fail if the committed files differ",
     )
-    ap.add_argument("--draw-heldout", type=pathlib.Path, metavar="PLAINTEXT")
-    ap.add_argument("--verify-seal", type=pathlib.Path, metavar="PLAINTEXT")
-    ap.add_argument("--seal", type=pathlib.Path)
-    ap.add_argument("--date", default=datetime.date.today().isoformat())
     args = ap.parse_args(argv)
-    seal_path = args.seal or args.out_dir / "heldout_seal.toml"
-    if args.verify_seal:
-        ok = verify_seal(args.verify_seal, seal_path)
-        print("seal ok" if ok else "seal MISMATCH")
-        return 0 if ok else 1
     d_in, d_hist = _default_dirs()
     inputs = args.mesa_inputs or d_in
     histories = args.histories or d_hist
@@ -815,25 +658,6 @@ def main(argv: list[str] | None = None) -> int:
     toml_path.write_text(toml_text)
     md_path.write_text(md_text)
     print(f"wrote {toml_path.name} and {md_path.name} ({len(cases)} cases)")
-    if args.draw_heldout:
-        pools: dict[str, int] = {}
-        for cid, info in cases.items():
-            if cid not in found:
-                pools[info.wave] = pools.get(info.wave, 0) + 1
-        want = hs.proportional_quotas(pools, HELDOUT_TOTAL, HELDOUT_ZERO)
-        if want != HELDOUT_QUOTAS:
-            print(f"HELDOUT_QUOTAS out of date; proportional quotas: {want}")
-            return 1
-        sha = hashlib.sha256(toml_text.encode()).hexdigest()
-        strata = draw_and_seal(
-            cases, found, args.draw_heldout, seal_path, sha, args.date
-        )
-        print(
-            "sealed held-out set; strata (pool/drawn): "
-            + ", ".join(
-                f"{w} {v['pool']}/{v['drawn']}" for w, v in strata.items()
-            )
-        )
     return 0
 
 

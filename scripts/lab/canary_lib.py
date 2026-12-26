@@ -1,12 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Pure helpers for the canary feature inventory and held-out seal (#2213).
+"""Pure helpers for the canary feature inventory (#2213).
 
 This module holds everything in ``build_canary_inventory.py`` that does not
 touch real data: feature derivation from resolved control values, parsers
 for the stored MESA reference files (``.mod`` headers, ``testhub.yml``,
 history headers, terminal output), the coverage matrix and the wave strata.
-The TOML writer is in ``lab_toml.py`` and the held-out seal in
-``heldout_seal.py``.
+The TOML writer is in ``lab_toml.py``.
 
 Resolved control values arrive as a flat mapping from ``(namelist, key)``
 (both lower case) to the effective value: a scalar, or a dict from slot

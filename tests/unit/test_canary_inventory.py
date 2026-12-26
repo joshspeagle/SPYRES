@@ -1,12 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Unit tests for the canary inventory and held-out seal scripts (#2213).
+"""Unit tests for the canary inventory scripts (#2213).
 
 All inputs are small synthetic fixtures; no MESA data is read.
 """
 
 from __future__ import annotations
 
-import hashlib
 import importlib.util
 import pathlib
 import sys
@@ -30,11 +29,8 @@ def _load(name: str) -> ModuleType:
 
 
 lib = _load("canary_lib")
-hs = _load("heldout_seal")
 lab_toml = _load("lab_toml")
 bci = _load("build_canary_inventory")
-
-SALT = bytes(range(32))
 
 MOD_TEXT = """! note
 !
@@ -264,41 +260,6 @@ def test_dump_toml_is_deterministic_and_round_trips() -> None:
     assert tomllib.loads(text) == doc
 
 
-def test_seal_hash_matches_independent_digest_of_canonical_form() -> None:
-    cases = ["star/b", "binary/a", "star/b"]
-    expected = hashlib.sha256(
-        (
-            "spyres-heldout/1\nsalt=" + SALT.hex() + "\nbinary/a\nstar/b\n"
-        ).encode()
-    ).hexdigest()
-    assert hs.seal_hash(SALT, cases) == expected
-    assert hs.seal_hash(SALT, list(reversed(cases))) == expected
-    assert hs.seal_hash(SALT, ["binary/a"]) != expected
-    assert hs.seal_hash(bytes(32), cases) != expected
-
-
-def test_draw_heldout_respects_quotas_and_is_reproducible() -> None:
-    pool = {f"star/c{i}": ("W1" if i < 6 else "W2") for i in range(10)}
-    quotas = {"W1": 2, "W2": 1}
-    first = hs.draw_heldout(SALT, pool, quotas)
-    assert first == hs.draw_heldout(SALT, dict(reversed(pool.items())), quotas)
-    assert sorted(first.values()) == ["W1", "W1", "W2"]
-    with pytest.raises(ValueError, match="exceeds pool"):
-        hs.draw_heldout(SALT, pool, {"W2": 5})
-
-
-def test_proportional_quotas_floor_one_and_zero_strata() -> None:
-    pools = {"W1": 33, "W2": 28, "W3": 5, "W4": 9, "W5": 7, "W6": 14, "W7": 1}
-    q = hs.proportional_quotas(pools, 13, ["W7"])
-    assert q == {"W1": 4, "W2": 4, "W3": 1, "W4": 1, "W5": 1, "W6": 2}
-    assert hs.proportional_quotas({"A": 1, "B": 99}, 3) == {"A": 1, "B": 2}
-    assert hs.proportional_quotas({"A": 0, "B": 5}, 2) == {"B": 2}
-    with pytest.raises(ValueError):
-        hs.proportional_quotas({"A": 1, "B": 1}, 3)
-    with pytest.raises(ValueError):
-        hs.proportional_quotas({"A": 5, "B": 5, "C": 5}, 2)
-
-
 def _synthetic_cases() -> dict[str, object]:
     cases: dict[str, object] = {}
     for w, n in (("W1", 6), ("W2", 5), ("W3", 2), ("W4", 2), ("W5", 2)):
@@ -309,35 +270,6 @@ def _synthetic_cases() -> dict[str, object]:
         cid = f"astero/a{i}"
         cases[cid] = bci.CaseInfo(cid, "astero", {"fa"}, wave="W6")
     return cases
-
-
-def test_draw_and_verify_seal_round_trip(tmp_path: pathlib.Path) -> None:
-    cases = _synthetic_cases()
-    plain = tmp_path / "private" / "heldout.toml"
-    seal = tmp_path / "seal.toml"
-    strata = bci.draw_and_seal(cases, [], plain, seal, "0" * 64, "2026-01-01")
-    assert sum(v["drawn"] for v in strata.values()) == sum(
-        bci.HELDOUT_QUOTAS.values()
-    )
-    assert bci.verify_seal(plain, seal)
-    seal_doc = tomllib.loads(seal.read_text())
-    plain_doc = tomllib.loads(plain.read_text())
-    assert seal_doc["schema"] == hs.SEAL_SCHEMA
-    assert not any(c in seal.read_text() for c in plain_doc["cases"])
-    with pytest.raises(FileExistsError):
-        bci.draw_and_seal(cases, [], plain, seal, "0" * 64, "2026-01-01")
-
-
-def test_verify_seal_detects_a_swapped_case(tmp_path: pathlib.Path) -> None:
-    cases = _synthetic_cases()
-    plain = tmp_path / "heldout.toml"
-    seal = tmp_path / "seal.toml"
-    bci.draw_and_seal(cases, [], plain, seal, "0" * 64, "2026-01-01")
-    doc = tomllib.loads(plain.read_text())
-    swapped = next(c for c in cases if c not in doc["cases"])
-    doc["cases"] = sorted([swapped, *doc["cases"][1:]])
-    plain.write_text(lab_toml.dump_toml(doc))
-    assert not bci.verify_seal(plain, seal)
 
 
 def test_inventory_outputs_are_deterministic() -> None:
