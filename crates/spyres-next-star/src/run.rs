@@ -1359,26 +1359,71 @@ fn diff(a: &CostCounters, b: &CostCounters) -> CostCounters {
 /// was done so far).
 ///
 /// # Errors
-/// The Reimers (1975) wind rate at the state's surface, or `None` when the
-/// photosphere is hotter than the cool-wind threshold. Lost material takes
-/// the outer cell's composition.
-fn reimers(cfg: &StarConfig, s: &State) -> Option<MassRate> {
+/// Evaluates the configured wind mass-loss rate at state `s` using
+/// [`crate::winds::eval_mdot`] (Reimers RGB, Blöcker AGB,
+/// `rgb_to_agb_wind_switch`, and linear `cool_wind_full_on_t..hot_wind_full_on_t`
+/// blending). Returns `Ok(None)` when the net rate is zero.
+///
+/// Lost material takes the outer cell's normalized composition.
+///
+/// # Errors
+/// Returns [`StarError::Model`] when `eval_mdot` rejects the wind controls or
+/// stellar surface inputs.
+pub fn wind_mass_rate(
+    cfg: &StarConfig,
+    s: &State,
+    species: &Species,
+) -> Result<Option<MassRate>, StarError> {
+    let w = cfg.effective_winds();
+    let nz = s.dm.len();
+    if nz == 0 {
+        return Ok(None);
+    }
     let m: f64 = s.dm.iter().sum::<f64>() + s.inner.m;
     let r = Exact::exp(s.ln_r[0]);
     let l = s.lum[0];
     let teff = Exact::pow(l / (FOUR_PI * r * r * SIGMA_SB), 0.25);
-    (teff < cfg.cool_wind_full_on_t).then(|| {
-        let msun_per_yr =
-            4e-13 * cfg.reimers_eta * (l / L_SUN) * (r / R_SUN) / (m / M_SUN);
-        let n = s.x.n_species();
-        let x: Vec<f64> = (0..n).map(|i| s.x.get(i, 0)).collect();
-        let sum: f64 = x.iter().sum();
-        MassRate {
-            mdot: -msun_per_yr * M_SUN / YEAR,
-            accreted_x: x.iter().map(|v| v / sum).collect(),
-            accreted_j: 0.0,
-        }
-    })
+    let h1_idx = species.index("h1");
+    let he4_idx = species.index("he4");
+    let surface_h1 = h1_idx.map_or(0.0, |i| s.x.get(i, 0));
+    let surface_he4 = he4_idx.map_or(0.0, |i| s.x.get(i, 0));
+    let center_h1 = h1_idx.map_or(0.0, |i| s.x.get(i, nz - 1));
+    let center_he4 = he4_idx.map_or(0.0, |i| s.x.get(i, nz - 1));
+    let z_surf = if cfg.zbase >= 0.0 {
+        cfg.zbase
+    } else {
+        (1.0 - (surface_h1 + surface_he4)).max(0.0)
+    };
+    let inputs = crate::winds::WindStarInputs {
+        l_surf: l,
+        m_surf: m,
+        r_surf: r,
+        t_surf: teff,
+        cgrav_surf: spyres_next_micro::consts::STANDARD_CGRAV,
+        surface_h1,
+        surface_he4,
+        z_surf,
+        center_h1,
+        center_he4,
+        prev_ledd: 0.0,
+        starting_t_center: Exact::exp(s.ln_t[nz - 1]),
+        dt: 0.0,
+        star_mass_msun: m / M_SUN,
+        he_core_mass_msun: 0.0,
+        co_core_mass_msun: 0.0,
+    };
+    let res = crate::winds::eval_mdot(&w, &inputs)?;
+    if res.mstar_dot == 0.0 {
+        return Ok(None);
+    }
+    let n = s.x.n_species();
+    let x: Vec<f64> = (0..n).map(|i| s.x.get(i, 0)).collect();
+    let sum: f64 = x.iter().sum();
+    Ok(Some(MassRate {
+        mdot: res.mstar_dot,
+        accreted_x: x.iter().map(|v| v / sum).collect(),
+        accreted_j: 0.0,
+    }))
 }
 
 /// The history row of the start state and, when the energy check is on,
@@ -1907,8 +1952,9 @@ pub fn evolve_hooked<P: MathPolicy>(
     let stop;
     let mut not_reached = None;
     loop {
-        if cfg.reimers_eta > 0.0 {
-            engine.set_mass_rate(reimers(cfg, engine.state()))?;
+        if cfg.has_active_winds() {
+            let rate = wind_mass_rate(cfg, engine.state(), &micro.net.species)?;
+            engine.set_mass_rate(rate)?;
         }
         let before = *engine.work();
         let prev = engine.state().clone();

@@ -24,7 +24,39 @@ fn keys(list: &[&str]) -> BTreeSet<String> {
 /// What `timing` asks for that the engine does not do today (the
 /// allowance names, `#2225`). A change here is a change in what the
 /// engine does, and says which.
-const TIMING_MISSING: &[&str] = &["eps_mdot_factor", "hot_wind_full_on_t"];
+const TIMING_MISSING: &[&str] = &["eps_mdot_factor"];
+
+#[test]
+fn c13_pocket_wind_keys_are_honoured_with_blocker_and_blend() {
+    let c = CaseConfig::read(
+        &header("c13_pocket", "inlist_c13_pocket_header"),
+        &inputs(),
+    )
+    .unwrap();
+    let w = &c.config.winds;
+    assert_eq!(
+        w.cool_wind_rgb_scheme,
+        spyres_next_star::winds::WindScheme::Reimers
+    );
+    assert_eq!(w.reimers_scaling_factor, 0.5);
+    assert_eq!(
+        w.cool_wind_agb_scheme,
+        spyres_next_star::winds::WindScheme::Blocker
+    );
+    assert_eq!(w.blocker_scaling_factor, 0.05);
+    assert_eq!(w.rgb_to_agb_wind_switch, 1e-4);
+    assert_eq!(w.cool_wind_full_on_t, 8.0e3);
+    assert_eq!(w.hot_wind_full_on_t, 1.2e4);
+    let refused = c.report.refused_keys();
+    assert!(refused.contains("eps_mdot_factor"));
+    assert!(!refused.contains("hot_wind_full_on_t"));
+    assert!(!refused.contains("cool_wind_agb_scheme"));
+    assert!(!c
+        .config
+        .not_reached
+        .iter()
+        .any(|g| g.control == "cool_wind_agb_scheme"));
+}
 
 #[test]
 fn timing_without_allowance_lists_exactly_what_the_engine_lacks() {
@@ -73,27 +105,26 @@ fn timing_with_its_allowance_takes_physics_step_rule_and_stops_from_the_case() {
         cfg.surface,
         spyres_next_star::surface::Surface::TTau(_)
     ));
-    // The AGB wind is not reached: the run carries MESA's switch test,
-    // besides the guards on the network's temperature and abar limits,
-    // the high-temperature mesh coefficient and the zone limit.
+    // Blocker AGB wind and hot/cool blend are honoured; only the four
+    // remaining guards remain.
+    assert_eq!(
+        cfg.winds.cool_wind_agb_scheme,
+        spyres_next_star::winds::WindScheme::Blocker
+    );
+    assert_eq!(cfg.winds.blocker_scaling_factor, 0.1);
+    assert_eq!(cfg.winds.rgb_to_agb_wind_switch, 1e-4);
+    assert_eq!(cfg.winds.cool_wind_full_on_t, 8.0e3);
+    assert_eq!(cfg.winds.hot_wind_full_on_t, 1.2e4);
     let guards: Vec<&str> =
         cfg.not_reached.iter().map(|n| n.control.as_str()).collect();
     assert_eq!(
         guards,
         [
-            "cool_wind_agb_scheme",
             "max_abar_for_burning",
             "max_allowed_nz",
             "max_logt_for_net",
             "mesh_delta_coeff_for_hight"
         ]
-    );
-    assert_eq!(
-        cfg.not_reached[0].reach,
-        Reach::CenterH1He4Below {
-            h1: 0.01,
-            he4: 1e-4
-        }
     );
     // A pattern is not a name.
     let mut pattern: Vec<String> = allow
@@ -625,6 +656,15 @@ fn timing_from_its_inlists_has_the_settings_of_the_hand_set_lab_run() {
     let case = CaseConfig::from_inlists(&h, &inputs(), &allow).unwrap();
     let mut hand = spyres_next_star::StarConfig::new("basic.net", 0.02, 1.89);
     hand.reimers_eta = 0.5;
+    hand.winds.cool_wind_rgb_scheme =
+        spyres_next_star::winds::WindScheme::Reimers;
+    hand.winds.reimers_scaling_factor = 0.5;
+    hand.winds.cool_wind_agb_scheme =
+        spyres_next_star::winds::WindScheme::Blocker;
+    hand.winds.blocker_scaling_factor = 0.1;
+    hand.winds.rgb_to_agb_wind_switch = 1e-4;
+    hand.winds.cool_wind_full_on_t = 8.0e3;
+    hand.winds.hot_wind_full_on_t = 1.2e4;
     hand.remesh = true;
     hand.remesh_once = false;
     hand.glitches = Some(spyres_next_star::glitches::Glitches::default());
