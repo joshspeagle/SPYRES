@@ -482,6 +482,7 @@ def assemble(
         if start_file is not None:
             case["start_model_file"] = start_file
     step_start: dict[str, Any] | None = None
+    step_start_missing: str | None = None
     if (
         mesa_dir is not None
         and case.get("part_first_model") == window.first
@@ -504,7 +505,18 @@ def assemble(
             src_path = cand
         else:
             hits = sorted((snapshot / TRACE_DIR).rglob(start_name))
-            if hits:
+            if not hits:
+                step_start_missing = (
+                    f"non-shipped start model {start_name!r} not found "
+                    f"under {TRACE_DIR}/"
+                )
+            elif len(hits) > 1:
+                cands = ", ".join(_rel(snapshot, h) for h in hits)
+                step_start_missing = (
+                    f"multiple candidate start models for {start_name!r} "
+                    f"under {TRACE_DIR}/: {cands}"
+                )
+            else:
                 src_path = hits[0]
         if src_path is not None:
             rel = f"step_start/{start_name}"
@@ -532,6 +544,7 @@ def assemble(
         stepdump_path=STEPDUMP,
         op_split_burn=target.op_split_burn,
         step_start=step_start,
+        step_start_missing=step_start_missing,
     )
     (snapshot / mf.MANIFEST_NAME).write_text(mf.dumps(doc), encoding="utf-8")
     problems = mf.verify(snapshot)

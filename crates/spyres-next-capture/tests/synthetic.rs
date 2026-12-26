@@ -633,4 +633,53 @@ fn manifest_validates_state_point_and_step_start_metadata() {
         spyres_next_capture::Manifest::parse(&bad_sp),
         Err(CaptureError::Manifest(_))
     ));
+
+    // state_point = "step_end" is accepted.
+    let end_sp = raw.replacen(
+        "state_point = \"first_solver_call\"",
+        "state_point = \"step_end\"",
+        1,
+    );
+    let parsed_end = spyres_next_capture::Manifest::parse(&end_sp).unwrap();
+    assert_eq!(
+        parsed_end.snapshots[0].state_point.as_deref(),
+        Some("step_end")
+    );
+
+    // step_start_missing parses when valid and absent on fixture.
+    assert!(cap.manifest.step_start_missing.is_none());
+    let with_ssm = raw.replacen(
+        "schema = \"spyres-capture/1\"",
+        "schema = \"spyres-capture/1\"\nstep_start_missing = \"not found\"",
+        1,
+    );
+    let parsed_ssm = spyres_next_capture::Manifest::parse(&with_ssm).unwrap();
+    assert!(parsed_ssm.step_start.is_none());
+    assert_eq!(parsed_ssm.step_start_missing.as_deref(), Some("not found"));
+
+    // Empty or whitespace step_start_missing is rejected.
+    for bad in ["\"\"", "\"   \""] {
+        let bad_ssm = raw.replacen(
+            "schema = \"spyres-capture/1\"",
+            &format!(
+                "schema = \"spyres-capture/1\"\nstep_start_missing = {bad}"
+            ),
+            1,
+        );
+        assert!(matches!(
+            spyres_next_capture::Manifest::parse(&bad_ssm),
+            Err(CaptureError::Manifest(_))
+        ));
+    }
+
+    // Both [step_start] and step_start_missing are rejected.
+    let both = with_ss.replacen(
+        "schema = \"spyres-capture/1\"",
+        "schema = \"spyres-capture/1\"\nstep_start_missing = \"conflict\"",
+        1,
+    );
+    assert!(matches!(
+        spyres_next_capture::Manifest::parse(&both),
+        Err(CaptureError::Manifest(_))
+    ));
 }

@@ -1418,3 +1418,185 @@ def test_state_point_step_start_bundling_and_20m_part7_states(
             created_at="2026-12-26T00:00:00.000000Z",
             mesa_dir=tmp_path,
         )
+
+
+def test_step_start_missing_non_shipped_and_step_end(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Non-shipped ``step_start``, mutual exclusion, and ``step_end``."""
+    case_dir = tmp_path / "star" / "test_suite" / "gen_ss"
+    case_dir.mkdir(parents=True)
+    (case_dir / "rn").write_text(
+        "#!/usr/bin/env bash\n"
+        "do_one inlist_prev gen.mod\n"
+        "do_one inlist_main_header final.mod\n"
+    )
+    (case_dir / "inlist_main_header").write_text(
+        "&star_job\n"
+        "  load_saved_model = .true.\n"
+        "  load_model_filename = 'gen.mod'\n"
+        "/\n"
+    )
+    (case_dir / "gen.mod").write_text("! synthetic\nmodel_number 10\n")
+
+    eng = {
+        "name": "mesa-26.4.1",
+        "version": "0.2.0",
+        "version_line": "0.2.0",
+        "commit": "test-engine-commit",
+        "command": ["spyres"],
+        "numerics_mode": "strict",
+    }
+    target = _target(
+        case="gen_ss",
+        part=2,
+        part_inlist="inlist_main_header",
+        windows=(Window(label="start", models=(11, 12)),),
+        full_stages=True,
+    )
+    win = target.window("start")
+
+    def _prep(name: str) -> pathlib.Path:
+        sdir = tmp_path / name
+        (sdir / "trace" / "LOGS").mkdir(parents=True)
+        (sdir / "trace" / "LOGS" / "history.data").write_text(
+            "1 2 3\nmodel_number star_age surf_avg_omega\n11 1.0E+01 0.0E+00\n"
+        )
+        (sdir / "stepdump.raw.txt").write_text(
+            "\n".join(SYN.dump_lines([11, 12])) + "\n"
+        )
+        return sdir
+
+    # 0 hits -> step_start_missing recorded and verified.
+    s_zero = _prep("snap_zero")
+    out_zero = assemble(
+        s_zero,
+        target,
+        win,
+        engine=eng,
+        env={},
+        created_at="2026-12-26T00:00:00.000000Z",
+        mesa_dir=tmp_path,
+    )
+    assert out_zero.ok
+    doc_zero = mf.read_manifest(s_zero)
+    assert "step_start" not in doc_zero
+    assert (
+        doc_zero["step_start_missing"]
+        == "non-shipped start model 'gen.mod' not found under trace/"
+    )
+    assert not (s_zero / "step_start").exists()
+    assert mf.verify(s_zero) == []
+
+    # 2 distinct hits -> step_start_missing recorded (never picks hits[0]).
+    s_two = _prep("snap_two")
+    for sub in ("run_a", "run_b"):
+        p = s_two / "trace" / sub / "gen.mod"
+        p.parent.mkdir(parents=True)
+        p.write_text(f"! {sub}\nmodel_number 10\n")
+    out_two = assemble(
+        s_two,
+        target,
+        win,
+        engine=eng,
+        env={},
+        created_at="2026-12-26T00:00:00.000000Z",
+        mesa_dir=tmp_path,
+    )
+    assert out_two.ok
+    doc_two = mf.read_manifest(s_two)
+    assert "step_start" not in doc_two
+    assert doc_two["step_start_missing"] == (
+        "multiple candidate start models for 'gen.mod' under trace/: "
+        "trace/run_a/gen.mod, trace/run_b/gen.mod"
+    )
+    assert not (s_two / "step_start").exists()
+    assert mf.verify(s_two) == []
+
+    # 1 hit -> [step_start] bundled and no step_start_missing.
+    s_one = _prep("snap_one")
+    hit = s_one / "trace" / "work" / "gen.mod"
+    hit.parent.mkdir(parents=True)
+    hit.write_text("! single\nmodel_number 10\n")
+    out_one = assemble(
+        s_one,
+        target,
+        win,
+        engine=eng,
+        env={},
+        created_at="2026-12-26T00:00:00.000000Z",
+        mesa_dir=tmp_path,
+    )
+    assert out_one.ok
+    doc_one = mf.read_manifest(s_one)
+    assert "step_start_missing" not in doc_one
+    assert doc_one["step_start"] == {
+        "state_point": "step_start",
+        "model": 11,
+        "path": "step_start/gen.mod",
+        "source_file": "gen.mod",
+    }
+    assert (s_one / "step_start" / "gen.mod").read_text() == hit.read_text()
+    assert mf.verify(s_one) == []
+
+    # build_manifest rejects both step_start and step_start_missing.
+    summary = scan(s_one / "stepdump.txt")
+    with pytest.raises(ValueError, match="mutually exclusive"):
+        mf.build_manifest(
+            created_at="2026-12-26T00:00:00.000000Z",
+            engine=eng,
+            case=doc_one["case"],
+            request=doc_one["request"],
+            summary=summary,
+            files=(),
+            ages_yr={},
+            gaps=(),
+            seconds_per_year=SECONDS_PER_YEAR,
+            stepdump_path="stepdump.txt",
+            op_split_burn=False,
+            step_start=doc_one["step_start"],
+            step_start_missing="also missing",
+        )
+
+    # read_manifest rejects both step_start and step_start_missing.
+    mpath = s_one / mf.MANIFEST_NAME
+    orig = mpath.read_text(encoding="utf-8")
+    mpath.write_text(
+        orig.replace(
+            'schema = "spyres-capture/1"\n',
+            'schema = "spyres-capture/1"\nstep_start_missing = "conflict"\n',
+            1,
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="both step_start"):
+        mf.read_manifest(s_one)
+
+    # read_manifest rejects empty and whitespace step_start_missing.
+    mpath_zero = s_zero / mf.MANIFEST_NAME
+    orig_zero = mpath_zero.read_text(encoding="utf-8")
+    for bad_val in ('""', '"   "'):
+        mpath_zero.write_text(
+            orig_zero.replace(
+                f'step_start_missing = "{doc_zero["step_start_missing"]}"',
+                f"step_start_missing = {bad_val}",
+                1,
+            ),
+            encoding="utf-8",
+        )
+        with pytest.raises(ValueError, match="step_start_missing"):
+            mf.read_manifest(s_zero)
+    mpath_zero.write_text(orig_zero, encoding="utf-8")
+
+    # read_manifest accepts state_point = "step_end".
+    mpath.write_text(
+        orig.replace(
+            'state_point = "first_solver_call"',
+            'state_point = "step_end"',
+            1,
+        ),
+        encoding="utf-8",
+    )
+    doc_end = mf.read_manifest(s_one)
+    assert doc_end["snapshots"][0]["state_point"] == "step_end"
+    mpath.write_text(orig, encoding="utf-8")

@@ -47,7 +47,8 @@ pub struct FileEntry {
 }
 
 /// Valid `state_point` tags recording where in a step a state was captured.
-pub const STATE_POINTS: [&str; 2] = ["first_solver_call", "step_start"];
+pub const STATE_POINTS: [&str; 3] =
+    ["first_solver_call", "step_start", "step_end"];
 
 /// Bundled pre-step starting model metadata (`[step_start]`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -118,6 +119,8 @@ pub struct Manifest {
     pub snapshots: Vec<SnapshotEntry>,
     /// Bundled pre-step starting model, when captured.
     pub step_start: Option<StepStart>,
+    /// Reason a non-shipped starting model was not bundled, when recorded.
+    pub step_start_missing: Option<String>,
 }
 
 fn err(msg: impl Into<String>) -> CaptureError {
@@ -259,6 +262,61 @@ impl SnapshotEntry {
     }
 }
 
+impl StepStart {
+    fn parse(t: &Table, files: &[FileEntry]) -> Result<Self, CaptureError> {
+        let sp = string(t, "state_point", "step_start")?;
+        if sp != "step_start" {
+            return Err(err(format!(
+                "step_start.state_point {sp:?}, expected \"step_start\""
+            )));
+        }
+        let path = string(t, "path", "step_start")?;
+        if !files.iter().any(|f| f.path == path) {
+            return Err(err(format!(
+                "step_start.path {path:?} is not listed in files"
+            )));
+        }
+        Ok(Self {
+            state_point: sp,
+            model: unsigned(t, "model", "step_start")?,
+            path,
+            source_file: string(t, "source_file", "step_start")?,
+        })
+    }
+}
+
+fn parse_step_start_fields(
+    root: &Table,
+    files: &[FileEntry],
+) -> Result<(Option<StepStart>, Option<String>), CaptureError> {
+    let step_start = match root.get("step_start") {
+        None => None,
+        Some(item) => {
+            let st = item
+                .as_table()
+                .ok_or_else(|| err("step_start must be a table"))?;
+            Some(StepStart::parse(st, files)?)
+        }
+    };
+    let step_start_missing = if root.get("step_start_missing").is_some() {
+        let ssm = string(root, "step_start_missing", "manifest")?;
+        if ssm.trim().is_empty() {
+            return Err(err(
+                "manifest.step_start_missing must be a non-empty string",
+            ));
+        }
+        Some(ssm)
+    } else {
+        None
+    };
+    if step_start.is_some() && step_start_missing.is_some() {
+        return Err(err(
+            "manifest cannot define both step_start and step_start_missing",
+        ));
+    }
+    Ok((step_start, step_start_missing))
+}
+
 impl Manifest {
     /// Parses manifest text.
     ///
@@ -320,32 +378,8 @@ impl Manifest {
                 snapshots.push(s);
             }
         }
-        let step_start = match root.get("step_start") {
-            None => None,
-            Some(item) => {
-                let st = item
-                    .as_table()
-                    .ok_or_else(|| err("step_start must be a table"))?;
-                let sp = string(st, "state_point", "step_start")?;
-                if sp != "step_start" {
-                    return Err(err(format!(
-                        "step_start.state_point {sp:?}, expected \"step_start\""
-                    )));
-                }
-                let path = string(st, "path", "step_start")?;
-                if !files.iter().any(|f| f.path == path) {
-                    return Err(err(format!(
-                        "step_start.path {path:?} is not listed in files"
-                    )));
-                }
-                Some(StepStart {
-                    state_point: sp,
-                    model: unsigned(st, "model", "step_start")?,
-                    path,
-                    source_file: string(st, "source_file", "step_start")?,
-                })
-            }
-        };
+        let (step_start, step_start_missing) =
+            parse_step_start_fields(root, &files)?;
         Ok(Self {
             suite: string(case, "suite", "case")?,
             case: string(case, "case", "case")?,
@@ -357,6 +391,7 @@ impl Manifest {
             files,
             snapshots,
             step_start,
+            step_start_missing,
         })
     }
 
