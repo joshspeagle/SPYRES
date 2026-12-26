@@ -885,6 +885,7 @@ pub struct Engine<P: MathPolicy, R: Recipe<P>, E: Extras> {
     work: CostCounters,
     wasted: CostCounters,
     retries: RetryCounts,
+    redos: u64,
     _policy: PhantomData<P>,
 }
 
@@ -1013,6 +1014,7 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             work: CostCounters::default(),
             wasted: CostCounters::default(),
             retries: RetryCounts::default(),
+            redos: 0,
             _policy: PhantomData,
         };
         engine.refresh_current()?;
@@ -1215,11 +1217,27 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
         self.state.current()
     }
 
+    /// The trial state of the current try. Valid between
+    /// [`Engine::try_step`] returning [`TryResult::Finished`] and
+    /// [`Engine::commit`], [`Engine::roll_back`] or [`Engine::redo`].
+    #[must_use]
+    pub fn trial_state(&self) -> &State {
+        self.state.trial()
+    }
+
     /// The shared microphysics held for the accepted state. Zones with a
     /// non-zero [`Derived::extrapolated`] entry hold data of a nearby
     /// state within that bound (`#2225`).
     #[must_use]
     pub const fn derived(&self) -> &Derived {
+        &self.derived
+    }
+
+    /// The shared microphysics held for the trial state. Valid between
+    /// [`Engine::try_step`] returning [`TryResult::Finished`] and
+    /// [`Engine::commit`], [`Engine::roll_back`] or [`Engine::redo`].
+    #[must_use]
+    pub const fn trial_derived(&self) -> &Derived {
         &self.derived
     }
 
@@ -1249,6 +1267,12 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
     #[must_use]
     pub const fn retries(&self) -> &RetryCounts {
         &self.retries
+    }
+
+    /// Redos so far over the run (separate from [`Engine::retries`]).
+    #[must_use]
+    pub const fn redos(&self) -> u64 {
+        self.redos
     }
 
     /// The confidence report so far: every step accepted with an error
@@ -1422,6 +1446,29 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
     /// [`EngineError::TimeStepTooSmall`] when the accepted state's step is
     /// below the minimum rail.
     pub fn prepare_step(&mut self) -> Result<Prepared, EngineError> {
+        self.prepare_step_inner(None)
+    }
+
+    /// [`Engine::prepare_step`], capping the step to at most `max_dt` (s)
+    /// before the minimum-rail check and keeping it at most `max_dt` after
+    /// the start-step hook.
+    ///
+    /// # Errors
+    ///
+    /// As [`Engine::prepare_step`], and [`EngineError::InvalidStep`] when
+    /// `max_dt` is not positive and finite.
+    pub fn prepare_step_at_most(
+        &mut self,
+        max_dt: f64,
+    ) -> Result<Prepared, EngineError> {
+        let max_dt = valid_dt(max_dt, "step maximum")?;
+        self.prepare_step_inner(Some(max_dt))
+    }
+
+    fn prepare_step_inner(
+        &mut self,
+        max_dt: Option<f64>,
+    ) -> Result<Prepared, EngineError> {
         if let Some(message) = &self.poisoned {
             return Err(EngineError::Component {
                 component: "engine",
@@ -1429,6 +1476,9 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             });
         }
         let mut dt = valid_dt(self.state.current().dt, "state")?;
+        if let Some(cap) = max_dt {
+            dt = dt.min(cap);
+        }
         // MESA stops before a step below the minimum (`dt_next <
         // min_timestep_limit`, evolve.f90:1845).
         if dt < self.rails.min_dt {
@@ -1458,6 +1508,9 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
                 return Ok(Prepared::Terminated { reason })
             }
         }
+        if let Some(cap) = max_dt {
+            dt = dt.min(cap);
+        }
         self.remesh_if_needed()?;
         let _prep = timers::guard(Slot::StepPrepare);
         let c = &mut self.components;
@@ -1471,10 +1524,52 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             dt,
             tries: 0,
             retried: 0,
+            redos: 0,
+            attempted: false,
             last_cause,
             watch: StallWatch::default(),
             mark: self.work,
+            start_derived: self.derived.clone(),
+            start_products: self.products.clone(),
         }))
+    }
+
+    /// Lowers an open plan's step (s) to at most `max_dt` before any try
+    /// has been run, rolled back, or redone on it; never raises it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::InvalidStep`] when `max_dt` is not positive
+    /// and finite, [`EngineError::Component`] when a try has already been
+    /// run, rolled back, or redone on `plan`, and
+    /// [`EngineError::TimeStepTooSmall`] when the lowered step falls below
+    /// the minimum rail.
+    pub fn lower_plan_dt(
+        &self,
+        plan: &mut StepPlan,
+        max_dt: f64,
+    ) -> Result<(), EngineError> {
+        let max_dt = valid_dt(max_dt, "plan step maximum")?;
+        if plan.attempted
+            || plan.tries > 0
+            || plan.retried > 0
+            || plan.redos > 0
+        {
+            return Err(EngineError::Component {
+                component: "engine",
+                message: "cannot lower plan dt after a try has been run, rolled back, or redone".to_owned(),
+            });
+        }
+        let dt = plan.dt.min(max_dt);
+        if dt < self.rails.min_dt {
+            return Err(EngineError::TimeStepTooSmall {
+                dt,
+                min_dt: self.rails.min_dt,
+                last_cause: plan.last_cause.clone(),
+            });
+        }
+        plan.dt = dt;
+        Ok(())
     }
 
     /// Runs one try of `plan.dt` from the accepted state: the split stages,
@@ -1496,6 +1591,7 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
                 last_cause: plan.last_cause.clone(),
             });
         }
+        plan.attempted = true;
         plan.mark = self.work;
         self.work.record(WorkEvent::Try, 1);
         self.state.reset_trial();
@@ -1569,6 +1665,41 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
         if plan.tries >= self.max_tries {
             return Err(EngineError::TooManyTries {
                 tries: self.max_tries,
+                dt: plan.dt,
+                last_cause: plan.last_cause.clone(),
+            });
+        }
+        Ok(())
+    }
+
+    /// Abandons the current try and prepares to run the same step again
+    /// without counting a retry or changing `plan.dt` (for a coupled driver
+    /// repeating a step with an updated external input).
+    ///
+    /// Counts the abandoned try's work as wasted, calls
+    /// [`Component::on_reject`] on every component, restores the shared
+    /// microphysics and products to the state at the start of the step, and
+    /// drops any held Newton factorization.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::TooManyTries`] when `plan.redos` exceeds
+    /// `max_redos`.
+    pub fn redo(
+        &mut self,
+        plan: &mut StepPlan,
+        max_redos: u32,
+    ) -> Result<(), EngineError> {
+        self.wasted.accumulate(&self.work.since(&plan.mark));
+        self.for_each_component(|c| c.on_reject());
+        self.derived.clone_from(&plan.start_derived);
+        self.products.clone_from(&plan.start_products);
+        self.components.newton.invalidate();
+        self.redos += 1;
+        plan.redos += 1;
+        if plan.redos > max_redos {
+            return Err(EngineError::TooManyTries {
+                tries: max_redos,
                 dt: plan.dt,
                 last_cause: plan.last_cause.clone(),
             });
@@ -2454,9 +2585,17 @@ pub struct StepPlan {
     /// Every rolled-back try of this step, failed solves included: the next
     /// try is a retry and must not trust what the abandoned try left.
     retried: u32,
+    /// Redos performed on this plan (separate from `tries` and `retried`).
+    redos: u32,
+    /// Whether `try_step` has been called on this plan.
+    attempted: bool,
     last_cause: Option<RetryCause>,
     watch: StallWatch,
     mark: CostCounters,
+    /// Shared microphysics at the start of the step, restored by `redo`.
+    start_derived: Derived,
+    /// Shared products at the start of the step, restored by `redo`.
+    start_products: StepProducts,
 }
 
 impl StepPlan {
@@ -2477,6 +2616,13 @@ impl StepPlan {
     #[must_use]
     pub const fn retried(&self) -> u32 {
         self.retried
+    }
+
+    /// Redos performed so far on this plan (separate from
+    /// [`StepPlan::tries`] and [`StepPlan::retried`]).
+    #[must_use]
+    pub const fn redos(&self) -> u32 {
+        self.redos
     }
 }
 
@@ -2522,6 +2668,26 @@ impl Acceptance {
     #[must_use]
     pub const fn assessment(&self) -> &Assessment {
         &self.assessment
+    }
+
+    /// The next step proposed for the accepted try (s), before
+    /// [`Engine::commit`] clamps it to the engine's rails.
+    #[must_use]
+    pub const fn next_dt(&self) -> f64 {
+        self.next_dt
+    }
+
+    /// Lowers the next step proposed for the accepted try (s) to at most
+    /// `max_dt`; never raises it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::InvalidStep`] when `max_dt` is not positive
+    /// and finite.
+    pub fn cap_next_dt(&mut self, max_dt: f64) -> Result<(), EngineError> {
+        let max_dt = valid_dt(max_dt, "next_dt cap")?;
+        self.next_dt = self.next_dt.min(max_dt);
+        Ok(())
     }
 }
 
