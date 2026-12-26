@@ -28,16 +28,16 @@ use spyres_next_binary::jdot::{
     check_jdot_mb_conditions, eval_jdot_mb, MagneticBrakingLimits,
     MagneticBrakingParams,
 };
+use spyres_next_binary::timestep::BinaryTimestepReason;
 use spyres_next_engine::extras::NoExtras;
 use spyres_next_engine::state::State;
 use spyres_next_engine::{Engine, StepOutcome};
 use spyres_next_micro::{nuclides, species_of_net};
 use spyres_next_num::Exact;
-use spyres_next_star::binary_diag::{
-    conv_core_and_env_q, he_core_mass, DEFAULT_HE_CORE_H1_BOUNDARY,
-};
+use spyres_next_star::binary_diag::conv_core_and_env_q;
 use spyres_next_star::mixinfo::MixTable;
 use spyres_next_star::mlt::MixClass;
+use spyres_next_star::report::{Report, ReportControls};
 use spyres_next_star::run::{load_speeds_star, load_start_star_for, Micro};
 use spyres_next_star::species::Species;
 use spyres_next_star::{StarConfig, StarRecipe};
@@ -110,20 +110,10 @@ fn make_toy_star(
 }
 
 #[test]
-fn binary_diag_conv_q_and_he_core_mass_match_definitions() {
-    let (e, cfg, sp) = make_toy_star(1.5, 1.0e5, None);
+fn binary_diag_conv_q_match_definitions() {
+    let (e, cfg, _sp) = make_toy_star(1.5, 1.0e5, None);
     let s = e.state();
-    // On ZAMS with high H1 everywhere, helium core mass is zero.
-    assert_eq!(he_core_mass(s, &sp, DEFAULT_HE_CORE_H1_BOUNDARY), 0.0);
-
-    // Setting inner two cells below threshold returns outer face mass of cell nz-2.
-    let mut depleted = s.clone();
-    let nz = depleted.n_zones();
-    depleted.x.set(sp.h1, nz - 1, 0.001);
-    depleted.x.set(sp.h1, nz - 2, 0.005);
-    let expected_m = (depleted.dm[nz - 1] + depleted.dm[nz - 2]) / MSUN;
-    let got_m = he_core_mass(&depleted, &sp, DEFAULT_HE_CORE_H1_BOUNDARY);
-    assert_rel("he_core_mass", got_m, expected_m, 1.0e-15);
+    let nz = s.n_zones();
 
     // Synthetic MixTable: radiative surface cell above qlim, then 2 convective cells;
     // convective centre cell plus 1 more convective cell.
@@ -183,6 +173,208 @@ fn binary_diag_conv_q_and_he_core_mass_match_definitions() {
     assert!(!check_jdot_mb_conditions(0.0, 1.0e-8, &limits));
     assert!(!check_jdot_mb_conditions(0.0, 0.995, &limits));
     assert!(!check_jdot_mb_conditions(0.05, 0.05, &limits));
+}
+
+fn expected_post_ms_he_core_msun(
+    state: &State,
+    sp: &Species,
+    k_bdy: usize,
+) -> f64 {
+    let nz = state.n_zones();
+    let xmstar: f64 = state.dm.iter().sum();
+    let mut cum = xmstar;
+    let mut q = Vec::with_capacity(nz);
+    let mut dq = Vec::with_capacity(nz);
+    for &dm in &state.dm {
+        q.push(cum / xmstar);
+        dq.push(dm / xmstar);
+        cum -= dm;
+    }
+    let qm1 = q[k_bdy - 1] - 0.5 * dq[k_bdy - 1];
+    let q00 = q[k_bdy] - 0.5 * dq[k_bdy];
+    // At k_bdy - 1, h1 (0.60) dominates he4 (xy - 0.60).
+    // At k_bdy, he4 (xy - 0.02) dominates h1 (0.02).
+    let dm1 = state.x.get(sp.he4, k_bdy - 1) - state.x.get(sp.h1, k_bdy - 1);
+    let d00 = state.x.get(sp.he4, k_bdy) - state.x.get(sp.h1, k_bdy);
+    assert!(dm1 < 0.0 && d00 > 0.0 && (d00.abs() - dm1.abs()).abs() > 0.1);
+    let core_q = (qm1 * d00 - q00 * dm1) / (d00 - dm1);
+    assert!(core_q > q[nz - 1] && core_q < q[1]);
+
+    let m_center = state.inner.m;
+    let expected_he_msun = (m_center + xmstar * core_q) / MSUN;
+    let face_he_msun = (m_center + xmstar * q[k_bdy]) / MSUN;
+    let mid_he_msun = (m_center + xmstar * 0.5 * (qm1 + q00)) / MSUN;
+    assert!(
+        (expected_he_msun - face_he_msun).abs() / expected_he_msun > 1.0e-4,
+        "interpolated mass must differ from outer-face mass"
+    );
+    assert!(
+        (expected_he_msun - mid_he_msun).abs() / expected_he_msun > 1.0e-4,
+        "asymmetric crossing must differ from midpoint average"
+    );
+    expected_he_msun
+}
+
+fn fm_detached_controls() -> BinaryControls {
+    let mut ctrl = BinaryControls {
+        do_jdot_gr: false,
+        do_jdot_mb: false,
+        ..BinaryControls::default()
+    };
+    ctrl.timestep.fj = -1.0;
+    ctrl.timestep.fa = -1.0;
+    ctrl.timestep.fr = -1.0;
+    ctrl.timestep.fe = -1.0;
+    ctrl.timestep.fdm = -1.0;
+    ctrl.timestep.fj_hard = -1.0;
+    ctrl.timestep.fa_hard = -1.0;
+    ctrl.timestep.fdm_hard = -1.0;
+    ctrl.timestep.fm = 0.05;
+    ctrl.timestep.fm_hard = -1.0;
+    ctrl.timestep.fm_limit = 1.0e-3;
+    ctrl.timestep.dt_softening_factor = 0.0;
+    ctrl
+}
+
+fn assert_fm_reacts_to_post_ms_envelope(
+    base_state: &BinaryState,
+    ctrl: &BinaryControls,
+    m1_msun: f64,
+) {
+    let dt_yr = 1.0e5;
+    let delta_env = 0.01;
+    let mut prev_post_ms = base_state.clone();
+    prev_post_ms.model_number = 1;
+    prev_post_ms.max_timestep_sec = 1.0e12;
+    let env_post_ms_new = prev_post_ms.env_mass_msun[0] - delta_env;
+    let inp_post_ms = DetachedOrbitInputs {
+        m_new: prev_post_ms.m,
+        r_new: prev_post_ms.r,
+        qconv_core: [0.0, 0.0],
+        qconv_env: [0.0, 0.0],
+        env_mass_msun: [env_post_ms_new, prev_post_ms.env_mass_msun[1]],
+        dt: dt_yr * SECYER,
+    };
+    let DetachedOrbitStep::Advanced(adv_post_ms) =
+        advance_detached_orbit_step(&prev_post_ms, &inp_post_ms, ctrl)
+            .expect("post-MS orbit step")
+    else {
+        panic!("unexpected negative J");
+    };
+    assert_eq!(adv_post_ms.reason, BinaryTimestepReason::EnvelopeMass);
+    let expected_dt_post_ms = dt_yr
+        / ((delta_env / env_post_ms_new)
+            / (ctrl.timestep.fm * ctrl.timestep.time_delta_coeff)
+            + 1.0e-99)
+        * SECYER;
+    assert_rel(
+        "fm next_max_timestep_s (post-MS)",
+        adv_post_ms.next_max_timestep_s,
+        expected_dt_post_ms,
+        1.0e-14,
+    );
+
+    let mut prev_total = prev_post_ms;
+    prev_total.env_mass_msun[0] = m1_msun;
+    let inp_total = DetachedOrbitInputs {
+        env_mass_msun: [m1_msun - delta_env, prev_total.env_mass_msun[1]],
+        ..inp_post_ms
+    };
+    let DetachedOrbitStep::Advanced(adv_total) =
+        advance_detached_orbit_step(&prev_total, &inp_total, ctrl)
+            .expect("total-mass orbit step")
+    else {
+        panic!("unexpected negative J");
+    };
+    assert!(
+        adv_post_ms.next_max_timestep_s < adv_total.next_max_timestep_s,
+        "post-MS envelope ({}) must give a tighter fm step than total mass ({})",
+        adv_post_ms.next_max_timestep_s,
+        adv_total.next_max_timestep_s
+    );
+}
+
+#[test]
+fn post_ms_helium_core_uses_report_interpolation_and_drives_fm() {
+    let cfg1 = StarConfig::new("basic.net", 0.02, 1.89);
+    let micro1 = Micro::new(&cfg1).expect("microphysics");
+    let toy1 = ToyConfig::baseline(1.5).with_resolution(2.0, 1.0);
+    let mut start1 = zams_model::<Exact>(&toy1).expect("toy model").state;
+    start1.dt = 5.0e5 * SECYER;
+    let sp1 = Species::of_net_name(&cfg1.net_name).expect("species table");
+    let nz = start1.n_zones();
+    // Pick the interior cell with the largest dq so the cell-center linear
+    // interpolation differs clearly from both the outer face and midpoint.
+    let k_bdy = (2..nz - 1)
+        .max_by(|&a, &b| start1.dm[a].total_cmp(&start1.dm[b]))
+        .expect("interior boundary cell");
+    assert!((2..nz - 1).contains(&k_bdy));
+
+    // Preserve cell normalization (keep metals unchanged; redistribute h1 + he4).
+    for k in 0..nz {
+        let xy = start1.x.get(sp1.h1, k) + start1.x.get(sp1.he4, k);
+        let h1 = match (k + 1).cmp(&k_bdy) {
+            std::cmp::Ordering::Less => 0.70,
+            std::cmp::Ordering::Equal => 0.60,
+            std::cmp::Ordering::Greater => 0.02,
+        };
+        start1.x.set(sp1.h1, k, h1);
+        start1.x.set(sp1.he4, k, xy - h1);
+    }
+
+    // (a) Report::he_core_mass matches exact hand-computed linear interpolation.
+    let expected_he_msun = expected_post_ms_he_core_msun(&start1, &sp1, k_bdy);
+    let got_he_msun =
+        Report::new(&start1, &sp1, &[], ReportControls::default())
+            .he_core_mass()
+            .expect("he core mass");
+    assert_rel(
+        "report he_core_mass",
+        got_he_msun,
+        expected_he_msun,
+        1.0e-14,
+    );
+
+    // (b) BinaryDriver populates state.env_mass_msun = star_mass - he_core_mass.
+    let comps1 = cfg1.components(
+        micro1.eos.clone(),
+        micro1.kap.clone(),
+        Arc::clone(&micro1.net),
+    );
+    let nucls1 = nuclides(&species_of_net(&cfg1.net_name).expect("nuclides"));
+    let e1 = Engine::new(
+        comps1,
+        NoExtras,
+        start1,
+        cfg1.engine_settings(nucls1).expect("settings"),
+    )
+    .expect("engine 1");
+    let (e2, cfg2, sp2) = make_toy_star(1.3, 5.0e5, None);
+    let ctrl = fm_detached_controls();
+    let drv = BinaryDriver::new(
+        e1,
+        e2,
+        [cfg1.conv, cfg2.conv],
+        [sp1, sp2],
+        10.0 * DAY_S,
+        0.0,
+        ctrl.clone(),
+    )
+    .expect("driver");
+    let m1_msun = drv.state.m[0] / MSUN;
+    let m2_msun = drv.state.m[1] / MSUN;
+    assert!(drv.state.env_mass_msun[0] < m1_msun);
+    assert_rel(
+        "driver post-MS env_mass_msun[0]",
+        drv.state.env_mass_msun[0],
+        m1_msun - expected_he_msun,
+        1.0e-14,
+    );
+    assert_eq!(drv.state.env_mass_msun[1], m2_msun);
+
+    // (c) advance_detached_orbit_step feeds env_mass_msun into BinaryStepState::env_donor,
+    // so fm reacts to post-MS envelope mass rather than total stellar mass.
+    assert_fm_reacts_to_post_ms_envelope(&drv.state, &ctrl, m1_msun);
 }
 
 #[test]

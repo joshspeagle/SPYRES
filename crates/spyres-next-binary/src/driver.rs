@@ -28,12 +28,11 @@ use spyres_next_engine::extras::Extras;
 use spyres_next_engine::state::State;
 use spyres_next_engine::{Engine, StepOutcome};
 use spyres_next_num::Exact;
-use spyres_next_star::binary_diag::{
-    conv_core_and_env_q, he_core_mass, DEFAULT_HE_CORE_H1_BOUNDARY,
-};
+use spyres_next_star::binary_diag::conv_core_and_env_q;
 use spyres_next_star::mlt::Convection;
+use spyres_next_star::report::{Report, ReportControls};
 use spyres_next_star::species::Species;
-use spyres_next_star::StarRecipe;
+use spyres_next_star::{StarError, StarRecipe};
 
 use crate::jdot::{
     check_jdot_mb_conditions, eval_jdot_gr, eval_jdot_mb,
@@ -81,6 +80,14 @@ pub struct BinaryControls {
     /// (`dt_reduction_factor_for_j`).
     pub dt_reduction_factor_for_j: f64,
     /// Retry cut factor on non-`J` binary hard limits.
+    ///
+    /// Mirrors MESA's star retry reduction factor
+    /// `timestep_factor_for_retries = 0.5d0`
+    /// (`star/defaults/controls.defaults:9705`), rather than a separate
+    /// `&binary_controls` parameter; `dt_reduction_factor_for_j = 0.1d0`
+    /// (`binary/defaults/binary_controls.defaults:361`) applies specifically
+    /// to `fj_hard` / non-positive `J_orb`, while non-`J` binary hard limits
+    /// fall back to the star retry factor.
     pub dt_reduction_factor_for_hard_limit: f64,
     /// Terminate if accretor relative gap exceeds this value
     /// (`accretor_overflow_terminate`).
@@ -93,9 +100,10 @@ pub struct BinaryControls {
     pub min_dt_s: f64,
     /// Maximum allowed step (s).
     pub max_dt_s: f64,
-    /// Hydrogen mass-fraction boundary for helium core mass (used for
-    /// envelope mass in `fm`).
-    pub he_core_h1_boundary: f64,
+    /// Controls forwarded to [`Report`] (carrying MESA defaults
+    /// `he_core_boundary_h1_fraction = 0.1` and `min_boundary_fraction = 0.1`,
+    /// `star/defaults/controls.defaults:872, 929`) for `[star 1, star 2]`.
+    pub report_controls: [ReportControls; 2],
     /// Suppress hard binary timestep limits on the next step.
     pub ignore_hard_limits_this_step: bool,
     /// Donor star index (`0` = star 1, `1` = star 2).
@@ -121,7 +129,7 @@ impl Default for BinaryControls {
             max_tries: 12,
             min_dt_s: 1.0,
             max_dt_s: 1.0e9 * SECYER,
-            he_core_h1_boundary: DEFAULT_HE_CORE_H1_BOUNDARY,
+            report_controls: [ReportControls::default(); 2],
             ignore_hard_limits_this_step: false,
             donor_index: 0,
         }
@@ -287,6 +295,13 @@ pub enum BinaryDriverError {
         /// Underlying engine error.
         source: EngineError,
     },
+    /// A stellar report diagnostic returned an error.
+    Report {
+        /// Star index (`1` or `2`).
+        star: usize,
+        /// Underlying report error.
+        source: StarError,
+    },
     /// An orbital or timestep kernel returned an error.
     Kernel(BinaryKernelError),
     /// Invalid driver configuration or state.
@@ -314,6 +329,9 @@ impl fmt::Display for BinaryDriverError {
         match self {
             Self::Engine { star, source } => {
                 write!(f, "star {star} engine error: {source}")
+            }
+            Self::Report { star, source } => {
+                write!(f, "star {star} report error: {source}")
             }
             Self::Kernel(e) => write!(f, "binary kernel error: {e}"),
             Self::Config(msg) => write!(f, "binary config error: {msg}"),
@@ -578,6 +596,19 @@ fn star_radius_cm(state: &State) -> f64 {
     exp(state.ln_r[0])
 }
 
+fn star_env_mass_msun(
+    star: usize,
+    mass_g: f64,
+    state: &State,
+    species: &Species,
+    report_controls: ReportControls,
+) -> Result<f64, BinaryDriverError> {
+    let he_core_msun = Report::new(state, species, &[], report_controls)
+        .he_core_mass()
+        .map_err(|source| BinaryDriverError::Report { star, source })?;
+    Ok(mass_g / MSUN - he_core_msun)
+}
+
 /// Lockstep driver coupling two [`StarRecipe`] engines through detached
 /// orbital evolution (`enable_redo` is never called).
 pub struct BinaryDriver<E1: Extras, E2: Extras> {
@@ -599,6 +630,8 @@ impl<E1: Extras, E2: Extras> BinaryDriver<E1, E2> {
     /// # Errors
     /// Returns [`BinaryDriverError::Config`] if `controls.donor_index > 1`.
     /// Returns [`BinaryDriverError::Kernel`] if the initial orbit is invalid.
+    /// Returns [`BinaryDriverError::Report`] if computing either initial
+    /// helium core mass fails.
     pub fn new(
         star1: Engine<Exact, StarRecipe, E1>,
         star2: Engine<Exact, StarRecipe, E2>,
@@ -619,20 +652,20 @@ impl<E1: Extras, E2: Extras> BinaryDriver<E1, E2> {
         state.age = star1.state().age;
         state.model_number = star1.state().model_number;
         state.env_mass_msun = [
-            (m[0]
-                - he_core_mass(
-                    star1.state(),
-                    &species[0],
-                    controls.he_core_h1_boundary,
-                ) * MSUN)
-                / MSUN,
-            (m[1]
-                - he_core_mass(
-                    star2.state(),
-                    &species[1],
-                    controls.he_core_h1_boundary,
-                ) * MSUN)
-                / MSUN,
+            star_env_mass_msun(
+                1,
+                m[0],
+                star1.state(),
+                &species[0],
+                controls.report_controls[0],
+            )?,
+            star_env_mass_msun(
+                2,
+                m[1],
+                star2.state(),
+                &species[1],
+                controls.report_controls[1],
+            )?,
         ];
         Ok(Self {
             star1,
@@ -859,20 +892,20 @@ impl<E1: Extras, E2: Extras> BinaryDriver<E1, E2> {
                 star_radius_cm(self.star2.trial_state()),
             ];
             let env_mass_msun = [
-                (m_new[0]
-                    - he_core_mass(
-                        self.star1.trial_state(),
-                        &self.species[0],
-                        self.controls.he_core_h1_boundary,
-                    ) * MSUN)
-                    / MSUN,
-                (m_new[1]
-                    - he_core_mass(
-                        self.star2.trial_state(),
-                        &self.species[1],
-                        self.controls.he_core_h1_boundary,
-                    ) * MSUN)
-                    / MSUN,
+                star_env_mass_msun(
+                    1,
+                    m_new[0],
+                    self.star1.trial_state(),
+                    &self.species[0],
+                    self.controls.report_controls[0],
+                )?,
+                star_env_mass_msun(
+                    2,
+                    m_new[1],
+                    self.star2.trial_state(),
+                    &self.species[1],
+                    self.controls.report_controls[1],
+                )?,
             ];
             let orbit_in = DetachedOrbitInputs {
                 m_new,

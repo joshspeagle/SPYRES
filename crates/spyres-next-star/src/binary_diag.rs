@@ -4,22 +4,15 @@
 //! - [`conv_core_and_env_q`]: convective core and envelope mass fractions
 //!   (`qconv_core`, `qconv_env`) matching MESA's `check_jdot_mb_conditions`
 //!   (`binary/private/binary_jdot.f90:201-245`).
-//! - [`he_core_mass`]: helium core mass in solar masses (`Msun`).
 
 use spyres_next_engine::state::{Derived, State};
 use spyres_next_num::Exact;
 
-use crate::consts::M_SUN;
 use crate::conv_speed::MLT_VC;
 use crate::mixinfo::MixTable;
 use crate::mixing::face_profile_with;
 use crate::mlt::{Convection, MixClass, MltOption};
 use crate::physics::face_masses;
-use crate::species::Species;
-
-/// Default hydrogen mass-fraction boundary defining the helium core edge
-/// (dimensionless; MESA `he_core_boundary_h1_fraction`).
-pub const DEFAULT_HE_CORE_H1_BOUNDARY: f64 = 0.01;
 
 /// Computes `(qconv_core, qconv_env)` (dimensionless mass fractions of
 /// `xmstar`) for magnetic-braking eligibility, transcribing MESA's
@@ -112,23 +105,4 @@ pub fn conv_core_and_env_q(
     }
 
     (qconv_core, qconv_env)
-}
-
-/// Helium core mass (`Msun`): mass inside the outer face of the outermost
-/// cell whose hydrogen mass fraction satisfies `x_h1 <= h1_boundary`
-/// (default [`DEFAULT_HE_CORE_H1_BOUNDARY`]). Returns `0.0` on the main
-/// sequence when no cell satisfies the threshold.
-#[must_use]
-pub fn he_core_mass(state: &State, species: &Species, h1_boundary: f64) -> f64 {
-    let nz = state.n_zones();
-    if nz == 0 {
-        return 0.0;
-    }
-    let m_face = face_masses(&state.dm);
-    for (k, &mf) in m_face.iter().enumerate().take(nz) {
-        if state.x.get(species.h1, k) <= h1_boundary {
-            return (mf + state.inner.m) / M_SUN;
-        }
-    }
-    0.0
 }
