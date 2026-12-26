@@ -31,6 +31,9 @@ spyres-atm = { path = "../spyres-atm" }
 # The frozen log10 (rounding toward zero), so the table oracle feeds both
 # sides the same log g and log Teff (`#2225`).
 spyres-math = { path = "../spyres-math" }
+# The frozen engine's per-face outputs at captured solver calls (`AUX`),
+# for the face oracles (`#2225`).
+spyres-next-capture = { path = "../spyres-next-capture" }
 
 [lints]
 workspace = true

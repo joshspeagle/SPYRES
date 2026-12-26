@@ -911,6 +911,7 @@ dependencies = [
  "spyres-atm",
  "spyres-chem",
  "spyres-math",
+ "spyres-next-capture",
  "spyres-next-engine",
  "spyres-next-eos",
  "spyres-next-micro",

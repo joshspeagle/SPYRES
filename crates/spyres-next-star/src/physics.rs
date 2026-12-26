@@ -613,6 +613,21 @@ fn face_in<R: Real>(
     }
 }
 
+/// The mixing-length inputs at the face between cells `out` and `own` of
+/// masses `dm_out` and `dm` (g), with mass `m_face` (g) inside the face, by
+/// the rows' face formula; for oracles that feed both sides the same cell
+/// values (`#2225`).
+#[must_use]
+pub fn face_inputs_of<R: Real>(
+    out: &Cell<R>,
+    own: &Cell<R>,
+    dm_out: f64,
+    dm: f64,
+    m_face: f64,
+) -> FaceIn<R> {
+    face_in(out, own, out.ln_t.exp(), own.ln_t.exp(), dm_out, dm, m_face)
+}
+
 /// The mixing-length inputs at face `k >= 1` of `data`'s state as the
 /// rows form them, between cells `k - 1` and `k`, with mass `m_face` (g)
 /// inside the face; for oracles against MESA's `get_*_face`
