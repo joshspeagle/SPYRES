@@ -211,7 +211,7 @@ lnd lnT lnR L dq conv_vel h1 he3 he4 c12 n14 o16 ne20 mg24
     let sum_x: f64 = (0..a21.n()).map(|s| remapped.state.x.get(s, 0)).sum();
     assert!((sum_x - 1.0).abs() <= 1.0e-15, "sum_x={sum_x}");
     assert_eq!(remapped.state.x.get(a21.index("h1").unwrap(), 0), 0.70);
-    assert_eq!(remapped.state.x.get(a21.index("ni56").unwrap(), 0), 0.0);
+    assert_eq!(remapped.state.x.get(a21.index("ni56").unwrap(), 0), 1.0e-99);
 }
 
 #[test]
@@ -726,5 +726,164 @@ fn bit5_mlt_vc_controls_tdc_cox_fallback_on_step1() {
     assert!(
         ad > 0.0,
         "expected step 1 TDC output to differ between saved mlt_vc (bit 5) and Cox fallback (no bit 5)"
+    );
+}
+
+#[test]
+fn nonfinite_zone_values_and_stray_columns_are_refused() {
+    let basic = Species::of_net_name("basic.net").expect("basic.net");
+    let base_mod = "\
+4 -- model with 2models only
+M/Msun 2.0D+01
+model_number 1
+star_age 1.0D+03
+initial_z 1.0D-02
+n_shells 2
+net_name 'basic.net'
+species 8
+lnd lnT lnR L dq h1 he3 he4 c12 n14 o16 ne20 mg24
+1 -1.0D+01 1.0D+01 2.5D+01 1.0D+38 5.0D-01 7.0D-01 0.0D+00 2.8D-01 4.0D-03 1.0D-03 1.0D-02 2.0D-03 3.0D-03
+2 -9.0D+00 1.1D+01 2.4D+01 5.0D+37 5.0D-01 7.0D-01 0.0D+00 2.8D-01 4.0D-03 1.0D-03 1.0D-02 2.0D-03 3.0D-03
+
+        previous model
+               previous n_shells                             2
+           previous mass (grams)     3.9768150000000000D+34
+              timestep (seconds)     1.0D+08
+               dt_next (seconds)     1.0D+08
+";
+    // Sanity: clean input loads.
+    load_mod_str(base_mod, &basic, &StartOverrides::default())
+        .expect("clean mod");
+
+    // Non-finite values in structure and species columns name zone AND column.
+    for (needle, bad_tok, zone_str, col_name) in [
+        ("1.0D+01 2.5D+01", "NaN", "zone 1", "lnT"),
+        ("5.0D+37 5.0D-01", "Inf", "zone 2", "L"),
+        ("7.0D-01 0.0D+00", "-Inf", "zone 1", "h1"),
+        ("3.0D-03\n", "NaN\n", "zone 2", "mg24"),
+    ] {
+        let mutated = if zone_str == "zone 2" && col_name == "mg24" {
+            base_mod.replacen(
+                "2 -9.0D+00 1.1D+01 2.4D+01 5.0D+37 5.0D-01 7.0D-01 0.0D+00 2.8D-01 4.0D-03 1.0D-03 1.0D-02 2.0D-03 3.0D-03",
+                "2 -9.0D+00 1.1D+01 2.4D+01 5.0D+37 5.0D-01 7.0D-01 0.0D+00 2.8D-01 4.0D-03 1.0D-03 1.0D-02 2.0D-03 NaN",
+                1,
+            )
+        } else {
+            let rep = needle.replacen(
+                needle.split_whitespace().next().unwrap(),
+                bad_tok,
+                1,
+            );
+            base_mod.replacen(needle, &rep, 1)
+        };
+        let err = load_mod_str(&mutated, &basic, &StartOverrides::default())
+            .expect_err("non-finite must fail")
+            .to_string();
+        assert!(
+            err.contains(zone_str) && err.contains(col_name),
+            "expected {zone_str} and '{col_name}' in '{err}'"
+        );
+    }
+
+    // Stray v / mlt_vc / conv_vel columns when their file_type bits are clear.
+    for (col, bit_needle) in
+        [("v", "bit 3"), ("mlt_vc", "bit 5"), ("conv_vel", "bit 5")]
+    {
+        let stray = base_mod
+            .replace("dq h1", &format!("dq {col} h1"))
+            .replace("5.0D-01 7.0D-01", "5.0D-01 1.0D+03 7.0D-01");
+        let err = load_mod_str(&stray, &basic, &StartOverrides::default())
+            .expect_err("stray column must fail")
+            .to_string();
+        assert!(
+            err.contains(col) && err.contains(bit_needle),
+            "expected '{col}' and '{bit_needle}' in '{err}'"
+        );
+    }
+
+    // Unhandled solar-abundance injection into a non-empty bucket is refused
+    // explicitly by species name (basic.net -> agb.net adds h2 into Z=1).
+    let agb = Species::of_net_name("agb.net").expect("agb.net");
+    let ov_net = StartOverrides {
+        net_change: true,
+        ..StartOverrides::default()
+    };
+    let err = load_mod_str(base_mod, &agb, &ov_net)
+        .expect_err("solar injection into non-empty bucket must fail")
+        .to_string();
+    assert!(
+        err.contains("h2") && err.contains("zone 1"),
+        "expected 'h2' and 'zone 1' in '{err}'"
+    );
+}
+
+#[test]
+fn level1_20m_net_change_matches_frozen_change_model_network() {
+    let Some(suite) = mesa_suite_dir() else {
+        assert!(!require_zero_skips(), "MESA_DIR unset for 20M net_change");
+        eprintln!(
+            "SKIPPED level1_20m_net_change_matches_frozen_change_model_network: MESA_DIR unset"
+        );
+        return;
+    };
+    let dir = suite.join("20M_z2m2_high_rotation");
+    let path = dir.join("20M.mod");
+    let text = std::fs::read_to_string(&path).expect("read 20M.mod");
+    let a21 =
+        Species::of_net_name("approx21_cr60_plus_co56.net").expect("approx21");
+    let ov = StartOverrides {
+        net_change: true,
+        ..StartOverrides::default()
+    };
+    let loaded = load_mod_file(&path, &a21, &ov).expect("new net_change");
+
+    let mut sc = StarControls::default();
+    sc.zbase = 0.01;
+    let mut job = StarJobControls::default();
+    "basic.net".clone_into(&mut job.net_name);
+    let mut fm = do_read_saved_model(&text, sc, job, Some(&dir))
+        .expect("frozen do_read_saved_model");
+    spyres_star::micro::micro::change_model_network_with_adjust(
+        &mut fm,
+        "approx21_cr60_plus_co56.net",
+        Some(&dir),
+        true,
+    )
+    .expect("frozen change_model_network_with_adjust");
+
+    let nz = fm.nz;
+    let ns = a21.n();
+    assert_eq!(loaded.state.n_zones(), nz);
+    assert_eq!(fm.species, ns);
+    let mut eq = true;
+    let mut max_abs = 0.0_f64;
+    let mut max_rel = 0.0_f64;
+    let mut first_diff: Option<(usize, usize, f64, f64)> = None;
+    for k in 0..nz {
+        let frow = fm.cell_xa(k);
+        for s in 0..ns {
+            let a = loaded.state.x.get(s, k);
+            let b = frow[s];
+            if a.to_bits() != b.to_bits() {
+                eq = false;
+                if first_diff.is_none() {
+                    first_diff = Some((k, s, a, b));
+                }
+            }
+            let ad = (a - b).abs();
+            let rd = if b != 0.0 { ad / b.abs() } else { ad };
+            max_abs = max_abs.max(ad);
+            max_rel = max_rel.max(rd);
+        }
+    }
+    eprintln!(
+        "LEVEL1 20M_z2m2_high_rotation/20M.mod net_change ({nz}x{ns}): \
+         bit_eq={eq} max_abs={max_abs:.3e} max_rel={max_rel:.3e} \
+         first_diff={first_diff:?}"
+    );
+    assert!(
+        eq,
+        "20M net_change mismatch vs frozen: max_abs={max_abs:.3e} \
+         max_rel={max_rel:.3e} first_diff={first_diff:?}"
     );
 }
