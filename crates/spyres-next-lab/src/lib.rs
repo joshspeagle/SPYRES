@@ -16,6 +16,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod binary_run;
 pub mod intake;
 pub mod json;
 pub mod ledger;
