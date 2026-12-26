@@ -34,6 +34,28 @@ ROTATION_VARIABLES = frozenset({"omega", "j_rot", "w_div_wc"})
 """Exact ``NAMES`` variable tokens indicating rotation state is captured."""
 
 
+def jacobian_spec_zones(spec: str, nz: int) -> set[int]:
+    """Expands a ``SPYRES_STEPDUMP_XTRA_JAC_ZONES`` spec within ``1..nz``.
+
+    Args:
+        spec: Comma-separated 1-based zones and ``a:b`` ranges, or ``""``.
+        nz: Zone count of the call.
+
+    Returns:
+        Set of 1-based zones in ``1..nz`` covered by ``spec``.
+    """
+    if not spec or nz <= 0:
+        return set()
+    zones: set[int] = set()
+    for part in spec.split(","):
+        a, sep, b = part.partition(":")
+        lo = max(int(a), 1)
+        hi = min(int(b) if sep else int(a), nz)
+        if lo <= hi:
+            zones.update(range(lo, hi + 1))
+    return zones
+
+
 @dataclasses.dataclass
 class Names:
     """Solver layout of one star from its ``NAMES``/``EQNAMES`` records.
@@ -95,28 +117,41 @@ class CallSummary:
         counts = {self.zone_counts.get(t, 0) for t in ZONE_TAGS}
         return len(counts) == 1 and self.nz > 0
 
-    def complete_jacobian_iterations(self, nvar: int) -> list[int]:
-        """Iterations whose Jacobian covers every zone of the call.
+    def complete_jacobian_iterations(
+        self,
+        nvar: int,
+        expected_zones: set[int] | None = None,
+    ) -> list[int]:
+        """Iterations whose Jacobian covers every expected zone of the call.
 
         Args:
             nvar: Unknowns per zone.
+            expected_zones: 1-based zone set required, or ``None`` for all
+                zones ``1..nz``.
 
         Returns:
             Sorted iteration numbers with ``nvar**2`` diagonal entries in
-            every zone ``1..nz``, lower entries in zones ``2..nz`` and upper
-            entries in zones ``1..nz-1``.
+            every expected zone ``z``, lower entries in ``z > 1`` and upper
+            entries in ``z < nz``.
         """
         full = nvar * nvar
         nz = self.nz
+        if nz == 0:
+            return []
+        want = (
+            set(range(1, nz + 1)) if expected_zones is None else expected_zones
+        )
+        if not want:
+            return []
         out = []
         for it, zones in sorted(self.jac_entries.items()):
-            if nz == 0 or set(zones) != set(range(1, nz + 1)):
+            if not want.issubset(zones):
                 continue
             ok = all(
-                c[1] == full
-                and c[0] == (full if z > 1 else 0)
-                and c[2] == (full if z < nz else 0)
-                for z, c in zones.items()
+                zones[z][1] == full
+                and zones[z][0] == (full if z > 1 else 0)
+                and zones[z][2] == (full if z < nz else 0)
+                for z in want
             )
             if ok:
                 out.append(it)

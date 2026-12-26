@@ -285,6 +285,15 @@ status = "ready"
 optional = true
 notes = "Staged-copy profile_interval = 1 capture over models 2099-2110 (state_point = 'step_end', 17-digit decimal round-off). Byte-identical history.data verified against un-profiled baseline."
 
+[[targets.windows]]
+label = "jac-2099"
+models = "2099"
+jacobian_zones = "1640:1805"
+jacobian_iterations = 1
+status = "ready"
+optional = true
+notes = "Model 2099 first solver call, iteration 1 Jacobian blocks over zones 1640..=1805 plus call state and iteration-1 residuals (EQU)."
+
 [[targets]]
 name = "c13"
 suite = "star"
@@ -292,6 +301,7 @@ case = "c13_pocket"
 part = 1
 part_inlist = "inlist_c13_pocket_header"
 nvar = 22
+rotation = false
 consumers = ["P-SPLIT", "P-KERN"]
 
 [[targets.windows]]
@@ -306,6 +316,17 @@ models = "110-150"
 optional = true
 status = "provisional"
 notes = "Third dredge-up after the first pulse: surface_c12 rises from model 90 to 150 in the reference history, so protons reach the C-rich intershell in this interval. Confirm the ingestion steps from profiles of a first capture."
+
+[[targets.windows]]
+label = "flash-profiles"
+models = "1428-1456"
+keep = "1428-1456"
+profiles = true
+profile_interval = 1
+profile_columns = ["mixing_type", "mlt_mixing_type", "log_D_mix", "log_mlt_D_mix", "gradr", "grada", "gradL", "gradL_composition_term", "gradT", "mlt_vc", "luminosity", "L", "eps_nuc", "q", "dq", "dm", "brunt_N2", "conv_vel"]
+status = "ready"
+optional = true
+notes = "First He-shell flash capture over models 1428-1456 (29 kept) with step_end profiles (profile_interval = 1, filtered to keep). Falls back to star/defaults/profile_columns.list when no case-local file exists."
 
 [[targets]]
 name = "evolve_both_stars"
