@@ -74,6 +74,10 @@ class Window:
             copy's ``&controls`` block (default ``1``; requires ``profiles``).
         profile_columns: Extra columns appended to the staged copy's
             ``profile_columns.list`` if not already active.
+        history_columns: Extra columns (including multi-token MESA specs such
+            as ``"center si28"``) activated in a staged copy's
+            ``history_columns.list`` on both baseline and profiled runs (or
+            the single run when ``profiles`` is false).
         optional: Not needed for the package's done criterion.
         status: ``"ready"`` or ``"provisional"`` (model numbers to be
             confirmed; see ``notes``).
@@ -91,6 +95,7 @@ class Window:
     profiles: bool = False
     profile_interval: int = 1
     profile_columns: tuple[str, ...] = ()
+    history_columns: tuple[str, ...] = ()
     optional: bool = False
     status: str = "ready"
     notes: str = ""
@@ -184,6 +189,7 @@ _WINDOW_KEYS = {
     "profiles",
     "profile_interval",
     "profile_columns",
+    "history_columns",
     "optional",
     "status",
     "notes",
@@ -244,6 +250,9 @@ def _window(d: dict[str, Any], ctx: str) -> Window:
         raise ValueError(f"{ctx}: profile_columns must be non-empty strings")
     if pcols and not profiles:
         raise ValueError(f"{ctx}: profile_columns requires profiles = true")
+    hcols = _opt(d, "history_columns", list, [], ctx)
+    if not all(isinstance(c, str) and c.strip() for c in hcols):
+        raise ValueError(f"{ctx}: history_columns must be non-empty strings")
     return Window(
         label=label,
         models=tuple(models),
@@ -256,6 +265,7 @@ def _window(d: dict[str, Any], ctx: str) -> Window:
         profiles=profiles,
         profile_interval=pinterval,
         profile_columns=tuple(pcols),
+        history_columns=tuple(hcols),
         optional=_opt(d, "optional", bool, False, ctx),
         status=status,
         notes=_opt(d, "notes", str, "", ctx),
