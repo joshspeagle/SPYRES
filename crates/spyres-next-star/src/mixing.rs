@@ -39,8 +39,8 @@ pub use crate::ledoux_term::{composition_term, LedouxTerm};
 pub use crate::mixstages::mix_table;
 use crate::mlt::{Convection, Criterion, FaceOut, MixClass, MltOption};
 use crate::overshoot::Overshoot;
-use crate::sig_limit::{locate_mixing_boundaries, MixBdy, SigCells, SigLimit};
 use crate::physics::{face_masses, face_mixing_with, Cell, CellData};
+use crate::sig_limit::{locate_mixing_boundaries, MixBdy, SigCells, SigLimit};
 use crate::tdc::{TdcError, TdcStep};
 use spyres_next_num::Plain;
 use std::sync::{Arc, Mutex};
@@ -105,24 +105,6 @@ pub fn face_profile_steps<P: MathPolicy>(
     glc: &[f64],
     steps: Vec<Option<TdcStep>>,
 ) -> Result<Vec<FaceMix<P>>, EngineError> {
-    face_profile_alpha::<P>(state, derived, conv, glc, steps, &[])
-}
-
-/// [`face_profile_steps`] with a mixing-length parameter per face
-/// (`alpha[k]` at face `k`, MESA's `alpha_mlt`, [`crate::alpha_mlt`];
-/// empty: [`Convection::alpha`] at every face).
-///
-/// # Errors
-///
-/// As [`face_profile_steps`].
-pub fn face_profile_alpha<P: MathPolicy>(
-    state: &State,
-    derived: &Derived,
-    conv: Convection,
-    glc: &[f64],
-    steps: Vec<Option<TdcStep>>,
-    alpha: &[f64],
-) -> Result<Vec<FaceMix<P>>, EngineError> {
     let nz = state.n_zones();
     let cells = CellData {
         trial: state,
@@ -135,7 +117,6 @@ pub fn face_profile_alpha<P: MathPolicy>(
         m: face_masses(&state.dm),
         ln_rho: state.ln_rho.clone(),
         conv,
-        alpha: alpha.to_vec(),
         glc: glc.to_vec(),
         tdc: steps,
     };
@@ -171,8 +152,6 @@ struct FaceInputs<P: MathPolicy> {
     m: Vec<f64>,
     ln_rho: Vec<f64>,
     conv: Convection,
-    /// Alpha per face (empty: `conv.alpha` at every face).
-    alpha: Vec<f64>,
     glc: Vec<f64>,
     tdc: Vec<Option<TdcStep>>,
 }
@@ -190,14 +169,7 @@ impl<P: MathPolicy> FaceInputs<P> {
             self.dm[kk - 1],
             self.dm[kk],
             self.m[kk],
-            if self.alpha.is_empty() {
-                self.conv
-            } else {
-                Convection {
-                    alpha: self.alpha[kk],
-                    ..self.conv
-                }
-            },
+            self.conv,
             glc,
             self.tdc.get(kk).copied().flatten().as_ref(),
         )?;
@@ -275,8 +247,9 @@ pub struct ConvectiveMixing {
     /// ([`SharedStart`]): the mixing evaluates each face with the same
     /// start speed and residual scale as the structure's rows.
     pub tdc_start: Option<SharedStart>,
-    /// The structure's per-face alpha of the step (`other_alpha_mlt`,
-    /// [`crate::alpha_mlt`], `#2225`); `None`: the scalar alpha.
+    /// The case's `other_alpha_mlt` ([`crate::alpha_mlt`], `#2225`), read
+    /// by the stages of the mixing table and not by the mixing-length
+    /// theory; `None`: the scalar alpha.
     pub alpha_slot: Option<crate::alpha_mlt::AlphaSlot>,
     /// The per-face alpha read for the current formation (empty without
     /// a rule).
@@ -502,21 +475,19 @@ impl ConvectiveMixing {
         let prof = match self.conv.option {
             // The trial's speeds are the start speeds until the structure
             // writes the try's own ([`crate::conv_speed`]).
-            MltOption::Tdc(_) => face_profile_alpha::<P>(
+            MltOption::Tdc(_) => face_profile_steps::<P>(
                 state,
                 derived,
                 self.conv,
                 &glc,
                 steps_from(self.tdc_start.as_ref(), state, dt),
-                &self.alpha_face,
             )?,
-            MltOption::Henyey | MltOption::Cox => face_profile_alpha::<P>(
+            MltOption::Henyey | MltOption::Cox => face_profile_steps::<P>(
                 state,
                 derived,
                 self.conv,
                 &glc,
                 Vec::new(),
-                &self.alpha_face,
             )?,
         };
         work.record(WorkEvent::ProviderZones, 0);

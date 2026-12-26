@@ -22,6 +22,9 @@ use spyres_next_micro::{nuclides, species_of_net};
 use spyres_next_num::Exact;
 use spyres_next_star::consts::YEAR;
 use spyres_next_star::hooks::{AlphaRule, AlphaView};
+use spyres_next_star::overshoot::{
+    BdyLoc, OvershootSet, Scheme, ZoneLoc, ZoneType,
+};
 use spyres_next_star::run::Micro;
 use spyres_next_star::{StarConfig, StarRecipe};
 use spyres_next_toy::model::zams_model;
@@ -91,6 +94,20 @@ fn config() -> StarConfig {
     let mut cfg = StarConfig::new("basic.net", 0.02, 1.89);
     cfg.reimers_eta = 1e1;
     cfg.cool_wind_full_on_t = 1e9;
+    // A stage of the mixing that reads the rule's value: the overshoot
+    // scale height is limited by the size of the convective core where
+    // `alpha_mlt(k) Hp` exceeds it (`overshoot_utils.f90:219`). The
+    // structure and its mixing-length theory never read the rule.
+    cfg.overshoot.sets = vec![OvershootSet {
+        scheme: Scheme::Exponential,
+        zone_type: ZoneType::Any,
+        zone_loc: ZoneLoc::Core,
+        bdy_loc: BdyLoc::Top,
+        f: 0.014,
+        f0: 0.004,
+        d0: 0.0,
+        delta0: 1.0,
+    }];
     cfg
 }
 
@@ -207,11 +224,12 @@ fn the_retry_is_solved_with_the_alpha_of_its_own_state() {
     let constant = |a: f64| -> AlphaRule {
         Arc::new(move |v: &AlphaView<'_>| Ok(Some(vec![a; v.state.n_zones()])))
     };
-    // The first try at 1.6 and the retry at 1.89, against both tries at
-    // one of the two.
-    let mixed = bits(&second_step(by_mass(1.89, 1.6, &m0), &m0));
+    // The first try at 0.01, which leaves the overshoot scale height
+    // unlimited, and the retry at 1.89, which limits it by the size of the
+    // core, against both tries at one of the two.
+    let mixed = bits(&second_step(by_mass(1.89, 0.01, &m0), &m0));
     let at_retry = bits(&second_step(constant(1.89), &m0));
-    let at_first = bits(&second_step(constant(1.6), &m0));
+    let at_first = bits(&second_step(constant(0.01), &m0));
     let differing = |a: &[u64], b: &[u64]| {
         assert_eq!(a.len(), b.len());
         a.iter().zip(b).filter(|(x, y)| x != y).count()

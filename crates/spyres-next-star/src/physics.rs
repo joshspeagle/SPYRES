@@ -1534,14 +1534,11 @@ pub struct StarStructure {
     /// The Ledoux composition term per face, published by the mixing at
     /// the start of each try (`#2225`, P3a); `None` under Schwarzschild.
     pub face_terms: Option<crate::ledoux::FaceTerms>,
-    /// The case's `other_alpha_mlt` rule and the per-face alpha it gives,
-    /// shared with the mixing ([`crate::alpha_mlt`], `#2225`); `None`: the
-    /// scalar [`Convection::alpha`] at every face.
+    /// The case's `other_alpha_mlt` rule, which the structure forms on the
+    /// step's start state for the mixing ([`crate::alpha_mlt`], `#2225`).
+    /// The rows never read it: as in MESA their mixing-length theory takes
+    /// [`Convection::alpha`] at every face.
     pub alpha_slot: Option<crate::alpha_mlt::AlphaSlot>,
-    /// The per-face alpha of the current try (empty without a rule), read
-    /// from the slot when the structure solve is prepared and held
-    /// through its iterations.
-    alpha_face: Vec<f64>,
     /// With remeshing, the remesh plan's slot for the last iterate
     /// ([`crate::remesh::StarMesh::iterate`]): `ln P` and `eps_nuc` per cell,
     /// written after every network evaluation, so after a step it holds the
@@ -1782,7 +1779,6 @@ impl StarStructure {
             sticky: crate::sticky::GradrSticky::default(),
             face_terms: None,
             alpha_slot: None,
-            alpha_face: Vec::new(),
             plan_iterate: None,
             plan_iterate_cats: false,
             glc: Vec::new(),
@@ -1927,14 +1923,7 @@ impl StarStructure {
             } else {
                 self.eps_mdot[k]
             },
-            conv: if self.alpha_face.is_empty() {
-                self.conv
-            } else {
-                Convection {
-                    alpha: self.alpha_face[k],
-                    ..self.conv
-                }
-            },
+            conv: self.conv,
             glc: if self.glc.is_empty() {
                 0.0
             } else {
@@ -2365,12 +2354,6 @@ impl StarStructure {
                 });
             }
         }
-        if !self.alpha_face.is_empty() && self.alpha_face.len() != nz {
-            return Err(SolveError::Shape {
-                expected: nz,
-                got: self.alpha_face.len(),
-            });
-        }
         Ok(())
     }
 
@@ -2769,14 +2752,7 @@ impl StarStructure {
             } else {
                 self.glc[k]
             };
-            let conv = if self.alpha_face.is_empty() {
-                self.conv
-            } else {
-                Convection {
-                    alpha: self.alpha_face[k],
-                    ..self.conv
-                }
-            };
+            let conv = self.conv;
             let (_, face, _) = face_mixing_with(
                 &cells.plain::<Exact>(k - 1),
                 &cells.plain::<Exact>(k),
@@ -2983,19 +2959,6 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
                     message,
                 })?,
         };
-        // The try's alpha per face, held through the solve
-        // (`solver_support.f90:835`).
-        match &self.alpha_slot {
-            Some(slot) => {
-                self.alpha_face = slot.held(nz).map_err(|message| {
-                    EngineError::Component {
-                        component: "star-structure",
-                        message,
-                    }
-                })?;
-            }
-            None => self.alpha_face.clear(),
-        }
         self.m_face = face_masses(&trial.dm);
         self.dt_try = dt;
         self.sticky.start_solve(&self.ln_t_start, nz);

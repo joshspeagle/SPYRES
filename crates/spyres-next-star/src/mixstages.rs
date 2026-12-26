@@ -122,7 +122,10 @@ impl ConvectiveMixing {
 
 /// MESA's mixing table of `state` (`#2225`, P3a): the face profile `prof`
 /// (from [`face_profile_with`]) with the composition term `glc` (empty:
-/// zero), the mixing-length parameter `alpha` and the mass and charge
+/// zero), the mixing-length parameter `alpha` (which gives the mixing
+/// length, `turb_info.f90:286`), the case's `alpha_mlt` per face
+/// `alpha_face` (empty: `alpha` everywhere; read by the table's later
+/// stages only, [`crate::alpha_mlt`]) and the mass and charge
 /// numbers `(A, Z)` of each species `species` (state order; `X` and `Y`
 /// sum the species of charge 1 and 2 as MESA's `basic_composition_info`
 /// does, `chem/public/chem_lib.f90:204-218`). `cdc = D (4 pi r^2
@@ -181,13 +184,7 @@ pub fn mix_table<P: MathPolicy>(
             .collect(),
         grada,
         scale_height: prof.iter().map(|p| p.1.h_p.val()).collect(),
-        mixing_length: prof
-            .iter()
-            .enumerate()
-            .map(|(k, p)| {
-                alpha_face.get(k).copied().unwrap_or(alpha) * p.1.h_p.val()
-            })
-            .collect(),
+        mixing_length: prof.iter().map(|p| alpha * p.1.h_p.val()).collect(),
         alpha_mlt: if alpha_face.is_empty() {
             vec![alpha; nz]
         } else {

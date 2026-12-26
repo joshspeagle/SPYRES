@@ -93,31 +93,6 @@ impl Micro {
         dt: f64,
         eval: &(Derived, NetOut),
         conv: Convection,
-        iters_retries: (u64, u64),
-        walks: (bool, bool),
-    ) -> Result<(HistoryRow, u64), StarError> {
-        self.history_row_alpha(
-            state,
-            dt,
-            eval,
-            (conv, &[]),
-            iters_retries,
-            walks,
-        )
-    }
-
-    /// [`Micro::history_row`] with the case's alpha per face (`alpha[k]`
-    /// at face `k`; empty: `conv.alpha` everywhere), as the step was
-    /// solved with ([`crate::alpha_mlt`], `#2225`).
-    ///
-    /// # Errors
-    /// As [`Micro::history_row`].
-    pub fn history_row_alpha(
-        &self,
-        state: &State,
-        dt: f64,
-        eval: &(Derived, NetOut),
-        (conv, alpha): (Convection, &[f64]),
         (iters, retries): (u64, u64),
         walks: (bool, bool),
     ) -> Result<(HistoryRow, u64), StarError> {
@@ -127,7 +102,6 @@ impl Micro {
             dt,
             eval,
             conv,
-            alpha,
             self.ledoux.as_ref().map(|(eos, sm)| (eos, *sm)),
             iters,
             retries,
@@ -918,7 +892,6 @@ impl HistoryRow {
         dt: f64,
         eval: &(Derived, NetOut),
         conv: Convection,
-        alpha: &[f64],
         ledoux: Option<(
             &Arc<spyres_next_eos::FastEos>,
             crate::ledoux::Smoothing,
@@ -954,12 +927,6 @@ impl HistoryRow {
                         t.at_walking(k, outward).map_err(StarError::Model)?
                     }
                     None => 0.0,
-                };
-                // The case's per-face alpha, as the step was solved with
-                // (`#2225`, [`crate::alpha_mlt`]).
-                let conv = match alpha.get(k) {
-                    Some(&alpha) => Convection { alpha, ..conv },
-                    None => conv,
                 };
                 let (_, f, _) = face_mixing(
                     &cells.plain::<Exact>(k - 1),
@@ -1671,16 +1638,15 @@ fn start_rows(
     micro: &Micro,
     start: &State,
     cfg: &StarConfig,
-    alpha: &[f64],
 ) -> Result<(Vec<HistoryRow>, Option<(State, (Derived, NetOut))>), StarError> {
     let start_eval = micro.evaluate(start)?;
     let history = vec![
         micro
-            .history_row_alpha(
+            .history_row(
                 start,
                 start.dt,
                 &start_eval,
-                (cfg.conv, alpha),
+                cfg.conv,
                 (0, 0),
                 (true, true),
             )?
@@ -2317,9 +2283,6 @@ struct MeshHandles {
     core: Option<Arc<std::sync::Mutex<f64>>>,
     /// The same for `mass_conv_env`: the mixing's envelope mass (g).
     env: Option<Arc<std::sync::Mutex<f64>>>,
-    /// With a case's alpha rule, its per-face alpha of the latest try
-    /// ([`crate::alpha_mlt`]), for the history row.
-    alpha: Option<crate::alpha_mlt::AlphaSlot>,
     /// When `eps_mdot_factor != 0.0`, the accepted try's `eval_eps_mdot` output.
     eps_mdot:
         Option<Arc<std::sync::Mutex<Option<crate::physics::EpsMdotStepData>>>>,
@@ -2348,7 +2311,7 @@ fn star_engine(
     );
     // The case's `other_alpha_mlt`: formed by the structure when it
     // prepares the step and by the mesh after each try's mass change, read
-    // by the structure and the mixing ([`crate::alpha_mlt`], `#2225`).
+    // by the stages of the mixing table ([`crate::alpha_mlt`], `#2225`).
     if let Some(rule) = alpha_rule {
         crate::alpha_mlt::install(
             &mut comps,
@@ -2365,7 +2328,6 @@ fn star_engine(
         burn: comps.physics.burn_scheme.clone(),
         core: comps.transport.core_mass.clone(),
         env: comps.transport.env_mass.clone(),
-        alpha: comps.physics.alpha_slot.clone(),
         eps_mdot: comps.physics.eps_mdot_out.clone(),
     };
     let settings = cfg.engine_settings(species)?;
@@ -2430,22 +2392,7 @@ pub fn evolve_hooked<P: MathPolicy>(
     let alpha_rule = hooks
         .as_deref()
         .and_then(crate::hooks::StarHooks::alpha_mlt);
-    // The start row with the rule's alpha on the start state.
-    let start_alpha = match &alpha_rule {
-        Some(rule) => crate::hooks::alpha_per_face(
-            rule,
-            &crate::hooks::AlphaView {
-                state: &start,
-                species: &micro.net.species,
-                mixing_length_alpha: cfg.conv.alpha,
-            },
-        )
-        .map_err(StarError::Hook)?
-        .unwrap_or_default(),
-        None => Vec::new(),
-    };
-    let (mut history, mut kept) =
-        start_rows(&micro, &start, cfg, &start_alpha)?;
+    let (mut history, mut kept) = start_rows(&micro, &start, cfg)?;
     // MESA clips the loaded model's next step to `max_years_for_timestep`
     // (`init.f90:1052-1053`); later steps take it in the controller. The
     // start's history row keeps the step that made it.
@@ -2609,18 +2556,11 @@ pub fn evolve_hooked<P: MathPolicy>(
         if let Some(slot) = plan_slot {
             hand_to_plan(slot, engine.state(), &cur_eval, exact.as_deref());
         }
-        // The accepted try's alpha per face (the slot's last formation).
-        let row_alpha = match &mesh.alpha {
-            Some(a) => {
-                a.held(engine.state().n_zones()).map_err(StarError::Model)?
-            }
-            None => Vec::new(),
-        };
-        let (mut row, row_glc_calls) = micro.history_row_alpha(
+        let (mut row, row_glc_calls) = micro.history_row(
             engine.state(),
             dt,
             &cur_eval,
-            (cfg.conv, &row_alpha),
+            cfg.conv,
             (w.iterations, w.tries.saturating_sub(1)),
             (
                 mesh.core.is_none() || cfg.core_end_column,

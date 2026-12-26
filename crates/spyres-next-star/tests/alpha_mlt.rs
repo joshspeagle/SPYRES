@@ -4,21 +4,24 @@
 //! through the solve (`star/private/hydro_vars.f90:571-573`,
 //! `solver_support.f90:835`).
 //!
-//! The slot's contract needs no input. The structure checks run on a
-//! captured start state of `12M_pre_ms_to_core_collapse`
-//! (`SPYRES_ALPHA_CAPTURE`) with that case's rule (`run_star_extras.f90:
-//! 63-93`: alpha `x_ctrl(21) = 3.0` at face `k` where cell `k` holds
-//! `X(h1) >= x_ctrl(23) = 0.5`, else `x_ctrl(22) = 1.5`):
+//! MESA hands `alpha_mlt` to the later stages of the mixing only; its
+//! mixing-length theory and TDC take the scalar `mixing_length_alpha`
+//! (`turb_info.f90:55`, `:107-111`). The slot's contract needs no input.
+//! The other checks run on a captured start state of
+//! `12M_pre_ms_to_core_collapse` (`SPYRES_ALPHA_CAPTURE`) with that case's
+//! rule (`run_star_extras.f90:63-93`: alpha `x_ctrl(21) = 3.0` at face `k`
+//! where cell `k` holds `X(h1) >= x_ctrl(23) = 0.5`, else `x_ctrl(22) =
+//! 1.5`):
 //!
-//! * every face of the structure's rows with the rule is, bit for bit, the
-//!   face of a structure with the scalar alpha that the rule gives there;
-//! * the mixing's face profile likewise;
-//! * the rule runs once per step, however often the faces are evaluated;
-//! * mutations are caught: a rule that ignores the threshold, or reads
-//!   cell `k - 1` for face `k`, changes `gradT` or `D` at some face.
-//!
-//! The kernel with each of the two alphas is compared with the frozen
-//! engine's on the same window in `tdc_faces.rs`.
+//! * the structure's rows with the rule are, bit for bit, the rows without
+//!   it, and the rule runs once per step;
+//! * in the hydrogen envelope the rows' `gradT` is the one MESA recorded
+//!   at its first solver call on that state; with the rule's 3.0 there it
+//!   is not;
+//! * the mixing table carries the rule's value in `alpha_mlt` face by
+//!   face, while its `D`, `gradT` and mixing length are the scalar's;
+//! * mutations of the rule (threshold ignored, cell `k - 1` for face `k`)
+//!   change the table's `alpha_mlt`.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -30,7 +33,8 @@ use spyres_next_engine::state::State;
 use spyres_next_num::{CostCounters, Exact, Real};
 use spyres_next_star::alpha_mlt::AlphaSlot;
 use spyres_next_star::hooks::{AlphaRule, AlphaView};
-use spyres_next_star::mixing::{face_profile_alpha, face_profile_steps};
+use spyres_next_star::mixing::face_profile_steps;
+use spyres_next_star::mixstages::mix_table;
 use spyres_next_star::mlt::MltOption;
 use spyres_next_star::physics::StarStructure;
 use spyres_next_star::run::Micro;
@@ -101,14 +105,17 @@ fn start(dir: &std::path::Path, micro: &Micro) -> State {
 }
 
 /// `(grad_t, d_mix)` bits of every row face of a structure of `cfg`
-/// prepared on `s` (as its own trial), with `rule` if given.
+/// prepared on `s` (as its own trial), with `rule` if given and the
+/// opacity `opacity` (cm^2 g^-1) per cell.
 fn row_faces(
     cfg: &StarConfig,
     micro: &Micro,
     s: &State,
     rule: Option<AlphaRule>,
+    opacity: &[f64],
 ) -> Vec<(u64, u64)> {
-    let (d, _) = micro.evaluate(s).expect("microphysics");
+    let (mut d, _) = micro.evaluate(s).expect("microphysics");
+    d.kap.kap.val.copy_from_slice(opacity);
     let mut phys =
         StarStructure::new(cfg.conv, micro.net.clone(), micro.eos.clone());
     // The captured states carry face velocities, which need this form.
@@ -167,8 +174,14 @@ fn the_slot_fills_checks_and_holds_the_rule_alpha() {
     assert_eq!(stop.form(&s), Err("stop".into()));
 }
 
+/// Largest relative difference of the rows' `gradT` from MESA's allowed in
+/// the envelope. Set before the first run: MESA's value comes from its own
+/// start speeds, ours from the speeds after its first evaluation, which
+/// this short step (94 s) hardly changes.
+const GRAD_T_BOUND: f64 = 1e-2;
+
 #[test]
-fn every_face_takes_the_alpha_the_rule_gives_there_once_per_step() {
+fn the_rule_reaches_the_mixing_table_and_never_the_rows() {
     let Some(dir) = capture() else {
         return;
     };
@@ -179,11 +192,19 @@ fn every_face_takes_the_alpha_the_rule_gives_there_once_per_step() {
     // Faces where the case's rule gives alpha_H = 3 (cell `k` holds
     // `X(h1) >= 0.5`).
     let is_high: Vec<bool> = (0..nz).map(|k| s.x.get(h1, k) >= 0.5).collect();
-    let alpha: Vec<f64> =
-        is_high.iter().map(|h| if *h { 3.0 } else { 1.5 }).collect();
     let high = is_high.iter().filter(|h| **h).count();
     println!("{nz} cells, {high} faces at alpha 3.0");
     assert!(high > 0 && high < nz, "both alphas occur: {high} of {nz}");
+
+    // MESA's own outputs on this state. The rows take its opacity: the
+    // case selects other low-temperature tables than this test's setup,
+    // which alone moves gradr by 7 to 18 % at log T below 3.8.
+    let cap = spyres_next_capture::Capture::open(&dir).expect("capture");
+    let first = &cap.manifest.snapshots[0];
+    let mesa = cap
+        .snapshot(1, first.model, first.call)
+        .and_then(|c| c.aux())
+        .expect("MESA's outputs at its first solver call");
 
     let calls = Arc::new(AtomicUsize::new(0));
     let with = row_faces(
@@ -191,62 +212,72 @@ fn every_face_takes_the_alpha_the_rule_gives_there_once_per_step() {
         &micro,
         &s,
         Some(rule(0.5, 0, Arc::clone(&calls))),
+        &mesa.opacity,
     );
     assert_eq!(calls.load(Ordering::Relaxed), 1, "one rule call per step");
-    let at = |a: f64| row_faces(&config(a), &micro, &s, None);
-    let (lo, hi) = (at(1.5), at(3.0));
-    // Row faces start at face 1.
-    let mut differ = 0;
-    for (j, f) in with.iter().enumerate() {
-        let k = j + 1;
-        let want = if is_high[k] { hi[j] } else { lo[j] };
-        assert_eq!(*f, want, "row face {k} (alpha {})", alpha[k]);
-        differ += usize::from(lo[j] != hi[j]);
-    }
-    println!("row faces where the two alphas differ: {differ}");
-    assert!(differ > 0, "the alpha reaches gradT or D somewhere");
+    let scalar = row_faces(&config(ALPHA), &micro, &s, None, &mesa.opacity);
+    let at_three = row_faces(&config(3.0), &micro, &s, None, &mesa.opacity);
+    assert_eq!(with, scalar, "the rows take mixing_length_alpha");
+    assert_ne!(at_three, scalar, "the alpha matters to the rows");
 
-    // Mutations: the threshold ignored, and the wrong cell.
-    let ignored = row_faces(
-        &config(ALPHA),
-        &micro,
-        &s,
-        Some(rule(f64::INFINITY, 0, Arc::new(AtomicUsize::new(0)))),
-    );
-    assert_ne!(ignored, with, "a rule ignoring the threshold is caught");
-    let shifted = row_faces(
-        &config(ALPHA),
-        &micro,
-        &s,
-        Some(rule(0.5, 1, Arc::new(AtomicUsize::new(0)))),
-    );
-    let boundary = (1..nz).filter(|&k| is_high[k] != is_high[k - 1]).count();
-    println!("faces where cell k and k-1 give different alphas: {boundary}");
-    if boundary > 0 {
-        assert_ne!(shifted, with, "reading cell k - 1 is caught");
-    }
-
-    // The mixing's face profile (no TDC context: each face's alpha in the
-    // local theory), per face against the scalar profiles.
-    let (d, _) = micro.evaluate(&s).expect("microphysics");
-    let prof = |a: &[f64], scalar: f64| {
-        let cfg = config(scalar);
-        let p = if a.is_empty() {
-            face_profile_steps::<Exact>(&s, &d, cfg.conv, &[], Vec::new())
-        } else {
-            face_profile_alpha::<Exact>(&s, &d, cfg.conv, &[], Vec::new(), a)
-        }
-        .expect("profile");
-        p.iter()
-            .map(|(_, o, _)| {
-                (o.grad_t.val().to_bits(), o.d_mix.val().to_bits())
-            })
-            .collect::<Vec<_>>()
+    // MESA's gradT. Row faces start at face 1; the three faces next to
+    // the surface are left out, and so are faces within MESA's smoothing
+    // of the Ledoux composition term (3 cells) of a change of hydrogen,
+    // since these rows are given no such term.
+    let uniform = |k: usize| {
+        let x = |j: usize| s.x.get(h1, j);
+        (k - 3..=k + 3).all(|j| (x(j) - x(k)).abs() < 1e-4)
     };
-    let (mix, mlo, mhi) = (prof(&alpha, ALPHA), prof(&[], 1.5), prof(&[], 3.0));
+    let compared: Vec<usize> = (3..nz - 3)
+        .filter(|&k| {
+            is_high[k] && uniform(k) && mesa.grad_r[k] > mesa.grad_a[k]
+        })
+        .collect();
+    println!("{} convective envelope faces compared", compared.len());
+    assert!(compared.len() > 200, "the envelope is compared");
+    let worst = |rows: &[(u64, u64)]| {
+        compared
+            .iter()
+            .map(|&k| {
+                let ours = f64::from_bits(rows[k - 1].0);
+                ((ours / mesa.grad_t[k] - 1.0).abs(), k)
+            })
+            .fold((0.0, 0), |a, b| if b.0 > a.0 { b } else { a })
+    };
+    let (ours, three) = (worst(&scalar), worst(&at_three));
+    println!("gradT against MESA: alpha 1.5 {ours:?}, alpha 3.0 {three:?}");
+    assert!(ours.0 < GRAD_T_BOUND, "gradT is MESA's: {ours:?}");
+    assert!(three.0 > 0.2, "3.0 in the envelope is caught: {three:?}");
+
+    // The mixing table.
+    let (d, _) = micro.evaluate(&s).expect("microphysics");
+    let conv = config(ALPHA).conv;
+    let prof = face_profile_steps::<Exact>(&s, &d, conv, &[], Vec::new())
+        .expect("profile");
+    let table = |r: Option<AlphaRule>| {
+        let held = r.map_or_else(Vec::new, |r| {
+            let slot = AlphaSlot::new(r, Arc::clone(&micro.net.species), ALPHA);
+            slot.form(&s).expect("form");
+            slot.held(nz).expect("held")
+        });
+        let species = vec![(1.0, 1.0); s.x.n_species()];
+        mix_table::<Exact>(&s, &d, &prof, &[], (ALPHA, &held), &species)
+    };
+    let plain = table(None);
+    let count = || Arc::new(AtomicUsize::new(0));
+    let ruled = table(Some(rule(0.5, 0, count())));
     for k in 0..nz {
-        let want = if is_high[k] { mhi[k] } else { mlo[k] };
-        assert_eq!(mix[k], want, "mixing face {k} (alpha {})", alpha[k]);
+        let want: f64 = if is_high[k] { 3.0 } else { 1.5 };
+        assert_eq!(ruled.alpha_mlt[k].to_bits(), want.to_bits(), "face {k}");
     }
-    assert_ne!(mlo, mhi, "the alpha reaches the mixing faces somewhere");
+    assert_eq!(plain.alpha_mlt, vec![ALPHA; nz], "no rule");
+    assert_eq!(ruled.mixing_length, plain.mixing_length, "mixing length");
+    assert_eq!(ruled.d, plain.d, "D");
+    assert_eq!(ruled.grad_t, plain.grad_t, "gradT");
+    let ignored = table(Some(rule(f64::INFINITY, 0, count())));
+    assert_ne!(ignored.alpha_mlt, ruled.alpha_mlt, "threshold ignored");
+    let boundary = (1..nz).filter(|&k| is_high[k] != is_high[k - 1]).count();
+    assert!(boundary > 0, "the two alphas meet somewhere");
+    let shifted = table(Some(rule(0.5, 1, count())));
+    assert_ne!(shifted.alpha_mlt, ruled.alpha_mlt, "cell k - 1 is caught");
 }
