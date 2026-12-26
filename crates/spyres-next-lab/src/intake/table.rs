@@ -2497,15 +2497,27 @@ pub fn classify(
             )
         }
         "energy_eqn_option" => {
-            if text(get(name)) == "dedt" {
-                cfg.start_energy = spyres_next_star::recipe::StartEnergy::Held;
-                cfg.energy_form = spyres_next_star::physics::EnergyForm::TotalEnergy;
-                Class::Honoured(
-                    "MESA's dedt total-energy form (hydro_energy.f90:102-112), start energy held"
-                        .to_owned(),
-                )
-            } else {
-                refused(name, "only MESA's dedt energy equation")
+            match text(get(name)).as_str() {
+                "dedt" => {
+                    cfg.start_energy = spyres_next_star::recipe::StartEnergy::Held;
+                    cfg.energy_form = spyres_next_star::physics::EnergyForm::TotalEnergy;
+                    cfg.time_centered_local_work = false;
+                    Class::Honoured(
+                        "MESA's dedt total-energy form (hydro_energy.f90:102-112), start energy held"
+                            .to_owned(),
+                    )
+                }
+                "eps_grav" => {
+                    cfg.energy_form = spyres_next_star::physics::EnergyForm::LocalWork;
+                    Class::Honoured(
+                        "EnergyForm::LocalWork (-De/Dt - P D(1/rho)/Dt) with optional time-centred pressure"
+                            .to_owned(),
+                    )
+                }
+                _ => refused(
+                    name,
+                    "supported energy_eqn_option values are 'dedt' and 'eps_grav'",
+                ),
             }
         }
         // MESA turns velocity time centring on at model
@@ -2539,11 +2551,61 @@ pub fn classify(
         // Read by the eps_grav form of the energy equation and the eps_grav
         // outputs (`eps_grav.f90:145-187`); the dedt form does not use them
         // (`hydro_energy.f90:102-111`).
-        "use_time_centered_eps_grav" | "include_composition_in_eps_grav" | "eps_grav_factor" => {
-            if text(v.get(group, "energy_eqn_option", 1)) == "dedt" {
+        "use_time_centered_eps_grav" => {
+            let opt = text(v.get(group, "energy_eqn_option", 1));
+            if opt == "dedt" {
                 Class::Inert("read only by the eps_grav form of the energy equation and the eps_grav outputs; the case uses dedt")
+            } else if opt == "eps_grav" {
+                match flag(get(name)) {
+                    Some(b) => {
+                        cfg.time_centered_local_work = b;
+                        Class::Honoured(format!(
+                            "EnergyForm::LocalWork time-centred pressure = {b}"
+                        ))
+                    }
+                    None => refused(name, "use_time_centered_eps_grav must be logical"),
+                }
             } else {
-                refused(name, "only MESA's dedt energy equation")
+                refused(name, "supported energy_eqn_option values are 'dedt' and 'eps_grav'")
+            }
+        }
+        "include_composition_in_eps_grav" => {
+            let opt = text(v.get(group, "energy_eqn_option", 1));
+            if opt == "dedt" {
+                Class::Inert("read only by the eps_grav form of the energy equation and the eps_grav outputs; the case uses dedt")
+            } else if opt == "eps_grav" {
+                match flag(get(name)) {
+                    Some(b) => {
+                        cfg.start_energy = if b {
+                            spyres_next_star::recipe::StartEnergy::Held
+                        } else {
+                            spyres_next_star::recipe::StartEnergy::TrialComposition
+                        };
+                        Class::Honoured(if b {
+                            "LocalWork start energy held at old composition".to_owned()
+                        } else {
+                            "LocalWork start energy re-evaluated at trial composition".to_owned()
+                        })
+                    }
+                    None => refused(name, "include_composition_in_eps_grav must be logical"),
+                }
+            } else {
+                refused(name, "supported energy_eqn_option values are 'dedt' and 'eps_grav'")
+            }
+        }
+        "eps_grav_factor" => {
+            let opt = text(v.get(group, "energy_eqn_option", 1));
+            if opt == "dedt" {
+                Class::Inert("read only by the eps_grav form of the energy equation and the eps_grav outputs; the case uses dedt")
+            } else if opt == "eps_grav" {
+                match real(get(name)) {
+                    Some(1.0) => Class::Honoured(
+                        "eps_grav_factor = 1.0 (unscaled LocalWork)".to_owned(),
+                    ),
+                    _ => refused(name, "eps_grav_factor != 1.0 is not supported"),
+                }
+            } else {
+                refused(name, "supported energy_eqn_option values are 'dedt' and 'eps_grav'")
             }
         }
         "no_dedt_form_during_relax" => {
@@ -3094,4 +3156,104 @@ pub fn classify(
         _ => return None,
     };
     Some(class)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use spyres_next_star::physics::EnergyForm;
+    use spyres_next_star::recipe::StartEnergy;
+    use std::collections::HashMap;
+
+    struct FakeValues(HashMap<(&'static str, &'static str), ControlValue>);
+
+    impl Values for FakeValues {
+        fn get(
+            &self,
+            group: &str,
+            name: &str,
+            _k: usize,
+        ) -> Option<ControlValue> {
+            self.0.get(&(group, name)).cloned()
+        }
+
+        fn at_default(&self, group: &str, name: &str, _k: usize) -> bool {
+            !self.0.contains_key(&(group, name))
+        }
+
+        fn set_elements(&self, _group: &str, _name: &str) -> Vec<usize> {
+            Vec::new()
+        }
+    }
+
+    #[test]
+    fn eps_grav_intake_maps_local_work_options_and_refuses_factor() {
+        let mut map = HashMap::new();
+        map.insert(
+            ("controls", "energy_eqn_option"),
+            ControlValue::String("eps_grav".to_owned()),
+        );
+        map.insert(
+            ("controls", "use_time_centered_eps_grav"),
+            ControlValue::Logical(true),
+        );
+        map.insert(
+            ("controls", "include_composition_in_eps_grav"),
+            ControlValue::Logical(false),
+        );
+        map.insert(("controls", "eps_grav_factor"), ControlValue::Float(1.0));
+        let vals = FakeValues(map);
+        let mut cfg = StarConfig::new("basic.net", 0.02, 2.0);
+        let mut stops = CaseStops::default();
+
+        for name in [
+            "energy_eqn_option",
+            "use_time_centered_eps_grav",
+            "include_composition_in_eps_grav",
+            "eps_grav_factor",
+        ] {
+            let cls =
+                classify("controls", name, &vals, &mut cfg, &mut stops, false)
+                    .expect("classified");
+            assert!(
+                matches!(cls, Class::Honoured(_)),
+                "expected Honoured for {name}, got {cls:?}"
+            );
+        }
+        assert_eq!(cfg.energy_form, EnergyForm::LocalWork);
+        assert!(cfg.time_centered_local_work);
+        assert_eq!(cfg.start_energy, StartEnergy::TrialComposition);
+
+        let mut bad_map = vals.0.clone();
+        bad_map.insert(
+            ("controls", "include_composition_in_eps_grav"),
+            ControlValue::Logical(true),
+        );
+        bad_map
+            .insert(("controls", "eps_grav_factor"), ControlValue::Float(0.5));
+        let bad_vals = FakeValues(bad_map);
+        assert!(matches!(
+            classify(
+                "controls",
+                "include_composition_in_eps_grav",
+                &bad_vals,
+                &mut cfg,
+                &mut stops,
+                false,
+            ),
+            Some(Class::Honoured(_))
+        ));
+        assert_eq!(cfg.start_energy, StartEnergy::Held);
+        assert!(matches!(
+            classify(
+                "controls",
+                "eps_grav_factor",
+                &bad_vals,
+                &mut cfg,
+                &mut stops,
+                false,
+            ),
+            Some(Class::Refused { .. })
+        ));
+    }
 }

@@ -521,6 +521,10 @@ pub struct StarConfig {
     /// ([`crate::physics::EnergyForm`], `#2225`): local pressure work by
     /// default; MESA's `dedt` total-energy form under measurement.
     pub energy_form: crate::physics::EnergyForm,
+    /// Use time-centred pressure `0.5 * (P + P_start)` in
+    /// [`crate::physics::EnergyForm::LocalWork`]
+    /// (`use_time_centered_eps_grav`, default `false`).
+    pub time_centered_local_work: bool,
     /// Time discretisation of the energy equation
     /// ([`crate::physics::TimeScheme`], `#2225`): backward Euler as MESA
     /// by default; BDF2 (a departure, with the total-energy form) under
@@ -796,6 +800,7 @@ impl StarConfig {
             compose_stop: 1e-5,
             start_energy: StartEnergy::Held,
             energy_form: crate::physics::EnergyForm::LocalWork,
+            time_centered_local_work: false,
             time_scheme: crate::physics::TimeScheme::BackwardEuler,
             v_flag: None,
             a21_balance: spyres_next_net::a21::A21Balance::Conserving,
@@ -1335,6 +1340,7 @@ impl StarConfig {
                 s.held_start_energy = self.start_energy == StartEnergy::Held;
                 s.diffusion_heat = self.diffusion_heat();
                 s.energy_form = self.energy_form;
+                s.time_centered_local_work = self.time_centered_local_work;
                 s.time_scheme = self.time_scheme;
                 s.bdf_history_fault = self.bdf_history_fault;
                 s.history_split_volume = self.mesh_split_slopes;
@@ -1625,6 +1631,7 @@ impl StarConfig {
             kap,
             start_energy,
             energy_form,
+            time_centered_local_work,
             time_scheme,
             v_flag,
             a21_balance,
@@ -1767,6 +1774,7 @@ impl StarConfig {
             ),
             ("start_energy", d(start_energy)),
             ("energy_form", d(energy_form)),
+            ("time_centered_local_work", d(time_centered_local_work)),
             ("time_scheme", d(time_scheme)),
             ("v_flag", d(v_flag)),
             ("a21_balance", a21_balance.name().to_owned()),
