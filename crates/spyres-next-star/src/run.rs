@@ -1549,7 +1549,7 @@ fn check_wind_controls_supported(
 /// Returns [`StarError::Model`] when a non-default control needs an unsupplied
 /// input or valid timestep, or when `eval_mdot` rejects the wind controls or
 /// stellar surface inputs.
-pub fn wind_mass_rate(
+pub fn wind_mass_rate_with<P: MathPolicy>(
     cfg: &StarConfig,
     s: &State,
     species: &Species,
@@ -1561,9 +1561,26 @@ pub fn wind_mass_rate(
     }
     check_wind_controls_supported(&w, s.dt)?;
     let m: f64 = s.dm.iter().sum::<f64>() + s.inner.m;
-    let r = Exact::exp(s.ln_r[0]);
-    let l = s.lum[0];
-    let teff = Exact::pow(l / (FOUR_PI * r * r * SIGMA_SB), 0.25);
+    // MESA's photosphere is the outer face whenever tau_factor >= 1
+    // (`get_phot_info`, `star/private/star_utils.f90:1149-1151`; the
+    // engine has no tau_factor below 1): L is max(1, L(1)), Teff its black
+    // body temperature at r(1) (`star_utils.f90:1103-1106`,
+    // `atm/public/atm_lib.f90:90`). The wind gets `L_phot * Lsun`, with
+    // `L_phot = L / Lsun` (`evolve.f90:427`, `star_utils.f90:1109-1110`),
+    // and forms R1 from it and Teff (`winds.f90:81-84`).
+    let r = P::exp(s.ln_r[0]);
+    let l_face = s.lum[0].max(1.0);
+    let teff = P::pow(l_face / (FOUR_PI * r * r * SIGMA_SB), 0.25);
+    let l = (l_face / L_SUN) * L_SUN;
+    let r1 = (l
+        / (crate::consts::PI
+            * crate::consts::A_RAD
+            * crate::consts::C_LIGHT
+            * teff
+            * teff
+            * teff
+            * teff))
+        .sqrt();
     let h1_idx = species.index("h1");
     let he4_idx = species.index("he4");
     let surface_h1 = h1_idx.map_or(0.0, |i| s.x.get(i, 0));
@@ -1578,7 +1595,7 @@ pub fn wind_mass_rate(
     let inputs = crate::winds::WindStarInputs {
         l_surf: l,
         m_surf: m,
-        r_surf: r,
+        r_surf: r1,
         t_surf: teff,
         cgrav_surf: spyres_next_micro::consts::STANDARD_CGRAV,
         surface_h1,
@@ -1587,13 +1604,13 @@ pub fn wind_mass_rate(
         center_h1,
         center_he4,
         prev_ledd: f64::INFINITY,
-        starting_t_center: Exact::exp(s.ln_t[nz - 1]),
+        starting_t_center: P::exp(s.ln_t[nz - 1]),
         dt: s.dt,
         star_mass_msun: m / M_SUN,
         he_core_mass_msun: 0.0,
         co_core_mass_msun: 0.0,
     };
-    let res = crate::winds::eval_mdot(&w, &inputs)?;
+    let res = crate::winds::eval_mdot_with::<P>(&w, &inputs)?;
     if res.mstar_dot == 0.0 {
         return Ok(None);
     }
@@ -1605,6 +1622,18 @@ pub fn wind_mass_rate(
         accreted_x: x.iter().map(|v| v / sum).collect(),
         accreted_j: 0.0,
     }))
+}
+
+/// [`wind_mass_rate_with`] under [`Exact`], the engine's policy.
+///
+/// # Errors
+/// As [`wind_mass_rate_with`].
+pub fn wind_mass_rate(
+    cfg: &StarConfig,
+    s: &State,
+    species: &Species,
+) -> Result<Option<MassRate>, StarError> {
+    wind_mass_rate_with::<Exact>(cfg, s, species)
 }
 
 /// The history row of the start state and, when the energy check is on,

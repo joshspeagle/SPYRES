@@ -1436,6 +1436,16 @@ pub const NAMED: &[(&str, &str)] = &[
     ("controls", "reimers_scaling_factor"),
     ("controls", "blocker_scaling_factor"),
     ("controls", "hot_wind_scheme"),
+    ("controls", "vink_scaling_factor"),
+    ("controls", "de_jager_scaling_factor"),
+    ("controls", "van_loon_scaling_factor"),
+    ("controls", "nieuwenhuijzen_scaling_factor"),
+    ("controls", "bjorklund_scaling_factor"),
+    ("controls", "dutch_scaling_factor"),
+    ("controls", "dutch_wind_lowt_scheme"),
+    ("controls", "max_t_center_for_any_mass_loss"),
+    ("controls", "max_t_center_for_full_mass_loss"),
+    ("controls", "use_other_wind"),
     ("controls", "cool_wind_full_on_t"),
     ("controls", "hot_wind_full_on_t"),
     ("controls", "eps_mdot_factor"),
@@ -2629,63 +2639,7 @@ pub fn classify(
             }
             table_push(cfg, n, real(get(n))?)
         }
-        "cool_wind_rgb_scheme" | "reimers_scaling_factor" => {
-            use spyres_next_star::winds::WindScheme;
-            match text(v.get(group, "cool_wind_rgb_scheme", 1)).as_str() {
-                "" => {
-                    cfg.winds.cool_wind_rgb_scheme = WindScheme::None;
-                    cfg.winds.reimers_scaling_factor = 0.0;
-                    cfg.reimers_eta = 0.0;
-                    Class::Honoured("no RGB wind".to_owned())
-                }
-                "Reimers" => {
-                    let eta = real(v.get(group, "reimers_scaling_factor", 1))?;
-                    cfg.winds.cool_wind_rgb_scheme = WindScheme::Reimers;
-                    cfg.winds.reimers_scaling_factor = eta;
-                    cfg.reimers_eta = eta;
-                    Class::Honoured(format!("Reimers RGB wind, eta {eta}"))
-                }
-                _ => refused(
-                    "cool_wind_rgb_scheme",
-                    "only the Reimers RGB wind (P7)",
-                ),
-            }
-        }
-        "cool_wind_agb_scheme"
-        | "rgb_to_agb_wind_switch"
-        | "blocker_scaling_factor" => {
-            use spyres_next_star::winds::WindScheme;
-            match text(v.get(group, "cool_wind_agb_scheme", 1)).as_str() {
-                "" => {
-                    cfg.winds.cool_wind_agb_scheme = WindScheme::None;
-                    cfg.winds.blocker_scaling_factor = 0.0;
-                    Class::Honoured("no AGB wind".to_owned())
-                }
-                "Blocker" => {
-                    let eta = real(v.get(group, "blocker_scaling_factor", 1))?;
-                    let sw = real(v.get(group, "rgb_to_agb_wind_switch", 1))?;
-                    cfg.winds.cool_wind_agb_scheme = WindScheme::Blocker;
-                    cfg.winds.blocker_scaling_factor = eta;
-                    cfg.winds.rgb_to_agb_wind_switch = sw;
-                    Class::Honoured(format!(
-                        "Blocker AGB wind, eta {eta}, switch {sw:e}"
-                    ))
-                }
-                _ => refused(
-                    "cool_wind_agb_scheme",
-                    "only the Blocker AGB wind (P7)",
-                ),
-            }
-        }
-        "hot_wind_scheme" => {
-            if text(get(name)).is_empty() {
-                cfg.winds.hot_wind_scheme =
-                    spyres_next_star::winds::WindScheme::None;
-                Class::Honoured("no hot wind".to_owned())
-            } else {
-                refused(name, "no hot wind (P7)")
-            }
-        }
+        n if super::winds::KEYS.contains(&n) => super::winds::classify(n, v, cfg),
         "cool_wind_full_on_t" | "hot_wind_full_on_t" => {
             let cool = real(v.get(group, "cool_wind_full_on_t", 1))?;
             let hot = real(v.get(group, "hot_wind_full_on_t", 1))?;

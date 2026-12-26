@@ -36,6 +36,7 @@ pub mod read;
 pub mod rotation;
 pub mod start;
 mod table;
+mod winds;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;

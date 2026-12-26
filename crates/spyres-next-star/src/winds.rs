@@ -28,10 +28,10 @@ const VINK_Z_SOLAR: f64 = 0.019;
 /// (`star/private/winds.f90:481`).
 const BJORKLUND_Z_SOLAR: f64 = 0.014;
 
-/// Correctly rounded `10^x` via [`Exact::pow`].
+/// `10^x` under the policy `P` ([`MathPolicy::exp10`]).
 #[inline]
-fn exp10(x: f64) -> f64 {
-    Exact::pow(10.0, x)
+fn exp10<P: MathPolicy>(x: f64) -> f64 {
+    P::exp10(x)
 }
 
 /// Square `x * x`.
@@ -143,7 +143,7 @@ pub fn eval_reimers_wind(
 /// `eta` (`Blocker_scaling_factor`, dimensionless).
 #[must_use]
 #[inline]
-pub fn eval_blocker_wind(
+pub fn eval_blocker_wind_with<P: MathPolicy>(
     l_surf: f64,
     m_surf: f64,
     r_surf: f64,
@@ -154,8 +154,20 @@ pub fn eval_blocker_wind(
     w_reimers_1
         * eta
         * 4.83e-9
-        * Exact::pow(m_surf / M_SUN, -2.1)
-        * Exact::pow(l_surf / L_SUN, 2.7)
+        * P::pow(m_surf / M_SUN, -2.1)
+        * P::pow(l_surf / L_SUN, 2.7)
+}
+
+/// [`eval_blocker_wind_with`] under [`Exact`], the engine's policy.
+#[must_use]
+#[allow(clippy::too_many_arguments)]
+pub fn eval_blocker_wind(
+    l_surf: f64,
+    m_surf: f64,
+    r_surf: f64,
+    eta: f64,
+) -> f64 {
+    eval_blocker_wind_with::<Exact>(l_surf, m_surf, r_surf, eta)
 }
 
 /// Vink, de Koter & Lamers (2001) OB-star line-driven wind mass-loss rate
@@ -168,7 +180,7 @@ pub fn eval_blocker_wind(
 /// Inputs: `l_surf` (`erg s^-1`), `m_surf` (`g`), `t_surf` (`K`),
 /// `z_surf` (mass fraction, dimensionless), `eta` (`Vink_scaling_factor`).
 #[must_use]
-pub fn eval_vink_wind(
+pub fn eval_vink_wind_with<P: MathPolicy>(
     l_surf: f64,
     m_surf: f64,
     t_surf: f64,
@@ -183,8 +195,7 @@ pub fn eval_vink_wind(
     } else {
         let teff_jump = 1.0e3
             * (61.2
-                + 2.59
-                    * (-13.636 + 0.889 * Exact::log10(z_surf / VINK_Z_SOLAR)));
+                + 2.59 * (-13.636 + 0.889 * P::log10(z_surf / VINK_Z_SOLAR)));
         let d_t = 100.0;
         if t_surf > teff_jump + d_t {
             1.0
@@ -197,32 +208,45 @@ pub fn eval_vink_wind(
 
     // `star/private/winds.f90:518-531`
     let w1 = if alfa > 0.0 {
-        let vinf_div_vesc = 2.6 * Exact::pow(z_surf / VINK_Z_SOLAR, 0.13);
-        let log_mdot = -6.697 + 2.194 * Exact::log10(l_surf / L_SUN / 1.0e5)
-            - 1.313 * Exact::log10(m_surf / M_SUN / 30.0)
-            - 1.226 * Exact::log10(vinf_div_vesc / 2.0)
-            + 0.933 * Exact::log10(t_surf / 4.0e4)
-            - 10.92 * pow2(Exact::log10(t_surf / 4.0e4))
-            + 0.85 * Exact::log10(z_surf / VINK_Z_SOLAR);
-        exp10(log_mdot)
+        let vinf_div_vesc = 2.6 * P::pow(z_surf / VINK_Z_SOLAR, 0.13);
+        let log_mdot = -6.697 + 2.194 * P::log10(l_surf / L_SUN / 1.0e5)
+            - 1.313 * P::log10(m_surf / M_SUN / 30.0)
+            - 1.226 * P::log10(vinf_div_vesc / 2.0)
+            + 0.933 * P::log10(t_surf / 4.0e4)
+            - 10.92 * pow2(P::log10(t_surf / 4.0e4))
+            + 0.85 * P::log10(z_surf / VINK_Z_SOLAR);
+        exp10::<P>(log_mdot)
     } else {
         0.0
     };
 
     // `star/private/winds.f90:534-547`
     let w2 = if alfa < 1.0 {
-        let vinf_div_vesc = 1.3 * Exact::pow(z_surf / VINK_Z_SOLAR, 0.13);
-        let log_mdot = -6.688 + 2.210 * Exact::log10(l_surf / L_SUN / 1.0e5)
-            - 1.339 * Exact::log10(m_surf / M_SUN / 30.0)
-            - 1.601 * Exact::log10(vinf_div_vesc / 2.0)
-            + 1.07 * Exact::log10(t_surf / 2.0e4)
-            + 0.85 * Exact::log10(z_surf / VINK_Z_SOLAR);
-        exp10(log_mdot)
+        let vinf_div_vesc = 1.3 * P::pow(z_surf / VINK_Z_SOLAR, 0.13);
+        let log_mdot = -6.688 + 2.210 * P::log10(l_surf / L_SUN / 1.0e5)
+            - 1.339 * P::log10(m_surf / M_SUN / 30.0)
+            - 1.601 * P::log10(vinf_div_vesc / 2.0)
+            + 1.07 * P::log10(t_surf / 2.0e4)
+            + 0.85 * P::log10(z_surf / VINK_Z_SOLAR);
+        exp10::<P>(log_mdot)
     } else {
         0.0
     };
 
     (alfa * w1 + (1.0 - alfa) * w2) * eta
+}
+
+/// [`eval_vink_wind_with`] under [`Exact`], the engine's policy.
+#[must_use]
+#[allow(clippy::too_many_arguments)]
+pub fn eval_vink_wind(
+    l_surf: f64,
+    m_surf: f64,
+    t_surf: f64,
+    z_surf: f64,
+    eta: f64,
+) -> f64 {
+    eval_vink_wind_with::<Exact>(l_surf, m_surf, t_surf, z_surf, eta)
 }
 
 /// Björklund et al. (2023) radiation-driven O-star wind mass-loss rate
@@ -233,7 +257,7 @@ pub fn eval_vink_wind(
 /// `z_surf` (mass fraction), `cgrav_surf` (`cm^3 g^-1 s^-2`),
 /// `eta` (`Bjorklund_scaling_factor`).
 #[must_use]
-pub fn eval_bjorklund_wind(
+pub fn eval_bjorklund_wind_with<P: MathPolicy>(
     l_surf: f64,
     m_surf: f64,
     t_surf: f64,
@@ -243,12 +267,28 @@ pub fn eval_bjorklund_wind(
 ) -> f64 {
     let m_eff = m_surf
         * (1.0 - 0.34 * l_surf / (FOUR_PI * C_LIGHT * cgrav_surf * m_surf));
-    let log_w = -5.52 + 2.39 * Exact::log10(l_surf / (1.0e6 * L_SUN))
-        - 1.48 * Exact::log10(m_eff / (4.5e1 * M_SUN))
-        + 2.12 * Exact::log10(t_surf / 4.5e4)
-        + (0.75 - 1.87 * Exact::log10(t_surf / 4.5e4))
-            * Exact::log10(z_surf / BJORKLUND_Z_SOLAR);
-    eta * exp10(log_w)
+    let log_w = -5.52 + 2.39 * P::log10(l_surf / (1.0e6 * L_SUN))
+        - 1.48 * P::log10(m_eff / (4.5e1 * M_SUN))
+        + 2.12 * P::log10(t_surf / 4.5e4)
+        + (0.75 - 1.87 * P::log10(t_surf / 4.5e4))
+            * P::log10(z_surf / BJORKLUND_Z_SOLAR);
+    eta * exp10::<P>(log_w)
+}
+
+/// [`eval_bjorklund_wind_with`] under [`Exact`], the engine's policy.
+#[must_use]
+#[allow(clippy::too_many_arguments)]
+pub fn eval_bjorklund_wind(
+    l_surf: f64,
+    m_surf: f64,
+    t_surf: f64,
+    z_surf: f64,
+    cgrav_surf: f64,
+    eta: f64,
+) -> f64 {
+    eval_bjorklund_wind_with::<Exact>(
+        l_surf, m_surf, t_surf, z_surf, cgrav_surf, eta,
+    )
 }
 
 /// Nieuwenhuijzen & de Jager (1990) empirical wind mass-loss rate
@@ -259,17 +299,29 @@ pub fn eval_bjorklund_wind(
 /// `eta` (`Nieuwenhuijzen_scaling_factor`).
 #[must_use]
 #[inline]
-pub fn eval_nieuwenhuijzen_wind(
+pub fn eval_nieuwenhuijzen_wind_with<P: MathPolicy>(
     l_surf: f64,
     m_surf: f64,
     r_surf: f64,
     eta: f64,
 ) -> f64 {
     let log_w = -14.02
-        + 1.24 * Exact::log10(l_surf / L_SUN)
-        + 0.16 * Exact::log10(m_surf / M_SUN)
-        + 0.81 * Exact::log10(r_surf / R_SUN);
-    eta * exp10(log_w)
+        + 1.24 * P::log10(l_surf / L_SUN)
+        + 0.16 * P::log10(m_surf / M_SUN)
+        + 0.81 * P::log10(r_surf / R_SUN);
+    eta * exp10::<P>(log_w)
+}
+
+/// [`eval_nieuwenhuijzen_wind_with`] under [`Exact`], the engine's policy.
+#[must_use]
+#[allow(clippy::too_many_arguments)]
+pub fn eval_nieuwenhuijzen_wind(
+    l_surf: f64,
+    m_surf: f64,
+    r_surf: f64,
+    eta: f64,
+) -> f64 {
+    eval_nieuwenhuijzen_wind_with::<Exact>(l_surf, m_surf, r_surf, eta)
 }
 
 /// de Jager et al. (1988) cool-star wind mass-loss rate (`Msun yr^-1`,
@@ -280,11 +332,21 @@ pub fn eval_nieuwenhuijzen_wind(
 /// (`de_Jager_scaling_factor`).
 #[must_use]
 #[inline]
+pub fn eval_de_jager_wind_with<P: MathPolicy>(
+    l_surf: f64,
+    t_surf: f64,
+    eta: f64,
+) -> f64 {
+    let log_w =
+        1.769 * P::log10(l_surf / L_SUN) - 1.676 * P::log10(t_surf) - 8.158;
+    eta * exp10::<P>(log_w)
+}
+
+/// [`eval_de_jager_wind_with`] under [`Exact`], the engine's policy.
+#[must_use]
+#[allow(clippy::too_many_arguments)]
 pub fn eval_de_jager_wind(l_surf: f64, t_surf: f64, eta: f64) -> f64 {
-    let log_w = 1.769 * Exact::log10(l_surf / L_SUN)
-        - 1.676 * Exact::log10(t_surf)
-        - 8.158;
-    eta * exp10(log_w)
+    eval_de_jager_wind_with::<Exact>(l_surf, t_surf, eta)
 }
 
 /// van Loon et al. (2005) dust-driven supergiant/AGB wind mass-loss rate
@@ -295,10 +357,21 @@ pub fn eval_de_jager_wind(l_surf: f64, t_surf: f64, eta: f64) -> f64 {
 /// (`van_Loon_scaling_factor`).
 #[must_use]
 #[inline]
+pub fn eval_van_loon_wind_with<P: MathPolicy>(
+    l_surf: f64,
+    t_surf: f64,
+    eta: f64,
+) -> f64 {
+    let log_w = -5.65 + 1.05 * P::log10(l_surf / (1.0e4 * L_SUN))
+        - 6.3 * P::log10(t_surf / 3.5e3);
+    eta * exp10::<P>(log_w)
+}
+
+/// [`eval_van_loon_wind_with`] under [`Exact`], the engine's policy.
+#[must_use]
+#[allow(clippy::too_many_arguments)]
 pub fn eval_van_loon_wind(l_surf: f64, t_surf: f64, eta: f64) -> f64 {
-    let log_w = -5.65 + 1.05 * Exact::log10(l_surf / (1.0e4 * L_SUN))
-        - 6.3 * Exact::log10(t_surf / 3.5e3);
-    eta * exp10(log_w)
+    eval_van_loon_wind_with::<Exact>(l_surf, t_surf, eta)
 }
 
 /// Nugis & Lamers (2000) Wolf-Rayet wind mass-loss rate (`Msun yr^-1`,
@@ -309,17 +382,29 @@ pub fn eval_van_loon_wind(l_surf: f64, t_surf: f64, eta: f64) -> f64 {
 /// `eta` (`Dutch_scaling_factor`).
 #[must_use]
 #[inline]
-pub fn eval_nugis_lamers_wind(
+pub fn eval_nugis_lamers_wind_with<P: MathPolicy>(
     l_surf: f64,
     y_surf: f64,
     z_surf: f64,
     eta: f64,
 ) -> f64 {
     1.0e-11
-        * Exact::pow(l_surf / L_SUN, 1.29)
-        * Exact::pow(y_surf, 1.7)
-        * Exact::sqrt(z_surf)
+        * P::pow(l_surf / L_SUN, 1.29)
+        * P::pow(y_surf, 1.7)
+        * P::sqrt(z_surf)
         * eta
+}
+
+/// [`eval_nugis_lamers_wind_with`] under [`Exact`], the engine's policy.
+#[must_use]
+#[allow(clippy::too_many_arguments)]
+pub fn eval_nugis_lamers_wind(
+    l_surf: f64,
+    y_surf: f64,
+    z_surf: f64,
+    eta: f64,
+) -> f64 {
+    eval_nugis_lamers_wind_with::<Exact>(l_surf, y_surf, z_surf, eta)
 }
 
 /// Composite Dutch wind mass-loss rate (`Msun yr^-1`, positive for mass
@@ -330,7 +415,7 @@ pub fn eval_nugis_lamers_wind(
 /// `t_surf <= 10_000 K`, and linear blending in `t_surf` between them.
 #[must_use]
 #[allow(clippy::too_many_arguments)]
-pub fn eval_dutch_wind(
+pub fn eval_dutch_wind_with<P: MathPolicy>(
     l_surf: f64,
     m_surf: f64,
     r_surf: f64,
@@ -343,16 +428,20 @@ pub fn eval_dutch_wind(
 ) -> f64 {
     let eval_high = || {
         if x_surf < 0.4 {
-            eval_nugis_lamers_wind(l_surf, y_surf, z_surf, 1.0)
+            eval_nugis_lamers_wind_with::<P>(l_surf, y_surf, z_surf, 1.0)
         } else {
-            eval_vink_wind(l_surf, m_surf, t_surf, z_surf, 1.0)
+            eval_vink_wind_with::<P>(l_surf, m_surf, t_surf, z_surf, 1.0)
         }
     };
     let eval_low = || match low_t_scheme {
-        DutchLowTScheme::DeJager => eval_de_jager_wind(l_surf, t_surf, 1.0),
-        DutchLowTScheme::VanLoon => eval_van_loon_wind(l_surf, t_surf, 1.0),
+        DutchLowTScheme::DeJager => {
+            eval_de_jager_wind_with::<P>(l_surf, t_surf, 1.0)
+        }
+        DutchLowTScheme::VanLoon => {
+            eval_van_loon_wind_with::<P>(l_surf, t_surf, 1.0)
+        }
         DutchLowTScheme::Nieuwenhuijzen => {
-            eval_nieuwenhuijzen_wind(l_surf, m_surf, r_surf, 1.0)
+            eval_nieuwenhuijzen_wind_with::<P>(l_surf, m_surf, r_surf, 1.0)
         }
         DutchLowTScheme::Unknown => 0.0,
     };
@@ -371,6 +460,33 @@ pub fn eval_dutch_wind(
         (1.0 - alfa) * w1 + alfa * w2
     };
     eta * w
+}
+
+/// [`eval_dutch_wind_with`] under [`Exact`], the engine's policy.
+#[must_use]
+#[allow(clippy::too_many_arguments)]
+pub fn eval_dutch_wind(
+    l_surf: f64,
+    m_surf: f64,
+    r_surf: f64,
+    t_surf: f64,
+    x_surf: f64,
+    y_surf: f64,
+    z_surf: f64,
+    low_t_scheme: DutchLowTScheme,
+    eta: f64,
+) -> f64 {
+    eval_dutch_wind_with::<Exact>(
+        l_surf,
+        m_surf,
+        r_surf,
+        t_surf,
+        x_surf,
+        y_surf,
+        z_surf,
+        low_t_scheme,
+        eta,
+    )
 }
 
 /// Super-Eddington wind mass-loss rate (`g s^-1`, `>= 0.0`;
@@ -408,7 +524,10 @@ pub fn eval_super_eddington_wind(
 /// Inputs: `star_mass_msun` (`Msun`), `lg_max_abs_mdot`
 /// (`log10(|mdot| / (Msun yr^-1))`).
 #[must_use]
-pub fn relax_max_abs_mdot(star_mass_msun: f64, lg_max_abs_mdot: f64) -> f64 {
+pub fn relax_max_abs_mdot_with<P: MathPolicy>(
+    star_mass_msun: f64,
+    lg_max_abs_mdot: f64,
+) -> f64 {
     let lg = if lg_max_abs_mdot <= -100.0 {
         if star_mass_msun < 0.003 {
             -7.0
@@ -424,7 +543,14 @@ pub fn relax_max_abs_mdot(star_mass_msun: f64, lg_max_abs_mdot: f64) -> f64 {
     } else {
         lg_max_abs_mdot
     };
-    exp10(lg) * (M_SUN / YEAR)
+    exp10::<P>(lg) * (M_SUN / YEAR)
+}
+
+/// [`relax_max_abs_mdot_with`] under [`Exact`], the engine's policy.
+#[must_use]
+#[allow(clippy::too_many_arguments)]
+pub fn relax_max_abs_mdot(star_mass_msun: f64, lg_max_abs_mdot: f64) -> f64 {
+    relax_max_abs_mdot_with::<Exact>(star_mass_msun, lg_max_abs_mdot)
 }
 
 /// Wind and fixed mass-change controls with MESA `26.4.1` defaults
@@ -604,7 +730,7 @@ pub struct WindResult {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn eval_scheme_checked(
+fn eval_scheme_checked<P: MathPolicy>(
     scheme: WindScheme,
     dutch_low_t: DutchLowTScheme,
     eta: f64,
@@ -632,26 +758,32 @@ fn eval_scheme_checked(
         WindScheme::Reimers => {
             eval_reimers_wind(star.l_surf, star.m_surf, star.r_surf, eta)
         }
-        WindScheme::Blocker => {
-            eval_blocker_wind(star.l_surf, star.m_surf, star.r_surf, eta)
-        }
-        WindScheme::Vink => eval_vink_wind(
+        WindScheme::Blocker => eval_blocker_wind_with::<P>(
+            star.l_surf,
+            star.m_surf,
+            star.r_surf,
+            eta,
+        ),
+        WindScheme::Vink => eval_vink_wind_with::<P>(
             star.l_surf,
             star.m_surf,
             star.t_surf,
             star.z_surf,
             eta,
         ),
-        WindScheme::Nieuwenhuijzen => {
-            eval_nieuwenhuijzen_wind(star.l_surf, star.m_surf, star.r_surf, eta)
-        }
+        WindScheme::Nieuwenhuijzen => eval_nieuwenhuijzen_wind_with::<P>(
+            star.l_surf,
+            star.m_surf,
+            star.r_surf,
+            eta,
+        ),
         WindScheme::DeJager => {
-            eval_de_jager_wind(star.l_surf, star.t_surf, eta)
+            eval_de_jager_wind_with::<P>(star.l_surf, star.t_surf, eta)
         }
         WindScheme::VanLoon => {
-            eval_van_loon_wind(star.l_surf, star.t_surf, eta)
+            eval_van_loon_wind_with::<P>(star.l_surf, star.t_surf, eta)
         }
-        WindScheme::Bjorklund => eval_bjorklund_wind(
+        WindScheme::Bjorklund => eval_bjorklund_wind_with::<P>(
             star.l_surf,
             star.m_surf,
             star.t_surf,
@@ -659,7 +791,7 @@ fn eval_scheme_checked(
             star.cgrav_surf,
             eta,
         ),
-        WindScheme::Dutch => eval_dutch_wind(
+        WindScheme::Dutch => eval_dutch_wind_with::<P>(
             star.l_surf,
             star.m_surf,
             star.r_surf,
@@ -751,7 +883,7 @@ fn apply_wind_post_gates(
 /// Returns [`StarError::Model`] if `hot_wind_full_on_t < cool_wind_full_on_t`,
 /// if a requested scheme is [`WindScheme::Other`] (deferred), or if the
 /// Reimers base wind is non-positive or non-finite.
-pub fn eval_mdot(
+pub fn eval_mdot_with<P: MathPolicy>(
     ctrl: &WindControls,
     star: &WindStarInputs,
 ) -> Result<WindResult, StarError> {
@@ -793,7 +925,7 @@ pub fn eval_mdot(
     let hot_on = ctrl.hot_wind_full_on_t;
     let cool_on = ctrl.cool_wind_full_on_t;
     let hot_w = if star.t_surf >= cool_on {
-        eval_scheme_checked(
+        eval_scheme_checked::<P>(
             ctrl.hot_wind_scheme,
             ctrl.dutch_wind_lowt_scheme,
             ctrl.scheme_eta(ctrl.hot_wind_scheme),
@@ -810,7 +942,7 @@ pub fn eval_mdot(
         } else {
             ctrl.cool_wind_rgb_scheme
         };
-        eval_scheme_checked(
+        eval_scheme_checked::<P>(
             cool_scheme,
             ctrl.dutch_wind_lowt_scheme,
             ctrl.scheme_eta(cool_scheme),
@@ -862,6 +994,17 @@ pub fn eval_mdot(
         super_eddington_mdot: sedd_mdot,
         using_wind_scheme,
     })
+}
+
+/// [`eval_mdot_with`] under [`Exact`], the engine's policy.
+///
+/// # Errors
+/// As [`eval_mdot_with`].
+pub fn eval_mdot(
+    ctrl: &WindControls,
+    star: &WindStarInputs,
+) -> Result<WindResult, StarError> {
+    eval_mdot_with::<Exact>(ctrl, star)
 }
 
 /// Downward inter-cell mass flux `F[0..=nz]` (`g`) from per-cell mass changes

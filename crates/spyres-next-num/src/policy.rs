@@ -95,6 +95,12 @@ pub trait MathPolicy:
     fn log10(x: f64) -> f64;
     /// Power `x^y`.
     fn pow(x: f64, y: f64) -> f64;
+    /// `10^x`; [`MathPolicy::pow`] with base 10 unless a policy says
+    /// otherwise.
+    #[must_use]
+    fn exp10(x: f64) -> f64 {
+        Self::pow(10.0, x)
+    }
     /// Square root (correctly rounded under both policies by IEEE 754).
     #[must_use]
     fn sqrt(x: f64) -> f64 {
