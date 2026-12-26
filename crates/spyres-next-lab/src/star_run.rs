@@ -1580,6 +1580,10 @@ pub fn run_with(
     }
     let w = &res.work;
     let mut txt = format!("engine: {}\n{preamble}", crate::ENGINE_STAMP);
+    if let Some(why) = &res.brunt_n2_comp_err {
+        eprintln!("warning: brunt_N2_composition_term skipped: {why}");
+        let _ = writeln!(txt, "brunt_N2_composition_term: skipped ({why})");
+    }
     // A prescribed step the run did not take (#2226): in a case run
     // MESA's step limits act as rails and cut a frozen schedule, and a
     // retry shortens a step; either way the run is off the schedule.

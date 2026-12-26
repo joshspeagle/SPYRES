@@ -514,10 +514,24 @@ mod tests {
         // q = [0.1, 0.15, 0.2]; m_enclosed(k=1) = 1 + (4 + 6) = 11, r = 8.
         let q_f1 = (0.15 * 2.0 + 0.1 * 4.0) / 6.0;
         let g1 = G * 11.0 / 64.0;
-        assert!((n2[1] - g1 * g1 * q_f1 * 0.25).abs() <= 1e-15);
+        let exp1 = g1 * g1 * q_f1 * 0.25;
+        assert!(exp1 != 0.0);
+        assert!(
+            ((n2[1] - exp1) / exp1).abs() <= 1e-14,
+            "n2[1]={:e} exp1={:e}",
+            n2[1],
+            exp1
+        );
         // m_enclosed(k=2) = 1 + 6 = 7, r = 5.
         let q_f2 = (0.2 * 4.0 + 0.15 * 6.0) / 10.0;
         let g2 = G * 7.0 / 25.0;
-        assert!((n2[2] - g2 * g2 * q_f2 * -0.5).abs() <= 1e-15);
+        let exp2 = g2 * g2 * q_f2 * -0.5;
+        assert!(exp2 != 0.0);
+        assert!(
+            ((n2[2] - exp2) / exp2).abs() <= 1e-14,
+            "n2[2]={:e} exp2={:e}",
+            n2[2],
+            exp2
+        );
     }
 }

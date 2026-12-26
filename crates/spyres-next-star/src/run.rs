@@ -1540,8 +1540,12 @@ pub struct RunOutput {
     /// or when they report nothing.
     pub ending: Option<crate::hooks::Ending>,
     /// `brunt_N2_composition_term` (s^-2) on the final state, computed
-    /// once at end-of-run for the end profile (`None` on relax runs).
+    /// once at end-of-run for the end profile (`None` on relax runs or
+    /// when evaluation failed — see [`Self::brunt_n2_comp_err`]).
     pub brunt_n2_comp: Option<Vec<f64>>,
+    /// Why end-of-run `brunt_N2_composition_term` was skipped, when an
+    /// error occurred; the finished run itself is preserved.
+    pub brunt_n2_comp_err: Option<String>,
 }
 
 /// The work before a run's first step (`#2225`): the microphysics built
@@ -2998,26 +3002,26 @@ pub(crate) fn evolve_core(
         }
         None => None,
     };
-    let brunt_n2_comp = if relax {
-        None
+    let (brunt_n2_comp, brunt_n2_comp_err) = if relax {
+        (None, None)
     } else {
-        let eos_arc = match &micro.ledoux {
-            Some((e, _)) => Arc::clone(e),
-            None => Arc::new(
-                spyres_next_eos::FastEos::new(micro.eos.chem_id().to_vec())
-                    .map_err(|e| StarError::Model(e.to_string()))?,
-            ),
-        };
-        let end_eval = micro.evaluate(engine.state())?;
-        Some(
+        capture_end_brunt_n2(|| {
+            let eos_arc = match &micro.ledoux {
+                Some((e, _)) => Arc::clone(e),
+                None => Arc::new(
+                    spyres_next_eos::FastEos::new(micro.eos.chem_id().to_vec())
+                        .map_err(|e| e.to_string())?,
+                ),
+            };
+            let end_eval =
+                micro.evaluate(engine.state()).map_err(|e| e.to_string())?;
             crate::ledoux_term::brunt_n2_composition_term::<Exact>(
                 engine.state(),
                 &end_eval.0,
                 &eos_arc,
                 cfg.brunt_b_smoothing,
             )
-            .map_err(StarError::Model)?,
-        )
+        })
     };
     Ok(RunOutput {
         history,
@@ -3035,5 +3039,35 @@ pub(crate) fn evolve_core(
         redos,
         ending,
         brunt_n2_comp,
+        brunt_n2_comp_err,
     })
+}
+
+/// Captures an end-of-run `brunt_N2_composition_term` evaluation without
+/// aborting a finished run: `Ok(v)` returns `(Some(v), None)` and `Err(e)`
+/// returns `(None, Some(e))`.
+pub fn capture_end_brunt_n2(
+    eval: impl FnOnce() -> Result<Vec<f64>, String>,
+) -> (Option<Vec<f64>>, Option<String>) {
+    match eval() {
+        Ok(vals) => (Some(vals), None),
+        Err(err) => (None, Some(err)),
+    }
+}
+
+#[cfg(test)]
+mod brunt_n2_tests {
+    use super::capture_end_brunt_n2;
+
+    #[test]
+    fn forced_brunt_n2_error_preserves_run_and_reports_reason() {
+        let (vals, err) =
+            capture_end_brunt_n2(|| Err("forced EOS failure".to_owned()));
+        assert!(vals.is_none());
+        assert_eq!(err.as_deref(), Some("forced EOS failure"));
+
+        let (vals_ok, err_ok) = capture_end_brunt_n2(|| Ok(vec![0.0, 1.5]));
+        assert_eq!(vals_ok, Some(vec![0.0, 1.5]));
+        assert!(err_ok.is_none());
+    }
 }
