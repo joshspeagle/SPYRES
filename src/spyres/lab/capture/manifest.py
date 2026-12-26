@@ -71,6 +71,12 @@ PROFILE_PRECISION_NOTE = (
 )
 """Precision caveat recorded in ``[step_end]`` for profile captures."""
 
+MODEL_SIDECAR_NOTE = (
+    "Full-precision MESA .mod files written at the end of each listed "
+    "model N; model N-1 is the exact pre-diffusion starting state of step N."
+)
+"""Provenance note recorded in ``[model_sidecars]``."""
+
 QUANTITIES = (
     "start_state",
     "micro_inputs",
@@ -228,6 +234,7 @@ def build_manifest(
     step_start: Mapping[str, Any] | None = None,
     step_start_missing: str | None = None,
     step_end: Mapping[str, Any] | None = None,
+    model_sidecars: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Assembles a manifest document.
 
@@ -357,6 +364,12 @@ def build_manifest(
     if step_end is not None:
         _validate_step_end(step_end, paths={f.path for f in files})
         doc["step_end"] = dict(step_end)
+    if model_sidecars is not None:
+        _validate_model_sidecars(
+            model_sidecars,
+            files_by_path={f.path: f.facility for f in files},
+        )
+        doc["model_sidecars"] = dict(model_sidecars)
     if gaps:
         doc["gaps"] = [dict(g) for g in gaps]
     return doc
@@ -379,6 +392,54 @@ def _is_sha256(value: Any) -> bool:
         and len(value) == 64
         and all(ch in "0123456789abcdef" for ch in value)
     )
+
+
+def _validate_model_sidecars(
+    ms: Any,
+    files_by_path: Mapping[str, str],
+) -> None:
+    """Validates a ``[model_sidecars]`` table against snapshot files."""
+    if not isinstance(ms, Mapping):
+        raise ValueError("model_sidecars must be a table")
+    if ms.get("state_point") != "step_end":
+        raise ValueError("model_sidecars.state_point must be 'step_end'")
+    if ms.get("source") != "write_model_with_profile":
+        raise ValueError(
+            "model_sidecars.source must be 'write_model_with_profile'"
+        )
+    note = ms.get("note")
+    if not isinstance(note, str) or not note.strip():
+        raise ValueError("model_sidecars.note must be a non-empty string")
+    models = ms.get("models")
+    if (
+        not isinstance(models, list)
+        or not models
+        or not all(
+            isinstance(m, int) and not isinstance(m, bool) and m >= 1
+            for m in models
+        )
+    ):
+        raise ValueError(
+            "model_sidecars.models must be a non-empty list of positive ints"
+        )
+    ms_files = ms.get("files")
+    if (
+        not isinstance(ms_files, list)
+        or not ms_files
+        or not all(isinstance(p, str) for p in ms_files)
+    ):
+        raise ValueError(
+            "model_sidecars.files must be a non-empty list of strings"
+        )
+    for rel in ms_files:
+        facility = files_by_path.get(rel)
+        if facility is None:
+            raise ValueError(f"model_sidecars.files names unlisted {rel!r}")
+        if facility != "model":
+            raise ValueError(
+                f"model_sidecars.files entry {rel!r} must have "
+                f"facility='model', got {facility!r}"
+            )
 
 
 def _validate_step_end(se: Any, paths: set[str]) -> None:
@@ -462,6 +523,7 @@ def read_manifest(snapshot: pathlib.Path) -> dict[str, Any]:
     ):
         raise ValueError("engine.capture_commit must be a string")
     paths: set[str] = set()
+    files_by_path: dict[str, str] = {}
     dumps_listed: set[str] = set()
     for f in doc.get("files", []):
         path = f["path"]
@@ -472,6 +534,7 @@ def read_manifest(snapshot: pathlib.Path) -> dict[str, Any]:
         paths.add(path)
         if f["role"] not in ROLES or f["facility"] not in FACILITIES:
             raise ValueError(f"{path}: unknown role or facility")
+        files_by_path[path] = f["facility"]
         sha = f["sha256"]
         if len(sha) != 64 or any(ch not in "0123456789abcdef" for ch in sha):
             raise ValueError(f"{path}: malformed sha256")
@@ -518,6 +581,8 @@ def read_manifest(snapshot: pathlib.Path) -> dict[str, Any]:
             raise ValueError("step_start_missing must be a non-empty string")
     if "step_end" in doc:
         _validate_step_end(doc["step_end"], paths)
+    if "model_sidecars" in doc:
+        _validate_model_sidecars(doc["model_sidecars"], files_by_path)
     return doc
 
 

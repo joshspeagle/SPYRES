@@ -2666,3 +2666,284 @@ def test_history_columns_activation_staging_and_silicon_burn_targets(
     assert w20.status == "ready"
     assert w20.profile_columns == expected_pcols
     assert w20.history_columns == expected_hcols
+
+
+def test_model_sidecars_replace_profile_columns_and_15m_core_edge_models(
+    tmp_path: pathlib.Path,
+) -> None:
+    """``write_model_with_profile``, ``replace_profile_columns``, and recipe."""
+    from spyres.lab.capture.runner import (
+        _filter_profiles_to_keep,
+        _stage_profile_mesa_dir,
+    )
+
+    # (a) Recipe validation rules.
+    for extra, pat in (
+        ("write_model_with_profile = true\n", "write_model_with_profile"),
+        ("replace_profile_columns = true\n", "replace_profile_columns"),
+        (
+            "profiles = true\nreplace_profile_columns = true\n",
+            "non-empty profile_columns",
+        ),
+    ):
+        bad = tmp_path / f"bad_{abs(hash(extra))}.toml"
+        bad.write_text(
+            'schema = "spyres-capture-targets/1"\n'
+            "[[targets]]\n"
+            'name = "t"\nsuite = "star"\ncase = "c"\npart = 1\n'
+            'part_inlist = "inlist"\nnvar = 7\n'
+            "[[targets.windows]]\n"
+            'label = "w"\nmodels = "1-2"\n' + extra
+        )
+        with pytest.raises(ValueError, match=pat):
+            load_recipe(bad)
+
+    # (b) Staging injects write_model_with_profile and replaces profile_columns.
+    mesa_dir = tmp_path / "mesa"
+    case_dir = mesa_dir / "star" / "test_suite" / "mod_case"
+    case_dir.mkdir(parents=True)
+    (case_dir / "inlist_header").write_text(
+        "&controls\n  profile_interval = 100\n/\n"
+    )
+    orig_pcols = "zone\nmass\nlogT\nlogRho\nlogR\n"
+    (case_dir / "profile_columns.list").write_text(orig_pcols)
+    win = Window(
+        label="cm",
+        models=(1, 2, 3),
+        keep=(1, 3),
+        profiles=True,
+        profile_interval=1,
+        profile_columns=("zone", "mass"),
+        write_model_with_profile=True,
+        replace_profile_columns=True,
+    )
+    target = Target(
+        name="mc",
+        suite="star",
+        case="mod_case",
+        part=1,
+        part_inlist="inlist_header",
+        nvar=12,
+        op_split_burn=False,
+        rotation=False,
+        consumers=(),
+        windows=(win,),
+    )
+    dst_case = _stage_profile_mesa_dir(
+        mesa_dir, target, win, tmp_path / "stage_ok"
+    )
+    assert (case_dir / "profile_columns.list").read_text() == orig_pcols
+    staged_inlist = (dst_case / "inlist_header").read_text()
+    assert "write_model_with_profile = .true." in staged_inlist
+    assert "write_profiles_flag = .true." in staged_inlist
+    assert "profile_interval = 1" in staged_inlist
+    assert (dst_case / "profile_columns.list").read_text() == "zone\nmass\n"
+
+    # Multi-token column rejected by replace_profile_columns.
+    t_multi = Target(
+        name="mcm",
+        suite="star",
+        case="mod_case",
+        part=1,
+        part_inlist="inlist_header",
+        nvar=12,
+        op_split_burn=False,
+        rotation=False,
+        consumers=(),
+        windows=(
+            Window(
+                label="bad",
+                models=(1,),
+                profiles=True,
+                profile_columns=("bad col",),
+                replace_profile_columns=True,
+            ),
+        ),
+    )
+    with pytest.raises(ValueError, match="single tokens"):
+        _stage_profile_mesa_dir(
+            mesa_dir, t_multi, t_multi.window("bad"), tmp_path / "stage_bad"
+        )
+
+    # (c) .mod keep filtering & missing-.mod failure.
+    snap = tmp_path / "snap"
+    logs = snap / "trace" / "LOGS"
+    logs.mkdir(parents=True)
+    (logs / "profiles.index").write_text(
+        "           3 models.    lines hold model number, priority, "
+        "and profile number.\n"
+        "           1           1           1\n"
+        "           2           1           2\n"
+        "           3           1           3\n"
+    )
+    for n in (1, 2, 3):
+        (logs / f"profile{n}.data").write_text(f"d{n}\n")
+        (logs / f"profile{n}.mod").write_text(f"m{n}\n")
+    kept = _filter_profiles_to_keep(snap, {1, 3}, expect_model_sidecars=True)
+    assert kept == [1, 3]
+    assert sorted(p.name for p in logs.iterdir()) == [
+        "profile1.data",
+        "profile1.mod",
+        "profile3.data",
+        "profile3.mod",
+        "profiles.index",
+    ]
+    (logs / "profile3.mod").unlink()
+    with pytest.raises(ValueError, match=r"missing sidecar \.mod"):
+        _filter_profiles_to_keep(snap, {1, 3}, expect_model_sidecars=True)
+
+    # (d) End-to-end assemble() + manifest roundtrip + verify() validation.
+    (logs / "profile3.mod").write_text("m3\n")
+    (logs / "history.data").write_text(
+        "1\n2\n3\n4\n"
+        "1 2 3\n"
+        "model_number star_age surf_avg_omega\n"
+        "1 1.0 0.0\n"
+        "2 2.0 0.0\n"
+        "3 3.0 0.0\n"
+    )
+    (snap / "stepdump.raw.txt").write_text(
+        "RUN 1\n"
+        "NAMES 1 1 1 0 2 lnd\n"
+        "EQNAMES 1 1 equ\n"
+        "CALL 1 1 3ff0000000000000 0000000000000000 0000000000000000 0 0\n"
+        "STATE 1 1 1 0000000000000000\n"
+        "DM 1 1 1 3ff0000000000000\n"
+        "AUX 1 1 1 0000000000000000 0000000000000000 0000000000000000 "
+        "0000000000000000 0000000000000000 0000000000000000 0000000000000000 "
+        "0000000000000000 0000000000000000 0000000000000000\n"
+        "EQU 1 1 1 0000000000000000\n"
+        "CALL 1 3 3ff0000000000000 0000000000000000 0000000000000000 0 0\n"
+        "STATE 1 3 1 0000000000000000\n"
+        "DM 1 3 1 3ff0000000000000\n"
+        "AUX 1 3 1 0000000000000000 0000000000000000 0000000000000000 "
+        "0000000000000000 0000000000000000 0000000000000000 0000000000000000 "
+        "0000000000000000 0000000000000000 0000000000000000\n"
+        "EQU 1 3 1 0000000000000000\n"
+        "DONE\n"
+    )
+    h_sha = "a" * 64
+    win_asm = Window(
+        label="cm",
+        models=(1, 2, 3),
+        keep=(1, 3),
+        profiles=True,
+        profile_interval=1,
+        profile_columns=("zone", "mass"),
+        write_model_with_profile=True,
+        replace_profile_columns=True,
+    )
+    target_asm = Target(
+        name="mc",
+        suite="star",
+        case="mod_case",
+        part=1,
+        part_inlist="inlist_header",
+        nvar=1,
+        op_split_burn=False,
+        rotation=False,
+        consumers=(),
+        windows=(win_asm,),
+    )
+    out = assemble(
+        snap,
+        target_asm,
+        win_asm,
+        engine={
+            "name": "mesa-26.4.1",
+            "version": "0.2.0",
+            "version_line": "0.2.0",
+            "commit": "test-engine-commit",
+            "command": ["spyres"],
+            "numerics_mode": "strict",
+        },
+        env={},
+        created_at="2026-12-26T00:00:00.000000Z",
+        profiles_info={
+            "history_sha256": h_sha,
+            "baseline_history_sha256": h_sha,
+        },
+    )
+    assert out.ok
+    assert mf.verify(snap) == []
+    doc = mf.read_manifest(snap)
+    ms = doc["model_sidecars"]
+    assert ms == {
+        "state_point": "step_end",
+        "source": "write_model_with_profile",
+        "note": mf.MODEL_SIDECAR_NOTE,
+        "models": [1, 3],
+        "files": ["trace/LOGS/profile1.mod", "trace/LOGS/profile3.mod"],
+    }
+    by_path = {f["path"]: f for f in doc["files"]}
+    for rel in ms["files"]:
+        assert by_path[rel]["role"] == "artifact"
+        assert by_path[rel]["facility"] == "model"
+
+    # Reject invalid [model_sidecars] entries in read_manifest.
+    mpath = snap / mf.MANIFEST_NAME
+    orig_m = mpath.read_text(encoding="utf-8")
+    for old, new, pat in (
+        (
+            'source = "write_model_with_profile"',
+            'source = "other"',
+            "model_sidecars.source",
+        ),
+        (
+            'files = ["trace/LOGS/profile1.mod", "trace/LOGS/profile3.mod"]',
+            'files = ["trace/LOGS/profile999.mod"]',
+            "unlisted",
+        ),
+        (
+            'files = ["trace/LOGS/profile1.mod", "trace/LOGS/profile3.mod"]',
+            'files = ["trace/LOGS/profile1.data"]',
+            "facility='model'",
+        ),
+    ):
+        mpath.write_text(orig_m.replace(old, new, 1), encoding="utf-8")
+        with pytest.raises(ValueError, match=pat):
+            mf.read_manifest(snap)
+    mpath.write_text(orig_m, encoding="utf-8")
+
+    # (e) Committed 1.5M:core-edge-models recipe validation.
+    recipes = load_recipe(RECIPE)
+    wm = recipes["1.5M"].window("core-edge-models")
+    assert wm.models == tuple(range(74, 375))
+    assert wm.keep == (
+        74,
+        79,
+        84,
+        89,
+        94,
+        99,
+        104,
+        109,
+        114,
+        119,
+        124,
+        329,
+        334,
+        339,
+        344,
+        349,
+        354,
+        359,
+        364,
+        369,
+        374,
+    )
+    assert wm.profiles is True
+    assert wm.profile_interval == 1
+    assert wm.write_model_with_profile is True
+    assert wm.replace_profile_columns is True
+    assert wm.profile_columns == (
+        "zone",
+        "mass",
+        "mixing_type",
+        "log_D_mix",
+        "gradL",
+        "gradr",
+        "grada",
+    )
+    assert wm.optional is True
+    assert wm.status == "ready"
