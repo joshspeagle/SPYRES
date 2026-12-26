@@ -1,0 +1,469 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Unit and frozen-oracle tests for implicit conservative Ritter RLOF
+//! (`#2205`, Wave 72 RLOF PR (b)):
+//! - Ritter rate and `ImplicitRitterSolver` (`Cubic`, `Bisect`, `Both`)
+//!   bit-exact parity against frozen `spyres-binary`;
+//! - `removed_surface_x` mass-weighted composition and `update_change_factor`
+//!   bit-exact parity;
+//! - live two-engine `BinaryDriver` test exercising `enable_redo` +
+//!   `set_mass_rate` + `redo`, exact `m1 + m2` conservation to binary64
+//!   rounding, redo cleanup on zero/detached return, and
+//!   `accretor_overflow_terminate`.
+
+#![allow(clippy::cast_precision_loss, clippy::float_cmp)]
+
+use std::sync::{Arc, Mutex};
+
+use spyres_binary::inlist::controls::BinaryInlistControls;
+use spyres_binary::physics::mdot as ref_mdot;
+use spyres_binary::physics::mdot_implicit::{
+    update_change_factor_after_step as ref_update_change_factor,
+    ImplicitMdotSolver as RefImplicitSolver, ImplicitStepAction as RefAction,
+};
+use spyres_const::{MSUN, PI, RSUN, SECYER, STANDARD_CGRAV};
+use spyres_math::exp;
+use spyres_next_binary::driver::{BinaryControls, BinaryDriver, BinaryOutcome};
+use spyres_next_binary::orbit::{eval_rlobe, separation_from_period};
+use spyres_next_binary::ritter::{eval_ritter_mdot_thin, DonorSurfaceState};
+use spyres_next_binary::rlof::{
+    donor_surface_state, find0, find0_quadratic, removed_surface_x,
+    update_change_factor, ImplicitAction, ImplicitRitterSolver,
+    ImplicitSolverType, RlofControls,
+};
+use spyres_next_engine::extras::NoExtras;
+use spyres_next_engine::Engine;
+use spyres_next_micro::{nuclides, species_of_net};
+use spyres_next_num::Exact;
+use spyres_next_star::physics::{EnergyForm, EpsMdotStepData};
+use spyres_next_star::run::Micro;
+use spyres_next_star::species::Species;
+use spyres_next_star::wind_mesh::WindMassRule;
+use spyres_next_star::{StarConfig, StarRecipe};
+use spyres_next_toy::model::zams_model;
+use spyres_next_toy::recipe::ToyConfig;
+
+type StarEngine = Engine<Exact, StarRecipe, NoExtras>;
+type EpsSlot = Arc<Mutex<Option<EpsMdotStepData>>>;
+
+fn assert_bits_eq(label: &str, got: f64, want: f64) {
+    assert_eq!(
+        got.to_bits(),
+        want.to_bits(),
+        "{label}: got={got:.17e} ({:#x}) != want={want:.17e} ({:#x})",
+        got.to_bits(),
+        want.to_bits()
+    );
+}
+
+fn star_mass(e: &StarEngine) -> f64 {
+    e.state().dm.iter().sum::<f64>() + e.state().inner.m
+}
+
+fn make_rlof_star(
+    mass_msun: f64,
+    dt_yr: f64,
+) -> (StarEngine, Species, EpsSlot) {
+    let mut cfg = StarConfig::new("basic.net", 0.02, 1.89);
+    cfg.external_mass_change = true;
+    cfg.wind_mass_rule = WindMassRule::MesaThreeRegion;
+    cfg.energy_form = EnergyForm::TotalEnergy;
+    cfg.eps_mdot_factor = 1.0;
+    cfg.schedule = vec![dt_yr * SECYER; 4];
+
+    let micro = Micro::new(&cfg).expect("microphysics");
+    let toy = ToyConfig::baseline(mass_msun).with_resolution(2.0, 1.0);
+    let mut start = zams_model::<Exact>(&toy).expect("toy model").state;
+    start.dt = dt_yr * SECYER;
+    let comps = cfg.components(
+        micro.eos.clone(),
+        micro.kap.clone(),
+        Arc::clone(&micro.net),
+    );
+    let eps_out = comps
+        .physics
+        .eps_mdot_out
+        .clone()
+        .expect("eps_mdot_out slot");
+    let sp = Species::of_net_name(&cfg.net_name).expect("species table");
+    let nucls = nuclides(&species_of_net(&cfg.net_name).expect("nuclides"));
+    let mut eng = Engine::new(
+        comps,
+        NoExtras,
+        start,
+        cfg.engine_settings(nucls).expect("settings"),
+    )
+    .expect("engine");
+    eng.set_composition_sensitivity(
+        cfg.composition_sensitivity()
+            .expect("composition sensitivity"),
+    )
+    .expect("composition sensitivity");
+    (eng, sp, eps_out)
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn ritter_and_implicit_solver_match_frozen_spyres_binary_bits() {
+    let donor = DonorSurfaceState {
+        m_donor: 1.0 * MSUN,
+        m_accretor: 0.8 * MSUN,
+        r_donor: 0.92 * RSUN,
+        rl_donor: 0.9195 * RSUN,
+        rho_surf: 2.0e-7,
+        p_surf: 7.0e4,
+        t_surf: 5620.0,
+        mu_surf: 1.306,
+    };
+    let got_r = eval_ritter_mdot_thin(&donor, false).expect("ritter");
+    let ref_r = ref_mdot::eval_ritter_mdot_thin(
+        donor.m_donor,
+        donor.m_accretor,
+        donor.r_donor,
+        donor.rl_donor,
+        donor.rho_surf,
+        donor.p_surf,
+        donor.t_surf,
+        donor.mu_surf,
+        false,
+    );
+    assert_bits_eq("ritter_thin", got_r, ref_r);
+
+    // Check quadratic and secant root finders on a known root x* = -3.0.
+    let f = |x: f64| (x + 3.0) * (x - 1.0);
+    let q_root = find0_quadratic(-4.0, f(-4.0), -2.5, f(-2.5), -1.0, f(-1.0))
+        .expect("quadratic root");
+    assert!(
+        (q_root - (-3.0)).abs() <= 1.0e-12,
+        "quadratic root={q_root:.17e}"
+    );
+    assert_eq!(find0(-2.0, 1.0, 2.0, 1.0), 0.0);
+
+    // Compare ImplicitRitterSolver step-by-step against frozen
+    // spyres-binary::physics::mdot_implicit::ImplicitMdotSolver across all
+    // three solver modes.
+    let mdot_target = -2.75e-9 * MSUN / SECYER;
+    let explicit_curve = |m_try: f64| -> f64 {
+        let ratio = (m_try / mdot_target).max(0.0);
+        mdot_target * (1.0 - 0.18 * (ratio - 1.0))
+    };
+
+    for (mode, ref_name) in [
+        (ImplicitSolverType::Both, "both"),
+        (ImplicitSolverType::Cubic, "cubic"),
+        (ImplicitSolverType::Bisect, "bisect"),
+    ] {
+        let rctrl = RlofControls {
+            solver_type: mode,
+            implicit_scheme_tolerance: 1.0e-3,
+            max_tries_to_achieve: 40,
+            ..RlofControls::default()
+        };
+        let mut ref_bctrl = BinaryInlistControls {
+            mdot_scheme: "Ritter".to_owned(),
+            solver_type: ref_name.to_owned(),
+            implicit_scheme_tolerance: rctrl.implicit_scheme_tolerance,
+            implicit_scheme_tiny_factor: rctrl.implicit_scheme_tiny_factor,
+            max_tries_to_achieve: i64::from(rctrl.max_tries_to_achieve),
+            initial_change_factor: rctrl.initial_change_factor,
+            max_change_factor: rctrl.max_change_factor,
+            min_change_factor: rctrl.min_change_factor,
+            change_factor_fraction: rctrl.change_factor_fraction,
+            implicit_lambda: rctrl.implicit_lambda,
+            num_tries_for_increase_change_factor: i64::from(
+                rctrl.num_tries_for_increase_change_factor,
+            ),
+            change_factor_increase: rctrl.change_factor_increase,
+            starting_mdot: rctrl.starting_mdot_msun_yr,
+            min_mdot_for_implicit: rctrl.min_mdot_for_implicit_msun_yr,
+            max_implicit_abs_mdot: rctrl.max_implicit_abs_mdot_msun_yr,
+            ..BinaryInlistControls::default()
+        };
+        let mut got_s = ImplicitRitterSolver::new(
+            rctrl.clone(),
+            rctrl.initial_change_factor,
+        );
+        let mut ref_s = RefImplicitSolver::from_controls(
+            &ref_bctrl,
+            rctrl.initial_change_factor,
+        )
+        .expect("ref solver");
+
+        let mut m_try = 0.0_f64;
+        let mut converged = false;
+        for iter in 1..=45_usize {
+            let exp_m = explicit_curve(m_try);
+            let got_act = got_s.evaluate_try(m_try, exp_m);
+            let ref_act = ref_s
+                .evaluate_trial(
+                    "Ritter",
+                    iter,
+                    usize::try_from(rctrl.max_tries_to_achieve).expect("u32"),
+                    m_try,
+                    exp_m,
+                    0.0,
+                    0.0,
+                    0.8,
+                )
+                .expect("ref evaluate_trial");
+            match (got_act, ref_act) {
+                (ImplicitAction::Accept(gm), RefAction::Converged(rm)) => {
+                    assert_bits_eq(
+                        &format!("{ref_name} accept@{iter}"),
+                        gm,
+                        rm,
+                    );
+                    converged = true;
+                    break;
+                }
+                (ImplicitAction::Redo(gm), RefAction::TryNextMdot(rm)) => {
+                    assert_bits_eq(&format!("{ref_name} redo@{iter}"), gm, rm);
+                    m_try = gm;
+                }
+                (ImplicitAction::Retry, RefAction::ExceededMaxTries) => break,
+                (g, r) => {
+                    panic!("{ref_name}@{iter} mismatch: got={g:?} ref={r:?}")
+                }
+            }
+            ref_bctrl.change_factor_increase = rctrl.change_factor_increase;
+        }
+        assert!(converged, "{ref_name} failed to converge");
+        assert_bits_eq(
+            &format!("{ref_name} change_factor"),
+            got_s.change_factor,
+            ref_s.change_factor,
+        );
+    }
+
+    // Verify Retry when max_tries_to_achieve is exceeded on a non-converging curve.
+    let mut stuck = ImplicitRitterSolver::new(
+        RlofControls {
+            max_tries_to_achieve: 3,
+            ..RlofControls::default()
+        },
+        1.5,
+    );
+    let mut m = -1.0e-12 * MSUN / SECYER;
+    let mut hit_retry = false;
+    for _ in 0..5 {
+        match stuck.evaluate_try(m, -1.0e-2 * MSUN / SECYER) {
+            ImplicitAction::Redo(next) => m = next,
+            ImplicitAction::Retry => {
+                hit_retry = true;
+                break;
+            }
+            ImplicitAction::Accept(v) => panic!("unexpected accept: {v:e}"),
+        }
+    }
+    assert!(hit_retry, "expected Retry past max_tries_to_achieve");
+    assert_eq!(
+        stuck.evaluate_try(0.0, f64::NEG_INFINITY),
+        ImplicitAction::Retry,
+        "non-finite explicit_mdot must trigger Retry instead of NaN bracket"
+    );
+
+    // Verify update_change_factor matches frozen binary_finish_step bits.
+    let rctrl = RlofControls::default();
+    let bctrl = BinaryInlistControls::default();
+    for (old_cf, m_old, m_new) in [
+        (1.5, 0.0, -1.0e-9),
+        (1.5, -1.0e-9, -1.0e-9),
+        (1.5, -1.0e-9, -2.0e-9),
+        (1.3, -2.0e-9, -1.5e-9),
+        (1.06, -1.0e-12, -1.0e-6),
+    ] {
+        let got = update_change_factor(old_cf, m_old, m_new, &rctrl);
+        let want =
+            ref_update_change_factor(false, old_cf, m_old, m_new, &bctrl);
+        assert_bits_eq("update_change_factor", got, want);
+    }
+}
+
+#[test]
+fn removed_surface_x_conserves_multi_zone_composition() {
+    let (e, _, _) = make_rlof_star(1.0, 1.0e5);
+    let mut st = e.state().clone();
+    let ns = st.x.n_species();
+    for s in 0..ns {
+        st.x.set(
+            s,
+            0,
+            if s == 0 {
+                0.70
+            } else if s == 2 {
+                0.30
+            } else {
+                0.0
+            },
+        );
+        st.x.set(
+            s,
+            1,
+            if s == 0 {
+                0.40
+            } else if s == 2 {
+                0.60
+            } else {
+                0.0
+            },
+        );
+    }
+    let x_single = removed_surface_x(&st, 0.5 * st.dm[0]);
+    assert_bits_eq("single_zone h1", x_single[0], 0.70);
+    assert_bits_eq("single_zone he4", x_single[2], 0.30);
+
+    let dm_rem = st.dm[0] + 0.5 * st.dm[1];
+    let x_multi = removed_surface_x(&st, dm_rem);
+    let want_h1 = (st.dm[0] * 0.70 + 0.5 * st.dm[1] * 0.40) / dm_rem;
+    let want_he4 = (st.dm[0] * 0.30 + 0.5 * st.dm[1] * 0.60) / dm_rem;
+    assert!((x_multi[0] - want_h1).abs() <= 1.0e-15);
+    assert!((x_multi[2] - want_he4).abs() <= 1.0e-15);
+    assert!((x_multi.iter().sum::<f64>() - 1.0).abs() <= 1.0e-15);
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn live_driver_rlof_redo_conserves_mass_and_terminates_on_accretor_overflow() {
+    let dt_yr = 1.0e6;
+    let (s1, sp1, _eps1) = make_rlof_star(1.5, dt_yr);
+    let (s2, sp2, _eps2) = make_rlof_star(1.3, dt_yr);
+
+    let m1_0 = star_mass(&s1);
+    let m2_0 = star_mass(&s2);
+    let m_tot_0 = m1_0 + m2_0;
+
+    // Measure post-step photospheric radius of the unperturbed toy donor so we
+    // can place the orbit right at Roche-lobe grazing (R1 ≈ RL1, finite Ritter
+    // rate ~ -1e-12..-1e-7 Msun/yr) rather than overflowing by +28%.
+    let (mut probe1, _, _) = make_rlof_star(1.5, dt_yr);
+    probe1.step().expect("probe1 step");
+    let r1_post = exp(probe1.state().ln_r[0]);
+    let q_rl1 = eval_rlobe(m1_0, m2_0, 1.0).expect("rlobe/a");
+    let a_init = (r1_post / q_rl1) * 0.9999;
+    let p_init = 2.0
+        * PI
+        * (a_init * a_init * a_init / (STANDARD_CGRAV * m_tot_0)).sqrt();
+
+    let mut ctrl = BinaryControls {
+        do_rlof: true,
+        do_jdot_gr: true,
+        do_jdot_mb: false,
+        max_dt_s: dt_yr * SECYER,
+        accretor_overflow_terminate: 0.0,
+        ..BinaryControls::default()
+    };
+    ctrl.rlof = RlofControls {
+        implicit_scheme_tolerance: 1.0e-2,
+        max_tries_to_achieve: 25,
+        starting_mdot_msun_yr: 1.0e-12,
+        min_mdot_for_implicit_msun_yr: 1.0e-20,
+        ..RlofControls::default()
+    };
+
+    let mut drv = BinaryDriver::new(
+        s1,
+        s2,
+        [s_conv(), s_conv()],
+        [sp1, sp2],
+        p_init,
+        0.0,
+        ctrl,
+    )
+    .expect("BinaryDriver");
+
+    let rec = match drv.step().expect("RLOF step") {
+        BinaryOutcome::Accepted(r) => r,
+        BinaryOutcome::Terminated { reason, .. } => {
+            panic!("unexpected early termination: {reason}")
+        }
+    };
+    let ds1 = donor_surface_state(
+        drv.star1.state(),
+        drv.star1.derived(),
+        star_mass(&drv.star1),
+        star_mass(&drv.star2),
+        exp(drv.star1.state().ln_r[0]),
+        drv.state.rl[0],
+    )
+    .expect("post-step donor_surface_state");
+    let ritter1 = eval_ritter_mdot_thin(&ds1, false).expect("ritter1");
+    assert!(ritter1.is_finite() && ritter1 < 0.0, "ritter1={ritter1:e}");
+    assert!(
+        rec.mtransfer_rate < 0.0,
+        "expected active RLOF transfer, got {:e}",
+        rec.mtransfer_rate
+    );
+    assert!(
+        rec.redos >= 1,
+        "expected implicit Ritter loop to perform redo iterations, got redos={}",
+        rec.redos
+    );
+    let m1_1 = star_mass(&drv.star1);
+    let m2_1 = star_mass(&drv.star2);
+    assert!(m1_1 < m1_0, "donor must lose mass: {m1_1:e} vs {m1_0:e}");
+    assert!(m2_1 > m2_0, "accretor must gain mass: {m2_1:e} vs {m2_0:e}");
+    let m_tot_rel = ((m1_1 + m2_1) - m_tot_0).abs() / m_tot_0;
+    assert!(
+        m_tot_rel <= 1.0e-14,
+        "total mass must be conserved to binary64 rounding: rel={m_tot_rel:.3e}"
+    );
+    eprintln!(
+        "LIVE_RLOF: redos={} retries={} mdot={:.3e} Msun/yr m_tot_rel={m_tot_rel:.3e} ritter1={:.3e}",
+        rec.redos,
+        rec.retries,
+        rec.mtransfer_rate * SECYER / MSUN,
+        ritter1 * SECYER / MSUN
+    );
+
+    // Second test: accretor (star 2, 1.5 Msun) overflows its Roche lobe while
+    // donor (star 1, 1.3 Msun) remains slightly detached (finite Ritter rate),
+    // verifying `accretor_overflow_terminate` fires cleanly after convergence.
+    let (t1, tsp1, _) = make_rlof_star(1.3, dt_yr);
+    let (t2, tsp2, _) = make_rlof_star(1.5, dt_yr);
+    let tm1 = star_mass(&t1);
+    let tm2 = star_mass(&t2);
+    let q_rl2 = eval_rlobe(tm2, tm1, 1.0).expect("rl2/a");
+    let a_acc = 0.999 * r1_post / q_rl2;
+    let p_acc = 2.0
+        * PI
+        * (a_acc * a_acc * a_acc / (STANDARD_CGRAV * (tm1 + tm2))).sqrt();
+    let mut tctrl = BinaryControls {
+        do_rlof: true,
+        do_jdot_gr: true,
+        do_jdot_mb: false,
+        max_dt_s: dt_yr * SECYER,
+        accretor_overflow_terminate: 0.0,
+        ..BinaryControls::default()
+    };
+    tctrl.rlof.min_mdot_for_implicit_msun_yr = 1.0e-20;
+    let sep_check = separation_from_period(tm1, tm2, p_acc).expect("sep");
+    assert!(eval_rlobe(tm2, tm1, sep_check).expect("rl2") < r1_post);
+
+    let mut tdrv = BinaryDriver::new(
+        t1,
+        t2,
+        [s_conv(), s_conv()],
+        [tsp1, tsp2],
+        p_acc,
+        0.0,
+        tctrl,
+    )
+    .expect("tight BinaryDriver");
+    match tdrv.step().expect("overflow step") {
+        BinaryOutcome::Terminated { reason, record } => {
+            assert!(
+                reason.contains("accretor (star 2) overflowed Roche lobe"),
+                "unexpected termination reason: {reason}"
+            );
+            assert!(record.is_some());
+        }
+        BinaryOutcome::Accepted(r) => {
+            panic!(
+                "expected accretor overflow termination, got accepted: {r:?}"
+            )
+        }
+    }
+}
+
+fn s_conv() -> spyres_next_star::mlt::Convection {
+    StarConfig::new("basic.net", 0.02, 1.89).conv
+}

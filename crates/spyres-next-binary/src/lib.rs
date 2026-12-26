@@ -28,6 +28,7 @@ pub mod driver;
 pub mod jdot;
 pub mod orbit;
 pub mod ritter;
+pub mod rlof;
 pub mod timestep;
 
 pub use driver::{
@@ -49,6 +50,11 @@ pub use orbit::{
 pub use ritter::{
     eval_ritter_h, eval_ritter_mdot_eccentric, eval_ritter_mdot_thin, kolb_f3,
     DonorSurfaceState,
+};
+pub use rlof::{
+    donor_surface_state, find0, find0_quadratic, removed_surface_x,
+    update_change_factor, ImplicitAction, ImplicitRitterSolver,
+    ImplicitSolverType, RlofControls,
 };
 pub use timestep::{
     binary_pick_next_timestep, check_binary_hard_limits,
