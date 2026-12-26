@@ -69,7 +69,11 @@ def _sha_and_size(path: pathlib.Path) -> tuple[str, int]:
 
 
 def _write_snapshot(
-    snap_dir: pathlib.Path, *, include_raw: bool = True
+    snap_dir: pathlib.Path,
+    *,
+    include_raw: bool = True,
+    engine_commit: str = "1111111111111111111111111111111111111111",
+    capture_commit: str | None = "2222222222222222222222222222222222222222",
 ) -> pathlib.Path:
     snap_dir.mkdir(parents=True)
     stepdump = snap_dir / "stepdump.txt"
@@ -82,8 +86,17 @@ def _write_snapshot(
         )
     s_sha, s_sz = _sha_and_size(stepdump)
     e_sha, e_sz = _sha_and_size(elog)
+    cap_line = (
+        f'capture_commit = "{capture_commit}"\n'
+        if capture_commit is not None
+        else ""
+    )
     (snap_dir / "manifest.toml").write_text(
         'schema = "spyres-capture/1"\n'
+        "[engine]\n"
+        'name = "mesa-26.4.1"\n'
+        f'commit = "{engine_commit}"\n'
+        f"{cap_line}"
         "[case]\n"
         'suite = "star"\n'
         'case = "alpha_case"\n'
@@ -187,24 +200,33 @@ def test_verify_snapshot_prunes_raw_and_preserves_manifest(
         wall_s=12.34,
         target="alpha",
         window="start",
+        expected_engine_commit="1111111111111111111111111111111111111111",
+        expected_capture_commit="2222222222222222222222222222222222222222",
         step_summary_path=summary_md,
         result_json_path=result_json,
     )
     assert rc == 0
     assert res["status"] == "ok"
+    assert res["engine_commit"] == "1111111111111111111111111111111111111111"
+    assert res["capture_commit"] == "2222222222222222222222222222222222222222"
     assert res["raw_dump_pruned"] is True
     assert not (snap / "stepdump.raw.txt").exists()
     assert (snap / "stepdump.txt").is_file()
     assert res["verify_problems"] == []
     assert res["first_model"] == 1
     assert res["nz"] == [400, 402]
-    assert "alpha:start" in summary_md.read_text(encoding="utf-8")
+    summary_text = summary_md.read_text(encoding="utf-8")
+    assert "alpha:start" in summary_text
+    assert "1111111111111111111111111111111111111111" in summary_text
+    assert "2222222222222222222222222222222222222222" in summary_text
 
     # Summary aggregation reads result.json cleanly.
     agg_md = tmp_path / "agg.md"
     text = mod.summarize(tmp_path, agg_md)
     assert "1/1 ok" in text
     assert "alpha:start" in text
+    assert "111111111111" in text
+    assert "222222222222" in text
 
     # Keep raw dump when requested.
     snap_keep = _write_snapshot(tmp_path / "snap_keep", include_raw=True)
@@ -267,6 +289,25 @@ def test_capture_batch_workflow_schema_and_safety() -> None:
     assert jobs["capture"]["strategy"]["fail-fast"] is False
     assert jobs["capture"]["strategy"]["max-parallel"] == 8
     assert jobs["summary"]["if"] == "always()"
+    assert "capture_commit" in jobs["plan"]["outputs"]
+    assert "wheel_commit" in jobs["build-wheel"]["outputs"]
+    cap_steps = jobs["capture"]["steps"]
+    cap_checkout = next(
+        s
+        for s in cap_steps
+        if s.get("name") == "Checkout capture_ref (shallow)"
+    )
+    expected_ref = "${{ needs.plan.outputs.capture_commit }}"
+    assert cap_checkout["with"]["ref"] == expected_ref
+    run_step = next(
+        s
+        for s in cap_steps
+        if s.get("name") == "Run capture and verify snapshot"
+    )
+    assert "--engine-commit" in run_step["run"]
+    assert "--capture-commit" in run_step["run"]
+    assert "--expected-engine-commit" in run_step["run"]
+    assert "--expected-capture-commit" in run_step["run"]
 
     for job_name, job in jobs.items():
         for step in job["steps"]:
@@ -275,3 +316,60 @@ def test_capture_batch_workflow_schema_and_safety() -> None:
                 assert "${{ inputs." not in run, (
                     f"{job_name} interpolates inputs directly in shell"
                 )
+
+
+def test_verify_snapshot_enforces_engine_and_capture_commits(
+    tmp_path: pathlib.Path,
+) -> None:
+    """``verify-snapshot`` refuses empty or mismatched commit provenance."""
+    mod = _load_module()
+
+    snap_empty = _write_snapshot(
+        tmp_path / "snap_empty", include_raw=True, engine_commit="   "
+    )
+    rc_empty, res_empty = mod.verify_snapshot(
+        snapshot_dir=snap_empty,
+        keep_raw_dump=False,
+        wall_s=1.0,
+        target="alpha",
+        window="start",
+    )
+    assert rc_empty == 1
+    assert res_empty["status"] == "failed"
+    assert res_empty["raw_dump_pruned"] is False
+    assert (snap_empty / "stepdump.raw.txt").is_file()
+    assert any("engine.commit" in str(p) for p in res_empty["verify_problems"])
+
+    snap_eng = _write_snapshot(
+        tmp_path / "snap_eng_mismatch",
+        include_raw=True,
+        engine_commit="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        capture_commit="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    )
+    rc_eng, res_eng = mod.verify_snapshot(
+        snapshot_dir=snap_eng,
+        keep_raw_dump=False,
+        wall_s=1.0,
+        target="alpha",
+        window="start",
+        expected_engine_commit="cccccccccccccccccccccccccccccccccccccccc",
+        expected_capture_commit="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    )
+    assert rc_eng == 1
+    assert res_eng["raw_dump_pruned"] is False
+    assert any("engine.commit" in str(p) for p in res_eng["verify_problems"])
+
+    rc_cap, res_cap = mod.verify_snapshot(
+        snapshot_dir=snap_eng,
+        keep_raw_dump=False,
+        wall_s=1.0,
+        target="alpha",
+        window="start",
+        expected_engine_commit="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        expected_capture_commit="dddddddddddddddddddddddddddddddddddddddd",
+    )
+    assert rc_cap == 1
+    assert res_cap["raw_dump_pruned"] is False
+    assert any(
+        "engine.capture_commit" in str(p) for p in res_cap["verify_problems"]
+    )

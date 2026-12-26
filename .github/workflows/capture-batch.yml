@@ -79,6 +79,7 @@ jobs:
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
       capture_ref: ${{ steps.plan.outputs.capture_ref }}
+      capture_commit: ${{ steps.capture-commit.outputs.capture_commit }}
       recipe: ${{ steps.plan.outputs.recipe }}
       timeout_sec: ${{ steps.plan.outputs.timeout_sec }}
       job_minutes: ${{ steps.plan.outputs.job_minutes }}
@@ -95,6 +96,12 @@ jobs:
           ref: ${{ inputs.capture_ref }}
           path: capture-src
           fetch-depth: 1
+
+      - name: Resolve capture_ref commit SHA
+        id: capture-commit
+        run: |
+          CAPTURE_COMMIT=$(git -C capture-src rev-parse HEAD)
+          echo "capture_commit=$CAPTURE_COMMIT" >> "$GITHUB_OUTPUT"
 
       - name: Set up Python
         uses: actions/setup-python@v7
@@ -121,9 +128,23 @@ jobs:
     needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    outputs:
+      wheel_commit: ${{ steps.wheel-commit.outputs.wheel_commit }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+
+      - name: Record verified wheel commit SHA
+        id: wheel-commit
+        env:
+          EXPECTED_SHA: ${{ github.sha }}
+        run: |
+          HEAD_SHA=$(git rev-parse HEAD)
+          if [ "$HEAD_SHA" != "$EXPECTED_SHA" ]; then
+            echo "::error::HEAD $HEAD_SHA does not match github.sha $EXPECTED_SHA" >&2
+            exit 1
+          fi
+          echo "wheel_commit=$HEAD_SHA" >> "$GITHUB_OUTPUT"
 
       - name: Set up toolchain
         uses: ./.github/actions/setup-spyres
@@ -169,7 +190,7 @@ jobs:
       - name: Checkout capture_ref (shallow)
         uses: actions/checkout@v7
         with:
-          ref: ${{ needs.plan.outputs.capture_ref }}
+          ref: ${{ needs.plan.outputs.capture_commit }}
           path: capture-src
           fetch-depth: 1
 
@@ -228,6 +249,8 @@ jobs:
           TIMEOUT_SEC: ${{ needs.plan.outputs.timeout_sec }}
           MAX_RSS_GB: ${{ needs.plan.outputs.max_rss_gb }}
           KEEP_RAW_DUMP: ${{ needs.plan.outputs.keep_raw_dump }}
+          SPYRES_LAB_ENGINE_COMMIT: ${{ needs.build-wheel.outputs.wheel_commit }}
+          SPYRES_LAB_CAPTURE_COMMIT: ${{ needs.plan.outputs.capture_commit }}
         run: |
           OUT_ROOT="${{ runner.temp }}/captures"
           RESULT_DIR="${{ runner.temp }}/capture-result"
@@ -245,6 +268,8 @@ jobs:
             --timeout-sec "$TIMEOUT_SEC" \
             --max-rss-gb "$MAX_RSS_GB" \
             --threads 4 \
+            --engine-commit "$SPYRES_LAB_ENGINE_COMMIT" \
+            --capture-commit "$SPYRES_LAB_CAPTURE_COMMIT" \
             "${KEEP_ARGS[@]}" \
             "${TARGET}:${WINDOW}" || RUN_STATUS=$?
           WALL_S=$(python -c "import time; print(round(time.monotonic() - float('$T0'), 2))")
@@ -254,6 +279,8 @@ jobs:
             --window "$WINDOW" \
             --keep-raw-dump "$KEEP_RAW_DUMP" \
             --wall-s "$WALL_S" \
+            --expected-engine-commit "$SPYRES_LAB_ENGINE_COMMIT" \
+            --expected-capture-commit "$SPYRES_LAB_CAPTURE_COMMIT" \
             --step-summary "$GITHUB_STEP_SUMMARY" \
             --result-json "$RESULT_DIR/result.json"
           if [ "$RUN_STATUS" -ne 0 ]; then
