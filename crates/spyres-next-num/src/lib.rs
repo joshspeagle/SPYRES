@@ -24,6 +24,7 @@
 
 pub mod consts;
 pub mod counters;
+pub mod dd;
 pub mod linear;
 pub mod policy;
 pub mod poly;
