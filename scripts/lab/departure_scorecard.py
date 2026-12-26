@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Score engine departures against self-convergence, conservation, and cost.
 
-Compares an ``off`` variant (baseline) and an ``on`` variant (departure) across
-``base`` and ``fine`` resolutions using saved ``star_run`` output directories
-(``LOGS/history.data``, and optional ``steps.tsv`` and ``energy.tsv``).
+Supports both 2-level (``base``/``fine``) and arbitrary-length resolution
+ladders (e.g. ``<case>.<variant>.m<1|0.7|0.5|0.35|0.25>``) using saved
+``star_run`` output directories (``LOGS/history.data``, plus optional
+``steps.tsv`` and ``energy.tsv``).
 
 Unavailable files or all-NaN columns are reported as ``None`` / ``"n/a"`` and
 never filled with synthetic values.
@@ -17,15 +18,19 @@ import dataclasses
 import json
 import math
 import pathlib
+import re
 import sys
 from typing import Any
 
 DEFAULT_XC_TARGETS: tuple[float, ...] = (0.5, 0.3, 0.1, 0.01)
+DEFAULT_YC_TARGETS: tuple[float, ...] = (0.8, 0.5, 0.2, 0.05)
+H_EXHAUSTION_LIMIT = 1.0e-3
 OBSERVABLES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("log_L", ("log_L",)),
     ("log_Teff", ("log_Teff",)),
     ("log_Tc", ("log_cntr_T", "log_center_T")),
 )
+MESH_TAG_RE = re.compile(r"^m(\d+(?:\.\d+)?)$")
 
 
 def _parse_float(raw: str) -> float:
@@ -52,7 +57,8 @@ def read_history(path: pathlib.Path) -> dict[str, list[float]]:
 
     Raises:
         FileNotFoundError: If ``path`` does not exist.
-        ValueError: If the file lacks the expected 6-line MESA header.
+        ValueError: If the file lacks the expected 6-line MESA header or has
+            a malformed row.
     """
     lines = path.read_text(encoding="utf-8").splitlines()
     if len(lines) < 7:
@@ -76,31 +82,61 @@ def read_history(path: pathlib.Path) -> dict[str, list[float]]:
     return dict(zip(cols, data, strict=True))
 
 
-def read_tsv(path: pathlib.Path) -> dict[str, list[str]]:
-    """Read a tab-separated file, skipping ``#`` comment lines."""
-    rows: list[list[str]] = []
+@dataclasses.dataclass(frozen=True)
+class TsvTable:
+    """Parsed TSV table with 1-based source line numbers and tail status."""
+
+    columns: dict[str, list[str]]
+    line_numbers: list[int]
+    incomplete_last_line: int
+
+
+def read_tsv(path: pathlib.Path) -> TsvTable:
+    """Strictly parse a tab-separated file, skipping ``#`` comment lines.
+
+    Raises ``ValueError`` naming ``path`` and the 1-based line number on any
+    mismatched row length except the very last non-empty line, which is
+    counted in ``incomplete_last_line`` and skipped.
+    """
+    raw_entries: list[tuple[int, str]] = []
     with path.open(encoding="utf-8", newline="") as handle:
-        for line in handle:
+        for lineno, line in enumerate(handle, start=1):
             if not line.strip() or line.lstrip().startswith("#"):
                 continue
-            rows.append(next(csv.reader([line], delimiter="\t")))
-    if not rows:
-        return {}
-    header = rows[0]
+            raw_entries.append((lineno, line))
+    if not raw_entries:
+        return TsvTable(columns={}, line_numbers=[], incomplete_last_line=0)
+    header = next(csv.reader([raw_entries[0][1]], delimiter="\t"))
     out: dict[str, list[str]] = {col: [] for col in header}
-    for row in rows[1:]:
+    line_numbers: list[int] = []
+    incomplete_last_line = 0
+    data_entries = raw_entries[1:]
+    last_idx = len(data_entries) - 1
+    for idx, (lineno, line) in enumerate(data_entries):
+        row = next(csv.reader([line], delimiter="\t"))
         if len(row) != len(header):
-            continue
+            if idx == last_idx:
+                incomplete_last_line = 1
+                continue
+            raise ValueError(
+                f"{path}:{lineno}: expected {len(header)} columns, "
+                f"got {len(row)}"
+            )
+        line_numbers.append(lineno)
         for col, val in zip(header, row, strict=True):
             out[col].append(val)
-    return out
+    return TsvTable(
+        columns=out,
+        line_numbers=line_numbers,
+        incomplete_last_line=incomplete_last_line,
+    )
 
 
-def _float_col(tsv: dict[str, list[str]], name: str) -> list[float]:
-    if name not in tsv:
+def _float_col(tsv: TsvTable, name: str) -> list[float]:
+    if name not in tsv.columns:
         return []
     out: list[float] = []
-    for raw in tsv[name]:
+    for raw in tsv.columns[name]:
         try:
             out.append(_parse_float(raw))
         except ValueError:
@@ -108,42 +144,24 @@ def _float_col(tsv: dict[str, list[str]], name: str) -> list[float]:
     return out
 
 
-def _int_col(tsv: dict[str, list[str]], name: str) -> list[int]:
-    if name not in tsv:
+def _int_col(tsv: TsvTable, name: str, path: pathlib.Path) -> list[int]:
+    if name not in tsv.columns:
         return []
     out: list[int] = []
-    for raw in tsv[name]:
+    for lineno, raw in zip(tsv.line_numbers, tsv.columns[name], strict=True):
         try:
             out.append(int(raw.strip()))
-        except ValueError:
-            continue
+        except ValueError as exc:
+            raise ValueError(
+                f"{path}:{lineno}: column {name!r} invalid int {raw!r}"
+            ) from exc
     return out
 
 
-def _interp_at_xc(
-    hist: dict[str, list[float]], xc: float
-) -> dict[str, float] | None:
-    xh = hist.get("center_h1")
-    age = hist.get("star_age")
-    if not xh or not age or len(xh) != len(age):
-        return None
-    idx: int | None = None
-    for i, val in enumerate(xh):
-        if math.isfinite(val) and val <= xc:
-            idx = i
-            break
-    if idx is None:
-        return None
-    if idx == 0:
-        w = 0.0
-        i0 = i1 = 0
-    else:
-        i0, i1 = idx - 1, idx
-        dx = xh[i0] - xh[i1]
-        if dx == 0.0:
-            w = 0.0
-        else:
-            w = (xh[i0] - xc) / dx
+def _interp_row(
+    hist: dict[str, list[float]], i0: int, i1: int, w: float
+) -> dict[str, float]:
+    age = hist["star_age"]
     point: dict[str, float] = {
         "star_age": age[i0] + w * (age[i1] - age[i0]),
     }
@@ -154,16 +172,96 @@ def _interp_at_xc(
     return point
 
 
+def _interp_at_xc(
+    hist: dict[str, list[float]], xc: float
+) -> dict[str, float] | None:
+    xh = hist.get("center_h1")
+    age = hist.get("star_age")
+    if not xh or not age or len(xh) != len(age):
+        return None
+    idx = next(
+        (i for i, v in enumerate(xh) if math.isfinite(v) and v <= xc), None
+    )
+    if idx is None:
+        return None
+    if idx == 0:
+        return _interp_row(hist, 0, 0, 0.0)
+    dx = xh[idx - 1] - xh[idx]
+    w = 0.0 if dx == 0.0 else (xh[idx - 1] - xc) / dx
+    return _interp_row(hist, idx - 1, idx, w)
+
+
+def _interp_at_yc(
+    hist: dict[str, list[float]], yc: float
+) -> dict[str, float] | None:
+    yhe = hist.get("center_he4")
+    age = hist.get("star_age")
+    xh = hist.get("center_h1")
+    if not yhe or not age or len(yhe) != len(age):
+        return None
+    start = 0
+    if xh and len(xh) == len(age):
+        ex = next(
+            (
+                i
+                for i, v in enumerate(xh)
+                if math.isfinite(v) and v <= H_EXHAUSTION_LIMIT
+            ),
+            None,
+        )
+        if ex is None:
+            return None
+        start = ex
+    idx = next(
+        (
+            i
+            for i in range(start, len(yhe))
+            if math.isfinite(yhe[i]) and yhe[i] <= yc
+        ),
+        None,
+    )
+    if idx is None:
+        return None
+    if idx == start:
+        return _interp_row(hist, start, start, 0.0)
+    dy = yhe[idx - 1] - yhe[idx]
+    w = 0.0 if dy == 0.0 else (yhe[idx - 1] - yc) / dy
+    return _interp_row(hist, idx - 1, idx, w)
+
+
+def _end_point(hist: dict[str, list[float]]) -> dict[str, float] | None:
+    age = hist.get("star_age")
+    if not age:
+        return None
+    last = len(age) - 1
+    return _interp_row(hist, last, last, 0.0)
+
+
+def _detect_run_error(run_dir: pathlib.Path) -> str | None:
+    log_path = run_dir.with_suffix(run_dir.suffix + ".log")
+    if not log_path.is_file():
+        return None
+    for line in log_path.read_text(
+        encoding="utf-8", errors="replace"
+    ).splitlines():
+        s = line.strip()
+        if s.startswith("Error:") or "panicked at" in s:
+            return s
+    return None
+
+
 @dataclasses.dataclass(frozen=True)
 class RunSummary:
     """Summary statistics extracted from one ``star_run`` output directory."""
 
+    label: str
     path: str
     rows: int
     mean_zones: float | None
     end_zones: int | None
     end_age: float | None
     end_xc: float | None
+    end_yc: float | None
     end_log_l: float | None
     end_log_teff: float | None
     end_log_tc: float | None
@@ -182,14 +280,16 @@ class RunSummary:
     step_energy_err_max_abs: float | None
     species_remap_dm_max_abs: float | None
     species_remap_dx_max_abs: float | None
-    xc_points: dict[str, dict[str, float]]
+    incomplete_tsv_lines: int
+    checkpoints: dict[str, dict[str, float]]
+    end_point: dict[str, float] | None
 
 
 @dataclasses.dataclass(frozen=True)
-class DiffAtXc:
-    """Difference ``lhs - rhs`` at one target ``Xc``."""
+class DiffAtPoint:
+    """Difference ``lhs - rhs`` at one matched checkpoint or ``end``."""
 
-    xc: float
+    key: str
     dage_pct: float | None
     dlog_l: float | None
     dlog_teff: float | None
@@ -197,16 +297,43 @@ class DiffAtXc:
 
 
 @dataclasses.dataclass(frozen=True)
-class VariantScore:
-    """Self-convergence and cost metrics for one variant (``off``/``on``)."""
+class LevelError:
+    """Error of one ladder level against the variant's finest valid run."""
 
-    base: RunSummary
-    fine: RunSummary | None
-    self_conv: list[DiffAtXc]
-    max_abs_self_dage_pct: float | None
-    max_abs_self_dlog_l: float | None
-    max_abs_self_dlog_teff: float | None
-    max_abs_self_dlog_tc: float | None
+    label: str
+    diffs: list[DiffAtPoint]
+    end_diff: DiffAtPoint | None
+    max_abs_dage_pct: float | None
+    max_abs_dlog_l: float | None
+    max_abs_dlog_teff: float | None
+    max_abs_dlog_tc: float | None
+    wall_s: float | None
+    iterations_total: int | None
+    mean_zones: float | None
+
+
+@dataclasses.dataclass(frozen=True)
+class VariantLadder:
+    """Full resolution ladder and self-convergence metrics for one variant."""
+
+    levels: list[RunSummary]
+    excluded: list[tuple[str, str]]
+    ref_label: str
+    errors: list[LevelError]
+    base_err: LevelError | None
+
+
+@dataclasses.dataclass(frozen=True)
+class EqualErrorCost:
+    """Cost of ``on`` interpolated at ``off``'s base self-error."""
+
+    target_dage_pct: float | None
+    status: str
+    wall_s: float | None
+    iterations: float | None
+    mean_zones: float | None
+    wall_ratio_vs_off_base: float | None
+    iter_ratio_vs_off_base: float | None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -216,22 +343,23 @@ class CaseScorecard:
     case: str
     off_label: str
     on_label: str
-    base_label: str
-    fine_label: str
-    off: VariantScore
-    on: VariantScore
-    shift_fine: list[DiffAtXc]
-    shift_base: list[DiffAtXc]
+    off: VariantLadder
+    on: VariantLadder
+    shift_fine: list[DiffAtPoint]
+    shift_fine_end: DiffAtPoint | None
+    shift_fine_max_dage_pct: float | None
+    ranking_status: str
+    equal_error_cost: EqualErrorCost
     cost_ratio_wall_base: float | None
     cost_ratio_iters_base: float | None
-    cost_ratio_wall_fine: float | None
-    cost_ratio_iters_fine: float | None
-    equal_error_note: str
 
 
 def summarize_run(
     run_dir: pathlib.Path,
+    *,
+    label: str = "",
     xc_targets: tuple[float, ...] = DEFAULT_XC_TARGETS,
+    yc_targets: tuple[float, ...] = DEFAULT_YC_TARGETS,
 ) -> RunSummary:
     """Parse one saved ``star_run`` directory into a :class:`RunSummary`."""
     hist_path = run_dir / "LOGS" / "history.data"
@@ -242,6 +370,7 @@ def summarize_run(
     age_col = hist.get("star_age", [])
     nz_col = hist.get("num_zones", [])
     xc_col = hist.get("center_h1", [])
+    yc_col = hist.get("center_he4", [])
     ll_col = _pick_column(hist, ("log_L",))
     lt_col = _pick_column(hist, ("log_Teff",))
     tc_col = _pick_column(hist, ("log_cntr_T", "log_center_T"))
@@ -262,25 +391,27 @@ def summarize_run(
     step_energy_err_max_abs: float | None = None
     species_remap_dm_max_abs: float | None = None
     species_remap_dx_max_abs: float | None = None
+    incomplete_tsv_lines = 0
 
     if steps_path.is_file():
         st = read_tsv(steps_path)
-        tries = _int_col(st, "tries")
+        incomplete_tsv_lines += st.incomplete_last_line
+        tries = _int_col(st, "tries", steps_path)
         if tries:
             retries_list = [max(t - 1, 0) for t in tries]
             steps = len(tries)
             retries_total = sum(retries_list)
             max_retries_per_step = max(retries_list)
             retry_rate = retries_total / steps
-        iters = _int_col(st, "iterations")
+        iters = _int_col(st, "iterations", steps_path)
         if iters:
             iterations_total = sum(iters)
             if steps is None:
                 steps = len(iters)
-        res = _int_col(st, "residuals")
+        res = _int_col(st, "residuals", steps_path)
         if res:
             residuals_total = sum(res)
-        jac = _int_col(st, "jacobians")
+        jac = _int_col(st, "jacobians", steps_path)
         if jac:
             jacobians_total = sum(jac)
         walls = _float_col(st, "wall_s")
@@ -306,28 +437,35 @@ def summarize_run(
     energy_unmeasured_total: int | None = None
     if energy_path.is_file():
         en = read_tsv(energy_path)
+        incomplete_tsv_lines += en.incomplete_last_line
         energy_conservative_max_abs = _finite_max_abs(
             _float_col(en, "conservative_abs")
         )
         energy_error_max_abs = _finite_max_abs(_float_col(en, "error_abs"))
         energy_remap_max_abs = _finite_max_abs(_float_col(en, "remap_abs"))
-        unmeas = _int_col(en, "unmeasured")
+        unmeas = _int_col(en, "unmeasured", energy_path)
         if unmeas:
             energy_unmeasured_total = sum(unmeas)
 
-    xc_points: dict[str, dict[str, float]] = {}
+    checkpoints: dict[str, dict[str, float]] = {}
     for xc in xc_targets:
         pt = _interp_at_xc(hist, xc)
         if pt is not None:
-            xc_points[f"{xc:g}"] = pt
+            checkpoints[f"Xc={xc:g}"] = pt
+    for yc in yc_targets:
+        pt = _interp_at_yc(hist, yc)
+        if pt is not None:
+            checkpoints[f"Yc={yc:g}"] = pt
 
     return RunSummary(
+        label=label or run_dir.name,
         path=str(run_dir),
         rows=rows,
         mean_zones=mean_zones,
         end_zones=end_zones,
         end_age=age_col[-1] if age_col else None,
         end_xc=xc_col[-1] if xc_col else None,
+        end_yc=yc_col[-1] if yc_col else None,
         end_log_l=ll_col[-1] if ll_col else None,
         end_log_teff=lt_col[-1] if lt_col else None,
         end_log_tc=tc_col[-1] if tc_col else None,
@@ -346,48 +484,51 @@ def summarize_run(
         step_energy_err_max_abs=step_energy_err_max_abs,
         species_remap_dm_max_abs=species_remap_dm_max_abs,
         species_remap_dx_max_abs=species_remap_dx_max_abs,
-        xc_points=xc_points,
+        incomplete_tsv_lines=incomplete_tsv_lines,
+        checkpoints=checkpoints,
+        end_point=_end_point(hist),
     )
 
 
-def _diff_runs(
-    lhs: RunSummary, rhs: RunSummary, xc_targets: tuple[float, ...]
-) -> list[DiffAtXc]:
-    out: list[DiffAtXc] = []
-    for xc in xc_targets:
-        key = f"{xc:g}"
-        lp = lhs.xc_points.get(key)
-        rp = rhs.xc_points.get(key)
-        if lp is None or rp is None:
-            continue
-        la = lp.get("star_age")
-        ra = rp.get("star_age")
-        dage_pct = (
-            100.0 * (la - ra) / ra
-            if la is not None and ra is not None and ra != 0.0
-            else None
-        )
+def _diff_point(
+    key: str, lp: dict[str, float], rp: dict[str, float]
+) -> DiffAtPoint:
+    la = lp.get("star_age")
+    ra = rp.get("star_age")
+    dage_pct = (
+        100.0 * (la - ra) / ra
+        if la is not None and ra is not None and ra != 0.0
+        else None
+    )
 
-        def _delta(
-            field: str, _lp: dict[str, float] = lp, _rp: dict[str, float] = rp
-        ) -> float | None:
-            lv = _lp.get(field)
-            rv = _rp.get(field)
-            return (lv - rv) if lv is not None and rv is not None else None
+    def _d(field: str) -> float | None:
+        lv = lp.get(field)
+        rv = rp.get(field)
+        return (lv - rv) if lv is not None and rv is not None else None
 
-        out.append(
-            DiffAtXc(
-                xc=xc,
-                dage_pct=dage_pct,
-                dlog_l=_delta("log_L"),
-                dlog_teff=_delta("log_Teff"),
-                dlog_tc=_delta("log_Tc"),
-            )
-        )
-    return out
+    return DiffAtPoint(
+        key=key,
+        dage_pct=dage_pct,
+        dlog_l=_d("log_L"),
+        dlog_teff=_d("log_Teff"),
+        dlog_tc=_d("log_Tc"),
+    )
 
 
-def _max_abs_attr(diffs: list[DiffAtXc], attr: str) -> float | None:
+def _diff_checkpoints(lhs: RunSummary, rhs: RunSummary) -> list[DiffAtPoint]:
+    keys = [k for k in lhs.checkpoints if k in rhs.checkpoints]
+    return [
+        _diff_point(k, lhs.checkpoints[k], rhs.checkpoints[k]) for k in keys
+    ]
+
+
+def _diff_end(lhs: RunSummary, rhs: RunSummary) -> DiffAtPoint | None:
+    if lhs.end_point is None or rhs.end_point is None:
+        return None
+    return _diff_point("end", lhs.end_point, rhs.end_point)
+
+
+def _max_abs_attr(diffs: list[DiffAtPoint], attr: str) -> float | None:
     vals = [
         abs(v)
         for d in diffs
@@ -396,20 +537,52 @@ def _max_abs_attr(diffs: list[DiffAtXc], attr: str) -> float | None:
     return max(vals) if vals else None
 
 
-def _score_variant(
-    base: RunSummary,
-    fine: RunSummary | None,
+def _build_ladder(
+    entries: list[tuple[str, pathlib.Path]],
     xc_targets: tuple[float, ...],
-) -> VariantScore:
-    self_conv = _diff_runs(base, fine, xc_targets) if fine is not None else []
-    return VariantScore(
-        base=base,
-        fine=fine,
-        self_conv=self_conv,
-        max_abs_self_dage_pct=_max_abs_attr(self_conv, "dage_pct"),
-        max_abs_self_dlog_l=_max_abs_attr(self_conv, "dlog_l"),
-        max_abs_self_dlog_teff=_max_abs_attr(self_conv, "dlog_teff"),
-        max_abs_self_dlog_tc=_max_abs_attr(self_conv, "dlog_tc"),
+    yc_targets: tuple[float, ...],
+) -> VariantLadder:
+    valid: list[RunSummary] = []
+    excluded: list[tuple[str, str]] = []
+    for label, path in entries:
+        err = _detect_run_error(path)
+        if err is not None:
+            excluded.append((label, err))
+            continue
+        valid.append(
+            summarize_run(
+                path,
+                label=label,
+                xc_targets=xc_targets,
+                yc_targets=yc_targets,
+            )
+        )
+    if not valid:
+        raise ValueError(f"no valid runs in ladder (excluded={excluded})")
+    ref = valid[-1]
+    errors: list[LevelError] = []
+    for run in valid[:-1]:
+        diffs = _diff_checkpoints(run, ref)
+        errors.append(
+            LevelError(
+                label=run.label,
+                diffs=diffs,
+                end_diff=_diff_end(run, ref),
+                max_abs_dage_pct=_max_abs_attr(diffs, "dage_pct"),
+                max_abs_dlog_l=_max_abs_attr(diffs, "dlog_l"),
+                max_abs_dlog_teff=_max_abs_attr(diffs, "dlog_teff"),
+                max_abs_dlog_tc=_max_abs_attr(diffs, "dlog_tc"),
+                wall_s=run.wall_s,
+                iterations_total=run.iterations_total,
+                mean_zones=run.mean_zones,
+            )
+        )
+    return VariantLadder(
+        levels=valid,
+        excluded=excluded,
+        ref_label=ref.label,
+        errors=errors,
+        base_err=errors[0] if errors else None,
     )
 
 
@@ -419,21 +592,127 @@ def _ratio(num: float | None, den: float | None) -> float | None:
     return num / den
 
 
-def _equal_error_note(off: VariantScore, on: VariantScore) -> str:
-    oe = off.max_abs_self_dage_pct
-    ne = on.max_abs_self_dage_pct
-    if oe is None or ne is None:
-        return "n/a (missing matched Xc points)"
-    hi = max(oe, ne)
-    lo = min(oe, ne)
-    if lo == 0.0:
-        return "not_matched (zero self-error on one side)"
-    if hi / lo <= 2.0:
-        return f"matched_band (max |dage| ratio {hi / lo:.2f}x <= 2.0x)"
-    better = "on" if ne < oe else "off"
-    return (
-        f"not_matched ({better} has lower self-err: "
-        f"off={oe:.4f}% vs on={ne:.4f}%)"
+def _log_interp(
+    e_target: float,
+    e0: float,
+    e1: float,
+    c0: float | None,
+    c1: float | None,
+) -> float | None:
+    if c0 is None or c1 is None or c0 <= 0.0 or c1 <= 0.0:
+        return None
+    if e0 == e1:
+        return None
+    t = (math.log(e_target) - math.log(e0)) / (math.log(e1) - math.log(e0))
+    return math.exp(math.log(c0) + t * (math.log(c1) - math.log(c0)))
+
+
+def _equal_error_cost(off: VariantLadder, on: VariantLadder) -> EqualErrorCost:
+    target = off.base_err.max_abs_dage_pct if off.base_err is not None else None
+    if target is None or target <= 0.0:
+        return EqualErrorCost(target, "n/a", None, None, None, None, None)
+    pts = [
+        e
+        for e in on.errors
+        if e.max_abs_dage_pct is not None and e.max_abs_dage_pct > 0.0
+    ]
+    if len(pts) < 2:
+        return EqualErrorCost(
+            target, "n/a (<2 non-ref levels)", None, None, None, None, None
+        )
+    errs = [
+        float(e.max_abs_dage_pct) for e in pts if e.max_abs_dage_pct is not None
+    ]
+    if not all(errs[i] > errs[i + 1] for i in range(len(errs) - 1)):
+        return EqualErrorCost(target, "no trend", None, None, None, None, None)
+    if target > errs[0] or target < errs[-1]:
+        return EqualErrorCost(
+            target, "n/a (outside range)", None, None, None, None, None
+        )
+    bracket = next(
+        i for i in range(len(errs) - 1) if errs[i] >= target >= errs[i + 1]
+    )
+    p0, p1 = pts[bracket], pts[bracket + 1]
+    e0, e1 = errs[bracket], errs[bracket + 1]
+    it0 = (
+        float(p0.iterations_total) if p0.iterations_total is not None else None
+    )
+    it1 = (
+        float(p1.iterations_total) if p1.iterations_total is not None else None
+    )
+    wall_eq = _log_interp(target, e0, e1, p0.wall_s, p1.wall_s)
+    iter_eq = _log_interp(target, e0, e1, it0, it1)
+    nz_eq = _log_interp(target, e0, e1, p0.mean_zones, p1.mean_zones)
+    off_base = off.levels[0]
+    off_it = (
+        float(off_base.iterations_total)
+        if off_base.iterations_total is not None
+        else None
+    )
+    return EqualErrorCost(
+        target_dage_pct=target,
+        status="interpolated",
+        wall_s=wall_eq,
+        iterations=iter_eq,
+        mean_zones=nz_eq,
+        wall_ratio_vs_off_base=_ratio(wall_eq, off_base.wall_s),
+        iter_ratio_vs_off_base=_ratio(iter_eq, off_it),
+    )
+
+
+def score_case_ladders(
+    case: str,
+    off_entries: list[tuple[str, pathlib.Path]],
+    on_entries: list[tuple[str, pathlib.Path]],
+    *,
+    off_label: str = "off",
+    on_label: str = "on",
+    xc_targets: tuple[float, ...] = DEFAULT_XC_TARGETS,
+    yc_targets: tuple[float, ...] = DEFAULT_YC_TARGETS,
+) -> CaseScorecard:
+    """Build a :class:`CaseScorecard` from coarsest-to-finest ladders."""
+    off = _build_ladder(off_entries, xc_targets, yc_targets)
+    on = _build_ladder(on_entries, xc_targets, yc_targets)
+    off_fine = off.levels[-1]
+    on_fine = on.levels[-1]
+    shift_fine = _diff_checkpoints(on_fine, off_fine)
+    shift_fine_end = _diff_end(on_fine, off_fine)
+    shift_max = _max_abs_attr(shift_fine, "dage_pct")
+    off_err = (
+        off.base_err.max_abs_dage_pct if off.base_err is not None else None
+    )
+    on_err = on.base_err.max_abs_dage_pct if on.base_err is not None else None
+    if shift_max is None or off_err is None or on_err is None:
+        ranking_status = "n/a"
+    elif shift_max > min(off_err, on_err):
+        ranking_status = "cannot rank"
+    else:
+        ranking_status = "ranked"
+    off_b = off.levels[0]
+    on_b = on.levels[0]
+    off_it_b = (
+        float(off_b.iterations_total)
+        if off_b.iterations_total is not None
+        else None
+    )
+    on_it_b = (
+        float(on_b.iterations_total)
+        if on_b.iterations_total is not None
+        else None
+    )
+    return CaseScorecard(
+        case=case,
+        off_label=off_label,
+        on_label=on_label,
+        off=off,
+        on=on,
+        shift_fine=shift_fine,
+        shift_fine_end=shift_fine_end,
+        shift_fine_max_dage_pct=shift_max,
+        ranking_status=ranking_status,
+        equal_error_cost=_equal_error_cost(off, on),
+        cost_ratio_wall_base=_ratio(on_b.wall_s, off_b.wall_s),
+        cost_ratio_iters_base=_ratio(on_it_b, off_it_b),
     )
 
 
@@ -449,71 +728,23 @@ def score_case(
     base_label: str = "base",
     fine_label: str = "fine",
     xc_targets: tuple[float, ...] = DEFAULT_XC_TARGETS,
+    yc_targets: tuple[float, ...] = DEFAULT_YC_TARGETS,
 ) -> CaseScorecard:
-    """Build a :class:`CaseScorecard` from saved run directories.
-
-    ``off_fine_dir`` and ``on_fine_dir`` may be ``None`` when a fine-resolution
-    run is absent; affected self-convergence fields are reported as ``None``.
-    """
-    off = _score_variant(
-        summarize_run(off_base_dir, xc_targets),
-        summarize_run(off_fine_dir, xc_targets)
-        if off_fine_dir is not None
-        else None,
-        xc_targets,
-    )
-    on = _score_variant(
-        summarize_run(on_base_dir, xc_targets),
-        summarize_run(on_fine_dir, xc_targets)
-        if on_fine_dir is not None
-        else None,
-        xc_targets,
-    )
-    off_it_b = (
-        float(off.base.iterations_total)
-        if off.base.iterations_total is not None
-        else None
-    )
-    on_it_b = (
-        float(on.base.iterations_total)
-        if on.base.iterations_total is not None
-        else None
-    )
-    off_it_f = (
-        float(off.fine.iterations_total)
-        if off.fine is not None and off.fine.iterations_total is not None
-        else None
-    )
-    on_it_f = (
-        float(on.fine.iterations_total)
-        if on.fine is not None and on.fine.iterations_total is not None
-        else None
-    )
-    shift_fine = (
-        _diff_runs(on.fine, off.fine, xc_targets)
-        if on.fine is not None and off.fine is not None
-        else []
-    )
-    wall_fine = (
-        _ratio(on.fine.wall_s, off.fine.wall_s)
-        if on.fine is not None and off.fine is not None
-        else None
-    )
-    return CaseScorecard(
-        case=case,
+    """Convenience wrapper for 2-level (``base``/``fine``) comparisons."""
+    off_entries = [(base_label, off_base_dir)]
+    if off_fine_dir is not None:
+        off_entries.append((fine_label, off_fine_dir))
+    on_entries = [(base_label, on_base_dir)]
+    if on_fine_dir is not None:
+        on_entries.append((fine_label, on_fine_dir))
+    return score_case_ladders(
+        case,
+        off_entries,
+        on_entries,
         off_label=off_label,
         on_label=on_label,
-        base_label=base_label,
-        fine_label=fine_label,
-        off=off,
-        on=on,
-        shift_fine=shift_fine,
-        shift_base=_diff_runs(on.base, off.base, xc_targets),
-        cost_ratio_wall_base=_ratio(on.base.wall_s, off.base.wall_s),
-        cost_ratio_iters_base=_ratio(on_it_b, off_it_b),
-        cost_ratio_wall_fine=wall_fine,
-        cost_ratio_iters_fine=_ratio(on_it_f, off_it_f),
-        equal_error_note=_equal_error_note(off, on),
+        xc_targets=xc_targets,
+        yc_targets=yc_targets,
     )
 
 
@@ -527,21 +758,26 @@ def _fmt_num(val: float | int | None, spec: str) -> str:
     return format(val, spec)
 
 
+def _fmt_ratio(val: float | None) -> str:
+    return "n/a" if val is None or not math.isfinite(val) else f"{val:.2f}x"
+
+
 def format_markdown(cards: list[CaseScorecard]) -> str:
-    """Render scorecards as a concise markdown table summary."""
+    """Render scorecards as concise markdown tables."""
     lines: list[str] = [
-        "| case | variant | self max \\|dage\\| (%) | self max \\|dlogL\\| | "
-        "self max \\|dlogTeff\\| | self max \\|dlogTc\\| | energy cons max | "
-        "energy err max | remap dX max | retries (max/step) | steps | "
-        "wall (s) | mean nz |",
-        "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+        "| case | variant (base->ref) | self max \\|dage\\| (%) | "
+        "self max \\|dlogL\\| | self max \\|dlogTeff\\| | "
+        "self max \\|dlogTc\\| | energy cons max | remap dX max | "
+        "retries (max/step) | steps | wall (s) | mean nz | excl / inc |",
+        "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|",
     ]
     for card in cards:
-        for vlabel, vscore in (
+        for vlabel, lad in (
             (card.off_label, card.off),
             (card.on_label, card.on),
         ):
-            r = vscore.base
+            r = lad.levels[0]
+            be = lad.base_err
             retries = (
                 f"{r.retries_total} ({r.max_retries_per_step})"
                 if r.retries_total is not None
@@ -549,41 +785,67 @@ def format_markdown(cards: list[CaseScorecard]) -> str:
                 else _fmt_num(r.retries_total, "d")
             )
             tag = (
-                f"`{vlabel}` ({card.base_label}->{card.fine_label})"
-                if vscore.fine is not None
-                else f"`{vlabel}` ({card.base_label}, no fine)"
+                f"`{vlabel}` ({r.label}->{lad.ref_label})"
+                if be is not None
+                else f"`{vlabel}` ({r.label}, no fine)"
             )
+            excl_str = ",".join(lbl for lbl, _ in lad.excluded) or "-"
+            inc_str = str(sum(x.incomplete_tsv_lines for x in lad.levels))
             lines.append(
                 f"| `{card.case}` | {tag} | "
-                f"{_fmt_num(vscore.max_abs_self_dage_pct, '.4f')} | "
-                f"{_fmt_num(vscore.max_abs_self_dlog_l, '.5f')} | "
-                f"{_fmt_num(vscore.max_abs_self_dlog_teff, '.5f')} | "
-                f"{_fmt_num(vscore.max_abs_self_dlog_tc, '.5f')} | "
+                f"{_fmt_num(be.max_abs_dage_pct if be else None, '.4f')} | "
+                f"{_fmt_num(be.max_abs_dlog_l if be else None, '.5f')} | "
+                f"{_fmt_num(be.max_abs_dlog_teff if be else None, '.5f')} | "
+                f"{_fmt_num(be.max_abs_dlog_tc if be else None, '.5f')} | "
                 f"{_fmt_num(r.energy_conservative_max_abs, '.2e')} | "
-                f"{_fmt_num(r.energy_error_max_abs, '.2e')} | "
                 f"{_fmt_num(r.species_remap_dx_max_abs, '.2e')} | "
                 f"{retries} | "
                 f"{_fmt_num(r.steps, 'd')} | "
                 f"{_fmt_num(r.wall_s, '.2f')} | "
-                f"{_fmt_num(r.mean_zones, '.0f')} |"
+                f"{_fmt_num(r.mean_zones, '.0f')} | "
+                f"{excl_str} / {inc_str} |"
             )
     lines.append("")
     lines.append(
-        "| case | on-off base max \\|dage\\| (%) | "
-        "on-off fine max \\|dage\\| (%) | on-off base max \\|dlogL\\| | "
-        "wall ratio (on/off, base) | iter ratio (on/off, base) | "
-        "equal-error band |"
+        "| case | shift_fine max \\|dage\\| (%) | end \\|dage\\| (%) | "
+        "self_err off / on (%) | ranking | eq-err cost (on) | "
+        "eq-err wall ratio | eq-err iter ratio |"
     )
-    lines.append("|---|---:|---:|---:|---:|---:|---|")
+    lines.append("|---|---:|---:|---|---|---|---:|---:|")
     for card in cards:
+        oe = (
+            card.off.base_err.max_abs_dage_pct
+            if card.off.base_err is not None
+            else None
+        )
+        ne = (
+            card.on.base_err.max_abs_dage_pct
+            if card.on.base_err is not None
+            else None
+        )
+        end_age = (
+            abs(card.shift_fine_end.dage_pct)
+            if card.shift_fine_end is not None
+            and card.shift_fine_end.dage_pct is not None
+            else None
+        )
+        eq = card.equal_error_cost
+        eq_desc = (
+            f"wall={_fmt_num(eq.wall_s, '.2f')}s "
+            f"it={_fmt_num(eq.iterations, '.0f')} "
+            f"nz={_fmt_num(eq.mean_zones, '.0f')}"
+            if eq.status == "interpolated"
+            else eq.status
+        )
         lines.append(
             f"| `{card.case}` | "
-            f"{_fmt_num(_max_abs_attr(card.shift_base, 'dage_pct'), '.4f')} | "
-            f"{_fmt_num(_max_abs_attr(card.shift_fine, 'dage_pct'), '.4f')} | "
-            f"{_fmt_num(_max_abs_attr(card.shift_base, 'dlog_l'), '.5f')} | "
-            f"{_fmt_num(card.cost_ratio_wall_base, '.2f')}x | "
-            f"{_fmt_num(card.cost_ratio_iters_base, '.2f')}x | "
-            f"{card.equal_error_note} |"
+            f"{_fmt_num(card.shift_fine_max_dage_pct, '.4f')} | "
+            f"{_fmt_num(end_age, '.4f')} | "
+            f"{_fmt_num(oe, '.4f')} / {_fmt_num(ne, '.4f')} | "
+            f"{card.ranking_status} | "
+            f"{eq_desc} | "
+            f"{_fmt_ratio(eq.wall_ratio_vs_off_base)} | "
+            f"{_fmt_ratio(eq.iter_ratio_vs_off_base)} |"
         )
     return "\n".join(lines) + "\n"
 
@@ -593,71 +855,69 @@ def format_tsv(cards: list[CaseScorecard]) -> str:
     cols = (
         "case",
         "variant",
+        "base_label",
+        "ref_label",
         "self_max_dage_pct",
         "self_max_dlog_l",
         "self_max_dlog_teff",
         "self_max_dlog_tc",
         "energy_cons_max_abs",
         "energy_err_max_abs",
-        "energy_remap_max_abs",
-        "step_energy_err_max_abs",
-        "species_remap_dm_max_abs",
         "species_remap_dx_max_abs",
         "steps",
         "retries_total",
         "max_retries_per_step",
         "retry_rate",
-        "iterations_total",
         "wall_s",
         "mean_zones",
-        "end_zones",
+        "excluded",
+        "incomplete_tsv_lines",
         "shift_fine_max_dage_pct",
-        "shift_fine_max_dlog_l",
-        "cost_ratio_wall_base",
-        "cost_ratio_iters_base",
-        "equal_error_note",
+        "ranking_status",
+        "eq_err_status",
+        "eq_err_wall_ratio",
+        "eq_err_iter_ratio",
     )
     rows = ["\t".join(cols)]
     for card in cards:
-        shift_age = _fmt_num(_max_abs_attr(card.shift_fine, "dage_pct"), ".6f")
-        shift_ll = _fmt_num(_max_abs_attr(card.shift_fine, "dlog_l"), ".6f")
-        for vlabel, vscore in (
+        eq = card.equal_error_cost
+        for vlabel, lad in (
             (card.off_label, card.off),
             (card.on_label, card.on),
         ):
-            r = vscore.base
+            r = lad.levels[0]
+            be = lad.base_err
             vals = (
                 card.case,
                 vlabel,
-                _fmt_num(vscore.max_abs_self_dage_pct, ".6f"),
-                _fmt_num(vscore.max_abs_self_dlog_l, ".6f"),
-                _fmt_num(vscore.max_abs_self_dlog_teff, ".6f"),
-                _fmt_num(vscore.max_abs_self_dlog_tc, ".6f"),
+                r.label,
+                lad.ref_label,
+                _fmt_num(be.max_abs_dage_pct if be else None, ".6f"),
+                _fmt_num(be.max_abs_dlog_l if be else None, ".6f"),
+                _fmt_num(be.max_abs_dlog_teff if be else None, ".6f"),
+                _fmt_num(be.max_abs_dlog_tc if be else None, ".6f"),
                 _fmt_num(r.energy_conservative_max_abs, ".3e"),
                 _fmt_num(r.energy_error_max_abs, ".3e"),
-                _fmt_num(r.energy_remap_max_abs, ".3e"),
-                _fmt_num(r.step_energy_err_max_abs, ".3e"),
-                _fmt_num(r.species_remap_dm_max_abs, ".3e"),
                 _fmt_num(r.species_remap_dx_max_abs, ".3e"),
                 _fmt_num(r.steps, "d"),
                 _fmt_num(r.retries_total, "d"),
                 _fmt_num(r.max_retries_per_step, "d"),
                 _fmt_num(r.retry_rate, ".4f"),
-                _fmt_num(r.iterations_total, "d"),
                 _fmt_num(r.wall_s, ".4f"),
                 _fmt_num(r.mean_zones, ".2f"),
-                _fmt_num(r.end_zones, "d"),
-                shift_age,
-                shift_ll,
-                _fmt_num(card.cost_ratio_wall_base, ".4f"),
-                _fmt_num(card.cost_ratio_iters_base, ".4f"),
-                card.equal_error_note,
+                ",".join(lbl for lbl, _ in lad.excluded),
+                str(sum(x.incomplete_tsv_lines for x in lad.levels)),
+                _fmt_num(card.shift_fine_max_dage_pct, ".6f"),
+                card.ranking_status,
+                eq.status,
+                _fmt_num(eq.wall_ratio_vs_off_base, ".4f"),
+                _fmt_num(eq.iter_ratio_vs_off_base, ".4f"),
             )
             rows.append("\t".join(vals))
     return "\n".join(rows) + "\n"
 
 
-def discover_cases(
+def discover_ladders(
     root: pathlib.Path,
     off_label: str,
     on_label: str,
@@ -666,27 +926,57 @@ def discover_cases(
 ) -> list[
     tuple[
         str,
-        pathlib.Path,
-        pathlib.Path | None,
-        pathlib.Path,
-        pathlib.Path | None,
+        list[tuple[str, pathlib.Path]],
+        list[tuple[str, pathlib.Path]],
     ]
 ]:
-    """Find ``{off, on} x {base, fine}`` run sets under ``root``.
+    """Discover ``m<coeff>`` ladders or ``base``/``fine`` pairs."""
+    grouped: dict[str, dict[str, list[tuple[float, str, pathlib.Path]]]] = {}
+    for entry in sorted(root.iterdir()):
+        if not entry.is_dir():
+            continue
+        parts = entry.name.split(".")
+        if len(parts) < 3:
+            continue
+        for idx, tok in enumerate(parts):
+            if tok not in (off_label, on_label) or idx == 0:
+                continue
+            tag = ".".join(parts[idx + 1 :])
+            match = MESH_TAG_RE.match(tag)
+            if match is None:
+                continue
+            case = ".".join(parts[:idx])
+            coeff = float(match.group(1))
+            grouped.setdefault(case, {}).setdefault(tok, []).append(
+                (coeff, tag, entry)
+            )
+            break
+    if grouped:
+        out = []
+        for case in sorted(grouped):
+            variants = grouped[case]
+            if off_label not in variants or on_label not in variants:
+                continue
+            # Sort coarsest (largest coeff) -> finest (smallest coeff).
+            off_e = [
+                (lbl, p)
+                for _, lbl, p in sorted(
+                    variants[off_label], key=lambda item: -item[0]
+                )
+            ]
+            on_e = [
+                (lbl, p)
+                for _, lbl, p in sorted(
+                    variants[on_label], key=lambda item: -item[0]
+                )
+            ]
+            out.append((case, off_e, on_e))
+        if out:
+            return out
 
-    Accepts ``<case>.<off_label>.<base_label>`` or ``<case>.<off_label>`` for
-    the baseline run, and leaves missing fine directories as ``None``.
-    """
+    # Fallback: 2-level <case>.<variant>.<base|fine> or <case>.<off_label>.
     suffix = f".{on_label}.{base_label}"
-    found: list[
-        tuple[
-            str,
-            pathlib.Path,
-            pathlib.Path | None,
-            pathlib.Path,
-            pathlib.Path | None,
-        ]
-    ] = []
+    quads = []
     for entry in sorted(root.iterdir()):
         if not entry.is_dir() or not entry.name.endswith(suffix):
             continue
@@ -696,18 +986,31 @@ def discover_cases(
             off_base = root / f"{case}.{off_label}"
         if not off_base.is_dir():
             continue
-        off_fine_cand = root / f"{case}.{off_label}.{fine_label}"
-        on_fine_cand = root / f"{case}.{on_label}.{fine_label}"
-        found.append(
-            (
-                case,
-                off_base,
-                off_fine_cand if off_fine_cand.is_dir() else None,
-                entry,
-                on_fine_cand if on_fine_cand.is_dir() else None,
-            )
-        )
-    return found
+        off_e = [(base_label, off_base)]
+        off_fine = root / f"{case}.{off_label}.{fine_label}"
+        if off_fine.is_dir():
+            off_e.append((fine_label, off_fine))
+        on_e = [(base_label, entry)]
+        on_fine = root / f"{case}.{on_label}.{fine_label}"
+        if on_fine.is_dir():
+            on_e.append((fine_label, on_fine))
+        quads.append((case, off_e, on_e))
+    return quads
+
+
+def _parse_targets(raw: str) -> tuple[float, ...]:
+    return tuple(float(x.strip()) for x in raw.split(",") if x.strip())
+
+
+def _parse_ladder_arg(raw: str) -> list[tuple[str, pathlib.Path]]:
+    entries: list[tuple[str, pathlib.Path]] = []
+    for item in raw.split(","):
+        s = item.strip()
+        if not s:
+            continue
+        p = pathlib.Path(s)
+        entries.append((p.name, p))
+    return entries
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -715,6 +1018,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--root", type=pathlib.Path, help="Batch run root dir.")
     parser.add_argument(
         "--case", default="case", help="Case name (single mode)."
+    )
+    parser.add_argument(
+        "--off-ladder", help="Comma-separated off dirs (coarse->fine)."
+    )
+    parser.add_argument(
+        "--on-ladder", help="Comma-separated on dirs (coarse->fine)."
     )
     parser.add_argument("--off-base", type=pathlib.Path)
     parser.add_argument("--off-fine", type=pathlib.Path)
@@ -724,60 +1033,61 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--on-label", default="on")
     parser.add_argument("--base-label", default="base")
     parser.add_argument("--fine-label", default="fine")
-    parser.add_argument(
-        "--xc",
-        default="0.5,0.3,0.1,0.01",
-        help="Comma-separated center_h1 targets for matched comparisons.",
-    )
-    parser.add_argument(
-        "--format",
-        choices=("md", "tsv", "json"),
-        default="md",
-    )
+    parser.add_argument("--xc", default="0.5,0.3,0.1,0.01")
+    parser.add_argument("--yc", default="0.8,0.5,0.2,0.05")
+    parser.add_argument("--format", choices=("md", "tsv", "json"), default="md")
     parser.add_argument("--output", type=pathlib.Path)
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    xc_targets = tuple(
-        float(x.strip()) for x in args.xc.split(",") if x.strip()
-    )
+    xc_targets = _parse_targets(args.xc)
+    yc_targets = _parse_targets(args.yc)
     cards: list[CaseScorecard] = []
     if args.root is not None:
-        quads = discover_cases(
+        discovered = discover_ladders(
             args.root,
             args.off_label,
             args.on_label,
             args.base_label,
             args.fine_label,
         )
-        if not quads:
+        if not discovered:
             print(
-                f"no complete {args.off_label}/{args.on_label} x "
-                f"{args.base_label}/{args.fine_label} quads in {args.root}",
+                f"no {args.off_label}/{args.on_label} ladders in {args.root}",
                 file=sys.stderr,
             )
             return 1
-        for case, ob, of, nb, nf in quads:
+        for case, off_e, on_e in discovered:
             cards.append(
-                score_case(
+                score_case_ladders(
                     case,
-                    ob,
-                    of,
-                    nb,
-                    nf,
+                    off_e,
+                    on_e,
                     off_label=args.off_label,
                     on_label=args.on_label,
-                    base_label=args.base_label,
-                    fine_label=args.fine_label,
                     xc_targets=xc_targets,
+                    yc_targets=yc_targets,
                 )
             )
+    elif args.off_ladder and args.on_ladder:
+        cards.append(
+            score_case_ladders(
+                args.case,
+                _parse_ladder_arg(args.off_ladder),
+                _parse_ladder_arg(args.on_ladder),
+                off_label=args.off_label,
+                on_label=args.on_label,
+                xc_targets=xc_targets,
+                yc_targets=yc_targets,
+            )
+        )
     else:
         if args.off_base is None or args.on_base is None:
             print(
-                "specify either --root or at least --off-base and --on-base",
+                "specify --root, --off-ladder/--on-ladder, or "
+                "--off-base/--on-base",
                 file=sys.stderr,
             )
             return 2
@@ -793,6 +1103,7 @@ def main(argv: list[str] | None = None) -> int:
                 base_label=args.base_label,
                 fine_label=args.fine_label,
                 xc_targets=xc_targets,
+                yc_targets=yc_targets,
             )
         )
 

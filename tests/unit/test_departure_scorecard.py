@@ -16,7 +16,7 @@ import departure_scorecard as ds  # noqa: E402
 
 def _write_history(
     run_dir: pathlib.Path,
-    rows: list[tuple[int, float, float, float, float, float, float]],
+    rows: list[tuple[int, float, float, float, float, float, float, float]],
 ) -> None:
     logs = run_dir / "LOGS"
     logs.mkdir(parents=True, exist_ok=True)
@@ -25,12 +25,13 @@ def _write_history(
         "recipe mode capture",
         '"r" "m" "-"',
         "",
-        "1 2 3 4 5 6 7",
-        "model_number star_age num_zones center_h1 log_L log_Teff log_center_T",
+        "1 2 3 4 5 6 7 8",
+        "model_number star_age num_zones center_h1 center_he4 "
+        "log_L log_Teff log_center_T",
     ]
     body = [
-        f"{m} {a:.12E} {nz:.0f} {xc:.10f} {ll:.8f} {lt:.8f} {tc:.8f}"
-        for m, a, nz, xc, ll, lt, tc in rows
+        f"{m} {a:.12E} {nz:.0f} {xc:.10f} {yc:.10f} {ll:.8f} {lt:.8f} {tc:.8f}"
+        for m, a, nz, xc, yc, ll, lt, tc in rows
     ]
     (logs / "history.data").write_text(
         "\n".join(header + body) + "\n", encoding="utf-8"
@@ -68,126 +69,213 @@ def _write_energy(
     )
 
 
-def test_score_case_computes_self_conv_conservation_retries_and_cost(
+def test_equal_error_interpolation_and_excluded_failed_run(
     tmp_path: pathlib.Path,
 ) -> None:
-    ob = tmp_path / "star.off.base"
-    of = tmp_path / "star.off.fine"
-    nb = tmp_path / "star.on.base"
-    nf = tmp_path / "star.on.fine"
+    # off: base error = 1.0% vs off fine
+    ob = tmp_path / "s.off.m1"
+    of = tmp_path / "s.off.m0.5"
+    _write_history(
+        ob,
+        [
+            (0, 0.0, 100, 0.7, 0.28, 1.0, 3.8, 7.0),
+            (1, 101.0, 100, 0.5, 0.48, 1.1, 3.8, 7.1),
+        ],
+    )
+    _write_history(
+        of,
+        [
+            (0, 0.0, 200, 0.7, 0.28, 1.0, 3.8, 7.0),
+            (1, 100.0, 200, 0.5, 0.48, 1.1, 3.8, 7.1),
+        ],
+    )
+    _write_steps(ob, [(1, 2.0, 1, 10, 1e33, 0.0, 1e-17)])
+    _write_steps(of, [(1, 4.0, 1, 20, 1e32, 0.0, 1e-18)])
 
+    # on: errors 2.0% (m1), 0.5% (m0.7), ref (m0.5); m0.25 fails in .log
+    n1 = tmp_path / "s.on.m1"
+    n2 = tmp_path / "s.on.m0.7"
+    n3 = tmp_path / "s.on.m0.5"
+    n_bad = tmp_path / "s.on.m0.25"
     _write_history(
-        ob,
+        n1,
         [
-            (0, 0.0, 100, 0.7, 1.0, 3.8, 7.0),
-            (1, 101.0, 100, 0.5, 1.11, 3.81, 7.11),
-            (2, 202.0, 110, 0.3, 1.21, 3.82, 7.21),
-        ],
-    )
-    _write_history(
-        of,
-        [
-            (0, 0.0, 150, 0.7, 1.0, 3.8, 7.0),
-            (1, 100.0, 150, 0.5, 1.10, 3.80, 7.10),
-            (2, 200.0, 160, 0.3, 1.20, 3.81, 7.20),
+            (0, 0.0, 100, 0.7, 0.28, 1.0, 3.8, 7.0),
+            (1, 102.0, 100, 0.5, 0.48, 1.1, 3.8, 7.1),
         ],
     )
     _write_history(
-        nb,
+        n2,
         [
-            (0, 0.0, 120, 0.7, 1.0, 3.8, 7.0),
-            (1, 100.5, 120, 0.5, 1.105, 3.805, 7.105),
-            (2, 201.2, 130, 0.3, 1.206, 3.815, 7.206),
+            (0, 0.0, 200, 0.7, 0.28, 1.0, 3.8, 7.0),
+            (1, 100.5, 200, 0.5, 0.48, 1.1, 3.8, 7.1),
         ],
     )
     _write_history(
-        nf,
+        n3,
         [
-            (0, 0.0, 180, 0.7, 1.0, 3.8, 7.0),
-            (1, 99.5, 180, 0.5, 1.100, 3.800, 7.100),
-            (2, 199.2, 190, 0.3, 1.200, 3.810, 7.200),
+            (0, 0.0, 400, 0.7, 0.28, 1.0, 3.8, 7.0),
+            (1, 100.0, 400, 0.5, 0.48, 1.1, 3.8, 7.1),
         ],
     )
-    _write_steps(
-        ob,
-        [
-            (1, 1.0, 1, 3, -1.0e34, 1.0e-18, -2.0e-17),
-            (2, 2.0, 3, 5, 2.0e34, 0.0, 1.0e-17),
-        ],
+    _write_history(n_bad, [(0, 0.0, 900, 0.7, 0.28, 1.0, 3.8, 7.0)])
+    (tmp_path / "s.on.m0.25.log").write_text(
+        'Error: "max_allowed_nz reached"\n', encoding="utf-8"
     )
-    _write_steps(
-        of,
-        [
-            (1, 2.0, 1, 4, -5.0e33, 0.0, 1.0e-18),
-            (2, 4.0, 1, 4, 1.0e33, 0.0, 2.0e-18),
-        ],
-    )
-    _write_steps(
-        nb,
-        [
-            (1, 1.5, 2, 4, -3.0e33, 2.0e-18, 5.0e-18),
-            (2, 3.0, 1, 4, 1.0e33, 0.0, 3.0e-18),
-        ],
-    )
-    _write_steps(
-        nf,
-        [
-            (1, 3.0, 1, 4, -1.0e33, 0.0, 1.0e-18),
-            (2, 6.0, 1, 4, 5.0e32, 0.0, 1.0e-18),
-        ],
-    )
+    _write_steps(n1, [(1, 1.0, 1, 10, 1e33, 0.0, 2e-17)])
+    _write_steps(n2, [(1, 4.0, 1, 40, 1e32, 0.0, 1e-17)])
+    _write_steps(n3, [(1, 8.0, 1, 80, 1e31, 0.0, 1e-18)])
     _write_energy(
-        ob,
-        [(1, "-1e-12", "1e-12", "NaN", "NaN", 0, "1e-16", "2e-16")],
-    )
-    _write_energy(
-        nb,
-        [(1, "-5e-13", "5e-13", "1e-14", "2e-14", 1, "1e-17", "3e-17")],
+        n1, [(1, "1e-12", "1e-12", "NaN", "NaN", 0, "1e-17", "2e-17")]
     )
 
-    card = ds.score_case(
-        "star",
-        ob,
-        of,
-        nb,
-        nf,
-        xc_targets=(0.5, 0.3),
+    card = ds.score_case_ladders(
+        "s",
+        [("m1", ob), ("m0.5", of)],
+        [("m1", n1), ("m0.7", n2), ("m0.5", n3), ("m0.25", n_bad)],
+        xc_targets=(0.5,),
     )
-    assert card.off.max_abs_self_dage_pct == pytest.approx(1.0)
-    assert card.on.max_abs_self_dage_pct == pytest.approx(
-        (100.5 / 99.5 - 1.0) * 100.0
-    )
-    assert card.off.base.retries_total == 2
-    assert card.off.base.max_retries_per_step == 2
-    assert card.off.base.retry_rate == pytest.approx(1.0)
-    assert card.off.base.energy_error_max_abs is None
-    assert card.on.base.energy_error_max_abs == pytest.approx(2.0e-14)
-    assert card.on.base.energy_unmeasured_total == 1
-    assert card.off.base.species_remap_dx_max_abs == pytest.approx(2.0e-17)
-    assert card.cost_ratio_wall_base == pytest.approx(1.5)
-    assert card.cost_ratio_iters_base == pytest.approx(1.0)
-    assert card.equal_error_note.startswith("matched_band")
-
+    assert [lbl for lbl, _ in card.on.excluded] == ["m0.25"]
+    assert card.on.ref_label == "m0.5"
+    assert card.equal_error_cost.status == "interpolated"
+    # Halfway in log-error between 2.0 and 0.5 is 1.0 -> geom mean of costs.
+    assert card.equal_error_cost.wall_s == pytest.approx(2.0)
+    assert card.equal_error_cost.iterations == pytest.approx(20.0)
+    assert card.ranking_status == "ranked"
     md = ds.format_markdown([card])
-    assert "| `star` | `off`" in md
-    assert "n/a" in md
-    tsv = ds.format_tsv([card])
-    assert tsv.splitlines()[0].startswith("case\tvariant\tself_max_dage_pct")
+    assert "m0.25" in md
+    assert "wall=2.00s" in md
 
 
-def test_missing_optional_files_report_na_not_fabricated(
+def test_no_trend_outside_range_and_cannot_rank(tmp_path: pathlib.Path) -> None:
+    ob = tmp_path / "c.off.m1"
+    of = tmp_path / "c.off.m0.5"
+    _write_history(
+        ob,
+        [
+            (0, 0.0, 100, 0.7, 0.28, 1.0, 3.8, 7.0),
+            (1, 100.2, 100, 0.5, 0.48, 1.1, 3.8, 7.1),
+        ],
+    )
+    _write_history(
+        of,
+        [
+            (0, 0.0, 200, 0.7, 0.28, 1.0, 3.8, 7.0),
+            (1, 100.0, 200, 0.5, 0.48, 1.1, 3.8, 7.1),
+        ],
+    )
+
+    # on: non-monotone errors (0.5%, 1.0%, ref) and large shift_fine (2.0%)
+    n1 = tmp_path / "c.on.m1"
+    n2 = tmp_path / "c.on.m0.7"
+    n3 = tmp_path / "c.on.m0.5"
+    _write_history(
+        n1,
+        [
+            (0, 0.0, 100, 0.7, 0.28, 1.0, 3.8, 7.0),
+            (1, 102.5, 100, 0.5, 0.48, 1.1, 3.8, 7.1),
+        ],
+    )
+    _write_history(
+        n2,
+        [
+            (0, 0.0, 200, 0.7, 0.28, 1.0, 3.8, 7.0),
+            (1, 103.0, 200, 0.5, 0.48, 1.1, 3.8, 7.1),
+        ],
+    )
+    _write_history(
+        n3,
+        [
+            (0, 0.0, 400, 0.7, 0.28, 1.0, 3.8, 7.0),
+            (1, 102.0, 400, 0.5, 0.48, 1.1, 3.8, 7.1),
+        ],
+    )
+    card = ds.score_case_ladders(
+        "c",
+        [("m1", ob), ("m0.5", of)],
+        [("m1", n1), ("m0.7", n2), ("m0.5", n3)],
+        xc_targets=(0.5,),
+    )
+    assert card.equal_error_cost.status == "no trend"
+    assert card.ranking_status == "cannot rank"
+
+    # Outside measured range (target 0.2% < min on err 0.5%).
+    _write_history(
+        n1,
+        [
+            (0, 0.0, 100, 0.7, 0.28, 1.0, 3.8, 7.0),
+            (1, 102.0, 100, 0.5, 0.48, 1.1, 3.8, 7.1),
+        ],
+    )
+    _write_history(
+        n2,
+        [
+            (0, 0.0, 200, 0.7, 0.28, 1.0, 3.8, 7.0),
+            (1, 100.5, 200, 0.5, 0.48, 1.1, 3.8, 7.1),
+        ],
+    )
+    _write_history(
+        n3,
+        [
+            (0, 0.0, 400, 0.7, 0.28, 1.0, 3.8, 7.0),
+            (1, 100.0, 400, 0.5, 0.48, 1.1, 3.8, 7.1),
+        ],
+    )
+    card2 = ds.score_case_ladders(
+        "c",
+        [("m1", ob), ("m0.5", of)],
+        [("m1", n1), ("m0.7", n2), ("m0.5", n3)],
+        xc_targets=(0.5,),
+    )
+    assert card2.equal_error_cost.status == "n/a (outside range)"
+
+
+def test_strict_tsv_errors_and_incomplete_last_line(
     tmp_path: pathlib.Path,
 ) -> None:
-    ob = tmp_path / "case.off.base"
-    of = tmp_path / "case.off.fine"
-    nb = tmp_path / "case.on.base"
-    nf = tmp_path / "case.on.fine"
-    for d in (ob, of, nb, nf):
+    good_tail = tmp_path / "tail.tsv"
+    good_tail.write_text(
+        "model\ttries\twall_s\n1\t2\t1.0\n2\t1\n", encoding="utf-8"
+    )
+    tbl = ds.read_tsv(good_tail)
+    assert tbl.incomplete_last_line == 1
+    assert ds._int_col(tbl, "tries", good_tail) == [2]
+
+    bad_mid = tmp_path / "mid.tsv"
+    bad_mid.write_text(
+        "model\ttries\twall_s\n1\t2\n2\t1\t1.0\n", encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match=r"mid\.tsv:2"):
+        ds.read_tsv(bad_mid)
+
+    bad_int = tmp_path / "int.tsv"
+    bad_int.write_text("model\ttries\n1\tnotanint\n", encoding="utf-8")
+    t_int = ds.read_tsv(bad_int)
+    with pytest.raises(ValueError, match=r"int\.tsv:2.*tries"):
+        ds._int_col(t_int, "tries", bad_int)
+
+
+def test_center_he4_after_h_exhaustion_and_end_point(
+    tmp_path: pathlib.Path,
+) -> None:
+    ob = tmp_path / "hb.off.m1"
+    of = tmp_path / "hb.off.m0.5"
+    nb = tmp_path / "hb.on.m1"
+    nf = tmp_path / "hb.on.m0.5"
+    # Pre-exhaustion row has center_he4=0.50 (must not trigger Yc=0.5 yet).
+    for path, age_he, age_end in (
+        (ob, 202.0, 303.0),
+        (of, 200.0, 300.0),
+        (nb, 201.0, 301.0),
+        (nf, 200.0, 300.0),
+    ):
         _write_history(
-            d,
+            path,
             [
-                (0, 0.0, 80, 0.7, 1.0, 3.8, 7.0),
-                (1, 50.0, 80, 0.4, 1.2, 3.9, 7.1),
+                (0, 10.0, 100, 0.2, 0.50, 1.0, 3.8, 7.0),
+                (1, 100.0, 100, 0.0, 0.90, 1.5, 3.7, 8.0),
+                (2, age_he, 100, 0.0, 0.50, 1.6, 3.7, 8.1),
+                (3, age_end, 100, 0.0, 0.01, 1.8, 3.6, 8.2),
             ],
         )
     rc = ds.main(
@@ -201,65 +289,10 @@ def test_missing_optional_files_report_na_not_fabricated(
         ]
     )
     assert rc == 0
-    payload = json.loads((tmp_path / "out.json").read_text(encoding="utf-8"))
-    assert len(payload) == 1
-    base = payload[0]["off"]["base"]
-    assert base["energy_conservative_max_abs"] is None
-    assert base["species_remap_dx_max_abs"] is None
-    assert base["wall_s"] is None
-    assert base["retries_total"] is None
-
-
-def test_missing_off_fine_keeps_on_self_conv_and_marks_off_na(
-    tmp_path: pathlib.Path,
-) -> None:
-    ob = tmp_path / "c1.base"
-    nb = tmp_path / "c1.mesa.x1"
-    nf = tmp_path / "c1.mesa.x07"
-    _write_history(
-        ob,
-        [
-            (0, 0.0, 100, 0.7, 1.0, 3.8, 7.0),
-            (1, 100.0, 100, 0.5, 1.1, 3.8, 7.1),
-        ],
-    )
-    _write_history(
-        nb,
-        [
-            (0, 0.0, 110, 0.7, 1.0, 3.8, 7.0),
-            (1, 101.0, 110, 0.5, 1.12, 3.8, 7.1),
-        ],
-    )
-    _write_history(
-        nf,
-        [
-            (0, 0.0, 150, 0.7, 1.0, 3.8, 7.0),
-            (1, 100.0, 150, 0.5, 1.10, 3.8, 7.1),
-        ],
-    )
-    rc = ds.main(
-        [
-            "--root",
-            str(tmp_path),
-            "--off-label",
-            "base",
-            "--on-label",
-            "mesa",
-            "--base-label",
-            "x1",
-            "--fine-label",
-            "x07",
-            "--xc",
-            "0.5",
-            "--format",
-            "json",
-            "--output",
-            str(tmp_path / "out.json"),
-        ]
-    )
-    assert rc == 0
     card = json.loads((tmp_path / "out.json").read_text(encoding="utf-8"))[0]
-    assert card["off"]["max_abs_self_dage_pct"] is None
-    assert card["on"]["max_abs_self_dage_pct"] == pytest.approx(1.0)
-    assert card["shift_base"][0]["dage_pct"] == pytest.approx(1.0)
-    assert card["shift_fine"] == []
+    assert card["off"]["levels"][0]["checkpoints"]["Yc=0.5"][
+        "star_age"
+    ] == pytest.approx(202.0)
+    assert card["off"]["errors"][0]["end_diff"]["dage_pct"] == pytest.approx(
+        1.0
+    )
