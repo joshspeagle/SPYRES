@@ -133,6 +133,23 @@ fn resolve_rn_stages_tracks_active_and_skipped_optional_stages() {
     assert_eq!(res2.active, vec!["inlist"]);
     assert_eq!(res2.optional, Vec::<String>::new());
 
+    let bad_if = root.join("bad_if");
+    write_file(
+        &bad_if.join("rn"),
+        "if [ -n \"$OTHER_VAR\" ]; then\ndo_one inlist_a\nfi\n",
+    );
+    let err_if = resolve_rn_stages(&bad_if).unwrap_err();
+    assert!(err_if.contains("unsupported conditional"), "{err_if}");
+
+    let bad_elif = root.join("bad_elif");
+    write_file(
+        &bad_elif.join("rn"),
+        "if [ -n \"$MESA_SKIP_OPTIONAL\" ]; then\ndo_one inlist_a\n\
+         elif [ -n \"$OTHER\" ]; then\ndo_one inlist_b\nfi\n",
+    );
+    let err_elif = resolve_rn_stages(&bad_elif).unwrap_err();
+    assert!(err_elif.contains("unsupported `elif`"), "{err_elif}");
+
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -219,8 +236,8 @@ fn build_fixture(root: &Path) -> Options {
     write_file(
         &captures.join("star/c_multi/p1_start/manifest.toml"),
         "[case]\nsuite = \"star\"\ncase = \"c_multi\"\npart = 1\n\n\
-         [request]\nwindow = \"start\"\nmissing_models = []\n\
-         incomplete_models = []\n",
+         [request]\nwindow = \"start\"\nfirst_model = 1\n\
+         missing_models = []\nincomplete_models = []\n",
     );
 
     // Run report carrying target_file_sha256.
@@ -280,7 +297,12 @@ fn multi_stage_captures_target_hash_and_ranked_unmapped_work_end_to_end() {
     let multi = report.cases.iter().find(|c| c.case == "c_multi").unwrap();
     assert_eq!(multi.stage_count, 2);
     assert_eq!(multi.optional_stages, vec!["inlist_s0"]);
-    assert!(multi.stages[0].has_verified_capture);
+    assert!(!multi.stages[0].has_verified_capture);
+    assert_eq!(
+        multi.stages[0].capture_status.as_str(),
+        "late_capture",
+        "s1.mod is not on disk so expected_first_model is provisional"
+    );
     assert!(!multi.stages[1].has_verified_capture);
     assert_eq!(multi.start_provenance, StartProvenance::None);
     assert_eq!(
