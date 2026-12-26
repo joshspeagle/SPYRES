@@ -79,3 +79,35 @@ evidence = [
 ]
 approval_status = "proposed"
 deferred_issue = "#2336"
+
+[[departures]]
+id = "dep-2348-split-burn-first-substep"
+migration_map_row = "control:controls:op_split_burn"
+batch = "proposed-v030"
+mechanism = "In spyres-next-net's SplitBurner (split_burn.rs), each cell's split burn starts at FIRST_SUBSTEP_FRACTION = 1e-6 of its rate time min_i max(Y_i, odescal) / |dY_i/dt| with tolerances scaled by TOLERANCE_FACTOR = 0.1 (10x tighter than op_split_burn_eps / op_split_burn_odescal). MESA 26.4.1 instead starts every cell at 1d-16 s (net/private/net_burn.f90:242). Against a burn 1e4x tighter, the largest and median errors of burned mass fractions and burn_avg_epsnuc over the split cells of six cburn_inward steps (1751 cells) and the first 20M_pre_ms_to_core_collapse core-collapse step (506 cells) stay at or below those of MESA's start."
+affected_controls = [
+    "controls.op_split_burn",
+    "controls.op_split_burn_eps",
+    "controls.op_split_burn_odescal",
+]
+affected_outputs = ["xa", "burn_avg_epsnuc", "eps_neu_total"]
+evidence = [
+    "test:crates/spyres-next-net/tests/split_burner.rs::from_mesas_first_substep_the_burner_takes_the_frozen_burns_steps",
+    "test:crates/spyres-next-net/tests/split_burner.rs::a_carbon_burning_cell_burns_as_the_frozen_burn_without_an_eos_call",
+]
+approval_status = "proposed"
+deferred_issue = "#2348"
+
+[[departures]]
+id = "dep-2349-split-burn-eta-of-ye"
+migration_map_row = "control:controls:op_split_burn"
+batch = "proposed-v030"
+mechanism = "In spyres-next-net's SplitBurner (split_burn.rs), electron degeneracy eta comes from one EOS call per cell and follows electron fraction Ye to first order (EtaOfYe), refreshing with a new EOS call only when |Delta ln Ye| > ETA_REFRESH_DLN_YE = 1e-2; the Jacobian omits d eta / dY, and networks that do not read eta make no EOS call. MESA 26.4.1 instead calls the EOS at every evaluation (net/private/net_burn.f90:406-470). Against a burn 1e4x tighter, the largest and median errors of burned mass fractions and burn_avg_epsnuc over the split cells of six cburn_inward steps (1751 cells) and the first 20M_pre_ms_to_core_collapse core-collapse step (506 cells) stay at or below those of MESA's start."
+affected_controls = ["controls.op_split_burn"]
+affected_outputs = ["xa", "burn_avg_epsnuc", "eps_neu_total"]
+evidence = [
+    "test:crates/spyres-next-net/tests/split_burner.rs::a_silicon_burning_cell_burns_as_the_frozen_burn_with_eta_following_ye",
+    "test:crates/spyres-next-net/tests/split_burner.rs::a_carbon_burning_cell_burns_as_the_frozen_burn_without_an_eos_call",
+]
+approval_status = "proposed"
+deferred_issue = "#2349"
