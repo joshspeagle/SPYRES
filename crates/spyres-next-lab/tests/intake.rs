@@ -1993,3 +1993,48 @@ fn diffusion_heating_is_read_with_mesas_default_on_and_adds_a_term_only_where_th
     let none = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
     assert_eq!(none.config.diffusion_heat(), 0.0);
 }
+
+#[test]
+#[allow(clippy::float_cmp)]
+fn eps_mdot_leak_frac_factor_honours_nonnegative_and_refuses_invalid_by_name() {
+    for val in ["0.0", "0.5", "1.0"] {
+        let s = scratch_case(
+            &format!("emlf_ok_{}", val.replace('.', "_")),
+            &format!("  eps_mdot_leak_frac_factor = {val}\n"),
+        );
+        let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+        assert!(
+            !c.report
+                .refused_keys()
+                .contains("eps_mdot_leak_frac_factor"),
+            "{val}: {:?}",
+            c.report.refused_keys()
+        );
+        assert_eq!(
+            c.config.eps_mdot_leak_frac_factor,
+            val.parse::<f64>().unwrap()
+        );
+    }
+    let s_neg =
+        scratch_case("emlf_bad_neg", "  eps_mdot_leak_frac_factor = -0.1\n");
+    let c = CaseConfig::read(&s_neg.path("head"), &inputs()).unwrap();
+    assert!(
+        c.report
+            .refused_keys()
+            .contains("eps_mdot_leak_frac_factor"),
+        "-0.1: {:?}",
+        c.report.refused_keys()
+    );
+    assert!(
+        c.report.summary().contains("eps_mdot_leak_frac_factor"),
+        "{}",
+        c.report.summary()
+    );
+    // `NaN` is rejected earlier by the Fortran literal reader.
+    let s_nan =
+        scratch_case("emlf_bad_nan", "  eps_mdot_leak_frac_factor = NaN\n");
+    let err = CaseConfig::read(&s_nan.path("head"), &inputs())
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("NaN"), "{err}");
+}
