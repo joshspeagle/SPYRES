@@ -74,6 +74,13 @@ class Window:
             copy's ``&controls`` block (default ``1``; requires ``profiles``).
         profile_columns: Extra columns appended to the staged copy's
             ``profile_columns.list`` if not already active.
+        write_model_with_profile: Inject ``write_model_with_profile = .true.``
+            into the staged copy's ``&controls`` block so MESA writes
+            ``profile<N>.mod`` alongside each profile (requires ``profiles``).
+        replace_profile_columns: Replace the staged copy's
+            ``profile_columns.list`` with only ``profile_columns`` instead of
+            appending to the case's list (requires ``profiles`` and non-empty
+            ``profile_columns``).
         history_columns: Extra columns (including multi-token MESA specs such
             as ``"center si28"``) activated in a staged copy's
             ``history_columns.list`` on both baseline and profiled runs (or
@@ -95,6 +102,8 @@ class Window:
     profiles: bool = False
     profile_interval: int = 1
     profile_columns: tuple[str, ...] = ()
+    write_model_with_profile: bool = False
+    replace_profile_columns: bool = False
     history_columns: tuple[str, ...] = ()
     optional: bool = False
     status: str = "ready"
@@ -189,6 +198,8 @@ _WINDOW_KEYS = {
     "profiles",
     "profile_interval",
     "profile_columns",
+    "write_model_with_profile",
+    "replace_profile_columns",
     "history_columns",
     "optional",
     "status",
@@ -250,6 +261,20 @@ def _window(d: dict[str, Any], ctx: str) -> Window:
         raise ValueError(f"{ctx}: profile_columns must be non-empty strings")
     if pcols and not profiles:
         raise ValueError(f"{ctx}: profile_columns requires profiles = true")
+    write_mod = _opt(d, "write_model_with_profile", bool, False, ctx)
+    if write_mod and not profiles:
+        raise ValueError(
+            f"{ctx}: write_model_with_profile requires profiles = true"
+        )
+    replace_pcols = _opt(d, "replace_profile_columns", bool, False, ctx)
+    if replace_pcols and not profiles:
+        raise ValueError(
+            f"{ctx}: replace_profile_columns requires profiles = true"
+        )
+    if replace_pcols and not pcols:
+        raise ValueError(
+            f"{ctx}: replace_profile_columns requires non-empty profile_columns"
+        )
     hcols = _opt(d, "history_columns", list, [], ctx)
     if not all(isinstance(c, str) and c.strip() for c in hcols):
         raise ValueError(f"{ctx}: history_columns must be non-empty strings")
@@ -265,6 +290,8 @@ def _window(d: dict[str, Any], ctx: str) -> Window:
         profiles=profiles,
         profile_interval=pinterval,
         profile_columns=tuple(pcols),
+        write_model_with_profile=write_mod,
+        replace_profile_columns=replace_pcols,
         history_columns=tuple(hcols),
         optional=_opt(d, "optional", bool, False, ctx),
         status=status,

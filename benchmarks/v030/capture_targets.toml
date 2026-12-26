@@ -142,6 +142,19 @@ status = "ready"
 optional = true
 notes = "Convective core-edge windows (Xc 0.62-0.55: m 73-129; Xc 0.25-0.15: m 330-376), every 5th model (21 kept) with step_end profiles (profile_interval = 5, filtered to keep). Brunt terms, gradr, grada, and log_D_mix are already active in profile_columns.list and calculate_Brunt_N2 defaults to true."
 
+[[targets.windows]]
+label = "core-edge-models"
+models = "74-374"
+keep = "74,79,84,89,94,99,104,109,114,119,124,329,334,339,344,349,354,359,364,369,374"
+profiles = true
+profile_interval = 1
+write_model_with_profile = true
+replace_profile_columns = true
+profile_columns = ["zone", "mass", "mixing_type", "log_D_mix", "gradL", "gradr", "grada"]
+status = "ready"
+optional = true
+notes = "Full-precision MESA .mod sidecars at the end of each kept model (write_model_with_profile, profile_interval = 1). Model N-1 is where step N starts, before its remesh, mass change, mixing and element diffusion; the 7-column profiles hold the mixing at the end of the model."
+
 [[targets]]
 name = "20M-rotation"
 suite = "star"

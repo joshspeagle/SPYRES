@@ -699,15 +699,38 @@ def _stage_profile_mesa_dir(
             f"{dst_case / target.part_inlist}: no &controls block found"
         )
     max_models = max(400000, len(window.models) + 100)
-    _inject_controls_overrides(
-        target_inlist,
-        [
-            ("write_profiles_flag", ".true."),
-            ("profile_interval", window.profile_interval),
-            ("max_num_profile_models", max_models),
-        ],
-    )
-    if window.profile_columns:
+    overrides: list[tuple[str, int | str]] = [
+        ("write_profiles_flag", ".true."),
+        ("profile_interval", window.profile_interval),
+        ("max_num_profile_models", max_models),
+    ]
+    if window.write_model_with_profile:
+        overrides.append(("write_model_with_profile", ".true."))
+    _inject_controls_overrides(target_inlist, overrides)
+    if window.replace_profile_columns:
+        pcol_path = dst_case / "profile_columns.list"
+        cleaned = [c.strip() for c in window.profile_columns]
+        bad_cols = [c for c in cleaned if len(c.split()) != 1]
+        if bad_cols:
+            raise ValueError(
+                f"{pcol_path}: replace_profile_columns entries must be "
+                f"single tokens: {bad_cols}"
+            )
+        pcol_path.write_text("\n".join(cleaned) + "\n", encoding="utf-8")
+        verify_active = {
+            toks[0]
+            for ln in pcol_path.read_text(
+                encoding="utf-8", errors="replace"
+            ).splitlines()
+            if (toks := _strip_fortran_comment(ln).split())
+        }
+        missing_cols = [c for c in cleaned if c not in verify_active]
+        if missing_cols:
+            raise ValueError(
+                f"{pcol_path}: requested profile_columns not active: "
+                f"{missing_cols}"
+            )
+    elif window.profile_columns:
         _activate_column_list(
             dst_case / "profile_columns.list",
             mesa_dir / target.suite / "defaults" / "profile_columns.list",
@@ -780,6 +803,7 @@ def _history_sha256_summary(
 
 
 _PROFILE_FILE_RE = re.compile(r"^profile(\d+)\.data$")
+_PROFILE_MOD_RE = re.compile(r"^profile(\d+)\.mod$")
 _PROFILE_HDR_RE = re.compile(r"^(\s*)(\d+)(\s+)(models?\.)?(.*)$")
 
 
@@ -795,8 +819,13 @@ def _rewrite_profiles_index_header(header: str, count: int) -> str:
     return f"{count:12}{m.group(3)}{m.group(5)}"
 
 
-def _filter_profiles_to_keep(snapshot: pathlib.Path, keep: set[int]) -> None:
-    """Filters ``profiles.index`` and unlinks unkept ``profile*.data`` files."""
+def _filter_profiles_to_keep(
+    snapshot: pathlib.Path,
+    keep: set[int],
+    *,
+    expect_model_sidecars: bool = False,
+) -> list[int]:
+    """Filters ``profiles.index`` and unlinks unkept profile/sidecar files."""
     trace = snapshot / TRACE_DIR
     indices = sorted(
         (
@@ -811,6 +840,7 @@ def _filter_profiles_to_keep(snapshot: pathlib.Path, keep: set[int]) -> None:
             "profiles requested with keep, but no "
             "trace/LOGS*/profiles.index files were written"
         )
+    all_kept_models: set[int] = set()
     for index_path in indices:
         raw_lines = [
             ln
@@ -851,6 +881,17 @@ def _filter_profiles_to_keep(snapshot: pathlib.Path, keep: set[int]) -> None:
                 f"{_rel(snapshot, index_path)}: missing profiles for kept "
                 f"models {missing}"
             )
+        if expect_model_sidecars:
+            missing_mods = sorted(
+                pn
+                for pn in kept_profs
+                if not (index_path.parent / f"profile{pn}.mod").is_file()
+            )
+            if missing_mods:
+                raise ValueError(
+                    f"{_rel(snapshot, index_path)}: missing sidecar .mod "
+                    f"files for kept profile numbers {missing_mods}"
+                )
         new_header = _rewrite_profiles_index_header(header, len(kept_lines))
         index_path.write_text(
             "\n".join([new_header, *kept_lines]) + "\n", encoding="utf-8"
@@ -858,9 +899,55 @@ def _filter_profiles_to_keep(snapshot: pathlib.Path, keep: set[int]) -> None:
         for p in sorted(index_path.parent.iterdir()):
             if not p.is_file():
                 continue
-            fm = _PROFILE_FILE_RE.match(p.name)
+            fm = _PROFILE_FILE_RE.match(p.name) or _PROFILE_MOD_RE.match(p.name)
             if fm and int(fm.group(1)) not in kept_profs:
                 p.unlink()
+        all_kept_models.update(kept_models)
+    return sorted(all_kept_models)
+
+
+def _read_profile_index_models(
+    snapshot: pathlib.Path,
+    *,
+    expect_model_sidecars: bool = False,
+) -> list[int]:
+    """Reads model numbers from ``trace/LOGS*/profiles.index``."""
+    trace = snapshot / TRACE_DIR
+    indices = sorted(
+        (
+            p
+            for p in trace.rglob("profiles.index")
+            if p.is_file() and p.parent.name.startswith("LOGS")
+        ),
+        key=lambda p: _rel(snapshot, p),
+    )
+    models: set[int] = set()
+    for index_path in indices:
+        raw_lines = [
+            ln
+            for ln in index_path.read_text(
+                encoding="utf-8", errors="replace"
+            ).splitlines()
+            if ln.strip()
+        ]
+        for ln in raw_lines[1:]:
+            toks = ln.split()
+            if len(toks) < 3:
+                raise ValueError(
+                    f"{_rel(snapshot, index_path)}: malformed row {ln!r}"
+                )
+            model_num = int(toks[0])
+            prof_num = int(toks[2])
+            if (
+                expect_model_sidecars
+                and not (index_path.parent / f"profile{prof_num}.mod").is_file()
+            ):
+                raise ValueError(
+                    f"{_rel(snapshot, index_path)}: missing sidecar .mod "
+                    f"file for profile number {prof_num}"
+                )
+            models.add(model_num)
+    return sorted(models)
 
 
 def _collect_profile_files(snapshot: pathlib.Path) -> list[pathlib.Path]:
@@ -871,6 +958,16 @@ def _collect_profile_files(snapshot: pathlib.Path) -> list[pathlib.Path]:
         for p in trace.rglob(pat):
             if p.is_file() and p.parent.name.startswith("LOGS"):
                 found.add(p)
+    return sorted(found, key=lambda p: _rel(snapshot, p))
+
+
+def _collect_profile_model_files(snapshot: pathlib.Path) -> list[pathlib.Path]:
+    """Returns sorted ``trace/LOGS*/profile*.mod`` sidecar model files."""
+    trace = snapshot / TRACE_DIR
+    found: set[pathlib.Path] = set()
+    for p in trace.rglob("profile*.mod"):
+        if p.is_file() and p.parent.name.startswith("LOGS"):
+            found.add(p)
     return sorted(found, key=lambda p: _rel(snapshot, p))
 
 
@@ -937,9 +1034,19 @@ def assemble(
             mf.file_entry(snapshot, _rel(snapshot, bh), "history", "history")
         )
     step_end: dict[str, Any] | None = None
+    model_sidecars: dict[str, Any] | None = None
     if profiles_info is not None:
         if keep is not None:
-            _filter_profiles_to_keep(snapshot, keep)
+            kept_profile_models = _filter_profiles_to_keep(
+                snapshot,
+                keep,
+                expect_model_sidecars=window.write_model_with_profile,
+            )
+        else:
+            kept_profile_models = _read_profile_index_models(
+                snapshot,
+                expect_model_sidecars=window.write_model_with_profile,
+            )
         profile_paths = _collect_profile_files(snapshot)
         if not profile_paths:
             raise ValueError(
@@ -962,6 +1069,25 @@ def assemble(
             "precision_note": mf.PROFILE_PRECISION_NOTE,
             "files": profile_rels,
         }
+        if window.write_model_with_profile:
+            mod_paths = _collect_profile_model_files(snapshot)
+            if not mod_paths or not kept_profile_models:
+                raise ValueError(
+                    "write_model_with_profile requested but no "
+                    "trace/LOGS*/profile*.mod files were written"
+                )
+            mod_rels: list[str] = []
+            for mp in mod_paths:
+                rel = _rel(snapshot, mp)
+                files.append(mf.file_entry(snapshot, rel, "artifact", "model"))
+                mod_rels.append(rel)
+            model_sidecars = {
+                "state_point": "step_end",
+                "source": "write_model_with_profile",
+                "note": mf.MODEL_SIDECAR_NOTE,
+                "models": kept_profile_models,
+                "files": mod_rels,
+            }
     for name in window.artifacts:
         hits = sorted((snapshot / TRACE_DIR).rglob(name))
         for h in hits:
@@ -1156,6 +1282,7 @@ def assemble(
         step_start=step_start,
         step_start_missing=step_start_missing,
         step_end=step_end,
+        model_sidecars=model_sidecars,
     )
     (snapshot / mf.MANIFEST_NAME).write_text(mf.dumps(doc), encoding="utf-8")
     problems = mf.verify(snapshot)
