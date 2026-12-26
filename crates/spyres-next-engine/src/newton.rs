@@ -412,6 +412,7 @@ where
             let held = factor.as_ref().ok_or(SolveError::NotConverged {
                 iterations: iteration,
             })?;
+            print_worst_rows(system.layout(), f, iteration, nz);
             for (d, v) in dx.iter_mut().zip(f.iter()) {
                 *d = -*v;
             }
@@ -424,6 +425,12 @@ where
             let norm = weighted_rms(system.layout(), dx, w);
             let (max_zone, max_correction) =
                 weighted_max(system.layout(), dx, w);
+            print_largest_correction(
+                system.layout(),
+                dx,
+                w,
+                (iteration, norm, step_fraction),
+            );
             let record = IterationRecord {
                 iteration,
                 correction_norm: norm,
@@ -461,6 +468,72 @@ where
     fn predicted(&mut self, displacement: Option<f64>) {
         self.prediction = displacement;
     }
+}
+
+/// Lab diagnostic `STAR_NEWTON_ROWS=1` (`#2222`): print to standard error,
+/// at every iteration, the four largest residual rows (unknown slot of the
+/// row and zone) and the largest weighted correction. Off unless set.
+fn trace_rows() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        std::env::var("STAR_NEWTON_ROWS").is_ok_and(|v| v == "1")
+    })
+}
+
+/// [`trace_rows`]: the RMS and the four largest `|f|` over the real rows.
+fn print_worst_rows(layout: &Layout, f: &[f64], iteration: u32, nz: usize) {
+    if !trace_rows() {
+        return;
+    }
+    let (nv, nb) = (layout.n_vars(), layout.block_size().max(1));
+    let mut v: Vec<(f64, usize)> = f
+        .iter()
+        .enumerate()
+        .filter(|(r, _)| r % nb < nv)
+        .map(|(r, x)| (x.abs(), r))
+        .collect();
+    v.sort_by(|a, b| b.0.total_cmp(&a.0));
+    #[allow(clippy::cast_precision_loss)]
+    let rms = (v.iter().map(|a| a.0 * a.0).sum::<f64>()
+        / v.len().max(1) as f64)
+        .sqrt();
+    let top: Vec<String> = v
+        .iter()
+        .take(4)
+        .map(|(x, r)| {
+            format!("{:?}@{}={x:.3e}", layout.classes()[r % nb], r / nb)
+        })
+        .collect();
+    eprintln!(
+        "newton-rows it {iteration} nz {nz} rms {rms:.3e} top {}",
+        top.join(" ")
+    );
+}
+
+/// [`trace_rows`]: the correction's norm, the globalization's fraction
+/// and the largest weighted entry `|dx_i w_i|` with its slot and zone.
+fn print_largest_correction(
+    layout: &Layout,
+    dx: &[f64],
+    w: &[f64],
+    (iteration, norm, fraction): (u32, f64, f64),
+) {
+    if !trace_rows() {
+        return;
+    }
+    let (nv, nb) = (layout.n_vars(), layout.block_size().max(1));
+    let mut best = (0.0_f64, 0usize);
+    for (r, (a, b)) in dx.iter().zip(w).enumerate() {
+        if r % nb < nv && (a * b).abs() > best.0 {
+            best = ((a * b).abs(), r);
+        }
+    }
+    eprintln!(
+        "newton-dx it {iteration} norm {norm:.3e} frac {fraction:.3e} max {:?}@{}={:.3e}",
+        layout.classes()[best.1 % nb],
+        best.1 / nb,
+        best.0
+    );
 }
 
 #[cfg(test)]

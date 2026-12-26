@@ -2002,6 +2002,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_MIN_D_MIX", Form::Real),
     ("STAR_NEWTON", Form::Real),
     ("STAR_NEWTON_DEBUG", Form::Text),
+    ("STAR_NEWTON_ROWS", Form::Flag),
     ("STAR_ONE", Form::Flag),
     ("STAR_OVERSHOOT", Form::Text),
     ("STAR_PREDICTIVE", Form::Text),

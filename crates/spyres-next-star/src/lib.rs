@@ -67,6 +67,7 @@ pub mod refine;
 pub mod remesh;
 pub mod report;
 pub mod response;
+pub mod rotation;
 pub mod rowmicro;
 pub mod run;
 pub mod safeguards;
