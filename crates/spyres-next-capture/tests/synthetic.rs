@@ -587,3 +587,50 @@ fn hydro_only_relax_equ_parses_and_rejects_bad_or_mixed_widths() {
         );
     }
 }
+
+#[test]
+fn manifest_validates_state_point_and_step_start_metadata() {
+    let cap = Capture::open(&fixture()).unwrap();
+    assert!(cap.manifest.step_start.is_none());
+    assert!(cap
+        .manifest
+        .snapshots
+        .iter()
+        .all(|s| s.state_point.as_deref() == Some("first_solver_call")));
+
+    let raw = std::fs::read_to_string(fixture().join("manifest.toml")).unwrap();
+    // Valid [step_start] pointing at a listed file parses cleanly.
+    let sha = "0".repeat(64);
+    let with_ss = format!(
+        "{raw}\n\
+         [[files]]\n\
+         path = \"step_start/standard.mod\"\n\
+         role = \"start_model\"\n\
+         facility = \"model\"\n\
+         sha256 = \"{sha}\"\n\
+         bytes = 12\n\
+         \n\
+         [step_start]\n\
+         state_point = \"step_start\"\n\
+         model = 7\n\
+         path = \"step_start/standard.mod\"\n\
+         source_file = \"standard.mod\"\n"
+    );
+    let parsed = spyres_next_capture::Manifest::parse(&with_ss).unwrap();
+    let ss = parsed.step_start.expect("expected [step_start]");
+    assert_eq!(ss.state_point, "step_start");
+    assert_eq!(ss.model, 7);
+    assert_eq!(ss.path, "step_start/standard.mod");
+    assert_eq!(ss.source_file, "standard.mod");
+
+    // Invalid snapshot state_point fails loudly.
+    let bad_sp = raw.replacen(
+        "state_point = \"first_solver_call\"",
+        "state_point = \"bogus\"",
+        1,
+    );
+    assert!(matches!(
+        spyres_next_capture::Manifest::parse(&bad_sp),
+        Err(CaptureError::Manifest(_))
+    ));
+}
