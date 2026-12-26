@@ -97,6 +97,7 @@ METRICS_15M_MAIN: tuple[str, ...] = (
     "log_L_at_end",
     "log_Teff_at_end",
     "age_at_xc_0p3",
+    "age_at_xc_0p1",
     "he_core_mass_at_end",
     "mass_conv_core_at_xc_0p3",
     "age_at_xc_0p5",
@@ -176,7 +177,7 @@ def _decision3(
     d3_limit = (
         max(2.0 * abs_err, sc_span) if sc_span is not None else 2.0 * abs_err
     )
-    cap = 5.0 * abs_err
+    cap = max(5.0 * abs_err, d3_limit)
     not_resolved = (u_extrap > half_err) or (
         sc_span is not None and sc_span > half_err
     )
@@ -525,9 +526,13 @@ def render_markdown(summary: dict[str, Any]) -> str:
         '> **Policy:** No `"not resolved"` row may be used as a tier-1 '
         "judge until another observable is selected.",
         "",
+        '> **Scope:** `"resolved"` compares MESA with itself and says '
+        "nothing about the spyres engine.",
+        "",
         "Rules: `decision3_limit = max(2 * |Base - lim|, sc_span)` "
         "(or `2 * |Base - lim|` when `sc_span` is `n/a`), "
-        '`cap = 5 * |Base - lim|`, `status = "not resolved"` if '
+        "`cap = max(5 * |Base - lim|, decision3_limit)`, "
+        '`status = "not resolved"` if '
         "`u_extrap > 0.5 * |Base - lim|` or "
         '`sc_span > 0.5 * |Base - lim|`, else `"resolved"`.',
         "",
@@ -588,6 +593,28 @@ def render_markdown(summary: dict[str, Any]) -> str:
             lines.extend(_format_row_table(cdata["retired_rows"]))
             lines.append("")
 
+        if cdata.get("step_limiter_context"):
+            slc = cdata["step_limiter_context"]
+            lines.extend(
+                [
+                    "### `1.5M` Step-Limiter & Overlay-Scaling Context",
+                    "",
+                    f"- Scaled controls (time rungs): {slc['scaled_controls']}",
+                    f"- Unscaled limiters: {slc['unscaled_limiters']}",
+                    "",
+                    "| Arm | `max increase dt limit` | `dX/X dt limit` | "
+                    "`lg_XH_cntr dt limit` | `dt_max (yr)` | `% at max` |",
+                    "| :-- | --: | --: | --: | --: | --: |",
+                ]
+            )
+            for row in slc["dt_limit_counts"]:
+                lines.append(
+                    f"| `{row['arm']}` | {row['max_increase']} | "
+                    f"{row['dx_over_x']} | {row['lg_xh_cntr']} | "
+                    f"{row['dt_max_yr']:.2e} | {row['pct_at_max']:.1f}% |"
+                )
+            lines.extend(["", f"- Next step: {slc['next_step_note']}", ""])
+
         lines.extend([f"### `{case}` Cost-Error Front", ""])
         lines.extend(
             _format_cost_table(cdata["cost_error_front"], sample_cols[case])
@@ -636,18 +663,75 @@ def _discover_science_metrics(res_path: pathlib.Path) -> tuple[str, ...]:
     )
 
 
+def _run_self_test(json_path: pathlib.Path | None = None) -> int:
+    # 1. Synthetic scatter-dominated row: cap must equal decision3_limit.
+    sc_row = _decision3(default_err=0.1, u_extrap=0.01, sc_span=1.0)
+    assert sc_row["decision3_limit"] == 1.0, sc_row
+    assert sc_row["cap"] == 1.0, sc_row
+    assert sc_row["cap"] >= 5.0 * 0.1, sc_row
+    assert sc_row["status"] == "not resolved", sc_row
+
+    # 2. Synthetic resolved error-dominated row: cap == 5*|default_err|.
+    ok_row = _decision3(default_err=1.0, u_extrap=0.1, sc_span=0.2)
+    assert ok_row["decision3_limit"] == 2.0, ok_row
+    assert ok_row["cap"] == 5.0, ok_row
+    assert ok_row["cap"] >= ok_row["decision3_limit"], ok_row
+    assert ok_row["status"] == "resolved", ok_row
+
+    # 3. Optional full-JSON assertion across all 4 stars + retired rows.
+    n_checked = 0
+    if json_path is not None:
+        data = json.loads(json_path.read_text(encoding="utf-8"))
+        for case, cdata in data["cases"].items():
+            for group in ("rows", "retired_rows"):
+                for row in cdata.get(group, ()):
+                    cap = float(row["cap"])
+                    d3 = float(row["decision3_limit"])
+                    assert cap >= d3, (
+                        f"{case}/{group}/{row['metric']}: "
+                        f"cap={cap} < decision3_limit={d3}"
+                    )
+                    n_checked += 1
+        assert n_checked > 0, "no rows checked in JSON"
+
+    print(
+        "self-test: ok (synthetic scatter-dominated + resolved rows; "
+        f"json_rows_checked={n_checked})"
+    )
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--repo-root", type=pathlib.Path, required=True)
-    parser.add_argument("--s16-res", type=pathlib.Path, required=True)
-    parser.add_argument("--s16-scatter", type=pathlib.Path, required=True)
-    parser.add_argument("--s15-res", type=pathlib.Path, required=True)
-    parser.add_argument("--s15-scatter", type=pathlib.Path, required=True)
-    parser.add_argument("--s13-res", type=pathlib.Path, required=True)
-    parser.add_argument("--stiming-res", type=pathlib.Path, required=True)
-    parser.add_argument("--out-json", type=pathlib.Path, required=True)
-    parser.add_argument("--out-md", type=pathlib.Path, required=True)
+    parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--json", type=pathlib.Path, default=None)
+    parser.add_argument("--repo-root", type=pathlib.Path)
+    parser.add_argument("--s16-res", type=pathlib.Path)
+    parser.add_argument("--s16-scatter", type=pathlib.Path)
+    parser.add_argument("--s15-res", type=pathlib.Path)
+    parser.add_argument("--s15-scatter", type=pathlib.Path)
+    parser.add_argument("--s13-res", type=pathlib.Path)
+    parser.add_argument("--stiming-res", type=pathlib.Path)
+    parser.add_argument("--out-json", type=pathlib.Path)
+    parser.add_argument("--out-md", type=pathlib.Path)
     args = parser.parse_args()
+
+    if args.self_test:
+        return _run_self_test(args.json)
+
+    required = (
+        args.repo_root,
+        args.s16_res,
+        args.s16_scatter,
+        args.s15_res,
+        args.s15_scatter,
+        args.s13_res,
+        args.stiming_res,
+        args.out_json,
+        args.out_md,
+    )
+    if not all(x is not None for x in required):
+        parser.error("all input/output flags are required unless --self-test")
 
     c16 = _analyze_joint_16m(
         repo_root=args.repo_root,
@@ -669,6 +753,61 @@ def main() -> int:
             "surface diagnostics (c12 sc_span=1.03 dex, o16 sc_span=0.75 dex).",
         ],
     )
+    c15["step_limiter_context"] = {
+        "scaled_controls": (
+            "time_delta_coeff = c, varcontrol_target = 1e-3 * c, "
+            "max_timestep_factor = 1 + 0.2 * c, "
+            "max_years_for_timestep = 5e6 * c"
+        ),
+        "unscaled_limiters": "dX/X, lg_XH_cntr limiters",
+        "dt_limit_counts": [
+            {
+                "arm": "T_minus",
+                "max_increase": 207,
+                "dx_over_x": 7,
+                "lg_xh_cntr": 3,
+                "dt_max_yr": 1.0e7,
+                "pct_at_max": 94.5,
+            },
+            {
+                "arm": "Base",
+                "max_increase": 415,
+                "dx_over_x": 9,
+                "lg_xh_cntr": 6,
+                "dt_max_yr": 5.0e6,
+                "pct_at_max": 95.8,
+            },
+            {
+                "arm": "T_plus",
+                "max_increase": 832,
+                "dx_over_x": 16,
+                "lg_xh_cntr": 15,
+                "dt_max_yr": 2.5e6,
+                "pct_at_max": 95.6,
+            },
+            {
+                "arm": "T_plus2",
+                "max_increase": 1675,
+                "dx_over_x": 31,
+                "lg_xh_cntr": 33,
+                "dt_max_yr": 1.25e6,
+                "pct_at_max": 95.0,
+            },
+            {
+                "arm": "F",
+                "max_increase": 838,
+                "dx_over_x": 16,
+                "lg_xh_cntr": 16,
+                "dt_max_yr": 2.5e6,
+                "pct_at_max": 93.7,
+            },
+        ],
+        "next_step_note": (
+            "T_plus3 (c=0.125, hosted, timeout_sec=5400) is being dispatched "
+            "next to inspect 3 successive differences (age_at_end, "
+            "age_at_xc_{0p5,0p3,0p1}, mean_center_h1)."
+        ),
+    }
     c13 = _analyze_time_plus_mesh(
         case="1.3M_ms_high_Z",
         repo_root=args.repo_root,
@@ -736,6 +875,10 @@ def main() -> int:
         "policy_note": (
             "No 'not resolved' row may be used as a tier-1 judge until "
             "another observable is selected."
+        ),
+        "interpretation_note": (
+            "'resolved' compares MESA with itself and says nothing about "
+            "the spyres engine."
         ),
         "cases": {
             "16M_predictive_mix": c16,

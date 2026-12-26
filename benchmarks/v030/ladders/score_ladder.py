@@ -438,6 +438,10 @@ def score_arm(
                     metrics[key] = _eval_quantity(
                         data, f"log10({surf_col})", idx, frac
                     )
+            if cname == "xc_0p1" and "age_at_xc_0p1" not in metrics:
+                metrics["age_at_xc_0p1"] = _eval_quantity(
+                    data, "star_age", idx, frac
+                )
         if "age_at_xc_0p5" not in metrics:
             idx, frac = _clock_row_index_and_frac(
                 data,

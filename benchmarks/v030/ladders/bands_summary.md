@@ -2,7 +2,9 @@
 
 > **Policy:** No `"not resolved"` row may be used as a tier-1 judge until another observable is selected.
 
-Rules: `decision3_limit = max(2 * |Base - lim|, sc_span)` (or `2 * |Base - lim|` when `sc_span` is `n/a`), `cap = 5 * |Base - lim|`, `status = "not resolved"` if `u_extrap > 0.5 * |Base - lim|` or `sc_span > 0.5 * |Base - lim|`, else `"resolved"`.
+> **Scope:** `"resolved"` compares MESA with itself and says nothing about the spyres engine.
+
+Rules: `decision3_limit = max(2 * |Base - lim|, sc_span)` (or `2 * |Base - lim|` when `sc_span` is `n/a`), `cap = max(5 * |Base - lim|, decision3_limit)`, `status = "not resolved"` if `u_extrap > 0.5 * |Base - lim|` or `sc_span > 0.5 * |Base - lim|`, else `"resolved"`.
 
 ## `star/16M_predictive_mix` (10/15 resolved)
 
@@ -21,7 +23,7 @@ Rules: `decision3_limit = max(2 * |Base - lim|, sc_span)` (or `2 * |Base - lim|`
 | `age_at_xc_0p5` | 4426962 | 4421364 | `joint_p1` | +5.599e+03 (+0.127%) | 4.653e+02 | 6.865e+03 | **1.120e+04** | 2.799e+04 | `not resolved` |
 | `conv_mx1_top_at_xc_0p2` | 0.2432152 | 0.2395487 | `joint_p1` | +3.667e-03 (+1.531%) | 7.339e-04 | 1.524e-03 | **7.333e-03** | 1.833e-02 | `resolved` |
 | `mean_log_L_6e6_9e6` | 4.576287 | 4.575055 | `joint_p1` | +1.232e-03 (+0.027%) | 3.019e-04 | 8.771e-05 | **2.463e-03** | 6.158e-03 | `resolved` |
-| `mean_log_Teff_6e6_9e6` | 4.443394 | 4.443382 | `fallback_F2` | +1.215e-05 (+0.000%) | 9.245e-05 | 9.558e-05 | **9.558e-05** | 6.076e-05 | `not resolved` |
+| `mean_log_Teff_6e6_9e6` | 4.443394 | 4.443382 | `fallback_F2` | +1.215e-05 (+0.000%) | 9.245e-05 | 9.558e-05 | **9.558e-05** | 9.558e-05 | `not resolved` |
 | `mean_log_R_6e6_9e6` | 0.924008 | 0.9235675 | `fallback_F2` | +4.405e-04 (+0.048%) | 2.120e-04 | 1.473e-04 | **8.811e-04** | 2.203e-03 | `resolved` |
 | `mean_center_h1_6e6_9e6` | 0.2760033 | 0.2751366 | `joint_p1` | +8.667e-04 (+0.315%) | 2.947e-05 | 6.280e-04 | **1.733e-03** | 4.333e-03 | `not resolved` |
 | `mean_mass_conv_core_6e6_9e6` | 4.230965 | 4.172254 | `joint_p1` | +5.871e-02 (+1.407%) | 1.346e-02 | 5.780e-03 | **1.174e-01** | 2.936e-01 | `resolved` |
@@ -42,7 +44,7 @@ Rules: `decision3_limit = max(2 * |Base - lim|, sc_span)` (or `2 * |Base - lim|`
 | `T_plus2` | 1531 | 0 | 1998 | 940.88 | 3.04 | 1.507e-02 | 1.305e-02 | 9.590e+03 |
 | `F2` | 1524 | 0 | 4105 | 1303.74 | 3.13 | 1.335e-02 | 1.346e-02 | 9.189e+02 |
 
-## `star/1.5M_with_diffusion` (0/19 resolved)
+## `star/1.5M_with_diffusion` (0/20 resolved)
 
 - 9-rung ladder (Base..T_plus2 + F) with 9-mesh scatter.
 - 1.5M F2 was not run due to hosted time limit: F took 7930.56 s (132.2 min).
@@ -57,9 +59,10 @@ Rules: `decision3_limit = max(2 * |Base - lim|, sc_span)` (or `2 * |Base - lim|`
 | `log_surface_o16_at_xc_0p5` | -15.18976 | -15.15895 | `fallback_F` | -3.081e-02 (-0.203%) | 3.631e-02 | 1.657e-02 | **6.162e-02** | 1.541e-01 | `not resolved` |
 | `log_surface_o16_at_xc_0p3` | -15.17315 | -15.11857 | `fallback_F` | -5.458e-02 (-0.361%) | 3.472e-02 | 1.992e-02 | **1.092e-01** | 2.729e-01 | `not resolved` |
 | `log_surface_o16_at_xc_0p1` | -7.504568 | -7.390197 | `fallback_F` | -1.144e-01 (-1.548%) | 3.688e-01 | 1.364e-01 | **2.287e-01** | 5.719e-01 | `not resolved` |
-| `log_L_at_end` | 0.8504658 | 0.8511192 | `fallback_F` | -6.533e-04 (-0.077%) | 1.342e-03 | 4.852e-03 | **4.852e-03** | 3.267e-03 | `not resolved` |
-| `log_Teff_at_end` | 3.794548 | 3.794501 | `time_p1+d_mesh` | +4.746e-05 (+0.001%) | 9.213e-04 | 1.376e-03 | **1.376e-03** | 2.373e-04 | `not resolved` |
+| `log_L_at_end` | 0.8504658 | 0.8511192 | `fallback_F` | -6.533e-04 (-0.077%) | 1.342e-03 | 4.852e-03 | **4.852e-03** | 4.852e-03 | `not resolved` |
+| `log_Teff_at_end` | 3.794548 | 3.794501 | `time_p1+d_mesh` | +4.746e-05 (+0.001%) | 9.213e-04 | 1.376e-03 | **1.376e-03** | 1.376e-03 | `not resolved` |
 | `age_at_xc_0p3` | 1.483433e+09 | 1.491694e+09 | `time_p1+d_mesh` | -8.261e+06 (-0.554%) | 6.226e+06 | 2.230e+06 | **1.652e+07** | 4.131e+07 | `not resolved` |
+| `age_at_xc_0p1` | 1.958226e+09 | 1.965413e+09 | `time_p1+d_mesh` | -7.188e+06 (-0.366%) | 6.891e+06 | 2.427e+06 | **1.438e+07** | 3.594e+07 | `not resolved` |
 | `he_core_mass_at_end` | 0.1072999 | 0.1058265 | `fallback_F` | +1.473e-03 (+1.392%) | 3.941e-04 | 2.535e-03 | **2.947e-03** | 7.367e-03 | `not resolved` |
 | `mass_conv_core_at_xc_0p3` | 0.1299535 | 0.1302082 | `fallback_F` | -2.547e-04 (-0.196%) | 3.477e-04 | 8.228e-04 | **8.228e-04** | 1.274e-03 | `not resolved` |
 | `age_at_xc_0p5` | 8.171315e+08 | 8.207259e+08 | `time_p1+d_mesh` | -3.594e+06 (-0.438%) | 3.574e+06 | 2.200e+06 | **7.189e+06** | 1.797e+07 | `not resolved` |
@@ -74,8 +77,23 @@ Rules: `decision3_limit = max(2 * |Base - lim|, sc_span)` (or `2 * |Base - lim|`
 
 | Metric | `Base` | `lim` | method | `default_err` (`%`) | `u_extrap` | `sc_span` | `decision3_limit` | `cap` | status |
 | :-- | --: | --: | :-- | --: | --: | --: | --: | --: | :-- |
-| `log_surface_c12_at_end` | -6.880194 | -6.983602 | `fallback_F` | +1.034e-01 (+1.481%) | 4.148e-01 | 1.030e+00 | **1.030e+00** | 5.170e-01 | `not resolved` |
+| `log_surface_c12_at_end` | -6.880194 | -6.983602 | `fallback_F` | +1.034e-01 (+1.481%) | 4.148e-01 | 1.030e+00 | **1.030e+00** | 1.030e+00 | `not resolved` |
 | `log_surface_o16_at_end` | -4.953845 | -5.152892 | `fallback_F` | +1.990e-01 (+3.863%) | 4.054e-01 | 7.510e-01 | **7.510e-01** | 9.952e-01 | `not resolved` |
+
+### `1.5M` Step-Limiter & Overlay-Scaling Context
+
+- Scaled controls (time rungs): time_delta_coeff = c, varcontrol_target = 1e-3 * c, max_timestep_factor = 1 + 0.2 * c, max_years_for_timestep = 5e6 * c
+- Unscaled limiters: dX/X, lg_XH_cntr limiters
+
+| Arm | `max increase dt limit` | `dX/X dt limit` | `lg_XH_cntr dt limit` | `dt_max (yr)` | `% at max` |
+| :-- | --: | --: | --: | --: | --: |
+| `T_minus` | 207 | 7 | 3 | 1.00e+07 | 94.5% |
+| `Base` | 415 | 9 | 6 | 5.00e+06 | 95.8% |
+| `T_plus` | 832 | 16 | 15 | 2.50e+06 | 95.6% |
+| `T_plus2` | 1675 | 31 | 33 | 1.25e+06 | 95.0% |
+| `F` | 838 | 16 | 16 | 2.50e+06 | 93.7% |
+
+- Next step: T_plus3 (c=0.125, hosted, timeout_sec=5400) is being dispatched next to inspect 3 successive differences (age_at_end, age_at_xc_{0p5,0p3,0p1}, mean_center_h1).
 
 ### `1.5M_with_diffusion` Cost-Error Front
 
@@ -183,7 +201,7 @@ Rules: `decision3_limit = max(2 * |Base - lim|, sc_span)` (or `2 * |Base - lim|`
 | :-- | :-- | :-- | :-- |
 | `16M_predictive_mix_10rung` | `51843479096+51859898856+51872768619` | `16M_predictive_mix/scores_10rung.json` | `c239d46e3661fa64714b7eb2b1786bce490b85b3572fe324b26a1053bad8ea2d` |
 | `16M_predictive_mix_9mesh_scatter` | `51867107051` | `16M_predictive_mix/scores_9mesh_scatter.json` | `82be3e39c960f0323b7cb1dbec699eed9a4e51446b50e135641ddaad3fcbf8ad` |
-| `1.5M_with_diffusion_9rung_fixed_xc` | `51843482421+51859907416` | `1.5M_with_diffusion/scores_9rung_fixed_xc.json` | `97c2e91ce8d3ba92d183d79a8aa9856b88c408bbc566c8d2e8a7328cc603ca65` |
-| `1.5M_with_diffusion_9mesh_scatter_fixed_xc` | `51872776712` | `1.5M_with_diffusion/scores_9mesh_scatter_fixed_xc.json` | `666f683cfd4b1061ae883254c10dc107a73b39c775d6d8479ed6aafa2e92941b` |
+| `1.5M_with_diffusion_9rung_fixed_xc` | `51843482421+51859907416` | `1.5M_with_diffusion/scores_9rung_fixed_xc.json` | `73ef0c6521c9a096472319d5bf601cb1e5c6bd3224ad16250b6ec50c34ba56f8` |
+| `1.5M_with_diffusion_9mesh_scatter_fixed_xc` | `51872776712` | `1.5M_with_diffusion/scores_9mesh_scatter_fixed_xc.json` | `65b5cb554a81f6e972863a6cb5884b128b4151a75ed48419f47d8478d1d486e9` |
 | `1.3M_ms_high_Z_9rung` | `51870540330` | `1.3M_ms_high_Z/scores_9rung.json` | `c840a2609e5bd08cf6ffb1bfee08ce7f90ae6a5e7bf5aba100c7469ad6ddf8c1` |
 | `timing_9rung` | `51869354870` | `timing/scores_9rung.json` | `8b376fa579afce9183bd45b585698bb4b77e5123dbcdef8631a6beec4d7e690b` |

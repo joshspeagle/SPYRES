@@ -1062,6 +1062,7 @@
         {
           "abs_err_vs_lim": {
             "age_at_end": 10217115.752858639,
+            "age_at_xc_0p1": 5016735.428250074,
             "age_at_xc_0p3": 2014778.1312816143,
             "age_at_xc_0p5": 6988997.964536428,
             "he_core_mass_at_end": 0.0021652060837858145,
@@ -1091,6 +1092,7 @@
         {
           "abs_err_vs_lim": {
             "age_at_end": 1234449.516083002,
+            "age_at_xc_0p1": 4906126.022090197,
             "age_at_xc_0p3": 6359470.168570995,
             "age_at_xc_0p5": 1564121.3538017273,
             "he_core_mass_at_end": 1.4852859870101431e-05,
@@ -1120,6 +1122,7 @@
         {
           "abs_err_vs_lim": {
             "age_at_end": 11175065.47684431,
+            "age_at_xc_0p1": 13651012.527916908,
             "age_at_xc_0p3": 15469014.494760275,
             "age_at_xc_0p5": 8005444.760926843,
             "he_core_mass_at_end": 0.001062082629285685,
@@ -1149,6 +1152,7 @@
         {
           "abs_err_vs_lim": {
             "age_at_end": 2538990.559930563,
+            "age_at_xc_0p1": 289948.0109438896,
             "age_at_xc_0p3": 2712579.844511032,
             "age_at_xc_0p5": 2604008.1937419176,
             "he_core_mass_at_end": 0.0015797894606157797,
@@ -1178,6 +1182,7 @@
         {
           "abs_err_vs_lim": {
             "age_at_end": 6459099.879775524,
+            "age_at_xc_0p1": 7187618.654505491,
             "age_at_xc_0p3": 8261117.8967654705,
             "age_at_xc_0p5": 3594451.320794821,
             "he_core_mass_at_end": 0.0014733598676614362,
@@ -1207,6 +1212,7 @@
         {
           "abs_err_vs_lim": {
             "age_at_end": 7826216.28683877,
+            "age_at_xc_0p1": 9159480.09101963,
             "age_at_xc_0p3": 9419893.373850584,
             "age_at_xc_0p5": 4987745.116564155,
             "he_core_mass_at_end": 0.0005327551061669877,
@@ -1236,6 +1242,7 @@
         {
           "abs_err_vs_lim": {
             "age_at_end": 2988550.3601362705,
+            "age_at_xc_0p1": 2749648.443989992,
             "age_at_xc_0p3": 3717445.8166816235,
             "age_at_xc_0p5": 964931.0821267366,
             "he_core_mass_at_end": 0.00039413932313368816,
@@ -1265,6 +1272,7 @@
         {
           "abs_err_vs_lim": {
             "age_at_end": 6183677.980754852,
+            "age_at_xc_0p1": 6426917.104896545,
             "age_at_xc_0p3": 6628827.17864275,
             "age_at_xc_0p5": 3026085.1784009933,
             "he_core_mass_at_end": 0.0,
@@ -1294,6 +1302,7 @@
         {
           "abs_err_vs_lim": {
             "age_at_end": 103288.63024115562,
+            "age_at_xc_0p1": 463810.10845828056,
             "age_at_xc_0p3": 403032.22736024857,
             "age_at_xc_0p5": 548111.50707376,
             "he_core_mass_at_end": 0.0003941393231323559,
@@ -1379,7 +1388,7 @@
           "M_plus": -6.733393891392585,
           "T_plus": -6.196219025047819,
           "T_plus2": -6.568806022863634,
-          "cap": 0.5170392079617603,
+          "cap": 1.0303856558749276,
           "d1_T": -0.683975029691875,
           "d2_T": 0.37258699781581495,
           "d_mesh": -0.787382871284227,
@@ -1756,7 +1765,7 @@
           "M_plus": 0.8524155154836494,
           "T_plus": 0.84973939348264,
           "T_plus2": 0.8497769198449341,
-          "cap": 0.003266732638642633,
+          "cap": 0.004852093663682777,
           "d1_T": 0.0007264525858957649,
           "d2_T": -3.752636229403805e-05,
           "d_mesh": 0.0013797991136242915,
@@ -1798,7 +1807,7 @@
           "M_plus": 3.7953835154210185,
           "T_plus": 3.793953108998482,
           "T_plus2": 3.7938285159254357,
-          "cap": 0.00023731860082421008,
+          "cap": 0.0013756635089849922,
           "d1_T": 0.0005949690679858399,
           "d2_T": 0.0001245930730462419,
           "d_mesh": 0.0007966914939134817,
@@ -1872,6 +1881,47 @@
           ],
           "u_extrap": 6225794.951282501,
           "units": "yr"
+        },
+        {
+          "Base": 1958225616.1589663,
+          "Base_minus_F": -760701.5496089458,
+          "Base_minus_lim_T": -10864887.315412045,
+          "F": 1958986317.7085752,
+          "M_plus": 1956253754.7224522,
+          "T_plus": 1962663586.3694818,
+          "T_plus2": 1965877044.92193,
+          "cap": 35938093.27252746,
+          "d1_T": -4437970.210515499,
+          "d2_T": -3213458.5524482727,
+          "d_mesh": -3677268.6609065533,
+          "d_mesh_base": -1971861.4365141392,
+          "decision3_limit": 14375237.309010983,
+          "default_err": -7187618.654505491,
+          "default_err_rel_pct": -0.36570521288809954,
+          "floor": null,
+          "lim": 1965413234.8134718,
+          "lim_T": 1969090503.4743783,
+          "method": "time_p1+d_mesh",
+          "metric": "age_at_xc_0p1",
+          "p_obs_T": 0.4657731191531349,
+          "r_T": 1.381057243490598,
+          "sc_span": 2427319.785745144,
+          "sc_std": 794862.1778375172,
+          "scatter": {
+            "full_span": 2427319.785745144,
+            "half_span": 1213659.892872572,
+            "iqr": 1127846.1267044544,
+            "max": 1959853338.7728968,
+            "mean": 1958311344.8805215,
+            "min": 1957426018.9871516,
+            "std": 794862.1778375172
+          },
+          "status": "not resolved",
+          "status_reasons": [
+            "u_extrap>0.5*|Base-lim|"
+          ],
+          "u_extrap": 6890727.213354826,
+          "units": ""
         },
         {
           "Base": 0.10729989959457661,
@@ -2259,6 +2309,53 @@
         "F",
         "T_plus2"
       ],
+      "step_limiter_context": {
+        "dt_limit_counts": [
+          {
+            "arm": "T_minus",
+            "dt_max_yr": 10000000.0,
+            "dx_over_x": 7,
+            "lg_xh_cntr": 3,
+            "max_increase": 207,
+            "pct_at_max": 94.5
+          },
+          {
+            "arm": "Base",
+            "dt_max_yr": 5000000.0,
+            "dx_over_x": 9,
+            "lg_xh_cntr": 6,
+            "max_increase": 415,
+            "pct_at_max": 95.8
+          },
+          {
+            "arm": "T_plus",
+            "dt_max_yr": 2500000.0,
+            "dx_over_x": 16,
+            "lg_xh_cntr": 15,
+            "max_increase": 832,
+            "pct_at_max": 95.6
+          },
+          {
+            "arm": "T_plus2",
+            "dt_max_yr": 1250000.0,
+            "dx_over_x": 31,
+            "lg_xh_cntr": 33,
+            "max_increase": 1675,
+            "pct_at_max": 95.0
+          },
+          {
+            "arm": "F",
+            "dt_max_yr": 2500000.0,
+            "dx_over_x": 16,
+            "lg_xh_cntr": 16,
+            "max_increase": 838,
+            "pct_at_max": 93.7
+          }
+        ],
+        "next_step_note": "T_plus3 (c=0.125, hosted, timeout_sec=5400) is being dispatched next to inspect 3 successive differences (age_at_end, age_at_xc_{0p5,0p3,0p1}, mean_center_h1).",
+        "scaled_controls": "time_delta_coeff = c, varcontrol_target = 1e-3 * c, max_timestep_factor = 1 + 0.2 * c, max_years_for_timestep = 5e6 * c",
+        "unscaled_limiters": "dX/X, lg_XH_cntr limiters"
+      },
       "window": [
         1200000000.0,
         1950000000.0
@@ -2953,7 +3050,7 @@
           "F": 4.443354429449785,
           "F2": 4.443382035933031,
           "T_plus2": 4.44347448886532,
-          "cap": 6.0757666315858216e-05,
+          "cap": 9.558059071768099e-05,
           "d1_J": 3.975801650923927e-05,
           "d2_J": -2.7606483246067626e-05,
           "decision3_limit": 9.558059071768099e-05,
@@ -3919,6 +4016,7 @@
       ]
     }
   },
+  "interpretation_note": "'resolved' compares MESA with itself and says nothing about the spyres engine.",
   "policy_note": "No 'not resolved' row may be used as a tier-1 judge until another observable is selected.",
   "provenance": [
     {
@@ -3937,13 +4035,13 @@
       "artifact": "1.5M_with_diffusion/scores_9rung_fixed_xc.json",
       "dataset": "1.5M_with_diffusion_9rung_fixed_xc",
       "run_ids": "51843482421+51859907416",
-      "sha256": "97c2e91ce8d3ba92d183d79a8aa9856b88c408bbc566c8d2e8a7328cc603ca65"
+      "sha256": "73ef0c6521c9a096472319d5bf601cb1e5c6bd3224ad16250b6ec50c34ba56f8"
     },
     {
       "artifact": "1.5M_with_diffusion/scores_9mesh_scatter_fixed_xc.json",
       "dataset": "1.5M_with_diffusion_9mesh_scatter_fixed_xc",
       "run_ids": "51872776712",
-      "sha256": "666f683cfd4b1061ae883254c10dc107a73b39c775d6d8479ed6aafa2e92941b"
+      "sha256": "65b5cb554a81f6e972863a6cb5884b128b4151a75ed48419f47d8478d1d486e9"
     },
     {
       "artifact": "1.3M_ms_high_Z/scores_9rung.json",
