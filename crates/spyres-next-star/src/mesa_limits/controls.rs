@@ -644,7 +644,9 @@ const NOT_APPLIED: &[(&str, &str)] = &[
     ),
     (
         "hard_limit_for_rel_error_in_energy_conservation",
-        "the energy error is measured after acceptance, not per try",
+        "the energy error is measured after acceptance, not per try; the \
+         fe_core_infall_limit stop reads it as its energy gate \
+         (do_one_utils.f90:1102-1103)",
     ),
     (
         "burn_steps_limit",

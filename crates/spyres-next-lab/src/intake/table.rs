@@ -1331,6 +1331,8 @@ pub const NAMED: &[(&str, &str)] = &[
     ("controls", "max_abar_for_burning"),
     ("controls", "max_safe_logt_for_rates"),
     ("controls", "warn_rates_for_high_temp"),
+    ("controls", "fe_core_infall_mass"),
+    ("controls", "report_max_infall_inside_fe_core"),
     ("controls", "net_logtcut_lo"),
     ("controls", "net_logtcut_lim"),
     ("controls", "mixing_length_alpha"),
@@ -2160,6 +2162,9 @@ pub fn classify(
 ) -> Option<Class> {
     let get = |n: &str| v.get(group, n, 1);
     let at_default = |n: &str| v.at_default(group, n, 1);
+    if let Some(c) = super::infall::classify(group, name, v, cfg) {
+        return Some(c);
+    }
     if INERT_PREFIXES.iter().any(|p| name.starts_with(p))
         && group != "kap"
         && group != "eos"

@@ -2030,8 +2030,11 @@ fn record_ratios(
 }
 
 /// The stop conditions of a run: the case's ([`StarConfig::stops`]),
-/// `log_l_upper_limit`, and the central h1 limit `xc_stop`
-/// (`xa_central_lower_limit(1)` for `h1`, off at zero), in MESA's order.
+/// `log_l_upper_limit`, the central h1 limit `xc_stop`
+/// (`xa_central_lower_limit(1)` for `h1`, off at zero), and
+/// `fe_core_infall_limit` at MESA's default when the case leaves it, in
+/// MESA's order, with the case's
+/// `hard_limit_for_rel_error_in_energy_conservation` as its energy gate.
 ///
 /// # Errors
 /// When a condition is given twice, or the tolerances let a condition
@@ -2062,6 +2065,19 @@ fn run_stops(
         ));
     }
     stops.push_central(true, 1, "h1", Some(species.h1), xc_stop);
+    // `fe_core_infall_limit` is on at MESA's default `3d7` cm s^-1
+    // (`controls.defaults:1803`) when the case leaves it; it can hold only
+    // with velocities and an iron core.
+    if !stops
+        .conditions()
+        .iter()
+        .any(|c| c.quantity == crate::stops::Quantity::FeCoreInfall)
+    {
+        stops.push("fe_core_infall_limit", 3e7).map_err(model)?;
+    }
+    stops.hard_limit_rel_e_err = cfg
+        .mesa_controls
+        .hard_limit_for_rel_error_in_energy_conservation;
     if !cfg.energy_check
         && stops
             .conditions()
@@ -2113,12 +2129,33 @@ fn accepted_verdict(
     } else {
         Err("needs the energy check".to_owned())
     };
+    // `abs(error_in_energy_conservation/total_energy_end)` of the step
+    // (`do_one_utils.f90:1102`), for the energy gate of
+    // `fe_core_infall_limit`.
+    let rel_step_e_err = match (cfg.energy_check, rec.energy) {
+        (true, Some((_, conservative, _))) => {
+            let rel = (conservative * rec.dt / rec.total_energy).abs();
+            if rel.is_finite() {
+                Ok(rel)
+            } else {
+                Err(format!(
+                    "energy balance not measured at model {}",
+                    rec.model
+                ))
+            }
+        }
+        (true, None) => Err(format!(
+            "energy balance not measured at model {}",
+            rec.model
+        )),
+        (false, _) => Err("needs the energy check".to_owned()),
+    };
     let m = crate::stops::StateMeasure::accepted(
         state,
         species,
         cfg.report,
         (&net.eps_nuc.val, &net.eps_cats),
-        rel_run_e_err,
+        (rel_run_e_err, rel_step_e_err),
     );
     stops.check(&m, crate::stops::Phase::Accepted)
 }

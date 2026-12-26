@@ -616,14 +616,14 @@ fn stop_conditions_of_the_table_are_read_and_the_rest_refused() {
     let s = scratch_case(
         "stops2",
         "  xa_surface_lower_limit_species(1) = 'h1'\n  \
-         xa_surface_lower_limit(1) = 0.1\n  fe_core_infall_limit = 1d8\n  \
+         xa_surface_lower_limit(1) = 0.1\n  fe_core_mass_limit = 1.5\n  \
          gamma_center_limit = 10\n",
     );
     let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
     let refused = c.report.refused_keys();
     for k in [
         "xa_surface_lower_limit",
-        "fe_core_infall_limit",
+        "fe_core_mass_limit",
         "gamma_center_limit",
     ] {
         assert!(refused.contains(k), "{k}: {refused:?}");

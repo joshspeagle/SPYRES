@@ -78,6 +78,11 @@ pub enum Quantity {
     CenterAvgX(usize),
     /// `abs(cumulative_energy_error / total_energy)`.
     RelRunEErr,
+    /// `fe_core_infall` (cm s^-1, [`Report::fe_core_infall`]).
+    FeCoreInfall,
+    /// `abs(error_in_energy_conservation / total_energy_end)` of the step
+    /// (`do_one_utils.f90:1102`).
+    RelStepEErr,
 }
 
 impl Quantity {
@@ -92,6 +97,7 @@ impl Quantity {
                 | Self::PowerHe
                 | Self::LnucDivL
                 | Self::RelRunEErr
+                | Self::RelStepEErr
         )
     }
 }
@@ -155,6 +161,12 @@ pub enum Action {
     Compare,
     /// Stop at once.
     Stop,
+    /// Stop when the step's relative energy error
+    /// ([`Quantity::RelStepEErr`]) is below
+    /// [`Stops::hard_limit_rel_e_err`]; otherwise only print, which ends
+    /// the `else if` chain without stopping, and the central loops still
+    /// run (`fe_core_infall_limit`, `do_one_utils.f90:1101-1113`, `1267`).
+    StopIfEnergy,
 }
 
 /// A stop control of [`KINDS`].
@@ -179,7 +191,7 @@ const fn k(control: &'static str, line: u32, test: Test, a: Action) -> Kind {
     }
 }
 
-use Action::{Compare, Stop};
+use Action::{Compare, Stop, StopIfEnergy};
 use Test::{Above, AtLeast, AtMost, Below};
 
 /// The stop controls applied, in MESA's order (`do_one_utils.f90`). The
@@ -213,6 +225,7 @@ pub const KINDS: &[Kind] = &[
     k("power_nuc_burn_lower_limit", 1077, Below, Compare),
     k("power_h_burn_lower_limit", 1081, Below, Compare),
     k("power_he_burn_lower_limit", 1085, Below, Compare),
+    k("fe_core_infall_limit", 1101, Above, StopIfEnergy),
     // `stop_near_zams`, with `Lnuc_div_L_zams_limit` as its limit.
     k("stop_near_zams", 1166, AtLeast, Stop),
     k("xa_central_lower_limit", 1249, Below, Compare),
@@ -252,6 +265,7 @@ impl Kind {
             "stop_near_zams" => Q::LnucDivL,
             "he_core_mass_limit" => Q::HeCoreMass,
             "co_core_mass_limit" => Q::CoCoreMass,
+            "fe_core_infall_limit" => Q::FeCoreInfall,
             _ if c.starts_with("xa_central") => Q::CenterAvgX(sp),
             _ if c.starts_with("log_center_temp") => Q::LogCenterT,
             _ if c.starts_with("log_center_density") => Q::LogCenterRho,
@@ -357,6 +371,10 @@ pub struct Stops {
     pub rtol: f64,
     /// `when_to_stop_atol`.
     pub atol: f64,
+    /// `hard_limit_for_rel_error_in_energy_conservation`
+    /// (`controls.defaults`, `1d-3`): the energy gate of
+    /// [`Action::StopIfEnergy`].
+    pub hard_limit_rel_e_err: f64,
 }
 
 impl Default for Stops {
@@ -375,6 +393,7 @@ impl Stops {
             named: Vec::new(),
             rtol,
             atol,
+            hard_limit_rel_e_err: 1e-3,
         }
     }
 
@@ -555,8 +574,14 @@ impl Stops {
         // The first condition that holds decides: the chain acts on its
         // first, and a central loop is reached only when nothing before
         // it acted (`:1245`, `:1274`) and exits on its first element.
+        // Set when `fe_core_infall_limit` held but its energy gate did not:
+        // the rest of the chain is skipped (`do_one_utils.f90:1110-1113`).
+        let mut chain_ended = false;
         for c in &self.conditions {
             let group = c.kind.group();
+            if chain_ended && group == Group::Chain {
+                continue;
+            }
             let v = match (m.value(c.quantity), phase) {
                 (Ok(v), _) => v,
                 // On a try the run's energy error is not measured: the
@@ -591,6 +616,28 @@ impl Stops {
             if c.kind.action == Stop {
                 return Ok(Verdict::Stop(what));
             }
+            if c.kind.action == StopIfEnergy {
+                let e = match (m.value(Quantity::RelStepEErr), phase) {
+                    (Ok(e), _) => e,
+                    (Err(Unmeasured::NotInPhase), Phase::Try) => {
+                        return Ok(Verdict::Continue)
+                    }
+                    (Err(Unmeasured::NotInPhase), Phase::Accepted) => {
+                        return Err(StopError(format!(
+                            "{}: the step's energy error is not measured",
+                            c.name
+                        )))
+                    }
+                    (Err(Unmeasured::Failed(e)), _) => {
+                        return Err(StopError(format!("{}: {e}", c.name)))
+                    }
+                };
+                if e < self.hard_limit_rel_e_err {
+                    return Ok(Verdict::Stop(what));
+                }
+                chain_ended = true;
+                continue;
+            }
             // `compare_to_target` (`do_one_utils.f90:1427-1446`).
             let err = (v - c.limit).abs()
                 / (self.atol + self.rtol * v.abs().max(c.limit.abs()));
@@ -624,6 +671,9 @@ pub struct StateMeasure<'a> {
     /// `|cumulative_energy_error / total_energy|`, or why it is not
     /// measured; `None` on a try.
     rel_run_e_err: Option<Result<f64, String>>,
+    /// `|error_in_energy_conservation / total_energy_end|` of the step, or
+    /// why it is not measured; `None` on a try.
+    rel_step_e_err: Option<Result<f64, String>>,
 }
 
 impl<'a> StateMeasure<'a> {
@@ -639,19 +689,24 @@ impl<'a> StateMeasure<'a> {
             state,
             lnuc: None,
             rel_run_e_err: None,
+            rel_step_e_err: None,
         }
     }
 
     /// The quantities of the accepted state, with the network output of
     /// its evaluation (`eps_nuc` per cell, erg g^-1 s^-1, and the category
-    /// powers, [`Report::new`]) and the run's energy error.
+    /// powers, [`Report::new`]) and the run's and the step's relative
+    /// energy errors.
     #[must_use]
     pub fn accepted(
         state: &'a State,
         species: &'a Species,
         ctl: ReportControls,
         (eps_nuc, eps_cats): (&[f64], &'a [f64]),
-        rel_run_e_err: Result<f64, String>,
+        (rel_run_e_err, rel_step_e_err): (
+            Result<f64, String>,
+            Result<f64, String>,
+        ),
     ) -> Self {
         let lnuc = state.dm.iter().zip(eps_nuc).map(|(dm, e)| dm * e).sum();
         Self {
@@ -659,6 +714,7 @@ impl<'a> StateMeasure<'a> {
             state,
             lnuc: Some(lnuc),
             rel_run_e_err: Some(rel_run_e_err),
+            rel_step_e_err: Some(rel_step_e_err),
         }
     }
 
@@ -724,6 +780,14 @@ impl Measure for StateMeasure<'_> {
                 Some(Ok(v)) => *v,
                 Some(Err(e)) => return Err(Unmeasured::Failed(e.clone())),
             },
+            Quantity::RelStepEErr => match &self.rel_step_e_err {
+                None => return Err(Unmeasured::NotInPhase),
+                Some(Ok(v)) => *v,
+                Some(Err(e)) => return Err(Unmeasured::Failed(e.clone())),
+            },
+            Quantity::FeCoreInfall => {
+                self.report.fe_core_infall().map_err(failed)?
+            }
         })
     }
 }
@@ -744,8 +808,10 @@ mod tests {
         }
     }
 
+    /// Only `q` at `v`, with the step's energy error measured and zero,
+    /// so that `fe_core_infall_limit`'s gate passes.
     fn one(q: Quantity, v: f64) -> Fixed {
-        Fixed(vec![(q, Ok(v))])
+        Fixed(vec![(q, Ok(v)), (Quantity::RelStepEErr, Ok(0.0))])
     }
 
     fn stops_of(control: &str, limit: f64) -> Stops {
@@ -829,7 +895,7 @@ mod tests {
         assert_eq!(s.conditions().len(), 0);
         assert!(s.push("max_model_number", 0.0).unwrap());
         assert!(s.push("max_model_number", 5.0).is_err());
-        assert!(s.push("fe_core_infall_limit", 1.0).is_err());
+        assert!(s.push("fe_core_mass_limit", 1.0).is_err());
         assert!(s.push("xa_central_lower_limit", 1.0).is_err());
     }
 
@@ -961,5 +1027,53 @@ mod tests {
         for w in KINDS.windows(2) {
             assert!(w[0].line < w[1].line, "{:?}", w[1]);
         }
+    }
+
+    /// `fe_core_infall_limit` stops only when the step's energy error is
+    /// below the hard limit (`do_one_utils.f90:1101-1109`); otherwise it
+    /// ends the chain without stopping (`:1110-1113`), and the central
+    /// loops still act (`:1267`).
+    #[test]
+    fn the_infall_stop_needs_the_energy_gate_and_otherwise_ends_the_chain() {
+        let mut s = Stops::default();
+        assert!(s.push("fe_core_infall_limit", 1e7).unwrap());
+        assert!(s.push("stop_near_zams", 0.9).unwrap());
+        s.push_central(true, 1, "si28", Some(4), 0.5);
+        s.hard_limit_rel_e_err = 1e-2;
+        let q = |infall, e, lnuc_l, xc| {
+            Fixed(vec![
+                (Quantity::FeCoreInfall, Ok(infall)),
+                (Quantity::RelStepEErr, e),
+                (Quantity::LnucDivL, Ok(lnuc_l)),
+                (Quantity::CenterAvgX(4), Ok(xc)),
+            ])
+        };
+        let acc = Phase::Accepted;
+        // Below the limit: nothing.
+        let v = s.check(&q(9.9e6, Ok(1e-3), 0.0, 0.9), acc).unwrap();
+        assert_eq!(v, Verdict::Continue);
+        // Above, gate passed: stop.
+        let v = s.check(&q(1.1e7, Ok(1e-3), 0.0, 0.9), acc).unwrap();
+        assert!(is_stop(&v), "{v:?}");
+        assert!(format!("{v:?}").contains("do_one_utils.f90:1101"));
+        // Above, gate failed: the later chain condition is skipped ...
+        let v = s.check(&q(1.1e7, Ok(2e-2), 1.0, 0.9), acc).unwrap();
+        assert_eq!(v, Verdict::Continue);
+        // ... and without the infall it acts.
+        let v = s.check(&q(0.0, Ok(2e-2), 1.0, 0.9), acc).unwrap();
+        assert!(is_stop(&v), "{v:?}");
+        // The central loop still acts after a failed gate.
+        let v = s.check(&q(1.1e7, Ok(2e-2), 1.0, 0.1), acc).unwrap();
+        assert!(is_stop(&v), "{v:?}");
+        assert!(format!("{v:?}").contains("xa_central_lower_limit"));
+        // On a try the gate is not measured: undecided.
+        let v = s
+            .check(&q(1.1e7, Err(Unmeasured::NotInPhase), 0.0, 0.9), Phase::Try)
+            .unwrap();
+        assert_eq!(v, Verdict::Continue);
+        // On the accepted state it must be measured.
+        assert!(s
+            .check(&q(1.1e7, Err(Unmeasured::NotInPhase), 0.0, 0.9), acc)
+            .is_err());
     }
 }

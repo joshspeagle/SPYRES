@@ -30,6 +30,7 @@
 //! names, no patterns), and on an allowed name that nothing refuses. `&pgstar` is not read (plotting only).
 
 pub mod extras;
+mod infall;
 pub mod initial;
 mod output_only;
 pub mod read;

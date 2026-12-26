@@ -56,6 +56,14 @@ pub struct ReportControls {
     /// `eps_nuc_factor` (`controls.defaults:8200`); zero sets the burning
     /// powers to zero (`report.f90:76-82`).
     pub eps_nuc_factor: f64,
+    /// `fe_core_infall_mass` (Msun, `controls.defaults:1812`): the mass
+    /// inside the iron core that must be falling in before
+    /// `fe_core_infall` is set (`report.f90:411`, `415`).
+    pub fe_core_infall_mass: f64,
+    /// `report_max_infall_inside_fe_core` (`controls.defaults:1794`): the
+    /// fastest infall inside the iron core (`true`) or anywhere
+    /// (`report.f90:410-418`).
+    pub report_max_infall_inside_fe_core: bool,
 }
 
 impl Default for ReportControls {
@@ -68,15 +76,18 @@ impl Default for ReportControls {
             fe_core_boundary_si28_fraction: 0.1,
             min_boundary_fraction: 0.1,
             eps_nuc_factor: 1.0,
+            fe_core_infall_mass: 0.1,
+            report_max_infall_inside_fe_core: true,
         }
     }
 }
 
-/// He and CO core masses (Msun) of one core search.
+/// He, CO and Fe core masses (Msun) of one core search.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Cores {
     he: f64,
     co: f64,
+    fe: f64,
 }
 
 /// Report quantities of one state, each formed on first use.
@@ -266,6 +277,69 @@ impl<'a> Report<'a> {
         self.cores().map(|c| c.co)
     }
 
+    /// `fe_core_mass` (Msun) of the same search: zero without an iron
+    /// core.
+    ///
+    /// # Errors
+    /// As [`Report::he_core_mass`].
+    pub fn fe_core_mass(&self) -> Result<f64, StarError> {
+        self.cores().map(|c| c.fe)
+    }
+
+    /// `fe_core_infall` (cm s^-1) as `do_report` sets it
+    /// (`report.f90:376-420`): zero unless the state has velocities and an
+    /// iron core, and more than `fe_core_infall_mass` of the cells inside
+    /// the iron core (taken from the centre outwards until a face lies
+    /// above `fe_core_mass`) move inwards; then minus the smallest
+    /// velocity from the boundary cell to the centre
+    /// (`report_max_infall_inside_fe_core`, `:412`) or of the whole star
+    /// (`:416`). `v` is the velocity of a cell's outer face, `m(k) =
+    /// M_center + q(k) xmstar` the mass inside it.
+    ///
+    /// The cells are tested against `fe_core_infall` itself, still zero at
+    /// that point (`:403`), so the sum counts every cell moving inwards
+    /// whatever its speed; the stop then compares the speed with
+    /// `fe_core_infall_limit` (`do_one_utils.f90:1101`).
+    ///
+    /// # Errors
+    /// As [`Report::he_core_mass`].
+    pub fn fe_core_infall(&self) -> Result<f64, StarError> {
+        let Some(v) = self.state.vel.as_deref() else {
+            return Ok(0.0);
+        };
+        let fe_core_mass = self.fe_core_mass()?;
+        if fe_core_mass <= 0.0 {
+            return Ok(0.0);
+        }
+        let (q, _) = self.q_dq();
+        let dm = &self.state.dm;
+        let nz = dm.len();
+        let m_center = self.state.inner.m;
+        let xmstar = face_masses(dm)[0];
+        let fe_core_infall = 0.0;
+        let mut mass_sum = 0.0;
+        // `k = nz; do while (k > 1)`, 0-based.
+        let mut k = nz - 1;
+        while k > 0 {
+            if m_center + q[k] * xmstar > M_SUN * fe_core_mass {
+                break;
+            }
+            if -v[k] > fe_core_infall {
+                mass_sum += dm[k];
+            }
+            k -= 1;
+        }
+        if mass_sum <= self.ctl.fe_core_infall_mass * M_SUN {
+            return Ok(fe_core_infall);
+        }
+        let from = if self.ctl.report_max_infall_inside_fe_core {
+            k
+        } else {
+            0
+        };
+        Ok(-minval(&v[from..nz]))
+    }
+
     fn cores(&self) -> Result<Cores, StarError> {
         self.cores
             .get_or_init(|| self.core_search())
@@ -273,10 +347,10 @@ impl<'a> Report<'a> {
             .map_err(StarError::Model)
     }
 
-    /// The He and CO parts of `get_core_info` (`report.f90:1093-1188`),
-    /// with its iron-core test, whose hit ends the search for every core
+    /// The Fe, He and CO parts of `get_core_info` (`report.f90:1093-1188`):
+    /// the iron core's hit sets its mass and ends the search for every core
     /// (`exit`, `report.f90:1103` and `1118`). The neutron-rich and O-Ne
-    /// searches do not change these two and are left out.
+    /// searches do not change these and are left out.
     #[allow(clippy::needless_range_loop)] // upstream's indexing
     fn core_search(&self) -> Result<Cores, String> {
         let st = self.state;
@@ -288,7 +362,7 @@ impl<'a> Report<'a> {
         let (h1, he4) = (Some(self.species.h1), Some(self.species.he4));
         let (c12, o16) = (self.species.c12, self.species.o16);
         let si28 = self.species.index("si28");
-        let (mut he, mut co) = (0.0, 0.0);
+        let (mut he, mut co, mut fe) = (0.0, 0.0, 0.0);
         let (mut have_he, mut have_co) = (false, false);
         for k in 0..nz {
             let a_max = a[maxloc(ns, |j| st.x.get(j, k))];
@@ -311,6 +385,7 @@ impl<'a> Report<'a> {
                 false
             };
             if hit_fe {
+                fe = self.core_mass_at(k)?;
                 break;
             }
             if !have_co {
@@ -341,7 +416,7 @@ impl<'a> Report<'a> {
                 }
             }
         }
-        Ok(Cores { he, co })
+        Ok(Cores { he, co, fe })
     }
 
     /// `core_m` of `set_core_info` at cell `k` (0-based; MESA's `k + 1`):
@@ -420,6 +495,17 @@ fn center_mean(dq: &[f64], cdq: f64, f: impl Fn(usize) -> f64) -> f64 {
         sum_dq += d;
     }
     sum_x / sum_dq
+}
+
+/// Fortran's `minval` of a non-empty slice: the first smallest value.
+fn minval(x: &[f64]) -> f64 {
+    let mut best = x[0];
+    for &v in &x[1..] {
+        if v < best {
+            best = v;
+        }
+    }
+    best
 }
 
 /// Fortran's `maxloc` over `n` values `x(j)`: the first index of the
