@@ -312,8 +312,10 @@ def test_capture_batch_workflow_schema_and_safety() -> None:
         s for s in cap_steps if s.get("name") == "Install SPYRES from the wheel"
     )
     assert "capture-src/src/spyres/lab" in install_step["run"]
+    assert "src/spyres/testing/harness" in install_step["run"]
     assert "PYTHONPATH=" not in install_step["run"]
     assert "--stage-inlist" in install_step["run"]
+    assert "--list-bundles" in install_step["run"]
 
     for job_name, job in jobs.items():
         for step in job["steps"]:
