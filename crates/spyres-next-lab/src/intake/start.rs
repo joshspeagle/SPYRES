@@ -12,12 +12,16 @@
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+use spyres_next_engine::state::State;
+use spyres_next_num::Exact;
 use spyres_next_star::consts::YEAR;
 use spyres_next_star::init_mod::{LoadedModel, StartOverrides};
-use spyres_next_star::init_prems::PreMsSpec;
+use spyres_next_star::init_prems::{build_pre_ms_model, PreMsSpec};
 use spyres_next_star::init_zams::ZamsSpec;
 use spyres_next_star::mesa_limits::MesaLimitControls;
+use spyres_next_star::prems_relax::{relax_after_pre_ms, PreMsRelax};
 use spyres_next_star::recipe::StarConfig;
+use spyres_next_star::species::Species;
 use spyres_turb::{MltOption, SemiconvectionOption};
 
 use super::Report;
@@ -88,6 +92,49 @@ pub enum StartSource {
         /// Run-record description line.
         note: String,
     },
+    /// Native pre-main-sequence start built by
+    /// [`spyres_next_star::init_prems::build_pre_ms_model`] and relaxed by
+    /// [`spyres_next_star::prems_relax::relax_after_pre_ms`].
+    PreMs {
+        /// Parsed pre-MS request from the case's inlists.
+        req: Box<PreMsStartRequest>,
+        /// Run-record description line.
+        note: String,
+    },
+}
+
+/// Builds and relaxes a pre-main-sequence starting state using the single
+/// shared call sequence for both `star_run` (`STAR_START=prems`) and
+/// `tests/make_zams_start.rs` (`build_pre_ms_model` -> `PreMsRelax::mesa` ->
+/// `relax_after_pre_ms`).
+///
+/// # Errors
+/// Returns a message if the network cannot be loaded, `build_pre_ms_model`
+/// fails or omits `dt_next`, `pre_ms_relax_num_steps` is negative, or
+/// `relax_after_pre_ms` fails.
+pub fn build_and_relax_pre_ms(
+    cfg: &StarConfig,
+    req: &PreMsStartRequest,
+) -> Result<State, String> {
+    let sp =
+        Species::of_net_in_dir(&cfg.net_name, cfg.special_rates.dir.as_deref())
+            .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
+    let built = build_pre_ms_model(&sp, &req.spec)
+        .map_err(|e| format!("pre-MS build: {e}"))?;
+    let dt = built
+        .dt_next
+        .ok_or_else(|| "pre-MS build did not return dt_next".to_owned())?;
+    let mut relax = PreMsRelax::mesa(req.spec.initial_mass, dt);
+    relax.relax_num_steps = u64::try_from(req.spec.pre_ms_relax_num_steps)
+        .map_err(|_| {
+            "pre_ms_relax_num_steps must be non-negative".to_owned()
+        })?;
+    if !req.spec.pre_ms_relax_to_start_radiative_core {
+        relax.radiative_core = None;
+    }
+    let relaxed = relax_after_pre_ms::<Exact>(cfg, built.state, &relax)
+        .map_err(|e| format!("pre-MS relax: {e}"))?;
+    Ok(relaxed.final_state)
 }
 
 /// Resolves `load_model_filename` inside `case_dir`, checking `<file>` first

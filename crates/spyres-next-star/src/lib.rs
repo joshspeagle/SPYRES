@@ -105,7 +105,7 @@ pub const MISSING: &[&str] = &[
     "burn: backward Euler at rho, T extrapolated linearly from the previous step (start-of-step on the first); eps_nuc in the structure solve at the iterate",
     "mixing: diffusion D = D_MLT implicit, split",
     "network: species and their count from the network (species.rs); the composition solve is compiled for the counts in compose::SIZES (4 to 29 species) and refuses others, so mesa_80.net does not run",
-    "stops: only xa_central_lower_limit (h1), log_L_upper_limit and the step count; Teff_lower_limit, Lnuc_div_L_zams_limit, stop_near_zams and MESA's other stop conditions are not implemented",
+    "stops: xa_central_lower_limit (h1), log_L_upper_limit, stop_near_zams/Lnuc_div_L_zams_limit and the step count; Teff_lower_limit and other MESA stop conditions are not implemented",
 ];
 
 /// Steps of MESA's mesh plan and remap (`star/private/mesh_plan.f90`,
