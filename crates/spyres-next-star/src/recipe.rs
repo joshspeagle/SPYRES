@@ -246,6 +246,10 @@ pub struct StarConfig {
     /// remesher ([`crate::remesh::MeshControls::max_surface_cell_dq`];
     /// `None`, the default: no limit) (`#2225`).
     pub mesh_cell_limits: (Option<f64>, Option<f64>),
+    /// MESA's coefficient of the mesh functions at high central temperature
+    /// ([`crate::remesh::MeshControls::high_t`]; `None`, the default:
+    /// `mesh_delta_coeff` at every temperature).
+    pub mesh_high_t: Option<crate::remesh::HighTCoeff>,
     /// MESA's mesh functions of composition in the remesher
     /// ([`crate::remesh::MeshControls::xa`]; default MESA's, `he4` with
     /// weight 30 and parameter `1e-2`) (`#2225`).
@@ -676,6 +680,7 @@ impl StarConfig {
                 .protect_outer,
             mesh_burn: None,
             mesh_cell_limits: (None, None),
+            mesh_high_t: None,
             mesh_xa: crate::remesh::MeshControls::default().xa,
             remove_singletons: false,
             overshoot: crate::overshoot::Overshoot::default(),
@@ -1138,6 +1143,7 @@ impl StarConfig {
             mesh.controls.max_surface_cell_dq,
             mesh.controls.max_center_cell_dq,
         ) = self.mesh_cell_limits;
+        mesh.controls.high_t = self.mesh_high_t;
         mesh.controls.xa.clone_from(&self.mesh_xa);
         // The mixed faces feed MESA's merge rules and the boundary cap in
         // the remesher, and `check_dX` in the MESA limits.
@@ -1412,6 +1418,7 @@ impl StarConfig {
             mesh_protect_outer,
             mesh_burn,
             mesh_cell_limits,
+            mesh_high_t,
             mesh_xa,
             remove_singletons,
             overshoot,
@@ -1533,6 +1540,7 @@ impl StarConfig {
             ("mesh_protect_outer", d(mesh_protect_outer)),
             ("mesh_burn", d(mesh_burn)),
             ("mesh_cell_limits", d(mesh_cell_limits)),
+            ("mesh_high_t", d(mesh_high_t)),
             ("remove_singletons", d(remove_singletons)),
             ("overshoot", d(overshoot)),
             ("glitches", d(glitches)),

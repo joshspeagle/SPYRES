@@ -1598,37 +1598,30 @@ fn glitches(name: &str, v: &dyn Values, cfg: &mut StarConfig) -> Option<Class> {
 }
 
 /// MESA's mesh coefficient at high central temperature
-/// (`star/private/adjust_mesh.f90:143-152`): `mesh_delta_coeff` up to
-/// `logT_max_for_standard_mesh_delta_coeff`, blended to
-/// `mesh_delta_coeff_for_highT` at `logT_min_for_highT_mesh_delta_coeff`.
-/// The remesher has only `mesh_delta_coeff`: with the two coefficients
-/// equal the blend changes nothing; otherwise the run stops when the
-/// central log T passes the case's `logT_max_for_standard_mesh_delta_coeff`
-/// (the guard sits on `mesh_delta_coeff_for_highT`).
-fn high_t_mesh(name: &str, v: &dyn Values) -> Option<Class> {
+/// (`star/private/adjust_mesh.f90:143-152`), set in `cfg` from all three
+/// controls at once: `mesh_delta_coeff` up to
+/// `logT_max_for_standard_mesh_delta_coeff`, blended linearly to
+/// `mesh_delta_coeff_for_highT` at `logT_min_for_highT_mesh_delta_coeff`
+/// and above. MESA blends even when the two coefficients are equal, so the
+/// remesher does too.
+fn high_t_mesh(v: &dyn Values, cfg: &mut StarConfig) -> Option<Class> {
     let get = |n: &str| v.get("controls", n, 1);
     let (std_c, high_c) = (
         real(get("mesh_delta_coeff"))?,
         real(get("mesh_delta_coeff_for_hight"))?,
     );
-    let lgt = real(get("logt_max_for_standard_mesh_delta_coeff"))?;
-    #[allow(clippy::float_cmp)]
-    let same = std_c == high_c;
-    Some(match (name, same) {
-        (_, true) => Class::Honoured(format!(
-            "no effect: mesh_delta_coeff_for_highT equals mesh_delta_coeff ({std_c}) (adjust_mesh.f90:143-152)"
-        )),
-        ("mesh_delta_coeff_for_hight", false) => Class::NotReached {
-            key: name.to_owned(),
-            why: format!(
-                "the remesher keeps mesh_delta_coeff ({std_c}) where MESA blends to {high_c} above central log T {lgt} (adjust_mesh.f90:143-152)"
-            ),
-            reach: Reach::CenterLogTAbove(lgt),
-        },
-        (_, false) => Class::Honoured(format!(
-            "the temperature of the mesh_delta_coeff_for_highT guard (central log T {lgt}, adjust_mesh.f90:143-152)"
-        )),
-    })
+    let (lo, hi) = (
+        real(get("logt_max_for_standard_mesh_delta_coeff"))?,
+        real(get("logt_min_for_hight_mesh_delta_coeff"))?,
+    );
+    cfg.mesh_high_t = Some(spyres_next_star::remesh::HighTCoeff {
+        coeff: high_c,
+        log_t_max_standard: lo,
+        log_t_min_high: hi,
+    });
+    Some(Class::Honoured(format!(
+        "mesh coefficient {std_c} up to central log T {lo}, blended linearly to {high_c} at {hi} and above; it scales the mesh functions' steps only, the cell-size caps keep mesh_delta_coeff (adjust_mesh.f90:143-152, 274, 280-284)"
+    )))
 }
 
 /// MESA's `min_D_mix` floor (`set_min_D_mix` and its limits,
@@ -2553,7 +2546,7 @@ pub fn classify(
         | "logt_min_for_hight_mesh_delta_coeff"
             if remesh =>
         {
-            high_t_mesh(name, v)?
+            high_t_mesh(v, cfg)?
         }
         n if remesh
             && (BURN_FACTORS.contains(&n) || BURN_SHARED.contains(&n)) =>

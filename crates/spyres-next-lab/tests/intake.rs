@@ -7,7 +7,6 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use spyres_next_lab::intake::{read, table_names, CaseConfig, NAMED};
-use spyres_next_star::not_reached::Reach;
 
 fn inputs() -> PathBuf {
     spyres_utils::resolve_mesa_test_inputs_dir()
@@ -140,12 +139,7 @@ fn timing_with_its_allowance_takes_physics_step_rule_and_stops_from_the_case() {
         cfg.not_reached.iter().map(|n| n.control.as_str()).collect();
     assert_eq!(
         guards,
-        [
-            "max_abar_for_burning",
-            "max_allowed_nz",
-            "max_logt_for_net",
-            "mesh_delta_coeff_for_hight"
-        ]
+        ["max_abar_for_burning", "max_allowed_nz", "max_logt_for_net",]
     );
     // A pattern is not a name.
     let mut allow: Vec<String> = Vec::new();
@@ -203,12 +197,7 @@ fn the_mesa_defaults_of_one_point_three_msun_count() {
         .collect();
     assert_eq!(
         guards,
-        [
-            "max_abar_for_burning",
-            "max_allowed_nz",
-            "max_logt_for_net",
-            "mesh_delta_coeff_for_hight",
-        ]
+        ["max_abar_for_burning", "max_allowed_nz", "max_logt_for_net",]
     );
     assert_eq!(c.config.conv.alpha, 2.0);
     assert_eq!(c.config.zbase, 0.04);
@@ -801,6 +790,18 @@ fn timing_from_its_inlists_has_the_settings_of_the_hand_set_lab_run() {
     // `timing` names no predictive control.
     hand.boundary_origin =
         spyres_next_star::recipe::BoundaryOrigin::CaseDefault;
+    // The hand-set run predates MESA's mesh coefficient at high central
+    // temperature (`#2225`): `timing` takes MESA's defaults, which change
+    // nothing below central log T 9 (adjust_mesh.f90:143-152).
+    hand.mesh_high_t = case.config.mesh_high_t;
+    assert_eq!(
+        hand.mesh_high_t,
+        Some(spyres_next_star::remesh::HighTCoeff {
+            coeff: 3.0,
+            log_t_max_standard: 9.0,
+            log_t_min_high: 9.5,
+        })
+    );
     // The hand-set run predates the case atmosphere (`#2225`): `timing`
     // takes MESA's default `T_tau` Eddington boundary with 'fixed'
     // opacity and `Pextra_factor` 1.
@@ -1096,39 +1097,63 @@ fn the_networks_temperature_and_abar_limits_are_guards_that_stop_the_run_where_m
 }
 
 #[test]
-fn the_high_temperature_mesh_coefficient_is_a_guard_at_the_cases_temperature_or_nothing_when_equal(
+fn the_high_temperature_mesh_coefficient_is_honoured_from_all_three_controls_even_when_equal(
 ) {
     use spyres_next_lab::intake::Class;
-    let s = scratch_case(
-        "hight",
-        "  logT_max_for_standard_mesh_delta_coeff = 8.5\n",
+    use spyres_next_star::remesh::HighTCoeff;
+    let read = |name: &str, body: &str| {
+        let s = scratch_case(name, body);
+        CaseConfig::read(&s.path("head"), &inputs()).unwrap()
+    };
+    let names = [
+        "mesh_delta_coeff_for_hight",
+        "logt_max_for_standard_mesh_delta_coeff",
+        "logt_min_for_hight_mesh_delta_coeff",
+    ];
+    // MESA's defaults (controls.defaults): 3, 9 and 9.5.
+    let c = read("hight_default", "");
+    assert_eq!(
+        c.config.mesh_high_t,
+        Some(HighTCoeff {
+            coeff: 3.0,
+            log_t_max_standard: 9.0,
+            log_t_min_high: 9.5,
+        })
     );
-    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
-    let g: Vec<_> = c
+    let c = read(
+        "hight",
+        "  mesh_delta_coeff_for_highT = 2\n  logT_max_for_standard_mesh_delta_coeff = 8.5\n  logT_min_for_highT_mesh_delta_coeff = 9.2\n",
+    );
+    assert_eq!(
+        c.config.mesh_high_t,
+        Some(HighTCoeff {
+            coeff: 2.0,
+            log_t_max_standard: 8.5,
+            log_t_min_high: 9.2,
+        })
+    );
+    for n in names {
+        assert!(!c.report.refused_keys().contains(n), "{n}");
+        assert!(!c.config.not_reached.iter().any(|g| g.control == n), "{n}");
+        let line = c.report.lines.iter().find(|l| l.name == n).unwrap();
+        assert!(matches!(line.class, Class::Honoured(_)), "{n}");
+    }
+    assert!(c
         .config
-        .not_reached
+        .settings()
         .iter()
-        .filter(|n| n.control == "mesh_delta_coeff_for_hight")
-        .collect();
-    assert_eq!(g.len(), 1);
-    assert_eq!(g[0].reach, Reach::CenterLogTAbove(8.5));
-    let s = scratch_case(
+        .any(|(k, v)| *k == "mesh_high_t" && v.contains("8.5")));
+    // Equal coefficients still blend, as MESA does.
+    let c = read(
         "hight_same",
         "  mesh_delta_coeff = 3\n  mesh_delta_coeff_for_highT = 3\n",
     );
-    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    assert_eq!(c.config.mesh_high_t.map(|h| h.coeff), Some(3.0));
     assert!(!c
         .config
         .not_reached
         .iter()
-        .any(|n| n.control == "mesh_delta_coeff_for_hight"));
-    let line = c
-        .report
-        .lines
-        .iter()
-        .find(|l| l.name == "mesh_delta_coeff_for_hight")
-        .unwrap();
-    assert!(matches!(line.class, Class::Honoured(_)));
+        .any(|g| names.contains(&g.control.as_str())));
 }
 
 #[test]

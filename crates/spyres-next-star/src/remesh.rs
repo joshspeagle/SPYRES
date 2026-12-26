@@ -248,6 +248,50 @@ pub struct MeshControls {
     /// `max(1e-20, this, 0.75 dq_old(nz))` (`max_dq_cntr`,
     /// `mesh_plan.f90:151`). `None` (default): no limit.
     pub max_center_cell_dq: Option<f64>,
+    /// MESA's coefficient at high central temperature
+    /// ([`HighTCoeff`], [`MeshControls::gval_delta_coeff`]); `None`
+    /// (default): `delta_coeff` at every temperature.
+    pub high_t: Option<HighTCoeff>,
+}
+
+/// MESA's mesh coefficient at high central temperature
+/// (`star/private/adjust_mesh.f90:143-152`): `mesh_delta_coeff` up to
+/// central log T `log_t_max_standard`, `coeff` from `log_t_min_high` on,
+/// and linear in central log T between. It scales the largest change of
+/// the mesh functions per cell only (`adjust_mesh.f90:274`); the cell-size
+/// caps keep `mesh_delta_coeff` (`:280-284`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HighTCoeff {
+    /// `mesh_delta_coeff_for_highT` (MESA default 3).
+    pub coeff: f64,
+    /// `logT_max_for_standard_mesh_delta_coeff` (MESA default 9).
+    pub log_t_max_standard: f64,
+    /// `logT_min_for_highT_mesh_delta_coeff` (MESA default 9.5).
+    pub log_t_min_high: f64,
+}
+
+impl MeshControls {
+    /// The coefficient of the mesh functions' largest change per cell at
+    /// central `ln T` `center_ln_t`, in MESA's order of operations
+    /// (`star/private/adjust_mesh.f90:143-152`): `delta_coeff` without
+    /// [`MeshControls::high_t`].
+    #[must_use]
+    pub fn gval_delta_coeff(&self, center_ln_t: f64) -> f64 {
+        let Some(h) = self.high_t else {
+            return self.delta_coeff;
+        };
+        let center_logt = center_ln_t / crate::consts::LN10;
+        if center_logt <= h.log_t_max_standard {
+            self.delta_coeff
+        } else if center_logt >= h.log_t_min_high {
+            h.coeff
+        } else {
+            let alfa = (center_logt - h.log_t_max_standard)
+                / (h.log_t_min_high - h.log_t_max_standard);
+            let beta = 1.0 - alfa;
+            alfa * h.coeff + beta * self.delta_coeff
+        }
+    }
 }
 
 /// MESA's `num_xa_function` (`star_data/public/star_data_def.inc:371`).
@@ -481,6 +525,7 @@ impl Default for MeshControls {
             burn: None,
             max_surface_cell_dq: None,
             max_center_cell_dq: None,
+            high_t: None,
         }
     }
 }
@@ -891,12 +936,15 @@ impl StarMesh {
         let mf = face_masses(&state.dm);
         let mass = mf[0];
         let mc: Vec<f64> = (0..nz).map(|k| mf[k] - 0.5 * state.dm[k]).collect();
-        // MESA's cap scales with mesh_delta_coeff (adjust_mesh.f90:280).
+        // MESA's cap scales with mesh_delta_coeff (adjust_mesh.f90:280);
+        // the steps of the mesh functions with the coefficient blended at
+        // high central temperature (adjust_mesh.f90:143-152, 274).
         let cap = c.max_dq * c.delta_coeff * mass;
+        let gval_coeff = c.gval_delta_coeff(state.ln_t[nz - 1]);
         let mut t: Vec<f64> = (0..nz)
             .map(|k| {
                 let (a, b) = (k.saturating_sub(1), (k + 1).min(nz - 1));
-                let dk = c.delta_coeff * delta[k];
+                let dk = delta[k] * gval_coeff;
                 let mut tk = cap;
                 for (i, g) in funcs.iter().enumerate() {
                     let slope = ((g[a] - g[b]) / (mc[a] - mc[b])).abs();
@@ -2731,7 +2779,7 @@ pub fn linear_composition(
 
 #[cfg(test)]
 mod tests {
-    use super::{is_stalled, within_resolution, StarMesh};
+    use super::{is_stalled, within_resolution, HighTCoeff, StarMesh};
     use crate::wind_mesh::WindMesh;
     use spyres_next_num::Exact;
     use std::sync::Arc;
@@ -2841,6 +2889,63 @@ mod tests {
                 .collect();
             assert!(bad.is_empty(), "{coeff}: cap {cap:e}, {bad:?}");
         }
+    }
+
+    /// Above `logT_min_for_highT_mesh_delta_coeff` the blended coefficient
+    /// scales the mesh functions' steps and nothing else: the targets equal
+    /// those of a plain coefficient of the same value whose cell-size caps
+    /// are scaled back (`adjust_mesh.f90:274` against `:280-284`). Below
+    /// `logT_max_for_standard_mesh_delta_coeff` the blend changes nothing.
+    #[test]
+    fn the_high_temperature_coefficient_scales_the_function_steps_but_not_the_cell_caps(
+    ) {
+        let cfg = crate::StarConfig::new("basic.net", 0.02, 1.89);
+        let micro = crate::run::Micro::new(&cfg).expect("micro");
+        let mut mesh = StarMesh::new(
+            WindMesh::new(true),
+            &micro.eos,
+            Arc::clone(&micro.net),
+            true,
+        );
+        let toy = spyres_next_toy::recipe::ToyConfig::baseline(1.5)
+            .with_resolution(2.0, 1.0);
+        let mut s = spyres_next_toy::model::zams_model::<Exact>(&toy)
+            .expect("toy model")
+            .state;
+        let nz = s.n_zones();
+        let ln_p: Vec<f64> = (0..nz).map(|k| 40.0 + 2.0 * s.ln_t[k]).collect();
+        let eps = vec![0.0; nz];
+        let cats = vec![0.0; nz * super::NUM_EPS_CATEGORIES];
+        let high = HighTCoeff {
+            coeff: 2.0,
+            log_t_max_standard: 9.0,
+            log_t_min_high: 9.5,
+        };
+        // Halving a double is exact, so 2 * (q / 2) is q to the bit.
+        let set =
+            |m: &mut StarMesh, coeff: f64, h: Option<HighTCoeff>, f: f64| {
+                m.controls.delta_coeff = coeff;
+                m.controls.high_t = h;
+                m.controls.max_dq = 1e-2 * f;
+                m.controls.max_surface_cell_dq = Some(1e-12 * f);
+                m.controls.max_center_cell_dq = Some(1e-7 * f);
+            };
+        let bits =
+            |t: &[f64]| t.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+        s.ln_t[nz - 1] = 9.6 * crate::consts::LN10;
+        set(&mut mesh, 1.0, Some(high), 1.0);
+        let blended = mesh.targets(&s, &ln_p, &eps, &cats);
+        set(&mut mesh, 2.0, None, 0.5);
+        let plain2 = mesh.targets(&s, &ln_p, &eps, &cats);
+        set(&mut mesh, 1.0, None, 1.0);
+        let plain1 = mesh.targets(&s, &ln_p, &eps, &cats);
+        assert_eq!(bits(&blended), bits(&plain2));
+        assert_ne!(bits(&blended), bits(&plain1), "the blend must act here");
+        s.ln_t[nz - 1] = 8.9 * crate::consts::LN10;
+        set(&mut mesh, 1.0, Some(high), 1.0);
+        let below = mesh.targets(&s, &ln_p, &eps, &cats);
+        set(&mut mesh, 1.0, None, 1.0);
+        assert_eq!(bits(&below), bits(&mesh.targets(&s, &ln_p, &eps, &cats)));
     }
 
     #[test]
