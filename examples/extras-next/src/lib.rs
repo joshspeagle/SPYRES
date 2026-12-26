@@ -14,6 +14,7 @@
 #![forbid(unsafe_code)]
 
 mod output_only;
+mod pulses;
 mod stops;
 
 use std::fmt::Write as _;
@@ -21,6 +22,7 @@ use std::fmt::Write as _;
 use spyres_next_star::hooks::{ControlUse, Declaration, StarHooks};
 
 pub use output_only::{Declared, DECLARED};
+pub use pulses::{C13Pocket, ONE_PULSE, THIRD_PULSE};
 pub use stops::{
     has_ignited, signed_log, wd_aic_test, CburnInward, CepheidBlueLoop,
     InertPartStop, ShockStop, WdAic, WdAicCentre,
@@ -54,7 +56,8 @@ pub fn hooks_for(
 }
 
 /// The cases with hooks that run, by test-suite directory name.
-pub const HOOKED: [&str; 5] = [
+pub const HOOKED: [&str; 6] = [
+    "c13_pocket",
     "hse_riemann",
     "wd_aic",
     "5M_cepheid_blue_loop",
