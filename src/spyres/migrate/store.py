@@ -49,6 +49,11 @@ class MigrationMap:
     internal_write_origins: Mapping[str, str]
     entry_origin_list: tuple[str, ...] = ()
     internal_write_origin_list: tuple[str, ...] = ()
+    departures: tuple[schema.DepartureEntry, ...] = ()
+    departure_origins: Mapping[str, str] = dataclasses.field(
+        default_factory=dict
+    )
+    departure_origin_list: tuple[str, ...] = ()
     routine_table_count: int = 0
     routine_override_count: int = 0
     deferred_issue_count: int = 0
@@ -57,6 +62,9 @@ class MigrationMap:
         init=False, repr=False, compare=False
     )
     _iw_by_key: dict[str, schema.InternalWriteEntry] = dataclasses.field(
+        init=False, repr=False, compare=False
+    )
+    _dep_by_key: dict[str, schema.DepartureEntry] = dataclasses.field(
         init=False, repr=False, compare=False
     )
 
@@ -70,6 +78,11 @@ class MigrationMap:
             self,
             "_iw_by_key",
             {iw.identity_key: iw for iw in self.internal_writes},
+        )
+        object.__setattr__(
+            self,
+            "_dep_by_key",
+            {dep.identity_key: dep for dep in self.departures},
         )
 
     def by_kind(
@@ -117,6 +130,10 @@ class MigrationMap:
     ) -> schema.InternalWriteEntry | None:
         """Look up a ``V2-S4`` internal-write entry by ``site_id``."""
         return self._iw_by_key.get(site_id.strip().lower())
+
+    def get_departure(self, departure_id: str) -> schema.DepartureEntry | None:
+        """Look up a ``v0.3.0`` departure entry by ``id``."""
+        return self._dep_by_key.get(departure_id.strip().lower())
 
     def kind_counts(self) -> dict[str, int]:
         """Return counts per canonical :class:`schema.EntryKind`."""
@@ -232,18 +249,23 @@ def _validate_top_level(
             f"got {ver!r}"
         )
 
-    if "rows" not in raw and "internal_writes" not in raw:
+    if (
+        "rows" not in raw
+        and "internal_writes" not in raw
+        and "departures" not in raw
+    ):
         errors.append(
-            f"{relname}: fragment must define 'rows' or 'internal_writes'"
+            f"{relname}: fragment must define 'rows', 'internal_writes', or "
+            "'departures'"
         )
 
     if "rows" in raw:
         rows_raw = raw["rows"]
         if not isinstance(rows_raw, list):
             errors.append(f"{relname}: 'rows' must be an array of tables")
-        elif stem_kind == "internal_writes" and rows_raw:
+        elif stem_kind in ("internal_writes", "departures") and rows_raw:
             errors.append(
-                f"{relname}: 'internal_writes' fragment cannot contain 'rows'"
+                f"{relname}: {stem_kind!r} fragment cannot contain 'rows'"
             )
 
     if "internal_writes" in raw:
@@ -252,10 +274,35 @@ def _validate_top_level(
             errors.append(
                 f"{relname}: 'internal_writes' must be an array of tables"
             )
-        elif isinstance(stem_kind, schema.EntryKind) and iw_raw:
+        elif (
+            isinstance(stem_kind, schema.EntryKind) or stem_kind == "departures"
+        ) and iw_raw:
+            label = (
+                stem_kind.value
+                if isinstance(stem_kind, schema.EntryKind)
+                else stem_kind
+            )
             errors.append(
-                f"{relname}: standard fragment for {stem_kind.value!r} "
+                f"{relname}: standard fragment for {label!r} "
                 "cannot contain 'internal_writes'"
+            )
+
+    if "departures" in raw:
+        dep_raw = raw["departures"]
+        if not isinstance(dep_raw, list):
+            errors.append(f"{relname}: 'departures' must be an array of tables")
+        elif (
+            isinstance(stem_kind, schema.EntryKind)
+            or stem_kind == "internal_writes"
+        ) and dep_raw:
+            label = (
+                stem_kind.value
+                if isinstance(stem_kind, schema.EntryKind)
+                else stem_kind
+            )
+            errors.append(
+                f"{relname}: standard fragment for {label!r} "
+                "cannot contain 'departures'"
             )
     return errors
 
@@ -265,10 +312,13 @@ def _load_single_fragment(
     *,
     entries: list[schema.MigrationEntry],
     internal_writes: list[schema.InternalWriteEntry],
+    departures: list[schema.DepartureEntry],
     seen_rows: dict[tuple[str, ...], str],
     seen_iws: dict[str, str],
+    seen_departures: dict[str, str],
     entry_origin_list: list[str],
     iw_origin_list: list[str],
+    departure_origin_list: list[str],
     require_plot_support: bool = True,
     errors: list[str],
 ) -> None:
@@ -339,6 +389,31 @@ def _load_single_fragment(
                 internal_writes.append(iw_entry)
                 iw_origin_list.append(origin)
 
+    dep_raw = raw.get("departures")
+    if isinstance(dep_raw, list):
+        for idx, item in enumerate(dep_raw):
+            origin = f"{relname}#departures[{idx}]"
+            if not isinstance(item, Mapping):
+                errors.append(f"{origin}: entry must be a TOML table")
+                continue
+            dep_val = item.get("id")
+            if isinstance(dep_val, str) and dep_val.strip():
+                dep_key = dep_val.strip().lower()
+                if dep_key in seen_departures:
+                    errors.append(
+                        f"{origin}: duplicate departure id {dep_val!r} "
+                        f"(already declared at {seen_departures[dep_key]})"
+                    )
+                else:
+                    seen_departures[dep_key] = origin
+            dep_entry, dep_errs = schema.parse_departure_mapping(
+                item, origin=origin
+            )
+            errors.extend(dep_errs)
+            if dep_entry is not None:
+                departures.append(dep_entry)
+                departure_origin_list.append(origin)
+
 
 def _infer_repo_root(map_dir: pathlib.Path) -> pathlib.Path | None:
     resolved = map_dir.resolve()
@@ -378,20 +453,26 @@ def collect_map_state(
     frag_files, errors = collect_fragment_files(map_dir)
     entries: list[schema.MigrationEntry] = []
     internal_writes: list[schema.InternalWriteEntry] = []
+    departures: list[schema.DepartureEntry] = []
     seen_rows: dict[tuple[str, ...], str] = {}
     seen_iws: dict[str, str] = {}
+    seen_departures: dict[str, str] = {}
     entry_origin_list: list[str] = []
     iw_origin_list: list[str] = []
+    departure_origin_list: list[str] = []
 
     for frag_path in frag_files:
         _load_single_fragment(
             frag_path,
             entries=entries,
             internal_writes=internal_writes,
+            departures=departures,
             seen_rows=seen_rows,
             seen_iws=seen_iws,
+            seen_departures=seen_departures,
             entry_origin_list=entry_origin_list,
             iw_origin_list=iw_origin_list,
+            departure_origin_list=departure_origin_list,
             require_plot_support=require_plot_support,
             errors=errors,
         )
@@ -453,6 +534,9 @@ def collect_map_state(
         internal_write_origins=seen_iws,
         entry_origin_list=tuple(entry_origin_list),
         internal_write_origin_list=tuple(iw_origin_list),
+        departures=tuple(departures),
+        departure_origins=seen_departures,
+        departure_origin_list=tuple(departure_origin_list),
         routine_table_count=routine_table_count,
         routine_override_count=routine_override_count,
         deferred_issue_count=deferred_issue_count,

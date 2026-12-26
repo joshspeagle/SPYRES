@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPYRES v0.3.0 engine departures from MESA 26.4.1 (#2209, §6).
+
+schema_version = 1
+
+departures = []

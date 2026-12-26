@@ -2670,6 +2670,8 @@ def regenerate_migration_map(
         spec = _SPEC_BY_NAME.get(frag_path.name)
         if spec is None:
             stem_kind = schema.expected_stem_kind(frag_path.stem)
+            if stem_kind == "departures":
+                continue
             if stem_kind == "internal_writes":
                 spec = FragmentSpec(
                     frag_path.name,

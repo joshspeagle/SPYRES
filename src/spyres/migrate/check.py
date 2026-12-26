@@ -138,6 +138,7 @@ class ValidationReport:
     counts_by_kind: dict[str, int]
     counts_by_status: dict[str, int]
     errors: tuple[str, ...]
+    departure_count: int = 0
     routine_table_count: int = 0
     routine_override_count: int = 0
     deferred_issue_count: int = 0
@@ -159,6 +160,7 @@ class ValidationReport:
             "files_checked": list(self.files_checked),
             "entry_count": self.entry_count,
             "internal_write_count": self.internal_write_count,
+            "departure_count": self.departure_count,
             "routine_table_count": self.routine_table_count,
             "routine_override_count": self.routine_override_count,
             "deferred_issue_count": self.deferred_issue_count,
@@ -1331,6 +1333,7 @@ def check_migration_map(
         counts_by_kind=loaded.kind_counts(),
         counts_by_status=loaded.status_counts(),
         errors=tuple(errors),
+        departure_count=len(loaded.departures),
         routine_table_count=loaded.routine_table_count,
         routine_override_count=loaded.routine_override_count,
         deferred_issue_count=loaded.deferred_issue_count,

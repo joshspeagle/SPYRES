@@ -92,7 +92,53 @@ ISSUES_REQUIRED_STATUSES: frozenset[MigrationStatus] = frozenset(
 )
 
 ALLOWED_TOP_LEVEL_KEYS: frozenset[str] = frozenset(
-    {"schema_version", "rows", "internal_writes"}
+    {"schema_version", "rows", "internal_writes", "departures"}
+)
+
+
+class DepartureKind(enum.StrEnum):
+    """Canonical category of a v0.3.0 engine departure from MESA 26.4.1."""
+
+    NEW_ALGORITHM = "new_algorithm"
+    CHANGED_CONTROL = "changed_control"
+    FIXED_UPSTREAM_BUG = "fixed_upstream_bug"
+    DIFFERENT_DEFAULT = "different_default"
+
+
+class DepartureStatus(enum.StrEnum):
+    """Approval lifecycle state of a recorded departure (#2209, §6)."""
+
+    PROPOSED = "proposed"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    RETIRED = "retired"
+
+
+REQUIRED_DEPARTURE_KEYS: frozenset[str] = frozenset(
+    {
+        "id",
+        "kind",
+        "mechanism",
+        "status",
+        "controls",
+        "outputs",
+        "evidence",
+    }
+)
+
+OPTIONAL_DEPARTURE_KEYS: frozenset[str] = frozenset(
+    {
+        "approval_batch",
+        "deferred_issue",
+        "experiment_flag",
+        "experiment_expiry",
+        "ledger_id",
+        "notes",
+    }
+)
+
+ALLOWED_DEPARTURE_KEYS: frozenset[str] = (
+    REQUIRED_DEPARTURE_KEYS | OPTIONAL_DEPARTURE_KEYS
 )
 
 REQUIRED_ROW_KEYS: frozenset[str] = frozenset(
@@ -617,16 +663,20 @@ def find_source_path_evidence(
 
 def expected_stem_kind(
     stem: str,
-) -> EntryKind | Literal["internal_writes"] | None:
+) -> EntryKind | Literal["internal_writes", "departures"] | None:
     """Return the constrained kind for standard fragment stems, if any.
 
     Standard stems ``controls``, ``columns``, ``hooks``, ``fields``, and
     ``routines`` (plus ``<stem>_*`` sharded files) restrict ``[[rows]]`` to
     that single ``EntryKind``. ``internal_writes`` (and ``internal_writes_*``)
-    restricts entries to ``[[internal_writes]]``. Custom stems return ``None``.
+    restricts entries to ``[[internal_writes]]``; ``departures`` (and
+    ``departures_*``) restricts entries to ``[[departures]]``. Custom stems
+    return ``None``.
     """
     if stem == "internal_writes" or stem.startswith("internal_writes_"):
         return "internal_writes"
+    if stem == "departures" or stem.startswith("departures_"):
+        return "departures"
     for std_stem, kind in STANDARD_STEM_TO_KIND.items():
         if stem == std_stem or stem.startswith(f"{std_stem}_"):
             return kind
@@ -1201,6 +1251,247 @@ def parse_internal_write_mapping(
             trigger=trigger,
             evidence=evidence,
             issues=issues,
+            notes=notes,
+        ),
+        errors,
+    )
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class DepartureEntry:
+    """Recorded v0.3.0 engine departure from MESA 26.4.1 (#2209, §6).
+
+    Attributes:
+        id: Unique departure identifier.
+        kind: Departure category from :class:`DepartureKind`.
+        mechanism: Non-empty description of the physical or numerical change.
+        status: Lifecycle status from :class:`DepartureStatus`.
+        controls: Affected control names.
+        outputs: Affected history, profile, or diagnostic outputs.
+        evidence: Scorecard and ledger links supporting the departure.
+        approval_batch: Approval batch id required when
+            ``status == "approved"``.
+        deferred_issue: Optional positive deferred-register issue number.
+        experiment_flag: Optional temporary experiment flag name.
+        experiment_expiry: Expiry required when ``experiment_flag`` is set.
+        ledger_id: Open ledger id required when ``experiment_flag`` is set.
+        notes: Optional human-readable notes.
+    """
+
+    id: str
+    kind: DepartureKind
+    mechanism: str
+    status: DepartureStatus
+    controls: tuple[str, ...]
+    outputs: tuple[str, ...]
+    evidence: tuple[str, ...]
+    approval_batch: str = ""
+    deferred_issue: int | None = None
+    experiment_flag: str = ""
+    experiment_expiry: str = ""
+    ledger_id: str = ""
+    notes: str = ""
+
+    @property
+    def identity_key(self) -> str:
+        """Canonical case-insensitive unique identifier for this departure."""
+        return self.id.strip().lower()
+
+
+def _check_str_list_field(
+    raw: Mapping[str, Any],
+    field: str,
+    *,
+    origin: str,
+    errors: list[str],
+) -> tuple[str, ...] | None:
+    if field not in raw:
+        return None
+    val = raw[field]
+    if not isinstance(val, list):
+        errors.append(
+            f"{origin}: field {field!r} must be a list of strings, "
+            f"got {type(val).__name__}"
+        )
+        return None
+    items: list[str] = []
+    bad = False
+    for idx, elem in enumerate(val):
+        if not isinstance(elem, str):
+            errors.append(
+                f"{origin}: field '{field}[{idx}]' must be str, "
+                f"got {type(elem).__name__}"
+            )
+            bad = True
+        elif not elem.strip():
+            errors.append(
+                f"{origin}: field '{field}[{idx}]' must not be empty or "
+                "whitespace-only"
+            )
+            bad = True
+        else:
+            items.append(elem)
+    return None if bad else tuple(items)
+
+
+def _check_nonempty_str(
+    raw: Mapping[str, Any],
+    field: str,
+    *,
+    origin: str,
+    errors: list[str],
+) -> str | None:
+    val = _check_str_field(raw, field, origin=origin, errors=errors)
+    if field in raw and val is not None and not val.strip():
+        errors.append(
+            f"{origin}: field {field!r} must not be empty or whitespace-only"
+        )
+        return None
+    return val
+
+
+def parse_departure_mapping(
+    raw: Mapping[str, Any],
+    *,
+    origin: str,
+) -> tuple[DepartureEntry | None, list[str]]:
+    """Parse and validate a single ``[[departures]]`` TOML table (#2209).
+
+    Args:
+        raw: Parsed TOML mapping for one departure row.
+        origin: Diagnostic prefix (e.g. ``departures.toml#departures[0]``).
+
+    Returns:
+        Tuple ``(entry, errors)``. ``entry`` is ``None`` if any error occurred.
+    """
+    errors: list[str] = []
+    extra = sorted(set(raw) - ALLOWED_DEPARTURE_KEYS)
+    if extra:
+        errors.append(f"{origin}: unknown field(s): {extra}")
+    missing = sorted(REQUIRED_DEPARTURE_KEYS - set(raw))
+    if missing:
+        errors.append(f"{origin}: missing required field(s): {missing}")
+
+    dep_id = _check_nonempty_str(raw, "id", origin=origin, errors=errors)
+    kind_str = _check_nonempty_str(raw, "kind", origin=origin, errors=errors)
+    mechanism = _check_nonempty_str(
+        raw, "mechanism", origin=origin, errors=errors
+    )
+    status_str = _check_nonempty_str(
+        raw, "status", origin=origin, errors=errors
+    )
+    controls = _check_str_list_field(
+        raw, "controls", origin=origin, errors=errors
+    )
+    outputs = _check_str_list_field(
+        raw, "outputs", origin=origin, errors=errors
+    )
+    evidence = _check_str_list_field(
+        raw, "evidence", origin=origin, errors=errors
+    )
+
+    approval_batch = _check_str_field(
+        raw, "approval_batch", origin=origin, errors=errors
+    )
+    experiment_flag = _check_str_field(
+        raw, "experiment_flag", origin=origin, errors=errors
+    )
+    experiment_expiry = _check_str_field(
+        raw, "experiment_expiry", origin=origin, errors=errors
+    )
+    ledger_id = _check_str_field(raw, "ledger_id", origin=origin, errors=errors)
+    notes = _check_str_field(raw, "notes", origin=origin, errors=errors)
+
+    if notes and not notes.strip():
+        errors.append(f"{origin}: 'notes' must not be whitespace-only")
+
+    kind: DepartureKind | None = None
+    if kind_str is not None and "kind" in raw:
+        try:
+            kind = DepartureKind(kind_str)
+        except ValueError:
+            allowed = [k.value for k in DepartureKind]
+            errors.append(
+                f"{origin}: invalid kind {kind_str!r}; expected one of "
+                f"{allowed}"
+            )
+
+    status: DepartureStatus | None = None
+    if status_str is not None and "status" in raw:
+        try:
+            status = DepartureStatus(status_str)
+        except ValueError:
+            allowed = [s.value for s in DepartureStatus]
+            errors.append(
+                f"{origin}: invalid status {status_str!r}; expected one of "
+                f"{allowed}"
+            )
+
+    deferred_issue: int | None = None
+    if "deferred_issue" in raw:
+        raw_di = raw["deferred_issue"]
+        if type(raw_di) is not int or raw_di <= 0:
+            errors.append(
+                f"{origin}: field 'deferred_issue' must be a positive int, "
+                f"got {raw_di!r}"
+            )
+        else:
+            deferred_issue = raw_di
+
+    if status == DepartureStatus.APPROVED:
+        if approval_batch is None or not approval_batch.strip():
+            errors.append(
+                f"{origin}: status 'approved' requires non-empty "
+                "'approval_batch'"
+            )
+        if evidence is not None and len(evidence) == 0:
+            errors.append(
+                f"{origin}: status 'approved' requires non-empty 'evidence'"
+            )
+
+    if experiment_flag is not None and experiment_flag.strip():
+        if experiment_expiry is None or not experiment_expiry.strip():
+            errors.append(
+                f"{origin}: live 'experiment_flag' requires non-empty "
+                "'experiment_expiry'"
+            )
+        if ledger_id is None or not ledger_id.strip():
+            errors.append(
+                f"{origin}: live 'experiment_flag' requires non-empty "
+                "'ledger_id'"
+            )
+
+    if (
+        errors
+        or dep_id is None
+        or kind is None
+        or mechanism is None
+        or status is None
+        or controls is None
+        or outputs is None
+        or evidence is None
+        or approval_batch is None
+        or experiment_flag is None
+        or experiment_expiry is None
+        or ledger_id is None
+        or notes is None
+    ):
+        return (None, errors)
+
+    return (
+        DepartureEntry(
+            id=dep_id,
+            kind=kind,
+            mechanism=mechanism,
+            status=status,
+            controls=controls,
+            outputs=outputs,
+            evidence=evidence,
+            approval_batch=approval_batch,
+            deferred_issue=deferred_issue,
+            experiment_flag=experiment_flag,
+            experiment_expiry=experiment_expiry,
+            ledger_id=ledger_id,
             notes=notes,
         ),
         errors,
