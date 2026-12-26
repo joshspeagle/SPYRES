@@ -84,8 +84,8 @@ pub struct ZamsHeader {
     pub net_name: String,
     /// Number of species recorded in header (`species`).
     pub species: usize,
-    /// Creation date (`year_month_day_when_created`) when present.
-    pub year_month_day_when_created: Option<i64>,
+    /// Creation date (`year_month_day_when_created`).
+    pub year_month_day_when_created: i64,
     /// Ordered `(index_m_msun, n_shells)` table entries from the catalog index.
     pub index_masses: Vec<(f64, usize)>,
 }
@@ -254,13 +254,12 @@ fn validate_zams_header(
     hdr: &ZamsHeader,
     spec: &ZamsSpec,
 ) -> Result<(), StarError> {
-    if let Some(when) = hdr.year_month_day_when_created {
-        if when < MIN_WHEN_CREATED {
-            return Err(StarError::Model(format!(
-                "init_zams: outdated ZAMS catalog \
-                 year_month_day_when_created={when} (need >= {MIN_WHEN_CREATED})"
-            )));
-        }
+    if hdr.year_month_day_when_created < MIN_WHEN_CREATED {
+        return Err(StarError::Model(format!(
+            "init_zams: outdated ZAMS catalog \
+             year_month_day_when_created={} (need >= {MIN_WHEN_CREATED})",
+            hdr.year_month_day_when_created
+        )));
     }
     if !spec.initial_z.is_finite() || spec.initial_z <= 0.0 {
         return Err(StarError::Model(format!(
@@ -391,6 +390,22 @@ fn parse_catalog_header(
         }
     }
 
+    let year_month_day_when_created = when.ok_or_else(|| {
+        StarError::Model(format!(
+            "init_zams: ZAMS file header has no year_month_day_when_created \
+             (MESA starts from -1 and requires >= {MIN_WHEN_CREATED})"
+        ))
+    })?;
+    let initial_z = initial_z.ok_or_else(|| {
+        StarError::Model(
+            "init_zams: ZAMS file header has no initial_Z".to_owned(),
+        )
+    })?;
+    let initial_y = initial_y.ok_or_else(|| {
+        StarError::Model(
+            "init_zams: ZAMS file header has no initial_Y".to_owned(),
+        )
+    })?;
     let net_name = net_name.ok_or_else(|| {
         StarError::Model(
             "init_zams: ZAMS file header has no net_name".to_owned(),
@@ -402,6 +417,22 @@ fn parse_catalog_header(
                 .to_owned(),
         ));
     }
+    let index_masses = parse_index_table(reader, buf)?;
+
+    Ok(ZamsHeader {
+        initial_z,
+        initial_y,
+        net_name,
+        species,
+        year_month_day_when_created,
+        index_masses,
+    })
+}
+
+fn parse_index_table(
+    reader: &mut impl BufRead,
+    buf: &mut String,
+) -> Result<Vec<(f64, usize)>, StarError> {
     let mut index_masses = Vec::new();
     while next_line(reader, buf)? {
         let t = buf.trim();
@@ -425,15 +456,7 @@ fn parse_catalog_header(
             .unwrap_or(0);
         index_masses.push((m_idx, nz));
     }
-
-    Ok(ZamsHeader {
-        initial_z: initial_z.unwrap_or(0.02),
-        initial_y: initial_y.unwrap_or(0.28),
-        net_name,
-        species,
-        year_month_day_when_created: when,
-        index_masses,
-    })
+    Ok(index_masses)
 }
 
 fn parse_model_entry(
@@ -447,6 +470,19 @@ fn parse_model_entry(
         StarError::Model("init_zams: missing M/Msun value".to_owned())
     })?;
     let m_msun = parse_fortran_f64(m_tok)?;
+    let &(index_m_msun, index_nz) =
+        hdr.index_masses.get(model_idx).ok_or_else(|| {
+            StarError::Model(format!(
+                "init_zams: model {model_idx} (M={m_msun}) has no catalog index entry"
+            ))
+        })?;
+    if (index_m_msun - m_msun).abs() > 1.0e-4 {
+        return Err(StarError::Model(format!(
+            "init_zams: model {model_idx} mass M={m_msun} differs from index \
+             mass {index_m_msun} by {:.3e} (> 1e-4)",
+            (index_m_msun - m_msun).abs()
+        )));
+    }
     let mut nz = 0_usize;
     let mut col_names: Vec<String> = Vec::new();
     while next_line(reader, buf)? {
@@ -464,6 +500,12 @@ fn parse_model_entry(
             col_names = h.split_whitespace().map(str::to_owned).collect();
             break;
         }
+    }
+    if nz != index_nz {
+        return Err(StarError::Model(format!(
+            "init_zams: model {model_idx} (M={m_msun}) n_shells={nz} differs \
+             from index n_shells={index_nz}"
+        )));
     }
     let lnd_pos =
         col_names.iter().position(|c| c == "lnd").ok_or_else(|| {
@@ -508,12 +550,6 @@ fn parse_model_entry(
             xa.push(parse_zone_f64(toks[base + 5 + j], zone, name)?);
         }
     }
-    let index_m_msun = hdr
-        .index_masses
-        .get(model_idx)
-        .map(|&(m, _)| m)
-        .filter(|&m| (m - m_msun).abs() <= 1.0e-4)
-        .unwrap_or(m_msun);
     Ok(ZamsEntry {
         m_msun,
         index_m_msun,

@@ -1117,3 +1117,308 @@ fn test_2c_capture_orbit_isolation() {
         "test_2c_capture worst errors (m=21..30): J={max_jorb_err:.3e} a={max_sep_err:.3e} P={max_per_err:.3e}"
     );
 }
+
+fn load_zams_star(
+    zams_path: &Path,
+    mass_msun: f64,
+    schedule: Vec<f64>,
+) -> (StarEngine, StarConfig, Species) {
+    let mut cfg = StarConfig::new("basic.net", 0.02, 2.0);
+    cfg.first_model_of_run = true;
+    cfg.schedule = schedule;
+    cfg.conv.option = spyres_next_star::mlt::MltOption::Tdc(
+        spyres_next_star::tdc::TdcControls::mesa(cfg.conv.alpha),
+    );
+    let sp = Species::of_net_name(&cfg.net_name).expect("species");
+    let spec = spyres_next_star::init_zams::ZamsSpec {
+        initial_mass: mass_msun,
+        initial_z: 0.02,
+        initial_y: 0.28,
+        overrides: spyres_next_star::init_mod::StartOverrides::default(),
+    };
+    let loaded =
+        spyres_next_star::init_zams::load_zams_file(zams_path, &sp, &spec)
+            .expect("load_zams_file");
+    let mut state = loaded.state;
+    if let Some(first_dt) = cfg.schedule.first().copied() {
+        state.dt = first_dt;
+    }
+    let micro = Micro::new(&cfg).expect("microphysics");
+    let comps = cfg.components(
+        micro.eos.clone(),
+        micro.kap.clone(),
+        Arc::clone(&micro.net),
+    );
+    let nucls = nuclides(&species_of_net(&cfg.net_name).expect("nuclides"));
+    let mut e = Engine::new(
+        comps,
+        NoExtras,
+        state,
+        cfg.engine_settings(nucls).expect("settings"),
+    )
+    .expect("engine");
+    e.set_composition_sensitivity(
+        cfg.composition_sensitivity()
+            .expect("composition sensitivity"),
+    )
+    .expect("composition sensitivity");
+    (e, cfg, sp)
+}
+
+fn log_l_and_log_teff(state: &State) -> (f64, f64) {
+    use spyres_next_star::consts::{FOUR_PI, L_SUN, SIGMA_SB};
+    let lum = state.lum[0];
+    let r = spyres_math::exp(state.ln_r[0]);
+    let log_l = spyres_math::log10(lum / L_SUN);
+    let log_teff =
+        spyres_math::log10(pow(lum / (FOUR_PI * r * r * SIGMA_SB), 0.25));
+    (log_l, log_teff)
+}
+
+fn rel_diff(got: f64, exp: f64) -> f64 {
+    (got - exp).abs() / exp.abs().max(1.0e-300)
+}
+
+#[derive(Default)]
+struct HrMaxDiff {
+    s1_log_l: f64,
+    s1_log_teff: f64,
+    s2_log_l: f64,
+    s2_log_teff: f64,
+}
+
+impl HrMaxDiff {
+    fn update(
+        &mut self,
+        star1: (f64, f64),
+        ref1: (f64, f64),
+        star2: (f64, f64),
+        ref2: (f64, f64),
+    ) {
+        self.s1_log_l = self.s1_log_l.max((star1.0 - ref1.0).abs());
+        self.s1_log_teff = self.s1_log_teff.max((star1.1 - ref1.1).abs());
+        self.s2_log_l = self.s2_log_l.max((star2.0 - ref2.0).abs());
+        self.s2_log_teff = self.s2_log_teff.max((star2.1 - ref2.1).abs());
+    }
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn evolve_both_stars_10_steps_from_init_zams_matches_capture_and_mesa() {
+    let Some(dir) = binary_capture_dir(
+        "evolve_both_stars_10_steps_from_init_zams_matches_capture_and_mesa",
+    ) else {
+        return;
+    };
+    let zams_path = if let Some(d) = std::env::var_os("MESA_DIR") {
+        PathBuf::from(d).join("data/star_data/zams_models/zams_z2m2_y28.data")
+    } else {
+        let skip =
+            std::env::var("SPYRES_REQUIRE_ZERO_SKIPS").is_ok_and(|v| v == "0");
+        assert!(skip, "MESA_DIR unset: cannot locate zams_z2m2_y28.data");
+        return;
+    };
+    assert!(
+        zams_path.is_file(),
+        "missing ZAMS catalog at {}",
+        zams_path.display()
+    );
+
+    let trace = dir.join("trace");
+    let bhist = parse_binary_history(&trace.join("binary_history.data"));
+    let s1hist =
+        parse_binary_history(&trace.join("LOGS1").join("history.data"));
+    let s2hist =
+        parse_binary_history(&trace.join("LOGS2").join("history.data"));
+
+    let r1 = row_by_model(&bhist, 1);
+    let r11 = row_by_model(&bhist, 11);
+    let sched_2_to_11: Vec<f64> = (2..=11)
+        .map(|m| {
+            let prev = row_by_model(&bhist, m - 1)["age"];
+            let cur = row_by_model(&bhist, m)["age"];
+            (cur - prev) * SECYER
+        })
+        .collect();
+    let mut sched_1_to_11 = Vec::with_capacity(11);
+    sched_1_to_11.push(r1["age"] * SECYER);
+    sched_1_to_11.extend_from_slice(&sched_2_to_11);
+
+    let (z1, zc1, zsp1) =
+        load_zams_star(&zams_path, 1.0, sched_1_to_11.clone());
+    let (z2, zc2, zsp2) = load_zams_star(&zams_path, 0.8, sched_1_to_11);
+    let mut zdrv = BinaryDriver::new(
+        z1,
+        z2,
+        [zc1.conv, zc2.conv],
+        [zsp1, zsp2],
+        0.5 * DAY_S,
+        0.0,
+        BinaryControls::default(),
+    )
+    .expect("init_zams driver");
+
+    let (c1, cc1, csp1) = load_captured_star(&dir, 1, 2, sched_2_to_11.clone());
+    let (c2, cc2, csp2) = load_captured_star(&dir, 2, 2, sched_2_to_11);
+    let mut cdrv = BinaryDriver::new(
+        c1,
+        c2,
+        [cc1.conv, cc2.conv],
+        [csp1, csp2],
+        r1["period_days"] * DAY_S,
+        r1.get("eccentricity").copied().unwrap_or(0.0),
+        BinaryControls::default(),
+    )
+    .expect("capture driver");
+
+    // Step 1 (model 0 -> 1) from init_zams.
+    let BinaryOutcome::Accepted(zrec1) = zdrv.step().expect("zams step 1")
+    else {
+        panic!("init_zams driver terminated at step 1");
+    };
+    let zams_orbit1 = (zrec1.j_orb, zrec1.separation, zrec1.period);
+    let mut zams_retries = zrec1.retries;
+    let mut cap_retries = 0_u32;
+
+    let zams_s1_m1 = log_l_and_log_teff(zdrv.star1.state());
+    let zams_s2_m1 = log_l_and_log_teff(zdrv.star2.state());
+    let cap_s1_m1 = log_l_and_log_teff(cdrv.star1.state());
+    let cap_s2_m1 = log_l_and_log_teff(cdrv.star2.state());
+    let l1_m1 = row_by_model(&s1hist, 1);
+    let l2_m1 = row_by_model(&s2hist, 1);
+    eprintln!(
+        "ZAMS->m1 vs capture: s1 dlogL={:.3e} dlogTeff={:.3e} | \
+         s2 dlogL={:.3e} dlogTeff={:.3e} | J={:.3e} a={:.3e} P={:.3e} retries={}",
+        zams_s1_m1.0 - cap_s1_m1.0,
+        zams_s1_m1.1 - cap_s1_m1.1,
+        zams_s2_m1.0 - cap_s2_m1.0,
+        zams_s2_m1.1 - cap_s2_m1.1,
+        rel_diff(zams_orbit1.0, cdrv.state.angular_momentum_j),
+        rel_diff(zams_orbit1.1, cdrv.state.separation),
+        rel_diff(zams_orbit1.2, cdrv.state.period),
+        zrec1.retries
+    );
+    eprintln!(
+        "ZAMS->m1 vs MESA:    s1 dlogL={:.3e} dlogTeff={:.3e} | \
+         s2 dlogL={:.3e} dlogTeff={:.3e} | J={:.3e} a={:.3e} P={:.3e}",
+        zams_s1_m1.0 - l1_m1["log_L"],
+        zams_s1_m1.1 - l1_m1["log_Teff"],
+        zams_s2_m1.0 - l2_m1["log_L"],
+        zams_s2_m1.1 - l2_m1["log_Teff"],
+        rel_diff(zams_orbit1.0, r1["J_orb"]),
+        rel_diff(zams_orbit1.1, r1["binary_separation"] * RSUN),
+        rel_diff(zams_orbit1.2 / DAY_S, r1["period_days"])
+    );
+
+    let mut max_cap = [0.0_f64; 3];
+    let mut max_mesa = [0.0_f64; 4];
+    let mut hr_cap = HrMaxDiff::default();
+    let mut hr_mesa = HrMaxDiff::default();
+
+    for m in 2..=11 {
+        let rm = row_by_model(&bhist, m);
+        let l1m = row_by_model(&s1hist, m);
+        let l2m = row_by_model(&s2hist, m);
+        let BinaryOutcome::Accepted(zr) = zdrv.step().expect("zams step")
+        else {
+            panic!("init_zams driver terminated at model {m}");
+        };
+        let BinaryOutcome::Accepted(cr) = cdrv.step().expect("capture step")
+        else {
+            panic!("capture driver terminated at model {m}");
+        };
+        zams_retries += zr.retries;
+        cap_retries += cr.retries;
+        max_cap[0] = max_cap[0].max(rel_diff(zr.j_orb, cr.j_orb));
+        max_cap[1] = max_cap[1].max(rel_diff(zr.separation, cr.separation));
+        max_cap[2] = max_cap[2].max(rel_diff(zr.period, cr.period));
+        max_mesa[0] = max_mesa[0].max(rel_diff(zr.j_orb, rm["J_orb"]));
+        max_mesa[1] = max_mesa[1]
+            .max(rel_diff(zr.separation, rm["binary_separation"] * RSUN));
+        max_mesa[2] =
+            max_mesa[2].max(rel_diff(zr.period / DAY_S, rm["period_days"]));
+        max_mesa[3] = max_mesa[3].max(rel_diff(zr.jdot_gr, rm["jdot_gr"]));
+
+        let zh1 = log_l_and_log_teff(zdrv.star1.state());
+        let zh2 = log_l_and_log_teff(zdrv.star2.state());
+        let ch1 = log_l_and_log_teff(cdrv.star1.state());
+        let ch2 = log_l_and_log_teff(cdrv.star2.state());
+        hr_cap.update(zh1, ch1, zh2, ch2);
+        hr_mesa.update(
+            zh1,
+            (l1m["log_L"], l1m["log_Teff"]),
+            zh2,
+            (l2m["log_L"], l2m["log_Teff"]),
+        );
+    }
+
+    let zams_delta = (
+        zdrv.state.angular_momentum_j - zams_orbit1.0,
+        zdrv.state.separation - zams_orbit1.1,
+        zdrv.state.period - zams_orbit1.2,
+    );
+    let cap_delta = (
+        cdrv.state.angular_momentum_j - r1["J_orb"],
+        cdrv.state.separation - r1["binary_separation"] * RSUN,
+        cdrv.state.period - r1["period_days"] * DAY_S,
+    );
+    let mesa_delta = (
+        r11["J_orb"] - r1["J_orb"],
+        (r11["binary_separation"] - r1["binary_separation"]) * RSUN,
+        (r11["period_days"] - r1["period_days"]) * DAY_S,
+    );
+
+    eprintln!(
+        "ZAMS m=2..11 vs capture: dJ={:.3e} da={:.3e} dP={:.3e} | \
+         J={:.3e} a={:.3e} P={:.3e} | \
+         s1(dlogL={:.3e}, dlogTeff={:.3e}) \
+         s2(dlogL={:.3e}, dlogTeff={:.3e}) | \
+         retries(zams={zams_retries}, cap={cap_retries})",
+        rel_diff(zams_delta.0, cap_delta.0),
+        rel_diff(zams_delta.1, cap_delta.1),
+        rel_diff(zams_delta.2, cap_delta.2),
+        max_cap[0],
+        max_cap[1],
+        max_cap[2],
+        hr_cap.s1_log_l,
+        hr_cap.s1_log_teff,
+        hr_cap.s2_log_l,
+        hr_cap.s2_log_teff,
+    );
+    eprintln!(
+        "ZAMS m=2..11 vs MESA:    dJ={:.3e} da={:.3e} dP={:.3e} | \
+         J={:.3e} a={:.3e} P={:.3e} jgr={:.3e} | \
+         s1(dlogL={:.3e}, dlogTeff={:.3e}) \
+         s2(dlogL={:.3e}, dlogTeff={:.3e})",
+        rel_diff(zams_delta.0, mesa_delta.0),
+        rel_diff(zams_delta.1, mesa_delta.1),
+        rel_diff(zams_delta.2, mesa_delta.2),
+        max_mesa[0],
+        max_mesa[1],
+        max_mesa[2],
+        max_mesa[3],
+        hr_mesa.s1_log_l,
+        hr_mesa.s1_log_teff,
+        hr_mesa.s2_log_l,
+        hr_mesa.s2_log_teff,
+    );
+
+    assert_rel(
+        "init_zams delta J vs MESA",
+        zams_delta.0,
+        mesa_delta.0,
+        3.0e-2,
+    );
+    assert_rel(
+        "init_zams delta a vs MESA",
+        zams_delta.1,
+        mesa_delta.1,
+        3.0e-2,
+    );
+    assert_rel(
+        "init_zams delta P vs MESA",
+        zams_delta.2,
+        mesa_delta.2,
+        3.0e-2,
+    );
+}

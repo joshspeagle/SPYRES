@@ -531,6 +531,20 @@ impl CaseConfig {
         })
     }
 
+    /// Parses the case's default ZAMS start request (`STAR_START=zams`)
+    /// without silent defaults or `.ok()` drops. Returns `Ok(None)` when the
+    /// case sets an explicit start switch.
+    ///
+    /// # Errors
+    /// Returns a message naming the offending `&controls` or `&star_job`
+    /// control when `zams_filename`, `initial_mass`, `initial_z`, `initial_y`,
+    /// or an enabled override is missing, blank, unparseable, or non-finite.
+    pub fn zams_start(
+        &self,
+    ) -> Result<Option<start::ZamsStartRequest>, String> {
+        start::parse_zams_start_request(&self.report)
+    }
+
     /// [`Self::read`], then stops on every refusal whose name is not in
     /// `allow`, and on a name in `allow` that nothing refuses.
     ///
