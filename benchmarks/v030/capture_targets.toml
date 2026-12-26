@@ -196,6 +196,44 @@ optional = true
 notes = "Full Jacobian of the first Newton iteration (P-LIN nvar 27)."
 
 [[targets]]
+name = "12M-part4"
+suite = "star"
+case = "12M_pre_ms_to_core_collapse"
+part = 4
+part_inlist = "inlist_to_end_core_c_burn_header"
+nvar = 27
+op_split_burn = true
+rotation = true
+full_stages = false
+single_stage = true
+consumers = ["P-BURN", "P-NEWTON", "P-LIN"]
+
+[[targets.windows]]
+label = "start"
+models = "1217-1218"
+status = "ready"
+notes = "Start of part 4 (core C burning; shipped MESA 26.4.1 standard_after_core_he_burn.mod is m=1216, first=1217). Runs single-stage via spyres trace --stage-inlist inlist_to_end_core_c_burn_header with SPYRES_STEPDUMP_STAGE=1 (depends on the --stage-inlist runner PR on main)."
+
+[[targets]]
+name = "12M-part5"
+suite = "star"
+case = "12M_pre_ms_to_core_collapse"
+part = 5
+part_inlist = "inlist_to_lgTmax_header"
+nvar = 27
+op_split_burn = true
+rotation = true
+full_stages = false
+single_stage = true
+consumers = ["P-BURN", "P-NEWTON", "P-LIN"]
+
+[[targets.windows]]
+label = "start"
+models = "1521-1522"
+status = "ready"
+notes = "Start of part 5 (post-C burning to log_max_temp_upper_limit=9.600; shipped MESA 26.4.1 standard_after_core_c_burn.mod is m=1520, first=1521). Runs single-stage via spyres trace --stage-inlist inlist_to_lgTmax_header with SPYRES_STEPDUMP_STAGE=1 (depends on the --stage-inlist runner PR on main)."
+
+[[targets]]
 name = "20M-part7"
 suite = "star"
 case = "20M_pre_ms_to_core_collapse"

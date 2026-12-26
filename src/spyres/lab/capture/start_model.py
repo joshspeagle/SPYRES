@@ -266,3 +266,48 @@ def part_first_model(
         mod_path = _resolve_mod_path(case_dir, mod_name, cp_map)
         return read_mod_model_number(mod_path) + 1
     return 1
+
+
+def resolve_start_model_file(
+    case_dir: pathlib.Path,
+    part_inlist: str,
+    *,
+    skip_optional: bool = True,
+) -> str | None:
+    """Returns the resolved start ``.mod`` basename for ``part_inlist``.
+
+    Follows ``&star_job`` (including ``read_extra_star_job_inlist``) and
+    ``rn`` copy mappings under ``skip_optional``. Returns ``None`` when the
+    stage does not set ``load_saved_model = .true.``.
+
+    Args:
+        case_dir: Test-case directory (``$MESA_DIR/<suite>/test_suite/<case>``).
+        part_inlist: Stage header inlist filename.
+        skip_optional: Whether ``MESA_SKIP_OPTIONAL`` is active when resolving
+            ``rn`` copy mappings.
+
+    Returns:
+        Basename of the resolved ``.mod`` file (e.g.
+        ``"standard_after_core_he_burn.mod"``), or ``None`` if not loading a
+        saved model.
+    """
+    if not case_dir.is_dir():
+        raise FileNotFoundError(f"{case_dir}: test-case directory not found")
+    inlist_path = case_dir / part_inlist
+    if not inlist_path.is_file():
+        raise FileNotFoundError(f"{inlist_path}: part_inlist not found")
+    cp_map = _rn_copy_map(
+        case_dir / "rn", part_inlist, skip_optional=skip_optional
+    )
+    sj = _collect_star_job(case_dir, part_inlist, set())
+    if "load_saved_model" in sj and _parse_bool(
+        sj["load_saved_model"], "load_saved_model", inlist_path
+    ):
+        mod_name = _unquote(sj.get("load_model_filename", ""))
+        if not mod_name:
+            raise ValueError(
+                f"{inlist_path}: load_saved_model = .true. without "
+                "load_model_filename"
+            )
+        return _resolve_mod_path(case_dir, mod_name, cp_map).name
+    return None

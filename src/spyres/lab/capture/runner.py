@@ -22,7 +22,10 @@ from spyres.lab.capture import manifest as mf
 from spyres.lab.capture.history import SECONDS_PER_YEAR, read_star_ages
 from spyres.lab.capture.plan import STEPDUMP, STEPDUMP_RAW, TRACE_DIR, Run
 from spyres.lab.capture.recipe import Target, Window
-from spyres.lab.capture.start_model import part_first_model
+from spyres.lab.capture.start_model import (
+    part_first_model,
+    resolve_start_model_file,
+)
 from spyres.lab.capture.stepdump import DumpSummary, filter_dump, scan
 
 ENGINE_NAME = "mesa-26.4.1"
@@ -316,15 +319,28 @@ def assemble(
         "op_split_burn": target.op_split_burn,
         "rotation": target.rotation,
     }
+    if target.single_stage:
+        case["single_stage"] = True
     if mesa_dir is not None:
+        skip_opt = not target.full_stages
         case_dir = (
             pathlib.Path(mesa_dir) / target.suite / "test_suite" / target.case
         )
         case["part_first_model"] = part_first_model(
             case_dir,
             target.part_inlist,
-            skip_optional=not target.full_stages,
+            skip_optional=skip_opt,
         )
+        case["start_model_source"] = (
+            "shipped" if (target.single_stage or skip_opt) else "generated"
+        )
+        start_file = resolve_start_model_file(
+            case_dir,
+            target.part_inlist,
+            skip_optional=skip_opt,
+        )
+        if start_file is not None:
+            case["start_model_file"] = start_file
     doc = mf.build_manifest(
         created_at=created_at,
         engine=engine,

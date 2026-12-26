@@ -35,7 +35,10 @@ from spyres.lab.capture.recipe import (
     parse_models,
 )
 from spyres.lab.capture.runner import assemble, execute, jacobian_spec_covers
-from spyres.lab.capture.start_model import part_first_model
+from spyres.lab.capture.start_model import (
+    part_first_model,
+    resolve_start_model_file,
+)
 from spyres.lab.capture.stepdump import filter_dump, scan
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
@@ -690,6 +693,122 @@ def test_part_first_model_from_mesa_setup_never_window_bounds(
     )
     with pytest.raises(ValueError, match="unsupported elif"):
         part_first_model(bad_elif, "inlist_header")
+
+
+def test_single_stage_plan_provenance_and_validation(
+    tmp_path: pathlib.Path,
+) -> None:
+    """``single_stage`` emits ``--stage-inlist``, ``STAGE=1``, and metadata."""
+    recipe = tmp_path / "single.toml"
+    recipe.write_text(
+        'schema = "spyres-capture-targets/1"\n'
+        "[[targets]]\n"
+        'name = "p4"\nsuite = "star"\ncase = "chain"\npart = 4\n'
+        'part_inlist = "inlist_p4_header"\nnvar = 27\n'
+        "single_stage = true\n"
+        '[[targets.windows]]\nlabel = "start"\nmodels = "1217-1218"\n'
+    )
+    target = load_recipe(recipe)["p4"]
+    assert target.single_stage is True
+    assert target.full_stages is False
+    win = target.window("start")
+    run = plan_run(target, win, tmp_path / "caps", ["spyres"])
+    assert run.snapshot_dir == tmp_path / "caps" / "star" / "chain" / "p4_start"
+    assert "--stage-inlist" in run.argv
+    idx = run.argv.index("--stage-inlist")
+    assert run.argv[idx + 1] == "inlist_p4_header"
+    assert "--full-stages" not in run.argv
+    assert run.env["SPYRES_STEPDUMP_STAGE"] == "1"
+
+    bad = tmp_path / "both.toml"
+    bad.write_text(
+        recipe.read_text().replace(
+            "single_stage = true",
+            "full_stages = true\nsingle_stage = true",
+        )
+    )
+    with pytest.raises(ValueError, match="mutually exclusive"):
+        load_recipe(bad)
+
+    # Synthetic multi-stage rn with MESA_SKIP_OPTIONAL cp mapping.
+    case_dir = tmp_path / "star" / "test_suite" / "chain"
+    case_dir.mkdir(parents=True)
+    (case_dir / "rn").write_text(
+        "#!/usr/bin/env bash\n"
+        'if [ -n "$MESA_SKIP_OPTIONAL" ]; then\n'
+        "  cp standard_after_he.mod after_he.mod\n"
+        "else\n"
+        "  do_one inlist_he_header after_he.mod\n"
+        "  cp after_he.mod standard_after_he.mod\n"
+        "fi\n"
+        'if [ -n "$MESA_SKIP_OPTIONAL" ]; then\n'
+        "  cp standard_after_c.mod after_c.mod\n"
+        "else\n"
+        "  do_one inlist_p4_header after_c.mod\n"
+        "  cp after_c.mod standard_after_c.mod\n"
+        "fi\n"
+        "do_one inlist_cc_header final.mod\n"
+    )
+    (case_dir / "inlist_p4_header").write_text(
+        "&star_job\n"
+        "  load_saved_model = .true.\n"
+        "  load_model_filename = 'after_he.mod'\n"
+        "/\n"
+    )
+    (case_dir / "inlist_new_header").write_text(
+        "&star_job\n  create_pre_main_sequence_model = .true.\n/\n"
+    )
+    (case_dir / "standard_after_he.mod").write_text("model_number 1216\n")
+    assert part_first_model(case_dir, "inlist_p4_header") == 1217
+    assert (
+        resolve_start_model_file(case_dir, "inlist_p4_header")
+        == "standard_after_he.mod"
+    )
+    assert resolve_start_model_file(case_dir, "inlist_new_header") is None
+
+    sdir = run.snapshot_dir
+    (sdir / "trace" / "LOGS").mkdir(parents=True)
+    (sdir / "trace" / "LOGS" / "history.data").write_text(
+        "1 2\nmodel_number star_age\n1217 2.0E+07\n"
+    )
+    (sdir / "stepdump.raw.txt").write_text(
+        "\n".join(SYN.dump_lines([1217, 1218])) + "\n"
+    )
+    out = assemble(
+        sdir,
+        target,
+        win,
+        engine={
+            "name": "mesa-26.4.1",
+            "version": "0.2.0",
+            "version_line": "0.2.0",
+            "commit": "test-engine-commit",
+            "command": ["spyres"],
+            "numerics_mode": "strict",
+        },
+        env=run.env,
+        created_at="2026-12-26T00:00:00.000000Z",
+        mesa_dir=tmp_path,
+    )
+    assert out.ok
+    doc = mf.read_manifest(sdir)
+    assert doc["case"]["single_stage"] is True
+    assert doc["case"]["start_model_source"] == "shipped"
+    assert doc["case"]["start_model_file"] == "standard_after_he.mod"
+    assert doc["case"]["part_first_model"] == 1217
+
+    mpath = sdir / mf.MANIFEST_NAME
+    orig = mpath.read_text(encoding="utf-8")
+    for bad_old, bad_new in (
+        ('start_model_source = "shipped"', 'start_model_source = "other"'),
+        ('start_model_file = "standard_after_he.mod"', "start_model_file = 12"),
+        ("single_stage = true", 'single_stage = "yes"'),
+    ):
+        mpath.write_text(orig.replace(bad_old, bad_new), encoding="utf-8")
+        with pytest.raises(ValueError):
+            mf.read_manifest(sdir)
+    mpath.write_text(orig, encoding="utf-8")
+    assert mf.verify(sdir) == []
 
 
 def test_capture_refuses_empty_or_whitespace_engine_commit(
