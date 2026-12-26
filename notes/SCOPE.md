@@ -177,8 +177,12 @@ evaluation method are in
    sensitive to its settings than MESA.
 2. Controlled, graded ways to give up physics for still more speed, for quick
    tests and preliminary screening. Full physics is always the default.
-3. Agreement with MESA 26.4.1 within a stated tolerance. Known MESA bugs,
-   tracked under #727, are fixed in the `spyres` engine and not copied.
+3. MESA 26.4.1 is the default, not the limit. Unless we choose otherwise, the
+   engine matches MESA within a stated tolerance. We may choose otherwise to
+   fix a bug (known ones are tracked under #727), or because another choice is
+   more accurate, faster at equal or better accuracy, or more robust. Such a
+   change no longer matches MESA by design, so it is judged by measures that
+   do not need MESA (Accuracy, below).
 
 *Medium term: how we get there, in this order.*
 
@@ -211,11 +215,21 @@ toward coverage. The 32 `star/dev_cases_*` are out of scope for v0.3.0
 because v0.2.0 did not port them.
 
 **Accuracy.** Each case is scored on tier-1 observables chosen from what its
-upstream test is for. The baseline band is about 2 to 3 times MESA 26.4.1's
-own resolution spread, measured on the frozen engine and confirmed against
-Fortran MESA 26.4.1 at a few off-default resolutions. Any departure beyond
-the band is justified with evidence and approved by the project lead in
-per-phase batches.
+upstream test is for, in one of two ways.
+
+- *Where the engine follows MESA*, against MESA. The band is about 2 to 3
+  times MESA 26.4.1's own resolution spread, measured on the frozen engine and
+  confirmed against Fortran MESA 26.4.1 at a few off-default resolutions.
+- *Where it departs on purpose*, without MESA: the error against the engine's
+  own converged answer (finer mesh and shorter steps), conservation of energy,
+  species and angular momentum, exact solutions where they exist, and
+  retries and completion on perturbed inputs. The shift from MESA is measured
+  by switching the change off, and reported with its explanation. It is not
+  scored, and it does not have to fall inside the band.
+
+A converged answer shows that the equations are solved well, not that they
+are the right equations, so a change of physics also needs a physics
+argument. The project lead approves departures in per-phase batches.
 
 **Speed.** The target is a median speedup of at least 10x over the canary
 set at `full` fidelity, measured as cost at equal accuracy against the

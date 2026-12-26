@@ -13,7 +13,8 @@ The `spyres` engine is a separate engine written clean-slate: a new data layout 
 first line, not a copy of the frozen engine. Its goals, in order:
 
 1. **Physical correctness**: every case reaches the same science as MESA `26.4.1`, within a band anchored to MESA's
-   own sensitivity to resolution.
+   own sensitivity to resolution, except where the engine makes a better choice on purpose; those changes are judged
+   without MESA (§5.3).
 2. **Robustness**: fewer retries and failed steps, dependable coarse runs, and no loss of completion on perturbed or
    unseen inputs.
 3. **Cost**: a median speedup of at least `10x` over the canary set, at equal accuracy and full fidelity.
@@ -145,8 +146,22 @@ few off-default points, agrees with the frozen engine there. Ladder outputs are 
 ### 5.3 The band
 
 A case is **within band** when each tier-1 observable lies within about 2 to 3 times MESA's resolution spread and its
-hard gates hold (termination class, conservation no worse than the frozen engine). A departure beyond the band is
-accepted only when understood, justified with evidence, and approved by the project lead in a per-phase batch.
+hard gates hold (termination class, conservation no worse than the frozen engine).
+
+The band applies where the engine follows MESA. A deliberate departure may move an observable outside it, and is judged
+on other evidence, weighed together:
+
+- the error against the engine's own converged answer, from its own mesh and time-step ladder;
+- conservation of energy, species and angular momentum;
+- exact or independently solved problems, where they exist;
+- retries, failed steps and completion on perturbed inputs;
+- cost at equal error;
+- for a change of physics, the argument and its sources, because convergence alone cannot show that the right equations
+  are being solved.
+
+The shift from MESA is measured by running with and without the change, explained, and listed with the departure. An
+observable that an approved departure moves is then scored against the engine's own converged answer, and the rest of
+the case stays scored against MESA.
 
 Scoring method (proposed, calibrated before use): for observable `j`,
 
@@ -166,7 +181,8 @@ Verdicts are `"within band"`, `"outside band (z = …)"`, `"did not terminate"` 
 
 The ladder also gives the frozen engine's **cost-versus-error front**: run cost at each resolution against error
 relative to the finest point. A `spyres`-engine run with error `ε` and cost `C` is compared with the frozen engine's
-interpolated cost at the same `ε`:
+interpolated cost at the same `ε`. Each engine's error is measured against its own converged answer, so a deliberate
+departure does not count as error:
 
 `S_eq = C_frozen(ε) / C_spyres(ε)`.
 
