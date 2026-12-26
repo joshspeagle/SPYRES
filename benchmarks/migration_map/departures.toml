@@ -21,10 +21,13 @@ schema_version = 1
 id = "dep-2239-approx21-capture-derivs"
 migration_map_row = "routine:net/private/net_approx21.f90::approx21_dydt"
 batch = "proposed-v030"
-mechanism = "net/private/net_approx21.f90:305-343,951-954,1691,2003 omits or zeros capture-rate derivatives (irpen, irnep, irn56ec, irco56ec, d eps_neu, fII, fe56ec_fake_factor)."
+mechanism = "In Consistent mode (default), spyres-next-net returns exact derivatives of its computed values: weak.rs::ecapnuc_rates differentiates rpen and rnep with respect to T and rho (through eta) via forward duals, and a21net.rs differentiates fe56ec_fake_factor, PP-II fraction fII, and d eps_neu/dY consistently. MESA 26.4.1 (and Frozen mode) instead uses approx21_dfdy, zeroes T/rho derivatives on rpen, rnep, irn56ec, irco56ec, and fluxes with fe56ec_fake_factor, substitutes derivative arrays for every rate in d eps_neu/dT and d eps_neu/drho with fII fixed, and in d eps_neu/dY uses fII = 0.5 while omitting rate(ifa) on irnpg and Y-dependence of fII and capped rates."
 affected_controls = ["controls.fe56ec_fake_factor", "controls.min_T_for_fe56ec_fake_factor"]
 affected_outputs = ["eps_nuc", "eps_nuc_neu_total", "dxdt_nuc"]
-evidence = []
+evidence = [
+    "test:crates/spyres-next-net/src/weak.rs::capture_rate_derivatives_include_the_change_of_eta_with_t_and_rho",
+    "test:crates/spyres-next-net/tests/a21_contract.rs::consistent_derivatives_match_finite_differences",
+]
 approval_status = "proposed"
 deferred_issue = "#2239"
 
@@ -32,10 +35,13 @@ deferred_issue = "#2239"
 id = "dep-181-surf-avg-opacity"
 migration_map_row = "routine:star/private/hydro_rotation.f90::set_surf_avg_rotation_info"
 batch = "proposed-v030"
-mechanism = "Double kap_sum accumulation in set_surf_avg_rotation_info doubles surf_avg_opacity."
+mechanism = "spyres-next-star's surf_avg_rotation adds each cell's opacity once across the [surf_avg_tau_min, surf_avg_tau] window (rotation_surface.rs:188), giving half MESA 26.4.1's surf_avg_opacity (hydro_rotation.f90:707,722 adds each cell's opacity twice) while matching the other ten surface averages bit-for-bit."
 affected_controls = []
 affected_outputs = ["surf_avg_opacity"]
-evidence = []
+evidence = [
+    "test:crates/spyres-next-star/tests/rotation_surface.rs::surface_averages_are_the_frozen_engines_bit_for_bit",
+    "test:crates/spyres-next-star/tests/rotation_relax.rs::the_relaxations_surface_averages_are_the_frozen_engines_bit_for_bit",
+]
 approval_status = "proposed"
 deferred_issue = "#181"
 
@@ -43,9 +49,12 @@ deferred_issue = "#181"
 id = "dep-244-adjust1-roundoff-overshoot"
 migration_map_row = "routine:star/private/mesh_adjust.f90::adjust1_omega"
 batch = "proposed-v030"
-mechanism = "adjust1_omega, adjust1_v, adjust1_u, and adjust1_etrb subtract negative roundoff overshoot instead of adding."
+mechanism = "In set1_omega (mass loss) and adjust1_omega (remesh), spyres-next-star calls clip_overshoot (d - (next - target)) to remove roundoff overshoot from the contained interval weight and cap the running sum at target (for j_rot/omega only; v, u, and etrb are not remeshed via adjust1_* here). MESA 26.4.1 instead computes d - (target - next) (adjust_mass.f90:1385-1388, mesh_adjust.f90:2033-2037), adding the overshoot to the weight."
 affected_controls = []
-affected_outputs = ["omega", "v", "u", "w"]
-evidence = []
+affected_outputs = ["j_rot", "omega"]
+evidence = [
+    "test:crates/spyres-next-star/tests/remesh_rotation.rs::a_clipped_overshoot_leaves_the_weights_within_one_ulp_of_the_interval",
+    "test:crates/spyres-next-star/tests/remesh_rotation.rs::where_the_overshoot_branch_fires_the_fix_moves_only_those_cells",
+]
 approval_status = "proposed"
 deferred_issue = "#244"

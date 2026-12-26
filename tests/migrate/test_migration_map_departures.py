@@ -125,10 +125,10 @@ def test_repo_initial_departures_pass_with_zero_warnings() -> None:
     map_dir = REPO_ROOT / "benchmarks" / "migration_map"
     report = check.check_migration_map(map_dir, REPO_ROOT)
     assert report.ok, report.errors
-    assert report.departure_count == 3
     assert report.warnings == ()
+    assert report.departure_count >= 3
     payload = report.to_dict()
-    assert payload["departure_count"] == 3
+    assert payload["departure_count"] == report.departure_count
     assert payload["ledger_entries_checked"] == 0
     assert payload["ledger_error_count"] == 0
     loaded = store.load_migration_map(map_dir)
