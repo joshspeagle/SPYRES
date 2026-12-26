@@ -779,7 +779,7 @@ const NEWTON_STOP: &[&str] = &[
 ];
 
 /// The class of the engine's own Newton stop in place of MESA's norms.
-const NEWTON_STOP_TEXT: &str = "the engine's own Newton stop (the remaining error at a tenth of its share of the step tolerance, newton_target) in place of MESA's correction and residual norms; ten times tighter moved age by at most 1e-6 and log L by 2e-6 on timing, 1.3M and 16M";
+const NEWTON_STOP_TEXT: &str = "the engine's own Newton stop (the remaining error at a tenth of its share of the step tolerance, newton_target, default 1e-6) in place of MESA's correction and residual norms; it sets each step's energy balance and log L: against 1e-4 it cut the summed step energy error over the total energy from 1.9e-5 to 2.6e-8 (1.3M), 4.3e-6 to 5.0e-10 (16M) and 3.5e-7 to 3.9e-10 (timing), and moved log L by at most 1.4e-5, log Teff by 5.4e-6 and log R by 1.1e-5, with the same steps and ends";
 
 /// MESA's Newton iteration in `star_solver.f90`: correction scaling
 /// (383-411), rejection of a try (540-560), and iterations per try by

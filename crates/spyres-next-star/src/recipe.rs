@@ -154,9 +154,14 @@ pub struct StarConfig {
     /// Target of the largest change of the H and He-4 mass fractions per
     /// step (relative in the centre cell, absolute elsewhere).
     pub burn_target: f64,
-    /// Newton remaining-error tolerance (default `1e-4`: no run of the
-    /// 10-point grid moved by more than `1e-7` dex in mean log L against
-    /// `1e-6`, `#2225`).
+    /// Newton remaining-error tolerance: each structure solve stops once
+    /// the estimated remaining correction is a tenth of it. It sets how
+    /// well each step conserves energy and how accurately log L follows
+    /// the energy equation. Default `1e-6` (`#2225`): against `1e-4` it
+    /// brings the run's summed step energy error over the total energy
+    /// from `1.9e-5` to `2.6e-8` on `1.3M_ms_high_Z` and from `4.3e-6` to
+    /// `5.0e-10` on `16M_predictive_mix`, for about 9 and 14% more
+    /// provider zones.
     pub newton_target: f64,
     /// Floor of the relative abundance change (mass fraction).
     pub x_floor: f64,
@@ -610,7 +615,7 @@ impl StarConfig {
             ledoux_smoothing: crate::ledoux::Smoothing::default(),
             varcontrol_target: 1e-3,
             burn_target: 0.02,
-            newton_target: 1e-4,
+            newton_target: 1e-6,
             x_floor: 0.01,
             coupled_composition: true,
             time_lte: false,

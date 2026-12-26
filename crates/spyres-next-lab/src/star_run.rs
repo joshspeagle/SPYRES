@@ -1452,7 +1452,7 @@ pub fn run_with(
     );
         let _ = writeln!(
             txt,
-            "  (the step's balance starts from the remapped state on steps that begin with a remesh; Newton target {:e})",
+            "  (the step's balance starts from the remapped state on steps that begin with a remesh; newton_target {:e} sets this balance and log L)",
             cfg.newton_target
         );
         if unmeasured > 0 {
