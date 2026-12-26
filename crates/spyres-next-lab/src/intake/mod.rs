@@ -40,9 +40,11 @@ use std::path::{Path, PathBuf};
 use spyres_next_engine::error::ConfigError;
 use spyres_schema::ControlValue;
 
+pub use read::Defaults;
+pub(crate) use table::{is_stop_not_reached, STOPS_NOT_IMPLEMENTED, TDC};
 pub use table::{table_names, CaseStops, NAMED};
 
-use read::{Defaults, Effective, Entry, FType};
+use read::{Effective, Entry, FType};
 use spyres_next_star::hooks::{ControlDecl, ControlUse, Declaration};
 use spyres_next_star::mesa_limits::{LimitClass, MesaLimitControls, MesaValue};
 use spyres_next_star::not_reached::{NotReached, Reach};
@@ -395,11 +397,25 @@ impl CaseConfig {
         mesa_dir: &Path,
         tdc: bool,
     ) -> Result<Self, ConfigError> {
-        let types = read::member_types();
         let defaults = Defaults::load(mesa_dir)?;
+        Self::read_with_defaults(&defaults, header, tdc)
+    }
+
+    /// As [`Self::read_with`], reusing pre-loaded MESA [`Defaults`] so batch
+    /// scanners such as `spyres-lab scoreboard` parse the defaults files once.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::read`].
+    pub fn read_with_defaults(
+        defaults: &Defaults,
+        header: &Path,
+        tdc: bool,
+    ) -> Result<Self, ConfigError> {
+        let types = read::member_types();
         let (entries, absent) = read_all(header, &types)?;
         let eff = Effective::new(&entries);
-        let values = CaseValues::new(&eff, &defaults, header);
+        let values = CaseValues::new(&eff, defaults, header);
         // The MESA limits read their `&controls` entries in order.
         let mut limits = MesaLimitControls::default();
         for e in entries.iter().filter(|e| e.group == "controls") {
@@ -471,19 +487,7 @@ impl CaseConfig {
         }
         limit_lines(&limits, &eff, &owned, &mut lines);
         lines.extend(extras::gate_lines(header));
-        // One run-time test per control that asks for a feature not yet
-        // reached.
-        for l in &lines {
-            if let Class::NotReached { key, why, reach } = &l.class {
-                if !cfg.not_reached.iter().any(|g| g.control == *key) {
-                    cfg.not_reached.push(NotReached {
-                        control: key.clone(),
-                        reach: *reach,
-                        lacks: why.clone(),
-                    });
-                }
-            }
-        }
+        push_not_reached(&lines, &mut cfg);
         cfg.mesa_limits = true;
         cfg.mesa_controls = limits;
         Ok(Self {
@@ -604,6 +608,21 @@ impl CaseConfig {
         }
         case.report.allowed = allow.to_vec();
         Ok(case)
+    }
+}
+
+fn push_not_reached(lines: &[Line], cfg: &mut StarConfig) {
+    // One run-time test per control that asks for a feature not yet reached.
+    for l in lines {
+        if let Class::NotReached { key, why, reach } = &l.class {
+            if !cfg.not_reached.iter().any(|g| g.control == *key) {
+                cfg.not_reached.push(NotReached {
+                    control: key.clone(),
+                    reach: *reach,
+                    lacks: why.clone(),
+                });
+            }
+        }
     }
 }
 
@@ -734,7 +753,6 @@ fn is_x_entry(name: &str) -> bool {
             && n.parse::<usize>().is_ok_and(|v| v > 0)
     })
 }
-
 fn values_set(v: &CaseValues<'_>, group: &str, name: &str) -> Vec<usize> {
     table::Values::set_elements(v, group, name)
 }

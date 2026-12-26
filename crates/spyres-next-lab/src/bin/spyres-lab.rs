@@ -7,6 +7,7 @@
 //! spyres-lab ledger validate [--ledger PATH]
 //! spyres-lab time noop [--steps N] [--rejections K] [--repeats R] ...
 //! spyres-lab toy run|converge --mass M --out DIR ...
+//! spyres-lab scoreboard --manifest PATH --mesa-dir PATH [options]
 //! ```
 //!
 //! The ledger path defaults to `$SPYRES_LAB_LEDGER`, then
@@ -30,7 +31,10 @@ const USAGE: &str = "usage:
   spyres-lab ledger validate [--ledger PATH]
   spyres-lab time noop [--steps N] [--rejections K] [--repeats R] \
 [--policy exact|fast] [--ledger PATH] [--json-out PATH]
-  spyres-lab toy run|converge --mass M --out DIR [options]";
+  spyres-lab toy run|converge --mass M --out DIR [options]
+  spyres-lab scoreboard --manifest PATH --mesa-dir PATH [--tdc] \
+[--captures-dir PATH] [--runs-dir PATH] [--include-unlisted] \
+[--git-rev REV] [--json-out PATH] [--md-out PATH]";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -79,6 +83,10 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     }
     if first == "toy" {
         return spyres_next_lab::toy_cmd::run(&args[1..]).map(ExitCode::from);
+    }
+    if first == "scoreboard" {
+        return spyres_next_lab::scoreboard_cmd::run(&args[1..])
+            .map(ExitCode::from);
     }
     if first != "ledger" {
         return Err(format!("unknown command `{first}`\n{USAGE}"));
