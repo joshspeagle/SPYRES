@@ -133,6 +133,14 @@ pub struct A21Rates<'a> {
 }
 
 impl A21Program {
+    /// Sets the fake Fe56 electron-capture factor and its threshold
+    /// temperature (K), which a star sets on its network
+    /// (`star/private/net.f90:747-748`).
+    pub fn set_fe56ec(&mut self, factor: f64, min_t: f64) {
+        self.fake_in = factor;
+        self.fake_tmin = min_t;
+    }
+
     /// Traces and compiles the network's `approx21` right-hand side, with
     /// the He4 equation balanced as `balance` says.
     ///

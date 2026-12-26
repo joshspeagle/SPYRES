@@ -391,18 +391,27 @@ pub fn run_with(
                 spyres_next_star::init_mod::read_mod_net_name(&spec.path)?;
             if !spec.overrides.net_change {
                 cfg.set_network(&mod_net);
-                let sp = Species::of_net_name(&cfg.net_name)
-                    .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
+                let sp = Species::of_net_in_dir(
+                    &cfg.net_name,
+                    cfg.special_rates.dir.as_deref(),
+                )
+                .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
                 Some(spyres_next_star::init_mod::load_mod_file(
                     &spec.path,
                     &sp,
                     &spec.overrides,
                 )?)
             } else if mod_net != cfg.net_name {
-                let target_sp = Species::of_net_name(&cfg.net_name)
-                    .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
-                let old_sp = Species::of_net_name(&mod_net)
-                    .map_err(|e| format!("network {mod_net}: {e}"))?;
+                let target_sp = Species::of_net_in_dir(
+                    &cfg.net_name,
+                    cfg.special_rates.dir.as_deref(),
+                )
+                .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
+                let old_sp = Species::of_net_in_dir(
+                    &mod_net,
+                    cfg.special_rates.dir.as_deref(),
+                )
+                .map_err(|e| format!("network {mod_net}: {e}"))?;
                 let no_change_ov = spyres_next_star::init_mod::StartOverrides {
                     net_change: false,
                     ..spec.overrides
@@ -434,8 +443,11 @@ pub fn run_with(
                 )?;
                 Some(lm)
             } else {
-                let sp = Species::of_net_name(&cfg.net_name)
-                    .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
+                let sp = Species::of_net_in_dir(
+                    &cfg.net_name,
+                    cfg.special_rates.dir.as_deref(),
+                )
+                .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
                 Some(spyres_next_star::init_mod::load_mod_file(
                     &spec.path,
                     &sp,
@@ -444,8 +456,11 @@ pub fn run_with(
             }
         }
         Some(crate::intake::start::StartSource::Zams { spec, .. }) => {
-            let sp = Species::of_net_name(&cfg.net_name)
-                .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
+            let sp = Species::of_net_in_dir(
+                &cfg.net_name,
+                cfg.special_rates.dir.as_deref(),
+            )
+            .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
             Some(spyres_next_star::init_zams::load_zams_file(
                 &spec.path, &sp, &spec.spec,
             )?)
@@ -1057,8 +1072,9 @@ pub fn run_with(
     cfg.face_log.clone_from(&face_log);
     // The network's species: the capture must hold the same species in
     // the same order.
-    let species = Species::of_net_name(&cfg.net_name)
-        .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
+    let species =
+        Species::of_net_in_dir(&cfg.net_name, cfg.special_rates.dir.as_deref())
+            .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
     let start_has_mlt_vc = loaded_mod.as_ref().map(|lm| lm.has_mlt_vc);
     // A saved model or default ZAMS catalog starts a run: MESA does not remesh
     // before its first step (`star/private/evolve.f90:1883`); a captured state

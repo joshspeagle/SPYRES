@@ -68,15 +68,47 @@ pub struct Species {
 /// # Errors
 /// When the network cannot be loaded.
 pub fn species_of_net(net_name: &str) -> Result<Vec<Species>, String> {
+    species_of_net_in_dir(net_name, None)
+}
+
+/// As [`species_of_net`], reading the network file from the case's work
+/// directory `dir` first, as MESA does (`<dir>/<file>`, then
+/// `<dir>/nets/<file>`, then the bundled networks;
+/// `net/private/net_initialize.f90:286-302`), with the image used only
+/// when nothing in `dir` overrides the bundled files
+/// ([`spyres_next_net::store::work_dir_override`]). Without `dir`, as
+/// [`species_of_net`] (files relative to the process's working
+/// directory).
+///
+/// # Errors
+/// As [`species_of_net`].
+pub fn species_of_net_in_dir(
+    net_name: &str,
+    dir: Option<&std::path::Path>,
+) -> Result<Vec<Species>, String> {
     // The network's derived image when there is one (#2228), else the
     // frozen definition (which builds the whole rates catalogue).
-    let im = spyres_next_net::store::image(net_name);
+    let im = match dir {
+        None => spyres_next_net::store::image(net_name),
+        Some(d) => {
+            let opts = spyres_next_net::store::StoreOptions {
+                work_dir: d.to_path_buf(),
+                ..spyres_next_net::store::StoreOptions::from_env()
+            };
+            spyres_next_net::store::image_with(net_name, &opts)
+        }
+    };
     let frozen;
     let g: &spyres_net::NetGeneralInfo = if let Some(im) = &im {
         &im.g
     } else {
-        frozen = spyres_net::NetGeneralInfo::from_name(net_name)
-            .map_err(|e| e.to_string())?;
+        frozen = match dir {
+            None => spyres_net::NetGeneralInfo::from_name(net_name),
+            Some(_) => {
+                spyres_net::NetGeneralInfo::from_name_or_dir(net_name, dir)
+            }
+        }
+        .map_err(|e| e.to_string())?;
         &frozen
     };
     let cat = spyres_chem::NuclideCatalog::builtin_ref();

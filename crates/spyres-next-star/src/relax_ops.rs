@@ -12,6 +12,7 @@
 //! them.
 
 use spyres_next_engine::state::State;
+use spyres_next_num::{Exact, MathPolicy};
 
 use crate::consts::{L_SUN, M_SUN, YEAR};
 use crate::recipe::StarConfig;
@@ -190,8 +191,10 @@ impl RelaxOp for RelaxToRadiativeCore {
         start: &State,
     ) -> Result<(), String> {
         // `before_evolve_relax_to_radiative_core` only calls
-        // `setup_before_relax`: no step limit, no step cap.
-        let _ = (cfg, ctl, start);
+        // `setup_before_relax`: no step limit, no step cap. The check reads
+        // `conv_mx1_bot`, which MESA always has.
+        let _ = (ctl, start);
+        cfg.conv_mx_rows = true;
         self.min_conv_mx1_bot = 1e99;
         Ok(())
     }
@@ -245,4 +248,129 @@ pub fn pre_ms_relax_surface(cfg: &StarConfig) -> Surface {
         tau_factor,
         surface_no_mixing,
     })
+}
+
+/// `relax_mass_scale` (`relax.f90:2195-2336`): the star's mass is moved to
+/// `new_mass` in steps of `dlgm_per_step` in `log10` mass, each scaling
+/// every cell's mass by the same factor (`q` held, `xmstar` changed), once
+/// the step has grown to near `change_mass_years_for_dt`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RelaxMassScale {
+    /// `new_mass` (Msun).
+    pub new_mass: f64,
+    /// `dlgm_per_step` (`star_job.defaults:1030`, `1d-3`).
+    pub dlgm_per_step: f64,
+    /// `change_mass_years_for_dt` (`star_job.defaults:1031`, `1`, yr).
+    pub change_mass_years_for_dt: f64,
+    /// `star_mass` (Msun), the operation's own scalar as MESA's.
+    star_mass: f64,
+    /// The age of the last accepted model (s), for the step it took.
+    prev_age: f64,
+}
+
+impl RelaxMassScale {
+    /// The operation to `new_mass` (Msun) with `dlgm_per_step` and
+    /// `change_mass_years_for_dt` (yr).
+    #[must_use]
+    pub const fn new(
+        new_mass: f64,
+        dlgm_per_step: f64,
+        change_mass_years_for_dt: f64,
+    ) -> Self {
+        Self {
+            new_mass,
+            dlgm_per_step,
+            change_mass_years_for_dt,
+            star_mass: f64::NAN,
+            prev_age: f64::NAN,
+        }
+    }
+}
+
+/// `state` with every cell's mass scaled so the star's mass is
+/// `new_mass` (Msun), the centre's mass held (`xmstar = mstar - M_center`
+/// with `q` fixed).
+fn scale_mass(state: &State, from_mass: f64, new_mass: f64) -> State {
+    let mut s = state.clone();
+    let f = (new_mass * M_SUN - s.inner.m) / (from_mass * M_SUN - s.inner.m);
+    for dm in &mut s.dm {
+        *dm *= f;
+    }
+    s
+}
+
+impl RelaxOp for RelaxMassScale {
+    fn name(&self) -> &'static str {
+        "relax_mass_scale"
+    }
+
+    fn skip(&self, start: &State) -> Option<String> {
+        // `:2219-2224`.
+        let mass = (start.inner.m + start.dm.iter().sum::<f64>()) / M_SUN;
+        ((self.new_mass - mass).abs() <= 1e-12 * self.new_mass)
+            .then(|| format!("star_mass {mass} is new_mass"))
+    }
+
+    fn configure(
+        &mut self,
+        cfg: &mut StarConfig,
+        ctl: &mut RelaxControls,
+        start: &State,
+    ) -> Result<(), String> {
+        // `:2213-2217`.
+        if self.new_mass <= 0.0 {
+            return Err(format!("invalid new_mass {}", self.new_mass));
+        }
+        if !(self.dlgm_per_step > 0.0 && self.change_mass_years_for_dt > 0.0) {
+            return Err(format!(
+                "dlgm_per_step {} and change_mass_years_for_dt {} must be positive",
+                self.dlgm_per_step, self.change_mass_years_for_dt
+            ));
+        }
+        self.star_mass = (start.inner.m + start.dm.iter().sum::<f64>()) / M_SUN;
+        self.prev_age = start.age;
+        // `eps_mdot_factor = 0` (`:2242-2243`); `max_years_for_timestep`
+        // alone (`:2245-2247`), `max_timestep` kept.
+        cfg.eps_mdot_factor = 0.0;
+        cfg.mesa_controls.max_years_for_timestep =
+            self.change_mass_years_for_dt;
+        cfg.max_dt_yr = self.change_mass_years_for_dt;
+        // `before_evolve_relax_mass_scale` (`:2261-2272`); its
+        // `max_model_number = -111` is never read ([`RelaxControls`]).
+        ctl.dt_next = Some(self.change_mass_years_for_dt * YEAR);
+        Ok(())
+    }
+
+    fn check(
+        &mut self,
+        view: &RelaxView<'_>,
+        edit: &mut RelaxEdit,
+    ) -> Result<RelaxAction, String> {
+        // `relax_mass_scale_check_model` (`:2283-2336`).
+        let dt = view.state.age - self.prev_age;
+        self.prev_age = view.state.age;
+        let mut dlgm = self.dlgm_per_step;
+        if self.star_mass < 0.01 {
+            dlgm *= 0.1;
+        }
+        if (self.star_mass - self.new_mass).abs() < 1e-12 * self.new_mass {
+            edit.state =
+                Some(scale_mass(view.state, self.star_mass, self.new_mass));
+            self.star_mass = self.new_mass;
+            return Ok(RelaxAction::Finished);
+        }
+        if dt < self.change_mass_years_for_dt * YEAR * 0.9 {
+            return Ok(RelaxAction::KeepGoing);
+        }
+        // `safe_log10` (`math_lib`): `log10(max(1d-99, x))`.
+        let lg = Exact::log10(self.star_mass.max(1e-99));
+        let next = if self.new_mass < self.star_mass {
+            Exact::exp10(lg - dlgm).max(self.new_mass)
+        } else {
+            Exact::exp10(lg + dlgm).min(self.new_mass)
+        };
+        edit.state = Some(scale_mass(view.state, self.star_mass, next));
+        self.star_mass = next;
+        Ok(RelaxAction::KeepGoing)
+    }
 }

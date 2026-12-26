@@ -628,6 +628,14 @@ impl ConvectiveMixing {
             }
         } else {
             let class: Vec<MixClass> = prof.iter().map(|p| p.2).collect();
+            if self.conv_mx.is_some() {
+                // The table for its convective regions only
+                // ([`crate::recipe::StarConfig::conv_mx_rows`]); its own
+                // record of the boundaries is replaced just below.
+                let (t, _) =
+                    self.mixing_table::<P>(state, derived, &prof, &glc, dt)?;
+                conv_mx = Some(t.conv_mx());
+            }
             self.record_boundaries(&class, dt);
             bdys = locate_mixing_boundaries(&class);
             for k in 1..nz {

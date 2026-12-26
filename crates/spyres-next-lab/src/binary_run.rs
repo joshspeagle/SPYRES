@@ -240,7 +240,10 @@ fn load_star(
         cfg.eps_mdot_factor = opts.eps_mdot_factor;
     }
 
-    let sp = Species::of_net_name(&cfg.net_name)?;
+    let sp = Species::of_net_in_dir(
+        &cfg.net_name,
+        cfg.special_rates.dir.as_deref(),
+    )?;
     let spec = ZamsSpec {
         initial_mass: mass_msun,
         initial_z: opts.initial_z,

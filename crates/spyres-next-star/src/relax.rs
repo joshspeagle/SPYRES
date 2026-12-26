@@ -435,7 +435,10 @@ pub fn relax<P: MathPolicy>(
             )));
         }
     }
-    let mut final_state = out.final_state;
+    // An operation that ends with a change to the state (as
+    // `relax_mass_scale` sets the mass exactly, `relax.f90:2307-2310`).
+    let mut final_state =
+        driver.pending.state.take().unwrap_or(out.final_state);
     if ctl.restore_at_end {
         final_state.age = age;
         final_state.model_number = model;

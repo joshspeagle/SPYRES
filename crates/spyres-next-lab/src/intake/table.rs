@@ -220,18 +220,6 @@ fn op_split_controls(
                 "skipping the split burn on infall (struct_burn_mix.f90:875) is not ported; only values >= 1d99 are taken",
             ),
         },
-        "fe56ec_fake_factor" | "min_t_for_fe56ec_fake_factor" => {
-            if v.at_default("controls", name, 1) {
-                Class::Honoured(
-                    "the split burn's fake Fe56 electron captures at MESA's default, which a star sets on its network (net.f90:747-748)".to_owned(),
-                )
-            } else {
-                refused(
-                    name,
-                    "the split burn takes MESA's default fake Fe56 electron captures (1d-7 above 3d9 K); other values are not read",
-                )
-            }
-        }
         _ => return None,
     })
 }
@@ -2265,8 +2253,11 @@ fn read_predictive(
     net: &str,
 ) -> Result<spyres_next_star::predictive::Predictive, String> {
     use spyres_next_star::predictive::{Predictive, PredictiveSet};
-    let table = spyres_next_star::species::Species::of_net_name(net)
-        .map_err(|e| format!("network {net}: {e}"))?;
+    let table = spyres_next_star::species::Species::of_net_in_dir(
+        net,
+        values.case_dir(),
+    )
+    .map_err(|e| format!("network {net}: {e}"))?;
     let get = |n: &str, j: usize| values.get("controls", n, j);
     let num = |n: &str, j: usize| {
         real(get(n, j)).ok_or_else(|| format!("{n}({j}) has no real value"))
@@ -2607,6 +2598,17 @@ pub fn classify(
             why: "cells with abar above it still burn (star/private/net.f90:180-183)".to_owned(),
             reach: Reach::MaxAbarAbove(real(get(name))?),
         },
+        "fe56ec_fake_factor" | "min_t_for_fe56ec_fake_factor" => {
+            let v = real(get(name))?;
+            if name == "fe56ec_fake_factor" {
+                cfg.fe56ec.0 = v;
+            } else {
+                cfg.fe56ec.1 = v;
+            }
+            Class::Honoured(format!(
+                "{v}: the fake Fe56 electron captures a star sets on its network (net.f90:747-748), taken by the structure, the composition and the split burn"
+            ))
+        }
         "max_safe_logt_for_rates" => {
             let v = real(get(name))?;
             cfg.max_safe_logt_for_rates = v;
