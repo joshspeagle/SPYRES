@@ -615,6 +615,10 @@ def classify_outcome(
             ):
                 return "1_reached_termination", f"{stop} (== MESA end)"
             return "2_max_model_number", stop
+        if stop_low.startswith("case hook:"):
+            if req_tokens & {"extras_check_model", "extras_finish_step"}:
+                return "1_reached_termination", stop
+            return "9_other_error", stop
         if any(
             re.search(rf"(?<!\w){re.escape(tok)}(?!\w)", stop, re.IGNORECASE)
             for tok in req_tokens
