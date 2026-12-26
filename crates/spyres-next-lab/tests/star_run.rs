@@ -61,3 +61,108 @@ fn star_run_in_case_mode_refuses_what_the_case_asks_and_the_engine_lacks() {
     assert!(!e.contains("[hot_wind_full_on_t]"), "{e}");
     assert!(e.contains("mesh_*: nothing in the case is refused"), "{e}");
 }
+
+#[test]
+fn star_run_exits_nonzero_on_engine_error_and_zero_on_step_limit() {
+    let mesa = spyres_utils::resolve_mesa_test_inputs_dir();
+    let header = mesa
+        .join("star/test_suite/timing/inlist_timing_header")
+        .display()
+        .to_string();
+    let bin = env!("CARGO_BIN_EXE_star_run");
+    let tmp = std::env::temp_dir()
+        .join(format!("spyres-star-run-exit-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).expect("mkdir");
+
+    // 1. Normal 1-step StepLimit run exits 0.
+    let ok_out = tmp.join("ok_step_limit");
+    let ok = Command::new(bin)
+        .env("STAR_INLISTS", &header)
+        .env("MESA_DIR", &mesa)
+        .env_remove("STAR_START")
+        .env_remove("STAR_START_LATE")
+        .env_remove("STAR_ALLOW_MISSING")
+        .args(["-", ok_out.to_str().expect("ok_out"), "control", "1"])
+        .output()
+        .expect("run step limit");
+    assert!(
+        ok.status.success(),
+        "step-limit run failed: {}",
+        String::from_utf8_lossy(&ok.stderr)
+    );
+
+    // 2. EngineError after 1 accepted step (step 1 matches timing's step 1:
+    // 4.8223318569154442e4 yr; step 2 asks for 1e-6 yr = 31.56 s <
+    // min_timestep_limit = 1d3 s) exits non-zero naming the stop reason after
+    // writing outputs.
+    let timing_dir = mesa.join("star/test_suite/timing");
+    std::fs::create_dir_all(tmp.join("src")).expect("mkdir src");
+    std::fs::copy(timing_dir.join("standard_zams.mod"), tmp.join("zams.mod"))
+        .expect("copy mod");
+    std::fs::copy(
+        timing_dir.join("inlist_timing_header"),
+        tmp.join("inlist_timing_header"),
+    )
+    .expect("copy header");
+    let inlist = std::fs::read_to_string(timing_dir.join("inlist_timing"))
+        .expect("read inlist_timing")
+        .replacen("&controls", "&controls\n      min_timestep_limit = 1d3", 1);
+    std::fs::write(tmp.join("inlist_timing"), inlist)
+        .expect("write inlist_timing");
+    std::fs::copy(
+        timing_dir.join("src/run_star_extras.f90"),
+        tmp.join("src/run_star_extras.f90"),
+    )
+    .expect("copy extras");
+    let hist = tmp.join("dt_collapse.data");
+    let hdr = (0..6)
+        .map(|i| {
+            if i == 5 {
+                "model_number star_age\n".to_owned()
+            } else {
+                "hdr\n".to_owned()
+            }
+        })
+        .collect::<String>();
+    std::fs::write(
+        &hist,
+        format!("{hdr}1 4.8223318569154442E+04\n2 4.8223318570154442E+04\n"),
+    )
+    .expect("write dt history");
+    let err_inlist = tmp.join("inlist_timing_header");
+    let err_out = tmp.join("err_engine");
+    let fail = Command::new(bin)
+        .env("STAR_INLISTS", &err_inlist)
+        .env("STAR_DT_HISTORY", &hist)
+        .env("MESA_DIR", &mesa)
+        .env_remove("STAR_START")
+        .env_remove("STAR_START_LATE")
+        .env_remove("STAR_ALLOW_MISSING")
+        .args(["-", err_out.to_str().expect("err_out"), "frozen-dt", "2"])
+        .output()
+        .expect("run collapse");
+    assert!(!fail.status.success(), "engine error unexpectedly exited 0");
+    let stderr = String::from_utf8_lossy(&fail.stderr);
+    assert!(
+        stderr.contains("engine error") && stderr.contains("stop:"),
+        "expected engine error stop reason in stderr, got: {stderr}"
+    );
+    assert!(
+        err_out.join("run.txt").is_file(),
+        "expected run.txt written before exiting non-zero"
+    );
+    let err_hist = std::fs::read_to_string(err_out.join("LOGS/history.data"))
+        .expect("err history.data");
+    assert!(
+        err_hist
+            .lines()
+            .any(|l| l.split_whitespace().next() == Some("1")),
+        "expected accepted model 1 in history.data before step 2 failed:\n{err_hist}"
+    );
+    assert!(
+        !stderr.contains("no step accepted"),
+        "expected post-step (accepted >= 1) failure, got: {stderr}"
+    );
+    let _ = std::fs::remove_dir_all(&tmp);
+}

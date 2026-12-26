@@ -1903,26 +1903,45 @@ pub fn run_with(
         )
         .into());
     }
-    // A run asked for steps that accepted none failed, whatever stopped
-    // it: its outputs are written, and the reason goes to standard error
-    // with a non-zero exit (`#2225`).
-    if let Some(why) = no_step_accepted(max_steps, res.steps.len(), &res.stop) {
+    // A run that ends for any reason other than a case stop, a case hook, or
+    // hitting `max_steps` fails after writing its outputs, with one crisp line
+    // naming what stopped it (`#2225`).
+    if let Some(why) =
+        run_exit_error(max_steps, res.steps.len(), res.stop_kind, &res.stop)
+    {
         return Err(why.into());
     }
     Ok(())
 }
 
-/// The failure of a run asked for `max_steps > 0` steps that accepted
-/// none, stating what stopped it (`stop`); `None` when it accepted at
-/// least one step or was asked for none.
-fn no_step_accepted(
+/// The failure of a run that did not stop cleanly at a case stop, case hook,
+/// or `max_steps` (including an `EngineError` even when `accepted >= 1`), or
+/// that accepted no step when asked for `max_steps > 0` without a case stop
+/// or case hook firing cleanly.
+fn run_exit_error(
     max_steps: u64,
     accepted: usize,
+    stop_kind: spyres_next_star::run::StopKind,
     stop: &str,
 ) -> Option<String> {
-    (max_steps > 0 && accepted == 0).then(|| {
-        format!("no step accepted (asked for {max_steps}); stop: {stop}")
-    })
+    use spyres_next_star::run::StopKind;
+    match stop_kind {
+        StopKind::CaseStop | StopKind::CaseHook => None,
+        StopKind::StepLimit => (max_steps > 0 && accepted == 0).then(|| {
+            format!("no step accepted (asked for {max_steps}); stop: {stop}")
+        }),
+        StopKind::NotReached
+        | StopKind::EngineError
+        | StopKind::OtherTermination => {
+            if max_steps > 0 && accepted == 0 {
+                Some(format!(
+                    "no step accepted (asked for {max_steps}); stop: {stop}"
+                ))
+            } else {
+                Some(format!("stop: {stop}"))
+            }
+        }
+    }
 }
 
 /// Every `STAR_*` variable this binary or the library reads, with the
@@ -2298,21 +2317,54 @@ fn write_mesa_limits(
 
 #[cfg(test)]
 mod tests {
-    use super::{no_step_accepted, trace_history};
+    use super::{run_exit_error, trace_history};
+    use spyres_next_star::run::StopKind;
 
     #[test]
-    fn a_run_that_accepts_no_step_fails_with_its_stop_reason() {
+    fn run_exit_error_reports_non_clean_stops_even_after_accepted_steps() {
         let stop =
             "engine error: time step 7.2e-13 s not above the minimum 1e-12 s";
-        let why = no_step_accepted(1, 0, stop).expect("an error");
-        assert!(why.contains(stop), "{why}");
-        assert!(why.starts_with("no step accepted"), "{why}");
+        let why0 = run_exit_error(1, 0, StopKind::EngineError, stop)
+            .expect("0-step engine error");
+        assert!(why0.contains(stop), "{why0}");
+        assert!(why0.starts_with("no step accepted"), "{why0}");
+
+        let why1 = run_exit_error(5, 2, StopKind::EngineError, stop)
+            .expect("post-step engine error");
+        assert_eq!(why1, format!("stop: {stop}"));
+
+        let term = "terminated: custom abort";
+        let whyt = run_exit_error(5, 1, StopKind::OtherTermination, term)
+            .expect("other termination");
+        assert_eq!(whyt, format!("stop: {term}"));
+
+        let nr = "not reached: x acts from here";
+        let whyn = run_exit_error(5, 1, StopKind::NotReached, nr)
+            .expect("not reached");
+        assert_eq!(whyn, format!("stop: {nr}"));
     }
 
     #[test]
-    fn a_run_with_an_accepted_step_or_asked_for_none_does_not_fail_here() {
-        assert_eq!(no_step_accepted(5, 1, "engine error: x"), None);
-        assert_eq!(no_step_accepted(0, 0, "terminated: step count"), None);
+    fn run_exit_error_allows_case_stop_case_hook_and_step_limit() {
+        assert_eq!(
+            run_exit_error(5, 0, StopKind::CaseStop, "max_age reached"),
+            None
+        );
+        assert_eq!(
+            run_exit_error(5, 0, StopKind::CaseHook, "case hook: done"),
+            None
+        );
+        assert_eq!(
+            run_exit_error(5, 5, StopKind::StepLimit, "max_steps 5"),
+            None
+        );
+        assert_eq!(
+            run_exit_error(0, 0, StopKind::StepLimit, "max_steps 0"),
+            None
+        );
+        assert!(
+            run_exit_error(1, 0, StopKind::StepLimit, "max_steps 1").is_some()
+        );
     }
 
     /// A fresh capture directory with the given `trace/` log directories,
