@@ -91,7 +91,7 @@ impl ConvectiveMixing {
                 state,
                 derived,
                 self.conv,
-                &self.alpha_face,
+                (&self.alpha_face, &self.gradr_face),
                 &self.species,
                 dt,
             )?;

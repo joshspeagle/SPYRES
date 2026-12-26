@@ -535,12 +535,15 @@ pub fn face_convection<R: Real>(
     conv: Convection,
     glc: f64,
 ) -> (R, FaceOut<R>) {
-    let (p, f, _) = face_mixing(out, own, dm_out, dm, m_face, conv, glc);
+    let (p, f, _) = face_mixing(out, own, dm_out, dm, m_face, conv, glc, 1.0);
     (p, f)
 }
 
-/// [`face_convection`] with the face's mixing class.
+/// [`face_convection`] with the face's mixing class and the factor
+/// `gradr_factor` on its radiative gradient ([`FaceIn::gradr_factor`]; `1`
+/// without rotation).
 #[inline]
+#[allow(clippy::too_many_arguments)]
 pub fn face_mixing<R: Real>(
     out: &Cell<R>,
     own: &Cell<R>,
@@ -549,15 +552,18 @@ pub fn face_mixing<R: Real>(
     m_face: f64,
     conv: Convection,
     glc: f64,
+    gradr_factor: f64,
 ) -> (R, FaceOut<R>, MixClass) {
     let face =
-        face_in(out, own, out.ln_t.exp(), own.ln_t.exp(), dm_out, dm, m_face);
+        face_in(out, own, out.ln_t.exp(), own.ln_t.exp(), dm_out, dm, m_face)
+            .with_gradr_factor(gradr_factor);
     let (f, class) = mlt_criterion(&face, &conv, glc);
     (face.p, f, class)
 }
 
 /// [`face_mixing`] with the face's time-dependent convection context
-/// ([`crate::mlt::mlt_criterion_with`]).
+/// ([`crate::mlt::mlt_criterion_with`]), and the factor `gradr_factor` on
+/// its radiative gradient.
 ///
 /// # Errors
 ///
@@ -573,9 +579,11 @@ pub fn face_mixing_with<R: Real>(
     conv: Convection,
     glc: f64,
     tdc: Option<&TdcStep>,
+    gradr_factor: f64,
 ) -> Result<(R, FaceOut<R>, MixClass), TdcError> {
     let face =
-        face_in(out, own, out.ln_t.exp(), own.ln_t.exp(), dm_out, dm, m_face);
+        face_in(out, own, out.ln_t.exp(), own.ln_t.exp(), dm_out, dm, m_face)
+            .with_gradr_factor(gradr_factor);
     let (f, class) =
         mlt_criterion_with(&face, &conv, glc, tdc.map(|s| (s, kernel::<R>())))?;
     Ok((face.p, f, class))
@@ -610,6 +618,7 @@ fn face_in<R: Real>(
         m: m_face,
         r: own.ln_r.exp(),
         lum: own.lum,
+        gradr_factor: 1.0,
     }
 }
 
@@ -688,6 +697,12 @@ struct ZoneConst {
     /// The zone's outer face is latched radiative
     /// ([`crate::sticky::GradrSticky`]).
     sticky: bool,
+    /// The held `fp_rot` at the zone's outer face on gravity in the
+    /// momentum and temperature rows (`None`: no rotation correction).
+    fp: Option<f64>,
+    /// The held factor on the radiative gradient at the zone's outer face
+    /// ([`FaceIn::gradr_factor`]; `1` without rotation).
+    gradr_factor: f64,
 }
 
 /// MESA's `do1_mlt_2` at the zone's outer face from its inputs `face`:
@@ -836,6 +851,7 @@ fn surface_face_in<R: Real>(
         m: z.m_face,
         r,
         lum: own.lum,
+        gradr_factor: z.gradr_factor,
     }
 }
 
@@ -928,7 +944,8 @@ fn zone_rows<R: Real, E: Extras>(
         (Some(o), _) => {
             let (t_out, t_own) = (o.ln_t.exp(), own.ln_t.exp());
             let face =
-                face_in(&o, &own, t_out, t_own, z.dm_out, z.dm, z.m_face);
+                face_in(&o, &own, t_out, t_own, z.dm_out, z.dm, z.m_face)
+                    .with_gradr_factor(z.gradr_factor);
             let (fc, _) = face_mlt(&face, z, z.tdc.as_ref())?;
             let p_face = face.p;
             let r = own.ln_r.exp();
@@ -937,6 +954,13 @@ fn zone_rows<R: Real, E: Extras>(
             // Expected pressure drop across the face in hydrostatic
             // equilibrium, G m dm_bar / (4 pi r^4) (dyn cm^-2).
             let dp_hse = c(G * z.m_face * dm_bar / FOUR_PI) / (r2 * r2);
+            // With rotation, gravity times the held `fp_rot`
+            // (`hydro_momentum.f90:351-352`); the temperature row reads
+            // the same term (`hydro_temperature.f90:409`).
+            let dp_hse = match z.fp {
+                None => dp_hse,
+                Some(fp) => dp_hse * c(fp),
+            };
             let hydro = momentum_row(
                 o.ln_p.exp(),
                 p,
@@ -1539,6 +1563,18 @@ pub struct StarStructure {
     /// The rows never read it: as in MESA their mixing-length theory takes
     /// [`Convection::alpha`] at every face.
     pub alpha_slot: Option<crate::alpha_mlt::AlphaSlot>,
+    /// Rotation in the structure ([`crate::rotation::StructureRotation`],
+    /// `#2225`); `None`: off, and a state that carries `j_rot` is refused.
+    pub rotation: Option<crate::rotation::StructureRotation>,
+    /// `fp_rot` per face of the current try, formed when the structure
+    /// solve is prepared and held through its iterations
+    /// ([`crate::rotation::HeldRotation`]); empty without rotation or with
+    /// `use_gravity_rotation_correction` off.
+    rot_fp: Vec<f64>,
+    /// `ft_rot / fp_rot` per face of the current try, held likewise, on
+    /// the radiative gradient ([`FaceIn::gradr_factor`]); empty without
+    /// rotation or with `mlt_use_rotation_correction` off.
+    rot_gradr: Vec<f64>,
     /// With remeshing, the remesh plan's slot for the last iterate
     /// ([`crate::remesh::StarMesh::iterate`]): `ln P` and `eps_nuc` per cell,
     /// written after every network evaluation, so after a step it holds the
@@ -1779,6 +1815,9 @@ impl StarStructure {
             sticky: crate::sticky::GradrSticky::default(),
             face_terms: None,
             alpha_slot: None,
+            rotation: None,
+            rot_fp: Vec::new(),
+            rot_gradr: Vec::new(),
             plan_iterate: None,
             plan_iterate_cats: false,
             glc: Vec::new(),
@@ -1939,6 +1978,53 @@ impl StarStructure {
             },
             tdc: self.tdc_start.as_ref().and_then(|t| t.step(k, ctx_dt)),
             sticky: self.sticky.is_latched(k),
+            fp: self.rot_fp.get(k).copied(),
+            gradr_factor: self.rot_gradr.get(k).copied().unwrap_or(1.0),
+        }
+    }
+
+    /// The try's held `fp_rot` and `ft_rot / fp_rot` per face, on `trial`
+    /// and the face masses already set
+    /// ([`crate::rotation::HeldRotation::form`]); each empty without
+    /// rotation or without its correction.
+    fn held_rotation<P: MathPolicy>(
+        &self,
+        trial: &State,
+    ) -> Result<(Vec<f64>, Vec<f64>), EngineError> {
+        let err = |message: String| EngineError::Component {
+            component: "star-structure",
+            message,
+        };
+        match (&self.rotation, trial.j_rot.as_deref()) {
+            (None, None) => Ok((Vec::new(), Vec::new())),
+            (None, Some(_)) => Err(err(
+                "the state carries j_rot but the structure has no rotation"
+                    .into(),
+            )),
+            (Some(_), None) => {
+                Err(err("rotation is on but the state carries no j_rot".into()))
+            }
+            (Some(rot), Some(j)) => {
+                let held = crate::rotation::HeldRotation::form::<P>(
+                    rot,
+                    &trial.ln_r,
+                    &self.m_face,
+                    j,
+                    G,
+                )
+                .map_err(err)?;
+                let gradr = if rot.mlt_correction {
+                    held.gradr_factor().map_err(err)?
+                } else {
+                    Vec::new()
+                };
+                let fp = if rot.gravity_correction {
+                    held.fp
+                } else {
+                    Vec::new()
+                };
+                Ok((fp, gradr))
+            }
         }
     }
 
@@ -2435,7 +2521,8 @@ impl StarStructure {
                     z.dm_out,
                     z.dm,
                     z.m_face,
-                );
+                )
+                .with_gradr_factor(z.gradr_factor);
                 face_mlt(&face, &z, z.tdc.as_ref())
                     .map(|(f, c)| (face.p.val(), f, c))
                     .map_err(|e| failure(e, k))
@@ -2554,7 +2641,8 @@ impl StarStructure {
                     z.dm_out,
                     z.dm,
                     z.m_face,
-                );
+                )
+                .with_gradr_factor(z.gradr_factor);
                 face_mlt(&face, &z, z.tdc.as_ref())
                     .map_err(|e| failure(e, k))?
                     .1
@@ -2762,6 +2850,7 @@ impl StarStructure {
                 conv,
                 glc,
                 tdc.as_ref(),
+                self.rot_gradr.get(k).copied().unwrap_or(1.0),
             )
             .map_err(|e| {
                 bad(format!("eps_mdot post-adjust MLT face {k}: {e:?}"))
@@ -2960,6 +3049,7 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
                 })?,
         };
         self.m_face = face_masses(&trial.dm);
+        (self.rot_fp, self.rot_gradr) = self.held_rotation::<P>(trial)?;
         self.dt_try = dt;
         self.sticky.start_solve(&self.ln_t_start, nz);
         self.eps_diffusion.clear();

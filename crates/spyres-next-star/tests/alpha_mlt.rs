@@ -252,7 +252,7 @@ fn the_rule_reaches_the_mixing_table_and_never_the_rows() {
     // The mixing table.
     let (d, _) = micro.evaluate(&s).expect("microphysics");
     let conv = config(ALPHA).conv;
-    let prof = face_profile_steps::<Exact>(&s, &d, conv, &[], Vec::new())
+    let prof = face_profile_steps::<Exact>(&s, &d, conv, &[], Vec::new(), &[])
         .expect("profile");
     let table = |r: Option<AlphaRule>| {
         let held = r.map_or_else(Vec::new, |r| {

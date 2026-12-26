@@ -849,6 +849,100 @@ fn lab_microphysics_in_the_trials_grows_the_core_as_the_frozen_step() {
     );
 }
 
+/// The search with this crate's trials (as [`lab_trials`]) on case `c`,
+/// the trials made on `state` with the `grad_rad` factor `gradr` (empty:
+/// none); the table, boundaries and the cells the search reads are the
+/// frozen model's in every call. Returns the outcomes, the class of every
+/// face and the bits of `D` at every face.
+fn lab_search(
+    c: &Case,
+    state: &State,
+    gradr: Vec<f64>,
+) -> (Vec<Outcome>, Vec<MixClass>, Vec<u64>) {
+    let off = model(c.prof, c.ledoux, c.dt_yr);
+    let nz = off.nz;
+    let alpha = off.controls.mixing_length_alpha;
+    let mut cfg = StarConfig::new("basic.net", 0.02, alpha);
+    cfg.conv = Convection {
+        alpha,
+        criterion: Criterion::Ledoux(LedouxMlt::default()),
+        schwarzschild_small_d_limit: None,
+        ..cfg.conv
+    };
+    let micro = Micro::new(&cfg).expect("microphysics");
+    // The cell microphysics of the frozen model's own state: the EOS and
+    // opacity do not read the luminosity.
+    let (derived, _) = micro.evaluate(&lab_state(&off)).expect("micro");
+    let mut t = table(&off);
+    t.set_cz_boundary_info().expect("cz_bdy_dq");
+    let b = t.locate_convection_boundaries(&BurnRegions::default());
+    let xa = off.xa[..nz * off.species].to_vec();
+    let cells = PredictiveCells {
+        dm: &off.dm[..nz],
+        xa: &xa,
+        dxdt_nuc: Rates::Given(&off.dxdt_nuc[..nz * off.species]),
+        species: off.species,
+        dt: off.dt,
+        t: &off.t[..nz],
+        lum: &off.lum[..nz],
+        ledoux: c.ledoux,
+    };
+    let p = Predictive {
+        sets: vec![c.set(&off.iso_names)],
+    };
+    let eos = micro.eos.fast().expect("fast EOS").clone();
+    let mut trial =
+        LabTrial::<Exact>::new(state, &derived, cfg.conv, eos, micro.kap)
+            .with_gradr_factor(gradr);
+    let o = add_predictive_mixing(&mut t, &b, &p, &cells, &mut trial)
+        .expect(c.name);
+    let d = t.d.iter().map(|v| v.to_bits()).collect();
+    (o, t.class, d)
+}
+
+/// Predictive mixing with the rotation's `grad_rad` factor (`#2225`, S1b;
+/// `ft_rot / fp_rot` in `do1_mlt_2`, `turb_info.f90:125-134`): a factor
+/// of `1/2` on the faces outward of 40 cells below the top the plain
+/// search reaches stops the core's growth there (measured: top at cell
+/// `1795` against `1756`; `2293` with the factor at every face), and the
+/// search finds the boundary,
+/// classes and `D` of the uncorrected trials made on a state whose face
+/// luminosities are halved at those faces, bit for bit (outside the
+/// time-dependent kernel the luminosity enters only `grad_rad`, as one
+/// factor of its product, and halving is exact, so the two `grad_rad`
+/// agree to the bit whatever the order of the product).
+#[test]
+fn the_trials_grad_rad_factor_moves_the_core_as_an_already_scaled_grad_rad() {
+    let c = Case::core_top("lab trials, Ledoux ramp", RAMP, true);
+    let off = model(c.prof, c.ledoux, c.dt_yr);
+    let state = lab_state(&off);
+    let nz = state.n_zones();
+    let plain = lab_search(&c, &state, Vec::new());
+    assert_eq!(plain.0.len(), 1, "one boundary searched");
+    let top = plain.0[0].zone.0;
+    let cut = top + 40;
+    let g: Vec<f64> =
+        (0..nz).map(|k| if k < cut { 0.5 } else { 1.0 }).collect();
+    let corrected = lab_search(&c, &state, g.clone());
+    let mut halved = state.clone();
+    for (l, f) in halved.lum.iter_mut().zip(&g) {
+        *l *= f;
+    }
+    let scaled = lab_search(&c, &halved, Vec::new());
+    eprintln!(
+        "plain {:?}; corrected {:?}; scaled {:?}",
+        plain.0, corrected.0, scaled.0
+    );
+    let moved = corrected.0[0].zone.0;
+    assert!(
+        moved > top && corrected.2 != plain.2,
+        "the factor moves the boundary inward: top {moved} against {top}"
+    );
+    assert_eq!(corrected.0, scaled.0, "outcome");
+    assert_eq!(corrected.1, scaled.1, "classes");
+    assert_eq!(corrected.2, scaled.2, "D bits");
+}
+
 /// The old full evaluation of a trial: every cell and face of the trial
 /// made at its start, whatever the search then reads (a test wrapper
 /// around a lazy [`TrialMix`]).

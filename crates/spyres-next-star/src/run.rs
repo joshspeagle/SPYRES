@@ -1008,9 +1008,24 @@ impl HistoryRow {
             },
         );
         match walked {
-            Ok(row) => row,
+            Ok(row) => row.unrotated_walks_marked(state, speeds.is_none()),
             Err(never) => match never {},
         }
+    }
+
+    /// The walked masses [`HistoryRow::mass_conv_core`] and
+    /// [`HistoryRow::mass_conv_env`] set to `NaN` when `state` carries
+    /// `j_rot` and the walks formed their faces without the rotation's
+    /// `grad_rad` factor (`plain`: the faces' convection formed here, not
+    /// read from the solve's TDC speeds), so that no uncorrected number is
+    /// written while rotation is on (`#2225`, S1b; the corrected walk is
+    /// S2 step 7). A skipped walk is `NaN` already.
+    fn unrotated_walks_marked(mut self, state: &State, plain: bool) -> Self {
+        if plain && state.j_rot.is_some() {
+            self.mass_conv_core = f64::NAN;
+            self.mass_conv_env = f64::NAN;
+        }
+        self
     }
 
     /// [`HistoryRow::of_evaluated`] with the convection of each face the
@@ -1072,10 +1087,12 @@ impl HistoryRow {
                     m[k],
                     conv,
                     glc,
+                    1.0,
                 );
                 Ok::<_, StarError>(f.d_mix.val() > 0.0)
             },
         )?;
+        let row = row.unrotated_walks_marked(state, speeds.is_none());
         Ok((row, term.map_or(0, |t| t.eos_calls)))
     }
 

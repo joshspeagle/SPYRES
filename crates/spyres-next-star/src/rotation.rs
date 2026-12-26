@@ -9,10 +9,11 @@
 //! radii (Fabry, Marchant & Sana 2022, Eqs. A.2-A.12; Paxton et al. 2019,
 //! `ApJS` 243, 10).
 //!
-//! MESA holds these through the structure solve: with `w_div_wc_flag` and
-//! `j_rot_flag` off (their defaults) `fp` and `ft` carry no partials, and
-//! `set_rotation_info` runs once on the start of the step. This module
-//! forms them; the structure rows read them as held values.
+//! MESA holds `fp` and `ft` through the structure solve: its solver's
+//! `set_vars` passes `skip_rotation` (`solver_support.f90:832`), and with
+//! `w_div_wc_flag` off (the default) they carry no partials
+//! (`hydro_rotation.f90:799-802`). [`HeldRotation`] is that held value;
+//! the structure rows read it ([`crate::physics::StarStructure::rotation`]).
 //!
 //! Scope: a single star with MESA's own fits. `use_other_eval_i_rot`,
 //! `use_other_eval_fp_ft` and a binary's tidal deformation are not here,
@@ -233,5 +234,160 @@ impl RotationInfo {
             out.r_equatorial.push(re);
         }
         out
+    }
+}
+
+/// Rotation in the structure equations (`#2225`, rotation slice S1b).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StructureRotation {
+    /// How `w`, `fp` and `ft` are formed.
+    pub controls: RotationControls,
+    /// `use_gravity_rotation_correction` (default on): `fp` multiplies
+    /// gravity in `expected_HSE_grav_term` (`hydro_momentum.f90:351-352`),
+    /// which both the momentum row and the temperature row read
+    /// (`eval_dlnPdm_qhse`, `hydro_temperature.f90:409`).
+    pub gravity_correction: bool,
+    /// `mlt_use_rotation_correction` (default on): `ft / fp` multiplies the
+    /// radiative gradient's factor (`turb_info.f90:125-134`), at every face
+    /// the mixing-length theory evaluates ([`crate::mlt::FaceIn::gradr_factor`]).
+    pub mlt_correction: bool,
+}
+
+impl Default for StructureRotation {
+    fn default() -> Self {
+        Self {
+            controls: RotationControls::default(),
+            gravity_correction: true,
+            mlt_correction: true,
+        }
+    }
+}
+
+/// `fp_rot` and `ft_rot` per face, held through one try's structure
+/// solve.
+///
+/// MESA forms them on the state of each try just before the solve. In
+/// `do_step_part2` the try does its mass change (`evolve.f90:590`), then,
+/// with `premix_omega` on (the default, `j_rot_flag` off), half of the
+/// step's angular momentum mixing, `do_solve_omega_mix(s, 0.5*dt)`
+/// (`evolve.f90:649`), and then `set_rotation_info(s, .false.)`
+/// (`evolve.f90:651`): `w` by bisection from the mixed `j_rot` at the
+/// try's radii, then `fp` and `ft` from `w`. Later `set_vars` calls before
+/// the solve form them again from the same `w` and radii, so with the
+/// same values, and the solve holds them. `set_i_rot` and `set_omega` in
+/// `solve_omega_mix.f90:71-72` and, after the solve, in
+/// `struct_burn_mix.f90:239-240` re-form `w`, `i_rot` and `omega` but not
+/// `fp` and `ft`. A retry starts again from the restored start state, so
+/// the held values are formed again, on the retry's own state, in the
+/// same order. The caller forms them on the try's state after the mass
+/// change and after the first half of the angular momentum mixing.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct HeldRotation {
+    /// `fp_rot` per face.
+    pub fp: Vec<f64>,
+    /// `ft_rot` per face.
+    pub ft: Vec<f64>,
+}
+
+impl HeldRotation {
+    /// The held factors of a try whose faces have `ln r` (ln cm), enclosed
+    /// mass `m` (g) and specific angular momentum `j_rot` (cm^2 s^-1),
+    /// under gravitational constant `cgrav`.
+    ///
+    /// # Errors
+    ///
+    /// `w_div_wc_flag`, whose path is not in (MESA then forms `fp` and
+    /// `ft` again inside the solve, with their partials in `w`,
+    /// `hydro_vars.f90:539`); inputs of different lengths.
+    pub fn form<P: MathPolicy>(
+        rot: &StructureRotation,
+        ln_r: &[f64],
+        m: &[f64],
+        j_rot: &[f64],
+        cgrav: f64,
+    ) -> Result<Self, String> {
+        if rot.controls.w_div_wc_flag {
+            return Err("w_div_wc_flag: fp_rot and ft_rot formed inside \
+                        the solve with partials in w are not ported"
+                .into());
+        }
+        let nz = ln_r.len();
+        if m.len() != nz || j_rot.len() != nz {
+            return Err(format!(
+                "rotation: {nz} radii, {} masses, {} j_rot",
+                m.len(),
+                j_rot.len()
+            ));
+        }
+        let r: Vec<f64> = ln_r.iter().map(|v| P::exp(*v)).collect();
+        let info = RotationInfo::form::<P>(&r, m, j_rot, cgrav, &rot.controls);
+        Ok(Self {
+            fp: info.fp,
+            ft: info.ft,
+        })
+    }
+
+    /// `ft_rot / fp_rot` per face, the factor on the radiative gradient
+    /// (`turb_info.f90:126`, with MESA's default `gradr_factor = 1`); the
+    /// automatic-differentiation division forms it as `ft * (1 / fp)`.
+    ///
+    /// # Errors
+    ///
+    /// A factor that is not finite (MESA: `is_bad_num(gradr_factor)`,
+    /// `turb_info.f90:130-133`).
+    pub fn gradr_factor(&self) -> Result<Vec<f64>, String> {
+        self.fp
+            .iter()
+            .zip(&self.ft)
+            .enumerate()
+            .map(|(k, (fp, ft))| {
+                let g = ft * (1.0 / fp);
+                if g.is_finite() {
+                    Ok(g)
+                } else {
+                    Err(format!("rotation: gradr factor {g} at face {k}"))
+                }
+            })
+            .collect()
+    }
+}
+
+/// The factor on the radiative gradient per face of `state` for a
+/// component that evaluates the mixing-length theory outside the structure
+/// solve (the mixing, predictive mixing), formed on `state` itself
+/// ([`HeldRotation::form`], [`HeldRotation::gradr_factor`]); empty without
+/// rotation or with `mlt_use_rotation_correction` off.
+///
+/// MESA's mixing reads `fp_rot` and `ft_rot` as the last `set_vars` before
+/// `okay_to_set_mixing_info` is cleared formed them (`evolve.f90:593-632`):
+/// from `w` of the remeshed `j_rot` and radii (`mesh_adjust.f90:2099`; at
+/// the start of the step `use_xh_to_update_i_rot`, `evolve.f90:343`), as
+/// the mass change does not form `w` again.
+///
+/// # Errors
+///
+/// Rotation without `j_rot` on `state`, `j_rot` without rotation, or
+/// [`HeldRotation::form`]'s errors.
+pub fn gradr_factors<P: MathPolicy>(
+    rot: Option<&StructureRotation>,
+    state: &spyres_next_engine::state::State,
+) -> Result<Vec<f64>, String> {
+    match (rot, state.j_rot.as_deref()) {
+        (None, None) => Ok(Vec::new()),
+        (None, Some(_)) => {
+            Err("the state carries j_rot but the mixing has no rotation".into())
+        }
+        (Some(_), None) => {
+            Err("rotation is on but the state carries no j_rot".into())
+        }
+        (Some(r), Some(_)) if !r.mlt_correction => Ok(Vec::new()),
+        (Some(r), Some(j)) => HeldRotation::form::<P>(
+            r,
+            &state.ln_r,
+            &crate::physics::face_masses(&state.dm),
+            j,
+            crate::consts::G,
+        )?
+        .gradr_factor(),
     }
 }

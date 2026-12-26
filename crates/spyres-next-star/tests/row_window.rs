@@ -307,3 +307,44 @@ fn a_skipped_walk_leaves_only_its_own_mass_unset() {
         assert_eq!(format!("{no_env:?}"), format!("{full:?}"));
     }
 }
+
+#[test]
+fn walked_convective_masses_are_marked_unset_while_the_state_rotates() {
+    // The walks form their faces without the rotation's `grad_rad` factor
+    // (`#2225`, S1b), so with `j_rot` on the state both walked masses are
+    // written `NaN`, in the full row and the windowed one, and every other
+    // column is the row of the state without rotation.
+    let cfg = ledoux_config();
+    let (s, eval, micro) = graded();
+    let mut spun = s.clone();
+    spun.j_rot = Some(vec![1e15; s.n_zones()]);
+    let glc = micro.composition_term(s, &eval.0).expect("term");
+    let full = |st: &State| {
+        HistoryRow::of_evaluated(
+            &micro.net.species,
+            st,
+            st.dt,
+            eval,
+            cfg.conv,
+            &glc,
+            3,
+            1,
+        )
+    };
+    let windowed = |st: &State| {
+        micro
+            .history_row(st, st.dt, eval, cfg.conv, (3, 1), (true, true))
+            .expect("row")
+            .0
+    };
+    for (plain, rot) in [(full(s), full(&spun)), (windowed(s), windowed(&spun))]
+    {
+        assert!(plain.mass_conv_core.is_finite());
+        assert!(plain.mass_conv_env.is_finite());
+        assert!(rot.mass_conv_core.is_nan() && rot.mass_conv_env.is_nan());
+        let mut unmarked = rot;
+        unmarked.mass_conv_core = plain.mass_conv_core;
+        unmarked.mass_conv_env = plain.mass_conv_env;
+        assert_eq!(format!("{unmarked:?}"), format!("{plain:?}"));
+    }
+}

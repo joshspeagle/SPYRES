@@ -93,7 +93,9 @@ impl PredictiveMixing {
     /// (the start state of the try) over the step `dt`, with the face
     /// microphysics of `derived`, convection `conv` with the per-face
     /// alpha `alpha` (MESA's `alpha_mlt(k)`, `predictive_mix.f90:801`;
-    /// empty: `conv.alpha` at every face) and species `(A, Z)`.
+    /// empty: `conv.alpha` at every face), the per-face factor `gradr` on
+    /// the radiative gradient (empty: `1`, [`LabTrial::with_gradr_factor`])
+    /// and species `(A, Z)`.
     ///
     /// # Errors
     ///
@@ -107,7 +109,7 @@ impl PredictiveMixing {
         state: &State,
         derived: &Derived,
         conv: Convection,
-        alpha: &[f64],
+        (alpha, gradr): (&[f64], &[f64]),
         species: &[(f64, f64)],
         dt: f64,
     ) -> Result<Vec<Outcome>, EngineError> {
@@ -150,7 +152,8 @@ impl PredictiveMixing {
         };
         let mut trial =
             LabTrial::<P>::new(state, derived, conv, eos, self.kap.clone())
-                .with_alpha(alpha.to_vec());
+                .with_alpha(alpha.to_vec())
+                .with_gradr_factor(gradr.to_vec());
         let out =
             add_predictive_mixing(t, b, &self.settings, &cells, &mut trial)
                 .map_err(mix_error)?;
@@ -277,6 +280,8 @@ pub struct LabTrial<P: MathPolicy> {
     conv: Convection,
     /// Alpha per face (empty: `conv.alpha` at every face).
     alpha: Vec<f64>,
+    /// Factor on the radiative gradient per face (empty: `1`).
+    gradr: Vec<f64>,
     eos: Arc<FastEos>,
     kap: OracleKap,
     /// The trial begun last: its cells, composition, and the mixed cells
@@ -325,6 +330,7 @@ impl<P: MathPolicy> LabTrial<P> {
             m: face_masses(&state.dm),
             conv,
             alpha: Vec::new(),
+            gradr: Vec::new(),
             eos,
             kap,
             k_top: 0,
@@ -342,6 +348,15 @@ impl<P: MathPolicy> LabTrial<P> {
     #[must_use]
     pub fn with_alpha(mut self, alpha: Vec<f64>) -> Self {
         self.alpha = alpha;
+        self
+    }
+
+    /// The trials with the factor `gradr[k]` on the radiative gradient at
+    /// face `k` (MESA's `ft_rot / fp_rot` in `do1_mlt_2`, which predictive
+    /// mixing calls, `turb_info.f90:125-134`; empty: `1` at every face).
+    #[must_use]
+    pub fn with_gradr_factor(mut self, gradr: Vec<f64>) -> Self {
+        self.gradr = gradr;
         self
     }
 
@@ -565,6 +580,7 @@ impl<P: MathPolicy> TrialMix for LabTrial<P> {
                     None => self.conv,
                 },
                 0.0,
+                self.gradr.get(k).copied().unwrap_or(1.0),
             );
             let (dmo, dmi) = (self.dm[k - 1], self.dm[k]);
             out.d[k] = fo.d_mix.val();

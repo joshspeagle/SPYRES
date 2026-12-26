@@ -834,6 +834,7 @@ fn the_rows_and_the_mixing_evaluate_a_tdc_face_with_the_same_bits() {
         cfg.conv,
         &[],
         steps,
+        &[],
     )
     .expect("mixing faces");
     let mut convective = 0;

@@ -190,6 +190,25 @@ pub struct FaceIn<R> {
     pub r: R,
     /// Luminosity through the face (erg s^-1).
     pub lum: R,
+    /// Factor on the radiative gradient, a constant: `1` without
+    /// rotation; with it, MESA's `ft_rot / fp_rot` under
+    /// `mlt_use_rotation_correction` (`star/private/turb_info.f90:125-134`,
+    /// [`crate::rotation::gradr_factors`]). Every reader of `grad_rad`
+    /// takes the corrected one: the instability criterion, `grad_T`, the
+    /// time-dependent and the Cox theories, and `no_mixing`.
+    pub gradr_factor: f64,
+}
+
+impl<R> FaceIn<R> {
+    /// The same inputs with the factor `g` on the radiative gradient
+    /// ([`FaceIn::gradr_factor`]).
+    #[must_use]
+    pub fn with_gradr_factor(self, g: f64) -> Self {
+        Self {
+            gradr_factor: g,
+            ..self
+        }
+    }
 }
 
 /// Outputs of the convection kernel at one face.
@@ -601,6 +620,12 @@ fn gradr_hp<R: Real>(f: &FaceIn<R>) -> (R, R) {
         * f.lum
         * f.p
         / (t2 * t2);
+    // `gradr_ad*gradr_factor` (`turb_info.f90:134`).
+    let grad_rad = if f.gradr_factor.to_bits() == 1.0_f64.to_bits() {
+        grad_rad
+    } else {
+        grad_rad * c(f.gradr_factor)
+    };
     let h1 = f.p / (f.rho * g);
     let h2 = (f.p / c(G)).sqrt() / f.rho;
     let h_p = if h2.val() < h1.val() { h2 } else { h1 };
@@ -682,6 +707,7 @@ mod tests {
             m,
             r: c(1e10),
             lum: c(lum),
+            gradr_factor: 1.0,
         }
     }
 
@@ -835,6 +861,7 @@ mod tests {
             m: 2.0e33,
             r: c(5.0e10),
             lum: c(3.8e33),
+            gradr_factor: 1.0,
         };
         let mut conv = Convection {
             alpha: 2.0,

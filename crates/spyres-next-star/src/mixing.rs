@@ -86,13 +86,15 @@ pub fn face_profile_with<P: MathPolicy>(
     conv: Convection,
     glc: &[f64],
 ) -> Vec<FaceMix<P>> {
-    face_profile_steps::<P>(state, derived, conv, glc, Vec::new())
+    face_profile_steps::<P>(state, derived, conv, glc, Vec::new(), &[])
         .expect("no face has a TDC context here, and only TDC fails")
 }
 
 /// [`face_profile_with`] with each face's time-dependent convection
 /// context (`steps[k]` for face `k`; empty: none), as the mixing forms it
-/// under [`MltOption::Tdc`] ([`crate::conv_speed::steps_of`]).
+/// under [`MltOption::Tdc`] ([`crate::conv_speed::steps_of`]), and the
+/// factor `gradr[k]` on the radiative gradient at face `k` (empty: `1`,
+/// no rotation; [`crate::rotation::gradr_factors`]).
 ///
 /// # Errors
 ///
@@ -104,6 +106,7 @@ pub fn face_profile_steps<P: MathPolicy>(
     conv: Convection,
     glc: &[f64],
     steps: Vec<Option<TdcStep>>,
+    gradr: &[f64],
 ) -> Result<Vec<FaceMix<P>>, EngineError> {
     let nz = state.n_zones();
     let cells = CellData {
@@ -119,6 +122,7 @@ pub fn face_profile_steps<P: MathPolicy>(
         conv,
         glc: glc.to_vec(),
         tdc: steps,
+        gradr: gradr.to_vec(),
     };
     let pool = spyres_next_micro::pool::global();
     let faces: Vec<_> = if pool.threads() < 2 || nz <= FACE_CHUNK {
@@ -154,6 +158,7 @@ struct FaceInputs<P: MathPolicy> {
     conv: Convection,
     glc: Vec<f64>,
     tdc: Vec<Option<TdcStep>>,
+    gradr: Vec<f64>,
 }
 
 impl<P: MathPolicy> FaceInputs<P> {
@@ -172,6 +177,7 @@ impl<P: MathPolicy> FaceInputs<P> {
             self.conv,
             glc,
             self.tdc.get(kk).copied().flatten().as_ref(),
+            self.gradr.get(kk).copied().unwrap_or(1.0),
         )?;
         let (wo, wi) = (
             self.dm[kk] / (self.dm[kk - 1] + self.dm[kk]),
@@ -260,6 +266,14 @@ pub struct ConvectiveMixing {
     /// The per-face alpha read for the current formation (empty without
     /// a rule).
     pub(crate) alpha_face: Vec<f64>,
+    /// Rotation for the mixing-length theory of the mixing
+    /// ([`crate::rotation::gradr_factors`], `#2225`); `None`: off, and a
+    /// state that carries `j_rot` is refused.
+    pub rotation: Option<crate::rotation::StructureRotation>,
+    /// The factor on the radiative gradient per face of the current
+    /// formation (empty: `1`), read by the face profile and predictive
+    /// mixing.
+    pub(crate) gradr_face: Vec<f64>,
     /// `(age, dt, a)` of the last first pass.
     first_pass: Option<(f64, f64, Vec<f64>)>,
     /// Lab diagnostic: the face table of the last call.
@@ -494,6 +508,12 @@ impl ConvectiveMixing {
             }
             None => self.alpha_face.clear(),
         }
+        self.gradr_face =
+            crate::rotation::gradr_factors::<P>(self.rotation.as_ref(), state)
+                .map_err(|message| EngineError::Component {
+                    component: "star-convective-mixing",
+                    message,
+                })?;
         let prof = match self.conv.option {
             // The trial's speeds are the start speeds until the structure
             // writes the try's own ([`crate::conv_speed`]).
@@ -503,6 +523,7 @@ impl ConvectiveMixing {
                 self.conv,
                 &glc,
                 steps_from(self.tdc_start.as_ref(), state, dt),
+                &self.gradr_face,
             )?,
             MltOption::Henyey | MltOption::Cox => face_profile_steps::<P>(
                 state,
@@ -510,6 +531,7 @@ impl ConvectiveMixing {
                 self.conv,
                 &glc,
                 Vec::new(),
+                &self.gradr_face,
             )?,
         };
         work.record(WorkEvent::ProviderZones, 0);
@@ -725,6 +747,8 @@ impl ConvectiveMixing {
             tdc_start: None,
             alpha_slot: None,
             alpha_face: Vec::new(),
+            rotation: None,
+            gradr_face: Vec::new(),
             first_pass: None,
             face_log: None,
             core_mass: None,
@@ -763,6 +787,8 @@ impl ConvectiveMixing {
             tdc_start: None,
             alpha_slot: None,
             alpha_face: Vec::new(),
+            rotation: None,
+            gradr_face: Vec::new(),
             first_pass: None,
             face_log: None,
             core_mass: None,
