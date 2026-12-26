@@ -661,7 +661,7 @@ pub const COLUMNS: [&str; 20] = [
 ];
 
 /// One history row (years, solar units, base-10 logarithms).
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct HistoryRow {
     /// Model number (as the frozen engine counts).
     pub model_number: u64,
@@ -1829,13 +1829,37 @@ fn star_engine(
     Ok((engine, handles, budgeted))
 }
 
+/// Evolves the star from `start` under `cfg` until a stop condition, with
+/// `on_step` called on each accepted step.
+///
+/// # Errors
 /// When the engine cannot be built or the outputs fail.
 pub fn evolve<P: MathPolicy>(
     cfg: &StarConfig,
     start: State,
     xc_stop: f64,
     max_steps: u64,
+    on_step: impl FnMut(&HistoryRow, &StepRecord, &State),
+) -> Result<RunOutput, StarError> {
+    evolve_hooked::<P>(cfg, start, xc_stop, max_steps, on_step, None)
+}
+
+/// [`evolve`] with a case's hook set ([`crate::hooks`]), in MESA's order
+/// after each accepted step (`star/job/run_star_support.f90:211-212,
+/// 733-737`): the built-in stop conditions; the hook's `check_model` if
+/// none stopped; its `finish_step` always, the first stop found being
+/// kept. Neither runs on a step where a not-reached guard ends the run,
+/// which is no stop of MESA's.
+///
+/// # Errors
+/// As [`evolve`], and [`StarError::Hook`] when a hook returns an error.
+pub fn evolve_hooked<P: MathPolicy>(
+    cfg: &StarConfig,
+    start: State,
+    xc_stop: f64,
+    max_steps: u64,
     mut on_step: impl FnMut(&HistoryRow, &StepRecord, &State),
+    mut hooks: Option<&mut dyn crate::hooks::StarHooks>,
 ) -> Result<RunOutput, StarError> {
     let t_micro = Instant::now();
     let micro = Micro::new(cfg)?;
@@ -1997,9 +2021,6 @@ pub fn evolve<P: MathPolicy>(
                 row.with_env(env)
             };
         }
-        if cfg.energy_check {
-            kept = Some((engine.state().clone(), cur_eval));
-        }
         rec.post_s = t_post.elapsed().as_secs_f64();
         on_step(&row, &rec, engine.state());
         history.push(row);
@@ -2015,11 +2036,49 @@ pub fn evolve<P: MathPolicy>(
             not_reached = Some(g.clone());
             break;
         }
-        if let Some(why) =
-            stop_reason(&row, cfg, xc_stop, steps.len(), max_steps)
-        {
+        let built_in = stop_reason(&row, cfg, xc_stop, steps.len(), max_steps);
+        if let Some(h) = hooks.as_deref_mut() {
+            // The report quantities of this step, formed only when the hook
+            // asks; the core-boundary controls are at MESA's defaults,
+            // since the intake refuses a case that sets them.
+            let report = crate::report::Report::new(
+                engine.state(),
+                &micro.net.species,
+                &cur_eval.1.eps_cats,
+                crate::report::ReportControls::default(),
+            );
+            let view = crate::hooks::FinishView {
+                state: engine.state(),
+                species: &micro.net.species,
+                derived: &cur_eval.0,
+                net: &cur_eval.1,
+                row: &row,
+                report: &report,
+            };
+            let checked = if built_in.is_none() {
+                h.check_model(&view).map_err(StarError::Hook)?
+            } else {
+                crate::hooks::StepAction::Continue
+            };
+            let stopping = built_in.is_some()
+                || matches!(checked, crate::hooks::StepAction::Terminate(_));
+            let finished =
+                h.finish_step(&view, stopping).map_err(StarError::Hook)?;
+            if built_in.is_none() {
+                if let crate::hooks::StepAction::Terminate(why) =
+                    if stopping { checked } else { finished }
+                {
+                    stop = format!("case hook: {why}");
+                    break;
+                }
+            }
+        }
+        if let Some(why) = built_in {
             stop = why;
             break;
+        }
+        if cfg.energy_check {
+            kept = Some((engine.state().clone(), cur_eval));
         }
     }
     Ok(RunOutput {

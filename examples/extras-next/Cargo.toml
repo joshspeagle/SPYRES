@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Case hooks of the spyres engine (#2225), a standalone workspace kept
+# outside the root Cargo.toml so that case names stay out of the library
+# crates.
+
+[workspace]
+resolver = "2"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+all = "deny"
+pedantic = "warn"
+
+[package]
+name = "spyres-extras-next"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+description = "Case hooks of MESA 26.4.1 test cases for the spyres engine (#2225)."
+
+[dependencies]
+spyres-next-num = { path = "../../crates/spyres-next-num" }
+spyres-next-star = { path = "../../crates/spyres-next-star" }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+spyres-next-lab = { path = "../../crates/spyres-next-lab" }
+spyres-utils = { path = "../../crates/spyres-utils" }
+spyres-examples-extras = { path = "../extras" }
+spyres-star = { path = "../../crates/spyres-star" }
+spyres-chem = { path = "../../crates/spyres-chem" }
+spyres-next-engine = { path = "../../crates/spyres-next-engine" }

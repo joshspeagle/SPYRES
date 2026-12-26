@@ -902,13 +902,40 @@ impl StarConfig {
         })
     }
 
+    /// The atmosphere's microphysics when the surface needs it: MESA's
+    /// `T_tau` with an opacity other than `'fixed'`.
+    ///
+    /// # Panics
+    ///
+    /// When it is needed and `eos` has no fast EOS (a setup error, found
+    /// before the first step).
+    fn atm_micro(
+        &self,
+        eos: &OracleEos,
+        kap: &OracleKap,
+    ) -> Option<crate::surface_solve::AtmMicro> {
+        let crate::surface::Surface::TTau(t) = self.surface else {
+            return None;
+        };
+        if t.opacity == crate::surface::TTauOpacity::Fixed {
+            return None;
+        }
+        let fast = eos.fast().cloned().unwrap_or_else(|| {
+            panic!(
+                "the T_tau atmosphere with '{}' opacity needs the fast EOS, which could not be built for these species",
+                t.opacity.describe()
+            )
+        });
+        Some(crate::surface_solve::AtmMicro::new(fast, kap.clone()))
+    }
+
     /// The components of the recipe.
     ///
     /// # Panics
     ///
     /// Panics with element diffusion on when `eos` has no fast EOS or a
     /// class representative is not a species of `net` (a setup error,
-    /// found before the first step).
+    /// found before the first step), and as [`StarConfig::atm_micro`].
     #[must_use]
     #[allow(clippy::too_many_lines)] // one block per component
     pub fn components(
@@ -978,6 +1005,7 @@ impl StarConfig {
                 );
                 s.surface_half_cell = self.surface_half_cell;
                 s.surface = self.surface;
+                s.atm_micro = self.atm_micro(&eos, &kap);
                 s.record_budget = self.record_budget;
                 s.held_start_energy = self.start_energy == StartEnergy::Held;
                 s.energy_form = self.energy_form;

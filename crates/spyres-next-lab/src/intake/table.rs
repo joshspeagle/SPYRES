@@ -524,10 +524,10 @@ const TDC: &[&str] = &[
 ];
 
 /// The surface boundary (`#2225`): MESA's `atm_option = 'T_tau'` with
-/// one of its four relations, `'fixed'` opacity and any `Pextra_factor`
-/// ([`spyres_next_star::surface`]); every other choice is refused. Each of
-/// the four controls is classed on its own; `atm_option` sets the boundary
-/// when all of them are implemented.
+/// one of its four relations, `'fixed'`, `'iterated'` or `'varying'`
+/// opacity and any `Pextra_factor` ([`spyres_next_star::surface`]); every
+/// other choice is refused. Each control is classed on its own;
+/// `atm_option` sets the boundary when all of them are implemented.
 fn atmosphere(
     v: &dyn Values,
     cfg: &mut StarConfig,
@@ -545,14 +545,14 @@ fn atmosphere(
             "atm_option",
             "only 'T_tau' is implemented (MESA's atmosphere at the surface face with the half-cell offsets)",
         ),
-        "atm_option" => match (relation, opacity.as_str()) {
-            (Some(relation), "fixed") => {
+        "atm_option" => match (relation, t_tau_opacity(v, &opacity)?) {
+            (Some(relation), OpacityChoice::Known(opacity)) => {
                 let pextra_factor = real(v.get(g, "pextra_factor", 1))?;
                 let surface_no_mixing =
                     flag(v.get(g, "mlt_make_surface_no_mixing", 1))?;
                 cfg.surface = Surface::TTau(TTau {
                     relation,
-                    opacity: TTauOpacity::Fixed,
+                    opacity,
                     pextra_factor,
                     surface_no_mixing,
                 });
@@ -566,7 +566,12 @@ fn atmosphere(
                 "T_tau, but its relation or opacity is not implemented (refused under its own name)".to_owned(),
             ),
         },
-        "atm_t_tau_relation" | "atm_t_tau_opacity" | "pextra_factor"
+        "atm_t_tau_relation"
+        | "atm_t_tau_opacity"
+        | "pextra_factor"
+        | "atm_t_tau_errtol"
+        | "atm_t_tau_max_iters"
+        | "atm_t_tau_max_steps"
             if !t_tau =>
         {
             Class::Honoured(
@@ -577,15 +582,64 @@ fn atmosphere(
             Some(r) => Class::Honoured(format!("T(tau) relation {}", r.mesa_name())),
             None => refused("atm_t_tau_relation", "not one of MESA's four T(tau) relations"),
         },
-        "atm_t_tau_opacity" => match opacity.as_str() {
-            "fixed" => Class::Honoured("the outer cell's current opacity (star/private/atm_support.f90:283-284)".to_owned()),
-            _ => refused("atm_t_tau_opacity", "only 'fixed' is implemented ('iterated' and 'varying' are not)"),
+        "atm_t_tau_opacity" => match t_tau_opacity(v, &opacity)? {
+            OpacityChoice::Known(TTauOpacity::Fixed) => Class::Honoured("the outer cell's current opacity (star/private/atm_support.f90:283-284)".to_owned()),
+            OpacityChoice::Known(o) => Class::Honoured(format!("{} (star/private/atm_support.f90:293-336)", o.describe())),
+            OpacityChoice::Unknown => refused("atm_t_tau_opacity", "not one of 'fixed', 'iterated' and 'varying'"),
         },
+        // Read by the opacity choices that use them; MESA does not read
+        // them under the others.
+        "atm_t_tau_errtol" | "atm_t_tau_max_iters" | "atm_t_tau_max_steps" => {
+            let used = matches!(
+                (name, opacity.as_str()),
+                ("atm_t_tau_errtol", "iterated" | "varying")
+                    | ("atm_t_tau_max_iters", "iterated")
+                    | ("atm_t_tau_max_steps", "varying")
+            );
+            let val = real(v.get(g, name, 1))?;
+            Class::Honoured(if used {
+                format!("{val} (atm_T_tau_opacity '{opacity}')")
+            } else {
+                format!("{val}: not read under atm_T_tau_opacity '{opacity}' (star/private/atm_support.f90:280-336)")
+            })
+        }
         // `pextra_factor` under T_tau.
         _ => Class::Honoured(format!(
             "Pextra_factor {}",
             real(v.get(g, "pextra_factor", 1))?
         )),
+    })
+}
+
+/// A `T_tau` opacity choice as the intake reads it.
+enum OpacityChoice {
+    /// One of MESA's three, with its controls.
+    Known(spyres_next_star::surface::TTauOpacity),
+    /// A name MESA does not know.
+    Unknown,
+}
+
+/// The `T_tau` opacity choice named `name`, with its controls (`None`
+/// when a control cannot be read).
+fn t_tau_opacity(v: &dyn Values, name: &str) -> Option<OpacityChoice> {
+    use spyres_next_star::surface::TTauOpacity;
+    let g = "controls";
+    let count = |key: &str| -> Option<u32> {
+        let n = real(v.get(g, key, 1))?;
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        Some(n.max(0.0) as u32)
+    };
+    Some(match name {
+        "fixed" => OpacityChoice::Known(TTauOpacity::Fixed),
+        "iterated" => OpacityChoice::Known(TTauOpacity::Iterated {
+            errtol: real(v.get(g, "atm_t_tau_errtol", 1))?,
+            max_iters: count("atm_t_tau_max_iters")?,
+        }),
+        "varying" => OpacityChoice::Known(TTauOpacity::Varying {
+            errtol: real(v.get(g, "atm_t_tau_errtol", 1))?,
+            max_steps: count("atm_t_tau_max_steps")?,
+        }),
+        _ => OpacityChoice::Unknown,
     })
 }
 
@@ -1906,7 +1960,8 @@ pub fn classify(
             }
         }
         "atm_option" | "atm_t_tau_relation" | "atm_t_tau_opacity"
-        | "pextra_factor" => atmosphere(v, cfg, name)?,
+        | "pextra_factor" | "atm_t_tau_errtol" | "atm_t_tau_max_iters"
+        | "atm_t_tau_max_steps" => atmosphere(v, cfg, name)?,
         "use_gold_tolerances" | "use_gold2_tolerances" => {
             Class::Shortcut(NEWTON_STOP_TEXT.to_owned())
         }

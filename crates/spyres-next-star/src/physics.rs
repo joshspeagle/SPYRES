@@ -132,6 +132,15 @@ fn failure(e: impl Into<RowError>, zone: usize) -> SolveError {
                     "atmosphere (L, R or M not positive)"
                 }
                 SurfaceError::NonFinite => "atmosphere (non-finite value)",
+                SurfaceError::Microphysics => {
+                    "atmosphere (EOS or opacity failed at a point of it)"
+                }
+                SurfaceError::NotConverged => {
+                    "atmosphere (opacity iteration or integration did not finish)"
+                }
+                SurfaceError::Unavailable => {
+                    "atmosphere (no solve for this opacity choice)"
+                }
             },
             zone,
         }),
@@ -602,6 +611,9 @@ struct ZoneConst {
     surface_half_cell: bool,
     /// The outer boundary (read at zone 0).
     surface: Surface,
+    /// At zone 0 under a `T_tau` opacity choice that needs the
+    /// microphysics: the atmosphere at the trial's surface state.
+    atm: Option<Result<crate::surface::AtmPoint, SurfaceError>>,
     /// Time-dependent convection at the zone's outer face (`None`: the
     /// local theory, [`crate::mlt::mlt_criterion_with`]).
     tdc: Option<TdcStep>,
@@ -677,8 +689,22 @@ fn t_tau_rows<R: Real>(
     } else {
         fc.grad_t
     };
+    let atm = match &z.atm {
+        Some(Ok(a)) => Some(a),
+        Some(Err(e)) => return Err((*e).into()),
+        None => None,
+    };
     Ok(crate::surface::boundary_rows(
-        s, own.ln_p, own.ln_t, own.kap, grad_t, own.lum, r, z.mass, z.dm,
+        s,
+        own.ln_p,
+        own.ln_t,
+        own.kap,
+        grad_t,
+        own.lum,
+        (own.ln_r, r),
+        z.mass,
+        z.dm,
+        atm,
     )?)
 }
 
@@ -1222,6 +1248,14 @@ impl Clone for StructureScratch {
     }
 }
 
+/// The last atmosphere a structure evaluated, keyed by the bits of its
+/// inputs.
+type AtmMemo = Arc<
+    std::sync::Mutex<
+        Option<(Vec<u64>, Result<crate::surface::AtmPoint, SurfaceError>)>,
+    >,
+>;
+
 /// The structure equations.
 // Independent switches of the equations, not a state machine.
 #[allow(clippy::struct_excessive_bools)]
@@ -1236,6 +1270,13 @@ pub struct StarStructure {
     /// The outer boundary: [`Surface::Grey`] (default) or MESA's `T_tau`
     /// atmosphere ([`crate::surface`]).
     pub surface: Surface,
+    /// The atmosphere's microphysics, for the `T_tau` opacity choices
+    /// that need it ([`crate::surface_solve`]).
+    pub atm_micro: Option<crate::surface_solve::AtmMicro>,
+    /// The last atmosphere evaluated, with its inputs.
+    atm_memo: AtmMemo,
+    /// The outer cell's opacity at the start of the step (cm^2 g^-1).
+    kap_start_surface: f64,
     network: Arc<StarNetwork>,
     eos: OracleEos,
     ln_rho_start: Vec<f64>,
@@ -1438,6 +1479,9 @@ impl StarStructure {
             conv,
             surface_half_cell: true,
             surface: Surface::Grey,
+            atm_micro: None,
+            atm_memo: AtmMemo::default(),
+            kap_start_surface: f64::NAN,
             network,
             eos,
             ln_rho_start: Vec::new(),
@@ -1562,8 +1606,70 @@ impl StarStructure {
             },
             surface_half_cell: self.surface_half_cell,
             surface: self.surface,
+            atm: (k == 0).then(|| self.atmosphere(trial)).flatten(),
             tdc: self.tdc_start.as_ref().and_then(|t| t.step(k, ctx_dt)),
         }
+    }
+
+    /// The atmosphere at `trial`'s surface state under a `T_tau` opacity
+    /// choice that needs the microphysics (`None` otherwise), computed
+    /// once per surface state: the last answer is kept with its inputs.
+    fn atmosphere(
+        &self,
+        trial: &State,
+    ) -> Option<Result<crate::surface::AtmPoint, SurfaceError>> {
+        use crate::surface::TTauOpacity;
+        use crate::surface_solve::{iterated, varying, OuterCell};
+        let Surface::TTau(s) = self.surface else {
+            return None;
+        };
+        if s.opacity == TTauOpacity::Fixed {
+            return None;
+        }
+        let Some(micro) = &self.atm_micro else {
+            return Some(Err(SurfaceError::Unavailable));
+        };
+        let ns = trial.x.n_species();
+        let xa: Vec<f64> = (0..ns).map(|i| trial.x.get(i, 0)).collect();
+        let (lum, ln_r, m) = (trial.lum[0], trial.ln_r[0], self.m_face[0]);
+        let key: Vec<u64> = [
+            lum,
+            ln_r,
+            m,
+            trial.ln_rho[0],
+            trial.ln_t[0],
+            self.kap_start_surface,
+        ]
+        .iter()
+        .chain(&xa)
+        .map(|v| v.to_bits())
+        .collect();
+        let mut memo = self
+            .atm_memo
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some((k, a)) = memo.as_ref() {
+            if *k == key {
+                return Some(*a);
+            }
+        }
+        let cell = OuterCell {
+            xa: &xa,
+            ln_rho: trial.ln_rho[0],
+            ln_t: trial.ln_t[0],
+            kap_start: self.kap_start_surface,
+        };
+        let a = match s.opacity {
+            TTauOpacity::Fixed => return None,
+            TTauOpacity::Iterated { errtol, max_iters } => {
+                iterated(micro, &s, (errtol, max_iters), lum, ln_r, m, &cell)
+            }
+            TTauOpacity::Varying { errtol, max_steps } => {
+                varying(micro, &s, (errtol, max_steps), lum, ln_r, m, &cell)
+            }
+        };
+        *memo = Some((key, a));
+        Some(a)
     }
 
     /// The owned row inputs of `ctx.zones` for [`rows_on_pool`], or `None`
@@ -2450,6 +2556,8 @@ impl<P: MathPolicy> Physics<P> for StarStructure {
         }
         self.ln_rho_start.clone_from(&state.ln_rho);
         self.ln_t_start.clone_from(&state.ln_t);
+        self.kap_start_surface =
+            derived.kap.kap.val.first().copied().unwrap_or(f64::NAN);
         self.rho_start = state.ln_rho.iter().map(|v| P::exp(*v)).collect();
         self.ln_r_start.clone_from(&state.ln_r);
         self.m_face_start = face_masses(&state.dm);

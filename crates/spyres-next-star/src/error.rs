@@ -22,6 +22,9 @@ pub enum ToyError {
     },
     /// Writing outputs failed.
     Io(std::io::Error),
+    /// A case hook ([`crate::hooks::StarHooks`]) met a branch it does not
+    /// reproduce.
+    Hook(String),
 }
 
 impl fmt::Display for ToyError {
@@ -33,6 +36,7 @@ impl fmt::Display for ToyError {
                 write!(f, "step limit {limit} reached at age {age_yr:e} yr")
             }
             Self::Io(e) => write!(f, "output: {e}"),
+            Self::Hook(m) => write!(f, "case hook: {m}"),
         }
     }
 }

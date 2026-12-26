@@ -1,0 +1,260 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Cases whose extras only write output (`#2225`, hooks slice 1).
+//!
+//! Every `x_*ctrl` entry these cases set is read by nothing or only to
+//! form output; nothing the extras compute feeds a stop, a control or the
+//! state. Paths starting `src/` are relative to the case directory, those
+//! starting `star/` to MESA's tree at `26.4.1` (MESA's
+//! `include/gyre_in_mesa_extras_finish_step.inc` is the same file as
+//! `star/job/gyre_in_mesa_extras_finish_step.inc`).
+
+use spyres_next_star::hooks::{
+    ControlDecl, ControlUse, Declaration, StarHooks,
+};
+
+/// A hook set that only declares: no hook runs.
+#[derive(Debug, Clone, Copy)]
+pub struct Declared(pub &'static Declaration);
+
+impl StarHooks for Declared {
+    fn declaration(&self) -> &Declaration {
+        self.0
+    }
+}
+
+/// The test-suite file every case's extras include writes at the end.
+pub(crate) const TESTHUB: &str =
+    "testhub.yml (star/job/test_suite_extras.inc:16-57)";
+
+const fn out(
+    name: &'static str,
+    what: &'static str,
+    reads: &'static str,
+) -> ControlDecl {
+    ControlDecl {
+        name,
+        usage: ControlUse::OutputOnly(what),
+        reads,
+    }
+}
+
+const fn unread(name: &'static str) -> ControlDecl {
+    ControlDecl {
+        name,
+        usage: ControlUse::Unread,
+        reads: "",
+    }
+}
+
+const DYNAMO_15M: Declaration = Declaration {
+    extras_sha256:
+        "20d227f6f05f43eb8ea45ba9d7c08674f9e0d157e6049e2dde47f3f2d224d040",
+    controls: &[out(
+        "x_logical_ctrl(1)",
+        "end-of-run range checks",
+        "src/run_star_extras.f90:87",
+    )],
+    not_written: &[
+        "end-of-run range checks of mass, rotation and mixing printed by \
+         extras_after_evolve (src/run_star_extras.f90:87-115)",
+        TESTHUB,
+    ],
+};
+
+const HIGH_ROTATION_20M: Declaration = Declaration {
+    extras_sha256:
+        "b1096089f4aae91a18f85fa2fe8520976de3db3f22cfb6d3ef2bbd22f7f73d8c",
+    controls: &[
+        unread("x_ctrl(21)"),
+        unread("x_ctrl(22)"),
+        unread("x_ctrl(23)"),
+        unread("x_ctrl(24)"),
+    ],
+    not_written: &[
+        "profile column zbar_div_abar (src/run_star_extras.f90:124-143)",
+        TESTHUB,
+    ],
+};
+
+const ADJUST_NET: Declaration = Declaration {
+    extras_sha256:
+        "dc2f5da57abb3bdac33cfdb13978cface3eaa7686a929e3eb7171eb5bd55bd83",
+    controls: &[out(
+        "x_integer_ctrl(1)",
+        "end-of-run species count and testhub value",
+        "src/run_star_extras.f90:79",
+    )],
+    not_written: &[
+        "end-of-run species-count message and testhub value num_isos \
+         (src/run_star_extras.f90:79-88)",
+        TESTHUB,
+    ],
+};
+
+const CONV_CORE_CPM: Declaration = Declaration {
+    extras_sha256:
+        "eaca8e274a87bf3e9a15b0d26a415c2544482c33f8a2b40548381facd7f14c66",
+    controls: &[
+        out(
+            "x_ctrl(1)",
+            "end-of-run range check of mass_conv_core",
+            "src/run_star_extras.f90:93",
+        ),
+        out(
+            "x_ctrl(2)",
+            "end-of-run range check of mass_conv_core",
+            "src/run_star_extras.f90:94",
+        ),
+    ],
+    not_written: &[
+        "end-of-run range check of mass_conv_core \
+         (src/run_star_extras.f90:93-107)",
+        TESTHUB,
+    ],
+};
+
+const DIFFUSION_SMOOTHNESS: Declaration = Declaration {
+    extras_sha256:
+        "85c36c600e29097c93c739da4710ce091f5a962ad9f43c397628e08129dc9c91",
+    controls: &[out(
+        "x_integer_ctrl(1)",
+        "end-of-run smoothness check of brunt_N2_composition_term",
+        "src/run_star_extras.f90:80",
+    )],
+    not_written: &[
+        "end-of-run smoothness check of brunt_N2_composition_term \
+         (src/run_star_extras.f90:80-99)",
+        TESTHUB,
+    ],
+};
+
+/// The include all six GYRE cases call from `extras_finish_step`, cited
+/// at `star/job/`.
+macro_rules! gyre_inc {
+    ($lines:literal) => {
+        concat!("star/job/gyre_in_mesa_extras_finish_step.inc:", $lines)
+    };
+}
+
+/// The `x_*ctrl` entries of MESA's GYRE finish-step include; `order`
+/// (`x_integer_ctrl(4)`) is set by the cases and read nowhere (its use
+/// is commented out at lines 90, 125 and 135).
+const GYRE_CONTROLS: [ControlDecl; 8] = [
+    out("x_integer_ctrl(1)", "GYRE call interval", gyre_inc!("33")),
+    out(
+        "x_integer_ctrl(2)",
+        "GYRE modes printed per call",
+        gyre_inc!("103"),
+    ),
+    out("x_integer_ctrl(3)", "GYRE mode degree l", gyre_inc!("34")),
+    unread("x_integer_ctrl(4)"),
+    out(
+        "x_ctrl(1)",
+        "GYRE target-frequency message",
+        gyre_inc!("109"),
+    ),
+    out(
+        "x_ctrl(2)",
+        "GYRE growth-rate columns",
+        gyre_inc!("35, 110"),
+    ),
+    out(
+        "x_logical_ctrl(1)",
+        "GYRE call at profile saves",
+        gyre_inc!("37"),
+    ),
+    out(
+        "x_logical_ctrl(2)",
+        "GYRE eigenfunction files",
+        gyre_inc!("111"),
+    ),
+];
+
+const GYRE_NOT_WRITTEN: [&str; 3] = [
+    "GYRE mode table and the xtra/ixtra arrays it fills, read by nothing \
+     (star/job/gyre_in_mesa_extras_finish_step.inc:45-76, 139-146)",
+    "MESA ends the run when star_get_pulse_data fails \
+     (star/job/gyre_in_mesa_extras_finish_step.inc:29, 51-55); the run \
+     never calls GYRE, so that path cannot occur",
+    TESTHUB,
+];
+
+/// SHA-256 of the six identical GYRE cases' `run_star_extras.f90`.
+const GYRE_SHA: &str =
+    "83466a517973f2a6b82003c94920769f77791954405e5848114a521f3ebb380d";
+
+const GYRE: Declaration = Declaration {
+    extras_sha256: GYRE_SHA,
+    controls: &GYRE_CONTROLS,
+    not_written: &GYRE_NOT_WRITTEN,
+};
+
+/// `gyre_in_mesa_rsg` also sets the `alpha_mlt` entries of a case with
+/// `other_alpha_mlt` (`x_ctrl(21-24)`); its extras read none of them.
+const GYRE_RSG: Declaration = Declaration {
+    extras_sha256: GYRE_SHA,
+    controls: &[
+        GYRE_CONTROLS[0],
+        GYRE_CONTROLS[1],
+        GYRE_CONTROLS[2],
+        GYRE_CONTROLS[3],
+        GYRE_CONTROLS[4],
+        GYRE_CONTROLS[5],
+        GYRE_CONTROLS[6],
+        GYRE_CONTROLS[7],
+        unread("x_ctrl(21)"),
+        unread("x_ctrl(22)"),
+        unread("x_ctrl(23)"),
+        unread("x_ctrl(24)"),
+    ],
+    not_written: &GYRE_NOT_WRITTEN,
+};
+
+const HB_2M: Declaration = Declaration {
+    extras_sha256:
+        "2176023213d4aad34bb37e2ae938338b8facf46e4f069309ec0a880a1b067a6d",
+    controls: &[
+        out(
+            "x_integer_ctrl(1)",
+            "part number selecting the recorded core mass and its photo \
+             record",
+            "src/run_star_extras.f90:48, 64, 123, 232",
+        ),
+        out(
+            "x_ctrl(1)",
+            "end-of-run range check of mass_conv_core_y050",
+            "src/run_star_extras.f90:135",
+        ),
+        out(
+            "x_ctrl(2)",
+            "end-of-run range check of mass_conv_core_y050",
+            "src/run_star_extras.f90:136",
+        ),
+    ],
+    not_written: &[
+        "history column mass_conv_core_y050 (src/run_star_extras.f90:172-186), \
+         set by extras_finish_step at the first step with center_he4 < 0.5 \
+         (:232-237)",
+        "profile column zbar_div_abar (src/run_star_extras.f90:198-217)",
+        "photo record of mass_conv_core_y050 (src/run_star_extras.f90:48-67)",
+        "end-of-run range check and testhub value mass_conv_core_y050 \
+         (src/run_star_extras.f90:123-147)",
+        TESTHUB,
+    ],
+};
+
+/// The declared cases, by test-suite directory name.
+pub const DECLARED: &[(&str, &Declaration)] = &[
+    ("15M_dynamo", &DYNAMO_15M),
+    ("20M_z2m2_high_rotation", &HIGH_ROTATION_20M),
+    ("adjust_net", &ADJUST_NET),
+    ("conv_core_cpm", &CONV_CORE_CPM),
+    ("diffusion_smoothness", &DIFFUSION_SMOOTHNESS),
+    ("gyre_in_mesa_bcep", &GYRE),
+    ("gyre_in_mesa_envelope", &GYRE),
+    ("gyre_in_mesa_ms", &GYRE),
+    ("gyre_in_mesa_rsg", &GYRE_RSG),
+    ("gyre_in_mesa_spb", &GYRE),
+    ("gyre_in_mesa_wd", &GYRE),
+    ("hb_2M", &HB_2M),
+];

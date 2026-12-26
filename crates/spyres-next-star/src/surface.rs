@@ -112,10 +112,50 @@ impl TTauRelation {
 }
 
 /// MESA's `atm_T_tau_opacity`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum TTauOpacity {
     /// The outer cell's current opacity (`'fixed'`).
     Fixed,
+    /// A uniform opacity iterated to the opacity at the surface point
+    /// (`'iterated'`), from the outer cell's opacity at the start of the
+    /// step, to `errtol` within `max_iters` iterations
+    /// (`atm_T_tau_errtol`, `atm_T_tau_max_iters`;
+    /// `star/private/atm_support.f90:293-317`,
+    /// [`crate::surface_solve::iterated`]).
+    Iterated {
+        /// `atm_T_tau_errtol`.
+        errtol: f64,
+        /// `atm_T_tau_max_iters`.
+        max_iters: u32,
+    },
+    /// The opacity varying through the atmosphere: hydrostatic
+    /// equilibrium integrated inward from `tau_surf / 1e5` to `tau_surf`
+    /// to `errtol` in at most `max_steps` steps (`'varying'`;
+    /// `atm_T_tau_errtol`, `atm_T_tau_max_steps`;
+    /// `atm/private/atm_t_tau_varying.f90`,
+    /// [`crate::surface_solve::varying`]).
+    Varying {
+        /// `atm_T_tau_errtol`.
+        errtol: f64,
+        /// `atm_T_tau_max_steps`.
+        max_steps: u32,
+    },
+}
+
+impl TTauOpacity {
+    /// MESA's name of the choice, with its parameters.
+    #[must_use]
+    pub fn describe(self) -> String {
+        match self {
+            Self::Fixed => "fixed".to_owned(),
+            Self::Iterated { errtol, max_iters } => {
+                format!("iterated (errtol {errtol:e}, max_iters {max_iters})")
+            }
+            Self::Varying { errtol, max_steps } => {
+                format!("varying (errtol {errtol:e}, max_steps {max_steps})")
+            }
+        }
+    }
 }
 
 /// The `T_tau` boundary's settings.
@@ -154,9 +194,7 @@ impl Surface {
             Self::TTau(t) => format!(
                 "T_tau {} {} Pextra_factor {} tau_factor 1{}",
                 t.relation.mesa_name(),
-                match t.opacity {
-                    TTauOpacity::Fixed => "fixed",
-                },
+                t.opacity.describe(),
                 t.pextra_factor,
                 if t.surface_no_mixing {
                     " surface_no_mixing"
@@ -179,6 +217,47 @@ pub enum SurfaceError {
     /// A non-finite `ln P`, `ln T` or boundary value (`is_bad` in
     /// `eval_data` and `PT_eqns_surf`).
     NonFinite,
+    /// The EOS or the opacity failed at a point of the atmosphere
+    /// (`eos_proc`, `kap_proc`; a non-positive opacity included).
+    Microphysics,
+    /// The opacity iteration or the integration did not finish within
+    /// its limit (`max_iters`, `max_steps`).
+    NotConverged,
+    /// The structure has no atmosphere solve for this choice of opacity
+    /// (a setup error).
+    Unavailable,
+}
+
+/// An atmosphere evaluated at one surface state, with its partials in the
+/// surface luminosity and radius: the result of an opacity choice that
+/// needs the microphysics ([`crate::surface_solve`]). Under `'iterated'`
+/// the implicit dependence of the opacity on `L` and `R` is folded into
+/// the partials and the outer cell's opacity no longer enters
+/// (`atm/private/atm_t_tau_uniform.f90`, the fix-up after the
+/// iteration); under `'varying'` the partials are central differences in
+/// `ln Teff`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AtmPoint {
+    /// The surface luminosity it was evaluated at (erg s^-1).
+    pub lum: f64,
+    /// The surface `ln r` it was evaluated at.
+    pub ln_r: f64,
+    /// `ln T_surf` and its partials in `L` and `ln R`.
+    pub ln_t: [f64; 3],
+    /// `ln P_surf` and its partials in `L` and `ln R`.
+    pub ln_p: [f64; 3],
+}
+
+impl AtmPoint {
+    /// `ln T_surf` and `ln P_surf` at surface luminosity `lum` and
+    /// `ln r = ln_r` to first order about the point: exact at the point,
+    /// with its partials.
+    fn at<R: Real>(&self, lum: R, ln_r: R) -> (R, R) {
+        let c = R::cst;
+        let (dl, dr) = (lum - c(self.lum), ln_r - c(self.ln_r));
+        let lin = |v: [f64; 3]| c(v[0]) + c(v[1]) * dl + c(v[2]) * dr;
+        (lin(self.ln_t), lin(self.ln_p))
+    }
 }
 
 /// Surface values at `tau_surf`.
@@ -239,12 +318,15 @@ pub fn t_tau_fixed<R: Real>(
 /// cell centre by `dP0 = G m dm_1 / (8 pi r^4)` and
 /// `dT0 = dP0 gradT_1 T_1 / P_1`. `ln_p` and `ln_t` are the cell's, `kap`
 /// its opacity, `grad_t` the surface face's `gradT`, `lum` and `r` the
-/// face's, `m` the star's mass and `dm` the cell's (g).
+/// face's (`ln_r` with `r`), `m` the star's mass and `dm` the cell's (g).
+/// `atm` is the atmosphere at this surface state for the opacity choices
+/// that need the microphysics (unused under `'fixed'`).
 ///
 /// # Errors
 ///
-/// As [`t_tau_fixed`], and [`SurfaceError::NonFinite`] for a non-finite
-/// boundary value.
+/// As [`t_tau_fixed`], [`SurfaceError::Unavailable`] when an opacity
+/// choice other than `'fixed'` comes without `atm`, and
+/// [`SurfaceError::NonFinite`] for a non-finite boundary value.
 #[allow(clippy::too_many_arguments)]
 pub fn boundary_rows<R: Real>(
     s: &TTau,
@@ -253,17 +335,25 @@ pub fn boundary_rows<R: Real>(
     kap: R,
     grad_t: R,
     lum: R,
-    r: R,
+    (ln_r, r): (R, R),
     m: f64,
     dm: f64,
+    atm: Option<&AtmPoint>,
 ) -> Result<(R, R), SurfaceError> {
     let c = R::cst;
-    let pt = t_tau_fixed(s, s.relation.tau_base(), lum, r, m, kap)?;
+    let (temperature_surf, pressure_surf) = match (s.opacity, atm) {
+        (TTauOpacity::Fixed, _) => {
+            let pt = t_tau_fixed(s, s.relation.tau_base(), lum, r, m, kap)?;
+            (pt.ln_t, pt.ln_p)
+        }
+        (_, Some(a)) => a.at(lum, ln_r),
+        (_, None) => return Err(SurfaceError::Unavailable),
+    };
     let r2 = r * r;
     let dp0 = c(G * m * dm / (8.0 * PI)) / (r2 * r2);
     let dt0 = dp0 * grad_t * ln_t.exp() / ln_p.exp();
-    let log_pressure_bc = (pt.ln_p.exp() + dp0).ln();
-    let log_temperature_bc = (pt.ln_t.exp() + dt0).ln();
+    let log_pressure_bc = (pressure_surf.exp() + dp0).ln();
+    let log_temperature_bc = (temperature_surf.exp() + dt0).ln();
     if !(log_pressure_bc.val().is_finite()
         && log_temperature_bc.val().is_finite())
     {

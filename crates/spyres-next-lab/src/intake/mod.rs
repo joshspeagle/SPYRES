@@ -42,6 +42,7 @@ use spyres_schema::ControlValue;
 pub use table::{table_names, CaseStops, NAMED};
 
 use read::{Defaults, Effective, Entry, FType};
+use spyres_next_star::hooks::{ControlDecl, ControlUse, Declaration};
 use spyres_next_star::mesa_limits::{LimitClass, MesaLimitControls, MesaValue};
 use spyres_next_star::not_reached::{NotReached, Reach};
 use spyres_next_star::recipe::StarConfig;
@@ -73,6 +74,11 @@ pub enum Class {
         /// When MESA turns it on.
         reach: Reach,
     },
+    /// Read by the case's extras only to form output, which the run does
+    /// not write; declared by the case's hook set
+    /// ([`spyres_next_star::hooks::Declaration`]). The run starts, with
+    /// outputs missing.
+    OutputMissing(String),
     /// The case asks for what the engine does not do. `key` is the
     /// control whose full name allows it.
     Refused {
@@ -93,15 +99,17 @@ impl Class {
             Self::AtDefault(_) => "at default",
             Self::NotLookedAt => "not looked at yet",
             Self::NotReached { .. } => "not reached",
+            Self::OutputMissing(_) => "output missing",
             Self::Refused { .. } => "refused",
         }
     }
 
     fn note(&self) -> String {
         match self {
-            Self::Honoured(s) | Self::Borrowed(s) | Self::Shortcut(s) => {
-                s.clone()
-            }
+            Self::Honoured(s)
+            | Self::Borrowed(s)
+            | Self::Shortcut(s)
+            | Self::OutputMissing(s) => s.clone(),
             Self::Inert(s) | Self::AtDefault(s) => (*s).to_owned(),
             Self::NotLookedAt => {
                 "not read by the engine; no reason recorded yet".to_owned()
@@ -199,9 +207,12 @@ impl Report {
                 .join(", ")
         );
         for l in &self.lines {
-            let show =
-                matches!(l.class, Class::Refused { .. } | Class::Shortcut(_))
-                    || l.source != "default";
+            let show = matches!(
+                l.class,
+                Class::Refused { .. }
+                    | Class::Shortcut(_)
+                    | Class::OutputMissing(_)
+            ) || l.source != "default";
             if show {
                 let label = match &l.class {
                     Class::Refused { key, .. }
@@ -495,7 +506,27 @@ impl CaseConfig {
         allow: &[String],
         tdc: bool,
     ) -> Result<Self, ConfigError> {
+        Self::from_inlists_hooked(header, mesa_dir, allow, tdc, None)
+    }
+
+    /// As [`Self::from_inlists_with`], with the declaration `decl` of the
+    /// case's hook set applied before refusals are judged
+    /// ([`Self::apply_declaration`]).
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::from_inlists`] and [`Self::apply_declaration`].
+    pub fn from_inlists_hooked(
+        header: &Path,
+        mesa_dir: &Path,
+        allow: &[String],
+        tdc: bool,
+        decl: Option<&Declaration>,
+    ) -> Result<Self, ConfigError> {
         let mut case = Self::read_with(header, mesa_dir, tdc)?;
+        if let Some(d) = decl {
+            case.apply_declaration(d)?;
+        }
         // Control names as MESA writes them (any case) or as reported.
         let allow: Vec<String> =
             allow.iter().map(|a| a.to_ascii_lowercase()).collect();
@@ -542,6 +573,123 @@ impl CaseConfig {
         case.report.allowed = allow.to_vec();
         Ok(case)
     }
+}
+
+impl CaseConfig {
+    /// Applies the declaration `decl` of the case's hook set
+    /// ([`spyres_next_star::hooks`]): each `x_*ctrl` entry it declares
+    /// takes the class of its use (read by a hook: honoured; read only
+    /// for output: output missing; read by nothing: inert), entries it
+    /// declares at their default get a line, and each output it names as
+    /// not written gets an output-missing line. Set entries it does not
+    /// declare stay refused.
+    ///
+    /// # Errors
+    ///
+    /// [`ConfigError::InvalidSetting`] when the declaration names anything
+    /// but an `x_*ctrl` entry, or when the case's `src/run_star_extras.f90`
+    /// cannot be read or is not the file the declaration was written from.
+    pub fn apply_declaration(
+        &mut self,
+        decl: &Declaration,
+    ) -> Result<(), ConfigError> {
+        let dir = self
+            .report
+            .header
+            .parent()
+            .map_or_else(PathBuf::new, Path::to_path_buf);
+        let path = dir.join("src").join("run_star_extras.f90");
+        let bytes =
+            std::fs::read(&path).map_err(|e| ConfigError::InvalidSetting {
+                name: "run_star_extras",
+                value: format!("{}: {e}", path.display()),
+            })?;
+        let got = crate::sha256::hex_digest(&bytes);
+        if got != decl.extras_sha256 {
+            return Err(ConfigError::InvalidSetting {
+                name: "run_star_extras",
+                value: format!(
+                    "{} has SHA-256 {got}; the case's hook declaration was \
+                     written from {}",
+                    path.display(),
+                    decl.extras_sha256
+                ),
+            });
+        }
+        // A declaration speaks only for the case's own entries: no engine
+        // control can be declared honoured, output-only or inert.
+        if let Some(c) = decl.controls.iter().find(|c| !is_x_entry(c.name)) {
+            return Err(ConfigError::InvalidSetting {
+                name: "run_star_extras",
+                value: format!(
+                    "the case's hook declaration names {}, which is not an \
+                     x_ctrl, x_integer_ctrl, x_logical_ctrl or \
+                     x_character_ctrl entry",
+                    c.name
+                ),
+            });
+        }
+        let class_of = |c: &ControlDecl| match c.usage {
+            ControlUse::Hook(h) => Class::Honoured(format!(
+                "read by the case hook {h} ({})",
+                c.reads
+            )),
+            ControlUse::OutputOnly(what) => Class::OutputMissing(format!(
+                "read only for output the run does not write: {what} ({})",
+                c.reads
+            )),
+            ControlUse::Unread => Class::Inert(
+                "set by the case; read by nothing in its run_star_extras \
+                 (declared by its hook set)",
+            ),
+        };
+        for c in decl.controls {
+            match self
+                .report
+                .lines
+                .iter_mut()
+                .find(|l| l.group == "controls" && l.name == c.name)
+            {
+                Some(l) => l.class = class_of(c),
+                None => self.report.lines.push(Line {
+                    group: "controls",
+                    name: c.name.to_owned(),
+                    value: "(default)".to_owned(),
+                    source: "default".to_owned(),
+                    class: class_of(c),
+                }),
+            }
+        }
+        for what in decl.not_written {
+            self.report.lines.push(Line {
+                group: "extras",
+                name: "run_star_extras".to_owned(),
+                value: String::new(),
+                source: path.display().to_string(),
+                class: Class::OutputMissing(format!("not written: {what}")),
+            });
+        }
+        Ok(())
+    }
+}
+
+/// Whether `name` is an `x_*ctrl(n)` entry, `n` a positive integer, in
+/// the intake's lower-case spelling.
+fn is_x_entry(name: &str) -> bool {
+    [
+        "x_ctrl(",
+        "x_integer_ctrl(",
+        "x_logical_ctrl(",
+        "x_character_ctrl(",
+    ]
+    .iter()
+    .find_map(|p| name.strip_prefix(p))
+    .and_then(|rest| rest.strip_suffix(')'))
+    .is_some_and(|n| {
+        !n.is_empty()
+            && n.bytes().all(|b| b.is_ascii_digit())
+            && n.parse::<usize>().is_ok_and(|v| v > 0)
+    })
 }
 
 fn values_set(v: &CaseValues<'_>, group: &str, name: &str) -> Vec<usize> {

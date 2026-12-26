@@ -1,0 +1,147 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Case hooks of MESA `26.4.1` test cases for the `spyres` engine
+//! (`#2225`).
+//!
+//! Each case whose `run_star_extras.f90` does more than MESA's template
+//! has a [`StarHooks`] set here: its declaration says what the extras do
+//! with every `x_*ctrl` entry the case sets and which outputs the run does
+//! not write, and its hooks reproduce what the engine can call. The
+//! declarations were written from a full reading of each file at MESA
+//! `26.4.1`; each cites the upstream `file:line` of every read, and the
+//! case intake refuses a declaration for any other version of the file
+//! (by SHA-256).
+
+#![forbid(unsafe_code)]
+
+mod output_only;
+mod stops;
+
+use std::fmt::Write as _;
+
+use spyres_next_star::hooks::{ControlUse, Declaration, StarHooks};
+
+pub use output_only::{Declared, DECLARED};
+pub use stops::{
+    has_ignited, signed_log, wd_aic_test, CburnInward, CepheidBlueLoop,
+    ShockStop, WdAic, WdAicCentre,
+};
+
+/// The values of the case's `x_*ctrl` entries that hooks read, by intake
+/// name (`x_ctrl(9)`), as the case intake reports them.
+pub trait CaseValues {
+    /// The value of `name` as text, `None` when the intake has no line
+    /// for it.
+    fn value(&self, name: &str) -> Option<String>;
+}
+
+/// The hook set of the case in directory `case` (the test-suite
+/// directory name), built from its values; `None` when the case has none
+/// here.
+///
+/// # Errors
+/// When a value a hook reads cannot be parsed.
+pub fn hooks_for(
+    case: &str,
+    values: &dyn CaseValues,
+) -> Result<Option<Box<dyn StarHooks>>, String> {
+    if let Some(h) = stops::for_case(case, values)? {
+        return Ok(Some(h));
+    }
+    Ok(DECLARED
+        .iter()
+        .find(|(name, _)| *name == case)
+        .map(|(_, d)| Box::new(Declared(d)) as Box<dyn StarHooks>))
+}
+
+/// The cases with hooks that run, by test-suite directory name.
+pub const HOOKED: [&str; 4] = [
+    "hse_riemann",
+    "wd_aic",
+    "5M_cepheid_blue_loop",
+    "cburn_inward",
+];
+
+struct Unset;
+
+impl CaseValues for Unset {
+    fn value(&self, _name: &str) -> Option<String> {
+        None
+    }
+}
+
+/// Every declared case with its declaration, the hooked cases included.
+///
+/// # Panics
+/// Never: the hooked cases build from unset values.
+#[must_use]
+pub fn all_declarations() -> Vec<(&'static str, Declaration)> {
+    let mut v: Vec<(&'static str, Declaration)> =
+        DECLARED.iter().map(|(c, d)| (*c, **d)).collect();
+    for case in HOOKED {
+        let h = hooks_for(case, &Unset)
+            .expect("unset values parse")
+            .expect("a hooked case has hooks");
+        v.push((case, *h.declaration()));
+    }
+    v
+}
+
+/// A JSON string literal of `s`.
+fn json_str(s: &str) -> String {
+    let mut out = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            c if u32::from(c) < 0x20 => {
+                let _ = write!(out, "\\u{:04x}", u32::from(c));
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// All declarations as a JSON array of objects `{case, extras_sha256,
+/// controls: [{name, usage, hook_or_output, reads}], not_written}`, for
+/// tools that apply them through the case intake's `apply_declaration`.
+#[must_use]
+pub fn declarations_json() -> String {
+    let cases: Vec<String> = all_declarations()
+        .iter()
+        .map(|(case, d)| {
+            let controls: Vec<String> = d
+                .controls
+                .iter()
+                .map(|c| {
+                    let (usage, what) = match c.usage {
+                        ControlUse::Hook(h) => ("hook", h),
+                        ControlUse::OutputOnly(w) => ("output_only", w),
+                        ControlUse::Unread => ("unread", ""),
+                    };
+                    format!(
+                        "{{\"name\": {}, \"usage\": {}, \"hook_or_output\": {}, \
+                         \"reads\": {}}}",
+                        json_str(c.name),
+                        json_str(usage),
+                        json_str(what),
+                        json_str(c.reads)
+                    )
+                })
+                .collect();
+            let not_written: Vec<String> =
+                d.not_written.iter().map(|w| json_str(w)).collect();
+            format!(
+                "  {{\"case\": {}, \"extras_sha256\": {}, \"controls\": [{}], \
+                 \"not_written\": [{}]}}",
+                json_str(case),
+                json_str(d.extras_sha256),
+                controls.join(", "),
+                not_written.join(", ")
+            )
+        })
+        .collect();
+    format!("[\n{}\n]\n", cases.join(",\n"))
+}
