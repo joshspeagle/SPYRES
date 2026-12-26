@@ -1,0 +1,244 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The case declarations against the MESA `26.4.1` test inputs (`#2225`):
+//! each was written from the case's own `run_star_extras.f90` (by
+//! SHA-256), declares every `x_*ctrl` entry any of the case's inlists
+//! sets, cites upstream lines that do read each entry it says is read,
+//! and leaves the case intake with no refused `x_*ctrl` entry in any part.
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+use spyres_extras_next::{all_declarations, declarations_json};
+use spyres_next_lab::intake::{CaseConfig, Class};
+use spyres_next_star::hooks::{ControlUse, Declaration};
+
+fn inputs() -> PathBuf {
+    spyres_utils::resolve_mesa_test_inputs_dir()
+}
+
+fn case_dir(case: &str) -> PathBuf {
+    inputs().join("star/test_suite").join(case)
+}
+
+/// Every declared case with its declaration, the stop hooks included.
+fn all() -> Vec<(&'static str, Declaration)> {
+    all_declarations()
+}
+
+fn inlist_files(dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for sub in [dir.to_path_buf(), dir.join("inlists")] {
+        let Ok(rd) = std::fs::read_dir(&sub) else {
+            continue;
+        };
+        for e in rd.flatten() {
+            let p = e.path();
+            let name = p.file_name().unwrap().to_string_lossy().into_owned();
+            if p.is_file() && name.starts_with("inlist") {
+                out.push(p);
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+/// `x_*ctrl(n)` assignments in `text`, comments dropped, lower case.
+fn x_entries(text: &str) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    for line in text.lines() {
+        let code = line.split('!').next().unwrap_or("").trim().to_lowercase();
+        for kind in [
+            "x_ctrl",
+            "x_integer_ctrl",
+            "x_logical_ctrl",
+            "x_character_ctrl",
+        ] {
+            let Some(rest) = code.strip_prefix(kind) else {
+                continue;
+            };
+            let rest = rest.trim_start();
+            let Some(rest) = rest.strip_prefix('(') else {
+                continue;
+            };
+            let Some((idx, after)) = rest.split_once(')') else {
+                continue;
+            };
+            if after.trim_start().starts_with('=') {
+                out.insert(format!("{kind}({})", idx.trim()));
+            }
+        }
+    }
+    out
+}
+
+/// Whether `line` reads entry `name` (`x_ctrl(9)`), spaces ignored.
+fn reads(line: &str, name: &str) -> bool {
+    let code: String = line
+        .split('!')
+        .next()
+        .unwrap_or("")
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect::<String>()
+        .to_lowercase();
+    code.contains(&format!("%{name}"))
+}
+
+#[test]
+fn each_declaration_is_for_the_case_s_own_extras_file() {
+    for (case, d) in all() {
+        let bytes =
+            std::fs::read(case_dir(case).join("src/run_star_extras.f90"))
+                .unwrap();
+        assert_eq!(
+            spyres_next_lab::sha256::hex_digest(&bytes),
+            d.extras_sha256,
+            "{case}"
+        );
+    }
+}
+
+#[test]
+fn every_entry_any_inlist_sets_is_declared() {
+    for (case, d) in all() {
+        let mut set = BTreeSet::new();
+        for f in inlist_files(&case_dir(case)) {
+            set.extend(x_entries(&std::fs::read_to_string(&f).unwrap()));
+        }
+        assert!(!set.is_empty(), "{case}: no x_*ctrl entry found");
+        for e in &set {
+            assert!(d.control(e).is_some(), "{case}: {e} not declared");
+        }
+    }
+}
+
+#[test]
+fn every_cited_read_line_reads_its_entry() {
+    let mut checked = 0;
+    for (case, d) in all() {
+        for c in d.controls {
+            if c.usage == ControlUse::Unread {
+                assert!(c.reads.is_empty(), "{case} {}", c.name);
+                continue;
+            }
+            // `path:a, b, c`
+            let (path, lines) = c.reads.split_once(':').unwrap();
+            let file = if path.starts_with("src/") {
+                case_dir(case).join(path)
+            } else {
+                inputs().join(path)
+            };
+            let text = std::fs::read_to_string(&file).unwrap();
+            let all_lines: Vec<&str> = text.lines().collect();
+            for n in lines.split(',') {
+                let n: usize = n.trim().parse().unwrap();
+                assert!(
+                    reads(all_lines[n - 1], c.name),
+                    "{case} {}: {path}:{n} is {:?}",
+                    c.name,
+                    all_lines[n - 1]
+                );
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked >= 13, "{checked}");
+}
+
+#[test]
+fn no_entry_is_read_anywhere_else_in_the_case_s_extras() {
+    // A declared entry's upstream reads are all cited: no other line of
+    // the case's extras file reads it.
+    for (case, d) in all() {
+        let text = std::fs::read_to_string(
+            case_dir(case).join("src/run_star_extras.f90"),
+        )
+        .unwrap();
+        for c in d.controls {
+            let cited: BTreeSet<usize> = c
+                .reads
+                .split_once(':')
+                .filter(|(p, _)| p.starts_with("src/run_star_extras.f90"))
+                .map_or_else(BTreeSet::new, |(_, l)| {
+                    l.split(',').map(|n| n.trim().parse().unwrap()).collect()
+                });
+            for (i, line) in text.lines().enumerate() {
+                if reads(line, c.name) {
+                    assert!(
+                        cited.contains(&(i + 1)),
+                        "{case} {}: uncited read at line {}",
+                        c.name,
+                        i + 1
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Every part the intake can read today has no refused `x_*ctrl` entry
+/// after the case's declaration, and some output-missing line. Parts the
+/// intake cannot read yet (a missing `&eos` or `&kap` namelist, a reader
+/// limit outside the hooks) are skipped by name of the error, and every
+/// case keeps at least one checked part.
+#[test]
+fn every_readable_part_has_no_refused_x_entry_after_its_declaration() {
+    let mut parts = 0;
+    for (case, d) in all() {
+        let mut checked = 0;
+        for f in inlist_files(&case_dir(case)) {
+            if !f.to_string_lossy().ends_with("_header") {
+                continue;
+            }
+            let mut c = match CaseConfig::read(&f, &inputs()) {
+                Ok(c) => c,
+                Err(e) if e.to_string().contains("namelist") => continue,
+                Err(e) => panic!("{}: {e}", f.display()),
+            };
+            c.apply_declaration(&d).unwrap();
+            for l in &c.report.lines {
+                if l.name.starts_with("x_") {
+                    assert!(
+                        !matches!(l.class, Class::Refused { .. }),
+                        "{}: {} {:?}",
+                        f.display(),
+                        l.name,
+                        l.class
+                    );
+                }
+            }
+            assert!(c
+                .report
+                .lines
+                .iter()
+                .any(|l| matches!(l.class, Class::OutputMissing(_))));
+            checked += 1;
+        }
+        assert!(checked > 0, "{case}: no part the intake can read");
+        parts += checked;
+    }
+    assert!(parts >= 13, "{parts}");
+}
+
+/// The JSON listing holds every declared case once, each control and
+/// output, and parses as the expected shape (checked by structure, not by
+/// a JSON library: one object per case, balanced brackets).
+#[test]
+fn the_json_listing_has_every_case_and_entry() {
+    let j = declarations_json();
+    let all = all_declarations();
+    assert_eq!(j.matches("\"case\": ").count(), all.len());
+    for (case, d) in &all {
+        assert_eq!(j.matches(&format!("\"case\": \"{case}\"")).count(), 1);
+        assert!(j.contains(d.extras_sha256));
+        for c in d.controls {
+            assert!(j.contains(&format!("\"name\": \"{}\"", c.name)));
+        }
+    }
+    let n_out: usize = all.iter().map(|(_, d)| d.not_written.len()).sum();
+    assert!(j.matches("testhub.yml").count() >= all.len());
+    assert!(n_out >= all.len());
+    assert_eq!(j.matches('[').count(), j.matches(']').count());
+    assert_eq!(j.matches('{').count(), j.matches('}').count());
+}

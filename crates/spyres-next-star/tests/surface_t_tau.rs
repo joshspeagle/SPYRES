@@ -25,6 +25,7 @@ use spyres_next_star::consts::YEAR;
 use spyres_next_star::physics::{StarStructure, StructureScratch};
 use spyres_next_star::run::Micro;
 use spyres_next_star::surface::{Surface, TTau, TTauOpacity, TTauRelation};
+use spyres_next_star::surface_solve::AtmMicro;
 use spyres_next_star::StarConfig;
 use spyres_next_toy::model::zams_model;
 use spyres_next_toy::recipe::ToyConfig;
@@ -105,6 +106,14 @@ fn prepared(surface: Surface) -> (StarStructure, State, State, Micro) {
     let mut phys =
         StarStructure::new(cfg.conv, micro.net.clone(), micro.eos.clone());
     phys.surface = surface;
+    if let Surface::TTau(t) = surface {
+        if t.opacity != TTauOpacity::Fixed {
+            phys.atm_micro = Some(AtmMicro::new(
+                micro.eos.fast().cloned().expect("fast EOS"),
+                micro.kap.clone(),
+            ));
+        }
+    }
     let mut w = CostCounters::default();
     Physics::<Exact>::prepare(&mut phys, &start, &d0, &mut w).expect("prepare");
     let mut trial = start.clone();
@@ -141,6 +150,11 @@ fn t_tau(
 /// The outer cell's pressure and temperature rows: the analytic partials
 /// in its own unknowns against central differences.
 fn check_partials(surface: Surface) {
+    check_partials_to(surface, 1e-5);
+}
+
+/// [`check_partials`] to relative tolerance `tol`.
+fn check_partials_to(surface: Surface, tol: f64) {
     let (phys, start, trial, micro) = prepared(surface);
     let layout = layout(&phys);
     let nz = trial.n_zones();
@@ -174,7 +188,7 @@ fn check_partials(surface: Surface) {
             let scale =
                 an.abs().max(fd.abs()).max(1e-12 * f0[i].abs().max(1.0) / h);
             assert!(
-                (an - fd).abs() <= 1e-5 * scale,
+                (an - fd).abs() <= tol * scale,
                 "{surface:?}: row {i}, unknown {v:?}: analytic {an:e}, finite difference {fd:e}"
             );
             if an != 0.0 {
@@ -227,6 +241,55 @@ fn a_surface_state_the_atmosphere_cannot_serve_is_a_recoverable_failure() {
     trial.lum[0] = -trial.lum[0].abs();
     let e = eval(&phys, &micro, &start, &trial, None)
         .expect_err("a negative surface luminosity was accepted");
+    assert!(e.is_recoverable(), "{e}");
+    assert!(e.to_string().contains("atmosphere"), "{e}");
+}
+
+fn with_opacity(opacity: TTauOpacity, relation: TTauRelation) -> Surface {
+    Surface::TTau(TTau {
+        relation,
+        opacity,
+        pextra_factor: 1.0,
+        surface_no_mixing: false,
+    })
+}
+
+#[test]
+fn the_iterated_atmosphere_rows_match_finite_differences() {
+    // A tight tolerance, so the converged opacity is smooth in the
+    // unknowns at the finite-difference step.
+    let o = TTauOpacity::Iterated {
+        errtol: 1e-13,
+        max_iters: 400,
+    };
+    for rel in [TTauRelation::Eddington, TTauRelation::KrishnaSwamy] {
+        check_partials(with_opacity(o, rel));
+    }
+}
+
+#[test]
+fn the_varying_atmosphere_rows_match_finite_differences() {
+    // Its own partials are central differences in ln Teff (step 1e-4),
+    // integrated to 1e-11: they agree with differences of the rows to
+    // about 1e-11 / 1e-4.
+    let o = TTauOpacity::Varying {
+        errtol: 1e-11,
+        max_steps: 20_000,
+    };
+    check_partials_to(with_opacity(o, TTauRelation::Eddington), 1e-4);
+}
+
+#[test]
+fn an_atmosphere_that_does_not_converge_is_a_recoverable_failure() {
+    // One iteration cannot reach the tolerance.
+    let o = TTauOpacity::Iterated {
+        errtol: 1e-14,
+        max_iters: 1,
+    };
+    let (phys, start, trial, micro) =
+        prepared(with_opacity(o, TTauRelation::Eddington));
+    let e = eval(&phys, &micro, &start, &trial, None)
+        .expect_err("an unconverged atmosphere was accepted");
     assert!(e.is_recoverable(), "{e}");
     assert!(e.to_string().contains("atmosphere"), "{e}");
 }

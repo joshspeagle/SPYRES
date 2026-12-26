@@ -1169,11 +1169,51 @@ fn the_atmosphere_is_taken_for_t_tau_fixed_and_refused_otherwise() {
             surface_no_mixing: true,
         })
     );
+    // 'iterated' and 'varying' with MESA's defaults
+    // (controls.defaults: errtol 1e-7, max_iters 50, max_steps 500) and
+    // as set.
+    for (controls, want) in [
+        (
+            "  atm_T_tau_opacity = 'iterated'\n",
+            TTauOpacity::Iterated {
+                errtol: 1e-7,
+                max_iters: 50,
+            },
+        ),
+        (
+            "  atm_T_tau_opacity = 'iterated'\n  atm_T_tau_errtol = 1d-9\n  \
+             atm_T_tau_max_iters = 7\n  atm_T_tau_max_steps = 3\n",
+            TTauOpacity::Iterated {
+                errtol: 1e-9,
+                max_iters: 7,
+            },
+        ),
+        (
+            "  atm_T_tau_opacity = 'varying'\n",
+            TTauOpacity::Varying {
+                errtol: 1e-7,
+                max_steps: 500,
+            },
+        ),
+    ] {
+        let c = read(controls);
+        assert!(
+            c.report
+                .refused_keys()
+                .iter()
+                .all(|k| !k.starts_with("atm")),
+            "{controls}: {:?}",
+            c.report.refused_keys()
+        );
+        let Surface::TTau(t) = c.config.surface else {
+            panic!("{controls}: {:?}", c.config.surface);
+        };
+        assert_eq!(t.opacity, want, "{controls}");
+    }
     // What is not implemented stays refused, under its own name, and the
     // boundary stays grey.
     for (controls, key) in [
-        ("  atm_T_tau_opacity = 'iterated'\n", "atm_t_tau_opacity"),
-        ("  atm_T_tau_opacity = 'varying'\n", "atm_t_tau_opacity"),
+        ("  atm_T_tau_opacity = 'bogus'\n", "atm_t_tau_opacity"),
         ("  atm_option = 'table'\n", "atm_option"),
         ("  atm_option = 'irradiated_grey'\n", "atm_option"),
         ("  atm_T_tau_relation = 'Bogus'\n", "atm_t_tau_relation"),

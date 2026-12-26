@@ -137,3 +137,266 @@ fn the_t_tau_kernel_matches_the_frozen_atmosphere_at_captured_surface_states() {
     }
     println!("{n} comparisons over {} captured states", states.len());
 }
+
+/// The outer cell of up to `n` captured models: model, `L`, `ln r`, `M`,
+/// opacity, `ln rho`, `ln T` and mass fractions.
+type Outer = (u64, f64, f64, f64, f64, f64, f64, Vec<f64>);
+
+fn outer_cells(dir: &Path, micro: &Micro, n: usize) -> Vec<Outer> {
+    let mut out = Vec::new();
+    for model in (1..=2000).step_by(17) {
+        let Ok(s) = load_start(dir, model) else {
+            continue;
+        };
+        let (d, _) = micro.evaluate(&s).expect("microphysics");
+        let m: f64 = s.dm.iter().sum::<f64>() + s.inner.m;
+        let xa = (0..s.x.n_species()).map(|i| s.x.get(i, 0)).collect();
+        out.push((
+            model,
+            s.lum[0],
+            s.ln_r[0],
+            m,
+            d.kap.kap.val[0],
+            s.ln_rho[0],
+            s.ln_t[0],
+            xa,
+        ));
+        if out.len() == n {
+            break;
+        }
+    }
+    out
+}
+
+/// `'iterated'` and `'varying'` (`spyres_next_star::surface_solve`)
+/// against the frozen atmosphere with the same microphysics: the frozen
+/// routines call back into this crate's EOS (the density at the point's
+/// gas pressure, by the same Newton iteration from the same first guess)
+/// and opacity, so the comparison is of the two algorithms. `'iterated'`
+/// agrees to round-off; `'varying'`, whose integrator differs (MESA's
+/// `dopri5` there, an embedded Dormand-Prince pair here, both at
+/// `errtol`), to the integration tolerance, at MESA's default `1e-7` and at
+/// `1e-10` ([`bound_for`]). The `'varying'` partials are compared in
+/// MESA's form, the `ln Teff` term only.
+#[test]
+fn the_iterated_and_varying_atmospheres_match_the_frozen_atmosphere_with_the_same_microphysics(
+) {
+    use spyres_atm::{AtmEosCallbackResult, AtmKapCallbackResult};
+    use spyres_next_star::consts::A_RAD;
+    use spyres_next_star::predictive_trial::solve_pgas_t;
+    use spyres_next_star::surface_solve::{
+        iterated, varying_parts, AtmMicro, OuterCell,
+    };
+    let Some(dir) = capture_dir() else { return };
+    let cfg = StarConfig::new("basic.net", 0.02, 2.0);
+    let micro = Micro::new(&cfg).expect("microphysics");
+    let fast = micro.eos.fast().cloned().expect("fast EOS");
+    let am = AtmMicro::new(fast.clone(), micro.kap.clone());
+    let cells = outer_cells(&dir, &micro, 6);
+    assert!(cells.len() >= 4, "only {} captured states", cells.len());
+    let p = |v: f64| Plain::<Exact>::new(v);
+    let i_pgas = 0; // `spyres_eos::I_LN_PGAS`
+    let mut n = 0;
+    let mut worst = std::collections::BTreeMap::new();
+    for (model, l, ln_r, m, kap, ln_rho, ln_t, xa) in &cells {
+        let r = p(*ln_r).exp().val();
+        let teff = spyres_atm::atm_black_body_t(l.max(1.0), r);
+        // The cell as the first density guess's reference.
+        let ref_pgas =
+            fast.eval_zone(*ln_rho, *ln_t, xa, 0).unwrap().res[i_pgas];
+        let cell = OuterCell {
+            xa,
+            ln_rho: *ln_rho,
+            ln_t: *ln_t,
+            kap_start: *kap,
+        };
+        for (opacity, what, errtol) in [
+            ("iterated", 0, 1e-7),
+            ("varying", 1, 1e-7),
+            ("varying", 1, 1e-10),
+        ] {
+            for rel in [TTauRelation::Eddington, TTauRelation::SolarHopf] {
+                let (iters, steps) = (50, 5000);
+                let s = TTau {
+                    relation: rel,
+                    opacity: if what == 0 {
+                        TTauOpacity::Iterated {
+                            errtol,
+                            max_iters: iters,
+                        }
+                    } else {
+                        TTauOpacity::Varying {
+                            errtol,
+                            max_steps: steps,
+                        }
+                    },
+                    pextra_factor: 1.0,
+                    surface_no_mixing: false,
+                };
+                // MESA's form of the partials: under 'varying' the Teff
+                // term only (`varying` adds the gravity term).
+                let ours = if what == 0 {
+                    let a = iterated(
+                        &am,
+                        &s,
+                        (errtol, iters),
+                        *l,
+                        *ln_r,
+                        *m,
+                        &cell,
+                    )
+                    .expect("ours");
+                    (a.ln_t, a.ln_p)
+                } else {
+                    let v = varying_parts(
+                        &am,
+                        &s,
+                        (errtol, steps),
+                        *l,
+                        *ln_r,
+                        *m,
+                        &cell,
+                    )
+                    .expect("ours");
+                    let (a, b) = (0.25 / l, -0.5);
+                    (
+                        [v.ln_t, v.dlnt_dlnteff * a, v.dlnt_dlnteff * b],
+                        [v.ln_p, v.dlnp_dlnteff * a, v.dlnp_dlnteff * b],
+                    )
+                };
+                let last = std::cell::Cell::new(None::<f64>);
+                let eos = |ln_p: f64, lnt: f64| {
+                    let t = p(lnt).exp().val();
+                    let pgas = (p(ln_p).exp().val()
+                        - A_RAD * t * t * t * t / 3.0)
+                        .max(1e-99);
+                    let target = p(pgas).ln().val();
+                    let guess = last
+                        .get()
+                        .unwrap_or(ln_rho + (target - ref_pgas) - (lnt - ln_t));
+                    let (lr, z, _) =
+                        solve_pgas_t(&fast, target, lnt, xa, guess, 0)
+                            .map_err(|e| {
+                                spyres_atm::AtmError::CallbackError {
+                                    context: "eos",
+                                    detail: e,
+                                }
+                            })?;
+                    last.set(Some(lr));
+                    Ok(AtmEosCallbackResult {
+                        ln_rho: lr,
+                        res: z.res,
+                        dres_dln_rho: z.d_dlnd,
+                        dres_dln_t: z.d_dln_t,
+                    })
+                };
+                let kapf = |lr: f64, lnt: f64, e: &AtmEosCallbackResult| {
+                    let ix = |i: usize| {
+                        [e.res[i], e.dres_dln_rho[i], e.dres_dln_t[i]]
+                    };
+                    let k = micro
+                        .kap
+                        .zone(
+                            xa,
+                            lr,
+                            lnt,
+                            ix(spyres_atm_idx::LN_FREE_E),
+                            ix(spyres_atm_idx::ETA),
+                            0,
+                        )
+                        .map_err(|e| spyres_atm::AtmError::CallbackError {
+                            context: "kap",
+                            detail: e.to_string(),
+                        })?;
+                    Ok(AtmKapCallbackResult {
+                        kap: k[0],
+                        dlnkap_dln_rho: k[1],
+                        dlnkap_dln_t: k[2],
+                    })
+                };
+                let frozen = spyres_atm::eval_t_tau_atm(
+                    rel.tau_base(),
+                    *l,
+                    r,
+                    *m,
+                    spyres_next_star::consts::G,
+                    *kap,
+                    1.0,
+                    rel.mesa_name(),
+                    opacity,
+                    eos,
+                    kapf,
+                    errtol,
+                    iters as usize,
+                    steps as usize,
+                    false,
+                    teff,
+                )
+                .expect("frozen atmosphere");
+                let (ot, op) = ours;
+                let pairs = [
+                    (ot[0], frozen.ln_t, "ln T", 0),
+                    (op[0], frozen.ln_p, "ln P", 0),
+                    (ot[1], frozen.dln_t_dl, "dlnT/dL", 1),
+                    (ot[2], frozen.dln_t_dln_r, "dlnT/dlnR", 1),
+                    (op[1], frozen.dln_p_dl, "dlnP/dL", 1),
+                    (op[2], frozen.dln_p_dln_r, "dlnP/dlnR", 1),
+                ];
+                for (a, b, name, kind) in pairs {
+                    let rel_d = (a - b).abs() / b.abs().max(1e-300);
+                    let key = (opacity, errtol.to_bits(), kind);
+                    let e = worst.entry(key).or_insert((0.0, String::new()));
+                    if rel_d > e.0 {
+                        *e = (rel_d, format!("model {model} {rel:?} {name}: ours {a:e} frozen {b:e}"));
+                    }
+                }
+                assert_eq!(frozen.dln_p_dln_kap, 0.0);
+                n += 1;
+            }
+        }
+    }
+    println!("{n} comparisons over {} captured states", cells.len());
+    for ((opacity, tol, kind), (d, at)) in &worst {
+        let tol = f64::from_bits(*tol);
+        let what = if *kind == 0 { "values" } else { "partials" };
+        println!("{opacity} errtol {tol:e} {what}: largest relative difference {d:.3e} ({at})");
+    }
+    for ((opacity, tol, kind), (d, at)) in &worst {
+        let tol = f64::from_bits(*tol);
+        let bound = bound_for(opacity, tol, *kind);
+        assert!(
+            *d <= bound,
+            "{opacity} errtol {tol:e}: {d:e} > {bound:e} at {at}"
+        );
+    }
+}
+
+/// The relative agreement each comparison is held to.
+///
+/// - `'iterated'`: the same algorithm on the same microphysics from the
+///   same first guess, so round-off only: `1e-12` (measured on this
+///   capture: values 1.1e-15, partials 6.6e-14).
+/// - `'varying'` values: each integrator holds its local error to
+///   `errtol (1 + |ln P|)` per step, and its global error stays within a
+///   few times that, so `ln P` (about 11) differs by up to about
+///   `10 errtol` relative; held to `30 errtol` (measured 2.2 errtol at
+///   1e-7, 8.9 errtol at 1e-10).
+/// - `'varying'` partials: differences of three integrations over a span
+///   of `2e-4` in `ln Teff`, each `ln P` uncertain by about
+///   `100 errtol`, so `d ln P / d ln Teff` (of order one) is uncertain by
+///   about `5e5 errtol`; held to `1e6 errtol` (measured 8.2e4 errtol at
+///   1e-7, 2.3e5 errtol at 1e-10).
+fn bound_for(opacity: &str, errtol: f64, kind: u8) -> f64 {
+    match (opacity, kind) {
+        ("iterated", _) => 1e-12,
+        (_, 0) => 30.0 * errtol,
+        _ => 1e6 * errtol,
+    }
+}
+
+/// Indices of the frozen EOS results the opacity reads
+/// (`spyres_eos::{I_LN_FREE_E, I_ETA}`).
+mod spyres_atm_idx {
+    pub const LN_FREE_E: usize = 4;
+    pub const ETA: usize = 5;
+}
