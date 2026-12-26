@@ -12,7 +12,8 @@ Subcommands:
 ``plan``
     Reads ``CASE``, ``OVERLAYS_JSON``, ``BASE_OVERLAY_JSON``,
     ``PHOTO_RESTART_MODEL``, ``TARGET_INLIST``, ``TIMEOUT_SEC``,
-    ``MAX_RSS_GB``, ``WRITE_PROFILES``, ``RESPECT_INTERVALS``,
+    ``MAX_RSS_GB``, ``WRITE_PROFILES``, ``KEEP_ARTIFACTS``,
+    ``RESPECT_INTERVALS``,
     ``ALLOW_UNSUPPORTED_CONTROLS``, ``ALLOW_MAX_MODEL_NUMBER``, and
     ``HISTORY_INTERVAL_ONE`` from the environment, validates them fail-closed,
     and appends workflow outputs (including the JSON job matrix) to
@@ -316,6 +317,7 @@ def plan(env: Mapping[str, str], root: pathlib.Path) -> dict[str, str]:
         env, "HISTORY_INTERVAL_ONE", default=True
     )
     write_profiles = _parse_bool_env(env, "WRITE_PROFILES", default=False)
+    keep_artifacts = _parse_bool_env(env, "KEEP_ARTIFACTS", default=False)
     respect_intervals = _parse_bool_env(env, "RESPECT_INTERVALS", default=True)
     allow_unsupported = _parse_bool_env(
         env, "ALLOW_UNSUPPORTED_CONTROLS", default=False
@@ -446,6 +448,7 @@ def plan(env: Mapping[str, str], root: pathlib.Path) -> dict[str, str]:
         "target_inlist": target_inlist,
         "history_interval_one": "true" if history_interval_one else "false",
         "write_profiles": "true" if write_profiles else "false",
+        "keep_artifacts": "true" if keep_artifacts else "false",
         "respect_intervals": "true" if respect_intervals else "false",
         "allow_unsupported_controls": (
             "true" if allow_unsupported else "false"
