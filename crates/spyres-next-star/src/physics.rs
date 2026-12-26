@@ -2997,6 +2997,54 @@ impl StarStructure {
     }
 }
 
+/// Fraction `f` of the internal energy inside a face, per step, below
+/// which its luminosity correction is not resolved (`#2225`): the scale of
+/// face `k`'s luminosity in the Newton norm is at least `f E_in,k / dt`,
+/// `E_in,k = sum_{j >= k} e_start,j dm_j` (erg). The energy row of each
+/// cell carries `dm (e - e_start) / dt` and the work term of the same
+/// size, and the EOS gives `e` and `P / rho` with a noise of up to `64 u`
+/// of their value (measured on a 1 Msun ZAMS model: rms about the local
+/// linear trend in `T` of 22 to 31 `u` median, 51 `u` largest, `#2225`).
+/// The luminosity through face `k` sums the rows inside it, so its noise
+/// is at most `2 * 64 u E_in,k / dt`, and in the weighted norm at most
+/// `2 * 64 u / f`. Setting that ten times below the Newton stop
+/// (`STOP_FRACTION * newton_target = 1e-7` by default) gives
+/// `f = 10 * 2 * 64 u / 1e-7`, about `1.4e-6`. MESA judges the same row as
+/// an energy error relative to the cell's own energy over the step
+/// (`set_energy_eqn_scal`, `star/private/star_utils.f90:3678-3697`).
+pub const LUM_NOISE_FRACTION: f64 =
+    10.0 * 2.0 * 64.0 * (f64::EPSILON / 2.0) / 1e-7;
+
+impl StarStructure {
+    /// Lowers the weight of each face's luminosity in the Newton norm to
+    /// `dt / (f E_in,k)` where that is smaller ([`LUM_NOISE_FRACTION`]),
+    /// so that EOS noise, which grows as `1 / dt` in the luminosity, does
+    /// not hold the norm above the stop on short steps. Steps long enough
+    /// that `f E_in,k / dt` stays below the luminosity scale keep their
+    /// weights.
+    fn lum_noise_weights(&self, layout: &Layout, w: &mut [f64]) {
+        let Some(o) = layout.offset(VarClass::Structure(StructVar::Lum)) else {
+            return;
+        };
+        let nz = self.e_start.len();
+        if self.dt_try <= 0.0 || nz == 0 || self.m_face.len() != nz {
+            return;
+        }
+        let nb = layout.block_size();
+        let mut e_in = 0.0_f64;
+        for k in (0..nz).rev() {
+            let m_in = if k + 1 < nz { self.m_face[k + 1] } else { 0.0 };
+            e_in += self.e_start[k].abs() * (self.m_face[k] - m_in);
+            let floor = self.dt_try / (LUM_NOISE_FRACTION * e_in);
+            if let Some(wi) = w.get_mut(k * nb + o) {
+                if floor < *wi {
+                    *wi = floor;
+                }
+            }
+        }
+    }
+}
+
 impl<P: MathPolicy> RowContributor<P> for StarStructure {
     type Scratch = StructureScratch;
 
@@ -3004,11 +3052,14 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
         declare_hydrostatic(layout)
     }
 
-    /// With velocities, raises each face's `ln r` weight to the eliminated
-    /// velocity's ([`crate::velocity::newton_weight`]) where that is
-    /// larger, as MESA counts the correction of `v` in its norm
+    /// Lowers each face's luminosity weight to the energy noise floor
+    /// ([`StarStructure::lum_noise_weights`]). With velocities, raises each
+    /// face's `ln r` weight to the eliminated velocity's
+    /// ([`crate::velocity::newton_weight`]) where that is larger, as MESA
+    /// counts the correction of `v` in its norm
     /// (`star/private/solver_support.f90:358-361`).
     fn newton_weights(&self, layout: &Layout, x: &[f64], w: &mut [f64]) {
+        self.lum_noise_weights(layout, w);
         if self.v_start.is_empty() {
             return;
         }

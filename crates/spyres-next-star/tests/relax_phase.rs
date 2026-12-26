@@ -304,3 +304,31 @@ fn the_radiative_core_relax_skips_light_stars_and_ends_once_burning_takes_over()
     let ratio = lnuc / state.lum[0];
     assert!(ratio > 0.1, "L_nuc / L_phot = {ratio}");
 }
+
+/// A run that burns outside the coupled solve (here BDF2) still relaxes:
+/// the relax's own copy takes backward Euler and says so, and the caller's
+/// configuration keeps its setting. A run asking directly for no burn
+/// with BDF2 is refused by name.
+#[test]
+fn a_relax_swaps_settings_that_burn_outside_the_solve_on_its_own_copy() {
+    let (mut cfg, s) = setup();
+    cfg.bdf2_burn = true;
+    let mut op = RelaxNumSteps {
+        n: 2,
+        max_dt: 1e6 * YEAR,
+    };
+    let (out, after) = relax::<Exact>(&cfg, s.clone(), &mut op).expect("relax");
+    assert_eq!(out.steps, 2);
+    assert!(
+        out.swapped.iter().any(|l| l.starts_with("bdf2_burn")),
+        "{:?}",
+        out.swapped
+    );
+    assert!(cfg.bdf2_burn && after.bdf2_burn);
+    cfg.burn_composition = false;
+    let e =
+        spyres_next_star::run::evolve::<Exact>(&cfg, s, 0.0, 1, |_, _, _| {})
+            .unwrap_err()
+            .to_string();
+    assert!(e.contains("burn_composition"), "{e}");
+}
