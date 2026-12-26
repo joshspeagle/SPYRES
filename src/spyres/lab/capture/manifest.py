@@ -329,6 +329,21 @@ def read_manifest(snapshot: pathlib.Path) -> dict[str, Any]:
     for key in ("engine", "case", "conventions", "layout", "units"):
         if not isinstance(doc.get(key), dict):
             raise ValueError(f"missing table [{key}]")
+    case_tbl = doc["case"]
+    if "start_model_source" in case_tbl and case_tbl[
+        "start_model_source"
+    ] not in ("shipped", "generated"):
+        raise ValueError(
+            "case.start_model_source must be 'shipped' or 'generated'"
+        )
+    if "start_model_file" in case_tbl and not isinstance(
+        case_tbl["start_model_file"], str
+    ):
+        raise ValueError("case.start_model_file must be a string")
+    if "single_stage" in case_tbl and not isinstance(
+        case_tbl["single_stage"], bool
+    ):
+        raise ValueError("case.single_stage must be a bool")
     if "capture_commit" in doc["engine"] and not isinstance(
         doc["engine"]["capture_commit"], str
     ):

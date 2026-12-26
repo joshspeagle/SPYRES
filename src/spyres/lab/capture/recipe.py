@@ -119,6 +119,9 @@ class Target:
             for ``binary``; range ``1..=16``).
         full_stages: Pass ``--full-stages`` to ``spyres trace`` so optional
             early ``./rn`` stages run instead of being skipped.
+        single_stage: Pass ``--stage-inlist <part_inlist>`` to
+            ``spyres trace`` so only that single stage runs from its shipped
+            ``standard_*.mod`` input (``SPYRES_STEPDUMP_STAGE=1``).
     """
 
     name: str
@@ -133,6 +136,7 @@ class Target:
     windows: tuple[Window, ...]
     nstars: int = 1
     full_stages: bool = False
+    single_stage: bool = False
 
     def window(self, label: str) -> Window:
         """Returns the window named ``label``.
@@ -181,6 +185,7 @@ _TARGET_KEYS = {
     "nvar",
     "nstars",
     "full_stages",
+    "single_stage",
     "op_split_burn",
     "rotation",
     "consumers",
@@ -254,6 +259,12 @@ def _target(d: dict[str, Any]) -> Target:
     if len(set(labels)) != len(labels):
         raise ValueError(f"{ctx}: duplicate window labels")
     consumers = _opt(d, "consumers", list, [], ctx)
+    full_stages = _opt(d, "full_stages", bool, False, ctx)
+    single_stage = _opt(d, "single_stage", bool, False, ctx)
+    if full_stages and single_stage:
+        raise ValueError(
+            f"{ctx}: full_stages and single_stage are mutually exclusive"
+        )
     return Target(
         name=name,
         suite=suite,
@@ -266,7 +277,8 @@ def _target(d: dict[str, Any]) -> Target:
         consumers=tuple(str(c) for c in consumers),
         windows=tuple(wins),
         nstars=nstars,
-        full_stages=_opt(d, "full_stages", bool, False, ctx),
+        full_stages=full_stages,
+        single_stage=single_stage,
     )
 
 
