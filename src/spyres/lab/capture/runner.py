@@ -498,6 +498,21 @@ def _stage_profile_mesa_dir(
     return dst_case
 
 
+def _log_tail(path: pathlib.Path, max_lines: int = 30) -> str:
+    """Returns the last ``max_lines`` non-empty lines of ``path``."""
+    try:
+        lines = [
+            ln
+            for ln in path.read_text(
+                encoding="utf-8", errors="replace"
+            ).splitlines()
+            if ln.strip()
+        ]
+    except OSError:
+        return ""
+    return "\n".join(lines[-max_lines:])
+
+
 def _history_sha256_summary(
     base_trace: pathlib.Path,
     prof_trace: pathlib.Path,
@@ -911,8 +926,11 @@ def execute(
                 preexec_fn=(lambda: os.nice(niceness)) if niceness else None,
             )
         if base_proc.returncode != 0:
+            tail = _log_tail(base_dir / "engine.log")
+            detail = f"\n{tail}" if tail else ""
             raise ValueError(
-                f"baseline un-profiled run exited {base_proc.returncode}"
+                f"baseline un-profiled run exited "
+                f"{base_proc.returncode}{detail}"
             )
         _stage_profile_mesa_dir(mesa_dir, run.target, run.window, stage_dir)
         staged_argv = _argv_replace_flag(run.argv, "--mesa-dir", str(stage_dir))
@@ -925,12 +943,22 @@ def execute(
                 check=False,
                 preexec_fn=(lambda: os.nice(niceness)) if niceness else None,
             )
+        if proc.returncode != 0:
+            tail = _log_tail(sdir / "engine.log")
+            detail = f"\n{tail}" if tail else ""
+            raise ValueError(f"profile run exited {proc.returncode}{detail}")
         raw = sdir / STEPDUMP_RAW
         if not raw.is_file():
             return Outcome(
                 sdir, proc.returncode, list(run.window.models), [], []
             )
-        h_sha, b_sha = _history_sha256_summary(base_trace, sdir / TRACE_DIR)
+        try:
+            h_sha, b_sha = _history_sha256_summary(base_trace, sdir / TRACE_DIR)
+        except ValueError as exc:
+            tail = _log_tail(sdir / "engine.log")
+            if tail:
+                raise ValueError(f"{exc}\n{tail}") from exc
+            raise
         outcome = assemble(
             sdir,
             run.target,

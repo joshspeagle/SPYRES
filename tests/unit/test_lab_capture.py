@@ -12,6 +12,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import pathlib
+import re
 import shlex
 import sys
 import tomllib
@@ -1622,7 +1623,6 @@ def test_staged_profile_step_end_capture_and_validation(
         "eps_mdot",
         "eps_grav_plus_eps_mdot",
         "ergs_error",
-        "total_energy_start",
     )
 
     # Reject profile_columns without profiles = true, and empty column names.
@@ -1773,3 +1773,125 @@ def test_staged_profile_step_end_capture_and_validation(
     )
     with pytest.raises(ValueError, match=pat_both):
         execute(run_bad, engine=eng)
+
+
+def test_profile_columns_match_frozen_columns_rs() -> None:
+    """Every recipe ``profile_columns`` entry is in frozen ``columns.rs``."""
+    cols_rs = (
+        REPO
+        / "crates"
+        / "spyres-star"
+        / "src"
+        / "io"
+        / "profile"
+        / "columns.rs"
+    )
+    text = cols_rs.read_text(encoding="utf-8")
+    m = re.search(
+        r"const SUPPORTED_PROFILE_SCALARS:\s*&\[&str\]\s*=\s*&\[(.*?)\];",
+        text,
+        re.DOTALL,
+    )
+    assert m is not None, "SUPPORTED_PROFILE_SCALARS not found in columns.rs"
+    valid = {name.lower() for name in re.findall(r'"([^"]+)"', m.group(1))}
+    assert len(valid) > 100
+    assert "mlt_vc" in valid
+    assert "total_energy_start" not in valid
+
+    targets = load_recipe(RECIPE)
+    checked = 0
+    for target in targets.values():
+        for window in target.windows:
+            for col in window.profile_columns:
+                checked += 1
+                assert col.lower() in valid, (
+                    f"{target.name}:{window.label}: unknown profile column "
+                    f"{col!r} (not in SUPPORTED_PROFILE_SCALARS)"
+                )
+    assert checked >= 8
+
+    p6 = targets["12M-part6"]
+    assert p6.rotation is False
+    w_p6 = p6.window("states-profiles")
+    assert w_p6.models == tuple(range(2592, 2604))
+    assert w_p6.profiles is True
+    assert w_p6.optional is True
+    assert w_p6.status == "ready"
+    assert w_p6.profile_columns == (
+        "mlt_vc",
+        "eps_mdot",
+        "eps_grav_plus_eps_mdot",
+        "ergs_error",
+    )
+
+
+def test_profile_run_nonzero_exit_includes_log_tail(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Profiled run exiting non-zero raises with exit code and log tail."""
+    mesa_dir = tmp_path / "mesa"
+    case_dir = mesa_dir / "star" / "test_suite" / "fail_case"
+    case_dir.mkdir(parents=True)
+    (case_dir / "inlist_header").write_text(
+        "&controls\n  profile_interval = 100\n/\n"
+    )
+    (case_dir / "profile_columns.list").write_text("logRho\nlogT\n")
+
+    fake = tmp_path / "fail_engine.py"
+    fake.write_text(
+        "import os, pathlib, re, sys\n"
+        f"sys.path.insert(0, {str(FIXTURES)!r})\n"
+        "import synthetic\n"
+        "argv = sys.argv[1:]\n"
+        "out = pathlib.Path(argv[argv.index('--out') + 1])\n"
+        "first = int(os.environ['SPYRES_STEPDUMP_FIRST'])\n"
+        "steps = int(os.environ['SPYRES_STEPDUMP_STEPS'])\n"
+        "models = list(range(first, first + steps))\n"
+        "with open(os.environ['SPYRES_STEPDUMP'], 'a') as fh:\n"
+        "    fh.write('\\n'.join(synthetic.dump_lines(models)) + '\\n')\n"
+        "(out / 'LOGS').mkdir(parents=True, exist_ok=True)\n"
+        "mdir = pathlib.Path(argv[argv.index('--mesa-dir') + 1])\n"
+        "inlist = (mdir / argv[1] / 'test_suite' / argv[2] / 'inlist_header')"
+        ".read_text()\n"
+        "if re.search(r'^\\s*profile_interval\\s*=\\s*1\\b', inlist, re.M):\n"
+        "    print('FATAL: bad profile column bogus_col', file=sys.stderr)\n"
+        "    sys.exit(1)\n"
+        "(out / 'LOGS' / 'history.data').write_text(\n"
+        "    synthetic.history_text(models[-1])\n"
+        ")\n"
+    )
+
+    recipe = tmp_path / "r.toml"
+    recipe.write_text(
+        'schema = "spyres-capture-targets/1"\n'
+        "[[targets]]\n"
+        'name = "f"\nsuite = "star"\ncase = "fail_case"\npart = 1\n'
+        'part_inlist = "inlist_header"\nnvar = 7\n'
+        "[[targets.windows]]\n"
+        'label = "sp"\nmodels = "4-5"\n'
+        "profiles = true\n"
+        'profile_columns = ["mlt_vc"]\n'
+    )
+    target = load_recipe(recipe)["f"]
+    win = target.window("sp")
+    engine_cmd = [sys.executable, str(fake)]
+    eng = {
+        "name": "mesa-26.4.1",
+        "version": "0.2.0",
+        "version_line": "0.2.0",
+        "commit": "test-engine-commit",
+        "command": engine_cmd,
+        "numerics_mode": "strict",
+    }
+    run = plan_run(
+        target,
+        win,
+        tmp_path / "caps",
+        engine_cmd,
+        mesa_dir=str(mesa_dir),
+    )
+    with pytest.raises(ValueError) as exc_info:
+        execute(run, engine=eng)
+    msg = str(exc_info.value)
+    assert "profile run exited 1" in msg
+    assert "FATAL: bad profile column bogus_col" in msg

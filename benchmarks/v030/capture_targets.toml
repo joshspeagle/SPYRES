@@ -195,6 +195,15 @@ jacobian_iterations = 1
 optional = true
 notes = "Full Jacobian of the first Newton iteration (P-LIN nvar 27)."
 
+[[targets.windows]]
+label = "states-profiles"
+models = "2592-2603"
+profiles = true
+profile_columns = ["mlt_vc", "eps_mdot", "eps_grav_plus_eps_mdot", "ergs_error"]
+status = "ready"
+optional = true
+notes = "Staged-copy profile_interval = 1 capture over models 2592-2603 (state_point = 'step_end', 17-digit decimal round-off). Byte-identical history.data verified against un-profiled baseline."
+
 [[targets]]
 name = "12M-part4"
 suite = "star"
@@ -260,7 +269,7 @@ notes = "Captures models 2099-2110 solver calls (state_point = 'first_solver_cal
 label = "states-profiles"
 models = "2099-2110"
 profiles = true
-profile_columns = ["mlt_vc", "eps_mdot", "eps_grav_plus_eps_mdot", "ergs_error", "total_energy_start"]
+profile_columns = ["mlt_vc", "eps_mdot", "eps_grav_plus_eps_mdot", "ergs_error"]
 status = "ready"
 optional = true
 notes = "Staged-copy profile_interval = 1 capture over models 2099-2110 (state_point = 'step_end', 17-digit decimal round-off). Byte-identical history.data verified against un-profiled baseline."
