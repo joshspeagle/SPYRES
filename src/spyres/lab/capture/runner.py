@@ -39,6 +39,7 @@ from spyres.lab.capture.stepdump import (
     ROTATION_VARIABLES,
     DumpSummary,
     filter_dump,
+    jacobian_spec_zones,
     scan,
 )
 
@@ -169,12 +170,7 @@ def jacobian_spec_covers(spec: str, nz: int) -> bool:
     """
     if not spec or nz <= 0:
         return False
-    zones: set[int] = set()
-    for part in spec.split(","):
-        a, sep, b = part.partition(":")
-        lo = int(a)
-        hi = int(b) if sep else lo
-        zones.update(range(lo, min(hi, nz) + 1))
+    zones = jacobian_spec_zones(spec, nz)
     return all(z in zones for z in range(1, nz + 1))
 
 
@@ -195,11 +191,98 @@ def has_rotation_state(summary: DumpSummary) -> bool:
     )
 
 
-def _read_run_record_rotation_flag(
+_BIT_FOR_ROTATION = 1 << 4
+_BIT_FOR_J_ROT = 1 << 12
+_ROTATION_PROV_KEYS = frozenset(
+    {
+        "controls.rotation_flag",
+        "controls.d_omega_flag",
+        "star_job.change_rotation_flag",
+        "star_job.change_initial_rotation_flag",
+        "star_job.new_rotation_flag",
+        "star_job.do_rotation_near_zams",
+        "star_job.near_zams_relax_omega_div_omega_crit",
+    }
+)
+
+
+def _prov_entry_enabled(
+    entry: Mapping[str, Any], max_model: int | None
+) -> bool:
+    eff = entry.get("effective_value")
+    if eff is True:
+        return True
+    if isinstance(eff, (int, float)) and not isinstance(eff, bool) and eff != 0:
+        return True
+    hist = entry.get("history")
+    if isinstance(hist, list):
+        for item in hist:
+            if not isinstance(item, Mapping):
+                continue
+            val = item.get("value")
+            mnum = item.get("model_number")
+            if (
+                max_model is not None
+                and isinstance(mnum, int)
+                and not isinstance(mnum, bool)
+                and mnum > max_model
+            ):
+                continue
+            if val is True:
+                return True
+            if (
+                isinstance(val, (int, float))
+                and not isinstance(val, bool)
+                and val != 0
+            ):
+                return True
+    return False
+
+
+def _mod_has_rotation(mod_path: pathlib.Path) -> tuple[bool | None, str]:
+    """Inspects a saved ``.mod`` header for rotation bits or columns."""
+    if not mod_path.is_file():
+        return None, f"cannot inspect loaded model for rotation: {mod_path}"
+    try:
+        saw_file_type = False
+        with mod_path.open("r", encoding="utf-8", errors="replace") as fh:
+            for raw in fh:
+                line = _strip_fortran_comment(raw).strip()
+                if not line:
+                    continue
+                if not saw_file_type:
+                    toks = line.split()
+                    try:
+                        ftype = int(toks[0])
+                    except ValueError:
+                        return (
+                            None,
+                            "cannot inspect loaded model for rotation: "
+                            f"bad file_type in {mod_path.name}",
+                        )
+                    saw_file_type = True
+                    if ftype & (_BIT_FOR_ROTATION | _BIT_FOR_J_ROT):
+                        return True, "loaded model carries rotation"
+                    continue
+                toks = line.split()
+                if "lnd" in toks and "lnT" in toks:
+                    if "omega" in toks or "j_rot" in toks:
+                        return True, "loaded model carries rotation"
+                    return (
+                        False,
+                        "run_record provenance has no rotation controls and "
+                        "loaded model has no omega",
+                    )
+    except OSError:
+        return None, f"cannot inspect loaded model for rotation: {mod_path}"
+    return None, "cannot inspect loaded model for rotation: header incomplete"
+
+
+def _read_explicit_rotation_flag(
     snapshot: pathlib.Path,
     captured_models: Sequence[int],
 ) -> tuple[bool | None, str]:
-    """Reads ``provenance["controls.rotation_flag"]`` from run_record.json."""
+    """Reads explicit ``provenance["controls.rotation_flag"]`` if present."""
     rec_path = snapshot / TRACE_DIR / "run_record.json"
     if not rec_path.is_file():
         return None, "run_record.json missing"
@@ -212,9 +295,9 @@ def _read_run_record_rotation_flag(
     entry = prov["controls.rotation_flag"]
     if not isinstance(entry, Mapping):
         return None, "controls.rotation_flag is not an object"
+    max_model = max(captured_models) if captured_models else None
     eff = entry.get("effective_value")
     hist = entry.get("history")
-    max_model = max(captured_models) if captured_models else None
     hist_true = False
     if isinstance(hist, list):
         for item in hist:
@@ -236,11 +319,55 @@ def _read_run_record_rotation_flag(
     return None, "controls.rotation_flag unresolved"
 
 
+def _read_default_rotation_fallback(
+    snapshot: pathlib.Path,
+    captured_models: Sequence[int],
+    start_model_path: pathlib.Path | None = None,
+) -> tuple[bool | None, str]:
+    """Checks full provenance + loaded ``.mod`` when flag & history absent."""
+    rec_path = snapshot / TRACE_DIR / "run_record.json"
+    if not rec_path.is_file():
+        return None, "run_record.json missing"
+    data = json.loads(rec_path.read_text(encoding="utf-8"))
+    if not isinstance(data, Mapping):
+        return None, "run_record.json is not an object"
+    prov = data.get("provenance")
+    if (
+        not isinstance(prov, Mapping)
+        or data.get("schema") != "spyres-run-record/1"
+        or "controls.__freeze_initial__" not in prov
+    ):
+        return None, "controls.rotation_flag absent from provenance"
+    max_model = max(captured_models) if captured_models else None
+    for key, entry in sorted(prov.items()):
+        if not isinstance(entry, Mapping):
+            continue
+        low = key.lower()
+        is_rot_key = key in _ROTATION_PROV_KEYS or (
+            key.startswith(("star_job.", "controls."))
+            and ("rotation" in low or "omega" in low)
+        )
+        if is_rot_key and _prov_entry_enabled(entry, max_model):
+            return True, f"run_record {key} enables rotation"
+
+    load_saved = prov.get("star_job.load_saved_model")
+    if (
+        isinstance(load_saved, Mapping)
+        and load_saved.get("effective_value") is True
+    ):
+        if start_model_path is None:
+            return None, "cannot inspect loaded model for rotation"
+        return _mod_has_rotation(start_model_path)
+    return False, "run_record provenance has no rotation controls"
+
+
 def derive_rotation(
     snapshot: pathlib.Path,
     summary: DumpSummary,
     histories: Sequence[pathlib.Path],
     wanted_models: Sequence[int],
+    *,
+    start_model_path: pathlib.Path | None = None,
 ) -> tuple[bool | None, str]:
     """Derives whether a capture rotates from run record, history, and NAMES.
 
@@ -256,7 +383,7 @@ def derive_rotation(
     all_models = sorted(
         {m for sid in summary.names for m in summary.models(sid)}
     ) or list(wanted_models)
-    rr_val, rr_msg = _read_run_record_rotation_flag(snapshot, all_models)
+    rr_val, rr_msg = _read_explicit_rotation_flag(snapshot, all_models)
     if rr_val is True:
         positives.append(rr_msg)
     elif rr_val is False:
@@ -293,8 +420,16 @@ def derive_rotation(
 
     if positives:
         return True, "; ".join(positives)
-    if negatives and not unknowns:
+    if rr_val is False or (negatives and not unknowns):
         return False, "; ".join(negatives)
+    if rr_val is None and unknowns:
+        fb_val, fb_msg = _read_default_rotation_fallback(
+            snapshot, all_models, start_model_path=start_model_path
+        )
+        if fb_val is True:
+            return True, fb_msg
+        if fb_val is False:
+            return False, fb_msg
     return None, "; ".join(unknowns or [rr_msg])
 
 
@@ -483,21 +618,56 @@ def _stage_profile_mesa_dir(
     if window.profile_columns:
         pcol_path = dst_case / "profile_columns.list"
         if not pcol_path.is_file():
-            raise FileNotFoundError(
-                f"{pcol_path}: profile_columns.list not found"
+            default_pcol = (
+                mesa_dir / target.suite / "defaults" / "profile_columns.list"
             )
-        existing_lines = pcol_path.read_text(
+            if not default_pcol.is_file():
+                raise FileNotFoundError(
+                    f"{pcol_path} and {default_pcol}: "
+                    "profile_columns.list not found"
+                )
+            shutil.copy2(default_pcol, pcol_path)
+        lines = pcol_path.read_text(
             encoding="utf-8", errors="replace"
         ).splitlines()
         active_cols = {
             toks[0]
-            for ln in existing_lines
+            for ln in lines
             if (toks := _strip_fortran_comment(ln).split())
         }
-        to_add = [c for c in window.profile_columns if c not in active_cols]
-        if to_add:
-            pcol_path.write_text(
-                "\n".join(existing_lines + to_add) + "\n", encoding="utf-8"
+        to_append: list[str] = []
+        for col in window.profile_columns:
+            if col in active_cols:
+                continue
+            pat = re.compile(rf"^(\s*)!+\s*({re.escape(col)}(?:\s*!.*|\s*))$")
+            uncommented = False
+            for idx, ln in enumerate(lines):
+                m = pat.match(ln)
+                if m:
+                    lines[idx] = f"{m.group(1)}{m.group(2)}"
+                    active_cols.add(col)
+                    uncommented = True
+                    break
+            if not uncommented:
+                to_append.append(col)
+                active_cols.add(col)
+        pcol_path.write_text(
+            "\n".join(lines + to_append) + "\n", encoding="utf-8"
+        )
+        verify_active = {
+            toks[0]
+            for ln in pcol_path.read_text(
+                encoding="utf-8", errors="replace"
+            ).splitlines()
+            if (toks := _strip_fortran_comment(ln).split())
+        }
+        missing_cols = [
+            c for c in window.profile_columns if c not in verify_active
+        ]
+        if missing_cols:
+            raise ValueError(
+                f"{pcol_path}: requested profile_columns not active: "
+                f"{missing_cols}"
             )
     return dst_case
 
@@ -777,9 +947,16 @@ def assemble(
             )
             if first is None:
                 continue
+            expected_zones = (
+                jacobian_spec_zones(window.jacobian_zones, first.nz)
+                if window.jacobian_zones
+                else None
+            )
             if not first.has_zones() or (
-                jacobian_spec_covers(window.jacobian_zones, first.nz)
-                and not first.complete_jacobian_iterations(star_nvar)
+                expected_zones
+                and not first.complete_jacobian_iterations(
+                    star_nvar, expected_zones
+                )
             ):
                 incomplete_set.add(m)
     missing = sorted(missing_set)
@@ -803,8 +980,29 @@ def assemble(
         "missing_artifacts": missing_artifacts,
         "env": {k: v.replace(snapshot_s, "<snapshot>") for k, v in env.items()},
     }
+    start_file: str | None = None
+    start_model_path: pathlib.Path | None = None
+    case_dir: pathlib.Path | None = None
+    if mesa_dir is not None:
+        skip_opt = not target.full_stages
+        case_dir = (
+            pathlib.Path(mesa_dir) / target.suite / "test_suite" / target.case
+        )
+        start_file = resolve_start_model_file(
+            case_dir,
+            target.part_inlist,
+            skip_optional=skip_opt,
+        )
+        if start_file is not None:
+            cand_start = case_dir / pathlib.PurePosixPath(start_file).name
+            if cand_start.is_file():
+                start_model_path = cand_start
     derived_rotation, rot_detail = derive_rotation(
-        snapshot, summary, histories, wanted
+        snapshot,
+        summary,
+        histories,
+        wanted,
+        start_model_path=start_model_path,
     )
     if derived_rotation is None:
         raise ValueError(
@@ -828,11 +1026,8 @@ def assemble(
     }
     if target.single_stage:
         case["single_stage"] = True
-    if mesa_dir is not None:
+    if case_dir is not None:
         skip_opt = not target.full_stages
-        case_dir = (
-            pathlib.Path(mesa_dir) / target.suite / "test_suite" / target.case
-        )
         case["part_first_model"] = part_first_model(
             case_dir,
             target.part_inlist,
@@ -840,11 +1035,6 @@ def assemble(
         )
         case["start_model_source"] = (
             "shipped" if (target.single_stage or skip_opt) else "generated"
-        )
-        start_file = resolve_start_model_file(
-            case_dir,
-            target.part_inlist,
-            skip_optional=skip_opt,
         )
         if start_file is not None:
             case["start_model_file"] = start_file

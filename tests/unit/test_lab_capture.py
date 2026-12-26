@@ -2148,3 +2148,296 @@ def test_real_engine_profile_capture_one_model(
     prof_text = (out.snapshot_dir / prof_files[0]).read_text(encoding="utf-8")
     assert "mlt_vc" in prof_text
     assert "eps_mdot" in prof_text
+
+
+def test_c13_flash_profiles_defaults_fallback_and_derive_rotation(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Defaults ``profile_columns.list``, ``run_record`` rotation, and c13."""
+    # (a) Defaults profile_columns.list fallback when case-local is missing.
+    from spyres.lab.capture.runner import _stage_profile_mesa_dir
+
+    mesa_dir = tmp_path / "mesa"
+    case_dir = mesa_dir / "star" / "test_suite" / "no_pcol"
+    case_dir.mkdir(parents=True)
+    (case_dir / "inlist_header").write_text(
+        "&controls\n  profile_interval = 50\n/\n"
+    )
+    target = _target(
+        case="no_pcol",
+        part_inlist="inlist_header",
+        windows=(
+            Window(
+                label="fp",
+                models=(1,),
+                profiles=True,
+                profile_columns=("mlt_vc", "gradL"),
+            ),
+        ),
+    )
+    win = target.window("fp")
+    with pytest.raises(FileNotFoundError, match=r"profile_columns\.list"):
+        _stage_profile_mesa_dir(mesa_dir, target, win, tmp_path / "stage_miss")
+
+    defaults_dir = mesa_dir / "star" / "defaults"
+    defaults_dir.mkdir(parents=True)
+    orig_default = "zone\nmass\nlogT\n! mlt_vc\n!   gradL ! Ledoux\n"
+    (defaults_dir / "profile_columns.list").write_text(orig_default)
+    dst_case = _stage_profile_mesa_dir(
+        mesa_dir, target, win, tmp_path / "stage_ok"
+    )
+    assert not (case_dir / "profile_columns.list").exists()
+    assert (defaults_dir / "profile_columns.list").read_text() == orig_default
+    staged_cols = [
+        ln.split()[0]
+        for ln in (dst_case / "profile_columns.list").read_text().splitlines()
+        if ln.strip() and not ln.lstrip().startswith("!")
+    ]
+    assert staged_cols == ["zone", "mass", "logT", "mlt_vc", "gradL"]
+    assert staged_cols.count("mlt_vc") == 1
+    assert staged_cols.count("gradL") == 1
+
+    # Re-read verification raises ValueError if a column fails to activate.
+    t_bad = _target(
+        case="no_pcol",
+        part_inlist="inlist_header",
+        windows=(
+            Window(
+                label="bad",
+                models=(1,),
+                profiles=True,
+                profile_columns=("bad col",),
+            ),
+        ),
+    )
+    with pytest.raises(ValueError, match="bad col"):
+        _stage_profile_mesa_dir(
+            mesa_dir, t_bad, t_bad.window("bad"), tmp_path / "stage_bad"
+        )
+
+    # (b) derive_rotation with missing surf_avg_omega column.
+    def _mk(
+        name: str,
+        lines: list[str],
+        hist: str,
+        rr: dict[str, object] | None,
+    ) -> tuple[pathlib.Path, pathlib.Path]:
+        sdir = tmp_path / name
+        logs = sdir / "trace" / "LOGS"
+        logs.mkdir(parents=True)
+        hpath = logs / "history.data"
+        hpath.write_text(hist)
+        (sdir / "stepdump.txt").write_text("\n".join(lines) + "\n")
+        if rr is not None:
+            (sdir / "trace" / "run_record.json").write_text(json.dumps(rr))
+        return sdir, hpath
+
+    hist_no_om = "1 2\nmodel_number star_age\n7 1.0E+01\n"
+    rr_false: dict[str, object] = {
+        "provenance": {
+            "controls.rotation_flag": {
+                "effective_value": False,
+                "history": [{"model_number": 7, "value": False}],
+            }
+        }
+    }
+    s1, h1 = _mk("rr_false", SYN.dump_lines([7]), hist_no_om, rr_false)
+    val1, msg1 = derive_rotation(s1, scan(s1 / "stepdump.txt"), [h1], [7])
+    assert val1 is False
+    assert "rotation_flag=false" in msg1
+
+    # Positive signal (NAMES rotation variable) wins even with rr=false.
+    lines_rot = [
+        ln.replace("h1 he4", "h1 omega") if ln.startswith("NAMES ") else ln
+        for ln in SYN.dump_lines([7])
+    ]
+    s2, h2 = _mk("rr_false_pos", lines_rot, hist_no_om, rr_false)
+    val2, _ = derive_rotation(s2, scan(s2 / "stepdump.txt"), [h2], [7])
+    assert val2 is True
+
+    # Missing run_record + missing surf_avg_omega still fails closed (None).
+    s3, h3 = _mk("no_rr_no_om", SYN.dump_lines([7]), hist_no_om, None)
+    val3, _ = derive_rotation(s3, scan(s3 / "stepdump.txt"), [h3], [7])
+    assert val3 is None
+
+    # Default-false spyres-run-record/1 provenance with no rotation controls.
+    rr_default_load: dict[str, object] = {
+        "schema": "spyres-run-record/1",
+        "provenance": {
+            "controls.__freeze_initial__": {"effective_value": "inlist"},
+            "star_job.load_saved_model": {"effective_value": True},
+        },
+    }
+    s4, h4 = _mk(
+        "rr_def_load", SYN.dump_lines([7]), hist_no_om, rr_default_load
+    )
+    mod_nonrot = tmp_path / "nonrot.mod"
+    mod_nonrot.write_text("36 -- model\n  lnd  lnT  lnR  L  dq  h1\n")
+    assert (
+        derive_rotation(
+            s4,
+            scan(s4 / "stepdump.txt"),
+            [h4],
+            [7],
+            start_model_path=mod_nonrot,
+        )[0]
+        is False
+    )
+    # Missing start_model_path when load_saved_model=true -> None.
+    assert derive_rotation(s4, scan(s4 / "stepdump.txt"), [h4], [7])[0] is None
+    assert (
+        derive_rotation(
+            s4,
+            scan(s4 / "stepdump.txt"),
+            [h4],
+            [7],
+            start_model_path=tmp_path / "absent.mod",
+        )[0]
+        is None
+    )
+    # Rotating .mod by bit (1<<4 or 1<<12) or by column name -> True.
+    for tag, content in (
+        ("bit4", f"{1 << 4} -- model\n  lnd  lnT  h1\n"),
+        ("bit12", f"{1 << 12} -- model\n  lnd  lnT  h1\n"),
+        ("col_omega", "36 -- model\n  lnd  lnT  omega  h1\n"),
+        ("col_jrot", "36 -- model\n  lnd  lnT  j_rot  h1\n"),
+    ):
+        mp = tmp_path / f"{tag}.mod"
+        mp.write_text(content)
+        assert (
+            derive_rotation(
+                s4,
+                scan(s4 / "stepdump.txt"),
+                [h4],
+                [7],
+                start_model_path=mp,
+            )[0]
+            is True
+        )
+
+    # Rotation-enabling key in default provenance -> True.
+    rr_en: dict[str, object] = {
+        "schema": "spyres-run-record/1",
+        "provenance": {
+            "controls.__freeze_initial__": {"effective_value": "inlist"},
+            "star_job.change_rotation_flag": {"effective_value": True},
+        },
+    }
+    s5, h5 = _mk("rr_en", SYN.dump_lines([7]), hist_no_om, rr_en)
+    assert derive_rotation(s5, scan(s5 / "stepdump.txt"), [h5], [7])[0] is True
+
+    # No saved model loaded and no rotation controls -> False.
+    rr_no_load: dict[str, object] = {
+        "schema": "spyres-run-record/1",
+        "provenance": {
+            "controls.__freeze_initial__": {"effective_value": "inlist"},
+        },
+    }
+    s6, h6 = _mk("rr_no_load", SYN.dump_lines([7]), hist_no_om, rr_no_load)
+    assert derive_rotation(s6, scan(s6 / "stepdump.txt"), [h6], [7])[0] is False
+
+    # Inert d_omega_flag=true with surf_avg_omega=0 -> False.
+    rr_d_omega: dict[str, object] = {
+        "schema": "spyres-run-record/1",
+        "provenance": {
+            "controls.__freeze_initial__": {"effective_value": "inlist"},
+            "controls.d_omega_flag": {"effective_value": True},
+        },
+    }
+    hist_zero_om = (
+        "1 2 3\nmodel_number star_age surf_avg_omega\n7 1.0E+01 0.0E+00\n"
+    )
+    s8, h8 = _mk(
+        "rr_d_omega_inert", SYN.dump_lines([7]), hist_zero_om, rr_d_omega
+    )
+    assert derive_rotation(s8, scan(s8 / "stepdump.txt"), [h8], [7])[0] is False
+
+    # Bare provenance lacking controls.__freeze_initial__ -> None.
+    rr_bare: dict[str, object] = {
+        "schema": "spyres-run-record/1",
+        "provenance": {},
+    }
+    s7, h7 = _mk("rr_bare", SYN.dump_lines([7]), hist_no_om, rr_bare)
+    assert derive_rotation(s7, scan(s7 / "stepdump.txt"), [h7], [7])[0] is None
+
+    # (c) c13:flash-profiles and 20M-part7:jac-2099 recipe target parsing.
+    recipes = load_recipe(RECIPE)
+    c13 = recipes["c13"]
+    assert c13.case == "c13_pocket"
+    assert c13.rotation is False
+    wf = c13.window("flash-profiles")
+    assert wf.first == 1428
+    assert wf.last == 1456
+    assert wf.keep == tuple(range(1428, 1457))
+    assert wf.profiles is True
+    assert wf.profile_interval == 1
+    assert wf.optional is True
+    assert wf.status == "ready"
+    assert wf.profile_columns == (
+        "mixing_type",
+        "mlt_mixing_type",
+        "log_D_mix",
+        "log_mlt_D_mix",
+        "gradr",
+        "grada",
+        "gradL",
+        "gradL_composition_term",
+        "gradT",
+        "mlt_vc",
+        "luminosity",
+        "L",
+        "eps_nuc",
+        "q",
+        "dq",
+        "dm",
+        "brunt_N2",
+        "conv_vel",
+    )
+
+    p7 = recipes["20M-part7"]
+    wj = p7.window("jac-2099")
+    assert wj.models == (2099,)
+    assert wj.jacobian_zones == "1640:1805"
+    assert wj.jacobian_iterations == 1
+    assert wj.status == "ready"
+    assert wj.optional is True
+
+
+def test_partial_zone_jacobian_completeness() -> None:
+    """Partial ``jacobian_zones`` validates only requested zones."""
+    from spyres.lab.capture.stepdump import CallSummary, jacobian_spec_zones
+
+    assert jacobian_spec_zones("1640:1805", 1805) == set(range(1640, 1806))
+    assert jacobian_spec_zones("1:100000", 5) == {1, 2, 3, 4, 5}
+    assert jacobian_spec_zones("", 5) == set()
+
+    nvar = 2
+    full = nvar * nvar
+    call = CallSummary(star=1, model=9, call=1, dt_bits=0)
+    call.zone_counts = {"STATE": 5, "DM": 5, "AUX": 5, "EQU": 5}
+    call.iterations = {1}
+    call.jac_entries = {
+        1: {
+            3: [full, full, full],
+            4: [full, full, full],
+            5: [full, full, 0],
+        }
+    }
+    # Full-star check fails because zones 1, 2 are absent.
+    assert call.complete_jacobian_iterations(nvar) == []
+    # Partial check over 3:5 succeeds and manifest emits "jacobian".
+    assert call.complete_jacobian_iterations(nvar, {3, 4, 5}) == [1]
+    q_ok, jac_ok = mf.call_quantities(
+        call, nvar, has_age=False, op_split_burn=True, jacobian_zones="3:5"
+    )
+    assert "jacobian" in q_ok
+    assert jac_ok == [1]
+
+    # Dropping zone 4 makes partial check fail cleanly.
+    del call.jac_entries[1][4]
+    assert call.complete_jacobian_iterations(nvar, {3, 4, 5}) == []
+    q_miss, jac_miss = mf.call_quantities(
+        call, nvar, has_age=False, op_split_burn=True, jacobian_zones="3:5"
+    )
+    assert "jacobian" not in q_miss
+    assert jac_miss == []

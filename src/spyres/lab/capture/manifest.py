@@ -19,7 +19,11 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from spyres.lab.capture import _toml
-from spyres.lab.capture.stepdump import CallSummary, DumpSummary
+from spyres.lab.capture.stepdump import (
+    CallSummary,
+    DumpSummary,
+    jacobian_spec_zones,
+)
 
 SCHEMA = "spyres-capture/1"
 """Schema identifier written in every manifest."""
@@ -169,6 +173,7 @@ def call_quantities(
     *,
     has_age: bool,
     op_split_burn: bool,
+    jacobian_zones: str = "",
 ) -> tuple[list[str], list[int]]:
     """Quantities present for one call, and its complete Jacobian iterations.
 
@@ -179,6 +184,8 @@ def call_quantities(
         op_split_burn: Whether the part burns operator-split before the
             solve (then the ``STATE`` mass fractions are post-burn and are
             not the burn's inputs).
+        jacobian_zones: ``SPYRES_STEPDUMP_XTRA_JAC_ZONES`` spec, or ``""``
+            to require all zones ``1..nz``.
 
     Returns:
         ``(quantities, jacobian_iterations)``.
@@ -189,7 +196,12 @@ def call_quantities(
         q += ["start_state", "micro_inputs", "aux_outputs", "residual_initial"]
     if call.iterations:
         q.append("solver_scalars")
-    jac = call.complete_jacobian_iterations(nvar) if zones else []
+    expected_zones = (
+        jacobian_spec_zones(jacobian_zones, call.nz) if jacobian_zones else None
+    )
+    jac = (
+        call.complete_jacobian_iterations(nvar, expected_zones) if zones else []
+    )
     if jac:
         q.append("jacobian")
     if zones and not op_split_burn:
@@ -271,7 +283,11 @@ def build_manifest(
         )
         age_yr = star_ages.get(c.model - 1)
         quantities, jac = call_quantities(
-            c, nvar, has_age=age_yr is not None, op_split_burn=op_split_burn
+            c,
+            nvar,
+            has_age=age_yr is not None,
+            op_split_burn=op_split_burn,
+            jacobian_zones=str(request.get("jacobian_zones", "")),
         )
         entry: dict[str, Any] = {
             "star": c.star,
