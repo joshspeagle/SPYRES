@@ -1358,7 +1358,94 @@ fn diff(a: &CostCounters, b: &CostCounters) -> CostCounters {
 /// steps, or an engine error (reported in [`RunOutput::stop`], with what
 /// was done so far).
 ///
-/// # Errors
+/// Checks that every non-default wind control has its required inputs
+/// supplied by [`wind_mass_rate`].
+fn check_wind_controls_supported(
+    w: &crate::winds::WindControls,
+    dt: f64,
+) -> Result<(), StarError> {
+    #[allow(clippy::float_cmp)]
+    fn changed(v: f64, default: f64) -> bool {
+        !(v == default)
+    }
+    let d = crate::winds::WindControls::default();
+    for (v, default, name, missing) in [
+        (
+            w.super_eddington_scaling_factor,
+            d.super_eddington_scaling_factor,
+            "super_eddington_scaling_factor",
+            "prev_ledd",
+        ),
+        (
+            w.super_eddington_wind_ledd_factor,
+            d.super_eddington_wind_ledd_factor,
+            "super_eddington_wind_ledd_factor",
+            "prev_ledd",
+        ),
+        (
+            w.wind_boost_full_off_l_div_ledd,
+            d.wind_boost_full_off_l_div_ledd,
+            "wind_boost_full_off_l_div_ledd",
+            "prev_ledd",
+        ),
+        (
+            w.wind_boost_full_on_l_div_ledd,
+            d.wind_boost_full_on_l_div_ledd,
+            "wind_boost_full_on_l_div_ledd",
+            "prev_ledd",
+        ),
+        (
+            w.super_eddington_wind_max_boost,
+            d.super_eddington_wind_max_boost,
+            "super_eddington_wind_max_boost",
+            "prev_ledd",
+        ),
+        (
+            w.wind_h_envelope_limit,
+            d.wind_h_envelope_limit,
+            "wind_h_envelope_limit",
+            "he_core_mass_msun",
+        ),
+        (
+            w.wind_h_he_envelope_limit,
+            d.wind_h_he_envelope_limit,
+            "wind_h_he_envelope_limit",
+            "co_core_mass_msun",
+        ),
+        (
+            w.wind_he_layer_limit,
+            d.wind_he_layer_limit,
+            "wind_he_layer_limit",
+            "he_core_mass_msun and co_core_mass_msun",
+        ),
+    ] {
+        if changed(v, default) {
+            return Err(StarError::Model(format!(
+                "wind_mass_rate: control `{name}` requires {missing}, which is not yet supplied"
+            )));
+        }
+    }
+    for (v, default, name) in [
+        (
+            w.mass_change_full_on_dt,
+            d.mass_change_full_on_dt,
+            "mass_change_full_on_dt",
+        ),
+        (
+            w.mass_change_full_off_dt,
+            d.mass_change_full_off_dt,
+            "mass_change_full_off_dt",
+        ),
+    ] {
+        if changed(v, default) && !(dt > 0.0 && dt.is_finite()) {
+            return Err(StarError::Model(format!(
+                "wind_mass_rate: control `{name}` requires a positive finite dt, got {dt}"
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// Evaluates the configured wind mass-loss rate at state `s` using
 /// [`crate::winds::eval_mdot`] (Reimers RGB, Blöcker AGB,
 /// `rgb_to_agb_wind_switch`, and linear `cool_wind_full_on_t..hot_wind_full_on_t`
@@ -1367,7 +1454,8 @@ fn diff(a: &CostCounters, b: &CostCounters) -> CostCounters {
 /// Lost material takes the outer cell's normalized composition.
 ///
 /// # Errors
-/// Returns [`StarError::Model`] when `eval_mdot` rejects the wind controls or
+/// Returns [`StarError::Model`] when a non-default control needs an unsupplied
+/// input or valid timestep, or when `eval_mdot` rejects the wind controls or
 /// stellar surface inputs.
 pub fn wind_mass_rate(
     cfg: &StarConfig,
@@ -1379,6 +1467,7 @@ pub fn wind_mass_rate(
     if nz == 0 {
         return Ok(None);
     }
+    check_wind_controls_supported(&w, s.dt)?;
     let m: f64 = s.dm.iter().sum::<f64>() + s.inner.m;
     let r = Exact::exp(s.ln_r[0]);
     let l = s.lum[0];
@@ -1405,9 +1494,9 @@ pub fn wind_mass_rate(
         z_surf,
         center_h1,
         center_he4,
-        prev_ledd: 0.0,
+        prev_ledd: f64::INFINITY,
         starting_t_center: Exact::exp(s.ln_t[nz - 1]),
-        dt: 0.0,
+        dt: s.dt,
         star_mass_msun: m / M_SUN,
         he_core_mass_msun: 0.0,
         co_core_mass_msun: 0.0,

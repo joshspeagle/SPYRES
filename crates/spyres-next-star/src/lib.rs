@@ -100,6 +100,20 @@ pub const REMESH_MISSING: &[&str] = &[
     "remap: T of every split or merged cell solved from its energy; MESA keeps the averaged ln T in cells with eta_old >= -1e-6 (do1_lnT, mesh_adjust.f90:38, 1403-1411)",
 ];
 
+fn scheme_eta(w: &winds::WindControls, scheme: winds::WindScheme) -> f64 {
+    match scheme {
+        winds::WindScheme::None | winds::WindScheme::Other => 0.0,
+        winds::WindScheme::Reimers => w.reimers_scaling_factor,
+        winds::WindScheme::Blocker => w.blocker_scaling_factor,
+        winds::WindScheme::Vink => w.vink_scaling_factor,
+        winds::WindScheme::Nieuwenhuijzen => w.nieuwenhuijzen_scaling_factor,
+        winds::WindScheme::DeJager => w.de_jager_scaling_factor,
+        winds::WindScheme::VanLoon => w.van_loon_scaling_factor,
+        winds::WindScheme::Bjorklund => w.bjorklund_scaling_factor,
+        winds::WindScheme::Dutch => w.dutch_scaling_factor,
+    }
+}
+
 fn describe_winds(cfg: &StarConfig) -> String {
     if !cfg.has_active_winds() {
         return "winds: none in this run".to_owned();
@@ -111,9 +125,9 @@ fn describe_winds(cfg: &StarConfig) -> String {
          composition by rescaling its cells (wind_mesh); no mass-change \
          term in eps_grav",
         w.cool_wind_rgb_scheme,
-        w.reimers_scaling_factor,
+        scheme_eta(&w, w.cool_wind_rgb_scheme),
         w.cool_wind_agb_scheme,
-        w.blocker_scaling_factor,
+        scheme_eta(&w, w.cool_wind_agb_scheme),
         w.rgb_to_agb_wind_switch,
         w.cool_wind_full_on_t,
         w.hot_wind_full_on_t

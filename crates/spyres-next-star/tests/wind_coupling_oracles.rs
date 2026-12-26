@@ -67,7 +67,7 @@ fn make_state(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn frozen_mdot(
+fn frozen_mdot_with_dt(
     m_msun: f64,
     l_lsun: f64,
     teff: f64,
@@ -76,6 +76,9 @@ fn frozen_mdot(
     z: f64,
     cool_on: f64,
     hot_on: f64,
+    dt: f64,
+    full_off_dt: f64,
+    full_on_dt: f64,
 ) -> f64 {
     let l_tot = l_lsun * LSUN;
     let r_tot = (l_tot / (FOUR_PI * BOLTZ_SIGMA * teff.powi(4))).sqrt();
@@ -89,6 +92,8 @@ fn frozen_mdot(
     sc.mix_wind.rgb_to_agb_wind_switch = 1.0e-4;
     sc.cool_wind_full_on_t = cool_on;
     sc.hot_wind_full_on_t = hot_on;
+    sc.mix_wind.mass_change_full_off_dt = full_off_dt;
+    sc.mix_wind.mass_change_full_on_dt = full_on_dt;
     sc.rotation_flag = false;
     let cat = NuclideCatalog::builtin_ref();
     let chem_id = vec![
@@ -99,7 +104,7 @@ fn frozen_mdot(
     fm.mstar = m_tot;
     fm.teff = teff;
     fm.cgrav.fill(STANDARD_CGRAV);
-    fm.dt = 0.0;
+    fm.dt = dt;
     fm.override_kap_config_with("test", "wind coupling oracle", |k| {
         k.zbase = z;
     })
@@ -119,7 +124,7 @@ fn frozen_mdot(
         column_density: None,
         cell_k_1based: 1,
     });
-    fm.aux.step_hist.prev_ledd = Some(0.0);
+    fm.aux.step_hist.prev_ledd = Some(f64::INFINITY);
     fm.aux.step_hist.starting_t_center = Some(1.0e8);
     fm.aux.step_hist.report_star_mass = m_msun;
     fm.aux.step_hist.he_core_mass = 0.0;
@@ -130,6 +135,23 @@ fn frozen_mdot(
     fm.cell_xa_mut(1)[0] = center_h1;
     fm.cell_xa_mut(1)[1] = center_he4;
     ref_winds::do_set_mdot(&mut fm).expect("ref do_set_mdot")
+}
+
+#[allow(clippy::too_many_arguments)]
+fn frozen_mdot(
+    m_msun: f64,
+    l_lsun: f64,
+    teff: f64,
+    center_h1: f64,
+    center_he4: f64,
+    z: f64,
+    cool_on: f64,
+    hot_on: f64,
+) -> f64 {
+    frozen_mdot_with_dt(
+        m_msun, l_lsun, teff, center_h1, center_he4, z, cool_on, hot_on, 0.0,
+        1.0e-99, 1.0e-99,
+    )
 }
 
 fn rel_err(got: f64, want: f64) -> f64 {
@@ -196,4 +218,134 @@ fn zero_wind_config_stays_inactive_and_legacy_reimers_eta_works() {
         (5.0e3 * LSUN / (FOUR_PI * BOLTZ_SIGMA * (3.2e3_f64).powi(4))).sqrt();
     let want = -4.0e-13 * 0.5 * 5.0e3 * (r / RSUN) / 2.0 * (MSUN / SECYER);
     assert!(rel_err(got, want) <= 1.0e-13, "got={got:e} want={want:e}");
+}
+
+#[test]
+fn wind_mass_rate_refuses_all_eight_unsupplied_input_controls() {
+    let (state, species) = make_state(2.0, 1.0e3, 4.0e3, 0.5, 0.48, 0.02);
+    let cases: [(&str, fn(&mut StarConfig)); 8] = [
+        ("super_eddington_scaling_factor", |c| {
+            c.winds.super_eddington_scaling_factor = 0.5;
+        }),
+        ("super_eddington_wind_ledd_factor", |c| {
+            c.winds.super_eddington_wind_ledd_factor = 2.0;
+        }),
+        ("wind_boost_full_off_l_div_ledd", |c| {
+            c.winds.wind_boost_full_off_l_div_ledd = 1.2;
+        }),
+        ("wind_boost_full_on_l_div_ledd", |c| {
+            c.winds.wind_boost_full_on_l_div_ledd = 4.0;
+        }),
+        ("super_eddington_wind_max_boost", |c| {
+            c.winds.super_eddington_wind_max_boost = 10.0;
+        }),
+        ("wind_h_envelope_limit", |c| {
+            c.winds.wind_h_envelope_limit = 0.05;
+        }),
+        ("wind_h_he_envelope_limit", |c| {
+            c.winds.wind_h_he_envelope_limit = 0.05;
+        }),
+        ("wind_he_layer_limit", |c| {
+            c.winds.wind_he_layer_limit = 0.05;
+        }),
+    ];
+    for (name, mutate) in cases {
+        let mut cfg = StarConfig::new("basic.net", 0.02, 1.89);
+        cfg.winds.cool_wind_rgb_scheme = WindScheme::Reimers;
+        cfg.winds.reimers_scaling_factor = 0.5;
+        mutate(&mut cfg);
+        let err = wind_mass_rate(&cfg, &state, &species)
+            .expect_err("expected refusal for unsupplied input")
+            .to_string();
+        assert!(err.contains(name), "expected `{name}` in error: {err}");
+    }
+
+    // NaN counts as non-default; -0.0 equals 0.0 default.
+    let mut cfg_nan = StarConfig::new("basic.net", 0.02, 1.89);
+    cfg_nan.winds.super_eddington_scaling_factor = f64::NAN;
+    let err = wind_mass_rate(&cfg_nan, &state, &species)
+        .expect_err("NaN must be refused")
+        .to_string();
+    assert!(
+        err.contains("super_eddington_scaling_factor"),
+        "unexpected error: {err}"
+    );
+
+    let mut cfg_neg_zero = StarConfig::new("basic.net", 0.02, 1.89);
+    cfg_neg_zero.winds.super_eddington_scaling_factor = -0.0;
+    assert!(wind_mass_rate(&cfg_neg_zero, &state, &species)
+        .unwrap()
+        .is_none());
+}
+
+#[test]
+fn wind_mass_rate_mass_change_dt_ramp_matches_frozen_and_refuses_bad_dt() {
+    let mut cfg = StarConfig::new("basic.net", 0.02, 1.89);
+    cfg.winds.cool_wind_rgb_scheme = WindScheme::Reimers;
+    cfg.winds.cool_wind_agb_scheme = WindScheme::Blocker;
+    cfg.winds.reimers_scaling_factor = 0.5;
+    cfg.winds.blocker_scaling_factor = 0.05;
+    cfg.winds.rgb_to_agb_wind_switch = 1.0e-4;
+    cfg.winds.cool_wind_full_on_t = 8.0e3;
+    cfg.winds.hot_wind_full_on_t = 1.2e4;
+    let full_off_dt = 1.0e8;
+    let full_on_dt = 5.0e8;
+    cfg.winds.mass_change_full_off_dt = full_off_dt;
+    cfg.winds.mass_change_full_on_dt = full_on_dt;
+
+    // Positive finite dt inside (full_off, full_on) matches frozen do_set_mdot.
+    let (mut state, species) = make_state(2.0, 1.0e3, 4.0e3, 0.5, 0.48, 0.02);
+    state.dt = 2.5e8;
+    let got = wind_mass_rate(&cfg, &state, &species)
+        .unwrap()
+        .unwrap()
+        .mdot;
+    let want = frozen_mdot_with_dt(
+        2.0,
+        1.0e3,
+        4.0e3,
+        0.5,
+        0.48,
+        0.02,
+        8.0e3,
+        1.2e4,
+        state.dt,
+        full_off_dt,
+        full_on_dt,
+    );
+    let err = rel_err(got, want);
+    assert!(
+        err <= 1.0e-14,
+        "dt ramp: got={got:e} want={want:e} rel_err={err:e}"
+    );
+    assert!(got < 0.0);
+
+    // 0 < dt <= full_off shuts the wind scheme off cleanly.
+    state.dt = full_off_dt;
+    assert!(wind_mass_rate(&cfg, &state, &species).unwrap().is_none());
+    state.dt = 0.5 * full_off_dt;
+    assert!(wind_mass_rate(&cfg, &state, &species).unwrap().is_none());
+
+    // Zero, negative, NaN, and infinite dt return Err naming each changed control.
+    for bad_dt in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        state.dt = bad_dt;
+        for (name, only_on) in [
+            ("mass_change_full_on_dt", true),
+            ("mass_change_full_off_dt", false),
+        ] {
+            let mut single = StarConfig::new("basic.net", 0.02, 1.89);
+            if only_on {
+                single.winds.mass_change_full_on_dt = full_on_dt;
+            } else {
+                single.winds.mass_change_full_off_dt = full_off_dt;
+            }
+            let e = wind_mass_rate(&single, &state, &species)
+                .expect_err("expected bad dt refusal")
+                .to_string();
+            assert!(
+                e.contains(name),
+                "bad_dt={bad_dt}: expected `{name}` in error: {e}"
+            );
+        }
+    }
 }

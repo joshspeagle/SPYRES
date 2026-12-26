@@ -1156,6 +1156,13 @@ impl StarConfig {
         #[allow(clippy::float_cmp)]
         if w.cool_wind_full_on_t == 8.0e3 && self.cool_wind_full_on_t != 8.0e3 {
             w.cool_wind_full_on_t = self.cool_wind_full_on_t;
+            // Legacy callers (before `hot_wind_full_on_t` existed) raise
+            // `cool_wind_full_on_t` alone to keep cool winds full on.
+            if w.hot_wind_full_on_t == 1.2e4
+                && w.hot_wind_full_on_t < w.cool_wind_full_on_t
+            {
+                w.hot_wind_full_on_t = w.cool_wind_full_on_t;
+            }
         }
         w
     }

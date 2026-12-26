@@ -52,7 +52,8 @@ fn the_missing_list_says_whether_this_run_has_winds_and_remeshing() {
     c.reimers_eta = 0.5;
     c.remesh = true;
     c.mesa_limits = true;
-    assert!(has(&c, "Reimers only (eta 0.5)"));
+    assert!(has(&c, "RGB Reimers (eta 0.5)"));
+    assert!(has(&c, "AGB Reimers (eta 0.5,"));
     assert!(!has(&c, "no remeshing in this run"));
     // The mesh plan and remap steps no control names, one line each.
     for r in spyres_next_star::REMESH_MISSING {
