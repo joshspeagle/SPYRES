@@ -1820,6 +1820,44 @@ impl StarMesh {
         (shift, clamped)
     }
 
+    /// The face velocities `v` of `from` on the new cells `new_dm` of this
+    /// plan ([`crate::velocity::remap`]): a face keeps its velocity when
+    /// its cell and the cell above are kept, as MESA's `unchanged_type`
+    /// test (`mesh_adjust.f90:2207-2216`); a new cell comes from its
+    /// operation's first old cell (a split cell's parent).
+    fn remap_velocities(
+        &self,
+        from: &State,
+        v: &[f64],
+        new_dm: &[f64],
+    ) -> Result<Vec<f64>, String> {
+        let mut kept: Vec<Option<usize>> = Vec::with_capacity(new_dm.len());
+        let mut comes_from = Vec::with_capacity(new_dm.len());
+        for op in &self.ops {
+            match *op {
+                CellOp::Keep(k) => {
+                    kept.push(Some(k));
+                    comes_from.push(k);
+                }
+                CellOp::Merge(k, _) => {
+                    kept.push(None);
+                    comes_from.push(k);
+                }
+                CellOp::Split(k, n) => {
+                    kept.extend(std::iter::repeat_n(None, n));
+                    comes_from.extend(std::iter::repeat_n(k, n));
+                }
+            }
+        }
+        let copy: Vec<Option<usize>> = (0..kept.len())
+            .map(|k| match (kept[k], k.checked_sub(1).map(|j| kept[j])) {
+                (Some(o), None | Some(Some(_))) => Some(o),
+                _ => None,
+            })
+            .collect();
+        crate::velocity::remap(&from.dm, v, new_dm, &copy, &comes_from)
+    }
+
     /// The state on the new mesh before the energy solve, and the groups
     /// of new cells whose temperatures the solve sets. Kept cells are
     /// copied bit for bit.
@@ -1829,15 +1867,15 @@ impl StarMesh {
         from: &State,
         nn: usize,
     ) -> Result<(State, Groups), EngineError> {
-        if from.vel.is_some()
-            || from.j_rot.is_some()
+        if from.j_rot.is_some()
             || from
                 .fields
                 .iter()
                 .any(|f| f.policy != RemapPolicy::FacePoint)
         {
             return Err(err(
-                "velocities, rotation and fields other than face points are not remapped".into(),
+                "rotation and fields other than face points are not remapped"
+                    .into(),
             ));
         }
         let nz = from.n_zones();
@@ -1988,6 +2026,12 @@ impl StarMesh {
             };
             same.push(Some(k));
             same.extend(std::iter::repeat_n(None, n - 1));
+        }
+        // Face velocities: MESA's kinetic-energy remap
+        // ([`crate::velocity::remap`]).
+        if let Some(v) = &from.vel {
+            out.vel =
+                Some(self.remap_velocities(from, v, &out.dm).map_err(err)?);
         }
         for f in &from.fields {
             let values = crate::conv_speed::remap_faces(

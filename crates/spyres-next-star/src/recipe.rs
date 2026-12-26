@@ -443,6 +443,13 @@ pub struct StarConfig {
     /// by default; BDF2 (a departure, with the total-energy form) under
     /// measurement.
     pub time_scheme: crate::physics::TimeScheme,
+    /// The face velocities a part asks for with `change_v_flag` (or
+    /// `change_initial_v_flag`) and `new_v_flag` (`#2225`): `None` when it
+    /// asks for no change. The engine runs with velocities when the start
+    /// state has them ([`crate::velocity`]); the frozen engine applied the
+    /// request before the capture the run starts from, so a start state
+    /// that disagrees with it is refused.
+    pub v_flag: Option<bool>,
     /// How an `approx21` network's He4 equation counts `he3(a,g)` (`#526`):
     /// once by default (every reaction conserves baryon number); twice as
     /// MESA `26.4.1` only when chosen. Other networks ignore it.
@@ -689,6 +696,7 @@ impl StarConfig {
             start_energy: StartEnergy::Held,
             energy_form: crate::physics::EnergyForm::LocalWork,
             time_scheme: crate::physics::TimeScheme::BackwardEuler,
+            v_flag: None,
             a21_balance: spyres_next_net::a21::A21Balance::Conserving,
             energy_check: true,
             row_micro: crate::rowmicro::RowMicro::default(),
@@ -1358,6 +1366,7 @@ impl StarConfig {
             start_energy,
             energy_form,
             time_scheme,
+            v_flag,
             a21_balance,
             mesa_limits,
             mesa_controls,
@@ -1482,6 +1491,7 @@ impl StarConfig {
             ("start_energy", d(start_energy)),
             ("energy_form", d(energy_form)),
             ("time_scheme", d(time_scheme)),
+            ("v_flag", d(v_flag)),
             ("a21_balance", a21_balance.name().to_owned()),
             ("mesa_limits", d(mesa_limits)),
             ("mesa_controls", d(mesa_controls)),

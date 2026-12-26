@@ -75,6 +75,27 @@ pub trait Physics<P: MathPolicy>: Component + RowContributor<P> {
     ) -> Result<(), EngineError> {
         Ok(())
     }
+
+    /// Face velocities of the solved trial, for physics that eliminates
+    /// them from the unknowns (`#2225`: the star's velocities, given by
+    /// MESA's radius equation from `ln r`): called once per try, before
+    /// [`Physics::finish_try`], on a trial whose `vel` still holds the
+    /// start state's values. `Some` replaces `trial.vel`; nothing in
+    /// [`Derived`] reads it. A retry resets the trial to the start state,
+    /// so a rejected try leaves no trace. The default (`None`) leaves the
+    /// velocities as they are.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError`] when the velocities cannot be formed.
+    fn end_velocities(
+        &self,
+        _start: &State,
+        _trial: &State,
+        _dt: f64,
+    ) -> Result<Option<Vec<f64>>, EngineError> {
+        Ok(None)
+    }
 }
 
 /// The trial's per-zone fields as [`Physics::finish_try`] may change them:

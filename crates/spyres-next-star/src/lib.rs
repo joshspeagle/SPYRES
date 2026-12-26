@@ -75,6 +75,7 @@ pub mod surface_solve;
 pub mod surface_table;
 pub mod tdc;
 pub mod time;
+pub mod velocity;
 pub mod wind_mesh;
 pub mod winds;
 pub mod xa_limits;

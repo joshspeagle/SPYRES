@@ -11,6 +11,8 @@ use spyres_next_micro::KapError;
 use spyres_next_star::not_reached::Reach;
 use spyres_next_star::recipe::StarConfig;
 
+mod velocity;
+
 /// What the case asks for that the run takes from it besides
 /// [`StarConfig`]: the stop conditions `star_run` applies.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -2138,6 +2140,9 @@ pub fn classify(
                 if group == "kap" { "opacities" } else { "EOS" }
             ))
         });
+    }
+    if let Some(c) = velocity::classify(group, name, v, cfg) {
+        return Some(c);
     }
     if group == "star_job" {
         return match name {

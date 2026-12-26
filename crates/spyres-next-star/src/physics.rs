@@ -73,8 +73,8 @@ use spyres_next_engine::micro::{
 use spyres_next_engine::physics::{declare_hydrostatic, OwnedFields, Physics};
 use spyres_next_engine::products::StepProducts;
 use spyres_next_engine::state::{
-    Derived, LayoutBuilder, RemapPolicy, SpeciesMajor, State, StructVar,
-    VarClass,
+    Derived, Layout, LayoutBuilder, RemapPolicy, SpeciesMajor, State,
+    StructVar, VarClass,
 };
 use spyres_next_engine::Component;
 use spyres_next_micro::OracleEos;
@@ -94,6 +94,7 @@ use crate::mlt::{
 use crate::species::{Species, StarNetwork};
 use crate::surface::{Surface, SurfaceError};
 use crate::tdc::{TdcError, TdcStep};
+use crate::velocity;
 
 /// Why a zone's rows could not be formed: a TDC failure at a face, or a
 /// surface state the atmosphere cannot serve. Both are recoverable
@@ -614,6 +615,8 @@ struct ZoneConst {
     rho_start: f64,
     /// The constants of [`EnergyForm::TotalEnergy`] (`None`: local work).
     total: Option<TotalConst>,
+    /// Face velocities ([`crate::velocity`]; `None`: none).
+    vel: Option<VelZone>,
     dt: f64,
     l_scale: f64,
     conv: Convection,
@@ -651,6 +654,17 @@ struct TotalConst {
     dt: f64,
     /// [`TimeScheme::Bdf2`] constants (`None`: backward Euler).
     bdf: Option<BdfZone>,
+}
+
+/// One zone's velocity constants ([`crate::velocity`]): the start radius
+/// (cm) and start velocity (cm s^-1) of its outer face and of its inner
+/// face (both 0 at the centre).
+#[derive(Clone, Copy, Debug)]
+struct VelZone {
+    r0: f64,
+    v0: f64,
+    r0_in: f64,
+    v0_in: f64,
 }
 
 /// One zone's [`TimeScheme::Bdf2`] constants: the weights, the held change
@@ -787,6 +801,18 @@ fn zone_rows<R: Real, E: Extras>(
         (c(z.e_start) - own.e) / c(z.dt)
             - p * (c(1.0) / rho - c(1.0 / z.rho_start)) / c(z.dt)
     };
+    // The cell's kinetic energy (MESA's `dke_dt`, `hydro_energy.f90:111`).
+    let eps_grav = match &z.vel {
+        None => eps_grav,
+        Some(vz) => {
+            let v = velocity::eliminated(own.ln_r.exp(), vz.r0, z.dt);
+            let v_in = inn.map_or(c(0.0), |i| {
+                velocity::eliminated(i.ln_r.exp(), vz.r0_in, z.dt)
+            });
+            eps_grav
+                - velocity::kinetic_rate((v, vz.v0), (v_in, vz.v0_in), z.dt)
+        }
+    };
     let sample = ZoneSample {
         k: z.k,
         dm: z.dm,
@@ -834,7 +860,14 @@ fn zone_rows<R: Real, E: Extras>(
             // Expected pressure drop across the face in hydrostatic
             // equilibrium, G m dm_bar / (4 pi r^4) (dyn cm^-2).
             let dp_hse = c(G * z.m_face * dm_bar / FOUR_PI) / (r2 * r2);
-            let hydro = (o.ln_p.exp() - p + dp_hse) / p_face;
+            let hydro = momentum_row(
+                o.ln_p.exp(),
+                p,
+                p_face,
+                dp_hse,
+                (r, dm_bar),
+                z.vel.map(|vz| (vz.r0, vz.v0, z.dt)),
+            );
             let tgrad = t_gradient_row(
                 t_out,
                 t_own,
@@ -846,6 +879,31 @@ fn zone_rows<R: Real, E: Extras>(
         }
     };
     Ok([hydro, tgrad, radius, lumin])
+}
+
+/// The momentum row at face `k >= 1` (dimensionless): `(P_{k-1} - P_k +
+/// dP_hse + accel) / P_face`, from the two cells' pressures `p_out` and
+/// `p`, the face pressure `p_face` (dyn cm^-2), the hydrostatic drop
+/// `dP_hse = G m dm_bar / (4 pi r^4)`, the face's radius `r` (cm) and mass
+/// `dm_bar` (g), and with velocities `vel = (r0, v0, dt)` (the face's
+/// start radius and velocity, and the step) the acceleration term
+/// [`crate::velocity::acceleration_term`]; without, no acceleration.
+#[inline]
+pub fn momentum_row<R: Real>(
+    p_out: R,
+    p: R,
+    p_face: R,
+    dp_hse: R,
+    (r, dm_bar): (R, f64),
+    vel: Option<(f64, f64, f64)>,
+) -> R {
+    match vel {
+        None => (p_out - p + dp_hse) / p_face,
+        Some((r0, v0, dt)) => {
+            let accel = velocity::acceleration_term(r, r0, v0, dt, dm_bar);
+            (p_out - p + dp_hse + accel) / p_face
+        }
+    }
 }
 
 /// The temperature-gradient row at face `k >= 1` from the temperatures
@@ -1417,6 +1475,11 @@ pub struct StarStructure {
     ln_r_start: Vec<f64>,
     m_face_start: Vec<f64>,
     r_start: Vec<f64>,
+    /// Face velocities of the step's start state (cm s^-1; empty when the
+    /// state has none, [`crate::velocity`]), and the start sound speed of
+    /// each cell (cm s^-1) for the eliminated velocity's Newton weight.
+    v_start: Vec<f64>,
+    cs_start: Vec<f64>,
     /// Under [`MltOption::Tdc`], the step's start speeds and residual
     /// scales from the start state ([`TdcStart`]; `None`: no speeds, or
     /// another option).
@@ -1593,6 +1656,8 @@ impl StarStructure {
             ln_r_start: Vec::new(),
             m_face_start: Vec::new(),
             r_start: Vec::new(),
+            v_start: Vec::new(),
+            cs_start: Vec::new(),
             tdc_start: None,
             tdc_shared: None,
             time_scheme: TimeScheme::BackwardEuler,
@@ -1693,6 +1758,15 @@ impl StarStructure {
                     ctx_dt,
                     self.bdf_try.as_ref(),
                 )
+            }),
+            vel: (!self.v_start.is_empty()).then(|| {
+                let inner = k + 1 < trial.n_zones();
+                VelZone {
+                    r0: self.r_start[k],
+                    v0: self.v_start[k],
+                    r0_in: if inner { self.r_start[k + 1] } else { 0.0 },
+                    v0_in: if inner { self.v_start[k + 1] } else { 0.0 },
+                }
             }),
             dt: ctx_dt,
             l_scale: self.l_scale,
@@ -2374,6 +2448,37 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
         declare_hydrostatic(layout)
     }
 
+    /// With velocities, raises each face's `ln r` weight to the eliminated
+    /// velocity's ([`crate::velocity::newton_weight`]) where that is
+    /// larger, as MESA counts the correction of `v` in its norm
+    /// (`star/private/solver_support.f90:358-361`).
+    fn newton_weights(&self, layout: &Layout, x: &[f64], w: &mut [f64]) {
+        if self.v_start.is_empty() {
+            return;
+        }
+        let Some(o) = layout.offset(VarClass::Structure(StructVar::LnR)) else {
+            return;
+        };
+        let nb = layout.block_size();
+        let nz = self.r_start.len().min(self.cs_start.len());
+        for k in 0..nz {
+            let i = k * nb + o;
+            let (Some(xi), Some(wi)) = (x.get(i), w.get_mut(i)) else {
+                break;
+            };
+            let wv = velocity::newton_weight(
+                Exact::exp(*xi),
+                self.r_start[k],
+                self.v_start[k],
+                self.dt_try,
+                self.cs_start[k],
+            );
+            if wv > *wi {
+                *wi = wv;
+            }
+        }
+    }
+
     fn prepare_structure(
         &mut self,
         _start: &State,
@@ -2448,6 +2553,7 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
                 message: "BDF2 needs the total-energy form".into(),
             });
         }
+        self.check_velocities(nz)?;
         if self.energy_form == EnergyForm::TotalEnergy {
             self.r_start =
                 start_radii(&self.m_face, &self.m_face_start, &self.ln_r_start);
@@ -2703,6 +2809,37 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
 type DualRows = [(f64, [f64; NS]); 4];
 
 impl StarStructure {
+    /// With velocities, refuses a start state of another size and the
+    /// forms that carry none: MESA's velocities come with its `dedt` form
+    /// and backward Euler; the `eps_grav` form drops the kinetic energy
+    /// (`hydro_energy.f90:102-111`) and BDF2 is a departure with no
+    /// velocity counterpart.
+    fn check_velocities(&self, nz: usize) -> Result<(), EngineError> {
+        if self.v_start.is_empty() {
+            return Ok(());
+        }
+        if self.v_start.len() != nz {
+            return Err(EngineError::Component {
+                component: "star-structure",
+                message: format!(
+                    "start velocities for {} faces, the trial has {nz}",
+                    self.v_start.len()
+                ),
+            });
+        }
+        if self.energy_form != EnergyForm::TotalEnergy
+            || self.time_scheme != TimeScheme::BackwardEuler
+        {
+            return Err(EngineError::Component {
+                component: "star-structure",
+                message: "velocities need the total-energy form and \
+                          backward Euler"
+                    .into(),
+            });
+        }
+        Ok(())
+    }
+
     /// The rows of `ctx.zones` with their partials, in the order of
     /// [`zone_rows`]: value and stencil-slot partials of each row.
     fn dual_rows<P: MathPolicy, E: Extras>(
@@ -2803,6 +2940,19 @@ impl<P: MathPolicy> Physics<P> for StarStructure {
         self.rho_start = state.ln_rho.iter().map(|v| P::exp(*v)).collect();
         self.ln_r_start.clone_from(&state.ln_r);
         self.m_face_start = face_masses(&state.dm);
+        self.v_start = state.vel.clone().unwrap_or_default();
+        self.cs_start = if self.v_start.is_empty() {
+            Vec::new()
+        } else {
+            let eos = &derived.eos;
+            (0..nz)
+                .map(|k| {
+                    (eos.gamma1.val[k] * P::exp(eos.ln_p.val[k])
+                        / self.rho_start[k])
+                        .sqrt()
+                })
+                .collect()
+        };
         self.tdc_start = match self.conv.option {
             MltOption::Tdc(_) => TdcStart::of(state),
             MltOption::Henyey | MltOption::Cox => None,
@@ -2856,6 +3006,42 @@ impl<P: MathPolicy> Physics<P> for StarStructure {
             self.budget.radius = Exact::exp(state.ln_r[0]);
         }
         Ok(())
+    }
+
+    /// With velocities, the solved trial's face velocities from MESA's
+    /// radius equation, `(r - r0) / dt` with the try's start radii
+    /// ([`crate::velocity::eliminated`]); `None` without.
+    fn end_velocities(
+        &self,
+        _start: &State,
+        trial: &State,
+        dt: f64,
+    ) -> Result<Option<Vec<f64>>, EngineError> {
+        if self.v_start.is_empty() {
+            return Ok(None);
+        }
+        let nz = trial.n_zones();
+        if self.r_start.len() != nz {
+            return Err(EngineError::Component {
+                component: "star-structure",
+                message: format!(
+                    "start radii for {} faces, the trial has {nz}",
+                    self.r_start.len()
+                ),
+            });
+        }
+        Ok(Some(
+            (0..nz)
+                .map(|k| {
+                    velocity::eliminated(
+                        Plain::<Exact>::new(Exact::exp(trial.ln_r[k])),
+                        self.r_start[k],
+                        dt,
+                    )
+                    .val()
+                })
+                .collect(),
+        ))
     }
 
     /// Under [`MltOption::Tdc`], writes the solved trial's convective

@@ -49,6 +49,11 @@ fn recording(seen: &Seen) -> AlphaRule {
 /// The engine, with the wind rate of its state set as the driver sets it
 /// before each step ([`spyres_next_star::run::wind_mass_rate`]).
 fn engine(dt_yr: f64, seen: &Seen) -> StarEngine {
+    engine_with(dt_yr, recording(seen))
+}
+
+/// [`engine`] with the alpha rule `rule`.
+fn engine_with(dt_yr: f64, rule: AlphaRule) -> StarEngine {
     let cfg = config();
     let micro = Micro::new(&cfg).expect("microphysics");
     let toy = ToyConfig::baseline(1.5).with_resolution(2.0, 1.0);
@@ -61,7 +66,7 @@ fn engine(dt_yr: f64, seen: &Seen) -> StarEngine {
     );
     spyres_next_star::alpha_mlt::install(
         &mut comps,
-        recording(seen),
+        rule,
         Arc::clone(&micro.net.species),
         cfg.conv.alpha,
     );
@@ -143,4 +148,85 @@ fn a_retry_with_a_wind_gives_the_rule_its_own_start_state_after_its_smaller_mass
     assert!((ratio - 2.0).abs() < 1e-6, "loss ratio {ratio}");
     // The accepted state is the retry's mass.
     assert_eq!(mass(e.state()).to_bits(), m[2].to_bits());
+}
+
+/// The bits of a state's structure and composition.
+fn bits(s: &State) -> Vec<u64> {
+    let n = s.x.n_species();
+    s.ln_rho
+        .iter()
+        .chain(&s.ln_t)
+        .chain(&s.ln_r)
+        .chain(&s.lum)
+        .chain(&s.dm)
+        .map(|v| v.to_bits())
+        .chain(
+            (0..n)
+                .flat_map(|i| (0..s.n_zones()).map(move |k| (i, k)))
+                .map(|(i, k)| s.x.get(i, k).to_bits()),
+        )
+        .collect()
+}
+
+/// The accepted state of the second step (one forced retry, as above)
+/// under `rule`, with the start mass `m0` (g) of that step given to the
+/// rule through `start_mass` before the step.
+fn second_step(rule: AlphaRule, start_mass: &Arc<Mutex<f64>>) -> State {
+    let seen: Seen = Arc::default();
+    let mut first = engine(5e5, &seen);
+    let _ = accepted_dt(&mut first);
+    let mut snap = first.snapshot();
+    snap.state.dt = 9.7e6 * YEAR;
+    *start_mass.lock().expect("lock") = mass(&snap.state);
+    let mut e = engine_with(5e5, rule);
+    e.restore(&snap).expect("restore");
+    let cfg = config();
+    set_wind(&mut e, &cfg, &Micro::new(&cfg).expect("microphysics"));
+    let dt = accepted_dt(&mut e);
+    assert_eq!(e.retries().solve, 1, "one retry: {:?}", e.retries());
+    assert_eq!(dt, 4.85e6 * YEAR);
+    e.state().clone()
+}
+
+/// A rule giving `hi` at every face on a state that lost less than
+/// `1.15e29` g since the step's start (the retry, which loses `7.67e28`
+/// g) and `lo` on one that lost more (the first try, `1.53e29` g); the
+/// start state itself (no loss) also takes `hi`.
+fn by_mass(hi: f64, lo: f64, start_mass: &Arc<Mutex<f64>>) -> AlphaRule {
+    let m0 = Arc::clone(start_mass);
+    Arc::new(move |v: &AlphaView<'_>| {
+        let loss = *m0.lock().expect("lock") - mass(v.state);
+        let a = if loss < 1.15e29 { hi } else { lo };
+        Ok(Some(vec![a; v.state.n_zones()]))
+    })
+}
+
+#[test]
+fn the_retry_is_solved_with_the_alpha_of_its_own_state() {
+    let m0 = Arc::new(Mutex::new(0.0));
+    let constant = |a: f64| -> AlphaRule {
+        Arc::new(move |v: &AlphaView<'_>| Ok(Some(vec![a; v.state.n_zones()])))
+    };
+    // The first try at 1.6 and the retry at 1.89, against both tries at
+    // one of the two.
+    let mixed = bits(&second_step(by_mass(1.89, 1.6, &m0), &m0));
+    let at_retry = bits(&second_step(constant(1.89), &m0));
+    let at_first = bits(&second_step(constant(1.6), &m0));
+    let differing = |a: &[u64], b: &[u64]| {
+        assert_eq!(a.len(), b.len());
+        a.iter().zip(b).filter(|(x, y)| x != y).count()
+    };
+    println!(
+        "entries differing from the retry-alpha run: {}, from the \
+         first-try-alpha run: {} (of {})",
+        differing(&mixed, &at_retry),
+        differing(&mixed, &at_first),
+        mixed.len()
+    );
+    assert_eq!(
+        differing(&mixed, &at_retry),
+        0,
+        "the accepted try used the retry's alpha"
+    );
+    assert!(differing(&mixed, &at_first) > 0, "and not the first try's");
 }

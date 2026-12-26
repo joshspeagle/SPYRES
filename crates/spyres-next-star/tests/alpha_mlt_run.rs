@@ -149,3 +149,42 @@ fn a_constant_rule_runs_as_that_mixing_length_alpha_in_the_local_theory() {
 fn a_constant_rule_runs_as_that_mixing_length_alpha_with_tdc() {
     check(true);
 }
+
+/// The history row on a state without TDC speeds walks the faces with the
+/// local theory and reads only whether `D > 0`, which the local theory
+/// decides by `gradr` against `gradL`, not by alpha. So the rule's alpha
+/// enters the row only where `D` underflows to zero: an alpha of `1e-200`
+/// (`D ~ alpha^2`) unmixes every face. With it per face
+/// ([`spyres_next_star::run::Micro::history_row_alpha`]) the row is the row
+/// at that `mixing_length_alpha`, and it differs from the default's; with
+/// `OTHER` per face the row equals the default's, as MESA's would.
+#[test]
+fn the_history_row_walks_with_the_alpha_per_face() {
+    let Some(dir) = capture() else {
+        return;
+    };
+    let cfg = config(ALPHA, false);
+    let s = start(&dir, &cfg, false);
+    let micro = Micro::new(&cfg).expect("microphysics");
+    let eval = micro.evaluate(&s).expect("evaluate");
+    let row = |conv, alpha: &[f64]| {
+        let (r, _) = micro
+            .history_row_alpha(
+                &s,
+                s.dt,
+                &eval,
+                (conv, alpha),
+                (0, 0),
+                (true, true),
+            )
+            .expect("row");
+        format!("{r:?}")
+    };
+    let tiny = 1e-200;
+    let plain = row(cfg.conv, &[]);
+    let ruled = row(cfg.conv, &vec![tiny; s.n_zones()]);
+    let scalar = row(config(tiny, false).conv, &[]);
+    assert_eq!(ruled, scalar, "the walk takes the per-face alpha");
+    assert_ne!(scalar, plain, "an alpha of 1e-200 unmixes the faces");
+    assert_eq!(row(cfg.conv, &vec![OTHER; s.n_zones()]), plain);
+}

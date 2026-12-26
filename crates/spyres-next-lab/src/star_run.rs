@@ -857,6 +857,12 @@ pub fn run_with(
         let v = spyres_next_star::run::load_speeds(dir, first_model)?;
         spyres_next_star::conv_speed::store(&mut start, v);
     }
+    // `STAR_VELOCITY=1` (lab, `#2225`): start with face velocities, all
+    // zero, as MESA's `set_v_flag` inserts them (`set_flags.f90:116`);
+    // they need `STAR_ENERGY_FORM=total`.
+    if on("STAR_VELOCITY")? && start.vel.is_none() {
+        start.vel = Some(vec![0.0; start.n_zones()]);
+    }
     // `STAR_REFINE=N` (lab): split every starting cell into N cells.
     if let Some(n) = env.num::<usize>("STAR_REFINE")? {
         start = spyres_next_star::refine::refine(&start, n)?;
@@ -1485,6 +1491,16 @@ pub fn run_with(
                 max(&|b| b.d_mass),
                 max(&|b| b.d_species)
             );
+            // With face velocities: MESA's `do_v` keeps the kinetic energy
+            // to 1e-7, apart from the internal and gravitational balance.
+            if remaps.iter().any(|b| b.d_e_kin != 0.0) {
+                let _ = writeln!(
+                    txt,
+                    "kinetic energy change of the remaps / energy radiated: signed {:.3e}, largest per remap {:.3e}",
+                    sum(&|b| b.d_e_kin) / e_rad,
+                    max(&|b| b.d_e_kin) / e_rad
+                );
+            }
         }
     }
     let _ = writeln!(txt, "mode {mode}; stop: {}", res.stop);
@@ -1778,6 +1794,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_TDC", Form::Flag),
     ("STAR_SURFACE", Form::Words(&["photosphere", "cell"])),
     ("STAR_THERMOHALINE", Form::Real),
+    ("STAR_VELOCITY", Form::Flag),
     ("STAR_VETO", Form::Real),
     ("STAR_WIND_REMAP", Form::Words(&["legacy", "engine"])),
     ("STAR_WIND_RULE", Form::Words(&["thick", "three-region"])),
@@ -1860,6 +1877,7 @@ const CASE_OVERRIDES: &[&str] = &[
     "STAR_A21_BALANCE",
     "STAR_ENERGY_FORM",
     "STAR_TIME_SCHEME",
+    "STAR_VELOCITY",
     "STAR_GLITCHES",
     "STAR_LEDOUX",
     "STAR_LOG_L_UPPER",

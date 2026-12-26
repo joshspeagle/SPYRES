@@ -111,6 +111,8 @@ fn row_faces(
     let (d, _) = micro.evaluate(s).expect("microphysics");
     let mut phys =
         StarStructure::new(cfg.conv, micro.net.clone(), micro.eos.clone());
+    // The captured states carry face velocities, which need this form.
+    phys.energy_form = spyres_next_star::physics::EnergyForm::TotalEnergy;
     phys.alpha_slot =
         rule.map(|r| AlphaSlot::new(r, Arc::clone(&micro.net.species), ALPHA));
     let mut w = CostCounters::default();

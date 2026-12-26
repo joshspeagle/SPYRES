@@ -843,6 +843,7 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> NonlinearSystem
 
     fn weights(&self, x: &[f64], w: &mut [f64]) {
         self.integrator.weights(self.layout, x, w);
+        self.physics.newton_weights(self.layout, x, w);
     }
 }
 
@@ -2249,8 +2250,11 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
     /// (moved, not copied) and put back whatever it returns.
     fn finish_try(&mut self, dt: f64) -> Result<(), EngineError> {
         let (start, trial) = self.state.split();
-        let mut fields = std::mem::take(&mut trial.fields);
         let physics = &mut self.components.physics;
+        if let Some(v) = physics.end_velocities(start, trial, dt)? {
+            trial.vel = Some(v);
+        }
+        let mut fields = std::mem::take(&mut trial.fields);
         let owner = physics.name();
         let out = physics.finish_try(
             start,

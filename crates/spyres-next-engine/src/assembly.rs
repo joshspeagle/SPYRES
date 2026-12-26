@@ -194,4 +194,13 @@ pub trait RowContributor<P: MathPolicy> {
         self.residual(ctx, x, f, scratch, work)?;
         self.jacobian(ctx, x, jac, scratch, work)
     }
+
+    /// Raises the Newton correction weights `w` at iterate `x` (one per
+    /// unknown, as [`crate::newton::NonlinearSystem::weights`] fills them
+    /// from the integrator) for quantities this contributor eliminates
+    /// from the unknowns, so that their implied corrections count in the
+    /// Newton norm (`#2225`: the star's face velocities). Only the Newton
+    /// norm sees this; the integrator's error estimate keeps its own
+    /// weights. The default changes nothing.
+    fn newton_weights(&self, _layout: &Layout, _x: &[f64], _w: &mut [f64]) {}
 }

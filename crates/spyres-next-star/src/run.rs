@@ -90,6 +90,31 @@ impl Micro {
         dt: f64,
         eval: &(Derived, NetOut),
         conv: Convection,
+        iters_retries: (u64, u64),
+        walks: (bool, bool),
+    ) -> Result<(HistoryRow, u64), StarError> {
+        self.history_row_alpha(
+            state,
+            dt,
+            eval,
+            (conv, &[]),
+            iters_retries,
+            walks,
+        )
+    }
+
+    /// [`Micro::history_row`] with the case's alpha per face (`alpha[k]`
+    /// at face `k`; empty: `conv.alpha` everywhere), as the step was
+    /// solved with ([`crate::alpha_mlt`], `#2225`).
+    ///
+    /// # Errors
+    /// As [`Micro::history_row`].
+    pub fn history_row_alpha(
+        &self,
+        state: &State,
+        dt: f64,
+        eval: &(Derived, NetOut),
+        (conv, alpha): (Convection, &[f64]),
         (iters, retries): (u64, u64),
         walks: (bool, bool),
     ) -> Result<(HistoryRow, u64), StarError> {
@@ -99,6 +124,7 @@ impl Micro {
             dt,
             eval,
             conv,
+            alpha,
             self.ledoux.as_ref().map(|(eos, sm)| (eos, *sm)),
             iters,
             retries,
@@ -296,6 +322,10 @@ impl Micro {
             )
         });
         let (a, b) = bdf.map_or((1.0, 0.0), |t| (t.a, t.b));
+        // With face velocities (total form only, `#2225`), the change of
+        // the cells' kinetic energy over the step, as the energy row takes
+        // it ([`crate::velocity::kinetic_rate`]).
+        let vels = kinetic_pair(prev, cur)?;
         let (mut sources, mut sources_c, mut lsrc) = (0.0, 0.0, 0.0);
         for k in 0..cur.n_zones() {
             let rho = Exact::exp(cur.ln_rho[k]);
@@ -305,7 +335,7 @@ impl Micro {
                 None => p * (1.0 / rho - 1.0 / rho0[k]) / dt,
             };
             let eps = net.eps_nuc.val[k] - d.neu.eps_neu.val[k];
-            let (eps_grav, eps_grav_c) = match bdf {
+            let (mut eps_grav, mut eps_grav_c) = match bdf {
                 None => (
                     (e_a[k] - d.eos.e.val[k]) / dt - work,
                     (e_c[k] - d.eos.e.val[k]) / dt - work,
@@ -315,12 +345,25 @@ impl Micro {
                     (b * t.de[k] - a * (d.eos.e.val[k] - e_c[k])) / dt - work,
                 ),
             };
+            if let Some((v0, v)) = vels {
+                let ke = cell_kinetic_rate(v0, v, k, dt);
+                eps_grav -= ke;
+                eps_grav_c -= ke;
+            }
             sources += cur.dm[k] * (eps + eps_grav);
             sources_c += cur.dm[k] * (eps + eps_grav_c);
             lsrc += cur.dm[k] * eps;
         }
         if let Some(r0) = &r0 {
-            *ledger = Some(step_ledger(cur, d, &e_c, r0, dt, lsrc, bdf));
+            *ledger = Some(step_ledger(
+                cur,
+                d,
+                &e_c,
+                r0,
+                (dt, lsrc),
+                bdf,
+                vels.map(|(v0, _)| v0),
+            ));
         }
         Ok((cur.lum[0] - sources, cur.lum[0] - sources_c, cur.lum[0]))
     }
@@ -845,6 +888,7 @@ impl HistoryRow {
         dt: f64,
         eval: &(Derived, NetOut),
         conv: Convection,
+        alpha: &[f64],
         ledoux: Option<(
             &Arc<spyres_next_eos::FastEos>,
             crate::ledoux::Smoothing,
@@ -880,6 +924,12 @@ impl HistoryRow {
                         t.at_walking(k, outward).map_err(StarError::Model)?
                     }
                     None => 0.0,
+                };
+                // The case's per-face alpha, as the step was solved with
+                // (`#2225`, [`crate::alpha_mlt`]).
+                let conv = match alpha.get(k) {
+                    Some(&alpha) => Convection { alpha, ..conv },
+                    None => conv,
                 };
                 let (_, f, _) = face_mixing(
                     &cells.plain::<Exact>(k - 1),
@@ -1160,15 +1210,16 @@ pub struct StepRecord {
 /// The step's [`Ledger`] in the total-energy form: the state `cur` with its
 /// EOS `d`, the kept material's start energy `e_c` (erg g^-1) and start
 /// radii `r0` (cm), the step `dt` (s) and the nuclear and neutrino
-/// sources `lsrc` (erg s^-1).
+/// sources `lsrc` (erg s^-1); with face velocities, the start ones `v0`
+/// (cm s^-1), whose kinetic energy the kept material held, and `cur`'s.
 fn step_ledger(
     cur: &State,
     d: &Derived,
     e_c: &[f64],
     r0: &[f64],
-    dt: f64,
-    lsrc: f64,
+    (dt, lsrc): (f64, f64),
     bdf: Option<&crate::physics::Bdf2Terms>,
+    v0: Option<&[f64]>,
 ) -> Ledger {
     let (a, b) = bdf.map_or((1.0, 0.0), |t| (t.a, t.b));
     let p0 = Exact::exp(d.eos.ln_p.val[0]);
@@ -1186,15 +1237,20 @@ fn step_ledger(
     let held = bdf.map_or(0.0, |t| t.held_change(&cur.dm, r0));
     let flux_dt = dt * (lsrc - cur.lum[0] + w0);
     let ln_r0: Vec<f64> = r0.iter().map(|r| Exact::ln(*r)).collect();
-    let e_end: f64 = cur
+    let mut e_end: f64 = cur
         .dm
         .iter()
         .zip(&d.eos.e.val)
         .map(|(m, e)| m * e)
         .sum::<f64>()
         + crate::physics::grav_energy(&cur.dm, &cur.ln_r);
-    let e_kept: f64 = cur.dm.iter().zip(e_c).map(|(m, e)| m * e).sum::<f64>()
-        + crate::physics::grav_energy(&cur.dm, &ln_r0);
+    let mut e_kept: f64 =
+        cur.dm.iter().zip(e_c).map(|(m, e)| m * e).sum::<f64>()
+            + crate::physics::grav_energy(&cur.dm, &ln_r0);
+    if let (Some(v0), Some(v)) = (v0, cur.vel.as_deref()) {
+        e_end += crate::velocity::kinetic_energy(&cur.dm, v);
+        e_kept += crate::velocity::kinetic_energy(&cur.dm, v0);
+    }
     Ledger {
         pred: (flux_dt + b * held) / a,
         actual: e_end - e_kept,
@@ -1535,15 +1591,16 @@ fn start_rows(
     micro: &Micro,
     start: &State,
     cfg: &StarConfig,
+    alpha: &[f64],
 ) -> Result<(Vec<HistoryRow>, Option<(State, (Derived, NetOut))>), StarError> {
     let start_eval = micro.evaluate(start)?;
     let history = vec![
         micro
-            .history_row(
+            .history_row_alpha(
                 start,
                 start.dt,
                 &start_eval,
-                cfg.conv,
+                (cfg.conv, alpha),
                 (0, 0),
                 (true, true),
             )?
@@ -1553,6 +1610,41 @@ fn start_rows(
         history,
         cfg.energy_check.then(|| (start.clone(), start_eval)),
     ))
+}
+
+/// A step's start and end face velocities (cm s^-1).
+type VelocityPair<'a> = (&'a [f64], &'a [f64]);
+
+/// The start and end face velocities of a step, when the end state has
+/// them; an error when only one side has them or their sizes differ.
+fn kinetic_pair<'a>(
+    prev: &'a State,
+    cur: &'a State,
+) -> Result<Option<VelocityPair<'a>>, StarError> {
+    match (prev.vel.as_deref(), cur.vel.as_deref()) {
+        (None, None) => Ok(None),
+        (Some(v0), Some(v)) if v0.len() == v.len() => Ok(Some((v0, v))),
+        _ => Err(StarError::Model(
+            "the energy check needs face velocities on both sides of the \
+             step, on one mesh"
+                .into(),
+        )),
+    }
+}
+
+/// The change of cell `k`'s specific kinetic energy over `dt` (erg g^-1
+/// s^-1) from the start and end face velocities, as the energy row forms
+/// it ([`crate::velocity::kinetic_rate`]; the inner face of the last
+/// cell is the centre, at rest).
+fn cell_kinetic_rate(v0: &[f64], v: &[f64], k: usize, dt: f64) -> f64 {
+    let p = spyres_next_num::Plain::<Exact>::new;
+    let inner = |w: &[f64]| w.get(k + 1).copied().unwrap_or(0.0);
+    crate::velocity::kinetic_rate(
+        (p(v[k]), v0[k]),
+        (p(inner(v)), inner(v0)),
+        dt,
+    )
+    .val()
 }
 
 /// The energy check of a step across a remesh: `prev` is on another mesh,
@@ -1602,6 +1694,9 @@ fn measure(
         .map(|(dm, e)| dm * e)
         .sum::<f64>()
         + crate::physics::grav_energy(&cur.dm, &cur.ln_r);
+    if let Some(v) = cur.vel.as_deref() {
+        rec.total_energy += crate::velocity::kinetic_energy(&cur.dm, v);
+    }
     let bdf = scheme.and_then(|r| r.terms.as_ref());
     let mut ledger = None;
     rec.energy = Some(match (start, engine.remeshed_start()) {
@@ -1698,6 +1793,10 @@ pub struct RemapBalance {
     /// Gravitational energy after minus before (erg), in the form of the
     /// hydrostatic rows ([`crate::physics::grav_energy`]).
     pub d_e_grav: f64,
+    /// Kinetic energy after minus before (erg), over the whole star, with
+    /// face velocities (MESA's `do_v` keeps it to `1e-7`,
+    /// [`crate::velocity::remap`]); `0` without.
+    pub d_e_kin: f64,
     /// Mass after minus before, over the star's mass.
     pub d_mass: f64,
     /// Largest change of a species' mass over the star's mass.
@@ -1776,6 +1875,13 @@ fn remap_balance(
         d_e_int: de,
         d_e_target: target,
         d_e_grav: remap_grav_change(old, r, new),
+        d_e_kin: match (old.vel.as_deref(), new.vel.as_deref()) {
+            (Some(v0), Some(v)) => {
+                crate::velocity::kinetic_energy(&new.dm, v)
+                    - crate::velocity::kinetic_energy(&old.dm, v0)
+            }
+            _ => 0.0,
+        },
         d_mass: dm / mass,
         d_species: dx.iter().fold(0.0_f64, |a, v| a.max(v.abs())) / mass,
         pe_shift: r.pe_shift,
@@ -2080,6 +2186,9 @@ struct MeshHandles {
     core: Option<Arc<std::sync::Mutex<f64>>>,
     /// The same for `mass_conv_env`: the mixing's envelope mass (g).
     env: Option<Arc<std::sync::Mutex<f64>>>,
+    /// With a case's alpha rule, its per-face alpha of the latest try
+    /// ([`crate::alpha_mlt`]), for the history row.
+    alpha: Option<crate::alpha_mlt::AlphaSlot>,
 }
 
 /// The star's engine from `start`, the handles it shares with [`evolve`],
@@ -2097,6 +2206,15 @@ fn star_engine(
     ),
     StarError,
 > {
+    if let Some(want) = cfg.v_flag {
+        if want != start.vel.is_some() {
+            return Err(StarError::Model(format!(
+                "the part asks for new_v_flag = {want}, and the start state \
+                 {} face velocities",
+                if start.vel.is_some() { "has" } else { "has no" }
+            )));
+        }
+    }
     let species = micro.net.species.nuclides();
     let mut comps = cfg.components(
         micro.eos.clone(),
@@ -2122,6 +2240,7 @@ fn star_engine(
         burn: comps.physics.burn_scheme.clone(),
         core: comps.transport.core_mass.clone(),
         env: comps.transport.env_mass.clone(),
+        alpha: comps.physics.alpha_slot.clone(),
     };
     let settings = cfg.engine_settings(species)?;
     let budgeted = settings
@@ -2179,7 +2298,25 @@ pub fn evolve_hooked<P: MathPolicy>(
         tables_s: t_tables.elapsed().as_secs_f64(),
         threads: spyres_next_micro::pool::global().threads(),
     };
-    let (mut history, mut kept) = start_rows(&micro, &start, cfg)?;
+    let alpha_rule = hooks
+        .as_deref()
+        .and_then(crate::hooks::StarHooks::alpha_mlt);
+    // The start row with the rule's alpha on the start state.
+    let start_alpha = match &alpha_rule {
+        Some(rule) => crate::hooks::alpha_per_face(
+            rule,
+            &crate::hooks::AlphaView {
+                state: &start,
+                species: &micro.net.species,
+                mixing_length_alpha: cfg.conv.alpha,
+            },
+        )
+        .map_err(StarError::Hook)?
+        .unwrap_or_default(),
+        None => Vec::new(),
+    };
+    let (mut history, mut kept) =
+        start_rows(&micro, &start, cfg, &start_alpha)?;
     let mut start = start;
     // MESA clips the loaded model's next step to `max_years_for_timestep`
     // (`init.f90:1052-1053`); later steps take it in the controller. The
@@ -2203,9 +2340,6 @@ pub fn evolve_hooked<P: MathPolicy>(
         })
         .map_err(StarError::Hook)?;
     }
-    let alpha_rule = hooks
-        .as_deref()
-        .and_then(crate::hooks::StarHooks::alpha_mlt);
     let (mut engine, mesh, budgeted) =
         star_engine(cfg, &micro, start, alpha_rule)?;
     let (mesh_generation, plan_slot) = (&mesh.generation, &mesh.plan);
@@ -2336,11 +2470,18 @@ pub fn evolve_hooked<P: MathPolicy>(
         if let Some(slot) = plan_slot {
             hand_to_plan(slot, engine.state(), &cur_eval, exact.as_deref());
         }
-        let (mut row, row_glc_calls) = micro.history_row(
+        // The accepted try's alpha per face (the slot's last formation).
+        let row_alpha = match &mesh.alpha {
+            Some(a) => {
+                a.held(engine.state().n_zones()).map_err(StarError::Model)?
+            }
+            None => Vec::new(),
+        };
+        let (mut row, row_glc_calls) = micro.history_row_alpha(
             engine.state(),
             dt,
             &cur_eval,
-            cfg.conv,
+            (cfg.conv, &row_alpha),
             (w.iterations, w.tries.saturating_sub(1)),
             (
                 mesh.core.is_none() || cfg.core_end_column,
