@@ -506,13 +506,28 @@ impl Micro {
     }
 }
 
-/// The start state of captured model `model` (the solver state at its
-/// first call: the end of model `model - 1`) from the snapshot `dir`.
+/// The start state of captured model `model` of star 1 (the solver state
+/// at its first call: the end of model `model - 1`) from the snapshot
+/// `dir`.
 ///
 /// # Errors
 /// When the capture cannot be read or lacks the model.
 pub fn load_start(dir: &Path, model: u64) -> Result<State, StarError> {
-    load_start_checked(dir, model, None)
+    load_start_star(dir, 1, model)
+}
+
+/// The start state of captured model `model` of `star` (1 or 2; the solver
+/// state at its first call: the end of model `model - 1`) from the snapshot
+/// `dir`.
+///
+/// # Errors
+/// When the capture cannot be read or lacks the star or model.
+pub fn load_start_star(
+    dir: &Path,
+    star: usize,
+    model: u64,
+) -> Result<State, StarError> {
+    load_start_checked(dir, star, model, None)
 }
 
 /// [`load_start`], refusing a capture whose species (its manifest's
@@ -527,11 +542,28 @@ pub fn load_start_for(
     model: u64,
     species: &Species,
 ) -> Result<State, StarError> {
-    load_start_checked(dir, model, Some(species))
+    load_start_star_for(dir, 1, model, species)
+}
+
+/// [`load_start_star`], refusing a capture whose species (its manifest's
+/// `species_names`, in order) are not `species`: a state in another order
+/// would be read with the wrong indices. A capture that records no names
+/// is refused too when `species` is given.
+///
+/// # Errors
+/// As [`load_start_star`], and on a species mismatch.
+pub fn load_start_star_for(
+    dir: &Path,
+    star: usize,
+    model: u64,
+    species: &Species,
+) -> Result<State, StarError> {
+    load_start_checked(dir, star, model, Some(species))
 }
 
 fn load_start_checked(
     dir: &Path,
+    star: usize,
     model: u64,
     species: Option<&Species>,
 ) -> Result<State, StarError> {
@@ -545,7 +577,7 @@ fn load_start_checked(
         .map_err(StarError::Model)?;
     }
     let snap = cap
-        .snapshot(1, model, 1)
+        .snapshot(star, model, 1)
         .map_err(|e| StarError::Model(e.to_string()))?;
     // The first model of a run has no history row before it; its start
     // age is the run's initial age, which the capture does not record.
@@ -555,17 +587,33 @@ fn load_start_checked(
 }
 
 /// The convective speeds (cm s^-1, one per face, surface first) a capture
-/// holds at the start of `model`'s first solver call: the start speeds of
-/// that step (MESA's `mlt_vc_old`), for a run with time-dependent
-/// convection ([`crate::conv_speed`]).
+/// holds for star 1 at the start of `model`'s first solver call: the start
+/// speeds of that step (MESA's `mlt_vc_old`), for a run with
+/// time-dependent convection ([`crate::conv_speed`]).
 ///
 /// # Errors
 /// When the capture cannot be read or holds no speeds for `model`.
 pub fn load_speeds(dir: &Path, model: u64) -> Result<Vec<f64>, StarError> {
+    load_speeds_star(dir, 1, model)
+}
+
+/// The convective speeds (cm s^-1, one per face, surface first) a capture
+/// holds for `star` (1 or 2) at the start of `model`'s first solver call:
+/// the start speeds of that step (MESA's `mlt_vc_old`), for a run with
+/// time-dependent convection ([`crate::conv_speed`]).
+///
+/// # Errors
+/// When the capture cannot be read or holds no speeds for `star` and
+/// `model`.
+pub fn load_speeds_star(
+    dir: &Path,
+    star: usize,
+    model: u64,
+) -> Result<Vec<f64>, StarError> {
     let cap =
         Capture::open(dir).map_err(|e| StarError::Model(e.to_string()))?;
     let snap = cap
-        .snapshot(1, model, 1)
+        .snapshot(star, model, 1)
         .map_err(|e| StarError::Model(e.to_string()))?;
     Ok(snap
         .mlt_vc_field()
