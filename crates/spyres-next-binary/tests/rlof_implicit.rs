@@ -467,3 +467,80 @@ fn live_driver_rlof_redo_conserves_mass_and_terminates_on_accretor_overflow() {
 fn s_conv() -> spyres_next_star::mlt::Convection {
     StarConfig::new("basic.net", 0.02, 1.89).conv
 }
+
+#[test]
+fn change_factor_updates_from_boosted_solver_value_at_try_21() {
+    let rctrl = RlofControls {
+        implicit_scheme_tolerance: 1.0e-3,
+        max_tries_to_achieve: 25,
+        initial_change_factor: 1.2,
+        min_change_factor: 1.05,
+        max_change_factor: 1.5,
+        num_tries_for_increase_change_factor: 20,
+        change_factor_increase: 1.1,
+        implicit_lambda: 0.25,
+        change_factor_fraction: 0.9,
+        ..RlofControls::default()
+    };
+    let mut solver =
+        ImplicitRitterSolver::new(rctrl.clone(), rctrl.initial_change_factor);
+    let m_old = -1.0e-12 * MSUN / SECYER;
+    let mut m_try = m_old;
+    let huge = -1.0e-1 * MSUN / SECYER;
+
+    for iter in 1..=20 {
+        match solver.evaluate_try(m_try, huge) {
+            ImplicitAction::Redo(next) => {
+                if iter < 20 {
+                    assert_bits_eq(
+                        "unboosted cf",
+                        solver.change_factor,
+                        rctrl.initial_change_factor,
+                    );
+                }
+                m_try = next;
+            }
+            other => panic!("iter {iter}: expected Redo, got {other:?}"),
+        }
+    }
+    let boosted = rctrl
+        .max_change_factor
+        .min(rctrl.change_factor_increase * rctrl.initial_change_factor);
+    assert_bits_eq("boosted cf at try 20", solver.change_factor, boosted);
+
+    // Accept on try 21 and confirm update_change_factor uses the boosted
+    // solver.change_factor rather than the unboosted start-of-step value.
+    let accepted = match solver.evaluate_try(m_try, m_try) {
+        ImplicitAction::Accept(m) => m,
+        other => panic!("iter 21: expected Accept, got {other:?}"),
+    };
+    let m_prev_step = accepted / 1.2;
+    let from_boosted = update_change_factor(
+        solver.change_factor,
+        m_prev_step,
+        accepted,
+        &rctrl,
+    );
+    let from_old = update_change_factor(
+        rctrl.initial_change_factor,
+        m_prev_step,
+        accepted,
+        &rctrl,
+    );
+    assert!(
+        (from_boosted - from_old).abs() > 0.05,
+        "boosted ({from_boosted}) must differ from start-of-step ({from_old})"
+    );
+    let bctrl = BinaryInlistControls {
+        implicit_lambda: rctrl.implicit_lambda,
+        change_factor_fraction: rctrl.change_factor_fraction,
+        min_change_factor: rctrl.min_change_factor,
+        max_change_factor: rctrl.max_change_factor,
+        ..BinaryInlistControls::default()
+    };
+    assert_bits_eq(
+        "boosted matches frozen binary_finish_step",
+        from_boosted,
+        ref_update_change_factor(false, boosted, m_prev_step, accepted, &bctrl),
+    );
+}

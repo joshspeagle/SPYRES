@@ -9,6 +9,9 @@ description = "Experiment driver for the clean-slate spyres engine (v0.3.0 lab, 
 publish = false
 
 [dependencies]
+spyres-const = { path = "../spyres-const" }
+spyres-math = { path = "../spyres-math" }
+spyres-next-binary = { path = "../spyres-next-binary" }
 spyres-next-engine = { path = "../spyres-next-engine" }
 spyres-next-num = { path = "../spyres-next-num" }
 spyres-next-toy = { path = "../spyres-next-toy" }

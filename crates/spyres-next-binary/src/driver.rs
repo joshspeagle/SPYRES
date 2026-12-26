@@ -1128,7 +1128,7 @@ impl<E1: Extras, E2: Extras> BinaryDriver<E1, E2> {
                     ImplicitAction::Accept(accepted_mdot) => {
                         adv.next.mtransfer_rate = accepted_mdot;
                         adv.next.change_factor = update_change_factor(
-                            self.state.change_factor,
+                            rlo_solver.change_factor,
                             self.state.mtransfer_rate,
                             accepted_mdot,
                             &self.controls.rlof,

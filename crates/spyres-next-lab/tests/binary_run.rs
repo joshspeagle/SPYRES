@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Smoke tests for `spyres_next_lab::binary_run` (`#2205`, RLOF PR (c)).
+
+use std::fs;
+use std::path::PathBuf;
+
+use spyres_next_lab::binary_run::{parse_args, run_with_options};
+
+#[test]
+fn parse_args_defaults_to_mesa_limits_and_rlof() {
+    let args = vec![
+        "--zams".to_owned(),
+        "zams.data".to_owned(),
+        "--out".to_owned(),
+        "out".to_owned(),
+        "--m1".to_owned(),
+        "1.0".to_owned(),
+        "--m2".to_owned(),
+        "0.8".to_owned(),
+        "--period-days".to_owned(),
+        "0.5".to_owned(),
+    ];
+    let opts = parse_args(&args).expect("parse_args");
+    assert!(opts.mesa_limits);
+    assert!(opts.do_rlof);
+    assert_eq!(opts.max_models, 2000);
+    assert!((opts.eps_mdot_factor - 1.0).abs() <= 1.0e-15);
+    assert!((opts.varcontrol_target - 1.0e-3).abs() <= 1.0e-15);
+}
+
+#[test]
+fn binary_run_smoke_writes_history_and_summary() {
+    let Ok(mesa_dir) = std::env::var("MESA_DIR") else {
+        eprintln!("MESA_DIR unset: skipping binary_run smoke");
+        return;
+    };
+    let zams = PathBuf::from(mesa_dir)
+        .join("data/star_data/zams_models/zams_z2m2_y28.data");
+    if !zams.is_file() {
+        eprintln!("ZAMS model missing: skipping binary_run smoke");
+        return;
+    }
+    let out_dir = std::env::temp_dir()
+        .join(format!("spyres-binary-run-smoke-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&out_dir);
+    let args = vec![
+        "--zams".to_owned(),
+        zams.to_string_lossy().into_owned(),
+        "--out".to_owned(),
+        out_dir.to_string_lossy().into_owned(),
+        "--m1".to_owned(),
+        "1.0".to_owned(),
+        "--m2".to_owned(),
+        "0.8".to_owned(),
+        "--period-days".to_owned(),
+        "0.5".to_owned(),
+        "--max-models".to_owned(),
+        "3".to_owned(),
+    ];
+    let opts = parse_args(&args).expect("parse_args");
+    let summary = run_with_options(&opts).expect("run_with_options");
+    assert_eq!(summary.models, 3);
+    assert_eq!(summary.outcome, "max_models");
+    assert!(summary.max_m_tot_rel <= 1.0e-14);
+    let tsv = fs::read_to_string(out_dir.join("binary_history.tsv"))
+        .expect("binary_history.tsv");
+    let lines: Vec<&str> = tsv.lines().collect();
+    assert_eq!(lines.len(), 4, "expected header + 3 rows");
+    assert!(lines[0].starts_with("model\tage_yr\tdt_yr\tP_days\t"));
+    let json =
+        fs::read_to_string(out_dir.join("summary.json")).expect("summary.json");
+    assert!(json.contains("\"controller\": \"mesa_limits=true\""));
+    assert!(json.contains("\"do_rlof\": true"));
+    let _ = fs::remove_dir_all(&out_dir);
+}
