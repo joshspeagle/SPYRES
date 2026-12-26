@@ -657,6 +657,260 @@ def _format_fixed_age_table(rows: list[dict[str, Any]]) -> list[str]:
     return lines
 
 
+RUNGS_BINARY: tuple[str, ...] = ("Base", "T_plus", "T_plus2", "T_plus3", "F")
+
+
+def _compute_mb_turnon_rows(
+    scores: dict[str, Any],
+    history_dir: pathlib.Path,
+) -> list[dict[str, Any]]:
+    """Measure exact magnetic-braking turn-on and decay durations."""
+    rows: list[dict[str, Any]] = []
+    for arm in RUNGS_BINARY:
+        hp = (
+            history_dir
+            / f"ladder-overlay-binary-evolve_both_stars-{arm}"
+            / "trace"
+            / "binary_history.data"
+        )
+        lines = hp.read_text(encoding="utf-8").splitlines()
+        names = lines[5].split()
+        idx_m = names.index("model_number")
+        idx_age = names.index("age")
+        idx_mb = names.index("jdot_mb")
+        arr = np.asarray(
+            [
+                [
+                    float(x)
+                    for x in ln.replace("D", "E").replace("d", "e").split()
+                ]
+                for ln in lines[6:]
+                if ln.strip()
+            ],
+            dtype=np.float64,
+        )
+        nz = np.where(arr[:, idx_mb] != 0.0)[0]
+        if len(nz) == 0:
+            raise ValueError(f"{arm}: no nonzero jdot_mb rows in {hp}")
+        first = int(nz[0])
+        age_mb_on = float(arr[first, idx_age])
+        age_prev = float(arr[first - 1, idx_age]) if first > 0 else 0.0
+        obs = scores["arms"][arm]["metrics"]
+        age_rlof = float(obs["age_at_rlof_onset"])
+        age_end = float(obs["age_at_end"])
+        rows.append(
+            {
+                "arm": arm,
+                "model_mb_on": int(arr[first, idx_m]),
+                "age_prev_myr": age_prev / 1.0e6,
+                "age_mb_on_myr": age_mb_on / 1.0e6,
+                "post_mb_decay_myr": (age_rlof - age_mb_on) / 1.0e6,
+                "age_rlof_myr": age_rlof / 1.0e6,
+                "age_end_myr": age_end / 1.0e6,
+                "mt_duration_myr": (age_end - age_rlof) / 1.0e6,
+                "mt_duration_yr": age_end - age_rlof,
+            }
+        )
+    return rows
+
+
+def _analyze_binary_evolve_both_stars(
+    *,
+    scores_path: pathlib.Path,
+    history_dir: pathlib.Path | None = None,
+) -> dict[str, Any]:
+    """Load scored 5-rung binary/evolve_both_stars summary."""
+    raw = json.loads(scores_path.read_text(encoding="utf-8"))
+    arms_out: list[dict[str, Any]] = []
+    for arm in RUNGS_BINARY:
+        a = raw["arms"][arm]
+        arms_out.append(
+            {
+                "arm": arm,
+                "steps": int(a["steps"]),
+                "retries": int(a["retries"]),
+                "wall_s": float(a["wall_s"]),
+                "peak_rss_gb": float(a["peak_rss_gb"]),
+                "termination_code": str(a["termination_code"]),
+                "rl1_crossings_count": int(a["rl1_crossings_count"]),
+                "rl1_monotone_nondec": bool(a["rl1_monotone_nondec"]),
+                "rl1_min_diff": float(a["rl1_min_diff"]),
+                "donor_0p98_crossings_count": int(
+                    a["donor_0p98_crossings_count"]
+                ),
+            }
+        )
+
+    obs_rows: list[dict[str, Any]] = []
+    for metric, info in raw["analysis"].items():
+        dm = float(info["d_mesh"])
+        fl = float(info["floor"])
+        obs_rows.append(
+            {
+                "metric": metric,
+                "tier": int(info["tier"]),
+                "floor": fl,
+                "Base": float(info["Base"]),
+                "T_plus": float(info["T_plus"]),
+                "T_plus2": float(info["T_plus2"]),
+                "T_plus3": float(info["T_plus3"]),
+                "F": float(info["F"]),
+                "d1_T": float(info["d1_T"]),
+                "d2_T": float(info["d2_T"]),
+                "d3_T": float(info["d3_T"]),
+                "r1": float(info["r1"]) if info["r1"] is not None else None,
+                "r2": float(info["r2"]) if info["r2"] is not None else None,
+                "same_sign_all3": bool(info["same_sign_all3"]),
+                "d_mesh": dm,
+                "abs_d_mesh_over_floor": abs(dm) / fl,
+                "u_tplus3_plus_dmesh": float(info["u_tplus3_plus_dmesh"]),
+                "u_over_floor": float(info["u_over_floor"]),
+                "abs_Base_minus_Tplus3": float(info["abs_Base_minus_Tplus3"]),
+                "Base_minus_Tplus3_over_floor": float(
+                    info["Base_minus_Tplus3_over_floor"]
+                ),
+                "abs_F_minus_Tplus3": float(info["abs_F_minus_Tplus3"]),
+                "F_minus_Tplus3_over_floor": float(
+                    info["F_minus_Tplus3_over_floor"]
+                ),
+                "status": "resolved" if info["resolved"] else "not resolved",
+            }
+        )
+
+    ref_in = raw["ref_v4_check"]
+    ref_v4 = {
+        "ref_rows": int(ref_in["ref_rows"]),
+        "base_rows": int(ref_in["base_rows"]),
+        "matched_models": int(ref_in["matched_models"]),
+        "shared_cols": int(ref_in["shared_cols"]),
+        "max_abs_diff": float(ref_in["max_abs_diff"]),
+        "last_model_match": bool(ref_in["last_model_match"]),
+        "ref_sha256": str(ref_in["ref_sha256"]),
+    }
+
+    mb_rows = (
+        _compute_mb_turnon_rows(raw, history_dir)
+        if history_dir is not None
+        else []
+    )
+
+    return {
+        "case": "evolve_both_stars",
+        "suite": "binary",
+        "workflow_run": str(raw["workflow_run"]),
+        "registration_hash": str(raw["registration_hash"]),
+        "rungs": list(RUNGS_BINARY),
+        "resolved_count": int(raw["resolved_count"]),
+        "total_observables": int(raw["total_observables"]),
+        "rule": "u = |d3_T| + |d_mesh| <= floor",
+        "ref_v4_check": ref_v4,
+        "arms": arms_out,
+        "rows": obs_rows,
+        "mb_turnon_root_cause": mb_rows,
+        "notes": [
+            "5-rung hosted ladder (Base, T_plus, T_plus2, T_plus3, F; run "
+            f"{raw['workflow_run']}); all arms terminate on "
+            "`accretor_overflow_terminate` with 0 retries.",
+            "`Base` matches stored `mesa-histories-v4` `binary_history.data` "
+            f"to `max_abs_diff = {ref_v4['max_abs_diff']:.1f}` across "
+            f"`{ref_v4['matched_models']}/{ref_v4['ref_rows']}` matched "
+            f"models x `{ref_v4['shared_cols']}` shared columns "
+            f"(`last_model_match={ref_v4['last_model_match']}`).",
+            "Only `star_1_mass_at_end` and `star_2_mass_at_end` satisfy "
+            "`u = |d3_T| + |d_mesh| <= floor` (`0.95x` floor).",
+            "Root cause of the `~2.2 Myr` clock shift and `T_plus3` sign "
+            "reversal (`age_at_rlof_onset`, `age_at_end`, "
+            "`period_days_at_age_40myr`): discrete ZAMS `qconv_core <= 0.01` "
+            "magnetic-braking turn-on shifts from `10.593 -> 7.954 -> 7.076 "
+            "-> 7.009 Myr` (`F = 7.140 Myr`), whereas post-MB orbital decay "
+            "converges monotonically (`42.532 -> 43.445 -> 43.781 -> "
+            "43.920 Myr`) and mass-transfer duration `end - rlof` is "
+            "`2.3612 Myr` (`~220 yr` between `T_plus2` and `T_plus3`).",
+            "`period_days_at_rlof_onset`, `period_days_at_end`, "
+            "`J_orb_at_end`, and `donor_log_R_at_end` barely move in time "
+            "(`|Base - T_plus3|/floor <= 1.26x`) and are mesh-dominated "
+            "(`|d_mesh|/floor = 1.15-7.2x`).",
+        ],
+    }
+
+
+def _format_binary_section(bdata: dict[str, Any]) -> list[str]:
+    n_res = bdata["resolved_count"]
+    n_tot = bdata["total_observables"]
+    lines = [
+        f"## `binary/{bdata['case']}` ({n_res}/{n_tot} resolved; "
+        f"`{bdata['rule']}`)",
+        "",
+    ]
+    for note in bdata["notes"]:
+        lines.append(f"- {note}")
+    lines.extend(
+        [
+            "",
+            "### `evolve_both_stars` 5-Rung Summary",
+            "",
+            "| Arm | `steps` | `retries` | `wall_s` | `peak_rss_gb` | "
+            "`rl1` x | `rl1` non-dec (`min_diff`) | `donor_0p98` x |",
+            "| :-- | --: | --: | --: | --: | --: | :-- | --: |",
+        ]
+    )
+    for a in bdata["arms"]:
+        lines.append(
+            f"| `{a['arm']}` | {a['steps']} | {a['retries']} | "
+            f"{a['wall_s']:.2f} | {a['peak_rss_gb']:.2f} | "
+            f"{a['rl1_crossings_count']} | "
+            f"{a['rl1_monotone_nondec']} ({a['rl1_min_diff']:+.3e}) | "
+            f"{a['donor_0p98_crossings_count']} |"
+        )
+
+    lines.extend(
+        [
+            "",
+            "### `evolve_both_stars` 11 Pinned Observables",
+            "",
+            "| Observable | Tier | `floor` | `Base` | `T_plus` | `T_plus2` | "
+            "`T_plus3` | `F` | `d1_T` | `d2_T` | `d3_T` | `r1` | `r2` | "
+            "`d_mesh` | `u` (`u/fl`) | `|B-T3|/fl` | `|F-T3|/fl` | Status |",
+            "| :-- | :-- | --: | --: | --: | --: | --: | --: | --: | --: | "
+            "--: | --: | --: | --: | --: | --: | --: | :-- |",
+        ]
+    )
+    for r in bdata["rows"]:
+        lines.append(
+            f"| `{r['metric']}` | T{r['tier']} | {r['floor']:.1e} | "
+            f"{r['Base']:.8g} | {r['T_plus']:.8g} | {r['T_plus2']:.8g} | "
+            f"{r['T_plus3']:.8g} | {r['F']:.8g} | {r['d1_T']:+.3e} | "
+            f"{r['d2_T']:+.3e} | {r['d3_T']:+.3e} | "
+            f"{_fmt_opt(r['r1'], '.3f')} | {_fmt_opt(r['r2'], '.3f')} | "
+            f"{r['d_mesh']:+.3e} | {r['u_tplus3_plus_dmesh']:.3e} "
+            f"({r['u_over_floor']:.2f}x) | "
+            f"{r['Base_minus_Tplus3_over_floor']:.2f}x | "
+            f"{r['F_minus_Tplus3_over_floor']:.2f}x | `{r['status']}` |"
+        )
+
+    if bdata.get("mb_turnon_root_cause"):
+        lines.extend(
+            [
+                "",
+                "### `evolve_both_stars` Magnetic-Braking Turn-On Root Cause",
+                "",
+                "| Arm | `m_mb_on` | `age_prev` (Myr) | `age_mb_on` (Myr) | "
+                "`post_mb_decay` (Myr) | `age_rlof` (Myr) | "
+                "`age_end` (Myr) | `end - rlof` (Myr) |",
+                "| :-- | --: | --: | --: | --: | --: | --: | --: |",
+            ]
+        )
+        for m in bdata["mb_turnon_root_cause"]:
+            lines.append(
+                f"| `{m['arm']}` | {m['model_mb_on']} | "
+                f"{m['age_prev_myr']:.4f} | {m['age_mb_on_myr']:.3f} | "
+                f"{m['post_mb_decay_myr']:.3f} | {m['age_rlof_myr']:.4f} | "
+                f"{m['age_end_myr']:.4f} | {m['mt_duration_myr']:.4f} |"
+            )
+    lines.append("")
+    return lines
+
+
 def _format_per_rung_dt_table(rows: list[dict[str, Any]]) -> list[str]:
     lines = [
         "| Rung | `age_at_end` (yr) | `steps` | `retries` | `nz_end` | "
@@ -855,6 +1109,9 @@ def render_markdown(summary: dict[str, Any]) -> str:
         )
         lines.append("")
 
+    for bdata in summary.get("binary_cases", {}).values():
+        lines.extend(_format_binary_section(bdata))
+
     lines.extend(
         [
             "## Conservation Gates (`log_rel_run_E_err_at_end`, separate)",
@@ -966,6 +1223,8 @@ def main() -> int:
     parser.add_argument("--tplus3-diag", type=pathlib.Path, default=None)
     parser.add_argument("--s13-res", type=pathlib.Path)
     parser.add_argument("--stiming-res", type=pathlib.Path)
+    parser.add_argument("--binary-scores", type=pathlib.Path, default=None)
+    parser.add_argument("--binary-history-dir", type=pathlib.Path, default=None)
     parser.add_argument("--out-json", type=pathlib.Path)
     parser.add_argument("--out-md", type=pathlib.Path)
     args = parser.parse_args()
@@ -1176,6 +1435,22 @@ def main() -> int:
             "artifact": "timing/scores_9rung.json",
             "sha256": _sha256(args.stiming_res),
         },
+        *(
+            [
+                {
+                    "dataset": "binary_evolve_both_stars_5rung",
+                    "run_ids": str(
+                        json.loads(args.binary_scores.read_text("utf-8"))[
+                            "workflow_run"
+                        ]
+                    ),
+                    "artifact": "binary/evolve_both_stars/scores_5rung.json",
+                    "sha256": _sha256(args.binary_scores),
+                }
+            ]
+            if args.binary_scores is not None
+            else []
+        ),
     ]
 
     summary: dict[str, Any] = {
@@ -1196,6 +1471,13 @@ def main() -> int:
         },
         "provenance": provenance,
     }
+    if args.binary_scores is not None:
+        summary["binary_cases"] = {
+            "evolve_both_stars": _analyze_binary_evolve_both_stars(
+                scores_path=args.binary_scores,
+                history_dir=args.binary_history_dir,
+            )
+        }
     _assert_finite_tree(summary)
 
     args.out_json.parent.mkdir(parents=True, exist_ok=True)

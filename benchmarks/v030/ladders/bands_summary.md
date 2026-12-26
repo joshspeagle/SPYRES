@@ -247,6 +247,50 @@ Rules: `decision3_limit = max(2 * |Base - lim|, sc_span)` (or `2 * |Base - lim|`
 | `F` | 93 | 0 | 1703 | 47.11 | 2.33 | 3.398e+06 | 0.000e+00 | 0.000e+00 |
 | `T_plus2` | 173 | 0 | 888 | 58.36 | 2.30 | 5.010e+06 | 2.259e-04 | 3.891e-05 |
 
+## `binary/evolve_both_stars` (2/11 resolved; `u = |d3_T| + |d_mesh| <= floor`)
+
+- 5-rung hosted ladder (Base, T_plus, T_plus2, T_plus3, F; run 51890090851); all arms terminate on `accretor_overflow_terminate` with 0 retries.
+- `Base` matches stored `mesa-histories-v4` `binary_history.data` to `max_abs_diff = 0.0` across `259/259` matched models x `31` shared columns (`last_model_match=True`).
+- Only `star_1_mass_at_end` and `star_2_mass_at_end` satisfy `u = |d3_T| + |d_mesh| <= floor` (`0.95x` floor).
+- Root cause of the `~2.2 Myr` clock shift and `T_plus3` sign reversal (`age_at_rlof_onset`, `age_at_end`, `period_days_at_age_40myr`): discrete ZAMS `qconv_core <= 0.01` magnetic-braking turn-on shifts from `10.593 -> 7.954 -> 7.076 -> 7.009 Myr` (`F = 7.140 Myr`), whereas post-MB orbital decay converges monotonically (`42.532 -> 43.445 -> 43.781 -> 43.920 Myr`) and mass-transfer duration `end - rlof` is `2.3612 Myr` (`~220 yr` between `T_plus2` and `T_plus3`).
+- `period_days_at_rlof_onset`, `period_days_at_end`, `J_orb_at_end`, and `donor_log_R_at_end` barely move in time (`|Base - T_plus3|/floor <= 1.26x`) and are mesh-dominated (`|d_mesh|/floor = 1.15-7.2x`).
+
+### `evolve_both_stars` 5-Rung Summary
+
+| Arm | `steps` | `retries` | `wall_s` | `peak_rss_gb` | `rl1` x | `rl1` non-dec (`min_diff`) | `donor_0p98` x |
+| :-- | --: | --: | --: | --: | --: | :-- | --: |
+| `Base` | 1295 | 0 | 796.23 | 2.94 | 1 | False (-1.372e-05) | 1 |
+| `T_plus` | 2608 | 0 | 1060.77 | 3.01 | 1 | False (-6.070e-06) | 1 |
+| `T_plus2` | 5229 | 0 | 2106.23 | 2.97 | 1 | False (-2.997e-06) | 1 |
+| `T_plus3` | 10497 | 0 | 4682.64 | 3.15 | 1 | False (-1.712e-06) | 1 |
+| `F` | 2608 | 0 | 2510.50 | 3.03 | 1 | False (-6.598e-06) | 1 |
+
+### `evolve_both_stars` 11 Pinned Observables
+
+| Observable | Tier | `floor` | `Base` | `T_plus` | `T_plus2` | `T_plus3` | `F` | `d1_T` | `d2_T` | `d3_T` | `r1` | `r2` | `d_mesh` | `u` (`u/fl`) | `|B-T3|/fl` | `|F-T3|/fl` | Status |
+| :-- | :-- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | :-- |
+| `age_at_rlof_onset` | T1 | 5.0e+03 | 53125549 | 51399583 | 50857444 | 50928826 | 50740283 | +1.726e+06 | +5.421e+05 | -7.138e+04 | 3.184 | -7.595 | -6.593e+05 | 7.307e+05 (146.14x) | 439.34x | 37.71x | `not resolved` |
+| `period_days_at_rlof_onset` | T1 | 3.0e-05 | 0.28976097 | 0.28973125 | 0.28972261 | 0.28972313 | 0.28953073 | +2.972e-05 | +8.642e-06 | -5.157e-07 | 3.439 | -16.757 | -2.005e-04 | 2.010e-04 (6.70x) | 1.26x | 6.41x | `not resolved` |
+| `lg_mtransfer_rate_at_donor_0p98` | T1 | 1.0e-04 | -7.763572 | -7.7562737 | -7.7573859 | -7.7555516 | -7.7708775 | -7.298e-03 | +1.112e-03 | -1.834e-03 | -6.562 | -0.606 | -1.460e-02 | 1.644e-02 (164.38x) | 80.20x | 153.26x | `not resolved` |
+| `age_at_end` | T1 | 5.0e+03 | 55490786 | 53762034 | 53218878 | 53290039 | 53103276 | +1.729e+06 | +5.432e+05 | -7.116e+04 | 3.183 | -7.633 | -6.588e+05 | 7.299e+05 (145.98x) | 440.15x | 37.35x | `not resolved` |
+| `star_1_mass_at_end` | T1 | 1.0e-04 | 0.96544123 | 0.96547633 | 0.96549023 | 0.96549855 | 0.96538991 | -3.510e-05 | -1.391e-05 | -8.311e-06 | 2.524 | 1.673 | -8.642e-05 | 9.473e-05 (0.95x) | 0.57x | 1.09x | `resolved` |
+| `period_days_at_end` | T1 | 3.0e-05 | 0.26040703 | 0.26038931 | 0.26038411 | 0.26038496 | 0.26017241 | +1.773e-05 | +5.199e-06 | -8.534e-07 | 3.409 | -6.092 | -2.169e-04 | 2.178e-04 (7.26x) | 0.74x | 7.09x | `not resolved` |
+| `period_days_at_age_40myr` | T2 | 4.0e-05 | 0.38290175 | 0.37356478 | 0.37052096 | 0.37094696 | 0.36962987 | +9.337e-03 | +3.044e-03 | -4.260e-04 | 3.068 | -7.145 | -3.935e-03 | 4.361e-03 (109.02x) | 298.87x | 32.93x | `not resolved` |
+| `star_2_mass_at_end` | T2 | 1.0e-04 | 0.83455877 | 0.83452367 | 0.83450977 | 0.83450145 | 0.83461009 | +3.510e-05 | +1.391e-05 | +8.311e-06 | 2.524 | 1.673 | +8.642e-05 | 9.473e-05 (0.95x) | 0.57x | 1.09x | `resolved` |
+| `J_orb_at_end` | T2 | 1.0e-04 | 51.719534 | 51.719522 | 51.719518 | 51.719518 | 51.719408 | +1.233e-05 | +3.872e-06 | +1.124e-07 | 3.185 | 34.462 | -1.145e-04 | 1.147e-04 (1.15x) | 0.16x | 1.11x | `not resolved` |
+| `max_lg_mtransfer_rate` | T2 | 1.0e-04 | -7.6514624 | -7.6510993 | -7.6505993 | -7.6483016 | -7.66162 | -3.631e-04 | -5.000e-04 | -2.298e-03 | 0.726 | 0.218 | -1.052e-02 | 1.282e-02 (128.18x) | 31.61x | 133.18x | `not resolved` |
+| `donor_log_R_at_end` | T2 | 1.0e-04 | -0.087424923 | -0.087437301 | -0.087440116 | -0.087437197 | -0.087700006 | +1.238e-05 | +2.815e-06 | -2.919e-06 | 4.398 | -0.964 | -2.627e-04 | 2.656e-04 (2.66x) | 0.12x | 2.63x | `not resolved` |
+
+### `evolve_both_stars` Magnetic-Braking Turn-On Root Cause
+
+| Arm | `m_mb_on` | `age_prev` (Myr) | `age_mb_on` (Myr) | `post_mb_decay` (Myr) | `age_rlof` (Myr) | `age_end` (Myr) | `end - rlof` (Myr) |
+| :-- | --: | --: | --: | --: | --: | --: | --: |
+| `Base` | 17 | 8.7442 | 10.593 | 42.532 | 53.1255 | 55.4908 | 2.3652 |
+| `T_plus` | 23 | 7.1403 | 7.954 | 43.445 | 51.3996 | 53.7620 | 2.3625 |
+| `T_plus2` | 31 | 6.6439 | 7.076 | 43.781 | 50.8574 | 53.2189 | 2.3614 |
+| `T_plus3` | 41 | 6.7403 | 7.009 | 43.920 | 50.9288 | 53.2900 | 2.3612 |
+| `F` | 22 | 6.4002 | 7.140 | 43.600 | 50.7403 | 53.1033 | 2.3630 |
+
 ## Conservation Gates (`log_rel_run_E_err_at_end`, separate)
 
 - `16M_predictive_mix`: `Base=-9.6184`, `F=-8.9743`, `F2=-8.5249`, `T_plus2=-8.4425`, `sc_span=2.127e-01`
@@ -263,3 +307,4 @@ Rules: `decision3_limit = max(2 * |Base - lim|, sc_span)` (or `2 * |Base - lim|`
 | `1.5M_with_diffusion_9mesh_scatter_fixed_xc` | `51872776712` | `1.5M_with_diffusion/scores_9mesh_scatter_fixed_xc.json` | `65b5cb554a81f6e972863a6cb5884b128b4151a75ed48419f47d8478d1d486e9` |
 | `1.3M_ms_high_Z_9rung` | `51870540330` | `1.3M_ms_high_Z/scores_9rung.json` | `c840a2609e5bd08cf6ffb1bfee08ce7f90ae6a5e7bf5aba100c7469ad6ddf8c1` |
 | `timing_9rung` | `51869354870` | `timing/scores_9rung.json` | `8b376fa579afce9183bd45b585698bb4b77e5123dbcdef8631a6beec4d7e690b` |
+| `binary_evolve_both_stars_5rung` | `51890090851` | `binary/evolve_both_stars/scores_5rung.json` | `4650243f62c0dbb72ed3f5e320b43b68b634d28e9fbb874d45cd835b1cff2f6d` |
