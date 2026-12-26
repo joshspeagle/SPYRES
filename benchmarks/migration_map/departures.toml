@@ -58,3 +58,24 @@ evidence = [
 ]
 approval_status = "proposed"
 deferred_issue = "#244"
+
+[[departures]]
+id = "dep-2336-localwork-eps-grav"
+migration_map_row = "control:controls:energy_eqn_option"
+batch = "proposed-v030"
+mechanism = "For energy_eqn_option = 'eps_grav', spyres-next-star's EnergyForm::LocalWork evaluates -(e - e_start)/dt - P_work (1/rho - 1/rho_start)/dt (with optional time-centred P_work = 0.5 * (P + P_start) disabled during relax phases). MESA 26.4.1's do_std_eps_grav instead computes -T c_p ((1 - grad_a chi_T) dlnT/dt - grad_a chi_rho dlnrho/dt) plus explicit latent-heat and composition terms (or -T ds/dt for strongly coupled PC cells)."
+affected_controls = [
+    "controls.energy_eqn_option",
+    "controls.use_time_centered_eps_grav",
+    "controls.include_composition_in_eps_grav",
+    "controls.eps_grav_factor",
+]
+affected_outputs = ["eps_grav"]
+evidence = [
+    "test:crates/spyres-next-star/src/physics.rs::time_centered_local_work_derivatives_match_central_fd",
+    "test:crates/spyres-next-star/tests/eps_grav_latent.rs::local_work_matches_frozen_do_std_eps_grav_across_skye_phase_transition",
+    "test:crates/spyres-next-star/src/relax.rs::relax_config_disables_time_centered_local_work",
+    "test:crates/spyres-next-lab/src/intake/table.rs::eps_grav_intake_maps_local_work_options_and_refuses_factor",
+]
+approval_status = "proposed"
+deferred_issue = "#2336"
