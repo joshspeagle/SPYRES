@@ -1944,3 +1944,39 @@ fn special_rate_tables_cover_every_slot_and_factors_only_the_counted_ones() {
         c.report.refused_keys()
     );
 }
+
+#[test]
+#[allow(clippy::float_cmp)]
+fn diffusion_heating_is_read_with_mesas_default_on_and_adds_a_term_only_where_the_start_energy_lacks_it(
+) {
+    use spyres_next_star::recipe::StartEnergy;
+    // The case takes every setting, do_diffusion_heating (MESA's default
+    // .true.) included.
+    let h = header("1.5M_with_diffusion", "inlist_1.5M_with_diffusion_header");
+    let c = CaseConfig::read(&h, &inputs()).unwrap();
+    assert_eq!(c.report.refused_keys(), keys(&[]));
+    assert!(c.config.diffusion.as_ref().expect("diffusion").heating);
+    // The held start energy (before diffusion) already holds the heat.
+    assert_eq!(c.config.diffusion_heat(), 0.0);
+    let s = scratch_case(
+        "dheat_off",
+        "  do_element_diffusion = .true.\n  do_diffusion_heating = .false.\n",
+    );
+    let off = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    // Refused by name until its effect on a whole run is confirmed.
+    assert!(off.report.refused_keys().contains("do_diffusion_heating"));
+    assert!(!off.config.diffusion.as_ref().expect("diffusion").heating);
+    assert_eq!(off.config.diffusion_heat(), -1.0);
+    // A start energy taken with the try's composition (after diffusion)
+    // lacks it: heating on adds MESA's eps_diffusion, off adds nothing.
+    let mut on = c.config.clone();
+    on.start_energy = StartEnergy::TrialComposition;
+    assert_eq!(on.diffusion_heat(), 1.0);
+    let mut off = off.config.clone();
+    off.start_energy = StartEnergy::TrialComposition;
+    assert_eq!(off.diffusion_heat(), 0.0);
+    // Without element diffusion there is no term.
+    let s = scratch_case("dheat_nodiff", "  do_diffusion_heating = .true.\n");
+    let none = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    assert_eq!(none.config.diffusion_heat(), 0.0);
+}

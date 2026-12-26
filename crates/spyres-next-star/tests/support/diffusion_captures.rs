@@ -314,6 +314,9 @@ pub fn controls() -> DiffusionControls {
 /// One frozen run over `dt`: the species after, the classes before and
 /// after, the typical charges, and the stats.
 pub struct FrozenRun {
+    /// Every cell's mass fractions after the call, `(nz, 8)` cell-major
+    /// (MESA's `s% xa` after `do_solve_diffusion`).
+    pub xa_after: Vec<f64>,
     pub x_init: Vec<f64>,
     pub x_final: Vec<f64>,
     pub charge: Vec<f64>,
@@ -449,6 +452,7 @@ pub fn frozen_run(
     let (res, _) = do_solve_diffusion_with_stats(&inp, &mut out);
     let stats = res.expect("frozen diffusion");
     FrozenRun {
+        xa_after: xa,
         x_init,
         x_final,
         charge,

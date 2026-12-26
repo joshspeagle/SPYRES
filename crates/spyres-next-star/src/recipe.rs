@@ -972,6 +972,19 @@ impl StarConfig {
         Some(crate::surface_solve::AtmMicro::new(fast, kap.clone()))
     }
 
+    /// Multiple of MESA's `eps_diffusion` the structure adds
+    /// ([`crate::physics::StarStructure::diffusion_heat`]): with element
+    /// diffusion on, `do_diffusion_heating` (1 or 0) less 1 when the start
+    /// energy is held (taken before diffusion, so already holding
+    /// diffusion's change); 0 without diffusion.
+    #[must_use]
+    pub fn diffusion_heat(&self) -> f64 {
+        self.diffusion.as_ref().map_or(0.0, |d| {
+            f64::from(u8::from(d.heating))
+                - f64::from(u8::from(self.start_energy == StartEnergy::Held))
+        })
+    }
+
     /// The model-atmosphere tables when the surface is MESA's `'table'`
     /// boundary: the frozen interpolation through `spyres-next-micro`.
     ///
@@ -1074,6 +1087,7 @@ impl StarConfig {
                 s.atm_tables = self.atm_tables();
                 s.record_budget = self.record_budget;
                 s.held_start_energy = self.start_energy == StartEnergy::Held;
+                s.diffusion_heat = self.diffusion_heat();
                 s.energy_form = self.energy_form;
                 s.time_scheme = self.time_scheme;
                 s.bdf_history_fault = self.bdf_history_fault;
@@ -1191,6 +1205,7 @@ impl StarConfig {
                             })
                             .collect(),
                         calls: Arc::new(std::sync::Mutex::new(Vec::new())),
+                        form_eps: self.diffusion_heat() != 0.0,
                     }
                 });
                 crate::element_diffusion::transport::MixingAndDiffusion::new(

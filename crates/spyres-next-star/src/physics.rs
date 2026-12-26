@@ -620,6 +620,9 @@ struct ZoneConst {
     /// Held composition term of the Ledoux criterion at the zone's outer
     /// face (0 without one).
     glc: f64,
+    /// Heat from element diffusion added to the zone's sources
+    /// (erg g^-1 s^-1; [`StarStructure::diffusion_heat`]), 0 without.
+    eps_diffusion: f64,
     surface_half_cell: bool,
     /// The outer boundary (read at zone 0).
     surface: Surface,
@@ -793,6 +796,13 @@ fn zone_rows<R: Real, E: Extras>(
         lum: own.lum,
     };
     let extra = extras.extra_heat(&sample).unwrap_or(c(0.0));
+    // MESA's `eps_diffusion` enters `others`, with no partials
+    // (`star/private/hydro_energy.f90:249-257`).
+    let extra = if z.eps_diffusion == 0.0 {
+        extra
+    } else {
+        extra + c(z.eps_diffusion)
+    };
     let lumin = (own.lum - l_in - c(z.dm) * (own.eps + extra + eps_grav))
         / c(z.l_scale);
     let (hydro, tgrad) = match (out, z.surface) {
@@ -1338,6 +1348,21 @@ pub struct StarStructure {
     /// evaluating the EOS at the start density and temperature with the
     /// try's composition (`false`, kept for comparisons, `#2225`).
     pub held_start_energy: bool,
+    /// Multiple of MESA's `eps_diffusion` (the try's
+    /// [`StepProducts::eps_diffusion`]) added to the sources: `heating -
+    /// held`, where `heating` is `do_diffusion_heating` and `held` is 1
+    /// when the start energy is taken before diffusion
+    /// ([`Self::held_start_energy`]). MESA resets `energy_start` after
+    /// diffusion (`star/private/struct_burn_mix.f90:302`, noted at
+    /// `element_diffusion.f90:78-80`), so its `e - e_start` holds none of
+    /// diffusion's change and `eps_diffusion` adds it back when heating is
+    /// on (`hydro_energy.f90:252-256`); the held start energy keeps the
+    /// change in `e - e_start` already, so with heating on it needs
+    /// nothing (0, the default) and with heating off it takes it out (-1).
+    pub diffusion_heat: f64,
+    /// The try's source from [`Self::diffusion_heat`] per cell
+    /// (erg g^-1 s^-1; empty: none).
+    eps_diffusion: Vec<f64>,
     /// Specific energy of the step's start state, from its held
     /// microphysics (erg g^-1).
     e_held: Vec<f64>,
@@ -1542,6 +1567,8 @@ impl StarStructure {
             record_budget: false,
             budget: BudgetMemory::default(),
             held_start_energy: true,
+            diffusion_heat: 0.0,
+            eps_diffusion: Vec::new(),
             e_held: Vec::new(),
             eps_nuc_factor: 1.0,
             lnuc_div_l: None,
@@ -1665,6 +1692,7 @@ impl StarStructure {
             } else {
                 self.glc[k]
             },
+            eps_diffusion: self.eps_diffusion.get(k).copied().unwrap_or(0.0),
             surface_half_cell: self.surface_half_cell,
             surface: self.surface,
             atm: if k == 0 {
@@ -2354,6 +2382,25 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
         };
         self.m_face = face_masses(&trial.dm);
         self.dt_try = dt;
+        self.eps_diffusion.clear();
+        if self.diffusion_heat != 0.0 {
+            // MESA's `eps_diffusion` of this try's diffusion call; none
+            // when the call was skipped or not formed.
+            if !products.eps_diffusion.is_empty() {
+                if products.eps_diffusion.len() != nz {
+                    return Err(EngineError::Component {
+                        component: "star-structure",
+                        message: format!(
+                            "eps_diffusion has {} cells, the trial {nz}",
+                            products.eps_diffusion.len()
+                        ),
+                    });
+                }
+                let f = self.diffusion_heat;
+                self.eps_diffusion
+                    .extend(products.eps_diffusion.iter().map(|e| f * e));
+            }
+        }
         if let Some(t) = &mut self.tdc_start {
             t.set_moved(&trial.dm);
         }

@@ -67,6 +67,12 @@ pub struct DiffusionSetup {
     pub face: FaceControls,
     /// The operator's error control.
     pub step: StepControls,
+    /// `do_diffusion_heating`: the energy of the composition change by
+    /// diffusion at fixed density and temperature is heat
+    /// (`star/private/hydro_energy.f90:252-256`); how the structure
+    /// accounts for it depends on its start energy
+    /// ([`crate::recipe::StarConfig::diffusion_heat`]).
+    pub heating: bool,
 }
 
 /// What one call did.

@@ -59,6 +59,51 @@ pub struct Diffusion {
     /// The calls since the last accepted step (every try), for the run's
     /// diagnostics.
     pub calls: Arc<Mutex<Vec<DiffusionCall>>>,
+    /// Form MESA's `eps_diffusion` ([`eps_diffusion`]) after each call,
+    /// for the products: set when the structure needs it
+    /// ([`crate::physics::StarStructure::diffusion_heat`] not zero).
+    pub form_eps: bool,
+}
+
+/// MESA's `eps_diffusion` (`star/private/element_diffusion.f90:577`, with
+/// `energy_start` set right before the call, `:76-80`): per cell, the
+/// specific energy at the cell's density and temperature with the mass
+/// fractions `before` the diffusion call less that with the state's, over
+/// `dt` (erg g^-1 s^-1). Cells whose mass fractions the call left
+/// unchanged give 0 without an EOS call.
+///
+/// # Errors
+/// The EOS's failure at a cell, naming it.
+pub fn eps_diffusion(
+    eos: &FastEos,
+    state: &State,
+    before: &spyres_next_engine::state::SpeciesMajor,
+    n_species: usize,
+    dt: f64,
+) -> Result<Vec<f64>, String> {
+    let nz = state.n_zones();
+    let mut out = vec![0.0; nz];
+    let (mut xb, mut xa) = (vec![0.0; n_species], vec![0.0; n_species]);
+    for (k, eps) in out.iter_mut().enumerate() {
+        let mut same = true;
+        for j in 0..n_species {
+            xb[j] = before.get(j, k);
+            xa[j] = state.x.get(j, k);
+            same &= xb[j].to_bits() == xa[j].to_bits();
+        }
+        if same {
+            continue;
+        }
+        let (ln_rho, ln_t) = (state.ln_rho[k], state.ln_t[k]);
+        let e = |x: &[f64]| -> Result<f64, String> {
+            let z = eos.eval_zone(ln_rho, ln_t, x, k).map_err(|e| {
+                format!("EOS for eps_diffusion at cell {k}: {e}")
+            })?;
+            Ok(spyres_next_micro::finish_zone(&z, ln_rho, ln_t, x).0[1][0])
+        };
+        *eps = (e(&xb)? - e(&xa)?) / dt;
+    }
+    Ok(out)
 }
 
 /// Convective mixing, then element diffusion when it is on.
@@ -74,6 +119,8 @@ pub struct MixingAndDiffusion {
     /// fraction of the step ([`super::operator::Stepped::next`]; `None`:
     /// the whole step).
     carry: Option<f64>,
+    /// [`eps_diffusion`] of this try's call (empty: not formed).
+    eps: Vec<f64>,
 }
 
 impl MixingAndDiffusion {
@@ -88,6 +135,7 @@ impl MixingAndDiffusion {
             diffusion,
             diffused: None,
             carry: None,
+            eps: Vec::new(),
         }
     }
 }
@@ -126,6 +174,7 @@ impl Component for MixingAndDiffusion {
     fn on_accept(&mut self, accepted: &State) {
         self.mixing.on_accept(accepted);
         self.diffused = None;
+        self.eps.clear();
         if let Some(d) = &self.diffusion {
             if let Ok(mut c) = d.calls.lock() {
                 c.clear();
@@ -136,11 +185,13 @@ impl Component for MixingAndDiffusion {
     fn on_remesh(&mut self) {
         self.mixing.on_remesh();
         self.diffused = None;
+        self.eps.clear();
     }
 
     fn on_reject(&mut self) {
         self.mixing.on_reject();
         self.diffused = None;
+        self.eps.clear();
     }
 
     /// The mixing's snapshot; with diffusion on, the carried first
@@ -205,6 +256,7 @@ impl<P: MathPolicy> Transport<P> for MixingAndDiffusion {
                 component: "star-element-diffusion",
                 message,
             };
+            let before = d.form_eps.then(|| state.x.clone());
             let call = diffuse::<P>(
                 &d.setup,
                 state,
@@ -219,6 +271,11 @@ impl<P: MathPolicy> Transport<P> for MixingAndDiffusion {
                 self.carry.unwrap_or(1.0),
             )
             .map_err(fail)?;
+            if let Some(before) = &before {
+                self.eps =
+                    eps_diffusion(&d.eos, state, before, d.species_a.len(), dt)
+                        .map_err(fail)?;
+            }
             self.diffused = Some((state.age, dt));
             if let Some(s) = &call.stepped {
                 self.carry = Some(s.next);
@@ -254,6 +311,9 @@ impl<P: MathPolicy> Transport<P> for MixingAndDiffusion {
 
     fn write_products(&self, out: &mut StepProducts) {
         <ConvectiveMixing as Transport<P>>::write_products(&self.mixing, out);
+        if !self.eps.is_empty() {
+            out.eps_diffusion.clone_from(&self.eps);
+        }
     }
 
     fn carry_through_remesh(
