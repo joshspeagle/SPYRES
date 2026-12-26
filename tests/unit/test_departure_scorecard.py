@@ -147,6 +147,9 @@ def test_equal_error_interpolation_and_excluded_failed_run(
     assert "m0.25" in md
     assert "1.0000" in md
     assert "wall=2.00s" in md
+    assert "Case's own check" in md
+    tsv = ds.format_tsv([card])
+    assert tsv.splitlines()[0].endswith("\tcase_own_check")
 
 
 def test_missing_and_unfinished_history_excluded_and_ranking_labels(
@@ -470,6 +473,74 @@ def test_center_he4_after_h_exhaustion_and_end_point(
     assert card["off"]["errors"][0]["end_diff"]["dage_pct"] == pytest.approx(
         1.0
     )
+
+
+def test_departure_scorecard_auto_detects_hb_2m_case_check(
+    tmp_path: pathlib.Path,
+) -> None:
+    for variant, m_core in (("off", 0.19), ("on", 0.30)):
+        run = tmp_path / f"hb_2M.{variant}.m1"
+        logs = run / "LOGS"
+        logs.mkdir(parents=True)
+        header = [
+            "1 2 3",
+            "recipe mode capture",
+            '"r" "m" "-"',
+            "",
+            "1 2 3 4 5 6 7 8 9",
+            "model_number star_age num_zones center_h1 center_he4 "
+            "mass_conv_core log_L log_Teff log_center_T",
+        ]
+        body = [
+            f"0 1.0e8 100 0.0 0.80 {m_core - 0.01:.4f} 1.5 3.7 8.0",
+            f"1 2.0e8 100 0.0 0.20 {m_core + 0.01:.4f} 1.6 3.7 8.1",
+        ]
+        (logs / "history.data").write_text(
+            "\n".join(header + body) + "\n", encoding="utf-8"
+        )
+    out_md = tmp_path / "hb.md"
+    rc = ds.main(
+        [
+            "--root",
+            str(tmp_path),
+            "--format",
+            "md",
+            "--output",
+            str(out_md),
+        ]
+    )
+    assert rc == 0
+    text = out_md.read_text(encoding="utf-8")
+    assert "Case's own check" in text
+    assert "PASS (0.200 in [0.14,0.25]; max±5=0.200)" in text
+    assert "FAIL (0.310 outside [0.14,0.25]; max±5=0.310)" in text
+
+
+def test_departure_scorecard_marks_unfinished_run_na(
+    tmp_path: pathlib.Path,
+) -> None:
+    for variant in ("off", "on"):
+        run = tmp_path / f"12M_pre_ms_to_core_collapse.{variant}.m1"
+        logs = run / "LOGS"
+        logs.mkdir(parents=True)
+        (run / "run.txt").write_text(
+            "mode control; stop: max_steps 50\n", encoding="utf-8"
+        )
+        (logs / "history.data").write_text(
+            "1 2 3\nh\nr\n\n1 2 3 4 5 6 7 8 9 10\n"
+            "model_number star_age num_zones center_h1 center_he4 "
+            "fe_core_mass fe_core_infall log_L log_Teff log_center_T\n"
+            "50 1.0e7 100 0.0 0.0 0.1 1.0e3 4.5 3.8 8.9\n",
+            encoding="utf-8",
+        )
+    out_md = tmp_path / "cc.md"
+    rc = ds.main(
+        ["--root", str(tmp_path), "--format", "md", "--output", str(out_md)]
+    )
+    assert rc == 0
+    text = out_md.read_text(encoding="utf-8")
+    assert "n/a (not finished)" in text
+    assert "FAIL" not in text
 
 
 def test_log_teff_checkpoints_on_wd_ladder(tmp_path: pathlib.Path) -> None:
