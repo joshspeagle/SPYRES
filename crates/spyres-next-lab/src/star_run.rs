@@ -1398,11 +1398,10 @@ pub fn run_with(
                 rb.d_species
             );
             // The energy the structure counted as nuclear over the step,
-            // L_nuc of the accepted state times dt, against the energy of
-            // the composition change the burn made.
-            let e_struct = Exact::pow(10.0, row.log_lnuc)
-                * spyres_next_star::consts::L_SUN
-                * rec.dt;
+            // the accepted state's nuclear heating (with the split burn's
+            // average in the cells burned alone) times dt, against the
+            // energy of the composition change the burn made.
+            let e_struct = rec.nuc_heating * rec.dt;
             let e_comp = cfg.safeguards.tally().burn_energy_last;
             nuc_sums.0 += e_struct;
             nuc_sums.1 += e_comp;
@@ -1608,7 +1607,18 @@ pub fn run_with(
     }
     if cfg.energy_check {
         // Totals every 10 steps and at the end, in energy.tsv.
-        let mut t = String::from("model\tconservative_signed\tconservative_abs\terror_signed\terror_abs\tunmeasured\tremap_signed\tremap_abs\n");
+        let mut t = String::new();
+        if cfg.row_micro != spyres_next_star::rowmicro::RowMicro::Fresh {
+            // The first balance needs the energy at the start density and
+            // temperature with the end composition, evaluated only under
+            // fresh row microphysics (`Micro::energy_balance_with`).
+            let _ = writeln!(
+                t,
+                "# error_signed and error_abs are not computed (NaN) under row microphysics {:?}; only Fresh computes them. NaN there is not a failure.",
+                cfg.row_micro
+            );
+        }
+        t.push_str("model\tconservative_signed\tconservative_abs\terror_signed\terror_abs\tunmeasured\tremap_signed\tremap_abs\n");
         let (mut cs, mut ca, mut es, mut ea, mut er, mut un) =
             (0.0, 0.0, 0.0, 0.0, 0.0, 0_usize);
         let (mut rs, mut ra) = (0.0, 0.0);

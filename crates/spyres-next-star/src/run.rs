@@ -201,6 +201,38 @@ impl Micro {
         self.energy_balance_of(prev, &d_prev, cur, &cur_eval, map, dt)
     }
 
+    /// The accepted try's split burn `r` as MESA's books take it
+    /// ([`SplitHeat`]): `None` when it burned no cell. The energy after the
+    /// burn is one EOS batch of the burned composition at the burn's
+    /// density and temperature ([`crate::opsplit::SplitTry::burned_batch`]).
+    ///
+    /// # Errors
+    /// On an EOS failure.
+    pub fn split_heat(
+        &self,
+        r: &crate::opsplit::SplitTry,
+        model: u64,
+    ) -> Result<Option<SplitHeat>, StarError> {
+        if !r.cells.iter().any(|c| *c) {
+            return Ok(None);
+        }
+        let b = r.burned_batch(&self.net.species);
+        let mut out = EosOut::default();
+        Provider::<Exact>::eval_batch(
+            &self.eos,
+            BatchKey::new(model, 9),
+            &b,
+            &mut out,
+            &mut (),
+            &mut CostCounters::default(),
+        )?;
+        Ok(Some(SplitHeat {
+            cells: r.cells.clone(),
+            avg_eps: r.avg_eps.clone(),
+            e_burned: out.e.val,
+        }))
+    }
+
     /// [`Micro::energy_balance`] from fresh evaluations of both states
     /// already made ([`Micro::evaluate`]): `d_prev` of `prev`, `cur_eval` of
     /// `cur`. Only the energy at `prev`'s density and temperature with
@@ -219,7 +251,8 @@ impl Micro {
         dt: f64,
     ) -> Result<(f64, f64, f64), StarError> {
         self.energy_balance_with(
-            prev, d_prev, cur, cur_eval, map, dt, true, None, None, &mut None,
+            prev, d_prev, cur, cur_eval, map, dt, true, None, None, None,
+            &mut None,
         )
     }
 
@@ -235,7 +268,18 @@ impl Micro {
     /// change `H` ([`crate::physics::Bdf2Terms::held_change`]; `a = 1`,
     /// `b = 0` under backward Euler), and `E(cur)` less the start state's
     /// energy of the kept material at the start radii. The two agree to
-    /// the solve's residual.
+    /// the solve's residual. With `split` (the step's operator-split burn,
+    /// [`SplitHeat`]), a cell burned alone heats at its `burn_avg_epsnuc`
+    /// and the conservative balance starts it from its energy after the
+    /// burn, MESA's `total_nuclear_heating` and
+    /// `non_epsnuc_energy_change_from_split_burn` (`evolve.f90:1222-1231,
+    /// 1320`, `struct_burn_mix.f90:100-117`).
+    ///
+    /// The non-nuclear neutrino losses are those of the end state, as the
+    /// luminosity row takes them; MESA's books take the mean of the start
+    /// and end losses (`total_non_nuc_neu_cooling`, `evolve.f90:1240-1241`),
+    /// so the two differ by `dt/2 sum dm (eps_nu - eps_nu^start)`, a
+    /// difference of the books and not of the equations.
     ///
     /// # Errors
     /// On a provider failure.
@@ -251,6 +295,7 @@ impl Micro {
         trial: bool,
         bdf: Option<&crate::physics::Bdf2Terms>,
         eps_mdot: Option<&crate::physics::EpsMdotStepData>,
+        split: Option<&SplitHeat>,
         ledger: &mut Option<Ledger>,
     ) -> Result<(f64, f64, f64), StarError> {
         let (d, net) = cur_eval;
@@ -284,6 +329,15 @@ impl Micro {
                     prev, cur, map, d_prev, trial, &mut e_a, &mut e_c,
                     &mut rho0,
                 )?;
+            }
+        }
+        // MESA's start energy plus `non_epsnuc_energy_change_from_split_burn`:
+        // a cell burned alone starts from its energy after the burn.
+        if let Some(h) = split {
+            for (k, burned) in h.cells.iter().enumerate() {
+                if *burned {
+                    e_c[k] = h.e_burned[k];
+                }
             }
         }
         // MESA's `dedt` form: the potential and work-flux terms per zone,
@@ -330,7 +384,9 @@ impl Micro {
                 Some(t) => t[k],
                 None => p * (1.0 / rho - 1.0 / rho0[k]) / dt,
             };
-            let eps = net.eps_nuc.val[k] - d.neu.eps_neu.val[k];
+            let eps_nuc = split
+                .map_or(net.eps_nuc.val[k], |h| h.eps(k, net.eps_nuc.val[k]));
+            let eps = eps_nuc - d.neu.eps_neu.val[k];
             let em_k = eps_mdot.map_or(0.0, |em| em.eps_mdot[k]);
             let (mut eps_grav, mut eps_grav_c) = match bdf {
                 None => (
@@ -386,6 +442,7 @@ impl Micro {
         trial: bool,
         bdf: Option<&crate::physics::Bdf2Terms>,
         eps_mdot: Option<&crate::physics::EpsMdotStepData>,
+        split: Option<&SplitHeat>,
         ledger: &mut Option<Ledger>,
     ) -> Result<(f64, f64, f64), StarError> {
         let Some(prev) = prev.filter(|p| p.n_zones() == cur.n_zones()) else {
@@ -400,7 +457,8 @@ impl Micro {
             }
         };
         self.energy_balance_with(
-            prev, d_prev, cur, cur_eval, map, dt, trial, bdf, eps_mdot, ledger,
+            prev, d_prev, cur, cur_eval, map, dt, trial, bdf, eps_mdot, split,
+            ledger,
         )
     }
 
@@ -685,6 +743,82 @@ pub fn load_speeds_star(
         .values)
 }
 
+/// The operator-split burn of a step as MESA's books take it
+/// ([`crate::opsplit`], `#2222`): the cells the accepted try burned alone,
+/// their `burn_avg_epsnuc` (erg g^-1 s^-1), and their energy after the
+/// burn at the burn's density and temperature (erg g^-1), MESA's `energy`
+/// after `do_burn` (`struct_burn_mix.f90:100-117`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct SplitHeat {
+    cells: Vec<bool>,
+    avg_eps: Vec<f64>,
+    e_burned: Vec<f64>,
+}
+
+impl SplitHeat {
+    /// The split burn of `cells` (burned alone or not) with their
+    /// `burn_avg_epsnuc` (erg g^-1 s^-1) and energy after the burn (erg
+    /// g^-1), one entry per cell; see [`Micro::split_heat`].
+    #[must_use]
+    pub fn new(
+        cells: Vec<bool>,
+        avg_eps: Vec<f64>,
+        e_burned: Vec<f64>,
+    ) -> Self {
+        Self {
+            cells,
+            avg_eps,
+            e_burned,
+        }
+    }
+
+    /// The energy of cell `k` after the burn (erg g^-1).
+    #[must_use]
+    pub fn e_burned_of(&self, k: usize) -> f64 {
+        self.e_burned[k]
+    }
+
+    /// The nuclear heating of cell `k` over the step (erg g^-1 s^-1), as
+    /// MESA books it in `total_nuclear_heating` (`evolve.f90:1222-1231`)
+    /// and `power_nuc_burn` (`report.f90:88-97`): `burn_avg_epsnuc` in a
+    /// cell burned alone (`T_start >= op_split_burn_min_T`), the
+    /// network's `eps_nuc` (`eps_nuc_k`) elsewhere.
+    #[must_use]
+    pub fn eps(&self, k: usize, eps_nuc_k: f64) -> f64 {
+        if self.cells.get(k).copied().unwrap_or(false) {
+            self.avg_eps[k]
+        } else {
+            eps_nuc_k
+        }
+    }
+}
+
+/// The step's nuclear heating per cell (erg g^-1 s^-1): the network's
+/// `eps_nuc`, with `burn_avg_epsnuc` in the cells burned alone
+/// ([`SplitHeat::eps`]).
+#[must_use]
+pub fn step_eps_nuc(eps_nuc: &[f64], split: Option<&SplitHeat>) -> Vec<f64> {
+    match split {
+        None => eps_nuc.to_vec(),
+        Some(h) => eps_nuc
+            .iter()
+            .enumerate()
+            .map(|(k, e)| h.eps(k, *e))
+            .collect(),
+    }
+}
+
+/// MESA's history `log_Lnuc`: `safe_log10(power_nuc_burn - power_photo)`
+/// with both powers in Lsun (`history.f90:2298-2300`), from the step's
+/// nuclear heating per cell `eps` ([`step_eps_nuc`]) and the category
+/// powers `eps_cats` of cells of mass `dm`; `NaN` when the lengths
+/// disagree.
+#[must_use]
+pub fn mesa_log_lnuc(dm: &[f64], eps: &[f64], eps_cats: &[f64]) -> f64 {
+    crate::mesa_limits::BurnPowers::of(dm, eps, eps_cats)
+        .map_or(f64::NAN, |p| Exact::log10((p.nuc - p.photo).max(1e-99)))
+}
+
 /// History column names, in file order.
 pub const COLUMNS: [&str; 20] = [
     "model_number",
@@ -728,7 +862,9 @@ pub struct HistoryRow {
     pub log_teff: f64,
     /// log10 radius of the outer face (Rsun).
     pub log_r: f64,
-    /// log10 nuclear luminosity (Lsun), `sum dm eps_nuc`.
+    /// MESA's `log_Lnuc` ([`mesa_log_lnuc`]): `safe_log10` of the nuclear
+    /// heating less the photodisintegration category (Lsun); an accepted
+    /// step's row takes the split burn's average in the cells burned alone.
     pub log_lnuc: f64,
     /// Central H mass fraction.
     pub center_h1: f64,
@@ -965,7 +1101,6 @@ impl HistoryRow {
         let r = Exact::exp(state.ln_r[0]);
         let teff4 = lum / (FOUR_PI * r * r * SIGMA_SB);
         let mass: f64 = state.dm.iter().sum();
-        let lnuc: f64 = (0..nz).map(|k| state.dm[k] * net.eps_nuc.val[k]).sum();
         // Convective core: from the centre outwards while faces convect
         // (not walked without `core_walk`: NaN, for the mixing table's).
         let mut mcc = if core_walk { 0.0 } else { f64::NAN };
@@ -1016,7 +1151,7 @@ impl HistoryRow {
             log_l: l10(lum / L_SUN),
             log_teff: 0.25 * l10(teff4),
             log_r: l10(r / R_SUN),
-            log_lnuc: l10(lnuc / L_SUN),
+            log_lnuc: mesa_log_lnuc(&state.dm, &net.eps_nuc.val, &net.eps_cats),
             center_h1: state.x.get(species.h1, c),
             center_he4: state.x.get(species.he4, c),
             log_center_t: log10_of_ln(state.ln_t[c]),
@@ -1177,6 +1312,10 @@ pub struct StepRecord {
     /// when the energy check is off): `total_energy_end` of MESA's
     /// `rel_E_err` (`timestep.f90:2032`), reported, not applied (`#2226`).
     pub total_energy: f64,
+    /// Nuclear heating of the accepted state (erg s^-1), `sum dm eps` with
+    /// the step's heating per cell ([`step_eps_nuc`]): MESA's
+    /// `power_nuc_burn` in erg s^-1 (`report.f90:88-97`).
+    pub nuc_heating: f64,
     /// Row microphysics: wall time (s) and what the shift did (`None` for a
     /// fresh evaluation, [`crate::rowmicro`]).
     pub row: (f64, Option<ShiftStats>),
@@ -1700,6 +1839,32 @@ fn not_measured(cur: &State) -> (f64, f64, f64) {
     (f64::NAN, f64::NAN, cur.lum[0])
 }
 
+/// The accepted try's split burn as MESA's books take it
+/// ([`Micro::split_heat`]): `None` without `op_split_burn` or when the try
+/// burned no cell. `key` is the step's start age and step (s).
+///
+/// # Errors
+/// When the record is not of the accepted step on `state`'s mesh, or on an
+/// EOS failure.
+fn accepted_split(
+    op_split: Option<&crate::opsplit::SharedOpSplit>,
+    micro: &Micro,
+    state: &State,
+    key: (f64, f64),
+) -> Result<Option<SplitHeat>, StarError> {
+    let Some(o) = op_split else {
+        return Ok(None);
+    };
+    let r = o.record().map_err(|e| StarError::Model(e.to_string()))?;
+    if r.cells.len() != state.n_zones() || r.key != Some(key) {
+        return Err(StarError::Model(format!(
+            "the split burn's record is not of the step accepted at model {}",
+            state.model_number
+        )));
+    }
+    micro.split_heat(&r, state.model_number)
+}
+
 /// The row microphysics of the engine's accepted state
 /// ([`crate::rowmicro`]) and, with the energy check, the step's balance
 /// from them, both into `rec`; `prev` is the step's start state when it is
@@ -1715,6 +1880,7 @@ fn measure(
     rec: &mut StepRecord,
     scheme: Option<&crate::physics::Bdf2Record>,
     eps_mdot: Option<&crate::physics::EpsMdotStepData>,
+    split: Option<&SplitHeat>,
 ) -> Result<Measured, StarError> {
     let t = Instant::now();
     let (eval, shift, exact) = row_micro(
@@ -1757,6 +1923,7 @@ fn measure(
             trial,
             bdf,
             eps_mdot,
+            split,
             &mut ledger,
         )?,
         // The step began from the remapped state: its balance starts
@@ -1782,6 +1949,7 @@ fn measure(
                 trial,
                 bdf,
                 eps_mdot,
+                split,
                 &mut ledger,
             )?
         }
@@ -2085,7 +2253,8 @@ fn run_stops(
 }
 
 /// The stop conditions on the accepted `state` (species `species`) with
-/// its row's network output `net` and step record `rec`, whose energy
+/// the step's nuclear heating per cell and its row's category powers
+/// `(eps, eps_cats)` ([`step_eps_nuc`]) and step record `rec`, whose energy
 /// balance adds to `cum_e_err`, MESA's `cumulative_energy_error` of its
 /// default `absolute_cumulative_energy_err` (erg, `evolve.f90:1356-1361`):
 /// the step's error is the energy check's total-energy balance times the
@@ -2094,7 +2263,7 @@ fn accepted_verdict(
     stops: &crate::stops::Stops,
     cfg: &StarConfig,
     (state, species): (&State, &Species),
-    net: &NetOut,
+    (eps, eps_cats): (&[f64], &[f64]),
     rec: &StepRecord,
     cum_e_err: &mut f64,
 ) -> Result<crate::stops::Verdict, crate::stops::StopError> {
@@ -2139,7 +2308,7 @@ fn accepted_verdict(
         state,
         species,
         cfg.report,
-        (&net.eps_nuc.val, &net.eps_cats),
+        (eps, eps_cats),
         (rel_run_e_err, rel_step_e_err),
     );
     stops.check(&m, crate::stops::Phase::Accepted)
@@ -2286,6 +2455,9 @@ struct MeshHandles {
     /// When `eps_mdot_factor != 0.0`, the accepted try's `eval_eps_mdot` output.
     eps_mdot:
         Option<Arc<std::sync::Mutex<Option<crate::physics::EpsMdotStepData>>>>,
+    /// With `op_split_burn`, the split burn's record of the latest try
+    /// ([`crate::opsplit`]), for the step's nuclear heating.
+    op_split: Option<crate::opsplit::SharedOpSplit>,
 }
 
 /// The star's engine from `start`, the handles it shares with [`evolve`],
@@ -2329,6 +2501,7 @@ fn star_engine(
         core: comps.transport.core_mass.clone(),
         env: comps.transport.env_mass.clone(),
         eps_mdot: comps.physics.eps_mdot_out.clone(),
+        op_split: comps.physics.op_split.clone(),
     };
     let settings = cfg.engine_settings(species)?;
     let budgeted = settings
@@ -2506,6 +2679,7 @@ pub fn evolve_hooked<P: MathPolicy>(
             counts: std::array::from_fn(|i| ct1[i] - ct0[i]),
             energy: None,
             total_energy: f64::NAN,
+            nuc_heating: f64::NAN,
             row: (0.0, None),
             post_s: 0.0,
             row_glc_calls: 0,
@@ -2542,6 +2716,12 @@ pub fn evolve_hooked<P: MathPolicy>(
                 record: mesh.remap.as_ref().and_then(|r| r.lock().ok()?.take()),
             }
         };
+        let split = accepted_split(
+            mesh.op_split.as_ref(),
+            &micro,
+            engine.state(),
+            (prev.age, dt),
+        )?;
         let (cur_eval, exact) = measure(
             &micro,
             cfg,
@@ -2552,7 +2732,16 @@ pub fn evolve_hooked<P: MathPolicy>(
             &mut rec,
             scheme.as_ref(),
             eps_mdot_step.as_ref(),
+            split.as_ref(),
         )?;
+        let eps_step = step_eps_nuc(&cur_eval.1.eps_nuc.val, split.as_ref());
+        rec.nuc_heating = engine
+            .state()
+            .dm
+            .iter()
+            .zip(&eps_step)
+            .map(|(dm, e)| dm * e)
+            .sum();
         if let Some(slot) = plan_slot {
             hand_to_plan(slot, engine.state(), &cur_eval, exact.as_deref());
         }
@@ -2568,6 +2757,8 @@ pub fn evolve_hooked<P: MathPolicy>(
             ),
         )?;
         rec.row_glc_calls = row_glc_calls;
+        row.log_lnuc =
+            mesa_log_lnuc(&engine.state().dm, &eps_step, &cur_eval.1.eps_cats);
         if let Some(c) = &mesh.core {
             let core = c.lock().map_or(f64::NAN, |mut g| {
                 core::mem::replace(&mut *g, f64::NAN)
@@ -2592,7 +2783,7 @@ pub fn evolve_hooked<P: MathPolicy>(
             &stop_table,
             cfg,
             (engine.state(), &micro.net.species),
-            &cur_eval.1,
+            (&eps_step, &cur_eval.1.eps_cats),
             &rec,
             &mut cum_e_err,
         );

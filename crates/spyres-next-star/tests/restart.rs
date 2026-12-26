@@ -928,3 +928,74 @@ fn restore_continues_bit_identically_with_the_mismatch_gate_and_remeshing() {
     cfg.mesh_delta_coeff = 0.3;
     check_restart_with_a_carried_start(&cfg);
 }
+
+/// The recipe's defaults with the remesher refining (coefficient 0.3) and
+/// MESA's `convective_bdy` mesh function at a weight that acts.
+fn conv_bdy_config() -> StarConfig {
+    let mut cfg = default_config();
+    cfg.remesh = true;
+    cfg.mesh_delta_coeff = 0.3;
+    cfg.mesh_conv_bdy = Some(spyres_next_star::remesh::ConvBdyFunction {
+        weight: 100.0,
+        dq_limit: 0.0,
+        min_dt_yrs: 1e-3,
+    });
+    cfg
+}
+
+#[test]
+fn restore_continues_bit_identically_with_the_convective_bdy_mesh_function() {
+    // The remesher plans with the boundaries of the last accepted step's
+    // mixing; they are part of its snapshot (`#2225`), so a restored
+    // engine plans as the original, across a remesh too.
+    let cfg = conv_bdy_config();
+    check_restart_with_a_carried_start(&cfg);
+    let _ = check_remesh_after_restore(&cfg);
+}
+
+#[test]
+fn the_convective_bdy_restart_test_carries_boundaries_that_change_the_plan() {
+    // Not vacuous: the snapshot holds boundaries (its last number, the
+    // length of the boundary part, is positive), and a restore whose
+    // boundary part is emptied plans differently from the original.
+    let cfg = conv_bdy_config();
+    let micro = Micro::new(&cfg).expect("microphysics");
+    let start = start_state();
+    let mut a = engine(&cfg, &micro, start);
+    let mut found = None;
+    for n in 0..40 {
+        let snap = a.snapshot();
+        let st = step(&mut a);
+        if n >= 3 && a.remeshed_start().is_some() {
+            found = Some((snap, st));
+            break;
+        }
+    }
+    let (snap, step_a) = found.expect("no remesh in 40 steps");
+    let part = snap
+        .components
+        .iter()
+        .find(|c| c.0 == "star-remesh")
+        .expect("the remesher's snapshot")
+        .1
+        .clone();
+    let len = *part.last().expect("boundary part length");
+    assert!(len > 0.0, "no boundaries in the snapshot");
+    let mut emptied = snap.clone();
+    for c in &mut emptied.components {
+        if c.0 == "star-remesh" {
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let keep = c.1.len() - 1 - len as usize;
+            c.1.truncate(keep);
+            c.1.push(0.0);
+        }
+    }
+    let mut b = engine(&cfg, &micro, start);
+    b.restore(&emptied).expect("restore");
+    let step_b = step(&mut b);
+    let (sa, sb) = (a.state(), b.state());
+    assert!(
+        step_b != step_a || !diff(sa, sb).is_empty(),
+        "the boundaries made no difference to the restored step"
+    );
+}

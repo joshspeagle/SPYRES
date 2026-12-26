@@ -770,6 +770,11 @@ pub struct StarMesh {
     /// ([`StarMesh::plan_inputs`]). Part of the mesh's snapshot, so a
     /// restored run plans the same.
     held: Option<IterateValues>,
+    /// The convective boundaries of the accepted step's mixing, taken from
+    /// [`StarMesh::conv_bdys`] when the step is accepted, for the next
+    /// plan's `convective_bdy` function. Part of the mesh's snapshot when
+    /// that function is on, so a restored run plans the same.
+    accepted_bdys: Option<StepBoundaries>,
 }
 
 /// The structure's last iterate as it evaluated it (`#2225`).
@@ -957,6 +962,7 @@ impl StarMesh {
             plan_cells: (0, 0),
             iterate: Arc::new(Mutex::new(None)),
             held: None,
+            accepted_bdys: None,
         }
     }
 
@@ -1036,18 +1042,44 @@ impl StarMesh {
 
     /// The `convective_bdy` mesh function of `state` ([`conv_bdy_values`]
     /// with the boundaries' own flags), from the boundaries of the last
-    /// step's mixing; `None` when the function is off or no boundaries of
-    /// this mesh were recorded.
-    fn conv_bdy_function(&self, state: &State) -> Option<Vec<f64>> {
-        let f = self.controls.conv_bdy?;
+    /// accepted step's mixing ([`StarMesh::accepted_bdys`]); `None` when
+    /// the function is off, and before the engine's first accepted step
+    /// (no mixing has located boundaries yet; a restore carries them).
+    ///
+    /// # Errors
+    /// When the function is on without the mixing's slot, or the recorded
+    /// boundaries belong to a mesh of another cell count.
+    fn conv_bdy_function(
+        &self,
+        state: &State,
+    ) -> Result<Option<Vec<f64>>, EngineError> {
+        let Some(f) = self.controls.conv_bdy else {
+            return Ok(None);
+        };
+        let err = |message: String| EngineError::Component {
+            component: NAME,
+            message,
+        };
+        if self.conv_bdys.is_none() {
+            return Err(err(
+                "the convective_bdy mesh function needs the mixing's boundaries (conv_bdys unset)".into(),
+            ));
+        }
+        let Some(b) = &self.accepted_bdys else {
+            return Ok(None);
+        };
         let nz = state.n_zones();
-        let b = self.conv_bdys.as_ref()?.lock().ok()?.clone()?;
         if b.nz != nz {
-            return None;
+            return Err(err(format!(
+                "convective boundaries recorded for {} cells, the state has {nz}",
+                b.nz
+            )));
         }
         let xm = face_masses(&state.dm)[0];
         let dq: Vec<f64> = state.dm.iter().map(|m| m / xm).collect();
-        conv_bdy_values(&f, b.dt, &dq, &b.loc, &b.top, NeighbourFlag::Own).ok()
+        conv_bdy_values(&f, b.dt, &dq, &b.loc, &b.top, NeighbourFlag::Own)
+            .map(Some)
+            .map_err(err)
     }
 
     /// Target cell masses (g) of `state` from its pressure `ln_p` and
@@ -1060,7 +1092,7 @@ impl StarMesh {
         ln_p: &[f64],
         eps: &[f64],
         cats: &[f64],
-    ) -> Vec<f64> {
+    ) -> Result<Vec<f64>, EngineError> {
         let mixed = self.mixed(state.n_zones());
         let c = &self.controls;
         let nz = state.n_zones();
@@ -1071,7 +1103,7 @@ impl StarMesh {
         ];
         // The composition functions follow; MESA floors their targets
         // (`is_xa_function`, `mesh_plan.f90:643-649`).
-        if let Some(v) = self.conv_bdy_function(state) {
+        if let Some(v) = self.conv_bdy_function(state)? {
             funcs.push(v);
         }
         let first_xa = funcs.len();
@@ -1156,7 +1188,7 @@ impl StarMesh {
         for k in (0..nz - 1).rev() {
             t[k] = t[k].min(c.max_ratio * t[k + 1]);
         }
-        t
+        Ok(t)
     }
 
     /// The last step's mixed faces when they belong to the current mesh
@@ -1381,23 +1413,52 @@ impl Component for StarMesh {
     fn on_accept(&mut self, accepted: &State) {
         let raw = self.iterate.lock().ok().and_then(|mut g| g.take());
         self.held = raw.and_then(|r| r.at(accepted));
+        if let Some(slot) = &self.conv_bdys {
+            self.accepted_bdys = slot.lock().ok().and_then(|g| g.clone());
+        }
     }
 
     /// The mesh functions held for the next plan ([`StarMesh::held`]):
     /// empty when there are none, otherwise the cell count, then `ln P`
     /// and `eps_nuc` per cell, then the burning categories when held.
+    /// With the `convective_bdy` function on, the accepted step's
+    /// boundaries follow ([`StarMesh::accepted_bdys`]: none, or `dt`, the
+    /// cell count, the boundary count, the faces and the flags as 0 or 1),
+    /// then the length of that part.
     fn snapshot(&self) -> Vec<f64> {
-        self.held.as_ref().map_or_else(Vec::new, |v| {
+        let mut out = self.held.as_ref().map_or_else(Vec::new, |v| {
             #[allow(clippy::cast_precision_loss)]
             let mut out = vec![v.ln_p.len() as f64];
             out.extend_from_slice(&v.ln_p);
             out.extend_from_slice(&v.eps_nuc);
             out.extend_from_slice(&v.cats);
             out
-        })
+        });
+        if self.controls.conv_bdy.is_some() {
+            let mut part = Vec::new();
+            if let Some(b) = &self.accepted_bdys {
+                #[allow(clippy::cast_precision_loss)]
+                {
+                    part.extend([b.dt, b.nz as f64, b.loc.len() as f64]);
+                    part.extend(b.loc.iter().map(|k| *k as f64));
+                }
+                part.extend(b.top.iter().map(|t| f64::from(u8::from(*t))));
+            }
+            out.extend_from_slice(&part);
+            #[allow(clippy::cast_precision_loss)]
+            out.push(part.len() as f64);
+        }
+        out
     }
 
     fn restore(&mut self, data: &[f64]) -> Result<(), String> {
+        let data = if self.controls.conv_bdy.is_some() {
+            let (data, bdys) = split_boundaries(data)?;
+            self.accepted_bdys = bdys;
+            data
+        } else {
+            data
+        };
         let values = match data.split_first() {
             None => None,
             Some((&n, rest)) => {
@@ -1426,6 +1487,52 @@ impl Component for StarMesh {
         self.held = values;
         Ok(())
     }
+}
+
+/// Splits the boundary part off the end of a mesh snapshot (see
+/// [`StarMesh`]'s `snapshot`): the rest and the boundaries.
+fn split_boundaries(
+    data: &[f64],
+) -> Result<(&[f64], Option<StepBoundaries>), String> {
+    let bad =
+        || format!("mesh snapshot of {} numbers: no boundary part", data.len());
+    let (&len, rest) = data.split_last().ok_or_else(bad)?;
+    let count = |x: f64| -> Result<usize, String> {
+        if x.fract() != 0.0 || x < 0.0 {
+            return Err(bad());
+        }
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        Ok(x as usize)
+    };
+    let n = count(len)?;
+    if n > rest.len() {
+        return Err(bad());
+    }
+    let (rest, part) = rest.split_at(rest.len() - n);
+    if part.is_empty() {
+        return Ok((rest, None));
+    }
+    if part.len() < 3 {
+        return Err(bad());
+    }
+    let (nz, nb) = (count(part[1])?, count(part[2])?);
+    if part.len() != 3 + 2 * nb {
+        return Err(bad());
+    }
+    let loc = part[3..3 + nb]
+        .iter()
+        .map(|x| count(*x))
+        .collect::<Result<Vec<_>, _>>()?;
+    let top = part[3 + nb..].iter().map(|x| *x != 0.0).collect();
+    Ok((
+        rest,
+        Some(StepBoundaries {
+            dt: part[0],
+            nz,
+            loc,
+            top,
+        }),
+    ))
 }
 
 impl<P: MathPolicy> RowContributor<P> for StarMesh {
@@ -1472,7 +1579,7 @@ impl StarMesh {
             let (ln_p, e, eps, cats) = self.plan_micro(state)?;
             (ln_p, Some(e), eps, cats)
         };
-        let t = self.targets(state, &ln_p, &eps, &cats);
+        let t = self.targets(state, &ln_p, &eps, &cats)?;
         let mut ops = self.plan_ops(state, &t);
         if self.controls.ratio_splits {
             self.smooth_ratio(state, &mut ops)?;
@@ -3034,7 +3141,7 @@ mod tests {
         let cats = vec![0.0; nz * super::NUM_EPS_CATEGORIES];
         for coeff in [0.5, 1.0] {
             mesh.controls.delta_coeff = coeff;
-            let t = mesh.targets(&s, &ln_p, &eps, &cats);
+            let t = mesh.targets(&s, &ln_p, &eps, &cats).expect("targets");
             let cap = mesh.controls.max_dq * coeff * mass;
             let bad: Vec<(usize, f64)> = t
                 .iter()
@@ -3089,18 +3196,21 @@ mod tests {
             |t: &[f64]| t.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
         s.ln_t[nz - 1] = 9.6 * crate::consts::LN10;
         set(&mut mesh, 1.0, Some(high), 1.0);
-        let blended = mesh.targets(&s, &ln_p, &eps, &cats);
+        let blended = mesh.targets(&s, &ln_p, &eps, &cats).expect("targets");
         set(&mut mesh, 2.0, None, 0.5);
-        let plain2 = mesh.targets(&s, &ln_p, &eps, &cats);
+        let plain2 = mesh.targets(&s, &ln_p, &eps, &cats).expect("targets");
         set(&mut mesh, 1.0, None, 1.0);
-        let plain1 = mesh.targets(&s, &ln_p, &eps, &cats);
+        let plain1 = mesh.targets(&s, &ln_p, &eps, &cats).expect("targets");
         assert_eq!(bits(&blended), bits(&plain2));
         assert_ne!(bits(&blended), bits(&plain1), "the blend must act here");
         s.ln_t[nz - 1] = 8.9 * crate::consts::LN10;
         set(&mut mesh, 1.0, Some(high), 1.0);
-        let below = mesh.targets(&s, &ln_p, &eps, &cats);
+        let below = mesh.targets(&s, &ln_p, &eps, &cats).expect("targets");
         set(&mut mesh, 1.0, None, 1.0);
-        assert_eq!(bits(&below), bits(&mesh.targets(&s, &ln_p, &eps, &cats)));
+        assert_eq!(
+            bits(&below),
+            bits(&mesh.targets(&s, &ln_p, &eps, &cats).expect("targets"))
+        );
     }
 
     #[test]
