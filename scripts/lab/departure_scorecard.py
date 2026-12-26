@@ -325,13 +325,16 @@ class VariantLadder:
 
 @dataclasses.dataclass(frozen=True)
 class EqualErrorCost:
-    """Cost of ``on`` interpolated at ``off``'s base self-error."""
+    """Cost of ``on`` vs ``off`` interpolated at a shared target error."""
 
     target_dage_pct: float | None
     status: str
     wall_s: float | None
     iterations: float | None
     mean_zones: float | None
+    off_wall_s: float | None
+    off_iterations: float | None
+    off_mean_zones: float | None
     wall_ratio_vs_off_base: float | None
     iter_ratio_vs_off_base: float | None
 
@@ -549,14 +552,30 @@ def _build_ladder(
         if err is not None:
             excluded.append((label, err))
             continue
-        valid.append(
-            summarize_run(
+        hist_path = path / "LOGS" / "history.data"
+        if not hist_path.is_file():
+            hist_path = path / "history.data"
+        if not hist_path.is_file():
+            excluded.append((label, "missing history.data"))
+            continue
+        try:
+            summary = summarize_run(
                 path,
                 label=label,
                 xc_targets=xc_targets,
                 yc_targets=yc_targets,
             )
-        )
+        except FileNotFoundError as exc:
+            excluded.append((label, f"missing file: {exc.filename or exc}"))
+            continue
+        except ValueError as exc:
+            if "expected MESA history header" in str(
+                exc
+            ) or "empty column header" in str(exc):
+                excluded.append((label, f"unfinished history: {exc}"))
+                continue
+            raise
+        valid.append(summary)
     if not valid:
         raise ValueError(f"no valid runs in ladder (excluded={excluded})")
     ref = valid[-1]
@@ -607,56 +626,104 @@ def _log_interp(
     return math.exp(math.log(c0) + t * (math.log(c1) - math.log(c0)))
 
 
-def _equal_error_cost(off: VariantLadder, on: VariantLadder) -> EqualErrorCost:
-    target = off.base_err.max_abs_dage_pct if off.base_err is not None else None
-    if target is None or target <= 0.0:
-        return EqualErrorCost(target, "n/a", None, None, None, None, None)
-    pts = [
-        e
-        for e in on.errors
-        if e.max_abs_dage_pct is not None and e.max_abs_dage_pct > 0.0
-    ]
-    if len(pts) < 2:
-        return EqualErrorCost(
-            target, "n/a (<2 non-ref levels)", None, None, None, None, None
+def _eval_ladder_at_error(
+    pts: list[LevelError], errs: list[float], target: float
+) -> tuple[float | None, float | None, float | None]:
+    if len(pts) == 1:
+        p = pts[0]
+        it = (
+            float(p.iterations_total)
+            if p.iterations_total is not None
+            else None
         )
-    errs = [
-        float(e.max_abs_dage_pct) for e in pts if e.max_abs_dage_pct is not None
-    ]
-    if not all(errs[i] > errs[i + 1] for i in range(len(errs) - 1)):
-        return EqualErrorCost(target, "no trend", None, None, None, None, None)
-    if target > errs[0] or target < errs[-1]:
-        return EqualErrorCost(
-            target, "n/a (outside range)", None, None, None, None, None
-        )
+        return p.wall_s, it, p.mean_zones
     bracket = next(
         i for i in range(len(errs) - 1) if errs[i] >= target >= errs[i + 1]
     )
     p0, p1 = pts[bracket], pts[bracket + 1]
     e0, e1 = errs[bracket], errs[bracket + 1]
+    if target == e0:
+        it0 = (
+            float(p0.iterations_total)
+            if p0.iterations_total is not None
+            else None
+        )
+        return p0.wall_s, it0, p0.mean_zones
+    if target == e1:
+        it1 = (
+            float(p1.iterations_total)
+            if p1.iterations_total is not None
+            else None
+        )
+        return p1.wall_s, it1, p1.mean_zones
     it0 = (
         float(p0.iterations_total) if p0.iterations_total is not None else None
     )
     it1 = (
         float(p1.iterations_total) if p1.iterations_total is not None else None
     )
-    wall_eq = _log_interp(target, e0, e1, p0.wall_s, p1.wall_s)
-    iter_eq = _log_interp(target, e0, e1, it0, it1)
-    nz_eq = _log_interp(target, e0, e1, p0.mean_zones, p1.mean_zones)
-    off_base = off.levels[0]
-    off_it = (
-        float(off_base.iterations_total)
-        if off_base.iterations_total is not None
-        else None
+    return (
+        _log_interp(target, e0, e1, p0.wall_s, p1.wall_s),
+        _log_interp(target, e0, e1, it0, it1),
+        _log_interp(target, e0, e1, p0.mean_zones, p1.mean_zones),
     )
+
+
+def _equal_error_cost(off: VariantLadder, on: VariantLadder) -> EqualErrorCost:
+    def _empty(status: str, target: float | None = None) -> EqualErrorCost:
+        return EqualErrorCost(
+            target, status, None, None, None, None, None, None, None, None
+        )
+
+    off_pts = [
+        e
+        for e in off.errors
+        if e.max_abs_dage_pct is not None and e.max_abs_dage_pct > 0.0
+    ]
+    on_pts = [
+        e
+        for e in on.errors
+        if e.max_abs_dage_pct is not None and e.max_abs_dage_pct > 0.0
+    ]
+    if not off_pts or not on_pts:
+        return _empty("n/a (<1 non-ref level)")
+    off_errs = [
+        float(e.max_abs_dage_pct)
+        for e in off_pts
+        if e.max_abs_dage_pct is not None
+    ]
+    on_errs = [
+        float(e.max_abs_dage_pct)
+        for e in on_pts
+        if e.max_abs_dage_pct is not None
+    ]
+    if len(off_errs) >= 2 and not all(
+        off_errs[i] > off_errs[i + 1] for i in range(len(off_errs) - 1)
+    ):
+        return _empty("no trend (off)")
+    if len(on_errs) >= 2 and not all(
+        on_errs[i] > on_errs[i + 1] for i in range(len(on_errs) - 1)
+    ):
+        return _empty("no trend (on)")
+    # Choose the largest error covered by both ladders' ranges.
+    lo = max(off_errs[-1], on_errs[-1])
+    hi = min(off_errs[0], on_errs[0])
+    if lo > hi:
+        return _empty("n/a (no overlap)")
+    target = hi
+    off_w, off_it, off_nz = _eval_ladder_at_error(off_pts, off_errs, target)
+    on_w, on_it, on_nz = _eval_ladder_at_error(on_pts, on_errs, target)
     return EqualErrorCost(
         target_dage_pct=target,
         status="interpolated",
-        wall_s=wall_eq,
-        iterations=iter_eq,
-        mean_zones=nz_eq,
-        wall_ratio_vs_off_base=_ratio(wall_eq, off_base.wall_s),
-        iter_ratio_vs_off_base=_ratio(iter_eq, off_it),
+        wall_s=on_w,
+        iterations=on_it,
+        mean_zones=on_nz,
+        off_wall_s=off_w,
+        off_iterations=off_it,
+        off_mean_zones=off_nz,
+        wall_ratio_vs_off_base=_ratio(on_w, off_w),
+        iter_ratio_vs_off_base=_ratio(on_it, off_it),
     )
 
 
@@ -682,12 +749,17 @@ def score_case_ladders(
         off.base_err.max_abs_dage_pct if off.base_err is not None else None
     )
     on_err = on.base_err.max_abs_dage_pct if on.base_err is not None else None
+    # Require shift_fine < 0.5 * min(self_err_off, self_err_on) to rank.
     if shift_max is None or off_err is None or on_err is None:
         ranking_status = "n/a"
-    elif shift_max > min(off_err, on_err):
+    elif shift_max >= 0.5 * min(off_err, on_err):
         ranking_status = "cannot rank"
+    elif abs(off_err - on_err) < shift_max:
+        ranking_status = "tie"
+    elif off_err < on_err:
+        ranking_status = off_label
     else:
-        ranking_status = "ranked"
+        ranking_status = on_label
     off_b = off.levels[0]
     on_b = on.levels[0]
     off_it_b = (
@@ -808,10 +880,10 @@ def format_markdown(cards: list[CaseScorecard]) -> str:
     lines.append("")
     lines.append(
         "| case | shift_fine max \\|dage\\| (%) | end \\|dage\\| (%) | "
-        "self_err off / on (%) | ranking | eq-err cost (on) | "
-        "eq-err wall ratio | eq-err iter ratio |"
+        "self_err off / on (%) | ranking | eq-err target (%) | "
+        "eq-err cost (on) | eq-err wall ratio | eq-err iter ratio |"
     )
-    lines.append("|---|---:|---:|---|---|---|---:|---:|")
+    lines.append("|---|---:|---:|---|---|---:|---|---:|---:|")
     for card in cards:
         oe = (
             card.off.base_err.max_abs_dage_pct
@@ -843,6 +915,7 @@ def format_markdown(cards: list[CaseScorecard]) -> str:
             f"{_fmt_num(end_age, '.4f')} | "
             f"{_fmt_num(oe, '.4f')} / {_fmt_num(ne, '.4f')} | "
             f"{card.ranking_status} | "
+            f"{_fmt_num(eq.target_dage_pct, '.4f')} | "
             f"{eq_desc} | "
             f"{_fmt_ratio(eq.wall_ratio_vs_off_base)} | "
             f"{_fmt_ratio(eq.iter_ratio_vs_off_base)} |"
@@ -874,6 +947,7 @@ def format_tsv(cards: list[CaseScorecard]) -> str:
         "incomplete_tsv_lines",
         "shift_fine_max_dage_pct",
         "ranking_status",
+        "eq_err_target_dage_pct",
         "eq_err_status",
         "eq_err_wall_ratio",
         "eq_err_iter_ratio",
@@ -909,6 +983,7 @@ def format_tsv(cards: list[CaseScorecard]) -> str:
                 str(sum(x.incomplete_tsv_lines for x in lad.levels)),
                 _fmt_num(card.shift_fine_max_dage_pct, ".6f"),
                 card.ranking_status,
+                _fmt_num(eq.target_dage_pct, ".6f"),
                 eq.status,
                 _fmt_num(eq.wall_ratio_vs_off_base, ".4f"),
                 _fmt_num(eq.iter_ratio_vs_off_base, ".4f"),
