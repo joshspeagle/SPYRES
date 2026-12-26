@@ -1154,7 +1154,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--log-teff",
         default="",
-        help="Comma-separated descending log_Teff thresholds (e.g. WDs).",
+        help=(
+            "Comma-separated descending log_Teff thresholds (e.g. WDs); "
+            "stars crossing log_Teff more than once record the first "
+            "downward crossing only."
+        ),
     )
     parser.add_argument("--format", choices=("md", "tsv", "json"), default="md")
     parser.add_argument("--output", type=pathlib.Path)
