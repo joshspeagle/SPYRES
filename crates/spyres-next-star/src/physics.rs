@@ -68,10 +68,11 @@ use spyres_next_engine::mesh::MassMap;
 use spyres_next_engine::micro::{
     BatchKey, EosOut, Field, NetOut, Provider, ThermoBatch,
 };
-use spyres_next_engine::physics::{declare_hydrostatic, Physics};
+use spyres_next_engine::physics::{declare_hydrostatic, OwnedFields, Physics};
 use spyres_next_engine::products::StepProducts;
 use spyres_next_engine::state::{
-    Derived, LayoutBuilder, SpeciesMajor, State, StructVar, VarClass,
+    Derived, LayoutBuilder, RemapPolicy, SpeciesMajor, State, StructVar,
+    VarClass,
 };
 use spyres_next_engine::Component;
 use spyres_next_micro::OracleEos;
@@ -1203,6 +1204,9 @@ pub struct StarStructure {
     /// scales from the start state ([`TdcStart`]; `None`: no speeds, or
     /// another option).
     tdc_start: Option<TdcStart>,
+    /// The step's start, published to the mixing
+    /// ([`crate::conv_speed::SharedStart`]) when set.
+    pub tdc_shared: Option<crate::conv_speed::SharedStart>,
     /// Time discretisation of the energy equation.
     pub time_scheme: TimeScheme,
     /// Lab fault injection: factor `1 + bdf_history_fault` on the held
@@ -1363,6 +1367,7 @@ impl StarStructure {
             m_face_start: Vec::new(),
             r_start: Vec::new(),
             tdc_start: None,
+            tdc_shared: None,
             time_scheme: TimeScheme::BackwardEuler,
             bdf_history_fault: 0.0,
             history_split_volume: false,
@@ -1756,17 +1761,55 @@ impl StarStructure {
         self.l_scale
     }
 
-    /// Under [`MltOption::Tdc`], the convective speed (cm s^-1) at every
-    /// face of the solved `trial` with its microphysics `derived`, as the
-    /// structure's rows evaluate it in the try prepared last (start speeds,
-    /// step, held composition term): MESA's `mlt_vc` at the end of the
-    /// step, after the small-`D` limit and the mixing of stable faces
-    /// (`star/private/turb_support.f90:312-445`). Face 0, where the rows
-    /// take the surface boundary instead, takes face 1's value. `None`
-    /// under another option.
+    /// The convection of faces `1..nz` of `trial` with its microphysics
+    /// `derived` as the structure's rows evaluate it in the try prepared
+    /// last (start speeds, step, held composition term): face pressure,
+    /// the face outputs (`grad_t`, `v_c`, `d_mix`, ...) and class, per face
+    /// from face 1. The mixing evaluates a face from the same inputs with
+    /// the same start ([`crate::conv_speed::SharedStart`]).
     ///
     /// # Errors
-    /// A TDC failure at a face ([`crate::conv_speed::failure`]).
+    /// A TDC failure at a face ([`crate::conv_speed::failure`]), or a
+    /// structure not prepared for `trial`.
+    pub fn row_faces<P: MathPolicy>(
+        &self,
+        trial: &State,
+        derived: &Derived,
+    ) -> Result<Vec<crate::mixing::FaceMix<P>>, SolveError> {
+        let nz = trial.n_zones();
+        self.check_prepared(nz)?;
+        let cells = CellData {
+            trial,
+            derived,
+            net: None,
+        };
+        (1..nz)
+            .map(|k| {
+                let z = self.zone_const(self.dt_try, trial, k);
+                face_mixing_with(
+                    &cells.plain::<P>(k - 1),
+                    &cells.plain::<P>(k),
+                    z.dm_out,
+                    z.dm,
+                    z.m_face,
+                    z.conv,
+                    z.glc,
+                    z.tdc.as_ref(),
+                )
+                .map(|(p, f, c)| (p.val(), f, c))
+                .map_err(|e| failure(e, k))
+            })
+            .collect()
+    }
+
+    /// Under [`MltOption::Tdc`], the convective speed (cm s^-1) at every
+    /// face of the solved `trial` ([`Self::row_faces`]): MESA's `mlt_vc`
+    /// at the end of the step (`star/private/turb_support.f90:312-445`).
+    /// Face 0, where the rows take the surface boundary instead, takes
+    /// face 1's value. `None` under another option.
+    ///
+    /// # Errors
+    /// As [`Self::row_faces`].
     pub fn tdc_end_speeds<P: MathPolicy>(
         &self,
         trial: &State,
@@ -1775,30 +1818,11 @@ impl StarStructure {
         if !matches!(self.conv.option, MltOption::Tdc(_)) {
             return Ok(None);
         }
-        let nz = trial.n_zones();
-        self.check_prepared(nz)?;
-        let cells = CellData {
-            trial,
-            derived,
-            net: None,
-        };
-        let mut v = vec![0.0; nz];
-        for (k, vk) in v.iter_mut().enumerate().skip(1) {
-            let z = self.zone_const(self.dt_try, trial, k);
-            let (_, f, _) = face_mixing_with(
-                &cells.plain::<P>(k - 1),
-                &cells.plain::<P>(k),
-                z.dm_out,
-                z.dm,
-                z.m_face,
-                z.conv,
-                z.glc,
-                z.tdc.as_ref(),
-            )
-            .map_err(|e| failure(e, k))?;
-            *vk = f.v_c.val();
-        }
-        if nz > 1 {
+        let faces = self.row_faces::<P>(trial, derived)?;
+        let mut v: Vec<f64> = std::iter::once(0.0)
+            .chain(faces.iter().map(|f| f.1.v_c.val()))
+            .collect();
+        if v.len() > 1 {
             v[0] = v[1];
         }
         Ok(Some(v))
@@ -2227,21 +2251,20 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
     }
 }
 
+/// One zone's four rows: value and stencil-slot partials of each.
+type DualRows = [(f64, [f64; NS]); 4];
+
 impl StarStructure {
     /// The rows of `ctx.zones` with their partials, in the order of
     /// [`zone_rows`]: value and stencil-slot partials of each row.
-    ///
-    /// # Errors
-    ///
-    /// A time-dependent convection failure at the first face that has one.
-    #[allow(clippy::type_complexity)]
     fn dual_rows<P: MathPolicy, E: Extras>(
         &self,
         ctx: &AssemblyCtx<'_, E>,
         cells: &CellData<'_>,
         o: Offsets,
-    ) -> Result<Vec<[(f64, [f64; NS]); 4]>, SolveError> {
+    ) -> Result<Vec<DualRows>, SolveError> {
         let nz = ctx.trial.n_zones();
+        let lo = ctx.zones.start;
         if let Some((consts, packed)) = self.pool_inputs(ctx, cells) {
             return rows_on_pool(
                 ctx.zones.clone(),
@@ -2256,13 +2279,13 @@ impl StarStructure {
                         inn.map(|c| c.dual::<P>(2, o)),
                         &NoExtras,
                     )
-                    .map(|rows| rows.map(|r| (r.val(), r.d)))
+                    .map(|r| r.map(|r| (r.val(), r.d)))
                 },
             )
             .into_iter()
             .flatten()
-            .zip(ctx.zones.clone())
-            .map(|(rows, k)| rows.map_err(|e| failure(e, k)))
+            .enumerate()
+            .map(|(i, r)| r.map_err(|e| failure(e, lo + i)))
             .collect();
         }
         ctx.zones
@@ -2276,7 +2299,7 @@ impl StarStructure {
                     (k + 1 < nz).then(|| cells.dual::<P>(k + 1, 2, o)),
                     ctx.extras,
                 )
-                .map(|rows| rows.map(|r| (r.val(), r.d)))
+                .map(|r| r.map(|r| (r.val(), r.d)))
                 .map_err(|e| failure(e, k))
             })
             .collect()
@@ -2334,6 +2357,11 @@ impl<P: MathPolicy> Physics<P> for StarStructure {
             MltOption::Tdc(_) => TdcStart::of(state),
             MltOption::Henyey | MltOption::Cox => None,
         };
+        if let Some(h) = &self.tdc_shared {
+            h.lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone_from(&self.tdc_start);
+        }
         if self.held_start_energy {
             // Data a cache kept were evaluated at `kept_inputs`, not at the
             // state: carry the energy to the state's `ln rho`, `ln T` to
@@ -2377,14 +2405,20 @@ impl<P: MathPolicy> Physics<P> for StarStructure {
     fn finish_try(
         &mut self,
         _start: &State,
-        trial: &mut State,
+        trial: &State,
         derived: &Derived,
         _dt: f64,
+        fields: &mut OwnedFields<'_>,
     ) -> Result<(), EngineError> {
-        if let Some(v) = self.tdc_end_speeds::<P>(trial, derived)? {
-            crate::conv_speed::store(trial, v);
+        if !matches!(self.conv.option, MltOption::Tdc(_)) {
+            return Ok(());
         }
-        Ok(())
+        match self.tdc_end_speeds::<P>(trial, derived)? {
+            Some(v) => {
+                fields.set(crate::conv_speed::MLT_VC, RemapPolicy::FacePoint, v)
+            }
+            None => Ok(()),
+        }
     }
 }
 

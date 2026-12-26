@@ -115,7 +115,7 @@ use crate::micro::{
     BatchKey, BatchOutput, EosOut, KapOut, NeuOut, Provider, ThermoBatch,
 };
 use crate::newton::{normalize, Newton, NonlinearSystem, ZoneSet};
-use crate::physics::Physics;
+use crate::physics::{OwnedFields, Physics};
 use crate::products::StepProducts;
 use crate::recipe::{Component, Components, Recipe};
 use crate::split::{SplitOp, Splitting};
@@ -2074,13 +2074,23 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
         Ok(terms)
     }
 
-    /// The physics' end of the try ([`Physics::finish_try`]) on the
-    /// solved trial and its microphysics.
+    /// The physics' end of the try ([`Physics::finish_try`]) on the solved
+    /// trial and its microphysics. The trial's fields are lent to the hook
+    /// (moved, not copied) and put back whatever it returns.
     fn finish_try(&mut self, dt: f64) -> Result<(), EngineError> {
         let (start, trial) = self.state.split();
-        self.components
-            .physics
-            .finish_try(start, trial, &self.derived, dt)
+        let mut fields = std::mem::take(&mut trial.fields);
+        let physics = &mut self.components.physics;
+        let owner = physics.name();
+        let out = physics.finish_try(
+            start,
+            trial,
+            &self.derived,
+            dt,
+            &mut OwnedFields::new(owner, trial.n_zones(), &mut fields),
+        );
+        trial.fields = fields;
+        out
     }
 
     /// Checks the lengths of the shared products against the trial state.

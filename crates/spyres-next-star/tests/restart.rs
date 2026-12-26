@@ -367,6 +367,17 @@ fn restore_continues_bit_identically_with_time_dependent_convection() {
 }
 
 #[test]
+fn restore_continues_bit_identically_with_tdc_and_a_corrector_pass() {
+    // Two passes per try: the hook runs after the second, so the speeds
+    // come from the final structure; the restart still holds.
+    let mut cfg = tdc_config();
+    cfg.corrector = CorrectorPass::HeldD;
+    cfg.passes = 2;
+    cfg.keep_first_pass_d = true;
+    check_restart(&cfg);
+}
+
+#[test]
 fn time_dependent_convection_carries_speeds_and_changes_the_run() {
     // Not vacuous: after the first step the state carries one speed per
     // face, convective faces among them, and the run differs from the
@@ -759,4 +770,81 @@ fn the_mixing_table_with_no_stage_acting_gives_the_plain_run_bit_for_bit() {
         "",
         "the mixing stages changed nothing"
     );
+}
+
+#[test]
+fn the_rows_and_the_mixing_evaluate_a_tdc_face_with_the_same_bits() {
+    // Condition of the TDC hook (`#2225`): for the same face and state the
+    // structure's rows and the mixing coefficients take the same speed,
+    // D and gradT. Here both evaluate the state after three TDC steps
+    // (with start speeds, a wind moving the outer faces), the rows as the
+    // structure prepared for the step, the mixing from the structure's
+    // shared start.
+    use spyres_next_engine::assembly::RowContributor;
+    use spyres_next_engine::physics::Physics;
+    use spyres_next_engine::products::StepProducts;
+    use spyres_next_num::{CostCounters, Plain, Real};
+    let cfg = tdc_config();
+    let micro = Micro::new(&cfg).expect("microphysics");
+    let mut e = engine(&cfg, &micro, start_state());
+    for _ in 0..3 {
+        let _ = step(&mut e);
+    }
+    let start = e.state().clone();
+    assert!(start.field("mlt_vc").is_some());
+    // A trial that is not the start (as after a split stage or a pass):
+    // its luminosities differ, so a residual scale taken from it would
+    // differ from the start's.
+    let mut trial = start.clone();
+    for l in &mut trial.lum {
+        *l *= 1.01;
+    }
+    let (derived0, _) = micro.evaluate(&start).expect("evaluate");
+    let (derived, _) = micro.evaluate(&trial).expect("evaluate");
+    let c = cfg.components(
+        micro.eos.clone(),
+        micro.kap.clone(),
+        Arc::clone(&micro.net),
+    );
+    let mut s = c.physics;
+    let mut w = CostCounters::default();
+    Physics::<Exact>::prepare(&mut s, &start, &derived0, &mut w)
+        .expect("prepare");
+    RowContributor::<Exact>::prepare_structure(
+        &mut s,
+        &start,
+        &trial,
+        &StepProducts::default(),
+        start.dt,
+        &mut w,
+    )
+    .expect("prepare structure");
+    let rows = s.row_faces::<Exact>(&trial, &derived).expect("row faces");
+    let shared = c.transport.tdc_start.as_ref().expect("shared start");
+    let steps = spyres_next_star::conv_speed::steps_from(
+        Some(shared),
+        &trial,
+        start.dt,
+    );
+    let tdc_faces = steps.iter().filter(|s| s.is_some()).count();
+    assert!(tdc_faces > start.n_zones() / 2, "{tdc_faces} TDC faces");
+    let mix = spyres_next_star::mixing::face_profile_steps::<Exact>(
+        &trial,
+        &derived,
+        cfg.conv,
+        &[],
+        steps,
+    )
+    .expect("mixing faces");
+    let mut convective = 0;
+    for (k, r) in rows.iter().enumerate() {
+        let m = &mix[k + 1];
+        let b = |f: &spyres_next_star::mlt::FaceOut<Plain<Exact>>| {
+            [f.grad_t.val(), f.v_c.val(), f.d_mix.val()].map(f64::to_bits)
+        };
+        assert_eq!(b(&r.1), b(&m.1), "face {}", k + 1);
+        assert_eq!(r.2, m.2, "face {}", k + 1);
+        convective += usize::from(r.1.v_c.val() > 0.0);
+    }
+    assert!(convective >= 10, "only {convective} convective faces");
 }

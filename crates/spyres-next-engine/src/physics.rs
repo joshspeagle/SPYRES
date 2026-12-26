@@ -12,7 +12,9 @@ use spyres_next_num::{CostCounters, MathPolicy};
 use crate::assembly::RowContributor;
 use crate::error::{ConfigError, EngineError};
 use crate::recipe::Component;
-use crate::state::{Derived, LayoutBuilder, State, StructVar, VarClass};
+use crate::state::{
+    Derived, LayoutBuilder, RemapPolicy, State, StructVar, VarClass, ZoneField,
+};
 
 /// The structure equations of a recipe.
 ///
@@ -36,25 +38,123 @@ pub trait Physics<P: MathPolicy>: Component + RowContributor<P> {
         work: &mut CostCounters,
     ) -> Result<(), EngineError>;
 
-    /// Called once at the end of each try, after the split sequence, with
-    /// the step's start state, the solved trial and its microphysics, and
-    /// the step `dt` (s): the place to write a lagged per-zone field of
-    /// the trial from the solved structure (a convective speed carried to
-    /// the next step), so an accepted try carries it and a retry starts
-    /// again from the start state's. The default does nothing.
+    /// End of a try: called once per try, after the last pass of the
+    /// split sequence (so after any corrector pass) and after the trial's
+    /// microphysics is refreshed, before the try is assessed. `start` is
+    /// the step's start state, `trial` the solved trial, `derived` its
+    /// microphysics and `dt` the step (s).
+    ///
+    /// Contract (`#2225`): the hook may write only auxiliary per-zone
+    /// fields the physics owns, through `fields` (the trial's fields; the
+    /// trial passed here holds none while the hook runs). It cannot change
+    /// an unknown, the composition, `dt` or anything else `derived` is
+    /// computed from: `trial` is shared, and [`OwnedFields`] refuses a
+    /// field another component owns. Nothing in [`Derived`], in the try's
+    /// estimator terms or in the assessment may read a field written here,
+    /// since all of them are computed before the hook; anything that ever
+    /// must would need `derived` recomputed after it. During the try the
+    /// trial's fields hold the start state's values (a retry resets the
+    /// trial to the start state), so a rejected try leaves no trace and an
+    /// accepted one carries what the hook wrote into the next step. The
+    /// default writes nothing.
     ///
     /// # Errors
     ///
-    /// Returns [`EngineError`] when the field cannot be computed; a
-    /// recoverable [`crate::error::SolveError`] retries the step.
+    /// Returns [`EngineError`] when a field cannot be computed (a
+    /// recoverable [`crate::error::SolveError`] retries the step) or the
+    /// hook breaks the field rules ([`OwnedFields::set`]).
     fn finish_try(
         &mut self,
         _start: &State,
-        _trial: &mut State,
+        _trial: &State,
         _derived: &Derived,
         _dt: f64,
+        _fields: &mut OwnedFields<'_>,
     ) -> Result<(), EngineError> {
         Ok(())
+    }
+}
+
+/// The trial's per-zone fields as [`Physics::finish_try`] may change them:
+/// read any, write only those of `owner` (the physics' component name),
+/// one value per zone.
+#[derive(Debug)]
+pub struct OwnedFields<'a> {
+    owner: &'static str,
+    n_zones: usize,
+    fields: &'a mut Vec<ZoneField>,
+}
+
+impl<'a> OwnedFields<'a> {
+    /// The fields `fields` of a state with `n_zones` zones, writable by
+    /// `owner`.
+    pub fn new(
+        owner: &'static str,
+        n_zones: usize,
+        fields: &'a mut Vec<ZoneField>,
+    ) -> Self {
+        Self {
+            owner,
+            n_zones,
+            fields,
+        }
+    }
+
+    /// The field named `name`, if the trial has it (its start-of-step
+    /// values until [`Self::set`] replaces them).
+    #[must_use]
+    pub fn get(&self, name: &str) -> Option<&ZoneField> {
+        self.fields.iter().find(|f| f.name == name)
+    }
+
+    /// Replaces, or adds, the field `name` of this owner with `values`
+    /// and remap policy `policy`.
+    ///
+    /// # Errors
+    ///
+    /// [`EngineError::Component`], which stops the run, when the field
+    /// exists with another owner or another policy, or `values` is not
+    /// one value per zone.
+    pub fn set(
+        &mut self,
+        name: &'static str,
+        policy: RemapPolicy,
+        values: Vec<f64>,
+    ) -> Result<(), EngineError> {
+        let fail = |message: String| EngineError::Component {
+            component: self.owner,
+            message,
+        };
+        if values.len() != self.n_zones {
+            return Err(fail(format!(
+                "finish_try: field {name} has {} values for {} zones",
+                values.len(),
+                self.n_zones
+            )));
+        }
+        match self.fields.iter_mut().find(|f| f.name == name) {
+            Some(f) if f.owner != self.owner => Err(fail(format!(
+                "finish_try: field {name} belongs to {}",
+                f.owner
+            ))),
+            Some(f) if f.policy != policy => Err(fail(format!(
+                "finish_try: field {name} has policy {:?}, not {policy:?}",
+                f.policy
+            ))),
+            Some(f) => {
+                f.values = values;
+                Ok(())
+            }
+            None => {
+                self.fields.push(ZoneField {
+                    name,
+                    owner: self.owner,
+                    policy,
+                    values,
+                });
+                Ok(())
+            }
+        }
     }
 }
 

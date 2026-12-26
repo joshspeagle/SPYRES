@@ -136,6 +136,33 @@ impl TdcStart {
     }
 }
 
+/// The step's [`TdcStart`] as the structure computed it at the start of the
+/// step, shared with the mixing so both evaluate a face with the same
+/// start speeds, residual scales and moved faces (`#2225`).
+pub type SharedStart = std::sync::Arc<std::sync::Mutex<Option<TdcStart>>>;
+
+/// The context of every face of `state` over a step `dt` from the shared
+/// start `shared` (the structure's, [`SharedStart`]), with the faces whose
+/// mass moved found from `state`'s masses; from `state` itself
+/// ([`steps_of`]) when nothing is shared yet.
+#[must_use]
+pub fn steps_from(
+    shared: Option<&SharedStart>,
+    state: &State,
+    dt: f64,
+) -> Vec<Option<TdcStep>> {
+    let start = shared.and_then(|s| {
+        s.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    });
+    let Some(mut t) = start else {
+        return steps_of(state, dt);
+    };
+    t.set_moved(&state.dm);
+    (0..state.n_zones()).map(|k| t.step(k, dt)).collect()
+}
+
 /// The context of every face of `state` over a step `dt`, from the speeds
 /// the state carries (the mixing's view, `crate::mixing`): `None` per face
 /// as [`TdcStart::step`], and `None` throughout without speeds.

@@ -33,7 +33,7 @@ use spyres_next_engine::Component;
 use spyres_next_num::{CostCounters, MathPolicy, Real, WorkEvent};
 
 use crate::consts::FOUR_PI;
-use crate::conv_speed::{failure, steps_of};
+use crate::conv_speed::{failure, steps_from, SharedStart};
 use crate::glitches::{Glitches, MinDMix};
 pub use crate::ledoux_term::{composition_term, LedouxTerm};
 pub use crate::mixstages::mix_table;
@@ -226,6 +226,10 @@ pub struct ConvectiveMixing {
     /// `sig_term_limit * min(dm_k, dm_{k-1}) / dt`, which keeps the mixing
     /// terms `dt a / dm` of the composition solve below `sig_term_limit`.
     pub sig_term_limit: f64,
+    /// The structure's start of the step under [`MltOption::Tdc`]
+    /// ([`SharedStart`]): the mixing evaluates each face with the same
+    /// start speed and residual scale as the structure's rows.
+    pub tdc_start: Option<SharedStart>,
     /// `(age, dt, a)` of the last first pass.
     first_pass: Option<(f64, f64, Vec<f64>)>,
     /// Lab diagnostic: the face table of the last call.
@@ -400,7 +404,7 @@ impl ConvectiveMixing {
                 derived,
                 self.conv,
                 &glc,
-                steps_of(state, dt),
+                steps_from(self.tdc_start.as_ref(), state, dt),
             )?,
             MltOption::Henyey | MltOption::Cox => {
                 face_profile_with::<P>(state, derived, self.conv, &glc)
@@ -574,6 +578,7 @@ impl ConvectiveMixing {
             face_d: None,
             keep_first_pass_d: false,
             sig_term_limit: SIG_TERM_LIMIT,
+            tdc_start: None,
             first_pass: None,
             face_log: None,
             core_mass: None,
@@ -605,6 +610,7 @@ impl ConvectiveMixing {
             face_d: None,
             keep_first_pass_d: false,
             sig_term_limit: SIG_TERM_LIMIT,
+            tdc_start: None,
             first_pass: None,
             face_log: None,
             core_mass: None,

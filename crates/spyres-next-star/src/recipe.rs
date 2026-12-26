@@ -966,6 +966,11 @@ impl StarConfig {
             Err(e) => (None, Some(e)),
         };
         let predictive = self.predictive_mixing(&eos, &kap, &net);
+        // Under TDC the structure shares its start of the step with the
+        // mixing (`#2225`); nothing is created otherwise.
+        let tdc_shared =
+            matches!(self.conv.option, crate::mlt::MltOption::Tdc(_))
+                .then(|| Arc::new(std::sync::Mutex::new(None)));
         Components {
             physics: {
                 let mut s = StarStructure::new(
@@ -992,6 +997,7 @@ impl StarConfig {
                 s.face_terms = ledoux.as_ref().map(|l| l.face_terms.clone());
                 s.plan_iterate = self.remesh.then(|| Arc::clone(&mesh.iterate));
                 s.plan_iterate_cats = self.remesh && self.mesh_burn.is_some();
+                s.tdc_shared.clone_from(&tdc_shared);
                 s
             },
             eos,
@@ -1054,6 +1060,7 @@ impl StarConfig {
                 t.keep_first_pass_d =
                     self.keep_first_pass_d && self.corrector.is_on();
                 t.sig_term_limit = self.sig_term_limit;
+                t.tdc_start = tdc_shared;
                 t.mixed_faces = faces;
                 t.face_log.clone_from(&self.face_log);
                 t.conv_core_gap_dq_limit = self.conv_core_gap_dq_limit;
