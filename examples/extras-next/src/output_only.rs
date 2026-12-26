@@ -298,12 +298,55 @@ const R_CRB_STAR: Declaration = Declaration {
          (inlist_change_abundances:15)"],
 };
 
+const MS_OP_MONO_1_4M: Declaration = Declaration {
+    extras_sha256:
+        "0294d6e42e5f7173c7411e35ecb724ad8b7b057763a3426ebb24a6cc2c38b439",
+    controls: &[],
+    redo_or_retry: &[],
+    other_hooks: &[],
+    not_written: &[
+        "profile columns dlnkap_dlnd and dlnkap_dlnT \
+         (src/run_star_extras.f90:167-189)",
+        "end-of-run message 'successfully used OP_mono opacities' printed by \
+         extras_after_evolve (src/run_star_extras.f90:91-103)",
+        "skip check on op_mono_data_path/a06.140 in extras_controls \
+         (src/run_star_extras.f90:51-65)",
+    ],
+};
+
+const WD_DIFFUSION: Declaration = Declaration {
+    extras_sha256:
+        "e9005f3761401dfcc6f14446d95f1e721169c3d5c105a50e44207fddd1646ae8",
+    controls: &[],
+    redo_or_retry: &[],
+    other_hooks: &[],
+    not_written: &[
+        "end-of-run Teff_lower_limit check and Core eE/mg electric-field \
+         check (1.95..2.05 at m = 0.5 Msun) printed by extras_after_evolve \
+         (src/run_star_extras.f90:73-102)",
+    ],
+};
+
+const CHECK_REDO: Declaration = Declaration {
+    extras_sha256:
+        "e305face08eb6655118f2eff66626f5b3aa5800a7731ac7076526eb811fe7220",
+    controls: &[],
+    redo_or_retry: &["src/run_star_extras.f90:111"],
+    other_hooks: &[],
+    not_written: &[
+        "per-step 'check radius' message printed by extras_finish_step \
+         (src/run_star_extras.f90:173-185)",
+    ],
+};
+
 /// The declared cases, by test-suite directory name.
 pub const DECLARED: &[(&str, &Declaration)] = &[
+    ("1.4M_ms_op_mono", &MS_OP_MONO_1_4M),
     ("15M_dynamo", &DYNAMO_15M),
     ("20M_z2m2_high_rotation", &HIGH_ROTATION_20M),
     ("R_CrB_star", &R_CRB_STAR),
     ("adjust_net", &ADJUST_NET),
+    ("check_redo", &CHECK_REDO),
     ("conv_core_cpm", &CONV_CORE_CPM),
     ("diffusion_smoothness", &DIFFUSION_SMOOTHNESS),
     ("gyre_in_mesa_bcep", &GYRE),
@@ -315,4 +358,5 @@ pub const DECLARED: &[(&str, &Declaration)] = &[
     ("hb_2M", &HB_2M),
     ("hot_cool_wind", &HOT_COOL_WIND),
     ("semiconvection", &SEMICONVECTION),
+    ("wd_diffusion", &WD_DIFFUSION),
 ];

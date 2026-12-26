@@ -146,13 +146,18 @@ fn every_entry_any_inlist_sets_is_declared() {
             set.extend(x_entries(&std::fs::read_to_string(&f).unwrap()));
         }
         // make_o_ne_wd sets none (its declared entries are read at their
-        // defaults, keeping its stop inert); hot_cool_wind and semiconvection
-        // set and read none, only printing end-of-run checks.
+        // defaults, keeping its stop inert); the output-only cases below and
+        // check_redo set and read none.
         assert!(
             !set.is_empty()
                 || matches!(
                     case,
-                    "make_o_ne_wd" | "hot_cool_wind" | "semiconvection"
+                    "1.4M_ms_op_mono"
+                        | "check_redo"
+                        | "hot_cool_wind"
+                        | "make_o_ne_wd"
+                        | "semiconvection"
+                        | "wd_diffusion"
                 ),
             "{case}: no x_*ctrl entry found"
         );
@@ -327,7 +332,12 @@ fn every_readable_part_has_no_refused_x_entry_after_its_declaration() {
     for (case, d) in all() {
         let mut checked = 0;
         for f in inlist_files(&case_dir(case)) {
-            if !f.to_string_lossy().ends_with("_header") {
+            let is_header = f.file_name().is_some_and(|n| {
+                let s = n.to_string_lossy();
+                s.ends_with("_header")
+                    || (case == "check_redo" && s == "inlist")
+            });
+            if !is_header {
                 continue;
             }
             let mut c = match CaseConfig::read(&f, &inputs()) {
@@ -343,6 +353,12 @@ fn every_readable_part_has_no_refused_x_entry_after_its_declaration() {
                 }
                 Err(e) => panic!("{}: {e}", f.display()),
             };
+            if !d.redo_or_retry.is_empty() {
+                let err = c.apply_declaration(&d).unwrap_err().to_string();
+                assert!(err.contains("redo or retry"), "{case}: {err}");
+                checked += 1;
+                continue;
+            }
             c.apply_declaration(&d).unwrap();
             for l in &c.report.lines {
                 if l.name.starts_with("x_") {
