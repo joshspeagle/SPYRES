@@ -24,14 +24,21 @@
 
 use std::fmt;
 
+pub mod driver;
 pub mod jdot;
 pub mod orbit;
 pub mod ritter;
 pub mod timestep;
 
+pub use driver::{
+    advance_detached_orbit_step, BinaryControls, BinaryDriver,
+    BinaryDriverError, BinaryOutcome, BinaryState, BinaryStepRecord,
+    DetachedOrbitAdvance, DetachedOrbitInputs, DetachedOrbitStep,
+};
 pub use jdot::{
-    eval_jdot_gr, eval_jdot_ls, eval_jdot_mb, eval_jdot_missing_wind,
-    eval_jdot_ml, MagneticBrakingParams, MassLossRates, MissingWindParams,
+    check_jdot_mb_conditions, eval_jdot_gr, eval_jdot_ls, eval_jdot_mb,
+    eval_jdot_missing_wind, eval_jdot_ml, MagneticBrakingLimits,
+    MagneticBrakingParams, MassLossRates, MissingWindParams,
     SpinOrbitComponent, SpinOrbitState,
 };
 pub use orbit::{
