@@ -215,7 +215,58 @@ fn parse_start_overrides(report: &Report) -> Result<StartOverrides, String> {
     }
     ov.net_change = job_bool(report, "change_net")
         || job_bool(report, "change_initial_net");
+    if let Some(raw) = job_value(report, "adjust_abundances_for_new_isos") {
+        let trimmed = raw.trim();
+        if trimmed.eq_ignore_ascii_case(".true.") {
+            ov.adjust_abundances_for_new_isos = Some(true);
+        } else if trimmed.eq_ignore_ascii_case(".false.") {
+            ov.adjust_abundances_for_new_isos = Some(false);
+        } else {
+            return Err(format!(
+                "&star_job adjust_abundances_for_new_isos = {raw:?} \
+                 must be .true. or .false."
+            ));
+        }
+    }
+    ov.lgt_lo_for_set_new_abundances =
+        parse_controls_optional_f64(report, "lgt_lo_for_set_new_abundances")?;
+    ov.lgt_hi_for_set_new_abundances =
+        parse_controls_optional_f64(report, "lgt_hi_for_set_new_abundances")?;
+    if let (Some(lo), Some(hi)) = (
+        ov.lgt_lo_for_set_new_abundances,
+        ov.lgt_hi_for_set_new_abundances,
+    ) {
+        if lo >= hi {
+            return Err(format!(
+                "&controls lgT_lo_for_set_new_abundances ({lo}) must be \
+                 < lgT_hi_for_set_new_abundances ({hi})"
+            ));
+        }
+    }
     Ok(ov)
+}
+
+fn parse_controls_optional_f64(
+    report: &Report,
+    name: &str,
+) -> Result<Option<f64>, String> {
+    let Some(raw) = controls_value(report, name) else {
+        return Ok(None);
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed == "(unset)" {
+        return Ok(None);
+    }
+    let val = trimmed
+        .replace(['D', 'd'], "E")
+        .parse::<f64>()
+        .map_err(|e| {
+            format!("&controls {name} = {raw:?} is not a valid number ({e})")
+        })?;
+    if !val.is_finite() {
+        return Err(format!("&controls {name} = {raw:?} must be finite"));
+    }
+    Ok(Some(val))
 }
 
 fn parse_controls_required_f64(
@@ -1330,5 +1381,34 @@ mod tests {
             validate_zams_start(&header, &r_miss, None, &mesa_dir).unwrap_err();
         assert!(e.contains("missing.data") && e.contains("MESA_DIR"), "{e}");
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn set_new_abundances_overrides_parse_non_defaults_and_reject_inverted() {
+        let r = zams_report(
+            &[("adjust_abundances_for_new_isos", ".false.")],
+            &[
+                ("lgt_lo_for_set_new_abundances", "4.9D+0"),
+                ("lgt_hi_for_set_new_abundances", "5.6D+0"),
+            ],
+        );
+        let ov = parse_start_overrides(&r).expect("valid overrides");
+        assert_eq!(ov.adjust_abundances_for_new_isos, Some(false));
+        assert_eq!(ov.lgt_lo_for_set_new_abundances, Some(4.9));
+        assert_eq!(ov.lgt_hi_for_set_new_abundances, Some(5.6));
+
+        let r_inv = zams_report(
+            &[],
+            &[
+                ("lgt_lo_for_set_new_abundances", "5.6"),
+                ("lgt_hi_for_set_new_abundances", "5.5"),
+            ],
+        );
+        let err = parse_start_overrides(&r_inv).unwrap_err();
+        assert!(err.contains("lgt_lo") || err.contains("lgT_lo"), "{err}");
+
+        let r_bad_bool =
+            zams_report(&[("adjust_abundances_for_new_isos", "maybe")], &[]);
+        assert!(parse_start_overrides(&r_bad_bool).is_err());
     }
 }

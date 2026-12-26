@@ -966,6 +966,78 @@ lnd lnT lnR L dq mlt_vc h1 he3 he4 c12 n14 o16 ne20 mg24
 }
 
 #[test]
+fn get_test_lgt_mlt_d_walk_matches_frozen_bits() {
+    use spyres_next_star::init_mod::load_mod_str_with_mlt_d;
+
+    let agb = Species::of_net_name("agb.net").expect("agb.net");
+    let ln10 = spyres_next_star::consts::LN10;
+    // Five zones crossing lgT = 5.2..5.5 with mlt_d >= 100 connecting
+    // zones 0->1->2 (stopping before zone 3 where mlt_d = 50 < 100).
+    let mod_text = format!(
+        "\
+32 -- five-zone get_test_lgT mlt_D walk test
+M/Msun      1.0000000000000000D+00
+model_number                   1
+star_age      1.0000000000000000D+00
+initial_z     2.0000000000000000D-02
+n_shells                       5
+net_name   'basic.net'
+species                        8
+lnd lnT lnR L dq mlt_vc h1 he3 he4 c12 n14 o16 ne20 mg24
+1 -1.0D+01 {:.16e} 2.4D+01 1.0D+33 2.0D-01 0.0D+00 0.70D+00 1.0D-05 0.28D+00 4.0D-03 1.0D-03 1.0D-02 2.0D-03 2.99D-03
+2 -9.5D+00 {:.16e} 2.35D+01 1.0D+33 2.0D-01 0.0D+00 0.70D+00 1.0D-05 0.28D+00 4.0D-03 1.0D-03 1.0D-02 2.0D-03 2.99D-03
+3 -9.0D+00 {:.16e} 2.3D+01 1.0D+33 2.0D-01 0.0D+00 0.70D+00 1.0D-05 0.28D+00 4.0D-03 1.0D-03 1.0D-02 2.0D-03 2.99D-03
+4 -8.5D+00 {:.16e} 2.25D+01 1.0D+33 2.0D-01 0.0D+00 0.70D+00 1.0D-05 0.28D+00 4.0D-03 1.0D-03 1.0D-02 2.0D-03 2.99D-03
+5 -8.0D+00 {:.16e} 2.2D+01 1.0D+33 2.0D-01 0.0D+00 0.70D+00 1.0D-05 0.28D+00 4.0D-03 1.0D-03 1.0D-02 2.0D-03 2.99D-03
+",
+        5.00 * ln10,
+        5.25 * ln10,
+        5.40 * ln10,
+        5.60 * ln10,
+        5.80 * ln10,
+    );
+    let mlt_d = [0.0, 1.0e3, 1.0e3, 50.0, 1.0e3];
+    let ov = StartOverrides {
+        net_change: true,
+        ..StartOverrides::default()
+    };
+    let loaded = load_mod_str_with_mlt_d(&mod_text, &agb, &ov, &mlt_d)
+        .expect("load with mlt_d");
+    let loaded_no_d =
+        load_mod_str(&mod_text, &agb, &ov).expect("load without mlt_d");
+    let mut sc = StarControls::default();
+    sc.initial_z = 0.02;
+    let mut job = StarJobControls::default();
+    "basic.net".clone_into(&mut job.net_name);
+    let mut fm = do_read_saved_model(&mod_text, sc, job, None).expect("frozen");
+    fm.mlt_d.copy_from_slice(&mlt_d);
+    spyres_star::micro::micro::change_model_network_with_adjust(
+        &mut fm, "agb.net", None, true,
+    )
+    .expect("frozen mlt_d ramp");
+    let ih2 = agb.index("h2").expect("h2");
+    // Zones 0, 1, 2 all share lgT=5.40 via mlt_d walk, strictly lower h2 than
+    // zone 0 without mlt_d (lgT=5.00).
+    assert!(loaded.state.x.get(ih2, 0) < loaded_no_d.state.x.get(ih2, 0));
+    assert_eq!(
+        loaded.state.x.get(ih2, 0).to_bits(),
+        loaded.state.x.get(ih2, 2).to_bits()
+    );
+    assert!(loaded.state.x.get(ih2, 2) > loaded.state.x.get(ih2, 3));
+    for k in 0..5 {
+        let frow = fm.cell_xa(k);
+        for s in 0..agb.n() {
+            assert_eq!(
+                loaded.state.x.get(s, k).to_bits(),
+                frow[s].to_bits(),
+                "mlt_d walk zone={k} species={}",
+                agb.names()[s]
+            );
+        }
+    }
+}
+
+#[test]
 fn level1_six_cases_net_change_and_drop_match_frozen_bits() {
     let Some(suite) = mesa_suite_dir() else {
         assert!(

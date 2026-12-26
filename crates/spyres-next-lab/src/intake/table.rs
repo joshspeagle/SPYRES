@@ -1599,6 +1599,9 @@ pub const NAMED: &[(&str, &str)] = &[
     ("star_job", "change_net"),
     ("star_job", "change_initial_net"),
     ("star_job", "new_net_name"),
+    ("star_job", "adjust_abundances_for_new_isos"),
+    ("controls", "lgt_lo_for_set_new_abundances"),
+    ("controls", "lgt_hi_for_set_new_abundances"),
     ("kap", "zbase"),
 ];
 
@@ -2334,6 +2337,26 @@ pub fn classify(
         if let Some(c) = gradr_sticky_controls(name, v, cfg) {
             return Some(c);
         }
+        if matches!(
+            name,
+            "lgt_lo_for_set_new_abundances" | "lgt_hi_for_set_new_abundances"
+        ) {
+            let lo =
+                real(v.get("controls", "lgt_lo_for_set_new_abundances", 1));
+            let hi =
+                real(v.get("controls", "lgt_hi_for_set_new_abundances", 1));
+            return Some(match (lo, hi) {
+                (Some(a), Some(b)) if a.is_finite() && b.is_finite() && a < b => {
+                    Class::Honoured(format!(
+                        "set_new_abundances lgT ramp [{a}, {b}] (adjust_xyz.f90)"
+                    ))
+                }
+                _ => refused(
+                    name,
+                    "requires finite lgT_lo_for_set_new_abundances < lgT_hi_for_set_new_abundances",
+                ),
+            });
+        }
     }
     if let Some(c) = super::rotation::classify(group, name, v) {
         return Some(c);
@@ -2379,6 +2402,15 @@ pub fn classify(
                     ))
                 }
             }
+            "adjust_abundances_for_new_isos" => match flag(get(name)) {
+                Some(b) => Some(Class::Honoured(format!(
+                    "set_new_abundances adjust_abundances_for_new_isos = {b} (adjust_xyz.f90)"
+                ))),
+                None => Some(refused(
+                    name,
+                    "adjust_abundances_for_new_isos must be logical",
+                )),
+            },
             n if TAU_FACTOR_CONTROLS.contains(&n) && !at_default(n) => Some(match tau_factor(v) {
                 Err(why) => refused(n, &why),
                 // MESA's exact test (`star/private/atm_support.f90:487`).

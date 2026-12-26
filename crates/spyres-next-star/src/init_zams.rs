@@ -685,6 +685,7 @@ fn build_zams_model(
             &hdr.net_name,
             target,
             &ln_t,
+            &[],
             hdr.initial_z,
             &spec.overrides,
         )?
