@@ -153,10 +153,16 @@ fn every_entry_any_inlist_sets_is_declared() {
                 || matches!(
                     case,
                     "1.4M_ms_op_mono"
+                        | "1M_thermohaline"
+                        | "carbon_kh"
                         | "check_redo"
+                        | "high_rot_darkening"
                         | "hot_cool_wind"
+                        | "low_z"
                         | "make_o_ne_wd"
                         | "semiconvection"
+                        | "wd_acc_small_dm"
+                        | "wd_cool_0.6M"
                         | "wd_diffusion"
                 ),
             "{case}: no x_*ctrl entry found"

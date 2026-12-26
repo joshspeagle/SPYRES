@@ -339,13 +339,101 @@ const CHECK_REDO: Declaration = Declaration {
     ],
 };
 
+const THERMOHALINE_1M: Declaration = Declaration {
+    extras_sha256:
+        "802f2db82b0e2ceb111df5966c5160a2a621f7847ced58a56439697f6cf19b36",
+    controls: &[],
+    redo_or_retry: &[],
+    other_hooks: &[],
+    not_written: &[
+        "end-of-run range checks of angular momentum, rotation, and averages \
+         near 0.245 Msun (logT, logRho, log j_rot, D_ST, nu_ST) printed by \
+         extras_after_evolve (src/run_star_extras.f90:85-113)",
+    ],
+};
+
+const CARBON_KH: Declaration = Declaration {
+    extras_sha256:
+        "168d2c0650a75259d37dacd9ffb1a3d609c75c29f68a024959f6345451c0b908",
+    controls: &[],
+    redo_or_retry: &[],
+    other_hooks: &[],
+    not_written: &[
+        "other_photo_read and other_photo_write (src/run_star_extras.f90:40-55, \
+         66-67), which act only on a restart",
+        "history columns rel_e_res_err_step, rel_e_res_err_run, \
+         rel_e_eos_err_step, rel_e_eos_err_run, rel_e_eos_err_step_blend, and \
+         rel_e_eos_err_run_blend (src/run_star_extras.f90:141-181), \
+         accumulated by extras_finish_step (:236-258)",
+        "profile columns eos_frac_HELM, eos_frac_FreeEOS, eps_eos, and \
+         rse_eps_grav (src/run_star_extras.f90:184-223)",
+    ],
+};
+
+const HIGH_ROT_DARKENING: Declaration = Declaration {
+    extras_sha256:
+        "9e223bc75fdecc9aea6e01f612ecd963df2762b90c87f45121547221e806b92b",
+    controls: &[],
+    redo_or_retry: &[],
+    other_hooks: &[],
+    not_written: &[
+        "per-step omega/omega_crit message printed by extras_finish_step \
+         (src/run_star_extras.f90:153-156)",
+    ],
+};
+
+const LOW_Z: Declaration = Declaration {
+    extras_sha256:
+        "be4a172b83840197998fb8d8f565da014226484edded65c12121f2cd7eaeb494",
+    controls: &[],
+    redo_or_retry: &[],
+    other_hooks: &[],
+    not_written: &[
+        "history header item mixing_length_alpha \
+         (src/run_star_extras.f90:109-129)",
+        "profile header item mixing_length_alpha \
+         (src/run_star_extras.f90:132-152)",
+    ],
+};
+
+const WD_ACC_SMALL_DM: Declaration = Declaration {
+    extras_sha256:
+        "ddf0f297d9177f57b00cbffb2969fd3be30e4ada3771a506ce84ca638648be89",
+    controls: &[],
+    redo_or_retry: &[],
+    other_hooks: &[],
+    not_written: &[
+        "other_photo_read and other_photo_write (src/run_star_extras.f90:56-57, \
+         62-73), which act only on a restart",
+        "history column h1_mass_added (src/run_star_extras.f90:148-183) and \
+         profile column zbar_div_abar (:186-214)",
+        "per-step check_initial_accretion_ok print and mesa_error on >0.5% \
+         mismatch in extras_finish_step (src/run_star_extras.f90:228-231, \
+         238-271)",
+        "end-of-run check_accretion_profile_ok messages in \
+         extras_after_evolve (src/run_star_extras.f90:123-131, 273-321)",
+    ],
+};
+
+const WD_COOL_0_6M: Declaration = Declaration {
+    extras_sha256:
+        "73b97e9aec2a8c958cc83d26c2950ff36a2ab8ab5d2748599ad6c5c0d923b14f",
+    controls: &[],
+    redo_or_retry: &[],
+    other_hooks: &[],
+    not_written: &["profile columns zbar_div_abar and eosPC_fraction \
+         (src/run_star_extras.f90:118-160)"],
+};
+
 /// The declared cases, by test-suite directory name.
 pub const DECLARED: &[(&str, &Declaration)] = &[
     ("1.4M_ms_op_mono", &MS_OP_MONO_1_4M),
     ("15M_dynamo", &DYNAMO_15M),
+    ("1M_thermohaline", &THERMOHALINE_1M),
     ("20M_z2m2_high_rotation", &HIGH_ROTATION_20M),
     ("R_CrB_star", &R_CRB_STAR),
     ("adjust_net", &ADJUST_NET),
+    ("carbon_kh", &CARBON_KH),
     ("check_redo", &CHECK_REDO),
     ("conv_core_cpm", &CONV_CORE_CPM),
     ("diffusion_smoothness", &DIFFUSION_SMOOTHNESS),
@@ -356,7 +444,11 @@ pub const DECLARED: &[(&str, &Declaration)] = &[
     ("gyre_in_mesa_spb", &GYRE),
     ("gyre_in_mesa_wd", &GYRE),
     ("hb_2M", &HB_2M),
+    ("high_rot_darkening", &HIGH_ROT_DARKENING),
     ("hot_cool_wind", &HOT_COOL_WIND),
+    ("low_z", &LOW_Z),
     ("semiconvection", &SEMICONVECTION),
+    ("wd_acc_small_dm", &WD_ACC_SMALL_DM),
+    ("wd_cool_0.6M", &WD_COOL_0_6M),
     ("wd_diffusion", &WD_DIFFUSION),
 ];
