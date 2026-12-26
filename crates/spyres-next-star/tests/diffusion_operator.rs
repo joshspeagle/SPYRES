@@ -15,6 +15,7 @@
 mod support;
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use spyres_next_num::Exact;
@@ -22,7 +23,9 @@ use spyres_next_star::element_diffusion::operator::{
     advance, assemble, class_masses, face_coefficients, step, Column,
     StepControls, StepError,
 };
-use spyres_next_star::element_diffusion::{FaceControls, Paquette};
+use spyres_next_star::element_diffusion::{
+    FaceControls, FaceError, PairCoefficients, Paquette,
+};
 use support::{captures, case, mark_b, metric, reference, Case};
 
 const NC: usize = 8;
@@ -99,7 +102,9 @@ fn class_masses_are_conserved_over_a_step_to_round_off() {
 
 /// The controlled step as documented, written out from the public parts:
 /// the frozen run over the sub-call, a separate advance over its first
-/// half for the predicted midpoint, the midpoint run, and the controller.
+/// half for the predicted midpoint, the midpoint run, and the controller
+/// (first sub-call `sc.first` of the step, error floor `sc.scale` times
+/// the class's largest start mass fraction).
 fn step_as_documented(
     col: &Arc<Column>,
     x: &mut [f64],
@@ -109,7 +114,12 @@ fn step_as_documented(
     let (pq, ctl) = (Paquette::<Exact>::new(), ctl());
     let (n, nc) = (col.len(), NC);
     let sub = sc.substeps.max(2).div_ceil(2) * 2;
-    let (mut t, mut h, mut passes) = (0.0, dt, 0);
+    let first = if sc.first > 0.0 && sc.first < 1.0 {
+        sc.first
+    } else {
+        1.0
+    };
+    let (mut t, mut h, mut passes) = (0.0, first * dt, 0);
     let mut fc0 = None;
     while t < dt {
         h = h.min(dt - t);
@@ -143,12 +153,13 @@ fn step_as_documented(
         advance(&assemble(col, &fch, &xh), &mut xm, h, sub).expect("advance");
         let mut est: f64 = 0.0;
         for i in 0..nc {
-            let (mut big, mut diff) = (0.0_f64, 0.0_f64);
+            let (mut big, mut diff, mut most) = (0.0_f64, 0.0_f64, 0.0_f64);
             for k in 0..n {
                 big = big.max((xm[k * nc + i] - x[k * nc + i]).abs());
                 diff = diff.max((xm[k * nc + i] - xf[k * nc + i]).abs());
+                most = most.max(x[k * nc + i]);
             }
-            est = est.max(diff / big.max(1e-14));
+            est = est.max(diff / big.max(sc.scale * most).max(1e-14));
         }
         if est <= sc.tol {
             x.copy_from_slice(&xm);
@@ -165,25 +176,35 @@ fn step_as_documented(
 /// Guards `step` against its definition: with the midpoint kept from the
 /// frozen run instead of a separate half advance, the controlled step is
 /// still, bit for bit, the step as documented, on a state with retried
-/// sub-calls (model 2) and one without (model 250).
+/// sub-calls (model 2 with the change alone, scale 0) and one without
+/// (model 250), at the default controls, with the error floor off, and
+/// with a first sub-call shorter than the step.
 #[test]
 fn the_controlled_step_is_its_documented_definition_bit_for_bit() {
     if captures("the controlled step").is_none() {
         return;
     }
     let pq = Paquette::<Exact>::new();
-    let sc = StepControls::default_controls();
+    let d = StepControls::default_controls();
+    let variants = [
+        ("default", d),
+        ("scale 0", StepControls { scale: 0.0, ..d }),
+        ("first 0.3", StepControls { first: 0.3, ..d }),
+    ];
     for (window, model) in [("p1_start", 2), ("p1_mid-ms", 250)] {
         let c = cached(window, model);
-        let mut ours = c.x0.clone();
-        let st = step::<Exact, _>(&c.col, &mut ours, c.s.dt, &ctl(), &pq, &sc)
-            .expect("step");
-        let mut doc = c.x0.clone();
-        let passes = step_as_documented(&c.col, &mut doc, c.s.dt, &sc);
-        assert_eq!(bits(&ours), bits(&doc), "m{model}");
-        assert_eq!(st.passes, passes, "m{model}");
-        if model == 2 {
-            assert!(st.rejected > 0, "model 2 retries a sub-call");
+        for (name, sc) in &variants {
+            let mut ours = c.x0.clone();
+            let st =
+                step::<Exact, _>(&c.col, &mut ours, c.s.dt, &ctl(), &pq, sc)
+                    .expect("step");
+            let mut doc = c.x0.clone();
+            let passes = step_as_documented(&c.col, &mut doc, c.s.dt, sc);
+            assert_eq!(bits(&ours), bits(&doc), "m{model} {name}");
+            assert_eq!(st.passes, passes, "m{model} {name}");
+            if model == 2 && *name == "scale 0" {
+                assert!(st.rejected > 0, "model 2 retries a sub-call");
+            }
         }
     }
 }
@@ -385,4 +406,117 @@ fn a_non_finite_start_is_an_error_naming_the_cell_and_class() {
         }
         other => panic!("expected the start-coefficient error: {other:?}"),
     }
+}
+
+/// Paquette's coefficients, except that calls `bad` (counted from the
+/// first) return NaN: a fault in one pass of the face coefficients.
+#[derive(Clone)]
+struct Faulty {
+    inner: Paquette<Exact>,
+    calls: Arc<AtomicUsize>,
+    bad: std::ops::Range<usize>,
+}
+
+impl PairCoefficients for Faulty {
+    fn fill(
+        &self,
+        rho: f64,
+        t: f64,
+        a: &[f64],
+        charge: &[f64],
+        nd: &[f64],
+        kdiff: &mut [f64],
+        zdiff: &mut [f64],
+        zdiff1: &mut [f64],
+        zdiff2: &mut [f64],
+    ) {
+        self.inner
+            .fill(rho, t, a, charge, nd, kdiff, zdiff, zdiff1, zdiff2);
+        if self
+            .bad
+            .contains(&self.calls.fetch_add(1, Ordering::SeqCst))
+        {
+            kdiff.fill(f64::NAN);
+        }
+    }
+}
+
+/// Guards what a non-finite midpoint coefficient really does: NaN pair
+/// coefficients in the first sub-call's midpoint pass make every face's
+/// Burgers system singular (the factorisation refuses a non-finite
+/// pivot), so the step fails with the face kernel's error naming the
+/// first face, and never reaches the defensive non-finite checks after
+/// the kernel.
+#[test]
+fn a_non_finite_midpoint_coefficient_is_the_singular_face_error() {
+    if captures("a non-finite midpoint coefficient").is_none() {
+        return;
+    }
+    let c = cached("p1_mid-ms", 250);
+    let col = Arc::new(first_cells(&c.col, 60));
+    let x0 = c.x0[..60 * NC].to_vec();
+    let pq = Paquette::<Exact>::new();
+    // Calls of `fill` per pass of the face coefficients.
+    let count = Faulty {
+        inner: pq.clone(),
+        calls: Arc::new(AtomicUsize::new(0)),
+        bad: 0..0,
+    };
+    face_coefficients::<Exact, _>(&col, &x0, &ctl(), &count).expect("pass");
+    let per_pass = count.calls.load(Ordering::SeqCst);
+    assert!(per_pass > 0);
+    // The second pass is the first sub-call's midpoint coefficients.
+    let faulty = Faulty {
+        inner: pq,
+        calls: Arc::new(AtomicUsize::new(0)),
+        bad: per_pass..2 * per_pass,
+    };
+    let sc = StepControls::default_controls();
+    let mut x = x0.clone();
+    match step::<Exact, _>(&col, &mut x, c.s.dt, &ctl(), &faulty, &sc) {
+        Err(StepError::Face(FaceError(m))) => {
+            assert!(m.starts_with("face 1: singular Burgers system"), "{m}");
+        }
+        other => panic!("expected the singular-face error: {other:?}"),
+    }
+    assert_eq!(faulty.calls.load(Ordering::SeqCst), 2 * per_pass);
+}
+
+/// Guards [`StepControls::first`] and [`StepControls::scale`]: a first
+/// sub-call outside `(0, 1)` or not finite is the whole step, bit for
+/// bit; a scale so large that every class's error floor exceeds any
+/// change accepts the whole step in one sub-call; and the default scale
+/// takes no more sub-calls than the change alone (scale 0) on a captured
+/// main-sequence step.
+#[test]
+fn the_first_sub_call_and_the_error_floor_act_as_documented() {
+    if captures("the controller's first sub-call and floor").is_none() {
+        return;
+    }
+    let pq = Paquette::<Exact>::new();
+    let c = cached("p1_mid-ms", 250);
+    let run = |sc: StepControls| {
+        let mut x = c.x0.clone();
+        let st = step::<Exact, _>(&c.col, &mut x, c.s.dt, &ctl(), &pq, &sc)
+            .expect("step");
+        (x, st)
+    };
+    let sc = StepControls::default_controls();
+    let (x1, s1) = run(sc);
+    for first in [0.0, -1.0, 1.0, 2.5, f64::NAN, f64::INFINITY] {
+        let (x, st) = run(StepControls { first, ..sc });
+        assert_eq!(bits(&x), bits(&x1), "first {first}");
+        assert_eq!((st.sub_calls, st.rejected), (s1.sub_calls, s1.rejected));
+    }
+    let (_, wide) = run(StepControls { scale: 1e30, ..sc });
+    assert_eq!((wide.sub_calls, wide.rejected), (1, 0));
+    let (_, plain) = run(StepControls { scale: 0.0, ..sc });
+    println!(
+        "m250: scale {} {} sub-calls ({} rejected), scale 0 {} ({})",
+        sc.scale, s1.sub_calls, s1.rejected, plain.sub_calls, plain.rejected
+    );
+    assert!(
+        s1.sub_calls + s1.rejected <= plain.sub_calls + plain.rejected,
+        "the floor added sub-calls"
+    );
 }

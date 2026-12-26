@@ -155,7 +155,104 @@ struct PackOut {
     r: Vec<f64>,
 }
 
+/// [`PackOut`] buffers kept between solves (`#2225`): zeroing fresh
+/// `len n^2` arrays on every solve cost about a tenth of the 22-species
+/// solve. A reused buffer is resized, not cleared: [`eliminate`] writes
+/// every entry a later phase reads, and at a meeting zone it writes the
+/// zeros a fresh buffer held in the factors it does not form. Bounded by
+/// [`POOL_MAX`] buffers; the memory is that of the largest solves seen.
+static POOL: std::sync::Mutex<Vec<PackOut>> = std::sync::Mutex::new(Vec::new());
+
+/// Buffers [`POOL`] keeps at most.
+const POOL_MAX: usize = 64;
+
+fn pool_lock() -> std::sync::MutexGuard<'static, Vec<PackOut>> {
+    POOL.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Sets every buffer in [`POOL`] to NaN (tests: a reused buffer must not
+/// leak into a result).
+#[cfg(test)]
+pub(super) fn poison_pool() {
+    for o in pool_lock().iter_mut() {
+        for v in [
+            &mut o.xs,
+            &mut o.sinv,
+            &mut o.g,
+            &mut o.gf,
+            &mut o.x,
+            &mut o.f,
+            &mut o.r,
+        ] {
+            v.fill(f64::NAN);
+        }
+        o.structured.fill(true);
+        o.gpiv.fill(usize::MAX);
+        o.piv.fill(usize::MAX);
+    }
+}
+
+/// While set, every solve allocates fresh buffers (tests: the reference).
+#[cfg(test)]
+pub(super) static FRESH: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Buffers returned to [`POOL`] so far (tests: a solve did return some; the
+/// pool's own length also depends on tests running at the same time).
+#[cfg(test)]
+pub(super) static RETURNED: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+
 impl PackOut {
+    /// A buffer for `len` zones from `lo`: one from [`POOL`] (best fit),
+    /// resized, or a new one.
+    fn take(n: usize, a: usize, lo: usize, len: usize) -> Self {
+        #[cfg(test)]
+        if FRESH.load(std::sync::atomic::Ordering::SeqCst) {
+            return Self::new(n, a, lo, len);
+        }
+        let need = len * n * n;
+        let mut p = pool_lock();
+        // The smallest buffer that holds `need` without growing, else the
+        // largest (it grows least).
+        let fit = (0..p.len())
+            .filter(|&i| p[i].x.capacity() >= need)
+            .min_by_key(|&i| p[i].x.capacity())
+            .or_else(|| (0..p.len()).max_by_key(|&i| p[i].x.capacity()));
+        let Some(mut o) = fit.map(|i| p.swap_remove(i)) else {
+            drop(p);
+            return Self::new(n, a, lo, len);
+        };
+        drop(p);
+        let nn = n * n;
+        o.lo = lo;
+        o.structured.resize(len, false);
+        o.xs.resize(len, 0.0);
+        o.sinv.resize(len, 0.0);
+        o.g.resize(len * a * a, 0.0);
+        o.gf.resize(len * a * a, 0.0);
+        o.gpiv.resize(len * a, 0);
+        o.x.resize(len * nn, 0.0);
+        o.f.resize(len * nn, 0.0);
+        o.piv.resize(len * n, 0);
+        o.r.resize(len * n, 0.0);
+        o
+    }
+
+    /// Returns buffers to [`POOL`], up to [`POOL_MAX`].
+    fn give_back(outs: Vec<PackOut>) {
+        let mut p = pool_lock();
+        for o in outs {
+            if p.len() >= POOL_MAX {
+                break;
+            }
+            p.push(o);
+            #[cfg(test)]
+            RETURNED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
     fn new(n: usize, a: usize, lo: usize, len: usize) -> Self {
         let nn = n * n;
         PackOut {
@@ -389,7 +486,15 @@ fn eliminate<D: Dim>(
             }
         }
         let meet = h.top && k == h.hi;
-        if !meet {
+        if meet {
+            // Not formed at the meeting zone; a fresh buffer held zeros
+            // here, and the finiteness check below reads them.
+            o.f[q * nn..(q + 1) * nn].fill(0.0);
+            o.piv[q * n..(q + 1) * n].fill(0);
+            o.sinv[q] = 0.0;
+            o.gf[q * a * a..(q + 1) * a * a].fill(0.0);
+            o.gpiv[q * a..(q + 1) * a].fill(0);
+        } else {
             if structured {
                 let den = o.xs[q] + c_out;
                 if den == 0.0 || !den.is_finite() {
@@ -802,7 +907,7 @@ pub(super) fn solve<D: Dim>(
         move |c: usize| -> Result<PackOut, BlockFailure> {
             let range = p2[c].clone();
             let lo = h2[range.start].lo;
-            let mut o = PackOut::new(n, a, lo, h2[range.end - 1].hi + 1 - lo);
+            let mut o = PackOut::take(n, a, lo, h2[range.end - 1].hi + 1 - lo);
             let mut w = Scratch::new(n, a);
             for i in range {
                 eliminate(d, &s2, &q2, &d2, h2[i], &mut o, &mut w)?;
@@ -815,8 +920,18 @@ pub(super) fn solve<D: Dim>(
         _ => (0..packs.len()).map(fwd).collect(),
     };
     let mut outs = Vec::with_capacity(packs.len());
+    let mut failed = None;
     for r in res {
-        outs.push(r?);
+        match r {
+            Ok(o) => outs.push(o),
+            Err(e) => {
+                failed.get_or_insert(e);
+            }
+        }
+    }
+    if let Some(e) = failed {
+        PackOut::give_back(outs);
+        return Err(e);
     }
     let outs = Arc::new(outs);
     // Phase 2: meeting zones and back substitution, pack by pack.
@@ -851,6 +966,9 @@ pub(super) fn solve<D: Dim>(
         Some(pool) if packs.len() > 1 => map_chunks(pool, packs.len(), bwd),
         _ => (0..packs.len()).map(bwd).collect(),
     };
+    if let Ok(o) = Arc::try_unwrap(outs) {
+        PackOut::give_back(o);
+    }
     let mut x = Vec::with_capacity(sys.n_zones() * n);
     for r in res {
         x.extend(r?);

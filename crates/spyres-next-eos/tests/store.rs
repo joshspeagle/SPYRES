@@ -454,7 +454,7 @@ fn a_cold_store_shared_by_threads_gives_the_frozen_values() {
 fn a_store_that_failed_to_open_is_opened_again_once_repaired() {
     // The store directory is a regular file: no store opens or builds.
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
-        .join(format!("reopen_{}", std::process::id()));
+        .join(format!("failed_open_{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     let _ = fs::remove_file(&dir);
     fs::write(&dir, b"not a directory").unwrap();

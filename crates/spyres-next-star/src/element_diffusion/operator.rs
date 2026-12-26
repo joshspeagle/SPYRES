@@ -347,8 +347,10 @@ where
     let mut v = vec![0.0; n * nc];
     let mut sigma = vec![0.0; n * nc * nc];
     for (c, f) in faces.into_iter().enumerate() {
-        if let Some((vk, sk)) = f? {
-            let k = c + 1;
+        let k = c + 1;
+        if let Some((vk, sk)) =
+            f.map_err(|e| FaceError(format!("face {k}: {}", e.0)))?
+        {
             v[k * nc..(k + 1) * nc].copy_from_slice(&vk);
             sigma[k * nc * nc..(k + 1) * nc * nc].copy_from_slice(&sk);
         }
@@ -601,12 +603,17 @@ fn advance_keeping(
     Ok((Advanced { substeps, clipped }, kept))
 }
 
+/// [`StepControls::scale`] of the defaults, chosen on the 1.5 solar mass
+/// star (`#2225`).
+pub const SCALE_DEFAULT: f64 = 0.1;
+
 /// Controls of [`step`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct StepControls {
     /// Tolerance on the estimated error of a sub-call: per class, the
     /// largest change between the frozen and the midpoint result over the
-    /// class's largest change in the sub-call.
+    /// larger of the class's largest change in the sub-call and
+    /// [`Self::scale`] times its largest start mass fraction.
     pub tol: f64,
     /// TR-BDF2 substeps per sub-call (rounded up to an even count).
     pub substeps: usize,
@@ -616,11 +623,21 @@ pub struct StepControls {
     pub floor: f64,
     /// Most sub-calls before the step fails.
     pub max_sub_calls: usize,
+    /// Length of the first sub-call as a fraction of the step; a value
+    /// outside `(0, 1)` (or not finite) means the whole step. A caller
+    /// carries [`Stepped::next`] from its previous step here (`#2225`).
+    pub first: f64,
+    /// Floor on the change an error is measured against, as a fraction of
+    /// the class's largest start mass fraction in the column: with
+    /// `scale * tol = 1e-3`, an error below 1e-3 of a class's abundance
+    /// never rejects a sub-call, however small the class's change
+    /// (`#2225`). 0: the change alone.
+    pub scale: f64,
 }
 
 impl StepControls {
     /// The defaults: tolerance 1e-2, 8 substeps, floor 0.1, at most 64
-    /// sub-calls (`#2225`).
+    /// sub-calls, the first over the whole step (`#2225`).
     #[must_use]
     pub const fn default_controls() -> Self {
         Self {
@@ -628,6 +645,8 @@ impl StepControls {
             substeps: 8,
             floor: 0.1,
             max_sub_calls: 64,
+            first: 1.0,
+            scale: SCALE_DEFAULT,
         }
     }
 }
@@ -651,6 +670,10 @@ pub struct Stepped {
     /// Per class, the mass moved by the positivity step (g), summed over
     /// the accepted sub-calls.
     pub clipped: Vec<f64>,
+    /// The sub-call length the controller proposes after the last accepted
+    /// sub-call, as a fraction of the step (may exceed 1): the next step's
+    /// [`StepControls::first`].
+    pub next: f64,
 }
 
 /// The step failed.
@@ -662,8 +685,10 @@ pub enum StepError {
     Advance(AdvanceError),
     /// The error control did not finish within its sub-calls.
     SubCalls(usize),
-    /// The start composition or the start coefficients of a sub-call are
-    /// not finite (where, which cell or face and class); not retried.
+    /// A non-finite value (which quantity, sub-call, cell or face and
+    /// class): in the start composition, a sub-call's start or midpoint
+    /// coefficients, its frozen or midpoint results or its predicted
+    /// midpoint. Not retried: nothing suggests a shorter sub-call cures it.
     NonFinite(String),
 }
 
@@ -705,18 +730,26 @@ fn floor_midpoint(xh: &mut [f64], x: &[f64], nc: usize, floor: f64) {
 }
 
 /// The error estimate of one sub-call: per class, the largest change between
-/// the frozen run `xf` and the midpoint run `xm`, over the largest change of
-/// `xm` from the start `x` (all `[n * nc]`); the maximum over classes.
-fn class_estimate(x: &[f64], xf: &[f64], xm: &[f64], nc: usize) -> f64 {
+/// the frozen run `xf` and the midpoint run `xm`, over the larger of the
+/// largest change of `xm` from the start `x` and `scale` times the class's
+/// largest start mass fraction (all `[n * nc]`); the maximum over classes.
+fn class_estimate(
+    x: &[f64],
+    xf: &[f64],
+    xm: &[f64],
+    nc: usize,
+    scale: f64,
+) -> f64 {
     let n = x.len() / nc;
     let mut est: f64 = 0.0;
     for i in 0..nc {
-        let (mut big, mut diff) = (0.0_f64, 0.0_f64);
+        let (mut big, mut diff, mut most) = (0.0_f64, 0.0_f64, 0.0_f64);
         for k in 0..n {
             big = big.max((xm[k * nc + i] - x[k * nc + i]).abs());
             diff = diff.max((xm[k * nc + i] - xf[k * nc + i]).abs());
+            most = most.max(x[k * nc + i]);
         }
-        est = est.max(diff / big.max(1e-14));
+        est = est.max(diff / big.max(scale * most).max(1e-14));
     }
     est
 }
@@ -724,14 +757,23 @@ fn class_estimate(x: &[f64], xf: &[f64], xm: &[f64], nc: usize) -> f64 {
 /// Advances `x` (`(n, nc)`) by `dt` (s) with error control: sub-calls of
 /// adaptive length, each with coefficients at its start (frozen) and at a
 /// predicted midpoint, the midpoint result kept when the two agree within
-/// `sc.tol`. A rejected sub-call is retried shorter, reusing its start
-/// coefficients. The substeps per sub-call are `sc.substeps` rounded up
+/// `sc.tol`. The first sub-call spans `sc.first` of the step (the whole
+/// step outside `(0, 1)`); [`Stepped::next`] is the length proposed for
+/// the next step. A rejected sub-call is retried shorter, reusing its
+/// start coefficients. The substeps per sub-call are `sc.substeps` rounded up
 /// to an even count (at least 2). A column of fewer than two cells has no
-/// face: `x` is left as it is and nothing is counted. A non-finite value
-/// in the frozen or midpoint results, the predicted midpoint or the
-/// midpoint coefficients rejects the sub-call (checked before the
-/// midpoint floor, which would hide it); a non-finite start composition
-/// or start coefficients are an error.
+/// face: `x` is left as it is and nothing is counted.
+///
+/// A non-finite value in the start composition, the start or midpoint
+/// coefficients, the frozen or midpoint results or the predicted midpoint
+/// (checked before the midpoint floor, which would hide it) is
+/// [`StepError::NonFinite`]. Only the start checks are reachable from
+/// outside: a non-finite column quantity shows first in the start
+/// coefficients, the face kernel's Burgers factorisation refuses a
+/// non-finite or zero pivot ([`StepError::Face`], naming the face), and a
+/// finite non-singular system with finite inputs gives finite
+/// coefficients and finite results. The checks after the first kernel
+/// pass are therefore defensive and untested.
 ///
 /// # Errors
 ///
@@ -766,6 +808,7 @@ where
         rejected: 0,
         est: 0.0,
         clipped: vec![0.0; nc],
+        next: 1.0,
     };
     if n < 2 {
         return Ok(out);
@@ -776,13 +819,19 @@ where
             x[k * nc + i]
         )));
     }
-    let (mut t, mut h) = (0.0, dt);
+    let first = if sc.first > 0.0 && sc.first < 1.0 {
+        sc.first
+    } else {
+        1.0
+    };
+    let (mut t, mut h) = (0.0, first * dt);
     let mut fc0: Option<FaceCoefficients> = None;
     while t < dt {
         if out.sub_calls + out.rejected >= sc.max_sub_calls {
             return Err(StepError::SubCalls(sc.max_sub_calls));
         }
         h = h.min(dt - t);
+        let call = out.sub_calls + out.rejected;
         if fc0.is_none() {
             let fc = face_coefficients::<M, P>(col, x, ctl, pairs)
                 .map_err(StepError::Face)?;
@@ -790,7 +839,7 @@ where
             out.faces += n - 1;
             if let Some((k, i)) = non_finite_coefficient(&fc, nc) {
                 return Err(StepError::NonFinite(format!(
-                    "start coefficients: class {i} at face {k}"
+                    "start coefficients of sub-call {call}: class {i} at face {k}"
                 )));
             }
             fc0 = Some(fc);
@@ -800,36 +849,34 @@ where
         let (_, xh) = advance_keeping(&lin0, &mut xf, h, sub, Some(sub / 2))
             .map_err(StepError::Advance)?;
         let mut xh = xh.expect("kept at half the sub-call");
-        if first_non_finite(&xf, nc).is_some()
-            || first_non_finite(&xh, nc).is_some()
-        {
-            out.rejected += 1;
-            out.substeps += sub;
-            h *= 0.2;
-            continue;
+        for (what, v) in [("frozen result", &xf), ("predicted midpoint", &xh)] {
+            if let Some((k, i)) = first_non_finite(v, nc) {
+                return Err(StepError::NonFinite(format!(
+                    "{what} of sub-call {call}: class {i} at cell {k}"
+                )));
+            }
         }
         floor_midpoint(&mut xh, x, nc, sc.floor);
         let fch = face_coefficients::<M, P>(col, &xh, ctl, pairs)
             .map_err(StepError::Face)?;
         out.passes += 1;
         out.faces += n - 1;
-        if non_finite_coefficient(&fch, nc).is_some() {
-            out.rejected += 1;
-            out.substeps += sub;
-            h *= 0.2;
-            continue;
+        if let Some((k, i)) = non_finite_coefficient(&fch, nc) {
+            return Err(StepError::NonFinite(format!(
+                "midpoint coefficients of sub-call {call}: class {i} at face {k}"
+            )));
         }
         out.substeps += 2 * sub;
         let lin_mid = assemble(col, &fch, &xh);
         let mut xm = x.to_vec();
         let adv =
             advance(&lin_mid, &mut xm, h, sub).map_err(StepError::Advance)?;
-        if first_non_finite(&xm, nc).is_some() {
-            out.rejected += 1;
-            h *= 0.2;
-            continue;
+        if let Some((k, i)) = first_non_finite(&xm, nc) {
+            return Err(StepError::NonFinite(format!(
+                "midpoint result of sub-call {call}: class {i} at cell {k}"
+            )));
         }
-        let est = class_estimate(x, &xf, &xm, nc);
+        let est = class_estimate(x, &xf, &xm, nc, sc.scale);
         if est <= sc.tol {
             x.copy_from_slice(&xm);
             t += h;
@@ -845,6 +892,7 @@ where
             h *= (0.9 * sc.tol / est).max(0.2);
         }
     }
+    out.next = h / dt;
     Ok(out)
 }
 

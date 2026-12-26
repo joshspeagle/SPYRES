@@ -18,7 +18,10 @@
 //! faces formed at the start of the step mix a composition whose structure
 //! is solved afterwards. A corrector pass of the coupled composition solve
 //! (same try) restarts from the step's start composition, which already
-//! holds this try's diffusion, so diffusion runs once per try. Without
+//! holds this try's diffusion, so diffusion runs once per try. Each call
+//! starts its first sub-call at the length the operator proposed at the
+//! end of the previous call (as a fraction of the step), not at the whole
+//! step; that length is part of the component's snapshot. Without
 //! diffusion every call goes to the mixing unchanged.
 
 use std::ops::{Deref, DerefMut};
@@ -67,6 +70,10 @@ pub struct MixingAndDiffusion {
     pub diffusion: Option<Diffusion>,
     /// `(age, dt)` of the try this diffusion already ran in.
     diffused: Option<(f64, f64)>,
+    /// The operator's proposed first sub-call of the next call, as a
+    /// fraction of the step ([`super::operator::Stepped::next`]; `None`:
+    /// the whole step).
+    carry: Option<f64>,
 }
 
 impl MixingAndDiffusion {
@@ -80,6 +87,7 @@ impl MixingAndDiffusion {
             mixing,
             diffusion,
             diffused: None,
+            carry: None,
         }
     }
 }
@@ -135,12 +143,28 @@ impl Component for MixingAndDiffusion {
         self.diffused = None;
     }
 
+    /// The mixing's snapshot; with diffusion on, the carried first
+    /// sub-call (NaN: none) in front of it.
     fn snapshot(&self) -> Vec<f64> {
-        self.mixing.snapshot()
+        let mixing = self.mixing.snapshot();
+        if self.diffusion.is_none() {
+            return mixing;
+        }
+        let mut v = Vec::with_capacity(mixing.len() + 1);
+        v.push(self.carry.unwrap_or(f64::NAN));
+        v.extend(mixing);
+        v
     }
 
     fn restore(&mut self, data: &[f64]) -> Result<(), String> {
-        self.mixing.restore(data)
+        if self.diffusion.is_none() {
+            return self.mixing.restore(data);
+        }
+        let (&c, rest) = data
+            .split_first()
+            .ok_or("diffusion: the snapshot has no carried sub-call")?;
+        self.carry = (!c.is_nan()).then_some(c);
+        self.mixing.restore(rest)
     }
 }
 
@@ -192,9 +216,13 @@ impl<P: MathPolicy> Transport<P> for MixingAndDiffusion {
                 &d.species_z,
                 &d.rep,
                 dt,
+                self.carry.unwrap_or(1.0),
             )
             .map_err(fail)?;
             self.diffused = Some((state.age, dt));
+            if let Some(s) = &call.stepped {
+                self.carry = Some(s.next);
+            }
             if let Ok(mut calls) = d.calls.lock() {
                 let line = call.line();
                 calls.push(call);

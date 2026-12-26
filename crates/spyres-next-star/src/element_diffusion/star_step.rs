@@ -269,6 +269,7 @@ pub fn diffuse<M: MathPolicy>(
     species_z: &[f64],
     rep: &[usize],
     dt: f64,
+    first: f64,
 ) -> Result<DiffusionCall, String> {
     let t_call = std::time::Instant::now();
     if dt < s.dt_limit {
@@ -514,15 +515,10 @@ pub fn diffuse<M: MathPolicy>(
         star_dt: dt,
     });
     let ctl = Arc::new(s.face.clone());
-    let stepped = step::<M, Paquette<M>>(
-        &col,
-        &mut x,
-        dt,
-        &ctl,
-        &Paquette::new(),
-        &s.step,
-    )
-    .map_err(|e| format!("diffusion operator: {e:?}"))?;
+    let sc = StepControls { first, ..s.step };
+    let stepped =
+        step::<M, Paquette<M>>(&col, &mut x, dt, &ctl, &Paquette::new(), &sc)
+            .map_err(|e| format!("diffusion operator: {e:?}"))?;
     // set_new_xa, then the merged cells take the first cell's result.
     for k in lo..=hi {
         let row = k - lo;

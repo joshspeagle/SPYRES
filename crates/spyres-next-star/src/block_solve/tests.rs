@@ -645,3 +645,57 @@ fn with_a_decay_block_a_zone_within_delta_everywhere_is_still_quiet() {
     let q = solve_with(&Arc::new(sys), &decay_settings(1e-2), None).unwrap();
     assert_eq!(q.quiet_zones, n_planted);
 }
+
+#[test]
+fn reused_buffers_poisoned_with_nan_give_the_bits_of_fresh_ones_across_zone_counts(
+) {
+    use super::two_ended::{poison_pool, FRESH, RETURNED};
+    use std::sync::atomic::Ordering;
+    let delta = 1e-2;
+    let mut quiet = system(22, 300, 0x5eed_0001);
+    plant_decay(&mut quiet, &decay_22(), 0.9 * delta);
+    let cases: Vec<(Arc<BlockSystem>, Settings)> = vec![
+        (Arc::new(quiet), decay_settings(delta)),
+        (
+            Arc::new(system(22, 270, 0x5eed_0002)),
+            Settings::new(Kernel::Lu),
+        ),
+        (
+            Arc::new(system(8, 300, 0x5eed_0003)),
+            Settings::new(Kernel::Lu),
+        ),
+        (
+            Arc::new(system(22, 700, 0x5eed_0004)),
+            Settings::new(Kernel::Lu),
+        ),
+    ];
+    let pool = Pool::new(4);
+    let run = |c: &(Arc<BlockSystem>, Settings), par: bool| {
+        solve_with(&c.0, &c.1, par.then_some(&pool)).unwrap().d
+    };
+    FRESH.store(true, Ordering::SeqCst);
+    let reference: Vec<[Vec<u64>; 2]> = cases
+        .iter()
+        .map(|c| [bits(&run(c, false)), bits(&run(c, true))])
+        .collect();
+    FRESH.store(false, Ordering::SeqCst);
+    // Each case after another of a different zone count or species count,
+    // twice over, with every pooled buffer set to NaN before each solve.
+    for round in 0..2 {
+        for (i, c) in cases.iter().enumerate() {
+            for (j, par) in [false, true].into_iter().enumerate() {
+                poison_pool();
+                let before = RETURNED.load(Ordering::SeqCst);
+                assert_eq!(
+                    bits(&run(c, par)),
+                    reference[i][j],
+                    "case {i}, parallel {par}, round {round}"
+                );
+                assert!(
+                    RETURNED.load(Ordering::SeqCst) > before,
+                    "no buffer was returned for reuse"
+                );
+            }
+        }
+    }
+}
