@@ -1,0 +1,1017 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Detached two-star lockstep binary driver (`#2205`, P13 Step 2).
+//!
+//! Coordinates two [`Engine<Exact, StarRecipe, _>`] instances in exact
+//! lockstep (`age`, `dt`, `model_number`) without calling
+//! [`Engine::enable_redo`]. Orbital angular-momentum losses follow MESA
+//! `26.4.1` timing:
+//! - `(qconv_core, qconv_env)` are snapshotted from the start-of-step accepted
+//!   `(state, derived)` before `try_step`
+//!   (`recalc_mix_info_after_evolve = .false.`, `controls.defaults:3681`,
+//!   `evolve.f90:632`, `hydro_vars.f90:125`);
+//! - end-of-step `(m, r)` are read from `trial_state`
+//!   (`binary_evolve.f90:277-281, 289-293`);
+//! - `jdot_gr`, `jdot_mb`, `jdot_ml` (`0.0` for windless detached), and
+//!   `jdot_ls` (`0.0`) are evaluated with **end-of-step** `(m, r)`
+//!   (`binary_evolve.f90:277-293`) and **start-of-step** `J_orb`, `a`, `P`,
+//!   `rl`, and `e` (`binary_evolve.f90:312`), then `J_orb`, `a`, `P`, `rl`,
+//!   and `rl_relative_gap` are updated (`:313-363`).
+
+use std::fmt;
+use std::time::Instant;
+
+use spyres_const::{MSUN, SECYER};
+use spyres_math::exp;
+use spyres_next_engine::engine::{Prepared, TryResult, TryVerdict};
+use spyres_next_engine::error::{EngineError, RetryCause};
+use spyres_next_engine::extras::Extras;
+use spyres_next_engine::state::State;
+use spyres_next_engine::{Engine, StepOutcome};
+use spyres_next_num::Exact;
+use spyres_next_star::binary_diag::{
+    conv_core_and_env_q, he_core_mass, DEFAULT_HE_CORE_H1_BOUNDARY,
+};
+use spyres_next_star::mlt::Convection;
+use spyres_next_star::species::Species;
+use spyres_next_star::StarRecipe;
+
+use crate::jdot::{
+    check_jdot_mb_conditions, eval_jdot_gr, eval_jdot_mb,
+    MagneticBrakingLimits, MagneticBrakingParams,
+};
+use crate::orbit::{
+    eval_j_orb, eval_l2_overflow_limit, eval_rl_relative_gap, eval_rlobe,
+    period_from_separation, separation_from_j_orb, separation_from_period,
+    BinaryOrbit,
+};
+use crate::timestep::{
+    binary_pick_next_timestep, check_binary_hard_limits,
+    BinaryHardLimitViolation, BinaryStepState, BinaryTimestepControls,
+    BinaryTimestepReason,
+};
+use crate::BinaryKernelError;
+
+/// Controls for detached two-star evolution (CGS / dimensionless defaults
+/// matching MESA `binary_controls.defaults`).
+#[allow(clippy::struct_excessive_bools)]
+#[derive(Debug, Clone, PartialEq)]
+pub struct BinaryControls {
+    /// Enable gravitational-wave angular-momentum loss (`do_jdot_gr`).
+    pub do_jdot_gr: bool,
+    /// Enable Rappaport, Verbunt & Joss (1983) magnetic braking
+    /// (`do_jdot_mb`).
+    pub do_jdot_mb: bool,
+    /// Apply magnetic braking to the accretor as well as the donor
+    /// (`include_accretor_mb`, defaults to `false`).
+    pub include_accretor_mb: bool,
+    /// Magnetic-braking index (`magnetic_braking_gamma`).
+    pub magnetic_braking_gamma: f64,
+    /// Apply Podsiadlowski et al. (2002) low-convective-envelope damping
+    /// (`jdot_mb_scale_for_low_qconv_env`).
+    pub jdot_mb_scale_for_low_qconv_env: bool,
+    /// Mass-fraction damping scale (`jdot_mb_mass_frac_for_scale`).
+    pub jdot_mb_mass_frac_for_scale: f64,
+    /// Activation thresholds for magnetic braking.
+    pub jdot_mb_limits: MagneticBrakingLimits,
+    /// Multiplier on total orbital angular-momentum loss (`jdot_multiplier`).
+    pub jdot_multiplier: f64,
+    /// Soft and hard binary timestep controls.
+    pub timestep: BinaryTimestepControls,
+    /// Retry cut factor on `FjHard` or non-positive `J_orb`
+    /// (`dt_reduction_factor_for_j`).
+    pub dt_reduction_factor_for_j: f64,
+    /// Retry cut factor on non-`J` binary hard limits.
+    pub dt_reduction_factor_for_hard_limit: f64,
+    /// Terminate if accretor relative gap exceeds this value
+    /// (`accretor_overflow_terminate`).
+    pub accretor_overflow_terminate: f64,
+    /// Terminate on outer `L_2` overflow (`terminate_if_L2_overflow`).
+    pub terminate_if_l2_overflow: bool,
+    /// Maximum synchronized retries per step.
+    pub max_tries: u32,
+    /// Minimum allowed step (s).
+    pub min_dt_s: f64,
+    /// Maximum allowed step (s).
+    pub max_dt_s: f64,
+    /// Hydrogen mass-fraction boundary for helium core mass (used for
+    /// envelope mass in `fm`).
+    pub he_core_h1_boundary: f64,
+    /// Suppress hard binary timestep limits on the next step.
+    pub ignore_hard_limits_this_step: bool,
+    /// Donor star index (`0` = star 1, `1` = star 2).
+    pub donor_index: usize,
+}
+
+impl Default for BinaryControls {
+    fn default() -> Self {
+        Self {
+            do_jdot_gr: true,
+            do_jdot_mb: true,
+            include_accretor_mb: false,
+            magnetic_braking_gamma: 3.0,
+            jdot_mb_scale_for_low_qconv_env: true,
+            jdot_mb_mass_frac_for_scale: 0.02,
+            jdot_mb_limits: MagneticBrakingLimits::default(),
+            jdot_multiplier: 1.0,
+            timestep: BinaryTimestepControls::default(),
+            dt_reduction_factor_for_j: 0.1,
+            dt_reduction_factor_for_hard_limit: 0.5,
+            accretor_overflow_terminate: 0.0,
+            terminate_if_l2_overflow: false,
+            max_tries: 12,
+            min_dt_s: 1.0,
+            max_dt_s: 1.0e9 * SECYER,
+            he_core_h1_boundary: DEFAULT_HE_CORE_H1_BOUNDARY,
+            ignore_hard_limits_this_step: false,
+            donor_index: 0,
+        }
+    }
+}
+
+/// Orbital and diagnostic state of a detached two-star binary (CGS).
+#[derive(Debug, Clone, PartialEq)]
+pub struct BinaryState {
+    /// Component masses `[star 1, star 2]` (`g`).
+    pub m: [f64; 2],
+    /// Component photospheric radii `[star 1, star 2]` (`cm`).
+    pub r: [f64; 2],
+    /// Component Roche-lobe radii `[star 1, star 2]` (`cm`).
+    pub rl: [f64; 2],
+    /// Relative Roche-lobe gaps `[star 1, star 2]` (dimensionless).
+    pub rl_relative_gap: [f64; 2],
+    /// Orbital separation (`cm`).
+    pub separation: f64,
+    /// Orbital period (`s`).
+    pub period: f64,
+    /// Orbital angular momentum (`g cm^2 s^-1`).
+    pub angular_momentum_j: f64,
+    /// Orbital eccentricity (dimensionless).
+    pub eccentricity: f64,
+    /// Binary age (`s`).
+    pub age: f64,
+    /// Accepted binary step count.
+    pub model_number: u64,
+    /// Previous maximum binary timestep (`s`; `< 0` uses donor `dt`).
+    pub max_timestep_sec: f64,
+    /// Last step `jdot_gr` (`g cm^2 s^-2`).
+    pub jdot_gr: f64,
+    /// Last step `jdot_mb` (`g cm^2 s^-2`).
+    pub jdot_mb: f64,
+    /// Last step `jdot_ml` (`g cm^2 s^-2`).
+    pub jdot_ml: f64,
+    /// Last step `jdot_ls` (`g cm^2 s^-2`).
+    pub jdot_ls: f64,
+    /// Last step total `jdot` (`g cm^2 s^-2`).
+    pub jdot: f64,
+    /// Whether magnetic braking was active for `[star 1, star 2]`.
+    pub using_jdot_mb: [bool; 2],
+    /// Start-of-step convective-core mass fractions `[star 1, star 2]`.
+    pub qconv_core: [f64; 2],
+    /// Start-of-step convective-envelope mass fractions `[star 1, star 2]`.
+    pub qconv_env: [f64; 2],
+    /// Envelope masses `[star 1, star 2]` (`Msun`).
+    pub env_mass_msun: [f64; 2],
+    /// Limiting reason of the last binary timestep calculation.
+    pub dt_reason: Option<BinaryTimestepReason>,
+}
+
+impl BinaryState {
+    /// Initializes a detached binary from component masses (`g`), radii
+    /// (`cm`), orbital period (`s`), and eccentricity.
+    ///
+    /// # Errors
+    /// Returns [`BinaryKernelError`] if any orbital parameter is out of
+    /// domain or non-finite.
+    pub fn from_period(
+        m: [f64; 2],
+        r: [f64; 2],
+        period: f64,
+        eccentricity: f64,
+    ) -> Result<Self, BinaryKernelError> {
+        let separation = separation_from_period(m[0], m[1], period)?;
+        let orbit = BinaryOrbit {
+            m_donor: m[0],
+            m_accretor: m[1],
+            separation,
+            eccentricity,
+        };
+        let angular_momentum_j = eval_j_orb(orbit)?;
+        let rl = [
+            eval_rlobe(m[0], m[1], separation)?,
+            eval_rlobe(m[1], m[0], separation)?,
+        ];
+        let rl_relative_gap = [
+            eval_rl_relative_gap(r[0], rl[0], eccentricity)?,
+            eval_rl_relative_gap(r[1], rl[1], eccentricity)?,
+        ];
+        Ok(Self {
+            m,
+            r,
+            rl,
+            rl_relative_gap,
+            separation,
+            period,
+            angular_momentum_j,
+            eccentricity,
+            age: 0.0,
+            model_number: 0,
+            max_timestep_sec: -1.0,
+            jdot_gr: 0.0,
+            jdot_mb: 0.0,
+            jdot_ml: 0.0,
+            jdot_ls: 0.0,
+            jdot: 0.0,
+            using_jdot_mb: [false, false],
+            qconv_core: [0.0, 0.0],
+            qconv_env: [0.0, 0.0],
+            env_mass_msun: [m[0] / MSUN, m[1] / MSUN],
+            dt_reason: None,
+        })
+    }
+}
+
+/// Inputs for one isolated detached orbit step ([`advance_detached_orbit_step`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DetachedOrbitInputs {
+    /// End-of-step component masses `[star 1, star 2]` (`g`).
+    pub m_new: [f64; 2],
+    /// End-of-step component radii `[star 1, star 2]` (`cm`).
+    pub r_new: [f64; 2],
+    /// Start-of-step convective-core mass fractions `[star 1, star 2]`.
+    pub qconv_core: [f64; 2],
+    /// Start-of-step convective-envelope mass fractions `[star 1, star 2]`.
+    pub qconv_env: [f64; 2],
+    /// End-of-step envelope masses `[star 1, star 2]` (`Msun`).
+    pub env_mass_msun: [f64; 2],
+    /// Step duration (`s`).
+    pub dt: f64,
+}
+
+/// Successful detached orbit update before hard-limit/termination handling.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DetachedOrbitAdvance {
+    /// Updated orbital state.
+    pub next: BinaryState,
+    /// Triggered binary hard limit, if any.
+    pub hard_limit: Option<BinaryHardLimitViolation>,
+    /// Soft-limited next maximum binary timestep (`s`).
+    pub next_max_timestep_s: f64,
+    /// Limiting reason for `next_max_timestep_s`.
+    pub reason: BinaryTimestepReason,
+    /// Termination reason if an overflow guard fired.
+    pub terminate: Option<String>,
+}
+
+/// Result of [`advance_detached_orbit_step`].
+#[derive(Debug, Clone, PartialEq)]
+pub enum DetachedOrbitStep {
+    /// Orbit advanced cleanly (check `hard_limit` and `terminate`).
+    Advanced(Box<DetachedOrbitAdvance>),
+    /// Angular momentum became non-positive or non-finite; retry with
+    /// `dt * dt_factor`.
+    NegativeJ {
+        /// Resulting angular momentum (`g cm^2 s^-1`).
+        j_orb: f64,
+        /// Recommended retry multiplier.
+        dt_factor: f64,
+    },
+}
+
+/// Error returned by [`BinaryDriver`].
+#[derive(Debug)]
+pub enum BinaryDriverError {
+    /// One of the component engines returned an error.
+    Engine {
+        /// Star index (`1` or `2`).
+        star: usize,
+        /// Underlying engine error.
+        source: EngineError,
+    },
+    /// An orbital or timestep kernel returned an error.
+    Kernel(BinaryKernelError),
+    /// Invalid driver configuration or state.
+    Config(String),
+    /// Synchronized retry limit was exceeded.
+    TooManyTries {
+        /// Retry limit.
+        tries: u32,
+        /// Step duration at failure (`s`).
+        dt: f64,
+        /// Last retry cause, if known.
+        last_cause: Option<String>,
+    },
+    /// Synchronized timestep dropped below the minimum rail.
+    TimeStepTooSmall {
+        /// Step duration (`s`).
+        dt: f64,
+        /// Minimum rail (`s`).
+        min_dt: f64,
+    },
+}
+
+impl fmt::Display for BinaryDriverError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Engine { star, source } => {
+                write!(f, "star {star} engine error: {source}")
+            }
+            Self::Kernel(e) => write!(f, "binary kernel error: {e}"),
+            Self::Config(msg) => write!(f, "binary config error: {msg}"),
+            Self::TooManyTries {
+                tries,
+                dt,
+                last_cause,
+            } => {
+                write!(
+                    f,
+                    "binary exceeded {tries} synchronized tries at dt={dt:e} s (last_cause={last_cause:?})"
+                )
+            }
+            Self::TimeStepTooSmall { dt, min_dt } => {
+                write!(f, "binary dt={dt:e} s below minimum {min_dt:e} s")
+            }
+        }
+    }
+}
+
+impl std::error::Error for BinaryDriverError {}
+
+impl From<BinaryKernelError> for BinaryDriverError {
+    fn from(e: BinaryKernelError) -> Self {
+        Self::Kernel(e)
+    }
+}
+
+/// Diagnostic record for one committed binary step.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BinaryStepRecord {
+    /// Committed binary model number.
+    pub model_number: u64,
+    /// Step taken (`s`).
+    pub dt: f64,
+    /// Proposed next synchronized step (`s`).
+    pub next_dt: f64,
+    /// Binary age after commit (`s`).
+    pub age: f64,
+    /// Synchronized retries taken in this step.
+    pub retries: u32,
+    /// Redos taken in this step (always `0` for detached evolution).
+    pub redos: u32,
+    /// Wall-clock duration of the step (`s`).
+    pub step_wall_s: f64,
+    /// Limiting binary timestep reason.
+    pub dt_reason: BinaryTimestepReason,
+    /// Orbital angular momentum after commit (`g cm^2 s^-1`).
+    pub j_orb: f64,
+    /// Orbital separation after commit (`cm`).
+    pub separation: f64,
+    /// Orbital period after commit (`s`).
+    pub period: f64,
+    /// Relative Roche-lobe gaps `[star 1, star 2]` after commit.
+    pub rl_relative_gap: [f64; 2],
+    /// `jdot_gr` applied during the step (`g cm^2 s^-2`).
+    pub jdot_gr: f64,
+    /// `jdot_mb` applied during the step (`g cm^2 s^-2`).
+    pub jdot_mb: f64,
+    /// Whether magnetic braking was active for `[star 1, star 2]`.
+    pub using_jdot_mb: [bool; 2],
+}
+
+/// Outcome of one call to [`BinaryDriver::step`] or
+/// [`BinaryDriver::step_with_cap`].
+#[derive(Debug, Clone, PartialEq)]
+pub enum BinaryOutcome {
+    /// Both stars and the orbit committed the step.
+    Accepted(BinaryStepRecord),
+    /// A termination condition triggered after committing the step (or before
+    /// starting a step if `record` is `None`).
+    Terminated {
+        /// Human-readable termination reason.
+        reason: String,
+        /// Step record if a step was committed before terminating.
+        record: Option<BinaryStepRecord>,
+    },
+}
+
+/// Advances a detached binary orbit over `inputs.dt` using exact MESA
+/// `26.4.1` timing: torques are evaluated at start-of-step `prev`, and
+/// separation, period, Roche lobes, and relative gaps are updated using
+/// `inputs.m_new` and `inputs.r_new`.
+///
+/// # Errors
+/// Returns [`BinaryKernelError`] if `donor_index` is invalid, `dt <= 0`, or
+/// any orbital/timestep kernel rejects its inputs.
+#[allow(clippy::too_many_lines)]
+pub fn advance_detached_orbit_step(
+    prev: &BinaryState,
+    inputs: &DetachedOrbitInputs,
+    ctrl: &BinaryControls,
+) -> Result<DetachedOrbitStep, BinaryKernelError> {
+    if ctrl.donor_index > 1 {
+        return Err(BinaryKernelError::InvalidInput("ctrl.donor_index"));
+    }
+    if !(inputs.dt.is_finite() && inputs.dt > 0.0) {
+        return Err(BinaryKernelError::InvalidInput("inputs.dt"));
+    }
+    let d_i = ctrl.donor_index;
+    let a_i = 1 - d_i;
+
+    let start_orbit = BinaryOrbit {
+        m_donor: inputs.m_new[d_i],
+        m_accretor: inputs.m_new[a_i],
+        separation: prev.separation,
+        eccentricity: prev.eccentricity,
+    };
+
+    let jdot_gr = if ctrl.do_jdot_gr {
+        eval_jdot_gr(start_orbit, prev.angular_momentum_j)?
+    } else {
+        0.0
+    };
+
+    let mut using_jdot_mb = [false, false];
+    let mut jdot_mb = 0.0;
+    for i in [d_i, a_i] {
+        if i == a_i && !ctrl.include_accretor_mb {
+            continue;
+        }
+        let active = ctrl.do_jdot_mb
+            && check_jdot_mb_conditions(
+                inputs.qconv_core[i],
+                inputs.qconv_env[i],
+                &ctrl.jdot_mb_limits,
+            );
+        using_jdot_mb[i] = active;
+        if active {
+            let params = MagneticBrakingParams {
+                m_star: inputs.m_new[i],
+                r_star: inputs.r_new[i],
+                rl_star: prev.rl[i],
+                period: prev.period,
+                gamma_mb: ctrl.magnetic_braking_gamma,
+                q_conv_env: inputs.qconv_env[i],
+                scale_for_low_qconv_env: ctrl.jdot_mb_scale_for_low_qconv_env,
+                mass_frac_for_scale: ctrl.jdot_mb_mass_frac_for_scale,
+            };
+            jdot_mb += eval_jdot_mb(&params)?;
+        }
+    }
+
+    let mass_loss_jdot = 0.0;
+    let spin_orbit_jdot = 0.0;
+    let jdot = (jdot_gr + jdot_mb + mass_loss_jdot + spin_orbit_jdot)
+        * ctrl.jdot_multiplier;
+    let j_new = prev.angular_momentum_j + jdot * inputs.dt;
+    if !(j_new.is_finite() && j_new > 0.0) {
+        return Ok(DetachedOrbitStep::NegativeJ {
+            j_orb: j_new,
+            dt_factor: ctrl.dt_reduction_factor_for_j,
+        });
+    }
+
+    let e_new = prev.eccentricity;
+    let sep_new =
+        separation_from_j_orb(inputs.m_new[0], inputs.m_new[1], j_new, e_new)?;
+    let period_new =
+        period_from_separation(inputs.m_new[0], inputs.m_new[1], sep_new)?;
+    let rl_new = [
+        eval_rlobe(inputs.m_new[0], inputs.m_new[1], sep_new)?,
+        eval_rlobe(inputs.m_new[1], inputs.m_new[0], sep_new)?,
+    ];
+    let gap_new = [
+        eval_rl_relative_gap(inputs.r_new[0], rl_new[0], e_new)?,
+        eval_rl_relative_gap(inputs.r_new[1], rl_new[1], e_new)?,
+    ];
+
+    let step_state = BinaryStepState {
+        donor_time_step_yr: inputs.dt / SECYER,
+        donor_dt_sec: inputs.dt,
+        max_timestep_sec: prev.max_timestep_sec,
+        rl_relative_gap: [gap_new[d_i], gap_new[a_i]],
+        rl_relative_gap_old: [
+            prev.rl_relative_gap[d_i],
+            prev.rl_relative_gap[a_i],
+        ],
+        angular_momentum_j: j_new,
+        angular_momentum_j_old: prev.angular_momentum_j,
+        separation: sep_new,
+        separation_old: prev.separation,
+        eccentricity: e_new,
+        eccentricity_old: prev.eccentricity,
+        env_donor: inputs.env_mass_msun[d_i],
+        env_donor_old: prev.env_mass_msun[d_i],
+        m: [inputs.m_new[d_i], inputs.m_new[a_i]],
+        m_old: [prev.m[d_i], prev.m[a_i]],
+        is_point_mass_companion: false,
+        doing_first_model_of_run: prev.model_number == 0,
+        ignore_hard_limits_this_step: ctrl.ignore_hard_limits_this_step,
+    };
+
+    let hard_limit = check_binary_hard_limits(&step_state, &ctrl.timestep)?;
+    let (next_max_timestep_s, reason) =
+        binary_pick_next_timestep(&step_state, &ctrl.timestep)?;
+
+    let mut terminate = None;
+    if gap_new[d_i] >= 0.0 {
+        terminate = Some(format!(
+            "donor (star {}) filled Roche lobe (gap={:e}); detached driver does not evolve RLOF",
+            d_i + 1,
+            gap_new[d_i]
+        ));
+    } else if gap_new[a_i] > ctrl.accretor_overflow_terminate {
+        terminate = Some(format!(
+            "accretor (star {}) overflowed Roche lobe (gap={:e} > {:e})",
+            a_i + 1,
+            gap_new[a_i],
+            ctrl.accretor_overflow_terminate
+        ));
+    } else if ctrl.terminate_if_l2_overflow {
+        let l2_lim =
+            eval_l2_overflow_limit(inputs.m_new[d_i], inputs.m_new[a_i])?;
+        if gap_new[d_i] > l2_lim || gap_new[a_i] > l2_lim {
+            terminate = Some(format!(
+                "L2 overflow (gaps={gap_new:?}, limit={l2_lim:e})"
+            ));
+        }
+    }
+
+    let next = BinaryState {
+        m: inputs.m_new,
+        r: inputs.r_new,
+        rl: rl_new,
+        rl_relative_gap: gap_new,
+        separation: sep_new,
+        period: period_new,
+        angular_momentum_j: j_new,
+        eccentricity: e_new,
+        age: prev.age + inputs.dt,
+        model_number: prev.model_number + 1,
+        max_timestep_sec: next_max_timestep_s,
+        jdot_gr,
+        jdot_mb,
+        jdot_ml: mass_loss_jdot,
+        jdot_ls: spin_orbit_jdot,
+        jdot,
+        using_jdot_mb,
+        qconv_core: inputs.qconv_core,
+        qconv_env: inputs.qconv_env,
+        env_mass_msun: inputs.env_mass_msun,
+        dt_reason: Some(reason),
+    };
+
+    Ok(DetachedOrbitStep::Advanced(Box::new(
+        DetachedOrbitAdvance {
+            next,
+            hard_limit,
+            next_max_timestep_s,
+            reason,
+            terminate,
+        },
+    )))
+}
+
+fn star_mass_g(state: &State) -> f64 {
+    state.dm.iter().sum::<f64>() + state.inner.m
+}
+
+fn star_radius_cm(state: &State) -> f64 {
+    exp(state.ln_r[0])
+}
+
+/// Lockstep driver coupling two [`StarRecipe`] engines through detached
+/// orbital evolution (`enable_redo` is never called).
+pub struct BinaryDriver<E1: Extras, E2: Extras> {
+    /// Star 1 engine.
+    pub star1: Engine<Exact, StarRecipe, E1>,
+    /// Star 2 engine.
+    pub star2: Engine<Exact, StarRecipe, E2>,
+    /// Current binary orbital state.
+    pub state: BinaryState,
+    /// Binary evolution controls.
+    pub controls: BinaryControls,
+    conv: [Convection; 2],
+    species: [Species; 2],
+}
+
+impl<E1: Extras, E2: Extras> BinaryDriver<E1, E2> {
+    /// Constructs a detached binary driver from two initialized engines.
+    ///
+    /// # Errors
+    /// Returns [`BinaryDriverError::Config`] if `controls.donor_index > 1`.
+    /// Returns [`BinaryDriverError::Kernel`] if the initial orbit is invalid.
+    pub fn new(
+        star1: Engine<Exact, StarRecipe, E1>,
+        star2: Engine<Exact, StarRecipe, E2>,
+        conv: [Convection; 2],
+        species: [Species; 2],
+        period_s: f64,
+        eccentricity: f64,
+        controls: BinaryControls,
+    ) -> Result<Self, BinaryDriverError> {
+        if controls.donor_index > 1 {
+            return Err(BinaryDriverError::Config(
+                "donor_index must be 0 or 1".to_owned(),
+            ));
+        }
+        let m = [star_mass_g(star1.state()), star_mass_g(star2.state())];
+        let r = [star_radius_cm(star1.state()), star_radius_cm(star2.state())];
+        let mut state = BinaryState::from_period(m, r, period_s, eccentricity)?;
+        state.age = star1.state().age;
+        state.model_number = star1.state().model_number;
+        state.env_mass_msun = [
+            (m[0]
+                - he_core_mass(
+                    star1.state(),
+                    &species[0],
+                    controls.he_core_h1_boundary,
+                ) * MSUN)
+                / MSUN,
+            (m[1]
+                - he_core_mass(
+                    star2.state(),
+                    &species[1],
+                    controls.he_core_h1_boundary,
+                ) * MSUN)
+                / MSUN,
+        ];
+        Ok(Self {
+            star1,
+            star2,
+            state,
+            controls,
+            conv,
+            species,
+        })
+    }
+
+    /// Takes one synchronized binary step using the binary and stellar step
+    /// controls.
+    ///
+    /// # Errors
+    /// See [`BinaryDriver::step_with_cap`].
+    pub fn step(&mut self) -> Result<BinaryOutcome, BinaryDriverError> {
+        self.step_with_cap(None)
+    }
+
+    /// Takes one synchronized binary step capped to at most `external_dt_cap`
+    /// (`s`) when given.
+    ///
+    /// # Errors
+    /// Returns [`BinaryDriverError`] if either engine fails unrecoverably,
+    /// the synchronized retry limit is exceeded, the timestep falls below
+    /// `controls.min_dt_s`, or an orbital kernel rejects its inputs.
+    #[allow(clippy::too_many_lines)]
+    pub fn step_with_cap(
+        &mut self,
+        external_dt_cap: Option<f64>,
+    ) -> Result<BinaryOutcome, BinaryDriverError> {
+        let t0 = Instant::now();
+        let limits = &self.controls.jdot_mb_limits;
+
+        // MESA 26.4.1 timing: snapshot (qconv_core, qconv_env) from the
+        // start-of-step accepted (state, derived) before try_step.
+        let (qc1, qe1) = conv_core_and_env_q(
+            self.star1.state(),
+            self.star1.derived(),
+            self.conv[0],
+            None,
+            limits.qlim_for_check_rad_core,
+            limits.qlim_for_check_conv_env,
+        );
+        let (qc2, qe2) = conv_core_and_env_q(
+            self.star2.state(),
+            self.star2.derived(),
+            self.conv[1],
+            None,
+            limits.qlim_for_check_rad_core,
+            limits.qlim_for_check_conv_env,
+        );
+        let qconv_core = [qc1, qc2];
+        let qconv_env = [qe1, qe2];
+
+        let mut dt_cap = self.controls.max_dt_s;
+        if self.state.max_timestep_sec > 0.0 {
+            dt_cap = dt_cap.min(self.state.max_timestep_sec);
+        }
+        if let Some(ext) = external_dt_cap {
+            if !(ext.is_finite() && ext > 0.0) {
+                return Err(BinaryDriverError::Kernel(
+                    BinaryKernelError::InvalidInput("external_dt_cap"),
+                ));
+            }
+            dt_cap = dt_cap.min(ext);
+        }
+
+        let mut plan1 =
+            match self.star1.prepare_step_at_most(dt_cap).map_err(|source| {
+                BinaryDriverError::Engine { star: 1, source }
+            })? {
+                Prepared::Ready(p) => p,
+                Prepared::Terminated { reason } => {
+                    return Ok(BinaryOutcome::Terminated {
+                        reason,
+                        record: None,
+                    });
+                }
+            };
+        let mut plan2 =
+            match self.star2.prepare_step_at_most(plan1.dt()).map_err(
+                |source| BinaryDriverError::Engine { star: 2, source },
+            )? {
+                Prepared::Ready(p) => p,
+                Prepared::Terminated { reason } => {
+                    return Ok(BinaryOutcome::Terminated {
+                        reason,
+                        record: None,
+                    });
+                }
+            };
+        if plan2.dt() < plan1.dt() {
+            self.star1.lower_plan_dt(&mut plan1, plan2.dt()).map_err(
+                |source| BinaryDriverError::Engine { star: 1, source },
+            )?;
+        }
+
+        let mut retries = 0_u32;
+        let mut star2_untried = true;
+        loop {
+            let dt_try = plan1.dt();
+            if dt_try < self.controls.min_dt_s {
+                return Err(BinaryDriverError::TimeStepTooSmall {
+                    dt: dt_try,
+                    min_dt: self.controls.min_dt_s,
+                });
+            }
+
+            // Try and assess star 1 first.
+            let s1_verdict =
+                match self.star1.try_step(&mut plan1).map_err(|source| {
+                    BinaryDriverError::Engine { star: 1, source }
+                })? {
+                    TryResult::Finished(terms1) => self
+                        .star1
+                        .assess_try(&mut plan1, &terms1)
+                        .map_err(|source| BinaryDriverError::Engine {
+                            star: 1,
+                            source,
+                        })?,
+                    TryResult::Retry { dt, cause } => {
+                        TryVerdict::Retry { dt, cause }
+                    }
+                };
+
+            if let TryVerdict::Retry { dt, cause } = s1_verdict {
+                retries += 1;
+                if retries >= self.controls.max_tries {
+                    return Err(BinaryDriverError::TooManyTries {
+                        tries: self.controls.max_tries,
+                        dt,
+                        last_cause: Some(format!("star 1: {cause:?}")),
+                    });
+                }
+                if star2_untried {
+                    self.star2.lower_plan_dt(&mut plan2, dt).map_err(
+                        |source| BinaryDriverError::Engine { star: 2, source },
+                    )?;
+                } else {
+                    self.star2
+                        .roll_back(
+                            &mut plan2,
+                            dt,
+                            RetryCause::Limit {
+                                control: "binary_companion",
+                                dt_factor: (dt / dt_try).clamp(1.0e-12, 0.9999),
+                            },
+                        )
+                        .map_err(|source| BinaryDriverError::Engine {
+                            star: 2,
+                            source,
+                        })?;
+                }
+                self.star1.roll_back(&mut plan1, dt, cause).map_err(
+                    |source| BinaryDriverError::Engine { star: 1, source },
+                )?;
+                continue;
+            }
+            let TryVerdict::Accept(mut acc1) = s1_verdict else {
+                unreachable!()
+            };
+
+            // Star 1 passed; try and assess star 2 at the same dt.
+            star2_untried = false;
+            let s2_verdict =
+                match self.star2.try_step(&mut plan2).map_err(|source| {
+                    BinaryDriverError::Engine { star: 2, source }
+                })? {
+                    TryResult::Finished(terms2) => self
+                        .star2
+                        .assess_try(&mut plan2, &terms2)
+                        .map_err(|source| BinaryDriverError::Engine {
+                            star: 2,
+                            source,
+                        })?,
+                    TryResult::Retry { dt, cause } => {
+                        TryVerdict::Retry { dt, cause }
+                    }
+                };
+
+            if let TryVerdict::Retry { dt, cause } = s2_verdict {
+                retries += 1;
+                if retries >= self.controls.max_tries {
+                    return Err(BinaryDriverError::TooManyTries {
+                        tries: self.controls.max_tries,
+                        dt,
+                        last_cause: Some(format!("star 2: {cause:?}")),
+                    });
+                }
+                let retry_dt = dt.min(dt_try);
+                let factor = (retry_dt / dt_try).clamp(1.0e-12, 0.9999);
+                self.star1
+                    .roll_back(
+                        &mut plan1,
+                        retry_dt,
+                        RetryCause::Limit {
+                            control: "binary_companion",
+                            dt_factor: factor,
+                        },
+                    )
+                    .map_err(|source| BinaryDriverError::Engine {
+                        star: 1,
+                        source,
+                    })?;
+                self.star2.roll_back(&mut plan2, retry_dt, cause).map_err(
+                    |source| BinaryDriverError::Engine { star: 2, source },
+                )?;
+                continue;
+            }
+            let TryVerdict::Accept(mut acc2) = s2_verdict else {
+                unreachable!()
+            };
+
+            // Both stars passed: read end-of-step (m, r) from trial states and
+            // advance the orbit with start-of-step torques.
+            let m_new = [
+                star_mass_g(self.star1.trial_state()),
+                star_mass_g(self.star2.trial_state()),
+            ];
+            let r_new = [
+                star_radius_cm(self.star1.trial_state()),
+                star_radius_cm(self.star2.trial_state()),
+            ];
+            let env_mass_msun = [
+                (m_new[0]
+                    - he_core_mass(
+                        self.star1.trial_state(),
+                        &self.species[0],
+                        self.controls.he_core_h1_boundary,
+                    ) * MSUN)
+                    / MSUN,
+                (m_new[1]
+                    - he_core_mass(
+                        self.star2.trial_state(),
+                        &self.species[1],
+                        self.controls.he_core_h1_boundary,
+                    ) * MSUN)
+                    / MSUN,
+            ];
+            let orbit_in = DetachedOrbitInputs {
+                m_new,
+                r_new,
+                qconv_core,
+                qconv_env,
+                env_mass_msun,
+                dt: dt_try,
+            };
+            let adv = match advance_detached_orbit_step(
+                &self.state,
+                &orbit_in,
+                &self.controls,
+            )? {
+                DetachedOrbitStep::NegativeJ {
+                    j_orb, dt_factor, ..
+                } => {
+                    retries += 1;
+                    let retry_dt = dt_try * dt_factor;
+                    if retries >= self.controls.max_tries {
+                        return Err(BinaryDriverError::TooManyTries {
+                            tries: self.controls.max_tries,
+                            dt: retry_dt,
+                            last_cause: Some(format!(
+                                "negative J_orb={j_orb:e}"
+                            )),
+                        });
+                    }
+                    let cause = RetryCause::Limit {
+                        control: "binary_negative_j_orb",
+                        dt_factor,
+                    };
+                    self.star1
+                        .roll_back(&mut plan1, retry_dt, cause.clone())
+                        .map_err(|source| BinaryDriverError::Engine {
+                        star: 1,
+                        source,
+                    })?;
+                    self.star2.roll_back(&mut plan2, retry_dt, cause).map_err(
+                        |source| BinaryDriverError::Engine { star: 2, source },
+                    )?;
+                    continue;
+                }
+                DetachedOrbitStep::Advanced(a) => a,
+            };
+
+            if let Some(violation) = adv.hard_limit {
+                retries += 1;
+                let dt_factor = if violation.reduces_timestep_due_to_j() {
+                    self.controls.dt_reduction_factor_for_j
+                } else {
+                    self.controls.dt_reduction_factor_for_hard_limit
+                };
+                let retry_dt = dt_try * dt_factor;
+                if retries >= self.controls.max_tries {
+                    return Err(BinaryDriverError::TooManyTries {
+                        tries: self.controls.max_tries,
+                        dt: retry_dt,
+                        last_cause: Some(format!("hard limit: {violation:?}")),
+                    });
+                }
+                let cause = RetryCause::Limit {
+                    control: "binary_hard_limit",
+                    dt_factor,
+                };
+                self.star1
+                    .roll_back(&mut plan1, retry_dt, cause.clone())
+                    .map_err(|source| BinaryDriverError::Engine {
+                        star: 1,
+                        source,
+                    })?;
+                self.star2.roll_back(&mut plan2, retry_dt, cause).map_err(
+                    |source| BinaryDriverError::Engine { star: 2, source },
+                )?;
+                continue;
+            }
+
+            let mut next_dt = acc1
+                .next_dt()
+                .min(acc2.next_dt())
+                .min(self.controls.max_dt_s);
+            if adv.next_max_timestep_s > 0.0 {
+                next_dt = next_dt.min(adv.next_max_timestep_s);
+            }
+            acc1.cap_next_dt(next_dt).map_err(|source| {
+                BinaryDriverError::Engine { star: 1, source }
+            })?;
+            acc2.cap_next_dt(next_dt).map_err(|source| {
+                BinaryDriverError::Engine { star: 2, source }
+            })?;
+
+            let out1 = self.star1.commit(plan1, acc1).map_err(|source| {
+                BinaryDriverError::Engine { star: 1, source }
+            })?;
+            acc2.cap_next_dt(self.star1.state().dt).map_err(|source| {
+                BinaryDriverError::Engine { star: 2, source }
+            })?;
+            let out2 = self.star2.commit(plan2, acc2).map_err(|source| {
+                BinaryDriverError::Engine { star: 2, source }
+            })?;
+
+            let record = BinaryStepRecord {
+                model_number: adv.next.model_number,
+                dt: dt_try,
+                next_dt: self.star1.state().dt.min(self.star2.state().dt),
+                age: adv.next.age,
+                retries,
+                redos: 0,
+                step_wall_s: t0.elapsed().as_secs_f64(),
+                dt_reason: adv.reason,
+                j_orb: adv.next.angular_momentum_j,
+                separation: adv.next.separation,
+                period: adv.next.period,
+                rl_relative_gap: adv.next.rl_relative_gap,
+                jdot_gr: adv.next.jdot_gr,
+                jdot_mb: adv.next.jdot_mb,
+                using_jdot_mb: adv.next.using_jdot_mb,
+            };
+            self.state = adv.next;
+
+            if let Some(reason) = adv.terminate {
+                return Ok(BinaryOutcome::Terminated {
+                    reason,
+                    record: Some(record),
+                });
+            }
+            if let StepOutcome::Terminated { reason } = out1 {
+                return Ok(BinaryOutcome::Terminated {
+                    reason: format!("star 1 terminated: {reason}"),
+                    record: Some(record),
+                });
+            }
+            if let StepOutcome::Terminated { reason } = out2 {
+                return Ok(BinaryOutcome::Terminated {
+                    reason: format!("star 2 terminated: {reason}"),
+                    record: Some(record),
+                });
+            }
+            return Ok(BinaryOutcome::Accepted(record));
+        }
+    }
+}

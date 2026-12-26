@@ -63,6 +63,56 @@ pub struct MagneticBrakingParams {
     pub mass_frac_for_scale: f64,
 }
 
+/// Activation limits for Rappaport, Verbunt & Joss (1983) magnetic braking
+/// (`binary/defaults/binary_controls.defaults:972-991`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MagneticBrakingLimits {
+    /// Minimum convective-envelope mass fraction (`jdot_mb_min_qconv_env`).
+    pub min_qconv_env: f64,
+    /// Maximum convective-envelope mass fraction (`jdot_mb_max_qconv_env`).
+    pub max_qconv_env: f64,
+    /// Maximum convective-core mass fraction (`jdot_mb_max_qconv_core`).
+    pub max_qconv_core: f64,
+    /// Mass-coordinate threshold for the radiative-core check
+    /// (`jdot_mb_qlim_for_check_rad_core`).
+    pub qlim_for_check_rad_core: f64,
+    /// Mass-coordinate threshold for the convective-envelope check
+    /// (`jdot_mb_qlim_for_check_conv_env`).
+    pub qlim_for_check_conv_env: f64,
+}
+
+impl Default for MagneticBrakingLimits {
+    fn default() -> Self {
+        Self {
+            min_qconv_env: 1.0e-6,
+            max_qconv_env: 0.99,
+            max_qconv_core: 1.0e-2,
+            qlim_for_check_rad_core: 1.0e-3,
+            qlim_for_check_conv_env: 0.999,
+        }
+    }
+}
+
+/// Evaluates whether magnetic braking applies given `(qconv_core, qconv_env)`
+/// (`binary/private/binary_jdot.f90:230-244`).
+#[must_use]
+pub fn check_jdot_mb_conditions(
+    qconv_core: f64,
+    qconv_env: f64,
+    limits: &MagneticBrakingLimits,
+) -> bool {
+    if qconv_env < limits.min_qconv_env {
+        return false;
+    }
+    if qconv_env > limits.max_qconv_env {
+        return false;
+    }
+    if qconv_core > limits.max_qconv_core {
+        return false;
+    }
+    true
+}
+
 /// Per-component spin and angular-momentum-loss state for `eval_jdot_ls`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SpinOrbitComponent {
@@ -167,7 +217,8 @@ pub fn eval_jdot_ml(
 
     let m_tot = orbit.m_accretor + orbit.m_donor;
     let ecc_fac = (1.0 - pow2(orbit.eccentricity)).sqrt();
-    let donor_term = ((((rates.mdot_sys_tr_donor + rates.mdot_sys_wind_donor)
+    let donor_term = ((((rates.mdot_sys_tr_donor
+        + rates.mdot_sys_wind_donor)
         * pow2((orbit.m_accretor / m_tot) * orbit.separation))
         * 2.0)
         * PI
@@ -211,8 +262,10 @@ pub fn eval_jdot_mb(
         if params.q_conv_env > params.mass_frac_for_scale {
             1.0
         } else {
-            exp(-(params.mass_frac_for_scale / params.q_conv_env.max(1.0e-99))
-                + 1.0)
+            exp(
+                -(params.mass_frac_for_scale / params.q_conv_env.max(1.0e-99))
+                    + 1.0,
+            )
         }
     } else {
         1.0

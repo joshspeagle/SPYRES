@@ -30,6 +30,7 @@
 #![allow(clippy::manual_midpoint)]
 
 pub mod atm;
+pub mod binary_diag;
 pub mod block_solve;
 pub mod burn;
 pub mod compose;

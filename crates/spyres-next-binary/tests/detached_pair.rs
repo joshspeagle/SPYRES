@@ -1,0 +1,927 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Detached two-star lockstep driver tests (`#2205`, P13 Step 2):
+//! - Test 2a: always-on toy `1.5 + 1.3 Msun` ZAMS `StarRecipe` pair (10 steps),
+//!   lockstep (`age`, `dt`, `model_number` at 0 ULP), identical to single-star
+//!   runs (0 ULP), orbit conservation, GR-only, and magnetic braking vs the
+//!   frozen `spyres-binary` kernel (0 ULP).
+//! - Test 2c: orbit-isolation check feeding known `(m, r, qconv_core,
+//!   qconv_env, dt)` into `advance_detached_orbit_step` (always-on embedded
+//!   multi-step reference check + capture-backed when `SPYRES_BINARY_CAPTURE`
+//!   is set).
+//! - Test 2b: capture-gated end-to-end validation against a captured binary
+//!   run (`SPYRES_BINARY_CAPTURE`, honoring `SPYRES_REQUIRE_ZERO_SKIPS`).
+
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use spyres_binary::physics::jdot_tides as ref_jdot;
+use spyres_binary::physics::orbit as ref_orbit;
+use spyres_const::{CLIGHT, MSUN, RSUN, SECYER, STANDARD_CGRAV};
+use spyres_math::{exp10, pow, pow3, pow4, pow5};
+use spyres_next_binary::driver::{
+    advance_detached_orbit_step, BinaryControls, BinaryDriver, BinaryOutcome,
+    BinaryState, DetachedOrbitInputs, DetachedOrbitStep,
+};
+use spyres_next_binary::jdot::{
+    check_jdot_mb_conditions, eval_jdot_mb, MagneticBrakingLimits,
+    MagneticBrakingParams,
+};
+use spyres_next_engine::extras::NoExtras;
+use spyres_next_engine::state::State;
+use spyres_next_engine::{Engine, StepOutcome};
+use spyres_next_micro::{nuclides, species_of_net};
+use spyres_next_num::Exact;
+use spyres_next_star::binary_diag::{
+    conv_core_and_env_q, he_core_mass, DEFAULT_HE_CORE_H1_BOUNDARY,
+};
+use spyres_next_star::mixinfo::MixTable;
+use spyres_next_star::mlt::MixClass;
+use spyres_next_star::run::{load_speeds_star, load_start_star_for, Micro};
+use spyres_next_star::species::Species;
+use spyres_next_star::{StarConfig, StarRecipe};
+use spyres_next_toy::model::zams_model;
+use spyres_next_toy::recipe::ToyConfig;
+
+type StarEngine = Engine<Exact, StarRecipe, NoExtras>;
+
+const DAY_S: f64 = 86_400.0;
+
+fn state_bits(s: &State) -> Vec<u64> {
+    let mut out = Vec::new();
+    for v in [&s.dm, &s.ln_rho, &s.ln_t, &s.ln_r, &s.lum] {
+        out.extend(v.iter().map(|x| x.to_bits()));
+    }
+    for sp in 0..s.x.n_species() {
+        out.extend(s.x.species(sp).iter().map(|x| x.to_bits()));
+    }
+    out.push(s.age.to_bits());
+    out.push(s.dt.to_bits());
+    out.push(s.model_number);
+    for f in &s.fields {
+        out.extend(f.values.iter().map(|x| x.to_bits()));
+    }
+    out
+}
+
+fn assert_rel(label: &str, got: f64, expected: f64, tol: f64) {
+    let denom = expected.abs().max(1.0e-300);
+    let rel = (got - expected).abs() / denom;
+    assert!(
+        rel <= tol,
+        "{label}: got={got:.17e}, expected={expected:.17e}, rel={rel:.3e} > {tol:.3e}"
+    );
+}
+
+fn make_toy_star(
+    mass_msun: f64,
+    dt_yr: f64,
+    schedule_s: Option<Vec<f64>>,
+) -> (StarEngine, StarConfig, Species) {
+    let mut cfg = StarConfig::new("basic.net", 0.02, 1.89);
+    if let Some(sched) = schedule_s {
+        cfg.schedule = sched;
+    }
+    let micro = Micro::new(&cfg).expect("microphysics");
+    let toy = ToyConfig::baseline(mass_msun).with_resolution(2.0, 1.0);
+    let mut start = zams_model::<Exact>(&toy).expect("toy model").state;
+    start.dt = dt_yr * SECYER;
+    let comps = cfg.components(
+        micro.eos.clone(),
+        micro.kap.clone(),
+        Arc::clone(&micro.net),
+    );
+    let sp_table = Species::of_net_name(&cfg.net_name).expect("species table");
+    let nucls = nuclides(&species_of_net(&cfg.net_name).expect("nuclides"));
+    let mut e = Engine::new(
+        comps,
+        NoExtras,
+        start,
+        cfg.engine_settings(nucls).expect("settings"),
+    )
+    .expect("engine");
+    e.set_composition_sensitivity(
+        cfg.composition_sensitivity()
+            .expect("composition sensitivity"),
+    )
+    .expect("composition sensitivity");
+    (e, cfg, sp_table)
+}
+
+#[test]
+fn binary_diag_conv_q_and_he_core_mass_match_definitions() {
+    let (e, cfg, sp) = make_toy_star(1.5, 1.0e5, None);
+    let s = e.state();
+    // On ZAMS with high H1 everywhere, helium core mass is zero.
+    assert_eq!(he_core_mass(s, &sp, DEFAULT_HE_CORE_H1_BOUNDARY), 0.0);
+
+    // Setting inner two cells below threshold returns outer face mass of cell nz-2.
+    let mut depleted = s.clone();
+    let nz = depleted.n_zones();
+    depleted.x.set(sp.h1, nz - 1, 0.001);
+    depleted.x.set(sp.h1, nz - 2, 0.005);
+    let expected_m = (depleted.dm[nz - 1] + depleted.dm[nz - 2]) / MSUN;
+    let got_m = he_core_mass(&depleted, &sp, DEFAULT_HE_CORE_H1_BOUNDARY);
+    assert_rel("he_core_mass", got_m, expected_m, 1.0e-15);
+
+    // Synthetic MixTable: radiative surface cell above qlim, then 2 convective cells;
+    // convective centre cell plus 1 more convective cell.
+    let mut table = MixTable {
+        class: vec![MixClass::None; nz],
+        ..MixTable::default()
+    };
+    table.class[1] = MixClass::Convective;
+    table.class[2] = MixClass::Convective;
+    table.class[nz - 1] = MixClass::Convective;
+    table.class[nz - 2] = MixClass::Convective;
+    let total: f64 = s.dm.iter().sum();
+    let mut cum = total;
+    table.dq = s.dm.iter().map(|dm| dm / total).collect();
+    table.q =
+        s.dm.iter()
+            .map(|dm| {
+                let q = cum / total;
+                cum -= dm;
+                q
+            })
+            .collect();
+    let limits = MagneticBrakingLimits::default();
+    // With q[nz - 1] > qlim_for_check_rad_core (1e-3), MESA exits immediately.
+    let (core_coarse, env_coarse) = conv_core_and_env_q(
+        s,
+        e.derived(),
+        cfg.conv,
+        Some(&table),
+        limits.qlim_for_check_rad_core,
+        limits.qlim_for_check_conv_env,
+    );
+    assert_eq!(core_coarse, 0.0);
+    assert_rel("qconv_env", env_coarse, table.dq[1] + table.dq[2], 1.0e-15);
+
+    // With q[nz - 1] <= qlim_for_check_rad_core, the core convective walk counts
+    // both inner convective cells.
+    table.q[nz - 1] = 5.0e-4;
+    let (qc, qe) = conv_core_and_env_q(
+        s,
+        e.derived(),
+        cfg.conv,
+        Some(&table),
+        limits.qlim_for_check_rad_core,
+        limits.qlim_for_check_conv_env,
+    );
+    assert_rel(
+        "qconv_core",
+        qc,
+        table.dq[nz - 1] + table.dq[nz - 2],
+        1.0e-15,
+    );
+    assert_rel("qconv_env", qe, table.dq[1] + table.dq[2], 1.0e-15);
+
+    // Activation limits check.
+    assert!(check_jdot_mb_conditions(0.0, 0.05, &limits));
+    assert!(!check_jdot_mb_conditions(0.0, 1.0e-8, &limits));
+    assert!(!check_jdot_mb_conditions(0.0, 0.995, &limits));
+    assert!(!check_jdot_mb_conditions(0.05, 0.05, &limits));
+}
+
+#[test]
+fn test_2a_toy_pair_lockstep_and_identical_to_single_star_runs() {
+    let dt_s = 5.0e5 * SECYER;
+    let sched = vec![dt_s; 10];
+    let (e1, c1, sp1) = make_toy_star(1.5, 5.0e5, Some(sched.clone()));
+    let (e2, c2, sp2) = make_toy_star(1.3, 5.0e5, Some(sched.clone()));
+    let (mut s1_ref, _, _) = make_toy_star(1.5, 5.0e5, Some(sched.clone()));
+    let (mut s2_ref, _, _) = make_toy_star(1.3, 5.0e5, Some(sched));
+
+    let mut ctrl = BinaryControls {
+        do_jdot_gr: false,
+        do_jdot_mb: false,
+        ..BinaryControls::default()
+    };
+    ctrl.timestep.fj = -1.0;
+    ctrl.timestep.fa = -1.0;
+    ctrl.timestep.fr = -1.0;
+    ctrl.timestep.fm = -1.0;
+    ctrl.timestep.fe = -1.0;
+    ctrl.timestep.fdm = -1.0;
+    ctrl.timestep.fj_hard = -1.0;
+    ctrl.timestep.fa_hard = -1.0;
+    ctrl.timestep.fdm_hard = -1.0;
+
+    let mut drv = BinaryDriver::new(
+        e1,
+        e2,
+        [c1.conv, c2.conv],
+        [sp1, sp2],
+        10.0 * DAY_S,
+        0.0,
+        ctrl,
+    )
+    .expect("driver");
+    let j0 = drv.state.angular_momentum_j;
+
+    for _ in 0..10 {
+        let out = drv.step().expect("binary step");
+        let BinaryOutcome::Accepted(rec) = out else {
+            panic!("unexpected termination: {out:?}");
+        };
+        assert_eq!(rec.redos, 0);
+        assert_eq!(
+            drv.star1.state().age.to_bits(),
+            drv.star2.state().age.to_bits()
+        );
+        assert_eq!(
+            drv.star1.state().dt.to_bits(),
+            drv.star2.state().dt.to_bits()
+        );
+        assert_eq!(
+            drv.star1.state().model_number,
+            drv.star2.state().model_number
+        );
+        assert_rel("j_orb conservation", rec.j_orb, j0, 1.0e-14);
+
+        assert!(matches!(
+            s1_ref.step().expect("s1 ref"),
+            StepOutcome::Accepted { .. }
+        ));
+        assert!(matches!(
+            s2_ref.step().expect("s2 ref"),
+            StepOutcome::Accepted { .. }
+        ));
+        // Identical to single-star runs (0 ULP).
+        assert_eq!(state_bits(drv.star1.state()), state_bits(s1_ref.state()));
+        assert_eq!(state_bits(drv.star2.state()), state_bits(s2_ref.state()));
+    }
+}
+
+#[test]
+fn test_2a_asymmetric_caps_stay_in_lockstep_and_retry_rolls_back_both() {
+    // Star 2 starts with a smaller dt than star 1; both stay locked at 0 ULP.
+    let (e1, c1, sp1) = make_toy_star(1.5, 1.0e6, None);
+    let (e2, c2, sp2) = make_toy_star(1.3, 5.0e5, None);
+    let ctrl = BinaryControls {
+        do_jdot_gr: true,
+        do_jdot_mb: false,
+        ..BinaryControls::default()
+    };
+    let mut drv = BinaryDriver::new(
+        e1,
+        e2,
+        [c1.conv, c2.conv],
+        [sp1, sp2],
+        10.0 * DAY_S,
+        0.0,
+        ctrl,
+    )
+    .expect("driver");
+
+    let out = drv.step().expect("step 1");
+    let BinaryOutcome::Accepted(rec) = out else {
+        panic!("unexpected termination: {out:?}");
+    };
+    assert_eq!(rec.dt.to_bits(), (5.0e5 * SECYER).to_bits());
+    assert_eq!(
+        drv.star1.state().age.to_bits(),
+        drv.star2.state().age.to_bits()
+    );
+    assert_eq!(
+        drv.star1.state().dt.to_bits(),
+        drv.star2.state().dt.to_bits()
+    );
+    assert_eq!(
+        drv.star1.state().model_number,
+        drv.star2.state().model_number
+    );
+
+    // Trigger an external step cap smaller than current dt.
+    let cap_s = 2.5e5 * SECYER;
+    let out2 = drv.step_with_cap(Some(cap_s)).expect("step 2 capped");
+    let BinaryOutcome::Accepted(rec2) = out2 else {
+        panic!("unexpected termination: {out2:?}");
+    };
+    assert!(
+        rec2.dt <= cap_s,
+        "capped dt={} > cap={cap_s} (retries={}, reason={:?})",
+        rec2.dt,
+        rec2.retries,
+        rec2.dt_reason
+    );
+    assert_eq!(
+        rec2.dt.to_bits(),
+        rec.next_dt.min(cap_s).to_bits(),
+        "step 2 dt mismatch (retries={}, prev_next_dt={}, cap={cap_s})",
+        rec2.retries,
+        rec.next_dt
+    );
+    assert_eq!(
+        drv.star1.state().age.to_bits(),
+        drv.star2.state().age.to_bits()
+    );
+    assert_eq!(
+        drv.star1.state().dt.to_bits(),
+        drv.star2.state().dt.to_bits()
+    );
+
+    // Trigger a binary hard-limit retry rollback (tiny fj_hard forces rollback).
+    let prev_model = drv.star1.state().model_number;
+    drv.controls.do_jdot_mb = true;
+    drv.controls.jdot_mb_limits.min_qconv_env = 0.0;
+    drv.controls.jdot_mb_limits.max_qconv_core = 1.0;
+    drv.controls.timestep.fj_hard = 1.0e-18;
+    drv.controls.timestep.fj = 1.0e-18;
+    drv.controls.max_tries = 2;
+    let err = drv.step();
+    assert!(err.is_err(), "expected TooManyTries on impossible fj_hard");
+    // Neither star committed when the binary hard limit rejected.
+    assert_eq!(drv.star1.state().model_number, prev_model);
+    assert_eq!(drv.star2.state().model_number, prev_model);
+}
+
+#[test]
+fn test_2a_gr_only_and_mb_kernel_match_frozen_bits_and_shrink_period() {
+    // GR-only Peters (1964) check.
+    let m = [1.0 * MSUN, 0.8 * MSUN];
+    let r = [1.0 * RSUN, 0.75 * RSUN];
+    let p0 = 2.0 * DAY_S;
+    let mut st = BinaryState::from_period(m, r, p0, 0.0).expect("state");
+    let a0 = st.separation;
+    let dt = 1.0e5 * SECYER;
+    let n_gr_steps = 10;
+    let mut ctrl = BinaryControls {
+        do_jdot_gr: true,
+        do_jdot_mb: false,
+        ..BinaryControls::default()
+    };
+    ctrl.timestep.fj_hard = -1.0;
+    ctrl.timestep.fa_hard = -1.0;
+    let inp = DetachedOrbitInputs {
+        m_new: m,
+        r_new: r,
+        qconv_core: [0.0, 0.0],
+        qconv_env: [0.05, 0.05],
+        env_mass_msun: [1.0, 0.8],
+        dt,
+    };
+    let mut st_gr = st.clone();
+    for _ in 0..n_gr_steps {
+        let DetachedOrbitStep::Advanced(adv) =
+            advance_detached_orbit_step(&st_gr, &inp, &ctrl).expect("gr step")
+        else {
+            panic!("unexpected negative J");
+        };
+        st_gr = adv.next;
+    }
+    let total_dt = f64::from(n_gr_steps) * dt;
+    let beta =
+        (64.0 / 5.0) * pow3(STANDARD_CGRAV) * m[0] * m[1] * (m[0] + m[1])
+            / pow5(CLIGHT);
+    let a_peters = pow(pow4(a0) - 4.0 * beta * total_dt, 0.25);
+    assert_rel(
+        "GR-only separation vs Peters",
+        st_gr.separation,
+        a_peters,
+        1.0e-13,
+    );
+
+    // MB kernel exact 0-ULP match against frozen spyres-binary and shrinking P.
+    let mb_params = MagneticBrakingParams {
+        m_star: m[0],
+        r_star: r[0],
+        rl_star: st.rl[0],
+        period: st.period,
+        gamma_mb: ctrl.magnetic_braking_gamma,
+        q_conv_env: 0.01,
+        scale_for_low_qconv_env: ctrl.jdot_mb_scale_for_low_qconv_env,
+        mass_frac_for_scale: ctrl.jdot_mb_mass_frac_for_scale,
+    };
+    let got_mb = eval_jdot_mb(&mb_params).expect("mb");
+    let ref_mb = ref_jdot::eval_jdot_mb(
+        mb_params.m_star,
+        mb_params.r_star,
+        mb_params.rl_star,
+        mb_params.period,
+        mb_params.gamma_mb,
+        mb_params.q_conv_env,
+        mb_params.scale_for_low_qconv_env,
+    );
+    assert_eq!(got_mb.to_bits(), ref_mb.to_bits());
+
+    ctrl.do_jdot_mb = true;
+    for _ in 0..10 {
+        let p_prev = st.period;
+        let DetachedOrbitStep::Advanced(a) =
+            advance_detached_orbit_step(&st, &inp, &ctrl).expect("mb step")
+        else {
+            panic!("unexpected negative J");
+        };
+        assert!(a.next.period < p_prev, "period must shrink monotonically");
+        st = a.next;
+    }
+}
+
+#[test]
+fn test_2c_embedded_orbit_isolation_matches_frozen_kernels() {
+    let m0 = [1.0 * MSUN, 0.8 * MSUN];
+    let r0 = [0.95 * RSUN, 0.72 * RSUN];
+    let p0 = 3.0 * DAY_S;
+    let mut st_next = BinaryState::from_period(m0, r0, p0, 0.0).expect("state");
+
+    // Frozen reference state tracking.
+    let mut m_ref = m0;
+    let mut a_ref = st_next.separation;
+    let mut j_ref = ref_orbit::eval_j_orb(m_ref[0], m_ref[1], a_ref, 0.0);
+    let mut p_ref =
+        ref_orbit::period_from_separation(m_ref[0], m_ref[1], a_ref);
+    let mut roche_ref = [
+        ref_orbit::eval_rlobe(m_ref[0], m_ref[1], a_ref),
+        ref_orbit::eval_rlobe(m_ref[1], m_ref[0], a_ref),
+    ];
+
+    let mut ctrl = BinaryControls::default();
+    ctrl.timestep.fj_hard = -1.0;
+    ctrl.timestep.fa_hard = -1.0;
+    ctrl.timestep.fdm_hard = -1.0;
+
+    for step in 0..10 {
+        let dt = (1.0e5 + 1.0e4 * f64::from(step)) * SECYER;
+        let m_new = [m0[0], m0[1]];
+        let r_new = [
+            r0[0] * (1.0 + 1.0e-4 * f64::from(step + 1)),
+            r0[1] * (1.0 + 5.0e-5 * f64::from(step + 1)),
+        ];
+        // Step 0..5: star 1 MB active; star 2 convective core too large (off).
+        let qconv_core = [0.0, 0.05];
+        let qconv_env = [0.015 + 0.002 * f64::from(step), 0.05];
+
+        let inp = DetachedOrbitInputs {
+            m_new,
+            r_new,
+            qconv_core,
+            qconv_env,
+            env_mass_msun: [1.0, 0.8],
+            dt,
+        };
+        let DetachedOrbitStep::Advanced(adv) =
+            advance_detached_orbit_step(&st_next, &inp, &ctrl).expect("step")
+        else {
+            panic!("unexpected negative J");
+        };
+
+        let jdot_gr = ref_jdot::eval_jdot_gr(m_new[0], m_new[1], a_ref, j_ref);
+        let jdot_mb = ref_jdot::eval_jdot_mb(
+            m_new[0],
+            r_new[0],
+            roche_ref[0],
+            p_ref,
+            ctrl.magnetic_braking_gamma,
+            qconv_env[0],
+            ctrl.jdot_mb_scale_for_low_qconv_env,
+        );
+        j_ref += (jdot_gr + jdot_mb) * dt;
+        m_ref = m_new;
+        a_ref =
+            ref_orbit::separation_from_j_orb(m_ref[0], m_ref[1], j_ref, 0.0);
+        p_ref = ref_orbit::period_from_separation(m_ref[0], m_ref[1], a_ref);
+        roche_ref = [
+            ref_orbit::eval_rlobe(m_ref[0], m_ref[1], a_ref),
+            ref_orbit::eval_rlobe(m_ref[1], m_ref[0], a_ref),
+        ];
+
+        assert_eq!(adv.next.using_jdot_mb, [true, false]);
+        assert_rel("j_orb", adv.next.angular_momentum_j, j_ref, 1.0e-12);
+        assert_rel("separation", adv.next.separation, a_ref, 1.0e-12);
+        assert_rel("period", adv.next.period, p_ref, 1.0e-12);
+        st_next = adv.next;
+    }
+}
+
+fn binary_capture_dir(what: &str) -> Option<PathBuf> {
+    if let Ok(dir) = std::env::var("SPYRES_BINARY_CAPTURE") {
+        return Some(PathBuf::from(dir));
+    }
+    let skip =
+        std::env::var("SPYRES_REQUIRE_ZERO_SKIPS").is_ok_and(|v| v == "0");
+    assert!(
+        skip,
+        "SPYRES_BINARY_CAPTURE unset: {what} cannot run; set it or set SPYRES_REQUIRE_ZERO_SKIPS=0 to skip"
+    );
+    println!("SKIPPED: SPYRES_BINARY_CAPTURE unset, {what} not run");
+    None
+}
+
+fn parse_binary_history(path: &Path) -> Vec<HashMap<String, f64>> {
+    let text = fs::read_to_string(path).expect("read binary_history.data");
+    let lines: Vec<&str> = text.lines().collect();
+    assert!(lines.len() > 6, "binary_history.data too short");
+    let cols: Vec<&str> = lines[5].split_whitespace().collect();
+    lines[6..]
+        .iter()
+        .filter(|ln| !ln.trim().is_empty())
+        .map(|ln| {
+            let vals: Vec<f64> = ln
+                .split_whitespace()
+                .map(|v| v.parse::<f64>().expect("history float"))
+                .collect();
+            cols.iter()
+                .zip(vals)
+                .map(|(&c, v)| (c.to_owned(), v))
+                .collect()
+        })
+        .collect()
+}
+
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn row_by_model(
+    rows: &[HashMap<String, f64>],
+    model: u64,
+) -> &HashMap<String, f64> {
+    rows.iter()
+        .find(|r| r["model_number"].round() as u64 == model)
+        .unwrap_or_else(|| {
+            panic!("model {model} not found in binary_history.data")
+        })
+}
+
+fn load_captured_star(
+    dir: &Path,
+    star: usize,
+    model: u64,
+    schedule: Vec<f64>,
+) -> (StarEngine, StarConfig, Species) {
+    let mut cfg = StarConfig::new("basic.net", 0.02, 2.0);
+    cfg.schedule = schedule;
+    cfg.conv.option = spyres_next_star::mlt::MltOption::Tdc(
+        spyres_next_star::tdc::TdcControls::mesa(cfg.conv.alpha),
+    );
+    let sp = Species::of_net_name(&cfg.net_name).expect("species");
+    let mut state = load_start_star_for(dir, star, model, &sp)
+        .expect("load_start_star_for");
+    if let Ok(vc) = load_speeds_star(dir, star, model) {
+        spyres_next_star::conv_speed::store(&mut state, vc);
+    }
+    if let Some(first_dt) = cfg.schedule.first().copied() {
+        state.dt = first_dt;
+    }
+    let micro = Micro::new(&cfg).expect("microphysics");
+    let comps = cfg.components(
+        micro.eos.clone(),
+        micro.kap.clone(),
+        Arc::clone(&micro.net),
+    );
+    let nucls = nuclides(&species_of_net(&cfg.net_name).expect("nuclides"));
+    let mut e = Engine::new(
+        comps,
+        NoExtras,
+        state,
+        cfg.engine_settings(nucls).expect("settings"),
+    )
+    .expect("engine");
+    e.set_composition_sensitivity(
+        cfg.composition_sensitivity()
+            .expect("composition sensitivity"),
+    )
+    .expect("composition sensitivity");
+    (e, cfg, sp)
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn test_2b_capture_active_mb_zams_and_free_step() {
+    let Some(dir) =
+        binary_capture_dir("test_2b_capture_active_mb_zams_and_free_step")
+    else {
+        return;
+    };
+    let hist =
+        parse_binary_history(&dir.join("trace").join("binary_history.data"));
+
+    // --- Active-MB window: models 20 -> 30 (frozen dt schedule) ---
+    let sched_mb: Vec<f64> = (21..=30)
+        .map(|m| {
+            let prev = row_by_model(&hist, m - 1)["age"];
+            let cur = row_by_model(&hist, m)["age"];
+            (cur - prev) * SECYER
+        })
+        .collect();
+    let r20 = row_by_model(&hist, 20);
+    let r30 = row_by_model(&hist, 30);
+    let (e1, c1, sp1) = load_captured_star(&dir, 1, 21, sched_mb.clone());
+    let (e2, c2, sp2) = load_captured_star(&dir, 2, 21, sched_mb);
+    let mut drv = BinaryDriver::new(
+        e1,
+        e2,
+        [c1.conv, c2.conv],
+        [sp1, sp2],
+        r20["period_days"] * DAY_S,
+        r20.get("eccentricity").copied().unwrap_or(0.0),
+        BinaryControls::default(),
+    )
+    .expect("driver");
+    assert_rel("mb start age", drv.state.age / SECYER, r20["age"], 1.0e-12);
+    let m0_tot = drv.state.m[0] + drv.state.m[1];
+    let j20 = drv.state.angular_momentum_j;
+    let a20 = drv.state.separation;
+    let p20 = drv.state.period;
+
+    let mut max_jorb_err = 0.0_f64;
+    let mut max_sep_err = 0.0_f64;
+    let mut max_per_err = 0.0_f64;
+    let (mut max_jgr_rel, mut max_jmb_rel) = (0.0_f64, 0.0_f64);
+    let (mut max_rl1_abs, mut max_rl2_abs) = (0.0_f64, 0.0_f64);
+    for m in 21..=30 {
+        let rm = row_by_model(&hist, m);
+        let BinaryOutcome::Accepted(rec) = drv.step().expect("mb step") else {
+            panic!("unexpected termination at model {m}");
+        };
+        assert_eq!(rec.retries, 0, "unexpected retry at model {m}");
+        assert_eq!(rec.using_jdot_mb, [true, false], "model {m}");
+        assert_eq!(
+            drv.star1.state().age.to_bits(),
+            drv.star2.state().age.to_bits(),
+            "model {m}"
+        );
+        let mass_total = drv.state.m[0] + drv.state.m[1];
+        assert_rel("mass conservation", mass_total, m0_tot, 1.0e-15);
+        assert_rel("j_orb", rec.j_orb, rm["J_orb"], 1.0e-3);
+        assert_rel(
+            "separation",
+            rec.separation,
+            rm["binary_separation"] * RSUN,
+            1.0e-3,
+        );
+        assert_rel("period", rec.period / DAY_S, rm["period_days"], 1.0e-3);
+        assert_rel("jdot_gr", rec.jdot_gr, rm["jdot_gr"], 1.0e-3);
+        assert_rel("jdot_mb", rec.jdot_mb, rm["jdot_mb"], 2.0e-2);
+        let rl1_abs =
+            (rec.rl_relative_gap[0] - rm["rl_relative_overflow_1"]).abs();
+        let rl2_abs =
+            (rec.rl_relative_gap[1] - rm["rl_relative_overflow_2"]).abs();
+        assert!(
+            rl1_abs <= 5.0e-3,
+            "model {m}: rl1 got={:.6e} expected={:.6e} diff={rl1_abs:.3e}",
+            rec.rl_relative_gap[0],
+            rm["rl_relative_overflow_1"],
+        );
+        assert!(
+            rl2_abs <= 5.0e-3,
+            "model {m}: rl2 got={:.6e} expected={:.6e} diff={rl2_abs:.3e}",
+            rec.rl_relative_gap[1],
+            rm["rl_relative_overflow_2"],
+        );
+        max_jorb_err = max_jorb_err
+            .max((rec.j_orb - rm["J_orb"]).abs() / rm["J_orb"].abs());
+        max_sep_err = max_sep_err.max(
+            (rec.separation - rm["binary_separation"] * RSUN).abs()
+                / (rm["binary_separation"] * RSUN).abs(),
+        );
+        max_per_err = max_per_err.max(
+            (rec.period / DAY_S - rm["period_days"]).abs()
+                / rm["period_days"].abs(),
+        );
+        max_jgr_rel = max_jgr_rel
+            .max((rec.jdot_gr - rm["jdot_gr"]).abs() / rm["jdot_gr"].abs());
+        max_jmb_rel = max_jmb_rel
+            .max((rec.jdot_mb - rm["jdot_mb"]).abs() / rm["jdot_mb"].abs());
+        max_rl1_abs = max_rl1_abs.max(rl1_abs);
+        max_rl2_abs = max_rl2_abs.max(rl2_abs);
+    }
+
+    // Change marks over 20 -> 30 (<= 3%).
+    let delta_jorb_err = ((drv.state.angular_momentum_j - j20)
+        - (r30["J_orb"] - r20["J_orb"]))
+        .abs()
+        / (r30["J_orb"] - r20["J_orb"]).abs();
+    let delta_sep_err = ((drv.state.separation - a20)
+        - (r30["binary_separation"] - r20["binary_separation"]) * RSUN)
+        .abs()
+        / ((r30["binary_separation"] - r20["binary_separation"]) * RSUN).abs();
+    let delta_per_err = ((drv.state.period - p20)
+        - (r30["period_days"] - r20["period_days"]) * DAY_S)
+        .abs()
+        / ((r30["period_days"] - r20["period_days"]) * DAY_S).abs();
+    assert_rel(
+        "delta J_orb",
+        drv.state.angular_momentum_j - j20,
+        r30["J_orb"] - r20["J_orb"],
+        0.03,
+    );
+    assert_rel(
+        "delta a",
+        drv.state.separation - a20,
+        (r30["binary_separation"] - r20["binary_separation"]) * RSUN,
+        0.03,
+    );
+    assert_rel(
+        "delta P",
+        drv.state.period - p20,
+        (r30["period_days"] - r20["period_days"]) * DAY_S,
+        0.03,
+    );
+
+    // --- ZAMS startup window: models 1 -> 11 (start of 1 -> 2 is model 2) ---
+    let sched_zams: Vec<f64> = (2..=11)
+        .map(|m| {
+            let prev = row_by_model(&hist, m - 1)["age"];
+            let cur = row_by_model(&hist, m)["age"];
+            (cur - prev) * SECYER
+        })
+        .collect();
+    let r1 = row_by_model(&hist, 1);
+    let (z1, zc1, zsp1) = load_captured_star(&dir, 1, 2, sched_zams.clone());
+    let (z2, zc2, zsp2) = load_captured_star(&dir, 2, 2, sched_zams);
+    let mut zdrv = BinaryDriver::new(
+        z1,
+        z2,
+        [zc1.conv, zc2.conv],
+        [zsp1, zsp2],
+        r1["period_days"] * DAY_S,
+        r1.get("eccentricity").copied().unwrap_or(0.0),
+        BinaryControls::default(),
+    )
+    .expect("zams driver");
+    assert_rel(
+        "zams start age",
+        zdrv.state.age / SECYER,
+        r1["age"],
+        1.0e-12,
+    );
+    let mut max_zams_jgr_rel = 0.0_f64;
+    for m in 2..=11 {
+        let rm = row_by_model(&hist, m);
+        let BinaryOutcome::Accepted(rec) = zdrv.step().expect("zams step")
+        else {
+            panic!("unexpected termination at model {m}");
+        };
+        assert_eq!(rec.using_jdot_mb, [false, false], "model {m}");
+        assert_eq!(rec.jdot_mb, 0.0, "model {m}");
+        assert_rel("jdot_gr zams", rec.jdot_gr, rm["jdot_gr"], 1.0e-3);
+        max_zams_jgr_rel = max_zams_jgr_rel
+            .max((rec.jdot_gr - rm["jdot_gr"]).abs() / rm["jdot_gr"].abs());
+    }
+
+    // --- Free-step coupled 10-step run (20 -> 30, start of 20 -> 21 is model 21) ---
+    let (f1, fc1, fsp1) = load_captured_star(&dir, 1, 21, Vec::new());
+    let (f2, fc2, fsp2) = load_captured_star(&dir, 2, 21, Vec::new());
+    let mut fdrv = BinaryDriver::new(
+        f1,
+        f2,
+        [fc1.conv, fc2.conv],
+        [fsp1, fsp2],
+        r20["period_days"] * DAY_S,
+        r20.get("eccentricity").copied().unwrap_or(0.0),
+        BinaryControls::default(),
+    )
+    .expect("free driver");
+    assert_rel("start age", fdrv.state.age / SECYER, r20["age"], 1.0e-12);
+    let mut max_free_p_rel = 0.0_f64;
+    for _ in 0..10 {
+        let BinaryOutcome::Accepted(rec) = fdrv.step().expect("free step")
+        else {
+            panic!("unexpected termination in free-step run");
+        };
+        assert_eq!(
+            fdrv.star1.state().dt.to_bits(),
+            fdrv.star2.state().dt.to_bits()
+        );
+        let age_yr = rec.age / SECYER;
+        if let Some(pair) = hist
+            .windows(2)
+            .find(|w| w[0]["age"] <= age_yr && age_yr <= w[1]["age"])
+        {
+            let t = (age_yr - pair[0]["age"])
+                / (pair[1]["age"] - pair[0]["age"]).max(1.0e-30);
+            let p_interp = pair[0]["period_days"]
+                + t * (pair[1]["period_days"] - pair[0]["period_days"]);
+            assert_rel(
+                "free-step period",
+                rec.period / DAY_S,
+                p_interp,
+                2.0e-3,
+            );
+            max_free_p_rel = max_free_p_rel
+                .max((rec.period / DAY_S - p_interp).abs() / p_interp.abs());
+        }
+    }
+    eprintln!(
+        "test_2b worst errors: dJ={delta_jorb_err:.3e} da={delta_sep_err:.3e} dP={delta_per_err:.3e} \
+         J={max_jorb_err:.3e} a={max_sep_err:.3e} P={max_per_err:.3e} \
+         jgr={max_jgr_rel:.3e} jmb={max_jmb_rel:.3e} \
+         rl1={max_rl1_abs:.3e} rl2={max_rl2_abs:.3e} \
+         zams_jgr={max_zams_jgr_rel:.3e} free_P={max_free_p_rel:.3e}"
+    );
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn test_2c_capture_orbit_isolation() {
+    let Some(dir) = binary_capture_dir("test_2c_capture_orbit_isolation")
+    else {
+        return;
+    };
+    let trace = dir.join("trace");
+    let bhist = parse_binary_history(&trace.join("binary_history.data"));
+    let s1hist =
+        parse_binary_history(&trace.join("LOGS1").join("history.data"));
+    let s2hist =
+        parse_binary_history(&trace.join("LOGS2").join("history.data"));
+
+    let b20 = row_by_model(&bhist, 20);
+    let l1_20 = row_by_model(&s1hist, 20);
+    let l2_20 = row_by_model(&s2hist, 20);
+    let mut st = BinaryState::from_period(
+        [b20["star_1_mass"] * MSUN, b20["star_2_mass"] * MSUN],
+        [exp10(l1_20["log_R"]) * RSUN, exp10(l2_20["log_R"]) * RSUN],
+        b20["period_days"] * DAY_S,
+        b20.get("eccentricity").copied().unwrap_or(0.0),
+    )
+    .expect("initial state");
+    st.model_number = 20;
+    st.age = b20["age"] * SECYER;
+    // Seed exact captured J_orb, separation, and Roche lobes for isolation.
+    st.angular_momentum_j = b20["J_orb"];
+    st.separation = b20["binary_separation"] * RSUN;
+    st.rl = [b20["rl_1"] * RSUN, b20["rl_2"] * RSUN];
+    st.rl_relative_gap =
+        [b20["rl_relative_overflow_1"], b20["rl_relative_overflow_2"]];
+
+    let ctrl = BinaryControls::default();
+    let mut max_jorb_err = 0.0_f64;
+    let mut max_sep_err = 0.0_f64;
+    let mut max_per_err = 0.0_f64;
+
+    for m in 21..=30 {
+        let b_prev = row_by_model(&bhist, m - 1);
+        let b_cur = row_by_model(&bhist, m);
+        let l1_prev = row_by_model(&s1hist, m - 1);
+        let l2_prev = row_by_model(&s2hist, m - 1);
+        let l1_cur = row_by_model(&s1hist, m);
+        let l2_cur = row_by_model(&s2hist, m);
+        let dt = (b_cur["age"] - b_prev["age"]) * SECYER;
+        let inp = DetachedOrbitInputs {
+            m_new: [b_cur["star_1_mass"] * MSUN, b_cur["star_2_mass"] * MSUN],
+            r_new: [
+                exp10(l1_cur["log_R"]) * RSUN,
+                exp10(l2_cur["log_R"]) * RSUN,
+            ],
+            qconv_core: [
+                l1_prev["mass_conv_core"] / b_prev["star_1_mass"],
+                l2_prev["mass_conv_core"] / b_prev["star_2_mass"],
+            ],
+            qconv_env: [
+                l1_prev["conv_mx1_top"] - l1_prev["conv_mx1_bot"],
+                l2_prev["conv_mx1_top"] - l2_prev["conv_mx1_bot"],
+            ],
+            env_mass_msun: [
+                b_cur["star_1_mass"] - l1_cur["he_core_mass"],
+                b_cur["star_2_mass"] - l2_cur["he_core_mass"],
+            ],
+            dt,
+        };
+        let DetachedOrbitStep::Advanced(adv) =
+            advance_detached_orbit_step(&st, &inp, &ctrl).expect("orbit step")
+        else {
+            panic!("unexpected negative J at model {m}");
+        };
+        assert!(
+            adv.hard_limit.is_none(),
+            "unexpected hard limit at model {m}: {:?}",
+            adv.hard_limit
+        );
+        assert_eq!(adv.next.using_jdot_mb, [true, false], "model {m}");
+        assert_rel(
+            "iso j_orb",
+            adv.next.angular_momentum_j,
+            b_cur["J_orb"],
+            1.0e-12,
+        );
+        assert_rel(
+            "iso separation",
+            adv.next.separation,
+            b_cur["binary_separation"] * RSUN,
+            1.0e-12,
+        );
+        assert_rel(
+            "iso period",
+            adv.next.period / DAY_S,
+            b_cur["period_days"],
+            1.0e-12,
+        );
+        max_jorb_err = max_jorb_err.max(
+            (adv.next.angular_momentum_j - b_cur["J_orb"]).abs()
+                / b_cur["J_orb"].abs(),
+        );
+        max_sep_err = max_sep_err.max(
+            (adv.next.separation - b_cur["binary_separation"] * RSUN).abs()
+                / (b_cur["binary_separation"] * RSUN).abs(),
+        );
+        max_per_err = max_per_err.max(
+            (adv.next.period / DAY_S - b_cur["period_days"]).abs()
+                / b_cur["period_days"].abs(),
+        );
+        st = adv.next;
+    }
+    eprintln!(
+        "test_2c_capture worst errors (m=21..30): J={max_jorb_err:.3e} a={max_sep_err:.3e} P={max_per_err:.3e}"
+    );
+}
