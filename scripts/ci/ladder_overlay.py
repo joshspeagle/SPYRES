@@ -65,7 +65,10 @@ from case_run_inputs import (
 
 SCHEMA = "spyres-ladder-overlay/1"
 RESULT_SCHEMA = "spyres-ladder-result/1"
-ALLOWED_SECTIONS: tuple[str, ...] = ("star_job", "eos", "kap", "controls")
+STAR_SECTIONS: tuple[str, ...] = ("star_job", "eos", "kap", "controls")
+BINARY_SECTIONS: tuple[str, ...] = ("binary_job", "binary_controls")
+ALLOWED_SECTIONS: tuple[str, ...] = STAR_SECTIONS
+ALLOWED_BINARY_SECTIONS: tuple[str, ...] = STAR_SECTIONS + BINARY_SECTIONS
 MAX_POINTS = 16
 DEFAULT_MAX_RSS_GB = 5.5
 
@@ -82,6 +85,14 @@ _DO_ONE_RE = re.compile(r"^\s*do_one\s+(['\"]?)([A-Za-z0-9_.-]+)\1(?:\s|$)")
 _EXTRA_INLIST_RE = re.compile(
     r"^\s*extra_([a-z_]+)_inlist_name\s*\(\s*1\s*\)\s*=\s*"
     r"['\"]([A-Za-z0-9_.-]+)['\"]",
+    re.IGNORECASE,
+)
+_INLIST_NAMES_RE = re.compile(
+    r"^\s*inlist_names\s*\(\s*([12])\s*\)\s*=\s*['\"]([^'\"]+)['\"]",
+    re.IGNORECASE,
+)
+_EVOLVE_BOTH_RE = re.compile(
+    r"^\s*evolve_both_stars\s*=\s*\.(true|false)\.",
     re.IGNORECASE,
 )
 _READ_EXTRA_RE = re.compile(
@@ -144,20 +155,32 @@ def _validate_case(raw: str, known: set[tuple[str, str]]) -> tuple[str, str]:
     return suite, case
 
 
-def _validate_overlay_mapping(raw: object, *, label: str) -> OverlayMap:
+def _allowed_sections_for_suite(suite: str) -> tuple[str, ...]:
+    if suite == "binary":
+        return ALLOWED_BINARY_SECTIONS
+    return STAR_SECTIONS
+
+
+def _validate_overlay_mapping(
+    raw: object,
+    *,
+    label: str,
+    suite: str = "star",
+) -> OverlayMap:
     if not isinstance(raw, Mapping):
         raise InputError(
             f"{label} must be a JSON object mapping namelist section to keys"
         )
+    allowed_sections = _allowed_sections_for_suite(suite)
     out: OverlayMap = {}
     for raw_sec, raw_items in raw.items():
         if not isinstance(raw_sec, str):
             raise InputError(f"{label}: section name must be a string")
         sec = raw_sec.strip().lower()
-        if sec not in ALLOWED_SECTIONS:
+        if sec not in allowed_sections:
             raise InputError(
-                f"{label}: section {raw_sec!r} is not allowed "
-                f"(allowed: {', '.join(ALLOWED_SECTIONS)})"
+                f"{label}: section {raw_sec!r} is not allowed for suite "
+                f"{suite!r} (allowed: {', '.join(allowed_sections)})"
             )
         if not isinstance(raw_items, Mapping):
             raise InputError(
@@ -306,21 +329,27 @@ def plan(env: Mapping[str, str], root: pathlib.Path) -> dict[str, str]:
     if raw_base:
         parsed_base = _loads_strict_json(raw_base, label="base_overlay_json")
         base_overlay = _validate_overlay_mapping(
-            parsed_base, label="base_overlay_json"
+            parsed_base, label="base_overlay_json", suite=suite
         )
 
     if history_interval_one:
-        ctrl = base_overlay.get("controls", {})
-        hi_keys = [k for k in ctrl if k.lower() == "history_interval"]
-        if hi_keys:
-            if ctrl[hi_keys[0]] != 1:
-                raise InputError(
-                    "history_interval_one=true conflicts with "
-                    f"base_overlay_json.controls.{hi_keys[0]}="
-                    f"{ctrl[hi_keys[0]]!r}"
-                )
-        else:
-            base_overlay.setdefault("controls", {})["history_interval"] = 1
+        hi_sections = (
+            ("binary_controls", "controls")
+            if suite == "binary"
+            else ("controls",)
+        )
+        for hi_sec in hi_sections:
+            sec_map = base_overlay.get(hi_sec, {})
+            hi_keys = [k for k in sec_map if k.lower() == "history_interval"]
+            if hi_keys:
+                if sec_map[hi_keys[0]] != 1:
+                    raise InputError(
+                        "history_interval_one=true conflicts with "
+                        f"base_overlay_json.{hi_sec}.{hi_keys[0]}="
+                        f"{sec_map[hi_keys[0]]!r}"
+                    )
+            else:
+                base_overlay.setdefault(hi_sec, {})["history_interval"] = 1
 
     raw_overlays = env.get("OVERLAYS_JSON", "").strip()
     if not raw_overlays:
@@ -390,7 +419,9 @@ def plan(env: Mapping[str, str], root: pathlib.Path) -> dict[str, str]:
         seen_labels.add(label)
 
         point_overlay = _validate_overlay_mapping(
-            item["overlay"], label=f"overlays_json[{idx}].overlay"
+            item["overlay"],
+            label=f"overlays_json[{idx}].overlay",
+            suite=suite,
         )
         merged = _merge_overlays(base_overlay, point_overlay, label=label)
         if not merged:
@@ -442,7 +473,10 @@ def _strip_fortran_comment(line: str) -> str:
 
 
 def _resolve_target_inlist(
-    case_dir: pathlib.Path, explicit: str
+    case_dir: pathlib.Path,
+    explicit: str,
+    *,
+    allowed_sections: tuple[str, ...] = STAR_SECTIONS,
 ) -> pathlib.Path:
     """Resolve the target namelist file inside ``case_dir``."""
     if explicit:
@@ -475,13 +509,13 @@ def _resolve_target_inlist(
         raise InputError(f"inferred target inlist not found: {cand}")
 
     # Follow one header hop (e.g. inlist_1.3M_ms_high_Z_header ->
-    # inlist_1.3M_ms_high_Z) when extra_*_inlist_name(1) names a single file
-    # for the allowed sections.
+    # inlist_1.3M_ms_high_Z, or binary inlist -> inlist_project) when
+    # extra_*_inlist_name(1) names a single file for the allowed sections.
     extras: set[str] = set()
     for raw_line in cand.read_text(encoding="utf-8").splitlines():
         code = _strip_fortran_comment(raw_line)
         match = _EXTRA_INLIST_RE.match(code)
-        if match and match.group(1).lower() in ALLOWED_SECTIONS:
+        if match and match.group(1).lower() in allowed_sections:
             extras.add(match.group(2))
     if len(extras) == 1:
         extra_name = _validate_target_inlist_name(next(iter(extras)))
@@ -497,6 +531,62 @@ def _resolve_target_inlist(
             f"{sorted(extras)}; pass target_inlist explicitly"
         )
     return cand
+
+
+def _resolve_binary_star_inlists(
+    case_dir: pathlib.Path,
+    project_path: pathlib.Path,
+    binary_overlay: OverlayMap,
+) -> list[pathlib.Path]:
+    """Resolve evolved star inlist paths from a binary project inlist."""
+    inlist_names: dict[int, str] = {}
+    evolve_both = False
+    cur_sec: str | None = None
+    for raw_line in project_path.read_text(encoding="utf-8").splitlines():
+        code = _strip_fortran_comment(raw_line)
+        if cur_sec is None:
+            sec_match = _SECTION_START_RE.match(code)
+            if sec_match:
+                sec = sec_match.group(1).lower()
+                if not re.search(r"(?:^|\s)/(?:\s|$)", sec_match.group(2)):
+                    cur_sec = sec
+            continue
+        if re.match(r"^\s*/(?:\s|$)", code):
+            cur_sec = None
+            continue
+        if cur_sec != "binary_job":
+            continue
+        name_match = _INLIST_NAMES_RE.match(code)
+        if name_match:
+            slot = int(name_match.group(1))
+            inlist_names[slot] = _validate_target_inlist_name(
+                name_match.group(2)
+            )
+            continue
+        both_match = _EVOLVE_BOTH_RE.match(code)
+        if both_match:
+            evolve_both = both_match.group(1).lower() == "true"
+
+    bj_ov = binary_overlay.get("binary_job", {})
+    for key, val in bj_ov.items():
+        if key.lower() == "evolve_both_stars" and isinstance(val, bool):
+            evolve_both = val
+
+    star_slots = (1, 2) if evolve_both else (1,)
+    resolved: list[pathlib.Path] = []
+    for slot in star_slots:
+        fname = inlist_names.get(slot, f"inlist{slot}")
+        if not fname:
+            continue
+        cand = case_dir / _validate_target_inlist_name(fname)
+        if not cand.is_file():
+            raise InputError(
+                f"{project_path.name}: inlist_names({slot}) points to "
+                f"missing star inlist {cand}"
+            )
+        if cand not in resolved:
+            resolved.append(cand)
+    return resolved
 
 
 def _apply_overlay_to_inlist(
@@ -737,49 +827,123 @@ def prepare(
             overlay["controls"]["history_interval"] = 1
     elif mode == "point":
         parsed = _loads_strict_json(overlay_json, label="overlay_json")
-        overlay = _validate_overlay_mapping(parsed, label="overlay_json")
+        overlay = _validate_overlay_mapping(
+            parsed, label="overlay_json", suite=suite
+        )
     else:
         raise InputError(f"unknown prepare mode: {mode!r}")
 
-    target_path = _resolve_target_inlist(dst_case, target_inlist_name)
-    orig_bytes = target_path.read_bytes()
-    orig_text = orig_bytes.decode("utf-8")
-    patched_text, rendered = _apply_overlay_to_inlist(
-        orig_text, overlay, inlist_name=target_path.name
-    )
-    patched_bytes = patched_text.encode("utf-8")
-    # copytree(symlinks=True) preserves symlinked inlists; unlink first so
-    # patching never mutates the symlink target in the source tree.
-    if target_path.is_symlink():
-        target_path.unlink()
-    target_path.write_bytes(patched_bytes)
+    def _patch_one(
+        path: pathlib.Path, file_overlay: OverlayMap
+    ) -> tuple[dict[str, object], dict[str, dict[str, str]]]:
+        orig_b = path.read_bytes()
+        orig_t = orig_b.decode("utf-8")
+        patched_t, file_rendered = _apply_overlay_to_inlist(
+            orig_t, file_overlay, inlist_name=path.name
+        )
+        patched_b = patched_t.encode("utf-8")
+        # copytree(symlinks=True) preserves symlinked inlists; unlink first so
+        # patching never mutates the symlink target in the source tree.
+        if path.is_symlink():
+            path.unlink()
+        path.write_bytes(patched_b)
+        file_diff = "".join(
+            difflib.unified_diff(
+                orig_t.splitlines(keepends=True),
+                patched_t.splitlines(keepends=True),
+                fromfile=f"a/{path.name}",
+                tofile=f"b/{path.name}",
+            )
+        )
+        entry: dict[str, object] = {
+            "path": path.name,
+            "sections": sorted(file_overlay),
+            "original_sha256": _sha256_bytes(orig_b),
+            "patched_sha256": _sha256_bytes(patched_b),
+            "unified_diff": file_diff,
+        }
+        return entry, file_rendered
 
     canonical = _canonical_json(overlay)
-    diff = "".join(
-        difflib.unified_diff(
-            orig_text.splitlines(keepends=True),
-            patched_text.splitlines(keepends=True),
-            fromfile=f"a/{target_path.name}",
-            tofile=f"b/{target_path.name}",
+    if suite == "binary" and not target_inlist_name:
+        project_path = _resolve_target_inlist(
+            dst_case, "", allowed_sections=BINARY_SECTIONS
         )
-    )
-    record: dict[str, object] = {
-        "schema": SCHEMA,
-        "accuracy_only": True,
-        "timing_comparable": False,
-        "mode": mode,
-        "suite": suite,
-        "case": case,
-        "label": label,
-        "target_inlist": target_path.name,
-        "photo_restart_model": photo_model,
-        "overlay": overlay,
-        "rendered_overlay": rendered,
-        "overlay_sha256": _sha256_bytes(canonical.encode("utf-8")),
-        "original_inlist_sha256": _sha256_bytes(orig_bytes),
-        "patched_inlist_sha256": _sha256_bytes(patched_bytes),
-        "unified_diff": diff,
-    }
+        binary_overlay: OverlayMap = {
+            sec: items
+            for sec, items in overlay.items()
+            if sec in BINARY_SECTIONS
+        }
+        star_overlay: OverlayMap = {
+            sec: items for sec, items in overlay.items() if sec in STAR_SECTIONS
+        }
+        proj_orig_bytes = project_path.read_bytes()
+        proj_orig_sha = _sha256_bytes(proj_orig_bytes)
+        proj_patched_sha = proj_orig_sha
+
+        patched_files: list[dict[str, object]] = []
+        rendered: dict[str, dict[str, str]] = {}
+        diffs: list[str] = []
+        if binary_overlay:
+            entry, part_rendered = _patch_one(project_path, binary_overlay)
+            proj_patched_sha = str(entry["patched_sha256"])
+            patched_files.append(entry)
+            rendered.update(part_rendered)
+            diffs.append(str(entry["unified_diff"]))
+        if star_overlay:
+            star_paths = _resolve_binary_star_inlists(
+                dst_case, project_path, binary_overlay
+            )
+            for spath in star_paths:
+                entry, part_rendered = _patch_one(spath, star_overlay)
+                patched_files.append(entry)
+                rendered.update(part_rendered)
+                diffs.append(str(entry["unified_diff"]))
+        if not patched_files:
+            raise InputError("overlay has no assignments to apply")
+
+        record: dict[str, object] = {
+            "schema": SCHEMA,
+            "accuracy_only": True,
+            "timing_comparable": False,
+            "mode": mode,
+            "suite": suite,
+            "case": case,
+            "label": label,
+            "target_inlist": project_path.name,
+            "photo_restart_model": photo_model,
+            "overlay": overlay,
+            "rendered_overlay": rendered,
+            "overlay_sha256": _sha256_bytes(canonical.encode("utf-8")),
+            "original_inlist_sha256": proj_orig_sha,
+            "patched_inlist_sha256": proj_patched_sha,
+            "unified_diff": "".join(diffs),
+            "patched_files": patched_files,
+        }
+    else:
+        target_path = _resolve_target_inlist(
+            dst_case,
+            target_inlist_name,
+            allowed_sections=_allowed_sections_for_suite(suite),
+        )
+        entry, rendered = _patch_one(target_path, overlay)
+        record = {
+            "schema": SCHEMA,
+            "accuracy_only": True,
+            "timing_comparable": False,
+            "mode": mode,
+            "suite": suite,
+            "case": case,
+            "label": label,
+            "target_inlist": target_path.name,
+            "photo_restart_model": photo_model,
+            "overlay": overlay,
+            "rendered_overlay": rendered,
+            "overlay_sha256": _sha256_bytes(canonical.encode("utf-8")),
+            "original_inlist_sha256": entry["original_sha256"],
+            "patched_inlist_sha256": entry["patched_sha256"],
+            "unified_diff": entry["unified_diff"],
+        }
 
     out_dir.mkdir(parents=True, exist_ok=True)
     record_path = out_dir / "overlay_record.json"
