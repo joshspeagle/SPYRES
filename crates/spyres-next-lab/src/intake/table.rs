@@ -90,7 +90,7 @@ const INERT_PREFIXES: &[&str] = &[
 
 /// `&star_job` controls that act only when the start model is built or
 /// loaded, before the capture the run starts from.
-const START_ONLY: &[&str] = &[
+pub(crate) const START_ONLY: &[&str] = &[
     "load_saved_model",
     "load_model_filename",
     "set_initial_model_number",
@@ -121,7 +121,7 @@ const XA_LIMITS: &[&str] = &[
 
 /// Stop conditions MESA checks that the run does not (`#2225`, P11), and
 /// that the history row cannot test: refused when set.
-const STOPS_NOT_IMPLEMENTED: &[&str] = &[
+pub(crate) const STOPS_NOT_IMPLEMENTED: &[&str] = &[
     "lnuc_div_l_zams_limit",
     "stop_near_zams",
     "max_abs_rel_run_e_err",
@@ -159,6 +159,10 @@ const STOPS_NOT_REACHED: &[(&str, StopTest)] = &[
         (v > 0.0).then_some(Reach::MassAtLeast(v))
     }),
 ];
+
+pub(crate) fn is_stop_not_reached(name: &str) -> bool {
+    STOPS_NOT_REACHED.iter().any(|(m, _)| *m == name)
+}
 
 /// MESA's burning-gradient factors of the mesh (`mesh_dlog_<cat>_dlogP_extra`,
 /// `adjust_mesh_support.f90:125-148`), one per category.
@@ -508,7 +512,7 @@ const STEP_RULES: &[(&str, f64, &str)] = &[
 /// MESA's time-dependent convection controls (`star/defaults/
 /// controls.defaults:2343-2426`), read with `MLT_option = 'TDC'`
 /// ([`mlt_option`], [`tdc_control`]).
-const TDC: &[&str] = &[
+pub(crate) const TDC: &[&str] = &[
     "tdc_alpha_d",
     "tdc_alpha_r",
     "tdc_alpha_pt",

@@ -39,6 +39,7 @@ use std::path::{Path, PathBuf};
 use spyres_next_engine::error::ConfigError;
 use spyres_schema::ControlValue;
 
+pub(crate) use table::{is_stop_not_reached, STOPS_NOT_IMPLEMENTED, TDC};
 pub use table::{table_names, CaseStops, NAMED};
 
 use read::{Defaults, Effective, Entry, FType};
@@ -410,19 +411,7 @@ impl CaseConfig {
             }
         }
         limit_lines(&limits, &eff, &owned, &mut lines);
-        // One run-time test per control that asks for a feature not yet
-        // reached.
-        for l in &lines {
-            if let Class::NotReached { key, why, reach } = &l.class {
-                if !cfg.not_reached.iter().any(|g| g.control == *key) {
-                    cfg.not_reached.push(NotReached {
-                        control: key.clone(),
-                        reach: *reach,
-                        lacks: why.clone(),
-                    });
-                }
-            }
-        }
+        push_not_reached(&lines, &mut cfg);
         cfg.mesa_limits = true;
         cfg.mesa_controls = limits;
         Ok(Self {
@@ -509,6 +498,21 @@ impl CaseConfig {
         }
         case.report.allowed = allow.to_vec();
         Ok(case)
+    }
+}
+
+fn push_not_reached(lines: &[Line], cfg: &mut StarConfig) {
+    // One run-time test per control that asks for a feature not yet reached.
+    for l in lines {
+        if let Class::NotReached { key, why, reach } = &l.class {
+            if !cfg.not_reached.iter().any(|g| g.control == *key) {
+                cfg.not_reached.push(NotReached {
+                    control: key.clone(),
+                    reach: *reach,
+                    lacks: why.clone(),
+                });
+            }
+        }
     }
 }
 
