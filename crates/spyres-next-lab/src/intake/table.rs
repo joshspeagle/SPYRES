@@ -2333,7 +2333,7 @@ pub fn classify(
             "new_z" if !at_default(name) => Some(new_z(v)),
             n if START_ONLY.contains(&n) || n.starts_with("pre_ms_") => {
                 Some(Class::Borrowed(
-                    "start state: the frozen engine's capture of this case"
+                    "start state: the case's start (its saved model, or the frozen engine's capture)"
                         .to_owned(),
                 ))
             }
@@ -2906,7 +2906,7 @@ pub fn classify(
             }
         }
         "initial_mass" | "initial_z" | "initial_y" | "initial_he3" => Class::Borrowed(
-            "start state: the frozen engine's capture of this case".to_owned(),
+            "start state: the case's start (its saved model, or the frozen engine's capture)".to_owned(),
         ),
         n if XA_LIMITS.contains(&n) => {
             if at_default(n) {

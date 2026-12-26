@@ -1579,3 +1579,352 @@ mod frozen_lgl {
         );
     }
 }
+
+/// `set_min_D_mix` in `check_dX` against the frozen engine on the same
+/// model: the frozen `set_mixing_info` gives `D_mix` and the mixing types
+/// with the floor off (this crate's input) and on (the oracle's `D_mix`),
+/// and the frozen `timestep_controller` the verdict. The floor
+/// (`mix_info.f90:241-249`), the cut-off and the boundary distance
+/// (`timestep.f90:530-559`) act together.
+mod frozen_min_d_mix {
+    use super::frozen::{frozen_base, QUIET};
+    use super::*;
+    use crate::glitches::MinDMix;
+    use crate::mixinfo::MixTable;
+    use crate::mlt::MixClass;
+    use spyres_const::MixingType;
+    use spyres_star::state::star_lib_namelist::set_control;
+    use spyres_star::{
+        set_mixing_info, timestep_controller, StarModel, TimestepAction,
+    };
+
+    const HE: usize = 2;
+
+    /// One try: the floor's settings (`None`: `set_min_D_mix` off), the
+    /// boundary distance (Msun) and the cell whose he4 drops by `1e-3`
+    /// against `dX_limit = 5e-4`; ratios below 1 report as 0.
+    #[derive(Clone, Copy)]
+    struct Case {
+        what: &'static str,
+        floor: Option<MinDMix>,
+        dist: f64,
+        cell: usize,
+        /// Whether the drop is checked (a ratio of 2), not skipped.
+        checked: bool,
+    }
+
+    /// The frozen model with the try's controls, and its mixing: pre-floor
+    /// `(D_mix, types)`, then the model after `set_mixing_info` with the
+    /// floor (its `xa_old`/`xa` set).
+    fn frozen(case: &Case) -> (Vec<f64>, Vec<MixingType>, StarModel) {
+        let mut m = frozen_base();
+        let set = |m: &mut StarModel, n: &str, v: &str| {
+            set_control(m, n, v).expect(n);
+        };
+        set(&mut m, "dX_limit_species(1)", "'he4'");
+        set(&mut m, "dX_limit(1)", "5d-4");
+        set(&mut m, "dX_limit_min_X(1)", "1d-3");
+        set(&mut m, "dX_mix_dist_limit", &format!("{:e}", case.dist));
+        set_mixing_info(&mut m).expect("mixing without the floor");
+        let (d0, t0) =
+            (m.d_mix[..m.nz].to_vec(), m.mixing_type[..m.nz].to_vec());
+        if let Some(f) = case.floor {
+            set(&mut m, "set_min_D_mix", ".true.");
+            set(&mut m, "min_D_mix", &format!("{:e}", f.min_d_mix));
+            set(
+                &mut m,
+                "mass_lower_limit_for_min_D_mix",
+                &format!("{:e}", f.mass_lower_msun),
+            );
+            set(
+                &mut m,
+                "mass_upper_limit_for_min_D_mix",
+                &format!("{:e}", f.mass_upper_msun),
+            );
+            set(
+                &mut m,
+                "min_center_Ye_for_min_D_mix",
+                &format!("{:e}", f.min_center_ye),
+            );
+            set_mixing_info(&mut m).expect("mixing with the floor");
+        }
+        let sp = m.species;
+        let (k, x) = (case.cell, m.xa[case.cell * sp + HE]);
+        m.xa_old[k * sp + HE] = x;
+        m.xa[k * sp + HE] = x - 1e-3;
+        (d0, t0, m)
+    }
+
+    fn verdict(m: &mut StarModel, what: &str) -> Result<f64, String> {
+        let (act, rep) = timestep_controller(m);
+        match act {
+            TimestepAction::KeepGoing => {
+                if rep.dt_limit_ratio > 0.0 {
+                    assert_eq!(rep.why_tlim, tlim::DX, "{what}");
+                }
+                Ok(rep.dt_limit_ratio)
+            }
+            TimestepAction::Retry(msg) => Err(msg),
+            other => panic!("{what}: {other:?}"),
+        }
+    }
+
+    fn class(t: MixingType) -> MixClass {
+        match t {
+            MixingType::NoMixing => MixClass::None,
+            MixingType::ConvectiveMixing => MixClass::Convective,
+            other => panic!("unexpected mixing type {other:?}"),
+        }
+    }
+
+    /// This crate's floor on the pre-floor mixing, then its `check_dX`
+    /// on the frozen model's cells: `(D_mix, floor_only, verdict)`.
+    fn ours(
+        case: &Case,
+        d0: &[f64],
+        t0: &[MixingType],
+        m: &StarModel,
+    ) -> (Vec<f64>, Vec<bool>, Result<f64, String>) {
+        let (nz, sp) = (m.nz, m.species);
+        let mut tab = MixTable {
+            d: d0.to_vec(),
+            class: t0.iter().map(|t| class(*t)).collect(),
+            m: m.m[..nz].to_vec(),
+            dq: m.dq[..nz].to_vec(),
+            ..MixTable::default()
+        };
+        let cat = spyres_chem::NuclideCatalog::builtin_ref();
+        let iso: Vec<_> = m.chem_id[..sp]
+            .iter()
+            .map(|c| cat.get_by_id(*c).expect("chem id"))
+            .collect();
+        #[allow(clippy::cast_precision_loss)]
+        let species = Arc::new(
+            Species::new(
+                iso.iter().map(|n| n.name.trim_end().to_owned()).collect(),
+                iso.iter().map(|n| n.z_plus_n as f64).collect(),
+                iso.iter().map(|n| n.z as f64).collect(),
+            )
+            .expect("species"),
+        );
+        let mut x0 = SpeciesMajor::zeros(sp, nz);
+        let mut x1 = SpeciesMajor::zeros(sp, nz);
+        for k in 0..nz {
+            for j in 0..sp {
+                x0.set(j, k, m.xa_old[k * sp + j]);
+                x1.set(j, k, m.xa[k * sp + j]);
+            }
+        }
+        if let Some(f) = &case.floor {
+            let az: Vec<(f64, f64)> =
+                (0..sp).map(|j| (species.a()[j], species.z()[j])).collect();
+            let xc: Vec<f64> = (0..sp).map(|j| x1.get(j, nz - 1)).collect();
+            tab.apply_min_d_mix(f, crate::glitches::ye(&xc, &az), M_SUN);
+        }
+        let floor_only = if tab.floor_only.is_empty() {
+            vec![false; nz]
+        } else {
+            tab.floor_only.clone()
+        };
+        let a = State {
+            dm: m.dm[..nz].to_vec(),
+            ln_rho: m.lnd[..nz].to_vec(),
+            ln_t: m.ln_t[..nz].to_vec(),
+            ln_r: m.ln_r[..nz].to_vec(),
+            lum: m.lum[..nz].to_vec(),
+            x: x0,
+            ..State::default()
+        };
+        let b = State { x: x1, ..a.clone() };
+        let mut c = MesaLimitControls::default();
+        for n in QUIET {
+            c.set_text(n, "-1").expect(n);
+        }
+        c.set_text("dX_limit_species(1)", "'he4'").expect("species");
+        c.set_text("dX_limit(1)", "5d-4").expect("limit");
+        c.set_text("dX_limit_min_X(1)", "1d-3").expect("min X");
+        c.set_text("dX_mix_dist_limit", &format!("{:e}", case.dist))
+            .expect("dist");
+        if case.floor.is_some() {
+            c.set_text("set_min_D_mix", ".true.").expect("floor");
+        }
+        let mut mixed: Vec<bool> = tab.d.iter().map(|d| *d > 0.0).collect();
+        mixed.push(false);
+        let lim = MesaLimits::new(
+            true,
+            c,
+            Some(Arc::new(Mutex::new(mixed))),
+            species,
+        )
+        .with_lnuc_div_l(Some(Arc::new(AtomicU64::new(1.0_f64.to_bits()))))
+        .with_burn_powers(Some(Arc::new(Mutex::new(NO_BURN))))
+        .with_d_mix(
+            Some((
+                Arc::new(Mutex::new(tab.d.clone())),
+                Arc::new(Mutex::new(floor_only.clone())),
+            )),
+            Some(case.floor.unwrap_or_default()),
+        );
+        let v = match lim.evaluate(&a, &b, m.dt, false, false) {
+            Outcome::Ratios(r) => Ok(r[tlim::DX]),
+            Outcome::Retry(msg) => Err(msg),
+            Outcome::Stop(msg) => panic!("{}: {msg}", case.what),
+        };
+        (tab.d, floor_only, v)
+    }
+
+    #[test]
+    fn set_min_d_mix_in_check_dx_matches_the_frozen_engine() {
+        let probe = frozen(&Case {
+            what: "probe",
+            floor: None,
+            dist: 0.0,
+            cell: 0,
+            checked: false,
+        });
+        let (d0, t0, m0) = probe;
+        let nz = m0.nz;
+        // The convective core's top face: the outermost face of the
+        // centre's mixed region.
+        let top = (1..nz)
+            .rev()
+            .find(|&k| {
+                t0[k - 1] == MixingType::NoMixing
+                    && t0[k] != MixingType::NoMixing
+            })
+            .expect("core top");
+        let ye_c = m0.ye[nz - 1];
+        let msun = |k: usize| m0.m[k] / M_SUN;
+        let base = MinDMix::default();
+        let at_top = MinDMix {
+            min_d_mix: d0[top],
+            ..base
+        };
+        // A cell 0.02 Msun above the core's top (cells outwards from it).
+        let mut above = top;
+        while above > 0 && m0.m[above] < m0.m[top] + 0.02 * M_SUN {
+            above -= 1;
+        }
+        let cases = [
+            Case {
+                what: "floor off, cell outside the distance",
+                floor: None,
+                dist: 1e-2,
+                cell: above,
+                checked: true,
+            },
+            Case {
+                what: "floor off, cell inside the distance",
+                floor: None,
+                dist: 3e-2,
+                cell: above,
+                checked: false,
+            },
+            Case {
+                what: "floor beside the core, cell outside the distance",
+                floor: Some(base),
+                dist: 1e-2,
+                cell: above,
+                checked: true,
+            },
+            Case {
+                what: "floor beside the core, cell inside the distance",
+                floor: Some(base),
+                dist: 3e-2,
+                cell: above,
+                checked: false,
+            },
+            Case {
+                what: "cell under a face at exactly min_D_mix",
+                floor: Some(at_top),
+                dist: 0.0,
+                cell: top - 1,
+                checked: true,
+            },
+            Case {
+                what: "cell under a face just above min_D_mix",
+                floor: Some(MinDMix {
+                    min_d_mix: d0[top] * (1.0 - f64::EPSILON),
+                    ..base
+                }),
+                dist: 0.0,
+                cell: top - 1,
+                checked: false,
+            },
+            Case {
+                what: "central Ye at min_center_Ye",
+                floor: Some(MinDMix {
+                    min_center_ye: ye_c,
+                    ..at_top
+                }),
+                dist: 0.0,
+                cell: top - 1,
+                checked: true,
+            },
+            Case {
+                what: "central Ye just below min_center_Ye",
+                floor: Some(MinDMix {
+                    min_center_ye: ye_c + f64::EPSILON * ye_c,
+                    ..at_top
+                }),
+                dist: 0.0,
+                cell: top - 1,
+                checked: false,
+            },
+            Case {
+                what: "the floor between its mass limits, on cells",
+                floor: Some(MinDMix {
+                    mass_lower_msun: msun(top - 200),
+                    mass_upper_msun: msun(top - 600),
+                    ..base
+                }),
+                dist: 1e-2,
+                cell: top - 400,
+                checked: true,
+            },
+            Case {
+                what: "the floor between its mass limits, cell below it",
+                floor: Some(MinDMix {
+                    mass_lower_msun: msun(top - 200),
+                    mass_upper_msun: msun(top - 600),
+                    ..base
+                }),
+                dist: 0.0,
+                cell: top - 100,
+                checked: true,
+            },
+        ];
+        let mut checked = 0;
+        for case in cases {
+            let (d0, t0, mut m) = frozen(&case);
+            let (d, floor_only, got) = ours(&case, &d0, &t0, &m);
+            let want_d: Vec<u64> =
+                m.d_mix[..nz].iter().map(|v| v.to_bits()).collect();
+            let got_d: Vec<u64> = d.iter().map(|v| v.to_bits()).collect();
+            assert_eq!(got_d, want_d, "{}: D_mix", case.what);
+            let want_floor: Vec<bool> = (0..nz)
+                .map(|k| {
+                    t0[k] == MixingType::NoMixing
+                        && m.mixing_type[k] == MixingType::MinimumMixing
+                })
+                .collect();
+            assert_eq!(floor_only, want_floor, "{}: floor_only", case.what);
+            let want = verdict(&mut m, case.what);
+            match (&want, &got) {
+                (Ok(w), Ok(g)) => {
+                    assert_eq!(
+                        w.to_bits(),
+                        g.to_bits(),
+                        "{}: frozen {w}, rule {g}",
+                        case.what
+                    );
+                    assert_eq!(*w > 0.0, case.checked, "{}", case.what);
+                    checked += usize::from(case.checked);
+                }
+                _ => panic!("{}: frozen {want:?}, rule {got:?}", case.what),
+            }
+        }
+        // Cases on both sides of every edge.
+        assert_eq!(checked, 6);
+    }
+}
