@@ -256,6 +256,15 @@ models = "2099-2110"
 status = "ready"
 notes = "Captures models 2099-2110 solver calls (state_point = 'first_solver_call', carrying v, mlt_vc, eps_nuc, L, scalar dt) plus bundled standard_lgTmax.mod as step_start at m = 2099. Note: non_nuc_neu and eps_grav / dE/dt are not in the step dump AUX record."
 
+[[targets.windows]]
+label = "states-profiles"
+models = "2099-2110"
+profiles = true
+profile_columns = ["mlt_vc", "eps_mdot", "eps_grav_plus_eps_mdot", "ergs_error", "total_energy_start"]
+status = "ready"
+optional = true
+notes = "Staged-copy profile_interval = 1 capture over models 2099-2110 (state_point = 'step_end', 17-digit decimal round-off). Byte-identical history.data verified against un-profiled baseline."
+
 [[targets]]
 name = "c13"
 suite = "star"

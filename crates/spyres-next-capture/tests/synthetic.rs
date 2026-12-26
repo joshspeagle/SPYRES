@@ -683,3 +683,70 @@ fn manifest_validates_state_point_and_step_start_metadata() {
         Err(CaptureError::Manifest(_))
     ));
 }
+
+#[test]
+fn manifest_validates_step_end_profile_metadata() {
+    let cap = Capture::open(&fixture()).unwrap();
+    assert!(cap.manifest.step_end.is_none());
+
+    let raw = std::fs::read_to_string(fixture().join("manifest.toml")).unwrap();
+    let sha = "a".repeat(64);
+    let note = "lnT, lnR, and lnd come from printed base-10 log columns \
+        (logT, logR_cm, logRho) to 17-digit decimal round-off and must not \
+        be used for bit-exact binary64 checks.";
+    let with_se = format!(
+        "{raw}\n\
+         [[files]]\n\
+         path = \"trace/LOGS/profile1.data\"\n\
+         role = \"profile\"\n\
+         facility = \"profile\"\n\
+         sha256 = \"{sha}\"\n\
+         bytes = 42\n\
+         \n\
+         [step_end]\n\
+         state_point = \"step_end\"\n\
+         source = \"profile\"\n\
+         float_format = \"(1pes40.16e3, 1x)\"\n\
+         significant_digits = 17\n\
+         history_byte_identical = true\n\
+         history_sha256 = \"{sha}\"\n\
+         baseline_history_sha256 = \"{sha}\"\n\
+         precision_note = \"{note}\"\n\
+         files = [\"trace/LOGS/profile1.data\"]\n"
+    );
+    let parsed = spyres_next_capture::Manifest::parse(&with_se).unwrap();
+    let se = parsed.step_end.expect("expected [step_end]");
+    assert_eq!(se.state_point, "step_end");
+    assert_eq!(se.source, "profile");
+    assert_eq!(se.significant_digits, 17);
+    assert!(se.history_byte_identical);
+    assert_eq!(se.history_sha256, se.baseline_history_sha256);
+    assert_eq!(se.precision_note, note);
+    assert_eq!(se.files, vec!["trace/LOGS/profile1.data"]);
+
+    let bad_sha = "b".repeat(64);
+    let base_ok = format!("baseline_history_sha256 = \"{sha}\"");
+    let base_bad = format!("baseline_history_sha256 = \"{bad_sha}\"");
+    let note_ok = format!("precision_note = \"{note}\"");
+    for (old, new) in [
+        (
+            "history_byte_identical = true",
+            "history_byte_identical = false",
+        ),
+        (base_ok.as_str(), base_bad.as_str()),
+        (note_ok.as_str(), "precision_note = \"\""),
+        (
+            "files = [\"trace/LOGS/profile1.data\"]",
+            "files = [\"trace/LOGS/missing.data\"]",
+        ),
+    ] {
+        let bad = with_se.replacen(old, new, 1);
+        assert!(
+            matches!(
+                spyres_next_capture::Manifest::parse(&bad),
+                Err(CaptureError::Manifest(_))
+            ),
+            "expected Manifest error replacing {old:?} -> {new:?}"
+        );
+    }
+}
