@@ -43,7 +43,8 @@ GROUP_ORDER: tuple[tuple[str, str], ...] = (
         "Network species count or reaction kind unsupported",
     ),
     ("7_create_pre_ms_needs_capture", "create_pre_ms needs capture"),
-    ("8_other_error", "Other error"),
+    ("8_engine_error", "Engine error"),
+    ("9_other_error", "Other error"),
 )
 TSV_COLUMNS: tuple[str, ...] = (
     "group",
@@ -597,6 +598,9 @@ def classify_outcome(
     if run_txt:
         match = re.search(r"(?m)^mode [^;]+; stop: (.+)$", run_txt)
         stop = match.group(1).strip() if match else "exit_0"
+        stop_low = stop.lower()
+        if stop_low.startswith("engine error") or "panicked" in stop_low:
+            return "8_engine_error", stop
         req_tokens = {
             tok.strip()
             for tok in required_termination.split("|")
@@ -611,7 +615,12 @@ def classify_outcome(
             ):
                 return "1_reached_termination", f"{stop} (== MESA end)"
             return "2_max_model_number", stop
-        return "1_reached_termination", stop
+        if any(
+            re.search(rf"(?<!\w){re.escape(tok)}(?!\w)", stop, re.IGNORECASE)
+            for tok in req_tokens
+        ):
+            return "1_reached_termination", stop
+        return "9_other_error", stop
     if timed_out:
         return (
             "3_timeout",
@@ -629,7 +638,10 @@ def classify_outcome(
         return "6_network_unsupported", re.sub(r"^Error:\s*", "", err)
     if "create_pre_main_sequence_model" in err:
         return "7_create_pre_ms_needs_capture", re.sub(r"^Error:\s*", "", err)
-    return "8_other_error", re.sub(r"^Error:\s*", "", err)
+    err_low = err.lower()
+    if "engine error:" in err_low or "panicked" in err_low:
+        return "8_engine_error", re.sub(r"^Error:\s*", "", err)
+    return "9_other_error", re.sub(r"^Error:\s*", "", err)
 
 
 def _find_load_model(case_dir: pathlib.Path, header_name: str) -> str | None:
