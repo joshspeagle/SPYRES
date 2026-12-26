@@ -399,7 +399,7 @@ def _controls_chain(
 
 def _inject_controls_overrides(
     path: pathlib.Path,
-    overrides: Sequence[tuple[str, int]],
+    overrides: Sequence[tuple[str, int | str]],
 ) -> None:
     """Inserts overrides before the closing ``/`` of the last ``&controls``."""
     lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
@@ -475,6 +475,7 @@ def _stage_profile_mesa_dir(
     _inject_controls_overrides(
         target_inlist,
         [
+            ("write_profiles_flag", ".true."),
             ("profile_interval", window.profile_interval),
             ("max_num_profile_models", max_models),
         ],
@@ -1023,6 +1024,8 @@ def execute(
             )
         _stage_profile_mesa_dir(mesa_dir, run.target, run.window, stage_dir)
         staged_argv = _argv_replace_flag(run.argv, "--mesa-dir", str(stage_dir))
+        if "--write-profiles" not in staged_argv:
+            staged_argv = (*staged_argv, "--write-profiles")
         with (sdir / "engine.log").open("w", encoding="utf-8") as log:
             proc = subprocess.run(
                 list(staged_argv),

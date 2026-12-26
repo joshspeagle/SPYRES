@@ -11,9 +11,11 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import pathlib
 import re
 import shlex
+import shutil
 import sys
 import tomllib
 from types import ModuleType
@@ -1752,6 +1754,7 @@ def test_staged_profile_step_end_capture_and_validation(
     assert (stage / "star" / "test_suite" / "other_case").is_symlink()
     assert not (dst_case / "inlist_main").is_symlink()
     staged_main = (dst_case / "inlist_main").read_text()
+    assert "write_profiles_flag = .true." in staged_main
     assert "profile_interval = 1" in staged_main
     assert "max_num_profile_models = 400000" in staged_main
     staged_cols = (dst_case / "profile_columns.list").read_text().splitlines()
@@ -2002,6 +2005,10 @@ def test_profile_interval_keep_filtering_and_15m_core_edge(
     stage = tmp_path / "stage_pi"
     dst_case = _stage_profile_mesa_dir(mesa_dir, target, win, stage)
     assert "profile_interval = 5" in (dst_case / "inlist_header").read_text()
+    assert (
+        "write_profiles_flag = .true."
+        in (dst_case / "inlist_header").read_text()
+    )
 
     engine_cmd = [sys.executable, str(fake)]
     eng = {
@@ -2059,3 +2066,85 @@ def test_profile_interval_keep_filtering_and_15m_core_edge(
     assert hdr_one.startswith("           1 model.    ")
     hdr_two = _rewrite_profiles_index_header(hdr_one, 2)
     assert hdr_two.startswith("           2 models.    ")
+
+
+def test_real_engine_profile_capture_one_model(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Real-engine 1-model profile capture writes ``step_end`` files."""
+    env_cmd = os.environ.get("SPYRES_LAB_ENGINE_CMD", "").strip()
+    if env_cmd:
+        engine_cmd = shlex.split(env_cmd)
+    elif (found := shutil.which("spyres")) is not None:
+        engine_cmd = [found]
+    elif importlib.util.find_spec("spyres._rust") is not None:
+        engine_cmd = [
+            sys.executable,
+            "-c",
+            "import sys; from spyres.cli import main; sys.exit(main())",
+        ]
+    else:
+        pytest.skip("real spyres engine unavailable")
+
+    mesa_env = os.environ.get("MESA_DIR", "").strip()
+    mesa_dir = (
+        pathlib.Path(mesa_env)
+        if mesa_env
+        else pathlib.Path.home() / ".cache" / "spyres" / "mesa_test_inputs"
+    )
+    if not (mesa_dir / "star" / "test_suite" / "1.5M_with_diffusion").is_dir():
+        pytest.skip("MESA test inputs unavailable")
+
+    target = Target(
+        name="1.5M",
+        suite="star",
+        case="1.5M_with_diffusion",
+        part=1,
+        part_inlist="inlist_1.5M_with_diffusion_header",
+        nvar=12,
+        op_split_burn=False,
+        rotation=False,
+        consumers=(),
+        windows=(
+            Window(
+                label="p1",
+                models=(1,),
+                profiles=True,
+                profile_columns=("mlt_vc", "eps_mdot"),
+            ),
+        ),
+    )
+    win = target.window("p1")
+    run = plan_run(
+        target,
+        win,
+        tmp_path / "caps",
+        engine_cmd,
+        mesa_dir=str(mesa_dir),
+    )
+    out = execute(
+        run,
+        engine={
+            "name": "mesa-26.4.1",
+            "version": "0.2.0",
+            "version_line": "0.2.0",
+            "commit": "local-real-engine-test",
+            "command": engine_cmd,
+            "numerics_mode": "strict",
+        },
+    )
+    assert out.ok
+    assert mf.verify(out.snapshot_dir) == []
+    doc = mf.read_manifest(out.snapshot_dir)
+    se = doc["step_end"]
+    assert se["history_byte_identical"] is True
+    assert "trace/LOGS/profiles.index" in se["files"]
+    prof_files = [
+        p
+        for p in se["files"]
+        if p.startswith("trace/LOGS/profile") and p.endswith(".data")
+    ]
+    assert len(prof_files) >= 1
+    prof_text = (out.snapshot_dir / prof_files[0]).read_text(encoding="utf-8")
+    assert "mlt_vc" in prof_text
+    assert "eps_mdot" in prof_text
