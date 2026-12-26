@@ -1,5 +1,20 @@
 # Notes
 
+## Core documents
+
+Development is guided by a fixed, small set of documents. They are edited in
+place and kept current. Adding one to the set is the project lead's decision.
+
+| Document | Holds | Changes when |
+| :-- | :-- | :-- |
+| [`SCOPE.md`](SCOPE.md) | long- and medium-term goals, and what each release means | the project lead decides |
+| [`docs/design/spyres-engine-v030.md`](../docs/design/spyres-engine-v030.md) | how the `spyres` engine is built and judged | a design choice changes |
+| [`CLAUDE.md`](../CLAUDE.md) and [`.claude/rules/`](../.claude/rules/) | rules for working in the repository | a rule is replaced or removed |
+
+A new rule names the goal it serves and what it would block.
+
+## Everything in this directory
+
 What each document here is for, and whether it is kept current.
 
 | Document | What it is | Kept current by |
