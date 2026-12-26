@@ -617,6 +617,7 @@ def classify_outcome(
             for tok in required_termination.split("|")
             if tok.strip()
         }
+        req_low = {tok.lower() for tok in req_tokens}
         if stop.startswith("max_steps"):
             if (
                 "max_model_number" in req_tokens
@@ -628,6 +629,10 @@ def classify_outcome(
             return "2_max_model_number", stop
         if stop_low.startswith("case hook:"):
             if req_tokens & {"extras_check_model", "extras_finish_step"}:
+                return "1_reached_termination", stop
+            return "9_other_error", stop
+        if stop_low.startswith("stop_near_zams"):
+            if req_low & {"lnuc_div_l_zams_limit", "stop_near_zams"}:
                 return "1_reached_termination", stop
             return "9_other_error", stop
         if any(
@@ -657,6 +662,32 @@ def classify_outcome(
     if "engine error:" in err_low or "panicked" in err_low:
         return "8_engine_error", re.sub(r"^Error:\s*", "", err)
     return "9_other_error", re.sub(r"^Error:\s*", "", err)
+
+
+def find_mesa_history(
+    mesa_histories_dir: pathlib.Path | None, case: str
+) -> pathlib.Path | None:
+    """Locate the MESA reference history file for `case`.
+
+    Supports `<root>/<case>/LOGS/history.data` (`runs/star` layout),
+    `<root>/<case>/history.data`, `<root>/<case>.data` (`thinned/star`
+    layout), and the `mesa-histories-v4` bundle root itself
+    (`<root>/runs/star/<case>/LOGS/history.data` or
+    `<root>/thinned/star/<case>.data`).
+    """
+    if mesa_histories_dir is None:
+        return None
+    candidates = (
+        mesa_histories_dir / case / "LOGS" / "history.data",
+        mesa_histories_dir / case / "history.data",
+        mesa_histories_dir / f"{case}.data",
+        mesa_histories_dir / "runs" / "star" / case / "LOGS" / "history.data",
+        mesa_histories_dir / "thinned" / "star" / f"{case}.data",
+    )
+    for path in candidates:
+        if path.is_file():
+            return path
+    return None
 
 
 def _find_load_model(case_dir: pathlib.Path, header_name: str) -> str | None:
@@ -946,8 +977,8 @@ def run_single_case(entry: dict[str, Any], cfg: SweepConfig) -> SweepRecord:
         else ""
     )
     ref: list[dict[str, float]] = []
-    if cfg.mesa_histories_dir is not None:
-        ref_path = cfg.mesa_histories_dir / case / "LOGS" / "history.data"
+    ref_path = find_mesa_history(cfg.mesa_histories_dir, case)
+    if ref_path is not None:
         ref = read_mesa_history(ref_path)
     hist = (
         read_mesa_history(case_out / "LOGS" / "history.data") if run_txt else []
@@ -1151,9 +1182,8 @@ def collect_xc_rows(
         spy_hist = read_mesa_history(
             cfg.out_dir / rec.case / "LOGS" / "history.data"
         )
-        ref_hist = read_mesa_history(
-            cfg.mesa_histories_dir / rec.case / "LOGS" / "history.data"
-        )
+        ref_path = find_mesa_history(cfg.mesa_histories_dir, rec.case)
+        ref_hist = read_mesa_history(ref_path) if ref_path is not None else []
         if not spy_hist or not ref_hist:
             continue
         base_path, f_path = find_ladder_histories(cfg.ladders_dir, rec.case)

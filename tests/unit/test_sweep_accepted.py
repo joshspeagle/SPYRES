@@ -759,3 +759,97 @@ def test_prems_auto_start_and_repeatable_set_env(
             ]
         )
     assert exc_info.value.code == 2
+
+
+def test_stop_near_zams_classification_and_mesa_history_lookup(
+    tmp_path: pathlib.Path,
+) -> None:
+    mod = _load_module()
+    stop_line = (
+        "mode control; stop: stop_near_zams: 0.9404893947115415 >= 0.9 "
+        "(do_one_utils.f90:1166)"
+    )
+    assert (
+        mod.classify_outcome(
+            stop_line,
+            "",
+            False,
+            90.0,
+            0,
+            required_termination="Lnuc_div_L_zams_limit",
+        )[0]
+        == "1_reached_termination"
+    )
+    assert (
+        mod.classify_outcome(
+            stop_line,
+            "",
+            False,
+            90.0,
+            0,
+            required_termination="stop_near_zams",
+        )[0]
+        == "1_reached_termination"
+    )
+    assert (
+        mod.classify_outcome(
+            stop_line,
+            "",
+            False,
+            90.0,
+            0,
+            required_termination="xa_central_lower_limit",
+        )[0]
+        == "9_other_error"
+    )
+
+    # Direct runs/star layout (<root>/<case>/LOGS/history.data).
+    runs_star = tmp_path / "runs_root"
+    _write_history(
+        runs_star / "make_zams" / "LOGS" / "history.data",
+        ["model_number", "star_age"],
+        [["192", "1.298e6"]],
+    )
+    _write_history(
+        runs_star / "custom_colors" / "LOGS" / "history.data",
+        ["model_number", "star_age"],
+        [["683", "4.618e7"]],
+    )
+    assert mod.find_mesa_history(runs_star, "make_zams") == (
+        runs_star / "make_zams" / "LOGS" / "history.data"
+    )
+    assert mod.find_mesa_history(runs_star, "custom_colors") == (
+        runs_star / "custom_colors" / "LOGS" / "history.data"
+    )
+
+    # Bundle root (<bundle>/runs/star/<case>/LOGS/history.data).
+    bundle = tmp_path / "bundle"
+    _write_history(
+        bundle / "runs" / "star" / "make_zams" / "LOGS" / "history.data",
+        ["model_number", "star_age"],
+        [["192", "1.298e6"]],
+    )
+    _write_history(
+        bundle / "thinned" / "star" / "custom_colors.data",
+        ["model_number", "star_age"],
+        [["683", "4.618e7"]],
+    )
+    assert mod.find_mesa_history(bundle, "make_zams") == (
+        bundle / "runs" / "star" / "make_zams" / "LOGS" / "history.data"
+    )
+    assert mod.find_mesa_history(bundle, "custom_colors") == (
+        bundle / "thinned" / "star" / "custom_colors.data"
+    )
+
+    # Direct thinned/star layout (<root>/<case>.data).
+    thinned = tmp_path / "thinned_star"
+    _write_history(
+        thinned / "make_zams.data",
+        ["model_number", "star_age"],
+        [["192", "1.298e6"]],
+    )
+    assert mod.find_mesa_history(thinned, "make_zams") == (
+        thinned / "make_zams.data"
+    )
+    assert mod.find_mesa_history(thinned, "missing_case") is None
+    assert mod.find_mesa_history(None, "make_zams") is None
