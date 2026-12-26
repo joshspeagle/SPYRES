@@ -1392,6 +1392,8 @@ impl StarConfig {
                     .then(|| Arc::new(std::sync::Mutex::new(f64::NAN)));
                 t.env_mass = table_core
                     .then(|| Arc::new(std::sync::Mutex::new(f64::NAN)));
+                t.conv_mx = table_core
+                    .then(|| Arc::new(std::sync::Mutex::new([f64::NAN; 4])));
                 let diffusion = self.diffusion.as_ref().map(|setup| {
                     crate::element_diffusion::transport::Diffusion {
                         setup: setup.clone(),

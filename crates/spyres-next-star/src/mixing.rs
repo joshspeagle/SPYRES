@@ -296,6 +296,11 @@ pub struct ConvectiveMixing {
     /// ([`crate::mixinfo::MixTable::mass_conv_env`], lab, `#2225`). Needs
     /// the mixing table.
     pub env_mass: Option<Arc<Mutex<f64>>>,
+    /// MESA's `conv_mx1_top`, `conv_mx1_bot`, `conv_mx2_top`,
+    /// `conv_mx2_bot` of the same table
+    /// ([`crate::mixinfo::MixTable::conv_mx`]), for the history columns;
+    /// set with [`ConvectiveMixing::core_mass`].
+    pub conv_mx: Option<Arc<Mutex<[f64; 4]>>>,
     /// `conv_core_gap_dq_limit` of that column (default 0,
     /// `star/defaults/controls.defaults:850-857`).
     pub conv_core_gap_dq_limit: f64,
@@ -556,6 +561,7 @@ impl ConvectiveMixing {
         let mut logged =
             self.face_log.as_ref().map(|_| vec![[f64::NAN; 4]; nz]);
         let (mut core, mut env) = (None, None);
+        let mut conv_mx = None;
         // MESA's mixing regions for the second limit
         // ([`crate::sig_limit::locate_mixing_boundaries`]): of the table
         // before overshooting, or of the mixing-length pass.
@@ -595,6 +601,9 @@ impl ConvectiveMixing {
             }
             if self.env_mass.is_some() {
                 env = Some(t.mass_conv_env());
+            }
+            if self.conv_mx.is_some() {
+                conv_mx = Some(t.conv_mx());
             }
             if let Some(l) = logged.as_mut() {
                 for (k, e) in l.iter_mut().enumerate() {
@@ -653,6 +662,11 @@ impl ConvectiveMixing {
         if let (Some(f), false) = (&self.face_floor_only, held) {
             if let Ok(mut v) = f.lock() {
                 v.clone_from(&floor_only);
+            }
+        }
+        if let (Some(f), Some(c), false) = (&self.conv_mx, conv_mx, held) {
+            if let Ok(mut v) = f.lock() {
+                *v = c;
             }
         }
         for (slot, value) in [(&self.core_mass, core), (&self.env_mass, env)] {
@@ -776,6 +790,7 @@ impl ConvectiveMixing {
             face_log: None,
             core_mass: None,
             env_mass: None,
+            conv_mx: None,
             conv_core_gap_dq_limit: 0.0,
             ledoux: None,
             ledoux_unavailable: None,
@@ -817,6 +832,7 @@ impl ConvectiveMixing {
             face_log: None,
             core_mass: None,
             env_mass: None,
+            conv_mx: None,
             conv_core_gap_dq_limit: 0.0,
             ledoux: None,
             ledoux_unavailable: None,

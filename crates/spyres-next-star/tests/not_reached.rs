@@ -6,7 +6,7 @@
 use spyres_next_num::{Exact, MathPolicy};
 use spyres_next_star::consts::YEAR;
 use spyres_next_star::not_reached::{NotReached, Reach};
-use spyres_next_star::run::{evolve, RunOutput};
+use spyres_next_star::run::{evolve, HistoryRow, RunOutput};
 use spyres_next_star::StarConfig;
 use spyres_next_toy::model::zams_model;
 use spyres_next_toy::recipe::ToyConfig;
@@ -28,6 +28,12 @@ fn guard(reach: Reach) -> NotReached {
     }
 }
 
+/// Rows as text, which gives every bit of a number and, unlike `==`,
+/// calls two NaN equal (the start row's `conv_mx` columns are NaN).
+fn text(rows: &[HistoryRow]) -> String {
+    format!("{rows:?}")
+}
+
 #[test]
 fn a_condition_met_stops_the_run_on_that_step_and_one_never_met_changes_nothing(
 ) {
@@ -40,13 +46,13 @@ fn a_condition_met_stops_the_run_on_that_step_and_one_never_met_changes_nothing(
     cfg.not_reached = vec![guard(Reach::TeffAtMost(10.0))];
     let same = run(&cfg);
     assert!(same.not_reached.is_none());
-    assert_eq!(same.history, plain.history);
+    assert_eq!(text(&same.history), text(&plain.history));
     // Met once the star is older than the second step's age.
     let age = plain.history[2].star_age;
     cfg.not_reached = vec![guard(Reach::AgeAtLeast(age))];
     let stopped = run(&cfg);
     assert_eq!(stopped.steps.len(), 2, "{}", stopped.stop);
-    assert_eq!(stopped.history, plain.history[..3]);
+    assert_eq!(text(&stopped.history), text(&plain.history[..3]));
     assert_eq!(
         stopped.not_reached.as_ref().map(|g| g.control.as_str()),
         Some("teff_lower_limit")
@@ -104,7 +110,7 @@ fn a_condition_on_cells_stops_the_run_naming_the_cell_and_its_value() {
     cfg.not_reached = vec![guard(Reach::MaxLogTAbove(lgt + 1.0))];
     let same = run(&cfg);
     assert!(same.not_reached.is_none());
-    assert_eq!(same.history, plain.history);
+    assert_eq!(text(&same.history), text(&plain.history));
     // Below the first step's central log T: met on that step, at the
     // centre or the first cell above the bound.
     cfg.not_reached = vec![guard(Reach::MaxLogTAbove(lgt - 1e-3))];

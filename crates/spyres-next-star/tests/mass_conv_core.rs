@@ -208,6 +208,7 @@ fn the_table_core_adds_a_mass_conv_core_end_column() {
         mass_conv_core_end: None,
         mass_conv_env: 0.0,
         mass_conv_env_end: None,
+        conv_mx: None,
         num_iters: 3,
         num_retries: 0,
         pp: 1.0,

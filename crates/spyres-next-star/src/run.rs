@@ -913,6 +913,12 @@ pub struct HistoryRow {
     /// ([`crate::recipe::StarConfig::env_end_column`]); `None` (no column)
     /// otherwise.
     pub mass_conv_env_end: Option<f64>,
+    /// When the mixing table gives `mass_conv_core`, MESA's
+    /// `conv_mx1_top`, `conv_mx1_bot`, `conv_mx2_top`, `conv_mx2_bot`
+    /// (fractions of the star's mass) of the step's table
+    /// ([`crate::mixinfo::MixTable::conv_mx`]), written as four extra
+    /// columns; NaN on rows without a step; `None` (no columns) otherwise.
+    pub conv_mx: Option<[f64; 4]>,
 }
 
 /// Under [`MltOption::Tdc`], the speeds of `state` (cm s^-1, one per face,
@@ -1182,6 +1188,7 @@ impl HistoryRow {
             tri_alpha: category_l(2),
             mass_conv_core_end: None,
             mass_conv_env_end: None,
+            conv_mx: None,
         })
     }
 
@@ -1252,6 +1259,7 @@ impl HistoryRow {
         .into_iter()
         .chain(self.mass_conv_core_end.map(f))
         .chain(self.mass_conv_env_end.map(f))
+        .chain(self.conv_mx.into_iter().flatten().map(f))
         .collect()
     }
 }
@@ -1288,10 +1296,19 @@ pub fn render_history(
             .and_then(|r| r.mass_conv_env_end)
             .map(|_| "mass_conv_env_end"),
     ];
+    let conv_mx = first.and_then(|r| r.conv_mx).map(|_| {
+        [
+            "conv_mx1_top",
+            "conv_mx1_bot",
+            "conv_mx2_top",
+            "conv_mx2_bot",
+        ]
+    });
     let columns: Vec<&str> = COLUMNS
         .iter()
         .copied()
         .chain(extra.into_iter().flatten())
+        .chain(conv_mx.into_iter().flatten())
         .collect();
     line(&mut s, &mut (1..=columns.len()).map(|i| i.to_string()));
     line(&mut s, &mut columns.iter().map(|c| (*c).to_owned()));
@@ -2469,6 +2486,8 @@ struct MeshHandles {
     core: Option<Arc<std::sync::Mutex<f64>>>,
     /// The same for `mass_conv_env`: the mixing's envelope mass (g).
     env: Option<Arc<std::sync::Mutex<f64>>>,
+    /// The same for `conv_mx1_top` ... `conv_mx2_bot`.
+    conv_mx: Option<Arc<std::sync::Mutex<[f64; 4]>>>,
     /// When `eps_mdot_factor != 0.0`, the accepted try's `eval_eps_mdot` output.
     eps_mdot:
         Option<Arc<std::sync::Mutex<Option<crate::physics::EpsMdotStepData>>>>,
@@ -2517,6 +2536,7 @@ fn star_engine(
         burn: comps.physics.burn_scheme.clone(),
         core: comps.transport.core_mass.clone(),
         env: comps.transport.env_mass.clone(),
+        conv_mx: comps.transport.conv_mx.clone(),
         eps_mdot: comps.physics.eps_mdot_out.clone(),
         op_split: comps.physics.op_split.clone(),
     };
@@ -2614,6 +2634,9 @@ pub fn evolve_hooked<P: MathPolicy>(
         }
         if mesh.env.is_some() && cfg.env_end_column {
             *r = r.with_table_env(None);
+        }
+        if mesh.conv_mx.is_some() {
+            r.conv_mx = Some([f64::NAN; 4]);
         }
     }
     if let (Some(slot), Some((s, e))) = (plan_slot, &kept) {
@@ -2795,6 +2818,11 @@ pub fn evolve_hooked<P: MathPolicy>(
             } else {
                 row.with_core(core)
             };
+        }
+        if let Some(c) = &mesh.conv_mx {
+            row.conv_mx = Some(c.lock().map_or([f64::NAN; 4], |mut g| {
+                core::mem::replace(&mut *g, [f64::NAN; 4])
+            }));
         }
         if let Some(e) = &mesh.env {
             let env = e.lock().map_or(f64::NAN, |mut g| {

@@ -15,6 +15,9 @@
 
 mod frozen_table;
 
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
+
 use frozen_table::{class_of, table};
 use spyres_chem::{get_composition_info, NuclideCatalog};
 use spyres_const::{MixingType, LN10, SECYER};
@@ -189,9 +192,28 @@ enum Profile {
     CoreBand { xb: f64, n: usize, fc12: f64 },
 }
 
+/// [`build_model`], built once per profile, criterion and step for all
+/// the tests of this file (each build takes up to 12 s: a ZAMS load and
+/// up to eight `set_hydro_vars`); every caller gets its own copy.
+fn model(prof: Profile, ledoux: bool, dt_yr: f64) -> StarModel {
+    type Slot = Arc<OnceLock<StarModel>>;
+    static BUILT: OnceLock<Mutex<HashMap<String, Slot>>> = OnceLock::new();
+    let key = format!("{prof:?} {ledoux} {:016x}", dt_yr.to_bits());
+    let slot = Arc::clone(
+        BUILT
+            .get_or_init(|| Mutex::new(HashMap::new()))
+            .lock()
+            .expect("model cache")
+            .entry(key)
+            .or_default(),
+    );
+    slot.get_or_init(|| build_model(prof, ledoux, dt_yr))
+        .clone()
+}
+
 /// The frozen 16 Msun ZAMS model with the profile `prof`, the criterion
 /// `ledoux` and the step `dt_yr` (years), predictive mixing off.
-fn model(prof: Profile, ledoux: bool, dt_yr: f64) -> StarModel {
+fn build_model(prof: Profile, ledoux: bool, dt_yr: f64) -> StarModel {
     let ctrl = StarControls {
         initial_mass: 16.0,
         zbase: 0.02,
@@ -375,6 +397,21 @@ fn same(name: &str, what: &str, a: &[f64], b: &[f64]) {
     );
 }
 
+/// The search's cells of the frozen model `m` with its whole-model rates.
+fn cells_of(m: &StarModel, ledoux: bool) -> PredictiveCells<'_> {
+    let nz = m.nz;
+    PredictiveCells {
+        dm: &m.dm[..nz],
+        xa: &m.xa[..nz * m.species],
+        dxdt_nuc: Rates::Given(&m.dxdt_nuc[..nz * m.species]),
+        species: m.species,
+        dt: m.dt,
+        t: &m.t[..nz],
+        lum: &m.lum[..nz],
+        ledoux,
+    }
+}
+
 /// Runs both sides; returns (faces made convective by the frozen run,
 /// this crate's outcomes).
 fn compare(c: &Case) -> (usize, Vec<Outcome>) {
@@ -404,27 +441,14 @@ fn compare(c: &Case) -> (usize, Vec<Outcome>) {
     );
     assert_eq!(b.loc, fm.aux.mixing.conv_bdy_loc, "{name}: conv_bdy_loc");
     let before: Vec<MixingType> = fm.mixing_type[..nz].to_vec();
-    spyres_star::mix::predictive_mix::add_predictive_mixing(&mut fm)
-        .expect("frozen predictive");
-    let cells = PredictiveCells {
-        dm: &off.dm[..nz],
-        xa: &off.xa[..nz * off.species],
-        dxdt_nuc: Rates::Given(&off.dxdt_nuc[..nz * off.species]),
-        species: off.species,
-        dt: off.dt,
-        t: &off.t[..nz],
-        lum: &off.lum[..nz],
-        ledoux,
-    };
+    let cells = cells_of(&off, ledoux);
     let p = Predictive {
         sets: vec![c.set(&off.iso_names)],
     };
-    let mut trial = FrozenTrial::new(&off);
-    let outcomes =
-        add_predictive_mixing(&mut t, &b, &p, &cells, &mut trial).expect(name);
-    // The same search with each cell's rates computed when first read
-    // (here copied from the whole-model rates): the same table, from
-    // fewer cells.
+    // The frozen step, this crate's search, and the same search with each
+    // cell's rates computed when first read (here copied from the
+    // whole-model rates: the same table, from fewer cells) are
+    // independent; they run side by side.
     let sp = off.species;
     let lazy = LazyRates::new(nz, sp, |k, out: &mut [f64]| {
         out.copy_from_slice(&off.dxdt_nuc[k * sp..(k + 1) * sp]);
@@ -436,15 +460,32 @@ fn compare(c: &Case) -> (usize, Vec<Outcome>) {
         dxdt_nuc: Rates::Lazy(&lazy),
         ..cells
     };
-    let mut trial_lazy = FrozenTrial::new(&off);
-    let outcomes_lazy = add_predictive_mixing(
-        &mut t_lazy,
-        &b,
-        &p,
-        &cells_lazy,
-        &mut trial_lazy,
-    )
-    .expect(name);
+    let (outcomes, trial, outcomes_lazy) = std::thread::scope(|sc| {
+        let frozen = sc.spawn(|| {
+            spyres_star::mix::predictive_mix::add_predictive_mixing(&mut fm)
+                .expect("frozen predictive");
+        });
+        let eager = sc.spawn(|| {
+            let mut trial = FrozenTrial::new(&off);
+            // Built in the thread: the cells' rates are not shared.
+            let cells = cells_of(&off, ledoux);
+            let o = add_predictive_mixing(&mut t, &b, &p, &cells, &mut trial)
+                .expect(name);
+            (o, trial)
+        });
+        let mut trial_lazy = FrozenTrial::new(&off);
+        let outcomes_lazy = add_predictive_mixing(
+            &mut t_lazy,
+            &b,
+            &p,
+            &cells_lazy,
+            &mut trial_lazy,
+        )
+        .expect(name);
+        frozen.join().expect("frozen step");
+        let (outcomes, trial) = eager.join().expect("this crate's search");
+        (outcomes, trial, outcomes_lazy)
+    });
     assert_eq!(outcomes_lazy, outcomes, "{name}: outcomes with lazy rates");
     same(name, "lazy D_mix", &t_lazy.d, &t.d);
     same(name, "lazy conv_vel", &t_lazy.conv_vel, &t.conv_vel);
