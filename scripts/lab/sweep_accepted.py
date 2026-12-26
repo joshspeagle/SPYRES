@@ -14,6 +14,7 @@ import argparse
 import collections
 import concurrent.futures
 import dataclasses
+import datetime as dt
 import json
 import math
 import os
@@ -59,6 +60,58 @@ TSV_COLUMNS: tuple[str, ...] = (
 )
 
 
+XC_TARGETS: tuple[float, ...] = (0.5, 0.3, 0.1, 0.01)
+TINY_SHIFT_FRACTION = 0.25
+RATIO_FLAG_THRESHOLD = 2.0
+MAX_AGE_REL_GAP = 0.05
+XC_OBSERVABLES: tuple[tuple[str, tuple[str, ...], str], ...] = (
+    ("logL", ("log_L",), "+.5f"),
+    ("logTeff", ("log_Teff",), "+.5f"),
+    ("logTc", ("log_cntr_T", "log_center_T"), "+.5f"),
+)
+
+
+@dataclasses.dataclass(frozen=True)
+class XcComparisonRow:
+    """Equal-`Xc` comparison of `SPY - MESA` against `MESA F - Base`.
+
+    Attributes:
+        case: Test-suite case name.
+        xc: Target central hydrogen mass fraction.
+        dage_pct: Relative age difference `100 * (SPY - MESA) / MESA`.
+        dlog_l: `SPY - MESA` difference in `log_L` (dex).
+        dlog_teff: `SPY - MESA` difference in `log_Teff` (dex).
+        dlog_tc: `SPY - MESA` difference in `log_center_T` (dex).
+        mesa_dage_pct: `MESA F - Base` relative age shift (%), if available.
+        mesa_dlog_l: `MESA F - Base` `log_L` shift (dex), if available.
+        mesa_dlog_teff: `MESA F - Base` `log_Teff` shift (dex), if available.
+        mesa_dlog_tc: `MESA F - Base` `log_center_T` shift (dex), if available.
+        age_ratio: `|SPY - MESA| / unit` for age.
+        log_l_ratio: `|SPY - MESA| / unit` for `log_L`.
+        log_teff_ratio: `|SPY - MESA| / unit` for `log_Teff`.
+        log_tc_ratio: `|SPY - MESA| / unit` for `log_center_T`.
+        max_unit_fields: Observable names that used the max-of-4-points unit.
+        flagged_fields: Observable names with `ratio > RATIO_FLAG_THRESHOLD`.
+    """
+
+    case: str
+    xc: float
+    dage_pct: float | None
+    dlog_l: float | None
+    dlog_teff: float | None
+    dlog_tc: float | None
+    mesa_dage_pct: float | None = None
+    mesa_dlog_l: float | None = None
+    mesa_dlog_teff: float | None = None
+    mesa_dlog_tc: float | None = None
+    age_ratio: float | None = None
+    log_l_ratio: float | None = None
+    log_teff_ratio: float | None = None
+    log_tc_ratio: float | None = None
+    max_unit_fields: tuple[str, ...] = ()
+    flagged_fields: tuple[str, ...] = ()
+
+
 @dataclasses.dataclass(frozen=True)
 class SweepConfig:
     """Configuration for executing an accepted-case sweep.
@@ -72,7 +125,10 @@ class SweepConfig:
         out_tsv: Path for the summary TSV output.
         mesa_histories_dir: Optional root of MESA reference histories
             (`<root>/<case>/LOGS/history.data`).
+        ladders_dir: Optional root of MESA `Base`/`F` resolution ladders.
         out_md: Optional path for the grouped markdown table.
+        engine_commit: Engine commit SHA shown in the markdown header.
+        scoreboard_date: Scoreboard date string shown in the markdown header.
         timeout_s: Per-case wall-time cap in seconds.
         max_steps: Step limit passed to `case_run`.
         workers: Maximum concurrent worker processes.
@@ -86,7 +142,10 @@ class SweepConfig:
     out_dir: pathlib.Path
     out_tsv: pathlib.Path
     mesa_histories_dir: pathlib.Path | None = None
+    ladders_dir: pathlib.Path | None = None
     out_md: pathlib.Path | None = None
+    engine_commit: str = "unknown"
+    scoreboard_date: str = "unknown"
     timeout_s: float = 90.0
     max_steps: int = 50000
     workers: int = 2
@@ -237,7 +296,10 @@ def read_mesa_history(path: pathlib.Path) -> list[dict[str, float]]:
 
 
 def interp_history_row(
-    rows: list[dict[str, float]], axis: str, target: float
+    rows: list[dict[str, float]],
+    axis: str,
+    target: float,
+    max_rel_gap: float | None = None,
 ) -> dict[str, float] | None:
     """Linearly interpolate a history table at the first crossing of `target`.
 
@@ -245,9 +307,13 @@ def interp_history_row(
         rows: Ordered history rows from `read_mesa_history`.
         axis: Column name used as interpolation coordinate.
         target: Target coordinate value.
+        max_rel_gap: Optional cap on relative spacing between bracketing rows
+            (`|x1 - x0| / max(|x0|, |x1|, |target|, 1)`). When exceeded,
+            returns `None` to avoid coarse-grid interpolation artifacts.
 
     Returns:
-        Interpolated row dict, or `None` if `target` is outside the range.
+        Interpolated row dict, or `None` if `target` is outside the range or
+        the bracketing interval exceeds `max_rel_gap`.
     """
     points = [
         (row[axis], row)
@@ -265,6 +331,10 @@ def interp_history_row(
         x0, r0 = points[i]
         x1, r1 = points[i + 1]
         if (x0 <= target <= x1) or (x1 <= target <= x0):
+            if max_rel_gap is not None:
+                scale = max(abs(x0), abs(x1), abs(target), 1.0)
+                if abs(x1 - x0) / scale > max_rel_gap:
+                    return None
             if x1 == x0:
                 return dict(r0)
             frac = (target - x0) / (x1 - x0)
@@ -277,9 +347,222 @@ def interp_history_row(
     return dict(best_row)
 
 
-def _format_diffs(spy_row: dict[str, float], mesa_row: dict[str, float]) -> str:
+def _get_observable(
+    row: dict[str, float], keys: tuple[str, ...]
+) -> float | None:
+    for key in keys:
+        val = row.get(key)
+        if val is not None and math.isfinite(val):
+            return val
+    return None
+
+
+def _rel_age_pct(
+    spy_row: dict[str, float], mesa_row: dict[str, float]
+) -> float | None:
+    sa = _get_observable(spy_row, ("star_age",))
+    ma = _get_observable(mesa_row, ("star_age",))
+    if sa is None or ma is None or ma == 0.0:
+        return None
+    return (sa - ma) / ma * 100.0
+
+
+def find_ladder_histories(
+    ladders_dir: pathlib.Path | None, case: str
+) -> tuple[pathlib.Path | None, pathlib.Path | None]:
+    """Locate `Base` and `F` MESA `history.data` files for `case`.
+
+    Supports `<ladders_dir>/<case>/{Base,F}/.../history.data` and flat names
+    containing `<case>` ending in `-Base`/`-F` (or `_Base`/`_F`).
+    """
+    if ladders_dir is None or not ladders_dir.is_dir():
+        return None, None
+
+    def first_hist(root: pathlib.Path) -> pathlib.Path | None:
+        if not root.is_dir():
+            return None
+        hits = sorted(root.rglob("history.data"))
+        return hits[0] if hits else None
+
+    nested = ladders_dir / case
+    if nested.is_dir():
+        return first_hist(nested / "Base"), first_hist(nested / "F")
+
+    base_hist: pathlib.Path | None = None
+    f_hist: pathlib.Path | None = None
+    for child in sorted(ladders_dir.iterdir()):
+        if not child.is_dir() or case not in child.name:
+            continue
+        if child.name.endswith(("-Base", "_Base")) and base_hist is None:
+            base_hist = first_hist(child)
+        elif child.name.endswith(("-F", "_F")) and f_hist is None:
+            f_hist = first_hist(child)
+    return base_hist, f_hist
+
+
+def _ratio_with_tiny_guard(
+    diff: float | None,
+    mesa_shift: float | None,
+    max_shift: float | None,
+) -> tuple[float | None, bool, bool]:
+    """Return `(ratio, used_max_unit, flagged)` with the tiny-shift guard."""
+    if (
+        diff is None
+        or mesa_shift is None
+        or max_shift is None
+        or max_shift <= 0.0
+    ):
+        return None, False, False
+    used_max = abs(mesa_shift) < TINY_SHIFT_FRACTION * max_shift
+    unit = max_shift if used_max else abs(mesa_shift)
+    ratio = abs(diff) / unit
+    return ratio, used_max, ratio > RATIO_FLAG_THRESHOLD
+
+
+def compute_xc_rows(
+    case: str,
+    spy_rows: list[dict[str, float]],
+    mesa_rows: list[dict[str, float]],
+    base_rows: list[dict[str, float]] | None = None,
+    f_rows: list[dict[str, float]] | None = None,
+    xc_targets: tuple[float, ...] = XC_TARGETS,
+) -> list[XcComparisonRow]:
+    """Build equal-`Xc` comparison rows with ladder ratios and guards.
+
+    When `|MESA F - Base|` at a single `Xc` is smaller than
+    `TINY_SHIFT_FRACTION` times the largest shift across the target `Xc`
+    points, that observable's ratio uses the largest shift as its unit.
+    """
+    raw: list[dict[str, Any]] = []
+    for xc in xc_targets:
+        sr = interp_history_row(spy_rows, "center_h1", xc)
+        mr = interp_history_row(mesa_rows, "center_h1", xc)
+        if sr is None or mr is None:
+            continue
+        item: dict[str, Any] = {
+            "xc": xc,
+            "age": _rel_age_pct(sr, mr),
+            "logL": None,
+            "logTeff": None,
+            "logTc": None,
+            "m_age": None,
+            "m_logL": None,
+            "m_logTeff": None,
+            "m_logTc": None,
+        }
+        for label, keys, _ in XC_OBSERVABLES:
+            sv = _get_observable(sr, keys)
+            mv = _get_observable(mr, keys)
+            if sv is not None and mv is not None:
+                item[label] = sv - mv
+        if base_rows and f_rows:
+            br = interp_history_row(base_rows, "center_h1", xc)
+            fr = interp_history_row(f_rows, "center_h1", xc)
+            if br is not None and fr is not None:
+                item["m_age"] = _rel_age_pct(fr, br)
+                for label, keys, _ in XC_OBSERVABLES:
+                    fv = _get_observable(fr, keys)
+                    bv = _get_observable(br, keys)
+                    if fv is not None and bv is not None:
+                        item[f"m_{label}"] = fv - bv
+        raw.append(item)
+
+    max_shifts: dict[str, float | None] = {}
+    for field in ("age", "logL", "logTeff", "logTc"):
+        vals = [
+            abs(it[f"m_{field}"]) for it in raw if it[f"m_{field}"] is not None
+        ]
+        max_shifts[field] = max(vals) if vals else None
+
+    rows: list[XcComparisonRow] = []
+    for it in raw:
+        ratios: dict[str, float | None] = {}
+        used_max: list[str] = []
+        flagged: list[str] = []
+        for field in ("age", "logL", "logTeff", "logTc"):
+            ratio, umax, flag = _ratio_with_tiny_guard(
+                it[field], it[f"m_{field}"], max_shifts[field]
+            )
+            ratios[field] = ratio
+            if umax:
+                used_max.append(field)
+            if flag:
+                flagged.append(field)
+        rows.append(
+            XcComparisonRow(
+                case=case,
+                xc=it["xc"],
+                dage_pct=it["age"],
+                dlog_l=it["logL"],
+                dlog_teff=it["logTeff"],
+                dlog_tc=it["logTc"],
+                mesa_dage_pct=it["m_age"],
+                mesa_dlog_l=it["m_logL"],
+                mesa_dlog_teff=it["m_logTeff"],
+                mesa_dlog_tc=it["m_logTc"],
+                age_ratio=ratios["age"],
+                log_l_ratio=ratios["logL"],
+                log_teff_ratio=ratios["logTeff"],
+                log_tc_ratio=ratios["logTc"],
+                max_unit_fields=tuple(used_max),
+                flagged_fields=tuple(flagged),
+            )
+        )
+    return rows
+
+
+def detect_engine_commit(
+    explicit: str | None, repo_root: pathlib.Path | None = None
+) -> str:
+    """Resolve engine commit SHA from explicit flag, git HEAD, or `unknown`."""
+    if explicit:
+        return explicit.strip()
+    root = repo_root or pathlib.Path(__file__).resolve().parents[2]
+    try:
+        out = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "--short=9", "HEAD"],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        sha = out.stdout.strip()
+        return sha if sha else "unknown"
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+
+
+def detect_scoreboard_date(
+    explicit: str | None,
+    scoreboard: dict[str, Any],
+    scoreboard_path: pathlib.Path | None = None,
+) -> str:
+    """Resolve scoreboard date from flag, JSON metadata, mtime, or `unknown`."""
+    if explicit:
+        return explicit.strip()
+    for key in ("date", "generated_at", "created_at"):
+        val = scoreboard.get(key)
+        if isinstance(val, str) and val.strip():
+            return val.strip()
+    if scoreboard_path is not None and scoreboard_path.is_file():
+        stamp = dt.datetime.fromtimestamp(
+            scoreboard_path.stat().st_mtime, tz=dt.UTC
+        )
+        return stamp.strftime("%Y-%m-%d")
+    return "unknown"
+
+
+def _format_diffs(
+    spy_row: dict[str, float],
+    mesa_row: dict[str, float],
+    include_age_pct: bool = False,
+) -> str:
     """Format `SPY - MESA` differences across standard observables."""
     parts: list[str] = []
+    if include_age_pct:
+        dage = _rel_age_pct(spy_row, mesa_row)
+        if dage is not None:
+            parts.append(f"dage={dage:+.2f}%")
     specs: tuple[tuple[str, tuple[str, ...], str], ...] = (
         ("dlogL", ("log_L",), "+.4f"),
         ("dlogTeff", ("log_Teff",), "+.4f"),
@@ -288,14 +571,8 @@ def _format_diffs(spy_row: dict[str, float], mesa_row: dict[str, float]) -> str:
         ("dM", ("star_mass",), "+.4g"),
     )
     for label, keys, fmt in specs:
-        sv = next(
-            (spy_row[k] for k in keys if k in spy_row),
-            None,
-        )
-        mv = next(
-            (mesa_row[k] for k in keys if k in mesa_row),
-            None,
-        )
+        sv = _get_observable(spy_row, keys)
+        mv = _get_observable(mesa_row, keys)
         if sv is not None and mv is not None:
             parts.append(f"{label}={sv - mv:{fmt}}")
     return " ".join(parts)
@@ -307,8 +584,15 @@ def classify_outcome(
     timed_out: bool,
     timeout_s: float,
     exit_code: int | None,
+    required_termination: str = "",
+    spy_final_model: int | None = None,
+    mesa_final_model: int | None = None,
 ) -> tuple[str, str]:
     """Classify a single case run into one of the canonical S1 stop groups.
+
+    When a case's required termination includes `max_model_number` and it
+    stopped at MESA's own final model number, it counts as having reached its
+    required termination (group 1) even if `run.txt` prints `max_steps`.
 
     Args:
         run_txt: Contents of `run.txt` when the run completed normally.
@@ -316,6 +600,9 @@ def classify_outcome(
         timed_out: Whether the subprocess hit its wall-time cap.
         timeout_s: Configured timeout in seconds.
         exit_code: Subprocess exit status, or `None` on timeout.
+        required_termination: Scoreboard `required_termination` string.
+        spy_final_model: Final SPYRES model number, when available.
+        mesa_final_model: Final MESA reference model number, when available.
 
     Returns:
         `(group_key, reason_summary)` tuple.
@@ -324,7 +611,19 @@ def classify_outcome(
     if run_txt:
         match = re.search(r"(?m)^mode [^;]+; stop: (.+)$", run_txt)
         stop = match.group(1).strip() if match else "exit_0"
+        req_tokens = {
+            tok.strip()
+            for tok in required_termination.split("|")
+            if tok.strip()
+        }
         if stop.startswith("max_steps"):
+            if (
+                "max_model_number" in req_tokens
+                and spy_final_model is not None
+                and mesa_final_model is not None
+                and spy_final_model == mesa_final_model
+            ):
+                return "1_reached_termination", f"{stop} (== MESA end)"
             return "2_max_model_number", stop
         return "1_reached_termination", stop
     if timed_out:
@@ -375,6 +674,56 @@ def _find_load_model(case_dir: pathlib.Path, header_name: str) -> str | None:
     return scan(case_dir / header_name)
 
 
+def _match_same_point(
+    hist: list[dict[str, float]],
+    ref: list[dict[str, float]],
+    max_age_rel_gap: float = MAX_AGE_REL_GAP,
+) -> str:
+    """Compare `hist[-1]` to `ref`, preferring `center_h1` over close age."""
+    sr = hist[-1]
+    mr_end = ref[-1]
+    # Primary: center_h1 when both histories span a non-trivial H-burning range.
+    s_xc = _get_observable(sr, ("center_h1",))
+    ref_xcs = [
+        v for r in ref if (v := _get_observable(r, ("center_h1",))) is not None
+    ]
+    if (
+        s_xc is not None
+        and s_xc > 1e-6
+        and ref_xcs
+        and (max(ref_xcs) - min(ref_xcs)) > 1e-6
+    ):
+        mr_xc = interp_history_row(ref, "center_h1", s_xc)
+        if mr_xc is not None:
+            return "@Xc " + _format_diffs(sr, mr_xc, include_age_pct=True)
+
+    # Fallback 1: star_age only where adjacent MESA rows are close.
+    s_age = _get_observable(sr, ("star_age",))
+    if s_age is not None:
+        mr_age = interp_history_row(
+            ref, "star_age", s_age, max_rel_gap=max_age_rel_gap
+        )
+        if mr_age is not None:
+            return "@SPY_age " + _format_diffs(sr, mr_age)
+    m_age = _get_observable(mr_end, ("star_age",))
+    if m_age is not None:
+        sr_at_m = interp_history_row(
+            hist, "star_age", m_age, max_rel_gap=max_age_rel_gap
+        )
+        if sr_at_m is not None:
+            return "@MESA_age " + _format_diffs(sr_at_m, mr_end)
+
+    # Fallback 2: model_number overlap.
+    s_mod = _get_observable(sr, ("model_number",))
+    if s_mod is not None:
+        mr_mod = interp_history_row(ref, "model_number", s_mod)
+        if mr_mod is not None:
+            return f"@m={round(s_mod)} " + _format_diffs(
+                sr, mr_mod, include_age_pct=True
+            )
+    return "no_close_match"
+
+
 def _summarize_completed(
     run_txt: str,
     hist: list[dict[str, float]],
@@ -403,19 +752,9 @@ def _summarize_completed(
     if not ref:
         return how_far, steps_retries, "no_mesa_history", "-"
     mr_end = ref[-1]
-    mr_age = interp_history_row(ref, "star_age", sr["star_age"])
-    if mr_age is not None:
-        diff_same = "@SPY_age " + _format_diffs(sr, mr_age)
-    else:
-        sr_at_m = interp_history_row(hist, "star_age", mr_end["star_age"])
-        if sr_at_m is not None:
-            diff_same = "@MESA_age " + _format_diffs(sr_at_m, mr_end)
-        else:
-            diff_same = "no_age_overlap"
-    if mr_end["star_age"] != 0.0:
-        dage_pct = (
-            (sr["star_age"] - mr_end["star_age"]) / mr_end["star_age"] * 100.0
-        )
+    diff_same = _match_same_point(hist, ref)
+    dage_pct = _rel_age_pct(sr, mr_end)
+    if dage_pct is not None:
         diff_end = f"{_format_diffs(sr, mr_end)} dage={dage_pct:+.2f}%"
     else:
         diff_end = _format_diffs(sr, mr_end)
@@ -521,14 +860,25 @@ def run_single_case(entry: dict[str, Any], cfg: SweepConfig) -> SweepRecord:
         if run_txt_path.is_file()
         else ""
     )
-    group, why = classify_outcome(
-        run_txt, stderr_text or "", timed_out, cfg.timeout_s, exit_code
-    )
-
     ref: list[dict[str, float]] = []
     if cfg.mesa_histories_dir is not None:
         ref_path = cfg.mesa_histories_dir / case / "LOGS" / "history.data"
         ref = read_mesa_history(ref_path)
+    hist = (
+        read_mesa_history(case_out / "LOGS" / "history.data") if run_txt else []
+    )
+    spy_final_m = round(hist[-1]["model_number"]) if hist else None
+    mesa_final_m = round(ref[-1]["model_number"]) if ref else None
+    group, why = classify_outcome(
+        run_txt,
+        stderr_text or "",
+        timed_out,
+        cfg.timeout_s,
+        exit_code,
+        required_termination=req,
+        spy_final_model=spy_final_m,
+        mesa_final_model=mesa_final_m,
+    )
 
     mod_match = re.search(r"(?m)^\s*start_path = .+/([^/\s]+)$", run_txt)
     if mod_match:
@@ -538,7 +888,6 @@ def run_single_case(entry: dict[str, Any], cfg: SweepConfig) -> SweepRecord:
         start = found_mod if found_mod else "create_pre_ms"
 
     if run_txt:
-        hist = read_mesa_history(case_out / "LOGS" / "history.data")
         how_far, steps_retries, diff_same, diff_end = _summarize_completed(
             run_txt, hist, ref
         )
@@ -577,7 +926,61 @@ def write_tsv(records: list[SweepRecord], path: pathlib.Path) -> None:
     path.write_text("\n".join(lines) + "\n")
 
 
-def render_grouped_markdown(records: list[SweepRecord]) -> str:
+def _fmt_ratio_cell(
+    ratio: float | None, field: str, row: XcComparisonRow
+) -> str:
+    if ratio is None:
+        return "none"
+    tags: list[str] = []
+    if field in row.max_unit_fields:
+        tags.append("*max")
+    if field in row.flagged_fields:
+        tags.append("[>2x]")
+    suffix = " " + " ".join(tags) if tags else ""
+    return f"{ratio:.2f}x{suffix}"
+
+
+def render_xc_markdown(xc_rows: list[XcComparisonRow]) -> str:
+    """Render equal-`Xc` comparison rows with ladder ratios and guards."""
+    if not xc_rows:
+        return ""
+    lines = [
+        "",
+        "### Equal-Xc comparison (`SPY - MESA` vs `MESA F - Base`)",
+        "*(`*max`: local `|MESA F - Base| < 0.25 * max_over_4_Xc`, "
+        "so ratio uses the largest shift over the four `Xc` points; "
+        "`[>2x]`: ratio exceeds 2.0.)*",
+        "",
+        "| Case | Xc | dage% | dlogL | dlogTeff | dlogTc "
+        "| Ratio (age / logL / logTeff / logTc) |",
+        "|---|---:|---:|---:|---:|---:|---|",
+    ]
+    for r in xc_rows:
+        dage = f"{r.dage_pct:+.3f}%" if r.dage_pct is not None else "n/a"
+        dl = f"{r.dlog_l:+.5f}" if r.dlog_l is not None else "n/a"
+        dt_eff = f"{r.dlog_teff:+.5f}" if r.dlog_teff is not None else "n/a"
+        dt_c = f"{r.dlog_tc:+.5f}" if r.dlog_tc is not None else "n/a"
+        ratios = " / ".join(
+            [
+                _fmt_ratio_cell(r.age_ratio, "age", r),
+                _fmt_ratio_cell(r.log_l_ratio, "logL", r),
+                _fmt_ratio_cell(r.log_teff_ratio, "logTeff", r),
+                _fmt_ratio_cell(r.log_tc_ratio, "logTc", r),
+            ]
+        )
+        lines.append(
+            f"| `{r.case}` | {r.xc:.2f} | {dage} | {dl} | {dt_eff} "
+            f"| {dt_c} | {ratios} |"
+        )
+    return "\n".join(lines) + "\n"
+
+
+def render_grouped_markdown(
+    records: list[SweepRecord],
+    engine_commit: str = "unknown",
+    scoreboard_date: str = "unknown",
+    xc_rows: list[XcComparisonRow] | None = None,
+) -> str:
     """Render sweep records as a grouped markdown summary table."""
     counts = collections.Counter(rec.group for rec in records)
     by_group: dict[str, list[SweepRecord]] = collections.defaultdict(list)
@@ -585,6 +988,8 @@ def render_grouped_markdown(records: list[SweepRecord]) -> str:
         by_group[rec.group].append(rec)
 
     lines = [
+        f"Engine commit: `{engine_commit}` "
+        f"| Scoreboard date: `{scoreboard_date}`",
         f"Total accepted cases swept: {len(records)}",
         "",
         "| Case | Start | How far | Why it stopped | Steps (retries)"
@@ -606,7 +1011,37 @@ def render_grouped_markdown(records: list[SweepRecord]) -> str:
                 f"| {why_short} | {rec.steps_retries} | {rec.wall_s} "
                 f"| {diff_text} |"
             )
-    return "\n".join(lines) + "\n"
+    body = "\n".join(lines) + "\n"
+    if xc_rows:
+        body += render_xc_markdown(xc_rows)
+    return body
+
+
+def collect_xc_rows(
+    records: list[SweepRecord], cfg: SweepConfig
+) -> list[XcComparisonRow]:
+    """Collect equal-`Xc` rows for all completed cases in `records`."""
+    if cfg.mesa_histories_dir is None:
+        return []
+    out: list[XcComparisonRow] = []
+    for rec in records:
+        if rec.group not in ("1_reached_termination", "2_max_model_number"):
+            continue
+        spy_hist = read_mesa_history(
+            cfg.out_dir / rec.case / "LOGS" / "history.data"
+        )
+        ref_hist = read_mesa_history(
+            cfg.mesa_histories_dir / rec.case / "LOGS" / "history.data"
+        )
+        if not spy_hist or not ref_hist:
+            continue
+        base_path, f_path = find_ladder_histories(cfg.ladders_dir, rec.case)
+        base_hist = read_mesa_history(base_path) if base_path else None
+        f_hist = read_mesa_history(f_path) if f_path else None
+        out.extend(
+            compute_xc_rows(rec.case, spy_hist, ref_hist, base_hist, f_hist)
+        )
+    return out
 
 
 def run_sweep(
@@ -627,8 +1062,16 @@ def run_sweep(
     records.sort(key=lambda r: (rank.get(r.group, len(rank)), r.case))
     write_tsv(records, cfg.out_tsv)
     if cfg.out_md is not None:
+        xc_rows = collect_xc_rows(records, cfg)
         cfg.out_md.parent.mkdir(parents=True, exist_ok=True)
-        cfg.out_md.write_text(render_grouped_markdown(records))
+        cfg.out_md.write_text(
+            render_grouped_markdown(
+                records,
+                engine_commit=cfg.engine_commit,
+                scoreboard_date=cfg.scoreboard_date,
+                xc_rows=xc_rows,
+            )
+        )
     return records
 
 
@@ -684,6 +1127,24 @@ def build_parser() -> argparse.ArgumentParser:
         help="Optional root containing `<case>/LOGS/history.data`.",
     )
     parser.add_argument(
+        "--ladders-dir",
+        type=pathlib.Path,
+        default=None,
+        help="Optional root containing `Base`/`F` MESA ladder histories.",
+    )
+    parser.add_argument(
+        "--engine-commit",
+        type=str,
+        default=None,
+        help="Engine commit SHA to display in the markdown header.",
+    )
+    parser.add_argument(
+        "--scoreboard-date",
+        type=str,
+        default=None,
+        help="Scoreboard date string to display in the markdown header.",
+    )
+    parser.add_argument(
         "--timeout",
         type=float,
         default=90.0,
@@ -723,14 +1184,27 @@ def main(argv: list[str] | None = None) -> int:
         out_dir=args.out_dir,
         out_tsv=args.out_tsv,
         mesa_histories_dir=args.mesa_histories,
+        ladders_dir=args.ladders_dir,
         out_md=args.out_md,
+        engine_commit=detect_engine_commit(args.engine_commit),
+        scoreboard_date=detect_scoreboard_date(
+            args.scoreboard_date, scoreboard, args.scoreboard
+        ),
         timeout_s=args.timeout,
         max_steps=args.max_steps,
         workers=workers,
         threads_per_worker=args.threads,
     )
     records = run_sweep(scoreboard, cfg)
-    sys.stdout.write(render_grouped_markdown(records))
+    xc_rows = collect_xc_rows(records, cfg)
+    sys.stdout.write(
+        render_grouped_markdown(
+            records,
+            engine_commit=cfg.engine_commit,
+            scoreboard_date=cfg.scoreboard_date,
+            xc_rows=xc_rows,
+        )
+    )
     return 0
 
 
