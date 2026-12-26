@@ -332,11 +332,28 @@ fn relax_config(
         c.mesa_controls.max_years_for_timestep = dt / YEAR;
         c.max_dt_yr = dt / YEAR;
     }
+    // MESA disables time-centred eps_grav during relax (`eps_grav.f90:173`,
+    // `.not. doing_relax`).
+    c.time_centered_local_work = false;
     // `:86-88`.
     if matches!(c.conv.option, MltOption::Tdc(_)) {
         c.conv.option = MltOption::Cox;
     }
     Ok(c)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn relax_config_disables_time_centered_local_work() {
+        let mut cfg = StarConfig::new("basic.net", 0.02, 2.0);
+        cfg.time_centered_local_work = true;
+        let ctl = RelaxControls::mesa();
+        let out = relax_config(&cfg, &ctl).expect("relax_config");
+        assert!(!out.time_centered_local_work);
+    }
 }
 
 /// Relaxes `start` by `op` under `cfg` (MESA's `do_internal_evolve`).

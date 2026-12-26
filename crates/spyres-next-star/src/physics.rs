@@ -1045,6 +1045,14 @@ fn t_gradient_row<R: Real>(
 /// (erg g^-1 s^-1): `-(e - e_start)/dt - P_work (1/rho - 1/rho_start)/dt`,
 /// where `P_work = 0.5 (P + P_start)` when `p_start` is `Some`
 /// (`use_time_centered_eps_grav`) and `P` otherwise.
+///
+/// Departure from MESA (`#2336`): MESA `26.4.1` (`star/private/eps_grav.f90`,
+/// `do_std_eps_grav`) evaluates
+/// `-T cp ((1 - grada chi_T) dlnT/dt - grada chi_rho dlnrho/dt)` plus
+/// explicit latent-heat and composition terms (or `-T ds/dt` for strongly
+/// coupled PC cells). `spyres-next` evaluates the thermodynamic definition
+/// `-De/Dt - P D(1/rho)/Dt` directly (with optional time-centred
+/// `P_work = 0.5 (P + P_start)`).
 #[inline]
 pub fn local_work_eps_grav<R: Real>(
     e: R,

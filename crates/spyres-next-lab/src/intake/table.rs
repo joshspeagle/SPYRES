@@ -2510,7 +2510,7 @@ pub fn classify(
                 "eps_grav" => {
                     cfg.energy_form = spyres_next_star::physics::EnergyForm::LocalWork;
                     Class::Honoured(
-                        "EnergyForm::LocalWork (-De/Dt - P D(1/rho)/Dt) with optional time-centred pressure"
+                        "departure (#2336): EnergyForm::LocalWork (-De/Dt - P D(1/rho)/Dt) instead of MESA do_std_eps_grav"
                             .to_owned(),
                     )
                 }
@@ -2560,7 +2560,7 @@ pub fn classify(
                     Some(b) => {
                         cfg.time_centered_local_work = b;
                         Class::Honoured(format!(
-                            "EnergyForm::LocalWork time-centred pressure = {b}"
+                            "departure (#2336): EnergyForm::LocalWork time-centred pressure = {b} (not do_std_eps_grav)"
                         ))
                     }
                     None => refused(name, "use_time_centered_eps_grav must be logical"),
@@ -2582,9 +2582,9 @@ pub fn classify(
                             spyres_next_star::recipe::StartEnergy::TrialComposition
                         };
                         Class::Honoured(if b {
-                            "LocalWork start energy held at old composition".to_owned()
+                            "departure (#2336): LocalWork start energy held at old composition".to_owned()
                         } else {
-                            "LocalWork start energy re-evaluated at trial composition".to_owned()
+                            "departure (#2336): LocalWork start energy re-evaluated at trial composition".to_owned()
                         })
                     }
                     None => refused(name, "include_composition_in_eps_grav must be logical"),
