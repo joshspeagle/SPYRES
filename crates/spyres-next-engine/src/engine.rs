@@ -735,7 +735,21 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> StageSystem<'_, P, R, E> {
                 ..ctx
             };
             f[range.start * nb..range.end * nb].fill(0.0);
-            self.physics.residual(&ctx, x, f, &mut rows.physics, work)?;
+            // The structure's residual and Jacobian in one pass when both
+            // are wanted (its rows come first in `f` and `jac` either way).
+            if let Some(jac) = jac.as_deref_mut() {
+                jac.clear_zones(range.clone());
+                self.physics.residual_and_jacobian(
+                    &ctx,
+                    x,
+                    f,
+                    jac,
+                    &mut rows.physics,
+                    work,
+                )?;
+            } else {
+                self.physics.residual(&ctx, x, f, &mut rows.physics, work)?;
+            }
             if let Some(t) = t {
                 t.residual(&ctx, x, f, &mut rows.transport, work)?;
             }
@@ -751,9 +765,6 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> StageSystem<'_, P, R, E> {
             let Some(jac) = jac.as_deref_mut() else {
                 continue;
             };
-            jac.clear_zones(range.clone());
-            self.physics
-                .jacobian(&ctx, x, jac, &mut rows.physics, work)?;
             if let Some(t) = t {
                 t.jacobian(&ctx, x, jac, &mut rows.transport, work)?;
             }

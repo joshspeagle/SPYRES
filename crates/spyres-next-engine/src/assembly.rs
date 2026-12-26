@@ -173,4 +173,25 @@ pub trait RowContributor<P: MathPolicy> {
         let _ = (ctx, x, jac, scratch, work);
         Ok(())
     }
+
+    /// [`RowContributor::residual`] into `f` and [`RowContributor::jacobian`]
+    /// into `jac` at the same iterate in one call, for a contributor whose
+    /// Jacobian pass computes the residual values as well. The result must
+    /// be the two calls' bit for bit; the default makes them.
+    ///
+    /// # Errors
+    ///
+    /// As for [`RowContributor::residual`].
+    fn residual_and_jacobian<E: Extras>(
+        &self,
+        ctx: &AssemblyCtx<'_, E>,
+        x: &[f64],
+        f: &mut [f64],
+        jac: &mut BlockTridiagonal,
+        scratch: &mut Self::Scratch,
+        work: &mut CostCounters,
+    ) -> Result<(), SolveError> {
+        self.residual(ctx, x, f, scratch, work)?;
+        self.jacobian(ctx, x, jac, scratch, work)
+    }
 }

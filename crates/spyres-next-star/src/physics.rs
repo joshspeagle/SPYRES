@@ -2095,6 +2095,84 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
         }
         Ok(())
     }
+
+    /// One dual pass for both: the residual is the rows' values, which the
+    /// dual numbers carry with the operations of [`Plain`] in the same
+    /// order (`#2225`).
+    fn residual_and_jacobian<E: Extras>(
+        &self,
+        ctx: &AssemblyCtx<'_, E>,
+        _x: &[f64],
+        f: &mut [f64],
+        jac: &mut BlockTridiagonal,
+        scratch: &mut StructureScratch,
+        _work: &mut CostCounters,
+    ) -> Result<(), SolveError> {
+        let _timer = timers::guard(Slot::Jacobian);
+        let o = Offsets::of(ctx.layout)?;
+        self.check_prepared(ctx.trial.n_zones())?;
+        let cells = CellData {
+            trial: ctx.trial,
+            derived: ctx.derived,
+            net: Some(&scratch.net),
+        };
+        let rows = self.dual_rows::<P, E>(ctx, &cells, o);
+        for (k, rows) in ctx.zones.clone().zip(&rows) {
+            for (pos, (v, _)) in [o.rho, o.t, o.r, o.l].into_iter().zip(rows) {
+                f[k * NV + pos] += v;
+            }
+            add_jacobian_rows(jac, k, o, &rows.map(|(_, d)| d));
+        }
+        Ok(())
+    }
+}
+
+impl StarStructure {
+    /// The rows of `ctx.zones` with their partials, in the order of
+    /// [`zone_rows`]: value and stencil-slot partials of each row.
+    fn dual_rows<P: MathPolicy, E: Extras>(
+        &self,
+        ctx: &AssemblyCtx<'_, E>,
+        cells: &CellData<'_>,
+        o: Offsets,
+    ) -> Vec<[(f64, [f64; NS]); 4]> {
+        let nz = ctx.trial.n_zones();
+        if let Some((consts, packed)) = self.pool_inputs(ctx, cells) {
+            return rows_on_pool(
+                ctx.zones.clone(),
+                nz,
+                consts,
+                packed,
+                move |z, out, own, inn| {
+                    zone_rows(
+                        z,
+                        out.map(|c| c.dual::<P>(0, o)),
+                        own.dual::<P>(1, o),
+                        inn.map(|c| c.dual::<P>(2, o)),
+                        &NoExtras,
+                    )
+                    .map(|r| (r.val(), r.d))
+                },
+            )
+            .into_iter()
+            .flatten()
+            .collect();
+        }
+        ctx.zones
+            .clone()
+            .map(|k| {
+                let z = self.zone_const(ctx.dt, ctx.trial, k);
+                zone_rows(
+                    &z,
+                    (k > 0).then(|| cells.dual::<P>(k - 1, 0, o)),
+                    cells.dual::<P>(k, 1, o),
+                    (k + 1 < nz).then(|| cells.dual::<P>(k + 1, 2, o)),
+                    ctx.extras,
+                )
+                .map(|r| (r.val(), r.d))
+            })
+            .collect()
+    }
 }
 
 /// Adds zone `k`'s row partials `rows` (rows in the order of
