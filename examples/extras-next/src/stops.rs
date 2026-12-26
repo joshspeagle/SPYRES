@@ -38,6 +38,7 @@ const HSE_RIEMANN: Declaration = Declaration {
             reads: "src/run_star_extras.f90:207, 209",
         },
     ],
+    redo_or_retry: &[],
     not_written: &["end-of-run Mach-number and stop-time check \
          (src/run_star_extras.f90:78-89)"],
 };
@@ -83,6 +84,7 @@ const WD_AIC: Declaration = Declaration {
         usage: ControlUse::Hook("check_model"),
         reads: "src/run_star_extras.f90:132",
     }],
+    redo_or_retry: &[],
     not_written: &[
         "profile column zbar_div_abar (src/run_star_extras.f90:202-230)",
         "termination codes t_xtra1-4 (src/run_star_extras.f90:149-170); the \
@@ -238,6 +240,7 @@ const CEPHEID: Declaration = Declaration {
             reads: "src/run_star_extras.f90:108",
         },
     ],
+    redo_or_retry: &[],
     not_written: &[
         "the crossing flags in the photo's extra_iwork, for a restart \
          (src/run_star_extras.f90:66-72, 214, 226-318)",
@@ -318,6 +321,7 @@ const CBURN_INWARD: Declaration = Declaration {
         usage: ControlUse::Hook("finish_step"),
         reads: "src/run_star_extras.f90:90, 194, 266, 282",
     }],
+    redo_or_retry: &[],
     not_written: &[
         "history columns ign_mass, log(ign_den), ign_co_core_mass, \
          flame_mass (src/run_star_extras.f90:122-150)",
@@ -482,6 +486,7 @@ const MAKE_O_NE_WD: Declaration = Declaration {
             reads: "src/run_star_extras.f90:172, 176",
         },
     ],
+    redo_or_retry: &[],
     not_written: &[],
 };
 

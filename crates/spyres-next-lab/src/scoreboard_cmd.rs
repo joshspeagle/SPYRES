@@ -935,6 +935,19 @@ pub fn parse_declarations_json(
             };
             not_written.push(s.to_owned());
         }
+        let Some(raw_rr) = obj.get("redo_or_retry").and_then(Value::as_array)
+        else {
+            return Err(format!("{ctx}: missing or non-array `redo_or_retry`"));
+        };
+        let mut redo_or_retry = Vec::with_capacity(raw_rr.len());
+        for (ridx, rval) in raw_rr.iter().enumerate() {
+            let Some(s) = rval.as_str() else {
+                return Err(format!(
+                    "{ctx}.redo_or_retry[{ridx}]: entry must be a string"
+                ));
+            };
+            redo_or_retry.push(s.to_owned());
+        }
         if out
             .insert(
                 case.to_owned(),
@@ -942,6 +955,7 @@ pub fn parse_declarations_json(
                     extras_sha256,
                     controls,
                     not_written,
+                    redo_or_retry,
                 },
             )
             .is_some()
@@ -991,8 +1005,42 @@ fn evaluate_stage(
         };
     if let Some(d) = decl {
         if let Err(e) = parsed.apply_owned_declaration(d) {
+            let msg = e.to_string();
+            if !d.redo_or_retry.is_empty() && msg.contains("redo or retry") {
+                let reason_key = format!(
+                    "run_star_extras: redo_or_retry ({})",
+                    d.redo_or_retry.join(", ")
+                );
+                let mut key_groups = BTreeSet::new();
+                key_groups.insert((
+                    "hooks_extras".to_owned(),
+                    "run_star_extras".to_owned(),
+                ));
+                return (
+                    StageRecord {
+                        part,
+                        header: header.to_owned(),
+                        state: CaseState::Refused,
+                        has_verified_capture: false,
+                        capture_status: CaptureStatus::None,
+                        expected_first_model: None,
+                        reader_error: None,
+                        start_controls_needed: Vec::new(),
+                        refused_keys: vec![
+                            "run_star_extras".to_owned(),
+                            reason_key,
+                        ],
+                        refused_groups: vec!["hooks_extras".to_owned()],
+                        unmapped_keys: Vec::new(),
+                        not_reached_keys: Vec::new(),
+                        not_looked_at_count: 0,
+                        output_missing_count: 0,
+                    },
+                    key_groups,
+                );
+            }
             return (
-                stage_error_record(part, header.to_owned(), e.to_string()),
+                stage_error_record(part, header.to_owned(), msg),
                 BTreeSet::new(),
             );
         }

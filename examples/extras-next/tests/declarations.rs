@@ -99,6 +99,45 @@ fn each_declaration_is_for_the_case_s_own_extras_file() {
     }
 }
 
+/// The code lines (comments dropped) of `text` that set
+/// `extras_check_model` to `redo` or `retry`, as `file:line`.
+fn redo_or_retry_lines(text: &str) -> Vec<String> {
+    text.lines()
+        .enumerate()
+        .filter_map(|(i, l)| {
+            let code = l.split('!').next().unwrap_or("").to_lowercase();
+            let compact: String =
+                code.chars().filter(|c| !c.is_whitespace()).collect();
+            (compact.contains("extras_check_model=redo")
+                || compact.contains("extras_check_model=retry"))
+            .then(|| format!("src/run_star_extras.f90:{}", i + 1))
+        })
+        .collect()
+}
+
+#[test]
+fn every_redo_or_retry_in_the_extras_is_declared() {
+    for (case, d) in all() {
+        let text = std::fs::read_to_string(
+            case_dir(case).join("src/run_star_extras.f90"),
+        )
+        .unwrap();
+        let found = redo_or_retry_lines(&text);
+        let declared: Vec<String> =
+            d.redo_or_retry.iter().map(|s| (*s).to_owned()).collect();
+        assert_eq!(found, declared, "{case}");
+    }
+    // The scan finds them where upstream has them.
+    let redo = std::fs::read_to_string(
+        case_dir("check_redo").join("src/run_star_extras.f90"),
+    )
+    .unwrap();
+    assert_eq!(
+        redo_or_retry_lines(&redo),
+        vec!["src/run_star_extras.f90:111".to_owned()]
+    );
+}
+
 #[test]
 fn every_entry_any_inlist_sets_is_declared() {
     for (case, d) in all() {
@@ -236,11 +275,15 @@ fn the_json_listing_has_every_case_and_entry() {
     let j = declarations_json();
     let all = all_declarations();
     assert_eq!(j.matches("\"case\": ").count(), all.len());
+    assert_eq!(j.matches("\"redo_or_retry\": ").count(), all.len());
     for (case, d) in &all {
         assert_eq!(j.matches(&format!("\"case\": \"{case}\"")).count(), 1);
         assert!(j.contains(d.extras_sha256));
         for c in d.controls {
             assert!(j.contains(&format!("\"name\": \"{}\"", c.name)));
+        }
+        for r in d.redo_or_retry {
+            assert!(j.contains(r));
         }
     }
     let n_out: usize = all.iter().map(|(_, d)| d.not_written.len()).sum();

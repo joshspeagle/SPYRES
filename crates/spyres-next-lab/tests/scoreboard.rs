@@ -7,9 +7,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use spyres_next_lab::json::Value;
 use spyres_next_lab::scoreboard_cmd::{
-    build_report, classify_refused_group, parse_manifest, resolve_rn_stages,
-    run as run_scoreboard, CaptureAccess, CaseState, Options, StartProvenance,
-    SCHEMA,
+    build_report, classify_refused_group, parse_declarations_json,
+    parse_manifest, resolve_rn_stages, run as run_scoreboard, CaptureAccess,
+    CaseState, Options, StartProvenance, SCHEMA,
 };
 
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
@@ -495,9 +495,9 @@ fn allowed_cases_blocks_disallowed_capture_and_allows_listed_capture() {
         &format!(
             "[\n\
                {{\"case\": \"c_allowed\", \"extras_sha256\": \"{digest}\", \
-                 \"controls\": [], \"not_written\": []}},\n\
+                 \"controls\": [], \"not_written\": [], \"redo_or_retry\": []}},\n\
                {{\"case\": \"c_blocked\", \"extras_sha256\": \"{digest}\", \
-                 \"controls\": [], \"not_written\": []}}\n\
+                 \"controls\": [], \"not_written\": [], \"redo_or_retry\": []}}\n\
              ]\n"
         ),
     );
@@ -616,12 +616,13 @@ fn declarations_json_classifies_output_missing_and_rejects_bad_digest_or_key() {
                {{\"case\": \"c_out\", \"extras_sha256\": \"{digest}\", \
                  \"controls\": [{{\"name\": \"x_ctrl(1)\", \"usage\": \"output_only\", \
                  \"hook_or_output\": \"diag.txt\", \"reads\": \"run_star_extras.f90:1\"}}], \
-                 \"not_written\": [\"custom output\"]}},\n\
+                 \"not_written\": [\"custom output\"], \"redo_or_retry\": []}},\n\
                {{\"case\": \"c_bad_sha\", \"extras_sha256\": \"0000\", \
-                 \"controls\": [], \"not_written\": []}},\n\
+                 \"controls\": [], \"not_written\": [], \"redo_or_retry\": []}},\n\
                {{\"case\": \"c_bad_key\", \"extras_sha256\": \"{digest}\", \
                  \"controls\": [{{\"name\": \"atm_option\", \"usage\": \"unread\", \
-                 \"hook_or_output\": \"\", \"reads\": \"\"}}], \"not_written\": []}}\n\
+                 \"hook_or_output\": \"\", \"reads\": \"\"}}], \"not_written\": [], \
+                 \"redo_or_retry\": []}}\n\
              ]\n"
         ),
     );
@@ -674,4 +675,97 @@ fn declarations_json_classifies_output_missing_and_rejects_bad_digest_or_key() {
     assert_eq!(bad_key.state, CaseState::ReaderError);
 
     let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn declarations_json_refuses_redo_or_retry_by_name() {
+    let root = temp_dir("redo_retry");
+    let mesa = root.join("mesa");
+    copy_real_defaults(&mesa);
+    let extras_body = "module run_star_extras\n! synthetic\nend module\n";
+    write_case(
+        &mesa,
+        "star",
+        "c_redo",
+        "do_one inlist_h final.mod\n",
+        "inlist_h",
+        CaseNamelists {
+            star_job: "",
+            controls: "energy_eqn_option = 'dedt'\nmlt_option = 'TDC'\n",
+            kap: "Zbase = 0.02d0\n",
+        },
+    );
+    write_file(
+        &mesa.join("star/test_suite/c_redo/src/run_star_extras.f90"),
+        extras_body,
+    );
+    let digest = spyres_next_lab::intake::extras::read_extras(
+        &mesa.join("star/test_suite/c_redo"),
+    )
+    .unwrap()
+    .digest;
+    let decls = root.join("decls.json");
+    write_file(
+        &decls,
+        &format!(
+            "[{{\"case\": \"c_redo\", \"extras_sha256\": \"{digest}\", \
+               \"controls\": [], \"not_written\": [], \
+               \"redo_or_retry\": [\"src/run_star_extras.f90:111\"]}}]\n"
+        ),
+    );
+    let manifest = root.join("case_manifest.toml");
+    write_file(
+        &manifest,
+        "[metadata]\nmesa_release = \"26.4.1\"\n\n\
+         [[cases]]\nsuite = \"star\"\ncase = \"c_redo\"\n",
+    );
+    let report = build_report(&Options {
+        manifest,
+        mesa_dir: mesa,
+        tdc: true,
+        captures_dir: None,
+        allowed_cases: None,
+        declarations_json: Some(decls),
+        runs_dir: None,
+        include_unlisted: false,
+        git_rev: None,
+        json_out: None,
+        md_out: None,
+    })
+    .unwrap();
+
+    assert_eq!(report.total.settings_accepted, 0);
+    assert_eq!(report.total.starts_outputs_missing, 0);
+    assert_eq!(report.total.start, 0);
+    assert_eq!(report.total.refused, 1);
+    let c = report.cases.iter().find(|c| c.case == "c_redo").unwrap();
+    assert_eq!(c.state, CaseState::Refused);
+    assert!(c.refused_groups.contains(&"hooks_extras".to_owned()));
+    assert!(
+        c.refused_keys.iter().any(|k| k.contains("run_star_extras")),
+        "{:?}",
+        c.refused_keys
+    );
+    assert!(
+        c.refused_keys
+            .iter()
+            .any(|k| k.contains("src/run_star_extras.f90:111")),
+        "{:?}",
+        c.refused_keys
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn parse_declarations_json_requires_redo_or_retry_array() {
+    let missing = "[{\"case\": \"c\", \"extras_sha256\": \"abcd\", \
+                    \"controls\": [], \"not_written\": []}]";
+    let err = parse_declarations_json(missing).unwrap_err();
+    assert!(err.contains("redo_or_retry"), "{err}");
+
+    let bad_type = "[{\"case\": \"c\", \"extras_sha256\": \"abcd\", \
+                     \"controls\": [], \"not_written\": [], \
+                     \"redo_or_retry\": [42]}]";
+    let err2 = parse_declarations_json(bad_type).unwrap_err();
+    assert!(err2.contains("redo_or_retry"), "{err2}");
 }

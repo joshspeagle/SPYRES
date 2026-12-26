@@ -109,8 +109,9 @@ fn json_str(s: &str) -> String {
 }
 
 /// All declarations as a JSON array of objects `{case, extras_sha256,
-/// controls: [{name, usage, hook_or_output, reads}], not_written}`, for
-/// tools that apply them through the case intake's `apply_declaration`.
+/// controls: [{name, usage, hook_or_output, reads}], not_written,
+/// redo_or_retry}`, for tools that apply them through the case intake's
+/// `apply_declaration`.
 #[must_use]
 pub fn declarations_json() -> String {
     let cases: Vec<String> = all_declarations()
@@ -137,13 +138,16 @@ pub fn declarations_json() -> String {
                 .collect();
             let not_written: Vec<String> =
                 d.not_written.iter().map(|w| json_str(w)).collect();
+            let redo_or_retry: Vec<String> =
+                d.redo_or_retry.iter().map(|r| json_str(r)).collect();
             format!(
                 "  {{\"case\": {}, \"extras_sha256\": {}, \"controls\": [{}], \
-                 \"not_written\": [{}]}}",
+                 \"not_written\": [{}], \"redo_or_retry\": [{}]}}",
                 json_str(case),
                 json_str(d.extras_sha256),
                 controls.join(", "),
-                not_written.join(", ")
+                not_written.join(", "),
+                redo_or_retry.join(", ")
             )
         })
         .collect();
