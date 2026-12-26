@@ -236,6 +236,7 @@ def build_manifest(
     step_start_missing: str | None = None,
     step_end: Mapping[str, Any] | None = None,
     model_sidecars: Mapping[str, Any] | None = None,
+    model_versions: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Assembles a manifest document.
 
@@ -371,6 +372,9 @@ def build_manifest(
             files_by_path={f.path: f.facility for f in files},
         )
         doc["model_sidecars"] = dict(model_sidecars)
+    if model_versions is not None:
+        _validate_model_versions(model_versions)
+        doc["model_versions"] = dict(model_versions)
     if gaps:
         doc["gaps"] = [dict(g) for g in gaps]
     return doc
@@ -441,6 +445,38 @@ def _validate_model_sidecars(
                 f"model_sidecars.files entry {rel!r} must have "
                 f"facility='model', got {facility!r}"
             )
+
+
+def _validate_model_version_entry(entry: Any, ctx: str) -> None:
+    """Validates one ``start`` / ``end`` entry inside ``[model_versions]``."""
+    if not isinstance(entry, Mapping):
+        raise ValueError(f"{ctx} must be a table")
+    if not isinstance(entry.get("file"), str) or not entry["file"].strip():
+        raise ValueError(f"{ctx}.file must be a non-empty string")
+    if not isinstance(entry.get("version_number"), str):
+        raise ValueError(f"{ctx}.version_number must be a string")
+    if not isinstance(entry.get("matches_expected"), bool):
+        raise ValueError(f"{ctx}.matches_expected must be a bool")
+
+
+def _validate_model_versions(mv: Any) -> None:
+    """Validates ``[model_versions]`` (never fails on non-matching versions)."""
+    if not isinstance(mv, Mapping):
+        raise ValueError("model_versions must be a table")
+    exp = mv.get("expected")
+    if not isinstance(exp, str) or not exp.strip():
+        raise ValueError("model_versions.expected must be a non-empty string")
+    nm = mv.get("non_matching")
+    if not isinstance(nm, list) or not all(isinstance(x, str) for x in nm):
+        raise ValueError("model_versions.non_matching must be a list of strs")
+    if "start" in mv:
+        _validate_model_version_entry(mv["start"], "model_versions.start")
+    if "end" in mv:
+        end = mv["end"]
+        if not isinstance(end, list):
+            raise ValueError("model_versions.end must be a list of tables")
+        for idx, entry in enumerate(end):
+            _validate_model_version_entry(entry, f"model_versions.end[{idx}]")
 
 
 def _validate_step_end(se: Any, paths: set[str]) -> None:
@@ -584,6 +620,8 @@ def read_manifest(snapshot: pathlib.Path) -> dict[str, Any]:
         _validate_step_end(doc["step_end"], paths)
     if "model_sidecars" in doc:
         _validate_model_sidecars(doc["model_sidecars"], files_by_path)
+    if "model_versions" in doc:
+        _validate_model_versions(doc["model_versions"])
     return doc
 
 

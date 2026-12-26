@@ -32,7 +32,10 @@ from spyres.lab.capture.history import (
 from spyres.lab.capture.plan import STEPDUMP, STEPDUMP_RAW, TRACE_DIR, Run
 from spyres.lab.capture.recipe import Target, Window
 from spyres.lab.capture.start_model import (
+    EXPECTED_MOD_VERSION,
+    is_expected_mod_version,
     part_first_model,
+    read_mod_version_number,
     resolve_start_model_file,
 )
 from spyres.lab.capture.stepdump import (
@@ -1159,6 +1162,8 @@ def assemble(
         "missing_artifacts": missing_artifacts,
         "env": {k: v.replace(snapshot_s, "<snapshot>") for k, v in env.items()},
     }
+    if window.until_termination:
+        request["until_termination"] = True
     start_file: str | None = None
     start_model_path: pathlib.Path | None = None
     case_dir: pathlib.Path | None = None
@@ -1266,6 +1271,46 @@ def assemble(
                 "path": rel,
                 "source_file": case["start_model_file"],
             }
+    mv_non_matching: list[str] = []
+    mv_start: dict[str, Any] | None = None
+    if start_model_path is not None and start_file is not None:
+        s_ver = read_mod_version_number(start_model_path)
+        s_ok = is_expected_mod_version(s_ver)
+        mv_start = {
+            "file": start_file,
+            "version_number": s_ver or "",
+            "matches_expected": s_ok,
+        }
+        if not s_ok:
+            mv_non_matching.append(f"start:{start_file} ({s_ver or 'missing'})")
+    mv_end: list[dict[str, Any]] = []
+    for f in files:
+        if (
+            f.role == "artifact"
+            and f.facility == "model"
+            and f.path.endswith(".mod")
+        ):
+            e_ver = read_mod_version_number(snapshot / f.path)
+            e_ok = is_expected_mod_version(e_ver)
+            mv_end.append(
+                {
+                    "file": f.path,
+                    "version_number": e_ver or "",
+                    "matches_expected": e_ok,
+                }
+            )
+            if not e_ok:
+                mv_non_matching.append(f"end:{f.path} ({e_ver or 'missing'})")
+    model_versions: dict[str, Any] | None = None
+    if mv_start is not None or mv_end:
+        model_versions = {
+            "expected": EXPECTED_MOD_VERSION,
+            "non_matching": mv_non_matching,
+        }
+        if mv_start is not None:
+            model_versions["start"] = mv_start
+        if mv_end:
+            model_versions["end"] = mv_end
     doc = mf.build_manifest(
         created_at=created_at,
         engine=engine,
@@ -1283,6 +1328,7 @@ def assemble(
         step_start_missing=step_start_missing,
         step_end=step_end,
         model_sidecars=model_sidecars,
+        model_versions=model_versions,
     )
     (snapshot / mf.MANIFEST_NAME).write_text(mf.dumps(doc), encoding="utf-8")
     problems = mf.verify(snapshot)

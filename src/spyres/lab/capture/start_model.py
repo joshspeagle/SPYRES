@@ -170,6 +170,12 @@ def _rn_copy_map(
     return cp_map
 
 
+EXPECTED_MOD_VERSION = "26.4.1"
+"""Expected upstream MESA release for saved ``.mod`` headers."""
+
+_MOD_VERSION_RE = re.compile(r"^\s*version_number\s+['\"]?([^'\"\s]+)['\"]?")
+
+
 def read_mod_model_number(mod_path: pathlib.Path) -> int:
     """Reads ``model_number`` from a MESA saved ``.mod`` header."""
     for raw in mod_path.read_text(
@@ -182,6 +188,32 @@ def read_mod_model_number(mod_path: pathlib.Path) -> int:
         if m:
             return int(m.group(1))
     raise ValueError(f"{mod_path}: no model_number in .mod header")
+
+
+def read_mod_version_number(mod_path: pathlib.Path) -> str | None:
+    """Reads ``version_number`` from a MESA saved ``.mod`` header."""
+    for raw in mod_path.read_text(
+        encoding="utf-8", errors="replace"
+    ).splitlines():
+        stripped = raw.strip()
+        if not stripped or stripped.startswith("!"):
+            continue
+        if stripped.startswith("lnd") and "lnT" in stripped:
+            break
+        m = _MOD_VERSION_RE.match(raw)
+        if m:
+            return m.group(1).strip()
+    return None
+
+
+def is_expected_mod_version(
+    version: str | None,
+    expected: str = EXPECTED_MOD_VERSION,
+) -> bool:
+    """True when ``version`` matches ``expected`` (allowing leading ``r``)."""
+    if version is None:
+        return False
+    return version.removeprefix("r") == expected.removeprefix("r")
 
 
 def _resolve_mod_path(
