@@ -658,6 +658,7 @@ fn timing_from_its_inlists_has_the_settings_of_the_hand_set_lab_run() {
             relation: TTauRelation::Eddington,
             opacity: TTauOpacity::Fixed,
             pextra_factor: 1.0,
+            tau_factor: 1.0,
             surface_no_mixing: false,
         });
     }
@@ -1151,6 +1152,7 @@ fn the_atmosphere_is_taken_for_t_tau_fixed_and_refused_otherwise() {
             relation: TTauRelation::Eddington,
             opacity: TTauOpacity::Fixed,
             pextra_factor: 1.0,
+            tau_factor: 1.0,
             surface_no_mixing: false,
         })
     );
@@ -1166,6 +1168,7 @@ fn the_atmosphere_is_taken_for_t_tau_fixed_and_refused_otherwise() {
             relation: TTauRelation::TrampedachSolar,
             opacity: TTauOpacity::Fixed,
             pextra_factor: 120.0,
+            tau_factor: 1.0,
             surface_no_mixing: true,
         })
     );
@@ -1222,5 +1225,274 @@ fn the_atmosphere_is_taken_for_t_tau_fixed_and_refused_otherwise() {
         let refused = c.report.refused_keys();
         assert!(refused.contains(key), "{controls}: {refused:?}");
         assert_eq!(c.config.surface, Surface::Grey, "{controls}");
+    }
+}
+
+#[test]
+fn tau_factor_is_taken_at_the_start_state_and_refused_where_it_changes_during_the_run(
+) {
+    use spyres_next_star::surface::Surface;
+    let head = |star_job: &str, controls: &str| {
+        format!(
+            "&star_job\n{star_job}/\n&controls\n{controls}/\n&kap\n  Zbase = 0.02\n/\n&eos\n/\n"
+        )
+    };
+    let read = |files: &[(&'static str, String)]| {
+        let files: Vec<(&'static str, &str)> =
+            files.iter().map(|(f, b)| (*f, b.as_str())).collect();
+        let s = Scratch::new("tau_factor", &files);
+        CaseConfig::read(&s.path("head"), &inputs()).unwrap()
+    };
+    let tau = |c: &CaseConfig| match c.config.surface {
+        Surface::TTau(t) => Some(t.tau_factor),
+        Surface::Grey => None,
+    };
+    let model = "! note\n!\n            44 -- model for mesa/star\n\n  \
+                 version_number   'x'\n  tau_factor      1.5000000000000000D+07\n  \
+                 Teff      6.6D+04\n";
+    // Set, relaxed (after the set, run_star_support.f90:2542), and read
+    // from a shipped saved model.
+    for (files, want) in [
+        (
+            vec![(
+                "head",
+                head("  set_initial_tau_factor = .true.\n  set_to_this_tau_factor = 100\n", ""),
+            )],
+            100.0,
+        ),
+        (
+            vec![(
+                "head",
+                head("  set_tau_factor = .true.\n  set_to_this_tau_factor = 30\n", ""),
+            )],
+            30.0,
+        ),
+        (
+            vec![(
+                "head",
+                head(
+                    "  set_tau_factor = .true.\n  set_to_this_tau_factor = 100\n  \
+                     relax_initial_tau_factor = .true.\n  relax_to_this_tau_factor = 3d2\n  \
+                     dlogtau_factor = 0.03d0\n",
+                    "",
+                ),
+            )],
+            300.0,
+        ),
+        (
+            vec![
+                (
+                    "head",
+                    head("  load_saved_model = .true.\n  load_model_filename = 'm.mod'\n", ""),
+                ),
+                ("m.mod", model.to_owned()),
+            ],
+            1.5e7,
+        ),
+        (
+            vec![
+                (
+                    "head",
+                    head("  load_saved_model = .true.\n  load_model_filename = 'gone.mod'\n", ""),
+                ),
+                ("inlist_other", "&star_job\n  !set_tau_factor = .true.\n/\n".to_owned()),
+            ],
+            1.0,
+        ),
+    ] {
+        let c = read(&files);
+        let refused = c.report.refused_keys();
+        assert!(
+            !refused.iter().any(|k| k.contains("tau")),
+            "{files:?}: {refused:?}"
+        );
+        assert_eq!(tau(&c), Some(want), "{files:?}");
+    }
+    // An unknown inherited value, a photosphere inside the model, changes
+    // during the run and a boundary that does not read tau_factor.
+    for (files, key) in [
+        (
+            vec![
+                (
+                    "head",
+                    head("  load_saved_model = .true.\n  load_model_filename = 'gone.mod'\n", ""),
+                ),
+                ("inlist_other", "&star_job\n  set_tau_factor = .true. ! earlier part\n/\n".to_owned()),
+            ],
+            "tau_factor",
+        ),
+        (
+            vec![(
+                "head",
+                head("  set_initial_tau_factor = .true.\n  set_to_this_tau_factor = 0.1d0\n", ""),
+            )],
+            "set_to_this_tau_factor",
+        ),
+        (
+            vec![(
+                "head",
+                head(
+                    "  relax_tau_factor_after_core_he_burn = 0.01\n  relax_to_this_tau_factor = 100\n",
+                    "",
+                ),
+            )],
+            "relax_tau_factor_after_core_he_burn",
+        ),
+        (
+            vec![(
+                "head",
+                head(
+                    "  set_tau_factor = .true.\n  set_to_this_tau_factor = 100\n",
+                    "  atm_option = 'table'\n",
+                ),
+            )],
+            "set_tau_factor",
+        ),
+    ] {
+        let c = read(&files);
+        let refused = c.report.refused_keys();
+        assert!(refused.contains(key), "{files:?}: {refused:?}");
+        assert_eq!(c.config.surface, Surface::Grey, "{files:?}");
+    }
+}
+
+/// The class of `&group name` in a case's report.
+fn class_of(c: &CaseConfig, group: &str, name: &str) -> String {
+    let l = c
+        .report
+        .lines
+        .iter()
+        .find(|l| l.group == group && l.name == name)
+        .unwrap_or_else(|| panic!("no line &{group} {name}"));
+    format!("{:?}", l.class)
+}
+
+/// No `&kap` control of the case is refused.
+fn no_kap_refusal(c: &CaseConfig) {
+    let kap: Vec<String> = c
+        .report
+        .lines
+        .iter()
+        .filter(|l| l.group == "kap" && class_is_refused(&l.class))
+        .map(|l| l.name.clone())
+        .collect();
+    assert!(kap.is_empty(), "refused &kap: {kap:?}");
+}
+
+fn class_is_refused(c: &spyres_next_lab::intake::Class) -> bool {
+    matches!(c, spyres_next_lab::intake::Class::Refused { .. })
+}
+
+#[test]
+fn a09_tables_and_initial_zfracs_reach_the_opacity_and_the_run_record() {
+    use spyres_next_micro::{KapCoOption, KapLowTOption, KapOption};
+    let c = CaseConfig::read(
+        &header("12M_pre_ms_to_core_collapse", "inlist_to_cc_header"),
+        &inputs(),
+    )
+    .unwrap();
+    no_kap_refusal(&c);
+    let k = &c.config.kap;
+    assert_eq!(k.kap_option, KapOption::A09);
+    assert_eq!(k.kap_co_option, KapCoOption::A09Co);
+    assert_eq!(k.kap_low_t_option, KapLowTOption::LowTFa05A09p);
+    let z = class_of(&c, "star_job", "initial_zfracs");
+    assert!(
+        z.starts_with("Shortcut(\"started from a saved state; the case asks for initial_zfracs = Integer(6)"),
+        "{z}"
+    );
+    let rec: Vec<(&str, String)> = c.config.settings();
+    let op = &rec.iter().find(|(k, _)| *k == "opacity").unwrap().1;
+    assert_eq!(op, "Fast(a09/a09_co/lowT_fa05_a09p)");
+}
+
+#[test]
+fn op_gs98_with_type2_off_accepts_an_unset_zbase() {
+    use spyres_next_micro::KapOption;
+    let c = CaseConfig::read(
+        &header("simplex_solar_calibration", "inlist_solar_header"),
+        &inputs(),
+    )
+    .unwrap();
+    no_kap_refusal(&c);
+    assert_eq!(c.config.kap.kap_option, KapOption::OpGs98);
+    assert!(!c.config.kap.use_type2_opacities);
+    assert!(c.config.zbase < 0.0);
+}
+
+#[test]
+fn freedman11_aesopus_blend_bounds_and_zbase_for_type1_are_passed() {
+    use spyres_next_micro::KapLowTOption;
+    let f = CaseConfig::read(
+        &header("make_planets", "inlist_evolve_header"),
+        &inputs(),
+    )
+    .unwrap();
+    no_kap_refusal(&f);
+    assert_eq!(f.config.kap.kap_low_t_option, KapLowTOption::LowTFreedman11);
+    let a = CaseConfig::read(
+        &header("c13_pocket", "inlist_c13_pocket_header"),
+        &inputs(),
+    )
+    .unwrap();
+    no_kap_refusal(&a);
+    assert_eq!(a.config.kap.kap_low_t_option, KapLowTOption::Aesopus);
+    assert_eq!(a.config.kap.aesopus_filename, "AESOPUS_AGSS09.h5");
+    let b =
+        CaseConfig::read(&header("ppisn", "inlist_pulses_header"), &inputs())
+            .unwrap();
+    no_kap_refusal(&b);
+    assert_eq!(b.config.kap.kap_blend_log_t_lower_bdy, 4.0);
+    assert_eq!(b.config.kap.kap_blend_log_t_upper_bdy, 4.1);
+    let w = CaseConfig::read(
+        &header("wd_stable_h_burn", "inlist_wd_stable_h_burn_header"),
+        &inputs(),
+    )
+    .unwrap();
+    no_kap_refusal(&w);
+    assert!(!w.config.kap.use_zbase_for_type1);
+}
+
+#[test]
+fn a_user_table_set_an_unset_zbase_with_type2_and_initial_zfracs_under_rsp_stay_refused(
+) {
+    for (star_job, kap, refused) in [
+        (
+            "",
+            "  kap_file_prefix = 'my_tables'\n  Zbase = 0.02\n",
+            "kap_file_prefix",
+        ),
+        (
+            "",
+            "  kap_CO_prefix = 'A09_CO'\n  Zbase = 0.02\n",
+            "kap_co_prefix",
+        ),
+        (
+            "",
+            "  kap_lowT_prefix = 'lowT_fa05_a09'\n  Zbase = 0.02\n",
+            "kap_lowt_prefix",
+        ),
+        ("", "  use_Type2_opacities = .true.\n", "zbase"),
+        (
+            "  create_RSP_model = .true.\n  initial_zfracs = 6\n",
+            "  Zbase = 0.02\n",
+            "initial_zfracs",
+        ),
+    ] {
+        let s = Scratch::new(
+            "kapref",
+            &[(
+                "head",
+                &format!(
+                    "&star_job\n{star_job}/\n&eos\n/\n&kap\n{kap}/\n&controls\n/\n"
+                ),
+            )],
+        );
+        let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+        assert!(
+            c.report.refused_keys().contains(refused),
+            "{refused}: {:?}",
+            c.report.refused_keys()
+        );
     }
 }

@@ -21,10 +21,32 @@ fn main() {
         zbase,
         ..KapConfig::default()
     };
-    if a.get(4).map(String::as_str) == Some("a09") {
-        cfg.kap_option = KapOption::A09;
-        cfg.kap_co_option = KapCoOption::A09Co;
-        cfg.kap_low_t_option = KapLowTOption::LowTFa05A09p;
+    // Table sets and options as the cases choose them (`#2225`); one
+    // name or several joined by `+`.
+    for set in a.get(4).map_or("", String::as_str).split('+') {
+        match set {
+            "a09" => {
+                cfg.kap_option = KapOption::A09;
+                cfg.kap_co_option = KapCoOption::A09Co;
+                cfg.kap_low_t_option = KapLowTOption::LowTFa05A09p;
+            }
+            "op_gs98" => cfg.kap_option = KapOption::OpGs98,
+            "freedman11" => {
+                cfg.kap_low_t_option = KapLowTOption::LowTFreedman11;
+            }
+            "aesopus" => {
+                cfg.kap_low_t_option = KapLowTOption::Aesopus;
+                "AESOPUS_AGSS09.h5".clone_into(&mut cfg.aesopus_filename);
+            }
+            "notype2" => cfg.use_type2_opacities = false,
+            "nozbase1" => cfg.use_zbase_for_type1 = false,
+            "blend4" => {
+                cfg.kap_blend_log_t_lower_bdy = 4.0;
+                cfg.kap_blend_log_t_upper_bdy = 4.1;
+            }
+            "" | "default" | "exact" | "fd" => {}
+            other => panic!("unknown set {other}"),
+        }
     }
     let eos = FastEos::new(chem_id.clone()).unwrap();
     let exact = a.iter().any(|s| s == "exact");

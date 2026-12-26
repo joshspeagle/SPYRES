@@ -143,6 +143,7 @@ fn t_tau(
         relation,
         opacity: TTauOpacity::Fixed,
         pextra_factor,
+        tau_factor: 1.0,
         surface_no_mixing: no_mixing,
     })
 }
@@ -155,6 +156,12 @@ fn check_partials(surface: Surface) {
 
 /// [`check_partials`] to relative tolerance `tol`.
 fn check_partials_to(surface: Surface, tol: f64) {
+    check_partials_with_step(surface, tol, 1e-6);
+}
+
+/// [`check_partials_to`] with central differences of relative step
+/// `step`.
+fn check_partials_with_step(surface: Surface, tol: f64, step: f64) {
     let (phys, start, trial, micro) = prepared(surface);
     let layout = layout(&phys);
     let nz = trial.n_zones();
@@ -173,7 +180,7 @@ fn check_partials_to(surface: Surface, tol: f64) {
         StructVar::Lum,
     ] {
         let j = off(v);
-        let h = 1e-6 * x[j].abs().max(1.0);
+        let h = step * x[j].abs().max(1.0);
         let at = |s: f64| {
             let mut xs = x.clone();
             xs[j] += s * h;
@@ -250,6 +257,7 @@ fn with_opacity(opacity: TTauOpacity, relation: TTauRelation) -> Surface {
         relation,
         opacity,
         pextra_factor: 1.0,
+        tau_factor: 1.0,
         surface_no_mixing: false,
     })
 }
@@ -292,4 +300,41 @@ fn an_atmosphere_that_does_not_converge_is_a_recoverable_failure() {
         .expect_err("an unconverged atmosphere was accepted");
     assert!(e.is_recoverable(), "{e}");
     assert!(e.to_string().contains("atmosphere"), "{e}");
+}
+
+/// `surface` with MESA's `tau_factor` set.
+fn at_tau_factor(surface: Surface, tau_factor: f64) -> Surface {
+    match surface {
+        Surface::TTau(t) => Surface::TTau(TTau { tau_factor, ..t }),
+        Surface::Grey => Surface::Grey,
+    }
+}
+
+#[test]
+fn a_deeper_surface_face_moves_the_boundary_and_its_rows_match_finite_differences(
+) {
+    let base = t_tau(TTauRelation::Eddington, 1.0, false);
+    let (p1, start, trial, micro) = prepared(base);
+    let (p100, ..) = prepared(at_tau_factor(base, 100.0));
+    let f1 = eval(&p1, &micro, &start, &trial, None).expect("tau_factor 1");
+    let f100 =
+        eval(&p100, &micro, &start, &trial, None).expect("tau_factor 100");
+    let nb = layout(&p1).block_size();
+    assert_ne!(f1[..nb], f100[..nb], "tau_factor did not reach the rows");
+    assert_eq!(f1[nb..], f100[nb..], "rows below the surface changed");
+    // Deep in the atmosphere the pressure row's luminosity partial is
+    // small against its value, and a relative step of 1e-6 leaves it at
+    // round-off (a step of 1e-8 fails at tau_factor 30): the step here is
+    // 1e-4, the tolerance the same.
+    for tf in [30.0, 300.0] {
+        check_partials_with_step(at_tau_factor(base, tf), 1e-5, 1e-4);
+    }
+    let iterated = with_opacity(
+        TTauOpacity::Iterated {
+            errtol: 1e-13,
+            max_iters: 400,
+        },
+        TTauRelation::Eddington,
+    );
+    check_partials_with_step(at_tau_factor(iterated, 100.0), 1e-5, 1e-4);
 }

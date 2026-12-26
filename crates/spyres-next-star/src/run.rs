@@ -142,7 +142,14 @@ impl Micro {
             )));
         }
         let eos = OracleEos::new(sp.iter().map(|s| s.chem_id).collect());
-        let kap = OracleKap::new(&eos, cfg.zbase, cfg.opacity)?;
+        let kap = OracleKap::new(
+            &eos,
+            &spyres_next_micro::KapConfig {
+                zbase: cfg.zbase,
+                ..cfg.kap.clone()
+            },
+            cfg.opacity,
+        )?;
         let ledoux = match cfg.conv.criterion {
             crate::mlt::Criterion::Schwarzschild => None,
             crate::mlt::Criterion::Ledoux(_) => {

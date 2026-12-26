@@ -62,8 +62,17 @@ fn chunked_network_kap_and_neu_are_bit_identical_on_1_2_4_8_threads() {
         Arc::new(CompiledNetwork::from_name("basic.net").expect("network"));
     let sp = species_of_net("basic.net").expect("species");
     let eos = OracleEos::new(sp.iter().map(|s| s.chem_id).collect());
-    let kap =
-        Arc::new(OracleKap::new(&eos, 0.02, KapSource::Fast).expect("opacity"));
+    let kap = Arc::new(
+        OracleKap::new(
+            &eos,
+            &spyres_next_micro::KapConfig {
+                zbase: 0.02,
+                ..spyres_next_micro::KapConfig::default()
+            },
+            KapSource::Fast,
+        )
+        .expect("opacity"),
+    );
     let neu = Arc::new(OracleNeu);
     let key = BatchKey::new(1, 0);
     // Serial references, one batch.

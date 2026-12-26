@@ -4,7 +4,8 @@
 //! the port of MESA's `get_T_tau` with `'fixed'` opacity) at captured
 //! surface states: the outer face's `L` and `r`, the star's mass and the
 //! outer cell's opacity from this crate's microphysics, at `tau_base` of
-//! each relation, with `Pextra_factor` 1, 2 and 120. Values and the partials
+//! each relation, with `Pextra_factor` 1, 2 and 120, and at `tau_factor`
+//! 30, 100, 300 and 1.5e7 times `tau_base`. Values and the partials
 //! in `L`, `ln R` and `ln kap` agree to round-off (the two use the same
 //! formulas in a different order).
 //!
@@ -74,14 +75,25 @@ fn the_t_tau_kernel_matches_the_frozen_atmosphere_at_captured_surface_states() {
             TTauRelation::KrishnaSwamy,
             TTauRelation::TrampedachSolar,
         ] {
-            for pf in [1.0, 2.0, 120.0] {
+            // Pextra_factor at tau_factor 1, then the tau_factor values
+            // the test suite's inlists set.
+            for (pf, tf) in [
+                (1.0, 1.0),
+                (2.0, 1.0),
+                (120.0, 1.0),
+                (1.0, 30.0),
+                (1.0, 100.0),
+                (1.0, 300.0),
+                (1.0, 1.5e7),
+            ] {
                 let s = TTau {
                     relation: rel,
                     opacity: TTauOpacity::Fixed,
                     pextra_factor: pf,
+                    tau_factor: tf,
                     surface_no_mixing: false,
                 };
-                let tau = rel.tau_base();
+                let tau = s.tau_surf();
                 let lv = D3::var(l, 0);
                 let rv = D3::var(ln_r, 1).exp();
                 let kv = D3::var(ln_kap, 2).exp();
@@ -106,7 +118,9 @@ fn the_t_tau_kernel_matches_the_frozen_atmosphere_at_captured_surface_states() {
                     teff,
                 )
                 .expect("frozen atmosphere");
-                let what = format!("model {model} {rel:?} Pextra_factor {pf}");
+                let what = format!(
+                    "model {model} {rel:?} Pextra_factor {pf} tau_factor {tf}"
+                );
                 let close = |a: f64, b: f64, tol: f64, name: &str| {
                     assert!(
                         (a - b).abs() <= tol * b.abs().max(1e-300),
@@ -179,6 +193,7 @@ fn outer_cells(dir: &Path, micro: &Micro, n: usize) -> Vec<Outer> {
 /// `1e-10` ([`bound_for`]). The `'varying'` partials are compared in
 /// MESA's form, the `ln Teff` term only.
 #[test]
+#[allow(clippy::too_many_lines, clippy::many_single_char_names)]
 fn the_iterated_and_varying_atmospheres_match_the_frozen_atmosphere_with_the_same_microphysics(
 ) {
     use spyres_atm::{AtmEosCallbackResult, AtmKapCallbackResult};
@@ -231,6 +246,7 @@ fn the_iterated_and_varying_atmospheres_match_the_frozen_atmosphere_with_the_sam
                         }
                     },
                     pextra_factor: 1.0,
+                    tau_factor: 1.0,
                     surface_no_mixing: false,
                 };
                 // MESA's form of the partials: under 'varying' the Teff

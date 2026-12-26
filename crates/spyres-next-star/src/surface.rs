@@ -169,9 +169,23 @@ pub struct TTau {
     /// `Pextra_factor (kap / tau) (L / M) / (6 pi c G)` as a fraction of
     /// `tau g / kap` (`atm/private/atm_t_tau_uniform.f90`, `eval_data`).
     pub pextra_factor: f64,
+    /// MESA's `tau_factor` (default 1): the optical depth of the surface
+    /// face is `tau_factor * tau_base` (`hydro_vars.f90:829`). Values
+    /// below 1, which move the photosphere inside the model
+    /// (`star_utils.f90`, `get_phot_info`), are not implemented.
+    pub tau_factor: f64,
     /// MESA's `mlt_make_surface_no_mixing`: the surface face is radiative,
     /// so its `gradT` is `gradr`.
     pub surface_no_mixing: bool,
+}
+
+impl TTau {
+    /// The optical depth of the surface face, `tau_factor * tau_base` in
+    /// MESA's order (`hydro_vars.f90:829`).
+    #[must_use]
+    pub fn tau_surf(&self) -> f64 {
+        self.tau_factor * self.relation.tau_base()
+    }
 }
 
 /// The outer boundary of the structure.
@@ -192,10 +206,11 @@ impl Surface {
         match self {
             Self::Grey => "grey".to_owned(),
             Self::TTau(t) => format!(
-                "T_tau {} {} Pextra_factor {} tau_factor 1{}",
+                "T_tau {} {} Pextra_factor {} tau_factor {}{}",
                 t.relation.mesa_name(),
                 t.opacity.describe(),
                 t.pextra_factor,
+                t.tau_factor,
                 if t.surface_no_mixing {
                     " surface_no_mixing"
                 } else {
@@ -343,7 +358,7 @@ pub fn boundary_rows<R: Real>(
     let c = R::cst;
     let (temperature_surf, pressure_surf) = match (s.opacity, atm) {
         (TTauOpacity::Fixed, _) => {
-            let pt = t_tau_fixed(s, s.relation.tau_base(), lum, r, m, kap)?;
+            let pt = t_tau_fixed(s, s.tau_surf(), lum, r, m, kap)?;
             (pt.ln_t, pt.ln_p)
         }
         (_, Some(a)) => a.at(lum, ln_r),
@@ -382,6 +397,7 @@ mod tests {
             relation: TTauRelation::Eddington,
             opacity: TTauOpacity::Fixed,
             pextra_factor: pf,
+            tau_factor: 1.0,
             surface_no_mixing: false,
         }
     }

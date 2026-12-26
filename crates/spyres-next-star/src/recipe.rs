@@ -383,6 +383,11 @@ pub struct StarConfig {
     /// Which opacity the run evaluates ([`KapSource`], default the fast
     /// provider; the frozen one only when chosen, `#2225`).
     pub opacity: KapSource,
+    /// The opacity's table sets and options (`#2225`): the case's
+    /// `kap_file_prefix`, `kap_CO_prefix`, `kap_lowT_prefix`, Type 2 and
+    /// blend settings, MESA's defaults otherwise. Its `zbase` is not read:
+    /// `Zbase` is [`StarConfig::zbase`].
+    pub kap: spyres_next_micro::KapConfig,
     /// Where the energy equation's start-of-step energy comes from
     /// (default [`StartEnergy::Held`]).
     pub start_energy: StartEnergy,
@@ -630,11 +635,7 @@ impl StarConfig {
             schedule: Vec::new(),
             guess: Guess::PredictOneIteration,
             cache_target: 1e-4,
-            cache_composition_sensitivity: if net_name == SENSITIVITY_NET {
-                BASIC_NET_COMPOSITION_SENSITIVITY
-            } else {
-                0.0
-            },
+            cache_composition_sensitivity: composition_sensitivity(net_name),
             compose_stop: 1e-5,
             start_energy: StartEnergy::Held,
             energy_form: crate::physics::EnergyForm::LocalWork,
@@ -648,6 +649,7 @@ impl StarConfig {
             bdf_history_fault: 0.0,
             remesh_refresh: spyres_next_engine::RemeshRefresh::Held,
             opacity: KapSource::Fast,
+            kap: spyres_next_micro::KapConfig::default(),
             mesa_limits: false,
             mesa_controls: crate::mesa_limits::MesaLimitControls::default(),
             veto: f64::INFINITY,
@@ -688,11 +690,7 @@ impl StarConfig {
     /// measured.
     pub fn set_network(&mut self, net_name: &str) {
         net_name.clone_into(&mut self.net_name);
-        self.cache_composition_sensitivity = if net_name == SENSITIVITY_NET {
-            BASIC_NET_COMPOSITION_SENSITIVITY
-        } else {
-            0.0
-        };
+        self.cache_composition_sensitivity = composition_sensitivity(net_name);
     }
 
     /// The composition sensitivity to hand the engine
@@ -1221,6 +1219,7 @@ impl StarConfig {
             bdf_history_fault,
             remesh_refresh,
             opacity,
+            kap,
             start_energy,
             energy_form,
             time_scheme,
@@ -1332,7 +1331,7 @@ impl StarConfig {
             ("plan_e_fault", d(plan_e_fault)),
             ("bdf_history_fault", d(bdf_history_fault)),
             ("remesh_refresh", d(remesh_refresh)),
-            ("opacity", d(opacity)),
+            ("opacity", opacity_setting(*opacity, kap)),
             ("start_energy", d(start_energy)),
             ("energy_form", d(energy_form)),
             ("time_scheme", d(time_scheme)),
@@ -1342,6 +1341,54 @@ impl StarConfig {
             ("veto", d(veto)),
         ]
     }
+}
+
+/// The cache's default composition sensitivity for network `net_name`:
+/// [`BASIC_NET_COMPOSITION_SENSITIVITY`] for the network it was measured
+/// on, none for the others.
+fn composition_sensitivity(net_name: &str) -> f64 {
+    if net_name == SENSITIVITY_NET {
+        BASIC_NET_COMPOSITION_SENSITIVITY
+    } else {
+        0.0
+    }
+}
+
+/// The run record's `opacity` value: the source, followed by the table
+/// sets and options when any differs from MESA's defaults (`Zbase` has
+/// its own entry). At the defaults the value is the source alone, as
+/// before `#2225` added the choices, so those records do not change.
+fn opacity_setting(
+    source: KapSource,
+    kap: &spyres_next_micro::KapConfig,
+) -> String {
+    use spyres_next_micro::KapConfig;
+    let mut k = kap.clone();
+    k.zbase = KapConfig::default().zbase;
+    if k == KapConfig::default() {
+        return format!("{source:?}");
+    }
+    let mut s =
+        format!("{source:?}({}", spyres_next_micro::describe_tables(kap));
+    if !kap.use_type2_opacities {
+        s.push_str(",no_Type2");
+    }
+    if !kap.use_zbase_for_type1 {
+        s.push_str(",no_Zbase_for_Type1");
+    }
+    let def = KapConfig::default();
+    if kap.kap_blend_log_t_lower_bdy.to_bits()
+        != def.kap_blend_log_t_lower_bdy.to_bits()
+        || kap.kap_blend_log_t_upper_bdy.to_bits()
+            != def.kap_blend_log_t_upper_bdy.to_bits()
+    {
+        s = format!(
+            "{s},blend_logT_{}_{}",
+            kap.kap_blend_log_t_lower_bdy, kap.kap_blend_log_t_upper_bdy
+        );
+    }
+    s.push(')');
+    s
 }
 
 #[cfg(test)]

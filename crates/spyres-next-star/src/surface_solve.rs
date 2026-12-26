@@ -173,7 +173,7 @@ pub fn iterated(
     cell: &OuterCell<'_>,
 ) -> Result<AtmPoint, SurfaceError> {
     type D = Dual<Exact, 3>;
-    let tau = s.relation.tau_base();
+    let tau = s.tau_surf();
     // Partials in L, ln R and ln kap, as `eval_data` returns them.
     let eval = |kap: f64| {
         t_tau_fixed(
@@ -319,7 +319,7 @@ pub fn varying_parts(
         return Err(SurfaceError::NonPositive);
     }
     let ln_g = Exact::ln(G * m / (r * r));
-    let tau = s.relation.tau_base();
+    let tau = s.tau_surf();
     let reference = micro.reference(cell.ln_rho, cell.ln_t, cell.xa)?;
     let ln_teff = Exact::ln(teff_of(lum, r));
     let run = |lnte: f64, lng: f64| {

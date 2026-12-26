@@ -5,7 +5,10 @@
 use spyres_eos::{I_ETA, I_LN_FREE_E};
 use std::sync::Arc;
 
-use spyres_kap::{kap_get, KapConfig};
+use spyres_kap::kap_get;
+pub use spyres_kap::{
+    KapCoOption, KapConfig, KapError, KapLowTOption, KapOption,
+};
 use spyres_next_engine::error::MicroError;
 use spyres_next_engine::micro::{
     BatchKey, BatchOutput, KapOut, Provider, ProviderKind, ThermoBatch,
@@ -41,9 +44,8 @@ impl KapSource {
     }
 }
 
-/// The opacity with `Zbase` set and every other option at its MESA
-/// default (`gs98`, `gs98_co`, `lowT_fa05_gs98`, electron conduction on).
-/// With [`KapSource::Fast`] it is `spyres-next-kap`'s provider, which
+/// The opacity under a [`KapConfig`] (the case's table prefixes, `Zbase`,
+/// Type 2 and blend settings; MESA's defaults otherwise). With [`KapSource::Fast`] it is `spyres-next-kap`'s provider, which
 /// hands low-T, T-blend, Type 2 and Compton zones to the frozen
 /// `spyres-kap` and matches it within 1e-12 elsewhere; with
 /// [`KapSource::Frozen`] the frozen `kap_get` is called for every zone
@@ -59,31 +61,30 @@ pub struct OracleKap {
 }
 
 impl OracleKap {
-    /// An opacity for the species of `eos` at base metallicity `zbase`
-    /// from `source`, reading `eta` and `ln free_e` from `eos`'s side
-    /// table.
+    /// An opacity for the species of `eos` under `cfg` from `source`,
+    /// reading `eta` and `ln free_e` from `eos`'s side table.
     ///
     /// # Errors
     /// With [`KapSource::Fast`], when the fast provider cannot be built (a
     /// species it does not know, a table it cannot load); the message
-    /// names the species, `Zbase` and the failing table or composition.
+    /// names the species, the table set, `Zbase` and the failing table or
+    /// composition.
     pub fn new(
         eos: &OracleEos,
-        zbase: f64,
+        cfg: &KapConfig,
         source: KapSource,
     ) -> Result<Self, MicroError> {
-        let cfg = KapConfig {
-            zbase,
-            ..KapConfig::default()
-        };
+        let cfg = cfg.clone();
+        let zbase = cfg.zbase;
         let fast = match source {
             KapSource::Fast => Some(Arc::new(
                 FastKap::new(&cfg, eos.chem_id()).map_err(|e| {
                     MicroError::Oracle {
                         provider: NAME,
                         message: format!(
-                            "fast opacity for chem ids {:?} at Zbase {zbase}: {e}",
-                            eos.chem_id()
+                            "fast opacity for chem ids {:?} with {} tables at Zbase {zbase}: {e}",
+                            eos.chem_id(),
+                            describe_tables(&cfg)
                         ),
                     }
                 })?,
@@ -146,6 +147,12 @@ impl OracleKap {
             provider: NAME,
             message: format!("zone {zone}: {e}"),
         })
+    }
+
+    /// The configuration this provider evaluates.
+    #[must_use]
+    pub const fn config(&self) -> &KapConfig {
+        &self.cfg
     }
 
     /// The opacity this provider evaluates.
@@ -251,22 +258,43 @@ impl Provider<Exact> for OracleKap {
     }
 }
 
+/// The table sets of `cfg`, as MESA's prefixes:
+/// `kap_file_prefix/kap_CO_prefix/kap_lowT_prefix` (and the `AESOPUS`
+/// file when that low-T option is chosen).
+#[must_use]
+pub fn describe_tables(cfg: &KapConfig) -> String {
+    let mut s = format!(
+        "{}/{}/{}",
+        cfg.kap_option.prefix(),
+        cfg.kap_co_option.prefix(),
+        cfg.kap_low_t_option.prefix()
+    );
+    if cfg.kap_low_t_option == KapLowTOption::Aesopus {
+        s = format!("{s} ({})", cfg.aesopus_filename);
+    }
+    s
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{KapSource, OracleKap};
+    use super::{KapConfig, KapSource, OracleKap};
     use crate::eos::OracleEos;
 
     #[test]
     fn fast_opacity_that_cannot_be_built_is_an_error_naming_the_composition() {
         let eos = OracleEos::new(vec![usize::MAX]);
-        let err = OracleKap::new(&eos, 0.02, KapSource::Fast)
+        let cfg = KapConfig {
+            zbase: 0.02,
+            ..KapConfig::default()
+        };
+        let err = OracleKap::new(&eos, &cfg, KapSource::Fast)
             .expect_err("an unknown species must not fall back");
         let msg = err.to_string();
         assert!(
             msg.contains("InvalidComposition") && msg.contains("chem ids"),
             "{msg}"
         );
-        let frozen = OracleKap::new(&eos, 0.02, KapSource::Frozen)
+        let frozen = OracleKap::new(&eos, &cfg, KapSource::Frozen)
             .expect("the frozen opacity is chosen explicitly");
         assert_eq!(frozen.source(), KapSource::Frozen);
     }

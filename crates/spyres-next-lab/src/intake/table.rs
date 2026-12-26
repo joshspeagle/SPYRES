@@ -7,6 +7,7 @@
 use spyres_schema::ControlValue;
 
 use super::Class;
+use spyres_next_micro::KapError;
 use spyres_next_star::not_reached::Reach;
 use spyres_next_star::recipe::StarConfig;
 
@@ -28,6 +29,11 @@ pub trait Values {
     fn at_default(&self, group: &str, name: &str, k: usize) -> bool;
     /// Elements of an array the case sets.
     fn set_elements(&self, group: &str, name: &str) -> Vec<usize>;
+    /// The case's work directory (its inlists and shipped models), when
+    /// known.
+    fn case_dir(&self) -> Option<&std::path::Path> {
+        None
+    }
 }
 
 fn real(v: Option<ControlValue>) -> Option<f64> {
@@ -58,6 +64,117 @@ fn refused(key: &str, why: &str) -> Class {
         key: key.to_owned(),
         why: why.to_owned(),
     }
+}
+
+/// What the opacity's fast route serves, for the run record (`#2225`).
+const KAP_ROUTES: &str = "the fast route serves Type 1 points above the low-T blend; low T, the blends, Type 2 and Compton points take the frozen kap_get";
+
+/// Accepts a table prefix only as MESA spells one of its own sets
+/// (`kap_ctrls_io.f90:274-284` and the matching loops): any other string
+/// is a user table set, which the engine does not read.
+fn kap_prefix<T>(
+    name: &str,
+    value: &str,
+    parse: fn(&str) -> Result<T, KapError>,
+    spell: fn(&T) -> &'static str,
+) -> Result<T, Class> {
+    match parse(value) {
+        Ok(o) if spell(&o) == value => Ok(o),
+        _ => Err(refused(
+            name,
+            "not one of MESA's own table sets: a user table set (kap_ctrls_io.f90:274-284), which the engine does not read",
+        )),
+    }
+}
+
+/// The `&kap` controls passed to the opacity (`#2225`); `None` for the
+/// others and for these at MESA's default (the caller then records the
+/// frozen default).
+fn classify_kap(
+    name: &str,
+    v: &dyn Values,
+    cfg: &mut StarConfig,
+) -> Option<Class> {
+    let get = |n: &str| v.get("kap", n, 1);
+    let type2 = flag(get("use_type2_opacities")) != Some(false);
+    if name == "zbase" {
+        let z = real(get(name)).unwrap_or(-1.0);
+        // With `use_simple_es_for_kap` star never calls the opacity
+        // module (kap_support.f90:302-307), so Zbase is not read.
+        let simple_es =
+            flag(v.get("controls", "use_simple_es_for_kap", 1)) == Some(true);
+        if z < 0.0 && type2 && !simple_es {
+            return Some(refused(
+                name,
+                "Zbase unset with Type 2 opacities on: MESA stops at the first high-T opacity (kap_eval.f90:520-526)",
+            ));
+        }
+        cfg.zbase = z;
+        return Some(Class::Honoured(if z < 0.0 {
+            "Zbase unset; with Type 2 off or use_simple_es_for_kap the opacity does not read it"
+                .to_owned()
+        } else {
+            format!("Zbase {z} of the opacities")
+        }));
+    }
+    if v.at_default("kap", name, 1) {
+        return None;
+    }
+    let value = text(get(name));
+    let class = match name {
+        "kap_file_prefix" => kap_prefix(
+            name,
+            &value,
+            spyres_next_micro::KapOption::from_prefix,
+            |o| o.prefix(),
+        )
+        .map(|o| cfg.kap.kap_option = o),
+        "kap_co_prefix" => kap_prefix(
+            name,
+            &value,
+            spyres_next_micro::KapCoOption::from_prefix,
+            |o| o.prefix(),
+        )
+        .map(|o| cfg.kap.kap_co_option = o),
+        "kap_lowt_prefix" => kap_prefix(
+            name,
+            &value,
+            spyres_next_micro::KapLowTOption::from_prefix,
+            |o| o.prefix(),
+        )
+        .map(|o| cfg.kap.kap_low_t_option = o),
+        "aesopus_filename" => {
+            if text(get("kap_lowt_prefix")) != "AESOPUS" {
+                return Some(Class::Inert(
+                    "read only with kap_lowT_prefix = 'AESOPUS' (load_kap.f90:119-125)",
+                ));
+            }
+            cfg.kap.aesopus_filename = value;
+            Ok(())
+        }
+        "kap_blend_logt_lower_bdy" | "kap_blend_logt_upper_bdy" => {
+            let x = real(get(name))?;
+            if name.ends_with("lower_bdy") {
+                cfg.kap.kap_blend_log_t_lower_bdy = x;
+            } else {
+                cfg.kap.kap_blend_log_t_upper_bdy = x;
+            }
+            Ok(())
+        }
+        "use_type2_opacities" => {
+            cfg.kap.use_type2_opacities = type2;
+            Ok(())
+        }
+        "use_zbase_for_type1" => {
+            cfg.kap.use_zbase_for_type1 = flag(get(name))?;
+            Ok(())
+        }
+        _ => return None,
+    };
+    Some(match class {
+        Ok(()) => Class::Honoured(format!("opacity {name}; {KAP_ROUTES}")),
+        Err(c) => c,
+    })
 }
 
 /// Output, terminal and diagnostic controls of `&controls` and `&star_job`,
@@ -545,8 +662,9 @@ fn atmosphere(
             "atm_option",
             "only 'T_tau' is implemented (MESA's atmosphere at the surface face with the half-cell offsets)",
         ),
-        "atm_option" => match (relation, t_tau_opacity(v, &opacity)?) {
-            (Some(relation), OpacityChoice::Known(opacity)) => {
+        "atm_option" => match (relation, t_tau_opacity(v, &opacity)?, tau_factor(v)) {
+            (_, _, Err(why)) => refused("tau_factor", &why),
+            (Some(relation), OpacityChoice::Known(opacity), Ok(tau_factor)) => {
                 let pextra_factor = real(v.get(g, "pextra_factor", 1))?;
                 let surface_no_mixing =
                     flag(v.get(g, "mlt_make_surface_no_mixing", 1))?;
@@ -554,6 +672,7 @@ fn atmosphere(
                     relation,
                     opacity,
                     pextra_factor,
+                    tau_factor,
                     surface_no_mixing,
                 });
                 Class::Honoured(format!(
@@ -609,6 +728,146 @@ fn atmosphere(
             real(v.get(g, "pextra_factor", 1))?
         )),
     })
+}
+
+/// `&star_job` controls that set MESA's `tau_factor`.
+const TAU_FACTOR_CONTROLS: &[&str] = &[
+    "set_tau_factor",
+    "set_initial_tau_factor",
+    "set_to_this_tau_factor",
+    "relax_tau_factor",
+    "relax_initial_tau_factor",
+    "relax_to_this_tau_factor",
+    "dlogtau_factor",
+    "set_tau_factor_after_core_he_burn",
+    "set_tau_factor_after_core_c_burn",
+    "relax_tau_factor_after_core_he_burn",
+    "relax_tau_factor_after_core_c_burn",
+    "adjust_tau_factor_to_surf_density",
+    "base_for_adjust_tau_factor_to_surf_density",
+];
+
+/// The `&star_job` switches whose `.true.` or positive value changes
+/// `tau_factor` from 1 in some part of a case.
+const TAU_FACTOR_SWITCHES: &[&str] = &[
+    "set_tau_factor",
+    "set_initial_tau_factor",
+    "relax_tau_factor",
+    "relax_initial_tau_factor",
+    "set_tau_factor_after_core_he_burn",
+    "set_tau_factor_after_core_c_burn",
+    "relax_tau_factor_after_core_he_burn",
+    "relax_tau_factor_after_core_c_burn",
+    "adjust_tau_factor_to_surf_density",
+];
+
+/// MESA's `tau_factor` at the start state, or why it cannot be taken.
+///
+/// MESA starts from 1 (`init.f90:342`), takes a loaded model's saved
+/// value (`read_model.f90:307-315`; `write_model.f90:150-152` writes it
+/// only when it is not 1), then `set_to_this_tau_factor` under
+/// `set_tau_factor` or `set_initial_tau_factor`
+/// (`run_star_support.f90:1949-1953`), then relaxes to
+/// `relax_to_this_tau_factor` under `relax_tau_factor` or
+/// `relax_initial_tau_factor` (`run_star_support.f90:2542-2548`; the
+/// relaxation ends at the target, `relax.f90:1480-1485`). The run starts
+/// from the frozen engine's capture, taken after all of this. A model
+/// saved by an earlier part is not shipped, so its value is known only
+/// when no inlist of the case changes `tau_factor`. The changes during
+/// the run (after core He or C burning, or to the surface density) and
+/// values below 1 (photosphere inside the model, `get_phot_info`) are
+/// not implemented.
+fn tau_factor(v: &dyn Values) -> Result<f64, String> {
+    let j = "star_job";
+    let on = |n: &str| flag(v.get(j, n, 1)) == Some(true);
+    let num = |n: &str| real(v.get(j, n, 1)).unwrap_or(f64::NAN);
+    for n in [
+        "set_tau_factor_after_core_he_burn",
+        "set_tau_factor_after_core_c_burn",
+        "relax_tau_factor_after_core_he_burn",
+        "relax_tau_factor_after_core_c_burn",
+    ] {
+        if num(n) > 0.0 {
+            return Err(format!(
+                "{n}: changing tau_factor during the run is not implemented"
+            ));
+        }
+    }
+    if on("adjust_tau_factor_to_surf_density") {
+        return Err("adjust_tau_factor_to_surf_density: changing tau_factor during the run is not implemented".to_owned());
+    }
+    let value = if on("relax_tau_factor") || on("relax_initial_tau_factor") {
+        num("relax_to_this_tau_factor")
+    } else if on("set_tau_factor") || on("set_initial_tau_factor") {
+        num("set_to_this_tau_factor")
+    } else if flag(v.get(j, "load_saved_model", 1)) == Some(true) {
+        saved_tau_factor(v)?
+    } else {
+        1.0
+    };
+    if value.is_nan() || value <= 0.0 {
+        Err(format!("tau_factor {value} is not positive"))
+    } else if value < 1.0 {
+        Err(format!(
+            "tau_factor {value} < 1 puts the photosphere inside the model (star_utils.f90, get_phot_info), which is not implemented"
+        ))
+    } else {
+        Ok(value)
+    }
+}
+
+/// `tau_factor` of the saved model the case loads: from its header when
+/// the model is shipped with the case, else 1 when no inlist of the case
+/// changes `tau_factor`.
+fn saved_tau_factor(v: &dyn Values) -> Result<f64, String> {
+    let dir = v
+        .case_dir()
+        .ok_or("the case directory is not known, so the saved model's tau_factor cannot be read")?;
+    let file = text(v.get("star_job", "load_model_filename", 1));
+    let path = dir.join(file.trim());
+    if let Ok(model) = std::fs::read_to_string(&path) {
+        return Ok(model
+            .lines()
+            // The header's name-value lines; data rows start with a
+            // cell number.
+            .take(400)
+            .find_map(|l| {
+                let mut w = l.split_whitespace();
+                (w.next() == Some("tau_factor"))
+                    .then(|| {
+                        w.next()?.replace(['D', 'd'], "e").parse::<f64>().ok()
+                    })
+                    .flatten()
+            })
+            .unwrap_or(1.0));
+    }
+    let entries = std::fs::read_dir(dir)
+        .map_err(|e| format!("reading the case directory: {e}"))?;
+    for e in entries.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if !name.starts_with("inlist") {
+            continue;
+        }
+        let Ok(body) = std::fs::read_to_string(e.path()) else {
+            continue;
+        };
+        for line in body.lines() {
+            let code =
+                line.split('!').next().unwrap_or("").to_ascii_lowercase();
+            let Some((key, val)) = code.split_once('=') else {
+                continue;
+            };
+            let (key, val) = (key.trim(), val.trim().trim_end_matches(','));
+            let at_default =
+                val == ".false." || val.parse::<f64>().is_ok_and(|x| x <= 0.0);
+            if TAU_FACTOR_SWITCHES.contains(&key) && !at_default {
+                return Err(format!(
+                    "the loaded model {file} is saved by an earlier part and {name} sets {key}, so its tau_factor is not known"
+                ));
+            }
+        }
+    }
+    Ok(1.0)
 }
 
 /// A `T_tau` opacity choice as the intake reads it.
@@ -1529,18 +1788,10 @@ pub fn classify(
         return Some(Class::Inert("output, terminal or include control"));
     }
     if group == "kap" || group == "eos" {
-        if group == "kap" && name == "zbase" {
-            let z = real(get(name)).unwrap_or(-1.0);
-            if z < 0.0 {
-                return Some(refused(
-                    name,
-                    "Zbase unset: Type 2 opacities need it",
-                ));
+        if group == "kap" {
+            if let Some(c) = classify_kap(name, v, cfg) {
+                return Some(c);
             }
-            cfg.zbase = z;
-            return Some(Class::Honoured(format!(
-                "Zbase {z} of the opacities"
-            )));
         }
         if name.starts_with("read_extra_") || name.starts_with("extra_") {
             return Some(Class::Inert("include control"));
@@ -1567,6 +1818,35 @@ pub fn classify(
                             .to_owned(),
                     ))
                 }
+            }
+            n if TAU_FACTOR_CONTROLS.contains(&n) && !at_default(n) => Some(match tau_factor(v) {
+                Err(why) => refused(n, &why),
+                Ok(_) if text(v.get("controls", "atm_option", 1)) != "T_tau" => {
+                    refused(n, "tau_factor acts only on the T_tau atmosphere")
+                }
+                Ok(t) => Class::Honoured(format!(
+                    "tau_factor {t} at the start state (run_star_support.f90:1949-1953, 2542-2548); a relaxation runs in the frozen engine before the capture"
+                )),
+            }),
+            "initial_zfracs" if !at_default(name) => {
+                let on = |n: &str| flag(get(n)) == Some(true);
+                let rsp = on("create_rsp_model")
+                    || ((on("change_rsp_flag")
+                        || on("change_initial_rsp_flag"))
+                        && on("new_rsp_flag"));
+                let z = v
+                    .get(group, name, 1)
+                    .map_or_else(String::new, |x| format!("{x:?}"));
+                Some(if rsp {
+                    refused(
+                        name,
+                        "RSP reads the metal fractions every step (rsp_eval_eos_and_kap.f90:91)",
+                    )
+                } else {
+                    Class::Shortcut(format!(
+                        "started from a saved state; the case asks for initial_zfracs = {z}, which MESA reads only when it builds a starting model (create_pre_ms, create_initial_model, set_uniform_initial_composition at run_star_support.f90:2198-2232) and for colour history columns"
+                    ))
+                })
             }
             n if START_ONLY.contains(&n) || n.starts_with("pre_ms_") => {
                 Some(Class::Borrowed(

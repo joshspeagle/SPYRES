@@ -278,6 +278,22 @@ fn read_all(
 struct CaseValues<'a> {
     eff: &'a Effective,
     defaults: &'a Defaults,
+    dir: Option<&'a Path>,
+}
+
+impl<'a> CaseValues<'a> {
+    /// The values of the case whose header inlist is `header`.
+    fn new(
+        eff: &'a Effective,
+        defaults: &'a Defaults,
+        header: &'a Path,
+    ) -> Self {
+        Self {
+            eff,
+            defaults,
+            dir: header.parent(),
+        }
+    }
 }
 
 impl table::Values for CaseValues<'_> {
@@ -312,6 +328,10 @@ impl table::Values for CaseValues<'_> {
             .set
             .get(&(group.to_owned(), name.to_owned()))
             .map_or_else(Vec::new, |m| m.keys().copied().collect())
+    }
+
+    fn case_dir(&self) -> Option<&Path> {
+        self.dir
     }
 }
 
@@ -378,10 +398,7 @@ impl CaseConfig {
         let defaults = Defaults::load(mesa_dir)?;
         let (entries, absent) = read_all(header, &types)?;
         let eff = Effective::new(&entries);
-        let values = CaseValues {
-            eff: &eff,
-            defaults: &defaults,
-        };
+        let values = CaseValues::new(&eff, &defaults, header);
         // The MESA limits read their `&controls` entries in order.
         let mut limits = MesaLimitControls::default();
         for e in entries.iter().filter(|e| e.group == "controls") {
