@@ -1426,9 +1426,11 @@ impl Component for StarMesh {
         }
     }
 
-    /// Drops the mixing's rotation record of the rejected try
+    /// Drops what the rejected try left behind: the wind's mass change and
+    /// the mixing's rotation record
     /// ([`crate::rotation::MixingRotationRecord`]).
     fn on_reject(&mut self) {
+        self.wind.on_reject();
         if let Some(r) = &self.rotation {
             r.record.clear();
         }
