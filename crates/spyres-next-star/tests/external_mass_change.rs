@@ -717,26 +717,29 @@ fn frozen_parity_mdot_gain_foreign_accreted_x_and_loss() {
 
 #[test]
 fn local_work_eps_mdot_matches_dedt_on_one_mass_loss_step() {
+    let dt = 1.0e2 * SECYER;
     let run_one = |energy_form: spyres_next_star::physics::EnergyForm,
-                   time_centered: bool| {
+                   time_centered: bool,
+                   eps_mdot_factor: f64| {
         let mut cfg = StarConfig::new("basic.net", 0.02, 2.0);
         cfg.external_mass_change = true;
         cfg.wind_mass_rule = WindMassRule::MesaThreeRegion;
         cfg.energy_form = energy_form;
         cfg.time_centered_local_work = time_centered;
-        cfg.eps_mdot_factor = 1.0;
+        cfg.eps_mdot_factor = eps_mdot_factor;
         cfg.winds.mass_change = -1.0e-5;
-        cfg.schedule = vec![1.0e2 * SECYER];
+        cfg.schedule = vec![dt];
         let micro = Micro::new(&cfg).expect("microphysics");
         let toy = ToyConfig::baseline(1.0).with_resolution(2.0, 1.0);
         let mut start = zams_model::<Exact>(&toy).expect("toy model").state;
-        start.dt = 1.0e2 * SECYER;
+        start.dt = dt;
+        let prev = start.clone();
         let comps = cfg.components(
             micro.eos.clone(),
             micro.kap.clone(),
             Arc::clone(&micro.net),
         );
-        let eps_out = comps.physics.eps_mdot_out.clone().expect("eps_out");
+        let eps_out = comps.physics.eps_mdot_out.clone();
         let nucls = nuclides(&species_of_net(&cfg.net_name).expect("nuclides"));
         let ns = start.x.n_species();
         let mut eng = Engine::new(
@@ -759,19 +762,27 @@ fn local_work_eps_mdot_matches_dedt_on_one_mass_loss_step() {
             accreted_j: 0.0,
         }))
         .expect("set_mass_rate");
-        eng.step().expect("step");
-        let out = eps_out
-            .lock()
-            .expect("lock")
-            .clone()
-            .expect("eps_mdot populated");
-        out
+        let outcome = eng.step().expect("step");
+        let eps = eps_out
+            .map(|slot| slot.lock().expect("lock").clone().expect("eps_mdot"));
+        let _ = outcome;
+        (eps, prev, eng.state().clone(), micro)
     };
-    let dedt =
-        run_one(spyres_next_star::physics::EnergyForm::TotalEnergy, false);
-    let lw_be =
-        run_one(spyres_next_star::physics::EnergyForm::LocalWork, false);
-    let lw_tc = run_one(spyres_next_star::physics::EnergyForm::LocalWork, true);
+    let (dedt, prev_dedt, cur_dedt, micro_dedt) = run_one(
+        spyres_next_star::physics::EnergyForm::TotalEnergy,
+        false,
+        1.0,
+    );
+    let dedt = dedt.expect("dedt eps_mdot");
+    let (lw_be, prev_be, cur_be, micro_be) =
+        run_one(spyres_next_star::physics::EnergyForm::LocalWork, false, 1.0);
+    let lw_be = lw_be.expect("lw_be eps_mdot");
+    let (lw_tc, prev_tc, cur_tc, micro_tc) =
+        run_one(spyres_next_star::physics::EnergyForm::LocalWork, true, 1.0);
+    let lw_tc = lw_tc.expect("lw_tc eps_mdot");
+    let (_, prev_off, cur_tc_off, micro_off) =
+        run_one(spyres_next_star::physics::EnergyForm::LocalWork, true, 0.0);
+
     assert!(
         dedt.eps_mdot.iter().any(|&v| v.abs() > 0.0),
         "expected nonzero eps_mdot on mass-loss step"
@@ -790,4 +801,71 @@ fn local_work_eps_mdot_matches_dedt_on_one_mass_loss_step() {
              step (identical post-adjust start), got max_rel={max_rel:e}"
         );
     }
+
+    // 1. Converged state must see `eps_mdot` in the luminosity row.
+    let max_dlum_rel = cur_tc
+        .lum
+        .iter()
+        .zip(&cur_tc_off.lum)
+        .map(|(&a, &b)| rel_err(a, b))
+        .fold(0.0_f64, f64::max);
+    let max_dln_t = cur_tc
+        .ln_t
+        .iter()
+        .zip(&cur_tc_off.ln_t)
+        .map(|(&a, &b)| (a - b).abs())
+        .fold(0.0_f64, f64::max);
+    eprintln!(
+        "LW_TC eps_mdot=1 vs 0: max_dlum_rel={max_dlum_rel:.3e} \
+         max_dln_t={max_dln_t:.3e}"
+    );
+    assert!(
+        max_dlum_rel > 1.0e-6 || max_dln_t > 1.0e-6,
+        "LocalWork TC converged state unchanged by eps_mdot_factor: \
+         max_dlum_rel={max_dlum_rel:e} max_dln_t={max_dln_t:e}"
+    );
+
+    // 2. Compare energy balance across TotalEnergy, LocalWork BE, LocalWork TC
+    // (eps_mdot = 1.0) and LocalWork TC (eps_mdot = 0.0).
+    let check_bal = |label: &str,
+                     prev: &State,
+                     cur: &State,
+                     micro: &Micro,
+                     em: Option<
+        &spyres_next_star::physics::EpsMdotStepData,
+    >| {
+        let (d_prev, _) = micro.evaluate(prev).expect("eval prev");
+        let cur_eval = micro.evaluate(cur).expect("eval cur");
+        let mut ledger = None;
+        let (_err, cons, l_surf) = micro
+            .energy_balance_with(
+                prev,
+                &d_prev,
+                cur,
+                &cur_eval,
+                None,
+                cur.dt,
+                false,
+                None,
+                em,
+                None,
+                &mut ledger,
+            )
+            .expect("energy_balance_with");
+        let cons_rel = cons.abs() / l_surf.abs().max(1.0);
+        eprintln!(
+            "BAL {label}: cons={cons:.3e} l_surf={l_surf:.3e} cons_rel={cons_rel:.3e}"
+        );
+        cons_rel
+    };
+    let _ =
+        check_bal("dedt_m1", &prev_dedt, &cur_dedt, &micro_dedt, Some(&dedt));
+    let _ = check_bal("lw_be_m1", &prev_be, &cur_be, &micro_be, Some(&lw_be));
+    let cons_rel =
+        check_bal("lw_tc_m1", &prev_tc, &cur_tc, &micro_tc, Some(&lw_tc));
+    let _ = check_bal("lw_tc_m0", &prev_off, &cur_tc_off, &micro_off, None);
+    assert!(
+        cons_rel <= 1.0e-6,
+        "LocalWork TC mass-loss energy balance did not close: cons_rel={cons_rel:e}"
+    );
 }

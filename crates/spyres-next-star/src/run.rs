@@ -324,8 +324,11 @@ impl Micro {
             };
             (ea, d_prev.eos.e.val.clone())
         };
-        let mut rho0: Vec<f64> =
-            prev.ln_rho.iter().map(|v| Exact::exp(*v)).collect();
+        let mut rho0: Vec<f64> = if let Some(em) = eps_mdot {
+            em.rho_post_adjust.clone()
+        } else {
+            prev.ln_rho.iter().map(|v| Exact::exp(*v)).collect()
+        };
         let total_form =
             self.energy_form == crate::physics::EnergyForm::TotalEnergy;
         let mut p0: Option<Vec<f64>> =

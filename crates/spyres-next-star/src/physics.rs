@@ -1729,6 +1729,8 @@ pub struct EpsMdotStepData {
     pub mdot_adiabatic_surface: f64,
     /// Specific internal energy of the post-adjust start state (`erg g^-1`).
     pub e_post_adjust: Vec<f64>,
+    /// Density of the post-adjust start state (`g cm^-3`).
+    pub rho_post_adjust: Vec<f64>,
     /// Total pressure of the post-adjust start state (`dyn cm^-2`).
     pub p_post_adjust: Vec<f64>,
     /// Face radii of the post-adjust start state (`cm`).
@@ -3053,7 +3055,7 @@ impl StarStructure {
             trial.ln_r.iter().map(|v| Exact::exp(*v)).collect();
         self.e_start.clone_from(&e_post_adjust);
         self.r_start.clone_from(&r_post_adjust);
-        self.rho_start = rho;
+        self.rho_start.clone_from(&rho);
         if self.energy_form == EnergyForm::LocalWork
             && self.time_centered_local_work
         {
@@ -3067,6 +3069,7 @@ impl StarStructure {
                     mdot_acoustic_surface: out.mdot_acoustic_surface,
                     mdot_adiabatic_surface: out.mdot_adiabatic_surface,
                     e_post_adjust,
+                    rho_post_adjust: rho,
                     p_post_adjust: peos,
                     r_post_adjust,
                     eval_ms,
