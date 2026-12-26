@@ -65,14 +65,16 @@ impl OracleEos {
         }
     }
 
-    /// Rebuilds with the given `Skye` phase-transition mode (off by default).
+    /// Rebuilds with the given `Skye` phase-transition mode when it differs
+    /// from the current mode.
     #[must_use]
     pub fn with_skye_phase_mode(mut self, mode: SkyePhaseMode) -> Self {
-        if !mode.is_standard() {
-            self.fast = FastEos::new(self.chem_id.clone())
-                .ok()
-                .map(|f| Arc::new(f.with_phase_mode(mode)));
+        if self.fast.as_ref().is_some_and(|f| f.phase_mode() == mode) {
+            return self;
         }
+        self.fast = FastEos::new(self.chem_id.clone())
+            .ok()
+            .map(|f| Arc::new(f.with_phase_mode(mode)));
         self
     }
 

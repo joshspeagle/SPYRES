@@ -543,8 +543,9 @@ pub struct StarConfig {
     /// by default; BDF2 (a departure, with the total-energy form) under
     /// measurement.
     pub time_scheme: crate::physics::TimeScheme,
-    /// Prototype `Skye` phase-transition handling (default
-    /// [`spyres_next_eos::SkyePhaseMode::Standard`], off by default).
+    /// `Skye` phase-transition handling (default
+    /// [`spyres_next_eos::SkyePhaseMode::SmoothBlur`] with `blur_divisor =
+    /// 100.0`; `#2341`).
     pub skye_phase_mode: spyres_next_eos::SkyePhaseMode,
     /// The face velocities a part asks for with `change_v_flag` (or
     /// `change_initial_v_flag`) and `new_v_flag` (`#2225`): `None` when it
@@ -820,7 +821,7 @@ impl StarConfig {
             energy_form: crate::physics::EnergyForm::LocalWork,
             time_centered_local_work: false,
             time_scheme: crate::physics::TimeScheme::BackwardEuler,
-            skye_phase_mode: spyres_next_eos::SkyePhaseMode::Standard,
+            skye_phase_mode: spyres_next_eos::SkyePhaseMode::default(),
             v_flag: None,
             a21_balance: spyres_next_net::a21::A21Balance::Conserving,
             energy_check: true,
@@ -1809,7 +1810,7 @@ impl StarConfig {
         ];
         // Recorded only when a case sets its own, so that the records of
         // runs at MESA's default do not change.
-        if !skye_phase_mode.is_standard() {
+        if !skye_phase_mode.is_default() {
             v.push(("skye_phase_mode", d(skye_phase_mode)));
         }
         if *mesh_xa != crate::remesh::MeshControls::default().xa {

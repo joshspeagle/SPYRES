@@ -649,11 +649,10 @@ pub fn run_with(
         }
         None => {}
     }
-    // `STAR_SKYE_PHASE=standard|hold|blur:<divisor>` (lab prototype, `#2205`).
+    // `STAR_SKYE_PHASE=standard|blur:<divisor>` (default `blur:100`, `#2341`).
     if let Some(raw) = env.raw("STAR_SKYE_PHASE") {
         cfg.skye_phase_mode = match raw.as_str() {
             "standard" => spyres_next_eos::SkyePhaseMode::Standard,
-            "hold" => spyres_next_eos::SkyePhaseMode::HoldBranch,
             s if s.starts_with("blur:") => {
                 let d: f64 = s["blur:".len()..].parse().map_err(|_| {
                     format!("STAR_SKYE_PHASE: bad blur divisor in {raw}")
@@ -668,7 +667,7 @@ pub fn run_with(
             }
             _ => {
                 return Err(format!(
-                    "STAR_SKYE_PHASE must be standard, hold, or blur:<W>, got {raw}"
+                    "STAR_SKYE_PHASE must be standard or blur:<W>, got {raw}"
                 )
                 .into());
             }
@@ -1830,13 +1829,6 @@ pub fn run_with(
             e_sum / e_rad,
             e_abs / e_rad
         );
-        if let Some(st) = res.skye_phase_stats {
-            let _ = writeln!(
-                txt,
-                "skye hold stats: window_evals={} wrong_evals={} steps_checked={} wrong_at_step_end={}",
-                st.window_evals, st.wrong_evals, st.steps_checked, st.wrong_at_step_end
-            );
-        }
         let _ = writeln!(
         txt,
         "conservative energy error / energy radiated: signed {:.3e} absolute {:.3e}",

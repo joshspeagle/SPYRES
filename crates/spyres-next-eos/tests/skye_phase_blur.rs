@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Checks for prototype `Skye` phase-transition modes (`#2205`):
-//! - Form A (`SmoothBlur`): exact bit-identity `>20` blur widths from
-//!   `dF_liq == dF_sol`, zero latent terms, continuous positive `Cp`/`Cv`,
-//!   and exact `d/dlnT` / `d/dlnRho` partials matching central finite
-//!   differences across the `logT = 6.70..6.80` WD crystallization cliff.
-//! - Form B (`HoldBranch`): holds the branch fixed within a try and reports
-//!   wrong-branch counts on `end_phase_step()`.
+//! Checks for `Skye` smooth `dF_blur` phase-transition handling (`#2341`):
+//! - Default mode is `SmoothBlur { blur_divisor: 100.0 }`.
+//! - Exact bit-identity `>20` blur widths from `dF_liq == dF_sol`, zero latent
+//!   terms, continuous positive `Cp`/`Cv`, and exact `d/dlnT` / `d/dlnRho`
+//!   partials matching central finite differences across `logT = 6.70..6.80`.
+//! - Liquid fast path (`FastEos`) skips solid order-3 derivatives outside
+//!   `20 * blur` and matches `Standard` bit-for-bit at `blur_divisor = 100.0`.
 
 use spyres_eos::{
     get_skye_for_eosdt_into, EosEvalOutput, HelmTable, SkyeConfig, I_CHI_RHO,
@@ -77,7 +77,6 @@ fn smooth_blur_is_bit_identical_outside_20_widths_and_matches_fd_across_cliff()
                 &a,
                 &a,
                 mode,
-                None,
                 &mut blur_out,
             )
             .expect("smooth blur");
@@ -139,7 +138,7 @@ fn smooth_blur_is_bit_identical_outside_20_widths_and_matches_fd_across_cliff()
                 let mut o = EosEvalOutput::zeros(xa.len());
                 skye_phase_eval(
                     &cfg, ht, t_v, r_v, abar, zbar, &xa, &z, &a, &a, mode,
-                    None, &mut o,
+                    &mut o,
                 )
                 .expect("eval");
                 o
@@ -194,30 +193,67 @@ fn smooth_blur_is_bit_identical_outside_20_widths_and_matches_fd_across_cliff()
 }
 
 #[test]
-fn hold_branch_locks_within_try_and_reports_wrong_step_end() {
+fn default_mode_is_blur_100_and_liquid_fast_path_matches_standard_bit_identically(
+) {
+    assert_eq!(
+        SkyePhaseMode::default(),
+        SkyePhaseMode::SmoothBlur {
+            blur_divisor: 100.0
+        }
+    );
     let cat = spyres_chem::NuclideCatalog::builtin_ref();
     let chem_id: Vec<usize> = ["c12", "o16", "ne22", "si28", "ne20", "mg24"]
         .iter()
         .map(|n| cat.get_by_name(n).expect("nuclide").chem_id)
         .collect();
-    let eos = FastEos::new(chem_id)
-        .expect("FastEos")
-        .with_phase_mode(SkyePhaseMode::HoldBranch);
+    let eos_def = FastEos::new(chem_id.clone()).expect("FastEos default");
+    let eos_std = FastEos::new(chem_id)
+        .expect("FastEos standard")
+        .with_phase_mode(SkyePhaseMode::Standard);
+    assert_eq!(eos_def.phase_mode(), SkyePhaseMode::default());
     let (xa, _, _, _, _) = wd_mixture();
-    let ln_rho = (7.17620_f64) * spyres_const::LN10;
-    // Above the cliff: locks liquid (phase = 0).
-    let z_hi = eos
-        .eval_zone(ln_rho, 6.74_f64 * spyres_const::LN10, &xa, 42)
-        .expect("eval hi");
-    // Cross below the cliff inside the window: must hold liquid (phase = 0).
-    let z_lo = eos
-        .eval_zone(ln_rho, 6.734_f64 * spyres_const::LN10, &xa, 42)
-        .expect("eval lo");
-    assert_eq!(z_hi.res[I_PHASE], 0.0);
-    assert_eq!(z_lo.res[I_PHASE], 0.0);
-    eos.end_phase_step();
-    let st = eos.phase_branch_stats();
-    assert_eq!(st.steps_checked, 1);
-    assert_eq!(st.wrong_at_step_end, 1);
-    assert!(st.wrong_evals >= 1);
+    let ln_rho = 7.17620_f64 * spyres_const::LN10;
+    let ln_t = 7.10_f64 * spyres_const::LN10;
+    let z_def = eos_def.eval_zone(ln_rho, ln_t, &xa, 0).expect("default");
+    let z_std = eos_std.eval_zone(ln_rho, ln_t, &xa, 0).expect("standard");
+    assert_eq!(z_def.route, spyres_next_eos::Route::Skye);
+    assert_eq!(z_std.route, spyres_next_eos::Route::Skye);
+    for ch in 0..spyres_eos::NUM_EOS_BASIC_RESULTS {
+        assert_eq!(
+            z_def.res[ch].to_bits(),
+            z_std.res[ch].to_bits(),
+            "res {ch}"
+        );
+        assert_eq!(
+            z_def.d_dlnd[ch].to_bits(),
+            z_std.d_dlnd[ch].to_bits(),
+            "d_dlnd {ch}"
+        );
+        assert_eq!(
+            z_def.d_dln_t[ch].to_bits(),
+            z_std.d_dln_t[ch].to_bits(),
+            "d_dln_t {ch}"
+        );
+    }
+    // Warm up and time 100k liquid-cell evaluations (outside 20 * blur) for
+    // `standard` vs default `blur:100`.
+    let n_iter = 100_000_usize;
+    let t0 = std::time::Instant::now();
+    let mut sink = 0.0_f64;
+    for _ in 0..n_iter {
+        sink +=
+            eos_std.eval_zone(ln_rho, ln_t, &xa, 0).expect("std").res[I_LN_E];
+    }
+    let ms_std = t0.elapsed().as_secs_f64() * 1e3;
+    let t1 = std::time::Instant::now();
+    for _ in 0..n_iter {
+        sink +=
+            eos_def.eval_zone(ln_rho, ln_t, &xa, 0).expect("def").res[I_LN_E];
+    }
+    let ms_def = t1.elapsed().as_secs_f64() * 1e3;
+    assert!(sink.is_finite());
+    eprintln!(
+        "LIQUID_COST_100K standard={ms_std:.2}ms blur100={ms_def:.2}ms ratio={:.4}",
+        ms_def / ms_std.max(1e-9)
+    );
 }
