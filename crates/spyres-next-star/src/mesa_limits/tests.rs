@@ -411,6 +411,67 @@ fn dx_limit_species_z_and_upstream_x_quirk() {
 }
 
 #[test]
+fn set_min_d_mix_checks_cells_held_at_the_floor_and_skips_those_above_it() {
+    // ne20 halves in cell 3 (ratio 2 against dX_div_X_limit 0.5), whose
+    // faces 3 and 4 are mixed.
+    let (mut a, mut b) = pair();
+    for k in 0..6 {
+        a.x.set(NE20, k, 0.02);
+        b.x.set(NE20, k, 0.02);
+    }
+    b.x.set(NE20, 3, 0.01);
+    let mut c = MesaLimitControls::default();
+    c.set_text("dX_limit_species(3)", "'Z'").unwrap();
+    c.set_text("dX_div_X_limit(3)", "0.5").unwrap();
+    c.set_text("dX_div_X_limit_min_X(3)", "1d-3").unwrap();
+    let mut mixed = vec![false; 7];
+    mixed[3] = true;
+    mixed[4] = true;
+    let floor = crate::glitches::MinDMix::default();
+    let mk_d = |c: &MesaLimitControls,
+                d4: f64,
+                f: Option<crate::glitches::MinDMix>| {
+        let mut d = vec![0.0; 6];
+        d[3] = 1e3;
+        d[4] = d4;
+        let floor_only = vec![false, false, false, true, true, false];
+        let mut lim = mk(c.clone()).with_d_mix(
+            Some((Arc::new(Mutex::new(d)), Arc::new(Mutex::new(floor_only)))),
+            f,
+        );
+        lim.mixed = Some(Arc::new(Mutex::new(mixed.clone())));
+        lim
+    };
+    let div = |lim: &MesaLimits| ratios(lim, &a, &b)[tlim::DX_DIV_X];
+    // Without the floor a cell beside a mixed face is skipped.
+    assert_eq!(div(&mk_d(&c, 1e3, Some(floor))), 0.0);
+    c.set_text("set_min_D_mix", ".true.").unwrap();
+    // Both faces at the floor (D_mix = min_D_mix, not above it): checked.
+    assert!((div(&mk_d(&c, 1e3, Some(floor))) - 2.0).abs() < 1e-12);
+    // One face above the floor: skipped (timestep.f90:541-548).
+    assert_eq!(div(&mk_d(&c, 1e5, Some(floor))), 0.0);
+    // Central Ye (0.69) below min_center_Ye_for_min_D_mix: cut-off 0.
+    let high_ye = crate::glitches::MinDMix {
+        min_center_ye: 0.9,
+        ..floor
+    };
+    assert_eq!(div(&mk_d(&c, 1e3, Some(high_ye))), 0.0);
+    // The floor's settings or D_mix not passed in: a stop.
+    let Outcome::Stop(m) =
+        mk_d(&c, 1e3, None).evaluate(&a, &b, DT, false, false)
+    else {
+        panic!()
+    };
+    assert!(m.contains("set_min_D_mix"), "{m}");
+    let mut lim = mk_d(&c, 1e3, Some(floor));
+    lim.face_d = None;
+    let Outcome::Stop(m) = lim.evaluate(&a, &b, DT, false, false) else {
+        panic!()
+    };
+    assert!(m.contains("0 and 6 entries for 6 cells"), "{m}");
+}
+
+#[test]
 fn dx_nuc_drop_below_every_limit_needs_no_rates_and_stops_without_them() {
     let (mut a, mut b) = pair();
     for k in 0..6 {

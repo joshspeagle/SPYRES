@@ -166,6 +166,7 @@ pub fn mix_table<P: MathPolicy>(
         cdc: vec![0.0; nz],
         conv_vel: prof.iter().map(|p| p.1.v_c.val()).collect(),
         class: prof.iter().map(|p| p.2).collect(),
+        floor_only: Vec::new(),
         cz_bdy_dq: vec![0.0; nz],
         gradr: prof.iter().map(|p| p.1.grad_rad.val()).collect(),
         grad_t: prof.iter().map(|p| p.1.grad_t.val()).collect(),

@@ -389,6 +389,7 @@ impl MixTable {
         if center_ye < s.min_center_ye {
             return;
         }
+        self.floor_only = vec![false; self.nz()];
         for k in 0..self.nz() {
             if self.d[k] >= s.min_d_mix {
                 continue;
@@ -400,6 +401,7 @@ impl MixTable {
                 continue;
             }
             self.d[k] = s.min_d_mix;
+            self.floor_only[k] = self.class[k] == MixClass::None;
             self.class[k] = MixClass::Minimum;
         }
     }

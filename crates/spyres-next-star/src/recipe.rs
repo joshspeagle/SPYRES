@@ -902,6 +902,7 @@ impl StarConfig {
         &self,
         faces: Option<Arc<std::sync::Mutex<Vec<bool>>>>,
         face_sig: Option<Arc<std::sync::Mutex<Vec<f64>>>>,
+        floor_faces: Option<crate::mesa_limits::FloorFaces>,
         lnuc_div_l: Option<Arc<std::sync::atomic::AtomicU64>>,
         burn_powers: Option<crate::mesa_limits::PowerSlot>,
         net: &Arc<StarNetwork>,
@@ -916,6 +917,7 @@ impl StarConfig {
         .with_burn_powers(burn_powers)
         .with_nuc_drop(face_sig, Some(Arc::clone(net)))
         .with_split_burn(self.op_split_burn_min_t)
+        .with_d_mix(floor_faces, self.min_d_mix)
     }
 
     /// The coupled burning and mixing solve, set up from this
@@ -1173,6 +1175,15 @@ impl StarConfig {
         let face_sig = self
             .mesa_limits
             .then(|| Arc::new(std::sync::Mutex::new(Vec::new())));
+        // `D_mix` and the faces the floor alone mixed, for `check_dX` under
+        // `set_min_D_mix`.
+        let floor_faces: Option<crate::mesa_limits::FloorFaces> =
+            (self.mesa_limits && self.min_d_mix.is_some()).then(|| {
+                (
+                    Arc::new(std::sync::Mutex::new(Vec::new())),
+                    Arc::new(std::sync::Mutex::new(Vec::new())),
+                )
+            });
         let split_cell = composer
             .corrector
             .then(|| Arc::clone(&composer.split_error));
@@ -1243,6 +1254,7 @@ impl StarConfig {
             limits: self.limits(
                 faces.clone(),
                 face_sig.clone(),
+                floor_faces.clone(),
                 lnuc_div_l,
                 burn_powers,
                 &net,
@@ -1291,6 +1303,7 @@ impl StarConfig {
                 t.tdc_start = tdc_shared;
                 t.mixed_faces = faces;
                 t.face_sig = face_sig;
+                (t.face_d, t.face_floor_only) = floor_faces.unzip();
                 t.face_log.clone_from(&self.face_log);
                 t.conv_core_gap_dq_limit = self.conv_core_gap_dq_limit;
                 t.ledoux = ledoux;

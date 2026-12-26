@@ -620,11 +620,6 @@ const OFF_RULES: &[OffRule] = &[
         "other_timestep_limit hooks are not supported",
     ),
     (
-        &["set_min_d_mix"],
-        |c| !c.set_min_d_mix,
-        "the D_mix cut-off of check_dX needs D_mix values, the limits get mixed faces only",
-    ),
-    (
         &["mix_factor", "dxdt_nuc_factor"],
         #[allow(clippy::float_cmp)] // MESA's own default, exactly 1
         |c| c.mix_factor == 1.0 && c.dxdt_nuc_factor == 1.0,

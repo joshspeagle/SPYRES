@@ -523,15 +523,13 @@ fn glitch_removal_and_the_min_d_mix_floor_come_from_the_inlist() {
     );
     let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
     let refused = c.report.refused_keys();
-    // set_min_D_mix is also a control of MESA's dX timestep limit, which
-    // the limits refuse on their own (the cut-off needs D_mix there).
-    assert!(refused.contains("set_min_d_mix"));
+    // set_min_D_mix is also a control of MESA's dX timestep limit, whose
+    // D_mix cut-off the limits now read.
     for (_, n) in NAMED.iter().filter(|(_, n)| {
-        *n != "set_min_d_mix"
-            && (n.contains("gap")
-                || n.contains("min_d_mix")
-                || n.contains("glitch")
-                || n.contains("dropout"))
+        n.contains("gap")
+            || n.contains("min_d_mix")
+            || n.contains("glitch")
+            || n.contains("dropout")
     }) {
         assert!(!refused.contains(*n), "{n}: {refused:?}");
     }

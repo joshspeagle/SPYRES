@@ -33,6 +33,9 @@ pub struct MixTable {
     pub conv_vel: Vec<f64>,
     /// Mixing type `mixing_type`.
     pub class: Vec<MixClass>,
+    /// Faces the `min_D_mix` floor mixed that had `no_mixing` before it
+    /// (empty until the floor is applied).
+    pub floor_only: Vec<bool>,
     /// Fraction of cell `k`'s `dq` above the convective boundary inside
     /// it (`cz_bdy_dq`).
     pub cz_bdy_dq: Vec<f64>,

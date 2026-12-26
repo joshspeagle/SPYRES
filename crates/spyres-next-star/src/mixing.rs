@@ -254,6 +254,10 @@ pub struct ConvectiveMixing {
     /// With `keep_first_pass_d`, later passes of a try leave it as the
     /// first pass wrote it.
     pub face_d: Option<Arc<Mutex<Vec<f64>>>>,
+    /// The faces (`nz`) the `min_D_mix` floor alone mixed in the same pass
+    /// (all false where the floor was not applied), written with
+    /// [`Self::face_d`].
+    pub face_floor_only: Option<Arc<Mutex<Vec<bool>>>>,
     /// Later passes of a try (same age and step) use the face coefficients
     /// of the first pass, as MESA keeps the start-of-step `D` through its
     /// coupled solve (`#2222`; on by default with the corrector, `#2225`).
@@ -477,6 +481,7 @@ impl ConvectiveMixing {
         work.record(WorkEvent::ProviderZones, 0);
         let mut a = vec![0.0; nz + 1];
         let mut d_face = vec![0.0; nz];
+        let mut floor_only = vec![false; nz];
         let mut logged =
             self.face_log.as_ref().map(|_| vec![[f64::NAN; 4]; nz]);
         let (mut core, mut env) = (None, None);
@@ -504,6 +509,9 @@ impl ConvectiveMixing {
                 a[k] = s * s * t.d[k] / dm_bar;
             }
             d_face[1..nz].copy_from_slice(&t.d[1..nz]);
+            if t.floor_only.len() == nz {
+                floor_only.clone_from(&t.floor_only);
+            }
             grad_t.clone_from(&t.grad_t);
             if self.core_mass.is_some() {
                 core = Some(t.mass_conv_core(self.conv_core_gap_dq_limit));
@@ -558,6 +566,11 @@ impl ConvectiveMixing {
         if let (Some(f), false) = (&self.face_d, held) {
             if let Ok(mut v) = f.lock() {
                 v.clone_from(&d_face);
+            }
+        }
+        if let (Some(f), false) = (&self.face_floor_only, held) {
+            if let Ok(mut v) = f.lock() {
+                v.clone_from(&floor_only);
             }
         }
         for (slot, value) in [(&self.core_mass, core), (&self.env_mass, env)] {
@@ -659,6 +672,7 @@ impl ConvectiveMixing {
             mixed_faces: None,
             face_sig: None,
             face_d: None,
+            face_floor_only: None,
             keep_first_pass_d: false,
             sig_term_limit: SIG_TERM_LIMIT,
             tdc_start: None,
@@ -694,6 +708,7 @@ impl ConvectiveMixing {
             mixed_faces: None,
             face_sig: None,
             face_d: None,
+            face_floor_only: None,
             keep_first_pass_d: false,
             sig_term_limit: SIG_TERM_LIMIT,
             tdc_start: None,

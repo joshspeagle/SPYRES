@@ -509,14 +509,27 @@ fn lg_t_max(s: &State) -> f64 {
     ln_t_max(s) / LN10
 }
 
+/// `D_mix` (`nz`) and the faces the `min_D_mix` floor alone mixed (`nz`),
+/// shared with the transport stage.
+pub type FloorFaces = (Arc<Mutex<Vec<f64>>>, Arc<Mutex<Vec<bool>>>);
+
+/// A copy of a vector shared with a stage, empty when absent.
+fn read_shared<T: Clone>(m: Option<&Arc<Mutex<Vec<T>>>>) -> Vec<T> {
+    m.and_then(|m| m.lock().ok().map(|v| v.clone()))
+        .unwrap_or_default()
+}
+
 /// Everything one try's checks read.
 struct Try<'a> {
     s0: &'a State,
     s1: &'a State,
     /// The try's step (s).
     dt: f64,
-    /// Mixed faces (`nz + 1`, surface first).
+    /// Mixed faces (`nz + 1`, surface first), for the mixing boundaries.
     mixed: Vec<bool>,
+    /// Faces whose cells `check_dX` skips (`nz + 1`): the mixed faces, or
+    /// under `set_min_D_mix` those with `D_mix` above the cut-off.
+    skip: Vec<bool>,
     /// `L_nuc / L_phot` of the try (approximation 2), if passed in.
     lnuc_div_l: Option<f64>,
     /// The try's burning powers (approximation 5), if passed in.
@@ -750,6 +763,14 @@ pub struct MesaLimits {
     /// nearest. MESA's rounds toward zero; the tests put that one in to
     /// compare the rule with the frozen engine bit for bit.
     log10: fn(f64) -> f64,
+    /// MESA's `D_mix` at each face (cm^2 s^-1, `nz`, surface first) of the
+    /// try, written by the transport stage, for `check_dX`'s cut-off.
+    face_d: Option<Arc<Mutex<Vec<f64>>>>,
+    /// The faces (`nz`) the `min_D_mix` floor alone mixed, from the same
+    /// stage.
+    face_floor_only: Option<Arc<Mutex<Vec<bool>>>>,
+    /// The `min_D_mix` floor's settings when the case sets it.
+    min_d_mix: Option<crate::glitches::MinDMix>,
 }
 
 /// Where `check_dX_nuc_drop` takes `dxdt_nuc` (s^-1) and the atomic weights
@@ -868,6 +889,9 @@ impl MesaLimits {
             nuc: None,
             split_burn_min_t: None,
             log10: Exact::log10,
+            face_d: None,
+            face_floor_only: None,
+            min_d_mix: None,
         }
     }
 
@@ -919,6 +943,73 @@ impl MesaLimits {
         self
     }
 
+    /// Takes `D_mix` of each try and the faces the floor alone mixed from
+    /// `faces`, which the transport stage fills
+    /// ([`crate::mixing::ConvectiveMixing::face_d`]), and the `min_D_mix`
+    /// floor's settings, for `check_dX` under `set_min_D_mix`.
+    #[must_use]
+    pub fn with_d_mix(
+        mut self,
+        faces: Option<FloorFaces>,
+        min_d_mix: Option<crate::glitches::MinDMix>,
+    ) -> Self {
+        (self.face_d, self.face_floor_only) = faces.unzip();
+        self.min_d_mix = min_d_mix;
+        self
+    }
+
+    /// `check_dX`'s cut-off (`timestep.f90:532-548`): the faces whose
+    /// cells it skips. Without `set_min_D_mix` the mixed faces. With it,
+    /// and a central `Ye` of the new model at least
+    /// `min_center_Ye_for_min_D_mix`, the mixed faces with `D_mix >
+    /// min_D_mix`, so cells held at the floor are checked; below that `Ye`
+    /// those with `D_mix > 0`. MESA locates the mixing boundaries before
+    /// the floor (`mix_info.f90:220, 241-247`), so the faces the floor
+    /// alone mixed are taken out of `mixed`. A stop when the floor's
+    /// settings, `D_mix` or those faces are not passed in.
+    fn d_mix_cutoff(
+        &self,
+        end: &State,
+        mixed: &mut [bool],
+    ) -> Result<Vec<bool>, String> {
+        if !self.controls.set_min_d_mix {
+            return Ok(mixed.to_vec());
+        }
+        let Some(f) = self.min_d_mix else {
+            return Err("check_dX: set_min_D_mix is on and the floor's \
+                        settings are not passed to the limits"
+                .into());
+        };
+        let nz = end.n_zones();
+        let (d, floor_only) = (
+            read_shared(self.face_d.as_ref()),
+            read_shared(self.face_floor_only.as_ref()),
+        );
+        if d.len() != nz || floor_only.len() != nz {
+            return Err(format!(
+                "check_dX: D_mix and the faces the floor mixed hold {} and \
+                 {} entries for {nz} cells",
+                d.len(),
+                floor_only.len()
+            ));
+        }
+        let (sp, c) = (&*self.species, nz - 1);
+        let az: Vec<(f64, f64)> =
+            (0..sp.n()).map(|j| (sp.a()[j], sp.z()[j])).collect();
+        let x: Vec<f64> = (0..sp.n()).map(|j| end.x.get(j, c)).collect();
+        let cutoff = if crate::glitches::ye(&x, &az) >= f.min_center_ye {
+            f.min_d_mix
+        } else {
+            0.0
+        };
+        let mut skip = mixed.to_vec();
+        for k in 0..nz {
+            skip[k] = mixed[k] && d[k] > cutoff;
+            mixed[k] = mixed[k] && !floor_only[k];
+        }
+        Ok(skip)
+    }
+
     /// The burning powers in the slot, if written and finite.
     fn powers_now(&self) -> Option<BurnPowers> {
         self.burn_powers
@@ -961,11 +1052,7 @@ impl MesaLimits {
             return Outcome::Ratios(r);
         }
         let nz = end.n_zones();
-        let mixed = self
-            .mixed
-            .as_ref()
-            .and_then(|m| m.lock().ok().map(|v| v.clone()))
-            .unwrap_or_default();
+        let mut mixed = read_shared(self.mixed.as_ref());
         if mixed.len() != nz + 1 {
             return Outcome::Stop(format!(
                 "check_dX: the mixed faces of the split stage hold {} entries \
@@ -973,11 +1060,16 @@ impl MesaLimits {
                 mixed.len()
             ));
         }
+        let skip = match self.d_mix_cutoff(end, &mut mixed) {
+            Ok(s) => s,
+            Err(m) => return Outcome::Stop(m),
+        };
         let t = Try {
             s0: start,
             s1: end,
             dt,
             mixed,
+            skip,
             lnuc_div_l: self
                 .lnuc_div_l
                 .as_ref()
@@ -1071,7 +1163,7 @@ impl MesaLimits {
             };
             let (mut max_dx, mut max_div) = (-1.0_f64, -1.0_f64);
             for cell in 0..nz {
-                if mixed[cell] || mixed[cell + 1] {
+                if t.skip[cell] || t.skip[cell + 1] {
                     continue;
                 }
                 let m = m_face[cell];
