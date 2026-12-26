@@ -296,6 +296,8 @@ def verify_snapshot(
     wall_s: float,
     target: str,
     window: str,
+    expected_engine_commit: str | None = None,
+    expected_capture_commit: str | None = None,
     step_summary_path: pathlib.Path | None = None,
     result_json_path: pathlib.Path | None = None,
 ) -> tuple[int, dict[str, object]]:
@@ -303,10 +305,35 @@ def verify_snapshot(
 
     Returns:
         Tuple ``(exit_code, result_record)`` where ``exit_code`` is ``0`` iff
-        manifest hashes match and no models/artifacts are missing or
-        incomplete.
+        manifest hashes match, ``engine.commit`` is non-empty (and matches any
+        expected commits), and no models/artifacts are missing or incomplete.
     """
     doc, hash_problems = _check_manifest_hashes(snapshot_dir)
+    raw_engine = doc.get("engine")
+    engine_tbl: Mapping[str, object] = (
+        raw_engine if isinstance(raw_engine, Mapping) else {}
+    )
+    engine_commit = str(engine_tbl.get("commit", "")).strip()
+    capture_commit = str(engine_tbl.get("capture_commit", "")).strip()
+    commit_problems: list[str] = []
+    if doc:
+        if not engine_commit:
+            commit_problems.append("engine.commit: missing or empty")
+        elif (
+            expected_engine_commit is not None
+            and engine_commit != expected_engine_commit.strip()
+        ):
+            commit_problems.append(
+                f"engine.commit: recorded {engine_commit!r} differs from "
+                f"expected {expected_engine_commit.strip()!r}"
+            )
+        if expected_capture_commit is not None:
+            exp_cap = expected_capture_commit.strip()
+            if capture_commit != exp_cap:
+                commit_problems.append(
+                    f"engine.capture_commit: recorded {capture_commit!r} "
+                    f"differs from expected {exp_cap!r}"
+                )
     raw_req = doc.get("request")
     req: Mapping[str, object] = raw_req if isinstance(raw_req, Mapping) else {}
     raw_case = doc.get("case")
@@ -325,6 +352,7 @@ def verify_snapshot(
     if (
         not keep_raw_dump
         and not hash_problems
+        and not commit_problems
         and not missing_models
         and not incomplete_models
         and not missing_artifacts
@@ -334,6 +362,7 @@ def verify_snapshot(
         raw_pruned = True
         _, hash_problems = _check_manifest_hashes(snapshot_dir)
 
+    verify_problems = [*hash_problems, *commit_problems]
     raw_snaps = doc.get("snapshots")
     snaps = raw_snaps if isinstance(raw_snaps, list) else []
     nz_list = [
@@ -350,7 +379,7 @@ def verify_snapshot(
 
     ok = (
         bool(doc)
-        and not hash_problems
+        and not verify_problems
         and not missing_models
         and not incomplete_models
         and not missing_artifacts
@@ -361,6 +390,8 @@ def verify_snapshot(
         "suite": str(case_tbl.get("suite", "")),
         "case": str(case_tbl.get("case", "")),
         "part": case_tbl.get("part"),
+        "engine_commit": engine_commit,
+        "capture_commit": capture_commit,
         "first_model": req.get("first_model"),
         "last_model": req.get("last_model"),
         "nz": nz_list,
@@ -371,7 +402,7 @@ def verify_snapshot(
         "missing_models": missing_models,
         "incomplete_models": incomplete_models,
         "missing_artifacts": missing_artifacts,
-        "verify_problems": hash_problems,
+        "verify_problems": verify_problems,
         "status": "ok" if ok else "failed",
     }
 
@@ -389,13 +420,15 @@ def verify_snapshot(
             "",
             f"- Case: `{result['suite']}/{result['case']}` (part "
             f"`{result['part']}`)",
+            f"- Engine commit: `{engine_commit or 'missing'}`",
+            f"- Capture commit: `{capture_commit or 'missing'}`",
             f"- Models: `{result['first_model']}..{result['last_model']}`",
             f"- `nz`: `{nz_txt}`",
             f"- `stepdump.txt` SHA-256: `{stepdump_sha or 'missing'}`",
             f"- `manifest.toml` SHA-256: `{manifest_sha or 'missing'}`",
             f"- Wall time: `{result['wall_s']} s`",
             f"- Raw dump pruned: `{str(raw_pruned).lower()}`",
-            f"- Verify problems: `{len(hash_problems)}` | "
+            f"- Verify problems: `{len(verify_problems)}` | "
             f"missing models: `{len(missing_models)}` | "
             f"incomplete models: `{len(incomplete_models)}` | "
             f"missing artifacts: `{len(missing_artifacts)}`",
@@ -409,7 +442,7 @@ def verify_snapshot(
     if not ok:
         print(
             f"::error::capture {target}:{window} verification failed: "
-            f"problems={hash_problems} missing_models={missing_models} "
+            f"problems={verify_problems} missing_models={missing_models} "
             f"incomplete_models={incomplete_models} "
             f"missing_artifacts={missing_artifacts}",
             file=sys.stderr,
@@ -432,9 +465,9 @@ def summarize(
     lines = [
         f"## Capture Batch Summary ({ok_count}/{len(records)} ok)",
         "",
-        "| Target | Case | `first_model` | `nz` | `stepdump.txt` SHA-256 | "
-        "`wall_s` | Status |",
-        "| :-- | :-- | --: | :-- | :-- | --: | :-- |",
+        "| Target | Case | `engine_commit` | `capture_commit` | "
+        "`first_model` | `nz` | `stepdump.txt` SHA-256 | `wall_s` | Status |",
+        "| :-- | :-- | :-- | :-- | --: | :-- | :-- | --: | :-- |",
     ]
     for r in records:
         nz = r.get("nz")
@@ -445,9 +478,14 @@ def summarize(
         )
         sha = str(r.get("stepdump_sha256", ""))
         sha_short = f"{sha[:12]}..." if len(sha) > 12 else (sha or "missing")
+        eng = str(r.get("engine_commit", ""))
+        eng_short = f"{eng[:12]}" if eng else "missing"
+        cap = str(r.get("capture_commit", ""))
+        cap_short = f"{cap[:12]}" if cap else "missing"
         lines.append(
             f"| `{r.get('target')}:{r.get('window')}` | "
             f"`{r.get('suite')}/{r.get('case')}` | "
+            f"`{eng_short}` | `{cap_short}` | "
             f"{r.get('first_model', 'n/a')} | `{nz_txt}` | "
             f"`{sha_short}` | {r.get('wall_s', 'n/a')} | "
             f"`{r.get('status', 'unknown')}` |"
@@ -489,6 +527,8 @@ def main(argv: list[str] | None = None) -> int:
         "--keep-raw-dump", choices=("true", "false"), default="false"
     )
     p_ver.add_argument("--wall-s", type=float, default=0.0)
+    p_ver.add_argument("--expected-engine-commit", default=None)
+    p_ver.add_argument("--expected-capture-commit", default=None)
     p_ver.add_argument("--step-summary", type=pathlib.Path, default=None)
     p_ver.add_argument("--result-json", type=pathlib.Path, default=None)
 
@@ -513,6 +553,8 @@ def main(argv: list[str] | None = None) -> int:
                 wall_s=args.wall_s,
                 target=args.target,
                 window=args.window,
+                expected_engine_commit=args.expected_engine_commit,
+                expected_capture_commit=args.expected_capture_commit,
                 step_summary_path=args.step_summary,
                 result_json_path=args.result_json,
             )
