@@ -85,6 +85,10 @@ class Window:
             as ``"center si28"``) activated in a staged copy's
             ``history_columns.list`` on both baseline and profiled runs (or
             the single run when ``profiles`` is false).
+        until_termination: Omit ``SPYRES_STEPDUMP_STAGE`` so the frozen step
+            loop runs to the stage's own termination instead of stopping when
+            ``models`` is dumped (requires ``single_stage = true`` on the
+            target).
         optional: Not needed for the package's done criterion.
         status: ``"ready"`` or ``"provisional"`` (model numbers to be
             confirmed; see ``notes``).
@@ -105,6 +109,7 @@ class Window:
     write_model_with_profile: bool = False
     replace_profile_columns: bool = False
     history_columns: tuple[str, ...] = ()
+    until_termination: bool = False
     optional: bool = False
     status: str = "ready"
     notes: str = ""
@@ -201,6 +206,7 @@ _WINDOW_KEYS = {
     "write_model_with_profile",
     "replace_profile_columns",
     "history_columns",
+    "until_termination",
     "optional",
     "status",
     "notes",
@@ -293,6 +299,7 @@ def _window(d: dict[str, Any], ctx: str) -> Window:
         write_model_with_profile=write_mod,
         replace_profile_columns=replace_pcols,
         history_columns=tuple(hcols),
+        until_termination=_opt(d, "until_termination", bool, False, ctx),
         optional=_opt(d, "optional", bool, False, ctx),
         status=status,
         notes=_opt(d, "notes", str, "", ctx),
@@ -328,6 +335,8 @@ def _target(d: dict[str, Any]) -> Target:
         raise ValueError(
             f"{ctx}: full_stages and single_stage are mutually exclusive"
         )
+    if any(w.until_termination for w in wins) and not single_stage:
+        raise ValueError(f"{ctx}: until_termination requires single_stage")
     return Target(
         name=name,
         suite=suite,

@@ -2638,7 +2638,8 @@ def test_history_columns_activation_staging_and_silicon_burn_targets(
         "center ni56",
     )
     w12 = recipes["12M-part5"].window("to-lgtmax")
-    assert w12.models == (2591,)
+    assert w12.models == (1521,)
+    assert w12.until_termination is True
     assert w12.profiles is True
     assert w12.profile_interval == 50
     assert w12.artifacts == ("lgTmax.mod",)
@@ -2658,7 +2659,8 @@ def test_history_columns_activation_staging_and_silicon_burn_targets(
     assert t20.full_stages is False
     assert t20.single_stage is True
     w20 = t20.window("to-lgtmax")
-    assert w20.models == (2098,)
+    assert w20.models == (1546,)
+    assert w20.until_termination is True
     assert w20.profiles is True
     assert w20.profile_interval == 50
     assert w20.artifacts == ("lgTmax.mod",)
@@ -2947,3 +2949,169 @@ def test_model_sidecars_replace_profile_columns_and_15m_core_edge_models(
     )
     assert wm.optional is True
     assert wm.status == "ready"
+
+
+def test_until_termination_and_model_versions_manifest_flagging(
+    tmp_path: pathlib.Path,
+) -> None:
+    """``until_termination`` omits ``STAGE`` and ``[model_versions]`` flags."""
+    from spyres.lab.capture.plan import stepdump_env
+    from spyres.lab.capture.start_model import (
+        EXPECTED_MOD_VERSION,
+        is_expected_mod_version,
+        read_mod_version_number,
+    )
+
+    # (a) until_termination requires single_stage = true.
+    bad = tmp_path / "bad_ut.toml"
+    bad.write_text(
+        'schema = "spyres-capture-targets/1"\n'
+        "[[targets]]\n"
+        'name = "t"\nsuite = "star"\ncase = "c"\npart = 1\n'
+        'part_inlist = "inlist"\nnvar = 7\n'
+        "[[targets.windows]]\n"
+        'label = "w"\nmodels = "10"\nuntil_termination = true\n'
+    )
+    with pytest.raises(ValueError, match="until_termination"):
+        load_recipe(bad)
+
+    # (b) plan_run / stepdump_env omits SPYRES_STEPDUMP_STAGE when enabled.
+    win_ut = Window(
+        label="to-end",
+        models=(1546,),
+        until_termination=True,
+        artifacts=("lgTmax.mod",),
+    )
+    win_fixed = Window(label="fixed", models=(1546,), until_termination=False)
+    t_ut = Target(
+        name="t20",
+        suite="star",
+        case="ut_case",
+        part=6,
+        part_inlist="inlist_header",
+        nvar=1,
+        op_split_burn=False,
+        rotation=False,
+        consumers=(),
+        windows=(win_ut, win_fixed),
+        single_stage=True,
+    )
+    env_ut = stepdump_env(t_ut, win_ut, tmp_path / "d.raw")
+    assert "SPYRES_STEPDUMP_STAGE" not in env_ut
+    assert env_ut["SPYRES_STEPDUMP_FIRST"] == "1546"
+    assert env_ut["SPYRES_STEPDUMP_STEPS"] == "1"
+    env_fixed = stepdump_env(t_ut, win_fixed, tmp_path / "d.raw")
+    assert env_fixed["SPYRES_STEPDUMP_STAGE"] == "1"
+
+    # (c) read_mod_version_number & is_expected_mod_version.
+    for fname, body, exp_ver, exp_ok in (
+        ("r2641.mod", "  version_number 'r26.4.1'\n", "r26.4.1", True),
+        ("2641.mod", "  version_number '26.4.1'\n", "26.4.1", True),
+        ("old_sha.mod", "  version_number 'c9ff9db'\n", "c9ff9db", False),
+        ("old_num.mod", "  version_number '2244577'\n", "2244577", False),
+        ("nov.mod", "  model_number 1\n", None, False),
+    ):
+        p = tmp_path / fname
+        p.write_text(f"! comment\n{body}lnd lnT lnR\n", encoding="utf-8")
+        got = read_mod_version_number(p)
+        assert got == exp_ver
+        assert is_expected_mod_version(got) is exp_ok
+
+    # (d) End-to-end assemble() records & flags non-26.4.1 without failing.
+    mesa_dir = tmp_path / "mesa"
+    case_dir = mesa_dir / "star" / "test_suite" / "ut_case"
+    case_dir.mkdir(parents=True)
+    (case_dir / "inlist_header").write_text(
+        "&star_job\n"
+        "  load_saved_model = .true.\n"
+        "  load_model_filename = 'start.mod'\n"
+        "/\n"
+        "&controls\n/\n"
+    )
+    (case_dir / "start.mod").write_text(
+        "  36 -- model\n"
+        "  version_number 'c9ff9db'\n"
+        "  model_number 1545\n"
+        "  n_shells 1\n"
+        "lnd lnT lnR\n",
+        encoding="utf-8",
+    )
+    snap = tmp_path / "snap"
+    logs = snap / "trace" / "LOGS"
+    logs.mkdir(parents=True)
+    (snap / "trace" / "lgTmax.mod").write_text(
+        "  36 -- model\n"
+        "  version_number 'r26.4.1'\n"
+        "  model_number 2105\n"
+        "  n_shells 1\n"
+        "lnd lnT lnR\n",
+        encoding="utf-8",
+    )
+    (logs / "history.data").write_text(
+        "1\n2\n3\n4\n"
+        "1 2 3\n"
+        "model_number star_age surf_avg_omega\n"
+        "1546 1.0 0.0\n",
+        encoding="utf-8",
+    )
+    (snap / "stepdump.raw.txt").write_text(
+        "RUN 1\n"
+        "NAMES 1 1 1 0 2 lnd\n"
+        "EQNAMES 1 1 equ\n"
+        "CALL 1 1546 3ff0000000000000 0000000000000000 0000000000000000 0 0\n"
+        "STATE 1 1546 1 0000000000000000\n"
+        "DM 1 1546 1 3ff0000000000000\n"
+        "AUX 1 1546 1 0000000000000000 0000000000000000 0000000000000000 "
+        "0000000000000000 0000000000000000 0000000000000000 0000000000000000 "
+        "0000000000000000 0000000000000000 0000000000000000\n"
+        "EQU 1 1546 1 0000000000000000\n"
+        "DONE\n",
+        encoding="utf-8",
+    )
+    out = assemble(
+        snap,
+        t_ut,
+        win_ut,
+        engine={
+            "name": "mesa-26.4.1",
+            "version": "0.2.0",
+            "version_line": "0.2.0",
+            "commit": "test-engine-commit",
+            "command": ["spyres"],
+            "numerics_mode": "strict",
+        },
+        env=env_ut,
+        created_at="2026-12-26T00:00:00.000000Z",
+        mesa_dir=mesa_dir,
+    )
+    assert out.ok
+    assert mf.verify(snap) == []
+    doc = mf.read_manifest(snap)
+    assert doc["request"]["until_termination"] is True
+    assert "SPYRES_STEPDUMP_STAGE" not in doc["request"]["env"]
+    mv = doc["model_versions"]
+    assert mv["expected"] == EXPECTED_MOD_VERSION
+    assert mv["start"] == {
+        "file": "start.mod",
+        "version_number": "c9ff9db",
+        "matches_expected": False,
+    }
+    assert mv["end"] == [
+        {
+            "file": "trace/lgTmax.mod",
+            "version_number": "r26.4.1",
+            "matches_expected": True,
+        }
+    ]
+    assert mv["non_matching"] == ["start:start.mod (c9ff9db)"]
+
+    # Invalid [model_versions] rejected by read_manifest.
+    mpath = snap / mf.MANIFEST_NAME
+    orig_m = mpath.read_text(encoding="utf-8")
+    mpath.write_text(
+        orig_m.replace('expected = "26.4.1"', 'expected = ""', 1),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match=r"model_versions\.expected"):
+        mf.read_manifest(snap)
+    mpath.write_text(orig_m, encoding="utf-8")

@@ -268,7 +268,8 @@ notes = "Start of part 5 (post-C burning to log_max_temp_upper_limit=9.600; ship
 
 [[targets.windows]]
 label = "to-lgtmax"
-models = "2591"
+models = "1521"
+until_termination = true
 profiles = true
 profile_interval = 50
 artifacts = ["lgTmax.mod"]
@@ -276,7 +277,7 @@ profile_columns = ["mass", "logT", "logRho", "ye", "eps_nuc", "non_nuc_neu", "lo
 history_columns = ["center_degeneracy", "lg_Lphoto", "power_photo", "center neut", "center prot", "center he3", "center n14", "center ne20", "center mg24", "center si28", "center s32", "center ar36", "center ca40", "center ti44", "center cr48", "center cr60", "center fe52", "center fe54", "center fe56", "center co56", "center ni56"]
 status = "ready"
 optional = true
-notes = "Single-stage silicon-burning capture from standard_after_core_c_burn.mod (m=1520) to lgTmax.mod (m=2591), saving step_end profiles (profile_interval = 50) and full approx21_cr60_plus_co56 center abundances, center_degeneracy, lg_Lphoto, and power_photo in history.data."
+notes = "Single-stage silicon-burning capture from standard_after_core_c_burn.mod (m=1520, c9ff9db) running until the stage's own termination (log_max_temp_upper_limit=9.600) so lgTmax.mod is written regardless of model number. Dumps model 1521 (with step_start bundled), saves step_end profiles (profile_interval = 50), and records full approx21_cr60_plus_co56 center abundances, center_degeneracy, lg_Lphoto, and power_photo in history.data."
 
 [[targets]]
 name = "20M-part6"
@@ -293,7 +294,8 @@ consumers = ["P-BURN", "P-NEWTON", "P-LIN"]
 
 [[targets.windows]]
 label = "to-lgtmax"
-models = "2098"
+models = "1546"
+until_termination = true
 profiles = true
 profile_interval = 50
 artifacts = ["lgTmax.mod"]
@@ -301,7 +303,7 @@ profile_columns = ["mass", "logT", "logRho", "ye", "eps_nuc", "non_nuc_neu", "lo
 history_columns = ["center_degeneracy", "lg_Lphoto", "power_photo", "center neut", "center prot", "center he3", "center n14", "center ne20", "center mg24", "center si28", "center s32", "center ar36", "center ca40", "center ti44", "center cr48", "center cr60", "center fe52", "center fe54", "center fe56", "center co56", "center ni56"]
 status = "ready"
 optional = true
-notes = "Single-stage silicon-burning capture from standard_after_core_c_burn.mod (m=1545) to lgTmax.mod (m=2098), saving step_end profiles (profile_interval = 50) and full approx21_cr60_plus_co56 center abundances, center_degeneracy, lg_Lphoto, and power_photo in history.data."
+notes = "Single-stage silicon-burning capture from standard_after_core_c_burn.mod (m=1545, c9ff9db) running until the stage's own termination (log_max_temp_upper_limit=9.600) so lgTmax.mod is written regardless of model number. Dumps model 1546 (with step_start bundled), saves step_end profiles (profile_interval = 50), and records full approx21_cr60_plus_co56 center abundances, center_degeneracy, lg_Lphoto, and power_photo in history.data."
 
 [[targets]]
 name = "20M-part7"

@@ -118,15 +118,16 @@ def stepdump_env(
     Returns:
         Variable to value, in a fixed order.
     """
-    stage_sel = 1 if target.single_stage else target.part
     env = {
         "SPYRES_STEPDUMP": str(dump_path),
         "SPYRES_STEPDUMP_FIRST": str(window.first),
         "SPYRES_STEPDUMP_STEPS": str(len(window.models)),
-        "SPYRES_STEPDUMP_STAGE": str(stage_sel),
-        "SPYRES_STEPDUMP_OCCURRENCE": str(window.occurrence),
-        "SPYRES_STEPDUMP_NSTARS": str(target.nstars),
     }
+    if not window.until_termination:
+        stage_sel = 1 if target.single_stage else target.part
+        env["SPYRES_STEPDUMP_STAGE"] = str(stage_sel)
+    env["SPYRES_STEPDUMP_OCCURRENCE"] = str(window.occurrence)
+    env["SPYRES_STEPDUMP_NSTARS"] = str(target.nstars)
     if window.every_call:
         env["SPYRES_STEPDUMP_EVERY_CALL"] = "1"
     if window.jacobian_zones:
