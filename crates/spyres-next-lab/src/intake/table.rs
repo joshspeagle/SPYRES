@@ -387,6 +387,23 @@ fn classify_kap(
             cfg.kap.use_zbase_for_type1 = flag(get(name))?;
             Ok(())
         }
+        "user_num_kap_xs"
+        | "user_kap_xs"
+        | "user_num_kap_zs"
+        | "user_kap_zs"
+        | "user_num_kap_xs_for_this_z" => {
+            let prefix = text(get("kap_file_prefix"));
+            let builtin = prefix.is_empty()
+                || spyres_next_micro::KapOption::from_prefix(&prefix)
+                    .is_ok_and(|o| o.prefix() == prefix);
+            if builtin {
+                return Some(Class::Inert(
+                    "read only for a custom (non-built-in) kap_file_prefix \
+                     (kap_ctrls_io.f90:273-308)",
+                ));
+            }
+            return None;
+        }
         _ => return None,
     };
     Some(match class {

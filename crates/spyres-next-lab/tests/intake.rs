@@ -2172,3 +2172,103 @@ fn steps_before_use_tdc_is_honoured_when_positive_and_overrides_the_inlists_mlt_
         );
     }
 }
+
+#[test]
+fn user_kap_grid_controls_are_inert_for_builtin_prefix_and_refused_for_custom()
+{
+    use spyres_next_lab::intake::Class;
+    const USER_KEYS: [&str; 5] = [
+        "user_num_kap_xs",
+        "user_kap_xs",
+        "user_num_kap_zs",
+        "user_kap_zs",
+        "user_num_kap_xs_for_this_z",
+    ];
+    let user_block = "\
+  user_num_kap_Xs = 8\n\
+  user_num_kap_Zs = 4\n\
+  user_num_kap_Xs_for_this_Z = 8, 8, 8, 8\n\
+  user_kap_Xs = 0.0, 0.1, 0.2, 0.35, 0.5, 0.7, 0.8, 0.9\n\
+  user_kap_Zs = 0.0, 0.0001, 0.0003, 0.001\n";
+
+    // Unset (default 'gs98') and explicit 'gs98' classify all 5 as Inert.
+    for (tag, prefix_line) in [
+        ("user_kap_default", ""),
+        ("user_kap_gs98", "  kap_file_prefix = 'gs98'\n"),
+    ] {
+        let s = Scratch::new(
+            tag,
+            &[(
+                "head",
+                &format!(
+                    "&star_job\n/\n&eos\n/\n&kap\n  Zbase = 0.0001\n\
+                     {prefix_line}{user_block}/\n&controls\n/\n"
+                ),
+            )],
+        );
+        let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+        let refused = c.report.refused_keys();
+        for key in USER_KEYS {
+            assert!(!refused.contains(key), "{tag}: {key} refused");
+            let matches: Vec<_> = c
+                .report
+                .lines
+                .iter()
+                .filter(|l| {
+                    l.name == key || l.name.starts_with(&format!("{key}("))
+                })
+                .collect();
+            assert!(!matches.is_empty(), "{tag}: missing {key}");
+            for line in matches {
+                assert!(
+                    matches!(line.class, Class::Inert(_)),
+                    "{tag}: {} got {:?}",
+                    line.name,
+                    line.class
+                );
+            }
+        }
+    }
+
+    // Custom (non-built-in) prefix keeps all 5 refused.
+    let s = Scratch::new(
+        "user_kap_custom",
+        &[(
+            "head",
+            &format!(
+                "&star_job\n/\n&eos\n/\n&kap\n  Zbase = 0.0001\n\
+                 kap_file_prefix = 'custom_grid'\n{user_block}/\n\
+                 &controls\n/\n"
+            ),
+        )],
+    );
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    let refused = c.report.refused_keys();
+    assert!(refused.contains("kap_file_prefix"), "{refused:?}");
+    for key in USER_KEYS {
+        assert!(refused.contains(key), "custom: {key} must stay refused");
+    }
+
+    // Real low_z part 2 has zero refused &kap keys.
+    let lz =
+        CaseConfig::read(&header("low_z", "inlist_low_Z_header"), &inputs())
+            .unwrap();
+    let lz_kap_refused: Vec<&str> = lz
+        .report
+        .lines
+        .iter()
+        .filter(|l| {
+            l.group == "kap" && matches!(l.class, Class::Refused { .. })
+        })
+        .map(|l| l.name.as_str())
+        .collect();
+    assert!(lz_kap_refused.is_empty(), "{lz_kap_refused:?}");
+    let summary = lz.report.summary();
+    for key in USER_KEYS {
+        assert!(
+            summary.contains(&format!("inert &kap {key}"))
+                && summary.contains("custom (non-built-in) kap_file_prefix"),
+            "missing inert line for {key} in summary:\n{summary}"
+        );
+    }
+}
