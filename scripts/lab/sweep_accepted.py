@@ -902,18 +902,21 @@ def run_single_case(entry: dict[str, Any], cfg: SweepConfig) -> SweepRecord:
             run_txt, hist, ref
         )
         case_own_check = case_checks.evaluate_case_dir(
-            case, case_out, test_suite_dir=cfg.test_suite_dir
+            case,
+            case_out,
+            test_suite_dir=cfg.test_suite_dir,
+            finished=(group == "1_reached_termination"),
         ).summary
     elif timed_out:
         how_far, steps_retries, diff_same, diff_end = _summarize_timeout(
             stderr_text or "", ref
         )
-        if case in case_checks.CHECKED_CASES:
-            case_own_check = "n/a (timeout)"
-        elif case in case_checks.STOP_RULE_CASES:
-            case_own_check = "— (stop_rule)"
-        else:
-            case_own_check = "—"
+        case_own_check = case_checks.evaluate_case_dir(
+            case,
+            case_out,
+            test_suite_dir=cfg.test_suite_dir,
+            finished=False,
+        ).summary
     else:
         how_far, steps_retries, diff_same, diff_end = (
             "no_step",
@@ -921,12 +924,12 @@ def run_single_case(entry: dict[str, Any], cfg: SweepConfig) -> SweepRecord:
             "-",
             "-",
         )
-        if case in case_checks.CHECKED_CASES:
-            case_own_check = "n/a (did not finish)"
-        elif case in case_checks.STOP_RULE_CASES:
-            case_own_check = "— (stop_rule)"
-        else:
-            case_own_check = "—"
+        case_own_check = case_checks.evaluate_case_dir(
+            case,
+            case_out,
+            test_suite_dir=cfg.test_suite_dir,
+            finished=False,
+        ).summary
 
     return SweepRecord(
         group=group,

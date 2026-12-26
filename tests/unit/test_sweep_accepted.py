@@ -329,6 +329,60 @@ def test_run_sweep_end_to_end_with_mock_case_run(
     assert records[1].case_own_check == "—"
 
 
+def test_run_sweep_marks_unfinished_checked_case_na(
+    tmp_path: pathlib.Path,
+) -> None:
+    mod = _load_module()
+    mock_bin = tmp_path / "case_run_max_steps.py"
+    mock_bin.write_text(
+        "#!/usr/bin/env python3\n"
+        "import pathlib, sys\n"
+        "out = pathlib.Path(sys.argv[2])\n"
+        "out.mkdir(parents=True, exist_ok=True)\n"
+        "(out / 'run.txt').write_text(\n"
+        "    'mode control; stop: max_steps 50\\n'\n"
+        "    'steps 50 tries 50 iterations 100\\n'\n"
+        ")\n"
+        "logs = out / 'LOGS'\n"
+        "logs.mkdir(exist_ok=True)\n"
+        "(logs / 'history.data').write_text(\n"
+        "    '1\\nh\\nv\\n\\n1\\n'\n"
+        "    'model_number star_age fe_core_mass fe_core_infall\\n'\n"
+        "    '50 1.0e7 0.2 1.0e3\\n'\n"
+        ")\n"
+        "sys.exit(0)\n"
+    )
+    mock_bin.chmod(mock_bin.stat().st_mode | stat.S_IEXEC)
+    mesa_dir = tmp_path / "mesa"
+    cdir = mesa_dir / "star" / "test_suite" / "12M_pre_ms_to_core_collapse"
+    cdir.mkdir(parents=True)
+    (cdir / "inlist_header").write_text("")
+    scoreboard = {
+        "cases": [
+            {
+                "case": "12M_pre_ms_to_core_collapse",
+                "suite": "star",
+                "state": "starts_outputs_missing",
+                "header": "inlist_header",
+                "required_termination": "fe_core_infall_limit",
+            }
+        ]
+    }
+    cfg = mod.SweepConfig(
+        case_run=mock_bin,
+        test_suite_dir=mesa_dir / "star" / "test_suite",
+        mesa_dir=mesa_dir,
+        data_dir=tmp_path / "data",
+        out_dir=tmp_path / "runs",
+        out_tsv=tmp_path / "summary.tsv",
+        workers=1,
+        threads_per_worker=1,
+    )
+    records = mod.run_sweep(scoreboard, cfg)
+    assert records[0].group == "2_max_model_number"
+    assert records[0].case_own_check == "n/a (not finished)"
+
+
 def test_classify_max_model_number_group_one_at_mesa_end() -> None:
     mod = _load_module()
     group, why = mod.classify_outcome(

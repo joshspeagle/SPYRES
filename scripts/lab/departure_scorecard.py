@@ -286,6 +286,26 @@ def _detect_run_error(run_dir: pathlib.Path) -> str | None:
     return None
 
 
+def _is_run_finished(run_dir: pathlib.Path) -> bool:
+    """Return ``False`` when ``run.txt`` records an early/errored stop."""
+    run_txt_path = run_dir / "run.txt"
+    if not run_txt_path.is_file():
+        return _detect_run_error(run_dir) is None
+    text = run_txt_path.read_text(encoding="utf-8", errors="replace")
+    match = re.search(r"(?m)^mode [^;]+;\s*stop:\s*(.+)$", text)
+    if match is None:
+        return False
+    stop_low = match.group(1).strip().lower()
+    if (
+        stop_low.startswith("max_steps")
+        or stop_low.startswith("engine error")
+        or "timeout" in stop_low
+        or "panicked" in stop_low
+    ):
+        return False
+    return True
+
+
 @dataclasses.dataclass(frozen=True)
 class RunSummary:
     """Summary statistics extracted from one ``star_run`` output directory."""
@@ -506,7 +526,10 @@ def summarize_run(
 
     own_check = (
         case_checks.evaluate_case_dir(
-            case, run_dir, test_suite_dir=test_suite_dir
+            case,
+            run_dir,
+            test_suite_dir=test_suite_dir,
+            finished=_is_run_finished(run_dir),
         ).summary
         if case is not None
         else "—"

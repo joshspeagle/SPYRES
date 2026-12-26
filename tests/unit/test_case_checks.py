@@ -53,24 +53,54 @@ def _write_mesa_profile(
     path.write_text("\n".join(header + body) + "\n", encoding="utf-8")
 
 
-def test_hb_2m_interpolates_after_h_exhaustion() -> None:
-    # Pre-exhaustion row crosses Yc=0.50 with out-of-range core mass (0.01);
-    # must be ignored in favor of post-exhaustion crossing at 0.190.
+def test_hb_2m_exact_first_step_below_05_and_max_pm5() -> None:
+    # Pre-exhaustion row crosses Yc<0.50 with out-of-range core mass (0.01);
+    # must be ignored. Post-exhaustion: row 2 has Yc=0.50 (NOT <0.50!),
+    # row 3 has Yc=0.45 (<0.50!) -> exact value is mcore[3] = 0.202 (no interp).
+    # Within ±5 post-exhaustion rows (indices 1..8), max is 0.205 at idx 5;
+    # row 9 (0.299) is 6 rows away and must NOT enter max±5.
     hist = {
-        "center_h1": [0.20, 0.0, 0.0, 0.0],
-        "center_he4": [0.50, 0.80, 0.60, 0.40],
-        "mass_conv_core": [0.01, 0.15, 0.18, 0.20],
+        "center_h1": [0.20, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        "center_he4": [
+            0.40,
+            0.80,
+            0.50,
+            0.45,
+            0.42,
+            0.40,
+            0.38,
+            0.36,
+            0.34,
+            0.30,
+        ],
+        "mass_conv_core": [
+            0.01,
+            0.15,
+            0.18,
+            0.202,
+            0.201,
+            0.205,
+            0.200,
+            0.199,
+            0.198,
+            0.299,
+        ],
     }
     res = cc.check_hb_2M(hist)
     assert res.status == "PASS"
-    assert res.details["mass_conv_core_y050"] == pytest.approx(0.19)
+    assert res.details["mass_conv_core_y050"] == pytest.approx(0.202)
+    assert res.details["max_pm5"] == pytest.approx(0.205)
+    assert res.summary == "PASS (0.202 in [0.14,0.25]; max±5=0.205)"
 
     hist_fail = {
         "center_h1": [0.0, 0.0],
         "center_he4": [0.60, 0.40],
         "mass_conv_core": [0.26, 0.28],
     }
-    assert cc.check_hb_2M(hist_fail).status == "FAIL"
+    res_fail = cc.check_hb_2M(hist_fail)
+    assert res_fail.status == "FAIL"
+    assert res_fail.details["mass_conv_core_y050"] == pytest.approx(0.28)
+    assert res_fail.details["max_pm5"] == pytest.approx(0.28)
 
     res_na = cc.check_hb_2M({"center_he4": [0.60, 0.40]})
     assert res_na.status == "n/a"
@@ -271,3 +301,76 @@ def test_stop_rule_and_unchecked_cases(tmp_path: pathlib.Path) -> None:
     assert r2.status == "none" and "stop_rule" in r2.summary
     r3 = cc.evaluate_case_dir("1M_pre_ms_to_wd", tmp_path)
     assert r3.status == "none" and r3.summary == "—"
+
+
+def test_stale_profile_and_unfinished_run_return_na(
+    tmp_path: pathlib.Path,
+) -> None:
+    # Unfinished run returns n/a (not finished) even when history would FAIL.
+    unfin_dir = tmp_path / "unfin"
+    unfin_hist = unfin_dir / "LOGS" / "history.data"
+    unfin_hist.parent.mkdir(parents=True)
+    unfin_hist.write_text(
+        "1\nh\nv\n\n1\nmodel_number fe_core_mass fe_core_infall\n"
+        "500 0.2 1.0e3\n",
+        encoding="utf-8",
+    )
+    res_unfin = cc.evaluate_case_dir(
+        "12M_pre_ms_to_core_collapse", unfin_dir, finished=False
+    )
+    assert res_unfin.status == "n/a"
+    assert res_unfin.summary == "n/a (not finished)"
+
+    # Profile at model 10 vs end model 12 (|10 - 12| = 2 > 1) -> stale n/a.
+    stale_dir = tmp_path / "stale"
+    _write_profile_tsv(
+        stale_dir / "profiles" / "profile_10.tsv",
+        [(0, 0.16, 1.0, 7.2, 1.78, [0.7, 0.28], cc.NO_MIXING)],
+    )
+    stale_hist = stale_dir / "LOGS" / "history.data"
+    stale_hist.parent.mkdir(parents=True)
+    stale_hist.write_text(
+        "1\nh\nv\n\n1\nmodel_number star_age\n12 1.0e6\n",
+        encoding="utf-8",
+    )
+    res_stale = cc.evaluate_case_dir("semiconvection", stale_dir)
+    assert res_stale.status == "n/a"
+    assert res_stale.summary == "n/a (profile at model 10, end 12)"
+
+    # Profile at model 11 vs end model 12 (|11 - 12| = 1 <= 1) -> accepted.
+    fresh_dir = tmp_path / "fresh"
+    rows: list[tuple[int, float, float, float, float, list[float], float]] = [
+        (0, 0.160, 1.0, 7.00, 1.50, [0.7, 0.28], cc.NO_MIXING),
+        (1, 0.146, 1.0, 7.20, 1.76, [0.7, 0.28], cc.NO_MIXING),
+        (2, 0.140, 2.0, 7.25, 1.78, [0.7, 0.28], cc.SEMICONVECTIVE_MIXING),
+        (3, 0.136, 1.0, 7.30, 1.80, [0.7, 0.28], cc.SEMICONVECTIVE_MIXING),
+        (4, 0.126, 1.0, 7.40, 1.90, [0.7, 0.28], cc.CONVECTIVE_MIXING),
+        (5, 0.100, 1.0, 7.50, 2.00, [0.7, 0.28], cc.CONVECTIVE_MIXING),
+    ]
+    _write_profile_tsv(fresh_dir / "profiles" / "profile_11.tsv", rows)
+    fresh_hist = fresh_dir / "LOGS" / "history.data"
+    fresh_hist.parent.mkdir(parents=True)
+    fresh_hist.write_text(
+        "1\nh\nv\n\n1\nmodel_number star_age\n12 1.0e6\n",
+        encoding="utf-8",
+    )
+    res_fresh = cc.evaluate_case_dir("semiconvection", fresh_dir)
+    assert res_fresh.status == "PASS"
+
+    # MESA profile header model_number takes precedence over filename index.
+    mesa_dir = tmp_path / "mesa_stale"
+    mesa_prof = mesa_dir / "LOGS" / "profile5.data"
+    mesa_prof.parent.mkdir(parents=True)
+    mesa_prof.write_text(
+        "1 2\nmodel_number num_zones\n42 1\n\n1\n"
+        "mass logT logRho dq mixing_type\n"
+        "0.16 7.2 1.78 1.0 0\n",
+        encoding="utf-8",
+    )
+    (mesa_dir / "LOGS" / "history.data").write_text(
+        "1\nh\nv\n\n1\nmodel_number star_age\n100 1.0e6\n",
+        encoding="utf-8",
+    )
+    res_mesa = cc.evaluate_case_dir("semiconvection", mesa_dir)
+    assert res_mesa.status == "n/a"
+    assert res_mesa.summary == "n/a (profile at model 42, end 100)"

@@ -161,11 +161,32 @@ def _normalize_surface_first(
     )
 
 
-def find_end_profile(run_dir: pathlib.Path) -> pathlib.Path | None:
-    """Return the highest-numbered saved profile in ``run_dir``, if any.
+def _read_mesa_profile_model(path: pathlib.Path) -> int | None:
+    """Read ``model_number`` from a MESA ``profile*.data`` header."""
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return None
+    if len(lines) < 3:
+        return None
+    cols = lines[1].split()
+    vals = lines[2].split()
+    if "model_number" not in cols:
+        return None
+    idx = cols.index("model_number")
+    if idx >= len(vals):
+        return None
+    return _parse_optional_int(vals[idx])
 
-    Prefers ``profiles/profile_<N>.tsv`` emitted by ``star_run`` and falls
-    back to MESA-format ``LOGS/profile<N>.data``.
+
+def find_end_profile_with_model(
+    run_dir: pathlib.Path,
+) -> tuple[pathlib.Path, int] | None:
+    """Return ``(path, model_number)`` for the latest saved profile, if any.
+
+    Prefers ``profiles/profile_<N>.tsv`` emitted by ``star_run`` (where ``N``
+    is ``model_number``) and falls back to MESA-format ``LOGS/profile<N>.data``
+    (reading ``model_number`` from the header when present, else ``N``).
     """
     best_num = -1
     best_path: pathlib.Path | None = None
@@ -181,7 +202,7 @@ def find_end_profile(run_dir: pathlib.Path) -> pathlib.Path | None:
                     best_num = num
                     best_path = entry
     if best_path is not None:
-        return best_path
+        return best_path, best_num
 
     logs_dir = run_dir / "LOGS"
     if logs_dir.is_dir():
@@ -194,7 +215,20 @@ def find_end_profile(run_dir: pathlib.Path) -> pathlib.Path | None:
                 if num > best_num:
                     best_num = num
                     best_path = entry
-    return best_path
+    if best_path is not None:
+        hdr_model = _read_mesa_profile_model(best_path)
+        return best_path, (hdr_model if hdr_model is not None else best_num)
+    return None
+
+
+def find_end_profile(run_dir: pathlib.Path) -> pathlib.Path | None:
+    """Return the highest-numbered saved profile in ``run_dir``, if any.
+
+    Prefers ``profiles/profile_<N>.tsv`` emitted by ``star_run`` and falls
+    back to MESA-format ``LOGS/profile<N>.data``.
+    """
+    found = find_end_profile_with_model(run_dir)
+    return found[0] if found is not None else None
 
 
 def read_profile_tsv(path: pathlib.Path) -> ProfileData:
@@ -424,10 +458,11 @@ def check_hb_2M(
     min_mass: float = 0.14,
     max_mass: float = 0.25,
 ) -> CaseCheckResult:
-    """Check ``hb_2M`` convective core mass at ``center_he4 = 0.50``.
+    """Check ``hb_2M`` convective core mass at first step with ``Yc < 0.50``.
 
-    Matches ``star/test_suite/hb_2M/src/run_star_extras.f90:124-147``
-    (linearly interpolated from ``LOGS/history.data``).
+    Matches ``star/test_suite/hb_2M/src/run_star_extras.f90:231-235``
+    (exact row value at first ``center_he4 < 0.5``, no interpolation) and
+    also reports the largest ``mass_conv_core`` within 5 rows either way.
     """
     yhe = hist.get("center_he4", [])
     mcore = hist.get("mass_conv_core", [])
@@ -455,36 +490,37 @@ def check_hb_2M(
         (
             i
             for i in range(start, len(yhe))
-            if math.isfinite(yhe[i]) and yhe[i] <= 0.50
+            if math.isfinite(yhe[i]) and yhe[i] < 0.50
         ),
         None,
     )
     if idx is None:
-        return CaseCheckResult("hb_2M", "n/a", "n/a (Yc=0.50 not reached)")
+        return CaseCheckResult("hb_2M", "n/a", "n/a (Yc<0.50 not reached)")
 
-    if idx == start:
-        val = mcore[start]
-    else:
-        y0, y1 = yhe[idx - 1], yhe[idx]
-        m0, m1 = mcore[idx - 1], mcore[idx]
-        if not (math.isfinite(m0) and math.isfinite(m1)):
-            return CaseCheckResult("hb_2M", "n/a", "n/a (non-finite m_core)")
-        w = 0.0 if y0 == y1 else (y0 - 0.50) / (y0 - y1)
-        val = m0 + w * (m1 - m0)
-
+    val = mcore[idx]
     if not math.isfinite(val):
         return CaseCheckResult("hb_2M", "n/a", "n/a (non-finite m_core)")
+
+    lo = max(start, idx - 5)
+    hi = min(len(mcore), idx + 6)
+    window = [v for v in mcore[lo:hi] if math.isfinite(v)]
+    max_pm5 = max(window) if window else val
 
     passed = min_mass <= val <= max_mass
     status = "PASS" if passed else "FAIL"
     comp = "in" if passed else "outside"
-    summary = f"{status} (m_core={val:.4f} {comp} [{min_mass:g}, {max_mass:g}])"
+    summary = (
+        f"{status} ({val:.3f} {comp} [{min_mass:g},{max_mass:g}]; "
+        f"max±5={max_pm5:.3f})"
+    )
     return CaseCheckResult(
         "hb_2M",
         status,
         summary,
         {
             "mass_conv_core_y050": val,
+            "max_pm5": max_pm5,
+            "row_index": idx,
             "min_mass": min_mass,
             "max_mass": max_mass,
         },
@@ -813,18 +849,22 @@ def evaluate_case_dir(
     run_dir: pathlib.Path,
     *,
     test_suite_dir: pathlib.Path | None = None,
+    finished: bool = True,
 ) -> CaseCheckResult:
     """Evaluate the case's own MESA extras check for a saved run directory."""
     if case in STOP_RULE_CASES:
         return CaseCheckResult(case, "none", "— (stop_rule)")
     if case not in CHECKED_CASES:
         return CaseCheckResult(case, "none", "—")
+    if not finished:
+        return CaseCheckResult(case, "n/a", "n/a (not finished)")
+
+    hist_path = run_dir / "LOGS" / "history.data"
+    if not hist_path.is_file():
+        hist_path = run_dir / "history.data"
+    hist = read_history_columns(hist_path) if hist_path.is_file() else {}
 
     if case == "hb_2M":
-        hist_path = run_dir / "LOGS" / "history.data"
-        if not hist_path.is_file():
-            hist_path = run_dir / "history.data"
-        hist = read_history_columns(hist_path) if hist_path.is_file() else {}
         min_m = _read_inlist_float(
             test_suite_dir, case, "inlist_hb_2M", "x_ctrl(1)", 0.14
         )
@@ -834,10 +874,6 @@ def evaluate_case_dir(
         return check_hb_2M(hist, min_mass=min_m, max_mass=max_m)
 
     if case == "hot_cool_wind":
-        hist_path = run_dir / "LOGS" / "history.data"
-        if not hist_path.is_file():
-            hist_path = run_dir / "history.data"
-        hist = read_history_columns(hist_path) if hist_path.is_file() else {}
         lim = _read_inlist_float(
             test_suite_dir,
             case,
@@ -848,10 +884,6 @@ def evaluate_case_dir(
         return check_hot_cool_wind(hist, log_l_upper_limit=lim)
 
     if case in ("12M_pre_ms_to_core_collapse", "20M_pre_ms_to_core_collapse"):
-        hist_path = run_dir / "LOGS" / "history.data"
-        if not hist_path.is_file():
-            hist_path = run_dir / "history.data"
-        hist = read_history_columns(hist_path) if hist_path.is_file() else {}
         lim = _read_inlist_float(
             test_suite_dir,
             case,
@@ -861,8 +893,21 @@ def evaluate_case_dir(
         )
         return check_core_collapse(case, hist, fe_core_infall_limit=lim)
 
-    profile_path = find_end_profile(run_dir)
-    profile = read_profile(profile_path) if profile_path is not None else None
+    found = find_end_profile_with_model(run_dir)
+    if found is None:
+        return CaseCheckResult(case, "n/a", "n/a (no profile)")
+    profile_path, prof_model = found
+    model_col = hist.get("model_number", [])
+    if model_col and math.isfinite(model_col[-1]):
+        end_model = round(model_col[-1])
+        if abs(prof_model - end_model) > 1:
+            return CaseCheckResult(
+                case,
+                "n/a",
+                f"n/a (profile at model {prof_model}, end {end_model})",
+                {"profile_model": prof_model, "end_model": end_model},
+            )
+    profile = read_profile(profile_path)
     if case == "semiconvection":
         return check_semiconvection(profile)
     return check_diffusion_smoothness(profile)
