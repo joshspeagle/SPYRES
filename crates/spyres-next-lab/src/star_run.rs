@@ -161,10 +161,11 @@ pub fn run_with(
                 .filter(|n| !n.starts_with("STAR_"))
                 .cloned()
                 .collect();
-            // `STAR_TDC=1` (`#2225`, P4): the case's MLT_option = 'TDC'
-            // runs the time-dependent convection kernel; otherwise it is
-            // refused, as before the kernel.
-            let tdc = env.flag("STAR_TDC", false)?;
+            // The case's MLT_option = 'TDC', asked for or MESA's default,
+            // runs the time-dependent convection kernel (`#2225`, P4);
+            // `STAR_TDC=0` refuses it, as before the kernel was the
+            // default.
+            let tdc = env.flag("STAR_TDC", true)?;
             let mut read = crate::intake::CaseConfig::read_with(
                 Path::new(header),
                 &spyres_utils::resolve_mesa_test_inputs_dir(),
@@ -183,6 +184,28 @@ pub fn run_with(
                 }
             }
             Some(read.judge(&controls)?)
+        }
+    };
+    // The engine starts only from the capture: it must be of this case
+    // and part (`STAR_CASE_NAME` names the case of copied case files),
+    // and begin at the part's first model unless `STAR_START_LATE=1`.
+    let start_note = match (&case, &inlists) {
+        (Some(c), Some(header)) => Some(crate::intake::start::check_capture(
+            Path::new(header),
+            env.raw("STAR_CASE_NAME").as_deref(),
+            env.flag("STAR_START_LATE", false)?,
+            dir,
+            &c.report,
+        )?),
+        _ => {
+            for k in ["STAR_CASE_NAME", "STAR_START_LATE"] {
+                if env.vars.contains_key(k) {
+                    return Err(
+                        format!("{k} acts only with STAR_INLISTS").into()
+                    );
+                }
+            }
+            None
         }
     };
     // In a case run, a `STAR_*` variable that overrides the case's physics
@@ -208,7 +231,8 @@ pub fn run_with(
         }
     }
     let (mut cfg, xc_stop) = match &case {
-        Some(c) => (c.config.clone(), c.stops.xc_h1_stop.unwrap_or(-1.0)),
+        // The case's central limits are in its stop table.
+        Some(c) => (c.config.clone(), -1.0),
         None => {
             let xc_stop: f64 = a.get(5).map_or(Ok(0.5), |s| s.parse())?;
             let net = a.get(6).map_or("basic.net", String::as_str);
@@ -905,6 +929,15 @@ pub fn run_with(
         ("mode".into(), mode.to_owned()),
         ("capture".into(), dir.display().to_string()),
         ("first_model".into(), first_model.to_string()),
+        ("start_model_number".into(), start.model_number.to_string()),
+        ("start_age".into(), format!("{:?}", start.age)),
+        (
+            "capture_window".into(),
+            std::fs::read_to_string(dir.join("manifest.toml")).map_or_else(
+                |_| "no manifest".to_owned(),
+                |m| crate::intake::start::capture_window(&m),
+            ),
+        ),
         ("max_steps".into(), max_steps.to_string()),
         ("xc_stop".into(), format!("{xc_stop:?}")),
         (
@@ -935,6 +968,18 @@ pub fn run_with(
     let mut preamble = String::new();
     if let Some(c) = &case {
         preamble.push_str(&c.report.summary());
+        if let Some(n) = &start_note {
+            let _ = writeln!(preamble, "case start: {n}");
+        }
+        for l in c.report.lines.iter().filter(|l| l.name == "mlt_option") {
+            let _ = writeln!(
+                preamble,
+                "case convection: MLT_option = {} ({}): {}",
+                l.value,
+                l.source,
+                l.class.note()
+            );
+        }
         let star_allowed: Vec<&str> = allow
             .iter()
             .filter(|n| n.starts_with("STAR_"))
@@ -1410,6 +1455,13 @@ pub fn run_with(
         r.event,
         r.hook
     );
+    // MESA does not count a redo in `num_retries`; the history column
+    // still does (as a hook rejection), so the record names them.
+    let _ = writeln!(
+        txt,
+        "redos {} (compare_to_target, do_one_utils.f90:1427-1446; among the hook rejections above, not failed solves)",
+        res.redos
+    );
     // The run record names the time error honestly (`#2226`): the change
     // measure is a next-step limit, so without the local-error estimate
     // there is no time error estimate at all.
@@ -1613,6 +1665,8 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_FAULT_REMAP_T", Form::Real),
     ("STAR_GLITCHES", Form::Flag),
     ("STAR_INLISTS", Form::Text),
+    ("STAR_CASE_NAME", Form::Text),
+    ("STAR_START_LATE", Form::Flag),
     ("STAR_JITTER", Form::Count),
     ("STAR_KAP", Form::Words(&["fast", "frozen"])),
     ("STAR_KEEP_D", Form::Flag),
@@ -1916,5 +1970,27 @@ fn write_mesa_limits(
                 "mesa limits: rel_E_err not measured (energy check off or no measured step)"
             );
         }
+    }
+    // The ratio `max_abs_rel_run_E_err` tests (`do_one_utils.f90:713`):
+    // the summed |error_in_energy_conservation| of the accepted steps
+    // over the last step's total energy, as `spyres_next_star::run`
+    // forms it.
+    let cum: f64 = steps
+        .iter()
+        .filter_map(|r| r.energy.map(|e| (r.dt * e.1).abs()))
+        .sum();
+    let limit = cfg
+        .stops
+        .conditions()
+        .iter()
+        .find(|k| k.name == "max_abs_rel_run_e_err")
+        .map_or_else(|| "off".to_owned(), |k| format!("{:e}", k.limit));
+    if let Some(last) = steps.last() {
+        let _ = writeln!(
+            txt,
+            "mesa limits: max_abs_rel_run_E_err ratio at the end {:.3e} (model {}; limit {limit})",
+            (cum / last.total_energy).abs(),
+            last.model
+        );
     }
 }

@@ -23,10 +23,7 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::intake::{
-    is_stop_not_reached, CaseConfig, Class, Defaults, STOPS_NOT_IMPLEMENTED,
-    TDC,
-};
+use crate::intake::{is_stop_control, CaseConfig, Class, Defaults, TDC};
 use crate::json::Value;
 
 /// Usage string for `spyres-lab scoreboard`.
@@ -1315,8 +1312,7 @@ fn is_wind_key(key: &str) -> bool {
 }
 
 fn is_stopping_key(key: &str) -> bool {
-    STOPS_NOT_IMPLEMENTED.contains(&key)
-        || is_stop_not_reached(key)
+    is_stop_control(key)
         || key.starts_with("xa_central_lower_limit")
         || key.starts_with("xa_surface_")
         || key.starts_with("xa_average_")

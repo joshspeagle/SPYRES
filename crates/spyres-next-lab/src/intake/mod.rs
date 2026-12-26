@@ -31,6 +31,7 @@
 
 pub mod extras;
 pub mod read;
+pub mod start;
 mod table;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -41,7 +42,7 @@ use spyres_next_engine::error::ConfigError;
 use spyres_schema::ControlValue;
 
 pub use read::Defaults;
-pub(crate) use table::{is_stop_not_reached, STOPS_NOT_IMPLEMENTED, TDC};
+pub(crate) use table::{is_stop_control, TDC};
 pub use table::{table_names, CaseStops, NAMED};
 
 use read::{Effective, Entry, FType};
@@ -107,7 +108,8 @@ impl Class {
         }
     }
 
-    fn note(&self) -> String {
+    /// What the class says about the control.
+    pub fn note(&self) -> String {
         match self {
             Self::Honoured(s)
             | Self::Borrowed(s)
@@ -382,12 +384,14 @@ impl CaseConfig {
     /// a value of the wrong type, a subscript on a scalar or outside its
     /// array, or an entry the MESA limits refuse to read.
     pub fn read(header: &Path, mesa_dir: &Path) -> Result<Self, ConfigError> {
-        Self::read_with(header, mesa_dir, false)
+        Self::read_with(header, mesa_dir, true)
     }
 
-    /// As [`Self::read`]; with `tdc`, `MLT_option = 'TDC'` runs the
-    /// time-dependent convection kernel (`#2225`, P4), which is opt-in
-    /// in the lab: without it the option is refused, as before.
+    /// As [`Self::read`]; with `tdc` (the default of [`Self::read`]),
+    /// `MLT_option = 'TDC'`, asked for or left at MESA's default
+    /// (`controls.defaults:2328`), runs the time-dependent convection
+    /// kernel (`#2225`, P4); without it the option is refused, as before
+    /// the kernel was the default.
     ///
     /// # Errors
     ///
@@ -514,10 +518,10 @@ impl CaseConfig {
         mesa_dir: &Path,
         allow: &[String],
     ) -> Result<Self, ConfigError> {
-        Self::from_inlists_with(header, mesa_dir, allow, false)
+        Self::from_inlists_with(header, mesa_dir, allow, true)
     }
 
-    /// As [`Self::from_inlists`], with the opt-in `tdc` of
+    /// As [`Self::from_inlists`], with the `tdc` switch of
     /// [`Self::read_with`].
     ///
     /// # Errors

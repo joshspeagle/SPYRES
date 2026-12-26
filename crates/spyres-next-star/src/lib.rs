@@ -68,6 +68,7 @@ pub mod run;
 pub mod safeguards;
 pub mod snap;
 pub mod species;
+pub mod stops;
 pub mod surface;
 pub mod surface_solve;
 pub mod tdc;
