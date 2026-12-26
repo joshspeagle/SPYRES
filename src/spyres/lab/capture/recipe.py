@@ -117,6 +117,8 @@ class Target:
         windows: The windows.
         nstars: Expected stars in the step dump (1 for ``star``, default 2
             for ``binary``; range ``1..=16``).
+        full_stages: Pass ``--full-stages`` to ``spyres trace`` so optional
+            early ``./rn`` stages run instead of being skipped.
     """
 
     name: str
@@ -130,6 +132,7 @@ class Target:
     consumers: tuple[str, ...]
     windows: tuple[Window, ...]
     nstars: int = 1
+    full_stages: bool = False
 
     def window(self, label: str) -> Window:
         """Returns the window named ``label``.
@@ -177,6 +180,7 @@ _TARGET_KEYS = {
     "part_inlist",
     "nvar",
     "nstars",
+    "full_stages",
     "op_split_burn",
     "rotation",
     "consumers",
@@ -262,6 +266,7 @@ def _target(d: dict[str, Any]) -> Target:
         consumers=tuple(str(c) for c in consumers),
         windows=tuple(wins),
         nstars=nstars,
+        full_stages=_opt(d, "full_stages", bool, False, ctx),
     )
 
 

@@ -467,3 +467,57 @@ def test_recipe_rejects_invalid_suite_and_nstars(
     )
     with pytest.raises(ValueError, match="nstars"):
         load_recipe(p)
+
+
+def test_full_stages_passthrough_and_manifest_skip_optional(
+    tmp_path: pathlib.Path,
+) -> None:
+    def _run_case(*, full_stages: bool) -> tuple[tuple[str, ...], bool]:
+        flag_line = f"full_stages = {'true' if full_stages else 'false'}\n"
+        recipe = tmp_path / f"fs_{full_stages}.toml"
+        recipe.write_text(
+            'schema = "spyres-capture-targets/1"\n[[targets]]\n'
+            'name = "fs"\nsuite = "star"\ncase = "c"\npart = 1\n'
+            f'part_inlist = "inlist"\nnvar = 7\n{flag_line}'
+            '[[targets.windows]]\nlabel = "start"\nmodels = "1-2"\n'
+        )
+        target = load_recipe(recipe)["fs"]
+        assert target.full_stages is full_stages
+        window = target.window("start")
+        run = plan_run(
+            target, window, tmp_path / f"caps_{full_stages}", ["spyres"]
+        )
+        sdir = run.snapshot_dir
+        (sdir / "trace" / "LOGS").mkdir(parents=True)
+        (sdir / "trace" / "LOGS" / "history.data").write_text(
+            "1 2\nmodel_number star_age\n1 1.0E+01\n"
+        )
+        (sdir / "stepdump.raw.txt").write_text(
+            "\n".join(SYN.dump_lines([1, 2])) + "\n"
+        )
+        out = assemble(
+            sdir,
+            target,
+            window,
+            engine={
+                "name": "mesa-26.4.1",
+                "version": "0.2.0",
+                "version_line": "0.2.0",
+                "commit": "",
+                "command": ["spyres"],
+                "numerics_mode": "strict",
+            },
+            env=run.env,
+            created_at="2026-12-26T00:00:00.000000Z",
+        )
+        assert out.ok
+        doc = mf.read_manifest(sdir)
+        return run.argv, bool(doc["case"]["skip_optional"])
+
+    argv_default, skip_default = _run_case(full_stages=False)
+    assert "--full-stages" not in argv_default
+    assert skip_default is True
+
+    argv_full, skip_full = _run_case(full_stages=True)
+    assert "--full-stages" in argv_full
+    assert skip_full is False
