@@ -485,6 +485,8 @@ def test_match_same_point_prefers_xc_and_guards_coarse_age() -> None:
 def test_header_metadata_commit_and_date(tmp_path: pathlib.Path) -> None:
     mod = _load_module()
     assert mod.detect_engine_commit("abc123456") == "abc123456"
+    assert mod.detect_engine_commit(None) == "unknown"
+    assert mod.detect_engine_commit("   ") == "unknown"
     assert mod.detect_scoreboard_date("2026-12-26", {}) == "2026-12-26"
     assert (
         mod.detect_scoreboard_date(None, {"generated_at": "2026-12-25"})
