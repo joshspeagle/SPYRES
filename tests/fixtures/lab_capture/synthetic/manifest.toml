@@ -153,6 +153,7 @@ quantities = [
   "age",
 ]
 jacobian_iterations = [1, 2]
+state_point = "first_solver_call"
 file = "stepdump.txt"
 
 [[snapshots]]
@@ -174,6 +175,7 @@ quantities = [
   "age",
 ]
 jacobian_iterations = [1, 2]
+state_point = "first_solver_call"
 file = "stepdump.txt"
 
 [[snapshots]]
@@ -186,6 +188,7 @@ age_start_s = 221013651600.0
 age_source = "history star_age of model 7 (yr) times 31557600.0 s/yr"
 quantities = ["solver_scalars", "age"]
 jacobian_iterations = []
+state_point = "first_solver_call"
 file = "stepdump.txt"
 
 [[gaps]]

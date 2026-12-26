@@ -33,8 +33,11 @@ MANIFEST_NAME = "manifest.toml"
 FACILITIES = ("stepdump", "history", "photo", "model", "replay_tap", "log")
 """Frozen-engine facilities a file can come from."""
 
-ROLES = ("stepdump", "history", "artifact", "engine_log")
+ROLES = ("stepdump", "history", "artifact", "engine_log", "start_model")
 """Roles of the files in a snapshot."""
+
+STATE_POINTS = ("first_solver_call", "step_start")
+"""Points in a step at which captured state is recorded."""
 
 QUANTITIES = (
     "start_state",
@@ -182,6 +185,7 @@ def build_manifest(
     seconds_per_year: float,
     stepdump_path: str,
     op_split_burn: bool,
+    step_start: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Assembles a manifest document.
 
@@ -250,6 +254,7 @@ def build_manifest(
         entry["jacobian_iterations"] = jac
         if c.hydro_only:
             entry["hydro_only"] = True
+        entry["state_point"] = "first_solver_call"
         entry["file"] = stepdump_path
         snaps.append(entry)
     doc: dict[str, Any] = {
@@ -293,6 +298,8 @@ def build_manifest(
         del doc["dump"]["skipped_records"]
     doc["files"] = [dataclasses.asdict(f) for f in files]
     doc["snapshots"] = snaps
+    if step_start is not None:
+        doc["step_start"] = dict(step_start)
     if gaps:
         doc["gaps"] = [dict(g) for g in gaps]
     return doc
@@ -377,6 +384,24 @@ def read_manifest(snapshot: pathlib.Path) -> dict[str, Any]:
             raise ValueError(f"snapshot {ident} names unlisted {s['file']}")
         if "hydro_only" in s and not isinstance(s["hydro_only"], bool):
             raise ValueError(f"snapshot {ident}: hydro_only must be a bool")
+        if "state_point" in s and s["state_point"] not in STATE_POINTS:
+            raise ValueError(
+                f"snapshot {ident}: invalid state_point {s['state_point']!r}"
+            )
+    if "step_start" in doc:
+        ss = doc["step_start"]
+        if not isinstance(ss, dict):
+            raise ValueError("step_start must be a table")
+        if ss.get("state_point") != "step_start":
+            raise ValueError("step_start.state_point must be 'step_start'")
+        if not isinstance(ss.get("model"), int) or isinstance(
+            ss.get("model"), bool
+        ):
+            raise ValueError("step_start.model must be an int")
+        if not isinstance(ss.get("path"), str) or ss["path"] not in paths:
+            raise ValueError("step_start.path must name a listed file")
+        if not isinstance(ss.get("source_file"), str):
+            raise ValueError("step_start.source_file must be a string")
     return doc
 
 

@@ -250,6 +250,12 @@ models = "2099-2100"
 status = "ready"
 notes = "Start of part 7 (lgTmax.mod m=2098, log Tc ~ 9.6; verified m=2099 nz=1805, m=2100 nz=1776, 0.0 diff vs reference history; m=2099 lacks age_start_s because history.data starts at m=2099). Rotation is off in inlist_to_cc. Because op_split_burn=true (min_T=1e9 K), the first dumped STATE is written AFTER MESA's split burn, so its composition is already burned for the first try's dt. Use lgTmax.mod for exact pre-burn inputs, or an overlay with op_split_burn=.false. (pre-burn STATE/DM only, changes EQU/JAC)."
 
+[[targets.windows]]
+label = "states"
+models = "2099-2110"
+status = "ready"
+notes = "Captures models 2099-2110 solver calls (state_point = 'first_solver_call', carrying v, mlt_vc, eps_nuc, L, scalar dt) plus bundled standard_lgTmax.mod as step_start at m = 2099. Note: non_nuc_neu and eps_grav / dE/dt are not in the step dump AUX record."
+
 [[targets]]
 name = "c13"
 suite = "star"

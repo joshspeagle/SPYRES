@@ -1266,3 +1266,155 @@ def test_hydro_only_relax_equ_scans_manifest_and_rejects_bad_widths(
         bad.write_text(_build(**kw), encoding="ascii")
         with pytest.raises(ValueError, match=match):
             scan(bad)
+
+
+def test_state_point_step_start_bundling_and_20m_part7_states(
+    tmp_path: pathlib.Path,
+) -> None:
+    """``state_point`` and ``[step_start]`` bundle, verify, and validate."""
+    targets = load_recipe(RECIPE)
+    p7 = targets["20M-part7"]
+    assert p7.rotation is False
+    w_states = p7.window("states")
+    assert w_states.models == tuple(range(2099, 2111))
+    assert w_states.status == "ready"
+
+    case_dir = tmp_path / "star" / "test_suite" / "chain_ss"
+    case_dir.mkdir(parents=True)
+    (case_dir / "rn").write_text(
+        "#!/usr/bin/env bash\n"
+        'if [ -n "$MESA_SKIP_OPTIONAL" ]; then\n'
+        "  cp standard_lgTmax.mod lgTmax.mod\n"
+        "else\n"
+        "  do_one inlist_prev lgTmax.mod\n"
+        "  cp lgTmax.mod standard_lgTmax.mod\n"
+        "fi\n"
+        "do_one inlist_to_cc_header final.mod\n"
+    )
+    (case_dir / "inlist_to_cc_header").write_text(
+        "&star_job\n"
+        "  load_saved_model = .true.\n"
+        "  load_model_filename = 'lgTmax.mod'\n"
+        "/\n"
+    )
+    mod_path = case_dir / "standard_lgTmax.mod"
+    mod_path.write_text("! synthetic\nmodel_number 2098\n")
+
+    eng = {
+        "name": "mesa-26.4.1",
+        "version": "0.2.0",
+        "version_line": "0.2.0",
+        "commit": "test-engine-commit",
+        "command": ["spyres"],
+        "numerics_mode": "strict",
+    }
+    target = _target(
+        case="chain_ss",
+        part=1,
+        part_inlist="inlist_to_cc_header",
+        windows=(
+            Window(label="start", models=(2099, 2100)),
+            Window(label="late", models=(2110, 2111)),
+        ),
+    )
+
+    # Start window bundles step_start/standard_lgTmax.mod and verifies SHA-256.
+    s_start = tmp_path / "snap_start"
+    (s_start / "trace" / "LOGS").mkdir(parents=True)
+    (s_start / "trace" / "LOGS" / "history.data").write_text(
+        "1 2 3\nmodel_number star_age surf_avg_omega\n2099 1.0E+01 0.0E+00\n"
+    )
+    (s_start / "stepdump.raw.txt").write_text(
+        "\n".join(SYN.dump_lines([2099, 2100])) + "\n"
+    )
+    out = assemble(
+        s_start,
+        target,
+        target.window("start"),
+        engine=eng,
+        env={},
+        created_at="2026-12-26T00:00:00.000000Z",
+        mesa_dir=tmp_path,
+    )
+    assert out.ok
+    doc = mf.read_manifest(s_start)
+    assert all(
+        s["state_point"] == "first_solver_call" for s in doc["snapshots"]
+    )
+    ss = doc["step_start"]
+    assert ss == {
+        "state_point": "step_start",
+        "model": 2099,
+        "path": "step_start/standard_lgTmax.mod",
+        "source_file": "standard_lgTmax.mod",
+    }
+    bundled = s_start / ss["path"]
+    assert bundled.read_text() == mod_path.read_text()
+    assert mf.verify(s_start) == []
+
+    # Tampering with the bundled start model fails hash verification.
+    orig_bytes = bundled.read_bytes()
+    bundled.write_bytes(orig_bytes + b"! tampered\n")
+    problems = mf.verify(s_start)
+    assert (
+        len(problems) == 1 and "step_start/standard_lgTmax.mod" in problems[0]
+    )
+    bundled.write_bytes(orig_bytes)
+
+    # Invalid state_point fails read_manifest validation.
+    mpath = s_start / mf.MANIFEST_NAME
+    mtext = mpath.read_text(encoding="utf-8")
+    mpath.write_text(
+        mtext.replace(
+            'state_point = "first_solver_call"',
+            'state_point = "bogus_point"',
+            1,
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="state_point"):
+        mf.read_manifest(s_start)
+    mpath.write_text(mtext, encoding="utf-8")
+
+    # Late window (first != part_first_model) omits [step_start].
+    s_late = tmp_path / "snap_late"
+    (s_late / "trace" / "LOGS").mkdir(parents=True)
+    (s_late / "trace" / "LOGS" / "history.data").write_text(
+        "1 2 3\nmodel_number star_age surf_avg_omega\n2110 1.0E+01 0.0E+00\n"
+    )
+    (s_late / "stepdump.raw.txt").write_text(
+        "\n".join(SYN.dump_lines([2110, 2111])) + "\n"
+    )
+    out_late = assemble(
+        s_late,
+        target,
+        target.window("late"),
+        engine=eng,
+        env={},
+        created_at="2026-12-26T00:00:00.000000Z",
+        mesa_dir=tmp_path,
+    )
+    assert out_late.ok
+    assert "step_start" not in mf.read_manifest(s_late)
+    assert not (s_late / "step_start").exists()
+
+    # Missing shipped .mod raises FileNotFoundError during start assembly.
+    mod_path.unlink()
+    s_miss = tmp_path / "snap_miss"
+    (s_miss / "trace" / "LOGS").mkdir(parents=True)
+    (s_miss / "trace" / "LOGS" / "history.data").write_text(
+        "1 2 3\nmodel_number star_age surf_avg_omega\n2099 1.0E+01 0.0E+00\n"
+    )
+    (s_miss / "stepdump.raw.txt").write_text(
+        "\n".join(SYN.dump_lines([2099, 2100])) + "\n"
+    )
+    with pytest.raises(FileNotFoundError):
+        assemble(
+            s_miss,
+            target,
+            target.window("start"),
+            engine=eng,
+            env={},
+            created_at="2026-12-26T00:00:00.000000Z",
+            mesa_dir=tmp_path,
+        )

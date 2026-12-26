@@ -14,6 +14,7 @@ import dataclasses
 import json
 import os
 import pathlib
+import shutil
 import subprocess
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
@@ -480,6 +481,43 @@ def assemble(
         )
         if start_file is not None:
             case["start_model_file"] = start_file
+    step_start: dict[str, Any] | None = None
+    if (
+        mesa_dir is not None
+        and case.get("part_first_model") == window.first
+        and isinstance(case.get("start_model_file"), str)
+    ):
+        start_name = pathlib.PurePosixPath(case["start_model_file"]).name
+        src_path: pathlib.Path | None = None
+        if case.get("start_model_source") == "shipped":
+            cand = (
+                pathlib.Path(mesa_dir)
+                / target.suite
+                / "test_suite"
+                / target.case
+                / start_name
+            )
+            if not cand.is_file():
+                raise FileNotFoundError(
+                    f"{cand}: shipped start model not found for step_start"
+                )
+            src_path = cand
+        else:
+            hits = sorted((snapshot / TRACE_DIR).rglob(start_name))
+            if hits:
+                src_path = hits[0]
+        if src_path is not None:
+            rel = f"step_start/{start_name}"
+            dst_path = snapshot / rel
+            dst_path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src_path, dst_path)
+            files.append(mf.file_entry(snapshot, rel, "start_model", "model"))
+            step_start = {
+                "state_point": "step_start",
+                "model": case["part_first_model"],
+                "path": rel,
+                "source_file": case["start_model_file"],
+            }
     doc = mf.build_manifest(
         created_at=created_at,
         engine=engine,
@@ -493,6 +531,7 @@ def assemble(
         seconds_per_year=SECONDS_PER_YEAR,
         stepdump_path=STEPDUMP,
         op_split_burn=target.op_split_burn,
+        step_start=step_start,
     )
     (snapshot / mf.MANIFEST_NAME).write_text(mf.dumps(doc), encoding="utf-8")
     problems = mf.verify(snapshot)

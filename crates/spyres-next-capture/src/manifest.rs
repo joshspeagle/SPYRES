@@ -46,6 +46,22 @@ pub struct FileEntry {
     pub bytes: u64,
 }
 
+/// Valid `state_point` tags recording where in a step a state was captured.
+pub const STATE_POINTS: [&str; 2] = ["first_solver_call", "step_start"];
+
+/// Bundled pre-step starting model metadata (`[step_start]`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StepStart {
+    /// Always `"step_start"`.
+    pub state_point: String,
+    /// First model number evolved from this starting model.
+    pub model: u64,
+    /// Path relative to the snapshot directory (must appear in `files`).
+    pub path: String,
+    /// Original file name from the case or trace directory.
+    pub source_file: String,
+}
+
 /// One captured solver call.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SnapshotEntry {
@@ -65,6 +81,8 @@ pub struct SnapshotEntry {
     pub quantities: Vec<String>,
     /// Iterations with Jacobian blocks.
     pub jacobian_iterations: Vec<usize>,
+    /// Where in the step this state was captured, when recorded.
+    pub state_point: Option<String>,
     /// Path of the step dump holding the records.
     pub file: String,
 }
@@ -98,6 +116,8 @@ pub struct Manifest {
     pub files: Vec<FileEntry>,
     /// Captured solver calls.
     pub snapshots: Vec<SnapshotEntry>,
+    /// Bundled pre-step starting model, when captured.
+    pub step_start: Option<StepStart>,
 }
 
 fn err(msg: impl Into<String>) -> CaptureError {
@@ -217,6 +237,15 @@ impl SnapshotEntry {
             },
             quantities: strings(t, "quantities", ctx)?,
             jacobian_iterations: integers(t, "jacobian_iterations", ctx)?,
+            state_point: if t.get("state_point").is_some() {
+                let sp = string(t, "state_point", ctx)?;
+                if !STATE_POINTS.contains(&sp.as_str()) {
+                    return Err(err(format!("invalid state_point {sp:?}")));
+                }
+                Some(sp)
+            } else {
+                None
+            },
             file: string(t, "file", ctx)?,
         };
         if let Some(q) = s
@@ -291,6 +320,32 @@ impl Manifest {
                 snapshots.push(s);
             }
         }
+        let step_start = match root.get("step_start") {
+            None => None,
+            Some(item) => {
+                let st = item
+                    .as_table()
+                    .ok_or_else(|| err("step_start must be a table"))?;
+                let sp = string(st, "state_point", "step_start")?;
+                if sp != "step_start" {
+                    return Err(err(format!(
+                        "step_start.state_point {sp:?}, expected \"step_start\""
+                    )));
+                }
+                let path = string(st, "path", "step_start")?;
+                if !files.iter().any(|f| f.path == path) {
+                    return Err(err(format!(
+                        "step_start.path {path:?} is not listed in files"
+                    )));
+                }
+                Some(StepStart {
+                    state_point: sp,
+                    model: unsigned(st, "model", "step_start")?,
+                    path,
+                    source_file: string(st, "source_file", "step_start")?,
+                })
+            }
+        };
         Ok(Self {
             suite: string(case, "suite", "case")?,
             case: string(case, "case", "case")?,
@@ -301,6 +356,7 @@ impl Manifest {
             species_names: strings(layout, "species_names", "layout")?,
             files,
             snapshots,
+            step_start,
         })
     }
 
