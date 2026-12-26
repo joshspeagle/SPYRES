@@ -249,3 +249,8 @@ label = "start"
 models = "1-2"
 status = "ready"
 notes = "Start of the binary evolution (both stars, SPYRES_STEPDUMP_NSTARS=2; 1.0 + 0.8 Msun ZAMS pair at P = 0.5 d). Verified m=1 (nz=3813 both stars, no row-0 age_start_s) and m=2 (star 1 nz=1928, star 2 nz=1921, LOGS1/LOGS2 ages verified, 0.0 diff vs reference history). Note: spyres-binary does not check stop_after_window(), so the run continues to termination after writing DONE at m=2 (~681 s wall, 2.88 GB peak RSS)."
+
+[[targets.windows]]
+label = "detached"
+models = "1-30"
+notes = "Detached orbital decay: m=1-11 ZAMS MB-off (jdot_gr only) and m=20-30 active magnetic braking (P13 Step 2)."
