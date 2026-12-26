@@ -1443,8 +1443,9 @@ fn ratio_splits_refuse_a_ratio_below_root_two_and_cells_below_the_lower_bound()
 fn a_face_point_field_moves_with_the_faces_through_a_split_and_a_merge() {
     // MESA's mlt_vc (mesh_adjust.f90:245-248, 812-871): faces the remesh
     // keeps keep their value bit for bit, new faces take the monotone
-    // cubic in mass, which never leaves the range of its neighbours or
-    // goes negative.
+    // cubic in mass (Steffen's slopes, `interp_1d_pm.f90`), which stays
+    // between the values of the two old faces around it (the centre
+    // counting as a face of value 0) and never goes negative.
     let cfg = StarConfig::new("basic.net", 0.02, 1.89);
     let micro = Micro::new(&cfg).expect("microphysics");
     let toy = ToyConfig::baseline(1.5).with_resolution(2.0, 1.0);
@@ -1489,9 +1490,23 @@ fn a_face_point_field_moves_with_the_faces_through_a_split_and_a_merge() {
         let (lo, hi) = fa
             .iter()
             .fold((f64::MAX, 0.0_f64), |(l, h), x| (l.min(*x), h.max(*x)));
+        let total: f64 = a.dm.iter().sum();
         let mut kept = 0;
         for (j, m) in mb.iter().enumerate() {
             assert!(fb[j] >= 0.0 && fb[j] >= lo.min(0.0) && fb[j] <= hi);
+            // The local bracket: old faces i and i + 1 around the new face
+            // (the centre, of value 0, closing the last interval), to the
+            // round-off of evaluating the cubic.
+            let i = ma.iter().rposition(|x| x <= m).expect("face 0 at 0");
+            let (f0, f1) = (fa[i], fa.get(i + 1).copied().unwrap_or(0.0));
+            let slack = 1e-14 * f0.abs().max(f1.abs());
+            assert!(
+                fb[j] >= f0.min(f1) - slack && fb[j] <= f0.max(f1) + slack,
+                "face {j} at mass {m:e} of {total:e}: {} outside old faces \
+                 {i} and {} ({f0:e}, {f1:e})",
+                fb[j],
+                i + 1
+            );
             // An old face (equal mass from the surface to round-off): the
             // outer face of a kept cell, of the first part of a split cell
             // or of a merged group.
