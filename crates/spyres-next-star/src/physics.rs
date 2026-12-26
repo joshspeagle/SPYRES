@@ -2599,6 +2599,15 @@ impl Component for StarStructure {
         self.bdf_events.remeshed = true;
     }
 
+    fn on_reject(&mut self) {
+        self.eps_mdot.clear();
+        if let Some(slot) = &self.eps_mdot_out {
+            if let Ok(mut g) = slot.lock() {
+                *g = None;
+            }
+        }
+    }
+
     fn snapshot(&self) -> Vec<f64> {
         // [n, dt, e_start (n), r_start (n), m_face (n)] or empty.
         let Some(c) = &self.bdf_carry else {

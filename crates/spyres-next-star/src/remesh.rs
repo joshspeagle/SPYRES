@@ -1383,6 +1383,10 @@ impl Component for StarMesh {
         self.held = raw.and_then(|r| r.at(accepted));
     }
 
+    fn on_reject(&mut self) {
+        self.wind.on_reject();
+    }
+
     /// The mesh functions held for the next plan ([`StarMesh::held`]):
     /// empty when there are none, otherwise the cell count, then `ln P`
     /// and `eps_nuc` per cell, then the burning categories when held.

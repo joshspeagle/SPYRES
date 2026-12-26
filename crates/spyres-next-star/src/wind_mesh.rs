@@ -735,6 +735,16 @@ impl Component for WindMesh {
     fn name(&self) -> &'static str {
         COMPONENT_NAME
     }
+
+    fn on_reject(&mut self) {
+        self.map = None;
+        self.last_revised = None;
+        if let Some(slot) = &self.adjust_record {
+            if let Ok(mut g) = slot.lock() {
+                *g = None;
+            }
+        }
+    }
 }
 
 impl<P: MathPolicy> RowContributor<P> for WindMesh {

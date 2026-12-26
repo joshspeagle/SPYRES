@@ -228,6 +228,11 @@ pub struct StarConfig {
     /// Winds through the engine's conservative remap with a homologous
     /// starting guess ([`WindMesh::engine_remap`]).
     pub wind_engine_remap: bool,
+    /// Include the [`spyres_next_engine::split::SplitOp::MassChange`] stage
+    /// even when no wind prescription is active (e.g. for an external coupled
+    /// driver supplying per-try [`spyres_next_engine::mesh::MassRate`] via
+    /// [`spyres_next_engine::Engine::set_mass_rate`]).
+    pub external_mass_change: bool,
     /// Mass-adjustment mesh rule used by [`WindMesh`].
     pub wind_mass_rule: crate::wind_mesh::WindMassRule,
     /// Scale factor on MESA's mass-change energy heating term (`eps_mdot`,
@@ -698,6 +703,7 @@ impl StarConfig {
             surface_half_cell: true,
             surface: crate::surface::Surface::Grey,
             wind_engine_remap: true,
+            external_mass_change: false,
             wind_mass_rule: crate::wind_mesh::WindMassRule::ThickLayer,
             eps_mdot_factor: 0.0,
             eps_mdot_leak_frac_factor: 1.0,
@@ -1336,7 +1342,7 @@ impl StarConfig {
                 self.max_newton_iterations,
             ),
             splitting: LieSplitting::with_passes(
-                self.has_active_winds(),
+                self.has_active_winds() || self.external_mass_change,
                 split_cell,
                 self.passes,
             ),
@@ -1490,6 +1496,7 @@ impl StarConfig {
             surface_half_cell,
             surface,
             wind_engine_remap,
+            external_mass_change,
             wind_mass_rule,
             eps_mdot_factor,
             eps_mdot_leak_frac_factor,
@@ -1617,6 +1624,7 @@ impl StarConfig {
             ("surface_half_cell", d(surface_half_cell)),
             ("surface", surface.describe()),
             ("wind_engine_remap", d(wind_engine_remap)),
+            ("external_mass_change", d(external_mass_change)),
             ("wind_mass_rule", d(wind_mass_rule)),
             ("eps_mdot_factor", d(eps_mdot_factor)),
             ("eps_mdot_leak_frac_factor", d(eps_mdot_leak_frac_factor)),
