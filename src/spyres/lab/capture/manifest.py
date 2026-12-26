@@ -73,7 +73,8 @@ PROFILE_PRECISION_NOTE = (
 
 MODEL_SIDECAR_NOTE = (
     "Full-precision MESA .mod files written at the end of each listed "
-    "model N; model N-1 is the exact pre-diffusion starting state of step N."
+    "model N, so model N-1 is where step N starts, before that step's "
+    "remesh, mass change, mixing and element diffusion."
 )
 """Provenance note recorded in ``[model_sidecars]``."""
 

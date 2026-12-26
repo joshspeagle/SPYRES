@@ -153,7 +153,7 @@ replace_profile_columns = true
 profile_columns = ["zone", "mass", "mixing_type", "log_D_mix", "gradL", "gradr", "grada"]
 status = "ready"
 optional = true
-notes = "Full-precision pre-diffusion MESA .mod sidecars (write_model_with_profile = .true., profile_interval = 1, filtered to keep) for core-edge models 75..125 and 330..375 (model N-1 is the exact pre-diffusion starting state of step N). Replaces profile_columns.list with [zone, mass, mixing_type, log_D_mix, gradL, gradr, grada] so profile<N-1>.data carries those 7 columns at step_end of N-1 (not inside step N's pre-diffusion set_mixing_info), while profile<N-1>.mod (~646 KB each) is the exact full-precision pre-diffusion starting state of step N."
+notes = "Full-precision MESA .mod sidecars at the end of each kept model (write_model_with_profile, profile_interval = 1). Model N-1 is where step N starts, before its remesh, mass change, mixing and element diffusion; the 7-column profiles hold the mixing at the end of the model."
 
 [[targets]]
 name = "20M-rotation"
