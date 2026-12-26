@@ -42,7 +42,7 @@ use crate::consts::YEAR;
 use crate::error::ToyError as StarError;
 use crate::hooks::{Declaration, FinishView, StarHooks, StepAction, StepEdit};
 use crate::mlt::MltOption;
-use crate::recipe::StarConfig;
+use crate::recipe::{CorrectorPass, StarConfig};
 use crate::run::{HistoryRow, StopKind};
 use crate::species::Species;
 
@@ -207,6 +207,10 @@ pub struct RelaxOutput {
     pub stop: String,
     /// [`RelaxOp::missing`].
     pub missing: Vec<&'static str>,
+    /// The run's settings the relax replaced on its own copy of the
+    /// configuration, one line each (also printed); the caller's
+    /// configuration keeps them.
+    pub swapped: Vec<String>,
     /// Wall time (s).
     pub wall_s: f64,
 }
@@ -297,17 +301,36 @@ const RELAX_END: &str = "relax ended";
 fn relax_config(
     cfg: &StarConfig,
     ctl: &RelaxControls,
-) -> Result<StarConfig, StarError> {
+) -> Result<(StarConfig, Vec<String>), StarError> {
     let refuse = |why: &str| Err(StarError::Model(format!("relax: {why}")));
     if !ctl.mixing {
         return refuse("mixing off (mix_factor = 0) is not available yet");
     }
     let mut c = cfg.clone();
+    let mut swapped = Vec::new();
     // `dxdt_nuc_factor = 0d0` (`:3880`): the composition solve and the
     // `dX_nuc_drop` limit both read it.
     c.burn_composition = ctl.burn_composition;
     if !ctl.burn_composition {
         c.mesa_controls.dxdt_nuc_factor = 0.0;
+        // The settings that carry burning outside the coupled solve
+        // ([`StarConfig::burn_composition`]) give way for the relax: the
+        // coupled solve, backward Euler and no corrector (`#2225`).
+        if !c.coupled_composition {
+            c.coupled_composition = true;
+            swapped.push("coupled_composition false -> true".to_owned());
+        }
+        if let Some(t) = c.op_split_burn_min_t.take() {
+            swapped.push(format!("op_split_burn (min T {t:e}) -> off"));
+        }
+        if c.bdf2_burn {
+            c.bdf2_burn = false;
+            swapped.push("bdf2_burn true -> false (backward Euler)".into());
+        }
+        if matches!(c.corrector, CorrectorPass::Response(_)) {
+            c.corrector = CorrectorPass::Off;
+            swapped.push("corrector response -> off".to_owned());
+        }
     }
     // `turn_off_winds` (`:3890-3903`): the scaling factors and
     // `mass_change` zeroed, `use_other_wind` off; the super-Eddington
@@ -338,8 +361,9 @@ fn relax_config(
     // `:86-88`.
     if matches!(c.conv.option, MltOption::Tdc(_)) {
         c.conv.option = MltOption::Cox;
+        swapped.push("MLT_option TDC -> Cox (relax.f90:86-88)".to_owned());
     }
-    Ok(c)
+    Ok((c, swapped))
 }
 
 #[cfg(test)]
@@ -378,6 +402,7 @@ pub fn relax<P: MathPolicy>(
                 retries: RetryCounts::default(),
                 stop: format!("{name} skipped: {why}"),
                 missing: Vec::new(),
+                swapped: Vec::new(),
                 wall_s: 0.0,
             },
             cfg.clone(),
@@ -387,7 +412,10 @@ pub fn relax<P: MathPolicy>(
     let mut run_cfg = cfg.clone();
     op.configure(&mut run_cfg, &mut ctl, &start)
         .map_err(|e| StarError::Model(format!("{name}: {e}")))?;
-    let run_cfg = relax_config(&run_cfg, &ctl)?;
+    let (run_cfg, swapped) = relax_config(&run_cfg, &ctl)?;
+    for line in &swapped {
+        eprintln!("relax {name}: {line}");
+    }
     let (age, model, dt) = (start.age, start.model_number, start.dt);
     let mut s0 = start;
     s0.model_number = 0;
@@ -442,6 +470,7 @@ pub fn relax<P: MathPolicy>(
             retries: out.retries,
             stop: out.stop,
             missing,
+            swapped,
             wall_s: out.wall_s,
         },
         end_cfg,

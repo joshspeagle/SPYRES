@@ -313,15 +313,8 @@ impl StarNetwork {
     /// read, or when a reaction with a factor is not in the network.
     pub fn for_config(cfg: &crate::recipe::StarConfig) -> Result<Self, String> {
         let sr = &cfg.special_rates;
-        if sr.tables.is_empty() && sr.factors.is_empty() {
-            let mut net =
-                CompiledNetwork::from_name_with(&cfg.net_name, cfg.a21_balance)
-                    .map_err(|e| e.0)?;
-            let [lo, lim] = cfg.net_log_tcut;
-            net.set_log_tcut(lo, lim);
-            net.set_max_safe_logt(cfg.max_safe_logt_for_rates);
-            return Self::new(net);
-        }
+        // The network file is looked for in the case's work directory
+        // first, as MESA does (`net/private/net_initialize.f90:286-302`).
         let mut net = CompiledNetwork::from_name_with_table_files(
             &cfg.net_name,
             &sr.tables,
@@ -329,7 +322,9 @@ impl StarNetwork {
             cfg.a21_balance,
         )
         .map_err(|e| e.0)?;
-        net.set_special_rate_factors(&sr.factors).map_err(|e| e.0)?;
+        if !sr.factors.is_empty() {
+            net.set_special_rate_factors(&sr.factors).map_err(|e| e.0)?;
+        }
         let [lo, lim] = cfg.net_log_tcut;
         net.set_log_tcut(lo, lim);
         net.set_max_safe_logt(cfg.max_safe_logt_for_rates);
@@ -431,5 +426,30 @@ mod tests {
         cfg.special_rates.factors =
             vec![("r_mg24_ag_si28_not_here".to_owned(), 2.0)];
         assert!(super::StarNetwork::for_config(&cfg).is_err());
+    }
+
+    #[test]
+    fn a_network_file_in_the_case_folder_is_the_runs_network() {
+        // MESA reads `<work dir>/<net file>` before the bundled networks
+        // (`net/private/net_initialize.f90:286-302`); a local file of a
+        // bundled name wins.
+        let dir = std::env::temp_dir()
+            .join(format!("spyres-next-star-local-net-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("basic.net"),
+            "add_isos(\n   h1\n   he4\n   c12\n   o16\n)\n",
+        )
+        .unwrap();
+        let mut cfg = crate::recipe::StarConfig::new("basic.net", 0.02, 2.0);
+        let bundled = super::StarNetwork::for_config(&cfg).expect("bundled");
+        cfg.special_rates.dir = Some(dir.clone());
+        let local = super::StarNetwork::for_config(&cfg);
+        std::fs::remove_file(dir.join("basic.net")).unwrap();
+        std::fs::remove_dir(&dir).unwrap();
+        let local = local.expect("local");
+        assert_eq!(bundled.species.n(), 8);
+        assert_eq!(local.species.n(), 4);
+        assert!(!local.uses_image());
     }
 }

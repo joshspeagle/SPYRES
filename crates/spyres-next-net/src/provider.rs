@@ -384,8 +384,9 @@ impl CompiledNetwork {
     /// file as MESA's `get_interp_table` opens it: in `search_dir` (the
     /// case's work directory) first, then in the rate tables of the rates
     /// data (`rates/private/raw_rates.f90:946-958`, the frozen
-    /// `RateTable1D::resolve_and_load`). A case that sets
-    /// `rate_tables_dir` is not handled here.
+    /// `RateTable1D::resolve_and_load`), and reading the network file from
+    /// `search_dir` first ([`CompiledNetwork::from_name_in_dir_with_tables`]).
+    /// A case that sets `rate_tables_dir` is not handled here.
     ///
     /// # Errors
     /// As [`CompiledNetwork::from_name_with_tables`], or when a file cannot
@@ -407,7 +408,50 @@ impl CompiledNetwork {
             )?;
             tables.push((rxn.clone(), Arc::new(t)));
         }
-        Self::from_name_with_tables(net_name, &tables, balance)
+        Self::from_name_in_dir_with_tables(
+            net_name, search_dir, &tables, balance,
+        )
+    }
+
+    /// As [`CompiledNetwork::from_name_with_tables`], reading the network
+    /// file as MESA's `do_read_net_file` does
+    /// (`net/private/net_initialize.f90:286-302`, the frozen parser at
+    /// `spyres-net` `parser.rs:134-162`): `<dir>/<file>`, then
+    /// `<dir>/nets/<file>`, then the bundled networks, where `dir` is the
+    /// case's work directory. A local file wins over a bundled network of
+    /// the same name. The network image is used only when no table is
+    /// given and nothing in `dir` overrides the bundled files
+    /// ([`crate::store::work_dir_override`]). Without `dir`, as
+    /// [`CompiledNetwork::from_name_with_tables`] (files relative to the
+    /// process's working directory).
+    ///
+    /// # Errors
+    /// As [`CompiledNetwork::from_name_with_tables`].
+    pub fn from_name_in_dir_with_tables(
+        net_name: &str,
+        dir: Option<&std::path::Path>,
+        tables: &[(String, Arc<RateTable1D>)],
+        balance: A21Balance,
+    ) -> Result<Self, CompileError> {
+        let Some(dir) = dir else {
+            return Self::from_name_with_tables(net_name, tables, balance);
+        };
+        if tables.is_empty() {
+            let opts = crate::store::StoreOptions {
+                work_dir: dir.to_path_buf(),
+                ..crate::store::StoreOptions::from_env()
+            };
+            if let Some(im) = crate::store::image_with(net_name, &opts) {
+                return Self::new_with(Arc::clone(&im.g), balance);
+            }
+        }
+        let g = NetGeneralInfo::from_name_or_dir_with_rate_overrides(
+            net_name,
+            Some(dir),
+            tables,
+        )
+        .map_err(|e| CompileError(e.to_string()))?;
+        Self::new_with(Arc::new(g), balance)
     }
 
     /// Sets MESA's special rate factors: `rate_factors` is `1` except at
