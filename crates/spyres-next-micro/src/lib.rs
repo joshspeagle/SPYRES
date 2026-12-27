@@ -35,6 +35,7 @@ pub mod consts;
 mod eos;
 mod kap;
 mod neu;
+pub mod op_mono;
 pub mod pool;
 pub use spyres_next_engine::timers;
 
@@ -47,6 +48,10 @@ pub use kap::{
     KapOption, KapSource, OracleKap,
 };
 pub use neu::OracleNeu;
+pub use op_mono::{
+    blend_op_mono, frac_op_mono, op_mono_beta_for_cell, Ad2, OpMonoConfig,
+    OpMonoKap, OpMonoMethod, OpMonoRuntime,
+};
 
 /// A network species: name, chemical id and integer mass and charge
 /// numbers.

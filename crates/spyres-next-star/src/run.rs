@@ -156,7 +156,8 @@ impl Micro {
                 ..cfg.kap.clone()
             },
             cfg.opacity,
-        )?;
+        )?
+        .with_op_mono(cfg.op_mono.as_ref())?;
         let ledoux = match cfg.conv.criterion {
             crate::mlt::Criterion::Schwarzschild => None,
             crate::mlt::Criterion::Ledoux(_) => {
@@ -3076,6 +3077,15 @@ pub(crate) fn evolve_core(
     let t_micro = Instant::now();
     cfg.validate_eps_mdot()?;
     let micro = Micro::new(cfg)?;
+    if cfg.op_mono.as_ref().is_some_and(|c| c.is_mombarg())
+        && start.n_zones() > 0
+    {
+        let last = start.n_zones() - 1;
+        let xa_c: Vec<f64> = (0..start.x.n_species())
+            .map(|s| start.x.get(s, last))
+            .collect();
+        micro.kap.prepare_mombarg(&xa_c)?;
+    }
     let micro_s = t_micro.elapsed().as_secs_f64();
     let t_tables = Instant::now();
     let tables = open_eos_tables(&micro, &start)?;

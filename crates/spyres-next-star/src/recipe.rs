@@ -645,6 +645,9 @@ pub struct StarConfig {
     /// blend settings, MESA's defaults otherwise. Its `zbase` is not read:
     /// `Zbase` is [`StarConfig::zbase`].
     pub kap: spyres_next_micro::KapConfig,
+    /// Optional OP monochromatic opacity settings (`op_mono_method = 'hu'`
+    /// or `'mombarg'`, `#2225`; `None` by default).
+    pub op_mono: Option<spyres_next_micro::OpMonoConfig>,
     /// The case's special rate tables and factors (`#2225`, empty by
     /// default).
     pub special_rates: SpecialRates,
@@ -997,6 +1000,7 @@ impl StarConfig {
             remesh_refresh: spyres_next_engine::RemeshRefresh::Held,
             opacity: KapSource::Fast,
             kap: spyres_next_micro::KapConfig::default(),
+            op_mono: None,
             special_rates: SpecialRates::default(),
             mesa_limits: false,
             mesa_controls: crate::mesa_limits::MesaLimitControls::default(),
@@ -1933,6 +1937,7 @@ impl StarConfig {
             remesh_refresh,
             opacity,
             kap,
+            op_mono,
             start_energy,
             energy_form,
             time_centered_local_work,
@@ -2133,6 +2138,9 @@ impl StarConfig {
         ];
         // Recorded only when a case sets its own, so that the records of
         // runs at MESA's default do not change.
+        if let Some(om) = op_mono {
+            v.push(("op_mono", d(om)));
+        }
         if !skye_phase_mode.is_default() {
             v.push(("skye_phase_mode", d(skye_phase_mode)));
         }

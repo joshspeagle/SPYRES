@@ -17,6 +17,7 @@ use spyres_next_num::{CostCounters, Exact, WorkEvent};
 
 use crate::consts::LN10;
 use crate::eos::OracleEos;
+use crate::op_mono::{blend_op_mono, OpMonoConfig, OpMonoKap, OpMonoRuntime};
 
 const NAME: &str = "kap (spyres-next-kap over frozen spyres-kap)";
 
@@ -56,6 +57,7 @@ pub struct OracleKap {
     cfg: KapConfig,
     fast: Option<Arc<FastKap>>,
     eos: OracleEos,
+    op_mono: Option<Arc<OpMonoRuntime>>,
 }
 
 impl OracleKap {
@@ -94,7 +96,55 @@ impl OracleKap {
             cfg,
             fast,
             eos: eos.clone(),
+            op_mono: None,
         })
+    }
+
+    /// Attaches optional OP monochromatic opacity settings
+    /// (`op_mono_method = 'hu'` or `'mombarg'`). Inactive configs leave
+    /// `op_mono` unset with zero overhead.
+    ///
+    /// # Errors
+    /// When `cfg` holds an unknown species or invalid `op_mono_method`.
+    pub fn with_op_mono(
+        mut self,
+        cfg: Option<&OpMonoConfig>,
+    ) -> Result<Self, MicroError> {
+        self.op_mono = match cfg {
+            Some(c) if c.is_active() => {
+                Some(Arc::new(OpMonoRuntime::new(c, &self.chem_id).map_err(
+                    |message| MicroError::Oracle {
+                        provider: NAME,
+                        message,
+                    },
+                )?))
+            }
+            _ => None,
+        };
+        Ok(self)
+    }
+
+    /// Initializes or refreshes the Mombarg kappa grid from centre mass
+    /// fractions `xa_center` (no-op unless active `'mombarg'`).
+    ///
+    /// # Errors
+    /// When the master grid is missing or fails to load/build.
+    pub fn prepare_mombarg(&self, xa_center: &[f64]) -> Result<(), MicroError> {
+        if let Some(rt) = &self.op_mono {
+            rt.prepare_mombarg(xa_center).map_err(|message| {
+                MicroError::Oracle {
+                    provider: NAME,
+                    message,
+                }
+            })?;
+        }
+        Ok(())
+    }
+
+    /// The attached OP mono configuration, if active.
+    #[must_use]
+    pub fn op_mono(&self) -> Option<&OpMonoConfig> {
+        self.op_mono.as_deref().map(OpMonoRuntime::config)
     }
 
     /// `(kap, dlnkap/dln rho, dlnkap/dln T)` of one zone `zone` (for
@@ -114,7 +164,26 @@ impl OracleKap {
     ) -> Result<[f64; 3], MicroError> {
         let log_rho = ln_rho / LN10;
         let log_t = ln_t / LN10;
-        match &self.fast {
+        let op_mono_res = match &self.op_mono {
+            Some(rt) => Some(
+                rt.eval_zone(&self.cfg, xa, log_rho, log_t, zone).map_err(
+                    |message| MicroError::Oracle {
+                        provider: NAME,
+                        message,
+                    },
+                )?,
+            ),
+            None => None,
+        };
+        if let Some(OpMonoKap::OpMono {
+            kap,
+            dlnkap_dlnd,
+            dlnkap_dlnt,
+        }) = op_mono_res
+        {
+            return Ok([kap, dlnkap_dlnd, dlnkap_dlnt]);
+        }
+        let std_out = match &self.fast {
             Some(fk) => fk.eval_kap(
                 xa,
                 &Thermo {
@@ -143,7 +212,15 @@ impl OracleKap {
         .map_err(|e| MicroError::Oracle {
             provider: NAME,
             message: format!("zone {zone}: {e}"),
-        })
+        })?;
+        if let Some(OpMonoKap::Blend { beta, lnkap_op }) = op_mono_res {
+            let (kap, drho, dt) = blend_op_mono(
+                beta, lnkap_op, std_out[0], std_out[1], std_out[2],
+            );
+            Ok([kap, drho, dt])
+        } else {
+            Ok(std_out)
+        }
     }
 
     /// The configuration this provider evaluates.
