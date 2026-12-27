@@ -2933,6 +2933,7 @@ fn star_engine(
     // (`relax.f90:4059,4140`), skipping the `doing_relax`-guarded limits in
     // `timestep.f90`.
     comps.limits.doing_relax = relax;
+    comps.physics.doing_relax = relax;
     // The case's `other_alpha_mlt`: formed by the structure when it
     // prepares the step and by the mesh after each try's mass change, read
     // by the stages of the mixing table ([`crate::alpha_mlt`], `#2225`).

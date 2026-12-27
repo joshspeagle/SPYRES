@@ -391,6 +391,12 @@ pub struct StarConfig {
     /// `false` (default): the start is a state taken later in a run, which
     /// MESA remeshes as any step.
     pub first_model_of_run: bool,
+    /// MESA's `do_starspots` (`controls.defaults:4771`, default `.false.`).
+    pub do_starspots: bool,
+    /// Starspot filling factor `fspot` (`0.0..=1.0`, default `0.0`).
+    pub fspot: f64,
+    /// Starspot temperature contrast `xspot` (`0.5..=1.0`, default `1.0`).
+    pub xspot: f64,
     /// Lab (`#2225`): plan the mesh by MESA's planner
     /// ([`crate::remesh::StarMesh::mesa_planner`]); `false` by default.
     pub mesh_mesa_planner: bool,
@@ -938,6 +944,9 @@ impl StarConfig {
             boundary_origin: BoundaryOrigin::NewSetupDefault,
             remesh_once: false,
             first_model_of_run: false,
+            do_starspots: false,
+            fspot: 0.0,
+            xspot: 1.0,
             mesh_mesa_planner: false,
             mesh_degenerate: crate::remesh::DegenerateRemap::Pe,
             relax_eps_grav_form: true,
@@ -1613,6 +1622,12 @@ impl StarConfig {
                 );
                 s.surface_half_cell = self.surface_half_cell;
                 s.surface = self.surface;
+                s.starspots =
+                    self.do_starspots.then_some(crate::mlt::Starspots {
+                        fspot: self.fspot,
+                        xspot: self.xspot,
+                    });
+                s.first_model_of_run = self.first_model_of_run;
                 s.irradiation = self.irradiation;
                 s.live.clone_from(&self.live);
                 s.steps_before_use_tdc = self.steps_before_use_tdc;
@@ -1902,6 +1917,9 @@ impl StarConfig {
             boundary_origin,
             remesh_once,
             first_model_of_run,
+            do_starspots,
+            fspot,
+            xspot,
             mesh_mesa_planner,
             mesh_degenerate,
             relax_eps_grav_form,
@@ -2079,6 +2097,9 @@ impl StarConfig {
             ),
             ("remesh_once", d(remesh_once)),
             ("first_model_of_run", d(first_model_of_run)),
+            ("do_starspots", d(do_starspots)),
+            ("fspot", d(fspot)),
+            ("xspot", d(xspot)),
             ("mesh_mesa_planner", d(mesh_mesa_planner)),
             ("mesh_degenerate", d(mesh_degenerate)),
             ("relax_eps_grav_form", d(relax_eps_grav_form)),

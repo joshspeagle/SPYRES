@@ -71,6 +71,10 @@ pub(crate) fn classify(
         return None;
     }
     match (group, name) {
+        ("star_job", "mesa_dir") => Some(Class::Inert(
+            "upstream MESA directory used to locate data files; not read by \
+             the engine",
+        )),
         ("controls", "pulse_data_format") => Some(pulse(v)),
         ("controls", n) if SUPERAD.contains(&n) => {
             (!on(v, "controls", "use_superad_reduction")).then_some(

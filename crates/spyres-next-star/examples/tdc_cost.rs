@@ -45,6 +45,7 @@ fn henyey_face<R: Real>(x: &Inputs) -> FaceIn<R> {
         r: c(x.r),
         lum: c(x.l),
         gradr_factor: 1.0,
+        starspot: None,
     }
 }
 

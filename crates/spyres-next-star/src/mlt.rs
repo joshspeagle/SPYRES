@@ -274,6 +274,67 @@ pub struct FaceIn<R> {
     /// takes the corrected one: the instability criterion, `grad_T`, the
     /// time-dependent and the Cox theories, and `no_mixing`.
     pub gradr_factor: f64,
+    /// Optional starspot tweak applied to the radiative gradient at this face
+    /// (`star/private/starspots.f90:41-66`); `None` when inactive.
+    pub starspot: Option<StarspotFace>,
+}
+
+/// User-configured starspot parameters (`do_starspots`, `fspot`, `xspot`;
+/// `star/private/starspots.f90`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Starspots {
+    /// Starspot filling factor (`0.0..=1.0`).
+    pub fspot: f64,
+    /// Starspot temperature contrast (`0.5..=1.0`).
+    pub xspot: f64,
+}
+
+/// Precomputed per-step starspot inputs for [`gradr_hp`]
+/// (`star/private/starspots.f90:41-66`): `fspot` and `pb_i` are held constant
+/// while `P` and `gradr` carry AD partials.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StarspotFace {
+    /// Starspot filling factor (`fspot`).
+    pub fspot: f64,
+    /// Magnetic pressure contrast term `PB_i` (dyn cm^-2).
+    pub pb_i: f64,
+}
+
+/// Surface-flux contrast factor `alp = 1 - fspot + fspot * xspot^4`
+/// (`star/private/starspots.f90:78`).
+#[must_use]
+pub fn starspot_alp(fspot: f64, xspot: f64) -> f64 {
+    let x2 = xspot * xspot;
+    1.0 - fspot + fspot * (x2 * x2)
+}
+
+/// Computes `PB_i = (cgas * rho_0 / mu_0) * (1 - xspot) * Teff_local`
+/// (`star/private/starspots.f90:57-61`).
+#[must_use]
+pub fn starspot_pb_i(
+    rho_0: f64,
+    mu_0: f64,
+    r_0: f64,
+    lum_0: f64,
+    xspot: f64,
+) -> f64 {
+    let r2 = r_0 * r_0;
+    let teff_local = spyres_math::pow(
+        lum_0 / (FOUR_PI * crate::consts::SIGMA_SB * r2),
+        0.25,
+    );
+    (spyres_const::CGAS * rho_0 / mu_0) * (1.0 - xspot) * teff_local
+}
+
+/// Applies `starspot_tweak_gradr` (`star/private/starspots.f90:41-66`):
+/// `gradr / (fspot * ((P - PB_i)/P)^4 + 1 - fspot)`.
+#[must_use]
+pub fn starspot_tweak_gradr<R: Real>(p: R, grad_rad: R, s: StarspotFace) -> R {
+    let c = R::cst;
+    let xspot_of_r = (p - c(s.pb_i)) / p;
+    let x2 = xspot_of_r * xspot_of_r;
+    let x4 = x2 * x2;
+    grad_rad / (x4 * c(s.fspot) + c(1.0 - s.fspot))
 }
 
 impl<R> FaceIn<R> {
@@ -285,6 +346,13 @@ impl<R> FaceIn<R> {
             gradr_factor: g,
             ..self
         }
+    }
+
+    /// The same inputs with an optional starspot tweak on `grad_rad`
+    /// ([`FaceIn::starspot`]).
+    #[must_use]
+    pub fn with_starspot(self, starspot: Option<StarspotFace>) -> Self {
+        Self { starspot, ..self }
     }
 }
 
@@ -347,9 +415,9 @@ fn henyey_ff(y: f64, nu: f64) -> (f64, f64, f64, f64) {
 /// with the radiative gradient, where `D < remove_small_D_limit`. Under
 /// [`MltOption::Cox`] and [`MltOption::Tdc`] the local theory is `'Cox'`
 /// (time-dependent convection takes [`mlt_criterion_with`]), and the face
-/// is convective where that theory says so. MESA's `superad_reduction`,
-/// starspots and turbulent pressure are not handled: their controls are
-/// refused before a run.
+/// is convective where that theory says so. MESA's `superad_reduction` and
+/// turbulent pressure are not handled: their controls are refused before a
+/// run.
 #[must_use]
 pub fn mlt_criterion<R: Real>(
     f: &FaceIn<R>,
@@ -763,6 +831,10 @@ fn gradr_hp<R: Real>(f: &FaceIn<R>) -> (R, R) {
     } else {
         grad_rad * c(f.gradr_factor)
     };
+    let grad_rad = match f.starspot {
+        Some(sp) => starspot_tweak_gradr(f.p, grad_rad, sp),
+        None => grad_rad,
+    };
     let h1 = f.p / (f.rho * g);
     let h2 = (f.p / c(G)).sqrt() / f.rho;
     let h_p = if h2.val() < h1.val() { h2 } else { h1 };
@@ -848,6 +920,7 @@ mod tests {
             r: c(1e10),
             lum: c(lum),
             gradr_factor: 1.0,
+            starspot: None,
         }
     }
 
@@ -1005,6 +1078,7 @@ mod tests {
             r: c(5.0e10),
             lum: c(3.8e33),
             gradr_factor: 1.0,
+            starspot: None,
         };
         let mut conv = Convection {
             alpha: 2.0,
@@ -1312,6 +1386,7 @@ mod tests {
             r: c(f0.r.val()),
             lum: d(x[1], 1),
             gradr_factor: 1.0,
+            starspot: None,
         };
         if cox_kernel {
             let (gr, hp) = super::gradr_hp(&f);

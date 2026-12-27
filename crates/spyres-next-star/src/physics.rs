@@ -670,6 +670,7 @@ fn face_in<R: Real>(
         r: own.ln_r.exp(),
         lum: own.lum,
         gradr_factor: 1.0,
+        starspot: None,
     }
 }
 
@@ -774,6 +775,12 @@ struct ZoneConst {
     /// The held factor on the radiative gradient at the zone's outer face
     /// ([`FaceIn::gradr_factor`]; `1` without rotation).
     gradr_factor: f64,
+    /// Optional starspot settings (`do_starspots`, `fspot`, `xspot`) for the
+    /// surface luminosity tweak (`star/private/starspots.f90:68-102`).
+    starspots: Option<crate::mlt::Starspots>,
+    /// Precomputed per-step starspot `gradr` tweak (`None` during relax, on
+    /// the first model of a run, or when starspots are off).
+    starspot_face: Option<crate::mlt::StarspotFace>,
     /// The try's reduction of the superadiabatic excess
     /// ([`crate::gradt_excess`]; `None`: off).
     excess: Option<crate::gradt_excess::Held>,
@@ -917,6 +924,12 @@ fn t_tau_rows<R: Real>(
         Some(Err(e)) => return Err((*e).into()),
         None => None,
     };
+    let lum_atm = match z.starspots {
+        Some(sp) => {
+            own.lum / R::cst(crate::mlt::starspot_alp(sp.fspot, sp.xspot))
+        }
+        None => own.lum,
+    };
     if let Surface::Irradiated(irr) = &z.surface {
         // Departure from MESA (#2382): the opacity at the iterate, with
         // its partials, where MESA takes `opacity_start(1)` after the
@@ -927,7 +940,7 @@ fn t_tau_rows<R: Real>(
             R::cst(z.kap_start_surface)
         };
         let surf = crate::surface_irradiated::irradiated_surface_kap(
-            irr, kap, own.lum, r, z.mass,
+            irr, kap, lum_atm, r, z.mass,
         )?;
         return Ok(crate::surface::surface_residuals(
             own.ln_p, own.ln_t, grad_t, surf, r, z.mass, z.dm,
@@ -944,7 +957,7 @@ fn t_tau_rows<R: Real>(
             eval,
             atm,
             (own.ln_p, own.ln_t, own.kap, grad_t),
-            own.lum,
+            lum_atm,
             (own.ln_r, r),
             z.mass,
             z.dm,
@@ -956,7 +969,7 @@ fn t_tau_rows<R: Real>(
         own.ln_t,
         own.kap,
         grad_t,
-        own.lum,
+        lum_atm,
         (own.ln_r, r),
         z.mass,
         z.dm,
@@ -989,6 +1002,7 @@ fn surface_face_in<R: Real>(
         r,
         lum: own.lum,
         gradr_factor: z.gradr_factor,
+        starspot: z.starspot_face,
     }
 }
 
@@ -1072,7 +1086,8 @@ fn zone_rows<R: Real, E: Extras>(
             let (t_out, t_own) = (o.ln_t.exp(), own.ln_t.exp());
             let face =
                 face_in(&o, &own, t_out, t_own, z.dm_out, z.dm, z.m_face)
-                    .with_gradr_factor(z.gradr_factor);
+                    .with_gradr_factor(z.gradr_factor)
+                    .with_starspot(z.starspot_face);
             let (fc, _) = face_mlt(&face, z, z.tdc.as_ref(), own.ln_t)?;
             let p_face = face.p;
             let r = own.ln_r.exp();
@@ -1734,6 +1749,15 @@ pub struct StarStructure {
     /// The atmosphere's microphysics, for the `T_tau` opacity choices
     /// that need it ([`crate::surface_solve`]).
     pub atm_micro: Option<crate::surface_solve::AtmMicro>,
+    /// Optional starspot settings (`do_starspots`, `fspot`, `xspot`).
+    pub starspots: Option<crate::mlt::Starspots>,
+    /// True while evolving a relaxation (`s% doing_relax`).
+    pub doing_relax: bool,
+    /// True until the first step of the run is accepted
+    /// (`s% doing_first_model_of_run`).
+    pub first_model_of_run: bool,
+    /// Per-step precomputed `PB_i` for `starspot_tweak_gradr`.
+    starspot_pb_i: Option<f64>,
     /// The model-atmosphere tables, for a table boundary
     /// ([`crate::surface_table`]).
     pub atm_tables: Option<Arc<dyn crate::surface_table::AtmTableSource>>,
@@ -2125,6 +2149,10 @@ impl StarStructure {
             surface: Surface::Grey,
             atm_micro: None,
             atm_tables: None,
+            starspots: None,
+            doing_relax: false,
+            first_model_of_run: false,
+            starspot_pb_i: None,
             atm_memo: AtmMemo::default(),
             kap_start_surface: f64::NAN,
             network,
@@ -2411,6 +2439,13 @@ impl StarStructure {
             sticky: self.sticky.is_latched(k),
             fp: self.rot_fp.get(k).copied(),
             gradr_factor: self.rot_gradr.get(k).copied().unwrap_or(1.0),
+            starspots: self.starspots,
+            starspot_face: self.starspots.zip(self.starspot_pb_i).map(
+                |(sp, pb_i)| crate::mlt::StarspotFace {
+                    fspot: sp.fspot,
+                    pb_i,
+                },
+            ),
             excess: self.excess_held,
         }
     }
@@ -2501,6 +2536,10 @@ impl StarStructure {
         let xa: Vec<f64> = (0..ns).map(|i| trial.x.get(i, 0)).collect();
         let (lum, ln_r, m) =
             (trial.lum[0], trial.ln_r[0], self.m_face[0] + trial.inner.m);
+        let lum_atm = match self.starspots {
+            Some(sp) => lum / crate::mlt::starspot_alp(sp.fspot, sp.xspot),
+            None => lum,
+        };
         let key: Vec<u64> = [
             lum,
             ln_r,
@@ -2527,7 +2566,7 @@ impl StarStructure {
         let tau = match table {
             None => Some(s.tau_surf()),
             Some(t) => {
-                let e = self.table_part(&t, &xa, lum, ln_r, m);
+                let e = self.table_part(&t, &xa, lum_atm, ln_r, m);
                 out.table = Some(e);
                 match e {
                     Ok(e) if e.alfa[0] != 0.0 => Some(e.tau_off),
@@ -2552,7 +2591,7 @@ impl StarStructure {
                         &s,
                         tau,
                         (errtol, max_iters),
-                        lum,
+                        lum_atm,
                         ln_r,
                         m,
                         &cell,
@@ -2564,7 +2603,7 @@ impl StarStructure {
                         &s,
                         tau,
                         (errtol, max_steps),
-                        lum,
+                        lum_atm,
                         ln_r,
                         m,
                         &cell,
@@ -3040,7 +3079,8 @@ impl StarStructure {
                     z.dm,
                     z.m_face,
                 )
-                .with_gradr_factor(z.gradr_factor);
+                .with_gradr_factor(z.gradr_factor)
+                .with_starspot(z.starspot_face);
                 face_mlt(&face, &z, z.tdc.as_ref(), own.ln_t)
                     .map(|(f, c)| (face.p.val(), f, c))
                     .map_err(|e| failure(e, k))
@@ -3162,7 +3202,8 @@ impl StarStructure {
                     z.dm,
                     z.m_face,
                 )
-                .with_gradr_factor(z.gradr_factor);
+                .with_gradr_factor(z.gradr_factor)
+                .with_starspot(z.starspot_face);
                 face_mlt(&face, &z, z.tdc.as_ref(), own.ln_t)
                     .map_err(|e| failure(e, k))?
                     .1
@@ -3204,7 +3245,8 @@ impl StarStructure {
                 z.dm,
                 z.m_face,
             )
-            .with_gradr_factor(z.gradr_factor);
+            .with_gradr_factor(z.gradr_factor)
+            .with_starspot(z.starspot_face);
             let class = face_mlt(&face, &z, z.tdc.as_ref(), own.ln_t)
                 .map_err(|e| failure(e, k))?
                 .1;
@@ -3301,7 +3343,8 @@ impl StarStructure {
                 z.dm,
                 z.m_face,
             )
-            .with_gradr_factor(z.gradr_factor);
+            .with_gradr_factor(z.gradr_factor)
+            .with_starspot(z.starspot_face);
             let (f, _) = face_mlt(&face, &z, z.tdc.as_ref(), own.ln_t)
                 .map_err(|e| failure(e, k))?;
             let gate =
@@ -3328,6 +3371,7 @@ impl Component for StarStructure {
     }
 
     fn on_accept(&mut self, accepted: &State) {
+        self.first_model_of_run = false;
         // Clear the try-scoped cache only; `run.rs` still reads `eps_mdot_out`
         // after `engine.commit()` returns.
         self.try_eps_mdot = None;
@@ -4427,6 +4471,79 @@ impl<P: MathPolicy> Physics<P> for StarStructure {
             })?;
         }
         self.prepare_excess(state, derived);
+        self.starspot_pb_i = None;
+        if let Some(sp) = self.starspots {
+            if !self.doing_relax && !self.first_model_of_run {
+                let ns = state.x.n_species();
+                let xa0: Vec<f64> =
+                    (0..ns).map(|i| state.x.get(i, 0)).collect();
+                let rho0 = spyres_math::exp(state.ln_rho[0]);
+                let t0 = spyres_math::exp(state.ln_t[0]);
+                let mu0 = match self.eos.fast() {
+                    Some(fast) => {
+                        let z = fast
+                            .eval_zone(state.ln_rho[0], state.ln_t[0], &xa0, 0)
+                            .map_err(|e| EngineError::Component {
+                                component: "star-structure",
+                                message: format!("starspots EOS mu(0): {e}"),
+                            })?;
+                        if z.res[spyres_eos::I_MU] > 0.0 {
+                            z.res[spyres_eos::I_MU]
+                        } else {
+                            // Keep until PR #2404 (`I_MU` source fix) merges.
+                            let ht = spyres_next_eos::FastEos::ht().map_err(
+                                |e| EngineError::Component {
+                                    component: "star-structure",
+                                    message: format!(
+                                        "starspots EOS table: {e}"
+                                    ),
+                                },
+                            )?;
+                            spyres_eos::eos_dt_get(
+                                ht,
+                                rho0,
+                                t0,
+                                fast.chem_id(),
+                                &xa0,
+                                fast.cfg(),
+                            )
+                            .map(|o| o.res[spyres_eos::I_MU])
+                            .map_err(|e| {
+                                EngineError::Component {
+                                    component: "star-structure",
+                                    message: format!(
+                                        "starspots EOS mu(0): {e}"
+                                    ),
+                                }
+                            })?
+                        }
+                    }
+                    None => {
+                        return Err(EngineError::Component {
+                            component: "star-structure",
+                            message: "starspots needs FastEos for mu(0)"
+                                .to_owned(),
+                        });
+                    }
+                };
+                if !(mu0.is_finite() && mu0 > 0.0) {
+                    return Err(EngineError::Component {
+                        component: "star-structure",
+                        message: format!(
+                            "starspots: invalid EOS mu(0) = {mu0:e}"
+                        ),
+                    });
+                }
+                let r0 = spyres_math::exp(state.ln_r[0]);
+                self.starspot_pb_i = Some(crate::mlt::starspot_pb_i(
+                    rho0,
+                    mu0,
+                    r0,
+                    state.lum[0],
+                    sp.xspot,
+                ));
+            }
+        }
         if let Some(h) = &self.tdc_shared {
             h.lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)

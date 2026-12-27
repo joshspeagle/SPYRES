@@ -2172,6 +2172,9 @@ pub const NAMED: &[(&str, &str)] = &[
     ("controls", "star_species_mass_max_limit"),
     ("controls", "star_species_mass_max_limit_iso"),
     ("controls", "do_element_diffusion"),
+    ("controls", "do_starspots"),
+    ("controls", "fspot"),
+    ("controls", "xspot"),
     ("controls", "do_diffusion_heating"),
     ("controls", "do_wd_sedimentation_heating"),
     ("star_job", "change_net"),
@@ -4128,6 +4131,54 @@ pub fn classify(
         }
         "use_gold_tolerances" | "use_gold2_tolerances" => {
             Class::Shortcut(NEWTON_STOP_TEXT.to_owned())
+        }
+        "do_starspots" | "fspot" | "xspot" => {
+            let get = |n: &str| v.get("controls", n, 1);
+            let Some(on) = flag(get("do_starspots")) else {
+                return Some(refused("do_starspots", "must be a logical value"));
+            };
+            if !on {
+                if name == "do_starspots" {
+                    Class::Honoured("starspots off".to_owned())
+                } else {
+                    Class::Inert(
+                        "read only under do_starspots, which is off \
+                         (star/private/starspots.f90:41-102)",
+                    )
+                }
+            } else {
+                let Some(fspot) = real(get("fspot")) else {
+                    return Some(refused(
+                        "fspot",
+                        "must be a real value in [0, 1]",
+                    ));
+                };
+                let Some(xspot) = real(get("xspot")) else {
+                    return Some(refused(
+                        "xspot",
+                        "must be a real value in [0.5, 1]",
+                    ));
+                };
+                if !(fspot.is_finite() && (0.0..=1.0).contains(&fspot)) {
+                    return Some(refused(
+                        "fspot",
+                        "must be finite and in [0.0, 1.0]",
+                    ));
+                }
+                if !(xspot.is_finite() && (0.5..=1.0).contains(&xspot)) {
+                    return Some(refused(
+                        "xspot",
+                        "must be finite and in [0.5, 1.0]",
+                    ));
+                }
+                cfg.do_starspots = true;
+                cfg.fspot = fspot;
+                cfg.xspot = xspot;
+                Class::Honoured(format!(
+                    "MESA's starspots (fspot={fspot}, xspot={xspot}; \
+                     star/private/starspots.f90:41-102)"
+                ))
+            }
         }
         n if NEWTON_STOP.contains(&n) => {
             Class::Shortcut(NEWTON_STOP_TEXT.to_owned())
