@@ -664,64 +664,22 @@ def classify_outcome(
     return "9_other_error", re.sub(r"^Error:\s*", "", err)
 
 
-def _listed_history_files(
-    case_dir: pathlib.Path, case: str
-) -> tuple[pathlib.Path | None, list[str]]:
-    """Read `case_result.json` `history_files` relative to `case_dir`.
-
-    Returns `(first_existing_path, missing_rel_paths)`. Emits a warning to
-    `stderr` for every listed file that does not exist on disk.
-    """
-    meta_path = case_dir / "case_result.json"
-    if not meta_path.is_file():
-        return None, []
-    try:
-        meta = json.loads(meta_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        print(
-            f"WARNING: {case}: failed to parse {meta_path}: {exc}",
-            file=sys.stderr,
-        )
-        return None, []
-    entries = meta.get("history_files") if isinstance(meta, dict) else None
-    if not isinstance(entries, list):
-        return None, []
-    missing: list[str] = []
-    for raw in entries:
-        if not isinstance(raw, str) or not raw.strip():
-            continue
-        rel = raw.strip()
-        cand = case_dir / rel
-        if cand.is_file():
-            if missing:
-                print(
-                    f"WARNING: {case}: missing listed history file(s) "
-                    f"{missing} under {case_dir}; using {cand}",
-                    file=sys.stderr,
-                )
-            return cand, missing
-        missing.append(rel)
-    if missing:
-        print(
-            f"WARNING: {case}: case_result.json lists missing history "
-            f"file(s) {missing} under {case_dir}",
-            file=sys.stderr,
-        )
-    return None, missing
-
-
 def find_mesa_history(
     mesa_histories_dir: pathlib.Path | None,
     case: str,
     suite: str = "star",
+    *,
+    log_directory: str | None = None,
 ) -> pathlib.Path | None:
     """Locate the MESA reference history file for `case`.
 
     Checks `case_result.json` `"history_files"` first (relative to
-    `<root>/<case>/` or `<root>/runs/<suite>/<case>/`), warning loudly to
-    `stderr` if a listed reference file is missing. Falls back to
-    `LOGS/history.data`, `history.data`, `<case>.data`, and
-    `thinned/<suite>/<case>.{data,tsv}`.
+    `<root>/<case>/` or `<root>/runs/<suite>/<case>/`), via
+    `case_checks.resolve_history_from_case_result`. Returns `None` with a loud
+    `stderr` warning if multiple files are listed without a unique
+    `log_directory` match. Falls back to `LOGS/history.data`, `history.data`,
+    `<case>.data`, and `thinned/<suite>/<case>.{data,tsv}` when no
+    `history_files` entry resolved (and the listing was not ambiguous).
     """
     if mesa_histories_dir is None:
         return None
@@ -731,10 +689,14 @@ def find_mesa_history(
     )
     listed_missing: list[str] = []
     for case_dir in case_dirs:
-        hit, missing = _listed_history_files(case_dir, case)
-        if hit is not None:
-            return hit
-        listed_missing.extend(missing)
+        res = case_checks.resolve_history_from_case_result(
+            case_dir, case=case, log_directory=log_directory
+        )
+        if res.path is not None:
+            return res.path
+        if res.ambiguous:
+            return None
+        listed_missing.extend(res.missing)
     candidates = (
         mesa_histories_dir / case / "LOGS" / "history.data",
         mesa_histories_dir / case / "history.data",

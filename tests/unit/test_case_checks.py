@@ -562,3 +562,78 @@ def test_profile_tsv_with_x_block_and_brunt_n2_parses_both_layouts(
     prof_nf = cc.read_profile_tsv(no_face_dir / "profiles" / "profile_50.tsv")
     assert prof_nf.mixing_type is None
     assert prof_nf.brunt_n2_comp == pytest.approx(n2)
+
+
+def test_resolve_history_from_case_result_multifile_rules(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Exact component match and ambiguity refusal on `history_files`."""
+    import json
+
+    case_dir = tmp_path / "ccsn_IIp"
+    p1 = case_dir / "LOGS_part1" / "history.data"
+    p10 = case_dir / "LOGS_part10" / "history.data"
+    p1.parent.mkdir(parents=True)
+    p10.parent.mkdir(parents=True)
+    p1.write_text("1\n", encoding="utf-8")
+    p10.write_text("10\n", encoding="utf-8")
+    listed = ["LOGS_part1/history.data", "LOGS_part10/history.data"]
+    (case_dir / "case_result.json").write_text(
+        json.dumps({"history_files": listed}),
+        encoding="utf-8",
+    )
+
+    # Ambiguous with no log_directory -> None + ambiguous + lists all files.
+    res_none = cc.resolve_history_from_case_result(case_dir, case="ccsn_IIp")
+    assert res_none.path is None and res_none.ambiguous
+    err = capsys.readouterr().err
+    assert "LOGS_part1/history.data" in err
+    assert "LOGS_part10/history.data" in err
+
+    # Exact component match avoids LOGS_part1 vs LOGS_part10 prefix collision.
+    res_p1 = cc.resolve_history_from_case_result(
+        case_dir, case="ccsn_IIp", log_directory="LOGS_part1"
+    )
+    assert res_p1.path == p1 and not res_p1.ambiguous
+    assert capsys.readouterr().err == ""
+
+    # Duplicate directory component across two entries -> ambiguous.
+    dup_dir = tmp_path / "dup_case"
+    d1 = dup_dir / "a" / "LOGS_part1" / "history.data"
+    d2 = dup_dir / "b" / "LOGS_part1" / "history.data"
+    d1.parent.mkdir(parents=True)
+    d2.parent.mkdir(parents=True)
+    d1.write_text("1\n", encoding="utf-8")
+    d2.write_text("2\n", encoding="utf-8")
+    (dup_dir / "case_result.json").write_text(
+        json.dumps(
+            {
+                "history_files": [
+                    "a/LOGS_part1/history.data",
+                    "b/LOGS_part1/history.data",
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    res_dup = cc.resolve_history_from_case_result(
+        dup_dir, case="dup_case", log_directory="LOGS_part1"
+    )
+    assert res_dup.path is None and res_dup.ambiguous
+    err = capsys.readouterr().err
+    assert "a/LOGS_part1/history.data" in err
+    assert "b/LOGS_part1/history.data" in err
+
+    # Matched single entry missing on disk -> not ambiguous, warns + missing.
+    miss_dir = tmp_path / "miss_part"
+    miss_dir.mkdir()
+    (miss_dir / "case_result.json").write_text(
+        json.dumps({"history_files": listed}),
+        encoding="utf-8",
+    )
+    res_miss = cc.resolve_history_from_case_result(
+        miss_dir, case="ccsn_IIp", log_directory="LOGS_part1"
+    )
+    assert res_miss.path is None and not res_miss.ambiguous
+    assert res_miss.missing == ("LOGS_part1/history.data",)
+    assert "LOGS_part1/history.data" in capsys.readouterr().err
