@@ -251,7 +251,7 @@ fn decision2_step1_dt_matches_capture_bit_for_bit() {
         let cap_dir = root.join(spec.capture_sub);
         let c = CaseConfig::read(&header_path(spec), &mesa).expect("read case");
         let mod_spec =
-            validate_saved_mod_start(&c.report, c.start_model.as_ref())
+            validate_saved_mod_start(&c.report, c.start_model.as_ref(), false)
                 .unwrap_or_else(|e| panic!("{}: {e}", spec.label));
         let sp = Species::of_net_name(&c.config.net_name).expect("species");
         let loaded = load_mod_file(&mod_spec.path, &sp, &mod_spec.overrides)
@@ -287,7 +287,7 @@ fn decision3_presolver_stage_diff_table() {
         let cap_dir = root.join(spec.capture_sub);
         let c = CaseConfig::read(&header_path(spec), &mesa).expect("read case");
         let mod_spec =
-            validate_saved_mod_start(&c.report, c.start_model.as_ref())
+            validate_saved_mod_start(&c.report, c.start_model.as_ref(), false)
                 .unwrap_or_else(|e| panic!("{}: {e}", spec.label));
         let sp = Species::of_net_name(&c.config.net_name).expect("species");
         let mut loaded =
@@ -422,9 +422,12 @@ fn decision4_saved_mod_validation_and_refusals() {
     let h_rot = mesa
         .join("star/test_suite/20M_z2m2_high_rotation/inlist_to_end_core_he_burn_header");
     let c_rot = CaseConfig::read(&h_rot, &mesa).expect("read 20M rot");
-    let err =
-        validate_saved_mod_start(&c_rot.report, c_rot.start_model.as_ref())
-            .unwrap_err();
+    let err = validate_saved_mod_start(
+        &c_rot.report,
+        c_rot.start_model.as_ref(),
+        false,
+    )
+    .unwrap_err();
     assert!(
         err.contains("change_initial_z")
             || err.contains("near_zams_relax_omega_div_omega_crit")
@@ -456,8 +459,9 @@ fn decision4_saved_mod_validation_and_refusals() {
         let p = tmp.join(format!("inlist_{tag}"));
         std::fs::write(&p, format!("{body}&controls\n/\n")).expect("write");
         let c = CaseConfig::read(&p, &mesa).expect("read scratch");
-        let err = validate_saved_mod_start(&c.report, c.start_model.as_ref())
-            .unwrap_err();
+        let err =
+            validate_saved_mod_start(&c.report, c.start_model.as_ref(), false)
+                .unwrap_err();
         assert!(
             err.contains(needle),
             "{tag}: expected '{needle}' in '{err}'"
@@ -514,7 +518,7 @@ fn decision4_saved_mod_validation_and_refusals() {
             "expected InertByCase, got {:?}",
             line.class
         );
-        validate_saved_mod_start(&c.report, c.start_model.as_ref())
+        validate_saved_mod_start(&c.report, c.start_model.as_ref(), false)
             .expect("near_zams_zero must be accepted");
     }
     // near_zams_relax_omega_div_omega_crit with nonzero target is refused by
@@ -566,7 +570,7 @@ fn decision4_saved_mod_validation_and_refusals() {
             "{hdr}: unexpectedly refused"
         );
         if let Err(err) =
-            validate_saved_mod_start(&c.report, c.start_model.as_ref())
+            validate_saved_mod_start(&c.report, c.start_model.as_ref(), false)
         {
             assert!(
                 !err.contains("near_zams_relax_omega_div_omega_crit"),
@@ -603,7 +607,7 @@ fn saved_mod_start_smoke_timing_and_1p3m_no_double_first_step() {
     for spec in &ALLOWED_MOD_CASES[..2] {
         let c = CaseConfig::read(&header_path(spec), &mesa).expect("read");
         let mod_spec =
-            validate_saved_mod_start(&c.report, c.start_model.as_ref())
+            validate_saved_mod_start(&c.report, c.start_model.as_ref(), false)
                 .expect("valid mod start");
         let sp = Species::of_net_name(&c.config.net_name).expect("species");
         let mut loaded =

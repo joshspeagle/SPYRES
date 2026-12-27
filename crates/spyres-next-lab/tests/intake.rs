@@ -2881,7 +2881,11 @@ fn make_env_factors_retries_merge_and_accretion_are_classified() {
         class(&c, "max_abar_for_burning"),
         Class::Honoured(_)
     ));
-    assert!(cfg.accretion_guard);
+    // `accretion_zfracs = 0` with `z_fraction_fe = 1`: iron alone.
+    let acc = cfg.accretion.as_ref().expect("accreted composition");
+    assert_eq!((acc.given.as_ref(), acc.zfracs), (None, 0));
+    assert_eq!(acc.z_fractions[25], 1.0);
+    assert_eq!(acc.z_fractions.iter().sum::<f64>(), 1.0);
     for n in [
         "accrete_same_as_surface",
         "accretion_zfracs",
@@ -2891,7 +2895,7 @@ fn make_env_factors_retries_merge_and_accretion_are_classified() {
     }
 
     // Burning on: max_abar_for_burning keeps its run-time test; the default
-    // accretion takes the surface composition, so no guard.
+    // accretion takes the surface composition.
     let c = read("menv_burn", "  max_abar_for_burning = 55\n");
     assert!(c
         .config
@@ -2899,6 +2903,25 @@ fn make_env_factors_retries_merge_and_accretion_are_classified() {
         .iter()
         .any(|g| g.control == "max_abar_for_burning"));
     assert_eq!(c.config.max_number_retries, None);
-    assert!(!c.config.accretion_guard);
+    assert_eq!(c.config.accretion, None);
     assert!(matches!(class(&c, "z_fraction_fe"), Class::Inert(_)));
+
+    // Given mass fractions, as ns_he writes them.
+    let c = read(
+        "menv_given",
+        "  accrete_same_as_surface = .false.\n  \
+         accrete_given_mass_fractions = .true.\n  \
+         num_accretion_species = 1\n  accretion_species_xa(1) = 1\n  \
+         accretion_species_id(1) = 'he4'\n",
+    );
+    let acc = c.config.accretion.as_ref().expect("accreted composition");
+    assert_eq!(acc.given, Some(vec![("he4".to_owned(), 1.0)]));
+    for n in [
+        "accrete_given_mass_fractions",
+        "num_accretion_species",
+        "accretion_species_xa(1)",
+        "accretion_species_id(1)",
+    ] {
+        assert!(matches!(class(&c, n), Class::Honoured(_)), "{n}");
+    }
 }

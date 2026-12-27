@@ -29,6 +29,7 @@
 #![allow(clippy::many_single_char_names)]
 #![allow(clippy::manual_midpoint)]
 
+pub mod accretion;
 pub mod alpha_mlt;
 pub mod atm;
 pub mod binary_diag;
@@ -59,6 +60,7 @@ pub mod mixinfo;
 pub mod mixing;
 pub mod mixstages;
 pub mod mlt;
+pub mod model_build;
 pub mod network;
 pub mod not_reached;
 pub mod omega_mix;
@@ -82,6 +84,7 @@ pub mod response;
 pub mod rotation;
 pub mod rotation_coeffs;
 pub mod rotation_mass;
+pub mod rotation_mesh;
 pub mod rotation_relax;
 pub mod rotation_run;
 pub mod rotation_surface;

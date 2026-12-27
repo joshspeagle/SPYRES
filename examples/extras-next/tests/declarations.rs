@@ -153,8 +153,8 @@ fn every_entry_any_inlist_sets_is_declared() {
             set.extend(x_entries(&std::fs::read_to_string(&f).unwrap()));
         }
         // make_o_ne_wd sets none (its declared entries are read at their
-        // defaults, keeping its stop inert); the output-only cases below and
-        // check_redo set and read none.
+        // defaults, keeping its stop inert); the output-only cases below,
+        // check_redo and conserve_angular_momentum set and read none.
         assert!(
             !set.is_empty()
                 || matches!(
@@ -163,6 +163,7 @@ fn every_entry_any_inlist_sets_is_declared() {
                         | "1M_thermohaline"
                         | "carbon_kh"
                         | "check_redo"
+                        | "conserve_angular_momentum"
                         | "high_rot_darkening"
                         | "hot_cool_wind"
                         | "low_z"

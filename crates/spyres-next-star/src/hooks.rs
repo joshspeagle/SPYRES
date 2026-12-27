@@ -283,6 +283,32 @@ pub trait StarHooks {
     /// What the case's extras do.
     fn declaration(&self) -> &Declaration;
 
+    /// The model a case's `extras_controls` builds before the run loads
+    /// its starting model (`star/job/run_star_support.f90`, where
+    /// `extras_controls` runs before the star job loads
+    /// `load_model_filename`), with `cfg` the case's settings and
+    /// `overrides` the star job's changes to the loaded model; `None`
+    /// (the default) when the case builds none and the file is read. The
+    /// run goes on from the returned model exactly as from one read from
+    /// the file ([`crate::model_build::BuiltModel::into_loaded`]).
+    ///
+    /// # Errors
+    /// When the model cannot be built.
+    fn start_model(
+        &mut self,
+        cfg: &crate::recipe::StarConfig,
+        overrides: &crate::init_mod::StartOverrides,
+    ) -> Result<Option<crate::init_mod::LoadedModel>, String> {
+        let _ = (cfg, overrides);
+        Ok(None)
+    }
+
+    /// Whether [`Self::start_model`] builds the starting model, so the
+    /// file it replaces need not exist before the run.
+    fn builds_start_model(&self) -> bool {
+        false
+    }
+
     /// MESA's `extras_startup`, once before the first step, on the model
     /// the run starts from (`run_star_support.f90:478-480`, after the
     /// model is loaded and the star-job changes are made).

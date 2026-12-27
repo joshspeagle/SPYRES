@@ -263,6 +263,7 @@ dependencies = [
  "spyres-next-lab",
  "spyres-next-num",
  "spyres-next-star",
+ "spyres-num",
  "spyres-star",
  "spyres-utils",
 ]

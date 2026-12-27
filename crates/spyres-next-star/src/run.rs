@@ -1951,55 +1951,56 @@ pub fn wind_mass_rate_with<P: MathPolicy>(
     if res.mstar_dot == 0.0 {
         return Ok(None);
     }
-    let n = s.x.n_species();
-    let x: Vec<f64> = (0..n).map(|i| s.x.get(i, 0)).collect();
-    let sum: f64 = x.iter().sum();
     Ok(Some(MassRate {
         mdot: res.mstar_dot,
-        accreted_x: x.iter().map(|v| v / sum).collect(),
+        accreted_x: accreted_x(cfg, s, species, res.mstar_dot)?,
         accreted_j: 0.0,
     }))
 }
 
-/// Under [`StarConfig::accretion_guard`], refuses a rate that adds mass:
-/// the case asks for an accreted composition the engine does not build.
+/// The composition of matter added at rate `mdot` (`g s^-1`), as MESA's
+/// `adjust_mass` sets `xaccrete` (`adjust_mass.f90:378-394`): with
+/// [`StarConfig::accretion`] and mass added, `get_xa_for_accretion`;
+/// otherwise the surface composition of `s`, normalized (unused when mass
+/// is removed).
 ///
 /// # Errors
-/// [`StarError::Model`] for a positive `mdot` under the guard.
-fn guard_accretion(
+/// As [`crate::accretion::AccretionComposition::xa`].
+fn accreted_x(
     cfg: &StarConfig,
-    rate: Option<&MassRate>,
-) -> Result<(), StarError> {
-    match rate {
-        Some(r) if cfg.accretion_guard && r.mdot > 0.0 => {
-            Err(StarError::Model(format!(
-                "mass would be added (mdot {:e} g/s) with \
-                 accrete_same_as_surface = .false.: the engine accretes only \
-                 the surface composition (adjust_mass.f90:386-388)",
-                r.mdot
-            )))
-        }
-        _ => Ok(()),
-    }
-}
-
-/// Builds a [`MassRate`] from a prescribed rate in `Msun yr^-1` using the
-/// normalized surface composition of `s`; `0.0` returns `None`.
-pub(crate) fn mass_rate_from_msun_yr(
-    mass_change_msun_yr: f64,
     s: &State,
-) -> Option<MassRate> {
-    if mass_change_msun_yr == 0.0 {
-        return None;
+    species: &Species,
+    mdot: f64,
+) -> Result<Vec<f64>, StarError> {
+    if let Some(acc) = cfg.accretion.as_ref().filter(|_| mdot > 0.0) {
+        return acc.xa(species);
     }
     let n = s.x.n_species();
     let x: Vec<f64> = (0..n).map(|i| s.x.get(i, 0)).collect();
     let sum: f64 = x.iter().sum();
-    Some(MassRate {
-        mdot: mass_change_msun_yr * (M_SUN / YEAR),
-        accreted_x: x.iter().map(|v| v / sum).collect(),
+    Ok(x.iter().map(|v| v / sum).collect())
+}
+
+/// Builds a [`MassRate`] from a prescribed rate in `Msun yr^-1`, with the
+/// accreted composition of [`accreted_x`]; `0.0` returns `None`.
+///
+/// # Errors
+/// As [`accreted_x`].
+pub(crate) fn mass_rate_from_msun_yr(
+    cfg: &StarConfig,
+    mass_change_msun_yr: f64,
+    s: &State,
+    species: &Species,
+) -> Result<Option<MassRate>, StarError> {
+    if mass_change_msun_yr == 0.0 {
+        return Ok(None);
+    }
+    let mdot = mass_change_msun_yr * (M_SUN / YEAR);
+    Ok(Some(MassRate {
+        mdot,
+        accreted_x: accreted_x(cfg, s, species, mdot)?,
         accreted_j: 0.0,
-    })
+    }))
 }
 
 /// [`wind_mass_rate_with`] under [`Exact`], the engine's policy.
@@ -2839,6 +2840,11 @@ fn star_engine(
     let j_ledger = cfg
         .rotation
         .map(|(rot, j_lost)| crate::rotation::install(&mut comps, rot, j_lost));
+    if let (Some(m), Some(r)) =
+        (comps.mesh.rotation.as_mut(), &cfg.rotation_run)
+    {
+        m.omega_function_weight = r.omega_function_weight;
+    }
     let handles = MeshHandles {
         generation: Arc::clone(&comps.mesh.generation),
         plan: cfg.remesh.then(|| Arc::clone(&comps.mesh.plan_inputs)),
@@ -3028,7 +3034,6 @@ pub(crate) fn evolve_core(
     loop {
         if cfg.has_active_winds() {
             let rate = wind_mass_rate(cfg, engine.state(), &micro.net.species)?;
-            guard_accretion(cfg, rate.as_ref())?;
             engine.set_mass_rate(rate)?;
         }
         let before = *engine.work();
@@ -3341,8 +3346,12 @@ pub(crate) fn evolve_core(
             }
         }
         if let Some(mc) = edit.mass_change_msun_yr {
-            let rate = mass_rate_from_msun_yr(mc, engine.state());
-            guard_accretion(cfg, rate.as_ref())?;
+            let rate = mass_rate_from_msun_yr(
+                cfg,
+                mc,
+                engine.state(),
+                &micro.net.species,
+            )?;
             engine.set_mass_rate(rate)?;
         }
         if edit.state.is_some() || edit.max_dt.is_some() {
@@ -3560,5 +3569,68 @@ mod center_ye_tests {
         let ye = center_ye(&sp, &s, 1.0);
         let want = 0.4 * 26.0 / 56.0 + 0.6 * 0.5;
         assert!((ye - want).abs() <= 1e-12, "{ye} against {want}");
+    }
+}
+
+#[cfg(test)]
+mod accreted_x_tests {
+    use super::*;
+
+    /// One cell of iron-56 in an h1, he4, fe56 network.
+    fn iron() -> (StarConfig, Species, State) {
+        let sp = Species::new(
+            vec!["h1".into(), "he4".into(), "fe56".into()],
+            vec![1.0, 4.0, 56.0],
+            vec![1.0, 2.0, 26.0],
+        )
+        .expect("species");
+        let mut x = SpeciesMajor::zeros(3, 1);
+        x.set(2, 0, 1.0);
+        let s = State {
+            dm: vec![1e30],
+            ln_rho: vec![0.0],
+            ln_t: vec![16.0],
+            ln_r: vec![20.0],
+            lum: vec![1e33],
+            x,
+            ..State::default()
+        };
+        (StarConfig::new("test.net", 0.02, 1.5), sp, s)
+    }
+
+    #[test]
+    fn added_matter_takes_the_case_composition_and_removed_matter_the_surface()
+    {
+        let (mut cfg, sp, s) = iron();
+        // Without the case composition: the surface's, either way.
+        assert_eq!(
+            accreted_x(&cfg, &s, &sp, 1e16).unwrap(),
+            vec![0.0, 0.0, 1.0]
+        );
+        cfg.accretion = Some(crate::accretion::AccretionComposition {
+            given: Some(vec![("he4".into(), 1.0)]),
+            h1: 0.0,
+            h2: 0.0,
+            he3: 0.0,
+            he4: 0.0,
+            zfracs: -1,
+            z_fractions: [0.0; spyres_chem::NUM_CHEM_ELEMENTS],
+            dump_missing_into_heaviest: true,
+        });
+        assert_eq!(
+            accreted_x(&cfg, &s, &sp, 1e16).unwrap(),
+            vec![0.0, 1.0, 0.0]
+        );
+        // MESA does not build `xaccrete` when mass is removed
+        // (`adjust_mass.f90:378-379`).
+        assert_eq!(
+            accreted_x(&cfg, &s, &sp, -1e16).unwrap(),
+            vec![0.0, 0.0, 1.0]
+        );
+        let rate = mass_rate_from_msun_yr(&cfg, 1e-9, &s, &sp)
+            .unwrap()
+            .expect("a rate");
+        assert_eq!(rate.accreted_x, vec![0.0, 1.0, 0.0]);
+        assert_eq!(rate.mdot, 1e-9 * (M_SUN / YEAR));
     }
 }

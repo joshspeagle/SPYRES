@@ -1328,9 +1328,14 @@ fn validate_common_start_gates(
 ///
 /// # Errors
 /// Returns a message naming the offending control, file, or rotation gate.
+///
+/// With `built`, the case's hooks build the model before it is loaded
+/// ([`spyres_next_star::hooks::StarHooks::start_model`]), so the file need
+/// not exist.
 pub fn validate_saved_mod_start(
     report: &Report,
     spec: Option<&SavedModSpec>,
+    built: bool,
 ) -> Result<SavedModSpec, String> {
     for sw in [
         "create_merger_model",
@@ -1353,7 +1358,7 @@ pub fn validate_saved_mod_start(
                 .to_owned(),
         );
     };
-    if !spec.path.is_file() {
+    if !built && !spec.path.is_file() {
         return Err(format!(
             "STAR_START=mod: saved model file '{}' does not exist",
             spec.path.display()
@@ -2137,7 +2142,8 @@ mod tests {
         assert_eq!(rm.remove_h_env_extra, None);
         assert_eq!(rm.lg_max_abs_mdot, -7.0);
         assert!(rm.accrete_same_as_surface);
-        validate_saved_mod_start(&he_wd, Some(&spec)).expect("allowed on mod");
+        validate_saved_mod_start(&he_wd, Some(&spec), false)
+            .expect("allowed on mod");
 
         let mut no_same = report(&[
             ("load_saved_model", ".true."),
@@ -2180,7 +2186,8 @@ mod tests {
         assert_eq!(rm2.new_mass, None);
         assert_eq!(rm2.remove_h_env_extra, Some(5e-3));
         assert_eq!(rm2.lg_max_abs_mdot, -1.0);
-        validate_saved_mod_start(&sdb, Some(&spec2)).expect("allowed on mod");
+        validate_saved_mod_start(&sdb, Some(&spec2), false)
+            .expect("allowed on mod");
 
         let bad_missing = report(&[
             ("load_saved_model", ".true."),

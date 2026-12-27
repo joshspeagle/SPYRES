@@ -8,6 +8,7 @@ use spyres_schema::ControlValue;
 
 use super::Class;
 use spyres_next_micro::KapError;
+use spyres_next_star::accretion::AccretionComposition;
 use spyres_next_star::not_reached::Reach;
 use spyres_next_star::recipe::StarConfig;
 
@@ -1058,6 +1059,7 @@ fn irradiated_grey(v: &dyn Values, cfg: &mut StarConfig) -> Option<Class> {
         p_surf,
         kap_v: real(v.get(g, "atm_irradiated_kap_v", 1))?,
         kap_v_div_kap_th: real(v.get(g, "atm_irradiated_kap_v_div_kap_th", 1))?,
+        kap_at_iterate: true,
     };
     cfg.surface = Surface::Irradiated(s);
     Some(Class::Honoured(format!(
@@ -1633,14 +1635,32 @@ fn accretion_composition(name: &str) -> bool {
         || name.starts_with("z_fraction_")
         || name == "accrete_same_as_surface"
         || name == "accrete_given_mass_fractions"
+        || name == "num_accretion_species"
+}
+
+/// A control value as an inlist writes it, for
+/// [`AccretionComposition::from_controls`]: `name` is a scalar member or an
+/// array element `member(k)`.
+fn written(v: &dyn Values, name: &str) -> Option<String> {
+    let (member, k) = match name.split_once('(') {
+        Some((m, rest)) => (m, rest.trim_end_matches(')').parse().ok()?),
+        None => (name, 1),
+    };
+    Some(match v.get("controls", member, k)? {
+        ControlValue::Float(x) => format!("{x:?}"),
+        ControlValue::Integer(i) => i.to_string(),
+        ControlValue::Logical(b) => {
+            (if b { ".true." } else { ".false." }).to_owned()
+        }
+        ControlValue::String(t) => t,
+    })
 }
 
 /// The class of an accreted-composition control. MESA reads them only when
-/// mass is added (`adjust_mass.f90:381-388`). With
-/// `accrete_same_as_surface` the added material is the surface's, as the
-/// engine adds it; without it the engine cannot build the composition, so
-/// the run is guarded to stop with an error where mass would be added
-/// ([`StarConfig::accretion_guard`]).
+/// mass is added (`adjust_mass.f90:378-394`). With
+/// `accrete_same_as_surface` the added material is the surface's; without
+/// it, `get_xa_for_accretion` builds it from these controls
+/// (`adjust_xyz.f90:910-947`), kept in [`StarConfig::accretion`].
 fn accretion_class(name: &str, v: &dyn Values, cfg: &mut StarConfig) -> Class {
     let same = flag(v.get("controls", "accrete_same_as_surface", 1));
     match (name, same) {
@@ -1653,15 +1673,17 @@ fn accretion_class(name: &str, v: &dyn Values, cfg: &mut StarConfig) -> Class {
             "not read with accrete_same_as_surface = .true. \
              (adjust_mass.f90:382-388)",
         ),
-        _ => {
-            cfg.accretion_guard = true;
-            Class::Honoured(
-                "guarded: the engine accretes only the surface composition, \
-                 so the run stops with an error where mass would be added \
-                 (adjust_mass.f90:386-388)"
-                    .to_owned(),
-            )
-        }
+        _ => match AccretionComposition::from_controls(&|n| written(v, n)) {
+            Ok(acc) => {
+                cfg.accretion = Some(acc);
+                Class::Honoured(
+                    "accreted material from get_xa_for_accretion \
+                     (adjust_mass.f90:386-394, adjust_xyz.f90:910-947)"
+                        .to_owned(),
+                )
+            }
+            Err(e) => refused(name, &format!("accreted composition: {e}")),
+        },
     }
 }
 
@@ -1809,6 +1831,7 @@ pub const NAMED: &[(&str, &str)] = &[
     ("controls", "mass_lower_limit_for_min_d_mix"),
     ("controls", "mass_upper_limit_for_min_d_mix"),
     ("controls", "min_center_ye_for_min_d_mix"),
+    ("controls", "t_mix_limit"),
     ("controls", "mlt_make_surface_no_mixing"),
     ("controls", "okay_to_remesh"),
     ("controls", "mesh_delta_coeff"),
@@ -3314,6 +3337,18 @@ pub fn classify(
         | "mass_lower_limit_for_min_d_mix"
         | "mass_upper_limit_for_min_d_mix"
         | "min_center_ye_for_min_d_mix" => min_d_mix(name, v, cfg)?,
+        "t_mix_limit" => {
+            let t = real(get(name))?;
+            cfg.t_mix_limit = t;
+            Class::Honoured(if t > 0.0 {
+                format!(
+                    "the convective envelope below T = {t:e} K mixed to the \
+                     surface (do_mix_envelope, mix_info.f90:1344-1384)"
+                )
+            } else {
+                "off, MESA's default (mix_info.f90:1353)".to_owned()
+            })
+        }
         "mlt_make_surface_no_mixing" => {
             cfg.surface_no_mixing = flag(get(name))?;
             Class::Honoured(if cfg.surface_no_mixing {

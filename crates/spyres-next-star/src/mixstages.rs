@@ -31,6 +31,7 @@ impl ConvectiveMixing {
             || self.overshoot.is_on()
             || self.min_d_mix.is_some()
             || self.predictive.is_some()
+            || self.t_mix_limit > 0.0
     }
 
     /// The mixing table after MESA's stages of `set_mixing_info`
@@ -38,8 +39,9 @@ impl ConvectiveMixing {
     /// removal, the convective boundaries, `add_predictive_mixing` (over
     /// the step `dt`), the boundaries again and `add_overshooting`, and
     /// `set_min_D_mix`, in MESA's order, with the mixing regions located
-    /// before the overshooting (`locate_mixing_boundaries`). Not done:
-    /// `T_mix_limit` (default 0), RTI, rotation.
+    /// before the overshooting (`locate_mixing_boundaries`), with
+    /// `do_mix_envelope` after the glitch removal. Not done: RTI,
+    /// rotation.
     pub(crate) fn mixing_table<P: MathPolicy>(
         &self,
         state: &State,
@@ -77,6 +79,8 @@ impl ConvectiveMixing {
         if let Some(g) = &self.glitches {
             t.remove_glitches(g).map_err(mix_error)?;
         }
+        // `do_mix_envelope` follows the glitch removal (`mix_info.f90:184`).
+        t.mix_envelope::<P>(self.t_mix_limit);
         // MESA sets the boundaries' places inside their cells for every
         // table, before predictive mixing and overshooting
         // (`mix_info.f90:193-196`); without either they enter only the

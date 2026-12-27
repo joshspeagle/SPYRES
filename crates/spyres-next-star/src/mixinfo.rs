@@ -189,6 +189,52 @@ impl MixTable {
         self.grad_l[0] = 0.0;
     }
 
+    /// `do_mix_envelope` (`star/private/mix_info.f90:1344-1384`), on when
+    /// `t_mix_limit > 0` (K): from the outermost cell with `T >=
+    /// t_mix_limit` (the centre when none), the innermost convective face
+    /// at or above it, `i`, and the face of largest `cdc` in `0..=i`, `j`
+    /// (the first on ties, gfortran's `maxloc`); faces `0..=i` take face
+    /// `j`'s `conv_vel`, `cdc` and `D_mix` and become convective. Nothing
+    /// changes without a convective face there. `T` is `exp(ln T)` of the
+    /// cell, MESA's `s% T(k)`.
+    pub fn mix_envelope<P: spyres_next_num::MathPolicy>(
+        &mut self,
+        t_mix_limit: f64,
+    ) {
+        // MESA returns when T_mix_limit <= 0 (:1353); a NaN goes on there
+        // and finds no cell (every comparison false).
+        if t_mix_limit <= 0.0 {
+            return;
+        }
+        let nz = self.nz();
+        if nz == 0 {
+            return;
+        }
+        let j = (0..nz)
+            .find(|&k| P::exp(self.ln_t[k]) >= t_mix_limit)
+            .unwrap_or(nz - 1);
+        let Some(i) = (0..=j)
+            .rev()
+            .find(|&k| self.class[k] == MixClass::Convective)
+        else {
+            return;
+        };
+        // gfortran's maxloc skips NaN entries (1 when every one is NaN).
+        let mut j = (0..=i).find(|&k| !self.cdc[k].is_nan()).unwrap_or(0);
+        for k in j + 1..=i {
+            if self.cdc[k] > self.cdc[j] {
+                j = k;
+            }
+        }
+        let (vc, cdc, d) = (self.conv_vel[j], self.cdc[j], self.d[j]);
+        for k in 0..=i {
+            self.conv_vel[k] = vc;
+            self.cdc[k] = cdc;
+            self.d[k] = d;
+            self.class[k] = MixClass::Convective;
+        }
+    }
+
     /// `set_cz_boundary_info` (`star/private/mix_info.f90:428-469`): the
     /// position of each convective or semiconvective boundary inside the
     /// cell above it, from the zero of `gradL - gradr` (or `grada -

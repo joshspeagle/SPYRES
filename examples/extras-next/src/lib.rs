@@ -14,9 +14,11 @@
 #![forbid(unsafe_code)]
 
 mod alpha;
+mod make_env;
 mod output_only;
 mod pulses;
 mod redo;
+mod rotation;
 mod stops;
 
 use std::fmt::Write as _;
@@ -24,9 +26,11 @@ use std::fmt::Write as _;
 use spyres_next_star::hooks::{ControlUse, Declaration, OtherUse, StarHooks};
 
 pub use alpha::HydrogenAlpha;
+pub use make_env::MakeEnv;
 pub use output_only::{Declared, DECLARED};
 pub use pulses::{C13Pocket, ONE_PULSE, THIRD_PULSE};
 pub use redo::CheckRedo;
+pub use rotation::{conserve_j_check, ConserveAngularMomentum};
 pub use stops::{
     has_ignited, rcrb_nzhi, signed_log, wd_aic_test, CburnInward,
     CepheidBlueLoop, InertPartStop, RcrbStar, ShockStop, WdAic, WdAicCentre,
@@ -53,8 +57,14 @@ pub fn hooks_for(
     if let Some(h) = stops::for_case(case, values)? {
         return Ok(Some(h));
     }
+    if case == "make_env" {
+        return Ok(Some(Box::new(MakeEnv::from_values(values)?)));
+    }
     if case == "check_redo" {
         return Ok(Some(Box::new(CheckRedo::default())));
+    }
+    if case == "conserve_angular_momentum" {
+        return Ok(Some(Box::new(ConserveAngularMomentum::default())));
     }
     Ok(DECLARED
         .iter()
@@ -63,7 +73,7 @@ pub fn hooks_for(
 }
 
 /// The cases with hooks that run, by test-suite directory name.
-pub const HOOKED: [&str; 10] = [
+pub const HOOKED: [&str; 12] = [
     "c13_pocket",
     "hse_riemann",
     "wd_aic",
@@ -74,6 +84,8 @@ pub const HOOKED: [&str; 10] = [
     "20M_pre_ms_to_core_collapse",
     "R_CrB_star",
     "check_redo",
+    "make_env",
+    "conserve_angular_momentum",
 ];
 
 struct Unset;

@@ -27,12 +27,20 @@ use spyres_next_star::StarConfig;
 
 /// Number of steps needed to evolve from `first_model` (inclusive) through
 /// `max_model_number` (inclusive), matching MESA's stop check
-/// (`star/private/evolve.f90`: stops once `model_number >= max_model_number`).
+/// (`do_one_utils.f90:798`: stops once `model_number >= max_model_number`).
+/// MESA judges the limit only after a step (`run_star_support.f90:210-211`),
+/// so a run takes at least one step even when its start model is already
+/// at the limit.
 const fn max_steps_for_model_limit(
     first_model: u64,
     max_model_number: u64,
 ) -> u64 {
-    max_model_number.saturating_sub(first_model.saturating_sub(1))
+    let n = max_model_number.saturating_sub(first_model.saturating_sub(1));
+    if n == 0 {
+        1
+    } else {
+        n
+    }
 }
 
 /// Whether `source` begins a fresh run (`.mod` or default ZAMS model,
@@ -165,7 +173,8 @@ fn relax_surface(
     cfg: &StarConfig,
     spec: &crate::intake::start::RelaxSurfaceSpec,
     loaded: &mut spyres_next_star::init_mod::LoadedModel,
-) -> Result<(), Box<dyn std::error::Error>> {
+    first_model_of_run: bool,
+) -> Result<bool, Box<dyn std::error::Error>> {
     use spyres_next_star::relax::RelaxOp;
     use spyres_next_star::relax_surface::{RelaxIrradiation, RelaxTauFactor};
     let mut ops: Vec<Box<dyn RelaxOp>> = Vec::new();
@@ -175,6 +184,10 @@ fn relax_surface(
     if let Some(i) = &spec.irradiation {
         relax_cfg.irradiation = i.old;
     }
+    // MESA's `doing_first_model_of_run` (`init.f90:921`): the first relax
+    // step of a loaded model does not remesh (`evolve.f90:1883`), and the
+    // flag is cleared after it (`:2366`) for every later step.
+    relax_cfg.first_model_of_run = first_model_of_run;
     if let Some(c) = spec.core {
         ops.push(Box::new(c));
     }
@@ -189,6 +202,7 @@ fn relax_surface(
             i.max_yrs_dt,
         )?));
     }
+    let ran = !ops.is_empty();
     for mut op in ops {
         let (ro, end_cfg) = spyres_next_star::relax::relax::<Exact>(
             &relax_cfg,
@@ -211,8 +225,9 @@ fn relax_surface(
         loaded.state = ro.final_state;
         loaded.dt_next = Some(loaded.state.dt);
         relax_cfg = end_cfg;
+        relax_cfg.first_model_of_run = false;
     }
-    Ok(())
+    Ok(ran)
 }
 
 /// The `star_run` command: reads its arguments and `STAR_*` variables
@@ -369,11 +384,20 @@ pub fn run_with(
     let mesa_dir = spyres_utils::resolve_mesa_test_inputs_dir();
     let start_source = match (&case, &inlists) {
         (Some(c), Some(_)) if chosen_start == "mod" => {
+            let built = hooks.as_ref().is_some_and(|h| h.builds_start_model());
             let spec = crate::intake::start::validate_saved_mod_start(
                 &c.report,
                 c.start_model.as_ref(),
+                built,
             )?;
-            let note = format!("saved model {}", spec.path.display());
+            let note = if built {
+                format!(
+                    "model built by the case's extras ({})",
+                    spec.path.display()
+                )
+            } else {
+                format!("saved model {}", spec.path.display())
+            };
             Some(crate::intake::start::StartSource::SavedMod { spec, note })
         }
         (Some(c), Some(header)) if chosen_start == "zams" => {
@@ -521,217 +545,9 @@ pub fn run_with(
             cfg.eval_backoff = spyres_next_engine::EvalBackoff::FirstModelRetry;
         }
     }
-    // The capture's first model (`# first_model:` in its step dump; 1 when
-    // absent): the run starts from its snapshot and the frozen schedule
-    // from its step. When starting natively from a `.mod` or default ZAMS
-    // catalog, we load the model here so `first_model` and `dts` need no
-    // capture directory.
-    let loaded_mod = match &start_source {
-        Some(crate::intake::start::StartSource::SavedMod { spec, .. }) => {
-            let mod_net =
-                spyres_next_star::init_mod::read_mod_net_name(&spec.path)?;
-            let mut loaded = if !spec.overrides.net_change {
-                cfg.set_network(&mod_net);
-                let sp = Species::of_net_in_dir(
-                    &cfg.net_name,
-                    cfg.special_rates.dir.as_deref(),
-                )
-                .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
-                spyres_next_star::init_mod::load_mod_file(
-                    &spec.path,
-                    &sp,
-                    &spec.overrides,
-                )?
-            } else if mod_net != cfg.net_name {
-                let target_sp = Species::of_net_in_dir(
-                    &cfg.net_name,
-                    cfg.special_rates.dir.as_deref(),
-                )
-                .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
-                let old_sp = Species::of_net_in_dir(
-                    &mod_net,
-                    cfg.special_rates.dir.as_deref(),
-                )
-                .map_err(|e| format!("network {mod_net}: {e}"))?;
-                let no_change_ov = spyres_next_star::init_mod::StartOverrides {
-                    net_change: false,
-                    ..spec.overrides
-                };
-                let mut lm = spyres_next_star::init_mod::load_mod_file(
-                    &spec.path,
-                    &old_sp,
-                    &no_change_ov,
-                )?;
-                let mut old_cfg = cfg.clone();
-                old_cfg.set_network(&mod_net);
-                let old_micro = spyres_next_star::run::Micro::new(&old_cfg)?;
-                let (derived, _) = old_micro.evaluate(&lm.state)?;
-                let prof = spyres_next_star::mixing::face_profile_with::<Exact>(
-                    &lm.state,
-                    &derived,
-                    old_cfg.conv,
-                    &[],
-                );
-                let mlt_d: Vec<f64> =
-                    prof.iter().map(|p| p.1.d_mix.val()).collect();
-                spyres_next_star::init_mod::apply_net_change(
-                    &mut lm,
-                    &old_sp,
-                    &target_sp,
-                    &cfg.net_name,
-                    &spec.overrides,
-                    &mlt_d,
-                )?;
-                lm
-            } else {
-                let sp = Species::of_net_in_dir(
-                    &cfg.net_name,
-                    cfg.special_rates.dir.as_deref(),
-                )
-                .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
-                spyres_next_star::init_mod::load_mod_file(
-                    &spec.path,
-                    &sp,
-                    &spec.overrides,
-                )?
-            };
-            if let Some(rm) = &spec.relax_mass {
-                use spyres_next_star::relax::RelaxOp as _;
-                let target_msun = match rm.new_mass {
-                    Some(m) => m,
-                    None => {
-                        let sp = Species::of_net_in_dir(
-                            &cfg.net_name,
-                            cfg.special_rates.dir.as_deref(),
-                        )
-                        .map_err(|e| {
-                            format!("network {}: {e}", cfg.net_name)
-                        })?;
-                        spyres_next_star::relax_ops::RelaxMass::target_for_remove_h_env(
-                            &loaded.state,
-                            &sp,
-                            rm.remove_h_env_extra.unwrap_or(5e-3),
-                            cfg.report,
-                        )?
-                    }
-                };
-                let start_msun = (loaded.state.inner.m
-                    + loaded.state.dm.iter().sum::<f64>())
-                    / spyres_next_star::consts::M_SUN;
-                crate::intake::start::check_relax_mass_accretion(
-                    rm,
-                    start_msun,
-                    target_msun,
-                )?;
-                let mut op = spyres_next_star::relax_ops::RelaxMass::new(
-                    target_msun,
-                    rm.lg_max_abs_mdot,
-                );
-                let (ro, _) = spyres_next_star::relax::relax::<Exact>(
-                    &cfg,
-                    loaded.state,
-                    &mut op,
-                )?;
-                eprintln!(
-                    "relax {}: {} steps, wall {:.2} s ({})",
-                    op.name(),
-                    ro.steps,
-                    ro.wall_s,
-                    ro.stop
-                );
-                loaded.state = ro.final_state;
-                loaded.dt_next = Some(loaded.state.dt);
-            }
-            relax_surface(&cfg, &spec.relax_surface, &mut loaded)?;
-            Some(loaded)
-        }
-        Some(crate::intake::start::StartSource::Zams { spec, .. }) => {
-            let sp = Species::of_net_in_dir(
-                &cfg.net_name,
-                cfg.special_rates.dir.as_deref(),
-            )
-            .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
-            Some(spyres_next_star::init_zams::load_zams_file(
-                &spec.path, &sp, &spec.spec,
-            )?)
-        }
-        Some(crate::intake::start::StartSource::Capture { .. })
-        | Some(crate::intake::start::StartSource::PreMs { .. })
-        | Some(crate::intake::start::StartSource::InitialModel { .. })
-        | None => None,
-    };
-    if let Some(lm) = &loaded_mod {
-        spyres_next_star::run::guard_inner_boundary(
-            &lm.state.inner,
-            lm.header.v_center,
-        )?;
-    }
-    let loaded_prems = match &start_source {
-        Some(crate::intake::start::StartSource::PreMs { req, .. }) => {
-            Some(crate::intake::start::build_and_relax_pre_ms(&cfg, req)?)
-        }
-        Some(crate::intake::start::StartSource::InitialModel {
-            req, ..
-        }) => Some(crate::intake::start::build_and_relax_initial_model(
-            &cfg, req,
-        )?),
-        _ => None,
-    };
-    let first_model: u64 = if let Some(lm) = &loaded_mod {
-        lm.state.model_number + 1
-    } else if let Some(st) = &loaded_prems {
-        st.model_number + 1
-    } else {
-        std::fs::read_to_string(dir.join("stepdump.txt"))
-            .ok()
-            .and_then(|t| {
-                t.lines().find_map(|l| {
-                    l.strip_prefix("# first_model:")
-                        .and_then(|v| v.trim().parse().ok())
-                })
-            })
-            .unwrap_or(1)
-    };
-    // MESA stops once the model number reaches `max_model_number`; a
-    // non-negative `steps_to_take_before_terminate` sets it to the start
-    // model's number plus the steps (`run_star_support.f90:2014-2019`).
-    let model_limit = case.as_ref().and_then(|c| {
-        c.stops
-            .steps_to_take_before_terminate
-            .map(|n| first_model.saturating_sub(1).saturating_add(n))
-            .or(c.stops.max_model_number)
-    });
-    let max_steps = match model_limit {
-        Some(m) => arg_max_steps.min(max_steps_for_model_limit(first_model, m)),
-        None => arg_max_steps,
-    };
-    let dts: Vec<f64> = if let Some(lm) = &loaded_mod {
-        if mode.starts_with("frozen-dt") {
-            if dir == Path::new("-") && env.raw("STAR_DT_HISTORY").is_none() {
-                return Err(format!(
-                    "{native_start_label} with mode frozen-dt requires STAR_DT_HISTORY (or a capture dir)"
-                )
-                .into());
-            }
-            frozen_dts(&env, dir, first_model)?
-        } else if env.raw("STAR_DT_HISTORY").is_some() {
-            frozen_dts(&env, dir, first_model)?
-        } else {
-            vec![crate::intake::start::initial_dt_for_mod(
-                lm,
-                &cfg.mesa_controls,
-            )]
-        }
-    } else if let Some(st) = &loaded_prems {
-        if mode.starts_with("frozen-dt") || env.raw("STAR_DT_HISTORY").is_some()
-        {
-            frozen_dts(&env, dir, first_model)?
-        } else {
-            vec![st.dt]
-        }
-    } else {
-        frozen_dts(&env, dir, first_model)?
-    };
+    // MESA's limits as the intake set them, for the first step of a loaded
+    // model: the overrides below do not change it.
+    let intake_limits = cfg.mesa_controls.clone();
     // `control[-lte][:target]`: own error control with the change measure
     // or the local-error estimate, and an optional time tolerance.
     let (kind, target) = mode
@@ -772,20 +588,32 @@ pub fn run_with(
             })?,
         ),
     };
-    match kind.trim_end_matches("-lte") {
-        "frozen-dt" => {
-            cfg.schedule = dts
-                .iter()
-                .flat_map(|d| std::iter::repeat_n(d / split as f64, split))
-                .collect();
-        }
-        "control" => {}
+    let frozen_dt = match kind.trim_end_matches("-lte") {
+        "frozen-dt" => true,
+        "control" => false,
         _ => return Err(format!("unknown mode {mode}").into()),
-    }
+    };
     // `STAR_REIMERS_ETA` (lab): Reimers wind scaling (the inlist's
     // `Reimers_scaling_factor`); unset: no wind.
     if let Some(eta) = env.f64("STAR_REIMERS_ETA")? {
         cfg.reimers_eta = eta;
+    }
+    // `STAR_ATM_KAP_ITERATE=0` (lab, `#2382`): the irradiated atmosphere
+    // takes MESA's start-of-step opacity (`atm_support.f90:768-772`)
+    // instead of the opacity at the iterate
+    // (`spyres_next_star::surface_irradiated::Irradiated::kap_at_iterate`).
+    if env.vars.contains_key("STAR_ATM_KAP_ITERATE") {
+        match &mut cfg.surface {
+            spyres_next_star::surface::Surface::Irradiated(i) => {
+                i.kap_at_iterate =
+                    env.flag("STAR_ATM_KAP_ITERATE", i.kap_at_iterate)?;
+            }
+            _ => {
+                return Err("STAR_ATM_KAP_ITERATE needs the irradiated_grey \
+                            atmosphere"
+                    .into());
+            }
+        }
     }
     // `STAR_REMESH_PE_CAP` (lab, `#2225`): MESA's
     // `max_rel_delta_IE_for_mesh_total_energy_balance` for the remap in the
@@ -800,7 +628,7 @@ pub fn run_with(
     }
     // `STAR_REMESH_DEGENERATE=off|pe|mesa` (lab, `#2225`): the remap of
     // split and merged cells whose old cell is degenerate
-    // (`spyres_next_star::remesh::DegenerateRemap`); unset: off.
+    // (`spyres_next_star::remesh::DegenerateRemap`); unset: pe (`#2383`).
     if let Some(w) =
         env.word("STAR_REMESH_DEGENERATE", &["off", "pe", "mesa"])?
     {
@@ -1402,17 +1230,289 @@ pub fn run_with(
         ops.as_deref() != Some("merge"),
         ops.as_deref() != Some("split"),
     );
+    // The start is loaded, built and relaxed after the `STAR_*` overrides,
+    // so the relaxes run under the same controls as the run (`#2225`).
+    // The capture's first model (`# first_model:` in its step dump; 1 when
+    // absent): the run starts from its snapshot and the frozen schedule
+    // from its step. When starting natively from a `.mod` or default ZAMS
+    // catalog, we load the model here so `first_model` and `dts` need no
+    // capture directory.
+    // A relaxation of the loaded model ran: MESA's
+    // `doing_first_model_of_run` (`init.f90:921`) was cleared by the first
+    // relax step (`evolve.f90:2366`), so the run's own first step remeshes
+    // (`evolve.f90:1883`).
+    let mut relaxed_start = false;
+    let loaded_mod = match &start_source {
+        Some(crate::intake::start::StartSource::SavedMod { spec, .. }) => {
+            // The model the case's `extras_controls` builds in place of the
+            // file (MESA writes it to the file, then loads it).
+            let built = match hooks.as_deref_mut() {
+                Some(h) => h.start_model(&cfg, &spec.overrides)?,
+                None => None,
+            };
+            let mod_net = match &built {
+                Some(lm) => lm.header.net_name.clone(),
+                None => {
+                    spyres_next_star::init_mod::read_mod_net_name(&spec.path)?
+                }
+            };
+            let mut loaded = if let Some(lm) = built {
+                if spec.overrides.net_change {
+                    return Err("a start model built by the case's extras \
+                                with a change of network is not done"
+                        .into());
+                }
+                cfg.set_network(&mod_net);
+                let sp = Species::of_net_in_dir(
+                    &cfg.net_name,
+                    cfg.special_rates.dir.as_deref(),
+                )
+                .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
+                // MESA's `star_write_model` of the built model, under the
+                // name the star job then loads.
+                let name = spec
+                    .path
+                    .file_name()
+                    .ok_or("the saved model's path has no file name")?;
+                let mut meta = spyres_next_star::write_mod::ModMeta::new(
+                    &mod_net,
+                    lm.header.initial_z,
+                );
+                meta.teff = lm.header.teff;
+                std::fs::create_dir_all(out)?;
+                spyres_next_star::write_mod::write_mod_file(
+                    &out.join(name),
+                    &lm.state,
+                    &sp,
+                    &meta,
+                )?;
+                lm
+            } else if !spec.overrides.net_change {
+                cfg.set_network(&mod_net);
+                let sp = Species::of_net_in_dir(
+                    &cfg.net_name,
+                    cfg.special_rates.dir.as_deref(),
+                )
+                .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
+                spyres_next_star::init_mod::load_mod_file(
+                    &spec.path,
+                    &sp,
+                    &spec.overrides,
+                )?
+            } else if mod_net != cfg.net_name {
+                let target_sp = Species::of_net_in_dir(
+                    &cfg.net_name,
+                    cfg.special_rates.dir.as_deref(),
+                )
+                .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
+                let old_sp = Species::of_net_in_dir(
+                    &mod_net,
+                    cfg.special_rates.dir.as_deref(),
+                )
+                .map_err(|e| format!("network {mod_net}: {e}"))?;
+                let no_change_ov = spyres_next_star::init_mod::StartOverrides {
+                    net_change: false,
+                    ..spec.overrides
+                };
+                let mut lm = spyres_next_star::init_mod::load_mod_file(
+                    &spec.path,
+                    &old_sp,
+                    &no_change_ov,
+                )?;
+                let mut old_cfg = cfg.clone();
+                old_cfg.set_network(&mod_net);
+                let old_micro = spyres_next_star::run::Micro::new(&old_cfg)?;
+                let (derived, _) = old_micro.evaluate(&lm.state)?;
+                let prof = spyres_next_star::mixing::face_profile_with::<Exact>(
+                    &lm.state,
+                    &derived,
+                    old_cfg.conv,
+                    &[],
+                );
+                let mlt_d: Vec<f64> =
+                    prof.iter().map(|p| p.1.d_mix.val()).collect();
+                spyres_next_star::init_mod::apply_net_change(
+                    &mut lm,
+                    &old_sp,
+                    &target_sp,
+                    &cfg.net_name,
+                    &spec.overrides,
+                    &mlt_d,
+                )?;
+                lm
+            } else {
+                let sp = Species::of_net_in_dir(
+                    &cfg.net_name,
+                    cfg.special_rates.dir.as_deref(),
+                )
+                .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
+                spyres_next_star::init_mod::load_mod_file(
+                    &spec.path,
+                    &sp,
+                    &spec.overrides,
+                )?
+            };
+            if let Some(rm) = &spec.relax_mass {
+                use spyres_next_star::relax::RelaxOp as _;
+                let target_msun = match rm.new_mass {
+                    Some(m) => m,
+                    None => {
+                        let sp = Species::of_net_in_dir(
+                            &cfg.net_name,
+                            cfg.special_rates.dir.as_deref(),
+                        )
+                        .map_err(|e| {
+                            format!("network {}: {e}", cfg.net_name)
+                        })?;
+                        spyres_next_star::relax_ops::RelaxMass::target_for_remove_h_env(
+                            &loaded.state,
+                            &sp,
+                            rm.remove_h_env_extra.unwrap_or(5e-3),
+                            cfg.report,
+                        )?
+                    }
+                };
+                let start_msun = (loaded.state.inner.m
+                    + loaded.state.dm.iter().sum::<f64>())
+                    / spyres_next_star::consts::M_SUN;
+                crate::intake::start::check_relax_mass_accretion(
+                    rm,
+                    start_msun,
+                    target_msun,
+                )?;
+                let mut op = spyres_next_star::relax_ops::RelaxMass::new(
+                    target_msun,
+                    rm.lg_max_abs_mdot,
+                );
+                // The loaded model is the first model of the run: the
+                // relax's first step does not remesh (`evolve.f90:1883`).
+                let mut rcfg = cfg.clone();
+                rcfg.first_model_of_run = true;
+                let (ro, _) = spyres_next_star::relax::relax::<Exact>(
+                    &rcfg,
+                    loaded.state,
+                    &mut op,
+                )?;
+                relaxed_start = true;
+                eprintln!(
+                    "relax {}: {} steps, wall {:.2} s ({})",
+                    op.name(),
+                    ro.steps,
+                    ro.wall_s,
+                    ro.stop
+                );
+                loaded.state = ro.final_state;
+                loaded.dt_next = Some(loaded.state.dt);
+            }
+            relaxed_start |= relax_surface(
+                &cfg,
+                &spec.relax_surface,
+                &mut loaded,
+                !relaxed_start,
+            )?;
+            Some(loaded)
+        }
+        Some(crate::intake::start::StartSource::Zams { spec, .. }) => {
+            let sp = Species::of_net_in_dir(
+                &cfg.net_name,
+                cfg.special_rates.dir.as_deref(),
+            )
+            .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
+            Some(spyres_next_star::init_zams::load_zams_file(
+                &spec.path, &sp, &spec.spec,
+            )?)
+        }
+        Some(crate::intake::start::StartSource::Capture { .. })
+        | Some(crate::intake::start::StartSource::PreMs { .. })
+        | Some(crate::intake::start::StartSource::InitialModel { .. })
+        | None => None,
+    };
+    if let Some(lm) = &loaded_mod {
+        spyres_next_star::run::guard_inner_boundary(
+            &lm.state.inner,
+            lm.header.v_center,
+        )?;
+    }
+    let loaded_prems = match &start_source {
+        Some(crate::intake::start::StartSource::PreMs { req, .. }) => {
+            Some(crate::intake::start::build_and_relax_pre_ms(&cfg, req)?)
+        }
+        Some(crate::intake::start::StartSource::InitialModel {
+            req, ..
+        }) => Some(crate::intake::start::build_and_relax_initial_model(
+            &cfg, req,
+        )?),
+        _ => None,
+    };
+    let first_model: u64 = if let Some(lm) = &loaded_mod {
+        lm.state.model_number + 1
+    } else if let Some(st) = &loaded_prems {
+        st.model_number + 1
+    } else {
+        std::fs::read_to_string(dir.join("stepdump.txt"))
+            .ok()
+            .and_then(|t| {
+                t.lines().find_map(|l| {
+                    l.strip_prefix("# first_model:")
+                        .and_then(|v| v.trim().parse().ok())
+                })
+            })
+            .unwrap_or(1)
+    };
+    // MESA stops once the model number reaches `max_model_number`; a
+    // non-negative `steps_to_take_before_terminate` sets it to the start
+    // model's number plus the steps (`run_star_support.f90:2014-2019`).
+    let model_limit = case.as_ref().and_then(|c| {
+        c.stops
+            .steps_to_take_before_terminate
+            .map(|n| first_model.saturating_sub(1).saturating_add(n))
+            .or(c.stops.max_model_number)
+    });
+    let max_steps = match model_limit {
+        Some(m) => arg_max_steps.min(max_steps_for_model_limit(first_model, m)),
+        None => arg_max_steps,
+    };
+    let dts: Vec<f64> = if let Some(lm) = &loaded_mod {
+        if mode.starts_with("frozen-dt") {
+            if dir == Path::new("-") && env.raw("STAR_DT_HISTORY").is_none() {
+                return Err(format!(
+                    "{native_start_label} with mode frozen-dt requires STAR_DT_HISTORY (or a capture dir)"
+                )
+                .into());
+            }
+            frozen_dts(&env, dir, first_model)?
+        } else if env.raw("STAR_DT_HISTORY").is_some() {
+            frozen_dts(&env, dir, first_model)?
+        } else {
+            vec![crate::intake::start::initial_dt_for_mod(lm, &intake_limits)]
+        }
+    } else if let Some(st) = &loaded_prems {
+        if mode.starts_with("frozen-dt") || env.raw("STAR_DT_HISTORY").is_some()
+        {
+            frozen_dts(&env, dir, first_model)?
+        } else {
+            vec![st.dt]
+        }
+    } else {
+        frozen_dts(&env, dir, first_model)?
+    };
+    if frozen_dt {
+        cfg.schedule = dts
+            .iter()
+            .flat_map(|d| std::iter::repeat_n(d / split as f64, split))
+            .collect();
+    }
+    // The network's species: the capture must hold the same species in
+    // the same order.
+    let species =
+        Species::of_net_in_dir(&cfg.net_name, cfg.special_rates.dir.as_deref())
+            .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
     // Always record the last step's face values so the end profile
     // includes `mixing_type` without requiring `STAR_FACE_LOG=1`.
     let _ = on("STAR_FACE_LOG")?;
     let face_log: Option<spyres_next_star::mixing::FaceLog> =
         Some(spyres_next_star::mixing::FaceLog::default());
     cfg.face_log.clone_from(&face_log);
-    // The network's species: the capture must hold the same species in
-    // the same order.
-    let species =
-        Species::of_net_in_dir(&cfg.net_name, cfg.special_rates.dir.as_deref())
-            .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
     let start_initial_z = loaded_mod.as_ref().map(|lm| lm.header.initial_z);
     let start_energy_err = loaded_mod
         .as_ref()
@@ -1424,7 +1524,8 @@ pub fn run_with(
     // A saved model or default ZAMS catalog starts a run: MESA does not remesh
     // before its first step (`star/private/evolve.f90:1883`); a captured state
     // is taken later in a run and is remeshed as any step.
-    cfg.first_model_of_run = is_first_model_of_run(start_source.as_ref());
+    cfg.first_model_of_run =
+        is_first_model_of_run(start_source.as_ref()) && !relaxed_start;
     let mut start = match (loaded_mod, loaded_prems) {
         (Some(lm), _) => lm.state,
         (None, Some(st)) => st,
@@ -2721,6 +2822,7 @@ fn run_exit_error(
 const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_A21_BALANCE", Form::Words(&["as-mesa", "conserving"])),
     ("STAR_ALLOW_MISSING", Form::Text),
+    ("STAR_ATM_KAP_ITERATE", Form::Flag),
     ("STAR_BUDGET", Form::Flag),
     ("STAR_CACHE", Form::Real),
     ("STAR_CACHE_COMP", Form::Real),
@@ -3301,7 +3403,9 @@ mod tests {
         assert_eq!(max_steps_for_model_limit(1, 20), 20);
         assert_eq!(max_steps_for_model_limit(1, 200), 200);
         assert_eq!(max_steps_for_model_limit(393, 400), 8);
-        assert_eq!(max_steps_for_model_limit(21, 20), 0);
+        // At or past the limit at the start: one step, then the stop.
+        assert_eq!(max_steps_for_model_limit(21, 20), 1);
+        assert_eq!(max_steps_for_model_limit(22, 20), 1);
         assert_eq!(max_steps_for_model_limit(0, 20), 20);
     }
 }

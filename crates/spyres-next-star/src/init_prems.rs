@@ -270,7 +270,13 @@ fn midq_index(dq: &[f64]) -> usize {
     best
 }
 
-fn normalize_dqs(dq: &mut [f64]) -> Result<(), StarError> {
+/// MESA's `normalize_dqs` (`star/private/star_utils.f90:669-709`):
+/// rescales `dq` to sum to 1, summing from the surface and from the centre
+/// to the largest cell.
+///
+/// # Errors
+/// When a `dq` is not positive.
+pub fn normalize_dqs(dq: &mut [f64]) -> Result<(), StarError> {
     let nz = dq.len();
     if nz == 0 {
         return Ok(());
@@ -291,7 +297,10 @@ fn normalize_dqs(dq: &mut [f64]) -> Result<(), StarError> {
     Ok(())
 }
 
-fn set_qs(q: &mut [f64], dq: &[f64]) {
+/// MESA's `set_qs` (`star/private/star_utils.f90:712-752`) without the
+/// optional normalisation: `q` from the surface by `dq`, or from both
+/// ends to the largest cell when that leaves `[0, 1]`.
+pub fn set_qs(q: &mut [f64], dq: &[f64]) {
     let nz = dq.len();
     if nz == 0 {
         return;
@@ -321,7 +330,7 @@ fn set_qs(q: &mut [f64], dq: &[f64]) {
     }
 }
 
-#[allow(clippy::too_many_lines)]
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn standard_metals_xa(
     chem_id: &[usize],
     catalog: &NuclideCatalog,
@@ -330,6 +339,36 @@ pub(crate) fn standard_metals_xa(
     he3: f64,
     he4_in: f64,
     which_zfracs: i32,
+    dump_missing: bool,
+) -> Result<Vec<f64>, StarError> {
+    standard_metals_xa_with(
+        chem_id,
+        catalog,
+        [h1_in, h2, he3, he4_in],
+        which_zfracs,
+        None,
+        dump_missing,
+    )
+}
+
+/// MESA's `get_xa_for_standard_metals`
+/// (`star/private/adjust_xyz.f90:1001-1092`) for frozen chemical ids
+/// `chem_id`, mass fractions `[h1, h2, he3, he4]`, `which_zfracs` (a solar
+/// scale by MESA's id, `0` for the custom fractions `custom` by element
+/// `Z - 1`, which must then be given, anything else for no metals) and
+/// `dump_missing` (`dump_missing_into_heaviest`).
+///
+/// # Errors
+/// When the fractions are invalid, the custom fractions are missing, do
+/// not add to 1 within `1e-6` or one is negative, or `h1` is not in the
+/// network.
+#[allow(clippy::too_many_lines)]
+pub(crate) fn standard_metals_xa_with(
+    chem_id: &[usize],
+    catalog: &NuclideCatalog,
+    [h1_in, h2, he3, he4_in]: [f64; 4],
+    which_zfracs: i32,
+    custom: Option<&[f64; NUM_CHEM_ELEMENTS]>,
     dump_missing: bool,
 ) -> Result<Vec<f64>, StarError> {
     let (mut h1, mut he4) = (h1_in, he4_in);
@@ -342,10 +381,27 @@ pub(crate) fn standard_metals_xa(
             solar_element_zfrac(scale, catalog)
         }
         0 => {
-            return Err(StarError::Model(String::from(
-                "init_prems: custom pre_ms_initial_zfracs = 0 is not \
-                 implemented",
-            )));
+            let Some(z) = custom else {
+                return Err(StarError::Model(String::from(
+                    "init_prems: custom pre_ms_initial_zfracs = 0 is not \
+                     implemented",
+                )));
+            };
+            // `Custom_zfracs` (`adjust_xyz.f90:1029-1068`).
+            let sum: f64 = z.iter().sum();
+            if (sum - 1.0).abs() > 1e-6 {
+                return Err(StarError::Model(format!(
+                    "bad sum(zfrac) for specified z fractions: {sum}"
+                )));
+            }
+            if let Some((i, v)) = z.iter().enumerate().find(|(_, &v)| v < 0.0) {
+                return Err(StarError::Model(format!(
+                    "zfrac({}) = {v} is negative",
+                    i + 1
+                )));
+            }
+            let sum: f64 = z.iter().sum();
+            z.map(|v| v / sum)
         }
         other => {
             if (1.0 - (h1 + h2 + he3 + he4)).abs() < 1.0e-8 {

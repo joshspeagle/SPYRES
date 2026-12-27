@@ -1030,7 +1030,8 @@ impl CompiledNetwork {
     /// and `ye` of `x` (`pre`), formed as this network forms them
     /// (`get_composition_info_from_props` on the species of
     /// [`CompiledNetwork::species_props`], partials skipped), so that the
-    /// composition moments are not formed twice; the same bits.
+    /// composition moments are not formed twice; the same bits. With
+    /// output factors other than `1` it is [`CompiledNetwork::eval_zone`].
     ///
     /// # Errors
     /// As [`CompiledNetwork::eval_zone`].

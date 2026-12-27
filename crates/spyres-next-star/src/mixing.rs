@@ -330,6 +330,10 @@ pub struct ConvectiveMixing {
     pub glitches: Option<Glitches>,
     /// MESA's `set_min_D_mix` (`None`: off, MESA's default).
     pub min_d_mix: Option<MinDMix>,
+    /// `T_mix_limit` (K; default `0`, off): the convective envelope
+    /// above that temperature mixed to the surface
+    /// ([`crate::mixinfo::MixTable::mix_envelope`]).
+    pub t_mix_limit: f64,
     /// MESA's `mlt_make_surface_no_mixing` (default off): the surface face
     /// of the mixing table does not mix
     /// ([`crate::mixinfo::MixTable::set_surface_no_mixing`]). Acts only
@@ -925,6 +929,7 @@ impl ConvectiveMixing {
             species: Vec::new(),
             glitches: None,
             min_d_mix: None,
+            t_mix_limit: 0.0,
             surface_no_mixing: false,
         }
     }
@@ -969,6 +974,7 @@ impl ConvectiveMixing {
             species: Vec::new(),
             glitches: None,
             min_d_mix: None,
+            t_mix_limit: 0.0,
             surface_no_mixing: false,
         }
     }

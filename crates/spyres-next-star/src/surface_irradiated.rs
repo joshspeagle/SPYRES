@@ -48,6 +48,13 @@ pub struct Irradiated {
     /// `atm_irradiated_kap_v_div_kap_th`: used for `kap_v / kap` when
     /// positive.
     pub kap_v_div_kap_th: f64,
+    /// The boundary takes the outer cell's opacity at the current iterate,
+    /// with its partials; `true` by default. Departure from MESA
+    /// (#2382): MESA takes the opacity at the start of the step on every
+    /// iteration after the first (`opacity_start(1)`,
+    /// `atm_support.f90:768-772`), which lags the boundary by a step;
+    /// `false` keeps MESA's choice.
+    pub kap_at_iterate: bool,
 }
 
 impl Irradiated {
@@ -65,7 +72,11 @@ impl Irradiated {
             } else {
                 ""
             }
-        )
+        ) + if self.kap_at_iterate {
+            " (opacity at the iterate, #2382)"
+        } else {
+            " (opacity at the start of the step, MESA)"
+        }
     }
 }
 
@@ -80,10 +91,10 @@ fn e2<R: Real>(x: R) -> Result<R, SurfaceError> {
 
 /// The optical depth of the atmosphere's base, `P_surf kap / g`, with
 /// `g = G m / r^2` (`eval_Teff_g`, `atm_utils.f90:72-87`).
-fn tau_of<R: Real>(s: &Irradiated, kap: f64, r: R, m: f64) -> R {
+fn tau_of<R: Real>(s: &Irradiated, kap: R, r: R, m: f64) -> R {
     let c = R::cst;
     let g = c(G * m) / (r * r);
-    c(s.p_surf * kap) / g
+    c(s.p_surf) * kap / g
 }
 
 /// `(ln T_surf, ln P_surf)` at the base of the atmosphere for the surface
@@ -104,6 +115,23 @@ pub fn irradiated_surface<R: Real>(
     r: R,
     m: f64,
 ) -> Result<(R, R), SurfaceError> {
+    irradiated_surface_kap(s, R::cst(kap), lum, r, m)
+}
+
+/// [`irradiated_surface`] with the opacity `kap` (cm^2 g^-1) as a value
+/// of the dual type: with [`Irradiated::kap_at_iterate`], the outer
+/// cell's opacity on the current iterate with its partials.
+///
+/// # Errors
+///
+/// As [`irradiated_surface`].
+pub fn irradiated_surface_kap<R: Real>(
+    s: &Irradiated,
+    kap: R,
+    lum: R,
+    r: R,
+    m: f64,
+) -> Result<(R, R), SurfaceError> {
     let c = R::cst;
     if !(lum.val() > 0.0 && r.val() > 0.0 && m > 0.0) {
         return Err(SurfaceError::NonPositive);
@@ -112,11 +140,11 @@ pub fn irradiated_surface<R: Real>(
     let t_int = (lum / (c(FOUR_PI) * r * r * c(SIGMA_SB))).pow(c(0.25));
     let tau = tau_of(s, kap, r, m);
     let gamma_eff = if s.kap_v_div_kap_th > 0.0 {
-        s.kap_v_div_kap_th
+        c(s.kap_v_div_kap_th)
     } else {
-        s.kap_v / kap
+        c(s.kap_v) / kap
     };
-    let x = c(gamma_eff) * tau;
+    let x = gamma_eff * tau;
     let e2 = e2(x)?;
     let two_thirds = c(2.0 / 3.0);
     let f_1 = c(2.0) * (c(1.0) + (x / c(2.0) - c(1.0)) * (-x).exp()) * tau
@@ -140,14 +168,8 @@ pub fn irradiated_surface<R: Real>(
 /// with the start-of-step outer opacity `kap`.
 #[must_use]
 pub fn tau_factor(s: &Irradiated, kap: f64, r: f64, m: f64) -> f64 {
-    tau_of(
-        s,
-        kap,
-        spyres_next_num::Plain::<spyres_next_num::Exact>::new(r),
-        m,
-    )
-    .val()
-        / s.base.relation.tau_base()
+    type P = spyres_next_num::Plain<spyres_next_num::Exact>;
+    tau_of(s, P::cst(kap), P::new(r), m).val() / s.base.relation.tau_base()
 }
 
 #[cfg(test)]
@@ -172,6 +194,7 @@ mod tests {
             p_surf: 1e6,
             kap_v: 4e-3,
             kap_v_div_kap_th: 0.0,
+            kap_at_iterate: false,
         }
     }
 
@@ -215,6 +238,90 @@ mod tests {
             2e30,
         );
         assert!(r.is_err());
+    }
+
+    /// With the opacity at the iterate (`#2382`) the boundary's partials
+    /// in `kap`, `L` and `r` match central finite differences, on both
+    /// branches of `gamma` (`kap_v / kap`, and `kap_v_div_kap_th`).
+    #[test]
+    fn the_partials_of_the_boundary_at_the_iterate_opacity_match_finite_differences(
+    ) {
+        use crate::dual::Dual;
+        type D = Dual<Exact, 3>;
+        let m = 1.9e30;
+        let x0 = [1e-2, 3e26, 1e10];
+        for ratio in [0.0, 0.4] {
+            let mut s = atm(1500.0);
+            s.kap_v_div_kap_th = ratio;
+            s.kap_at_iterate = true;
+            let f = |x: [f64; 3]| {
+                let (t, p) = super::irradiated_surface_kap(
+                    &s,
+                    P::new(x[0]),
+                    P::new(x[1]),
+                    P::new(x[2]),
+                    m,
+                )
+                .unwrap();
+                [t.val(), p.val()]
+            };
+            let (t, p) = super::irradiated_surface_kap(
+                &s,
+                D::var(x0[0], 0),
+                D::var(x0[1], 1),
+                D::var(x0[2], 2),
+                m,
+            )
+            .unwrap();
+            for i in 0..3 {
+                let h = 1e-6 * x0[i];
+                let (mut up, mut dn) = (x0, x0);
+                up[i] += h;
+                dn[i] -= h;
+                let (fu, fd) = (f(up), f(dn));
+                for (j, d) in [t.d[i], p.d[i]].into_iter().enumerate() {
+                    let fdv = (fu[j] - fd[j]) / (2.0 * h);
+                    let scale = fdv.abs().max(1e-30 / x0[i]);
+                    assert!(
+                        (d - fdv).abs() <= 1e-6 * scale,
+                        "ratio {ratio} input {i} output {j}: {d:e} vs {fdv:e}"
+                    );
+                }
+            }
+            // `ln P_surf` is fixed by `P_surf`: no partials.
+            assert_eq!(p.d, [0.0; 3]);
+            assert!(t.d[0] != 0.0, "the opacity must enter");
+        }
+    }
+
+    /// MESA's path (`kap_at_iterate` false) takes the start-of-step
+    /// opacity as a constant: at the same opacity value it gives the same
+    /// bits as the iterate path, with no partial in the opacity.
+    #[test]
+    fn the_start_of_step_opacity_gives_the_same_bits_and_no_opacity_partial() {
+        use crate::dual::Dual;
+        type D = Dual<Exact, 3>;
+        let (kap, lum, r, m) = (1e-2, 3e26, 1e10, 1.9e30);
+        for ratio in [0.0, 0.4] {
+            let mut s = atm(1500.0);
+            s.kap_v_div_kap_th = ratio;
+            let (t0, p0) =
+                irradiated_surface(&s, kap, D::var(lum, 1), D::var(r, 2), m)
+                    .unwrap();
+            let (t1, p1) = super::irradiated_surface_kap(
+                &s,
+                D::var(kap, 0),
+                D::var(lum, 1),
+                D::var(r, 2),
+                m,
+            )
+            .unwrap();
+            assert_eq!(t0.v.to_bits(), t1.v.to_bits());
+            assert_eq!(p0.v.to_bits(), p1.v.to_bits());
+            assert_eq!(t0.d[0], 0.0);
+            assert_eq!(t0.d[1].to_bits(), t1.d[1].to_bits());
+            assert_eq!(t0.d[2].to_bits(), t1.d[2].to_bits());
+        }
     }
 
     #[test]

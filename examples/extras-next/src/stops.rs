@@ -522,7 +522,7 @@ impl StarHooks for InertPartStop {
 
 /// Parses an integer namelist value as the intake shows it; unset is
 /// MESA's default 0.
-fn int(values: &dyn CaseValues, name: &str) -> Result<i64, String> {
+pub(crate) fn int(values: &dyn CaseValues, name: &str) -> Result<i64, String> {
     match values.value(name) {
         None => Ok(0),
         Some(v) if v == "(default)" || v == "(unset)" => Ok(0),
@@ -535,7 +535,7 @@ fn int(values: &dyn CaseValues, name: &str) -> Result<i64, String> {
 
 /// Parses a real namelist value as the intake shows it (`0.0`, `1e0`,
 /// `(default)` for an unset entry, which is MESA's 0).
-fn real(values: &dyn CaseValues, name: &str) -> Result<f64, String> {
+pub(crate) fn real(values: &dyn CaseValues, name: &str) -> Result<f64, String> {
     match values.value(name) {
         None => Ok(0.0),
         Some(v) if v == "(default)" || v == "(unset)" => Ok(0.0),
@@ -548,7 +548,10 @@ fn real(values: &dyn CaseValues, name: &str) -> Result<f64, String> {
 
 /// Parses a logical namelist value as the intake shows it; unset is
 /// MESA's default `.false.`.
-fn logical(values: &dyn CaseValues, name: &str) -> Result<bool, String> {
+pub(crate) fn logical(
+    values: &dyn CaseValues,
+    name: &str,
+) -> Result<bool, String> {
     match values.value(name) {
         None => Ok(false),
         Some(v) if v == "(default)" || v == "(unset)" => Ok(false),

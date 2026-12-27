@@ -16,8 +16,8 @@
 //! error norm (`yscal_e = None`): the work model counts only the `n`
 //! abundances and the polynomial extrapolation is per component.
 
+use crate::lu::{getf2, getrs1, LuPattern};
 use spyres_math::{f_max_mesa, f_min_mesa};
-use spyres_mtx::mtx_solve::{my_getf2, my_getrs1};
 use spyres_net::burn_stepper::net_pzextr;
 use spyres_net::NetError;
 
@@ -49,6 +49,7 @@ pub struct QuadStifbsState {
     ytemp: Vec<f64>,
     d_pz: Vec<f64>,
     indx: Vec<i32>,
+    pat: LuPattern,
 }
 
 impl Default for QuadStifbsState {
@@ -72,6 +73,7 @@ impl Default for QuadStifbsState {
             ytemp: Vec::new(),
             d_pz: Vec::new(),
             indx: Vec::new(),
+            pat: LuPattern::default(),
         }
     }
 }
@@ -239,7 +241,7 @@ where
                 &mut state.yseq,
                 (dfdy, g),
                 dmat,
-                &mut state.indx,
+                (&mut state.indx, &mut state.pat),
                 (&mut state.del, &mut state.ytemp),
                 work,
                 derivs,
@@ -351,13 +353,13 @@ fn solve_quad(
     nvar: usize,
     h: f64,
     dmat: &[f64],
-    indx: &[i32],
+    (indx, pat): (&[i32], &LuPattern),
     g: &[f64],
     b: &mut [f64],
 ) -> Result<(), NetError> {
     let (bs, be) = b.split_at_mut(nvar);
-    let info = my_getrs1(nvar, &dmat[..nvar * nvar], nvar, indx, bs)
-        .map_err(|e| NetError::IntegrationError(e.to_string()))?;
+    let info = getrs1(nvar, &dmat[..nvar * nvar], indx, bs, pat)
+        .map_err(NetError::IntegrationError)?;
     if info != 0 {
         return Err(NetError::IntegrationError(format!(
             "my_getrs1 failed in simpr with info={info}"
@@ -384,7 +386,7 @@ fn simpr_quad<W, D>(
     yout: &mut [f64],
     (dfdy, g): (&[f64], &[f64]),
     dmat: &mut [f64],
-    indx: &mut [i32],
+    (indx, pat): (&mut [i32], &mut LuPattern),
     (del, ytemp): (&mut [f64], &mut [f64]),
     work: &mut W,
     derivs: &mut D,
@@ -401,8 +403,8 @@ where
         dmat[j * nvar + j] += 1.0;
     }
     let mut info = 0_i32;
-    my_getf2(nvar, &mut dmat[..nvar * nvar], nvar, indx, &mut info)
-        .map_err(|e| NetError::IntegrationError(e.to_string()))?;
+    getf2(nvar, &mut dmat[..nvar * nvar], indx, &mut info, pat)
+        .map_err(NetError::IntegrationError)?;
     if info != 0 {
         return Err(NetError::IntegrationError(format!(
             "my_getf2 failed in simpr with info={info}"
@@ -412,7 +414,7 @@ where
     for i in 0..m {
         yout[i] = h * dydx[i];
     }
-    solve_quad(nvar, h, dmat, indx, g, yout)?;
+    solve_quad(nvar, h, dmat, (indx, pat), g, yout)?;
     del[..m].copy_from_slice(&yout[..m]);
     for i in 0..m {
         ytemp[i] = y[i] + del[i];
@@ -424,7 +426,7 @@ where
         for i in 0..m {
             yout[i] = h * yout[i] - del[i];
         }
-        solve_quad(nvar, h, dmat, indx, g, yout)?;
+        solve_quad(nvar, h, dmat, (indx, pat), g, yout)?;
         for i in 0..m {
             del[i] += 2.0_f64 * yout[i];
             ytemp[i] += del[i];
@@ -436,7 +438,7 @@ where
     for i in 0..m {
         yout[i] = h * yout[i] - del[i];
     }
-    solve_quad(nvar, h, dmat, indx, g, yout)?;
+    solve_quad(nvar, h, dmat, (indx, pat), g, yout)?;
     for i in 0..m {
         yout[i] += ytemp[i];
     }

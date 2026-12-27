@@ -834,12 +834,16 @@ fn t_tau_rows<R: Real>(
         None => None,
     };
     if let Surface::Irradiated(irr) = &z.surface {
-        let surf = crate::surface_irradiated::irradiated_surface(
-            irr,
-            z.kap_start_surface,
-            own.lum,
-            r,
-            z.mass,
+        // Departure from MESA (#2382): the opacity at the iterate, with
+        // its partials, where MESA takes `opacity_start(1)` after the
+        // first iteration (`atm_support.f90:768-772`).
+        let kap = if irr.kap_at_iterate {
+            own.kap
+        } else {
+            R::cst(z.kap_start_surface)
+        };
+        let surf = crate::surface_irradiated::irradiated_surface_kap(
+            irr, kap, own.lum, r, z.mass,
         )?;
         return Ok(crate::surface::surface_residuals(
             own.ln_p, own.ln_t, grad_t, surf, r, z.mass, z.dm,

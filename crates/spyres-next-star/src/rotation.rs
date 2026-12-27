@@ -608,6 +608,9 @@ pub struct MeshRotation {
     /// The angular momentum the try's mass change took out, shared with
     /// the run.
     pub ledger: JLedger,
+    /// `omega_function_weight` of the omega mesh function
+    /// ([`crate::rotation_mesh`]); `0`: off.
+    pub omega_function_weight: f64,
 }
 
 /// Total angular momentum of `state` (g cm^2 s^-1), MESA's
@@ -781,6 +784,7 @@ pub fn install(
         record,
         adjust_j_q,
         ledger: ledger.clone(),
+        omega_function_weight: 0.0,
     });
     ledger
 }

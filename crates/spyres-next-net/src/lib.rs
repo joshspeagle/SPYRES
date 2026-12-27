@@ -24,6 +24,7 @@ pub mod a21_trace;
 pub mod a21net;
 pub mod a21sym;
 pub mod burn_quad;
+pub mod lu;
 pub mod math;
 pub mod net;
 pub mod provider;

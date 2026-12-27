@@ -312,11 +312,12 @@ pub struct StarConfig {
     /// ([`crate::remesh::MeshControls::merge_if_dlnr_too_small`]; `false`,
     /// MESA's default).
     pub mesh_merge_if_dlnr_too_small: bool,
-    /// The case asks for an accreted composition other than the surface's
-    /// (`accrete_same_as_surface = .false.`), which the engine does not
-    /// build: the run stops with an error where mass would be added
-    /// (`adjust_mass.f90:386-388`). `false` by default.
-    pub accretion_guard: bool,
+    /// The composition of accreted matter when it is not the surface's
+    /// (`accrete_same_as_surface = .false.`): MESA's
+    /// `get_xa_for_accretion` from these controls
+    /// (`adjust_mass.f90:381-394`, `adjust_xyz.f90:910-947`). `None`, the
+    /// default, accretes the surface composition.
+    pub accretion: Option<crate::accretion::AccretionComposition>,
     /// MESA's no-split guard for cells thinner than `2 mesh_min_dlnR` in
     /// the targets planner
     /// ([`crate::remesh::MeshControls::no_split_thin`]; `false` default).
@@ -346,6 +347,9 @@ pub struct StarConfig {
     /// MESA's `set_min_D_mix` (`None`: off, MESA's default)
     /// ([`crate::mixing::ConvectiveMixing::min_d_mix`]).
     pub min_d_mix: Option<crate::glitches::MinDMix>,
+    /// `T_mix_limit` (K; `0`, MESA's default: off)
+    /// ([`crate::mixing::ConvectiveMixing::t_mix_limit`]).
+    pub t_mix_limit: f64,
     /// MESA's `mlt_make_surface_no_mixing` (default off): the surface face
     /// of the mixing table does not mix
     /// ([`crate::mixing::ConvectiveMixing::surface_no_mixing`]).
@@ -376,9 +380,8 @@ pub struct StarConfig {
     /// Lab (`#2225`): plan the mesh by MESA's planner
     /// ([`crate::remesh::StarMesh::mesa_planner`]); `false` by default.
     pub mesh_mesa_planner: bool,
-    /// Lab (`#2225`): the remap of split and merged cells whose old cell
-    /// is degenerate ([`crate::remesh::DegenerateRemap`]); `Off` by
-    /// default.
+    /// The remap of split and merged cells whose old cell is degenerate
+    /// ([`crate::remesh::DegenerateRemap`]); `Pe` by default (`#2383`).
     pub mesh_degenerate: crate::remesh::DegenerateRemap,
     /// MESA's `min_dq_for_xa` for MESA's planner
     /// ([`crate::remesh::MeshControls::mesa_min_dq_for_xa`], default
@@ -811,6 +814,7 @@ impl StarConfig {
             || self.overshoot.is_on()
             || self.min_d_mix.is_some()
             || self.predictive.is_on()
+            || self.t_mix_limit > 0.0
     }
 
     /// Settings for a network, `Zbase` and mixing-length `alpha`, with
@@ -879,13 +883,14 @@ impl StarConfig {
             overshoot: crate::overshoot::Overshoot::default(),
             glitches: None,
             min_d_mix: None,
+            t_mix_limit: 0.0,
             surface_no_mixing: false,
             predictive: crate::predictive::Predictive::new_setup_default(),
             boundary_origin: BoundaryOrigin::NewSetupDefault,
             remesh_once: false,
             first_model_of_run: false,
             mesh_mesa_planner: false,
-            mesh_degenerate: crate::remesh::DegenerateRemap::Off,
+            mesh_degenerate: crate::remesh::DegenerateRemap::Pe,
             mesh_mesa_min_dq_for_xa: 1e-14,
             mesh_max_delta_x_for_merge: 0.1,
             mesh_ops: (true, true),
@@ -951,7 +956,7 @@ impl StarConfig {
             non_nuc_neu_factor: 1.0,
             max_number_retries: None,
             mesh_merge_if_dlnr_too_small: false,
-            accretion_guard: false,
+            accretion: None,
             mesh_no_split_thin: false,
             remap_ln_t_fault: 0.0,
             kinetic_balance_fault: false,
@@ -1649,6 +1654,7 @@ impl StarConfig {
                     .collect();
                 t.glitches = self.glitches;
                 t.min_d_mix = self.min_d_mix;
+                t.t_mix_limit = self.t_mix_limit;
                 t.surface_no_mixing = self.surface_no_mixing;
                 t.keep_first_pass_d =
                     self.keep_first_pass_d && self.corrector.is_on();
@@ -1801,6 +1807,7 @@ impl StarConfig {
             overshoot,
             glitches,
             min_d_mix,
+            t_mix_limit,
             surface_no_mixing,
             predictive,
             boundary_origin,
@@ -1862,7 +1869,7 @@ impl StarConfig {
             non_nuc_neu_factor,
             max_number_retries,
             mesh_merge_if_dlnr_too_small,
-            accretion_guard,
+            accretion,
             mesh_no_split_thin,
             remap_ln_t_fault,
             kinetic_balance_fault,
@@ -1965,6 +1972,7 @@ impl StarConfig {
             ("overshoot", d(overshoot)),
             ("glitches", d(glitches)),
             ("min_d_mix", d(min_d_mix)),
+            ("t_mix_limit", d(t_mix_limit)),
             ("surface_no_mixing", d(surface_no_mixing)),
             ("predictive", d(predictive)),
             (
@@ -2034,7 +2042,7 @@ impl StarConfig {
                 "mesh_merge_if_dlnr_too_small",
                 d(mesh_merge_if_dlnr_too_small),
             ),
-            ("accretion_guard", d(accretion_guard)),
+            ("accretion", d(accretion)),
             ("mesh_no_split_thin", d(mesh_no_split_thin)),
             ("remap_ln_t_fault", d(remap_ln_t_fault)),
             ("kinetic_balance_fault", d(kinetic_balance_fault)),

@@ -8,7 +8,7 @@
 //! operation's `check_model` says it is done, and then puts the age, the
 //! model number and the next step back (`restore_stuff`), so the relaxed
 //! model starts the run where the unrelaxed one would have. The changes
-//! every relax makes are [`RelaxControls`]: `setup_before_relax`
+//! a relax makes are [`RelaxControls`]: `setup_before_relax`
 //! (`:3878-3903`: no composition change by burning, no age limit,
 //! `max_timestep_factor = 2`, winds off) and `do_internal_evolve` itself
 //! (`:76-138`: no history, `relax_max_number_retries`, `'TDC'` run as
@@ -48,6 +48,7 @@ use crate::species::Species;
 /// What MESA's relax loop changes for its own run, before the operation's
 /// [`RelaxOp::configure`].
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct RelaxControls {
     /// A limit on the relax's models, counted from its own model `0`;
     /// `None` (default) for none, which is MESA's. MESA's operations set
@@ -81,6 +82,14 @@ pub struct RelaxControls {
     pub max_retries: u64,
     /// `restore_at_end`: the age, model number and next step are put back.
     pub restore_at_end: bool,
+    /// Whether the operation's `before_evolve` calls `setup_before_relax`
+    /// (`relax.f90:3878-3887`); `true` by default. Without it
+    /// (`relax_tau_factor`, `relax_irradiation`: `:1442-1451`,
+    /// `:1800-1809`) the run's `dxdt_nuc_factor` and
+    /// `max_timestep_factor` stay, and [`RelaxControls::burn_composition`]
+    /// and [`RelaxControls::max_timestep_factor`] are not applied; winds
+    /// are off either way (`turn_off_winds`).
+    pub setup_before_relax: bool,
 }
 
 impl RelaxControls {
@@ -96,6 +105,7 @@ impl RelaxControls {
             mixing: true,
             max_retries: 300,
             restore_at_end: true,
+            setup_before_relax: true,
         }
     }
 }
@@ -329,14 +339,20 @@ fn relax_config(
         c.mesa_controls.mix_factor = 0.0;
     }
     // `dxdt_nuc_factor = 0d0` (`:3880`): the composition solve and the
-    // `dX_nuc_drop` limit both read it.
-    c.burn_composition = ctl.burn_composition;
+    // `dX_nuc_drop` limit both read it. Without `setup_before_relax` the
+    // run's burning stays.
+    let burn = if ctl.setup_before_relax {
+        ctl.burn_composition
+    } else {
+        c.burn_composition
+    };
+    c.burn_composition = burn;
     // Both switches act in the coupled composition solve.
-    if (!ctl.burn_composition || !ctl.mixing) && !c.coupled_composition {
+    if (!burn || !ctl.mixing) && !c.coupled_composition {
         c.coupled_composition = true;
         swapped.push("coupled_composition false -> true".to_owned());
     }
-    if !ctl.burn_composition {
+    if !burn {
         c.mesa_controls.dxdt_nuc_factor = 0.0;
         // The settings that carry burning outside the coupled solve
         // ([`StarConfig::burn_composition`]) give way for the relax: the
@@ -367,10 +383,12 @@ fn relax_config(
     c.reimers_eta = 0.0;
     // `max_age` 1d50 and no stop conditions: the relax mode of the loop.
     c.stops = crate::stops::Stops::default();
-    c.mesa_controls.max_timestep_factor = ctl.max_timestep_factor;
-    c.max_growth = ctl
-        .max_timestep_factor
-        .max(c.mesa_controls.max_timestep_factor_at_high_t);
+    if ctl.setup_before_relax {
+        c.mesa_controls.max_timestep_factor = ctl.max_timestep_factor;
+        c.max_growth = ctl
+            .max_timestep_factor
+            .max(c.mesa_controls.max_timestep_factor_at_high_t);
+    }
     if let Some(dt) = ctl.max_dt {
         c.mesa_controls.max_timestep = dt;
         c.mesa_controls.max_years_for_timestep = dt / YEAR;

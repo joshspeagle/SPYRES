@@ -321,3 +321,48 @@ fn every_rotation_coefficient_of_conserve_angular_momentum_is_mesas_bit_for_bit(
 fn every_rotation_coefficient_of_high_rot_darkening_is_mesas_bit_for_bit() {
     check("high_rot_darkening");
 }
+
+/// The omega mesh function ([`spyres_next_star::rotation_mesh`]) reads
+/// `omega` formed from `j_rot` on the radii and masses (`set_i_rot`,
+/// `set_omega`); MESA's own `s% omega` at each dumped call of
+/// `conserve_angular_momentum` (rotation without `w_div_wc_flag`) is that
+/// value bit for bit.
+#[test]
+fn omega_formed_from_j_rot_is_mesas_omega_bit_for_bit() {
+    use spyres_next_num::Exact;
+    use spyres_next_star::rotation::{RotationControls, RotationInfo};
+    let Some(dir) = dump_dir() else {
+        return;
+    };
+    let dir = dir.join("conserve_angular_momentum").join("rotdump");
+    let (mut calls, mut faces) = (0, 0);
+    for e in std::fs::read_dir(&dir).expect("rotdump") {
+        let p = e.expect("entry").path();
+        if !p.file_name().unwrap().to_string_lossy().starts_with('c') {
+            continue;
+        }
+        for b in read(&p).iter().filter(|b| b.tag == "rmix_in") {
+            let info = RotationInfo::form::<Exact>(
+                b.col("r"),
+                b.col("m"),
+                b.col("j_rot"),
+                b.col("cgrav")[0],
+                &RotationControls::default(),
+            );
+            for (k, (g, w)) in info.omega.iter().zip(b.col("omega")).enumerate()
+            {
+                assert_eq!(
+                    g.to_bits(),
+                    w.to_bits(),
+                    "{}: face {}: {g:e} vs MESA {w:e}",
+                    p.display(),
+                    k + 1
+                );
+            }
+            calls += 1;
+            faces += info.omega.len();
+        }
+    }
+    println!("{calls} calls, {faces} faces");
+    assert!(calls > 0, "no rmix_in blocks");
+}

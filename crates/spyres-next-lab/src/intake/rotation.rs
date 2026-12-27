@@ -369,6 +369,11 @@ const EVOLVED: &[(&str, &str, &str)] = &[
     ("controls", "premix_omega", "evolve.f90:648-650"),
     (
         "controls",
+        "omega_function_weight",
+        "mesh_functions.f90:84, 168, 257-260",
+    ),
+    (
+        "controls",
         "angular_momentum_error_warn",
         "solve_omega_mix.f90:296-313",
     ),

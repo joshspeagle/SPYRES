@@ -85,16 +85,19 @@ pub const REMAP_ETA_LIMIT: f64 = -1e-6;
 /// `eta >= `[`REMAP_ETA_LIMIT`] with `eta` of MESA's `comes_from` cell (the
 /// old cell holding the new cell's outer face: a split's parent, a merge's
 /// outermost cell). In degenerate gas nearly all of `e` is Fermi energy, so
-/// a small change of the energy target is a large change of `T`. Lab
-/// (`#2225`), to choose the default from the late stars.
+/// a small change of the energy target is a large change of `T`
+/// (`#2225`, `#2383`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum DegenerateRemap {
     /// As every other cell: `T` solved from the energy target, with the
     /// potential-energy term.
-    #[default]
     Off,
-    /// `T` solved from the energy target, without the potential-energy
-    /// term ([`MeshControls::max_rel_delta_ie`]).
+    /// The default. `T` solved from the energy target, without the
+    /// potential-energy term ([`MeshControls::max_rel_delta_ie`]).
+    /// Departure from MESA (#2383): MESA keeps the old cells' `ln T`
+    /// for such a cell ([`DegenerateRemap::Mesa`]); here `T` is still
+    /// solved from the energy, so the remap conserves it.
+    #[default]
     Pe,
     /// MESA's rule (`do1_lnT`, `mesh_adjust.f90:1403-1413`): `ln T` is the
     /// old cells' mass average over the new cell (`avg_lnT`, `:1371-1381`:
@@ -208,7 +211,7 @@ pub struct MeshControls {
     pub split_slopes: bool,
     /// The remap of a split or merged cell whose old cell (MESA's
     /// `comes_from`) is degenerate, `eta >= -1e-6`
-    /// ([`DegenerateRemap`]); `Off` by default.
+    /// ([`DegenerateRemap`]); `Pe` by default.
     pub degenerate: DegenerateRemap,
     /// Merge two cells that are both below this multiple of their targets.
     pub merge_below: f64,
@@ -682,7 +685,7 @@ impl Default for MeshControls {
             split_parent_state: true,
             split_linear_x: false,
             split_slopes: false,
-            degenerate: DegenerateRemap::Off,
+            degenerate: DegenerateRemap::Pe,
             merge_below: 0.5,
             max_dx_merge: 0.01,
             protect_outer: 1,
@@ -1205,6 +1208,12 @@ impl StarMesh {
             (0..nz).map(|k| c.p_weight * ln_p[k] / ln10).collect(),
             (0..nz).map(|k| c.t_weight * state.ln_t[k] / ln10).collect(),
         ];
+        if let Some(v) =
+            crate::rotation_mesh::omega_function(state, self.rotation.as_ref())
+                .map_err(err)?
+        {
+            funcs.push(v);
+        }
         // The composition functions follow; MESA floors their targets
         // (`is_xa_function`, `mesh_plan.f90:643-649`).
         if let Some(v) = self.conv_bdy_function(state)? {
@@ -1380,6 +1389,13 @@ impl StarMesh {
             (0..nz).map(|k| c.t_weight * state.ln_t[k] / ln10).collect(),
         ];
         let mut is_log_t = vec![false, true];
+        if let Some(v) =
+            crate::rotation_mesh::omega_function(state, self.rotation.as_ref())
+                .map_err(err)?
+        {
+            funcs.push(v);
+            is_log_t.push(false);
+        }
         if let Some(v) = self.conv_bdy_function(state)? {
             funcs.push(v);
             is_log_t.push(false);
@@ -2693,6 +2709,8 @@ impl StarMesh {
         if cap == 0.0 {
             return (0.0, 0);
         }
+        // Departure from MESA (#2383): a degenerate group takes no
+        // potential-energy term ([`DegenerateRemap`]).
         let skip = |g: usize| degenerate.is_some_and(|d| d[g]);
         let pe_old = cell_specific_pe(
             &from.dm,
@@ -3890,6 +3908,65 @@ mod tests {
             bits(&below),
             bits(&mesh.targets(&s, &ln_p, &eps, &cats).expect("targets"))
         );
+    }
+
+    /// Under [`super::DegenerateRemap::Pe`] a split whose parent is
+    /// degenerate gets no potential-energy term in its energy target,
+    /// while a split of a normal parent does (`#2383`).
+    #[test]
+    fn a_degenerate_split_gets_no_potential_energy_term_and_a_normal_one_does()
+    {
+        use super::CellOp;
+        let cfg = crate::StarConfig::new("basic.net", 0.02, 1.0);
+        let micro = crate::run::Micro::new(&cfg).expect("micro");
+        let mut mesh = StarMesh::new(
+            WindMesh::new(true),
+            &micro.eos,
+            Arc::clone(&micro.net),
+            true,
+        );
+        mesh.controls.split_slopes = false;
+        mesh.controls.max_rel_delta_ie = 0.05;
+        let toy = spyres_next_toy::recipe::ToyConfig::baseline(1.0)
+            .with_resolution(2.0, 1.0);
+        let from = spyres_next_toy::model::zams_model::<Exact>(&toy)
+            .expect("toy model")
+            .state;
+        let nz = from.n_zones();
+        // Cells 0 and 1 split in two, each new face at the mean radius.
+        mesh.ops = vec![CellOp::Split(0, 2), CellOp::Split(1, 2)];
+        mesh.ops.extend((2..nz).map(CellOp::Keep));
+        mesh.old_e = vec![1e15; nz];
+        let mut out = from.clone();
+        let half = |k: usize| from.dm[k] / 2.0;
+        use spyres_next_num::MathPolicy;
+        let mid = |k: usize| {
+            let r =
+                0.5 * (Exact::exp(from.ln_r[k]) + Exact::exp(from.ln_r[k + 1]));
+            Exact::ln(r)
+        };
+        out.dm = [half(0), half(0), half(1), half(1)]
+            .into_iter()
+            .chain(from.dm[2..].iter().copied())
+            .collect();
+        out.ln_r = [from.ln_r[0], mid(0), from.ln_r[1], mid(1)]
+            .into_iter()
+            .chain(from.ln_r[2..].iter().copied())
+            .collect();
+        let e0 = |k: usize| 1e15 * from.dm[k];
+        let start = vec![(0, 2, e0(0)), (2, 2, e0(1))];
+        let mut normal = start.clone();
+        mesh.balance_potential_energy(&from, &out, &mut normal, None);
+        assert!(normal[0].2 != start[0].2 && normal[1].2 != start[1].2);
+        let mut one = start.clone();
+        mesh.balance_potential_energy(
+            &from,
+            &out,
+            &mut one,
+            Some(&[true, false]),
+        );
+        assert_eq!(one[0].2.to_bits(), start[0].2.to_bits());
+        assert_eq!(one[1].2.to_bits(), normal[1].2.to_bits());
     }
 
     #[test]

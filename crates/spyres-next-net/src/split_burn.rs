@@ -627,9 +627,14 @@ impl SplitBurner {
     /// [`BurnSnap::reach`] at most `dt2` (and so a time below it) has the
     /// bits of a burn of `dt2` from the start: no step before that state
     /// was tried past `dt2`, so none was shortened at `dt2`, and each took
-    /// the same size and the same path. States are handed out and taken
-    /// only with the reaction neutrinos integrated ([`NeuLoss::LastEval`]
-    /// uses the frozen integrator, whose state is not kept).
+    /// the same size and the same path. Resuming from the last state
+    /// before `dt2` is not enough: a step before it may have been tried
+    /// past `dt2` and rejected, and a fresh burn of `dt2` shortens that
+    /// try at `dt2` and takes another path (29 to 77 of 12561 recorded
+    /// cells of two massive stars differed under that rule; none under
+    /// this one). States are handed out and taken only with the reaction
+    /// neutrinos integrated ([`NeuLoss::LastEval`] uses the frozen
+    /// integrator, whose state is not kept).
     ///
     /// # Errors
     /// As [`SplitBurner::burn`]; a `resume` with [`NeuLoss::LastEval`].

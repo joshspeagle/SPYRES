@@ -140,7 +140,10 @@ impl RelaxOp for RelaxTauFactor {
         ctl: &mut RelaxControls,
         start: &State,
     ) -> Result<(), String> {
-        let _ = (ctl, start);
+        let _ = start;
+        // `before_evolve_relax_tau_factor` (`relax.f90:1442-1451`) does not
+        // call `setup_before_relax`.
+        ctl.setup_before_relax = false;
         t_tau_factor(&cfg.surface)?;
         if let Surface::TTau(t) = &mut cfg.surface {
             t.tau_factor = self.current;
@@ -255,7 +258,10 @@ impl RelaxOp for RelaxIrradiation {
         ctl: &mut RelaxControls,
         start: &State,
     ) -> Result<(), String> {
-        let _ = (ctl, start);
+        let _ = start;
+        // `before_evolve_relax_irradiation` (`relax.f90:1800-1809`) does
+        // not call `setup_before_relax`.
+        ctl.setup_before_relax = false;
         // `s% max_years_for_timestep = relax_irradiation_max_yrs_dt`
         // (`:1789`); `max_timestep` is left as it is.
         cfg.mesa_controls.max_years_for_timestep = self.max_yrs_dt;
@@ -294,6 +300,9 @@ impl RelaxOp for RelaxIrradiation {
             edit.live = Some(v);
             return Ok(RelaxAction::Finished);
         }
+        // MESA bug reproduced (#2381): the column depth is interpolated
+        // from its start value, MESA's unset `-1` when the inlist sets
+        // none, so the first part of the relax heats no mass.
         v.irradiation = Irradiation {
             flux: frac * self.target.flux + (1.0 - frac) * self.old.flux,
             column_depth: frac * self.target.column_depth

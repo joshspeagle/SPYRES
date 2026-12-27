@@ -348,7 +348,8 @@ fn the_conserve_angular_momentum_settings_fill_the_run_settings() {
     let controls = "  am_nu_visc_factor = 0\n  \
                     am_D_mix_factor = 0.0333333333333333d0\n  D_DSI_factor = 0\n  \
                     D_SH_factor = 1\n  D_SSI_factor = 1\n  D_GSF_factor = 1\n  \
-                    D_ST_factor = 1\n  clip_D_limit = 10\n";
+                    D_ST_factor = 1\n  clip_D_limit = 10\n  \
+                    omega_function_weight = 20\n";
     let c = assert_evolved(
         "conserve",
         job,
@@ -361,6 +362,7 @@ fn the_conserve_angular_momentum_settings_fill_the_run_settings() {
             "am_nu_visc_factor",
             "am_d_mix_factor",
             "d_st_factor",
+            "omega_function_weight",
         ],
     );
     let run = c.config.rotation_run.as_ref().unwrap();
@@ -374,7 +376,7 @@ fn the_conserve_angular_momentum_settings_fill_the_run_settings() {
     assert!(m.am_d_mix_factor == "0.0333333333333333".parse::<f64>().unwrap());
     assert!(m.d_dsi_factor == 0.0 && m.d_sh_factor == 1.0);
     assert!(m.d_st_factor == 1.0 && m.clip_d_limit == 10.0);
-    assert!(run.premix_omega);
+    assert!(run.premix_omega && run.omega_function_weight == 20.0);
     assert!(run.j_error_retry == 1e-6 && run.j_error_warn == 5e-6);
 }
 

@@ -1071,7 +1071,7 @@ fn read_zone_table<'a>(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn assemble_zone_state(
+pub(crate) fn assemble_zone_state(
     hdr: &ModHeader,
     mut dq: Vec<f64>,
     ln_rho: Vec<f64>,
