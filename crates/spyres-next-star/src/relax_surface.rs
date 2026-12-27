@@ -40,7 +40,7 @@ pub fn t_tau_factor(surface: &Surface) -> Result<f64, String> {
 }
 
 /// The live values of the relax run, starting from `cfg`'s.
-fn live_from(cfg: &StarConfig) -> LiveValues {
+pub(crate) fn live_from(cfg: &StarConfig) -> LiveValues {
     let tau_factor = match &cfg.surface {
         Surface::TTau(t) => t.tau_factor,
         Surface::Table(t) => t.off_table.tau_factor,
@@ -50,6 +50,7 @@ fn live_from(cfg: &StarConfig) -> LiveValues {
     LiveValues {
         tau_factor,
         irradiation: cfg.irradiation,
+        t_tau_relation: None,
     }
 }
 

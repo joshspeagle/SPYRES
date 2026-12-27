@@ -7,7 +7,7 @@ use spyres_next_star::hooks::{
 };
 
 use spyres_next_num::{Exact, MathPolicy};
-use spyres_next_star::consts::M_SUN;
+use spyres_next_star::consts::{L_SUN, M_SUN};
 use spyres_next_star::physics::face_masses;
 
 use crate::CaseValues;
@@ -661,6 +661,104 @@ impl StarHooks for RcrbStar {
     }
 }
 
+/// `wd_nova_burst`'s `extras_check_model` (`src/run_star_extras.f90:
+/// 104-128`): count a burst when `L_phot` rises above `L_burst = 1d4` Lsun
+/// while waiting for one, and stop once `L_phot` falls below `L_between =
+/// 1d3` Lsun after at least one burst (`:34`, `:114-127`). Both parts of
+/// the case run the same extras; `extras_startup` starts each with no
+/// burst, waiting (`:85-88`).
+///
+/// `L_phot` is MESA's `max(1d0, L(1))/Lsun` with `tau_factor >= 1`
+/// (`star_utils.f90:1150, 1155-1157, 1109-1110`): both parts set
+/// `tau_factor = 30` (`inlist_setup:24`, `inlist_wd_nova_burst:27`), so the
+/// photosphere is the surface; the hook does not see `tau_factor` and
+/// assumes it. Upstream
+/// runs the test on every converged try, before the timestep limits judge
+/// it; here it runs on accepted steps ([`StarHooks::check_model`]), as for
+/// [`CepheidBlueLoop`].
+#[derive(Debug, Clone, Copy)]
+pub struct NovaBurst {
+    /// `num_bursts`.
+    pub num_bursts: u32,
+    /// `waiting_for_burst`.
+    pub waiting_for_burst: bool,
+}
+
+/// `L_burst` and `L_between` (Lsun, `src/run_star_extras.f90:34`).
+const L_BURST: f64 = 1e4;
+const L_BETWEEN: f64 = 1e3;
+
+const WD_NOVA_BURST: Declaration = Declaration {
+    extras_sha256:
+        "36ca2ae62d43f2e08826a717e50de0e48e03c49534949cdff80e4c68b432cdd7",
+    controls: &[],
+    redo_or_retry: &[],
+    redo: &[],
+    other_hooks: &[],
+    not_written: &[
+        "num_bursts and waiting_for_burst in the photos, for a restart \
+         (src/run_star_extras.f90:40-51, 62-63)",
+        "the num_bursts and finished-burst messages \
+         (src/run_star_extras.f90:117, 122)",
+        "profile column zbar_div_abar (src/run_star_extras.f90:154-182)",
+    ],
+};
+
+impl NovaBurst {
+    /// The run's start (`src/run_star_extras.f90:85-88`).
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            num_bursts: 0,
+            waiting_for_burst: true,
+        }
+    }
+
+    /// The test at `l_phot` (Lsun) (`src/run_star_extras.f90:114-127`):
+    /// updates the count and the flag; true stops the run.
+    pub fn test(&mut self, l_phot: f64) -> bool {
+        if l_phot > L_BURST {
+            if self.waiting_for_burst {
+                self.num_bursts += 1;
+                self.waiting_for_burst = false;
+            }
+        } else if l_phot < L_BETWEEN {
+            if self.num_bursts >= 1 {
+                return true;
+            }
+            self.waiting_for_burst = true;
+        }
+        false
+    }
+}
+
+impl Default for NovaBurst {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl StarHooks for NovaBurst {
+    fn declaration(&self) -> &Declaration {
+        &WD_NOVA_BURST
+    }
+
+    fn check_model(
+        &mut self,
+        view: &FinishView<'_>,
+    ) -> Result<StepAction, String> {
+        // `get_phot_info` with `tau_factor >= 1` (`star_utils.f90:1150,
+        // 1155-1157`): the surface values, `L = max(1d0, L(1))`.
+        let l_phot = view.state.lum[0].max(1.0) / L_SUN;
+        Ok(if self.test(l_phot) {
+            // `t_extras_check_model` (:123).
+            StepAction::Terminate("extras_check_model".into())
+        } else {
+            StepAction::Continue
+        })
+    }
+}
+
 /// The hook sets that run, of case `case`, if it has one here.
 pub(crate) fn for_case(
     case: &str,
@@ -711,6 +809,7 @@ pub(crate) fn for_case(
         "wd_aic" => Some(Box::new(WdAic {
             part: int(values, "x_integer_ctrl(1)")?,
         })),
+        "wd_nova_burst" => Some(Box::new(NovaBurst::new())),
         "R_CrB_star" => Some(Box::new(RcrbStar::new(logical(
             values,
             "x_logical_ctrl(1)",
@@ -780,5 +879,33 @@ mod rcrb_tests {
         assert!(
             for_case("R_CrB_star", &One("x_logical_ctrl(1)", "maybe")).is_err()
         );
+    }
+}
+
+#[cfg(test)]
+mod nova_tests {
+    use super::NovaBurst;
+
+    #[test]
+    fn nova_burst_stops_on_the_first_fall_below_l_between_after_a_burst() {
+        let mut h = NovaBurst::new();
+        // Below L_between before any burst: wait, no stop (:120-126).
+        assert!(!h.test(10.0));
+        // Between the two levels: nothing changes.
+        assert!(!h.test(5e3));
+        assert_eq!(h.num_bursts, 0);
+        // Above L_burst: one burst, counted once (:114-119).
+        assert!(!h.test(2e4));
+        assert!(!h.test(3e4));
+        assert_eq!(h.num_bursts, 1);
+        assert!(!h.waiting_for_burst);
+        // Back between the levels: no stop; then below L_between: stop.
+        assert!(!h.test(5e3));
+        assert!(h.test(999.0));
+        // The levels themselves are strict (`>` and `<`).
+        let mut e = NovaBurst::new();
+        assert!(!e.test(1e4));
+        assert_eq!(e.num_bursts, 0);
+        assert!(!e.test(1e3));
     }
 }

@@ -55,8 +55,10 @@
 //!    eps_nuc / L_surf` at the try's last Newton iterate (written by the
 //!    structure solve, [`MesaLimits::with_lnuc_div_l`]); MESA's is the new
 //!    model's, after the last correction.
-//! 3. `Teff` is `(L / (4 pi R^2 sigma))^(1/4)` at the outer face, as in the
-//!    run's history; MESA's comes from the atmosphere.
+//! 3. `Teff` is `(L / (4 pi R^2 sigma))^(1/4)` at the outer face; MESA's
+//!    comes from the atmosphere, at the photosphere inside the model when
+//!    `tau_factor < 1` ([`crate::photosphere`]), which the run's history
+//!    takes and these limits do not.
 //! 4. `dX_nuc_drop` reads the mixing coefficients the step mixed with
 //!    (MESA's start-of-step `sig`, here those of the try's split transport
 //!    stage, as in approximation 1) and `dxdt_nuc` of the network at the
@@ -2277,6 +2279,15 @@ impl MesaLimits {
     /// the ratio is `0` on every early return (`:1948`), and while
     /// [`MesaLimits::doing_relax`] (`:1949`). `delta_lg_star_mass` and
     /// `delta_mdot` come before it, `delta_lgL` after (`:290-308`).
+    ///
+    /// Departure from MESA (#2409): the two limits are not scaled by
+    /// `time_delta_coeff`. `adjust_J_q` is the first face at or below
+    /// `min_q_for_adjust_J_lost` (`adjust_mass.f90:1530-1547`), so `1 -
+    /// adjust_J_q` never falls below `1 - min_q_for_adjust_J_lost`
+    /// (`0.005` by default) however short the step; MESA's scaled limit
+    /// (`timestep.f90:1953`, `check_change` `:750`) falls to that floor
+    /// at `time_delta_coeff = 0.5` and the step then shrinks without end.
+    /// At `time_delta_coeff = 1` the two agree.
     fn adjust_j_q(&self, t: &Try) -> Ck {
         let c = &self.controls;
         // `dt_limit_ratio = 0d0` before every return (`:1948`).
@@ -2304,7 +2315,7 @@ impl MesaLimits {
             1.0 - q,
             1.0 - c.adjust_j_q_limit,
             1.0 - c.adjust_j_q_hard_limit,
-            c.time_delta_coeff,
+            1.0,
             false,
             "check_adjust_J_q",
         ))

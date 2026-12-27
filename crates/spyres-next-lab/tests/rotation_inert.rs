@@ -508,6 +508,62 @@ fn a_start_model_that_carries_rotation_refuses_by_name_and_no_allowance_lifts_it
 }
 
 #[test]
+fn a_start_model_with_omega_and_j_rot_evolves_rotation_with_the_case_settings()
+{
+    let job = "  load_saved_model = .true.\n  load_model_filename = 'm.mod'\n";
+    let kind = 0x2C | (1 << 4) | (1 << 12);
+    let s = Scratch::new(
+        "start_both",
+        job,
+        "  D_SSI_factor = 1\n  \
+                         smooth_D_ST = 5\n",
+        &[("m.mod", &model(kind))],
+    );
+    let c = s.read();
+    let keys = c.report.refused_keys();
+    assert!(!keys.contains(START_KEY), "{keys:?}");
+    assert!(
+        matches!(class_of(&c, "d_es_factor"), Class::Honoured(w) if w.contains("m.mod"))
+    );
+    assert!(matches!(class_of(&c, "d_ssi_factor"), Class::Honoured(_)));
+    // A rotation setting the engine does not port is refused by name.
+    assert!(refused(&c, "smooth_d_st").is_some(), "{keys:?}");
+    let run = c.config.rotation_run.as_ref().expect("rotation evolved");
+    assert_eq!(run.mix.d_es_factor, 1.0);
+    assert_eq!(run.mix.d_ssi_factor, 1.0);
+    assert!(run.start.is_none());
+    // A uniform omega on top of the start's j_rot keeps the refusal.
+    let job2 = format!(
+        "{job}  set_initial_surface_rotation_v = .true.\n  \
+         new_surface_rotation_v = 10\n"
+    );
+    let c = Scratch::new("start_both_v", &job2, "", &[("m.mod", &model(kind))])
+        .read();
+    assert!(c.report.refused_keys().contains(START_KEY));
+}
+
+#[test]
+fn the_dynamo_part_of_15m_dynamo_evolves_rotation_from_its_saved_model() {
+    let h =
+        inputs().join("star/test_suite/15M_dynamo/inlist_15M_dynamo_header");
+    let c = CaseConfig::read(&h, &inputs()).unwrap();
+    // Only the case's extras file and its control, whose hooks the case
+    // runner attaches, are refused here.
+    let keys = c.report.refused_keys();
+    assert!(
+        keys.iter()
+            .all(|k| k == "run_star_extras" || k == "x_logical_ctrl"),
+        "{keys:?}"
+    );
+    let run = c.config.rotation_run.as_ref().expect("rotation evolved");
+    assert_eq!(run.mix.am_nu_st_factor, 10.0);
+    assert_eq!(run.mix.d_st_factor, 1.0);
+    // The saved model carries no D_omega bit and the part does not set it
+    // (read_model.f90:349, 658-659).
+    assert!(!run.mix.d_omega_flag);
+}
+
+#[test]
 fn extras_that_cannot_be_read_refuse() {
     let s = Scratch::new("no_extras", "", "", &[]);
     std::fs::remove_file(s.0.join("src/run_star_extras.f90")).unwrap();

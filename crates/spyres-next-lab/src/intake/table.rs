@@ -758,6 +758,11 @@ pub(crate) const START_ONLY: &[&str] = &[
     "extra_mass_retained_by_remove_h_env",
     "new_mass",
     "lg_max_abs_mdot",
+    // `relax_initial_mass_scale` with its step and time scale
+    // (`run_star_support.f90:2480-2487`, `relax.f90:2195-2336`).
+    "relax_initial_mass_scale",
+    "dlgm_per_step",
+    "change_mass_years_for_dt",
     // Read only when a start model's composition is built: the pre-main-
     // sequence and initial models and set_uniform_initial_composition
     // (run_star_support.f90:1665, 1694, 2232).
@@ -1544,9 +1549,10 @@ const TAU_FACTOR_SWITCHES: &[&str] = &[
 /// from the frozen engine's capture, taken after all of this. A model
 /// saved by an earlier part is not shipped, so its value is known only
 /// when no inlist of the case changes `tau_factor`. The changes during
-/// the run (after core He or C burning, or to the surface density) and
-/// values below 1 (photosphere inside the model, `get_phot_info`) are
-/// not implemented.
+/// the run (after core He or C burning, or to the surface density) are
+/// not implemented. A value below 1 puts the photosphere inside the
+/// model (`get_phot_info`, [`spyres_next_star::photosphere`]), which is
+/// implemented for the `T_tau` boundary with `'fixed'` opacity only.
 fn tau_factor(v: &dyn Values) -> Result<f64, String> {
     let j = "star_job";
     let on = |n: &str| flag(v.get(j, n, 1)) == Some(true);
@@ -1577,9 +1583,12 @@ fn tau_factor(v: &dyn Values) -> Result<f64, String> {
     };
     if value.is_nan() || value <= 0.0 {
         Err(format!("tau_factor {value} is not positive"))
-    } else if value < 1.0 {
+    } else if value < 1.0
+        && !(text(v.get("controls", "atm_option", 1)) == "T_tau"
+            && text(v.get("controls", "atm_t_tau_opacity", 1)) == "fixed")
+    {
         Err(format!(
-            "tau_factor {value} < 1 puts the photosphere inside the model (star_utils.f90, get_phot_info), which is not implemented"
+            "tau_factor {value} < 1 puts the photosphere inside the model (star_utils.f90, get_phot_info), which is implemented only for atm_option 'T_tau' with atm_T_tau_opacity 'fixed'"
         ))
     } else {
         Ok(value)
@@ -2277,6 +2286,7 @@ pub const NAMED: &[(&str, &str)] = &[
     ("controls", "min_center_ye_for_min_d_mix"),
     ("controls", "t_mix_limit"),
     ("controls", "mlt_make_surface_no_mixing"),
+    ("controls", "use_t_tau_gradr_factor"),
     ("controls", "okay_to_remesh"),
     ("controls", "mesh_delta_coeff"),
     ("controls", "min_dq_for_xa_convective"),
@@ -2380,6 +2390,7 @@ pub const NAMED: &[(&str, &str)] = &[
     ("star_job", "electron_coulomb_corrections"),
     ("star_job", "change_initial_net"),
     ("star_job", "new_net_name"),
+    ("star_job", "auto_extend_net"),
     ("star_job", "adjust_abundances_for_new_isos"),
     ("star_job", "steps_to_take_before_terminate"),
     ("star_job", "create_initial_model"),
@@ -3324,6 +3335,19 @@ pub fn classify(
                     ))
                 }
             }
+            // `.false.`: MESA never calls `extend_net` (`run_star_support.
+            // f90:579-582`), and the engine never changes the network
+            // during a run. MESA's default `.true.` stays with the
+            // default rule.
+            "auto_extend_net"
+                if flag(v.get("star_job", "auto_extend_net", 1))
+                    == Some(false) =>
+            {
+                Some(Class::Honoured(
+                    "off: the network is never extended during the run (extend_net not called, run_star_support.f90:579-582)"
+                        .to_owned(),
+                ))
+            }
             "rate_cache_suffix" => Some(Class::Inert(
                 "rate cache file suffix only; does not affect physics",
             )),
@@ -4157,6 +4181,29 @@ pub fn classify(
             }
             .to_owned())
         }
+        "use_t_tau_gradr_factor" => {
+            let on = flag(get(name))?;
+            let t_tau = text(v.get("controls", "atm_option", 1)) == "T_tau";
+            if on && !t_tau {
+                // MESA reads atm_T_tau_relation for it under any
+                // atmosphere (`hydro_vars.f90:586-597`); the engine keeps
+                // the relation on the T_tau boundary.
+                refused(
+                    name,
+                    "use_T_tau_gradr_factor is implemented only under atm_option 'T_tau'",
+                )
+            } else {
+                cfg.t_tau_gradr_factor = on;
+                Class::Honoured(if on {
+                    "the radiative gradient of each face times 1 + dq/dtau of \
+                     the T(tau) relation at the face's optical depth \
+                     (hydro_vars.f90:586-597)"
+                } else {
+                    "off, MESA's default"
+                }
+                .to_owned())
+            }
+        }
         "okay_to_remesh" => {
             cfg.remesh = remesh;
             cfg.remesh_once = false;
@@ -4186,7 +4233,20 @@ pub fn classify(
         "xa_function_species" | "xa_function_weight" | "xa_function_param" => {
             xa_functions(v, remesh, cfg)
         }
-        "max_dq" | "mesh_max_allowed_ratio" | "p_function_weight" | "t_function1_weight" => {
+        "max_dq" => {
+            let c = real(get(name))?;
+            // MESA stops on `max_dq < min_dq` (mesh_plan.f90:104-107).
+            let min_dq = real(get("min_dq")).unwrap_or(1e-14);
+            if c < min_dq {
+                refused(name, "below min_dq, which MESA stops on (mesh_plan.f90:104-107)")
+            } else {
+                cfg.mesh_max_dq = c;
+                Class::Honoured(format!(
+                    "no new cell above {c:e} of the star times mesh_delta_coeff (adjust_mesh.f90:280; mesh_plan.f90:554, 683)"
+                ))
+            }
+        }
+        "mesh_max_allowed_ratio" | "p_function_weight" | "t_function1_weight" => {
             if v.set_elements(group, name).iter().all(|k| v.at_default(group, name, *k))
                 && at_default(name)
             {

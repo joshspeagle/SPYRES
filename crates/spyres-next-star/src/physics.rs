@@ -164,14 +164,19 @@ fn failure(e: impl Into<RowError>, zone: usize) -> SolveError {
 /// converges as about `dt^1.3`, to the same limit (a departure from MESA's
 /// `eps_grav` option, judged by its own converged answer).
 #[must_use]
+///
+/// A step counts as adding gas when its mass map records a positive applied
+/// rate ([`MassMap::mdot`]), not when the end mass exceeds the start mass:
+/// at `Mdot dt` below the rounding of the total mass the two masses can be
+/// equal, and the step must not change its equation for that.
 pub fn accretion_form(
     asked: EnergyForm,
     on: bool,
-    mass_change: bool,
-    m_start: f64,
-    m_end: f64,
+    map: Option<&MassMap>,
 ) -> EnergyForm {
-    if on && mass_change && m_end > m_start && asked != EnergyForm::TotalEnergy
+    if on
+        && map.is_some_and(|m| m.mdot > 0.0)
+        && asked != EnergyForm::TotalEnergy
     {
         EnergyForm::TotalEnergy
     } else {
@@ -800,7 +805,9 @@ struct ZoneConst {
     /// momentum and temperature rows (`None`: no rotation correction).
     fp: Option<f64>,
     /// The held factor on the radiative gradient at the zone's outer face
-    /// ([`FaceIn::gradr_factor`]; `1` without rotation).
+    /// ([`FaceIn::gradr_factor`]; `1` without rotation), times the `T_tau`
+    /// factor of the iterate under `use_T_tau_gradr_factor`
+    /// ([`StarStructure::t_tau_gradr_factor`]).
     gradr_factor: f64,
     /// Optional starspot settings (`do_starspots`, `fspot`, `xspot`) for the
     /// surface luminosity tweak (`star/private/starspots.f90:68-102`).
@@ -808,6 +815,10 @@ struct ZoneConst {
     /// Precomputed per-step starspot `gradr` tweak (`None` during relax, on
     /// the first model of a run, or when starspots are off).
     starspot_face: Option<crate::mlt::StarspotFace>,
+    /// At zone 0: the photosphere's radius over the surface radius of the
+    /// iterate under a `T_tau` boundary with `tau_factor < 1`
+    /// ([`crate::photosphere`]); 1 otherwise.
+    phot: f64,
     /// The try's reduction of the superadiabatic excess
     /// ([`crate::gradt_excess`]; `None`: off).
     excess: Option<crate::gradt_excess::Held>,
@@ -990,17 +1001,14 @@ fn t_tau_rows<R: Real>(
             z.dm,
         )?);
     }
-    Ok(crate::surface::boundary_rows(
+    Ok(crate::surface::boundary_rows_at(
         s,
-        own.ln_p,
-        own.ln_t,
-        own.kap,
-        grad_t,
+        (own.ln_p, own.ln_t, own.kap, grad_t),
         lum_atm,
         (own.ln_r, r),
-        z.mass,
-        z.dm,
+        (z.mass, z.dm),
         atm,
+        z.phot,
     )?)
 }
 
@@ -1759,6 +1767,11 @@ struct ZoneAtm {
 /// inputs.
 type AtmMemo = Arc<std::sync::Mutex<Option<(Vec<u64>, ZoneAtm)>>>;
 
+/// The last [`crate::photosphere::PhotProfile`] a structure evaluated,
+/// keyed by the bits of its inputs.
+type PhotMemo =
+    Arc<std::sync::Mutex<Option<(Vec<u64>, crate::photosphere::PhotProfile)>>>;
+
 /// The structure equations.
 // Independent switches of the equations, not a state machine.
 #[allow(clippy::struct_excessive_bools)]
@@ -1792,6 +1805,13 @@ pub struct StarStructure {
     pub atm_tables: Option<Arc<dyn crate::surface_table::AtmTableSource>>,
     /// The last atmosphere evaluated, with its inputs.
     atm_memo: AtmMemo,
+    /// MESA's `use_T_tau_gradr_factor` under a `T_tau` boundary: the
+    /// radiative gradient of each face times `1 + q'(tau)` at the face's
+    /// optical depth on the iterate (`hydro_vars.f90:586-597`,
+    /// [`crate::photosphere`]).
+    pub t_tau_gradr_factor: bool,
+    /// The last photosphere profile evaluated, with its inputs.
+    phot_memo: PhotMemo,
     /// The outer cell's opacity at the start of the step (cm^2 g^-1).
     kap_start_surface: f64,
     network: Arc<StarNetwork>,
@@ -1840,7 +1860,8 @@ pub struct StarStructure {
     /// irradiation is on (empty: off).
     m_above: Vec<f64>,
     /// Specific energy of the step's start state, from its held
-    /// microphysics (erg g^-1).
+    /// microphysics (erg g^-1); kept with the held start energy and
+    /// whenever `eps_mdot` is on.
     e_held: Vec<f64>,
     /// Start-of-step pressure from the held microphysics (dyn cm^-2) and
     /// per-try pressure used by time-centred [`EnergyForm::LocalWork`].
@@ -2062,10 +2083,16 @@ pub struct EpsMdotStepData {
     pub mdot_acoustic_surface: f64,
     /// Surface adiabatic energy rate (`erg s^-1`).
     pub mdot_adiabatic_surface: f64,
-    /// Specific internal energy of the post-adjust start state (`erg g^-1`).
+    /// Specific internal energy of the post-adjust start state, at the
+    /// composition the adjustment left (`erg g^-1`).
     pub e_post_adjust: Vec<f64>,
     /// Density of the post-adjust start state (`g cm^-3`).
     pub rho_post_adjust: Vec<f64>,
+    /// `ln rho` and `ln T` of the post-adjust start state, at which the
+    /// books evaluate the start energy with the try's composition.
+    pub ln_rho_post_adjust: Vec<f64>,
+    /// See [`Self::ln_rho_post_adjust`].
+    pub ln_t_post_adjust: Vec<f64>,
     /// Total pressure of the post-adjust start state (`dyn cm^-2`).
     pub p_post_adjust: Vec<f64>,
     /// Face radii of the post-adjust start state (`cm`).
@@ -2201,6 +2228,8 @@ impl StarStructure {
             first_model_of_run: false,
             starspot_pb_i: None,
             atm_memo: AtmMemo::default(),
+            t_tau_gradr_factor: false,
+            phot_memo: PhotMemo::default(),
             kap_start_surface: f64::NAN,
             network,
             eos,
@@ -2402,12 +2431,24 @@ impl StarStructure {
     /// [`Self::zone_const`] inside a Newton solve: with velocities, the
     /// change of `ln r` over the step at the zone's faces from the iterate
     /// and its low parts ([`VelZone::dln`]).
-    fn zone_const_at<E: Extras>(
+    fn zone_const_at<P: MathPolicy, E: Extras>(
         &self,
         ctx: &AssemblyCtx<'_, E>,
         k: usize,
     ) -> ZoneConst {
         let mut z = self.zone_const(ctx.dt, ctx.trial, k);
+        if let Some(ph) =
+            self.phot_profile::<P>(ctx.trial, &ctx.derived.kap.kap.val)
+        {
+            if k == 0 {
+                z.phot = ph.ratio;
+            }
+            if let Some(g) = ph.gradr.get(k) {
+                // MESA's `ft_rot / fp_rot * gradr_factor(k)`
+                // (`turb_info.f90:126`).
+                z.gradr_factor *= g;
+            }
+        }
         if let Some(vz) = z.vel.as_mut() {
             let nb = ctx.layout.block_size();
             let off = ctx.layout.offset(VarClass::Structure(StructVar::LnR));
@@ -2437,7 +2478,12 @@ impl StarStructure {
         let v = live.get();
         self.irradiation = v.irradiation;
         match &mut self.surface {
-            Surface::TTau(t) => t.tau_factor = v.tau_factor,
+            Surface::TTau(t) => {
+                t.tau_factor = v.tau_factor;
+                if let Some(r) = v.t_tau_relation {
+                    t.relation = r;
+                }
+            }
             // MESA stops a table run with `tau_factor /= 1`
             // (`atm_support.f90:487-490`), and the grey boundary has none:
             // a relax of `tau_factor` refuses both at its start.
@@ -2533,8 +2579,62 @@ impl StarStructure {
                     pb_i,
                 },
             ),
+            phot: 1.0,
             excess: self.excess_held,
         }
+    }
+
+    /// The photosphere profile of `trial` with opacities `kap` under a
+    /// `T_tau` boundary that needs one (`tau_factor < 1` or
+    /// [`Self::t_tau_gradr_factor`]); `None` otherwise. Memoised on the
+    /// bits of its inputs, so the rows of one iterate share one profile. A
+    /// non-finite optical depth gives NaN values, which fail the rows.
+    fn phot_profile<P: MathPolicy>(
+        &self,
+        trial: &State,
+        kap: &[f64],
+    ) -> Option<crate::photosphere::PhotProfile> {
+        let Surface::TTau(s) = self.surface else {
+            return None;
+        };
+        if s.tau_factor >= 1.0 && !self.t_tau_gradr_factor {
+            return None;
+        }
+        let key: Vec<u64> = [
+            s.tau_factor,
+            s.relation.tau_base(),
+            f64::from(u8::from(self.t_tau_gradr_factor)),
+            trial.inner.r,
+            trial.inner.m,
+        ]
+        .iter()
+        .chain(&trial.ln_r)
+        .chain(&trial.dm)
+        .chain(kap)
+        .map(|v| v.to_bits())
+        .collect();
+        let mut memo = self
+            .phot_memo
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some((k, p)) = memo.as_ref() {
+            if *k == key {
+                return Some(p.clone());
+            }
+        }
+        let p = crate::photosphere::phot_profile::<P>(
+            trial,
+            kap,
+            s.relation,
+            s.tau_factor,
+            self.t_tau_gradr_factor,
+        )
+        .unwrap_or_else(|_| crate::photosphere::PhotProfile {
+            ratio: f64::NAN,
+            gradr: vec![f64::NAN; trial.n_zones()],
+        });
+        *memo = Some((key, p.clone()));
+        Some(p)
     }
 
     /// The try's held `fp_rot` and `ft_rot / fp_rot` per face, on `trial`
@@ -2732,7 +2832,7 @@ impl StarStructure {
     /// The owned row inputs of `ctx.zones` for [`rows_on_pool`], or `None`
     /// when the rows stay on the calling thread: a pool of one thread, a
     /// range of at most one task, or extras that heat (`#2225`).
-    fn pool_inputs<E: Extras>(
+    fn pool_inputs<P: MathPolicy, E: Extras>(
         &self,
         ctx: &AssemblyCtx<'_, E>,
         cells: &CellData<'_>,
@@ -2745,8 +2845,10 @@ impl StarStructure {
             return None;
         }
         let nz = ctx.trial.n_zones();
-        let consts =
-            zones.clone().map(|k| self.zone_const_at(ctx, k)).collect();
+        let consts = zones
+            .clone()
+            .map(|k| self.zone_const_at::<P, E>(ctx, k))
+            .collect();
         let packed = (zones.start.saturating_sub(1)..(zones.end + 1).min(nz))
             .map(|k| cells.packed(k))
             .collect();
@@ -3306,7 +3408,7 @@ impl StarStructure {
             if self.sticky.is_latched(k) {
                 continue;
             }
-            let z = self.zone_const_at(ctx, k);
+            let z = self.zone_const_at::<P, E>(ctx, k);
             let own = cells.plain::<P>(k);
             let class = if k == 0 {
                 match z.surface.t_tau() {
@@ -3365,7 +3467,7 @@ impl StarStructure {
             net: None,
         };
         for k in ctx.zones.clone().filter(|&k| k > 0) {
-            let z = self.zone_const_at(ctx, k);
+            let z = self.zone_const_at::<P, E>(ctx, k);
             if z.sticky || !z.tdc.is_some_and(|s| s.vc_start > 0.0) {
                 continue;
             }
@@ -3462,7 +3564,7 @@ impl StarStructure {
             net: None,
         };
         for k in ctx.zones.clone().filter(|&k| k > 0) {
-            let mut z = self.zone_const_at(ctx, k);
+            let mut z = self.zone_const_at::<P, E>(ctx, k);
             if z.sticky {
                 continue;
             }
@@ -3662,10 +3764,14 @@ impl StarStructure {
         ))
     }
 
-    /// Evaluates EOS and opacity on the post-adjust structure for `eps_mdot`.
+    /// Evaluates EOS and opacity on the post-adjust structure for
+    /// `eps_mdot`, at the try's density and temperature with mass fractions
+    /// `x` (the composition the adjustment left, before the try's burn and
+    /// mixing, as MESA's `set_vars` after `adjust_mass`).
     fn eval_post_adjust_micro(
         &self,
         trial: &State,
+        x: &spyres_next_engine::state::SpeciesMajor,
         kap: &OracleKap,
         work: &mut CostCounters,
     ) -> Result<Derived, EngineError> {
@@ -3673,7 +3779,11 @@ impl StarStructure {
             component: "star-structure",
             message,
         };
-        let b = thermo_batch(&self.network.species, trial);
+        let mut b = thermo_batch(&self.network.species, trial);
+        b.x.clone_from(x);
+        for k in 0..trial.n_zones() {
+            (b.abar[k], b.zbar[k]) = abar_zbar(&self.network.species, x, k);
+        }
         let key = BatchKey::new(trial.model_number, 5);
         let mut d_post = Derived::default();
         Provider::<Exact>::eval_batch(
@@ -3770,10 +3880,58 @@ impl StarStructure {
         Ok(gradt)
     }
 
+    /// [`StartEnergy::TrialComposition`](crate::recipe::StartEnergy::TrialComposition)
+    /// after a mass change: the start energy (and, when `need_p`, the
+    /// pressure) at the post-adjust density and temperature with the try's
+    /// composition, one EOS batch.
+    fn post_adjust_start_at_try_x(
+        &mut self,
+        trial: &State,
+        need_p: bool,
+        work: &mut CostCounters,
+    ) -> Result<(), EngineError> {
+        let b = thermo_batch(&self.network.species, trial);
+        let mut out = EosOut::default();
+        timers::count(timers::Count::EosStart, trial.n_zones() as u64);
+        Provider::<Exact>::eval_batch(
+            &self.eos,
+            BatchKey::new(trial.model_number, 1),
+            &b,
+            &mut out,
+            &mut (),
+            work,
+        )
+        .map_err(|e| EngineError::Component {
+            component: "star-structure",
+            message: format!("eps_mdot start EOS: {e}"),
+        })?;
+        self.e_start.clone_from(&out.e.val);
+        if need_p {
+            self.p_start =
+                out.ln_p.val.iter().map(|v| Exact::exp(*v)).collect();
+        }
+        Ok(())
+    }
+
     /// Evaluates `eps_mdot` once per step try after `WindMesh::change_mass`
     /// and sets `e_start`, `r_start`, and `rho_start` to the post-adjust
     /// state (bypassing `MassMap` remapping to prevent double-counting).
-    /// Note: our burn runs before the mass change, so `e_post_adjust` has the burnt composition, and `(te_before * dm - after)` gives that difference back.
+    ///
+    /// The mass change is the first stage of a try, so the composition it
+    /// left ([`x_after`](crate::wind_mesh::AdjustMassStepRecord::x_after))
+    /// is the start composition remapped, and both energy profiles are at
+    /// it: before the adjustment the start state's held energy, after it
+    /// the energy at the try's density and temperature with that
+    /// composition, as MESA's `adjust_mass` and `set_vars`
+    /// (`adjust_mass.f90`). The try's burn and mixing have changed the
+    /// composition since; that change is not moved gas and does not enter
+    /// `eps_mdot` (`#2398`). It enters the energy equation through
+    /// `e - e_start` when the start energy is held
+    /// ([`StartEnergy::Held`](crate::recipe::StartEnergy::Held), `e_start`
+    /// at the adjusted composition) and is left out with
+    /// [`StartEnergy::TrialComposition`](crate::recipe::StartEnergy::TrialComposition)
+    /// (`e_start` at the try's composition), as MESA's
+    /// `include_composition_in_eps_grav`.
     fn prepare_eps_mdot(
         &mut self,
         trial: &State,
@@ -3812,7 +3970,8 @@ impl StarStructure {
             )
             .map_err(|e| bad(e.to_string()))?;
 
-        let mut d_post = self.eval_post_adjust_micro(trial, kap, work)?;
+        let mut d_post =
+            self.eval_post_adjust_micro(trial, &rec.x_after, kap, work)?;
         let gradt = self.post_adjust_gradt(trial, &mut d_post, dt)?;
 
         let peos: Vec<f64> =
@@ -3862,14 +4021,18 @@ impl StarStructure {
 
         let r_post_adjust: Vec<f64> =
             trial.ln_r.iter().map(|v| Exact::exp(*v)).collect();
-        self.e_start.clone_from(&e_post_adjust);
+        let need_p = self.energy_form == EnergyForm::LocalWork
+            && self.time_centered_local_work;
+        if self.held_start_energy {
+            self.e_start.clone_from(&e_post_adjust);
+            if need_p {
+                self.p_start.clone_from(&peos);
+            }
+        } else {
+            self.post_adjust_start_at_try_x(trial, need_p, work)?;
+        }
         self.r_start.clone_from(&r_post_adjust);
         self.rho_start.clone_from(&rho);
-        if self.energy_form == EnergyForm::LocalWork
-            && self.time_centered_local_work
-        {
-            self.p_start.clone_from(&peos);
-        }
         self.eps_mdot.clone_from(&out.eps_mdot);
         if let Some(slot) = &self.eps_mdot_out {
             if let Ok(mut g) = slot.lock() {
@@ -3879,6 +4042,8 @@ impl StarStructure {
                     mdot_adiabatic_surface: out.mdot_adiabatic_surface,
                     e_post_adjust,
                     rho_post_adjust: rho,
+                    ln_rho_post_adjust: trial.ln_rho.clone(),
+                    ln_t_post_adjust: trial.ln_t.clone(),
                     p_post_adjust: peos,
                     r_post_adjust,
                     eval_ms,
@@ -4012,9 +4177,7 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
         self.energy_form = accretion_form(
             asked,
             self.accrete_total,
-            products.mass_map.is_some(),
-            total_mass(start),
-            total_mass(trial),
+            products.mass_map.as_ref(),
         );
         (self.rot_fp, self.rot_gradr) = self.held_rotation::<P>(trial)?;
         self.dt_try = dt;
@@ -4324,7 +4487,7 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
             derived: ctx.derived,
             net: Some(&scratch.net),
         };
-        if let Some((consts, packed)) = self.pool_inputs(ctx, &cells) {
+        if let Some((consts, packed)) = self.pool_inputs::<P, E>(ctx, &cells) {
             let rows = rows_on_pool(
                 ctx.zones.clone(),
                 nz,
@@ -4350,7 +4513,7 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
             return self.latch_faces::<P, E>(ctx);
         }
         for k in ctx.zones.clone() {
-            let z = self.zone_const_at(ctx, k);
+            let z = self.zone_const_at::<P, E>(ctx, k);
             let rows = zone_rows(
                 &z,
                 (k > 0).then(|| cells.plain::<P>(k - 1)),
@@ -4384,7 +4547,7 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
             derived: ctx.derived,
             net: Some(&scratch.net),
         };
-        if let Some((consts, packed)) = self.pool_inputs(ctx, &cells) {
+        if let Some((consts, packed)) = self.pool_inputs::<P, E>(ctx, &cells) {
             let rows = rows_on_pool(
                 ctx.zones.clone(),
                 nz,
@@ -4408,7 +4571,7 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
             return self.latch_faces::<P, E>(ctx);
         }
         for k in ctx.zones.clone() {
-            let z = self.zone_const_at(ctx, k);
+            let z = self.zone_const_at::<P, E>(ctx, k);
             let rows = zone_rows(
                 &z,
                 (k > 0).then(|| cells.dual::<P>(k - 1, 0, o)),
@@ -4511,7 +4674,7 @@ impl StarStructure {
     ) -> Result<Vec<DualRows>, SolveError> {
         let nz = ctx.trial.n_zones();
         let lo = ctx.zones.start;
-        if let Some((consts, packed)) = self.pool_inputs(ctx, cells) {
+        if let Some((consts, packed)) = self.pool_inputs::<P, E>(ctx, cells) {
             return rows_on_pool(
                 ctx.zones.clone(),
                 nz,
@@ -4537,7 +4700,7 @@ impl StarStructure {
         ctx.zones
             .clone()
             .map(|k| {
-                let z = self.zone_const_at(ctx, k);
+                let z = self.zone_const_at::<P, E>(ctx, k);
                 zone_rows(
                     &z,
                     (k > 0).then(|| cells.dual::<P>(k - 1, 0, o)),
@@ -4690,7 +4853,10 @@ impl<P: MathPolicy> Physics<P> for StarStructure {
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .clone_from(&self.tdc_start);
         }
-        if self.held_start_energy {
+        // `eps_mdot` takes the start state's energy before the adjustment
+        // whichever start energy the rows use (`#2398`).
+        #[allow(clippy::float_cmp)]
+        if self.held_start_energy || self.eps_mdot_factor != 0.0 {
             // Data a cache kept were evaluated at `kept_inputs`, not at the
             // state: carry the energy to the state's `ln rho`, `ln T` to
             // first order with the held derivatives (no evaluation).
@@ -4821,13 +4987,24 @@ mod energy_form_tests {
     fn the_accretion_form_is_total_energy_only_on_a_step_that_gains_mass() {
         use EnergyForm::{EpsGrav, LocalWork, TotalEnergy};
         let f = accretion_form;
-        assert_eq!(f(LocalWork, true, true, 1.0, 1.0 + 1e-12), TotalEnergy);
-        assert_eq!(f(EpsGrav, true, true, 1.0, 2.0), TotalEnergy);
-        assert_eq!(f(TotalEnergy, true, true, 1.0, 2.0), TotalEnergy);
-        assert_eq!(f(LocalWork, false, true, 1.0, 2.0), LocalWork);
-        assert_eq!(f(LocalWork, true, false, 1.0, 2.0), LocalWork);
-        assert_eq!(f(LocalWork, true, true, 2.0, 1.0), LocalWork);
-        assert_eq!(f(LocalWork, true, true, 1.0, 1.0), LocalWork);
+        let map = |mdot| MassMap {
+            mdot,
+            ..MassMap::default()
+        };
+        let (gain, loss, none) = (map(6.3e16), map(-6.3e16), map(0.0));
+        assert_eq!(f(LocalWork, true, Some(&gain)), TotalEnergy);
+        assert_eq!(f(EpsGrav, true, Some(&gain)), TotalEnergy);
+        assert_eq!(f(TotalEnergy, true, Some(&gain)), TotalEnergy);
+        assert_eq!(f(LocalWork, false, Some(&gain)), LocalWork);
+        assert_eq!(f(LocalWork, true, None), LocalWork);
+        assert_eq!(f(LocalWork, true, Some(&loss)), LocalWork);
+        assert_eq!(f(LocalWork, true, Some(&none)), LocalWork);
+        // The applied rate decides, so a gain below the rounding of the
+        // total mass (here `1e-9 Msun/yr` for `1e-12 s` on `0.96 Msun`)
+        // keeps the total-energy form.
+        let (m, dm) = (0.96 * 1.988_4e33, 6.3e16 * 1e-12);
+        assert_eq!(m + dm, m);
+        assert_eq!(f(LocalWork, true, Some(&gain)), TotalEnergy);
     }
 
     /// [`EnergyForm::EpsGrav`] for an ideal monatomic gas (`c_P = 5/2

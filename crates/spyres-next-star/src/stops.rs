@@ -792,7 +792,10 @@ impl<'a> StateMeasure<'a> {
         }
     }
 
-    /// `L(1) / (4 pi R(1)^2 sigma)` (K^4), as the history row forms it.
+    /// `L(1) / (4 pi R(1)^2 sigma)` (K^4), as the history row forms it
+    /// with `tau_factor >= 1`; below 1 MESA's `Teff` is at the photosphere
+    /// inside the model ([`crate::photosphere`]), which the history takes
+    /// and these stops do not.
     fn teff4(&self) -> f64 {
         let r = Exact::exp(self.state.ln_r[0]);
         self.state.lum[0] / (FOUR_PI * r * r * SIGMA_SB)

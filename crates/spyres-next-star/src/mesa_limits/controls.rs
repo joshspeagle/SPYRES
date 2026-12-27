@@ -635,8 +635,10 @@ const OFF_RULES: &[OffRule] = &[
     (
         &["mix_factor"],
         #[allow(clippy::float_cmp)] // MESA's own default, exactly 1
-        |c| c.mix_factor == 1.0,
-        "mix_factor changes mixing, not only the limits",
+        |c| c.mix_factor == 1.0 || c.mix_factor == 0.0,
+        "a factor other than 0 or 1 scales every face's sig \
+         (mix_info.f90:1419); the limits return at 0 only \
+         (timestep.f90:501, 1492, 1527)",
     ),
     (
         &["dxdt_nuc_factor"],

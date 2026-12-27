@@ -323,27 +323,42 @@ impl Micro {
         ledger: &mut Option<Ledger>,
     ) -> Result<(f64, f64, f64), StarError> {
         let (d, net) = cur_eval;
+        // The start energy with the try's composition (`e_a`, the books of
+        // the trial-composition rows) at the start `ln rho`, `ln T`: not
+        // measured (`NaN`) unless `trial`.
+        let start_at_try_x = |ln_rho: &[f64], ln_t: &[f64]| {
+            if !trial {
+                return Ok::<_, StarError>(vec![f64::NAN; cur.n_zones()]);
+            }
+            let mut b = thermo_batch(&self.net.species, cur);
+            b.ln_rho.clear();
+            b.ln_rho.extend_from_slice(ln_rho);
+            b.ln_t.clear();
+            b.ln_t.extend_from_slice(ln_t);
+            let mut e0 = EosOut::default();
+            Provider::<Exact>::eval_batch(
+                &self.eos,
+                BatchKey::new(cur.model_number, 8),
+                &b,
+                &mut e0,
+                &mut (),
+                &mut CostCounters::default(),
+            )?;
+            Ok(e0.e.val)
+        };
+        // With `eps_mdot` the start is the post-adjust state: the held
+        // books (`e_c`) at the composition the adjustment left, as
+        // `eps_mdot` itself (`#2398`).
         let (mut e_a, mut e_c) = if let Some(em) = eps_mdot {
-            (em.e_post_adjust.clone(), em.e_post_adjust.clone())
+            (
+                start_at_try_x(&em.ln_rho_post_adjust, &em.ln_t_post_adjust)?,
+                em.e_post_adjust.clone(),
+            )
         } else {
-            let ea = if trial {
-                let mut b = thermo_batch(&self.net.species, cur);
-                b.ln_rho.clone_from(&prev.ln_rho);
-                b.ln_t.clone_from(&prev.ln_t);
-                let mut e0 = EosOut::default();
-                Provider::<Exact>::eval_batch(
-                    &self.eos,
-                    BatchKey::new(cur.model_number, 8),
-                    &b,
-                    &mut e0,
-                    &mut (),
-                    &mut CostCounters::default(),
-                )?;
-                e0.e.val
-            } else {
-                vec![f64::NAN; cur.n_zones()]
-            };
-            (ea, d_prev.eos.e.val.clone())
+            (
+                start_at_try_x(&prev.ln_rho, &prev.ln_t)?,
+                d_prev.eos.e.val.clone(),
+            )
         };
         let mut rho0: Vec<f64> = if let Some(em) = eps_mdot {
             em.rho_post_adjust.clone()
@@ -354,9 +369,7 @@ impl Micro {
         let total_form = crate::physics::accretion_form(
             self.energy_form,
             self.accrete_total,
-            map.is_some(),
-            crate::physics::total_mass(prev),
-            crate::physics::total_mass(cur),
+            map,
         ) == crate::physics::EnergyForm::TotalEnergy;
         let mut p0: Option<Vec<f64>> =
             if !total_form && self.time_centered_local_work {
@@ -1951,8 +1964,8 @@ pub fn wind_mass_rate_with<P: MathPolicy>(
     };
     let m: f64 = s.dm.iter().sum::<f64>() + s.inner.m;
     // MESA's photosphere is the outer face whenever tau_factor >= 1
-    // (`get_phot_info`, `star/private/star_utils.f90:1149-1151`; the
-    // engine has no tau_factor below 1): L is max(1, L(1)), Teff its black
+    // (`get_phot_info`, `star/private/star_utils.f90:1149-1151`; a wind
+    // below 1 is refused at the end): L is max(1, L(1)), Teff its black
     // body temperature at r(1) (`star_utils.f90:1103-1106`,
     // `atm/public/atm_lib.f90:90`). The wind gets `L_phot * Lsun`, with
     // `L_phot = L / Lsun` (`evolve.f90:427`, `star_utils.f90:1109-1110`),
@@ -2008,6 +2021,18 @@ pub fn wind_mass_rate_with<P: MathPolicy>(
     );
     if mdot == 0.0 {
         return Ok(None);
+    }
+    if matches!(cfg.surface, crate::surface::Surface::TTau(t) if t.tau_factor < 1.0)
+    {
+        // MESA's wind reads the photosphere's `L` and `Teff`
+        // (`get_phot_info`), inside the model below `tau_factor` 1; the
+        // inputs above take the surface face's.
+        return Err(StarError::Model(
+            "a wind with tau_factor < 1 reads the photosphere inside the \
+             model (star_utils.f90, get_phot_info), which the wind inputs \
+             do not take yet"
+                .to_owned(),
+        ));
     }
     Ok(Some(MassRate {
         mdot,
@@ -3093,6 +3118,21 @@ pub(crate) fn evolve_core(
     relax: bool,
 ) -> Result<RunOutput, StarError> {
     guard_inner_boundary(&start.inner, 0.0)?;
+    // A hook that changes live values needs the run to hold them, from
+    // the run's own values.
+    let with_live;
+    let cfg = if cfg.live.is_none()
+        && hooks.as_ref().is_some_and(|h| h.sets_live())
+    {
+        let mut c = cfg.clone();
+        c.live = Some(crate::irradiation::LiveControls::new(
+            crate::relax_surface::live_from(cfg),
+        ));
+        with_live = c;
+        &with_live
+    } else {
+        cfg
+    };
     let mut start = start;
     crate::velocity::apply_v_flag(cfg.v_flag, &mut start);
     let t_micro = Instant::now();
@@ -3291,9 +3331,7 @@ pub(crate) fn evolve_core(
             form_overridden: crate::physics::accretion_form(
                 cfg.energy_form,
                 cfg.accrete_total_energy,
-                engine.products().mass_map.is_some(),
-                crate::physics::total_mass(&prev),
-                crate::physics::total_mass(engine.state()),
+                engine.products().mass_map.as_ref(),
             ) != cfg.energy_form,
             scheme: None,
             burn_scheme: mesh
@@ -3386,6 +3424,26 @@ pub(crate) fn evolve_core(
             ),
         )?;
         rec.row_glc_calls = row_glc_calls;
+        if let crate::surface::Surface::TTau(s) = &cfg.surface {
+            let (relation, tau_factor) =
+                cfg.live.as_ref().map_or((s.relation, s.tau_factor), |l| {
+                    let v = l.get();
+                    (v.t_tau_relation.unwrap_or(s.relation), v.tau_factor)
+                });
+            if tau_factor < 1.0 {
+                // MESA's `log_Teff`, `safe_log10(s% Teff)` with `Teff` at
+                // the photosphere inside the model (`history.f90:1699-1700`).
+                row.log_teff = Exact::log10(
+                    crate::photosphere::teff::<Exact>(
+                        engine.state(),
+                        &cur_eval.0.kap.kap.val,
+                        relation,
+                        tau_factor,
+                    )
+                    .max(1e-99),
+                );
+            }
+        }
         row.log_lnuc =
             mesa_log_lnuc(&engine.state().dm, &eps_step, &cur_eval.1.eps_cats);
         if let Some(c) = &mesh.core {
@@ -3513,6 +3571,20 @@ pub(crate) fn evolve_core(
                 None => {
                     return Err(StarError::Hook(
                         "a hook changed live controls in a run without them"
+                            .to_owned(),
+                    ))
+                }
+            }
+        }
+        if let Some(r) = edit.t_tau_relation {
+            match (&cfg.live, &cfg.surface) {
+                (Some(live), crate::surface::Surface::TTau(_)) => {
+                    live.update(|l| l.t_tau_relation = Some(r));
+                }
+                _ => {
+                    return Err(StarError::Hook(
+                        "a hook changed the T(tau) relation in a run without \
+                         live controls or a T_tau boundary"
                             .to_owned(),
                     ))
                 }

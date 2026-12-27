@@ -262,6 +262,12 @@ pub struct RelaxMassScale {
     pub dlgm_per_step: f64,
     /// `change_mass_years_for_dt` (`star_job.defaults:1031`, `1`, yr).
     pub change_mass_years_for_dt: f64,
+    /// `set_rho_to_dm_div_dV` (`&controls`, MESA's default `.true.`): MESA
+    /// sets each cell's density to `dm / dV` at the start of every step
+    /// (`evolve.f90:1854-1857`), so after a scaling each cell keeps its
+    /// volume and its density rises with its mass, at fixed `T`; the cell's
+    /// entropy falls and the star contracts. `true` from [`Self::new`].
+    pub rho_from_volume: bool,
     /// `star_mass` (Msun), the operation's own scalar as MESA's.
     star_mass: f64,
     /// The age of the last accepted model (s), for the step it took.
@@ -281,6 +287,7 @@ impl RelaxMassScale {
             new_mass,
             dlgm_per_step,
             change_mass_years_for_dt,
+            rho_from_volume: true,
             star_mass: f64::NAN,
             prev_age: f64::NAN,
         }
@@ -290,11 +297,24 @@ impl RelaxMassScale {
 /// `state` with every cell's mass scaled so the star's mass is
 /// `new_mass` (Msun), the centre's mass held (`xmstar = mstar - M_center`
 /// with `q` fixed).
-fn scale_mass(state: &State, from_mass: f64, new_mass: f64) -> State {
+///
+/// With `rho_from_volume` each cell's density is then `dm / dV` from its
+/// unchanged faces, as MESA's next `prepare_for_new_step` sets it
+/// (`evolve.f90:1854-1857`); that also follows the last scaling, which
+/// MESA's next evolve step starts from.
+fn scale_mass(
+    state: &State,
+    from_mass: f64,
+    new_mass: f64,
+    rho_from_volume: bool,
+) -> State {
     let mut s = state.clone();
     let f = (new_mass * M_SUN - s.inner.m) / (from_mass * M_SUN - s.inner.m);
     for dm in &mut s.dm {
         *dm *= f;
+    }
+    if rho_from_volume {
+        crate::relax_core::set_rho_to_dm_div_dv(&mut s);
     }
     s
 }
@@ -354,8 +374,12 @@ impl RelaxOp for RelaxMassScale {
             dlgm *= 0.1;
         }
         if (self.star_mass - self.new_mass).abs() < 1e-12 * self.new_mass {
-            edit.state =
-                Some(scale_mass(view.state, self.star_mass, self.new_mass));
+            edit.state = Some(scale_mass(
+                view.state,
+                self.star_mass,
+                self.new_mass,
+                self.rho_from_volume,
+            ));
             self.star_mass = self.new_mass;
             return Ok(RelaxAction::Finished);
         }
@@ -369,7 +393,12 @@ impl RelaxOp for RelaxMassScale {
         } else {
             Exact::exp10(lg + dlgm).min(self.new_mass)
         };
-        edit.state = Some(scale_mass(view.state, self.star_mass, next));
+        edit.state = Some(scale_mass(
+            view.state,
+            self.star_mass,
+            next,
+            self.rho_from_volume,
+        ));
         self.star_mass = next;
         Ok(RelaxAction::KeepGoing)
     }
@@ -527,6 +556,11 @@ impl RelaxOp for RelaxMass {
                     view.state,
                     mstar_g / M_SUN,
                     self.new_mass,
+                    // The relax ends within `1d-4` of `new_mass`
+                    // (`relax.f90:280-283`) and MESA's next step sets
+                    // `rho = dm/dV` here too (`evolve.f90:1854-1857`); the
+                    // density is left as it was until that is measured.
+                    false,
                 ));
                 Ok(RelaxAction::Finished)
             }
@@ -607,5 +641,58 @@ mod relax_mass_tests {
         assert_eq!(ctl.dt_next, Some(1e4 * YEAR));
         assert!((op2.post_dt(100.0, 50.0) - 5.0).abs() < 1e-14);
         assert!((op2.post_dt(20.0, 50.0) - 5.0).abs() < 1e-14);
+    }
+
+    /// A three-cell state (surface first) whose densities are `dm / dV`
+    /// of its faces, as MESA's start of step leaves them.
+    fn consistent_state() -> State {
+        use spyres_next_engine::state::{InnerBoundary, SpeciesMajor};
+        let mut s = State {
+            dm: vec![1e33, 2e33, 4e33],
+            ln_rho: vec![0.0; 3],
+            ln_t: vec![12.0, 13.0, 14.0],
+            ln_r: vec![Exact::ln(3e11), Exact::ln(2e11), Exact::ln(1e11)],
+            lum: vec![1e38; 3],
+            vel: None,
+            j_rot: None,
+            x: SpeciesMajor::zeros(1, 3),
+            age: 0.0,
+            dt: 0.0,
+            model_number: 0,
+            inner: InnerBoundary {
+                m: 0.0,
+                r: 0.0,
+                l: 0.0,
+            },
+            fields: Vec::new(),
+        };
+        crate::relax_core::set_rho_to_dm_div_dv(&mut s);
+        s
+    }
+
+    #[test]
+    fn mass_scaling_with_rho_from_volume_raises_every_density_by_the_mass_factor(
+    ) {
+        // Faces held, `dm` scaled by `f`: `rho = f dm / dV = f rho_old`
+        // (`evolve.f90:1854-1857`).
+        let s0 = consistent_state();
+        let m0 = s0.dm.iter().sum::<f64>() / M_SUN;
+        let m1 = m0 * 1.01;
+        let f = m1 / m0;
+        let s = scale_mass(&s0, m0, m1, true);
+        assert_eq!(s.ln_r, s0.ln_r);
+        assert_eq!(s.ln_t, s0.ln_t);
+        for k in 0..3 {
+            let want = Exact::exp(s0.ln_rho[k]) * f;
+            let got = Exact::exp(s.ln_rho[k]);
+            assert!((got - want).abs() <= 1e-14 * want, "cell {k}");
+        }
+        // Without it each cell keeps its density.
+        assert_eq!(scale_mass(&s0, m0, m1, false).ln_rho, s0.ln_rho);
+    }
+
+    #[test]
+    fn relax_mass_scale_sets_rho_from_volume_by_default() {
+        assert!(RelaxMassScale::new(250.0, 2e-3, 1e-2).rho_from_volume);
     }
 }

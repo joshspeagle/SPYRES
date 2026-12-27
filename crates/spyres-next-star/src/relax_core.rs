@@ -87,15 +87,7 @@ pub fn with_core(
         rp13 += dr3;
     }
     if rho_from_volume {
-        // `use_xh_to_set_rho_to_dm_div_dV`: `rL = R_center`, `rR = r(k)`
-        // from the stored `lnR`, `rho = dm/dV`, `lnd = log(rho)`.
-        let mut r_r = s.inner.r;
-        for k in (0..s.n_zones()).rev() {
-            let r_l = r_r;
-            r_r = Exact::exp(s.ln_r[k]);
-            let dv = four_thirds_pi * (r_r * r_r * r_r - r_l * r_l * r_l);
-            s.ln_rho[k] = Exact::ln(s.dm[k] / dv);
-        }
+        set_rho_to_dm_div_dv(&mut s);
     }
     // `do1_relax_L_center`.
     let l_center = m_center * avg_eps;
@@ -105,6 +97,22 @@ pub fn with_core(
         *l += dl;
     }
     s
+}
+
+/// MESA's `use_xh_to_set_rho_to_dm_div_dV` (`star_utils.f90:606-632`),
+/// run at the start of every step when `set_rho_to_dm_div_dV` is on
+/// (`evolve.f90:1854-1857`): each cell's density set to its mass over the
+/// volume between its faces, `rL = R_center`, `rR = r(k)` from the stored
+/// `lnR`, `rho = dm/dV`, `lnd = log(rho)`.
+pub(crate) fn set_rho_to_dm_div_dv(s: &mut State) {
+    let four_thirds_pi = 4.0 / 3.0 * PI;
+    let mut r_r = s.inner.r;
+    for k in (0..s.n_zones()).rev() {
+        let r_l = r_r;
+        r_r = Exact::exp(s.ln_r[k]);
+        let dv = four_thirds_pi * (r_r * r_r * r_r - r_l * r_l * r_l);
+        s.ln_rho[k] = Exact::ln(s.dm[k] / dv);
+    }
 }
 
 impl RelaxCore {
@@ -203,7 +211,7 @@ impl RelaxOp for RelaxCore {
 
 #[cfg(test)]
 mod tests {
-    use super::with_core;
+    use super::{set_rho_to_dm_div_dv, with_core};
     use crate::consts::PI;
     use spyres_next_engine::state::{InnerBoundary, SpeciesMajor, State};
     use spyres_next_num::{Exact, MathPolicy};
@@ -294,5 +302,21 @@ mod tests {
             assert!((got - want).abs() <= 1e-12 * want, "cell {k}");
         }
         assert_eq!(s.ln_r, with_core(&s0, mc, 10.0, 0.0, false).ln_r);
+    }
+
+    #[test]
+    fn set_rho_to_dm_div_dv_gives_each_cell_its_mass_over_its_shell_volume() {
+        // Direct solve: `rho_k = dm_k / (4/3 pi (r_k^3 - r_{k+1}^3))`,
+        // `r_{nz+1} = R_center = 0`.
+        let mut s = state();
+        set_rho_to_dm_div_dv(&mut s);
+        let r = [3e9_f64, 2e9, 1e9, 0.0];
+        for k in 0..3 {
+            let (ro, ri) = (r[k], r[k + 1]);
+            let dv = 4.0 / 3.0 * PI * (ro * ro * ro - ri * ri * ri);
+            let want = s.dm[k] / dv;
+            let got = Exact::exp(s.ln_rho[k]);
+            assert!((got - want).abs() <= 1e-14 * want, "cell {k}");
+        }
     }
 }

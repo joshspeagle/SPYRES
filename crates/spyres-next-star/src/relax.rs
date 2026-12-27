@@ -295,6 +295,7 @@ impl StarHooks for Driver<'_> {
             max_dt: edit.max_dt,
             mass_change_msun_yr: edit.mass_change_msun_yr,
             live: edit.live,
+            t_tau_relation: None,
         };
         let end = match action {
             RelaxAction::KeepGoing

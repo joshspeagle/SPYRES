@@ -408,6 +408,13 @@ pub trait StarHooks {
         let _ = view;
         Ok(StepEdit::default())
     }
+
+    /// Whether [`Self::edit_step`] may change the run's live values
+    /// ([`StepEdit::t_tau_relation`]), so the run must hold them; `false`
+    /// (the default) for a hook that never does.
+    fn sets_live(&self) -> bool {
+        false
+    }
 }
 
 /// What [`StarHooks::edit_step`] changes before the next step.
@@ -426,6 +433,10 @@ pub struct StepEdit {
     /// the next step (a relax's `check_model` changing `tau_factor` or the
     /// irradiation); refused in a run without them.
     pub live: Option<crate::irradiation::LiveValues>,
+    /// A new `T(tau)` relation of the `T_tau` boundary for the next step,
+    /// as a case's `extras_check_model` sets `s% atm_T_tau_relation`;
+    /// applied after [`Self::live`] and needs [`StarHooks::sets_live`].
+    pub t_tau_relation: Option<crate::surface::TTauRelation>,
 }
 
 impl StepEdit {
@@ -436,5 +447,6 @@ impl StepEdit {
             && self.max_dt.is_none()
             && self.mass_change_msun_yr.is_none()
             && self.live.is_none()
+            && self.t_tau_relation.is_none()
     }
 }

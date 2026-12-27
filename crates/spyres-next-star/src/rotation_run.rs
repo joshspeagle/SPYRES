@@ -96,7 +96,14 @@ impl RotationRun {
         c: &RotationControls,
     ) -> Result<(), String> {
         if state.j_rot.is_some() {
-            return Err("rotation: the start already carries j_rot".into());
+            // A rotating start keeps its own `j_rot` (`read_model.f90:107-116`);
+            // a uniform omega on top of it is not one of MESA's paths here.
+            return match self.start {
+                None => Ok(()),
+                Some(_) => {
+                    Err("rotation: the start already carries j_rot".into())
+                }
+            };
         }
         crate::rotation_relax::set_rotation_flag(state);
         let Some(start) = self.start else {

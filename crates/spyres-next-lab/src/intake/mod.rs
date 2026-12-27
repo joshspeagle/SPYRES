@@ -519,8 +519,21 @@ impl CaseConfig {
         // The limits own `dxdt_nuc_factor`; the network takes it too
         // (`net.f90:374-379`).
         cfg.dxdt_nuc_factor = limits.dxdt_nuc_factor;
+        // And `mix_factor`, which the limits take at 0 or 1 only: at 0 no
+        // face mixes the composition (`sig = mix_factor*cdc`,
+        // `mix_info.f90:1419`; `do_mix`, `struct_burn_mix.f90:80`), as the
+        // relaxes that switch mixing off set it.
+        #[allow(clippy::float_cmp)] // MESA compares to exactly 0
+        {
+            cfg.mix_composition = limits.mix_factor != 0.0;
+        }
         push_not_reached(&lines, &mut cfg);
         cfg.mesa_limits = true;
+        // The growth cap MESA's limits imply, as the run takes it
+        // (`max_timestep_factor`, or its high-T value when larger).
+        cfg.max_growth = limits
+            .max_timestep_factor
+            .max(limits.max_timestep_factor_at_high_t);
         cfg.mesa_controls = limits;
         let mut report = Report {
             header: header.to_owned(),
@@ -531,7 +544,12 @@ impl CaseConfig {
         // The model the case loads, when it is in the case directory
         // under its own name (rotation plan S0).
         if let Some(path) = start_model_path(&report, header) {
-            rotation::check_start_model(&mut report, &path);
+            rotation::check_start_model_evolved(
+                &mut report,
+                &path,
+                &values,
+                &mut cfg,
+            );
         }
         let start_model =
             start::parse_saved_mod(header, &report).map_err(|value| {

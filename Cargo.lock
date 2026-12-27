@@ -969,6 +969,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "spyres-next-rsp"
+version = "0.1.0"
+dependencies = [
+ "rayon",
+ "spyres-chem",
+ "spyres-const",
+ "spyres-eos",
+ "spyres-kap",
+ "spyres-math",
+ "spyres-mtx",
+ "spyres-next-eos",
+ "spyres-next-kap",
+ "spyres-num",
+ "spyres-star",
+ "spyres-utils",
+]
+
+[[package]]
 name = "spyres-next-star"
 version = "0.1.0"
 dependencies = [

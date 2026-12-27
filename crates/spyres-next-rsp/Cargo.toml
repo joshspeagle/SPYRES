@@ -1,0 +1,28 @@
+[package]
+name = "spyres-next-rsp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Clean-slate nonlinear Radial Stellar Pulsation (RSP) crate (v0.3.0, #2407)"
+publish = false
+
+[dependencies]
+rayon.workspace = true
+spyres-chem = { path = "../spyres-chem" }
+spyres-const = { path = "../spyres-const" }
+spyres-eos = { path = "../spyres-eos" }
+spyres-kap = { path = "../spyres-kap" }
+spyres-math = { path = "../spyres-math" }
+spyres-mtx = { path = "../spyres-mtx" }
+spyres-next-eos = { path = "../spyres-next-eos" }
+spyres-next-kap = { path = "../spyres-next-kap" }
+spyres-num = { path = "../spyres-num" }
+spyres-utils = { path = "../spyres-utils" }
+
+[dev-dependencies]
+spyres-star = { path = "../spyres-star" }
+
+[lints]
+workspace = true

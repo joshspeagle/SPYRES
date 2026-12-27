@@ -286,6 +286,10 @@ pub struct MassMap {
     pub starts: Vec<usize>,
     /// `(old cell or None, mass in g)`.
     pub pieces: Vec<(Option<usize>, f64)>,
+    /// Rate of change of the star's mass the step applied (g s^-1):
+    /// positive for accretion, negative for a wind. Set by the engine from
+    /// the step's [`MassRate`]; zero in a map built outside a step.
+    pub mdot: f64,
 }
 
 impl MassMap {
@@ -576,6 +580,7 @@ fn remap_mass(
         region: kb,
         starts: Vec::with_capacity(kb + 1),
         pieces: Vec::new(),
+        mdot: 0.0,
     };
     for p in cell_pieces {
         map.starts.push(map.pieces.len());

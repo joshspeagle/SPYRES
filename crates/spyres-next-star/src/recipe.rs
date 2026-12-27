@@ -332,6 +332,10 @@ pub struct StarConfig {
     /// MESA's `min_dq` (default `1e-14`): no new cell below this fraction
     /// of the star ([`crate::remesh::MeshControls::min_dq`]).
     pub mesh_min_dq: f64,
+    /// MESA's `max_dq` (default `1e-2`): no new cell above this fraction
+    /// of the star times `mesh_delta_coeff`
+    /// ([`crate::remesh::MeshControls::max_dq`], `adjust_mesh.f90:280`).
+    pub mesh_max_dq: f64,
     /// Lab (`#2225`): merges decided as MESA's planner decides them, on
     /// the target plan's splits ([`crate::remesh::StarMesh::mesa_merge`]);
     /// default off.
@@ -728,6 +732,16 @@ pub struct StarConfig {
     /// by default; BDF2 (a departure, with the total-energy form) under
     /// measurement.
     pub time_scheme: crate::physics::TimeScheme,
+    /// Element diffusion calls per step (`#2411`): `1`, MESA's one call,
+    /// by default; `n > 1` takes `n` calls of `dt / n` with the convective
+    /// core mixed between them (a departure,
+    /// [`crate::element_diffusion::transport`]).
+    pub diffusion_calls: usize,
+    /// MESA's `use_T_tau_gradr_factor` under a `T_tau` boundary: the
+    /// radiative gradient of each face times `1 + q'(tau)` of the
+    /// relation at the face's optical depth (`hydro_vars.f90:586-597`,
+    /// [`crate::photosphere`]); off by default, as MESA's.
+    pub t_tau_gradr_factor: bool,
     /// `Skye` phase-transition handling (default
     /// [`spyres_next_eos::SkyePhaseMode::SmoothBlur`] with `blur_divisor =
     /// 100.0`; `#2341`).
@@ -970,6 +984,7 @@ impl StarConfig {
             mesh_delta_coeff: 1.0,
             mesh_min_dq_for_xa: 1e-6,
             mesh_min_dq: 1e-14,
+            mesh_max_dq: crate::remesh::MeshControls::default().max_dq,
             mesh_mesa_merge: false,
             mesh_boundary_dq: 0.0,
             mesh_protect_outer: crate::remesh::MeshControls::default()
@@ -1049,6 +1064,8 @@ impl StarConfig {
             accrete_total_energy: true,
             time_centered_local_work: false,
             time_scheme: crate::physics::TimeScheme::BackwardEuler,
+            diffusion_calls: 1,
+            t_tau_gradr_factor: false,
             skye_phase_mode: spyres_next_eos::SkyePhaseMode::default(),
             skye_solid_mixing_rule: spyres_eos::SkyeSolidMixingRule::Pc,
             v_flag: None,
@@ -1601,6 +1618,7 @@ impl StarConfig {
         mesh.controls.delta_coeff = self.mesh_delta_coeff;
         mesh.controls.min_dq_for_xa = self.mesh_min_dq_for_xa;
         mesh.controls.min_dq = self.mesh_min_dq;
+        mesh.controls.max_dq = self.mesh_max_dq;
         mesh.controls.boundary_dq = self.mesh_boundary_dq;
         mesh.controls.protect_outer = self.mesh_protect_outer;
         mesh.controls.burn = self.mesh_burn;
@@ -1738,6 +1756,7 @@ impl StarConfig {
                 s.first_model_of_run = self.first_model_of_run;
                 s.irradiation = self.irradiation;
                 s.live.clone_from(&self.live);
+                s.t_tau_gradr_factor = self.t_tau_gradr_factor;
                 s.steps_before_use_tdc = self.steps_before_use_tdc;
                 s.gradt_excess = self.gradt_excess;
                 s.atm_micro = self.atm_micro(&eos, &kap);
@@ -1859,6 +1878,16 @@ impl StarConfig {
                 t.min_d_mix = self.min_d_mix;
                 t.t_mix_limit = self.t_mix_limit;
                 t.surface_no_mixing = self.surface_no_mixing;
+                t.t_tau_gradr = match (self.t_tau_gradr_factor, &self.surface) {
+                    (true, crate::surface::Surface::TTau(s)) => {
+                        Some(crate::photosphere::TTauGradr {
+                            relation: s.relation,
+                            tau_factor: s.tau_factor,
+                            live: self.live.clone(),
+                        })
+                    }
+                    _ => None,
+                };
                 t.keep_first_pass_d =
                     self.keep_first_pass_d && self.corrector.is_on();
                 t.sig_term_limit = self.sig_term_limit;
@@ -1917,6 +1946,7 @@ impl StarConfig {
                         },
                         calls: Arc::new(std::sync::Mutex::new(Vec::new())),
                         form_eps: self.diffusion_heat() != 0.0,
+                        calls_per_step: self.diffusion_calls,
                     }
                 });
                 crate::element_diffusion::transport::MixingAndDiffusion::new(
@@ -2019,6 +2049,7 @@ impl StarConfig {
             mesh_delta_coeff,
             mesh_min_dq_for_xa,
             mesh_min_dq,
+            mesh_max_dq,
             mesh_mesa_merge,
             mesh_boundary_dq,
             mesh_protect_outer,
@@ -2116,6 +2147,8 @@ impl StarConfig {
             accrete_total_energy,
             time_centered_local_work,
             time_scheme,
+            diffusion_calls,
+            t_tau_gradr_factor,
             skye_phase_mode,
             skye_solid_mixing_rule,
             v_flag,
@@ -2202,6 +2235,7 @@ impl StarConfig {
             ("mesh_delta_coeff", d(mesh_delta_coeff)),
             ("mesh_min_dq_for_xa", d(mesh_min_dq_for_xa)),
             ("mesh_min_dq", d(mesh_min_dq)),
+            ("mesh_max_dq", d(mesh_max_dq)),
             ("mesh_mesa_merge", d(mesh_mesa_merge)),
             ("mesh_boundary_dq", d(mesh_boundary_dq)),
             ("mesh_protect_outer", d(mesh_protect_outer)),
@@ -2313,6 +2347,8 @@ impl StarConfig {
             ("accrete_total_energy", d(accrete_total_energy)),
             ("time_centered_local_work", d(time_centered_local_work)),
             ("time_scheme", d(time_scheme)),
+            ("diffusion_calls", d(diffusion_calls)),
+            ("t_tau_gradr_factor", d(t_tau_gradr_factor)),
             ("v_flag", d(v_flag)),
             ("rotation", d(rotation)),
             ("rotation_run", d(rotation_run)),

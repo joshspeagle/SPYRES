@@ -19,11 +19,14 @@
 //! cell's density and temperature through it; the rows here are generic
 //! in the dual type and carry those partials exactly.
 //!
-//! Only `tau_factor = 1` is implemented: the photosphere is then the
-//! surface face (`star/private/star_utils.f90:1149-1157`) and `Teff` is the
-//! black-body temperature of the face's `L` (at least 1 erg s^-1) and `r`.
+//! With `tau_factor >= 1` the photosphere is the surface face
+//! (`star/private/star_utils.f90:1149-1157`) and `Teff` is the black-body
+//! temperature of the face's `L` (at least 1 erg s^-1) and `r`. Below 1 the
+//! photosphere lies inside the model, at `tau_base`
+//! ([`crate::photosphere`]), and `Teff` takes its radius
+//! ([`t_tau_fixed_at`]).
 
-use spyres_next_num::Real;
+use spyres_next_num::{MathPolicy, Real};
 
 use crate::consts::{C_LIGHT, FOUR_PI, G, LN10, PI, SIGMA_SB};
 
@@ -109,6 +112,47 @@ impl TTauRelation {
         };
         c(0.25) * (tq * (c(0.75) * teff4)).ln()
     }
+
+    /// `q'(tau)`, the derivative of the relation's Hopf function
+    /// (`eval_T_tau_dq_dtau`, `atm/private/atm_t_tau_relations.f90:233-365`),
+    /// which MESA's `use_T_tau_gradr_factor` adds to 1 on the radiative
+    /// gradient of each face (`star/private/hydro_vars.f90:586-597`).
+    #[must_use]
+    pub fn dq_dtau<P: MathPolicy>(self, tau: f64) -> f64 {
+        match self {
+            Self::Eddington => 0.0,
+            Self::SolarHopf => {
+                const Q2: f64 = -0.3134;
+                const Q3: f64 = 2.447_999_95;
+                const Q4: f64 = -0.295_899_99;
+                const Q5: f64 = 30.0;
+                let e1 = P::exp(-Q3 * tau);
+                let e2 = P::exp(-Q5 * tau);
+                -Q2 * Q3 * e1 - Q4 * Q5 * e2
+            }
+            Self::KrishnaSwamy => {
+                const Q2: f64 = -0.815;
+                const Q3: f64 = 2.54;
+                const Q4: f64 = -0.025;
+                const Q5: f64 = 30.0;
+                let e1 = P::exp(-Q3 * tau);
+                let e2 = P::exp(-Q5 * tau);
+                -Q2 * Q3 * e1 - Q4 * Q5 * e2
+            }
+            Self::TrampedachSolar => {
+                const C1: f64 = 0.066_869_786_083_344_9;
+                const A: f64 = 0.926_212_649_769_125;
+                const V: f64 = 0.765_785_689_340_246_6;
+                const B: f64 = 0.114_874_290_276_943_3;
+                const W: f64 = 0.051_499_904_716_986_9;
+                // MESA's literal `iln10` (`const/public/const_def.f90:55`).
+                const ILN10: f64 = 0.434_294_481_903_251_87;
+                let x = P::log10(tau);
+                (C1 + P::exp((x - A) / V)) / (1.0 + P::exp((x - B) / W)) / tau
+                    * ILN10
+            }
+        }
+    }
 }
 
 /// MESA's `atm_T_tau_opacity`.
@@ -170,9 +214,8 @@ pub struct TTau {
     /// `tau g / kap` (`atm/private/atm_t_tau_uniform.f90`, `eval_data`).
     pub pextra_factor: f64,
     /// MESA's `tau_factor` (default 1): the optical depth of the surface
-    /// face is `tau_factor * tau_base` (`hydro_vars.f90:829`). Values
-    /// below 1, which move the photosphere inside the model
-    /// (`star_utils.f90`, `get_phot_info`), are not implemented.
+    /// face is `tau_factor * tau_base` (`hydro_vars.f90:829`). Below 1 the
+    /// photosphere lies inside the model ([`crate::photosphere`]).
     pub tau_factor: f64,
     /// MESA's `mlt_make_surface_no_mixing`: the surface face is radiative,
     /// so its `gradT` is `gradr`.
@@ -338,6 +381,29 @@ pub fn t_tau_fixed<R: Real>(
     m: f64,
     kap: R,
 ) -> Result<SurfacePt<R>, SurfaceError> {
+    t_tau_fixed_at(s, tau_surf, lum, r, m, kap, 1.0)
+}
+
+/// [`t_tau_fixed`] with the photosphere at `phot` times the surface radius
+/// (`r_phot / r(1)`, 1 when the photosphere is the surface face): `Teff`
+/// is the black-body temperature of `max(1, L)` at `phot r` (MESA's
+/// `s% Teff` from `set_phot_info`, `star_utils.f90:1094-1106`, with the
+/// photosphere of `get_phot_info`, [`crate::photosphere`]), its partial in
+/// `ln R` still `-1/2` as MESA's (`atm/private/atm_t_tau_uniform.f90`,
+/// `eval_data`, which takes `Teff` as given).
+///
+/// # Errors
+///
+/// As [`t_tau_fixed`].
+pub fn t_tau_fixed_at<R: Real>(
+    s: &TTau,
+    tau_surf: f64,
+    lum: R,
+    r: R,
+    m: f64,
+    kap: R,
+    phot: f64,
+) -> Result<SurfacePt<R>, SurfaceError> {
     let c = R::cst;
     // `eval_T_tau_uniform` refuses L, R or M <= 0; a NaN fails too.
     if !(lum.val() > 0.0 && r.val() > 0.0 && m > 0.0) {
@@ -346,8 +412,10 @@ pub fn t_tau_fixed<R: Real>(
     // `set_phot_info`: the black-body temperature of max(1, L(1)) and r(1)
     // (`atm_black_body_T`); MESA's partials take `d ln Teff / dL = 1/(4L)`.
     let l_phot = if lum.val() < 1.0 { c(1.0) } else { lum };
-    let teff =
-        (c(0.25) * (l_phot / (c(FOUR_PI * SIGMA_SB) * r * r)).ln()).exp();
+    let r_phot = r * c(phot);
+    let teff = (c(0.25)
+        * (l_phot / (c(FOUR_PI * SIGMA_SB) * r_phot * r_phot)).ln())
+    .exp();
     let g = c(G * m) / (r * r);
     let p0 = c(tau_surf) * g / kap;
     let pextra = c(s.pextra_factor) * (kap / c(tau_surf)) * (lum / c(m))
@@ -389,7 +457,44 @@ pub fn boundary_rows<R: Real>(
     dm: f64,
     atm: Option<&AtmPoint>,
 ) -> Result<(R, R), SurfaceError> {
-    let surf = t_tau_surface(s, s.tau_surf(), kap, lum, (ln_r, r), m, atm)?;
+    boundary_rows_at(
+        s,
+        (ln_p, ln_t, kap, grad_t),
+        lum,
+        (ln_r, r),
+        (m, dm),
+        atm,
+        1.0,
+    )
+}
+
+/// [`boundary_rows`] with the photosphere at `phot` times the surface
+/// radius ([`t_tau_fixed_at`]); `(ln_p, ln_t, kap, grad_t)` and `(m, dm)`
+/// as there.
+///
+/// # Errors
+///
+/// As [`boundary_rows`], and [`SurfaceError::Unavailable`] for a
+/// photosphere inside the model under an opacity choice other than
+/// `'fixed'`.
+pub fn boundary_rows_at<R: Real>(
+    s: &TTau,
+    (ln_p, ln_t, kap, grad_t): (R, R, R, R),
+    lum: R,
+    (ln_r, r): (R, R),
+    (m, dm): (f64, f64),
+    atm: Option<&AtmPoint>,
+    phot: f64,
+) -> Result<(R, R), SurfaceError> {
+    #[allow(clippy::float_cmp)]
+    let surf = if phot == 1.0 {
+        t_tau_surface(s, s.tau_surf(), kap, lum, (ln_r, r), m, atm)?
+    } else if s.opacity == TTauOpacity::Fixed {
+        let pt = t_tau_fixed_at(s, s.tau_surf(), lum, r, m, kap, phot)?;
+        (pt.ln_t, pt.ln_p)
+    } else {
+        return Err(SurfaceError::Unavailable);
+    };
     surface_residuals(ln_p, ln_t, grad_t, surf, r, m, dm)
 }
 
@@ -447,7 +552,7 @@ pub(crate) fn surface_residuals<R: Real>(
 mod tests {
     use super::{t_tau_fixed, TTau, TTauOpacity, TTauRelation};
     use crate::consts::{C_LIGHT, FOUR_PI, PI, SIGMA_SB};
-    use spyres_next_num::{Exact, Plain, Real};
+    use spyres_next_num::{Exact, MathPolicy, Plain, Real};
 
     type P = Plain<Exact>;
     fn p(x: f64) -> P {
@@ -471,6 +576,54 @@ mod tests {
             .exp()
             .val();
         assert!((t / 5777.0 - 1.0).abs() < 1e-12, "{t}");
+    }
+
+    /// `q(tau)` of `rel` from [`TTauRelation::ln_t`] at `Teff = 1`.
+    fn q(rel: TTauRelation, tau: f64) -> f64 {
+        let t4 = (rel.ln_t(tau, p(1.0)) * p(4.0)).exp().val();
+        t4 / 0.75 - tau
+    }
+
+    #[test]
+    fn dq_dtau_is_the_derivative_of_each_relations_q_above_the_photosphere() {
+        // Central differences at `h = 1e-6 tau`; the round-off of `q` (~1)
+        // is about 1e-16 / h, below 1e-5 of the smallest `|q'|` here.
+        // Trampedach's `q'` carries MESA's cut-off `1 / (1 + exp((x - b) /
+        // w))`, which is 1 to 1e-26 at these depths.
+        for rel in [
+            TTauRelation::SolarHopf,
+            TTauRelation::KrishnaSwamy,
+            TTauRelation::TrampedachSolar,
+        ] {
+            for tau in [1e-4, 1e-3, 1e-2] {
+                let h = 1e-6 * tau;
+                let fd = (q(rel, tau + h) - q(rel, tau - h)) / (2.0 * h);
+                let d = rel.dq_dtau::<Exact>(tau);
+                assert!((d / fd - 1.0).abs() < 1e-5, "{rel:?} {tau} {d} {fd}");
+            }
+        }
+        assert_eq!(TTauRelation::Eddington.dq_dtau::<Exact>(1e-3), 0.0);
+    }
+
+    #[test]
+    fn trampedachs_dq_dtau_is_mesas_formula_with_its_iln10_literal() {
+        let x = Exact::log10(0.5);
+        let want = (0.066_869_786_083_344_9
+            + Exact::exp(
+                (x - 0.926_212_649_769_125) / 0.765_785_689_340_246_6,
+            ))
+            / (1.0
+                + Exact::exp(
+                    (x - 0.114_874_290_276_943_3) / 0.051_499_904_716_986_9,
+                ))
+            / 0.5
+            * f64::from_bits(0x3fdb_cb7b_1526_e50f);
+        assert_eq!(
+            TTauRelation::TrampedachSolar
+                .dq_dtau::<Exact>(0.5)
+                .to_bits(),
+            want.to_bits()
+        );
     }
 
     #[test]

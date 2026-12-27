@@ -47,6 +47,21 @@ pub struct RelaxMassSpec {
     pub accrete_same_as_surface: bool,
 }
 
+/// `&star_job relax_initial_mass_scale` for a [`SavedModSpec`]
+/// (`run_star_support.f90:2480-2487`): every cell's mass scaled in steps to
+/// `new_mass` ([`spyres_next_star::relax_ops::RelaxMassScale`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RelaxMassScaleSpec {
+    /// `new_mass` (`Msun`).
+    pub new_mass: f64,
+    /// `dlgm_per_step` (`star_job.defaults:1030`, `1d-3`).
+    pub dlgm_per_step: f64,
+    /// `change_mass_years_for_dt` (yr; `star_job.defaults:1031`, `1`).
+    pub change_mass_years_for_dt: f64,
+    /// `&controls set_rho_to_dm_div_dV` (MESA default `.true.`).
+    pub rho_from_volume: bool,
+}
+
 /// Refuses a mass-adding `relax_initial_mass` when
 /// `accrete_same_as_surface = .false.`.
 ///
@@ -77,6 +92,9 @@ pub struct SavedModSpec {
     /// Optional pre-evolution mass relaxation (`relax_initial_mass` or
     /// `relax_initial_mass_to_remove_H_env`).
     pub relax_mass: Option<RelaxMassSpec>,
+    /// `relax_initial_mass_scale`, after the mass relaxes and before
+    /// `relax_core` (`run_star_support.f90:2467-2496`).
+    pub relax_mass_scale: Option<RelaxMassScaleSpec>,
     /// Relaxes of `tau_factor` and the irradiation, after the mass's
     /// (`run_star_support.f90:2542-2566`).
     pub relax_surface: RelaxSurfaceSpec,
@@ -215,6 +233,19 @@ pub fn relax_config(cfg: &StarConfig) -> StarConfig {
     c
 }
 
+/// [`relax_config`] for the relaxes that build the start model (pre-main
+/// sequence, initial model): with `tau_factor` 1, since MESA sets
+/// `set_to_this_tau_factor` only after loading or creating the model
+/// (`run_star_support.f90:459-464`, `:1949-1953`).
+#[must_use]
+pub fn creation_config(cfg: &StarConfig) -> StarConfig {
+    let mut c = relax_config(cfg);
+    if let spyres_next_star::surface::Surface::TTau(t) = &mut c.surface {
+        t.tau_factor = 1.0;
+    }
+    c
+}
+
 /// Builds and relaxes a pre-main-sequence starting state using the single
 /// shared call sequence for both `star_run` (`STAR_START=prems`) and
 /// `tests/make_zams_start.rs` (`build_pre_ms_model` -> `PreMsRelax::mesa` ->
@@ -236,7 +267,7 @@ pub fn build_and_relax_pre_ms(
     let dt = built
         .dt_next
         .ok_or_else(|| "pre-MS build did not return dt_next".to_owned())?;
-    let cfg_relax = relax_config(cfg);
+    let cfg_relax = creation_config(cfg);
     let mut relax = PreMsRelax::mesa(req.spec.initial_mass, dt);
     relax.relax_num_steps = u64::try_from(req.spec.pre_ms_relax_num_steps)
         .map_err(|_| {
@@ -320,7 +351,7 @@ pub fn build_and_relax_initial_model(
             max_dt: dt,
         };
         let (out, _) =
-            run_relax::<Exact>(&relax_config(cfg), loaded.state, &mut op)
+            run_relax::<Exact>(&creation_config(cfg), loaded.state, &mut op)
                 .map_err(|e| format!("create_initial_model relax: {e}"))?;
         out.final_state
     };
@@ -1179,11 +1210,13 @@ pub fn parse_saved_mod(
         .unwrap_or_else(|| case_dir.join(raw_file));
     let overrides = parse_start_overrides(report)?;
     let relax_mass = parse_relax_mass(report)?;
+    let relax_mass_scale = parse_relax_mass_scale(report)?;
     let relax_surface = parse_relax_surface(report, &path)?;
     Ok(Some(SavedModSpec {
         path,
         overrides,
         relax_mass,
+        relax_mass_scale,
         relax_surface,
     }))
 }
@@ -1331,6 +1364,33 @@ fn parse_job_optional_f64(
     Ok(Some(val))
 }
 
+/// `relax_initial_mass_scale` with `new_mass`, `dlgm_per_step` and
+/// `change_mass_years_for_dt` (`run_star_support.f90:2480-2487`); MESA's
+/// own checks of them are [`spyres_next_star::relax_ops::RelaxMassScale`]'s.
+fn parse_relax_mass_scale(
+    report: &Report,
+) -> Result<Option<RelaxMassScaleSpec>, String> {
+    if !job_bool(report, "relax_initial_mass_scale") {
+        return Ok(None);
+    }
+    Ok(Some(RelaxMassScaleSpec {
+        new_mass: parse_required_f64(report, "new_mass")?,
+        dlgm_per_step: parse_job_optional_f64(report, "dlgm_per_step")?
+            .unwrap_or(1e-3),
+        change_mass_years_for_dt: parse_job_optional_f64(
+            report,
+            "change_mass_years_for_dt",
+        )?
+        .unwrap_or(1.0),
+        rho_from_volume: parse_opt_bool(
+            report,
+            "controls",
+            "set_rho_to_dm_div_dv",
+        )?
+        .unwrap_or(true),
+    }))
+}
+
 fn parse_relax_mass(report: &Report) -> Result<Option<RelaxMassSpec>, String> {
     let do_mass = job_bool(report, "relax_initial_mass");
     let do_rm_h = job_bool(report, "relax_initial_mass_to_remove_h_env");
@@ -1415,6 +1475,7 @@ fn validate_common_start_gates(
                 l.name.as_str(),
                 "relax_initial_mass"
                     | "relax_initial_mass_to_remove_h_env"
+                    | "relax_initial_mass_scale"
                     | "relax_initial_tau_factor"
                     | "relax_initial_irradiation"
                     | "relax_initial_core"
@@ -1869,6 +1930,27 @@ mod tests {
     use crate::intake::{Class, Line};
 
     #[test]
+    fn the_start_model_relaxes_run_with_tau_factor_one_as_mesa_sets_it_after() {
+        use spyres_next_star::surface::{
+            Surface, TTau, TTauOpacity, TTauRelation,
+        };
+        let mut cfg = StarConfig::new("basic.net", 0.02, 2.0);
+        cfg.surface = Surface::TTau(TTau {
+            relation: TTauRelation::Eddington,
+            opacity: TTauOpacity::Fixed,
+            pextra_factor: 0.0,
+            tau_factor: 2e-4,
+            surface_no_mixing: false,
+        });
+        let tau = |c: &StarConfig| match &c.surface {
+            Surface::TTau(t) => t.tau_factor,
+            _ => f64::NAN,
+        };
+        assert_eq!(tau(&creation_config(&cfg)), 1.0);
+        assert_eq!(tau(&relax_config(&cfg)), 2e-4);
+    }
+
+    #[test]
     fn a_start_up_relax_runs_backward_euler_whatever_the_runs_time_scheme() {
         use spyres_next_star::physics::TimeScheme;
         let mut cfg = StarConfig::new("basic.net", 0.02, 2.0);
@@ -2247,6 +2329,55 @@ mod tests {
         assert_eq!(parsed.overrides.set_initial_age_yr, Some(150.0));
         assert_eq!(parsed.overrides.set_initial_dt_yr, Some(2000.0));
         assert_eq!(parsed.overrides.set_initial_number_retries, Some(0));
+    }
+
+    #[test]
+    fn relax_initial_mass_scale_reads_new_mass_and_takes_mesa_defaults_for_the_step(
+    ) {
+        let dir = std::env::temp_dir().join(format!(
+            "spyres-relax-mass-scale-intake-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::create_dir_all(&dir);
+        std::fs::write(dir.join("m.mod"), "dummy").unwrap();
+        let h = &dir.join("inlist_header");
+        let base = [
+            ("load_saved_model", ".true."),
+            ("load_model_filename", "'m.mod'"),
+            ("relax_initial_mass_scale", ".true."),
+            ("new_mass", "1.00d0"),
+        ];
+        let r = report(&base);
+        let spec = parse_saved_mod(h, &r).unwrap().expect("spec");
+        // `star_job.defaults:1030-1031`.
+        assert_eq!(
+            spec.relax_mass_scale,
+            Some(RelaxMassScaleSpec {
+                new_mass: 1.0,
+                dlgm_per_step: 1e-3,
+                change_mass_years_for_dt: 1.0,
+                rho_from_volume: true,
+            })
+        );
+        assert!(spec.relax_mass.is_none());
+        validate_saved_mod_start(&r, Some(&spec), false)
+            .expect("allowed on mod");
+        let mut set = base.to_vec();
+        set.extend([
+            ("dlgm_per_step", "2d-3"),
+            ("change_mass_years_for_dt", "1d-2"),
+        ]);
+        let spec = parse_saved_mod(h, &report(&set)).unwrap().expect("spec");
+        let ms = spec.relax_mass_scale.expect("scale");
+        assert_eq!(
+            (ms.dlgm_per_step, ms.change_mass_years_for_dt),
+            (2e-3, 1e-2)
+        );
+        // Without `new_mass` the request is refused by name.
+        let e = parse_saved_mod(h, &report(&base[..3])).unwrap_err();
+        assert!(e.contains("new_mass"), "{e}");
+        let _ = std::fs::remove_file(dir.join("m.mod"));
+        let _ = std::fs::remove_dir(&dir);
     }
 
     #[test]

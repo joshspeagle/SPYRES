@@ -15,11 +15,13 @@
 
 mod alpha;
 mod make_env;
+mod make_sdb;
 mod output_only;
 mod pulses;
 mod redo;
 mod rotation;
 mod stops;
+mod t_tau_gradr;
 
 use std::fmt::Write as _;
 
@@ -27,14 +29,17 @@ use spyres_next_star::hooks::{ControlUse, Declaration, OtherUse, StarHooks};
 
 pub use alpha::HydrogenAlpha;
 pub use make_env::MakeEnv;
+pub use make_sdb::MakeSdb;
 pub use output_only::{Declared, DECLARED};
 pub use pulses::{C13Pocket, ONE_PULSE, THIRD_PULSE};
 pub use redo::CheckRedo;
 pub use rotation::{conserve_j_check, ConserveAngularMomentum};
 pub use stops::{
     has_ignited, rcrb_nzhi, signed_log, wd_aic_test, CburnInward,
-    CepheidBlueLoop, InertPartStop, RcrbStar, ShockStop, WdAic, WdAicCentre,
+    CepheidBlueLoop, InertPartStop, NovaBurst, RcrbStar, ShockStop, WdAic,
+    WdAicCentre,
 };
+pub use t_tau_gradr::TTauGradr;
 
 /// The values of the case's `x_*ctrl` entries that hooks read, by intake
 /// name (`x_ctrl(9)`), as the case intake reports them.
@@ -60,8 +65,14 @@ pub fn hooks_for(
     if case == "make_env" {
         return Ok(Some(Box::new(MakeEnv::from_values(values)?)));
     }
+    if case == "make_sdb" {
+        return Ok(Some(Box::new(MakeSdb::from_values(values)?)));
+    }
     if case == "check_redo" {
         return Ok(Some(Box::new(CheckRedo::default())));
+    }
+    if case == "T_tau_gradr" {
+        return Ok(Some(Box::new(TTauGradr::from_values(values)?)));
     }
     if case == "conserve_angular_momentum" {
         return Ok(Some(Box::new(ConserveAngularMomentum::default())));
@@ -73,7 +84,7 @@ pub fn hooks_for(
 }
 
 /// The cases with hooks that run, by test-suite directory name.
-pub const HOOKED: [&str; 12] = [
+pub const HOOKED: [&str; 15] = [
     "c13_pocket",
     "hse_riemann",
     "wd_aic",
@@ -85,7 +96,10 @@ pub const HOOKED: [&str; 12] = [
     "R_CrB_star",
     "check_redo",
     "make_env",
+    "make_sdb",
     "conserve_angular_momentum",
+    "T_tau_gradr",
+    "wd_nova_burst",
 ];
 
 struct Unset;

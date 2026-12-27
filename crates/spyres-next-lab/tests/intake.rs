@@ -582,6 +582,18 @@ fn wd_diffusion_takes_the_full_net_classes_and_its_min_dq() {
 }
 
 #[test]
+fn max_dq_caps_the_remesher_and_one_below_min_dq_is_refused() {
+    let h = header("15M_dynamo", "inlist_zams_header");
+    let c = CaseConfig::read(&h, &inputs()).unwrap();
+    assert!(!c.report.refused_keys().contains("max_dq"));
+    assert_eq!(c.config.mesh_max_dq, 4e-3);
+    let s = scratch_case("maxdq", "  max_dq = 1d-15\n");
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    assert!(c.report.refused_keys().contains("max_dq"));
+    assert_eq!(c.config.mesh_max_dq, 1e-2);
+}
+
+#[test]
 fn stop_conditions_of_the_table_are_read_and_the_rest_refused() {
     let s = scratch_case(
         "stops1",
@@ -1746,6 +1758,13 @@ fn tau_factor_is_taken_at_the_start_state_and_refused_where_it_changes_during_th
             ],
             1.0,
         ),
+        (
+            vec![(
+                "head",
+                head("  set_initial_tau_factor = .true.\n  set_to_this_tau_factor = 0.1d0\n", ""),
+            )],
+            0.1,
+        ),
     ] {
         let c = read(&files);
         let refused = c.report.refused_keys();
@@ -1768,10 +1787,15 @@ fn tau_factor_is_taken_at_the_start_state_and_refused_where_it_changes_during_th
             ],
             "tau_factor",
         ),
+        // Below 1 the photosphere is inside the model, implemented for
+        // the 'fixed' opacity only.
         (
             vec![(
                 "head",
-                head("  set_initial_tau_factor = .true.\n  set_to_this_tau_factor = 0.1d0\n", ""),
+                head(
+                    "  set_initial_tau_factor = .true.\n  set_to_this_tau_factor = 0.1d0\n",
+                    "  atm_T_tau_opacity = 'varying'\n",
+                ),
             )],
             "set_to_this_tau_factor",
         ),
@@ -1942,6 +1966,36 @@ fn a_user_table_set_an_unset_zbase_with_type2_and_initial_zfracs_under_rsp_stay_
             c.report.refused_keys()
         );
     }
+}
+
+#[test]
+fn mix_factor_zero_switches_composition_mixing_off_and_other_factors_are_refused(
+) {
+    let read = |controls: &str| {
+        let s = Scratch::new(
+            "mix_factor",
+            &[(
+                "head",
+                &format!("&star_job\n/\n&eos\n/\n&kap\n  Zbase = 0.02\n/\n&controls\n{controls}/\n"),
+            )],
+        );
+        CaseConfig::read(&s.path("head"), &inputs()).unwrap()
+    };
+    // MESA's default 1 leaves mixing on.
+    let c = read("");
+    assert!(c.config.mix_composition);
+    assert!(!c.report.refused_keys().contains("mix_factor"));
+    // 0 (`struct_burn_mix.f90:80`): honoured, mixing off, the limits'
+    // factor 0 as the relaxes set it.
+    let c = read("  mix_factor = 0\n");
+    let k = class_of(&c, "controls", "mix_factor");
+    assert!(k.starts_with("Honoured("), "{k}");
+    assert!(!c.config.mix_composition);
+    assert_eq!(c.config.mesa_controls.mix_factor, 0.0);
+    // Any other factor would scale sig (`mix_info.f90:1419`): refused.
+    let c = read("  mix_factor = 0.5\n");
+    assert!(c.report.refused_keys().contains("mix_factor"));
+    assert!(c.config.mix_composition);
 }
 
 #[test]
@@ -2727,10 +2781,11 @@ fn nonactive_g18_b2_keys_are_inert_only_when_unused_and_not_paired() {
     }
 
     // mix_factor and dxdt_nuc_factor are no longer paired-refusal phantoms;
-    // dxdt_nuc_factor = 0 is applied by the network (net.f90:374-379), so
-    // it is not refused either.
+    // dxdt_nuc_factor = 0 is applied by the network (net.f90:374-379), and
+    // mix_factor = 0 switches composition mixing off (struct_burn_mix.f90:
+    // 80), so neither is refused.
     for (tag, set_key, other_key, set_refused) in [
-        ("nonactive_mix_only", "mix_factor", "dxdt_nuc_factor", true),
+        ("nonactive_mix_only", "mix_factor", "dxdt_nuc_factor", false),
         (
             "nonactive_dxdt_only",
             "dxdt_nuc_factor",

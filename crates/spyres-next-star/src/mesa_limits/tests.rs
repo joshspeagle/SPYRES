@@ -2310,3 +2310,35 @@ fn dlog_eps_nuc_accepts_empty_boundaries_and_stops_on_missing_or_mismatch() {
         Outcome::Stop(ref m) if m.contains("conv_bdys holds nz")
     ));
 }
+
+/// Departure from MESA (#2409): `time_delta_coeff` does not scale the
+/// `adjust_J_q` limits. At `0.5`, MESA's scaled limit `0.005` equals the
+/// floor `1 - min_q_for_adjust_J_lost` of `1 - adjust_J_q`, so a try at
+/// the floor (`q = 0.995`) would always cut the step; here it passes, and
+/// `q = 0.985` gives the ratio of `time_delta_coeff = 1`.
+#[test]
+fn adjust_j_q_limit_is_not_scaled_by_time_delta_coeff() {
+    let (mut a, mut b) = pair();
+    a.j_rot = Some(vec![1e15; 6]);
+    b.j_rot = Some(vec![1e15; 6]);
+    b.age = 1.0;
+    b.dt = DT;
+    let cell = crate::rotation::TryAdjustJq::default();
+    let mut lim = mk(MesaLimitControls {
+        time_delta_coeff: 0.5,
+        ..MesaLimitControls::default()
+    });
+    lim.adjust_j_q = Some(cell.clone());
+    cell.set(&b, -1e25, Some(0.995));
+    assert_eq!(ratios(&lim, &a, &b)[tlim::ADJUST_J_Q], 0.0);
+    cell.set(&b, -1e25, Some(0.985));
+    let r = ratios(&lim, &a, &b)[tlim::ADJUST_J_Q];
+    assert_eq!(r, (1.0 - 0.985) / (1.0 - 0.99));
+    // 1 - 0.979 = 0.021 > 0.02 (unscaled hard limit): a retry; MESA's
+    // scaled hard limit 0.01 retries already at q = 0.985.
+    cell.set(&b, -1e25, Some(0.979));
+    assert!(matches!(
+        lim.evaluate(&a, &b, DT, false, false),
+        Outcome::Retry(_)
+    ));
+}

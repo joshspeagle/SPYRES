@@ -2355,8 +2355,10 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
                             &rate,
                             &mut self.work,
                         )?);
-                        if let Some(map) = self.components.mesh.take_mass_map()
+                        if let Some(mut map) =
+                            self.components.mesh.take_mass_map()
                         {
+                            map.mdot = rate.mdot;
                             self.products.mass_map = Some(map);
                         }
                         before.invalidate_changed(

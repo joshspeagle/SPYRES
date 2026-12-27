@@ -30,12 +30,13 @@ pub const TESTHUB: &str = "testhub.yml (star/job/test_suite_extras.inc:16-57)";
 /// hooks, which write only `testhub.yml`. The variants differ in quoting,
 /// unused declarations, an `extras_start_step` that returns 0, or a
 /// condition guarded by `.false.`.
-pub const TEMPLATE_SHA256: [&str; 14] = [
+pub const TEMPLATE_SHA256: [&str; 15] = [
     "123f190ac49a963a92e5618098f95123fd9f7da5ed93c596d624304c868d0c63",
     "18600936baa36890ffcc3a2f9f68e93980c792b4dc3823ff8aaa0fb53a3eeedd",
     "1c1c8bd78b797365571d6d4b909deefe7d0a6c6c16002b9858a4ecd693d1b012",
     "2e5b78c28eafc0b68049d683b73d4d4e82d62435987032db3373b993fa81bd61",
     "53832853bfd61082cd4cd18adb48ab480e3d555039c5a03759398a9545a3d854",
+    "5b42bc48014805003921935e1d0da8f2bb9d1e838521bd6a91984b52c93142ee",
     "5d35c0bbc9ee086234f876db4851bcdb76a150750e40305041febc3a21a5123d",
     "6a1c282cd6cf973059932fcc85c6560ba8da7901e3f441e08d03bd9c529c2801",
     "800069efb94425f643701b00c7be7e55444b879721d6b402d0cb49964f102fbd",

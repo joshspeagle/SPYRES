@@ -45,6 +45,12 @@
 //! [`StarConfig::rotation`] and [`StarConfig::rotation_run`]
 //! ([`run_settings`]); every other rotation setting the case sets is
 //! refused by its own name.
+//!
+//! Rotation evolved from the start (`#2225`): a saved model with `omega`
+//! and `j_rot` (bits 4 and 12), loaded by a case with no trigger and no
+//! setting of omega, starts from the file's `j_rot`
+//! (`read_model.f90:102-128`) and evolves with the same settings
+//! ([`check_start_model_evolved`]).
 
 use std::path::Path;
 
@@ -865,6 +871,18 @@ pub(crate) fn classify(
     })
 }
 
+/// The rotation bits of the saved model at `path`: bit 4 (`omega`) and
+/// bit 12 (`j_rot`) of its file type (`read_model.f90:31, 39`), the
+/// integer that opens the line `<type> -- model for mesa/star`.
+///
+/// # Errors
+///
+/// An unreadable file, or one without that line.
+pub fn model_rotation_bits(path: &Path) -> Result<(bool, bool), String> {
+    let kind = model_file_type(path)?;
+    Ok((kind & (1 << 4) != 0, kind & (1 << 12) != 0))
+}
+
 /// Whether the saved model at `path` carries rotation: bit 4 (`omega`) or
 /// bit 12 (`j_rot`) of its file type (`read_model.f90:31, 39`), the
 /// integer that opens the line `<type> -- model for mesa/star`.
@@ -873,6 +891,12 @@ pub(crate) fn classify(
 ///
 /// An unreadable file, or one without that line.
 pub fn model_rotates(path: &Path) -> Result<bool, String> {
+    let (omega, j_rot) = model_rotation_bits(path)?;
+    Ok(omega || j_rot)
+}
+
+/// The file type of the saved model at `path` (see [`model_rotates`]).
+fn model_file_type(path: &Path) -> Result<u64, String> {
     let text = std::fs::read_to_string(path)
         .map_err(|e| format!("{}: {e}", path.display()))?;
     let kind = text
@@ -891,7 +915,7 @@ pub fn model_rotates(path: &Path) -> Result<bool, String> {
                 path.display()
             )
         })?;
-    Ok(kind & (1 << 4) != 0 || kind & (1 << 12) != 0)
+    Ok(kind)
 }
 
 /// Records that the start carries rotation (`what` says how it was seen):
@@ -940,5 +964,67 @@ pub fn check_start_model(report: &mut Report, path: &Path) {
                 .map_or_else(String::new, |n| n.to_string_lossy().into_owned())
         );
         refuse_rotating_start(report, &what);
+    }
+}
+
+/// Rotation evolved from a rotating start (`#2225`): when the model the
+/// case loads, at `path`, carries rotation and nothing else turns it on or
+/// sets omega (no trigger, no omega switch, no relaxation of omega), MESA
+/// takes `j_rot` from the file and forms omega from it
+/// (`read_model.f90:102-128`), and the engine evolves rotation from that
+/// `j_rot` with the case's settings: each setting of [`EVOLVED`] that was
+/// made inert as rotation never turning on is honoured, and every other
+/// one refused by its own name. A file with `omega` or `j_rot` alone, as
+/// the reader refuses it, gets [`refuse_rotating_start`], as does any other
+/// rotating start.
+pub fn check_start_model_evolved(
+    report: &mut Report,
+    path: &Path,
+    v: &dyn Values,
+    cfg: &mut StarConfig,
+) {
+    let Ok((omega, j_rot)) = model_rotation_bits(path) else {
+        return;
+    };
+    if !omega && !j_rot {
+        return;
+    }
+    let what = format!(
+        "the start model {} has rotation in its file type",
+        path.file_name()
+            .map_or_else(String::new, |n| n.to_string_lossy().into_owned())
+    );
+    let sets_omega = OMEGA_SETS.iter().any(|(s, _)| flag(v, s))
+        || RELAX.iter().any(|s| flag(v, s));
+    // The reader takes `j_rot` only with `omega` (`init_mod`): a file with
+    // either bit alone keeps the refusal.
+    if !(omega && j_rot) || !triggers(v).is_empty() || sets_omega {
+        refuse_rotating_start(report, &what);
+        return;
+    }
+    let (structure, j_lost, run) = run_settings(v);
+    cfg.rotation = Some((structure, j_lost));
+    cfg.rotation_run = Some(run);
+    for l in &mut report.lines {
+        let Class::InertByCase(why) = &l.class else {
+            continue;
+        };
+        if !why.starts_with(INERT_PREFIX) {
+            continue;
+        }
+        let base = l.name.split('(').next().unwrap_or(&l.name).to_owned();
+        l.class = match evolved_at(l.group, &base) {
+            Some(at) => Class::Honoured(format!(
+                "rotation evolved from the start ({what}; j_rot from the \
+                 file, read_model.f90:107-116) ({at})"
+            )),
+            None => Class::Refused {
+                key: base,
+                why: format!(
+                    "acts with rotation, which the start carries ({what}); \
+                     the engine does not port this setting"
+                ),
+            },
+        };
     }
 }

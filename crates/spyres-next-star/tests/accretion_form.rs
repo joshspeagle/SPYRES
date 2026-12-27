@@ -7,7 +7,11 @@
 //!   it was overridden;
 //! - with the override off it keeps the asked form on every step;
 //! - when accretion starts and stops inside a run, the first step in each
-//!   form balances its energy as the other steps in that form do.
+//!   form balances its energy as the other steps in that form do;
+//! - under BDF2 (which needs the total-energy form) the form never changes
+//!   between steps: asked for the total-energy form, accretion starting and
+//!   stopping keeps BDF2 and its history on every step; asked for a local
+//!   form, the run refuses on its first step that does not add mass.
 
 #![allow(clippy::float_cmp, clippy::cast_precision_loss)]
 
@@ -17,8 +21,8 @@ use spyres_next_num::MathPolicy;
 use spyres_next_star::consts::G;
 use spyres_next_star::consts::YEAR;
 use spyres_next_star::hooks::{Declaration, FinishView, StarHooks, StepEdit};
-use spyres_next_star::physics::EnergyForm;
 use spyres_next_star::physics::{face_masses, total_mass};
+use spyres_next_star::physics::{EnergyForm, TimeScheme};
 use spyres_next_star::rowmicro::RowMicro;
 use spyres_next_star::run::{evolve, evolve_hooked, Micro, RunOutput};
 use spyres_next_star::wind_mesh::WindMassRule;
@@ -212,6 +216,59 @@ fn when_accretion_starts_and_stops_the_first_step_in_each_form_balances_as_the_o
         rows[6].1.abs() <= later,
         "first local step {:e} above the later {later:e}",
         rows[6].1
+    );
+}
+
+fn on_off_run(cfg: &StarConfig) -> Result<RunOutput, String> {
+    let mut hooks = OnOff {
+        on: 3,
+        off: 6,
+        done: 0,
+    };
+    evolve_hooked::<Exact>(
+        cfg,
+        start(),
+        0.0,
+        10,
+        |_, _, _| {},
+        Some(&mut hooks),
+    )
+    .map_err(|e| format!("{e:?}"))
+}
+
+#[test]
+fn under_bdf2_accretion_starting_and_stopping_keeps_the_total_energy_form_and_the_history(
+) {
+    let mut cfg = config(EnergyForm::TotalEnergy);
+    cfg.external_mass_change = true;
+    cfg.time_scheme = TimeScheme::Bdf2;
+    let out = on_off_run(&cfg).expect("run");
+    assert_eq!(out.steps.len(), 10, "stopped early: {}", out.stop);
+    let schemes: Vec<_> = out.steps.iter().map(|r| r.scheme).collect();
+    eprintln!("schemes {schemes:?}");
+    assert!(out.steps.iter().all(|r| !r.form_overridden));
+    // Only the first step lacks a history: the form never changed.
+    assert_eq!(schemes[0], Some("first step"));
+    assert!(
+        schemes[1..].iter().all(|s| *s == Some("bdf2")),
+        "BDF2 history broken where accretion started or stopped: {schemes:?}"
+    );
+    for (i, r) in out.steps.iter().enumerate() {
+        let (_, cons, l) = r.energy.expect("checked");
+        assert!((cons / l).abs() < 1e-9, "step {i}: balance {:e}", cons / l);
+    }
+}
+
+#[test]
+fn under_bdf2_an_asked_local_form_refuses_on_the_first_step_that_adds_no_mass()
+{
+    let mut cfg = config(EnergyForm::LocalWork);
+    cfg.external_mass_change = true;
+    cfg.time_scheme = TimeScheme::Bdf2;
+    let err = on_off_run(&cfg).map_or_else(|e| e, |o| o.stop);
+    assert!(
+        err.contains("BDF2 needs the total-energy form"),
+        "not refused: {err}"
     );
 }
 

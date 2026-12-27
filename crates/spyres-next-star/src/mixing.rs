@@ -287,6 +287,9 @@ pub struct ConvectiveMixing {
     /// formation (empty: `1`), read by the face profile and predictive
     /// mixing.
     pub(crate) gradr_face: Vec<f64>,
+    /// MESA's `use_T_tau_gradr_factor` ([`crate::photosphere`]): its
+    /// factor joins [`Self::gradr_face`]; `None`: off.
+    pub t_tau_gradr: Option<crate::photosphere::TTauGradr>,
     /// `(age, dt, a)` of the last first pass.
     first_pass: Option<(f64, f64, Vec<f64>)>,
     /// Lab diagnostic: the face table of the last call.
@@ -429,6 +432,9 @@ pub struct Formed {
     /// (MESA's `s% gradT`, dimensionless, `nz`; face 0 unused), which the
     /// element diffusion reads (`element_diffusion.f90:565`).
     pub grad_t: Vec<f64>,
+    /// The faces' mixing classes as formed (`nz`; face 0 unused): what the
+    /// element diffusion's calls take as the convective core (`#2411`).
+    pub class: Vec<MixClass>,
 }
 
 impl ConvectiveMixing {
@@ -640,6 +646,30 @@ impl ConvectiveMixing {
                 component: "star-convective-mixing",
                 message,
             })?;
+        if let Some(tg) = &self.t_tau_gradr {
+            let (relation, tau_factor) = tg.now();
+            let g = crate::photosphere::phot_profile::<P>(
+                state,
+                &derived.kap.kap.val,
+                relation,
+                tau_factor,
+                true,
+            )
+            .map_err(|message| EngineError::Component {
+                component: "star-convective-mixing",
+                message,
+            })?
+            .gradr;
+            if self.gradr_face.is_empty() {
+                self.gradr_face = g;
+            } else {
+                // MESA's `ft_rot / fp_rot * gradr_factor(k)`
+                // (`turb_info.f90:126`).
+                for (a, b) in self.gradr_face.iter_mut().zip(&g) {
+                    *a *= b;
+                }
+            }
+        }
         let prof = match self.conv.option {
             // The trial's speeds are the start speeds until the structure
             // writes the try's own ([`crate::conv_speed`]).
@@ -840,7 +870,12 @@ impl ConvectiveMixing {
             }
         }
         grad_t[0] = 0.0;
-        Ok(Formed { a, d_face, grad_t })
+        Ok(Formed {
+            a,
+            d_face,
+            grad_t,
+            class: classes,
+        })
     }
 
     /// The second half of a transport call: mixes `state` with `formed`
@@ -918,6 +953,7 @@ impl ConvectiveMixing {
             rotation: None,
             rotation_record: None,
             gradr_face: Vec::new(),
+            t_tau_gradr: None,
             first_pass: None,
             face_log: None,
             core_mass: None,
@@ -964,6 +1000,7 @@ impl ConvectiveMixing {
             rotation: None,
             rotation_record: None,
             gradr_face: Vec::new(),
+            t_tau_gradr: None,
             first_pass: None,
             face_log: None,
             core_mass: None,

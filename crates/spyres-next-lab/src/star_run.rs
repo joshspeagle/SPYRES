@@ -248,6 +248,732 @@ pub type HooksFor = dyn Fn(
     &crate::intake::Report,
 ) -> Result<Option<Box<dyn StarHooks>>, String>;
 
+/// The run's `STAR_*` overrides applied to `cfg` (the case's config, or the
+/// lab default without a case). Every override acts only when its variable
+/// is set: an unset variable keeps what the intake (or the default) put in
+/// `cfg`, so a run with no `STAR_*` variable runs the case as read
+/// (`#2225`).
+fn apply_env(
+    env: &Env,
+    cfg: &mut StarConfig,
+) -> Result<(), Box<dyn std::error::Error>> {
+    match env
+        .word("STAR_EVAL_BACKOFF", &["first_model", "every_retry", "off"])?
+        .as_deref()
+    {
+        Some("every_retry") => {
+            cfg.eval_backoff = spyres_next_engine::EvalBackoff::EveryRetry;
+        }
+        Some("off") => {
+            cfg.eval_backoff = spyres_next_engine::EvalBackoff::Off;
+        }
+        Some(_) => {
+            cfg.eval_backoff = spyres_next_engine::EvalBackoff::FirstModelRetry;
+        }
+        None => {}
+    }
+    // `STAR_REIMERS_ETA` (lab): Reimers wind scaling (the inlist's
+    // `Reimers_scaling_factor`); unset: no wind.
+    if let Some(eta) = env.f64("STAR_REIMERS_ETA")? {
+        cfg.reimers_eta = eta;
+    }
+    // `STAR_ATM_KAP_ITERATE=0` (lab, `#2382`): the irradiated atmosphere
+    // takes MESA's start-of-step opacity (`atm_support.f90:768-772`)
+    // instead of the opacity at the iterate
+    // (`spyres_next_star::surface_irradiated::Irradiated::kap_at_iterate`).
+    if env.vars.contains_key("STAR_ATM_KAP_ITERATE") {
+        match &mut cfg.surface {
+            spyres_next_star::surface::Surface::Irradiated(i) => {
+                i.kap_at_iterate =
+                    env.flag("STAR_ATM_KAP_ITERATE", i.kap_at_iterate)?;
+            }
+            _ => {
+                return Err("STAR_ATM_KAP_ITERATE needs the irradiated_grey \
+                            atmosphere"
+                    .into());
+            }
+        }
+    }
+    // `STAR_REMESH_PE_CAP` (lab, `#2225`): MESA's
+    // `max_rel_delta_IE_for_mesh_total_energy_balance` for the remap in the
+    // total-energy form (default 0.05; 0 keeps internal energy alone).
+    if let Some(cap) = env.f64("STAR_REMESH_PE_CAP")? {
+        cfg.mesh_max_rel_delta_ie = cap;
+    }
+    // `STAR_PREMIX_LAZY=0` (lab, `#2225`): premixing on its exact path,
+    // to check the fast path against it in one run.
+    if let Some(p) = cfg.premix.as_mut() {
+        p.lazy = env.flag("STAR_PREMIX_LAZY", p.lazy)?;
+    }
+    // `STAR_RELAX_EPS_GRAV=0|1` (lab, `#2225`): MESA's
+    // `no_dedt_form_during_relax`: relaxes of a run in the `dedt` form
+    // solve the energy equation in the `eps_grav` form
+    // (`spyres_next_star::physics::EnergyForm::EpsGrav`), except with a
+    // mass change in the step or face velocities; unset: on.
+    cfg.relax_eps_grav_form =
+        env.flag("STAR_RELAX_EPS_GRAV", cfg.relax_eps_grav_form)?;
+    // `STAR_REMESH_DEGENERATE=off|pe|mesa` (lab, `#2225`): the remap of
+    // split and merged cells whose old cell is degenerate
+    // (`spyres_next_star::remesh::DegenerateRemap`); unset: pe (`#2383`).
+    if let Some(w) =
+        env.word("STAR_REMESH_DEGENERATE", &["off", "pe", "mesa"])?
+    {
+        use spyres_next_star::remesh::DegenerateRemap;
+        cfg.mesh_degenerate = match w.as_str() {
+            "pe" => DegenerateRemap::Pe,
+            "mesa" => DegenerateRemap::Mesa,
+            _ => DegenerateRemap::Off,
+        };
+    }
+    // `STAR_PREDICT=0|1`, `STAR_ONE=0|1` (lab, `#2225`): the starting
+    // guess; unset keeps the default (prediction with the one-iteration
+    // rule).
+    let flag = |k: &str, default: bool| env.flag(k, default);
+    {
+        use spyres_next_star::recipe::Guess;
+        let predict = flag("STAR_PREDICT", cfg.guess != Guess::Start)?;
+        let one = flag("STAR_ONE", cfg.guess == Guess::PredictOneIteration)?;
+        cfg.guess = match (predict, one) {
+            (false, _) => Guess::Start,
+            (true, false) => Guess::Predict,
+            (true, true) => Guess::PredictOneIteration,
+        };
+    }
+    // `STAR_SURFACE=photosphere` (lab): grey boundary at tau = 2/3.
+    // `STAR_SURFACE=cell` is the default (grey boundary at the outer cell
+    // centre).
+    if let Some(v) = env.word("STAR_SURFACE", &["photosphere", "cell"])? {
+        cfg.surface_half_cell = v == "cell";
+    }
+    // `STAR_JITTER=<seed>` (lab): every scheduled step scaled by a factor
+    // uniform in [0.9, 1.1] from a fixed-seed generator.
+    if let Some(seed) = env.num::<u64>("STAR_JITTER")? {
+        let mut s =
+            seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        for d in &mut cfg.schedule {
+            s = s
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            #[allow(clippy::cast_precision_loss)]
+            let u = (s >> 11) as f64 / (1u64 << 53) as f64;
+            *d *= 0.9 + 0.2 * u;
+        }
+    }
+    // `STAR_NEWTON=<target>`, `STAR_COMPOSE_STOP=<dX>` (lab, `#2225`).
+    let num = |k: &str| env.f64(k);
+    if let Some(t) = num("STAR_NEWTON")? {
+        cfg.newton_target = t;
+    }
+    // `STAR_NEWTON_BACKTRACK=<g>` (`#2382`): residual backtracking with
+    // growth limit `g`; `0` turns it off.
+    if let Some(g) = num("STAR_NEWTON_BACKTRACK")? {
+        cfg.newton_backtrack = (g > 0.0).then_some(g);
+    }
+    // `STAR_NEWTON_SECOND_ATTEMPT=<g>` (`#2382`): growth limit of the
+    // second attempt with backtracking after a failed solve; `0` turns it
+    // off.
+    if let Some(g) = num("STAR_NEWTON_SECOND_ATTEMPT")? {
+        cfg.newton_second_attempt = (g > 0.0).then_some(g);
+    }
+    if let Some(t) = num("STAR_COMPOSE_STOP")? {
+        cfg.compose_stop = t;
+    }
+    // `STAR_E_START=trial|held` (lab, `#2225`): start-of-step energy by
+    // an EOS batch with the try's composition (`trial`, for comparisons)
+    // or from the start state's held microphysics (`held`); unset keeps
+    // the case's (`include_composition_in_eps_grav`, held by default).
+    match env.word("STAR_E_START", &["trial", "held"])?.as_deref() {
+        Some("trial") => {
+            cfg.start_energy =
+                spyres_next_star::recipe::StartEnergy::TrialComposition;
+        }
+        Some(_) => {
+            cfg.start_energy = spyres_next_star::recipe::StartEnergy::Held;
+        }
+        None => {}
+    }
+    // `STAR_ENERGY_FORM=local|total` (lab, `#2225`): the energy
+    // equation's work term as each cell's pressure work (`local`) or as
+    // MESA's `dedt` total-energy form (`total`); unset keeps the case's.
+    match env
+        .word("STAR_ENERGY_FORM", &["local", "total"])?
+        .as_deref()
+    {
+        Some("local") => {
+            cfg.energy_form = spyres_next_star::physics::EnergyForm::LocalWork;
+        }
+        Some(_) => {
+            cfg.energy_form =
+                spyres_next_star::physics::EnergyForm::TotalEnergy;
+        }
+        None => {}
+    }
+    // `STAR_ACCRETE_EPS_GRAV=1` (lab, `#2225`): a step that adds mass
+    // keeps the asked energy form, as MESA, in place of the total-energy
+    // form (`spyres_next_star::physics::accretion_form`).
+    if env.flag("STAR_ACCRETE_EPS_GRAV", false)? {
+        cfg.accrete_total_energy = false;
+    }
+    // `STAR_TIME_SCHEME=be|bdf2` (lab, `#2225`): the energy equation's
+    // time discretisation, backward Euler (MESA) or variable-step BDF2 (a
+    // departure; needs the total-energy form); unset keeps the case's.
+    match env.word("STAR_TIME_SCHEME", &["be", "bdf2"])?.as_deref() {
+        Some("be") => {
+            cfg.time_scheme =
+                spyres_next_star::physics::TimeScheme::BackwardEuler;
+        }
+        Some(_) => {
+            cfg.time_scheme = spyres_next_star::physics::TimeScheme::Bdf2;
+        }
+        None => {}
+    }
+    // `STAR_BDF_FLIP=<share>` (lab, `#2225`): BDF2's whole-step order
+    // choice, backward Euler for a step when the cells whose carried change
+    // turns sign hold more than this share of it (default 0.2; 1 never).
+    if let Some(v) = env.f64("STAR_BDF_FLIP")? {
+        if !(0.0..=1.0).contains(&v) {
+            return Err(format!("STAR_BDF_FLIP={v}: a share in [0, 1]").into());
+        }
+        cfg.bdf_flip_share = v;
+    }
+    // `STAR_DIFF_CALLS=<n>` (lab, `#2411`): element diffusion in `n` calls
+    // of `dt / n` with the convective core mixed between them (default 1,
+    // MESA's one call).
+    if let Some(n) = env.num::<usize>("STAR_DIFF_CALLS")? {
+        if n == 0 {
+            return Err("STAR_DIFF_CALLS: must be at least 1".into());
+        }
+        cfg.diffusion_calls = n;
+    }
+    // `STAR_SKYE_PHASE=standard|blur:<divisor>` (default `blur:100`, `#2341`).
+    if let Some(raw) = env.raw("STAR_SKYE_PHASE") {
+        cfg.skye_phase_mode = match raw.as_str() {
+            "standard" => spyres_next_eos::SkyePhaseMode::Standard,
+            s if s.starts_with("blur:") => {
+                let d: f64 = s["blur:".len()..].parse().map_err(|_| {
+                    format!("STAR_SKYE_PHASE: bad blur divisor in {raw}")
+                })?;
+                if !(d.is_finite() && d > 0.0) {
+                    return Err(format!(
+                        "STAR_SKYE_PHASE: blur divisor must be positive finite, got {d}"
+                    )
+                    .into());
+                }
+                spyres_next_eos::SkyePhaseMode::SmoothBlur { blur_divisor: d }
+            }
+            _ => {
+                return Err(format!(
+                    "STAR_SKYE_PHASE must be standard or blur:<W>, got {raw}"
+                )
+                .into());
+            }
+        };
+    }
+    // `STAR_A21_BALANCE=as-mesa|conserving` (lab, `#526`): an `approx21`
+    // network's He4 equation counts `he3(a,g)` twice as MESA, or once
+    // (the default; every reaction conserves baryon number).
+    match env
+        .word("STAR_A21_BALANCE", &["as-mesa", "conserving"])?
+        .as_deref()
+    {
+        Some("as-mesa") => cfg.a21_balance = A21Balance::AsMesa,
+        Some(_) => cfg.a21_balance = A21Balance::Conserving,
+        None => {}
+    }
+    // `STAR_SPLIT_NEU=integrated|last-eval` (`#2347`): a split-burned
+    // cell books its reaction neutrinos integrated over the step (the
+    // default) or, as MESA, at the integrator's last evaluation.
+    if let Some(w) = env.word("STAR_SPLIT_NEU", &["integrated", "last-eval"])? {
+        if let Some(o) = cfg.op_split.as_mut() {
+            o.neu = if w == "last-eval" {
+                spyres_next_net::split_burn::NeuLoss::LastEval
+            } else {
+                spyres_next_net::split_burn::NEU_LOSS_DEFAULT
+            };
+        }
+    }
+    // `STAR_SPLIT_CAPPED=refuse|mesa` (`#2348`): a split-burned cell
+    // that reaches `burn_steps_hard_limit` is first burned again at MESA's
+    // own tolerance (the default) or makes the limits retry the try.
+    if let Some(w) = env.word("STAR_SPLIT_CAPPED", &["refuse", "mesa"])? {
+        if let Some(o) = cfg.op_split.as_mut() {
+            o.mesa_fallback = w == "mesa";
+        }
+    }
+    if let Some(c) = num("STAR_CACHE")? {
+        cfg.cache_target = c;
+    }
+    // `STAR_CACHE=<target>` above and `STAR_CACHE_COMP=<S>` (lab,
+    // `#2225`): cache target and composition sensitivity; unset keeps the
+    // defaults (`1e-4`, and `S` measured for `basic.net`), `0` turns off.
+    if let Some(c) = num("STAR_CACHE_COMP")? {
+        cfg.cache_composition_sensitivity = c;
+    }
+    // `STAR_WIND_REMAP=legacy` (lab): winds by rescaling the outer layer
+    // keeping every value, instead of the engine's remap (default).
+    if env
+        .word("STAR_WIND_REMAP", &["legacy", "engine"])?
+        .as_deref()
+        == Some("legacy")
+    {
+        cfg.wind_engine_remap = false;
+    }
+    match env
+        .word("STAR_WIND_RULE", &["thick", "three-region"])?
+        .as_deref()
+    {
+        Some("thick") => {
+            cfg.wind_mass_rule =
+                spyres_next_star::wind_mesh::WindMassRule::ThickLayer;
+        }
+        Some("three-region") => {
+            cfg.wind_mass_rule =
+                spyres_next_star::wind_mesh::WindMassRule::MesaThreeRegion;
+        }
+        _ => {}
+    }
+    if let Some(f) = env.f64("STAR_EPS_MDOT_FACTOR")? {
+        cfg.eps_mdot_factor = f;
+        #[allow(clippy::float_cmp)]
+        if f != 0.0 {
+            cfg.wind_mass_rule =
+                spyres_next_star::wind_mesh::WindMassRule::MesaThreeRegion;
+        }
+    }
+    // `STAR_ENERGY=0|1` (lab, `#2225`): the energy check of every step;
+    // unset keeps the default (on).
+    cfg.energy_check = flag("STAR_ENERGY", cfg.energy_check)?;
+    // `STAR_ROW=fresh|shifted`, `STAR_ROW_LIMIT=<l>`, `STAR_ROW_STRIDE=<n>`
+    // (lab, `#2225`): row and energy-check microphysics by a fresh
+    // evaluation, or the engine's held values shifted to first order
+    // (default) with the guard limit and the sample stride.
+    if env.word("STAR_ROW", &["fresh", "shifted"])?.as_deref() == Some("fresh")
+    {
+        cfg.row_micro = spyres_next_star::rowmicro::RowMicro::Fresh;
+    }
+    let row_limit = num("STAR_ROW_LIMIT")?;
+    let row_stride = env.num::<usize>("STAR_ROW_STRIDE")?;
+    match &mut cfg.row_micro {
+        spyres_next_star::rowmicro::RowMicro::Shifted { limit, stride } => {
+            if let Some(l) = row_limit {
+                *limit = l;
+            }
+            if let Some(n) = row_stride {
+                *stride = n;
+            }
+        }
+        _ if row_limit.is_some() || row_stride.is_some() => {
+            return Err("STAR_ROW_LIMIT and STAR_ROW_STRIDE apply only with STAR_ROW=shifted".into());
+        }
+        _ => {}
+    }
+    // `STAR_REMESH_REFRESH=full|exact|held` (lab, `#2222`): microphysics
+    // after a remesh evaluated afresh in every cell, or moved for the
+    // cells the remesh kept (exact data only, or also data a cache kept,
+    // the default).
+    match env
+        .word("STAR_REMESH_REFRESH", &["full", "exact", "held"])?
+        .as_deref()
+    {
+        Some("full") => {
+            cfg.remesh_refresh = spyres_next_engine::RemeshRefresh::Full;
+        }
+        Some("exact") => {
+            cfg.remesh_refresh = spyres_next_engine::RemeshRefresh::Exact;
+        }
+        Some(_) => {
+            cfg.remesh_refresh = spyres_next_engine::RemeshRefresh::Held;
+        }
+        None => {}
+    }
+    // `STAR_COMPOSE_QUIET=<delta>` (lab, `#2228`): quiet zones in the
+    // composition block solve (off by default);
+    if let Some(q) = num("STAR_COMPOSE_QUIET")? {
+        cfg.compose_block.quiet = Some(q);
+    }
+    // `STAR_COMPOSE_QUIET_RULE=0`: with quiet zones, the correction test alone;
+    // `STAR_COMPOSE_AUDIT=1`: audit every composition stop (lab).
+    cfg.compose_quiet_rule =
+        flag("STAR_COMPOSE_QUIET_RULE", cfg.compose_quiet_rule)?;
+    cfg.compose_audit = flag("STAR_COMPOSE_AUDIT", cfg.compose_audit)?;
+    // `STAR_CORE_MIXING=1` (lab, `#2225`): `mass_conv_core` (MESA's
+    // definition) and `mass_conv_env` from the step's mixing table (an
+    // error without the table); `=0`: the face definitions. Unset: the
+    // table's wherever it exists (the default).
+    if env.raw("STAR_CORE_MIXING").is_some() {
+        cfg.core_definition = if flag("STAR_CORE_MIXING", false)? {
+            spyres_next_star::recipe::CoreDefinition::Table
+        } else {
+            spyres_next_star::recipe::CoreDefinition::Faces
+        };
+    }
+    // `STAR_CORE_END=1` (lab, `#2225`): also write `mass_conv_core_end`,
+    // the face definition, when `mass_conv_core` comes from the mixing
+    // table (default off: the history row then skips the core walk).
+    cfg.core_end_column = flag("STAR_CORE_END", cfg.core_end_column)?;
+    // `STAR_ENV_END=1` (lab, `#2225`): the same for `mass_conv_env_end`
+    // (default off: the history row then skips the envelope walk).
+    cfg.env_end_column = flag("STAR_ENV_END", cfg.env_end_column)?;
+    // `STAR_FAULT_REMAP_T=<d>` (lab): plant a fault, `ln T` of the first
+    // merged cell of each remap off by `d` after the energy solve.
+    if let Some(d) = num("STAR_FAULT_REMAP_T")? {
+        cfg.remap_ln_t_fault = d;
+    }
+    // `STAR_FAULT_KINETIC=1` (lab, `#2225`): plant a fault, the energy
+    // check without the kinetic energy of the face velocities.
+    cfg.kinetic_balance_fault =
+        flag("STAR_FAULT_KINETIC", cfg.kinetic_balance_fault)?;
+    // `STAR_FAULT_PLAN_E=<f>` (lab): plant a fault, the remesh plan's `e`
+    // (the energy target of split and merged cells) times `1 + f`.
+    if let Some(f) = num("STAR_FAULT_PLAN_E")? {
+        cfg.plan_e_fault = f;
+    }
+    // `STAR_FAULT_EPS=<f>` (lab): plant a fault, the structure stage's
+    // nuclear heating times `f`.
+    if let Some(f) = num("STAR_FAULT_EPS")? {
+        cfg.structure_eps_nuc_factor = f;
+    }
+    // `STAR_KAP=fast|frozen` (lab, `#2225`): the opacity; unset keeps the
+    // default (fast); the frozen one is used only when asked for.
+    match env.word("STAR_KAP", &["fast", "frozen"])?.as_deref() {
+        Some("fast") => cfg.opacity = spyres_next_micro::KapSource::Fast,
+        Some(_) => cfg.opacity = spyres_next_micro::KapSource::Frozen,
+        None => {}
+    }
+    let on = |k: &str| env.flag(k, false);
+    // `STAR_REMESH=1` (lab): remesh every step ([`StarMesh`]).
+    // `STAR_REMESH=once` (lab): remesh at the first step only. `0`: off,
+    // the default.
+    if let Some(remesh) = env.word("STAR_REMESH", &["0", "1", "once"])? {
+        cfg.remesh = matches!(remesh.as_str(), "1" | "once");
+        cfg.remesh_once = remesh == "once";
+    }
+    // `STAR_MESH_DELTA=<c>` (lab): the remesher's `mesh_delta_coeff`.
+    if let Some(c) = num("STAR_MESH_DELTA")? {
+        cfg.mesh_delta_coeff = c;
+    }
+    // `STAR_MESH_MESA=1` (lab, `#2225`): merges decided as MESA's planner
+    // decides them, on the target plan's splits (`mesh_mesa_merge`).
+    cfg.mesh_mesa_merge = flag("STAR_MESH_MESA", cfg.mesh_mesa_merge)?;
+    // `STAR_TDC_HOLD=0` (`#2378`): MESA's TDC root choice, without the
+    // default hold of the radiative root at a face whose root cycles late
+    // in a solve (`tdc_hold`).
+    cfg.tdc_hold = flag("STAR_TDC_HOLD", cfg.tdc_hold)?;
+    // `STAR_MLT_ZETA_MESA=1` (`#2387`): MESA's `1 - zeta` by subtraction
+    // in the Henyey and Cox theories, for comparison runs, in place of the
+    // default identity `Gamma (Gamma + 1) / (a0 B^3)`.
+    if flag("STAR_MLT_ZETA_MESA", false)? {
+        cfg.conv.zeta_form = spyres_next_star::mlt::ZetaForm::Mesa;
+    }
+    // `STAR_TDC_HOLD_AFTER=<n>` (`#2378`): switches count towards the hold
+    // only after solver iteration n (`tdc_hold_after_iter`, default 10).
+    if let Some(n) = env.num::<u32>("STAR_TDC_HOLD_AFTER")? {
+        cfg.tdc_hold_after_iter = n;
+    }
+    // `STAR_MESH_PLANNER=mesa` (lab, `#2225`): MESA's mesh planner.
+    if let Some(p) = env.word("STAR_MESH_PLANNER", &["targets", "mesa"])? {
+        cfg.mesh_mesa_planner = p == "mesa";
+    }
+    // `STAR_MESH_NO_SPLIT_THIN=1` (lab): MESA's guard against splitting a
+    // cell thinner than `2 mesh_min_dlnR` (`adjust_mesh.f90:231-234`) in
+    // the targets planner.
+    if env.vars.contains_key("STAR_MESH_NO_SPLIT_THIN") {
+        cfg.mesh_no_split_thin = on("STAR_MESH_NO_SPLIT_THIN")?;
+    }
+    // `STAR_SINGLETONS=1` (lab probe, `#2222`).
+    if env.vars.contains_key("STAR_SINGLETONS") {
+        cfg.remove_singletons = on("STAR_SINGLETONS")?;
+    }
+    // `STAR_LEDOUX=<cells>:<threshold>` (`#2225`, P3a): the Ledoux
+    // criterion with MESA's composition term, smoothed over `cells` cells
+    // where `|B| >= threshold` (MESA's defaults: `3:0`).
+    if let Some(v) = env.raw("STAR_LEDOUX") {
+        let bad = || format!("STAR_LEDOUX={v}: use <cells>:<threshold>");
+        let (c, th) = v.split_once(':').ok_or_else(bad)?;
+        let num_cells = c.parse().map_err(|_| bad())?;
+        let threshold: f64 = th.parse().map_err(|_| bad())?;
+        if threshold.is_nan() {
+            return Err(bad().into());
+        }
+        cfg.ledoux_smoothing = spyres_next_star::ledoux::Smoothing {
+            num_cells,
+            threshold,
+        };
+        cfg.conv.criterion = spyres_next_star::mlt::Criterion::Ledoux(
+            spyres_next_star::mlt::LedouxMlt::default(),
+        );
+    }
+    // `STAR_SEMICONVECTION=<alpha_sc>[:langer85]` and
+    // `STAR_THERMOHALINE=<coeff>` (`#2225`, P3a), with `STAR_LEDOUX`:
+    // MESA's `alpha_semiconvection` (default 0) with `semiconvection_option`
+    // `'Langer_85 mixing; gradT = gradr'` (default) or `'Langer_85'`, and
+    // `thermohaline_coeff` (default 0) with `'Kippenhahn'`.
+    let semi = env.raw("STAR_SEMICONVECTION");
+    let thermo = num("STAR_THERMOHALINE")?;
+    if semi.is_some() || thermo.is_some() {
+        let spyres_next_star::mlt::Criterion::Ledoux(mut led) =
+            cfg.conv.criterion
+        else {
+            return Err(
+                "STAR_SEMICONVECTION and STAR_THERMOHALINE need STAR_LEDOUX"
+                    .into(),
+            );
+        };
+        if let Some(v) = semi {
+            let bad = || {
+                format!("STAR_SEMICONVECTION={v}: use <alpha_sc>[:langer85]")
+            };
+            let (a, opt) = v
+                .split_once(':')
+                .map_or((v.as_str(), None), |(a, o)| (a, Some(o)));
+            let alpha: f64 = a.parse().map_err(|_| bad())?;
+            if !(alpha >= 0.0 && alpha.is_finite()) {
+                return Err(bad().into());
+            }
+            led.alpha_semiconvection = alpha;
+            led.semiconvection = match opt {
+                None => spyres_next_star::mlt::Semiconvection::GradTIsGradr,
+                Some("langer85") => {
+                    spyres_next_star::mlt::Semiconvection::Langer85
+                }
+                Some(_) => return Err(bad().into()),
+            };
+        }
+        if let Some(c) = thermo {
+            if !(c >= 0.0 && c.is_finite()) {
+                return Err(format!(
+                    "STAR_THERMOHALINE={c}: use a coefficient >= 0"
+                )
+                .into());
+            }
+            led.thermohaline_coeff = c;
+        }
+        cfg.conv.criterion = spyres_next_star::mlt::Criterion::Ledoux(led);
+    }
+    // `STAR_PROTECT_OUTER=<n>` (lab, `#2225`): outer cells the remesher
+    // leaves alone.
+    if let Some(n) = env.num::<usize>("STAR_PROTECT_OUTER")? {
+        cfg.mesh_protect_outer = n;
+    }
+    // `STAR_OVERSHOOT=<set>[,<set>...]` (`#2225`, P3a), each set
+    // `<scheme>:<zone_type>:<zone_loc>:<bdy_loc>:<f>:<f0>[:<D0>:<Delta0>]`
+    // as MESA's `overshoot_*(j)` (e.g. `exponential:any:any:any:0.014:0.004`),
+    // the first matching set used at each boundary; the other overshoot
+    // controls keep MESA's defaults.
+    if let Some(v) = env.raw("STAR_OVERSHOOT") {
+        cfg.overshoot.sets = v
+            .split(',')
+            .map(parse_overshoot_set)
+            .collect::<Result<_, _>>()?;
+        cfg.overshoot.check()?;
+    }
+    // `STAR_PREDICTIVE=<set>[,<set>...]` (`#2225`, P3b), each set
+    // `<zone_type>:<zone_loc>:<bdy_loc>` in MESA's words for
+    // `predictive_*(j)` (e.g. `any:core:top`), the other predictive
+    // controls at MESA's defaults.
+    // `STAR_PREDICTIVE=none` turns the new-setup default off.
+    if let Some(v) = env.raw("STAR_PREDICTIVE") {
+        cfg.boundary_origin = spyres_next_star::recipe::BoundaryOrigin::Lab;
+        cfg.predictive.sets = v
+            .split(',')
+            .filter(|set| *set != "none")
+            .map(|set| match set.split(':').collect::<Vec<_>>()[..] {
+                [t, l, b] => spyres_next_star::predictive::PredictiveSet::from_words(t, l, b)
+                    .map_err(|e| format!("STAR_PREDICTIVE set {set}: {e}")),
+                _ => Err(format!(
+                    "STAR_PREDICTIVE set {set}: use <zone_type>:<zone_loc>:<bdy_loc>"
+                )),
+            })
+            .collect::<Result<_, _>>()?;
+        cfg.predictive.check()?;
+    }
+    // `STAR_GLITCHES=1` (`#2225`, P3a): MESA's remove_mixing_glitches at
+    // MESA's defaults (in place of the lab's `STAR_SINGLETONS`).
+    if on("STAR_GLITCHES")? {
+        if env.vars.contains_key("STAR_SINGLETONS") {
+            return Err("STAR_GLITCHES removes singletons as MESA does: drop STAR_SINGLETONS".into());
+        }
+        cfg.glitches = Some(spyres_next_star::glitches::Glitches::default());
+        cfg.remove_singletons = false;
+    }
+    // `STAR_MIN_D_MIX=<D>` (`#2225`, P3a): MESA's set_min_D_mix floor
+    // with `min_D_mix = D` (cm^2/s) and MESA's default limits.
+    if let Some(d) = num("STAR_MIN_D_MIX")? {
+        cfg.min_d_mix = Some(spyres_next_star::glitches::MinDMix {
+            min_d_mix: d,
+            ..spyres_next_star::glitches::MinDMix::default()
+        });
+    }
+    // `STAR_SMALL_D=<limit>` (`#2225`, P3a): MESA's remove_small_D_limit
+    // under the Schwarzschild criterion (MESA's default `1e-6`).
+    if let Some(l) = num("STAR_SMALL_D")? {
+        cfg.conv.schwarzschild_small_d_limit = Some(l);
+    }
+    // `STAR_MESH_MIN_XA=<dq>` (lab): the remesher's composition floor.
+    if let Some(c) = num("STAR_MESH_MIN_XA")? {
+        cfg.mesh_min_dq_for_xa = c;
+    }
+    // `STAR_BUDGET=1` (lab): energy budget per step in steps.tsv.
+    cfg.record_budget = flag("STAR_BUDGET", cfg.record_budget)?;
+    // `STAR_MESA_LIMITS=1` (lab, `#2226`): MESA's timestep limits at their
+    // defaults as the step rule, without a case (a case run takes them
+    // from its inlists); `STAR_MESA_COEFF` and `STAR_MESA_GROWTH` override
+    // `time_delta_coeff` and `max_timestep_factor` (lab arm C).
+    if env.vars.contains_key("STAR_MESA_LIMITS") {
+        cfg.mesa_limits = on("STAR_MESA_LIMITS")?;
+    }
+    // `STAR_SIG_TERM_LIMIT=<v>` (lab): MESA's `sig_term_limit` (default
+    // 1e13; 1e99 leaves the coefficients uncapped as before `#2225`).
+    if let Some(v) = num("STAR_SIG_TERM_LIMIT")? {
+        cfg.sig_term_limit = v;
+    }
+    let mesa_coeff = num("STAR_MESA_COEFF")?;
+    let mesa_growth = num("STAR_MESA_GROWTH")?;
+    if !cfg.mesa_limits && (mesa_coeff.is_some() || mesa_growth.is_some()) {
+        return Err("STAR_MESA_COEFF and STAR_MESA_GROWTH act only with MESA's limits (a case run or STAR_MESA_LIMITS=1)".into());
+    }
+    if let Some(c) = mesa_coeff {
+        cfg.mesa_controls.time_delta_coeff = c;
+    }
+    if let Some(g) = mesa_growth {
+        cfg.mesa_controls.max_timestep_factor = g;
+    }
+    if cfg.mesa_limits {
+        // Limits the rule does not evaluate must be off (#2226).
+        cfg.mesa_controls.finish()?;
+        cfg.max_growth = cfg
+            .mesa_controls
+            .max_timestep_factor
+            .max(cfg.mesa_controls.max_timestep_factor_at_high_t);
+    }
+    if let Some(v) = num("STAR_VETO")? {
+        // Only MESA's limits read the veto; the change measure is no
+        // longer an error it can judge (#2226), so a veto elsewhere
+        // would be a setting that does nothing.
+        if !cfg.mesa_limits {
+            return Err(format!(
+                "STAR_VETO={v} acts only with STAR_MESA_LIMITS=1 (and judges burn, splitting and lag errors, not the change measure, #2226); refused"
+            )
+            .into());
+        }
+        cfg.veto = v;
+    }
+    // `STAR_PASS_TRIGGER=<lambda>` (`#2226`): the swing trigger's calm
+    // `|lambda|` (default 0.25); 0 turns the trigger, and with it the
+    // corrector pass, off.
+    if let Some(v) = num("STAR_PASS_TRIGGER")? {
+        if v.is_nan() || v < 0.0 {
+            return Err(
+                format!("STAR_PASS_TRIGGER={v}: not a number >= 0").into()
+            );
+        }
+        cfg.corrector = if v == 0.0 {
+            CorrectorPass::Off
+        } else {
+            CorrectorPass::Triggered(v)
+        };
+    }
+    // `STAR_CORRECTOR=1` (lab): corrector pass on every try with its
+    // splitting estimate.
+    if on("STAR_CORRECTOR")? {
+        if env.raw("STAR_PASS_TRIGGER").is_some() {
+            return Err("STAR_CORRECTOR=1 runs the pass on every try; \
+                 STAR_PASS_TRIGGER cannot be set with it"
+                .into());
+        }
+        cfg.corrector = CorrectorPass::HeldD;
+    }
+    // `STAR_MISMATCH_GATE=<m0>` (lab, `#2226`): with `STAR_CORRECTOR=1`,
+    // the second pass only where structure and burn disagree on the
+    // step's nuclear energy by more than `m0`.
+    if let Some(m0) = num("STAR_MISMATCH_GATE")? {
+        if !matches!(cfg.corrector, CorrectorPass::HeldD) {
+            return Err("STAR_MISMATCH_GATE needs STAR_CORRECTOR=1".into());
+        }
+        cfg.mismatch_gate = Some(m0);
+    }
+    // `STAR_CORRECTOR_RESPONSE=1` (`#2226`): the response corrector, with
+    // `STAR_RESPONSE_PASS_ABOVE=<estimate>` its second-pass threshold and
+    // its step control's limits `STAR_RESPONSE_REJECT_EST=<estimate>`,
+    // `STAR_RESPONSE_REJECT_CLIP=<mass fraction>` (infinite: off) and
+    // order `STAR_RESPONSE_EST_ORDER=<p>` (0: no step bound).
+    if on("STAR_CORRECTOR_RESPONSE")? {
+        let mut r = ResponseCorrector::default();
+        if let Some(t) = num("STAR_RESPONSE_PASS_ABOVE")? {
+            r.second_pass_above = t;
+        }
+        if let Some(t) = num("STAR_RESPONSE_REJECT_EST")? {
+            r.reject_est_above = t;
+        }
+        if let Some(t) = num("STAR_RESPONSE_REJECT_CLIP")? {
+            r.reject_clip_above = t;
+        }
+        if let Some(t) = num("STAR_RESPONSE_EST_ORDER")? {
+            r.est_order = t;
+        }
+        // `STAR_RESPONSE_REGROW=<factor>` (lab, `#2226`, departure): the
+        // growth per step after a cut by the step control, back to the
+        // size before the cut (default 2; 0: off, MESA's growth).
+        if let Some(t) = num("STAR_RESPONSE_REGROW")? {
+            r.regrow_factor = t;
+        }
+        cfg.corrector = CorrectorPass::Response(r);
+    }
+    // `STAR_MESH_OPS=split|merge` (lab probe): only splits or only merges.
+    // `STAR_PASSES=<n>` with `STAR_CORRECTOR=1`, `STAR_KEEP_D=1` (lab
+    // probes of the coupling, `#2222`).
+    if let Some(n) = env.num::<usize>("STAR_PASSES")? {
+        cfg.passes = n;
+    }
+    // `STAR_KEEP_D=0` (lab probe): later passes re-evaluate the mixing
+    // coefficients (default 1 with the corrector, `#2225`).
+    cfg.keep_first_pass_d = flag("STAR_KEEP_D", cfg.keep_first_pass_d)?;
+    // `STAR_BDF2=1` (lab departure A'', `#2226`): BDF2 for the burn
+    // increment, mixing backward Euler.
+    cfg.bdf2_burn = flag("STAR_BDF2", cfg.bdf2_burn)?;
+    // `STAR_EDGE_DQ=<dq>` (lab, `#2222`): refine mixing boundaries to cells
+    // of this fraction of the star's mass (`MeshControls::boundary_dq`).
+    if let Some(d) = num("STAR_EDGE_DQ")? {
+        if d < 0.0 {
+            return Err(format!(
+                "STAR_EDGE_DQ={d}: not a number >= 0 (0 turns the cap off)"
+            )
+            .into());
+        }
+        cfg.mesh_boundary_dq = d;
+    }
+    // `STAR_LOG_L_UPPER=<v>`: MESA's `log_L_upper_limit`.
+    if let Some(v) = num("STAR_LOG_L_UPPER")? {
+        cfg.log_l_upper_limit = v;
+    }
+    // `STAR_SPLIT_PARENT=0` restores split cells interpolated between
+    // neighbouring centres (the parent's state is the default).
+    cfg.mesh_split_parent =
+        env.flag("STAR_SPLIT_PARENT", cfg.mesh_split_parent)?;
+    // `STAR_SPLIT_X=parent` (lab, `#2225`): split cells copy the parent's
+    // composition instead of MESA's linear reconstruction (the default).
+    if let Some(w) = env.word("STAR_SPLIT_X", &["parent", "linear"])? {
+        cfg.mesh_split_linear_x = w != "parent";
+    }
+    // `STAR_SPLIT_STATE=parent` (lab, `#2225`): split cells copy the
+    // parent's specific volume and energy instead of taking limited linear
+    // slopes (the default).
+    if let Some(w) = env.word("STAR_SPLIT_STATE", &["parent", "slopes"])? {
+        cfg.mesh_split_slopes = w != "parent";
+    }
+    // `STAR_MESH_RATIO=0` (lab, `#2225`): do not split cells after the plan
+    // until neighbours differ by at most `mesh_max_allowed_ratio`, as MESA's
+    // `smooth_new_points` does (the default).
+    cfg.mesh_ratio_splits =
+        env.flag("STAR_MESH_RATIO", cfg.mesh_ratio_splits)?;
+    // `STAR_MESH_OPS=split|merge|both` (lab): which remesh operations run;
+    // unset keeps the case's (`mesh_ok_to_merge`).
+    if let Some(ops) = env.word("STAR_MESH_OPS", &["split", "merge", "both"])? {
+        cfg.mesh_ops = (ops != "merge", ops != "split");
+    }
+    Ok(())
+}
+
 /// As [`run`], in a case run (`STAR_INLISTS`) with the case's hooks from
 /// `hooks_for`: their declaration is applied in the intake before refusals
 /// are judged ([`crate::intake::CaseConfig::apply_declaration`]), and they
@@ -531,20 +1257,6 @@ pub fn run_with(
             (StarConfig::new(net, zbase, alpha), xc_stop)
         }
     };
-    match env
-        .word("STAR_EVAL_BACKOFF", &["first_model", "every_retry", "off"])?
-        .as_deref()
-    {
-        Some("every_retry") => {
-            cfg.eval_backoff = spyres_next_engine::EvalBackoff::EveryRetry;
-        }
-        Some("off") => {
-            cfg.eval_backoff = spyres_next_engine::EvalBackoff::Off;
-        }
-        _ => {
-            cfg.eval_backoff = spyres_next_engine::EvalBackoff::FirstModelRetry;
-        }
-    }
     // MESA's limits as the intake set them, for the first step of a loaded
     // model: the overrides below do not change it.
     let intake_limits = cfg.mesa_controls.clone();
@@ -593,690 +1305,9 @@ pub fn run_with(
         "control" => false,
         _ => return Err(format!("unknown mode {mode}").into()),
     };
-    // `STAR_REIMERS_ETA` (lab): Reimers wind scaling (the inlist's
-    // `Reimers_scaling_factor`); unset: no wind.
-    if let Some(eta) = env.f64("STAR_REIMERS_ETA")? {
-        cfg.reimers_eta = eta;
-    }
-    // `STAR_ATM_KAP_ITERATE=0` (lab, `#2382`): the irradiated atmosphere
-    // takes MESA's start-of-step opacity (`atm_support.f90:768-772`)
-    // instead of the opacity at the iterate
-    // (`spyres_next_star::surface_irradiated::Irradiated::kap_at_iterate`).
-    if env.vars.contains_key("STAR_ATM_KAP_ITERATE") {
-        match &mut cfg.surface {
-            spyres_next_star::surface::Surface::Irradiated(i) => {
-                i.kap_at_iterate =
-                    env.flag("STAR_ATM_KAP_ITERATE", i.kap_at_iterate)?;
-            }
-            _ => {
-                return Err("STAR_ATM_KAP_ITERATE needs the irradiated_grey \
-                            atmosphere"
-                    .into());
-            }
-        }
-    }
-    // `STAR_REMESH_PE_CAP` (lab, `#2225`): MESA's
-    // `max_rel_delta_IE_for_mesh_total_energy_balance` for the remap in the
-    // total-energy form (default 0.05; 0 keeps internal energy alone).
-    if let Some(cap) = env.f64("STAR_REMESH_PE_CAP")? {
-        cfg.mesh_max_rel_delta_ie = cap;
-    }
-    // `STAR_PREMIX_LAZY=0` (lab, `#2225`): premixing on its exact path,
-    // to check the fast path against it in one run.
-    if let Some(p) = cfg.premix.as_mut() {
-        p.lazy = env.flag("STAR_PREMIX_LAZY", p.lazy)?;
-    }
-    // `STAR_RELAX_EPS_GRAV=0|1` (lab, `#2225`): MESA's
-    // `no_dedt_form_during_relax`: relaxes of a run in the `dedt` form
-    // solve the energy equation in the `eps_grav` form
-    // (`spyres_next_star::physics::EnergyForm::EpsGrav`), except with a
-    // mass change in the step or face velocities; unset: on.
-    cfg.relax_eps_grav_form =
-        env.flag("STAR_RELAX_EPS_GRAV", cfg.relax_eps_grav_form)?;
-    // `STAR_REMESH_DEGENERATE=off|pe|mesa` (lab, `#2225`): the remap of
-    // split and merged cells whose old cell is degenerate
-    // (`spyres_next_star::remesh::DegenerateRemap`); unset: pe (`#2383`).
-    if let Some(w) =
-        env.word("STAR_REMESH_DEGENERATE", &["off", "pe", "mesa"])?
-    {
-        use spyres_next_star::remesh::DegenerateRemap;
-        cfg.mesh_degenerate = match w.as_str() {
-            "pe" => DegenerateRemap::Pe,
-            "mesa" => DegenerateRemap::Mesa,
-            _ => DegenerateRemap::Off,
-        };
-    }
-    // `STAR_PREDICT=0|1`, `STAR_ONE=0|1` (lab, `#2225`): the starting
-    // guess; unset keeps the default (prediction with the one-iteration
-    // rule).
-    let flag = |k: &str, default: bool| env.flag(k, default);
-    {
-        use spyres_next_star::recipe::Guess;
-        let predict = flag("STAR_PREDICT", cfg.guess != Guess::Start)?;
-        let one = flag("STAR_ONE", cfg.guess == Guess::PredictOneIteration)?;
-        cfg.guess = match (predict, one) {
-            (false, _) => Guess::Start,
-            (true, false) => Guess::Predict,
-            (true, true) => Guess::PredictOneIteration,
-        };
-    }
-    // `STAR_SURFACE=photosphere` (lab): grey boundary at tau = 2/3.
-    // `STAR_SURFACE=cell` is the default (grey boundary at the outer cell
-    // centre).
-    cfg.surface_half_cell = env
-        .word("STAR_SURFACE", &["photosphere", "cell"])?
-        .is_none_or(|v| v == "cell");
-    // `STAR_JITTER=<seed>` (lab): every scheduled step scaled by a factor
-    // uniform in [0.9, 1.1] from a fixed-seed generator.
-    if let Some(seed) = env.num::<u64>("STAR_JITTER")? {
-        let mut s =
-            seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
-        for d in &mut cfg.schedule {
-            s = s
-                .wrapping_mul(6_364_136_223_846_793_005)
-                .wrapping_add(1_442_695_040_888_963_407);
-            #[allow(clippy::cast_precision_loss)]
-            let u = (s >> 11) as f64 / (1u64 << 53) as f64;
-            *d *= 0.9 + 0.2 * u;
-        }
-    }
-    // `STAR_NEWTON=<target>`, `STAR_COMPOSE_STOP=<dX>` (lab, `#2225`).
+    apply_env(&env, &mut cfg)?;
     let num = |k: &str| env.f64(k);
-    if let Some(t) = num("STAR_NEWTON")? {
-        cfg.newton_target = t;
-    }
-    // `STAR_NEWTON_BACKTRACK=<g>` (`#2382`): residual backtracking with
-    // growth limit `g`; `0` turns it off.
-    if let Some(g) = num("STAR_NEWTON_BACKTRACK")? {
-        cfg.newton_backtrack = (g > 0.0).then_some(g);
-    }
-    // `STAR_NEWTON_SECOND_ATTEMPT=<g>` (`#2382`): growth limit of the
-    // second attempt with backtracking after a failed solve; `0` turns it
-    // off.
-    if let Some(g) = num("STAR_NEWTON_SECOND_ATTEMPT")? {
-        cfg.newton_second_attempt = (g > 0.0).then_some(g);
-    }
-    if let Some(t) = num("STAR_COMPOSE_STOP")? {
-        cfg.compose_stop = t;
-    }
-    // `STAR_E_START=trial|held` (lab, `#2225`): start-of-step energy by
-    // an EOS batch with the try's composition (`trial`, for comparisons)
-    // or from the start state's held microphysics (`held`, the default).
-    match env.word("STAR_E_START", &["trial", "held"])?.as_deref() {
-        Some("trial") => {
-            cfg.start_energy =
-                spyres_next_star::recipe::StartEnergy::TrialComposition;
-        }
-        _ => {
-            cfg.start_energy = spyres_next_star::recipe::StartEnergy::Held;
-        }
-    }
-    // `STAR_ENERGY_FORM=local|total` (lab, `#2225`): the energy
-    // equation's work term as each cell's pressure work (`local`) or as
-    // MESA's `dedt` total-energy form (`total`); unset keeps the case's.
-    match env
-        .word("STAR_ENERGY_FORM", &["local", "total"])?
-        .as_deref()
-    {
-        Some("local") => {
-            cfg.energy_form = spyres_next_star::physics::EnergyForm::LocalWork;
-        }
-        Some(_) => {
-            cfg.energy_form =
-                spyres_next_star::physics::EnergyForm::TotalEnergy;
-        }
-        None => {}
-    }
-    // `STAR_ACCRETE_EPS_GRAV=1` (lab, `#2225`): a step that adds mass
-    // keeps the asked energy form, as MESA, in place of the total-energy
-    // form (`spyres_next_star::physics::accretion_form`).
-    if env.flag("STAR_ACCRETE_EPS_GRAV", false)? {
-        cfg.accrete_total_energy = false;
-    }
-    // `STAR_TIME_SCHEME=be|bdf2` (lab, `#2225`): the energy equation's
-    // time discretisation, backward Euler (MESA) or variable-step BDF2 (a
-    // departure; needs the total-energy form); unset keeps the case's.
-    match env.word("STAR_TIME_SCHEME", &["be", "bdf2"])?.as_deref() {
-        Some("be") => {
-            cfg.time_scheme =
-                spyres_next_star::physics::TimeScheme::BackwardEuler;
-        }
-        Some(_) => {
-            cfg.time_scheme = spyres_next_star::physics::TimeScheme::Bdf2;
-        }
-        None => {}
-    }
-    // `STAR_BDF_FLIP=<share>` (lab, `#2225`): BDF2's whole-step order
-    // choice, backward Euler for a step when the cells whose carried change
-    // turns sign hold more than this share of it (default 0.2; 1 never).
-    if let Some(v) = env.f64("STAR_BDF_FLIP")? {
-        if !(0.0..=1.0).contains(&v) {
-            return Err(format!("STAR_BDF_FLIP={v}: a share in [0, 1]").into());
-        }
-        cfg.bdf_flip_share = v;
-    }
-    // `STAR_SKYE_PHASE=standard|blur:<divisor>` (default `blur:100`, `#2341`).
-    if let Some(raw) = env.raw("STAR_SKYE_PHASE") {
-        cfg.skye_phase_mode = match raw.as_str() {
-            "standard" => spyres_next_eos::SkyePhaseMode::Standard,
-            s if s.starts_with("blur:") => {
-                let d: f64 = s["blur:".len()..].parse().map_err(|_| {
-                    format!("STAR_SKYE_PHASE: bad blur divisor in {raw}")
-                })?;
-                if !(d.is_finite() && d > 0.0) {
-                    return Err(format!(
-                        "STAR_SKYE_PHASE: blur divisor must be positive finite, got {d}"
-                    )
-                    .into());
-                }
-                spyres_next_eos::SkyePhaseMode::SmoothBlur { blur_divisor: d }
-            }
-            _ => {
-                return Err(format!(
-                    "STAR_SKYE_PHASE must be standard or blur:<W>, got {raw}"
-                )
-                .into());
-            }
-        };
-    }
-    // `STAR_A21_BALANCE=as-mesa|conserving` (lab, `#526`): an `approx21`
-    // network's He4 equation counts `he3(a,g)` twice as MESA, or once
-    // (the default; every reaction conserves baryon number).
-    match env
-        .word("STAR_A21_BALANCE", &["as-mesa", "conserving"])?
-        .as_deref()
-    {
-        Some("as-mesa") => cfg.a21_balance = A21Balance::AsMesa,
-        Some(_) => cfg.a21_balance = A21Balance::Conserving,
-        None => {}
-    }
-    // `STAR_SPLIT_NEU=integrated|last-eval` (`#2347`): a split-burned
-    // cell books its reaction neutrinos integrated over the step (the
-    // default) or, as MESA, at the integrator's last evaluation.
-    if let Some(w) = env.word("STAR_SPLIT_NEU", &["integrated", "last-eval"])? {
-        if let Some(o) = cfg.op_split.as_mut() {
-            o.neu = if w == "last-eval" {
-                spyres_next_net::split_burn::NeuLoss::LastEval
-            } else {
-                spyres_next_net::split_burn::NEU_LOSS_DEFAULT
-            };
-        }
-    }
-    // `STAR_SPLIT_CAPPED=refuse|mesa` (`#2348`): a split-burned cell
-    // that reaches `burn_steps_hard_limit` is first burned again at MESA's
-    // own tolerance (the default) or makes the limits retry the try.
-    if let Some(w) = env.word("STAR_SPLIT_CAPPED", &["refuse", "mesa"])? {
-        if let Some(o) = cfg.op_split.as_mut() {
-            o.mesa_fallback = w == "mesa";
-        }
-    }
-    if let Some(c) = num("STAR_CACHE")? {
-        cfg.cache_target = c;
-    }
-    // `STAR_CACHE=<target>` above and `STAR_CACHE_COMP=<S>` (lab,
-    // `#2225`): cache target and composition sensitivity; unset keeps the
-    // defaults (`1e-4`, and `S` measured for `basic.net`), `0` turns off.
-    if let Some(c) = num("STAR_CACHE_COMP")? {
-        cfg.cache_composition_sensitivity = c;
-    }
-    // `STAR_WIND_REMAP=legacy` (lab): winds by rescaling the outer layer
-    // keeping every value, instead of the engine's remap (default).
-    if env
-        .word("STAR_WIND_REMAP", &["legacy", "engine"])?
-        .as_deref()
-        == Some("legacy")
-    {
-        cfg.wind_engine_remap = false;
-    }
-    match env
-        .word("STAR_WIND_RULE", &["thick", "three-region"])?
-        .as_deref()
-    {
-        Some("thick") => {
-            cfg.wind_mass_rule =
-                spyres_next_star::wind_mesh::WindMassRule::ThickLayer;
-        }
-        Some("three-region") => {
-            cfg.wind_mass_rule =
-                spyres_next_star::wind_mesh::WindMassRule::MesaThreeRegion;
-        }
-        _ => {}
-    }
-    if let Some(f) = env.f64("STAR_EPS_MDOT_FACTOR")? {
-        cfg.eps_mdot_factor = f;
-        #[allow(clippy::float_cmp)]
-        if f != 0.0 {
-            cfg.wind_mass_rule =
-                spyres_next_star::wind_mesh::WindMassRule::MesaThreeRegion;
-        }
-    }
-    // `STAR_ENERGY=0|1` (lab, `#2225`): the energy check of every step;
-    // unset keeps the default (on).
-    cfg.energy_check = flag("STAR_ENERGY", cfg.energy_check)?;
-    // `STAR_ROW=fresh|shifted`, `STAR_ROW_LIMIT=<l>`, `STAR_ROW_STRIDE=<n>`
-    // (lab, `#2225`): row and energy-check microphysics by a fresh
-    // evaluation, or the engine's held values shifted to first order
-    // (default) with the guard limit and the sample stride.
-    if env.word("STAR_ROW", &["fresh", "shifted"])?.as_deref() == Some("fresh")
-    {
-        cfg.row_micro = spyres_next_star::rowmicro::RowMicro::Fresh;
-    }
-    let row_limit = num("STAR_ROW_LIMIT")?;
-    let row_stride = env.num::<usize>("STAR_ROW_STRIDE")?;
-    match &mut cfg.row_micro {
-        spyres_next_star::rowmicro::RowMicro::Shifted { limit, stride } => {
-            if let Some(l) = row_limit {
-                *limit = l;
-            }
-            if let Some(n) = row_stride {
-                *stride = n;
-            }
-        }
-        _ if row_limit.is_some() || row_stride.is_some() => {
-            return Err("STAR_ROW_LIMIT and STAR_ROW_STRIDE apply only with STAR_ROW=shifted".into());
-        }
-        _ => {}
-    }
-    // `STAR_REMESH_REFRESH=full|exact|held` (lab, `#2222`): microphysics
-    // after a remesh evaluated afresh in every cell, or moved for the
-    // cells the remesh kept (exact data only, or also data a cache kept,
-    // the default).
-    match env
-        .word("STAR_REMESH_REFRESH", &["full", "exact", "held"])?
-        .as_deref()
-    {
-        Some("full") => {
-            cfg.remesh_refresh = spyres_next_engine::RemeshRefresh::Full;
-        }
-        Some("exact") => {
-            cfg.remesh_refresh = spyres_next_engine::RemeshRefresh::Exact;
-        }
-        Some(_) => {
-            cfg.remesh_refresh = spyres_next_engine::RemeshRefresh::Held;
-        }
-        None => {}
-    }
-    // `STAR_COMPOSE_QUIET=<delta>` (lab, `#2228`): quiet zones in the
-    // composition block solve (off by default);
-    cfg.compose_block.quiet = num("STAR_COMPOSE_QUIET")?;
-    // `STAR_COMPOSE_QUIET_RULE=0`: with quiet zones, the correction test alone;
-    // `STAR_COMPOSE_AUDIT=1`: audit every composition stop (lab).
-    cfg.compose_quiet_rule =
-        flag("STAR_COMPOSE_QUIET_RULE", cfg.compose_quiet_rule)?;
-    cfg.compose_audit = flag("STAR_COMPOSE_AUDIT", cfg.compose_audit)?;
-    // `STAR_CORE_MIXING=1` (lab, `#2225`): `mass_conv_core` (MESA's
-    // definition) and `mass_conv_env` from the step's mixing table (an
-    // error without the table); `=0`: the face definitions. Unset: the
-    // table's wherever it exists (the default).
-    if env.raw("STAR_CORE_MIXING").is_some() {
-        cfg.core_definition = if flag("STAR_CORE_MIXING", false)? {
-            spyres_next_star::recipe::CoreDefinition::Table
-        } else {
-            spyres_next_star::recipe::CoreDefinition::Faces
-        };
-    }
-    // `STAR_CORE_END=1` (lab, `#2225`): also write `mass_conv_core_end`,
-    // the face definition, when `mass_conv_core` comes from the mixing
-    // table (default off: the history row then skips the core walk).
-    cfg.core_end_column = flag("STAR_CORE_END", cfg.core_end_column)?;
-    // `STAR_ENV_END=1` (lab, `#2225`): the same for `mass_conv_env_end`
-    // (default off: the history row then skips the envelope walk).
-    cfg.env_end_column = flag("STAR_ENV_END", cfg.env_end_column)?;
-    // `STAR_FAULT_REMAP_T=<d>` (lab): plant a fault, `ln T` of the first
-    // merged cell of each remap off by `d` after the energy solve.
-    if let Some(d) = num("STAR_FAULT_REMAP_T")? {
-        cfg.remap_ln_t_fault = d;
-    }
-    // `STAR_FAULT_KINETIC=1` (lab, `#2225`): plant a fault, the energy
-    // check without the kinetic energy of the face velocities.
-    cfg.kinetic_balance_fault = flag("STAR_FAULT_KINETIC", false)?;
-    // `STAR_FAULT_PLAN_E=<f>` (lab): plant a fault, the remesh plan's `e`
-    // (the energy target of split and merged cells) times `1 + f`.
-    if let Some(f) = num("STAR_FAULT_PLAN_E")? {
-        cfg.plan_e_fault = f;
-    }
-    // `STAR_FAULT_EPS=<f>` (lab): plant a fault, the structure stage's
-    // nuclear heating times `f`.
-    if let Some(f) = num("STAR_FAULT_EPS")? {
-        cfg.structure_eps_nuc_factor = f;
-    }
-    // `STAR_KAP=fast|frozen` (lab, `#2225`): the opacity; unset keeps the
-    // default (fast); the frozen one is used only when asked for.
-    match env.word("STAR_KAP", &["fast", "frozen"])?.as_deref() {
-        Some("fast") => cfg.opacity = spyres_next_micro::KapSource::Fast,
-        Some(_) => cfg.opacity = spyres_next_micro::KapSource::Frozen,
-        None => {}
-    }
     let on = |k: &str| env.flag(k, false);
-    // `STAR_REMESH=1` (lab): remesh every step ([`StarMesh`]).
-    // `STAR_REMESH=once` (lab): remesh at the first step only. `0`: off,
-    // the default.
-    if let Some(remesh) = env.word("STAR_REMESH", &["0", "1", "once"])? {
-        cfg.remesh = matches!(remesh.as_str(), "1" | "once");
-        cfg.remesh_once = remesh == "once";
-    }
-    // `STAR_MESH_DELTA=<c>` (lab): the remesher's `mesh_delta_coeff`.
-    if let Some(c) = num("STAR_MESH_DELTA")? {
-        cfg.mesh_delta_coeff = c;
-    }
-    // `STAR_MESH_MESA=1` (lab, `#2225`): merges decided as MESA's planner
-    // decides them, on the target plan's splits (`mesh_mesa_merge`).
-    cfg.mesh_mesa_merge = flag("STAR_MESH_MESA", cfg.mesh_mesa_merge)?;
-    // `STAR_TDC_HOLD=0` (`#2378`): MESA's TDC root choice, without the
-    // default hold of the radiative root at a face whose root cycles late
-    // in a solve (`tdc_hold`).
-    cfg.tdc_hold = flag("STAR_TDC_HOLD", cfg.tdc_hold)?;
-    // `STAR_MLT_ZETA_MESA=1` (`#2387`): MESA's `1 - zeta` by subtraction
-    // in the Henyey and Cox theories, for comparison runs, in place of the
-    // default identity `Gamma (Gamma + 1) / (a0 B^3)`.
-    if flag("STAR_MLT_ZETA_MESA", false)? {
-        cfg.conv.zeta_form = spyres_next_star::mlt::ZetaForm::Mesa;
-    }
-    // `STAR_TDC_HOLD_AFTER=<n>` (`#2378`): switches count towards the hold
-    // only after solver iteration n (`tdc_hold_after_iter`, default 10).
-    if let Some(n) = env.num::<u32>("STAR_TDC_HOLD_AFTER")? {
-        cfg.tdc_hold_after_iter = n;
-    }
-    // `STAR_MESH_PLANNER=mesa` (lab, `#2225`): MESA's mesh planner.
-    if let Some(p) = env.word("STAR_MESH_PLANNER", &["targets", "mesa"])? {
-        cfg.mesh_mesa_planner = p == "mesa";
-    }
-    // `STAR_MESH_NO_SPLIT_THIN=1` (lab): MESA's guard against splitting a
-    // cell thinner than `2 mesh_min_dlnR` (`adjust_mesh.f90:231-234`) in
-    // the targets planner.
-    if env.vars.contains_key("STAR_MESH_NO_SPLIT_THIN") {
-        cfg.mesh_no_split_thin = on("STAR_MESH_NO_SPLIT_THIN")?;
-    }
-    // `STAR_SINGLETONS=1` (lab probe, `#2222`).
-    if env.vars.contains_key("STAR_SINGLETONS") {
-        cfg.remove_singletons = on("STAR_SINGLETONS")?;
-    }
-    // `STAR_LEDOUX=<cells>:<threshold>` (`#2225`, P3a): the Ledoux
-    // criterion with MESA's composition term, smoothed over `cells` cells
-    // where `|B| >= threshold` (MESA's defaults: `3:0`).
-    if let Some(v) = env.raw("STAR_LEDOUX") {
-        let bad = || format!("STAR_LEDOUX={v}: use <cells>:<threshold>");
-        let (c, th) = v.split_once(':').ok_or_else(bad)?;
-        let num_cells = c.parse().map_err(|_| bad())?;
-        let threshold: f64 = th.parse().map_err(|_| bad())?;
-        if threshold.is_nan() {
-            return Err(bad().into());
-        }
-        cfg.ledoux_smoothing = spyres_next_star::ledoux::Smoothing {
-            num_cells,
-            threshold,
-        };
-        cfg.conv.criterion = spyres_next_star::mlt::Criterion::Ledoux(
-            spyres_next_star::mlt::LedouxMlt::default(),
-        );
-    }
-    // `STAR_SEMICONVECTION=<alpha_sc>[:langer85]` and
-    // `STAR_THERMOHALINE=<coeff>` (`#2225`, P3a), with `STAR_LEDOUX`:
-    // MESA's `alpha_semiconvection` (default 0) with `semiconvection_option`
-    // `'Langer_85 mixing; gradT = gradr'` (default) or `'Langer_85'`, and
-    // `thermohaline_coeff` (default 0) with `'Kippenhahn'`.
-    let semi = env.raw("STAR_SEMICONVECTION");
-    let thermo = num("STAR_THERMOHALINE")?;
-    if semi.is_some() || thermo.is_some() {
-        let spyres_next_star::mlt::Criterion::Ledoux(mut led) =
-            cfg.conv.criterion
-        else {
-            return Err(
-                "STAR_SEMICONVECTION and STAR_THERMOHALINE need STAR_LEDOUX"
-                    .into(),
-            );
-        };
-        if let Some(v) = semi {
-            let bad = || {
-                format!("STAR_SEMICONVECTION={v}: use <alpha_sc>[:langer85]")
-            };
-            let (a, opt) = v
-                .split_once(':')
-                .map_or((v.as_str(), None), |(a, o)| (a, Some(o)));
-            let alpha: f64 = a.parse().map_err(|_| bad())?;
-            if !(alpha >= 0.0 && alpha.is_finite()) {
-                return Err(bad().into());
-            }
-            led.alpha_semiconvection = alpha;
-            led.semiconvection = match opt {
-                None => spyres_next_star::mlt::Semiconvection::GradTIsGradr,
-                Some("langer85") => {
-                    spyres_next_star::mlt::Semiconvection::Langer85
-                }
-                Some(_) => return Err(bad().into()),
-            };
-        }
-        if let Some(c) = thermo {
-            if !(c >= 0.0 && c.is_finite()) {
-                return Err(format!(
-                    "STAR_THERMOHALINE={c}: use a coefficient >= 0"
-                )
-                .into());
-            }
-            led.thermohaline_coeff = c;
-        }
-        cfg.conv.criterion = spyres_next_star::mlt::Criterion::Ledoux(led);
-    }
-    // `STAR_PROTECT_OUTER=<n>` (lab, `#2225`): outer cells the remesher
-    // leaves alone.
-    if let Some(n) = env.num::<usize>("STAR_PROTECT_OUTER")? {
-        cfg.mesh_protect_outer = n;
-    }
-    // `STAR_OVERSHOOT=<set>[,<set>...]` (`#2225`, P3a), each set
-    // `<scheme>:<zone_type>:<zone_loc>:<bdy_loc>:<f>:<f0>[:<D0>:<Delta0>]`
-    // as MESA's `overshoot_*(j)` (e.g. `exponential:any:any:any:0.014:0.004`),
-    // the first matching set used at each boundary; the other overshoot
-    // controls keep MESA's defaults.
-    if let Some(v) = env.raw("STAR_OVERSHOOT") {
-        cfg.overshoot.sets = v
-            .split(',')
-            .map(parse_overshoot_set)
-            .collect::<Result<_, _>>()?;
-        cfg.overshoot.check()?;
-    }
-    // `STAR_PREDICTIVE=<set>[,<set>...]` (`#2225`, P3b), each set
-    // `<zone_type>:<zone_loc>:<bdy_loc>` in MESA's words for
-    // `predictive_*(j)` (e.g. `any:core:top`), the other predictive
-    // controls at MESA's defaults.
-    // `STAR_PREDICTIVE=none` turns the new-setup default off.
-    if let Some(v) = env.raw("STAR_PREDICTIVE") {
-        cfg.boundary_origin = spyres_next_star::recipe::BoundaryOrigin::Lab;
-        cfg.predictive.sets = v
-            .split(',')
-            .filter(|set| *set != "none")
-            .map(|set| match set.split(':').collect::<Vec<_>>()[..] {
-                [t, l, b] => spyres_next_star::predictive::PredictiveSet::from_words(t, l, b)
-                    .map_err(|e| format!("STAR_PREDICTIVE set {set}: {e}")),
-                _ => Err(format!(
-                    "STAR_PREDICTIVE set {set}: use <zone_type>:<zone_loc>:<bdy_loc>"
-                )),
-            })
-            .collect::<Result<_, _>>()?;
-        cfg.predictive.check()?;
-    }
-    // `STAR_GLITCHES=1` (`#2225`, P3a): MESA's remove_mixing_glitches at
-    // MESA's defaults (in place of the lab's `STAR_SINGLETONS`).
-    if on("STAR_GLITCHES")? {
-        if env.vars.contains_key("STAR_SINGLETONS") {
-            return Err("STAR_GLITCHES removes singletons as MESA does: drop STAR_SINGLETONS".into());
-        }
-        cfg.glitches = Some(spyres_next_star::glitches::Glitches::default());
-        cfg.remove_singletons = false;
-    }
-    // `STAR_MIN_D_MIX=<D>` (`#2225`, P3a): MESA's set_min_D_mix floor
-    // with `min_D_mix = D` (cm^2/s) and MESA's default limits.
-    if let Some(d) = num("STAR_MIN_D_MIX")? {
-        cfg.min_d_mix = Some(spyres_next_star::glitches::MinDMix {
-            min_d_mix: d,
-            ..spyres_next_star::glitches::MinDMix::default()
-        });
-    }
-    // `STAR_SMALL_D=<limit>` (`#2225`, P3a): MESA's remove_small_D_limit
-    // under the Schwarzschild criterion (MESA's default `1e-6`).
-    if let Some(l) = num("STAR_SMALL_D")? {
-        cfg.conv.schwarzschild_small_d_limit = Some(l);
-    }
-    // `STAR_MESH_MIN_XA=<dq>` (lab): the remesher's composition floor.
-    if let Some(c) = num("STAR_MESH_MIN_XA")? {
-        cfg.mesh_min_dq_for_xa = c;
-    }
-    // `STAR_BUDGET=1` (lab): energy budget per step in steps.tsv.
-    cfg.record_budget = on("STAR_BUDGET")?;
-    // `STAR_MESA_LIMITS=1` (lab, `#2226`): MESA's timestep limits at their
-    // defaults as the step rule, without a case (a case run takes them
-    // from its inlists); `STAR_MESA_COEFF` and `STAR_MESA_GROWTH` override
-    // `time_delta_coeff` and `max_timestep_factor` (lab arm C).
-    if env.vars.contains_key("STAR_MESA_LIMITS") {
-        cfg.mesa_limits = on("STAR_MESA_LIMITS")?;
-    }
-    // `STAR_SIG_TERM_LIMIT=<v>` (lab): MESA's `sig_term_limit` (default
-    // 1e13; 1e99 leaves the coefficients uncapped as before `#2225`).
-    if let Some(v) = num("STAR_SIG_TERM_LIMIT")? {
-        cfg.sig_term_limit = v;
-    }
-    let mesa_coeff = num("STAR_MESA_COEFF")?;
-    let mesa_growth = num("STAR_MESA_GROWTH")?;
-    if !cfg.mesa_limits && (mesa_coeff.is_some() || mesa_growth.is_some()) {
-        return Err("STAR_MESA_COEFF and STAR_MESA_GROWTH act only with MESA's limits (a case run or STAR_MESA_LIMITS=1)".into());
-    }
-    if let Some(c) = mesa_coeff {
-        cfg.mesa_controls.time_delta_coeff = c;
-    }
-    if let Some(g) = mesa_growth {
-        cfg.mesa_controls.max_timestep_factor = g;
-    }
-    if cfg.mesa_limits {
-        // Limits the rule does not evaluate must be off (#2226).
-        cfg.mesa_controls.finish()?;
-        cfg.max_growth = cfg
-            .mesa_controls
-            .max_timestep_factor
-            .max(cfg.mesa_controls.max_timestep_factor_at_high_t);
-    }
-    if let Some(v) = num("STAR_VETO")? {
-        // Only MESA's limits read the veto; the change measure is no
-        // longer an error it can judge (#2226), so a veto elsewhere
-        // would be a setting that does nothing.
-        if !cfg.mesa_limits {
-            return Err(format!(
-                "STAR_VETO={v} acts only with STAR_MESA_LIMITS=1 (and judges burn, splitting and lag errors, not the change measure, #2226); refused"
-            )
-            .into());
-        }
-        cfg.veto = v;
-    }
-    // `STAR_PASS_TRIGGER=<lambda>` (`#2226`): the swing trigger's calm
-    // `|lambda|` (default 0.25); 0 turns the trigger, and with it the
-    // corrector pass, off.
-    if let Some(v) = num("STAR_PASS_TRIGGER")? {
-        if v.is_nan() || v < 0.0 {
-            return Err(
-                format!("STAR_PASS_TRIGGER={v}: not a number >= 0").into()
-            );
-        }
-        cfg.corrector = if v == 0.0 {
-            CorrectorPass::Off
-        } else {
-            CorrectorPass::Triggered(v)
-        };
-    }
-    // `STAR_CORRECTOR=1` (lab): corrector pass on every try with its
-    // splitting estimate.
-    if on("STAR_CORRECTOR")? {
-        if env.raw("STAR_PASS_TRIGGER").is_some() {
-            return Err("STAR_CORRECTOR=1 runs the pass on every try; \
-                 STAR_PASS_TRIGGER cannot be set with it"
-                .into());
-        }
-        cfg.corrector = CorrectorPass::HeldD;
-    }
-    // `STAR_MISMATCH_GATE=<m0>` (lab, `#2226`): with `STAR_CORRECTOR=1`,
-    // the second pass only where structure and burn disagree on the
-    // step's nuclear energy by more than `m0`.
-    if let Some(m0) = num("STAR_MISMATCH_GATE")? {
-        if !matches!(cfg.corrector, CorrectorPass::HeldD) {
-            return Err("STAR_MISMATCH_GATE needs STAR_CORRECTOR=1".into());
-        }
-        cfg.mismatch_gate = Some(m0);
-    }
-    // `STAR_CORRECTOR_RESPONSE=1` (`#2226`): the response corrector, with
-    // `STAR_RESPONSE_PASS_ABOVE=<estimate>` its second-pass threshold and
-    // its step control's limits `STAR_RESPONSE_REJECT_EST=<estimate>`,
-    // `STAR_RESPONSE_REJECT_CLIP=<mass fraction>` (infinite: off) and
-    // order `STAR_RESPONSE_EST_ORDER=<p>` (0: no step bound).
-    if on("STAR_CORRECTOR_RESPONSE")? {
-        let mut r = ResponseCorrector::default();
-        if let Some(t) = num("STAR_RESPONSE_PASS_ABOVE")? {
-            r.second_pass_above = t;
-        }
-        if let Some(t) = num("STAR_RESPONSE_REJECT_EST")? {
-            r.reject_est_above = t;
-        }
-        if let Some(t) = num("STAR_RESPONSE_REJECT_CLIP")? {
-            r.reject_clip_above = t;
-        }
-        if let Some(t) = num("STAR_RESPONSE_EST_ORDER")? {
-            r.est_order = t;
-        }
-        // `STAR_RESPONSE_REGROW=<factor>` (lab, `#2226`, departure): the
-        // growth per step after a cut by the step control, back to the
-        // size before the cut (default 2; 0: off, MESA's growth).
-        if let Some(t) = num("STAR_RESPONSE_REGROW")? {
-            r.regrow_factor = t;
-        }
-        cfg.corrector = CorrectorPass::Response(r);
-    }
-    // `STAR_MESH_OPS=split|merge` (lab probe): only splits or only merges.
-    // `STAR_PASSES=<n>` with `STAR_CORRECTOR=1`, `STAR_KEEP_D=1` (lab
-    // probes of the coupling, `#2222`).
-    if let Some(n) = env.num::<usize>("STAR_PASSES")? {
-        cfg.passes = n;
-    }
-    // `STAR_KEEP_D=0` (lab probe): later passes re-evaluate the mixing
-    // coefficients (default 1 with the corrector, `#2225`).
-    cfg.keep_first_pass_d = flag("STAR_KEEP_D", cfg.keep_first_pass_d)?;
-    // `STAR_BDF2=1` (lab departure A'', `#2226`): BDF2 for the burn
-    // increment, mixing backward Euler.
-    cfg.bdf2_burn = flag("STAR_BDF2", cfg.bdf2_burn)?;
-    // `STAR_EDGE_DQ=<dq>` (lab, `#2222`): refine mixing boundaries to cells
-    // of this fraction of the star's mass (`MeshControls::boundary_dq`).
-    if let Some(d) = num("STAR_EDGE_DQ")? {
-        if d < 0.0 {
-            return Err(format!(
-                "STAR_EDGE_DQ={d}: not a number >= 0 (0 turns the cap off)"
-            )
-            .into());
-        }
-        cfg.mesh_boundary_dq = d;
-    }
-    // `STAR_LOG_L_UPPER=<v>`: MESA's `log_L_upper_limit`.
-    if let Some(v) = num("STAR_LOG_L_UPPER")? {
-        cfg.log_l_upper_limit = v;
-    }
-    // `STAR_SPLIT_PARENT=0` restores split cells interpolated between
-    // neighbouring centres (the parent's state is the default).
-    cfg.mesh_split_parent = env.flag("STAR_SPLIT_PARENT", true)?;
-    // `STAR_SPLIT_X=parent` (lab, `#2225`): split cells copy the parent's
-    // composition instead of MESA's linear reconstruction (the default).
-    cfg.mesh_split_linear_x =
-        env.word("STAR_SPLIT_X", &["parent", "linear"])?.as_deref()
-            != Some("parent");
-    // `STAR_SPLIT_STATE=parent` (lab, `#2225`): split cells copy the
-    // parent's specific volume and energy instead of taking limited linear
-    // slopes (the default).
-    cfg.mesh_split_slopes = env
-        .word("STAR_SPLIT_STATE", &["parent", "slopes"])?
-        .as_deref()
-        != Some("parent");
-    // `STAR_MESH_RATIO=0` (lab, `#2225`): do not split cells after the plan
-    // until neighbours differ by at most `mesh_max_allowed_ratio`, as MESA's
-    // `smooth_new_points` does (the default).
-    cfg.mesh_ratio_splits = env.flag("STAR_MESH_RATIO", true)?;
-    let ops = env.word("STAR_MESH_OPS", &["split", "merge", "both"])?;
-    cfg.mesh_ops = (
-        ops.as_deref() != Some("merge"),
-        ops.as_deref() != Some("split"),
-    );
     // The start is loaded, built and relaxed after the `STAR_*` overrides,
     // so the relaxes run under the same controls as the run (`#2225`).
     // The capture's first model (`# first_model:` in its step dump; 1 when
@@ -1453,6 +1484,36 @@ pub fn run_with(
                 loaded.state = ro.final_state;
                 loaded.dt_next = Some(loaded.state.dt);
             }
+            if let Some(ms) = &spec.relax_mass_scale {
+                use spyres_next_star::relax::RelaxOp as _;
+                let mut op = spyres_next_star::relax_ops::RelaxMassScale::new(
+                    ms.new_mass,
+                    ms.dlgm_per_step,
+                    ms.change_mass_years_for_dt,
+                );
+                op.rho_from_volume = ms.rho_from_volume;
+                // A start already at `new_mass` relaxes nothing
+                // (`relax.f90:2219-2224`, [`RelaxOp::skip`]).
+                let mut rcfg = crate::intake::start::relax_config(&cfg);
+                rcfg.first_model_of_run = !relaxed_start;
+                let (ro, _) = spyres_next_star::relax::relax::<Exact>(
+                    &rcfg,
+                    loaded.state,
+                    &mut op,
+                )?;
+                relaxed_start |= ro.steps > 0;
+                eprintln!(
+                    "relax {}: {} steps, wall {:.2} s ({}); second attempts {} ({} converged)",
+                    op.name(),
+                    ro.steps,
+                    ro.wall_s,
+                    ro.stop,
+                    ro.second_attempts.0,
+                    ro.second_attempts.1
+                );
+                loaded.state = ro.final_state;
+                loaded.dt_next = Some(loaded.state.dt);
+            }
             relaxed_start |= relax_surface(
                 &cfg,
                 &spec.relax_surface,
@@ -1587,9 +1648,10 @@ pub fn run_with(
         (None, Some(st)) => st,
         (None, None) => load_start_for(dir, first_model, &species)?,
     };
-    // The engine does not evolve rotation and will not drop it (rotation
-    // plan S0): a start state with angular momentum stops the run.
-    if start.j_rot.is_some() {
+    // A start state with angular momentum is evolved only when the intake
+    // turned rotation on from the start (`#2225`); otherwise it stops the
+    // run, as the engine will not drop it (rotation plan S0).
+    if start.j_rot.is_some() && cfg.rotation_run.is_none() {
         return Err(format!(
             "the start state of {} carries j_rot: the engine does not evolve rotation and will not drop it [{}; not allowable]",
             dir.display(),
@@ -2973,6 +3035,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_KEEP_D", Form::Flag),
     ("STAR_BDF2", Form::Flag),
     ("STAR_BDF_FLIP", Form::Real),
+    ("STAR_DIFF_CALLS", Form::Count),
     ("STAR_LEDOUX", Form::Text),
     ("STAR_SPLIT_CAPPED", Form::Words(&["refuse", "mesa"])),
     ("STAR_SPLIT_NEU", Form::Words(&["integrated", "last-eval"])),
@@ -3134,6 +3197,7 @@ const CASE_OVERRIDES: &[&str] = &[
     "STAR_ENERGY_FORM",
     "STAR_EPS_MDOT_FACTOR",
     "STAR_TIME_SCHEME",
+    "STAR_DIFF_CALLS",
     "STAR_SKYE_PHASE",
     "STAR_SPLIT_NEU",
     "STAR_VELOCITY",
@@ -3369,9 +3433,74 @@ fn mass_change_binding(
 #[cfg(test)]
 mod tests {
     use super::{
-        is_first_model_of_run, mass_change_binding, run_exit_error,
-        trace_history,
+        apply_env, is_first_model_of_run, mass_change_binding, run_exit_error,
+        trace_history, Env,
     };
+
+    /// The fields of `a` and `b` that differ, from their pretty `Debug`
+    /// forms, line by line.
+    fn differing_fields<T: std::fmt::Debug>(a: &T, b: &T) -> Vec<String> {
+        let (fa, fb) = (format!("{a:#?}"), format!("{b:#?}"));
+        fa.lines()
+            .zip(fb.lines())
+            .filter(|(x, y)| x != y)
+            .map(|(x, y)| format!("intake {x} | after env {y}"))
+            .collect()
+    }
+
+    /// With no `STAR_*` variable the env pass changes nothing: every field
+    /// the intake set (here `include_composition_in_eps_grav = .false.`,
+    /// which `STAR_E_START` unset once overwrote with the held start
+    /// energy) and every default reaches the run as read (`#2225`).
+    #[test]
+    fn with_no_star_variable_the_env_pass_keeps_the_intake_config_field_by_field(
+    ) {
+        let inputs = spyres_utils::resolve_mesa_test_inputs_dir();
+        let empty = Env {
+            vars: std::collections::BTreeMap::new(),
+        };
+        for (case, header) in [
+            ("wd_he_shell_ignition", "inlist_he_shell_ignition_header"),
+            ("1M_pre_ms_to_wd", "inlist_to_wd_header"),
+            ("12M_pre_ms_to_core_collapse", "inlist_to_cc_header"),
+        ] {
+            let h = inputs.join("star/test_suite").join(case).join(header);
+            let read = crate::intake::CaseConfig::read(&h, &inputs)
+                .unwrap_or_else(|e| panic!("{case}: {e}"));
+            let mut cfg = read.config.clone();
+            apply_env(&empty, &mut cfg).unwrap();
+            let diff = differing_fields(&read.config, &cfg);
+            assert!(diff.is_empty(), "{case}:\n{}", diff.join("\n"));
+        }
+        let wd = inputs
+            .join("star/test_suite/wd_he_shell_ignition")
+            .join("inlist_he_shell_ignition_header");
+        let read = crate::intake::CaseConfig::read(&wd, &inputs).unwrap();
+        assert_eq!(
+            read.config.start_energy,
+            spyres_next_star::recipe::StartEnergy::TrialComposition
+        );
+        // The lab default without a case, with every field the env pass
+        // can write moved off its default.
+        let mut base =
+            spyres_next_star::recipe::StarConfig::new("basic.net", 0.02, 1.89);
+        base.start_energy =
+            spyres_next_star::recipe::StartEnergy::TrialComposition;
+        base.surface_half_cell = false;
+        base.compose_block.quiet = Some(1e-3);
+        base.kinetic_balance_fault = true;
+        base.record_budget = true;
+        base.mesh_split_parent = false;
+        base.mesh_split_linear_x = false;
+        base.mesh_split_slopes = false;
+        base.mesh_ratio_splits = false;
+        base.mesh_ops = (true, false);
+        base.eval_backoff = spyres_next_engine::EvalBackoff::Off;
+        let mut cfg = base.clone();
+        apply_env(&empty, &mut cfg).unwrap();
+        let diff = differing_fields(&base, &cfg);
+        assert!(diff.is_empty(), "lab default:\n{}", diff.join("\n"));
+    }
 
     #[test]
     fn mass_change_binding_cancels_surface_mass_loss_and_accretion() {
@@ -3492,6 +3621,7 @@ mod tests {
                 path: "m.mod".into(),
                 overrides: StartOverrides::default(),
                 relax_mass: None,
+                relax_mass_scale: None,
                 relax_surface: crate::intake::start::RelaxSurfaceSpec::default(
                 ),
             },

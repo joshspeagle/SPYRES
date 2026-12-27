@@ -23,6 +23,21 @@
 //! end of the previous call (as a fraction of the step), not at the whole
 //! step; that length is part of the component's snapshot. Without
 //! diffusion every call goes to the mixing unchanged.
+//!
+//! With [`Diffusion::calls_per_step`] `n > 1` the diffusion runs in `n`
+//! calls of `dt / n`, the convective core mixed to its mass-weighted mean
+//! composition between calls ([`mix_convective_core`]), on steps whose
+//! formed mixing has a convective core; a step without one makes MESA's
+//! single call, bit for bit, so the setting costs nothing there (stars
+//! without a core showed no gain from it). Departure from MESA
+//! (`#2411`): MESA makes one call per step (`n = 1`, the default), so over
+//! a step the diffusion works against the core's edge composition of the
+//! step's start while the core mixes in what reaches it only afterwards.
+//! On a growing hydrogen-burning core with settling (the 1.5 Msun case)
+//! that one call carries most of the main-sequence age error at the case's
+//! step: eight calls cut it about 4 times (2.2 times by the run's own
+//! two-step estimate) at the same steps, for the cost of eight diffusion
+//! calls in place of one; judged by the converged answer, not by MESA.
 
 use std::ops::{Deref, DerefMut};
 use std::sync::{Arc, Mutex};
@@ -41,7 +56,8 @@ use spyres_next_eos::FastEos;
 use spyres_next_num::{CostCounters, MathPolicy};
 
 use super::star_step::{diffuse, DiffusionCall, DiffusionSetup};
-use crate::mixing::ConvectiveMixing;
+use crate::mixing::{ConvectiveMixing, Formed};
+use crate::mlt::MixClass;
 use crate::phase_separation::PhaseSeparation;
 
 /// What diffusion needs besides the mixing.
@@ -66,6 +82,45 @@ pub struct Diffusion {
     /// for the products: set when the structure needs it
     /// ([`crate::physics::StarStructure::diffusion_heat`] not zero).
     pub form_eps: bool,
+    /// Calls per step (`1`, MESA's one call, by default): with `n > 1`,
+    /// `n` calls of `dt / n` with the convective core mixed between them,
+    /// on steps with a convective core only (`#2411`, a departure; module
+    /// docs).
+    pub calls_per_step: usize,
+}
+
+/// Whether the formed mixing has a convective core: the innermost face
+/// (`class[nz - 1]`, per face, `nz`) classed convective.
+#[must_use]
+pub fn has_convective_core(class: &[MixClass]) -> bool {
+    class.len() >= 2 && class.last() == Some(&MixClass::Convective)
+}
+
+/// Mixes the convective core of `state` to its mass-weighted mean
+/// composition: the cells below the innermost face, walking out from the
+/// centre, that the formed mixing does not class convective (`class`,
+/// per face, `nz`; MESA's `convective_mixing`). No core (the innermost
+/// face not convective): nothing. Conserves each species' mass in the
+/// core up to rounding (`#2411`).
+pub fn mix_convective_core(state: &mut State, class: &[MixClass]) {
+    let nz = state.n_zones();
+    if class.len() != nz || !has_convective_core(class) {
+        return;
+    }
+    let kb = (1..nz)
+        .rev()
+        .find(|&k| class[k] != MixClass::Convective)
+        .unwrap_or(0);
+    let mass: f64 = state.dm[kb..].iter().sum();
+    for j in 0..state.x.n_species() {
+        let mean = (kb..nz)
+            .map(|k| state.dm[k] * state.x.get(j, k))
+            .sum::<f64>()
+            / mass;
+        for k in kb..nz {
+            state.x.set(j, k, mean);
+        }
+    }
 }
 
 /// MESA's `eps_diffusion` (`star/private/element_diffusion.f90:577`, with
@@ -158,6 +213,110 @@ impl MixingAndDiffusion {
     ) -> Self {
         self.phase_separation = ps;
         self
+    }
+}
+
+impl MixingAndDiffusion {
+    /// The step's element diffusion (none when off) over `dt` of `state`
+    /// (microphysics `derived`) with the faces `formed` at the step's start:
+    /// [`Diffusion::calls_per_step`] calls of `dt / n`, the convective core
+    /// mixed between them ([`mix_convective_core`]). Sets the products'
+    /// `eps_diffusion` (the sum of the calls' own composition changes, as a
+    /// rate over the step) and marks the try diffused.
+    ///
+    /// # Errors
+    ///
+    /// When a call fails.
+    pub fn diffuse_step<P: MathPolicy>(
+        &mut self,
+        state: &mut State,
+        derived: &Derived,
+        formed: &Formed,
+        dt: f64,
+    ) -> Result<(), EngineError> {
+        let Some(d) = &self.diffusion else {
+            return Ok(());
+        };
+        let fail = |message: String| EngineError::Component {
+            component: "star-element-diffusion",
+            message,
+        };
+        // Without a convective core: MESA's one call.
+        let n = if has_convective_core(&formed.class) {
+            d.calls_per_step.max(1)
+        } else {
+            1
+        };
+        #[allow(clippy::cast_precision_loss)]
+        let dt_call = dt / n as f64;
+        let mut first = self.carry.unwrap_or(1.0);
+        let mut stepped = false;
+        if d.form_eps {
+            self.eps.clear();
+        }
+        for i in 0..n {
+            if i > 0 {
+                // The core mixes what the last call brought to it.
+                mix_convective_core(state, &formed.class);
+            }
+            let before = d.form_eps.then(|| state.x.clone());
+            let mut call = diffuse::<P>(
+                &d.setup,
+                state,
+                derived,
+                &formed.d_face,
+                &formed.grad_t,
+                &d.eos,
+                &d.species_a,
+                &d.species_z,
+                &d.rep,
+                dt_call,
+                first,
+            )
+            .map_err(fail)?;
+            // The heat of each call's own composition change, as a rate
+            // over the step (the core's mixing between calls is not
+            // diffusion's).
+            if let Some(before) = &before {
+                let e =
+                    eps_diffusion(&d.eos, state, before, d.species_a.len(), dt)
+                        .map_err(fail)?;
+                if self.eps.is_empty() {
+                    self.eps = e;
+                } else {
+                    for (a, b) in self.eps.iter_mut().zip(&e) {
+                        *a += b;
+                    }
+                }
+            }
+            self.eps_wd = std::mem::take(&mut call.eps_wd_sedimentation);
+            if let Some(s) = &call.stepped {
+                first = s.next;
+                stepped = true;
+            }
+            if let Ok(mut calls) = d.calls.lock() {
+                let line = call.line();
+                calls.push(call);
+                let passes: usize = calls
+                    .iter()
+                    .filter_map(|c| c.stepped.as_ref().map(|s| s.passes))
+                    .sum();
+                let wall: f64 = calls.iter().map(|c| c.wall_s).sum();
+                crate::diag::set(
+                    "diffusion",
+                    format!(
+                        "{} calls this step, {passes} passes, {:.2} ms; last: {line}",
+                        calls.len(),
+                        wall * 1e3
+                    ),
+                );
+            }
+        }
+        self.diffused = Some((state.age, dt));
+        if stepped {
+            self.carry = Some(first);
+        }
+        Ok(())
     }
 }
 
@@ -322,7 +481,7 @@ impl<P: MathPolicy> Transport<P> for MixingAndDiffusion {
                 return Ok(());
             }
         }
-        let Some(d) = &self.diffusion else {
+        if self.diffusion.is_none() {
             return <ConvectiveMixing as Transport<P>>::split_step(
                 &mut self.mixing,
                 state,
@@ -331,7 +490,7 @@ impl<P: MathPolicy> Transport<P> for MixingAndDiffusion {
                 dt,
                 work,
             );
-        };
+        }
         let formed = self.mixing.form::<P>(state, derived, dt, work)?;
         self.mixing.omega_first_half::<P>(state, dt)?;
         // A later pass of the same try restarts the coupled solve from the
@@ -339,52 +498,7 @@ impl<P: MathPolicy> Transport<P> for MixingAndDiffusion {
         #[allow(clippy::float_cmp)]
         let again = self.diffused == Some((state.age, dt));
         if !again {
-            let fail = |message: String| EngineError::Component {
-                component: "star-element-diffusion",
-                message,
-            };
-            let before = d.form_eps.then(|| state.x.clone());
-            let mut call = diffuse::<P>(
-                &d.setup,
-                state,
-                derived,
-                &formed.d_face,
-                &formed.grad_t,
-                &d.eos,
-                &d.species_a,
-                &d.species_z,
-                &d.rep,
-                dt,
-                self.carry.unwrap_or(1.0),
-            )
-            .map_err(fail)?;
-            if let Some(before) = &before {
-                self.eps =
-                    eps_diffusion(&d.eos, state, before, d.species_a.len(), dt)
-                        .map_err(fail)?;
-            }
-            self.eps_wd = std::mem::take(&mut call.eps_wd_sedimentation);
-            self.diffused = Some((state.age, dt));
-            if let Some(s) = &call.stepped {
-                self.carry = Some(s.next);
-            }
-            if let Ok(mut calls) = d.calls.lock() {
-                let line = call.line();
-                calls.push(call);
-                let passes: usize = calls
-                    .iter()
-                    .filter_map(|c| c.stepped.as_ref().map(|s| s.passes))
-                    .sum();
-                let wall: f64 = calls.iter().map(|c| c.wall_s).sum();
-                crate::diag::set(
-                    "diffusion",
-                    format!(
-                        "{} calls this step, {passes} passes, {:.2} ms; last: {line}",
-                        calls.len(),
-                        wall * 1e3
-                    ),
-                );
-            }
+            self.diffuse_step::<P>(state, derived, &formed, dt)?;
         }
         self.mixing.apply::<P>(state, &formed, dt, work)
     }

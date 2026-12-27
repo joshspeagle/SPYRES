@@ -51,6 +51,10 @@ pub struct AdjustMassStepRecord {
     pub mdot: f64,
     /// Whether `ln_r` was recomputed center-outward via [`update_radius`].
     pub radius_updated: bool,
+    /// Mass fractions right after the adjustment (the start composition
+    /// remapped, before the try's burn and mixing), at which `eps_mdot`
+    /// takes the post-adjust energy (`#2398`).
+    pub x_after: spyres_next_engine::state::SpeciesMajor,
 }
 
 /// Recomputes outer face radii `ln_r` center-outward from `dm` and `ln_rho`
@@ -627,6 +631,7 @@ fn remap_three_region(
         region,
         starts: Vec::with_capacity(region + 1),
         pieces: Vec::new(),
+        mdot: 0.0,
     };
     for p in cell_pieces {
         map.starts.push(map.pieces.len());
@@ -835,6 +840,7 @@ impl WindMesh {
                     frac_sub1: revised.frac_sub1,
                     mdot: rate.mdot,
                     radius_updated: self.update_radius_for_eps_mdot,
+                    x_after: state.x.clone(),
                 });
             }
         }

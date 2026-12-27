@@ -11,7 +11,8 @@
 use spyres_extras_next::{hooks_for, CaseValues};
 use spyres_next_lab::intake::Report;
 
-/// The intake's values of the case's `x_*ctrl` entries.
+/// The intake's values of the case's `&controls` entries, then its
+/// `&star_job` ones.
 struct FromReport<'a>(&'a Report);
 
 impl CaseValues for FromReport<'_> {
@@ -20,6 +21,13 @@ impl CaseValues for FromReport<'_> {
             .lines
             .iter()
             .find(|l| l.group == "controls" && l.name == name)
+            .or_else(|| {
+                // `&star_job` entries a hook reads (such as `tau_factor`'s).
+                self.0
+                    .lines
+                    .iter()
+                    .find(|l| l.group == "star_job" && l.name == name)
+            })
             .map(|l| l.value.clone())
     }
 }
