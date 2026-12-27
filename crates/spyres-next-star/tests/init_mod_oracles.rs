@@ -6,7 +6,7 @@
 
 use std::path::PathBuf;
 
-use spyres_next_engine::state::State;
+use spyres_next_engine::state::{InnerBoundary, SpeciesMajor, State};
 use spyres_next_star::consts::{FOUR_PI, M_SUN, YEAR};
 use spyres_next_star::conv_speed::{self, MLT_VC};
 use spyres_next_star::init_mod::{
@@ -1265,4 +1265,95 @@ lnd lnT lnR L dq v mlt_vc h1 he3 he4 c12 n14 o16 ne20 mg24
         false
     )
     .is_err());
+}
+
+#[test]
+fn set_uniform_initial_composition_folds_h2_and_validates_bounds() {
+    use spyres_next_star::init_mod::{
+        set_uniform_initial_composition, UniformCompOverride,
+    };
+    let sp = Species::of_net_name("basic.net").expect("basic.net");
+    let nz = 3;
+    let mut state = State {
+        dm: vec![1.0; nz],
+        ln_rho: vec![0.0; nz],
+        ln_t: vec![13.0; nz],
+        ln_r: vec![20.0; nz],
+        lum: vec![1.0; nz],
+        vel: None,
+        j_rot: None,
+        x: SpeciesMajor::zeros(sp.n(), nz),
+        age: 0.0,
+        dt: 0.0,
+        model_number: 0,
+        inner: InnerBoundary::default(),
+        fields: Vec::new(),
+    };
+
+    // basic.net has no h2, so h2 folds into h1; zero metals with zfracs = 3.
+    let comp = UniformCompOverride {
+        h1: 0.74,
+        h2: 0.01,
+        he3: 0.0,
+        he4: 0.25,
+        initial_zfracs: 3,
+        dump_missing_metals_into_heaviest: true,
+    };
+    set_uniform_initial_composition(&mut state, &sp, &comp).expect("fold h2");
+    for k in 0..nz {
+        assert!((state.x.get(sp.h1, k) - 0.75).abs() < 1e-15);
+        assert!((state.x.get(sp.he4, k) - 0.25).abs() < 1e-15);
+    }
+
+    // Small negative within -1e-15 is tolerated (adjust_xyz.f90:1108-1112),
+    // below -1e-15 is rejected.
+    let tiny_neg = UniformCompOverride {
+        h2: -5e-16,
+        h1: 0.75,
+        ..comp
+    };
+    set_uniform_initial_composition(&mut state, &sp, &tiny_neg)
+        .expect("tiny neg allowed");
+    let bad_neg = UniformCompOverride { h2: -1e-6, ..comp };
+    assert!(set_uniform_initial_composition(&mut state, &sp, &bad_neg).is_err());
+
+    // Sum > 1 + 1e-15 is rejected (adjust_xyz.f90:1121).
+    let bad_sum = UniformCompOverride { h1: 0.80, ..comp };
+    assert!(set_uniform_initial_composition(&mut state, &sp, &bad_sum).is_err());
+
+    // Explicit h2 in pp_extras.net stays in h2 instead of folding into h1.
+    let sp_pp = Species::of_net_name("pp_extras.net").expect("pp_extras.net");
+    let idx_h2 = sp_pp
+        .names()
+        .iter()
+        .position(|n| n == "h2")
+        .expect("h2 in pp_extras.net");
+    let mut state_pp = State {
+        x: SpeciesMajor::zeros(sp_pp.n(), nz),
+        ..state
+    };
+    let comp_pp = UniformCompOverride {
+        h1: 0.7349,
+        h2: 2.75e-5,
+        he3: 8.5e-5,
+        he4: 0.24,
+        initial_zfracs: 6,
+        dump_missing_metals_into_heaviest: true,
+    };
+    set_uniform_initial_composition(&mut state_pp, &sp_pp, &comp_pp)
+        .expect("pp_extras");
+    for k in 0..nz {
+        assert!((state_pp.x.get(sp_pp.h1, k) - 0.7349).abs() < 1e-15);
+        assert!((state_pp.x.get(idx_h2, k) - 2.75e-5).abs() < 1e-15);
+    }
+
+    // Custom initial_zfracs = 0 is rejected.
+    let bad_zf = UniformCompOverride {
+        initial_zfracs: 0,
+        ..comp_pp
+    };
+    assert!(
+        set_uniform_initial_composition(&mut state_pp, &sp_pp, &bad_zf)
+            .is_err()
+    );
 }

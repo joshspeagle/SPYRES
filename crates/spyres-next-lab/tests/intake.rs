@@ -2925,3 +2925,145 @@ fn make_env_factors_retries_merge_and_accretion_are_classified() {
         assert!(matches!(class(&c, n), Class::Honoured(_)), "{n}");
     }
 }
+
+#[test]
+fn set_uniform_initial_composition_controls_and_four_case_headers() {
+    use spyres_next_lab::intake::Class;
+    let line_class = |c: &CaseConfig, name: &str| {
+        c.report
+            .lines
+            .iter()
+            .find(|l| l.group == "star_job" && l.name == name)
+            .unwrap_or_else(|| panic!("missing &star_job {name}"))
+            .class
+            .clone()
+    };
+
+    // Real test-suite headers for all 4 target cases.
+    for (case, header, expects_zfracs_honoured) in [
+        ("make_metals", "inlist_make_metals_header", false),
+        ("make_he_wd", "inlist_to_he_core_header", false),
+        ("starspots", "inlist_starspots_header", true),
+        (
+            "1.4M_ms_op_mono",
+            "inlist_1.4M_ms_initial_model_header",
+            true,
+        ),
+    ] {
+        let p = inputs().join("star/test_suite").join(case).join(header);
+        let c = CaseConfig::read(&p, &inputs()).unwrap();
+        let refused = c.report.refused_keys();
+        for key in [
+            "set_uniform_initial_composition",
+            "initial_h1",
+            "initial_h2",
+            "initial_he3",
+            "initial_he4",
+        ] {
+            assert!(
+                !refused.contains(key),
+                "{case}: {key} refused: {refused:?}"
+            );
+            assert!(
+                matches!(line_class(&c, key), Class::Honoured(_)),
+                "{case} {key}: {:?}",
+                line_class(&c, key)
+            );
+        }
+        assert!(
+            !refused.contains("initial_zfracs"),
+            "{case}: initial_zfracs refused: {refused:?}"
+        );
+        assert!(
+            !refused.contains("dump_missing_metals_into_heaviest"),
+            "{case}: dump_missing_metals_into_heaviest refused: {refused:?}"
+        );
+        if expects_zfracs_honoured {
+            assert!(
+                matches!(line_class(&c, "initial_zfracs"), Class::Honoured(_)),
+                "{case} initial_zfracs: {:?}",
+                line_class(&c, "initial_zfracs")
+            );
+        }
+        let req = c
+            .pre_ms_start()
+            .expect("pre_ms_start ok")
+            .expect("Some(req)");
+        let uc = req.spec.overrides.uniform_comp.expect("uniform_comp set");
+        assert!(
+            uc.dump_missing_metals_into_heaviest,
+            "{case}: default dump_missing_metals_into_heaviest must be true"
+        );
+    }
+
+    // Synthetic checks: explicit dump_missing = .false., off switch, refusals.
+    let read = |tag: &str, job: &str| {
+        let s = Scratch::new(
+            tag,
+            &[(
+                "head",
+                &format!(
+                    "&star_job\n{job}/\n&eos\n/\n&kap\n  Zbase = 0.01\n/\n\
+                     &controls\n/\n"
+                ),
+            )],
+        );
+        CaseConfig::read(&s.path("head"), &inputs()).unwrap()
+    };
+
+    let c_dump = read(
+        "uc_dump_false",
+        "  set_uniform_initial_composition = .true.\n  \
+         initial_h1 = 0.72\n  initial_h2 = 0\n  initial_he3 = 0\n  \
+         initial_he4 = 0.27\n  dump_missing_metals_into_heaviest = .false.\n",
+    );
+    assert!(matches!(
+        line_class(&c_dump, "dump_missing_metals_into_heaviest"),
+        Class::Honoured(_)
+    ));
+
+    let c_off = read(
+        "uc_off",
+        "  set_uniform_initial_composition = .false.\n  initial_h1 = 0.72\n",
+    );
+    assert!(matches!(
+        line_class(&c_off, "set_uniform_initial_composition"),
+        Class::Inert(_)
+    ));
+    assert!(matches!(line_class(&c_off, "initial_h1"), Class::Inert(_)));
+
+    let c_sum = read(
+        "uc_bad_sum",
+        "  set_uniform_initial_composition = .true.\n  \
+         initial_h1 = 0.9\n  initial_h2 = 0\n  initial_he3 = 0\n  \
+         initial_he4 = 0.2\n",
+    );
+    assert!(c_sum
+        .report
+        .refused_keys()
+        .contains("set_uniform_initial_composition"));
+
+    let c_z0 = read(
+        "uc_z0",
+        "  set_uniform_initial_composition = .true.\n  \
+         initial_h1 = 0.72\n  initial_h2 = 0\n  initial_he3 = 0\n  \
+         initial_he4 = 0.27\n  initial_zfracs = 0\n",
+    );
+    assert!(c_z0
+        .report
+        .refused_keys()
+        .contains("set_uniform_initial_composition"));
+    assert!(c_z0.report.refused_keys().contains("initial_zfracs"));
+
+    let c_z99 = read(
+        "uc_z99",
+        "  set_uniform_initial_composition = .true.\n  \
+         initial_h1 = 0.72\n  initial_h2 = 0\n  initial_he3 = 0\n  \
+         initial_he4 = 0.27\n  initial_zfracs = 99\n",
+    );
+    assert!(c_z99
+        .report
+        .refused_keys()
+        .contains("set_uniform_initial_composition"));
+    assert!(c_z99.report.refused_keys().contains("initial_zfracs"));
+}

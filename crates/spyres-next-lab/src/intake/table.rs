@@ -1921,6 +1921,12 @@ pub const NAMED: &[(&str, &str)] = &[
     ("star_job", "adjust_abundances_for_new_isos"),
     ("star_job", "steps_to_take_before_terminate"),
     ("star_job", "create_initial_model"),
+    ("star_job", "set_uniform_initial_composition"),
+    ("star_job", "initial_h1"),
+    ("star_job", "initial_h2"),
+    ("star_job", "initial_he3"),
+    ("star_job", "initial_he4"),
+    ("star_job", "dump_missing_metals_into_heaviest"),
     ("star_job", "save_model_when_terminate"),
     ("star_job", "save_model_number"),
     ("star_job", "save_model_filename"),
@@ -2938,6 +2944,114 @@ pub fn classify(
             | "reaction_for_special_factor"
             | "special_rate_factor"
             | "filename_of_special_rate" => Some(special_rates(name, v, cfg)),
+            "set_uniform_initial_composition" => match flag(get(name)) {
+                Some(true) => {
+                    const TINY: f64 = 1.0e-15;
+                    let h1 = real(get("initial_h1"));
+                    let h2 = real(get("initial_h2"));
+                    let he3 = real(get("initial_he3"));
+                    let he4 = real(get("initial_he4"));
+                    let ok = |x: Option<f64>| {
+                        x.is_some_and(|v| {
+                            v.is_finite() && (v >= 0.0 || v.abs() <= TINY)
+                        })
+                    };
+                    if ok(h1) && ok(h2) && ok(he3) && ok(he4) {
+                        let sum = h1.unwrap_or(0.0)
+                            + h2.unwrap_or(0.0)
+                            + he3.unwrap_or(0.0)
+                            + he4.unwrap_or(0.0);
+                        let zf = match get("initial_zfracs") {
+                            Some(ControlValue::Integer(n)) => Some(n),
+                            None => Some(3),
+                            _ => None,
+                        };
+                        if sum > 1.0 + TINY {
+                            Some(refused(
+                                name,
+                                "initial_h1 + initial_h2 + initial_he3 + \
+                                 initial_he4 exceeds 1 + 1e-15",
+                            ))
+                        } else if zf == Some(0) {
+                            Some(refused(
+                                name,
+                                "custom initial_zfracs = 0 is not implemented",
+                            ))
+                        } else if 1.0 - sum >= 1.0e-8
+                            && !zf.is_some_and(|n| (1..=10).contains(&n))
+                        {
+                            Some(refused(
+                                name,
+                                "set_uniform_initial_composition requires \
+                                 initial_zfracs in 1..=10 for non-zero metals",
+                            ))
+                        } else {
+                            Some(Class::Honoured(
+                                "uniform composition from initial_h1/h2/he3/\
+                                 he4, initial_zfracs, and \
+                                 dump_missing_metals_into_heaviest \
+                                 (adjust_xyz.f90:891-907, 1096-1149)"
+                                    .to_owned(),
+                            ))
+                        }
+                    } else {
+                        Some(refused(
+                            name,
+                            "set_uniform_initial_composition requires finite \
+                             initial_h1, initial_h2, initial_he3, and \
+                             initial_he4 >= -1e-15",
+                        ))
+                    }
+                }
+                Some(false) => Some(Class::Inert(
+                    "set_uniform_initial_composition is false \
+                     (run_star_support.f90:2198)",
+                )),
+                None => Some(refused(
+                    name,
+                    "set_uniform_initial_composition must be logical",
+                )),
+            },
+            "initial_h1" | "initial_h2" | "initial_he3" | "initial_he4" => {
+                if flag(get("set_uniform_initial_composition")) == Some(true) {
+                    const TINY: f64 = 1.0e-15;
+                    match real(get(name)) {
+                        Some(x)
+                            if x.is_finite()
+                                && (x >= 0.0 || x.abs() <= TINY) =>
+                        {
+                            Some(Class::Honoured(format!(
+                                "{x} for set_uniform_initial_composition \
+                                 (adjust_xyz.f90:891-907)"
+                            )))
+                        }
+                        _ => Some(refused(
+                            name,
+                            &format!("{name} must be finite and >= -1e-15"),
+                        )),
+                    }
+                } else {
+                    Some(Class::Inert(
+                        "ignored unless set_uniform_initial_composition = \
+                         .true. (star_job.defaults:692-693)",
+                    ))
+                }
+            }
+            "dump_missing_metals_into_heaviest"
+                if flag(get("set_uniform_initial_composition"))
+                    == Some(true) =>
+            {
+                match flag(get(name)) {
+                    Some(b) => Some(Class::Honoured(format!(
+                        "{b} for set_uniform_initial_composition \
+                         (adjust_xyz.f90:1096-1149)"
+                    ))),
+                    None => Some(refused(
+                        name,
+                        "dump_missing_metals_into_heaviest must be logical",
+                    )),
+                }
+            }
             "initial_zfracs" if !at_default(name) => {
                 let on = |n: &str| flag(get(n)) == Some(true);
                 let rsp = on("create_rsp_model")
@@ -2948,18 +3062,48 @@ pub fn classify(
                 let z =
                     z_raw.as_ref().map_or_else(String::new, |x| format!("{x:?}"));
                 let pre_ms = on("create_pre_main_sequence_model");
+                let init_model = on("create_initial_model");
+                let uniform = on("set_uniform_initial_composition");
+                let light_sum = if uniform {
+                    Some(
+                        real(get("initial_h1")).unwrap_or(-1.0)
+                            + real(get("initial_h2")).unwrap_or(-1.0)
+                            + real(get("initial_he3")).unwrap_or(-1.0)
+                            + real(get("initial_he4")).unwrap_or(-1.0),
+                    )
+                } else {
+                    None
+                };
                 Some(if rsp {
                     refused(
                         name,
                         "RSP reads the metal fractions every step (rsp_eval_eos_and_kap.f90:91)",
                     )
-                } else if pre_ms
+                } else if (pre_ms || init_model || uniform)
                     && matches!(z_raw, Some(ControlValue::Integer(0)))
                 {
                     refused(
                         name,
-                        "custom initial_zfracs = 0 is not implemented by init_prems",
+                        "custom initial_zfracs = 0 is not implemented",
                     )
+                } else if uniform
+                    && light_sum.is_some_and(|s| s.is_finite() && 1.0 - s >= 1.0e-8)
+                    && !matches!(z_raw, Some(ControlValue::Integer(1..=10)))
+                {
+                    refused(
+                        name,
+                        "initial_zfracs must be in 1..=10 for non-zero metals",
+                    )
+                } else if uniform {
+                    Class::Honoured(format!(
+                        "mapped into UniformCompOverride.initial_zfracs = {z} \
+                         (adjust_xyz.f90:891-907)"
+                    ))
+                } else if init_model {
+                    Class::Honoured(format!(
+                        "mapped into InitialModelSpec.initial_zfracs = {z} \
+                         (init_initial_model)"
+                    ))
                 } else if pre_ms {
                     Class::Honoured(format!(
                         "mapped into PreMsSpec.pre_ms_initial_zfracs = {z} (init_prems)"

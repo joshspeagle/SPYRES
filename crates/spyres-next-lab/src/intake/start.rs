@@ -18,7 +18,9 @@ use spyres_next_star::consts::YEAR;
 use spyres_next_star::init_initial_model::{
     build_initial_model, InitialModelSpec,
 };
-use spyres_next_star::init_mod::{LoadedModel, StartOverrides};
+use spyres_next_star::init_mod::{
+    LoadedModel, StartOverrides, UniformCompOverride,
+};
 use spyres_next_star::init_prems::{build_pre_ms_model, PreMsSpec};
 use spyres_next_star::init_zams::ZamsSpec;
 use spyres_next_star::mesa_limits::MesaLimitControls;
@@ -248,7 +250,14 @@ pub fn build_and_relax_pre_ms(
             );
         }
     }
-    Ok(relaxed.final_state)
+    let mut final_state = relaxed.final_state;
+    spyres_next_star::init_mod::apply_uniform_initial_composition(
+        &mut final_state,
+        &sp,
+        &req.spec.overrides,
+    )
+    .map_err(|e| format!("set_uniform_initial_composition: {e}"))?;
+    Ok(final_state)
 }
 
 /// Builds and optionally relaxes an adiabatic initial model
@@ -268,21 +277,29 @@ pub fn build_and_relax_initial_model(
         .map_err(|e| format!("create_initial_model build: {e}"))?;
     // MESA checks `initial_model_relax_num_steps > 0` (`init.f90:1110-1111`);
     // 0 or negative means skip the relax step.
-    if req.spec.relax_num_steps <= 0 {
-        return Ok(built.state);
-    }
-    #[allow(clippy::cast_sign_loss)]
-    let n_relax = req.spec.relax_num_steps as u64;
-    let dt = built.dt_next.ok_or_else(|| {
-        "create_initial_model did not return dt_next".to_owned()
-    })?;
-    let mut op = RelaxNumSteps {
-        n: n_relax,
-        max_dt: dt,
+    let mut final_state = if req.spec.relax_num_steps <= 0 {
+        built.state
+    } else {
+        #[allow(clippy::cast_sign_loss)]
+        let n_relax = req.spec.relax_num_steps as u64;
+        let dt = built.dt_next.ok_or_else(|| {
+            "create_initial_model did not return dt_next".to_owned()
+        })?;
+        let mut op = RelaxNumSteps {
+            n: n_relax,
+            max_dt: dt,
+        };
+        let (out, _) = run_relax::<Exact>(cfg, built.state, &mut op)
+            .map_err(|e| format!("create_initial_model relax: {e}"))?;
+        out.final_state
     };
-    let (out, _) = run_relax::<Exact>(cfg, built.state, &mut op)
-        .map_err(|e| format!("create_initial_model relax: {e}"))?;
-    Ok(out.final_state)
+    spyres_next_star::init_mod::apply_uniform_initial_composition(
+        &mut final_state,
+        &sp,
+        &req.spec.overrides,
+    )
+    .map_err(|e| format!("set_uniform_initial_composition: {e}"))?;
+    Ok(final_state)
 }
 
 /// Parses `create_initial_model = .true.` from a case intake report into
@@ -597,6 +614,68 @@ fn parse_start_overrides(report: &Report) -> Result<StartOverrides, String> {
         parse_optional_job_bool(report, "remove_center_adjust_l_center")?;
     ov.remove_center_set_zero_v_center =
         parse_optional_job_bool(report, "remove_center_set_zero_v_center")?;
+    if job_bool(report, "set_uniform_initial_composition") {
+        const TINY: f64 = 1.0e-15;
+        let h1 =
+            parse_opt_f64(report, "star_job", "initial_h1")?.unwrap_or(-1.0);
+        let h2 =
+            parse_opt_f64(report, "star_job", "initial_h2")?.unwrap_or(-1.0);
+        let he3 =
+            parse_opt_f64(report, "star_job", "initial_he3")?.unwrap_or(-1.0);
+        let he4 =
+            parse_opt_f64(report, "star_job", "initial_he4")?.unwrap_or(-1.0);
+        for (name, val) in [
+            ("initial_h1", h1),
+            ("initial_h2", h2),
+            ("initial_he3", he3),
+            ("initial_he4", he4),
+        ] {
+            if !val.is_finite() || (val < 0.0 && val.abs() > TINY) {
+                return Err(format!(
+                    "&star_job set_uniform_initial_composition = .true. \
+                     requires finite {name} >= -{TINY:e} (got {val})"
+                ));
+            }
+        }
+        let sum = h1 + h2 + he3 + he4;
+        if sum > 1.0 + TINY {
+            return Err(format!(
+                "&star_job set_uniform_initial_composition mass fractions \
+                 sum to {sum} > 1 + {TINY:e}"
+            ));
+        }
+        let zf =
+            parse_opt_i64(report, "star_job", "initial_zfracs")?.unwrap_or(3);
+        let initial_zfracs = i32::try_from(zf).map_err(|e| {
+            format!("&star_job initial_zfracs = {zf} out of range ({e})")
+        })?;
+        if initial_zfracs == 0 {
+            return Err(String::from(
+                "&star_job set_uniform_initial_composition refuses custom \
+                 initial_zfracs = 0",
+            ));
+        }
+        if 1.0 - sum >= 1.0e-8 && !(1..=10).contains(&initial_zfracs) {
+            return Err(format!(
+                "&star_job set_uniform_initial_composition refuses \
+                 initial_zfracs = {initial_zfracs} with non-zero metals"
+            ));
+        }
+        let dump_missing_metals_into_heaviest = parse_opt_bool(
+            report,
+            "star_job",
+            "dump_missing_metals_into_heaviest",
+        )?
+        .unwrap_or(true);
+        ov.uniform_comp = Some(UniformCompOverride {
+            h1,
+            h2,
+            he3,
+            he4,
+            initial_zfracs,
+            dump_missing_metals_into_heaviest,
+        });
+    }
     Ok(ov)
 }
 
@@ -2604,5 +2683,93 @@ mod tests {
         );
         let e = validate_pre_ms_start(&r_eos_inc_bad, &cfg_mz).unwrap_err();
         assert!(e.contains("use_skye"), "{e}");
+    }
+
+    #[test]
+    fn uniform_composition_overrides_parse_and_validate() {
+        let r = zams_report(
+            &[
+                ("set_uniform_initial_composition", ".true."),
+                ("initial_h1", "0.75"),
+                ("initial_h2", "0"),
+                ("initial_he3", "0"),
+                ("initial_he4", "0.25"),
+                ("initial_zfracs", "3"),
+            ],
+            &[],
+        );
+        let ov = parse_start_overrides(&r).expect("valid overrides");
+        let uc = ov.uniform_comp.expect("uniform_comp set");
+        assert_eq!(uc.h1, 0.75);
+        assert_eq!(uc.h2, 0.0);
+        assert_eq!(uc.he3, 0.0);
+        assert_eq!(uc.he4, 0.25);
+        assert_eq!(uc.initial_zfracs, 3);
+        assert!(
+            uc.dump_missing_metals_into_heaviest,
+            "MESA star_job.defaults sets dump_missing_metals_into_heaviest = .true."
+        );
+
+        let r_dump_false = zams_report(
+            &[
+                ("set_uniform_initial_composition", ".true."),
+                ("initial_h1", "0.72"),
+                ("initial_h2", "0"),
+                ("initial_he3", "0"),
+                ("initial_he4", "0.27"),
+                ("dump_missing_metals_into_heaviest", ".false."),
+            ],
+            &[],
+        );
+        assert!(
+            !parse_start_overrides(&r_dump_false)
+                .expect("valid")
+                .uniform_comp
+                .expect("uc")
+                .dump_missing_metals_into_heaviest
+        );
+
+        let r_over = zams_report(
+            &[
+                ("set_uniform_initial_composition", ".true."),
+                ("initial_h1", "0.8"),
+                ("initial_h2", "0"),
+                ("initial_he3", "0"),
+                ("initial_he4", "0.3"),
+            ],
+            &[],
+        );
+        assert!(parse_start_overrides(&r_over).is_err());
+
+        let r_miss =
+            zams_report(&[("set_uniform_initial_composition", ".true.")], &[]);
+        assert!(parse_start_overrides(&r_miss).is_err());
+
+        let r_z0 = zams_report(
+            &[
+                ("set_uniform_initial_composition", ".true."),
+                ("initial_h1", "0.72"),
+                ("initial_h2", "0"),
+                ("initial_he3", "0"),
+                ("initial_he4", "0.27"),
+                ("initial_zfracs", "0"),
+            ],
+            &[],
+        );
+        let e = parse_start_overrides(&r_z0).unwrap_err();
+        assert!(e.contains("initial_zfracs"), "{e}");
+
+        let r_zbad = zams_report(
+            &[
+                ("set_uniform_initial_composition", ".true."),
+                ("initial_h1", "0.72"),
+                ("initial_h2", "0"),
+                ("initial_he3", "0"),
+                ("initial_he4", "0.27"),
+                ("initial_zfracs", "99"),
+            ],
+            &[],
+        );
+        assert!(parse_start_overrides(&r_zbad).is_err());
     }
 }

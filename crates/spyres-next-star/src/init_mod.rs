@@ -169,6 +169,24 @@ impl Default for ModHeader {
     }
 }
 
+/// Target abundances for `&star_job set_uniform_initial_composition`
+/// (`star/private/adjust_xyz.f90:891-907, 1096-1149`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct UniformCompOverride {
+    /// `initial_h1` mass fraction.
+    pub h1: f64,
+    /// `initial_h2` mass fraction.
+    pub h2: f64,
+    /// `initial_he3` mass fraction.
+    pub he3: f64,
+    /// `initial_he4` mass fraction.
+    pub he4: f64,
+    /// `initial_zfracs` index (`1..=10`; MESA default `3` = GS98).
+    pub initial_zfracs: i32,
+    /// `dump_missing_metals_into_heaviest` (MESA default `true`).
+    pub dump_missing_metals_into_heaviest: bool,
+}
+
 /// Optional `&star_job` overrides applied after loading a `.mod` file.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct StartOverrides {
@@ -207,6 +225,8 @@ pub struct StartOverrides {
     /// `&star_job remove_center_set_zero_v_center` (`None` uses MESA default
     /// `false`).
     pub remove_center_set_zero_v_center: Option<bool>,
+    /// `&star_job set_uniform_initial_composition` target abundances.
+    pub uniform_comp: Option<UniformCompOverride>,
 }
 
 /// Output of [`load_mod_str`] / [`load_mod_file`].
@@ -1297,6 +1317,82 @@ pub fn remove_initial_center_by_temperature(
     Ok(nz - k)
 }
 
+/// Sets every zone of `state` to the uniform composition requested by
+/// `set_uniform_initial_composition` (`star/private/adjust_xyz.f90:891-907,
+/// 1096-1149`).
+///
+/// # Errors
+/// Returns [`StarError::Model`] if any mass fraction is non-finite or below
+/// `-1e-15`, if `h1 + h2 + he3 + he4 > 1 + 1e-15`, if an isotope is absent
+/// from the built-in catalog, or if `standard_metals_xa` rejects
+/// `initial_zfracs` or missing `h1`.
+pub fn set_uniform_initial_composition(
+    state: &mut State,
+    target: &Species,
+    comp: &UniformCompOverride,
+) -> Result<(), StarError> {
+    const TINY: f64 = 1.0e-15;
+    for (name, val) in [
+        ("initial_h1", comp.h1),
+        ("initial_h2", comp.h2),
+        ("initial_he3", comp.he3),
+        ("initial_he4", comp.he4),
+    ] {
+        if !val.is_finite() || (val < 0.0 && val.abs() > TINY) {
+            return Err(StarError::Model(format!(
+                "init_mod: {name} = {val} must be finite and >= -{TINY:e}"
+            )));
+        }
+    }
+    let light_sum = comp.h1 + comp.h2 + comp.he3 + comp.he4;
+    if light_sum > 1.0 + TINY {
+        return Err(StarError::Model(format!(
+            "init_mod: initial_h1 + initial_h2 + initial_he3 + initial_he4 = \
+             {light_sum} > 1 + {TINY:e}"
+        )));
+    }
+    let catalog = spyres_chem::NuclideCatalog::builtin_ref();
+    let chem_id: Vec<usize> = target
+        .names()
+        .iter()
+        .map(|name| {
+            catalog.get_by_name(name).map(|e| e.chem_id).ok_or_else(|| {
+                StarError::Model(format!("init_mod: unknown isotope {name}"))
+            })
+        })
+        .collect::<Result<_, _>>()?;
+    let xa = crate::init_prems::standard_metals_xa(
+        &chem_id,
+        catalog,
+        comp.h1,
+        comp.h2,
+        comp.he3,
+        comp.he4,
+        comp.initial_zfracs,
+        comp.dump_missing_metals_into_heaviest,
+    )?;
+    let nz = state.n_zones();
+    for (s, &val) in xa.iter().enumerate() {
+        state.x.species_mut(s)[..nz].fill(val);
+    }
+    Ok(())
+}
+
+/// Applies `ov.uniform_comp` to `state` when set.
+///
+/// # Errors
+/// As [`set_uniform_initial_composition`].
+pub fn apply_uniform_initial_composition(
+    state: &mut State,
+    target: &Species,
+    ov: &StartOverrides,
+) -> Result<(), StarError> {
+    if let Some(comp) = &ov.uniform_comp {
+        set_uniform_initial_composition(state, target, comp)?;
+    }
+    Ok(())
+}
+
 pub(crate) fn apply_remove_initial_center(
     loaded: &mut LoadedModel,
     ov: &StartOverrides,
@@ -1397,6 +1493,7 @@ pub fn load_mod_str_with_mlt_d(
         state,
     };
     apply_overrides(&mut loaded, overrides);
+    apply_uniform_initial_composition(&mut loaded.state, target, overrides)?;
     apply_remove_initial_center(&mut loaded, overrides)?;
     Ok(loaded)
 }
