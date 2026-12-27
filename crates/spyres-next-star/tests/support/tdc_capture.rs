@@ -232,6 +232,7 @@ fn faces_where(
                     vc_start: aux.mlt_vc[k],
                     scale: col(k, 3).abs().max(1e-3 * l_max),
                     max_conv_vel: 1e99,
+                    prefer_rad: false,
                 },
                 chi_t: fc(&aux.chi_t),
                 chi_rho: fc(&aux.chi_rho),

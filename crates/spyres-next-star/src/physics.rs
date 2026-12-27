@@ -1641,6 +1641,9 @@ pub struct StarStructure {
     /// MESA's `make_gradr_sticky_in_solver_iters` ([`crate::sticky`]):
     /// faces latched radiative for the rest of the solve.
     pub sticky: crate::sticky::GradrSticky,
+    /// The radiative-root hold of faces whose TDC root cycles in a solve
+    /// ([`crate::tdc_hold`]; lab, off by default).
+    pub tdc_hold: crate::tdc_hold::TdcHold,
     /// The Ledoux composition term per face, published by the mixing at
     /// the start of each try (`#2225`, P3a); `None` under Schwarzschild.
     pub face_terms: Option<crate::ledoux::FaceTerms>,
@@ -1926,6 +1929,7 @@ impl StarStructure {
             burn_scheme: None,
             op_split: None,
             sticky: crate::sticky::GradrSticky::default(),
+            tdc_hold: crate::tdc_hold::TdcHold::default(),
             face_terms: None,
             alpha_slot: None,
             rotation: None,
@@ -2774,6 +2778,7 @@ impl StarStructure {
         &self,
         ctx: &AssemblyCtx<'_, E>,
     ) -> Result<(), SolveError> {
+        self.hold_faces::<P, E>(ctx)?;
         if !self.sticky.latching() {
             return Ok(());
         }
@@ -2823,6 +2828,45 @@ impl StarStructure {
                     .1
             };
             self.sticky.record(k, class);
+        }
+        Ok(())
+    }
+
+    /// Records the TDC class of each interior face of `ctx.zones` with a
+    /// start speed in this evaluation ([`crate::tdc_hold::TdcHold::record`]),
+    /// from the face inputs the rows take; nothing with the hold off.
+    fn hold_faces<P: MathPolicy, E: Extras>(
+        &self,
+        ctx: &AssemblyCtx<'_, E>,
+    ) -> Result<(), SolveError> {
+        if !self.tdc_hold.on {
+            return Ok(());
+        }
+        let cells = CellData {
+            trial: ctx.trial,
+            derived: ctx.derived,
+            net: None,
+        };
+        for k in ctx.zones.clone().filter(|&k| k > 0) {
+            let z = self.zone_const_at(ctx, k);
+            if z.sticky || !z.tdc.is_some_and(|s| s.vc_start > 0.0) {
+                continue;
+            }
+            let (out, own) = (cells.plain::<P>(k - 1), cells.plain::<P>(k));
+            let face = face_in(
+                &out,
+                &own,
+                out.ln_t.exp(),
+                own.ln_t.exp(),
+                z.dm_out,
+                z.dm,
+                z.m_face,
+            )
+            .with_gradr_factor(z.gradr_factor);
+            let class = face_mlt(&face, &z, z.tdc.as_ref())
+                .map_err(|e| failure(e, k))?
+                .1;
+            self.tdc_hold.record(k, class);
         }
         Ok(())
     }
@@ -3296,6 +3340,7 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
         (self.rot_fp, self.rot_gradr) = self.held_rotation::<P>(trial)?;
         self.dt_try = dt;
         self.sticky.start_solve(&self.ln_t_start, nz);
+        self.tdc_hold.start_solve(trial.model_number, dt, nz);
         self.eps_diffusion.clear();
         if self.diffusion_heat != 0.0 {
             // MESA's `eps_diffusion` of this try's diffusion call; none
@@ -3826,6 +3871,11 @@ impl<P: MathPolicy> Physics<P> for StarStructure {
             MltOption::Tdc(_) => Some(TdcStart::cox()),
             MltOption::Henyey | MltOption::Cox => None,
         };
+        if self.tdc_hold.on {
+            if let Some(t) = &mut self.tdc_start {
+                t.hold = Some(self.tdc_hold.clone());
+            }
+        }
         // MESA forms `alpha_mlt` on each try's start state
         // (`hydro_vars.f90:571-573`); this is the step's, which a try
         // without a mass change keeps ([`crate::alpha_mlt`]).

@@ -132,6 +132,9 @@ pub struct TdcStep {
     pub scale: f64,
     /// Speed cap (cm s^-1).
     pub max_conv_vel: f64,
+    /// Take `Y = radY` wherever it is a root of `Q` with `Y < 0`
+    /// ([`crate::tdc_hold`]); `false` is MESA's choice.
+    pub prefer_rad: bool,
 }
 
 /// Face inputs (CGS), as MESA's `set_TDC` takes them.
@@ -194,11 +197,15 @@ pub enum TdcPath {
     RootNoExtremum,
     /// No extremum, `Q(Z0) <= 0`: `Y = radY` (`:156-158`).
     RadNoExtremum,
+    /// The face is held radiative ([`crate::tdc_hold`]) and `Y = radY` is
+    /// a root of `Q` (`Af(radY) = 0`): `Y = radY` whatever other roots
+    /// exist.
+    HeldRadiative,
 }
 
 impl TdcPath {
     /// Every path, for coverage counts.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Positive,
         Self::RadNoStartSpeed,
         Self::RadAfZero,
@@ -207,6 +214,7 @@ impl TdcPath {
         Self::RootAboveExtremum,
         Self::RootNoExtremum,
         Self::RadNoExtremum,
+        Self::HeldRadiative,
     ];
 }
 
@@ -876,6 +884,37 @@ pub fn tdc_terms<R: Real>(
     }
 }
 
+/// The radiative root of a held face ([`TdcStep::prefer_rad`],
+/// [`crate::tdc_hold`]): `Y = radY` with no speed, where `Q(0) <= 0`, the
+/// face has a start speed and `Af(radY) = 0`, so that `Y = radY` is a
+/// root of `Q`; `None` otherwise (MESA's choice follows).
+///
+/// Departure from MESA (#2225): MESA takes the convective root wherever
+/// one exists (`tdc.f90:115-146`); a held face takes `Y = radY` instead.
+fn held_radiative<R: Real>(
+    k: &TdcControls,
+    s: &TdcStep,
+    i: &TdcTerms<R>,
+) -> Option<TdcSolution<R>> {
+    if !s.prefer_rad || s.dt <= 0.0 || i.a0.val() < 1e-10 {
+        return None;
+    }
+    let v = i.values();
+    if compute_q(k, s.dt, &v, D1::new(0.0, [0.0])).0.v > 0.0 {
+        return None;
+    }
+    let y = (i.l - i.l0 * i.gradl) / i.l0;
+    let (_, af) = compute_q(k, s.dt, i, y);
+    #[allow(clippy::float_cmp)]
+    let root = af.val() == 0.0;
+    root.then(|| TdcSolution {
+        y,
+        v_c: R::cst(SQRT_2_DIV_3) * af,
+        path: TdcPath::HeldRadiative,
+        root: None,
+    })
+}
+
 /// TDC at one face: MESA's `set_TDC` (`turb.f90:114-204`) with the
 /// numerics of the module documentation. Its signature is [`TdcKernel`].
 ///
@@ -889,7 +928,10 @@ pub fn tdc<R: Real>(
 ) -> Result<TdcOut<R>, TdcError> {
     let c = R::cst;
     let i = tdc_terms(k, s, f);
-    let sol = get_tdc_solution(k, s.dt, s.scale, &i, Z_BRACKET)?;
+    let sol = match held_radiative(k, s, &i) {
+        Some(sol) => sol,
+        None => get_tdc_solution(k, s.dt, s.scale, &i, Z_BRACKET)?,
+    };
     let (mut y, mut v_c) = (sol.y, sol.v_c);
     if v_c.val() > s.max_conv_vel {
         // `turb.f90:179-187`.
@@ -934,6 +976,101 @@ mod tests {
             eq_div_w: c(0.0),
             h: c(1.0e13),
         }
+    }
+
+    /// A face of 7M_prems_to_AGB (model 53, dt 2.046e6 s, mixing-length
+    /// alpha 1.73) where `Q` has three negative roots: `Y = radY` with
+    /// `Af = 0`, a middle root, and the coasting root near `Y = 0` that
+    /// MESA takes (the engine's terms there, `#2225`).
+    fn bistable_face() -> (TdcControls, f64, TdcTerms<D1<Exact>>) {
+        let c = D1::<Exact>::cst;
+        let terms = TdcTerms {
+            a0: c(9.221503275020375e3),
+            c0: c(3.418392362289259e35),
+            l: c(5.6624134843023704e35),
+            l0: c(1.5399092776730007e36),
+            gradl: c(3.683730153539152e-1),
+            grada: c(3.683730153539152e-1),
+            t: c(6.679538475971165e5),
+            rho: c(1.6690686990573477e-4),
+            dv: c(0.0),
+            cp: c(4.4332043227131504e8),
+            kap: c(1.0301199098784952e0),
+            hp: c(2.226651110291116e12),
+            corr: c(1.0),
+            eq_div_w: c(0.0),
+            h: c(9.643295742562663e13),
+        };
+        (TdcControls::mesa(1.73), 2.0462090858994706e6, terms)
+    }
+
+    fn step(dt: f64, terms: &TdcTerms<D1<Exact>>, prefer_rad: bool) -> TdcStep {
+        TdcStep {
+            dt,
+            vc_start: terms.a0.v * SQRT_2_DIV_3,
+            scale: terms.l.v,
+            max_conv_vel: 1e99,
+            prefer_rad,
+        }
+    }
+
+    /// Sign changes of `Q` over `Y` in `[-1, -1e-12]` on a log grid.
+    fn negative_roots(
+        k: &TdcControls,
+        dt: f64,
+        t: &TdcTerms<D1<Exact>>,
+    ) -> usize {
+        let q = |y: f64| compute_q(k, dt, t, D1::<Exact>::cst(y)).0.v;
+        let n = 4000;
+        (0..n)
+            .filter(|&j| {
+                let y = |j: i32| {
+                    -(-27.631_021_115_928_547 * f64::from(j) / f64::from(n))
+                        .exp()
+                };
+                let j = j as i32;
+                (q(y(j)) > 0.0) != (q(y(j + 1)) > 0.0)
+            })
+            .count()
+    }
+
+    #[test]
+    fn a_held_face_takes_the_radiative_root_where_it_is_one_of_three_roots() {
+        let (k, dt, t) = bistable_face();
+        assert_eq!(negative_roots(&k, dt, &t), 3);
+        let mesa = get_tdc_solution(&k, dt, t.l.v, &t, Z_BRACKET).unwrap();
+        assert_eq!(mesa.path, TdcPath::RootBelowExtremum);
+        assert!(
+            mesa.y.v > -1e-6 && mesa.v_c.v > 1e3,
+            "MESA coasts: {mesa:?}"
+        );
+        assert!(held_radiative(&k, &step(dt, &t, false), &t).is_none());
+        let held = held_radiative(&k, &step(dt, &t, true), &t).unwrap();
+        let rady = (t.l - t.l0 * t.gradl) / t.l0;
+        assert_eq!(held.path, TdcPath::HeldRadiative);
+        assert_eq!(held.y.v.to_bits(), rady.v.to_bits());
+        assert_eq!(held.v_c.v, 0.0);
+        let q = compute_q(&k, dt, &t, held.y).0.v;
+        assert!(
+            q.abs() / t.l.v < 1e-12,
+            "radY is a root: Q/L = {}",
+            q / t.l.v
+        );
+    }
+
+    #[test]
+    fn a_held_face_keeps_mesa_choice_where_the_radiative_root_is_not_a_root() {
+        // A step too short for the convection to die: Af(radY) > 0.
+        let (k, dt, t) = bistable_face();
+        let short = dt * 1e-3;
+        let af = compute_q(&k, short, &t, (t.l - t.l0 * t.gradl) / t.l0).1.v;
+        assert!(af > 0.0);
+        assert!(held_radiative(&k, &step(short, &t, true), &t).is_none());
+        // Q(0) > 0: the positive root, whatever the hold.
+        let mut hot = t;
+        hot.l = hot.l * D1::<Exact>::cst(1.01);
+        assert!(compute_q(&k, dt, &hot, D1::<Exact>::cst(0.0)).0.v > 0.0);
+        assert!(held_radiative(&k, &step(dt, &hot, true), &hot).is_none());
     }
 
     fn linear_controls() -> TdcControls {

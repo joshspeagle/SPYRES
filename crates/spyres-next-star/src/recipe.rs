@@ -168,6 +168,10 @@ pub struct StarConfig {
     /// `min_logT_for_make_gradr_sticky_in_solver_iters` ([`crate::sticky`]):
     /// default `(false, 1e99)`, MESA's, never.
     pub gradr_sticky: (bool, f64),
+    /// Hold the radiative TDC root at a face whose root has switched to it
+    /// twice in one solve ([`crate::tdc_hold`]; lab, default `false`:
+    /// MESA's choice).
+    pub tdc_hold: bool,
     /// Convection settings.
     pub conv: Convection,
     /// MESA's `steps_before_use_TDC` (`#2225`): with `N > 0` and
@@ -749,6 +753,7 @@ impl StarConfig {
             fe56ec: MESA_FE56EC,
             op_split: None,
             gradr_sticky: (false, 1e99),
+            tdc_hold: false,
             conv: Convection {
                 alpha,
                 criterion: Criterion::Schwarzschild,
@@ -1354,7 +1359,6 @@ impl StarConfig {
             self.gradr_sticky.0,
             self.gradr_sticky.1,
         );
-        let latch = sticky.active_flag();
         let op_split = self.op_split.map(|o| {
             // With the response corrector a cell burned alone is refused
             // when it occurs ([`crate::compose::Composer::after_structure`],
@@ -1435,6 +1439,7 @@ impl StarConfig {
                 s.burn_scheme.clone_from(&composer.scheme_record);
                 s.op_split.clone_from(&op_split);
                 s.sticky = sticky;
+                s.tdc_hold = crate::tdc_hold::TdcHold::new(self.tdc_hold);
                 s.face_terms = ledoux.as_ref().map(|l| l.face_terms.clone());
                 s.plan_iterate = self.remesh.then(|| Arc::clone(&mesh.iterate));
                 s.plan_iterate_cats = self.remesh && self.mesh_burn.is_some();
@@ -1478,8 +1483,7 @@ impl StarConfig {
             newton: ModularNewton::new(
                 RemainingError::with_prediction(
                     self.guess == Guess::PredictOneIteration,
-                )
-                .with_latch(latch),
+                ),
                 AlwaysRefresh,
                 TrustRegion::default(),
                 self.max_newton_iterations,
@@ -1621,6 +1625,7 @@ impl StarConfig {
             fe56ec,
             op_split,
             gradr_sticky,
+            tdc_hold,
             conv,
             steps_before_use_tdc,
             ledoux_smoothing,
@@ -1753,6 +1758,7 @@ impl StarConfig {
             ("fe56ec", d(fe56ec)),
             ("op_split", d(op_split)),
             ("gradr_sticky", d(gradr_sticky)),
+            ("tdc_hold", d(tdc_hold)),
             ("mixing_length_alpha", d(&conv.alpha)),
             ("criterion", d(&conv.criterion)),
             (
