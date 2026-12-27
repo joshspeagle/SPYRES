@@ -1,14 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Clean-slate nonlinear Radial Stellar Pulsation (`RSP`) engine (`#2407`).
 //!
-//! Milestone 1 provides the parameter structs ([`params`]) and the
-//! homogeneous-envelope microphysics adapter ([`micro`]) wrapping
-//! `spyres-next-eos` and `spyres-next-kap`. Milestone 1b adds the static
-//! hydrostatic envelope builder ([`envelope`]). Subsequent milestones add
-//! linear non-adiabatic analysis (`lina`) and the nonlinear `HYD` timestepper.
+//! Provides parameter structs ([`params`]), homogeneous microphysics adapter
+//! ([`micro`]) wrapping `spyres-next-eos` and `spyres-next-kap`, static
+//! hydrostatic envelope builder ([`envelope`]), evolving state and zero-alloc
+//! step workspace ([`state`]), linear non-adiabatic stability eigensolver
+//! ([`lina`]), zone/face turbulence partials ([`hyd_turb`]), nonlinear `HYD`
+//! equations and banded solver ([`hyd_eqns`], [`hyd`]), cycle/energy tracker
+//! ([`stats`]), and high-level runner ([`driver`]).
 
 #![forbid(unsafe_code)]
 
+pub mod driver;
 pub mod envelope;
+pub mod hyd;
+pub mod hyd_eqns;
+pub mod hyd_turb;
+pub mod lina;
 pub mod micro;
 pub mod params;
+pub mod state;
+pub mod stats;
