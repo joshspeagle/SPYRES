@@ -141,3 +141,32 @@ evidence = [
 ]
 approval_status = "proposed"
 deferred_issue = "#2349"
+
+[[departures]]
+id = "dep-2378-tdc-radiative-root-hold"
+migration_map_row = "control:controls:MLT_option"
+batch = "proposed-v030"
+mechanism = "Once a structure solve has passed solver iteration 10, a face whose TDC solution switches from a convective root to the radiative root (Y = radY) twice takes the radiative root for the rest of that solve wherever it is a root of Q (Af(radY) = 0). MESA 26.4.1 always takes the convective root while one exists (turb/private/tdc.f90:115-160) and accepts the iterate that then cycles between the branches under residual tolerances loosened with the iteration count and a damped correction (star/private/star_solver.f90:395-497). A solve that converges within 11 iterations keeps every bit. Measured with and without the hold: 7M_prems_to_AGB 642 against 837 steps and 5 against 46 failed tries; make_zams 190 against 250 steps; make_zams_low_mass 265 against 393; 12M and 20M_pre_ms_to_core_collapse bit-identical. A hold from the first iteration changed the 20M iron core by 0.05 Msun and was rejected."
+affected_controls = ["controls.MLT_option"]
+affected_outputs = ["gradT", "mlt_vc"]
+evidence = [
+    "test:crates/spyres-next-star/tests/tdc_hold_late.rs::a_solve_within_eleven_iterations_keeps_every_bit_with_the_hold_on",
+    "test:crates/spyres-next-star/src/tdc_hold.rs::as_a_last_resort_no_switch_counts_before_solver_iteration_ten",
+]
+notes = "Implementation and tests on lab/2225-real-star; STAR_TDC_HOLD=0 turns it off. Accuracy against a converged run at each case's own resolution is not measured yet."
+approval_status = "proposed"
+deferred_issue = "#2378"
+
+[[departures]]
+id = "dep-2379-split-stages-swing-pass"
+migration_map_row = "control:controls:op_split_burn"
+batch = "proposed-v030"
+mechanism = "MESA 26.4.1 solves structure, burning and mixing together in one Newton solve per try (nvar = nvar_total, star/private/struct_burn_mix.f90:139-143); only cells above op_split_burn_min_T are burned separately when op_split_burn is set (81-100). The spyres engine splits each try into burning, mixing and structure stages. Once the step change of the central temperature has changed sign on three accepted steps in a row, it adds a second mixing and structure pass at the solved rho and T; it stops after three passes in a row in which the pass moved the burn-weighted ln T by less than a quarter of the first pass's miss with no sign change. Without the pass low_z and gyre_in_mesa_ms swing at the step limit (low_z 1607 steps, age 11% short); with it they take 180 and 122 steps (MESA 181 and 123), age +0.24% and +0.07%. Stars that do not swing never take the pass and keep every bit."
+affected_controls = ["controls.op_split_burn", "controls.op_split_burn_min_T"]
+affected_outputs = ["log_center_T", "eps_nuc", "xa"]
+evidence = [
+    "test:crates/spyres-next-star/tests/pass_trigger.rs::a_pass_the_trigger_does_not_run_leaves_the_convective_boundaries_alone",
+]
+notes = "Implementation and tests on lab/2225-real-star; STAR_PASS_TRIGGER=0 turns the pass off. Accuracy against a converged run at each case's own resolution is not measured yet."
+approval_status = "proposed"
+deferred_issue = "#2379"
