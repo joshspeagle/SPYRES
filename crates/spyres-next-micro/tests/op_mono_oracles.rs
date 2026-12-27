@@ -3,9 +3,8 @@
 //! - Always-run exact checks for `frac_op_mono`, `op_mono_beta_for_cell`, and
 //!   `blend_op_mono` (value + `ln rho`/`ln T` partials).
 //! - Data-backed checks for `hu`, `hu_alt` (`use_op_mono_alt_get_kap`), and
-//!   `mombarg` against frozen `spyres_kap::op_mono` when
-//!   `MESA_OP_MONO_DATA_PATH` / `MESA_OP_MONO_DATA_CACHE_FILENAME` /
-//!   `MESA_OP_MONO_MASTER_GRID` are set in the environment.
+//!   `mombarg` against frozen `spyres_kap::op_mono`, marked `#[ignore]` so
+//!   they never pass silently when the on-demand bundles are absent (`#1999`).
 
 use spyres_chem::composition::{get_composition_info_from_props, SpeciesProps};
 use spyres_chem::NuclideCatalog;
@@ -102,17 +101,16 @@ fn blend_op_mono_matches_closed_form_ln_kap_and_product_rule() {
 }
 
 #[test]
+#[ignore = "#1999: needs the on-demand op_mono_op4stars bundle (set MESA_OP_MONO_DATA_PATH or MESA_OP_MONO_DATA_CACHE_FILENAME)"]
 fn hu_and_hu_alt_match_frozen_spyres_kap_when_data_present() {
     let data_path = std::env::var("MESA_OP_MONO_DATA_PATH").unwrap_or_default();
     let cache =
         std::env::var("MESA_OP_MONO_DATA_CACHE_FILENAME").unwrap_or_default();
-    if data_path.is_empty() && cache.is_empty() {
-        eprintln!(
-            "skipping hu/hu_alt oracle: neither MESA_OP_MONO_DATA_PATH nor \
-             MESA_OP_MONO_DATA_CACHE_FILENAME is set"
-        );
-        return;
-    }
+    assert!(
+        !data_path.is_empty() || !cache.is_empty(),
+        "set MESA_OP_MONO_DATA_PATH or MESA_OP_MONO_DATA_CACHE_FILENAME to \
+         run the OP4STARS oracle"
+    );
     let sp = species_of_net("basic_plus_fe56_ni58.net").expect("net");
     let chem_id: Vec<usize> = sp.iter().map(|s| s.chem_id).collect();
     let mut xa = vec![0.0; chem_id.len()];
@@ -173,13 +171,11 @@ fn hu_and_hu_alt_match_frozen_spyres_kap_when_data_present() {
 }
 
 #[test]
+#[ignore = "#1999: needs the on-demand op_mono_master_grid bundle (set MESA_OP_MONO_MASTER_GRID) and about 4.5 GB"]
 fn mombarg_matches_frozen_spyres_kap_when_master_grid_present() {
-    let grid_path =
-        std::env::var("MESA_OP_MONO_MASTER_GRID").unwrap_or_default();
-    if grid_path.is_empty() {
-        eprintln!("skipping mombarg oracle: MESA_OP_MONO_MASTER_GRID is unset");
-        return;
-    }
+    let grid_path = std::env::var("MESA_OP_MONO_MASTER_GRID").expect(
+        "set MESA_OP_MONO_MASTER_GRID to OP_mono_master_grid_MESA_emesh.txt",
+    );
     let sp = species_of_net("basic_plus_fe56_ni58.net").expect("net");
     let chem_id: Vec<usize> = sp.iter().map(|s| s.chem_id).collect();
     let mut xa = vec![0.0; chem_id.len()];
