@@ -514,6 +514,12 @@ pub fn run_with(
         | Some(crate::intake::start::StartSource::PreMs { .. })
         | None => None,
     };
+    if let Some(lm) = &loaded_mod {
+        spyres_next_star::run::guard_zero_inner_boundary(
+            &lm.state.inner,
+            lm.header.v_center,
+        )?;
+    }
     let loaded_prems = match &start_source {
         Some(crate::intake::start::StartSource::PreMs { req, .. }) => {
             Some(crate::intake::start::build_and_relax_pre_ms(&cfg, req)?)

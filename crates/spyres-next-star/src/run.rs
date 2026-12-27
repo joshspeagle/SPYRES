@@ -2700,6 +2700,29 @@ pub fn evolve_hooked<P: MathPolicy>(
     evolve_core(cfg, start, (xc_stop, max_steps), on_step, hooks, false)
 }
 
+/// Rejects any non-zero (or non-finite) inner boundary before entering the
+/// evolution or relaxation loop. `physics.rs` currently assumes a true zero
+/// centre (`M_center = R_center = L_center = v_center = 0`) and would
+/// otherwise silently drop the cut-out core.
+///
+/// # Errors
+/// Returns [`StarError::Model`] when any of `inner.m`, `inner.r`, `inner.l`,
+/// or `v_center` is non-zero or non-finite.
+pub fn guard_zero_inner_boundary(
+    inner: &spyres_next_engine::state::InnerBoundary,
+    v_center: f64,
+) -> Result<(), StarError> {
+    if inner.m == 0.0 && inner.r == 0.0 && inner.l == 0.0 && v_center == 0.0 {
+        return Ok(());
+    }
+    Err(StarError::Model(format!(
+        "non-zero inner boundary is not yet supported in evolution \
+         (M_center={} g, R_center={} cm, L_center={} erg/s, v_center={} cm/s; \
+         non-zero M_center/R_center/L_center/v_center support is missing)",
+        inner.m, inner.r, inner.l, v_center
+    )))
+}
+
 /// [`evolve_hooked`]; with `relax`, as MESA's relax loop runs it
 /// (`relax.f90:3905-4286`): none of the run's stop conditions, since the
 /// relax `check_model` calls only `do_bare_bones_check_model`
@@ -2712,6 +2735,7 @@ pub(crate) fn evolve_core(
     mut hooks: Option<&mut dyn crate::hooks::StarHooks>,
     relax: bool,
 ) -> Result<RunOutput, StarError> {
+    guard_zero_inner_boundary(&start.inner, 0.0)?;
     let mut start = start;
     crate::velocity::apply_v_flag(cfg.v_flag, &mut start);
     let t_micro = Instant::now();
@@ -3144,5 +3168,82 @@ mod brunt_n2_tests {
         let (vals_ok, err_ok) = capture_end_brunt_n2(|| Ok(vec![0.0, 1.5]));
         assert_eq!(vals_ok, Some(vec![0.0, 1.5]));
         assert!(err_ok.is_none());
+    }
+}
+
+#[cfg(test)]
+mod inner_boundary_tests {
+    use super::{guard_zero_inner_boundary, StarError};
+    use spyres_next_engine::state::InnerBoundary;
+
+    #[test]
+    fn zero_inner_boundary_is_allowed_and_nonzero_fields_are_rejected() {
+        assert!(
+            guard_zero_inner_boundary(&InnerBoundary::default(), 0.0).is_ok()
+        );
+        assert!(guard_zero_inner_boundary(
+            &InnerBoundary {
+                m: -0.0,
+                r: 0.0,
+                l: -0.0,
+            },
+            -0.0,
+        )
+        .is_ok());
+
+        for (label, inner, v_center) in [
+            (
+                "m",
+                InnerBoundary {
+                    m: 2.3789e34,
+                    r: 0.0,
+                    l: 0.0,
+                },
+                0.0,
+            ),
+            (
+                "r",
+                InnerBoundary {
+                    m: 0.0,
+                    r: 3.7977e11,
+                    l: 0.0,
+                },
+                0.0,
+            ),
+            (
+                "l",
+                InnerBoundary {
+                    m: 0.0,
+                    r: 0.0,
+                    l: 8.4125e37,
+                },
+                0.0,
+            ),
+            ("v_center", InnerBoundary::default(), 1.5e5),
+            (
+                "nan",
+                InnerBoundary {
+                    m: f64::NAN,
+                    r: 0.0,
+                    l: 0.0,
+                },
+                0.0,
+            ),
+            ("v_nan", InnerBoundary::default(), f64::NAN),
+        ] {
+            let err = guard_zero_inner_boundary(&inner, v_center)
+                .expect_err("non-zero inner boundary must be rejected");
+            assert!(matches!(err, StarError::Model(_)), "{label}: {err}");
+            let msg = err.to_string();
+            for tok in [
+                "non-zero inner boundary",
+                "M_center",
+                "R_center",
+                "L_center",
+                "v_center",
+            ] {
+                assert!(msg.contains(tok), "{label}: missing {tok} in {msg}");
+            }
+        }
     }
 }
