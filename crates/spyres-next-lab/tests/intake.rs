@@ -2194,14 +2194,59 @@ fn special_rate_tables_cover_every_slot_and_factors_only_the_counted_ones() {
         let k = class_of(&c, "star_job", n);
         assert!(k.starts_with(p), "{n}: {k}");
     }
-    // A local rate_tables_dir is not handled: refused.
+    // A nonexistent local rate_tables_dir is refused on rate_tables_dir.
     let c = read(
         "  rate_tables_dir = 'tables_x'\n  reaction_for_special_factor(1) = 'r_c12_ag_o16'\n  filename_of_special_rate(1) = 'x.dat'\n",
     );
     assert!(
-        c.report.refused_keys().contains("filename_of_special_rate"),
+        c.report.refused_keys().contains("rate_tables_dir"),
         "{:?}",
         c.report.refused_keys()
+    );
+}
+
+#[test]
+fn custom_rates_nco_flash_header_has_no_refusals_and_pc_limit_gates_on_use_pc()
+{
+    let h = header("custom_rates", "inlist_NCO_flash_header");
+    let c = CaseConfig::read(&h, &inputs()).unwrap();
+    assert_eq!(c.report.refused_keys(), keys(&[]));
+    assert!(
+        class_of(&c, "eos", "mass_fraction_limit_for_pc").starts_with("Inert(")
+    );
+    assert!(class_of(&c, "star_job", "rate_cache_suffix").starts_with("Inert("));
+    assert!(
+        class_of(&c, "star_job", "rate_tables_dir").starts_with("Borrowed(")
+    );
+    let rdir = c
+        .config
+        .special_rates
+        .rate_tables_dir
+        .as_ref()
+        .expect("rate_tables_dir set");
+    assert!(
+        rdir.ends_with("tables_hashimoto") && rdir.is_dir(),
+        "{}",
+        rdir.display()
+    );
+    assert!(class_of(&c, "controls", "delta_log_eps_nuc_limit")
+        .starts_with("Honoured("));
+
+    // When use_PC = .true., mass_fraction_limit_for_PC must stay refused.
+    let s = scratch_case(
+        "pc_limit_on",
+        "  use_pc = .true.\n  mass_fraction_limit_for_pc = 1d-5\n",
+    );
+    let pc_on_inlist = s.path("head").with_file_name("pc_on_head");
+    let text = "&star_job\n/\n&eos\n  use_pc = .true.\n  mass_fraction_limit_for_pc = 1d-5\n/\n&kap\n/\n&controls\n/\n";
+    std::fs::write(&pc_on_inlist, text).unwrap();
+    let c_on = CaseConfig::read(&pc_on_inlist, &inputs()).unwrap();
+    assert!(
+        c_on.report
+            .refused_keys()
+            .contains("mass_fraction_limit_for_pc"),
+        "{:?}",
+        c_on.report.refused_keys()
     );
 }
 

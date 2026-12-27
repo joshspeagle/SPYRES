@@ -2130,3 +2130,136 @@ fn doing_relax_skips_all_mesa_guarded_limits_even_at_small_dt_coeff() {
         assert_eq!(relaxed[slot], 0.0, "slot {slot} must be skipped in relax");
     }
 }
+
+fn with_dlog_eps_nuc(
+    mut lim: MesaLimits,
+    eps_start: Vec<f64>,
+    eps_end: Vec<f64>,
+    scale_height: Vec<f64>,
+    convective: Vec<bool>,
+    bdy_loc: Vec<usize>,
+) -> MesaLimits {
+    let nz = eps_end.len();
+    let slot = eps_nuc_slot(true);
+    if let Some(s) = &slot {
+        *s.lock().unwrap() = Some(EpsNucSnapshot {
+            eps_nuc: eps_end,
+            scale_height,
+        });
+    }
+    let faces = Arc::new(Mutex::new(
+        convective.into_iter().map(|c| [c, false]).collect(),
+    ));
+    let bdys = Arc::new(Mutex::new(Some(crate::remesh::StepBoundaries {
+        dt: DT,
+        nz,
+        loc: bdy_loc,
+        top: Vec::new(),
+    })));
+    lim = lim.with_eps_nuc_limit(slot, Some(faces), Some(bdys));
+    lim.eps_nuc_start_given = Some(eps_start);
+    lim
+}
+
+#[test]
+fn dlog_eps_nuc_controls_are_honoured_and_default_skips() {
+    let mut c = MesaLimitControls::default();
+    assert!(c.dlog_eps_nuc_off());
+    c.delta_log_eps_nuc_limit = 0.5;
+    assert!(!c.dlog_eps_nuc_off());
+    c.finish().unwrap();
+    let entries = c.entries();
+    let class = entries
+        .iter()
+        .find(|e| e.name == "delta_log_eps_nuc_limit")
+        .unwrap()
+        .class;
+    assert_eq!(class, LimitClass::Honoured);
+
+    let (a, b) = pair();
+    let lim = mk(MesaLimitControls::default());
+    assert_eq!(ratios(&lim, &a, &b)[tlim::DLOG_EPS_NUC], 0.0);
+}
+
+#[test]
+fn dlog_eps_nuc_skips_convective_near_boundary_and_low_start() {
+    let mut c = MesaLimitControls::default();
+    c.delta_log_eps_nuc_limit = 0.5;
+    let (a, mut b) = pair();
+    let nz = b.n_zones();
+    // Place cells 1 cm apart so |r[b] - r[k]| = |b - k|.
+    b.ln_r = (0..nz).map(|k| Exact::ln((100 + k) as f64)).collect();
+
+    // Cell 0: eps_nuc_start < 1.0 -> skipped even with 1000x jump.
+    // Cell 1: convective[k+1] is true (cell 2 is convective) -> skipped.
+    // Cell 2: convective[k] is true -> skipped.
+    // Cell 3: |r[5] - r[3]| = 2 <= H_P = 2.5 -> skipped (near boundary 5).
+    // Cell 4: |r[5] - r[4]| = 1 <= H_P = 2.5 -> skipped.
+    // Cell 5: |r[5] - r[5]| = 0 <= H_P = 2.5 -> skipped.
+    let mut eps_start = vec![10.0; nz];
+    eps_start[0] = 0.5;
+    let mut eps_end = vec![1e4; nz];
+    eps_end[0] = 500.0;
+    let mut convective = vec![false; nz];
+    convective[2] = true;
+    let scale_height = vec![2.5; nz];
+    // Include an out-of-range index to verify `loc < nz` filtering.
+    let lim = with_dlog_eps_nuc(
+        mk(c),
+        eps_start,
+        eps_end,
+        scale_height,
+        convective,
+        vec![5, nz + 3],
+    );
+    assert_eq!(ratios(&lim, &a, &b)[tlim::DLOG_EPS_NUC], 0.0);
+}
+
+#[test]
+fn dlog_eps_nuc_reports_soft_ratio_and_retries_above_hard_limit() {
+    let mut c = MesaLimitControls::default();
+    c.delta_log_eps_nuc_limit = 0.5;
+    c.delta_log_eps_nuc_hard_limit = 1.5;
+    let (a, mut b) = pair();
+    let nz = b.n_zones();
+    b.ln_r = (0..nz).map(|k| Exact::ln((100 + k) as f64)).collect();
+
+    // Soft limit: 10^1.0 = 10x jump -> delta_eps = 1.0, ratio = 1.0 / 0.5 = 2.0.
+    let eps_start = vec![10.0; nz];
+    let mut eps_end = vec![10.0; nz];
+    eps_end[1] = 100.0;
+    let lim = with_dlog_eps_nuc(
+        mk(c.clone()),
+        eps_start.clone(),
+        eps_end,
+        vec![0.5; nz],
+        vec![false; nz],
+        vec![5],
+    );
+    let r = ratios(&lim, &a, &b);
+    assert!((r[tlim::DLOG_EPS_NUC] - 2.0).abs() < 1e-12, "{r:?}");
+
+    // Hard limit: 10^2.0 = 100x jump -> retry unless skip_hard.
+    let mut eps_hard = vec![10.0; nz];
+    eps_hard[1] = 1000.0;
+    let lim_hard = with_dlog_eps_nuc(
+        mk(c),
+        eps_start,
+        eps_hard,
+        vec![0.5; nz],
+        vec![false; nz],
+        vec![5],
+    );
+    assert!(matches!(
+        lim_hard.evaluate(&a, &b, DT, false, false),
+        Outcome::Retry(ref m) if m.contains("delta_log_eps_nuc")
+    ));
+    let Outcome::Ratios(r_skip) = lim_hard.evaluate(&a, &b, DT, true, false)
+    else {
+        panic!("ratios expected when skip_hard is true");
+    };
+    assert!(
+        (r_skip[tlim::DLOG_EPS_NUC] - 4.0).abs() < 1e-12,
+        "{r_skip:?}"
+    );
+}

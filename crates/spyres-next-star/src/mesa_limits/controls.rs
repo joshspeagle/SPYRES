@@ -597,11 +597,6 @@ const OFF_RULES: &[OffRule] = &[
         "luminosity by burning category is not passed to the limits",
     ),
     (
-        &["delta_log_eps_nuc_limit", "delta_log_eps_nuc_hard_limit"],
-        |c| both_off(c.delta_log_eps_nuc_limit, c.delta_log_eps_nuc_hard_limit),
-        "eps_nuc, mixing types and scale heights are not passed to the limits",
-    ),
-    (
         &["delta_mdot_limit", "delta_mdot_hard_limit"],
         |c| both_off(c.delta_mdot_limit, c.delta_mdot_hard_limit),
         "the mass-loss rate is not passed to the limits",
@@ -821,6 +816,16 @@ impl MesaLimitControls {
                 value: format!("not transcribed and on: {}", why.join("; ")),
             })
         }
+    }
+
+    /// Whether both `delta_log_eps_nuc_limit` and
+    /// `delta_log_eps_nuc_hard_limit` are off.
+    #[must_use]
+    pub const fn dlog_eps_nuc_off(&self) -> bool {
+        both_off(
+            self.delta_log_eps_nuc_limit,
+            self.delta_log_eps_nuc_hard_limit,
+        )
     }
 
     /// Every timestep control with its value and class, defaults included,

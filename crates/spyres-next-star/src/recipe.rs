@@ -148,6 +148,20 @@ pub struct SpecialRates {
     /// Where the table files are looked for first (the case's work
     /// directory).
     pub dir: Option<std::path::PathBuf>,
+    /// MESA's `rate_tables_dir` when set to a non-default directory
+    /// holding `rate_list.txt` and/or `weak_rate_list.txt`.
+    pub rate_tables_dir: Option<std::path::PathBuf>,
+}
+
+impl SpecialRates {
+    /// Whether no special rate tables, factors, or local rate table
+    /// directory are configured.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.tables.is_empty()
+            && self.factors.is_empty()
+            && self.rate_tables_dir.is_none()
+    }
 }
 
 /// Settings of one run.
@@ -1527,9 +1541,15 @@ impl StarConfig {
             self.mesh_merge_if_dlnr_too_small;
         mesh.controls.no_split_thin = self.mesh_no_split_thin;
         mesh.controls.conv_bdy = self.mesh_conv_bdy;
+        // `delta_log_eps_nuc_limit` / `delta_log_eps_nuc_hard_limit` need
+        // `eps_nuc`, pressure scale heights, convective faces, and
+        // convective boundary locations.
+        let need_eps_nuc_limit =
+            self.mesa_limits && !self.mesa_controls.dlog_eps_nuc_off();
         // The mixing's convective boundaries feed the remesher's
-        // `convective_bdy` mesh function.
-        let conv_bdys = (self.remesh && self.mesh_conv_bdy.is_some())
+        // `convective_bdy` mesh function and `check_dlog_eps_nuc_change`.
+        let conv_bdys = ((self.remesh && self.mesh_conv_bdy.is_some())
+            || need_eps_nuc_limit)
             .then(|| Arc::new(std::sync::Mutex::new(None)));
         mesh.conv_bdys.clone_from(&conv_bdys);
         mesh.controls.xa.clone_from(&self.mesh_xa);
@@ -1558,12 +1578,15 @@ impl StarConfig {
         mesh.mesa_planner = self.remesh && self.mesh_mesa_planner;
         mesh.controls.mesa_min_dq_for_xa = self.mesh_mesa_min_dq_for_xa;
         mesh.controls.max_delta_x_for_merge = self.mesh_max_delta_x_for_merge;
-        let mesa_faces = (mesh.mesa_planner || mesh.mesa_merge).then(|| {
-            self.mesa_faces.as_ref().map_or_else(
-                || Arc::new(std::sync::Mutex::new(Vec::new())),
-                |f| Arc::clone(&f.0),
-            )
-        });
+        let mesa_faces = (mesh.mesa_planner
+            || mesh.mesa_merge
+            || need_eps_nuc_limit)
+            .then(|| {
+                self.mesa_faces.as_ref().map_or_else(
+                    || Arc::new(std::sync::Mutex::new(Vec::new())),
+                    |f| Arc::clone(&f.0),
+                )
+            });
         mesh.mesa_faces.clone_from(&mesa_faces);
         net.attach_eos(&eos);
         let mut composer = self.composer(&net, &mesh.generation);
@@ -1590,6 +1613,8 @@ impl StarConfig {
         composer.op_split.clone_from(&op_split);
         let lnuc_div_l = crate::mesa_limits::lnuc_slot(self.mesa_limits);
         let burn_powers = crate::mesa_limits::power_slot(self.mesa_limits);
+        let eps_nuc_state =
+            crate::mesa_limits::eps_nuc_slot(need_eps_nuc_limit);
         // The face coefficients the step mixed with, for `dX_nuc_drop`.
         let face_sig = self
             .mesa_limits
@@ -1656,6 +1681,7 @@ impl StarConfig {
                 s.eps_nuc_factor = self.structure_eps_nuc_factor;
                 s.lnuc_div_l.clone_from(&lnuc_div_l);
                 s.burn_powers.clone_from(&burn_powers);
+                s.eps_nuc_state.clone_from(&eps_nuc_state);
                 s.burn_record.clone_from(&composer.burn_record);
                 s.burn_scheme.clone_from(&composer.scheme_record);
                 s.op_split.clone_from(&op_split);
@@ -1703,6 +1729,11 @@ impl StarConfig {
                     &net,
                 )
                 .with_op_split(op_split.clone())
+                .with_eps_nuc_limit(
+                    eps_nuc_state,
+                    mesa_faces.clone(),
+                    conv_bdys.clone(),
+                )
                 .with_regrowth(regrowth.clone().map(|r| (r, regrow_factor))),
             events: NoEvents,
             linear: BlockThomas,
@@ -2178,8 +2209,10 @@ impl StarConfig {
             (
                 "special_rates",
                 format!(
-                    "tables {:?}, factors {:?}",
-                    special_rates.tables, special_rates.factors
+                    "tables {:?}, factors {:?}, rate_tables_dir {:?}",
+                    special_rates.tables,
+                    special_rates.factors,
+                    special_rates.rate_tables_dir
                 ),
             ),
             ("start_energy", d(start_energy)),

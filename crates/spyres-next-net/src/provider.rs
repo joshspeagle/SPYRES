@@ -231,12 +231,12 @@ fn load_special_weak(
 impl CompiledNetwork {
     /// As [`CompiledNetwork::from_name_with_table_files`], optionally
     /// attaching `special_weak_rates` (`do_ecapture`, `use_special_weak_rates`)
-    /// and its Coulomb corrections. Skips the cached `NetImage` when
-    /// `special_weak` is `Some`.
+    /// and its Coulomb corrections. Delegates to
+    /// [`CompiledNetwork::from_name_in_dir_with_local_rates`] with
+    /// `rate_tables_dir = None`.
     ///
     /// # Errors
-    /// As [`CompiledNetwork::from_name_with_table_files`], or when the
-    /// Coulomb options or special weak-rate files are invalid.
+    /// As [`CompiledNetwork::from_name_in_dir_with_local_rates`].
     pub fn from_name_in_dir_with_special_weak(
         net_name: &str,
         files: &[(String, String)],
@@ -244,28 +244,127 @@ impl CompiledNetwork {
         balance: A21Balance,
         special_weak: Option<&SpecialWeakRatesSpec>,
     ) -> Result<Self, CompileError> {
-        let Some(sw_spec) = special_weak else {
-            return Self::from_name_with_table_files(
-                net_name, files, search_dir, balance,
-            );
-        };
-        let sw = load_special_weak(sw_spec, search_dir)?;
-        let mut tables = Vec::with_capacity(files.len());
+        Self::from_name_in_dir_with_local_rates(
+            net_name,
+            files,
+            search_dir,
+            None,
+            balance,
+            special_weak,
+        )
+    }
+
+    /// As [`CompiledNetwork::from_name_with_table_files`], also supporting a
+    /// local `rate_tables_dir` (`rate_list.txt` and `weak_rate_list.txt`) and
+    /// `special_weak_rates` (`use_special_weak_rates`), mirroring frozen
+    /// `crates/spyres-star/src/micro/micro.rs:355-425, 520-555`.
+    ///
+    /// Keeps the cached `NetImage` path only when `files`, `rate_tables_dir`
+    /// overrides, `special_weak`, and local `weak_rate_list.txt` are all
+    /// absent.
+    ///
+    /// # Errors
+    /// As [`CompiledNetwork::from_name_with_table_files`], or when a local
+    /// rate list, weak table list, Coulomb option, or special weak file fails.
+    pub fn from_name_in_dir_with_local_rates(
+        net_name: &str,
+        files: &[(String, String)],
+        search_dir: Option<&std::path::Path>,
+        rate_tables_dir: Option<&std::path::Path>,
+        balance: A21Balance,
+        special_weak: Option<&SpecialWeakRatesSpec>,
+    ) -> Result<Self, CompileError> {
+        use std::path::Path;
+        let run_dir = search_dir.unwrap_or_else(|| Path::new("."));
+        let rate_list = rate_tables_dir
+            .map(|r| r.join("rate_list.txt"))
+            .filter(|p| p.is_file());
+        let weak_list = rate_tables_dir
+            .map(|r| r.join("weak_rate_list.txt"))
+            .filter(|p| p.is_file());
+
+        let mut tables: Vec<(String, Arc<RateTable1D>)> = Vec::new();
+        if let (Some(rdir), Some(list)) = (rate_tables_dir, rate_list.as_ref())
+        {
+            let to_err = |e: spyres_rates::RatesError| {
+                CompileError(format!(
+                    "rate_tables_dir '{}': {e}",
+                    rdir.display()
+                ))
+            };
+            for (rate_name, fname) in
+                spyres_rates::user_tables::read_rate_list(list)
+                    .map_err(to_err)?
+            {
+                if rate_name.trim().is_empty() || fname.trim().is_empty() {
+                    continue;
+                }
+                let path = spyres_rates::user_tables::resolve_rate_table_file(
+                    fname.trim(),
+                    run_dir,
+                    rdir,
+                )
+                .map_err(to_err)?;
+                let table = RateTable1D::from_file(&path).map_err(to_err)?;
+                tables.push((rate_name, Arc::new(table)));
+            }
+        }
         for (rxn, file) in files {
-            let t = RateTable1D::resolve_and_load(file, search_dir).map_err(
-                |e| {
-                    CompileError(format!(
-                        "filename_of_special_rate '{file}' for '{rxn}': {e}"
-                    ))
-                },
-            )?;
+            let t = match (rate_tables_dir, rate_list.is_some()) {
+                (Some(rdir), true) => {
+                    let path =
+                        spyres_rates::user_tables::resolve_rate_table_file(
+                            file.trim(),
+                            run_dir,
+                            rdir,
+                        )
+                        .map_err(|e| {
+                            CompileError(format!(
+                                "filename_of_special_rate '{file}' for \
+                                 '{rxn}': {e}"
+                            ))
+                        })?;
+                    RateTable1D::from_file(&path)
+                }
+                _ => RateTable1D::resolve_and_load(file, search_dir),
+            }
+            .map_err(|e| {
+                CompileError(format!(
+                    "filename_of_special_rate '{file}' for '{rxn}': {e}"
+                ))
+            })?;
             tables.push((rxn.clone(), Arc::new(t)));
         }
+
+        let has_local_weak_list = weak_list.is_some();
+        if tables.is_empty() && special_weak.is_none() && !has_local_weak_list {
+            return Self::from_name_in_dir_with_tables(
+                net_name, search_dir, &tables, balance,
+            );
+        }
+
         let mut g = NetGeneralInfo::from_name_or_dir_with_rate_overrides(
             net_name, search_dir, &tables,
         )
         .map_err(|e| CompileError(e.to_string()))?;
-        g.special_weak_rates = Some(sw);
+        if let Some(sw_spec) = special_weak {
+            let sw = load_special_weak(sw_spec, search_dir)?;
+            g.special_weak_rates = Some(sw);
+        }
+        if let (Some(rdir), Some(list)) = (rate_tables_dir, weak_list.as_ref())
+        {
+            let weak_tables =
+                spyres_rates::user_tables::load_user_weak_tables(list, rdir)
+                    .map_err(|e| {
+                        CompileError(format!(
+                            "failed to load user weak tables from '{}': {e}",
+                            rdir.display()
+                        ))
+                    })?;
+            let weak_tables: Vec<Arc<spyres_rates::WeakTable>> =
+                weak_tables.into_iter().map(Arc::new).collect();
+            g.set_local_weak_tables(&weak_tables);
+        }
         Self::new_with(Arc::new(g), balance)
     }
 

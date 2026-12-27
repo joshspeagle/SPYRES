@@ -1838,6 +1838,10 @@ pub struct StarStructure {
     /// iterate ([`crate::mesa_limits::BurnPowers`]), for
     /// [`crate::mesa_limits::MesaLimits`] (`None`: the limits are off).
     pub burn_powers: Option<crate::mesa_limits::PowerSlot>,
+    /// Where each network evaluation writes `eps_nuc` and the pressure
+    /// scale height per cell ([`crate::mesa_limits::EpsNucSnapshot`]),
+    /// for `check_dlog_eps_nuc_change` (`None`: the limit is off).
+    pub eps_nuc_state: Option<crate::mesa_limits::EpsNucSlot>,
     /// With the response corrector: the last composition pass's record
     /// ([`crate::response::structure_eps`]) replaces the network's
     /// `eps_nuc` and its partials (`#2226`).
@@ -2190,6 +2194,7 @@ impl StarStructure {
             eps_nuc_factor: 1.0,
             lnuc_div_l: None,
             burn_powers: None,
+            eps_nuc_state: None,
             burn_record: None,
             burn_scheme: None,
             op_split: None,
@@ -2249,6 +2254,7 @@ impl StarStructure {
     fn network_at<P: MathPolicy>(
         &self,
         trial: &State,
+        ln_p: &[f64],
         scratch: &mut StructureScratch,
         work: &mut CostCounters,
     ) -> Result<(), SolveError> {
@@ -2320,6 +2326,42 @@ impl StarStructure {
                     f.val[k] = avg[k];
                     f.d_ln_rho[k] = 0.0;
                     f.d_ln_t[k] = 0.0;
+                }
+            }
+        }
+        if let Some(slot) = &self.eps_nuc_state {
+            let nz = trial.n_zones();
+            if ln_p.len() >= nz {
+                // MESA's pressure scale height at face `k` (`mlt.rs`
+                // `gradr_hp`, linear mass interpolation for `k >= 1`).
+                let mut scale_height = Vec::with_capacity(nz);
+                let mut m_face: f64 =
+                    trial.dm.iter().take(nz).sum::<f64>() + trial.inner.m;
+                for k in 0..nz {
+                    let (p_face, rho_face) = if k == 0 {
+                        (Exact::exp(ln_p[0]), Exact::exp(trial.ln_rho[0]))
+                    } else {
+                        m_face -= trial.dm[k - 1];
+                        let denom = trial.dm[k - 1] + trial.dm[k];
+                        let wo = trial.dm[k] / denom;
+                        let wi = trial.dm[k - 1] / denom;
+                        let p = wo * Exact::exp(ln_p[k - 1])
+                            + wi * Exact::exp(ln_p[k]);
+                        let rho = wo * Exact::exp(trial.ln_rho[k - 1])
+                            + wi * Exact::exp(trial.ln_rho[k]);
+                        (p, rho)
+                    };
+                    let r_face = Exact::exp(trial.ln_r[k]);
+                    let g_face = G * m_face / (r_face * r_face);
+                    let h1 = p_face / (rho_face * g_face);
+                    let h2 = (p_face / G).sqrt() / rho_face;
+                    scale_height.push(if h2 < h1 { h2 } else { h1 });
+                }
+                if let Ok(mut g) = slot.lock() {
+                    *g = Some(crate::mesa_limits::EpsNucSnapshot {
+                        eps_nuc: scratch.net.eps_nuc.val.clone(),
+                        scale_height,
+                    });
                 }
             }
         }
@@ -4157,7 +4199,12 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
         let _timer = timers::guard(Slot::Net);
         self.sticky.begin_evaluation();
         self.tdc_hold.begin_evaluation();
-        self.network_at::<P>(ctx.trial, scratch, work)?;
+        self.network_at::<P>(
+            ctx.trial,
+            &ctx.derived.eos.ln_p.val,
+            scratch,
+            work,
+        )?;
         if let Some(slot) = &self.plan_iterate {
             let (d, t) = (ctx.derived, ctx.trial);
             if let Ok(mut g) = slot.lock() {

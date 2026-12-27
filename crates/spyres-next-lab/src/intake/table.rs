@@ -108,9 +108,6 @@ fn refused(key: &str, why: &str) -> Class {
 /// is built, as MESA stops (`:1510-1517, 1525`).
 fn special_rates(name: &str, v: &dyn Values, cfg: &mut StarConfig) -> Class {
     const G: &str = "star_job";
-    if !v.at_default(G, "rate_tables_dir", 1) {
-        return refused(name, "special rates with a local rate_tables_dir");
-    }
     let mut slots = v.set_elements(G, "reaction_for_special_factor");
     slots.extend(v.set_elements(G, "filename_of_special_rate"));
     slots.extend(v.set_elements(G, "special_rate_factor"));
@@ -137,11 +134,9 @@ fn special_rates(name: &str, v: &dyn Values, cfg: &mut StarConfig) -> Class {
         };
         factors.push((r, f));
     }
-    cfg.special_rates = spyres_next_star::recipe::SpecialRates {
-        tables,
-        factors,
-        dir: v.case_dir().map(std::path::Path::to_path_buf),
-    };
+    cfg.special_rates.tables = tables;
+    cfg.special_rates.factors = factors;
+    cfg.special_rates.dir = v.case_dir().map(std::path::Path::to_path_buf);
     let sr = &cfg.special_rates;
     let list = |xs: Vec<String>| {
         if xs.is_empty() {
@@ -2280,6 +2275,9 @@ pub const NAMED: &[(&str, &str)] = &[
     ("controls", "do_wd_sedimentation_heating"),
     ("star_job", "change_net"),
     ("star_job", "use_3a_fl87"),
+    ("star_job", "rate_tables_dir"),
+    ("star_job", "rate_cache_suffix"),
+    ("eos", "mass_fraction_limit_for_pc"),
     ("star_job", "use_special_weak_rates"),
     ("star_job", "special_weak_states_file"),
     ("star_job", "special_weak_transitions_file"),
@@ -3177,6 +3175,14 @@ pub fn classify(
             return Some(skye_solid_mixing_rule(&text(get(name)), cfg));
         }
         if group == "eos"
+            && name == "mass_fraction_limit_for_pc"
+            && flag(get("use_pc")) != Some(true)
+        {
+            return Some(Class::Inert(
+                "read only with use_PC = .true. (eos/defaults/eos.defaults:17,20-25, pc/mod.rs:291); use_PC is off",
+            ));
+        }
+        if group == "eos"
             && matches!(
                 name,
                 "logt_lo"
@@ -3218,6 +3224,42 @@ pub fn classify(
                         "the start model's network (basic.net, checked on the start state)"
                             .to_owned(),
                     ))
+                }
+            }
+            "rate_cache_suffix" => Some(Class::Inert(
+                "rate cache file suffix only; does not affect physics",
+            )),
+            "rate_tables_dir" => {
+                if at_default(name) {
+                    Some(Class::AtDefault("no local rate_tables_dir"))
+                } else {
+                    let raw = text(get(name));
+                    let trimmed = raw.trim_end();
+                    let p = std::path::Path::new(trimmed);
+                    let resolved = if p.is_relative() {
+                        match v.case_dir() {
+                            Some(d) => d.join(p),
+                            None => p.to_path_buf(),
+                        }
+                    } else {
+                        p.to_path_buf()
+                    };
+                    if !resolved.is_dir() {
+                        return Some(refused(
+                            name,
+                            &format!(
+                                "rate_tables_dir '{}' does not exist or is not a directory",
+                                resolved.display()
+                            ),
+                        ));
+                    }
+                    cfg.special_rates.rate_tables_dir = Some(resolved.clone());
+                    cfg.special_rates.dir =
+                        v.case_dir().map(std::path::Path::to_path_buf);
+                    Some(Class::Borrowed(format!(
+                        "local rate tables from '{}' (rate_list.txt / weak_rate_list.txt)",
+                        resolved.display()
+                    )))
                 }
             }
             "use_3a_fl87" => match flag(get(name)) {
