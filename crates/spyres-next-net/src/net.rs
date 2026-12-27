@@ -617,8 +617,8 @@ impl<'g> CompiledNet<'g> {
         &self,
         ws: &mut Workspace,
         x: &[f64],
-        mut t: f64,
-        mut log_t: f64,
+        t: f64,
+        log_t: f64,
         rho: f64,
         log_rho: f64,
         abar: f64,
@@ -628,6 +628,70 @@ impl<'g> CompiledNet<'g> {
         eta: [f64; 3],
         rate_factors: &[f64],
         stop: u8,
+    ) -> Result<(), CompileError> {
+        self.eval_stages::<P>(
+            ws,
+            x,
+            (t, log_t, rho, log_rho),
+            (abar, zbar, z2bar, ye),
+            eta,
+            rate_factors,
+            stop,
+            false,
+        )
+    }
+
+    /// As [`CompiledNet::eval`], but forms only what an integrator's
+    /// right-hand side reads (#2228): `dY/dt` ([`CompiledNet::molar`],
+    /// first entry of each species), `eps_nuc`, `eps_neu_total` and the
+    /// categories of the output, with the same bits as
+    /// [`CompiledNet::eval`]; the Jacobian, `d eps / dY`, the `T` and
+    /// `rho` partials and the mass-fraction rates are left as they were.
+    /// Each of the formed sums takes the same terms in the same order as
+    /// in [`CompiledNet::eval`], which forms the left-out outputs in
+    /// separate accumulators.
+    ///
+    /// # Errors
+    /// As [`CompiledNet::eval`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn eval_rates<P: NetMath>(
+        &self,
+        ws: &mut Workspace,
+        x: &[f64],
+        t: f64,
+        log_t: f64,
+        rho: f64,
+        log_rho: f64,
+        abar: f64,
+        zbar: f64,
+        z2bar: f64,
+        ye: f64,
+        eta: [f64; 3],
+        rate_factors: &[f64],
+    ) -> Result<(), CompileError> {
+        self.eval_stages::<P>(
+            ws,
+            x,
+            (t, log_t, rho, log_rho),
+            (abar, zbar, z2bar, ye),
+            eta,
+            rate_factors,
+            4,
+            true,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+    fn eval_stages<P: NetMath>(
+        &self,
+        ws: &mut Workspace,
+        x: &[f64],
+        (mut t, mut log_t, rho, log_rho): (f64, f64, f64, f64),
+        (abar, zbar, z2bar, ye): (f64, f64, f64, f64),
+        eta: [f64; 3],
+        rate_factors: &[f64],
+        stop: u8,
+        rates_only: bool,
     ) -> Result<(), CompileError> {
         let g: &NetGeneralInfo = &self.g;
         let ni = self.ni;
@@ -693,9 +757,11 @@ impl<'g> CompiledNet<'g> {
 
         // Reaction programs.
         ws.dydt.fill([0.0; 3]);
-        ws.jac.fill(0.0);
-        ws.d_eps_dy.fill(0.0);
-        ws.d_neu_dy.fill(0.0);
+        if !rates_only {
+            ws.jac.fill(0.0);
+            ws.d_eps_dy.fill(0.0);
+            ws.d_neu_dy.fill(0.0);
+        }
         let mut eps = [0.0; 3];
         let mut eps_neu = 0.0;
         let mut cats = [0.0; 24];
@@ -730,6 +796,15 @@ impl<'g> CompiledNet<'g> {
             let rv = [r * rs, r * rs_t, r * rs_r];
             ws.rv0[i] = rv[0];
             let qn = q - qneu;
+            if rates_only {
+                for &(s, c) in &p.terms {
+                    ws.dydt[s][0] += c * rv[0];
+                }
+                eps[0] += rv[0] * qn;
+                cats[p.icat] += rv[0] * qn;
+                eps_neu += rv[0] * qneu;
+                continue;
+            }
             let mut dk = [(0usize, 0.0); 4];
             for (k, (idx, m)) in p.dr.iter().enumerate() {
                 dk[k] = (*idx, m.eval(&ws.y) * rs);
@@ -771,6 +846,14 @@ impl<'g> CompiledNet<'g> {
             return Ok(());
         }
         let o = &mut ws.out;
+        if rates_only {
+            o.eps_nuc = eps[0] * QCONV;
+            o.eps_neu_total = eps_neu * QCONV;
+            for k in 0..24 {
+                o.cats[k] = QCONV * cats[k];
+            }
+            return Ok(());
+        }
         for i in 0..ni {
             let a = self.aion[i];
             o.dxdt[i] = a * ws.dydt[i][0];

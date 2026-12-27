@@ -591,6 +591,24 @@ const CHECKS: &[(usize, Check)] = &[
     (tlim::DX_NUC_DROP, MesaLimits::dx_nuc_drop),
 ];
 
+/// The centre-abundance checks, which return when `mix_factor` and
+/// `dxdt_nuc_factor` are both `0` (`timestep.f90:1492-1866`).
+const CENTRE_X_SLOTS: &[usize] = &[
+    tlim::DX_DIV_X_CNTR,
+    tlim::LG_XH_CNTR,
+    tlim::LG_XHE_CNTR,
+    tlim::LG_XC_CNTR,
+    tlim::LG_XNE_CNTR,
+    tlim::LG_XO_CNTR,
+    tlim::LG_XSI_CNTR,
+    tlim::XH_CNTR,
+    tlim::XHE_CNTR,
+    tlim::XC_CNTR,
+    tlim::XNE_CNTR,
+    tlim::XO_CNTR,
+    tlim::XSI_CNTR,
+];
+
 /// Parameters of one centre `lg X` check: limit, hard limit, `_min`,
 /// `_max`, `drop_only`.
 type LgX = (f64, f64, f64, f64, bool);
@@ -1103,12 +1121,15 @@ impl MesaLimits {
             ln_t_max: ln_t_max(end),
             lg_t_max: lg_t_max(end),
         };
-        // `check_dX` returns at once with no mixing and no burning
-        // (`timestep.f90:501`).
+        // `check_dX` and the centre-abundance checks return at once with
+        // no mixing and no burning (`timestep.f90:501`, and `:1492`
+        // through `:1866` in each of `check_dX_div_X_cntr` and the
+        // `check_lg_X*_cntr` and `check_X*_cntr` checks), even when a
+        // relax changes the composition itself.
         #[allow(clippy::float_cmp)] // MESA's own test, exactly zero
-        let dx = if self.controls.mix_factor == 0.0
-            && self.controls.dxdt_nuc_factor == 0.0
-        {
+        let still = self.controls.mix_factor == 0.0
+            && self.controls.dxdt_nuc_factor == 0.0;
+        let dx = if still {
             Ok((0.0, 0.0))
         } else {
             self.dx_ratios(&t)
@@ -1121,6 +1142,9 @@ impl MesaLimits {
             Err(m) => return Outcome::Retry(m),
         }
         for (slot, f) in CHECKS {
+            if still && CENTRE_X_SLOTS.contains(slot) {
+                continue;
+            }
             match f(self, &t) {
                 Ck::Skip => {}
                 Ck::Set(v) => r[*slot] = v,

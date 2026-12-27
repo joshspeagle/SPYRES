@@ -435,6 +435,22 @@ fn dx_limits_skip_when_neither_mixing_nor_burning_changes_the_composition() {
 }
 
 #[test]
+fn centre_abundance_limits_skip_when_neither_mixing_nor_burning() {
+    // The centre drops of `centre_abundance_limits_fire_on_a_large_drop`
+    // give no ratio once both factors are 0 (timestep.f90:1492-1866).
+    let (a, b) = pair();
+    let mut c = MesaLimitControls::default();
+    c.dxdt_nuc_factor = 0.0;
+    let r = ratios(&mk(c.clone()), &a, &b);
+    assert!(r[tlim::LG_XH_CNTR] > 0.0 && r[tlim::XH_CNTR] > 0.0);
+    c.mix_factor = 0.0;
+    let r = ratios(&mk(c), &a, &b);
+    for slot in [tlim::LG_XH_CNTR, tlim::XH_CNTR, tlim::XHE_CNTR] {
+        assert_eq!(r[slot], 0.0, "slot {slot}");
+    }
+}
+
+#[test]
 fn set_min_d_mix_checks_cells_held_at_the_floor_and_skips_those_above_it() {
     // ne20 halves in cell 3 (ratio 2 against dX_div_X_limit 0.5), whose
     // faces 3 and 4 are mixed.

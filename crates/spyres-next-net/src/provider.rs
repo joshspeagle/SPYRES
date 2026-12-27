@@ -149,6 +149,9 @@ enum Fill {
     Eps,
     /// `eps_nuc`, `dY/dt` and the Jacobian, for the composition solve.
     Compose,
+    /// `dY/dt`, `eps_nuc` and `eps_neu_total`, for an integrator's
+    /// right-hand side.
+    Rates,
     /// Everything.
     Full,
 }
@@ -592,6 +595,24 @@ impl CompiledNetwork {
         let rho = Exact::exp(ln_rho);
         let ln10 = spyres_const::LN10;
         match (&self.net, ws) {
+            (Kind::General(n), NetWorkspace::General(w))
+                if fill == Fill::Rates =>
+            {
+                n.eval_rates::<Q>(
+                    w,
+                    x,
+                    t,
+                    ln_t / ln10,
+                    rho,
+                    ln_rho / ln10,
+                    abar,
+                    zbar,
+                    comp.z2bar,
+                    comp.ye,
+                    eta,
+                    &self.rate_factors,
+                )
+            }
             (Kind::General(n), NetWorkspace::General(w)) => n.eval::<Q>(
                 w,
                 x,
@@ -780,6 +801,79 @@ impl CompiledNetwork {
         self.write(ws, t_rho, &mut eps, &mut dydt, 0, 1, &mut jac, Some(out));
         (out.dydt, out.jac) = (dydt, jac);
         [out.eps_nuc, out.d_eps_d_ln_t, out.d_eps_d_ln_rho] = eps;
+        Ok(())
+    }
+
+    /// As [`CompiledNetwork::eval_zone`], but fills only `dydt`, `eps_nuc`
+    /// and `eps_neu_total` of `out`, what an integrator's right-hand side
+    /// reads, with the same bits (#2228); its other fields are left as
+    /// they were in release builds and set to `NaN` in debug builds. A
+    /// general network leaves out its Jacobian, `d eps / dY` and the `T`
+    /// and `rho` partials ([`CompiledNet::eval_rates`]); an `approx21`
+    /// network forms its energy outputs without the Jacobian
+    /// ([`A21Net::eval_eps`]).
+    ///
+    /// # Errors
+    /// As [`CompiledNetwork::eval_zone`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn eval_zone_rates<P: MathPolicy>(
+        &self,
+        ws: &mut NetWorkspace,
+        x: &[f64],
+        ln_rho: f64,
+        ln_t: f64,
+        abar: f64,
+        zbar: f64,
+        eta: [f64; 3],
+        out: &mut ZoneNet,
+    ) -> Result<(), CompileError> {
+        self.eval_ws_mode::<P>(
+            ws,
+            x,
+            ln_rho,
+            ln_t,
+            abar,
+            zbar,
+            eta,
+            Fill::Rates,
+        )?;
+        let n = self.ni;
+        out.dydt.resize(n, 0.0);
+        match (&self.net, &*ws) {
+            (Kind::General(net), NetWorkspace::General(w)) => {
+                let (dy, _) = net.molar(w);
+                for i in 0..n {
+                    out.dydt[i] = dy[i][0];
+                }
+                out.eps_nuc = w.out.eps_nuc;
+                out.eps_neu_total = w.out.eps_neu_total;
+            }
+            (Kind::Approx21(_), NetWorkspace::Approx21(w)) => {
+                let (dy, _, _, _) = w.molar();
+                out.dydt.copy_from_slice(&dy[..n]);
+                out.eps_nuc = w.eps_nuc;
+                out.eps_neu_total = w.eps_neu;
+            }
+            _ => unreachable!("eval_ws checked the workspace kind"),
+        }
+        // Debug builds mark the fields this evaluation does not form, so
+        // that a reader of them fails at once in the tests.
+        if cfg!(debug_assertions) {
+            out.d_eps_d_ln_rho = f64::NAN;
+            out.d_eps_d_ln_t = f64::NAN;
+            out.cats = [f64::NAN; NUM_EPS_CATEGORIES];
+            for v in [
+                &mut out.d_eps_dy,
+                &mut out.d_dydt_d_ln_rho,
+                &mut out.d_dydt_d_ln_t,
+                &mut out.d_eps_neu_dy,
+            ] {
+                v.clear();
+                v.resize(n, f64::NAN);
+            }
+            out.jac.clear();
+            out.jac.resize(n * n, f64::NAN);
+        }
         Ok(())
     }
 

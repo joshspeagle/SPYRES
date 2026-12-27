@@ -356,12 +356,15 @@ impl SplitBurner {
 
     /// The network's rates at the abundances `y[..ns]`, which it clamps
     /// to `[1e-30, 1]` in place as `burn_1_zone` does
-    /// (`net_burn.f90:427-430`), into `w.zn`.
+    /// (`net_burn.f90:427-430`), into `w.zn`; with `rates_only` only
+    /// `dY/dt`, `eps_nuc` and the neutrino loss, the same bits
+    /// ([`CompiledNetwork::eval_zone_rates`]).
     fn eval(
         &self,
         y: &mut [f64],
         w: &mut Work,
         (ln_t, ln_rho): (f64, f64),
+        rates_only: bool,
     ) -> Result<(), NetError> {
         let ns = self.aion.len();
         for i in 0..ns {
@@ -406,12 +409,18 @@ impl SplitBurner {
                 e.d_eta_d_ln_t,
             ];
         }
-        self.net
-            .eval_zone::<Exact>(
+        let r = if rates_only {
+            self.net.eval_zone_rates::<Exact>(
                 &mut w.ws, &w.x, ln_rho, ln_t, comp.abar, comp.zbar, eta,
                 &mut w.zn,
             )
-            .map_err(|e| NetError::IntegrationError(e.0))
+        } else {
+            self.net.eval_zone::<Exact>(
+                &mut w.ws, &w.x, ln_rho, ln_t, comp.abar, comp.zbar, eta,
+                &mut w.zn,
+            )
+        };
+        r.map_err(|e| NetError::IntegrationError(e.0))
     }
 
     /// The row-major abundance Jacobian of the last evaluation into
@@ -467,7 +476,9 @@ impl SplitBurner {
         let mut derivs =
             |_t: f64, y: &mut [f64], f: &mut [f64], w: &mut Work| {
                 w.evals.0 += 1;
-                self.eval(y, w, at)?;
+                // The right-hand side reads only `dY/dt` and the neutrino
+                // loss (#2228).
+                self.eval(y, w, at, true)?;
                 f[..ns].copy_from_slice(&w.zn.dydt);
                 if quad {
                     f[ns] = w.zn.eps_neu_total;
@@ -477,7 +488,7 @@ impl SplitBurner {
         let mut jakob =
             |_t: f64, y: &mut [f64], dfdy: &mut [f64], w: &mut Work| {
                 w.evals.1 += 1;
-                self.eval(y, w, at)?;
+                self.eval(y, w, at, false)?;
                 self.jac_row_major(w, dfdy);
                 Ok(())
             };
@@ -487,7 +498,7 @@ impl SplitBurner {
                               g: &mut [f64],
                               w: &mut Work| {
             w.evals.1 += 1;
-            self.eval(y, w, at)?;
+            self.eval(y, w, at, false)?;
             self.jac_row_major(w, dfdy);
             g.copy_from_slice(&w.zn.d_eps_neu_dy);
             Ok(())
