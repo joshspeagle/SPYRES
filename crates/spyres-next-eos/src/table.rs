@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use spyres_eos::{
     eosdt_table_stem, EosDtTableKind, EosDtTableSet, EosDtXzTable, I_CHI_RHO,
     I_CHI_T, I_CP, I_ETA, I_GAMMA1, I_GRAD_AD, I_LN_E, I_LN_FREE_E, I_LN_PGAS,
-    I_LN_S,
+    I_LN_S, I_MU,
 };
 
 use crate::store::{
@@ -32,6 +32,7 @@ pub const QUANTITIES: [usize; NQ] = [
     I_LN_PGAS,
     I_LN_E,
     I_LN_S,
+    I_MU,
     I_LN_FREE_E,
     I_ETA,
     I_GRAD_AD,
@@ -41,7 +42,7 @@ pub const QUANTITIES: [usize; NQ] = [
     I_GAMMA1,
 ];
 /// Number of quantities evaluated.
-pub const NQ: usize = 10;
+pub const NQ: usize = 11;
 const _: () = assert!(NC == NQ * 4);
 
 const LN10: f64 = spyres_const::LN10;

@@ -24,8 +24,10 @@ use spyres_chem::NuclideCatalog;
 use spyres_eos::{
     blend_eos_results, eos_dt_get_from_weights_with_tables, get_free_eos_alfa,
     get_skye_alfa, CmsTableSet, EosConfig, EosDtTableSet, EosEvalOutput,
-    HelmTable, I_CHI_RHO, I_CHI_T, I_CP, I_ETA, I_FRAC_FREE_EOS, I_GAMMA1,
-    I_GRAD_AD, I_LN_E, I_LN_FREE_E, I_LN_PGAS, I_LN_S,
+    HelmTable, I_CHI_RHO, I_CHI_T, I_CP, I_CV, I_DE_DRHO, I_DS_DRHO, I_DS_DT,
+    I_ETA, I_FRAC_FREE_EOS, I_FRAC_HELM, I_FRAC_IDEAL, I_GAMMA1, I_GAMMA3,
+    I_GRAD_AD, I_LATENT_DDLNRHO, I_LN_E, I_LN_FREE_E, I_LN_PGAS, I_LN_S,
+    I_PHASE,
 };
 use spyres_next_engine::error::MicroError;
 use spyres_next_engine::micro::{
@@ -79,18 +81,36 @@ pub struct ZoneEos {
     pub route: Route,
 }
 
+/// Result indices absent from the tiled `FreeEOS` store. `Route::Table`
+/// zones fill `res`, `d_dlnd`, and `d_dln_t` with `f64::NAN` at these slots
+/// unconditionally so accidental reads fail loudly in both dev and CI builds.
+pub const TABLE_ABSENT_RESULTS: [usize; 5] =
+    [I_CV, I_DE_DRHO, I_DS_DT, I_DS_DRHO, I_GAMMA3];
+
 impl ZoneEos {
     fn from_table(t: &TableOut) -> Self {
         let mut z = Self {
-            res: [0.0; spyres_eos::NUM_EOS_BASIC_RESULTS],
-            d_dlnd: [0.0; spyres_eos::NUM_EOS_BASIC_RESULTS],
-            d_dln_t: [0.0; spyres_eos::NUM_EOS_BASIC_RESULTS],
+            res: [f64::NAN; spyres_eos::NUM_EOS_BASIC_RESULTS],
+            d_dlnd: [f64::NAN; spyres_eos::NUM_EOS_BASIC_RESULTS],
+            d_dln_t: [f64::NAN; spyres_eos::NUM_EOS_BASIC_RESULTS],
             route: Route::Table,
         };
         for (q, &k) in QUANTITIES.iter().enumerate().take(NQ) {
             z.res[k] = t.val[q];
             z.d_dlnd[k] = t.d_lnd[q];
             z.d_dln_t[k] = t.d_lnt[q];
+        }
+        // Match frozen `spyres-eos` (`tables_4d/mod.rs:721-727`): zero phase,
+        // latent heat, and component-fraction slots before marking FreeEOS = 1.
+        for k in I_PHASE..=I_LATENT_DDLNRHO {
+            z.res[k] = 0.0;
+            z.d_dlnd[k] = 0.0;
+            z.d_dln_t[k] = 0.0;
+        }
+        for k in I_FRAC_HELM..=I_FRAC_IDEAL {
+            z.res[k] = 0.0;
+            z.d_dlnd[k] = 0.0;
+            z.d_dln_t[k] = 0.0;
         }
         z.res[I_FRAC_FREE_EOS] = 1.0;
         z

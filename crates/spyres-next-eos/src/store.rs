@@ -4,7 +4,7 @@
 //! The frozen loader reads a whole slice (82.6 MB) on first use and hashes
 //! both the raw file and its own cache, about 0.3 s per slice, although a
 //! star touches well under 2% of the vertices. This store keeps, for each
-//! vertex, the 40 spline coefficients the combined evaluation uses
+//! vertex, the 44 spline coefficients the combined evaluation uses
 //! ([`NC`]), in tiles of 16 x 16 vertices. A tile is read with a positioned
 //! read the first time a zone needs it and checked against its own
 //! SHA-256 on that read.
@@ -32,16 +32,15 @@ use std::time::Instant;
 use spyres_eos::EosDtXzTable;
 
 /// Spline coefficients kept per vertex: the runs of [`crate::table::QUANTITIES`].
-pub const NC: usize = 40;
+pub const NC: usize = 44;
 /// `(destination offset, source offset, length)` of the kept coefficients
-/// in the frozen 64-coefficient vertex.
-pub(crate) const RUNS: [(usize, usize, usize); 3] =
-    [(0, 0, 12), (12, 16, 24), (36, 56, 4)];
+/// in the frozen 64-coefficient vertex (`0..10` incl. `I_MU`, plus `I_GAMMA1`).
+pub(crate) const RUNS: [(usize, usize, usize); 2] = [(0, 0, 40), (40, 56, 4)];
 /// Vertices per tile side.
 const TILE: usize = 16;
 const MAGIC: &[u8; 8] = b"SPNXEOS1";
 /// Bumped whenever the layout or the kept coefficients change.
-const BUILDER_VERSION: u32 = 1;
+const BUILDER_VERSION: u32 = 2;
 /// Size of the fixed part of the header, in bytes.
 const FIXED: usize =
     8 + 4 + 4 + 5 * 8 + 32 + 4 + 4 + 2 * 8 + 4 * 8 + 4 * 8 + 3 * 8;
