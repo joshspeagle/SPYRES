@@ -792,17 +792,17 @@ pub(crate) fn for_case(
                     real(values, "x_ctrl(4)")?,
                 ]),
         )),
-        "12M_pre_ms_to_core_collapse" | "20M_pre_ms_to_core_collapse" => {
-            crate::alpha::HydrogenAlpha::for_case(
-                case,
-                [
-                    real(values, "x_ctrl(21)")?,
-                    real(values, "x_ctrl(22)")?,
-                    real(values, "x_ctrl(23)")?,
-                ],
-            )
-            .map(|h| Box::new(h) as Box<dyn StarHooks>)
-        }
+        "12M_pre_ms_to_core_collapse"
+        | "20M_pre_ms_to_core_collapse"
+        | "split_burn_big_net" => crate::alpha::HydrogenAlpha::for_case(
+            case,
+            [
+                real(values, "x_ctrl(21)")?,
+                real(values, "x_ctrl(22)")?,
+                real(values, "x_ctrl(23)")?,
+            ],
+        )
+        .map(|h| Box::new(h) as Box<dyn StarHooks>),
         "make_o_ne_wd" => Some(Box::new(InertPartStop {
             part: int(values, "x_integer_ctrl(1)")?,
         })),

@@ -96,7 +96,7 @@ const CHUNK: usize = 16;
 /// instance per count, picked once per call from the network's count
 /// (`#2228`). Other counts are refused.
 pub const SIZES: &[usize] =
-    &[4, 8, 9, 10, 11, 12, 13, 16, 18, 21, 22, 24, 25, 26, 29];
+    &[4, 8, 9, 10, 11, 12, 13, 16, 18, 21, 22, 24, 25, 26, 29, 80];
 
 /// `(age, ln rho, ln T)` of a step's start state.
 type StartState = (f64, Vec<f64>, Vec<f64>);
@@ -1304,6 +1304,7 @@ impl Composer {
             25 => self.solve::<P, 25, 625, 75>(state, a, dt, work),
             26 => self.solve::<P, 26, 676, 78>(state, a, dt, work),
             29 => self.solve::<P, 29, 841, 87>(state, a, dt, work),
+            80 => self.solve::<P, 80, 6400, 240>(state, a, dt, work),
             _ => Err(err(format!(
                 "the composition solve is compiled for {SIZES:?} species, \
                  not {n}"
