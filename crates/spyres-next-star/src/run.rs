@@ -2584,6 +2584,7 @@ fn star_engine(
     micro: &Micro,
     start: State,
     alpha_rule: Option<crate::hooks::AlphaRule>,
+    relax: bool,
 ) -> Result<
     (
         StarEngine,
@@ -2598,6 +2599,10 @@ fn star_engine(
         micro.kap.clone(),
         Arc::clone(&micro.net),
     );
+    // MESA sets `s% doing_relax = .true.` throughout `do_internal_evolve`
+    // (`relax.f90:4059,4140`), skipping the `doing_relax`-guarded limits in
+    // `timestep.f90`.
+    comps.limits.doing_relax = relax;
     // The case's `other_alpha_mlt`: formed by the structure when it
     // prepares the step and by the mesh after each try's mass change, read
     // by the stages of the mixing table ([`crate::alpha_mlt`], `#2225`).
@@ -2722,7 +2727,7 @@ pub(crate) fn evolve_core(
         .map_err(StarError::Hook)?;
     }
     let (mut engine, mesh, budgeted) =
-        star_engine(cfg, &micro, start, alpha_rule)?;
+        star_engine(cfg, &micro, start, alpha_rule, relax)?;
     let (mesh_generation, plan_slot) = (&mesh.generation, &mesh.plan);
     for r in &mut history {
         if mesh.core.is_some() && cfg.core_end_column {

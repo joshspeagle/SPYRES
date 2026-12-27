@@ -2023,3 +2023,60 @@ fn adjust_j_q_limit_reads_the_tries_own_value_and_never_skips_its_hard_limit() {
     };
     assert!(m.contains("no adjust_J_q"), "{m}");
 }
+
+#[test]
+fn doing_relax_skips_all_mesa_guarded_limits_even_at_small_dt_coeff() {
+    let mut c = MesaLimitControls::default();
+    c.time_delta_coeff = 0.25;
+    c.delta_lgteff_limit = 0.01;
+    c.delta_lgrho_cntr_limit = 0.05;
+    c.delta_lgt_cntr_limit = 0.01;
+    c.delta_lgt_cntr_limit_only_after_near_zams = false;
+    c.delta_lgt_max_limit = 0.01;
+    c.delta_lgt_max_limit_lgt_min = 0.0;
+    c.delta_lgt_max_at_high_t_limit = 0.01;
+    c.delta_lgt_max_at_high_t_limit_lgt_min = 0.0;
+    c.delta_ye_hight_limit = 0.001;
+    c.mint_for_hight_ye_limit = 1.0;
+    c.delta_lgl_limit = 0.1;
+
+    let (a, mut b) = pair();
+    b.lum = vec![2.0 * a.lum[0]; b.lum.len()];
+    b.ln_r = a.ln_r.iter().map(|v| v + 0.2).collect();
+    b.ln_rho = a.ln_rho.iter().map(|v| v + 0.5).collect();
+    b.ln_t = a.ln_t.iter().map(|v| v + 0.5).collect();
+    // Perturb Ye in the second state.
+    for k in 0..b.n_zones() {
+        b.x.set(H1, k, 0.5);
+        b.x.set(HE4, k, 0.48);
+    }
+
+    let mut lim = mk(c);
+    lim.doing_relax = false;
+    let active = ratios(&lim, &a, &b);
+    for slot in [
+        tlim::DLGTEFF,
+        tlim::DLGRHO_CNTR,
+        tlim::DLGT_CNTR,
+        tlim::DLGT_MAX,
+        tlim::DLGT_MAX_AT_HIGH_T,
+        tlim::DELTA_YE_HIGHT,
+        tlim::LGL,
+    ] {
+        assert!(active[slot] > 1.0, "slot {slot} should fire: {active:?}");
+    }
+
+    lim.doing_relax = true;
+    let relaxed = ratios(&lim, &a, &b);
+    for slot in [
+        tlim::DLGTEFF,
+        tlim::DLGRHO_CNTR,
+        tlim::DLGT_CNTR,
+        tlim::DLGT_MAX,
+        tlim::DLGT_MAX_AT_HIGH_T,
+        tlim::DELTA_YE_HIGHT,
+        tlim::LGL,
+    ] {
+        assert_eq!(relaxed[slot], 0.0, "slot {slot} must be skipped in relax");
+    }
+}
