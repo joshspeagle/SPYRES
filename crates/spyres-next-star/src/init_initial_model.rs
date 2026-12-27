@@ -7,15 +7,25 @@
 //! outward integration in pressure to match target mass `M` and radius `R`
 //! down to optical depth `tau = 2/3`. Zero `spyres-star` dependency and zero
 //! process-wide mutable state.
+//!
+//! Departure from MESA (`#2205`): replaces MESA's nested `eosPT_get_T` /
+//! `eosDT_get_Rho` inversion (`create_initial_model.f90:463-499`) with a
+//! coupled 2x2 Newton solve for `(ln_rho, ln_T)` from `(ln_P, ln_S)` (total
+//! `P = P_gas + P_rad`) using one [`FastEos::eval_zone`] evaluation per
+//! iteration, warm-started from the previous RK stage (and from the previous
+//! shoot's center at the start of each shoot), with `FastEos` (and its hoisted
+//! `SpeciesProps`) constructed once per build. Same target physics and
+//! tolerance (`<= 1e-6` on both residuals); hard error after 30 iterations
+//! with no fallback to the nested inversion.
 
 use spyres_chem::{get_composition_info, NuclideCatalog};
 use spyres_const::{
-    BOLTZM, BOLTZ_SIGMA, FOUR_THIRDS_PI, MP, M_SUN, PI, PI4, SECYER,
-    STANDARD_CGRAV, TWO_THIRDS,
+    AVO, BOLTZM, BOLTZ_SIGMA, CRAD, FOUR_THIRDS_PI, KERG, LN10, MP, M_SUN,
+    ONE_THIRD, PI, PI4, SECYER, STANDARD_CGRAV, TWO_THIRDS,
 };
-use spyres_eos::{eos_pt_get_t, EosConfig, HelmTable, I_LN_S};
+use spyres_eos::{EosConfig, I_LN_PGAS, I_LN_S};
 use spyres_kap::{get_kap_results, KapConfig};
-use spyres_math::{exp10, log, log10};
+use spyres_math::{exp, exp10, log, log10};
 use spyres_next_engine::state::{InnerBoundary, SpeciesMajor, State};
 use spyres_next_eos::FastEos;
 
@@ -30,9 +40,9 @@ use crate::species::Species;
 const NZMAX: usize = 100_000;
 const TAU_SURFACE: f64 = 2.0 / 3.0;
 const T_MIN_INTEGRATION: f64 = 150.0;
-const EOS_MAX_ITER: usize = 100;
-const EOS_LOG_T_TOL: f64 = 1.0e-6;
-const EOS_OTHER_TOL: f64 = 1.0e-6;
+const EOS_MAX_ITER: usize = 30;
+const EOS_RES_TOL: f64 = 1.0e-6;
+const EOS_MAX_STEP_LN: f64 = 2.0;
 const EOS_LOG_T_GUESS: f64 = 4.0;
 const FD_REL_STEP: f64 = 0.01;
 const INIT_DT_YR_SEC: f64 = 1.0e-5 * SECYER;
@@ -114,9 +124,8 @@ impl InitialModelSpec {
 }
 
 struct CompCtx<'a> {
-    ht: &'a HelmTable,
+    eos: &'a FastEos,
     spec: &'a InitialModelSpec,
-    chem_id: &'a [usize],
     xa: &'a [f64],
     x: f64,
     z: f64,
@@ -125,6 +134,7 @@ struct CompCtx<'a> {
     xn: f64,
     xo: f64,
     xne: f64,
+    eos_evals: u64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -341,10 +351,91 @@ fn assemble_surface_first_state(
     })
 }
 
+/// Coupled 2x2 Newton solve for `(ln_rho, ln_T)` given `(ln_p_target,
+/// ln_s_target)` using one density-temperature evaluation per iteration.
+///
+/// Departure from MESA (`#2205`): replaces the nested `eosPT_get_T` /
+/// `eosDT_get_Rho` inversion (`create_initial_model.f90:463-499`) with a
+/// direct 2x2 Newton solve in `(ln_rho, ln_T)` against
+/// `(I_LN_PGAS, I_LN_S)`. Stops at `|r_lnP| <= 1e-6 && |r_lnS| <= 1e-6`;
+/// returns a hard error after `EOS_MAX_ITER` (30) iterations with no fallback.
+fn solve_trho_from_ps_newton<F>(
+    ln_p_target: f64,
+    ln_s_target: f64,
+    mut ln_rho: f64,
+    mut ln_t: f64,
+    mut eval: F,
+) -> Result<(f64, f64), StarError>
+where
+    F: FnMut(f64, f64) -> Result<(f64, f64, [f64; 4]), StarError>,
+{
+    if !(ln_p_target.is_finite()
+        && ln_s_target.is_finite()
+        && ln_rho.is_finite()
+        && ln_t.is_finite())
+    {
+        return Err(StarError::Model(format!(
+            "create_initial_model: non-finite EOS Newton input \
+             (ln_P={ln_p_target:e}, ln_S={ln_s_target:e}, \
+             ln_rho={ln_rho:e}, ln_T={ln_t:e})"
+        )));
+    }
+    let mut last_rp = f64::NAN;
+    let mut last_rs = f64::NAN;
+    for _iter in 0..EOS_MAX_ITER {
+        let (ln_p, ln_s, [j11, j12, j21, j22]) = eval(ln_rho, ln_t)?;
+        let r_p = ln_p - ln_p_target;
+        let r_s = ln_s - ln_s_target;
+        if !(r_p.is_finite() && r_s.is_finite()) {
+            return Err(StarError::Model(format!(
+                "create_initial_model: non-finite EOS residual \
+                 (ln_P={ln_p:e}, ln_S={ln_s:e}, ln_rho={ln_rho:.6}, \
+                 ln_T={ln_t:.6})"
+            )));
+        }
+        if r_p.abs() <= EOS_RES_TOL && r_s.abs() <= EOS_RES_TOL {
+            return Ok((ln_rho, ln_t));
+        }
+        last_rp = r_p;
+        last_rs = r_s;
+        let det = j11 * j22 - j12 * j21;
+        if !det.is_finite() || det == 0.0 {
+            return Err(StarError::Model(format!(
+                "create_initial_model: singular EOS Jacobian (det={det}, \
+                 ln_rho={ln_rho:.6}, ln_T={ln_t:.6}, ln_P={ln_p_target:.6}, \
+                 ln_S={ln_s_target:.6})"
+            )));
+        }
+        let d_lnd = -(j22 * r_p - j12 * r_s) / det;
+        let d_lnt = -(-j21 * r_p + j11 * r_s) / det;
+        let step_max = d_lnd.abs().max(d_lnt.abs());
+        if !step_max.is_finite() {
+            return Err(StarError::Model(format!(
+                "create_initial_model: non-finite EOS Newton step \
+                 (d_ln_rho={d_lnd:e}, d_ln_T={d_lnt:e})"
+            )));
+        }
+        let scale = if step_max > EOS_MAX_STEP_LN {
+            EOS_MAX_STEP_LN / step_max
+        } else {
+            1.0
+        };
+        ln_rho += scale * d_lnd;
+        ln_t += scale * d_lnt;
+    }
+    Err(StarError::Model(format!(
+        "create_initial_model: 2x2 EOS Newton failed to converge in \
+         {EOS_MAX_ITER} iterations (ln_P={ln_p_target:.6}, \
+         ln_S={ln_s_target:.6}, ln_rho={ln_rho:.6}, ln_T={ln_t:.6}, \
+         r_lnP={last_rp:e}, r_lnS={last_rs:e})"
+    )))
+}
+
 fn get_trho_from_ps(
-    ctx: &CompCtx<'_>,
+    ctx: &mut CompCtx<'_>,
     p: f64,
     s: f64,
+    guess: &mut (f64, f64),
 ) -> Result<(f64, f64), StarError> {
     if !p.is_finite() || p <= 0.0 || !s.is_finite() || s <= 0.0 {
         return Err(StarError::Model(format!(
@@ -352,21 +443,40 @@ fn get_trho_from_ps(
              get_trho_from_ps"
         )));
     }
-    let out = eos_pt_get_t(
-        ctx.ht,
-        ctx.chem_id,
-        ctx.xa,
-        log10(p),
-        I_LN_S,
-        log(s),
-        EOS_LOG_T_GUESS,
-        EOS_LOG_T_TOL,
-        EOS_OTHER_TOL,
-        EOS_MAX_ITER,
-        &ctx.spec.eos_cfg,
-    )
-    .map_err(|e| StarError::Model(format!("eos_pt_get_t failed: {e}")))?;
-    Ok((exp10(out.log10_result), out.pt.rho))
+    let ln_p_target = log(p);
+    let ln_s_target = log(s);
+    let eos = ctx.eos;
+    let xa = ctx.xa;
+    let evals = &mut ctx.eos_evals;
+    let (ln_rho, ln_t) = solve_trho_from_ps_newton(
+        ln_p_target,
+        ln_s_target,
+        guess.0,
+        guess.1,
+        |lnd, lnt| {
+            *evals += 1;
+            let z = eos.eval_zone(lnd, lnt, xa, 0).map_err(|e| {
+                StarError::Model(format!("FastEos::eval_zone failed: {e}"))
+            })?;
+            let p_gas = exp(z.res[I_LN_PGAS]);
+            let p_rad = (ONE_THIRD * CRAD) * exp(4.0 * lnt);
+            let p_tot = p_gas + p_rad;
+            let fg = p_gas / p_tot;
+            let fr = p_rad / p_tot;
+            Ok((
+                log(p_tot),
+                z.res[I_LN_S],
+                [
+                    fg * z.d_dlnd[I_LN_PGAS],
+                    fg * z.d_dln_t[I_LN_PGAS] + 4.0 * fr,
+                    z.d_dlnd[I_LN_S],
+                    z.d_dln_t[I_LN_S],
+                ],
+            ))
+        },
+    )?;
+    *guess = (ln_rho, ln_t);
+    Ok((exp(ln_t), exp(ln_rho)))
 }
 
 fn get_kap_from_rho_t(
@@ -397,47 +507,55 @@ fn get_kap_from_rho_t(
     Ok(out.kap)
 }
 
-fn derivs(
-    ctx: &CompCtx<'_>,
-    p: f64,
-    s: f64,
-    y: [f64; 3],
-) -> Result<[f64; 3], StarError> {
+fn derivs_from_trho(y: [f64; 3], t: f64, rho: f64) -> [f64; 3] {
     let r = y[0];
     let m = y[1];
-    let (t, rho) = get_trho_from_ps(ctx, p, s)?;
     let r2 = r * r;
     let gm = STANDARD_CGRAV * m;
     let dr_dp = -r2 / (gm * rho);
     let dm_dp = -PI4 * (r2 * r2) / gm;
     let dint_dp = dm_dp * t;
-    Ok([dr_dp, dm_dp, dint_dp])
+    [dr_dp, dm_dp, dint_dp]
+}
+
+fn derivs(
+    ctx: &mut CompCtx<'_>,
+    p: f64,
+    s: f64,
+    y: [f64; 3],
+    guess: &mut (f64, f64),
+) -> Result<[f64; 3], StarError> {
+    let (t, rho) = get_trho_from_ps(ctx, p, s, guess)?;
+    Ok(derivs_from_trho(y, t, rho))
 }
 
 fn ps_errfunc(
-    ctx: &CompCtx<'_>,
+    ctx: &mut CompCtx<'_>,
     pc: f64,
     s: f64,
-) -> Result<(IntegratedProfile, [f64; 2]), StarError> {
+    center_guess: (f64, f64),
+) -> Result<(IntegratedProfile, [f64; 2], (f64, f64)), StarError> {
     let eps = ctx.spec.initial_model_eps;
     let r_try = ctx.spec.radius_cm;
-    let (tc, rhoc) = get_trho_from_ps(ctx, pc, s)?;
+    let mut guess = center_guess;
+    let (tc, rhoc) = get_trho_from_ps(ctx, pc, s, &mut guess)?;
+    let solved_center = guess;
 
     let r1 = 1.0e-2 * r_try * eps.min(0.1);
     let m1 = FOUR_THIRDS_PI * rhoc * r1 * r1 * r1;
     let mut p = pc - TWO_THIRDS * PI * STANDARD_CGRAV * rhoc * rhoc * r1 * r1;
     let int_dm_t1 = m1 * tc;
     let mut y = [r1, m1, int_dm_t1];
-    let (t1, rho1) = get_trho_from_ps(ctx, p, s)?;
+    let (mut t_cur, mut rho_cur) = get_trho_from_ps(ctx, p, s, &mut guess)?;
 
     let mut prof = IntegratedProfile {
         rg: vec![0.0, r1],
         mg: vec![0.0, m1],
         pg: vec![pc, p],
-        tg: vec![tc, t1],
+        tg: vec![tc, t_cur],
         taug: vec![1.0e20, 1.0e20],
         lg: vec![0.0, 0.0],
-        rhog: vec![rhoc, rho1],
+        rhog: vec![rhoc, rho_cur],
         int_dm_tg: vec![0.0, int_dm_t1],
         mass: 0.0,
         radius: 0.0,
@@ -449,7 +567,7 @@ fn ps_errfunc(
                 "create_initial_model: exceeded NZMAX ({NZMAX}) shells"
             )));
         }
-        let d0 = derivs(ctx, p, s, y)?;
+        let d0 = derivs_from_trho(y, t_cur, rho_cur);
         let d_p = -eps * p.min((y[0] / d0[0]).abs()).min((y[1] / d0[1]).abs());
         if !d_p.is_finite() || d_p >= 0.0 || p + d_p <= 0.0 {
             return Err(StarError::Model(format!(
@@ -463,25 +581,29 @@ fn ps_errfunc(
             y[1] + 0.5 * dy1[1],
             y[2] + 0.5 * dy1[2],
         ];
-        let d1 = derivs(ctx, p + 0.5 * d_p, s, y_mid1)?;
+        let mut stage_guess = guess;
+        let d1 = derivs(ctx, p + 0.5 * d_p, s, y_mid1, &mut stage_guess)?;
         let dy2 = [d1[0] * d_p, d1[1] * d_p, d1[2] * d_p];
         let y_mid2 = [
             y[0] + 0.5 * dy2[0],
             y[1] + 0.5 * dy2[1],
             y[2] + 0.5 * dy2[2],
         ];
-        let d2 = derivs(ctx, p + 0.5 * d_p, s, y_mid2)?;
+        let d2 = derivs(ctx, p + 0.5 * d_p, s, y_mid2, &mut stage_guess)?;
         let dy3 = [d2[0] * d_p, d2[1] * d_p, d2[2] * d_p];
         let y_end = [y[0] + dy3[0], y[1] + dy3[1], y[2] + dy3[2]];
-        let d3 = derivs(ctx, p + d_p, s, y_end)?;
+        let d3 = derivs(ctx, p + d_p, s, y_end, &mut stage_guess)?;
         let dy4 = [d3[0] * d_p, d3[1] * d_p, d3[2] * d_p];
 
         for j in 0..3 {
             y[j] += (dy1[j] + 2.0 * dy2[j] + 2.0 * dy3[j] + dy4[j]) / 6.0;
         }
         p += d_p;
+        guess = stage_guess;
 
-        let (t, rho) = get_trho_from_ps(ctx, p, s)?;
+        let (t, rho) = get_trho_from_ps(ctx, p, s, &mut guess)?;
+        t_cur = t;
+        rho_cur = rho;
         let kap = get_kap_from_rho_t(ctx, log10(rho), log10(t))?;
         let grav = STANDARD_CGRAV * y[1] / (y[0] * y[0]);
         let tau = kap * p / grav;
@@ -511,7 +633,7 @@ fn ps_errfunc(
         (prof.mass - ctx.spec.mass_g) / ctx.spec.mass_g,
         (prof.radius - ctx.spec.radius_cm) / ctx.spec.radius_cm,
     ];
-    Ok((prof, err))
+    Ok((prof, err, solved_center))
 }
 
 /// Builds an initial adiabatic model matching `(spec.mass_g, spec.radius_cm)`
@@ -582,12 +704,11 @@ pub fn build_initial_model(
             _ => {}
         }
     }
-    let ht = FastEos::ht()
-        .map_err(|e| StarError::Model(format!("FastEos::ht: {e}")))?;
-    let ctx = CompCtx {
-        ht,
+    let eos = FastEos::with_config(chem_id, spec.eos_cfg.clone())
+        .map_err(|e| StarError::Model(format!("FastEos::with_config: {e}")))?;
+    let mut ctx = CompCtx {
+        eos: &eos,
         spec,
-        chem_id: &chem_id,
         xa: &xa,
         x: comp.xh,
         z: comp.xz,
@@ -596,19 +717,37 @@ pub fn build_initial_model(
         xn,
         xo,
         xne,
+        eos_evals: 0,
     };
 
     let mut pc0 = exp10(spec.center_log_p_1st_try);
     let mut s0 = (BOLTZM / MP) * spec.entropy_1st_try;
+    let ln_t_init = EOS_LOG_T_GUESS * LN10;
+    let rho_init = (pc0 * comp.abar) / (exp(ln_t_init) * AVO * KERG);
+    let mut last_center_guess = (log(rho_init), ln_t_init);
     let mut converged_profile = None;
+    let mut shoots_used = 0_usize;
     for _itry in 0..spec.max_tries {
-        let (prof0, e0) = ps_errfunc(&ctx, pc0, s0)?;
+        shoots_used += 1;
+        let (prof0, e0, center0) =
+            ps_errfunc(&mut ctx, pc0, s0, last_center_guess)?;
+        last_center_guess = center0;
         if e0[0].abs() < spec.abs_e01_tol && e0[1].abs() < spec.abs_e02_tol {
             converged_profile = Some(prof0);
             break;
         }
-        let (_, e1) = ps_errfunc(&ctx, pc0 * (1.0 + FD_REL_STEP), s0)?;
-        let (_, e2) = ps_errfunc(&ctx, pc0, s0 * (1.0 + FD_REL_STEP))?;
+        let (_, e1, _) = ps_errfunc(
+            &mut ctx,
+            pc0 * (1.0 + FD_REL_STEP),
+            s0,
+            last_center_guess,
+        )?;
+        let (_, e2, _) = ps_errfunc(
+            &mut ctx,
+            pc0,
+            s0 * (1.0 + FD_REL_STEP),
+            last_center_guess,
+        )?;
         let (next_pc, next_s) = newton_2x2_update(pc0, s0, e0, e1, e2)?;
         pc0 = next_pc;
         s0 = next_s;
@@ -626,6 +765,12 @@ pub fn build_initial_model(
         &spec.net_name,
     )?;
     apply_overrides(&mut loaded, &spec.overrides);
+    eprintln!(
+        "create_initial_model: converged in {shoots_used} shoots, {} FastEos \
+         evals, {} zones",
+        ctx.eos_evals,
+        loaded.state.n_zones()
+    );
     Ok(loaded)
 }
 
@@ -709,5 +854,63 @@ mod tests {
         assert_eq!(loaded.state.ln_r[2], (1.0e9_f64).ln());
         assert_eq!(loaded.state.x.species(0), &[0.72; 3]);
         assert_eq!(loaded.state.x.species(1), &[0.28; 3]);
+    }
+
+    #[test]
+    fn newton_2x2_eos_converges_for_ideal_monatomic_gas() {
+        // Ideal monatomic gas:
+        //   ln P = ln_rho + ln_T + c_p
+        //   ln S = 1.5 * ln_T - ln_rho + c_s
+        // Analytic exact solution at (ln_P*, ln_S*):
+        //   2.5 * ln_T* = (ln_P* - c_p) + (ln_S* - c_s)
+        //   ln_rho*     = (ln_P* - c_p) - ln_T*
+        let c_p = 17.5_f64;
+        let c_s = 12.0_f64;
+        let ln_p_t = 25.0_f64;
+        let ln_s_t = 20.0_f64;
+        let expected_lnt = ((ln_p_t - c_p) + (ln_s_t - c_s)) / 2.5;
+        let expected_lnd = (ln_p_t - c_p) - expected_lnt;
+        let mut evals = 0_usize;
+        let (lnd, lnt) = solve_trho_from_ps_newton(
+            ln_p_t,
+            ln_s_t,
+            expected_lnd + 3.0,
+            expected_lnt - 1.5,
+            |d, t| {
+                evals += 1;
+                Ok((d + t + c_p, 1.5 * t - d + c_s, [1.0, 1.0, -1.0, 1.5]))
+            },
+        )
+        .expect("converged");
+        assert!((lnd - expected_lnd).abs() <= EOS_RES_TOL);
+        assert!((lnt - expected_lnt).abs() <= EOS_RES_TOL);
+        assert!(evals <= 5, "unexpected eval count {evals}");
+    }
+
+    #[test]
+    fn newton_2x2_eos_errors_after_30_iters_without_fallback() {
+        let mut evals = 0_usize;
+        let err = solve_trho_from_ps_newton(10.0, 5.0, 0.0, 9.0, |_d, _t| {
+            evals += 1;
+            Ok((11.0, 6.0, [1.0, 0.0, 0.0, 1.0]))
+        })
+        .unwrap_err();
+        assert_eq!(evals, EOS_MAX_ITER);
+        assert!(
+            err.to_string().contains("30 iterations"),
+            "unexpected error: {err}"
+        );
+    }
+
+    #[test]
+    fn newton_2x2_eos_errors_on_singular_jacobian() {
+        let err = solve_trho_from_ps_newton(10.0, 5.0, 0.0, 9.0, |_d, _t| {
+            Ok((11.0, 6.0, [1.0, 1.0, 1.0, 1.0]))
+        })
+        .unwrap_err();
+        assert!(
+            err.to_string().contains("singular"),
+            "unexpected error: {err}"
+        );
     }
 }
