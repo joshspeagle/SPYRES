@@ -865,8 +865,23 @@ pub fn mesa_log_lnuc(dm: &[f64], eps: &[f64], eps_cats: &[f64]) -> f64 {
         .map_or(f64::NAN, |p| Exact::log10((p.nuc - p.photo).max(1e-99)))
 }
 
+/// MESA's history `log_Lneu`: `safe_log10(power_neutrinos)` with
+/// `power_neutrinos = sum dm (eps_nuc_neu_total + non_nuc_neu) / Lsun`
+/// (`report.f90:98,108-111`, `history.f90:1668-1669`), from the thermal
+/// losses `eps_neu` and the reactions' losses `eps_neu_nuc` (erg g^-1
+/// s^-1) of cells of mass `dm` (g); `NaN` when the lengths disagree.
+#[must_use]
+pub fn mesa_log_lneu(dm: &[f64], eps_neu: &[f64], eps_neu_nuc: &[f64]) -> f64 {
+    if eps_neu.len() != dm.len() || eps_neu_nuc.len() != dm.len() {
+        return f64::NAN;
+    }
+    let nuc: f64 = dm.iter().zip(eps_neu_nuc).map(|(m, e)| m * e).sum();
+    let nonnuc: f64 = dm.iter().zip(eps_neu).map(|(m, e)| m * e).sum();
+    Exact::log10(((nuc + nonnuc) / L_SUN).max(1e-99))
+}
+
 /// History column names, in file order.
-pub const COLUMNS: [&str; 22] = [
+pub const COLUMNS: [&str; 23] = [
     "model_number",
     "star_age",
     "log_dt",
@@ -876,6 +891,7 @@ pub const COLUMNS: [&str; 22] = [
     "log_Teff",
     "log_R",
     "log_Lnuc",
+    "log_Lneu",
     "center_h1",
     "center_he4",
     "log_center_T",
@@ -914,6 +930,10 @@ pub struct HistoryRow {
     /// heating less the photodisintegration category (Lsun); an accepted
     /// step's row takes the split burn's average in the cells burned alone.
     pub log_lnuc: f64,
+    /// MESA's `log_Lneu`: `safe_log10(power_neutrinos)` (Lsun,
+    /// `history.f90:1668-1669`), the neutrino losses of the reactions and
+    /// the thermal losses summed over the cells (`report.f90:98,108-111`).
+    pub log_lneu: f64,
     /// Central H mass fraction.
     pub center_h1: f64,
     /// Central He-4 mass fraction.
@@ -1230,6 +1250,11 @@ impl HistoryRow {
             log_teff: 0.25 * l10(teff4),
             log_r: l10(r / R_SUN),
             log_lnuc: mesa_log_lnuc(&state.dm, &net.eps_nuc.val, &net.eps_cats),
+            log_lneu: mesa_log_lneu(
+                &state.dm,
+                &eval.0.neu.eps_neu.val,
+                &net.eps_neu_nuc,
+            ),
             center_h1: state.x.get(species.h1, c),
             center_he4: state.x.get(species.he4, c),
             log_center_t: log10_of_ln(state.ln_t[c]),
@@ -1301,6 +1326,7 @@ impl HistoryRow {
             f(self.log_teff),
             f(self.log_r),
             f(self.log_lnuc),
+            f(self.log_lneu),
             f(self.center_h1),
             f(self.center_he4),
             f(self.log_center_t),

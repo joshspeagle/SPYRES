@@ -169,7 +169,78 @@ struct Old<'a> {
     xq: Vec<f64>,
 }
 
-impl Old<'_> {
+impl<'a> Old<'a> {
+    /// The old mesh as the planner reads it, 1-based: the centre cell
+    /// takes the rest of 1 (`adjust_mesh.f90:242-262`), then `set_xqs`.
+    fn new(inp: &'a PlanInput) -> Result<Self, String> {
+        let nz = inp.dq.len();
+        let mut dq = vec![0.0; nz + 1];
+        dq[1..].copy_from_slice(&inp.dq);
+        let rest: f64 = dq[1..nz].iter().sum();
+        let tmp = dq[nz];
+        dq[nz] = 1.0 - rest;
+        if dq[nz] <= 0.0 {
+            dq[nz] = tmp;
+            let s: f64 = dq[1..].iter().sum();
+            for d in &mut dq[1..] {
+                *d /= s;
+            }
+            let rest: f64 = dq[1..nz].iter().sum();
+            dq[nz] = 1.0 - rest;
+            if dq[nz] <= 0.0 {
+                return Err("mesa_plan: the centre cell's dq is not positive"
+                    .to_owned());
+            }
+        }
+        let mut xq = vec![0.0; nz + 1];
+        for k in 2..=nz {
+            xq[k] = xq[k - 1] + dq[k - 1];
+        }
+        Ok(Old { inp, nz, dq, xq })
+    }
+
+    /// `force_merge_with_one_more` (`mesh_plan.f90:817-880`) for the new
+    /// cell from `x0` to the old face `k_old_next`.
+    fn force_merge(&self, k_old: usize, k_old_next: usize, x0: f64) -> bool {
+        let p = self.inp;
+        let nz = self.nz;
+        let min_dr = p.min_dr_div_drstar * (p.r[0] - p.r_center);
+        let at_start = x0 <= self.xq[k_old];
+        let to_centre = k_old_next == nz;
+        let mut force = false;
+        if self.dq[k_old] < p.min_dq {
+            force = true;
+        } else if p.merge_if_dlnr_too_small {
+            if at_start
+                && p.ln_r[k_old - 1] - p.ln_r[k_old_next - 1] < p.min_dlnr
+            {
+                force = true;
+            } else if to_centre && p.r_center > 0.0 {
+                force =
+                    p.ln_r[k_old_next - 1] - Exact::ln(p.r_center) < p.min_dlnr;
+            }
+        }
+        if !force && p.merge_if_dr_div_cs_too_small {
+            if at_start
+                && p.r[k_old - 1] - p.r[k_old_next - 1]
+                    < p.min_dr_div_cs * p.csound[k_old - 1]
+            {
+                force = true;
+            } else if to_centre {
+                force = p.r[k_old_next - 1] - p.r_center
+                    < p.min_dr_div_cs * p.csound[k_old_next - 1];
+            }
+        }
+        if !force && p.merge_if_dr_div_drstar_too_small {
+            if at_start && p.r[k_old - 1] - p.r[k_old_next - 1] < min_dr {
+                force = true;
+            } else if to_centre {
+                force = p.r[k_old_next - 1] - p.r_center < min_dr;
+            }
+        }
+        force
+    }
+
     fn g(&self, k: usize, j: usize) -> f64 {
         self.inp.gvals[j][k - 1]
     }
@@ -391,32 +462,7 @@ pub fn plan(inp: &PlanInput) -> Result<Plan, String> {
     for g in &inp.gvals {
         assert_eq!(g.len(), nz);
     }
-    let mut dq = vec![0.0; nz + 1];
-    dq[1..].copy_from_slice(&inp.dq);
-    // adjust_mesh.f90:242-262: the centre cell takes the rest of 1.
-    let rest: f64 = dq[1..nz].iter().sum();
-    let tmp = dq[nz];
-    dq[nz] = 1.0 - rest;
-    if dq[nz] <= 0.0 {
-        dq[nz] = tmp;
-        let s: f64 = dq[1..].iter().sum();
-        for d in &mut dq[1..] {
-            *d /= s;
-        }
-        let rest: f64 = dq[1..nz].iter().sum();
-        dq[nz] = 1.0 - rest;
-        if dq[nz] <= 0.0 {
-            return Err(
-                "mesa_plan: the centre cell's dq is not positive".to_owned()
-            );
-        }
-    }
-    // set_xqs.
-    let mut xq = vec![0.0; nz + 1];
-    for k in 2..=nz {
-        xq[k] = xq[k - 1] + dq[k - 1];
-    }
-    let old = Old { inp, nz, dq, xq };
+    let old = Old::new(inp)?;
     let p = inp;
     let min_dq = p.min_dq;
     let max_dq_cntr =
@@ -550,52 +596,16 @@ pub fn plan(inp: &PlanInput) -> Result<Plan, String> {
             }
             // force_merge_with_one_more (mesh_plan.f90:817-880).
             let mut k_old_next = k_old_next;
-            if next_xq == old.xq[k_old_next] {
-                let min_dr = p.min_dr_div_drstar * (p.r[0] - p.r_center);
-                let at_start = x0 <= old.xq[k_old];
-                let to_centre = k_old_next == nz;
-                let mut force = false;
-                if old.dq[k_old] < min_dq {
-                    force = true;
-                } else if p.merge_if_dlnr_too_small {
-                    if at_start
-                        && p.ln_r[k_old - 1] - p.ln_r[k_old_next - 1]
-                            < p.min_dlnr
-                    {
-                        force = true;
-                    } else if to_centre && p.r_center > 0.0 {
-                        force = p.ln_r[k_old_next - 1] - Exact::ln(p.r_center)
-                            < p.min_dlnr;
-                    }
-                }
-                if !force && p.merge_if_dr_div_cs_too_small {
-                    if at_start
-                        && p.r[k_old - 1] - p.r[k_old_next - 1]
-                            < p.min_dr_div_cs * p.csound[k_old - 1]
-                    {
-                        force = true;
-                    } else if to_centre {
-                        force = p.r[k_old_next - 1] - p.r_center
-                            < p.min_dr_div_cs * p.csound[k_old_next - 1];
-                    }
-                }
-                if !force && p.merge_if_dr_div_drstar_too_small {
-                    if at_start && p.r[k_old - 1] - p.r[k_old_next - 1] < min_dr
-                    {
-                        force = true;
-                    } else if to_centre {
-                        force = p.r[k_old_next - 1] - p.r_center < min_dr;
-                    }
-                }
-                if force {
-                    k_old_next += 1;
-                    next_xq = if k_old_next < nz {
-                        old.xq[k_old_next]
-                    } else {
-                        1.0
-                    };
-                    next_dq = next_xq - x0;
-                }
+            if next_xq == old.xq[k_old_next]
+                && old.force_merge(k_old, k_old_next, x0)
+            {
+                k_old_next += 1;
+                next_xq = if k_old_next < nz {
+                    old.xq[k_old_next]
+                } else {
+                    1.0
+                };
+                next_dq = next_xq - x0;
             }
             // A forced merge into the centre ends the walk (next_xq = 1).
             k_old = k_old_next.min(nz);
@@ -697,6 +707,12 @@ impl NewMesh<'_, '_> {
                 }
             }
         }
+        let max_allowed_nz = old.inp.max_allowed_nz;
+        if max_allowed_nz > 0 && self.nz_new() + 1 > max_allowed_nz {
+            return Err(format!(
+                "mesa_plan: split1: tried to exceed max_allowed_nz {max_allowed_nz}"
+            ));
+        }
         self.xq.insert(k + 1, self.xq[k]);
         self.dq.insert(k + 1, self.dq[k]);
         self.cf.insert(k + 1, self.cf[k]);
@@ -787,6 +803,131 @@ impl NewMesh<'_, '_> {
 /// One group of old cells in a plan: `(first old cell, new cells, old
 /// cells)`.
 pub type Fate = (usize, usize, usize);
+
+/// MESA's merge decision alone (`pick_new_points`, `mesh_plan.f90:
+/// 600-880`), for a plan that splits and keeps cells by its own rule: a
+/// new cell that starts at an old cell's outer face takes as many old
+/// cells as the walk there would give it. The allowed step is the
+/// smallest of `pick1_dq` over the smoothed mesh functions, at most
+/// `mesh_max_allowed_ratio` times the new cell above and floored at
+/// `min_dq`; above `max_dq` it is cut to whole old cells within `max_dq`;
+/// above 1.5 old cells it is cut to 0.9 of itself ("to avoid split-merge
+/// flip-flops"); it then takes every old face it passes, up to
+/// `max_num_merge_cells` and not across a merge block (`no_merge_at`),
+/// plus one more where `force_merge_with_one_more` asks.
+pub struct Merges<'a> {
+    old: Old<'a>,
+}
+
+impl<'a> Merges<'a> {
+    /// The decision on the old mesh of `inp`.
+    ///
+    /// # Errors
+    ///
+    /// The centre cell's share of the mass is not positive.
+    pub fn new(inp: &'a PlanInput) -> Result<Self, String> {
+        Ok(Merges {
+            old: Old::new(inp)?,
+        })
+    }
+
+    /// The number of old cells (`1`: no merge) of the new cell that starts
+    /// at the outer face of old cell `k` (0-based, below the surface cell
+    /// and above the centre cell), with `prev_dq` the fraction of the star
+    /// in the new cell above it and `k_new` its 1-based index.
+    ///
+    /// # Errors
+    ///
+    /// `pick1_dq` fails as in [`plan`].
+    pub fn count(
+        &self,
+        k: usize,
+        prev_dq: f64,
+        k_new: usize,
+    ) -> Result<usize, String> {
+        let old = &self.old;
+        let p = old.inp;
+        let nz = old.nz;
+        let k_old = k + 1;
+        if k_old <= 1 || k_old >= nz || k_new <= 1 {
+            return Ok(1);
+        }
+        let min_dq = p.min_dq;
+        let x0 = old.xq[k_old];
+        let next_dq_max = prev_dq * p.max_ratio;
+        let min_dq_for_xa = if p.gradr_above_grada[k_old - 1]
+            && p.min_dq_for_xa_convective > 0.0
+        {
+            p.min_dq_for_xa_convective
+        } else {
+            p.min_dq_for_xa
+        };
+        let default = if k_new <= 20 {
+            (1.0 - x0).min(10.0 * prev_dq)
+        } else {
+            1.0 - x0
+        };
+        let mut least = f64::INFINITY;
+        for j in 0..p.gvals.len() {
+            let d = old.pick1_dq(
+                j,
+                next_dq_max,
+                default,
+                k_old,
+                x0,
+                min_dq_for_xa,
+            )?;
+            if d < least {
+                least = d;
+            }
+        }
+        let mut next_dq = min_dq.max(default.min(least));
+        // A step below the cell keeps or splits it (okay_to_split1 can
+        // only raise it to the cell): no merge.
+        if next_dq > p.max_dq {
+            for i in (k_old + 1..=nz).rev() {
+                if old.xq[i] - x0 <= p.max_dq {
+                    next_dq = old.xq[i] - x0;
+                    break;
+                }
+            }
+        }
+        if next_dq > p.max_dq {
+            next_dq = old.dq[k_old];
+        }
+        let mut next_xq = x0 + next_dq;
+        if next_xq > 1.0 - min_dq {
+            next_xq = f64::midpoint(1.0, x0);
+            if old.xq[k_old + 1] > next_xq {
+                next_xq = old.xq[k_old + 1];
+            }
+            next_dq = next_xq - x0;
+        }
+        let mut k_old_next = k_old + 1;
+        if next_dq > old.dq[k_old] - min_dq / 2.0 {
+            if next_dq > 1.5 * old.dq[k_old] {
+                next_dq *= 0.9;
+                next_xq = x0 + next_dq;
+            }
+            let k_max = nz.min(k_old + p.max_num_merge_cells);
+            let mut kn = k_max;
+            for kk in k_old + 1..=k_max {
+                if old.no_merge_at(kk) {
+                    kn = kk - 1;
+                    break;
+                } else if next_xq <= old.xq[kk] + min_dq / 2.0 {
+                    kn = (k_old + 1).max(kk - 1);
+                    break;
+                }
+            }
+            k_old_next = kn.max(k_old + 1);
+        }
+        if old.force_merge(k_old, k_old_next, x0) {
+            k_old_next += 1;
+        }
+        Ok(k_old_next.min(nz) - k_old)
+    }
+}
 
 /// The old cells' fates in `plan`, surface first: `(k, n_new, merged)` per
 /// group, where a group is one old cell cut into `n_new` cells

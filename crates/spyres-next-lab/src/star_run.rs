@@ -907,14 +907,14 @@ pub fn run_with(
     if let Some(c) = num("STAR_MESH_DELTA")? {
         cfg.mesh_delta_coeff = c;
     }
-    // `STAR_MESH_MESA=1`, `STAR_SINGLETONS=1` (lab probes, `#2222`).
-    let mesh_mesa = env.word("STAR_MESH_MESA", &["0", "1", "merge"])?;
-    cfg.mesh_mesa_merge = matches!(mesh_mesa.as_deref(), Some("1" | "merge"));
-    cfg.mesh_mesa_merge_only = mesh_mesa.as_deref() == Some("merge");
+    // `STAR_MESH_MESA=1` (lab, `#2225`): merges decided as MESA's planner
+    // decides them, on the target plan's splits (`mesh_mesa_merge`).
+    cfg.mesh_mesa_merge = flag("STAR_MESH_MESA", cfg.mesh_mesa_merge)?;
     // `STAR_MESH_PLANNER=mesa` (lab, `#2225`): MESA's mesh planner.
     if let Some(p) = env.word("STAR_MESH_PLANNER", &["targets", "mesa"])? {
         cfg.mesh_mesa_planner = p == "mesa";
     }
+    // `STAR_SINGLETONS=1` (lab probe, `#2222`).
     if env.vars.contains_key("STAR_SINGLETONS") {
         cfg.remove_singletons = on("STAR_SINGLETONS")?;
     }
@@ -2391,7 +2391,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_MESA_GROWTH", Form::Real),
     ("STAR_MESA_LIMITS", Form::Flag),
     ("STAR_MESH_DELTA", Form::Real),
-    ("STAR_MESH_MESA", Form::Words(&["0", "1", "merge"])),
+    ("STAR_MESH_MESA", Form::Flag),
     ("STAR_MESH_PLANNER", Form::Words(&["targets", "mesa"])),
     ("STAR_MESH_MIN_XA", Form::Real),
     ("STAR_MESH_RATIO", Form::Flag),

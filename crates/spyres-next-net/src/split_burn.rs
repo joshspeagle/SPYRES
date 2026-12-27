@@ -160,6 +160,19 @@ pub fn burn_cell(
 /// estimate, their difference, was small.
 pub const TOLERANCE_FACTOR: f64 = 0.03;
 
+/// The tolerance factor of a cell's second burn after its first, at
+/// [`TOLERANCE_FACTOR`], reached `max_steps` (`#2348`, `#2349`): `eps` and
+/// `odescal` are MESA's times this. On the last stage of
+/// `20M_pre_ms_to_core_collapse` one cell reached the 250-step cap at
+/// [`TOLERANCE_FACTOR`] and finished in 27 steps at this factor: with the
+/// absolute tolerance `eps odescal` above the cell's quasi-equilibrium
+/// neutron abundance (`9e-14` against `4e-14`), accepted states ended with
+/// a slightly negative neutron abundance, the clamp to `1e-30` (MESA's,
+/// `net/private/net_burn.f90:404`) put a kink into the right-hand side of
+/// the trial states, and the extrapolation converged too slowly for the
+/// step-size control, which then cycled between `2e-6` and `2e-5` s.
+pub const FALLBACK_TOLERANCE_FACTOR: f64 = 0.01;
+
 /// The first substep of a star's split burn (`#2348`) as a fraction of the
 /// cell's rate time `min_i max(Y_i, odescal) / |dY_i/dt|`, small enough that a
 /// cell whose composition was just mixed out of equilibrium resolves its
@@ -219,6 +232,12 @@ pub struct BurnedCell {
     pub max_dln_ye: f64,
     /// Equation-of-state calls of the burn.
     pub eos_calls: usize,
+    /// The burn reached `max_steps` before the end of the step:
+    /// [`BurnedCell::cell`] then holds the composition at the last
+    /// accepted substep, a truncated burn, as MESA's `netint` returns it
+    /// (`net/private/net_burn_support.f90:146-150`). It is never the
+    /// result of an accepted step (`#2348`).
+    pub capped: bool,
 }
 
 /// The degeneracy of a cell as its electron fraction changes: `eta` and
@@ -604,8 +623,10 @@ impl SplitBurner {
                 ));
             }
         }
-        if steps == 0 {
-            return Err(format!("split burn: more than {max_steps} steps"));
+        // `max_steps` reached before `dt`: the truncated burn, flagged.
+        let capped = steps == 0;
+        if capped {
+            steps = max_steps;
         }
         let x_end: Vec<f64> =
             y[..ns].iter().zip(&self.aion).map(|(y, a)| y * a).collect();
@@ -624,6 +645,7 @@ impl SplitBurner {
             evals: w.evals,
             max_dln_ye: w.max_dln_ye,
             eos_calls: w.eos_calls,
+            capped,
         })
     }
 

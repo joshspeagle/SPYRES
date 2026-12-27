@@ -44,7 +44,15 @@ fn a_plain_evolve_keeps_its_history_bits_through_the_shared_loop() {
     // of the text, so that the old hash still covers every older field.
     let added = "fe_core_mass: 0.0, fe_core_infall: 0.0";
     assert_eq!(text.matches(added).count(), out.history.len());
-    let text = text.replace(&format!(", {added}"), "");
+    let mut text = text.replace(&format!(", {added}"), "");
+    // The neutrino luminosity, added later: each row's own value is taken
+    // out once, wherever it stands in the row.
+    for r in &out.history {
+        let lneu = format!(", log_lneu: {:?}", r.log_lneu);
+        assert!(r.log_lneu.is_finite() && text.contains(&lneu), "{lneu}");
+        text = text.replacen(&lneu, "", 1);
+    }
+    assert!(!text.contains("log_lneu"));
     eprintln!(
         "snapshot hash {:#018x} over {} bytes, {} steps, stop {}",
         fnv(&text),

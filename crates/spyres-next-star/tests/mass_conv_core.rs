@@ -200,6 +200,7 @@ fn the_table_core_adds_a_mass_conv_core_end_column() {
         log_teff: 4.5,
         log_r: 0.7,
         log_lnuc: 4.0,
+        log_lneu: 3.0,
         center_h1: 0.5,
         center_he4: 0.48,
         log_center_t: 7.5,

@@ -145,6 +145,13 @@ pub fn row_micro(
         } else {
             vec![f64::NAN; NUM_EPS_CATEGORIES * nz]
         },
+        // The reactions' neutrino losses, held unshifted like the
+        // categories (the history's `log_Lneu`).
+        eps_neu_nuc: if net_out.eps_neu_nuc.len() == nz {
+            net_out.eps_neu_nuc.clone()
+        } else {
+            vec![f64::NAN; nz]
+        },
         ..NetOut::default()
     };
     let mut guarded = vec![false; nz];
@@ -215,6 +222,9 @@ pub fn row_micro(
             put(dst, k, src, i);
         }
         put(&mut n.eps_nuc, k, &fnet.eps_nuc, i);
+        if let Some(e) = fnet.eps_neu_nuc.get(i) {
+            n.eps_neu_nuc[k] = *e;
+        }
         let w = NUM_EPS_CATEGORIES;
         if fnet.eps_cats.len() >= (i + 1) * w {
             n.eps_cats[k * w..(k + 1) * w]

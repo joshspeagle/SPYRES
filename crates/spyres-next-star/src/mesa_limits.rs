@@ -38,7 +38,10 @@
 //! other control of `timestep.f90` away from its default, are refused
 //! ([`MesaLimitControls::finish`]); the solver and energy limits are left
 //! out by decision (`#2226`; the run record names them and reports the
-//! relative energy error beside its limits);
+//! relative energy error beside its limits); the split burn's step limits
+//! (`burn_steps_limit`, `burn_steps_hard_limit`) are evaluated on the
+//! burn's record ([`MesaLimits::with_op_split`]), and a try that holds a
+//! truncated burn is always retried (`#2348`);
 //! the `lgL` category limits (`check_lgL`, for H, He, metals,
 //! photodisintegration and all burning) read the burning powers of the
 //! try, which the structure solve passes on (approximation 5).
@@ -798,6 +801,9 @@ pub struct MesaLimits {
     nuc: Option<NucRates>,
     /// `op_split_burn_min_T` (K) when the case splits burning.
     split_burn_min_t: Option<f64>,
+    /// The split burn, whose record of the try gives MESA's
+    /// `burn_num_iters` (`check_burn_steps_limit`).
+    op_split: Option<crate::opsplit::SharedOpSplit>,
     /// The `log10` of the `check_lgL` limits: [`Exact`]'s, rounded to
     /// nearest. MESA's rounds toward zero; the tests put that one in to
     /// compare the rule with the frozen engine bit for bit.
@@ -933,6 +939,7 @@ impl MesaLimits {
             face_sig: None,
             nuc: None,
             split_burn_min_t: None,
+            op_split: None,
             log10: Exact::log10,
             face_d: None,
             face_floor_only: None,
@@ -987,6 +994,89 @@ impl MesaLimits {
     pub const fn with_split_burn(mut self, min_t: Option<f64>) -> Self {
         self.split_burn_min_t = min_t;
         self
+    }
+
+    /// Reads the split burn's record of each try for
+    /// `check_burn_steps_limit`, and rejects every try that holds a
+    /// truncated burn ([`crate::opsplit`], `#2348`).
+    #[must_use]
+    pub fn with_op_split(
+        mut self,
+        op_split: Option<crate::opsplit::SharedOpSplit>,
+    ) -> Self {
+        self.op_split = op_split;
+        self
+    }
+
+    /// The split burn's record of the try `start -> dt`, or `None` when
+    /// the case does not split burning or the last burn was of another
+    /// try (a try that burned nothing).
+    fn split_record(
+        &self,
+        start: &State,
+        dt: f64,
+    ) -> Result<Option<crate::opsplit::SplitTry>, String> {
+        let Some(os) = &self.op_split else {
+            return Ok(None);
+        };
+        let r = os.record().map_err(|e| e.to_string())?;
+        #[allow(clippy::float_cmp)] // the burn's own key, copied
+        let this_try = r.key == Some((start.age, dt));
+        Ok(this_try.then_some(r))
+    }
+
+    /// `check_burn_steps_limit` (`timestep.f90:411-424`, with
+    /// `check_integer_limit`, `:383-408`): the largest `burn_num_iters`
+    /// over the cells hotter than `op_split_burn_min_T` at the new model,
+    /// once a cell of the start model is that hot.
+    fn burn_steps(
+        &self,
+        start: &State,
+        end: &State,
+        dt: f64,
+        skip_hard: bool,
+    ) -> Ck {
+        let Some(min_t) = self.split_burn_min_t else {
+            return Ck::Skip;
+        };
+        if start.ln_t.iter().all(|v| Exact::exp(*v) < min_t) {
+            return Ck::Skip;
+        }
+        let rec = match self.split_record(start, dt) {
+            Ok(Some(r)) => r,
+            Ok(None) => return Ck::Skip,
+            Err(m) => return Ck::Stop(m),
+        };
+        let nz = end.n_zones();
+        if rec.num_iters.len() != nz {
+            return Ck::Stop(format!(
+                "check_burn_steps_limit: the split burn recorded {} cells \
+                 for {nz}",
+                rec.num_iters.len()
+            ));
+        }
+        // `maxval(burn_num_iters, mask = T > op_split_burn_min_T)`; an
+        // empty mask gives a value <= 0, which keeps going.
+        let value = (0..nz)
+            .filter(|&k| Exact::exp(end.ln_t[k]) > min_t)
+            .map(|k| rec.num_iters[k])
+            .max()
+            .unwrap_or(0);
+        #[allow(clippy::cast_precision_loss)] // counts far below 2^53
+        let value = value as f64;
+        let (lim, hard) = (
+            self.controls.burn_steps_limit,
+            self.controls.burn_steps_hard_limit,
+        );
+        if value > hard && hard > 0.0 && !skip_hard {
+            return Ck::Retry("num_burn_solver_steps hard limit".into());
+        }
+        if value <= 0.0 || lim <= 0.0 {
+            return Ck::Set(0.0);
+        }
+        // Less a bit, so the step may grow at `value == limit` (`:405`).
+        let r = value / lim - 0.05;
+        Ck::Set(if r <= 1.0 { 0.0 } else { r })
     }
 
     /// Takes `D_mix` of each try and the faces the floor alone mixed from
@@ -1109,6 +1199,13 @@ impl MesaLimits {
         }
         if first {
             return Outcome::Ratios(r);
+        }
+        // check_burn_steps_limit, before check_dX (timestep.f90:144-146).
+        match self.burn_steps(start, end, dt, skip_hard) {
+            Ck::Skip => {}
+            Ck::Set(v) => r[tlim::NUM_BURN_STEPS] = v,
+            Ck::Retry(m) => return Outcome::Retry(m),
+            Ck::Stop(m) => return Outcome::Stop(m),
         }
         let nz = end.n_zones();
         let mut mixed = read_shared(self.mixed.as_ref());
@@ -2280,6 +2377,41 @@ impl<P: MathPolicy> TimestepLimits<P> for MesaLimits {
     ) {
         self.verdict = None;
         self.pending = None;
+        // A try that holds a truncated split burn is never kept, with or
+        // without the limits, on the first model and whatever
+        // `skip_hard_limit` says: MESA's documented retry for a burn above
+        // `burn_steps_hard_limit` (`timestep.f90:392-399`), which its
+        // `netint` never lets fire (`net_burn_support.f90:146-150`,
+        // `#2348`).
+        match self.split_record(start, dt) {
+            Ok(Some(r)) if r.capped_cells > 0 => {
+                let factor = self.controls.timestep_factor_for_retries;
+                self.last_why = Some(("retry", dt * factor));
+                if crate::diag::enabled() {
+                    crate::diag::set(
+                        "mesa",
+                        format!(
+                            "retry: num_burn_solver_steps hard limit ({} \
+                             cell(s) capped at both tolerance factors)",
+                            r.capped_cells
+                        ),
+                    );
+                }
+                self.verdict = Some(LimitVerdict::Retry {
+                    control: "num_burn_solver_steps hard limit",
+                    dt_factor: factor,
+                });
+                return;
+            }
+            Ok(_) => {}
+            Err(m) => {
+                self.verdict = Some(LimitVerdict::Stop {
+                    control: "mesa_timestep_limits",
+                    message: m,
+                });
+                return;
+            }
+        }
         if !self.enabled {
             return;
         }

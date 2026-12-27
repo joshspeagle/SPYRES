@@ -38,7 +38,7 @@ fn predictive_species_take_their_index_in_the_runs_network() {
         assert_eq!(p.sets[0].avoid_reversal, Some(sp.he4), "{net}");
         assert_eq!(p.sets[0].limit_ingestion, None, "{net}");
         assert_eq!(p.sets[1].limit_ingestion, Some((sp.h1, 0.4)), "{net}");
-        assert!(p.by_name.is_empty());
+        assert_eq!(p.by_name, Vec::new());
     }
     // The case that went wrong: he4 is 2 in basic.net and 3 after h2.
     let basic = Species::of_net_name("basic.net").unwrap();

@@ -1603,3 +1603,114 @@ fn a_face_point_field_moves_with_the_faces_through_a_split_and_a_merge() {
     let coarse = remesh(&mut mesh, &fine, 5.0).expect("a coarse mesh merges");
     check(&fine, &coarse);
 }
+
+/// MESA's `max_allowed_nz` (`mesh_plan.f90:405, 917`) stops a plan with
+/// an error while it is planned, by either planner. The guards that keep
+/// the end cells from halving without end are taken off through the
+/// controls (`min_dq_for_split = min_dq = 0`, end-cell limits of `1e-300`),
+/// so that each remesh splits both end cells again: without a zone limit
+/// the zone count keeps growing, and with one the remesh that would pass
+/// it fails, naming both numbers. A finer `mesh_delta_coeff` that asks for
+/// more cells in one plan than the limit fails in that plan, and `0` sets
+/// no limit (`controls.defaults:5759`).
+#[test]
+fn a_plan_above_max_allowed_nz_stops_with_an_error_while_it_is_planned() {
+    let cfg = StarConfig::new("basic.net", 0.02, 1.89);
+    let micro = Micro::new(&cfg).expect("microphysics");
+    let toy = ToyConfig::baseline(1.5).with_resolution(2.0, 1.0);
+    let start = zams_model::<Exact>(&toy).expect("toy model").state;
+    let budget =
+        ErrorBudget::new(1e-4, Accuracy::One, &[(ErrorSource::Newton, 1.0)])
+            .expect("budget");
+    let nz_faces = std::cell::Cell::new(start.n_zones());
+    let mesh = |limit: usize, mesa: bool| {
+        let mut m = StarMesh::new(
+            WindMesh::new(true),
+            &micro.eos,
+            Arc::clone(&micro.net),
+            true,
+        );
+        m.mesa_planner = mesa;
+        // A radiative star for MESA's planner: no convective face.
+        m.mesa_faces =
+            Some(Arc::new(std::sync::Mutex::new(vec![
+                [false, false];
+                nz_faces.get()
+            ])));
+        m.controls.max_allowed_nz = limit;
+        m
+    };
+    assert_eq!(mesh(0, false).controls.max_allowed_nz, 0);
+    assert_eq!(
+        StarMesh::new(
+            WindMesh::new(true),
+            &micro.eos,
+            Arc::clone(&micro.net),
+            true
+        )
+        .controls
+        .max_allowed_nz,
+        8000,
+        "MESA's default"
+    );
+    let (base, _) = settle(&mut mesh(0, false), &start, 300);
+    let nz = base.n_zones();
+    nz_faces.set(nz);
+    // The end cells halve at every remesh once their guards are off.
+    let unguarded = |m: &mut StarMesh| {
+        m.controls.min_dq_for_split = 0.0;
+        m.controls.min_dq = 0.0;
+        m.controls.max_surface_cell_dq = Some(1e-300);
+        m.controls.max_center_cell_dq = Some(1e-300);
+    };
+    let mut free = mesh(0, false);
+    unguarded(&mut free);
+    let mut counts = vec![nz];
+    let mut s = base.clone();
+    for _ in 0..12 {
+        s = remesh(&mut free, &s, 1.0).expect("a remesh that splits");
+        counts.push(s.n_zones());
+    }
+    assert!(
+        counts.windows(2).all(|w| w[1] > w[0]),
+        "zone counts without a limit: {counts:?}"
+    );
+    // The first remesh fits the limit exactly; the second would pass it.
+    let limit = counts[1];
+    let mut held = mesh(limit, false);
+    unguarded(&mut held);
+    held.controls.delta_coeff = 1.0;
+    let mut s = base.clone();
+    let mut failed = None;
+    for round in 0..12 {
+        match <StarMesh as Mesh<Exact>>::plan(&mut held, &s, &budget) {
+            Ok(Some(_)) => {
+                s = remesh(&mut held, &s, 1.0).expect("a remesh that splits");
+                assert!(s.n_zones() <= limit, "{} zones", s.n_zones());
+            }
+            Ok(None) => panic!("the unguarded end cells stopped splitting"),
+            Err(e) => {
+                failed = Some((round, e.to_string()));
+                break;
+            }
+        }
+    }
+    let (round, e) = failed.expect("the zone limit stops the remeshes");
+    assert_eq!(round, 1, "the first remesh fits the limit, the second not");
+    assert!(e.contains(&format!("above max_allowed_nz {limit}")), "{e}");
+    // One plan asking for more than the limit, by either planner.
+    for mesa in [false, true] {
+        let mut m = mesh(nz + 1, mesa);
+        m.controls.delta_coeff = 0.3;
+        let e = <StarMesh as Mesh<Exact>>::plan(&mut m, &base, &budget)
+            .expect_err("a plan above the limit")
+            .to_string();
+        assert!(e.contains("max_allowed_nz"), "mesa {mesa}: {e}");
+        let mut m = mesh(0, mesa);
+        m.controls.delta_coeff = 0.3;
+        let plan = <StarMesh as Mesh<Exact>>::plan(&mut m, &base, &budget)
+            .expect("no limit")
+            .expect("a finer mesh");
+        assert!(plan.dm.len() > nz + 1, "mesa {mesa}: {}", plan.dm.len());
+    }
+}

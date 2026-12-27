@@ -3167,7 +3167,7 @@ pub fn classify(
             let c = real(get(name))?;
             cfg.mesh_max_delta_x_for_merge = c;
             Class::Shortcut(format!(
-                "honoured by MESA's planner (STAR_MESH_PLANNER=mesa) as {c}, with the same dominant species and no convective boundary (mesh_plan.f90:790-797); the default planner's merge block allows a composition difference of at most 0.01 unless MESA's merge rules are on (STAR_MESH_MESA)"
+                "honoured by MESA's planner (STAR_MESH_PLANNER=mesa) as {c}, with the same dominant species and no convective boundary (mesh_plan.f90:790-797); and by MESA's merge decision on the default planner (STAR_MESH_MESA=1); the default planner's own merge rule allows a composition difference of at most 0.01"
             ))
         }
         "min_dq_for_xa" => {
@@ -3191,15 +3191,14 @@ pub fn classify(
         }
         "max_allowed_nz" => {
             let n = real(get(name))?;
-            if n > 0.0 {
-                Class::NotReached {
-                    key: name.to_owned(),
-                    why: "MESA's remesh fails above it (mesh_plan.f90:405, 917)".to_owned(),
-                    reach: Reach::ZonesAbove(n),
-                }
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let limit = if n > 0.0 { n as usize } else { 0 };
+            cfg.mesh_max_allowed_nz = limit;
+            Class::Honoured(if limit > 0 {
+                format!("a plan above {limit} cells stops the run with an error while it is planned (mesh_plan.f90:405, 917; adjust_mesh.f90:288-298)")
             } else {
-                Class::Honoured("off at 0 or less (mesh_plan.f90:405)".to_owned())
-            }
+                "off at 0 or less (mesh_plan.f90:405)".to_owned()
+            })
         }
         "initial_mass" | "initial_z" | "initial_y" | "initial_he3" => Class::Borrowed(
             "start state: the case's start (its saved model, or the frozen engine's capture)".to_owned(),

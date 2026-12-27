@@ -134,10 +134,9 @@ fn timing_with_its_allowance_takes_physics_step_rule_and_stops_from_the_case() {
     assert_eq!(cfg.winds.hot_wind_full_on_t, 1.2e4);
     let guards: Vec<&str> =
         cfg.not_reached.iter().map(|n| n.control.as_str()).collect();
-    assert_eq!(
-        guards,
-        ["max_abar_for_burning", "max_allowed_nz", "max_logt_for_net",]
-    );
+    assert_eq!(guards, ["max_abar_for_burning", "max_logt_for_net"]);
+    // MESA's zone limit is held by the planner (its default, 8000).
+    assert_eq!(cfg.mesh_max_allowed_nz, 8000);
     // A pattern is not a name.
     let mut allow: Vec<String> = Vec::new();
     let mut pattern: Vec<String> = allow
@@ -176,8 +175,8 @@ fn the_mesa_defaults_of_one_point_three_msun_count() {
         spyres_next_star::mlt::MltOption::Tdc(_)
     ));
     // Its Teff stop is in the stop table; the limits of the network, the
-    // high-temperature mesh and the zone count are not reached on the
-    // main sequence.
+    // high-temperature mesh are not reached on the main sequence, and the
+    // zone count is held by the planner.
     let names: Vec<&str> = c
         .config
         .stops
@@ -192,10 +191,8 @@ fn the_mesa_defaults_of_one_point_three_msun_count() {
         .iter()
         .map(|n| n.control.as_str())
         .collect();
-    assert_eq!(
-        guards,
-        ["max_abar_for_burning", "max_allowed_nz", "max_logt_for_net",]
-    );
+    assert_eq!(guards, ["max_abar_for_burning", "max_logt_for_net"]);
+    assert_eq!(c.config.mesh_max_allowed_nz, 8000);
     assert_eq!(c.config.conv.alpha, 2.0);
     assert_eq!(c.config.zbase, 0.04);
     assert_eq!(c.config.reimers_eta, 0.0);

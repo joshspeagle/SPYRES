@@ -203,6 +203,12 @@ pub struct MeshControls {
     /// energy alone). MESA's default is `0.05`; here `0` unless the recipe
     /// sets it (the total-energy form, `#2225`).
     pub max_rel_delta_ie: f64,
+    /// Most cells a plan may make (`max_allowed_nz`, MESA's default
+    /// `8000`, `controls.defaults:5757`; `0`: no limit). As in MESA's
+    /// planner (`mesh_plan.f90:405, 917`), a plan that would make more
+    /// stops with an error while it is planned, and MESA then ends the run
+    /// (`adjust_mesh.f90:288-298`).
+    pub max_allowed_nz: usize,
     /// Weight of `log10 P` (`P_function_weight`).
     pub p_weight: f64,
     /// Weight of `log10 T` (`T_function1_weight`).
@@ -639,6 +645,7 @@ impl Default for MeshControls {
             protect_outer: 1,
             protect_inner: 2,
             max_rel_delta_ie: 0.0,
+            max_allowed_nz: 8000,
             p_weight: 40.0,
             t_weight: 110.0,
             xa: vec![XaFunction {
@@ -750,12 +757,16 @@ pub struct StarMesh {
     /// The convective boundaries of the last step's mixing, shared by the
     /// mixing, for [`MeshControls::conv_bdy`] (`#2225`).
     pub conv_bdys: Option<SharedBoundaries>,
-    /// MESA's merge rules and composition floor (lab probe): no merge where
-    /// the added cell holds a mixing boundary, where the dominant species
-    /// changes or where `max |dX| > 0.1` (`mesh_plan.f90:790-797`), and
-    /// the floor `min_dq_for_xa` only in cells whose outer face mixes,
-    /// `1e-14` elsewhere (`mesh_plan.f90:644-649`). Needs `mixed_faces`.
-    pub mesa_merge_rules: bool,
+    /// MESA's merge decision on this plan's targets and splits (lab,
+    /// `#2225`; [`crate::mesa_plan::Merges`]): whether a kept cell merges
+    /// with the cells below it is decided as MESA's planner decides it
+    /// (`pick1_dq` on the smoothed mesh functions, the cut to whole cells
+    /// within `max_dq`, the 0.9 cut above 1.5 cells, `max_num_merge_cells`
+    /// and the merge block of `mesh_plan.f90:785-797`), instead of the
+    /// targets' `merge_below` rule. MESA's step reads the centres of the
+    /// cells below, so a small pair followed by a large cell does not
+    /// merge. Needs [`StarMesh::mesa_faces`].
+    pub mesa_merge: bool,
     /// Remesh at the first plan only, then keep that mesh (lab: fixed
     /// meshes that are not nested in each other).
     pub once: bool,
@@ -763,8 +774,6 @@ pub struct StarMesh {
     /// of a run from a saved or new model, which MESA does not remesh
     /// (`star/private/evolve.f90:1883`, `doing_first_model_of_run`).
     pub skip_first_plan: bool,
-    /// With `mesa_merge_rules`, also MESA's convective-only floor.
-    pub mesa_floor: bool,
     /// Microphysics of the state the next plan sees, if a driver already
     /// has them (the history row's, [`crate::rowmicro`], `#2225`). Taken
     /// by the plan; a cell whose `ln rho`, `ln T` or composition differ in
@@ -995,10 +1004,9 @@ impl StarMesh {
             safeguards: crate::safeguards::Safeguards::default(),
             mixed_faces: None,
             conv_bdys: None,
-            mesa_merge_rules: false,
+            mesa_merge: false,
             once: false,
             skip_first_plan: false,
-            mesa_floor: true,
             plan_inputs: Arc::new(Mutex::new(None)),
             remap_record: Arc::new(Mutex::new(None)),
             old_energy: Arc::new(Mutex::new(None)),
@@ -1183,20 +1191,7 @@ impl StarMesh {
                     if slope > 0.0 {
                         let mut ti = dk / slope;
                         if i >= first_xa {
-                            let floor = match &mixed {
-                                Some(f)
-                                    if self.mesa_merge_rules
-                                        && self.mesa_floor =>
-                                {
-                                    if f[k] {
-                                        c.min_dq_for_xa
-                                    } else {
-                                        1e-14
-                                    }
-                                }
-                                _ => c.min_dq_for_xa,
-                            };
-                            ti = ti.max(floor * mass);
+                            ti = ti.max(c.min_dq_for_xa * mass);
                         }
                         tk = tk.min(ti);
                     }
@@ -1278,7 +1273,6 @@ impl StarMesh {
     /// No faces from the last step for this mesh, the planner failing
     /// where MESA's returns an error, or a plan that is not whole-cell
     /// merges and splits.
-    #[allow(clippy::too_many_lines)] // one field per MESA control
     fn mesa_ops(
         &mut self,
         state: &State,
@@ -1286,7 +1280,39 @@ impl StarMesh {
         eps: &[f64],
         cats: &[f64],
     ) -> Result<Vec<CellOp>, EngineError> {
-        use crate::mesa_plan::{fates, plan, smooth_gvals, PlanInput};
+        use crate::mesa_plan::{fates, plan};
+        let inp = self.mesa_input(state, ln_p, eps, cats)?;
+        let p = plan(&inp).map_err(err)?;
+        let (groups, equal) = fates(&inp.dq, &p).ok_or_else(|| {
+            err("mesa_plan: a new cell straddles an old face".to_owned())
+        })?;
+        if !equal {
+            self.stats.mesa_unequal_splits += 1;
+        }
+        Ok(groups
+            .into_iter()
+            .map(|(k, n, m)| match (n, m) {
+                (1, 1) => CellOp::Keep(k),
+                (n, 1) => CellOp::Split(k, n),
+                (_, m) => CellOp::Merge(k, m),
+            })
+            .collect())
+    }
+
+    /// The input of MESA's planner on `state` ([`StarMesh::mesa_ops`]).
+    ///
+    /// # Errors
+    ///
+    /// No faces from the last step for this mesh.
+    #[allow(clippy::too_many_lines)] // one field per MESA control
+    fn mesa_input(
+        &self,
+        state: &State,
+        ln_p: &[f64],
+        eps: &[f64],
+        cats: &[f64],
+    ) -> Result<crate::mesa_plan::PlanInput, EngineError> {
+        use crate::mesa_plan::{smooth_gvals, PlanInput};
         let c = &self.controls;
         let nz = state.n_zones();
         let ns = state.x.n_species();
@@ -1333,7 +1359,7 @@ impl StarMesh {
             xa.extend((0..ns).map(|j| state.x.get(j, k)));
         }
         let inp = PlanInput {
-            dq: dq.clone(),
+            dq,
             is_xa: (0..funcs.len()).map(|i| i >= first_xa).collect(),
             gvals: funcs.iter().map(|g| smooth_gvals(g)).collect(),
             is_log_t,
@@ -1373,24 +1399,9 @@ impl StarMesh {
             max_num_subcells: c.max_subcells,
             max_num_merge_cells: 2,
             max_num_merge_surface_cells: 2,
-            // The run stops above max_allowed_nz (a not-reached control).
-            max_allowed_nz: 0,
+            max_allowed_nz: c.max_allowed_nz,
         };
-        let p = plan(&inp).map_err(err)?;
-        let (groups, equal) = fates(&dq, &p).ok_or_else(|| {
-            err("mesa_plan: a new cell straddles an old face".to_owned())
-        })?;
-        if !equal {
-            self.stats.mesa_unequal_splits += 1;
-        }
-        Ok(groups
-            .into_iter()
-            .map(|(k, n, m)| match (n, m) {
-                (1, 1) => CellOp::Keep(k),
-                (n, 1) => CellOp::Split(k, n),
-                (_, m) => CellOp::Merge(k, m),
-            })
-            .collect())
+        Ok(inp)
     }
 
     /// The last step's mixed faces when they belong to the current mesh
@@ -1400,30 +1411,31 @@ impl StarMesh {
         (f.len() == nz + 1).then_some(f)
     }
 
-    fn plan_ops(&self, state: &State, t: &[f64]) -> Vec<CellOp> {
+    /// The cell operations of the target plan: splits by `split_above`,
+    /// merges by `merge_below` or, with `merges`, by MESA's merge decision
+    /// ([`StarMesh::mesa_merge`]).
+    ///
+    /// # Errors
+    ///
+    /// MESA's merge decision fails (`pick1_dq`), or the plan has more
+    /// cells than [`MeshControls::max_allowed_nz`].
+    fn plan_ops(
+        &self,
+        state: &State,
+        t: &[f64],
+        merges: Option<&crate::mesa_plan::Merges>,
+    ) -> Result<Vec<CellOp>, EngineError> {
         let c = &self.controls;
         let nz = state.n_zones();
+        // Cells planned so far, held to `max_allowed_nz` as each split is
+        // planned (`mesh_plan.f90:405`).
+        let mut planned = 0usize;
         let ns = state.x.n_species();
         let free = |k: usize| k >= c.protect_outer && k + c.protect_inner < nz;
-        let mixed = self.mixed(nz).filter(|_| self.mesa_merge_rules);
-        let dominant = |k: usize| {
-            (0..ns)
-                .max_by(|&a, &b| {
-                    state.x.get(a, k).total_cmp(&state.x.get(b, k))
-                })
-                .unwrap_or(0)
-        };
-        let may_merge = |k: usize, j: usize| match &mixed {
-            Some(f) => {
-                f[j] == f[j + 1]
-                    && dominant(k) == dominant(j)
-                    && (0..ns).all(|s| {
-                        (state.x.get(s, k) - state.x.get(s, j)).abs() <= 0.1
-                    })
-            }
-            None => (0..ns).all(|s| {
+        let may_merge = |k: usize, j: usize| {
+            (0..ns).all(|s| {
                 (state.x.get(s, k) - state.x.get(s, j)).abs() <= c.max_dx_merge
-            }),
+            })
         };
         // MESA's limits on the outermost and innermost cells act on those
         // cells themselves; MESA protects no cell. Its planner picks the
@@ -1451,9 +1463,26 @@ impl StarMesh {
                 && state.dm[k] > smallest
         };
         let mut ops = Vec::with_capacity(nz);
+        // MESA's merge decision reads the new cell above (its fraction of
+        // the star) and the new cell's index.
+        let (mut prev_dq, mut k_new) = (0.0, 1);
         let mut k = 0;
         while k < nz {
+            if let Some(m) = ops.last() {
+                (prev_dq, k_new) = match *m {
+                    CellOp::Keep(i) => (state.dm[i], k_new + 1),
+                    #[allow(clippy::cast_precision_loss)]
+                    CellOp::Split(i, n) => (state.dm[i] / n as f64, k_new + n),
+                    CellOp::Merge(i, n) => {
+                        (state.dm[i..i + n].iter().sum::<f64>(), k_new + 1)
+                    }
+                };
+                prev_dq /= mass;
+            }
+            planned += 1;
             if c.allow_split && end_cell(k) && state.dm[k] > t[k] {
+                planned += 1;
+                check_nz(c, planned)?;
                 ops.push(CellOp::Split(k, 2));
                 k += 1;
                 continue;
@@ -1469,7 +1498,21 @@ impl StarMesh {
                     clippy::cast_sign_loss
                 )]
                 let n = (state.dm[k] / t[k]).ceil() as usize;
-                ops.push(CellOp::Split(k, n.clamp(2, c.max_subcells)));
+                let n = n.clamp(2, c.max_subcells);
+                planned += n - 1;
+                check_nz(c, planned)?;
+                ops.push(CellOp::Split(k, n));
+                k += 1;
+                continue;
+            }
+            if let Some(m) = merges {
+                let n = m.count(k, prev_dq, k_new).map_err(err)?;
+                if n >= 2 && c.allow_merge && (k + 1..k + n).all(free) {
+                    ops.push(CellOp::Merge(k, n));
+                    k += n;
+                    continue;
+                }
+                ops.push(CellOp::Keep(k));
                 k += 1;
                 continue;
             }
@@ -1489,8 +1532,20 @@ impl StarMesh {
             ops.push(CellOp::Keep(k));
             k += 1;
         }
-        ops
+        Ok(ops)
     }
+}
+
+/// The error of a plan with `n` cells above
+/// [`MeshControls::max_allowed_nz`] (`mesh_plan.f90:405-409, 917-920`).
+fn check_nz(c: &MeshControls, n: usize) -> Result<(), EngineError> {
+    if c.max_allowed_nz > 0 && n > c.max_allowed_nz {
+        return Err(err(format!(
+            "the plan has {n} cells, above max_allowed_nz {}",
+            c.max_allowed_nz
+        )));
+    }
+    Ok(())
 }
 
 impl StarMesh {
@@ -1922,10 +1977,28 @@ impl StarMesh {
             self.mesa_ops(state, &ln_p, &eps, &cats)?
         } else {
             let t = self.targets(state, &ln_p, &eps, &cats)?;
-            self.plan_ops(state, &t)
+            let inp = if self.mesa_merge {
+                Some(self.mesa_input(state, &ln_p, &eps, &cats)?)
+            } else {
+                None
+            };
+            let merges = inp
+                .as_ref()
+                .map(crate::mesa_plan::Merges::new)
+                .transpose()
+                .map_err(err)?;
+            self.plan_ops(state, &t, merges.as_ref())?
         };
         if self.controls.ratio_splits && !self.mesa_planner {
             self.smooth_ratio(state, &mut ops)?;
+            let n = ops
+                .iter()
+                .map(|op| match *op {
+                    CellOp::Keep(_) | CellOp::Merge(..) => 1,
+                    CellOp::Split(_, n) => n,
+                })
+                .sum();
+            check_nz(&self.controls, n)?;
         }
         if ops.iter().all(|o| matches!(o, CellOp::Keep(_))) {
             return Ok(None);

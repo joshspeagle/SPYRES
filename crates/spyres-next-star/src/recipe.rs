@@ -264,8 +264,9 @@ pub struct StarConfig {
     pub mesh_delta_coeff: f64,
     /// The remesher's composition floor ([`crate::remesh::MeshControls`]).
     pub mesh_min_dq_for_xa: f64,
-    /// Lab probe (`#2222`): the remesher's merge rules and composition
-    /// floor as MESA's ([`crate::remesh::StarMesh::mesa_merge_rules`]).
+    /// Lab (`#2225`): merges decided as MESA's planner decides them, on
+    /// the target plan's splits ([`crate::remesh::StarMesh::mesa_merge`]);
+    /// default off.
     pub mesh_mesa_merge: bool,
     /// Lab (`#2222`): [`crate::remesh::MeshControls::boundary_dq`]; 0 off.
     pub mesh_boundary_dq: f64,
@@ -331,8 +332,6 @@ pub struct StarConfig {
     /// `false` (default): the start is a state taken later in a run, which
     /// MESA remeshes as any step.
     pub first_model_of_run: bool,
-    /// Lab: with `mesh_mesa_merge`, keep this mesh's floor everywhere.
-    pub mesh_mesa_merge_only: bool,
     /// Lab (`#2225`): plan the mesh by MESA's planner
     /// ([`crate::remesh::StarMesh::mesa_planner`]); `false` by default.
     pub mesh_mesa_planner: bool,
@@ -356,6 +355,10 @@ pub struct StarConfig {
     /// up to this fraction ([`crate::remesh::MeshControls::max_rel_delta_ie`]);
     /// unused in the local form, whose remap keeps internal energy alone.
     pub mesh_max_rel_delta_ie: f64,
+    /// MESA's `max_allowed_nz` (default `8000`, `controls.defaults:5757`;
+    /// `0`: no limit): a plan with more cells stops the run with an error
+    /// ([`crate::remesh::MeshControls::max_allowed_nz`]).
+    pub mesh_max_allowed_nz: usize,
     /// Split cells take MESA's linear reconstruction of the parent's
     /// composition (default since `#2225`'s 20-mesh tests, together with
     /// `mesh_split_slopes` and `mesh_ratio_splits`; [`crate::remesh::MeshControls::split_linear_x`]).
@@ -405,7 +408,8 @@ pub struct StarConfig {
     pub sig_limit: crate::sig_limit::SigLimit,
     /// Lab diagnostic (`#2222`): the mixing operator's last face table.
     pub face_log: Option<crate::mixing::FaceLog>,
-    /// With `mesh_mesa_planner`, the faces its planner reads, shared with
+    /// With `mesh_mesa_planner` or `mesh_mesa_merge`, the faces MESA's
+    /// planner or merge decision reads, shared with
     /// the runs before and after this one ([`crate::remesh::MesaFaces`]):
     /// MESA's relaxes keep the last step's `mixing_type` for the next
     /// relax's first remesh. `None` (default): the run starts with none,
@@ -799,13 +803,13 @@ impl StarConfig {
             boundary_origin: BoundaryOrigin::NewSetupDefault,
             remesh_once: false,
             first_model_of_run: false,
-            mesh_mesa_merge_only: false,
             mesh_mesa_planner: false,
             mesh_mesa_min_dq_for_xa: 1e-14,
             mesh_max_delta_x_for_merge: 0.1,
             mesh_ops: (true, true),
             mesh_split_parent: true,
             mesh_max_rel_delta_ie: 0.05,
+            mesh_max_allowed_nz: 8000,
             mesh_split_linear_x: true,
             mesh_split_slopes: true,
             mesh_ratio_splits: true,
@@ -1315,18 +1319,18 @@ impl StarConfig {
         mesh.controls.xa.clone_from(&self.mesh_xa);
         // The mixed faces feed MESA's merge rules and the boundary cap in
         // the remesher, and `check_dX` in the MESA limits.
-        let faces = ((self.remesh
-            && (self.mesh_mesa_merge || self.mesh_boundary_dq > 0.0))
+        let faces = ((self.remesh && self.mesh_boundary_dq > 0.0)
             || self.mesa_limits)
             .then(|| Arc::new(std::sync::Mutex::new(Vec::new())));
         mesh.mixed_faces.clone_from(&faces);
-        mesh.mesa_merge_rules = self.mesh_mesa_merge;
+        mesh.mesa_merge = self.remesh && self.mesh_mesa_merge;
         mesh.once = self.remesh_once;
         mesh.skip_first_plan = self.first_model_of_run;
         mesh.merged_ln_t_fault = self.remap_ln_t_fault;
         mesh.plan_e_fault = self.plan_e_fault;
         (mesh.controls.allow_split, mesh.controls.allow_merge) = self.mesh_ops;
         mesh.controls.split_parent_state = self.mesh_split_parent;
+        mesh.controls.max_allowed_nz = self.mesh_max_allowed_nz;
         if self.energy_form == crate::physics::EnergyForm::TotalEnergy {
             mesh.controls.max_rel_delta_ie = self.mesh_max_rel_delta_ie;
         }
@@ -1334,11 +1338,10 @@ impl StarConfig {
         mesh.controls.split_slopes = self.mesh_split_slopes;
         mesh.controls.ratio_splits = self.mesh_ratio_splits;
         mesh.safeguards = self.safeguards.clone();
-        mesh.mesa_floor = !self.mesh_mesa_merge_only;
         mesh.mesa_planner = self.remesh && self.mesh_mesa_planner;
         mesh.controls.mesa_min_dq_for_xa = self.mesh_mesa_min_dq_for_xa;
         mesh.controls.max_delta_x_for_merge = self.mesh_max_delta_x_for_merge;
-        let mesa_faces = mesh.mesa_planner.then(|| {
+        let mesa_faces = (mesh.mesa_planner || mesh.mesa_merge).then(|| {
             self.mesa_faces.as_ref().map_or_else(
                 || Arc::new(std::sync::Mutex::new(Vec::new())),
                 |f| Arc::clone(&f.0),
@@ -1430,7 +1433,7 @@ impl StarConfig {
                 s.burn_powers.clone_from(&burn_powers);
                 s.burn_record.clone_from(&composer.burn_record);
                 s.burn_scheme.clone_from(&composer.scheme_record);
-                s.op_split = op_split;
+                s.op_split.clone_from(&op_split);
                 s.sticky = sticky;
                 s.face_terms = ledoux.as_ref().map(|l| l.face_terms.clone());
                 s.plan_iterate = self.remesh.then(|| Arc::clone(&mesh.iterate));
@@ -1468,6 +1471,7 @@ impl StarConfig {
                     burn_powers,
                     &net,
                 )
+                .with_op_split(op_split.clone())
                 .with_regrowth(regrowth.clone().map(|r| (r, regrow_factor))),
             events: NoEvents,
             linear: BlockThomas,
@@ -1660,13 +1664,13 @@ impl StarConfig {
             boundary_origin,
             remesh_once,
             first_model_of_run,
-            mesh_mesa_merge_only,
             mesh_mesa_planner,
             mesh_mesa_min_dq_for_xa,
             mesh_max_delta_x_for_merge,
             mesh_ops,
             mesh_split_parent,
             mesh_max_rel_delta_ie,
+            mesh_max_allowed_nz,
             mesh_split_linear_x,
             mesh_split_slopes,
             mesh_ratio_splits,
@@ -1802,13 +1806,13 @@ impl StarConfig {
             ),
             ("remesh_once", d(remesh_once)),
             ("first_model_of_run", d(first_model_of_run)),
-            ("mesh_mesa_merge_only", d(mesh_mesa_merge_only)),
             ("mesh_mesa_planner", d(mesh_mesa_planner)),
             ("mesh_mesa_min_dq_for_xa", d(mesh_mesa_min_dq_for_xa)),
             ("mesh_max_delta_x_for_merge", d(mesh_max_delta_x_for_merge)),
             ("mesh_ops_split_merge", d(mesh_ops)),
             ("mesh_split_parent", d(mesh_split_parent)),
             ("mesh_max_rel_delta_ie", d(mesh_max_rel_delta_ie)),
+            ("mesh_max_allowed_nz", d(mesh_max_allowed_nz)),
             ("mesh_split_linear_x", d(mesh_split_linear_x)),
             ("mesh_split_slopes", d(mesh_split_slopes)),
             ("mesh_ratio_splits", d(mesh_ratio_splits)),
