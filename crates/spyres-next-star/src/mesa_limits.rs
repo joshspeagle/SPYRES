@@ -60,7 +60,9 @@
 //! 4. `dX_nuc_drop` reads the mixing coefficients the step mixed with
 //!    (MESA's start-of-step `sig`, here those of the try's split transport
 //!    stage, as in approximation 1) and `dxdt_nuc` of the network at the
-//!    new model ([`MesaLimits::with_nuc_drop`]). The rates are evaluated
+//!    new model ([`MesaLimits::with_nuc_drop`]); in a cell the split burn
+//!    burned it takes the burn's mean rate, as MESA does
+//!    (`struct_burn_mix.f90:1132-1134`). The rates are evaluated
 //!    only when the actual drops, an upper bound on MESA's drop, exceed a
 //!    limit, and then only in cells whose actual drop can still set the
 //!    largest one; below that the verdict is the same.
@@ -804,6 +806,9 @@ pub struct MesaLimits {
     /// The split burn, whose record of the try gives MESA's
     /// `burn_num_iters` (`check_burn_steps_limit`).
     op_split: Option<crate::opsplit::SharedOpSplit>,
+    /// A given split-burn record in place of `op_split`'s, for the tests.
+    #[cfg(test)]
+    split_given: Option<crate::opsplit::SplitTry>,
     /// The `log10` of the `check_lgL` limits: [`Exact`]'s, rounded to
     /// nearest. MESA's rounds toward zero; the tests put that one in to
     /// compare the rule with the frozen engine bit for bit.
@@ -940,6 +945,8 @@ impl MesaLimits {
             nuc: None,
             split_burn_min_t: None,
             op_split: None,
+            #[cfg(test)]
+            split_given: None,
             log10: Exact::log10,
             face_d: None,
             face_floor_only: None,
@@ -1016,6 +1023,12 @@ impl MesaLimits {
         start: &State,
         dt: f64,
     ) -> Result<Option<crate::opsplit::SplitTry>, String> {
+        #[cfg(test)]
+        if let Some(r) = &self.split_given {
+            #[allow(clippy::float_cmp)] // the test's own key, copied
+            let this_try = r.key == Some((start.age, dt));
+            return Ok(this_try.then(|| r.clone()));
+        }
         let Some(os) = &self.op_split else {
             return Ok(None);
         };
@@ -2251,13 +2264,28 @@ impl MesaLimits {
             ));
         }
         let mut rates = CellRates::new(self.nuc.as_ref(), s1, sp)?;
+        // A cell the split burned this try: MESA's `dxdt_nuc` is the burn's
+        // mean rate `(xa - xa_start) / dt` (`struct_burn_mix.f90:
+        // 1132-1134`), which the solve leaves alone (`net.f90:159-163`),
+        // not the network's rate at the new model.
+        let split = self.split_record(t.s0, t.dt)?;
+        let mut burn_rate = vec![0.0; sp];
         let x_lim = self.controls.dx_nuc_drop_min_x_limit;
         let mut best = (0.0_f64, 0, 0);
         for k in 0..nz {
             if bound[k] <= best.0 {
                 continue;
             }
-            let dxdt = rates.cell(k)?;
+            let dxdt: &[f64] = match &split {
+                Some(r) if r.cells.get(k).copied().unwrap_or(false) => {
+                    for (j, v) in burn_rate.iter_mut().enumerate() {
+                        *v =
+                            (r.x_burned.get(j, k) - r.x_start.get(j, k)) / t.dt;
+                    }
+                    &burn_rate
+                }
+                _ => rates.cell(k)?,
+            };
             let dt_dm = t.dt / s1.dm[k];
             for (j, &rate) in dxdt.iter().enumerate() {
                 let x = s1.x.get(j, k);

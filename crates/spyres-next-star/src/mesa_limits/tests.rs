@@ -579,6 +579,56 @@ fn dx_nuc_drop_is_burning_less_inflow_capped_by_the_actual_drop() {
 }
 
 #[test]
+fn dx_nuc_drop_takes_a_split_cell_burn_mean_rate_not_its_mixing() {
+    // In a cell burned alone MESA's dxdt_nuc is the burn's mean rate
+    // (xa - xa_start) / dt (struct_burn_mix.f90:1132-1134), which the
+    // solve leaves alone (net.f90:159-163). Cell 4: mixing takes c12 from
+    // 0.2 to about 0.054 (-0.146), the burn by -6e-5; limit 5e-5.
+    let (mut a, mut b) = pair();
+    for k in 0..6 {
+        a.x.set(C12, k, 0.2);
+        b.x.set(C12, k, 0.2);
+    }
+    b.x.set(C12, 4, 0.2 - 0.146 - 6e-5);
+    let mut c = MesaLimitControls::default();
+    c.set_text("dX_nuc_drop_limit", "5d-5").unwrap();
+    // A network rate at the new model larger than the whole drop, so that
+    // reading it gives the actual drop.
+    let sp = 8;
+    let mut dxdt = vec![0.0; 6 * sp];
+    dxdt[4 * sp + C12] = -0.2 / DT;
+    let mut x_burned = a.x.clone();
+    x_burned.set(C12, 4, 0.2 - 6e-5);
+    let record = crate::opsplit::SplitTry {
+        key: Some((a.age, DT)),
+        cells: vec![false, false, false, false, true, false],
+        x_burned,
+        x_start: a.x.clone(),
+        ..Default::default()
+    };
+    let run = |r: Option<crate::opsplit::SplitTry>| {
+        let mut lim = with_rates(mk(c.clone()), vec![0.0; 7], dxdt.clone());
+        lim.split_given = r;
+        ratios(&lim, &a, &b)[tlim::DX_NUC_DROP]
+    };
+    let burn = -(((0.2 - 6e-5) - 0.2) / DT * DT);
+    assert!(burn <= 6e-5 * (1.0 + 1e-9), "{burn}");
+    assert_eq!(run(Some(record.clone())).to_bits(), (burn / 5e-5).to_bits());
+    // Without the record the network's rate counts, capped by the actual
+    // drop.
+    let actual = 0.2 - b.x.get(C12, 4);
+    assert_eq!(run(None).to_bits(), (actual / 5e-5).to_bits());
+    // A record of another try (another step) is not this try's.
+    let mut other = record.clone();
+    other.key = Some((a.age, 2.0 * DT));
+    assert_eq!(run(Some(other)).to_bits(), (actual / 5e-5).to_bits());
+    // A cell the split did not burn keeps the network's rate.
+    let mut cold = record;
+    cold.cells[4] = false;
+    assert_eq!(run(Some(cold)).to_bits(), (actual / 5e-5).to_bits());
+}
+
+#[test]
 fn helium_luminosity_limit_honours_lg_l_he_burn_min_of_c13_pocket() {
     // check_lgL (timestep.f90:989-1095): lgL_He from 2.1 to 2.2 against
     // delta_lgL_He_limit 0.025: relative excess 3, ratio 1 / 0.9^3.

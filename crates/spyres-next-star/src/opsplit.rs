@@ -88,6 +88,10 @@ pub struct SplitTry {
     /// Burned mass fractions, equal to the start composition outside
     /// `cells`.
     pub x_burned: SpeciesMajor,
+    /// The mass fractions the cells were burned from (the try's start):
+    /// `(x_burned - x_start) / dt` is MESA's `dxdt_nuc` of a split cell
+    /// for `check_dX_nuc_drop` (`struct_burn_mix.f90:1132-1134`).
+    pub x_start: SpeciesMajor,
     /// `ln rho` and `ln T` the cells were burned at (the try's start).
     pub ln_rho: Vec<f64>,
     /// See [`SplitTry::ln_rho`].
@@ -235,6 +239,7 @@ impl OpSplit {
             .map(|lt| Exact::exp(*lt) >= min_t)
             .collect();
         let hot: Vec<usize> = (0..nz).filter(|&k| cells[k]).collect();
+        let x_start = state.x.clone();
         let starts: Vec<Vec<f64>> = hot
             .iter()
             .map(|&k| (0..ns).map(|s| state.x.get(s, k)).collect())
@@ -300,6 +305,7 @@ impl OpSplit {
             cells,
             avg_eps,
             x_burned,
+            x_start,
             ln_rho: state.ln_rho.clone(),
             ln_t: state.ln_t.clone(),
             max_steps,
