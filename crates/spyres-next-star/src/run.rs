@@ -1882,6 +1882,25 @@ pub fn wind_mass_rate_with<P: MathPolicy>(
     }))
 }
 
+/// Builds a [`MassRate`] from a prescribed rate in `Msun yr^-1` using the
+/// normalized surface composition of `s`; `0.0` returns `None`.
+pub(crate) fn mass_rate_from_msun_yr(
+    mass_change_msun_yr: f64,
+    s: &State,
+) -> Option<MassRate> {
+    if mass_change_msun_yr == 0.0 {
+        return None;
+    }
+    let n = s.x.n_species();
+    let x: Vec<f64> = (0..n).map(|i| s.x.get(i, 0)).collect();
+    let sum: f64 = x.iter().sum();
+    Some(MassRate {
+        mdot: mass_change_msun_yr * (M_SUN / YEAR),
+        accreted_x: x.iter().map(|v| v / sum).collect(),
+        accreted_j: 0.0,
+    })
+}
+
 /// [`wind_mass_rate_with`] under [`Exact`], the engine's policy.
 ///
 /// # Errors
@@ -3038,7 +3057,11 @@ pub(crate) fn evolve_core(
             stop = why;
             break;
         }
-        if !edit.is_empty() {
+        if let Some(mc) = edit.mass_change_msun_yr {
+            let rate = mass_rate_from_msun_yr(mc, engine.state());
+            engine.set_mass_rate(rate)?;
+        }
+        if edit.state.is_some() || edit.max_dt.is_some() {
             // The hook's change to the accepted state, put in through the
             // engine's own snapshot and restore so every input of the next
             // step is defined again (`Engine::restore`).

@@ -459,6 +459,11 @@ pub(crate) const START_ONLY: &[&str] = &[
     "limit_initial_dt",
     "years_for_initial_dt",
     "seconds_for_initial_dt",
+    "relax_initial_mass",
+    "relax_initial_mass_to_remove_h_env",
+    "extra_mass_retained_by_remove_h_env",
+    "new_mass",
+    "lg_max_abs_mdot",
     // Read only when a start model's composition is built: the pre-main-
     // sequence and initial models and set_uniform_initial_composition
     // (run_star_support.f90:1665, 1694, 2232).

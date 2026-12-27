@@ -346,12 +346,18 @@ pub struct StepEdit {
     pub state: Option<State>,
     /// A cap on the next step (s).
     pub max_dt: Option<f64>,
+    /// An external mass-change rate (`Msun yr^-1`, positive for accretion,
+    /// negative for loss; `0.0` clears it), applied via
+    /// `Engine::set_mass_rate` without triggering a state restore.
+    pub mass_change_msun_yr: Option<f64>,
 }
 
 impl StepEdit {
     /// Whether the edit changes nothing.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.state.is_none() && self.max_dt.is_none()
+        self.state.is_none()
+            && self.max_dt.is_none()
+            && self.mass_change_msun_yr.is_none()
     }
 }

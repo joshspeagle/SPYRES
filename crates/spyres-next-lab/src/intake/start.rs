@@ -26,6 +26,18 @@ use spyres_turb::{MltOption, SemiconvectionOption};
 
 use super::Report;
 
+/// Resolved `&star_job` mass-relaxation request for a [`SavedModSpec`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RelaxMassSpec {
+    /// Target mass `new_mass` (`Msun`) when `relax_initial_mass = .true.`.
+    pub new_mass: Option<f64>,
+    /// `extra_mass_retained_by_remove_H_env` (`Msun`, default `5e-3`) when
+    /// `relax_initial_mass_to_remove_H_env = .true.`.
+    pub remove_h_env_extra: Option<f64>,
+    /// `lg_max_abs_mdot` (`log10(Msun yr^-1)`, default `-100.0`).
+    pub lg_max_abs_mdot: f64,
+}
+
 /// Resolved `.mod` file and `&star_job` overrides for a native start.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SavedModSpec {
@@ -33,6 +45,9 @@ pub struct SavedModSpec {
     pub path: PathBuf,
     /// `&star_job` overrides mapped into [`StartOverrides`].
     pub overrides: StartOverrides,
+    /// Optional pre-evolution mass relaxation (`relax_initial_mass` or
+    /// `relax_initial_mass_to_remove_H_env`).
+    pub relax_mass: Option<RelaxMassSpec>,
 }
 
 /// Parsed default ZAMS start request before catalog path resolution.
@@ -788,7 +803,80 @@ pub fn parse_saved_mod(
     let path = resolve_mod_file(case_dir, raw_file)
         .unwrap_or_else(|| case_dir.join(raw_file));
     let overrides = parse_start_overrides(report)?;
-    Ok(Some(SavedModSpec { path, overrides }))
+    let relax_mass = parse_relax_mass(report)?;
+    Ok(Some(SavedModSpec {
+        path,
+        overrides,
+        relax_mass,
+    }))
+}
+
+fn parse_job_optional_f64(
+    report: &Report,
+    name: &str,
+) -> Result<Option<f64>, String> {
+    let Some(raw) = job_value(report, name) else {
+        return Ok(None);
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed == "(unset)" || trimmed == "(default)" {
+        return Ok(None);
+    }
+    let val = trimmed
+        .replace(['D', 'd'], "E")
+        .parse::<f64>()
+        .map_err(|e| {
+            format!("&star_job {name} = {raw:?} is not a valid number ({e})")
+        })?;
+    if !val.is_finite() {
+        return Err(format!("&star_job {name} = {raw:?} must be finite"));
+    }
+    Ok(Some(val))
+}
+
+fn parse_relax_mass(report: &Report) -> Result<Option<RelaxMassSpec>, String> {
+    let do_mass = job_bool(report, "relax_initial_mass");
+    let do_rm_h = job_bool(report, "relax_initial_mass_to_remove_h_env");
+    if !do_mass && !do_rm_h {
+        return Ok(None);
+    }
+    if do_mass && do_rm_h {
+        return Err("&star_job relax_initial_mass and \
+             relax_initial_mass_to_remove_H_env cannot both be .true."
+            .to_owned());
+    }
+    let lg_max_abs_mdot =
+        parse_job_optional_f64(report, "lg_max_abs_mdot")?.unwrap_or(-100.0);
+    if do_mass {
+        let new_mass = parse_required_f64(report, "new_mass")?;
+        if new_mass <= 0.0 {
+            return Err(format!(
+                "&star_job new_mass = {new_mass} must be positive"
+            ));
+        }
+        Ok(Some(RelaxMassSpec {
+            new_mass: Some(new_mass),
+            remove_h_env_extra: None,
+            lg_max_abs_mdot,
+        }))
+    } else {
+        let extra = parse_job_optional_f64(
+            report,
+            "extra_mass_retained_by_remove_h_env",
+        )?
+        .unwrap_or(5e-3);
+        if extra < 0.0 {
+            return Err(format!(
+                "&star_job extra_mass_retained_by_remove_H_env = {extra} \
+                 must be >= 0"
+            ));
+        }
+        Ok(Some(RelaxMassSpec {
+            new_mass: None,
+            remove_h_env_extra: Some(extra),
+            lg_max_abs_mdot,
+        }))
+    }
 }
 
 fn validate_common_start_gates(
@@ -818,9 +906,15 @@ fn validate_common_start_gates(
         ));
     }
     for l in report.lines.iter().filter(|l| l.group == "star_job") {
+        let allowed_mod = mode == "STAR_START=mod"
+            && matches!(
+                l.name.as_str(),
+                "relax_initial_mass" | "relax_initial_mass_to_remove_h_env"
+            );
         if (l.name.starts_with("relax_initial_")
             || l.name.starts_with("near_zams_relax_"))
             && l.value.trim().eq_ignore_ascii_case(".true.")
+            && !allowed_mod
             && !matches!(
                 l.class,
                 super::Class::Inert(_) | super::Class::InertByCase(_)
@@ -1626,6 +1720,63 @@ mod tests {
         assert_eq!(parsed.overrides.set_initial_age_yr, Some(150.0));
         assert_eq!(parsed.overrides.set_initial_dt_yr, Some(2000.0));
         assert_eq!(parsed.overrides.set_initial_number_retries, Some(0));
+    }
+
+    #[test]
+    fn parse_saved_mod_handles_relax_mass_and_remove_h_env() {
+        let dir = std::env::temp_dir()
+            .join(format!("spyres-relax-mass-intake-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let mod_path = dir.join("m.mod");
+        std::fs::write(&mod_path, "dummy").unwrap();
+        let h = &dir.join("inlist_header");
+
+        let he_wd = report(&[
+            ("load_saved_model", ".true."),
+            ("load_model_filename", "'m.mod'"),
+            ("relax_initial_mass", ".true."),
+            ("new_mass", "0.15"),
+            ("lg_max_abs_mdot", "-7"),
+        ]);
+        let spec = parse_saved_mod(h, &he_wd).unwrap().expect("he_wd");
+        let rm = spec.relax_mass.expect("relax_mass");
+        assert_eq!(rm.new_mass, Some(0.15));
+        assert_eq!(rm.remove_h_env_extra, None);
+        assert_eq!(rm.lg_max_abs_mdot, -7.0);
+        validate_saved_mod_start(&he_wd, Some(&spec)).expect("allowed on mod");
+
+        let sdb = report(&[
+            ("load_saved_model", ".true."),
+            ("load_model_filename", "'m.mod'"),
+            ("relax_initial_mass_to_remove_h_env", ".true."),
+            ("extra_mass_retained_by_remove_h_env", "5d-3"),
+            ("lg_max_abs_mdot", "-1"),
+        ]);
+        let spec2 = parse_saved_mod(h, &sdb).unwrap().expect("sdb");
+        let rm2 = spec2.relax_mass.expect("relax_mass");
+        assert_eq!(rm2.new_mass, None);
+        assert_eq!(rm2.remove_h_env_extra, Some(5e-3));
+        assert_eq!(rm2.lg_max_abs_mdot, -1.0);
+        validate_saved_mod_start(&sdb, Some(&spec2)).expect("allowed on mod");
+
+        let bad_missing = report(&[
+            ("load_saved_model", ".true."),
+            ("load_model_filename", "'m.mod'"),
+            ("relax_initial_mass", ".true."),
+        ]);
+        assert!(parse_saved_mod(h, &bad_missing)
+            .unwrap_err()
+            .contains("new_mass"));
+
+        let bad_both = report(&[
+            ("load_saved_model", ".true."),
+            ("load_model_filename", "'m.mod'"),
+            ("relax_initial_mass", ".true."),
+            ("new_mass", "0.2"),
+            ("relax_initial_mass_to_remove_h_env", ".true."),
+        ]);
+        assert!(parse_saved_mod(h, &bad_both).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn zams_report(job: &[(&str, &str)], controls: &[(&str, &str)]) -> Report {

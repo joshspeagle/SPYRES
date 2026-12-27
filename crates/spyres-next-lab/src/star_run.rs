@@ -434,18 +434,18 @@ pub fn run_with(
         Some(crate::intake::start::StartSource::SavedMod { spec, .. }) => {
             let mod_net =
                 spyres_next_star::init_mod::read_mod_net_name(&spec.path)?;
-            if !spec.overrides.net_change {
+            let mut loaded = if !spec.overrides.net_change {
                 cfg.set_network(&mod_net);
                 let sp = Species::of_net_in_dir(
                     &cfg.net_name,
                     cfg.special_rates.dir.as_deref(),
                 )
                 .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
-                Some(spyres_next_star::init_mod::load_mod_file(
+                spyres_next_star::init_mod::load_mod_file(
                     &spec.path,
                     &sp,
                     &spec.overrides,
-                )?)
+                )?
             } else if mod_net != cfg.net_name {
                 let target_sp = Species::of_net_in_dir(
                     &cfg.net_name,
@@ -486,19 +486,58 @@ pub fn run_with(
                     &spec.overrides,
                     &mlt_d,
                 )?;
-                Some(lm)
+                lm
             } else {
                 let sp = Species::of_net_in_dir(
                     &cfg.net_name,
                     cfg.special_rates.dir.as_deref(),
                 )
                 .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
-                Some(spyres_next_star::init_mod::load_mod_file(
+                spyres_next_star::init_mod::load_mod_file(
                     &spec.path,
                     &sp,
                     &spec.overrides,
-                )?)
+                )?
+            };
+            if let Some(rm) = &spec.relax_mass {
+                use spyres_next_star::relax::RelaxOp as _;
+                let target_msun = match rm.new_mass {
+                    Some(m) => m,
+                    None => {
+                        let sp = Species::of_net_in_dir(
+                            &cfg.net_name,
+                            cfg.special_rates.dir.as_deref(),
+                        )
+                        .map_err(|e| {
+                            format!("network {}: {e}", cfg.net_name)
+                        })?;
+                        spyres_next_star::relax_ops::RelaxMass::target_for_remove_h_env(
+                            &loaded.state,
+                            &sp,
+                            rm.remove_h_env_extra.unwrap_or(5e-3),
+                            cfg.report,
+                        )?
+                    }
+                };
+                let mut op = spyres_next_star::relax_ops::RelaxMass::new(
+                    target_msun,
+                    rm.lg_max_abs_mdot,
+                );
+                let (ro, _) = spyres_next_star::relax::relax::<Exact>(
+                    &cfg,
+                    loaded.state,
+                    &mut op,
+                )?;
+                eprintln!(
+                    "relax {}: {} steps, wall {:.2} s ({})",
+                    op.name(),
+                    ro.steps,
+                    ro.wall_s,
+                    ro.stop
+                );
+                loaded.state = ro.final_state;
             }
+            Some(loaded)
         }
         Some(crate::intake::start::StartSource::Zams { spec, .. }) => {
             let sp = Species::of_net_in_dir(
@@ -2833,6 +2872,7 @@ mod tests {
             spec: SavedModSpec {
                 path: "m.mod".into(),
                 overrides: StartOverrides::default(),
+                relax_mass: None,
             },
             note: String::new(),
         };
