@@ -2176,6 +2176,11 @@ pub const NAMED: &[(&str, &str)] = &[
     ("controls", "do_wd_sedimentation_heating"),
     ("star_job", "change_net"),
     ("star_job", "use_3a_fl87"),
+    ("star_job", "use_special_weak_rates"),
+    ("star_job", "special_weak_states_file"),
+    ("star_job", "special_weak_transitions_file"),
+    ("star_job", "ion_coulomb_corrections"),
+    ("star_job", "electron_coulomb_corrections"),
     ("star_job", "change_initial_net"),
     ("star_job", "new_net_name"),
     ("star_job", "adjust_abundances_for_new_isos"),
@@ -3122,6 +3127,64 @@ pub fn classify(
                 }
                 None => Some(refused(name, "use_3a_fl87 must be logical")),
             },
+            "use_special_weak_rates"
+            | "special_weak_states_file"
+            | "special_weak_transitions_file"
+            | "ion_coulomb_corrections"
+            | "electron_coulomb_corrections" => {
+                let use_sw = match flag(get("use_special_weak_rates")) {
+                    Some(b) => b,
+                    None => {
+                        return Some(refused(
+                            "use_special_weak_rates",
+                            "use_special_weak_rates must be logical",
+                        ));
+                    }
+                };
+                let ion = text(get("ion_coulomb_corrections"));
+                let electron = text(get("electron_coulomb_corrections"));
+                if let Err(why) =
+                    spyres_next_net::provider::validate_coulomb_options(
+                        &ion, &electron,
+                    )
+                {
+                    return Some(refused(name, &why));
+                }
+                if !use_sw {
+                    const OFF: &str = "used only with use_special_weak_rates = .true. (eval_coulomb.f90 / eval_ecapture.f90)";
+                    return Some(if at_default(name) {
+                        Class::AtDefault(OFF)
+                    } else {
+                        Class::Inert(OFF)
+                    });
+                }
+                let resolve = |raw: String| -> String {
+                    let s = raw.trim_end();
+                    let p = std::path::Path::new(s);
+                    if p.is_relative() {
+                        if let Some(dir) = v.case_dir() {
+                            return dir.join(p).to_string_lossy().into_owned();
+                        }
+                    }
+                    s.to_owned()
+                };
+                let states_file = resolve(text(get("special_weak_states_file")));
+                let transitions_file =
+                    resolve(text(get("special_weak_transitions_file")));
+                cfg.special_weak_rates = Some(
+                    spyres_next_net::provider::SpecialWeakRatesSpec {
+                        states_file: states_file.clone(),
+                        transitions_file: transitions_file.clone(),
+                        ion_coulomb: ion.trim_end().to_owned(),
+                        electron_coulomb: electron.trim_end().to_owned(),
+                    },
+                );
+                Some(Class::Honoured(format!(
+                    "special weak rates (use_special_weak_rates=.true., states={states_file}, transitions={transitions_file}, ion={}, electron={})",
+                    ion.trim_end(),
+                    electron.trim_end()
+                )))
+            }
             "adjust_abundances_for_new_isos" => match flag(get(name)) {
                 Some(b) => Some(Class::Honoured(format!(
                     "set_new_abundances adjust_abundances_for_new_isos = {b} (adjust_xyz.f90)"

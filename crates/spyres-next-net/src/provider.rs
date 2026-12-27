@@ -166,7 +166,109 @@ enum Fill {
     Full,
 }
 
+/// Special weak-rate (`do_ecapture`) and Coulomb-screening controls from
+/// `&star_job` (`star/defaults/star_job.defaults:2708-2797`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpecialWeakRatesSpec {
+    /// `special_weak_states_file`.
+    pub states_file: String,
+    /// `special_weak_transitions_file`.
+    pub transitions_file: String,
+    /// `ion_coulomb_corrections` (`'none'`, `'DGC1973'`, `'I1993'`, `'PCR2009'`).
+    pub ion_coulomb: String,
+    /// `electron_coulomb_corrections` (`'none'`, `'ThomasFermi'`, `'Itoh2002'`).
+    pub electron_coulomb: String,
+}
+
+/// Validates `ion_coulomb_corrections` and `electron_coulomb_corrections`
+/// against MESA's exact case-sensitive options (`rates_lib.f90:930-971`).
+///
+/// # Errors
+/// When either option string is invalid.
+pub fn validate_coulomb_options(
+    ion: &str,
+    electron: &str,
+) -> Result<(), String> {
+    spyres_rates::CoulombMuiOption::from_star_job_option(ion)
+        .map_err(|e| e.to_string())?;
+    spyres_rates::CoulombVsOption::from_star_job_option(electron)
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn load_special_weak(
+    spec: &SpecialWeakRatesSpec,
+    search_dir: Option<&std::path::Path>,
+) -> Result<Arc<spyres_rates::SpecialWeakRates>, CompileError> {
+    let which_mui =
+        spyres_rates::CoulombMuiOption::from_star_job_option(&spec.ion_coulomb)
+            .map_err(|e| CompileError(e.to_string()))?;
+    let which_vs = spyres_rates::CoulombVsOption::from_star_job_option(
+        &spec.electron_coulomb,
+    )
+    .map_err(|e| CompileError(e.to_string()))?;
+    let resolve = |f: &str| {
+        let p = std::path::Path::new(f.trim_end());
+        if p.is_relative() {
+            if let Some(d) = search_dir {
+                return d.join(p);
+            }
+        }
+        p.to_path_buf()
+    };
+    let tables = spyres_rates::EcaptureTables::load_special_weak_files(
+        resolve(&spec.states_file),
+        resolve(&spec.transitions_file),
+    )
+    .map_err(|e| CompileError(e.to_string()))?;
+    Ok(Arc::new(spyres_rates::SpecialWeakRates {
+        tables,
+        which_mui,
+        which_vs,
+    }))
+}
+
 impl CompiledNetwork {
+    /// As [`CompiledNetwork::from_name_with_table_files`], optionally
+    /// attaching `special_weak_rates` (`do_ecapture`, `use_special_weak_rates`)
+    /// and its Coulomb corrections. Skips the cached `NetImage` when
+    /// `special_weak` is `Some`.
+    ///
+    /// # Errors
+    /// As [`CompiledNetwork::from_name_with_table_files`], or when the
+    /// Coulomb options or special weak-rate files are invalid.
+    pub fn from_name_in_dir_with_special_weak(
+        net_name: &str,
+        files: &[(String, String)],
+        search_dir: Option<&std::path::Path>,
+        balance: A21Balance,
+        special_weak: Option<&SpecialWeakRatesSpec>,
+    ) -> Result<Self, CompileError> {
+        let Some(sw_spec) = special_weak else {
+            return Self::from_name_with_table_files(
+                net_name, files, search_dir, balance,
+            );
+        };
+        let sw = load_special_weak(sw_spec, search_dir)?;
+        let mut tables = Vec::with_capacity(files.len());
+        for (rxn, file) in files {
+            let t = RateTable1D::resolve_and_load(file, search_dir).map_err(
+                |e| {
+                    CompileError(format!(
+                        "filename_of_special_rate '{file}' for '{rxn}': {e}"
+                    ))
+                },
+            )?;
+            tables.push((rxn.clone(), Arc::new(t)));
+        }
+        let mut g = NetGeneralInfo::from_name_or_dir_with_rate_overrides(
+            net_name, search_dir, &tables,
+        )
+        .map_err(|e| CompileError(e.to_string()))?;
+        g.special_weak_rates = Some(sw);
+        Self::new_with(Arc::new(g), balance)
+    }
+
     /// Loads the MESA network file `net_name` (for example `"basic.net"`)
     /// from the installed data and compiles it.
     ///
