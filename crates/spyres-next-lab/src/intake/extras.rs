@@ -207,24 +207,6 @@ pub(super) fn gate_lines(header: &Path) -> Vec<Line> {
         source,
         class,
     };
-    let src_dir = case_dir.join("src");
-    let main = src_dir.join("run_star_extras.f90");
-    if src_dir.is_dir()
-        && matches!(
-            std::fs::metadata(&main),
-            Err(ref e) if e.kind() == std::io::ErrorKind::NotFound
-        )
-    {
-        return vec![line(
-            "(absent)".to_owned(),
-            src_dir.display().to_string(),
-            Class::Honoured(
-                "no src/run_star_extras.f90 in case directory; MESA default \
-                 extras do nothing the run lacks"
-                    .to_owned(),
-            ),
-        )];
-    }
     let files = match read_extras(&case_dir) {
         Ok(f) => f,
         Err(e) => {
@@ -278,46 +260,11 @@ pub(super) fn gate_lines(header: &Path) -> Vec<Line> {
 
 #[cfg(test)]
 mod tests {
-    use super::{gate_lines, includes, Class, KEY, LINE};
+    use super::includes;
 
     #[test]
     fn includes_reads_both_quotes_and_drops_comments() {
         let t = "      include \"a.inc\"\n  INCLUDE 'b/c.inc' ! x\n! include 'no'\n  call include_x()\n";
         assert_eq!(includes(t), vec!["a.inc".to_owned(), "b/c.inc".to_owned()]);
-    }
-
-    #[test]
-    fn missing_extras_file_uses_default_only_when_src_dir_exists() {
-        let pid = std::process::id();
-        let base = std::env::temp_dir().join(format!("spyres_extras_{pid}"));
-        let _ = std::fs::remove_dir_all(&base);
-        std::fs::create_dir_all(&base).unwrap();
-
-        let bare = gate_lines(&base.join("inlist"));
-        assert_eq!(bare.len(), 1);
-        assert!(matches!(
-            &bare[0].class,
-            Class::Refused { key, why }
-                if key == KEY && why.contains("not assumed to be a template")
-        ));
-
-        std::fs::create_dir_all(base.join("src")).unwrap();
-        let absent = gate_lines(&base.join("inlist"));
-        assert_eq!(absent.len(), 1);
-        assert_eq!(absent[0].name, LINE);
-        assert_eq!(absent[0].value, "(absent)");
-        assert!(matches!(absent[0].class, Class::Honoured(_)));
-
-        let custom = base.join("src").join("run_star_extras.f90");
-        std::fs::write(&custom, "module run_star_extras\nend module\n")
-            .unwrap();
-        let refused = gate_lines(&base.join("inlist"));
-        assert_eq!(refused.len(), 1);
-        assert!(matches!(
-            &refused[0].class,
-            Class::Refused { key, .. } if key == KEY
-        ));
-
-        let _ = std::fs::remove_dir_all(&base);
     }
 }

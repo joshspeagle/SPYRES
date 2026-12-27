@@ -61,7 +61,12 @@ impl MakeSdb {
         })
     }
 
-    fn guard_winds(&self) -> Result<(), String> {
+    /// Checks that `reimers_scaling_factor` is `0.0` (the unreachable retry
+    /// branch condition at `src/run_star_extras.f90:108-111`).
+    ///
+    /// # Errors
+    /// Returns an error naming `src/run_star_extras.f90:111` if non-zero.
+    pub fn guard_winds(&self) -> Result<(), String> {
         if self.reimers_scaling_factor == 0.0 {
             Ok(())
         } else {
