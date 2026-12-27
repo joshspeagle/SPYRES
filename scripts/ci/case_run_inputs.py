@@ -50,7 +50,7 @@ STOCK_WORK_CASES: dict[tuple[str, str], int] = {
 # determinism mode: most 1-thread/4-thread pairs one job may run.
 MAX_REPEAT = 50
 # Time added to the case budget for the build artifact download, the data
-# fetch and the post-step uploads (CLAUDE.md: at least 45 minutes headroom).
+# fetch and the post-step uploads (governance rules: at least 45 minutes headroom).
 HEADROOM_MIN = 45
 # One hosted job runs at most 360 minutes; keep 5 of them spare, as
 # mesa-overlay.yml does (scripts/ci/mesa_overlay_inputs.py).

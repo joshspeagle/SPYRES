@@ -644,7 +644,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.engine_runs == 'true'
     runs-on: ${{ matrix.os }}
-    # #682: macOS release suite runs ~51-54m; keep >= 45m headroom (105m) per CLAUDE.md.
+    # #682: macOS release suite runs ~51-54m; keep >= 45m headroom (105m) per .claude/rules/verification-and-governance.md.
     timeout-minutes: 105
     strategy:
       fail-fast: false
