@@ -535,8 +535,17 @@ pub fn run_with(
             })
             .unwrap_or(1)
     };
+    // MESA's `steps_to_take_before_terminate >= 0` sets
+    // `max_model_number = model_number + steps_to_take_before_terminate`
+    // (`run_star_support.f90:2014-2019`).
+    let effective_max_model = case.as_ref().and_then(|c| {
+        c.stops
+            .steps_to_take_before_terminate
+            .map(|n| first_model.saturating_sub(1).saturating_add(n))
+            .or(c.stops.max_model_number)
+    });
     // MESA stops once the model number reaches `max_model_number`.
-    let max_steps = match case.as_ref().and_then(|c| c.stops.max_model_number) {
+    let max_steps = match effective_max_model {
         Some(m) => arg_max_steps.min(max_steps_for_model_limit(first_model, m)),
         None => arg_max_steps,
     };

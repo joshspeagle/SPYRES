@@ -19,6 +19,10 @@ mod velocity;
 pub struct CaseStops {
     /// `max_model_number` (`None`: no limit).
     pub max_model_number: Option<u64>,
+    /// `&star_job steps_to_take_before_terminate` (`None`: unset or `< 0`).
+    /// When `Some(n)`, sets `max_model_number = model_number + n`
+    /// (`run_star_support.f90:2014-2019`).
+    pub steps_to_take_before_terminate: Option<u64>,
 }
 
 /// Effective values of the case, by group and name, defaults included.
@@ -1606,6 +1610,10 @@ pub const NAMED: &[(&str, &str)] = &[
     ("star_job", "change_initial_net"),
     ("star_job", "new_net_name"),
     ("star_job", "adjust_abundances_for_new_isos"),
+    ("star_job", "steps_to_take_before_terminate"),
+    ("star_job", "remove_initial_center_by_temperature"),
+    ("star_job", "remove_center_adjust_l_center"),
+    ("star_job", "remove_center_set_zero_v_center"),
     ("controls", "lgt_lo_for_set_new_abundances"),
     ("controls", "lgt_hi_for_set_new_abundances"),
     ("kap", "zbase"),
@@ -2419,6 +2427,63 @@ pub fn classify(
                 None => Some(refused(
                     name,
                     "adjust_abundances_for_new_isos must be logical",
+                )),
+            },
+            "steps_to_take_before_terminate" => match get(name) {
+                Some(ControlValue::Integer(n)) if n >= 0 => {
+                    #[allow(clippy::cast_sign_loss)]
+                    {
+                        stops.steps_to_take_before_terminate = Some(n as u64);
+                    }
+                    Some(Class::Honoured(format!(
+                        "sets max_model_number = model_number + {n} \
+                         (run_star_support.f90:2014-2019)"
+                    )))
+                }
+                Some(ControlValue::Integer(_)) => Some(Class::Inert(
+                    "negative steps_to_take_before_terminate disables the \
+                     relative model limit (star_job.defaults:570)",
+                )),
+                _ => Some(refused(
+                    name,
+                    "steps_to_take_before_terminate must be an integer",
+                )),
+            },
+            "remove_initial_center_by_temperature" => match real(get(name)) {
+                Some(t) if t.is_finite() && t > 0.0 => {
+                    Some(Class::Honoured(format!(
+                        "removes inner zones with T >= {t:e} K into \
+                         State::inner (remove_shells.f90:75-93, 609-700)"
+                    )))
+                }
+                Some(t) if t.is_finite() && t >= 0.0 => Some(Class::Inert(
+                    "remove_initial_center_by_temperature = 0 disables \
+                     center removal (star_job.defaults:2046)",
+                )),
+                _ => Some(refused(
+                    name,
+                    "remove_initial_center_by_temperature must be finite \
+                     and >= 0",
+                )),
+            },
+            "remove_center_adjust_l_center" => match flag(get(name)) {
+                Some(b) => Some(Class::Honoured(format!(
+                    "remove_center sets L_center = L(k) when true: {b} \
+                     (remove_shells.f90:665)"
+                ))),
+                None => Some(refused(
+                    name,
+                    "remove_center_adjust_L_center must be logical",
+                )),
+            },
+            "remove_center_set_zero_v_center" => match flag(get(name)) {
+                Some(b) => Some(Class::Honoured(format!(
+                    "remove_center zeroes v_center when true: {b} \
+                     (remove_shells.f90:681)"
+                ))),
+                None => Some(refused(
+                    name,
+                    "remove_center_set_zero_v_center must be logical",
                 )),
             },
             n if TAU_FACTOR_CONTROLS.contains(&n) && !at_default(n) => Some(match tau_factor(v) {

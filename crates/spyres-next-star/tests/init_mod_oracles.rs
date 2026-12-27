@@ -11,7 +11,8 @@ use spyres_next_star::consts::{FOUR_PI, M_SUN, YEAR};
 use spyres_next_star::conv_speed::{self, MLT_VC};
 use spyres_next_star::init_mod::{
     decode_file_type, load_mod_file, load_mod_str, parse_fortran_f64,
-    read_mod_net_name, yrs_for_init_timestep, StartOverrides,
+    read_mod_net_name, remove_initial_center_by_temperature,
+    yrs_for_init_timestep, StartOverrides,
 };
 use spyres_next_star::mlt::MltOption;
 use spyres_next_star::run::{evolve, load_speeds, load_start_for};
@@ -1145,4 +1146,123 @@ fn level1_six_cases_net_change_and_drop_match_frozen_bits() {
              max_rel={max_rel:.3e} first_diff={first_diff:?}"
         );
     }
+}
+
+#[test]
+fn remove_initial_center_by_temperature_matches_mesa_geometry() {
+    let sp = Species::of_net_name("basic.net").expect("basic.net");
+    let xmstar = 1.0_f64 * M_SUN;
+    let m_center0 = 0.2_f64 * M_SUN;
+    let m_tot_msun = 1.2_f64;
+    let l_center0 = 1.5e33_f64;
+    let t_vals = [5.0e5_f64, 1.5e6, 2.1e6, 5.0e6];
+    let lnt: Vec<f64> = t_vals.iter().map(|t| t.ln()).collect();
+    let mod_text = format!(
+        "\
+! synthetic 4-zone model for remove_initial_center_by_temperature
+44 -- v and mlt_vc
+M/Msun      {m_tot_msun:.16e}
+model_number                   10
+star_age      1.0000000000000000D+06
+initial_z     2.0000000000000000D-02
+n_shells                        4
+net_name   'basic.net'
+species                         8
+xmstar      {xmstar:.16e}
+R_center    1.0000000000000000D+09
+L_center    {l_center0:.16e}
+v_center    0.0000000000000000D+00
+total_energy -1.0000000000000000D+48
+cumulative_energy_error  0.0000000000000000D+00
+num_retries                     0
+
+lnd lnT lnR L dq v mlt_vc h1 he3 he4 c12 n14 o16 ne20 mg24
+1 -1.0D+01 {:.16e} 2.50D+01 4.0D+33 1.0D-01 -1.0D+02 1.0D+04 0.70 0.0 0.28 0.004 0.001 0.01 0.002 0.003
+2 -8.0D+00 {:.16e} 2.40D+01 3.0D+33 2.0D-01 -2.0D+02 2.0D+04 0.65 0.0 0.33 0.004 0.001 0.01 0.002 0.003
+3 -6.0D+00 {:.16e} 2.30D+01 2.0D+33 3.0D-01 3.5D+02 3.0D+04 0.50 0.0 0.48 0.004 0.001 0.01 0.002 0.003
+4 -4.0D+00 {:.16e} 2.20D+01 1.0D+33 4.0D-01 4.5D+02 4.0D+04 0.30 0.0 0.68 0.004 0.001 0.01 0.002 0.003
+
+        previous model
+               previous n_shells                             4
+           previous mass (grams)     {:.16e}
+              timestep (seconds)     1.0000000000000000D+12
+               dt_next (seconds)     1.0000000000000000D+12
+",
+        lnt[0],
+        lnt[1],
+        lnt[2],
+        lnt[3],
+        m_tot_msun * M_SUN,
+    );
+
+    let base =
+        load_mod_str(&mod_text, &sp, &StartOverrides::default()).expect("base");
+    let orig_dm = base.state.dm.clone();
+    let orig_x0: Vec<f64> = base.state.x.species(0).to_vec();
+    let orig_vc = base.state.field(MLT_VC).expect("mlt_vc").values.clone();
+
+    // Default flags: adjust_L_center=true, set_zero_v_center=false.
+    let ov = StartOverrides {
+        remove_initial_center_by_temperature: Some(2.0e6),
+        ..StartOverrides::default()
+    };
+    let trimmed = load_mod_str(&mod_text, &sp, &ov).expect("trimmed");
+    assert_eq!(trimmed.state.n_zones(), 2);
+    assert_eq!(trimmed.header.n_shells, 2);
+    let expected_m_center = m_center0 + (orig_dm[3] + orig_dm[2]);
+    let expected_xmstar = orig_dm[1] + orig_dm[0];
+    assert!(
+        (trimmed.state.inner.m - expected_m_center).abs()
+            <= 1.0e-15 * expected_m_center
+    );
+    assert!(
+        (trimmed.header.xmstar.expect("xmstar") - expected_xmstar).abs()
+            <= 1.0e-15 * expected_xmstar
+    );
+    assert_eq!(trimmed.state.inner.r, base.state.ln_r[2].exp());
+    assert_eq!(trimmed.header.r_center, base.state.ln_r[2].exp());
+    assert_eq!(trimmed.state.inner.l, base.state.lum[2]);
+    assert_eq!(trimmed.header.l_center, base.state.lum[2]);
+    assert_eq!(trimmed.header.v_center, 3.5e2);
+    assert_eq!(trimmed.state.dm, &orig_dm[..2]);
+    assert_eq!(trimmed.state.x.species(0), &orig_x0[..2]);
+    assert_eq!(trimmed.state.vel.as_deref(), Some(&[-1.0e2, -2.0e2][..]));
+    assert_eq!(
+        trimmed.state.field(MLT_VC).expect("mlt_vc").values,
+        &orig_vc[..2]
+    );
+
+    // adjust_L_center=false, set_zero_v_center=true.
+    let mut keep_l = base.clone();
+    let removed =
+        remove_initial_center_by_temperature(&mut keep_l, 2.0e6, false, true)
+            .expect("keep_l");
+    assert_eq!(removed, 2);
+    assert_eq!(keep_l.state.inner.l, l_center0);
+    assert_eq!(keep_l.header.l_center, l_center0);
+    assert_eq!(keep_l.header.v_center, 0.0);
+
+    // temperature == 0.0 and k == 0 (T[0] >= T_cut) are no-ops.
+    let mut noop = base.clone();
+    assert_eq!(
+        remove_initial_center_by_temperature(&mut noop, 0.0, true, false)
+            .expect("zero"),
+        0
+    );
+    assert_eq!(
+        remove_initial_center_by_temperature(&mut noop, 4.0e5, true, false)
+            .expect("k0"),
+        0
+    );
+    assert_eq!(noop, base);
+
+    // No zone reaches T_cut -> error (MESA ierr = -1).
+    let mut too_hot = base;
+    assert!(remove_initial_center_by_temperature(
+        &mut too_hot,
+        1.0e7,
+        true,
+        false
+    )
+    .is_err());
 }

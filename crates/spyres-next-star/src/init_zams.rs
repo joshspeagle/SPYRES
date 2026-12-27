@@ -31,9 +31,9 @@ use spyres_next_num::{Exact, MathPolicy};
 use crate::consts::{M_SUN, YEAR};
 use crate::error::ToyError as StarError;
 use crate::init_mod::{
-    apply_overrides, parse_fortran_f64, parse_zone_f64,
-    remap_species_major_for_net, yrs_for_init_timestep, LoadedModel, ModHeader,
-    StartOverrides,
+    apply_overrides, apply_remove_initial_center, parse_fortran_f64,
+    parse_zone_f64, remap_species_major_for_net, yrs_for_init_timestep,
+    LoadedModel, ModHeader, StartOverrides,
 };
 use crate::species::Species;
 
@@ -743,6 +743,7 @@ fn build_zams_model(
         prev_n_shells: None,
     };
     apply_overrides(&mut loaded, &spec.overrides);
+    apply_remove_initial_center(&mut loaded, &spec.overrides)?;
     Ok(loaded)
 }
 

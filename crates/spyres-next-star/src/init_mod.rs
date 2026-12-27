@@ -198,6 +198,15 @@ pub struct StartOverrides {
     pub lgt_lo_for_set_new_abundances: Option<f64>,
     /// `lgT_hi_for_set_new_abundances` (`None` uses MESA default `5.5`).
     pub lgt_hi_for_set_new_abundances: Option<f64>,
+    /// `&star_job remove_initial_center_by_temperature` (`K`; `None` or
+    /// `<= 0` disables removal).
+    pub remove_initial_center_by_temperature: Option<f64>,
+    /// `&star_job remove_center_adjust_L_center` (`None` uses MESA default
+    /// `true`).
+    pub remove_center_adjust_l_center: Option<bool>,
+    /// `&star_job remove_center_set_zero_v_center` (`None` uses MESA default
+    /// `false`).
+    pub remove_center_set_zero_v_center: Option<bool>,
 }
 
 /// Output of [`load_mod_str`] / [`load_mod_file`].
@@ -1170,6 +1179,136 @@ fn read_prev_model_props<'a>(
     Ok(prev)
 }
 
+fn neumaier_sum_rev(values: &[f64]) -> f64 {
+    let mut sum = 0.0_f64;
+    let mut comp = 0.0_f64;
+    for &x in values.iter().rev() {
+        let t = sum + x;
+        comp += if sum.abs() >= x.abs() {
+            (sum - t) + x
+        } else {
+            (x - t) + sum
+        };
+        sum = t;
+    }
+    sum + comp
+}
+
+/// Removes inner core zones starting at the first zone from the surface where
+/// `T(k) >= temperature`, setting `State::inner` (`m`, `r`, `l`) and
+/// `ModHeader` (`n_shells`, `xmstar`, `r_center`, `l_center`, `v_center`) to
+/// match MESA `do_remove_center_by_temperature` / `do_remove_center`
+/// (`star/private/remove_shells.f90:75-93, 609-700`).
+///
+/// `State` stores canonical cell masses `dm` directly (no separate `dq`
+/// array), so truncating `dm` to `0..k` preserves the kept cell masses without
+/// MESA's `normalize_dqs` divide-and-multiply roundoff.
+///
+/// Returns the number of removed zones (`0` when `temperature == 0.0` or when
+/// zone `0` already satisfies `T(0) >= temperature`, matching MESA's
+/// `k <= 1` no-op guard).
+///
+/// # Errors
+/// Returns [`StarError::Model`] if `temperature` is negative or non-finite, if
+/// no zone reaches `temperature` (`ierr = -1`), or if a non-zeroed `vel[k]` is
+/// non-finite.
+pub fn remove_initial_center_by_temperature(
+    loaded: &mut LoadedModel,
+    temperature: f64,
+    adjust_l_center: bool,
+    set_zero_v_center: bool,
+) -> Result<usize, StarError> {
+    if !temperature.is_finite() || temperature < 0.0 {
+        return Err(StarError::Model(format!(
+            "init_mod: remove_initial_center_by_temperature = {temperature} \
+             must be finite and >= 0"
+        )));
+    }
+    if temperature == 0.0 {
+        return Ok(0);
+    }
+    let nz = loaded.state.n_zones();
+    let Some(k) = (0..nz).find(|&i| loaded.state.ln_t[i].exp() >= temperature)
+    else {
+        return Err(StarError::Model(format!(
+            "init_mod: remove_initial_center_by_temperature found no zone \
+             with T >= {temperature:e} K"
+        )));
+    };
+    if k == 0 {
+        return Ok(0);
+    }
+    let new_m_center =
+        loaded.state.inner.m + neumaier_sum_rev(&loaded.state.dm[k..]);
+    let new_xmstar = neumaier_sum_rev(&loaded.state.dm[..k]);
+    let new_r_center = loaded.state.ln_r[k].exp();
+    let new_l_center = if adjust_l_center {
+        loaded.state.lum[k]
+    } else {
+        loaded.state.inner.l
+    };
+    let new_v_center = if set_zero_v_center {
+        0.0
+    } else if let Some(vel) = &loaded.state.vel {
+        if !vel[k].is_finite() {
+            return Err(StarError::Model(format!(
+                "init_mod: non-finite center v({k}) = {} in remove_center",
+                vel[k]
+            )));
+        }
+        vel[k]
+    } else {
+        0.0
+    };
+
+    loaded.state.inner = InnerBoundary {
+        m: new_m_center,
+        r: new_r_center,
+        l: new_l_center,
+    };
+    loaded.state.dm.truncate(k);
+    loaded.state.ln_rho.truncate(k);
+    loaded.state.ln_t.truncate(k);
+    loaded.state.ln_r.truncate(k);
+    loaded.state.lum.truncate(k);
+    if let Some(vel) = &mut loaded.state.vel {
+        vel.truncate(k);
+    }
+    if let Some(j_rot) = &mut loaded.state.j_rot {
+        j_rot.truncate(k);
+    }
+    for field in &mut loaded.state.fields {
+        field.values.truncate(k);
+    }
+    let ns = loaded.state.x.n_species();
+    let mut new_x = SpeciesMajor::zeros(ns, k);
+    for s in 0..ns {
+        new_x
+            .species_mut(s)
+            .copy_from_slice(&loaded.state.x.species(s)[..k]);
+    }
+    loaded.state.x = new_x;
+
+    loaded.header.n_shells = k;
+    loaded.header.xmstar = Some(new_xmstar);
+    loaded.header.r_center = new_r_center;
+    loaded.header.l_center = new_l_center;
+    loaded.header.v_center = new_v_center;
+    Ok(nz - k)
+}
+
+pub(crate) fn apply_remove_initial_center(
+    loaded: &mut LoadedModel,
+    ov: &StartOverrides,
+) -> Result<(), StarError> {
+    if let Some(temp) = ov.remove_initial_center_by_temperature {
+        let adjust_l = ov.remove_center_adjust_l_center.unwrap_or(true);
+        let zero_v = ov.remove_center_set_zero_v_center.unwrap_or(false);
+        remove_initial_center_by_temperature(loaded, temp, adjust_l, zero_v)?;
+    }
+    Ok(())
+}
+
 pub(crate) fn apply_overrides(loaded: &mut LoadedModel, ov: &StartOverrides) {
     if let Some(age_yr) = ov.set_initial_age_yr {
         loaded.state.age = age_yr * YEAR;
@@ -1258,6 +1397,7 @@ pub fn load_mod_str_with_mlt_d(
         state,
     };
     apply_overrides(&mut loaded, overrides);
+    apply_remove_initial_center(&mut loaded, overrides)?;
     Ok(loaded)
 }
 

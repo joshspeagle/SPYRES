@@ -193,7 +193,7 @@ fn parse_optional_f64(
         return Ok(None);
     };
     let trimmed = raw.trim();
-    if trimmed.is_empty() {
+    if trimmed.is_empty() || trimmed == "(unset)" {
         return Ok(None);
     }
     let val = trimmed
@@ -223,6 +223,28 @@ fn parse_dt_override(
             "&star_job {switch_name} = .true. requires positive \
              years_for_initial_dt or seconds_for_initial_dt \
              (got years_for_initial_dt={yr:?}, seconds_for_initial_dt={sec:?})"
+        ))
+    }
+}
+
+fn parse_optional_job_bool(
+    report: &Report,
+    name: &str,
+) -> Result<Option<bool>, String> {
+    let Some(raw) = job_value(report, name) else {
+        return Ok(None);
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed == "(unset)" {
+        return Ok(None);
+    }
+    if trimmed.eq_ignore_ascii_case(".true.") {
+        Ok(Some(true))
+    } else if trimmed.eq_ignore_ascii_case(".false.") {
+        Ok(Some(false))
+    } else {
+        Err(format!(
+            "&star_job {name} = {raw:?} must be .true. or .false."
         ))
     }
 }
@@ -317,6 +339,21 @@ fn parse_start_overrides(report: &Report) -> Result<StartOverrides, String> {
             ));
         }
     }
+    if let Some(t) =
+        parse_optional_f64(report, "remove_initial_center_by_temperature")?
+    {
+        if t < 0.0 {
+            return Err(format!(
+                "&star_job remove_initial_center_by_temperature = {t} \
+                 must be >= 0"
+            ));
+        }
+        ov.remove_initial_center_by_temperature = (t > 0.0).then_some(t);
+    }
+    ov.remove_center_adjust_l_center =
+        parse_optional_job_bool(report, "remove_center_adjust_l_center")?;
+    ov.remove_center_set_zero_v_center =
+        parse_optional_job_bool(report, "remove_center_set_zero_v_center")?;
     Ok(ov)
 }
 
@@ -1792,6 +1829,37 @@ mod tests {
 
         let r_bad_bool =
             zams_report(&[("adjust_abundances_for_new_isos", "maybe")], &[]);
+        assert!(parse_start_overrides(&r_bad_bool).is_err());
+    }
+
+    #[test]
+    fn remove_center_overrides_parse_and_validate() {
+        let r = zams_report(
+            &[
+                ("remove_initial_center_by_temperature", "2d6"),
+                ("remove_center_adjust_l_center", ".false."),
+                ("remove_center_set_zero_v_center", ".true."),
+            ],
+            &[],
+        );
+        let ov = parse_start_overrides(&r).expect("valid overrides");
+        assert_eq!(ov.remove_initial_center_by_temperature, Some(2.0e6));
+        assert_eq!(ov.remove_center_adjust_l_center, Some(false));
+        assert_eq!(ov.remove_center_set_zero_v_center, Some(true));
+
+        let r_zero =
+            zams_report(&[("remove_initial_center_by_temperature", "0")], &[]);
+        let ov_zero = parse_start_overrides(&r_zero).expect("zero inert");
+        assert_eq!(ov_zero.remove_initial_center_by_temperature, None);
+
+        let r_neg = zams_report(
+            &[("remove_initial_center_by_temperature", "-1d5")],
+            &[],
+        );
+        assert!(parse_start_overrides(&r_neg).is_err());
+
+        let r_bad_bool =
+            zams_report(&[("remove_center_adjust_l_center", "nope")], &[]);
         assert!(parse_start_overrides(&r_bad_bool).is_err());
     }
 
