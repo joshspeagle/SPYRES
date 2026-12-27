@@ -179,8 +179,7 @@ pub fn build_and_relax_pre_ms(
 ///
 /// # Errors
 /// Returns a message if the network cannot be loaded, `build_initial_model`
-/// fails or omits `dt_next`, `relax_num_steps` is negative, or
-/// [`RelaxNumSteps`] fails.
+/// fails or omits `dt_next`, or [`RelaxNumSteps`] fails.
 pub fn build_and_relax_initial_model(
     cfg: &StarConfig,
     req: &InitialModelStartRequest,
@@ -190,12 +189,13 @@ pub fn build_and_relax_initial_model(
             .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
     let built = build_initial_model(&sp, &req.spec)
         .map_err(|e| format!("create_initial_model build: {e}"))?;
-    let n_relax = u64::try_from(req.spec.relax_num_steps).map_err(|_| {
-        "initial_model_relax_num_steps must be non-negative".to_owned()
-    })?;
-    if n_relax == 0 {
+    // MESA checks `initial_model_relax_num_steps > 0` (`init.f90:1110-1111`);
+    // 0 or negative means skip the relax step.
+    if req.spec.relax_num_steps <= 0 {
         return Ok(built.state);
     }
+    #[allow(clippy::cast_sign_loss)]
+    let n_relax = req.spec.relax_num_steps as u64;
     let dt = built.dt_next.ok_or_else(|| {
         "create_initial_model did not return dt_next".to_owned()
     })?;
@@ -219,6 +219,18 @@ pub fn parse_initial_model_start_request(
 ) -> Result<Option<InitialModelStartRequest>, String> {
     if !job_bool(report, "create_initial_model") {
         return Ok(None);
+    }
+    if let Some(l) = report.lines.iter().find(|l| {
+        l.group == "eos"
+            && l.source != "default"
+            && !l.name.starts_with("read_extra_")
+            && !l.name.starts_with("extra_")
+    }) {
+        return Err(format!(
+            "create_initial_model intake does not yet map non-default &eos \
+             {} = {}",
+            l.name, l.value
+        ));
     }
     let mass_g =
         parse_required_f64(report, "mass_in_gm_for_create_initial_model")?;
