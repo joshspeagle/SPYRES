@@ -182,7 +182,7 @@ evidence = [
     "test:crates/spyres-next-star/src/surface_irradiated.rs::the_partials_of_the_boundary_at_the_iterate_opacity_match_finite_differences",
     "test:crates/spyres-next-star/src/surface_irradiated.rs::the_start_of_step_opacity_gives_the_same_bits_and_no_opacity_partial",
 ]
-notes = "Implementation and tests on lab/2225-real-star; STAR_ATM_KAP_ITERATE=0 gives MESA's rule. Which of the two answers is closer to a converged run is not measured yet."
+notes = "Implementation and tests on lab/2225-real-star; STAR_ATM_KAP_ITERATE=0 gives MESA's rule. At a quarter of the case's step the two engines agree within 9e-5 in log L; at the case's own step both are about 0.024 from the extrapolated value. MESA stops at half the step (56 retries), the spyres engine takes no retries at any step tried."
 approval_status = "proposed"
 deferred_issue = "#2382"
 
@@ -199,3 +199,45 @@ evidence = [
 notes = "Implementation and test on lab/2225-real-star; STAR_REMESH_DEGENERATE=mesa gives MESA's rule. Accuracy against a converged run at each case's own resolution is not measured yet."
 approval_status = "proposed"
 deferred_issue = "#2383"
+
+[[departures]]
+id = "dep-2384-split-burn-max-abar"
+migration_map_row = "control:controls:max_abar_for_burning"
+batch = "proposed-v030"
+mechanism = "MESA 26.4.1 tests max_abar_for_burning only in do1_net (star/private/net.f90:180-181). The split burn (star/private/struct_burn_mix.f90:954-1208) integrates a cell without that test, so with op_split_burn a cell above the limit and hotter than op_split_burn_min_T still changes its composition and loses reaction neutrinos, while the documentation says all its burning is suppressed (controls.defaults:6804-6813). The spyres engine applies the limit in both burns: such a cell keeps its composition and has no nuclear energy and no reaction neutrino loss. Of the test cases that set the control only ns_c also uses the split burn, above 3e8 K; whether its iron cells reach that temperature is not measured."
+affected_controls = ["controls.max_abar_for_burning", "controls.op_split_burn", "controls.op_split_burn_min_T"]
+affected_outputs = ["xa", "eps_nuc"]
+evidence = [
+    "test:crates/spyres-next-net/tests/max_abar.rs::the_split_burn_keeps_a_cell_above_the_limit_as_it_is",
+]
+notes = "Implementation and test on lab/2225-real-star. No finished case has a split-burned cell above the limit."
+approval_status = "proposed"
+deferred_issue = "#2384"
+
+[[departures]]
+id = "dep-2386-previous-model-block-after-remesh"
+migration_map_row = "routine:star/private/write_model.f90::do_write_model"
+batch = "proposed-v030"
+mechanism = "MESA 26.4.1 writes the previous-model block of a saved model, which holds the next time step, only when the zone count did not change in the last step (star/private/write_model.f90:73); without it a restart begins from a step guessed from the star's mass (star/private/read_model.f90:455-462). The spyres engine writes the block after every step, with the previous model's own zone count. Measured on 20M_pre_ms_to_core_collapse at model 2306: without the block the restart began at 200 years, about 1e9 times the run's own step; with it the first restarted step (4.219491 s) and its history row equal the uninterrupted run bit for bit. MESA 26.4.1 reads the file and takes the same first step."
+affected_controls = []
+affected_outputs = ["saved model (.mod) footer"]
+evidence = [
+    "test:crates/spyres-next-star/tests/write_mod_oracles.rs::a_remeshed_model_restarts_from_its_next_time_step_bit_for_bit",
+]
+notes = "Implementation and test on lab/2225-real-star. Later steps of a restart still differ from the uninterrupted run, in both engines, because a saved model does not hold the step controller's memory."
+approval_status = "proposed"
+deferred_issue = "#2386"
+
+[[departures]]
+id = "dep-2387-exact-one-minus-zeta"
+migration_map_row = "routine:turb/private/mlt.f90::calc_MLT"
+batch = "proposed-v030"
+mechanism = "MESA 26.4.1 forms gradT = (1 - Zeta) gradr + Zeta gradL with Zeta = Gamma^3 / B^3 (turb/private/mlt.f90:155-174). In efficient convection Zeta is 1 minus a tiny number and the subtraction loses its digits: the relative error of 1 - Zeta is 4e-12 at B^3 = 1e8 and 3e-8 at 1e20. The spyres engine uses the same number in a form without the subtraction, 1 - Zeta = Gamma (Gamma + 1) / (a0 B^3), exact at the root of MLT's cubic, in MLT and in the Cox branch of TDC. Measured: make_brown_dwarf takes 240 steps and no retries instead of 316 and 20 (MESA 238), make_zams_low_mass 201 steps and 1 retry instead of 265 and 18; of 20 swept stars 18 keep their number of steps; 7M_prems_to_AGB takes 676 steps instead of 642, all of the added ones in the last 0.05% of its life."
+affected_controls = []
+affected_outputs = ["gradT", "log_L"]
+evidence = [
+    "test:crates/spyres-next-star/src/mlt.rs::cubic_root_and_the_one_minus_zeta_identity_are_at_a_few_ulp_to_b3_1e27",
+]
+notes = "Implementation and test on lab/2225-real-star; STAR_MLT_ZETA_MESA=1 gives MESA's form."
+approval_status = "proposed"
+deferred_issue = "#2387"
