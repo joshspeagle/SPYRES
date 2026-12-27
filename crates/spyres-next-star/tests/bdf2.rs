@@ -15,8 +15,9 @@ use spyres_next_engine::state::State;
 use spyres_next_num::{Exact, MathPolicy};
 use spyres_next_star::consts::{G, YEAR};
 use spyres_next_star::physics::{
-    bdf2_choice, bdf2_weights, face_masses, start_radii, start_radii_shaped,
-    EnergyForm, TimeScheme, BDF2_MAX_RATIO,
+    bdf2_choice, bdf2_flip_share, bdf2_weights, face_masses, start_radii,
+    start_radii_shaped, EnergyForm, TimeScheme, BDF2_FLIP_SHARE,
+    BDF2_MAX_RATIO,
 };
 use spyres_next_star::rowmicro::RowMicro;
 use spyres_next_star::run::{evolve, Micro, RunOutput};
@@ -118,6 +119,9 @@ fn with_remesh_and_wind_the_kept_materials_energy_change_over_the_run_equals_the
             c.mesh_split_slopes = slopes;
             c.reimers_eta = 1e1;
             c.cool_wind_full_on_t = 1e9;
+            // The history carried through every remesh is under test, so
+            // no step takes the order choice (tested below).
+            c.bdf_flip_share = 1.0;
         });
         let remeshed = out.steps.iter().filter(|r| r.remap.is_some()).count();
         let (rec, act, rad, n) = ledger(&out);
@@ -149,6 +153,9 @@ fn a_held_change_scaled_through_a_remesh_shows_as_a_gap_in_the_run_ledger() {
                 c.remesh = true;
                 c.mesh_split_slopes = slopes;
                 c.bdf_history_fault = f;
+                // The history carried through every remesh is under test,
+                // so no step takes the order choice (tested below).
+                c.bdf_flip_share = 1.0;
             }
         };
         let (_, _, clean) = run(set(0.0));
@@ -257,4 +264,72 @@ fn the_ratio_cut_off_itself_keeps_bdf2_and_a_ratio_that_is_not_a_number_does_not
         Ok(bdf2_weights(BDF2_MAX_RATIO))
     );
     assert_eq!(bdf2_choice(Ok(f64::NAN), DT_PREV), Err("step ratio"));
+}
+
+// The whole-step order choice ([`bdf2_flip_share`], `#2225`): backward
+// Euler for a step whose carried change turns against the change before
+// it in more than a share of `sum dm |de|`.
+
+#[test]
+fn the_flip_share_is_the_mass_weighted_share_of_the_change_in_cells_that_turn_sign(
+) {
+    // Cells of 3, 2 and 1 g (face masses 6, 3, 1 from the surface);
+    // `dm |de|` = 3, 4, 3 of 10; cells 1 and 2 turn sign: 7 / 10.
+    let m = [6.0, 3.0, 1.0];
+    let s = bdf2_flip_share(&[1.0, -2.0, 3.0], &[1.0, 1.0, -1.0], &m);
+    assert_eq!(s.to_bits(), (7.0_f64 / 10.0).to_bits());
+    // A step ratio only scales the change before: the share stays.
+    let s2 = bdf2_flip_share(&[1.0, -2.0, 3.0], &[2.5, 2.5, -2.5], &m);
+    assert_eq!(s2.to_bits(), s.to_bits());
+    // Same signs everywhere, a cell without change, or no change at all.
+    assert_eq!(
+        bdf2_flip_share(&[1.0, -2.0, 0.0], &[3.0, -1.0, -4.0], &m),
+        0.0
+    );
+    assert_eq!(bdf2_flip_share(&[0.0; 3], &[1.0, -1.0, 1.0], &m), 0.0);
+    assert!((0.0..1.0).contains(&BDF2_FLIP_SHARE));
+}
+
+/// Steps of `out` by scheme: (BDF2, backward Euler by the order choice,
+/// backward Euler otherwise).
+fn by_scheme(out: &RunOutput) -> (usize, usize, usize) {
+    let (mut b2, mut flip, mut other) = (0, 0, 0);
+    for r in &out.steps {
+        match r.scheme {
+            Some("bdf2") => b2 += 1,
+            Some("sign flip") => flip += 1,
+            _ => other += 1,
+        }
+    }
+    (b2, flip, other)
+}
+
+#[test]
+fn a_share_of_one_never_takes_the_order_choice_and_a_share_of_zero_takes_it_with_the_ledger_closed(
+) {
+    let wind = |c: &mut StarConfig, share: f64| {
+        c.remesh = true;
+        c.reimers_eta = 1e1;
+        c.cool_wind_full_on_t = 1e9;
+        c.bdf_flip_share = share;
+    };
+    let (_, _, never) = run(|c| wind(c, 1.0));
+    let (b2, flip, other) = by_scheme(&never);
+    eprintln!("share 1: bdf2 {b2} sign flip {flip} other {other}");
+    assert_eq!(flip, 0, "share 1 took the order choice");
+    let (_, _, always) = run(|c| wind(c, 0.0));
+    let (b2, flip, other) = by_scheme(&always);
+    let (rec, act, rad, _) = ledger(&always);
+    eprintln!(
+        "share 0: bdf2 {b2} sign flip {flip} other {other}; gap {:+.3e} (of radiated)",
+        (rec - act) / rad
+    );
+    assert!(
+        flip > 0,
+        "share 0 never took the order choice: the check is empty"
+    );
+    assert!(
+        (rec - act).abs() < 1e-6 * rad,
+        "share 0: recurrence {rec:e} vs states {act:e}"
+    );
 }

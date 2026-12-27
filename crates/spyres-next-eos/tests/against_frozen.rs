@@ -4,8 +4,7 @@
 //! the default smooth form departs from it there on purpose (#2341).
 
 use spyres_eos::{
-    get_skye_alfa, EosConfig, HelmTable, SkyeSolidMixingRule, I_LATENT_DDLNT,
-    I_PHASE,
+    get_skye_alfa, EosConfig, HelmTable, I_LATENT_DDLNT, I_PHASE,
 };
 use spyres_next_engine::micro::{
     BatchKey, BatchOutput, EosOut, Field, Provider, ThermoBatch,
@@ -313,37 +312,33 @@ fn default_smooth_freezing_equals_frozen_wherever_a_zone_is_wholly_liquid_or_sol
 #[test]
 fn non_default_skye_phase_controls_send_every_zone_to_the_frozen_cascade_bit_identically(
 ) {
+    // The solid mixing rule is not among them: the fast paths take it
+    // (`tests/skye_solid_rule.rs`).
     let (ids, b) = white_dwarf_batch();
-    let mut rule = EosConfig::default();
-    rule.skye.skye_solid_mixing_rule = match rule.skye.skye_solid_mixing_rule {
-        SkyeSolidMixingRule::Pc => SkyeSolidMixingRule::Ogata,
-        SkyeSolidMixingRule::Ogata => SkyeSolidMixingRule::Pc,
-    };
     let mut bounds = EosConfig::default();
     bounds.skye.skye_min_gamma_for_solid *= 0.8;
     bounds.skye.skye_max_gamma_for_liquid *= 1.2;
-    for cfg in [rule, bounds] {
-        let eos = FastEos::with_config(ids.clone(), cfg).unwrap();
-        let routes = eos.eval_zones(&b).unwrap();
-        assert!(routes.iter().all(|r| r.route == Route::Frozen));
-        let frozen = spyres_next_eos::oracle::frozen_zones(&ids, &cfg, &b);
-        for (r, f) in routes.iter().zip(&frozen) {
-            assert!(r
-                .res
-                .iter()
-                .zip(&f.res)
-                .all(|(a, b)| a.to_bits() == b.to_bits()));
-            assert!(r
-                .d_dlnd
-                .iter()
-                .zip(&f.d_dlnd)
-                .all(|(a, b)| a.to_bits() == b.to_bits()));
-            assert!(r
-                .d_dln_t
-                .iter()
-                .zip(&f.d_dln_t)
-                .all(|(a, b)| a.to_bits() == b.to_bits()));
-        }
+    let cfg = bounds;
+    let eos = FastEos::with_config(ids.clone(), cfg).unwrap();
+    let routes = eos.eval_zones(&b).unwrap();
+    assert!(routes.iter().all(|r| r.route == Route::Frozen));
+    let frozen = spyres_next_eos::oracle::frozen_zones(&ids, &cfg, &b);
+    for (r, f) in routes.iter().zip(&frozen) {
+        assert!(r
+            .res
+            .iter()
+            .zip(&f.res)
+            .all(|(a, b)| a.to_bits() == b.to_bits()));
+        assert!(r
+            .d_dlnd
+            .iter()
+            .zip(&f.d_dlnd)
+            .all(|(a, b)| a.to_bits() == b.to_bits()));
+        assert!(r
+            .d_dln_t
+            .iter()
+            .zip(&f.d_dln_t)
+            .all(|(a, b)| a.to_bits() == b.to_bits()));
     }
 }
 

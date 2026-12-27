@@ -205,6 +205,16 @@ pub enum StartSource {
     },
 }
 
+/// The configuration a start-up relax runs with: the run's, with backward
+/// Euler in time. A relax is MESA's construction of the start model, not
+/// part of the evolution, so the run's time scheme (`#2225`) does not apply
+/// to it and a run's start model does not depend on that setting.
+pub fn relax_config(cfg: &StarConfig) -> StarConfig {
+    let mut c = cfg.clone();
+    c.time_scheme = spyres_next_star::physics::TimeScheme::BackwardEuler;
+    c
+}
+
 /// Builds and relaxes a pre-main-sequence starting state using the single
 /// shared call sequence for both `star_run` (`STAR_START=prems`) and
 /// `tests/make_zams_start.rs` (`build_pre_ms_model` -> `PreMsRelax::mesa` ->
@@ -226,6 +236,7 @@ pub fn build_and_relax_pre_ms(
     let dt = built
         .dt_next
         .ok_or_else(|| "pre-MS build did not return dt_next".to_owned())?;
+    let cfg_relax = relax_config(cfg);
     let mut relax = PreMsRelax::mesa(req.spec.initial_mass, dt);
     relax.relax_num_steps = u64::try_from(req.spec.pre_ms_relax_num_steps)
         .map_err(|_| {
@@ -234,7 +245,7 @@ pub fn build_and_relax_pre_ms(
     if !req.spec.pre_ms_relax_to_start_radiative_core {
         relax.radiative_core = None;
     }
-    let relaxed = relax_after_pre_ms::<Exact>(cfg, built.state, &relax)
+    let relaxed = relax_after_pre_ms::<Exact>(&cfg_relax, built.state, &relax)
         .map_err(|e| format!("pre-MS relax: {e}"))?;
     let total_eval_backoffs: u64 =
         relaxed.relaxes.iter().map(|r| r.eval_backoffs).sum();
@@ -308,8 +319,9 @@ pub fn build_and_relax_initial_model(
             n: n_relax,
             max_dt: dt,
         };
-        let (out, _) = run_relax::<Exact>(cfg, loaded.state, &mut op)
-            .map_err(|e| format!("create_initial_model relax: {e}"))?;
+        let (out, _) =
+            run_relax::<Exact>(&relax_config(cfg), loaded.state, &mut op)
+                .map_err(|e| format!("create_initial_model relax: {e}"))?;
         out.final_state
     };
     spyres_next_star::init_mod::apply_uniform_initial_composition(
@@ -1855,6 +1867,18 @@ pub fn check_capture(
 mod tests {
     use super::*;
     use crate::intake::{Class, Line};
+
+    #[test]
+    fn a_start_up_relax_runs_backward_euler_whatever_the_runs_time_scheme() {
+        use spyres_next_star::physics::TimeScheme;
+        let mut cfg = StarConfig::new("basic.net", 0.02, 2.0);
+        cfg.time_scheme = TimeScheme::Bdf2;
+        let r = relax_config(&cfg);
+        assert_eq!(r.time_scheme, TimeScheme::BackwardEuler);
+        let mut back = r.clone();
+        back.time_scheme = TimeScheme::Bdf2;
+        assert_eq!(format!("{back:?}"), format!("{cfg:?}"));
+    }
 
     fn manifest(case: &str, part: &str, first: u64, extra: &str) -> String {
         format!(

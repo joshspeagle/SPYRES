@@ -18,9 +18,10 @@
 use std::sync::{Arc, Mutex, OnceLock};
 
 use spyres_eos::{
-    eosdt_table_stem, EosDtTableKind, EosDtTableSet, EosDtXzTable, I_CHI_RHO,
-    I_CHI_T, I_CP, I_ETA, I_GAMMA1, I_GRAD_AD, I_LN_E, I_LN_FREE_E, I_LN_PGAS,
-    I_LN_S,
+    eosdt_table_stem, DtXzInfo, EosDtTableKind, EosDtTableSet, EosDtXzTable,
+    EosEvalOutput, I_CHI_RHO, I_CHI_T, I_CP, I_CV, I_DE_DRHO, I_DS_DRHO,
+    I_DS_DT, I_ETA, I_GAMMA1, I_GAMMA3, I_GRAD_AD, I_LATENT_DDLNRHO, I_LN_E,
+    I_LN_FREE_E, I_LN_PGAS, I_LN_S, I_MU, I_PHASE, NUM_EOS_BASIC_RESULTS,
 };
 
 use crate::store::{
@@ -32,6 +33,7 @@ pub const QUANTITIES: [usize; NQ] = [
     I_LN_PGAS,
     I_LN_E,
     I_LN_S,
+    I_MU,
     I_LN_FREE_E,
     I_ETA,
     I_GRAD_AD,
@@ -41,13 +43,15 @@ pub const QUANTITIES: [usize; NQ] = [
     I_GAMMA1,
 ];
 /// Number of quantities evaluated.
-pub const NQ: usize = 10;
+pub const NQ: usize = 11;
 const _: () = assert!(NC == NQ * 4);
 
 const LN10: f64 = spyres_const::LN10;
 const ONE_SIXTH: f64 = 1.0 / 6.0;
 /// Position of `ln S` in [`QUANTITIES`].
 const QI_LN_S: usize = 2;
+/// Position of `ln Pgas` in [`QUANTITIES`].
+const QI_LN_PGAS: usize = 0;
 
 /// Why the combined path declined a zone. On [`Decline::Grid`] and
 /// [`Decline::Bad`] the caller runs the frozen cascade, which handles those
@@ -96,9 +100,49 @@ pub struct TableOut {
     pub d_lnt: [f64; NQ],
 }
 
-/// The `FreeEOS` tables with their uniform `(logQ, logT)` grid. Tables
-/// share the grid's origin, steps and `logT` extent; some end at a lower
-/// `logQ`, so the cell is checked against each table's own extent.
+/// Result indices absent from the tiled EOS stores. Both `Route::Table`
+/// routes fill `res`, `d_dlnd`, and `d_dln_t` with `f64::NAN` at these slots
+/// unconditionally so accidental reads fail loudly in both dev and CI builds.
+pub const TABLE_ABSENT_RESULTS: [usize; 5] =
+    [I_CV, I_DE_DRHO, I_DS_DT, I_DS_DRHO, I_GAMMA3];
+
+impl TableOut {
+    /// Converts this 11-quantity result (including `I_MU`) to a 26-channel
+    /// [`EosEvalOutput`] with `f64::NAN` on [`TABLE_ABSENT_RESULTS`], zeroed
+    /// phase/latent slots (`I_PHASE..=I_LATENT_DDLNRHO`), and component
+    /// fraction `frac_idx` set to `1.0` (`I_FRAC_HELM..=I_FRAC_IDEAL` zeroed
+    /// elsewhere).
+    #[must_use]
+    pub fn to_eos_eval_output(&self, frac_idx: usize) -> EosEvalOutput {
+        let mut out = EosEvalOutput {
+            res: [f64::NAN; NUM_EOS_BASIC_RESULTS],
+            d_dlnd: [f64::NAN; NUM_EOS_BASIC_RESULTS],
+            d_dln_t: [f64::NAN; NUM_EOS_BASIC_RESULTS],
+            d_dxa: Vec::new(),
+        };
+        for (q, &k) in QUANTITIES.iter().enumerate() {
+            out.res[k] = self.val[q];
+            out.d_dlnd[k] = self.d_lnd[q];
+            out.d_dln_t[k] = self.d_lnt[q];
+        }
+        // Match frozen `spyres-eos` (`tables_4d/mod.rs:721-727`).
+        for k in I_PHASE..=I_LATENT_DDLNRHO {
+            out.res[k] = 0.0;
+            out.d_dlnd[k] = 0.0;
+            out.d_dln_t[k] = 0.0;
+        }
+        out.set_single_component_fraction(frac_idx);
+        out
+    }
+}
+
+/// The `FreeEOS` or `OPAL/SCVH` tables with their `(logQ, logT)` grids.
+/// The combined path ([`CombinedTable::eval`]) requires tables to share the
+/// grid's origin, steps and `logT` extent; some end at a lower `logQ`, so the
+/// cell is checked against each table's own extent. The exact-order path
+/// ([`CombinedTable::eval_exact`]) evaluates each slice on its own grid and
+/// combines in the frozen `X`/`Z` order (`get1_eosdt_for_x`,
+/// `get1_eosdt_results`).
 ///
 /// Each table comes from its tiled store ([`crate::store`]) when a store
 /// directory is configured, and from the frozen loader when the store is
@@ -109,6 +153,7 @@ pub struct TableOut {
 /// there is no fall back to the frozen loader (`#2225`).
 #[derive(Debug)]
 pub struct CombinedTable {
+    kind: EosDtTableKind,
     set: &'static EosDtTableSet,
     tables: Vec<Vec<Slot>>,
     opts: StoreOptions,
@@ -205,6 +250,33 @@ fn locate(v: f64, v_min: f64, del: f64, n: usize) -> Option<(usize, f64)> {
     Some((i, v0))
 }
 
+/// Exact match of `locate_uniform_axis` with `return_err_beyond_bounds = true`
+/// in `spyres-eos` (`tables_4d/spline.rs:101-139`), including `fortran_cvttsd2si`
+/// truncation and bounds checks on `n_pts`.
+fn locate_exact(
+    v: f64,
+    v_min: f64,
+    del: f64,
+    n: usize,
+) -> Option<(usize, f64)> {
+    if spyres_utils::is_bad(v_min) || spyres_utils::is_bad(del) {
+        return None;
+    }
+    let pos = (v - v_min) / del + 1.0e-4;
+    let i_raw = if pos > -2_147_483_649.0 && pos < 2_147_483_648.0 {
+        #[allow(clippy::cast_possible_truncation)]
+        {
+            (pos as i32) as isize
+        }
+    } else {
+        i32::MIN as isize
+    } + 1;
+    let i = usize::try_from(i_raw).ok().filter(|&i| i >= 1 && i < n)?;
+    #[allow(clippy::cast_precision_loss)]
+    let v0 = v_min + ((i - 1) as f64) * del;
+    Some((i, v0))
+}
+
 impl CombinedTable {
     /// The frozen `FreeEOS` table set with the default controls, with the
     /// stores of [`StoreOptions::from_env`].
@@ -224,14 +296,60 @@ impl CombinedTable {
         tiny: f64,
         opts: StoreOptions,
     ) -> Self {
+        Self::with_kind(
+            EosDtTableKind::FreeEos,
+            use_linear_interp_for_x,
+            tiny,
+            opts,
+        )
+    }
+
+    /// The frozen `OPAL/SCVH` table set with the stores of
+    /// [`StoreOptions::from_env`].
+    #[must_use]
+    pub fn opal_scvh(use_linear_interp_for_x: bool, tiny: f64) -> Self {
+        Self::opal_scvh_with_store(
+            use_linear_interp_for_x,
+            tiny,
+            StoreOptions::from_env(),
+        )
+    }
+
+    /// As [`CombinedTable::opal_scvh`] with explicit store options.
+    #[must_use]
+    pub fn opal_scvh_with_store(
+        use_linear_interp_for_x: bool,
+        tiny: f64,
+        opts: StoreOptions,
+    ) -> Self {
+        Self::with_kind(
+            EosDtTableKind::OpalScvh,
+            use_linear_interp_for_x,
+            tiny,
+            opts,
+        )
+    }
+
+    /// Constructs a tiled table handle for `kind` with explicit store options.
+    #[must_use]
+    pub fn with_kind(
+        kind: EosDtTableKind,
+        use_linear_interp_for_x: bool,
+        tiny: f64,
+        opts: StoreOptions,
+    ) -> Self {
         let set = EosDtTableSet::builtin();
-        let tables = set
-            .free_xz
+        let xz = match kind {
+            EosDtTableKind::FreeEos => &set.free_xz,
+            EosDtTableKind::OpalScvh => &set.opal_xz,
+        };
+        let tables = xz
             .xs_for_z
             .iter()
             .map(|xs| xs.iter().map(|_| Slot::default()).collect())
             .collect();
         Self {
+            kind,
             set,
             tables,
             opts,
@@ -241,13 +359,27 @@ impl CombinedTable {
         }
     }
 
+    fn xz(&self) -> &'static DtXzInfo {
+        match self.kind {
+            EosDtTableKind::FreeEos => &self.set.free_xz,
+            EosDtTableKind::OpalScvh => &self.set.opal_xz,
+        }
+    }
+
+    fn label(&self) -> &'static str {
+        match self.kind {
+            EosDtTableKind::FreeEos => "FreeEOS",
+            EosDtTableKind::OpalScvh => "OPAL/SCVH",
+        }
+    }
+
     fn stem(&self, iz: usize, ix: usize) -> String {
-        eosdt_table_stem(EosDtTableKind::FreeEos, &self.set.free_xz, ix, iz)
+        eosdt_table_stem(self.kind, self.xz(), ix, iz)
     }
 
     fn frozen(&self, iz: usize, ix: usize) -> Option<Arc<EosDtXzTable>> {
         self.set
-            .get_table(EosDtTableKind::FreeEos, ix, iz)
+            .get_table(self.kind, ix, iz)
             .ok()
             .filter(|t| t.dense.is_some())
     }
@@ -259,9 +391,10 @@ impl CombinedTable {
             .ok_or(Decline::Grid)
     }
 
-    /// The source of table `(iz, ix)`, opened on first use, with its grid
-    /// checked against the shared grid.
-    fn src(
+    /// Opens table `(iz, ix)` without requiring its grid to match the other
+    /// slices (used by [`CombinedTable::eval_exact`], where each slice is
+    /// interpolated on its own grid).
+    fn src_unchecked(
         &self,
         iz: usize,
         ix: usize,
@@ -289,6 +422,17 @@ impl CombinedTable {
             Src::Failed(e) => return Err(Decline::Store(e.clone())),
             Src::Missing => return Err(Decline::Grid),
         };
+        Ok((slot, meta))
+    }
+
+    /// The source of table `(iz, ix)`, opened on first use, with its grid
+    /// checked against the shared grid.
+    fn src(
+        &self,
+        iz: usize,
+        ix: usize,
+    ) -> Result<(&Slot, &SliceMeta), Decline> {
+        let (slot, meta) = self.src_unchecked(iz, ix)?;
         let g = Grid::of(meta);
         if *self.grid.get_or_init(|| Some(g)) != Some(g) {
             return Err(Decline::Grid);
@@ -307,9 +451,10 @@ impl CombinedTable {
     ///
     /// The table cannot be served from that source, with the reason.
     pub fn open_strict(&self, iz: usize, ix: usize) -> Result<(), String> {
+        let lbl = self.label();
         if self.slot(iz, ix).is_err() {
             return Err(format!(
-                "FreeEOS table (iz {iz}, ix {ix}): not in the grid"
+                "{lbl} table (iz {iz}, ix {ix}): not in the grid"
             ));
         }
         let stem = self.stem(iz, ix);
@@ -317,12 +462,12 @@ impl CombinedTable {
             Ok(_) => Ok(()),
             Err(Decline::Store(e)) => Err(e),
             Err(_) => match self.slot(iz, ix).ok().and_then(|s| s.src.get()) {
-                None => Err(format!("FreeEOS table {stem}: not opened")),
+                None => Err(format!("{lbl} table {stem}: not opened")),
                 Some(Src::Missing) => Err(format!(
-                    "FreeEOS table {stem}: the frozen loader has no table"
+                    "{lbl} table {stem}: the frozen loader has no table"
                 )),
                 Some(_) => Err(format!(
-                    "FreeEOS table {stem}: grid differs from the other tables"
+                    "{lbl} table {stem}: grid differs from the other tables"
                 )),
             },
         }
@@ -336,11 +481,12 @@ impl CombinedTable {
         dir: &std::path::Path,
         stem: &str,
     ) -> Result<Arc<SliceStore>, String> {
+        let lbl = self.label();
         let raw = self.opts.raw_dir.join(format!("{stem}.raw"));
         let store = dir.join(SliceStore::file_name(stem));
         if !raw.is_file() {
             return Err(format!(
-                "FreeEOS table {stem}: store {} unavailable: raw slice {} \
+                "{lbl} table {stem}: store {} unavailable: raw slice {} \
                  missing",
                 store.display(),
                 raw.display()
@@ -350,7 +496,7 @@ impl CombinedTable {
             .map(|(s, _)| s)
             .map_err(|e| {
                 format!(
-                    "FreeEOS table {stem}: store {} unavailable: {e}",
+                    "{lbl} table {stem}: store {} unavailable: {e}",
                     store.display()
                 )
             })
@@ -372,10 +518,10 @@ impl CombinedTable {
                 zs.extend(w.as_slice().iter().map(|e| e.0));
             }
         }
+        let xz_info = self.xz();
         zs.into_iter()
             .flat_map(|iz| {
-                let n =
-                    self.set.free_xz.xs_for_z.get(iz - 1).map_or(0, Vec::len);
+                let n = xz_info.xs_for_z.get(iz - 1).map_or(0, Vec::len);
                 (1..=n).map(move |ix| (iz, ix))
             })
             .collect()
@@ -460,7 +606,7 @@ impl CombinedTable {
     ///
     /// [`Decline::Grid`] where the frozen code errors on the grid.
     pub fn weights(&self, x: f64, z: f64) -> Result<Weights, Decline> {
-        let xz = &self.set.free_xz;
+        let xz = self.xz();
         let zs = &xz.zs;
         let n_zs = zs.len();
         if n_zs < 3
@@ -501,7 +647,7 @@ impl CombinedTable {
         w: &mut Weights,
     ) -> Result<(), Decline> {
         let tiny = self.tiny;
-        let xs = &self.set.free_xz.xs_for_z[iz - 1];
+        let xs = &self.xz().xs_for_z[iz - 1];
         let num_xs = xs.len();
         if num_xs == 0 || xs[0] != 0.0 {
             return Err(Decline::Grid);
@@ -665,6 +811,411 @@ impl CombinedTable {
             .any(|v| !v.is_finite())
         {
             return Err(Decline::Bad);
+        }
+        Ok(out)
+    }
+
+    /// Evaluates one `(iz, ix)` slice on its own grid from `SliceStore` (or
+    /// the frozen loader when the store is off), matching `eval_xtable_16`.
+    fn eval_slice_exact(
+        &self,
+        iz: usize,
+        ix: usize,
+        log_rho: f64,
+        log_t: f64,
+    ) -> Result<TableOut, Decline> {
+        const CORNERS: [(usize, usize); 4] = [(0, 0), (1, 0), (0, 1), (1, 1)];
+        let (slot, meta) = self.src_unchecked(iz, ix)?;
+        let log_q = log_rho - 2.0 * log_t + 12.0;
+        let (iq, q0) = locate_exact(log_q, meta.q_min, meta.dq, meta.nq)
+            .ok_or(Decline::Grid)?;
+        let (jt, t0) = locate_exact(log_t, meta.t_min, meta.dt, meta.nt)
+            .ok_or(Decline::Grid)?;
+        let mut c = [[0.0_f64; NC]; 4];
+        match slot.src.get() {
+            Some(Src::Store(s)) => {
+                for (cv, (di, dj)) in c.iter_mut().zip(CORNERS) {
+                    let v = s.vertex(iq + di, jt + dj).map_err(|e| {
+                        let stem = self.stem(iz, ix);
+                        if let Some(dir) = &self.opts.dir {
+                            forget_shared(dir, &stem, self.opts.full_hash, s);
+                        }
+                        Decline::Store(format!(
+                            "{} table {stem}: {e}",
+                            self.label()
+                        ))
+                    })?;
+                    *cv = *v;
+                }
+            }
+            Some(Src::Frozen(t, _)) => {
+                let dense = t.dense.as_deref().ok_or(Decline::Grid)?;
+                let nt = t.num_log_ts;
+                for (cv, (di, dj)) in c.iter_mut().zip(CORNERS) {
+                    let k = (iq + di - 1) * nt + (jt + dj - 1);
+                    let v = dense.get(k).ok_or(Decline::Grid)?;
+                    *cv = pick(&v.coeffs);
+                }
+            }
+            _ => return Err(Decline::Grid),
+        }
+        let out = bicubic(&c, q0, log_q, q0 + meta.dq, t0, log_t, t0 + meta.dt);
+        if spyres_utils::is_bad(out.val[QI_LN_S])
+            || out.val[QI_LN_S] > LN10 * 100.0
+            || spyres_utils::is_bad(out.d_lnd[QI_LN_S])
+            || spyres_utils::is_bad(out.d_lnt[QI_LN_S])
+        {
+            return Err(Decline::Bad);
+        }
+        Ok(out)
+    }
+
+    /// Exact operation-order port of `get1_eosdt_for_x`
+    /// (`tables_4d/mod.rs:213-489`) over the 10 kept [`QUANTITIES`].
+    #[allow(clippy::too_many_lines)]
+    fn eval_for_x_exact(
+        &self,
+        iz: usize,
+        x: f64,
+        log_rho: f64,
+        log_t: f64,
+    ) -> Result<TableOut, Decline> {
+        use spyres_math::{f_add_mesa, f_div_mesa, f_mul_mesa, f_sub_mesa};
+        let xs = self.xz().xs_for_z.get(iz - 1).ok_or(Decline::Grid)?;
+        let num_xs = xs.len();
+        if num_xs == 0 || xs[0] != 0.0 {
+            return Err(Decline::Grid);
+        }
+        if x < self.tiny || num_xs == 1 {
+            return self.eval_slice_exact(iz, 1, log_rho, log_t);
+        }
+        if x >= xs[num_xs - 1] {
+            let out = self.eval_slice_exact(iz, num_xs, log_rho, log_t)?;
+            if spyres_utils::is_bad(out.val[QI_LN_S]) {
+                return Err(Decline::Bad);
+            }
+            return Ok(out);
+        }
+        let do_linear = || -> Result<TableOut, Decline> {
+            let mut ix = 2;
+            for candidate in 2..=num_xs {
+                if xs[candidate - 1] >= x {
+                    ix = candidate;
+                    break;
+                }
+            }
+            let o1 = self.eval_slice_exact(iz, ix - 1, log_rho, log_t)?;
+            let o2 = self.eval_slice_exact(iz, ix, log_rho, log_t)?;
+            let x1 = xs[ix - 2];
+            let x2 = xs[ix - 1];
+            let denom = x1 - x2;
+            let alfa = (x - x2) / denom;
+            let beta = 1.0 - alfa;
+            let dalfa_dx = 1.0 / denom;
+            let dbeta_dx = -dalfa_dx;
+            let mut out = TableOut::default();
+            let mut d_dx0 =
+                dalfa_dx * o1.val[QI_LN_PGAS] + dbeta_dx * o2.val[QI_LN_PGAS];
+            let mut nan_acc = denom + alfa + beta + dalfa_dx;
+            for j in 0..NQ {
+                let rv = alfa * o1.val[j] + beta * o2.val[j];
+                let dv = alfa * o1.d_lnd[j] + beta * o2.d_lnd[j];
+                let tv = alfa * o1.d_lnt[j] + beta * o2.d_lnt[j];
+                let xv = dalfa_dx * o1.val[j] + dbeta_dx * o2.val[j];
+                out.val[j] = rv;
+                out.d_lnd[j] = dv;
+                out.d_lnt[j] = tv;
+                nan_acc += rv + dv + tv + xv;
+            }
+            if nan_acc.is_nan() {
+                let denom = f_sub_mesa(x1, x2);
+                let alfa = f_div_mesa(f_sub_mesa(x, x2), denom);
+                let beta = f_sub_mesa(1.0, alfa);
+                let dalfa_dx = f_div_mesa(1.0, denom);
+                let dbeta_dx = -dalfa_dx;
+                d_dx0 = f_add_mesa(
+                    f_mul_mesa(dalfa_dx, o1.val[QI_LN_PGAS]),
+                    f_mul_mesa(dbeta_dx, o2.val[QI_LN_PGAS]),
+                );
+                for j in 0..NQ {
+                    out.val[j] = f_add_mesa(
+                        f_mul_mesa(alfa, o1.val[j]),
+                        f_mul_mesa(beta, o2.val[j]),
+                    );
+                    out.d_lnd[j] = f_add_mesa(
+                        f_mul_mesa(alfa, o1.d_lnd[j]),
+                        f_mul_mesa(beta, o2.d_lnd[j]),
+                    );
+                    out.d_lnt[j] = f_add_mesa(
+                        f_mul_mesa(alfa, o1.d_lnt[j]),
+                        f_mul_mesa(beta, o2.d_lnt[j]),
+                    );
+                }
+            }
+            if spyres_utils::is_bad(d_dx0) {
+                return Err(Decline::Bad);
+            }
+            Ok(out)
+        };
+        if self.use_linear_interp_for_x || num_xs == 2 {
+            return do_linear();
+        }
+        let (ix_lo, ix_hi) = if x <= xs[1] {
+            (1, 3)
+        } else if x >= xs[num_xs - 2] {
+            (num_xs - 2, num_xs)
+        } else {
+            let mut found = None;
+            for ix in 3..num_xs {
+                if x <= xs[ix - 1] {
+                    found = Some((ix - 2, ix + 1));
+                    break;
+                }
+            }
+            found.ok_or(Decline::Grid)?
+        };
+        let dx1 = xs[ix_lo] - xs[ix_lo - 1];
+        let dx2 = xs[ix_lo + 1] - xs[ix_lo];
+        let equal_spaced = if ix_hi - ix_lo == 2 {
+            (dx1 - dx2).abs() <= self.tiny
+        } else {
+            let dx3 = xs[ix_hi - 1] - xs[ix_lo + 1];
+            (dx1 - dx2).abs() <= self.tiny && (dx2 - dx3).abs() <= self.tiny
+        };
+        if !equal_spaced {
+            return do_linear();
+        }
+        let mut outs = [TableOut::default(); 4];
+        for (slot, ix) in (ix_lo..=ix_hi).enumerate() {
+            outs[slot] = self.eval_slice_exact(iz, ix, log_rho, log_t)?;
+        }
+        let del_x = x - xs[ix_lo - 1];
+        let dx = dx1;
+        let mut out = TableOut::default();
+        if ix_hi - ix_lo == 2 {
+            let denom = (2.0 * dx) * dx;
+            let c = [
+                ((2.0 * dx) * dx - (3.0 * dx) * del_x + del_x * del_x) / denom,
+                (2.0 * (2.0 * dx - del_x)) * del_x / denom,
+                del_x * (del_x - dx) / denom,
+            ];
+            let dcdx = [
+                (-3.0 * dx + 2.0 * del_x) / denom,
+                2.0 * (2.0 * dx - 2.0 * del_x) / denom,
+                (2.0 * del_x - dx) / denom,
+            ];
+            let mut d_dx0 = dcdx[0] * outs[0].val[QI_LN_PGAS]
+                + dcdx[1] * outs[1].val[QI_LN_PGAS]
+                + dcdx[2] * outs[2].val[QI_LN_PGAS];
+            let mut nan_acc =
+                denom + c[0] + c[1] + c[2] + dcdx[0] + dcdx[1] + dcdx[2];
+            for j in 0..NQ {
+                let rv = c[0] * outs[0].val[j]
+                    + c[1] * outs[1].val[j]
+                    + c[2] * outs[2].val[j];
+                let dv = c[0] * outs[0].d_lnd[j]
+                    + c[1] * outs[1].d_lnd[j]
+                    + c[2] * outs[2].d_lnd[j];
+                let tv = c[0] * outs[0].d_lnt[j]
+                    + c[1] * outs[1].d_lnt[j]
+                    + c[2] * outs[2].d_lnt[j];
+                let xv = dcdx[0] * outs[0].val[j]
+                    + dcdx[1] * outs[1].val[j]
+                    + dcdx[2] * outs[2].val[j];
+                out.val[j] = rv;
+                out.d_lnd[j] = dv;
+                out.d_lnt[j] = tv;
+                nan_acc += rv + dv + tv + xv;
+            }
+            if nan_acc.is_nan() {
+                let denom = f_mul_mesa(f_mul_mesa(2.0, dx), dx);
+                let c = [
+                    f_div_mesa(
+                        f_add_mesa(
+                            f_sub_mesa(
+                                f_mul_mesa(f_mul_mesa(2.0, dx), dx),
+                                f_mul_mesa(f_mul_mesa(3.0, dx), del_x),
+                            ),
+                            f_mul_mesa(del_x, del_x),
+                        ),
+                        denom,
+                    ),
+                    f_div_mesa(
+                        f_mul_mesa(
+                            f_mul_mesa(
+                                2.0,
+                                f_sub_mesa(f_mul_mesa(2.0, dx), del_x),
+                            ),
+                            del_x,
+                        ),
+                        denom,
+                    ),
+                    f_div_mesa(f_mul_mesa(del_x, f_sub_mesa(del_x, dx)), denom),
+                ];
+                let dcdx = [
+                    f_div_mesa(
+                        f_add_mesa(
+                            f_mul_mesa(-3.0, dx),
+                            f_mul_mesa(2.0, del_x),
+                        ),
+                        denom,
+                    ),
+                    f_div_mesa(
+                        f_mul_mesa(
+                            2.0,
+                            f_sub_mesa(
+                                f_mul_mesa(2.0, dx),
+                                f_mul_mesa(2.0, del_x),
+                            ),
+                        ),
+                        denom,
+                    ),
+                    f_div_mesa(f_sub_mesa(f_mul_mesa(2.0, del_x), dx), denom),
+                ];
+                d_dx0 = f_add_mesa(
+                    f_add_mesa(
+                        f_mul_mesa(dcdx[0], outs[0].val[QI_LN_PGAS]),
+                        f_mul_mesa(dcdx[1], outs[1].val[QI_LN_PGAS]),
+                    ),
+                    f_mul_mesa(dcdx[2], outs[2].val[QI_LN_PGAS]),
+                );
+                for j in 0..NQ {
+                    out.val[j] = f_add_mesa(
+                        f_add_mesa(
+                            f_mul_mesa(c[0], outs[0].val[j]),
+                            f_mul_mesa(c[1], outs[1].val[j]),
+                        ),
+                        f_mul_mesa(c[2], outs[2].val[j]),
+                    );
+                    out.d_lnd[j] = f_add_mesa(
+                        f_add_mesa(
+                            f_mul_mesa(c[0], outs[0].d_lnd[j]),
+                            f_mul_mesa(c[1], outs[1].d_lnd[j]),
+                        ),
+                        f_mul_mesa(c[2], outs[2].d_lnd[j]),
+                    );
+                    out.d_lnt[j] = f_add_mesa(
+                        f_add_mesa(
+                            f_mul_mesa(c[0], outs[0].d_lnt[j]),
+                            f_mul_mesa(c[1], outs[1].d_lnt[j]),
+                        ),
+                        f_mul_mesa(c[2], outs[2].d_lnt[j]),
+                    );
+                }
+            }
+            if spyres_utils::is_bad(d_dx0) {
+                return Err(Decline::Bad);
+            }
+        } else {
+            let raw_coef = (x - xs[ix_lo]) / dx;
+            let coef_ge0 = spyres_autodiff::f_max_mesa(raw_coef, 0.0);
+            let coef = spyres_autodiff::f_min_mesa(coef_ge0, 1.0);
+            let c = [
+                -coef * (coef - 1.0) * (coef - 1.0) / 2.0,
+                (2.0 - coef * coef * (5.0 - 3.0 * coef)) / 2.0,
+                coef * (1.0 + coef * (4.0 - 3.0 * coef)) / 2.0,
+                coef * coef * (coef - 1.0) / 2.0,
+            ];
+            let dcoef_dx = 1.0 / dx;
+            let dcdx = [
+                -(3.0 * coef * coef - 4.0 * coef + 1.0) / 2.0 * dcoef_dx,
+                (9.0 * coef * coef - 10.0 * coef) / 2.0 * dcoef_dx,
+                -(9.0 * coef * coef - 8.0 * coef - 1.0) / 2.0 * dcoef_dx,
+                coef * (3.0 * coef - 2.0) / 2.0 * dcoef_dx,
+            ];
+            let d_dx0 = dcdx[0] * outs[0].val[QI_LN_PGAS]
+                + dcdx[1] * outs[1].val[QI_LN_PGAS]
+                + dcdx[2] * outs[2].val[QI_LN_PGAS]
+                + dcdx[3] * outs[3].val[QI_LN_PGAS];
+            for j in 0..NQ {
+                out.val[j] = c[0] * outs[0].val[j]
+                    + (c[1] * outs[1].val[j]
+                        + (c[2] * outs[2].val[j] + c[3] * outs[3].val[j]));
+                out.d_lnd[j] = c[0] * outs[0].d_lnd[j]
+                    + (c[1] * outs[1].d_lnd[j]
+                        + (c[2] * outs[2].d_lnd[j] + c[3] * outs[3].d_lnd[j]));
+                out.d_lnt[j] = c[0] * outs[0].d_lnt[j]
+                    + (c[1] * outs[1].d_lnt[j]
+                        + (c[2] * outs[2].d_lnt[j] + c[3] * outs[3].d_lnt[j]));
+            }
+            if spyres_utils::is_bad(d_dx0) {
+                return Err(Decline::Bad);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Evaluates `(log10 rho, log10 T)` at `(x, z)` from `SliceStore` tiles
+    /// using the exact per-slice spline evaluation and `X`/`Z` accumulation
+    /// order of frozen `spyres_eos::tables_4d::get1_eosdt_results` (0 ULP).
+    /// Unlike [`CombinedTable::eval`], slices need not share a common grid.
+    ///
+    /// # Errors
+    ///
+    /// [`Decline::Store`] on store/tile failure, or [`Decline::Grid`] /
+    /// [`Decline::Bad`] wherever frozen `get1_eosdt_results` errors.
+    pub fn eval_exact(
+        &self,
+        x: f64,
+        z: f64,
+        log_rho: f64,
+        log_t: f64,
+    ) -> Result<TableOut, Decline> {
+        let xz = self.xz();
+        let zs = &xz.zs;
+        let n_zs = zs.len();
+        if n_zs < 3
+            || zs[0] != 0.0
+            || (zs[0] - 2.0 * zs[1] + zs[2]).abs() > self.tiny
+        {
+            return Err(Decline::Grid);
+        }
+        // Open any needed slices in parallel on first use (safe with differing
+        // per-slice grids).
+        if let Ok(w) = self.weights(x, z) {
+            let ws = w.as_slice();
+            let unopened = ws
+                .iter()
+                .filter(|&&(iz, ix, _)| {
+                    self.slot(iz, ix).is_ok_and(|s| s.src.get().is_none())
+                })
+                .count();
+            if unopened > 1 {
+                std::thread::scope(|sc| {
+                    for &(iz, ix, _) in ws {
+                        sc.spawn(move || {
+                            let _ = self.src_unchecked(iz, ix);
+                        });
+                    }
+                });
+            }
+        }
+        if z <= spyres_autodiff::f_max_mesa(zs[0], 1.0e-20) {
+            return self.eval_for_x_exact(1, x, log_rho, log_t);
+        }
+        if z >= zs[n_zs - 1] {
+            return self.eval_for_x_exact(n_zs, x, log_rho, log_t);
+        }
+        let mut iz_hi = 2;
+        for iz in 2..=n_zs {
+            if z < zs[iz - 1] {
+                iz_hi = iz;
+                break;
+            }
+        }
+        let iz1 = iz_hi - 1;
+        let iz2 = iz_hi;
+        let z1 = zs[iz1 - 1];
+        let z2 = zs[iz2 - 1];
+        let c2 = (z - z1) / (z2 - z1);
+        let c1 = 1.0 - c2;
+        let out1 = self.eval_for_x_exact(iz1, x, log_rho, log_t)?;
+        let out2 = self.eval_for_x_exact(iz2, x, log_rho, log_t)?;
+        let mut out = TableOut::default();
+        for j in 0..NQ {
+            out.val[j] = c1 * out1.val[j] + c2 * out2.val[j];
+            out.d_lnd[j] = c1 * out1.d_lnd[j] + c2 * out2.d_lnd[j];
+            out.d_lnt[j] = c1 * out1.d_lnt[j] + c2 * out2.d_lnt[j];
         }
         Ok(out)
     }

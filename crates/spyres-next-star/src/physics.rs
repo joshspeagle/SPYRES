@@ -121,24 +121,13 @@ impl From<SurfaceError> for RowError {
 }
 
 /// A row failure at zone `zone` as a recoverable solve failure, so the
-/// step is retried shorter (except a refused `tau_base` change wholly off
-/// an atmosphere table, which stops the run): a TDC failure as
+/// step is retried shorter: a TDC failure as
 /// [`crate::conv_speed::failure`], an atmosphere failure as MESA's `ierr`
 /// from `get_surf_PT`, which fails the solver iteration
 /// (`star/private/hydro_eqns.f90`, `PT_eqns_surf`).
 fn failure(e: impl Into<RowError>, zone: usize) -> SolveError {
     match e.into() {
         RowError::Tdc(t) => crate::conv_speed::failure(t, zone),
-        // Not a state a shorter step should avoid: MESA takes it, and the
-        // engine does not follow MESA there, so the run stops.
-        RowError::Surface(SurfaceError::Table(t))
-            if t.failure == crate::surface_table::TableFailure::TauBaseChange =>
-        {
-            SolveError::Micro(MicroError::Unsupported {
-                provider: t.describe(),
-                what: "the tau_base change wholly off an atmosphere table",
-            })
-        }
         RowError::Surface(a) => SolveError::Micro(MicroError::OutOfDomain {
             provider: match a {
                 SurfaceError::NonPositive => {
@@ -256,7 +245,12 @@ pub enum TimeScheme {
     /// mass coordinate). Backward Euler on the first step, when `w`
     /// exceeds [`BDF2_MAX_RATIO`], and when the history cannot be placed
     /// on the mesh; a retry after a rejected try is decided like any other
-    /// try (by its own `w`). Second order in the step.
+    /// try (by its own `w`). Backward Euler also for a whole step whose
+    /// carried change turns against the change before it: when cells where
+    /// `e^n - e^{n-1}` and `e^{n-1} - e^{n-2}` differ in sign hold more than
+    /// the share `bdf_flip_share` of `sum dm |e^n - e^{n-1}|`
+    /// ([`bdf2_flip_share`]); the history is then a transient (a remesh's
+    /// relaxation), not a trend. Second order in the step.
     Bdf2,
 }
 
@@ -291,6 +285,39 @@ pub fn bdf2_choice(
 #[must_use]
 pub fn bdf2_weights(w: f64) -> (f64, f64) {
     ((1.0 + 2.0 * w) / (1.0 + w), w * w / (1.0 + w))
+}
+
+/// Default of `bdf_flip_share` ([`TimeScheme::Bdf2`]'s whole-step order
+/// choice, `#2225`). Measured on a contracting planet: steady steps turn
+/// at most 0.7 % of the change (99th percentile), the relaxation after a
+/// large remesh 38 % and 57 %; the default sits between.
+pub const BDF2_FLIP_SHARE: f64 = 0.2;
+
+/// The share of the carried change that turns against the change before
+/// it: `sum dm |de|` over the cells where `de * de_prev < 0`, over `sum dm
+/// |de|` over all cells. `de` is `e^n - e^{n-1}` and `de_prev` `e^{n-1} -
+/// e^{n-2}` per cell (erg g^-1) on one mesh, `m_face` that mesh's face
+/// masses from the surface ([`face_masses`], g; cell `k` holds `m_face[k] -
+/// m_face[k + 1]`). `0` when nothing changed.
+///
+/// A step ratio only scales `de_prev`, so it does not enter.
+#[must_use]
+pub fn bdf2_flip_share(de: &[f64], de_prev: &[f64], m_face: &[f64]) -> f64 {
+    let n = de.len().min(de_prev.len()).min(m_face.len());
+    let (mut flip, mut all) = (0.0_f64, 0.0_f64);
+    for k in 0..n {
+        let dm = m_face[k] - m_face.get(k + 1).copied().unwrap_or(0.0);
+        let w = dm * de[k].abs();
+        all += w;
+        if de[k] * de_prev[k] < 0.0 {
+            flip += w;
+        }
+    }
+    if all > 0.0 {
+        flip / all
+    } else {
+        0.0
+    }
 }
 
 /// Unknowns per zone of the structure-only layout.
@@ -1923,6 +1950,10 @@ pub struct StarStructure {
     /// Lab fault injection: factor `1 + bdf_history_fault` on the held
     /// energy changes carried through a remesh (`0`, none).
     pub bdf_history_fault: f64,
+    /// [`TimeScheme::Bdf2`]'s whole-step order choice: backward Euler when
+    /// [`bdf2_flip_share`] exceeds this ([`BDF2_FLIP_SHARE`] by default;
+    /// `1` or more never chooses it).
+    pub bdf_flip_share: f64,
     /// With [`TimeScheme::Bdf2`], the previous start radii carried through
     /// a remesh are placed at the new faces inside a split cell by the
     /// start state's own volume fractions ([`start_radii_shaped`]), as the
@@ -1943,6 +1974,9 @@ pub struct StarStructure {
     bdf_step: Option<Bdf2Step>,
     /// This try's constants (`None`: backward Euler) and why not BDF2.
     bdf_try: Option<Bdf2Terms>,
+    /// This try's carried change on its mesh, whatever the scheme chosen
+    /// (kept for the next step's order choice).
+    bdf_de_try: Option<Vec<f64>>,
     bdf_reason: &'static str,
     bdf_step_reason: &'static str,
     /// A remesh came before this step.
@@ -2018,6 +2052,9 @@ struct Bdf2Carry {
     r_start: Vec<f64>,
     m_face: Vec<f64>,
     dt: f64,
+    /// The step's own carried change `e^n - e^{n-1}` on the end mesh, for
+    /// the next step's order choice (`None` on a first step).
+    de_prev: Option<Vec<f64>>,
 }
 
 /// One step's [`TimeScheme::Bdf2`] history on its start mesh.
@@ -2031,6 +2068,9 @@ struct Bdf2Step {
     m_face: Vec<f64>,
     /// The previous step (s).
     dt_prev: f64,
+    /// The change before it, `e^{n-1} - e^{n-2}` per cell (erg g^-1),
+    /// carried like `de` (`None` when the previous step had no history).
+    de_prev: Option<Vec<f64>>,
 }
 
 /// What happened since the last step's start that the BDF2 history must
@@ -2183,12 +2223,14 @@ impl StarStructure {
             tdc_shared: None,
             time_scheme: TimeScheme::BackwardEuler,
             bdf_history_fault: 0.0,
+            bdf_flip_share: BDF2_FLIP_SHARE,
             history_split_volume: false,
             old_energy: None,
             bdf_record: None,
             bdf_carry: None,
             bdf_step: None,
             bdf_try: None,
+            bdf_de_try: None,
             bdf_reason: "off",
             bdf_step_reason: "off",
             bdf_events: Bdf2Events::default(),
@@ -2479,6 +2521,33 @@ impl StarStructure {
         crate::surface_table::table_eval(src.as_ref(), t, z, lum, ln_r, m)
     }
 
+    /// MESA's `s% tau_base` of the last atmosphere evaluated (`None`
+    /// before one, or when it failed): under a table boundary the table's
+    /// base, or the `T_tau` relation's wholly off the table
+    /// ([`crate::surface_table::TableEval::tau_base`]); otherwise the
+    /// `T_tau` relation's. Read it here, and nowhere else.
+    #[must_use]
+    pub fn tau_base(&self) -> Option<f64> {
+        match self.surface {
+            Surface::Table(_) => {
+                let memo = self
+                    .atm_memo
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                match memo.as_ref() {
+                    Some((
+                        _,
+                        ZoneAtm {
+                            table: Some(Ok(e)), ..
+                        },
+                    )) => Some(e.tau_base),
+                    _ => None,
+                }
+            }
+            _ => self.surface.t_tau().map(|t| t.relation.tau_base()),
+        }
+    }
+
     /// The parts of the atmosphere at `trial`'s surface state computed
     /// outside the rows (none under the grey boundary or a `'fixed'`
     /// `T_tau` atmosphere), once per surface state: the last answer is
@@ -2530,7 +2599,7 @@ impl StarStructure {
                 let e = self.table_part(&t, &xa, lum, ln_r, m);
                 out.table = Some(e);
                 match e {
-                    Ok(e) if e.alfa[0] != 0.0 => Some(e.tau_off),
+                    Ok(e) if e.alfa[0] != 0.0 => Some(e.tau_base),
                     _ => None,
                 }
             }
@@ -2840,6 +2909,7 @@ impl StarStructure {
                 r_prev: c.r_start.clone(),
                 m_face: m_now.clone(),
                 dt_prev: c.dt,
+                de_prev: c.de_prev.clone(),
             });
         }
         let slot = self.old_energy.as_ref().ok_or("no history on this mesh")?;
@@ -2876,11 +2946,16 @@ impl StarStructure {
         } else {
             start_radii(m_now, &c.m_face, &ln_rp)
         };
+        let de_prev = c
+            .de_prev
+            .as_ref()
+            .map(|d| remap_conserved(&c.m_face, d, m_now));
         Ok(Bdf2Step {
             de,
             r_prev: rp,
             m_face: m_now.clone(),
             dt_prev: c.dt,
+            de_prev,
         })
     }
 
@@ -2890,39 +2965,53 @@ impl StarStructure {
     /// backward Euler with the reason.
     fn set_bdf_try(&mut self, products: &StepProducts, dt: f64) {
         self.bdf_try = None;
+        self.bdf_de_try = None;
         if self.time_scheme != TimeScheme::Bdf2 {
             self.bdf_reason = "off";
             return;
         }
-        let history = self.bdf_step.as_ref().ok_or(self.bdf_step_reason);
-        let (a, b) = match bdf2_choice(history.map(|h| h.dt_prev), dt) {
+        let Some(Bdf2Step {
+            de,
+            r_prev: rp,
+            m_face: m_step,
+            dt_prev,
+            de_prev,
+        }) = &self.bdf_step
+        else {
+            self.bdf_reason = self.bdf_step_reason;
+            return;
+        };
+        // A mass change carries the cell changes with the material.
+        let carry = |d: &[f64]| {
+            let mut out = d.to_vec();
+            if let Some(map) = &products.mass_map {
+                for k in 0..map.region {
+                    let (mut m, mut e) = (0.0, 0.0);
+                    for &(cell, mass) in
+                        &map.pieces[map.starts[k]..map.starts[k + 1]]
+                    {
+                        m += mass;
+                        e += mass * d[cell.unwrap_or(0)];
+                    }
+                    out[k] = e / m;
+                }
+            }
+            out
+        };
+        let de = carry(de);
+        let de_prev = de_prev.as_deref().map(carry);
+        self.bdf_de_try = Some(de.clone());
+        let (a, b) = match bdf2_choice(Ok(*dt_prev), dt) {
             Ok(ab) => ab,
             Err(why) => {
                 self.bdf_reason = why;
                 return;
             }
         };
-        let Some(Bdf2Step {
-            de,
-            r_prev: rp,
-            m_face: m_step,
-            ..
-        }) = &self.bdf_step
-        else {
-            return;
-        };
-        let mut de = de.clone();
-        if let Some(map) = &products.mass_map {
-            let held = de.clone();
-            for k in 0..map.region {
-                let (mut m, mut e) = (0.0, 0.0);
-                for &(cell, mass) in
-                    &map.pieces[map.starts[k]..map.starts[k + 1]]
-                {
-                    m += mass;
-                    e += mass * held[cell.unwrap_or(0)];
-                }
-                de[k] = e / m;
+        if let Some(dp) = &de_prev {
+            if bdf2_flip_share(&de, dp, &self.m_face) > self.bdf_flip_share {
+                self.bdf_reason = "sign flip";
+                return;
             }
         }
         let r_prev = if self.m_face == *m_step {
@@ -3358,6 +3447,7 @@ impl Component for StarStructure {
                     r_start: self.r_start.clone(),
                     m_face: self.m_face.clone(),
                     dt: self.dt_try,
+                    de_prev: self.bdf_de_try.clone(),
                 });
         }
     }
@@ -3374,7 +3464,8 @@ impl Component for StarStructure {
     }
 
     fn snapshot(&self) -> Vec<f64> {
-        // [n, dt, e_start (n), r_start (n), m_face (n)] or empty, then
+        // [n, dt, e_start (n), r_start (n), m_face (n), de_prev (n, when
+        // carried)] or empty, then
         // under the excess reduction its four numbers
         // ([`crate::gradt_excess::ExcessState::numbers`]).
         let mut v = Vec::new();
@@ -3384,6 +3475,9 @@ impl Component for StarStructure {
             v.extend(&c.e_start);
             v.extend(&c.r_start);
             v.extend(&c.m_face);
+            if let Some(d) = &c.de_prev {
+                v.extend(d);
+            }
         }
         if self.gradt_excess.is_some() {
             v.extend(self.excess_state.numbers());
@@ -3411,7 +3505,7 @@ impl Component for StarStructure {
         }
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let n = data[0] as usize;
-        if data.len() != 2 + 3 * n {
+        if data.len() != 2 + 3 * n && data.len() != 2 + 4 * n {
             return Err(format!(
                 "star-structure snapshot of {} numbers for {n} zones",
                 data.len()
@@ -3423,6 +3517,7 @@ impl Component for StarStructure {
             r_start: part(1),
             m_face: part(2),
             dt: data[1],
+            de_prev: (data.len() == 2 + 4 * n).then(|| part(3)),
         });
         self.bdf_events.remeshed = false;
         Ok(())

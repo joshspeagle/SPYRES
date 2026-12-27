@@ -180,7 +180,7 @@ fn relax_surface(
     let mut ops: Vec<Box<dyn RelaxOp>> = Vec::new();
     // The relax of `tau_factor` runs with the irradiation before any relax
     // of it.
-    let mut relax_cfg = cfg.clone();
+    let mut relax_cfg = crate::intake::start::relax_config(cfg);
     if let Some(i) = &spec.irradiation {
         relax_cfg.irradiation = i.old;
     }
@@ -739,6 +739,15 @@ pub fn run_with(
             cfg.time_scheme = spyres_next_star::physics::TimeScheme::Bdf2;
         }
         None => {}
+    }
+    // `STAR_BDF_FLIP=<share>` (lab, `#2225`): BDF2's whole-step order
+    // choice, backward Euler for a step when the cells whose carried change
+    // turns sign hold more than this share of it (default 0.2; 1 never).
+    if let Some(v) = env.f64("STAR_BDF_FLIP")? {
+        if !(0.0..=1.0).contains(&v) {
+            return Err(format!("STAR_BDF_FLIP={v}: a share in [0, 1]").into());
+        }
+        cfg.bdf_flip_share = v;
     }
     // `STAR_SKYE_PHASE=standard|blur:<divisor>` (default `blur:100`, `#2341`).
     if let Some(raw) = env.raw("STAR_SKYE_PHASE") {
@@ -1418,7 +1427,7 @@ pub fn run_with(
                 );
                 // The loaded model is the first model of the run: the
                 // relax's first step does not remesh (`evolve.f90:1883`).
-                let mut rcfg = cfg.clone();
+                let mut rcfg = crate::intake::start::relax_config(&cfg);
                 rcfg.first_model_of_run = true;
                 let (ro, _) = spyres_next_star::relax::relax::<Exact>(
                     &rcfg,
@@ -2950,6 +2959,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_KAP", Form::Words(&["fast", "frozen"])),
     ("STAR_KEEP_D", Form::Flag),
     ("STAR_BDF2", Form::Flag),
+    ("STAR_BDF_FLIP", Form::Real),
     ("STAR_LEDOUX", Form::Text),
     ("STAR_SPLIT_CAPPED", Form::Words(&["refuse", "mesa"])),
     ("STAR_SPLIT_NEU", Form::Words(&["integrated", "last-eval"])),

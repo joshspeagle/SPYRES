@@ -482,27 +482,75 @@ where
     M: MathPolicy,
     P: PairCoefficients,
 {
-    let (n, nc) = (col.len(), col.nc());
-    let mut out = vec![None; n];
-    for (k, slot) in out.iter_mut().enumerate().skip(1) {
-        if col.limit_coeff[k] <= 0.0 {
-            continue;
-        }
-        let (comp, state) = face_input(col, x, k);
-        let v = face_velocities::<M>(&col.a, &comp, &state, ctl, pairs)
-            .map_err(|e| FaceError(format!("face {k}: {}", e.0)))?;
-        let kt = BOLTZM * state.t;
-        let mut e =
-            kt * state.dln_t_dr * v.e_apr[1] + AMU * state.grav * v.e_apr[0];
-        for j in 0..nc {
-            e += kt * v.e_ax[j] * (comp.dc_dr[j] / comp.c[j] + comp.dlnne_dr);
-        }
-        *slot = Some(FaceField {
-            v_total: v.v_total,
-            e_field: e / Q_ELECTRON,
-        });
+    (0..col.len())
+        .map(|k| {
+            if k == 0 {
+                Ok(None)
+            } else {
+                face_field::<M, P>(col, x, ctl, pairs, k)
+            }
+        })
+        .collect()
+}
+
+/// [`FaceField`] at face `k >= 1` of the column (`None` without
+/// diffusion there).
+///
+/// # Errors
+///
+/// When the face's Burgers system is singular.
+pub fn face_field<M, P>(
+    col: &Column,
+    x: &[f64],
+    ctl: &FaceControls,
+    pairs: &P,
+    k: usize,
+) -> Result<Option<FaceField>, FaceError>
+where
+    M: MathPolicy,
+    P: PairCoefficients,
+{
+    if col.limit_coeff[k] <= 0.0 {
+        return Ok(None);
     }
-    Ok(out)
+    let (comp, state) = face_input(col, x, k);
+    let v = face_velocities::<M>(&col.a, &comp, &state, ctl, pairs)
+        .map_err(|e| FaceError(format!("face {k}: {}", e.0)))?;
+    let e_field = electric_field(&comp, &state, &v);
+    Ok(Some(FaceField {
+        v_total: v.v_total,
+        e_field,
+    }))
+}
+
+/// MESA's electric field (statvolt cm^-1) at a face from the CGS solve's
+/// coefficients `v.e_apr`, `v.e_ax`, the face's composition and state:
+/// `(k T dlnT/dr e_at + amu g e_ap + sum_j k T e_ax_j (dC_j/dr / C_j +
+/// dln n_e/dr)) / e` over the classes `j` (`diffusion_support.f90:151-160`).
+#[must_use]
+pub fn electric_field(
+    comp: &super::FaceComposition,
+    state: &FaceState,
+    v: &super::FaceVelocities,
+) -> f64 {
+    let nc = comp.x.len() - 1;
+    let kt = BOLTZM * state.t;
+    let mut e =
+        kt * state.dln_t_dr * v.e_apr[1] + AMU * state.grav * v.e_apr[0];
+    for j in 0..nc {
+        e += kt * v.e_ax[j] * (comp.dc_dr[j] / comp.c[j] + comp.dlnne_dr);
+    }
+    e / Q_ELECTRON
+}
+
+/// `e E / (amu g)`: the electric force on a unit charge in units of the
+/// gravity on one atomic mass unit, `A / Z` for a single ion species in a
+/// strongly degenerate plasma (the check of MESA's `wd_diffusion`,
+/// `run_star_extras.f90:87-101`). `e_field` in statvolt cm^-1, `grav` in
+/// cm s^-2.
+#[must_use]
+pub fn e_over_amu_g(e_field: f64, grav: f64) -> f64 {
+    Q_ELECTRON * e_field / (AMU * grav)
 }
 
 /// The column's linear flux operator from face coefficients `fc`, with the

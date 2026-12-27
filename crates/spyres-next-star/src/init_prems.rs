@@ -17,8 +17,8 @@ use spyres_const::{
     PI, PI4, R_SUN, SECYER, STANDARD_CGRAV,
 };
 use spyres_eos::{
-    eos_dt_get, eos_dt_get_rho, EosConfig, EosEvalOutput, HelmTable, I_CHI_RHO,
-    I_CHI_T, I_CP, I_ETA, I_GRAD_AD, I_LN_FREE_E, I_LN_PGAS,
+    eos_dt_get, EosConfig, EosEvalOutput, I_CHI_RHO, I_CHI_T, I_CP, I_ETA,
+    I_GRAD_AD, I_LN_FREE_E, I_LN_PGAS, I_LN_S,
 };
 use spyres_kap::{get_kap_results, KapConfig};
 use spyres_math::{exp, exp10, log, log10, pow, pow2, pow3, pow4};
@@ -202,7 +202,7 @@ impl EosUnpacked {
 }
 
 struct PreMsCtx<'a> {
-    ht: &'a HelmTable,
+    eos: &'a FastEos,
     spec: &'a PreMsSpec,
     chem_id: &'a [usize],
     xa: &'a [f64],
@@ -522,6 +522,190 @@ pub(crate) fn standard_metals_xa_with(
     Ok(xa)
 }
 
+/// Evaluates EOS at `(rho, log_rho, t, log_t)` using exact-order tiled
+/// `FreeEOS` / `OPAL/SCVH` stores first, falling back lazily to
+/// [`FastEos::ht`] + frozen [`eos_dt_get`] only if a point leaves those tables.
+/// Returns `Err((true, e))` for fatal/store errors and `Err((false, e))` for
+/// recoverable EOS evaluation failures.
+fn eval_prems_eos(
+    ctx: &PreMsCtx<'_>,
+    rho: f64,
+    log_rho: f64,
+    t: f64,
+    log_t: f64,
+) -> Result<EosEvalOutput, (bool, StarError)> {
+    match ctx.eos.eval_dt_exact(log_rho, log_t, ctx.x, ctx.z) {
+        Ok(Some(z)) => {
+            return Ok(EosEvalOutput {
+                res: z.res,
+                d_dlnd: z.d_dlnd,
+                d_dln_t: z.d_dln_t,
+                d_dxa: Vec::new(),
+            });
+        }
+        Ok(None) => {}
+        Err(e) => return Err((true, StarError::Model(e))),
+    }
+    let ht = FastEos::ht()
+        .map_err(|e| (true, StarError::Model(format!("FastEos::ht: {e}"))))?;
+    eos_dt_get(ht, rho, t, ctx.chem_id, ctx.xa, &ctx.spec.eos_cfg).map_err(
+        |e| {
+            let fatal = matches!(e, spyres_eos::EosError::Fatal { .. });
+            (fatal, StarError::Model(format!("pre-MS get_eos: {e}")))
+        },
+    )
+}
+
+/// Exact port of `look_for_brackets` (`spyres-eos/src/inverse.rs:93-155`).
+fn prems_look_for_brackets<F>(
+    x_guess: f64,
+    dx: f64,
+    imax: usize,
+    mut eval_f: F,
+) -> Result<(f64, f64, f64, f64), StarError>
+where
+    F: FnMut(f64) -> Result<(f64, f64), (bool, StarError)>,
+{
+    let mut x1 = x_guess;
+    let mut x3 = x_guess;
+    let mut y1 = 0.0;
+    let mut y3 = 0.0;
+    for i in 1..=imax {
+        if i >= 31 {
+            return Err(StarError::Model(String::from(
+                "solve_eos_given_PgasT: look_for_brackets reached i = 31",
+            )));
+        }
+        let jump = f64::from(1_u32 << i) * dx;
+        let (move_x1, move_x3) = if i == 1 {
+            x1 -= jump;
+            x3 += jump;
+            (true, true)
+        } else if y1 > 0.0 {
+            if y1 < y3 {
+                x1 -= jump;
+                (true, false)
+            } else {
+                x3 += jump;
+                (false, true)
+            }
+        } else if y1 > y3 {
+            x1 -= jump;
+            (true, false)
+        } else {
+            x3 += jump;
+            (false, true)
+        };
+        if move_x1 {
+            y1 = eval_f(x1).map_err(|(_, e)| e)?.0;
+        }
+        if move_x3 {
+            y3 = eval_f(x3).map_err(|(_, e)| e)?.0;
+        }
+        if y1 * y3 <= 0.0 {
+            return Ok((x1, x3, y1, y3));
+        }
+    }
+    Err(StarError::Model(format!(
+        "solve_eos_given_PgasT: failed to bracket root within {imax} steps"
+    )))
+}
+
+/// Exact port of `brent_safe_zero` (`spyres-eos/src/inverse.rs:160-258`,
+/// reproducing `mod_brent.f90:653`).
+#[allow(clippy::too_many_arguments)]
+fn prems_brent_safe_zero<F>(
+    a: f64,
+    b: f64,
+    machep: f64,
+    t: f64,
+    epsy: f64,
+    fa_in: f64,
+    fb_in: f64,
+    mut eval_f: F,
+) -> Result<f64, StarError>
+where
+    F: FnMut(f64) -> Result<(f64, f64), (bool, StarError)>,
+{
+    let mut sa = a;
+    let mut sb = b;
+    let mut fa = fa_in;
+    let mut fb = fb_in;
+    let mut c = sa;
+    let mut fc = fa;
+    let mut e = sb - sa;
+    let mut d = e;
+    loop {
+        if fc.abs() < fb.abs() {
+            sa = sb;
+            sb = c;
+            c = sa;
+            fa = fb;
+            fb = fc;
+            fc = fa;
+        }
+        let tol = 2.0 * machep * sb.abs() + t;
+        let m = 0.5 * (c - sb);
+        if m.abs() <= tol || fb == 0.0 {
+            break;
+        }
+        if e.abs() < tol || fa.abs() <= fb.abs() {
+            e = m;
+            d = e;
+        } else {
+            let s = fb / fa;
+            let (mut p, mut q) = if sa == c {
+                (2.0 * m * s, 1.0 - s)
+            } else {
+                let q0 = fa / fc;
+                let r = fb / fc;
+                (
+                    s * (2.0 * m * a * (q0 - r) - (sb - sa) * (r - 1.0)),
+                    (q0 - 1.0) * (r - 1.0) * (s - 1.0),
+                )
+            };
+            if p > 0.0 {
+                q = -q;
+            } else {
+                p = -p;
+            }
+            let s_prev = e;
+            e = d;
+            if 2.0 * p < 3.0 * m * q - (tol * q).abs()
+                && p < (0.5 * s_prev * q).abs()
+            {
+                d = p / q;
+            } else {
+                e = m;
+                d = e;
+            }
+        }
+        sa = sb;
+        fa = fb;
+        if d.abs() > tol {
+            sb += d;
+        } else if m > 0.0 {
+            sb += tol;
+        } else {
+            sb -= tol;
+        }
+        fb = eval_f(sb).map_err(|(_, e)| e)?.0;
+        if fb.abs() < epsy {
+            break;
+        }
+        if (fb > 0.0 && fc > 0.0) || (fb <= 0.0 && fc <= 0.0) {
+            c = sa;
+            fc = fa;
+            e = sb - sa;
+            d = e;
+        }
+    }
+    Ok(sb)
+}
+
+/// Solves for `(log10 rho, EosEvalOutput)` at fixed `(log10 T, log10 Pgas)`,
+/// mirroring `do_safe_get_rho_t` (`spyres-eos/src/inverse.rs:265-434`) to
+/// 0 ULP while serving `FreeEOS` / `OPAL/SCVH` from tiled `SliceStore` files.
 fn solve_eos_pgas_t(
     ctx: &PreMsCtx<'_>,
     log_t: f64,
@@ -534,21 +718,86 @@ fn solve_eos_pgas_t(
     } else {
         log10((p / t) * ctx.abar / (AVO * KERG))
     };
-    let inv = eos_dt_get_rho(
-        ctx.ht,
-        ctx.chem_id,
-        ctx.xa,
-        log_t,
-        I_LN_PGAS.cast_signed(),
-        log_pgas * LN10,
-        guess,
-        LOGRHO_TOL,
-        LOGPGAS_TOL * LN10,
-        MAX_ITER_FOR_SOLVE,
-        &ctx.spec.eos_cfg,
-    )
-    .map_err(|e| StarError::Model(format!("solve_eos_given_PgasT: {e}")))?;
-    Ok((inv.log10_result, inv.eos))
+    let target = log_pgas * LN10;
+    let xacc = LOGRHO_TOL;
+    let yacc = LOGPGAS_TOL * LN10;
+    let ntry = MAX_ITER_FOR_SOLVE;
+    let mut last_out: Option<EosEvalOutput> = None;
+    let mut eval_f = |x: f64| -> Result<(f64, f64), (bool, StarError)> {
+        if x > 50.0 {
+            return Err((
+                false,
+                StarError::Model(format!("solve_eos_given_PgasT: x={x} > 50")),
+            ));
+        }
+        let out = eval_prems_eos(ctx, exp10(x), x, t, log_t)?;
+        if !out.res[I_LN_S].is_finite() {
+            return Err((
+                false,
+                StarError::Model(String::from(
+                    "solve_eos_given_PgasT: bad lnS",
+                )),
+            ));
+        }
+        let f = out.res[I_LN_PGAS] - target;
+        let dfdx = out.d_dlnd[I_LN_PGAS] * LN10;
+        last_out = Some(out);
+        Ok((f, dfdx))
+    };
+
+    let newt_imax = ntry.min(6);
+    let mut x = guess;
+    let mut absy_prev = 0.0;
+    let mut x1 = 0.0;
+    let mut have_x1 = false;
+    let mut x3 = 0.0;
+    let mut have_x3 = false;
+    for i in 1..=newt_imax {
+        let (y, dydx) = match eval_f(x) {
+            Ok(v) => v,
+            Err((true, e)) => return Err(e),
+            Err((false, _)) => break,
+        };
+        let absy = y.abs();
+        if absy < spyres_autodiff::f_max_mesa(dydx.abs() * xacc, yacc) {
+            return Ok((x, last_out.expect("evaluated at least once")));
+        }
+        if dydx == 0.0 || (i > 1 && absy > absy_prev) {
+            break;
+        }
+        absy_prev = absy;
+        if y < 0.0 {
+            x1 = x;
+            have_x1 = true;
+        } else {
+            x3 = x;
+            have_x3 = true;
+        }
+        x -= y / dydx;
+    }
+    let (y1, y3) = if have_x1 && have_x3 {
+        (
+            eval_f(x1).map_err(|(_, e)| e)?.0,
+            eval_f(x3).map_err(|(_, e)| e)?.0,
+        )
+    } else {
+        let (bx1, bx3, by1, by3) =
+            prems_look_for_brackets(guess, 0.1, ntry, &mut eval_f)?;
+        x1 = bx1;
+        x3 = bx3;
+        (by1, by3)
+    };
+    let root = prems_brent_safe_zero(
+        x1,
+        x3,
+        1.0e-14,
+        xacc,
+        yacc,
+        y1,
+        y3,
+        &mut eval_f,
+    )?;
+    Ok((root, last_out.expect("evaluated at least once")))
 }
 
 #[allow(clippy::too_many_lines)]
@@ -719,8 +968,8 @@ fn build1_pre_ms_model(
             "init_prems: rho_c too low (log10(rho_c) < -25)",
         )));
     }
-    let res_c = eos_dt_get(ctx.ht, rho_c, t_c, ctx.chem_id, ctx.xa, &s.eos_cfg)
-        .map_err(|e| StarError::Model(format!("pre-MS get_eos: {e}")))?;
+    let res_c = eval_prems_eos(ctx, rho_c, log10(rho_c), t_c, log10(t_c))
+        .map_err(|(_, e)| e)?;
     let mut e = EosUnpacked::from_eos(&res_c);
     let mut log_pgas = res_c.res[I_LN_PGAS] / LN10;
     let mut pgas = exp10(log_pgas);
@@ -993,10 +1242,10 @@ pub fn build_pre_ms_model(
         0.5
     };
     let eps_grav = exp10(lg_l) * L_SUN / mstar;
-    let ht = FastEos::ht()
-        .map_err(|e| StarError::Model(format!("FastEos::ht: {e}")))?;
+    let eos = FastEos::with_config(chem_id.clone(), spec.eos_cfg.clone())
+        .map_err(|e| StarError::Model(format!("FastEos::with_config: {e}")))?;
     let ctx = PreMsCtx {
-        ht,
+        eos: &eos,
         spec,
         chem_id: &chem_id,
         xa: &xa,

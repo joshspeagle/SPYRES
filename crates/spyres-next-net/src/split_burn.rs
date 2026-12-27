@@ -95,9 +95,40 @@ pub struct SplitBurnCell {
 /// `net_1_zone_burn` ignores, taking `eta` from its own EOS call
 /// (`net/private/net_burn.f90:77, 107, 449`, `#1230`); it is passed as 0.
 ///
+/// Under the default `eosDT` controls; [`burn_cell_with_eos`] takes a
+/// run's.
+///
 /// # Errors
 /// The integrator's failure, as text.
 pub fn burn_cell(
+    g: &NetGeneralInfo,
+    rate_factors: &[f64],
+    x: &[f64],
+    ln_t: f64,
+    ln_rho: f64,
+    dt: f64,
+    ctl: &SplitBurnControls,
+) -> Result<SplitBurnCell, String> {
+    burn_cell_with_eos(
+        &EosConfig::default(),
+        g,
+        rate_factors,
+        x,
+        ln_t,
+        ln_rho,
+        dt,
+        ctl,
+    )
+}
+
+/// [`burn_cell`] under the run's `eosDT` controls `cfg`, from which the
+/// burn takes `eta` (`net_burn.f90:77`).
+///
+/// # Errors
+/// The integrator's failure, as text.
+#[allow(clippy::too_many_arguments)]
+pub fn burn_cell_with_eos(
+    cfg: &EosConfig,
     g: &NetGeneralInfo,
     rate_factors: &[f64],
     x: &[f64],
@@ -126,7 +157,7 @@ pub fn burn_cell(
         eps: ctl.eps,
         odescal: ctl.odescal,
     };
-    let out = burn_1_zone(g, ht, &EosConfig::default(), &input)
+    let out = burn_1_zone(g, ht, cfg, &input)
         .map_err(|e| format!("split burn: {e}"))?;
     Ok(SplitBurnCell {
         x_end: out.ending_x,
@@ -332,6 +363,8 @@ pub struct SplitBurner {
         &'static EosDtTableSet,
         &'static CmsTableSet,
     )>,
+    /// The run's `eosDT` controls ([`Self::with_eos_config`]).
+    eos_cfg: EosConfig,
 }
 
 impl SplitBurner {
@@ -372,7 +405,17 @@ impl SplitBurner {
             qiso,
             props,
             eos,
+            eos_cfg: EosConfig::default(),
         })
+    }
+
+    /// The burner with the run's `eosDT` controls `cfg` (the defaults
+    /// unless set), so its degeneracy comes from the gas law of the
+    /// structure.
+    #[must_use]
+    pub fn with_eos_config(mut self, cfg: EosConfig) -> Self {
+        self.eos_cfg = cfg;
+        self
     }
 
     /// The degeneracy of mass fractions `x` at `(lg_rho, lg_t)`.
@@ -405,7 +448,7 @@ impl SplitBurner {
             &self.props.z,
             &self.props.w,
             &self.props.a,
-            &EosConfig::default(),
+            &self.eos_cfg,
         )
         .map_err(|e| NetError::IntegrationError(e.to_string()))?;
         Ok(EtaOfYe {

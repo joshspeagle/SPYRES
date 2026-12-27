@@ -271,6 +271,7 @@ impl MakeEnv {
         let (t_surf, p_surf) = (Exact::exp(ln_t_surf), Exact::exp(ln_p_surf));
         let pgas = p_surf - (1.0 / 3.0) * A_RAD * pow4(t_surf);
         let log_rho = log_rho_at_pgas_t(
+            micro.eos.eos_config(),
             &chem_id,
             &xa,
             Exact::log10(t_surf),
@@ -324,6 +325,7 @@ impl MakeEnv {
             (Exact::exp(pt.ln_t.val()), Exact::exp(pt.ln_p.val()));
         let pgas = p_surf - (1.0 / 3.0) * A_RAD * pow4(t_surf);
         let log_rho = log_rho_at_pgas_t(
+            micro.eos.eos_config(),
             &chem_id,
             &xa,
             Exact::log10(t_surf),
@@ -483,6 +485,7 @@ impl Envelope<'_> {
             let pgas = p_00 - prad;
             let log_t = Exact::log10(t_00);
             let log_rho = log_rho_at_pgas_t(
+                self.micro.eos.eos_config(),
                 self.chem_id,
                 self.xa,
                 log_t,

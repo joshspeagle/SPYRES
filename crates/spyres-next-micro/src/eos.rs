@@ -69,8 +69,8 @@ impl OracleEos {
 
     /// Rebuilds with the `eosDT` controls `cfg`, keeping the `Skye` phase
     /// mode, when they differ from the current controls. Controls other
-    /// than the defaults run every zone through the frozen cascade
-    /// ([`FastEos::with_config`]).
+    /// than the defaults, apart from the `Skye` solid mixing rule, run every
+    /// zone through the frozen cascade ([`FastEos::with_config`]).
     #[must_use]
     pub fn with_eos_config(mut self, cfg: EosConfig) -> Self {
         if cfg == self.cfg {

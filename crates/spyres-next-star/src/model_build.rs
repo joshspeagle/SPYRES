@@ -50,11 +50,13 @@ pub fn chem_ids(sp: &Species) -> Result<Vec<usize>, StarError> {
 /// `chem_id`, [`chem_ids`]), from `log10 rho = log_rho_guess`: MESA's
 /// `solve_eos_given_PgasT` (`star/private/eos_support.f90:315-358`), the
 /// bracketing `eosDT_get_Rho` to `1e-11` in `log rho` and `log Pgas`
-/// within 100 iterations.
+/// within 100 iterations, under the run's `eosDT` controls `cfg`
+/// ([`crate::recipe::StarConfig::eos_config`]).
 ///
 /// # Errors
 /// When the root is not found.
 pub fn log_rho_at_pgas_t(
+    cfg: &EosConfig,
     chem_id: &[usize],
     xa: &[f64],
     log_t: f64,
@@ -75,7 +77,7 @@ pub fn log_rho_at_pgas_t(
         TOL,
         TOL * LN10,
         100,
-        &EosConfig::default(),
+        cfg,
     )
     .map_err(|e| StarError::Model(format!("solve_eos_given_PgasT: {e}")))?;
     Ok(inv.log10_result)
@@ -268,6 +270,7 @@ pub fn t_tau_start(
         let t2 = t * t;
         let pgas = (p - A_RAD * t2 * t2 / 3.0).max(1e-99);
         let log_rho = log_rho_at_pgas_t(
+            micro.eos.eos_config(),
             chem_id,
             xa,
             ln_t / LN10,

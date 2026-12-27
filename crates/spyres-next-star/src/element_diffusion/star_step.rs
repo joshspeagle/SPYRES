@@ -40,9 +40,11 @@ use spyres_next_eos::FastEos;
 use spyres_next_num::MathPolicy;
 
 use super::charge::{smooth, typical_charge};
-use super::operator::{face_fields, step, Column, StepControls, Stepped};
+use super::operator::{
+    e_over_amu_g, face_field, face_fields, step, Column, StepControls, Stepped,
+};
 use super::{class_map, FaceControls, Paquette, TINY_X};
-use crate::consts::{AMU, AVO, BOLTZM, G, M_ELECTRON, PI, Q_ELECTRON};
+use crate::consts::{AMU, AVO, BOLTZM, G, M_ELECTRON, M_SUN, PI, Q_ELECTRON};
 
 /// The case's diffusion controls the engine reads.
 #[derive(Debug, Clone, PartialEq)]
@@ -583,6 +585,12 @@ pub fn diffuse<M: MathPolicy>(
             xa[k * ns + j] /= sum;
         }
     }
+    if crate::diag::enabled() {
+        crate::diag::set(
+            "diffusion_field",
+            field_probe::<M>(&col, &x, &ctl, &m_face, (lo, hi)),
+        );
+    }
     let eps_wd_sedimentation = match &s.sedimentation {
         None => Vec::new(),
         Some(sed) => sedimentation_heat::<M>(
@@ -611,6 +619,44 @@ pub fn diffuse<M: MathPolicy>(
         wall_s: t_call.elapsed().as_secs_f64(),
         eps_wd_sedimentation,
     })
+}
+
+/// `e E / (amu g)` after the call at the first face inside each whole
+/// tenth of a solar mass (MESA's `k0` of `m(k) < m`, the location
+/// `wd_diffusion`'s check reads), for the lab's step records.
+fn field_probe<M: MathPolicy>(
+    col: &Column,
+    x: &[f64],
+    ctl: &FaceControls,
+    m_face: &[f64],
+    (lo, hi): (usize, usize),
+) -> String {
+    let mut out = Vec::new();
+    for tenth in 1..=20_u32 {
+        let m = f64::from(tenth) * 0.1 * M_SUN;
+        let Some(k) = (0..m_face.len()).find(|&k| m_face[k] < m) else {
+            continue;
+        };
+        if k <= lo || k > hi {
+            continue;
+        }
+        let c = k - lo;
+        let v = match face_field::<M, Paquette<M>>(
+            col,
+            x,
+            ctl,
+            &Paquette::new(),
+            c,
+        ) {
+            Ok(Some(f)) => {
+                format!("{:.6}", e_over_amu_g(f.e_field, col.grav[c]))
+            }
+            Ok(None) => "off".to_owned(),
+            Err(e) => format!("failed ({})", e.0),
+        };
+        out.push(format!("{:.1} Msun (cell {k}) {v}", f64::from(tenth) * 0.1));
+    }
+    format!("eE/(amu g) at m < {}", out.join(", "))
 }
 
 /// MESA's `eps_WD_sedimentation` (erg g^-1 s^-1, length `nz`) over the

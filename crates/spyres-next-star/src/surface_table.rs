@@ -256,8 +256,13 @@ pub struct TableEval {
     pub alfa: [f64; 3],
     /// The table part, when `beta > 0`.
     pub table: Option<AtmPoint>,
-    /// The optical depth at which the `T_tau` part is evaluated.
-    pub tau_off: f64,
+    /// MESA's `s% tau_base` after this evaluation, at which the `T_tau`
+    /// part is evaluated: the table's base when `beta > 0`, the
+    /// relation's when the state is wholly off the table (MESA switches
+    /// it there and back at each evaluation,
+    /// `star/private/atm_support.f90:530-566`). The one place the run
+    /// reads it ([`crate::physics::StarStructure::tau_base`]).
+    pub tau_base: f64,
 }
 
 impl TableEval {
@@ -277,9 +282,7 @@ impl TableEval {
 /// # Errors
 /// As [`table_point`] (the table is not evaluated when `beta = 0`), the
 /// provider's grid error, [`TableFailure::OffTable`] when `alfa > 0`
-/// without an off-table atmosphere ([`TableAtm::off_table_t_tau`]), and
-/// [`TableFailure::TauBaseChange`] wholly off a table whose `tau_base`
-/// differs from the off-table relation's.
+/// without an off-table atmosphere ([`TableAtm::off_table_t_tau`]).
 pub fn table_eval(
     source: &dyn AtmTableSource,
     s: &TableAtm,
@@ -328,22 +331,13 @@ pub fn table_eval_at(
         }
         .into());
     }
-    // MESA's exact test `s% tau_base /= tau_base`
-    // (`star/private/atm_support.f90:548`).
-    #[allow(clippy::float_cmp)]
-    if w.beta == 0.0 && s.table.tau_base() != s.off_table.relation.tau_base() {
-        return Err(AtmTableError {
-            table: s.table,
-            failure: TableFailure::TauBaseChange,
-        }
-        .into());
-    }
     let table = if w.beta == 0.0 {
         None
     } else {
         Some(table_point_at(source, s.table, z, lum, ln_r, (teff, logg))?)
     };
-    let tau_off = if w.beta == 0.0 {
+    // MESA's switch of `s% tau_base` (`atm_support.f90:530-566`).
+    let tau_base = if w.beta == 0.0 {
         s.off_table.relation.tau_base()
     } else {
         s.table.tau_base()
@@ -353,14 +347,14 @@ pub fn table_eval_at(
         ln_r,
         alfa,
         table,
-        tau_off,
+        tau_base,
     })
 }
 
 /// `(ln T, ln P)` at the surface face under a table boundary: the blend
 /// `alfa (ln T, ln P)_T_tau + beta (ln T, ln P)_table` (`get_table`), with
 /// `alfa` and the table part from `eval` to first order about its point,
-/// and the `T_tau` part at `eval.tau_off` in the row under `'fixed'`
+/// and the `T_tau` part at `eval.tau_base` in the row under `'fixed'`
 /// opacity (`kap` the outer cell's) or from `off` otherwise. `lum` and
 /// `r` are the surface face's (`ln_r` with `r`), `m` the star's mass.
 ///
@@ -384,7 +378,7 @@ pub fn table_surface<R: Real>(
     if eval.alfa[0] != 0.0 {
         let (t, p) = t_tau_surface(
             &s.off_table,
-            eval.tau_off,
+            eval.tau_base,
             kap,
             lum,
             (ln_r, r),

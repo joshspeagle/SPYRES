@@ -79,7 +79,7 @@ fn skye_solid_mixing_rule(rule: &str, cfg: &mut StarConfig) -> Class {
         "Ogata" => {
             cfg.skye_solid_mixing_rule = SkyeSolidMixingRule::Ogata;
             Class::Honoured(
-                "the Ogata, Iyetomi & Ichimaru (1993) solid mixing rule (skye_coulomb_solid.f90:332-333): the controls are no longer the defaults, so every zone runs through the frozen cascade, with MESA's min(dF_liq, dF_sol) phase choice in place of the engine's smooth Skye blur"
+                "the Ogata, Iyetomi & Ichimaru (1993) solid mixing rule (skye_coulomb_solid.f90:332-333): the solid free energy's mixing term on the engine's fast paths and smooth Skye phase form, as with 'PC'"
                     .to_owned(),
             )
         }
@@ -966,10 +966,6 @@ const AT_DEFAULT_REASONS: &[(&str, &str)] = &[
     ("smooth_outer_xa_big", "acts only with both smooth_outer_xa values positive (adjust_mass.f90:480)"),
     ("smooth_outer_xa_small", "acts only with both smooth_outer_xa values positive (adjust_mass.f90:480)"),
     ("drag_coefficient", "acts only when positive (hydro_energy.f90:285, 294)"),
-    ("high_logt_op_mono_full_on", "OP mono opacities only when the on range is positive (micro.f90:111)"),
-    ("low_logt_op_mono_full_on", "OP mono opacities only when the on range is positive (micro.f90:111)"),
-    ("high_logt_op_mono_full_off", "OP mono opacities only when the on range is positive (micro.f90:111)"),
-    ("low_logt_op_mono_full_off", "OP mono opacities only when the on range is positive (micro.f90:111)"),
     // Bounds no finite state reaches.
     ("max_abs_eps_nuc", "clips |eps_nuc| above 1e99 erg/g/s (net.f90:311)"),
     ("max_conv_vel_div_csound", "caps the convective velocity at 1e99 times the sound speed (turb_support.f90:273)"),
@@ -1356,10 +1352,10 @@ fn atmosphere(
         ),
         "atm_table" => match table {
             Some(t) => Class::Honoured(format!(
-                "table {} (tau_base {}); wholly off the table, where MESA \
-                 moves tau_base to the T_tau relation's \
-                 (star/private/atm_support.f90:530-551), the run stops \
-                 unless the two are equal",
+                "table {} (tau_base {}); wholly off the table, tau_base \
+                 is the T_tau relation's and back on it the table's, as \
+                 MESA switches it at each evaluation \
+                 (star/private/atm_support.f90:530-566)",
                 t.mesa_name(),
                 t.tau_base()
             )),
@@ -1612,6 +1608,104 @@ fn mlt_choice(v: &dyn Values) -> String {
     } else {
         text(v.get("controls", "mlt_option", 1))
     }
+}
+
+/// `controls` keys configuring OP monochromatic opacities
+/// (`star/defaults/controls.defaults:7666-7817`).
+const OP_MONO_CONTROLS: &[&str] = &[
+    "op_mono_data_path",
+    "op_mono_data_cache_filename",
+    "op_mono_method",
+    "emesh_data_for_op_mono_path",
+    "high_logt_op_mono_full_off",
+    "high_logt_op_mono_full_on",
+    "low_logt_op_mono_full_off",
+    "low_logt_op_mono_full_on",
+    "op_mono_min_x_to_include",
+    "use_op_mono_alt_get_kap",
+];
+
+fn resolve_op_mono_path(
+    raw: String,
+    env_var: &str,
+    case_dir: Option<&std::path::Path>,
+) -> String {
+    let mut s = raw.trim_end().to_owned();
+    if s.is_empty() {
+        if let Some(val) = std::env::var_os(env_var) {
+            s = val.to_string_lossy().into_owned();
+        }
+    }
+    let trimmed = s.trim_end();
+    if !trimmed.is_empty() && std::path::Path::new(trimmed).is_relative() {
+        if let Some(dir) = case_dir {
+            return dir.join(trimmed).to_string_lossy().into_owned();
+        }
+    }
+    trimmed.to_owned()
+}
+
+fn op_mono_control(
+    name: &str,
+    v: &dyn Values,
+    cfg: &mut StarConfig,
+) -> Option<Class> {
+    let g = "controls";
+    let method_raw = text(v.get(g, "op_mono_method", 1));
+    let method =
+        match spyres_next_micro::OpMonoMethod::from_control(&method_raw) {
+            Ok(m) => m,
+            Err(why) => return Some(refused("op_mono_method", &why)),
+        };
+    let high_off = real(v.get(g, "high_logt_op_mono_full_off", 1))?;
+    let high_on = real(v.get(g, "high_logt_op_mono_full_on", 1))?;
+    let low_on = real(v.get(g, "low_logt_op_mono_full_on", 1))?;
+    let low_off = real(v.get(g, "low_logt_op_mono_full_off", 1))?;
+    let min_x = real(v.get(g, "op_mono_min_x_to_include", 1))?;
+    let alt = flag(v.get(g, "use_op_mono_alt_get_kap", 1))?;
+    let case_dir = v.case_dir();
+    let om = spyres_next_micro::OpMonoConfig {
+        op_mono_data_path: resolve_op_mono_path(
+            text(v.get(g, "op_mono_data_path", 1)),
+            "MESA_OP_MONO_DATA_PATH",
+            case_dir,
+        ),
+        op_mono_data_cache_filename: resolve_op_mono_path(
+            text(v.get(g, "op_mono_data_cache_filename", 1)),
+            "MESA_OP_MONO_DATA_CACHE_FILENAME",
+            case_dir,
+        ),
+        op_mono_method: method.as_str().to_owned(),
+        emesh_data_for_op_mono_path: resolve_op_mono_path(
+            text(v.get(g, "emesh_data_for_op_mono_path", 1)),
+            "MESA_OP_MONO_MASTER_GRID",
+            case_dir,
+        ),
+        high_logt_op_mono_full_off: high_off,
+        high_logt_op_mono_full_on: high_on,
+        low_logt_op_mono_full_off: low_off,
+        low_logt_op_mono_full_on: low_on,
+        op_mono_min_x_to_include: min_x,
+        use_op_mono_alt_get_kap: alt,
+    };
+    if let Err(why) = spyres_next_micro::frac_op_mono(&om, 5.0) {
+        return Some(refused(name, &why));
+    }
+    if !om.is_active() {
+        const OFF: &str = "OP mono opacities are off when high_logT_op_mono_full_{on,off} <= 0 (kap_support.f90:167-170)";
+        return Some(if v.at_default(g, name, 1) {
+            Class::AtDefault(OFF)
+        } else {
+            Class::Inert(OFF)
+        });
+    }
+    let desc = format!(
+        "OP mono '{}' (alt={}, logT [{low_off}, {low_on}, {high_on}, {high_off}], min_x={min_x:e})",
+        method.as_str(),
+        om.use_op_mono_alt_get_kap
+    );
+    cfg.op_mono = Some(om);
+    Some(Class::Honoured(desc))
 }
 
 /// `MLT_option`: `'Henyey'`, `'Cox'`, `'ML1'`, `'ML2'`, `'Mihalas'`,
@@ -2019,6 +2113,16 @@ pub const NAMED: &[(&str, &str)] = &[
     ("controls", "net_logtcut_lim"),
     ("controls", "mixing_length_alpha"),
     ("controls", "mlt_option"),
+    ("controls", "op_mono_data_path"),
+    ("controls", "op_mono_data_cache_filename"),
+    ("controls", "op_mono_method"),
+    ("controls", "emesh_data_for_op_mono_path"),
+    ("controls", "high_logt_op_mono_full_off"),
+    ("controls", "high_logt_op_mono_full_on"),
+    ("controls", "low_logt_op_mono_full_off"),
+    ("controls", "low_logt_op_mono_full_on"),
+    ("controls", "op_mono_min_x_to_include"),
+    ("controls", "use_op_mono_alt_get_kap"),
     ("controls", "steps_before_use_tdc"),
     ("controls", "tdc_alpha_d"),
     ("controls", "tdc_alpha_r"),
@@ -3746,6 +3850,7 @@ pub fn classify(
             Class::Honoured(format!("alpha {a}"))
         }
         "mlt_option" => mlt_option(v, cfg, tdc)?,
+        n if OP_MONO_CONTROLS.contains(&n) => op_mono_control(n, v, cfg)?,
         "steps_before_use_tdc" => {
             let n = steps_before_use_tdc(v);
             if n <= 0 {

@@ -167,6 +167,8 @@ pub struct OpSplit {
     fallback_cells: AtomicU64,
     /// Integrator steps of those burns, over every try of the run.
     fallback_steps: AtomicU64,
+    /// The run's `eosDT` controls, for the burn's degeneracy.
+    eos_cfg: spyres_eos::EosConfig,
 }
 
 /// The states each hot cell's burn passed through in the first try of a
@@ -243,7 +245,16 @@ impl OpSplit {
             retry: Mutex::new(None),
             fallback_cells: AtomicU64::new(0),
             fallback_steps: AtomicU64::new(0),
+            eos_cfg: spyres_eos::EosConfig::default(),
         }
+    }
+
+    /// The split burn under the run's `eosDT` controls `cfg` (the defaults
+    /// unless set), so each cell burns on the structure's gas law.
+    #[must_use]
+    pub fn with_eos_config(mut self, cfg: spyres_eos::EosConfig) -> Self {
+        self.eos_cfg = cfg;
+        self
     }
 
     /// Cells burned again at MESA's tolerance after reaching the cap
@@ -408,7 +419,10 @@ impl OpSplit {
     ) -> Result<(), EngineError> {
         let burner = self
             .burner
-            .get_or_init(|| SplitBurner::new(Arc::clone(&self.net)))
+            .get_or_init(|| {
+                SplitBurner::new(Arc::clone(&self.net))
+                    .map(|b| b.with_eos_config(self.eos_cfg))
+            })
             .as_ref()
             .map_err(|e| EngineError::Component {
                 component: "star-op-split-burn",

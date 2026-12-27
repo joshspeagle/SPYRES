@@ -1115,3 +1115,68 @@ fn the_face_velocities_follow_the_frozen_kernel_at_every_face_of_four_captured_m
         assert!(n_base > 0 && n_ionizing > 0, "{window} model {model}");
     }
 }
+
+/// Guards the electric field formula (`operator::electric_field`, MESA's
+/// CGS solve, `diffusion_support.f90:151-160`) against physics: in a
+/// strongly degenerate plasma of one ion species (a trace of a second
+/// class), hydrostatic and with no temperature or composition gradient,
+/// the ions' weight is carried by the field, `e E / (amu g) = A / Z`.
+/// Checked to MESA's own window in `wd_diffusion` (1.95 to 2.05 for
+/// `A / Z = 2`), scaled to each species' `A / Z`.
+#[test]
+fn a_degenerate_single_ion_plasma_holds_its_ions_by_a_field_of_a_over_z() {
+    use spyres_next_star::element_diffusion::operator::{
+        e_over_amu_g, electric_field,
+    };
+    use spyres_next_star::element_diffusion::{face_composition, FaceState};
+    // c12, o16 and ne22 (A / Z = 2.2) each with a 1e-10 trace of the next.
+    let mut misses = Vec::new();
+    for (a_main, z_main) in [(12.0, 6.0), (16.0, 8.0), (22.0, 10.0)] {
+        let a = [a_main, 4.0, M_ELECTRON / AMU];
+        let x = [1.0 - 1e-10, 1e-10];
+        let z = [z_main, 2.0];
+        let cell = CellComposition::new(&x, &z, &a);
+        // Non-relativistic degenerate electrons, P = K (rho / mu_e)^(5/3),
+        // in hydrostatic equilibrium at the face: d ln rho / dr = d ln P
+        // / dr / (5/3) = -(rho g / P) * 3/5.
+        let (rho, t, grav) = (1.0e5, 1.0e6, 1.0e8);
+        let mu_e = a_main / z_main;
+        let p = 1.0036e13 * Exact::pow(rho / mu_e, 5.0 / 3.0);
+        let dln_rho_dr = -(rho * grav / p) * 0.6;
+        let comp = face_composition(&cell, &cell, &a, 0.5, 1.0, dln_rho_dr);
+        // Degeneracy at the Fermi energy, plasma coupling of the ions.
+        let xf = 1.0088e-2 * Exact::pow(rho / mu_e, 1.0 / 3.0);
+        let e_fermi = (Exact::sqrt(1.0 + xf * xf) - 1.0) * 8.187_104e-7;
+        let n_i = rho / (a_main * AMU);
+        let a_ion = Exact::pow(3.0 / (4.0 * PI * n_i), 1.0 / 3.0);
+        let state = FaceState {
+            t,
+            rho,
+            eta: e_fermi / (BOLTZM * t),
+            grav,
+            dln_t_dr: 0.0,
+            limit_coeff: 1.0,
+            xm: 1e30,
+            dr: 1e5,
+            dt: 1e10,
+            gam: z_main * z_main * Q_ELECTRON * Q_ELECTRON
+                / (a_ion * BOLTZM * t),
+        };
+        let ctl = FaceControls::mesa_default(2);
+        let v = face_velocities::<Exact>(
+            &a,
+            &comp,
+            &state,
+            &ctl,
+            &Paquette::<Exact>::new(),
+        )
+        .expect("face");
+        let ratio = e_over_amu_g(electric_field(&comp, &state, &v), grav);
+        let want = a_main / z_main;
+        eprintln!("A {a_main} Z {z_main}: eE/(amu g) {ratio}, A/Z {want}");
+        if (ratio / want - 1.0).abs() > 0.025 {
+            misses.push(format!("A {a_main}: {ratio} against {want}"));
+        }
+    }
+    assert!(misses.is_empty(), "{misses:?}");
+}

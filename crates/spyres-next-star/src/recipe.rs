@@ -640,6 +640,12 @@ pub struct StarConfig {
     /// carries through a remesh (`0`, none, by default), for the test of
     /// the run's energy ledger.
     pub bdf_history_fault: f64,
+    /// [`crate::physics::TimeScheme::Bdf2`]'s whole-step order choice
+    /// (`#2225`): backward Euler for a step when the cells whose carried
+    /// change turns sign hold more than this share of it
+    /// ([`crate::physics::bdf2_flip_share`]; default
+    /// [`crate::physics::BDF2_FLIP_SHARE`], `1` never).
+    pub bdf_flip_share: f64,
     /// What the engine does with the shared microphysics after a remesh
     /// ([`spyres_next_engine::RemeshRefresh`], default moving the cells the
     /// remesh kept, also those whose data a cache kept from a nearby state
@@ -653,6 +659,9 @@ pub struct StarConfig {
     /// blend settings, MESA's defaults otherwise. Its `zbase` is not read:
     /// `Zbase` is [`StarConfig::zbase`].
     pub kap: spyres_next_micro::KapConfig,
+    /// Optional OP monochromatic opacity settings (`op_mono_method = 'hu'`
+    /// or `'mombarg'`, `#2225`; `None` by default).
+    pub op_mono: Option<spyres_next_micro::OpMonoConfig>,
     /// The case's special rate tables and factors (`#2225`, empty by
     /// default).
     pub special_rates: SpecialRates,
@@ -683,9 +692,8 @@ pub struct StarConfig {
     pub skye_phase_mode: spyres_next_eos::SkyePhaseMode,
     /// `Skye_solid_mixing_rule` (`&eos`; MESA's default `'PC'`): the
     /// linear mixing rule of the solid phase (`eos/private/
-    /// skye_coulomb.f90:222-260`). Another rule makes the `eosDT`
-    /// controls non-default, which runs every zone through the frozen
-    /// cascade ([`spyres_next_eos::FastEos::with_config`]).
+    /// skye_coulomb.f90:222-260`), taken by the fast paths and the smooth
+    /// phase form alike ([`spyres_next_eos::FastEos::with_config`]).
     pub skye_solid_mixing_rule: spyres_eos::SkyeSolidMixingRule,
     /// The face velocities a part asks for with `change_v_flag` (or
     /// `change_initial_v_flag`) and `new_v_flag` (`#2225`): `None` when it
@@ -1016,9 +1024,11 @@ impl StarConfig {
             kinetic_balance_fault: false,
             plan_e_fault: 0.0,
             bdf_history_fault: 0.0,
+            bdf_flip_share: crate::physics::BDF2_FLIP_SHARE,
             remesh_refresh: spyres_next_engine::RemeshRefresh::Held,
             opacity: KapSource::Fast,
             kap: spyres_next_micro::KapConfig::default(),
+            op_mono: None,
             special_rates: SpecialRates::default(),
             mesa_limits: false,
             mesa_controls: crate::mesa_limits::MesaLimitControls::default(),
@@ -1566,7 +1576,10 @@ impl StarConfig {
                 "op_split_burn needs the coupled composition solve with \
                  backward Euler and the held start energy"
             );
-            Arc::new(crate::opsplit::OpSplit::new(o, net.network()))
+            Arc::new(
+                crate::opsplit::OpSplit::new(o, net.network())
+                    .with_eos_config(self.eos_config()),
+            )
         });
         composer.op_split.clone_from(&op_split);
         let lnuc_div_l = crate::mesa_limits::lnuc_slot(self.mesa_limits);
@@ -1627,6 +1640,7 @@ impl StarConfig {
                 s.time_centered_local_work = self.time_centered_local_work;
                 s.time_scheme = self.time_scheme;
                 s.bdf_history_fault = self.bdf_history_fault;
+                s.bdf_flip_share = self.bdf_flip_share;
                 s.history_split_volume = self.mesh_split_slopes;
                 if self.time_scheme == crate::physics::TimeScheme::Bdf2 {
                     s.old_energy =
@@ -1967,9 +1981,11 @@ impl StarConfig {
             kinetic_balance_fault,
             plan_e_fault,
             bdf_history_fault,
+            bdf_flip_share,
             remesh_refresh,
             opacity,
             kap,
+            op_mono,
             start_energy,
             energy_form,
             accrete_total_energy,
@@ -2149,6 +2165,7 @@ impl StarConfig {
             ("kinetic_balance_fault", d(kinetic_balance_fault)),
             ("plan_e_fault", d(plan_e_fault)),
             ("bdf_history_fault", d(bdf_history_fault)),
+            ("bdf_flip_share", d(bdf_flip_share)),
             ("remesh_refresh", d(remesh_refresh)),
             ("opacity", opacity_setting(*opacity, kap)),
             (
@@ -2174,6 +2191,9 @@ impl StarConfig {
         ];
         // Recorded only when a case sets its own, so that the records of
         // runs at MESA's default do not change.
+        if let Some(om) = op_mono {
+            v.push(("op_mono", d(om)));
+        }
         if !skye_phase_mode.is_default() {
             v.push(("skye_phase_mode", d(skye_phase_mode)));
         }

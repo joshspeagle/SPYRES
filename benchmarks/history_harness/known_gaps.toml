@@ -339,6 +339,26 @@ reason = "Needs the on-demand op_mono_op4stars bundle (the OP4STARS_1.3 mono dir
 
 [[test_gaps]]
 kind = "rust_ignore"
+crate = "spyres-next-micro"
+file = "crates/spyres-next-micro/tests/op_mono_oracles.rs"
+test_name = "hu_and_hu_alt_match_frozen_spyres_kap_when_data_present"
+issue = "#1999"
+role = "campaign"
+expect_fail_when_run = false
+reason = "Needs the on-demand op_mono_op4stars bundle (about 1.3 GB resident while it runs), which no default fetch provides; run with --ignored and MESA_OP_MONO_DATA_PATH or MESA_OP_MONO_DATA_CACHE_FILENAME set. Checks spyres-next-micro 'hu' and use_op_mono_alt_get_kap opacities and partials against frozen spyres_kap::op_mono."
+
+[[test_gaps]]
+kind = "rust_ignore"
+crate = "spyres-next-micro"
+file = "crates/spyres-next-micro/tests/op_mono_oracles.rs"
+test_name = "mombarg_matches_frozen_spyres_kap_when_master_grid_present"
+issue = "#1999"
+role = "campaign"
+expect_fail_when_run = false
+reason = "Needs the on-demand op_mono_master_grid bundle (7.6 GB text, about 4.5 GB resident while it runs), which no default fetch provides; run with --ignored and MESA_OP_MONO_MASTER_GRID set. Checks spyres-next-micro 'mombarg' opacity and partials against frozen spyres_kap::op_mono on two interior points from 1.4M_XC_0.5.mod."
+
+[[test_gaps]]
+kind = "rust_ignore"
 crate = "spyres-star"
 file = "crates/spyres-star/src/unit_tests/inline/micro_op_mono.rs"
 test_name = "test_other_kap_get_op_mono_hook_dispatches_with_op4stars"

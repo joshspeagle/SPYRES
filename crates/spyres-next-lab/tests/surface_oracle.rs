@@ -22,8 +22,8 @@ use spyres_next_star::surface::{
     t_tau_fixed, SurfaceError, TTau, TTauOpacity, TTauRelation,
 };
 use spyres_next_star::surface_table::{
-    table_eval, table_eval_at, table_surface, AtmTableError, AtmTableName,
-    AtmTableSource, FrozenAtmTables, TableAtm, TableFailure, TableGrid,
+    table_eval, table_eval_at, table_surface, AtmTableName, AtmTableSource,
+    FrozenAtmTables, TableAtm, TableGrid,
 };
 use spyres_next_star::StarConfig;
 
@@ -529,7 +529,7 @@ fn the_table_boundary_and_its_partials_match_the_frozen_get_table_in_every_blend
     let sigma = spyres_next_star::consts::SIGMA_SB;
     let four_pi = spyres_next_star::consts::FOUR_PI;
     let (mut n, mut worst_v, mut worst_d) = (0, 0.0_f64, 0.0_f64);
-    let mut refused = 0;
+    let mut moved = 0;
     for table in [AtmTableName::Photosphere, AtmTableName::WdTau25] {
         for rel in [TTauRelation::Eddington, TTauRelation::KrishnaSwamy] {
             let s = TableAtm {
@@ -587,24 +587,13 @@ fn the_table_boundary_and_its_partials_match_the_frozen_get_table_in_every_blend
                             spyres_math::log10(cgrav * m / (r_exact * r_exact)),
                         );
                         // Wholly off a table whose tau_base is not the
-                        // relation's, the engine refuses the state, naming
-                        // the table: MESA moves s% tau_base there, which
-                        // the engine does not follow.
+                        // relation's, MESA moves s% tau_base to the
+                        // relation's (atm_support.f90:530-566), as the
+                        // frozen routine and the engine do.
                         #[allow(clippy::float_cmp)]
                         let base_moves = table.tau_base() != rel.tau_base();
                         if label.starts_with("off") && base_moves {
-                            let e = table_boundary(&src, &s, z, state, None)
-                                .expect_err(&what);
-                            assert_eq!(
-                                e,
-                                SurfaceError::Table(AtmTableError {
-                                    table,
-                                    failure: TableFailure::TauBaseChange,
-                                }),
-                                "{what}"
-                            );
-                            refused += 1;
-                            continue;
+                            moved += 1;
                         }
                         let (t, p) =
                             table_boundary(&src, &s, z, state, Some(logs))
@@ -613,28 +602,31 @@ fn the_table_boundary_and_its_partials_match_the_frozen_get_table_in_every_blend
                         let (t_own, p_own) =
                             table_boundary(&src, &s, z, state, None)
                                 .unwrap_or_else(|e| panic!("{what}: {e:?}"));
-                        let (frozen, _) = spyres_atm::eval_table_atm(
-                            l,
-                            r_exact,
-                            m,
-                            cgrav,
-                            table.mesa_name(),
-                            z,
-                            1.0,
-                            "T_tau",
-                            rel.mesa_name(),
-                            "fixed",
-                            kap,
-                            1.0,
-                            |_, _| unreachable!("'fixed' calls no EOS"),
-                            |_, _, _| unreachable!("'fixed' calls no opacity"),
-                            1e-7,
-                            0,
-                            500,
-                            false,
-                            teff,
-                        )
-                        .unwrap_or_else(|e| panic!("{what}: frozen {e:?}"));
+                        let (frozen, frozen_tau_base) =
+                            spyres_atm::eval_table_atm(
+                                l,
+                                r_exact,
+                                m,
+                                cgrav,
+                                table.mesa_name(),
+                                z,
+                                1.0,
+                                "T_tau",
+                                rel.mesa_name(),
+                                "fixed",
+                                kap,
+                                1.0,
+                                |_, _| unreachable!("'fixed' calls no EOS"),
+                                |_, _, _| {
+                                    unreachable!("'fixed' calls no opacity")
+                                },
+                                1e-7,
+                                0,
+                                500,
+                                false,
+                                teff,
+                            )
+                            .unwrap_or_else(|e| panic!("{what}: frozen {e:?}"));
                         for (ours, theirs, name) in [
                             (t.v, frozen.ln_t, "ln T"),
                             (p.v, frozen.ln_p, "ln P"),
@@ -655,9 +647,14 @@ fn the_table_boundary_and_its_partials_match_the_frozen_get_table_in_every_blend
                         // through the table's T.
                         let eval = table_eval_at(&src, &s, z, l, ln_r, logs)
                             .expect("eval");
+                        assert_eq!(
+                            eval.tau_base.to_bits(),
+                            frozen_tau_base.to_bits(),
+                            "{what}: tau_base"
+                        );
                         let off = t_tau_fixed(
                             &s.off_table,
-                            eval.tau_off,
+                            eval.tau_base,
                             D3::var(l, 0),
                             D3::var(ln_r, 1).exp(),
                             m,
@@ -749,6 +746,6 @@ fn the_table_boundary_and_its_partials_match_the_frozen_get_table_in_every_blend
         }
     }
     println!(
-        "{n} table states: worst relative difference from the frozen values {worst_v:e}, of the partials in MESA's form from the frozen ones {worst_d:e}; {refused} wholly off a table whose tau_base moves, refused"
+        "{n} table states: worst relative difference from the frozen values {worst_v:e}, of the partials in MESA's form from the frozen ones {worst_d:e}; {moved} of them wholly off a table whose tau_base moves there"
     );
 }
