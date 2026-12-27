@@ -17,7 +17,12 @@
 //! - typical charges from each cell's own state, smoothed
 //!   (`diffusion_nsmooth_typical_charge`);
 //! - species scaled by their class's change and renormalised
-//!   (`set_new_xa`, `diffusion_procs.f90:1716-1744`).
+//!   (`set_new_xa`, `diffusion_procs.f90:1716-1744`);
+//! - with `do_WD_sedimentation_heating`, the heat of each species'
+//!   sedimentation (`element_diffusion.f90:381-397`), from the total
+//!   velocities and electric field at the faces evaluated once more at
+//!   the classes' mass fractions after the call (MESA takes them from its
+//!   solver's last evaluation).
 //!
 //! What the engine takes from its own state: `eta` and `free_e` from the
 //! EOS at the cell's state and composition when diffusion starts; `P`,
@@ -35,7 +40,7 @@ use spyres_next_eos::FastEos;
 use spyres_next_num::MathPolicy;
 
 use super::charge::{smooth, typical_charge};
-use super::operator::{step, Column, StepControls, Stepped};
+use super::operator::{face_fields, step, Column, StepControls, Stepped};
 use super::{class_map, FaceControls, Paquette, TINY_X};
 use crate::consts::{AMU, AVO, BOLTZM, G, M_ELECTRON, PI, Q_ELECTRON};
 
@@ -77,6 +82,19 @@ pub struct DiffusionSetup {
     /// accounts for it depends on its start energy
     /// ([`crate::recipe::StarConfig::diffusion_heat`]).
     pub heating: bool,
+    /// `do_WD_sedimentation_heating` (`None`: off, MESA's default).
+    pub sedimentation: Option<Sedimentation>,
+}
+
+/// MESA's white-dwarf sedimentation heating
+/// (`star/private/element_diffusion.f90:381-397`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Sedimentation {
+    /// `min_xa_for_WD_sedimentation_heating` (1e-5): species at or below
+    /// this mass fraction give no heat.
+    pub min_xa: f64,
+    /// `eps_WD_sedimentation_factor` (1).
+    pub factor: f64,
 }
 
 /// MESA's `max_num_diffusion_classes`, the largest network
@@ -95,6 +113,9 @@ pub struct DiffusionCall {
     pub eos_s: f64,
     /// Wall time of the whole call (s).
     pub wall_s: f64,
+    /// MESA's `eps_WD_sedimentation` per cell (erg g^-1 s^-1; empty
+    /// without sedimentation heating or when the call was skipped).
+    pub eps_wd_sedimentation: Vec<f64>,
 }
 
 impl DiffusionCall {
@@ -292,6 +313,7 @@ pub fn diffuse<M: MathPolicy>(
             stepped: None,
             eos_s: 0.0,
             wall_s: t_call.elapsed().as_secs_f64(),
+            eps_wd_sedimentation: Vec::new(),
         });
     }
     let nz = state.n_zones();
@@ -561,6 +583,17 @@ pub fn diffuse<M: MathPolicy>(
             xa[k * ns + j] /= sum;
         }
     }
+    let eps_wd_sedimentation = match &s.sedimentation {
+        None => Vec::new(),
+        Some(sed) => sedimentation_heat::<M>(
+            sed,
+            &col,
+            &x,
+            &ctl,
+            (lo, hi, nz),
+            (&xa, species_a, species_z, &class),
+        )?,
+    };
     for k in 0..lo {
         for j in 0..ns {
             xa[k * ns + j] = xa[lo * ns + j];
@@ -576,7 +609,53 @@ pub fn diffuse<M: MathPolicy>(
         stepped: Some(stepped),
         eos_s,
         wall_s: t_call.elapsed().as_secs_f64(),
+        eps_wd_sedimentation,
     })
+}
+
+/// MESA's `eps_WD_sedimentation` (erg g^-1 s^-1, length `nz`) over the
+/// region's cells `lo + 1..=hi` (0 elsewhere), from the column `col`, the
+/// classes' mass fractions `x` after the call and the species' mass
+/// fractions `xa` (`(nz, ns)`, after the call), mass numbers, charges and
+/// classes: per species above `min_xa`, `factor (A - Z e E / (amu g))
+/// sign(-v) min(v_max, |v|) X g / A`, with `v` its class's total velocity,
+/// `E` the electric field and `g` gravity at the cell's outer face
+/// (`element_diffusion.f90:383-397`).
+#[allow(clippy::type_complexity)]
+fn sedimentation_heat<M: MathPolicy>(
+    sed: &Sedimentation,
+    col: &Column,
+    x: &[f64],
+    ctl: &FaceControls,
+    (lo, hi, nz): (usize, usize, usize),
+    (xa, species_a, species_z, class): (&[f64], &[f64], &[f64], &[usize]),
+) -> Result<Vec<f64>, String> {
+    let ns = species_a.len();
+    let fields = face_fields::<M, Paquette<M>>(col, x, ctl, &Paquette::new())
+        .map_err(|e| format!("sedimentation heating: {}", e.0))?;
+    let mut eps = vec![0.0; nz];
+    for k in lo + 1..=hi {
+        let Some(f) = &fields[k - lo] else {
+            continue;
+        };
+        let g = col.grav[k - lo];
+        for j in 0..ns {
+            let xj = xa[k * ns + j];
+            if xj > sed.min_xa {
+                let amass = species_a[j];
+                let zcharge = species_z[j];
+                let edv = f.v_total[class[j]];
+                eps[k] += sed.factor
+                    * (amass - zcharge * Q_ELECTRON * f.e_field / (AMU * g))
+                    * 1.0_f64.copysign(-edv)
+                    * ctl.v_max.min(edv.abs())
+                    * xj
+                    * g
+                    / amass;
+            }
+        }
+    }
+    Ok(eps)
 }
 
 #[cfg(test)]

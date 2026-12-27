@@ -17,10 +17,11 @@ use spyres_next_engine::error::{EngineError, SolveError};
 use spyres_next_engine::state::State;
 use spyres_next_num::MathPolicy;
 
-use crate::omega_mix::{mix_omega, sigmas};
+use crate::omega_mix::{mix_omega_following, sigmas};
 use crate::rotation::{
     enclosed_masses, total_angular_momentum, RotationInfo, StructureRotation,
 };
+use crate::rotation_follow::FollowKit;
 use crate::rotation_hook::RotationProducts;
 
 /// MESA's `am_sig_term_limit` default (`controls.defaults:11840`); the
@@ -53,6 +54,25 @@ pub fn solve_omega_mix<P: MathPolicy>(
     p: &RotationProducts,
     dt_total: f64,
 ) -> Result<JTotals, String> {
+    solve_omega_mix_following::<P>(state, rot, p, dt_total, None).map(|o| o.0)
+}
+
+/// `D_ST` and `nu_ST` (cm^2 s^-1, per face) of the last substep.
+pub type StEnd = (Vec<f64>, Vec<f64>);
+
+/// [`solve_omega_mix`], with the coefficients following `omega` within the
+/// call when `follow` is given ([`crate::rotation_follow`], `#2394`); then
+/// also the last substep's `D_ST` and `nu_ST`.
+///
+/// # Errors
+/// As [`solve_omega_mix`], and the coefficients' errors.
+pub fn solve_omega_mix_following<P: MathPolicy>(
+    state: &mut State,
+    rot: &StructureRotation,
+    p: &RotationProducts,
+    dt_total: f64,
+    follow: Option<&FollowKit>,
+) -> Result<(JTotals, Option<StEnd>), String> {
     let nz = state.n_zones();
     let j_rot = state
         .j_rot
@@ -66,7 +86,7 @@ pub fn solve_omega_mix<P: MathPolicy>(
     }
     let j0 = total_angular_momentum(state);
     if dt_total <= 0.0 {
-        return Ok((j0, j0));
+        return Ok(((j0, j0), None));
     }
     let r: Vec<f64> = state.ln_r.iter().map(|v| P::exp(*v)).collect();
     let rho: Vec<f64> = state.ln_rho.iter().map(|v| P::exp(*v)).collect();
@@ -86,16 +106,45 @@ pub fn solve_omega_mix<P: MathPolicy>(
         dt_total,
         AM_SIG_TERM_LIMIT,
     )?;
-    let out = mix_omega(
-        &info.omega,
-        &info.i_rot,
-        &state.dm,
-        &sig_omega,
-        &sig_j,
-        dt_total,
-    )?;
+    let mut st_now: StEnd = (p.d_st.clone(), p.nu_st.clone());
+    let out = if let Some(kit) = follow {
+        let mut recalc = |w: &[f64], dt: f64| {
+            let c = kit.coeffs(w, dt, (&st_now.0, &st_now.1))?;
+            let sg = sigmas(
+                &r,
+                &rho,
+                &state.dm,
+                &c.am_nu_j,
+                &c.am_nu_omega,
+                dt_total,
+                AM_SIG_TERM_LIMIT,
+            )?;
+            st_now = (c.d_st, c.nu_st);
+            Ok(sg)
+        };
+        mix_omega_following(
+            &info.omega,
+            &info.i_rot,
+            &state.dm,
+            &sig_omega,
+            &sig_j,
+            dt_total,
+            Some(&mut recalc),
+        )?
+    } else {
+        mix_omega_following(
+            &info.omega,
+            &info.i_rot,
+            &state.dm,
+            &sig_omega,
+            &sig_j,
+            dt_total,
+            None,
+        )?
+    };
     state.j_rot = Some(out.j_rot);
-    Ok((j0, total_angular_momentum(state)))
+    let end = follow.map(|_| st_now);
+    Ok(((j0, total_angular_momentum(state)), end))
 }
 
 /// MESA's conservation check on a call's totals (`:296-313`): a relative

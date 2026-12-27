@@ -67,6 +67,10 @@ pub struct StepProducts {
     /// temperature before the diffusion call less that after it, over the
     /// step (MESA's `eps_diffusion`). Empty when not formed.
     pub eps_diffusion: Vec<f64>,
+    /// White-dwarf sedimentation heating from element diffusion over the
+    /// try, per cell (erg g^-1 s^-1; MESA's `eps_WD_sedimentation`). Empty
+    /// when off.
+    pub eps_wd_sedimentation: Vec<f64>,
     /// Where each cell's material came from, when a mass-change stage of
     /// the try reported it ([`crate::mesh::Mesh::take_mass_map`]).
     pub mass_map: Option<crate::mesh::MassMap>,
@@ -80,6 +84,7 @@ impl StepProducts {
         self.boundaries.clear();
         self.eps_split_burn.clear();
         self.eps_diffusion.clear();
+        self.eps_wd_sedimentation.clear();
         self.mass_map = None;
     }
 
@@ -95,6 +100,7 @@ impl StepProducts {
             ("mix_type", self.mix_type.len()),
             ("eps_split_burn", self.eps_split_burn.len()),
             ("eps_diffusion", self.eps_diffusion.len()),
+            ("eps_wd_sedimentation", self.eps_wd_sedimentation.len()),
         ] {
             if len != 0 && len != n_zones {
                 return Err(format!(

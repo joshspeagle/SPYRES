@@ -1,14 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The smooth `Skye` phase form acts only in the coupling band of a real
-//! melting line (`#2341`, [`spyres_next_eos::skye::blur_gate`]):
-//! - outside it the default mode is the frozen `Skye` bit for bit, including
-//!   the He/C/O state of an accreting white dwarf where the unrestricted
-//!   blur gave `grad_ad` 0.77 against 0.43;
+//! melting line, and outside it the default takes the branch fitted there,
+//! the liquid below and the solid above (`#2341`,
+//! [`spyres_next_eos::skye::blur_gate`]):
+//! - outside the band the default is the frozen `Skye` bit for bit wherever
+//!   MESA's `min` already takes the fitted branch, and elsewhere it is that
+//!   branch, with no phase change and no latent heat;
+//! - across a false crossing of the extrapolated solid (pure helium near
+//!   `Gamma` 8) the energy is smooth: its finite difference in `T` matches
+//!   its derivative, where the frozen form jumps;
 //! - the gate is `0` and `1` on either side of each edge and `C^2` across
 //!   it;
-//! - inside the band and across its edge the output comes from one free
-//!   energy: `de = T ds` at fixed density and `de = T ds + P / rho^2 drho`
-//!   at fixed temperature.
+//! - inside the band and below it, outside the two ramps of the gate, the
+//!   output comes from one free energy: `de = T ds` at fixed density and
+//!   `de = T ds + P / rho^2 drho` at fixed temperature. Inside a ramp the
+//!   finished results of the fitted branch and of the smooth form are
+//!   blended (`#2395`), and the identity does not hold there.
 
 // Test-side state selection only (the grid and a textbook coupling), not
 // engine arithmetic.
@@ -20,10 +27,12 @@
 use spyres_autodiff::AutoDiffReal2VarOrder3 as D3;
 use spyres_eos::{
     get_skye_for_eosdt_into, EosEvalOutput, HelmTable, SkyeConfig, I_CHI_T,
-    I_CP, I_GRAD_AD, I_LN_E, I_LN_PGAS, I_LN_S, I_PHASE, NUM_EOS_BASIC_RESULTS,
+    I_CP, I_GRAD_AD, I_LATENT_DDLNRHO, I_LATENT_DDLNT, I_LN_E, I_LN_PGAS,
+    I_LN_S, I_PHASE, NUM_EOS_BASIC_RESULTS,
 };
 use spyres_next_eos::skye::{
-    blur_gate, skye_phase_eval, BLUR_GAMMA_HI, BLUR_GAMMA_LO,
+    blur_gate, skye_mean_coupling, skye_phase_eval, BLUR_GAMMA_HI,
+    BLUR_GAMMA_LO,
 };
 use spyres_next_eos::SkyePhaseMode;
 
@@ -132,29 +141,24 @@ fn assert_bits(a: &EosEvalOutput, b: &EosEvalOutput, at: &str) {
 }
 
 #[test]
-fn outside_the_melting_band_the_default_is_the_frozen_skye_bit_for_bit() {
-    // The accreting white dwarf's interface state (Gamma about 8).
-    let m = he_co();
-    let (t, rho) = (10f64.powf(7.833), 10f64.powf(8.190));
-    let d = eval(&m, t, rho, Some(SkyePhaseMode::default())).expect("default");
-    let f = eval(&m, t, rho, None).expect("frozen");
-    assert_bits(&d, &f, "He/C/O interface");
-    assert!(
-        (d.res[I_GRAD_AD] - 0.426).abs() < 1e-3,
-        "grad_ad {}",
-        d.res[I_GRAD_AD]
-    );
-    // A grid over every mixture, at couplings clearly outside the band.
-    let mut n = 0;
+fn outside_the_band_the_default_is_frozen_where_it_takes_the_fitted_branch_and_that_branch_elsewhere(
+) {
+    let mut n_same = 0;
+    let mut n_changed = 0;
+    let mut n_refused = 0;
     for m in mixtures() {
         for i in 0..=40 {
             for j in 0..=27 {
                 let rho = 10f64.powf(3.0 + 0.18 * f64::from(i));
                 let t = 10f64.powf(5.0 + 0.15 * f64::from(j));
                 let g = gamma_mix(&m, rho, t);
-                if g > 0.95 * BLUR_GAMMA_LO.0 && g < 1.05 * BLUR_GAMMA_HI.1 {
+                let fitted = if g < 0.95 * BLUR_GAMMA_LO.0 {
+                    0.0
+                } else if g > 1.05 * BLUR_GAMMA_HI.1 {
+                    1.0
+                } else {
                     continue;
-                }
+                };
                 let at = format!(
                     "log rho {:.2} log T {:.2} Gamma {g:.1}",
                     rho.log10(),
@@ -164,24 +168,98 @@ fn outside_the_melting_band_the_default_is_the_frozen_skye_bit_for_bit() {
                     eval(&m, t, rho, Some(SkyePhaseMode::default())),
                     eval(&m, t, rho, None),
                 ) {
-                    (Some(d), Some(f)) => assert_bits(&d, &f, &at),
+                    (Some(d), Some(f)) => {
+                        if f.res[I_PHASE] == fitted {
+                            assert_bits(&d, &f, &at);
+                            n_same += 1;
+                        } else {
+                            assert_eq!(d.res[I_PHASE], fitted, "{at}");
+                            for q in [I_LATENT_DDLNT, I_LATENT_DDLNRHO] {
+                                assert_eq!(d.res[q], 0.0, "{at} latent");
+                            }
+                            n_changed += 1;
+                        }
+                    }
+                    // The frozen form refuses some states where it takes
+                    // the extrapolated branch; the fitted one is accepted.
+                    (Some(d), None) => {
+                        assert_eq!(d.res[I_PHASE], fitted, "{at}");
+                        n_refused += 1;
+                    }
                     (None, None) => {}
-                    _ => panic!("{at}: only one of the two refuses the state"),
+                    (d, f) => panic!(
+                        "{at}: default refuses {}, frozen refuses {}",
+                        d.is_none(),
+                        f.is_none()
+                    ),
                 }
-                n += 1;
             }
         }
     }
-    assert!(n > 4000, "{n} states compared");
+    eprintln!(
+        "{n_same} equal, {n_changed} changed, {n_refused} refused by frozen"
+    );
+    assert!(n_same > 3000, "{n_same} states equal to frozen");
+    assert!(
+        n_changed > 100,
+        "{n_changed} states where frozen takes the other branch"
+    );
+}
+
+#[test]
+fn across_a_false_crossing_in_helium_the_energy_is_smooth_where_frozen_jumps() {
+    // Pure helium at log rho 8: the frozen form changes between the
+    // extrapolated solid and the liquid at log T 6.837 and 7.736 (Gamma 39
+    // and 5).
+    let m = mix(&[1.0], &[2], &[4.0]);
+    let rho = 1e8;
+    let lt: Vec<f64> = (0..=1150).map(|k| 6.7 + 0.001 * f64::from(k)).collect();
+    let mut frozen_phase = Vec::new();
+    let mut ln_e = Vec::new();
+    let mut d_ln_e = Vec::new();
+    for &x in &lt {
+        let t = 10f64.powf(x);
+        let f = eval(&m, t, rho, None).expect("frozen");
+        let d =
+            eval(&m, t, rho, Some(SkyePhaseMode::default())).expect("default");
+        assert!(gamma_mix(&m, rho, t) < BLUR_GAMMA_LO.0, "log T {x}");
+        assert_eq!(d.res[I_PHASE], 0.0, "log T {x}");
+        frozen_phase.push(f.res[I_PHASE]);
+        ln_e.push(d.res[I_LN_E]);
+        d_ln_e.push(d.d_dln_t[I_LN_E]);
+    }
+    let crossings = frozen_phase
+        .windows(2)
+        .filter(|w| (w[0] - 0.5) * (w[1] - 0.5) < 0.0)
+        .count();
+    assert!(crossings >= 2, "{crossings} frozen crossings on the path");
+    // Central difference in ln T against the analytic derivative.
+    let h = 0.001 * std::f64::consts::LN_10;
+    for k in 1..lt.len() - 1 {
+        let fd = (ln_e[k + 1] - ln_e[k - 1]) / (2.0 * h);
+        let an = d_ln_e[k];
+        assert!(
+            (fd - an).abs() <= 1e-4 * an.abs(),
+            "log T {}: fd {fd:e} analytic {an:e}",
+            lt[k]
+        );
+    }
 }
 
 #[test]
 fn the_gate_is_zero_and_one_beside_each_edge_and_c2_across_it() {
     let g = |x: f64| blur_gate(D3::var1(x));
-    for x in [1.0, 50.0, 99.9, 2000.1, 1e4] {
+    let (lo, hi) = (BLUR_GAMMA_LO, BLUR_GAMMA_HI);
+    for x in [
+        1.0,
+        0.5 * lo.0,
+        lo.0 * (1.0 - 1e-6),
+        hi.1 * (1.0 + 1e-6),
+        1e4,
+    ] {
         assert_eq!(g(x).val, 0.0, "Gamma {x}");
     }
-    for x in [115.0, 175.0, 500.0, 1000.0] {
+    for x in [lo.1, (lo.1 * hi.0).sqrt(), hi.0] {
         assert_eq!(g(x).val, 1.0, "Gamma {x}");
     }
     // At each edge the value and its first two derivatives in Gamma meet
@@ -217,10 +295,13 @@ fn the_gate_is_zero_and_one_beside_each_edge_and_c2_across_it() {
 }
 
 #[test]
-fn across_the_band_and_its_edge_energy_and_entropy_come_from_one_free_energy() {
+fn outside_the_ramps_energy_and_entropy_come_from_one_free_energy() {
     // de/dlnT = T ds/dlnT and de/dlnRho = T ds/dlnRho + P/rho at the
-    // states where the smooth form differs from the frozen one.
+    // states where the smooth form differs from the frozen one, in the band
+    // and below it; the ramps blend two results and are skipped.
+    let cfg = SkyeConfig::default();
     let mut n_ramp = 0;
+    let mut n_below = 0;
     let mut n_band = 0;
     for m in mixtures() {
         for i in 0..=120 {
@@ -239,9 +320,17 @@ fn across_the_band_and_its_edge_energy_and_entropy_come_from_one_free_energy() {
                 if !differs {
                     continue;
                 }
-                let g = gamma_mix(&m, rho, t);
-                if g < BLUR_GAMMA_LO.1 {
+                let g = skye_mean_coupling(
+                    &cfg, t, rho, m.abar, m.zbar, &m.xa, &m.z, &m.a, &m.a,
+                )
+                .expect("Skye accepted the state");
+                let w = blur_gate(D3::constant(g)).val;
+                if w > 0.0 && w < 1.0 {
                     n_ramp += 1;
+                    continue;
+                }
+                if g < BLUR_GAMMA_LO.1 {
+                    n_below += 1;
                 } else {
                     n_band += 1;
                 }
@@ -275,5 +364,6 @@ fn across_the_band_and_its_edge_energy_and_entropy_come_from_one_free_energy() {
         }
     }
     assert!(n_band > 300, "{n_band} band states");
-    assert!(n_ramp > 0, "{n_ramp} ramp states");
+    assert!(n_below > 300, "{n_below} states below the band");
+    assert!(n_ramp > 10, "{n_ramp} ramp states skipped");
 }

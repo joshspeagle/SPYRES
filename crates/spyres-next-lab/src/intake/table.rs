@@ -64,6 +64,32 @@ fn text(v: Option<ControlValue>) -> String {
     }
 }
 
+/// `Skye_solid_mixing_rule`: MESA's two rules, compared as written
+/// (`eos/private/skye_coulomb_solid.f90:332-339`).
+fn skye_solid_mixing_rule(rule: &str, cfg: &mut StarConfig) -> Class {
+    use spyres_next_star::recipe::SkyeSolidMixingRule;
+    match rule {
+        "PC" => {
+            cfg.skye_solid_mixing_rule = SkyeSolidMixingRule::Pc;
+            Class::Honoured(
+                "MESA's default: the Potekhin & Chabrier solid mixing rule"
+                    .to_owned(),
+            )
+        }
+        "Ogata" => {
+            cfg.skye_solid_mixing_rule = SkyeSolidMixingRule::Ogata;
+            Class::Honoured(
+                "the Ogata, Iyetomi & Ichimaru (1993) solid mixing rule (skye_coulomb_solid.f90:332-333): the controls are no longer the defaults, so every zone runs through the frozen cascade, with MESA's min(dF_liq, dF_sol) phase choice in place of the engine's smooth Skye blur"
+                    .to_owned(),
+            )
+        }
+        _ => refused(
+            "skye_solid_mixing_rule",
+            "MESA stops on a rule other than 'Ogata' or 'PC' (skye_coulomb_solid.f90:334-339)",
+        ),
+    }
+}
+
 fn refused(key: &str, why: &str) -> Class {
     Class::Refused {
         key: key.to_owned(),
@@ -2430,7 +2456,9 @@ fn diffusion(
     cfg: &mut StarConfig,
 ) -> Option<Class> {
     use spyres_next_star::element_diffusion::operator::StepControls;
-    use spyres_next_star::element_diffusion::star_step::DiffusionSetup;
+    use spyres_next_star::element_diffusion::star_step::{
+        DiffusionSetup, Sedimentation,
+    };
     use spyres_next_star::element_diffusion::FaceControls;
     let g = "controls";
     let get = |n: &str| v.get(g, n, 1);
@@ -2474,6 +2502,8 @@ fn diffusion(
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let nsmooth =
         real(get("diffusion_nsmooth_typical_charge"))?.max(0.0) as usize;
+    let heating = flag(get("do_diffusion_heating"))?;
+    let sedimentation = flag(get("do_wd_sedimentation_heating"))?;
     cfg.diffusion = Some(DiffusionSetup {
         class_rep: reps.clone(),
         full_net,
@@ -2496,7 +2526,15 @@ fn diffusion(
         nsmooth_charge: nsmooth,
         face,
         step: StepControls::default_controls(),
-        heating: flag(get("do_diffusion_heating"))?,
+        heating,
+        sedimentation: if sedimentation {
+            Some(Sedimentation {
+                min_xa: real(get("min_xa_for_wd_sedimentation_heating"))?,
+                factor: real(get("eps_wd_sedimentation_factor"))?,
+            })
+        } else {
+            None
+        },
     });
     let at_or = |n: &str, why: &str| {
         if at_default(n) {
@@ -2513,20 +2551,36 @@ fn diffusion(
             "element diffusion of {nc} classes ({}) by the engine's operator, after the split mixing (#2225)",
             reps.join(", ")
         )),
-        "do_diffusion_heating" => {
-            if flag(get(name)) == Some(true) {
-                Class::Honoured(
-                    "diffusion heating: the energy of the composition change by diffusion at fixed rho and T is heat (eps_diffusion, element_diffusion.f90:577, hydro_energy.f90:252-256); with the held start energy it stays in e - e_start, otherwise it is added"
-                        .to_owned(),
-                )
-            } else {
-                refused(
-                    name,
-                    "without diffusion heating the composition change's energy is taken out of e - e_start (struct_burn_mix.f90:302); its effect on a whole run is not confirmed against MESA yet",
-                )
-            }
+        "do_diffusion_heating" if heating && sedimentation => refused(
+            name,
+            "MESA stops: do_diffusion_heating and do_WD_sedimentation_heating together (element_diffusion.f90:375-379)",
+        ),
+        "do_diffusion_heating" if heating => Class::Honoured(
+            "diffusion heating: the energy of the composition change by diffusion at fixed rho and T is heat (eps_diffusion, element_diffusion.f90:577, hydro_energy.f90:252-256); with the held start energy it stays in e - e_start, otherwise it is added"
+                .to_owned(),
+        ),
+        // With sedimentation heating, MESA's only setting (`:375-379`),
+        // whose heat replaces eps_diffusion's (`hydro_energy.f90:252-256`).
+        "do_diffusion_heating" if sedimentation => Class::Honoured(
+            "no diffusion heating, with white-dwarf sedimentation heating in its place: the energy of the composition change by diffusion at fixed rho and T is not heat (MESA resets energy_start after diffusion, struct_burn_mix.f90:302, and adds eps_WD_sedimentation instead of eps_diffusion, hydro_energy.f90:252-256); with the held start energy it is taken out of e - e_start (eps_diffusion times -1)"
+                .to_owned(),
+        ),
+        "do_diffusion_heating" => refused(
+            name,
+            "without diffusion heating the composition change's energy is taken out of e - e_start (struct_burn_mix.f90:302); its effect on a whole run is not confirmed against MESA yet",
+        ),
+        "do_wd_sedimentation_heating" if sedimentation => Class::Honoured(
+            "white-dwarf sedimentation heating (eps_WD_sedimentation, element_diffusion.f90:381-397) in the sources (hydro_energy.f90:252-254), from the face velocities and electric field evaluated once more after the diffusion call"
+                .to_owned(),
+        ),
+        "do_wd_sedimentation_heating" => Class::Honoured(
+            "MESA's default (no white-dwarf sedimentation heating)".to_owned(),
+        ),
+        "min_xa_for_wd_sedimentation_heating" | "eps_wd_sedimentation_factor"
+            if sedimentation =>
+        {
+            Class::Honoured(format!("{name} as the case sets it"))
         }
-        "do_wd_sedimentation_heating" => at_or(name, "no white-dwarf sedimentation heating"),
         "min_xa_for_wd_sedimentation_heating" | "eps_wd_sedimentation_factor" => {
             Class::Inert("acts only with do_WD_sedimentation_heating, which is off")
         }
@@ -3009,6 +3063,9 @@ pub fn classify(
         }
         if name.starts_with("read_extra_") || name.starts_with("extra_") {
             return Some(Class::Inert("include control"));
+        }
+        if group == "eos" && name == "skye_solid_mixing_rule" {
+            return Some(skye_solid_mixing_rule(&text(get(name)), cfg));
         }
         if group == "eos"
             && matches!(
@@ -4153,7 +4210,7 @@ pub fn classify(
             ))
         }
         "set_rho_to_dm_div_dv" => Class::Shortcut(
-            "rho is the solved unknown, consistent with dm/dV to the Newton tolerance: the largest |ln(rho dV/dm)| over every model is 2.5e-5, 6.8e-6, 4.4e-6 on timing, 1.3M, 16M, and 1.4e-7, 5.6e-7 on timing, 1.3M with newton_target ten times tighter (16M's 7.0e-5 in the surface cell is the rounding of the stored ln r, bound 5.6e-5); MESA resets rho = dm/dV at the start of each step (evolve.f90:1854)".to_owned(),
+            "rho is the solved unknown, consistent with dm/dV to the Newton tolerance: the largest |ln(rho dV/dm)| over every model is 2.5e-5, 6.8e-6, 4.4e-6 on timing, 1.3M, 16M, and 1.4e-7, 5.6e-7 on timing, 1.3M with newton_target ten times tighter (16M's 7.0e-5 in the surface cell is the rounding of the stored ln r, bound 5.6e-5); MESA resets rho = dm/dV at the start of each step (evolve.f90:1854). Honoured after each relax_core change, where the faces keep the old cell volumes and the cell masses fall, so the reset is not a no-op (relax.f90:2616-2636)".to_owned(),
         ),
         "op_split_burn" => {
             let on = flag(get(name)) == Some(true);

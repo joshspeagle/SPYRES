@@ -161,6 +161,41 @@ fn failure(e: impl Into<RowError>, zone: usize) -> SolveError {
     }
 }
 
+/// The energy form a step solves (`#2225`): the total-energy form
+/// ([`EnergyForm::TotalEnergy`]) while the step adds mass, when `on`, in
+/// place of the asked [`EnergyForm::LocalWork`] or [`EnergyForm::EpsGrav`];
+/// otherwise `asked`. A step adds mass when it carries a mass map
+/// (`mass_change`) and its total mass `m_end` exceeds `m_start` (g).
+///
+/// Departure from MESA (`#2398`): with gas added, the local forms take each cell's start state from
+/// the same cell index, which sat up to `Mdot dt` deeper, and lose a fixed
+/// fraction of the compression heating of the outer `1` to `4.3 Mdot dt`
+/// (the `eps_mdot` region): the surface luminosity converges as about
+/// `dt^0.4`. The total-energy form returns that heat in the cells below and
+/// converges as about `dt^1.3`, to the same limit (a departure from MESA's
+/// `eps_grav` option, judged by its own converged answer).
+#[must_use]
+pub fn accretion_form(
+    asked: EnergyForm,
+    on: bool,
+    mass_change: bool,
+    m_start: f64,
+    m_end: f64,
+) -> EnergyForm {
+    if on && mass_change && m_end > m_start && asked != EnergyForm::TotalEnergy
+    {
+        EnergyForm::TotalEnergy
+    } else {
+        asked
+    }
+}
+
+/// Total mass of `state` (g): its cells and the inner boundary's mass.
+#[must_use]
+pub fn total_mass(state: &State) -> f64 {
+    state.dm.iter().sum::<f64>() + state.inner.m
+}
+
 /// Form of the work and gravitational terms of the energy equation
 /// (`#2225`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -1735,8 +1770,10 @@ pub struct StarStructure {
     /// change in `e - e_start` already, so with heating on it needs
     /// nothing (0, the default) and with heating off it takes it out (-1).
     pub diffusion_heat: f64,
-    /// The try's source from [`Self::diffusion_heat`] per cell
-    /// (erg g^-1 s^-1; empty: none).
+    /// The try's source from [`Self::diffusion_heat`] per cell, plus the
+    /// white-dwarf sedimentation heating
+    /// ([`StepProducts::eps_wd_sedimentation`]) when on (erg g^-1 s^-1;
+    /// empty: none).
     eps_diffusion: Vec<f64>,
     /// MESA's irradiation ([`crate::irradiation`]); off by default.
     pub irradiation: crate::irradiation::Irradiation,
@@ -1838,8 +1875,15 @@ pub struct StarStructure {
     pub plan_iterate_cats: bool,
     /// The composition term held for this try's solve (empty: zero).
     glc: Vec<f64>,
-    /// Form of the energy equation's work and gravitational terms.
+    /// Form of the energy equation's work and gravitational terms: the
+    /// asked form, and during a solve the try's ([`accretion_form`]).
     pub energy_form: EnergyForm,
+    /// The asked form, kept at the first solve while [`Self::energy_form`]
+    /// holds the try's.
+    asked_form: Option<EnergyForm>,
+    /// Take the total-energy form while a step adds mass
+    /// ([`accretion_form`]).
+    pub accrete_total: bool,
     /// [`EnergyForm::EpsGrav`]: the omissions of MESA's terms already
     /// printed for this engine, `[Coulomb branch, composition term]`, so
     /// each is said once.
@@ -2125,6 +2169,8 @@ impl StarStructure {
             plan_iterate_cats: false,
             glc: Vec::new(),
             energy_form: EnergyForm::LocalWork,
+            asked_form: None,
+            accrete_total: false,
             eps_grav_noted: [false; 2],
             ln_r_start: Vec::new(),
             m_face_start: Vec::new(),
@@ -3778,6 +3824,14 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
                 })?,
         };
         self.m_face = face_masses(&trial.dm);
+        let asked = *self.asked_form.get_or_insert(self.energy_form);
+        self.energy_form = accretion_form(
+            asked,
+            self.accrete_total,
+            products.mass_map.is_some(),
+            total_mass(start),
+            total_mass(trial),
+        );
         (self.rot_fp, self.rot_gradr) = self.held_rotation::<P>(trial)?;
         self.dt_try = dt;
         self.sticky.start_solve(&self.ln_t_start, nz);
@@ -3799,6 +3853,27 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
                 let f = self.diffusion_heat;
                 self.eps_diffusion
                     .extend(products.eps_diffusion.iter().map(|e| f * e));
+            }
+        }
+        if !products.eps_wd_sedimentation.is_empty() {
+            // MESA's `eps_WD_sedimentation` enters `others` beside
+            // `eps_diffusion` (`star/private/hydro_energy.f90:251-257`).
+            let wd = &products.eps_wd_sedimentation;
+            if wd.len() != nz {
+                return Err(EngineError::Component {
+                    component: "star-structure",
+                    message: format!(
+                        "eps_wd_sedimentation has {} cells, the trial {nz}",
+                        wd.len()
+                    ),
+                });
+            }
+            if self.eps_diffusion.is_empty() {
+                self.eps_diffusion.extend_from_slice(wd);
+            } else {
+                for (e, w) in self.eps_diffusion.iter_mut().zip(wd) {
+                    *e += w;
+                }
             }
         }
         self.take_live();
@@ -4481,6 +4556,21 @@ impl<P: MathPolicy> Physics<P> for StarStructure {
 #[cfg(test)]
 mod energy_form_tests {
     use super::*;
+
+    /// The total-energy form only on a step that gains mass, only in
+    /// place of a local form, and only when on.
+    #[test]
+    fn the_accretion_form_is_total_energy_only_on_a_step_that_gains_mass() {
+        use EnergyForm::{EpsGrav, LocalWork, TotalEnergy};
+        let f = accretion_form;
+        assert_eq!(f(LocalWork, true, true, 1.0, 1.0 + 1e-12), TotalEnergy);
+        assert_eq!(f(EpsGrav, true, true, 1.0, 2.0), TotalEnergy);
+        assert_eq!(f(TotalEnergy, true, true, 1.0, 2.0), TotalEnergy);
+        assert_eq!(f(LocalWork, false, true, 1.0, 2.0), LocalWork);
+        assert_eq!(f(LocalWork, true, false, 1.0, 2.0), LocalWork);
+        assert_eq!(f(LocalWork, true, true, 2.0, 1.0), LocalWork);
+        assert_eq!(f(LocalWork, true, true, 1.0, 1.0), LocalWork);
+    }
 
     /// [`EnergyForm::EpsGrav`] for an ideal monatomic gas (`c_P = 5/2
     /// k/(mu m_u)`, `grad_ad = 2/5`, `chi_T = chi_rho = 1`) is `-T ds/dt`

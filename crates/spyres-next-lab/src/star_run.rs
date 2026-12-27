@@ -685,6 +685,11 @@ pub fn run_with(
     if let Some(t) = num("STAR_NEWTON")? {
         cfg.newton_target = t;
     }
+    // `STAR_NEWTON_BACKTRACK=<g>` (`#2382`): residual backtracking with
+    // growth limit `g`; `0` turns it off.
+    if let Some(g) = num("STAR_NEWTON_BACKTRACK")? {
+        cfg.newton_backtrack = (g > 0.0).then_some(g);
+    }
     if let Some(t) = num("STAR_COMPOSE_STOP")? {
         cfg.compose_stop = t;
     }
@@ -715,6 +720,12 @@ pub fn run_with(
                 spyres_next_star::physics::EnergyForm::TotalEnergy;
         }
         None => {}
+    }
+    // `STAR_ACCRETE_EPS_GRAV=1` (lab, `#2225`): a step that adds mass
+    // keeps the asked energy form, as MESA, in place of the total-energy
+    // form (`spyres_next_star::physics::accretion_form`).
+    if env.flag("STAR_ACCRETE_EPS_GRAV", false)? {
+        cfg.accrete_total_energy = false;
     }
     // `STAR_TIME_SCHEME=be|bdf2` (lab, `#2225`): the energy equation's
     // time discretisation, backward Euler (MESA) or variable-step BDF2 (a
@@ -1571,6 +1582,12 @@ pub fn run_with(
     }
     // Rotation evolved (`#2225`): the case turns it on and gives the start
     // its uniform rotation (`run_star_support.f90:2131-2165`).
+    // `STAR_ST_FOLLOW=0` (`#2394`): the rotational coefficients of the
+    // start of the try for the whole transport, as MESA, in place of the
+    // default coefficients that follow omega within it (`st_follow`).
+    if let Some(run) = cfg.rotation_run.as_mut() {
+        run.st_follow = env.flag("STAR_ST_FOLLOW", run.st_follow)?;
+    }
     if let (Some(run), Some((rot, _))) = (&cfg.rotation_run, cfg.rotation) {
         run.start_rotation(&mut start, &rot.controls)?;
     }
@@ -2666,6 +2683,17 @@ pub fn run_with(
     if cfg.mesa_limits {
         write_mesa_limits(&mut txt, &cfg, &species, &res.steps);
     }
+    if cfg.accrete_total_energy
+        && cfg.energy_form != spyres_next_star::physics::EnergyForm::TotalEnergy
+    {
+        let n = res.steps.iter().filter(|r| r.form_overridden).count();
+        let _ = writeln!(
+            txt,
+            "energy: the asked form {:?} was overridden by the total-energy form on {n} of {} steps (those that added mass; STAR_ACCRETE_EPS_GRAV=1 keeps it)",
+            cfg.energy_form,
+            res.steps.len()
+        );
+    }
     let _ = writeln!(txt, "wall {:.2} s", res.wall_s);
     let em_times: Vec<f64> = res
         .steps
@@ -2905,6 +2933,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_EDGE_DQ", Form::Real),
     ("STAR_ENERGY", Form::Flag),
     ("STAR_E_START", Form::Words(&["trial", "held"])),
+    ("STAR_ACCRETE_EPS_GRAV", Form::Flag),
     ("STAR_ENERGY_FORM", Form::Words(&["local", "total"])),
     ("STAR_TIME_SCHEME", Form::Words(&["be", "bdf2"])),
     ("STAR_SKYE_PHASE", Form::Text),
@@ -2944,6 +2973,8 @@ const KNOWN_ENV: &[(&str, Form)] = &[
         Form::Words(&["first_model", "every_retry", "off"]),
     ),
     ("STAR_NEWTON", Form::Real),
+    ("STAR_NEWTON_BACKTRACK", Form::Real),
+    ("STAR_NEWTON_BACKTRACK_TRACE", Form::Flag),
     ("STAR_NEWTON_DEBUG", Form::Text),
     ("STAR_NEWTON_ROWS", Form::Flag),
     ("STAR_ONE", Form::Flag),
@@ -2986,6 +3017,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_SPLIT_PARENT", Form::Flag),
     ("STAR_SPLIT_X", Form::Words(&["parent", "linear"])),
     ("STAR_SPLIT_STATE", Form::Words(&["parent", "slopes"])),
+    ("STAR_ST_FOLLOW", Form::Flag),
     (
         "STAR_START",
         Form::Words(&["capture", "mod", "zams", "prems", "initial_model"]),

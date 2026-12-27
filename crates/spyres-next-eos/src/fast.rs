@@ -37,8 +37,8 @@ use rayon::prelude::*;
 use std::sync::LazyLock;
 
 use crate::skye::{
-    skye_liquid, skye_liquid_with_blur, skye_phase_eval, SkyePhaseMode,
-    SkyeResult, SolidConst,
+    skye_liquid, skye_liquid_with_blur, skye_mean_coupling, skye_phase_eval,
+    SkyePhaseMode, SkyeResult, SolidConst, BLUR_GAMMA_HI,
 };
 use crate::store::StoreOptions;
 use crate::table::{
@@ -439,29 +439,47 @@ impl FastEos {
             SkyePhaseMode::SmoothBlur { blur_divisor } => {
                 // Fast liquid-only path outside `20 * blur`: avoids solid
                 // order-3 derivatives and matches `Standard` bit-for-bit at
-                // `blur_divisor == 100.0`.
-                let r = skye_liquid_with_blur(
+                // `blur_divisor == 100.0`. Not from the upper edge of the
+                // melting band, where the solid is taken (#2341).
+                let (t, rho) = (Exact::exp(ln_t), Exact::exp(ln_rho));
+                let liquid_side = skye_mean_coupling(
                     &self.cfg.skye,
-                    ht,
-                    Exact::exp(ln_t),
-                    Exact::exp(ln_rho),
+                    t,
+                    rho,
                     comp.abar,
                     comp.zbar,
                     xa,
                     &self.props.z_int,
                     &self.props.w,
                     &self.a_baryon,
-                    &self.solid,
-                    self.compiled_skye,
-                    blur_divisor,
-                    &mut sk,
-                );
+                )
+                .is_some_and(|g| g < BLUR_GAMMA_HI.0);
+                let r = if liquid_side {
+                    skye_liquid_with_blur(
+                        &self.cfg.skye,
+                        ht,
+                        t,
+                        rho,
+                        comp.abar,
+                        comp.zbar,
+                        xa,
+                        &self.props.z_int,
+                        &self.props.w,
+                        &self.a_baryon,
+                        &self.solid,
+                        self.compiled_skye,
+                        blur_divisor,
+                        &mut sk,
+                    )
+                } else {
+                    Ok(SkyeResult::Undecided)
+                };
                 if !matches!(r, Ok(SkyeResult::Liquid)) {
                     skye_phase_eval(
                         &self.cfg.skye,
                         ht,
-                        Exact::exp(ln_t),
-                        Exact::exp(ln_rho),
+                        t,
+                        rho,
                         comp.abar,
                         comp.zbar,
                         xa,

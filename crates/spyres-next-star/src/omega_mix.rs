@@ -185,6 +185,36 @@ pub fn mix_omega(
     sig_j: &[f64],
     dt_total: f64,
 ) -> Result<OmegaMix, String> {
+    mix_omega_following(omega, i_rot, dm, sig_omega, sig_j, dt_total, None)
+}
+
+/// The coefficients `(sig_omega, sig_j)` formed again from the current
+/// `omega` (rad s^-1, per face) after a substep of `dt` (s).
+pub type Recalc<'a> =
+    &'a mut dyn FnMut(&[f64], f64) -> Result<(Vec<f64>, Vec<f64>), String>;
+
+/// [`mix_omega`], with the coefficients formed again from the current
+/// `omega` before every substep after the first when `recalc` is given.
+///
+/// Departure from MESA (#2394): with `recalc`, the diffusion coefficients
+/// follow `omega` within the call instead of holding the values of the
+/// start of the step (MESA's default; its
+/// `recalc_mixing_info_each_substep` forms the whole mixing information
+/// again).
+///
+/// # Errors
+/// As [`mix_omega`], and `recalc`'s errors or coefficients of another
+/// length.
+#[allow(clippy::too_many_lines)] // MESA's substep loop, one concept
+pub fn mix_omega_following(
+    omega: &[f64],
+    i_rot: &[f64],
+    dm: &[f64],
+    sig_omega: &[f64],
+    sig_j: &[f64],
+    dt_total: f64,
+    mut recalc: Option<Recalc<'_>>,
+) -> Result<OmegaMix, String> {
     let nz = omega.len();
     for (what, n) in [
         ("i_rot", i_rot.len()),
@@ -214,12 +244,27 @@ pub fn mix_omega(
         });
     }
     let dmb = dm_bar(dm);
-    let s_tot: Vec<f64> =
+    let mut s_tot: Vec<f64> =
         sig_omega.iter().zip(sig_j).map(|(a, b)| a + b).collect();
+    let mut sig_j_now = sig_j.to_vec();
+    let mut dt_prev = 0.0_f64;
     let q = Dd::from_f64;
     let (total, mut time, mut used, mut iters) =
         (q(dt_total), Dd::ZERO, 0_usize, 0_usize);
     while total - time > q(1e-10) * total && used < MAX_SUBSTEPS {
+        if used > 0 {
+            if let Some(f) = recalc.as_mut() {
+                let (so, sj) = f(&w, dt_prev)?;
+                if so.len() != nz || sj.len() != nz {
+                    return Err("omega mix: recalculated coefficients of \
+                                another length"
+                        .into());
+                }
+                s_tot = so.iter().zip(&sj).map(|(a, b)| a + b).collect();
+                sig_j_now = sj;
+            }
+        }
+        let sig_j = &sig_j_now[..];
         used += 1;
         let mut dt =
             q(0.5 * min_mixing_timescale(&w, i_rot, &dmb, &s_tot, sig_j));
@@ -274,6 +319,7 @@ pub fn mix_omega(
             return Err(format!("omega mix: omega({}) = {}", k + 1, w[k]));
         }
         time += dt;
+        dt_prev = dt.to_f64();
     }
     let j_rot: Vec<f64> = w.iter().zip(i_rot).map(|(a, b)| a * b).collect();
     let angular_momentum = dmb.iter().zip(&j_rot).map(|(a, b)| a * b).sum();
@@ -466,7 +512,7 @@ fn thomas(
 
 #[cfg(test)]
 mod tests {
-    use super::mix_omega;
+    use super::{mix_omega, mix_omega_following};
 
     #[test]
     #[allow(clippy::cast_precision_loss)] // small face counts
@@ -492,5 +538,91 @@ mod tests {
         assert!(out.omega[nz / 2] < 3e-5 && out.omega[nz / 2 - 1] > 1e-5);
         assert!(out.omega.windows(2).all(|p| p[0] <= p[1]));
         assert_eq!(out.omega[0].to_bits(), out.omega[1].to_bits());
+    }
+    #[test]
+    fn following_coefficients_that_do_not_change_give_the_held_result_bit_for_bit(
+    ) {
+        let nz = 50;
+        let dm: Vec<f64> =
+            (0..nz).map(|k| 1e30 * (1.0 + 0.1 * k as f64)).collect();
+        let i_rot: Vec<f64> =
+            (0..nz).map(|k| 1e20 / (1.0 + k as f64)).collect();
+        let sig = vec![1e19; nz];
+        let sj = vec![1e17; nz];
+        let step: Vec<f64> = (0..nz)
+            .map(|k| if k < nz / 2 { 1e-5 } else { 3e-5 })
+            .collect();
+        let held = mix_omega(&step, &i_rot, &dm, &sig, &sj, 1e13).unwrap();
+        let mut calls = 0;
+        let mut same = |_: &[f64], _: f64| {
+            calls += 1;
+            Ok((sig.clone(), sj.clone()))
+        };
+        let followed = mix_omega_following(
+            &step,
+            &i_rot,
+            &dm,
+            &sig,
+            &sj,
+            1e13,
+            Some(&mut same),
+        )
+        .unwrap();
+        assert_eq!(calls, held.substeps - 1);
+        let bits =
+            |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+        assert_eq!(bits(&held.omega), bits(&followed.omega));
+    }
+
+    #[test]
+    fn coefficients_that_follow_omega_change_the_result_and_keep_the_total() {
+        let nz = 50;
+        let dm: Vec<f64> = vec![1e30; nz];
+        let i_rot: Vec<f64> = vec![1e20; nz];
+        let step: Vec<f64> = (0..nz)
+            .map(|k| if k < nz / 2 { 1e-5 } else { 3e-5 })
+            .collect();
+        // The surface cell carries none, so the surface tie (`omega(1) =
+        // omega(2)`) moves no angular momentum.
+        let mut sig = vec![1e19; nz];
+        sig[0] = 0.0;
+        sig[nz - 1] = 0.0;
+        let sj = vec![0.0; nz];
+        // A coefficient that switches off once the jump has spread.
+        let mut off = |w: &[f64], _: f64| {
+            let s = (0..w.len())
+                .map(|k| {
+                    if k > 0
+                        && k + 2 < w.len()
+                        && (w[k + 1] - w[k]).abs() > 1e-6
+                    {
+                        1e19
+                    } else {
+                        0.0
+                    }
+                })
+                .collect();
+            Ok((s, vec![0.0; w.len()]))
+        };
+        let held = mix_omega(&step, &i_rot, &dm, &sig, &sj, 1e13).unwrap();
+        let followed = mix_omega_following(
+            &step,
+            &i_rot,
+            &dm,
+            &sig,
+            &sj,
+            1e13,
+            Some(&mut off),
+        )
+        .unwrap();
+        assert_ne!(held.omega, followed.omega);
+        let j0: f64 = super::dm_bar(&dm)
+            .iter()
+            .zip(&step)
+            .zip(&i_rot)
+            .map(|((a, b), c)| a * b * c)
+            .sum();
+        let rel = (followed.angular_momentum - j0).abs() / j0;
+        assert!(rel < 1e-14, "{rel}");
     }
 }

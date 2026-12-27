@@ -369,6 +369,10 @@ pub struct ModularNewton<L: BlockTridiagonalSolver, T, U, G> {
     retry_ctx: Option<(bool, bool)>,
     /// Evaluation back-offs performed during the last solve.
     last_eval_backoffs: u64,
+    /// Residual backtracking ([`ModularNewton::with_backtrack`]).
+    backtrack: Option<f64>,
+    /// Iterations of the last solve whose step was shortened by it.
+    last_backtracks: u64,
 }
 
 impl<L: BlockTridiagonalSolver, T, U, G> ModularNewton<L, T, U, G> {
@@ -395,6 +399,8 @@ impl<L: BlockTridiagonalSolver, T, U, G> ModularNewton<L, T, U, G> {
             prediction: None,
             retry_ctx: None,
             last_eval_backoffs: 0,
+            backtrack: None,
+            last_backtracks: 0,
         }
     }
 
@@ -403,6 +409,23 @@ impl<L: BlockTridiagonalSolver, T, U, G> ModularNewton<L, T, U, G> {
     pub const fn with_eval_backoff(mut self, mode: EvalBackoff) -> Self {
         self.eval_backoff = mode;
         self
+    }
+
+    /// Residual backtracking with growth limit `g`: after an iteration
+    /// whose residual RMS (over the real rows) exceeds `g` times the
+    /// previous iterate's, the correction is halved, up to six times, with
+    /// residual-only evaluations over every zone, keeping the first trial
+    /// under the limit or else the trial with the smallest RMS; the
+    /// Jacobian is then formed at the kept iterate (`#2382`). `None`: off.
+    #[must_use]
+    pub const fn with_backtrack(mut self, g: Option<f64>) -> Self {
+        self.backtrack = g;
+        self
+    }
+
+    /// Iterations of the last solve whose step the backtracking shortened.
+    pub const fn last_backtracks(&self) -> u64 {
+        self.last_backtracks
     }
 
     /// Whether a factorization is held (for tests of the reuse policy).
@@ -507,8 +530,11 @@ where
             prediction,
             retry_ctx,
             last_eval_backoffs,
+            backtrack,
+            last_backtracks,
         } = self;
         *last_eval_backoffs = 0;
+        *last_backtracks = 0;
         let (retrying, first_model) =
             retry_ctx.take().unwrap_or((false, false));
         let can_backoff = match *eval_backoff {
@@ -517,6 +543,7 @@ where
             EvalBackoff::EveryRetry => retrying,
         };
         let mut last: Option<IterationRecord> = None;
+        let mut last_rms: Option<f64> = None;
         let prediction = prediction.take();
         for iteration in 1..=*max_iterations {
             work.record(WorkEvent::Iteration, 1);
@@ -567,6 +594,34 @@ where
                     return Err(err);
                 }
             }
+            if let (Some(grow), Some(prev)) = (*backtrack, last_rms) {
+                if iteration > 1 {
+                    let acted = halve_while_growing(
+                        system,
+                        (x, x_prev, lo_prev, dx),
+                        (&mut *f, &mut *work),
+                        (grow * prev, iteration),
+                    )?;
+                    if acted {
+                        *last_backtracks += 1;
+                    }
+                    if acted && refresh {
+                        // The Jacobian at the kept iterate.
+                        system
+                            .evaluate(
+                                x,
+                                &ZoneSet::All,
+                                f,
+                                Some(&mut *jac),
+                                work,
+                            )
+                            .map_err(|e| at_iterate(e, iteration))?;
+                    }
+                }
+            }
+            if backtrack.is_some() {
+                last_rms = Some(rms_rows(system.layout(), f));
+            }
             work.record(WorkEvent::Residual, 1);
             if let Some(zone) = first_non_finite(f, block) {
                 return Err(SolveError::NonFinite { zone });
@@ -584,7 +639,7 @@ where
             }
             linear.solve(held, dx, work)?;
             let step_fraction = globalization.limit(system.layout(), x, dx);
-            if can_backoff {
+            if can_backoff || backtrack.is_some() {
                 x_prev.clear();
                 x_prev.extend_from_slice(x);
                 lo_prev.clear();
@@ -649,6 +704,88 @@ where
     fn take_eval_backoffs(&mut self) -> u64 {
         std::mem::take(&mut self.last_eval_backoffs)
     }
+}
+
+/// [`ModularNewton::with_backtrack`]: while the residual RMS of the new
+/// iterate exceeds `limit`, halve the last correction from `x_prev` (up to
+/// six times), evaluating the residual alone over every zone. If no trial
+/// comes under `limit`, the trial with the smallest RMS is kept. Returns
+/// whether it ran; `f` then holds the residual at the kept iterate (every
+/// zone) and the caller forms the Jacobian there if it needs one.
+fn halve_while_growing<S: NonlinearSystem>(
+    system: &mut S,
+    (x, x_prev, lo_prev, dx): (&mut [f64], &[f64], &[f64], &[f64]),
+    (f, work): (&mut [f64], &mut CostCounters),
+    (limit, iteration): (f64, u32),
+) -> Result<bool, SolveError> {
+    let len = x.len();
+    let full = rms_rows(system.layout(), f);
+    if full <= limit {
+        return Ok(false);
+    }
+    let (mut best, mut best_frac) = (full, 1.0_f64);
+    let mut frac = 1.0_f64;
+    let mut halvings = 0;
+    while halvings < 6 {
+        frac *= 0.5;
+        halvings += 1;
+        let lo = system.low_parts().filter(|l| l.len() == len);
+        back_off(x, (x_prev, lo_prev), dx, frac, lo);
+        work.record(WorkEvent::Residual, 1);
+        let rms = match system.evaluate(x, &ZoneSet::All, f, None, work) {
+            Ok(()) => rms_rows(system.layout(), f),
+            Err(e) => {
+                let e = at_iterate(e, iteration);
+                if !e.is_recoverable() {
+                    return Err(e);
+                }
+                f64::INFINITY
+            }
+        };
+        if rms < best {
+            (best, best_frac) = (rms, frac);
+        }
+        if rms <= limit {
+            break;
+        }
+    }
+    #[allow(clippy::float_cmp)]
+    if frac != best_frac {
+        let lo = system.low_parts().filter(|l| l.len() == len);
+        back_off(x, (x_prev, lo_prev), dx, best_frac, lo);
+        work.record(WorkEvent::Residual, 1);
+        system
+            .evaluate(x, &ZoneSet::All, f, None, work)
+            .map_err(|e| at_iterate(e, iteration))?;
+    }
+    if backtrack_trace() {
+        eprintln!(
+            "newton-backtrack it {iteration} halvings {halvings} kept {best_frac:e} rms {best:.3e} full {full:.3e} limit {limit:.3e}"
+        );
+    }
+    Ok(true)
+}
+
+/// Lab diagnostic `STAR_NEWTON_BACKTRACK_TRACE`: print each backtrack.
+fn backtrack_trace() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        std::env::var_os("STAR_NEWTON_BACKTRACK_TRACE").is_some()
+    })
+}
+
+fn rms_rows(layout: &Layout, f: &[f64]) -> f64 {
+    let (nv, nb) = (layout.n_vars(), layout.block_size().max(1));
+    let (mut s, mut m) = (0.0, 0usize);
+    for (r, x) in f.iter().enumerate() {
+        if r % nb < nv {
+            s += x * x;
+            m += 1;
+        }
+    }
+    #[allow(clippy::cast_precision_loss)]
+    let v = (s / m.max(1) as f64).sqrt();
+    v
 }
 
 /// Lab diagnostic `STAR_NEWTON_ROWS=1` (`#2222`): print to standard error,
@@ -1008,5 +1145,134 @@ mod tests {
         }
         assert_eq!(results[0], results[1]);
         assert_eq!(results[1], results[2]);
+    }
+
+    /// 1-zone system `F(x) = res(x)` with Jacobian `jac(x)`, counting
+    /// residual-only and residual-plus-Jacobian evaluations.
+    struct Scalar {
+        layout: Layout,
+        res: fn(f64) -> f64,
+        jac: fn(f64) -> f64,
+        residual_only: u32,
+        with_jacobian: u32,
+    }
+
+    impl Scalar {
+        fn new(res: fn(f64) -> f64, jac: fn(f64) -> f64) -> Self {
+            let mut b = LayoutBuilder::default();
+            b.push(VarClass::Structure(StructVar::LnT)).expect("push");
+            Self {
+                layout: b.build(|n| n),
+                res,
+                jac,
+                residual_only: 0,
+                with_jacobian: 0,
+            }
+        }
+    }
+
+    impl NonlinearSystem for Scalar {
+        fn layout(&self) -> &Layout {
+            &self.layout
+        }
+
+        fn n_zones(&self) -> usize {
+            1
+        }
+
+        fn evaluate(
+            &mut self,
+            x: &[f64],
+            _zones: &ZoneSet,
+            f: &mut [f64],
+            jac: Option<&mut BlockTridiagonal>,
+            _work: &mut CostCounters,
+        ) -> Result<(), SolveError> {
+            f[0] = (self.res)(x[0]);
+            match jac {
+                Some(j) => {
+                    self.with_jacobian += 1;
+                    j.diag[0] = (self.jac)(x[0]);
+                }
+                None => self.residual_only += 1,
+            }
+            Ok(())
+        }
+
+        fn weights(&self, _x: &[f64], w: &mut [f64]) {
+            w[0] = 1.0;
+        }
+    }
+
+    /// `x^3 - 2 x - 2` (real root near `1.7693`): Newton from `1/2` falls
+    /// into the cycle `0, -1, 0, ...` (`F = -2, J = -2`, then `F = -1,
+    /// J = 1`; superattracting, since `F'' = 0` at `0`), whose residual
+    /// doubles at every return to `0`.
+    fn cubic(x: f64) -> f64 {
+        x * x * x - 2.0 * x - 2.0
+    }
+
+    fn cubic_jac(x: f64) -> f64 {
+        3.0 * x * x - 2.0
+    }
+
+    #[test]
+    fn newton_falls_into_a_two_cycle_without_backtracking() {
+        let mut n = ModularNewton::new(TolStop(0.0), Always, NoLimit, 40);
+        let mut sys = Scalar::new(cubic, cubic_jac);
+        let mut x = vec![0.5];
+        let mut w = CostCounters::default();
+        let out = n.solve(&mut sys, &mut ScalarSolver, &mut x, 1e-12, &mut w);
+        assert!(matches!(out, Err(SolveError::NotConverged { .. })));
+        assert!(
+            x[0].abs() <= 1e-12 || (x[0] + 1.0).abs() <= 1e-12,
+            "on the cycle: {}",
+            x[0]
+        );
+        assert_eq!(n.last_backtracks(), 0);
+    }
+
+    #[test]
+    fn backtracking_with_growth_two_leaves_the_cycle_and_converges() {
+        let mut n = ModularNewton::new(TolStop(0.0), Always, NoLimit, 40)
+            .with_backtrack(Some(2.0));
+        let mut sys = Scalar::new(cubic, cubic_jac);
+        let mut x = vec![0.5];
+        let mut w = CostCounters::default();
+        n.solve(&mut sys, &mut ScalarSolver, &mut x, 1e-12, &mut w)
+            .expect("converges once the cycle is broken");
+        assert!(cubic(x[0]).abs() <= 1e-12, "root: {}", x[0]);
+        assert!(x[0] > 1.76 && x[0] < 1.78);
+        assert!(n.last_backtracks() >= 1);
+        // The trials evaluate the residual alone.
+        assert!(sys.residual_only >= 1);
+    }
+
+    /// `1 + 10 (x - 1/2)^2` with the fixed slope `-3.5`: from `0` the full
+    /// step goes to `1` (`F = 3.5`); no halving comes under a limit of
+    /// `0.35`, and the smallest residual among the trials is at `1/2`.
+    fn dip(x: f64) -> f64 {
+        1.0 + 10.0 * (x - 0.5) * (x - 0.5)
+    }
+
+    fn dip_jac(_x: f64) -> f64 {
+        -3.5
+    }
+
+    #[test]
+    fn backtracking_keeps_the_best_trial_when_none_comes_under_the_limit() {
+        let mut n = ModularNewton::new(TolStop(0.0), Always, NoLimit, 2)
+            .with_backtrack(Some(0.1));
+        let mut sys = Scalar::new(dip, dip_jac);
+        let mut x = vec![0.0];
+        let mut w = CostCounters::default();
+        let out = n.solve(&mut sys, &mut ScalarSolver, &mut x, 1e-12, &mut w);
+        assert!(matches!(out, Err(SolveError::NotConverged { .. })));
+        // Iteration 2 keeps x = 1/2 (F = 1) and steps by 1/3.5 from there;
+        // the last trial (1/64) would have given another point.
+        assert_eq!(x[0], 0.5 + 1.0 / 3.5);
+        assert_eq!(n.last_backtracks(), 1);
+        // Six halvings and the re-evaluation at the kept trial.
+        assert_eq!(sys.residual_only, 7);
     }
 }

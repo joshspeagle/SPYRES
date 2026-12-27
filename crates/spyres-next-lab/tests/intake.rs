@@ -2243,6 +2243,91 @@ fn diffusion_heating_is_read_with_mesas_default_on_and_adds_a_term_only_where_th
 
 #[test]
 #[allow(clippy::float_cmp)]
+fn wd_sedimentation_heating_is_taken_with_heating_off_and_refused_with_it_on() {
+    use spyres_next_star::element_diffusion::star_step::Sedimentation;
+    let s = scratch_case(
+        "wdsed_on",
+        "  do_element_diffusion = .true.\n  do_diffusion_heating = .false.\n  \
+         do_WD_sedimentation_heating = .true.\n  \
+         min_xa_for_WD_sedimentation_heating = 2d-5\n  \
+         eps_WD_sedimentation_factor = 0.5\n",
+    );
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    for k in [
+        "do_diffusion_heating",
+        "do_wd_sedimentation_heating",
+        "min_xa_for_wd_sedimentation_heating",
+        "eps_wd_sedimentation_factor",
+    ] {
+        assert!(!c.report.refused_keys().contains(k), "{k} refused");
+    }
+    let d = c.config.diffusion.as_ref().expect("diffusion");
+    assert!(!d.heating);
+    assert_eq!(
+        d.sedimentation,
+        Some(Sedimentation {
+            min_xa: 2e-5,
+            factor: 0.5
+        })
+    );
+    // The held start energy holds diffusion's change, which is not heat.
+    assert_eq!(c.config.diffusion_heat(), -1.0);
+    // MESA stops on both together (element_diffusion.f90:375-379).
+    let s = scratch_case(
+        "wdsed_heat",
+        "  do_element_diffusion = .true.\n  do_diffusion_heating = .true.\n  \
+         do_WD_sedimentation_heating = .true.\n",
+    );
+    let both = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    assert!(both.report.refused_keys().contains("do_diffusion_heating"));
+    // Off by default.
+    let h = header("1.5M_with_diffusion", "inlist_1.5M_with_diffusion_header");
+    let c = CaseConfig::read(&h, &inputs()).unwrap();
+    assert_eq!(c.config.diffusion.expect("diffusion").sedimentation, None);
+}
+
+#[test]
+fn skye_solid_mixing_rule_takes_mesas_two_rules_and_refuses_others() {
+    use spyres_next_star::recipe::SkyeSolidMixingRule;
+    let read = |tag: &str, rule: &str| {
+        let s = Scratch::new(
+            tag,
+            &[(
+                "head",
+                &format!(
+                    "&star_job\n/\n&eos\n  Skye_solid_mixing_rule = '{rule}'\n/\n\
+                     &kap\n  Zbase = 0.02\n/\n&controls\n/\n"
+                ),
+            )],
+        );
+        CaseConfig::read(&s.path("head"), &inputs()).unwrap()
+    };
+    let ogata = read("skye_ogata", "Ogata");
+    assert!(!ogata
+        .report
+        .refused_keys()
+        .contains("skye_solid_mixing_rule"));
+    assert_eq!(
+        ogata.config.skye_solid_mixing_rule,
+        SkyeSolidMixingRule::Ogata
+    );
+    assert_eq!(
+        ogata.config.eos_config().skye.skye_solid_mixing_rule,
+        SkyeSolidMixingRule::Ogata
+    );
+    let pc = read("skye_pc", "PC");
+    assert!(!pc.report.refused_keys().contains("skye_solid_mixing_rule"));
+    assert_eq!(
+        pc.config.eos_config().skye.skye_solid_mixing_rule,
+        SkyeSolidMixingRule::Pc
+    );
+    // MESA compares the strings as written.
+    let bad = read("skye_lower", "ogata");
+    assert!(bad.report.refused_keys().contains("skye_solid_mixing_rule"));
+}
+
+#[test]
+#[allow(clippy::float_cmp)]
 fn eps_mdot_leak_frac_factor_honours_nonnegative_and_refuses_invalid_by_name() {
     for val in ["0.0", "0.5", "1.0"] {
         let s = scratch_case(

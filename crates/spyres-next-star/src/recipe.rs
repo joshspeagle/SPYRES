@@ -7,6 +7,9 @@
 //! components. It is an `exact`-arithmetic recipe only, because oracles
 //! implement `Provider<Exact>` alone (decision Q3).
 
+/// The solid mixing rule of `Skye` ([`StarConfig::skye_solid_mixing_rule`]).
+pub use spyres_eos::SkyeSolidMixingRule;
+
 use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
 
@@ -226,6 +229,11 @@ pub struct StarConfig {
     /// When Newton backs off a recoverable iterate evaluation failure
     /// (`0.1 * dx`, then `0.01 * dx`). Default: [`EvalBackoff::FirstModelRetry`].
     pub eval_backoff: EvalBackoff,
+    /// Newton's residual backtracking growth limit
+    /// ([`spyres_next_engine::ModularNewton::with_backtrack`], `#2382`):
+    /// an iterate whose residual RMS exceeds this many times the previous
+    /// one has its correction halved. `None`: off.
+    pub newton_backtrack: Option<f64>,
     /// Floor of the relative abundance change (mass fraction).
     pub x_floor: f64,
     /// Burn and mix in one implicit solve ([`crate::compose`]) instead of
@@ -655,6 +663,11 @@ pub struct StarConfig {
     /// ([`crate::physics::EnergyForm`], `#2225`): local pressure work by
     /// default; MESA's `dedt` total-energy form under measurement.
     pub energy_form: crate::physics::EnergyForm,
+    /// While a step adds mass, solve the total-energy form in place of an
+    /// asked local form ([`crate::physics::accretion_form`]). Departure
+    /// from MESA's `eps_grav` option (`#2398`); default `true`, `false` in a
+    /// relax.
+    pub accrete_total_energy: bool,
     /// Use time-centred pressure `0.5 * (P + P_start)` in
     /// [`crate::physics::EnergyForm::LocalWork`]
     /// (`use_time_centered_eps_grav`, default `false`).
@@ -668,6 +681,12 @@ pub struct StarConfig {
     /// [`spyres_next_eos::SkyePhaseMode::SmoothBlur`] with `blur_divisor =
     /// 100.0`; `#2341`).
     pub skye_phase_mode: spyres_next_eos::SkyePhaseMode,
+    /// `Skye_solid_mixing_rule` (`&eos`; MESA's default `'PC'`): the
+    /// linear mixing rule of the solid phase (`eos/private/
+    /// skye_coulomb.f90:222-260`). Another rule makes the `eosDT`
+    /// controls non-default, which runs every zone through the frozen
+    /// cascade ([`spyres_next_eos::FastEos::with_config`]).
+    pub skye_solid_mixing_rule: spyres_eos::SkyeSolidMixingRule,
     /// The face velocities a part asks for with `change_v_flag` (or
     /// `change_initial_v_flag`) and `new_v_flag` (`#2225`): `None` when it
     /// asks for no change. Applied to the start state before the first
@@ -878,6 +897,7 @@ impl StarConfig {
             burn_target: 0.02,
             newton_target: 1e-6,
             eval_backoff: EvalBackoff::FirstModelRetry,
+            newton_backtrack: None,
             x_floor: 0.01,
             coupled_composition: true,
             time_lte: false,
@@ -971,9 +991,11 @@ impl StarConfig {
             compose_stop: 1e-5,
             start_energy: StartEnergy::Held,
             energy_form: crate::physics::EnergyForm::LocalWork,
+            accrete_total_energy: true,
             time_centered_local_work: false,
             time_scheme: crate::physics::TimeScheme::BackwardEuler,
             skye_phase_mode: spyres_next_eos::SkyePhaseMode::default(),
+            skye_solid_mixing_rule: spyres_eos::SkyeSolidMixingRule::Pc,
             v_flag: None,
             rotation: None,
             rotation_run: None,
@@ -1263,8 +1285,11 @@ impl StarConfig {
         if !matches!(self.conv.criterion, Criterion::Ledoux(_)) {
             return Ok(None);
         }
-        let e = spyres_next_eos::FastEos::new(eos.chem_id().to_vec())
-            .map_err(|e| format!("its EOS could not be built: {e}"))?;
+        let e = spyres_next_eos::FastEos::with_config(
+            eos.chem_id().to_vec(),
+            eos.eos_config().clone(),
+        )
+        .map_err(|e| format!("its EOS could not be built: {e}"))?;
         Ok(Some(crate::mixing::LedouxTerm::new(
             self.ledoux_smoothing,
             crate::ledoux::FaceTerms::default(),
@@ -1361,6 +1386,15 @@ impl StarConfig {
             )
         });
         Some(crate::surface_solve::AtmMicro::new(fast, kap.clone()))
+    }
+
+    /// The `eosDT` controls of the run: MESA's defaults with the case's
+    /// [`Self::skye_solid_mixing_rule`].
+    #[must_use]
+    pub fn eos_config(&self) -> spyres_eos::EosConfig {
+        let mut c = spyres_eos::EosConfig::default();
+        c.skye.skye_solid_mixing_rule = self.skye_solid_mixing_rule;
+        c
     }
 
     /// Multiple of MESA's `eps_diffusion` the structure adds
@@ -1589,6 +1623,7 @@ impl StarConfig {
                 s.held_start_energy = self.start_energy == StartEnergy::Held;
                 s.diffusion_heat = self.diffusion_heat();
                 s.energy_form = self.energy_form;
+                s.accrete_total = self.accrete_total_energy;
                 s.time_centered_local_work = self.time_centered_local_work;
                 s.time_scheme = self.time_scheme;
                 s.bdf_history_fault = self.bdf_history_fault;
@@ -1659,7 +1694,8 @@ impl StarConfig {
                 TrustRegion::default(),
                 self.max_newton_iterations,
             )
-            .with_eval_backoff(self.eval_backoff),
+            .with_eval_backoff(self.eval_backoff)
+            .with_backtrack(self.newton_backtrack),
             splitting: LieSplitting::with_passes(
                 self.has_active_winds() || self.external_mass_change,
                 split_cell,
@@ -1826,6 +1862,7 @@ impl StarConfig {
             burn_target,
             newton_target,
             eval_backoff,
+            newton_backtrack,
             x_floor,
             coupled_composition,
             time_lte,
@@ -1935,9 +1972,11 @@ impl StarConfig {
             kap,
             start_energy,
             energy_form,
+            accrete_total_energy,
             time_centered_local_work,
             time_scheme,
             skye_phase_mode,
+            skye_solid_mixing_rule,
             v_flag,
             rotation,
             rotation_run,
@@ -1988,6 +2027,7 @@ impl StarConfig {
             ("burn_target", d(burn_target)),
             ("newton_target", d(newton_target)),
             ("eval_backoff", d(eval_backoff)),
+            ("newton_backtrack", d(newton_backtrack)),
             ("x_floor", d(x_floor)),
             ("coupled_composition", d(coupled_composition)),
             ("time_lte", d(time_lte)),
@@ -2120,6 +2160,7 @@ impl StarConfig {
             ),
             ("start_energy", d(start_energy)),
             ("energy_form", d(energy_form)),
+            ("accrete_total_energy", d(accrete_total_energy)),
             ("time_centered_local_work", d(time_centered_local_work)),
             ("time_scheme", d(time_scheme)),
             ("v_flag", d(v_flag)),
@@ -2135,6 +2176,9 @@ impl StarConfig {
         // runs at MESA's default do not change.
         if !skye_phase_mode.is_default() {
             v.push(("skye_phase_mode", d(skye_phase_mode)));
+        }
+        if *skye_solid_mixing_rule != spyres_eos::SkyeSolidMixingRule::Pc {
+            v.push(("skye_solid_mixing_rule", d(skye_solid_mixing_rule)));
         }
         if *mesh_xa != crate::remesh::MeshControls::default().xa {
             v.push((

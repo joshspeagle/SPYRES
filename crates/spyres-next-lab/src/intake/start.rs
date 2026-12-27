@@ -1278,6 +1278,13 @@ fn parse_relax_surface(
             )?,
             core_avg_rho: parse_required_f64(report, "core_avg_rho")?,
             core_avg_eps: parse_required_f64(report, "core_avg_eps")?,
+            // MESA's default `.true.` (`controls.defaults`).
+            rho_from_volume: parse_opt_bool(
+                report,
+                "controls",
+                "set_rho_to_dm_div_dv",
+            )?
+            .unwrap_or(true),
         })
     } else {
         None

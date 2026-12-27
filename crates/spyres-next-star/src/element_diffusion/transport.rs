@@ -123,6 +123,9 @@ pub struct MixingAndDiffusion {
     carry: Option<f64>,
     /// [`eps_diffusion`] of this try's call (empty: not formed).
     eps: Vec<f64>,
+    /// The sedimentation heating of this try's call
+    /// ([`super::star_step::DiffusionCall::eps_wd_sedimentation`]).
+    eps_wd: Vec<f64>,
 }
 
 impl MixingAndDiffusion {
@@ -138,6 +141,7 @@ impl MixingAndDiffusion {
             diffused: None,
             carry: None,
             eps: Vec::new(),
+            eps_wd: Vec::new(),
         }
     }
 }
@@ -275,7 +279,7 @@ impl<P: MathPolicy> Transport<P> for MixingAndDiffusion {
                 message,
             };
             let before = d.form_eps.then(|| state.x.clone());
-            let call = diffuse::<P>(
+            let mut call = diffuse::<P>(
                 &d.setup,
                 state,
                 derived,
@@ -294,6 +298,7 @@ impl<P: MathPolicy> Transport<P> for MixingAndDiffusion {
                     eps_diffusion(&d.eos, state, before, d.species_a.len(), dt)
                         .map_err(fail)?;
             }
+            self.eps_wd = std::mem::take(&mut call.eps_wd_sedimentation);
             self.diffused = Some((state.age, dt));
             if let Some(s) = &call.stepped {
                 self.carry = Some(s.next);
@@ -331,6 +336,9 @@ impl<P: MathPolicy> Transport<P> for MixingAndDiffusion {
         <ConvectiveMixing as Transport<P>>::write_products(&self.mixing, out);
         if !self.eps.is_empty() {
             out.eps_diffusion.clone_from(&self.eps);
+        }
+        if !self.eps_wd.is_empty() {
+            out.eps_wd_sedimentation.clone_from(&self.eps_wd);
         }
     }
 

@@ -330,6 +330,9 @@ fn relax_config(
 ) -> (StarConfig, Vec<String>) {
     let mut c = cfg.clone();
     let mut swapped = Vec::new();
+    // A relax keeps the form it asks for, with or without a mass change
+    // (the accretion form is for evolution, `crate::physics::accretion_form`).
+    c.accrete_total_energy = false;
     // The relax counts its own retries against `relax_max_number_retries`
     // in place of `max_number_retries` (`relax.f90:3990`, `Driver`).
     c.max_number_retries = None;
@@ -452,6 +455,14 @@ mod tests {
     /// except with a mass change or face velocities, which keep `dedt` and
     /// say so; without the setting, or in another form, the run's form
     /// stays.
+    #[test]
+    fn a_relax_keeps_its_asked_energy_form_when_it_adds_mass() {
+        let cfg = StarConfig::new("basic.net", 0.02, 2.0);
+        assert!(cfg.accrete_total_energy);
+        let ctl = RelaxControls::mesa();
+        assert!(!relax_config(&cfg, &ctl, false).0.accrete_total_energy);
+    }
+
     #[test]
     fn relax_config_takes_the_eps_grav_form_by_default_without_mass_change() {
         use crate::physics::EnergyForm;

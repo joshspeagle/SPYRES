@@ -743,6 +743,7 @@ pub fn run_settings(
             rd.omega_function_weight,
         ),
         retry_fault: 0,
+        st_follow: true,
     };
     (structure, j_lost, run)
 }

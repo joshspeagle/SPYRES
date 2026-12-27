@@ -1041,8 +1041,12 @@ impl StarMesh {
             enabled,
             alpha_slot: None,
             rotation: None,
-            eos: enabled
-                .then(|| Arc::new(OracleEos::new(eos.chem_id().to_vec()))),
+            eos: enabled.then(|| {
+                Arc::new(
+                    OracleEos::new(eos.chem_id().to_vec())
+                        .with_eos_config(eos.eos_config().clone()),
+                )
+            }),
             net,
             net_out: NetOut::default(),
             hints: WarmStart::default(),

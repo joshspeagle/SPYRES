@@ -37,9 +37,10 @@ use spyres_eos::skye::coulomb_solid::{
     solid_mixing_rule_correction,
 };
 use spyres_eos::{
-    compute_f_ideal_ion, compute_f_rad, compute_ion_offset_from_za,
-    compute_xne, pack_for_export_into, sifac_constant, EosError, EosEvalOutput,
-    SkyeConfig, SkyeSolidMixingRule, I_FRAC_SKYE,
+    blend_eos_results, compute_f_ideal_ion, compute_f_rad,
+    compute_ion_offset_from_za, compute_xne, pack_for_export_into,
+    sifac_constant, EosError, EosEvalOutput, SkyeConfig, SkyeSolidMixingRule,
+    I_FRAC_SKYE,
 };
 use spyres_next_num::{Fast, MathPolicy};
 
@@ -182,8 +183,9 @@ pub enum SkyePhaseMode {
     /// Smooth log-sum-exp softmin of `dF_liq` and `dF_sol` with width
     /// `kT / blur_divisor` (default `100.0`) for all thermodynamics and zero
     /// explicit latent terms so heat is not double-counted, in the coupling
-    /// band of a real melting line ([`blur_gate`]); outside it, the frozen
-    /// form. Outside `20 * blur`, takes the exact liquid/solid branch
+    /// band of a real melting line ([`blur_gate`]); below it the liquid and
+    /// above it the solid, the branch fitted there, whichever free energy
+    /// is lower. Outside `20 * blur`, takes the exact liquid/solid branch
     /// without computing solid-phase order-3 derivatives in liquid cells.
     SmoothBlur {
         /// Divisor `W` in `blur = kT / W` (e.g. `100.0`, `200.0`, `50.0`).
@@ -218,31 +220,34 @@ impl SkyePhaseMode {
 }
 
 /// Lower edge of the coupling band where [`SkyePhaseMode::SmoothBlur`]
-/// acts: below it the frozen form is taken (`#2341`).
+/// blurs the phase: below it the liquid is taken (`#2341`, `#2395`).
 pub const BLUR_GAMMA_LO: (f64, f64) = (100.0, 115.0);
-/// Upper edge of that band: above it the frozen form is taken.
+/// Upper edge of that band: above it the solid is taken.
 pub const BLUR_GAMMA_HI: (f64, f64) = (1000.0, 2000.0);
 
 /// Weight of the smooth phase form at mean ion coupling `gamma_mix`
 /// (`Gamma_e <Z^{5/3}>`, number-weighted over the `Skye` species): `1` on
 /// `[BLUR_GAMMA_LO.1, BLUR_GAMMA_HI.0]`, `0` below `BLUR_GAMMA_LO.0` and
 /// above `BLUR_GAMMA_HI.1`, and a `C^2` step in `ln Gamma` across each
-/// edge, so the free energy and its first two derivatives
-/// (pressure, entropy, heat capacity) stay continuous.
+/// edge. Inside a step the finished results of the fitted branch and of
+/// the smooth form are blended with this weight, by `Do_Blend` with its
+/// weight-derivative terms (`#2395`), so every output and its first
+/// derivatives stay continuous.
 ///
 /// Why (`#2341`): the liquid and solid free energies `Skye` compares are
 /// fits, each extrapolated outside its range (the solid below
 /// `Skye_min_gamma_for_solid`, the liquid above
 /// `Skye_max_gamma_for_liquid`). The extrapolations cross far from any
 /// melting line, at `Gamma` of order 1 to 100 in helium-rich matter and
-/// above about 3000 in carbon and oxygen. There the frozen form only switches the
-/// branch it takes, while a softmin of width `kT / 100` turns the crossing
-/// into a latent heat in `c_P`, `chi_T` and `grad_ad` (in a He/C/O mixture
-/// at `Gamma` near 8, `grad_ad` 0.77 against 0.43). The melting of a
-/// one-component plasma lies at `Gamma` near 175, where both fits are in
-/// range; the blur window of `0.2 kT` around it spans about 100 to 260 in
-/// carbon and oxygen, and the lower edge starts at 100 so that a crossing
-/// of the extrapolated solid below it is never blurred.
+/// above about 3000 in carbon and oxygen, and MESA's `min` (`decide_phase`,
+/// `skye_coulomb.f90:152`) takes the extrapolated branch wherever it is
+/// lower by any amount: a false phase change with its latent heat and a
+/// jump in `e(T)` (in a He/C/O mixture at `Gamma` near 8, `grad_ad` 0.77
+/// against 0.43 under a blur). No plasma at `Gamma` below 100 is solid and
+/// none above about 2000 is liquid, so outside the band the fitted branch
+/// is taken. The melting of a one-component plasma lies at `Gamma` near
+/// 175, where both fits are in range; the blur window of `0.2 kT` around it
+/// spans about 100 to 260 in carbon and oxygen.
 #[must_use]
 pub fn blur_gate(gamma_mix: D3) -> D3 {
     let gm = gamma_mix.val;
@@ -301,55 +306,27 @@ pub fn decide_phase_smooth(
     (df_soft, phase, zero, zero)
 }
 
-/// Evaluates `get_Skye_for_eosdt` into `out` under [`SkyePhaseMode::SmoothBlur`],
-/// calling the public frozen `spyres-eos` branch functions with full order-3
-/// derivatives.
-///
-/// # Errors
-/// Returns any `EosError` from the frozen branch evaluations or packing.
-#[allow(
-    clippy::too_many_arguments,
-    clippy::similar_names,
-    clippy::too_many_lines
-)]
-pub fn skye_phase_eval(
-    config: &SkyeConfig,
-    ht: &(impl IdealEle + ?Sized),
-    temp_in: f64,
-    den_in: f64,
-    abar: f64,
-    zbar: f64,
-    xa: &[f64],
-    z: &[usize],
-    acmi_in: &[f64],
-    a_in: &[f64],
-    mode: SkyePhaseMode,
-    out: &mut EosEvalOutput,
-) -> Result<(), EosError> {
-    const TINY: f64 = 1.0e-7;
-    let species = xa.len().min(z.len()).min(acmi_in.len()).min(a_in.len());
-    let temp = D3::var1(temp_in);
-    let logtemp = temp.log10();
-    let den = D3::var2(den_in);
-    let ytot1 = 1.0 / abar;
-    let ye = ytot1 * zbar;
-    let din = ye * den.val;
-    let f_rad = compute_f_rad(temp, den);
-    let sel = select(config.mass_fraction_limit_for_skye, xa, z, acmi_in, a_in)
-        .ok_or_else(|| EosError::InvalidState {
-            context: "skye_phase_eval",
-            detail: String::from("too many species"),
-        })?;
-    let (azion, acmi, ay) =
-        (&sel.azion[..sel.n], &sel.acmi[..sel.n], &sel.ya[..sel.n]);
-    let mut f_ideal_ion = compute_f_ideal_ion(temp, den, abar, acmi, ay);
-    let xnefer = compute_xne(den, ytot1, zbar);
+/// Charge moments of the selected `Skye` species (number fractions `ay`
+/// normalised per ion) and the electron coupling, as `get_Skye_for_eosdt`
+/// forms them (`skye.f90`, `skye_coulomb.f90:59-100`).
+struct Coupling {
+    zmean: f64,
+    z2mean: f64,
+    z52: f64,
+    z53: f64,
+    z321: f64,
+    s_mix: f64,
+    /// Electron-sphere radius (Bohr units).
+    rs: D3,
+    /// Electron coupling `Gamma_e`.
+    game: D3,
+}
 
+#[allow(clippy::similar_names)]
+fn coupling(ay: &[f64], azion: &[f64], xnefer: D3, temp: D3) -> Coupling {
     let (mut zmean, mut z2mean, mut z52, mut z53, mut z321, mut s_mix) =
         (0.0, 0.0, 0.0, 0.0, 0.0, 0.0_f64);
-    for ix in 0..sel.n {
-        let y = ay[ix];
-        let zv = azion[ix];
+    for (&y, &zv) in ay.iter().zip(azion) {
         zmean += y * zv;
         z2mean += y * zv * zv;
         z53 += y * spyres_math::pow(zv, FIVE_THIRDS);
@@ -360,11 +337,64 @@ pub fn skye_phase_eval(
     let dens = xnefer * (RBOHR * RBOHR * RBOHR);
     let rs = (3.0 / ((4.0 * PI) * dens)).powf(1.0 / 3.0);
     let game = (QE * QE) / ((RBOHR * BOLTZM) * temp * rs);
-    let f_phase_independent = excor7_order3(rs, game) * zmean - s_mix;
+    Coupling {
+        zmean,
+        z2mean,
+        z52,
+        z53,
+        z321,
+        s_mix,
+        rs,
+        game,
+    }
+}
 
+/// Mean ion coupling `Gamma_e <Z^(5/3)>` of the `Skye` species at
+/// `(temp_in, den_in)` (K, g cm^-3), the argument of [`blur_gate`]; `None`
+/// when `Skye` would refuse the composition (too many species).
+#[must_use]
+#[allow(clippy::too_many_arguments)]
+pub fn skye_mean_coupling(
+    config: &SkyeConfig,
+    temp_in: f64,
+    den_in: f64,
+    abar: f64,
+    zbar: f64,
+    xa: &[f64],
+    z: &[usize],
+    acmi_in: &[f64],
+    a_in: &[f64],
+) -> Option<f64> {
+    let sel =
+        select(config.mass_fraction_limit_for_skye, xa, z, acmi_in, a_in)?;
+    let xnefer = compute_xne(D3::var2(den_in), 1.0 / abar, zbar);
+    let c = coupling(
+        &sel.ya[..sel.n],
+        &sel.azion[..sel.n],
+        xnefer,
+        D3::var1(temp_in),
+    );
+    Some(c.game.val * c.z53)
+}
+
+/// The non-ideal free energies of the liquid and the solid branch, per ion
+/// per `kT`, before the phase-independent terms (`nonideal_corrections`,
+/// `skye_coulomb.f90:104-112`).
+#[allow(clippy::too_many_arguments, clippy::similar_names)]
+fn branch_free_energies(
+    config: &SkyeConfig,
+    ay: &[f64],
+    azion: &[f64],
+    acmi: &[f64],
+    temp: D3,
+    rs: D3,
+    game: D3,
+    (zmean, z2mean, z52, z53, z321): (f64, f64, f64, f64, f64),
+) -> Result<(D3, D3), EosError> {
+    const TINY: f64 = 1.0e-7;
     let mut df_liq_0 = D3::constant(0.0);
     let mut df_sol_0 = D3::constant(0.0);
-    for i in 0..sel.n {
+    for i in 0..ay.len() {
         if ay[i] > TINY && azion[i] != 0.0 {
             let f_l = extrapolate_free_energy(
                 0,
@@ -403,39 +433,172 @@ pub fn skye_phase_eval(
             azion,
             game,
         );
+    Ok((df_liq_0, df_sol_0))
+}
+
+/// Diagnostic (`#2395`): `(dF_liq - dF_sol, Gamma_mix)`, the gap between the
+/// non-ideal liquid and solid free energies per ion per `kT` and the mean
+/// ion coupling, at `(temp_in, den_in)`.
+///
+/// # Errors
+/// A frozen branch error, or too many species.
+#[doc(hidden)]
+#[allow(clippy::too_many_arguments)]
+pub fn skye_branch_gap(
+    config: &SkyeConfig,
+    temp_in: f64,
+    den_in: f64,
+    abar: f64,
+    zbar: f64,
+    xa: &[f64],
+    z: &[usize],
+    acmi_in: &[f64],
+    a_in: &[f64],
+) -> Result<(f64, f64), EosError> {
+    let temp = D3::var1(temp_in);
+    let den = D3::var2(den_in);
+    let sel = select(config.mass_fraction_limit_for_skye, xa, z, acmi_in, a_in)
+        .ok_or_else(|| EosError::InvalidState {
+            context: "skye_branch_gap",
+            detail: String::from("too many species"),
+        })?;
+    let (azion, acmi, ay) =
+        (&sel.azion[..sel.n], &sel.acmi[..sel.n], &sel.ya[..sel.n]);
+    let xnefer = compute_xne(den, 1.0 / abar, zbar);
+    let c = coupling(ay, azion, xnefer, temp);
+    let (l, s) = branch_free_energies(
+        config,
+        ay,
+        azion,
+        acmi,
+        temp,
+        c.rs,
+        c.game,
+        (c.zmean, c.z2mean, c.z52, c.z53, c.z321),
+    )?;
+    Ok((l.val - s.val, c.game.val * c.z53))
+}
+
+/// Evaluates `get_Skye_for_eosdt` into `out` under [`SkyePhaseMode::SmoothBlur`],
+/// calling the public frozen `spyres-eos` branch functions with full order-3
+/// derivatives.
+///
+/// # Errors
+/// Returns any `EosError` from the frozen branch evaluations or packing.
+#[allow(
+    clippy::too_many_arguments,
+    clippy::similar_names,
+    clippy::too_many_lines
+)]
+pub fn skye_phase_eval(
+    config: &SkyeConfig,
+    ht: &(impl IdealEle + ?Sized),
+    temp_in: f64,
+    den_in: f64,
+    abar: f64,
+    zbar: f64,
+    xa: &[f64],
+    z: &[usize],
+    acmi_in: &[f64],
+    a_in: &[f64],
+    mode: SkyePhaseMode,
+    out: &mut EosEvalOutput,
+) -> Result<(), EosError> {
+    let species = xa.len().min(z.len()).min(acmi_in.len()).min(a_in.len());
+    let temp = D3::var1(temp_in);
+    let logtemp = temp.log10();
+    let den = D3::var2(den_in);
+    let ytot1 = 1.0 / abar;
+    let ye = ytot1 * zbar;
+    let din = ye * den.val;
+    let f_rad = compute_f_rad(temp, den);
+    let sel = select(config.mass_fraction_limit_for_skye, xa, z, acmi_in, a_in)
+        .ok_or_else(|| EosError::InvalidState {
+            context: "skye_phase_eval",
+            detail: String::from("too many species"),
+        })?;
+    let (azion, acmi, ay) =
+        (&sel.azion[..sel.n], &sel.acmi[..sel.n], &sel.ya[..sel.n]);
+    let mut f_ideal_ion = compute_f_ideal_ion(temp, den, abar, acmi, ay);
+    let xnefer = compute_xne(den, ytot1, zbar);
+
+    let Coupling {
+        zmean,
+        z2mean,
+        z52,
+        z53,
+        z321,
+        s_mix,
+        rs,
+        game,
+    } = coupling(ay, azion, xnefer, temp);
+    let f_phase_independent = excor7_order3(rs, game) * zmean - s_mix;
+
+    let (df_liq_0, df_sol_0) = branch_free_energies(
+        config,
+        ay,
+        azion,
+        acmi,
+        temp,
+        rs,
+        game,
+        (zmean, z2mean, z52, z53, z321),
+    )?;
     let kt = (temp * KERG) / (abar * AMU);
     let df_liq = (df_liq_0 + f_phase_independent) * kt;
     let df_sol = (df_sol_0 + f_phase_independent) * kt;
-    let standard = || {
-        let o = decide_phase(df_liq, df_sol, kt, temp, den);
-        (o.df, o.phase, o.latent_ddln_t, o.latent_ddln_rho)
-    };
-    let (df, phase, lt, lr) = match mode {
+    // `second` holds the default softmin and the gate weight inside a ramp.
+    let ((df, phase, lt, lr), second) = match mode {
         SkyePhaseMode::SmoothBlur { blur_divisor } => {
-            // The blur acts only near a real melting line (#2341): `w` is 0
-            // outside it, where the frozen form is taken unchanged.
-            let w = blur_gate(game * z53);
+            // Outside the melting band only the branch fitted there is
+            // physical (#2341): the liquid below it, the solid above it.
+            let gamma_mix = game * z53;
+            let zero = D3::constant(0.0);
+            let liquid_side = gamma_mix.val < BLUR_GAMMA_LO.1;
+            let frozen = decide_phase(df_liq, df_sol, kt, temp, den);
+            #[allow(clippy::float_cmp)]
+            let fitted =
+                if frozen.phase.val == f64::from(u8::from(!liquid_side)) {
+                    // MESA's `min` already takes the fitted branch: its output,
+                    // bit for bit.
+                    (
+                        frozen.df,
+                        frozen.phase,
+                        frozen.latent_ddln_t,
+                        frozen.latent_ddln_rho,
+                    )
+                } else if liquid_side {
+                    (df_liq, zero, zero, zero)
+                } else {
+                    (df_sol, D3::constant(1.0), zero, zero)
+                };
+            let w = blur_gate(gamma_mix);
             if w.val == 0.0 {
-                standard()
+                (fitted, None)
             } else {
                 let smooth =
                     decide_phase_smooth(df_liq, df_sol, kt, blur_divisor);
                 // `blur_gate` returns exactly 1 inside the band.
                 #[allow(clippy::float_cmp)]
                 let inside = w.val == 1.0;
+                #[allow(clippy::float_cmp)]
+                let same = smooth.0.val == fitted.0.val
+                    && smooth.1.val == fitted.1.val;
                 if inside {
-                    smooth
+                    (smooth, None)
+                } else if same {
+                    (fitted, None)
                 } else {
-                    // One free energy across the edge: the frozen `min`
-                    // plus the weighted softmin correction, and the frozen
-                    // explicit latent terms for the unweighted part.
-                    let (df_min, ph, lt, lr) = standard();
-                    let keep = D3::constant(1.0) - w;
-                    (df_min + w * (smooth.0 - df_min), ph, lt * keep, lr * keep)
+                    // In a ramp both are finished and their results blended
+                    // (#2395), as `Skye` is joined to the lower cascade.
+                    (fitted, Some((smooth, w)))
                 }
             }
         }
-        SkyePhaseMode::Standard => standard(),
+        SkyePhaseMode::Standard => {
+            let o = decide_phase(df_liq, df_sol, kt, temp, den);
+            ((o.df, o.phase, o.latent_ddln_t, o.latent_ddln_rho), None)
+        }
     };
 
     if config.skye_use_ion_offsets {
@@ -463,6 +626,35 @@ pub fn skye_phase_eval(
         lr,
         out,
     )?;
+    if let Some(((df_b, phase_b, lt_b, lr_b), w)) = second {
+        let mut b = out.clone();
+        pack_for_export_into(
+            f_ideal_ion,
+            df_b,
+            f_rad,
+            f_ele,
+            temp,
+            den,
+            xnefer,
+            etaele,
+            abar,
+            zbar,
+            phase_b,
+            lt_b,
+            lr_b,
+            &mut b,
+        )?;
+        // `Do_Blend` with weight `1 - w` on the fitted branch, its own
+        // derivative terms included; `w` is already a smoothstep.
+        let n_dxa = out.d_dxa.len();
+        out.d_dxa.clear();
+        b.d_dxa.clear();
+        let a = 1.0 - w.val;
+        let da_dlog_t = -w.d1val1 * temp.val * std::f64::consts::LN_10;
+        let da_dlog_rho = -w.d1val2 * den.val * std::f64::consts::LN_10;
+        *out = blend_eos_results(a, da_dlog_t, da_dlog_rho, true, out, &b);
+        out.d_dxa = vec![[0.0; spyres_eos::NUM_EOS_D_DXA_RESULTS]; n_dxa];
+    }
     out.d_dxa.fill([0.0; spyres_eos::NUM_EOS_D_DXA_RESULTS]);
     out.set_single_component_fraction(I_FRAC_SKYE);
     Ok(())

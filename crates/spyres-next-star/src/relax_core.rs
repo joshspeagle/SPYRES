@@ -35,17 +35,34 @@ pub struct RelaxCore {
     pub core_avg_rho: f64,
     /// `core_avg_eps` (erg g^-1 s^-1; default `1d-6`).
     pub core_avg_eps: f64,
+    /// `set_rho_to_dm_div_dV` (`&controls`, default `.true.`): MESA sets
+    /// every cell's density to `dm / dV` at the start of each step
+    /// (`evolve.f90:1854-1857`, `use_xh_to_set_rho_to_dm_div_dV`,
+    /// `star_utils.f90:606-632`), after the change has scaled `dm` and moved
+    /// the faces; see [`with_core`].
+    pub rho_from_volume: bool,
 }
 
 /// `state` with the core at `m_center` (g), mean density `avg_rho`
 /// (g cm^-3) and specific power `avg_eps` (erg g^-1 s^-1), the star's mass
 /// held (MESA's `do1_relax_core`, `relax.f90:2176-2192`).
+///
+/// With `rho_from_volume` (MESA's default `set_rho_to_dm_div_dV`), each
+/// cell's density is then `dm / dV` from the moved faces and the new cell
+/// masses, as MESA sets it at the start of the next step
+/// (`star_utils.f90:606-632`): the faces keep each cell's old volume while
+/// its mass is scaled by `(mstar - M_center) / xmstar`, so the density
+/// falls by that factor at fixed `T`, and the cell's entropy rises (about
+/// 0.4 % over `make_planets`' core relax). Without it each cell keeps its
+/// density and the faces are left one cell-mass factor off it, for the
+/// solve to close.
 #[must_use]
 pub fn with_core(
     state: &State,
     m_center: f64,
     avg_rho: f64,
     avg_eps: f64,
+    rho_from_volume: bool,
 ) -> State {
     let mut s = state.clone();
     let xmstar_old: f64 = state.dm.iter().sum();
@@ -69,6 +86,17 @@ pub fn with_core(
         s.ln_r[k] = Exact::ln(rp13 + dr3) * (1.0 / 3.0);
         rp13 += dr3;
     }
+    if rho_from_volume {
+        // `use_xh_to_set_rho_to_dm_div_dV`: `rL = R_center`, `rR = r(k)`
+        // from the stored `lnR`, `rho = dm/dV`, `lnd = log(rho)`.
+        let mut r_r = s.inner.r;
+        for k in (0..s.n_zones()).rev() {
+            let r_l = r_r;
+            r_r = Exact::exp(s.ln_r[k]);
+            let dv = four_thirds_pi * (r_r * r_r * r_r - r_l * r_l * r_l);
+            s.ln_rho[k] = Exact::ln(s.dm[k] / dv);
+        }
+    }
     // `do1_relax_L_center`.
     let l_center = m_center * avg_eps;
     let dl = l_center - state.inner.l;
@@ -86,6 +114,7 @@ impl RelaxCore {
             next_msun * M_SUN,
             self.core_avg_rho,
             self.core_avg_eps,
+            self.rho_from_volume,
         )
     }
 
@@ -207,7 +236,7 @@ mod tests {
         let s0 = state();
         let mstar = s0.dm.iter().sum::<f64>();
         let mc = 1e27;
-        let s = with_core(&s0, mc, 10.0, 0.0);
+        let s = with_core(&s0, mc, 10.0, 0.0, false);
         let total = s.inner.m + s.dm.iter().sum::<f64>();
         assert!((total - mstar).abs() <= 4.0 * f64::EPSILON * mstar);
         // Each cell keeps its fraction of the envelope.
@@ -222,7 +251,7 @@ mod tests {
     fn the_inner_face_is_at_the_core_radius_and_cells_keep_their_old_volume() {
         let s0 = state();
         let (mc, rho_c) = (1e27, 10.0);
-        let s = with_core(&s0, mc, rho_c, 0.0);
+        let s = with_core(&s0, mc, rho_c, 0.0, false);
         let rc3 = mc / (rho_c * 4.0 / 3.0 * PI);
         assert!((s.inner.r * s.inner.r * s.inner.r - rc3).abs() <= 1e-12 * rc3);
         // Volume of cell k between faces k and k+1 equals old dm / rho.
@@ -241,11 +270,29 @@ mod tests {
         let mut s0 = state();
         s0.inner.l = 1e20;
         let (mc, eps) = (1e27, 1e-6);
-        let s = with_core(&s0, mc, 10.0, eps);
+        let s = with_core(&s0, mc, 10.0, eps, false);
         assert_eq!(s.inner.l, mc * eps);
         let dl = mc * eps - 1e20;
         for k in 0..3 {
             assert_eq!(s.lum[k], s0.lum[k] + dl);
         }
+    }
+
+    #[test]
+    fn with_rho_from_volume_each_cell_density_is_its_new_mass_over_its_old_volume(
+    ) {
+        // `rho = dm_new / (dm_old / rho_old) = rho_old (mstar - M_center)
+        // / xmstar`, the same factor for every cell.
+        let s0 = state();
+        let mstar = s0.dm.iter().sum::<f64>();
+        let mc = 1e27;
+        let s = with_core(&s0, mc, 10.0, 0.0, true);
+        let f = (mstar - mc) / mstar;
+        for k in 0..3 {
+            let want = Exact::exp(s0.ln_rho[k]) * f;
+            let got = Exact::exp(s.ln_rho[k]);
+            assert!((got - want).abs() <= 1e-12 * want, "cell {k}");
+        }
+        assert_eq!(s.ln_r, with_core(&s0, mc, 10.0, 0.0, false).ln_r);
     }
 }

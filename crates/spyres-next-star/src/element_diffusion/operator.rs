@@ -41,7 +41,7 @@ use super::{
     face_composition, face_velocities, CellComposition, FaceControls,
     FaceError, FaceState, PairCoefficients,
 };
-use crate::consts::PI;
+use crate::consts::{AMU, BOLTZM, PI, Q_ELECTRON};
 use crate::dense::{lu_factor, lu_factor_n, lu_solve, lu_solve_n};
 
 /// Smallest `X_face` in a flux's denominator (`smallX`,
@@ -421,6 +421,17 @@ fn face_kernel<M: MathPolicy, P: PairCoefficients>(
     if col.limit_coeff[k] <= 0.0 {
         return Ok(None);
     }
+    let (comp, state) = face_input(col, x, k);
+    let v = face_velocities::<M>(&col.a, &comp, &state, ctl, pairs)?;
+    Ok(Some((v.v_advection, v.sigma_lnc)))
+}
+
+/// The composition and structure the face kernel takes at face `k`.
+fn face_input(
+    col: &Column,
+    x: &[f64],
+    k: usize,
+) -> (super::FaceComposition, FaceState) {
     let (_, _, comp, area_rho) = face_state(col, x, k);
     let alfa = col.alfa[k];
     let beta = 1.0 - alfa;
@@ -436,8 +447,62 @@ fn face_kernel<M: MathPolicy, P: PairCoefficients>(
         dt: col.star_dt,
         gam: col.gam[k],
     };
-    let v = face_velocities::<M>(&col.a, &comp, &state, ctl, pairs)?;
-    Ok(Some((v.v_advection, v.sigma_lnc)))
+    (comp, state)
+}
+
+/// The total velocities and the electric field at one face, for MESA's
+/// white-dwarf sedimentation heating.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FaceField {
+    /// Total velocity per class (cm s^-1, outward positive; MESA's
+    /// `v_total`, stored as `edv`).
+    pub v_total: Vec<f64>,
+    /// Electric field (statvolt cm^-1, MESA's `E_field`) from the CGS
+    /// solve's coefficients (`diffusion_support.f90:149-161`).
+    pub e_field: f64,
+}
+
+/// [`FaceField`] at every face `1..n` of the column for the classes' mass
+/// fractions `x` (`(n, nc)`); `None` at face 0 and at faces without
+/// diffusion (`limit_coeff <= 0`). MESA's electric field from the CGS
+/// solve: `(k T dlnT/dr e_at + amu g e_ap + sum_j k T e_ax_j (dC_j/dr /
+/// C_j + dln n_e/dr)) / e` over the classes `j`
+/// (`diffusion_support.f90:151-160`).
+///
+/// # Errors
+///
+/// When a face's Burgers system is singular.
+pub fn face_fields<M, P>(
+    col: &Column,
+    x: &[f64],
+    ctl: &FaceControls,
+    pairs: &P,
+) -> Result<Vec<Option<FaceField>>, FaceError>
+where
+    M: MathPolicy,
+    P: PairCoefficients,
+{
+    let (n, nc) = (col.len(), col.nc());
+    let mut out = vec![None; n];
+    for (k, slot) in out.iter_mut().enumerate().skip(1) {
+        if col.limit_coeff[k] <= 0.0 {
+            continue;
+        }
+        let (comp, state) = face_input(col, x, k);
+        let v = face_velocities::<M>(&col.a, &comp, &state, ctl, pairs)
+            .map_err(|e| FaceError(format!("face {k}: {}", e.0)))?;
+        let kt = BOLTZM * state.t;
+        let mut e =
+            kt * state.dln_t_dr * v.e_apr[1] + AMU * state.grav * v.e_apr[0];
+        for j in 0..nc {
+            e += kt * v.e_ax[j] * (comp.dc_dr[j] / comp.c[j] + comp.dlnne_dr);
+        }
+        *slot = Some(FaceField {
+            v_total: v.v_total,
+            e_field: e / Q_ELECTRON,
+        });
+    }
+    Ok(out)
 }
 
 /// The column's linear flux operator from face coefficients `fc`, with the

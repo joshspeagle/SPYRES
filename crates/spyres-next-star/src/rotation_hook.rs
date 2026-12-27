@@ -88,6 +88,13 @@ pub struct RotationHook {
     pub doing_relax: bool,
     /// The ST start information for the time smoothing ([`StStart`]).
     st_start: Arc<Mutex<StStart>>,
+    /// Whether the coefficients follow `omega` within the transport
+    /// ([`crate::rotation_follow`], `#2394`): on when
+    /// [`crate::rotation_run::RotationRun::st_follow`] and the
+    /// Spruit-Tayler mixing (`D_ST_factor > 0`) are.
+    pub follow: bool,
+    /// The try's held inputs, when [`Self::follow`] is on.
+    kit: Arc<Mutex<Option<Arc<crate::rotation_follow::FollowKit>>>>,
 }
 
 /// One step's ST start information: `D_ST` and `nu_ST` of its last try
@@ -130,6 +137,14 @@ impl StStart {
     /// become the step's start information.
     fn converged(&mut self, info: StInfo) {
         self.last = Some(info);
+    }
+
+    /// `D_ST` and `nu_ST` of the converged try replaced (same mesh).
+    fn replace_last(&mut self, d_st: Vec<f64>, nu_st: Vec<f64>) {
+        if let Some(l) = self.last.as_mut() {
+            l.d_st = d_st;
+            l.nu_st = nu_st;
+        }
     }
 }
 
@@ -337,6 +352,8 @@ impl RotationHook {
             cv_logged: Arc::default(),
             doing_relax: false,
             st_start: Arc::default(),
+            follow: run.st_follow && run.mix.d_st_factor > 0.0,
+            kit: Arc::default(),
         }
     }
 
@@ -357,6 +374,22 @@ impl RotationHook {
                 "omega mix: no mixing information formed for this try".into(),
             )),
         }
+    }
+
+    /// The held inputs of the try `(age, dt)`, when following.
+    fn kit_for(
+        &self,
+        state: &State,
+        dt: f64,
+    ) -> Option<Arc<crate::rotation_follow::FollowKit>> {
+        if !self.follow {
+            return None;
+        }
+        let key = (state.age.to_bits(), dt.to_bits());
+        self.kit
+            .lock()
+            .ok()
+            .and_then(|k| k.as_ref().filter(|k| k.key == key).cloned())
     }
 
     /// The first half of the try's angular-momentum transport, over
@@ -404,9 +437,15 @@ impl RotationHook {
             }
         }
         let p = self.products_for(state, dt)?;
-        let totals =
-            crate::omega_step::solve_omega_mix::<P>(state, rot, &p, 0.5 * dt)
-                .map_err(hook_error)?;
+        let kit = self.kit_for(state, dt);
+        let (totals, _) = crate::omega_step::solve_omega_mix_following::<P>(
+            state,
+            rot,
+            &p,
+            0.5 * dt,
+            kit.as_deref(),
+        )
+        .map_err(hook_error)?;
         crate::omega_step::check_j(totals, self.j_limits)?;
         *done = Some(FirstHalf {
             key,
@@ -432,6 +471,7 @@ impl RotationHook {
             *done = None;
         }
         let p = self.products_for(state, dt)?;
+        let kit = self.kit_for(state, dt);
         // The structure converged: this try's `D_ST`, `nu_ST` become the
         // step's start information, before the transport, as MESA stores
         // them before `do_mix_omega` (`struct_burn_mix.f90:191-202`).
@@ -449,8 +489,23 @@ impl RotationHook {
             });
         }
         let h = if self.premix_omega { 0.5 * dt } else { dt };
-        let totals = crate::omega_step::solve_omega_mix::<P>(state, rot, &p, h)
-            .map_err(hook_error)?;
+        let (totals, end) = crate::omega_step::solve_omega_mix_following::<P>(
+            state,
+            rot,
+            &p,
+            h,
+            kit.as_deref(),
+        )
+        .map_err(hook_error)?;
+        // Following, the start information of the next step is the last
+        // substep's (#2394).
+        if let Some((d_st, nu_st)) = end {
+            let mut st = self
+                .st_start
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            st.replace_last(d_st, nu_st);
+        }
         crate::omega_step::check_j(totals, self.j_limits)?;
         let fault = self.retry_fault.try_update(
             std::sync::atomic::Ordering::Relaxed,
@@ -716,6 +771,22 @@ impl RotationHook {
             .map_err(|e| e.to_string())
         };
         let out = rotation_mixing(&x, &self.controls, &prev, &kap_cond)?;
+        if self.follow {
+            let key = (state.age.to_bits(), dt.to_bits());
+            let mut k = self
+                .kit
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if k.as_ref().is_none_or(|k| k.key != key) {
+                *k = Some(Arc::new(crate::rotation_follow::FollowKit::new(
+                    &x,
+                    &info.i_rot,
+                    &self.controls,
+                    &self.kap,
+                    key,
+                )));
+            }
+        }
         for k in 1..nz {
             let mut d = out.d_mix[k];
             if d < 1e-10 {

@@ -49,6 +49,9 @@ pub struct Micro {
         Option<(Arc<spyres_next_eos::FastEos>, crate::ledoux::Smoothing)>,
     /// The structure equations' energy form, for the energy balance.
     pub energy_form: crate::physics::EnergyForm,
+    /// Whether a step that adds mass takes the total-energy form
+    /// ([`crate::physics::accretion_form`]).
+    pub accrete_total: bool,
     /// Whether time-centred pressure is enabled for [`EnergyForm::LocalWork`].
     pub time_centered_local_work: bool,
     /// Whether the energy balance counts the face velocities' kinetic
@@ -148,6 +151,7 @@ impl Micro {
             )));
         }
         let eos = OracleEos::new(sp.iter().map(|s| s.chem_id).collect())
+            .with_eos_config(cfg.eos_config())
             .with_skye_phase_mode(cfg.skye_phase_mode);
         let kap = OracleKap::new(
             &eos,
@@ -160,8 +164,11 @@ impl Micro {
         let ledoux = match cfg.conv.criterion {
             crate::mlt::Criterion::Schwarzschild => None,
             crate::mlt::Criterion::Ledoux(_) => {
-                let e = spyres_next_eos::FastEos::new(eos.chem_id().to_vec())
-                    .map_err(|e| StarError::Model(e.to_string()))?;
+                let e = spyres_next_eos::FastEos::with_config(
+                    eos.chem_id().to_vec(),
+                    eos.eos_config().clone(),
+                )
+                .map_err(|e| StarError::Model(e.to_string()))?;
                 Some((Arc::new(e), cfg.ledoux_smoothing))
             }
         };
@@ -174,6 +181,7 @@ impl Micro {
             net: Arc::new(net),
             ledoux,
             energy_form: cfg.energy_form,
+            accrete_total: cfg.accrete_total_energy,
             time_centered_local_work: cfg.time_centered_local_work,
             kinetic_in_balance: !cfg.kinetic_balance_fault,
             irradiation: cfg.irradiation,
@@ -341,8 +349,14 @@ impl Micro {
         } else {
             prev.ln_rho.iter().map(|v| Exact::exp(*v)).collect()
         };
-        let total_form =
-            self.energy_form == crate::physics::EnergyForm::TotalEnergy;
+        // The form the step solved ([`crate::physics::accretion_form`]).
+        let total_form = crate::physics::accretion_form(
+            self.energy_form,
+            self.accrete_total,
+            map.is_some(),
+            crate::physics::total_mass(prev),
+            crate::physics::total_mass(cur),
+        ) == crate::physics::EnergyForm::TotalEnergy;
         let mut p0: Option<Vec<f64>> =
             if !total_form && self.time_centered_local_work {
                 Some(if let Some(em) = eps_mdot {
@@ -1527,6 +1541,9 @@ pub struct StepRecord {
     /// In the total-energy form with the energy check, the step's change
     /// of the kept material's total energy ([`Ledger`]).
     pub ledger: Option<Ledger>,
+    /// Whether the step added mass and so solved the total-energy form in
+    /// place of the asked one ([`crate::physics::accretion_form`]).
+    pub form_overridden: bool,
     /// Under [`crate::physics::TimeScheme::Bdf2`], the step's scheme:
     /// `bdf2`, or why backward Euler ([`crate::physics::Bdf2Record`]).
     pub scheme: Option<&'static str>,
@@ -3257,6 +3274,13 @@ pub(crate) fn evolve_core(
             row_glc_calls: 0,
             remap: None,
             ledger: None,
+            form_overridden: crate::physics::accretion_form(
+                cfg.energy_form,
+                cfg.accrete_total_energy,
+                engine.products().mass_map.is_some(),
+                crate::physics::total_mass(&prev),
+                crate::physics::total_mass(engine.state()),
+            ) != cfg.energy_form,
             scheme: None,
             burn_scheme: mesh
                 .burn
@@ -3537,8 +3561,11 @@ pub(crate) fn evolve_core(
             let eos_arc = match &micro.ledoux {
                 Some((e, _)) => Arc::clone(e),
                 None => Arc::new(
-                    spyres_next_eos::FastEos::new(micro.eos.chem_id().to_vec())
-                        .map_err(|e| e.to_string())?,
+                    spyres_next_eos::FastEos::with_config(
+                        micro.eos.chem_id().to_vec(),
+                        micro.eos.eos_config().clone(),
+                    )
+                    .map_err(|e| e.to_string())?,
                 ),
             };
             let end_eval =

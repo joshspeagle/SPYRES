@@ -86,6 +86,7 @@ pub mod report;
 pub mod response;
 pub mod rotation;
 pub mod rotation_coeffs;
+pub mod rotation_follow;
 pub mod rotation_hook;
 pub mod rotation_mass;
 pub mod rotation_mesh;
@@ -272,6 +273,11 @@ pub fn missing(cfg: &StarConfig) -> Vec<String> {
         crate::physics::EnergyForm::LocalWork => "energy: cell-centred P dV (LocalWork; the start-energy source is written on its own line)".to_owned(),
         crate::physics::EnergyForm::EpsGrav => "energy: MESA's eps_grav form, -T c_P ((1 - grad_ad chi_T) dlnT/dt - grad_ad chi_rho dln rho/dt), without the latent-heat and composition terms (relaxes only)".to_owned(),
     });
+    if cfg.accrete_total_energy
+        && cfg.energy_form != crate::physics::EnergyForm::TotalEnergy
+    {
+        out.push("energy: while a step adds mass, MESA's dedt total-energy form in place of the asked form (departure: the local forms lose part of the compression heating of the gas added; the steps it applied to are counted at the end; STAR_ACCRETE_EPS_GRAV=1 keeps the asked form)".to_owned());
+    }
     out.extend(MISSING.iter().map(|m| (*m).to_owned()));
     out
 }

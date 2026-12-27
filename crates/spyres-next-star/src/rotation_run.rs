@@ -53,6 +53,15 @@ pub struct RotationRun {
     /// as a conservation retry does (`0`, none, by default), for the test
     /// that a retried try leaves nothing behind.
     pub retry_fault: u32,
+    /// Whether the rotational coefficients follow `omega` within the
+    /// transport of a step when the Spruit-Tayler mixing is on
+    /// (`D_ST_factor > 0`; default on, [`crate::rotation_follow`],
+    /// `#2394`). Off reproduces MESA's coefficients of the start of the
+    /// try (lab setting `STAR_ST_FOLLOW=0`).
+    ///
+    /// Departure from MESA (#2394): MESA holds the coefficients of the
+    /// start of the try over the whole transport.
+    pub st_follow: bool,
 }
 
 impl Default for RotationRun {
@@ -66,6 +75,7 @@ impl Default for RotationRun {
             j_error_retry: 1e-6,
             omega_function_weight: 0.0,
             retry_fault: 0,
+            st_follow: true,
         }
     }
 }

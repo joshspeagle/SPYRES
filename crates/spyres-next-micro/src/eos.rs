@@ -6,8 +6,8 @@
 use std::sync::{Arc, Mutex};
 
 use spyres_eos::{
-    I_CHI_RHO, I_CHI_T, I_CP, I_ETA, I_GAMMA1, I_GRAD_AD, I_LN_E, I_LN_FREE_E,
-    I_LN_PGAS, I_LN_S,
+    EosConfig, I_CHI_RHO, I_CHI_T, I_CP, I_ETA, I_GAMMA1, I_GRAD_AD, I_LN_E,
+    I_LN_FREE_E, I_LN_PGAS, I_LN_S,
 };
 use spyres_next_engine::error::MicroError;
 use spyres_next_engine::micro::{
@@ -51,6 +51,7 @@ pub struct OracleEos {
     chem_id: Vec<usize>,
     side: EosSide,
     fast: Option<Arc<FastEos>>,
+    cfg: EosConfig,
 }
 
 impl OracleEos {
@@ -62,7 +63,34 @@ impl OracleEos {
             chem_id,
             side: Arc::new(Mutex::new(Vec::new())),
             fast,
+            cfg: EosConfig::default(),
         }
+    }
+
+    /// Rebuilds with the `eosDT` controls `cfg`, keeping the `Skye` phase
+    /// mode, when they differ from the current controls. Controls other
+    /// than the defaults run every zone through the frozen cascade
+    /// ([`FastEos::with_config`]).
+    #[must_use]
+    pub fn with_eos_config(mut self, cfg: EosConfig) -> Self {
+        if cfg == self.cfg {
+            return self;
+        }
+        let mode = self.fast.as_ref().map(|f| f.phase_mode());
+        self.fast = FastEos::with_config(self.chem_id.clone(), cfg.clone())
+            .ok()
+            .map(|f| match mode {
+                Some(m) => Arc::new(f.with_phase_mode(m)),
+                None => Arc::new(f),
+            });
+        self.cfg = cfg;
+        self
+    }
+
+    /// The `eosDT` controls it evaluates with.
+    #[must_use]
+    pub fn eos_config(&self) -> &EosConfig {
+        &self.cfg
     }
 
     /// Rebuilds with the given `Skye` phase-transition mode when it differs
@@ -72,9 +100,10 @@ impl OracleEos {
         if self.fast.as_ref().is_some_and(|f| f.phase_mode() == mode) {
             return self;
         }
-        self.fast = FastEos::new(self.chem_id.clone())
-            .ok()
-            .map(|f| Arc::new(f.with_phase_mode(mode)));
+        self.fast =
+            FastEos::with_config(self.chem_id.clone(), self.cfg.clone())
+                .ok()
+                .map(|f| Arc::new(f.with_phase_mode(mode)));
         self
     }
 
