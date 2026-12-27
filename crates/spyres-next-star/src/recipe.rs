@@ -15,7 +15,7 @@ use crate::wind_mesh::WindMesh;
 use spyres_next_engine::budget::ErrorSource;
 use spyres_next_engine::dial::SpeedPreset;
 use spyres_next_engine::error::ConfigError;
-use spyres_next_engine::newton::ModularNewton;
+use spyres_next_engine::newton::{EvalBackoff, ModularNewton};
 use spyres_next_engine::noop::{AlwaysRefresh, NoEvents};
 use spyres_next_engine::time::Rails;
 use spyres_next_engine::{Components, EngineSettings, Nuclide, Recipe};
@@ -200,6 +200,9 @@ pub struct StarConfig {
     /// `5.0e-10` on `16M_predictive_mix`, for about 9 and 14% more
     /// provider zones.
     pub newton_target: f64,
+    /// When Newton backs off a recoverable iterate evaluation failure
+    /// (`0.1 * dx`, then `0.01 * dx`). Default: [`EvalBackoff::FirstModelRetry`].
+    pub eval_backoff: EvalBackoff,
     /// Floor of the relative abundance change (mass fraction).
     pub x_floor: f64,
     /// Burn and mix in one implicit solve ([`crate::compose`]) instead of
@@ -759,6 +762,7 @@ impl StarConfig {
             varcontrol_target: 1e-3,
             burn_target: 0.02,
             newton_target: 1e-6,
+            eval_backoff: EvalBackoff::FirstModelRetry,
             x_floor: 0.01,
             coupled_composition: true,
             time_lte: false,
@@ -1458,7 +1462,8 @@ impl StarConfig {
                 AlwaysRefresh,
                 TrustRegion::default(),
                 self.max_newton_iterations,
-            ),
+            )
+            .with_eval_backoff(self.eval_backoff),
             splitting: LieSplitting::with_passes(
                 self.has_active_winds() || self.external_mass_change,
                 split_cell,
@@ -1602,6 +1607,7 @@ impl StarConfig {
             varcontrol_target,
             burn_target,
             newton_target,
+            eval_backoff,
             x_floor,
             coupled_composition,
             time_lte,
@@ -1741,6 +1747,7 @@ impl StarConfig {
             ("varcontrol_target", d(varcontrol_target)),
             ("burn_target", d(burn_target)),
             ("newton_target", d(newton_target)),
+            ("eval_backoff", d(eval_backoff)),
             ("x_floor", d(x_floor)),
             ("coupled_composition", d(coupled_composition)),
             ("time_lte", d(time_lte)),

@@ -134,6 +134,20 @@ pub fn build_and_relax_pre_ms(
     }
     let relaxed = relax_after_pre_ms::<Exact>(cfg, built.state, &relax)
         .map_err(|e| format!("pre-MS relax: {e}"))?;
+    let total_eval_backoffs: u64 =
+        relaxed.relaxes.iter().map(|r| r.eval_backoffs).sum();
+    eprintln!(
+        "pre-MS relax: eval_backoffs {total_eval_backoffs} (mode {:?})",
+        cfg.eval_backoff
+    );
+    for (i, r) in relaxed.relaxes.iter().enumerate() {
+        if r.eval_backoffs > 0 {
+            eprintln!(
+                "  relax[{i}] ({}): steps {} eval_backoffs {}",
+                r.stop, r.steps, r.eval_backoffs
+            );
+        }
+    }
     Ok(relaxed.final_state)
 }
 

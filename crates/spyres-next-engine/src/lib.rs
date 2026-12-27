@@ -57,4 +57,5 @@ pub mod transport;
 
 pub use engine::{Engine, EngineSettings, Nuclide, RemeshRefresh, StepOutcome};
 pub use error::EngineError;
+pub use newton::EvalBackoff;
 pub use recipe::{Component, Components, Recipe};

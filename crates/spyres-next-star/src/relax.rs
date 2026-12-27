@@ -201,6 +201,8 @@ pub struct RelaxOutput {
     pub steps: u64,
     /// Its rejected tries by cause.
     pub retries: RetryCounts,
+    /// Total recoverable Newton iterate evaluation back-offs during the relax.
+    pub eval_backoffs: u64,
     /// Why it stopped.
     pub stop: String,
     /// [`RelaxOp::missing`].
@@ -413,6 +415,7 @@ pub fn relax<P: MathPolicy>(
                 final_state: start,
                 steps: 0,
                 retries: RetryCounts::default(),
+                eval_backoffs: 0,
                 stop: format!("{name} skipped: {why}"),
                 missing: Vec::new(),
                 swapped: Vec::new(),
@@ -484,6 +487,7 @@ pub fn relax<P: MathPolicy>(
             final_state,
             steps: out.steps.len() as u64,
             retries: out.retries,
+            eval_backoffs: out.eval_backoffs,
             stop: out.stop,
             missing,
             swapped,
