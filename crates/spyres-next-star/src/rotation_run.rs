@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Rotation evolved by the run (`#2225`, rotation wiring): the settings
+//! the case's intake hands the run, and the start's uniform rotation.
+//!
+//! MESA turns rotation on in `star_job` with `change_rotation_flag` (or
+//! `change_initial_rotation_flag`) and `new_rotation_flag`, then sets a
+//! uniform `omega` with `set_omega`, `set_initial_omega`,
+//! `set_surface_rotation_v` or `set_initial_surface_rotation_v`
+//! (`star/job/run_star_support.f90:2131-2165`), in that order, each
+//! `set_uniform_omega` replacing the last.
+
+use spyres_next_engine::state::State;
+use spyres_next_num::{Exact, MathPolicy};
+
+use crate::rotation::RotationControls;
+use crate::rotation_coeffs::RotMixControls;
+
+/// The uniform rotation a case gives its start.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum UniformOmega {
+    /// `new_omega` (rad s^-1), from `set_omega` or `set_initial_omega`.
+    Omega(f64),
+    /// `new_surface_rotation_v` (km s^-1), from `set_surface_rotation_v`
+    /// or `set_initial_surface_rotation_v`: `omega = v 1e5 / r(1)`
+    /// (`run_star_support.f90:2150-2165`).
+    SurfaceV(f64),
+}
+
+/// What the run reads to evolve rotation.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RotationRun {
+    /// The controls of the rotational mixing coefficients
+    /// ([`crate::rotation_coeffs`]).
+    pub mix: RotMixControls,
+    /// The start's uniform rotation; `None`: `omega = 0` on every face
+    /// (`set_rotation_flag`, `set_flags.f90:761-765`).
+    pub start: Option<UniformOmega>,
+    /// `premix_omega` (default on): half the step's angular-momentum
+    /// transport before the structure solve, half after
+    /// (`evolve.f90:648-650`, `struct_burn_mix.f90:241-245`).
+    pub premix_omega: bool,
+    /// `angular_momentum_error_warn` (default `5e-6`,
+    /// `solve_omega_mix.f90:296-313`).
+    pub j_error_warn: f64,
+    /// `angular_momentum_error_retry` (default `1e-6`).
+    pub j_error_retry: f64,
+    /// `omega_function_weight` (default `0`): the mesh function
+    /// `weight log10(max(1e-99, |omega|))` (`mesh_functions.f90:168,
+    /// 257-260`).
+    pub omega_function_weight: f64,
+}
+
+impl Default for RotationRun {
+    /// MESA `26.4.1`'s defaults (`controls.defaults:4138-4153`).
+    fn default() -> Self {
+        Self {
+            mix: RotMixControls::default(),
+            start: None,
+            premix_omega: true,
+            j_error_warn: 5e-6,
+            j_error_retry: 1e-6,
+            omega_function_weight: 0.0,
+        }
+    }
+}
+
+impl RotationRun {
+    /// Turns rotation on in `state` (`set_rotation_flag`) and gives it the
+    /// start's uniform rotation (`set_uniform_omega`,
+    /// `hydro_rotation.f90:492-535`), with `w`, `i_rot` and `j_rot` formed
+    /// under `c` on the state's radii and enclosed masses.
+    ///
+    /// # Errors
+    /// A state that already carries `j_rot` (MESA's `set_rotation_flag`
+    /// returns at once when the flag is already on, `set_flags.f90:759`;
+    /// such a start is refused at intake), or a target that is not finite.
+    pub fn start_rotation(
+        &self,
+        state: &mut State,
+        c: &RotationControls,
+    ) -> Result<(), String> {
+        if state.j_rot.is_some() {
+            return Err("rotation: the start already carries j_rot".into());
+        }
+        crate::rotation_relax::set_rotation_flag(state);
+        let Some(start) = self.start else {
+            return Ok(());
+        };
+        let omega = match start {
+            UniformOmega::Omega(w) => w,
+            UniformOmega::SurfaceV(v) => v * 1e5 / Exact::exp(state.ln_r[0]),
+        };
+        if !omega.is_finite() {
+            return Err(format!("rotation: start omega {omega:e} not finite"));
+        }
+        state.j_rot = Some(crate::rotation_relax::uniform_j_rot::<Exact>(
+            state,
+            omega,
+            crate::consts::G,
+            c,
+        ));
+        Ok(())
+    }
+}

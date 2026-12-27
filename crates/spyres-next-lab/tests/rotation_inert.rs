@@ -3,7 +3,11 @@
 //! rotation plan slice S0).
 //!
 //! The rule: a rotation setting is inert when no setting, hook, extras
-//! call or start model turns rotation on; otherwise it is refused by name.
+//! call or start model turns rotation on; otherwise it is refused by name,
+//! except when the engine evolves rotation (`change_rotation_flag` or
+//! `change_initial_rotation_flag` with `new_rotation_flag` the only
+//! triggers): then each setting it ports is honoured and fills the run's
+//! rotation settings, and any other is refused by name.
 //! Each way rotation turns on in MESA `26.4.1` gets its own test on a
 //! scratch case. The oracle for the rule's verdict on real cases uses the
 //! allowed cases only, `12M_pre_ms_to_core_collapse` and
@@ -264,16 +268,39 @@ fn nothing_set_but_a_rotation_factor_leaves_it_inert() {
     assert_stays_off("none", "", &[]);
 }
 
+/// Reads the case and asserts `D_ES_factor` and each of `named` are
+/// honoured as rotation evolved, and the run's rotation settings are set.
+fn assert_evolved(
+    tag: &str,
+    job: &str,
+    controls: &str,
+    named: &[&str],
+) -> CaseConfig {
+    let s = Scratch::new(tag, job, controls, &[]);
+    let c = s.read();
+    for n in ["d_es_factor"].iter().chain(named) {
+        assert!(
+            matches!(class_of(&c, n), Class::Honoured(w) if w.starts_with("rotation evolved")),
+            "{tag}: {n} is {:?}",
+            class_of(&c, n)
+        );
+    }
+    let run = c.config.rotation_run.as_ref().expect("rotation_run set");
+    assert!(c.config.rotation.is_some(), "{tag}");
+    assert!(run.mix.d_es_factor == 1.0, "{tag}");
+    c
+}
+
 #[test]
-fn change_rotation_flag_with_new_rotation_flag_refuses() {
+fn change_rotation_flag_with_new_rotation_flag_evolves_rotation() {
     let job = "  change_rotation_flag = .true.\n  new_rotation_flag = .true.\n";
-    assert_turns_on(
+    let c = assert_evolved(
         "change",
         job,
         "",
         &["change_rotation_flag", "new_rotation_flag"],
-        "change_rotation_flag",
     );
+    assert!(c.config.rotation_run.as_ref().unwrap().start.is_none());
     // Turning rotation off turns nothing on.
     assert_stays_off(
         "change_off",
@@ -283,14 +310,13 @@ fn change_rotation_flag_with_new_rotation_flag_refuses() {
 }
 
 #[test]
-fn change_initial_rotation_flag_with_new_rotation_flag_refuses() {
+fn change_initial_rotation_flag_with_new_rotation_flag_evolves_rotation() {
     let job = "  change_initial_rotation_flag = .true.\n  new_rotation_flag = .true.\n";
-    assert_turns_on(
+    assert_evolved(
         "change_initial",
         job,
         "",
         &["change_initial_rotation_flag", "new_rotation_flag"],
-        "change_initial_rotation_flag",
     );
     // new_rotation_flag alone changes nothing: MESA sets it itself in
     // each near-ZAMS branch.
@@ -299,6 +325,57 @@ fn change_initial_rotation_flag_with_new_rotation_flag_refuses() {
         "  new_rotation_flag = .true.\n",
         &["new_rotation_flag"],
     );
+}
+
+#[test]
+fn a_rotation_setting_the_engine_does_not_port_is_refused_by_name() {
+    let job = "  change_rotation_flag = .true.\n  new_rotation_flag = .true.\n";
+    let s = Scratch::new("unported", job, "  smooth_D_omega = 1\n", &[]);
+    let c = s.read();
+    let why = refused(&c, "smooth_d_omega").expect("refused");
+    assert!(why.contains("the engine evolves rotation"), "{why}");
+    assert!(matches!(class_of(&c, "d_es_factor"), Class::Honoured(_)));
+}
+
+#[test]
+fn the_conserve_angular_momentum_settings_fill_the_run_settings() {
+    // inlist_conserve_J of conserve_angular_momentum, its rotation lines.
+    let job =
+        "  change_rotation_flag = .true.\n  new_rotation_flag = .true.\n  \
+               set_initial_surface_rotation_v = .true.\n  \
+               new_surface_rotation_v = 10\n  change_D_omega_flag = .true.\n  \
+               new_D_omega_flag = .true.\n";
+    let controls = "  am_nu_visc_factor = 0\n  \
+                    am_D_mix_factor = 0.0333333333333333d0\n  D_DSI_factor = 0\n  \
+                    D_SH_factor = 1\n  D_SSI_factor = 1\n  D_GSF_factor = 1\n  \
+                    D_ST_factor = 1\n  clip_D_limit = 10\n";
+    let c = assert_evolved(
+        "conserve",
+        job,
+        controls,
+        &[
+            "set_initial_surface_rotation_v",
+            "new_surface_rotation_v",
+            "change_d_omega_flag",
+            "new_d_omega_flag",
+            "am_nu_visc_factor",
+            "am_d_mix_factor",
+            "d_st_factor",
+        ],
+    );
+    let run = c.config.rotation_run.as_ref().unwrap();
+    assert_eq!(
+        run.start,
+        Some(spyres_next_star::rotation_run::UniformOmega::SurfaceV(10.0))
+    );
+    let m = &run.mix;
+    assert!(m.d_omega_flag);
+    assert!(m.am_nu_visc_factor == 0.0);
+    assert!(m.am_d_mix_factor == "0.0333333333333333".parse::<f64>().unwrap());
+    assert!(m.d_dsi_factor == 0.0 && m.d_sh_factor == 1.0);
+    assert!(m.d_st_factor == 1.0 && m.clip_d_limit == 10.0);
+    assert!(run.premix_omega);
+    assert!(run.j_error_retry == 1e-6 && run.j_error_warn == 5e-6);
 }
 
 /// One near-ZAMS trigger: refused with a nonzero target, inert with the
@@ -457,21 +534,27 @@ fn rotation_turned_on_with_omega_zero_everywhere_is_inert() {
     ] {
         assert!(zero(&c, n), "{n} is {:?}", class_of(&c, n));
     }
-    // Any other rotation setting keeps the whole rotation refused.
+    assert!(c.config.rotation_run.is_none());
+    // Any other rotation setting makes it rotation evolved.
     let c = Scratch::new("zero_des", ZERO_ON, "", &[]).read();
-    assert!(refused(&c, "d_es_factor").is_some());
-    assert!(refused(&c, "change_rotation_flag").is_some());
+    assert!(matches!(class_of(&c, "d_es_factor"), Class::Honoured(_)));
+    assert!(c.config.rotation_run.is_some());
 }
 
 #[test]
-fn a_nonzero_omega_target_is_refused_by_its_name() {
+fn a_nonzero_omega_target_sets_the_start_rotation() {
     let job = ZERO_ON.replace("new_omega = 0", "new_omega = 1d-5");
     let c = Scratch::new("omega_target", &job, "", &[])
         .without_d_es()
         .read();
-    let why = refused(&c, "set_initial_omega").expect("refused");
-    assert!(why.contains("new_omega = 0.00001"), "{why}");
-    assert!(refused(&c, "change_rotation_flag").is_some());
+    assert!(matches!(
+        class_of(&c, "set_initial_omega"),
+        Class::Honoured(_)
+    ));
+    assert_eq!(
+        c.config.rotation_run.as_ref().unwrap().start,
+        Some(spyres_next_star::rotation_run::UniformOmega::Omega(1e-5))
+    );
 }
 
 #[test]

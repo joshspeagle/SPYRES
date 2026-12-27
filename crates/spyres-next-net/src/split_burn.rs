@@ -253,6 +253,30 @@ pub struct BurnedCell {
     pub restarted: bool,
 }
 
+/// The state of a burn after an accepted step, from which
+/// [`SplitBurner::burn_from`] resumes it: step number, time (s), the
+/// variables, the next step size, the steps taken at their tried size,
+/// the integrator's state and the degeneracy cache with its counts.
+#[derive(Debug, Clone)]
+pub struct BurnSnap {
+    /// Steps taken so far.
+    nstp: usize,
+    /// Time reached (s).
+    pub t: f64,
+    /// The latest end any step so far was tried to (s): a burn of a
+    /// shorter time takes the same steps up to here only if it is at
+    /// least this.
+    pub reach: f64,
+    y: Vec<f64>,
+    h: f64,
+    nok: usize,
+    qstate: QuadStifbsState,
+    eta: Option<EtaOfYe>,
+    max_dln_ye: f64,
+    eos_calls: usize,
+    evals: (usize, usize),
+}
+
 /// The degeneracy of a cell as its electron fraction changes: `eta` and
 /// `d eta / d ln rho` (at fixed `T` and composition, which for the
 /// electron gas is `d eta / d ln(rho Ye)`) from one equation-of-state call
@@ -319,8 +343,10 @@ impl SplitBurner {
     pub fn new(net: Arc<CompiledNetwork>) -> Result<Self, String> {
         let nuc = NuclideCatalog::builtin_ref();
         let chem_id = net.general_info().chem_id.clone();
-        let props = SpeciesProps::from_catalog(nuc, &chem_id)
-            .map_err(|e| format!("split burn: {e}"))?;
+        // The network's own species properties (`SpeciesProps::
+        // from_catalog` of the same catalog and `chem_id`), which
+        // [`CompiledNetwork::eval_zone_rates_pre`] relies on.
+        let props = net.species_props().clone();
         // `aion`: MESA's `chem_isos% Z_plus_N`.
         let aion = props.a.clone();
         let qiso = chem_id
@@ -445,8 +471,17 @@ impl SplitBurner {
             ];
         }
         let r = if rates_only {
-            self.net.eval_zone_rates::<Exact>(
-                &mut w.ws, &w.x, ln_rho, ln_t, comp.abar, comp.zbar, eta,
+            // The burner's species are the network's (`SplitBurner::new`),
+            // so its `z2bar` and `ye` are the network's own.
+            self.net.eval_zone_rates_pre::<Exact>(
+                &mut w.ws,
+                &w.x,
+                ln_rho,
+                ln_t,
+                comp.abar,
+                comp.zbar,
+                eta,
+                Some((comp.z2bar, comp.ye)),
                 &mut w.zn,
             )
         } else {
@@ -511,8 +546,66 @@ impl SplitBurner {
         Ok(b)
     }
 
+    /// [`SplitBurner::burn`] (no `h0`) that keeps or reuses the states
+    /// of its first burn, from the rate time (`#2205`): with `reuse`, the
+    /// states of an earlier burn of the same cell from the same start over
+    /// a longer time, it resumes from the last of them a burn of `dt`
+    /// takes unchanged ([`BurnSnap::reach`]); otherwise it burns from the
+    /// start and, with `keep`, returns the states of its first burn. The
+    /// result has the bits of [`SplitBurner::burn`]'s. The burn from
+    /// [`STPTRY`] after a first burn that reached [`RESTART_AFTER_STEPS`]
+    /// is not kept: a cell that took it keeps no states.
+    ///
+    /// # Errors
+    /// As [`SplitBurner::burn`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn burn_reusing(
+        &self,
+        x: &[f64],
+        ln_t: f64,
+        ln_rho: f64,
+        dt: f64,
+        ctl: &SplitBurnControls,
+        neu: NeuLoss,
+        reuse: Option<&[BurnSnap]>,
+        keep: bool,
+    ) -> Result<(BurnedCell, Vec<BurnSnap>), String> {
+        let quad = !matches!(neu, NeuLoss::LastEval);
+        if !quad || ctl.max_steps <= RESTART_AFTER_STEPS {
+            let b = self.burn(x, ln_t, ln_rho, dt, ctl, None, neu)?;
+            return Ok((b, Vec::new()));
+        }
+        let first = SplitBurnControls {
+            max_steps: RESTART_AFTER_STEPS,
+            ..*ctl
+        };
+        let from = reuse.and_then(|v| {
+            v.iter().rev().find(|sn| sn.reach <= dt && sn.t < dt)
+        });
+        let mut snaps = Vec::new();
+        let mut rec = |sn: BurnSnap| snaps.push(sn);
+        let on_step: Option<&mut dyn FnMut(BurnSnap)> =
+            if keep && from.is_none() {
+                Some(&mut rec)
+            } else {
+                None
+            };
+        let a = self
+            .burn_from(x, ln_t, ln_rho, dt, &first, None, neu, from, on_step)?;
+        if !a.capped {
+            return Ok((a, snaps));
+        }
+        let mut b =
+            self.burn_once(x, ln_t, ln_rho, dt, ctl, Some(STPTRY), neu)?;
+        b.steps += a.steps;
+        b.evals = (b.evals.0 + a.evals.0, b.evals.1 + a.evals.1);
+        b.eos_calls += a.eos_calls;
+        b.restarted = true;
+        Ok((b, Vec::new()))
+    }
+
     /// One burn of [`SplitBurner::burn`], from `h0` or the rate time.
-    #[allow(clippy::too_many_lines, clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments)]
     fn burn_once(
         &self,
         x: &[f64],
@@ -522,6 +615,36 @@ impl SplitBurner {
         ctl: &SplitBurnControls,
         h0: Option<f64>,
         neu: NeuLoss,
+    ) -> Result<BurnedCell, String> {
+        self.burn_from(x, ln_t, ln_rho, dt, ctl, h0, neu, None, None)
+    }
+
+    /// [`SplitBurner::burn_once`], optionally resumed from `resume`, the
+    /// state after an accepted step of an earlier burn of the same cell
+    /// from the same start, and optionally handing the state after each
+    /// accepted step to `on_step` (`#2205`). A burn of `dt2`
+    /// resumed from a state of a burn of `dt1 > dt2` with
+    /// [`BurnSnap::reach`] at most `dt2` (and so a time below it) has the
+    /// bits of a burn of `dt2` from the start: no step before that state
+    /// was tried past `dt2`, so none was shortened at `dt2`, and each took
+    /// the same size and the same path. States are handed out and taken
+    /// only with the reaction neutrinos integrated ([`NeuLoss::LastEval`]
+    /// uses the frozen integrator, whose state is not kept).
+    ///
+    /// # Errors
+    /// As [`SplitBurner::burn`]; a `resume` with [`NeuLoss::LastEval`].
+    #[allow(clippy::too_many_lines, clippy::too_many_arguments)]
+    pub fn burn_from(
+        &self,
+        x: &[f64],
+        ln_t: f64,
+        ln_rho: f64,
+        dt: f64,
+        ctl: &SplitBurnControls,
+        h0: Option<f64>,
+        neu: NeuLoss,
+        resume: Option<&BurnSnap>,
+        mut on_step: Option<&mut dyn FnMut(BurnSnap)>,
     ) -> Result<BurnedCell, String> {
         let ns = self.aion.len();
         if x.len() != ns {
@@ -591,8 +714,32 @@ impl SplitBurner {
         let mut nok = 0_usize;
         let mut h = 0.0_f64;
         let mut steps = 0_usize;
+        let mut first = 1;
+        let mut reach = 0.0_f64;
+        if resume.is_some() && !quad {
+            return Err(
+                "split burn: a resumed burn needs the integrated neutrinos"
+                    .into(),
+            );
+        }
+        if let Some(r) = resume {
+            reach = r.reach;
+            first = r.nstp + 1;
+            t = r.t;
+            y.copy_from_slice(&r.y);
+            h = r.h;
+            // In the burn resumed, the step-size control's last
+            // proposal is the step about to be tried.
+            hnext = r.h;
+            nok = r.nok;
+            qstate.clone_from(&r.qstate);
+            w.eta = r.eta;
+            w.max_dln_ye = r.max_dln_ye;
+            w.eos_calls = r.eos_calls;
+            w.evals = r.evals;
+        }
         let fail = |e: NetError| format!("split burn: {e}");
-        for nstp in 1..=max_steps {
+        for nstp in first..=max_steps {
             for v in &mut y[..ns] {
                 *v = v.clamp(1e-30, 1.0);
             }
@@ -610,6 +757,7 @@ impl SplitBurner {
             if t + h > dt {
                 h = dt - t;
             }
+            reach = reach.max(t + h);
             if quad {
                 let yscal_e = match neu {
                     NeuLoss::Integrated {
@@ -667,6 +815,21 @@ impl SplitBurner {
                     "split burn: |h|={} < stpmin={STPMIN}",
                     h.abs()
                 ));
+            }
+            if let Some(f) = on_step.as_mut().filter(|_| quad) {
+                f(BurnSnap {
+                    nstp,
+                    t,
+                    reach,
+                    y: y.clone(),
+                    h,
+                    nok,
+                    qstate: qstate.persistent_clone(),
+                    eta: w.eta,
+                    max_dln_ye: w.max_dln_ye,
+                    eos_calls: w.eos_calls,
+                    evals: w.evals,
+                });
             }
         }
         // `max_steps` reached before `dt`: the truncated burn, flagged.

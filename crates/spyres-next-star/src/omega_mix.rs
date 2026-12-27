@@ -22,7 +22,7 @@
 //! (`omega(1) = omega(2)`, `:233-238`), so row 1 of the system is never
 //! satisfied and the total angular momentum moves by what that tie puts
 //! in or takes out (up to about `6e-12` of it per call near critical
-//! rotation, high_rot_darkening). The substeps are MESA's: at least four,
+//! rotation, `high_rot_darkening`). The substeps are MESA's: at least four,
 //! at most twenty, each half the shortest mixing time of the current
 //! profile (`min_mixing_timescale`, `:166-178, 441-520`, in `f64` as
 //! there). The caller checks the total against
@@ -39,6 +39,9 @@
 //! Not here, refused where the settings are read: torques from hooks
 //! (`other_torque`, `other_torque_implicit`, a binary's), and recomputing
 //! the coefficients each substep (`recalc_mixing_info_each_substep`).
+
+// Local names follow MESA's (`c_omega_00`, `delm1_irot`, ...).
+#![allow(clippy::similar_names)]
 
 use spyres_next_num::dd::Dd;
 
@@ -251,6 +254,8 @@ pub fn mix_omega(
             for d in &del {
                 sum_del += d.abs();
             }
+            // nz is far below 2^52, so the conversion is exact.
+            #[allow(clippy::cast_precision_loss)]
             let avg_del = sum_del / q(nz as f64);
             if max_del <= q(TOL_CORRECTION_MAX)
                 && avg_del <= q(TOL_CORRECTION_NORM)
@@ -464,6 +469,7 @@ mod tests {
     use super::mix_omega;
 
     #[test]
+    #[allow(clippy::cast_precision_loss)] // small face counts
     fn uniform_rotation_stays_uniform_bit_for_bit_and_a_step_profile_smooths() {
         let nz = 50;
         let dm: Vec<f64> =

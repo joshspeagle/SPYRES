@@ -92,6 +92,25 @@ pub struct A21Program {
     rate_dy: Vec<Vec<(u32, u8)>>,
     fake_in: f64,
     fake_tmin: f64,
+    /// The fluxes packed for [`A21Program::eval_values`]; empty when a
+    /// flux has more than [`VFLUX_MAX`] abundances or factors.
+    vf: Vec<VFlux>,
+}
+
+/// The most abundances or rate factors of a flux packed in a [`VFlux`].
+const VFLUX_MAX: usize = 4;
+
+/// One flux of an [`A21Program`] in fixed-size arrays: its abundances
+/// `y`, its factor codes `f` (as `f_code`), its stoichiometry range
+/// `nu` in `nu_sp`/`nu_c`, and its energy coefficient `q`.
+#[derive(Debug, Clone, Copy)]
+struct VFlux {
+    ny: u8,
+    nf: u8,
+    y: [u8; VFLUX_MAX],
+    f: [u32; VFLUX_MAX],
+    nu: (u16, u16),
+    q: f64,
 }
 
 /// Output of [`A21Program::eval`].
@@ -227,6 +246,7 @@ impl A21Program {
             rate_dy: vec![Vec::new(); nr],
             fake_in: g.fe56ec_fake_factor,
             fake_tmin: g.min_t_for_fe56ec_fake_factor,
+            vf: Vec::new(),
         };
         for ((ys, fs), nu) in keys.iter().zip(&nus) {
             p.y_idx
@@ -254,6 +274,7 @@ impl A21Program {
             p.nu_off.push(u32::try_from(p.nu_sp.len()).unwrap());
             p.q.push((-avo_c2 * xx).to_f64());
         }
+        p.vf = p.pack();
         // Y dependence of the special rates (approx21_special_reactions):
         // equilibrium links on neut or prot, the alpha links on both, and
         // the beta limits on he4 or h1.
@@ -528,6 +549,51 @@ impl A21Program {
         o.deps_drho = er;
     }
 
+    /// The fluxes as [`VFlux`], or none when one does not fit.
+    fn pack(&self) -> Vec<VFlux> {
+        let mut out = Vec::with_capacity(self.nflux);
+        for f in 0..self.nflux {
+            let ys =
+                &self.y_idx[self.y_off[f] as usize..self.y_off[f + 1] as usize];
+            let fc = &self.f_code
+                [self.f_off[f] as usize..self.f_off[f + 1] as usize];
+            let (Ok(n0), Ok(n1)) = (
+                u16::try_from(self.nu_off[f]),
+                u16::try_from(self.nu_off[f + 1]),
+            ) else {
+                return Vec::new();
+            };
+            if ys.len() > VFLUX_MAX
+                || fc.len() > VFLUX_MAX
+                || ys.iter().any(|&j| j > 255)
+            {
+                return Vec::new();
+            }
+            let mut v = VFlux {
+                ny: 0,
+                nf: 0,
+                y: [0; VFLUX_MAX],
+                f: [0; VFLUX_MAX],
+                nu: (n0, n1),
+                q: self.q[f],
+            };
+            for &j in ys {
+                // `j <= 255`, checked above.
+                #[allow(clippy::cast_possible_truncation)]
+                {
+                    v.y[v.ny as usize] = j as u8;
+                }
+                v.ny += 1;
+            }
+            for &c in fc {
+                v.f[v.nf as usize] = c;
+                v.nf += 1;
+            }
+            out.push(v);
+        }
+        out
+    }
+
     /// `dydt` and `eps_total` alone, bit for bit as [`A21Program::eval`]
     /// without `jac` forms them, for a right-hand side that reads no
     /// partial: `dfdt`, `dfdrho`, `deps_dt`, `deps_drho`, `jac` and
@@ -549,6 +615,42 @@ impl A21Program {
         let mut e0 = 0.0;
         let bounded =
             ff.abs() < 1.0e75 && r.rs.iter().all(|v| v.abs() < 1.0e74);
+        if self.vf.len() == self.nflux {
+            let (nu_sp, nu_c) = (&self.nu_sp[..], &self.nu_c[..]);
+            let factor = |c: u32| {
+                if c == FAKE {
+                    ff
+                } else if c & ONE_MINUS != 0 {
+                    1.0 - r.rs[(c & !ONE_MINUS) as usize]
+                } else {
+                    r.rs[c as usize]
+                }
+            };
+            for fl in &self.vf {
+                let mut yp = 1.0;
+                for &j in &fl.y[..fl.ny as usize] {
+                    yp *= y[j as usize];
+                }
+                if bounded && yp == 0.0 {
+                    continue;
+                }
+                let mut v = 1.0;
+                for &c in &fl.f[..fl.nf as usize] {
+                    v *= factor(c);
+                }
+                let phi = yp * v;
+                if phi == 0.0 {
+                    continue;
+                }
+                let (k0, k1) = (fl.nu.0 as usize, fl.nu.1 as usize);
+                for (&sp, &c) in nu_sp[k0..k1].iter().zip(&nu_c[k0..k1]) {
+                    o.dydt[sp as usize] += c * phi;
+                }
+                e0 += fl.q * phi;
+            }
+            o.eps_total = e0;
+            return;
+        }
         for f in 0..self.nflux {
             let ys =
                 &self.y_idx[self.y_off[f] as usize..self.y_off[f + 1] as usize];

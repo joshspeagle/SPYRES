@@ -13,7 +13,9 @@ use spyres_next_num::{Exact, MathPolicy};
 /// degeneracy `(eta, d/d ln T, d/d ln rho)`, and four compositions with
 /// species at zero, at `1e-99` and burnt. Its workspace has just been used
 /// by a full evaluation at the previous state, so nothing the full
-/// evaluation leaves behind reaches the rates.
+/// evaluation leaves behind reaches the rates. The rates formed from the
+/// caller's composition moments ([`CompiledNetwork::eval_zone_rates_pre`])
+/// are the same bits.
 fn rates_run<P: MathPolicy>(net_name: &str) {
     rates_run_with::<P>(net_name, [1.0, 1.0]);
 }
@@ -75,6 +77,8 @@ fn rates_run_with<P: MathPolicy>(net_name: &str, [fe, fx]: [f64; 2]) {
     let ln10 = core::f64::consts::LN_10;
     let (mut ws_full, mut ws_rates) = (net.workspace(), net.workspace());
     let (mut full, mut rates) = (ZoneNet::default(), ZoneNet::default());
+    let mut ws_pre = net.workspace();
+    let mut pre = ZoneNet::default();
     let mut prev: Option<(usize, f64, f64)> = None;
     let mut n = 0;
     for (ix, x) in xs.iter().enumerate() {
@@ -117,6 +121,18 @@ fn rates_run_with<P: MathPolicy>(net_name: &str, [fe, fx]: [f64; 2]) {
                     &mut full,
                 )
                 .unwrap();
+                net.eval_zone_rates_pre::<P>(
+                    &mut ws_pre,
+                    x,
+                    lnr,
+                    lnt,
+                    c.abar,
+                    c.zbar,
+                    eta,
+                    Some((c.z2bar, c.ye)),
+                    &mut pre,
+                )
+                .unwrap();
                 net.eval_zone_rates::<P>(
                     &mut ws_rates,
                     x,
@@ -129,6 +145,15 @@ fn rates_run_with<P: MathPolicy>(net_name: &str, [fe, fx]: [f64; 2]) {
                 )
                 .unwrap();
                 let at = format!("{net_name} log T {lt} log rho {lr}");
+                for (a, b) in [
+                    (rates.eps_nuc, pre.eps_nuc),
+                    (rates.eps_neu_total, pre.eps_neu_total),
+                ]
+                .into_iter()
+                .chain(rates.dydt.iter().copied().zip(pre.dydt.iter().copied()))
+                {
+                    assert_eq!(a.to_bits(), b.to_bits(), "{at}: pre");
+                }
                 assert_eq!(
                     full.eps_nuc.to_bits(),
                     rates.eps_nuc.to_bits(),

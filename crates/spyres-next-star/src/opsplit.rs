@@ -52,7 +52,8 @@ use spyres_next_engine::error::EngineError;
 use spyres_next_engine::state::{SpeciesMajor, State};
 use spyres_next_net::provider::CompiledNetwork;
 use spyres_next_net::split_burn::{
-    BurnedCell, NeuLoss, SplitBurnControls, SplitBurner, TOLERANCE_FACTOR,
+    BurnSnap, BurnedCell, NeuLoss, SplitBurnControls, SplitBurner,
+    TOLERANCE_FACTOR,
 };
 use spyres_next_num::{CostCounters, Exact, MathPolicy as _, WorkEvent};
 
@@ -140,6 +141,66 @@ pub struct OpSplit {
     /// tables are read once and a missing one stops the run as an error.
     burner: OnceLock<Result<SplitBurner, String>>,
     record: Mutex<SplitTry>,
+    /// The burn states of the first try of the current step, for its
+    /// retries (`#2205`).
+    retry: Mutex<Option<RetryCache>>,
+}
+
+/// The states each hot cell's burn passed through in the first try of a
+/// step (start `age`, time step `dt`), with the start it burned from. A
+/// retry burns the same cells from the same start over a shorter time, so
+/// [`SplitBurner::burn_reusing`] resumes each from the last state a burn
+/// of the shorter time shares, with the same bits.
+/// A hot cell's first-try burn: `ln T`, `ln rho`, the mass fractions it
+/// started from, and the states it passed through.
+type KeptCell = (f64, f64, Vec<f64>, Vec<BurnSnap>);
+
+#[derive(Debug)]
+struct RetryCache {
+    age: u64,
+    dt: f64,
+    /// Per cell; `None` for a cell not burned in the first try.
+    cells: Vec<Option<KeptCell>>,
+}
+
+impl RetryCache {
+    /// The first try of the step from `state` over `dt`: the cells `hot`
+    /// burned from the mass fractions `starts` through the states `snaps`.
+    fn kept(
+        state: &State,
+        dt: f64,
+        hot: &[usize],
+        starts: Vec<Vec<f64>>,
+        snaps: Vec<Vec<BurnSnap>>,
+    ) -> Self {
+        let mut cells: Vec<Option<KeptCell>> =
+            (0..state.n_zones()).map(|_| None).collect();
+        for ((&k, x), sn) in hot.iter().zip(starts).zip(snaps) {
+            cells[k] = Some((state.ln_t[k], state.ln_rho[k], x, sn));
+        }
+        Self {
+            age: state.age.to_bits(),
+            dt,
+            cells,
+        }
+    }
+
+    /// The first try's states of cell `k` if it burned from the same
+    /// `ln T`, `ln rho` and mass fractions `x` as `state` gives it now, bit
+    /// for bit.
+    fn states(
+        &self,
+        state: &State,
+        k: usize,
+        x: &[f64],
+    ) -> Option<&[BurnSnap]> {
+        let (lt, lr, x0, sn) = self.cells.get(k)?.as_ref()?;
+        let same = lt.to_bits() == state.ln_t[k].to_bits()
+            && lr.to_bits() == state.ln_rho[k].to_bits()
+            && x0.len() == x.len()
+            && x0.iter().zip(x).all(|(a, b)| a.to_bits() == b.to_bits());
+        same.then_some(sn.as_slice())
+    }
 }
 
 /// A run's shared split burn.
@@ -156,6 +217,7 @@ impl OpSplit {
             net: Arc::clone(net),
             burner: OnceLock::new(),
             record: Mutex::new(SplitTry::default()),
+            retry: Mutex::new(None),
         }
     }
 
@@ -167,6 +229,9 @@ impl OpSplit {
 
     /// Burns cell `k` (start mass fractions `x`, `(ln T, ln rho)` at the
     /// start) over `dt` at [`TOLERANCE_FACTOR`].
+    /// With `reuse`, the states of the cell's burn in the first try of
+    /// the step, or with `keep`, that burn's states returned.
+    #[allow(clippy::too_many_arguments)]
     fn burn_cell(
         &self,
         burner: &SplitBurner,
@@ -174,18 +239,80 @@ impl OpSplit {
         (ln_t, ln_rho): (f64, f64),
         k: usize,
         dt: f64,
-    ) -> Result<BurnedCell, EngineError> {
+        reuse: Option<&[BurnSnap]>,
+        keep: bool,
+    ) -> Result<(BurnedCell, Vec<BurnSnap>), EngineError> {
         let c = SplitBurnControls {
             eps: self.settings.burn.eps * TOLERANCE_FACTOR,
             odescal: self.settings.burn.odescal * TOLERANCE_FACTOR,
             ..self.settings.burn
         };
         burner
-            .burn(x, ln_t, ln_rho, dt, &c, None, self.settings.neu)
+            .burn_reusing(
+                x,
+                ln_t,
+                ln_rho,
+                dt,
+                &c,
+                self.settings.neu,
+                reuse,
+                keep,
+            )
             .map_err(|e| EngineError::Component {
                 component: "star-op-split-burn",
                 message: format!("zone {k}: {e}"),
             })
+    }
+
+    /// The burns of the cells `hot` of `state` over `dt`, each from the
+    /// states of the step's first try when this is a retry (same start
+    /// age, shorter `dt`) and the cell starts as it did then, bit for bit
+    /// (`#2205`); the first try of a step keeps its burns' states.
+    fn burn_cells(
+        &self,
+        burner: &SplitBurner,
+        state: &State,
+        dt: f64,
+        hot: &[usize],
+    ) -> Result<Vec<BurnedCell>, EngineError> {
+        let ns = state.x.n_species();
+        let starts: Vec<Vec<f64>> = hot
+            .iter()
+            .map(|&k| (0..ns).map(|s| state.x.get(s, k)).collect())
+            .collect();
+        let cache = self
+            .retry
+            .lock()
+            .ok()
+            .and_then(|mut c| c.take())
+            .filter(|c| c.age == state.age.to_bits() && dt < c.dt);
+        let keep = cache.is_none();
+        let outs = hot
+            .par_iter()
+            .zip(starts.par_iter())
+            .map(|(&k, x)| {
+                self.burn_cell(
+                    burner,
+                    x,
+                    (state.ln_t[k], state.ln_rho[k]),
+                    k,
+                    dt,
+                    cache.as_ref().and_then(|c| c.states(state, k, x)),
+                    keep,
+                )
+            })
+            .collect::<Result<Vec<(BurnedCell, Vec<BurnSnap>)>, _>>()?;
+        let (outs, snaps): (Vec<BurnedCell>, Vec<Vec<BurnSnap>>) =
+            outs.into_iter().unzip();
+        let next = if keep {
+            Some(RetryCache::kept(state, dt, hot, starts, snaps))
+        } else {
+            cache
+        };
+        if let Ok(mut c) = self.retry.lock() {
+            *c = next;
+        }
+        Ok(outs)
     }
 
     /// Burns the cells of `state` at or above `min_t` alone for `dt` at
@@ -217,7 +344,6 @@ impl OpSplit {
                 message: e.clone(),
             })?;
         let nz = state.n_zones();
-        let ns = state.x.n_species();
         // `T_start(k) >= op_split_burn_min_T` (`struct_burn_mix.f90:860,
         // 882`), `T = exp(lnT)`.
         let min_t = self.settings.min_t;
@@ -228,23 +354,7 @@ impl OpSplit {
             .collect();
         let hot: Vec<usize> = (0..nz).filter(|&k| cells[k]).collect();
         let x_start = state.x.clone();
-        let starts: Vec<Vec<f64>> = hot
-            .iter()
-            .map(|&k| (0..ns).map(|s| state.x.get(s, k)).collect())
-            .collect();
-        let outs = hot
-            .par_iter()
-            .zip(starts.par_iter())
-            .map(|(&k, x)| {
-                self.burn_cell(
-                    burner,
-                    x,
-                    (state.ln_t[k], state.ln_rho[k]),
-                    k,
-                    dt,
-                )
-            })
-            .collect::<Result<Vec<BurnedCell>, _>>()?;
+        let outs = self.burn_cells(burner, state, dt, &hot)?;
         let mut avg_eps = vec![0.0; nz];
         let mut avg_eps_neu = vec![0.0; nz];
         let mut num_iters = vec![0; nz];

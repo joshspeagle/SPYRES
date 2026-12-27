@@ -25,11 +25,13 @@ use spyres_eos::inverse::eos_dt_get_rho;
 use spyres_eos::types::I_LN_PGAS;
 use spyres_next_engine::state::{SpeciesMajor, State};
 use spyres_next_num::Exact;
-use spyres_next_star::mlt::{Convection, Criterion, LedouxMlt};
+use spyres_next_star::conv_speed;
+use spyres_next_star::mlt::{Convection, Criterion, LedouxMlt, MltOption};
 use spyres_next_star::premix::{conv_premix, PremixCells, PremixReport};
 use spyres_next_star::premix_cells::LabPremix;
 use spyres_next_star::run::Micro;
 use spyres_next_star::species::Species;
+use spyres_next_star::tdc::TdcControls;
 use spyres_next_star::StarConfig;
 use spyres_star::hydro::vars::do1_mlt_2;
 use spyres_star::micro::micro::{
@@ -289,6 +291,29 @@ fn build_model(prof: Profile, ledoux: bool, dt_yr: f64) -> StarModel {
     m
 }
 
+/// The model of `prof` under time-dependent convection over a step of
+/// `dt_yr` years: the local theory's speeds times `vc_scale` as the step's
+/// start speeds (`mlt_vc_old`), and the faces evaluated again with TDC,
+/// as MESA's `set_vars` before premixing leaves them
+/// (`star/private/evolve.f90:409`, `turb_support.f90:229-335`).
+fn build_tdc_model(
+    prof: Profile,
+    ledoux: bool,
+    dt_yr: f64,
+    vc_scale: f64,
+) -> StarModel {
+    let mut m = build_model(prof, ledoux, dt_yr);
+    let nz = m.nz;
+    m.aux.mlt_vc_old = m.mlt_vc[..nz].iter().map(|v| v * vc_scale).collect();
+    m.override_controls_with("test:premix_oracle", "tdc", |c| {
+        c.mlt_option = spyres_turb::MltOption::Tdc;
+    })
+    .expect("controls");
+    m.aux.have_mlt_vc = true;
+    set_hydro_vars(&mut m, false, false).expect("set_hydro_vars");
+    m
+}
+
 /// The mixed zones of `xa` (cell-major, `sp` species): runs of two or
 /// more neighbouring cells with bit-equal composition, as (top, bottom).
 fn uniform_runs(xa: &[f64], sp: usize, nz: usize) -> Vec<(usize, usize)> {
@@ -314,7 +339,11 @@ fn uniform_runs(xa: &[f64], sp: usize, nz: usize) -> Vec<(usize, usize)> {
 /// microphysics on the model of `prof`; returns the frozen cells
 /// absorbed and this crate's report.
 fn compare(name: &str, prof: Profile, ledoux: bool) -> (usize, PremixReport) {
-    let base = build_model(prof, ledoux, 1.0e4);
+    compare_model(name, &build_model(prof, ledoux, 1.0e4))
+}
+
+/// [`compare`] on the model `base`.
+fn compare_model(name: &str, base: &StarModel) -> (usize, PremixReport) {
     let nz = base.nz;
     let sp = base.species;
     let mut fm = base.clone();
@@ -450,12 +479,25 @@ fn premixed_zones(
 /// frozen model's composition term; returns the premixed zones of each
 /// and the largest boundary difference (cells).
 fn compare_lab(name: &str, prof: Profile, ledoux: bool) -> usize {
-    let base = build_model(prof, ledoux, 1.0e4);
+    compare_lab_model(name, &build_model(prof, ledoux, 1.0e4), ledoux, false).0
+}
+
+/// [`compare_lab`] on the model `base`, under time-dependent convection
+/// when `tdc`; returns the largest boundary difference (cells), the
+/// number of faces whose start class differs, and the largest relative
+/// difference of the start convective speed at a face both class
+/// convective.
+fn compare_lab_model(
+    name: &str,
+    base: &StarModel,
+    ledoux: bool,
+    tdc: bool,
+) -> (usize, usize, f64) {
     let nz = base.nz;
     let sp = base.species;
     let mut fm = base.clone();
     do_conv_premix(&mut fm).expect("frozen premix");
-    let mut lab = lab_cells(&base, ledoux);
+    let mut lab = lab_cells(base, ledoux, tdc);
     let start_class: Vec<bool> =
         (0..nz).map(|k| lab.face_convective(k)).collect();
     let frozen_class: Vec<bool> = (0..nz)
@@ -466,6 +508,10 @@ fn compare_lab(name: &str, prof: Profile, ledoux: bool) -> usize {
     let class_diff: Vec<usize> = (1..nz)
         .filter(|&k| start_class[k] != frozen_class[k])
         .collect();
+    let vc_diff = (1..nz)
+        .filter(|&k| start_class[k] && frozen_class[k])
+        .map(|k| (lab.vc(k) - base.mlt_vc[k]).abs() / base.mlt_vc[k])
+        .fold(0.0, f64::max);
     let t0 = std::time::Instant::now();
     let rep = conv_premix(&mut lab).expect("lab premix");
     let wall = t0.elapsed().as_secs_f64();
@@ -473,7 +519,7 @@ fn compare_lab(name: &str, prof: Profile, ledoux: bool) -> usize {
     let zf = premixed_zones(&fm.xa[..nz * sp], start, sp, nz);
     let zo = premixed_zones(lab.xa(), start, sp, nz);
     eprintln!(
-        "{name} (lab): start classes differ at faces {class_diff:?}; ours {rep:?} ({wall:.2} s, ln Pgas residual {:.1e}); premixed zones frozen {zf:?} ours {zo:?}",
+        "{name} (lab): start classes differ at faces {class_diff:?}, start speeds by {vc_diff:.2e} at most; ours {rep:?} ({wall:.2} s, ln Pgas residual {:.1e}); premixed zones frozen {zf:?} ours {zo:?}",
         lab.max_residual
     );
     assert_eq!(zf.len(), zo.len(), "{name}: number of premixed zones");
@@ -488,14 +534,19 @@ fn compare_lab(name: &str, prof: Profile, ledoux: bool) -> usize {
         "{name}: species total changed by {:e}",
         rep.max_species_change
     );
-    worst
+    (worst, class_diff.len(), vc_diff)
 }
 
 /// This crate's premix cells on `base` (exact path), the faces first
-/// classed with the frozen model's composition term.
-fn lab_cells(base: &StarModel, ledoux: bool) -> LabPremix<Exact> {
+/// classed with the frozen model's composition term; under
+/// time-dependent convection when `tdc`, with the frozen model's start
+/// speeds (`mlt_vc_old`) and step.
+fn lab_cells(base: &StarModel, ledoux: bool, tdc: bool) -> LabPremix<Exact> {
     let nz = base.nz;
-    let state = lab_state(base);
+    let mut state = lab_state(base);
+    if tdc {
+        conv_speed::store(&mut state, base.aux.mlt_vc_old[..nz].to_vec());
+    }
     let alpha = base.controls.mixing_length_alpha;
     let mut cfg = StarConfig::new("basic.net", 0.02, alpha);
     cfg.conv = Convection {
@@ -508,6 +559,14 @@ fn lab_cells(base: &StarModel, ledoux: bool) -> LabPremix<Exact> {
         schwarzschild_small_d_limit: None,
         ..cfg.conv
     };
+    if tdc {
+        cfg.conv.option = MltOption::Tdc(TdcControls::mesa(alpha));
+    }
+    let steps = if tdc {
+        conv_speed::steps_of(&state, base.dt)
+    } else {
+        Vec::new()
+    };
     let micro = Micro::new(&cfg).expect("microphysics");
     let (derived, _) = micro.evaluate(&state).expect("microphysics");
     let eos = micro.eos.fast().expect("fast EOS").clone();
@@ -518,6 +577,7 @@ fn lab_cells(base: &StarModel, ledoux: bool) -> LabPremix<Exact> {
         cfg.conv,
         Vec::new(),
         &glc,
+        steps,
         eos,
         micro.kap.clone(),
     )
@@ -543,6 +603,39 @@ fn lab_microphysics_premixes_the_zones_of_the_frozen_premix() {
 /// on the band models: the same report, the same face classes and bit
 /// for bit the same composition, no class found changed at the end, and
 /// the densities the round-off solves leave.
+/// Frozen `do_conv_premix` against this crate's search under
+/// time-dependent convection on the Ledoux core band over a step of
+/// `dt_yr` years, from half the local theory's speeds: with the frozen
+/// microphysics bit for bit, with this crate's the same start classes and
+/// zones within a cell; checks a refinement and a split when `refines`.
+fn compare_tdc(name: &str, dt_yr: f64, refines: bool) {
+    let base = build_tdc_model(LEDOUX_CORE, true, dt_yr, 0.5);
+    let (a, rep) = compare_model(name, &base);
+    assert!(a > 0, "{name}: the core grew");
+    if refines {
+        assert!(rep.refinements > 0, "{name}: a cell was refined");
+        assert!(rep.splits > 0, "{name}: a zone split");
+    }
+    let (worst, class_diff, _) = compare_lab_model(name, &base, true, true);
+    assert_eq!(class_diff, 0, "{name}: start classes differ");
+    assert!(worst <= 1, "{name}: a boundary {worst} cells off");
+}
+
+/// The long step relaxes the speeds to the local theory's.
+#[test]
+fn under_time_dependent_convection_over_a_long_step_premixing_matches_the_frozen_premix(
+) {
+    compare_tdc("TDC Ledoux core band, dt 1e4 yr", 1.0e4, true);
+}
+
+/// The short step keeps the speeds near the start speeds; the core grows
+/// without a refinement or a split.
+#[test]
+fn under_time_dependent_convection_over_a_short_step_premixing_matches_the_frozen_premix(
+) {
+    compare_tdc("TDC Ledoux core band, dt 1e-2 yr", 1.0e-2, false);
+}
+
 #[test]
 fn the_fast_path_absorbs_the_cells_of_the_exact_path_with_its_faces_and_composition(
 ) {
@@ -553,11 +646,11 @@ fn the_fast_path_absorbs_the_cells_of_the_exact_path_with_its_faces_and_composit
     ] {
         let base = build_model(prof, ledoux, 1.0e4);
         let nz = base.nz;
-        let mut exact = lab_cells(&base, ledoux);
+        let mut exact = lab_cells(&base, ledoux, false);
         let t0 = std::time::Instant::now();
         let rep_exact = conv_premix(&mut exact).expect("exact premix");
         let wall_exact = t0.elapsed().as_secs_f64();
-        let mut fast = lab_cells(&base, ledoux);
+        let mut fast = lab_cells(&base, ledoux, false);
         let t0 = std::time::Instant::now();
         fast.set_fast();
         let rep_fast = conv_premix(&mut fast).expect("fast premix");

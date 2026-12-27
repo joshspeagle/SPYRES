@@ -271,3 +271,55 @@ fn the_integrated_neutrino_loss_matches_a_burn_100_times_tighter() {
         assert!(identity <= 1e-14, "{}: identity {identity:e}", c.net);
     }
 }
+
+/// A burn resumed from the states of a longer burn of the same cell
+/// ([`SplitBurner::burn_reusing`], `#2205`) has the bits of a burn from
+/// the start, at the run's controls, for retries down to a hundredth of
+/// the first time step and for the same time step, with the neutrinos
+/// integrated as a star books them; keeping the states leaves the first
+/// burn's bits unchanged.
+#[test]
+fn a_retry_resumed_from_the_first_tries_states_has_the_bits_of_a_fresh_burn() {
+    let neu = spyres_next_net::split_burn::NEU_LOSS_DEFAULT;
+    for c in [&CARBON, &SILICON] {
+        let (net, x) = setup(c);
+        let burner = SplitBurner::new(net).unwrap();
+        let run = SplitBurnControls {
+            eps: RUN.eps * TOLERANCE_FACTOR,
+            odescal: RUN.odescal * TOLERANCE_FACTOR,
+            ..RUN
+        };
+        let (first, snaps) = burner
+            .burn_reusing(&x, c.ln_t, c.ln_rho, c.dt, &run, neu, None, true)
+            .unwrap();
+        assert!(snaps.len() > 5, "{}: {} states", c.net, snaps.len());
+        let fresh = burner
+            .burn(&x, c.ln_t, c.ln_rho, c.dt, &run, None, neu)
+            .unwrap();
+        assert_eq!(first, fresh, "{}: keeping states changes the burn", c.net);
+        let mut resumed_some = 0;
+        for f in [1.0, 0.9, 0.75, 0.5625, 0.3, 0.1, 0.01] {
+            let dt2 = f * c.dt;
+            let fresh = burner
+                .burn(&x, c.ln_t, c.ln_rho, dt2, &run, None, neu)
+                .unwrap();
+            let (again, kept) = burner
+                .burn_reusing(
+                    &x,
+                    c.ln_t,
+                    c.ln_rho,
+                    dt2,
+                    &run,
+                    neu,
+                    Some(&snaps),
+                    false,
+                )
+                .unwrap();
+            assert!(kept.is_empty());
+            assert_eq!(again, fresh, "{} at {f} dt", c.net);
+            resumed_some +=
+                usize::from(snaps.iter().any(|s| s.reach <= dt2 && s.t < dt2));
+        }
+        assert!(resumed_some >= 5, "{}: {resumed_some} resumed", c.net);
+    }
+}

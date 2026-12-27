@@ -629,15 +629,35 @@ impl CompiledNetwork {
         eta: [f64; 3],
         fill: Fill,
     ) -> Result<(f64, f64), CompileError> {
+        self.eval_ws_pre::<P>(ws, x, ln_rho, ln_t, abar, zbar, eta, fill, None)
+    }
+
+    /// [`CompiledNetwork::eval_ws_mode`] with `(z2bar, ye)` of `x` given
+    /// (`pre`, from `get_composition_info_from_props` on this network's
+    /// species, the same values) or formed here (`None`).
+    #[allow(clippy::too_many_arguments)]
+    fn eval_ws_pre<P: MathPolicy>(
+        &self,
+        ws: &mut NetWorkspace,
+        x: &[f64],
+        ln_rho: f64,
+        ln_t: f64,
+        abar: f64,
+        zbar: f64,
+        eta: [f64; 3],
+        fill: Fill,
+        pre: Option<(f64, f64)>,
+    ) -> Result<(f64, f64), CompileError> {
         if self.skipped() {
             // Not evaluated (`net.f90:59`, `:180`); the writers give 0.
             return Ok((Exact::exp(ln_t), Exact::exp(ln_rho)));
         }
         match P::ARITHMETIC {
-            Arithmetic::Exact => self
-                .eval_with::<Exact>(ws, x, ln_rho, ln_t, abar, zbar, eta, fill),
+            Arithmetic::Exact => self.eval_with::<Exact>(
+                ws, x, ln_rho, ln_t, abar, zbar, eta, fill, pre,
+            ),
             Arithmetic::Fast => self.eval_with::<PolyFast>(
-                ws, x, ln_rho, ln_t, abar, zbar, eta, fill,
+                ws, x, ln_rho, ln_t, abar, zbar, eta, fill, pre,
             ),
         }
     }
@@ -653,8 +673,12 @@ impl CompiledNetwork {
         zbar: f64,
         eta: [f64; 3],
         fill: Fill,
+        pre: Option<(f64, f64)>,
     ) -> Result<(f64, f64), CompileError> {
-        let comp = get_composition_info_from_props(&self.props, x, true);
+        let (z2bar, ye) = pre.unwrap_or_else(|| {
+            let c = get_composition_info_from_props(&self.props, x, true);
+            (c.z2bar, c.ye)
+        });
         let t = Exact::exp(ln_t);
         let rho = Exact::exp(ln_rho);
         let ln10 = spyres_const::LN10;
@@ -671,8 +695,8 @@ impl CompiledNetwork {
                     ln_rho / ln10,
                     abar,
                     zbar,
-                    comp.z2bar,
-                    comp.ye,
+                    z2bar,
+                    ye,
                     eta,
                     &self.rate_factors,
                 )
@@ -686,8 +710,8 @@ impl CompiledNetwork {
                 ln_rho / ln10,
                 abar,
                 zbar,
-                comp.z2bar,
-                comp.ye,
+                z2bar,
+                ye,
                 eta,
                 &self.rate_factors,
             ),
@@ -702,7 +726,7 @@ impl CompiledNetwork {
                     rho,
                     abar,
                     zbar,
-                    comp.ye,
+                    ye,
                     eta,
                     &self.rate_factors,
                 )
@@ -718,7 +742,7 @@ impl CompiledNetwork {
                     rho,
                     abar,
                     zbar,
-                    comp.ye,
+                    ye,
                     eta,
                     &self.rate_factors,
                 )
@@ -734,7 +758,7 @@ impl CompiledNetwork {
                     rho,
                     abar,
                     zbar,
-                    comp.ye,
+                    ye,
                     eta,
                     &self.rate_factors,
                 )
@@ -747,7 +771,7 @@ impl CompiledNetwork {
                 rho,
                 abar,
                 zbar,
-                comp.ye,
+                ye,
                 eta,
                 &self.rate_factors,
             ),
@@ -965,14 +989,21 @@ impl CompiledNetwork {
         Ok(())
     }
 
+    /// The species properties the network forms composition moments
+    /// from.
+    #[must_use]
+    pub fn species_props(&self) -> &SpeciesProps {
+        &self.props
+    }
+
     /// As [`CompiledNetwork::eval_zone`], but fills only `dydt`, `eps_nuc`
     /// and `eps_neu_total` of `out`, what an integrator's right-hand side
     /// reads, with the same bits (#2228); its other fields are left as
     /// they were in release builds and set to `NaN` in debug builds. A
     /// general network leaves out its Jacobian, `d eps / dY` and the `T`
     /// and `rho` partials ([`CompiledNet::eval_rates`]); an `approx21`
-    /// network forms its energy outputs without the Jacobian
-    /// ([`A21Net::eval_eps`]). With output factors other than `1`
+    /// network forms its values alone ([`A21Net::eval_rates`]). With
+    /// output factors other than `1`
     /// ([`CompiledNetwork::set_output_factors`]) it is
     /// [`CompiledNetwork::eval_zone`].
     ///
@@ -990,12 +1021,38 @@ impl CompiledNetwork {
         eta: [f64; 3],
         out: &mut ZoneNet,
     ) -> Result<(), CompileError> {
+        self.eval_zone_rates_pre::<P>(
+            ws, x, ln_rho, ln_t, abar, zbar, eta, None, out,
+        )
+    }
+
+    /// As [`CompiledNetwork::eval_zone_rates`], with the caller's `z2bar`
+    /// and `ye` of `x` (`pre`), formed as this network forms them
+    /// (`get_composition_info_from_props` on the species of
+    /// [`CompiledNetwork::species_props`], partials skipped), so that the
+    /// composition moments are not formed twice; the same bits.
+    ///
+    /// # Errors
+    /// As [`CompiledNetwork::eval_zone`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn eval_zone_rates_pre<P: MathPolicy>(
+        &self,
+        ws: &mut NetWorkspace,
+        x: &[f64],
+        ln_rho: f64,
+        ln_t: f64,
+        abar: f64,
+        zbar: f64,
+        eta: [f64; 3],
+        pre: Option<(f64, f64)>,
+        out: &mut ZoneNet,
+    ) -> Result<(), CompileError> {
         if self.scaled() {
             // The output factors act in `write`: the full evaluation.
             return self
                 .eval_zone::<P>(ws, x, ln_rho, ln_t, abar, zbar, eta, out);
         }
-        self.eval_ws_mode::<P>(
+        self.eval_ws_pre::<P>(
             ws,
             x,
             ln_rho,
@@ -1004,6 +1061,7 @@ impl CompiledNetwork {
             zbar,
             eta,
             Fill::Rates,
+            pre,
         )?;
         let n = self.ni;
         out.dydt.resize(n, 0.0);

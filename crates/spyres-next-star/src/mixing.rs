@@ -476,8 +476,14 @@ impl ConvectiveMixing {
             Some(slot) => slot.held(nz).map_err(fail)?,
             None => Vec::new(),
         };
+        // Under TDC each face takes the step's start speed and the try's
+        // step, as the mixing's own evaluation does.
+        let tdc = match self.conv.option {
+            MltOption::Tdc(_) => steps_from(self.tdc_start.as_ref(), state, dt),
+            MltOption::Henyey | MltOption::Cox => Vec::new(),
+        };
         let (eps, out) = premixer
-            .run::<P>(state, derived, self.conv, alpha, &glc, dt)
+            .run::<P>(state, derived, self.conv, alpha, &glc, &tdc, dt)
             .map_err(fail)?;
         // With premix heating on, the energy equation's start energy is the
         // state's before premixing, so the energy change premixing made is

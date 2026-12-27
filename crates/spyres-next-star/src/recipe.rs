@@ -653,6 +653,10 @@ pub struct StarConfig {
         crate::rotation::StructureRotation,
         crate::rotation_mass::JLostControls,
     )>,
+    /// Rotation evolved (`#2225`): the transport, mixing and start
+    /// settings ([`crate::rotation_run::RotationRun`]); set with
+    /// [`Self::rotation`] by the case's intake.
+    pub rotation_run: Option<crate::rotation_run::RotationRun>,
     /// How an `approx21` network's He4 equation counts `he3(a,g)` (`#526`):
     /// once by default (every reaction conserves baryon number); twice as
     /// MESA `26.4.1` only when chosen. Other networks ignore it.
@@ -937,6 +941,7 @@ impl StarConfig {
             skye_phase_mode: spyres_next_eos::SkyePhaseMode::default(),
             v_flag: None,
             rotation: None,
+            rotation_run: None,
             a21_balance: spyres_next_net::a21::A21Balance::Conserving,
             energy_check: true,
             row_micro: crate::rowmicro::RowMicro::default(),
@@ -1278,11 +1283,6 @@ impl StarConfig {
         let settings = self.premix?;
         let refused = if self.predictive.is_on() {
             Some("with predictive mixing on, MESA stops at the first boundary it treats (predictive_mix.f90:158-161)".to_owned())
-        } else if matches!(self.conv.option, crate::mlt::MltOption::Tdc(_)) {
-            Some(
-                "premixing with time-dependent convection is not built"
-                    .to_owned(),
-            )
         } else if !settings.heating {
             Some("premixing without its heat is not built".to_owned())
         } else if self.energy_form == crate::physics::EnergyForm::LocalWork {
@@ -1878,6 +1878,7 @@ impl StarConfig {
             skye_phase_mode,
             v_flag,
             rotation,
+            rotation_run,
             a21_balance,
             mesa_limits,
             mesa_controls,
@@ -2054,6 +2055,7 @@ impl StarConfig {
             ("time_scheme", d(time_scheme)),
             ("v_flag", d(v_flag)),
             ("rotation", d(rotation)),
+            ("rotation_run", d(rotation_run)),
             ("a21_balance", a21_balance.name().to_owned()),
             ("mesa_limits", d(mesa_limits)),
             ("mesa_controls", d(mesa_controls)),

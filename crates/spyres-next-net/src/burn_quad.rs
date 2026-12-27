@@ -77,6 +77,28 @@ impl Default for QuadStifbsState {
 }
 
 impl QuadStifbsState {
+    /// The state a later step reads (step-size and order control, the
+    /// work coefficients), without the scratch vectors, which every step
+    /// writes before it reads them and which are sized again at the next
+    /// step ([`SplitBurner`](crate::split_burn::SplitBurner) resumes a
+    /// burn from this, `#2205`).
+    #[must_use]
+    pub fn persistent_clone(&self) -> Self {
+        Self {
+            a: self.a,
+            alf: self.alf,
+            epsold: self.epsold,
+            xnew: self.xnew,
+            scale: self.scale,
+            red: self.red,
+            first: self.first,
+            kmax: self.kmax,
+            kopt: self.kopt,
+            nvold: self.nvold,
+            ..Self::default()
+        }
+    }
+
     fn ensure_scratch(&mut self, nvar: usize) {
         let m = nvar + 1;
         if self.ysav.len() != m {

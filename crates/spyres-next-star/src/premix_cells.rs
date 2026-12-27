@@ -35,12 +35,13 @@ use spyres_next_num::{MathPolicy, Plain, Real};
 
 use crate::consts::G;
 use crate::ledoux_term::I_LN_PGAS;
-use crate::mlt::{Convection, MixClass, MltOption};
-use crate::physics::{face_mixing, Cell, CellData};
+use crate::mlt::{Convection, MixClass};
+use crate::physics::{face_mixing_with, Cell, CellData};
 use crate::predictive_trial::solve_pgas_t;
 use crate::premix::PremixCells;
 #[cfg(doc)]
 use crate::premix::PremixSettings;
+use crate::tdc::TdcStep;
 
 /// Index of the mean molecular weight in the EOS results (`i_mu`).
 const I_MU: usize = 3;
@@ -112,6 +113,9 @@ pub struct LabPremix<P: MathPolicy> {
     conv: Convection,
     /// Alpha per face (empty: `conv.alpha` at every face).
     alpha: Vec<f64>,
+    /// Time-dependent convection's context per face (empty, or `None` at
+    /// a face: the local theory there).
+    tdc: Vec<Option<TdcStep>>,
     eos: Arc<FastEos>,
     kap: OracleKap,
     /// Largest `|ln P_gas - target|` left by an updated cell.
@@ -278,27 +282,31 @@ fn solve_pgas_t_search(
 
 impl<P: MathPolicy> LabPremix<P> {
     /// The cells of `state` with its microphysics `derived`, the faces
-    /// classed with the composition term `glc[k]` (empty: zero) and alpha
-    /// `alpha[k]` (empty: `conv.alpha`), on the exact path.
+    /// classed with the composition term `glc[k]` (empty: zero), alpha
+    /// `alpha[k]` (empty: `conv.alpha`) and, under time-dependent
+    /// convection, the context `tdc[k]` (empty: none), on the exact path.
+    ///
+    /// Under time-dependent convection every evaluation of a face during
+    /// premixing takes the step's start speed and the try's step, as
+    /// MESA's `update_model_` calls `set_mlt_vars` with `mlt_vc_old` and
+    /// `s%dt` (`star/private/conv_premix.f90:1340-1347`,
+    /// `turb_support.f90:312-335`).
     ///
     /// # Errors
     ///
-    /// Under time-dependent convection.
+    /// A failure of time-dependent convection at a face of the start
+    /// state.
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         state: &State,
         derived: &Derived,
         conv: Convection,
         alpha: Vec<f64>,
         glc: &[f64],
+        tdc: Vec<Option<TdcStep>>,
         eos: Arc<FastEos>,
         kap: OracleKap,
     ) -> Result<Self, String> {
-        if matches!(conv.option, MltOption::Tdc(_)) {
-            return Err(
-                "conv_premix with time-dependent convection is not supported"
-                    .to_owned(),
-            );
-        }
         let nz = state.n_zones();
         let sp = state.x.n_species();
         let data = CellData {
@@ -341,6 +349,7 @@ impl<P: MathPolicy> LabPremix<P> {
             ml: vec![0.0; nz],
             conv,
             alpha,
+            tdc,
             eos,
             kap,
             max_residual: 0.0,
@@ -349,11 +358,18 @@ impl<P: MathPolicy> LabPremix<P> {
         for k in 1..nz {
             p.face(k, glc.get(k).copied().unwrap_or(0.0));
         }
+        p.start_failure()?;
         Ok(p)
     }
 
-    /// Turns on the fast path ([`Lazy`]); call before the search.
+    /// Turns on the fast path ([`Lazy`]); call before the search. Under
+    /// time-dependent convection it stays off: a face's class there
+    /// depends on its start speed and the step, not on the sign of its
+    /// distance alone, so the bound does not hold.
     pub fn set_fast(&mut self) {
+        if self.tdc.iter().any(Option::is_some) {
+            return;
+        }
         let (nz, sp) = (self.nz, self.species);
         // Each face's distance at the start state without the composition
         // term, where it convects and that class is the one it starts with.
@@ -433,7 +449,8 @@ impl<P: MathPolicy> LabPremix<P> {
             Some(&alpha) => Convection { alpha, ..self.conv },
             None => self.conv,
         };
-        let (_, fo, class) = face_mixing(
+        let tdc = self.tdc.get(k).and_then(Option::as_ref);
+        let (_, fo, class) = match face_mixing_with(
             &up.cell,
             &own.cell,
             self.dm[k - 1],
@@ -441,8 +458,19 @@ impl<P: MathPolicy> LabPremix<P> {
             self.m[k],
             conv,
             glc,
+            tdc,
             1.0,
-        );
+        ) {
+            Ok(r) => r,
+            Err(e) => {
+                // Returned after the search ([`Self::start_failure`]), as
+                // MESA stops on it (`conv_premix.f90:1343-1346`).
+                self.record_failure(format!(
+                    "conv_premix: time-dependent convection at face {k}: {e:?}"
+                ));
+                return (false, 0.0, 0.0, f64::NAN);
+            }
+        };
         let c = class == MixClass::Convective;
         let ml = if c { conv.alpha * fo.h_p.val() } else { 0.0 };
         let grad_ad = 0.5 * (up.cell.grad_ad.val() + own.cell.grad_ad.val());
@@ -972,10 +1000,13 @@ impl PremixStage {
     /// density into `state` and returns MESA's `eps_pre_mix` per cell
     /// (erg g^-1 s^-1; empty when no cell was absorbed).
     ///
+    /// Under time-dependent convection `tdc` holds each face's context
+    /// over the try (empty: none; [`LabPremix::new`]).
+    ///
     /// The search takes the fast path (unless [`PremixSettings::lazy`] is
-    /// off); when a class at its end differs
-    /// from the one it held, the stage is repeated from its start on the
-    /// exact path.
+    /// off, or time-dependent convection keeps it off); when a class at
+    /// its end differs from the one it held, the stage is repeated from
+    /// its start on the exact path.
     ///
     /// # Errors
     ///
@@ -989,6 +1020,7 @@ impl PremixStage {
         conv: Convection,
         alpha: Vec<f64>,
         glc: &[f64],
+        tdc: &[Option<TdcStep>],
         dt: f64,
     ) -> Result<(Vec<f64>, PremixOutcome), String> {
         if let Some(why) = &self.refused {
@@ -1005,6 +1037,7 @@ impl PremixStage {
                 conv,
                 alpha,
                 glc,
+                tdc.to_vec(),
                 eos.clone(),
                 self.kap.clone(),
             )

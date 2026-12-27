@@ -200,11 +200,6 @@ fn premix_controls(
                     name,
                     "with predictive mixing on, MESA stops at the first boundary it treats (predictive_mix.f90:158-161)",
                 )
-            } else if mlt_choice(v) == "TDC" {
-                refused(
-                    name,
-                    "premixing with time-dependent convection is not built: MESA's premix faces take TDC with the step's start speeds",
-                )
             } else if text(v.get("controls", "energy_eqn_option", 1)) == "eps_grav" {
                 refused(
                     name,
@@ -2702,7 +2697,7 @@ pub fn classify(
             });
         }
     }
-    if let Some(c) = super::rotation::classify(group, name, v) {
+    if let Some(c) = super::rotation::classify(group, name, v, cfg) {
         return Some(c);
     }
     if let Some(c) = super::output_only::classify(group, name, v) {

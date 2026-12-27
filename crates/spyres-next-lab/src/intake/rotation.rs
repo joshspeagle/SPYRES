@@ -38,9 +38,21 @@
 //! identity there, so nothing they do is dropped. A setting that adds
 //! angular momentum in a case that turns rotation on is refused by its
 //! own name.
+//!
+//! Rotation evolved (`#2225`, rotation wiring): when the only triggers
+//! are the flag triggers and rotation is not zero everywhere, the engine
+//! evolves it. Each setting of [`EVOLVED`] is honoured, and fills
+//! [`StarConfig::rotation`] and [`StarConfig::rotation_run`]
+//! ([`run_settings`]); every other rotation setting the case sets is
+//! refused by its own name.
 
 use std::path::Path;
 
+use spyres_next_star::recipe::StarConfig;
+use spyres_next_star::rotation::{RotationControls, StructureRotation};
+use spyres_next_star::rotation_coeffs::RotMixControls;
+use spyres_next_star::rotation_mass::JLostControls;
+use spyres_next_star::rotation_run::{RotationRun, UniformOmega};
 use spyres_schema::ControlValue;
 
 use super::table::Values;
@@ -199,6 +211,171 @@ const STAR_JOB: &[(&str, &str)] = &[
     (
         "near_zams_relax_initial_surface_rotation_v",
         "run_star_support.f90:1053",
+    ),
+];
+
+/// The settings the engine honours when it evolves rotation, with where
+/// MESA reads them.
+const EVOLVED: &[(&str, &str, &str)] = &[
+    (
+        "star_job",
+        "change_rotation_flag",
+        "run_star_support.f90:2131-2134",
+    ),
+    (
+        "star_job",
+        "change_initial_rotation_flag",
+        "run_star_support.f90:2131-2134",
+    ),
+    (
+        "star_job",
+        "new_rotation_flag",
+        "run_star_support.f90:2131-2134",
+    ),
+    (
+        "star_job",
+        "change_d_omega_flag",
+        "run_star_support.f90:2119-2121",
+    ),
+    (
+        "star_job",
+        "change_initial_d_omega_flag",
+        "run_star_support.f90:2119-2121",
+    ),
+    (
+        "star_job",
+        "new_d_omega_flag",
+        "run_star_support.f90:2119-2121",
+    ),
+    ("star_job", "set_omega", "run_star_support.f90:2138-2142"),
+    (
+        "star_job",
+        "set_initial_omega",
+        "run_star_support.f90:2144-2148",
+    ),
+    ("star_job", "new_omega", "run_star_support.f90:2138-2148"),
+    (
+        "star_job",
+        "set_surface_rotation_v",
+        "run_star_support.f90:2150-2156",
+    ),
+    (
+        "star_job",
+        "set_initial_surface_rotation_v",
+        "run_star_support.f90:2158-2165",
+    ),
+    (
+        "star_job",
+        "new_surface_rotation_v",
+        "run_star_support.f90:2150-2165",
+    ),
+    ("controls", "d_dsi_factor", "mix_info.f90:1625-1634"),
+    ("controls", "d_sh_factor", "mix_info.f90:1625-1634"),
+    ("controls", "d_ssi_factor", "mix_info.f90:1625-1634"),
+    ("controls", "d_es_factor", "mix_info.f90:1625-1634"),
+    ("controls", "d_gsf_factor", "mix_info.f90:1625-1634"),
+    ("controls", "d_st_factor", "mix_info.f90:1625-1634"),
+    ("controls", "d_visc_factor", "mix_info.f90:1675"),
+    ("controls", "am_nu_dsi_factor", "mix_info.f90:1641-1712"),
+    ("controls", "am_nu_sh_factor", "mix_info.f90:1641-1712"),
+    ("controls", "am_nu_ssi_factor", "mix_info.f90:1641-1712"),
+    ("controls", "am_nu_es_factor", "mix_info.f90:1641-1712"),
+    ("controls", "am_nu_gsf_factor", "mix_info.f90:1641-1712"),
+    ("controls", "am_nu_st_factor", "mix_info.f90:1641-1712"),
+    ("controls", "am_nu_visc_factor", "mix_info.f90:1641-1712"),
+    ("controls", "am_nu_factor", "mix_info.f90:1702-1712"),
+    (
+        "controls",
+        "am_nu_non_rotation_factor",
+        "mix_info.f90:1702-1712",
+    ),
+    (
+        "controls",
+        "am_nu_omega_rot_factor",
+        "mix_info.f90:1714-1745",
+    ),
+    (
+        "controls",
+        "am_nu_omega_non_rot_factor",
+        "mix_info.f90:1714-1745",
+    ),
+    ("controls", "am_nu_j_rot_factor", "mix_info.f90:1714-1745"),
+    (
+        "controls",
+        "am_nu_j_non_rot_factor",
+        "mix_info.f90:1714-1745",
+    ),
+    ("controls", "am_d_mix_factor", "mix_info.f90:1623-1634"),
+    ("controls", "am_gradmu_factor", "rotation_mix_info.f90"),
+    (
+        "controls",
+        "skip_rotation_in_convection_zones",
+        "rotation_mix_info.f90",
+    ),
+    ("controls", "st_angsml", "rotation_mix_info.f90:151-209"),
+    ("controls", "st_angsmt", "rotation_mix_info.f90:151-209"),
+    (
+        "controls",
+        "d_omega_mixing_rate",
+        "rotation_mix_info.f90:308",
+    ),
+    (
+        "controls",
+        "d_omega_mixing_across_convection_boundary",
+        "rotation_mix_info.f90:355",
+    ),
+    (
+        "controls",
+        "max_q_for_d_omega_zero_in_convection_region",
+        "rotation_mix_info.f90",
+    ),
+    (
+        "controls",
+        "d_mix_rotation_max_logt_full_on",
+        "mix_info.f90:1597-1621",
+    ),
+    (
+        "controls",
+        "d_mix_rotation_min_logt_full_off",
+        "mix_info.f90:1597-1621",
+    ),
+    (
+        "controls",
+        "d_mix_rotation_min_tau_full_on",
+        "mix_info.f90:1597-1621",
+    ),
+    (
+        "controls",
+        "d_mix_rotation_min_tau_full_off",
+        "mix_info.f90:1597-1621",
+    ),
+    ("controls", "w_div_wcrit_max", "hydro_rotation.f90"),
+    ("controls", "w_div_wcrit_max2", "hydro_rotation.f90"),
+    ("controls", "simple_i_rot_flag", "hydro_rotation.f90"),
+    (
+        "controls",
+        "use_gravity_rotation_correction",
+        "hydro_momentum.f90:351-352",
+    ),
+    (
+        "controls",
+        "mlt_use_rotation_correction",
+        "turb_info.f90:125-134",
+    ),
+    ("controls", "do_adjust_j_lost", "adjust_mass.f90"),
+    ("controls", "adjust_j_fraction", "adjust_mass.f90"),
+    ("controls", "min_q_for_adjust_j_lost", "adjust_mass.f90"),
+    ("controls", "min_j_div_delta_j", "adjust_mass.f90"),
+    ("controls", "premix_omega", "evolve.f90:648-650"),
+    (
+        "controls",
+        "angular_momentum_error_warn",
+        "solve_omega_mix.f90:296-313",
+    ),
+    (
+        "controls",
+        "angular_momentum_error_retry",
+        "solve_omega_mix.f90:296-313",
     ),
 ];
 
@@ -394,6 +571,185 @@ fn zero_ok(group: &str, name: &str) -> bool {
         ) || OMEGA_SETS.iter().any(|(s, _)| *s == name))
 }
 
+/// Whether the engine evolves rotation in this case (module
+/// documentation): the flag triggers only, and rotation not zero
+/// everywhere ([`zero_rotation`]).
+#[must_use]
+pub fn evolved(v: &dyn Values) -> bool {
+    !flag_triggers(v).is_empty()
+        && other_triggers(v).is_empty()
+        && !zero_rotation(v)
+}
+
+fn ctl(v: &dyn Values, name: &str) -> Option<ControlValue> {
+    v.get("controls", name, 1)
+}
+
+/// A real `&controls` member, or `default` when it is not a number.
+#[allow(clippy::cast_precision_loss)]
+fn ctl_real(v: &dyn Values, name: &str, default: f64) -> f64 {
+    match ctl(v, name) {
+        Some(ControlValue::Float(x)) => x,
+        Some(ControlValue::Integer(i)) => i as f64,
+        _ => default,
+    }
+}
+
+/// A logical `&controls` member, or `default` when it is not logical.
+fn ctl_flag(v: &dyn Values, name: &str, default: bool) -> bool {
+    match ctl(v, name) {
+        Some(ControlValue::Logical(b)) => b,
+        _ => default,
+    }
+}
+
+/// The run's rotation settings from the case's values (MESA's defaults
+/// for what the case leaves unset): the structure's, `adjust_J_lost`'s,
+/// and the transport, mixing and start settings.
+#[must_use]
+pub fn run_settings(
+    v: &dyn Values,
+) -> (StructureRotation, JLostControls, RotationRun) {
+    let r = |n: &str, d: f64| ctl_real(v, n, d);
+    let b = |n: &str, d: bool| ctl_flag(v, n, d);
+    let rc = RotationControls::default();
+    let structure = StructureRotation {
+        controls: RotationControls {
+            w_max: r("w_div_wcrit_max", rc.w_max),
+            w_max2: r("w_div_wcrit_max2", rc.w_max2),
+            // use_w_div_wc_flag_with_rotation is off by default
+            // (star_job_dev.defaults:94; set_flags.f90:774-781).
+            w_div_wc_flag: false,
+            simple_i_rot: b("simple_i_rot_flag", rc.simple_i_rot),
+        },
+        gravity_correction: b("use_gravity_rotation_correction", true),
+        mlt_correction: b("mlt_use_rotation_correction", true),
+    };
+    let jd = JLostControls::default();
+    let j_lost = JLostControls {
+        do_adjust: b("do_adjust_j_lost", jd.do_adjust),
+        fraction: r("adjust_j_fraction", jd.fraction),
+        min_q: r("min_q_for_adjust_j_lost", jd.min_q),
+        min_j_div_delta_j: r("min_j_div_delta_j", jd.min_j_div_delta_j),
+    };
+    let d = RotMixControls::default();
+    let change_d_omega = flag(v, "change_d_omega_flag")
+        || flag(v, "change_initial_d_omega_flag");
+    let mix = RotMixControls {
+        d_dsi_factor: r("d_dsi_factor", d.d_dsi_factor),
+        d_sh_factor: r("d_sh_factor", d.d_sh_factor),
+        d_ssi_factor: r("d_ssi_factor", d.d_ssi_factor),
+        d_es_factor: r("d_es_factor", d.d_es_factor),
+        d_gsf_factor: r("d_gsf_factor", d.d_gsf_factor),
+        d_st_factor: r("d_st_factor", d.d_st_factor),
+        d_visc_factor: r("d_visc_factor", d.d_visc_factor),
+        am_nu_dsi_factor: r("am_nu_dsi_factor", d.am_nu_dsi_factor),
+        am_nu_sh_factor: r("am_nu_sh_factor", d.am_nu_sh_factor),
+        am_nu_ssi_factor: r("am_nu_ssi_factor", d.am_nu_ssi_factor),
+        am_nu_es_factor: r("am_nu_es_factor", d.am_nu_es_factor),
+        am_nu_gsf_factor: r("am_nu_gsf_factor", d.am_nu_gsf_factor),
+        am_nu_st_factor: r("am_nu_st_factor", d.am_nu_st_factor),
+        am_nu_visc_factor: r("am_nu_visc_factor", d.am_nu_visc_factor),
+        am_nu_factor: r("am_nu_factor", d.am_nu_factor),
+        am_nu_non_rotation_factor: r(
+            "am_nu_non_rotation_factor",
+            d.am_nu_non_rotation_factor,
+        ),
+        am_nu_omega_rot_factor: r(
+            "am_nu_omega_rot_factor",
+            d.am_nu_omega_rot_factor,
+        ),
+        am_nu_omega_non_rot_factor: r(
+            "am_nu_omega_non_rot_factor",
+            d.am_nu_omega_non_rot_factor,
+        ),
+        am_nu_j_rot_factor: r("am_nu_j_rot_factor", d.am_nu_j_rot_factor),
+        am_nu_j_non_rot_factor: r(
+            "am_nu_j_non_rot_factor",
+            d.am_nu_j_non_rot_factor,
+        ),
+        am_d_mix_factor: r("am_d_mix_factor", d.am_d_mix_factor),
+        am_gradmu_factor: r("am_gradmu_factor", d.am_gradmu_factor),
+        skip_rotation_in_convection_zones: b(
+            "skip_rotation_in_convection_zones",
+            d.skip_rotation_in_convection_zones,
+        ),
+        clip_d_limit: r("clip_d_limit", d.clip_d_limit),
+        st_angsml: r("st_angsml", d.st_angsml),
+        st_angsmt: r("st_angsmt", d.st_angsmt),
+        d_omega_flag: change_d_omega && flag(v, "new_d_omega_flag"),
+        // Its default, the only value the engine takes: any other is
+        // refused where the table reads it.
+        use_d_omega_for_am_nu_rot: d.use_d_omega_for_am_nu_rot,
+        d_omega_mixing_rate: r("d_omega_mixing_rate", d.d_omega_mixing_rate),
+        d_omega_mixing_across_convection_boundary: b(
+            "d_omega_mixing_across_convection_boundary",
+            d.d_omega_mixing_across_convection_boundary,
+        ),
+        max_q_for_d_omega_zero_in_convection_region: r(
+            "max_q_for_d_omega_zero_in_convection_region",
+            d.max_q_for_d_omega_zero_in_convection_region,
+        ),
+        d_mix_rotation_max_log_t_full_on: r(
+            "d_mix_rotation_max_logt_full_on",
+            d.d_mix_rotation_max_log_t_full_on,
+        ),
+        d_mix_rotation_min_log_t_full_off: r(
+            "d_mix_rotation_min_logt_full_off",
+            d.d_mix_rotation_min_log_t_full_off,
+        ),
+        d_mix_rotation_min_tau_full_on: r(
+            "d_mix_rotation_min_tau_full_on",
+            d.d_mix_rotation_min_tau_full_on,
+        ),
+        d_mix_rotation_min_tau_full_off: r(
+            "d_mix_rotation_min_tau_full_off",
+            d.d_mix_rotation_min_tau_full_off,
+        ),
+        // At its default (off); set, the table refuses it.
+        stop_for_bad_nums: d.stop_for_bad_nums,
+    };
+    // Each switch that is on replaces the last uniform omega, in MESA's
+    // order (run_star_support.f90:2138-2165).
+    let mut start = None;
+    for (switch, surface) in [
+        ("set_omega", false),
+        ("set_initial_omega", false),
+        ("set_surface_rotation_v", true),
+        ("set_initial_surface_rotation_v", true),
+    ] {
+        if flag(v, switch) {
+            start = Some(if surface {
+                UniformOmega::SurfaceV(number(v, "new_surface_rotation_v"))
+            } else {
+                UniformOmega::Omega(number(v, "new_omega"))
+            });
+        }
+    }
+    let rd = RotationRun::default();
+    let run = RotationRun {
+        mix,
+        start,
+        premix_omega: b("premix_omega", rd.premix_omega),
+        j_error_warn: r("angular_momentum_error_warn", rd.j_error_warn),
+        j_error_retry: r("angular_momentum_error_retry", rd.j_error_retry),
+        omega_function_weight: r(
+            "omega_function_weight",
+            rd.omega_function_weight,
+        ),
+    };
+    (structure, j_lost, run)
+}
+
+/// Where the engine honours `name` of `group` when it evolves rotation,
+/// if it does.
+fn evolved_at(group: &str, name: &str) -> Option<&'static str> {
+    EVOLVED
+        .iter()
+        .find(|(g, n, _)| *g == group && *n == name)
+        .map(|(_, _, at)| *at)
+}
+
 /// Where MESA reads `name` of `group` only with rotation, if it does.
 fn rotation_only(group: &str, name: &str) -> Option<&'static str> {
     let table = match group {
@@ -410,8 +766,40 @@ pub(crate) fn classify(
     group: &str,
     name: &str,
     v: &dyn Values,
+    cfg: &mut StarConfig,
 ) -> Option<Class> {
-    let at = rotation_only(group, name)?;
+    let honoured = evolved_at(group, name);
+    let only = rotation_only(group, name);
+    if honoured.is_none() && only.is_none() {
+        return None;
+    }
+    if evolved(v) {
+        if let Some(at) = honoured {
+            if cfg.rotation_run.is_none() {
+                let (structure, j_lost, run) = run_settings(v);
+                cfg.rotation = Some((structure, j_lost));
+                cfg.rotation_run = Some(run);
+            }
+            return Some(Class::Honoured(format!(
+                "rotation evolved, which the case turns on: {} ({at})",
+                flag_triggers(v).join("; ")
+            )));
+        }
+        if v.at_default(group, name, 1) {
+            return None;
+        }
+        let what = am_source(v, group, name).unwrap_or_else(|| {
+            format!("acts with rotation ({})", only.unwrap_or("rotation"))
+        });
+        return Some(Class::Refused {
+            key: name.to_owned(),
+            why: format!(
+                "{what}, in a case where the engine evolves rotation; the \
+                 engine does not port this setting"
+            ),
+        });
+    }
+    let at = only?;
     if v.at_default(group, name, 1) {
         return None;
     }

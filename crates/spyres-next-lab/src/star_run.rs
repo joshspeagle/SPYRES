@@ -1440,6 +1440,11 @@ pub fn run_with(
         )
         .into());
     }
+    // Rotation evolved (`#2225`): the case turns it on and gives the start
+    // its uniform rotation (`run_star_support.f90:2131-2165`).
+    if let (Some(run), Some((rot, _))) = (&cfg.rotation_run, cfg.rotation) {
+        run.start_rotation(&mut start, &rot.controls)?;
+    }
     // Time-dependent convection starts from the captured state's speeds
     // after MESA's first evaluation of the step, not from its
     // `mlt_vc_old`, which only a saved model holds (`#2225`). On
