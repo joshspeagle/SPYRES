@@ -200,6 +200,9 @@ pub enum Surface {
     /// MESA's model-atmosphere table at the surface face, blended with the
     /// `T_tau` atmosphere off the table ([`crate::surface_table`]).
     Table(crate::surface_table::TableAtm),
+    /// MESA's irradiated grey atmosphere at the surface face
+    /// ([`crate::surface_irradiated`]).
+    Irradiated(crate::surface_irradiated::Irradiated),
 }
 
 impl Surface {
@@ -211,6 +214,7 @@ impl Surface {
             Self::Grey => None,
             Self::TTau(t) => Some(t),
             Self::Table(t) => Some(&t.off_table),
+            Self::Irradiated(t) => Some(&t.base),
         }
     }
 
@@ -219,6 +223,7 @@ impl Surface {
     pub fn describe(&self) -> String {
         match self {
             Self::Grey => "grey".to_owned(),
+            Self::Irradiated(t) => t.describe(),
             Self::Table(t) => format!(
                 "table {} off-table {}{}",
                 t.table.mesa_name(),

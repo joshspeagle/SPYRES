@@ -294,6 +294,7 @@ fn the_mixings_factors_are_those_of_the_state_entering_the_mass_change() {
         j_lost: JLostControls::default(),
         record: record.clone(),
         adjust_j_q: TryAdjustJq::default(),
+        ledger: Default::default(),
     });
     let mut mixing = ConvectiveMixing::new(cfg.conv);
     mixing.rotation = Some(rot);

@@ -17,8 +17,20 @@ const NAME: &str = "oracle-neu (frozen spyres-neu)";
 pub const T_MIN_NEU: f64 = 1.0e7;
 
 /// Frozen thermal-neutrino losses, every channel on.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct OracleNeu;
+#[derive(Debug, Clone, Copy)]
+pub struct OracleNeu {
+    /// MESA's `non_nuc_neu_factor` on the loss and its partials
+    /// (`star/private/neu.f90:106`); at or below `0` the loss is `0`
+    /// (`neu.f90:67`, `micro.f90:227`). `1` by default, which multiplies
+    /// nothing.
+    pub factor: f64,
+}
+
+impl Default for OracleNeu {
+    fn default() -> Self {
+        Self { factor: 1.0 }
+    }
+}
 
 impl Provider<Exact> for OracleNeu {
     type Input = ThermoBatch;
@@ -56,7 +68,7 @@ impl Provider<Exact> for OracleNeu {
                 });
             }
             let t = Exact::exp(lt);
-            if t < T_MIN_NEU {
+            if t < T_MIN_NEU || self.factor <= 0.0 {
                 f.val[k] = 0.0;
                 f.d_ln_rho[k] = 0.0;
                 f.d_ln_t[k] = 0.0;
@@ -77,9 +89,17 @@ impl Provider<Exact> for OracleNeu {
                 provider: NAME,
                 message: e.to_string(),
             })?;
-            f.val[k] = r.total.val;
-            f.d_ln_rho[k] = r.total.d_rho * rho;
-            f.d_ln_t[k] = r.total.d_t * t;
+            let (mut val, mut d_rho, mut d_t) =
+                (r.total.val, r.total.d_rho, r.total.d_t);
+            #[allow(clippy::float_cmp)] // MESA tests exactly 1
+            if self.factor != 1.0 {
+                val *= self.factor;
+                d_rho *= self.factor;
+                d_t *= self.factor;
+            }
+            f.val[k] = val;
+            f.d_ln_rho[k] = d_rho * rho;
+            f.d_ln_t[k] = d_t * t;
             evaluated += 1;
         }
         work.record(WorkEvent::ProviderZones, evaluated);

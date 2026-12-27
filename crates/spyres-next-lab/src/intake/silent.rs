@@ -9,6 +9,11 @@
 //!   for the Ledoux criterion (`spyres_next_star::ledoux`). Off with the
 //!   Ledoux criterion, MESA's criterion has no composition term, which
 //!   the engine does not do.
+//! - `calculate_Brunt_N2 = .false.`: MESA leaves `brunt_N2` NaN
+//!   (`star/private/brunt.f90:128-131`); it is read only by output (the
+//!   `delta_Pg` history columns, `history.f90:2753-2777`, and the brunt
+//!   profile columns) and by `overshoot_brunt_B_max > 0`
+//!   (`overshoot.f90:198-202`), left to the other rules when set.
 //! - `gradT_excess_f1`: read only when `gradT_excess_alpha > 0`
 //!   (`turb_info.f90:369-370`), which stays zero while
 //!   `okay_to_reduce_gradT_excess` is off (`turb_info.f90:422-423`).
@@ -33,6 +38,7 @@ use super::Class;
 /// The settings classed here.
 pub(crate) const KEYS: &[&str] = &[
     "calculate_brunt_b",
+    "calculate_brunt_n2",
     "gradt_excess_f1",
     "d_dsi_factor",
     "d_omega_mixing_rate",
@@ -95,6 +101,17 @@ pub(crate) fn classify(
                 ),
             })
         }
+        "calculate_brunt_n2" => (!flag(v, name)?
+            && real(v, "overshoot_brunt_b_max")? <= 0.0)
+            .then(|| {
+                Class::Honoured(
+                    "brunt_N2 left NaN, read only by output columns the \
+                     run does not write and by overshoot_brunt_B_max, \
+                     which is off (brunt.f90:128-131, history.f90:2753-2777, \
+                     overshoot.f90:198)"
+                        .to_owned(),
+                )
+            }),
         "gradt_excess_f1" => (flag(v, "okay_to_reduce_gradt_excess")
             == Some(false))
         .then_some(Class::AtDefault(

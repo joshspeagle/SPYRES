@@ -187,7 +187,10 @@ fn premix_controls(
         return None;
     }
     let heating = flag(get("do_premix_heating"))?;
-    cfg.premix = Some(spyres_next_star::premix::PremixSettings { heating });
+    cfg.premix = Some(spyres_next_star::premix::PremixSettings {
+        heating,
+        lazy: true,
+    });
     Some(match name {
         "do_conv_premix" => {
             let predictive = (1..=NUM_PREDICTIVE_SETS)
@@ -805,7 +808,6 @@ const AT_DEFAULT_REASONS: &[(&str, &str)] = &[
     ("smooth_outer_xa_big", "acts only with both smooth_outer_xa values positive (adjust_mass.f90:480)"),
     ("smooth_outer_xa_small", "acts only with both smooth_outer_xa values positive (adjust_mass.f90:480)"),
     ("drag_coefficient", "acts only when positive (hydro_energy.f90:285, 294)"),
-    ("irradiation_flux", "acts only when nonzero (hydro_vars.f90:259)"),
     ("high_logt_op_mono_full_on", "OP mono opacities only when the on range is positive (micro.f90:111)"),
     ("low_logt_op_mono_full_on", "OP mono opacities only when the on range is positive (micro.f90:111)"),
     ("high_logt_op_mono_full_off", "OP mono opacities only when the on range is positive (micro.f90:111)"),
@@ -825,7 +827,6 @@ const AT_DEFAULT_REASONS: &[(&str, &str)] = &[
     ("restore_mesh_on_retry", "off at its default (evolve.f90:1971, 2190)"),
     ("num_steps_to_hold_mesh_after_retry", "acts only with restore_mesh_on_retry (evolve.f90:1971-1972)"),
     ("op_split_burn_min_t", "acts only with op_split_burn (evolve.f90:1221-1225)"),
-    ("max_number_retries", "no limit at its default -1 (evolve.f90:2260)"),
     ("max_timestep_hi_t_limit", "acts only when positive (evolve.f90:705)"),
     ("hi_t_max_years_for_timestep", "acts only with max_timestep_hi_T_limit > 0 (evolve.f90:705-709)"),
     ("force_timestep_min", "with force_timestep_min_years also 0, no step is below it (evolve.f90:1917-1919)"),
@@ -906,12 +907,11 @@ pub fn table_names() -> Vec<&'static str> {
 }
 
 /// Factors MESA applies to its microphysics, with no effect at `1`; the
-/// engine applies none (`net.f90:180, 202`, `neu.f90:106`, `micro.f90:156`).
+/// engine applies none (`net.f90:202`, `micro.f90:156`). `eps_nuc_factor`
+/// and `non_nuc_neu_factor` are applied by [`classify`], and
+/// `dxdt_nuc_factor` belongs to the limits, which pass it on.
 const UNIT_FACTORS: &[&str] = &[
-    "eps_nuc_factor",
-    "dxdt_nuc_factor",
     "opacity_factor",
-    "non_nuc_neu_factor",
     "weak_rate_factor",
     "reaction_neuqs_factor",
 ];
@@ -973,6 +973,10 @@ const NEWTON_STOP: &[&str] = &[
     "gold_iter_for_resid_tol3",
     "gold2_iter_for_resid_tol2",
     "gold2_iter_for_resid_tol3",
+    // Which tolerance set applies from which model
+    // (`struct_burn_mix.f90:517-525`).
+    "steps_before_use_gold_tolerances",
+    "steps_before_use_gold2_tolerances",
 ];
 
 /// The class of the engine's own Newton stop in place of MESA's norms.
@@ -1028,6 +1032,80 @@ pub(crate) const TDC: &[&str] = &[
     "tdc_num_outermost_cells_forced_nonturbulent",
 ];
 
+/// `atm_option = 'irradiated_grey'` with `atm_irradiated_opacity =
+/// 'fixed'` ([`spyres_next_star::surface_irradiated`]); `'iterated'` is
+/// refused under its own name.
+fn irradiated_grey(v: &dyn Values, cfg: &mut StarConfig) -> Option<Class> {
+    use spyres_next_star::surface::{Surface, TTau, TTauOpacity, TTauRelation};
+    use spyres_next_star::surface_irradiated::Irradiated;
+    let g = "controls";
+    if text(v.get(g, "atm_irradiated_opacity", 1)) != "fixed" {
+        return Some(Class::Honoured(
+            "irradiated_grey, but its opacity is not implemented (refused under its own name)".to_owned(),
+        ));
+    }
+    let p_surf = real(v.get(g, "atm_irradiated_p_surf", 1))?;
+    if !(p_surf > 0.0 && p_surf.is_finite()) {
+        return Some(Class::Honoured(
+            "irradiated_grey, but its P_surf is refused under its own name"
+                .to_owned(),
+        ));
+    }
+    let s = Irradiated {
+        base: TTau {
+            relation: TTauRelation::Eddington,
+            opacity: TTauOpacity::Fixed,
+            pextra_factor: 0.0,
+            tau_factor: 1.0,
+            surface_no_mixing: flag(v.get(g, "mlt_make_surface_no_mixing", 1))?,
+        },
+        t_eq: real(v.get(g, "atm_irradiated_t_eq", 1))?,
+        p_surf,
+        kap_v: real(v.get(g, "atm_irradiated_kap_v", 1))?,
+        kap_v_div_kap_th: real(v.get(g, "atm_irradiated_kap_v_div_kap_th", 1))?,
+    };
+    cfg.surface = Surface::Irradiated(s);
+    Some(Class::Honoured(format!(
+        "MESA's {} at the surface face with the half-cell offsets (star/private/atm_support.f90:736-888, hydro_eqns.f90:857-865); the photosphere is the surface face while tau_factor = P_surf kap / g / (2/3) >= 1 (star_utils.f90:1155-1157)",
+        cfg.surface.describe()
+    )))
+}
+
+/// The `atm_irradiated_*` controls: read under `'irradiated_grey'` with
+/// `'fixed'` opacity, except the iteration's own two.
+fn irradiated_control(v: &dyn Values, name: &str, on: bool) -> Option<Class> {
+    let g = "controls";
+    if !on {
+        return Some(Class::Honoured(
+            "not read: atm_option is not 'irradiated_grey' (atm_support.f90:93-99)".to_owned(),
+        ));
+    }
+    let opacity = text(v.get(g, "atm_irradiated_opacity", 1));
+    Some(match name {
+        "atm_irradiated_opacity" if opacity == "fixed" => Class::Honoured(
+            "the outer cell's opacity at the start of the step (atm_support.f90:771-775)".to_owned(),
+        ),
+        "atm_irradiated_opacity" => refused(
+            name,
+            "only 'fixed' is implemented ('iterated' iterates the opacity with the EOS, atm_support.f90:808-820)",
+        ),
+        "atm_irradiated_errtol" | "atm_irradiated_max_iters" => {
+            Class::Honoured(format!(
+                "not read under atm_irradiated_opacity '{opacity}' (only 'iterated' iterates, atm_support.f90:794-799)"
+            ))
+        }
+        "atm_irradiated_p_surf" => {
+            let p = real(v.get(g, name, 1))?;
+            if p > 0.0 && p.is_finite() {
+                Class::Honoured(format!("P_surf {p} dyn cm^-2 at the base of the atmosphere (atm_support.f90:830)"))
+            } else {
+                refused(name, "must be positive: MESA takes its log (atm_support.f90:830)")
+            }
+        }
+        _ => Class::Honoured(format!("{}", real(v.get(g, name, 1))?)),
+    })
+}
+
 /// The surface boundary (`#2225`): MESA's `atm_option = 'T_tau'` with
 /// one of its four relations, `'fixed'`, `'iterated'` or `'varying'`
 /// opacity and any `Pextra_factor` ([`spyres_next_star::surface`]), or
@@ -1054,10 +1132,19 @@ fn atmosphere(
     let off_table = text(v.get(g, "atm_off_table_option", 1));
     let t_tau = option == "T_tau";
     let tabled = option == "table";
+    let irradiated = option == "irradiated_grey";
     Some(match name {
+        "atm_option" if irradiated => irradiated_grey(v, cfg)?,
+        "atm_irradiated_opacity"
+        | "atm_irradiated_t_eq"
+        | "atm_irradiated_kap_v"
+        | "atm_irradiated_kap_v_div_kap_th"
+        | "atm_irradiated_p_surf"
+        | "atm_irradiated_errtol"
+        | "atm_irradiated_max_iters" => irradiated_control(v, name, irradiated)?,
         "atm_option" if !(t_tau || tabled) => refused(
             "atm_option",
-            "only 'T_tau' and 'table' are implemented (MESA's atmosphere at the surface face with the half-cell offsets)",
+            "only 'T_tau', 'table' and 'irradiated_grey' are implemented (MESA's atmosphere at the surface face with the half-cell offsets)",
         ),
         "atm_option" => match (relation, t_tau_opacity(v, &opacity)?, tau_factor(v)) {
             (_, _, Err(why)) => refused("tau_factor", &why),
@@ -1544,11 +1631,51 @@ fn save_model_controls(name: &str, v: &dyn Values) -> Option<Class> {
     }
 }
 
+/// The controls that set the composition of accreted material
+/// (`adjust_xyz.f90:910-947`, `:1020-1040`).
+fn accretion_composition(name: &str) -> bool {
+    name.starts_with("accretion_")
+        || name.starts_with("z_fraction_")
+        || name == "accrete_same_as_surface"
+        || name == "accrete_given_mass_fractions"
+}
+
+/// The class of an accreted-composition control. MESA reads them only when
+/// mass is added (`adjust_mass.f90:381-388`). With
+/// `accrete_same_as_surface` the added material is the surface's, as the
+/// engine adds it; without it the engine cannot build the composition, so
+/// the run is guarded to stop with an error where mass would be added
+/// ([`StarConfig::accretion_guard`]).
+fn accretion_class(name: &str, v: &dyn Values, cfg: &mut StarConfig) -> Class {
+    let same = flag(v.get("controls", "accrete_same_as_surface", 1));
+    match (name, same) {
+        ("accrete_same_as_surface", Some(true)) => Class::Honoured(
+            "accreted material takes the surface composition, as the \
+             engine adds it (adjust_mass.f90:382-385)"
+                .to_owned(),
+        ),
+        (_, Some(true)) => Class::Inert(
+            "not read with accrete_same_as_surface = .true. \
+             (adjust_mass.f90:382-388)",
+        ),
+        _ => {
+            cfg.accretion_guard = true;
+            Class::Honoured(
+                "guarded: the engine accretes only the surface composition, \
+                 so the run stops with an error where mass would be added \
+                 (adjust_mass.f90:386-388)"
+                    .to_owned(),
+            )
+        }
+    }
+}
+
 /// Every name the rules below look up, so that a test can check each is a
 /// member of its group (a misspelt name would never match).
 pub const NAMED: &[(&str, &str)] = &[
     ("controls", "calculate_brunt_b"),
     ("controls", "accrete_same_as_surface"),
+    ("controls", "accrete_given_mass_fractions"),
     ("controls", "gradt_excess_f1"),
     ("controls", "okay_to_reduce_gradt_excess"),
     ("controls", "d_dsi_factor"),
@@ -1741,6 +1868,13 @@ pub const NAMED: &[(&str, &str)] = &[
     ("controls", "eps_mdot_factor"),
     ("controls", "eps_mdot_leak_frac_factor"),
     ("controls", "atm_option"),
+    ("controls", "atm_irradiated_opacity"),
+    ("controls", "atm_irradiated_t_eq"),
+    ("controls", "atm_irradiated_kap_v"),
+    ("controls", "atm_irradiated_kap_v_div_kap_th"),
+    ("controls", "atm_irradiated_p_surf"),
+    ("controls", "atm_irradiated_errtol"),
+    ("controls", "atm_irradiated_max_iters"),
     ("controls", "atm_table"),
     ("controls", "atm_off_table_option"),
     ("controls", "atm_t_tau_relation"),
@@ -1773,6 +1907,7 @@ pub const NAMED: &[(&str, &str)] = &[
     ("star_job", "save_model_number"),
     ("star_job", "save_model_filename"),
     ("star_job", "mass_in_gm_for_create_initial_model"),
+    ("star_job", "initial_model_relax_num_steps"),
     ("star_job", "radius_in_cm_for_create_initial_model"),
     ("star_job", "remove_initial_center_by_temperature"),
     ("star_job", "remove_center_adjust_l_center"),
@@ -2505,6 +2640,12 @@ pub fn classify(
     if let Some(c) = super::infall::classify(group, name, v, cfg) {
         return Some(c);
     }
+    if let Some(c) = super::irradiation::classify(group, name, v, cfg) {
+        return Some(c);
+    }
+    if let Some(c) = super::core::classify(group, name, v) {
+        return Some(c);
+    }
     if group == "star_job" {
         if let Some(c) = save_model_controls(name, v) {
             return Some(c);
@@ -2536,6 +2677,9 @@ pub fn classify(
                  accrete_same_as_surface = .true.; custom accretion \
                  composition is not supported",
             ));
+        }
+        if accretion_composition(name) {
+            return Some(accretion_class(name, v, cfg));
         }
         if matches!(
             name,
@@ -2695,6 +2839,32 @@ pub fn classify(
                     )),
                 }
             }
+            // `init.f90:1110-1117`: the relax runs only after
+            // `create_initial_model` and only for a positive count.
+            "initial_model_relax_num_steps" => match get(name) {
+                Some(ControlValue::Integer(n))
+                    if flag(get("create_initial_model")) == Some(true) =>
+                {
+                    Some(Class::Honoured(if n > 0 {
+                        format!(
+                            "{n} relax steps after create_initial_model \
+                             (init.f90:1110-1117)"
+                        )
+                    } else {
+                        format!(
+                            "{n}: no relax after create_initial_model \
+                             (init.f90:1111 needs a positive count)"
+                        )
+                    }))
+                }
+                Some(ControlValue::Integer(_)) => Some(Class::Inert(
+                    "read only after create_initial_model (init.f90:1110)",
+                )),
+                _ => Some(refused(
+                    name,
+                    "initial_model_relax_num_steps must be an integer",
+                )),
+            },
             "remove_initial_center_by_temperature" => match real(get(name)) {
                 Some(t) if t.is_finite() && t > 0.0 => {
                     Some(Class::Honoured(format!(
@@ -3189,6 +3359,15 @@ pub fn classify(
                 refused(name, "the remesher holds MESA's default")
             }
         }
+        "merge_if_dlnr_too_small" if remesh => {
+            cfg.mesh_merge_if_dlnr_too_small = flag(get(name))?;
+            Class::Honoured(
+                "a cell thinner than mesh_min_dlnR in ln r, or an innermost \
+                 cell that close to the centre, merges with the cell below \
+                 (mesh_plan.f90:831-837)"
+                    .to_owned(),
+            )
+        }
         "max_center_cell_dq" | "max_surface_cell_dq" if remesh => {
             let q = real(get(name))?;
             if name == "max_surface_cell_dq" {
@@ -3255,6 +3434,18 @@ pub fn classify(
             Class::Honoured(format!(
                 "gap {g:e} of the history's mass_conv_core when it follows the mixing table (core_definition; report.f90:456-475)"
             ))
+        }
+        "max_number_retries" => {
+            let n = real(get(name))?;
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            {
+                cfg.max_number_retries = (n >= 0.0).then_some(n as u64);
+            }
+            Class::Honoured(
+                "the run ends when its retries pass it; no limit below 0 \
+                 (evolve.f90:2259-2264)"
+                    .to_owned(),
+            )
         }
         "max_model_number" => {
             let n = real(get(name))?;
@@ -3388,7 +3579,11 @@ pub fn classify(
         }
         "atm_option" | "atm_t_tau_relation" | "atm_t_tau_opacity"
         | "pextra_factor" | "atm_t_tau_errtol" | "atm_t_tau_max_iters"
-        | "atm_t_tau_max_steps" | "atm_table" | "atm_off_table_option" => {
+        | "atm_t_tau_max_steps" | "atm_table" | "atm_off_table_option"
+        | "atm_irradiated_opacity" | "atm_irradiated_t_eq"
+        | "atm_irradiated_kap_v" | "atm_irradiated_kap_v_div_kap_th"
+        | "atm_irradiated_p_surf" | "atm_irradiated_errtol"
+        | "atm_irradiated_max_iters" => {
             atmosphere(v, cfg, name)?
         }
         "use_gold_tolerances" | "use_gold2_tolerances" => {
@@ -3409,6 +3604,25 @@ pub fn classify(
             } else {
                 refused(n, &format!("set by the case; {why}"))
             }
+        }
+        "eps_nuc_factor" => {
+            // `net.f90:365-372`, and with `dxdt_nuc_factor` also `0` the
+            // network is skipped (`net.f90:59`, `:180`).
+            cfg.eps_nuc_factor = real(get(name))?;
+            Class::Honoured(format!(
+                "applied to eps_nuc, its partials and categories \
+                 (net.f90:365-372): {}",
+                cfg.eps_nuc_factor
+            ))
+        }
+        "non_nuc_neu_factor" => {
+            // `neu.f90:67`, `:106`, `micro.f90:227`.
+            cfg.non_nuc_neu_factor = real(get(name))?;
+            Class::Honoured(format!(
+                "applied to the thermal neutrino loss; none at or below 0 \
+                 (neu.f90:67, :106): {}",
+                cfg.non_nuc_neu_factor
+            ))
         }
         n if UNIT_FACTORS.contains(&n) => {
             #[allow(clippy::float_cmp)]

@@ -68,6 +68,9 @@ pub struct CompiledNetwork {
     props: SpeciesProps,
     species: Vec<SpeciesInfo>,
     rate_factors: Vec<f64>,
+    /// MESA's `eps_nuc_factor` and `dxdt_nuc_factor` on the outputs
+    /// ([`CompiledNetwork::set_output_factors`]); `[1, 1]` by default.
+    out_factors: [f64; 2],
 }
 
 #[derive(Debug)]
@@ -240,6 +243,7 @@ impl CompiledNetwork {
             props,
             species,
             rate_factors,
+            out_factors: [1.0, 1.0],
         })
     }
 
@@ -290,6 +294,62 @@ impl CompiledNetwork {
             Kind::General(n) => n.set_log_tcut(lo, lim),
             Kind::Approx21(n) => n.set_log_tcut(lo, lim),
         }
+    }
+
+    /// Sets MESA's `eps_nuc_factor` and `dxdt_nuc_factor`
+    /// (`star/private/net.f90:365-378`): every evaluation multiplies
+    /// `eps_nuc`, its `ln T`, `ln rho` and composition partials and the
+    /// categories by `eps`, and `dY/dt`, its partials and the Jacobian by
+    /// `dxdt`; the reaction neutrino loss is left as it is. With both `0`
+    /// the network is not evaluated and every output is `0`, the
+    /// reaction neutrino loss included (`net.f90:59-76`, `:180`). The
+    /// default `[1, 1]` multiplies nothing.
+    pub fn set_output_factors(&mut self, eps: f64, dxdt: f64) {
+        self.out_factors = [eps, dxdt];
+    }
+
+    /// MESA's `eps_nuc_factor` and `dxdt_nuc_factor`
+    /// ([`CompiledNetwork::set_output_factors`]).
+    #[must_use]
+    pub fn output_factors(&self) -> [f64; 2] {
+        self.out_factors
+    }
+
+    /// Whether both output factors are `0`, so MESA skips the network
+    /// (`star/private/net.f90:59`, `:180`).
+    #[allow(clippy::float_cmp)] // MESA tests exactly 0
+    fn skipped(&self) -> bool {
+        self.out_factors == [0.0, 0.0]
+    }
+
+    /// Whether an output factor is not `1` (`net.f90:366`, `:374`).
+    #[allow(clippy::float_cmp)] // MESA tests exactly 1
+    fn scaled(&self) -> bool {
+        self.out_factors != [1.0, 1.0]
+    }
+
+    /// Multiplies the energy outputs by `eps_nuc_factor`
+    /// (`star/private/net.f90:366-372`).
+    fn scale_eps(
+        &self,
+        eps: &mut [f64; 3],
+        d_eps_dy: &mut [f64],
+        cats: &mut [f64; NUM_EPS_CATEGORIES],
+    ) {
+        #[allow(clippy::float_cmp)] // MESA tests exactly 1
+        if self.out_factors[0] != 1.0 {
+            let f = self.out_factors[0];
+            for v in eps.iter_mut().chain(d_eps_dy).chain(cats.iter_mut()) {
+                *v *= f;
+            }
+        }
+    }
+
+    /// The `dxdt_nuc_factor` of `dY/dt` and its partials, or `None` at
+    /// `1` (`star/private/net.f90:374-379`).
+    #[allow(clippy::float_cmp)] // MESA tests exactly 1
+    fn dxdt_factor(&self) -> Option<f64> {
+        (self.out_factors[1] != 1.0).then_some(self.out_factors[1])
     }
 
     /// Sets the fake Fe56 electron-capture factor and its threshold
@@ -569,6 +629,10 @@ impl CompiledNetwork {
         eta: [f64; 3],
         fill: Fill,
     ) -> Result<(f64, f64), CompileError> {
+        if self.skipped() {
+            // Not evaluated (`net.f90:59`, `:180`); the writers give 0.
+            return Ok((Exact::exp(ln_t), Exact::exp(ln_rho)));
+        }
         match P::ARITHMETIC {
             Arithmetic::Exact => self
                 .eval_with::<Exact>(ws, x, ln_rho, ln_t, abar, zbar, eta, fill),
@@ -711,6 +775,73 @@ impl CompiledNetwork {
         extra: Option<&mut ZoneNet>,
     ) {
         let ni = self.ni;
+        if self.skipped() {
+            *eps = [0.0; 3];
+            for i in 0..ni {
+                dydt[i * n + k] = 0.0;
+            }
+            jac[..ni * ni].fill(0.0);
+            if let Some(z) = extra {
+                z.eps_neu_total = 0.0;
+                z.d_eps_neu_dy.clear();
+                z.d_eps_neu_dy.resize(ni, 0.0);
+                z.cats = [0.0; NUM_EPS_CATEGORIES];
+                z.d_eps_dy[..ni].fill(0.0);
+                z.d_dydt_d_ln_t[..ni].fill(0.0);
+                z.d_dydt_d_ln_rho[..ni].fill(0.0);
+            }
+            return;
+        }
+        let mut extra = extra;
+        self.write_raw(
+            ws,
+            (t, rho),
+            eps,
+            dydt,
+            k,
+            n,
+            jac,
+            extra.as_deref_mut(),
+        );
+        if !self.scaled() {
+            return;
+        }
+        let mut no_cats = [0.0; NUM_EPS_CATEGORIES];
+        match extra.as_deref_mut() {
+            Some(z) => self.scale_eps(eps, &mut z.d_eps_dy, &mut z.cats),
+            None => self.scale_eps(eps, &mut [], &mut no_cats),
+        }
+        if let Some(f) = self.dxdt_factor() {
+            for i in 0..ni {
+                dydt[i * n + k] *= f;
+            }
+            for v in &mut jac[..ni * ni] {
+                *v *= f;
+            }
+            if let Some(z) = extra {
+                for v in
+                    z.d_dydt_d_ln_t.iter_mut().chain(&mut z.d_dydt_d_ln_rho)
+                {
+                    *v *= f;
+                }
+            }
+        }
+    }
+
+    /// [`CompiledNetwork::write`] before the output factors.
+    #[allow(clippy::too_many_arguments)]
+    fn write_raw(
+        &self,
+        ws: &NetWorkspace,
+        (t, rho): (f64, f64),
+        eps: &mut [f64; 3],
+        dydt: &mut [f64],
+        k: usize,
+        n: usize,
+        jac: &mut [f64],
+        extra: Option<&mut ZoneNet>,
+    ) {
+        let ni = self.ni;
         let a = &self.props.a;
         match (&self.net, ws) {
             (Kind::General(net), NetWorkspace::General(w)) => {
@@ -762,6 +893,20 @@ impl CompiledNetwork {
     /// d/d ln T, d/d ln rho), the reaction neutrino loss and the
     /// categories, as [`CompiledNetwork::write`] forms them.
     fn write_eps(
+        &self,
+        ws: &NetWorkspace,
+        t_rho: (f64, f64),
+    ) -> ([f64; 3], f64, [f64; NUM_EPS_CATEGORIES]) {
+        if self.skipped() {
+            return ([0.0; 3], 0.0, [0.0; NUM_EPS_CATEGORIES]);
+        }
+        let (mut eps, neu, mut cats) = Self::write_eps_raw(ws, t_rho);
+        self.scale_eps(&mut eps, &mut [], &mut cats);
+        (eps, neu, cats)
+    }
+
+    /// [`CompiledNetwork::write_eps`] before the output factors.
+    fn write_eps_raw(
         ws: &NetWorkspace,
         (t, rho): (f64, f64),
     ) -> ([f64; 3], f64, [f64; NUM_EPS_CATEGORIES]) {
@@ -827,7 +972,9 @@ impl CompiledNetwork {
     /// general network leaves out its Jacobian, `d eps / dY` and the `T`
     /// and `rho` partials ([`CompiledNet::eval_rates`]); an `approx21`
     /// network forms its energy outputs without the Jacobian
-    /// ([`A21Net::eval_eps`]).
+    /// ([`A21Net::eval_eps`]). With output factors other than `1`
+    /// ([`CompiledNetwork::set_output_factors`]) it is
+    /// [`CompiledNetwork::eval_zone`].
     ///
     /// # Errors
     /// As [`CompiledNetwork::eval_zone`].
@@ -843,6 +990,11 @@ impl CompiledNetwork {
         eta: [f64; 3],
         out: &mut ZoneNet,
     ) -> Result<(), CompileError> {
+        if self.scaled() {
+            // The output factors act in `write`: the full evaluation.
+            return self
+                .eval_zone::<P>(ws, x, ln_rho, ln_t, abar, zbar, eta, out);
+        }
         self.eval_ws_mode::<P>(
             ws,
             x,
@@ -898,7 +1050,8 @@ impl CompiledNetwork {
     /// the same bits (#2228); its other fields are left as they were in
     /// release builds and set to `NaN` in debug builds. An
     /// `approx21` network with `Consistent` semantics forms only these
-    /// ([`A21Net::eval_compose`]); other networks evaluate everything.
+    /// ([`A21Net::eval_compose`]); other networks, and output factors
+    /// other than `1`, evaluate everything.
     ///
     /// # Errors
     /// As [`CompiledNetwork::eval_zone`].
@@ -914,7 +1067,7 @@ impl CompiledNetwork {
         eta: [f64; 3],
         out: &mut ZoneNet,
     ) -> Result<(), CompileError> {
-        if !matches!(ws, NetWorkspace::Approx21(_)) {
+        if !matches!(ws, NetWorkspace::Approx21(_)) || self.scaled() {
             return self
                 .eval_zone::<P>(ws, x, ln_rho, ln_t, abar, zbar, eta, out);
         }
@@ -1204,8 +1357,7 @@ impl<P: MathPolicy> Provider<P> for EpsOnly {
                         provider: NAME,
                         message: e.0,
                     })?;
-                (mz.eps, mz.eps_neu, mz.cats) =
-                    CompiledNetwork::write_eps(ws, t_rho);
+                (mz.eps, mz.eps_neu, mz.cats) = net.write_eps(ws, t_rho);
                 mz.key.clone_from(key);
             }
             out.eps_nuc.val[k] = mz.eps[0];

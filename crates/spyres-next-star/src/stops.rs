@@ -66,6 +66,9 @@ pub enum Quantity {
     LogTeff,
     /// `log_surface_luminosity`: `log10(L(1)/Lsun)`.
     LogL,
+    /// `log_surface_pressure`: `lnPeos(1)/ln10`, the outer cell's EOS
+    /// pressure (`do_one_utils.f90:649`).
+    LogSurfP,
     /// `power_nuc_burn` (Lsun).
     PowerNuc,
     /// `power_h_burn` (Lsun).
@@ -93,6 +96,7 @@ impl Quantity {
         !matches!(
             self,
             Self::PowerNuc
+                | Self::LogSurfP
                 | Self::PowerH
                 | Self::PowerHe
                 | Self::LnucDivL
@@ -217,6 +221,8 @@ pub const KINDS: &[Kind] = &[
     k("teff_upper_limit", 962, AtLeast, Compare),
     k("log_teff_lower_limit", 1005, AtMost, Compare),
     k("log_teff_upper_limit", 1009, AtLeast, Compare),
+    k("log_psurf_lower_limit", 1029, AtMost, Compare),
+    k("log_psurf_upper_limit", 1033, AtLeast, Compare),
     k("log_l_lower_limit", 1045, AtMost, Compare),
     k("log_l_upper_limit", 1049, AtLeast, Compare),
     k("power_nuc_burn_upper_limit", 1061, AtLeast, Compare),
@@ -274,6 +280,7 @@ impl Kind {
             _ if c.starts_with("teff") => Q::Teff,
             _ if c.starts_with("log_teff") => Q::LogTeff,
             _ if c.starts_with("log_l_") => Q::LogL,
+            _ if c.starts_with("log_psurf") => Q::LogSurfP,
             _ if c.starts_with("power_nuc") => Q::PowerNuc,
             _ if c.starts_with("power_h_") => Q::PowerH,
             _ => Q::PowerHe,
@@ -668,6 +675,9 @@ pub struct StateMeasure<'a> {
     state: &'a State,
     /// `sum dm eps_nuc` (erg s^-1) of the accepted state; `None` on a try.
     lnuc: Option<f64>,
+    /// `ln P` of the outer cell from the accepted state's evaluation;
+    /// `None` on a try.
+    ln_p_surf: Option<f64>,
     /// `|cumulative_energy_error / total_energy|`, or why it is not
     /// measured; `None` on a try.
     rel_run_e_err: Option<Result<f64, String>>,
@@ -688,6 +698,7 @@ impl<'a> StateMeasure<'a> {
             report: Report::new(state, species, &[], ctl),
             state,
             lnuc: None,
+            ln_p_surf: None,
             rel_run_e_err: None,
             rel_step_e_err: None,
         }
@@ -695,14 +706,14 @@ impl<'a> StateMeasure<'a> {
 
     /// The quantities of the accepted state, with the network output of
     /// its evaluation (`eps_nuc` per cell, erg g^-1 s^-1, and the category
-    /// powers, [`Report::new`]) and the run's and the step's relative
-    /// energy errors.
+    /// powers, [`Report::new`]), the outer cell's `ln P` from it, and the
+    /// run's and the step's relative energy errors.
     #[must_use]
     pub fn accepted(
         state: &'a State,
         species: &'a Species,
         ctl: ReportControls,
-        (eps_nuc, eps_cats): (&[f64], &'a [f64]),
+        (eps_nuc, eps_cats, ln_p_surf): (&[f64], &'a [f64], f64),
         (rel_run_e_err, rel_step_e_err): (
             Result<f64, String>,
             Result<f64, String>,
@@ -713,6 +724,7 @@ impl<'a> StateMeasure<'a> {
             report: Report::new(state, species, eps_cats, ctl),
             state,
             lnuc: Some(lnuc),
+            ln_p_surf: Some(ln_p_surf),
             rel_run_e_err: Some(rel_run_e_err),
             rel_step_e_err: Some(rel_step_e_err),
         }
@@ -750,6 +762,9 @@ impl Measure for StateMeasure<'_> {
             Quantity::Teff => Exact::exp(0.25 * Exact::ln(self.teff4())),
             Quantity::LogTeff => 0.25 * Exact::log10(self.teff4()),
             Quantity::LogL => Exact::log10(s.lum[0] / L_SUN),
+            Quantity::LogSurfP => {
+                self.ln_p_surf.ok_or(Unmeasured::NotInPhase)? / LN10
+            }
             Quantity::CenterAvgX(j) => self.report.center_avg_x(Some(j)),
             Quantity::PowerNuc => {
                 self.lnuc.ok_or(Unmeasured::NotInPhase)? / L_SUN

@@ -345,6 +345,7 @@ impl StarNetwork {
         net.set_max_safe_logt(cfg.max_safe_logt_for_rates);
         let (ff, min_t) = cfg.fe56ec;
         net.set_fe56ec(ff, min_t);
+        net.set_output_factors(cfg.eps_nuc_factor, cfg.dxdt_nuc_factor);
         Self::new(net)
     }
 }

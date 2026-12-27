@@ -98,7 +98,10 @@ fn engine_with(premix: bool, form: EnergyForm) -> StarEngine {
     cfg.start_energy = spyres_next_star::recipe::StartEnergy::Held;
     cfg.energy_form = spyres_next_star::physics::EnergyForm::TotalEnergy;
     cfg.time_centered_local_work = false;
-    cfg.premix = premix.then_some(PremixSettings { heating: true });
+    cfg.premix = premix.then_some(PremixSettings {
+        heating: true,
+        lazy: true,
+    });
     cfg.energy_form = form;
     let micro = Micro::new(&cfg).expect("microphysics");
     let comps = cfg.components(

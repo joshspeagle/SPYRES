@@ -79,6 +79,11 @@ pub struct JMassChange {
     /// `s% angular_momentum_removed` as the change set it
     /// (g cm^2 s^-1).
     pub j_removed: f64,
+    /// The angular momentum the star lost (g cm^2 s^-1): `actual_J_lost`
+    /// when `adjust_J_lost` scaled `j_rot` (`:1519-1521`), otherwise
+    /// [`Self::j_removed`]; the try's angular-momentum ledger reads it
+    /// ([`crate::rotation::JLedger`]).
+    pub j_lost: f64,
     /// `s% adjust_J_q` as `adjust_J_lost` set it: the `q` above which it
     /// scaled `j_rot` (`1` when it had nothing to do); `None` with
     /// `do_adjust_J_lost` off, where MESA leaves the value unchanged. The
@@ -126,6 +131,7 @@ pub fn carry_j_rot(
     if c.delta_m == 0.0 {
         return Ok(JMassChange {
             j_removed: 0.0,
+            j_lost: 0.0,
             adjust_j_q: None,
             overshoots: 0,
         });
@@ -141,19 +147,16 @@ pub fn carry_j_rot(
     let starting_j_rot_surf = j_rot[0];
     let j_removed = angular_momentum_removed(c.old_dm, j_rot, c.delta_m);
     let overshoots = set_omega_adjust_mass(j_rot, c)?;
-    let adjust_j_q = if controls.do_adjust {
-        Some(adjust_j_lost(
-            j_rot,
-            c,
-            starting_j_rot_surf,
-            j_removed,
-            controls,
-        )?)
+    let (adjust_j_q, j_lost) = if controls.do_adjust {
+        let (q, lost) =
+            adjust_j_lost(j_rot, c, starting_j_rot_surf, j_removed, controls)?;
+        (Some(q), lost)
     } else {
-        None
+        (None, j_removed)
     };
     Ok(JMassChange {
         j_removed,
+        j_lost,
         adjust_j_q,
         overshoots,
     })
@@ -385,7 +388,9 @@ impl Intervals<'_> {
 /// `adjust_J_lost` (`:1476-1571`): `j_rot` above `q = adjust_J_q` scaled
 /// by `frac (q - adjust_J_q) + 1`, so that the star loses
 /// `adjust_J_fraction * mass_lost * j_rot_surf` with
-/// the rest from `angular_momentum_removed`; returns `adjust_J_q`.
+/// the rest from `angular_momentum_removed`; returns `adjust_J_q` and the
+/// angular momentum lost (`actual_J_lost`, or `j_removed` when it had
+/// nothing to do).
 #[allow(clippy::similar_names)]
 fn adjust_j_lost(
     j_rot: &mut [f64],
@@ -393,18 +398,18 @@ fn adjust_j_lost(
     starting_j_rot_surf: f64,
     j_removed: f64,
     ctl: &JLostControls,
-) -> Result<f64, String> {
+) -> Result<(f64, f64), String> {
     let nz = j_rot.len();
     // `mass_lost = s% mstar_old - s% mstar` (`:1491`).
     let mass_lost = c.old_mstar - c.new_mstar;
     if mass_lost <= 0.0 {
-        return Ok(1.0);
+        return Ok((1.0, j_removed));
     }
     let actual_j_lost = ctl.fraction * mass_lost * starting_j_rot_surf
         + (1.0 - ctl.fraction) * j_removed;
     let delta_j = actual_j_lost - j_removed;
     if delta_j == 0.0 {
-        return Ok(1.0);
+        return Ok((1.0, actual_j_lost));
     }
     let (mut dm00, mut j) = (0.0_f64, 0.0_f64);
     let mut last_k = nz - 1;
@@ -440,7 +445,7 @@ fn adjust_j_lost(
     if let Some(k) = j_rot.iter().position(|v| !v.is_finite()) {
         return Err(format!("adjust_J_lost: j_rot({}) = {}", k + 1, j_rot[k]));
     }
-    Ok(qlast)
+    Ok((qlast, actual_j_lost))
 }
 
 /// `j_rot` (cm^2 s^-1) on a remeshed mesh, as MESA's `adjust_omega` and

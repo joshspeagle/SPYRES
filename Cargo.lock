@@ -973,6 +973,7 @@ name = "spyres-next-star"
 version = "0.1.0"
 dependencies = [
  "rayon",
+ "spyres-atm",
  "spyres-autodiff",
  "spyres-chem",
  "spyres-const",

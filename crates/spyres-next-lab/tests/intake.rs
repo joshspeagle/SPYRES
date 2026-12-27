@@ -1418,8 +1418,61 @@ fn the_atmosphere_is_taken_for_t_tau_fixed_and_refused_otherwise() {
     // boundary stays grey.
     for (controls, key) in [
         ("  atm_T_tau_opacity = 'bogus'\n", "atm_t_tau_opacity"),
-        ("  atm_option = 'irradiated_grey'\n", "atm_option"),
         ("  atm_T_tau_relation = 'Bogus'\n", "atm_t_tau_relation"),
+    ] {
+        let c = read(controls);
+        let refused = c.report.refused_keys();
+        assert!(refused.contains(key), "{controls}: {refused:?}");
+        assert_eq!(c.config.surface, Surface::Grey, "{controls}");
+    }
+}
+
+#[test]
+fn the_irradiated_grey_atmosphere_is_taken_with_fixed_opacity_and_refused_otherwise(
+) {
+    use spyres_next_star::surface::Surface;
+    let head = |controls: &str| {
+        format!("&star_job\n/\n&controls\n{controls}/\n&kap\n  Zbase = 0.02\n/\n&eos\n/\n")
+    };
+    let read = |controls: &str| {
+        let s = Scratch::new("atm_irr", &[("head", &head(controls))]);
+        CaseConfig::read(&s.path("head"), &inputs()).unwrap()
+    };
+    // MESA's own values for the controls the boundary reads
+    // (`atm_support.f90:736-888`); 'fixed' is the default opacity
+    // (controls.defaults).
+    let c = read(
+        "  atm_option = 'irradiated_grey'\n  atm_irradiated_T_eq = 1500\n  \
+         atm_irradiated_P_surf = 1d6\n  atm_irradiated_kap_v = 4d-3\n  \
+         atm_irradiated_kap_v_div_kap_th = 0\n",
+    );
+    assert!(
+        c.report
+            .refused_keys()
+            .iter()
+            .all(|k| !k.starts_with("atm")),
+        "{:?}",
+        c.report.refused_keys()
+    );
+    let Surface::Irradiated(irr) = &c.config.surface else {
+        panic!("{:?}", c.config.surface);
+    };
+    assert_eq!(
+        (irr.t_eq, irr.p_surf, irr.kap_v, irr.kap_v_div_kap_th),
+        (1500.0, 1e6, 4e-3, 0.0)
+    );
+    // The iterated opacity and a non-positive surface pressure are not
+    // taken, under their own names, and the boundary stays grey.
+    for (controls, key) in [
+        (
+            "  atm_option = 'irradiated_grey'\n  \
+             atm_irradiated_opacity = 'iterated'\n",
+            "atm_irradiated_opacity",
+        ),
+        (
+            "  atm_option = 'irradiated_grey'\n  atm_irradiated_P_surf = 0\n",
+            "atm_irradiated_p_surf",
+        ),
     ] {
         let c = read(controls);
         let refused = c.report.refused_keys();
@@ -2430,10 +2483,17 @@ fn nonactive_g18_b2_keys_are_inert_only_when_unused_and_not_paired() {
         }
     }
 
-    // mix_factor and dxdt_nuc_factor are no longer paired-refusal phantoms.
-    for (tag, set_key, other_key) in [
-        ("nonactive_mix_only", "mix_factor", "dxdt_nuc_factor"),
-        ("nonactive_dxdt_only", "dxdt_nuc_factor", "mix_factor"),
+    // mix_factor and dxdt_nuc_factor are no longer paired-refusal phantoms;
+    // dxdt_nuc_factor = 0 is applied by the network (net.f90:374-379), so
+    // it is not refused either.
+    for (tag, set_key, other_key, set_refused) in [
+        ("nonactive_mix_only", "mix_factor", "dxdt_nuc_factor", true),
+        (
+            "nonactive_dxdt_only",
+            "dxdt_nuc_factor",
+            "mix_factor",
+            false,
+        ),
     ] {
         let s = Scratch::new(
             tag,
@@ -2447,7 +2507,11 @@ fn nonactive_g18_b2_keys_are_inert_only_when_unused_and_not_paired() {
         );
         let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
         let refused = c.report.refused_keys();
-        assert!(refused.contains(set_key), "{tag}: {refused:?}");
+        assert_eq!(
+            refused.contains(set_key),
+            set_refused,
+            "{tag}: {refused:?}"
+        );
         assert!(!refused.contains(other_key), "{tag}: {refused:?}");
     }
 }
@@ -2751,4 +2815,90 @@ fn save_model_controls_are_classified_and_parsed() {
         .refused_keys()
         .contains("save_model_when_terminate"));
     assert!(c_bad.save_model_spec().is_err());
+}
+
+/// The make_env controls: the nuclear and neutrino factors set the run
+/// (`net.f90:59`, `:180`, `:365-379`, `neu.f90:67`, `:106`), and with
+/// both nuclear factors `0` `max_abar_for_burning` has no effect;
+/// `max_number_retries` and `merge_if_dlnR_too_small` are taken; an
+/// accreted composition other than the surface's guards the run against
+/// adding mass, and with `accrete_same_as_surface` the rest are inert.
+#[test]
+fn make_env_factors_retries_merge_and_accretion_are_classified() {
+    use spyres_next_lab::intake::Class;
+    let read = |tag: &str, ctrl: &str| {
+        let s = Scratch::new(
+            tag,
+            &[(
+                "head",
+                &format!(
+                    "&star_job\n/\n&eos\n/\n&kap\n  Zbase = 0.02\n/\n\
+                     &controls\n{ctrl}/\n"
+                ),
+            )],
+        );
+        CaseConfig::read(&s.path("head"), &inputs()).unwrap()
+    };
+    let class = |c: &CaseConfig, name: &str| {
+        c.report
+            .lines
+            .iter()
+            .find(|l| l.group == "controls" && l.name == name)
+            .unwrap_or_else(|| panic!("missing &controls {name}"))
+            .class
+            .clone()
+    };
+    let c = read(
+        "menv_on",
+        "  eps_nuc_factor = 0\n  dxdt_nuc_factor = 0\n  \
+         non_nuc_neu_factor = 0\n  max_abar_for_burning = 55\n  \
+         max_number_retries = 20\n  merge_if_dlnR_too_small = .true.\n  \
+         accrete_same_as_surface = .false.\n  accretion_zfracs = 0\n  \
+         z_fraction_fe = 1d0\n",
+    );
+    // The scratch case has no extras file, which the gate refuses.
+    let refused = c.report.refused_keys();
+    assert!(
+        refused.iter().all(|k| k == "run_star_extras"),
+        "{refused:?}"
+    );
+    let cfg = &c.config;
+    assert_eq!(
+        [
+            cfg.eps_nuc_factor,
+            cfg.dxdt_nuc_factor,
+            cfg.non_nuc_neu_factor
+        ],
+        [0.0; 3]
+    );
+    assert_eq!(cfg.max_number_retries, Some(20));
+    assert!(cfg.mesh_merge_if_dlnr_too_small);
+    assert!(cfg
+        .not_reached
+        .iter()
+        .all(|g| g.control != "max_abar_for_burning"));
+    assert!(matches!(
+        class(&c, "max_abar_for_burning"),
+        Class::Honoured(_)
+    ));
+    assert!(cfg.accretion_guard);
+    for n in [
+        "accrete_same_as_surface",
+        "accretion_zfracs",
+        "z_fraction_fe",
+    ] {
+        assert!(matches!(class(&c, n), Class::Honoured(_)), "{n}");
+    }
+
+    // Burning on: max_abar_for_burning keeps its run-time test; the default
+    // accretion takes the surface composition, so no guard.
+    let c = read("menv_burn", "  max_abar_for_burning = 55\n");
+    assert!(c
+        .config
+        .not_reached
+        .iter()
+        .any(|g| g.control == "max_abar_for_burning"));
+    assert_eq!(c.config.max_number_retries, None);
+    assert!(!c.config.accretion_guard);
+    assert!(matches!(class(&c, "z_fraction_fe"), Class::Inert(_)));
 }

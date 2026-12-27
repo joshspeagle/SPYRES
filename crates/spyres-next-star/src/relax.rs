@@ -128,6 +128,9 @@ pub struct RelaxEdit {
     /// External mass-change rate (`Msun yr^-1`, positive for accretion,
     /// negative for loss; `0.0` clears it).
     pub mass_change_msun_yr: Option<f64>,
+    /// New values of the relax run's live controls for the next step
+    /// ([`RelaxControls::live`]).
+    pub live: Option<crate::irradiation::LiveValues>,
 }
 
 /// What [`RelaxOp::check`] decides.
@@ -278,6 +281,7 @@ impl StarHooks for Driver<'_> {
             state: edit.state,
             max_dt: edit.max_dt,
             mass_change_msun_yr: edit.mass_change_msun_yr,
+            live: edit.live,
         };
         let end = match action {
             RelaxAction::KeepGoing
@@ -315,6 +319,9 @@ fn relax_config(
 ) -> (StarConfig, Vec<String>) {
     let mut c = cfg.clone();
     let mut swapped = Vec::new();
+    // The relax counts its own retries against `relax_max_number_retries`
+    // in place of `max_number_retries` (`relax.f90:3990`, `Driver`).
+    c.max_number_retries = None;
     // `mix_factor = 0` (`relax.f90:372`, `:605`): no face mixes the
     // composition, and with the burn off the composition limits skip.
     c.mix_composition = ctl.mixing;

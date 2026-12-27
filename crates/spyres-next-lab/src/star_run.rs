@@ -154,6 +154,67 @@ fn frozen_dts(
     Ok(out)
 }
 
+/// The relaxes of `tau_factor` and the irradiation of a start from a saved
+/// model, in MESA's order (`star/job/run_star_support.f90:2542-2566`).
+/// `cfg` holds the run's controls, already at the relaxes' targets
+/// ([`crate::intake`]); each relax starts from the values before it.
+///
+/// # Errors
+/// A relax that refuses its start or fails.
+fn relax_surface(
+    cfg: &StarConfig,
+    spec: &crate::intake::start::RelaxSurfaceSpec,
+    loaded: &mut spyres_next_star::init_mod::LoadedModel,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use spyres_next_star::relax::RelaxOp;
+    use spyres_next_star::relax_surface::{RelaxIrradiation, RelaxTauFactor};
+    let mut ops: Vec<Box<dyn RelaxOp>> = Vec::new();
+    // The relax of `tau_factor` runs with the irradiation before any relax
+    // of it.
+    let mut relax_cfg = cfg.clone();
+    if let Some(i) = &spec.irradiation {
+        relax_cfg.irradiation = i.old;
+    }
+    if let Some(c) = spec.core {
+        ops.push(Box::new(c));
+    }
+    if let Some((start, target, dlog)) = spec.tau_factor {
+        ops.push(Box::new(RelaxTauFactor::new(start, target, dlog)?));
+    }
+    if let Some(i) = &spec.irradiation {
+        ops.push(Box::new(RelaxIrradiation::new(
+            i.old,
+            i.target,
+            i.min_steps,
+            i.max_yrs_dt,
+        )?));
+    }
+    for mut op in ops {
+        let (ro, end_cfg) = spyres_next_star::relax::relax::<Exact>(
+            &relax_cfg,
+            loaded.state.clone(),
+            op.as_mut(),
+        )?;
+        eprintln!(
+            "relax {}: {} steps, {} retries, wall {:.2} s ({})",
+            op.name(),
+            ro.steps,
+            ro.retries.budget
+                + ro.retries.solve
+                + ro.retries.evaluation
+                + ro.retries.event
+                + ro.retries.hook
+                + ro.retries.limit,
+            ro.wall_s,
+            ro.stop
+        );
+        loaded.state = ro.final_state;
+        loaded.dt_next = Some(loaded.state.dt);
+        relax_cfg = end_cfg;
+    }
+    Ok(())
+}
+
 /// The `star_run` command: reads its arguments and `STAR_*` variables
 /// from the process and runs (module docs), with no case hooks.
 ///
@@ -581,6 +642,7 @@ pub fn run_with(
                 loaded.state = ro.final_state;
                 loaded.dt_next = Some(loaded.state.dt);
             }
+            relax_surface(&cfg, &spec.relax_surface, &mut loaded)?;
             Some(loaded)
         }
         Some(crate::intake::start::StartSource::Zams { spec, .. }) => {
@@ -730,6 +792,24 @@ pub fn run_with(
     // total-energy form (default 0.05; 0 keeps internal energy alone).
     if let Some(cap) = env.f64("STAR_REMESH_PE_CAP")? {
         cfg.mesh_max_rel_delta_ie = cap;
+    }
+    // `STAR_PREMIX_LAZY=0` (lab, `#2225`): premixing on its exact path,
+    // to check the fast path against it in one run.
+    if let Some(p) = cfg.premix.as_mut() {
+        p.lazy = env.flag("STAR_PREMIX_LAZY", p.lazy)?;
+    }
+    // `STAR_REMESH_DEGENERATE=off|pe|mesa` (lab, `#2225`): the remap of
+    // split and merged cells whose old cell is degenerate
+    // (`spyres_next_star::remesh::DegenerateRemap`); unset: off.
+    if let Some(w) =
+        env.word("STAR_REMESH_DEGENERATE", &["off", "pe", "mesa"])?
+    {
+        use spyres_next_star::remesh::DegenerateRemap;
+        cfg.mesh_degenerate = match w.as_str() {
+            "pe" => DegenerateRemap::Pe,
+            "mesa" => DegenerateRemap::Mesa,
+            _ => DegenerateRemap::Off,
+        };
     }
     // `STAR_PREDICT=0|1`, `STAR_ONE=0|1` (lab, `#2225`): the starting
     // guess; unset keeps the default (prediction with the one-iteration
@@ -1025,6 +1105,12 @@ pub fn run_with(
     // `STAR_MESH_PLANNER=mesa` (lab, `#2225`): MESA's mesh planner.
     if let Some(p) = env.word("STAR_MESH_PLANNER", &["targets", "mesa"])? {
         cfg.mesh_mesa_planner = p == "mesa";
+    }
+    // `STAR_MESH_NO_SPLIT_THIN=1` (lab): MESA's guard against splitting a
+    // cell thinner than `2 mesh_min_dlnR` (`adjust_mesh.f90:231-234`) in
+    // the targets planner.
+    if env.vars.contains_key("STAR_MESH_NO_SPLIT_THIN") {
+        cfg.mesh_no_split_thin = on("STAR_MESH_NO_SPLIT_THIN")?;
     }
     // `STAR_SINGLETONS=1` (lab probe, `#2222`).
     if env.vars.contains_key("STAR_SINGLETONS") {
@@ -1450,7 +1536,7 @@ pub fn run_with(
         };
         let _ = write!(steps_tsv, "\t{name}_{unit}");
     }
-    steps_tsv.push_str("\trow_ms\trow_guarded\trow_sampled\trow_sample_eps\trow_sample_micro\tstep_energy_err\tremap_dE_int\tremap_dE_grav\tremap_dm\tremap_dX\tnuc_struct_erg\tnuc_comp_erg\tpost_ms\trow_glc_calls\ttile_n\ttile_cpu_ms\ttile_wall_ms\teval_backoffs\tdiagnostics\n");
+    steps_tsv.push_str("\trow_ms\trow_guarded\trow_sampled\trow_sample_eps\trow_sample_micro\tstep_energy_err\tremap_dE_int\tremap_dE_grav\tremap_dm\tremap_dX\tnuc_struct_erg\tnuc_comp_erg\tpost_ms\trow_glc_calls\ttile_n\ttile_cpu_ms\ttile_wall_ms\teval_backoffs\tJ_rel_err\tdiagnostics\n");
     let write_profile = |s: &spyres_next_engine::state::State,
                          force: bool,
                          brunt_n2_comp: Option<&[f64]>|
@@ -1868,6 +1954,12 @@ pub fn run_with(
                 rec.tiles.wall_s * 1e3,
                 rec.eval_backoffs
             );
+            // With rotation, the step's relative angular-momentum error
+            // `(J_end - (J_start - J_lost)) / J_start`; nan without.
+            let j_err = rec
+                .angular_momentum
+                .map_or(f64::NAN, |(j0, lost, j1)| (j1 - (j0 - lost)) / j0);
+            let _ = write!(steps_tsv, "\t{j_err:.3e}");
             let d: Vec<String> = spyres_next_star::diag::take()
                 .into_iter()
                 .map(|(k, v)| format!("{k}: {v}"))
@@ -2667,6 +2759,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_MESH_DELTA", Form::Real),
     ("STAR_MESH_MESA", Form::Flag),
     ("STAR_MESH_PLANNER", Form::Words(&["targets", "mesa"])),
+    ("STAR_MESH_NO_SPLIT_THIN", Form::Flag),
     ("STAR_TDC_HOLD", Form::Flag),
     ("STAR_TDC_HOLD_AFTER", Form::Count),
     ("STAR_MESH_MIN_XA", Form::Real),
@@ -2687,10 +2780,15 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_PASS_TRIGGER", Form::Real),
     ("STAR_PREDICT", Form::Flag),
     ("STAR_PRELOAD", Form::Flag),
+    ("STAR_PREMIX_LAZY", Form::Flag),
     ("STAR_PROFILE_INTERVAL", Form::Count),
     ("STAR_PROTECT_OUTER", Form::Count),
     ("STAR_REFINE", Form::Count),
     ("STAR_REIMERS_ETA", Form::Real),
+    (
+        "STAR_REMESH_DEGENERATE",
+        Form::Words(&["off", "pe", "mesa"]),
+    ),
     ("STAR_REMESH_PE_CAP", Form::Real),
     ("STAR_REMESH", Form::Words(&["0", "1", "once"])),
     ("STAR_REMESH_DEBUG", Form::Text),
@@ -3164,6 +3262,8 @@ mod tests {
                 path: "m.mod".into(),
                 overrides: StartOverrides::default(),
                 relax_mass: None,
+                relax_surface: crate::intake::start::RelaxSurfaceSpec::default(
+                ),
             },
             note: String::new(),
         };

@@ -39,6 +39,8 @@ pub struct Micro {
     pub eos: OracleEos,
     /// Oracle opacity.
     pub kap: OracleKap,
+    /// Thermal neutrinos ([`StarConfig::non_nuc_neu_factor`]).
+    pub neu: OracleNeu,
     /// Compiled network with its species table.
     pub net: Arc<StarNetwork>,
     /// Under the Ledoux criterion: the EOS of the composition term and
@@ -52,6 +54,12 @@ pub struct Micro {
     /// Whether the energy balance counts the face velocities' kinetic
     /// energy (off only under [`StarConfig::kinetic_balance_fault`]).
     pub kinetic_in_balance: bool,
+    /// The irradiation, for the energy balance
+    /// ([`StarConfig::irradiation`]).
+    pub irradiation: crate::irradiation::Irradiation,
+    /// The run's values a relax changes ([`StarConfig::live`]), which
+    /// replace [`Self::irradiation`] when set.
+    pub live: Option<crate::irradiation::LiveControls>,
 }
 
 impl Micro {
@@ -160,11 +168,16 @@ impl Micro {
         Ok(Self {
             eos,
             kap,
+            neu: OracleNeu {
+                factor: cfg.non_nuc_neu_factor,
+            },
             net: Arc::new(net),
             ledoux,
             energy_form: cfg.energy_form,
             time_centered_local_work: cfg.time_centered_local_work,
             kinetic_in_balance: !cfg.kinetic_balance_fault,
+            irradiation: cfg.irradiation,
+            live: cfg.live.clone(),
         })
     }
 
@@ -406,6 +419,15 @@ impl Micro {
         };
         let (mut sources, mut sources_c, mut lsrc, mut mdot_src) =
             (0.0, 0.0, 0.0, 0.0);
+        // The irradiation heat the step's rows took, at `cur`'s surface
+        // radius (`total_irradiation_heating`, `evolve.f90:1243-1244`).
+        let irradiation = self
+            .live
+            .as_ref()
+            .map_or(self.irradiation, |l| l.get().irradiation);
+        let irr_heat = irradiation
+            .is_on()
+            .then(|| irradiation.heats(cur.ln_r[0], &cur.dm));
         for k in 0..cur.n_zones() {
             let rho = Exact::exp(cur.ln_rho[k]);
             let p = Exact::exp(d.eos.ln_p.val[k]);
@@ -419,7 +441,8 @@ impl Micro {
             };
             let eps_nuc = split
                 .map_or(net.eps_nuc.val[k], |h| h.eps(k, net.eps_nuc.val[k]));
-            let eps = eps_nuc - d.neu.eps_neu.val[k];
+            let eps = eps_nuc - d.neu.eps_neu.val[k]
+                + irr_heat.as_ref().map_or(0.0, |h| h[k]);
             let em_k = eps_mdot.map_or(0.0, |em| em.eps_mdot[k]);
             let (mut eps_grav, mut eps_grav_c) = match bdf {
                 None => (
@@ -623,7 +646,7 @@ impl Micro {
             DEFAULT_CHUNK,
         )?;
         eval_chunked::<Exact, _>(
-            &Arc::new(OracleNeu),
+            &Arc::new(self.neu),
             key,
             b,
             &mut d.neu,
@@ -949,6 +972,8 @@ pub struct HistoryRow {
     pub star_age: f64,
     /// log10 of the step just taken (yr).
     pub log_dt: f64,
+    /// The step just taken (s; MESA's `s% dt` in `check_model`).
+    pub dt: f64,
     /// Number of cells.
     pub num_zones: usize,
     /// Total mass (Msun).
@@ -1283,6 +1308,7 @@ impl HistoryRow {
             model_number: state.model_number,
             star_age: state.age / YEAR,
             log_dt: l10(dt / YEAR),
+            dt,
             num_zones: nz,
             star_mass: mass / M_SUN,
             log_l: l10(lum / L_SUN),
@@ -1504,6 +1530,12 @@ pub struct StepRecord {
     pub burn_scheme: Option<&'static str>,
     /// Wall time spent in `eval_eps_mdot` for the accepted try (`ms`).
     pub eps_mdot_ms: f64,
+    /// With rotation, the step's angular momentum `(J_start, J_lost,
+    /// J_end)` (g cm^2 s^-1): MESA's total
+    /// ([`crate::rotation::total_angular_momentum`]) of the state the step
+    /// began from and of the accepted state, and what the accepted try's
+    /// mass change took out ([`crate::rotation::JLedger`]).
+    pub angular_momentum: Option<(f64, f64, f64)>,
     /// Recoverable Newton iterate evaluation back-offs during this step.
     pub eval_backoffs: u64,
 }
@@ -1927,6 +1959,28 @@ pub fn wind_mass_rate_with<P: MathPolicy>(
         accreted_x: x.iter().map(|v| v / sum).collect(),
         accreted_j: 0.0,
     }))
+}
+
+/// Under [`StarConfig::accretion_guard`], refuses a rate that adds mass:
+/// the case asks for an accreted composition the engine does not build.
+///
+/// # Errors
+/// [`StarError::Model`] for a positive `mdot` under the guard.
+fn guard_accretion(
+    cfg: &StarConfig,
+    rate: Option<&MassRate>,
+) -> Result<(), StarError> {
+    match rate {
+        Some(r) if cfg.accretion_guard && r.mdot > 0.0 => {
+            Err(StarError::Model(format!(
+                "mass would be added (mdot {:e} g/s) with \
+                 accrete_same_as_surface = .false.: the engine accretes only \
+                 the surface composition (adjust_mass.f90:386-388)",
+                r.mdot
+            )))
+        }
+        _ => Ok(()),
+    }
 }
 
 /// Builds a [`MassRate`] from a prescribed rate in `Msun yr^-1` using the
@@ -2477,7 +2531,7 @@ fn accepted_verdict(
     stops: &crate::stops::Stops,
     cfg: &StarConfig,
     (state, species): (&State, &Species),
-    (eps, eps_cats): (&[f64], &[f64]),
+    (eps, eps_cats, ln_p_surf): (&[f64], &[f64], f64),
     rec: &StepRecord,
     cum_e_err: &mut f64,
 ) -> Result<crate::stops::Verdict, crate::stops::StopError> {
@@ -2522,7 +2576,7 @@ fn accepted_verdict(
         state,
         species,
         cfg.report,
-        (eps, eps_cats),
+        (eps, eps_cats, ln_p_surf),
         (rel_run_e_err, rel_step_e_err),
     );
     stops.check(&m, crate::stops::Phase::Accepted)
@@ -2739,6 +2793,8 @@ struct MeshHandles {
     /// With `op_split_burn`, the split burn's record of the latest try
     /// ([`crate::opsplit`]), for the step's nuclear heating.
     op_split: Option<crate::opsplit::SharedOpSplit>,
+    /// With rotation, the mesh's angular-momentum ledger.
+    j_ledger: Option<crate::rotation::JLedger>,
 }
 
 /// The star's engine from `start`, the handles it shares with [`evolve`],
@@ -2778,6 +2834,11 @@ fn star_engine(
             cfg.conv.alpha,
         );
     }
+    // Rotation (`#2225`): installed when the settings ask for it; a state
+    // with `j_rot` and no rotation is refused by the mesh.
+    let j_ledger = cfg
+        .rotation
+        .map(|(rot, j_lost)| crate::rotation::install(&mut comps, rot, j_lost));
     let handles = MeshHandles {
         generation: Arc::clone(&comps.mesh.generation),
         plan: cfg.remesh.then(|| Arc::clone(&comps.mesh.plan_inputs)),
@@ -2789,6 +2850,7 @@ fn star_engine(
         conv_mx: comps.transport.conv_mx.clone(),
         eps_mdot: comps.physics.eps_mdot_out.clone(),
         op_split: comps.physics.op_split.clone(),
+        j_ledger,
     };
     let settings = cfg.engine_settings(species)?;
     let budgeted = settings
@@ -2881,6 +2943,17 @@ pub(crate) fn evolve_core(
     relax: bool,
 ) -> Result<RunOutput, StarError> {
     guard_inner_boundary(&start.inner, 0.0)?;
+    // Rotation (`#2225`): the carry of `j_rot` through the remesh and the
+    // mass change is here, its transport (`solve_omega_mix`, which MESA
+    // runs on every step with rotation on, `struct_burn_mix.f90:238-245`)
+    // is not; a run that would evolve rotation stops before it starts.
+    if cfg.rotation.is_some() || start.j_rot.is_some() {
+        return Err(StarError::Model(
+            "rotation: angular-momentum transport (solve_omega_mix, \
+             struct_burn_mix.f90:238-245) is not ported yet"
+                .into(),
+        ));
+    }
     let mut start = start;
     crate::velocity::apply_v_flag(cfg.v_flag, &mut start);
     let t_micro = Instant::now();
@@ -2950,12 +3023,19 @@ pub(crate) fn evolve_core(
     let stop_kind;
     let stop;
     let mut not_reached = None;
+    // Retries over the run, for `max_number_retries` (`evolve.f90:2259`).
+    let mut run_retries = 0_u64;
     loop {
         if cfg.has_active_winds() {
             let rate = wind_mass_rate(cfg, engine.state(), &micro.net.species)?;
+            guard_accretion(cfg, rate.as_ref())?;
             engine.set_mass_rate(rate)?;
         }
         let before = *engine.work();
+        let j_start = mesh
+            .j_ledger
+            .as_ref()
+            .map(|_| crate::rotation::total_angular_momentum(engine.state()));
         let redone_before = *engine.redone_work();
         let backoffs0 = engine.eval_backoffs();
         let prev = engine.state().clone();
@@ -3046,6 +3126,15 @@ pub(crate) fn evolve_core(
                 .and_then(|s| s.lock().ok().and_then(|mut g| g.take())),
             eps_mdot_ms: 0.0,
             eval_backoffs: engine.eval_backoffs() - backoffs0,
+            angular_momentum: mesh.j_ledger.as_ref().zip(j_start).map(
+                |(l, j0)| {
+                    (
+                        j0,
+                        l.take_step(),
+                        crate::rotation::total_angular_momentum(engine.state()),
+                    )
+                },
+            ),
         };
         let eps_mdot_step = mesh
             .eps_mdot
@@ -3152,7 +3241,11 @@ pub(crate) fn evolve_core(
             &stop_table,
             cfg,
             (engine.state(), &micro.net.species),
-            (&eps_step, &cur_eval.1.eps_cats),
+            (
+                &eps_step,
+                &cur_eval.1.eps_cats,
+                cur_eval.0.eos.ln_p.val.first().copied().unwrap_or(f64::NAN),
+            ),
             &rec,
             &mut cum_e_err,
         );
@@ -3165,6 +3258,20 @@ pub(crate) fn evolve_core(
         row.fe_core_mass = report.fe_core_mass()?;
         row.fe_core_infall = report.fe_core_infall()? * 1e-5;
         rec.post_s = t_post.elapsed().as_secs_f64();
+        run_retries += row.num_retries;
+        if let Some(max) =
+            cfg.max_number_retries.filter(|max| run_retries > *max)
+        {
+            // MESA ends the run at the retry that passes the limit, before
+            // the step is accepted (`evolve.f90:2259-2264`), so the step
+            // is not recorded.
+            stop_kind = StopKind::CaseStop;
+            stop = format!(
+                "max_number_retries: {run_retries} retries > {max} \
+                 (evolve.f90:2259-2264)"
+            );
+            break;
+        }
         on_step(&row, &rec, engine.state());
         history.push(row);
         steps.push(rec);
@@ -3219,8 +3326,23 @@ pub(crate) fn evolve_core(
             stop = why;
             break;
         }
+        if let Some(v) = edit.live {
+            // Read by the structure and the energy books at the next
+            // step's start, as MESA's relax `check_model` sets `s%` for
+            // the next step.
+            match &cfg.live {
+                Some(live) => live.update(|l| *l = v),
+                None => {
+                    return Err(StarError::Hook(
+                        "a hook changed live controls in a run without them"
+                            .to_owned(),
+                    ))
+                }
+            }
+        }
         if let Some(mc) = edit.mass_change_msun_yr {
             let rate = mass_rate_from_msun_yr(mc, engine.state());
+            guard_accretion(cfg, rate.as_ref())?;
             engine.set_mass_rate(rate)?;
         }
         if edit.state.is_some() || edit.max_dt.is_some() {

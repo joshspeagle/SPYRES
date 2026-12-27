@@ -697,6 +697,12 @@ struct ZoneConst {
     /// Heat from element diffusion added to the zone's sources
     /// (erg g^-1 s^-1; [`StarStructure::diffusion_heat`]), 0 without.
     eps_diffusion: f64,
+    /// Irradiation heat of the zone at the iterate's surface radius
+    /// (erg g^-1 s^-1; [`crate::irradiation`]), 0 without.
+    irradiation_heat: f64,
+    /// The outer cell's opacity at the start of the step (cm^2 g^-1), the
+    /// irradiated atmosphere's `'fixed'` opacity (read at zone 0).
+    kap_start_surface: f64,
     surface_half_cell: bool,
     /// The outer boundary (read at zone 0).
     surface: Surface,
@@ -827,6 +833,18 @@ fn t_tau_rows<R: Real>(
         Some(Err(e)) => return Err((*e).into()),
         None => None,
     };
+    if let Surface::Irradiated(irr) = &z.surface {
+        let surf = crate::surface_irradiated::irradiated_surface(
+            irr,
+            z.kap_start_surface,
+            own.lum,
+            r,
+            z.mass,
+        )?;
+        return Ok(crate::surface::surface_residuals(
+            own.ln_p, own.ln_t, grad_t, surf, r, z.mass, z.dm,
+        )?);
+    }
     if let Surface::Table(tb) = &z.surface {
         let eval = match &z.atm.table {
             Some(Ok(e)) => e,
@@ -963,6 +981,13 @@ fn zone_rows<R: Real, E: Extras>(
     } else {
         extra + c(z.eps_diffusion)
     };
+    // MESA adds `irradiation_heat` to the sources' value only
+    // (`star/private/hydro_energy.f90:306`).
+    let extra = if z.irradiation_heat == 0.0 {
+        extra
+    } else {
+        extra + c(z.irradiation_heat)
+    };
     let lumin = (own.lum
         - l_in
         - c(z.dm) * (own.eps + extra + eps_grav + c(z.eps_mdot)))
@@ -976,9 +1001,10 @@ fn zone_rows<R: Real, E: Extras>(
             let bc = grey(z.mass, own.ln_r, own.lum, own.kap, tau);
             (own.ln_p - bc.ln_p, own.ln_t - bc.ln_t)
         }
-        (None, Surface::TTau(_) | Surface::Table(_)) => {
-            t_tau_rows(z, &own, rho, p)?
-        }
+        (
+            None,
+            Surface::TTau(_) | Surface::Table(_) | Surface::Irradiated(_),
+        ) => t_tau_rows(z, &own, rho, p)?,
         (Some(o), _) => {
             let (t_out, t_own) = (o.ln_t.exp(), own.ln_t.exp());
             let face =
@@ -1628,6 +1654,16 @@ pub struct StarStructure {
     /// The try's source from [`Self::diffusion_heat`] per cell
     /// (erg g^-1 s^-1; empty: none).
     eps_diffusion: Vec<f64>,
+    /// MESA's irradiation ([`crate::irradiation`]); off by default.
+    pub irradiation: crate::irradiation::Irradiation,
+    /// Values a relax changes between models
+    /// ([`crate::irradiation::LiveControls`]): when set, they replace
+    /// [`Self::irradiation`] and the `T_tau` boundary's `tau_factor` at
+    /// each try's start.
+    pub live: Option<crate::irradiation::LiveControls>,
+    /// The try's mass above each cell's outer face (g) while the
+    /// irradiation is on (empty: off).
+    m_above: Vec<f64>,
     /// Specific energy of the step's start state, from its held
     /// microphysics (erg g^-1).
     e_held: Vec<f64>,
@@ -1957,6 +1993,9 @@ impl StarStructure {
             held_start_energy: true,
             diffusion_heat: 0.0,
             eps_diffusion: Vec::new(),
+            irradiation: crate::irradiation::Irradiation::default(),
+            live: None,
+            m_above: Vec::new(),
             e_held: Vec::new(),
             p_held: Vec::new(),
             p_start: Vec::new(),
@@ -2119,6 +2158,37 @@ impl StarStructure {
         z
     }
 
+    /// Takes the run's [`Self::live`] values, when it has them, for the
+    /// try: the irradiation and the `T_tau` boundary's `tau_factor`.
+    fn take_live(&mut self) {
+        let Some(live) = &self.live else {
+            return;
+        };
+        let v = live.get();
+        self.irradiation = v.irradiation;
+        match &mut self.surface {
+            Surface::TTau(t) => t.tau_factor = v.tau_factor,
+            // MESA stops a table run with `tau_factor /= 1`
+            // (`atm_support.f90:487-490`), and the grey boundary has none:
+            // a relax of `tau_factor` refuses both at its start.
+            // The irradiated atmosphere sets its own (`atm_support.f90:839`).
+            Surface::Table(_) | Surface::Grey | Surface::Irradiated(_) => {}
+        }
+    }
+
+    /// The irradiation heat of cell `k` (erg g^-1 s^-1) at the surface
+    /// radius of `trial`, as MESA forms it on every update of the
+    /// variables (`hydro_vars.f90:258-266`); 0 when off.
+    fn irradiation_heat(&self, trial: &State, k: usize) -> f64 {
+        if self.m_above.len() != trial.n_zones() {
+            return 0.0;
+        }
+        let heated = self
+            .irradiation
+            .heated_mass(spyres_next_num::Exact::exp(trial.ln_r[0]));
+        self.irradiation.heat(heated, self.m_above[k], trial.dm[k])
+    }
+
     fn zone_const(&self, ctx_dt: f64, trial: &State, k: usize) -> ZoneConst {
         ZoneConst {
             k,
@@ -2171,6 +2241,8 @@ impl StarStructure {
                 self.glc[k]
             },
             eps_diffusion: self.eps_diffusion.get(k).copied().unwrap_or(0.0),
+            irradiation_heat: self.irradiation_heat(trial, k),
+            kap_start_surface: self.kap_start_surface,
             surface_half_cell: self.surface_half_cell,
             surface: self.surface,
             atm: if k == 0 {
@@ -3409,6 +3481,16 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
                 self.eps_diffusion
                     .extend(products.eps_diffusion.iter().map(|e| f * e));
             }
+        }
+        self.take_live();
+        self.m_above.clear();
+        if self.irradiation.is_on() {
+            let mut m = 0.0;
+            self.m_above.extend(trial.dm.iter().map(|d| {
+                let above = m;
+                m += d;
+                above
+            }));
         }
         if let Some(t) = &mut self.tdc_start {
             t.set_moved(&trial.dm);

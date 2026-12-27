@@ -396,6 +396,10 @@ pub struct StepEdit {
     /// negative for loss; `0.0` clears it), applied via
     /// `Engine::set_mass_rate` without triggering a state restore.
     pub mass_change_msun_yr: Option<f64>,
+    /// New values of the run's [`crate::irradiation::LiveControls`] for
+    /// the next step (a relax's `check_model` changing `tau_factor` or the
+    /// irradiation); refused in a run without them.
+    pub live: Option<crate::irradiation::LiveValues>,
 }
 
 impl StepEdit {
@@ -405,5 +409,6 @@ impl StepEdit {
         self.state.is_none()
             && self.max_dt.is_none()
             && self.mass_change_msun_yr.is_none()
+            && self.live.is_none()
     }
 }

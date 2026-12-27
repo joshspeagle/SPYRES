@@ -15,6 +15,21 @@
 //! (`hydro_rotation.f90:799-802`). [`HeldRotation`] is that held value;
 //! the structure rows read it ([`crate::physics::StarStructure::rotation`]).
 //!
+//! State: `j_rot` is the only rotation quantity a state carries; `w`,
+//! `i_rot` and `omega = j_rot / i_rot` are formed from it where they are
+//! read. MESA keeps `omega` and `w_div_w_crit_roche` as arrays, but every
+//! place that sets them after a change of mesh, mass or model forms them
+//! from `j_rot` in the same order (`w` from `r`, `m` and `j_rot`, then
+//! `i_rot`, then `omega`): the remesh (`mesh_adjust.f90:2096-2103`,
+//! `adjust_mesh_split_merge.f90:165-172`), the mass change
+//! (`adjust_mass.f90:1462, 1566`), reading a model (`read_model.f90:115`)
+//! and the start of a step (`use_xh_to_update_i_rot`, `evolve.f90:343`).
+//! Within a step MESA holds `w` through the structure solve
+//! (`set_rotation_info(s, .true.)`, `hydro_vars.f90:541`), which
+//! [`HeldRotation`] does here; `omega` is an unknown only inside
+//! `solve_omega_mix` (`solve_omega_mix.f90:236`), which sets `j_rot` from
+//! it at its end (`:288-290`).
+//!
 //! Scope: a single star with MESA's own fits. `use_other_eval_i_rot`,
 //! `use_other_eval_fp_ft` and a binary's tidal deformation are not here,
 //! and `simple_i_rot_flag` is.
@@ -590,6 +605,73 @@ pub struct MeshRotation {
     pub record: MixingRotationRecord,
     /// The try's `s% adjust_J_q`, shared with the timestep limits.
     pub adjust_j_q: TryAdjustJq,
+    /// The angular momentum the try's mass change took out, shared with
+    /// the run.
+    pub ledger: JLedger,
+}
+
+/// Total angular momentum of `state` (g cm^2 s^-1), MESA's
+/// `total_angular_momentum` (`star_utils.f90:1838-1846`):
+/// `sum dm_bar j_rot` over the faces, with MESA's point masses `dm_bar`
+/// (`set_dm_bar`: half the outer cell at the surface, the mean of the two
+/// cells inside, and half the cell above plus the whole innermost cell at
+/// the centre); `0` without `j_rot`.
+#[must_use]
+pub fn total_angular_momentum(state: &spyres_next_engine::state::State) -> f64 {
+    let Some(j) = state.j_rot.as_deref() else {
+        return 0.0;
+    };
+    let dm = &state.dm;
+    let nz = dm.len().min(j.len());
+    let mut total = 0.0;
+    for k in 0..nz {
+        let dm_bar = if k == 0 {
+            0.5 * dm[0]
+        } else if k + 1 == nz {
+            0.5 * dm[k - 1] + dm[k]
+        } else {
+            0.5 * (dm[k - 1] + dm[k])
+        };
+        total += dm_bar * j[k];
+    }
+    total
+}
+
+/// The angular momentum a step's mass change took out of the star
+/// (g cm^2 s^-1, [`crate::rotation_mass::JMassChange::j_lost`]): the mesh
+/// adds each try's loss and keeps it for the step it accepts, dropping a
+/// rejected try's; the run reads the accepted step's with
+/// [`JLedger::take_step`], so that `J_start - J_lost - J_end` measures
+/// what the step did to the total that it should not have.
+#[derive(Debug, Clone, Default)]
+pub struct JLedger(std::sync::Arc<std::sync::Mutex<(f64, f64)>>);
+
+impl JLedger {
+    /// Adds `lost` to the current try's loss.
+    pub fn add_try(&self, lost: f64) {
+        if let Ok(mut g) = self.0.lock() {
+            g.0 += lost;
+        }
+    }
+
+    /// The current try ended: kept for its step when `accepted`, dropped
+    /// otherwise.
+    pub fn end_try(&self, accepted: bool) {
+        if let Ok(mut g) = self.0.lock() {
+            if accepted {
+                g.1 = g.0;
+            }
+            g.0 = 0.0;
+        }
+    }
+
+    /// The last accepted step's loss, which it clears.
+    #[must_use]
+    pub fn take_step(&self) -> f64 {
+        self.0
+            .lock()
+            .map_or(f64::NAN, |mut g| std::mem::replace(&mut g.1, 0.0))
+    }
 }
 
 /// `s% adjust_J_q` of the current try, which `adjust_J_lost` writes in the
@@ -677,7 +759,7 @@ impl TryAdjustJq {
 /// Gives rotation `rot` to the structure, the mixing, the mesh and the
 /// timestep limits, with `adjust_J_lost` controls `j_lost`; the mesh and
 /// the mixing share one [`MixingRotationRecord`], the mesh and the limits
-/// one [`TryAdjustJq`].
+/// one [`TryAdjustJq`]. Returns the mesh's [`JLedger`].
 pub fn install(
     comps: &mut spyres_next_engine::Components<
         spyres_next_num::Exact,
@@ -685,8 +767,9 @@ pub fn install(
     >,
     rot: StructureRotation,
     j_lost: crate::rotation_mass::JLostControls,
-) {
+) -> JLedger {
     let record = MixingRotationRecord::default();
+    let ledger = JLedger::default();
     let adjust_j_q = TryAdjustJq::default();
     comps.limits.adjust_j_q = Some(adjust_j_q.clone());
     comps.physics.rotation = Some(rot);
@@ -697,5 +780,7 @@ pub fn install(
         j_lost,
         record,
         adjust_j_q,
+        ledger: ledger.clone(),
     });
+    ledger
 }

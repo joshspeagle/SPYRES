@@ -476,7 +476,7 @@ impl ConvectiveMixing {
             Some(slot) => slot.held(nz).map_err(fail)?,
             None => Vec::new(),
         };
-        let (eps, (rep, wall)) = premixer
+        let (eps, out) = premixer
             .run::<P>(state, derived, self.conv, alpha, &glc, dt)
             .map_err(fail)?;
         // With premix heating on, the energy equation's start energy is the
@@ -490,8 +490,18 @@ impl ConvectiveMixing {
         crate::diag::set(
             "premix",
             format!(
-                "{} cells absorbed in {} advances, {} cell updates, {:.3} s, energy change {:.3e} erg",
-                rep.absorbed, rep.advances, rep.cells_updated, wall, -de
+                "{} cells absorbed in {} advances, {} cell updates, {:.3} s, energy change {:.3e} erg; fast path {} cells solved, {} faces evaluated, {} carried, {} on demand, largest sensitivity ratio {:.3}, repeated {}",
+                out.report.absorbed,
+                out.report.advances,
+                out.report.cells_updated,
+                out.wall,
+                -de,
+                out.fast.solved,
+                out.fast.evaluated,
+                out.fast.carried,
+                out.fast.on_demand,
+                out.fast.max_ratio,
+                u8::from(out.repeated)
             ),
         );
         Ok(())

@@ -28,6 +28,11 @@ pub struct PremixSettings {
     /// `T` is heat (`do_premix_heating`, MESA's default; `eps_pre_mix`,
     /// `star/private/evolve.f90:609-620`, `hydro_energy.f90:259`).
     pub heating: bool,
+    /// The stage searches on its fast path, lazy face updates at MESA's
+    /// search tolerance with a check at the end
+    /// ([`crate::premix_cells::LabPremix::set_fast`]); off: on the exact
+    /// path, for checks.
+    pub lazy: bool,
 }
 
 /// Fewest and most subcells the new cell is divided into

@@ -16,6 +16,7 @@ spyres-next-eos = { path = "../spyres-next-eos" }
 spyres-next-net = { path = "../spyres-next-net" }
 spyres-next-capture = { path = "../spyres-next-capture" }
 spyres-autodiff = { path = "../spyres-autodiff" }
+spyres-atm = { path = "../spyres-atm" }
 spyres-chem = { path = "../spyres-chem" }
 spyres-const = { path = "../spyres-const" }
 spyres-eos = { path = "../spyres-eos" }

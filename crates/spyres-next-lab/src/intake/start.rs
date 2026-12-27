@@ -75,6 +75,46 @@ pub struct SavedModSpec {
     /// Optional pre-evolution mass relaxation (`relax_initial_mass` or
     /// `relax_initial_mass_to_remove_H_env`).
     pub relax_mass: Option<RelaxMassSpec>,
+    /// Relaxes of `tau_factor` and the irradiation, after the mass's
+    /// (`run_star_support.f90:2542-2566`).
+    pub relax_surface: RelaxSurfaceSpec,
+}
+
+/// `&star_job relax_core`, `relax_initial_tau_factor` and
+/// `relax_initial_irradiation` for a start from a saved model, run in
+/// MESA's order after the mass relaxes
+/// (`star/job/run_star_support.f90:2489-2566`).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct RelaxSurfaceSpec {
+    /// `(start, relax_to_this_tau_factor, dlogtau_factor)` when
+    /// `relax_initial_tau_factor = .true.`; `start` is
+    /// `set_to_this_tau_factor` under `set_tau_factor` or
+    /// `set_initial_tau_factor` (`run_star_support.f90:1949-1953`), else
+    /// the saved model's (`read_model.f90:307-315`, 1 when its header has
+    /// none).
+    pub tau_factor: Option<(f64, f64, f64)>,
+    /// `relax_initial_irradiation`: the irradiation of `&controls` before
+    /// it, the target (`relax_to_this_irrad_flux`, `irrad_col_depth`),
+    /// `relax_irradiation_min_steps` and `relax_irradiation_max_yrs_dt`.
+    pub irradiation: Option<RelaxIrradiationSpec>,
+    /// `relax_core` or `relax_initial_core`, which runs before the other
+    /// two (`run_star_support.f90:2489-2497`).
+    pub core: Option<spyres_next_star::relax_core::RelaxCore>,
+}
+
+/// The parameters of `relax_initial_irradiation`
+/// ([`RelaxSurfaceSpec::irradiation`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RelaxIrradiationSpec {
+    /// `irradiation_flux` and `column_depth_for_irradiation` of
+    /// `&controls`, before the relax.
+    pub old: spyres_next_star::irradiation::Irradiation,
+    /// `relax_to_this_irrad_flux` and `irrad_col_depth`.
+    pub target: spyres_next_star::irradiation::Irradiation,
+    /// `relax_irradiation_min_steps`.
+    pub min_steps: u64,
+    /// `relax_irradiation_max_yrs_dt` (yr).
+    pub max_yrs_dt: f64,
 }
 
 /// Parsed default ZAMS start request before catalog path resolution.
@@ -1029,11 +1069,126 @@ pub fn parse_saved_mod(
         .unwrap_or_else(|| case_dir.join(raw_file));
     let overrides = parse_start_overrides(report)?;
     let relax_mass = parse_relax_mass(report)?;
+    let relax_surface = parse_relax_surface(report, &path)?;
     Ok(Some(SavedModSpec {
         path,
         overrides,
         relax_mass,
+        relax_surface,
     }))
+}
+
+/// A `&controls` real, as the intake report holds it.
+fn controls_f64(report: &Report, name: &str) -> Result<f64, String> {
+    let line = report
+        .lines
+        .iter()
+        .find(|l| l.group == "controls" && l.name == name)
+        .ok_or_else(|| format!("&controls {name} is not in the report"))?;
+    let v = line.value.trim();
+    v.replace(['D', 'd'], "E").parse::<f64>().map_err(|e| {
+        format!("&controls {name} = {v:?} is not a valid number ({e})")
+    })
+}
+
+/// `tau_factor` in a saved model's header (`write_model.f90:150-152`
+/// writes it only when it is not 1), or 1.
+fn mod_tau_factor(path: &Path) -> Result<f64, String> {
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| format!("reading {}: {e}", path.display()))?;
+    for line in text.lines() {
+        let mut w = line.split_whitespace();
+        match w.next() {
+            Some("tau_factor") => {
+                let v = w.next().unwrap_or("");
+                return v.replace(['D', 'd'], "E").parse::<f64>().map_err(
+                    |e| format!("{}: tau_factor {v:?} ({e})", path.display()),
+                );
+            }
+            // The column names end the header.
+            Some("lnd") => break,
+            _ => {}
+        }
+    }
+    Ok(1.0)
+}
+
+fn parse_relax_surface(
+    report: &Report,
+    path: &Path,
+) -> Result<RelaxSurfaceSpec, String> {
+    use spyres_next_star::irradiation::Irradiation;
+    let tau_factor = if job_bool(report, "relax_initial_tau_factor") {
+        let start = if job_bool(report, "set_tau_factor")
+            || job_bool(report, "set_initial_tau_factor")
+        {
+            parse_required_f64(report, "set_to_this_tau_factor")?
+        } else {
+            mod_tau_factor(path)?
+        };
+        Some((
+            start,
+            parse_required_f64(report, "relax_to_this_tau_factor")?,
+            parse_required_f64(report, "dlogtau_factor")?,
+        ))
+    } else {
+        None
+    };
+    let irradiation = if job_bool(report, "relax_initial_irradiation") {
+        let steps = parse_required_f64(report, "relax_irradiation_min_steps")?;
+        if steps < 1.0 || steps.fract() != 0.0 {
+            return Err(format!(
+                "&star_job relax_irradiation_min_steps = {steps} must be a \
+                 positive integer (relax.f90:1842 divides by it)"
+            ));
+        }
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let min_steps = steps as u64;
+        Some(RelaxIrradiationSpec {
+            old: Irradiation {
+                flux: controls_f64(report, "irradiation_flux")?,
+                column_depth: controls_f64(
+                    report,
+                    "column_depth_for_irradiation",
+                )?,
+            },
+            target: Irradiation {
+                flux: parse_required_f64(report, "relax_to_this_irrad_flux")?,
+                column_depth: parse_required_f64(report, "irrad_col_depth")?,
+            },
+            min_steps,
+            max_yrs_dt: parse_required_f64(
+                report,
+                "relax_irradiation_max_yrs_dt",
+            )?,
+        })
+    } else {
+        None
+    };
+    let core = if job_bool(report, "relax_core")
+        || job_bool(report, "relax_initial_core")
+    {
+        Some(spyres_next_star::relax_core::RelaxCore {
+            new_core_mass: parse_required_f64(report, "new_core_mass")?,
+            dlg_core_mass_per_step: parse_required_f64(
+                report,
+                "dlg_core_mass_per_step",
+            )?,
+            relax_core_years_for_dt: parse_required_f64(
+                report,
+                "relax_core_years_for_dt",
+            )?,
+            core_avg_rho: parse_required_f64(report, "core_avg_rho")?,
+            core_avg_eps: parse_required_f64(report, "core_avg_eps")?,
+        })
+    } else {
+        None
+    };
+    Ok(RelaxSurfaceSpec {
+        tau_factor,
+        irradiation,
+        core,
+    })
 }
 
 fn parse_job_optional_f64(
@@ -1141,10 +1296,16 @@ fn validate_common_start_gates(
         let allowed_mod = mode == "STAR_START=mod"
             && matches!(
                 l.name.as_str(),
-                "relax_initial_mass" | "relax_initial_mass_to_remove_h_env"
+                "relax_initial_mass"
+                    | "relax_initial_mass_to_remove_h_env"
+                    | "relax_initial_tau_factor"
+                    | "relax_initial_irradiation"
+                    | "relax_initial_core"
+                    | "relax_core"
             );
         if (l.name.starts_with("relax_initial_")
-            || l.name.starts_with("near_zams_relax_"))
+            || l.name.starts_with("near_zams_relax_")
+            || l.name == "relax_core")
             && l.value.trim().eq_ignore_ascii_case(".true.")
             && !allowed_mod
             && !matches!(

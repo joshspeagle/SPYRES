@@ -10,8 +10,9 @@
 //! zero): the search is then the only difference, and the composition
 //! must agree bit for bit in every cell.
 //!
-//! The models are the frozen 16 Msun ZAMS model with a band of lower
-//! hydrogen laid in: radiative by itself, convective once mixed into the
+//! The models are frozen ZAMS models (2 and 4 Msun for the core, whose
+//! smaller cores keep each comparison to seconds, 16 Msun for the shell)
+//! with a band of lower hydrogen laid in: radiative by itself, convective once mixed into the
 //! zone beside it, so the zone grows over it.
 
 #![allow(clippy::float_cmp, clippy::too_many_lines)]
@@ -192,22 +193,43 @@ impl PremixCells for FrozenCells {
 /// A band laid into the ZAMS model.
 #[derive(Debug, Clone, Copy)]
 enum Profile {
-    /// `n` cells just outside the core at `X = xb`.
-    Band { xb: f64, n: usize },
-    /// The bottom `n` cells of the deepest convective shell at `X = xb`.
+    /// `n` cells just outside the core of the `mass` (Msun) model at
+    /// `X = xb`.
+    Band { mass: f64, xb: f64, n: usize },
+    /// The bottom `n` cells of the deepest convective shell of the 16 Msun
+    /// model at `X = xb`.
     ShellBand { xb: f64, n: usize },
 }
 
-/// The frozen 16 Msun ZAMS model with the profile `prof` under the
-/// criterion `ledoux`, step `dt_yr` years (as `predictive_oracle`).
+/// Ledoux core band: growth with refinements and splits.
+const LEDOUX_CORE: Profile = Profile::Band {
+    mass: 2.0,
+    xb: 0.8,
+    n: 60,
+};
+/// Schwarzschild core band: growth with refinements and splits.
+const SCHWARZSCHILD_CORE: Profile = Profile::Band {
+    mass: 4.0,
+    xb: 0.9,
+    n: 60,
+};
+/// Ledoux shell band: growth with refinements and splits.
+const LEDOUX_SHELL: Profile = Profile::ShellBand { xb: 0.6, n: 6 };
+
+/// The frozen ZAMS model with the profile `prof` under the criterion
+/// `ledoux`, step `dt_yr` years (as `predictive_oracle`).
 fn build_model(prof: Profile, ledoux: bool, dt_yr: f64) -> StarModel {
+    let mass = match prof {
+        Profile::Band { mass, .. } => mass,
+        Profile::ShellBand { .. } => 16.0,
+    };
     let ctrl = StarControls {
-        initial_mass: 16.0,
+        initial_mass: mass,
         zbase: 0.02,
         ..StarControls::default()
     };
-    let mut m = load_zams_model(ctrl, StarJobControls::default())
-        .expect("16 Msun ZAMS");
+    let mut m =
+        load_zams_model(ctrl, StarJobControls::default()).expect("ZAMS model");
     m.aux.okay_to_set_mlt_vc = true;
     m.dt = dt_yr * SECYER;
     m.override_controls_with("test:premix_oracle", "case", |c| {
@@ -241,7 +263,7 @@ fn build_model(prof: Profile, ledoux: bool, dt_yr: f64) -> StarModel {
         last = core_top;
         m.xa.copy_from_slice(&zams);
         let (lo, hi, xb) = match prof {
-            Profile::Band { xb, n } => {
+            Profile::Band { xb, n, .. } => {
                 (core_top.saturating_sub(n), core_top, xb)
             }
             Profile::ShellBand { xb, n } => {
@@ -352,25 +374,23 @@ fn compare(name: &str, prof: Profile, ledoux: bool) -> (usize, PremixReport) {
 
 #[test]
 fn a_core_growing_over_a_band_matches_the_frozen_premix_bit_for_bit() {
-    let (a, _) =
-        compare("Ledoux core band", Profile::Band { xb: 0.8, n: 30 }, true);
-    assert!(a > 0, "the core grew");
-    let (a, _) = compare(
-        "Schwarzschild core band",
-        Profile::Band { xb: 0.8, n: 30 },
-        false,
-    );
-    assert!(a > 0, "the core grew");
+    for (name, prof, ledoux) in [
+        ("Ledoux core band", LEDOUX_CORE, true),
+        ("Schwarzschild core band", SCHWARZSCHILD_CORE, false),
+    ] {
+        let (a, rep) = compare(name, prof, ledoux);
+        assert!(a > 0, "{name}: the core grew");
+        assert!(rep.refinements > 0, "{name}: a cell was refined");
+        assert!(rep.splits > 0, "{name}: a zone split");
+    }
 }
 
 #[test]
 fn a_shell_growing_at_its_bottom_matches_the_frozen_premix_bit_for_bit() {
-    let (a, _) = compare(
-        "Ledoux shell band",
-        Profile::ShellBand { xb: 0.6, n: 6 },
-        true,
-    );
+    let (a, rep) = compare("Ledoux shell band", LEDOUX_SHELL, true);
     assert!(a > 0, "the shell grew");
+    assert!(rep.refinements > 0, "a cell was refined");
+    assert!(rep.splits > 0, "a zone split");
 }
 
 /// This crate's state of the frozen model `m` (same cells, the species of
@@ -435,34 +455,7 @@ fn compare_lab(name: &str, prof: Profile, ledoux: bool) -> usize {
     let sp = base.species;
     let mut fm = base.clone();
     do_conv_premix(&mut fm).expect("frozen premix");
-
-    let state = lab_state(&base);
-    let alpha = base.controls.mixing_length_alpha;
-    let mut cfg = StarConfig::new("basic.net", 0.02, alpha);
-    cfg.conv = Convection {
-        alpha,
-        criterion: if ledoux {
-            Criterion::Ledoux(LedouxMlt::default())
-        } else {
-            Criterion::Schwarzschild
-        },
-        schwarzschild_small_d_limit: None,
-        ..cfg.conv
-    };
-    let micro = Micro::new(&cfg).expect("microphysics");
-    let (derived, _) = micro.evaluate(&state).expect("microphysics");
-    let eos = micro.eos.fast().expect("fast EOS").clone();
-    let glc = base.aux.mixing.gradl_composition_term[..nz].to_vec();
-    let mut lab = LabPremix::<Exact>::new(
-        &state,
-        &derived,
-        cfg.conv,
-        Vec::new(),
-        &glc,
-        eos,
-        micro.kap.clone(),
-    )
-    .expect("lab cells");
+    let mut lab = lab_cells(&base, ledoux);
     let start_class: Vec<bool> =
         (0..nz).map(|k| lab.face_convective(k)).collect();
     let frozen_class: Vec<bool> = (0..nz)
@@ -498,24 +491,108 @@ fn compare_lab(name: &str, prof: Profile, ledoux: bool) -> usize {
     worst
 }
 
+/// This crate's premix cells on `base` (exact path), the faces first
+/// classed with the frozen model's composition term.
+fn lab_cells(base: &StarModel, ledoux: bool) -> LabPremix<Exact> {
+    let nz = base.nz;
+    let state = lab_state(base);
+    let alpha = base.controls.mixing_length_alpha;
+    let mut cfg = StarConfig::new("basic.net", 0.02, alpha);
+    cfg.conv = Convection {
+        alpha,
+        criterion: if ledoux {
+            Criterion::Ledoux(LedouxMlt::default())
+        } else {
+            Criterion::Schwarzschild
+        },
+        schwarzschild_small_d_limit: None,
+        ..cfg.conv
+    };
+    let micro = Micro::new(&cfg).expect("microphysics");
+    let (derived, _) = micro.evaluate(&state).expect("microphysics");
+    let eos = micro.eos.fast().expect("fast EOS").clone();
+    let glc = base.aux.mixing.gradl_composition_term[..nz].to_vec();
+    LabPremix::<Exact>::new(
+        &state,
+        &derived,
+        cfg.conv,
+        Vec::new(),
+        &glc,
+        eos,
+        micro.kap.clone(),
+    )
+    .expect("lab cells")
+}
+
 /// Registered mark O3: with this crate's microphysics the premixed zones'
 /// boundaries are within one cell of the frozen ones.
 #[test]
 fn lab_microphysics_premixes_the_zones_of_the_frozen_premix() {
     for (name, prof, ledoux) in [
-        ("Ledoux core band", Profile::Band { xb: 0.8, n: 30 }, true),
-        (
-            "Schwarzschild core band",
-            Profile::Band { xb: 0.8, n: 30 },
-            false,
-        ),
-        (
-            "Ledoux shell band",
-            Profile::ShellBand { xb: 0.6, n: 6 },
-            true,
-        ),
+        ("Ledoux core band", LEDOUX_CORE, true),
+        ("Schwarzschild core band", SCHWARZSCHILD_CORE, false),
+        ("Ledoux shell band", LEDOUX_SHELL, true),
     ] {
         let worst = compare_lab(name, prof, ledoux);
         assert!(worst <= 1, "{name}: a boundary {worst} cells off");
+    }
+}
+
+/// The stage's fast path (MESA's search tolerance and lazy face updates,
+/// then a round-off solve of every changed cell) against the exact path
+/// on the band models: the same report, the same face classes and bit
+/// for bit the same composition, no class found changed at the end, and
+/// the densities the round-off solves leave.
+#[test]
+fn the_fast_path_absorbs_the_cells_of_the_exact_path_with_its_faces_and_composition(
+) {
+    for (name, prof, ledoux) in [
+        ("Ledoux core band", LEDOUX_CORE, true),
+        ("Schwarzschild core band", SCHWARZSCHILD_CORE, false),
+        ("Ledoux shell band", LEDOUX_SHELL, true),
+    ] {
+        let base = build_model(prof, ledoux, 1.0e4);
+        let nz = base.nz;
+        let mut exact = lab_cells(&base, ledoux);
+        let t0 = std::time::Instant::now();
+        let rep_exact = conv_premix(&mut exact).expect("exact premix");
+        let wall_exact = t0.elapsed().as_secs_f64();
+        let mut fast = lab_cells(&base, ledoux);
+        let t0 = std::time::Instant::now();
+        fast.set_fast();
+        let rep_fast = conv_premix(&mut fast).expect("fast premix");
+        let stats = fast.finish_fast().expect("finish").expect("fast path");
+        let wall_fast = t0.elapsed().as_secs_f64();
+        let d_ln_rho = exact
+            .ln_rho()
+            .iter()
+            .zip(fast.ln_rho())
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0, f64::max);
+        eprintln!(
+            "{name}: exact {wall_exact:.2} s, {} cell updates; fast {wall_fast:.2} s, {stats:?}; largest ln rho difference {d_ln_rho:.2e}, ln Pgas residual {:.1e}",
+            rep_exact.cells_updated, fast.max_residual
+        );
+        assert_eq!(stats.failed, 0, "{name}: classes changed at the end");
+        assert_eq!(
+            (rep_fast.absorbed, rep_fast.advances, rep_fast.refinements),
+            (
+                rep_exact.absorbed,
+                rep_exact.advances,
+                rep_exact.refinements
+            ),
+            "{name}: report"
+        );
+        assert_eq!(rep_fast.splits, rep_exact.splits, "{name}: splits");
+        let faces = |c: &LabPremix<Exact>| -> Vec<bool> {
+            (1..nz).map(|k| c.face_convective(k)).collect()
+        };
+        assert_eq!(faces(&fast), faces(&exact), "{name}: face classes");
+        let bits =
+            |v: &[f64]| -> Vec<u64> { v.iter().map(|x| x.to_bits()).collect() };
+        assert_eq!(bits(fast.xa()), bits(exact.xa()), "{name}: composition");
+        // Both end at round-off solves of the same compositions, from
+        // different guesses.
+        assert!(fast.max_residual <= 1e-10, "{name}: ln Pgas residual");
     }
 }

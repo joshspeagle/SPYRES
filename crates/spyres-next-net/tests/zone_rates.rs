@@ -15,7 +15,14 @@ use spyres_next_num::{Exact, MathPolicy};
 /// by a full evaluation at the previous state, so nothing the full
 /// evaluation leaves behind reaches the rates.
 fn rates_run<P: MathPolicy>(net_name: &str) {
-    let net = CompiledNetwork::from_name(net_name).unwrap();
+    rates_run_with::<P>(net_name, [1.0, 1.0]);
+}
+
+/// As [`rates_run`], with the output factors `eps_nuc_factor` and
+/// `dxdt_nuc_factor` set ([`CompiledNetwork::set_output_factors`]).
+fn rates_run_with<P: MathPolicy>(net_name: &str, [fe, fx]: [f64; 2]) {
+    let mut net = CompiledNetwork::from_name(net_name).unwrap();
+    net.set_output_factors(fe, fx);
     let g = NetGeneralInfo::from_name(net_name).unwrap();
     let cat = NuclideCatalog::builtin_ref();
     let names: Vec<String> = g
@@ -165,4 +172,17 @@ fn rates_evaluation_matches_the_full_evaluation_bit_for_bit_on_basic_net() {
 #[test]
 fn rates_evaluation_matches_the_full_evaluation_bit_for_bit_on_sagb_net() {
     rates_run::<Exact>("sagb_NeNa_MgAl.net");
+}
+
+/// With output factors set, the right-hand-side evaluation still gives the
+/// full evaluation's bits (`star/private/net.f90:365-379`), on both kinds
+/// of network and with both factors `0` (the network skipped,
+/// `net.f90:59`).
+#[test]
+fn rates_evaluation_matches_the_full_evaluation_with_output_factors() {
+    for net in ["approx21_cr60_plus_co56.net", "basic.net"] {
+        for f in [[0.5, 0.5], [0.5, 1.0], [1.0, 0.0], [0.0, 0.0]] {
+            rates_run_with::<Exact>(net, f);
+        }
+    }
 }

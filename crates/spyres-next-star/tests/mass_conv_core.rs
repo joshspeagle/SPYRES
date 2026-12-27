@@ -194,6 +194,7 @@ fn the_table_core_adds_a_mass_conv_core_end_column() {
         model_number: 1,
         star_age: 1.0,
         log_dt: 0.0,
+        dt: 1.0,
         num_zones: 10,
         star_mass: 16.0,
         log_l: 4.0,

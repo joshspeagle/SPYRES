@@ -29,9 +29,11 @@
 //! allowance list (`STAR_ALLOW_MISSING` in `star_run`: full control
 //! names, no patterns), and on an allowed name that nothing refuses. `&pgstar` is not read (plotting only).
 
+mod core;
 pub mod extras;
 mod infall;
 pub mod initial;
+mod irradiation;
 mod output_only;
 pub mod read;
 pub mod rotation;
@@ -514,6 +516,10 @@ impl CaseConfig {
         }
         limit_lines(&limits, &eff, &owned, &mut lines);
         lines.extend(extras::gate_lines(header));
+        // The limits own `dxdt_nuc_factor`; the network takes it too
+        // (`net.f90:374-379`).
+        cfg.dxdt_nuc_factor = limits.dxdt_nuc_factor;
+        skipped_network_lines(&cfg, &mut lines);
         push_not_reached(&lines, &mut cfg);
         cfg.mesa_limits = true;
         cfg.mesa_controls = limits;
@@ -773,6 +779,27 @@ fn start_model_path(report: &Report, header: &Path) -> Option<PathBuf> {
     }
     let file = job("load_model_filename")?;
     start::resolve_mod_file(header.parent()?, &file)
+}
+
+/// With `eps_nuc_factor` and `dxdt_nuc_factor` both `0` MESA skips the
+/// network before it tests `max_abar_for_burning` (`net.f90:180-181`), so
+/// the control has no effect and needs no run-time test.
+fn skipped_network_lines(cfg: &StarConfig, lines: &mut [Line]) {
+    #[allow(clippy::float_cmp)] // MESA tests exactly 0
+    if cfg.eps_nuc_factor != 0.0 || cfg.dxdt_nuc_factor != 0.0 {
+        return;
+    }
+    for l in lines {
+        if matches!(&l.class, Class::NotReached { key, .. }
+            if key == "max_abar_for_burning")
+        {
+            l.class = Class::Honoured(
+                "no effect: eps_nuc_factor and dxdt_nuc_factor are 0, so the \
+                 network is skipped first (star/private/net.f90:180-181)"
+                    .to_owned(),
+            );
+        }
+    }
 }
 
 fn push_not_reached(lines: &[Line], cfg: &mut StarConfig) {

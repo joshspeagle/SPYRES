@@ -260,6 +260,13 @@ pub struct StarConfig {
     /// for runs that name it or have no case) or MESA's `T_tau`
     /// atmosphere, which the case intake sets for `atm_option = 'T_tau'`.
     pub surface: crate::surface::Surface,
+    /// MESA's `irradiation_flux` and `column_depth_for_irradiation`
+    /// ([`crate::irradiation`]); off by default.
+    pub irradiation: crate::irradiation::Irradiation,
+    /// Values a relax changes between models
+    /// ([`crate::irradiation::LiveControls`]); `None` (default) outside a
+    /// relax that changes them.
+    pub live: Option<crate::irradiation::LiveControls>,
     /// Winds through the engine's conservative remap with a homologous
     /// starting guess ([`WindMesh::engine_remap`]).
     pub wind_engine_remap: bool,
@@ -301,6 +308,19 @@ pub struct StarConfig {
     /// remesher ([`crate::remesh::MeshControls::max_surface_cell_dq`];
     /// `None`, the default: no limit) (`#2225`).
     pub mesh_cell_limits: (Option<f64>, Option<f64>),
+    /// MESA's `merge_if_dlnR_too_small` in the remesher
+    /// ([`crate::remesh::MeshControls::merge_if_dlnr_too_small`]; `false`,
+    /// MESA's default).
+    pub mesh_merge_if_dlnr_too_small: bool,
+    /// The case asks for an accreted composition other than the surface's
+    /// (`accrete_same_as_surface = .false.`), which the engine does not
+    /// build: the run stops with an error where mass would be added
+    /// (`adjust_mass.f90:386-388`). `false` by default.
+    pub accretion_guard: bool,
+    /// MESA's no-split guard for cells thinner than `2 mesh_min_dlnR` in
+    /// the targets planner
+    /// ([`crate::remesh::MeshControls::no_split_thin`]; `false` default).
+    pub mesh_no_split_thin: bool,
     /// MESA's coefficient of the mesh functions at high central temperature
     /// ([`crate::remesh::MeshControls::high_t`]; `None`, the default:
     /// `mesh_delta_coeff` at every temperature).
@@ -356,6 +376,10 @@ pub struct StarConfig {
     /// Lab (`#2225`): plan the mesh by MESA's planner
     /// ([`crate::remesh::StarMesh::mesa_planner`]); `false` by default.
     pub mesh_mesa_planner: bool,
+    /// Lab (`#2225`): the remap of split and merged cells whose old cell
+    /// is degenerate ([`crate::remesh::DegenerateRemap`]); `Off` by
+    /// default.
+    pub mesh_degenerate: crate::remesh::DegenerateRemap,
     /// MESA's `min_dq_for_xa` for MESA's planner
     /// ([`crate::remesh::MeshControls::mesa_min_dq_for_xa`], default
     /// `1e-14`).
@@ -547,6 +571,22 @@ pub struct StarConfig {
     /// and its partials (`1`, none, by default), so tests can show that the
     /// checks catch a stage that disagrees with the others.
     pub structure_eps_nuc_factor: f64,
+    /// MESA's `eps_nuc_factor` (default `1`) on the network's `eps_nuc`,
+    /// its partials and categories; with `dxdt_nuc_factor` also `0` the
+    /// network is skipped (`star/private/net.f90:59`, `:365-372`,
+    /// [`spyres_next_net::provider::CompiledNetwork::set_output_factors`]).
+    pub eps_nuc_factor: f64,
+    /// MESA's `dxdt_nuc_factor` (default `1`) on the network's `dY/dt`,
+    /// its partials and Jacobian (`net.f90:374-379`); the timestep limits
+    /// read it too ([`crate::mesa_limits::MesaControls`]).
+    pub dxdt_nuc_factor: f64,
+    /// MESA's `non_nuc_neu_factor` (default `1`) on the thermal neutrino
+    /// loss; at or below `0` there is none (`star/private/neu.f90:67`,
+    /// `:106`).
+    pub non_nuc_neu_factor: f64,
+    /// MESA's `max_number_retries` (`None`: its default `-1`, no limit):
+    /// the run ends when its retries pass it (`evolve.f90:2259-2264`).
+    pub max_number_retries: Option<u64>,
     /// Lab fault injection: added to `ln T` of the first merged cell (the
     /// first split cell when nothing merges) of each remap after its
     /// energy solve (`0`, none, by default).
@@ -605,6 +645,14 @@ pub struct StarConfig {
     /// step ([`crate::velocity::apply_v_flag`]); the engine then runs with
     /// velocities when the state has them ([`crate::velocity`]).
     pub v_flag: Option<bool>,
+    /// Rotation (`#2225`): how `w`, `fp` and `ft` are formed and
+    /// `adjust_J_lost`'s controls, installed in the structure, mixing,
+    /// mesh and limits ([`crate::rotation::install`]); `None` (the
+    /// default): no rotation, and a state that carries `j_rot` is refused.
+    pub rotation: Option<(
+        crate::rotation::StructureRotation,
+        crate::rotation_mass::JLostControls,
+    )>,
     /// How an `approx21` network's He4 equation counts `he3(a,g)` (`#526`):
     /// once by default (every reaction conserves baryon number); twice as
     /// MESA `26.4.1` only when chosen. Other networks ignore it.
@@ -804,6 +852,8 @@ impl StarConfig {
             mismatch_gate: None,
             surface_half_cell: true,
             surface: crate::surface::Surface::Grey,
+            irradiation: crate::irradiation::Irradiation::default(),
+            live: None,
             wind_engine_remap: true,
             external_mass_change: false,
             wind_mass_rule: crate::wind_mesh::WindMassRule::ThickLayer,
@@ -831,6 +881,7 @@ impl StarConfig {
             remesh_once: false,
             first_model_of_run: false,
             mesh_mesa_planner: false,
+            mesh_degenerate: crate::remesh::DegenerateRemap::Off,
             mesh_mesa_min_dq_for_xa: 1e-14,
             mesh_max_delta_x_for_merge: 0.1,
             mesh_ops: (true, true),
@@ -885,10 +936,18 @@ impl StarConfig {
             time_scheme: crate::physics::TimeScheme::BackwardEuler,
             skye_phase_mode: spyres_next_eos::SkyePhaseMode::default(),
             v_flag: None,
+            rotation: None,
             a21_balance: spyres_next_net::a21::A21Balance::Conserving,
             energy_check: true,
             row_micro: crate::rowmicro::RowMicro::default(),
             structure_eps_nuc_factor: 1.0,
+            eps_nuc_factor: 1.0,
+            dxdt_nuc_factor: 1.0,
+            non_nuc_neu_factor: 1.0,
+            max_number_retries: None,
+            mesh_merge_if_dlnr_too_small: false,
+            accretion_guard: false,
+            mesh_no_split_thin: false,
             remap_ln_t_fault: 0.0,
             kinetic_balance_fault: false,
             plan_e_fault: 0.0,
@@ -1376,6 +1435,9 @@ impl StarConfig {
             mesh.controls.max_center_cell_dq,
         ) = self.mesh_cell_limits;
         mesh.controls.high_t = self.mesh_high_t;
+        mesh.controls.merge_if_dlnr_too_small =
+            self.mesh_merge_if_dlnr_too_small;
+        mesh.controls.no_split_thin = self.mesh_no_split_thin;
         mesh.controls.conv_bdy = self.mesh_conv_bdy;
         // The mixing's convective boundaries feed the remesher's
         // `convective_bdy` mesh function.
@@ -1402,6 +1464,7 @@ impl StarConfig {
         }
         mesh.controls.split_linear_x = self.mesh_split_linear_x;
         mesh.controls.split_slopes = self.mesh_split_slopes;
+        mesh.controls.degenerate = self.mesh_degenerate;
         mesh.controls.ratio_splits = self.mesh_ratio_splits;
         mesh.safeguards = self.safeguards.clone();
         mesh.mesa_planner = self.remesh && self.mesh_mesa_planner;
@@ -1478,6 +1541,8 @@ impl StarConfig {
                 );
                 s.surface_half_cell = self.surface_half_cell;
                 s.surface = self.surface;
+                s.irradiation = self.irradiation;
+                s.live.clone_from(&self.live);
                 s.steps_before_use_tdc = self.steps_before_use_tdc;
                 s.atm_micro = self.atm_micro(&eos, &kap);
                 s.atm_tables = self.atm_tables();
@@ -1518,7 +1583,9 @@ impl StarConfig {
             },
             eos,
             opacity: Chunked::new(kap),
-            neutrino: Chunked::new(OracleNeu),
+            neutrino: Chunked::new(OracleNeu {
+                factor: self.non_nuc_neu_factor,
+            }),
             mesh,
             integrator: {
                 let mut i = BeVarcontrol::new(self.time_lte);
@@ -1712,6 +1779,8 @@ impl StarConfig {
             mismatch_gate,
             surface_half_cell,
             surface,
+            irradiation,
+            live,
             wind_engine_remap,
             external_mass_change,
             wind_mass_rule,
@@ -1738,6 +1807,7 @@ impl StarConfig {
             remesh_once,
             first_model_of_run,
             mesh_mesa_planner,
+            mesh_degenerate,
             mesh_mesa_min_dq_for_xa,
             mesh_max_delta_x_for_merge,
             mesh_ops,
@@ -1787,6 +1857,13 @@ impl StarConfig {
             energy_check,
             row_micro,
             structure_eps_nuc_factor,
+            eps_nuc_factor,
+            dxdt_nuc_factor,
+            non_nuc_neu_factor,
+            max_number_retries,
+            mesh_merge_if_dlnr_too_small,
+            accretion_guard,
+            mesh_no_split_thin,
             remap_ln_t_fault,
             kinetic_balance_fault,
             plan_e_fault,
@@ -1800,6 +1877,7 @@ impl StarConfig {
             time_scheme,
             skye_phase_mode,
             v_flag,
+            rotation,
             a21_balance,
             mesa_limits,
             mesa_controls,
@@ -1855,6 +1933,18 @@ impl StarConfig {
             ("mismatch_gate", d(mismatch_gate)),
             ("surface_half_cell", d(surface_half_cell)),
             ("surface", surface.describe()),
+            (
+                "irradiation",
+                if irradiation.is_on() {
+                    format!(
+                        "flux {:e} column_depth {:e}",
+                        irradiation.flux, irradiation.column_depth
+                    )
+                } else {
+                    "off".to_owned()
+                },
+            ),
+            ("live", d(&live.is_some())),
             ("wind_engine_remap", d(wind_engine_remap)),
             ("external_mass_change", d(external_mass_change)),
             ("wind_mass_rule", d(wind_mass_rule)),
@@ -1883,6 +1973,7 @@ impl StarConfig {
             ("remesh_once", d(remesh_once)),
             ("first_model_of_run", d(first_model_of_run)),
             ("mesh_mesa_planner", d(mesh_mesa_planner)),
+            ("mesh_degenerate", d(mesh_degenerate)),
             ("mesh_mesa_min_dq_for_xa", d(mesh_mesa_min_dq_for_xa)),
             ("mesh_max_delta_x_for_merge", d(mesh_max_delta_x_for_merge)),
             ("mesh_ops_split_merge", d(mesh_ops)),
@@ -1934,6 +2025,16 @@ impl StarConfig {
             ("energy_check", d(energy_check)),
             ("row_micro", d(row_micro)),
             ("structure_eps_nuc_factor", d(structure_eps_nuc_factor)),
+            ("eps_nuc_factor", d(eps_nuc_factor)),
+            ("dxdt_nuc_factor", d(dxdt_nuc_factor)),
+            ("non_nuc_neu_factor", d(non_nuc_neu_factor)),
+            ("max_number_retries", d(max_number_retries)),
+            (
+                "mesh_merge_if_dlnr_too_small",
+                d(mesh_merge_if_dlnr_too_small),
+            ),
+            ("accretion_guard", d(accretion_guard)),
+            ("mesh_no_split_thin", d(mesh_no_split_thin)),
             ("remap_ln_t_fault", d(remap_ln_t_fault)),
             ("kinetic_balance_fault", d(kinetic_balance_fault)),
             ("plan_e_fault", d(plan_e_fault)),
@@ -1952,6 +2053,7 @@ impl StarConfig {
             ("time_centered_local_work", d(time_centered_local_work)),
             ("time_scheme", d(time_scheme)),
             ("v_flag", d(v_flag)),
+            ("rotation", d(rotation)),
             ("a21_balance", a21_balance.name().to_owned()),
             ("mesa_limits", d(mesa_limits)),
             ("mesa_controls", d(mesa_controls)),

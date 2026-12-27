@@ -74,7 +74,7 @@ fn chunked_network_kap_and_neu_are_bit_identical_on_1_2_4_8_threads() {
         )
         .expect("opacity"),
     );
-    let neu = Arc::new(OracleNeu);
+    let neu = Arc::new(OracleNeu::default());
     let key = BatchKey::new(1, 0);
     // Serial references, one batch.
     let mut net0 = Default::default();

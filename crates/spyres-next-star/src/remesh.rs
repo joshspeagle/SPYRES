@@ -77,6 +77,34 @@ const NAME: &str = "star-remesh";
 /// table, so they only need to differ from each other).
 const PLAN_CHUNK: u32 = 1 << 20;
 
+/// MESA's degeneracy limit of the remap's energy rule, `eta_limit`
+/// (`mesh_adjust.f90:38`).
+pub const REMAP_ETA_LIMIT: f64 = -1e-6;
+
+/// The remap of a split or merged cell whose old cell is degenerate,
+/// `eta >= `[`REMAP_ETA_LIMIT`] with `eta` of MESA's `comes_from` cell (the
+/// old cell holding the new cell's outer face: a split's parent, a merge's
+/// outermost cell). In degenerate gas nearly all of `e` is Fermi energy, so
+/// a small change of the energy target is a large change of `T`. Lab
+/// (`#2225`), to choose the default from the late stars.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum DegenerateRemap {
+    /// As every other cell: `T` solved from the energy target, with the
+    /// potential-energy term.
+    #[default]
+    Off,
+    /// `T` solved from the energy target, without the potential-energy
+    /// term ([`MeshControls::max_rel_delta_ie`]).
+    Pe,
+    /// MESA's rule (`do1_lnT`, `mesh_adjust.f90:1403-1413`): `ln T` is the
+    /// old cells' mass average over the new cell (`avg_lnT`, `:1371-1381`:
+    /// a split cell takes its parent's), with no energy solve and no
+    /// potential-energy term. The energy this does not conserve shows in
+    /// the remap's balance ([`RemapRecord`]'s `d_e_int` in the run's
+    /// books) and is counted in [`RemapRecord::degenerate_cells`].
+    Mesa,
+}
+
 /// Controls of [`StarMesh`], with MESA's names where they have one.
 #[derive(Debug, Clone, PartialEq)]
 #[allow(clippy::struct_excessive_bools)]
@@ -178,6 +206,10 @@ pub struct MeshControls {
     /// faces instead (`mesh_adjust.f90:1022-1100`) and keeps each child at
     /// the averaged energy (`do1_lnT`).
     pub split_slopes: bool,
+    /// The remap of a split or merged cell whose old cell (MESA's
+    /// `comes_from`) is degenerate, `eta >= -1e-6`
+    /// ([`DegenerateRemap`]); `Off` by default.
+    pub degenerate: DegenerateRemap,
     /// Merge two cells that are both below this multiple of their targets.
     pub merge_below: f64,
     /// Largest difference of any mass fraction between cells that merge.
@@ -239,6 +271,16 @@ pub struct MeshControls {
     /// leaves a cell thinner than twice it in `ln r` (`adjust_mesh.f90:232`,
     /// `mesh_plan.f90:470`).
     pub min_dlnr: f64,
+    /// `merge_if_dlnR_too_small` of MESA's planner (default `false`): a
+    /// cell thinner than `min_dlnr` in `ln r`, or an innermost cell that
+    /// far from the centre, merges with the cell below
+    /// (`mesh_plan.f90:831-837`).
+    pub merge_if_dlnr_too_small: bool,
+    /// MESA's guard against splitting a cell thinner than `2 min_dlnr` in
+    /// `ln r` (`adjust_mesh.f90:231-234`, on in every MESA run) in the
+    /// targets planner (default `false`: not applied, a departure kept
+    /// until its error against converged runs is measured).
+    pub no_split_thin: bool,
     /// Relative tolerance of the energy-conserving temperature solve.
     pub energy_tol: f64,
     /// `mesh_dlog_eps_min_for_extra`: burning below `10^this` erg g^-1 s^-1
@@ -640,6 +682,7 @@ impl Default for MeshControls {
             split_parent_state: true,
             split_linear_x: false,
             split_slopes: false,
+            degenerate: DegenerateRemap::Off,
             merge_below: 0.5,
             max_dx_merge: 0.01,
             protect_outer: 1,
@@ -657,6 +700,8 @@ impl Default for MeshControls {
             mesa_min_dq_for_xa: 1e-14,
             max_delta_x_for_merge: 0.1,
             min_dlnr: 1e-9,
+            merge_if_dlnr_too_small: false,
+            no_split_thin: false,
             energy_tol: 1e-13,
             eps_min_log10: -2.0,
             burn_full_off: 1.0,
@@ -946,6 +991,10 @@ pub struct RemapRecord {
     pub pe_shift: f64,
     /// New cells whose correction the cap limited.
     pub pe_clamped: usize,
+    /// New cells the degenerate rule ([`MeshControls::degenerate`]) took
+    /// out of the potential-energy term (`Pe`) or the energy solve
+    /// (`Mesa`).
+    pub degenerate_cells: usize,
 }
 
 /// The plan's microphysics of a state, per cell (surface first).
@@ -1383,7 +1432,7 @@ impl StarMesh {
             min_dlnr: c.min_dlnr,
             min_dr_div_cs: -1.0,
             min_dr_div_drstar: -1.0,
-            merge_if_dlnr_too_small: false,
+            merge_if_dlnr_too_small: c.merge_if_dlnr_too_small,
             merge_if_dr_div_cs_too_small: true,
             merge_if_dr_div_drstar_too_small: true,
             min_dq: c.min_dq,
@@ -1457,10 +1506,17 @@ impl StarMesh {
         // (`#2225`).
         let mass: f64 = state.dm.iter().sum();
         let smallest = c.min_dq_for_split.max(2.0 * c.min_dq) * mass;
+        // `adjust_mesh.f90:231-234`, when asked for.
+        let thin = |k: usize| {
+            c.no_split_thin
+                && k + 1 < nz
+                && state.ln_r[k] - state.ln_r[k + 1] < 2.0 * c.min_dlnr
+        };
         let end_cell = |k: usize| {
             ((k == 0 && c.max_surface_cell_dq.is_some())
                 || (k + 1 == nz && c.max_center_cell_dq.is_some()))
                 && state.dm[k] > smallest
+                && !thin(k)
         };
         let mut ops = Vec::with_capacity(nz);
         // MESA's merge decision reads the new cell above (its fraction of
@@ -1492,7 +1548,7 @@ impl StarMesh {
                 k += 1;
                 continue;
             }
-            if c.allow_split && state.dm[k] > c.split_above * t[k] {
+            if c.allow_split && state.dm[k] > c.split_above * t[k] && !thin(k) {
                 #[allow(
                     clippy::cast_possible_truncation,
                     clippy::cast_sign_loss
@@ -1517,6 +1573,11 @@ impl StarMesh {
                 continue;
             }
             let j = k + 1;
+            if c.allow_merge && too_thin(c, state, k) && free(j) {
+                ops.push(CellOp::Merge(k, 2));
+                k += 2;
+                continue;
+            }
             if j < nz
                 && c.allow_merge
                 && free(j)
@@ -1534,6 +1595,19 @@ impl StarMesh {
         }
         Ok(ops)
     }
+}
+
+/// `merge_if_dlnR_too_small` (`mesh_plan.f90:831-837`): cell `k` of `state`
+/// is thinner than `mesh_min_dlnR` in `ln r`, or the cell below it is the
+/// innermost and that close to the centre, so the two merge.
+fn too_thin(c: &MeshControls, state: &State, k: usize) -> bool {
+    let (nz, j) = (state.n_zones(), k + 1);
+    c.merge_if_dlnr_too_small
+        && j < nz
+        && (state.ln_r[k] - state.ln_r[j] < c.min_dlnr
+            || (j + 1 == nz
+                && state.inner.r > 0.0
+                && state.ln_r[j] - Exact::ln(state.inner.r) < c.min_dlnr))
 }
 
 /// The error of a plan with `n` cells above
@@ -1707,6 +1781,7 @@ impl Component for StarMesh {
         if let Some(r) = &self.rotation {
             r.record.clear();
             r.adjust_j_q.clear();
+            r.ledger.end_try(true);
         }
     }
 
@@ -1718,6 +1793,7 @@ impl Component for StarMesh {
         if let Some(r) = &self.rotation {
             r.record.clear();
             r.adjust_j_q.clear();
+            r.ledger.end_try(false);
         }
     }
 
@@ -1925,6 +2001,7 @@ impl StarMesh {
             crate::rotation_mass::carry_j_rot(&mut old_j, &change, &r.j_lost)
                 .map_err(fail)?;
         r.adjust_j_q.set(state, dm, out.adjust_j_q);
+        r.ledger.add_try(out.j_lost);
         state.j_rot = Some(old_j);
         Ok(())
     }
@@ -2236,8 +2313,28 @@ impl<P: MathPolicy> Mesh<P> for StarMesh {
             return Err(err("remap without a matching plan".into()));
         }
         let (mut out, mut groups) = self.reconstruct(from, plan.dm.len())?;
-        let (pe_shift, pe_clamped) =
-            self.balance_potential_energy(from, &out, &mut groups);
+        let degenerate = self.degenerate_groups(from, groups.len())?;
+        let (pe_shift, pe_clamped) = self.balance_potential_energy(
+            from,
+            &out,
+            &mut groups,
+            degenerate.as_deref(),
+        );
+        let degenerate_cells = degenerate.as_ref().map_or(0, |d| {
+            groups
+                .iter()
+                .zip(d)
+                .filter(|(_, &on)| on)
+                .map(|(g, _)| g.1)
+                .sum()
+        });
+        if let (DegenerateRemap::Mesa, Some(d)) =
+            (self.controls.degenerate, degenerate.as_deref())
+        {
+            self.keep_degenerate_ln_t(from, &mut out, &groups, d);
+            let mut on = d.iter();
+            groups.retain(|_| !on.next().copied().unwrap_or(false));
+        }
         let reconstructed = out.ln_t.clone();
         {
             let _t = spyres_next_micro::timers::guard(
@@ -2273,14 +2370,15 @@ impl<P: MathPolicy> Mesh<P> for StarMesh {
             let (_, old_med) =
                 self.hydro_residual(from, &vec![false; from.n_zones()])?;
             eprintln!(
-                "remesh: model {} {} -> {} cells dE_grav {:.3e} erg = {:.3e} L dt hydro new-cell max {:.3e} old median {:.3e}",
+                "remesh: model {} {} -> {} cells dE_grav {:.3e} erg = {:.3e} L dt hydro new-cell max {:.3e} old median {:.3e} degenerate cells {}",
                 from.model_number,
                 from.n_zones(),
                 out.n_zones(),
                 eg1 - eg0,
                 (eg1 - eg0) / (from.lum[0] * from.dt),
                 new_max,
-                old_med
+                old_med,
+                degenerate_cells
             );
         }
         *to = out;
@@ -2297,6 +2395,7 @@ impl<P: MathPolicy> Mesh<P> for StarMesh {
                 moved: self.moved_map(),
                 pe_shift,
                 pe_clamped,
+                degenerate_cells,
             });
         }
         self.old_state = Some(from.clone());
@@ -2444,6 +2543,113 @@ impl<P: MathPolicy> Mesh<P> for StarMesh {
 }
 
 impl StarMesh {
+    /// For each energy group of this plan (in [`StarMesh::reconstruct`]'s
+    /// order), whether its old cell (MESA's `comes_from`) is degenerate,
+    /// `eta >= `[`REMAP_ETA_LIMIT`] (`mesh_adjust.f90:1403`), with `eta`
+    /// from the EOS at the old cell; `None` with
+    /// [`MeshControls::degenerate`] off.
+    fn degenerate_groups(
+        &self,
+        from: &State,
+        n_groups: usize,
+    ) -> Result<Option<Vec<bool>>, EngineError> {
+        if self.controls.degenerate == DegenerateRemap::Off {
+            return Ok(None);
+        }
+        let mut old = Vec::with_capacity(n_groups);
+        for op in &self.ops {
+            match *op {
+                CellOp::Keep(_) => {}
+                CellOp::Split(k, n) if self.controls.split_slopes => {
+                    old.extend(std::iter::repeat_n(k, n));
+                }
+                CellOp::Split(k, _) | CellOp::Merge(k, _) => old.push(k),
+            }
+        }
+        if old.len() != n_groups {
+            return Err(err("energy groups and operations disagree".into()));
+        }
+        if old.is_empty() {
+            return Ok(Some(Vec::new()));
+        }
+        let mut cells = old.clone();
+        cells.dedup();
+        let sub = State {
+            dm: cells.iter().map(|&k| from.dm[k]).collect(),
+            ln_rho: cells.iter().map(|&k| from.ln_rho[k]).collect(),
+            ln_t: cells.iter().map(|&k| from.ln_t[k]).collect(),
+            ln_r: cells.iter().map(|&k| from.ln_r[k]).collect(),
+            lum: cells.iter().map(|&k| from.lum[k]).collect(),
+            vel: None,
+            j_rot: None,
+            x: {
+                let ns = from.x.n_species();
+                let mut x = SpeciesMajor::zeros(ns, cells.len());
+                for (j, &k) in cells.iter().enumerate() {
+                    for s in 0..ns {
+                        x.set(s, j, from.x.get(s, k));
+                    }
+                }
+                x
+            },
+            age: from.age,
+            dt: from.dt,
+            model_number: from.model_number,
+            inner: from.inner,
+            fields: Vec::new(),
+        };
+        let mut b = ThermoBatch::default();
+        fill_thermo_batch(&self.net.species, &sub, &mut b);
+        self.eos_batch(BatchKey::new(from.model_number, PLAN_CHUNK + 600), &b)?;
+        let eos = self
+            .eos
+            .as_deref()
+            .ok_or_else(|| err("remeshing is off".into()))?;
+        eos.fill_eta(&mut b).map_err(|e| err(format!("EOS: {e}")))?;
+        if b.eta.len() != cells.len() {
+            return Err(err("EOS returned no degeneracy".into()));
+        }
+        Ok(Some(
+            old.iter()
+                .map(|k| {
+                    let j = cells.partition_point(|c| c < k);
+                    b.eta[j][0] >= REMAP_ETA_LIMIT
+                })
+                .collect(),
+        ))
+    }
+
+    /// MESA's `ln T` of a degenerate new cell (`do1_lnT`,
+    /// `mesh_adjust.f90:1371-1381, 1403-1405`): the old cells' mass average
+    /// of `ln T` over the new cell. A split cell lies inside its parent and
+    /// takes the parent's `ln T`; a merged cell already holds the average
+    /// ([`StarMesh::reconstruct`]), as do the children of a sloped split.
+    fn keep_degenerate_ln_t(
+        &self,
+        from: &State,
+        out: &mut State,
+        groups: &[(usize, usize, f64)],
+        degenerate: &[bool],
+    ) {
+        let mut at = 0;
+        for op in &self.ops {
+            match *op {
+                CellOp::Keep(_) => {}
+                CellOp::Split(_, n) if self.controls.split_slopes => at += n,
+                CellOp::Merge(..) => at += 1,
+                CellOp::Split(k, _) => {
+                    if degenerate[at] {
+                        let (first, n, _) = groups[at];
+                        for i in first..first + n {
+                            out.ln_t[i] = from.ln_t[k];
+                        }
+                    }
+                    at += 1;
+                }
+            }
+        }
+    }
+
     /// MESA's total-energy balance of a remap (`do1_lnT`,
     /// `mesh_adjust.f90:1430-1480`): each split or merged new cell's energy
     /// target becomes `e_avg + delta`, with `delta = pe_avg - pe_new`
@@ -2481,11 +2687,13 @@ impl StarMesh {
         from: &State,
         out: &State,
         groups: &mut [(usize, usize, f64)],
+        degenerate: Option<&[bool]>,
     ) -> (f64, usize) {
         let cap = self.controls.max_rel_delta_ie;
         if cap == 0.0 {
             return (0.0, 0);
         }
+        let skip = |g: usize| degenerate.is_some_and(|d| d[g]);
         let pe_old = cell_specific_pe(
             &from.dm,
             &from.ln_r,
@@ -2501,7 +2709,11 @@ impl StarMesh {
                 CellOp::Split(k, n) if self.controls.split_slopes => {
                     // One group per child, in order.
                     let kids = &mut groups[at..at + n];
+                    let skipped = skip(at);
                     at += n;
+                    if skipped {
+                        continue;
+                    }
                     let (mut dm, mut e_sum, mut d_sum) = (0.0, 0.0, 0.0);
                     for g in kids.iter() {
                         let i = g.0;
@@ -2524,6 +2736,10 @@ impl StarMesh {
                     }
                 }
                 CellOp::Split(k, _) | CellOp::Merge(k, _) => {
+                    if skip(at) {
+                        at += 1;
+                        continue;
+                    }
                     let g = &mut groups[at];
                     at += 1;
                     let (first, n, _) = *g;

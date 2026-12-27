@@ -60,6 +60,13 @@ fn a_plain_evolve_keeps_its_history_bits_through_the_shared_loop() {
         text = text.replacen(&ye, "", 1);
     }
     assert!(!text.contains("center_ye"));
+    // Each row's step length, added later, taken out the same way (the
+    // rows come first in the text, before the final state's own `dt`).
+    for r in &out.history {
+        let dt = format!(", dt: {:?}, num_zones: ", r.dt);
+        assert!(r.dt > 0.0 && text.contains(&dt), "{dt}");
+        text = text.replacen(&dt, ", num_zones: ", 1);
+    }
     eprintln!(
         "snapshot hash {:#018x} over {} bytes, {} steps, stop {}",
         fnv(&text),

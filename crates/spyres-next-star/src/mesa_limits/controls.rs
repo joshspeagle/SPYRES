@@ -646,8 +646,8 @@ const OFF_RULES: &[OffRule] = &[
     (
         &["dxdt_nuc_factor"],
         #[allow(clippy::float_cmp)] // MESA's own default, exactly 1
-        |c| c.dxdt_nuc_factor == 1.0,
-        "dxdt_nuc_factor changes burning, not only the limits",
+        |c| c.dxdt_nuc_factor == 1.0 || c.dxdt_nuc_factor == 0.0,
+        "a factor other than 0 or 1: dX_nuc_drop is checked only at those",
     ),
 ];
 

@@ -2164,8 +2164,9 @@ impl MesaLimits {
         }
         // MESA scales `dxdt_nuc` by the factor (`net.f90:374-378`), so at
         // `0` no species burns down and the largest drop is `0`
-        // (`timestep.f90:2196`, `:2149`). Other factors are refused at
-        // setup.
+        // (`timestep.f90:2196`, `:2149`). The network takes the same
+        // factor (`StarConfig::dxdt_nuc_factor`); factors other than 0
+        // and 1 are refused at setup.
         #[allow(clippy::float_cmp)]
         if c.dxdt_nuc_factor == 0.0 {
             return Ck::Skip;
