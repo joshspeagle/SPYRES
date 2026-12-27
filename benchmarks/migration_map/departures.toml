@@ -170,3 +170,32 @@ evidence = [
 notes = "Implementation and tests on lab/2225-real-star; STAR_PASS_TRIGGER=0 turns the pass off. Accuracy against a converged run at each case's own resolution is not measured yet."
 approval_status = "proposed"
 deferred_issue = "#2379"
+
+[[departures]]
+id = "dep-2382-irradiated-grey-iterate-opacity"
+migration_map_row = "control:controls:atm_irradiated_opacity"
+batch = "proposed-v030"
+mechanism = "With atm_option = 'irradiated_grey' and atm_irradiated_opacity = 'fixed', MESA 26.4.1 evaluates the surface boundary with the opacity of the outer cell at the start of the step after the first solver iteration (star/private/atm_support.f90:766-773). The surface temperature then follows the opacity of the previous step, and both swing from step to step. The spyres engine takes the opacity at the current iterate, with its partials. Measured on irradiated_planet stage 2: with the start-of-step opacity the spyres engine stops at model 106 with an undefined luminosity change; with the current opacity it reaches 15 Gyr at model 127, as MESA does, with no retries, and ends 0.018 higher in log L and 0.0048 higher in log Teff than MESA. MESA's own log L changes sign from step to step 99 times between models 25 and 126, by up to 0.15."
+affected_controls = ["controls.atm_irradiated_opacity"]
+affected_outputs = ["log_L", "log_Teff"]
+evidence = [
+    "test:crates/spyres-next-star/src/surface_irradiated.rs::the_partials_of_the_boundary_at_the_iterate_opacity_match_finite_differences",
+    "test:crates/spyres-next-star/src/surface_irradiated.rs::the_start_of_step_opacity_gives_the_same_bits_and_no_opacity_partial",
+]
+notes = "Implementation and tests on lab/2225-real-star; STAR_ATM_KAP_ITERATE=0 gives MESA's rule. Which of the two answers is closer to a converged run is not measured yet."
+approval_status = "proposed"
+deferred_issue = "#2382"
+
+[[departures]]
+id = "dep-2383-degenerate-remesh-energy"
+migration_map_row = "routine:star/private/mesh_adjust.f90::do1_lnt"
+batch = "proposed-v030"
+mechanism = "When the remesh splits or merges cells with electron degeneracy at or above eta_limit, MESA 26.4.1 keeps the old cells' mass-averaged ln T and does not solve T from the energy (star/private/mesh_adjust.f90:1403-1413), so the remapped cell does not conserve energy. The spyres engine still solves T from the remapped internal energy and leaves out only the potential-energy term. Measured against the engine's earlier rule, which solved T with the potential-energy term in these cells as in all others (MESA's own rule was not swept): 17 of 20 swept stars keep every bit; 1.3M_ms_high_Z and hb_2M move by at most 1e-5 in log L; gyre_in_mesa_wd moves by up to 0.011 at scattered models and ends 0.0015 from MESA in log L instead of 0.0040; the iron cores of 12M and 20M_pre_ms_to_core_collapse move by at most 0.0005 Msun at equal central density."
+affected_controls = []
+affected_outputs = ["log_L", "log_center_T"]
+evidence = [
+    "test:crates/spyres-next-star/src/remesh.rs::a_degenerate_split_gets_no_potential_energy_term_and_a_normal_one_does",
+]
+notes = "Implementation and test on lab/2225-real-star; STAR_REMESH_DEGENERATE=mesa gives MESA's rule. Accuracy against a converged run at each case's own resolution is not measured yet."
+approval_status = "proposed"
+deferred_issue = "#2383"
