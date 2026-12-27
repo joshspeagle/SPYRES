@@ -230,6 +230,16 @@ impl<P: MathPolicy> Transport<P> for MixingAndDiffusion {
         <ConvectiveMixing as Transport<P>>::mode(&self.mixing)
     }
 
+    fn premix(
+        &mut self,
+        state: &mut State,
+        derived: &Derived,
+        dt: f64,
+        _work: &mut CostCounters,
+    ) -> Result<(), EngineError> {
+        self.mixing.premix::<P>(state, derived, dt)
+    }
+
     fn split_step(
         &mut self,
         state: &mut State,

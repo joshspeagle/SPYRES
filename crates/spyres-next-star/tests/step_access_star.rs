@@ -384,6 +384,49 @@ fn star_recipe_redo_is_bit_identical_with_prediction_and_finish_try() {
 }
 
 #[test]
+fn a_repeated_try_after_an_assessed_try_leaves_no_trace_in_the_next_steps() {
+    // MESA's redo (`evolve.f90:2148-2173`): the abandoned try was assessed
+    // (stall history, step limits judged), and three steps later the state
+    // is still the bits of a run that never tried it.
+    let mut e_ref = star_engine(5e5, true);
+    let mut e_rep = star_engine(5e5, true);
+    for e in [&mut e_ref, &mut e_rep] {
+        assert!(matches!(e.step().unwrap(), StepOutcome::Accepted { .. }));
+    }
+    let mut p = ready(e_rep.prepare_step().unwrap());
+    let unopt = e_rep.repeat_try(&mut p, 2);
+    assert!(matches!(
+        unopt,
+        Err(spyres_next_engine::EngineError::Component { .. })
+    ));
+    e_rep.enable_redo(&mut p).unwrap();
+    let dt_plan = p.dt();
+    let t = finished(e_rep.try_step(&mut p).unwrap());
+    let _ = accepted(e_rep.assess_try(&mut p, &t).unwrap());
+    e_rep.repeat_try(&mut p, 2).unwrap();
+    assert_eq!(p.redos(), 1);
+    assert_eq!(p.tries(), 0);
+    assert_eq!(p.retried(), 0);
+    assert_eq!(e_rep.retries().total(), 0);
+    assert_eq!(p.dt().to_bits(), dt_plan.to_bits());
+    assert_eq!(e_rep.redone_work().tries, 1);
+    let t = finished(e_rep.try_step(&mut p).unwrap());
+    let a = accepted(e_rep.assess_try(&mut p, &t).unwrap());
+    e_rep.commit(p, a).unwrap();
+    assert!(matches!(
+        e_ref.step().unwrap(),
+        StepOutcome::Accepted { .. }
+    ));
+    for _ in 0..3 {
+        for e in [&mut e_ref, &mut e_rep] {
+            assert!(matches!(e.step().unwrap(), StepOutcome::Accepted { .. }));
+        }
+    }
+    assert_eq!(bits(e_rep.state()), bits(e_ref.state()));
+    assert_eq!(e_rep.state().dt.to_bits(), e_ref.state().dt.to_bits());
+}
+
+#[test]
 fn star_recipe_prepare_step_at_most_and_lower_plan_dt_are_bit_identical() {
     let cap = 2.5e5 * YEAR;
     let mut e_direct = star_engine(2.5e5, true);

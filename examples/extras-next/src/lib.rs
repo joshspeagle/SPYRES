@@ -16,6 +16,7 @@
 mod alpha;
 mod output_only;
 mod pulses;
+mod redo;
 mod stops;
 
 use std::fmt::Write as _;
@@ -25,6 +26,7 @@ use spyres_next_star::hooks::{ControlUse, Declaration, OtherUse, StarHooks};
 pub use alpha::HydrogenAlpha;
 pub use output_only::{Declared, DECLARED};
 pub use pulses::{C13Pocket, ONE_PULSE, THIRD_PULSE};
+pub use redo::CheckRedo;
 pub use stops::{
     has_ignited, rcrb_nzhi, signed_log, wd_aic_test, CburnInward,
     CepheidBlueLoop, InertPartStop, RcrbStar, ShockStop, WdAic, WdAicCentre,
@@ -51,6 +53,9 @@ pub fn hooks_for(
     if let Some(h) = stops::for_case(case, values)? {
         return Ok(Some(h));
     }
+    if case == "check_redo" {
+        return Ok(Some(Box::new(CheckRedo::default())));
+    }
     Ok(DECLARED
         .iter()
         .find(|(name, _)| *name == case)
@@ -58,7 +63,7 @@ pub fn hooks_for(
 }
 
 /// The cases with hooks that run, by test-suite directory name.
-pub const HOOKED: [&str; 9] = [
+pub const HOOKED: [&str; 10] = [
     "c13_pocket",
     "hse_riemann",
     "wd_aic",
@@ -68,6 +73,7 @@ pub const HOOKED: [&str; 9] = [
     "12M_pre_ms_to_core_collapse",
     "20M_pre_ms_to_core_collapse",
     "R_CrB_star",
+    "check_redo",
 ];
 
 struct Unset;
@@ -115,7 +121,7 @@ fn json_str(s: &str) -> String {
 
 /// All declarations as a JSON array of objects `{case, extras_sha256,
 /// controls: [{name, usage, hook_or_output, reads}], other_hooks: [{name,
-/// usage, hook_or_reason, reads}], not_written, redo_or_retry}`, for tools
+/// usage, hook_or_reason, reads}], not_written, redo_or_retry, redo}`, for tools
 /// that apply them through the case intake's `apply_declaration`.
 #[must_use]
 pub fn declarations_json() -> String {
@@ -164,16 +170,19 @@ pub fn declarations_json() -> String {
                 d.not_written.iter().map(|w| json_str(w)).collect();
             let redo_or_retry: Vec<String> =
                 d.redo_or_retry.iter().map(|r| json_str(r)).collect();
+            let redo: Vec<String> =
+                d.redo.iter().map(|r| json_str(r)).collect();
             format!(
                 "  {{\"case\": {}, \"extras_sha256\": {}, \"controls\": [{}], \
                  \"other_hooks\": [{}], \"not_written\": [{}], \
-                 \"redo_or_retry\": [{}]}}",
+                 \"redo_or_retry\": [{}], \"redo\": [{}]}}",
                 json_str(case),
                 json_str(d.extras_sha256),
                 controls.join(", "),
                 other.join(", "),
                 not_written.join(", "),
-                redo_or_retry.join(", ")
+                redo_or_retry.join(", "),
+                redo.join(", ")
             )
         })
         .collect();

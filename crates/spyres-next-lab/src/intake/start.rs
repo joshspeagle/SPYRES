@@ -15,12 +15,17 @@ use std::path::{Path, PathBuf};
 use spyres_next_engine::state::State;
 use spyres_next_num::Exact;
 use spyres_next_star::consts::YEAR;
+use spyres_next_star::init_initial_model::{
+    build_initial_model, InitialModelSpec,
+};
 use spyres_next_star::init_mod::{LoadedModel, StartOverrides};
 use spyres_next_star::init_prems::{build_pre_ms_model, PreMsSpec};
 use spyres_next_star::init_zams::ZamsSpec;
 use spyres_next_star::mesa_limits::MesaLimitControls;
 use spyres_next_star::prems_relax::{relax_after_pre_ms, PreMsRelax};
 use spyres_next_star::recipe::StarConfig;
+use spyres_next_star::relax::relax as run_relax;
+use spyres_next_star::relax_ops::RelaxNumSteps;
 use spyres_next_star::species::Species;
 use spyres_turb::{MltOption, SemiconvectionOption};
 
@@ -53,6 +58,15 @@ pub struct PreMsStartRequest {
     /// Typed parameters, microphysics options, and overrides for
     /// [`spyres_next_star::init_prems::build_pre_ms_model`].
     pub spec: PreMsSpec,
+}
+
+/// Parsed `create_initial_model = .true.` start request mapped into
+/// [`InitialModelSpec`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct InitialModelStartRequest {
+    /// Typed parameters and overrides for
+    /// [`spyres_next_star::init_initial_model::build_initial_model`].
+    pub spec: InitialModelSpec,
 }
 
 /// Resolved default ZAMS catalog path and parameters for a native start.
@@ -98,6 +112,15 @@ pub enum StartSource {
     PreMs {
         /// Parsed pre-MS request from the case's inlists.
         req: Box<PreMsStartRequest>,
+        /// Run-record description line.
+        note: String,
+    },
+    /// Native adiabatic initial model start built by
+    /// [`spyres_next_star::init_initial_model::build_initial_model`] and
+    /// optionally relaxed with [`RelaxNumSteps`] (`init.f90:1110-1117`).
+    InitialModel {
+        /// Parsed initial-model request from the case's inlists.
+        req: Box<InitialModelStartRequest>,
         /// Run-record description line.
         note: String,
     },
@@ -149,6 +172,149 @@ pub fn build_and_relax_pre_ms(
         }
     }
     Ok(relaxed.final_state)
+}
+
+/// Builds and optionally relaxes an adiabatic initial model
+/// (`init.f90:950-966, 1110-1117`).
+///
+/// # Errors
+/// Returns a message if the network cannot be loaded, `build_initial_model`
+/// fails or omits `dt_next`, or [`RelaxNumSteps`] fails.
+pub fn build_and_relax_initial_model(
+    cfg: &StarConfig,
+    req: &InitialModelStartRequest,
+) -> Result<State, String> {
+    let sp =
+        Species::of_net_in_dir(&cfg.net_name, cfg.special_rates.dir.as_deref())
+            .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
+    let built = build_initial_model(&sp, &req.spec)
+        .map_err(|e| format!("create_initial_model build: {e}"))?;
+    // MESA checks `initial_model_relax_num_steps > 0` (`init.f90:1110-1111`);
+    // 0 or negative means skip the relax step.
+    if req.spec.relax_num_steps <= 0 {
+        return Ok(built.state);
+    }
+    #[allow(clippy::cast_sign_loss)]
+    let n_relax = req.spec.relax_num_steps as u64;
+    let dt = built.dt_next.ok_or_else(|| {
+        "create_initial_model did not return dt_next".to_owned()
+    })?;
+    let mut op = RelaxNumSteps {
+        n: n_relax,
+        max_dt: dt,
+    };
+    let (out, _) = run_relax::<Exact>(cfg, built.state, &mut op)
+        .map_err(|e| format!("create_initial_model relax: {e}"))?;
+    Ok(out.final_state)
+}
+
+/// Parses `create_initial_model = .true.` from a case intake report into
+/// [`InitialModelStartRequest`].
+///
+/// # Errors
+/// Returns a message naming any missing, invalid, or non-positive control.
+pub fn parse_initial_model_start_request(
+    report: &Report,
+    cfg: &StarConfig,
+) -> Result<Option<InitialModelStartRequest>, String> {
+    if !job_bool(report, "create_initial_model") {
+        return Ok(None);
+    }
+    if let Some(l) = report.lines.iter().find(|l| {
+        l.group == "eos"
+            && l.source != "default"
+            && !l.name.starts_with("read_extra_")
+            && !l.name.starts_with("extra_")
+    }) {
+        return Err(format!(
+            "create_initial_model intake does not yet map non-default &eos \
+             {} = {}",
+            l.name, l.value
+        ));
+    }
+    let mass_g =
+        parse_required_f64(report, "mass_in_gm_for_create_initial_model")?;
+    if !mass_g.is_finite() || mass_g <= 0.0 {
+        return Err(format!(
+            "&star_job mass_in_gm_for_create_initial_model = {mass_g} must be \
+             positive"
+        ));
+    }
+    let radius_cm =
+        parse_required_f64(report, "radius_in_cm_for_create_initial_model")?;
+    if !radius_cm.is_finite() || radius_cm <= 0.0 {
+        return Err(format!(
+            "&star_job radius_in_cm_for_create_initial_model = {radius_cm} \
+             must be positive"
+        ));
+    }
+    let initial_z = parse_controls_required_f64(report, "initial_z")?;
+    let mut spec = InitialModelSpec::new(mass_g, radius_cm, initial_z);
+    if let Some(v) = parse_opt_f64(report, "controls", "initial_y")? {
+        spec.initial_y = v;
+    }
+    if let Some(v) = parse_opt_i64(report, "star_job", "initial_zfracs")? {
+        let zf = i32::try_from(v).map_err(|e| {
+            format!("&star_job initial_zfracs = {v} out of range ({e})")
+        })?;
+        spec.initial_zfracs = zf;
+    }
+    if let Some(v) =
+        parse_opt_bool(report, "star_job", "dump_missing_metals_into_heaviest")?
+    {
+        spec.dump_missing_metals_into_heaviest = v;
+    }
+    if let Some(v) = parse_opt_f64(report, "star_job", "initial_model_eps")? {
+        spec.initial_model_eps = v;
+    }
+    if let Some(v) = parse_opt_f64(
+        report,
+        "star_job",
+        "center_logp_1st_try_for_create_initial_model",
+    )? {
+        spec.center_log_p_1st_try = v;
+    }
+    if let Some(v) = parse_opt_f64(
+        report,
+        "star_job",
+        "entropy_1st_try_for_create_initial_model",
+    )? {
+        spec.entropy_1st_try = v;
+    }
+    if let Some(v) =
+        parse_opt_i64(report, "star_job", "max_tries_for_create_initial_model")?
+    {
+        spec.max_tries = usize::try_from(v).map_err(|_| {
+            format!(
+                "&star_job max_tries_for_create_initial_model = {v} must be \
+                 >= 0"
+            )
+        })?;
+    }
+    if let Some(v) = parse_opt_f64(
+        report,
+        "star_job",
+        "abs_e01_tolerance_for_create_initial_model",
+    )? {
+        spec.abs_e01_tol = v;
+    }
+    if let Some(v) = parse_opt_f64(
+        report,
+        "star_job",
+        "abs_e02_tolerance_for_create_initial_model",
+    )? {
+        spec.abs_e02_tol = v;
+    }
+    if let Some(v) =
+        parse_opt_i64(report, "star_job", "initial_model_relax_num_steps")?
+    {
+        spec.relax_num_steps = v;
+    }
+    spec.net_name = cfg.net_name.clone();
+    spec.kap_cfg = cfg.kap.clone();
+    spec.kap_cfg.zbase = cfg.zbase;
+    spec.overrides = parse_start_overrides(report)?;
+    Ok(Some(InitialModelStartRequest { spec }))
 }
 
 /// Resolves `load_model_filename` inside `case_dir`, checking `<file>` first

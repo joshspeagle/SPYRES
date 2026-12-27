@@ -455,6 +455,10 @@ pub struct StarConfig {
     /// ([`crate::element_diffusion::transport`], `#2225`; `None`: off, as
     /// MESA's default `do_element_diffusion`).
     pub diffusion: Option<crate::element_diffusion::star_step::DiffusionSetup>,
+    /// MESA's convective premixing before each try's mixing
+    /// ([`crate::premix`], `#2225`; `None`: off, as MESA's default
+    /// `do_conv_premix`).
+    pub premix: Option<crate::premix::PremixSettings>,
     /// Counts of the lab safeguards, shared by every component built from
     /// this configuration ([`crate::safeguards`]).
     pub safeguards: crate::safeguards::Safeguards,
@@ -838,6 +842,7 @@ impl StarConfig {
             compose_quiet_rule: true,
             compose_audit: false,
             diffusion: None,
+            premix: None,
             safeguards: crate::safeguards::Safeguards::default(),
             record_budget: false,
             split_target: 1e-3,
@@ -1181,6 +1186,40 @@ impl StarConfig {
         })
     }
 
+    /// MESA's convective premixing when it is on, with the run's EOS and
+    /// opacity, and the reason it is refused in this configuration, if it
+    /// is.
+    fn premix_stage(
+        &self,
+        eos: &OracleEos,
+        kap: &OracleKap,
+    ) -> Option<crate::premix_cells::PremixStage> {
+        let settings = self.premix?;
+        let refused = if self.predictive.is_on() {
+            Some("with predictive mixing on, MESA stops at the first boundary it treats (predictive_mix.f90:158-161)".to_owned())
+        } else if matches!(self.conv.option, crate::mlt::MltOption::Tdc(_)) {
+            Some(
+                "premixing with time-dependent convection is not built"
+                    .to_owned(),
+            )
+        } else if !settings.heating {
+            Some("premixing without its heat is not built".to_owned())
+        } else if self.energy_form == crate::physics::EnergyForm::LocalWork {
+            Some(
+                "premixing with EnergyForm::LocalWork is not checked: its work term holds the density before premixing"
+                    .to_owned(),
+            )
+        } else {
+            None
+        };
+        Some(crate::premix_cells::PremixStage {
+            settings,
+            eos: eos.fast().cloned(),
+            kap: kap.clone(),
+            refused,
+        })
+    }
+
     /// The atmosphere's microphysics when the surface needs it: MESA's
     /// `T_tau` with an opacity other than `'fixed'`.
     ///
@@ -1396,6 +1435,7 @@ impl StarConfig {
             Err(e) => (None, Some(e)),
         };
         let predictive = self.predictive_mixing(&eos, &kap, &net);
+        let premix = self.premix_stage(&eos, &kap);
         // Under TDC the structure shares its start of the step with the
         // mixing (`#2225`); nothing is created otherwise.
         // Regrowth after a cut by the response corrector (`#2226`).
@@ -1493,7 +1533,8 @@ impl StarConfig {
                 self.has_active_winds() || self.external_mass_change,
                 split_cell,
                 self.passes,
-            ),
+            )
+            .with_premix(self.premix.is_some()),
             burn: SplitBurn::new(
                 self.coupled_composition,
                 self.x_floor,
@@ -1532,6 +1573,7 @@ impl StarConfig {
                 t.ledoux = ledoux;
                 t.ledoux_unavailable = ledoux_unavailable;
                 t.predictive = predictive;
+                t.premix = premix;
                 let table_core = match self.core_definition {
                     CoreDefinition::Table => true,
                     CoreDefinition::Auto => t.table_on(),
@@ -1697,6 +1739,7 @@ impl StarConfig {
             compose_quiet_rule,
             compose_audit,
             diffusion,
+            premix,
             safeguards: _,
             record_budget,
             split_target,
@@ -1840,6 +1883,7 @@ impl StarConfig {
             ("compose_quiet_rule", d(compose_quiet_rule)),
             ("compose_audit", d(compose_audit)),
             ("diffusion", d(diffusion)),
+            ("premix", d(premix)),
             ("record_budget", d(record_budget)),
             ("split_target", d(split_target)),
             ("cool_wind_full_on_t", d(cool_wind_full_on_t)),

@@ -80,6 +80,7 @@ fn declared_output_only_entries_are_output_missing_and_listed() {
         extras_sha256: SHA,
         controls: BOTH,
         redo_or_retry: &[],
+        redo: &[],
         other_hooks: &[],
         not_written: &["end-of-run check message (run_star_extras.f90:98-107)"],
     };
@@ -118,6 +119,7 @@ fn an_undeclared_set_entry_stays_refused() {
         extras_sha256: SHA,
         controls: &BOTH[..1],
         redo_or_retry: &[],
+        redo: &[],
         other_hooks: &[],
         not_written: &[],
     };
@@ -137,6 +139,7 @@ fn a_declaration_from_another_extras_file_is_refused() {
         extras_sha256: "00",
         controls: BOTH,
         redo_or_retry: &[],
+        redo: &[],
         other_hooks: &[],
         not_written: &[],
     };
@@ -158,6 +161,7 @@ fn a_declaration_that_asks_for_a_redo_or_retry_is_refused() {
         extras_sha256: SHA,
         controls: BOTH,
         redo_or_retry: &["src/run_star_extras.f90:1"],
+        redo: &[],
         other_hooks: &[],
         not_written: &[],
     };
@@ -171,6 +175,25 @@ fn a_declaration_that_asks_for_a_redo_or_retry_is_refused() {
     .unwrap_err()
     .to_string();
     assert!(e.contains("redo or retry") && e.contains(":1"), "{e}");
+}
+
+#[test]
+fn a_redo_that_the_hooks_reproduce_is_accepted() {
+    let decl = Declaration {
+        extras_sha256: SHA,
+        controls: BOTH,
+        redo_or_retry: &[],
+        redo: &["src/run_star_extras.f90:1"],
+        other_hooks: &[],
+        not_written: &[],
+    };
+    let mut c = CaseConfig::read(
+        &header(),
+        &spyres_utils::resolve_mesa_test_inputs_dir(),
+    )
+    .unwrap();
+    c.apply_declaration(&decl).unwrap();
+    assert!(!c.report.refused_keys().contains("run_star_extras"));
 }
 
 #[test]
@@ -188,6 +211,7 @@ fn entries_read_at_their_default_and_unread_entries_get_lines() {
         extras_sha256: SHA,
         controls: WITH_DEFAULT,
         redo_or_retry: &[],
+        redo: &[],
         other_hooks: &[],
         not_written: &[],
     };
@@ -227,6 +251,7 @@ fn a_declaration_naming_an_engine_control_is_refused() {
             extras_sha256: SHA,
             controls,
             redo_or_retry: &[],
+            redo: &[],
             other_hooks: &[],
             not_written: &[],
         };
@@ -270,6 +295,7 @@ fn the_extras_gate_accepts_mesa_s_templates_and_refuses_the_rest() {
         extras_sha256: SHA,
         controls: BOTH,
         redo_or_retry: &[],
+        redo: &[],
         other_hooks: &[],
         not_written: &[],
     };
@@ -363,6 +389,7 @@ fn rotation_decl(other: &'static [OtherDecl]) -> Declaration {
             "b1096089f4aae91a18f85fa2fe8520976de3db3f22cfb6d3ef2bbd22f7f73d8c",
         controls: &[],
         redo_or_retry: &[],
+        redo: &[],
         other_hooks: other,
         not_written: &[],
     }
@@ -459,6 +486,7 @@ fn a_refused_control_declaration_stays_refused_with_its_reason() {
         extras_sha256: SHA,
         controls: CONTROLS,
         redo_or_retry: &[],
+        redo: &[],
         other_hooks: &[],
         not_written: &[],
     };

@@ -63,6 +63,7 @@ pub(crate) const KEYS: &[&str] = &[
     "dutch_wind_lowt_scheme",
     "max_t_center_for_any_mass_loss",
     "max_t_center_for_full_mass_loss",
+    "mass_change",
 ];
 
 const FACE: &str = "; from MESA's photosphere, which is the outer face with \
@@ -175,6 +176,7 @@ fn set(v: &dyn Values, cfg: &mut StarConfig) -> Result<[WindScheme; 3], Class> {
         number(v, "max_t_center_for_any_mass_loss")?;
     w.max_t_center_for_full_mass_loss =
         number(v, "max_t_center_for_full_mass_loss")?;
+    w.mass_change = number(v, "mass_change")?;
     // As before this patch: the RGB Reimers factor is also kept in
     // `reimers_eta`, which `effective_winds` reads only with both cool
     // schemes unset, so it changes nothing here.
@@ -255,6 +257,10 @@ fn class_of(
                 Class::Inert("gates the scheme winds, and no scheme is set (winds.f90:248-262)")
             }
         }
+        "mass_change" => Class::Honoured(format!(
+            "{:e} Msun/yr, taken where it exceeds the scheme winds' loss (accretion: where they give none), from the surface composition, as MESA's single star with accrete_same_as_surface (winds.f90:133-141){FACE}",
+            w.mass_change
+        )),
         _ => match FACTORS.iter().find(|(k, _)| *k == name) {
             Some((_, s)) if used.contains(s) => Class::Honoured(format!(
                 "factor of the {} wind (winds.f90:314-406)",

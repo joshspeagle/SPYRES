@@ -558,6 +558,19 @@ impl CaseConfig {
         start::parse_pre_ms_start_request(&self.report, &self.config)
     }
 
+    /// Parses the case's `create_initial_model = .true.` request into
+    /// [`spyres_next_star::init_initial_model::InitialModelSpec`]. Returns
+    /// `Ok(None)` when `create_initial_model` is not `.true.`.
+    ///
+    /// # Errors
+    /// Returns a message naming any offending, missing, or unsupported
+    /// control.
+    pub fn initial_model_start(
+        &self,
+    ) -> Result<Option<start::InitialModelStartRequest>, String> {
+        start::parse_initial_model_start_request(&self.report, &self.config)
+    }
+
     /// [`Self::read`], then stops on every refusal whose name is not in
     /// `allow`, and on a name in `allow` that nothing refuses.
     ///
@@ -757,8 +770,12 @@ pub struct OwnedDeclaration {
     pub other_hooks: Vec<OwnedOtherDecl>,
     /// Outputs MESA writes that the run does not.
     pub not_written: Vec<String>,
-    /// Upstream `file:line` sites requesting step redo or retry.
+    /// Upstream `file:line` sites requesting step redo or retry that the
+    /// hooks do not reproduce (refused).
     pub redo_or_retry: Vec<String>,
+    /// Upstream `file:line` sites requesting a redo that the hooks'
+    /// per-try call reproduces.
+    pub redo: Vec<String>,
 }
 
 impl CaseConfig {
@@ -826,6 +843,7 @@ impl CaseConfig {
                 .iter()
                 .map(|r| (*r).to_owned())
                 .collect(),
+            redo: decl.redo.iter().map(|r| (*r).to_owned()).collect(),
         };
         self.apply_owned_declaration(&owned)
     }
@@ -864,15 +882,14 @@ impl CaseConfig {
                 ),
             });
         }
-        // The hooks see accepted steps only; a redo or retry asked by the
-        // extras needs the per-try call, which does not exist yet.
+        // A redo the hooks reproduce runs through their per-try call
+        // (`StarHooks::check_try`); any other redo or retry is refused.
         if !decl.redo_or_retry.is_empty() {
             return Err(ConfigError::InvalidSetting {
                 name: "run_star_extras",
                 value: format!(
                     "the case's extras ask for a redo or retry of the step \
-                     ({}); case hooks run on accepted steps only, and the \
-                     call on each try that this needs is not implemented",
+                     ({}) that the case's hooks do not reproduce",
                     decl.redo_or_retry.join(", ")
                 ),
             });

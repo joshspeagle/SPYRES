@@ -81,12 +81,14 @@ pub struct Declaration {
     /// its upstream `file:line`.
     pub not_written: &'static [&'static str],
     /// Every upstream `file:line` where the extras ask MESA to redo or
-    /// retry a step (`extras_check_model = redo` or `retry`). The hooks
-    /// run once per accepted step and can only carry on or stop
-    /// ([`StepAction`]); a redo or retry needs a call on each try, before
-    /// the step is accepted, which the engine does not make yet, so the
-    /// intake refuses a declaration that lists any.
+    /// retry a step (`extras_check_model = redo` or `retry`) that the
+    /// hooks do not reproduce; the intake refuses a declaration that lists
+    /// any.
     pub redo_or_retry: &'static [&'static str],
+    /// Every upstream `file:line` where the extras ask MESA to redo a step
+    /// (`extras_check_model = redo`) that [`StarHooks::check_try`]
+    /// reproduces.
+    pub redo: &'static [&'static str],
     /// Every `use_other_*` switch the case's inlists set to `.true.`,
     /// and what the extras do with it.
     pub other_hooks: &'static [OtherDecl],
@@ -125,14 +127,40 @@ impl Declaration {
     }
 }
 
-/// What a step hook asks for. There is no redo or retry: the hooks see
-/// accepted steps only (see [`Declaration::redo_or_retry`]).
+/// What a step hook asks for after an accepted step. A redo is asked on
+/// the try, before acceptance ([`TryAction`]); there is no retry (see
+/// [`Declaration::redo_or_retry`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StepAction {
     /// Carry on.
     Continue,
     /// Stop the run after this step, with the reason for the run record.
     Terminate(String),
+}
+
+/// What [`StarHooks::check_try`] asks for a try the engine would accept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TryAction {
+    /// Accept the try.
+    Keep,
+    /// MESA's `redo`: abandon the try and take the same step again, with
+    /// the same length (`star/job/run_star_support.f90:224-226`,
+    /// `star/private/evolve.f90:2148-2173`). The engine leaves no trace of
+    /// the abandoned try
+    /// ([`spyres_next_engine::engine::Engine::repeat_try`]).
+    Redo,
+}
+
+/// What [`StarHooks::check_try`] sees: the try that the engine would
+/// accept.
+#[derive(Debug, Clone, Copy)]
+pub struct TryView<'a> {
+    /// The trial state (its `model_number` is still the start's; the
+    /// engine counts the model at acceptance).
+    pub state: &'a State,
+    /// The number of the model the try would make, MESA's
+    /// `s% model_number` during the step (`evolve.f90:2011`).
+    pub model_number: u64,
 }
 
 /// What [`StarHooks::check_model`] and [`StarHooks::finish_step`] see:
@@ -292,8 +320,8 @@ pub trait StarHooks {
     /// Upstream calls it on every converged try, before the timestep
     /// limits judge the try; here it sees only accepted steps, since the
     /// engine's tries are not MESA's. That is enough for a hook that only
-    /// stops the run; one that asks for a redo or retry needs the per-try
-    /// call, and its declaration is refused until that exists
+    /// stops the run; the redo branch of a case's `extras_check_model` is
+    /// [`Self::check_try`], and a retry is refused
     /// ([`Declaration::redo_or_retry`]).
     ///
     /// # Errors
@@ -304,6 +332,24 @@ pub trait StarHooks {
     ) -> Result<StepAction, String> {
         let _ = view;
         Ok(StepAction::Continue)
+    }
+
+    /// Whether [`Self::check_try`] can ask for a redo; `false` (the
+    /// default) lets the run skip the per-try call.
+    fn redoes(&self) -> bool {
+        false
+    }
+
+    /// The redo branch of MESA's `extras_check_model`, on each try the
+    /// engine would accept, after the built-in stop conditions have let it
+    /// through (`run_star_support.f90:210-226`). Called only when
+    /// [`Self::redoes`] is true.
+    ///
+    /// # Errors
+    /// As [`Self::finish_step`].
+    fn check_try(&mut self, view: &TryView<'_>) -> Result<TryAction, String> {
+        let _ = view;
+        Ok(TryAction::Keep)
     }
 
     /// MESA's `extras_finish_step`, after each accepted step, after the

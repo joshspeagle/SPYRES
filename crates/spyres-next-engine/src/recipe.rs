@@ -59,6 +59,16 @@ pub trait Component {
     /// where the step began. The default does nothing.
     fn on_reject(&mut self) {}
 
+    /// Called when the driver abandons a try to run the same step again
+    /// with the same length ([`crate::engine::Engine::repeat_try`], MESA's
+    /// `prepare_to_redo`). A redo is not a rejection: a component whose
+    /// [`Component::on_reject`] also records that a retry happened (such as
+    /// a retry hold on the step limits) keeps only the clean-up here. The
+    /// default is [`Component::on_reject`].
+    fn on_redo(&mut self) {
+        self.on_reject();
+    }
+
     /// The component's internal state between steps, for a checkpoint
     /// (restart photo), as plain numbers the component documents. The
     /// default, for a component that keeps none, is empty.

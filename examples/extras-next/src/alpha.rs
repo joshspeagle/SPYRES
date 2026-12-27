@@ -155,6 +155,7 @@ const CC_12M: Declaration = Declaration {
         "0238d1e35645507beb4e28f17b17d627ff1b60825986230c7ba40b88cb330554",
     controls: CONTROLS,
     redo_or_retry: &[],
+    redo: &[],
     other_hooks: OTHER,
     not_written: &[
         "part 6's testhub value fe_core_mass and its check against 1 Msun \
@@ -168,6 +169,7 @@ const CC_20M: Declaration = Declaration {
         "d2d825374195637179f493a3fa3c337a1a7e0a65d32998bbcca54e9c86bc277b",
     controls: CONTROLS,
     redo_or_retry: &[],
+    redo: &[],
     other_hooks: OTHER,
     not_written: &[
         "part 7's testhub value fe_core_mass and its check against 1 Msun \

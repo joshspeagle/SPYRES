@@ -161,6 +161,83 @@ fn new_z(v: &dyn Values) -> Class {
     }
 }
 
+/// Convective premixing (`do_conv_premix`,
+/// `star/private/conv_premix.f90`) and the controls that act with it, set
+/// in `cfg` at once, with the class of `name` (`#2225`); `None` while it
+/// is off (the tables class the controls then).
+fn premix_controls(
+    name: &str,
+    v: &dyn Values,
+    cfg: &mut StarConfig,
+) -> Option<Class> {
+    const NAMES: [&str; 6] = [
+        "do_conv_premix",
+        "do_premix_heating",
+        "conv_premix_fix_pgas",
+        "conv_premix_avoid_increase",
+        "conv_premix_time_factor",
+        "conv_premix_dump_snapshots",
+    ];
+    let get = |n: &str| v.get("controls", n, 1);
+    if !NAMES.contains(&name) || flag(get("do_conv_premix")) != Some(true) {
+        return None;
+    }
+    let heating = flag(get("do_premix_heating"))?;
+    cfg.premix = Some(spyres_next_star::premix::PremixSettings { heating });
+    Some(match name {
+        "do_conv_premix" => {
+            let predictive = (1..=NUM_PREDICTIVE_SETS)
+                .any(|j| flag(v.get("controls", "predictive_mix", j)) == Some(true));
+            if predictive {
+                refused(
+                    name,
+                    "with predictive mixing on, MESA stops at the first boundary it treats (predictive_mix.f90:158-161)",
+                )
+            } else if mlt_choice(v) == "TDC" {
+                refused(
+                    name,
+                    "premixing with time-dependent convection is not built: MESA's premix faces take TDC with the step's start speeds",
+                )
+            } else {
+                Class::Honoured(
+                    "MESA's premixing before each try's mixing: each convective boundary advances a cell at a time, shortest mixing time first, each new cell mixed into the zone at its start P_gas and T until the face inside the boundary stops convecting (evolve.f90:609-620, conv_premix.f90:82-182)"
+                        .to_owned(),
+                )
+            }
+        }
+        "do_premix_heating" => {
+            if heating {
+                Class::Honoured(
+                    "premixing's energy change at fixed P_gas and T is heat (eps_pre_mix, hydro_energy.f90:259-260); with the held start energy it stays in e - e_start"
+                        .to_owned(),
+                )
+            } else {
+                refused(name, "premixing without its heat is not built")
+            }
+        }
+        "conv_premix_fix_pgas" => match flag(get(name)) {
+            Some(true) => Class::Honoured(
+                "mixed cells keep their P_gas and T (conv_premix.f90:414, 1311-1317)".to_owned(),
+            ),
+            _ => refused(name, "only the fixed-P_gas update is built (MESA's default)"),
+        },
+        "conv_premix_avoid_increase" => match flag(get(name)) {
+            Some(false) => Class::Honoured("MESA's default: no fuel-increase check".to_owned()),
+            _ => refused(name, "the fuel-increase check (conv_premix.f90:562-594) is not ported"),
+        },
+        "conv_premix_time_factor" => match real(get(name)) {
+            Some(f) if f <= 0.0 => Class::Honoured(
+                "MESA's default: no limit on a boundary's time (conv_premix.f90:330-334)".to_owned(),
+            ),
+            _ => refused(name, "the limit on a boundary's time (conv_premix.f90:330-370) is not ported"),
+        },
+        _ => match flag(get(name)) {
+            Some(false) => Class::Inert("output control"),
+            _ => refused(name, "premixing snapshots are not written"),
+        },
+    })
+}
+
 /// MESA's operator-split burn (`op_split_burn`, `#2205`): with it on, the
 /// run burns the cells at or above `op_split_burn_min_T` alone before the
 /// composition solve ([`spyres_next_star::opsplit`]); `None` with it off
@@ -1606,6 +1683,9 @@ pub const NAMED: &[(&str, &str)] = &[
     ("star_job", "change_initial_net"),
     ("star_job", "new_net_name"),
     ("star_job", "adjust_abundances_for_new_isos"),
+    ("star_job", "create_initial_model"),
+    ("star_job", "mass_in_gm_for_create_initial_model"),
+    ("star_job", "radius_in_cm_for_create_initial_model"),
     ("controls", "lgt_lo_for_set_new_abundances"),
     ("controls", "lgt_hi_for_set_new_abundances"),
     ("kap", "zbase"),
@@ -2344,6 +2424,9 @@ pub fn classify(
         if let Some(c) = op_split_controls(name, v, cfg) {
             return Some(c);
         }
+        if let Some(c) = premix_controls(name, v, cfg) {
+            return Some(c);
+        }
         if let Some(c) = gradr_sticky_controls(name, v, cfg) {
             return Some(c);
         }
@@ -2386,6 +2469,24 @@ pub fn classify(
         if name.starts_with("read_extra_") || name.starts_with("extra_") {
             return Some(Class::Inert("include control"));
         }
+        if group == "eos"
+            && matches!(
+                name,
+                "logt_lo"
+                    | "logt_hi"
+                    | "logrho_lo"
+                    | "logrho_hi"
+                    | "x_lo"
+                    | "x_hi"
+                    | "z_lo"
+                    | "z_hi"
+            )
+            && flag(get("dbg")) == Some(false)
+        {
+            return Some(Class::Inert(
+                "the window of the EOS debug output, read only with dbg = .true. (eosdt_eval.f90:239-244); dbg is off",
+            ));
+        }
         return at_default(name).then(|| {
             Class::Borrowed(format!(
                 "frozen {} at MESA's default",
@@ -2421,6 +2522,55 @@ pub fn classify(
                     "adjust_abundances_for_new_isos must be logical",
                 )),
             },
+            "create_initial_model" => match flag(get(name)) {
+                Some(true) => {
+                    let m = real(get("mass_in_gm_for_create_initial_model"));
+                    let r = real(get("radius_in_cm_for_create_initial_model"));
+                    let pos = |x: Option<f64>| {
+                        x.is_some_and(|v| v.is_finite() && v > 0.0)
+                    };
+                    if pos(m) && pos(r) {
+                        Some(Class::Honoured(format!(
+                            "init_initial_model (M={} g, R={} cm; \
+                             create_initial_model.f90:70-501)",
+                            m.unwrap_or_default(),
+                            r.unwrap_or_default(),
+                        )))
+                    } else {
+                        Some(refused(
+                            name,
+                            "create_initial_model requires finite positive \
+                             mass_in_gm_for_create_initial_model and \
+                             radius_in_cm_for_create_initial_model",
+                        ))
+                    }
+                }
+                Some(false) => Some(Class::Inert(
+                    "create_initial_model is false \
+                     (run_star_support.f90:1677)",
+                )),
+                None => Some(refused(
+                    name,
+                    "create_initial_model must be logical",
+                )),
+            },
+            "mass_in_gm_for_create_initial_model"
+            | "radius_in_cm_for_create_initial_model"
+                if flag(get("create_initial_model")) == Some(true) =>
+            {
+                match real(get(name)) {
+                    Some(x) if x.is_finite() && x > 0.0 => {
+                        Some(Class::Honoured(format!(
+                            "{x:e} for create_initial_model \
+                             (create_initial_model.f90:103-116)"
+                        )))
+                    }
+                    _ => Some(refused(
+                        name,
+                        &format!("{name} must be finite and positive"),
+                    )),
+                }
+            }
             n if TAU_FACTOR_CONTROLS.contains(&n) && !at_default(n) => Some(match tau_factor(v) {
                 Err(why) => refused(n, &why),
                 // MESA's exact test (`star/private/atm_support.f90:487`).

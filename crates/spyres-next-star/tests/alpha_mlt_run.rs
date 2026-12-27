@@ -35,6 +35,7 @@ static DECLARATION: Declaration = Declaration {
     controls: &[],
     not_written: &[],
     redo_or_retry: &[],
+    redo: &[],
     other_hooks: &[],
 };
 

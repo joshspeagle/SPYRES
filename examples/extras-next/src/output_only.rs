@@ -52,6 +52,7 @@ const DYNAMO_15M: Declaration = Declaration {
         "src/run_star_extras.f90:87",
     )],
     redo_or_retry: &[],
+    redo: &[],
     other_hooks: &[],
     not_written: &[
         "end-of-run range checks of mass, rotation and mixing printed by \
@@ -69,6 +70,7 @@ const HIGH_ROTATION_20M: Declaration = Declaration {
         unread("x_ctrl(24)"),
     ],
     redo_or_retry: &[],
+    redo: &[],
     // The inlist sets use_other_alpha_mlt (inlist_to_end_core_he_burn:134)
     // but extras_controls (src/run_star_extras.f90:38-54) never points
     // other_alpha_mlt.
@@ -96,6 +98,7 @@ const ADJUST_NET: Declaration = Declaration {
         "src/run_star_extras.f90:79",
     )],
     redo_or_retry: &[],
+    redo: &[],
     other_hooks: &[],
     not_written: &[
         "end-of-run species-count message and testhub value num_isos \
@@ -119,6 +122,7 @@ const CONV_CORE_CPM: Declaration = Declaration {
         ),
     ],
     redo_or_retry: &[],
+    redo: &[],
     other_hooks: &[],
     not_written: &["end-of-run range check of mass_conv_core \
          (src/run_star_extras.f90:93-107)"],
@@ -133,6 +137,7 @@ const DIFFUSION_SMOOTHNESS: Declaration = Declaration {
         "src/run_star_extras.f90:80",
     )],
     redo_or_retry: &[],
+    redo: &[],
     other_hooks: &[],
     not_written: &["end-of-run smoothness check of brunt_N2_composition_term \
          (src/run_star_extras.f90:80-99)"],
@@ -196,6 +201,7 @@ const GYRE: Declaration = Declaration {
     extras_sha256: GYRE_SHA,
     controls: &GYRE_CONTROLS,
     redo_or_retry: &[],
+    redo: &[],
     other_hooks: &[],
     not_written: &GYRE_NOT_WRITTEN,
 };
@@ -219,6 +225,7 @@ const GYRE_RSG: Declaration = Declaration {
         unread("x_ctrl(24)"),
     ],
     redo_or_retry: &[],
+    redo: &[],
     other_hooks: &[],
     not_written: &GYRE_NOT_WRITTEN,
 };
@@ -245,6 +252,7 @@ const HB_2M: Declaration = Declaration {
         ),
     ],
     redo_or_retry: &[],
+    redo: &[],
     other_hooks: &[],
     not_written: &[
         "history column mass_conv_core_y050 (src/run_star_extras.f90:172-186), \
@@ -262,6 +270,7 @@ const HOT_COOL_WIND: Declaration = Declaration {
         "c3933ef9b055130c7265b4320146efa7931e91ee1e419ecd44c1861da7695f43",
     controls: &[],
     redo_or_retry: &[],
+    redo: &[],
     other_hooks: &[],
     not_written: &[
         "end-of-run tolerance check of log_surface_luminosity and mass \
@@ -274,6 +283,7 @@ const SEMICONVECTION: Declaration = Declaration {
         "7d9f33814788dd6bdf45b8ef90d6df895e614f25ac4aafc0b8a759d9865aa468",
     controls: &[],
     redo_or_retry: &[],
+    redo: &[],
     other_hooks: &[],
     not_written: &[
         "end-of-run mixing-type, logT and logRho checks printed by \
@@ -286,6 +296,7 @@ const MS_OP_MONO_1_4M: Declaration = Declaration {
         "0294d6e42e5f7173c7411e35ecb724ad8b7b057763a3426ebb24a6cc2c38b439",
     controls: &[],
     redo_or_retry: &[],
+    redo: &[],
     other_hooks: &[],
     not_written: &[
         "profile columns dlnkap_dlnd and dlnkap_dlnT \
@@ -302,6 +313,7 @@ const WD_DIFFUSION: Declaration = Declaration {
         "e9005f3761401dfcc6f14446d95f1e721169c3d5c105a50e44207fddd1646ae8",
     controls: &[],
     redo_or_retry: &[],
+    redo: &[],
     other_hooks: &[],
     not_written: &[
         "end-of-run Teff_lower_limit check and Core eE/mg electric-field \
@@ -310,23 +322,12 @@ const WD_DIFFUSION: Declaration = Declaration {
     ],
 };
 
-const CHECK_REDO: Declaration = Declaration {
-    extras_sha256:
-        "e305face08eb6655118f2eff66626f5b3aa5800a7731ac7076526eb811fe7220",
-    controls: &[],
-    redo_or_retry: &["src/run_star_extras.f90:111"],
-    other_hooks: &[],
-    not_written: &[
-        "per-step 'check radius' message printed by extras_finish_step \
-         (src/run_star_extras.f90:173-185)",
-    ],
-};
-
 const THERMOHALINE_1M: Declaration = Declaration {
     extras_sha256:
         "802f2db82b0e2ceb111df5966c5160a2a621f7847ced58a56439697f6cf19b36",
     controls: &[],
     redo_or_retry: &[],
+    redo: &[],
     other_hooks: &[],
     not_written: &[
         "end-of-run range checks of angular momentum, rotation, and averages \
@@ -340,6 +341,7 @@ const CARBON_KH: Declaration = Declaration {
         "168d2c0650a75259d37dacd9ffb1a3d609c75c29f68a024959f6345451c0b908",
     controls: &[],
     redo_or_retry: &[],
+    redo: &[],
     other_hooks: &[],
     not_written: &[
         "other_photo_read and other_photo_write (src/run_star_extras.f90:40-55, \
@@ -358,6 +360,7 @@ const HIGH_ROT_DARKENING: Declaration = Declaration {
         "9e223bc75fdecc9aea6e01f612ecd963df2762b90c87f45121547221e806b92b",
     controls: &[],
     redo_or_retry: &[],
+    redo: &[],
     other_hooks: &[],
     not_written: &[
         "per-step omega/omega_crit message printed by extras_finish_step \
@@ -370,6 +373,7 @@ const LOW_Z: Declaration = Declaration {
         "be4a172b83840197998fb8d8f565da014226484edded65c12121f2cd7eaeb494",
     controls: &[],
     redo_or_retry: &[],
+    redo: &[],
     other_hooks: &[],
     not_written: &[
         "history header item mixing_length_alpha \
@@ -384,6 +388,7 @@ const WD_ACC_SMALL_DM: Declaration = Declaration {
         "ddf0f297d9177f57b00cbffb2969fd3be30e4ada3771a506ce84ca638648be89",
     controls: &[],
     redo_or_retry: &[],
+    redo: &[],
     other_hooks: &[],
     not_written: &[
         "other_photo_read and other_photo_write (src/run_star_extras.f90:56-57, \
@@ -403,6 +408,7 @@ const WD_COOL_0_6M: Declaration = Declaration {
         "73b97e9aec2a8c958cc83d26c2950ff36a2ab8ab5d2748599ad6c5c0d923b14f",
     controls: &[],
     redo_or_retry: &[],
+    redo: &[],
     other_hooks: &[],
     not_written: &["profile columns zbar_div_abar and eosPC_fraction \
          (src/run_star_extras.f90:118-160)"],
@@ -416,7 +422,6 @@ pub const DECLARED: &[(&str, &Declaration)] = &[
     ("20M_z2m2_high_rotation", &HIGH_ROTATION_20M),
     ("adjust_net", &ADJUST_NET),
     ("carbon_kh", &CARBON_KH),
-    ("check_redo", &CHECK_REDO),
     ("conv_core_cpm", &CONV_CORE_CPM),
     ("diffusion_smoothness", &DIFFUSION_SMOOTHNESS),
     ("gyre_in_mesa_bcep", &GYRE),

@@ -123,8 +123,15 @@ fn every_redo_or_retry_in_the_extras_is_declared() {
         )
         .unwrap();
         let found = redo_or_retry_lines(&text);
-        let declared: Vec<String> =
-            d.redo_or_retry.iter().map(|s| (*s).to_owned()).collect();
+        // Reproduced by the hooks (`redo`) or refused (`redo_or_retry`),
+        // and never both.
+        let mut declared: Vec<String> = d
+            .redo_or_retry
+            .iter()
+            .chain(d.redo)
+            .map(|s| (*s).to_owned())
+            .collect();
+        declared.sort();
         assert_eq!(found, declared, "{case}");
     }
     // The scan finds them where upstream has them.
@@ -417,6 +424,7 @@ fn the_json_listing_has_every_case_and_entry() {
     let all = all_declarations();
     assert_eq!(j.matches("\"case\": ").count(), all.len());
     assert_eq!(j.matches("\"redo_or_retry\": ").count(), all.len());
+    assert_eq!(j.matches("\"redo\": ").count(), all.len());
     assert_eq!(j.matches("\"other_hooks\": ").count(), all.len());
     for (case, d) in &all {
         assert_eq!(j.matches(&format!("\"case\": \"{case}\"")).count(), 1);
@@ -424,7 +432,7 @@ fn the_json_listing_has_every_case_and_entry() {
         for c in d.controls {
             assert!(j.contains(&format!("\"name\": \"{}\"", c.name)));
         }
-        for r in d.redo_or_retry {
+        for r in d.redo_or_retry.iter().chain(d.redo) {
             assert!(j.contains(r));
         }
     }
@@ -454,6 +462,7 @@ fn the_lab_reads_the_json_listing_back_to_the_declarations() {
         assert_eq!(o.controls.len(), d.controls.len(), "{case}");
         assert_eq!(o.not_written, d.not_written, "{case}");
         assert_eq!(o.redo_or_retry, d.redo_or_retry, "{case}");
+        assert_eq!(o.redo, d.redo, "{case}");
         assert_eq!(o.other_hooks.len(), d.other_hooks.len(), "{case}");
         for (a, b) in o.other_hooks.iter().zip(d.other_hooks) {
             assert_eq!(a.name, b.name);

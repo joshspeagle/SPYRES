@@ -1596,6 +1596,9 @@ pub struct RunOutput {
     /// (`do_one_utils.f90:1427-1446`); counted among the hook rejections
     /// of [`Self::retries`] too, and not a failed solve.
     pub redos: u64,
+    /// Tries the case hooks redid ([`crate::hooks::TryAction::Redo`]),
+    /// which leave no trace and are counted nowhere else.
+    pub hook_redos: u64,
     /// Total recoverable Newton iterate evaluation back-offs over the run.
     pub eval_backoffs: u64,
     /// What the case hooks' `extras_after_evolve` reported
@@ -2460,17 +2463,28 @@ fn accepted_verdict(
 /// `compare_to_target` (`do_one_utils.f90:1427-1446`) rolls the try back
 /// with half its step, a rejection by a hook rather than a failed solve.
 /// With `cap` (s), the step is at most `cap`
-/// ([`crate::stops::Stops::age_cap`]).
+/// ([`crate::stops::Stops::age_cap`]). With `hooks` that redo
+/// ([`crate::hooks::StarHooks::redoes`]), a try the stop conditions let
+/// through goes to [`crate::hooks::StarHooks::check_try`], as upstream's
+/// `extras_check_model` follows `star_check_model`
+/// (`run_star_support.f90:210-212`), and a redo runs the same step again
+/// with no trace of the abandoned try ([`Engine::repeat_try`]), up to
+/// MESA's `redo_limit` ([`REDO_LIMIT`]). Upstream asks before the step
+/// limits judge the try (`run_star_support.f90:213`) and here after; since
+/// the redo leaves no trace, a case that redoes each step once sees the
+/// same steps either way.
 ///
 /// # Errors
-/// As [`Engine::step`], and when measuring a stop condition fails.
-fn step_checked(
+/// As [`Engine::step`], when measuring a stop condition fails, and when a
+/// hook fails or redoes a step more than [`REDO_LIMIT`] times.
+fn step_checked<'h>(
     engine: &mut StarEngine,
     stops: &crate::stops::Stops,
     species: &Species,
     ctl: crate::report::ReportControls,
     cap: Option<f64>,
     redos: &mut u64,
+    mut hooks: Option<&mut (dyn crate::hooks::StarHooks + 'h)>,
 ) -> Result<StepOutcome, spyres_next_engine::EngineError> {
     use spyres_next_engine::engine::{Prepared, TryResult, TryVerdict};
     use spyres_next_engine::error::RetryCause;
@@ -2484,6 +2498,10 @@ fn step_checked(
             return Ok(StepOutcome::Terminated { reason })
         }
     };
+    let hooks_redo = hooks.as_deref().is_some_and(|h| h.redoes());
+    if hooks_redo {
+        engine.enable_redo(&mut plan)?;
+    }
     loop {
         let (dt, cause) = match engine.try_step(&mut plan)? {
             TryResult::Finished(terms) => {
@@ -2505,6 +2523,40 @@ fn step_checked(
                                     },
                                 )
                             }
+                            // MESA asks the extras only when its own
+                            // checks carry on (`run_star_support.f90:211-212`).
+                            Ok(crate::stops::Verdict::Continue)
+                                if hooks_redo =>
+                            {
+                                let action = match hooks.as_deref_mut() {
+                                    Some(h) => h
+                                        .check_try(&crate::hooks::TryView {
+                                            state: engine.trial_state(),
+                                            model_number: engine
+                                                .state()
+                                                .model_number
+                                                + 1,
+                                        })
+                                        .map_err(|message| {
+                                            spyres_next_engine::EngineError::Component {
+                                                component: "case hooks",
+                                                message,
+                                            }
+                                        })?,
+                                    None => crate::hooks::TryAction::Keep,
+                                };
+                                match action {
+                                    crate::hooks::TryAction::Keep => {
+                                        return engine.commit(plan, acceptance)
+                                    }
+                                    crate::hooks::TryAction::Redo => {
+                                        engine.repeat_try(
+                                            &mut plan, REDO_LIMIT,
+                                        )?;
+                                        continue;
+                                    }
+                                }
+                            }
                             Ok(_) => return engine.commit(plan, acceptance),
                             Err(e) => return Err(
                                 spyres_next_engine::EngineError::Component {
@@ -2522,6 +2574,10 @@ fn step_checked(
         engine.roll_back(&mut plan, dt, cause)?;
     }
 }
+
+/// MESA's `redo_limit` at its default (`star/defaults/controls.defaults:9089`):
+/// at most this many redos of one step.
+const REDO_LIMIT: u32 = 100;
 
 /// Why the run stops on the accepted state's verdict, if it does: a
 /// stop, a failed measurement, or a redo, which only a try can take.
@@ -2700,6 +2756,29 @@ pub fn evolve_hooked<P: MathPolicy>(
     evolve_core(cfg, start, (xc_stop, max_steps), on_step, hooks, false)
 }
 
+/// Rejects any non-zero (or non-finite) inner boundary before entering the
+/// evolution or relaxation loop. `physics.rs` currently assumes a true zero
+/// centre (`M_center = R_center = L_center = v_center = 0`) and would
+/// otherwise silently drop the cut-out core.
+///
+/// # Errors
+/// Returns [`StarError::Model`] when any of `inner.m`, `inner.r`, `inner.l`,
+/// or `v_center` is non-zero or non-finite.
+pub fn guard_zero_inner_boundary(
+    inner: &spyres_next_engine::state::InnerBoundary,
+    v_center: f64,
+) -> Result<(), StarError> {
+    if inner.m == 0.0 && inner.r == 0.0 && inner.l == 0.0 && v_center == 0.0 {
+        return Ok(());
+    }
+    Err(StarError::Model(format!(
+        "non-zero inner boundary is not yet supported in evolution \
+         (M_center={} g, R_center={} cm, L_center={} erg/s, v_center={} cm/s; \
+         non-zero M_center/R_center/L_center/v_center support is missing)",
+        inner.m, inner.r, inner.l, v_center
+    )))
+}
+
 /// [`evolve_hooked`]; with `relax`, as MESA's relax loop runs it
 /// (`relax.f90:3905-4286`): none of the run's stop conditions, since the
 /// relax `check_model` calls only `do_bare_bones_check_model`
@@ -2712,6 +2791,7 @@ pub(crate) fn evolve_core(
     mut hooks: Option<&mut dyn crate::hooks::StarHooks>,
     relax: bool,
 ) -> Result<RunOutput, StarError> {
+    guard_zero_inner_boundary(&start.inner, 0.0)?;
     let mut start = start;
     crate::velocity::apply_v_flag(cfg.v_flag, &mut start);
     let t_micro = Instant::now();
@@ -2787,6 +2867,7 @@ pub(crate) fn evolve_core(
             engine.set_mass_rate(rate)?;
         }
         let before = *engine.work();
+        let redone_before = *engine.redone_work();
         let backoffs0 = engine.eval_backoffs();
         let prev = engine.state().clone();
         let generation = mesh_generation.load(Ordering::Acquire);
@@ -2802,7 +2883,8 @@ pub(crate) fn evolve_core(
                 .to_owned();
             break;
         }
-        let outcome = if stop_table.can_redo() || cap.is_some() {
+        let hooks_redo = hooks.as_deref().is_some_and(|h| h.redoes());
+        let outcome = if stop_table.can_redo() || cap.is_some() || hooks_redo {
             step_checked(
                 &mut engine,
                 &stop_table,
@@ -2810,6 +2892,7 @@ pub(crate) fn evolve_core(
                 cfg.report,
                 cap,
                 &mut redos,
+                hooks.as_deref_mut(),
             )
         } else {
             engine.step()
@@ -2933,7 +3016,16 @@ pub(crate) fn evolve_core(
             dt,
             &cur_eval,
             cfg.conv,
-            (w.iterations, w.tries.saturating_sub(1)),
+            // A redone try leaves no trace (`TryAction::Redo`): MESA counts
+            // no retry for it and its solver counts restart
+            // (`evolve.f90:2148-2173`).
+            {
+                let r = diff(engine.redone_work(), &redone_before);
+                (
+                    w.iterations - r.iterations,
+                    (w.tries - r.tries).saturating_sub(1),
+                )
+            },
             (
                 mesh.core.is_none() || cfg.core_end_column,
                 mesh.env.is_none() || cfg.env_end_column,
@@ -3110,6 +3202,7 @@ pub(crate) fn evolve_core(
         moved_cells: engine.moved_cells(),
         startup,
         redos,
+        hook_redos: engine.redos(),
         eval_backoffs: engine.eval_backoffs(),
         ending,
         smooth_blur_bypassed: micro.eos.smooth_blur_bypassed(),
@@ -3144,5 +3237,82 @@ mod brunt_n2_tests {
         let (vals_ok, err_ok) = capture_end_brunt_n2(|| Ok(vec![0.0, 1.5]));
         assert_eq!(vals_ok, Some(vec![0.0, 1.5]));
         assert!(err_ok.is_none());
+    }
+}
+
+#[cfg(test)]
+mod inner_boundary_tests {
+    use super::{guard_zero_inner_boundary, StarError};
+    use spyres_next_engine::state::InnerBoundary;
+
+    #[test]
+    fn zero_inner_boundary_is_allowed_and_nonzero_fields_are_rejected() {
+        assert!(
+            guard_zero_inner_boundary(&InnerBoundary::default(), 0.0).is_ok()
+        );
+        assert!(guard_zero_inner_boundary(
+            &InnerBoundary {
+                m: -0.0,
+                r: 0.0,
+                l: -0.0,
+            },
+            -0.0,
+        )
+        .is_ok());
+
+        for (label, inner, v_center) in [
+            (
+                "m",
+                InnerBoundary {
+                    m: 2.3789e34,
+                    r: 0.0,
+                    l: 0.0,
+                },
+                0.0,
+            ),
+            (
+                "r",
+                InnerBoundary {
+                    m: 0.0,
+                    r: 3.7977e11,
+                    l: 0.0,
+                },
+                0.0,
+            ),
+            (
+                "l",
+                InnerBoundary {
+                    m: 0.0,
+                    r: 0.0,
+                    l: 8.4125e37,
+                },
+                0.0,
+            ),
+            ("v_center", InnerBoundary::default(), 1.5e5),
+            (
+                "nan",
+                InnerBoundary {
+                    m: f64::NAN,
+                    r: 0.0,
+                    l: 0.0,
+                },
+                0.0,
+            ),
+            ("v_nan", InnerBoundary::default(), f64::NAN),
+        ] {
+            let err = guard_zero_inner_boundary(&inner, v_center)
+                .expect_err("non-zero inner boundary must be rejected");
+            assert!(matches!(err, StarError::Model(_)), "{label}: {err}");
+            let msg = err.to_string();
+            for tok in [
+                "non-zero inner boundary",
+                "M_center",
+                "R_center",
+                "L_center",
+                "v_center",
+            ] {
+                assert!(msg.contains(tok), "{label}: missing {tok} in {msg}");
+            }
+        }
     }
 }

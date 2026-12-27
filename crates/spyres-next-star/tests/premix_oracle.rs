@@ -1,0 +1,521 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Oracle for MESA's convective premixing (`#2225`): this crate's search
+//! ([`conv_premix`]) against the frozen engine's transcription
+//! (`spyres_star::do_conv_premix`, `star/private/conv_premix.f90`).
+//!
+//! The first comparison drives this crate's search with the frozen
+//! engine's own microphysics, made from its public routines as its
+//! `update_model_` makes them (EOS at fixed `P_gas` and `T` to MESA's
+//! `1e-8` in `log rho`, opacity, `do1_mlt_2` with the composition term
+//! zero): the search is then the only difference, and the composition
+//! must agree bit for bit in every cell.
+//!
+//! The models are the frozen 16 Msun ZAMS model with a band of lower
+//! hydrogen laid in: radiative by itself, convective once mixed into the
+//! zone beside it, so the zone grows over it.
+
+#![allow(clippy::float_cmp, clippy::too_many_lines)]
+
+use spyres_chem::{get_composition_info, NuclideCatalog};
+use spyres_const::{MixingType, LN10, SECYER};
+use spyres_eos::blend_dt::eos_dt_get_zones_with_logs;
+use spyres_eos::helm::HelmTable;
+use spyres_eos::inverse::eos_dt_get_rho;
+use spyres_eos::types::I_LN_PGAS;
+use spyres_next_engine::state::{SpeciesMajor, State};
+use spyres_next_num::Exact;
+use spyres_next_star::mlt::{Convection, Criterion, LedouxMlt};
+use spyres_next_star::premix::{conv_premix, PremixCells, PremixReport};
+use spyres_next_star::premix_cells::LabPremix;
+use spyres_next_star::run::Micro;
+use spyres_next_star::species::Species;
+use spyres_next_star::StarConfig;
+use spyres_star::hydro::vars::do1_mlt_2;
+use spyres_star::micro::micro::{
+    eval_kap_for_range, store_d_eos_dxa, store_eos_for_cell,
+};
+use spyres_star::micro::op_mono::prepare_op_mono;
+use spyres_star::mix::conv_premix::do_conv_premix;
+use spyres_star::{
+    load_zams_model, set_hydro_vars, StarControls, StarJobControls, StarModel,
+};
+
+/// MESA's `LOGRHO_TOL` and `LOGPGAS_TOL` (`star/private/micro.f90:311`)
+/// and `MAX_ITER_FOR_SOLVE` (`star/private/eos_support.f90:38`).
+const TOL: f64 = 1e-8;
+const MAX_ITER: usize = 100;
+
+/// Fortran `MIN` / `MAX` as compiled (`minsd`, `maxsd`).
+fn min_f(a: f64, b: f64) -> f64 {
+    if a < b {
+        a
+    } else {
+        b
+    }
+}
+fn max_f(a: f64, b: f64) -> f64 {
+    if a > b {
+        a
+    } else {
+        b
+    }
+}
+
+/// The frozen model as premixing's cells, with the frozen engine's
+/// microphysics.
+struct FrozenCells {
+    m: StarModel,
+    nz: usize,
+}
+
+impl PremixCells for FrozenCells {
+    type Saved = StarModel;
+
+    fn nz(&self) -> usize {
+        self.nz
+    }
+    fn species(&self) -> usize {
+        self.m.species
+    }
+    fn dm(&self) -> &[f64] {
+        &self.m.dm[..self.nz]
+    }
+    fn r(&self, k: usize) -> f64 {
+        self.m.r[k]
+    }
+    fn grav(&self, k: usize) -> f64 {
+        self.m.grav[k]
+    }
+    fn mu(&self, k: usize) -> f64 {
+        self.m.mu[k]
+    }
+    fn convective(&self, k: usize) -> bool {
+        self.m.aux.mixing.mlt_mixing_type[k] == MixingType::ConvectiveMixing
+    }
+    fn vc(&self, k: usize) -> f64 {
+        self.m.mlt_vc[k]
+    }
+    fn mixing_length(&self, k: usize) -> f64 {
+        self.m.aux.mixing.mlt_mixing_length[k]
+    }
+    fn xa(&self) -> &[f64] {
+        &self.m.xa[..self.nz * self.m.species]
+    }
+    fn xa_mut(&mut self) -> &mut [f64] {
+        let n = self.nz * self.m.species;
+        &mut self.m.xa[..n]
+    }
+
+    /// `update_model_` in `FIXED_PT_MODE` (`conv_premix_fix_pgas`, the
+    /// default), as the frozen `eval_eos_kap_range_by_mode`,
+    /// `set_mlt_vars_range` make it.
+    fn update(&mut self, kc_t: usize, kc_b: usize) -> Result<(), String> {
+        let m = &mut self.m;
+        let sp = m.species;
+        let ht = HelmTable::builtin().map_err(|e| e.to_string())?;
+        for k in kc_t..=kc_b {
+            let xa_k = m.xa[k * sp..(k + 1) * sp].to_vec();
+            let c = get_composition_info(
+                NuclideCatalog::builtin_ref(),
+                &m.chem_id,
+                &xa_k,
+                true,
+            )
+            .map_err(|e| e.to_string())?;
+            let xh = min_f(max_f(c.xh, 0.0), 1.0);
+            let xhe = min_f(max_f(c.xhe, 0.0), 1.0);
+            m.abar[k] = c.abar;
+            m.zbar[k] = c.zbar;
+            m.z2bar[k] = c.z2bar;
+            m.z53bar[k] = c.z53bar;
+            m.ye[k] = c.ye;
+            m.aux.mass_correction[k] = c.mass_correction;
+            m.xh_mass[k] = xh;
+            m.yhe_mass[k] = xhe;
+            m.z_mass[k] = min_f(max_f(1.0 - (xh + xhe), 0.0), 1.0);
+        }
+        for k in kc_t..=kc_b {
+            let xa_k = m.xa[k * sp..(k + 1) * sp].to_vec();
+            let log_t = m.ln_t[k] / LN10;
+            let inv = eos_dt_get_rho(
+                ht,
+                &m.chem_id,
+                &xa_k,
+                log_t,
+                I_LN_PGAS.cast_signed(),
+                (m.ln_pgas[k] / LN10) * LN10,
+                m.lnd[k] / LN10,
+                TOL,
+                TOL * LN10,
+                MAX_ITER,
+                &m.eos_config,
+            )
+            .map_err(|e| format!("cell {k}: {e}"))?;
+            assert!(inv.log10_result >= -25.0, "cell {k}: log rho");
+            let lnd = inv.log10_result * LN10;
+            let rho = spyres_math::exp(lnd);
+            let out = eos_dt_get_zones_with_logs(
+                ht,
+                &[rho],
+                &[lnd / LN10],
+                &[m.t[k]],
+                &[log_t],
+                &m.chem_id,
+                &xa_k,
+                &m.eos_config,
+            )
+            .map_err(|e| format!("cell {k}: {e}"))?
+            .pop()
+            .expect("one cell");
+            m.lnd[k] = lnd;
+            m.rho[k] = rho;
+            store_d_eos_dxa(m, k, &out);
+            store_eos_for_cell(m, k, &out).map_err(|e| e.to_string())?;
+        }
+        prepare_op_mono(m).map_err(|e| e.to_string())?;
+        eval_kap_for_range(m, kc_t, kc_b).map_err(|e| e.to_string())?;
+        for k in kc_t + 1..=kc_b {
+            m.aux.mixing.gradl_composition_term[k] = 0.0;
+            do1_mlt_2(m, k, None, None).map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
+    fn save(&self, _kc_t: usize, _kc_b: usize) -> StarModel {
+        self.m.clone()
+    }
+    fn restore(&mut self, saved: &StarModel) {
+        self.m.clone_from(saved);
+    }
+}
+
+/// A band laid into the ZAMS model.
+#[derive(Debug, Clone, Copy)]
+enum Profile {
+    /// `n` cells just outside the core at `X = xb`.
+    Band { xb: f64, n: usize },
+    /// The bottom `n` cells of the deepest convective shell at `X = xb`.
+    ShellBand { xb: f64, n: usize },
+}
+
+/// The frozen 16 Msun ZAMS model with the profile `prof` under the
+/// criterion `ledoux`, step `dt_yr` years (as `predictive_oracle`).
+fn build_model(prof: Profile, ledoux: bool, dt_yr: f64) -> StarModel {
+    let ctrl = StarControls {
+        initial_mass: 16.0,
+        zbase: 0.02,
+        ..StarControls::default()
+    };
+    let mut m = load_zams_model(ctrl, StarJobControls::default())
+        .expect("16 Msun ZAMS");
+    m.aux.okay_to_set_mlt_vc = true;
+    m.dt = dt_yr * SECYER;
+    m.override_controls_with("test:premix_oracle", "case", |c| {
+        c.use_ledoux_criterion = ledoux;
+    })
+    .expect("controls");
+    set_hydro_vars(&mut m, false, false).expect("set_hydro_vars");
+    let nz = m.nz;
+    let sp = m.species;
+    let ih = m.iso_names.iter().position(|n| n == "h1").expect("h1");
+    let ihe = m.iso_names.iter().position(|n| n == "he4").expect("he4");
+    let zams = m.xa.clone();
+    let conv = |m: &StarModel, k: usize| {
+        m.mixing_type[k] == MixingType::ConvectiveMixing
+    };
+    let shell = (0..nz - 1)
+        .rev()
+        .skip_while(|&k| conv(&m, k) || !(k + 1..nz).any(|j| !conv(&m, j)))
+        .find(|&k| conv(&m, k))
+        .map(|bot| {
+            let top =
+                (0..=bot).rev().find(|&k| !conv(&m, k)).map_or(0, |k| k + 1);
+            (top, bot)
+        });
+    let mut last = 0;
+    for _ in 0..8 {
+        let core_top = (0..nz).rev().find(|&k| !conv(&m, k)).expect("core") + 1;
+        if core_top == last {
+            break;
+        }
+        last = core_top;
+        m.xa.copy_from_slice(&zams);
+        let (lo, hi, xb) = match prof {
+            Profile::Band { xb, n } => {
+                (core_top.saturating_sub(n), core_top, xb)
+            }
+            Profile::ShellBand { xb, n } => {
+                let (top, bot) = shell.expect("a convective shell");
+                assert!(
+                    bot + 1 - top > n,
+                    "the shell is thicker than the band"
+                );
+                (bot + 1 - n, bot + 1, xb)
+            }
+        };
+        for k in lo..hi {
+            let dx = m.xa[k * sp + ih] - xb;
+            m.xa[k * sp + ih] = xb;
+            m.xa[k * sp + ihe] += dx;
+        }
+        set_hydro_vars(&mut m, false, false).expect("set_hydro_vars");
+    }
+    if m.dxdt_nuc.len() != nz * sp {
+        // Read only by `conv_premix_avoid_increase` (off).
+        m.dxdt_nuc = vec![0.0; nz * sp];
+    }
+    m
+}
+
+/// The mixed zones of `xa` (cell-major, `sp` species): runs of two or
+/// more neighbouring cells with bit-equal composition, as (top, bottom).
+fn uniform_runs(xa: &[f64], sp: usize, nz: usize) -> Vec<(usize, usize)> {
+    let same = |a: usize, b: usize| {
+        (0..sp).all(|l| xa[a * sp + l].to_bits() == xa[b * sp + l].to_bits())
+    };
+    let mut runs = Vec::new();
+    let mut k = 0;
+    while k < nz {
+        let mut j = k;
+        while j + 1 < nz && same(j, j + 1) {
+            j += 1;
+        }
+        if j > k {
+            runs.push((k, j));
+        }
+        k = j + 1;
+    }
+    runs
+}
+
+/// Frozen `do_conv_premix` and this crate's search with the frozen
+/// microphysics on the model of `prof`; returns the frozen cells
+/// absorbed and this crate's report.
+fn compare(name: &str, prof: Profile, ledoux: bool) -> (usize, PremixReport) {
+    let base = build_model(prof, ledoux, 1.0e4);
+    let nz = base.nz;
+    let sp = base.species;
+    let mut fm = base.clone();
+    let t0 = std::time::Instant::now();
+    let absorbed = do_conv_premix(&mut fm).expect("frozen premix");
+    let t_frozen = t0.elapsed().as_secs_f64();
+
+    let mut ours = FrozenCells {
+        m: base.clone(),
+        nz,
+    };
+    let t0 = std::time::Instant::now();
+    let rep = conv_premix(&mut ours).expect("premix");
+    let t_ours = t0.elapsed().as_secs_f64();
+
+    let fx = &fm.xa[..nz * sp];
+    let ox = &ours.m.xa[..nz * sp];
+    let diff: Vec<usize> = (0..nz)
+        .filter(|&k| {
+            (0..sp)
+                .any(|l| fx[k * sp + l].to_bits() != ox[k * sp + l].to_bits())
+        })
+        .collect();
+    let changed = (0..nz)
+        .filter(|&k| {
+            (0..sp).any(|l| {
+                fx[k * sp + l].to_bits() != base.xa[k * sp + l].to_bits()
+            })
+        })
+        .count();
+    eprintln!(
+        "{name}: frozen absorbed {absorbed} cells, changed {changed} ({t_frozen:.2} s); ours {rep:?} ({t_ours:.2} s); \
+         zones frozen {:?} ours {:?}; cells differing {}",
+        uniform_runs(fx, sp, nz),
+        uniform_runs(ox, sp, nz),
+        diff.len()
+    );
+    assert!(
+        diff.is_empty(),
+        "{name}: composition differs in {} cells, first {}",
+        diff.len(),
+        diff[0]
+    );
+    assert_eq!(absorbed, rep.absorbed, "{name}: cells absorbed");
+    assert!(
+        rep.max_species_change <= 1e-14,
+        "{name}: species total changed by {:e}",
+        rep.max_species_change
+    );
+    // Density, as frozen premixing leaves it.
+    let lnd_diff = (0..nz)
+        .filter(|&k| fm.lnd[k].to_bits() != ours.m.lnd[k].to_bits())
+        .count();
+    assert_eq!(lnd_diff, 0, "{name}: lnd differs in {lnd_diff} cells");
+    (absorbed, rep)
+}
+
+#[test]
+fn a_core_growing_over_a_band_matches_the_frozen_premix_bit_for_bit() {
+    let (a, _) =
+        compare("Ledoux core band", Profile::Band { xb: 0.8, n: 30 }, true);
+    assert!(a > 0, "the core grew");
+    let (a, _) = compare(
+        "Schwarzschild core band",
+        Profile::Band { xb: 0.8, n: 30 },
+        false,
+    );
+    assert!(a > 0, "the core grew");
+}
+
+#[test]
+fn a_shell_growing_at_its_bottom_matches_the_frozen_premix_bit_for_bit() {
+    let (a, _) = compare(
+        "Ledoux shell band",
+        Profile::ShellBand { xb: 0.6, n: 6 },
+        true,
+    );
+    assert!(a > 0, "the shell grew");
+}
+
+/// This crate's state of the frozen model `m` (same cells, the species of
+/// `basic.net` in state order, which is the frozen model's order).
+fn lab_state(m: &StarModel) -> State {
+    let nz = m.nz;
+    let names = Species::of_net_name("basic.net")
+        .expect("basic.net")
+        .names()
+        .to_vec();
+    assert_eq!(
+        m.species,
+        names.len(),
+        "the frozen model's net is basic.net"
+    );
+    let mut x = SpeciesMajor::zeros(names.len(), nz);
+    for (s, name) in names.iter().enumerate() {
+        assert_eq!(&m.iso_names[s], name, "species order");
+        for k in 0..nz {
+            x.set(s, k, m.xa[k * m.species + s]);
+        }
+    }
+    State {
+        dm: m.dm[..nz].to_vec(),
+        ln_rho: m.lnd[..nz].to_vec(),
+        ln_t: m.ln_t[..nz].to_vec(),
+        ln_r: m.ln_r[..nz].to_vec(),
+        lum: m.lum[..nz].to_vec(),
+        x,
+        dt: m.dt,
+        ..State::default()
+    }
+}
+
+/// The convective zones that premixing changed: runs of bit-equal
+/// composition holding a changed cell, as (top, bottom).
+fn premixed_zones(
+    xa: &[f64],
+    start: &[f64],
+    sp: usize,
+    nz: usize,
+) -> Vec<(usize, usize)> {
+    uniform_runs(xa, sp, nz)
+        .into_iter()
+        .filter(|&(t, b)| {
+            (t..=b).any(|k| {
+                (0..sp).any(|l| {
+                    xa[k * sp + l].to_bits() != start[k * sp + l].to_bits()
+                })
+            })
+        })
+        .collect()
+}
+
+/// Frozen `do_conv_premix` and this crate's search with this crate's
+/// microphysics on the model of `prof`, the faces first classed with the
+/// frozen model's composition term; returns the premixed zones of each
+/// and the largest boundary difference (cells).
+fn compare_lab(name: &str, prof: Profile, ledoux: bool) -> usize {
+    let base = build_model(prof, ledoux, 1.0e4);
+    let nz = base.nz;
+    let sp = base.species;
+    let mut fm = base.clone();
+    do_conv_premix(&mut fm).expect("frozen premix");
+
+    let state = lab_state(&base);
+    let alpha = base.controls.mixing_length_alpha;
+    let mut cfg = StarConfig::new("basic.net", 0.02, alpha);
+    cfg.conv = Convection {
+        alpha,
+        criterion: if ledoux {
+            Criterion::Ledoux(LedouxMlt::default())
+        } else {
+            Criterion::Schwarzschild
+        },
+        schwarzschild_small_d_limit: None,
+        ..cfg.conv
+    };
+    let micro = Micro::new(&cfg).expect("microphysics");
+    let (derived, _) = micro.evaluate(&state).expect("microphysics");
+    let eos = micro.eos.fast().expect("fast EOS").clone();
+    let glc = base.aux.mixing.gradl_composition_term[..nz].to_vec();
+    let mut lab = LabPremix::<Exact>::new(
+        &state,
+        &derived,
+        cfg.conv,
+        Vec::new(),
+        &glc,
+        eos,
+        micro.kap.clone(),
+    )
+    .expect("lab cells");
+    let start_class: Vec<bool> =
+        (0..nz).map(|k| lab.face_convective(k)).collect();
+    let frozen_class: Vec<bool> = (0..nz)
+        .map(|k| {
+            base.aux.mixing.mlt_mixing_type[k] == MixingType::ConvectiveMixing
+        })
+        .collect();
+    let class_diff: Vec<usize> = (1..nz)
+        .filter(|&k| start_class[k] != frozen_class[k])
+        .collect();
+    let t0 = std::time::Instant::now();
+    let rep = conv_premix(&mut lab).expect("lab premix");
+    let wall = t0.elapsed().as_secs_f64();
+    let start = &base.xa[..nz * sp];
+    let zf = premixed_zones(&fm.xa[..nz * sp], start, sp, nz);
+    let zo = premixed_zones(lab.xa(), start, sp, nz);
+    eprintln!(
+        "{name} (lab): start classes differ at faces {class_diff:?}; ours {rep:?} ({wall:.2} s, ln Pgas residual {:.1e}); premixed zones frozen {zf:?} ours {zo:?}",
+        lab.max_residual
+    );
+    assert_eq!(zf.len(), zo.len(), "{name}: number of premixed zones");
+    let worst = zf
+        .iter()
+        .zip(&zo)
+        .map(|(a, b)| a.0.abs_diff(b.0).max(a.1.abs_diff(b.1)))
+        .max()
+        .unwrap_or(0);
+    assert!(
+        rep.max_species_change <= 1e-14,
+        "{name}: species total changed by {:e}",
+        rep.max_species_change
+    );
+    worst
+}
+
+/// Registered mark O3: with this crate's microphysics the premixed zones'
+/// boundaries are within one cell of the frozen ones.
+#[test]
+fn lab_microphysics_premixes_the_zones_of_the_frozen_premix() {
+    for (name, prof, ledoux) in [
+        ("Ledoux core band", Profile::Band { xb: 0.8, n: 30 }, true),
+        (
+            "Schwarzschild core band",
+            Profile::Band { xb: 0.8, n: 30 },
+            false,
+        ),
+        (
+            "Ledoux shell band",
+            Profile::ShellBand { xb: 0.6, n: 6 },
+            true,
+        ),
+    ] {
+        let worst = compare_lab(name, prof, ledoux);
+        assert!(worst <= 1, "{name}: a boundary {worst} cells off");
+    }
+}

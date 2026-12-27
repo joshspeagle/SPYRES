@@ -40,6 +40,7 @@ const HSE_RIEMANN: Declaration = Declaration {
         },
     ],
     redo_or_retry: &[],
+    redo: &[],
     other_hooks: &[],
     not_written: &["end-of-run Mach-number and stop-time check \
          (src/run_star_extras.f90:78-89)"],
@@ -87,6 +88,7 @@ const WD_AIC: Declaration = Declaration {
         reads: "src/run_star_extras.f90:132",
     }],
     redo_or_retry: &[],
+    redo: &[],
     other_hooks: &[],
     not_written: &[
         "profile column zbar_div_abar (src/run_star_extras.f90:202-230)",
@@ -244,6 +246,7 @@ const CEPHEID: Declaration = Declaration {
         },
     ],
     redo_or_retry: &[],
+    redo: &[],
     other_hooks: &[],
     not_written: &[
         "the crossing flags in the photo's extra_iwork, for a restart \
@@ -326,6 +329,7 @@ const CBURN_INWARD: Declaration = Declaration {
         reads: "src/run_star_extras.f90:90, 194, 266, 282",
     }],
     redo_or_retry: &[],
+    redo: &[],
     other_hooks: &[],
     not_written: &[
         "history columns ign_mass, log(ign_den), ign_co_core_mass, \
@@ -492,6 +496,7 @@ const MAKE_O_NE_WD: Declaration = Declaration {
         },
     ],
     redo_or_retry: &[],
+    redo: &[],
     other_hooks: &[],
     not_written: &[],
 };
@@ -586,6 +591,7 @@ const R_CRB_STAR: Declaration = Declaration {
         reads: "src/run_star_extras.f90:83",
     }],
     redo_or_retry: &[],
+    redo: &[],
     other_hooks: &[],
     not_written: &[],
 };

@@ -690,6 +690,28 @@ impl LieSplitting {
     }
 }
 
+impl LieSplitting {
+    /// With `on`, a premix stage after the mass-change stage (first when
+    /// there is none), before the try's other stages (`#2225`); without
+    /// it, the sequence unchanged.
+    #[must_use]
+    pub fn with_premix(mut self, on: bool) -> Self {
+        if on {
+            let at = usize::from(
+                self.0.first().is_some_and(|s| s.op == SplitOp::MassChange),
+            );
+            self.0.insert(
+                at,
+                SplitStage {
+                    op: SplitOp::Premix,
+                    fraction: 1.0,
+                },
+            );
+        }
+        self
+    }
+}
+
 impl Component for LieSplitting {
     fn name(&self) -> &'static str {
         "lie-burn-mix-structure"

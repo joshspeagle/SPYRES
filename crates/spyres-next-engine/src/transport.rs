@@ -69,6 +69,25 @@ pub trait Transport<P: MathPolicy>: Component + RowContributor<P> {
         work: &mut CostCounters,
     ) -> Result<(), EngineError>;
 
+    /// At a [`crate::split::SplitOp::Premix`] stage: mixes the convective
+    /// zones of the trial `state` into the cells next to them before the
+    /// try's other stages, with `derived` fresh for `state` (`#2225`).
+    /// The default does nothing; a recipe that uses it puts the stage in
+    /// its sequence.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError`] when premixing fails.
+    fn premix(
+        &mut self,
+        _state: &mut State,
+        _derived: &Derived,
+        _dt: f64,
+        _work: &mut CostCounters,
+    ) -> Result<(), EngineError> {
+        Ok(())
+    }
+
     /// Whether [`Transport::split_step`] reads `derived` (default `true`).
     /// When it does not, the engine does not refresh the shared
     /// microphysics before the split step, and the `derived` it passes may

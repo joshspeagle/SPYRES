@@ -2451,3 +2451,121 @@ fn nonactive_g18_b2_keys_are_inert_only_when_unused_and_not_paired() {
         assert!(!refused.contains(other_key), "{tag}: {refused:?}");
     }
 }
+
+#[test]
+fn create_initial_model_controls_are_classified_and_validated() {
+    use spyres_next_lab::intake::Class;
+    let line_class = |c: &CaseConfig, group: &str, name: &str| {
+        c.report
+            .lines
+            .iter()
+            .find(|l| l.group == group && l.name == name)
+            .unwrap_or_else(|| panic!("missing &{group} {name}"))
+            .class
+            .clone()
+    };
+
+    let s = Scratch::new(
+        "create_init_model_on",
+        &[(
+            "head",
+            "&star_job\n  create_initial_model = .true.\n  \
+             mass_in_gm_for_create_initial_model = 1.9892d31\n  \
+             radius_in_cm_for_create_initial_model = 3.5d10\n/\n\
+             &eos\n/\n&kap\n  Zbase = 0.0001\n/\n\
+             &controls\n  initial_z = 0.0001\n/\n",
+        )],
+    );
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    for key in [
+        "create_initial_model",
+        "mass_in_gm_for_create_initial_model",
+        "radius_in_cm_for_create_initial_model",
+    ] {
+        assert!(
+            matches!(line_class(&c, "star_job", key), Class::Honoured(_)),
+            "{key}: {:?}",
+            line_class(&c, "star_job", key)
+        );
+    }
+    let req = c
+        .initial_model_start()
+        .expect("parse ok")
+        .expect("Some(req)");
+    assert_eq!(req.spec.mass_g, 1.9892e31);
+    assert_eq!(req.spec.radius_cm, 3.5e10);
+    assert_eq!(req.spec.initial_z, 0.0001);
+    assert_eq!(req.spec.relax_num_steps, 10);
+
+    let s_off = Scratch::new(
+        "create_init_model_off",
+        &[(
+            "head",
+            "&star_job\n  create_initial_model = .false.\n/\n\
+             &eos\n/\n&kap\n  Zbase = 0.0001\n/\n&controls\n/\n",
+        )],
+    );
+    let c_off = CaseConfig::read(&s_off.path("head"), &inputs()).unwrap();
+    assert!(matches!(
+        line_class(&c_off, "star_job", "create_initial_model"),
+        Class::Inert(_)
+    ));
+    assert!(c_off.initial_model_start().expect("ok").is_none());
+
+    let s_bad = Scratch::new(
+        "create_init_model_bad",
+        &[(
+            "head",
+            "&star_job\n  create_initial_model = .true.\n  \
+             mass_in_gm_for_create_initial_model = 0\n  \
+             radius_in_cm_for_create_initial_model = 3.5d10\n/\n\
+             &eos\n/\n&kap\n  Zbase = 0.0001\n/\n&controls\n/\n",
+        )],
+    );
+    let c_bad = CaseConfig::read(&s_bad.path("head"), &inputs()).unwrap();
+    assert!(c_bad.report.refused_keys().contains("create_initial_model"));
+    assert!(c_bad.initial_model_start().is_err());
+
+    // Non-default &eos override is refused by name (matching pre-MS intake).
+    let s_eos = Scratch::new(
+        "create_init_model_eos",
+        &[(
+            "head",
+            "&star_job\n  create_initial_model = .true.\n  \
+             mass_in_gm_for_create_initial_model = 1.9892d31\n  \
+             radius_in_cm_for_create_initial_model = 3.5d10\n/\n\
+             &eos\n  use_Skye = .false.\n/\n&kap\n  Zbase = 0.0001\n/\n\
+             &controls\n  initial_z = 0.0001\n/\n",
+        )],
+    );
+    let c_eos = CaseConfig::read(&s_eos.path("head"), &inputs()).unwrap();
+    let eos_err = c_eos.initial_model_start().unwrap_err();
+    assert!(eos_err.contains("use_skye"), "{eos_err}");
+
+    // initial_model_relax_num_steps <= 0 is valid (skips relax in MESA).
+    for (tag, steps, expect) in [
+        ("create_init_model_relax_0", "0", 0),
+        ("create_init_model_relax_neg", "-5", -5),
+    ] {
+        let s_r = Scratch::new(
+            tag,
+            &[(
+                "head",
+                &format!(
+                    "&star_job\n  create_initial_model = .true.\n  \
+                     mass_in_gm_for_create_initial_model = 1.9892d31\n  \
+                     radius_in_cm_for_create_initial_model = 3.5d10\n  \
+                     initial_model_relax_num_steps = {steps}\n/\n\
+                     &eos\n/\n&kap\n  Zbase = 0.0001\n/\n\
+                     &controls\n  initial_z = 0.0001\n/\n"
+                ),
+            )],
+        );
+        let c_r = CaseConfig::read(&s_r.path("head"), &inputs()).unwrap();
+        let req_r = c_r
+            .initial_model_start()
+            .expect("parse ok")
+            .expect("Some(req)");
+        assert_eq!(req_r.spec.relax_num_steps, expect, "{tag}");
+    }
+}

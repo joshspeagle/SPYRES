@@ -847,6 +847,13 @@ impl Component for MesaLimits {
         self.rejected = true;
     }
 
+    /// A redo is not a retry: MESA's `prepare_to_redo` leaves
+    /// `timestep_hold` and `model_number_for_last_retry` alone
+    /// (`evolve.f90:2148-2173`, against `prepare_to_retry`'s
+    /// `evolve.f90:2266-2275`), and the next judged try overwrites what this
+    /// one left pending.
+    fn on_redo(&mut self) {}
+
     /// The accepted try's `(dt, ratio)` become `dt_old` and
     /// `dt_limit_ratio_old` (`evolve_support.f90:83, 103`).
     fn on_accept(&mut self, _accepted: &State) {

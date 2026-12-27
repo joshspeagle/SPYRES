@@ -24,6 +24,10 @@ pub enum SplitOp {
     /// is set ([`crate::Engine::set_mass_rate`]) and otherwise at the mesh's
     /// own ([`crate::mesh::Mesh::mass_rate`]).
     MassChange,
+    /// Convective premixing of the trial before the try's other stages
+    /// ([`crate::transport::Transport::premix`]); a recipe without
+    /// premixing leaves the stage out of its sequence.
+    Premix,
 }
 
 /// One stage of the split sequence.

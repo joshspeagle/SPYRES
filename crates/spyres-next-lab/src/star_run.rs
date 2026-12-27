@@ -46,6 +46,7 @@ fn is_first_model_of_run(
             crate::intake::start::StartSource::SavedMod { .. }
                 | crate::intake::start::StartSource::Zams { .. }
                 | crate::intake::start::StartSource::PreMs { .. }
+                | crate::intake::start::StartSource::InitialModel { .. }
         )
     )
 }
@@ -256,11 +257,13 @@ pub fn run_with(
             Some(read.judge(&controls)?)
         }
     };
-    // `STAR_START=capture|mod|zams|prems`: default `mod` when `STAR_INLISTS`
-    // loads a `.mod` and `STAR_START_LATE` is off; `capture` otherwise or when
-    // explicitly requested (`STAR_START=capture`, `#2205`).
-    let explicit_start =
-        env.word("STAR_START", &["capture", "mod", "zams", "prems"])?;
+    // `STAR_START=capture|mod|zams|prems|initial_model`: default `mod` when
+    // `STAR_INLISTS` loads a `.mod` and `STAR_START_LATE` is off; `capture`
+    // otherwise or when explicitly requested (`STAR_START=capture`, `#2205`).
+    let explicit_start = env.word(
+        "STAR_START",
+        &["capture", "mod", "zams", "prems", "initial_model"],
+    )?;
     let start_late = env.flag("STAR_START_LATE", false)?;
     let chosen_start = if let Some(s) = explicit_start.as_deref() {
         s
@@ -280,6 +283,9 @@ pub fn run_with(
     if chosen_start == "prems" && case.is_none() {
         return Err("STAR_START=prems requires STAR_INLISTS".into());
     }
+    if chosen_start == "initial_model" && case.is_none() {
+        return Err("STAR_START=initial_model requires STAR_INLISTS".into());
+    }
     if chosen_start == "mod" && start_late {
         return Err("STAR_START_LATE cannot be used with STAR_START=mod".into());
     }
@@ -291,6 +297,12 @@ pub fn run_with(
     if chosen_start == "prems" && start_late {
         return Err(
             "STAR_START_LATE cannot be used with STAR_START=prems".into()
+        );
+    }
+    if chosen_start == "initial_model" && start_late {
+        return Err(
+            "STAR_START_LATE cannot be used with STAR_START=initial_model"
+                .into(),
         );
     }
     let mesa_dir = spyres_utils::resolve_mesa_test_inputs_dir();
@@ -337,6 +349,23 @@ pub fn run_with(
                 note,
             })
         }
+        (Some(c), Some(_)) if chosen_start == "initial_model" => {
+            let req = c.initial_model_start()?.ok_or(
+                "STAR_START=initial_model requires create_initial_model = \
+                 .true.",
+            )?;
+            let note = format!(
+                "initial model (M={} g, R={} cm, Z={}, relax_steps={})",
+                req.spec.mass_g,
+                req.spec.radius_cm,
+                req.spec.initial_z,
+                req.spec.relax_num_steps
+            );
+            Some(crate::intake::start::StartSource::InitialModel {
+                req: Box::new(req),
+                note,
+            })
+        }
         (Some(c), Some(header)) => {
             let note = crate::intake::start::check_capture(
                 Path::new(header),
@@ -366,7 +395,10 @@ pub fn run_with(
         crate::intake::start::StartSource::Capture { note, .. }
         | crate::intake::start::StartSource::SavedMod { note, .. }
         | crate::intake::start::StartSource::Zams { note, .. }
-        | crate::intake::start::StartSource::PreMs { note, .. } => note.clone(),
+        | crate::intake::start::StartSource::PreMs { note, .. }
+        | crate::intake::start::StartSource::InitialModel { note, .. } => {
+            note.clone()
+        }
     });
     let native_start = is_first_model_of_run(start_source.as_ref());
     let native_start_label = match &start_source {
@@ -375,6 +407,9 @@ pub fn run_with(
         }
         Some(crate::intake::start::StartSource::PreMs { .. }) => {
             "STAR_START=prems"
+        }
+        Some(crate::intake::start::StartSource::InitialModel { .. }) => {
+            "STAR_START=initial_model"
         }
         _ => "STAR_START=mod",
     };
@@ -512,12 +547,24 @@ pub fn run_with(
         }
         Some(crate::intake::start::StartSource::Capture { .. })
         | Some(crate::intake::start::StartSource::PreMs { .. })
+        | Some(crate::intake::start::StartSource::InitialModel { .. })
         | None => None,
     };
+    if let Some(lm) = &loaded_mod {
+        spyres_next_star::run::guard_zero_inner_boundary(
+            &lm.state.inner,
+            lm.header.v_center,
+        )?;
+    }
     let loaded_prems = match &start_source {
         Some(crate::intake::start::StartSource::PreMs { req, .. }) => {
             Some(crate::intake::start::build_and_relax_pre_ms(&cfg, req)?)
         }
+        Some(crate::intake::start::StartSource::InitialModel {
+            req, ..
+        }) => Some(crate::intake::start::build_and_relax_initial_model(
+            &cfg, req,
+        )?),
         _ => None,
     };
     let first_model: u64 = if let Some(lm) = &loaded_mod {
@@ -1390,6 +1437,9 @@ pub fn run_with(
                 Some(crate::intake::start::StartSource::PreMs { .. }) => {
                     "prems".to_owned()
                 }
+                Some(crate::intake::start::StartSource::InitialModel {
+                    ..
+                }) => "initial_model".to_owned(),
                 Some(crate::intake::start::StartSource::Capture { .. })
                 | None => std::fs::read_to_string(dir.join("manifest.toml"))
                     .map_or_else(
@@ -1432,6 +1482,13 @@ pub fn run_with(
         }
         Some(crate::intake::start::StartSource::PreMs { .. }) => {
             record.push(("start_source".into(), "prems".into()));
+            record.push((
+                "start_has_mlt_vc".into(),
+                start_has_mlt_vc.unwrap_or(false).to_string(),
+            ));
+        }
+        Some(crate::intake::start::StartSource::InitialModel { .. }) => {
+            record.push(("start_source".into(), "initial_model".into()));
             record.push((
                 "start_has_mlt_vc".into(),
                 start_has_mlt_vc.unwrap_or(false).to_string(),
@@ -1531,20 +1588,24 @@ pub fn run_with(
             Ok(q / a * spyres_next_star::consts::AVO * 1.602_176_634e-6)
         })
         .collect::<Result<_, String>>()?;
-    let binding = |s: &spyres_next_engine::state::State| -> f64 {
+    let cell_binding_q = |s: &spyres_next_engine::state::State| -> Vec<f64> {
         (0..s.n_zones())
             .map(|k| {
-                s.dm[k]
-                    * q_per_a
-                        .iter()
-                        .enumerate()
-                        .map(|(i, q)| s.x.get(i, k) * q)
-                        .sum::<f64>()
+                q_per_a
+                    .iter()
+                    .enumerate()
+                    .map(|(i, q)| s.x.get(i, k) * q)
+                    .sum::<f64>()
             })
-            .sum()
+            .collect()
     };
-    let mut prev_binding = binding(&start);
-    let mut heat_ledger: Vec<(u64, f64, f64)> = Vec::new();
+    let binding_from = |dm: &[f64], q: &[f64]| -> f64 {
+        dm.iter().zip(q).map(|(m, qk)| m * qk).sum()
+    };
+    let mut prev_dm = start.dm.clone();
+    let mut prev_q = cell_binding_q(&start);
+    let mut prev_binding = binding_from(&prev_dm, &prev_q);
+    let mut heat_ledger: Vec<(u64, f64, f64, f64)> = Vec::new();
     let mut post_sum = 0.0_f64;
     // With face velocities (`#2225`): per step the kinetic energy and the
     // energy check, in `kinetic.tsv`, and the face velocities of every
@@ -1659,13 +1720,24 @@ pub fn run_with(
             let e_comp = cfg.safeguards.tally().burn_energy_last;
             nuc_sums.0 += e_struct;
             nuc_sums.1 += e_comp;
-            let b_now = binding(st);
+            let q_now = cell_binding_q(st);
+            let b_now = binding_from(&st.dm, &q_now);
+            let mass_now: f64 = st.dm.iter().sum();
+            let dm_binding = mass_change_binding(
+                &prev_dm,
+                &prev_q,
+                mass_now,
+                prev_q.first().copied().unwrap_or(0.0),
+            );
             let e_neu = cfg.safeguards.tally().burn_neu_last;
             heat_ledger.push((
                 st.model_number,
                 e_struct,
-                b_now - prev_binding - e_neu,
+                b_now - prev_binding - dm_binding - e_neu,
+                e_neu,
             ));
+            prev_dm = st.dm.clone();
+            prev_q = q_now;
             prev_binding = b_now;
             let _ = write!(steps_tsv, "\t{e_struct:.6e}\t{e_comp:.6e}");
             // The row's work after engine.step (rec.post_s) and this
@@ -1896,19 +1968,21 @@ pub fn run_with(
                 cfg.row_micro
             );
         }
-        t.push_str("model\tconservative_signed\tconservative_abs\terror_signed\terror_abs\tunmeasured\tremap_signed\tremap_abs\tnuc_struct_erg\tnuc_ledger_erg\tledger_gap_rel\tledger_gap_abs_rel\n");
+        t.push_str("model\tconservative_signed\tconservative_abs\terror_signed\terror_abs\tunmeasured\tremap_signed\tremap_abs\tnuc_struct_erg\tnuc_ledger_erg\tledger_gap_rel\tledger_gap_abs_rel\tnuc_neu_erg\n");
         // Heat ledger sums to each model (`#2226`): the structure's and
         // the ledger's nuclear energy, their signed relative difference,
-        // and the sum of per-step absolute differences over the ledger.
-        let ledger_at: std::collections::HashMap<u64, (f64, f64, f64)> = {
-            let (mut s_s, mut s_l, mut s_a) = (0.0, 0.0, 0.0);
+        // the sum of per-step absolute differences over the ledger, and the
+        // cumulative reaction neutrino energy.
+        let ledger_at: std::collections::HashMap<u64, (f64, f64, f64, f64)> = {
+            let (mut s_s, mut s_l, mut s_a, mut s_n) = (0.0, 0.0, 0.0, 0.0);
             heat_ledger
                 .iter()
-                .map(|&(m, es, el)| {
+                .map(|&(m, es, el, en)| {
                     s_s += es;
                     s_l += el;
                     s_a += (es - el).abs();
-                    (m, (s_s, s_l, s_a))
+                    s_n += en;
+                    (m, (s_s, s_l, s_a, s_n))
                 })
                 .collect()
         };
@@ -1932,13 +2006,13 @@ pub fn run_with(
                 }
             }
             if (i + 1) % 10 == 0 || i + 1 == res.steps.len() {
-                let (ls, ll, la) = ledger_at
+                let (ls, ll, la, ln) = ledger_at
                     .get(&r.model)
                     .copied()
-                    .unwrap_or((f64::NAN, f64::NAN, f64::NAN));
+                    .unwrap_or((f64::NAN, f64::NAN, f64::NAN, f64::NAN));
                 let _ = writeln!(
                     t,
-                    "{}\t{:.3e}\t{:.3e}\t{:.3e}\t{:.3e}\t{un}\t{:.3e}\t{:.3e}\t{ls:.6e}\t{ll:.6e}\t{:.3e}\t{:.3e}",
+                    "{}\t{:.3e}\t{:.3e}\t{:.3e}\t{:.3e}\t{un}\t{:.3e}\t{:.3e}\t{ls:.6e}\t{ll:.6e}\t{:.3e}\t{:.3e}\t{ln:.6e}",
                     r.model,
                     cs / er,
                     ca / er,
@@ -2110,6 +2184,11 @@ pub fn run_with(
         txt,
         "redos {} (compare_to_target, do_one_utils.f90:1427-1446; among the hook rejections above, not failed solves)",
         res.redos
+    );
+    let _ = writeln!(
+        txt,
+        "hook redos {} (the case's extras_check_model = redo, run again with no trace of the abandoned try)",
+        res.hook_redos
     );
     let _ = writeln!(
         txt,
@@ -2443,7 +2522,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_SPLIT_STATE", Form::Words(&["parent", "slopes"])),
     (
         "STAR_START",
-        Form::Words(&["capture", "mod", "zams", "prems"]),
+        Form::Words(&["capture", "mod", "zams", "prems", "initial_model"]),
     ),
     ("STAR_TDC", Form::Flag),
     ("STAR_SURFACE", Form::Words(&["photosphere", "cell"])),
@@ -2734,9 +2813,62 @@ fn write_mesa_limits(
     }
 }
 
+/// Binding energy added to the star by a surface mass change (erg; negative
+/// for mass loss). Removes the outermost `prev_mass - mass_now` grams from
+/// `prev_dm` (surface-first, exact partial cell at the cut) using `prev_q`, or
+/// adds `mass_now - prev_mass` grams at `accrete_q`.
+fn mass_change_binding(
+    prev_dm: &[f64],
+    prev_q: &[f64],
+    mass_now: f64,
+    accrete_q: f64,
+) -> f64 {
+    let prev_mass: f64 = prev_dm.iter().sum();
+    let dm = mass_now - prev_mass;
+    if dm == 0.0 {
+        return 0.0;
+    }
+    if dm > 0.0 {
+        return dm * accrete_q;
+    }
+    let mut rem = -dm;
+    let mut removed = 0.0;
+    for (&m, &q) in prev_dm.iter().zip(prev_q) {
+        if rem <= 0.0 {
+            break;
+        }
+        let take = m.min(rem);
+        removed += take * q;
+        rem -= take;
+    }
+    -removed
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{is_first_model_of_run, run_exit_error, trace_history};
+    use super::{
+        is_first_model_of_run, mass_change_binding, run_exit_error,
+        trace_history,
+    };
+
+    #[test]
+    fn mass_change_binding_cancels_surface_mass_loss_and_accretion() {
+        let prev_dm = [2.0, 3.0, 5.0];
+        let prev_q = [10.0, 20.0, 30.0];
+        let prev_b: f64 = prev_dm.iter().zip(&prev_q).map(|(m, q)| m * q).sum();
+        // Strip outer cell + 1.0 g of cell 1 (total loss = 3.0 g -> mass_now = 7.0 g).
+        let dm_b = mass_change_binding(&prev_dm, &prev_q, 7.0, prev_q[0]);
+        let kept_b = 2.0 * 20.0 + 5.0 * 30.0;
+        assert_eq!((kept_b - prev_b - dm_b).to_bits(), 0.0f64.to_bits());
+        // Accrete 4.0 g at surface composition.
+        let acc_b = mass_change_binding(&prev_dm, &prev_q, 14.0, 10.0);
+        assert_eq!(acc_b.to_bits(), 40.0f64.to_bits());
+        // No mass change -> exact zero.
+        assert_eq!(
+            mass_change_binding(&prev_dm, &prev_q, 10.0, 10.0).to_bits(),
+            0.0f64.to_bits()
+        );
+    }
     use spyres_next_star::run::StopKind;
 
     #[test]

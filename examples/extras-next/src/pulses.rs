@@ -95,6 +95,7 @@ const C13_POCKET: Declaration = Declaration {
         },
     ],
     redo_or_retry: &[],
+    redo: &[],
     other_hooks: &[],
     not_written: &[
         "part 4's TestHub file of its end-of-run values \

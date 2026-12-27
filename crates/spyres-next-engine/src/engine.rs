@@ -896,6 +896,9 @@ pub struct Engine<P: MathPolicy, R: Recipe<P>, E: Extras> {
     remesh_start: Option<(State, Derived)>,
     work: CostCounters,
     wasted: CostCounters,
+    /// The part of `wasted` done in tries abandoned by
+    /// [`Engine::repeat_try`].
+    redone: CostCounters,
     retries: RetryCounts,
     redos: u64,
     eval_backoffs: u64,
@@ -1030,6 +1033,7 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             remesh_start: None,
             work: CostCounters::default(),
             wasted: CostCounters::default(),
+            redone: CostCounters::default(),
             retries: RetryCounts::default(),
             redos: 0,
             eval_backoffs: 0,
@@ -1280,6 +1284,13 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
     /// See [`CostCounters::wasted_fraction`].
     pub const fn wasted_work(&self) -> &CostCounters {
         &self.wasted
+    }
+
+    /// The part of [`Engine::wasted_work`] done in tries abandoned by
+    /// [`Engine::repeat_try`], which a record of the step's own tries
+    /// leaves out.
+    pub const fn redone_work(&self) -> &CostCounters {
+        &self.redone
     }
 
     /// Rejected tries so far, by cause.
@@ -1569,6 +1580,7 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             watch: StallWatch::default(),
             mark: self.work,
             redo_start: None,
+            watch_before: None,
         }))
     }
 
@@ -1769,6 +1781,53 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
         self.derived.clone_from(&redo_start.0);
         self.products.clone_from(&redo_start.1);
         self.components.newton.invalidate();
+        self.redos += 1;
+        plan.redos += 1;
+        if plan.redos > max_redos {
+            return Err(EngineError::TooManyTries {
+                tries: max_redos,
+                dt: plan.dt,
+                last_cause: plan.last_cause.clone(),
+            });
+        }
+        Ok(())
+    }
+
+    /// Abandons an assessed try and runs the same step again, leaving no
+    /// trace of the abandoned try: MESA's `prepare_to_redo`
+    /// (`star/private/evolve.f90:2148-2173`), which restores the
+    /// start-of-step state and keeps `dt`, the retry count and the retry
+    /// hold as they were. As [`Engine::redo`], except that each component
+    /// is told by [`Component::on_redo`] rather than
+    /// [`Component::on_reject`], and the stall history loses the abandoned
+    /// try, so the next try sees what the abandoned one saw.
+    ///
+    /// Requires [`Engine::enable_redo`] on `plan` before its first try.
+    ///
+    /// # Errors
+    ///
+    /// As [`Engine::redo`] (`max_redos` is MESA's `redo_limit`).
+    pub fn repeat_try(
+        &mut self,
+        plan: &mut StepPlan,
+        max_redos: u32,
+    ) -> Result<(), EngineError> {
+        let Some(redo_start) = plan.redo_start.as_deref() else {
+            return Err(EngineError::Component {
+                component: "engine",
+                message: "cannot repeat a try of a step plan without redo enabled; call Engine::enable_redo before the first try".to_owned(),
+            });
+        };
+        let abandoned = self.work.since(&plan.mark);
+        self.wasted.accumulate(&abandoned);
+        self.redone.accumulate(&abandoned);
+        self.for_each_component(|c| c.on_redo());
+        self.derived.clone_from(&redo_start.0);
+        self.products.clone_from(&redo_start.1);
+        self.components.newton.invalidate();
+        if let Some(w) = plan.watch_before.take() {
+            plan.watch = w;
+        }
         self.redos += 1;
         plan.redos += 1;
         if plan.redos > max_redos {
@@ -2176,6 +2235,29 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
     /// Newton), burn after its split step. A stage therefore reads the
     /// products of the stages before it in this try, and nothing from an
     /// earlier try.
+    /// The [`SplitOp::Premix`] stage of a try of `h` (s): premixes the
+    /// trial with fresh microphysics and renews them in the zones it
+    /// changed (`comp` as in [`MicroInputs::invalidate_changed`]).
+    fn premix_stage(
+        &mut self,
+        h: f64,
+        comp: Option<(f64, f64)>,
+    ) -> Result<(), EngineError> {
+        let _t = timers::guard(Slot::StepTransport);
+        self.ensure_trial_derived()?;
+        let before = MicroInputs::of(self.state.trial());
+        let (_, trial) = self.state.split();
+        self.components.transport.premix(
+            trial,
+            &self.derived,
+            h,
+            &mut self.work,
+        )?;
+        before.invalidate_changed(&mut self.derived, trial, comp);
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_lines)]
     fn attempt(&mut self, dt: f64) -> Result<Vec<EstimatorTerm>, EngineError> {
         let mut terms = Vec::new();
         self.structure_solves = 0;
@@ -2220,6 +2302,7 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
                     self.components.burn.write_products(&mut self.products);
                     self.check_products()?;
                 }
+                SplitOp::Premix => self.premix_stage(h, comp)?,
                 SplitOp::MassChange => {
                     let _t = timers::guard(Slot::StepMass);
                     let (_, trial) = self.state.split();
@@ -2456,6 +2539,9 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
     ) -> Result<TryVerdict, EngineError> {
         let _t = timers::guard(Slot::StepAssess);
         let dt = plan.dt;
+        if plan.redo_start.is_some() {
+            plan.watch_before = Some(plan.watch.clone());
+        }
         let watch = &mut plan.watch;
         let c = &mut self.components;
         let time_order = c.integrator.order();
@@ -2687,6 +2773,10 @@ pub struct StepPlan {
     /// Shared microphysics and products at the start of the step, taken
     /// only when the driver opted into redo via [`Engine::enable_redo`].
     redo_start: Option<Box<(Derived, StepProducts)>>,
+    /// The stall history before the last assessed try, kept only on a
+    /// plan opted into redo, so [`Engine::repeat_try`] can take that try
+    /// back out of it.
+    watch_before: Option<StallWatch>,
 }
 
 impl StepPlan {
@@ -2896,7 +2986,7 @@ fn valid_factor(f: f64, from: &'static str) -> Result<f64, EngineError> {
 
 /// The per-source error history of one step, for the stall rule (module
 /// documentation).
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 struct StallWatch {
     /// Step and estimate (sum of the source's terms) of the last finished
     /// try, per source.

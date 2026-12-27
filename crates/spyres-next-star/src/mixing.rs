@@ -338,6 +338,9 @@ pub struct ConvectiveMixing {
     /// MESA's predictive mixing (`#2225`, P3b; `None`: off, MESA's
     /// default).
     pub predictive: Option<crate::predictive_trial::PredictiveMixing>,
+    /// MESA's convective premixing at the try's premix stage (`#2225`;
+    /// `None`: off, MESA's default).
+    pub premix: Option<crate::premix_cells::PremixStage>,
 }
 
 /// MESA's `remove_mixing_singletons` on the face coefficients `a` (length
@@ -421,6 +424,78 @@ pub struct Formed {
 }
 
 impl ConvectiveMixing {
+    /// MESA's convective premixing of the trial `state` (microphysics
+    /// `derived`, step `dt`), when it is on: the faces start classed with
+    /// the composition term of `state` itself (MESA's `set_vars` before
+    /// and after premixing, `star/private/evolve.f90:606-616`), not held,
+    /// so that the try's mixing computes its own from the premixed state
+    /// (`#2225`).
+    ///
+    /// # Errors
+    ///
+    /// When premixing is refused or fails.
+    pub fn premix<P: MathPolicy>(
+        &mut self,
+        state: &mut State,
+        derived: &Derived,
+        dt: f64,
+    ) -> Result<(), EngineError> {
+        let Some(premixer) = &self.premix else {
+            return Ok(());
+        };
+        let fail = |message: String| EngineError::Component {
+            component: "star-conv-premix",
+            message,
+        };
+        if self.rotation.is_some() {
+            return Err(fail(
+                "conv_premix with rotation is not supported".to_owned(),
+            ));
+        }
+        let glc = match (&self.conv.criterion, &self.ledoux) {
+            (Criterion::Ledoux(_), Some(l)) => {
+                crate::ledoux_term::composition_term::<P>(
+                    state,
+                    derived,
+                    &l.eos,
+                    l.smoothing,
+                )
+                .map_err(fail)?
+            }
+            (Criterion::Ledoux(_), None) => {
+                return Err(fail(
+                    "the Ledoux criterion needs its composition term"
+                        .to_owned(),
+                ))
+            }
+            (Criterion::Schwarzschild, _) => Vec::new(),
+        };
+        let nz = state.n_zones();
+        let alpha = match &self.alpha_slot {
+            Some(slot) => slot.held(nz).map_err(fail)?,
+            None => Vec::new(),
+        };
+        let (eps, (rep, wall)) = premixer
+            .run::<P>(state, derived, self.conv, alpha, &glc, dt)
+            .map_err(fail)?;
+        // With premix heating on, the energy equation's start energy is the
+        // state's before premixing, so the energy change premixing made is
+        // given back as heat with no further term, as MESA's eps_pre_mix
+        // does against an energy_start taken after premixing
+        // (hydro_energy.f90:259-260, struct_burn_mix.f90:302); it is only
+        // reported here.
+        let de: f64 =
+            eps.iter().zip(&state.dm).map(|(e, dm)| e * dm * dt).sum();
+        crate::diag::set(
+            "premix",
+            format!(
+                "{} cells absorbed in {} advances, {} cell updates, {:.3} s, energy change {:.3e} erg",
+                rep.absorbed, rep.advances, rep.cells_updated, wall, -de
+            ),
+        );
+        Ok(())
+    }
+
     /// Writes the convective boundaries of the face classes `class` and
     /// the step's length `dt` (s) to [`Self::conv_bdys`], when shared.
     pub(crate) fn record_boundaries(&self, class: &[MixClass], dt: f64) {
@@ -828,6 +903,7 @@ impl ConvectiveMixing {
             ledoux: None,
             ledoux_unavailable: None,
             predictive: None,
+            premix: None,
             overshoot: Overshoot::default(),
             species: Vec::new(),
             glitches: None,
@@ -871,6 +947,7 @@ impl ConvectiveMixing {
             ledoux: None,
             ledoux_unavailable: None,
             predictive: None,
+            premix: None,
             overshoot: Overshoot::default(),
             species: Vec::new(),
             glitches: None,
@@ -982,6 +1059,16 @@ impl<P: MathPolicy> Transport<P> for ConvectiveMixing {
             Some(c) => c.after_structure::<P>(trial),
             None => Ok(false),
         }
+    }
+
+    fn premix(
+        &mut self,
+        state: &mut State,
+        derived: &Derived,
+        dt: f64,
+        _work: &mut CostCounters,
+    ) -> Result<(), EngineError> {
+        ConvectiveMixing::premix::<P>(self, state, derived, dt)
     }
 
     fn split_step(

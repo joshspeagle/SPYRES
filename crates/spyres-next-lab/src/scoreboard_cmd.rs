@@ -984,6 +984,22 @@ pub fn parse_declarations_json(
             };
             redo_or_retry.push(s.to_owned());
         }
+        // `redo` (sites the hooks reproduce) is optional: a listing
+        // written before it existed has none.
+        let mut redo = Vec::new();
+        if let Some(raw) = obj.get("redo") {
+            let Some(raw) = raw.as_array() else {
+                return Err(format!("{ctx}: non-array `redo`"));
+            };
+            for (ridx, rval) in raw.iter().enumerate() {
+                let Some(s) = rval.as_str() else {
+                    return Err(format!(
+                        "{ctx}.redo[{ridx}]: entry must be a string"
+                    ));
+                };
+                redo.push(s.to_owned());
+            }
+        }
         if out
             .insert(
                 case.to_owned(),
@@ -993,6 +1009,7 @@ pub fn parse_declarations_json(
                     other_hooks,
                     not_written,
                     redo_or_retry,
+                    redo,
                 },
             )
             .is_some()

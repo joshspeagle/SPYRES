@@ -321,16 +321,16 @@ fn set_qs(q: &mut [f64], dq: &[f64]) {
 }
 
 #[allow(clippy::too_many_lines)]
-fn standard_metals_xa(
+pub(crate) fn standard_metals_xa(
     chem_id: &[usize],
     catalog: &NuclideCatalog,
     h1_in: f64,
+    h2: f64,
     he3: f64,
     he4_in: f64,
     which_zfracs: i32,
     dump_missing: bool,
 ) -> Result<Vec<f64>, StarError> {
-    let h2 = 0.0_f64;
     let (mut h1, mut he4) = (h1_in, he4_in);
     let zfrac = match which_zfracs {
         1..=10 => {
@@ -890,6 +890,7 @@ pub fn build_pre_ms_model(
         &chem_id,
         catalog,
         initial_h1,
+        0.0,
         initial_he3,
         initial_he4,
         spec.pre_ms_initial_zfracs,
