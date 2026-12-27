@@ -2228,13 +2228,13 @@ const PREDICTIVE: &[&str] = &[
 
 /// The predictive mixing settings from all their controls at once. Sets
 /// with `predictive_mix(j) = .false.` are skipped, as MESA skips them
-/// (`star/private/predictive_mix.f90:83`). An unknown word or species, or
-/// a control without a value of its type, is refused.
+/// (`star/private/predictive_mix.f90:83`). An unknown word, or a control
+/// without a value of its type, is refused; a species outside the run's
+/// network stops the run when it is looked up.
 fn predictive(values: &dyn Values, cfg: &mut StarConfig) -> Class {
-    // The species are the case's network's (`#2228`), as the net words
-    // name it; the start model's otherwise.
-    let net = case_net(values).unwrap_or_else(|| cfg.net_name.clone());
-    match read_predictive(values, &net).and_then(|p| p.check().map(|()| p)) {
+    // Species are kept by name and looked up when the run's network is
+    // known (`#2225`), never in a network assumed while the case is read.
+    match read_predictive(values).and_then(|p| p.check().map(|()| p)) {
         Ok(settings) => {
             let n = settings.sets.len();
             cfg.predictive = settings;
@@ -2257,9 +2257,7 @@ fn predictive(values: &dyn Values, cfg: &mut StarConfig) -> Class {
         }
         Err(why) => refused(
             "predictive_mix",
-            &format!(
-                "{why}: MESA's zone and boundary words, and species of the net"
-            ),
+            &format!("{why}: MESA's zone and boundary words"),
         ),
     }
 }
@@ -2268,26 +2266,17 @@ fn predictive(values: &dyn Values, cfg: &mut StarConfig) -> Class {
 /// case's predictive controls.
 fn read_predictive(
     values: &dyn Values,
-    net: &str,
 ) -> Result<spyres_next_star::predictive::Predictive, String> {
-    use spyres_next_star::predictive::{Predictive, PredictiveSet};
-    let table = spyres_next_star::species::Species::of_net_in_dir(
-        net,
-        values.case_dir(),
-    )
-    .map_err(|e| format!("network {net}: {e}"))?;
+    use spyres_next_star::predictive::{
+        NamedSpecies, Predictive, PredictiveSet, SpeciesRole,
+    };
     let get = |n: &str, j: usize| values.get("controls", n, j);
     let num = |n: &str, j: usize| {
         real(get(n, j)).ok_or_else(|| format!("{n}({j}) has no real value"))
     };
-    let species = |n: &str, j: usize| -> Result<Option<usize>, String> {
+    let species = |n: &str, j: usize| {
         let w = text(get(n, j));
-        if w.is_empty() {
-            return Ok(None);
-        }
-        table.index(&w).map(Some).ok_or_else(|| {
-            format!("{n}({j}) = '{w}' is not a species of {net}")
-        })
+        (!w.is_empty()).then_some(w)
     };
     let mut settings = Predictive::default();
     for j in 1..=NUM_PREDICTIVE_SETS {
@@ -2308,10 +2297,22 @@ fn read_predictive(
         set.bdy_q_min = num("predictive_bdy_q_min", j)?;
         set.bdy_q_max = num("predictive_bdy_q_max", j)?;
         set.superad_thresh = num("predictive_superad_thresh", j)?;
-        set.avoid_reversal = species("predictive_avoid_reversal", j)?;
-        set.limit_ingestion = species("predictive_limit_ingestion", j)?
-            .map(|i| num("predictive_ingestion_factor", j).map(|f| (i, f)))
-            .transpose()?;
+        let at = settings.sets.len();
+        if let Some(name) = species("predictive_avoid_reversal", j) {
+            settings.by_name.push(NamedSpecies {
+                set: at,
+                name,
+                role: SpeciesRole::AvoidReversal,
+            });
+        }
+        if let Some(name) = species("predictive_limit_ingestion", j) {
+            let f = num("predictive_ingestion_factor", j)?;
+            settings.by_name.push(NamedSpecies {
+                set: at,
+                name,
+                role: SpeciesRole::LimitIngestion(f),
+            });
+        }
         settings.sets.push(set);
     }
     Ok(settings)

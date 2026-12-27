@@ -1016,10 +1016,13 @@ impl StarConfig {
             + self.newton_target
             + split
             + self.cache_target;
-        let growth = if self.schedule.is_empty() {
-            self.max_growth
-        } else {
+        let growth = if !self.schedule.is_empty() {
             1e6
+        } else if let CorrectorPass::Response(r) = self.corrector {
+            // MESA's limits hold the growth outside a regrowth (`#2226`).
+            self.max_growth.max(r.regrow_factor)
+        } else {
+            self.max_growth
         };
         Ok(EngineSettings {
             dials: SpeedPreset::Full.dials(),
@@ -1145,7 +1148,12 @@ impl StarConfig {
             return None;
         }
         let fast = eos.fast().cloned();
-        let refused = if !self.coupled_composition {
+        // The species the case names are looked up in the run's network
+        // here, once it is known, never in a network assumed earlier.
+        let resolved = self.predictive.resolve(net.species.names());
+        let refused = if let Err(e) = &resolved {
+            Some(e.clone())
+        } else if !self.coupled_composition {
             Some("it needs the coupled composition, so that the search sees the try's start state".to_owned())
         } else if self.corrector.is_on() && !self.keep_first_pass_d {
             Some("with the corrector it needs keep_first_pass_d, so that later passes keep the first pass's coefficients".to_owned())
@@ -1155,7 +1163,7 @@ impl StarConfig {
             self.predictive.check().err()
         };
         Some(crate::predictive_trial::PredictiveMixing {
-            settings: self.predictive.clone(),
+            settings: resolved.unwrap_or_else(|_| self.predictive.clone()),
             eos: fast,
             kap: kap.clone(),
             net: Arc::clone(net),
@@ -1383,6 +1391,12 @@ impl StarConfig {
         let predictive = self.predictive_mixing(&eos, &kap, &net);
         // Under TDC the structure shares its start of the step with the
         // mixing (`#2225`); nothing is created otherwise.
+        // Regrowth after a cut by the response corrector (`#2226`).
+        let regrow_factor = match self.corrector {
+            CorrectorPass::Response(r) => r.regrow_factor,
+            _ => 0.0,
+        };
+        let regrowth = (regrow_factor > 0.0).then(|| composer.regrowth.clone());
         let tdc_shared =
             matches!(self.conv.option, crate::mlt::MltOption::Tdc(_))
                 .then(|| Arc::new(std::sync::Mutex::new(None)));
@@ -1443,15 +1457,18 @@ impl StarConfig {
                 fallback: self.fallback_controller(),
                 scheduled_taken: 0,
                 hint: composer.dt_hint.clone(),
+                regrowth: regrowth.clone(),
             },
-            limits: self.limits(
-                faces.clone(),
-                face_sig.clone(),
-                floor_faces.clone(),
-                lnuc_div_l,
-                burn_powers,
-                &net,
-            ),
+            limits: self
+                .limits(
+                    faces.clone(),
+                    face_sig.clone(),
+                    floor_faces.clone(),
+                    lnuc_div_l,
+                    burn_powers,
+                    &net,
+                )
+                .with_regrowth(regrowth.clone().map(|r| (r, regrow_factor))),
             events: NoEvents,
             linear: BlockThomas,
             newton: ModularNewton::new(

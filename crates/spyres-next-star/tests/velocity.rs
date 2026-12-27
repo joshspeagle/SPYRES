@@ -14,8 +14,8 @@ use spyres_next_star::consts::{FOUR_PI, G};
 use spyres_next_star::dual::Dual;
 use spyres_next_star::physics::momentum_row;
 use spyres_next_star::velocity::{
-    acceleration_term, cell_specific_ke, eliminated, kinetic_energy,
-    kinetic_rate, newton_weight, remap,
+    acceleration, acceleration_term, cell_specific_ke, eliminated, expm1,
+    from_change, kinetic_energy, kinetic_rate, newton_weight, remap,
 };
 
 type D1 = Dual<Exact, 1>;
@@ -427,5 +427,96 @@ fn the_remesher_carries_face_velocities_keeping_the_kinetic_energy() {
         assert!(vb
             .iter()
             .all(|v| v.is_finite() && v.abs() <= top * (1.0 + 1e-12)));
+    }
+}
+
+/// `ln(1 + y)` by its series, for `|y| < 1e-3` (relative error below
+/// `y^5`).
+fn ln1p_small(y: f64) -> f64 {
+    assert!(y.abs() < 1e-3);
+    y * (1.0 - y * (0.5 - y * (1.0 / 3.0 - y * (0.25 - y / 5.0))))
+}
+
+/// `expm1` against its series for small arguments, against `exp - 1`
+/// where that has no cancellation, at 0 exactly, and its derivative
+/// `e^x` through the dual carrier.
+#[test]
+fn expm1_matches_its_series_near_zero_and_exp_minus_one_away_from_it() {
+    for x in [1e-30, -3e-20, 2.5e-14, -7e-11, 3e-8, -4e-6, 9e-4] {
+        let got = expm1(Plain::<Exact>::new(x)).val();
+        assert!(rel(got, expm1_small(x)) < 4e-16, "x {x}: {got:e}");
+    }
+    for x in [0.5, -0.7, 3.0, -20.0] {
+        let got = expm1(Plain::<Exact>::new(x)).val();
+        assert!(rel(got, Exact::exp(x) - 1.0) < 4e-16, "x {x}: {got:e}");
+    }
+    assert_eq!(expm1(Plain::<Exact>::new(0.0)).val(), 0.0);
+    for x in [0.0, 1e-12, -2e-5, 0.3] {
+        let d = expm1(D1::var(x, 0));
+        assert!(rel(d.d[0], Exact::exp(x)) < 1e-15, "x {x}: {:e}", d.d[0]);
+    }
+}
+
+/// A face moving at a constant velocity has zero acceleration at every
+/// step (`#2225`). With `v` formed from the change of `ln r` over the
+/// step, held as Newton holds it (the rounded `ln r` plus the low part
+/// of the update, two-sum), the momentum row's `v - v0` stays below
+/// `1e-10 |v|` from `dt = 1e4` s down to `1e-9` s. The elimination from
+/// the radii carries the rounding of `ln r`, about `eps |ln r| r` (0.8 cm
+/// here), into `v` as that over `dt`: a relative error near `1e-9` at
+/// `dt = 1e4` s that grows as `1 / dt` (checked from `dt = 1e-3` s on).
+#[test]
+fn a_face_at_constant_velocity_has_no_acceleration_down_to_a_nanosecond_step() {
+    // A face of the contracting 20M envelope at log Tc 9.4.
+    let (r0, v0) = (1.1316e14, -9.5e4);
+    let ln_r0 = Exact::ln(r0);
+    for k in 0..14 {
+        let dt = 1e4 / 10f64.powi(k);
+        let d = ln1p_small(v0 * dt / r0);
+        // Newton's representation: rounded sum and its exact error.
+        let s = ln_r0 + d;
+        let b = s - ln_r0;
+        let low = (ln_r0 - (s - b)) + (d - b);
+        let v = from_change(Plain::<Exact>::new((s - ln_r0) + low), r0, dt);
+        let err = rel(v.val(), v0);
+        assert!(err <= 1e-10, "dt {dt:e}: |v - v0| / |v| = {err:e}");
+        let old = eliminated(Plain::<Exact>::new(Exact::exp(s)), r0, dt);
+        if dt <= 1e-3 {
+            assert!(rel(old.val(), v0) > 1e-10, "dt {dt:e}: radii form");
+        }
+    }
+}
+
+/// The momentum row's floor against the step (`#2225`): for a face at
+/// constant velocity the acceleration term must vanish. Measured in units
+/// of its own scale `|v| / dt` (times `dm_bar / 4 pi r^2`), the term from
+/// the exact change of `ln r` stays below `1e-14` from `dt = 1e4` s down
+/// to `1e-6` s: its floor is the rounding of `v`, which grows only as
+/// `1 / dt`, as the row's scale does. From the radii it is the rounding of
+/// `r` (a fraction of its ulp, 0.8 cm here) over `dt^2`, above `1e-10` of
+/// the scale at every step of 1 s and below, and growing as `1 / dt`.
+#[test]
+fn the_momentum_floor_does_not_grow_as_the_step_shrinks() {
+    let (r0, v0, dm_bar): (f64, f64, f64) = (1.1316e14, -9.5e4, 1e30);
+    let ln_r0 = Exact::ln(r0);
+    let scale = |dt: f64, r: f64| v0.abs() / dt * dm_bar / (FOUR_PI * r * r);
+    for k in 0..11 {
+        let dt = 1e4 / 10f64.powi(k);
+        let d = ln1p_small(v0 * dt / r0);
+        let s = ln_r0 + d;
+        let b = s - ln_r0;
+        let low = (ln_r0 - (s - b)) + (d - b);
+        let r = Exact::exp(s);
+        let rr = Plain::<Exact>::new(r);
+        let v = from_change(Plain::<Exact>::new((s - ln_r0) + low), r0, dt);
+        let new = acceleration(v, v0, dt, (rr, dm_bar)).val();
+        let rel_new = new.abs() / scale(dt, r);
+        assert!(rel_new <= 1e-14, "dt {dt:e}: new term {rel_new:e}");
+        let v_old = eliminated(rr, r0, dt);
+        let old = acceleration(v_old, v0, dt, (rr, dm_bar)).val();
+        let rel_old = old.abs() / scale(dt, r);
+        if dt <= 1.0 {
+            assert!(rel_old > 1e-10, "dt {dt:e}: radii form {rel_old:e}");
+        }
     }
 }

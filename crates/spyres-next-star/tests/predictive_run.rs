@@ -50,6 +50,7 @@ fn config() -> StarConfig {
             PredZoneLoc::Core,
             BdyLoc::Top,
         )],
+        by_name: Vec::new(),
     };
     cfg
 }

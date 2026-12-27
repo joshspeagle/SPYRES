@@ -810,6 +810,10 @@ pub struct MesaLimits {
     face_floor_only: Option<Arc<Mutex<Vec<bool>>>>,
     /// The `min_D_mix` floor's settings when the case sets it.
     min_d_mix: Option<crate::glitches::MinDMix>,
+    /// Regrowth after a cut by the response corrector (`#2226`, departure
+    /// from MESA): the shared size to regrow to and the growth factor per
+    /// step while below it.
+    regrowth: Option<(crate::time::Regrowth, f64)>,
 }
 
 /// Where `check_dX_nuc_drop` takes `dxdt_nuc` (s^-1) and the atomic weights
@@ -933,6 +937,7 @@ impl MesaLimits {
             face_d: None,
             face_floor_only: None,
             min_d_mix: None,
+            regrowth: None,
         }
     }
 
@@ -996,6 +1001,19 @@ impl MesaLimits {
     ) -> Self {
         (self.face_d, self.face_floor_only) = faces.unzip();
         self.min_d_mix = min_d_mix;
+        self
+    }
+
+    /// Regrowth after a cut by the response corrector (`#2226`, departure
+    /// from MESA): while `regrowth` holds a size above the step, the next
+    /// step may grow by up to `factor`, to that size, in place of
+    /// `max_timestep_factor`.
+    #[must_use]
+    pub fn with_regrowth(
+        mut self,
+        regrowth: Option<(crate::time::Regrowth, f64)>,
+    ) -> Self {
+        self.regrowth = regrowth;
         self
     }
 
@@ -2200,8 +2218,18 @@ impl MesaLimits {
         let old = self.old.filter(|_| c.use_dt_low_pass_controller);
         let mut next = filter_dt_next(dt, r, old);
         let growth = c.growth_factor(lg_t_max(end));
-        if growth > 0.0 && next > growth * dt {
-            next = growth * dt;
+        // A step recovering from a cut by the response corrector grows to
+        // the regrowth's bound, never less than MESA's growth (`#2226`,
+        // departure from MESA's `max_timestep_factor`).
+        let cap = match self.regrowth.as_ref().map(|(r, f)| (r.state(), *f)) {
+            Some((s, f)) if s.target.is_some_and(|t| t > dt) => s
+                .cap
+                .unwrap_or_else(|| (f * dt).min(s.target.unwrap_or(dt)))
+                .max(growth * dt),
+            _ => growth * dt,
+        };
+        if growth > 0.0 && next > cap {
+            next = cap;
             if i_limit == tlim::STRUC {
                 i_limit = tlim::MAX_TIMESTEP_FACTOR;
             }

@@ -1124,6 +1124,12 @@ pub fn run_with(
         if let Some(t) = num("STAR_RESPONSE_EST_ORDER")? {
             r.est_order = t;
         }
+        // `STAR_RESPONSE_REGROW=<factor>` (lab, `#2226`, departure): the
+        // growth per step after a cut by the step control, back to the
+        // size before the cut (default 2; 0: off, MESA's growth).
+        if let Some(t) = num("STAR_RESPONSE_REGROW")? {
+            r.regrow_factor = t;
+        }
         cfg.corrector = CorrectorPass::Response(r);
     }
     // `STAR_MESH_OPS=split|merge` (lab probe): only splits or only merges.
@@ -2417,6 +2423,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ),
     ("STAR_RESPONSE_EST_ORDER", Form::Real),
     ("STAR_RESPONSE_PASS_ABOVE", Form::Real),
+    ("STAR_RESPONSE_REGROW", Form::Real),
     ("STAR_RESPONSE_REJECT_CLIP", Form::Real),
     ("STAR_RESPONSE_REJECT_EST", Form::Real),
     ("STAR_ROW", Form::Words(&["fresh", "shifted"])),

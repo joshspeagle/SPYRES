@@ -520,6 +520,64 @@ pub fn skye_liquid_with_blur(
     blur_divisor: f64,
     out: &mut EosEvalOutput,
 ) -> Result<SkyeResult, EosError> {
+    skye_liquid_cut(
+        config,
+        ht,
+        temp_in,
+        den_in,
+        abar,
+        zbar,
+        xa,
+        z,
+        acmi_in,
+        a_in,
+        consts,
+        compiled,
+        blur_divisor,
+        WeakCut::On,
+        out,
+    )
+}
+
+/// Whether [`skye_liquid_cut`] skips the solid value in the weak-coupling
+/// region ([`weak_liquid`]).
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WeakCut {
+    /// Compute the solid value in every zone.
+    Off,
+    /// Skip it inside the region (the default path).
+    On,
+    /// Decide only the zones inside the region; every other zone is
+    /// [`SkyeResult::Undecided`] (for counting the zones the cut takes).
+    Only,
+}
+
+/// As [`skye_liquid_with_blur`], with the weak-coupling cut set by `cut`
+/// (for the test that the cut leaves every output bit unchanged).
+///
+/// # Errors
+///
+/// As [`skye_liquid`].
+#[doc(hidden)]
+#[allow(clippy::too_many_arguments, clippy::similar_names)]
+pub fn skye_liquid_cut(
+    config: &SkyeConfig,
+    ht: &(impl IdealEle + ?Sized),
+    temp_in: f64,
+    den_in: f64,
+    abar: f64,
+    zbar: f64,
+    xa: &[f64],
+    z: &[usize],
+    acmi_in: &[f64],
+    a_in: &[f64],
+    consts: &[SolidConst],
+    compiled: bool,
+    blur_divisor: f64,
+    cut: WeakCut,
+    out: &mut EosEvalOutput,
+) -> Result<SkyeResult, EosError> {
     let species = xa.len().min(z.len()).min(acmi_in.len()).min(a_in.len());
     let temp = D3::var1(temp_in);
     let logtemp = temp.log10();
@@ -553,6 +611,13 @@ pub fn skye_liquid_with_blur(
         compute_f_ideal_ion(temp, den, abar, acmi, ya)
     };
     let xnefer = compute_xne(den, ytot1, zbar);
+    let cut = if config_allows_cut(config, blur_divisor) {
+        cut
+    } else if cut == WeakCut::Only {
+        return Ok(SkyeResult::Undecided);
+    } else {
+        WeakCut::Off
+    };
     let Some((df, phase, lt, lr)) = nonideal_liquid(
         ya,
         azion,
@@ -567,6 +632,7 @@ pub fn skye_liquid_with_blur(
         xnefer,
         abar,
         blur_divisor,
+        cut,
     )?
     else {
         return Ok(SkyeResult::Undecided);
@@ -601,6 +667,97 @@ pub fn skye_liquid_with_blur(
     Ok(SkyeResult::Liquid)
 }
 
+/// The weak-coupling region of [`weak_liquid`], in which the solid value is
+/// skipped. A numerical cut, not a proof: on a grid of log T 6.5-9.5,
+/// log rho -4 to 11, pure and mixed compositions of every charge 1-28 and
+/// random mixtures (`tests/skye_weak_cut.rs`), the smallest solid-minus-
+/// liquid gap inside it is above 1 kT per ion, while the liquid test needs
+/// `20 / blur_divisor` (0.4 at most here) plus a margin near 1e-7.
+mod weak {
+    /// Electron-sphere radius `rs` (Bohr units): the lower bound keeps out
+    /// relativistic, strongly screened matter, where hydrogen's gap closes.
+    pub const RS_MIN: f64 = 0.03;
+    /// Upper bound of `rs` covered by the grid.
+    pub const RS_MAX: f64 = 30.0;
+    /// Number-weighted mean ion coupling `Gamma_e <Z^(5/3)>`.
+    pub const GAMMA_MEAN_MAX: f64 = 1.0;
+    /// Lower bound of the mean coupling covered by the grid.
+    pub const GAMMA_MEAN_MIN: f64 = 1.0e-5;
+    /// Coupling of the most strongly coupled species.
+    pub const GAMMA_MAX: f64 = 30.0;
+    /// Above this `rs` any hydrogen fraction is allowed: pure hydrogen's
+    /// gap is above 2 kT there.
+    pub const RS_MIN_ANY_H: f64 = 0.3;
+    /// Quantum parameter `T_p / T = Gamma_i cotpt_i / sqrt(rs)` of each
+    /// species: the grid reaches 0.07 inside the region.
+    pub const TPT_MAX: f64 = 0.1;
+    /// Number fraction of hydrogen (charge 1) among the charged species:
+    /// hydrogen's gap is below 1 kT near `rs = 0.05`.
+    pub const Y_H_MAX: f64 = 0.1;
+    /// Number fraction of charged species: the free energies are per
+    /// particle, so free neutrons scale the gap down by this fraction.
+    pub const Y_ION_MIN: f64 = 0.9;
+    /// Largest charge covered by the grid.
+    pub const Z_MAX: f64 = 28.0;
+    /// Smallest blur divisor allowed (`20 blur = 20 kT / divisor`).
+    pub const BLUR_DIVISOR_MIN: f64 = 50.0;
+}
+
+/// Whether the controls are those the weak-coupling cut was checked with:
+/// the default solid boundary and mixing rule, and a blur no wider than
+/// `kT / 50`.
+#[allow(clippy::float_cmp)]
+fn config_allows_cut(config: &SkyeConfig, blur_divisor: f64) -> bool {
+    let d = SkyeConfig::default();
+    config.skye_min_gamma_for_solid == d.skye_min_gamma_for_solid
+        && config.skye_max_gamma_for_liquid == d.skye_max_gamma_for_liquid
+        && config.skye_solid_mixing_rule == SkyeSolidMixingRule::Pc
+        && d.skye_solid_mixing_rule == SkyeSolidMixingRule::Pc
+        && blur_divisor >= weak::BLUR_DIVISOR_MIN
+}
+
+/// Whether the zone lies in the checked weak-coupling region ([`weak`]).
+/// `z53` is `sum y Z^(5/3)` over all selected species.
+#[allow(clippy::float_cmp)] // charge 1 is exact
+fn weak_liquid(
+    ay: &[f64],
+    azion: &[f64],
+    sc: &[SolidConst],
+    game: f64,
+    rs: f64,
+    z53: f64,
+) -> bool {
+    const TINY: f64 = 1.0e-7;
+    let g_mean = game * z53;
+    if !(weak::RS_MIN..=weak::RS_MAX).contains(&rs)
+        || !(weak::GAMMA_MEAN_MIN..=weak::GAMMA_MEAN_MAX).contains(&g_mean)
+    {
+        return false;
+    }
+    let sqrt_rs = rs.sqrt();
+    let (mut y_all, mut y_ion, mut y_h) = (0.0, 0.0, 0.0);
+    for i in 0..ay.len().min(azion.len()) {
+        y_all += ay[i];
+        if azion[i] != 0.0 {
+            y_ion += ay[i];
+        }
+        if azion[i] == 1.0 {
+            y_h += ay[i];
+        }
+        if ay[i] > TINY && azion[i] != 0.0 {
+            let g = sc[i].z5_3 * game;
+            if azion[i] > weak::Z_MAX
+                || g > weak::GAMMA_MAX
+                || g * sc[i].cotpt > weak::TPT_MAX * sqrt_rs
+            {
+                return false;
+            }
+        }
+    }
+    y_ion >= weak::Y_ION_MIN * y_all
+        && (y_h <= weak::Y_H_MAX * y_ion || rs >= weak::RS_MIN_ANY_H)
+}
+
 /// `nonideal_corrections` with the solid branch as a value. `None` when the
 /// liquid is not decided with margin.
 #[allow(
@@ -623,6 +780,7 @@ fn nonideal_liquid(
     xnefer: D3,
     abar: f64,
     blur_divisor: f64,
+    cut: WeakCut,
 ) -> Result<Option<(D3, D3, D3, D3)>, EosError> {
     const TINY: f64 = 1.0e-7;
     let nmix = ay.len().min(azion.len()).min(acmi.len());
@@ -721,6 +879,30 @@ fn nonideal_liquid(
     let fmix =
         liquid_mixing_rule_correction(rs, game, zmean, z2mean, z52, z53, z321);
     let df_liq_0 = df + fmix;
+    if cut != WeakCut::Off && weak_liquid(ay, azion, sc, game.val, rs.val, z53)
+    {
+        // Inside the checked region the solid lies at least 1 kT per ion
+        // above the liquid, far above `20 blur + margin`, so the test below
+        // would decide the liquid. `decide_phase` then reads `dF_sol` only
+        // through that comparison and `dF_sol * 0`, whose zero cancels
+        // (`x + 0 - x` is +0 whatever the sign of the zero); any finite
+        // value above the liquid gives the same bits as the solid value.
+        // A non-finite liquid value takes the full path, which declines it.
+        let kt = (temp * KERG) / (abar * AMU);
+        let df_liq = (df_liq_0 + f_phase_independent) * kt;
+        if df_liq.val.is_finite() && kt.val.is_finite() {
+            let o = decide_phase(df_liq, D3::constant(f64::MAX), kt, temp, rho);
+            return Ok(Some((
+                o.df,
+                o.phase,
+                o.latent_ddln_t,
+                o.latent_ddln_rho,
+            )));
+        }
+    }
+    if cut == WeakCut::Only {
+        return Ok(None);
+    }
 
     // Solid branch as a value.
     let xr_consts = (

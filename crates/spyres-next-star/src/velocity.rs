@@ -95,9 +95,47 @@ pub fn acceleration_term<R: Real>(
     dt: f64,
     dm_bar: f64,
 ) -> R {
+    acceleration(eliminated(r, r0, dt), v0, dt, (r, dm_bar))
+}
+
+/// [`acceleration_term`] from the face's end velocity `v` (cm s^-1): `(v -
+/// v0) / dt dm_bar / (4 pi r^2)` at radius `r` (cm).
+#[inline]
+pub fn acceleration<R: Real>(
+    v: R,
+    v0: f64,
+    dt: f64,
+    (r, dm_bar): (R, f64),
+) -> R {
     let c = R::cst;
-    let a = (eliminated(r, r0, dt) - c(v0)) / c(dt);
+    let a = (v - c(v0)) / c(dt);
     a * c(dm_bar / FOUR_PI) / (r * r)
+}
+
+/// End-of-step face velocity (cm s^-1) from the change `dln` of the face's
+/// `ln r` over the step, its start radius `r0` (cm) and the step `dt` (s):
+/// `r0 expm1(dln) / dt`, MESA's radius equation
+/// (`hydro_momentum.f90:577-587`). Inside a Newton solve `dln` is known
+/// beyond the rounding of `ln r` (the iterate's low parts), so `v` has no
+/// floor of `eps r / dt` and a shorter step does not make the
+/// acceleration noisier (`#2225`).
+#[inline]
+pub fn from_change<R: Real>(dln: R, r0: f64, dt: f64) -> R {
+    R::cst(r0) * expm1(dln) / R::cst(dt)
+}
+
+/// `e^x - 1` without the cancellation of `exp(x) - 1` near 0, in Kahan's
+/// form `(u - 1) x / ln u` with `u = e^x`, and `x` itself where `u = 1`
+/// exactly (Higham, *Accuracy and Stability of Numerical Algorithms*, 2nd
+/// ed., 2002, section 1.14.1), with the policy's `exp` and `ln`.
+#[inline]
+pub fn expm1<R: Real>(x: R) -> R {
+    let c = R::cst;
+    let u = x.exp();
+    let w = u - c(1.0);
+    let one = (w * w).lt(c(f64::MIN_POSITIVE));
+    let ln_u = R::select(one, c(1.0), u.ln());
+    R::select(one, x, w * x / ln_u)
 }
 
 /// Rate of a cell's specific kinetic energy (erg g^-1 s^-1) from the end

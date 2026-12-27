@@ -128,6 +128,29 @@ impl PredictiveSet {
 pub struct Predictive {
     /// The sets; the first that matches a boundary is used there.
     pub sets: Vec<PredictiveSet>,
+    /// Species named by the case and not yet looked up: each sets its
+    /// set's index when the run's network is known ([`Self::resolve`]).
+    pub by_name: Vec<NamedSpecies>,
+}
+
+/// What a species named by a predictive set is for.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum SpeciesRole {
+    /// `predictive_avoid_reversal`.
+    AvoidReversal,
+    /// `predictive_limit_ingestion`, with `predictive_ingestion_factor`.
+    LimitIngestion(f64),
+}
+
+/// A species named by set `set` (index into [`Predictive::sets`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct NamedSpecies {
+    /// Index of the set.
+    pub set: usize,
+    /// The species name, as the network spells it.
+    pub name: String,
+    /// What the set uses it for.
+    pub role: SpeciesRole,
 }
 
 impl Predictive {
@@ -146,7 +169,44 @@ impl Predictive {
                 PredZoneLoc::Core,
                 BdyLoc::Top,
             )],
+            by_name: Vec::new(),
         }
+    }
+
+    /// The settings with every named species looked up in `names`, the
+    /// run's species in state order, as MESA looks them up in the run's
+    /// network when the search runs (`predictive_mix.f90:254-277`).
+    ///
+    /// # Errors
+    ///
+    /// When a named species is not in `names` (louder than MESA, which
+    /// stops on a name that is no nuclide and skips the check for a
+    /// nuclide outside the network, `net_iso = 0`), or names a set that
+    /// does not exist.
+    pub fn resolve(&self, names: &[String]) -> Result<Self, String> {
+        let mut out = self.clone();
+        for n in &self.by_name {
+            let i =
+                names.iter().position(|s| *s == n.name).ok_or_else(|| {
+                    format!(
+                        "predictive mixing set {}: species '{}' is not in the \
+                     network ({names:?})",
+                        n.set + 1,
+                        n.name
+                    )
+                })?;
+            let set = out.sets.get_mut(n.set).ok_or_else(|| {
+                format!("predictive mixing: no set {}", n.set + 1)
+            })?;
+            match n.role {
+                SpeciesRole::AvoidReversal => set.avoid_reversal = Some(i),
+                SpeciesRole::LimitIngestion(f) => {
+                    set.limit_ingestion = Some((i, f));
+                }
+            }
+        }
+        out.by_name.clear();
+        Ok(out)
     }
 
     /// Whether any set is on.

@@ -66,6 +66,7 @@ fn residual(c: f64, eps: &[f64]) -> (Vec<f64>, usize, Vec<f64>) {
         derived: &d,
         stage: &stage,
         history: &history,
+        low: &[],
         dt: trial.dt,
         extras: &NoExtras,
         products: &products,

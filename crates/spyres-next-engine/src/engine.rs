@@ -669,6 +669,8 @@ struct StageSystem<'a, P: MathPolicy, R: Recipe<P>, E: Extras> {
     integrator: &'a R::Integrator,
     stage: &'a StageCoefficients,
     history: &'a [Vec<f64>],
+    /// The iterate's low parts ([`NonlinearSystem::low_parts`]).
+    low: &'a mut Vec<f64>,
     dt: f64,
     extras: &'a E,
     products: &'a StepProducts,
@@ -686,6 +688,7 @@ macro_rules! assembly_ctx {
             derived: &*$s.derived,
             stage: $s.stage,
             history: $s.history,
+            low: &$s.low[..],
             dt: $s.dt,
             extras: $s.extras,
             products: $s.products,
@@ -845,6 +848,10 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> NonlinearSystem
         self.integrator.weights(self.layout, x, w);
         self.physics.newton_weights(self.layout, x, w);
     }
+
+    fn low_parts(&mut self) -> Option<&mut [f64]> {
+        Some(&mut self.low[..])
+    }
 }
 
 /// The `spyres` engine for recipe `R`, extras `E` and math policy `P`.
@@ -868,6 +875,10 @@ pub struct Engine<P: MathPolicy, R: Recipe<P>, E: Extras> {
     /// starts from the integrator's prediction; a later one (a corrector
     /// pass) starts from the trial state the earlier passes left.
     structure_solves: usize,
+    /// The low parts of the last structure solve's iterate
+    /// ([`NonlinearSystem::low_parts`]), laid out as its unknowns; read by
+    /// [`Physics::end_velocities`].
+    x_low: Vec<f64>,
     layout: Layout,
     budget: ErrorBudget,
     rails: Rails,
@@ -1006,6 +1017,7 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             poisoned: None,
             retrying: false,
             structure_solves: 0,
+            x_low: Vec::new(),
             layout,
             budget,
             rails: settings.rails,
@@ -2273,7 +2285,15 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
     fn finish_try(&mut self, dt: f64) -> Result<(), EngineError> {
         let (start, trial) = self.state.split();
         let physics = &mut self.components.physics;
-        if let Some(v) = physics.end_velocities(start, trial, dt)? {
+        let nb = self.layout.block_size();
+        let ln_r_low: Vec<f64> = self
+            .layout
+            .offset(VarClass::Structure(StructVar::LnR))
+            .filter(|_| self.x_low.len() == trial.n_zones() * nb)
+            .map_or_else(Vec::new, |o| {
+                self.x_low.iter().skip(o).step_by(nb).copied().collect()
+            });
+        if let Some(v) = physics.end_velocities(start, trial, &ln_r_low, dt)? {
             trial.vel = Some(v);
         }
         let mut fields = std::mem::take(&mut trial.fields);
@@ -2326,6 +2346,7 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             remap_term,
             structure_solves,
             eval_backoffs,
+            x_low,
             ..
         } = self;
         let Components {
@@ -2359,6 +2380,7 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
         let mut x = vec![0.0; n];
         layout.gather(trial, &mut x)?;
         history.push(x.clone());
+        x_low.splice(.., std::iter::repeat_n(0.0, n));
         // Only the first structure solve of the try reads the past.
         *structure_solves += 1;
         let past = &past[..past.len() * usize::from(*structure_solves == 1)];
@@ -2388,6 +2410,7 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
                     integrator,
                     stage: &stage,
                     history: &history,
+                    low: &mut *x_low,
                     dt,
                     extras,
                     products,
@@ -3012,6 +3035,7 @@ mod tests {
             .clone()
             .with_row_scales(vec![2.0; layout.n_vars()])
             .unwrap();
+        let mut low = vec![0.0; NZ * nb];
         let mut sys = StageSystem::<Exact, NoopRecipe, NoExtras> {
             layout: &layout,
             start: &start,
@@ -3031,6 +3055,7 @@ mod tests {
             integrator: &c.integrator,
             stage: &stage,
             history: &history,
+            low: &mut low,
             dt: 1.0,
             extras: &NoExtras,
             products: &StepProducts::default(),

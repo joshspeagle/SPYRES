@@ -82,8 +82,11 @@ pub trait Physics<P: MathPolicy>: Component + RowContributor<P> {
     /// [`Physics::finish_try`], on a trial whose `vel` still holds the
     /// start state's values. `Some` replaces `trial.vel`; nothing in
     /// [`Derived`] reads it. A retry resets the trial to the start state,
-    /// so a rejected try leaves no trace. The default (`None`) leaves the
-    /// velocities as they are.
+    /// so a rejected try leaves no trace. `ln_r_low` holds, per zone, the
+    /// low part of the last structure solve's `ln r`
+    /// ([`crate::newton::NonlinearSystem::low_parts`]; empty without one),
+    /// so the change of `ln r` over the step is known beyond the rounding
+    /// of the trial's value. The default (`None`) leaves the velocities as they are.
     ///
     /// # Errors
     ///
@@ -92,6 +95,7 @@ pub trait Physics<P: MathPolicy>: Component + RowContributor<P> {
         &self,
         _start: &State,
         _trial: &State,
+        _ln_r_low: &[f64],
         _dt: f64,
     ) -> Result<Option<Vec<f64>>, EngineError> {
         Ok(None)

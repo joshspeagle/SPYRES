@@ -296,6 +296,12 @@ impl SplitBurner {
             .iter()
             .map(|&c| nuc.get_q(c).map_err(|e| format!("split burn: {e}")))
             .collect::<Result<Vec<_>, _>>()?;
+        // `eta_at` runs the frozen `eosDT` blend, which indexes the full
+        // `HELM` table (454 MB), so the tiled store of `spyres-next-eos`
+        // cannot serve it. Moving it to `FastEos` would change burn bits
+        // (within 1e-12, and the smooth phase near freezing, #2341) and add
+        // an equation-of-state dependency here: kept for now, to revisit if
+        // the burn moves to `FastEos` for speed (#2225).
         let eos = if net.reads_eta() {
             let ht =
                 HelmTable::builtin().map_err(|e| format!("HELM table: {e}"))?;

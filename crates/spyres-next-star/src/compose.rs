@@ -151,6 +151,10 @@ pub struct Composer {
     /// The response corrector's bound on the next step, shared with the
     /// step controller ([`crate::time::StepHint`], `#2226`).
     pub dt_hint: crate::time::StepHint,
+    /// Regrowth after a cut by the step control (`#2226`), shared with
+    /// the controller and MESA's limits; acts only with
+    /// `ResponseCorrector::regrow_factor > 0`.
+    pub regrowth: crate::time::Regrowth,
     /// The remesher's count of remeshes (`#2222`), when the mesh changes:
     /// a start state recorded on an earlier mesh is then interpolated onto
     /// the current one for the prediction. `None` keeps a fixed mesh.
@@ -439,6 +443,7 @@ impl Clone for Composer {
         c.scheme_record.clone_from(&self.scheme_record);
         c.split_error = Arc::clone(&self.split_error);
         c.dt_hint = self.dt_hint.clone();
+        c.regrowth = self.regrowth.clone();
         c.mesh_generation.clone_from(&self.mesh_generation);
         c.block = self.block.clone();
         c.quiet_rule = self.quiet_rule;
@@ -587,6 +592,7 @@ impl Composer {
             response_try: Mutex::new(ResponseTry::default()),
             split_error: Arc::new(Mutex::new(0.0)),
             dt_hint: crate::time::StepHint::default(),
+            regrowth: crate::time::Regrowth::default(),
             mesh_generation: None,
             block: block_solve::Settings::new(Kernel::Lu),
             quiet_rule: true,
@@ -2424,8 +2430,12 @@ impl Composer {
                 .collect();
             max_clip = max_clip.max(clip);
             let sum: f64 = x.iter().sum();
-            if (sum - 1.0).abs() > sum_dev {
-                (sum_dev, sum_cell) = ((sum - 1.0).abs(), k);
+            // A NaN sum is taken as the worst deviation, so the guard
+            // rejects it.
+            let dev = (sum - 1.0).abs();
+            if dev.is_nan() || dev > sum_dev {
+                (sum_dev, sum_cell) =
+                    (if dev.is_nan() { f64::NAN } else { dev }, k);
             }
             for v in &mut x {
                 *v /= sum;
@@ -2449,7 +2459,8 @@ impl Composer {
         // composition solve's own check does.
         let log_tc = trial.ln_t[nz - 1] / crate::consts::LN10;
         let sum_limit = self.xa_limits.sum_xa_hard_limit_at(log_tc);
-        if sum_dev > sum_limit {
+        // A NaN deviation fails the guard.
+        if sum_dev.is_nan() || sum_dev > sum_limit {
             self.safeguards.record(|s| s.response_sum_rejected += 1);
             return Err(recoverable(
                 SolveError::Micro(MicroError::OutOfDomain {
@@ -2570,7 +2581,15 @@ impl Composer {
                 ),
             );
         }
+        let regrow = r.regrow_factor > 0.0;
         if est > r.reject_est_above || max_clip > r.reject_clip_above {
+            if regrow {
+                if let Some(h) =
+                    self.regrowth.rejected(dt, est, r.reject_est_above)
+                {
+                    self.dt_hint.set(Some(h));
+                }
+            }
             self.safeguards.record(|s| s.response_rejected += 1);
             return Err(recoverable(
                 SolveError::Micro(MicroError::OutOfDomain {
@@ -2584,6 +2603,26 @@ impl Composer {
                     r.reject_est_above, r.reject_clip_above
                 ),
             ));
+        }
+        if regrow {
+            self.regrowth
+                .judged(dt, est, r.reject_est_above, r.regrow_factor);
+            if crate::diag::enabled() {
+                let g = self.regrowth.state();
+                crate::diag::set(
+                    "regrowth",
+                    format!(
+                        "target {:?} cap {:?} power {:.3} memory {} quiet {} \
+                         retry power {:.3}",
+                        g.target,
+                        g.cap,
+                        g.power,
+                        g.memory,
+                        g.quiet,
+                        g.retry_power
+                    ),
+                );
+            }
         }
         Ok(())
     }

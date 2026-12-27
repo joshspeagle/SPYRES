@@ -752,6 +752,25 @@ struct VelZone {
     v0: f64,
     r0_in: f64,
     v0_in: f64,
+    /// Inside a Newton solve, the change of `ln r` over the step at the
+    /// outer and inner faces (0 at the centre), from the iterate and its
+    /// low parts ([`AssemblyCtx::low`]) so that it is resolved below the
+    /// rounding of `ln r` (`#2225`); `None` outside a solve, where `v` is
+    /// formed from the radii ([`velocity::eliminated`]).
+    dln: Option<(f64, f64)>,
+}
+
+/// A face's velocity (cm s^-1) from its `ln r` (the iterate's carrier),
+/// start radius `r0` (cm) and, inside a solve, the change of `ln r` over
+/// the step `dln` ([`VelZone::dln`]), over `dt` (s).
+fn face_velocity<R: Real>(ln_r: R, r0: f64, dln: Option<f64>, dt: f64) -> R {
+    match dln {
+        // The carrier's partials with the exact change as its value.
+        Some(d) => {
+            velocity::from_change(ln_r - R::cst(ln_r.val()) + R::cst(d), r0, dt)
+        }
+        None => velocity::eliminated(ln_r.exp(), r0, dt),
+    }
 }
 
 /// One zone's [`TimeScheme::Bdf2`] constants: the weights, the held change
@@ -911,9 +930,9 @@ fn zone_rows<R: Real, E: Extras>(
     let eps_grav = match &z.vel {
         None => eps_grav,
         Some(vz) => {
-            let v = velocity::eliminated(own.ln_r.exp(), vz.r0, z.dt);
+            let v = face_velocity(own.ln_r, vz.r0, vz.dln.map(|d| d.0), z.dt);
             let v_in = inn.map_or(c(0.0), |i| {
-                velocity::eliminated(i.ln_r.exp(), vz.r0_in, z.dt)
+                face_velocity(i.ln_r, vz.r0_in, vz.dln.map(|d| d.1), z.dt)
             });
             eps_grav
                 - velocity::kinetic_rate((v, vz.v0), (v_in, vz.v0_in), z.dt)
@@ -971,14 +990,13 @@ fn zone_rows<R: Real, E: Extras>(
                 None => dp_hse,
                 Some(fp) => dp_hse * c(fp),
             };
-            let hydro = momentum_row(
-                o.ln_p.exp(),
-                p,
-                p_face,
-                dp_hse,
-                (r, dm_bar),
-                z.vel.map(|vz| (vz.r0, vz.v0, z.dt)),
-            );
+            let accel = z.vel.map(|vz| {
+                let v =
+                    face_velocity(own.ln_r, vz.r0, vz.dln.map(|d| d.0), z.dt);
+                velocity::acceleration(v, vz.v0, z.dt, (r, dm_bar))
+            });
+            let hydro =
+                momentum_row_with(o.ln_p.exp(), p, p_face, dp_hse, accel);
             let tgrad = t_gradient_row(
                 t_out,
                 t_own,
@@ -1008,12 +1026,30 @@ pub fn momentum_row<R: Real>(
     (r, dm_bar): (R, f64),
     vel: Option<(f64, f64, f64)>,
 ) -> R {
-    match vel {
+    momentum_row_with(
+        p_out,
+        p,
+        p_face,
+        dp_hse,
+        vel.map(|(r0, v0, dt)| {
+            velocity::acceleration_term(r, r0, v0, dt, dm_bar)
+        }),
+    )
+}
+
+/// [`momentum_row`] with the acceleration term `accel` (dyn cm^-2) given:
+/// `(P_{k-1} - P_k + dP_hse + accel) / P_face`, or without it.
+#[inline]
+fn momentum_row_with<R: Real>(
+    p_out: R,
+    p: R,
+    p_face: R,
+    dp_hse: R,
+    accel: Option<R>,
+) -> R {
+    match accel {
         None => (p_out - p + dp_hse) / p_face,
-        Some((r0, v0, dt)) => {
-            let accel = velocity::acceleration_term(r, r0, v0, dt, dm_bar);
-            (p_out - p + dp_hse + accel) / p_face
-        }
+        Some(accel) => (p_out - p + dp_hse + accel) / p_face,
     }
 }
 
@@ -1643,6 +1679,10 @@ pub struct StarStructure {
     ln_r_start: Vec<f64>,
     m_face_start: Vec<f64>,
     r_start: Vec<f64>,
+    /// With velocities, `ln` of each [`Self::r_start`] (per try): the
+    /// origin of the change of `ln r` from which the face velocity is
+    /// formed ([`velocity::from_change`]).
+    ln_r0: Vec<f64>,
     /// Face velocities of the step's start state (cm s^-1; empty when the
     /// state has none, [`crate::velocity`]), and the start sound speed of
     /// each cell (cm s^-1) for the eliminated velocity's Newton weight.
@@ -1712,8 +1752,24 @@ pub struct StarStructure {
     /// Per-cell `eps_mdot` held fixed across Newton iterations of the try
     /// (`erg g^-1 s^-1`; empty means zero).
     eps_mdot: Vec<f64>,
+    /// Try-scoped cache of `eps_mdot` and post-adjust start arrays, reused
+    /// across corrector passes of the same try (cleared on `prepare`,
+    /// `on_accept`, `on_reject`).
+    try_eps_mdot: Option<TryEpsMdot>,
     /// Start-of-step face velocity (`v_flag`, `cm s^-1`), saved in `prepare`.
     vel_start: Option<Vec<f64>>,
+}
+
+/// Try-scoped cache of `prepare_eps_mdot` outputs so Pass 2+ of a corrector
+/// pass reuses the exact Pass-1 `eps_mdot` and post-adjust start arrays
+/// without re-consuming `adjust_record`.
+#[derive(Debug, Clone)]
+struct TryEpsMdot {
+    eps_mdot: Vec<f64>,
+    e_start: Vec<f64>,
+    r_start: Vec<f64>,
+    rho_start: Vec<f64>,
+    p_start: Vec<f64>,
 }
 
 /// Per-try output of `eval_eps_mdot` shared with `run.rs` so the energy
@@ -1882,6 +1938,7 @@ impl StarStructure {
             ln_r_start: Vec::new(),
             m_face_start: Vec::new(),
             r_start: Vec::new(),
+            ln_r0: Vec::new(),
             v_start: Vec::new(),
             cs_start: Vec::new(),
             tdc_start: None,
@@ -1905,6 +1962,7 @@ impl StarStructure {
             eps_mdot_out: None,
             kap_eps_mdot: None,
             eps_mdot: Vec::new(),
+            try_eps_mdot: None,
             vel_start: None,
         }
     }
@@ -1989,6 +2047,35 @@ impl StarStructure {
         Ok(())
     }
 
+    /// [`Self::zone_const`] inside a Newton solve: with velocities, the
+    /// change of `ln r` over the step at the zone's faces from the iterate
+    /// and its low parts ([`VelZone::dln`]).
+    fn zone_const_at<E: Extras>(
+        &self,
+        ctx: &AssemblyCtx<'_, E>,
+        k: usize,
+    ) -> ZoneConst {
+        let mut z = self.zone_const(ctx.dt, ctx.trial, k);
+        if let Some(vz) = z.vel.as_mut() {
+            let nb = ctx.layout.block_size();
+            let off = ctx.layout.offset(VarClass::Structure(StructVar::LnR));
+            let change = |j: usize| {
+                let lo = off
+                    .map(|o| j * nb + o)
+                    .and_then(|i| ctx.low.get(i))
+                    .copied()
+                    .unwrap_or(0.0);
+                (ctx.trial.ln_r[j] - self.ln_r0[j]) + lo
+            };
+            if self.ln_r0.len() == ctx.trial.n_zones() {
+                let inner = k + 1 < ctx.trial.n_zones();
+                vz.dln =
+                    Some((change(k), if inner { change(k + 1) } else { 0.0 }));
+            }
+        }
+        z
+    }
+
     fn zone_const(&self, ctx_dt: f64, trial: &State, k: usize) -> ZoneConst {
         ZoneConst {
             k,
@@ -2018,6 +2105,7 @@ impl StarStructure {
                     v0: self.v_start[k],
                     r0_in: if inner { self.r_start[k + 1] } else { 0.0 },
                     v0_in: if inner { self.v_start[k + 1] } else { 0.0 },
+                    dln: None,
                 }
             }),
             dt: ctx_dt,
@@ -2224,10 +2312,8 @@ impl StarStructure {
             return None;
         }
         let nz = ctx.trial.n_zones();
-        let consts = zones
-            .clone()
-            .map(|k| self.zone_const(ctx.dt, ctx.trial, k))
-            .collect();
+        let consts =
+            zones.clone().map(|k| self.zone_const_at(ctx, k)).collect();
         let packed = (zones.start.saturating_sub(1)..(zones.end + 1).min(nz))
             .map(|k| cells.packed(k))
             .collect();
@@ -2701,7 +2787,7 @@ impl StarStructure {
             if self.sticky.is_latched(k) {
                 continue;
             }
-            let z = self.zone_const(ctx.dt, trial, k);
+            let z = self.zone_const_at(ctx, k);
             let own = cells.plain::<P>(k);
             let class = if k == 0 {
                 match z.surface.t_tau() {
@@ -2740,6 +2826,16 @@ impl StarStructure {
         }
         Ok(())
     }
+
+    fn clear_eps_mdot(&mut self) {
+        self.eps_mdot.clear();
+        self.try_eps_mdot = None;
+        if let Some(slot) = &self.eps_mdot_out {
+            if let Ok(mut g) = slot.lock() {
+                *g = None;
+            }
+        }
+    }
 }
 
 impl Component for StarStructure {
@@ -2748,6 +2844,9 @@ impl Component for StarStructure {
     }
 
     fn on_accept(&mut self, accepted: &State) {
+        // Clear the try-scoped cache only; `run.rs` still reads `eps_mdot_out`
+        // after `engine.commit()` returns.
+        self.try_eps_mdot = None;
         if self.record_budget {
             if let Some(s) = self.budget_record(accepted) {
                 crate::diag::set("energy", s);
@@ -2777,12 +2876,7 @@ impl Component for StarStructure {
     }
 
     fn on_reject(&mut self) {
-        self.eps_mdot.clear();
-        if let Some(slot) = &self.eps_mdot_out {
-            if let Ok(mut g) = slot.lock() {
-                *g = None;
-            }
-        }
+        self.clear_eps_mdot();
     }
 
     fn snapshot(&self) -> Vec<f64> {
@@ -3237,17 +3331,16 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
             self.r_start =
                 start_radii(&self.m_face, &self.m_face_start, &self.ln_r_start);
         }
+        self.ln_r0.clear();
+        if !self.v_start.is_empty() {
+            self.ln_r0
+                .extend(self.r_start.iter().map(|r| Exact::ln(*r)));
+        }
         self.rho_start =
             self.ln_rho_start.iter().map(|v| Exact::exp(*v)).collect();
         if self.record_budget {
             self.budget.dt = dt;
             self.budget.rho_index.clone_from(&self.rho_start);
-        }
-        self.eps_mdot.clear();
-        if let Some(slot) = &self.eps_mdot_out {
-            if let Ok(mut g) = slot.lock() {
-                *g = None;
-            }
         }
         let adjust_rec = self
             .adjust_record
@@ -3256,19 +3349,55 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
         #[allow(clippy::float_cmp)]
         if self.eps_mdot_factor != 0.0 {
             if let Some(rec) = adjust_rec {
+                self.clear_eps_mdot();
                 if rec.mdot != 0.0 {
                     self.prepare_eps_mdot(trial, dt, &rec, work)?;
+                    self.try_eps_mdot = Some(TryEpsMdot {
+                        eps_mdot: self.eps_mdot.clone(),
+                        e_start: self.e_start.clone(),
+                        r_start: self.r_start.clone(),
+                        rho_start: self.rho_start.clone(),
+                        p_start: self.p_start.clone(),
+                    });
+                    if self.record_budget {
+                        self.budget.dt = dt;
+                        self.budget.rho_index.clone_from(&self.rho_start);
+                    }
                     self.set_bdf_try(products, dt);
                     return Ok(());
                 }
             } else if products.mass_map.is_some() {
+                if let Some(cached) = &self.try_eps_mdot {
+                    // Corrector Pass 2+ of this try: reuse Pass-1 `eps_mdot`
+                    // and post-adjust start arrays, keeping `eps_mdot_out`.
+                    self.eps_mdot.clone_from(&cached.eps_mdot);
+                    self.e_start.clone_from(&cached.e_start);
+                    self.r_start.clone_from(&cached.r_start);
+                    self.rho_start.clone_from(&cached.rho_start);
+                    if self.energy_form == EnergyForm::LocalWork
+                        && self.time_centered_local_work
+                    {
+                        self.p_start.clone_from(&cached.p_start);
+                    }
+                    if self.record_budget {
+                        self.budget.dt = dt;
+                        self.budget.rho_index.clone_from(&self.rho_start);
+                    }
+                    self.set_bdf_try(products, dt);
+                    return Ok(());
+                }
+                self.clear_eps_mdot();
                 return Err(EngineError::Component {
                     component: "star-structure",
                     message: "eps_mdot_factor != 0 and the mass changed, but \
                               the mass adjustment left no record for eps_mdot"
                         .into(),
                 });
+            } else {
+                self.clear_eps_mdot();
             }
+        } else {
+            self.clear_eps_mdot();
         }
         if self.held_start_energy {
             // The start state's own energy (its composition): the energy
@@ -3418,7 +3547,7 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
             return self.latch_faces::<P, E>(ctx);
         }
         for k in ctx.zones.clone() {
-            let z = self.zone_const(ctx.dt, trial, k);
+            let z = self.zone_const_at(ctx, k);
             let rows = zone_rows(
                 &z,
                 (k > 0).then(|| cells.plain::<P>(k - 1)),
@@ -3476,7 +3605,7 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
             return self.latch_faces::<P, E>(ctx);
         }
         for k in ctx.zones.clone() {
-            let z = self.zone_const(ctx.dt, trial, k);
+            let z = self.zone_const_at(ctx, k);
             let rows = zone_rows(
                 &z,
                 (k > 0).then(|| cells.dual::<P>(k - 1, 0, o)),
@@ -3605,7 +3734,7 @@ impl StarStructure {
         ctx.zones
             .clone()
             .map(|k| {
-                let z = self.zone_const(ctx.dt, ctx.trial, k);
+                let z = self.zone_const_at(ctx, k);
                 zone_rows(
                     &z,
                     (k > 0).then(|| cells.dual::<P>(k - 1, 0, o)),
@@ -3663,6 +3792,7 @@ impl<P: MathPolicy> Physics<P> for StarStructure {
             });
         }
         self.ln_rho_start.clone_from(&state.ln_rho);
+        self.clear_eps_mdot();
         self.ln_t_start.clone_from(&state.ln_t);
         self.kap_start_surface =
             derived.kap.kap.val.first().copied().unwrap_or(f64::NAN);
@@ -3770,6 +3900,7 @@ impl<P: MathPolicy> Physics<P> for StarStructure {
         &self,
         _start: &State,
         trial: &State,
+        ln_r_low: &[f64],
         dt: f64,
     ) -> Result<Option<Vec<f64>>, EngineError> {
         if self.v_start.is_empty() {
@@ -3785,15 +3916,22 @@ impl<P: MathPolicy> Physics<P> for StarStructure {
                 ),
             });
         }
+        // The solve's low parts give the change of `ln r` beyond its
+        // rounding ([`crate::velocity::from_change`]); without them (no
+        // structure solve this try), the radii.
+        let exact = ln_r_low.len() == nz && self.ln_r0.len() == nz;
         Ok(Some(
             (0..nz)
                 .map(|k| {
-                    velocity::eliminated(
-                        Plain::<Exact>::new(Exact::exp(trial.ln_r[k])),
-                        self.r_start[k],
-                        dt,
-                    )
-                    .val()
+                    let r0 = self.r_start[k];
+                    if exact {
+                        let dln = (trial.ln_r[k] - self.ln_r0[k]) + ln_r_low[k];
+                        velocity::from_change(Plain::<Exact>::new(dln), r0, dt)
+                            .val()
+                    } else {
+                        let r = Plain::<Exact>::new(Exact::exp(trial.ln_r[k]));
+                        velocity::eliminated(r, r0, dt).val()
+                    }
                 })
                 .collect(),
         ))
@@ -4322,5 +4460,155 @@ mod t_gradient_tests {
             (eps_tc - mid).abs() <= 1e-14 * mid.abs().max(1.0),
             "tc={eps_tc:e} mid={mid:e}"
         );
+    }
+}
+
+#[cfg(test)]
+mod eps_mdot_corrector_tests {
+    use std::sync::Arc;
+
+    use spyres_next_engine::assembly::RowContributor;
+    use spyres_next_engine::mesh::{MassRate, Mesh};
+    use spyres_next_engine::products::StepProducts;
+    use spyres_next_engine::Component;
+    use spyres_next_num::{CostCounters, Exact};
+    use spyres_next_toy::model::zams_model;
+    use spyres_next_toy::recipe::ToyConfig;
+
+    use super::{EnergyForm, Physics, StarStructure};
+    use crate::consts::{M_SUN, YEAR};
+    use crate::run::Micro;
+    use crate::wind_mesh::{WindMassRule, WindMesh};
+    use crate::StarConfig;
+
+    fn bits_eq(a: &[f64], b: &[f64], name: &str) {
+        assert_eq!(a.len(), b.len(), "{name} len mismatch");
+        for (k, (&x, &y)) in a.iter().zip(b.iter()).enumerate() {
+            assert_eq!(x.to_bits(), y.to_bits(), "{name}[{k}] mismatch");
+        }
+    }
+
+    #[test]
+    fn corrector_pass_reuses_try_eps_mdot_and_clears_on_reject_and_accept() {
+        let dt = 1.0e-4 * YEAR;
+        let mut cfg = StarConfig::new("basic.net", 0.02, 2.0);
+        cfg.external_mass_change = true;
+        cfg.wind_mass_rule = WindMassRule::MesaThreeRegion;
+        cfg.energy_form = EnergyForm::LocalWork;
+        cfg.time_centered_local_work = true;
+        cfg.eps_mdot_factor = 1.0;
+
+        let micro = Micro::new(&cfg).expect("microphysics");
+        let toy = ToyConfig::baseline(1.0).with_resolution(2.0, 1.0);
+        let mut start = zams_model::<Exact>(&toy).expect("toy model").state;
+        start.dt = dt;
+        let (derived, _) = micro.evaluate(&start).expect("eval start");
+        let comps = cfg.components(
+            micro.eos.clone(),
+            micro.kap.clone(),
+            Arc::clone(&micro.net),
+        );
+        let mut phys = comps.physics;
+        let adj_slot = phys.adjust_record.clone().expect("adjust_record slot");
+        let eps_slot = phys.eps_mdot_out.clone().expect("eps_mdot_out slot");
+        let mut work = CostCounters::default();
+        <StarStructure as Physics<Exact>>::prepare(
+            &mut phys, &start, &derived, &mut work,
+        )
+        .expect("prepare");
+
+        let mdot = -1.0e-12 * M_SUN / YEAR;
+        let mut wm = WindMesh::new(false)
+            .with_rule(WindMassRule::MesaThreeRegion)
+            .with_adjust_record(Some(Arc::clone(&adj_slot)));
+        let run_adjust = |wm: &mut WindMesh, work: &mut CostCounters| {
+            let mut trial = start.clone();
+            let rate = MassRate {
+                mdot,
+                accreted_x: Vec::new(),
+                accreted_j: 0.0,
+            };
+            <WindMesh as Mesh<Exact>>::change_mass(
+                wm,
+                &mut trial,
+                mdot * dt,
+                &rate,
+                work,
+            )
+            .expect("change_mass");
+            let products = StepProducts {
+                mass_map: <WindMesh as Mesh<Exact>>::take_mass_map(wm),
+                ..StepProducts::default()
+            };
+            assert!(products.mass_map.is_some());
+            (trial, products)
+        };
+
+        // Pass 1 consumes `adjust_record` and populates `try_eps_mdot`.
+        let (mut trial, products) = run_adjust(&mut wm, &mut work);
+        <StarStructure as RowContributor<Exact>>::prepare_structure(
+            &mut phys, &start, &trial, &products, dt, &mut work,
+        )
+        .expect("pass 1");
+        assert!(adj_slot.lock().expect("lock").is_none());
+        let pass1_out = eps_slot
+            .lock()
+            .expect("lock")
+            .clone()
+            .expect("pass 1 eps_mdot_out");
+        let pass1_eps = phys.eps_mdot.clone();
+        let pass1_e = phys.e_start.clone();
+        let pass1_r = phys.r_start.clone();
+        let pass1_rho = phys.rho_start.clone();
+        let pass1_p = phys.p_start.clone();
+
+        // Perturb trial as a Pass-1 Newton solve, then run Pass 2.
+        for k in 0..trial.n_zones() {
+            trial.ln_t[k] += 1.0e-3;
+            trial.ln_rho[k] -= 2.0e-3;
+            trial.ln_r[k] += 5.0e-4;
+            trial.lum[k] *= 1.02;
+        }
+        <StarStructure as RowContributor<Exact>>::prepare_structure(
+            &mut phys, &start, &trial, &products, dt, &mut work,
+        )
+        .expect("pass 2 must reuse cached try_eps_mdot");
+        bits_eq(&phys.eps_mdot, &pass1_eps, "eps_mdot");
+        bits_eq(&phys.e_start, &pass1_e, "e_start");
+        bits_eq(&phys.r_start, &pass1_r, "r_start");
+        bits_eq(&phys.rho_start, &pass1_rho, "rho_start");
+        bits_eq(&phys.p_start, &pass1_p, "p_start");
+        assert_eq!(
+            eps_slot.lock().expect("lock").as_ref(),
+            Some(&pass1_out),
+            "pass 2 must keep eps_mdot_out intact"
+        );
+
+        // After `on_reject`, cache and `eps_mdot_out` are gone.
+        phys.on_reject();
+        assert!(phys.try_eps_mdot.is_none());
+        assert!(phys.eps_mdot.is_empty());
+        assert!(eps_slot.lock().expect("lock").is_none());
+        let err = <StarStructure as RowContributor<Exact>>::prepare_structure(
+            &mut phys, &start, &trial, &products, dt, &mut work,
+        )
+        .expect_err("must error without record after on_reject");
+        assert!(err.to_string().contains("left no record for eps_mdot"));
+
+        // Re-run Pass 1, then verify `on_accept` clears `try_eps_mdot` while
+        // preserving `eps_mdot_out` for `run.rs`.
+        let (trial2, products2) = run_adjust(&mut wm, &mut work);
+        <StarStructure as RowContributor<Exact>>::prepare_structure(
+            &mut phys, &start, &trial2, &products2, dt, &mut work,
+        )
+        .expect("pass 1 again");
+        phys.on_accept(&trial2);
+        assert!(phys.try_eps_mdot.is_none());
+        assert!(eps_slot.lock().expect("lock").is_some());
+        let err = <StarStructure as RowContributor<Exact>>::prepare_structure(
+            &mut phys, &start, &trial2, &products2, dt, &mut work,
+        )
+        .expect_err("must error without record after on_accept");
+        assert!(err.to_string().contains("left no record for eps_mdot"));
     }
 }

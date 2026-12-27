@@ -74,6 +74,7 @@ fn eval(
         derived: &d,
         stage: &stage,
         history: &history,
+        low: &[],
         dt: trial.dt,
         extras: &NoExtras,
         products: &products,

@@ -444,6 +444,7 @@ fn compare(c: &Case) -> (usize, Vec<Outcome>) {
     let cells = cells_of(&off, ledoux);
     let p = Predictive {
         sets: vec![c.set(&off.iso_names)],
+        by_name: Vec::new(),
     };
     // The frozen step, this crate's search, and the same search with each
     // cell's rates computed when first read (here copied from the
@@ -804,6 +805,7 @@ fn lab_trials(c: &Case, faces: usize, rel_d: f64) {
     }
     let p = Predictive {
         sets: vec![c.set(&off.iso_names)],
+        by_name: Vec::new(),
     };
     let eos = micro.eos.fast().expect("fast EOS").clone();
     let mut trial = LabTrial::<Exact>::new(
@@ -930,6 +932,7 @@ fn lab_search(
     };
     let p = Predictive {
         sets: vec![c.set(&off.iso_names)],
+        by_name: Vec::new(),
     };
     let eos = micro.eos.fast().expect("fast EOS").clone();
     let mut trial =
@@ -1093,6 +1096,7 @@ fn lazy_matches_eager(
     };
     let p = Predictive {
         sets: vec![c.set(&off.iso_names)],
+        by_name: Vec::new(),
     };
     let run = |trial: &mut dyn TrialMix| {
         let mut t = table(&off);

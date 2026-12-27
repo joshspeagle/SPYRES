@@ -47,6 +47,10 @@ pub struct AssemblyCtx<'a, E: Extras> {
     /// Unknown vectors of earlier stage points: `history[0]` is the start
     /// of the structure solve, then each completed stage of this step.
     pub history: &'a [Vec<f64>],
+    /// The iterate's low parts ([`crate::newton::NonlinearSystem::
+    /// low_parts`], laid out as `x`): `x + low` is the iterate to about
+    /// twice `f64` precision; empty outside a Newton solve.
+    pub low: &'a [f64],
     /// Step length of the structure solve (s).
     pub dt: f64,
     /// User extras, for per-zone hooks evaluated inside the residual.

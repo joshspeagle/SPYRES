@@ -738,8 +738,12 @@ impl Splitting for LieSplitting {
 }
 
 /// The provider named by the response corrector's rejection of a try
-/// ([`crate::compose::Composer::after_structure`], `#2226`).
-pub const RESPONSE_REJECT: &str = "response corrector move";
+/// ([`crate::compose::Composer::after_structure`], `#2226`). The rejection
+/// travels as a recoverable out-of-domain error so that the driver cuts
+/// the step; the text says that it is the step's error estimate, not a
+/// domain failure (zone 0 carries no meaning).
+pub const RESPONSE_REJECT: &str =
+    "response corrector error estimate above its limit (step-size rejection)";
 
 /// The response corrector's bound on the next step (s), written by the
 /// composition solve after the first structure stage of each try and read
@@ -774,6 +778,176 @@ impl PartialEq for StepHint {
     }
 }
 
+/// Accepted steps after a cut by the response corrector during which the
+/// regrowth stays below 0.9 of the size that failed ([`Regrowth`]).
+pub const REGROW_MEMORY: u32 = 5;
+
+/// The predicted estimate a regrowth step may reach, as a fraction of the
+/// corrector's limit ([`Regrowth`]).
+pub const REGROW_PREDICTED_FRACTION: f64 = 0.8;
+
+/// Accepted steps without a rejection after which a recovery lapses
+/// ([`Regrowth`]).
+pub const REGROW_LAPSE: u32 = 20;
+
+/// The fraction of the limit a retry after a second rejection in a row
+/// aims at ([`Regrowth::rejected`]).
+pub const RETRY_AIM_FRACTION: f64 = 0.5;
+
+/// What [`Regrowth`] holds.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct RegrowState {
+    /// The size to regrow to (s): the first try the corrector rejected in
+    /// this recovery.
+    pub target: Option<f64>,
+    /// The last rejected try's step (s) and estimate.
+    pub failed: Option<(f64, f64)>,
+    /// Accepted steps left under `0.9` of the failed size.
+    pub memory: u32,
+    /// The bound on the next step (s), from the last judged try.
+    pub cap: Option<f64>,
+    /// The power of `dt` the bound used (lab diagnostic).
+    pub power: f64,
+    /// The last try was rejected and no step has been accepted since.
+    pub retry: bool,
+    /// Accepted steps since the last rejection.
+    pub quiet: u32,
+    /// The power the last consecutive rejection measured (lab diagnostic).
+    pub retry_power: f64,
+}
+
+/// Regrowth after a cut by the response corrector's step control
+/// (`#2226`, departure from MESA's `max_timestep_factor`). A rejected try
+/// sets the size to regrow to. Each later try the corrector passes bounds
+/// the next step by the regrowth factor, that size, and the estimate
+/// predicted at the new step, `est (dt_new / dt)^p <= 0.8 limit`, with
+/// `p = 2` or the power measured between the rejected try and this one
+/// when steeper; for [`REGROW_MEMORY`] accepted steps after a rejection
+/// also by `0.9` of the size that failed. MESA's limits take this bound in
+/// place of their growth factor
+/// ([`crate::mesa_limits::MesaLimits::with_regrowth`]), never below it;
+/// the controller ends the recovery once an accepted step reaches the
+/// size. Clones share one slot.
+#[derive(Debug, Clone, Default)]
+pub struct Regrowth(std::sync::Arc<std::sync::Mutex<RegrowState>>);
+
+impl Regrowth {
+    /// A copy of the held state.
+    #[must_use]
+    pub fn state(&self) -> RegrowState {
+        self.0.lock().map_or_default(|g| *g)
+    }
+
+    /// The size to regrow to (s), if a cut is being recovered.
+    #[must_use]
+    pub fn target(&self) -> Option<f64> {
+        self.state().target
+    }
+
+    /// The bound on the next step (s) while a cut is being recovered.
+    #[must_use]
+    pub fn cap(&self) -> Option<f64> {
+        let s = self.state();
+        s.target.and(s.cap)
+    }
+
+    fn with(&self, f: impl FnOnce(&mut RegrowState)) {
+        if let Ok(mut g) = self.0.lock() {
+            f(&mut g);
+        }
+    }
+
+    /// The corrector rejected a try of step `dt` (s) with estimate `est`
+    /// against `limit`. The first rejection of a step sets the size to
+    /// regrow to (the size before this cut). A second rejection in a row
+    /// measures the power of `dt` between the two tries and returns the
+    /// retry: where that power puts the estimate at
+    /// [`RETRY_AIM_FRACTION`] of the limit when the cut lowered the
+    /// estimate at least in proportion (a rate), else a tenth of the step
+    /// (a jump: the estimate hardly depends on the step, so one large cut
+    /// in place of a search). `None` leaves the corrector's own retry.
+    #[must_use]
+    pub fn rejected(&self, dt: f64, est: f64, limit: f64) -> Option<f64> {
+        use spyres_next_num::MathPolicy;
+        type X = spyres_next_num::Exact;
+        let mut out = None;
+        self.with(|s| {
+            if s.retry {
+                if let Some((dp, ep)) = s.failed {
+                    if dp > 1.01 * dt && ep > 0.0 && est > 0.0 {
+                        let p = X::ln(ep / est) / X::ln(dp / dt);
+                        s.retry_power = p;
+                        out = Some(if p >= 1.0 {
+                            dt * X::pow(
+                                RETRY_AIM_FRACTION * limit / est,
+                                1.0 / p,
+                            )
+                        } else {
+                            0.1 * dt
+                        });
+                    }
+                }
+            } else {
+                s.target = Some(dt);
+            }
+            s.failed = Some((dt, est));
+            s.memory = REGROW_MEMORY;
+            s.cap = None;
+            s.retry = true;
+            s.quiet = 0;
+        });
+        out
+    }
+
+    /// The corrector passed a try of step `dt` (s) with estimate `est`
+    /// against `limit`; sets the bound on the next step for growth up to
+    /// `factor` per step.
+    pub fn judged(&self, dt: f64, est: f64, limit: f64, factor: f64) {
+        use spyres_next_num::MathPolicy;
+        type X = spyres_next_num::Exact;
+        self.with(|s| {
+            let Some(target) = s.target else {
+                return;
+            };
+            let mut p = 2.0f64;
+            if let Some((df, ef)) = s.failed {
+                if df > 1.01 * dt && ef > est && est > 0.0 {
+                    p = p.max(X::ln(ef / est) / X::ln(df / dt));
+                }
+            }
+            let predicted = if est > 0.0 {
+                dt * X::pow(REGROW_PREDICTED_FRACTION * limit / est, 1.0 / p)
+            } else {
+                f64::MAX
+            };
+            let mut cap = (factor * dt).min(target).min(predicted);
+            if let (true, Some((df, _))) = (s.memory > 0, s.failed) {
+                cap = cap.min(0.9 * df);
+            }
+            s.cap = Some(cap);
+            s.power = p;
+        });
+    }
+
+    /// A step of `dt` (s) was accepted.
+    fn accepted(&self, dt: f64) {
+        self.with(|s| {
+            s.memory = s.memory.saturating_sub(1);
+            s.retry = false;
+            s.quiet += 1;
+            if s.target.is_some_and(|t| dt >= t) || s.quiet >= REGROW_LAPSE {
+                *s = RegrowState::default();
+            }
+        });
+    }
+}
+
+impl PartialEq for Regrowth {
+    fn eq(&self, other: &Self) -> bool {
+        self.state() == other.state()
+    }
+}
+
 /// A controller that takes its steps from a schedule (for example the
 /// frozen engine's steps, to compare at equal `dt`), and after the
 /// schedule ends behaves as `fallback`. It accepts every scheduled try and
@@ -790,6 +964,10 @@ pub struct StarController {
     /// it bounds the next step; a try the corrector rejected retries at
     /// the bound, kept within `[0.1, retry_factor] dt`.
     pub hint: StepHint,
+    /// Regrowth after a cut by the response corrector (`#2226`): `None`
+    /// (default) keeps MESA's growth; with `Some`, a try the corrector
+    /// rejected sets the size to regrow to.
+    pub regrowth: Option<Regrowth>,
 }
 
 impl Component for StarController {
@@ -850,7 +1028,10 @@ impl Controller for StarController {
         }
     }
 
-    fn accepted(&mut self, _dt: f64, _a: &Assessment) {
+    fn accepted(&mut self, dt: f64, _a: &Assessment) {
+        if let Some(r) = &self.regrowth {
+            r.accepted(dt);
+        }
         if self.schedule.pop_front().is_some() {
             self.scheduled_taken += 1;
         }
@@ -1016,6 +1197,66 @@ mod tests {
         );
         assert_eq!(c.on_failure(1e4, &other, &rails), 7.5e3);
         assert_eq!(hint.take(), None, "taken by the failure");
+    }
+
+    /// `#2226` (departure): a rejected try sets the size to regrow to (the
+    /// first of the recovery); a passed try bounds the next step by the
+    /// estimate predicted with the power measured against the rejected
+    /// try when it is steeper than 2; an accepted step at the size ends
+    /// the recovery.
+    #[test]
+    fn regrowth_bounds_the_next_step_by_the_predicted_estimate() {
+        use spyres_next_num::MathPolicy;
+        type X = spyres_next_num::Exact;
+        let a = Assessment {
+            ratio: 0.5,
+            limiting: None,
+            ratios: [0.0; spyres_next_engine::budget::N_SOURCES],
+        };
+        let regrowth = Regrowth::default();
+        let mut c = StarController {
+            regrowth: Some(regrowth.clone()),
+            ..StarController::default()
+        };
+        regrowth.judged(5e2, 2e-5, 1e-4, 2.0);
+        assert_eq!(regrowth.cap(), None, "no recovery, no bound");
+        assert_eq!(regrowth.rejected(1e4, 4e-4, 1e-4), None, "first cut");
+        let jump = regrowth.rejected(1e3, 2e-4, 1e-4);
+        assert_eq!(jump, Some(1e2), "a jump: one cut to a tenth");
+        assert_eq!(regrowth.target(), Some(1e4), "the size before the cut");
+        regrowth.judged(5e2, 2e-5, 1e-4, 2.0);
+        let p = X::ln(2e-4 / 2e-5) / X::ln(1e3 / 5e2);
+        assert!(p > 2.0, "the measured power is steeper");
+        let predicted = 5e2 * X::pow(0.8 * 1e-4 / 2e-5, 1.0 / p);
+        assert!(
+            predicted < 0.9 * 1e3,
+            "below 0.9 of the rejected try (and so below growth by 2)"
+        );
+        assert_eq!(regrowth.cap().map(f64::to_bits), Some(predicted.to_bits()));
+        c.accepted(5e2, &a);
+        assert_eq!(regrowth.state().memory, REGROW_MEMORY - 1);
+        regrowth.judged(5e2, 1e-9, 1e-4, 2.0);
+        assert_eq!(regrowth.cap(), Some(0.9 * 1e3), "the failed size holds");
+        c.accepted(1e4, &a);
+        assert_eq!(
+            regrowth.state(),
+            RegrowState::default(),
+            "back at the size"
+        );
+        // A rate: the retry aims at half the limit with the measured power.
+        let rate = Regrowth::default();
+        assert_eq!(rate.rejected(1e4, 4e-2, 1e-4), None);
+        let p = X::ln(4e-2 / 2e-4) / X::ln(1e4 / 1e3);
+        let aim = 1e3 * X::pow(0.5 * 1e-4 / 2e-4, 1.0 / p);
+        assert_eq!(
+            rate.rejected(1e3, 2e-4, 1e-4).map(f64::to_bits),
+            Some(aim.to_bits())
+        );
+        // A recovery lapses after enough quiet steps below its size.
+        for _ in 0..REGROW_LAPSE {
+            rate.accepted(1.0);
+        }
+        assert_eq!(rate.state(), RegrowState::default(), "lapsed");
     }
 
     /// `#2226`: the change measure as a limit gives, together with the

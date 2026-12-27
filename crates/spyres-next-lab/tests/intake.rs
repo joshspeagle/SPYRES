@@ -926,19 +926,30 @@ fn predictive_mixing_sets_are_taken_from_the_case() {
         (b.bdy_q_min, b.bdy_q_max, b.superad_thresh),
         (0.1, 0.9, 0.005)
     );
-    // Indices in the case's network, basic.net: h1 0, he4 2.
-    let sp = spyres_next_star::species::Species::of_net_name("basic.net")
-        .expect("basic.net");
-    assert_eq!(b.avoid_reversal, Some(sp.he4));
-    assert_eq!(b.limit_ingestion, Some((sp.h1, 0.4)));
+    // Species are kept by name until the run's network is known
+    // (`#2225`), and looked up in it then.
+    use spyres_next_star::predictive::{NamedSpecies, SpeciesRole};
+    assert_eq!((b.avoid_reversal, b.limit_ingestion), (None, None));
+    assert_eq!(
+        pred.by_name,
+        vec![
+            NamedSpecies {
+                set: 1,
+                name: "he4".into(),
+                role: SpeciesRole::AvoidReversal
+            },
+            NamedSpecies {
+                set: 1,
+                name: "h1".into(),
+                role: SpeciesRole::LimitIngestion(0.4)
+            },
+        ]
+    );
     assert!(!c.report.refused_keys().contains("predictive_mix"));
-    // An unknown word or species is refused under predictive_mix.
+    // An unknown word is refused under predictive_mix.
     for bad in [
         "  predictive_mix(1) = .true.\n  predictive_zone_type(1) = 'other'\n  \
          predictive_zone_loc(1) = 'core'\n  predictive_bdy_loc(1) = 'top'\n",
-        "  predictive_mix(1) = .true.\n  predictive_zone_type(1) = 'any'\n  \
-         predictive_zone_loc(1) = 'core'\n  predictive_bdy_loc(1) = 'top'\n  \
-         predictive_avoid_reversal(1) = 'fe56'\n",
     ] {
         let s = Scratch::new("predictive_bad", &[("head", &head(bad))]);
         let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();

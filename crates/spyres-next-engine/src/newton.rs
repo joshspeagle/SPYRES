@@ -115,6 +115,17 @@ pub trait NonlinearSystem {
     /// Error-norm weights at `x` (one per unknown, zero on padding): the
     /// time integrator's weights, so Newton and time errors share a norm.
     fn weights(&self, x: &[f64], w: &mut [f64]);
+
+    /// The low parts of the iterate (one per unknown), where Newton keeps
+    /// the rounding error of each update `x + dx` (`#2225`): `x + low` is
+    /// the iterate to about twice `f64` precision, so a correction below
+    /// half an ulp of `x` still reaches the rows that read it. `x` itself
+    /// takes the rounded sums, exactly as without low parts. The system
+    /// zeroes them where a solve starts. `None` (the default): no low
+    /// parts.
+    fn low_parts(&mut self) -> Option<&mut [f64]> {
+        None
+    }
 }
 
 /// What one Newton iteration did, for the policies.
@@ -271,6 +282,63 @@ pub trait Newton<L: BlockTridiagonalSolver>: Component {
     }
 }
 
+/// Knuth's two-sum: the rounded sum `s = fl(a + b)` and its exact
+/// rounding error `e`, so that `a + b = s + e` exactly (Knuth, TAOCP vol. 2,
+/// section 4.2.2, theorem B).
+#[must_use]
+pub fn two_sum(a: f64, b: f64) -> (f64, f64) {
+    let s = a + b;
+    let bb = s - a;
+    (s, (a - (s - bb)) + (b - bb))
+}
+
+/// `x += dx`; with low parts, the rounded sum goes to `x` and its exact
+/// rounding error to the low part, so `x + lo` takes the step exactly.
+fn take_step(x: &mut [f64], dx: &[f64], lo: Option<&mut [f64]>) {
+    match lo {
+        Some(lo) => {
+            for ((xi, &di), li) in x.iter_mut().zip(dx).zip(lo.iter_mut()) {
+                let (sum, err) = two_sum(*xi, di);
+                *xi = sum;
+                *li += err;
+            }
+        }
+        None => {
+            for (xi, di) in x.iter_mut().zip(dx) {
+                *xi += di;
+            }
+        }
+    }
+}
+
+/// `x = x_prev + frac dx`, the evaluation back-off; with low parts they go
+/// back to `lo_prev` and take the rounding of the shortened step.
+fn back_off(
+    x: &mut [f64],
+    (x_prev, lo_prev): (&[f64], &[f64]),
+    dx: &[f64],
+    frac: f64,
+    lo: Option<&mut [f64]>,
+) {
+    match lo {
+        Some(lo) => {
+            let prev = x_prev.iter().zip(lo_prev);
+            for (((xi, li), (&xp, &lp)), &di) in
+                x.iter_mut().zip(lo.iter_mut()).zip(prev).zip(dx)
+            {
+                let (sum, err) = two_sum(xp, frac * di);
+                *xi = sum;
+                *li = lp + err;
+            }
+        }
+        None => {
+            for ((xi, &xp), &di) in x.iter_mut().zip(x_prev).zip(dx) {
+                *xi = xp + frac * di;
+            }
+        }
+    }
+}
+
 /// The shared Newton loop, parameterised by its three policies.
 #[derive(Debug)]
 pub struct ModularNewton<L: BlockTridiagonalSolver, T, U, G> {
@@ -292,6 +360,8 @@ pub struct ModularNewton<L: BlockTridiagonalSolver, T, U, G> {
     dx: Vec<f64>,
     w: Vec<f64>,
     x_prev: Vec<f64>,
+    /// The low parts at `x_prev` ([`NonlinearSystem::low_parts`]).
+    lo_prev: Vec<f64>,
     jac: BlockTridiagonal,
     /// The prediction displacement for the next solve.
     prediction: Option<f64>,
@@ -320,6 +390,7 @@ impl<L: BlockTridiagonalSolver, T, U, G> ModularNewton<L, T, U, G> {
             dx: Vec::new(),
             w: Vec::new(),
             x_prev: Vec::new(),
+            lo_prev: Vec::new(),
             jac: BlockTridiagonal::zeros(0, 0),
             prediction: None,
             retry_ctx: None,
@@ -431,6 +502,7 @@ where
             dx,
             w,
             x_prev,
+            lo_prev,
             jac,
             prediction,
             retry_ctx,
@@ -466,11 +538,8 @@ where
                 if can_backoff && iteration > 1 && err.is_recoverable() {
                     let mut recovered = false;
                     for factor_step in [0.1_f64, 0.01_f64] {
-                        for ((xi, &xp), &di) in
-                            x.iter_mut().zip(x_prev.iter()).zip(dx.iter())
-                        {
-                            *xi = xp + factor_step * di;
-                        }
+                        let lo = system.low_parts().filter(|l| l.len() == n);
+                        back_off(x, (x_prev, lo_prev), dx, factor_step, lo);
                         *last_eval_backoffs += 1;
                         match system.evaluate(
                             x,
@@ -518,10 +587,12 @@ where
             if can_backoff {
                 x_prev.clear();
                 x_prev.extend_from_slice(x);
+                lo_prev.clear();
+                if let Some(lo) = system.low_parts() {
+                    lo_prev.extend_from_slice(lo);
+                }
             }
-            for (xi, di) in x.iter_mut().zip(dx.iter()) {
-                *xi += di;
-            }
+            take_step(x, dx, system.low_parts().filter(|l| l.len() == n));
             system.weights(x, w);
             let norm = weighted_rms(system.layout(), dx, w);
             let (max_zone, max_correction) =
