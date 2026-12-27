@@ -203,6 +203,7 @@ pub fn face_grad_t(
             r: D::cst(r),
             lum: D::cst(lum),
             gradr_factor: 1.0,
+            starspot: None,
         },
         Some((o, dm_out)) => {
             let alfa = dm_out / (dm_out + dm);
@@ -221,6 +222,7 @@ pub fn face_grad_t(
                 r: D::cst(r),
                 lum: D::cst(lum),
                 gradr_factor: 1.0,
+                starspot: None,
             }
         }
     };

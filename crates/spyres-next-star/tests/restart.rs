@@ -621,13 +621,17 @@ fn restore_continues_bit_identically_with_mesa_burning_factors_of_the_mesh() {
     cfg.mesh_delta_coeff = 0.5;
     cfg.mesh_burn = Some(spyres_next_star::remesh::BurnFactors::default());
     check_restart(&cfg);
-    cfg.mesh_delta_coeff = 1.0;
-    let n = check_remesh_after_restore(&cfg);
+    // Meshes on which the star remeshes after the third step: with MESA's
+    // three-region wind rule (`#2382`) it does not at 1.0.
     let nz = start_state().n_zones();
-    assert!(
-        n > (2 + spyres_next_engine::micro::NUM_EPS_CATEGORIES) * nz / 2,
-        "{n} numbers in the remesher's snapshot: no categories held"
-    );
+    for delta in [0.7, 0.6, 0.5] {
+        cfg.mesh_delta_coeff = delta;
+        let n = check_remesh_after_restore(&cfg);
+        assert!(
+            n > (2 + spyres_next_engine::micro::NUM_EPS_CATEGORIES) * nz / 2,
+            "{n} numbers in the remesher's snapshot: no categories held"
+        );
+    }
 }
 
 /// Runs to the first remeshing step after the third, restores the snapshot

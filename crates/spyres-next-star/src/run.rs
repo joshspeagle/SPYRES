@@ -1706,6 +1706,9 @@ pub struct RunOutput {
     pub hook_redos: u64,
     /// Total recoverable Newton iterate evaluation back-offs over the run.
     pub eval_backoffs: u64,
+    /// Newton second attempts with backtracking over the run, and how many
+    /// converged (`#2382`).
+    pub second_attempts: (u64, u64),
     /// What the case hooks' `extras_after_evolve` reported
     /// ([`crate::hooks::StarHooks::after_evolve`]); `None` without hooks
     /// or when they report nothing.
@@ -2934,6 +2937,7 @@ fn star_engine(
     // (`relax.f90:4059,4140`), skipping the `doing_relax`-guarded limits in
     // `timestep.f90`.
     comps.limits.doing_relax = relax;
+    comps.physics.doing_relax = relax;
     // The case's `other_alpha_mlt`: formed by the structure when it
     // prepares the step and by the mesh after each try's mass change, read
     // by the stages of the mixing table ([`crate::alpha_mlt`], `#2225`).
@@ -3608,6 +3612,7 @@ pub(crate) fn evolve_core(
         redos: redos.stop,
         hook_redos: redos.hook,
         eval_backoffs: engine.eval_backoffs(),
+        second_attempts: engine.second_attempts(),
         ending,
         smooth_blur_bypassed: micro.eos.smooth_blur_bypassed(),
         brunt_n2_comp,

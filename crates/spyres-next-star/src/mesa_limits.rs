@@ -339,6 +339,27 @@ enum Burn {
     Nuc,
 }
 
+/// `eps_nuc` (erg g^-1 s^-1) and pressure scale height `H_P` (cm) per cell
+/// (`nz`, surface first) of the last network evaluation, for
+/// `check_dlog_eps_nuc_change`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct EpsNucSnapshot {
+    /// `eps_nuc` per cell (erg g^-1 s^-1).
+    pub eps_nuc: Vec<f64>,
+    /// Pressure scale height `H_P` per cell (cm).
+    pub scale_height: Vec<f64>,
+}
+
+/// Shared slot filled by the structure solve and read by
+/// `check_dlog_eps_nuc_change`.
+pub type EpsNucSlot = Arc<Mutex<Option<EpsNucSnapshot>>>;
+
+/// Allocates an [`EpsNucSlot`] when `on` is true.
+#[must_use]
+pub fn eps_nuc_slot(on: bool) -> Option<EpsNucSlot> {
+    on.then(|| Arc::new(Mutex::new(None)))
+}
+
 /// A slot for `L_nuc / L_surf` of each try, shared by the structure solve
 /// (writer) and [`MesaLimits`] (reader) of one engine; `None` when the
 /// limits are off. NaN until the first network evaluation.
@@ -573,6 +594,7 @@ const CHECKS: &[(usize, Check)] = &[
     (tlim::DLGTEFF, MesaLimits::dlg_teff),
     (tlim::DLGRHO_CNTR, MesaLimits::dlg_rho_cntr),
     (tlim::DLGT_CNTR, MesaLimits::dlg_t_cntr),
+    (tlim::DLOG_EPS_NUC, MesaLimits::dlog_eps_nuc),
     (tlim::DLGT_MAX, MesaLimits::dlg_t_max),
     (tlim::DLGT_MAX_AT_HIGH_T, MesaLimits::dlg_t_max_high_t),
     (tlim::DELTA_YE_HIGHT, MesaLimits::dye_high_t),
@@ -825,6 +847,19 @@ pub struct MesaLimits {
     /// from MESA): the shared size to regrow to and the growth factor per
     /// step while below it.
     regrowth: Option<(crate::time::Regrowth, f64)>,
+    /// `eps_nuc` and pressure scale height per cell of the try, written by
+    /// the structure solve, for `check_dlog_eps_nuc_change`.
+    eps_nuc_state: Option<EpsNucSlot>,
+    /// Convective/Schwarzschild face flags (`nz`, `[k][0]` convective),
+    /// written by the transport stage, for `check_dlog_eps_nuc_change`.
+    mesa_faces: Option<Arc<Mutex<Vec<[bool; 2]>>>>,
+    /// Convective boundary locations (`StepBoundaries.loc`, 0-based),
+    /// written by the transport stage, for `check_dlog_eps_nuc_change`.
+    conv_bdys: Option<crate::remesh::SharedBoundaries>,
+    /// Given `eps_nuc_start` per cell in place of the network evaluation,
+    /// for unit tests.
+    #[cfg(test)]
+    eps_nuc_start_given: Option<Vec<f64>>,
 }
 
 /// Where `check_dX_nuc_drop` takes `dxdt_nuc` (s^-1) and the atomic weights
@@ -959,6 +994,11 @@ impl MesaLimits {
             face_floor_only: None,
             min_d_mix: None,
             regrowth: None,
+            eps_nuc_state: None,
+            mesa_faces: None,
+            conv_bdys: None,
+            #[cfg(test)]
+            eps_nuc_start_given: None,
         }
     }
 
@@ -1125,6 +1165,168 @@ impl MesaLimits {
     ) -> Self {
         self.regrowth = regrowth;
         self
+    }
+
+    /// Takes `eps_nuc` and `scale_height` from `eps_nuc_state`, the
+    /// convective faces from `mesa_faces`, and the convective boundary
+    /// locations from `conv_bdys`, for `check_dlog_eps_nuc_change`.
+    #[must_use]
+    pub fn with_eps_nuc_limit(
+        mut self,
+        eps_nuc_state: Option<EpsNucSlot>,
+        mesa_faces: Option<Arc<Mutex<Vec<[bool; 2]>>>>,
+        conv_bdys: Option<crate::remesh::SharedBoundaries>,
+    ) -> Self {
+        self.eps_nuc_state = eps_nuc_state;
+        self.mesa_faces = mesa_faces;
+        self.conv_bdys = conv_bdys;
+        self
+    }
+
+    /// Evaluates `eps_nuc` at every cell of `state` (`start`, post-remesh
+    /// mesh) for `check_dlog_eps_nuc_change`.
+    fn eps_nuc_start_of(&self, state: &State) -> Result<Vec<f64>, String> {
+        #[cfg(test)]
+        if let Some(given) = &self.eps_nuc_start_given {
+            return Ok(given.clone());
+        }
+        let Some(NucRates::Network(net)) = self.nuc.as_ref() else {
+            return Err(
+                "check_dlog_eps_nuc_change: eps_nuc_start is needed and the \
+                 network is not passed to the limits"
+                    .into(),
+            );
+        };
+        let nz = state.n_zones();
+        let sp = self.species.n();
+        let eta = net.eta_of(state)?;
+        let mut ws = net.workspace();
+        let mut zn = spyres_next_net::provider::ZoneNet::default();
+        let mut xs = SpeciesMajor::zeros(sp, 1);
+        let mut x = vec![0.0; sp];
+        let mut out = Vec::with_capacity(nz);
+        for k in 0..nz {
+            for (j, v) in x.iter_mut().enumerate() {
+                *v = state.x.get(j, k);
+                xs.set(j, 0, *v);
+            }
+            let (abar, zbar) = net.species.abar_zbar(&xs, 0);
+            net.eval_zone::<Exact>(
+                &mut ws,
+                &x,
+                state.ln_rho[k],
+                state.ln_t[k],
+                abar,
+                zbar,
+                eta[k],
+                &mut zn,
+            )
+            .map_err(|e| format!("network at start cell {k}: {}", e.0))?;
+            out.push(zn.eps_nuc);
+        }
+        Ok(out)
+    }
+
+    /// `check_dlog_eps_nuc_change` (`star/private/timestep.f90:1438-1481`,
+    /// frozen `evolve/timestep_checks.rs:1618-1679`).
+    fn dlog_eps_nuc(&self, t: &Try<'_>) -> Ck {
+        let c = &self.controls;
+        if c.dlog_eps_nuc_off() {
+            return Ck::Skip;
+        }
+        let nz = t.s1.n_zones();
+        let Some(snap) = self
+            .eps_nuc_state
+            .as_ref()
+            .and_then(|s| s.lock().ok().and_then(|g| g.clone()))
+        else {
+            return Ck::Stop(
+                "check_dlog_eps_nuc_change: eps_nuc and scale_height are not \
+                 passed to the limits"
+                    .into(),
+            );
+        };
+        if snap.eps_nuc.len() != nz || snap.scale_height.len() != nz {
+            return Ck::Stop(format!(
+                "check_dlog_eps_nuc_change: snapshot holds {} eps_nuc and {} \
+                 scale_height entries for {nz} cells",
+                snap.eps_nuc.len(),
+                snap.scale_height.len()
+            ));
+        }
+        let faces = read_shared(self.mesa_faces.as_ref());
+        if faces.len() != nz {
+            return Ck::Stop(format!(
+                "check_dlog_eps_nuc_change: mesa_faces holds {} entries for \
+                 {nz} cells",
+                faces.len()
+            ));
+        }
+        let Some(sb) = self
+            .conv_bdys
+            .as_ref()
+            .and_then(|b| b.lock().ok().and_then(|g| g.clone()))
+        else {
+            return Ck::Stop(
+                "check_dlog_eps_nuc_change: convective boundaries are not \
+                 passed to the limits"
+                    .into(),
+            );
+        };
+        if sb.nz != nz {
+            return Ck::Stop(format!(
+                "check_dlog_eps_nuc_change: conv_bdys holds nz = {} for {nz} \
+                 cells",
+                sb.nz
+            ));
+        }
+        let conv_bdy_loc: Vec<usize> =
+            sb.loc.iter().copied().filter(|&loc| loc < nz).collect();
+        let eps_nuc_start = match self.eps_nuc_start_of(t.s0) {
+            Ok(v) => v,
+            Err(m) => return Ck::Stop(m),
+        };
+        if eps_nuc_start.len() != nz {
+            return Ck::Stop(format!(
+                "check_dlog_eps_nuc_change: eps_nuc_start holds {} entries \
+                 for {nz} cells",
+                eps_nuc_start.len()
+            ));
+        }
+        let limit_ratio = Exact::pow(10.0, c.delta_log_eps_nuc_limit);
+        let mut max_eps_ratio = limit_ratio;
+        let mut k_max = 0_usize;
+        'zoneloop: for k in 0..nz {
+            if eps_nuc_start[k] < 1.0 {
+                continue;
+            }
+            let r_eps = snap.eps_nuc[k] / eps_nuc_start[k];
+            let k_next = (k + 1).min(nz - 1);
+            if !faces[k][0] && !faces[k_next][0] && r_eps > max_eps_ratio {
+                let r_k = Exact::exp(t.s1.ln_r[k]);
+                for &b_loc in &conv_bdy_loc {
+                    let delta_r = (Exact::exp(t.s1.ln_r[b_loc]) - r_k).abs();
+                    if delta_r <= snap.scale_height[k] {
+                        continue 'zoneloop;
+                    }
+                }
+                max_eps_ratio = r_eps;
+                k_max = k + 1;
+            }
+        }
+        let delta_eps = if k_max > 0 {
+            (self.log10)(max_eps_ratio)
+        } else {
+            0.0
+        };
+        check_change(
+            delta_eps,
+            c.delta_log_eps_nuc_limit,
+            c.delta_log_eps_nuc_hard_limit,
+            c.time_delta_coeff,
+            t.skip_hard,
+            "delta_log_eps_nuc",
+        )
     }
 
     /// `check_dX`'s cut-off (`timestep.f90:532-548`): the faces whose

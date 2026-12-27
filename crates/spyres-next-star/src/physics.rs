@@ -697,6 +697,7 @@ fn face_in<R: Real>(
         r: own.ln_r.exp(),
         lum: own.lum,
         gradr_factor: 1.0,
+        starspot: None,
     }
 }
 
@@ -801,6 +802,12 @@ struct ZoneConst {
     /// The held factor on the radiative gradient at the zone's outer face
     /// ([`FaceIn::gradr_factor`]; `1` without rotation).
     gradr_factor: f64,
+    /// Optional starspot settings (`do_starspots`, `fspot`, `xspot`) for the
+    /// surface luminosity tweak (`star/private/starspots.f90:68-102`).
+    starspots: Option<crate::mlt::Starspots>,
+    /// Precomputed per-step starspot `gradr` tweak (`None` during relax, on
+    /// the first model of a run, or when starspots are off).
+    starspot_face: Option<crate::mlt::StarspotFace>,
     /// The try's reduction of the superadiabatic excess
     /// ([`crate::gradt_excess`]; `None`: off).
     excess: Option<crate::gradt_excess::Held>,
@@ -944,6 +951,12 @@ fn t_tau_rows<R: Real>(
         Some(Err(e)) => return Err((*e).into()),
         None => None,
     };
+    let lum_atm = match z.starspots {
+        Some(sp) => {
+            own.lum / R::cst(crate::mlt::starspot_alp(sp.fspot, sp.xspot))
+        }
+        None => own.lum,
+    };
     if let Surface::Irradiated(irr) = &z.surface {
         // Departure from MESA (#2382): the opacity at the iterate, with
         // its partials, where MESA takes `opacity_start(1)` after the
@@ -954,7 +967,7 @@ fn t_tau_rows<R: Real>(
             R::cst(z.kap_start_surface)
         };
         let surf = crate::surface_irradiated::irradiated_surface_kap(
-            irr, kap, own.lum, r, z.mass,
+            irr, kap, lum_atm, r, z.mass,
         )?;
         return Ok(crate::surface::surface_residuals(
             own.ln_p, own.ln_t, grad_t, surf, r, z.mass, z.dm,
@@ -971,7 +984,7 @@ fn t_tau_rows<R: Real>(
             eval,
             atm,
             (own.ln_p, own.ln_t, own.kap, grad_t),
-            own.lum,
+            lum_atm,
             (own.ln_r, r),
             z.mass,
             z.dm,
@@ -983,7 +996,7 @@ fn t_tau_rows<R: Real>(
         own.ln_t,
         own.kap,
         grad_t,
-        own.lum,
+        lum_atm,
         (own.ln_r, r),
         z.mass,
         z.dm,
@@ -1016,6 +1029,7 @@ fn surface_face_in<R: Real>(
         r,
         lum: own.lum,
         gradr_factor: z.gradr_factor,
+        starspot: z.starspot_face,
     }
 }
 
@@ -1099,7 +1113,8 @@ fn zone_rows<R: Real, E: Extras>(
             let (t_out, t_own) = (o.ln_t.exp(), own.ln_t.exp());
             let face =
                 face_in(&o, &own, t_out, t_own, z.dm_out, z.dm, z.m_face)
-                    .with_gradr_factor(z.gradr_factor);
+                    .with_gradr_factor(z.gradr_factor)
+                    .with_starspot(z.starspot_face);
             let (fc, _) = face_mlt(&face, z, z.tdc.as_ref(), own.ln_t)?;
             let p_face = face.p;
             let r = own.ln_r.exp();
@@ -1761,6 +1776,17 @@ pub struct StarStructure {
     /// The atmosphere's microphysics, for the `T_tau` opacity choices
     /// that need it ([`crate::surface_solve`]).
     pub atm_micro: Option<crate::surface_solve::AtmMicro>,
+    /// Optional starspot settings (`do_starspots`, `fspot`, `xspot`).
+    pub starspots: Option<crate::mlt::Starspots>,
+    /// True while evolving a relaxation (`s% doing_relax`).
+    pub doing_relax: bool,
+    /// True until the first step of the run is accepted
+    /// (`s% doing_first_model_of_run`).
+    pub first_model_of_run: bool,
+    /// Per-step precomputed `PB_i` for `starspot_tweak_gradr`. MESA recomputes
+    /// `PB_i` on every Newton iterate; here it is fixed at the start of the
+    /// step for solver smoothness.
+    starspot_pb_i: Option<f64>,
     /// The model-atmosphere tables, for a table boundary
     /// ([`crate::surface_table`]).
     pub atm_tables: Option<Arc<dyn crate::surface_table::AtmTableSource>>,
@@ -1799,8 +1825,9 @@ pub struct StarStructure {
     pub diffusion_heat: f64,
     /// The try's source from [`Self::diffusion_heat`] per cell, plus the
     /// white-dwarf sedimentation heating
-    /// ([`StepProducts::eps_wd_sedimentation`]) when on (erg g^-1 s^-1;
-    /// empty: none).
+    /// ([`StepProducts::eps_wd_sedimentation`]) when on, plus phase
+    /// separation's source ([`StepProducts::eps_phase_separation`]) when
+    /// on (erg g^-1 s^-1; empty: none).
     eps_diffusion: Vec<f64>,
     /// MESA's irradiation ([`crate::irradiation`]); off by default.
     pub irradiation: crate::irradiation::Irradiation,
@@ -1838,6 +1865,10 @@ pub struct StarStructure {
     /// iterate ([`crate::mesa_limits::BurnPowers`]), for
     /// [`crate::mesa_limits::MesaLimits`] (`None`: the limits are off).
     pub burn_powers: Option<crate::mesa_limits::PowerSlot>,
+    /// Where each network evaluation writes `eps_nuc` and the pressure
+    /// scale height per cell ([`crate::mesa_limits::EpsNucSnapshot`]),
+    /// for `check_dlog_eps_nuc_change` (`None`: the limit is off).
+    pub eps_nuc_state: Option<crate::mesa_limits::EpsNucSlot>,
     /// With the response corrector: the last composition pass's record
     /// ([`crate::response::structure_eps`]) replaces the network's
     /// `eps_nuc` and its partials (`#2226`).
@@ -2165,6 +2196,10 @@ impl StarStructure {
             surface: Surface::Grey,
             atm_micro: None,
             atm_tables: None,
+            starspots: None,
+            doing_relax: false,
+            first_model_of_run: false,
+            starspot_pb_i: None,
             atm_memo: AtmMemo::default(),
             kap_start_surface: f64::NAN,
             network,
@@ -2190,6 +2225,7 @@ impl StarStructure {
             eps_nuc_factor: 1.0,
             lnuc_div_l: None,
             burn_powers: None,
+            eps_nuc_state: None,
             burn_record: None,
             burn_scheme: None,
             op_split: None,
@@ -2249,6 +2285,7 @@ impl StarStructure {
     fn network_at<P: MathPolicy>(
         &self,
         trial: &State,
+        ln_p: &[f64],
         scratch: &mut StructureScratch,
         work: &mut CostCounters,
     ) -> Result<(), SolveError> {
@@ -2320,6 +2357,42 @@ impl StarStructure {
                     f.val[k] = avg[k];
                     f.d_ln_rho[k] = 0.0;
                     f.d_ln_t[k] = 0.0;
+                }
+            }
+        }
+        if let Some(slot) = &self.eps_nuc_state {
+            let nz = trial.n_zones();
+            if ln_p.len() >= nz {
+                // MESA's pressure scale height at face `k` (`mlt.rs`
+                // `gradr_hp`, linear mass interpolation for `k >= 1`).
+                let mut scale_height = Vec::with_capacity(nz);
+                let mut m_face: f64 =
+                    trial.dm.iter().take(nz).sum::<f64>() + trial.inner.m;
+                for k in 0..nz {
+                    let (p_face, rho_face) = if k == 0 {
+                        (Exact::exp(ln_p[0]), Exact::exp(trial.ln_rho[0]))
+                    } else {
+                        m_face -= trial.dm[k - 1];
+                        let denom = trial.dm[k - 1] + trial.dm[k];
+                        let wo = trial.dm[k] / denom;
+                        let wi = trial.dm[k - 1] / denom;
+                        let p = wo * Exact::exp(ln_p[k - 1])
+                            + wi * Exact::exp(ln_p[k]);
+                        let rho = wo * Exact::exp(trial.ln_rho[k - 1])
+                            + wi * Exact::exp(trial.ln_rho[k]);
+                        (p, rho)
+                    };
+                    let r_face = Exact::exp(trial.ln_r[k]);
+                    let g_face = G * m_face / (r_face * r_face);
+                    let h1 = p_face / (rho_face * g_face);
+                    let h2 = (p_face / G).sqrt() / rho_face;
+                    scale_height.push(if h2 < h1 { h2 } else { h1 });
+                }
+                if let Ok(mut g) = slot.lock() {
+                    *g = Some(crate::mesa_limits::EpsNucSnapshot {
+                        eps_nuc: scratch.net.eps_nuc.val.clone(),
+                        scale_height,
+                    });
                 }
             }
         }
@@ -2453,6 +2526,13 @@ impl StarStructure {
             sticky: self.sticky.is_latched(k),
             fp: self.rot_fp.get(k).copied(),
             gradr_factor: self.rot_gradr.get(k).copied().unwrap_or(1.0),
+            starspots: self.starspots,
+            starspot_face: self.starspots.zip(self.starspot_pb_i).map(
+                |(sp, pb_i)| crate::mlt::StarspotFace {
+                    fspot: sp.fspot,
+                    pb_i,
+                },
+            ),
             excess: self.excess_held,
         }
     }
@@ -2570,6 +2650,10 @@ impl StarStructure {
         let xa: Vec<f64> = (0..ns).map(|i| trial.x.get(i, 0)).collect();
         let (lum, ln_r, m) =
             (trial.lum[0], trial.ln_r[0], self.m_face[0] + trial.inner.m);
+        let lum_atm = match self.starspots {
+            Some(sp) => lum / crate::mlt::starspot_alp(sp.fspot, sp.xspot),
+            None => lum,
+        };
         let key: Vec<u64> = [
             lum,
             ln_r,
@@ -2596,7 +2680,7 @@ impl StarStructure {
         let tau = match table {
             None => Some(s.tau_surf()),
             Some(t) => {
-                let e = self.table_part(&t, &xa, lum, ln_r, m);
+                let e = self.table_part(&t, &xa, lum_atm, ln_r, m);
                 out.table = Some(e);
                 match e {
                     Ok(e) if e.alfa[0] != 0.0 => Some(e.tau_base),
@@ -2621,7 +2705,7 @@ impl StarStructure {
                         &s,
                         tau,
                         (errtol, max_iters),
-                        lum,
+                        lum_atm,
                         ln_r,
                         m,
                         &cell,
@@ -2633,7 +2717,7 @@ impl StarStructure {
                         &s,
                         tau,
                         (errtol, max_steps),
-                        lum,
+                        lum_atm,
                         ln_r,
                         m,
                         &cell,
@@ -3129,7 +3213,8 @@ impl StarStructure {
                     z.dm,
                     z.m_face,
                 )
-                .with_gradr_factor(z.gradr_factor);
+                .with_gradr_factor(z.gradr_factor)
+                .with_starspot(z.starspot_face);
                 face_mlt(&face, &z, z.tdc.as_ref(), own.ln_t)
                     .map(|(f, c)| (face.p.val(), f, c))
                     .map_err(|e| failure(e, k))
@@ -3251,7 +3336,8 @@ impl StarStructure {
                     z.dm,
                     z.m_face,
                 )
-                .with_gradr_factor(z.gradr_factor);
+                .with_gradr_factor(z.gradr_factor)
+                .with_starspot(z.starspot_face);
                 face_mlt(&face, &z, z.tdc.as_ref(), own.ln_t)
                     .map_err(|e| failure(e, k))?
                     .1
@@ -3293,7 +3379,8 @@ impl StarStructure {
                 z.dm,
                 z.m_face,
             )
-            .with_gradr_factor(z.gradr_factor);
+            .with_gradr_factor(z.gradr_factor)
+            .with_starspot(z.starspot_face);
             let class = face_mlt(&face, &z, z.tdc.as_ref(), own.ln_t)
                 .map_err(|e| failure(e, k))?
                 .1;
@@ -3390,7 +3477,8 @@ impl StarStructure {
                 z.dm,
                 z.m_face,
             )
-            .with_gradr_factor(z.gradr_factor);
+            .with_gradr_factor(z.gradr_factor)
+            .with_starspot(z.starspot_face);
             let (f, _) = face_mlt(&face, &z, z.tdc.as_ref(), own.ln_t)
                 .map_err(|e| failure(e, k))?;
             let gate =
@@ -3417,6 +3505,7 @@ impl Component for StarStructure {
     }
 
     fn on_accept(&mut self, accepted: &State) {
+        self.first_model_of_run = false;
         // Clear the try-scoped cache only; `run.rs` still reads `eps_mdot_out`
         // after `engine.commit()` returns.
         self.try_eps_mdot = None;
@@ -3971,6 +4060,27 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
                 }
             }
         }
+        if !products.eps_phase_separation.is_empty() {
+            // Phase separation's source enters `others` after the
+            // diffusion terms (`star/private/hydro_energy.f90:261-262`).
+            let ps = &products.eps_phase_separation;
+            if ps.len() != nz {
+                return Err(EngineError::Component {
+                    component: "star-structure",
+                    message: format!(
+                        "eps_phase_separation has {} cells, the trial {nz}",
+                        ps.len()
+                    ),
+                });
+            }
+            if self.eps_diffusion.is_empty() {
+                self.eps_diffusion.extend_from_slice(ps);
+            } else {
+                for (e, p) in self.eps_diffusion.iter_mut().zip(ps) {
+                    *e += p;
+                }
+            }
+        }
         self.take_live();
         self.m_above.clear();
         if self.irradiation.is_on() {
@@ -4148,6 +4258,13 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
 
     /// Evaluates the network once per iterate, for the residual and the
     /// Jacobian, over the whole star.
+    /// The gradr latch and the TDC hold start over, as at the start of the
+    /// solve ([`StarStructure::prepare_structure`]).
+    fn restart_solve(&self) {
+        self.sticky.restart();
+        self.tdc_hold.restart();
+    }
+
     fn prepare_iterate<E: Extras>(
         &self,
         ctx: &AssemblyCtx<'_, E>,
@@ -4157,7 +4274,12 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
         let _timer = timers::guard(Slot::Net);
         self.sticky.begin_evaluation();
         self.tdc_hold.begin_evaluation();
-        self.network_at::<P>(ctx.trial, scratch, work)?;
+        self.network_at::<P>(
+            ctx.trial,
+            &ctx.derived.eos.ln_p.val,
+            scratch,
+            work,
+        )?;
         if let Some(slot) = &self.plan_iterate {
             let (d, t) = (ctx.derived, ctx.trial);
             if let Ok(mut g) = slot.lock() {
@@ -4522,6 +4644,47 @@ impl<P: MathPolicy> Physics<P> for StarStructure {
             })?;
         }
         self.prepare_excess(state, derived);
+        self.starspot_pb_i = None;
+        if let Some(sp) = self.starspots {
+            if !self.doing_relax && !self.first_model_of_run {
+                let ns = state.x.n_species();
+                let xa0: Vec<f64> =
+                    (0..ns).map(|i| state.x.get(i, 0)).collect();
+                let rho0 = spyres_math::exp(state.ln_rho[0]);
+                let mu0 = match self.eos.fast() {
+                    Some(fast) => fast
+                        .eval_zone(state.ln_rho[0], state.ln_t[0], &xa0, 0)
+                        .map(|z| z.res[spyres_eos::I_MU])
+                        .map_err(|e| EngineError::Component {
+                            component: "star-structure",
+                            message: format!("starspots EOS mu(0): {e}"),
+                        })?,
+                    None => {
+                        return Err(EngineError::Component {
+                            component: "star-structure",
+                            message: "starspots needs FastEos for mu(0)"
+                                .to_owned(),
+                        });
+                    }
+                };
+                if !(mu0.is_finite() && mu0 > 0.0) {
+                    return Err(EngineError::Component {
+                        component: "star-structure",
+                        message: format!(
+                            "starspots: invalid EOS mu(0) = {mu0:e}"
+                        ),
+                    });
+                }
+                let r0 = spyres_math::exp(state.ln_r[0]);
+                self.starspot_pb_i = Some(crate::mlt::starspot_pb_i(
+                    rho0,
+                    mu0,
+                    r0,
+                    state.lum[0],
+                    sp.xspot,
+                ));
+            }
+        }
         if let Some(h) = &self.tdc_shared {
             h.lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)

@@ -808,6 +808,15 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> NonlinearSystem
         self.trial.n_zones()
     }
 
+    fn restart(&mut self) {
+        self.physics.restart_solve();
+        if let Some(t) = self.transport {
+            t.restart_solve();
+        }
+        self.mesh.restart_solve();
+        self.burn.restart_solve();
+    }
+
     fn evaluate(
         &mut self,
         x: &[f64],
@@ -907,6 +916,8 @@ pub struct Engine<P: MathPolicy, R: Recipe<P>, E: Extras> {
     retries: RetryCounts,
     redos: u64,
     eval_backoffs: u64,
+    /// Newton second attempts made and converged over the run.
+    second_attempts: (u64, u64),
     /// Each rolled-back try of the current step: its step (s) and cause,
     /// in order ([`Engine::step_rejections`]).
     step_rejections: Vec<(f64, RetryCause)>,
@@ -1043,6 +1054,7 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             retries: RetryCounts::default(),
             redos: 0,
             eval_backoffs: 0,
+            second_attempts: (0, 0),
             step_rejections: Vec::new(),
             _policy: PhantomData,
         };
@@ -1323,6 +1335,13 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
     #[must_use]
     pub const fn eval_backoffs(&self) -> u64 {
         self.eval_backoffs
+    }
+
+    /// Newton second attempts with backtracking so far over the run, and
+    /// how many of them converged (`#2382`).
+    #[must_use]
+    pub const fn second_attempts(&self) -> (u64, u64) {
+        self.second_attempts
     }
 
     /// The confidence report so far: every step accepted with an error
@@ -2449,6 +2468,7 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             remap_term,
             structure_solves,
             eval_backoffs,
+            second_attempts,
             x_low,
             ..
         } = self;
@@ -2527,6 +2547,9 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
                     work,
                 );
                 *eval_backoffs += newton.take_eval_backoffs();
+                let (made, converged) = newton.take_second_attempts();
+                second_attempts.0 += made;
+                second_attempts.1 += converged;
                 res?
             };
             terms.push(outcome.error);

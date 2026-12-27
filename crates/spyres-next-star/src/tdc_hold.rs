@@ -141,6 +141,21 @@ impl TdcHold {
         self.evals.store(0, Ordering::Relaxed);
     }
 
+    /// Clears the record and the evaluation count without a summary: the
+    /// solve starts over from the same start (`#2382`).
+    pub fn restart(&self) {
+        if !self.on {
+            return;
+        }
+        if let Ok(f) = self.faces.read() {
+            for (l, s) in f.last.iter().zip(&f.switches) {
+                l.store(UNSEEN, Ordering::Relaxed);
+                s.store(0, Ordering::Relaxed);
+            }
+        }
+        self.evals.store(0, Ordering::Relaxed);
+    }
+
     /// Whether face `k` is held radiative in this solve.
     #[must_use]
     pub fn is_held(&self, k: usize) -> bool {

@@ -128,6 +128,12 @@ pub trait RowContributor<P: MathPolicy> {
         Ok(())
     }
 
+    /// Clears the state the contributor keeps from one Newton evaluation
+    /// of a solve to the next (latches, evaluation counts), so that a
+    /// second attempt of the same solve starts as the first did (`#2382`).
+    /// The default keeps no such state.
+    fn restart_solve(&self) {}
+
     /// Per-iterate preparation shared by the residual and the Jacobian at
     /// the iterate in `ctx`: fills `scratch`.
     ///

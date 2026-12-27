@@ -527,6 +527,7 @@ fn face(t: f64, rho: f64, kap: f64, gr: f64, g: f64) -> FaceIn<P> {
         r: c(1e11),
         lum: c(lum),
         gradr_factor: g,
+        starspot: None,
     }
 }
 

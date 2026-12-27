@@ -42,6 +42,7 @@ use spyres_next_num::{CostCounters, MathPolicy};
 
 use super::star_step::{diffuse, DiffusionCall, DiffusionSetup};
 use crate::mixing::ConvectiveMixing;
+use crate::phase_separation::PhaseSeparation;
 
 /// What diffusion needs besides the mixing.
 #[derive(Debug, Clone)]
@@ -126,6 +127,9 @@ pub struct MixingAndDiffusion {
     /// The sedimentation heating of this try's call
     /// ([`super::star_step::DiffusionCall::eps_wd_sedimentation`]).
     eps_wd: Vec<f64>,
+    /// Phase separation on crystallisation, run at the premix stage
+    /// (MESA's order, `evolve.f90:609-630`; `None`: off).
+    pub phase_separation: Option<PhaseSeparation>,
 }
 
 impl MixingAndDiffusion {
@@ -142,7 +146,18 @@ impl MixingAndDiffusion {
             carry: None,
             eps: Vec::new(),
             eps_wd: Vec::new(),
+            phase_separation: None,
         }
+    }
+
+    /// With phase separation `ps` at the premix stage.
+    #[must_use]
+    pub fn with_phase_separation(
+        mut self,
+        ps: Option<PhaseSeparation>,
+    ) -> Self {
+        self.phase_separation = ps;
+        self
     }
 }
 
@@ -181,6 +196,9 @@ impl Component for MixingAndDiffusion {
         self.mixing.on_accept(accepted);
         self.diffused = None;
         self.eps.clear();
+        if let Some(ps) = &mut self.phase_separation {
+            ps.accept();
+        }
         if let Some(d) = &self.diffusion {
             if let Ok(mut c) = d.calls.lock() {
                 c.clear();
@@ -198,22 +216,39 @@ impl Component for MixingAndDiffusion {
         self.mixing.on_reject();
         self.diffused = None;
         self.eps.clear();
+        if let Some(ps) = &mut self.phase_separation {
+            ps.reject();
+        }
     }
 
     /// The mixing's snapshot; with diffusion on, the carried first
-    /// sub-call (NaN: none) in front of it.
+    /// sub-call (NaN: none) in front of it; with phase separation on, the
+    /// accepted crystal core's boundary mass in front of those.
     fn snapshot(&self) -> Vec<f64> {
         let mixing = self.mixing.snapshot();
-        if self.diffusion.is_none() {
+        if self.diffusion.is_none() && self.phase_separation.is_none() {
             return mixing;
         }
-        let mut v = Vec::with_capacity(mixing.len() + 1);
-        v.push(self.carry.unwrap_or(f64::NAN));
+        let mut v = Vec::with_capacity(mixing.len() + 2);
+        if let Some(ps) = &self.phase_separation {
+            v.push(ps.boundary_accepted);
+        }
+        if self.diffusion.is_some() {
+            v.push(self.carry.unwrap_or(f64::NAN));
+        }
         v.extend(mixing);
         v
     }
 
     fn restore(&mut self, data: &[f64]) -> Result<(), String> {
+        let mut data = data;
+        if let Some(ps) = &mut self.phase_separation {
+            let (&b, rest) = data
+                .split_first()
+                .ok_or("phase separation: the snapshot has no boundary mass")?;
+            ps.restore(b);
+            data = rest;
+        }
         if self.diffusion.is_none() {
             return self.mixing.restore(data);
         }
@@ -241,7 +276,37 @@ impl<P: MathPolicy> Transport<P> for MixingAndDiffusion {
         dt: f64,
         _work: &mut CostCounters,
     ) -> Result<(), EngineError> {
-        self.mixing.premix::<P>(state, derived, dt)
+        self.mixing.premix::<P>(state, derived, dt)?;
+        let Some(ps) = &mut self.phase_separation else {
+            return Ok(());
+        };
+        if self.mixing.premix.is_some() {
+            return Err(EngineError::Component {
+                component: "star-phase-separation",
+                message: "phase separation after premixing needs the microphysics after premixing, which is not built".to_owned(),
+            });
+        }
+        let r = ps.run::<P>(state, derived, self.mixing.conv, dt).map_err(
+            |message| EngineError::Component {
+                component: "star-phase-separation",
+                message,
+            },
+        )?;
+        crate::diag::set(
+            "phase_separation",
+            format!(
+                "{} moved, {} mixed, boundary {:.6} Msun; {} solves (MESA's order {}), {} EOS and {} opacity calls; eps_phase_separation dm dt {:e} erg",
+                r.moved,
+                r.mixed,
+                r.boundary_mass / crate::consts::M_SUN,
+                r.solves,
+                r.mesa_solves,
+                r.eos_calls,
+                r.kap_calls,
+                r.energy
+            ),
+        );
+        Ok(())
     }
 
     fn split_step(
@@ -339,6 +404,12 @@ impl<P: MathPolicy> Transport<P> for MixingAndDiffusion {
         }
         if !self.eps_wd.is_empty() {
             out.eps_wd_sedimentation.clone_from(&self.eps_wd);
+        }
+        if let Some(ps) = &self.phase_separation {
+            if !ps.eps().is_empty() {
+                out.eps_phase_separation.clear();
+                out.eps_phase_separation.extend_from_slice(ps.eps());
+            }
         }
     }
 

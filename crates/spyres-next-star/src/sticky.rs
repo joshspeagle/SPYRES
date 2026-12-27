@@ -112,6 +112,15 @@ impl GradrSticky {
         }
     }
 
+    /// Clears every flag and the evaluation count, keeping whether the
+    /// rule holds: the solve starts over from the same start (`#2382`).
+    pub fn restart(&self) {
+        self.evals.store(0, Ordering::Relaxed);
+        for b in &self.latched {
+            b.store(false, Ordering::Relaxed);
+        }
+    }
+
     /// Whether the rule holds in this solve.
     #[must_use]
     pub const fn active(&self) -> bool {
@@ -198,6 +207,26 @@ mod tests {
         assert_eq!(s.n_latched(), 0);
         evaluate(&s, &[n, n, n]);
         assert_eq!(s.n_latched(), 0);
+    }
+
+    #[test]
+    fn a_restart_clears_the_latches_and_the_count_as_a_new_solve_does() {
+        let mut s = GradrSticky::new(true, 1e99);
+        s.start_solve(&[20.0; 3], 3);
+        let (n, c) = (MixClass::None, MixClass::Convective);
+        for _ in 0..5 {
+            evaluate(&s, &[n, c, n]);
+        }
+        assert_eq!(s.n_latched(), 2);
+        s.restart();
+        assert!(s.active() && s.n_latched() == 0 && !s.latching());
+        // Evaluations 1-4 of the restarted solve latch nothing again.
+        for _ in 0..4 {
+            evaluate(&s, &[n, n, n]);
+        }
+        assert_eq!(s.n_latched(), 0);
+        evaluate(&s, &[n, c, c]);
+        assert_eq!(s.n_latched(), 1);
     }
 
     #[test]

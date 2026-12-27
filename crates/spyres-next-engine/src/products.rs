@@ -71,6 +71,10 @@ pub struct StepProducts {
     /// try, per cell (erg g^-1 s^-1; MESA's `eps_WD_sedimentation`). Empty
     /// when off.
     pub eps_wd_sedimentation: Vec<f64>,
+    /// The energy equation's source from phase separation on
+    /// crystallisation over the try, per cell (erg g^-1 s^-1). Empty when
+    /// off or when nothing separated.
+    pub eps_phase_separation: Vec<f64>,
     /// Where each cell's material came from, when a mass-change stage of
     /// the try reported it ([`crate::mesh::Mesh::take_mass_map`]).
     pub mass_map: Option<crate::mesh::MassMap>,
@@ -85,6 +89,7 @@ impl StepProducts {
         self.eps_split_burn.clear();
         self.eps_diffusion.clear();
         self.eps_wd_sedimentation.clear();
+        self.eps_phase_separation.clear();
         self.mass_map = None;
     }
 
@@ -101,6 +106,7 @@ impl StepProducts {
             ("eps_split_burn", self.eps_split_burn.len()),
             ("eps_diffusion", self.eps_diffusion.len()),
             ("eps_wd_sedimentation", self.eps_wd_sedimentation.len()),
+            ("eps_phase_separation", self.eps_phase_separation.len()),
         ] {
             if len != 0 && len != n_zones {
                 return Err(format!(

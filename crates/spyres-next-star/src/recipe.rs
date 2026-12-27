@@ -148,6 +148,20 @@ pub struct SpecialRates {
     /// Where the table files are looked for first (the case's work
     /// directory).
     pub dir: Option<std::path::PathBuf>,
+    /// MESA's `rate_tables_dir` when set to a non-default directory
+    /// holding `rate_list.txt` and/or `weak_rate_list.txt`.
+    pub rate_tables_dir: Option<std::path::PathBuf>,
+}
+
+impl SpecialRates {
+    /// Whether no special rate tables, factors, or local rate table
+    /// directory are configured.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.tables.is_empty()
+            && self.factors.is_empty()
+            && self.rate_tables_dir.is_none()
+    }
 }
 
 /// Settings of one run.
@@ -234,6 +248,13 @@ pub struct StarConfig {
     /// an iterate whose residual RMS exceeds this many times the previous
     /// one has its correction halved. `None`: off.
     pub newton_backtrack: Option<f64>,
+    /// Growth limit of Newton's second attempt
+    /// ([`spyres_next_engine::ModularNewton::with_second_attempt`],
+    /// `#2382`): a solve without backtracking that fails is solved again
+    /// from the same start with backtracking at this limit before the try
+    /// is rejected. Solves that converge at once are unchanged. `None`:
+    /// off. Default `Some(2.0)`.
+    pub newton_second_attempt: Option<f64>,
     /// Floor of the relative abundance change (mass fraction).
     pub x_floor: f64,
     /// Burn and mix in one implicit solve ([`crate::compose`]) instead of
@@ -286,7 +307,12 @@ pub struct StarConfig {
     /// driver supplying per-try [`spyres_next_engine::mesh::MassRate`] via
     /// [`spyres_next_engine::Engine::set_mass_rate`]).
     pub external_mass_change: bool,
-    /// Mass-adjustment mesh rule used by [`WindMesh`].
+    /// Mass-adjustment mesh rule used by [`WindMesh`]. Default
+    /// [`WindMassRule::MesaThreeRegion`](crate::wind_mesh::WindMassRule::MesaThreeRegion),
+    /// MESA's `revise_q_and_dq`, which every mass change in MESA takes
+    /// (`adjust_mass.f90:607-832`), `relax_mass` included. The thick-layer
+    /// rule moved every cell down to the core with the surface and was
+    /// left only where `eps_mdot_factor` was zero (`#2382`).
     pub wind_mass_rule: crate::wind_mesh::WindMassRule,
     /// Scale factor on MESA's mass-change energy heating term (`eps_mdot`,
     /// `0.0` default so prior runs remain bit-identical; `1.0` enables full
@@ -391,6 +417,12 @@ pub struct StarConfig {
     /// `false` (default): the start is a state taken later in a run, which
     /// MESA remeshes as any step.
     pub first_model_of_run: bool,
+    /// MESA's `do_starspots` (`controls.defaults:4771`, default `.false.`).
+    pub do_starspots: bool,
+    /// Starspot filling factor `fspot` (`0.0..=1.0`, default `0.0`).
+    pub fspot: f64,
+    /// Starspot temperature contrast `xspot` (`0.5..=1.0`, default `1.0`).
+    pub xspot: f64,
     /// Lab (`#2225`): plan the mesh by MESA's planner
     /// ([`crate::remesh::StarMesh::mesa_planner`]); `false` by default.
     pub mesh_mesa_planner: bool,
@@ -526,6 +558,11 @@ pub struct StarConfig {
     /// ([`crate::premix`], `#2225`; `None`: off, as MESA's default
     /// `do_conv_premix`).
     pub premix: Option<crate::premix::PremixSettings>,
+    /// MESA's phase separation on crystallisation at the premix stage
+    /// ([`crate::phase_separation`], `#2225`; `None`: off, as MESA's
+    /// default `do_phase_separation`).
+    pub phase_separation:
+        Option<crate::phase_separation::PhaseSeparationSettings>,
     /// Counts of the lab safeguards, shared by every component built from
     /// this configuration ([`crate::safeguards`]).
     pub safeguards: crate::safeguards::Safeguards,
@@ -665,6 +702,11 @@ pub struct StarConfig {
     /// The case's special rate tables and factors (`#2225`, empty by
     /// default).
     pub special_rates: SpecialRates,
+    /// Optional special weak-rate tables (`use_special_weak_rates`) and
+    /// Coulomb corrections (`ion_coulomb_corrections`,
+    /// `electron_coulomb_corrections`); `None` by default.
+    pub special_weak_rates:
+        Option<spyres_next_net::provider::SpecialWeakRatesSpec>,
     /// Where the energy equation's start-of-step energy comes from
     /// (default [`StartEnergy::Held`]).
     pub start_energy: StartEnergy,
@@ -906,6 +948,7 @@ impl StarConfig {
             newton_target: 1e-6,
             eval_backoff: EvalBackoff::FirstModelRetry,
             newton_backtrack: None,
+            newton_second_attempt: Some(2.0),
             x_floor: 0.01,
             coupled_composition: true,
             time_lte: false,
@@ -920,7 +963,7 @@ impl StarConfig {
             live: None,
             wind_engine_remap: true,
             external_mass_change: false,
-            wind_mass_rule: crate::wind_mesh::WindMassRule::ThickLayer,
+            wind_mass_rule: crate::wind_mesh::WindMassRule::MesaThreeRegion,
             eps_mdot_factor: 0.0,
             eps_mdot_leak_frac_factor: 1.0,
             remesh: false,
@@ -946,6 +989,9 @@ impl StarConfig {
             boundary_origin: BoundaryOrigin::NewSetupDefault,
             remesh_once: false,
             first_model_of_run: false,
+            do_starspots: false,
+            fspot: 0.0,
+            xspot: 1.0,
             mesh_mesa_planner: false,
             mesh_degenerate: crate::remesh::DegenerateRemap::Pe,
             relax_eps_grav_form: true,
@@ -979,6 +1025,7 @@ impl StarConfig {
             compose_audit: false,
             diffusion: None,
             premix: None,
+            phase_separation: None,
             safeguards: crate::safeguards::Safeguards::default(),
             record_budget: false,
             split_target: 1e-3,
@@ -1030,6 +1077,7 @@ impl StarConfig {
             kap: spyres_next_micro::KapConfig::default(),
             op_mono: None,
             special_rates: SpecialRates::default(),
+            special_weak_rates: None,
             mesa_limits: false,
             mesa_controls: crate::mesa_limits::MesaLimitControls::default(),
             op_split_burn_min_t: None,
@@ -1373,6 +1421,50 @@ impl StarConfig {
         })
     }
 
+    /// MESA's phase separation when it is on, with the run's EOS and
+    /// opacity.
+    ///
+    /// # Panics
+    ///
+    /// When it is on and `eos` has no fast EOS, the network lacks the
+    /// diagram's two species, or the energy form is
+    /// [`crate::physics::EnergyForm::EpsGrav`] (setup errors, found before
+    /// the first step).
+    fn phase_separation_operator(
+        &self,
+        eos: &OracleEos,
+        kap: &OracleKap,
+        net: &StarNetwork,
+    ) -> Option<crate::phase_separation::PhaseSeparation> {
+        use crate::phase_separation::{Diagram, PhaseSeparation};
+        let settings = self.phase_separation?;
+        let (light, heavy) = match settings.diagram {
+            Diagram::Co => ("c12", "o16"),
+            Diagram::ONe => ("o16", "ne20"),
+        };
+        let names = net.species.names();
+        let at = |n: &str| {
+            names.iter().position(|s| s == n).unwrap_or_else(|| {
+                panic!("phase separation needs {n} in the network (phase_separation.f90:74-76)")
+            })
+        };
+        let pair = (at(light), at(heavy));
+        let fast = eos
+            .fast()
+            .expect("phase separation needs the fast EOS")
+            .clone();
+        let mut ps =
+            PhaseSeparation::new(settings, pair, fast, kap.clone(), -1.0)
+                .expect("phase separation's EOS without ion offsets");
+        assert!(
+            self.energy_form != crate::physics::EnergyForm::EpsGrav,
+            "phase separation is not built for EnergyForm::EpsGrav"
+        );
+        ps.local_work =
+            self.energy_form == crate::physics::EnergyForm::LocalWork;
+        Some(ps)
+    }
+
     /// The atmosphere's microphysics when the surface needs it: MESA's
     /// `T_tau` with an opacity other than `'fixed'`.
     ///
@@ -1521,9 +1613,15 @@ impl StarConfig {
             self.mesh_merge_if_dlnr_too_small;
         mesh.controls.no_split_thin = self.mesh_no_split_thin;
         mesh.controls.conv_bdy = self.mesh_conv_bdy;
+        // `delta_log_eps_nuc_limit` / `delta_log_eps_nuc_hard_limit` need
+        // `eps_nuc`, pressure scale heights, convective faces, and
+        // convective boundary locations.
+        let need_eps_nuc_limit =
+            self.mesa_limits && !self.mesa_controls.dlog_eps_nuc_off();
         // The mixing's convective boundaries feed the remesher's
-        // `convective_bdy` mesh function.
-        let conv_bdys = (self.remesh && self.mesh_conv_bdy.is_some())
+        // `convective_bdy` mesh function and `check_dlog_eps_nuc_change`.
+        let conv_bdys = ((self.remesh && self.mesh_conv_bdy.is_some())
+            || need_eps_nuc_limit)
             .then(|| Arc::new(std::sync::Mutex::new(None)));
         mesh.conv_bdys.clone_from(&conv_bdys);
         mesh.controls.xa.clone_from(&self.mesh_xa);
@@ -1552,12 +1650,15 @@ impl StarConfig {
         mesh.mesa_planner = self.remesh && self.mesh_mesa_planner;
         mesh.controls.mesa_min_dq_for_xa = self.mesh_mesa_min_dq_for_xa;
         mesh.controls.max_delta_x_for_merge = self.mesh_max_delta_x_for_merge;
-        let mesa_faces = (mesh.mesa_planner || mesh.mesa_merge).then(|| {
-            self.mesa_faces.as_ref().map_or_else(
-                || Arc::new(std::sync::Mutex::new(Vec::new())),
-                |f| Arc::clone(&f.0),
-            )
-        });
+        let mesa_faces = (mesh.mesa_planner
+            || mesh.mesa_merge
+            || need_eps_nuc_limit)
+            .then(|| {
+                self.mesa_faces.as_ref().map_or_else(
+                    || Arc::new(std::sync::Mutex::new(Vec::new())),
+                    |f| Arc::clone(&f.0),
+                )
+            });
         mesh.mesa_faces.clone_from(&mesa_faces);
         net.attach_eos(&eos);
         let mut composer = self.composer(&net, &mesh.generation);
@@ -1584,6 +1685,8 @@ impl StarConfig {
         composer.op_split.clone_from(&op_split);
         let lnuc_div_l = crate::mesa_limits::lnuc_slot(self.mesa_limits);
         let burn_powers = crate::mesa_limits::power_slot(self.mesa_limits);
+        let eps_nuc_state =
+            crate::mesa_limits::eps_nuc_slot(need_eps_nuc_limit);
         // The face coefficients the step mixed with, for `dX_nuc_drop`.
         let face_sig = self
             .mesa_limits
@@ -1606,6 +1709,7 @@ impl StarConfig {
         };
         let predictive = self.predictive_mixing(&eos, &kap, &net);
         let premix = self.premix_stage(&eos, &kap);
+        let phase_separation = self.phase_separation_operator(&eos, &kap, &net);
         // Under TDC the structure shares its start of the step with the
         // mixing (`#2225`); nothing is created otherwise.
         // Regrowth after a cut by the response corrector (`#2226`).
@@ -1626,6 +1730,12 @@ impl StarConfig {
                 );
                 s.surface_half_cell = self.surface_half_cell;
                 s.surface = self.surface;
+                s.starspots =
+                    self.do_starspots.then_some(crate::mlt::Starspots {
+                        fspot: self.fspot,
+                        xspot: self.xspot,
+                    });
+                s.first_model_of_run = self.first_model_of_run;
                 s.irradiation = self.irradiation;
                 s.live.clone_from(&self.live);
                 s.steps_before_use_tdc = self.steps_before_use_tdc;
@@ -1650,6 +1760,7 @@ impl StarConfig {
                 s.eps_nuc_factor = self.structure_eps_nuc_factor;
                 s.lnuc_div_l.clone_from(&lnuc_div_l);
                 s.burn_powers.clone_from(&burn_powers);
+                s.eps_nuc_state.clone_from(&eps_nuc_state);
                 s.burn_record.clone_from(&composer.burn_record);
                 s.burn_scheme.clone_from(&composer.scheme_record);
                 s.op_split.clone_from(&op_split);
@@ -1697,6 +1808,11 @@ impl StarConfig {
                     &net,
                 )
                 .with_op_split(op_split.clone())
+                .with_eps_nuc_limit(
+                    eps_nuc_state,
+                    mesa_faces.clone(),
+                    conv_bdys.clone(),
+                )
                 .with_regrowth(regrowth.clone().map(|r| (r, regrow_factor))),
             events: NoEvents,
             linear: BlockThomas,
@@ -1709,13 +1825,16 @@ impl StarConfig {
                 self.max_newton_iterations,
             )
             .with_eval_backoff(self.eval_backoff)
-            .with_backtrack(self.newton_backtrack),
+            .with_backtrack(self.newton_backtrack)
+            .with_second_attempt(self.newton_second_attempt),
             splitting: LieSplitting::with_passes(
                 self.has_active_winds() || self.external_mass_change,
                 split_cell,
                 self.passes,
             )
-            .with_premix(self.premix.is_some()),
+            .with_premix(
+                self.premix.is_some() || self.phase_separation.is_some(),
+            ),
             burn: SplitBurn::new(
                 self.coupled_composition,
                 self.x_floor,
@@ -1803,6 +1922,7 @@ impl StarConfig {
                 crate::element_diffusion::transport::MixingAndDiffusion::new(
                     t, diffusion,
                 )
+                .with_phase_separation(phase_separation)
             },
         }
     }
@@ -1877,6 +1997,7 @@ impl StarConfig {
             newton_target,
             eval_backoff,
             newton_backtrack,
+            newton_second_attempt,
             x_floor,
             coupled_composition,
             time_lte,
@@ -1916,6 +2037,9 @@ impl StarConfig {
             boundary_origin,
             remesh_once,
             first_model_of_run,
+            do_starspots,
+            fspot,
+            xspot,
             mesh_mesa_planner,
             mesh_degenerate,
             relax_eps_grav_form,
@@ -1947,6 +2071,7 @@ impl StarConfig {
             compose_audit,
             diffusion,
             premix,
+            phase_separation,
             safeguards: _,
             record_budget,
             split_target,
@@ -2002,6 +2127,7 @@ impl StarConfig {
             op_split_burn_min_t,
             veto,
             special_rates,
+            special_weak_rates,
         } = self;
         let d = |v: &dyn std::fmt::Debug| format!("{v:?}");
         let sched = if schedule.is_empty() {
@@ -2044,6 +2170,7 @@ impl StarConfig {
             ("newton_target", d(newton_target)),
             ("eval_backoff", d(eval_backoff)),
             ("newton_backtrack", d(newton_backtrack)),
+            ("newton_second_attempt", d(newton_second_attempt)),
             ("x_floor", d(x_floor)),
             ("coupled_composition", d(coupled_composition)),
             ("time_lte", d(time_lte)),
@@ -2095,6 +2222,9 @@ impl StarConfig {
             ),
             ("remesh_once", d(remesh_once)),
             ("first_model_of_run", d(first_model_of_run)),
+            ("do_starspots", d(do_starspots)),
+            ("fspot", d(fspot)),
+            ("xspot", d(xspot)),
             ("mesh_mesa_planner", d(mesh_mesa_planner)),
             ("mesh_degenerate", d(mesh_degenerate)),
             ("relax_eps_grav_form", d(relax_eps_grav_form)),
@@ -2126,6 +2256,7 @@ impl StarConfig {
             ("compose_audit", d(compose_audit)),
             ("diffusion", d(diffusion)),
             ("premix", d(premix)),
+            ("phase_separation", d(phase_separation)),
             ("record_budget", d(record_budget)),
             ("split_target", d(split_target)),
             ("cool_wind_full_on_t", d(cool_wind_full_on_t)),
@@ -2171,8 +2302,10 @@ impl StarConfig {
             (
                 "special_rates",
                 format!(
-                    "tables {:?}, factors {:?}",
-                    special_rates.tables, special_rates.factors
+                    "tables {:?}, factors {:?}, rate_tables_dir {:?}",
+                    special_rates.tables,
+                    special_rates.factors,
+                    special_rates.rate_tables_dir
                 ),
             ),
             ("start_energy", d(start_energy)),
@@ -2193,6 +2326,9 @@ impl StarConfig {
         // runs at MESA's default do not change.
         if let Some(om) = op_mono {
             v.push(("op_mono", d(om)));
+        }
+        if let Some(sw) = special_weak_rates {
+            v.push(("special_weak_rates", d(sw)));
         }
         if !skye_phase_mode.is_default() {
             v.push(("skye_phase_mode", d(skye_phase_mode)));

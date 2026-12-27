@@ -358,13 +358,29 @@ impl StarNetwork {
         let sr = &cfg.special_rates;
         // The network file is looked for in the case's work directory
         // first, as MESA does (`net/private/net_initialize.f90:286-302`).
-        let mut net = CompiledNetwork::from_name_with_table_files(
-            &cfg.net_name,
-            &sr.tables,
-            sr.dir.as_deref(),
-            cfg.a21_balance,
-        )
-        .map_err(|e| e.0)?;
+        let mut net = if sr.rate_tables_dir.is_some()
+            || !sr.is_empty()
+            || cfg.special_weak_rates.is_some()
+        {
+            CompiledNetwork::from_name_in_dir_with_local_rates(
+                &cfg.net_name,
+                &sr.tables,
+                sr.dir.as_deref(),
+                sr.rate_tables_dir.as_deref(),
+                cfg.a21_balance,
+                cfg.special_weak_rates.as_ref(),
+            )
+            .map_err(|e| e.0)?
+        } else {
+            CompiledNetwork::from_name_in_dir_with_special_weak(
+                &cfg.net_name,
+                &sr.tables,
+                sr.dir.as_deref(),
+                cfg.a21_balance,
+                cfg.special_weak_rates.as_ref(),
+            )
+            .map_err(|e| e.0)?
+        };
         if !sr.factors.is_empty() {
             net.set_special_rate_factors(&sr.factors).map_err(|e| e.0)?;
         }

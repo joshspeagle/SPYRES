@@ -690,6 +690,12 @@ pub fn run_with(
     if let Some(g) = num("STAR_NEWTON_BACKTRACK")? {
         cfg.newton_backtrack = (g > 0.0).then_some(g);
     }
+    // `STAR_NEWTON_SECOND_ATTEMPT=<g>` (`#2382`): growth limit of the
+    // second attempt with backtracking after a failed solve; `0` turns it
+    // off.
+    if let Some(g) = num("STAR_NEWTON_SECOND_ATTEMPT")? {
+        cfg.newton_second_attempt = (g > 0.0).then_some(g);
+    }
     if let Some(t) = num("STAR_COMPOSE_STOP")? {
         cfg.compose_stop = t;
     }
@@ -1436,11 +1442,13 @@ pub fn run_with(
                 )?;
                 relaxed_start = true;
                 eprintln!(
-                    "relax {}: {} steps, wall {:.2} s ({})",
+                    "relax {}: {} steps, wall {:.2} s ({}); second attempts {} ({} converged)",
                     op.name(),
                     ro.steps,
                     ro.wall_s,
-                    ro.stop
+                    ro.stop,
+                    ro.second_attempts.0,
+                    ro.second_attempts.1
                 );
                 loaded.state = ro.final_state;
                 loaded.dt_next = Some(loaded.state.dt);
@@ -2673,6 +2681,11 @@ pub fn run_with(
         "eval_backoffs {} (mode {:?})",
         res.eval_backoffs, cfg.eval_backoff
     );
+    let _ = writeln!(
+        txt,
+        "newton second attempts {} ({} converged; growth limit {:?}, #2382)",
+        res.second_attempts.0, res.second_attempts.1, cfg.newton_second_attempt
+    );
     // The run record names the time error honestly (`#2226`): the change
     // measure is a next-step limit, so without the local-error estimate
     // there is no time error estimate at all.
@@ -2985,6 +2998,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_NEWTON", Form::Real),
     ("STAR_NEWTON_BACKTRACK", Form::Real),
     ("STAR_NEWTON_BACKTRACK_TRACE", Form::Flag),
+    ("STAR_NEWTON_SECOND_ATTEMPT", Form::Real),
     ("STAR_NEWTON_DEBUG", Form::Text),
     ("STAR_NEWTON_ROWS", Form::Flag),
     ("STAR_ONE", Form::Flag),

@@ -108,9 +108,6 @@ fn refused(key: &str, why: &str) -> Class {
 /// is built, as MESA stops (`:1510-1517, 1525`).
 fn special_rates(name: &str, v: &dyn Values, cfg: &mut StarConfig) -> Class {
     const G: &str = "star_job";
-    if !v.at_default(G, "rate_tables_dir", 1) {
-        return refused(name, "special rates with a local rate_tables_dir");
-    }
     let mut slots = v.set_elements(G, "reaction_for_special_factor");
     slots.extend(v.set_elements(G, "filename_of_special_rate"));
     slots.extend(v.set_elements(G, "special_rate_factor"));
@@ -137,11 +134,9 @@ fn special_rates(name: &str, v: &dyn Values, cfg: &mut StarConfig) -> Class {
         };
         factors.push((r, f));
     }
-    cfg.special_rates = spyres_next_star::recipe::SpecialRates {
-        tables,
-        factors,
-        dir: v.case_dir().map(std::path::Path::to_path_buf),
-    };
+    cfg.special_rates.tables = tables;
+    cfg.special_rates.factors = factors;
+    cfg.special_rates.dir = v.case_dir().map(std::path::Path::to_path_buf);
     let sr = &cfg.special_rates;
     let list = |xs: Vec<String>| {
         if xs.is_empty() {
@@ -268,6 +263,93 @@ fn premix_controls(
         _ => match flag(get(name)) {
             Some(false) => Class::Inert("output control"),
             _ => refused(name, "premixing snapshots are not written"),
+        },
+    })
+}
+
+/// Phase separation on crystallisation (`do_phase_separation`,
+/// `star/private/phase_separation.f90`) and the controls that act with
+/// it, set in `cfg` at once, with the class of `name` (`#2225`); `None`
+/// while it is off (the tables class the controls then).
+fn phase_separation_controls(
+    name: &str,
+    v: &dyn Values,
+    cfg: &mut StarConfig,
+) -> Option<Class> {
+    use spyres_next_star::phase_separation::{
+        Diagram, PhaseSeparationSettings,
+    };
+    const NAMES: [&str; 5] = [
+        "do_phase_separation",
+        "phase_separation_option",
+        "do_phase_separation_heating",
+        "phase_separation_mixing_use_brunt",
+        "phase_separation_no_diffusion",
+    ];
+    let get = |n: &str| v.get("controls", n, 1);
+    if !NAMES.contains(&name) || flag(get("do_phase_separation")) != Some(true)
+    {
+        return None;
+    }
+    let option = text(get("phase_separation_option"));
+    let diagram = match option.as_str() {
+        "CO" => Diagram::Co,
+        "ONe" => Diagram::ONe,
+        _ => {
+            return Some(refused(
+                name,
+                "MESA stops on a phase_separation_option other than 'CO' or 'ONe' (phase_separation.f90:43-49)",
+            ))
+        }
+    };
+    let heating = flag(get("do_phase_separation_heating"))?;
+    let use_brunt = flag(get("phase_separation_mixing_use_brunt"))?;
+    cfg.phase_separation = Some(PhaseSeparationSettings {
+        diagram,
+        heating,
+        use_brunt,
+        min_dq: real(get("min_dq"))?,
+    });
+    Some(match name {
+        "do_phase_separation" => {
+            if flag(get("do_conv_premix")) == Some(true) {
+                refused(
+                    name,
+                    "phase separation after premixing needs the microphysics after premixing, which is not built",
+                )
+            } else if flag(get("calculate_brunt_b")) == Some(false) {
+                refused(
+                    name,
+                    "MESA stops: each moved cell's update computes B (phase_separation.f90:206, 373-377)",
+                )
+            } else {
+                Class::Honoured(
+                    "MESA's phase separation on crystallisation after premixing and before the mixing (evolve.f90:622-630): each cell frozen since the last step takes the Blouin et al. (2021) enrichment, the cell above the released light species, and the liquid above is mixed outward until stable, at fixed P_gas and T with Skye's ion offsets off (phase_separation.f90:53-267); not built: the crystallised and phase-separation no-mixing rules of the mixing (turb_info.f90:143-158) and the remesher's protection of the crystal boundary (mesh_plan.f90:964-972)"
+                        .to_owned(),
+                )
+            }
+        }
+        "phase_separation_option" => Class::Honoured(format!(
+            "the '{option}' phase diagram (phase_separation.f90:269-331)"
+        )),
+        "do_phase_separation_heating" => Class::Honoured(if heating {
+            "eps_phase_separation in the sources (hydro_energy.f90:261-262); against the held start energy and density, the source also gives back the operator's change of e and its work at the start pressure".to_owned()
+        } else {
+            "no eps_phase_separation; against the held start energy and density, the source gives back the operator's change of e and its work at the start pressure".to_owned()
+        }),
+        "phase_separation_mixing_use_brunt" => Class::Honoured(if use_brunt {
+            "outward mixing until the face is Ledoux-stable with the unsmoothed B (phase_separation.f90:247-254)".to_owned()
+        } else {
+            "outward mixing until the mean molecular weight does not fall inward (phase_separation.f90:255-259)".to_owned()
+        }),
+        _ => match flag(get(name)) {
+            Some(false) => Class::Honoured(
+                "MESA's default: diffusion is not cut at the phase-separation mixing".to_owned(),
+            ),
+            _ => refused(
+                name,
+                "the diffusion region cut at the phase-separation mixing (element_diffusion.f90:211-219) is not built",
+            ),
         },
     })
 }
@@ -2023,6 +2105,11 @@ fn accretion_class(name: &str, v: &dyn Values, cfg: &mut StarConfig) -> Class {
 /// Every name the rules below look up, so that a test can check each is a
 /// member of its group (a misspelt name would never match).
 pub const NAMED: &[(&str, &str)] = &[
+    ("controls", "do_phase_separation"),
+    ("controls", "phase_separation_option"),
+    ("controls", "do_phase_separation_heating"),
+    ("controls", "phase_separation_mixing_use_brunt"),
+    ("controls", "phase_separation_no_diffusion"),
     ("controls", "calculate_brunt_b"),
     ("controls", "accrete_same_as_surface"),
     ("controls", "accrete_given_mass_fractions"),
@@ -2276,10 +2363,21 @@ pub const NAMED: &[(&str, &str)] = &[
     ("controls", "star_species_mass_max_limit"),
     ("controls", "star_species_mass_max_limit_iso"),
     ("controls", "do_element_diffusion"),
+    ("controls", "do_starspots"),
+    ("controls", "fspot"),
+    ("controls", "xspot"),
     ("controls", "do_diffusion_heating"),
     ("controls", "do_wd_sedimentation_heating"),
     ("star_job", "change_net"),
     ("star_job", "use_3a_fl87"),
+    ("star_job", "rate_tables_dir"),
+    ("star_job", "rate_cache_suffix"),
+    ("eos", "mass_fraction_limit_for_pc"),
+    ("star_job", "use_special_weak_rates"),
+    ("star_job", "special_weak_states_file"),
+    ("star_job", "special_weak_transitions_file"),
+    ("star_job", "ion_coulomb_corrections"),
+    ("star_job", "electron_coulomb_corrections"),
     ("star_job", "change_initial_net"),
     ("star_job", "new_net_name"),
     ("star_job", "adjust_abundances_for_new_isos"),
@@ -3109,6 +3207,9 @@ pub fn classify(
         if let Some(c) = premix_controls(name, v, cfg) {
             return Some(c);
         }
+        if let Some(c) = phase_separation_controls(name, v, cfg) {
+            return Some(c);
+        }
         if let Some(c) = gradr_sticky_controls(name, v, cfg) {
             return Some(c);
         }
@@ -3172,6 +3273,14 @@ pub fn classify(
             return Some(skye_solid_mixing_rule(&text(get(name)), cfg));
         }
         if group == "eos"
+            && name == "mass_fraction_limit_for_pc"
+            && flag(get("use_pc")) != Some(true)
+        {
+            return Some(Class::Inert(
+                "read only with use_PC = .true. (eos/defaults/eos.defaults:17,20-25, pc/mod.rs:291); use_PC is off",
+            ));
+        }
+        if group == "eos"
             && matches!(
                 name,
                 "logt_lo"
@@ -3215,6 +3324,42 @@ pub fn classify(
                     ))
                 }
             }
+            "rate_cache_suffix" => Some(Class::Inert(
+                "rate cache file suffix only; does not affect physics",
+            )),
+            "rate_tables_dir" => {
+                if at_default(name) {
+                    Some(Class::AtDefault("no local rate_tables_dir"))
+                } else {
+                    let raw = text(get(name));
+                    let trimmed = raw.trim_end();
+                    let p = std::path::Path::new(trimmed);
+                    let resolved = if p.is_relative() {
+                        match v.case_dir() {
+                            Some(d) => d.join(p),
+                            None => p.to_path_buf(),
+                        }
+                    } else {
+                        p.to_path_buf()
+                    };
+                    if !resolved.is_dir() {
+                        return Some(refused(
+                            name,
+                            &format!(
+                                "rate_tables_dir '{}' does not exist or is not a directory",
+                                resolved.display()
+                            ),
+                        ));
+                    }
+                    cfg.special_rates.rate_tables_dir = Some(resolved.clone());
+                    cfg.special_rates.dir =
+                        v.case_dir().map(std::path::Path::to_path_buf);
+                    Some(Class::Borrowed(format!(
+                        "local rate tables from '{}' (rate_list.txt / weak_rate_list.txt)",
+                        resolved.display()
+                    )))
+                }
+            }
             "use_3a_fl87" => match flag(get(name)) {
                 Some(b) => {
                     cfg.use_3a_fl87 = b;
@@ -3226,6 +3371,64 @@ pub fn classify(
                 }
                 None => Some(refused(name, "use_3a_fl87 must be logical")),
             },
+            "use_special_weak_rates"
+            | "special_weak_states_file"
+            | "special_weak_transitions_file"
+            | "ion_coulomb_corrections"
+            | "electron_coulomb_corrections" => {
+                let use_sw = match flag(get("use_special_weak_rates")) {
+                    Some(b) => b,
+                    None => {
+                        return Some(refused(
+                            "use_special_weak_rates",
+                            "use_special_weak_rates must be logical",
+                        ));
+                    }
+                };
+                let ion = text(get("ion_coulomb_corrections"));
+                let electron = text(get("electron_coulomb_corrections"));
+                if let Err(why) =
+                    spyres_next_net::provider::validate_coulomb_options(
+                        &ion, &electron,
+                    )
+                {
+                    return Some(refused(name, &why));
+                }
+                if !use_sw {
+                    const OFF: &str = "used only with use_special_weak_rates = .true. (eval_coulomb.f90 / eval_ecapture.f90)";
+                    return Some(if at_default(name) {
+                        Class::AtDefault(OFF)
+                    } else {
+                        Class::Inert(OFF)
+                    });
+                }
+                let resolve = |raw: String| -> String {
+                    let s = raw.trim_end();
+                    let p = std::path::Path::new(s);
+                    if p.is_relative() {
+                        if let Some(dir) = v.case_dir() {
+                            return dir.join(p).to_string_lossy().into_owned();
+                        }
+                    }
+                    s.to_owned()
+                };
+                let states_file = resolve(text(get("special_weak_states_file")));
+                let transitions_file =
+                    resolve(text(get("special_weak_transitions_file")));
+                cfg.special_weak_rates = Some(
+                    spyres_next_net::provider::SpecialWeakRatesSpec {
+                        states_file: states_file.clone(),
+                        transitions_file: transitions_file.clone(),
+                        ion_coulomb: ion.trim_end().to_owned(),
+                        electron_coulomb: electron.trim_end().to_owned(),
+                    },
+                );
+                Some(Class::Honoured(format!(
+                    "special weak rates (use_special_weak_rates=.true., states={states_file}, transitions={transitions_file}, ion={}, electron={})",
+                    ion.trim_end(),
+                    electron.trim_end()
+                )))
+            }
             "adjust_abundances_for_new_isos" => match flag(get(name)) {
                 Some(b) => Some(Class::Honoured(format!(
                     "set_new_abundances adjust_abundances_for_new_isos = {b} (adjust_xyz.f90)"
@@ -4233,6 +4436,54 @@ pub fn classify(
         }
         "use_gold_tolerances" | "use_gold2_tolerances" => {
             Class::Shortcut(NEWTON_STOP_TEXT.to_owned())
+        }
+        "do_starspots" | "fspot" | "xspot" => {
+            let get = |n: &str| v.get("controls", n, 1);
+            let Some(on) = flag(get("do_starspots")) else {
+                return Some(refused("do_starspots", "must be a logical value"));
+            };
+            if !on {
+                if name == "do_starspots" {
+                    Class::Honoured("starspots off".to_owned())
+                } else {
+                    Class::Inert(
+                        "read only under do_starspots, which is off \
+                         (star/private/starspots.f90:41-102)",
+                    )
+                }
+            } else {
+                let Some(fspot) = real(get("fspot")) else {
+                    return Some(refused(
+                        "fspot",
+                        "must be a real value in [0, 1]",
+                    ));
+                };
+                let Some(xspot) = real(get("xspot")) else {
+                    return Some(refused(
+                        "xspot",
+                        "must be a real value in [0.5, 1]",
+                    ));
+                };
+                if !(fspot.is_finite() && (0.0..=1.0).contains(&fspot)) {
+                    return Some(refused(
+                        "fspot",
+                        "must be finite and in [0.0, 1.0]",
+                    ));
+                }
+                if !(xspot.is_finite() && (0.5..=1.0).contains(&xspot)) {
+                    return Some(refused(
+                        "xspot",
+                        "must be finite and in [0.5, 1.0]",
+                    ));
+                }
+                cfg.do_starspots = true;
+                cfg.fspot = fspot;
+                cfg.xspot = xspot;
+                Class::Honoured(format!(
+                    "MESA's starspots (fspot={fspot}, xspot={xspot}; \
+                     star/private/starspots.f90:41-102)"
+                ))
+            }
         }
         n if NEWTON_STOP.contains(&n) => {
             Class::Shortcut(NEWTON_STOP_TEXT.to_owned())

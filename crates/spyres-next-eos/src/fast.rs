@@ -100,14 +100,17 @@ impl ZoneEos {
 }
 
 /// Whether the fast paths serve `cfg`: the default controls, with either
-/// `Skye` solid mixing rule. Every `Skye` path of the engine takes the
-/// rule from the controls (the solid free energy's mixing term,
-/// `skye_coulomb_solid.f90:332-339`), and no other part of the fast paths
-/// reads it; the weak-coupling cut is checked for `'PC'` only and is off
-/// under `'Ogata'`.
+/// `Skye` solid mixing rule and `Skye`'s ion offsets on or off. Every
+/// `Skye` path of the engine takes the rule from the controls (the solid
+/// free energy's mixing term, `skye_coulomb_solid.f90:332-339`), and no
+/// other part of the fast paths reads it; the weak-coupling cut is checked
+/// for `'PC'` only and is off under `'Ogata'`. The ion offsets
+/// (`Skye_use_ion_offsets`, `skye.f90:272-276`) are read by both of the
+/// engine's `Skye` evaluations ([`crate::skye`]), and by nothing else.
 fn shortcuts_hold(cfg: &EosConfig) -> bool {
     let mut d = EosConfig::default();
     d.skye.skye_solid_mixing_rule = cfg.skye.skye_solid_mixing_rule;
+    d.skye.skye_use_ion_offsets = cfg.skye.skye_use_ion_offsets;
     *cfg == d
 }
 
@@ -178,7 +181,7 @@ impl FastEos {
 
     /// As [`FastEos::new`] with explicit controls. Controls other than the
     /// defaults run every zone through the frozen cascade, except the
-    /// `Skye` solid mixing rule, which the fast paths read
+    /// `Skye` solid mixing rule and ion offsets, which the fast paths read
     /// ([`shortcuts_hold`]).
     ///
     /// # Errors
@@ -229,6 +232,22 @@ impl FastEos {
             table,
             opal_table,
         })
+    }
+
+    /// This EOS with `Skye`'s ion offsets on or off
+    /// (`Skye_use_ion_offsets`), keeping its other controls, phase mode and
+    /// compiled derivatives; MESA's phase separation turns them off
+    /// (`phase_separation.f90:110-111`).
+    ///
+    /// # Errors
+    ///
+    /// As [`FastEos::new`].
+    pub fn with_ion_offsets(&self, on: bool) -> Result<Self, MicroError> {
+        let mut cfg = self.cfg;
+        cfg.skye.skye_use_ion_offsets = on;
+        Ok(Self::with_config(self.chem_id.clone(), cfg)?
+            .with_phase_mode(self.phase_mode)
+            .with_compiled_skye(self.compiled_skye))
     }
 
     /// Replaces the `FreeEOS` table store options (the default comes from

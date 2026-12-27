@@ -87,6 +87,11 @@ pub trait NonlinearSystem {
     /// Unknown layout.
     fn layout(&self) -> &Layout;
 
+    /// Clears what the system keeps from one evaluation of a solve to the
+    /// next, before a second attempt from the same start
+    /// ([`ModularNewton::with_second_attempt`]). The default keeps nothing.
+    fn restart(&mut self) {}
+
     /// Number of zones.
     fn n_zones(&self) -> usize;
 
@@ -275,6 +280,12 @@ pub trait Newton<L: BlockTridiagonalSolver>: Component {
     /// ignores it.
     fn eval_backoff_context(&mut self, _retrying: bool, _first_model: bool) {}
 
+    /// Returns and clears the second attempts made and how many converged
+    /// ([`ModularNewton::with_second_attempt`]); the default has none.
+    fn take_second_attempts(&mut self) -> (u64, u64) {
+        (0, 0)
+    }
+
     /// Returns and clears the count of evaluation back-offs performed during
     /// the last solve (including solves that returned `Err`).
     fn take_eval_backoffs(&mut self) -> u64 {
@@ -373,7 +384,27 @@ pub struct ModularNewton<L: BlockTridiagonalSolver, T, U, G> {
     backtrack: Option<f64>,
     /// Iterations of the last solve whose step was shortened by it.
     last_backtracks: u64,
+    /// Growth limit of the second attempt
+    /// ([`ModularNewton::with_second_attempt`]).
+    second_attempt: Option<f64>,
+    /// Second attempts made and how many converged, since last taken.
+    second_attempts: (u64, u64),
+    /// Whether the running solve is a second attempt, which gives up on a
+    /// stall ([`STALL_WINDOW`]).
+    in_second_attempt: bool,
 }
+
+/// A second attempt ([`ModularNewton::with_second_attempt`]) gives up once
+/// the smallest residual RMS so far is above [`STALL_FACTOR`] times the
+/// smallest RMS of `STALL_WINDOW` iterations earlier (`#2382`). A cost
+/// limit, not a physics choice: it rests on the residual curves of 29
+/// second attempts in seven runs, 5 of them rescues. The window keeps every
+/// rescue, including one whose best residual stood still for six
+/// iterations before it converged (a window of 8 loses it), and ends most
+/// failures, whose residual stands still from the second iteration.
+const STALL_WINDOW: usize = 12;
+/// See [`STALL_WINDOW`].
+const STALL_FACTOR: f64 = 0.9;
 
 impl<L: BlockTridiagonalSolver, T, U, G> ModularNewton<L, T, U, G> {
     /// A solver with no factorization held.
@@ -401,6 +432,9 @@ impl<L: BlockTridiagonalSolver, T, U, G> ModularNewton<L, T, U, G> {
             last_eval_backoffs: 0,
             backtrack: None,
             last_backtracks: 0,
+            second_attempt: None,
+            second_attempts: (0, 0),
+            in_second_attempt: false,
         }
     }
 
@@ -420,6 +454,19 @@ impl<L: BlockTridiagonalSolver, T, U, G> ModularNewton<L, T, U, G> {
     #[must_use]
     pub const fn with_backtrack(mut self, g: Option<f64>) -> Self {
         self.backtrack = g;
+        self
+    }
+
+    /// A second attempt with backtracking: when a solve without
+    /// backtracking fails with a recoverable error, the same system is
+    /// solved again from the same initial iterate (and low parts), with a
+    /// fresh Jacobian and residual backtracking at growth limit `g`
+    /// ([`ModularNewton::with_backtrack`]), before the failure is returned
+    /// (`#2382`). A solve that converges at the first attempt is unchanged
+    /// bit for bit. `None`: off.
+    #[must_use]
+    pub const fn with_second_attempt(mut self, g: Option<f64>) -> Self {
+        self.second_attempt = g;
         self
     }
 
@@ -483,14 +530,16 @@ fn at_iterate(e: SolveError, iteration: u32) -> SolveError {
     }
 }
 
-impl<L, T, U, G> Newton<L> for ModularNewton<L, T, U, G>
+impl<L, T, U, G> ModularNewton<L, T, U, G>
 where
     L: BlockTridiagonalSolver,
     T: Termination,
     U: ReusePolicy,
     G: Globalization,
 {
-    fn solve<S: NonlinearSystem>(
+    /// One attempt of [`Newton::solve`].
+    #[allow(clippy::too_many_lines)]
+    fn solve_once<S: NonlinearSystem>(
         &mut self,
         system: &mut S,
         linear: &mut L,
@@ -532,7 +581,11 @@ where
             last_eval_backoffs,
             backtrack,
             last_backtracks,
+            second_attempt: _,
+            second_attempts: _,
+            in_second_attempt,
         } = self;
+        let mut best: Vec<f64> = Vec::new();
         *last_eval_backoffs = 0;
         *last_backtracks = 0;
         let (retrying, first_model) =
@@ -620,7 +673,20 @@ where
                 }
             }
             if backtrack.is_some() {
-                last_rms = Some(rms_rows(system.layout(), f));
+                let rms = rms_rows(system.layout(), f);
+                last_rms = Some(rms);
+                if *in_second_attempt {
+                    let b = best.last().map_or(rms, |p| p.min(rms));
+                    best.push(b);
+                    let n = best.len();
+                    if n > STALL_WINDOW
+                        && b > STALL_FACTOR * best[n - 1 - STALL_WINDOW]
+                    {
+                        return Err(SolveError::NotConverged {
+                            iterations: iteration,
+                        });
+                    }
+                }
             }
             work.record(WorkEvent::Residual, 1);
             if let Some(zone) = first_non_finite(f, block) {
@@ -687,6 +753,75 @@ where
         Err(SolveError::NotConverged {
             iterations: *max_iterations,
         })
+    }
+}
+
+impl<L, T, U, G> Newton<L> for ModularNewton<L, T, U, G>
+where
+    L: BlockTridiagonalSolver,
+    T: Termination,
+    U: ReusePolicy,
+    G: Globalization,
+{
+    fn solve<S: NonlinearSystem>(
+        &mut self,
+        system: &mut S,
+        linear: &mut L,
+        x: &mut [f64],
+        tol: f64,
+        work: &mut CostCounters,
+    ) -> Result<NewtonOutcome, SolveError> {
+        let second = match (self.second_attempt, self.backtrack) {
+            (Some(g), None) => Some(g),
+            _ => None,
+        };
+        let Some(g) = second else {
+            return self.solve_once(system, linear, x, tol, work);
+        };
+        let (prediction, retry_ctx) = (self.prediction, self.retry_ctx);
+        let x0 = x.to_vec();
+        let lo0 = system.low_parts().map(|l| l.to_vec());
+        let first = self.solve_once(system, linear, x, tol, work);
+        let e = match first {
+            Err(e) if e.is_recoverable() => e,
+            other => return other,
+        };
+        let backoffs = self.last_eval_backoffs;
+        x.copy_from_slice(&x0);
+        if let (Some(lo), Some(lo0)) = (system.low_parts(), lo0.as_deref()) {
+            if lo.len() == lo0.len() {
+                lo.copy_from_slice(lo0);
+            }
+        }
+        system.restart();
+        self.prediction = prediction;
+        self.retry_ctx = retry_ctx;
+        self.factor = None;
+        self.backtrack = Some(g);
+        self.in_second_attempt = true;
+        self.second_attempts.0 += 1;
+        let again = self.solve_once(system, linear, x, tol, work);
+        self.backtrack = None;
+        self.in_second_attempt = false;
+        self.last_eval_backoffs += backoffs;
+        if backtrack_trace() {
+            eprintln!(
+                "newton-second-attempt first {e} -> {}",
+                if again.is_ok() { "converged" } else { "failed" }
+            );
+        }
+        match again {
+            Ok(out) => {
+                self.second_attempts.1 += 1;
+                Ok(out)
+            }
+            // The failure of the plain solve is the one reported.
+            Err(_) => Err(e),
+        }
+    }
+
+    fn take_second_attempts(&mut self) -> (u64, u64) {
+        std::mem::take(&mut self.second_attempts)
     }
 
     fn invalidate(&mut self) {
@@ -1230,6 +1365,100 @@ mod tests {
             x[0]
         );
         assert_eq!(n.last_backtracks(), 0);
+    }
+
+    /// `x^3 - x - 3` (real root near `1.6717`): plain Newton from `0`
+    /// wanders for more than 40 iterations; with backtracking at growth
+    /// limit 2 it converges in 8.
+    fn cubic_b(x: f64) -> f64 {
+        x * x * x - x - 3.0
+    }
+
+    fn cubic_b_jac(x: f64) -> f64 {
+        3.0 * x * x - 1.0
+    }
+
+    #[test]
+    fn second_attempt_with_backtracking_rescues_the_failed_plain_solve() {
+        let mut n = ModularNewton::new(TolStop(0.0), Always, NoLimit, 40)
+            .with_second_attempt(Some(2.0));
+        let mut sys = Scalar::new(cubic_b, cubic_b_jac);
+        let mut x = vec![0.0];
+        let mut w = CostCounters::default();
+        n.solve(&mut sys, &mut ScalarSolver, &mut x, 1e-12, &mut w)
+            .expect("the second attempt converges");
+        assert!(cubic_b(x[0]).abs() <= 1e-12 && x[0] > 1.67 && x[0] < 1.68);
+        assert_eq!(n.take_second_attempts(), (1, 1));
+        assert_eq!(n.take_second_attempts(), (0, 0));
+    }
+
+    #[test]
+    fn second_attempt_gives_up_a_rescue_that_wanders_longer_than_the_window() {
+        // The cubic's backtracked path from 1/2 holds its residual near 0.9
+        // for twelve iterations before it escapes (see the standing
+        // backtrack test above): the stall rule ends the second attempt
+        // first, the price of stopping stalled solves early.
+        let mut n = ModularNewton::new(TolStop(0.0), Always, NoLimit, 40)
+            .with_second_attempt(Some(2.0));
+        let mut sys = Scalar::new(cubic, cubic_jac);
+        let mut x = vec![0.5];
+        let mut w = CostCounters::default();
+        let out = n.solve(&mut sys, &mut ScalarSolver, &mut x, 1e-12, &mut w);
+        assert!(matches!(out, Err(SolveError::NotConverged { .. })));
+        assert_eq!(n.take_second_attempts(), (1, 0));
+    }
+
+    /// A residual that no step changes: Newton never converges and the
+    /// residual never grows.
+    fn flat(_x: f64) -> f64 {
+        1.0
+    }
+
+    fn flat_jac(_x: f64) -> f64 {
+        1.0
+    }
+
+    #[test]
+    fn second_attempt_gives_up_when_its_best_residual_stalls() {
+        let mut n = ModularNewton::new(TolStop(0.0), Always, NoLimit, 40)
+            .with_second_attempt(Some(2.0));
+        let mut sys = Scalar::new(flat, flat_jac);
+        let mut x = vec![0.0];
+        let mut w = CostCounters::default();
+        let out = n.solve(&mut sys, &mut ScalarSolver, &mut x, 1e-12, &mut w);
+        // The plain solve's failure is the one returned.
+        assert!(matches!(
+            out,
+            Err(SolveError::NotConverged { iterations: 40 })
+        ));
+        assert_eq!(n.take_second_attempts(), (1, 0));
+        // 40 plain iterations, then the second attempt stops at iteration
+        // STALL_WINDOW + 1, when its best residual has not fallen below
+        // 0.9 times that of STALL_WINDOW iterations before.
+        assert_eq!(sys.with_jacobian as usize, 40 + super::STALL_WINDOW + 1);
+    }
+
+    #[test]
+    fn second_attempt_leaves_a_converging_solve_bit_identical() {
+        let solve = |second: Option<f64>| {
+            let mut n = ModularNewton::new(TolStop(0.0), Always, NoLimit, 40)
+                .with_second_attempt(second);
+            let mut sys = Scalar::new(cubic, cubic_jac);
+            // From 3 Newton converges to the real root without a cycle.
+            let mut x = vec![3.0];
+            let mut w = CostCounters::default();
+            n.solve(&mut sys, &mut ScalarSolver, &mut x, 1e-12, &mut w)
+                .expect("converges at once");
+            (
+                x[0].to_bits(),
+                sys.residual_only,
+                sys.with_jacobian,
+                n.take_second_attempts(),
+            )
+        };
+        let (plain, with) = (solve(None), solve(Some(2.0)));
+        assert_eq!(plain, with);
+        assert_eq!(with.3, (0, 0));
     }
 
     #[test]
