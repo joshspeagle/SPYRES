@@ -32,7 +32,8 @@ use spyres_turb::{
 
 use crate::error::ToyError as StarError;
 use crate::init_mod::{
-    apply_overrides, LoadedModel, ModHeader, StartOverrides,
+    apply_overrides, apply_remove_initial_center, LoadedModel, ModHeader,
+    StartOverrides,
 };
 use crate::init_zams::resolve_initial_y;
 use crate::species::Species;
@@ -1042,5 +1043,6 @@ pub fn build_pre_ms_model(
         prev_n_shells: None,
     };
     apply_overrides(&mut loaded, &spec.overrides);
+    apply_remove_initial_center(&mut loaded, &spec.overrides)?;
     Ok(loaded)
 }

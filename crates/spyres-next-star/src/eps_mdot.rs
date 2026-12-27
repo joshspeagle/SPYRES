@@ -780,7 +780,9 @@ fn build_face_context(
 /// non-rotating stars without turbulent energy:
 /// `dm[k] * (e[k] + 0.5 * (-G * m_k / r_k - G * m_{k+1} / r_{k+1}) + ke[k])`.
 ///
-/// The inner face of zone `nz - 1` has `m = 0` (`r_center = 0`). When `vel` is
+/// Face masses include the inner boundary's `M_center` and the inner face
+/// of zone `nz - 1` reads `-G M_center / R_center`, 0 at a true centre
+/// (`star_utils.f90:2247-2262`, `#2225` G18). When `vel` is
 /// supplied (`v_flag` face velocities in `cm s^-1`), `ke[k]` is
 /// `0.25 * (v[k]^2 + v[k+1]^2)` (`0.25 * v[nz-1]^2` at the center).
 ///
@@ -791,6 +793,7 @@ pub fn total_energy_profile(
     ln_r: &[f64],
     e: &[f64],
     vel: Option<&[f64]>,
+    (m_center, r_center): (f64, f64),
 ) -> Result<Vec<f64>, StarError> {
     let nz = dm.len();
     if ln_r.len() != nz || e.len() != nz {
@@ -810,10 +813,12 @@ pub fn total_energy_profile(
     let mut profile = Vec::with_capacity(nz);
     for k in 0..nz {
         let r0 = spyres_next_num::Exact::exp(ln_r[k]);
-        let grav0 = -(G * m_face[k] / r0);
+        let grav0 = -(G * (m_face[k] + m_center) / r0);
         let grav1 = if k + 1 < nz {
             let r1 = spyres_next_num::Exact::exp(ln_r[k + 1]);
-            -(G * m_face[k + 1] / r1)
+            -(G * (m_face[k + 1] + m_center) / r1)
+        } else if r_center > 0.0 {
+            -(G * m_center / r_center)
         } else {
             0.0
         };

@@ -443,8 +443,14 @@ fn total_energy_profile_matches_frozen_and_grav_energy() {
     }
     let frozen_prof =
         ref_eval_total_energy_profile(&m).expect("frozen profile");
-    let got_prof = total_energy_profile(&m.dm, &m.ln_r, &m.energy, None)
-        .expect("next total_energy_profile");
+    let got_prof = total_energy_profile(
+        &m.dm,
+        &m.ln_r,
+        &m.energy,
+        None,
+        (m.m_center, m.r_center),
+    )
+    .expect("next total_energy_profile");
     let mut worst_rel = 0.0_f64;
     for (k, (&got, &want)) in got_prof.iter().zip(&frozen_prof).enumerate() {
         let r = rel_err(got, want);
@@ -454,12 +460,13 @@ fn total_energy_profile_matches_frozen_and_grav_energy() {
             "zone {k}: got={got:.16e} want={want:.16e} rel={r:.3e}"
         );
     }
-    let expected_sum: f64 =
-        m.dm.iter()
-            .zip(&m.energy)
-            .map(|(dm, e)| dm * e)
-            .sum::<f64>()
-            + spyres_next_star::physics::grav_energy(&m.dm, &m.ln_r);
+    let expected_sum: f64 = m
+        .dm
+        .iter()
+        .zip(&m.energy)
+        .map(|(dm, e)| dm * e)
+        .sum::<f64>()
+        + spyres_next_star::physics::grav_energy(&m.dm, &m.ln_r, m.m_center);
     let got_sum: f64 = got_prof.iter().sum();
     let sum_rel = rel_err(got_sum, expected_sum);
     assert!(
@@ -467,8 +474,14 @@ fn total_energy_profile_matches_frozen_and_grav_energy() {
         "sum mismatch: got={got_sum:.16e} want={expected_sum:.16e} rel={sum_rel:.3e}"
     );
     // Inconsistent length fails closed.
-    let err = total_energy_profile(&m.dm, &m.ln_r[..m.nz - 1], &m.energy, None)
-        .expect_err("length mismatch must fail");
+    let err = total_energy_profile(
+        &m.dm,
+        &m.ln_r[..m.nz - 1],
+        &m.energy,
+        None,
+        (m.m_center, m.r_center),
+    )
+    .expect_err("length mismatch must fail");
     assert!(err.to_string().contains("inconsistent"), "{err}");
     println!(
         "total_energy_profile worst_rel={worst_rel:.3e} sum_rel={sum_rel:.3e}"
@@ -548,9 +561,14 @@ fn eps_mdot_loss_and_gain_match_frozen_on_revised_three_region_mesh() {
         let delta_m = m.mstar_dot * dt;
         let rev = revise_q_and_dq(&dm_before, &m.ln_t, &dom, delta_m, &ctrl)
             .expect("revise_q_and_dq");
-        let prof_before_next =
-            total_energy_profile(&dm_before, &ln_r_before, &e_before, None)
-                .expect("before");
+        let prof_before_next = total_energy_profile(
+            &dm_before,
+            &ln_r_before,
+            &e_before,
+            None,
+            (m.m_center, m.r_center),
+        )
+        .expect("before");
         let prof_before_frozen =
             ref_eval_total_energy_profile(&m).expect("frozen before");
 
@@ -561,7 +579,7 @@ fn eps_mdot_loss_and_gain_match_frozen_on_revised_three_region_mesh() {
         m.mstar = m.xmstar + m.m_center;
         let mut ln_r_after = ln_r_before.clone();
         let ln_rho: Vec<f64> = m.rho.iter().map(|r| r.ln()).collect();
-        update_radius(&m.dm, &ln_rho, &mut ln_r_after);
+        update_radius(&m.dm, &ln_rho, &mut ln_r_after, m.r_center);
         m.ln_r.clone_from(&ln_r_after);
         for k in 0..m.nz {
             m.r[k] = ln_r_after[k].exp();
@@ -572,9 +590,14 @@ fn eps_mdot_loss_and_gain_match_frozen_on_revised_three_region_mesh() {
             m.m_grav[k] = m.m[k];
             mass_above += m.dm[k];
         }
-        let prof_after_next =
-            total_energy_profile(&m.dm, &m.ln_r, &m.energy, None)
-                .expect("after");
+        let prof_after_next = total_energy_profile(
+            &m.dm,
+            &m.ln_r,
+            &m.energy,
+            None,
+            (m.m_center, m.r_center),
+        )
+        .expect("after");
 
         let frozen_rec = AdjustMassRecord {
             dm_before: dm_before.clone(),

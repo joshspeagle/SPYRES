@@ -563,11 +563,17 @@ fn check_frozen_parity_case(label: &str, mstar_dot_msun_yr: f64) {
     let mid_frac = rev.frac_sub1[1];
     let inner_frac = rev.frac_sub1[2];
 
-    let te_before = total_energy_profile(&st.dm, &st.ln_r, &e_before, None)
-        .expect("te_before");
-    let te_after =
-        total_energy_profile(&rev.dm_target, &st.ln_r, &e_after, None)
-            .expect("te_after");
+    let te_before =
+        total_energy_profile(&st.dm, &st.ln_r, &e_before, None, (0.0, 0.0))
+            .expect("te_before");
+    let te_after = total_energy_profile(
+        &rev.dm_target,
+        &st.ln_r,
+        &e_after,
+        None,
+        (0.0, 0.0),
+    )
+    .expect("te_after");
 
     let fm_r: Vec<f64> = st.ln_r.iter().map(|&v| Exact::exp(v)).collect();
     fm.q.clone_from(&old_q);

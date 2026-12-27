@@ -370,6 +370,18 @@ fn show(v: &ControlValue) -> String {
     }
 }
 
+/// Resolved `&star_job` model-saving request (`save_model_when_terminate`,
+/// `save_model_number`, `save_model_filename`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SaveModelSpec {
+    /// Target path (relative paths are written under the run's output dir).
+    pub filename: String,
+    /// Write the final accepted state on termination.
+    pub when_terminate: bool,
+    /// Write the accepted state at this model number (`> 0`).
+    pub model_number: Option<u64>,
+}
+
 /// A case read from its inlists.
 #[derive(Debug, Clone)]
 pub struct CaseConfig {
@@ -569,6 +581,70 @@ impl CaseConfig {
         &self,
     ) -> Result<Option<start::InitialModelStartRequest>, String> {
         start::parse_initial_model_start_request(&self.report, &self.config)
+    }
+
+    /// `&controls initial_z` as the case resolves it, or `None` when it is
+    /// absent or not a finite number.
+    #[must_use]
+    pub fn initial_z(&self) -> Option<f64> {
+        self.report
+            .lines
+            .iter()
+            .find(|l| l.group == "controls" && l.name == "initial_z")
+            .and_then(|l| {
+                l.value.trim().replace(['D', 'd'], "E").parse::<f64>().ok()
+            })
+            .filter(|z| z.is_finite())
+    }
+
+    /// Parses `&star_job` `save_model_when_terminate`, `save_model_number`,
+    /// and `save_model_filename`. Returns `Ok(None)` when neither trigger is
+    /// active.
+    ///
+    /// # Errors
+    /// Returns an error if a save trigger is active with an empty or
+    /// `'undefined'` filename, or with a malformed `save_model_number`.
+    pub fn save_model_spec(&self) -> Result<Option<SaveModelSpec>, String> {
+        let line = |name: &str| {
+            self.report
+                .lines
+                .iter()
+                .find(|l| l.group == "star_job" && l.name == name)
+                .map(|l| l.value.trim())
+        };
+        let when_terminate = line("save_model_when_terminate")
+            .is_some_and(|v| v.eq_ignore_ascii_case(".true."));
+        let model_number = match line("save_model_number") {
+            None => None,
+            Some(raw) => {
+                let n: i64 = raw.parse().map_err(|e| {
+                    format!("&star_job save_model_number '{raw}': {e}")
+                })?;
+                if n > 0 {
+                    Some(u64::try_from(n).unwrap_or(0))
+                } else {
+                    None
+                }
+            }
+        };
+        if !when_terminate && model_number.is_none() {
+            return Ok(None);
+        }
+        let filename = line("save_model_filename")
+            .map(|s| s.trim_matches('\'').trim_matches('"').trim().to_owned())
+            .unwrap_or_default();
+        if filename.is_empty() || filename.eq_ignore_ascii_case("undefined") {
+            return Err(
+                "&star_job save_model_when_terminate/save_model_number \
+                 requires a defined save_model_filename"
+                    .to_owned(),
+            );
+        }
+        Ok(Some(SaveModelSpec {
+            filename,
+            when_terminate,
+            model_number,
+        }))
     }
 
     /// [`Self::read`], then stops on every refusal whose name is not in

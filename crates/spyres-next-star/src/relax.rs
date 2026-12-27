@@ -419,7 +419,7 @@ pub fn relax<P: MathPolicy>(
     start: State,
     op: &mut dyn RelaxOp,
 ) -> Result<(RelaxOutput, StarConfig), StarError> {
-    crate::run::guard_zero_inner_boundary(&start.inner, 0.0)?;
+    crate::run::guard_inner_boundary(&start.inner, 0.0)?;
     let name = op.name();
     if let Some(why) = op.skip(&start) {
         return Ok((

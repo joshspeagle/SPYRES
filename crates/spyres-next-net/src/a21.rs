@@ -528,6 +528,61 @@ impl A21Program {
         o.deps_drho = er;
     }
 
+    /// `dydt` and `eps_total` alone, bit for bit as [`A21Program::eval`]
+    /// without `jac` forms them, for a right-hand side that reads no
+    /// partial: `dfdt`, `dfdrho`, `deps_dt`, `deps_drho`, `jac` and
+    /// `deps_dy` are left as they were, and only the values of `r` are
+    /// read. A flux skipped by `eval` (zero product `yp` with bounded
+    /// factors, or `phi`, `pt` and `pr` all zero) is skipped here when
+    /// `yp` is zero with bounded values or `phi` is zero: a skipped term
+    /// `c phi` or `q phi` is a zero, which leaves an accumulator that
+    /// starts at `+0.0` and is never `-0.0` unchanged (see `eval`).
+    pub fn eval_values(
+        &self,
+        y: &[f64],
+        r: &A21Rates<'_>,
+        t: f64,
+        o: &mut A21Out,
+    ) {
+        let ff = eval_fe56ec_fake_factor(self.fake_in, self.fake_tmin, t);
+        o.dydt.fill(0.0);
+        let mut e0 = 0.0;
+        let bounded =
+            ff.abs() < 1.0e75 && r.rs.iter().all(|v| v.abs() < 1.0e74);
+        for f in 0..self.nflux {
+            let ys =
+                &self.y_idx[self.y_off[f] as usize..self.y_off[f + 1] as usize];
+            let fc = &self.f_code
+                [self.f_off[f] as usize..self.f_off[f + 1] as usize];
+            let mut yp = 1.0;
+            for &j in ys {
+                yp *= y[j as usize];
+            }
+            if bounded && yp == 0.0 {
+                continue;
+            }
+            let mut v = 1.0;
+            for &c in fc {
+                v *= if c == FAKE {
+                    ff
+                } else if c & ONE_MINUS != 0 {
+                    1.0 - r.rs[(c & !ONE_MINUS) as usize]
+                } else {
+                    r.rs[c as usize]
+                };
+            }
+            let phi = yp * v;
+            if phi == 0.0 {
+                continue;
+            }
+            for k in self.nu_off[f] as usize..self.nu_off[f + 1] as usize {
+                o.dydt[self.nu_sp[k] as usize] += self.nu_c[k] * phi;
+            }
+            e0 += self.q[f] * phi;
+        }
+        o.eps_total = e0;
+    }
+
     /// The outputs the composition solve reads, `dydt`, `jac` and
     /// `eps_total`, bit for bit as [`A21Program::eval`] with `jac` forms
     /// them; the partials (`dfdt`, `dfdrho`, `deps_dt`, `deps_drho`,

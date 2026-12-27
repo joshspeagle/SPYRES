@@ -2588,3 +2588,167 @@ fn relax_initial_mass_refuses_accrete_same_as_surface_false() {
         "expected accrete_same_as_surface refused: {refused:?}"
     );
 }
+
+#[test]
+fn gyre_envelope_steps_and_remove_center_controls_are_classified() {
+    use spyres_next_lab::intake::Class;
+    let line_class = |c: &CaseConfig, group: &str, name: &str| {
+        c.report
+            .lines
+            .iter()
+            .find(|l| l.group == group && l.name == name)
+            .unwrap_or_else(|| panic!("missing &{group} {name}"))
+            .class
+            .clone()
+    };
+
+    for (tag, steps, expect_opt) in [
+        ("gyre_steps_0", "0", Some(0)),
+        ("gyre_steps_5", "5", Some(5)),
+        ("gyre_steps_neg", "-1", None),
+    ] {
+        let s = Scratch::new(
+            tag,
+            &[(
+                "head",
+                &format!(
+                    "&star_job\n  steps_to_take_before_terminate = {steps}\n/\n\
+                     &eos\n/\n&kap\n  Zbase = 0.02\n/\n&controls\n/\n"
+                ),
+            )],
+        );
+        let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+        assert_eq!(c.stops.steps_to_take_before_terminate, expect_opt, "{tag}");
+        let cls = line_class(&c, "star_job", "steps_to_take_before_terminate");
+        if expect_opt.is_some() {
+            assert!(matches!(cls, Class::Honoured(_)), "{tag}: {cls:?}");
+        } else {
+            assert!(matches!(cls, Class::Inert(_)), "{tag}: {cls:?}");
+        }
+    }
+
+    let s = Scratch::new(
+        "gyre_rm_center_on",
+        &[(
+            "head",
+            "&star_job\n  remove_initial_center_by_temperature = 2d6\n  \
+             remove_center_adjust_L_center = .false.\n  \
+             remove_center_set_zero_v_center = .true.\n/\n\
+             &eos\n/\n&kap\n  Zbase = 0.02\n/\n&controls\n/\n",
+        )],
+    );
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    for key in [
+        "remove_initial_center_by_temperature",
+        "remove_center_adjust_l_center",
+        "remove_center_set_zero_v_center",
+    ] {
+        assert!(
+            matches!(line_class(&c, "star_job", key), Class::Honoured(_)),
+            "{key}: {:?}",
+            line_class(&c, "star_job", key)
+        );
+    }
+
+    let s_zero = Scratch::new(
+        "gyre_rm_center_zero",
+        &[(
+            "head",
+            "&star_job\n  remove_initial_center_by_temperature = 0\n/\n\
+             &eos\n/\n&kap\n  Zbase = 0.02\n/\n&controls\n/\n",
+        )],
+    );
+    let c_zero = CaseConfig::read(&s_zero.path("head"), &inputs()).unwrap();
+    assert!(matches!(
+        line_class(&c_zero, "star_job", "remove_initial_center_by_temperature"),
+        Class::Inert(_)
+    ));
+
+    let s_neg = Scratch::new(
+        "gyre_rm_center_neg",
+        &[(
+            "head",
+            "&star_job\n  remove_initial_center_by_temperature = -1d5\n/\n\
+             &eos\n/\n&kap\n  Zbase = 0.02\n/\n&controls\n/\n",
+        )],
+    );
+    let c_neg = CaseConfig::read(&s_neg.path("head"), &inputs()).unwrap();
+    assert!(c_neg
+        .report
+        .refused_keys()
+        .contains("remove_initial_center_by_temperature"));
+}
+
+#[test]
+fn save_model_controls_are_classified_and_parsed() {
+    use spyres_next_lab::intake::Class;
+    let line_class = |c: &CaseConfig, name: &str| {
+        c.report
+            .lines
+            .iter()
+            .find(|l| l.group == "star_job" && l.name == name)
+            .unwrap_or_else(|| panic!("missing &star_job {name}"))
+            .class
+            .clone()
+    };
+
+    let s = Scratch::new(
+        "save_model_term",
+        &[(
+            "head",
+            "&star_job\n  save_model_when_terminate = .true.\n  \
+             save_model_number = 50\n  \
+             save_model_filename = 'bare_he_core.mod'\n/\n\
+             &eos\n/\n&kap\n  Zbase = 0.01\n/\n&controls\n  initial_z = 1.4d-2\n/\n",
+        )],
+    );
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    // The saved model's `initial_z` is the control, not `Zbase`.
+    assert_eq!(c.initial_z(), Some(1.4e-2));
+    for key in [
+        "save_model_when_terminate",
+        "save_model_number",
+        "save_model_filename",
+    ] {
+        assert!(
+            matches!(line_class(&c, key), Class::Honoured(_)),
+            "{key}: {:?}",
+            line_class(&c, key)
+        );
+    }
+    let sm = c.save_model_spec().expect("parse ok").expect("Some");
+    assert_eq!(sm.filename, "bare_he_core.mod");
+    assert!(sm.when_terminate);
+    assert_eq!(sm.model_number, Some(50));
+
+    let s_off = Scratch::new(
+        "save_model_off",
+        &[(
+            "head",
+            "&star_job\n  save_model_when_terminate = .false.\n  \
+             save_model_filename = 'unused.mod'\n/\n\
+             &eos\n/\n&kap\n  Zbase = 0.01\n/\n&controls\n/\n",
+        )],
+    );
+    let c_off = CaseConfig::read(&s_off.path("head"), &inputs()).unwrap();
+    assert!(matches!(
+        line_class(&c_off, "save_model_when_terminate"),
+        Class::Inert(_)
+    ));
+    assert!(c_off.save_model_spec().expect("ok").is_none());
+
+    let s_bad = Scratch::new(
+        "save_model_undef",
+        &[(
+            "head",
+            "&star_job\n  save_model_when_terminate = .true.\n/\n\
+             &eos\n/\n&kap\n  Zbase = 0.01\n/\n&controls\n/\n",
+        )],
+    );
+    let c_bad = CaseConfig::read(&s_bad.path("head"), &inputs()).unwrap();
+    assert!(c_bad
+        .report
+        .refused_keys()
+        .contains("save_model_when_terminate"));
+    assert!(c_bad.save_model_spec().is_err());
+}

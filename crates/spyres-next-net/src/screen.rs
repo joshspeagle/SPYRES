@@ -150,6 +150,71 @@ impl ZonePlasma {
     }
 }
 
+/// `h0` of [`chugunov_pair`] alone, the same bits: the value is formed
+/// by the same operations, none of which reads a partial.
+#[must_use]
+#[inline]
+pub fn chugunov_h0<P: NetMath>(zp: &ZonePlasma, pc: &PairConst) -> f64 {
+    if !zp.screened {
+        return PairScreen::default().h0;
+    }
+    let tp = pc.s12 * zp.tp0;
+    let tn = zp.t / tp;
+    let (gam0, zeta);
+    if tn > TP2 {
+        gam0 = pc.k12 * zp.g0_t;
+        zeta = pc.zeta_c * zp.q;
+    } else {
+        let f = if tn <= TP1 {
+            TP1
+        } else {
+            let x = (tn - TP1) / (TP2 - TP1);
+            let alpha = 0.5 * (1.0 - cospi(x));
+            (1.0 - alpha) * TP1 + alpha * TP2
+        };
+        let tk = f * tp;
+        gam0 = pc.k12 * zp.g0 / tk;
+        let inv_f = 1.0 / f;
+        zeta = pc.cz * P::cbrt(inv_f * inv_f);
+    }
+    let gam = if gam0 >= GAMMA_2 {
+        GAMMA_2
+    } else if gam0 >= GAMMA_1 {
+        let x = (gam0 - GAMMA_1) / (GAMMA_2 - GAMMA_1);
+        let alpha = 0.5 * (1.0 - cospi(x));
+        (1.0 - alpha) * gam0 + alpha * GAMMA_2
+    } else {
+        gam0
+    };
+    let inv_g = 1.0 / gam;
+    let beta = 0.41 - 0.6 * inv_g;
+    let gama = 0.06 + 2.2 * inv_g;
+    let z2 = zeta * zeta;
+    let z3 = z2 * zeta;
+    let u = 1.0 + 0.022 * zeta + beta * z2 + gama * z3;
+    let d = P::rcbrt(u);
+    let gt = gam * d;
+    let c_a3 = 3.0_f64.sqrt() - C_A1 / C_A2.sqrt();
+    let sq = gt.sqrt();
+    let a = gt * sq;
+    let sa2 = (C_A2 + gt).sqrt();
+    let b = C_A1 / sa2;
+    let inv1 = 1.0 / (1.0 + gt);
+    let cc = c_a3 * inv1;
+    let t1 = a * (b + cc);
+    let gt2 = gt * gt;
+    let inv2 = 1.0 / (C_B2 + gt);
+    let t2 = C_B1 * gt2 * inv2;
+    let inv3 = 1.0 / (C_B4 + gt2);
+    let t3 = C_B3 * gt2 * inv3;
+    let h0 = t1 + t2 + t3;
+    if h0 > H0_MAX {
+        H0_MAX
+    } else {
+        h0
+    }
+}
+
 /// `h0` and its log-derivatives for one pair in one zone.
 #[must_use]
 #[inline]

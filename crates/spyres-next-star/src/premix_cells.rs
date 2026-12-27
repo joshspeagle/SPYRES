@@ -27,7 +27,7 @@ use spyres_next_num::{MathPolicy, Plain, Real};
 use crate::consts::G;
 use crate::ledoux_term::I_LN_PGAS;
 use crate::mlt::{Convection, MixClass, MltOption};
-use crate::physics::{face_masses, face_mixing, Cell, CellData};
+use crate::physics::{face_mixing, Cell, CellData};
 use crate::predictive_trial::solve_pgas_t;
 use crate::premix::PremixCells;
 
@@ -149,7 +149,8 @@ impl<P: MathPolicy> LabPremix<P> {
                 mu,
             });
         }
-        let m = face_masses(&state.dm);
+        // MESA's `m`, `M_center` included (`#2225` G18).
+        let m = crate::rotation::enclosed_masses(state);
         let r: Vec<f64> = state.ln_r.iter().map(|&l| P::exp(l)).collect();
         let grav = (0..nz).map(|k| G * m[k] / (r[k] * r[k])).collect();
         let mut p = Self {

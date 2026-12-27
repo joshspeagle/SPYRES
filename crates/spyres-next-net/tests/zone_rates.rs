@@ -9,7 +9,8 @@ use spyres_next_num::{Exact, MathPolicy};
 
 /// `eval_zone_rates` gives the `dY/dt`, `eps_nuc` and `eps_neu_total` bits
 /// of `eval_zone` over `log T` from below the rate tables through every
-/// table node up to `9.6`, five densities and four compositions with
+/// table node up to `9.6`, six densities, each with its own electron
+/// degeneracy `(eta, d/d ln T, d/d ln rho)`, and four compositions with
 /// species at zero, at `1e-99` and burnt. Its workspace has just been used
 /// by a full evaluation at the previous state, so nothing the full
 /// evaluation leaves behind reaches the rates.
@@ -72,7 +73,14 @@ fn rates_run<P: MathPolicy>(net_name: &str) {
     for (ix, x) in xs.iter().enumerate() {
         let c = get_composition_info(cat, &g.chem_id, x, true).unwrap();
         for &lt in &lts {
-            for lr in [-8.0, -1.0, 1.5, 5.5, 8.0] {
+            for (lr, eta) in [
+                (-8.0, [0.0; 3]),
+                (-1.0, [-6.0, -1.5, 1.0]),
+                (1.5, [0.0; 3]),
+                (5.5, [2.5, -3.0, 1.3]),
+                (8.0, [35.0, -36.0, 11.0]),
+                (9.7, [120.0, -119.0, 40.0]),
+            ] {
                 let (lnr, lnt) = (lr * ln10, lt * ln10);
                 if let Some((px, plnr, plnt)) = prev {
                     let pc =
@@ -98,7 +106,7 @@ fn rates_run<P: MathPolicy>(net_name: &str) {
                     lnt,
                     c.abar,
                     c.zbar,
-                    [0.0; 3],
+                    eta,
                     &mut full,
                 )
                 .unwrap();
@@ -109,7 +117,7 @@ fn rates_run<P: MathPolicy>(net_name: &str) {
                     lnt,
                     c.abar,
                     c.zbar,
-                    [0.0; 3],
+                    eta,
                     &mut rates,
                 )
                 .unwrap();

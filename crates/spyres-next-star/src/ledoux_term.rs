@@ -117,7 +117,8 @@ pub fn composition_term<P: MathPolicy>(
     let ln_peos = derived.eos.ln_p.val.clone();
     let peos: Vec<f64> = ln_peos.iter().map(|v| P::exp(*v)).collect();
     let r: Vec<f64> = state.ln_r.iter().map(|v| P::exp(*v)).collect();
-    let m = face_masses(&state.dm);
+    // MESA's `m`, `M_center` included (`#2225` G18).
+    let m = crate::rotation::enclosed_masses(state);
     let dm_bar: Vec<f64> = (0..nz)
         .map(|k| {
             if k == 0 {
@@ -333,7 +334,7 @@ impl<'a, P: MathPolicy> WindowedTerm<'a, P> {
             eos,
             smoothing,
             weight: crate::ledoux::smoothing_weights(smoothing.num_cells),
-            m: face_masses(&state.dm),
+            m: crate::rotation::enclosed_masses(state),
             raw,
             block: [WALK_BLOCK.0; 2],
             eos_calls: 0,

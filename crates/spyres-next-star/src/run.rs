@@ -26,9 +26,7 @@ use crate::error::ToyError as StarError;
 use crate::ledoux_term::WindowedTerm;
 use crate::mixing::face_profile_with;
 use crate::mlt::{Convection, MltOption};
-use crate::physics::{
-    abar_zbar, face_masses, face_mixing, thermo_batch, CellData,
-};
+use crate::physics::{abar_zbar, face_mixing, thermo_batch, CellData};
 use crate::recipe::{StarConfig, StarRecipe};
 use crate::remesh::{PlanInputs, RemapRecord};
 use crate::rowmicro::{row_micro, RowMicro, ShiftStats};
@@ -394,6 +392,7 @@ impl Micro {
                 r0,
                 dt,
                 bdf,
+                cur.inner.m,
             )
         });
         let (a, b) = bdf.map_or((1.0, 0.0), |t| (t.a, t.b));
@@ -453,7 +452,10 @@ impl Micro {
                 vels.map(|(v0, _)| v0),
             ));
         }
-        Ok((cur.lum[0] - sources, cur.lum[0] - sources_c, cur.lum[0]))
+        // The luminosity rows sum to `L_0 - L_center - sum dm (...)`: the
+        // inner boundary's luminosity enters at the base (`#2225` G18).
+        let l_net = cur.lum[0] - cur.inner.l;
+        Ok((l_net - sources, l_net - sources_c, cur.lum[0]))
     }
 
     /// [`Micro::energy_balance_of`] with the start state's evaluation taken
@@ -918,14 +920,14 @@ const CENTER_AVG_VALUE_DQ: f64 = 1e-8;
 /// [`CENTER_AVG_VALUE_DQ`] of the mass `mass` (g), in MESA's order; for a
 /// central cell holding more than that fraction, the central cell's `Ye`
 /// up to rounding.
-fn center_ye(species: &Species, state: &State, mass: f64) -> f64 {
+fn center_ye(species: &Species, state: &State, xmstar: f64) -> f64 {
     let az: Vec<(f64, f64)> = (0..species.n())
         .map(|j| (species.a()[j], species.z()[j]))
         .collect();
     let (mut sum_x, mut sum_dq) = (0.0, 0.0);
     for k in (0..state.n_zones()).rev() {
         let x: Vec<f64> = (0..species.n()).map(|j| state.x.get(j, k)).collect();
-        let dq = state.dm[k] / mass;
+        let dq = state.dm[k] / xmstar;
         let dx = crate::glitches::ye(&x, &az) * dq;
         if sum_dq + dq >= CENTER_AVG_VALUE_DQ {
             sum_x += dx * (CENTER_AVG_VALUE_DQ - sum_dq) / dq;
@@ -1171,7 +1173,8 @@ impl HistoryRow {
             derived: d,
             net: None,
         };
-        let m = face_masses(&state.dm);
+        // MESA's `m`, `M_center` included (`#2225` G18).
+        let m = crate::rotation::enclosed_masses(state);
         let speeds = tdc_speeds(state, conv);
         let mut term = ledoux
             .filter(|_| speeds.is_none())
@@ -1231,11 +1234,14 @@ impl HistoryRow {
         let lum = state.lum[0];
         let r = Exact::exp(state.ln_r[0]);
         let teff4 = lum / (FOUR_PI * r * r * SIGMA_SB);
-        let mass: f64 = state.dm.iter().sum();
+        // MESA's `mstar = xmstar + M_center` (`#2225` G18).
+        let xmstar: f64 = state.dm.iter().sum();
+        let mass = xmstar + state.inner.m;
         // Convective core: from the centre outwards while faces convect
-        // (not walked without `core_walk`: NaN, for the mixing table's).
+        // (not walked without `core_walk`: NaN, for the mixing table's),
+        // counted from the inner boundary's mass.
         let mut mcc = if core_walk { 0.0 } else { f64::NAN };
-        let mut m = 0.0;
+        let mut m = state.inner.m;
         for k in (1..nz).rev().take_while(|_| core_walk) {
             m += state.dm[k];
             if convects(k, true)? {
@@ -1301,7 +1307,8 @@ impl HistoryRow {
             tri_alpha: category_l(2),
             fe_core_mass: 0.0,
             fe_core_infall: 0.0,
-            center_ye: center_ye(species, state, mass),
+            // MESA's `dq = dm / xmstar` (`star_utils.f90:1210-1229`).
+            center_ye: center_ye(species, state, xmstar),
             mass_conv_core_end: None,
             mass_conv_env_end: None,
             conv_mx: None,
@@ -1528,8 +1535,10 @@ fn step_ledger(
             (a, b, t.r_prev[0]),
         ),
     };
-    let held = bdf.map_or(0.0, |t| t.held_change(&cur.dm, r0));
-    let flux_dt = dt * (lsrc - cur.lum[0] + w0);
+    let held = bdf.map_or(0.0, |t| t.held_change(&cur.dm, r0, cur.inner.m));
+    // The inner boundary's luminosity enters at the base (MESA's
+    // `total_radiation = dt (L_surf - L_center)`, `evolve.f90:1287`).
+    let flux_dt = dt * (lsrc + cur.inner.l - cur.lum[0] + w0);
     let ln_r0: Vec<f64> = r0.iter().map(|r| Exact::ln(*r)).collect();
     let mut e_end: f64 = cur
         .dm
@@ -1537,10 +1546,10 @@ fn step_ledger(
         .zip(&d.eos.e.val)
         .map(|(m, e)| m * e)
         .sum::<f64>()
-        + crate::physics::grav_energy(&cur.dm, &cur.ln_r);
+        + crate::physics::grav_energy(&cur.dm, &cur.ln_r, cur.inner.m);
     let mut e_kept: f64 =
         cur.dm.iter().zip(e_c).map(|(m, e)| m * e).sum::<f64>()
-            + crate::physics::grav_energy(&cur.dm, &ln_r0);
+            + crate::physics::grav_energy(&cur.dm, &ln_r0, cur.inner.m);
     if let (Some(v0), Some(v)) = (v0, cur.vel.as_deref()) {
         e_end += crate::velocity::kinetic_energy(&cur.dm, v);
         e_kept += crate::velocity::kinetic_energy(&cur.dm, v0);
@@ -2103,7 +2112,7 @@ fn measure(
         .zip(&eval.0.eos.e.val)
         .map(|(dm, e)| dm * e)
         .sum::<f64>()
-        + crate::physics::grav_energy(&cur.dm, &cur.ln_r);
+        + crate::physics::grav_energy(&cur.dm, &cur.ln_r, cur.inner.m);
     if let Some(v) = cur.vel.as_deref() {
         rec.total_energy += crate::velocity::kinetic_energy(&cur.dm, v);
     }
@@ -2311,8 +2320,16 @@ fn remap_balance(
 /// hides the change of a remap near the surface.
 fn remap_grav_change(old: &State, r: &RemapRecord, new: &State) -> f64 {
     let (pe_o, pe_n) = (
-        crate::physics::cell_specific_pe(&old.dm, &old.ln_r),
-        crate::physics::cell_specific_pe(&new.dm, &new.ln_r),
+        crate::physics::cell_specific_pe(
+            &old.dm,
+            &old.ln_r,
+            (old.inner.m, old.inner.r),
+        ),
+        crate::physics::cell_specific_pe(
+            &new.dm,
+            &new.ln_r,
+            (new.inner.m, new.inner.r),
+        ),
     );
     let mut kept = vec![false; old.n_zones()];
     let mut d = 0.0;
@@ -2821,27 +2838,34 @@ pub fn evolve_hooked<P: MathPolicy>(
     evolve_core(cfg, start, (xc_stop, max_steps), on_step, hooks, false)
 }
 
-/// Rejects any non-zero (or non-finite) inner boundary before entering the
-/// evolution or relaxation loop. `physics.rs` currently assumes a true zero
-/// centre (`M_center = R_center = L_center = v_center = 0`) and would
-/// otherwise silently drop the cut-out core.
+/// Checks the inner boundary before entering the evolution or relaxation
+/// loop (`#2225` G18). `M_center`, `R_center` and `L_center` are carried
+/// as MESA carries them (`star_data`'s fields, constant over a step with
+/// `v_center = 0`); a moving inner boundary (`v_center != 0`) is not built
+/// and is refused.
 ///
 /// # Errors
-/// Returns [`StarError::Model`] when any of `inner.m`, `inner.r`, `inner.l`,
-/// or `v_center` is non-zero or non-finite.
-pub fn guard_zero_inner_boundary(
+/// Returns [`StarError::Model`] when any of `inner.m`, `inner.r`, `inner.l`
+/// is negative or non-finite, or `v_center` is non-zero or non-finite.
+pub fn guard_inner_boundary(
     inner: &spyres_next_engine::state::InnerBoundary,
     v_center: f64,
 ) -> Result<(), StarError> {
-    if inner.m == 0.0 && inner.r == 0.0 && inner.l == 0.0 && v_center == 0.0 {
-        return Ok(());
+    let ok = |v: f64| v.is_finite() && v >= 0.0;
+    if !(ok(inner.m) && ok(inner.r) && ok(inner.l)) {
+        return Err(StarError::Model(format!(
+            "invalid inner boundary (M_center={} g, R_center={} cm, \
+             L_center={} erg/s): each must be finite and non-negative",
+            inner.m, inner.r, inner.l
+        )));
     }
-    Err(StarError::Model(format!(
-        "non-zero inner boundary is not yet supported in evolution \
-         (M_center={} g, R_center={} cm, L_center={} erg/s, v_center={} cm/s; \
-         non-zero M_center/R_center/L_center/v_center support is missing)",
-        inner.m, inner.r, inner.l, v_center
-    )))
+    if v_center != 0.0 {
+        return Err(StarError::Model(format!(
+            "a moving inner boundary is not yet supported in evolution \
+             (v_center={v_center} cm/s; v_center support is missing)"
+        )));
+    }
+    Ok(())
 }
 
 /// [`evolve_hooked`]; with `relax`, as MESA's relax loop runs it
@@ -2856,7 +2880,7 @@ pub(crate) fn evolve_core(
     mut hooks: Option<&mut dyn crate::hooks::StarHooks>,
     relax: bool,
 ) -> Result<RunOutput, StarError> {
-    guard_zero_inner_boundary(&start.inner, 0.0)?;
+    guard_inner_boundary(&start.inner, 0.0)?;
     let mut start = start;
     crate::velocity::apply_v_flag(cfg.v_flag, &mut start);
     let t_micro = Instant::now();
@@ -3311,77 +3335,52 @@ mod brunt_n2_tests {
 
 #[cfg(test)]
 mod inner_boundary_tests {
-    use super::{guard_zero_inner_boundary, StarError};
+    use super::{guard_inner_boundary, StarError};
     use spyres_next_engine::state::InnerBoundary;
 
     #[test]
-    fn zero_inner_boundary_is_allowed_and_nonzero_fields_are_rejected() {
-        assert!(
-            guard_zero_inner_boundary(&InnerBoundary::default(), 0.0).is_ok()
-        );
-        assert!(guard_zero_inner_boundary(
-            &InnerBoundary {
-                m: -0.0,
-                r: 0.0,
-                l: -0.0,
-            },
-            -0.0,
-        )
-        .is_ok());
-
-        for (label, inner, v_center) in [
+    fn a_hollow_centre_is_allowed_and_a_moving_or_invalid_one_is_rejected() {
+        assert!(guard_inner_boundary(&InnerBoundary::default(), 0.0).is_ok());
+        // `removed.mod` of `gyre_in_mesa_envelope` (MESA 26.4.1).
+        let hollow = InnerBoundary {
+            m: 2.3789e34,
+            r: 3.7977e11,
+            l: 8.4125e37,
+        };
+        assert!(guard_inner_boundary(&hollow, 0.0).is_ok());
+        assert!(guard_inner_boundary(&hollow, -0.0).is_ok());
+        for (label, inner, v_center, tok) in [
+            ("v_center", InnerBoundary::default(), 1.5e5, "v_center"),
+            ("v_nan", InnerBoundary::default(), f64::NAN, "v_center"),
             (
-                "m",
-                InnerBoundary {
-                    m: 2.3789e34,
-                    r: 0.0,
-                    l: 0.0,
-                },
-                0.0,
-            ),
-            (
-                "r",
-                InnerBoundary {
-                    m: 0.0,
-                    r: 3.7977e11,
-                    l: 0.0,
-                },
-                0.0,
-            ),
-            (
-                "l",
-                InnerBoundary {
-                    m: 0.0,
-                    r: 0.0,
-                    l: 8.4125e37,
-                },
-                0.0,
-            ),
-            ("v_center", InnerBoundary::default(), 1.5e5),
-            (
-                "nan",
+                "m_nan",
                 InnerBoundary {
                     m: f64::NAN,
-                    r: 0.0,
-                    l: 0.0,
+                    ..hollow
                 },
                 0.0,
-            ),
-            ("v_nan", InnerBoundary::default(), f64::NAN),
-        ] {
-            let err = guard_zero_inner_boundary(&inner, v_center)
-                .expect_err("non-zero inner boundary must be rejected");
-            assert!(matches!(err, StarError::Model(_)), "{label}: {err}");
-            let msg = err.to_string();
-            for tok in [
-                "non-zero inner boundary",
                 "M_center",
+            ),
+            (
+                "r_neg",
+                InnerBoundary { r: -1.0, ..hollow },
+                0.0,
                 "R_center",
+            ),
+            (
+                "l_inf",
+                InnerBoundary {
+                    l: f64::INFINITY,
+                    ..hollow
+                },
+                0.0,
                 "L_center",
-                "v_center",
-            ] {
-                assert!(msg.contains(tok), "{label}: missing {tok} in {msg}");
-            }
+            ),
+        ] {
+            let err = guard_inner_boundary(&inner, v_center)
+                .expect_err("must be rejected");
+            assert!(matches!(err, StarError::Model(_)), "{label}: {err}");
+            assert!(err.to_string().contains(tok), "{label}: {err}");
         }
     }
 }

@@ -117,7 +117,8 @@ pub fn face_profile_steps<P: MathPolicy>(
     let inputs = FaceInputs {
         cells: (0..nz).map(|k| cells.plain::<P>(k)).collect(),
         dm: state.dm.clone(),
-        m: face_masses(&state.dm),
+        // MESA's `m`, `M_center` included (`#2225` G18).
+        m: crate::rotation::enclosed_masses(state),
         ln_rho: state.ln_rho.clone(),
         conv,
         glc: glc.to_vec(),

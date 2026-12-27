@@ -180,9 +180,14 @@ pub struct StarConfig {
     /// default `(false, 1e99)`, MESA's, never.
     pub gradr_sticky: (bool, f64),
     /// Hold the radiative TDC root at a face whose root has switched to it
-    /// twice in one solve ([`crate::tdc_hold`]; lab, default `false`:
-    /// MESA's choice).
+    /// twice late in one solve ([`crate::tdc_hold`]). Departure from MESA
+    /// (#2378): default `true`; `false` is MESA's choice, the convective
+    /// root whenever one exists.
     pub tdc_hold: bool,
+    /// With [`Self::tdc_hold`], MESA's `solver_iter` after which a switch
+    /// counts towards the hold (default `10`, a last resort; `0`: from
+    /// the first iteration).
+    pub tdc_hold_after_iter: u32,
     /// Convection settings.
     pub conv: Convection,
     /// MESA's `steps_before_use_TDC` (`#2225`): with `N > 0` and
@@ -769,7 +774,8 @@ impl StarConfig {
             fe56ec: MESA_FE56EC,
             op_split: None,
             gradr_sticky: (false, 1e99),
-            tdc_hold: false,
+            tdc_hold: true,
+            tdc_hold_after_iter: 10,
             conv: Convection {
                 alpha,
                 criterion: Criterion::Schwarzschild,
@@ -1495,7 +1501,10 @@ impl StarConfig {
                 s.burn_scheme.clone_from(&composer.scheme_record);
                 s.op_split.clone_from(&op_split);
                 s.sticky = sticky;
-                s.tdc_hold = crate::tdc_hold::TdcHold::new(self.tdc_hold);
+                s.tdc_hold = crate::tdc_hold::TdcHold::new(
+                    self.tdc_hold,
+                    self.tdc_hold_after_iter,
+                );
                 s.face_terms = ledoux.as_ref().map(|l| l.face_terms.clone());
                 s.plan_iterate = self.remesh.then(|| Arc::clone(&mesh.iterate));
                 s.plan_iterate_cats = self.remesh && self.mesh_burn.is_some();
@@ -1684,6 +1693,7 @@ impl StarConfig {
             op_split,
             gradr_sticky,
             tdc_hold,
+            tdc_hold_after_iter,
             conv,
             steps_before_use_tdc,
             ledoux_smoothing,
@@ -1818,6 +1828,7 @@ impl StarConfig {
             ("op_split", d(op_split)),
             ("gradr_sticky", d(gradr_sticky)),
             ("tdc_hold", d(tdc_hold)),
+            ("tdc_hold_after_iter", d(tdc_hold_after_iter)),
             ("mixing_length_alpha", d(&conv.alpha)),
             ("criterion", d(&conv.criterion)),
             (

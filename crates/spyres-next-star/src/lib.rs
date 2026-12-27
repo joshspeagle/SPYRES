@@ -96,6 +96,7 @@ pub mod time;
 pub mod velocity;
 pub mod wind_mesh;
 pub mod winds;
+pub mod write_mod;
 pub mod xa_limits;
 
 pub use error::ToyError as StarError;

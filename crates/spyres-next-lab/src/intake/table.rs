@@ -19,6 +19,10 @@ mod velocity;
 pub struct CaseStops {
     /// `max_model_number` (`None`: no limit).
     pub max_model_number: Option<u64>,
+    /// `&star_job steps_to_take_before_terminate` (`None`: unset or `< 0`):
+    /// `max_model_number = model_number + n` at the start of the run, in
+    /// place of `max_model_number` (`run_star_support.f90:2014-2019`).
+    pub steps_to_take_before_terminate: Option<u64>,
 }
 
 /// Effective values of the case, by group and name, defaults included.
@@ -1471,6 +1475,75 @@ fn tdc_control(n: &str, v: &dyn Values) -> Option<Class> {
     })
 }
 
+/// MESA's `&star_job` `save_model_when_terminate`, `save_model_number`, and
+/// `save_model_filename` (`write_model.f90:34-279`); returns `None` when
+/// inactive so they keep their default `Inert` class.
+fn save_model_controls(name: &str, v: &dyn Values) -> Option<Class> {
+    if !matches!(
+        name,
+        "save_model_when_terminate"
+            | "save_model_number"
+            | "save_model_filename"
+    ) {
+        return None;
+    }
+    let get = |n: &str| v.get("star_job", n, 1);
+    let when_term = flag(get("save_model_when_terminate"));
+    let save_num = match get("save_model_number") {
+        Some(ControlValue::Integer(i)) => Some(i),
+        None => Some(-111),
+        _ => None,
+    };
+    let filename = text(get("save_model_filename"));
+    let fname_ok =
+        !filename.is_empty() && !filename.eq_ignore_ascii_case("undefined");
+    let active = when_term == Some(true) || save_num.is_some_and(|n| n > 0);
+    match name {
+        "save_model_when_terminate" => match when_term {
+            Some(true) if fname_ok => Some(Class::Honoured(format!(
+                "writes MESA r26.4.1 ASCII .mod '{filename}' on termination \
+                 via spyres_next_star::write_mod (write_model.f90)"
+            ))),
+            Some(true) => Some(refused(
+                name,
+                "save_model_when_terminate = .true. requires a defined \
+                 save_model_filename",
+            )),
+            Some(false) => None,
+            None => {
+                Some(refused(name, "save_model_when_terminate must be logical"))
+            }
+        },
+        "save_model_number" => match save_num {
+            Some(n) if n > 0 && fname_ok => Some(Class::Honoured(format!(
+                "writes MESA r26.4.1 ASCII .mod '{filename}' at model {n} \
+                 via spyres_next_star::write_mod (write_model.f90)"
+            ))),
+            Some(n) if n > 0 => Some(refused(
+                name,
+                "save_model_number > 0 requires a defined save_model_filename",
+            )),
+            Some(_) => None,
+            None => Some(refused(name, "save_model_number must be an integer")),
+        },
+        "save_model_filename" if active => {
+            if fname_ok {
+                Some(Class::Honoured(format!(
+                    "target path '{filename}' for spyres_next_star::write_mod \
+                     (write_model.f90)"
+                )))
+            } else {
+                Some(refused(
+                    name,
+                    "save_model_filename must be non-empty and not 'undefined' \
+                     when saving is enabled",
+                ))
+            }
+        }
+        _ => None,
+    }
+}
+
 /// Every name the rules below look up, so that a test can check each is a
 /// member of its group (a misspelt name would never match).
 pub const NAMED: &[(&str, &str)] = &[
@@ -1694,9 +1767,16 @@ pub const NAMED: &[(&str, &str)] = &[
     ("star_job", "change_initial_net"),
     ("star_job", "new_net_name"),
     ("star_job", "adjust_abundances_for_new_isos"),
+    ("star_job", "steps_to_take_before_terminate"),
     ("star_job", "create_initial_model"),
+    ("star_job", "save_model_when_terminate"),
+    ("star_job", "save_model_number"),
+    ("star_job", "save_model_filename"),
     ("star_job", "mass_in_gm_for_create_initial_model"),
     ("star_job", "radius_in_cm_for_create_initial_model"),
+    ("star_job", "remove_initial_center_by_temperature"),
+    ("star_job", "remove_center_adjust_l_center"),
+    ("star_job", "remove_center_set_zero_v_center"),
     ("controls", "lgt_lo_for_set_new_abundances"),
     ("controls", "lgt_hi_for_set_new_abundances"),
     ("kap", "zbase"),
@@ -2425,6 +2505,11 @@ pub fn classify(
     if let Some(c) = super::infall::classify(group, name, v, cfg) {
         return Some(c);
     }
+    if group == "star_job" {
+        if let Some(c) = save_model_controls(name, v) {
+            return Some(c);
+        }
+    }
     if INERT_PREFIXES.iter().any(|p| name.starts_with(p))
         && group != "kap"
         && group != "eos"
@@ -2544,6 +2629,23 @@ pub fn classify(
                     "adjust_abundances_for_new_isos must be logical",
                 )),
             },
+            "steps_to_take_before_terminate" => match get(name) {
+                Some(ControlValue::Integer(n)) if n >= 0 => {
+                    stops.steps_to_take_before_terminate = u64::try_from(n).ok();
+                    Some(Class::Honoured(format!(
+                        "sets max_model_number = model_number + {n} \
+                         (run_star_support.f90:2014-2019)"
+                    )))
+                }
+                Some(ControlValue::Integer(_)) => Some(Class::Inert(
+                    "a negative steps_to_take_before_terminate sets no \
+                     model limit (run_star_support.f90:2014)",
+                )),
+                _ => Some(refused(
+                    name,
+                    "steps_to_take_before_terminate must be an integer",
+                )),
+            },
             "create_initial_model" => match flag(get(name)) {
                 Some(true) => {
                     let m = real(get("mass_in_gm_for_create_initial_model"));
@@ -2593,6 +2695,43 @@ pub fn classify(
                     )),
                 }
             }
+            "remove_initial_center_by_temperature" => match real(get(name)) {
+                Some(t) if t.is_finite() && t > 0.0 => {
+                    Some(Class::Honoured(format!(
+                        "removes inner zones with T >= {t:e} K into \
+                         State::inner (remove_shells.f90:75-93, 609-700)"
+                    )))
+                }
+                Some(t) if t.is_finite() && t >= 0.0 => Some(Class::Inert(
+                    "remove_initial_center_by_temperature = 0 disables \
+                     center removal (star_job.defaults:2046)",
+                )),
+                _ => Some(refused(
+                    name,
+                    "remove_initial_center_by_temperature must be finite \
+                     and >= 0",
+                )),
+            },
+            "remove_center_adjust_l_center" => match flag(get(name)) {
+                Some(b) => Some(Class::Honoured(format!(
+                    "remove_center sets L_center = L(k) when true: {b} \
+                     (remove_shells.f90:665)"
+                ))),
+                None => Some(refused(
+                    name,
+                    "remove_center_adjust_L_center must be logical",
+                )),
+            },
+            "remove_center_set_zero_v_center" => match flag(get(name)) {
+                Some(b) => Some(Class::Honoured(format!(
+                    "remove_center zeroes v_center when true: {b} \
+                     (remove_shells.f90:681)"
+                ))),
+                None => Some(refused(
+                    name,
+                    "remove_center_set_zero_v_center must be logical",
+                )),
+            },
             n if TAU_FACTOR_CONTROLS.contains(&n) && !at_default(n) => Some(match tau_factor(v) {
                 Err(why) => refused(n, &why),
                 // MESA's exact test (`star/private/atm_support.f90:487`).

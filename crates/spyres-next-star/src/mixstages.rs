@@ -191,7 +191,10 @@ pub fn mix_table<P: MathPolicy>(
         } else {
             alpha_face.to_vec()
         },
-        grav: (0..nz).map(|k| G * m[k] / (r[k] * r[k])).collect(),
+        // MESA's `grav = cgrav m / r^2` with `m = M_center + q xmstar`.
+        grav: (0..nz)
+            .map(|k| G * (m[k] + state.inner.m) / (r[k] * r[k]))
+            .collect(),
         q: m.iter().map(|v| v / xmstar).collect(),
         dq: state.dm.iter().map(|v| v / xmstar).collect(),
         r,
@@ -204,7 +207,7 @@ pub fn mix_table<P: MathPolicy>(
         x: sum_charge(1.0),
         y: sum_charge(2.0),
         cgrav: G,
-        m_center: 0.0,
+        m_center: state.inner.m,
         xmstar,
         r_center: 0.0,
         mixing_length_alpha: alpha,

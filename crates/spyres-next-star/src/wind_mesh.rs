@@ -54,13 +54,18 @@ pub struct AdjustMassStepRecord {
 }
 
 /// Recomputes outer face radii `ln_r` center-outward from `dm` and `ln_rho`
-/// (zero inner boundary `r_center = 0`), matching frozen
-/// `adjust_mass::update_radius` (`star/private/adjust_mass.f90:158-160`,
-/// `adjust_mass.rs:858-882`).
-pub fn update_radius(dm: &[f64], ln_rho: &[f64], ln_r: &mut [f64]) {
+/// above the inner boundary's radius `r_center` (cm; 0 at a true centre),
+/// matching `adjust_mass::update_radius` (`star/private/adjust_mass.f90:
+/// 148-160`, `#2225` G18).
+pub fn update_radius(
+    dm: &[f64],
+    ln_rho: &[f64],
+    ln_r: &mut [f64],
+    r_center: f64,
+) {
     let four_thirds_pi = FOUR_PI / 3.0;
     let one_third = 1.0 / 3.0;
-    let mut vol = 0.0_f64;
+    let mut vol = four_thirds_pi * r_center * r_center * r_center;
     for j in (0..dm.len()).rev() {
         let rho = spyres_next_num::Exact::exp(ln_rho[j]);
         vol += dm[j] / rho;
@@ -814,7 +819,12 @@ impl WindMesh {
             rate,
         )?;
         if self.update_radius_for_eps_mdot {
-            update_radius(&state.dm, &state.ln_rho, &mut state.ln_r);
+            update_radius(
+                &state.dm,
+                &state.ln_rho,
+                &mut state.ln_r,
+                state.inner.r,
+            );
         }
         if let Some(slot) = &self.adjust_record {
             if let Ok(mut g) = slot.lock() {

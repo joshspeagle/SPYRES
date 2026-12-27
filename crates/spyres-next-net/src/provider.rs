@@ -659,6 +659,22 @@ impl CompiledNetwork {
                     &self.rate_factors,
                 )
             }
+            (Kind::Approx21(n), NetWorkspace::Approx21(w))
+                if fill == Fill::Rates =>
+            {
+                n.eval_rates::<Q>(
+                    w,
+                    x,
+                    t,
+                    ln_t / ln10,
+                    rho,
+                    abar,
+                    zbar,
+                    comp.ye,
+                    eta,
+                    &self.rate_factors,
+                )
+            }
             (Kind::Approx21(n), NetWorkspace::Approx21(w)) => n.eval_eps::<Q>(
                 w,
                 x,

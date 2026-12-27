@@ -14,7 +14,9 @@
 
 use std::sync::Arc;
 
-use spyres_chem::{get_composition_info, NuclideCatalog, SpeciesProps};
+use spyres_chem::{
+    get_composition_info_from_props, NuclideCatalog, SpeciesProps,
+};
 use spyres_const::{LN10, QCONV};
 use spyres_eos::{
     eos_dt_get_from_weights_with_tables, CmsTableSet, EosConfig, EosDtTableSet,
@@ -298,7 +300,6 @@ struct Work {
 #[derive(Debug)]
 pub struct SplitBurner {
     net: Arc<CompiledNetwork>,
-    chem_id: Vec<usize>,
     aion: Vec<f64>,
     qiso: Vec<f64>,
     props: SpeciesProps,
@@ -341,7 +342,6 @@ impl SplitBurner {
         };
         Ok(Self {
             net,
-            chem_id,
             aion,
             qiso,
             props,
@@ -359,9 +359,9 @@ impl SplitBurner {
         let Some((ht, dt_tables, cms)) = self.eos else {
             return Err(NetError::IntegrationError("no EOS tables".into()));
         };
-        let nuc = NuclideCatalog::builtin_ref();
-        let comp = get_composition_info(nuc, &self.chem_id, x, false)
-            .map_err(|e| NetError::IntegrationError(e.to_string()))?;
+        // The burner's own species properties: the same values
+        // `get_composition_info` builds from the catalog on every call.
+        let comp = get_composition_info_from_props(&self.props, x, true);
         let eos = eos_dt_get_from_weights_with_tables(
             ht,
             dt_tables,
@@ -413,9 +413,8 @@ impl SplitBurner {
             y[i] = y[i].clamp(1e-30, 1.0);
             w.x[i] = y[i] * self.aion[i];
         }
-        let nuc = NuclideCatalog::builtin_ref();
-        let comp = get_composition_info(nuc, &self.chem_id, &w.x, false)
-            .map_err(|e| NetError::IntegrationError(e.to_string()))?;
+        // As in `eta_at`: the burner's species properties, no partials.
+        let comp = get_composition_info_from_props(&self.props, &w.x, true);
         let mut eta = [0.0; 3];
         if self.eos.is_some() {
             let ln_ye = Exact::ln(comp.ye);

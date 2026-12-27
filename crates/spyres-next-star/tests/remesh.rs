@@ -1372,13 +1372,13 @@ fn a_split_with_slopes_closes_its_total_energy_when_one_child_alone_would_hit_th
     let protect = mesh.controls.protect_outer;
     let pe = spyres_next_star::physics::cell_specific_pe;
     let eo = eos_of(&check_eos, &micro.net.species, &old);
-    let pe_old = pe(&old.dm, &old.ln_r);
+    let pe_old = pe(&old.dm, &old.ln_r, (old.inner.m, old.inner.r));
     // The children's radii do not depend on the cap: find, for each
     // split, the largest child's and the pooled correction over the
     // parent's energy.
     mesh.controls.max_rel_delta_ie = 1.0;
     let probe = remesh(&mut mesh, &old, 0.25).expect("a fine mesh splits");
-    let pe_probe = pe(&probe.dm, &probe.ln_r);
+    let pe_probe = pe(&probe.dm, &probe.ln_r, (probe.inner.m, probe.inner.r));
     let groups = split_groups(&old, &probe, protect);
     let (mut child_max, mut pool_max) = (0.0_f64, 0.0_f64);
     for (k, c) in &groups {
@@ -1402,7 +1402,7 @@ fn a_split_with_slopes_closes_its_total_energy_when_one_child_alone_would_hit_th
     let new = remesh(&mut mesh, &old, 0.25).expect("a fine mesh splits");
     assert_eq!(new.dm, probe.dm, "the same plan");
     let en = eos_of(&check_eos, &micro.net.species, &new);
-    let pe_new = pe(&new.dm, &new.ln_r);
+    let pe_new = pe(&new.dm, &new.ln_r, (new.inner.m, new.inner.r));
     for (k, c) in &groups {
         let before = old.dm[*k] * (eo.e.val[*k] + pe_old[*k]);
         let after: f64 = c

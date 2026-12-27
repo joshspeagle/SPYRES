@@ -1685,7 +1685,8 @@ fn grav_energy(state: &State) -> f64 {
         };
         let r3 = 0.5 * (r_out * r_out * r_out + r_in * r_in * r_in);
         let r = Exact::pow(r3, 1.0 / 3.0);
-        e -= G * (mf[k] - 0.5 * state.dm[k]) * state.dm[k] / r;
+        e -=
+            G * (state.inner.m + (mf[k] - 0.5 * state.dm[k])) * state.dm[k] / r;
     }
     e
 }
@@ -2485,8 +2486,13 @@ impl StarMesh {
         if cap == 0.0 {
             return (0.0, 0);
         }
-        let pe_old = cell_specific_pe(&from.dm, &from.ln_r);
-        let pe_new = cell_specific_pe(&out.dm, &out.ln_r);
+        let pe_old = cell_specific_pe(
+            &from.dm,
+            &from.ln_r,
+            (from.inner.m, from.inner.r),
+        );
+        let pe_new =
+            cell_specific_pe(&out.dm, &out.ln_r, (out.inner.m, out.inner.r));
         let (mut shift, mut clamped) = (0.0, 0);
         let mut at = 0;
         for op in &self.ops {
@@ -3060,8 +3066,8 @@ impl StarMesh {
         for k in 1..nz {
             let r = Exact::exp(s.ln_r[k]);
             let dm_bar = 0.5 * (s.dm[k - 1] + s.dm[k]);
-            let want =
-                G * m[k] * dm_bar / (4.0 * crate::consts::PI * r * r * r * r);
+            let want = G * (m[k] + s.inner.m) * dm_bar
+                / (4.0 * crate::consts::PI * r * r * r * r);
             let res = ((Exact::exp(lnp[k]) - Exact::exp(lnp[k - 1])) / want
                 - 1.0)
                 .abs();

@@ -12,7 +12,9 @@ use spyres_net::NetGeneralInfo;
 
 use crate::math::NetMath;
 use crate::net::CompileError;
-use crate::screen::{chugunov_pair, PairConst, PairScreen, ZonePlasma};
+use crate::screen::{
+    chugunov_h0, chugunov_pair, PairConst, PairScreen, ZonePlasma,
+};
 
 const IH1: usize = 2;
 
@@ -425,6 +427,111 @@ impl ScreenPlan {
     /// default; #2228) or evaluates every pair.
     pub fn set_skip_zero_pairs(&mut self, on: bool) {
         self.skip_zero_pairs = on;
+    }
+
+    /// The screened rates `b.rs` of [`ScreenPlan::apply`] alone, the same
+    /// bits, for a right-hand side that reads no `T` or `rho` partial:
+    /// `b.rs_t`, `b.rs_r` and `b.pp_dy` are left as they were, and `raw`
+    /// is the raw rates only. Every value `apply` forms is formed here by
+    /// the same operations. A pair whose users all have a `+0.0` rate is
+    /// skipped where it is sure to be finite, as `apply` skips it when
+    /// their partials are `+0.0` too: the screened rate is `+0.0 * sc`,
+    /// `+0.0` for any finite `sc`, whichever factor `sc` holds.
+    ///
+    /// # Errors
+    /// As [`ScreenPlan::apply`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn apply_values<P: NetMath>(
+        &self,
+        b: &mut ScreenBuf,
+        raw: &[f64],
+        y: &[f64],
+        t: f64,
+        log_t: f64,
+        rho: f64,
+        abar: f64,
+        zbar: f64,
+    ) -> Result<(), CompileError> {
+        let below_lo = log_t < self.log_tcut_lo;
+        if !below_lo {
+            let zp = ZonePlasma::new::<P>(t, rho, abar, zbar);
+            for (k, pc) in self.pairs.iter().enumerate() {
+                if self.skip_zero_pairs
+                    && self.pair_users[k].iter().all(|i| raw[*i].to_bits() == 0)
+                    && zp.pair_is_finite(pc)
+                {
+                    b.pexp[k] = 1.0;
+                    continue;
+                }
+                b.pexp[k] = P::exp(chugunov_h0::<P>(&zp, pc));
+            }
+        }
+        for i in 0..self.nr {
+            let r = raw[i];
+            match self.spec[i] {
+                Spec::Pairs { cut: true, .. } if below_lo => b.rs[i] = 0.0,
+                Spec::Copy | Spec::Pairs { n: 0, .. } => b.rs[i] = r,
+                Spec::Pairs { p, n, .. } => {
+                    let mut sc = b.pexp[p[0]];
+                    if n == 2 {
+                        sc *= b.pexp[p[1]];
+                    }
+                    b.rs[i] = r * sc;
+                }
+            }
+        }
+        if let Some(pp) = self.pp {
+            if b.rs[pp.pp2] != b.rs[pp.pp3] {
+                return err("r34_pp2 and r34_pp3 screened rates differ before branching");
+            }
+            let r2 = b.rs[pp.rate_ii];
+            let r3 = y[pp.ih1] * b.rs[pp.rate_iii];
+            let rsum = r2 + r3;
+            let f2 = if rsum < 1.0e-50 { 0.5 } else { r2 / rsum };
+            let f3 = 1.0 - f2;
+            let r0 = b.rs[pp.pp2];
+            b.rs[pp.pp2] = f2 * r0;
+            b.rs[pp.pp3] = f3 * r0;
+        }
+        for br in &self.branches {
+            let mut pg = raw[br.pg];
+            let mut pa = raw[br.pa];
+            if pg + pa < 1.0e-99 {
+                pg = 1.0;
+                pa = 1.0;
+            }
+            let s = pg + pa;
+            let pg_frac = pg / s;
+            let pa_frac = 1.0 - pg_frac;
+            let r = b.rs[br.start];
+            if let Some(k) = br.with_pg {
+                b.rs[k] = r * pg_frac;
+            }
+            if let Some(k) = br.with_pa {
+                b.rs[k] = r * pa_frac;
+            }
+        }
+        if self.tcut_active
+            && (log_t < self.log_tcut_lim || log_t <= self.log_tcut_lo)
+        {
+            if log_t <= self.log_tcut_lo {
+                for i in 0..self.nr {
+                    if self.nonweak[i] {
+                        b.rs[i] = 0.0;
+                    }
+                }
+            } else {
+                let span = self.log_tcut_lim - self.log_tcut_lo;
+                let f = (log_t - self.log_tcut_lo) / span;
+                let tf = 0.5 * (1.0 - cospi(f * f));
+                for i in 0..self.nr {
+                    if self.nonweak[i] {
+                        b.rs[i] *= tf;
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Screens `raw` into `b` (frozen `screen_net` semantics), `y` molar

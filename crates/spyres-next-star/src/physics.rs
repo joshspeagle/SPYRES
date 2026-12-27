@@ -666,8 +666,17 @@ struct ZoneConst {
     k: usize,
     dm: f64,
     dm_out: f64,
+    /// Mass inside the zone's outer face, `M_center` included (g; MESA's
+    /// `m(k)`).
     m_face: f64,
+    /// The star's mass, `M_center` included (g).
     mass: f64,
+    /// At the innermost zone, the inner boundary's `R_center^3` (cm^3) and
+    /// `L_center` (erg s^-1), constants of the step as in MESA
+    /// (`hydro_eqns.f90:567-570`, `auto_diff_support.f90:897-910`); 0 at
+    /// a true centre and unread elsewhere (`#2225` G18).
+    r3_center: f64,
+    l_center: f64,
     e_start: f64,
     rho_start: f64,
     /// Start-of-step pressure (dyn cm^-2) when time-centred
@@ -895,11 +904,11 @@ fn zone_rows<R: Real, E: Extras>(
     let rho = own.ln_rho.exp();
     let p = own.ln_p.exp();
     // Radius.
-    let r3_in = inn.map_or(c(0.0), |i| (c(3.0) * i.ln_r).exp());
+    let r3_in = inn.map_or(c(z.r3_center), |i| (c(3.0) * i.ln_r).exp());
     let radius =
         own.ln_r - c(1.0 / 3.0) * (r3_in + c(3.0 * z.dm / FOUR_PI) / rho).ln();
     // Luminosity.
-    let l_in = inn.map_or(c(0.0), |i| i.lum);
+    let l_in = inn.map_or(c(z.l_center), |i| i.lum);
     let eps_grav = if let Some(t) = &z.total {
         let de_dt = match &t.bdf {
             None => (c(z.e_start) - own.e) / c(z.dt),
@@ -1231,11 +1240,17 @@ pub struct Bdf2Terms {
 impl Bdf2Terms {
     /// The held energy change of the previous step over the try's cells,
     /// `sum_k dm_k (de_k + pe_k^n - pe_k^{n-1})` (erg), with the start radii
-    /// `r_start` (cm) of the same faces: the `b` term of the star's total
-    /// energy.
+    /// `r_start` (cm) of the same faces, above an inner boundary of mass
+    /// `m_center` (g): the `b` term of the star's total energy.
     #[must_use]
-    pub fn held_change(&self, dm: &[f64], r_start: &[f64]) -> f64 {
-        let m = face_masses(dm);
+    pub fn held_change(
+        &self,
+        dm: &[f64],
+        r_start: &[f64],
+        m_center: f64,
+    ) -> f64 {
+        let m: Vec<f64> =
+            face_masses(dm).iter().map(|m| m + m_center).collect();
         let nz = dm.len();
         let mut e = 0.0;
         for k in 0..nz {
@@ -1253,8 +1268,10 @@ impl Bdf2Terms {
 /// (erg g^-1 s^-1) for an end state with `dm`, `ln_r`, `ln_p` and face
 /// start radii `r_start` (cm, the same mass coordinates), over `dt` (s):
 /// the terms the structure rows use, for energy checks outside the solve;
-/// with `bdf`, those of [`TimeScheme::Bdf2`].
+/// with `bdf`, those of [`TimeScheme::Bdf2`]; above an inner boundary of
+/// mass `m_center` (g).
 #[must_use]
+#[allow(clippy::too_many_arguments)]
 pub fn total_energy_rates(
     dm: &[f64],
     ln_r: &[f64],
@@ -1262,12 +1279,13 @@ pub fn total_energy_rates(
     r_start: &[f64],
     dt: f64,
     bdf: Option<&Bdf2Terms>,
+    m_center: f64,
 ) -> Vec<f64> {
     let nz = dm.len();
     let m = face_masses(dm);
     (0..nz)
         .map(|k| {
-            let z = total_zone(k, dm, &m, r_start, dt, bdf);
+            let z = total_zone(k, dm, (&m, m_center), r_start, dt, bdf);
             total_energy_terms::<Plain<Exact>>(
                 &z,
                 (k > 0).then(|| Plain::new(ln_p[k - 1])),
@@ -1283,11 +1301,14 @@ pub fn total_energy_rates(
 }
 
 /// The [`TotalConst`] of zone `k` of a mesh with masses `dm`, face masses
-/// `m` and face start radii `r_start`, over `dt`.
+/// `m` ([`face_masses`]) above the inner boundary's mass `m_center` (g)
+/// and face start radii `r_start`, over `dt`. A fixed inner boundary
+/// (`v_center = 0`) does no work and changes no potential energy, so the
+/// innermost zone has no inner-face term (`#2225` G18).
 fn total_zone(
     k: usize,
     dm: &[f64],
-    m: &[f64],
+    (m, m_center): (&[f64], f64),
     r_start: &[f64],
     dt: f64,
     bdf: Option<&Bdf2Terms>,
@@ -1304,8 +1325,12 @@ fn total_zone(
         dm: dm[k],
         dm_out: if k > 0 { dm[k - 1] } else { 0.0 },
         dm_in: if k + 1 < nz { dm[k + 1] } else { 0.0 },
-        m_face: m[k],
-        m_in: if k + 1 < nz { m[k + 1] } else { 0.0 },
+        m_face: m[k] + m_center,
+        m_in: if k + 1 < nz {
+            m[k + 1] + m_center
+        } else {
+            m_center
+        },
         r_start: r_start[k],
         r_start_in: if k + 1 < nz { r_start[k + 1] } else { 0.0 },
         dt,
@@ -1451,7 +1476,10 @@ pub fn start_radii_shaped(
     out
 }
 
-/// Mass inside each face (g), summed from the centre with compensation.
+/// Mass inside each face above the inner boundary (g), summed from the
+/// innermost cell with compensation: MESA's `q(k) xmstar`. The mass inside
+/// the face is this plus `M_center` ([`State::inner`], `#2225` G18);
+/// differences of masses come from `dm`, never from these sums.
 #[must_use]
 pub fn face_masses(dm: &[f64]) -> Vec<f64> {
     let mut m = vec![0.0; dm.len()];
@@ -1642,7 +1670,7 @@ pub struct StarStructure {
     /// faces latched radiative for the rest of the solve.
     pub sticky: crate::sticky::GradrSticky,
     /// The radiative-root hold of faces whose TDC root cycles in a solve
-    /// ([`crate::tdc_hold`]; lab, off by default).
+    /// ([`crate::tdc_hold`]; set from [`crate::StarConfig::tdc_hold`]).
     pub tdc_hold: crate::tdc_hold::TdcHold,
     /// The Ledoux composition term per face, published by the mixing at
     /// the start of each try (`#2225`, P3a); `None` under Schwarzschild.
@@ -1855,20 +1883,30 @@ struct BudgetMemory {
 /// Specific potential energy of each cell (erg g^-1), MESA's cell form
 /// (`star_utils.f90:2232`, `cell_specific_PE`) as the structure rows use
 /// it: `-G (m_k / r_k + m_{k+1} / r_{k+1}) / 2` with face masses `m` and
-/// radii `r` of the cell's faces, the inner term zero in the innermost
-/// cell. `sum dm pe` is [`grav_energy`].
+/// radii `r` of the cell's faces, `m` including the inner boundary's mass
+/// and the innermost cell's inner term `-G M_center / R_center` (zero at a
+/// true centre).
 #[must_use]
-pub fn cell_specific_pe(dm: &[f64], ln_r: &[f64]) -> Vec<f64> {
+pub fn cell_specific_pe(
+    dm: &[f64],
+    ln_r: &[f64],
+    (m_center, r_center): (f64, f64),
+) -> Vec<f64> {
     let m = face_masses(dm);
     let n = dm.len();
     (0..n)
         .map(|k| {
+            // MESA's `cell_specific_PE` at the innermost cell reads
+            // `-G M_center / R_center`, 0 at a true centre
+            // (`star_utils.f90:2247-2262`, `#2225` G18).
             let inner = if k + 1 < n {
-                m[k + 1] / Exact::exp(ln_r[k + 1])
+                (m[k + 1] + m_center) / Exact::exp(ln_r[k + 1])
+            } else if r_center > 0.0 {
+                m_center / r_center
             } else {
                 0.0
             };
-            -0.5 * G * (m[k] / Exact::exp(ln_r[k]) + inner)
+            -0.5 * G * ((m[k] + m_center) / Exact::exp(ln_r[k]) + inner)
         })
         .collect()
 }
@@ -1876,14 +1914,15 @@ pub fn cell_specific_pe(dm: &[f64], ln_r: &[f64]) -> Vec<f64> {
 /// Discrete gravitational energy `-sum_k G m_k dm_bar_k / r_k` over faces
 /// (erg), with `dm_bar_k = (dm_{k-1} + dm_k) / 2` (`dm_0 / 2` at the
 /// surface): the weights of the hydrostatic rows, for which
-/// `dE_grav = sum P d(1/rho) dm` holds discretely to first order.
+/// `dE_grav = sum P d(1/rho) dm` holds discretely to first order; `m_k`
+/// includes the inner boundary's mass `m_center` (g, `#2225` G18).
 #[must_use]
-pub fn grav_energy(dm: &[f64], ln_r: &[f64]) -> f64 {
+pub fn grav_energy(dm: &[f64], ln_r: &[f64], m_center: f64) -> f64 {
     let m = face_masses(dm);
     let mut e = 0.0;
     for k in 0..dm.len() {
         let dm_bar = 0.5 * (if k > 0 { dm[k - 1] } else { 0.0 } + dm[k]);
-        e -= G * m[k] * dm_bar / Exact::exp(ln_r[k]);
+        e -= G * (m[k] + m_center) * dm_bar / Exact::exp(ln_r[k]);
     }
     e
 }
@@ -2085,8 +2124,10 @@ impl StarStructure {
             k,
             dm: trial.dm[k],
             dm_out: if k > 0 { trial.dm[k - 1] } else { 0.0 },
-            m_face: self.m_face[k],
-            mass: self.m_face[0],
+            m_face: self.m_face[k] + trial.inner.m,
+            mass: self.m_face[0] + trial.inner.m,
+            r3_center: trial.inner.r * trial.inner.r * trial.inner.r,
+            l_center: trial.inner.l,
             e_start: self.e_start[k],
             rho_start: self.rho_start[k],
             p_start: (self.energy_form == EnergyForm::LocalWork
@@ -2096,7 +2137,7 @@ impl StarStructure {
                 total_zone(
                     k,
                     &trial.dm,
-                    &self.m_face,
+                    (&self.m_face, trial.inner.m),
                     &self.r_start,
                     ctx_dt,
                     self.bdf_try.as_ref(),
@@ -2107,7 +2148,11 @@ impl StarStructure {
                 VelZone {
                     r0: self.r_start[k],
                     v0: self.v_start[k],
-                    r0_in: if inner { self.r_start[k + 1] } else { 0.0 },
+                    r0_in: if inner {
+                        self.r_start[k + 1]
+                    } else {
+                        trial.inner.r
+                    },
                     v0_in: if inner { self.v_start[k + 1] } else { 0.0 },
                     dln: None,
                 }
@@ -2224,7 +2269,8 @@ impl StarStructure {
         }
         let ns = trial.x.n_species();
         let xa: Vec<f64> = (0..ns).map(|i| trial.x.get(i, 0)).collect();
-        let (lum, ln_r, m) = (trial.lum[0], trial.ln_r[0], self.m_face[0]);
+        let (lum, ln_r, m) =
+            (trial.lum[0], trial.ln_r[0], self.m_face[0] + trial.inner.m);
         let key: Vec<u64> = [
             lum,
             ln_r,
@@ -2834,12 +2880,14 @@ impl StarStructure {
 
     /// Records the TDC class of each interior face of `ctx.zones` with a
     /// start speed in this evaluation ([`crate::tdc_hold::TdcHold::record`]),
-    /// from the face inputs the rows take; nothing with the hold off.
+    /// from the face inputs the rows take; nothing with the hold off or
+    /// before the solver iteration from which its switches count
+    /// ([`crate::tdc_hold::TdcHold::recording`]).
     fn hold_faces<P: MathPolicy, E: Extras>(
         &self,
         ctx: &AssemblyCtx<'_, E>,
     ) -> Result<(), SolveError> {
-        if !self.tdc_hold.on {
+        if !self.tdc_hold.recording() {
             return Ok(());
         }
         let cells = CellData {
@@ -2992,7 +3040,7 @@ impl StarStructure {
         let mass: f64 = st.dm.iter().sum();
         let loss = (b.mass - mass).max(0.0);
         let kept = b.e_grav + G * b.mass * loss / b.radius;
-        let d_grav = grav_energy(&st.dm, &st.ln_r) - kept;
+        let d_grav = grav_energy(&st.dm, &st.ln_r, st.inner.m) - kept;
         let (mut w, mut w_hom) = (0.0, 0.0);
         for k in 0..nz {
             let p = Exact::exp(out.ln_p.val[k]);
@@ -3082,7 +3130,7 @@ impl StarStructure {
                 &cells.plain::<Exact>(k),
                 trial.dm[k - 1],
                 trial.dm[k],
-                self.m_face[k],
+                self.m_face[k] + trial.inner.m,
                 conv,
                 glc,
                 tdc.as_ref(),
@@ -3139,6 +3187,7 @@ impl StarStructure {
                 &self.ln_r_start,
                 &self.e_held,
                 self.vel_start.as_deref(),
+                (trial.inner.m, trial.inner.r),
             )
             .map_err(|e| bad(e.to_string()))?;
 
@@ -3156,6 +3205,7 @@ impl StarStructure {
             &trial.ln_r,
             &e_post_adjust,
             trial.vel.as_deref(),
+            (trial.inner.m, trial.inner.r),
         )
         .map_err(|e| bad(e.to_string()))?;
 
@@ -3521,6 +3571,7 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
     ) -> Result<(), SolveError> {
         let _timer = timers::guard(Slot::Net);
         self.sticky.begin_evaluation();
+        self.tdc_hold.begin_evaluation();
         self.network_at::<P>(ctx.trial, scratch, work)?;
         if let Some(slot) = &self.plan_iterate {
             let (d, t) = (ctx.derived, ctx.trial);
@@ -3936,7 +3987,8 @@ impl<P: MathPolicy> Physics<P> for StarStructure {
         let l_max = state.lum.iter().fold(0.0_f64, |a, l| a.max(l.abs()));
         self.l_scale = l_max.max(1e-6 * L_SUN);
         if self.record_budget {
-            self.budget.e_grav = grav_energy(&state.dm, &state.ln_r);
+            self.budget.e_grav =
+                grav_energy(&state.dm, &state.ln_r, state.inner.m);
             self.budget.mass = state.dm.iter().sum();
             self.budget.radius = Exact::exp(state.ln_r[0]);
         }
@@ -4045,7 +4097,7 @@ mod energy_form_tests {
         let (dm, ln_r, ln_r0, ln_p) = toy(n);
         let dt = 3e9;
         let r0: Vec<f64> = ln_r0.iter().map(|v| Exact::exp(*v)).collect();
-        let rates = total_energy_rates(&dm, &ln_r, &ln_p, &r0, dt, None);
+        let rates = total_energy_rates(&dm, &ln_r, &ln_p, &r0, dt, None, 0.0);
         let lhs: f64 = (0..n).map(|k| dm[k] * rates[k]).sum();
         // Potential energy as a state function, MESA's cell form.
         let m = face_masses(&dm);
@@ -4079,7 +4131,7 @@ mod energy_form_tests {
         let dt = 3e9;
         // Interior, surface and centre zones.
         for k in [2usize, 0, 5] {
-            let t = total_zone(k, &dm, &m, &r0, dt, None);
+            let t = total_zone(k, &dm, (&m, 0.0), &r0, dt, None);
             let x = [
                 if k > 0 { ln_p[k - 1] } else { 0.0 },
                 ln_p[k],
@@ -4151,7 +4203,8 @@ mod energy_form_tests {
         let dt = 3e9;
         let r0: Vec<f64> = ln_r0.iter().map(|v| Exact::exp(*v)).collect();
         let t = toy_bdf(&dm, &r0);
-        let rates = total_energy_rates(&dm, &ln_r, &ln_p, &r0, dt, Some(&t));
+        let rates =
+            total_energy_rates(&dm, &ln_r, &ln_p, &r0, dt, Some(&t), 0.0);
         let lhs: f64 = (0..n).map(|k| dm[k] * rates[k]).sum();
         let m = face_masses(&dm);
         let pe = |r: &[f64]| -> f64 {
@@ -4181,7 +4234,7 @@ mod energy_form_tests {
         );
         // The held change is the internal plus potential energy change of
         // the previous step on these cells.
-        let held = t.held_change(&dm, &r0);
+        let held = t.held_change(&dm, &r0, 0.0);
         let want: f64 = (0..n).map(|k| dm[k] * t.de[k]).sum::<f64>() + pe(&r0)
             - pe(&t.r_prev);
         assert!(
@@ -4198,7 +4251,7 @@ mod energy_form_tests {
         let bdf = toy_bdf(&dm, &r0);
         let dt = 3e9;
         for k in [2usize, 0, 5] {
-            let t = total_zone(k, &dm, &m, &r0, dt, Some(&bdf));
+            let t = total_zone(k, &dm, (&m, 0.0), &r0, dt, Some(&bdf));
             let x = [
                 if k > 0 { ln_p[k - 1] } else { 0.0 },
                 ln_p[k],

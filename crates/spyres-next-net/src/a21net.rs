@@ -106,6 +106,8 @@ enum Want {
     Compose,
     /// Everything ([`A21Net::eval`]).
     Full,
+    /// `dY/dt`, `eps_nuc` and `eps_neu` only ([`A21Net::eval_rates`]).
+    Rates,
 }
 
 /// Buffers and outputs.
@@ -465,6 +467,64 @@ impl<'g> A21Net<'g> {
     /// `rnep` from the dual-number `ecapnuc` at the degeneracy `eta`
     /// (`[eta, d/d ln rho, d/d ln T]`, line 302), and the Ni56 and Co56
     /// capture rates with the derivatives `eval1_weak_rate` returns.
+    /// The rest of [`A21Net::eval_mode`] for [`Want::Rates`], after the
+    /// raw and weak rates: the same operations on the values as the full
+    /// path, without the partials.
+    fn eval_rates_tail<P: NetMath>(
+        &self,
+        ws: &mut A21Ws,
+        (t, log_t, rho, abar, zbar): (f64, f64, f64, f64, f64),
+    ) -> Result<(), CompileError> {
+        let g: &NetGeneralInfo = &self.g;
+        let (m, nr) = (self.m, self.nr);
+        let e = |e: spyres_net::NetError| CompileError(e.to_string());
+        self.plan.apply_values::<P>(
+            &mut ws.sb,
+            &ws.raw[..m],
+            &ws.y,
+            t,
+            log_t,
+            rho,
+            abar,
+            zbar,
+        )?;
+        std::mem::swap(&mut ws.rs, &mut ws.sb.rs);
+        ws.rs[m..nr].copy_from_slice(&ws.raw[m..nr]);
+        ws.rs_t[m..nr].copy_from_slice(&ws.raw_t[m..nr]);
+        ws.rs_r[m..nr].copy_from_slice(&ws.raw_r[m..nr]);
+        // The special reactions form their values from values alone; the
+        // partials they write here are of no meaning.
+        approx21_special_reactions(
+            &self.idx,
+            t,
+            rho,
+            abar,
+            zbar,
+            &ws.y,
+            g.use_3a_fl87,
+            self.conv_eps_3a,
+            &mut ws.rs,
+            &mut ws.rs_t,
+            &mut ws.rs_r,
+            &mut ws.dy1,
+            &mut ws.dy2,
+        )
+        .map_err(e)?;
+        let rates = A21Rates {
+            rs: &ws.rs,
+            rs_t: &ws.rs_t,
+            rs_r: &ws.rs_r,
+            dy1: &ws.dy1,
+            dy2: &ws.dy2,
+        };
+        self.prog.eval_values(&ws.y, &rates, t, &mut ws.a);
+        let ff = eval_fe56ec_fake_factor(self.fe56ec.0, self.fe56ec.1, t);
+        let en0 = self.eps_neu_consistent(ws, ff, None).0 * QCONV;
+        ws.eps_neu = en0;
+        ws.eps_nuc = ws.a.eps_total - en0;
+        Ok(())
+    }
+
     fn weak_rates(
         &self,
         ws: &mut A21Ws,
@@ -472,9 +532,14 @@ impl<'g> A21Net<'g> {
         rho: f64,
         ye: f64,
         eta: [f64; 3],
+        values_only: bool,
     ) -> Result<(), spyres_net::NetError> {
         let (i, g) = (&self.idx, &*self.g);
-        let (rp, rn) = crate::weak::ecapnuc_rates(eta, t, rho);
+        let (rp, rn) = if values_only {
+            crate::weak::ecapnuc_values(eta[0], t, rho)
+        } else {
+            crate::weak::ecapnuc_rates(eta, t, rho)
+        };
         (ws.raw[i.irpen], ws.raw_t[i.irpen], ws.raw_r[i.irpen]) =
             (rp[0], rp[1], rp[2]);
         (ws.raw[i.irnep], ws.raw_t[i.irnep], ws.raw_r[i.irnep]) =
@@ -721,6 +786,46 @@ impl<'g> A21Net<'g> {
         )
     }
 
+    /// As [`A21Net::eval`], but fills only what an integrator's
+    /// right-hand side reads: the abundance rates `dY/dt`, `eps_nuc` and
+    /// `eps_neu`, the same bits as [`A21Net::eval`]'s. No `T` or `rho`
+    /// partial is formed (the weak capture rates, the screening and the
+    /// flux pass form values alone,
+    /// [`crate::screen_plan::ScreenPlan::apply_values`],
+    /// [`crate::a21::A21Program::eval_values`]); every other output of
+    /// `ws` is left as it was or holds a partial of no meaning. With
+    /// semantics other than `Consistent` this is [`A21Net::eval`].
+    ///
+    /// # Errors
+    /// As [`A21Net::eval`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn eval_rates<P: NetMath>(
+        &self,
+        ws: &mut A21Ws,
+        x: &[f64],
+        t: f64,
+        log_t: f64,
+        rho: f64,
+        abar: f64,
+        zbar: f64,
+        ye: f64,
+        eta: [f64; 3],
+        rate_factors: &[f64],
+    ) -> Result<(), CompileError> {
+        let want = if self.sem == Semantics::Consistent {
+            Want::Rates
+        } else {
+            Want::Full
+        };
+        self.eval_mode::<P>(
+            ws,
+            x,
+            (t, log_t, rho, abar, zbar, ye, eta),
+            rate_factors,
+            want,
+        )
+    }
+
     #[allow(clippy::type_complexity)]
     fn eval_mode<P: NetMath>(
         &self,
@@ -771,7 +876,8 @@ impl<'g> A21Net<'g> {
             &mut ws.raw_r,
         );
         if self.sem == Semantics::Consistent {
-            self.weak_rates(ws, t, rho, ye, eta).map_err(e)?;
+            self.weak_rates(ws, t, rho, ye, eta, want == Want::Rates)
+                .map_err(e)?;
         } else {
             approx21_weak_rates(
                 &self.idx,
@@ -787,6 +893,9 @@ impl<'g> A21Net<'g> {
                 |p| g.user_weak_table(p),
             )
             .map_err(e)?;
+        }
+        if want == Want::Rates {
+            return self.eval_rates_tail::<P>(ws, (t, log_t, rho, abar, zbar));
         }
         self.plan.apply::<P>(
             &mut ws.sb,

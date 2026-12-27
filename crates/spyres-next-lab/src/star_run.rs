@@ -599,7 +599,7 @@ pub fn run_with(
         | None => None,
     };
     if let Some(lm) = &loaded_mod {
-        spyres_next_star::run::guard_zero_inner_boundary(
+        spyres_next_star::run::guard_inner_boundary(
             &lm.state.inner,
             lm.header.v_center,
         )?;
@@ -630,8 +630,16 @@ pub fn run_with(
             })
             .unwrap_or(1)
     };
-    // MESA stops once the model number reaches `max_model_number`.
-    let max_steps = match case.as_ref().and_then(|c| c.stops.max_model_number) {
+    // MESA stops once the model number reaches `max_model_number`; a
+    // non-negative `steps_to_take_before_terminate` sets it to the start
+    // model's number plus the steps (`run_star_support.f90:2014-2019`).
+    let model_limit = case.as_ref().and_then(|c| {
+        c.stops
+            .steps_to_take_before_terminate
+            .map(|n| first_model.saturating_sub(1).saturating_add(n))
+            .or(c.stops.max_model_number)
+    });
+    let max_steps = match model_limit {
         Some(m) => arg_max_steps.min(max_steps_for_model_limit(first_model, m)),
         None => arg_max_steps,
     };
@@ -1005,9 +1013,15 @@ pub fn run_with(
     // `STAR_MESH_MESA=1` (lab, `#2225`): merges decided as MESA's planner
     // decides them, on the target plan's splits (`mesh_mesa_merge`).
     cfg.mesh_mesa_merge = flag("STAR_MESH_MESA", cfg.mesh_mesa_merge)?;
-    // `STAR_TDC_HOLD=1` (lab, `#2225`): hold the radiative TDC root at a
-    // face whose root cycles in a solve (`tdc_hold`).
+    // `STAR_TDC_HOLD=0` (`#2378`): MESA's TDC root choice, without the
+    // default hold of the radiative root at a face whose root cycles late
+    // in a solve (`tdc_hold`).
     cfg.tdc_hold = flag("STAR_TDC_HOLD", cfg.tdc_hold)?;
+    // `STAR_TDC_HOLD_AFTER=<n>` (`#2378`): switches count towards the hold
+    // only after solver iteration n (`tdc_hold_after_iter`, default 10).
+    if let Some(n) = env.num::<u32>("STAR_TDC_HOLD_AFTER")? {
+        cfg.tdc_hold_after_iter = n;
+    }
     // `STAR_MESH_PLANNER=mesa` (lab, `#2225`): MESA's mesh planner.
     if let Some(p) = env.word("STAR_MESH_PLANNER", &["targets", "mesa"])? {
         cfg.mesh_mesa_planner = p == "mesa";
@@ -1313,6 +1327,10 @@ pub fn run_with(
     let species =
         Species::of_net_in_dir(&cfg.net_name, cfg.special_rates.dir.as_deref())
             .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
+    let start_initial_z = loaded_mod.as_ref().map(|lm| lm.header.initial_z);
+    let start_energy_err = loaded_mod
+        .as_ref()
+        .map_or(0.0, |lm| lm.cumulative_energy_error);
     let start_has_mlt_vc = loaded_mod
         .as_ref()
         .map(|lm| lm.has_mlt_vc)
@@ -1440,7 +1458,7 @@ pub fn run_with(
         if !force && profile_interval.is_none() {
             return Ok(());
         }
-        let m = spyres_next_star::physics::face_masses(&s.dm);
+        let m = spyres_next_star::rotation::enclosed_masses(s);
         let faces = face_log
             .as_ref()
             .and_then(|f| f.0.lock().ok().map(|v| v.clone()))
@@ -1691,6 +1709,32 @@ pub fn run_with(
     if prev_ke.is_some() {
         std::fs::create_dir_all(out.join("faces"))?;
     }
+    // The `initial_z` a saved model records: the one the loaded model was made
+    // with (`read_model.f90:366`), else the case's own. It is not `Zbase`.
+    let saved_initial_z = start_initial_z
+        .or_else(|| case.as_ref().and_then(|c| c.initial_z()))
+        .unwrap_or(cfg.zbase);
+    let save_model = match &case {
+        Some(c) => c.save_model_spec()?,
+        None => None,
+    };
+    let save_mod_path = save_model.as_ref().map(|sm| {
+        let p = std::path::Path::new(&sm.filename);
+        if p.is_absolute() {
+            p.to_path_buf()
+        } else {
+            out.join(p)
+        }
+    });
+    let mut save_model_err: Option<String> = None;
+    let mut prev_nz_mod = start.n_zones();
+    let mut prev_mass_mod: f64 = start.inner.m + start.dm.iter().sum::<f64>();
+    let mut prev_nz_term = prev_nz_mod;
+    let mut prev_mass_term = prev_mass_mod;
+    // MESA's `cumulative_energy_error` (its default absolute sum of the
+    // total-energy balance, `evolve.f90:1356-1361`), going on from the
+    // loaded model's.
+    let mut cum_energy_err: f64 = start_energy_err;
     let res = evolve_hooked::<Exact>(
         &cfg,
         start,
@@ -1840,10 +1884,87 @@ pub fn run_with(
             {
                 eprintln!("  rejected tries: {why}");
             }
+            if let Some((_, conservative, _)) = rec.energy {
+                cum_energy_err += (conservative * rec.dt).abs();
+            }
+            if let (Some(sm), Some(path)) =
+                (save_model.as_ref(), save_mod_path.as_ref())
+            {
+                if sm.model_number == Some(st.model_number)
+                    && save_model_err.is_none()
+                {
+                    let mut meta = spyres_next_star::write_mod::ModMeta::new(
+                        &cfg.net_name,
+                        saved_initial_z,
+                    );
+                    meta.teff = Exact::exp10(row.log_teff);
+                    meta.total_energy = rec.total_energy;
+                    meta.cumulative_energy_error = cum_energy_err;
+                    meta.num_retries =
+                        i64::try_from(row.num_retries).unwrap_or(i64::MAX);
+                    if prev_nz_mod == st.n_zones() {
+                        meta.prev = Some(
+                            spyres_next_star::write_mod::PrevModelFooter {
+                                n_shells: prev_nz_mod,
+                                mass_g: prev_mass_mod,
+                                dt_s: rec.dt,
+                                dt_next_s: st.dt,
+                            },
+                        );
+                    }
+                    if let Err(e) = spyres_next_star::write_mod::write_mod_file(
+                        path, st, &species, &meta,
+                    ) {
+                        save_model_err = Some(e.to_string());
+                    }
+                }
+            }
+            prev_nz_term = prev_nz_mod;
+            prev_mass_term = prev_mass_mod;
+            prev_nz_mod = st.n_zones();
+            prev_mass_mod = st.inner.m + st.dm.iter().sum::<f64>();
         },
         hooks.as_deref_mut().map(|h| h as &mut dyn StarHooks),
     )?;
+    if let Some(err) = save_model_err {
+        return Err(err.into());
+    }
     write_profile(&res.final_state, true, res.brunt_n2_comp.as_deref())?;
+    if let (Some(sm), Some(path)) =
+        (save_model.as_ref(), save_mod_path.as_ref())
+    {
+        if sm.when_terminate {
+            let mut meta = spyres_next_star::write_mod::ModMeta::new(
+                &cfg.net_name,
+                saved_initial_z,
+            );
+            if let Some(row) = res.history.last() {
+                meta.teff = Exact::exp10(row.log_teff);
+                meta.num_retries =
+                    i64::try_from(row.num_retries).unwrap_or(i64::MAX);
+            }
+            if let Some(rec) = res.steps.last() {
+                meta.total_energy = rec.total_energy;
+                meta.cumulative_energy_error = cum_energy_err;
+                if prev_nz_term == res.final_state.n_zones() {
+                    meta.prev =
+                        Some(spyres_next_star::write_mod::PrevModelFooter {
+                            n_shells: prev_nz_term,
+                            mass_g: prev_mass_term,
+                            dt_s: rec.dt,
+                            dt_next_s: res.final_state.dt,
+                        });
+                }
+            }
+            spyres_next_star::write_mod::write_mod_file(
+                path,
+                &res.final_state,
+                &species,
+                &meta,
+            )
+            .map_err(|e| e.to_string())?;
+        }
+    }
     std::fs::write(
         out.join("LOGS/history.data"),
         render_history(
@@ -2547,6 +2668,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_MESH_MESA", Form::Flag),
     ("STAR_MESH_PLANNER", Form::Words(&["targets", "mesa"])),
     ("STAR_TDC_HOLD", Form::Flag),
+    ("STAR_TDC_HOLD_AFTER", Form::Count),
     ("STAR_MESH_MIN_XA", Form::Real),
     ("STAR_MESH_RATIO", Form::Flag),
     ("STAR_MESH_OPS", Form::Words(&["split", "merge", "both"])),

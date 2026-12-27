@@ -34,7 +34,7 @@ use crate::ledoux_term::I_LN_PGAS;
 use crate::mixinfo::{ConvBoundaries, MixTable};
 use crate::mixstages::mix_error;
 use crate::mlt::Convection;
-use crate::physics::{abar_zbar, face_masses, face_mixing, Cell, CellData};
+use crate::physics::{abar_zbar, face_mixing, Cell, CellData};
 use crate::predictive::{
     add_predictive_mixing, LazyRates, Outcome, Predictive, PredictiveCells,
     Rates, TrialFaces, TrialMix,
@@ -331,7 +331,8 @@ impl<P: MathPolicy> LabTrial<P> {
                 .collect(),
             species: sp,
             dm: state.dm.clone(),
-            m: face_masses(&state.dm),
+            // MESA's `m`, `M_center` included (`#2225` G18).
+            m: crate::rotation::enclosed_masses(state),
             conv,
             alpha: Vec::new(),
             gradr: Vec::new(),

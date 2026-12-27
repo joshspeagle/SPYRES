@@ -86,6 +86,15 @@ pub fn ecapnuc_rates(
 
 /// The rates with one forward derivative: `etakep` carries its own, and
 /// `T` the seed `t_seed` (1 for a `T` derivative, 0 to hold `T`).
+/// The rates of [`ecapnuc_rates`] alone, the same bits, with partials of
+/// no meaning (zero): the values of the dual arithmetic do not read the
+/// derivative parts.
+#[must_use]
+pub fn ecapnuc_values(eta0: f64, temp: f64, rho: f64) -> ([f64; 3], [f64; 3]) {
+    let (p, n) = ecapnuc_dual(D(eta0, 0.0), 0.0, temp, rho);
+    ([p.0, 0.0, 0.0], [n.0, 0.0, 0.0])
+}
+
 #[allow(clippy::many_single_char_names)]
 fn ecapnuc_dual(etakep: D, t_seed: f64, temp: f64, rho: f64) -> (D, D) {
     const C2ME: f64 = ME * CLIGHT * CLIGHT;
