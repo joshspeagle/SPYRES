@@ -23,9 +23,10 @@ use spyres_chem::composition::{
 use spyres_chem::NuclideCatalog;
 use spyres_eos::{
     blend_eos_results, eos_dt_get_from_weights_with_tables, get_free_eos_alfa,
-    get_skye_alfa, CmsTableSet, EosConfig, EosDtTableSet, EosEvalOutput,
-    HelmTable, I_CHI_RHO, I_CHI_T, I_CP, I_ETA, I_FRAC_FREE_EOS, I_GAMMA1,
-    I_GRAD_AD, I_LN_E, I_LN_FREE_E, I_LN_PGAS, I_LN_S,
+    get_opal_scvh_alfa_and_partials, get_skye_alfa, CmsTableSet, EosConfig,
+    EosDtTableSet, EosEvalOutput, HelmTable, I_CHI_RHO, I_CHI_T, I_CP, I_ETA,
+    I_FRAC_FREE_EOS, I_FRAC_OPAL_SCVH, I_GAMMA1, I_GRAD_AD, I_LN_E,
+    I_LN_FREE_E, I_LN_PGAS, I_LN_S,
 };
 use spyres_next_engine::error::MicroError;
 use spyres_next_engine::micro::{
@@ -126,6 +127,7 @@ pub struct FastEos {
     dt: &'static EosDtTableSet,
     cms: &'static CmsTableSet,
     table: CombinedTable,
+    opal_table: CombinedTable,
     solid: Vec<SolidConst>,
     compiled_skye: bool,
     phase_mode: SkyePhaseMode,
@@ -197,6 +199,10 @@ impl FastEos {
             cfg.free_eos.use_linear_interp_for_x,
             cfg.free_eos.tiny_fuzz,
         );
+        let opal_table = CombinedTable::opal_scvh(
+            cfg.opal_scvh.use_linear_interp_for_x,
+            cfg.opal_scvh.tiny_fuzz,
+        );
         let solid = props
             .z
             .iter()
@@ -217,6 +223,7 @@ impl FastEos {
             dt: EosDtTableSet::builtin(),
             cms: CmsTableSet::builtin(),
             table,
+            opal_table,
         })
     }
 
@@ -227,6 +234,11 @@ impl FastEos {
         self.table = CombinedTable::free_eos_with_store(
             self.cfg.free_eos.use_linear_interp_for_x,
             self.cfg.free_eos.tiny_fuzz,
+            opts.clone(),
+        );
+        self.opal_table = CombinedTable::opal_scvh_with_store(
+            self.cfg.opal_scvh.use_linear_interp_for_x,
+            self.cfg.opal_scvh.tiny_fuzz,
             opts,
         );
         self
@@ -369,10 +381,107 @@ impl FastEos {
         Ok(ZoneEos::from_frozen(&o))
     }
 
+    /// Evaluates the `FreeEOS` / `OPAL/SCVH` levels from tiled `SliceStore`
+    /// files in exact frozen evaluation order (0 ULP), without loading frozen
+    /// `BUILTIN_DT_TABLES` or `FastEos::ht()`.
+    ///
+    /// Returns `Ok(None)` when the point leaves the default `FreeEOS` /
+    /// `OPAL/SCVH` regime (e.g., `Skye`, `HELM`, `Ideal`, non-default
+    /// `EosConfig`, or a grid/bad decline). Store failures propagate as `Err`.
+    ///
+    /// # Errors
+    /// A `FreeEOS` or `OPAL/SCVH` store cannot serve a required slice.
+    pub fn eval_dt_exact(
+        &self,
+        log_rho: f64,
+        log_t: f64,
+        xh: f64,
+        xz: f64,
+    ) -> Result<Option<ZoneEos>, String> {
+        if !self.shortcuts {
+            return Ok(None);
+        }
+        if !(log_t < SKYE_FREE_LOG_T && log_rho < SKYE_FREE_LOG_RHO) {
+            return Ok(None);
+        }
+        self.eval_dt_exact_lower(log_rho, log_t, xh, xz, true)
+    }
+
+    fn eval_dt_exact_lower(
+        &self,
+        log_rho: f64,
+        log_t: f64,
+        xh: f64,
+        xz: f64,
+        allow_pure_free_eos: bool,
+    ) -> Result<Option<ZoneEos>, String> {
+        let (a_free, dt_free, dr_free) = if self.cfg.use_free_eos {
+            get_free_eos_alfa(&self.cfg.free_eos, log_rho, log_t, xz)
+        } else {
+            (1.0, 0.0, 0.0)
+        };
+        if a_free == 0.0 {
+            if !allow_pure_free_eos {
+                return Ok(None);
+            }
+            return match self.table.eval_exact(xh, xz, log_rho, log_t) {
+                Ok(tb) => {
+                    let mut z = ZoneEos::from_frozen(
+                        &tb.to_eos_eval_output(I_FRAC_FREE_EOS),
+                    );
+                    z.route = Route::Table;
+                    Ok(Some(z))
+                }
+                Err(Decline::Store(e)) => Err(e),
+                Err(_) => Ok(None),
+            };
+        }
+        if !(a_free > 0.0 && a_free <= 1.0) {
+            return Ok(None);
+        }
+        let a_opal = if self.cfg.use_opal_scvh {
+            match get_opal_scvh_alfa_and_partials(
+                &self.cfg.opal_scvh,
+                log_t,
+                log_rho,
+                xz,
+            ) {
+                Ok((a, _, _)) => a,
+                Err(_) => return Ok(None),
+            }
+        } else {
+            return Ok(None);
+        };
+        if a_opal != 0.0 {
+            return Ok(None);
+        }
+        let opal_out = match self.opal_table.eval_exact(xh, xz, log_rho, log_t)
+        {
+            Ok(tb) => tb.to_eos_eval_output(I_FRAC_OPAL_SCVH),
+            Err(Decline::Store(e)) => return Err(e),
+            Err(_) => return Ok(None),
+        };
+        let out = if a_free == 1.0 {
+            opal_out
+        } else {
+            let free_out = match self.table.eval_exact(xh, xz, log_rho, log_t) {
+                Ok(tb) => tb.to_eos_eval_output(I_FRAC_FREE_EOS),
+                Err(Decline::Store(e)) => return Err(e),
+                Err(_) => return Ok(None),
+            };
+            blend_eos_results(
+                a_free, dt_free, dr_free, false, &opal_out, &free_out,
+            )
+        };
+        let mut z = ZoneEos::from_frozen(&out);
+        z.route = Route::Table;
+        Ok(Some(z))
+    }
+
     /// The default blend's top levels (no `CMS`, `Skye`, no `PC`, then
-    /// `FreeEOS`) on the fast paths; `None` sends the zone to the frozen
-    /// cascade, and an error (a `FreeEOS` table its store cannot serve,
-    /// [`crate::table::Decline::Store`]) stops the caller.
+    /// `FreeEOS` / `OPAL/SCVH`) on the fast paths; `None` sends the zone to
+    /// the frozen cascade, and an error (a `FreeEOS` or `OPAL/SCVH` table its
+    /// store cannot serve, [`crate::table::Decline::Store`]) stops the caller.
     #[allow(
         clippy::too_many_arguments,
         clippy::float_cmp,
@@ -409,7 +518,11 @@ impl FastEos {
             }
         };
         if a == 1.0 {
-            return Ok(lower()?.map(|tb| ZoneEos::from_table(&tb)));
+            if let Some(tb) = lower()? {
+                return Ok(Some(ZoneEos::from_table(&tb)));
+            }
+            return self
+                .eval_dt_exact_lower(log_rho, log_t, comp.xh, comp.xz, false);
         }
         let mut sk = EosEvalOutput::zeros(0);
         let Ok(ht) = crate::helm_store::ideal_ele_table() else {
