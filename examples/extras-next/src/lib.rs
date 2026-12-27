@@ -26,8 +26,8 @@ pub use alpha::HydrogenAlpha;
 pub use output_only::{Declared, DECLARED};
 pub use pulses::{C13Pocket, ONE_PULSE, THIRD_PULSE};
 pub use stops::{
-    has_ignited, signed_log, wd_aic_test, CburnInward, CepheidBlueLoop,
-    InertPartStop, ShockStop, WdAic, WdAicCentre,
+    has_ignited, rcrb_nzhi, signed_log, wd_aic_test, CburnInward,
+    CepheidBlueLoop, InertPartStop, RcrbStar, ShockStop, WdAic, WdAicCentre,
 };
 
 /// The values of the case's `x_*ctrl` entries that hooks read, by intake
@@ -58,7 +58,7 @@ pub fn hooks_for(
 }
 
 /// The cases with hooks that run, by test-suite directory name.
-pub const HOOKED: [&str; 8] = [
+pub const HOOKED: [&str; 9] = [
     "c13_pocket",
     "hse_riemann",
     "wd_aic",
@@ -67,6 +67,7 @@ pub const HOOKED: [&str; 8] = [
     "make_o_ne_wd",
     "12M_pre_ms_to_core_collapse",
     "20M_pre_ms_to_core_collapse",
+    "R_CrB_star",
 ];
 
 struct Unset;
