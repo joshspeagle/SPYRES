@@ -254,7 +254,8 @@ impl StarHooks for Driver<'_> {
             row: view.row,
             cfg: &self.cfg,
         };
-        self.retries += view.row.num_retries;
+        // `view.row.num_retries` is cumulative over the relax run.
+        self.retries = view.row.num_retries;
         if self.retries > self.max_retries {
             self.end = Some(Err(format!(
                 "{} rejected tries, more than relax_max_number_retries {}",

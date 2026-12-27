@@ -80,8 +80,9 @@ impl Micro {
     }
 
     /// The history row of `state` after a step of `dt` (s) from its fresh
-    /// evaluation `eval` (`iters` Newton iterations and `retries` retries in
-    /// the step), with the composition term formed only where the
+    /// evaluation `eval` (`iters` Newton iterations in the accepted try and
+    /// `retries` cumulative non-redo retries so far over the run), with the
+    /// composition term formed only where the
     /// row reads it ([`HistoryRow::of_evaluated_windowed`]); also the EOS
     /// calls of that term. `walks` says whether to walk the core and the
     /// envelope; an unwalked `mass_conv_core` or `mass_conv_env` is `NaN`,
@@ -940,7 +941,10 @@ pub struct HistoryRow {
     pub mass_conv_env: f64,
     /// Newton iterations in the accepted try.
     pub num_iters: u64,
-    /// Rejected or failed tries of the step.
+    /// Cumulative non-redo retries over the run (`s% num_retries`:
+    /// incremented in `prepare_to_retry` at `evolve.f90:2259`, not in
+    /// `prepare_to_redo` at `evolve.f90:2148-2173`; written in
+    /// `history.f90:1509-1510, 3001`).
     pub num_retries: u64,
     /// log10 of the pp-chain luminosity (Lsun), MESA's history column
     /// `pp`: `safe_log10(sum dm eps_nuc_categories(ipp) / Lsun)`
@@ -2907,7 +2911,10 @@ pub(crate) fn evolve_core(
             dt,
             &cur_eval,
             cfg.conv,
-            (w.iterations, w.tries.saturating_sub(1)),
+            (
+                w.iterations,
+                cumulative_num_retries(engine.retries().total(), redos),
+            ),
             (
                 mesh.core.is_none() || cfg.core_end_column,
                 mesh.env.is_none() || cfg.env_end_column,
@@ -3092,6 +3099,13 @@ pub(crate) fn evolve_core(
     })
 }
 
+/// Cumulative retry count for MESA's `num_retries` history column
+/// (`evolve.f90:2259`, `history.f90:1509-1510, 3001`), excluding redos
+/// (`evolve.f90:2148-2173`).
+const fn cumulative_num_retries(total_retries: u64, redos: u64) -> u64 {
+    total_retries.saturating_sub(redos)
+}
+
 /// Captures an end-of-run `brunt_N2_composition_term` evaluation without
 /// aborting a finished run: `Ok(v)` returns `(Some(v), None)` and `Err(e)`
 /// returns `(None, Some(e))`.
@@ -3106,7 +3120,7 @@ pub fn capture_end_brunt_n2(
 
 #[cfg(test)]
 mod brunt_n2_tests {
-    use super::capture_end_brunt_n2;
+    use super::{capture_end_brunt_n2, cumulative_num_retries};
 
     #[test]
     fn forced_brunt_n2_error_preserves_run_and_reports_reason() {
@@ -3118,5 +3132,15 @@ mod brunt_n2_tests {
         let (vals_ok, err_ok) = capture_end_brunt_n2(|| Ok(vec![0.0, 1.5]));
         assert_eq!(vals_ok, Some(vec![0.0, 1.5]));
         assert!(err_ok.is_none());
+    }
+
+    #[test]
+    fn cumulative_num_retries_persists_and_excludes_redos() {
+        assert_eq!(cumulative_num_retries(0, 0), 0);
+        // Step with 2 retries, then later step with 0 new retries still sees 2.
+        assert_eq!(cumulative_num_retries(2, 0), 2);
+        // Redos recorded in engine.retries().hook are excluded like MESA.
+        assert_eq!(cumulative_num_retries(5, 3), 2);
+        assert_eq!(cumulative_num_retries(1, 2), 0);
     }
 }

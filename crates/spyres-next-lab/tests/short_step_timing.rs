@@ -39,7 +39,7 @@ fn a_first_step_of_1e_minus_5_years_takes_five_steps_without_a_retry() {
     s.dt = 1e-5 * YEAR;
     let mut retries = 0;
     let out = evolve::<Exact>(&cfg, s, 0.0, 5, |row, _, _| {
-        retries += row.num_retries;
+        retries = row.num_retries;
     })
     .expect("five short steps");
     assert_eq!(out.steps.len(), 5, "{}", out.stop);

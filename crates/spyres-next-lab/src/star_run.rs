@@ -2101,8 +2101,8 @@ pub fn run_with(
         r.event,
         r.hook
     );
-    // MESA does not count a redo in `num_retries`; the history column
-    // still does (as a hook rejection), so the record names them.
+    // MESA does not count a redo in `num_retries` (nor does the history
+    // column, which is cumulative); the run record names them separately.
     let _ = writeln!(
         txt,
         "redos {} (compare_to_target, do_one_utils.f90:1427-1446; among the hook rejections above, not failed solves)",
