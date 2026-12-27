@@ -123,6 +123,26 @@ fn every_redo_or_retry_in_the_extras_is_declared() {
         )
         .unwrap();
         let found = redo_or_retry_lines(&text);
+        // `make_sdb`'s retry at line 111 is guarded by
+        // `s% Reimers_scaling_factor > 0d0` (line 108); `inlist_make_sdb`
+        // leaves it at 0 and `MakeSdb::guard_winds` refuses non-zero values,
+        // so the branch is unreachable under this declaration.
+        if case == "make_sdb" {
+            assert_eq!(found, vec!["src/run_star_extras.f90:111".to_owned()]);
+            let lines: Vec<&str> = text.lines().collect();
+            assert!(lines[107].contains("Reimers_scaling_factor > 0d0"));
+            assert!(d.redo_or_retry.is_empty() && d.redo.is_empty());
+            for f in inlist_files(&case_dir(case)) {
+                let low =
+                    std::fs::read_to_string(&f).unwrap().to_ascii_lowercase();
+                assert!(
+                    !low.contains("reimers_scaling_factor"),
+                    "{}: sets reimers_scaling_factor",
+                    f.display()
+                );
+            }
+            continue;
+        }
         // Reproduced by the hooks (`redo`) or refused (`redo_or_retry`),
         // and never both.
         let mut declared: Vec<String> = d
@@ -152,9 +172,10 @@ fn every_entry_any_inlist_sets_is_declared() {
         for f in inlist_files(&case_dir(case)) {
             set.extend(x_entries(&std::fs::read_to_string(&f).unwrap()));
         }
-        // make_o_ne_wd sets none (its declared entries are read at their
-        // defaults, keeping its stop inert); the output-only cases below,
-        // check_redo and conserve_angular_momentum set and read none.
+        // `make_o_ne_wd` and `make_sdb` set none (their declared entries are
+        // read at their defaults, keeping their guard branches inert); the
+        // output-only cases below, `check_redo`, and
+        // `conserve_angular_momentum` set and read none.
         assert!(
             !set.is_empty()
                 || matches!(
@@ -168,6 +189,7 @@ fn every_entry_any_inlist_sets_is_declared() {
                         | "hot_cool_wind"
                         | "low_z"
                         | "make_o_ne_wd"
+                        | "make_sdb"
                         | "semiconvection"
                         | "wd_acc_small_dm"
                         | "wd_cool_0.6M"

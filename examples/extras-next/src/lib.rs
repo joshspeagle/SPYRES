@@ -15,6 +15,7 @@
 
 mod alpha;
 mod make_env;
+mod make_sdb;
 mod output_only;
 mod pulses;
 mod redo;
@@ -27,6 +28,7 @@ use spyres_next_star::hooks::{ControlUse, Declaration, OtherUse, StarHooks};
 
 pub use alpha::HydrogenAlpha;
 pub use make_env::MakeEnv;
+pub use make_sdb::MakeSdb;
 pub use output_only::{Declared, DECLARED};
 pub use pulses::{C13Pocket, ONE_PULSE, THIRD_PULSE};
 pub use redo::CheckRedo;
@@ -60,6 +62,9 @@ pub fn hooks_for(
     if case == "make_env" {
         return Ok(Some(Box::new(MakeEnv::from_values(values)?)));
     }
+    if case == "make_sdb" {
+        return Ok(Some(Box::new(MakeSdb::from_values(values)?)));
+    }
     if case == "check_redo" {
         return Ok(Some(Box::new(CheckRedo::default())));
     }
@@ -73,7 +78,7 @@ pub fn hooks_for(
 }
 
 /// The cases with hooks that run, by test-suite directory name.
-pub const HOOKED: [&str; 12] = [
+pub const HOOKED: [&str; 13] = [
     "c13_pocket",
     "hse_riemann",
     "wd_aic",
@@ -85,6 +90,7 @@ pub const HOOKED: [&str; 12] = [
     "R_CrB_star",
     "check_redo",
     "make_env",
+    "make_sdb",
     "conserve_angular_momentum",
 ];
 
