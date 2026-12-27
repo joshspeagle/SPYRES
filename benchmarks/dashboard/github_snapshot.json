@@ -430,8 +430,8 @@
   ],
   "open_pull_requests": [
     {
-      "number": 2318,
-      "title": "docs: state the v0.3.0 goals and fix the set of core documents",
+      "number": 2391,
+      "title": "Departure rows for #2384, #2386 and #2387",
       "draft": false
     }
   ],
@@ -3647,6 +3647,142 @@
     {
       "number": 2312,
       "title": "[Deferred bug] other_alpha_mlt never reaches the mixing-length theory or TDC of the model",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2336,
+      "title": "[Deferred departure] EnergyForm::LocalWork uses -De/Dt - P D(1/rho)/Dt instead of MESA do_std_eps_grav",
+      "state": "open",
+      "kind": "enhancement",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2341,
+      "title": "[Deferred departure] Skye crystallization uses smooth softmin dF_blur across all thermodynamics",
+      "state": "open",
+      "kind": "enhancement",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2347,
+      "title": "[Deferred bug] net/private/net_burn.f90:273: MESA split burn takes final-state eps_neu_total as step mean",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2348,
+      "title": "[Deferred departure] Split burn starts at 1e-6 of cell rate time at 10x tighter tolerances",
+      "state": "open",
+      "kind": "enhancement",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2349,
+      "title": "[Deferred departure] Split burn derives degeneracy from one EOS call per cell following Ye",
+      "state": "open",
+      "kind": "enhancement",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2352,
+      "title": "[Deferred bug] star/test_suite/diffusion_smoothness/src/run_star_extras.f90:84-90: shift order collapses second difference to half a first difference",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2356,
+      "title": "[Deferred bug] star/defaults/controls.defaults:9389: gold2_solver_iters_timestep_limit is declared and copied but never read",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2366,
+      "title": "[Deferred bug] net/private/net_burn_support.f90:146: a split burn that reaches burn_steps_hard_limit is kept unfinished, and the documented retry never fires",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2378,
+      "title": "[Deferred enhancement] turb: get_TDC_solution keeps to the convective root while the solver cycles between it and the radiative root",
+      "state": "open",
+      "kind": "enhancement",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2379,
+      "title": "[Deferred enhancement] star: split burning, mixing and structure stages with a second pass once the centre swings, in place of one coupled solve",
+      "state": "open",
+      "kind": "enhancement",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2381,
+      "title": "[Deferred bug] star: relax_irradiation interpolates the column depth from its unset value -1, so the first part of the relax heats nothing",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2382,
+      "title": "[Deferred enhancement] star: irradiated_grey atmosphere takes the opacity at the current iterate instead of the start of the step",
+      "state": "open",
+      "kind": "enhancement",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2383,
+      "title": "[Deferred enhancement] star: remeshed degenerate cells keep the energy solve and leave out only the potential-energy term",
+      "state": "open",
+      "kind": "enhancement",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2384,
+      "title": "[Deferred bug] max_abar_for_burning is ignored by the split burn",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2386,
+      "title": "[Deferred enhancement] write the previous-model block of a saved model after a remesh too",
+      "state": "open",
+      "kind": "enhancement",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2387,
+      "title": "[Deferred enhancement] form 1 - Zeta in mixing-length convection without cancellation",
+      "state": "open",
+      "kind": "enhancement",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2389,
+      "title": "[Deferred bug] the superadiabaticity reduction uses species 1 for central hydrogen",
       "state": "open",
       "kind": "upstream-bug",
       "parity_pending": false,

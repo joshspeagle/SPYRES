@@ -1,5 +1,5 @@
 {
-  "measured_at_utc": "2026-12-26T17:28:40Z",
+  "measured_at_utc": "2026-12-27T17:34:34Z",
   "rust": {
     "tool": "cargo llvm-cov",
     "overall": {
@@ -211,8 +211,8 @@
   "python": {
     "tool": "pytest --cov",
     "overall": {
-      "statements": 55907,
-      "covered": 50489,
+      "statements": 55917,
+      "covered": 50503,
       "percent": 90.3
     },
     "by_subpackage": [
@@ -326,9 +326,9 @@
       },
       {
         "subpackage": "spyres.migrate",
-        "statements": 9933,
-        "covered": 8934,
-        "percent": 89.9
+        "statements": 9943,
+        "covered": 8948,
+        "percent": 90.0
       },
       {
         "subpackage": "spyres.mtx",
@@ -608,5 +608,5 @@
     "case_mode": "short",
     "cases_measured": 16
   },
-  "measured_commit": "e291fc2a9ab521b1ec4c31cf1518c2eb2222a147"
+  "measured_commit": "5e4bce50da8f34b5e221ae9f8b0e0be82ba63ad4"
 }
