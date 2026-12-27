@@ -109,3 +109,35 @@ evidence = [
 notes = "Implementation and tests on lab/2225-real-star."
 approval_status = "proposed"
 deferred_issue = "#2347"
+
+[[departures]]
+id = "dep-2348-split-burn-first-substep"
+migration_map_row = "control:controls:op_split_burn"
+batch = "proposed-v030"
+mechanism = "In spyres-next-net's SplitBurner (split_burn.rs), each cell's split burn starts at FIRST_SUBSTEP_FRACTION = 1e-6 of its rate time min_i max(Y_i, odescal) / |dY_i/dt| with tolerances scaled by TOLERANCE_FACTOR = 0.03 (against op_split_burn_eps / op_split_burn_odescal). MESA 26.4.1 instead starts every cell at 1d-16 s (net/private/net_burn.f90:242). Errors against a burn 1e4 times tighter and cost in right-hand-side calls relative to MESA's 1e-16 s start at MESA's tolerances (measured with #2348 and #2349 together): over 20M (15 calls, 7424 cells), ours costs 1.31 (max 4.7e-7, p99 2.3e-8) vs MESA's start at 1.00 (max 2.0e-6, p99 3.1e-7) and 1.64 (max 1.1e-6, p99 3.4e-8) at factor 0.03 (20% cheaper at similar accuracy; 7 of 7424 cells remain >10x worse than MESA's start, above 1e-8); over cburn_inward (11 calls, 3132 cells), ours costs 0.78 (max 5.1e-12, p99 6.4e-13) vs MESA's start at 1.38 (max 1.9e-11, p99 5.9e-13) at factor 0.03 (43% cheaper at equal p99)."
+affected_controls = [
+    "controls.op_split_burn",
+    "controls.op_split_burn_eps",
+    "controls.op_split_burn_odescal",
+]
+affected_outputs = ["xa", "burn_avg_epsnuc", "eps_neu_total"]
+evidence = [
+    "test:crates/spyres-next-net/tests/split_burner.rs::from_mesas_first_substep_the_burner_takes_the_frozen_burns_steps",
+    "test:crates/spyres-next-net/tests/split_burner.rs::a_carbon_burning_cell_burns_as_the_frozen_burn_without_an_eos_call",
+]
+approval_status = "proposed"
+deferred_issue = "#2348"
+
+[[departures]]
+id = "dep-2349-split-burn-eta-of-ye"
+migration_map_row = "control:controls:op_split_burn"
+batch = "proposed-v030"
+mechanism = "In spyres-next-net's SplitBurner (split_burn.rs), electron degeneracy eta comes from one EOS call per cell and follows electron fraction Ye to first order (EtaOfYe), refreshing with a new EOS call only when |Delta ln Ye| > ETA_REFRESH_DLN_YE = 1e-2; the Jacobian omits d eta / dY, and networks that do not read eta make no EOS call. MESA 26.4.1 instead calls the EOS at every evaluation (net/private/net_burn.f90:406-470). Measured with #2348 and #2349 together at tolerance factor 0.03 against a burn 1e4 times tighter: 20M (15 calls, 7424 cells) max 4.7e-7, p99 2.3e-8 (cost 1.31 vs MESA's 1.64 at factor 0.03); cburn_inward (11 calls, 3132 cells) max 5.1e-12, p99 6.4e-13 (cost 0.78 vs MESA's 1.38 at factor 0.03)."
+affected_controls = ["controls.op_split_burn"]
+affected_outputs = ["xa", "burn_avg_epsnuc", "eps_neu_total"]
+evidence = [
+    "test:crates/spyres-next-net/tests/split_burner.rs::a_silicon_burning_cell_burns_as_the_frozen_burn_with_eta_following_ye",
+    "test:crates/spyres-next-net/tests/split_burner.rs::a_carbon_burning_cell_burns_as_the_frozen_burn_without_an_eos_call",
+]
+approval_status = "proposed"
+deferred_issue = "#2349"
