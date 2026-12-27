@@ -480,6 +480,28 @@ pub fn enclosed_masses(state: &spyres_next_engine::state::State) -> Vec<f64> {
     m
 }
 
+/// MESA's `s% omega` of `state` (rad s^-1, `nz`, surface first):
+/// `j_rot / i_rot`, with `w` and `i_rot` formed from `j_rot` on the
+/// state's radii and enclosed masses (`set_i_rot`, `set_omega`,
+/// `hydro_rotation.f90:360-397`), as `write_model` writes it
+/// (`write_model.f90:199-201`). `None` when the state carries no `j_rot`.
+#[must_use]
+pub fn state_omega<P: MathPolicy>(
+    state: &spyres_next_engine::state::State,
+    controls: &RotationControls,
+) -> Option<Vec<f64>> {
+    let j_rot = state.j_rot.as_deref()?;
+    let r: Vec<f64> = state.ln_r.iter().map(|&l| P::exp(l)).collect();
+    let info = RotationInfo::form::<P>(
+        &r,
+        &enclosed_masses(state),
+        j_rot,
+        crate::consts::G,
+        controls,
+    );
+    Some(info.omega)
+}
+
 /// The mixing's factor on the radiative gradient, formed on the state that
 /// enters a try's mass change and read by the mixing after it (`#2225`,
 /// rotation slice S2 step 1a).

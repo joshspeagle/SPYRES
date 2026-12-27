@@ -21,24 +21,16 @@ impl CaseValues for FromReport<'_> {
     }
 }
 
-/// The bits by which two values differ.
-fn ulps(a: f64, b: f64) -> u64 {
-    a.to_bits().abs_diff(b.to_bits())
-}
-
-/// The built envelope written by the run's writer and read back is the
-/// model the run started from, except where the writer derives what MESA
-/// writes as held: `write_mod` writes `xmstar` as the sum of the cell
-/// masses and `dq` as each mass over that sum
-/// (`crates/spyres-next-star/src/write_mod.rs:326-337`), where MESA's
-/// `write_model` writes `s% xmstar` and `s% dq(k)` themselves
-/// (`star/private/write_model.f90:132, 195`). The cell masses read back
-/// then differ from the built ones by at most one unit in the last place,
-/// and `xmstar` by the rounding of the sum. Every other value is the
-/// same to the bit.
+/// The built envelope written with its held envelope mass and read back
+/// is the model the run started from, to the bit in every value: MESA's
+/// `write_model` writes the held `s% xmstar` and `s% dq(k)`
+/// (`star/private/write_model.f90:132, 195`), and the writer, given the
+/// held mass, writes it and a `dq` whose product with it is each cell
+/// mass. Before, the writer wrote the sum of the cell masses and each mass
+/// over that sum, and 203 of the 1500 cell masses read back one unit in
+/// the last place off.
 #[test]
-fn the_built_envelope_read_back_from_its_file_differs_only_in_the_writers_derived_masses(
-) {
+fn the_built_envelope_read_back_from_its_file_is_the_model_to_the_bit() {
     let inputs = spyres_utils::resolve_mesa_test_inputs_dir();
     let header = inputs.join("star/test_suite/make_env/inlist_env_header");
     let mut read = CaseConfig::read_with(&header, &inputs, true).unwrap();
@@ -52,20 +44,16 @@ fn the_built_envelope_read_back_from_its_file_differs_only_in_the_writers_derive
     let mut meta =
         ModMeta::new(&loaded.header.net_name, loaded.header.initial_z);
     meta.teff = loaded.header.teff;
+    meta.xmstar = loaded.header.xmstar;
     let text = format_mod(&loaded.state, &sp, &meta).unwrap();
-    let mut back = load_mod_str(&text, &sp, &ov).unwrap();
-    for (k, (a, b)) in loaded.state.dm.iter().zip(&back.state.dm).enumerate() {
-        assert!(
-            ulps(*a, *b) <= 1,
-            "cell {}: dm {a:e} read back {b:e}",
-            k + 1
-        );
-    }
-    let (xa, xb) = (loaded.header.xmstar.unwrap(), back.header.xmstar.unwrap());
-    let sum: f64 = loaded.state.dm.iter().sum();
-    assert_eq!(xb, sum);
-    assert!(ulps(xa, xb) <= 1, "xmstar {xa:e} read back {xb:e}");
-    back.state.dm.clone_from(&loaded.state.dm);
-    back.header.xmstar = loaded.header.xmstar;
+    let back = load_mod_str(&text, &sp, &ov).unwrap();
+    let moved = loaded
+        .state
+        .dm
+        .iter()
+        .zip(&back.state.dm)
+        .filter(|(a, b)| a.to_bits() != b.to_bits())
+        .count();
+    assert_eq!(moved, 0, "{moved} cell masses moved");
     assert_eq!(back, loaded);
 }

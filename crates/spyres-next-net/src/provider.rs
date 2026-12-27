@@ -46,6 +46,10 @@ use crate::net::{CompileError, CompiledNet, Semantics, Workspace};
 
 const NAME: &str = "spyres-next-net";
 
+/// MESA's default `max_abar_for_burning` (`star/defaults/controls.defaults`,
+/// `199`).
+pub const MAX_ABAR_DEFAULT: f64 = 199.0;
+
 /// One species of the network, in network order.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SpeciesInfo {
@@ -71,6 +75,9 @@ pub struct CompiledNetwork {
     /// MESA's `eps_nuc_factor` and `dxdt_nuc_factor` on the outputs
     /// ([`CompiledNetwork::set_output_factors`]); `[1, 1]` by default.
     out_factors: [f64; 2],
+    /// MESA's `max_abar_for_burning`: a cell whose `abar` is above it is
+    /// not burned ([`CompiledNetwork::set_max_abar_for_burning`]).
+    max_abar: f64,
 }
 
 #[derive(Debug)]
@@ -244,6 +251,7 @@ impl CompiledNetwork {
             species,
             rate_factors,
             out_factors: [1.0, 1.0],
+            max_abar: MAX_ABAR_DEFAULT,
         })
     }
 
@@ -315,11 +323,53 @@ impl CompiledNetwork {
         self.out_factors
     }
 
-    /// Whether both output factors are `0`, so MESA skips the network
-    /// (`star/private/net.f90:59`, `:180`).
+    /// Sets MESA's `use_3a_fl87` (`star_job`, `star/private/net.f90:685`):
+    /// triple alpha from Fushiki and Lamb (1987) in place of the network's
+    /// rate, in every evaluation path ([`crate::net::CompiledNet::set_use_3a_fl87`],
+    /// [`crate::a21net::A21Net::set_use_3a_fl87`]).
+    ///
+    /// # Errors
+    /// On, a network without triple alpha, He4 or C12.
+    pub fn set_use_3a_fl87(&mut self, on: bool) -> Result<(), CompileError> {
+        match &mut self.net {
+            Kind::General(n) => n.set_use_3a_fl87(on),
+            Kind::Approx21(n) => {
+                n.set_use_3a_fl87(on);
+                Ok(())
+            }
+        }
+    }
+
+    /// Sets MESA's `max_abar_for_burning` (default
+    /// [`MAX_ABAR_DEFAULT`]): a cell whose `abar` is above it is not
+    /// evaluated, and every output is `0`, the reaction neutrino loss
+    /// included (`star/private/net.f90:168-182`).
+    pub fn set_max_abar_for_burning(&mut self, v: f64) {
+        self.max_abar = v;
+    }
+
+    /// MESA's `max_abar_for_burning`
+    /// ([`CompiledNetwork::set_max_abar_for_burning`]).
+    #[must_use]
+    pub fn max_abar_for_burning(&self) -> f64 {
+        self.max_abar
+    }
+
+    /// Whether a cell of mean mass number `abar` is not burned: both
+    /// output factors `0`, or `abar` above `max_abar_for_burning`
+    /// (`star/private/net.f90:59`, `:180-181`).
     #[allow(clippy::float_cmp)] // MESA tests exactly 0
-    fn skipped(&self) -> bool {
-        self.out_factors == [0.0, 0.0]
+    #[must_use]
+    pub fn skips(&self, abar: f64) -> bool {
+        self.skips_lim(abar, true)
+    }
+
+    /// [`CompiledNetwork::skips`], with the `abar` limit tested only when
+    /// `lim` (the split burn's integrator tests it once, before it starts,
+    /// [`crate::split_burn::SplitBurner::burn_from`]).
+    #[allow(clippy::float_cmp)] // MESA tests exactly 0
+    fn skips_lim(&self, abar: f64, lim: bool) -> bool {
+        self.out_factors == [0.0, 0.0] || (lim && abar > self.max_abar)
     }
 
     /// Whether an output factor is not `1` (`net.f90:366`, `:374`).
@@ -629,7 +679,9 @@ impl CompiledNetwork {
         eta: [f64; 3],
         fill: Fill,
     ) -> Result<(f64, f64), CompileError> {
-        self.eval_ws_pre::<P>(ws, x, ln_rho, ln_t, abar, zbar, eta, fill, None)
+        self.eval_ws_pre::<P>(
+            ws, x, ln_rho, ln_t, abar, zbar, eta, fill, None, true,
+        )
     }
 
     /// [`CompiledNetwork::eval_ws_mode`] with `(z2bar, ye)` of `x` given
@@ -647,9 +699,10 @@ impl CompiledNetwork {
         eta: [f64; 3],
         fill: Fill,
         pre: Option<(f64, f64)>,
+        lim: bool,
     ) -> Result<(f64, f64), CompileError> {
-        if self.skipped() {
-            // Not evaluated (`net.f90:59`, `:180`); the writers give 0.
+        if self.skips_lim(abar, lim) {
+            // Not evaluated (`net.f90:59`, `:180-181`); the writers give 0.
             return Ok((Exact::exp(ln_t), Exact::exp(ln_rho)));
         }
         match P::ARITHMETIC {
@@ -790,6 +843,7 @@ impl CompiledNetwork {
     fn write(
         &self,
         ws: &NetWorkspace,
+        skip: bool,
         (t, rho): (f64, f64),
         eps: &mut [f64; 3],
         dydt: &mut [f64],
@@ -799,7 +853,7 @@ impl CompiledNetwork {
         extra: Option<&mut ZoneNet>,
     ) {
         let ni = self.ni;
-        if self.skipped() {
+        if skip {
             *eps = [0.0; 3];
             for i in 0..ni {
                 dydt[i * n + k] = 0.0;
@@ -919,9 +973,10 @@ impl CompiledNetwork {
     fn write_eps(
         &self,
         ws: &NetWorkspace,
+        skip: bool,
         t_rho: (f64, f64),
     ) -> ([f64; 3], f64, [f64; NUM_EPS_CATEGORIES]) {
-        if self.skipped() {
+        if skip {
             return ([0.0; 3], 0.0, [0.0; NUM_EPS_CATEGORIES]);
         }
         let (mut eps, neu, mut cats) = Self::write_eps_raw(ws, t_rho);
@@ -973,7 +1028,37 @@ impl CompiledNetwork {
         eta: [f64; 3],
         out: &mut ZoneNet,
     ) -> Result<(), CompileError> {
-        let t_rho = self.eval_ws::<P>(ws, x, ln_rho, ln_t, abar, zbar, eta)?;
+        self.eval_zone_lim::<P>(ws, x, ln_rho, ln_t, abar, zbar, eta, out, true)
+    }
+
+    /// [`CompiledNetwork::eval_zone`], with the `abar` limit tested only
+    /// when `lim` ([`CompiledNetwork::skips_lim`]).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn eval_zone_lim<P: MathPolicy>(
+        &self,
+        ws: &mut NetWorkspace,
+        x: &[f64],
+        ln_rho: f64,
+        ln_t: f64,
+        abar: f64,
+        zbar: f64,
+        eta: [f64; 3],
+        out: &mut ZoneNet,
+        lim: bool,
+    ) -> Result<(), CompileError> {
+        let skip = self.skips_lim(abar, lim);
+        let t_rho = self.eval_ws_pre::<P>(
+            ws,
+            x,
+            ln_rho,
+            ln_t,
+            abar,
+            zbar,
+            eta,
+            Fill::Full,
+            None,
+            lim,
+        )?;
         let n = self.ni;
         out.d_eps_dy.resize(n, 0.0);
         out.dydt.resize(n, 0.0);
@@ -983,7 +1068,17 @@ impl CompiledNetwork {
         let mut eps = [0.0; 3];
         let (mut dydt, mut jac) =
             (std::mem::take(&mut out.dydt), std::mem::take(&mut out.jac));
-        self.write(ws, t_rho, &mut eps, &mut dydt, 0, 1, &mut jac, Some(out));
+        self.write(
+            ws,
+            skip,
+            t_rho,
+            &mut eps,
+            &mut dydt,
+            0,
+            1,
+            &mut jac,
+            Some(out),
+        );
         (out.dydt, out.jac) = (dydt, jac);
         [out.eps_nuc, out.d_eps_d_ln_t, out.d_eps_d_ln_rho] = eps;
         Ok(())
@@ -1048,10 +1143,33 @@ impl CompiledNetwork {
         pre: Option<(f64, f64)>,
         out: &mut ZoneNet,
     ) -> Result<(), CompileError> {
-        if self.scaled() {
-            // The output factors act in `write`: the full evaluation.
-            return self
-                .eval_zone::<P>(ws, x, ln_rho, ln_t, abar, zbar, eta, out);
+        self.eval_zone_rates_pre_lim::<P>(
+            ws, x, ln_rho, ln_t, abar, zbar, eta, pre, out, true,
+        )
+    }
+
+    /// [`CompiledNetwork::eval_zone_rates_pre`], with the `abar` limit
+    /// tested only when `lim` ([`CompiledNetwork::skips_lim`]).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn eval_zone_rates_pre_lim<P: MathPolicy>(
+        &self,
+        ws: &mut NetWorkspace,
+        x: &[f64],
+        ln_rho: f64,
+        ln_t: f64,
+        abar: f64,
+        zbar: f64,
+        eta: [f64; 3],
+        pre: Option<(f64, f64)>,
+        out: &mut ZoneNet,
+        lim: bool,
+    ) -> Result<(), CompileError> {
+        if self.scaled() || self.skips_lim(abar, lim) {
+            // The output factors and the skip act in `write`: the full
+            // evaluation.
+            return self.eval_zone_lim::<P>(
+                ws, x, ln_rho, ln_t, abar, zbar, eta, out, lim,
+            );
         }
         self.eval_ws_pre::<P>(
             ws,
@@ -1063,6 +1181,7 @@ impl CompiledNetwork {
             eta,
             Fill::Rates,
             pre,
+            lim,
         )?;
         let n = self.ni;
         out.dydt.resize(n, 0.0);
@@ -1126,7 +1245,10 @@ impl CompiledNetwork {
         eta: [f64; 3],
         out: &mut ZoneNet,
     ) -> Result<(), CompileError> {
-        if !matches!(ws, NetWorkspace::Approx21(_)) || self.scaled() {
+        if !matches!(ws, NetWorkspace::Approx21(_))
+            || self.scaled()
+            || self.skips(abar)
+        {
             return self
                 .eval_zone::<P>(ws, x, ln_rho, ln_t, abar, zbar, eta, out);
         }
@@ -1294,6 +1416,7 @@ impl<P: MathPolicy> Provider<P> for CompiledNetwork {
             let mut eps = [0.0; 3];
             self.write(
                 ws,
+                self.skips(input.abar[k]),
                 t_rho,
                 &mut eps,
                 &mut out.dydt,
@@ -1416,7 +1539,8 @@ impl<P: MathPolicy> Provider<P> for EpsOnly {
                         provider: NAME,
                         message: e.0,
                     })?;
-                (mz.eps, mz.eps_neu, mz.cats) = net.write_eps(ws, t_rho);
+                (mz.eps, mz.eps_neu, mz.cats) =
+                    net.write_eps(ws, net.skips(input.abar[k]), t_rho);
                 mz.key.clone_from(key);
             }
             out.eps_nuc.val[k] = mz.eps[0];

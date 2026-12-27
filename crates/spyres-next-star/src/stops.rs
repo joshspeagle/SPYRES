@@ -54,6 +54,9 @@ pub enum Quantity {
     LogCenterRho,
     /// `log_max_temperature`: the largest `lnT/ln10` of any cell.
     LogMaxT,
+    /// `center_gamma`: `center_value(gam)`, the plasma coupling
+    /// ([`Report::center_gamma`], `do_one_utils.f90:651`).
+    CenterGamma,
     /// `star_mass` (Msun).
     StarMass,
     /// `he_core_mass` (Msun).
@@ -211,6 +214,7 @@ pub const KINDS: &[Kind] = &[
     k("log_center_temp_lower_limit", 831, AtMost, Compare),
     k("log_center_density_lower_limit", 853, AtMost, Compare),
     k("log_center_density_upper_limit", 858, AtLeast, Compare),
+    k("gamma_center_limit", 862, Above, Compare),
     k("log_max_temp_upper_limit", 866, AtLeast, Compare),
     k("log_max_temp_lower_limit", 870, AtMost, Compare),
     k("star_mass_min_limit", 877, AtMost, Compare),
@@ -272,6 +276,7 @@ impl Kind {
             "he_core_mass_limit" => Q::HeCoreMass,
             "co_core_mass_limit" => Q::CoCoreMass,
             "fe_core_infall_limit" => Q::FeCoreInfall,
+            "gamma_center_limit" => Q::CenterGamma,
             _ if c.starts_with("xa_central") => Q::CenterAvgX(sp),
             _ if c.starts_with("log_center_temp") => Q::LogCenterT,
             _ if c.starts_with("log_center_density") => Q::LogCenterRho,
@@ -749,6 +754,7 @@ impl Measure for StateMeasure<'_> {
             Quantity::ModelNumber => s.model_number as f64,
             Quantity::LogCenterT => self.report.log_center_temperature(),
             Quantity::LogCenterRho => self.report.log_center_density(),
+            Quantity::CenterGamma => self.report.center_gamma(),
             Quantity::LogMaxT => {
                 s.ln_t.iter().copied().fold(f64::NEG_INFINITY, f64::max) / LN10
             }

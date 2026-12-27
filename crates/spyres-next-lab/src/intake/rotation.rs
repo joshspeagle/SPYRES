@@ -742,6 +742,7 @@ pub fn run_settings(
             "omega_function_weight",
             rd.omega_function_weight,
         ),
+        retry_fault: 0,
     };
     (structure, j_lost, run)
 }

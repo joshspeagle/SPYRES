@@ -1797,20 +1797,26 @@ fn check_wind_controls_supported(
     fn changed(v: f64, default: f64) -> bool {
         !(v == default)
     }
-    let d = crate::winds::WindControls::default();
-    for (v, default, name, missing) in [
+    // The super-Eddington wind acts when its factor is above 0
+    // (`winds.f90:646`), which a NaN never is: refuse it by name.
+    for (v, name) in [
         (
             w.super_eddington_scaling_factor,
-            d.super_eddington_scaling_factor,
             "super_eddington_scaling_factor",
-            "prev_ledd",
         ),
         (
             w.super_eddington_wind_ledd_factor,
-            d.super_eddington_wind_ledd_factor,
             "super_eddington_wind_ledd_factor",
-            "prev_ledd",
         ),
+    ] {
+        if v.is_nan() {
+            return Err(StarError::Model(format!(
+                "wind_mass_rate: control `{name}` is NaN"
+            )));
+        }
+    }
+    let d = crate::winds::WindControls::default();
+    for (v, default, name, missing) in [
         (
             w.wind_boost_full_off_l_div_ledd,
             d.wind_boost_full_off_l_div_ledd,
@@ -1890,6 +1896,7 @@ pub fn wind_mass_rate_with<P: MathPolicy>(
     cfg: &StarConfig,
     s: &State,
     species: &Species,
+    prev_ledd: Option<f64>,
 ) -> Result<Option<MassRate>, StarError> {
     let w = cfg.effective_winds();
     let nz = s.dm.len();
@@ -1897,6 +1904,19 @@ pub fn wind_mass_rate_with<P: MathPolicy>(
         return Ok(None);
     }
     check_wind_controls_supported(&w, s.dt)?;
+    // The super-Eddington wind reads `prev_Ledd` (`winds.f90:649`); the
+    // other inputs read it only through the boost controls, refused above.
+    let prev_ledd = if w.super_eddington_scaling_factor > 0.0 {
+        prev_ledd.ok_or_else(|| {
+            StarError::Model(
+                "wind_mass_rate: super_eddington_scaling_factor > 0 needs \
+                 prev_Ledd (wind_mass_rate_ledd)"
+                    .to_owned(),
+            )
+        })?
+    } else {
+        f64::INFINITY
+    };
     let m: f64 = s.dm.iter().sum::<f64>() + s.inner.m;
     // MESA's photosphere is the outer face whenever tau_factor >= 1
     // (`get_phot_info`, `star/private/star_utils.f90:1149-1151`; the
@@ -1940,7 +1960,7 @@ pub fn wind_mass_rate_with<P: MathPolicy>(
         z_surf,
         center_h1,
         center_he4,
-        prev_ledd: f64::INFINITY,
+        prev_ledd,
         starting_t_center: P::exp(s.ln_t[nz - 1]),
         dt: s.dt,
         star_mass_msun: m / M_SUN,
@@ -1948,12 +1968,18 @@ pub fn wind_mass_rate_with<P: MathPolicy>(
         co_core_mass_msun: 0.0,
     };
     let res = crate::winds::eval_mdot_with::<P>(&w, &inputs)?;
-    if res.mstar_dot == 0.0 {
+    // `compute_delta_m` (`adjust_mass.f90:41-48`).
+    let mdot = crate::winds::super_eddington_override(
+        res.mstar_dot,
+        res.super_eddington_mdot,
+        w.max_wind,
+    );
+    if mdot == 0.0 {
         return Ok(None);
     }
     Ok(Some(MassRate {
-        mdot: res.mstar_dot,
-        accreted_x: accreted_x(cfg, s, species, res.mstar_dot)?,
+        mdot,
+        accreted_x: accreted_x(cfg, s, species, mdot)?,
         accreted_j: 0.0,
     }))
 }
@@ -2012,7 +2038,61 @@ pub fn wind_mass_rate(
     s: &State,
     species: &Species,
 ) -> Result<Option<MassRate>, StarError> {
-    wind_mass_rate_with::<Exact>(cfg, s, species)
+    wind_mass_rate_with::<Exact>(cfg, s, species, None)
+}
+
+/// [`wind_mass_rate`] with the start of the step's Eddington luminosity
+/// `prev_ledd` (`erg s^-1`, [`prev_ledd`]), which the super-Eddington
+/// wind reads (`winds.f90:637-658`).
+///
+/// # Errors
+/// As [`wind_mass_rate_with`].
+pub fn wind_mass_rate_ledd(
+    cfg: &StarConfig,
+    s: &State,
+    species: &Species,
+    prev_ledd: f64,
+) -> Result<Option<MassRate>, StarError> {
+    wind_mass_rate_with::<Exact>(cfg, s, species, Some(prev_ledd))
+}
+
+/// MESA's `prev_Ledd` of state `s` with cell opacities `kap`
+/// (`set_start_of_step_info`, `evolve.f90:1787`; `eval_Ledd`,
+/// [`crate::winds::eval_ledd_with`]), from the surface face at the `T_tau`
+/// boundary's `tau_factor * tau_base`, to `surf_avg_tau` at its MESA
+/// default, with the constant `G` of the wind (MESA's `cgrav(1)`) and
+/// `m_grav(1)` the star's mass. MESA forms it after the remesh of the
+/// step; the engine forms it from the state the step starts from, before
+/// its remesh.
+///
+/// # Errors
+/// For another boundary than `T_tau` (whose `tau_base` the engine does not
+/// take), or as [`crate::winds::eval_ledd_with`].
+pub fn prev_ledd(
+    cfg: &StarConfig,
+    s: &State,
+    kap: &[f64],
+) -> Result<f64, StarError> {
+    let crate::surface::Surface::TTau(t) = &cfg.surface else {
+        return Err(StarError::Model(format!(
+            "prev_Ledd (super-Eddington wind) is formed for the T_tau \
+             boundary only; this run has {}",
+            cfg.surface.describe()
+        )));
+    };
+    let nz = s.n_zones();
+    let r: Vec<f64> = s.ln_r.iter().take(nz).map(|&v| Exact::exp(v)).collect();
+    let m = s.dm.iter().sum::<f64>() + s.inner.m;
+    crate::winds::eval_ledd_with::<Exact>(
+        &s.dm,
+        kap.get(..nz).unwrap_or(kap),
+        &r,
+        s.inner.r,
+        m,
+        spyres_next_micro::consts::STANDARD_CGRAV,
+        t.tau_surf(),
+        crate::winds::SURF_AVG_TAU,
+    )
 }
 
 /// The history row of the start state and, when the energy check is on,
@@ -2845,6 +2925,35 @@ fn star_engine(
     {
         m.omega_function_weight = r.omega_function_weight;
     }
+    // The rotational mixing and the transport of angular momentum
+    // ([`crate::rotation_hook`], [`crate::omega_step`]).
+    if cfg.rotation.is_some() {
+        let run = cfg.rotation_run.as_ref().ok_or_else(|| {
+            StarError::Model("rotation without its run settings".into())
+        })?;
+        let eos = micro.eos.fast().cloned().ok_or_else(|| {
+            StarError::Model("rotation mixing needs the fast EOS".into())
+        })?;
+        let tau_surf = cfg
+            .surface
+            .t_tau()
+            .map(crate::surface::TTau::tau_surf)
+            .ok_or_else(|| {
+                StarError::Model(
+                    "rotation mixing needs MESA's tau at the surface, \
+                     which the grey surface does not give"
+                        .into(),
+                )
+            })?;
+        comps.transport.rotation_hook =
+            Some(crate::rotation_hook::RotationHook::new(
+                run,
+                eos,
+                Arc::clone(&micro.net),
+                cfg.kap.clone(),
+                tau_surf,
+            ));
+    }
     let handles = MeshHandles {
         generation: Arc::clone(&comps.mesh.generation),
         plan: cfg.remesh.then(|| Arc::clone(&comps.mesh.plan_inputs)),
@@ -2949,17 +3058,6 @@ pub(crate) fn evolve_core(
     relax: bool,
 ) -> Result<RunOutput, StarError> {
     guard_inner_boundary(&start.inner, 0.0)?;
-    // Rotation (`#2225`): the carry of `j_rot` through the remesh and the
-    // mass change is here, its transport (`solve_omega_mix`, which MESA
-    // runs on every step with rotation on, `struct_burn_mix.f90:238-245`)
-    // is not; a run that would evolve rotation stops before it starts.
-    if cfg.rotation.is_some() || start.j_rot.is_some() {
-        return Err(StarError::Model(
-            "rotation: angular-momentum transport (solve_omega_mix, \
-             struct_burn_mix.f90:238-245) is not ported yet"
-                .into(),
-        ));
-    }
     let mut start = start;
     crate::velocity::apply_v_flag(cfg.v_flag, &mut start);
     let t_micro = Instant::now();
@@ -3031,9 +3129,31 @@ pub(crate) fn evolve_core(
     let mut not_reached = None;
     // Retries over the run, for `max_number_retries` (`evolve.f90:2259`).
     let mut run_retries = 0_u64;
+    // `prev_Ledd` of the last accepted state, for the next step's
+    // super-Eddington wind.
+    let mut ledd_next: Option<f64> = None;
     loop {
         if cfg.has_active_winds() {
-            let rate = wind_mass_rate(cfg, engine.state(), &micro.net.species)?;
+            let rate =
+                if cfg.effective_winds().super_eddington_scaling_factor > 0.0 {
+                    // From the last accepted state's row microphysics, or a
+                    // fresh evaluation of the start (or of a state a hook
+                    // changed); held over the step's retries, as MESA's.
+                    let ledd = if let Some(l) = ledd_next.take() {
+                        l
+                    } else {
+                        let d = micro.evaluate(engine.state())?;
+                        prev_ledd(cfg, engine.state(), &d.0.kap.kap.val)?
+                    };
+                    wind_mass_rate_ledd(
+                        cfg,
+                        engine.state(),
+                        &micro.net.species,
+                        ledd,
+                    )?
+                } else {
+                    wind_mass_rate(cfg, engine.state(), &micro.net.species)?
+                };
             engine.set_mass_rate(rate)?;
         }
         let before = *engine.work();
@@ -3280,10 +3400,11 @@ pub(crate) fn evolve_core(
         on_step(&row, &rec, engine.state());
         history.push(row);
         steps.push(rec);
-        if let Some((g, at)) = cfg.not_reached.iter().find_map(|g| {
-            g.met_on(&row, engine.state(), &micro.net.species)
-                .map(|at| (g, at))
-        }) {
+        if let Some((g, at)) = cfg
+            .not_reached
+            .iter()
+            .find_map(|g| g.met_on(&row, engine.state()).map(|at| (g, at)))
+        {
             stop_kind = StopKind::NotReached;
             stop = format!(
                 "not reached: {} acts from here ({:?}{at}); {}",
@@ -3368,6 +3489,10 @@ pub(crate) fn evolve_core(
             engine.restore(&snap)?;
             kept = None;
             continue;
+        }
+        if cfg.effective_winds().super_eddington_scaling_factor > 0.0 {
+            ledd_next =
+                Some(prev_ledd(cfg, engine.state(), &cur_eval.0.kap.kap.val)?);
         }
         if cfg.energy_check {
             kept = Some((engine.state().clone(), cur_eval));

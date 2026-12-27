@@ -232,7 +232,7 @@ fn engine<P: MathPolicy>(w: &WindControls, p: Point) -> (f64, f64) {
     cfg.zbase = p.zbase;
     cfg.winds = w.clone();
     let (s, species) = state(p);
-    let got = wind_mass_rate_with::<P>(&cfg, &s, &species)
+    let got = wind_mass_rate_with::<P>(&cfg, &s, &species, None)
         .unwrap()
         .map_or(0.0, |r| r.mdot);
     (got, frozen::<P>(w, p, &s))
@@ -485,4 +485,71 @@ fn the_core_collapse_setting_dutch_factor_zero_gives_no_wind_on_any_branch() {
             "{label}: engine {got:e} frozen {want:e}"
         );
     }
+}
+
+/// The super-Eddington wind through the join (`winds.f90:92-102,
+/// 637-658`; `adjust_mass.f90:41-48`): it needs `prev_Ledd`; below
+/// `L / Ledd_factor` it is zero and accretion stays; above it, it is
+/// `factor (L/f - Ledd) / (G M / R1)` and replaces the accretion, with
+/// `R1` the black-body radius of `L` and `Teff` the join forms.
+#[test]
+fn the_super_eddington_wind_needs_prev_ledd_and_replaces_accretion() {
+    let (s, species) = state(P);
+    let mut cfg = StarConfig::new("basic.net", P.zbase, P.m_msun);
+    cfg.zbase = P.zbase;
+    cfg.winds = WindControls {
+        mass_change: 1e-9,
+        super_eddington_scaling_factor: 1.0,
+        super_eddington_wind_ledd_factor: 5.0,
+        ..WindControls::default()
+    };
+    assert!(wind_mass_rate_with::<Exact>(&cfg, &s, &species, None).is_err());
+    let l = s.lum[0].max(1.0);
+    let acc =
+        1e-9 * spyres_next_star::consts::M_SUN / spyres_next_star::consts::YEAR;
+    // Ledd above L/5: no wind, the accretion.
+    let below = wind_mass_rate_with::<Exact>(&cfg, &s, &species, Some(l / 4.0))
+        .unwrap()
+        .unwrap();
+    assert_eq!(below.mdot, acc);
+    // Ledd below L/5: mass loss at the super-Eddington rate.
+    let ledd = l / 10.0;
+    let got = wind_mass_rate_with::<Exact>(&cfg, &s, &species, Some(ledd))
+        .unwrap()
+        .unwrap()
+        .mdot;
+    assert!(got < 0.0);
+    let m: f64 = s.dm.iter().sum::<f64>() + s.inner.m;
+    let r = Exact::exp(s.ln_r[0]);
+    let lf =
+        (l / spyres_next_star::consts::L_SUN) * spyres_next_star::consts::L_SUN;
+    let teff = Exact::pow(
+        l / (4.0
+            * std::f64::consts::PI
+            * r
+            * r
+            * spyres_next_star::consts::SIGMA_SB),
+        0.25,
+    );
+    let rel = |a: f64, b: f64| (a - b).abs() / b.abs();
+    // The rate is the kernel's at the join's inputs.
+    let r1 = (lf
+        / (spyres_next_star::consts::PI
+            * spyres_next_star::consts::A_RAD
+            * spyres_next_star::consts::C_LIGHT
+            * teff
+            * teff
+            * teff
+            * teff))
+        .sqrt();
+    let want = spyres_next_star::winds::eval_super_eddington_wind(
+        lf,
+        m,
+        r1,
+        ledd,
+        spyres_next_micro::consts::STANDARD_CGRAV,
+        1.0,
+        5.0,
+    );
+    assert!(rel(-got, want) < 1e-14, "{got:e} vs {want:e}");
 }

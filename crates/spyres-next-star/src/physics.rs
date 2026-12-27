@@ -186,6 +186,22 @@ pub enum EnergyForm {
     /// difference, `G m (r - r^n) / (r r^n)` per face, so it needs no
     /// extended precision.
     TotalEnergy,
+    /// MESA `26.4.1`'s `eps_grav` form as a relax solves it
+    /// (`no_dedt_form_during_relax`, `hydro_energy.f90:400-403`;
+    /// `do_std_eps_grav`, `eps_grav.f90:122-200`, with `theta = 1` since
+    /// MESA does not time-centre during a relax):
+    /// `eps_grav = -T c_P ((1 - grad_ad chi_T) dlnT/dt - grad_ad chi_rho
+    /// dln rho/dt)`, with `T`, `c_P`, `grad_ad`, `chi_T`, `chi_rho` at the
+    /// end of the step and `d ln x/dt = (ln x - ln x_start)/dt`. No
+    /// potential-energy, work or kinetic term (`hydro_energy.f90:102-104`).
+    /// Not provided, so left out: the latent-heat term (the EOS here gives
+    /// no `latent_ddlnT`, `latent_ddlnRho`), the composition term
+    /// (`include_composition_in_eps_grav`, `eps_grav.f90:262-399`) and the
+    /// `-T ds/dt` branch for cells on the PC EOS (`:87-103`). Refused with
+    /// face velocities and after a mass change of the cells' start
+    /// (`#2225`; lab, used only by relaxes behind
+    /// [`crate::StarConfig::relax_eps_grav_form`]).
+    EpsGrav,
 }
 
 /// Time discretisation of the energy equation's `e`, `pe` and work terms
@@ -684,6 +700,8 @@ struct ZoneConst {
     p_start: Option<f64>,
     /// The constants of [`EnergyForm::TotalEnergy`] (`None`: local work).
     total: Option<TotalConst>,
+    /// [`EnergyForm::EpsGrav`]: the cell's start `(ln rho, ln T)`.
+    eps_grav_start: Option<(f64, f64)>,
     /// Face velocities ([`crate::velocity`]; `None`: none).
     vel: Option<VelZone>,
     dt: f64,
@@ -931,32 +949,7 @@ fn zone_rows<R: Real, E: Extras>(
         own.ln_r - c(1.0 / 3.0) * (r3_in + c(3.0 * z.dm / FOUR_PI) / rho).ln();
     // Luminosity.
     let l_in = inn.map_or(c(z.l_center), |i| i.lum);
-    let eps_grav = if let Some(t) = &z.total {
-        let de_dt = match &t.bdf {
-            None => (c(z.e_start) - own.e) / c(z.dt),
-            Some(b) => {
-                (c(b.b * b.de) - c(b.a) * (own.e - c(z.e_start))) / c(z.dt)
-            }
-        };
-        de_dt
-            - total_energy_terms(
-                t,
-                out.map(|o| o.ln_p),
-                own.ln_p,
-                own.ln_r,
-                inn.map(|i| (i.ln_p, i.ln_r)),
-            )
-    } else {
-        local_work_eps_grav(
-            own.e,
-            z.e_start,
-            rho,
-            z.rho_start,
-            p,
-            z.p_start,
-            z.dt,
-        )
-    };
+    let eps_grav = cell_eps_grav(z, out, own, inn, rho, p);
     // The cell's kinetic energy (MESA's `dke_dt`, `hydro_energy.f90:111`).
     let eps_grav = match &z.vel {
         None => eps_grav,
@@ -1145,6 +1138,62 @@ pub fn local_work_eps_grav<R: Real>(
     };
     (c(e_start) - e) / c(dt)
         - p_work * (c(1.0) / rho - c(1.0 / rho_start)) / c(dt)
+}
+
+/// The zone's `eps_grav` (erg g^-1 s^-1) in the run's energy form
+/// ([`EnergyForm`]), before the kinetic term.
+#[inline]
+fn cell_eps_grav<R: Real>(
+    z: &ZoneConst,
+    out: Option<Cell<R>>,
+    own: Cell<R>,
+    inn: Option<Cell<R>>,
+    rho: R,
+    p: R,
+) -> R {
+    let c = R::cst;
+    if let Some(t) = &z.total {
+        let de_dt = match &t.bdf {
+            None => (c(z.e_start) - own.e) / c(z.dt),
+            Some(b) => {
+                (c(b.b * b.de) - c(b.a) * (own.e - c(z.e_start))) / c(z.dt)
+            }
+        };
+        de_dt
+            - total_energy_terms(
+                t,
+                out.map(|o| o.ln_p),
+                own.ln_p,
+                own.ln_r,
+                inn.map(|i| (i.ln_p, i.ln_r)),
+            )
+    } else if let Some((ln_rho0, ln_t0)) = z.eps_grav_start {
+        std_eps_grav(own, ln_rho0, ln_t0, z.dt)
+    } else {
+        local_work_eps_grav(
+            own.e,
+            z.e_start,
+            rho,
+            z.rho_start,
+            p,
+            z.p_start,
+            z.dt,
+        )
+    }
+}
+
+/// [`EnergyForm::EpsGrav`]: MESA's `do_std_eps_grav` with `theta = 1`
+/// (`eps_grav.f90:150-168`), without the latent-heat and composition
+/// terms (erg g^-1 s^-1), in MESA's order of operations.
+#[inline]
+fn std_eps_grav<R: Real>(own: Cell<R>, ln_rho0: f64, ln_t0: f64, dt: f64) -> R {
+    let c = R::cst;
+    let d_ln_rho_dt = (own.ln_rho - c(ln_rho0)) / c(dt);
+    let d_ln_t_dt = (own.ln_t - c(ln_t0)) / c(dt);
+    let t = own.ln_t.exp();
+    -(t * own.cp)
+        * ((c(1.0) - own.grad_ad * own.chi_t) * d_ln_t_dt
+            - own.grad_ad * own.chi_rho * d_ln_rho_dt)
 }
 
 fn total_energy_terms<R: Real>(
@@ -2207,6 +2256,8 @@ impl StarStructure {
             p_start: (self.energy_form == EnergyForm::LocalWork
                 && self.time_centered_local_work)
                 .then(|| self.p_start[k]),
+            eps_grav_start: (self.energy_form == EnergyForm::EpsGrav)
+                .then(|| (self.ln_rho_start[k], self.ln_t_start[k])),
             total: (self.energy_form == EnergyForm::TotalEnergy).then(|| {
                 total_zone(
                     k,
@@ -3508,6 +3559,19 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
             });
         }
         self.check_velocities(nz)?;
+        if self.energy_form == EnergyForm::EpsGrav {
+            // The form's start `(ln rho, ln T)` are the cells' own: not
+            // remapped after a mass change, and MESA's `dwork_dm` with
+            // face velocities is not provided.
+            if products.mass_map.is_some() || !self.v_start.is_empty() {
+                return Err(EngineError::Component {
+                    component: "star-structure",
+                    message: "the eps_grav energy form is not provided with \
+                              a mass change or face velocities"
+                        .into(),
+                });
+            }
+        }
         if self.energy_form == EnergyForm::TotalEnergy {
             self.r_start =
                 start_radii(&self.m_face, &self.m_face_start, &self.ln_r_start);
@@ -4151,6 +4215,43 @@ impl<P: MathPolicy> Physics<P> for StarStructure {
 #[cfg(test)]
 mod energy_form_tests {
     use super::*;
+
+    /// [`EnergyForm::EpsGrav`] for an ideal monatomic gas (`c_P = 5/2
+    /// k/(mu m_u)`, `grad_ad = 2/5`, `chi_T = chi_rho = 1`) is `-T ds/dt`
+    /// with `s = k/(mu m_u) (3/2 ln T - ln rho)` exactly, up to rounding.
+    #[test]
+    fn the_eps_grav_form_of_an_ideal_gas_is_minus_t_ds_dt() {
+        type P = spyres_next_num::Plain<Exact>;
+        let k_mu = 1.380_649e-16 / (0.6 * 1.660_539_066_6e-24);
+        let (ln_rho0, ln_t0, dt) = (-2.0, 15.0, 3.0e10);
+        for (dlnd, dlnt) in [(1e-3, 4e-4), (-2e-3, 1e-3), (5e-4, -3e-4)] {
+            let own = Cell::<P> {
+                ln_rho: P::new(ln_rho0 + dlnd),
+                ln_t: P::new(ln_t0 + dlnt),
+                ln_p: P::new(0.0),
+                e: P::new(0.0),
+                grad_ad: P::new(0.4),
+                cp: P::new(2.5 * k_mu),
+                chi_rho: P::new(1.0),
+                chi_t: P::new(1.0),
+                kap: P::new(0.0),
+                eps: P::new(0.0),
+                ln_r: P::new(0.0),
+                lum: P::new(0.0),
+            };
+            let got = std_eps_grav(own, ln_rho0, ln_t0, dt).val();
+            // The changes as the doubles hold them (the subtractions are
+            // exact, Sterbenz).
+            let held_t = (ln_t0 + dlnt) - ln_t0;
+            let held_rho = (ln_rho0 + dlnd) - ln_rho0;
+            let t = Exact::exp(ln_t0 + dlnt);
+            let want = -t * k_mu * (1.5 * held_t - held_rho) / dt;
+            assert!(
+                (got - want).abs() <= 1e-14 * want.abs(),
+                "{got:e} vs {want:e}"
+            );
+        }
+    }
 
     type D5 = Dual<Exact, 5>;
 

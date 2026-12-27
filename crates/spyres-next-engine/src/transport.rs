@@ -156,6 +156,24 @@ pub trait Transport<P: MathPolicy>: Component + RowContributor<P> {
         Ok(false)
     }
 
+    /// Once per try of `dt` (s), after its last stage and before the
+    /// physics' end of the try: an operator that acts on the solved trial
+    /// once (for example a transport MESA runs after its structure solve)
+    /// does it here. It must not change the microphysics' inputs. The
+    /// default changes nothing.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError`] when it fails; a recoverable solve error
+    /// retries the step.
+    fn end_try(
+        &mut self,
+        _trial: &mut State,
+        _dt: f64,
+    ) -> Result<(), EngineError> {
+        Ok(())
+    }
+
     /// Whether the structure stage that follows is to be skipped, because
     /// this operator's last pass left the state alone and judged another
     /// structure solve unnecessary. Reading clears the request; the

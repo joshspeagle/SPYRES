@@ -573,7 +573,6 @@ const XA_LIMITS: &[&str] = &[
 /// that the history row cannot test: refused when set.
 const STOPS_NOT_IMPLEMENTED: &[&str] = &[
     "center_degeneracy_limit",
-    "gamma_center_limit",
     "xa_surface_lower_limit",
     "xa_surface_upper_limit",
     "xa_average_lower_limit",
@@ -1628,6 +1627,52 @@ fn save_model_controls(name: &str, v: &dyn Values) -> Option<Class> {
     }
 }
 
+/// MESA's check of the solver's partials (`solver_test_partials_*` and
+/// `solver_test_{eos,kap,net,atm}_partials`). Every test that acts on
+/// them also asks `solver_call_number == solver_test_partials_call_number`
+/// (`star_solver.f90:635-639`, `solver_support.f90:865-868`,
+/// `micro.f90:353`, `:384`, `kap_support.f90:387`, `:477`, `net.f90:214`),
+/// and the call number is at least 1 when a solve runs
+/// (`struct_burn_mix.f90:390`, from 0 at `init.f90:365`). The one test
+/// without it only writes to the terminal (`hydro_eqns.f90:419-423`,
+/// `:505-519`). So with a call number below 1 MESA does nothing with
+/// them; with another, it runs a check the engine does not.
+fn partials_test_controls(name: &str, v: &dyn Values) -> Option<Class> {
+    let member = name.starts_with("solver_test_partials_")
+        || matches!(
+            name,
+            "solver_test_eos_partials"
+                | "solver_test_kap_partials"
+                | "solver_test_net_partials"
+                | "solver_test_atm_partials"
+        );
+    // At its default each is off, as the table of reasons says.
+    if !member || v.at_default("controls", name, 1) {
+        return None;
+    }
+    let Some(ControlValue::Integer(call)) =
+        v.get("controls", "solver_test_partials_call_number", 1)
+    else {
+        return Some(refused(name, "solver_test_partials_call_number unread"));
+    };
+    Some(if call < 1 {
+        Class::Inert(
+            "the partials check runs only at solver_call_number == \
+             solver_test_partials_call_number, and that is below 1, which \
+             the call number never is (star_solver.f90:635-639, \
+             struct_burn_mix.f90:390)",
+        )
+    } else {
+        refused(
+            name,
+            &format!(
+                "MESA checks the solver's partials at solver call {call} \
+                 (star_solver.f90:635-639); the engine has no such check"
+            ),
+        )
+    })
+}
+
 /// The controls that set the composition of accreted material
 /// (`adjust_xyz.f90:910-947`, `:1020-1040`).
 fn accretion_composition(name: &str) -> bool {
@@ -1916,11 +1961,18 @@ pub const NAMED: &[(&str, &str)] = &[
     ("controls", "do_diffusion_heating"),
     ("controls", "do_wd_sedimentation_heating"),
     ("star_job", "change_net"),
+    ("star_job", "use_3a_fl87"),
     ("star_job", "change_initial_net"),
     ("star_job", "new_net_name"),
     ("star_job", "adjust_abundances_for_new_isos"),
     ("star_job", "steps_to_take_before_terminate"),
     ("star_job", "create_initial_model"),
+    ("star_job", "set_uniform_initial_composition"),
+    ("star_job", "initial_h1"),
+    ("star_job", "initial_h2"),
+    ("star_job", "initial_he3"),
+    ("star_job", "initial_he4"),
+    ("star_job", "dump_missing_metals_into_heaviest"),
     ("star_job", "save_model_when_terminate"),
     ("star_job", "save_model_number"),
     ("star_job", "save_model_filename"),
@@ -1999,28 +2051,34 @@ fn ledoux(name: &str, v: &dyn Values, cfg: &mut StarConfig) -> Option<Class> {
                 "read with use_Ledoux_criterion only".to_owned()
             })
         }
+        // Without the Ledoux criterion gradL = grada (turb_support.f90:264-
+        // 268), and semiconvection is tried only where gradr > grada
+        // (:408). Its coefficient then carries (gradr - grada)/(grada -
+        // gradr), exactly -1, so D < 0 and it returns at once
+        // (turb/private/semiconvection.f90:79-82); D < remove_small_D_limit
+        // then gives no mixing with gradT = gradr (turb_support.f90:422-
+        // 430), as with alpha_semiconvection = 0.
+        "alpha_semiconvection" | "semiconvection_option" if !on => {
+            Class::Inert(
+                "no semiconvection under the Schwarzschild criterion: with \
+                 gradL = grada its D is negative and falls back to no \
+                 mixing (semiconvection.f90:79-82, turb_support.f90:422-430)",
+            )
+        }
         "semiconvection_option" if semi.is_none() => refused(
             name,
             "only 'Langer_85 mixing; gradT = gradr' and 'Langer_85'",
         ),
+        // Without the Ledoux criterion MESA sets the composition term to 0
+        // (`hydro_vars.f90:1087-1094`), and thermohaline mixing starts only
+        // where it is negative (`turb_support.f90:399`).
+        "thermohaline_coeff" | "thermohaline_option" if !on => Class::Inert(
+            "no thermohaline mixing under the Schwarzschild criterion: \
+             gradL_composition_term = 0 (hydro_vars.f90:1087-1094) and \
+             thermohaline needs it < 0 (turb_support.f90:399)",
+        ),
         "thermohaline_option" if !kippenhahn => {
             refused(name, "only 'Kippenhahn'")
-        }
-        "alpha_semiconvection" | "semiconvection_option"
-            if !on && alpha_sc > 0.0 =>
-        {
-            refused(
-                "alpha_semiconvection",
-                "semiconvection only with the Ledoux criterion",
-            )
-        }
-        "thermohaline_coeff" | "thermohaline_option"
-            if !on && th_coeff > 0.0 =>
-        {
-            refused(
-                "thermohaline_coeff",
-                "thermohaline mixing only with the Ledoux criterion",
-            )
         }
         "remove_small_d_limit" => Class::Honoured(format!(
             "faces with D < {small_d:e} unmixed (turb_support.f90:421-429)"
@@ -2676,6 +2734,9 @@ pub fn classify(
         return Some(Class::Inert("output, terminal or include control"));
     }
     if group == "controls" {
+        if let Some(c) = partials_test_controls(name, v) {
+            return Some(c);
+        }
         if let Some(c) = op_split_controls(name, v, cfg) {
             return Some(c);
         }
@@ -2782,6 +2843,17 @@ pub fn classify(
                     ))
                 }
             }
+            "use_3a_fl87" => match flag(get(name)) {
+                Some(b) => {
+                    cfg.use_3a_fl87 = b;
+                    Some(Class::Honoured(if b {
+                        "triple alpha from Fushiki and Lamb (1987) in place of the network's rate (star/private/net.f90:685, net_derivs.f90:1749, net_eval.f90:360)".to_owned()
+                    } else {
+                        "off: the network's triple-alpha rate".to_owned()
+                    }))
+                }
+                None => Some(refused(name, "use_3a_fl87 must be logical")),
+            },
             "adjust_abundances_for_new_isos" => match flag(get(name)) {
                 Some(b) => Some(Class::Honoured(format!(
                     "set_new_abundances adjust_abundances_for_new_isos = {b} (adjust_xyz.f90)"
@@ -2938,6 +3010,114 @@ pub fn classify(
             | "reaction_for_special_factor"
             | "special_rate_factor"
             | "filename_of_special_rate" => Some(special_rates(name, v, cfg)),
+            "set_uniform_initial_composition" => match flag(get(name)) {
+                Some(true) => {
+                    const TINY: f64 = 1.0e-15;
+                    let h1 = real(get("initial_h1"));
+                    let h2 = real(get("initial_h2"));
+                    let he3 = real(get("initial_he3"));
+                    let he4 = real(get("initial_he4"));
+                    let ok = |x: Option<f64>| {
+                        x.is_some_and(|v| {
+                            v.is_finite() && (v >= 0.0 || v.abs() <= TINY)
+                        })
+                    };
+                    if ok(h1) && ok(h2) && ok(he3) && ok(he4) {
+                        let sum = h1.unwrap_or(0.0)
+                            + h2.unwrap_or(0.0)
+                            + he3.unwrap_or(0.0)
+                            + he4.unwrap_or(0.0);
+                        let zf = match get("initial_zfracs") {
+                            Some(ControlValue::Integer(n)) => Some(n),
+                            None => Some(3),
+                            _ => None,
+                        };
+                        if sum > 1.0 + TINY {
+                            Some(refused(
+                                name,
+                                "initial_h1 + initial_h2 + initial_he3 + \
+                                 initial_he4 exceeds 1 + 1e-15",
+                            ))
+                        } else if zf == Some(0) {
+                            Some(refused(
+                                name,
+                                "custom initial_zfracs = 0 is not implemented",
+                            ))
+                        } else if 1.0 - sum >= 1.0e-8
+                            && !zf.is_some_and(|n| (1..=10).contains(&n))
+                        {
+                            Some(refused(
+                                name,
+                                "set_uniform_initial_composition requires \
+                                 initial_zfracs in 1..=10 for non-zero metals",
+                            ))
+                        } else {
+                            Some(Class::Honoured(
+                                "uniform composition from initial_h1/h2/he3/\
+                                 he4, initial_zfracs, and \
+                                 dump_missing_metals_into_heaviest \
+                                 (adjust_xyz.f90:891-907, 1096-1149)"
+                                    .to_owned(),
+                            ))
+                        }
+                    } else {
+                        Some(refused(
+                            name,
+                            "set_uniform_initial_composition requires finite \
+                             initial_h1, initial_h2, initial_he3, and \
+                             initial_he4 >= -1e-15",
+                        ))
+                    }
+                }
+                Some(false) => Some(Class::Inert(
+                    "set_uniform_initial_composition is false \
+                     (run_star_support.f90:2198)",
+                )),
+                None => Some(refused(
+                    name,
+                    "set_uniform_initial_composition must be logical",
+                )),
+            },
+            "initial_h1" | "initial_h2" | "initial_he3" | "initial_he4" => {
+                if flag(get("set_uniform_initial_composition")) == Some(true) {
+                    const TINY: f64 = 1.0e-15;
+                    match real(get(name)) {
+                        Some(x)
+                            if x.is_finite()
+                                && (x >= 0.0 || x.abs() <= TINY) =>
+                        {
+                            Some(Class::Honoured(format!(
+                                "{x} for set_uniform_initial_composition \
+                                 (adjust_xyz.f90:891-907)"
+                            )))
+                        }
+                        _ => Some(refused(
+                            name,
+                            &format!("{name} must be finite and >= -1e-15"),
+                        )),
+                    }
+                } else {
+                    Some(Class::Inert(
+                        "ignored unless set_uniform_initial_composition = \
+                         .true. (star_job.defaults:692-693)",
+                    ))
+                }
+            }
+            "dump_missing_metals_into_heaviest"
+                if flag(get("set_uniform_initial_composition"))
+                    == Some(true) =>
+            {
+                match flag(get(name)) {
+                    Some(b) => Some(Class::Honoured(format!(
+                        "{b} for set_uniform_initial_composition \
+                         (adjust_xyz.f90:1096-1149)"
+                    ))),
+                    None => Some(refused(
+                        name,
+                        "dump_missing_metals_into_heaviest must be logical",
+                    )),
+                }
+            }
             "initial_zfracs" if !at_default(name) => {
                 let on = |n: &str| flag(get(n)) == Some(true);
                 let rsp = on("create_rsp_model")
@@ -2948,18 +3128,48 @@ pub fn classify(
                 let z =
                     z_raw.as_ref().map_or_else(String::new, |x| format!("{x:?}"));
                 let pre_ms = on("create_pre_main_sequence_model");
+                let init_model = on("create_initial_model");
+                let uniform = on("set_uniform_initial_composition");
+                let light_sum = if uniform {
+                    Some(
+                        real(get("initial_h1")).unwrap_or(-1.0)
+                            + real(get("initial_h2")).unwrap_or(-1.0)
+                            + real(get("initial_he3")).unwrap_or(-1.0)
+                            + real(get("initial_he4")).unwrap_or(-1.0),
+                    )
+                } else {
+                    None
+                };
                 Some(if rsp {
                     refused(
                         name,
                         "RSP reads the metal fractions every step (rsp_eval_eos_and_kap.f90:91)",
                     )
-                } else if pre_ms
+                } else if (pre_ms || init_model || uniform)
                     && matches!(z_raw, Some(ControlValue::Integer(0)))
                 {
                     refused(
                         name,
-                        "custom initial_zfracs = 0 is not implemented by init_prems",
+                        "custom initial_zfracs = 0 is not implemented",
                     )
+                } else if uniform
+                    && light_sum.is_some_and(|s| s.is_finite() && 1.0 - s >= 1.0e-8)
+                    && !matches!(z_raw, Some(ControlValue::Integer(1..=10)))
+                {
+                    refused(
+                        name,
+                        "initial_zfracs must be in 1..=10 for non-zero metals",
+                    )
+                } else if uniform {
+                    Class::Honoured(format!(
+                        "mapped into UniformCompOverride.initial_zfracs = {z} \
+                         (adjust_xyz.f90:891-907)"
+                    ))
+                } else if init_model {
+                    Class::Honoured(format!(
+                        "mapped into InitialModelSpec.initial_zfracs = {z} \
+                         (init_initial_model)"
+                    ))
                 } else if pre_ms {
                     Class::Honoured(format!(
                         "mapped into PreMsSpec.pre_ms_initial_zfracs = {z} (init_prems)"
@@ -3012,6 +3222,17 @@ pub fn classify(
     let winds = !text(v.get(group, "cool_wind_rgb_scheme", 1)).is_empty()
         || !text(v.get(group, "cool_wind_agb_scheme", 1)).is_empty()
         || !text(v.get(group, "hot_wind_scheme", 1)).is_empty();
+    // Whether the star's mass can change in the run: a wind scheme, a
+    // non-zero `mass_change`, or a `use_other_*` hook that sets the mass
+    // rate. MESA forms `eps_mdot` after every mass change
+    // (`evolve.f90:590-597`), scaled by `eps_mdot_factor`
+    // (`eps_mdot.f90:666`); only `relax_mass` and `relax_mass_scale` turn it
+    // off, for their own steps (`relax.f90:178-194`, `:2240-2254`).
+    let mass_changes = winds
+        || real(v.get(group, "mass_change", 1)).is_some_and(|m| m != 0.0)
+        || ["use_other_wind", "use_other_adjust_mdot"]
+            .iter()
+            .any(|k| flag(v.get(group, k, 1)) == Some(true));
     let remesh = flag(v.get(group, "okay_to_remesh", 1)) != Some(false);
     let class = match name {
         "gold2_solver_iters_timestep_limit" => Class::Inert(
@@ -3213,11 +3434,13 @@ pub fn classify(
                 Class::Honoured("off at this value (star/private/net.f90:189)".to_owned())
             }
         }
-        "max_abar_for_burning" => Class::NotReached {
-            key: name.to_owned(),
-            why: "cells with abar above it still burn (star/private/net.f90:180-183)".to_owned(),
-            reach: Reach::MaxAbarAbove(real(get(name))?),
-        },
+        "max_abar_for_burning" => {
+            let v = real(get(name))?;
+            cfg.max_abar_for_burning = v;
+            Class::Honoured(format!(
+                "cells with abar > {v} are not burned (star/private/net.f90:180-181), in the split burn too (departure from MESA, #2384)"
+            ))
+        }
         "fe56ec_fake_factor" | "min_t_for_fe56ec_fake_factor" => {
             let v = real(get(name))?;
             if name == "fe56ec_fake_factor" {
@@ -3559,7 +3782,12 @@ pub fn classify(
                 ))
             }
         }
-        "eps_mdot_factor" if winds => {
+        // Without the term the compression heat of the added matter is
+        // counted as luminosity, which then follows the step (#2205).
+        "eps_mdot_factor" if !mass_changes => Class::Inert(
+            "the star's mass never changes, so eps_mdot is 0 whatever the factor (eps_mdot.f90:494-678)",
+        ),
+        "eps_mdot_factor" => {
             let Some(val) = real(get(name)) else {
                 return Some(refused(
                     name,

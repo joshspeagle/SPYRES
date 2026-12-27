@@ -94,7 +94,6 @@ fn each_test_is_mesa_s_comparison_on_the_row() {
         (Reach::ZonesAbove(r.num_zones as f64), false),
         // Conditions on cells never hold on the row alone.
         (Reach::MaxLogTAbove(0.0), false),
-        (Reach::MaxAbarAbove(0.0), false),
     ] {
         assert_eq!(reach.met(&r), met, "{reach:?}");
     }
@@ -117,11 +116,4 @@ fn a_condition_on_cells_stops_the_run_naming_the_cell_and_its_value() {
     let stopped = run(&cfg);
     assert_eq!(stopped.steps.len(), 1, "{}", stopped.stop);
     assert!(stopped.stop.contains(" at cell "), "{}", stopped.stop);
-    // abar of H and He lies between 1 and 4.
-    cfg.not_reached = vec![guard(Reach::MaxAbarAbove(4.0))];
-    assert!(run(&cfg).not_reached.is_none());
-    cfg.not_reached = vec![guard(Reach::MaxAbarAbove(1.0))];
-    let stopped = run(&cfg);
-    assert_eq!(stopped.steps.len(), 1, "{}", stopped.stop);
-    assert!(stopped.stop.contains(" at cell 0 "), "{}", stopped.stop);
 }

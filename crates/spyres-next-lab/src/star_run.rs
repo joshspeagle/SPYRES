@@ -626,6 +626,12 @@ pub fn run_with(
     if let Some(p) = cfg.premix.as_mut() {
         p.lazy = env.flag("STAR_PREMIX_LAZY", p.lazy)?;
     }
+    // `STAR_RELAX_EPS_GRAV=1` (lab, `#2225`): MESA's
+    // `no_dedt_form_during_relax`: relaxes of a run in the `dedt` form
+    // solve the energy equation in the `eps_grav` form
+    // (`spyres_next_star::physics::EnergyForm::EpsGrav`); unset: off.
+    cfg.relax_eps_grav_form =
+        env.flag("STAR_RELAX_EPS_GRAV", cfg.relax_eps_grav_form)?;
     // `STAR_REMESH_DEGENERATE=off|pe|mesa` (lab, `#2225`): the remap of
     // split and merged cells whose old cell is degenerate
     // (`spyres_next_star::remesh::DegenerateRemap`); unset: pe (`#2383`).
@@ -925,6 +931,12 @@ pub fn run_with(
     // default hold of the radiative root at a face whose root cycles late
     // in a solve (`tdc_hold`).
     cfg.tdc_hold = flag("STAR_TDC_HOLD", cfg.tdc_hold)?;
+    // `STAR_MLT_ZETA_MESA=1` (`#2387`): MESA's `1 - zeta` by subtraction
+    // in the Henyey and Cox theories, for comparison runs, in place of the
+    // default identity `Gamma (Gamma + 1) / (a0 B^3)`.
+    if flag("STAR_MLT_ZETA_MESA", false)? {
+        cfg.conv.zeta_form = spyres_next_star::mlt::ZetaForm::Mesa;
+    }
     // `STAR_TDC_HOLD_AFTER=<n>` (`#2378`): switches count towards the hold
     // only after solver iteration n (`tdc_hold_after_iter`, default 10).
     if let Some(n) = env.num::<u32>("STAR_TDC_HOLD_AFTER")? {
@@ -1439,9 +1451,16 @@ pub fn run_with(
         }
         Some(crate::intake::start::StartSource::InitialModel {
             req, ..
-        }) => Some(crate::intake::start::build_and_relax_initial_model(
-            &cfg, req,
-        )?),
+        }) => {
+            let (st, stats) =
+                crate::intake::start::build_and_relax_initial_model(&cfg, req)?;
+            eprintln!(
+                "create_initial_model: converged in {} shoots, {} FastEos \
+                 evals, {} zones",
+                stats.shoots, stats.eos_evals, stats.built_zones
+            );
+            Some(st)
+        }
         _ => None,
     };
     let first_model: u64 = if let Some(lm) = &loaded_mod {
@@ -1919,6 +1938,15 @@ pub fn run_with(
         }
     });
     let mut save_model_err: Option<String> = None;
+    // MESA's `s% omega` (`j_rot / i_rot`) for the `.mod` writer of a
+    // rotating star; `None` without `j_rot`, and a state with `j_rot` but
+    // no rotation controls is refused by the writer.
+    let rot_controls = cfg.rotation.as_ref().map(|(r, _)| r.controls);
+    let mod_omega = |s: &spyres_next_engine::state::State| {
+        rot_controls.and_then(|c| {
+            spyres_next_star::rotation::state_omega::<Exact>(s, &c)
+        })
+    };
     let mut prev_nz_mod = start.n_zones();
     let mut prev_mass_mod: f64 = start.inner.m + start.dm.iter().sum::<f64>();
     let mut prev_nz_term = prev_nz_mod;
@@ -2100,16 +2128,27 @@ pub fn run_with(
                     meta.cumulative_energy_error = cum_energy_err;
                     meta.num_retries =
                         i64::try_from(row.num_retries).unwrap_or(i64::MAX);
-                    if prev_nz_mod == st.n_zones() {
-                        meta.prev = Some(
-                            spyres_next_star::write_mod::PrevModelFooter {
-                                n_shells: prev_nz_mod,
-                                mass_g: prev_mass_mod,
-                                dt_s: rec.dt,
-                                dt_next_s: st.dt,
-                            },
-                        );
-                    }
+                    // Departure from MESA (#2386, `write_model.f90:73`): the
+                    // previous-model block is written after every step,
+                    // also when the mesh changed, where MESA writes it
+                    // only with an unchanged zone count. A late model,
+                    // remeshed every step, then restarts from the run's
+                    // next step (4.2 s on the late 20 Msun model) instead
+                    // of the mass-based first step (`init.f90:932`, about
+                    // 200 yr). MESA's reader takes the block only for the
+                    // first step (`read_model.f90:458-459`) and replaces
+                    // the `previous n_shells` it reads by the zone count
+                    // before any use (`evolve_support.f90:81`), so a file
+                    // with a different count still loads in MESA.
+                    meta.prev =
+                        Some(spyres_next_star::write_mod::PrevModelFooter {
+                            n_shells: prev_nz_mod,
+                            mass_g: prev_mass_mod,
+                            dt_s: rec.dt,
+                            dt_next_s: st.dt,
+                        });
+                    let omega = mod_omega(st);
+                    meta.omega = omega.as_deref();
                     if let Err(e) = spyres_next_star::write_mod::write_mod_file(
                         path, st, &species, &meta,
                     ) {
@@ -2124,10 +2163,26 @@ pub fn run_with(
         },
         hooks.as_deref_mut().map(|h| h as &mut dyn StarHooks),
     )?;
+    write_profile(&res.final_state, true, res.brunt_n2_comp.as_deref())?;
+    // The history and step files first, so a model the writer refuses
+    // never takes them with it (`#2225`).
+    std::fs::write(
+        out.join("LOGS/history.data"),
+        render_history(
+            &header
+                .iter()
+                .map(|(k, v)| (k.as_str(), v.clone()))
+                .collect::<Vec<_>>(),
+            &res.history,
+        ),
+    )?;
+    std::fs::write(out.join("steps.tsv"), steps_tsv)?;
+    if prev_ke.is_some() {
+        std::fs::write(out.join("kinetic.tsv"), kinetic_tsv)?;
+    }
     if let Some(err) = save_model_err {
         return Err(err.into());
     }
-    write_profile(&res.final_state, true, res.brunt_n2_comp.as_deref())?;
     if let (Some(sm), Some(path)) =
         (save_model.as_ref(), save_mod_path.as_ref())
     {
@@ -2144,16 +2199,18 @@ pub fn run_with(
             if let Some(rec) = res.steps.last() {
                 meta.total_energy = rec.total_energy;
                 meta.cumulative_energy_error = cum_energy_err;
-                if prev_nz_term == res.final_state.n_zones() {
-                    meta.prev =
-                        Some(spyres_next_star::write_mod::PrevModelFooter {
-                            n_shells: prev_nz_term,
-                            mass_g: prev_mass_term,
-                            dt_s: rec.dt,
-                            dt_next_s: res.final_state.dt,
-                        });
-                }
+                // Departure from MESA (#2386, `write_model.f90:73`), as for
+                // `save_model_number`: the block also after a remesh.
+                meta.prev =
+                    Some(spyres_next_star::write_mod::PrevModelFooter {
+                        n_shells: prev_nz_term,
+                        mass_g: prev_mass_term,
+                        dt_s: rec.dt,
+                        dt_next_s: res.final_state.dt,
+                    });
             }
+            let omega = mod_omega(&res.final_state);
+            meta.omega = omega.as_deref();
             spyres_next_star::write_mod::write_mod_file(
                 path,
                 &res.final_state,
@@ -2162,20 +2219,6 @@ pub fn run_with(
             )
             .map_err(|e| e.to_string())?;
         }
-    }
-    std::fs::write(
-        out.join("LOGS/history.data"),
-        render_history(
-            &header
-                .iter()
-                .map(|(k, v)| (k.as_str(), v.clone()))
-                .collect::<Vec<_>>(),
-            &res.history,
-        ),
-    )?;
-    std::fs::write(out.join("steps.tsv"), steps_tsv)?;
-    if prev_ke.is_some() {
-        std::fs::write(out.join("kinetic.tsv"), kinetic_tsv)?;
     }
     let w = &res.work;
     let mut txt = format!("engine: {}\n{preamble}", crate::ENGINE_STAMP);
@@ -2868,6 +2911,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_MESH_PLANNER", Form::Words(&["targets", "mesa"])),
     ("STAR_MESH_NO_SPLIT_THIN", Form::Flag),
     ("STAR_TDC_HOLD", Form::Flag),
+    ("STAR_MLT_ZETA_MESA", Form::Flag),
     ("STAR_TDC_HOLD_AFTER", Form::Count),
     ("STAR_MESH_MIN_XA", Form::Real),
     ("STAR_MESH_RATIO", Form::Flag),
@@ -2892,6 +2936,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_PROTECT_OUTER", Form::Count),
     ("STAR_REFINE", Form::Count),
     ("STAR_REIMERS_ETA", Form::Real),
+    ("STAR_RELAX_EPS_GRAV", Form::Flag),
     (
         "STAR_REMESH_DEGENERATE",
         Form::Words(&["off", "pe", "mesa"]),

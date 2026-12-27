@@ -64,6 +64,7 @@ pub mod model_build;
 pub mod network;
 pub mod not_reached;
 pub mod omega_mix;
+pub mod omega_step;
 pub mod opsplit;
 pub mod overshoot;
 pub mod physics;
@@ -83,6 +84,7 @@ pub mod report;
 pub mod response;
 pub mod rotation;
 pub mod rotation_coeffs;
+pub mod rotation_hook;
 pub mod rotation_mass;
 pub mod rotation_mesh;
 pub mod rotation_relax;
@@ -266,6 +268,7 @@ pub fn missing(cfg: &StarConfig) -> Vec<String> {
     out.push(match cfg.energy_form {
         crate::physics::EnergyForm::TotalEnergy => "energy: MESA's dedt total-energy form (face work and potential; the start-energy source is written on its own line)".to_owned(),
         crate::physics::EnergyForm::LocalWork => "energy: cell-centred P dV (LocalWork; the start-energy source is written on its own line)".to_owned(),
+        crate::physics::EnergyForm::EpsGrav => "energy: MESA's eps_grav form, -T c_P ((1 - grad_ad chi_T) dlnT/dt - grad_ad chi_rho dln rho/dt), without the latent-heat and composition terms (relaxes only)".to_owned(),
     });
     out.extend(MISSING.iter().map(|m| (*m).to_owned()));
     out

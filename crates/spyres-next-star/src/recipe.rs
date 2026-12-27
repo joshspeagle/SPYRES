@@ -383,6 +383,13 @@ pub struct StarConfig {
     /// The remap of split and merged cells whose old cell is degenerate
     /// ([`crate::remesh::DegenerateRemap`]); `Pe` by default (`#2383`).
     pub mesh_degenerate: crate::remesh::DegenerateRemap,
+    /// MESA's `no_dedt_form_during_relax` (`controls.defaults:8005`,
+    /// `.true.` in MESA): a relax of a run in the `dedt` form
+    /// ([`crate::physics::EnergyForm::TotalEnergy`]) solves the energy
+    /// equation in the `eps_grav` form
+    /// ([`crate::physics::EnergyForm::EpsGrav`], `hydro_energy.f90:400-403`).
+    /// Lab (`#2225`): `false` by default, so relaxes keep the run's form.
+    pub relax_eps_grav_form: bool,
     /// MESA's `min_dq_for_xa` for MESA's planner
     /// ([`crate::remesh::MeshControls::mesa_min_dq_for_xa`], default
     /// `1e-14`).
@@ -587,6 +594,17 @@ pub struct StarConfig {
     /// loss; at or below `0` there is none (`star/private/neu.f90:67`,
     /// `:106`).
     pub non_nuc_neu_factor: f64,
+    /// MESA's `max_abar_for_burning` (default `199`): cells with `abar`
+    /// above it are not burned, in the coupled solve as in MESA
+    /// (`star/private/net.f90:180-181`) and in the split burn too, a
+    /// departure from MESA (#2384)
+    /// ([`spyres_next_net::provider::CompiledNetwork::set_max_abar_for_burning`]).
+    pub max_abar_for_burning: f64,
+    /// MESA's `use_3a_fl87` (`star_job`, default `false`): triple alpha
+    /// from Fushiki and Lamb (1987) in place of the network's rate
+    /// (`star/private/net.f90:685`,
+    /// [`spyres_next_net::provider::CompiledNetwork::set_use_3a_fl87`]).
+    pub use_3a_fl87: bool,
     /// MESA's `max_number_retries` (`None`: its default `-1`, no limit):
     /// the run ends when its retries pass it (`evolve.f90:2259-2264`).
     pub max_number_retries: Option<u64>,
@@ -839,6 +857,7 @@ impl StarConfig {
                 henyey_y: crate::mlt::HENYEY_Y,
                 henyey_nu: crate::mlt::HENYEY_NU,
                 option: crate::mlt::MltOption::Henyey,
+                zeta_form: crate::mlt::ZetaForm::Identity,
             },
             steps_before_use_tdc: 0,
             ledoux_smoothing: crate::ledoux::Smoothing::default(),
@@ -891,6 +910,7 @@ impl StarConfig {
             first_model_of_run: false,
             mesh_mesa_planner: false,
             mesh_degenerate: crate::remesh::DegenerateRemap::Pe,
+            relax_eps_grav_form: false,
             mesh_mesa_min_dq_for_xa: 1e-14,
             mesh_max_delta_x_for_merge: 0.1,
             mesh_ops: (true, true),
@@ -954,6 +974,8 @@ impl StarConfig {
             eps_nuc_factor: 1.0,
             dxdt_nuc_factor: 1.0,
             non_nuc_neu_factor: 1.0,
+            max_abar_for_burning: spyres_next_net::provider::MAX_ABAR_DEFAULT,
+            use_3a_fl87: false,
             max_number_retries: None,
             mesh_merge_if_dlnr_too_small: false,
             accretion: None,
@@ -1815,6 +1837,7 @@ impl StarConfig {
             first_model_of_run,
             mesh_mesa_planner,
             mesh_degenerate,
+            relax_eps_grav_form,
             mesh_mesa_min_dq_for_xa,
             mesh_max_delta_x_for_merge,
             mesh_ops,
@@ -1867,6 +1890,8 @@ impl StarConfig {
             eps_nuc_factor,
             dxdt_nuc_factor,
             non_nuc_neu_factor,
+            max_abar_for_burning,
+            use_3a_fl87,
             max_number_retries,
             mesh_merge_if_dlnr_too_small,
             accretion,
@@ -1924,6 +1949,7 @@ impl StarConfig {
             ("henyey_mlt_y_param", d(&conv.henyey_y)),
             ("henyey_mlt_nu_param", d(&conv.henyey_nu)),
             ("mlt_option", d(&conv.option)),
+            ("mlt_zeta_form", d(&conv.zeta_form)),
             ("steps_before_use_tdc", d(steps_before_use_tdc)),
             ("ledoux_smoothing", d(ledoux_smoothing)),
             ("brunt_b_smoothing", d(brunt_b_smoothing)),
@@ -1983,6 +2009,7 @@ impl StarConfig {
             ("first_model_of_run", d(first_model_of_run)),
             ("mesh_mesa_planner", d(mesh_mesa_planner)),
             ("mesh_degenerate", d(mesh_degenerate)),
+            ("relax_eps_grav_form", d(relax_eps_grav_form)),
             ("mesh_mesa_min_dq_for_xa", d(mesh_mesa_min_dq_for_xa)),
             ("mesh_max_delta_x_for_merge", d(mesh_max_delta_x_for_merge)),
             ("mesh_ops_split_merge", d(mesh_ops)),
@@ -2037,6 +2064,8 @@ impl StarConfig {
             ("eps_nuc_factor", d(eps_nuc_factor)),
             ("dxdt_nuc_factor", d(dxdt_nuc_factor)),
             ("non_nuc_neu_factor", d(non_nuc_neu_factor)),
+            ("max_abar_for_burning", d(max_abar_for_burning)),
+            ("use_3a_fl87", d(use_3a_fl87)),
             ("max_number_retries", d(max_number_retries)),
             (
                 "mesh_merge_if_dlnr_too_small",

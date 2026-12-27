@@ -517,6 +517,104 @@ pub fn eval_super_eddington_wind(
     scaling_factor * (leff - prev_ledd) / (0.5 * vesc2)
 }
 
+/// MESA's default `surf_avg_tau` (`controls.defaults`), the optical depth
+/// to which [`eval_ledd_with`] averages.
+pub const SURF_AVG_TAU: f64 = 100.0;
+
+/// MESA's `eval_Ledd` (`star/private/star_utils.f90:1771-1796`): the
+/// Eddington luminosity `4 pi c G m(1) / kap` (`erg s^-1`) averaged by mass
+/// over the outer cells, from the surface face at `tau_surf` (MESA's
+/// `tau_factor * tau_base`) down to optical depth `surf_avg_tau`, with the
+/// optical depth of each cell `dm kap / (4 pi rmid^2)` (`get_dtau1`,
+/// `:846-868`) and `rmid` the middle by volume (`set_rmid`,
+/// `:1052-1062`), in MESA's order. `0` when `cgrav <= 0`.
+///
+/// Inputs, surface first, `nz` each: `dm` (g), `kap` (cm^2 g^-1), the
+/// outer face radii `r` (cm); `r_center` (cm), `m_grav1` (g, the mass at
+/// the surface face), `cgrav` (cm^3 g^-1 s^-2).
+///
+/// # Errors
+/// When the arrays differ in length or are empty, or the outer cell's
+/// optical depth is not finite (`get_dtau1` stops the run there).
+#[allow(clippy::too_many_arguments)]
+pub fn eval_ledd_with<P: MathPolicy>(
+    dm: &[f64],
+    kap: &[f64],
+    r: &[f64],
+    r_center: f64,
+    m_grav1: f64,
+    cgrav: f64,
+    tau_surf: f64,
+    surf_avg_tau: f64,
+) -> Result<f64, StarError> {
+    let nz = dm.len();
+    if nz == 0 || kap.len() != nz || r.len() != nz {
+        return Err(StarError::Model(format!(
+            "eval_Ledd: {nz} cell masses, {} opacities, {} radii",
+            kap.len(),
+            r.len()
+        )));
+    }
+    if cgrav <= 0.0 {
+        return Ok(0.0);
+    }
+    let xmstar: f64 = dm.iter().sum();
+    let rmid = |k: usize| {
+        let r003 = r[k] * r[k] * r[k];
+        let rp1 = if k + 1 < nz { r[k + 1] } else { r_center };
+        P::pow(0.5 * (r003 + rp1 * rp1 * rp1), 1.0 / 3.0)
+    };
+    let dtau_of = |k: usize| {
+        let rm = rmid(k);
+        dm[k] * kap[k] / (FOUR_PI * rm * rm)
+    };
+    let dtau1 = dtau_of(0);
+    if !dtau1.is_finite() {
+        return Err(StarError::Model(format!(
+            "eval_Ledd: optical depth of the outer cell {dtau1:e} \
+             (get_dtau1, star_utils.f90:856-866)"
+        )));
+    }
+    let mut dtau = dtau1;
+    let mut tau = tau_surf;
+    let dq0 = dm[0] / xmstar;
+    let mut dqsum = dq0;
+    let mut sum = dq0 * FOUR_PI * C_LIGHT * cgrav * m_grav1 / kap[0];
+    for k in 1..nz {
+        tau += dtau;
+        if tau > surf_avg_tau {
+            break;
+        }
+        dtau = dtau_of(k);
+        let dq = dm[k] / xmstar;
+        dqsum += dq;
+        sum += dq * FOUR_PI * C_LIGHT * cgrav * m_grav1 / kap[k];
+    }
+    Ok(sum / dqsum)
+}
+
+/// MESA's override of the mass-change rate by the super-Eddington wind
+/// (`compute_delta_m`, `star/private/adjust_mass.f90:41-48`): where that
+/// wind is non-zero and removes more than `mstar_dot` does, the rate is
+/// minus the wind, capped at `max_wind` (`Msun yr^-1`, when positive).
+#[must_use]
+pub fn super_eddington_override(
+    mstar_dot: f64,
+    super_eddington_mdot: f64,
+    max_wind: f64,
+) -> f64 {
+    #[allow(clippy::float_cmp)]
+    if super_eddington_mdot != 0.0 && super_eddington_mdot > -mstar_dot {
+        if max_wind > 0.0 && max_wind * M_SUN / YEAR < super_eddington_mdot {
+            -max_wind * M_SUN / YEAR
+        } else {
+            -super_eddington_mdot
+        }
+    } else {
+        mstar_dot
+    }
+}
+
 /// Maximum `|mdot|` (`g s^-1`) for `&star_job` mass relaxation
 /// (`relax_mass`, `star/private/relax.f90:207-313`,
 /// `lg_max_abs_mdot <= -100.0` picks MESA's mass-dependent default).

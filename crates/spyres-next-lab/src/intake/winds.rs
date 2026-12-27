@@ -64,6 +64,8 @@ pub(crate) const KEYS: &[&str] = &[
     "max_t_center_for_any_mass_loss",
     "max_t_center_for_full_mass_loss",
     "mass_change",
+    "super_eddington_scaling_factor",
+    "super_eddington_wind_ledd_factor",
 ];
 
 const FACE: &str = "; from MESA's photosphere, which is the outer face with \
@@ -177,6 +179,10 @@ fn set(v: &dyn Values, cfg: &mut StarConfig) -> Result<[WindScheme; 3], Class> {
     w.max_t_center_for_full_mass_loss =
         number(v, "max_t_center_for_full_mass_loss")?;
     w.mass_change = number(v, "mass_change")?;
+    w.super_eddington_scaling_factor =
+        number(v, "super_eddington_scaling_factor")?;
+    w.super_eddington_wind_ledd_factor =
+        number(v, "super_eddington_wind_ledd_factor")?;
     // As before this patch: the RGB Reimers factor is also kept in
     // `reimers_eta`, which `effective_winds` reads only with both cool
     // schemes unset, so it changes nothing here.
@@ -255,6 +261,28 @@ fn class_of(
                 ))
             } else {
                 Class::Inert("gates the scheme winds, and no scheme is set (winds.f90:248-262)")
+            }
+        }
+        "super_eddington_scaling_factor" => {
+            if w.super_eddington_scaling_factor > 0.0 {
+                Class::Honoured(format!(
+                    "super-Eddington wind {:e} (L/{:e} - prev_Ledd)/(v_esc^2/2) where L/{:e} > prev_Ledd, taken over the other rates as MESA does (winds.f90:92-102, 637-658; adjust_mass.f90:41-48); prev_Ledd is eval_Ledd of the start state to surf_avg_tau = 100 (star_utils.f90:1771-1796), formed before the step's remesh, where MESA forms it after{FACE}",
+                    w.super_eddington_scaling_factor,
+                    w.super_eddington_wind_ledd_factor,
+                    w.super_eddington_wind_ledd_factor
+                ))
+            } else {
+                Class::Honoured("off at this value (winds.f90:647)".to_owned())
+            }
+        }
+        "super_eddington_wind_ledd_factor" => {
+            if w.super_eddington_scaling_factor > 0.0 {
+                Class::Honoured(format!(
+                    "the super-Eddington wind starts where L/{:e} > prev_Ledd (winds.f90:650-651)",
+                    w.super_eddington_wind_ledd_factor
+                ))
+            } else {
+                Class::Inert("read only with super_eddington_scaling_factor > 0 (winds.f90:647-650)")
             }
         }
         "mass_change" => Class::Honoured(format!(

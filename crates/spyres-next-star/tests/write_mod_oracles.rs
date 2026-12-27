@@ -177,6 +177,42 @@ fn matches_frozen_writer_byte_for_byte_across_supported_shapes() {
     meta_core.total_energy = -3.5e48;
     meta_core.cumulative_energy_error = 1.25e42;
     check_matches_frozen(&st_core, &sp, &meta_core);
+
+    // 4. A previous-model block after a remesh: the previous zone count
+    // differs from this model's (`#2205`; MESA writes no block then).
+    let mut meta_remeshed = meta_full;
+    meta_remeshed.prev = Some(PrevModelFooter {
+        n_shells: 7,
+        mass_g: 0.999_999_999_9 * M_SUN,
+        dt_s: 3.162_277_660_168_379e1,
+        dt_next_s: 3.320_391_543_176_798e1,
+    });
+    check_matches_frozen(&st_full, &sp, &meta_remeshed);
+}
+
+/// A model written after a remesh carries the previous-model block with
+/// the previous zone count, and the loader reads its next time step bit
+/// for bit, so that a restart takes the step the run would have taken
+/// (`#2205`).
+#[test]
+fn a_remeshed_model_restarts_from_its_next_time_step_bit_for_bit() {
+    let sp = basic_species();
+    let st = sample_state(&sp, true, true);
+    let mut meta = ModMeta::new("basic.net", 0.02);
+    meta.teff = 5800.0;
+    let dt_next = 3.320_391_543_176_798e1_f64;
+    meta.prev = Some(PrevModelFooter {
+        n_shells: st.n_zones() + 4,
+        mass_g: 1.0 * M_SUN,
+        dt_s: 3.162_277_660_168_379e1,
+        dt_next_s: dt_next,
+    });
+    let text = format_mod(&st, &sp, &meta).expect("format_mod");
+    let loaded =
+        load_mod_str(&text, &sp, &StartOverrides::default()).expect("load");
+    assert_eq!(loaded.prev_n_shells, Some(st.n_zones() + 4));
+    assert_eq!(loaded.dt_next.map(f64::to_bits), Some(dt_next.to_bits()));
+    assert_eq!(loaded.state.dt.to_bits(), dt_next.to_bits());
 }
 
 #[test]
@@ -250,13 +286,6 @@ fn unsupported_flags_and_j_rot_are_refused_by_name() {
                 ..UnsupportedModFlags::default()
             },
             "lnPgas",
-        ),
-        (
-            UnsupportedModFlags {
-                rotation: true,
-                ..UnsupportedModFlags::default()
-            },
-            "rotation",
         ),
         (
             UnsupportedModFlags {
@@ -336,4 +365,85 @@ fn a_header_value_that_is_not_finite_is_refused_by_name() {
         .expect_err("expected refusal")
         .to_string();
     assert!(err.contains("cumulative_energy_error"), "{err}");
+}
+
+/// A model of `nz` cells with irregular masses (a fixed linear
+/// congruential sequence) and a smooth structure, `core` with a core.
+fn irregular_state(sp: &Species, nz: usize, core: bool) -> State {
+    let mut st = sample_state(sp, false, false);
+    let mut seed: u64 = 0x2545_f491_4f6c_dd1d;
+    let mut dm = Vec::with_capacity(nz);
+    for _ in 0..nz {
+        seed = seed
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        #[allow(clippy::cast_precision_loss)]
+        let u = (seed >> 11) as f64 / (1_u64 << 53) as f64;
+        dm.push((0.5 + u) * 1.0e-3 * M_SUN);
+    }
+    #[allow(clippy::cast_precision_loss)]
+    let at = |k: usize, a: f64, b: f64| a + (b - a) * (k as f64) / (nz as f64);
+    st.ln_rho = (0..nz).map(|k| at(k, -12.5, 4.5)).collect();
+    st.ln_t = (0..nz).map(|k| at(k, 8.5, 16.5)).collect();
+    st.ln_r = (0..nz).map(|k| at(k, 24.5, 22.5)).collect();
+    st.lum = vec![3.8e33; nz];
+    let nsp = sp.n();
+    let mut x = SpeciesMajor::zeros(nsp, nz);
+    for k in 0..nz {
+        for s in 0..nsp {
+            x.set(s, k, st.x.get(s, 0));
+        }
+    }
+    st.x = x;
+    st.dm = dm;
+    if core {
+        st.inner = InnerBoundary {
+            m: 0.25 * M_SUN,
+            r: 1.5e9,
+            l: 2.0e34,
+        };
+    }
+    st
+}
+
+/// A model in MESA's form (its cell masses are `dq * xmstar`, as a loaded
+/// or built model's are) written with its held envelope mass reads back
+/// to the bit, with and without a core (`write_model.f90:132, 195`).
+#[test]
+fn a_model_written_with_its_held_envelope_mass_reads_back_to_the_bit() {
+    let sp = basic_species();
+    let ov = StartOverrides::default();
+    for core in [false, true] {
+        let meta = ModMeta::new("basic.net", 0.02);
+        let first = format_mod(&irregular_state(&sp, 2000, core), &sp, &meta)
+            .expect("format_mod");
+        let a = load_mod_str(&first, &sp, &ov).expect("load");
+        let held = a.header.xmstar.unwrap_or(a.header.m_msun * M_SUN);
+        let moved = |text: &str| {
+            let b = load_mod_str(text, &sp, &ov).expect("reload");
+            a.state
+                .dm
+                .iter()
+                .zip(&b.state.dm)
+                .filter(|(p, q)| p.to_bits() != q.to_bits())
+                .count()
+        };
+        let mut meta_held = meta;
+        meta_held.xmstar = Some(held);
+        let text = format_mod(&a.state, &sp, &meta_held).expect("format_mod");
+        assert_eq!(moved(&text), 0, "core {core}");
+        let b = load_mod_str(&text, &sp, &ov).expect("reload");
+        assert_eq!(b.state, a.state, "core {core}");
+    }
+}
+
+/// A held envelope mass that is not the sum of the cell masses is refused.
+#[test]
+fn a_held_envelope_mass_far_from_the_cell_masses_is_refused() {
+    let sp = basic_species();
+    let st = sample_state(&sp, false, false);
+    let mut meta = ModMeta::new("basic.net", 0.02);
+    meta.xmstar = Some(1.001 * M_SUN);
+    let err = format_mod(&st, &sp, &meta).expect_err("refused");
+    assert!(err.to_string().contains("held xmstar"), "{err}");
 }

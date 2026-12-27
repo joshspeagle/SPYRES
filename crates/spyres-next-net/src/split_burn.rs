@@ -473,7 +473,9 @@ impl SplitBurner {
         let r = if rates_only {
             // The burner's species are the network's (`SplitBurner::new`),
             // so its `z2bar` and `ye` are the network's own.
-            self.net.eval_zone_rates_pre::<Exact>(
+            // The `abar` limit is tested once, at the start of the burn
+            // (`burn_from`): the burn's states pass it as `abar` grows.
+            self.net.eval_zone_rates_pre_lim::<Exact>(
                 &mut w.ws,
                 &w.x,
                 ln_rho,
@@ -483,11 +485,12 @@ impl SplitBurner {
                 eta,
                 Some((comp.z2bar, comp.ye)),
                 &mut w.zn,
+                false,
             )
         } else {
-            self.net.eval_zone::<Exact>(
+            self.net.eval_zone_lim::<Exact>(
                 &mut w.ws, &w.x, ln_rho, ln_t, comp.abar, comp.zbar, eta,
-                &mut w.zn,
+                &mut w.zn, false,
             )
         };
         r.map_err(|e| NetError::IntegrationError(e.0))
@@ -657,6 +660,31 @@ impl SplitBurner {
                 "split burn: {} mass fractions for {ns} species",
                 x.len()
             ));
+        }
+        // Departure from MESA (#2384): a cell whose `abar` is above
+        // `max_abar_for_burning` is not burned, as the coupled solve's
+        // network skips it (`star/private/net.f90:180-181`) and as the
+        // control is documented ("if abar > this, suppress all burning",
+        // `star/defaults/controls.defaults`). MESA's split burn
+        // (`struct_burn_mix.f90:954-1208`) does not test it. The cell keeps
+        // its composition, with no nuclear energy and no reaction
+        // neutrino loss.
+        let abar = get_composition_info_from_props(&self.props, x, true).abar;
+        if abar > self.net.max_abar_for_burning() {
+            return Ok(BurnedCell {
+                cell: SplitBurnCell {
+                    x_end: x.to_vec(),
+                    avg_eps_nuc: 0.0,
+                    eps_neu_total: 0.0,
+                    accepted: 0,
+                },
+                steps: 0,
+                evals: (0, 0),
+                max_dln_ye: 0.0,
+                eos_calls: 0,
+                capped: false,
+                restarted: false,
+            });
         }
         let at = (ln_t, ln_rho);
         let mut w = Work {

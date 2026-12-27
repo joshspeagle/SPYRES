@@ -346,6 +346,8 @@ impl StarNetwork {
         let (ff, min_t) = cfg.fe56ec;
         net.set_fe56ec(ff, min_t);
         net.set_output_factors(cfg.eps_nuc_factor, cfg.dxdt_nuc_factor);
+        net.set_max_abar_for_burning(cfg.max_abar_for_burning);
+        net.set_use_3a_fl87(cfg.use_3a_fl87).map_err(|e| e.0)?;
         Self::new(net)
     }
 }

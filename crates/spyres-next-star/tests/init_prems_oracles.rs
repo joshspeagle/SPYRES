@@ -170,3 +170,164 @@ fn refusals_and_zero_sentinel_defaults() {
         want.dq[..want.nz].iter().map(|&d| d * want.mstar).collect();
     assert_bits_eq("zero_tc.dm", &got.state.dm, &want_dm);
 }
+
+#[allow(clippy::too_many_arguments)]
+fn check_uniform_comp_case(
+    name: &str,
+    net_name: &str,
+    initial_mass: f64,
+    initial_z: f64,
+    pre_ms_t_c: f64,
+    h1: f64,
+    h2: f64,
+    he3: f64,
+    he4: f64,
+    initial_zfracs: i32,
+    dump_missing: bool,
+) {
+    use spyres_next_star::init_mod::{
+        set_uniform_initial_composition, UniformCompOverride,
+    };
+    let sp = Species::of_net_name(net_name).expect(net_name);
+    let mut spec = PreMsSpec::new(initial_mass, initial_z);
+    spec.net_name = String::from(net_name);
+    spec.pre_ms_t_c = pre_ms_t_c;
+    spec.pre_ms_initial_zfracs = initial_zfracs;
+    spec.pre_ms_dump_missing_heaviest = dump_missing;
+    let mut got = build_pre_ms_model(&sp, &spec).expect("next init_prems");
+    let comp = UniformCompOverride {
+        h1,
+        h2,
+        he3,
+        he4,
+        initial_zfracs,
+        dump_missing_metals_into_heaviest: dump_missing,
+    };
+    set_uniform_initial_composition(&mut got.state, &sp, &comp)
+        .expect("next set_uniform_initial_composition");
+
+    let mut controls = StarControls::default();
+    controls.initial_mass = initial_mass;
+    controls.initial_z = initial_z;
+    controls.zbase = initial_z;
+    let mut job = StarJobControls::default();
+    job.net_name = String::from(net_name);
+    job.change_initial_net = net_name != "basic.net";
+    job.pre_ms_t_c = pre_ms_t_c;
+    job.initial_zfracs = initial_zfracs;
+    job.dump_missing_metals_into_heaviest = dump_missing;
+    job.initial_h1 = h1;
+    job.initial_h2 = h2;
+    job.initial_he3 = he3;
+    job.initial_he4 = he4;
+    let kap_cfg = KapConfig {
+        zbase: initial_z,
+        ..KapConfig::default()
+    };
+    let mut want = build_pre_ms_model_with_configs(
+        controls,
+        job.clone(),
+        EosConfig::default(),
+        kap_cfg,
+        None,
+    )
+    .expect("frozen build_pre_ms_model");
+    spyres_star::init::relax::set_uniform_initial_composition(&mut want, &job)
+        .expect("frozen set_uniform_initial_composition");
+
+    let nz = want.nz;
+    assert_eq!(got.state.dm.len(), nz, "{name}: nz mismatch");
+    assert_eq!(got.header.species_count, want.species, "{name}: species");
+    let want_dm: Vec<f64> =
+        want.dq[..nz].iter().map(|&d| d * want.mstar).collect();
+    assert_bits_eq(
+        &format!("{name}.ln_rho"),
+        &got.state.ln_rho,
+        &want.lnd[..nz],
+    );
+    assert_bits_eq(&format!("{name}.ln_t"), &got.state.ln_t, &want.ln_t[..nz]);
+    assert_bits_eq(&format!("{name}.ln_r"), &got.state.ln_r, &want.ln_r[..nz]);
+    assert_bits_eq(&format!("{name}.lum"), &got.state.lum, &want.lum[..nz]);
+    assert_bits_eq(&format!("{name}.dm"), &got.state.dm, &want_dm);
+    for s in 0..want.species {
+        let got_col: Vec<f64> =
+            (0..nz).map(|k| got.state.x.get(s, k)).collect();
+        let want_col: Vec<f64> = (0..nz).map(|k| want.cell_xa(k)[s]).collect();
+        assert_bits_eq(&format!("{name}.x[{s}]"), &got_col, &want_col);
+    }
+    println!(
+        "UNIFORM_COMP_ORACLE {name}: net={net_name} M={initial_mass} \
+         Z={initial_z} zf={initial_zfracs} dump={dump_missing} nz={nz} \
+         sp={} BIT_EQ=true",
+        want.species
+    );
+}
+
+#[test]
+fn uniform_initial_composition_matches_frozen_engine_bit_for_bit() {
+    check_uniform_comp_case(
+        "make_metals",
+        "basic.net",
+        3.0,
+        0.0,
+        5.0e5,
+        0.75,
+        0.0,
+        0.0,
+        0.25,
+        3,
+        true,
+    );
+    check_uniform_comp_case(
+        "make_he_wd",
+        "o18_and_ne22.net",
+        1.5,
+        0.01,
+        3.0e5,
+        0.72,
+        0.0,
+        0.0,
+        0.27,
+        3,
+        true,
+    );
+    check_uniform_comp_case(
+        "1.4M_ms_op_mono",
+        "basic_plus_fe56_ni58.net",
+        1.4,
+        0.014_285_7,
+        3.0e5,
+        0.715_399_992,
+        1.430_799_984e-5,
+        4.486_235_284_94e-5,
+        0.270_255_137_647,
+        6,
+        true,
+    );
+    check_uniform_comp_case(
+        "starspots",
+        "pp_extras.net",
+        1.0,
+        0.02,
+        3.0e5,
+        0.7349,
+        2.75e-5,
+        8.5e-5,
+        0.24,
+        6,
+        true,
+    );
+    check_uniform_comp_case(
+        "1.4M_ms_op_mono_no_dump",
+        "basic_plus_fe56_ni58.net",
+        1.4,
+        0.014_285_7,
+        3.0e5,
+        0.715_399_992,
+        1.430_799_984e-5,
+        4.486_235_284_94e-5,
+        0.270_255_137_647,
+        6,
+        false,
+    );
+}

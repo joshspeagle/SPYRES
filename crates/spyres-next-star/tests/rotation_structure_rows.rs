@@ -538,6 +538,7 @@ fn conv(criterion: Criterion, option: MltOption) -> Convection {
         henyey_y: spyres_next_star::mlt::HENYEY_Y,
         henyey_nu: spyres_next_star::mlt::HENYEY_NU,
         option,
+        zeta_form: spyres_next_star::mlt::ZetaForm::Identity,
     }
 }
 

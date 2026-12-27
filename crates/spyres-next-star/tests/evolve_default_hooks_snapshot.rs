@@ -25,6 +25,9 @@ fn fnv(text: &str) -> u64 {
 fn a_plain_evolve_keeps_its_history_bits_through_the_shared_loop() {
     let mut cfg = StarConfig::new("basic.net", 0.02, 1.89);
     cfg.remesh = false;
+    // The snapshot predates the `1 - zeta` identity (#2387); MESA's form
+    // keeps the hash a check of the shared loop alone.
+    cfg.conv.zeta_form = spyres_next_star::mlt::ZetaForm::Mesa;
     let toy = ToyConfig::baseline(1.5).with_resolution(2.0, 1.0);
     let mut s = zams_model::<Exact>(&toy).expect("toy model").state;
     s.dt = 1e6 * YEAR;

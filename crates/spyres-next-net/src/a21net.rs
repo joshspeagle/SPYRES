@@ -70,6 +70,9 @@ pub struct A21Net<'g> {
     m: usize,
     nr: usize,
     conv_eps_3a: f64,
+    /// MESA's `use_3a_fl87` (`star_job`, `net/private/net_eval.f90:360`):
+    /// the definition's until [`A21Net::set_use_3a_fl87`].
+    fl87: bool,
     sem: Semantics,
     balance: A21Balance,
     neu: Vec<NeuTerm>,
@@ -231,6 +234,7 @@ impl<'g> A21Net<'g> {
     ) -> Result<Self, CompileError> {
         let g: &NetGeneralInfo = &gref;
         let prog = A21Program::compile(g, balance)?;
+        let fl87 = g.use_3a_fl87;
         let idx = Approx21Indices::try_from_net(g)
             .map_err(|e| CompileError(e.to_string()))?;
         let plan = ScreenPlan::compile_with::<P>(g, sem)?;
@@ -328,7 +332,15 @@ impl<'g> A21Net<'g> {
             weak,
             zeros,
             shortcuts: true,
+            fl87,
         })
+    }
+
+    /// Sets MESA's `use_3a_fl87`: triple alpha from Fushiki and Lamb (1987)
+    /// in place of the network's rate (`approx21_special_reactions`,
+    /// `net/private/net_approx21.f90`).
+    pub fn set_use_3a_fl87(&mut self, on: bool) {
+        self.fl87 = on;
     }
 
     /// Takes (`true`, the default) or leaves out the bit-identical
@@ -475,7 +487,6 @@ impl<'g> A21Net<'g> {
         ws: &mut A21Ws,
         (t, log_t, rho, abar, zbar): (f64, f64, f64, f64, f64),
     ) -> Result<(), CompileError> {
-        let g: &NetGeneralInfo = &self.g;
         let (m, nr) = (self.m, self.nr);
         let e = |e: spyres_net::NetError| CompileError(e.to_string());
         self.plan.apply_values::<P>(
@@ -501,7 +512,7 @@ impl<'g> A21Net<'g> {
             abar,
             zbar,
             &ws.y,
-            g.use_3a_fl87,
+            self.fl87,
             self.conv_eps_3a,
             &mut ws.rs,
             &mut ws.rs_t,
@@ -925,7 +936,7 @@ impl<'g> A21Net<'g> {
             abar,
             zbar,
             &ws.y,
-            g.use_3a_fl87,
+            self.fl87,
             self.conv_eps_3a,
             &mut ws.rs,
             &mut ws.rs_t,

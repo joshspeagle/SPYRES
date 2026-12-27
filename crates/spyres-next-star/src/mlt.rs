@@ -18,8 +18,10 @@
 //!
 //! and the convective efficiency `Gamma` is the positive root of
 //! `a0 Gamma^3 + Gamma^2 + Gamma - a0 B^3 = 0`, `B^3 = (A^2/a0)(grad_rad -
-//! grad_L)`, solved in closed form. Then `zeta = min(Gamma^3 / B^3, 1)`,
-//! `grad_T = (1 - zeta) grad_rad + zeta grad_L`, the convective velocity is
+//! grad_L)`, solved in closed form. Then `zeta = Gamma^3 / B^3` and
+//! `grad_T = (1 - zeta) grad_rad + zeta grad_L`, with `1 - zeta = Gamma
+//! (Gamma + 1) / (a0 B^3)` formed without the subtraction ([`ZetaForm`],
+//! a departure from MESA, #2387), the convective velocity is
 //! `v_c = alpha sqrt(q P / (8 rho)) Gamma / A` and the mixing coefficient
 //! `D = v_c Lambda / 3`.
 //!
@@ -117,6 +119,8 @@ pub enum MixClass {
     Semiconvective = 3,
     /// `thermohaline_mixing`.
     Thermohaline = 4,
+    /// `rotation_mixing` (`mix_info.f90:293-295`).
+    Rotation = 5,
     /// `minimum_mixing` (`set_min_D_mix`).
     Minimum = 7,
 }
@@ -160,6 +164,65 @@ pub struct Convection {
     pub henyey_nu: f64,
     /// Mixing-length theory (default [`MltOption::Henyey`]).
     pub option: MltOption,
+    /// How `1 - zeta` is formed (default [`ZetaForm::Identity`]).
+    pub zeta_form: ZetaForm,
+}
+
+/// How the Henyey and Cox theories form `1 - zeta`, the factor of
+/// `grad_rad - grad_L` in `Y = grad_T - grad_L` ([`grad_t_and_y`]).
+///
+/// Departure from MESA (#2387): MESA forms `Zeta = exp(3 log Gamma - log
+/// B^3)` and `gradT = (1 - Zeta) gradr + Zeta gradL` (`turb/private/
+/// mlt.f90:155-156`, `:165-174`, after C&G 14.79-14.80). In efficient
+/// convection `Zeta` is `1 - tiny` and `gradr` can be many orders of
+/// magnitude above `gradL`, so the difference `1 - Zeta` keeps few
+/// correct digits: its relative error is about `1e-16 B^2` in exact
+/// `Gamma` (`4e-12` at `B^3 = 1e8`, `3e-8` at `1e20`), and a one-ulp
+/// change of the structure moves `grad_T` by up to `1e-3` in a cold
+/// interior. At the root of `a0 Gamma^3 + Gamma^2 + Gamma = a0 B^3`,
+/// `1 - Gamma^3 / B^3 = Gamma (Gamma + 1) / (a0 B^3)` exactly, a product
+/// and a quotient of positive numbers with a relative error of a few ulp.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ZetaForm {
+    /// `1 - zeta = Gamma (Gamma + 1) / (a0 B^3)`, `Y = (1 - zeta)
+    /// (grad_rad - grad_L)` and `grad_T = grad_L + Y` (the default).
+    #[default]
+    Identity,
+    /// MESA's subtraction, `zeta = min(Gamma^3 / B^3, 1)`, `grad_T = (1 -
+    /// zeta) grad_rad + zeta grad_L` and `Y = grad_T - grad_L`, for
+    /// comparison runs.
+    Mesa,
+}
+
+/// `(grad_T, Y)` at a face where the efficiency cubic `a0 Gamma^3 +
+/// Gamma^2 + Gamma = d` (`d = a0 B^3`) has the root `gamma > 0`, in the
+/// form `form` ([`ZetaForm`]); `None` where the result is not finite (the
+/// caller keeps its radiative state, as MESA's `is_bad(Zeta)` return
+/// does, `mlt.f90:169`).
+pub(crate) fn grad_t_and_y<R: Real>(
+    form: ZetaForm,
+    (gamma, d, b3): (R, R, R),
+    grad_rad: R,
+    grad_l: R,
+) -> Option<(R, R)> {
+    let c = R::cst;
+    match form {
+        ZetaForm::Identity => {
+            // Departure from MESA (#2387): no clamp at `zeta >= 1`; the
+            // identity lies in `(0, 1)` by itself.
+            let y = gamma * (gamma + c(1.0)) / d * (grad_rad - grad_l);
+            y.val().is_finite().then(|| (grad_l + y, y))
+        }
+        ZetaForm::Mesa => {
+            let zeta = gamma * gamma * gamma / b3;
+            if !zeta.val().is_finite() {
+                return None;
+            }
+            let zeta = if zeta.val() > 1.0 { c(1.0) } else { zeta };
+            let grad_t = (c(1.0) - zeta) * grad_rad + zeta * grad_l;
+            Some((grad_t, grad_t - grad_l))
+        }
+    }
 }
 
 /// Inputs of the convection kernel at one face (CGS).
@@ -231,7 +294,14 @@ pub struct FaceOut<R> {
 /// parameters ([`HENYEY_Y`], [`HENYEY_NU`]).
 #[must_use]
 pub fn mlt<R: Real>(f: &FaceIn<R>, alpha: f64) -> FaceOut<R> {
-    mlt_core(f, alpha, (HENYEY_Y, HENYEY_NU), f.grad_ad)
+    mlt_core(
+        f,
+        alpha,
+        (HENYEY_Y, HENYEY_NU),
+        f.grad_ad,
+        ZetaForm::Identity,
+    )
+    .0
 }
 
 /// Convection at one face with the criterion of `conv`, and the face's
@@ -322,16 +392,34 @@ fn local_mlt<R: Real>(
     grad_l: R,
 ) -> (FaceOut<R>, Option<bool>) {
     match conv.option {
-        MltOption::Henyey => (
-            mlt_core(f, conv.alpha, (conv.henyey_y, conv.henyey_nu), grad_l),
-            None,
-        ),
+        MltOption::Henyey => {
+            let (out, y) = mlt_core(
+                f,
+                conv.alpha,
+                (conv.henyey_y, conv.henyey_nu),
+                grad_l,
+                conv.zeta_form,
+            );
+            // Under Ledoux the class follows the sign of `Y`; with the
+            // identity that is `Y` itself, not `grad_T - grad_L` formed
+            // again (#2387).
+            let verdict = (conv.zeta_form == ZetaForm::Identity
+                && matches!(conv.criterion, Criterion::Ledoux(_)))
+            .then(|| y.val() > 0.0);
+            (out, verdict)
+        }
         MltOption::Cox | MltOption::Tdc(_) => {
             let (grad_rad, h_p) = gradr_hp(f);
             let face = tdc_face(f, grad_rad, h_p, grad_l);
             // No speed cap: MESA's default `max_conv_vel_div_csound =
             // 1d99` (`controls.defaults:3479`).
-            let o = cox(&face, conv.alpha, R::cst(conv.alpha) * h_p, 1e99);
+            let o = cox(
+                &face,
+                conv.alpha,
+                R::cst(conv.alpha) * h_p,
+                1e99,
+                conv.zeta_form,
+            );
             let out = FaceOut {
                 grad_rad,
                 grad_t: o.grad_t,
@@ -540,7 +628,8 @@ fn mlt_core<R: Real>(
     alpha: f64,
     (henyey_y, henyey_nu): (f64, f64),
     grad_l: R,
-) -> FaceOut<R> {
+    form: ZetaForm,
+) -> (FaceOut<R>, R) {
     let c = R::cst;
     let t3 = f.t * f.t * f.t;
     let (grad_rad, h_p) = gradr_hp(f);
@@ -551,8 +640,9 @@ fn mlt_core<R: Real>(
         d_mix: c(0.0),
         h_p,
     };
+    let rad_y = grad_rad - grad_l;
     if grad_rad.val() <= grad_l.val() {
-        return radiative;
+        return (radiative, rad_y);
     }
     let lam = c(alpha) * h_p;
     // `Q = chiT/chiRho` (`turb/private/mlt.f90:76`).
@@ -571,26 +661,25 @@ fn mlt_core<R: Real>(
         * gw
         / (c(ff3 * A_RAD * C_LIGHT) * t3);
     let b3 = a * a / a0 * (grad_rad - grad_l);
-    let gamma = cubic_root(a0, a0 * b3);
+    let d = a0 * b3;
+    let gamma = cubic_root(a0, d);
     if gamma.val() <= 0.0 || !gamma.val().is_finite() {
-        return radiative;
+        return (radiative, rad_y);
     }
-    let mut zeta = gamma * gamma * gamma / b3;
-    if !zeta.val().is_finite() {
-        return radiative;
-    }
-    if zeta.val() > 1.0 {
-        zeta = c(1.0);
-    }
-    let grad_t = (c(1.0) - zeta) * grad_rad + zeta * grad_l;
+    let Some((grad_t, y)) =
+        grad_t_and_y(form, (gamma, d, b3), grad_rad, grad_l)
+    else {
+        return (radiative, rad_y);
+    };
     let v_c = c(alpha) * (q * f.p / (c(8.0) * f.rho)).sqrt() * gamma / a;
-    FaceOut {
+    let out = FaceOut {
         grad_rad,
         grad_t,
         v_c,
         d_mix: v_c * lam / c(3.0),
         h_p,
-    }
+    };
+    (out, y)
 }
 
 /// MESA's `set_no_mixing` at a face (`star/private/turb_info.f90:
@@ -681,10 +770,13 @@ mod tests {
         Criterion, FaceIn, FaceOut, LedouxMlt, MixClass, MltOption, HENYEY_NU,
         HENYEY_Y,
     };
+    use super::{grad_t_and_y, ZetaForm};
     use crate::consts::{A_RAD, C_LIGHT, FOUR_PI, G};
+    use crate::dual::Dual;
     use spyres_next_num::{Exact, Plain, Real};
 
     type P = Plain<Exact>;
+    type D3 = Dual<Exact, 3>;
 
     /// An interior face (T = 1e7 K, rho = 10 g cm^-3, ideal-gas pressure,
     /// `grad_ad = 0.4`) with the luminosity that gives `grad_rad`.
@@ -727,6 +819,7 @@ mod tests {
         henyey_y: HENYEY_Y,
         henyey_nu: HENYEY_NU,
         option: MltOption::Henyey,
+        zeta_form: crate::mlt::ZetaForm::Identity,
     };
 
     #[test]
@@ -752,6 +845,7 @@ mod tests {
                 henyey_y: HENYEY_Y,
                 henyey_nu: HENYEY_NU,
                 option: MltOption::Henyey,
+                zeta_form: crate::mlt::ZetaForm::Identity,
             };
             let (s, sc) = mlt_criterion(&f, &sch, 0.25);
             assert_eq!(bits(&s), bits(&plain));
@@ -774,6 +868,7 @@ mod tests {
             henyey_y: HENYEY_Y,
             henyey_nu: HENYEY_NU,
             option: MltOption::Henyey,
+            zeta_form: crate::mlt::ZetaForm::Identity,
         };
         let (o, class) = mlt_criterion(&f, &with(1e-6), 0.0);
         assert_eq!(bits(&o), bits(&plain));
@@ -870,6 +965,7 @@ mod tests {
             henyey_y: HENYEY_Y,
             henyey_nu: HENYEY_NU,
             option: MltOption::Henyey,
+            zeta_form: crate::mlt::ZetaForm::Identity,
         };
         let step = TdcStep {
             dt: 3e10,
@@ -929,5 +1025,314 @@ mod tests {
         let (y, _) = mlt_criterion(&f, &conv, 0.0);
         assert_eq!(x.grad_t.val().to_bits(), y.grad_t.val().to_bits());
         assert_ne!(x.grad_t.val().to_bits(), o.grad_t.val().to_bits());
+    }
+
+    /// `a0`, `d = a0 B^3` (as `f64`, the cubic's constant), and the root
+    /// `Gamma` and `1 - zeta = Gamma (Gamma + 1) / d` of `a0 x^3 + x^2 + x
+    /// = d` at 60 digits (mpmath 1.3.0 `findroot`, printed to 40), for
+    /// `B^3 = 1e-6` to `1e27`, optically thick `a0 = 9/4` and the Henyey
+    /// `a0` of `omega = 0.7` with MESA's `y = 0.33333333` (#2387).
+    const ZETA_TABLE: [(f64, f64, &str, &str); 24] = [
+        (
+            2.25,
+            2.25e-06,
+            "0.000002249994937497152560931295197940649497598",
+            "0.9999999999886094518865890005873806112309",
+        ),
+        (
+            2.25,
+            0.0022500000000000003,
+            "0.002244934811483568183547794297193518591935",
+            "0.9999886861295016371962310964863200099495",
+        ),
+        (
+            2.25,
+            2.25,
+            "0.7481356135725337525224674198552511195562",
+            "0.5812633377191490229615267717709255215112",
+        ),
+        (
+            2.25,
+            2250.0,
+            "9.83942987865431404048223184089581508781",
+            "0.04740169342915980585064084698281531081619",
+        ),
+        (
+            2.25,
+            2250000.0,
+            "99.85059182715161416815292320517219810767",
+            "0.004475551680026483707082680562228537047989",
+        ),
+        (
+            2.25,
+            2250000000.0,
+            "999.8517256713576884861450428263215598217",
+            "0.0004447570333571836751062119156766573616667",
+        ),
+        (
+            2.25,
+            2250000000000.0,
+            "9999.851839232022218835454289769951278111",
+            "0.00004444757184819168425186392257788269766284",
+        ),
+        (
+            2.25,
+            2250000000000000.0,
+            "99999.85185058985108638588293576556504275",
+            "0.000004444475719996341802158104000534686894716",
+        ),
+        (
+            2.25,
+            2.25e+18,
+            "999999.8518517256515972836119155302782763",
+            "0.0000004444447572014778234806272136502104306633",
+        ),
+        (
+            2.25,
+            2.25e+21,
+            "9999999.851851839231824614811427797253378",
+            "0.00000004444444757201629263831514090947159668677",
+        ),
+        (
+            2.25,
+            2.2499999999999998e+24,
+            "99999999.85185184804219779182712652659484",
+            "0.000000004444444475720164554015414342251423664313",
+        ),
+        (
+            2.25,
+            2.25e+27,
+            "999999999.851851845974173381375061355888",
+            "0.0000000004444444447572016484784804821564489792224",
+        ),
+        (
+            0.3159025792400924,
+            3.159025792400924e-07,
+            "0.0000003159024794457059113146939690911112519115",
+            "0.9999999999999684747090226111482381057277",
+        ),
+        (
+            0.3159025792400924,
+            0.0003159025792400924,
+            "0.0003158028378581931283306491104551339270437",
+            "0.9999999685045306246422356481544892370448",
+        ),
+        (
+            0.3159025792400924,
+            0.3159025792400924,
+            "0.2490157996557143808290777307330268334384",
+            "0.9845588120301612608108396328972354894186",
+        ),
+        (
+            0.3159025792400924,
+            315.9025792400924,
+            "8.953943350784607165261293351591192631218",
+            "0.2821345906520950459772628998466599161293",
+        ),
+        (
+            0.3159025792400924,
+            315902.5792400924,
+            "98.94543761430335678957190456657209702209",
+            "0.03130441380405554798574442761473478242365",
+        ),
+        (
+            0.3159025792400924,
+            315902579.2400924,
+            "998.9448809272474604269413928043275845841",
+            "0.003162018564123540247857873915329418392281",
+        ),
+        (
+            0.3159025792400924,
+            315902579240.0924,
+            "9998.944828200396596381885173273818330058",
+            "0.0003165181394300362991841522290335405374875",
+        ),
+        (
+            0.3159025792400924,
+            315902579240092.44,
+            "99998.94482295713346451080644736116393039",
+            "0.00003165497726768963032309242064096901142945",
+        ),
+        (
+            0.3159025792400924,
+            3.159025792400924e+17,
+            "999998.9448224331072138890723666115170181",
+            "0.000003165529360508654930845313508735560773943",
+        ),
+        (
+            0.3159025792400924,
+            3.1590257924009243e+20,
+            "9999998.944822380986046081727723039912304",
+            "0.0000003165532523887550691687349749016323034877",
+        ),
+        (
+            0.3159025792400924,
+            3.159025792400924e+23,
+            "99999998.94482237402781217181032025175094",
+            "0.00000003165532840225489675242729619148139031179",
+        ),
+        (
+            0.3159025792400924,
+            3.159025792400924e+26,
+            "999999998.9448223895277770741897295370198",
+            "0.00000000316553287185928396112816188915271952934",
+        ),
+    ];
+
+    fn rel(a: f64, b: f64) -> f64 {
+        ((a - b) / b).abs()
+    }
+
+    #[test]
+    fn cubic_root_and_the_one_minus_zeta_identity_are_at_a_few_ulp_to_b3_1e27()
+    {
+        let eps = f64::EPSILON;
+        let mut mesa_worst = 0.0_f64;
+        for &(a0, d, g, omz) in &ZETA_TABLE {
+            let (g, omz): (f64, f64) =
+                (g.parse().expect("Gamma"), omz.parse().expect("1 - zeta"));
+            let gamma = cubic_root(P::new(a0), P::new(d));
+            assert!(
+                rel(gamma.val(), g) <= 4.0 * eps,
+                "Gamma a0={a0} d={d}: {:e}",
+                rel(gamma.val(), g)
+            );
+            // `grad_rad = 1`, `grad_L = 0`: `Y = 1 - zeta`.
+            let ys = [ZetaForm::Identity, ZetaForm::Mesa].map(|form| {
+                grad_t_and_y(
+                    form,
+                    (gamma, P::new(d), P::new(d / a0)),
+                    P::new(1.0),
+                    P::new(0.0),
+                )
+                .expect("finite")
+                .1
+                .val()
+            });
+            assert!(
+                rel(ys[0], omz) <= 8.0 * eps,
+                "1 - zeta a0={a0} d={d}: {:e}",
+                rel(ys[0], omz)
+            );
+            mesa_worst = mesa_worst.max(rel(ys[1], omz));
+        }
+        // MESA's subtraction loses about `B` ulp: the reason for the
+        // departure (#2387).
+        assert!(mesa_worst > 1e-9, "MESA form worst {mesa_worst:e}");
+    }
+
+    #[test]
+    fn zeta_rounding_to_one_keeps_the_face_convective_with_the_identity() {
+        // `B^3 = 1e50`: `Gamma^3 / B^3` rounds to 1 and MESA's clamp
+        // leaves `Y = 0`; the identity gives `1 - zeta ~ 1 / (a0 B)`.
+        let (a0, b3) = (2.25, 1e50);
+        let gamma = cubic_root(P::new(a0), P::new(a0 * b3));
+        let y = |form| {
+            grad_t_and_y(
+                form,
+                (gamma, P::new(a0 * b3), P::new(b3)),
+                P::new(1e3),
+                P::new(0.4),
+            )
+            .expect("finite")
+        };
+        let (gt_m, y_m) = y(ZetaForm::Mesa);
+        let (gt_i, y_i) = y(ZetaForm::Identity);
+        assert!(y_m.val() <= 0.0);
+        assert_eq!(gt_m.val().to_bits(), 0.4_f64.to_bits());
+        let expect = (1e3 - 0.4) / (a0 * b3.cbrt());
+        assert!(y_i.val() > 0.0 && rel(y_i.val(), expect) < 1e-15);
+        assert_eq!(gt_i.val().to_bits(), (0.4 + y_i.val()).to_bits());
+    }
+
+    /// `Y` of Henyey (`mlt_core`) and Cox (`tdc::cox`) at `face(grad_rad)`
+    /// with partials in `(T, L, kap)`.
+    fn y_of(grad_rad: f64, x: [f64; 3], cox_kernel: bool) -> D3 {
+        let f0 = face(grad_rad);
+        let d = |v: f64, i: usize| D3::var(v, i);
+        let c = D3::cst;
+        let f = FaceIn {
+            t: d(x[0], 0),
+            rho: c(f0.rho.val()),
+            p: c(f0.p.val()),
+            kap: d(x[2], 2),
+            cp: c(f0.cp.val()),
+            grad_ad: c(0.4),
+            chi_rho: c(1.0),
+            chi_t: c(1.0),
+            m: f0.m,
+            r: c(f0.r.val()),
+            lum: d(x[1], 1),
+            gradr_factor: 1.0,
+        };
+        if cox_kernel {
+            let (gr, hp) = super::gradr_hp(&f);
+            let face = super::tdc_face(&f, gr, hp, f.grad_ad);
+            crate::tdc::cox(&face, 1.8, c(1.8) * hp, 1e99, ZetaForm::Identity).y
+        } else {
+            super::mlt_core(
+                &f,
+                1.8,
+                (HENYEY_Y, HENYEY_NU),
+                f.grad_ad,
+                ZetaForm::Identity,
+            )
+            .1
+        }
+    }
+
+    #[test]
+    fn identity_partials_of_y_match_central_differences_in_efficient_convection(
+    ) {
+        for cox_kernel in [false, true] {
+            for grad_rad in [0.41, 2.0, 1e3] {
+                let f = face(grad_rad);
+                let x = [f.t.val(), f.lum.val(), f.kap.val()];
+                let y = y_of(grad_rad, x, cox_kernel);
+                assert!(y.val() > 0.0);
+                for i in 0..3 {
+                    let h = 1e-6 * x[i];
+                    let (mut xp, mut xm) = (x, x);
+                    xp[i] += h;
+                    xm[i] -= h;
+                    let fd = (y_of(grad_rad, xp, cox_kernel).val()
+                        - y_of(grad_rad, xm, cox_kernel).val())
+                        / (2.0 * h);
+                    assert!(
+                        (y.d[i] - fd).abs() <= 1e-6 * fd.abs(),
+                        "cox {cox_kernel} grad_rad {grad_rad} partial {i}: \
+                         dual {:e} fd {fd:e}",
+                        y.d[i]
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_two_forms_agree_where_mesa_s_keeps_its_digits_and_share_v_c() {
+        // MESA's `1 - zeta ~ 1 / (a0 Gamma)` carries an absolute error of a
+        // few ulp, so the forms agree to about `eps a0 Gamma` relative
+        // (`Gamma ~ 7e5` here).
+        let f = face(0.6);
+        let (gr, hp) = super::gradr_hp(&f);
+        let face = super::tdc_face(&f, gr, hp, f.grad_ad);
+        let k =
+            |form| crate::tdc::cox(&face, 1.8, P::new(1.8) * hp, 1e99, form);
+        let (i, m) = (k(ZetaForm::Identity), k(ZetaForm::Mesa));
+        let bound = 8.0 * f64::EPSILON * 2.25 * i.gamma.val();
+        assert!(rel(i.y.val(), m.y.val()) <= bound);
+        assert!(i.convective && m.convective);
+        // `Gamma`, the speed (the TDC start speed) and `D` do not depend
+        // on the form.
+        for (a, b) in [(i.gamma, m.gamma), (i.v_c, m.v_c), (i.d_mix, m.d_mix)] {
+            assert_eq!(a.val().to_bits(), b.val().to_bits());
+        }
+        let h = |form| {
+            super::mlt_core(&f, 1.8, (HENYEY_Y, HENYEY_NU), f.grad_ad, form)
+        };
+        let (hi, hm) = (h(ZetaForm::Identity), h(ZetaForm::Mesa));
+        assert!(rel(hi.1.val(), hm.1.val()) <= bound);
+        assert_eq!(hi.0.v_c.val().to_bits(), hm.0.v_c.val().to_bits());
     }
 }

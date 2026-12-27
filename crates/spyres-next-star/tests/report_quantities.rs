@@ -371,6 +371,7 @@ fn frozen_type(c: MixClass) -> MixingType {
         MixClass::Overshoot => MixingType::OvershootMixing,
         MixClass::Semiconvective => MixingType::SemiconvectiveMixing,
         MixClass::Thermohaline => MixingType::ThermohalineMixing,
+        MixClass::Rotation => MixingType::RotationMixing,
         MixClass::Minimum => MixingType::MinimumMixing,
     }
 }
@@ -426,4 +427,53 @@ fn conv_mx1_takes_the_largest_convective_region() {
     assert_eq!(conv_mx1(&t), (t.q[7] - 0.025, t.q[9]));
     t.class = vec![N; nz];
     assert_eq!(conv_mx1(&t), (0.0, 0.0));
+}
+
+/// `center_gamma` is `center_value(gam)` with MESA's plasma coupling of
+/// each cell (`micro.f90:480-481`), bit for bit against the frozen
+/// engine's ingredients: its composition moments
+/// (`get_composition_info`), its `gam` formula and constants
+/// (`spyres-star` `micro.rs`) and its `center_value`, over several
+/// central averaging masses.
+#[test]
+fn center_gamma_matches_the_frozen_plasma_coupling_bit_for_bit() {
+    use spyres_const::{AVO, FOUR_THIRDS_PI, KERG, ONE_THIRD, QE};
+    let sp = species();
+    let cat = NuclideCatalog::builtin_ref();
+    let chem_id: Vec<usize> = NAMES
+        .iter()
+        .map(|n| cat.get_nuclide_index(n).expect("nuclide"))
+        .collect();
+    for &cdq in &[1e-8, 1e-3, 0.2] {
+        let ctl = ReportControls {
+            center_avg_value_dq: cdq,
+            ..ReportControls::default()
+        };
+        let s = star(300, 1.2, 0.0, 1.003, (0.5, 0.25, 0.0));
+        let r = Report::new(&s, &sp, &[], ctl);
+        let m = frozen(&s, &ctl);
+        let gam: Vec<f64> = (0..s.n_zones())
+            .map(|k| {
+                let x: Vec<f64> =
+                    (0..NAMES.len()).map(|j| s.x.get(j, k)).collect();
+                let c =
+                    spyres_chem::get_composition_info(cat, &chem_id, &x, true)
+                        .expect("composition");
+                let rho = spyres_math::exp(s.ln_rho[k]);
+                let t = spyres_math::exp(s.ln_t[k]);
+                c.z53bar
+                    * QE
+                    * QE
+                    * spyres_math::pow(
+                        FOUR_THIRDS_PI * AVO * rho * c.zbar / c.abar,
+                        ONE_THIRD,
+                    )
+                    / (KERG * t)
+            })
+            .collect();
+        let want = spyres_star::io::report::scalars::center_value(&m, &gam)
+            .expect("frozen center_value");
+        assert!(want > 0.0 && want.is_finite());
+        assert_eq!(r.center_gamma().to_bits(), want.to_bits(), "cdq {cdq}");
+    }
 }

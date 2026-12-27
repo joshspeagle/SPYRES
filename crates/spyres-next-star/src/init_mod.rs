@@ -12,6 +12,12 @@
 //!   `previous n_shells`, `previous mass (grams)`, `timestep (seconds)`,
 //!   `dt_next (seconds)`)
 //! - bit `3` (`8`): `bit_for_velocity` (`v` -> `State::vel`)
+//! - bit `4` (`16`) with bit `12` (`4096`): `bit_for_rotation` and
+//!   `bit_for_j_rot` (`j_rot` -> `State::j_rot`; the `omega` column is
+//!   read and dropped, as MESA forms `omega = j_rot / i_rot` from the
+//!   loaded structure, `init_model.f90:107-116`). Either bit alone is
+//!   refused: a file with `omega` only (before MESA `10108`) needs
+//!   `j_rot = omega i_rot`, which is not ported.
 //! - bit `5` (`32`): `bit_for_mlt_vc` (`mlt_vc` or `conv_vel` ->
 //!   `State::fields["mlt_vc"]` with `FacePoint` policy)
 
@@ -46,14 +52,12 @@ const KNOWN_MASK: u32 = 0x0001_FFFF;
 /// Refused `file_type` bit positions and their canonical names.
 const REFUSED_BITS: &[(u32, &str)] = &[
     (BIT_FOR_LNPGAS, "lnPgas"),
-    (BIT_FOR_ROTATION, "rotation (omega)"),
     (BIT_FOR_RSP2, "RSP2 (w, Hp)"),
     (BIT_FOR_RTI, "RTI (alpha_rti)"),
     (BIT_FOR_RESERVED_8, "reserved_bit_8"),
     (BIT_FOR_U, "u"),
     (BIT_FOR_D_OMEGA, "D_omega"),
     (BIT_FOR_AM_NU_ROT, "am_nu_rot"),
-    (BIT_FOR_J_ROT, "j_rot"),
     (BIT_FOR_RESERVED_13, "reserved_bit_13"),
     (BIT_FOR_RESERVED_14, "reserved_bit_14"),
     (BIT_FOR_RSP, "RSP (et_RSP, erad_RSP, Fr_RSP)"),
@@ -81,6 +85,12 @@ impl ModFileFlags {
     #[must_use]
     pub const fn has_vel(self) -> bool {
         (self.0 & (1_u32 << BIT_FOR_VELOCITY)) != 0
+    }
+
+    /// Bits `4` and `12`: file carries `omega` and `j_rot`.
+    #[must_use]
+    pub const fn has_rotation(self) -> bool {
+        (self.0 & (1_u32 << BIT_FOR_ROTATION)) != 0
     }
 
     /// Bit `5`: file carries convective speeds `mlt_vc` or `conv_vel`
@@ -169,6 +179,24 @@ impl Default for ModHeader {
     }
 }
 
+/// Target abundances for `&star_job set_uniform_initial_composition`
+/// (`star/private/adjust_xyz.f90:891-907, 1096-1149`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct UniformCompOverride {
+    /// `initial_h1` mass fraction.
+    pub h1: f64,
+    /// `initial_h2` mass fraction.
+    pub h2: f64,
+    /// `initial_he3` mass fraction.
+    pub he3: f64,
+    /// `initial_he4` mass fraction.
+    pub he4: f64,
+    /// `initial_zfracs` index (`1..=10`; MESA default `3` = GS98).
+    pub initial_zfracs: i32,
+    /// `dump_missing_metals_into_heaviest` (MESA default `true`).
+    pub dump_missing_metals_into_heaviest: bool,
+}
+
 /// Optional `&star_job` overrides applied after loading a `.mod` file.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct StartOverrides {
@@ -207,6 +235,8 @@ pub struct StartOverrides {
     /// `&star_job remove_center_set_zero_v_center` (`None` uses MESA default
     /// `false`).
     pub remove_center_set_zero_v_center: Option<bool>,
+    /// `&star_job set_uniform_initial_composition` target abundances.
+    pub uniform_comp: Option<UniformCompOverride>,
 }
 
 /// Output of [`load_mod_str`] / [`load_mod_file`].
@@ -293,6 +323,19 @@ pub fn decode_file_type(file_type: u32) -> Result<ModFileFlags, StarError> {
                  in file_type={file_type}"
             )));
         }
+    }
+    let rot = (file_type & (1_u32 << BIT_FOR_ROTATION)) != 0;
+    let jrot = (file_type & (1_u32 << BIT_FOR_J_ROT)) != 0;
+    if rot != jrot {
+        let (bit, name) = if rot {
+            (BIT_FOR_ROTATION, "rotation (omega) without j_rot")
+        } else {
+            (BIT_FOR_J_ROT, "j_rot without rotation (omega)")
+        };
+        return Err(StarError::Model(format!(
+            "init_mod: unsupported .mod file_type bit {bit} ({name}) \
+             in file_type={file_type}"
+        )));
     }
     let unknown = file_type & !KNOWN_MASK;
     if unknown != 0 {
@@ -611,6 +654,7 @@ pub(crate) fn remap_species_major_for_net(
         lum: 0,
         dq: 0,
         v: None,
+        rot: None,
         vc: None,
         vc_name: None,
         iso_start: 0,
@@ -818,12 +862,48 @@ struct ZoneCols {
     lum: usize,
     dq: usize,
     v: Option<usize>,
+    /// `(omega, j_rot)` column indices.
+    rot: Option<(usize, usize)>,
     vc: Option<usize>,
     vc_name: Option<String>,
     iso_start: usize,
     file_iso: Vec<String>,
     /// `(file_iso_offset, target_species_idx)` pairs matching by name.
     iso_map: Vec<(usize, usize)>,
+}
+
+/// The `(omega, j_rot)` column indices, both present exactly when the
+/// file's rotation bits are set.
+fn rotation_cols(
+    flags: ModFileFlags,
+    omega: Option<usize>,
+    j_rot: Option<usize>,
+) -> Result<Option<(usize, usize)>, StarError> {
+    let word =
+        |c: Option<usize>| if c.is_some() { "present" } else { "missing" };
+    match (omega, j_rot) {
+        (Some(w), Some(j)) if flags.has_rotation() => Ok(Some((w, j))),
+        (None, None) if !flags.has_rotation() => Ok(None),
+        _ => Err(StarError::Model(format!(
+            "init_mod: file_type rotation bits {} but columns omega {} and \
+             j_rot {}",
+            if flags.has_rotation() { "set" } else { "clear" },
+            word(omega),
+            word(j_rot),
+        ))),
+    }
+}
+
+/// `j_rot` of a zone row; the `omega` beside it is checked as a number and
+/// dropped, as MESA forms `omega = j_rot / i_rot` on load
+/// (`init_model.f90:107-116`).
+fn row_j_rot(
+    toks: &[&str],
+    (wi, ji): (usize, usize),
+    zone: usize,
+) -> Result<f64, StarError> {
+    parse_zone_f64(toks[1 + wi], zone, "omega")?;
+    parse_zone_f64(toks[1 + ji], zone, "j_rot")
 }
 
 fn build_zone_cols(
@@ -857,12 +937,16 @@ fn build_zone_cols(
         find_req("dq")?,
     );
     let mut v = None;
+    let mut omega = None;
+    let mut j_rot = None;
     let mut vc = None;
     let mut vc_name = None;
     for (idx, &col) in pre.iter().enumerate() {
         match col {
             "lnd" | "lnT" | "lnR" | "L" | "dq" => {}
             "v" => v = Some(idx),
+            "omega" => omega = Some(idx),
+            "j_rot" => j_rot = Some(idx),
             "mlt_vc" | "conv_vel" => {
                 vc = Some(idx);
                 vc_name = Some(col.to_owned());
@@ -886,6 +970,7 @@ fn build_zone_cols(
                 .to_owned(),
         ));
     }
+    let rot = rotation_cols(flags, omega, j_rot)?;
     if flags.has_mlt_vc() && vc.is_none() {
         return Err(StarError::Model(
             "init_mod: file_type sets mlt_vc bit 5, but neither 'mlt_vc' nor \
@@ -911,6 +996,7 @@ fn build_zone_cols(
         lum,
         dq,
         v,
+        rot,
         vc,
         vc_name,
         iso_start,
@@ -960,6 +1046,8 @@ fn resolve_species_map(
     })
 }
 
+// One pass over the zone table, as `read1_model` (`read_model.f90:524-670`).
+#[allow(clippy::too_many_lines)]
 fn read_zone_table<'a>(
     lines: &mut impl Iterator<Item = &'a str>,
     hdr: &ModHeader,
@@ -976,6 +1064,7 @@ fn read_zone_table<'a>(
     let mut lum = vec![0.0_f64; nz];
     let mut dq = vec![0.0_f64; nz];
     let mut vel = cols.v.map(|_| vec![0.0_f64; nz]);
+    let mut j_rot = cols.rot.map(|_| vec![0.0_f64; nz]);
     let mut mlt_vc = cols.vc.map(|_| vec![0.0_f64; nz]);
     let mut x = SpeciesMajor::zeros(ns, nz);
     let remap = if overrides.net_change {
@@ -1027,6 +1116,9 @@ fn read_zone_table<'a>(
         if let (Some(vi), Some(dst)) = (cols.v, vel.as_mut()) {
             dst[k] = parse_zone_f64(toks[1 + vi], zone, "v")?;
         }
+        if let (Some(c), Some(dst)) = (cols.rot, j_rot.as_mut()) {
+            dst[k] = row_j_rot(&toks, c, zone)?;
+        }
         if let (Some(ci), Some(dst), Some(cname)) =
             (cols.vc, mlt_vc.as_mut(), cols.vc_name.as_deref())
         {
@@ -1065,9 +1157,10 @@ fn read_zone_table<'a>(
         }
     }
 
-    Ok(assemble_zone_state(
-        hdr, dq, ln_rho, ln_t, ln_r, lum, vel, mlt_vc, x,
-    ))
+    let (mut state, mlt_vc) =
+        assemble_zone_state(hdr, dq, ln_rho, ln_t, ln_r, lum, vel, mlt_vc, x);
+    state.j_rot = j_rot;
+    Ok((state, mlt_vc))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1297,6 +1390,82 @@ pub fn remove_initial_center_by_temperature(
     Ok(nz - k)
 }
 
+/// Sets every zone of `state` to the uniform composition requested by
+/// `set_uniform_initial_composition` (`star/private/adjust_xyz.f90:891-907,
+/// 1096-1149`).
+///
+/// # Errors
+/// Returns [`StarError::Model`] if any mass fraction is non-finite or below
+/// `-1e-15`, if `h1 + h2 + he3 + he4 > 1 + 1e-15`, if an isotope is absent
+/// from the built-in catalog, or if `standard_metals_xa` rejects
+/// `initial_zfracs` or missing `h1`.
+pub fn set_uniform_initial_composition(
+    state: &mut State,
+    target: &Species,
+    comp: &UniformCompOverride,
+) -> Result<(), StarError> {
+    const TINY: f64 = 1.0e-15;
+    for (name, val) in [
+        ("initial_h1", comp.h1),
+        ("initial_h2", comp.h2),
+        ("initial_he3", comp.he3),
+        ("initial_he4", comp.he4),
+    ] {
+        if !val.is_finite() || (val < 0.0 && val.abs() > TINY) {
+            return Err(StarError::Model(format!(
+                "init_mod: {name} = {val} must be finite and >= -{TINY:e}"
+            )));
+        }
+    }
+    let light_sum = comp.h1 + comp.h2 + comp.he3 + comp.he4;
+    if light_sum > 1.0 + TINY {
+        return Err(StarError::Model(format!(
+            "init_mod: initial_h1 + initial_h2 + initial_he3 + initial_he4 = \
+             {light_sum} > 1 + {TINY:e}"
+        )));
+    }
+    let catalog = spyres_chem::NuclideCatalog::builtin_ref();
+    let chem_id: Vec<usize> = target
+        .names()
+        .iter()
+        .map(|name| {
+            catalog.get_by_name(name).map(|e| e.chem_id).ok_or_else(|| {
+                StarError::Model(format!("init_mod: unknown isotope {name}"))
+            })
+        })
+        .collect::<Result<_, _>>()?;
+    let xa = crate::init_prems::standard_metals_xa(
+        &chem_id,
+        catalog,
+        comp.h1,
+        comp.h2,
+        comp.he3,
+        comp.he4,
+        comp.initial_zfracs,
+        comp.dump_missing_metals_into_heaviest,
+    )?;
+    let nz = state.n_zones();
+    for (s, &val) in xa.iter().enumerate() {
+        state.x.species_mut(s)[..nz].fill(val);
+    }
+    Ok(())
+}
+
+/// Applies `ov.uniform_comp` to `state` when set.
+///
+/// # Errors
+/// As [`set_uniform_initial_composition`].
+pub fn apply_uniform_initial_composition(
+    state: &mut State,
+    target: &Species,
+    ov: &StartOverrides,
+) -> Result<(), StarError> {
+    if let Some(comp) = &ov.uniform_comp {
+        set_uniform_initial_composition(state, target, comp)?;
+    }
+    Ok(())
+}
+
 pub(crate) fn apply_remove_initial_center(
     loaded: &mut LoadedModel,
     ov: &StartOverrides,
@@ -1397,6 +1566,7 @@ pub fn load_mod_str_with_mlt_d(
         state,
     };
     apply_overrides(&mut loaded, overrides);
+    apply_uniform_initial_composition(&mut loaded.state, target, overrides)?;
     apply_remove_initial_center(&mut loaded, overrides)?;
     Ok(loaded)
 }

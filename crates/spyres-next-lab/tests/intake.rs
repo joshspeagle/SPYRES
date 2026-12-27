@@ -134,7 +134,7 @@ fn timing_with_its_allowance_takes_physics_step_rule_and_stops_from_the_case() {
     assert_eq!(cfg.winds.hot_wind_full_on_t, 1.2e4);
     let guards: Vec<&str> =
         cfg.not_reached.iter().map(|n| n.control.as_str()).collect();
-    assert_eq!(guards, ["max_abar_for_burning", "max_logt_for_net"]);
+    assert_eq!(guards, ["max_logt_for_net"]);
     // MESA's zone limit is held by the planner (its default, 8000).
     assert_eq!(cfg.mesh_max_allowed_nz, 8000);
     // A pattern is not a name.
@@ -191,7 +191,7 @@ fn the_mesa_defaults_of_one_point_three_msun_count() {
         .iter()
         .map(|n| n.control.as_str())
         .collect();
-    assert_eq!(guards, ["max_abar_for_burning", "max_logt_for_net"]);
+    assert_eq!(guards, ["max_logt_for_net"]);
     assert_eq!(c.config.mesh_max_allowed_nz, 8000);
     assert_eq!(c.config.conv.alpha, 2.0);
     assert_eq!(c.config.zbase, 0.04);
@@ -610,19 +610,45 @@ fn stop_conditions_of_the_table_are_read_and_the_rest_refused() {
     let s = scratch_case(
         "stops2",
         "  xa_surface_lower_limit_species(1) = 'h1'\n  \
-         xa_surface_lower_limit(1) = 0.1\n  fe_core_mass_limit = 1.5\n  \
-         gamma_center_limit = 10\n",
+         xa_surface_lower_limit(1) = 0.1\n  fe_core_mass_limit = 1.5\n",
     );
     let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
     let refused = c.report.refused_keys();
-    for k in [
-        "xa_surface_lower_limit",
-        "fe_core_mass_limit",
-        "gamma_center_limit",
-    ] {
+    for k in ["xa_surface_lower_limit", "fe_core_mass_limit"] {
         assert!(refused.contains(k), "{k}: {refused:?}");
     }
     assert!(c.config.stops.conditions().is_empty());
+}
+
+/// `use_3a_fl87` reaches the run's network, and `gamma_center_limit` is
+/// a stop of the table (`do_one_utils.f90:862`), as the white dwarf
+/// cases set them.
+#[test]
+fn use_3a_fl87_and_the_central_gamma_stop_are_taken() {
+    let s = Scratch::new(
+        "fl87",
+        &[(
+            "head",
+            "&star_job\n  use_3a_fl87 = .true.\n/\n&eos\n/\n&kap\n  Zbase = 0.02\n/\n\
+             &controls\n  gamma_center_limit = 1000\n/\n",
+        )],
+    );
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    let refused = c.report.refused_keys();
+    assert!(!refused.contains("use_3a_fl87"), "{refused:?}");
+    assert!(!refused.contains("gamma_center_limit"), "{refused:?}");
+    assert!(c.config.use_3a_fl87);
+    let names: Vec<&str> = c
+        .config
+        .stops
+        .conditions()
+        .iter()
+        .map(|c| c.name.as_str())
+        .collect();
+    assert_eq!(names, ["gamma_center_limit"]);
+    let off = scratch_case("fl87off", "");
+    let c = CaseConfig::read(&off.path("head"), &inputs()).unwrap();
+    assert!(!c.config.use_3a_fl87);
 }
 
 #[test]
@@ -1078,10 +1104,7 @@ fn the_networks_temperature_and_abar_limits_are_guards_that_stop_the_run_where_m
         class("max_logt_for_net"),
         Class::NotReached { reach: Reach::MaxLogTAbove(t), .. } if t == 10.2
     ));
-    assert!(matches!(
-        class("max_abar_for_burning"),
-        Class::NotReached { reach: Reach::MaxAbarAbove(a), .. } if a == 199.0
-    ));
+    assert!(matches!(class("max_abar_for_burning"), Class::Honoured(_)));
     assert!(matches!(
         class("max_safe_logt_for_rates"),
         Class::Honoured(_)
@@ -2819,7 +2842,8 @@ fn save_model_controls_are_classified_and_parsed() {
 
 /// The make_env controls: the nuclear and neutrino factors set the run
 /// (`net.f90:59`, `:180`, `:365-379`, `neu.f90:67`, `:106`), and with
-/// both nuclear factors `0` `max_abar_for_burning` has no effect;
+/// `max_abar_for_burning` is taken by the network (and the split burn,
+/// #2384);
 /// `max_number_retries` and `merge_if_dlnR_too_small` are taken; an
 /// accreted composition other than the surface's guards the run against
 /// adding mass, and with `accrete_same_as_surface` the rest are inert.
@@ -2894,14 +2918,21 @@ fn make_env_factors_retries_merge_and_accretion_are_classified() {
         assert!(matches!(class(&c, n), Class::Honoured(_)), "{n}");
     }
 
-    // Burning on: max_abar_for_burning keeps its run-time test; the default
+    assert_eq!(cfg.max_abar_for_burning, 55.0);
+
+    // Burning on: max_abar_for_burning is taken as well; the default
     // accretion takes the surface composition.
     let c = read("menv_burn", "  max_abar_for_burning = 55\n");
     assert!(c
         .config
         .not_reached
         .iter()
-        .any(|g| g.control == "max_abar_for_burning"));
+        .all(|g| g.control != "max_abar_for_burning"));
+    assert!(matches!(
+        class(&c, "max_abar_for_burning"),
+        Class::Honoured(_)
+    ));
+    assert_eq!(c.config.max_abar_for_burning, 55.0);
     assert_eq!(c.config.max_number_retries, None);
     assert_eq!(c.config.accretion, None);
     assert!(matches!(class(&c, "z_fraction_fe"), Class::Inert(_)));
@@ -2924,4 +2955,263 @@ fn make_env_factors_retries_merge_and_accretion_are_classified() {
     ] {
         assert!(matches!(class(&c, n), Class::Honoured(_)), "{n}");
     }
+}
+
+#[test]
+fn partials_checks_that_never_run_and_schwarzschild_mixing_terms_are_inert() {
+    use spyres_next_lab::intake::Class;
+    let read = |tag: &str, ctrl: &str| {
+        let s = scratch_case(tag, ctrl);
+        CaseConfig::read(&s.path("head"), &inputs()).unwrap()
+    };
+    let class = |c: &CaseConfig, name: &str| {
+        c.report
+            .lines
+            .iter()
+            .find(|l| l.group == "controls" && l.name == name)
+            .unwrap_or_else(|| panic!("missing &controls {name}"))
+            .class
+            .clone()
+    };
+    // ns_he's partials controls, with the call number at its default -1.
+    let partials = "  solver_test_partials_k = 81\n  \
+                    solver_test_partials_iter_number = 9\n  \
+                    solver_test_partials_dx_0 = 1d-2\n  \
+                    solver_test_partials_var_name = 'all'\n  \
+                    solver_test_partials_equ_name = 'all'\n  \
+                    solver_test_partials_sink_name = 'si28'\n  \
+                    solver_test_partials_k_low = 80\n  \
+                    solver_test_partials_k_high = 83\n";
+    let names = [
+        "solver_test_partials_k",
+        "solver_test_partials_iter_number",
+        "solver_test_partials_dx_0",
+        "solver_test_partials_var_name",
+        "solver_test_partials_equ_name",
+        "solver_test_partials_sink_name",
+        "solver_test_partials_k_low",
+        "solver_test_partials_k_high",
+    ];
+    let c = read("partials_off", partials);
+    for n in names {
+        assert!(matches!(class(&c, n), Class::Inert(_)), "{n}");
+    }
+    // With a call number the check runs in MESA: refused.
+    let c = read(
+        "partials_on",
+        &format!("{partials}  solver_test_partials_call_number = 24\n"),
+    );
+    let refused = c.report.refused_keys();
+    for n in names {
+        assert!(refused.iter().any(|k| k == n), "{n}: {refused:?}");
+    }
+    // Thermohaline under the Schwarzschild criterion (ns_c).
+    let c = read(
+        "th_schwarzschild",
+        "  use_Ledoux_criterion = .false.\n  thermohaline_coeff = 2\n  \
+         thermohaline_option = 'Kippenhahn'\n",
+    );
+    for n in ["thermohaline_coeff", "thermohaline_option"] {
+        assert!(matches!(class(&c, n), Class::Inert(_)), "{n}");
+    }
+    // Semiconvection under the Schwarzschild criterion (ns_h's second
+    // stage).
+    let c = read(
+        "sc_schwarzschild",
+        "  use_Ledoux_criterion = .false.\n  alpha_semiconvection = 0.1\n",
+    );
+    for n in ["alpha_semiconvection", "semiconvection_option"] {
+        assert!(matches!(class(&c, n), Class::Inert(_)), "{n}");
+    }
+}
+
+/// `eps_mdot_factor` (MESA default 1) is taken whenever the star's mass
+/// can change, a non-zero `mass_change` without a wind scheme included
+/// (`evolve.f90:590-597`, `eps_mdot.f90:666`), with the three-region mass
+/// rule; with no mass change it is inert.
+#[test]
+fn eps_mdot_is_taken_whenever_the_mass_can_change() {
+    use spyres_next_lab::intake::Class;
+    use spyres_next_star::wind_mesh::WindMassRule;
+    let read = |tag: &str, ctrl: &str| {
+        let s = Scratch::new(
+            tag,
+            &[(
+                "head",
+                &format!(
+                    "&star_job\n/\n&eos\n/\n&kap\n  Zbase = 0.02\n/\n\
+                     &controls\n{ctrl}/\n"
+                ),
+            )],
+        );
+        CaseConfig::read(&s.path("head"), &inputs()).unwrap()
+    };
+    let class = |c: &CaseConfig| {
+        c.report
+            .lines
+            .iter()
+            .find(|l| l.group == "controls" && l.name == "eps_mdot_factor")
+            .unwrap()
+            .class
+            .clone()
+    };
+    for (tag, ctrl) in [
+        ("mdot_acc", "  mass_change = 1d-9\n"),
+        ("mdot_loss", "  mass_change = -1d-10\n"),
+    ] {
+        let c = read(tag, ctrl);
+        assert!(matches!(class(&c), Class::Honoured(_)), "{tag}");
+        assert_eq!(c.config.eps_mdot_factor, 1.0, "{tag}");
+        assert_eq!(
+            c.config.wind_mass_rule,
+            WindMassRule::MesaThreeRegion,
+            "{tag}"
+        );
+    }
+    let c = read("mdot_none", "");
+    assert!(matches!(class(&c), Class::Inert(_)));
+    assert_eq!(c.config.eps_mdot_factor, 0.0);
+    assert_eq!(c.config.wind_mass_rule, WindMassRule::ThickLayer);
+}
+
+#[test]
+fn set_uniform_initial_composition_controls_and_four_case_headers() {
+    use spyres_next_lab::intake::Class;
+    let line_class = |c: &CaseConfig, name: &str| {
+        c.report
+            .lines
+            .iter()
+            .find(|l| l.group == "star_job" && l.name == name)
+            .unwrap_or_else(|| panic!("missing &star_job {name}"))
+            .class
+            .clone()
+    };
+
+    // Real test-suite headers for all 4 target cases.
+    for (case, header, expects_zfracs_honoured) in [
+        ("make_metals", "inlist_make_metals_header", false),
+        ("make_he_wd", "inlist_to_he_core_header", false),
+        ("starspots", "inlist_starspots_header", true),
+        (
+            "1.4M_ms_op_mono",
+            "inlist_1.4M_ms_initial_model_header",
+            true,
+        ),
+    ] {
+        let p = inputs().join("star/test_suite").join(case).join(header);
+        let c = CaseConfig::read(&p, &inputs()).unwrap();
+        let refused = c.report.refused_keys();
+        for key in [
+            "set_uniform_initial_composition",
+            "initial_h1",
+            "initial_h2",
+            "initial_he3",
+            "initial_he4",
+        ] {
+            assert!(
+                !refused.contains(key),
+                "{case}: {key} refused: {refused:?}"
+            );
+            assert!(
+                matches!(line_class(&c, key), Class::Honoured(_)),
+                "{case} {key}: {:?}",
+                line_class(&c, key)
+            );
+        }
+        assert!(
+            !refused.contains("initial_zfracs"),
+            "{case}: initial_zfracs refused: {refused:?}"
+        );
+        assert!(
+            !refused.contains("dump_missing_metals_into_heaviest"),
+            "{case}: dump_missing_metals_into_heaviest refused: {refused:?}"
+        );
+        if expects_zfracs_honoured {
+            assert!(
+                matches!(line_class(&c, "initial_zfracs"), Class::Honoured(_)),
+                "{case} initial_zfracs: {:?}",
+                line_class(&c, "initial_zfracs")
+            );
+        }
+        let req = c
+            .pre_ms_start()
+            .expect("pre_ms_start ok")
+            .expect("Some(req)");
+        let uc = req.spec.overrides.uniform_comp.expect("uniform_comp set");
+        assert!(
+            uc.dump_missing_metals_into_heaviest,
+            "{case}: default dump_missing_metals_into_heaviest must be true"
+        );
+    }
+
+    // Synthetic checks: explicit dump_missing = .false., off switch, refusals.
+    let read = |tag: &str, job: &str| {
+        let s = Scratch::new(
+            tag,
+            &[(
+                "head",
+                &format!(
+                    "&star_job\n{job}/\n&eos\n/\n&kap\n  Zbase = 0.01\n/\n\
+                     &controls\n/\n"
+                ),
+            )],
+        );
+        CaseConfig::read(&s.path("head"), &inputs()).unwrap()
+    };
+
+    let c_dump = read(
+        "uc_dump_false",
+        "  set_uniform_initial_composition = .true.\n  \
+         initial_h1 = 0.72\n  initial_h2 = 0\n  initial_he3 = 0\n  \
+         initial_he4 = 0.27\n  dump_missing_metals_into_heaviest = .false.\n",
+    );
+    assert!(matches!(
+        line_class(&c_dump, "dump_missing_metals_into_heaviest"),
+        Class::Honoured(_)
+    ));
+
+    let c_off = read(
+        "uc_off",
+        "  set_uniform_initial_composition = .false.\n  initial_h1 = 0.72\n",
+    );
+    assert!(matches!(
+        line_class(&c_off, "set_uniform_initial_composition"),
+        Class::Inert(_)
+    ));
+    assert!(matches!(line_class(&c_off, "initial_h1"), Class::Inert(_)));
+
+    let c_sum = read(
+        "uc_bad_sum",
+        "  set_uniform_initial_composition = .true.\n  \
+         initial_h1 = 0.9\n  initial_h2 = 0\n  initial_he3 = 0\n  \
+         initial_he4 = 0.2\n",
+    );
+    assert!(c_sum
+        .report
+        .refused_keys()
+        .contains("set_uniform_initial_composition"));
+
+    let c_z0 = read(
+        "uc_z0",
+        "  set_uniform_initial_composition = .true.\n  \
+         initial_h1 = 0.72\n  initial_h2 = 0\n  initial_he3 = 0\n  \
+         initial_he4 = 0.27\n  initial_zfracs = 0\n",
+    );
+    assert!(c_z0
+        .report
+        .refused_keys()
+        .contains("set_uniform_initial_composition"));
+    assert!(c_z0.report.refused_keys().contains("initial_zfracs"));
+
+    let c_z99 = read(
+        "uc_z99",
+        "  set_uniform_initial_composition = .true.\n  \
+         initial_h1 = 0.72\n  initial_h2 = 0\n  initial_he3 = 0\n  \
+         initial_he4 = 0.27\n  initial_zfracs = 99\n",
+    );
+    assert!(c_z99
+        .report
+        .refused_keys()
+        .contains("set_uniform_initial_composition"));
+    assert!(c_z99.report.refused_keys().contains("initial_zfracs"));
 }

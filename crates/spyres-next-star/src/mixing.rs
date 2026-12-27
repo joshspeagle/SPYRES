@@ -334,6 +334,9 @@ pub struct ConvectiveMixing {
     /// above that temperature mixed to the surface
     /// ([`crate::mixinfo::MixTable::mix_envelope`]).
     pub t_mix_limit: f64,
+    /// The rotational stage of the mixing table, with rotation on
+    /// ([`crate::rotation_hook`]).
+    pub rotation_hook: Option<crate::rotation_hook::RotationHook>,
     /// MESA's `mlt_make_surface_no_mixing` (default off): the surface face
     /// of the mixing table does not mix
     /// ([`crate::mixinfo::MixTable::set_surface_no_mixing`]). Acts only
@@ -930,6 +933,7 @@ impl ConvectiveMixing {
             glitches: None,
             min_d_mix: None,
             t_mix_limit: 0.0,
+            rotation_hook: None,
             surface_no_mixing: false,
         }
     }
@@ -975,6 +979,7 @@ impl ConvectiveMixing {
             glitches: None,
             min_d_mix: None,
             t_mix_limit: 0.0,
+            rotation_hook: None,
             surface_no_mixing: false,
         }
     }
@@ -1104,6 +1109,16 @@ impl<P: MathPolicy> Transport<P> for ConvectiveMixing {
         ConvectiveMixing::premix::<P>(self, state, derived, dt)
     }
 
+    /// The second half of the step's angular-momentum transport
+    /// ([`crate::rotation_hook::RotationHook::second_half`]).
+    fn end_try(
+        &mut self,
+        trial: &mut State,
+        dt: f64,
+    ) -> Result<(), EngineError> {
+        self.omega_second_half::<P>(trial, dt)
+    }
+
     fn split_step(
         &mut self,
         state: &mut State,
@@ -1113,6 +1128,7 @@ impl<P: MathPolicy> Transport<P> for ConvectiveMixing {
         work: &mut CostCounters,
     ) -> Result<(), EngineError> {
         let formed = self.form::<P>(state, derived, dt, work)?;
+        self.omega_first_half::<P>(state, dt)?;
         self.apply::<P>(state, &formed, dt, work)
     }
 

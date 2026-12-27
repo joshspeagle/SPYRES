@@ -16,7 +16,7 @@ use std::cell::OnceCell;
 use spyres_next_engine::micro::NUM_EPS_CATEGORIES;
 use spyres_next_engine::state::State;
 
-use crate::consts::{LN10, L_SUN, M_SUN};
+use crate::consts::{AVO, BOLTZM, LN10, L_SUN, M_SUN, PI, Q_ELECTRON};
 use crate::error::ToyError as StarError;
 use crate::mixinfo::MixTable;
 use crate::mlt::MixClass;
@@ -251,6 +251,54 @@ impl<'a> Report<'a> {
     #[must_use]
     pub fn log_center_density(&self) -> f64 {
         self.center_value(&self.state.ln_rho) / LN10
+    }
+
+    /// `center_gamma`: `center_value(gam)` (`do_one_utils.f90:651`), with
+    /// MESA's plasma coupling of a cell
+    /// `gam = z53bar qe^2 (4/3 pi avo rho zbar/abar)^(1/3) / (kerg T)`
+    /// (`micro.f90:480-481`) and `abar`, `zbar`, `z53bar` of
+    /// `basic_composition_info` (`chem_lib.f90:164-243`, summed in species
+    /// order), with MESA's `exp` and `pow` (`math_lib_crmath.f90`, as
+    /// `spyres_math` holds them; not the correctly rounded pair of the
+    /// `Exact` policy).
+    #[must_use]
+    pub fn center_gamma(&self) -> f64 {
+        let cat = spyres_chem::NuclideCatalog::builtin_ref();
+        let sp = self.species;
+        let z53: Vec<f64> = sp
+            .names()
+            .iter()
+            .map(|n| cat.get_by_name(n).map_or(f64::NAN, |e| e.z53))
+            .collect();
+        let (_, dq) = self.q_dq();
+        let x = &self.state.x;
+        center_mean(dq, self.ctl.center_avg_value_dq, |k| {
+            let (mut sum_x, mut sum_y, mut sum_yz, mut sum_y53) =
+                (0.0, 0.0, 0.0, 0.0);
+            for (j, ((a, z), z53)) in
+                sp.a().iter().zip(sp.z()).zip(&z53).enumerate()
+            {
+                let xj = x.get(j, k);
+                let y = xj / a;
+                sum_x += xj;
+                sum_y += y;
+                sum_yz += y * z;
+                sum_y53 += y * z53;
+            }
+            let abar = sum_x / sum_y;
+            let zbar = sum_yz * abar;
+            let z53bar = sum_y53 * abar;
+            let rho = spyres_math::exp(self.state.ln_rho[k]);
+            let t = spyres_math::exp(self.state.ln_t[k]);
+            z53bar
+                * Q_ELECTRON
+                * Q_ELECTRON
+                * spyres_math::pow(
+                    4.0 / 3.0 * PI * AVO * rho * zbar / abar,
+                    1.0 / 3.0,
+                )
+                / (BOLTZM * t)
+        })
     }
 
     /// `log_center_temperature`: `center_value(lnT)/ln10`

@@ -48,6 +48,11 @@ pub struct RotationRun {
     /// `weight log10(max(1e-99, |omega|))` (`mesh_functions.f90:168,
     /// 257-260`).
     pub omega_function_weight: f64,
+    /// Lab fault injection (`#2225`): the first `retry_fault` second
+    /// halves of the angular-momentum transport fail after transporting,
+    /// as a conservation retry does (`0`, none, by default), for the test
+    /// that a retried try leaves nothing behind.
+    pub retry_fault: u32,
 }
 
 impl Default for RotationRun {
@@ -60,6 +65,7 @@ impl Default for RotationRun {
             j_error_warn: 5e-6,
             j_error_retry: 1e-6,
             omega_function_weight: 0.0,
+            retry_fault: 0,
         }
     }
 }

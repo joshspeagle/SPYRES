@@ -43,6 +43,7 @@ fn rows(s: &State, terms: Option<FaceTerms>) -> Result<Vec<[u64; 4]>, String> {
         henyey_y: spyres_next_star::mlt::HENYEY_Y,
         henyey_nu: spyres_next_star::mlt::HENYEY_NU,
         option: spyres_next_star::mlt::MltOption::Henyey,
+        zeta_form: spyres_next_star::mlt::ZetaForm::Identity,
     };
     let micro = Micro::new(&cfg).expect("microphysics");
     let (d, net) = micro.evaluate(s).expect("microphysics on the state");

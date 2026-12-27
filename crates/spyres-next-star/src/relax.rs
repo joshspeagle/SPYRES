@@ -394,6 +394,18 @@ fn relax_config(
         c.mesa_controls.max_years_for_timestep = dt / YEAR;
         c.max_dt_yr = dt / YEAR;
     }
+    // `no_dedt_form_during_relax`: a run in the `dedt` form relaxes in the
+    // `eps_grav` form (`hydro_energy.f90:400-403`).
+    if c.relax_eps_grav_form
+        && c.energy_form == crate::physics::EnergyForm::TotalEnergy
+    {
+        c.energy_form = crate::physics::EnergyForm::EpsGrav;
+        swapped.push(
+            "energy dedt -> eps_grav without the latent-heat and composition \
+             terms (no_dedt_form_during_relax, hydro_energy.f90:400-403)"
+                .to_owned(),
+        );
+    }
     // MESA disables time-centred eps_grav during relax (`eps_grav.f90:173`,
     // `.not. doing_relax`).
     if c.time_centered_local_work {
@@ -414,6 +426,25 @@ fn relax_config(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `no_dedt_form_during_relax` (`hydro_energy.f90:400-403`): with
+    /// [`StarConfig::relax_eps_grav_form`] a run in the `dedt` form relaxes
+    /// in the `eps_grav` form; without it the run's form stays.
+    #[test]
+    fn relax_config_takes_the_eps_grav_form_only_when_asked() {
+        use crate::physics::EnergyForm;
+        let mut cfg = StarConfig::new("basic.net", 0.02, 2.0);
+        cfg.energy_form = EnergyForm::TotalEnergy;
+        let ctl = RelaxControls::mesa();
+        assert_eq!(relax_config(&cfg, &ctl).0.energy_form, cfg.energy_form);
+        cfg.relax_eps_grav_form = true;
+        assert_eq!(relax_config(&cfg, &ctl).0.energy_form, EnergyForm::EpsGrav);
+        cfg.energy_form = EnergyForm::LocalWork;
+        assert_eq!(
+            relax_config(&cfg, &ctl).0.energy_form,
+            EnergyForm::LocalWork
+        );
+    }
 
     #[test]
     fn relax_config_disables_time_centered_local_work() {

@@ -32,6 +32,7 @@ impl ConvectiveMixing {
             || self.min_d_mix.is_some()
             || self.predictive.is_some()
             || self.t_mix_limit > 0.0
+            || self.rotation_hook.is_some()
     }
 
     /// The mixing table after MESA's stages of `set_mixing_info`
@@ -40,8 +41,8 @@ impl ConvectiveMixing {
     /// the step `dt`), the boundaries again and `add_overshooting`, and
     /// `set_min_D_mix`, in MESA's order, with the mixing regions located
     /// before the overshooting (`locate_mixing_boundaries`), with
-    /// `do_mix_envelope` after the glitch removal. Not done: RTI,
-    /// rotation.
+    /// `do_mix_envelope` after the glitch removal, and the rotational
+    /// coefficients last ([`crate::rotation_hook`]). Not done: RTI.
     pub(crate) fn mixing_table<P: MathPolicy>(
         &self,
         state: &State,
@@ -120,6 +121,15 @@ impl ConvectiveMixing {
                 .map(|sp| state.x.get(sp, nz - 1))
                 .collect();
             t.apply_min_d_mix(md, ye(&x, &self.species), M_SUN);
+        }
+        // The rotational coefficients and their `D_mix`, after the floors
+        // (`mix_info.f90:281-299`).
+        if let Some(h) = &self.rotation_hook {
+            let rot = self.rotation.as_ref().ok_or_else(|| {
+                mix_error("rotation mixing without rotation".into())
+            })?;
+            h.apply::<P>(&mut t, state, derived, rot, glc, dt)
+                .map_err(mix_error)?;
         }
         Ok((t, bdys))
     }

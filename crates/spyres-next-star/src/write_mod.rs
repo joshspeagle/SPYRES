@@ -9,6 +9,9 @@
 //! Supported `file_type` bits match [`crate::init_mod`]:
 //! - bit `2` (`4`): `bit_for_2models` (`previous model` footer)
 //! - bit `3` (`8`): `bit_for_velocity` (`v` from `State::vel`)
+//! - bit `4` (`16`) with bit `12` (`4096`): `bit_for_rotation` and
+//!   `bit_for_j_rot` (`omega` from [`ModMeta::omega`], `j_rot` from
+//!   `State::j_rot`; `write_model.f90:80-81,199-201`)
 //! - bit `5` (`32`): `bit_for_mlt_vc` (`mlt_vc` from `State::fields`)
 //!
 //! Every other MESA `.mod` flag is refused by name rather than silently
@@ -29,7 +32,9 @@ pub const MESA_VERSION_TAG: &str = "r26.4.1";
 
 const BIT_FOR_2MODELS: u32 = 2;
 const BIT_FOR_VELOCITY: u32 = 3;
+const BIT_FOR_ROTATION: u32 = 4;
 const BIT_FOR_MLT_VC: u32 = 5;
+const BIT_FOR_J_ROT: u32 = 12;
 
 /// Optional `previous model` footer (`bit_for_2models`,
 /// `write_model.f90:218-231`).
@@ -52,8 +57,6 @@ pub struct PrevModelFooter {
 pub struct UnsupportedModFlags {
     /// `bit_for_lnPgas` (`lnPgas`).
     pub lnpgas: bool,
-    /// `bit_for_rotation` / `bit_for_j_rot` (`omega`, `j_rot`).
-    pub rotation: bool,
     /// `bit_for_RSP2` (`w`, `Hp`).
     pub rsp2: bool,
     /// `bit_for_RTI` (`alpha_RTI`).
@@ -74,10 +77,6 @@ impl UnsupportedModFlags {
     fn check(self) -> Result<(), StarError> {
         let checks = [
             (self.lnpgas, "lnPgas (bit_for_lnPgas)"),
-            (
-                self.rotation,
-                "rotation (omega, j_rot; bit_for_rotation/bit_for_j_rot)",
-            ),
             (self.rsp2, "RSP2 (w, Hp; bit_for_RSP2)"),
             (self.rti, "RTI (alpha_RTI; bit_for_RTI)"),
             (self.u, "u (bit_for_u)"),
@@ -132,6 +131,20 @@ pub struct ModMeta<'a> {
     pub num_retries: i64,
     /// Optional `previous model` footer (`bit_for_2models`).
     pub prev: Option<PrevModelFooter>,
+    /// The envelope mass the model holds (`g`, MESA's `s% xmstar`), when
+    /// the caller has one: a model loaded or built in MESA's form, whose
+    /// cell masses are `dq * xmstar`. MESA writes the held `xmstar` and
+    /// `dq(k)` (`write_model.f90:132, 195`); with it the writer writes this
+    /// mass and, per cell, a `dq` whose product with the mass the reader
+    /// will rebuild is the cell mass to the bit, so such a model reads back
+    /// unchanged. `None` writes the sum of the cell masses and each mass
+    /// over it, as before; a cell mass need not then be a product with
+    /// that sum, and some read back one unit in the last place off.
+    pub xmstar: Option<f64>,
+    /// MESA's `s% omega` per face (rad s^-1, `nz`), written with
+    /// `State::j_rot` (`write_model.f90:199-201`); required exactly when
+    /// the state carries `j_rot` ([`crate::rotation::state_omega`]).
+    pub omega: Option<&'a [f64]>,
     /// Unsupported flags (must all be `false`).
     pub unsupported: UnsupportedModFlags,
 }
@@ -155,9 +168,10 @@ impl<'a> ModMeta<'a> {
             cumulative_energy_error: 0.0,
             num_retries: 0,
             prev: None,
+            xmstar: None,
+            omega: None,
             unsupported: UnsupportedModFlags {
                 lnpgas: false,
-                rotation: false,
                 rsp2: false,
                 rti: false,
                 u: false,
@@ -246,12 +260,37 @@ fn safe_log10(x: f64) -> f64 {
     }
 }
 
+/// Largest relative difference between a held `xmstar` and the sum of the
+/// cell masses: the rounding of a sum of some thousand terms, with room.
+const HELD_XMSTAR_REL_TOL: f64 = 1e-12;
+
+/// The `dq` whose product with `x` is `dm` to the bit, searched within two
+/// units in the last place of `dm / x`; `dm / x` when none is.
+#[allow(clippy::float_cmp)]
+fn dq_for(dm: f64, x: f64) -> f64 {
+    let d = dm / x;
+    let mut lo = d;
+    let mut hi = d;
+    for _ in 0..=2 {
+        if lo * x == dm {
+            return lo;
+        }
+        if hi * x == dm {
+            return hi;
+        }
+        lo = lo.next_down();
+        hi = hi.next_up();
+    }
+    d
+}
+
 /// Formats `state` as a MESA `r26.4.1` ASCII `.mod` file
 /// (`star/private/write_model.f90:34-279`).
 ///
 /// # Errors
 /// Returns [`StarError::Model`] if any unsupported flag is set, if `state`
-/// carries `j_rot`, if a header value is not finite, or if array shapes or
+/// carries `j_rot` without [`ModMeta::omega`] (or the reverse), if a
+/// header value is not finite, or if array shapes or
 /// masses are invalid.
 #[allow(clippy::too_many_lines)]
 pub fn format_mod(
@@ -260,12 +299,6 @@ pub fn format_mod(
     meta: &ModMeta<'_>,
 ) -> Result<String, StarError> {
     meta.unsupported.check()?;
-    if state.j_rot.is_some() {
-        return Err(StarError::Model(
-            "write_mod: unsupported state.j_rot (rotation/j_rot columns)"
-                .to_owned(),
-        ));
-    }
     for (name, value) in [
         ("initial_z", meta.initial_z),
         ("Teff", meta.teff),
@@ -313,6 +346,29 @@ pub fn format_mod(
         }
         other => other,
     };
+    let rot = match (state.j_rot.as_deref(), meta.omega) {
+        (None, None) => None,
+        (Some(j), Some(w)) if j.len() == nz && w.len() == nz => Some((w, j)),
+        (Some(j), Some(w)) => {
+            return Err(StarError::Model(format!(
+                "write_mod: columns omega and j_rot hold {} and {} values, \
+                 nz = {nz}",
+                w.len(),
+                j.len()
+            )));
+        }
+        (Some(_), None) => {
+            return Err(StarError::Model(
+                "write_mod: the state carries j_rot but no omega was given"
+                    .to_owned(),
+            ));
+        }
+        (None, Some(_)) => {
+            return Err(StarError::Model(
+                "write_mod: omega given for a state without j_rot".to_owned(),
+            ));
+        }
+    };
     let mlt_vc = match state.field(conv_speed::MLT_VC) {
         Some(f) if f.values.len() != nz => {
             return Err(StarError::Model(format!(
@@ -323,10 +379,17 @@ pub fn format_mod(
         Some(f) => Some(f.values.as_slice()),
         None => None,
     };
-    let xmstar: f64 = state.dm.iter().sum();
+    let sum: f64 = state.dm.iter().sum();
+    let xmstar = meta.xmstar.unwrap_or(sum);
     if !xmstar.is_finite() || xmstar <= 0.0 {
         return Err(StarError::Model(format!(
             "write_mod: invalid envelope mass xmstar = {xmstar}"
+        )));
+    }
+    if (xmstar - sum).abs() > HELD_XMSTAR_REL_TOL * xmstar {
+        return Err(StarError::Model(format!(
+            "write_mod: held xmstar = {xmstar:e} is not the sum of the cell \
+             masses ({sum:e})"
         )));
     }
     let m_center = state.inner.m;
@@ -334,7 +397,18 @@ pub fn format_mod(
     let l_center = state.inner.l;
     let star_mass = (m_center + xmstar) / M_SUN;
     let star_age_yr = state.age / YEAR;
-    let dq: Vec<f64> = state.dm.iter().map(|&dm| dm / xmstar).collect();
+    let dq: Vec<f64> = if meta.xmstar.is_some() {
+        // The mass the reader rebuilds (`init_mod.rs`, `read_model.f90`):
+        // the `xmstar` line when there is a core, else `M/Msun * Msun`.
+        let x_read = if m_center == 0.0 {
+            star_mass * M_SUN
+        } else {
+            xmstar
+        };
+        state.dm.iter().map(|&dm| dq_for(dm, x_read)).collect()
+    } else {
+        state.dm.iter().map(|&dm| dm / xmstar).collect()
+    };
 
     let mut file_type = 0_u32;
     if meta.prev.is_some() {
@@ -342,6 +416,10 @@ pub fn format_mod(
     }
     if vel.is_some() {
         file_type += 1_u32 << BIT_FOR_VELOCITY;
+    }
+    if rot.is_some() {
+        file_type += 1_u32 << BIT_FOR_ROTATION;
+        file_type += 1_u32 << BIT_FOR_J_ROT;
     }
     if mlt_vc.is_some() {
         file_type += 1_u32 << BIT_FOR_MLT_VC;
@@ -353,6 +431,10 @@ pub fn format_mod(
     out.push_str(" -- model for mesa/star");
     if vel.is_some() {
         out.push_str(", cell boundary velocities (v)");
+    }
+    if rot.is_some() {
+        out.push_str(", angular velocities (omega)");
+        out.push_str(", specific angular momentum (j_rot)");
     }
     if mlt_vc.is_some() {
         out.push_str(", mlt convection velocity (mlt_vc)");
@@ -489,6 +571,12 @@ pub fn format_mod(
         out.push_str(&a_field("v", 26));
         out.push(' ');
     }
+    if rot.is_some() {
+        for name in ["omega", "j_rot"] {
+            out.push_str(&a_field(name, 26));
+            out.push(' ');
+        }
+    }
     if mlt_vc.is_some() {
         out.push_str(&a_field("mlt_vc", 26));
         out.push(' ');
@@ -509,6 +597,10 @@ pub fn format_mod(
         write1(&mut out, dq[k]);
         if let Some(v) = vel {
             write1(&mut out, v[k]);
+        }
+        if let Some((w, j)) = rot {
+            write1(&mut out, w[k]);
+            write1(&mut out, j[k]);
         }
         if let Some(vc) = mlt_vc {
             write1(&mut out, vc[k]);

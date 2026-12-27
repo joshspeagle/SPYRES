@@ -2366,6 +2366,8 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             }
         }
         let _end = timers::guard(Slot::StepTryEnd);
+        let (_, trial) = self.state.split();
+        self.components.transport.end_try(trial, dt)?;
         let c = &self.components;
         terms.extend([
             c.splitting.estimate(),

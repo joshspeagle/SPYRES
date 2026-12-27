@@ -13,7 +13,7 @@
 //! `net_screen.f90`); the raw rates come from the frozen rate tables,
 //! called as a library.
 //!
-//! Scope: non-`approx21` networks without `use_3a_fl87`, with reactions of
+//! Scope: non-`approx21` networks, with `use_3a_fl87` ([`CompiledNet::set_use_3a_fl87`]) and reactions of
 //! the general (`other`) reaclib kind and paired forward/reverse reactions
 //! of every paired kind (`get_basic_*`, `get_general_*`, `#2205`); anything
 //! else is refused at compile time with an explicit error.
@@ -32,6 +32,7 @@ use crate::screen_plan::{ScreenBuf, ScreenPlan};
 const IH1: usize = 2;
 const IPROTON: usize = 3;
 const IHE4: usize = 7;
+const IC12: usize = spyres_net::types::IC12;
 const IN14: usize = 53;
 const INE20: usize = 102;
 const MIN_Z_FOR_SWITCH_TO_PROT: i32 = 12;
@@ -135,6 +136,12 @@ pub struct CompiledNet<'g> {
     plan: ScreenPlan,
     pp: Option<(usize, usize, usize)>,
     prog: Vec<RxProg>,
+    /// How many programs of `prog` lead as MESA's special reactions
+    /// (`update_special_rates`), in reaction order.
+    n_special: usize,
+    /// With `use_3a_fl87`: the triple-alpha reaction, the He4 index
+    /// (0-based) and `QCONV * Q` of the reaction.
+    fl87: Option<(usize, usize, f64)>,
     need_weak: bool,
     /// The network's image, resolved once here (#2228), so that weak-rate
     /// evaluation takes no lock per zone; `None` takes the frozen path.
@@ -254,9 +261,6 @@ impl<'g> CompiledNet<'g> {
         let g: &NetGeneralInfo = &gref;
         if g.doing_approx21 {
             return err("approx21 networks are not compiled by the prototype");
-        }
-        if g.use_3a_fl87 {
-            return err("use_3a_fl87 is not supported by the prototype");
         }
         let cat = NuclideCatalog::builtin_ref();
         let ni = g.num_isos;
@@ -481,10 +485,15 @@ impl<'g> CompiledNet<'g> {
                 cutoff: true,
             });
         }
+        let n_special = prog
+            .iter()
+            .take_while(|p| g.reactions[p.i].name == "rn14ag_lite")
+            .count();
         let n_pairs = plan.pairs().len();
         let n_screened = plan.n_screened;
+        let fl = g.use_3a_fl87;
         let image = crate::store::image_of(&gref);
-        Ok(Self {
+        let mut net = Self {
             g: gref,
             ni,
             nr,
@@ -493,11 +502,76 @@ impl<'g> CompiledNet<'g> {
             pp: plan.pp_split(),
             plan,
             prog,
+            n_special,
+            fl87: None,
             need_weak,
             image,
             n_pairs,
             n_screened,
-        })
+        };
+        net.set_use_3a_fl87(fl)?;
+        Ok(net)
+    }
+
+    /// Sets MESA's `use_3a_fl87` (`star_job`, `star/private/net.f90:685`):
+    /// triple alpha from Fushiki and Lamb (1987,
+    /// `rates/private/pycno.f90`) in place of the network's screened rate,
+    /// evaluated with MESA's special reactions (`update_special_rates`,
+    /// `net/private/net_derivs.f90:1749-1752`, `do_FL_3alf` at
+    /// `:1785-1829`): the reaction moves to the special programs, in
+    /// reaction order, and its rate and `T`, `rho` partials become
+    /// `FL eps / (Y^3/6) * rate_factor / (QCONV Q)`. Its flux keeps
+    /// `Y^3/6` with the partial `Y^2/2` only, as MESA's (the rate's own
+    /// dependence on `Y` and `abar/zbar` is left out there too). Off, the
+    /// programs are those of the network as loaded.
+    ///
+    /// # Errors
+    /// On, a network without the triple-alpha reaction, He4 or C12
+    /// (`net_derivs.f90:1792-1793`).
+    pub fn set_use_3a_fl87(&mut self, on: bool) -> Result<(), CompileError> {
+        let g: &NetGeneralInfo = &self.g;
+        let pos = |prog: &[RxProg]| {
+            prog.iter()
+                .position(|p| g.reactions[p.i].name == "r_he4_he4_he4_to_c12")
+        };
+        if let Some((i3a, _, _)) = self.fl87.take() {
+            // Back to the place of the network as loaded: among the normal
+            // programs, in reaction order.
+            let k = self.prog[..self.n_special]
+                .iter()
+                .position(|p| p.i == i3a)
+                .expect("the triple-alpha program leads");
+            let p = self.prog.remove(k);
+            self.n_special -= 1;
+            let at = self.n_special
+                + self.prog[self.n_special..]
+                    .iter()
+                    .take_while(|q| q.i < i3a)
+                    .count();
+            self.prog.insert(at, p);
+        }
+        if !on {
+            return Ok(());
+        }
+        let he4 = g.net_iso.get(IHE4).copied().unwrap_or(0);
+        let c12 = g.net_iso.get(IC12).copied().unwrap_or(0);
+        let Some(k) = pos(&self.prog) else {
+            return err("use_3a_fl87: no r_he4_he4_he4_to_c12 in the network");
+        };
+        if he4 == 0 || c12 == 0 {
+            return err("use_3a_fl87: the network lacks he4 or c12");
+        }
+        let p = self.prog.remove(k);
+        let i3a = p.i;
+        let conv = QCONV * g.reactions[i3a].std_q;
+        let at = self.prog[..self.n_special]
+            .iter()
+            .take_while(|q| q.i < i3a)
+            .count();
+        self.prog.insert(at, p);
+        self.n_special += 1;
+        self.fl87 = Some((i3a, he4 - 1, conv));
+        Ok(())
     }
 
     /// Whether weak rates come from the network's image (#2228).
@@ -751,6 +825,28 @@ impl<'g> CompiledNet<'g> {
             abar,
             zbar,
         )?;
+        if let Some((i, he4, conv)) = self.fl87 {
+            // `do_FL_3alf` (`net/private/net_derivs.f90:1794-1812`).
+            let y = ws.y[he4];
+            if y < 1e-50 {
+                ws.sb.rs[i] = 0.0;
+                ws.sb.rs_t[i] = 0.0;
+                ws.sb.rs_r[i] = 0.0;
+            } else {
+                let (e, e_t, e_r) =
+                    spyres_rates::eval_fl_epsnuc_3alf_with_derivs(
+                        t,
+                        rho,
+                        4.0 * y,
+                        abar / zbar,
+                    );
+                let r = y * y * y / 6.0;
+                let f = rate_factors.get(i).copied().unwrap_or(1.0);
+                ws.sb.rs[i] = e / r * f / conv;
+                ws.sb.rs_t[i] = e_t / r * f / conv;
+                ws.sb.rs_r[i] = e_r / r * f / conv;
+            }
+        }
         if stop == 2 {
             return Ok(());
         }

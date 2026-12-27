@@ -12,9 +12,13 @@
 //! `eosDT_get_Rho` inversion (`create_initial_model.f90:463-499`) with a
 //! coupled 2x2 Newton solve for `(ln_rho, ln_T)` from `(ln_P, ln_S)` (total
 //! `P = P_gas + P_rad`) using one [`FastEos::eval_zone`] evaluation per
-//! iteration, warm-started from the previous RK stage (and from the previous
-//! shoot's center at the start of each shoot), with `FastEos` (and its hoisted
-//! `SpeciesProps`) constructed once per build. Same target physics and
+//! iteration, warm-started from the previous RK stage (and with shoot 0's
+//! center solved serially first so shoots 1 and 2 start from `center0`,
+//! matching serial execution bit-for-bit). The three RK4 outward integrations
+//! per shooting iteration run in parallel via nested `rayon::join` (zero `Vec`
+//! allocations, matching MESA's `!$OMP PARALLEL DO` at
+//! `create_initial_model.f90:176-188`). `FastEos` (and its hoisted
+//! `SpeciesProps`) is constructed once per build. Same target physics and
 //! tolerance (`<= 1e-6` on both residuals); hard error after 30 iterations
 //! with no fallback to the nested inversion.
 
@@ -134,7 +138,19 @@ struct CompCtx<'a> {
     xn: f64,
     xo: f64,
     xne: f64,
-    eos_evals: u64,
+}
+
+/// Output of [`build_initial_model_with_stats`], carrying shooting diagnostics
+/// so callers (rather than library code) decide whether to report them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BuiltInitialModel {
+    /// Constructed stellar model (`State`, `ModHeader`, `dt_next`).
+    pub model: LoadedModel,
+    /// Number of 2D Newton shooting iterations executed.
+    pub shoots: u64,
+    /// Total [`FastEos::eval_zone`] evaluations summed deterministically
+    /// (`center + base + dPc + dS`).
+    pub eos_evals: u64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -432,10 +448,11 @@ where
 }
 
 fn get_trho_from_ps(
-    ctx: &mut CompCtx<'_>,
+    ctx: &CompCtx<'_>,
     p: f64,
     s: f64,
     guess: &mut (f64, f64),
+    evals: &mut u64,
 ) -> Result<(f64, f64), StarError> {
     if !p.is_finite() || p <= 0.0 || !s.is_finite() || s <= 0.0 {
         return Err(StarError::Model(format!(
@@ -447,7 +464,6 @@ fn get_trho_from_ps(
     let ln_s_target = log(s);
     let eos = ctx.eos;
     let xa = ctx.xa;
-    let evals = &mut ctx.eos_evals;
     let (ln_rho, ln_t) = solve_trho_from_ps_newton(
         ln_p_target,
         ln_s_target,
@@ -519,34 +535,49 @@ fn derivs_from_trho(y: [f64; 3], t: f64, rho: f64) -> [f64; 3] {
 }
 
 fn derivs(
-    ctx: &mut CompCtx<'_>,
+    ctx: &CompCtx<'_>,
     p: f64,
     s: f64,
     y: [f64; 3],
     guess: &mut (f64, f64),
+    evals: &mut u64,
 ) -> Result<[f64; 3], StarError> {
-    let (t, rho) = get_trho_from_ps(ctx, p, s, guess)?;
+    let (t, rho) = get_trho_from_ps(ctx, p, s, guess, evals)?;
     Ok(derivs_from_trho(y, t, rho))
 }
 
 fn ps_errfunc(
-    ctx: &mut CompCtx<'_>,
+    ctx: &CompCtx<'_>,
     pc: f64,
     s: f64,
     center_guess: (f64, f64),
-) -> Result<(IntegratedProfile, [f64; 2], (f64, f64)), StarError> {
+    evals: &mut u64,
+) -> Result<(IntegratedProfile, [f64; 2]), StarError> {
+    let mut guess = center_guess;
+    let (tc, rhoc) = get_trho_from_ps(ctx, pc, s, &mut guess, evals)?;
+    ps_errfunc_from_center(ctx, pc, s, tc, rhoc, guess, evals)
+}
+
+fn ps_errfunc_from_center(
+    ctx: &CompCtx<'_>,
+    pc: f64,
+    s: f64,
+    tc: f64,
+    rhoc: f64,
+    solved_center: (f64, f64),
+    evals: &mut u64,
+) -> Result<(IntegratedProfile, [f64; 2]), StarError> {
     let eps = ctx.spec.initial_model_eps;
     let r_try = ctx.spec.radius_cm;
-    let mut guess = center_guess;
-    let (tc, rhoc) = get_trho_from_ps(ctx, pc, s, &mut guess)?;
-    let solved_center = guess;
+    let mut guess = solved_center;
 
     let r1 = 1.0e-2 * r_try * eps.min(0.1);
     let m1 = FOUR_THIRDS_PI * rhoc * r1 * r1 * r1;
     let mut p = pc - TWO_THIRDS * PI * STANDARD_CGRAV * rhoc * rhoc * r1 * r1;
     let int_dm_t1 = m1 * tc;
     let mut y = [r1, m1, int_dm_t1];
-    let (mut t_cur, mut rho_cur) = get_trho_from_ps(ctx, p, s, &mut guess)?;
+    let (mut t_cur, mut rho_cur) =
+        get_trho_from_ps(ctx, p, s, &mut guess, evals)?;
 
     let mut prof = IntegratedProfile {
         rg: vec![0.0, r1],
@@ -582,17 +613,19 @@ fn ps_errfunc(
             y[2] + 0.5 * dy1[2],
         ];
         let mut stage_guess = guess;
-        let d1 = derivs(ctx, p + 0.5 * d_p, s, y_mid1, &mut stage_guess)?;
+        let d1 =
+            derivs(ctx, p + 0.5 * d_p, s, y_mid1, &mut stage_guess, evals)?;
         let dy2 = [d1[0] * d_p, d1[1] * d_p, d1[2] * d_p];
         let y_mid2 = [
             y[0] + 0.5 * dy2[0],
             y[1] + 0.5 * dy2[1],
             y[2] + 0.5 * dy2[2],
         ];
-        let d2 = derivs(ctx, p + 0.5 * d_p, s, y_mid2, &mut stage_guess)?;
+        let d2 =
+            derivs(ctx, p + 0.5 * d_p, s, y_mid2, &mut stage_guess, evals)?;
         let dy3 = [d2[0] * d_p, d2[1] * d_p, d2[2] * d_p];
         let y_end = [y[0] + dy3[0], y[1] + dy3[1], y[2] + dy3[2]];
-        let d3 = derivs(ctx, p + d_p, s, y_end, &mut stage_guess)?;
+        let d3 = derivs(ctx, p + d_p, s, y_end, &mut stage_guess, evals)?;
         let dy4 = [d3[0] * d_p, d3[1] * d_p, d3[2] * d_p];
 
         for j in 0..3 {
@@ -601,7 +634,7 @@ fn ps_errfunc(
         p += d_p;
         guess = stage_guess;
 
-        let (t, rho) = get_trho_from_ps(ctx, p, s, &mut guess)?;
+        let (t, rho) = get_trho_from_ps(ctx, p, s, &mut guess, evals)?;
         t_cur = t;
         rho_cur = rho;
         let kap = get_kap_from_rho_t(ctx, log10(rho), log10(t))?;
@@ -633,7 +666,60 @@ fn ps_errfunc(
         (prof.mass - ctx.spec.mass_g) / ctx.spec.mass_g,
         (prof.radius - ctx.spec.radius_cm) / ctx.spec.radius_cm,
     ];
-    Ok((prof, err, solved_center))
+    Ok((prof, err))
+}
+
+/// Evaluates three independent RK4 outward integrations in parallel using
+/// nested `rayon::join` (zero `Vec` allocations, respects the active `rayon`
+/// pool / `RAYON_NUM_THREADS`), returning results and evaluation counts in
+/// deterministic order `[0, 1, 2]`.
+fn run_shoot_triplet_parallel<T, F0, F1, F2>(
+    f0: F0,
+    f1: F1,
+    f2: F2,
+) -> ([Result<T, StarError>; 3], [u64; 3])
+where
+    T: Send,
+    F0: FnOnce(&mut u64) -> Result<T, StarError> + Send,
+    F1: FnOnce(&mut u64) -> Result<T, StarError> + Send,
+    F2: FnOnce(&mut u64) -> Result<T, StarError> + Send,
+{
+    let mut ev0 = 0_u64;
+    let mut ev1 = 0_u64;
+    let mut ev2 = 0_u64;
+    let (r0, (r1, r2)) = rayon::join(
+        || f0(&mut ev0),
+        || rayon::join(|| f1(&mut ev1), || f2(&mut ev2)),
+    );
+    ([r0, r1, r2], [ev0, ev1, ev2])
+}
+
+enum ShootStep<T> {
+    Converged(T),
+    Step {
+        e0: [f64; 2],
+        e1: [f64; 2],
+        e2: [f64; 2],
+    },
+}
+
+/// Inspects shoot 0 before shoots 1 and 2 so an already-converged base shoot
+/// short-circuits without propagating perturbation shoot errors, preserving
+/// serial convergence and error semantics bit-for-bit.
+fn classify_shoot_triplet<T>(
+    r0: Result<(T, [f64; 2]), StarError>,
+    r1: Result<(T, [f64; 2]), StarError>,
+    r2: Result<(T, [f64; 2]), StarError>,
+    abs_e01_tol: f64,
+    abs_e02_tol: f64,
+) -> Result<ShootStep<T>, StarError> {
+    let (prof0, e0) = r0?;
+    if e0[0].abs() < abs_e01_tol && e0[1].abs() < abs_e02_tol {
+        return Ok(ShootStep::Converged(prof0));
+    }
+    let (_, e1) = r1?;
+    let (_, e2) = r2?;
+    Ok(ShootStep::Step { e0, e1, e2 })
 }
 
 /// Builds an initial adiabatic model matching `(spec.mass_g, spec.radius_cm)`
@@ -647,6 +733,23 @@ pub fn build_initial_model(
     target: &Species,
     spec: &InitialModelSpec,
 ) -> Result<LoadedModel, StarError> {
+    build_initial_model_with_stats(target, spec).map(|b| b.model)
+}
+
+/// Builds an initial adiabatic model matching `(spec.mass_g, spec.radius_cm)`
+/// and returns shooting diagnostics (`shoots`, `eos_evals`) without printing.
+///
+/// Solves shoot 0's center serially from `last_center_guess`, updates
+/// `last_center_guess = center0`, and then launches all three RK4 outward
+/// integrations in parallel via nested `rayon::join` with shoots 1 and 2
+/// seeded from `center0` so results match serial execution bit-for-bit.
+///
+/// # Errors
+/// As [`build_initial_model`].
+pub fn build_initial_model_with_stats(
+    target: &Species,
+    spec: &InitialModelSpec,
+) -> Result<BuiltInitialModel, StarError> {
     if !spec.mass_g.is_finite() || spec.mass_g <= 0.0 {
         return Err(StarError::Model(format!(
             "must set positive mass_in_gm_for_create_initial_model (got {})",
@@ -706,7 +809,7 @@ pub fn build_initial_model(
     }
     let eos = FastEos::with_config(chem_id, spec.eos_cfg.clone())
         .map_err(|e| StarError::Model(format!("FastEos::with_config: {e}")))?;
-    let mut ctx = CompCtx {
+    let ctx = CompCtx {
         eos: &eos,
         spec,
         xa: &xa,
@@ -717,7 +820,6 @@ pub fn build_initial_model(
         xn,
         xo,
         xne,
-        eos_evals: 0,
     };
 
     let mut pc0 = exp10(spec.center_log_p_1st_try);
@@ -726,31 +828,40 @@ pub fn build_initial_model(
     let rho_init = (pc0 * comp.abar) / (exp(ln_t_init) * AVO * KERG);
     let mut last_center_guess = (log(rho_init), ln_t_init);
     let mut converged_profile = None;
-    let mut shoots_used = 0_usize;
+    let mut shoots_used = 0_u64;
+    let mut total_evals = 0_u64;
     for _itry in 0..spec.max_tries {
         shoots_used += 1;
-        let (prof0, e0, center0) =
-            ps_errfunc(&mut ctx, pc0, s0, last_center_guess)?;
+        let mut ev_center = 0_u64;
+        let mut center0 = last_center_guess;
+        let (tc0, rhoc0) =
+            get_trho_from_ps(&ctx, pc0, s0, &mut center0, &mut ev_center)?;
         last_center_guess = center0;
-        if e0[0].abs() < spec.abs_e01_tol && e0[1].abs() < spec.abs_e02_tol {
-            converged_profile = Some(prof0);
-            break;
+
+        let ([r0, r1, r2], [ev0, ev1, ev2]) = run_shoot_triplet_parallel(
+            |ev| ps_errfunc_from_center(&ctx, pc0, s0, tc0, rhoc0, center0, ev),
+            |ev| ps_errfunc(&ctx, pc0 * (1.0 + FD_REL_STEP), s0, center0, ev),
+            |ev| ps_errfunc(&ctx, pc0, s0 * (1.0 + FD_REL_STEP), center0, ev),
+        );
+        total_evals += ev_center + ev0 + ev1 + ev2;
+
+        match classify_shoot_triplet(
+            r0,
+            r1,
+            r2,
+            spec.abs_e01_tol,
+            spec.abs_e02_tol,
+        )? {
+            ShootStep::Converged(prof0) => {
+                converged_profile = Some(prof0);
+                break;
+            }
+            ShootStep::Step { e0, e1, e2 } => {
+                let (next_pc, next_s) = newton_2x2_update(pc0, s0, e0, e1, e2)?;
+                pc0 = next_pc;
+                s0 = next_s;
+            }
         }
-        let (_, e1, _) = ps_errfunc(
-            &mut ctx,
-            pc0 * (1.0 + FD_REL_STEP),
-            s0,
-            last_center_guess,
-        )?;
-        let (_, e2, _) = ps_errfunc(
-            &mut ctx,
-            pc0,
-            s0 * (1.0 + FD_REL_STEP),
-            last_center_guess,
-        )?;
-        let (next_pc, next_s) = newton_2x2_update(pc0, s0, e0, e1, e2)?;
-        pc0 = next_pc;
-        s0 = next_s;
     }
     let prof = converged_profile.ok_or_else(|| {
         StarError::Model(format!(
@@ -765,13 +876,11 @@ pub fn build_initial_model(
         &spec.net_name,
     )?;
     apply_overrides(&mut loaded, &spec.overrides);
-    eprintln!(
-        "create_initial_model: converged in {shoots_used} shoots, {} FastEos \
-         evals, {} zones",
-        ctx.eos_evals,
-        loaded.state.n_zones()
-    );
-    Ok(loaded)
+    Ok(BuiltInitialModel {
+        model: loaded,
+        shoots: shoots_used,
+        eos_evals: total_evals,
+    })
 }
 
 #[cfg(test)]
@@ -911,6 +1020,55 @@ mod tests {
         assert!(
             err.to_string().contains("singular"),
             "unexpected error: {err}"
+        );
+    }
+
+    #[test]
+    fn shoot_triplet_parallel_preserves_order_and_sums_evals() {
+        let ([r0, r1, r2], [e0, e1, e2]) = run_shoot_triplet_parallel(
+            |ev| {
+                *ev = 5;
+                Ok(10_i32)
+            },
+            |ev| {
+                *ev = 7;
+                Ok(20_i32)
+            },
+            |ev| {
+                *ev = 9;
+                Ok(30_i32)
+            },
+        );
+        assert_eq!((r0.unwrap(), e0), (10, 5));
+        assert_eq!((r1.unwrap(), e1), (20, 7));
+        assert_eq!((r2.unwrap(), e2), (30, 9));
+        assert_eq!(e0 + e1 + e2, 21);
+    }
+
+    #[test]
+    fn shoot_convergence_short_circuits_before_perturbation_errors() {
+        let err1 = || StarError::Model("shoot 1 failed".to_owned());
+        let err2 = || StarError::Model("shoot 2 failed".to_owned());
+        let converged = classify_shoot_triplet(
+            Ok((42_usize, [1.0e-5, -2.0e-5])),
+            Err(err1()),
+            Err(err2()),
+            1.0e-4,
+            1.0e-4,
+        )
+        .expect("shoot 0 converged before checking r1/r2");
+        assert!(matches!(converged, ShootStep::Converged(42)));
+
+        let step_err = classify_shoot_triplet(
+            Ok((42_usize, [5.0e-4, 0.0])),
+            Err(err1()),
+            Ok((99_usize, [0.0, 0.0])),
+            1.0e-4,
+            1.0e-4,
+        );
+        assert!(
+            matches!(step_err, Err(e) if e.to_string().contains("shoot 1")),
+            "expected shoot 1 error when shoot 0 has not converged"
         );
     }
 }

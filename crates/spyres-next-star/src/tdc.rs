@@ -57,7 +57,7 @@ use spyres_next_num::{MathPolicy, Real};
 
 use crate::consts::{A_RAD, C_LIGHT, PI, SIGMA_SB};
 use crate::dual::Dual;
-use crate::mlt::cubic_root;
+use crate::mlt::{cubic_root, grad_t_and_y, ZetaForm};
 
 /// MESA's `sqrt_2_div_3` (`const/public/const_def.f90`), the speed per
 /// `sqrt(A)`.
@@ -311,6 +311,7 @@ pub fn cox<R: Real>(
     alpha: f64,
     lambda: R,
     max_conv_vel: f64,
+    form: ZetaForm,
 ) -> CoxOut<R> {
     let c = R::cst;
     let mut out = CoxOut {
@@ -323,8 +324,8 @@ pub fn cox<R: Real>(
         convective: false,
     };
     // Radiative where `gradr > gradL` fails (NaN included), with
-    // `Zeta = 0` (`mlt.f90:72`, `:156-163`); the tail runs for both.
-    let mut zeta = c(0.0);
+    // `Zeta = 0` (`mlt.f90:72`, `:156-163`): `gradT = gradr` and `Y =
+    // gradr - gradL`, as `out` starts.
     if f.gradr.val() > f.gradl.val() {
         let q = f.chi_t / f.chi_rho;
         let a0 = c(9.0 / 4.0);
@@ -360,14 +361,18 @@ pub fn cox<R: Real>(
         }
         out.v_c = v_c;
         out.d_mix = v_c * lambda / c(3.0);
-        zeta = gamma * gamma * gamma / b3;
+        let Some((grad_t, y)) =
+            grad_t_and_y(form, (gamma, d, b3), f.gradr, f.gradl)
+        else {
+            return out;
+        };
+        out.grad_t = grad_t;
+        out.y = y;
+    } else {
+        // `Zeta = 0`: MESA's `(1 - 0) gradr + 0 gradL` (bits kept).
+        out.grad_t = c(1.0) * f.gradr + c(0.0) * f.gradl;
+        out.y = out.grad_t - f.gradl;
     }
-    if !zeta.val().is_finite() {
-        return out;
-    }
-    let zeta = if zeta.val() > 1.0 { c(1.0) } else { zeta };
-    out.grad_t = (c(1.0) - zeta) * f.gradr + zeta * f.gradl;
-    out.y = out.grad_t - f.gradl;
     out.convective = out.y.val() > 0.0;
     out
 }
@@ -878,7 +883,8 @@ pub fn tdc_terms<R: Real>(
         cp: f.cp,
         kap: f.kap,
         hp: f.hp,
-        corr: cox(f, k.alpha, c(k.alpha) * f.hp, 1e99).corr,
+        // `corr` is `Gamma / (1 + Gamma)`, which `form` does not touch.
+        corr: cox(f, k.alpha, c(k.alpha) * f.hp, 1e99, ZetaForm::Identity).corr,
         eq_div_w: f.eq_div_w,
         h: f.energy + f.p / f.rho,
     }

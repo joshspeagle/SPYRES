@@ -1,0 +1,139 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The angular-momentum transport of a step (`#2225`, rotation wiring):
+//! MESA's two calls of `do_solve_omega_mix`, the first over half the step
+//! before the structure solve when `premix_omega` is on
+//! (`star/private/evolve.f90:648-654`), the second after it over the
+//! rest (`do_mix_omega`, `star/private/struct_burn_mix.f90:228-249`),
+//! each with the conservation check that retries the step
+//! (`star/private/solve_omega_mix.f90:296-313`).
+//!
+//! Each call forms `i_rot` and `omega = j_rot / i_rot` on the state's
+//! radii (`set_i_rot`, `set_omega`, `:71-72`), the coefficients
+//! ([`crate::omega_mix::sigmas`]) from the viscosities of the try's
+//! mixing information ([`crate::rotation_hook::RotationProducts`]), and
+//! diffuses `omega` ([`crate::omega_mix::mix_omega`]).
+
+use spyres_next_engine::error::{EngineError, SolveError};
+use spyres_next_engine::state::State;
+use spyres_next_num::MathPolicy;
+
+use crate::omega_mix::{mix_omega, sigmas};
+use crate::rotation::{
+    enclosed_masses, total_angular_momentum, RotationInfo, StructureRotation,
+};
+use crate::rotation_hook::RotationProducts;
+
+/// MESA's `am_sig_term_limit` default (`controls.defaults:11840`); the
+/// setting is not read, so a case that sets it is refused with the other
+/// unknown controls.
+pub const AM_SIG_TERM_LIMIT: f64 = 1e13;
+
+/// The conservation limits of a call (`angular_momentum_error_warn`,
+/// `angular_momentum_error_retry`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct JLimits {
+    /// Relative change above which MESA prints a warning.
+    pub warn: f64,
+    /// Relative change above which the step is retried.
+    pub retry: f64,
+}
+
+/// One call's totals `(J_tot0, J_tot1)` (g cm^2 s^-1).
+pub type JTotals = (f64, f64);
+
+/// `do_solve_omega_mix(s, dt_total)` on `state`: `j_rot` replaced by its
+/// diffused value, the totals before and after returned. `dt_total <= 0`
+/// leaves `j_rot` as it is (MESA returns after `set_omega`, `:74`).
+///
+/// # Errors
+/// No `j_rot`, products of other lengths, or the kernels' errors.
+pub fn solve_omega_mix<P: MathPolicy>(
+    state: &mut State,
+    rot: &StructureRotation,
+    p: &RotationProducts,
+    dt_total: f64,
+) -> Result<JTotals, String> {
+    let nz = state.n_zones();
+    let j_rot = state
+        .j_rot
+        .as_deref()
+        .ok_or_else(|| "omega mix: the state carries no j_rot".to_owned())?;
+    if p.am_nu_j.len() != nz || p.am_nu_omega.len() != nz {
+        return Err(format!(
+            "omega mix: viscosities of {} faces for {nz}",
+            p.am_nu_j.len()
+        ));
+    }
+    let j0 = total_angular_momentum(state);
+    if dt_total <= 0.0 {
+        return Ok((j0, j0));
+    }
+    let r: Vec<f64> = state.ln_r.iter().map(|v| P::exp(*v)).collect();
+    let rho: Vec<f64> = state.ln_rho.iter().map(|v| P::exp(*v)).collect();
+    let info = RotationInfo::form::<P>(
+        &r,
+        &enclosed_masses(state),
+        j_rot,
+        crate::consts::G,
+        &rot.controls,
+    );
+    let (sig_omega, sig_j) = sigmas(
+        &r,
+        &rho,
+        &state.dm,
+        &p.am_nu_j,
+        &p.am_nu_omega,
+        dt_total,
+        AM_SIG_TERM_LIMIT,
+    )?;
+    let out = mix_omega(
+        &info.omega,
+        &info.i_rot,
+        &state.dm,
+        &sig_omega,
+        &sig_j,
+        dt_total,
+    )?;
+    state.j_rot = Some(out.j_rot);
+    Ok((j0, total_angular_momentum(state)))
+}
+
+/// MESA's conservation check on a call's totals (`:296-313`): a relative
+/// change above `retry` retries the step, as a recoverable failure; above
+/// `warn`, the change is noted in the diagnostics.
+///
+/// Departure from MESA (#2225): a change that is not a number (a NaN
+/// total) retries; MESA's `abs(J_tot0 - J_tot1) > retry*abs(J_tot0)` is
+/// false for it and lets the step go on.
+///
+/// # Errors
+/// The retry, as [`SolveError::Diverged`] with the change in the
+/// diagnostics (`omega_mix`).
+pub fn check_j((j0, j1): JTotals, lim: JLimits) -> Result<(), EngineError> {
+    let change = (j0 - j1).abs();
+    // Anything not at or below the limit retries, a NaN included (MESA's
+    // `>` test lets a NaN through).
+    let within_retry = change <= lim.retry * j0.abs();
+    if !within_retry {
+        crate::diag::set(
+            "omega_mix",
+            format!(
+                "retry: failed to conserve angular momentum in mixing, \
+                 relative change {:e}",
+                change / j0.abs()
+            ),
+        );
+        return Err(EngineError::Solve(SolveError::Diverged { iteration: 0 }));
+    }
+    if change > lim.warn * j0.abs() {
+        crate::diag::set(
+            "omega_mix",
+            format!(
+                "angular momentum error larger than \
+                 angular_momentum_error_warn: {:e}",
+                change / j0.abs()
+            ),
+        );
+    }
+    Ok(())
+}

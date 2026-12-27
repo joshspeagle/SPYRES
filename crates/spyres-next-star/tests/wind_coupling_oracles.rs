@@ -221,14 +221,11 @@ fn zero_wind_config_stays_inactive_and_legacy_reimers_eta_works() {
 }
 
 #[test]
-fn wind_mass_rate_refuses_all_eight_unsupplied_input_controls() {
+fn wind_mass_rate_refuses_every_unsupplied_input_control() {
     let (state, species) = make_state(2.0, 1.0e3, 4.0e3, 0.5, 0.48, 0.02);
-    let cases: [(&str, fn(&mut StarConfig)); 8] = [
+    let cases: [(&str, fn(&mut StarConfig)); 7] = [
         ("super_eddington_scaling_factor", |c| {
             c.winds.super_eddington_scaling_factor = 0.5;
-        }),
-        ("super_eddington_wind_ledd_factor", |c| {
-            c.winds.super_eddington_wind_ledd_factor = 2.0;
         }),
         ("wind_boost_full_off_l_div_ledd", |c| {
             c.winds.wind_boost_full_off_l_div_ledd = 1.2;
@@ -260,7 +257,29 @@ fn wind_mass_rate_refuses_all_eight_unsupplied_input_controls() {
         assert!(err.contains(name), "expected `{name}` in error: {err}");
     }
 
-    // NaN counts as non-default; -0.0 equals 0.0 default.
+    // The threshold of the super-Eddington wind is read only when that
+    // wind is on (`winds.f90:646-649`): alone it changes nothing.
+    let mut plain = StarConfig::new("basic.net", 0.02, 1.89);
+    plain.winds.cool_wind_rgb_scheme = WindScheme::Reimers;
+    plain.winds.reimers_scaling_factor = 0.5;
+    let mut inert = plain.clone();
+    inert.winds.super_eddington_wind_ledd_factor = 2.0;
+    let rate = |c: &StarConfig| {
+        wind_mass_rate(c, &state, &species)
+            .expect("rate")
+            .expect("a wind")
+            .mdot
+    };
+    assert!(rate(&plain) < 0.0);
+    assert_eq!(rate(&inert).to_bits(), rate(&plain).to_bits());
+
+    // A NaN is refused by name, with or without a wind scheme.
+    let mut with_nan = plain.clone();
+    with_nan.winds.super_eddington_wind_ledd_factor = f64::NAN;
+    let err = wind_mass_rate(&with_nan, &state, &species)
+        .expect_err("NaN must be refused")
+        .to_string();
+    assert!(err.contains("super_eddington_wind_ledd_factor"), "{err}");
     let mut cfg_nan = StarConfig::new("basic.net", 0.02, 1.89);
     cfg_nan.winds.super_eddington_scaling_factor = f64::NAN;
     let err = wind_mass_rate(&cfg_nan, &state, &species)
@@ -271,6 +290,7 @@ fn wind_mass_rate_refuses_all_eight_unsupplied_input_controls() {
         "unexpected error: {err}"
     );
 
+    // -0.0 equals the default 0.0.
     let mut cfg_neg_zero = StarConfig::new("basic.net", 0.02, 1.89);
     cfg_neg_zero.winds.super_eddington_scaling_factor = -0.0;
     assert!(wind_mass_rate(&cfg_neg_zero, &state, &species)

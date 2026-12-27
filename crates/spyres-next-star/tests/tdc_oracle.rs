@@ -29,6 +29,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use spyres_next_num::{Exact, Real};
 use spyres_next_star::dual::Dual;
+use spyres_next_star::mlt::ZetaForm;
 use spyres_next_star::tdc::{
     compute_q, cox, eval_af, eval_xis, get_tdc_solution, safe_tanh, tdc,
     CoxOut, TdcControls, TdcError, TdcFace, TdcPath, TdcStep, TdcTerms,
@@ -600,9 +601,14 @@ fn tdc_kernel_meets_marks_a_to_d_on_mesa_s_vectors() {
                             &cv_m,
                             rad,
                             out.root.map(|_| {
-                                let g =
-                                    cox(&f, alpha, f.hp * D::cst(alpha), 1e99)
-                                        .gamma;
+                                let g = cox(
+                                    &f,
+                                    alpha,
+                                    f.hp * D::cst(alpha),
+                                    1e99,
+                                    ZetaForm::Identity,
+                                )
+                                .gamma;
                                 mesa_next_step(&k, dt, &terms, g, &y_m)
                             }),
                         );
@@ -679,7 +685,9 @@ fn tdc_kernel_meets_marks_a_to_d_on_mesa_s_vectors() {
                     m: 0.0,
                     cgrav: 0.0,
                 };
-                let out: CoxOut<D> = cox(&f, alpha, lambda, max_cv);
+                // The engine's default form (#2387); MESA's form meets the same marks.
+                let out: CoxOut<D> =
+                    cox(&f, alpha, lambda, max_cv, ZetaForm::Identity);
                 let tag = format!("{kind} {id}");
                 let (g_m, gt_m, y_m, v_m, d_m) =
                     (o.star(), o.star(), o.star(), o.star(), o.star());

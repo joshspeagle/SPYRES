@@ -264,6 +264,7 @@ impl<P: MathPolicy> Transport<P> for MixingAndDiffusion {
             );
         };
         let formed = self.mixing.form::<P>(state, derived, dt, work)?;
+        self.mixing.omega_first_half::<P>(state, dt)?;
         // A later pass of the same try restarts the coupled solve from the
         // try's start composition, already diffused.
         #[allow(clippy::float_cmp)]
@@ -367,5 +368,13 @@ impl<P: MathPolicy> Transport<P> for MixingAndDiffusion {
 
     fn skip_structure(&mut self) -> bool {
         <ConvectiveMixing as Transport<P>>::skip_structure(&mut self.mixing)
+    }
+
+    fn end_try(
+        &mut self,
+        trial: &mut State,
+        dt: f64,
+    ) -> Result<(), EngineError> {
+        <ConvectiveMixing as Transport<P>>::end_try(&mut self.mixing, trial, dt)
     }
 }

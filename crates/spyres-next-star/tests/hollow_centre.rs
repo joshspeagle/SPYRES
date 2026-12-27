@@ -18,8 +18,8 @@ use spyres_next_engine::state::{
     InnerBoundary, Layout, LayoutBuilder, SpeciesMajor, State,
 };
 use spyres_next_engine::time::StageCoefficients;
-use spyres_next_num::{CostCounters, Exact};
-use spyres_next_star::consts::YEAR;
+use spyres_next_num::{CostCounters, Exact, MathPolicy};
+use spyres_next_star::consts::{FOUR_PI, YEAR};
 use spyres_next_star::physics::{StarStructure, StructureScratch};
 use spyres_next_star::run::{evolve, Micro};
 use spyres_next_star::StarConfig;
@@ -121,6 +121,14 @@ fn residual(
     (f, nb)
 }
 
+/// The radius row of zone `k` of `s` with the cube `r3` of the radius
+/// below it, `ln r - ln(r3 + 3 dm / (4 pi rho)) / 3`, in the order of the
+/// engine's row.
+fn radius_row(s: &State, k: usize, r3: f64) -> f64 {
+    let rho = Exact::exp(s.ln_rho[k]);
+    s.ln_r[k] - 1.0 / 3.0 * Exact::ln(r3 + 3.0 * s.dm[k] / FOUR_PI / rho)
+}
+
 /// Largest `|a - b|` over the first `n` entries, and where.
 fn worst(a: &[f64], b: &[f64], n: usize) -> (f64, usize) {
     (0..n)
@@ -133,6 +141,9 @@ fn worst(a: &[f64], b: &[f64], n: usize) -> (f64, usize) {
 /// row reads `gradr - grad_ad`, which turns a one-ulp change of `m` into a
 /// change of `1e-10` in `gradT` (measured on the `1.5 Msun` toy).
 const TOY_MASS: f64 = 3.0;
+
+/// Place of the radius row in a zone's block.
+const RADIUS_ROW: usize = 2;
 
 #[test]
 fn a_cut_out_envelope_has_the_full_stars_rows_in_every_kept_cell() {
@@ -161,10 +172,22 @@ fn a_cut_out_envelope_has_the_full_stars_rows_in_every_kept_cell() {
             }
             f
         };
-        let env = rows(&env_start, &env_trial);
+        let mut env = rows(&env_start, &env_trial);
+        // The innermost kept cell's radius row reads `R_center^3` as `r r
+        // r`, the full star's as `exp(3 ln r)`. Both rows are formed here
+        // from their own cube, must be the engine's bit for bit, and the
+        // cut's is replaced by the full star's, so what is left is every
+        // other difference.
+        let (last, r_c) = (k - 1, env_trial.inner.r);
+        let with_cut = radius_row(&trial, last, r_c * r_c * r_c);
+        let with_full =
+            radius_row(&trial, last, Exact::exp(3.0 * trial.ln_r[k]));
+        let row = last * nb + RADIUS_ROW;
+        assert_eq!(env[row], with_cut, "cut at {k}: the cut's radius row");
+        assert_eq!(full[row], with_full, "cut at {k}: the full radius row");
+        env[row] = with_full;
         // Rounding only: the cut star's masses are `M_center + sum dm` in
-        // place of one compensated sum, and `R_center^3` is `r r r` in
-        // place of `exp(3 ln r)`.
+        // place of one compensated sum.
         let (d, i) = worst(&env, &full, k * nb);
         let scale = full[..k * nb].iter().fold(0.0_f64, |m, v| m.max(v.abs()));
         eprintln!(
