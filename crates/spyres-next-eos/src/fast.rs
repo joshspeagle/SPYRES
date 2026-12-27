@@ -119,7 +119,9 @@ pub struct FastEos {
     /// Whether the controls are the defaults the shortcuts assume.
     shortcuts: bool,
     /// The `HELM` grid bounds alone (no vertices), for the `Skye` blend
-    /// fraction; the full table loads on first use by [`FastEos::ht`].
+    /// fraction; `Skye` reads the table's tiles through
+    /// [`crate::helm_store::ideal_ele_table`], and the frozen cascade loads
+    /// the full table on first use by [`FastEos::ht`].
     ht_bounds: &'static HelmTable,
     dt: &'static EosDtTableSet,
     cms: &'static CmsTableSet,
@@ -371,7 +373,11 @@ impl FastEos {
     /// `FreeEOS`) on the fast paths; `None` sends the zone to the frozen
     /// cascade, and an error (a `FreeEOS` table its store cannot serve,
     /// [`crate::table::Decline::Store`]) stops the caller.
-    #[allow(clippy::too_many_arguments, clippy::float_cmp)]
+    #[allow(
+        clippy::too_many_arguments,
+        clippy::float_cmp,
+        clippy::too_many_lines
+    )]
     fn fast_cascade(
         &self,
         ln_rho: f64,
@@ -406,7 +412,7 @@ impl FastEos {
             return Ok(lower()?.map(|tb| ZoneEos::from_table(&tb)));
         }
         let mut sk = EosEvalOutput::zeros(0);
-        let Ok(ht) = Self::ht() else {
+        let Ok(ht) = crate::helm_store::ideal_ele_table() else {
             return Ok(None);
         };
         match self.phase_mode {
@@ -497,10 +503,13 @@ impl FastEos {
                 // Keep the smoothed `Skye` evaluation and blend it against
                 // the frozen lower cascade (`use_skye = false`) instead of
                 // dropping back to frozen unsmoothed `min(dF_liq, dF_sol)`.
+                let Ok(full) = Self::ht() else {
+                    return Ok(None);
+                };
                 let mut lo_cfg = self.cfg;
                 lo_cfg.use_skye = false;
                 let mut lo = eos_dt_get_from_weights_with_tables(
-                    ht,
+                    full,
                     self.dt,
                     self.cms,
                     comp.xh,
@@ -742,6 +751,5 @@ static FIRST_FROZEN: std::sync::Once = std::sync::Once::new();
 /// A `HELM` table with the frozen grid bounds and no vertices: the blend
 /// fraction reads only `logdlo`, `logdhi`, `logtlo` and `logthi`.
 fn helm_bounds() -> &'static HelmTable {
-    static B: std::sync::OnceLock<HelmTable> = std::sync::OnceLock::new();
-    B.get_or_init(|| HelmTable::with_dense_vertices(Vec::new()))
+    crate::helm_store::grid()
 }

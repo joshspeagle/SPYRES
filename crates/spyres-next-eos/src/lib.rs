@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 pub mod fast;
+pub mod helm_store;
 pub mod oracle;
 pub mod skye;
 pub mod store;

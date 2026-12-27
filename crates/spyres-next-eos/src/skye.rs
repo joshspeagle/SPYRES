@@ -39,9 +39,11 @@ use spyres_eos::skye::coulomb_solid::{
 use spyres_eos::{
     compute_f_ideal_ion, compute_f_rad, compute_ion_offset_from_za,
     compute_xne, pack_for_export_into, sifac_constant, EosError, EosEvalOutput,
-    HelmTable, SkyeConfig, SkyeSolidMixingRule, I_FRAC_SKYE,
+    SkyeConfig, SkyeSolidMixingRule, I_FRAC_SKYE,
 };
 use spyres_next_num::{Fast, MathPolicy};
+
+use crate::helm_store::IdealEle;
 
 /// Relative safety margin on the phase comparison.
 const MARGIN: f64 = 1.0e-8;
@@ -255,10 +257,14 @@ pub fn decide_phase_smooth(
 ///
 /// # Errors
 /// Returns any `EosError` from the frozen branch evaluations or packing.
-#[allow(clippy::too_many_arguments, clippy::similar_names)]
+#[allow(
+    clippy::too_many_arguments,
+    clippy::similar_names,
+    clippy::too_many_lines
+)]
 pub fn skye_phase_eval(
     config: &SkyeConfig,
-    ht: &HelmTable,
+    ht: &(impl IdealEle + ?Sized),
     temp_in: f64,
     den_in: f64,
     abar: f64,
@@ -275,7 +281,6 @@ pub fn skye_phase_eval(
     let temp = D3::var1(temp_in);
     let logtemp = temp.log10();
     let den = D3::var2(den_in);
-    let logden = den.log10();
     let ytot1 = 1.0 / abar;
     let ye = ytot1 * zbar;
     let din = ye * den.val;
@@ -369,16 +374,7 @@ pub fn skye_phase_eval(
         );
         f_ideal_ion = f_ideal_ion + offset;
     }
-    let (f_ele, etaele, _) = ht.compute_ideal_ele(
-        temp.val,
-        den.val,
-        din,
-        logtemp.val,
-        logden.val,
-        zbar,
-        ytot1,
-        ye,
-    );
+    let (f_ele, etaele, _) = ht.ideal_ele(temp.val, din, logtemp.val, ye)?;
     pack_for_export_into(
         f_ideal_ion,
         df,
@@ -469,7 +465,7 @@ fn select(
 #[allow(clippy::too_many_arguments, clippy::similar_names)]
 pub fn skye_liquid(
     config: &SkyeConfig,
-    ht: &HelmTable,
+    ht: &(impl IdealEle + ?Sized),
     temp_in: f64,
     den_in: f64,
     abar: f64,
@@ -510,7 +506,7 @@ pub fn skye_liquid(
 #[allow(clippy::too_many_arguments, clippy::similar_names)]
 pub fn skye_liquid_with_blur(
     config: &SkyeConfig,
-    ht: &HelmTable,
+    ht: &(impl IdealEle + ?Sized),
     temp_in: f64,
     den_in: f64,
     abar: f64,
@@ -528,7 +524,6 @@ pub fn skye_liquid_with_blur(
     let temp = D3::var1(temp_in);
     let logtemp = temp.log10();
     let den = D3::var2(den_in);
-    let logden = den.log10();
     let ytot1 = 1.0 / abar;
     let ye = ytot1 * zbar;
     let din = ye * den.val;
@@ -584,16 +579,7 @@ pub fn skye_liquid_with_blur(
         );
         f_ideal_ion = f_ideal_ion + offset;
     }
-    let (f_ele, etaele, _) = ht.compute_ideal_ele(
-        temp.val,
-        den.val,
-        din,
-        logtemp.val,
-        logden.val,
-        zbar,
-        ytot1,
-        ye,
-    );
+    let (f_ele, etaele, _) = ht.ideal_ele(temp.val, din, logtemp.val, ye)?;
     pack_for_export_into(
         f_ideal_ion,
         df,
