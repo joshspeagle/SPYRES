@@ -876,6 +876,7 @@ mod tests {
             vc_start: 1e5,
             scale: 3.8e33,
             max_conv_vel: 1e99,
+            prefer_rad: false,
         };
         let kernel: crate::tdc::TdcKernel<P> = tdc::<P>;
         // Henyey: the context is not read and the bits are mlt_criterion's.

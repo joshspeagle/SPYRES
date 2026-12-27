@@ -49,6 +49,7 @@ fn step() -> TdcStep {
         vc_start: 1e5,
         scale: 3.8e33,
         max_conv_vel: 1e99,
+        prefer_rad: false,
     }
 }
 

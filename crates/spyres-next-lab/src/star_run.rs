@@ -910,6 +910,9 @@ pub fn run_with(
     // `STAR_MESH_MESA=1` (lab, `#2225`): merges decided as MESA's planner
     // decides them, on the target plan's splits (`mesh_mesa_merge`).
     cfg.mesh_mesa_merge = flag("STAR_MESH_MESA", cfg.mesh_mesa_merge)?;
+    // `STAR_TDC_HOLD=1` (lab, `#2225`): hold the radiative TDC root at a
+    // face whose root cycles in a solve (`tdc_hold`).
+    cfg.tdc_hold = flag("STAR_TDC_HOLD", cfg.tdc_hold)?;
     // `STAR_MESH_PLANNER=mesa` (lab, `#2225`): MESA's mesh planner.
     if let Some(p) = env.word("STAR_MESH_PLANNER", &["targets", "mesa"])? {
         cfg.mesh_mesa_planner = p == "mesa";
@@ -2393,6 +2396,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_MESH_DELTA", Form::Real),
     ("STAR_MESH_MESA", Form::Flag),
     ("STAR_MESH_PLANNER", Form::Words(&["targets", "mesa"])),
+    ("STAR_TDC_HOLD", Form::Flag),
     ("STAR_MESH_MIN_XA", Form::Real),
     ("STAR_MESH_RATIO", Form::Flag),
     ("STAR_MESH_OPS", Form::Words(&["split", "merge", "both"])),

@@ -564,6 +564,7 @@ fn tdc_kernel_meets_marks_a_to_d_on_mesa_s_vectors() {
                     vc_start: cv0,
                     scale,
                     max_conv_vel: max_cv,
+                    prefer_rad: false,
                 };
                 let (mut f, _) = face_from(&mut i);
                 f.m = mass;

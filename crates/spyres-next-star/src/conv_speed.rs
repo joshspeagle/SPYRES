@@ -85,6 +85,8 @@ pub struct TdcStart {
     scale: Vec<f64>,
     dm: Vec<f64>,
     moved: usize,
+    /// The radiative-root hold ([`crate::tdc_hold`]); `None`: off.
+    pub hold: Option<crate::tdc_hold::TdcHold>,
 }
 
 impl TdcStart {
@@ -106,6 +108,7 @@ impl TdcStart {
             scale,
             dm: state.dm.clone(),
             moved: 0,
+            hold: None,
         })
     }
 
@@ -145,6 +148,7 @@ impl TdcStart {
             vc_start: self.vc[k],
             scale: self.scale[k],
             max_conv_vel: NO_SPEED_CAP,
+            prefer_rad: self.hold.as_ref().is_some_and(|h| h.is_held(k)),
         })
     }
 }
@@ -286,6 +290,7 @@ mod tests {
             scale: vec![1.0; 3],
             dm: vec![1.0; 3],
             moved: 0,
+            hold: None,
         };
         assert_eq!(t.step(0, 1.0).map(|s| s.vc_start), Some(3.0));
         assert!(t.step(0, 0.0).is_none());
