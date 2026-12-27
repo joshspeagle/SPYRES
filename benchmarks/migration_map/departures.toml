@@ -284,3 +284,45 @@ evidence = [
 notes = "Implementation and test on lab/2225-real-star."
 approval_status = "proposed"
 deferred_issue = "#2393"
+
+[[departures]]
+id = "dep-2394-spruit-tayler-follows-omega"
+migration_map_row = "control:controls:D_ST_factor"
+batch = "proposed-v030"
+mechanism = "MESA 26.4.1 forms the rotational mixing coefficients from the omega at the start of a try and holds them over the whole transport of the step (star/private/solve_omega_mix.f90:32-317 with rotation_mix_info.f90:151-242). With steps far longer than the dynamo's adjustment time the Spruit-Tayler coefficients then switch on and off from cell to cell, and the smoothing over steps that hides this (:191-220) depends on the number of steps. The spyres engine forms the coefficients again from the current omega before each transport substep, with the structure held, and applies the limit per substep as damping only. In conserve_angular_momentum the final log L is 1.324 at the case's step and 1.353 at half steps or half cells; MESA gives 1.490 and, at half steps, 1.364."
+affected_controls = ["controls.D_ST_factor"]
+affected_outputs = ["omega", "log_L", "num_retries"]
+evidence = [
+    "test:crates/spyres-next-star/src/omega_mix.rs::following_coefficients_that_do_not_change_give_the_held_result_bit_for_bit",
+]
+notes = "Implementation and test on lab/2225-real-star, on by default when D_ST_factor > 0; STAR_ST_FOLLOW=0 turns it off. Not converged above a helium core of 0.20 Msun, where halving steps or cells still moves log L by up to 0.034. Measured on one case."
+approval_status = "proposed"
+deferred_issue = "#2394"
+
+[[departures]]
+id = "dep-2395-skye-fitted-branches"
+migration_map_row = "control:eos:Skye_max_gamma_for_liquid"
+batch = "proposed-v030"
+mechanism = "MESA 26.4.1 takes the lower of Skye's liquid and solid free energies at every state (eos/private/skye_coulomb.f90:152), also where one of them is extrapolated far outside its fit (:279-363), so entropy and energy jump at false crossings in hot liquid. The spyres engine takes the liquid below a mean ion coupling of 100 and the solid above 2000, and blends the two finished results over 100 to 115 and 1000 to 2000."
+affected_controls = ["eos.Skye_max_gamma_for_liquid", "eos.Skye_min_gamma_for_solid"]
+affected_outputs = ["lnE", "lnS", "lnPgas"]
+evidence = [
+    "test:crates/spyres-next-eos/tests/skye_phase_gate.rs::across_a_false_crossing_in_helium_the_energy_is_smooth_where_frozen_jumps",
+]
+notes = "Implementation and test on lab/2225-real-star. wd_he_shell_ignition passes the two false crossings that stopped it; every star that already ran to its end keeps every bit. Applies to Skye_solid_mixing_rule = 'PC'; 'Ogata' still takes MESA's own choice."
+approval_status = "proposed"
+deferred_issue = "#2395"
+
+[[departures]]
+id = "dep-2398-accretion-total-energy-form"
+migration_map_row = "control:controls:energy_eqn_option"
+batch = "proposed-v030"
+mechanism = "With energy_eqn_option = 'eps_grav' MESA 26.4.1 books part of the compression below newly added gas as a loss at every step length (eps_mdot in the cells that star/private/adjust_mass.f90:695-760 stretches). The spyres engine solves the total-energy form while a step adds mass. In wd_he_shell_ignition at 2e8 yr the luminosity is 6.48e32 erg/s at the case's step and converges at order 1.3 to 5.92e32; MESA gives 4.00e32 and 4.38e32 at half steps. Helium ignites after 0.376 Msun of accretion, in MESA after 0.399."
+affected_controls = ["controls.energy_eqn_option"]
+affected_outputs = ["log_L", "eps_grav"]
+evidence = [
+    "test:crates/spyres-next-star/tests/accretion_form.rs::with_the_override_off_an_accreting_step_keeps_the_asked_form",
+]
+notes = "Implementation and test on lab/2225-real-star, on by default; STAR_ACCRETE_EPS_GRAV=1 keeps the asked form. Not used in a relax or while mass is lost. Measured on one case, which does not run to its end yet."
+approval_status = "proposed"
+deferred_issue = "#2398"
