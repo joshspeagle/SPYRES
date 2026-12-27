@@ -558,6 +558,19 @@ impl CaseConfig {
         start::parse_pre_ms_start_request(&self.report, &self.config)
     }
 
+    /// Parses the case's `create_initial_model = .true.` request into
+    /// [`spyres_next_star::init_initial_model::InitialModelSpec`]. Returns
+    /// `Ok(None)` when `create_initial_model` is not `.true.`.
+    ///
+    /// # Errors
+    /// Returns a message naming any offending, missing, or unsupported
+    /// control.
+    pub fn initial_model_start(
+        &self,
+    ) -> Result<Option<start::InitialModelStartRequest>, String> {
+        start::parse_initial_model_start_request(&self.report, &self.config)
+    }
+
     /// [`Self::read`], then stops on every refusal whose name is not in
     /// `allow`, and on a name in `allow` that nothing refuses.
     ///

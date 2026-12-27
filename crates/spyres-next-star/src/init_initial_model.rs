@@ -1,0 +1,713 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Adiabatic hydrostatic initial model builder (`build_initial_model`,
+//! `PSerrfunc`, `derivs`, `get_kap_from_rhoT`, `get_TRho_from_PS` in
+//! `star/private/create_initial_model.f90:70-501`, and `init.f90:950-966`).
+//!
+//! Uses a 2D Newton shooting solve in `(Pc, S)` with fourth-order Runge-Kutta
+//! outward integration in pressure to match target mass `M` and radius `R`
+//! down to optical depth `tau = 2/3`. Zero `spyres-star` dependency and zero
+//! process-wide mutable state.
+
+use spyres_chem::{get_composition_info, NuclideCatalog};
+use spyres_const::{
+    BOLTZM, BOLTZ_SIGMA, FOUR_THIRDS_PI, MP, M_SUN, PI, PI4, SECYER,
+    STANDARD_CGRAV, TWO_THIRDS,
+};
+use spyres_eos::{eos_pt_get_t, EosConfig, HelmTable, I_LN_S};
+use spyres_kap::{get_kap_results, KapConfig};
+use spyres_math::{exp10, log, log10};
+use spyres_next_engine::state::{InnerBoundary, SpeciesMajor, State};
+use spyres_next_eos::FastEos;
+
+use crate::error::ToyError as StarError;
+use crate::init_mod::{
+    apply_overrides, LoadedModel, ModHeader, StartOverrides,
+};
+use crate::init_prems::standard_metals_xa;
+use crate::init_zams::resolve_initial_y;
+use crate::species::Species;
+
+const NZMAX: usize = 100_000;
+const TAU_SURFACE: f64 = 2.0 / 3.0;
+const T_MIN_INTEGRATION: f64 = 150.0;
+const EOS_MAX_ITER: usize = 100;
+const EOS_LOG_T_TOL: f64 = 1.0e-6;
+const EOS_OTHER_TOL: f64 = 1.0e-6;
+const EOS_LOG_T_GUESS: f64 = 4.0;
+const FD_REL_STEP: f64 = 0.01;
+const INIT_DT_YR_SEC: f64 = 1.0e-5 * SECYER;
+
+/// Typed inputs for [`build_initial_model`], matching MESA `26.4.1` defaults
+/// (`star/defaults/star_job.defaults:518-559`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct InitialModelSpec {
+    /// Target mass `mass_in_gm_for_create_initial_model` (`g`).
+    pub mass_g: f64,
+    /// Target radius `radius_in_cm_for_create_initial_model` (`cm`).
+    pub radius_cm: f64,
+    /// Initial metallicity `initial_z`.
+    pub initial_z: f64,
+    /// Initial helium mass fraction `initial_y` (`< 0.0` uses
+    /// [`resolve_initial_y`]).
+    pub initial_y: f64,
+    /// Solar metal mixture index `initial_zfracs` (`3` = GS98).
+    pub initial_zfracs: i32,
+    /// `dump_missing_metals_into_heaviest`.
+    pub dump_missing_metals_into_heaviest: bool,
+    /// Integration step accuracy `initial_model_eps` (default `0.05`).
+    pub initial_model_eps: f64,
+    /// Initial guess `center_logP_1st_try_for_create_initial_model`
+    /// (`log10(dyn cm^-2)`, default `10.9`).
+    pub center_log_p_1st_try: f64,
+    /// Initial guess `entropy_1st_try_for_create_initial_model`
+    /// (in units of `k_B / m_p`, default `11.5`).
+    pub entropy_1st_try: f64,
+    /// Maximum Newton tries `max_tries_for_create_initial_model` (default
+    /// `100`).
+    pub max_tries: usize,
+    /// Relative mass tolerance `abs_e01_tolerance_for_create_initial_model`
+    /// (default `1e-4`).
+    pub abs_e01_tol: f64,
+    /// Relative radius tolerance `abs_e02_tolerance_for_create_initial_model`
+    /// (default `1e-4`).
+    pub abs_e02_tol: f64,
+    /// Post-build relax step count `initial_model_relax_num_steps` (default
+    /// `10`).
+    pub relax_num_steps: i64,
+    /// Target network name.
+    pub net_name: String,
+    /// EOS configuration.
+    pub eos_cfg: EosConfig,
+    /// Opacity configuration.
+    pub kap_cfg: KapConfig,
+    /// Optional `&star_job` scalar overrides.
+    pub overrides: StartOverrides,
+}
+
+impl InitialModelSpec {
+    /// Creates an [`InitialModelSpec`] populated with MESA `26.4.1` defaults.
+    #[must_use]
+    pub fn new(mass_g: f64, radius_cm: f64, initial_z: f64) -> Self {
+        Self {
+            mass_g,
+            radius_cm,
+            initial_z,
+            initial_y: -1.0,
+            initial_zfracs: 3,
+            dump_missing_metals_into_heaviest: false,
+            initial_model_eps: 0.05,
+            center_log_p_1st_try: 10.9,
+            entropy_1st_try: 11.5,
+            max_tries: 100,
+            abs_e01_tol: 1.0e-4,
+            abs_e02_tol: 1.0e-4,
+            relax_num_steps: 10,
+            net_name: String::from("basic.net"),
+            eos_cfg: EosConfig::default(),
+            kap_cfg: KapConfig {
+                zbase: initial_z,
+                ..KapConfig::default()
+            },
+            overrides: StartOverrides::default(),
+        }
+    }
+}
+
+struct CompCtx<'a> {
+    ht: &'a HelmTable,
+    spec: &'a InitialModelSpec,
+    chem_id: &'a [usize],
+    xa: &'a [f64],
+    x: f64,
+    z: f64,
+    zbar: f64,
+    xc: f64,
+    xn: f64,
+    xo: f64,
+    xne: f64,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct IntegratedProfile {
+    rg: Vec<f64>,
+    mg: Vec<f64>,
+    pg: Vec<f64>,
+    tg: Vec<f64>,
+    taug: Vec<f64>,
+    lg: Vec<f64>,
+    rhog: Vec<f64>,
+    int_dm_tg: Vec<f64>,
+    mass: f64,
+    radius: f64,
+}
+
+/// Computes the damped 2x2 Newton update `(d_pc, d_s)` for the shooting
+/// residual `e0` using forward finite-difference perturbations `e1`
+/// (`Pc * (1 + FD_REL_STEP)`) and `e2` (`S * (1 + FD_REL_STEP)`)
+/// (`create_initial_model.f90:189-203`).
+///
+/// # Errors
+/// Returns [`StarError::Model`] if the 2x2 Jacobian determinant is zero or
+/// non-finite.
+fn newton_2x2_update(
+    pc0: f64,
+    s0: f64,
+    e0: [f64; 2],
+    e1: [f64; 2],
+    e2: [f64; 2],
+) -> Result<(f64, f64), StarError> {
+    let dpc_fd = FD_REL_STEP * pc0;
+    let ds_fd = FD_REL_STEP * s0;
+    let m11 = (e1[0] - e0[0]) / dpc_fd;
+    let m12 = (e2[0] - e0[0]) / ds_fd;
+    let m21 = (e1[1] - e0[1]) / dpc_fd;
+    let m22 = (e2[1] - e0[1]) / ds_fd;
+    let det = m11 * m22 - m12 * m21;
+    if !det.is_finite() || det == 0.0 {
+        return Err(StarError::Model(format!(
+            "create_initial_model: singular 2x2 Jacobian (det = {det})"
+        )));
+    }
+    let d_pc = -(m22 * e0[0] - m12 * e0[1]) / det;
+    let d_s = -(-m21 * e0[0] + m11 * e0[1]) / det;
+    let step_norm = (d_pc / pc0).abs().max((d_s / s0).abs());
+    let safefac = 1.0 + 10.0 * step_norm;
+    let next_pc = pc0 + d_pc / safefac;
+    let next_s = s0 + d_s / safefac;
+    if !(next_pc.is_finite()
+        && next_pc > 0.0
+        && next_s.is_finite()
+        && next_s > 0.0)
+    {
+        return Err(StarError::Model(format!(
+            "create_initial_model: non-positive or non-finite trial \
+             (Pc={next_pc:e}, S={next_s:e})"
+        )));
+    }
+    Ok((next_pc, next_s))
+}
+
+/// Linearly interpolates the final outward shell to `tau = 2/3` and fills the
+/// luminosity profile `L(m) = L_surf * int_dmT(m) / int_dmT(M)`
+/// (`create_initial_model.f90:363-381`).
+///
+/// # Errors
+/// Returns [`StarError::Model`] if fewer than 2 points were recorded or if the
+/// interpolation denominators are zero or non-finite.
+fn finalize_profile_at_tau_surface(
+    prof: &mut IntegratedProfile,
+) -> Result<(), StarError> {
+    let n = prof.pg.len();
+    if n < 2 {
+        return Err(StarError::Model(
+            "create_initial_model: fewer than 2 integration points".to_owned(),
+        ));
+    }
+    let i = n - 1;
+    let dtau = prof.taug[i] - prof.taug[i - 1];
+    if !dtau.is_finite() || dtau == 0.0 {
+        return Err(StarError::Model(
+            "create_initial_model: zero dtau at photosphere interpolation"
+                .to_owned(),
+        ));
+    }
+    let dp_prev = prof.pg[i] - prof.pg[i - 1];
+    if !dp_prev.is_finite() || dp_prev == 0.0 {
+        return Err(StarError::Model(
+            "create_initial_model: zero dP at photosphere interpolation"
+                .to_owned(),
+        ));
+    }
+    let p_surf =
+        prof.pg[i - 1] + dp_prev * (TAU_SURFACE - prof.taug[i - 1]) / dtau;
+    let frac = (p_surf - prof.pg[i - 1]) / dp_prev;
+    prof.rg[i] = prof.rg[i - 1] + (prof.rg[i] - prof.rg[i - 1]) * frac;
+    prof.mg[i] = prof.mg[i - 1] + (prof.mg[i] - prof.mg[i - 1]) * frac;
+    prof.tg[i] = prof.tg[i - 1] + (prof.tg[i] - prof.tg[i - 1]) * frac;
+    prof.rhog[i] = prof.rhog[i - 1] + (prof.rhog[i] - prof.rhog[i - 1]) * frac;
+    prof.int_dm_tg[i] = prof.int_dm_tg[i - 1]
+        + (prof.int_dm_tg[i] - prof.int_dm_tg[i - 1]) * frac;
+    prof.pg[i] = p_surf;
+    prof.taug[i] = TAU_SURFACE;
+
+    prof.mass = prof.mg[i];
+    prof.radius = prof.rg[i];
+    let teff = prof.tg[i];
+    let teff2 = teff * teff;
+    let lum_surf =
+        PI4 * (prof.radius * prof.radius) * BOLTZ_SIGMA * teff2 * teff2;
+    let int_tot = prof.int_dm_tg[i];
+    if !int_tot.is_finite() || int_tot <= 0.0 {
+        return Err(StarError::Model(format!(
+            "create_initial_model: invalid int_dmT total = {int_tot}"
+        )));
+    }
+    prof.lg.resize(n, 0.0);
+    for k in 0..n {
+        prof.lg[k] = lum_surf * prof.int_dm_tg[k] / int_tot;
+    }
+    Ok(())
+}
+
+/// Converts center-outward integration arrays (skipping the `r=0` origin at
+/// index `0`) into a surface-first engine [`State`] (`create_initial_model.f90:207-238`).
+fn assemble_surface_first_state(
+    prof: &IntegratedProfile,
+    xa: &[f64],
+    initial_z: f64,
+    net_name: &str,
+) -> Result<LoadedModel, StarError> {
+    let nz = prof.pg.len().checked_sub(1).ok_or_else(|| {
+        StarError::Model(
+            "create_initial_model: empty integration profile".to_owned(),
+        )
+    })?;
+    if nz == 0 {
+        return Err(StarError::Model(
+            "create_initial_model: zero non-center zones".to_owned(),
+        ));
+    }
+    let ns = xa.len();
+    let xmstar = prof.mass;
+    if !xmstar.is_finite() || xmstar <= 0.0 {
+        return Err(StarError::Model(format!(
+            "create_initial_model: invalid total mass {xmstar}"
+        )));
+    }
+    let mut ln_rho = Vec::with_capacity(nz);
+    let mut ln_t = Vec::with_capacity(nz);
+    let mut ln_r = Vec::with_capacity(nz);
+    let mut lum = Vec::with_capacity(nz);
+    let mut q = Vec::with_capacity(nz);
+    for k in 0..nz {
+        // Center-outward index skipping origin (`0`): `k=0` is surface
+        // (`prof.pg.len() - 1`), `k=nz-1` is first point off center (`1`).
+        let i = nz - k;
+        ln_rho.push(log(prof.rhog[i]));
+        ln_t.push(log(prof.tg[i]));
+        ln_r.push(log(prof.rg[i]));
+        lum.push(prof.lg[i]);
+        q.push(prof.mg[i] / xmstar);
+    }
+    let mut dm = vec![0.0_f64; nz];
+    dm[nz - 1] = q[nz - 1] * xmstar;
+    for k in 0..nz - 1 {
+        dm[k] = (q[k] - q[k + 1]) * xmstar;
+    }
+    let mut x = SpeciesMajor::zeros(ns, nz);
+    for (s, &val) in xa.iter().enumerate() {
+        x.species_mut(s).fill(val);
+    }
+    let state = State {
+        dm,
+        ln_rho,
+        ln_t,
+        ln_r,
+        lum,
+        vel: None,
+        j_rot: None,
+        x,
+        age: 0.0,
+        dt: 0.0,
+        model_number: 0,
+        inner: InnerBoundary {
+            m: 0.0,
+            r: 0.0,
+            l: 0.0,
+        },
+        fields: Vec::new(),
+    };
+    let header = ModHeader {
+        m_msun: xmstar / M_SUN,
+        model_number: 0,
+        star_age_yr: 0.0,
+        initial_z,
+        n_shells: nz,
+        net_name: net_name.to_owned(),
+        species_count: ns,
+        xmstar: Some(xmstar),
+        ..ModHeader::default()
+    };
+    Ok(LoadedModel {
+        state,
+        header,
+        has_mlt_vc: false,
+        cumulative_energy_error: 0.0,
+        num_retries: 0,
+        dt_next: Some(INIT_DT_YR_SEC),
+        prev_dt: None,
+        prev_mass_g: None,
+        prev_n_shells: None,
+    })
+}
+
+fn get_trho_from_ps(
+    ctx: &CompCtx<'_>,
+    p: f64,
+    s: f64,
+) -> Result<(f64, f64), StarError> {
+    if !p.is_finite() || p <= 0.0 || !s.is_finite() || s <= 0.0 {
+        return Err(StarError::Model(format!(
+            "create_initial_model: invalid (P={p:e}, S={s:e}) in \
+             get_trho_from_ps"
+        )));
+    }
+    let out = eos_pt_get_t(
+        ctx.ht,
+        ctx.chem_id,
+        ctx.xa,
+        log10(p),
+        I_LN_S,
+        log(s),
+        EOS_LOG_T_GUESS,
+        EOS_LOG_T_TOL,
+        EOS_OTHER_TOL,
+        EOS_MAX_ITER,
+        &ctx.spec.eos_cfg,
+    )
+    .map_err(|e| StarError::Model(format!("eos_pt_get_t failed: {e}")))?;
+    Ok((exp10(out.log10_result), out.pt.rho))
+}
+
+fn get_kap_from_rho_t(
+    ctx: &CompCtx<'_>,
+    log_rho: f64,
+    log_t: f64,
+) -> Result<f64, StarError> {
+    // Matches `create_initial_model.f90:435-436`: ignores `lnfree_e` and `eta`.
+    let out = get_kap_results(
+        &ctx.spec.kap_cfg,
+        ctx.zbar,
+        ctx.x,
+        ctx.z,
+        ctx.xc,
+        ctx.xn,
+        ctx.xo,
+        ctx.xne,
+        log_rho,
+        log_t,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+    )
+    .map_err(|e| StarError::Model(format!("kap_get failed: {e}")))?;
+    Ok(out.kap)
+}
+
+fn derivs(
+    ctx: &CompCtx<'_>,
+    p: f64,
+    s: f64,
+    y: [f64; 3],
+) -> Result<[f64; 3], StarError> {
+    let r = y[0];
+    let m = y[1];
+    let (t, rho) = get_trho_from_ps(ctx, p, s)?;
+    let r2 = r * r;
+    let gm = STANDARD_CGRAV * m;
+    let dr_dp = -r2 / (gm * rho);
+    let dm_dp = -PI4 * (r2 * r2) / gm;
+    let dint_dp = dm_dp * t;
+    Ok([dr_dp, dm_dp, dint_dp])
+}
+
+fn ps_errfunc(
+    ctx: &CompCtx<'_>,
+    pc: f64,
+    s: f64,
+) -> Result<(IntegratedProfile, [f64; 2]), StarError> {
+    let eps = ctx.spec.initial_model_eps;
+    let r_try = ctx.spec.radius_cm;
+    let (tc, rhoc) = get_trho_from_ps(ctx, pc, s)?;
+
+    let r1 = 1.0e-2 * r_try * eps.min(0.1);
+    let m1 = FOUR_THIRDS_PI * rhoc * r1 * r1 * r1;
+    let mut p = pc - TWO_THIRDS * PI * STANDARD_CGRAV * rhoc * rhoc * r1 * r1;
+    let int_dm_t1 = m1 * tc;
+    let mut y = [r1, m1, int_dm_t1];
+    let (t1, rho1) = get_trho_from_ps(ctx, p, s)?;
+
+    let mut prof = IntegratedProfile {
+        rg: vec![0.0, r1],
+        mg: vec![0.0, m1],
+        pg: vec![pc, p],
+        tg: vec![tc, t1],
+        taug: vec![1.0e20, 1.0e20],
+        lg: vec![0.0, 0.0],
+        rhog: vec![rhoc, rho1],
+        int_dm_tg: vec![0.0, int_dm_t1],
+        mass: 0.0,
+        radius: 0.0,
+    };
+
+    loop {
+        if prof.pg.len() >= NZMAX {
+            return Err(StarError::Model(format!(
+                "create_initial_model: exceeded NZMAX ({NZMAX}) shells"
+            )));
+        }
+        let d0 = derivs(ctx, p, s, y)?;
+        let d_p = -eps * p.min((y[0] / d0[0]).abs()).min((y[1] / d0[1]).abs());
+        if !d_p.is_finite() || d_p >= 0.0 || p + d_p <= 0.0 {
+            return Err(StarError::Model(format!(
+                "create_initial_model: invalid step dP={d_p:e} at P={p:e}"
+            )));
+        }
+
+        let dy1 = [d0[0] * d_p, d0[1] * d_p, d0[2] * d_p];
+        let y_mid1 = [
+            y[0] + 0.5 * dy1[0],
+            y[1] + 0.5 * dy1[1],
+            y[2] + 0.5 * dy1[2],
+        ];
+        let d1 = derivs(ctx, p + 0.5 * d_p, s, y_mid1)?;
+        let dy2 = [d1[0] * d_p, d1[1] * d_p, d1[2] * d_p];
+        let y_mid2 = [
+            y[0] + 0.5 * dy2[0],
+            y[1] + 0.5 * dy2[1],
+            y[2] + 0.5 * dy2[2],
+        ];
+        let d2 = derivs(ctx, p + 0.5 * d_p, s, y_mid2)?;
+        let dy3 = [d2[0] * d_p, d2[1] * d_p, d2[2] * d_p];
+        let y_end = [y[0] + dy3[0], y[1] + dy3[1], y[2] + dy3[2]];
+        let d3 = derivs(ctx, p + d_p, s, y_end)?;
+        let dy4 = [d3[0] * d_p, d3[1] * d_p, d3[2] * d_p];
+
+        for j in 0..3 {
+            y[j] += (dy1[j] + 2.0 * dy2[j] + 2.0 * dy3[j] + dy4[j]) / 6.0;
+        }
+        p += d_p;
+
+        let (t, rho) = get_trho_from_ps(ctx, p, s)?;
+        let kap = get_kap_from_rho_t(ctx, log10(rho), log10(t))?;
+        let grav = STANDARD_CGRAV * y[1] / (y[0] * y[0]);
+        let tau = kap * p / grav;
+
+        prof.rg.push(y[0]);
+        prof.mg.push(y[1]);
+        prof.pg.push(p);
+        prof.tg.push(t);
+        prof.rhog.push(rho);
+        prof.taug.push(tau);
+        prof.int_dm_tg.push(y[2]);
+        prof.lg.push(0.0);
+
+        if t < T_MIN_INTEGRATION {
+            return Err(StarError::Model(format!(
+                "create_initial_model: temperature too low in integration \
+                 (T = {t:e} K < {T_MIN_INTEGRATION} K)"
+            )));
+        }
+        if tau < TAU_SURFACE {
+            break;
+        }
+    }
+
+    finalize_profile_at_tau_surface(&mut prof)?;
+    let err = [
+        (prof.mass - ctx.spec.mass_g) / ctx.spec.mass_g,
+        (prof.radius - ctx.spec.radius_cm) / ctx.spec.radius_cm,
+    ];
+    Ok((prof, err))
+}
+
+/// Builds an initial adiabatic model matching `(spec.mass_g, spec.radius_cm)`
+/// (`star/private/create_initial_model.f90:70-241`).
+///
+/// # Errors
+/// Returns [`StarError::Model`] on invalid mass/radius/parameters, unknown
+/// species, EOS/opacity failures, or failure to converge within
+/// `spec.max_tries`.
+pub fn build_initial_model(
+    target: &Species,
+    spec: &InitialModelSpec,
+) -> Result<LoadedModel, StarError> {
+    if !spec.mass_g.is_finite() || spec.mass_g <= 0.0 {
+        return Err(StarError::Model(format!(
+            "must set positive mass_in_gm_for_create_initial_model (got {})",
+            spec.mass_g
+        )));
+    }
+    if !spec.radius_cm.is_finite() || spec.radius_cm <= 0.0 {
+        return Err(StarError::Model(format!(
+            "must set positive radius_in_cm_for_create_initial_model (got {})",
+            spec.radius_cm
+        )));
+    }
+    if !spec.initial_model_eps.is_finite() || spec.initial_model_eps <= 0.0 {
+        return Err(StarError::Model(format!(
+            "initial_model_eps must be positive (got {})",
+            spec.initial_model_eps
+        )));
+    }
+    let initial_y = resolve_initial_y(spec.initial_z, spec.initial_y);
+    let initial_h1 = (1.0 - (spec.initial_z + initial_y)).clamp(0.0, 1.0);
+    let x3 = spyres_chem::chem_xsol("he3");
+    let x4 = spyres_chem::chem_xsol("he4");
+    let initial_he3 = initial_y * x3 / (x3 + x4);
+    let initial_he4 = initial_y * x4 / (x3 + x4);
+
+    let catalog = NuclideCatalog::builtin_ref();
+    let chem_id: Vec<usize> = target
+        .names()
+        .iter()
+        .map(|name| {
+            catalog.get_by_name(name).map(|e| e.chem_id).ok_or_else(|| {
+                StarError::Model(format!("unknown isotope {name}"))
+            })
+        })
+        .collect::<Result<_, _>>()?;
+    let xa = standard_metals_xa(
+        &chem_id,
+        catalog,
+        initial_h1,
+        0.0,
+        initial_he3,
+        initial_he4,
+        spec.initial_zfracs,
+        spec.dump_missing_metals_into_heaviest,
+    )?;
+    let comp = get_composition_info(catalog, &chem_id, &xa, true)
+        .map_err(|e| StarError::Model(e.to_string()))?;
+    let (mut xc, mut xn, mut xo, mut xne) = (0.0, 0.0, 0.0, 0.0);
+    for (&cid, &xj) in chem_id.iter().zip(&xa) {
+        match catalog.get_by_id(cid).map(|e| e.z) {
+            Some(6) => xc += xj,
+            Some(7) => xn += xj,
+            Some(8) => xo += xj,
+            Some(10) => xne += xj,
+            _ => {}
+        }
+    }
+    let ht = FastEos::ht()
+        .map_err(|e| StarError::Model(format!("FastEos::ht: {e}")))?;
+    let ctx = CompCtx {
+        ht,
+        spec,
+        chem_id: &chem_id,
+        xa: &xa,
+        x: comp.xh,
+        z: comp.xz,
+        zbar: comp.zbar,
+        xc,
+        xn,
+        xo,
+        xne,
+    };
+
+    let mut pc0 = exp10(spec.center_log_p_1st_try);
+    let mut s0 = (BOLTZM / MP) * spec.entropy_1st_try;
+    let mut converged_profile = None;
+    for _itry in 0..spec.max_tries {
+        let (prof0, e0) = ps_errfunc(&ctx, pc0, s0)?;
+        if e0[0].abs() < spec.abs_e01_tol && e0[1].abs() < spec.abs_e02_tol {
+            converged_profile = Some(prof0);
+            break;
+        }
+        let (_, e1) = ps_errfunc(&ctx, pc0 * (1.0 + FD_REL_STEP), s0)?;
+        let (_, e2) = ps_errfunc(&ctx, pc0, s0 * (1.0 + FD_REL_STEP))?;
+        let (next_pc, next_s) = newton_2x2_update(pc0, s0, e0, e1, e2)?;
+        pc0 = next_pc;
+        s0 = next_s;
+    }
+    let prof = converged_profile.ok_or_else(|| {
+        StarError::Model(format!(
+            "create initial model failed to converge in {} tries",
+            spec.max_tries
+        ))
+    })?;
+    let mut loaded = assemble_surface_first_state(
+        &prof,
+        &xa,
+        spec.initial_z,
+        &spec.net_name,
+    )?;
+    apply_overrides(&mut loaded, &spec.overrides);
+    Ok(loaded)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn newton_2x2_update_matches_exact_linear_system_and_damping() {
+        // Linear system with exact root at (Pc*, S*) = (1.0e11, 1.0e9).
+        let pc0 = 1.0e10;
+        let s0 = 1.0e9;
+        let f = |pc: f64, s: f64| -> [f64; 2] {
+            [2.0e-11 * (pc - 1.0e11), 3.0e-9 * (s - 1.0e9)]
+        };
+        let e0 = f(pc0, s0);
+        let e1 = f(pc0 * (1.0 + FD_REL_STEP), s0);
+        let e2 = f(pc0, s0 * (1.0 + FD_REL_STEP));
+        let (next_pc, next_s) =
+            newton_2x2_update(pc0, s0, e0, e1, e2).expect("update");
+        let d_pc = 9.0e10;
+        let safefac = 1.0 + 10.0 * (d_pc / pc0).abs();
+        let expected_pc = pc0 + d_pc / safefac;
+        assert!((next_pc - expected_pc).abs() <= 1.0e-12 * expected_pc);
+        assert!((next_s - s0).abs() <= 1.0e-12 * s0);
+
+        // Singular Jacobian returns an error.
+        let err =
+            newton_2x2_update(pc0, s0, [1.0, 1.0], [1.0, 1.0], [1.0, 1.0])
+                .unwrap_err();
+        assert!(err.to_string().contains("singular"));
+    }
+
+    #[test]
+    fn finalize_and_assemble_match_tau_interp_and_surface_first_layout() {
+        let mut prof = IntegratedProfile {
+            rg: vec![0.0, 1.0e9, 2.0e9, 3.0e9],
+            mg: vec![0.0, 0.2e31, 0.8e31, 1.2e31],
+            pg: vec![1.0e12, 1.0e11, 2.0e10, 1.0e10],
+            tg: vec![1.0e6, 5.0e5, 3.0e3, 2.0e3],
+            taug: vec![1.0e20, 1.0e20, 1.0, 0.0],
+            lg: vec![0.0; 4],
+            rhog: vec![10.0, 5.0, 1.0e-4, 5.0e-5],
+            int_dm_tg: vec![0.0, 0.5e36, 1.5e36, 2.5e36],
+            mass: 0.0,
+            radius: 0.0,
+        };
+        finalize_profile_at_tau_surface(&mut prof).expect("finalize");
+        // tau=2/3 lies 1/3 of the way from index 2 (tau=1) to index 3 (tau=0).
+        let frac = 1.0 / 3.0;
+        let expected_m = 0.8e31 + frac * 0.4e31;
+        let expected_r = 2.0e9 + frac * 1.0e9;
+        let expected_t = 3.0e3 + frac * (2.0e3 - 3.0e3);
+        assert!((prof.mass - expected_m).abs() <= 1.0e-14 * expected_m);
+        assert!((prof.radius - expected_r).abs() <= 1.0e-14 * expected_r);
+        assert!((prof.tg[3] - expected_t).abs() <= 1.0e-14 * expected_t);
+        assert!((prof.taug[3] - TAU_SURFACE).abs() <= 1.0e-15);
+
+        let loaded = assemble_surface_first_state(
+            &prof,
+            &[0.72, 0.28],
+            0.0001,
+            "basic.net",
+        )
+        .expect("assemble");
+        assert_eq!(loaded.state.n_zones(), 3);
+        assert_eq!(loaded.header.n_shells, 3);
+        assert_eq!(loaded.dt_next, Some(INIT_DT_YR_SEC));
+        let dm_sum: f64 = loaded.state.dm.iter().sum();
+        assert!((dm_sum - expected_m).abs() <= 1.0e-14 * expected_m);
+        // Surface zone (k=0) carries interpolated photosphere radius & T.
+        assert!(
+            (loaded.state.ln_r[0].exp() - expected_r).abs()
+                <= 1.0e-14 * expected_r
+        );
+        assert!(
+            (loaded.state.ln_t[0].exp() - expected_t).abs()
+                <= 1.0e-14 * expected_t
+        );
+        // Inner zone (k=2) carries first non-center point (i=1).
+        assert_eq!(loaded.state.ln_r[2], (1.0e9_f64).ln());
+        assert_eq!(loaded.state.x.species(0), &[0.72; 3]);
+        assert_eq!(loaded.state.x.species(1), &[0.28; 3]);
+    }
+}

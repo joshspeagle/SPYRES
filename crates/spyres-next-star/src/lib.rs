@@ -45,6 +45,7 @@ pub mod eps_mdot;
 pub mod error;
 pub mod glitches;
 pub mod hooks;
+pub mod init_initial_model;
 pub mod init_mod;
 pub mod init_prems;
 pub mod init_zams;

@@ -1606,6 +1606,9 @@ pub const NAMED: &[(&str, &str)] = &[
     ("star_job", "change_initial_net"),
     ("star_job", "new_net_name"),
     ("star_job", "adjust_abundances_for_new_isos"),
+    ("star_job", "create_initial_model"),
+    ("star_job", "mass_in_gm_for_create_initial_model"),
+    ("star_job", "radius_in_cm_for_create_initial_model"),
     ("controls", "lgt_lo_for_set_new_abundances"),
     ("controls", "lgt_hi_for_set_new_abundances"),
     ("kap", "zbase"),
@@ -2421,6 +2424,55 @@ pub fn classify(
                     "adjust_abundances_for_new_isos must be logical",
                 )),
             },
+            "create_initial_model" => match flag(get(name)) {
+                Some(true) => {
+                    let m = real(get("mass_in_gm_for_create_initial_model"));
+                    let r = real(get("radius_in_cm_for_create_initial_model"));
+                    let pos = |x: Option<f64>| {
+                        x.is_some_and(|v| v.is_finite() && v > 0.0)
+                    };
+                    if pos(m) && pos(r) {
+                        Some(Class::Honoured(format!(
+                            "init_initial_model (M={} g, R={} cm; \
+                             create_initial_model.f90:70-501)",
+                            m.unwrap_or_default(),
+                            r.unwrap_or_default(),
+                        )))
+                    } else {
+                        Some(refused(
+                            name,
+                            "create_initial_model requires finite positive \
+                             mass_in_gm_for_create_initial_model and \
+                             radius_in_cm_for_create_initial_model",
+                        ))
+                    }
+                }
+                Some(false) => Some(Class::Inert(
+                    "create_initial_model is false \
+                     (run_star_support.f90:1677)",
+                )),
+                None => Some(refused(
+                    name,
+                    "create_initial_model must be logical",
+                )),
+            },
+            "mass_in_gm_for_create_initial_model"
+            | "radius_in_cm_for_create_initial_model"
+                if flag(get("create_initial_model")) == Some(true) =>
+            {
+                match real(get(name)) {
+                    Some(x) if x.is_finite() && x > 0.0 => {
+                        Some(Class::Honoured(format!(
+                            "{x:e} for create_initial_model \
+                             (create_initial_model.f90:103-116)"
+                        )))
+                    }
+                    _ => Some(refused(
+                        name,
+                        &format!("{name} must be finite and positive"),
+                    )),
+                }
+            }
             n if TAU_FACTOR_CONTROLS.contains(&n) && !at_default(n) => Some(match tau_factor(v) {
                 Err(why) => refused(n, &why),
                 // MESA's exact test (`star/private/atm_support.f90:487`).

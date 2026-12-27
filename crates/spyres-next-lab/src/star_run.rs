@@ -46,6 +46,7 @@ fn is_first_model_of_run(
             crate::intake::start::StartSource::SavedMod { .. }
                 | crate::intake::start::StartSource::Zams { .. }
                 | crate::intake::start::StartSource::PreMs { .. }
+                | crate::intake::start::StartSource::InitialModel { .. }
         )
     )
 }
@@ -256,11 +257,13 @@ pub fn run_with(
             Some(read.judge(&controls)?)
         }
     };
-    // `STAR_START=capture|mod|zams|prems`: default `mod` when `STAR_INLISTS`
-    // loads a `.mod` and `STAR_START_LATE` is off; `capture` otherwise or when
-    // explicitly requested (`STAR_START=capture`, `#2205`).
-    let explicit_start =
-        env.word("STAR_START", &["capture", "mod", "zams", "prems"])?;
+    // `STAR_START=capture|mod|zams|prems|initial_model`: default `mod` when
+    // `STAR_INLISTS` loads a `.mod` and `STAR_START_LATE` is off; `capture`
+    // otherwise or when explicitly requested (`STAR_START=capture`, `#2205`).
+    let explicit_start = env.word(
+        "STAR_START",
+        &["capture", "mod", "zams", "prems", "initial_model"],
+    )?;
     let start_late = env.flag("STAR_START_LATE", false)?;
     let chosen_start = if let Some(s) = explicit_start.as_deref() {
         s
@@ -280,6 +283,9 @@ pub fn run_with(
     if chosen_start == "prems" && case.is_none() {
         return Err("STAR_START=prems requires STAR_INLISTS".into());
     }
+    if chosen_start == "initial_model" && case.is_none() {
+        return Err("STAR_START=initial_model requires STAR_INLISTS".into());
+    }
     if chosen_start == "mod" && start_late {
         return Err("STAR_START_LATE cannot be used with STAR_START=mod".into());
     }
@@ -291,6 +297,12 @@ pub fn run_with(
     if chosen_start == "prems" && start_late {
         return Err(
             "STAR_START_LATE cannot be used with STAR_START=prems".into()
+        );
+    }
+    if chosen_start == "initial_model" && start_late {
+        return Err(
+            "STAR_START_LATE cannot be used with STAR_START=initial_model"
+                .into(),
         );
     }
     let mesa_dir = spyres_utils::resolve_mesa_test_inputs_dir();
@@ -337,6 +349,23 @@ pub fn run_with(
                 note,
             })
         }
+        (Some(c), Some(_)) if chosen_start == "initial_model" => {
+            let req = c.initial_model_start()?.ok_or(
+                "STAR_START=initial_model requires create_initial_model = \
+                 .true.",
+            )?;
+            let note = format!(
+                "initial model (M={} g, R={} cm, Z={}, relax_steps={})",
+                req.spec.mass_g,
+                req.spec.radius_cm,
+                req.spec.initial_z,
+                req.spec.relax_num_steps
+            );
+            Some(crate::intake::start::StartSource::InitialModel {
+                req: Box::new(req),
+                note,
+            })
+        }
         (Some(c), Some(header)) => {
             let note = crate::intake::start::check_capture(
                 Path::new(header),
@@ -366,7 +395,10 @@ pub fn run_with(
         crate::intake::start::StartSource::Capture { note, .. }
         | crate::intake::start::StartSource::SavedMod { note, .. }
         | crate::intake::start::StartSource::Zams { note, .. }
-        | crate::intake::start::StartSource::PreMs { note, .. } => note.clone(),
+        | crate::intake::start::StartSource::PreMs { note, .. }
+        | crate::intake::start::StartSource::InitialModel { note, .. } => {
+            note.clone()
+        }
     });
     let native_start = is_first_model_of_run(start_source.as_ref());
     let native_start_label = match &start_source {
@@ -375,6 +407,9 @@ pub fn run_with(
         }
         Some(crate::intake::start::StartSource::PreMs { .. }) => {
             "STAR_START=prems"
+        }
+        Some(crate::intake::start::StartSource::InitialModel { .. }) => {
+            "STAR_START=initial_model"
         }
         _ => "STAR_START=mod",
     };
@@ -512,12 +547,18 @@ pub fn run_with(
         }
         Some(crate::intake::start::StartSource::Capture { .. })
         | Some(crate::intake::start::StartSource::PreMs { .. })
+        | Some(crate::intake::start::StartSource::InitialModel { .. })
         | None => None,
     };
     let loaded_prems = match &start_source {
         Some(crate::intake::start::StartSource::PreMs { req, .. }) => {
             Some(crate::intake::start::build_and_relax_pre_ms(&cfg, req)?)
         }
+        Some(crate::intake::start::StartSource::InitialModel {
+            req, ..
+        }) => Some(crate::intake::start::build_and_relax_initial_model(
+            &cfg, req,
+        )?),
         _ => None,
     };
     let first_model: u64 = if let Some(lm) = &loaded_mod {
@@ -1390,6 +1431,9 @@ pub fn run_with(
                 Some(crate::intake::start::StartSource::PreMs { .. }) => {
                     "prems".to_owned()
                 }
+                Some(crate::intake::start::StartSource::InitialModel {
+                    ..
+                }) => "initial_model".to_owned(),
                 Some(crate::intake::start::StartSource::Capture { .. })
                 | None => std::fs::read_to_string(dir.join("manifest.toml"))
                     .map_or_else(
@@ -1432,6 +1476,13 @@ pub fn run_with(
         }
         Some(crate::intake::start::StartSource::PreMs { .. }) => {
             record.push(("start_source".into(), "prems".into()));
+            record.push((
+                "start_has_mlt_vc".into(),
+                start_has_mlt_vc.unwrap_or(false).to_string(),
+            ));
+        }
+        Some(crate::intake::start::StartSource::InitialModel { .. }) => {
+            record.push(("start_source".into(), "initial_model".into()));
             record.push((
                 "start_has_mlt_vc".into(),
                 start_has_mlt_vc.unwrap_or(false).to_string(),
@@ -2443,7 +2494,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_SPLIT_STATE", Form::Words(&["parent", "slopes"])),
     (
         "STAR_START",
-        Form::Words(&["capture", "mod", "zams", "prems"]),
+        Form::Words(&["capture", "mod", "zams", "prems", "initial_model"]),
     ),
     ("STAR_TDC", Form::Flag),
     ("STAR_SURFACE", Form::Words(&["photosphere", "cell"])),
