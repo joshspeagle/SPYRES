@@ -13,9 +13,11 @@ and reported as `"n/a (...)"` without substituting synthetic numbers.
 from __future__ import annotations
 
 import dataclasses
+import json
 import math
 import pathlib
 import re
+import sys
 from typing import Any
 
 # Exact gravitational solar mass used in MESA const_def.f90:126 and
@@ -883,6 +885,34 @@ def evaluate_case_dir(
         return CaseCheckResult(case, "n/a", "n/a (not finished)")
 
     hist_path = run_dir / "LOGS" / "history.data"
+    meta_path = run_dir / "case_result.json"
+    if meta_path.is_file():
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            print(
+                f"WARNING: {case}: failed to parse {meta_path}: {exc}",
+                file=sys.stderr,
+            )
+            meta = {}
+        entries = meta.get("history_files") if isinstance(meta, dict) else None
+        if isinstance(entries, list):
+            missing: list[str] = []
+            for raw in entries:
+                if not isinstance(raw, str) or not raw.strip():
+                    continue
+                cand = run_dir / raw.strip()
+                if cand.is_file():
+                    hist_path = cand
+                    break
+                missing.append(raw.strip())
+            else:
+                if missing:
+                    print(
+                        f"WARNING: {case}: case_result.json lists missing "
+                        f"history file(s) {missing} under {run_dir}",
+                        file=sys.stderr,
+                    )
     if not hist_path.is_file():
         hist_path = run_dir / "history.data"
     hist = read_history_columns(hist_path) if hist_path.is_file() else {}
