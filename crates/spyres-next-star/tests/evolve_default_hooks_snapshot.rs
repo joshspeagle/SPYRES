@@ -53,6 +53,13 @@ fn a_plain_evolve_keeps_its_history_bits_through_the_shared_loop() {
         text = text.replacen(&lneu, "", 1);
     }
     assert!(!text.contains("log_lneu"));
+    // The central Ye, added later, taken out the same way.
+    for r in &out.history {
+        let ye = format!(", center_ye: {:?}", r.center_ye);
+        assert!(r.center_ye > 0.0 && text.contains(&ye), "{ye}");
+        text = text.replacen(&ye, "", 1);
+    }
+    assert!(!text.contains("center_ye"));
     eprintln!(
         "snapshot hash {:#018x} over {} bytes, {} steps, stop {}",
         fnv(&text),

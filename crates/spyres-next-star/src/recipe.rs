@@ -85,7 +85,18 @@ pub enum CorrectorPass {
     /// the error, so a run with it takes its steps from a schedule and
     /// stops where the schedule ends; with error control it is refused.
     Response(ResponseCorrector),
+    /// As `HeldD`, run only while the central temperature swings from
+    /// step to step (`#2226`, [`crate::compose::TriggerState`]); the value
+    /// is the `|lambda|` below which a pass counts as calm
+    /// ([`PASS_TRIGGER_LAMBDA`]). The default: a run that never swings
+    /// takes the same steps, bit for bit, as with the pass off.
+    Triggered(f64),
 }
+
+/// The default `|lambda|` of [`CorrectorPass::Triggered`] below which a
+/// pass counts as calm (`#2226`): half the value at which the split
+/// step's lag amplifies a swing (`lambda / (1 - lambda) = 1`).
+pub const PASS_TRIGGER_LAMBDA: f64 = 0.25;
 
 impl CorrectorPass {
     /// Whether a second pass is set up.
@@ -229,7 +240,8 @@ pub struct StarConfig {
     /// `winds.cool_wind_rgb_scheme == None`, [`Self::effective_winds`]
     /// mirrors it automatically.
     pub winds: crate::winds::WindControls,
-    /// The corrector pass ([`CorrectorPass`], default off).
+    /// The corrector pass ([`CorrectorPass`], default
+    /// [`CorrectorPass::Triggered`]).
     pub corrector: CorrectorPass,
     /// Lab gate on [`CorrectorPass::HeldD`] (`#2226`): the second pass
     /// runs only on tries whose first pass leaves the structure's and the
@@ -782,7 +794,7 @@ impl StarConfig {
             burn_lte: false,
             reimers_eta: 0.0,
             winds: crate::winds::WindControls::default(),
-            corrector: CorrectorPass::Off,
+            corrector: CorrectorPass::Triggered(PASS_TRIGGER_LAMBDA),
             mismatch_gate: None,
             surface_half_cell: true,
             surface: crate::surface::Surface::Grey,
@@ -1126,6 +1138,10 @@ impl StarConfig {
         composer.mismatch_gate = self
             .mismatch_gate
             .filter(|_| matches!(self.corrector, CorrectorPass::HeldD));
+        composer.pass_trigger = match self.corrector {
+            CorrectorPass::Triggered(off) if composer.corrector => Some(off),
+            _ => None,
+        };
         composer
     }
 

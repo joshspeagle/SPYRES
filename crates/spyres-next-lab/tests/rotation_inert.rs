@@ -20,7 +20,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use spyres_next_lab::intake::rotation::{
-    model_rotates, INERT_PREFIX, START_KEY,
+    model_rotates, INERT_PREFIX, START_KEY, ZERO_PREFIX,
 };
 use spyres_next_lab::intake::{CaseConfig, Class};
 
@@ -205,6 +205,14 @@ impl Scratch {
     }
     fn read(&self) -> CaseConfig {
         CaseConfig::read(&self.0.join("head"), &inputs()).unwrap()
+    }
+    /// The case without its `D_ES_factor` line, so that nothing but what
+    /// the test sets is a rotation setting.
+    fn without_d_es(self) -> Self {
+        let head = self.0.join("head");
+        let text = std::fs::read_to_string(&head).unwrap();
+        std::fs::write(&head, text.replace("  D_ES_factor = 1\n", "")).unwrap();
+        self
     }
 }
 
@@ -427,4 +435,99 @@ fn extras_that_cannot_be_read_refuse() {
     let c = s.read();
     let why = refused(&c, "d_es_factor").expect("refused");
     assert!(why.contains("cannot be checked"), "{why}");
+}
+
+/// The `&star_job` lines that turn rotation on with omega = 0 everywhere,
+/// as `check_redo`'s inlist does (`inlist_check_redo:29-32`).
+const ZERO_ON: &str =
+    "  change_rotation_flag = .true.\n  new_rotation_flag = .true.\n  \
+                       set_initial_omega = .true.\n  new_omega = 0\n";
+
+fn zero(c: &CaseConfig, name: &str) -> bool {
+    matches!(class_of(c, name), Class::InertByCase(w) if w.starts_with(ZERO_PREFIX))
+}
+
+#[test]
+fn rotation_turned_on_with_omega_zero_everywhere_is_inert() {
+    let c = Scratch::new("zero", ZERO_ON, "", &[]).without_d_es().read();
+    for n in [
+        "change_rotation_flag",
+        "new_rotation_flag",
+        "set_initial_omega",
+    ] {
+        assert!(zero(&c, n), "{n} is {:?}", class_of(&c, n));
+    }
+    // Any other rotation setting keeps the whole rotation refused.
+    let c = Scratch::new("zero_des", ZERO_ON, "", &[]).read();
+    assert!(refused(&c, "d_es_factor").is_some());
+    assert!(refused(&c, "change_rotation_flag").is_some());
+}
+
+#[test]
+fn a_nonzero_omega_target_is_refused_by_its_name() {
+    let job = ZERO_ON.replace("new_omega = 0", "new_omega = 1d-5");
+    let c = Scratch::new("omega_target", &job, "", &[])
+        .without_d_es()
+        .read();
+    let why = refused(&c, "set_initial_omega").expect("refused");
+    assert!(why.contains("new_omega = 0.00001"), "{why}");
+    assert!(refused(&c, "change_rotation_flag").is_some());
+}
+
+#[test]
+fn a_relax_omega_switch_is_refused_by_its_name() {
+    let job = format!("{ZERO_ON}  relax_omega = .true.\n");
+    let c = Scratch::new("relax", &job, "", &[]).without_d_es().read();
+    let why = refused(&c, "relax_omega").expect("refused");
+    assert!(why.contains("relaxes omega"), "{why}");
+    assert!(!zero(&c, "change_rotation_flag"));
+}
+
+#[test]
+fn accreted_angular_momentum_is_refused_by_its_name() {
+    let c = Scratch::new(
+        "accreted_j",
+        ZERO_ON,
+        "  use_accreted_material_j = .true.\n  accreted_material_j = 1d17\n",
+        &[],
+    )
+    .without_d_es()
+    .read();
+    let why = refused(&c, "use_accreted_material_j").expect("refused");
+    assert!(why.contains("accreted_material_j"), "{why}");
+    assert!(refused(&c, "accreted_material_j").is_some());
+    assert!(!zero(&c, "change_rotation_flag"));
+}
+
+#[test]
+fn a_torque_hook_keeps_rotation_with_omega_zero_refused() {
+    let c = Scratch::new(
+        "zero_torque",
+        ZERO_ON,
+        "  use_other_torque = .true.\n",
+        &[],
+    )
+    .without_d_es()
+    .read();
+    let why = refused(&c, "change_rotation_flag").expect("refused");
+    assert!(why.contains("use_other_torque"), "{why}");
+    assert!(refused(&c, "use_other_torque").is_some());
+}
+
+#[test]
+fn a_rotating_start_refuses_rotation_with_omega_zero() {
+    let job = format!(
+        "{ZERO_ON}  load_saved_model = .true.\n  load_model_filename = 'm.mod'\n"
+    );
+    let c = Scratch::new(
+        "zero_start",
+        &job,
+        "",
+        &[("m.mod", &model(0x2C | (1 << 4)))],
+    )
+    .without_d_es()
+    .read();
+    assert!(c.report.refused_keys().contains(START_KEY));
+    let why = refused(&c, "change_rotation_flag").expect("refused");
+    assert!(why.contains("m.mod"), "{why}");
 }

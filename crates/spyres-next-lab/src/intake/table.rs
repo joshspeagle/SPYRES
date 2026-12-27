@@ -198,6 +198,11 @@ fn premix_controls(
                     name,
                     "premixing with time-dependent convection is not built: MESA's premix faces take TDC with the step's start speeds",
                 )
+            } else if text(v.get("controls", "energy_eqn_option", 1)) == "eps_grav" {
+                refused(
+                    name,
+                    "premixing with energy_eqn_option = 'eps_grav' (the local-work form) is not built: premixing changes rho at fixed P against a start rho taken before it",
+                )
             } else {
                 Class::Honoured(
                     "MESA's premixing before each try's mixing: each convective boundary advances a cell at a time, shortest mixing time first, each new cell mixed into the zone at its start P_gas and T until the face inside the boundary stops convecting (evolve.f90:609-620, conv_premix.f90:82-182)"
@@ -536,6 +541,11 @@ pub(crate) const START_ONLY: &[&str] = &[
     "limit_initial_dt",
     "years_for_initial_dt",
     "seconds_for_initial_dt",
+    "relax_initial_mass",
+    "relax_initial_mass_to_remove_h_env",
+    "extra_mass_retained_by_remove_h_env",
+    "new_mass",
+    "lg_max_abs_mdot",
     // Read only when a start model's composition is built: the pre-main-
     // sequence and initial models and set_uniform_initial_composition
     // (run_star_support.f90:1665, 1694, 2232).
@@ -1465,6 +1475,7 @@ fn tdc_control(n: &str, v: &dyn Values) -> Option<Class> {
 /// member of its group (a misspelt name would never match).
 pub const NAMED: &[(&str, &str)] = &[
     ("controls", "calculate_brunt_b"),
+    ("controls", "accrete_same_as_surface"),
     ("controls", "gradt_excess_f1"),
     ("controls", "okay_to_reduce_gradt_excess"),
     ("controls", "d_dsi_factor"),
@@ -2429,6 +2440,17 @@ pub fn classify(
         }
         if let Some(c) = gradr_sticky_controls(name, v, cfg) {
             return Some(c);
+        }
+        if name == "accrete_same_as_surface"
+            && flag(get("accrete_same_as_surface")) == Some(false)
+            && flag(v.get("star_job", "relax_initial_mass", 1)) == Some(true)
+        {
+            return Some(refused(
+                name,
+                "mass-adding relax_initial_mass requires \
+                 accrete_same_as_surface = .true.; custom accretion \
+                 composition is not supported",
+            ));
         }
         if matches!(
             name,

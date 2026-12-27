@@ -22,6 +22,22 @@
 //! A torque hook (`use_other_torque`, `use_other_torque_implicit`) acts
 //! only with rotation (`solve_omega_mix.f90:81, 201`); a case that names
 //! one asks for rotation, so it keeps every rotation setting refused.
+//!
+//! Rotation turned on with omega = 0 everywhere (slice S2, step 1): when
+//! the only trigger is `change_rotation_flag` or
+//! `change_initial_rotation_flag` with `new_rotation_flag`, no setting adds
+//! angular momentum ([`am_source`]: a nonzero omega target, any
+//! `relax_*omega*` or `relax_*surface_rotation_v`, accreted `j`), every
+//! other rotation setting is at its default and the start carries no
+//! rotation, then omega stays 0 on every face and is the exact solution:
+//! `fp = ft = 1` at `w = 0` (`hydro_rotation.f90:774-800`), every
+//! rotational diffusion coefficient and torque vanishes, and the mass
+//! change carries `j_rot = 0` (`adjust_mass.f90:430-432, 1173-1190`). The
+//! engine runs such a case without rotation, and the trigger settings are
+//! inert with that reason ([`ZERO_PREFIX`]): MESA's rotation terms are the
+//! identity there, so nothing they do is dropped. A setting that adds
+//! angular momentum in a case that turns rotation on is refused by its
+//! own name.
 
 use std::path::Path;
 
@@ -36,6 +52,35 @@ pub const START_KEY: &str = "start_carries_rotation";
 
 /// Prefix of the reason of every setting made inert here.
 pub const INERT_PREFIX: &str = "acts only with rotation, which never turns on";
+
+/// Prefix of the reason of every setting inert as rotation with omega = 0
+/// everywhere.
+pub const ZERO_PREFIX: &str = "rotation on with omega = 0 everywhere";
+
+/// The `&star_job` switches that set omega, each with the target that
+/// must be zero for omega to stay 0 (`run_star_support.f90:2138-2190`).
+const OMEGA_SETS: &[(&str, &str)] = &[
+    ("set_omega", "new_omega"),
+    ("set_initial_omega", "new_omega"),
+    ("set_surface_rotation_v", "new_surface_rotation_v"),
+    ("set_initial_surface_rotation_v", "new_surface_rotation_v"),
+    ("set_omega_div_omega_crit", "new_omega_div_omega_crit"),
+    (
+        "set_initial_omega_div_omega_crit",
+        "new_omega_div_omega_crit",
+    ),
+];
+
+/// The `&star_job` relax switches (`run_star_support.f90:2593-2654`),
+/// refused by name whenever rotation turns on, whatever their target.
+const RELAX: &[&str] = &[
+    "relax_omega",
+    "relax_initial_omega",
+    "relax_omega_div_omega_crit",
+    "relax_initial_omega_div_omega_crit",
+    "relax_surface_rotation_v",
+    "relax_initial_surface_rotation_v",
+];
 
 /// `&controls` members MESA reads only while `rotation_flag` is on, with
 /// where.
@@ -73,6 +118,8 @@ const CONTROLS: &[(&str, &str)] = &[
     ("surf_omega_div_omega_crit_tol", "evolve.f90:824"),
     ("rotational_mdot_kh_fac", "evolve.f90:824, 839"),
     ("rotational_mdot_boost_fac", "evolve.f90:824, 840"),
+    ("use_accreted_material_j", "adjust_mass.f90:430-432, 1175"),
+    ("accreted_material_j", "adjust_mass.f90:430-432, 1178-1184"),
 ];
 
 /// `&star_job` members that act only while `rotation_flag` is on, or only
@@ -219,6 +266,15 @@ fn number(v: &dyn Values, name: &str) -> f64 {
 /// item names the settings and the MESA lines. Empty when nothing does.
 #[must_use]
 pub fn triggers(v: &dyn Values) -> Vec<String> {
+    let mut on = flag_triggers(v);
+    on.extend(other_triggers(v));
+    on
+}
+
+/// The triggers that only switch the flag on:
+/// `change_rotation_flag` or `change_initial_rotation_flag` with
+/// `new_rotation_flag` (`run_star_support.f90:2131-2134`).
+fn flag_triggers(v: &dyn Values) -> Vec<String> {
     let mut on = Vec::new();
     if flag(v, "new_rotation_flag") {
         for c in ["change_rotation_flag", "change_initial_rotation_flag"] {
@@ -229,6 +285,13 @@ pub fn triggers(v: &dyn Values) -> Vec<String> {
             }
         }
     }
+    on
+}
+
+/// Every trigger but [`flag_triggers`]: a near-ZAMS target, a torque
+/// hook, a rotation call in the extras.
+fn other_triggers(v: &dyn Values) -> Vec<String> {
+    let mut on = Vec::new();
     for (switch, steps, target, at) in NEAR_ZAMS {
         let armed = if *steps {
             number(v, switch) > 0.0
@@ -265,6 +328,72 @@ pub fn triggers(v: &dyn Values) -> Vec<String> {
     on
 }
 
+/// Why setting `name` of `group` adds angular momentum (makes omega
+/// nonzero), if it does: a switch of [`OMEGA_SETS`] on with a nonzero
+/// target, a switch of [`RELAX`] on, or `use_accreted_material_j` on.
+#[must_use]
+pub fn am_source(v: &dyn Values, group: &str, name: &str) -> Option<String> {
+    match group {
+        "star_job" => {
+            if let Some((_, target)) =
+                OMEGA_SETS.iter().find(|(s, _)| *s == name)
+            {
+                let x = number(v, target);
+                return (flag(v, name) && x != 0.0).then(|| {
+                    format!(
+                        "sets omega from {target} = {x}, not zero \
+                         (run_star_support.f90:2138-2190)"
+                    )
+                });
+            }
+            (RELAX.contains(&name) && flag(v, name)).then(|| {
+                "relaxes omega towards a target \
+                 (run_star_support.f90:2593-2654)"
+                    .to_owned()
+            })
+        }
+        "controls" => (name == "use_accreted_material_j" && flag(v, name))
+            .then(|| {
+                "gives accreted material the angular momentum \
+                 accreted_material_j (adjust_mass.f90:1175-1190)"
+                    .to_owned()
+            }),
+        _ => None,
+    }
+}
+
+/// Whether rotation turns on with omega = 0 everywhere (module
+/// documentation): the flag triggers only, no [`am_source`], and every
+/// other rotation setting at its default.
+#[must_use]
+pub fn zero_rotation(v: &dyn Values) -> bool {
+    if flag_triggers(v).is_empty() || !other_triggers(v).is_empty() {
+        return false;
+    }
+    let tables = [("controls", CONTROLS), ("star_job", STAR_JOB)];
+    tables.iter().all(|(group, table)| {
+        table.iter().all(|(name, _)| {
+            am_source(v, group, name).is_none()
+                && (zero_ok(group, name) || v.at_default(group, name, 1))
+        })
+    })
+}
+
+/// The settings a zero-rotation case may set: the flag triggers and the
+/// omega switches with their targets (checked zero by [`am_source`]).
+fn zero_ok(group: &str, name: &str) -> bool {
+    group == "star_job"
+        && (matches!(
+            name,
+            "change_rotation_flag"
+                | "change_initial_rotation_flag"
+                | "new_rotation_flag"
+                | "new_omega"
+                | "new_surface_rotation_v"
+                | "new_omega_div_omega_crit"
+        ) || OMEGA_SETS.iter().any(|(s, _)| *s == name))
+}
+
 /// Where MESA reads `name` of `group` only with rotation, if it does.
 fn rotation_only(group: &str, name: &str) -> Option<&'static str> {
     let table = match group {
@@ -287,6 +416,28 @@ pub(crate) fn classify(
         return None;
     }
     let on = triggers(v);
+    if !on.is_empty() && zero_rotation(v) {
+        return Some(Class::InertByCase(format!(
+            "{ZERO_PREFIX} ({at}): {}; no setting adds angular momentum and \
+             the start is checked to carry none, so omega = 0 is exact \
+             (fp = ft = 1, hydro_rotation.f90:774-800; no rotational mixing \
+             or torque; j_rot = 0 through mass change, adjust_mass.f90:430-432) \
+             and the engine runs without rotation",
+            on.join("; ")
+        )));
+    }
+    if !on.is_empty() {
+        if let Some(why) = am_source(v, group, name) {
+            return Some(Class::Refused {
+                key: name.to_owned(),
+                why: format!(
+                    "{why}, in a case that turns rotation on: {}; the engine \
+                     does not evolve rotation",
+                    on.join("; ")
+                ),
+            });
+        }
+    }
     Some(if on.is_empty() {
         Class::InertByCase(format!(
             "{INERT_PREFIX} ({at}): no change_rotation_flag or \
@@ -353,16 +504,17 @@ pub fn model_rotates(path: &Path) -> Result<bool, String> {
 /// setting made inert here refused again, by name.
 pub fn refuse_rotating_start(report: &mut Report, what: &str) {
     for l in &mut report.lines {
-        if let Class::InertByCase(why) = &l.class {
-            if why.starts_with(INERT_PREFIX) {
-                l.class = Class::Refused {
-                    key: l.name.clone(),
-                    why: format!(
-                        "acts only with rotation, and the start carries it \
-                         ({what}); the engine does not evolve rotation"
-                    ),
-                };
-            }
+        let Class::InertByCase(why) = &l.class else {
+            continue;
+        };
+        if why.starts_with(INERT_PREFIX) || why.starts_with(ZERO_PREFIX) {
+            l.class = Class::Refused {
+                key: l.name.clone(),
+                why: format!(
+                    "acts only with rotation, and the start carries it \
+                     ({what}); the engine does not evolve rotation"
+                ),
+            };
         }
     }
     if !report.lines.iter().any(|l| l.name == START_KEY) {

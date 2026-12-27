@@ -468,10 +468,22 @@ fn decision4_saved_mod_validation_and_refusals() {
         "&star_job\n  load_saved_model = .true.\n  load_model_filename = 'ok.mod'\n  change_initial_z = .true.\n  new_z = 0.01\n/\n",
         "change_initial_z",
     );
+    // relax_initial_mass runs from a saved model, but not without its
+    // target: MESA's default new_mass = -1 is no mass.
+    let p = tmp.join("inlist_relax");
+    std::fs::write(
+        &p,
+        "&star_job\n  load_saved_model = .true.\n  load_model_filename = 'ok.mod'\n  relax_initial_mass = .true.\n/\n&controls\n/\n",
+    )
+    .expect("write");
+    let err = CaseConfig::read(&p, &mesa)
+        .err()
+        .expect("relax_initial_mass without new_mass must be refused");
+    assert!(err.to_string().contains("new_mass"), "{err}");
     check_refused(
-        "relax",
-        "&star_job\n  load_saved_model = .true.\n  load_model_filename = 'ok.mod'\n  relax_initial_mass = .true.\n/\n",
-        "relax_initial_mass",
+        "relax_z",
+        "&star_job\n  load_saved_model = .true.\n  load_model_filename = 'ok.mod'\n  relax_initial_z = .true.\n/\n",
+        "relax_initial_z",
     );
     check_refused(
         "near_zams_nonzero",

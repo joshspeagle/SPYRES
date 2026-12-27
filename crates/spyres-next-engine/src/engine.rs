@@ -871,6 +871,11 @@ pub struct Engine<P: MathPolicy, R: Recipe<P>, E: Extras> {
     poisoned: Option<String>,
     /// Whether the current try follows a rejected or failed one.
     retrying: bool,
+    /// The shared microphysics and products at the start of the current
+    /// step, put back before every retry so that a retry starts from what
+    /// the first try started from (a rejected try's last iterate would
+    /// otherwise stay in the kept zones, `#2225`). Reused between steps.
+    step_start: (Derived, StepProducts),
     /// Structure solves run so far in the current try. Only the first
     /// starts from the integrator's prediction; a later one (a corrector
     /// pass) starts from the trial state the earlier passes left.
@@ -1019,6 +1024,7 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             past: Vec::new(),
             poisoned: None,
             retrying: false,
+            step_start: (Derived::default(), StepProducts::default()),
             structure_solves: 0,
             x_low: Vec::new(),
             layout,
@@ -1668,6 +1674,10 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
                 last_cause: plan.last_cause.clone(),
             });
         }
+        if !plan.attempted {
+            self.step_start.0.clone_from(&self.derived);
+            self.step_start.1.clone_from(&self.products);
+        }
         plan.attempted = true;
         plan.mark = self.work;
         self.work.record(WorkEvent::Try, 1);
@@ -1676,8 +1686,10 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
         // data and predictor trust that belong to its abandoned state.
         self.retrying = plan.retried > 0;
         if self.retrying {
-            // The derived data belong to the abandoned try's state.
-            self.derived.invalidate();
+            // The derived data and products of the abandoned try are
+            // replaced by those the step started with.
+            self.derived.clone_from(&self.step_start.0);
+            self.products.clone_from(&self.step_start.1);
         }
         match self.attempt(plan.dt) {
             Ok(terms) => Ok(TryResult::Finished(terms)),

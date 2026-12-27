@@ -208,6 +208,18 @@ pub struct Composer {
     /// the step by more than this fraction ([`Composer::after_structure`]).
     /// `None` runs the pass every try.
     pub mismatch_gate: Option<f64>,
+    /// The swing trigger on the plain corrector pass (`#2226`,
+    /// [`crate::recipe::CorrectorPass::Triggered`]): with `corrector` and
+    /// no `response`, the second pass of a try runs only while
+    /// [`TriggerState`] says so; the value is the `|lambda|` below which
+    /// calm passes are counted. `None`: the pass runs every try.
+    pub pass_trigger: Option<f64>,
+    /// The trigger's memory ([`TriggerMem`]), shared by clones.
+    pub trigger: Arc<Mutex<TriggerMem>>,
+    /// The burn weights `dm |eps_nuc|` of the try's first pass and the
+    /// burn-weighted `ln T` at each burn and structure solve of the try,
+    /// for the trigger's `lambda`.
+    trigger_track: Mutex<(Vec<f64>, Vec<f64>)>,
     /// MESA's operator-split burn of the hot cells (`op_split_burn`,
     /// [`crate::opsplit`]): the first pass of each try burns them alone
     /// first, and the coupled solve then has no burn terms in them.
@@ -452,7 +464,137 @@ impl Clone for Composer {
         c.xa_limits = self.xa_limits;
         c.bdf2 = self.bdf2;
         c.mismatch_gate = self.mismatch_gate;
+        c.pass_trigger = self.pass_trigger;
+        c.trigger = Arc::clone(&self.trigger);
         c
+    }
+}
+
+/// Sign changes in a row of the central temperature's step change after
+/// which the swing trigger turns the corrector pass on, and calm passes in
+/// a row after which it turns it off ([`TriggerState`], `#2226`).
+pub const TRIGGER_COUNT: f64 = 3.0;
+
+/// What the swing trigger ([`Composer::pass_trigger`], `#2226`) carries
+/// from one accepted step to the next (and a restart must keep): the
+/// step's central `ln T`, its change from the step before, the sign
+/// changes of that change in a row, the calm passes in a row, and whether
+/// the next step runs the pass.
+///
+/// A swing of the operator splitting shows as the central temperature
+/// going up and down on alternate steps. The trigger turns the pass on
+/// after [`TRIGGER_COUNT`] sign changes in a row, and off after as many
+/// passes in a row whose `lambda` (the second pass's move of the
+/// burn-weighted `ln T` over the first pass's miss) stayed below its value
+/// with no sign change: a pass with `lambda` near 0.5 or above is needed,
+/// since the split step's lag then amplifies the swing
+/// (`lambda / (1 - lambda) >= 1`).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct TriggerState {
+    /// The step's central `ln T` (0 before the first step of a run).
+    pub tc: f64,
+    /// Its change from the step before.
+    pub dtc: f64,
+    /// Sign changes of `dtc` in a row.
+    pub flips: f64,
+    /// Passes in a row with `|lambda|` below the trigger's value and no
+    /// sign change.
+    pub calm: f64,
+    /// Whether the next step runs the pass.
+    pub on: bool,
+}
+
+impl TriggerState {
+    /// The change to central `ln T` `tc` and the sign changes in a row;
+    /// none on the first step of a run.
+    fn change(self, tc: f64) -> (f64, f64) {
+        #[allow(clippy::float_cmp)] // exactly the default: never written
+        let dtc = if self.tc == 0.0 { 0.0 } else { tc - self.tc };
+        let flips = if self.dtc * dtc < 0.0 {
+            self.flips + 1.0
+        } else {
+            0.0
+        };
+        (dtc, flips)
+    }
+
+    /// After the first structure solve of a try from the accepted state
+    /// `self`, with central `ln T` `tc`: whether the second pass runs, and
+    /// the try's state.
+    #[must_use]
+    pub fn first(self, tc: f64) -> (bool, Self) {
+        let (dtc, flips) = self.change(tc);
+        let go = self.on || self.flips >= TRIGGER_COUNT;
+        let calm = if go { self.calm } else { 0.0 };
+        (
+            go,
+            Self {
+                tc,
+                dtc,
+                flips,
+                calm,
+                on: go,
+            },
+        )
+    }
+
+    /// After the second structure solve of a try from the accepted state
+    /// `self`, whose first solve left `try_state`, with central `ln T`
+    /// `tc` and the pass's `lambda`; `off` is the trigger's value.
+    #[must_use]
+    pub fn second(
+        self,
+        try_state: Self,
+        tc: f64,
+        lambda: f64,
+        off: f64,
+    ) -> Self {
+        let (dtc, flips) = self.change(tc);
+        let calm = if lambda.abs() < off && flips == 0.0 {
+            try_state.calm + 1.0
+        } else {
+            0.0
+        };
+        Self {
+            tc,
+            dtc,
+            flips,
+            calm,
+            on: calm < TRIGGER_COUNT,
+        }
+    }
+}
+
+/// The swing trigger's memory: the last accepted step's state and the
+/// current try's, keyed by the try's end age. The try's state becomes the
+/// accepted one when the next try starts at that age, and is dropped
+/// otherwise (the try was rejected).
+#[derive(Debug, Clone, Default)]
+pub struct TriggerMem {
+    /// The last accepted step's state.
+    pub committed: TriggerState,
+    /// The current try's end age and state.
+    pub pending: Option<(f64, TriggerState)>,
+    /// The current try's end age, `age + dt` as the engine commits it.
+    end: f64,
+}
+
+impl TriggerMem {
+    /// A try from `age` (s) with step `dt` (s) begins: the previous try's
+    /// state is accepted if it ended at `age`, and dropped otherwise.
+    pub fn begin(&mut self, age: f64, dt: f64) {
+        #[allow(clippy::float_cmp)] // the committed end age, bit for bit
+        if let Some((end, s)) = self.pending.take() {
+            if end == age {
+                self.committed = s;
+            }
+        }
+        self.end = age + dt;
+    }
+
+    /// Records the current try's state.
+    pub fn record(&mut self, s: TriggerState) {
+        self.pending = Some((self.end, s));
     }
 }
 
@@ -603,6 +745,9 @@ impl Composer {
             bdf2: false,
             increments: Mutex::new(Increments::default()),
             mismatch_gate: None,
+            pass_trigger: None,
+            trigger: Arc::new(Mutex::new(TriggerMem::default())),
+            trigger_track: Mutex::new((Vec::new(), Vec::new())),
             op_split: None,
             burn_composition: true,
             mix_composition: true,
@@ -753,6 +898,15 @@ impl Composer {
         if let Ok(mut m) = self.changes.lock() {
             *m = (None, None);
         }
+        if let Ok(mut p) = self.passes.lock() {
+            *p = None;
+        }
+    }
+
+    /// After a rejected try: drops the corrector's pass record. A redo
+    /// repeats the try at the same `age` and `dt`, and the record would
+    /// make its first pass a second one.
+    pub fn on_reject(&self) {
         if let Ok(mut p) = self.passes.lock() {
             *p = None;
         }
@@ -1045,7 +1199,10 @@ impl Composer {
                 os.burn(state, dt, work)?;
             }
         }
-        if self.response.is_none() && self.mismatch_gate.is_none() {
+        if self.response.is_none()
+            && self.mismatch_gate.is_none()
+            && self.pass_trigger.is_none()
+        {
             return self.solve_n::<P>(state, a, dt, work);
         }
         #[allow(clippy::float_cmp)]
@@ -1075,6 +1232,12 @@ impl Composer {
         if !second {
             t.go = false;
             t.pass = 0;
+            if self.pass_trigger.is_some() {
+                self.trigger
+                    .lock()
+                    .map_err(|_| err("poisoned trigger memory".into()))?
+                    .begin(state.age, dt);
+            }
         }
         drop(t);
         let burn = self.solve_n::<P>(state, a, dt, work)?;
@@ -1880,6 +2043,20 @@ impl Composer {
                 }
                 let edge = (1..nz).rev().find(|&k| a[k] == 0.0).unwrap_or(0);
                 crate::diag::set_core_edge(edge);
+                if let (Some(_), Some(m)) = (self.pass_trigger, memo.as_ref()) {
+                    let mut g = self
+                        .trigger_track
+                        .lock()
+                        .map_err(|_| err("poisoned trigger memory".into()))?;
+                    if !second {
+                        g.0 = (0..nz)
+                            .map(|k| state.dm[k] * m.eps[k][0].abs())
+                            .collect();
+                        g.1.clear();
+                    }
+                    let v = weighted_mean(&g.0, &ln_t);
+                    g.1.push(v);
+                }
                 if let (Some(r), Some(m)) = (self.response, memo.as_ref()) {
                     self.record_response(
                         r, m, state, a, &dt_r, &ln_rho, &ln_t,
@@ -2331,6 +2508,38 @@ impl Composer {
         Ok(())
     }
 
+    /// Whether the transport pass of `state` over `dt` (s) is a second pass
+    /// that the swing trigger does not run. It is then marked skipped
+    /// ([`Composer::take_skipped`]), and the transport must leave
+    /// everything as the first pass did: the mixing it would form again
+    /// (convective boundaries, face coefficients) sets the next mesh.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError`] when the pass memory is poisoned.
+    pub fn trigger_skips(
+        &self,
+        state: &State,
+        dt: f64,
+    ) -> Result<bool, EngineError> {
+        if self.pass_trigger.is_none() || !self.later_pass(state, dt) {
+            return Ok(false);
+        }
+        let mut t = self
+            .response_try
+            .lock()
+            .map_err(|_| err("poisoned response memory".into()))?;
+        if t.go {
+            return Ok(false);
+        }
+        t.skipped = true;
+        if let Ok(mut se) = self.split_error.lock() {
+            *se = 0.0; // no splitting estimate for a skipped pass
+        }
+        self.safeguards.record(|s| s.response_skipped += 1);
+        Ok(true)
+    }
+
     /// Whether the last pass was skipped by the response corrector
     /// ([`Composer::advance`]); reading clears it.
     pub fn take_skipped(&self) -> bool {
@@ -2358,6 +2567,9 @@ impl Composer {
         &self,
         trial: &mut State,
     ) -> Result<bool, EngineError> {
+        if let Some(off) = self.pass_trigger {
+            self.trigger_step(trial, off)?;
+        }
         let Some(r) = self.response else {
             if let Some(m0) = self.mismatch_gate {
                 self.gate::<P>(trial, m0)?;
@@ -2640,6 +2852,53 @@ impl Composer {
         Ok(())
     }
 
+    /// The swing trigger ([`Composer::pass_trigger`]) after a structure
+    /// solve of `trial`: after the first, whether the second pass runs;
+    /// after the second, the pass's `lambda` from the burn-weighted `ln T`
+    /// (rate and solved values in turn). Either records the try's state.
+    fn trigger_step(&self, trial: &State, off: f64) -> Result<(), EngineError> {
+        let mut tr = self
+            .trigger_track
+            .lock()
+            .map_err(|_| err("poisoned trigger memory".into()))?;
+        if tr.0.len() != trial.n_zones() || tr.1.is_empty() {
+            return Ok(());
+        }
+        let v = weighted_mean(&tr.0, &trial.ln_t);
+        tr.1.push(v);
+        let tc = trial.ln_t.last().copied().unwrap_or(0.0);
+        let mut g = self
+            .trigger
+            .lock()
+            .map_err(|_| err("poisoned trigger memory".into()))?;
+        let c = g.committed;
+        let (s, lambda) = match tr.1.as_slice() {
+            [_, _] => {
+                let (go, s) = c.first(tc);
+                self.response_try
+                    .lock()
+                    .map_err(|_| err("poisoned response memory".into()))?
+                    .go = go;
+                (s, f64::NAN)
+            }
+            [t0, t1, _, t2] => {
+                let lambda = (t2 - t1) / (t1 - t0);
+                let try_state = g.pending.map_or(c, |p| p.1);
+                (c.second(try_state, tc, lambda, off), lambda)
+            }
+            _ => return Ok(()),
+        };
+        g.record(s);
+        crate::diag::set(
+            "pass_trigger",
+            format!(
+                "dtc {:+.3e} flips {} calm {} on {} lambda {lambda:+.3}",
+                s.dtc, s.flips, s.calm, s.on
+            ),
+        );
+        Ok(())
+    }
+
     /// The lab gate ([`Composer::mismatch_gate`]) after the first
     /// structure solve of a try: the structure's nuclear energy over the
     /// step, `dt sum dm eps_nuc` with the network at `trial`'s `rho`, `T`
@@ -2773,9 +3032,116 @@ impl Composer {
     }
 }
 
+/// `sum w x / sum w`.
+fn weighted_mean(w: &[f64], x: &[f64]) -> f64 {
+    let (mut a, mut b) = (0.0, 0.0);
+    for (wi, xi) in w.iter().zip(x) {
+        a += wi * xi;
+        b += wi;
+    }
+    a / b
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Accepted steps with central `ln T` `tcs` through the trigger
+    /// (first solves only, every try accepted); the pass decision of each.
+    fn trigger_run(tcs: &[f64]) -> Vec<bool> {
+        let mut m = TriggerMem::default();
+        let mut age = 0.0;
+        tcs.iter()
+            .map(|&tc| {
+                m.begin(age, 1.0);
+                let (go, s) = m.committed.first(tc);
+                m.record(s);
+                age += 1.0;
+                go
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_trigger_fires_after_the_third_change_of_sign_not_the_second() {
+        // Changes +, -, + : two sign changes; the step after them keeps
+        // the pass off.
+        let two = trigger_run(&[18.0, 18.1, 18.05, 18.12, 18.13]);
+        assert!(two.iter().all(|g| !g), "{two:?}");
+        // +, -, +, - : the third change, at the fifth state; the pass
+        // runs from the next try on.
+        let three = trigger_run(&[18.0, 18.1, 18.05, 18.12, 18.06, 18.07]);
+        assert_eq!(three, [false, false, false, false, false, true]);
+        // Growth without a change of sign never fires.
+        let grow = trigger_run(&[18.0, 18.1, 18.3, 18.7, 19.5, 21.0]);
+        assert!(grow.iter().all(|g| !g), "{grow:?}");
+    }
+
+    #[test]
+    fn the_first_step_of_a_run_counts_no_change() {
+        let (go, s) = TriggerState::default().first(18.0);
+        assert!(!go);
+        assert_eq!((s.dtc, s.flips), (0.0, 0.0));
+        // A fall on the next step is not a sign change against the
+        // first step's zero.
+        let (_, s2) = s.first(17.9);
+        assert_eq!(s2.flips, 0.0);
+    }
+
+    #[test]
+    fn the_pass_stays_on_through_one_small_lambda_and_stops_after_three() {
+        let on = TriggerState {
+            tc: 18.0,
+            dtc: 0.01,
+            flips: 0.0,
+            calm: 0.0,
+            on: true,
+        };
+        let mut c = on;
+        let mut seen = Vec::new();
+        for lambda in [0.1, 0.4, 0.1, 0.1, 0.1] {
+            let (go, t) = c.first(c.tc + 0.01);
+            assert!(go);
+            c = c.second(
+                t,
+                c.tc + 0.01,
+                lambda,
+                crate::recipe::PASS_TRIGGER_LAMBDA,
+            );
+            seen.push((c.calm, c.on));
+        }
+        assert_eq!(
+            seen,
+            [
+                (1.0, true),
+                (0.0, true),
+                (1.0, true),
+                (2.0, true),
+                (3.0, false)
+            ]
+        );
+        // A sign change keeps it on whatever lambda says.
+        let (_, t) = on.first(on.tc - 0.01);
+        let s =
+            on.second(t, on.tc - 0.01, 0.0, crate::recipe::PASS_TRIGGER_LAMBDA);
+        assert_eq!((s.flips, s.calm, s.on), (1.0, 0.0, true));
+    }
+
+    #[test]
+    fn a_rejected_try_leaves_the_trigger_state_untouched() {
+        let mut m = TriggerMem::default();
+        m.begin(0.0, 1.0);
+        let (_, s) = m.committed.first(18.0);
+        m.record(s);
+        m.begin(1.0, 1.0); // accepted: the try ended at 1.0
+        let accepted = m.committed;
+        assert_eq!(accepted, s);
+        let (_, r) = m.committed.first(18.5);
+        m.record(r); // this try is rejected ...
+        m.begin(1.0, 0.5); // ... and retried from the same age
+        assert_eq!(m.committed, accepted);
+        assert_eq!(m.pending, None);
+    }
     use spyres_next_num::Exact;
 
     /// A star of `nz` cells, outer cells refined geometrically as under the

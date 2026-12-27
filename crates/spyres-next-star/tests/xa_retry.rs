@@ -124,7 +124,7 @@ fn second_step(sum_limit: f64, dt_yr: f64, drop_past: bool) -> StarEngine {
 }
 
 #[test]
-fn a_composition_rejection_cuts_the_step_and_the_retry_restarts_from_fresh_microphysics(
+fn a_composition_rejection_cuts_the_step_and_the_retry_matches_a_first_try_of_the_cut_step(
 ) {
     // A second step of 9.7e6 yr is rejected once and accepted at 4.85e6 yr.
     let mut rejected = second_step(SUM_LIMIT, 9.7e6, false);
@@ -136,12 +136,10 @@ fn a_composition_rejection_cuts_the_step_and_the_retry_restarts_from_fresh_micro
     let mut loose = second_step(f64::INFINITY, 9.7e6, false);
     assert_eq!(accepted_dt(&mut loose), 9.7e6 * YEAR);
     assert_eq!(loose.retries().solve, 0);
-    // The retry re-evaluates the microphysics at the start state (the
-    // abandoned try left derived data of its own state), so it differs from
-    // a first try of the cut step, which starts from the microphysics held
-    // from the last accepted step, with or without past steps to predict
-    // from. Before `#2225` a retry after a failed solve kept them and
-    // matched that first try bit for bit.
+    // The retry starts from the microphysics the step started with (the
+    // abandoned try's derived data are replaced by them), so it matches a
+    // first try of the cut step bit for bit, with or without past steps to
+    // predict from (`#2225`).
     let first = |drop_past| {
         let mut e = second_step(SUM_LIMIT, 4.85e6, drop_past);
         assert_eq!(accepted_dt(&mut e), dt);
@@ -150,7 +148,7 @@ fn a_composition_rejection_cuts_the_step_and_the_retry_restarts_from_fresh_micro
     };
     let (untrusted, trusted) = (first(true), first(false));
     assert_eq!(differing(&untrusted, &trusted), 0);
-    assert_ne!(differing(&bits(rejected.state()), &trusted), 0);
+    assert_eq!(differing(&bits(rejected.state()), &trusted), 0);
 }
 
 #[test]

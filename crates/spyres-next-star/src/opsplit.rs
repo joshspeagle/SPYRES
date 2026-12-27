@@ -34,15 +34,11 @@
 //! neutrinos are integrated over the burn ([`OpSplitSettings::neu`],
 //! `#2347`).
 //!
-//! A cell whose burn reaches `burn_steps_hard_limit` at
-//! [`TOLERANCE_FACTOR`] is burned once more from its start at
-//! [`FALLBACK_TOLERANCE_FACTOR`] (`#2348`, `#2349`): the absolute
-//! tolerance `eps odescal` can sit above a quasi-equilibrium neutron
-//! abundance, and the clamp of a negative abundance to `1e-30` then puts a
-//! kink into the trial states that stalls the integrator's step-size
-//! control (see [`FALLBACK_TOLERANCE_FACTOR`]). A cell that reaches the
-//! cap at both factors leaves a truncated burn in the try, which the
-//! timestep limits always reject with MESA's documented retry
+//! A cell whose burn from the rate time reaches
+//! [`RESTART_AFTER_STEPS`](spyres_next_net::split_burn::RESTART_AFTER_STEPS)
+//! is burned again from MESA's first substep (`#2368`). A cell that then
+//! reaches `burn_steps_hard_limit` leaves a truncated burn in the try,
+//! which the timestep limits always reject with MESA's documented retry
 //! (`num_burn_solver_steps hard limit`, `star/private/timestep.f90:
 //! 383-424`; [`crate::mesa_limits`]); MESA's own `netint` keeps the
 //! truncated burn (`net/private/net_burn_support.f90:146-150`), so its
@@ -56,8 +52,7 @@ use spyres_next_engine::error::EngineError;
 use spyres_next_engine::state::{SpeciesMajor, State};
 use spyres_next_net::provider::CompiledNetwork;
 use spyres_next_net::split_burn::{
-    BurnedCell, NeuLoss, SplitBurnControls, SplitBurner,
-    FALLBACK_TOLERANCE_FACTOR, TOLERANCE_FACTOR,
+    BurnedCell, NeuLoss, SplitBurnControls, SplitBurner, TOLERANCE_FACTOR,
 };
 use spyres_next_num::{CostCounters, Exact, MathPolicy as _, WorkEvent};
 
@@ -114,14 +109,16 @@ pub struct SplitTry {
     pub max_dln_ye: f64,
     /// Per cell, MESA's `burn_num_iters`: the accepted integrator steps of
     /// the burn kept (0 outside `cells`), and `burn_steps_hard_limit + 1`
-    /// for a cell whose burn reached the cap at both tolerance factors, so
+    /// for a cell whose burn reached the cap, so
     /// that `check_burn_steps_limit` sees it above the hard limit.
     pub num_iters: Vec<usize>,
-    /// Cells burned a second time at [`FALLBACK_TOLERANCE_FACTOR`].
-    pub fallback_cells: usize,
-    /// Cells whose burn reached the cap at both factors: the try holds a
-    /// truncated burn and must not be accepted.
+    /// Cells whose burn reached the cap: the try holds a truncated burn
+    /// and must not be accepted.
     pub capped_cells: usize,
+    /// Cells whose burn from the rate time started again from MESA's
+    /// first substep ([`spyres_next_net::split_burn::RESTART_AFTER_STEPS`],
+    /// `#2368`).
+    pub restarted_cells: usize,
 }
 
 impl SplitTry {
@@ -169,10 +166,7 @@ impl OpSplit {
     }
 
     /// Burns cell `k` (start mass fractions `x`, `(ln T, ln rho)` at the
-    /// start) over `dt` at [`TOLERANCE_FACTOR`]; when that burn reaches the
-    /// step cap, burns it again from the same start at
-    /// [`FALLBACK_TOLERANCE_FACTOR`] and returns that burn with the capped
-    /// one, whose work was spent too.
+    /// start) over `dt` at [`TOLERANCE_FACTOR`].
     fn burn_cell(
         &self,
         burner: &SplitBurner,
@@ -180,25 +174,18 @@ impl OpSplit {
         (ln_t, ln_rho): (f64, f64),
         k: usize,
         dt: f64,
-    ) -> Result<(BurnedCell, Option<BurnedCell>), EngineError> {
-        let burn = |factor: f64| {
-            let c = SplitBurnControls {
-                eps: self.settings.burn.eps * factor,
-                odescal: self.settings.burn.odescal * factor,
-                ..self.settings.burn
-            };
-            burner
-                .burn(x, ln_t, ln_rho, dt, &c, None, self.settings.neu)
-                .map_err(|e| EngineError::Component {
-                    component: "star-op-split-burn",
-                    message: format!("zone {k}: {e}"),
-                })
+    ) -> Result<BurnedCell, EngineError> {
+        let c = SplitBurnControls {
+            eps: self.settings.burn.eps * TOLERANCE_FACTOR,
+            odescal: self.settings.burn.odescal * TOLERANCE_FACTOR,
+            ..self.settings.burn
         };
-        let first = burn(TOLERANCE_FACTOR)?;
-        if !first.capped {
-            return Ok((first, None));
-        }
-        Ok((burn(FALLBACK_TOLERANCE_FACTOR)?, Some(first)))
+        burner
+            .burn(x, ln_t, ln_rho, dt, &c, None, self.settings.neu)
+            .map_err(|e| EngineError::Component {
+                component: "star-op-split-burn",
+                message: format!("zone {k}: {e}"),
+            })
     }
 
     /// Burns the cells of `state` at or above `min_t` alone for `dt` at
@@ -207,11 +194,9 @@ impl OpSplit {
     /// integrator steps of the cells are counted in `work` as
     /// [`WorkEvent::BurnSubsteps`].
     ///
-    /// A cell that reaches `burn_steps_hard_limit` is burned again from
-    /// its start at [`FALLBACK_TOLERANCE_FACTOR`]; the work of both burns
-    /// is counted. A cell that reaches it again keeps the truncated burn
-    /// and is counted in [`SplitTry::capped_cells`], for the limits to
-    /// reject the try.
+    /// A cell that reaches `burn_steps_hard_limit` keeps the truncated
+    /// burn and is counted in [`SplitTry::capped_cells`], for the limits
+    /// to reject the try.
     ///
     /// # Errors
     /// A cell whose burn fails otherwise stops the run, as MESA's
@@ -259,15 +244,15 @@ impl OpSplit {
                     dt,
                 )
             })
-            .collect::<Result<Vec<(BurnedCell, Option<BurnedCell>)>, _>>()?;
+            .collect::<Result<Vec<BurnedCell>, _>>()?;
         let mut avg_eps = vec![0.0; nz];
         let mut avg_eps_neu = vec![0.0; nz];
         let mut num_iters = vec![0; nz];
         let (mut max_steps, mut max_integrator_steps) = (0, 0);
         let (mut evals, mut eos_calls, mut substeps) = ((0, 0), 0, 0);
-        let (mut fallback_cells, mut capped_cells) = (0, 0);
+        let (mut capped_cells, mut restarted_cells) = (0, 0);
         let mut max_dln_ye = 0.0_f64;
-        for (&k, (o, wasted)) in hot.iter().zip(&outs) {
+        for (&k, o) in hot.iter().zip(&outs) {
             for (s, v) in o.cell.x_end.iter().enumerate() {
                 state.x.species_mut(s)[k] = *v;
             }
@@ -281,21 +266,18 @@ impl OpSplit {
             };
             max_steps = max_steps.max(o.cell.accepted);
             max_integrator_steps = max_integrator_steps.max(o.steps);
-            for b in std::iter::once(o).chain(wasted) {
-                substeps += b.steps;
-                evals = (evals.0 + b.evals.0, evals.1 + b.evals.1);
-                eos_calls += b.eos_calls;
-                max_dln_ye = max_dln_ye.max(b.max_dln_ye);
-            }
-            fallback_cells += usize::from(wasted.is_some());
+            substeps += o.steps;
+            evals = (evals.0 + o.evals.0, evals.1 + o.evals.1);
+            eos_calls += o.eos_calls;
+            max_dln_ye = max_dln_ye.max(o.max_dln_ye);
+            restarted_cells += usize::from(o.restarted);
         }
-        if fallback_cells > 0 && crate::diag::enabled() {
+        if restarted_cells > 0 && crate::diag::enabled() {
             crate::diag::set(
-                "split_fallback",
+                "split_restart",
                 format!(
-                    "{fallback_cells} cell(s) burned again at tolerance \
-                     factor {FALLBACK_TOLERANCE_FACTOR}, {capped_cells} \
-                     capped at both"
+                    "{restarted_cells} cell(s) burned again from MESA's \
+                     first substep"
                 ),
             );
         }
@@ -320,8 +302,8 @@ impl OpSplit {
             eos_calls,
             max_dln_ye,
             num_iters,
-            fallback_cells,
             capped_cells,
+            restarted_cells,
         };
         Ok(())
     }

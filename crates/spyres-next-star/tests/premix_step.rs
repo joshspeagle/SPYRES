@@ -82,8 +82,8 @@ fn start() -> State {
     }
 }
 
-/// [`start`] under the default convection without predictive mixing,
-/// premixing on or off.
+/// [`start`] under the default convection without predictive mixing, in
+/// MESA's dedt energy form, premixing on or off.
 fn engine(premix: bool) -> StarEngine {
     engine_with(premix, EnergyForm::TotalEnergy)
 }
@@ -94,6 +94,10 @@ fn engine_with(premix: bool, form: EnergyForm) -> StarEngine {
     // MESA's premixing and predictive mixing exclude each other; this
     // crate's default runs predictive mixing.
     cfg.predictive.sets.clear();
+    // Premixing runs only with MESA's dedt energy form.
+    cfg.start_energy = spyres_next_star::recipe::StartEnergy::Held;
+    cfg.energy_form = spyres_next_star::physics::EnergyForm::TotalEnergy;
+    cfg.time_centered_local_work = false;
     cfg.premix = premix.then_some(PremixSettings { heating: true });
     cfg.energy_form = form;
     let micro = Micro::new(&cfg).expect("microphysics");

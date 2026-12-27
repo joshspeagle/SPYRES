@@ -125,6 +125,9 @@ pub struct RelaxEdit {
     pub state: Option<State>,
     /// A cap on the next step (s).
     pub max_dt: Option<f64>,
+    /// External mass-change rate (`Msun yr^-1`, positive for accretion,
+    /// negative for loss; `0.0` clears it).
+    pub mass_change_msun_yr: Option<f64>,
 }
 
 /// What [`RelaxOp::check`] decides.
@@ -182,6 +185,12 @@ pub trait RelaxOp {
     fn finish(&mut self, cfg: &mut StarConfig) -> Result<(), String> {
         let _ = cfg;
         Ok(())
+    }
+
+    /// The next step (`dt_next`, s) restored after the relax ends when
+    /// `restore_at_end` is true; defaults to `start_dt`.
+    fn post_dt(&self, _relax_dt: f64, start_dt: f64) -> f64 {
+        start_dt
     }
 
     /// Physics MESA has during this relax that this engine leaves out,
@@ -268,6 +277,7 @@ impl StarHooks for Driver<'_> {
         self.pending = StepEdit {
             state: edit.state,
             max_dt: edit.max_dt,
+            mass_change_msun_yr: edit.mass_change_msun_yr,
         };
         let end = match action {
             RelaxAction::KeepGoing
@@ -472,12 +482,13 @@ pub fn relax<P: MathPolicy>(
     }
     // An operation that ends with a change to the state (as
     // `relax_mass_scale` sets the mass exactly, `relax.f90:2307-2310`).
+    let out_dt = out.final_state.dt;
     let mut final_state =
         driver.pending.state.take().unwrap_or(out.final_state);
     if ctl.restore_at_end {
         final_state.age = age;
         final_state.model_number = model;
-        final_state.dt = dt;
+        final_state.dt = driver.op.post_dt(out_dt, dt);
     }
     let mut end_cfg = cfg.clone();
     driver

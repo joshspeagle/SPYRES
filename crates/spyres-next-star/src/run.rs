@@ -881,7 +881,7 @@ pub fn mesa_log_lneu(dm: &[f64], eps_neu: &[f64], eps_neu_nuc: &[f64]) -> f64 {
 }
 
 /// History column names, in file order.
-pub const COLUMNS: [&str; 23] = [
+pub const COLUMNS: [&str; 24] = [
     "model_number",
     "star_age",
     "log_dt",
@@ -905,7 +905,38 @@ pub const COLUMNS: [&str; 23] = [
     "tri_alpha",
     "fe_core_mass",
     "fe_core_infall",
+    "center_ye",
 ];
+
+/// MESA's `center_avg_value_dq` (`controls.defaults`, `1d-8`): the
+/// fraction of the mass from the centre over which `center_ye` averages.
+const CENTER_AVG_VALUE_DQ: f64 = 1e-8;
+
+/// MESA's `center_ye` (`report.f90:188`, `center_value(s, s% ye)`,
+/// `star_utils.f90:1210-1229`): the `dq`-weighted mean of the cells' `Ye`
+/// ([`crate::glitches::ye`], `zbar / abar`) over the innermost
+/// [`CENTER_AVG_VALUE_DQ`] of the mass `mass` (g), in MESA's order; for a
+/// central cell holding more than that fraction, the central cell's `Ye`
+/// up to rounding.
+fn center_ye(species: &Species, state: &State, mass: f64) -> f64 {
+    let az: Vec<(f64, f64)> = (0..species.n())
+        .map(|j| (species.a()[j], species.z()[j]))
+        .collect();
+    let (mut sum_x, mut sum_dq) = (0.0, 0.0);
+    for k in (0..state.n_zones()).rev() {
+        let x: Vec<f64> = (0..species.n()).map(|j| state.x.get(j, k)).collect();
+        let dq = state.dm[k] / mass;
+        let dx = crate::glitches::ye(&x, &az) * dq;
+        if sum_dq + dq >= CENTER_AVG_VALUE_DQ {
+            sum_x += dx * (CENTER_AVG_VALUE_DQ - sum_dq) / dq;
+            sum_dq = CENTER_AVG_VALUE_DQ;
+            break;
+        }
+        sum_x += dx;
+        sum_dq += dq;
+    }
+    sum_x / sum_dq
+}
 
 /// One history row (years, solar units, base-10 logarithms).
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -978,6 +1009,8 @@ pub struct HistoryRow {
     /// [`crate::report::Report::fe_core_infall`] `* 1e-5`, matching
     /// `history.f90:2130-2131`); `0.0` without velocities or infall.
     pub fe_core_infall: f64,
+    /// MESA's `center_ye` ([`center_ye`]).
+    pub center_ye: f64,
     /// When the mixing table gives `mass_conv_core`
     /// ([`crate::recipe::StarConfig::core_definition`]), the face
     /// definition of `mass_conv_core` (Msun), written as the extra column
@@ -1268,6 +1301,7 @@ impl HistoryRow {
             tri_alpha: category_l(2),
             fe_core_mass: 0.0,
             fe_core_infall: 0.0,
+            center_ye: center_ye(species, state, mass),
             mass_conv_core_end: None,
             mass_conv_env_end: None,
             conv_mx: None,
@@ -1340,6 +1374,7 @@ impl HistoryRow {
             f(self.tri_alpha),
             f(self.fe_core_mass),
             f(self.fe_core_infall),
+            f(self.center_ye),
         ]
         .into_iter()
         .chain(self.mass_conv_core_end.map(f))
@@ -1883,6 +1918,25 @@ pub fn wind_mass_rate_with<P: MathPolicy>(
         accreted_x: x.iter().map(|v| v / sum).collect(),
         accreted_j: 0.0,
     }))
+}
+
+/// Builds a [`MassRate`] from a prescribed rate in `Msun yr^-1` using the
+/// normalized surface composition of `s`; `0.0` returns `None`.
+pub(crate) fn mass_rate_from_msun_yr(
+    mass_change_msun_yr: f64,
+    s: &State,
+) -> Option<MassRate> {
+    if mass_change_msun_yr == 0.0 {
+        return None;
+    }
+    let n = s.x.n_species();
+    let x: Vec<f64> = (0..n).map(|i| s.x.get(i, 0)).collect();
+    let sum: f64 = x.iter().sum();
+    Some(MassRate {
+        mdot: mass_change_msun_yr * (M_SUN / YEAR),
+        accreted_x: x.iter().map(|v| v / sum).collect(),
+        accreted_j: 0.0,
+    })
 }
 
 /// [`wind_mass_rate_with`] under [`Exact`], the engine's policy.
@@ -2483,7 +2537,7 @@ fn step_checked<'h>(
     species: &Species,
     ctl: crate::report::ReportControls,
     cap: Option<f64>,
-    redos: &mut u64,
+    redos: &mut Redos,
     mut hooks: Option<&mut (dyn crate::hooks::StarHooks + 'h)>,
 ) -> Result<StepOutcome, spyres_next_engine::EngineError> {
     use spyres_next_engine::engine::{Prepared, TryResult, TryVerdict};
@@ -2514,7 +2568,7 @@ fn step_checked<'h>(
                         );
                         match stops.check(&m, crate::stops::Phase::Try) {
                             Ok(crate::stops::Verdict::Redo(_)) => {
-                                *redos += 1;
+                                redos.stop += 1;
                                 (
                                     0.5 * plan.dt(),
                                     RetryCause::Hook {
@@ -2550,6 +2604,7 @@ fn step_checked<'h>(
                                         return engine.commit(plan, acceptance)
                                     }
                                     crate::hooks::TryAction::Redo => {
+                                        redos.hook += 1;
                                         engine.repeat_try(
                                             &mut plan, REDO_LIMIT,
                                         )?;
@@ -2573,6 +2628,16 @@ fn step_checked<'h>(
         };
         engine.roll_back(&mut plan, dt, cause)?;
     }
+}
+
+/// Redos of a run's steps, by who asked.
+#[derive(Debug, Clone, Copy, Default)]
+struct Redos {
+    /// `compare_to_target`'s, which roll the try back with half its step
+    /// ([`RunOutput::redos`]).
+    stop: u64,
+    /// The case hooks' ([`RunOutput::hook_redos`]).
+    hook: u64,
 }
 
 /// MESA's `redo_limit` at its default (`star/defaults/controls.defaults:9089`):
@@ -2855,7 +2920,7 @@ pub(crate) fn evolve_core(
         run_stops(cfg, &micro.net.species, xc_stop)?
     };
     let mut cum_e_err = 0.0;
-    let mut redos = 0;
+    let mut redos = Redos::default();
     let mut steps = Vec::new();
     let t_run = Instant::now();
     let stop_kind;
@@ -3130,7 +3195,11 @@ pub(crate) fn evolve_core(
             stop = why;
             break;
         }
-        if !edit.is_empty() {
+        if let Some(mc) = edit.mass_change_msun_yr {
+            let rate = mass_rate_from_msun_yr(mc, engine.state());
+            engine.set_mass_rate(rate)?;
+        }
+        if edit.state.is_some() || edit.max_dt.is_some() {
             // The hook's change to the accepted state, put in through the
             // engine's own snapshot and restore so every input of the next
             // step is defined again (`Engine::restore`).
@@ -3201,8 +3270,8 @@ pub(crate) fn evolve_core(
         wall_s: t_run.elapsed().as_secs_f64(),
         moved_cells: engine.moved_cells(),
         startup,
-        redos,
-        hook_redos: engine.redos(),
+        redos: redos.stop,
+        hook_redos: redos.hook,
         eval_backoffs: engine.eval_backoffs(),
         ending,
         smooth_blur_bypassed: micro.eos.smooth_blur_bypassed(),
@@ -3314,5 +3383,61 @@ mod inner_boundary_tests {
                 assert!(msg.contains(tok), "{label}: missing {tok} in {msg}");
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod center_ye_tests {
+    use super::*;
+    use spyres_next_engine::state::InnerBoundary;
+
+    /// Three cells, surface first: h1, he4 and fe56 (Ye 1, 1/2, 26/56).
+    fn state(dm: [f64; 3], x: [[f64; 3]; 3]) -> (Species, State) {
+        let sp = Species::new(
+            vec!["h1".into(), "he4".into(), "fe56".into()],
+            vec![1.0, 4.0, 56.0],
+            vec![1.0, 2.0, 26.0],
+        )
+        .expect("species");
+        let mut xs = SpeciesMajor::zeros(3, 3);
+        for (k, xk) in x.iter().enumerate() {
+            for (j, v) in xk.iter().enumerate() {
+                xs.set(j, k, *v);
+            }
+        }
+        let s = State {
+            dm: dm.to_vec(),
+            ln_rho: vec![0.0; 3],
+            ln_t: vec![0.0; 3],
+            ln_r: vec![0.0; 3],
+            lum: vec![0.0; 3],
+            vel: None,
+            j_rot: None,
+            x: xs,
+            age: 0.0,
+            dt: 1.0,
+            model_number: 0,
+            inner: InnerBoundary::default(),
+            fields: Vec::new(),
+        };
+        (sp, s)
+    }
+
+    /// `#2225`: a central cell above `center_avg_value_dq` gives its own
+    /// `Ye` (26/56 for pure fe56, to rounding); central cells below it
+    /// are averaged by mass up to it, as MESA's `center_value` does.
+    #[test]
+    fn center_ye_is_the_central_cells_ye_averaged_over_1e_minus_8_of_the_mass()
+    {
+        let pure = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+        let (sp, s) = state([0.5, 0.25, 0.25], pure);
+        let ye = center_ye(&sp, &s, 1.0);
+        assert!((ye - 26.0 / 56.0).abs() <= 4.0 * f64::EPSILON, "{ye}");
+        // Central cell 4e-9 of the mass (fe56), the next 0.5 (he4): the
+        // mean over 1e-8 weighs fe56 by 0.4 and he4 by 0.6.
+        let (sp, s) = state([0.5 - 4e-9, 0.5, 4e-9], pure);
+        let ye = center_ye(&sp, &s, 1.0);
+        let want = 0.4 * 26.0 / 56.0 + 0.6 * 0.5;
+        assert!((ye - want).abs() <= 1e-12, "{ye} against {want}");
     }
 }

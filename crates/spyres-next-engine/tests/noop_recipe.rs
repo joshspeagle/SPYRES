@@ -753,10 +753,10 @@ fn a_retry_after_a_rejected_try_never_hands_transport_stale_microphysics() {
     // Shared refreshes of three providers over NZ zones: one at
     // construction; per try one at the Newton iterate (residual and
     // Jacobian in one pass) and one at the end of the try (the solve
-    // changed the trial); and in the retry one more before transport, after
-    // the reset marked the data stale. The first try's transport reads the
-    // construction refresh.
-    let refreshes = 1 + 2 + (1 + 2);
+    // changed the trial). The retry's transport reads the data the step
+    // started with, put back after the rejection, as the first try's
+    // transport reads the construction refresh.
+    let refreshes = 1 + 2 + 2;
     assert_eq!(e.work().provider_zones, refreshes * 3 * NZ as u64);
 }
 

@@ -977,6 +977,16 @@ impl Component for ConvectiveMixing {
         }
     }
 
+    /// The composer's pass record ([`crate::compose::Composer::on_reject`])
+    /// and the first pass's diffusion coefficients: a redo repeats the try
+    /// at the same `age` and `dt`.
+    fn on_reject(&mut self) {
+        if let Some(c) = &self.composer {
+            c.on_reject();
+        }
+        self.first_pass = None;
+    }
+
     fn restore(&mut self, data: &[f64]) -> Result<(), String> {
         match &self.composer {
             Some(c) => c.restore(data),

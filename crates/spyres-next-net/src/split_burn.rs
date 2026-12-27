@@ -160,19 +160,6 @@ pub fn burn_cell(
 /// estimate, their difference, was small.
 pub const TOLERANCE_FACTOR: f64 = 0.03;
 
-/// The tolerance factor of a cell's second burn after its first, at
-/// [`TOLERANCE_FACTOR`], reached `max_steps` (`#2348`, `#2349`): `eps` and
-/// `odescal` are MESA's times this. On the last stage of
-/// `20M_pre_ms_to_core_collapse` one cell reached the 250-step cap at
-/// [`TOLERANCE_FACTOR`] and finished in 27 steps at this factor: with the
-/// absolute tolerance `eps odescal` above the cell's quasi-equilibrium
-/// neutron abundance (`9e-14` against `4e-14`), accepted states ended with
-/// a slightly negative neutron abundance, the clamp to `1e-30` (MESA's,
-/// `net/private/net_burn.f90:404`) put a kink into the right-hand side of
-/// the trial states, and the extrapolation converged too slowly for the
-/// step-size control, which then cycled between `2e-6` and `2e-5` s.
-pub const FALLBACK_TOLERANCE_FACTOR: f64 = 0.01;
-
 /// The first substep of a star's split burn (`#2348`) as a fraction of the
 /// cell's rate time `min_i max(Y_i, odescal) / |dY_i/dt|`, small enough that a
 /// cell whose composition was just mixed out of equilibrium resolves its
@@ -180,6 +167,27 @@ pub const FALLBACK_TOLERANCE_FACTOR: f64 = 0.01;
 /// of its previous burn, carried over, does not: on `cburn_inward` it
 /// left `burn_avg_epsnuc` errors of up to `1e-2` of the largest).
 pub const FIRST_SUBSTEP_FRACTION: f64 = 1e-6;
+
+/// MESA's first substep of a burn (s), `stptry = max(start * 1d-10,
+/// 1d-16)` with `start = 0` (`net/private/net_burn.f90:242`), from which
+/// [`SplitBurner::burn`] starts a cell again after
+/// [`RESTART_AFTER_STEPS`] (`#2368`).
+pub const STPTRY: f64 = 1e-16;
+
+/// Steps after which a burn from [`FIRST_SUBSTEP_FRACTION`] of the rate
+/// time starts again from [`STPTRY`] (`#2368`). The start at a fraction of
+/// the rate time is the engine's departure (`#2348`); the restart returns
+/// to MESA's own start. From the rate time the step-size control of a few
+/// cells cycles and takes hundreds of steps where the factors around take
+/// 21 to 29: two cells of the 20M stage did so at fractions `1e-6`,
+/// `1e-10` and `1e-12` of the rate time with `ln T` shifted by up to
+/// `1e-3` (282 to 1399 steps), and no fraction was free of it. From
+/// [`STPTRY`] the same two cells took at most 31 steps over 45 starts each
+/// (`ln T` shifts up to `3e-3`, factors `1` to `0.003`); that is measured,
+/// not shown to hold in general. No cell of 11 `cburn_inward` and 50 20M
+/// burns took more than 37 steps from the rate time, so 60 restarts only
+/// the cycling cells, at a cost of 60 wasted steps each.
+pub const RESTART_AFTER_STEPS: usize = 60;
 
 /// `|Delta ln Ye|` since the last equation-of-state call above which a
 /// cell's degeneracy is taken from a new call ([`SplitBurner`], `#2349`).
@@ -238,6 +246,9 @@ pub struct BurnedCell {
     /// (`net/private/net_burn_support.f90:146-150`). It is never the
     /// result of an accepted step (`#2348`).
     pub capped: bool,
+    /// The burn from the rate time reached [`RESTART_AFTER_STEPS`] and
+    /// the cell was burned again from [`STPTRY`] (`#2368`).
+    pub restarted: bool,
 }
 
 /// The degeneracy of a cell as its electron fraction changes: `eta` and
@@ -463,11 +474,47 @@ impl SplitBurner {
     /// seconds at fixed `ln T` and `ln rho`, starting from the substep
     /// `h0` (s), or from [`FIRST_SUBSTEP_FRACTION`] of the cell's rate
     /// time when `None`, booking the reaction neutrinos as `neu` says.
+    /// A burn from the rate time that reaches [`RESTART_AFTER_STEPS`]
+    /// steps starts again from MESA's [`STPTRY`] with the full
+    /// `ctl.max_steps` (`#2368`); [`BurnedCell::steps`] and
+    /// [`BurnedCell::evals`] then count both burns.
     ///
     /// # Errors
     /// The integrator's or the network's failure, as text.
-    #[allow(clippy::too_many_lines, clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments)]
     pub fn burn(
+        &self,
+        x: &[f64],
+        ln_t: f64,
+        ln_rho: f64,
+        dt: f64,
+        ctl: &SplitBurnControls,
+        h0: Option<f64>,
+        neu: NeuLoss,
+    ) -> Result<BurnedCell, String> {
+        if h0.is_some() || ctl.max_steps <= RESTART_AFTER_STEPS {
+            return self.burn_once(x, ln_t, ln_rho, dt, ctl, h0, neu);
+        }
+        let first = SplitBurnControls {
+            max_steps: RESTART_AFTER_STEPS,
+            ..*ctl
+        };
+        let a = self.burn_once(x, ln_t, ln_rho, dt, &first, None, neu)?;
+        if !a.capped {
+            return Ok(a);
+        }
+        let mut b =
+            self.burn_once(x, ln_t, ln_rho, dt, ctl, Some(STPTRY), neu)?;
+        b.steps += a.steps;
+        b.evals = (b.evals.0 + a.evals.0, b.evals.1 + a.evals.1);
+        b.eos_calls += a.eos_calls;
+        b.restarted = true;
+        Ok(b)
+    }
+
+    /// One burn of [`SplitBurner::burn`], from `h0` or the rate time.
+    #[allow(clippy::too_many_lines, clippy::too_many_arguments)]
+    fn burn_once(
         &self,
         x: &[f64],
         ln_t: f64,
@@ -646,6 +693,7 @@ impl SplitBurner {
             max_dln_ye: w.max_dln_ye,
             eos_calls: w.eos_calls,
             capped,
+            restarted: false,
         })
     }
 

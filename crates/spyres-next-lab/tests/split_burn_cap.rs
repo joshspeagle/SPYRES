@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! A split-burn cell that reaches `burn_steps_hard_limit` (`#2348`,
-//! `#2349`): its burn is redone once at the fallback tolerance factor, and
-//! a cell that reaches the cap at both factors makes the timestep limits
-//! retry the try instead of keeping a truncated burn.
+//! A split-burn cell whose step-size control cycles (`#2348`, `#2368`):
+//! its burn from the rate time starts again from MESA's first substep,
+//! and a cell that reaches `burn_steps_hard_limit` makes the timestep
+//! limits retry the try instead of keeping a truncated burn.
 //!
 //! The stored cells are cells 1593 and 1594 of the start of model 2545 on
 //! the last stage of `20M_pre_ms_to_core_collapse`, burned over `2.19 s`
 //! on the case's network as the star sets it up. At the star's tolerance
-//! factor cell 1593 took 455 integrator steps, above the case's cap of 250
-//! (its neutron abundance, about `4e-14`, sits below the absolute
-//! tolerance `eps odescal = 9e-14`; see
-//! [`FALLBACK_TOLERANCE_FACTOR`]), and 27 at the fallback factor; cell
-//! 1594 took 24 and never reaches the cap.
+//! factor, from the rate time, cell 1593 took 455 integrator steps, above
+//! the case's cap of 250. It now starts again from MESA's first substep
+//! after [`RESTART_AFTER_STEPS`] and finishes below the cap; cell 1594
+//! never reaches it. The cap test lowers the cap below the restart so
+//! that cell 1593 reaches it.
 
 use std::sync::Arc;
 
@@ -19,7 +19,7 @@ use spyres_next_engine::state::{InnerBoundary, SpeciesMajor, State};
 use spyres_next_engine::time::{LimitVerdict, TimestepLimits};
 use spyres_next_lab::intake::CaseConfig;
 use spyres_next_net::split_burn::{
-    BurnedCell, SplitBurnControls, SplitBurner, FALLBACK_TOLERANCE_FACTOR,
+    BurnedCell, SplitBurnControls, SplitBurner, RESTART_AFTER_STEPS, STPTRY,
     TOLERANCE_FACTOR,
 };
 use spyres_next_num::{CostCounters, Exact};
@@ -180,33 +180,48 @@ fn bits(v: &[f64]) -> Vec<u64> {
 }
 
 #[test]
-fn cell_1593_reaches_the_cap_at_the_star_factor_and_takes_27_steps_at_the_fallback(
-) {
+fn cell_1593_restarts_from_mesas_first_substep_at_the_star_factor_and_is_kept()
+{
     let (ops, net) = case();
     assert_eq!(ops.burn.max_steps, 250, "the case's burn_steps_hard_limit");
     let star = burn(&ops, &net, &CELL_1593, TOLERANCE_FACTOR);
-    assert!(star.capped, "steps {}", star.steps);
-    assert_eq!(star.steps, 250);
-    let fb = burn(&ops, &net, &CELL_1593, FALLBACK_TOLERANCE_FACTOR);
-    assert!(!fb.capped);
-    assert_eq!(fb.steps, 27);
+    assert!(star.restarted && !star.capped, "steps {}", star.steps);
+    // The kept burn is the burn from MESA's first substep.
+    let x = mass_fractions(&net, &CELL_1593);
+    let mesa = SplitBurner::new(Arc::clone(net.network()))
+        .expect("burner")
+        .burn(
+            &x,
+            CELL_1593.ln_t,
+            CELL_1593.ln_rho,
+            DT,
+            &controls(&ops, TOLERANCE_FACTOR),
+            Some(STPTRY),
+            ops.neu,
+        )
+        .expect("burn");
+    assert!(mesa.steps < 40, "steps from STPTRY {}", mesa.steps);
+    assert_eq!(star.steps, RESTART_AFTER_STEPS + mesa.steps);
+    assert_eq!(bits(&star.cell.x_end), bits(&mesa.cell.x_end));
+    // At the factors around, the burn from the rate time finishes.
+    for factor in [0.1, 0.01] {
+        let b = burn(&ops, &net, &CELL_1593, factor);
+        assert!(!b.restarted && b.steps < 40, "factor {factor}: {}", b.steps);
+    }
 
-    // The split burn of the star redoes the cell and counts both burns.
+    // The split burn of the star keeps the restarted burn, with no
+    // cap, and counts both burns.
     let split = OpSplit::new(ops, net.network());
     let mut s = one_cell(&net, &CELL_1593);
     let mut work = CostCounters::default();
     split.burn(&mut s, DT, &mut work).expect("split burn");
     let r = split.record().expect("record");
-    assert_eq!((r.fallback_cells, r.capped_cells), (1, 0));
-    assert_eq!(r.num_iters, vec![fb.cell.accepted]);
-    assert_eq!(work.burn_substeps, 250 + 27);
-    assert_eq!(
-        r.evals,
-        (star.evals.0 + fb.evals.0, star.evals.1 + fb.evals.1)
-    );
+    assert_eq!(r.capped_cells, 0);
+    assert_eq!(r.num_iters, vec![star.cell.accepted]);
+    assert_eq!(work.burn_substeps, u64::try_from(star.steps).unwrap());
+    assert_eq!(r.evals, star.evals);
     let x_end: Vec<f64> = (0..s.x.n_species()).map(|i| s.x.get(i, 0)).collect();
-    assert_eq!(bits(&x_end), bits(&fb.cell.x_end));
-    assert_eq!(r.avg_eps[0].to_bits(), fb.cell.avg_eps_nuc.to_bits());
+    assert_eq!(bits(&x_end), bits(&star.cell.x_end));
 }
 
 #[test]
@@ -219,7 +234,7 @@ fn a_cell_below_the_cap_keeps_its_first_burn_bit_for_bit() {
     let mut work = CostCounters::default();
     split.burn(&mut s, DT, &mut work).expect("split burn");
     let r = split.record().expect("record");
-    assert_eq!((r.fallback_cells, r.capped_cells), (0, 0));
+    assert_eq!(r.capped_cells, 0);
     assert_eq!(r.num_iters, vec![star.cell.accepted]);
     assert_eq!(work.burn_substeps, u64::try_from(star.steps).unwrap());
     let x_end: Vec<f64> = (0..s.x.n_species()).map(|i| s.x.get(i, 0)).collect();
@@ -228,9 +243,9 @@ fn a_cell_below_the_cap_keeps_its_first_burn_bit_for_bit() {
 }
 
 #[test]
-fn a_cell_capped_at_both_factors_makes_the_limits_retry_the_try() {
+fn a_capped_cell_makes_the_limits_retry_the_try() {
     let (mut ops, net) = case();
-    // A cap of 20 steps, which cell 1593 reaches at both factors.
+    // A cap of 20 steps, below the restart, which cell 1593 reaches.
     ops.burn.max_steps = 20;
     let split = Arc::new(OpSplit::new(ops, net.network()));
     let start = one_cell(&net, &CELL_1593);
@@ -238,7 +253,7 @@ fn a_cell_capped_at_both_factors_makes_the_limits_retry_the_try() {
     let mut work = CostCounters::default();
     split.burn(&mut end, DT, &mut work).expect("split burn");
     let r = split.record().expect("record");
-    assert_eq!((r.fallback_cells, r.capped_cells), (1, 1));
+    assert_eq!(r.capped_cells, 1);
     assert_eq!(r.num_iters, vec![21]);
     // With the limits off, on the first model, as with them on.
     for enabled in [false, true] {

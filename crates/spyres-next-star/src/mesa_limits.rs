@@ -2427,7 +2427,7 @@ impl<P: MathPolicy> TimestepLimits<P> for MesaLimits {
                         "mesa",
                         format!(
                             "retry: num_burn_solver_steps hard limit ({} \
-                             cell(s) capped at both tolerance factors)",
+                             cell(s) capped)",
                             r.capped_cells
                         ),
                     );
