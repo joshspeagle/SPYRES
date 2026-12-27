@@ -279,6 +279,7 @@ fn op_split_controls(
                     max_steps,
                 },
                 neu: spyres_next_net::split_burn::NEU_LOSS_DEFAULT,
+                mesa_fallback: true,
             });
             Class::Honoured(format!(
                 "cells with T_start >= {min_t:e} K burn alone at their start rho and T over the step, before the composition solve, with no burn terms in that solve, eps_nuc = burn_avg_epsnuc without partials and the start energy after the burn (struct_burn_mix.f90:100-118, 954-1151; hydro_energy.f90:230-232); cooler cells keep the engine's composition solve before the structure, where MESA couples them in one Newton solve"
@@ -335,6 +336,106 @@ fn gradr_sticky_controls(
     Some(Class::Honoured(format!(
         "{}: a face found with no_mixing in a Newton evaluation after the fourth correction (MESA's solver_iter > 3, the engine's evaluation 5 on) stays radiative, gradT = gradr, for the rest of the solve; on when the switch is or when the threshold is below 1d20 and the hottest start cell reaches it (turb_info.f90:48-62, 213-224, 291-330); cleared at each structure solve (hydro_vars.f90:567-570)",
         if on || min_log_t < 1e20 { "on" } else { "off" }
+    )))
+}
+
+/// MESA's controls of the excess reduction, `okay_to_reduce_gradT_excess`
+/// and the `gradT_excess_*` set
+/// ([`spyres_next_star::gradt_excess`]), in the order of the fields.
+const GRADT_EXCESS: &[&str] = &[
+    "gradt_excess_f1",
+    "gradt_excess_f2",
+    "gradt_excess_age_fraction",
+    "gradt_excess_max_change",
+    "gradt_excess_lambda1",
+    "gradt_excess_beta1",
+    "gradt_excess_lambda2",
+    "gradt_excess_beta2",
+    "gradt_excess_dlambda",
+    "gradt_excess_dbeta",
+    "gradt_excess_max_center_h1",
+    "gradt_excess_min_center_he4",
+    "gradt_excess_max_logt",
+];
+
+/// The two optical-depth limits of the reduction; only MESA's default
+/// `-99`, where they cannot act, is accepted.
+const GRADT_EXCESS_TAU: &[&str] = &[
+    "gradt_excess_min_log_tau_full_on",
+    "gradt_excess_max_log_tau_full_off",
+];
+
+/// `okay_to_reduce_gradT_excess` and its controls: with the switch on,
+/// the controls reach the engine's reduction (`turb_info.f90:358-517`,
+/// `#2225`); `None` with it off, for the other rules.
+fn gradt_excess_controls(
+    name: &str,
+    v: &dyn Values,
+    cfg: &mut StarConfig,
+) -> Option<Class> {
+    const SWITCH: &str = "okay_to_reduce_gradt_excess";
+    if name != SWITCH
+        && !GRADT_EXCESS.contains(&name)
+        && !GRADT_EXCESS_TAU.contains(&name)
+    {
+        return None;
+    }
+    let get = |n: &str| v.get("controls", n, 1);
+    match flag(get(SWITCH)) {
+        Some(true) => {}
+        Some(false) if name == SWITCH => {
+            return Some(Class::Honoured(
+                "off: alpha is 0 and no face is reduced (turb_info.f90:422-425)"
+                    .to_owned(),
+            ));
+        }
+        _ => return None,
+    }
+    let mut x = [0.0; 13];
+    for (slot, n) in x.iter_mut().zip(GRADT_EXCESS) {
+        let Some(value) = real(get(n)) else {
+            return Some(refused(name, &format!("{n} has no value")));
+        };
+        *slot = value;
+    }
+    for n in GRADT_EXCESS_TAU {
+        #[allow(clippy::float_cmp)]
+        if real(get(n)) != Some(-99.0) {
+            return Some(refused(
+                name,
+                &format!(
+                    "{n} away from -99 needs the optical depth of each cell, \
+                     which the engine's reduction does not form \
+                     (turb_info.f90:372-377)"
+                ),
+            ));
+        }
+    }
+    let [f1, f2, age_fraction, max_change, lambda1, beta1, lambda2, beta2, dlambda, dbeta, max_center_h1, min_center_he4, max_log_t] =
+        x;
+    cfg.gradt_excess =
+        Some(spyres_next_star::gradt_excess::GradTExcessControls {
+            f1,
+            f2,
+            age_fraction,
+            max_change,
+            lambda1,
+            beta1,
+            lambda2,
+            beta2,
+            dlambda,
+            dbeta,
+            max_center_h1,
+            min_center_he4,
+            max_log_t,
+        });
+    Some(Class::Honoured(format!(
+        "the superadiabatic excess above f1 = {f1} is cut to alfa times itself, alfa = f2 + (1 - f2)(1 - alpha) with f2 = {f2}, in cells with log T <= {max_log_t}; alpha from the start model's min Pgas/P and max Lrad/Ledd ({}), held over each try (turb_info.f90:358-517); departures from MESA (#2225): the factor on beta takes the central h1 by name, not the network's first species, and the reduced gradient is formed as grad_ad + alfa (gradT - grad_ad), which can differ from MESA's alfa gradT + (1 - alfa) grad_ad in the last bit",
+        if lambda1 < 0.0 {
+            "lambda1 < 0: full boost always, unsmoothed".to_owned()
+        } else {
+            format!("smoothed with age fraction {age_fraction}")
+        }
     )))
 }
 
@@ -917,7 +1018,6 @@ const OFF_SWITCHES: &[(&str, &str)] = &[
     ("use_starting_composition_for_kap", "micro.f90:589"),
     ("use_simple_es_for_kap", "kap_support.f90:302"),
     ("use_mass_corrections", "hydro_momentum.f90, brunt.f90:139"),
-    ("okay_to_reduce_gradt_excess", "turb_info.f90:422"),
     ("use_superad_reduction", "turb_support.f90:346"),
     (
         "include_mlt_pturb_in_thermodynamic_gradients",
@@ -1452,7 +1552,8 @@ fn mlt_choice(v: &dyn Values) -> String {
     }
 }
 
-/// `MLT_option`: `'Henyey'`, `'Cox'`, or `'TDC'` (MESA's default) with the
+/// `MLT_option`: `'Henyey'`, `'Cox'`, `'ML1'`, `'ML2'`, `'Mihalas'`,
+/// `'none'`, or `'TDC'` (MESA's default) with the
 /// parameters of its kernel read at once
 /// (`spyres_next_star::tdc::TdcControls`); with `tdc` off (`STAR_TDC=0`),
 /// `'TDC'` is refused. `steps_before_use_TDC > 0` makes it `'TDC'`
@@ -1479,6 +1580,34 @@ fn mlt_option(
         "Cox" => {
             cfg.conv.option = MltOption::Cox;
             Class::Honoured("Cox MLT (turb/private/mlt.f90:77)".to_owned())
+        }
+        "ML1" => {
+            cfg.conv.option = MltOption::Ml1;
+            Class::Honoured(
+                "ML1 MLT, Henyey's formula with ff1..ff4 = (1/8, 1/2, 24, 0) (turb/private/mlt.f90:91-95)"
+                    .to_owned(),
+            )
+        }
+        "ML2" => {
+            cfg.conv.option = MltOption::Ml2;
+            Class::Honoured(
+                "ML2 MLT, Henyey's formula with ff1..ff4 = (1, 2, 16, 0) (turb/private/mlt.f90:96-100)"
+                    .to_owned(),
+            )
+        }
+        "Mihalas" => {
+            cfg.conv.option = MltOption::Mihalas;
+            Class::Honoured(
+                "Mihalas MLT, Henyey's formula with ff1..ff4 = (1/8, 1/2, 16, 2) (turb/private/mlt.f90:101-105)"
+                    .to_owned(),
+            )
+        }
+        "none" => {
+            cfg.conv.option = MltOption::Radiative;
+            Class::Honoured(
+                "radiative gradient and no mixing at every face, before any criterion, semiconvection or thermohaline mixing (turb_support.f90:283-293)"
+                    .to_owned(),
+            )
         }
         "TDC" if !tdc => refused(
             "mlt_option",
@@ -1507,7 +1636,10 @@ fn mlt_option(
                 k.alpha_d, k.alpha_r, k.alpha_c, k.alpha_s, k.include_mlt_corr
             ))
         }
-        _ => refused("mlt_option", "only Henyey, Cox and TDC"),
+        _ => refused(
+            "mlt_option",
+            "only Henyey, Cox, ML1, ML2, Mihalas, none and TDC",
+        ),
     })
 }
 
@@ -1740,6 +1872,20 @@ pub const NAMED: &[(&str, &str)] = &[
     ("controls", "accrete_given_mass_fractions"),
     ("controls", "gradt_excess_f1"),
     ("controls", "okay_to_reduce_gradt_excess"),
+    ("controls", "gradt_excess_f2"),
+    ("controls", "gradt_excess_age_fraction"),
+    ("controls", "gradt_excess_max_change"),
+    ("controls", "gradt_excess_lambda1"),
+    ("controls", "gradt_excess_beta1"),
+    ("controls", "gradt_excess_lambda2"),
+    ("controls", "gradt_excess_beta2"),
+    ("controls", "gradt_excess_dlambda"),
+    ("controls", "gradt_excess_dbeta"),
+    ("controls", "gradt_excess_max_center_h1"),
+    ("controls", "gradt_excess_min_center_he4"),
+    ("controls", "gradt_excess_max_logt"),
+    ("controls", "gradt_excess_min_log_tau_full_on"),
+    ("controls", "gradt_excess_max_log_tau_full_off"),
     ("controls", "d_dsi_factor"),
     ("controls", "d_omega_mixing_rate"),
     ("controls", "d_omega_mixing_across_convection_boundary"),
@@ -2744,6 +2890,9 @@ pub fn classify(
             return Some(c);
         }
         if let Some(c) = gradr_sticky_controls(name, v, cfg) {
+            return Some(c);
+        }
+        if let Some(c) = gradt_excess_controls(name, v, cfg) {
             return Some(c);
         }
         if name == "accrete_same_as_surface"

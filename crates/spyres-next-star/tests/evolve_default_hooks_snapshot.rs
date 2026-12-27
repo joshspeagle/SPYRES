@@ -63,6 +63,13 @@ fn a_plain_evolve_keeps_its_history_bits_through_the_shared_loop() {
         text = text.replacen(&ye, "", 1);
     }
     assert!(!text.contains("center_ye"));
+    // The helium core mass, added later, taken out the same way.
+    for r in &out.history {
+        let he = format!(", he_core_mass: {:?}", r.he_core_mass);
+        assert!(text.contains(&he), "{he}");
+        text = text.replacen(&he, "", 1);
+    }
+    assert!(!text.contains("he_core_mass"));
     // Each row's step length, added later, taken out the same way (the
     // rows come first in the text, before the final state's own `dt`).
     for r in &out.history {

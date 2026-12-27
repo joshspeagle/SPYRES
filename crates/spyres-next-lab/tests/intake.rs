@@ -1923,8 +1923,7 @@ fn solver_tuning_and_switched_off_controls_are_classed_and_live_ones_stay_refuse
         "Honoured(",
     );
     assert_eq!(c.config.gradr_sticky, (false, 1e99));
-    // With the switches on, the start-state and shortcut classes apply,
-    // and the live gradT excess reduction stays refused.
+    // With the switches on, the start-state and shortcut classes apply.
     let c = read(
         "  new_Z = 0.03\n  change_initial_Z = .true.\n",
         "  op_split_burn = .true.\n  op_split_burn_min_T = 1d9\n  op_split_burn_min_T_for_variable_T_solver = 1d10\n  okay_to_reduce_gradT_excess = .true.\n  gradT_excess_f2 = 1d-2\n  make_gradr_sticky_in_solver_iters = .true.\n  min_logT_for_make_gradr_sticky_in_solver_iters = 9.5d0\n",
@@ -1951,11 +1950,29 @@ fn solver_tuning_and_switched_off_controls_are_classed_and_live_ones_stay_refuse
     );
     assert_eq!(c.config.gradr_sticky, (true, 9.5));
     let refused = c.report.refused_keys();
-    assert!(
-        refused.contains("okay_to_reduce_gradt_excess"),
-        "{refused:?}"
+    // The excess reduction is ported (`#2225`): both keys reach the
+    // configuration.
+    starts(&c, "controls", "okay_to_reduce_gradt_excess", "Honoured(");
+    starts(&c, "controls", "gradt_excess_f2", "Honoured(");
+    assert_eq!(
+        c.config.gradt_excess.map(|g| (g.f1, g.f2)),
+        Some((1e-4, 1e-2))
     );
-    assert!(refused.contains("gradt_excess_f2"), "{refused:?}");
+    // lambda1 = -1 (full boost) is taken as set; an optical-depth limit
+    // away from -99 is refused.
+    let e = read(
+        "",
+        "  okay_to_reduce_gradT_excess = .true.\n  gradT_excess_lambda1 = -1\n",
+    );
+    assert_eq!(e.config.gradt_excess.map(|g| g.lambda1), Some(-1.0));
+    let e = read(
+        "",
+        "  okay_to_reduce_gradT_excess = .true.\n  gradT_excess_max_log_tau_full_off = 1d0\n",
+    );
+    assert!(e
+        .report
+        .refused_keys()
+        .contains("gradt_excess_max_log_tau_full_off"));
     assert!(
         refused.contains("op_split_burn_min_t_for_variable_t_solver"),
         "{refused:?}"
@@ -3214,4 +3231,33 @@ fn set_uniform_initial_composition_controls_and_four_case_headers() {
         .refused_keys()
         .contains("set_uniform_initial_composition"));
     assert!(c_z99.report.refused_keys().contains("initial_zfracs"));
+}
+
+#[test]
+fn the_local_mlt_options_and_none_are_taken_and_others_refused() {
+    use spyres_next_star::mlt::MltOption;
+    let head = |controls: &str| {
+        format!("&star_job\n/\n&controls\n{controls}/\n&kap\n  Zbase = 0.02\n/\n&eos\n/\n")
+    };
+    let read = |controls: &str| {
+        let s = Scratch::new("mltopt", &[("head", &head(controls))]);
+        CaseConfig::read(&s.path("head"), &inputs()).unwrap()
+    };
+    for (name, option) in [
+        ("ML1", MltOption::Ml1),
+        ("ML2", MltOption::Ml2),
+        ("Mihalas", MltOption::Mihalas),
+        ("none", MltOption::Radiative),
+    ] {
+        let c = read(&format!("  MLT_option = '{name}'\n"));
+        assert_eq!(c.config.conv.option, option, "{name}");
+        assert!(
+            !c.report.refused_keys().contains("mlt_option"),
+            "{name}: {:?}",
+            c.report.refused_keys()
+        );
+    }
+    // MESA compares the strings exactly (`turb/private/mlt.f90:85-106`).
+    let c = read("  MLT_option = 'ml2'\n");
+    assert!(c.report.refused_keys().contains("mlt_option"));
 }

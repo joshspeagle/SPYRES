@@ -187,6 +187,34 @@ impl Species {
         (1.0 / inv_a, z_over_a / inv_a)
     }
 
+    /// The plasma coupling parameter of cell `k` at density `rho` (g cm^-3)
+    /// and temperature `t` (K), MESA's `gam` (`star/private/micro.f90:480-481`):
+    /// `z53bar qe^2 (4 pi / 3 avo rho zbar / abar)^(1/3) / (k T)`, with
+    /// `z53bar = abar sum_i (X_i / A_i) Z_i^(5/3)`
+    /// (`chem/public/chem_lib.f90:229-233`). Dimensionless.
+    #[must_use]
+    pub fn plasma_gamma(
+        &self,
+        x: &SpeciesMajor,
+        k: usize,
+        rho: f64,
+        t: f64,
+    ) -> f64 {
+        use crate::consts::{AVO, BOLTZM, PI, Q_ELECTRON};
+        use spyres_next_num::{Exact, MathPolicy};
+        let (abar, zbar) = self.abar_zbar(x, k);
+        let mut z53 = 0.0;
+        for s in 0..self.n() {
+            z53 += x.get(s, k) / self.a[s] * Exact::pow(self.z[s], 5.0 / 3.0);
+        }
+        let z53bar = z53 * abar;
+        z53bar
+            * Q_ELECTRON
+            * Q_ELECTRON
+            * Exact::pow(4.0 / 3.0 * PI * AVO * rho * zbar / abar, 1.0 / 3.0)
+            / (BOLTZM * t)
+    }
+
     /// Checks that `names` (for example a capture's species; `what` says
     /// whose) are this table's species in this order.
     ///
@@ -383,6 +411,32 @@ mod tests {
         x.set(sp.he4, 1, 1.0);
         assert_eq!(sp.abar_zbar(&x, 0), (1.0, 1.0));
         assert_eq!(sp.abar_zbar(&x, 1), (4.0, 2.0));
+    }
+
+    /// MESA's `gam` (`micro.f90:480-481`, `z53bar` from
+    /// `chem_lib.f90:229-233`) against 60-digit values (mpmath 1.3.0,
+    /// rounded to 17 digits) of
+    /// the same formula with the same `f64` constants, for a solar-like
+    /// mix of the basic net. The bound, 16 eps, covers the rounding of
+    /// `4/3`, the sums and the two `pow` calls.
+    #[test]
+    fn plasma_gamma_matches_a_60_digit_evaluation_of_mesa_s_gam() {
+        let sp = basic();
+        let mix = [0.7, 0.0, 0.28, 0.004, 0.001, 0.01, 0.004, 0.001];
+        let mut x = SpeciesMajor::zeros(sp.n(), 1);
+        for (s, v) in mix.iter().enumerate() {
+            x.set(s, 0, *v);
+        }
+        for (rho, t, want) in [
+            (1e2, 1e6, 1.248_221_754_923_616_3),
+            (1e7, 3e6, 19.312_440_531_753_347),
+        ] {
+            let got = sp.plasma_gamma(&x, 0, rho, t);
+            assert!(
+                ((got - want) / want).abs() <= 16.0 * f64::EPSILON,
+                "rho {rho} T {t}: {got} against {want}"
+            );
+        }
     }
 
     #[test]

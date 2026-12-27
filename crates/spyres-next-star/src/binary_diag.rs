@@ -72,12 +72,10 @@ pub fn conv_core_and_env_q(
                         .collect()
                 }
             }
-            MltOption::Henyey | MltOption::Cox => {
-                face_profile_with::<Exact>(state, derived, conv, &[])
-                    .into_iter()
-                    .map(|(_, _, class)| class == MixClass::Convective)
-                    .collect()
-            }
+            _ => face_profile_with::<Exact>(state, derived, conv, &[])
+                .into_iter()
+                .map(|(_, _, class)| class == MixClass::Convective)
+                .collect(),
         };
         (q, dq, is_conv)
     };

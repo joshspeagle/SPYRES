@@ -326,6 +326,7 @@ const RELAX_END: &str = "relax ended";
 fn relax_config(
     cfg: &StarConfig,
     ctl: &RelaxControls,
+    velocities: bool,
 ) -> (StarConfig, Vec<String>) {
     let mut c = cfg.clone();
     let mut swapped = Vec::new();
@@ -395,16 +396,35 @@ fn relax_config(
         c.max_dt_yr = dt / YEAR;
     }
     // `no_dedt_form_during_relax`: a run in the `dedt` form relaxes in the
-    // `eps_grav` form (`hydro_energy.f90:400-403`).
+    // `eps_grav` form (`hydro_energy.f90:400-403`). Not yet with a mass
+    // change inside the step (`relax_mass`: the form's start `(ln rho,
+    // ln T)` are not remapped after `adjust_mass`) or face velocities
+    // (MESA's `dwork_dm` with velocities is not provided): those keep the
+    // `dedt` form and say so.
     if c.relax_eps_grav_form
         && c.energy_form == crate::physics::EnergyForm::TotalEnergy
     {
-        c.energy_form = crate::physics::EnergyForm::EpsGrav;
-        swapped.push(
-            "energy dedt -> eps_grav without the latent-heat and composition \
-             terms (no_dedt_form_during_relax, hydro_energy.f90:400-403)"
-                .to_owned(),
-        );
+        if c.external_mass_change || velocities {
+            let why = if velocities {
+                "face velocities"
+            } else {
+                "a mass change in the step"
+            };
+            swapped.push(format!(
+                "energy stays dedt with {why}, where MESA takes the eps_grav \
+                 form (no_dedt_form_during_relax, hydro_energy.f90:400-403)"
+            ));
+        } else {
+            c.energy_form = crate::physics::EnergyForm::EpsGrav;
+            swapped.push(
+                "energy dedt -> eps_grav (no_dedt_form_during_relax, \
+                 hydro_energy.f90:400-403), without the latent-heat and \
+                 composition terms (eps_grav.f90:164-166, :186-190): the \
+                 burn is off, and a note follows where a composition change \
+                 or a cell above Gamma_lnS_eps_grav_full_off is met"
+                    .to_owned(),
+            );
+        }
     }
     // MESA disables time-centred eps_grav during relax (`eps_grav.f90:173`,
     // `.not. doing_relax`).
@@ -427,23 +447,38 @@ fn relax_config(
 mod tests {
     use super::*;
 
-    /// `no_dedt_form_during_relax` (`hydro_energy.f90:400-403`): with
-    /// [`StarConfig::relax_eps_grav_form`] a run in the `dedt` form relaxes
-    /// in the `eps_grav` form; without it the run's form stays.
+    /// `no_dedt_form_during_relax` (`hydro_energy.f90:400-403`): by
+    /// default a run in the `dedt` form relaxes in the `eps_grav` form,
+    /// except with a mass change or face velocities, which keep `dedt` and
+    /// say so; without the setting, or in another form, the run's form
+    /// stays.
     #[test]
-    fn relax_config_takes_the_eps_grav_form_only_when_asked() {
+    fn relax_config_takes_the_eps_grav_form_by_default_without_mass_change() {
         use crate::physics::EnergyForm;
         let mut cfg = StarConfig::new("basic.net", 0.02, 2.0);
+        assert!(cfg.relax_eps_grav_form);
         cfg.energy_form = EnergyForm::TotalEnergy;
         let ctl = RelaxControls::mesa();
-        assert_eq!(relax_config(&cfg, &ctl).0.energy_form, cfg.energy_form);
+        let form =
+            |cfg: &StarConfig, v| relax_config(cfg, &ctl, v).0.energy_form;
+        assert_eq!(form(&cfg, false), EnergyForm::EpsGrav);
+        let (_, lines) = relax_config(&cfg, &ctl, true);
+        assert_eq!(form(&cfg, true), EnergyForm::TotalEnergy);
+        assert!(lines
+            .iter()
+            .any(|l| l.contains("stays dedt with face velocities")));
+        cfg.external_mass_change = true;
+        let (out, lines) = relax_config(&cfg, &ctl, false);
+        assert_eq!(out.energy_form, EnergyForm::TotalEnergy);
+        assert!(lines
+            .iter()
+            .any(|l| l.contains("stays dedt with a mass change")));
+        cfg.external_mass_change = false;
+        cfg.relax_eps_grav_form = false;
+        assert_eq!(form(&cfg, false), EnergyForm::TotalEnergy);
         cfg.relax_eps_grav_form = true;
-        assert_eq!(relax_config(&cfg, &ctl).0.energy_form, EnergyForm::EpsGrav);
         cfg.energy_form = EnergyForm::LocalWork;
-        assert_eq!(
-            relax_config(&cfg, &ctl).0.energy_form,
-            EnergyForm::LocalWork
-        );
+        assert_eq!(form(&cfg, false), EnergyForm::LocalWork);
     }
 
     #[test]
@@ -451,7 +486,7 @@ mod tests {
         let mut cfg = StarConfig::new("basic.net", 0.02, 2.0);
         cfg.time_centered_local_work = true;
         let ctl = RelaxControls::mesa();
-        let (out, swapped) = relax_config(&cfg, &ctl);
+        let (out, swapped) = relax_config(&cfg, &ctl, false);
         assert!(!out.time_centered_local_work);
         assert!(
             swapped
@@ -496,7 +531,7 @@ pub fn relax<P: MathPolicy>(
     let mut run_cfg = cfg.clone();
     op.configure(&mut run_cfg, &mut ctl, &start)
         .map_err(|e| StarError::Model(format!("{name}: {e}")))?;
-    let (run_cfg, swapped) = relax_config(&run_cfg, &ctl);
+    let (run_cfg, swapped) = relax_config(&run_cfg, &ctl, start.vel.is_some());
     for line in &swapped {
         eprintln!("relax {name}: {line}");
     }

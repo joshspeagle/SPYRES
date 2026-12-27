@@ -181,9 +181,10 @@ pub enum SkyePhaseMode {
     Standard,
     /// Smooth log-sum-exp softmin of `dF_liq` and `dF_sol` with width
     /// `kT / blur_divisor` (default `100.0`) for all thermodynamics and zero
-    /// explicit latent terms so heat is not double-counted. Outside
-    /// `20 * blur`, takes the exact liquid/solid branch without computing
-    /// solid-phase order-3 derivatives in liquid cells.
+    /// explicit latent terms so heat is not double-counted, in the coupling
+    /// band of a real melting line ([`blur_gate`]); outside it, the frozen
+    /// form. Outside `20 * blur`, takes the exact liquid/solid branch
+    /// without computing solid-phase order-3 derivatives in liquid cells.
     SmoothBlur {
         /// Divisor `W` in `blur = kT / W` (e.g. `100.0`, `200.0`, `50.0`).
         blur_divisor: f64,
@@ -213,6 +214,55 @@ impl SkyePhaseMode {
     #[must_use]
     pub fn is_standard(self) -> bool {
         matches!(self, Self::Standard)
+    }
+}
+
+/// Lower edge of the coupling band where [`SkyePhaseMode::SmoothBlur`]
+/// acts: below it the frozen form is taken (`#2341`).
+pub const BLUR_GAMMA_LO: (f64, f64) = (100.0, 115.0);
+/// Upper edge of that band: above it the frozen form is taken.
+pub const BLUR_GAMMA_HI: (f64, f64) = (1000.0, 2000.0);
+
+/// Weight of the smooth phase form at mean ion coupling `gamma_mix`
+/// (`Gamma_e <Z^{5/3}>`, number-weighted over the `Skye` species): `1` on
+/// `[BLUR_GAMMA_LO.1, BLUR_GAMMA_HI.0]`, `0` below `BLUR_GAMMA_LO.0` and
+/// above `BLUR_GAMMA_HI.1`, and a `C^2` step in `ln Gamma` across each
+/// edge, so the free energy and its first two derivatives
+/// (pressure, entropy, heat capacity) stay continuous.
+///
+/// Why (`#2341`): the liquid and solid free energies `Skye` compares are
+/// fits, each extrapolated outside its range (the solid below
+/// `Skye_min_gamma_for_solid`, the liquid above
+/// `Skye_max_gamma_for_liquid`). The extrapolations cross far from any
+/// melting line, at `Gamma` of order 1 to 100 in helium-rich matter and
+/// above about 3000 in carbon and oxygen. There the frozen form only switches the
+/// branch it takes, while a softmin of width `kT / 100` turns the crossing
+/// into a latent heat in `c_P`, `chi_T` and `grad_ad` (in a He/C/O mixture
+/// at `Gamma` near 8, `grad_ad` 0.77 against 0.43). The melting of a
+/// one-component plasma lies at `Gamma` near 175, where both fits are in
+/// range; the blur window of `0.2 kT` around it spans about 100 to 260 in
+/// carbon and oxygen, and the lower edge starts at 100 so that a crossing
+/// of the extrapolated solid below it is never blurred.
+#[must_use]
+pub fn blur_gate(gamma_mix: D3) -> D3 {
+    let gm = gamma_mix.val;
+    let (lo_off, lo_on) = BLUR_GAMMA_LO;
+    let (hi_on, hi_off) = BLUR_GAMMA_HI;
+    if !(gm > lo_off && gm < hi_off) {
+        return D3::constant(0.0);
+    }
+    if gm >= lo_on && gm <= hi_on {
+        return D3::constant(1.0);
+    }
+    let step = |from: f64, to: f64| {
+        let (ln_from, ln_to) = (spyres_math::log(from), spyres_math::log(to));
+        let u = (gamma_mix.log() - ln_from) / (ln_to - ln_from);
+        u * u * u * (D3::constant(10.0) - u * 15.0 + u * u * 6.0)
+    };
+    if gm < lo_on {
+        step(lo_off, lo_on)
+    } else {
+        D3::constant(1.0) - step(hi_on, hi_off)
     }
 }
 
@@ -356,14 +406,36 @@ pub fn skye_phase_eval(
     let kt = (temp * KERG) / (abar * AMU);
     let df_liq = (df_liq_0 + f_phase_independent) * kt;
     let df_sol = (df_sol_0 + f_phase_independent) * kt;
+    let standard = || {
+        let o = decide_phase(df_liq, df_sol, kt, temp, den);
+        (o.df, o.phase, o.latent_ddln_t, o.latent_ddln_rho)
+    };
     let (df, phase, lt, lr) = match mode {
         SkyePhaseMode::SmoothBlur { blur_divisor } => {
-            decide_phase_smooth(df_liq, df_sol, kt, blur_divisor)
+            // The blur acts only near a real melting line (#2341): `w` is 0
+            // outside it, where the frozen form is taken unchanged.
+            let w = blur_gate(game * z53);
+            if w.val == 0.0 {
+                standard()
+            } else {
+                let smooth =
+                    decide_phase_smooth(df_liq, df_sol, kt, blur_divisor);
+                // `blur_gate` returns exactly 1 inside the band.
+                #[allow(clippy::float_cmp)]
+                let inside = w.val == 1.0;
+                if inside {
+                    smooth
+                } else {
+                    // One free energy across the edge: the frozen `min`
+                    // plus the weighted softmin correction, and the frozen
+                    // explicit latent terms for the unweighted part.
+                    let (df_min, ph, lt, lr) = standard();
+                    let keep = D3::constant(1.0) - w;
+                    (df_min + w * (smooth.0 - df_min), ph, lt * keep, lr * keep)
+                }
+            }
         }
-        SkyePhaseMode::Standard => {
-            let o = decide_phase(df_liq, df_sol, kt, temp, den);
-            (o.df, o.phase, o.latent_ddln_t, o.latent_ddln_rho)
-        }
+        SkyePhaseMode::Standard => standard(),
     };
 
     if config.skye_use_ion_offsets {

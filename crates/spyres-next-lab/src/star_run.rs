@@ -626,10 +626,11 @@ pub fn run_with(
     if let Some(p) = cfg.premix.as_mut() {
         p.lazy = env.flag("STAR_PREMIX_LAZY", p.lazy)?;
     }
-    // `STAR_RELAX_EPS_GRAV=1` (lab, `#2225`): MESA's
+    // `STAR_RELAX_EPS_GRAV=0|1` (lab, `#2225`): MESA's
     // `no_dedt_form_during_relax`: relaxes of a run in the `dedt` form
     // solve the energy equation in the `eps_grav` form
-    // (`spyres_next_star::physics::EnergyForm::EpsGrav`); unset: off.
+    // (`spyres_next_star::physics::EnergyForm::EpsGrav`), except with a
+    // mass change in the step or face velocities; unset: on.
     cfg.relax_eps_grav_form =
         env.flag("STAR_RELAX_EPS_GRAV", cfg.relax_eps_grav_form)?;
     // `STAR_REMESH_DEGENERATE=off|pe|mesa` (lab, `#2225`): the remap of
@@ -773,6 +774,14 @@ pub fn run_with(
             } else {
                 spyres_next_net::split_burn::NEU_LOSS_DEFAULT
             };
+        }
+    }
+    // `STAR_SPLIT_CAPPED=refuse|mesa` (`#2348`): a split-burned cell
+    // that reaches `burn_steps_hard_limit` is first burned again at MESA's
+    // own tolerance (the default) or makes the limits retry the try.
+    if let Some(w) = env.word("STAR_SPLIT_CAPPED", &["refuse", "mesa"])? {
+        if let Some(o) = cfg.op_split.as_mut() {
+            o.mesa_fallback = w == "mesa";
         }
     }
     if let Some(c) = num("STAR_CACHE")? {
@@ -1684,6 +1693,10 @@ pub fn run_with(
         if face_log.is_some() {
             t.push_str("\tface: grad_rad grad_t d_mix a mixing_type D_mix grada_face gradL (start of step, nan if mesh changed)");
         }
+        let j_rot = s.j_rot.as_deref().filter(|j| j.len() == s.n_zones());
+        if j_rot.is_some() {
+            t.push_str("\tj_rot (cm^2 s^-1, outer face)");
+        }
         t.push('\n');
         for k in 0..s.n_zones() {
             let _ = writeln!(
@@ -1704,6 +1717,9 @@ pub fn run_with(
                 for x in f {
                     let _ = write!(t, "\t{x:.6e}");
                 }
+            }
+            if let Some(j) = j_rot {
+                let _ = write!(t, "\t{:.17e}", j[k]);
             }
             t.push('\n');
         }
@@ -2595,6 +2611,11 @@ pub fn run_with(
         w.steps, w.tries, w.iterations, w.residuals, w.jacobians, w.factorizations, w.provider_zones, w.burn_substeps);
     let _ = writeln!(
         txt,
+        "split_fallback cells {} steps {}",
+        res.split_fallback.0, res.split_fallback.1
+    );
+    let _ = writeln!(
+        txt,
         "wasted tries {} iterations {}",
         res.wasted.tries, res.wasted.iterations
     );
@@ -2901,6 +2922,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_KEEP_D", Form::Flag),
     ("STAR_BDF2", Form::Flag),
     ("STAR_LEDOUX", Form::Text),
+    ("STAR_SPLIT_CAPPED", Form::Words(&["refuse", "mesa"])),
     ("STAR_SPLIT_NEU", Form::Words(&["integrated", "last-eval"])),
     ("STAR_LOG_L_UPPER", Form::Real),
     ("STAR_MESA_COEFF", Form::Real),

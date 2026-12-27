@@ -16,6 +16,15 @@
 //!
 //! Every other MESA `.mod` flag is refused by name rather than silently
 //! omitted.
+//!
+//! Known limit (`#2386`): a restart from a written model takes the run's
+//! next step bit for bit, then follows MESA's own restart from the file,
+//! not the uninterrupted run. A `.mod` lacks what the engine's photo
+//! ([`spyres_next_engine::engine::Engine::snapshot`]) carries:
+//! - (a) the remesher's held mesh functions (`ln P`, `eps_nuc`, boundaries);
+//! - (b) the step limits' memory (`varcontrol` only, `dt_old`, old powers);
+//! - (c) the mixing memory, predictor history and kept microphysics;
+//! - (d) exact cell masses: without [`ModMeta::xmstar`], some are 1 ulp off.
 
 use std::path::Path;
 
@@ -144,6 +153,9 @@ pub struct ModMeta<'a> {
     /// MESA's `s% omega` per face (rad s^-1, `nz`), written with
     /// `State::j_rot` (`write_model.f90:199-201`); required exactly when
     /// the state carries `j_rot` ([`crate::rotation::state_omega`]).
+    /// Formed fresh from `j_rot` as MESA's loader forms it
+    /// (`read_model.f90:107-116`), not the `omega` of MESA's last transport
+    /// solve that MESA writes; both loaders drop the column (`#2225`).
     pub omega: Option<&'a [f64]>,
     /// Unsupported flags (must all be `false`).
     pub unsupported: UnsupportedModFlags,

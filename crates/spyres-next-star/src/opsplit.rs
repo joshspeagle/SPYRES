@@ -42,8 +42,12 @@
 //! (`num_burn_solver_steps hard limit`, `star/private/timestep.f90:
 //! 383-424`; [`crate::mesa_limits`]); MESA's own `netint` keeps the
 //! truncated burn (`net/private/net_burn_support.f90:146-150`), so its
-//! retry never fires.
+//! retry never fires. With [`OpSplitSettings::mesa_fallback`] such a cell
+//! is first burned again at MESA's own tolerance, from MESA's first
+//! substep (on by default), and the run counts those cells and steps
+//! ([`OpSplit::fallback_totals`]).
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use rayon::prelude::*;
@@ -52,7 +56,7 @@ use spyres_next_engine::error::EngineError;
 use spyres_next_engine::state::{SpeciesMajor, State};
 use spyres_next_net::provider::CompiledNetwork;
 use spyres_next_net::split_burn::{
-    BurnSnap, BurnedCell, NeuLoss, SplitBurnControls, SplitBurner,
+    BurnSnap, BurnedCell, NeuLoss, SplitBurnControls, SplitBurner, STPTRY,
     TOLERANCE_FACTOR,
 };
 use spyres_next_num::{CostCounters, Exact, MathPolicy as _, WorkEvent};
@@ -70,6 +74,18 @@ pub struct OpSplitSettings {
     /// evaluation times the step); the engine's default integrates it over
     /// the step. Departure from MESA (#2347).
     pub neu: NeuLoss,
+    /// A cell whose burn at [`TOLERANCE_FACTOR`] reaches
+    /// `burn_steps_hard_limit` (after its restart from MESA's first
+    /// substep) is burned once more at MESA's own `op_split_burn_eps` and
+    /// `op_split_burn_odescal` from MESA's first substep, the integrator
+    /// MESA's cap was set for, and is kept if that burn finishes within
+    /// the cap. Off: the capped burn makes the limits retry the try. The
+    /// integrator's step-size control can cycle at a tightened tolerance
+    /// (half its steps refused, the step stuck near `1e-10` s), and a
+    /// cell that cycles spends its steps in the first `1e-7` s whatever
+    /// the step, so a retry with a shorter step reaches the cap again.
+    /// On by default (`#2348`); off is the `refuse` setting.
+    pub mesa_fallback: bool,
 }
 
 /// The split burn of one try.
@@ -120,6 +136,9 @@ pub struct SplitTry {
     /// first substep ([`spyres_next_net::split_burn::RESTART_AFTER_STEPS`],
     /// `#2368`).
     pub restarted_cells: usize,
+    /// Cells burned again at MESA's tolerance after reaching the cap
+    /// ([`OpSplitSettings::mesa_fallback`]).
+    pub fallback_cells: usize,
 }
 
 impl SplitTry {
@@ -144,6 +163,10 @@ pub struct OpSplit {
     /// The burn states of the first try of the current step, for its
     /// retries (`#2205`).
     retry: Mutex<Option<RetryCache>>,
+    /// Cells burned again at MESA's tolerance, over every try of the run.
+    fallback_cells: AtomicU64,
+    /// Integrator steps of those burns, over every try of the run.
+    fallback_steps: AtomicU64,
 }
 
 /// The states each hot cell's burn passed through in the first try of a
@@ -218,7 +241,20 @@ impl OpSplit {
             burner: OnceLock::new(),
             record: Mutex::new(SplitTry::default()),
             retry: Mutex::new(None),
+            fallback_cells: AtomicU64::new(0),
+            fallback_steps: AtomicU64::new(0),
         }
+    }
+
+    /// Cells burned again at MESA's tolerance after reaching the cap
+    /// ([`OpSplitSettings::mesa_fallback`]) and the integrator steps of
+    /// those burns, summed over every try so far, kept or not.
+    #[must_use]
+    pub fn fallback_totals(&self) -> (u64, u64) {
+        (
+            self.fallback_cells.load(Ordering::Relaxed),
+            self.fallback_steps.load(Ordering::Relaxed),
+        )
     }
 
     /// The settings.
@@ -230,7 +266,10 @@ impl OpSplit {
     /// Burns cell `k` (start mass fractions `x`, `(ln T, ln rho)` at the
     /// start) over `dt` at [`TOLERANCE_FACTOR`].
     /// With `reuse`, the states of the cell's burn in the first try of
-    /// the step, or with `keep`, that burn's states returned.
+    /// the step, or with `keep`, that burn's states returned. A burn that
+    /// reaches the cap is burned again at MESA's tolerance when
+    /// [`OpSplitSettings::mesa_fallback`] is on (the third value: the
+    /// steps of that burn when it was).
     #[allow(clippy::too_many_arguments)]
     fn burn_cell(
         &self,
@@ -241,13 +280,17 @@ impl OpSplit {
         dt: f64,
         reuse: Option<&[BurnSnap]>,
         keep: bool,
-    ) -> Result<(BurnedCell, Vec<BurnSnap>), EngineError> {
+    ) -> Result<(BurnedCell, Vec<BurnSnap>, Option<usize>), EngineError> {
+        let fail = |e: String| EngineError::Component {
+            component: "star-op-split-burn",
+            message: format!("zone {k}: {e}"),
+        };
         let c = SplitBurnControls {
             eps: self.settings.burn.eps * TOLERANCE_FACTOR,
             odescal: self.settings.burn.odescal * TOLERANCE_FACTOR,
             ..self.settings.burn
         };
-        burner
+        let (b, snaps) = burner
             .burn_reusing(
                 x,
                 ln_t,
@@ -258,23 +301,43 @@ impl OpSplit {
                 reuse,
                 keep,
             )
-            .map_err(|e| EngineError::Component {
-                component: "star-op-split-burn",
-                message: format!("zone {k}: {e}"),
-            })
+            .map_err(fail)?;
+        if !(b.capped && self.settings.mesa_fallback) {
+            return Ok((b, snaps, None));
+        }
+        let mut m = burner
+            .burn(
+                x,
+                ln_t,
+                ln_rho,
+                dt,
+                &self.settings.burn,
+                Some(STPTRY),
+                self.settings.neu,
+            )
+            .map_err(fail)?;
+        let own = m.steps;
+        m.steps += b.steps;
+        m.evals = (m.evals.0 + b.evals.0, m.evals.1 + b.evals.1);
+        m.eos_calls += b.eos_calls;
+        m.max_dln_ye = m.max_dln_ye.max(b.max_dln_ye);
+        m.restarted = true;
+        Ok((m, Vec::new(), Some(own)))
     }
 
     /// The burns of the cells `hot` of `state` over `dt`, each from the
     /// states of the step's first try when this is a retry (same start
     /// age, shorter `dt`) and the cell starts as it did then, bit for bit
-    /// (`#2205`); the first try of a step keeps its burns' states.
+    /// (`#2205`); the first try of a step keeps its burns' states. Per
+    /// cell, also the steps of its burn at MESA's tolerance if it fell
+    /// back to it.
     fn burn_cells(
         &self,
         burner: &SplitBurner,
         state: &State,
         dt: f64,
         hot: &[usize],
-    ) -> Result<Vec<BurnedCell>, EngineError> {
+    ) -> Result<(Vec<BurnedCell>, Vec<Option<usize>>), EngineError> {
         let ns = state.x.n_species();
         let starts: Vec<Vec<f64>> = hot
             .iter()
@@ -301,9 +364,17 @@ impl OpSplit {
                     keep,
                 )
             })
-            .collect::<Result<Vec<(BurnedCell, Vec<BurnSnap>)>, _>>()?;
-        let (outs, snaps): (Vec<BurnedCell>, Vec<Vec<BurnSnap>>) =
-            outs.into_iter().unzip();
+            .collect::<Result<Vec<(BurnedCell, Vec<BurnSnap>, Option<usize>)>, _>>()?;
+        let mut snaps = Vec::with_capacity(outs.len());
+        let mut fell_back = Vec::with_capacity(outs.len());
+        let outs: Vec<BurnedCell> = outs
+            .into_iter()
+            .map(|(b, sn, f)| {
+                snaps.push(sn);
+                fell_back.push(f);
+                b
+            })
+            .collect();
         let next = if keep {
             Some(RetryCache::kept(state, dt, hot, starts, snaps))
         } else {
@@ -312,7 +383,7 @@ impl OpSplit {
         if let Ok(mut c) = self.retry.lock() {
             *c = next;
         }
-        Ok(outs)
+        Ok((outs, fell_back))
     }
 
     /// Burns the cells of `state` at or above `min_t` alone for `dt` at
@@ -354,7 +425,17 @@ impl OpSplit {
             .collect();
         let hot: Vec<usize> = (0..nz).filter(|&k| cells[k]).collect();
         let x_start = state.x.clone();
-        let outs = self.burn_cells(burner, state, dt, &hot)?;
+        let (outs, fell_back) = self.burn_cells(burner, state, dt, &hot)?;
+        let fallback_cells = fell_back.iter().flatten().count();
+        let fallback_steps: usize = fell_back.iter().flatten().sum();
+        self.fallback_cells.fetch_add(
+            u64::try_from(fallback_cells).unwrap_or(u64::MAX),
+            Ordering::Relaxed,
+        );
+        self.fallback_steps.fetch_add(
+            u64::try_from(fallback_steps).unwrap_or(u64::MAX),
+            Ordering::Relaxed,
+        );
         let mut avg_eps = vec![0.0; nz];
         let mut avg_eps_neu = vec![0.0; nz];
         let mut num_iters = vec![0; nz];
@@ -391,6 +472,15 @@ impl OpSplit {
                 ),
             );
         }
+        if fallback_cells > 0 && crate::diag::enabled() {
+            crate::diag::set(
+                "split_fallback",
+                format!(
+                    "{fallback_cells} capped cell(s) burned again at MESA's \
+                     tolerance"
+                ),
+            );
+        }
         work.record(
             WorkEvent::BurnSubsteps,
             u64::try_from(substeps).unwrap_or(u64::MAX),
@@ -414,6 +504,7 @@ impl OpSplit {
             num_iters,
             capped_cells,
             restarted_cells,
+            fallback_cells,
         };
         Ok(())
     }

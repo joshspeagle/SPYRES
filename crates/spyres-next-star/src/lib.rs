@@ -18,6 +18,7 @@
 //! | [`physics`] | Lagrangian hydrostatic structure rows, total-energy form | `Physics`, `RowContributor` | new |
 //! | [`burn`], [`mixing`] | split burning and convective mixing (no `D` floor by default) | `BurnCoupling`, `Transport` | new |
 //! | [`mixstages`], [`mixinfo`], [`overshoot`], [`glitches`] | MESA's mixing table: convective boundaries, exponential or step overshooting, glitch removal and `min_D_mix` (off by default) | in [`mixing`] | new; checked against the frozen routines |
+//! | [`gradt_excess`] | MESA's MLT++ (`okay_to_reduce_gradT_excess`, off by default): the boost fraction from the start model, held per try, and the reduced superadiabatic excess at each face | in [`physics`] | new; checked against MESA probe values |
 //! | [`ledoux`], [`ledoux_term`] | MESA's smoothed Ledoux composition term, held per try | in [`mixing`] | new |
 //! | mesh | none: the starting mesh is kept (`FixedMesh`) | `Mesh` | **missing** |
 //! | [`time`] | backward Euler, MESA-like varcontrol controller or a dt schedule, Newton policies, Lie splitting | `Integrator`, `Controller`, ... | new |
@@ -45,6 +46,7 @@ pub mod element_diffusion;
 pub mod eps_mdot;
 pub mod error;
 pub mod glitches;
+pub mod gradt_excess;
 pub mod hooks;
 pub mod init_initial_model;
 pub mod init_mod;
@@ -281,6 +283,13 @@ fn mlt_line(cfg: &StarConfig, criterion: &str) -> String {
             format!("Henyey MLT, {criterion} (MESA's default MLT_option is TDC)")
         }
         crate::mlt::MltOption::Cox => format!("Cox MLT, {criterion}"),
+        crate::mlt::MltOption::Ml1 => format!("ML1 MLT, {criterion}"),
+        crate::mlt::MltOption::Ml2 => format!("ML2 MLT, {criterion}"),
+        crate::mlt::MltOption::Mihalas => format!("Mihalas MLT, {criterion}"),
+        crate::mlt::MltOption::Radiative => {
+            "MLT_option 'none': radiative gradient, no convective mixing"
+                .to_owned()
+        }
         crate::mlt::MltOption::Tdc(_) => format!(
             "time-dependent convection (Cox where MESA falls back), {criterion}; no TDC_alpha_Pt, TDC_alpha_M, turbulent energy or speed cap; diagnostic outputs without the start speeds take Cox"
         ),

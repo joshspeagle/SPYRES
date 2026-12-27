@@ -906,7 +906,7 @@ pub fn mesa_log_lneu(dm: &[f64], eps_neu: &[f64], eps_neu_nuc: &[f64]) -> f64 {
 }
 
 /// History column names, in file order.
-pub const COLUMNS: [&str; 24] = [
+pub const COLUMNS: [&str; 25] = [
     "model_number",
     "star_age",
     "log_dt",
@@ -931,6 +931,7 @@ pub const COLUMNS: [&str; 24] = [
     "fe_core_mass",
     "fe_core_infall",
     "center_ye",
+    "he_core_mass",
 ];
 
 /// MESA's `center_avg_value_dq` (`controls.defaults`, `1d-8`): the
@@ -1038,6 +1039,9 @@ pub struct HistoryRow {
     pub fe_core_infall: f64,
     /// MESA's `center_ye` ([`center_ye`]).
     pub center_ye: f64,
+    /// Helium core mass (Msun, [`crate::report::Report::he_core_mass`];
+    /// `history.f90`, `he_core_mass`).
+    pub he_core_mass: f64,
     /// When the mixing table gives `mass_conv_core`
     /// ([`crate::recipe::StarConfig::core_definition`]), the face
     /// definition of `mass_conv_core` (Msun), written as the extra column
@@ -1068,7 +1072,7 @@ fn tdc_speeds(state: &State, conv: Convection) -> Option<&[f64]> {
         MltOption::Tdc(_) => state
             .field(crate::conv_speed::MLT_VC)
             .map(|f| f.values.as_slice()),
-        MltOption::Henyey | MltOption::Cox => None,
+        _ => None,
     }
 }
 
@@ -1335,6 +1339,7 @@ impl HistoryRow {
             fe_core_infall: 0.0,
             // MESA's `dq = dm / xmstar` (`star_utils.f90:1210-1229`).
             center_ye: center_ye(species, state, xmstar),
+            he_core_mass: 0.0,
             mass_conv_core_end: None,
             mass_conv_env_end: None,
             conv_mx: None,
@@ -1408,6 +1413,7 @@ impl HistoryRow {
             f(self.fe_core_mass),
             f(self.fe_core_infall),
             f(self.center_ye),
+            f(self.he_core_mass),
         ]
         .into_iter()
         .chain(self.mass_conv_core_end.map(f))
@@ -1652,6 +1658,11 @@ pub struct RunOutput {
     pub wasted: CostCounters,
     /// Rejected tries by cause.
     pub retries: spyres_next_engine::engine::RetryCounts,
+    /// Cells the split burn burned again at MESA's tolerance after
+    /// reaching the cap, and the integrator steps of those burns, over
+    /// every try ([`crate::opsplit::OpSplit::fallback_totals`]); zero
+    /// without `op_split_burn`.
+    pub split_fallback: (u64, u64),
     /// How the run stopped.
     pub stop_kind: StopKind,
     /// Why the run stopped.
@@ -2130,6 +2141,7 @@ fn start_rows(
         cfg.report,
     );
     row.fe_core_mass = report.fe_core_mass()?;
+    row.he_core_mass = report.he_core_mass()?;
     row.fe_core_infall = report.fe_core_infall()? * 1e-5;
     let history = vec![row];
     Ok((
@@ -2945,14 +2957,15 @@ fn star_engine(
                         .into(),
                 )
             })?;
-        comps.transport.rotation_hook =
-            Some(crate::rotation_hook::RotationHook::new(
-                run,
-                eos,
-                Arc::clone(&micro.net),
-                cfg.kap.clone(),
-                tau_surf,
-            ));
+        let mut hook = crate::rotation_hook::RotationHook::new(
+            run,
+            eos,
+            Arc::clone(&micro.net),
+            cfg.kap.clone(),
+            tau_surf,
+        );
+        hook.doing_relax = relax;
+        comps.transport.rotation_hook = Some(hook);
     }
     let handles = MeshHandles {
         generation: Arc::clone(&comps.mesh.generation),
@@ -3381,6 +3394,7 @@ pub(crate) fn evolve_core(
             cfg.report,
         );
         row.fe_core_mass = report.fe_core_mass()?;
+        row.he_core_mass = report.he_core_mass()?;
         row.fe_core_infall = report.fe_core_infall()? * 1e-5;
         rec.post_s = t_post.elapsed().as_secs_f64();
         run_retries += row.num_retries;
@@ -3543,6 +3557,10 @@ pub(crate) fn evolve_core(
         work: *engine.work(),
         wasted: *engine.wasted_work(),
         retries: *engine.retries(),
+        split_fallback: mesh
+            .op_split
+            .as_ref()
+            .map_or((0, 0), |o| o.fallback_totals()),
         stop_kind,
         stop,
         not_reached,

@@ -83,6 +83,74 @@ pub struct RotationHook {
     cells: Arc<Mutex<Option<(CellInputs, CellMicro)>>>,
     /// Whether the `Cv` identity check has been logged.
     cv_logged: Arc<std::sync::atomic::AtomicBool>,
+    /// MESA's `doing_relax`: no ST time smoothing while relaxing
+    /// (`rotation_mix_info.f90:192`).
+    pub doing_relax: bool,
+    /// The ST start information for the time smoothing ([`StStart`]).
+    st_start: Arc<Mutex<StStart>>,
+}
+
+/// One step's ST start information: `D_ST` and `nu_ST` of its last try
+/// whose structure converged (MESA's `D_ST_start`, `nu_ST_start`, set
+/// after `struct_burn_mix` converges, `struct_burn_mix.f90:191-199`), on
+/// that try's mesh (`dq`), with the start age bits of its step.
+#[derive(Debug, Clone)]
+struct StInfo {
+    step_age: u64,
+    dq: Vec<f64>,
+    d_st: Vec<f64>,
+    nu_st: Vec<f64>,
+}
+
+/// The ST start information of the current and the previous step. A new
+/// step moves the last step's information to `prev_mesh` (MESA's
+/// `prev_mesh_D_ST_start` and `prev_mesh_dq`, copied at the start of a
+/// step before the remesh, `evolve.f90:1859-1879`); a retry of the same
+/// step keeps `prev_mesh`, and its converged try replaces `last`. The
+/// hook is made new for each run, so the first step of a run has none
+/// (`doing_first_model_of_run`).
+#[derive(Debug, Default)]
+struct StStart {
+    last: Option<StInfo>,
+    prev_mesh: Option<StInfo>,
+}
+
+impl StStart {
+    /// A try of the step that starts at `age_bits` begins: the first try
+    /// of a new step moves the last step's information to `prev_mesh`.
+    /// Returns what the try's time smoothing reads.
+    fn begin_try(&mut self, age_bits: u64) -> Option<StInfo> {
+        if self.last.as_ref().is_some_and(|l| l.step_age != age_bits) {
+            self.prev_mesh = self.last.take();
+        }
+        self.prev_mesh.clone()
+    }
+
+    /// A try's structure converged: its `D_ST`, `nu_ST` on its mesh
+    /// become the step's start information.
+    fn converged(&mut self, info: StInfo) {
+        self.last = Some(info);
+    }
+}
+
+/// What the time smoothing reads: the previous step's start information,
+/// off without it (the first model of a run) and while relaxing
+/// (`rotation_mix_info.f90:192-193`).
+fn st_previous(pm: Option<&StInfo>, doing_relax: bool) -> StPrevious<'_> {
+    pm.map_or(
+        StPrevious {
+            dq: &[],
+            d_st_start: &[],
+            nu_st_start: &[],
+            active: false,
+        },
+        |pm| StPrevious {
+            dq: &pm.dq,
+            d_st_start: &pm.d_st,
+            nu_st_start: &pm.nu_st,
+            active: !doing_relax,
+        },
+    )
 }
 
 /// What a try's first half saw: the try's `(age, dt)` bits and the `j_rot`
@@ -267,6 +335,8 @@ impl RotationHook {
             )),
             cells: Arc::default(),
             cv_logged: Arc::default(),
+            doing_relax: false,
+            st_start: Arc::default(),
         }
     }
 
@@ -362,6 +432,22 @@ impl RotationHook {
             *done = None;
         }
         let p = self.products_for(state, dt)?;
+        // The structure converged: this try's `D_ST`, `nu_ST` become the
+        // step's start information, before the transport, as MESA stores
+        // them before `do_mix_omega` (`struct_burn_mix.f90:191-202`).
+        {
+            let xm: f64 = state.dm.iter().sum();
+            let mut st = self
+                .st_start
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            st.converged(StInfo {
+                step_age: p.key.0,
+                dq: state.dm.iter().map(|d| d / xm).collect(),
+                d_st: p.d_st.clone(),
+                nu_st: p.nu_st.clone(),
+            });
+        }
         let h = if self.premix_omega { 0.5 * dt } else { dt };
         let totals = crate::omega_step::solve_omega_mix::<P>(state, rot, &p, h)
             .map_err(hook_error)?;
@@ -613,12 +699,14 @@ impl RotationHook {
             dt,
             mstar_old: m[0],
         };
-        let prev = StPrevious {
-            dq: &[],
-            d_st_start: &[],
-            nu_st_start: &[],
-            active: false,
-        };
+        // The previous step's start information: moved there when this
+        // try is the first of a new step (`evolve.f90:1859-1879`).
+        let prev_mesh = self
+            .st_start
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .begin_try(state.age.to_bits());
+        let prev = st_previous(prev_mesh.as_ref(), self.doing_relax);
         let cfg = &self.kap;
         let kap_cond = |zbar: f64, lg_rho: f64, lg_t: f64| {
             spyres_kap::conduction::do_electron_conduction(
@@ -684,5 +772,67 @@ impl crate::mixing::ConvectiveMixing {
             (Some(h), Some(r)) => h.second_half::<P>(state, r, dt),
             _ => Ok(()),
         }
+    }
+}
+
+#[cfg(test)]
+mod st_start_tests {
+    use super::{st_previous, StInfo, StStart};
+
+    fn info(age: f64, v: f64) -> StInfo {
+        StInfo {
+            step_age: age.to_bits(),
+            dq: vec![0.25, 0.5, 0.25],
+            d_st: vec![v, 2.0 * v, 3.0 * v],
+            nu_st: vec![10.0 * v, 20.0 * v, 30.0 * v],
+        }
+    }
+
+    fn bits(i: &StInfo) -> Vec<u64> {
+        i.dq.iter()
+            .chain(&i.d_st)
+            .chain(&i.nu_st)
+            .map(|x| x.to_bits())
+            .collect()
+    }
+
+    #[test]
+    fn the_first_model_of_a_run_has_no_start_information_and_no_smoothing() {
+        let mut st = StStart::default();
+        let pm = st.begin_try(0.0_f64.to_bits());
+        assert!(pm.is_none());
+        assert!(!st_previous(pm.as_ref(), false).active);
+    }
+
+    #[test]
+    fn a_new_step_reads_the_converged_try_of_the_step_before() {
+        let mut st = StStart::default();
+        let _ = st.begin_try(0.0_f64.to_bits());
+        st.converged(info(0.0, 1.0));
+        let pm = st.begin_try(1.0_f64.to_bits()).expect("start information");
+        assert_eq!(bits(&pm), bits(&info(0.0, 1.0)));
+        assert!(st_previous(Some(&pm), false).active);
+    }
+
+    #[test]
+    fn a_retried_try_leaves_the_start_values_unchanged_bit_for_bit() {
+        let mut st = StStart::default();
+        let _ = st.begin_try(0.0_f64.to_bits());
+        st.converged(info(0.0, 1.0));
+        let first = st.begin_try(1.0_f64.to_bits()).expect("first try");
+        // The try converges, then the step is retried at the same start.
+        st.converged(info(1.0, 7.0));
+        let retry = st.begin_try(1.0_f64.to_bits()).expect("retry");
+        assert_eq!(bits(&first), bits(&retry));
+        // The retry's converged try is what the next step reads.
+        st.converged(info(1.0, 3.0));
+        let next = st.begin_try(2.0_f64.to_bits()).expect("next step");
+        assert_eq!(bits(&next), bits(&info(1.0, 3.0)));
+    }
+
+    #[test]
+    fn a_relax_run_does_not_smooth() {
+        let i = info(0.0, 1.0);
+        assert!(!st_previous(Some(&i), true).active);
     }
 }

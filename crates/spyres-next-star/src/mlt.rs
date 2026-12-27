@@ -133,6 +133,20 @@ pub enum MltOption {
     Henyey,
     /// `'Cox'`: the optically thick theory ([`crate::tdc::cox`]).
     Cox,
+    /// `'ML1'`: Bohm-Vitense (1958), Henyey's formula with MESA's
+    /// constants `ff1..ff4 = (1/8, 1/2, 24, 0)` (`turb/private/
+    /// mlt.f90:91-95`).
+    Ml1,
+    /// `'ML2'`: Bohm and Cassinelli (1971), `ff1..ff4 = (1, 2, 16, 0)`
+    /// (`turb/private/mlt.f90:96-100`).
+    Ml2,
+    /// `'Mihalas'`: Mihalas (1978) and Kurucz (1979), `ff1..ff4 = (1/8,
+    /// 1/2, 16, 2)` (`turb/private/mlt.f90:101-105`).
+    Mihalas,
+    /// `'none'`: the radiative gradient and no mixing at every face,
+    /// before any criterion, semiconvection or thermohaline mixing
+    /// (`star/private/turb_support.f90:283-293`).
+    Radiative,
     /// `'TDC'` with these settings (their `alpha` is replaced by
     /// [`Convection::alpha`]): time-dependent convection
     /// ([`crate::tdc::tdc`]) at a face with a start speed and a step, and
@@ -287,6 +301,13 @@ pub struct FaceOut<R> {
     pub d_mix: R,
     /// Pressure scale height (cm).
     pub h_p: R,
+    /// `Y = grad_T - grad_L` as the kernel forms it: under
+    /// [`ZetaForm::Identity`] the product that keeps its digits (#2387),
+    /// not a difference of two nearly equal gradients; `grad_T - grad_L`
+    /// wherever `grad_T` is set otherwise, and `grad_rad - grad_ad` for
+    /// [`no_mixing`]. The excess reduction ([`crate::gradt_excess`])
+    /// leaves it, as MESA's `adjust_gradT_excess` leaves `Y_face`.
+    pub y: R,
 }
 
 /// Evaluates convection at one face with mixing-length parameter `alpha`
@@ -297,11 +318,17 @@ pub fn mlt<R: Real>(f: &FaceIn<R>, alpha: f64) -> FaceOut<R> {
     mlt_core(
         f,
         alpha,
-        (HENYEY_Y, HENYEY_NU),
+        henyey_ff(HENYEY_Y, HENYEY_NU),
         f.grad_ad,
         ZetaForm::Identity,
     )
     .0
+}
+
+/// Henyey's constants `ff1..ff4` from its `(y, nu)`
+/// (`turb/private/mlt.f90:87-90`).
+fn henyey_ff(y: f64, nu: f64) -> (f64, f64, f64, f64) {
+    (1.0 / nu, 0.5, 8.0 / y, 1.0 / y)
 }
 
 /// Convection at one face with the criterion of `conv`, and the face's
@@ -329,6 +356,9 @@ pub fn mlt_criterion<R: Real>(
     conv: &Convection,
     grad_l_comp: f64,
 ) -> (FaceOut<R>, MixClass) {
+    if conv.option == MltOption::Radiative {
+        return no_mixing(f);
+    }
     let grad_l = grad_l_of(f, conv, grad_l_comp);
     classify(f, conv, grad_l_comp, grad_l, local_mlt(f, conv, grad_l))
 }
@@ -350,6 +380,9 @@ pub fn mlt_criterion_with<R: Real>(
     grad_l_comp: f64,
     tdc: Option<(&TdcStep, TdcKernel<R>)>,
 ) -> Result<(FaceOut<R>, MixClass), TdcError> {
+    if conv.option == MltOption::Radiative {
+        return Ok(no_mixing(f));
+    }
     let grad_l = grad_l_of(f, conv, grad_l_comp);
     let local = match (conv.option, tdc) {
         (MltOption::Tdc(k), Some((step, kernel))) => {
@@ -365,6 +398,7 @@ pub fn mlt_criterion_with<R: Real>(
                 v_c: o.v_c,
                 d_mix: o.d_mix,
                 h_p,
+                y: o.y,
             };
             (out, Some(o.convective))
         }
@@ -392,14 +426,21 @@ fn local_mlt<R: Real>(
     grad_l: R,
 ) -> (FaceOut<R>, Option<bool>) {
     match conv.option {
-        MltOption::Henyey => {
-            let (out, y) = mlt_core(
-                f,
-                conv.alpha,
-                (conv.henyey_y, conv.henyey_nu),
-                grad_l,
-                conv.zeta_form,
-            );
+        MltOption::Henyey
+        | MltOption::Ml1
+        | MltOption::Ml2
+        | MltOption::Mihalas
+        | MltOption::Radiative => {
+            // `ff1..ff4` of the option (`turb/private/mlt.f90:86-105`).
+            let ff = match conv.option {
+                MltOption::Ml1 => (0.125, 0.5, 24.0, 0.0),
+                MltOption::Ml2 => (1.0, 2.0, 16.0, 0.0),
+                MltOption::Mihalas => (0.125, 0.5, 16.0, 2.0),
+                // `'none'` never gets here: the callers return MESA's
+                // radiative values first.
+                _ => henyey_ff(conv.henyey_y, conv.henyey_nu),
+            };
+            let (out, y) = mlt_core(f, conv.alpha, ff, grad_l, conv.zeta_form);
             // Under Ledoux the class follows the sign of `Y`; with the
             // identity that is `Y` itself, not `grad_T - grad_L` formed
             // again (#2387).
@@ -426,6 +467,7 @@ fn local_mlt<R: Real>(
                 v_c: o.v_c,
                 d_mix: o.d_mix,
                 h_p,
+                y: o.y,
             };
             (out, Some(o.convective))
         }
@@ -482,7 +524,7 @@ fn classify<R: Real>(
                 MixClass::None
             };
             if let Some(limit) = conv.schwarzschild_small_d_limit {
-                remove_small_d(&mut o, &mut class, limit);
+                remove_small_d(&mut o, &mut class, limit, grad_l);
             }
             return (o, class);
         }
@@ -513,6 +555,7 @@ fn classify<R: Real>(
                 -3.0 * k_therm / (2.0 * rho * cp) * grad_l_comp / dgrad;
             o.d_mix = c(led.thermohaline_coeff * d_thrm);
             o.grad_t = o.grad_rad;
+            o.y = o.grad_t - grad_l;
             o.v_c = ad_div(c(3.0) * o.d_mix, lam);
             class = MixClass::Thermohaline;
         } else if o.grad_rad.val() > f.grad_ad.val() {
@@ -541,25 +584,28 @@ fn classify<R: Real>(
                         led.alpha_semiconvection,
                     ),
                 };
+                o.y = o.grad_t - grad_l;
                 class = MixClass::Semiconvective;
             }
         }
     }
-    remove_small_d(&mut o, &mut class, led.remove_small_d_limit);
+    remove_small_d(&mut o, &mut class, led.remove_small_d_limit, grad_l);
     (o, class)
 }
 
 /// MESA's `remove_small_D_limit` (`star/private/turb_support.f90:421-429`):
 /// a face with `D < limit` or a non-finite `D` is not mixed, with the
-/// radiative gradient.
+/// radiative gradient (and `Y = grad_rad - grad_l`).
 fn remove_small_d<R: Real>(
     o: &mut FaceOut<R>,
     class: &mut MixClass,
     limit: f64,
+    grad_l: R,
 ) {
     let dv = o.d_mix.val();
     if dv < limit || !dv.is_finite() {
         o.grad_t = o.grad_rad;
+        o.y = o.grad_rad - grad_l;
         o.v_c = R::cst(0.0);
         o.d_mix = R::cst(0.0);
         *class = MixClass::None;
@@ -622,25 +668,27 @@ fn ad_div<R: Real>(x: R, y: R) -> R {
 
 /// Mixing-length theory at one face with the gradient `grad_l` that
 /// decides instability and bounds `grad_T` (`grad_ad`, or `grad_ad + B`
-/// under Ledoux), and the Henyey parameters `(y, nu)`.
+/// under Ledoux), and the option's constants `ff1..ff4` (Henyey's from
+/// its `(y, nu)`, `turb/private/mlt.f90:86-105`).
 fn mlt_core<R: Real>(
     f: &FaceIn<R>,
     alpha: f64,
-    (henyey_y, henyey_nu): (f64, f64),
+    (ff1, ff2, ff3, ff4): (f64, f64, f64, f64),
     grad_l: R,
     form: ZetaForm,
 ) -> (FaceOut<R>, R) {
     let c = R::cst;
     let t3 = f.t * f.t * f.t;
     let (grad_rad, h_p) = gradr_hp(f);
+    let rad_y = grad_rad - grad_l;
     let radiative = FaceOut {
         grad_rad,
         grad_t: grad_rad,
         v_c: c(0.0),
         d_mix: c(0.0),
         h_p,
+        y: rad_y,
     };
-    let rad_y = grad_rad - grad_l;
     if grad_rad.val() <= grad_l.val() {
         return (radiative, rad_y);
     }
@@ -648,9 +696,7 @@ fn mlt_core<R: Real>(
     // `Q = chiT/chiRho` (`turb/private/mlt.f90:76`).
     let q = f.chi_t / f.chi_rho;
     let omega = lam * f.rho * f.kap;
-    // `turb/private/mlt.f90:87-90`.
-    let (ff1, ff2, ff3, ff4) =
-        (1.0 / henyey_nu, 0.5, 8.0 / henyey_y, 1.0 / henyey_y);
+    // `ff1..ff4` of the option (`turb/private/mlt.f90:86-105`).
     let gw = c(ff4) / (omega * omega) + c(1.0);
     let a0 = c(3.0 / 16.0 * ff2 * ff3) / gw;
     let a = c(4.0)
@@ -678,6 +724,7 @@ fn mlt_core<R: Real>(
         v_c,
         d_mix: v_c * lam / c(3.0),
         h_p,
+        y,
     };
     (out, y)
 }
@@ -694,6 +741,7 @@ pub fn no_mixing<R: Real>(f: &FaceIn<R>) -> (FaceOut<R>, MixClass) {
         v_c: R::cst(0.0),
         d_mix: R::cst(0.0),
         h_p,
+        y: grad_rad - f.grad_ad,
     };
     (out, MixClass::None)
 }
@@ -1273,7 +1321,7 @@ mod tests {
             super::mlt_core(
                 &f,
                 1.8,
-                (HENYEY_Y, HENYEY_NU),
+                super::henyey_ff(HENYEY_Y, HENYEY_NU),
                 f.grad_ad,
                 ZetaForm::Identity,
             )
@@ -1329,7 +1377,13 @@ mod tests {
             assert_eq!(a.val().to_bits(), b.val().to_bits());
         }
         let h = |form| {
-            super::mlt_core(&f, 1.8, (HENYEY_Y, HENYEY_NU), f.grad_ad, form)
+            super::mlt_core(
+                &f,
+                1.8,
+                super::henyey_ff(HENYEY_Y, HENYEY_NU),
+                f.grad_ad,
+                form,
+            )
         };
         let (hi, hm) = (h(ZetaForm::Identity), h(ZetaForm::Mesa));
         assert!(rel(hi.1.val(), hm.1.val()) <= bound);

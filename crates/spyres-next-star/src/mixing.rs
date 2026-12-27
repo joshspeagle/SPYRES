@@ -487,7 +487,7 @@ impl ConvectiveMixing {
         // step, as the mixing's own evaluation does.
         let tdc = match self.conv.option {
             MltOption::Tdc(_) => steps_from(self.tdc_start.as_ref(), state, dt),
-            MltOption::Henyey | MltOption::Cox => Vec::new(),
+            _ => Vec::new(),
         };
         let (eps, out) = premixer
             .run::<P>(state, derived, self.conv, alpha, &glc, &tdc, dt)
@@ -651,7 +651,7 @@ impl ConvectiveMixing {
                 steps_from(self.tdc_start.as_ref(), state, dt),
                 &self.gradr_face,
             )?,
-            MltOption::Henyey | MltOption::Cox => face_profile_steps::<P>(
+            _ => face_profile_steps::<P>(
                 state,
                 derived,
                 self.conv,

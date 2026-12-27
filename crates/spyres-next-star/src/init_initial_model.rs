@@ -21,6 +21,10 @@
 //! `SpeciesProps`) is constructed once per build. Same target physics and
 //! tolerance (`<= 1e-6` on both residuals); hard error after 30 iterations
 //! with no fallback to the nested inversion.
+//!
+//! Departure from MESA (#2393): outer shooting solves in (ln Pc, ln S) with
+//! step-halving backtracking instead of damped linear (Pc, S)
+//! (create_initial_model.f90:192-206).
 
 use spyres_chem::{get_composition_info, NuclideCatalog};
 use spyres_const::{
@@ -29,7 +33,7 @@ use spyres_const::{
 };
 use spyres_eos::{EosConfig, I_LN_PGAS, I_LN_S};
 use spyres_kap::{get_kap_results, KapConfig};
-use spyres_math::{exp, exp10, log, log10};
+use spyres_math::{exp, log, log10, log1p};
 use spyres_next_engine::state::{InnerBoundary, SpeciesMajor, State};
 use spyres_next_eos::FastEos;
 
@@ -47,8 +51,12 @@ const T_MIN_INTEGRATION: f64 = 150.0;
 const EOS_MAX_ITER: usize = 30;
 const EOS_RES_TOL: f64 = 1.0e-6;
 const EOS_MAX_STEP_LN: f64 = 2.0;
+const EOS_FD_STEP_LN: f64 = 1.0e-6;
+const EOS_BACKTRACK_ALPHAS: [f64; 5] = [1.0, 0.5, 0.25, 0.125, 0.0625];
 const EOS_LOG_T_GUESS: f64 = 4.0;
 const FD_REL_STEP: f64 = 0.01;
+const OUTER_MAX_STEP_LN: f64 = 2.0;
+const MAX_BACKTRACK: i32 = 12;
 const INIT_DT_YR_SEC: f64 = 1.0e-5 * SECYER;
 
 /// Typed inputs for [`build_initial_model`], matching MESA `26.4.1` defaults
@@ -167,50 +175,78 @@ struct IntegratedProfile {
     radius: f64,
 }
 
-/// Computes the damped 2x2 Newton update `(d_pc, d_s)` for the shooting
-/// residual `e0` using forward finite-difference perturbations `e1`
-/// (`Pc * (1 + FD_REL_STEP)`) and `e2` (`S * (1 + FD_REL_STEP)`)
-/// (`create_initial_model.f90:189-203`).
+/// Converts relative residuals `e_rel = [(M - M_t)/M_t, (R - R_t)/R_t]` into
+/// log-ratio residuals `f_log = [ln(M / M_t), ln(R / R_t)]` via `log1p`.
+fn log_ratio_from_rel(e_rel: [f64; 2]) -> Result<[f64; 2], StarError> {
+    if !(e_rel[0].is_finite()
+        && e_rel[1].is_finite()
+        && e_rel[0] > -1.0
+        && e_rel[1] > -1.0)
+    {
+        return Err(StarError::Model(format!(
+            "create_initial_model: non-positive or non-finite M/R ratio \
+             (e_rel=[{:e}, {:e}])",
+            e_rel[0], e_rel[1]
+        )));
+    }
+    let f0 = log1p(e_rel[0]);
+    let f1 = log1p(e_rel[1]);
+    if !(f0.is_finite() && f1.is_finite()) {
+        return Err(StarError::Model(format!(
+            "create_initial_model: non-finite log-ratio residual \
+             (f_log=[{f0:e}, {f1:e}])"
+        )));
+    }
+    Ok([f0, f1])
+}
+
+#[inline]
+fn log_res_norm(f_log: [f64; 2]) -> f64 {
+    f_log[0].hypot(f_log[1])
+}
+
+/// Computes the clamped 2x2 Newton step `(d_ln_pc, d_ln_s)` for the log-ratio
+/// residual `f0` using forward finite-difference perturbations `f1`
+/// (`ln_pc + FD_REL_STEP`) and `f2` (`ln_s + FD_REL_STEP`).
+///
+/// Departure from MESA (#2393): outer shooting solves in (ln Pc, ln S) with
+/// step-halving backtracking instead of damped linear (Pc, S)
+/// (create_initial_model.f90:192-206).
 ///
 /// # Errors
 /// Returns [`StarError::Model`] if the 2x2 Jacobian determinant is zero or
-/// non-finite.
-fn newton_2x2_update(
-    pc0: f64,
-    s0: f64,
-    e0: [f64; 2],
-    e1: [f64; 2],
-    e2: [f64; 2],
+/// non-finite, or if the resulting step is non-finite.
+fn newton_ln_ps_step(
+    f0: [f64; 2],
+    f1: [f64; 2],
+    f2: [f64; 2],
 ) -> Result<(f64, f64), StarError> {
-    let dpc_fd = FD_REL_STEP * pc0;
-    let ds_fd = FD_REL_STEP * s0;
-    let m11 = (e1[0] - e0[0]) / dpc_fd;
-    let m12 = (e2[0] - e0[0]) / ds_fd;
-    let m21 = (e1[1] - e0[1]) / dpc_fd;
-    let m22 = (e2[1] - e0[1]) / ds_fd;
-    let det = m11 * m22 - m12 * m21;
+    let h = FD_REL_STEP;
+    let j11 = (f1[0] - f0[0]) / h;
+    let j12 = (f2[0] - f0[0]) / h;
+    let j21 = (f1[1] - f0[1]) / h;
+    let j22 = (f2[1] - f0[1]) / h;
+    let det = j11 * j22 - j12 * j21;
     if !det.is_finite() || det == 0.0 {
         return Err(StarError::Model(format!(
             "create_initial_model: singular 2x2 Jacobian (det = {det})"
         )));
     }
-    let d_pc = -(m22 * e0[0] - m12 * e0[1]) / det;
-    let d_s = -(-m21 * e0[0] + m11 * e0[1]) / det;
-    let step_norm = (d_pc / pc0).abs().max((d_s / s0).abs());
-    let safefac = 1.0 + 10.0 * step_norm;
-    let next_pc = pc0 + d_pc / safefac;
-    let next_s = s0 + d_s / safefac;
-    if !(next_pc.is_finite()
-        && next_pc > 0.0
-        && next_s.is_finite()
-        && next_s > 0.0)
-    {
+    let d_ln_pc = -(j22 * f0[0] - j12 * f0[1]) / det;
+    let d_ln_s = -(-j21 * f0[0] + j11 * f0[1]) / det;
+    let step_max = d_ln_pc.abs().max(d_ln_s.abs());
+    if !step_max.is_finite() {
         return Err(StarError::Model(format!(
-            "create_initial_model: non-positive or non-finite trial \
-             (Pc={next_pc:e}, S={next_s:e})"
+            "create_initial_model: non-finite outer Newton step \
+             (d_ln_pc={d_ln_pc:e}, d_ln_s={d_ln_s:e})"
         )));
     }
-    Ok((next_pc, next_s))
+    let scale = if step_max > OUTER_MAX_STEP_LN {
+        OUTER_MAX_STEP_LN / step_max
+    } else {
+        1.0
+    };
+    Ok((scale * d_ln_pc, scale * d_ln_s))
 }
 
 /// Linearly interpolates the final outward shell to `tau = 2/3` and fills the
@@ -367,8 +403,98 @@ fn assemble_surface_first_state(
     })
 }
 
+struct EosIterState {
+    ln_rho: f64,
+    ln_t: f64,
+    ln_p: f64,
+    ln_s: f64,
+    r_p: f64,
+    r_s: f64,
+    j: [f64; 4],
+    r_norm: f64,
+}
+
+fn eos_newton_step(
+    j: [f64; 4],
+    r_p: f64,
+    r_s: f64,
+    ln_rho: f64,
+    ln_t: f64,
+    ln_p_target: f64,
+    ln_s_target: f64,
+) -> Result<(f64, f64), StarError> {
+    let [j11, j12, j21, j22] = j;
+    let det = j11 * j22 - j12 * j21;
+    if !det.is_finite() || det == 0.0 {
+        return Err(StarError::Model(format!(
+            "create_initial_model: singular EOS Jacobian (det={det}, \
+             ln_rho={ln_rho:.6}, ln_T={ln_t:.6}, ln_P={ln_p_target:.6}, \
+             ln_S={ln_s_target:.6})"
+        )));
+    }
+    let d_lnd = -(j22 * r_p - j12 * r_s) / det;
+    let d_lnt = -(-j21 * r_p + j11 * r_s) / det;
+    let step_max = d_lnd.abs().max(d_lnt.abs());
+    if !step_max.is_finite() {
+        return Err(StarError::Model(format!(
+            "create_initial_model: non-finite EOS Newton step \
+             (d_ln_rho={d_lnd:e}, d_ln_T={d_lnt:e})"
+        )));
+    }
+    let scale = if step_max > EOS_MAX_STEP_LN {
+        EOS_MAX_STEP_LN / step_max
+    } else {
+        1.0
+    };
+    Ok((scale * d_lnd, scale * d_lnt))
+}
+
+fn eos_backtrack_step<F>(
+    cur: &EosIterState,
+    d_lnd: f64,
+    d_lnt: f64,
+    ln_p_target: f64,
+    ln_s_target: f64,
+    eval: &mut F,
+) -> Option<EosIterState>
+where
+    F: FnMut(f64, f64) -> Result<(f64, f64, [f64; 4]), StarError>,
+{
+    for alpha in EOS_BACKTRACK_ALPHAS {
+        let t_rho = cur.ln_rho + alpha * d_lnd;
+        let t_t = cur.ln_t + alpha * d_lnt;
+        if !(t_rho.is_finite() && t_t.is_finite()) {
+            continue;
+        }
+        let Ok((p_t, s_t, j_t)) = eval(t_rho, t_t) else {
+            continue;
+        };
+        let r_p_t = p_t - ln_p_target;
+        let r_s_t = s_t - ln_s_target;
+        if !(r_p_t.is_finite() && r_s_t.is_finite()) {
+            continue;
+        }
+        let r_norm_t = r_p_t.hypot(r_s_t);
+        if r_norm_t < cur.r_norm {
+            return Some(EosIterState {
+                ln_rho: t_rho,
+                ln_t: t_t,
+                ln_p: p_t,
+                ln_s: s_t,
+                r_p: r_p_t,
+                r_s: r_s_t,
+                j: j_t,
+                r_norm: r_norm_t,
+            });
+        }
+    }
+    None
+}
+
 /// Coupled 2x2 Newton solve for `(ln_rho, ln_T)` given `(ln_p_target,
-/// ln_s_target)` using one density-temperature evaluation per iteration.
+/// ln_s_target)` using one density-temperature evaluation per normal
+/// iteration, with monotone step-halving backtracking and a 2-eval forward FD
+/// Jacobian fallback only when analytical backtracking stalls.
 ///
 /// Departure from MESA (`#2205`): replaces the nested `eosPT_get_T` /
 /// `eosDT_get_Rho` inversion (`create_initial_model.f90:463-499`) with a
@@ -378,8 +504,8 @@ fn assemble_surface_first_state(
 fn solve_trho_from_ps_newton<F>(
     ln_p_target: f64,
     ln_s_target: f64,
-    mut ln_rho: f64,
-    mut ln_t: f64,
+    ln_rho: f64,
+    ln_t: f64,
     mut eval: F,
 ) -> Result<(f64, f64), StarError>
 where
@@ -396,54 +522,108 @@ where
              ln_rho={ln_rho:e}, ln_T={ln_t:e})"
         )));
     }
-    let mut last_rp = f64::NAN;
-    let mut last_rs = f64::NAN;
+    let (ln_p0, ln_s0, j0) = eval(ln_rho, ln_t)?;
+    let r_p0 = ln_p0 - ln_p_target;
+    let r_s0 = ln_s0 - ln_s_target;
+    if !(r_p0.is_finite() && r_s0.is_finite()) {
+        return Err(StarError::Model(format!(
+            "create_initial_model: non-finite EOS residual \
+             (ln_P={ln_p0:e}, ln_S={ln_s0:e}, ln_rho={ln_rho:.6}, \
+             ln_T={ln_t:.6})"
+        )));
+    }
+    if r_p0.abs() <= EOS_RES_TOL && r_s0.abs() <= EOS_RES_TOL {
+        return Ok((ln_rho, ln_t));
+    }
+    let mut cur = EosIterState {
+        ln_rho,
+        ln_t,
+        ln_p: ln_p0,
+        ln_s: ln_s0,
+        r_p: r_p0,
+        r_s: r_s0,
+        j: j0,
+        r_norm: r_p0.hypot(r_s0),
+    };
+
     for _iter in 0..EOS_MAX_ITER {
-        let (ln_p, ln_s, [j11, j12, j21, j22]) = eval(ln_rho, ln_t)?;
-        let r_p = ln_p - ln_p_target;
-        let r_s = ln_s - ln_s_target;
-        if !(r_p.is_finite() && r_s.is_finite()) {
-            return Err(StarError::Model(format!(
-                "create_initial_model: non-finite EOS residual \
-                 (ln_P={ln_p:e}, ln_S={ln_s:e}, ln_rho={ln_rho:.6}, \
-                 ln_T={ln_t:.6})"
-            )));
-        }
-        if r_p.abs() <= EOS_RES_TOL && r_s.abs() <= EOS_RES_TOL {
-            return Ok((ln_rho, ln_t));
-        }
-        last_rp = r_p;
-        last_rs = r_s;
-        let det = j11 * j22 - j12 * j21;
-        if !det.is_finite() || det == 0.0 {
-            return Err(StarError::Model(format!(
-                "create_initial_model: singular EOS Jacobian (det={det}, \
-                 ln_rho={ln_rho:.6}, ln_T={ln_t:.6}, ln_P={ln_p_target:.6}, \
-                 ln_S={ln_s_target:.6})"
-            )));
-        }
-        let d_lnd = -(j22 * r_p - j12 * r_s) / det;
-        let d_lnt = -(-j21 * r_p + j11 * r_s) / det;
-        let step_max = d_lnd.abs().max(d_lnt.abs());
-        if !step_max.is_finite() {
-            return Err(StarError::Model(format!(
-                "create_initial_model: non-finite EOS Newton step \
-                 (d_ln_rho={d_lnd:e}, d_ln_T={d_lnt:e})"
-            )));
-        }
-        let scale = if step_max > EOS_MAX_STEP_LN {
-            EOS_MAX_STEP_LN / step_max
-        } else {
-            1.0
+        let (d_lnd, d_lnt) = eos_newton_step(
+            cur.j,
+            cur.r_p,
+            cur.r_s,
+            cur.ln_rho,
+            cur.ln_t,
+            ln_p_target,
+            ln_s_target,
+        )?;
+        let next = match eos_backtrack_step(
+            &cur,
+            d_lnd,
+            d_lnt,
+            ln_p_target,
+            ln_s_target,
+            &mut eval,
+        ) {
+            Some(state) => state,
+            None => {
+                // Analytical backtracking stalled (e.g. blend-seam derivative
+                // mismatch): retry once with a 2-eval forward FD Jacobian.
+                let h = EOS_FD_STEP_LN;
+                let (p_d, s_d, _) = eval(cur.ln_rho + h, cur.ln_t)?;
+                let (p_t, s_t, _) = eval(cur.ln_rho, cur.ln_t + h)?;
+                let j_fd = [
+                    (p_d - cur.ln_p) / h,
+                    (p_t - cur.ln_p) / h,
+                    (s_d - cur.ln_s) / h,
+                    (s_t - cur.ln_s) / h,
+                ];
+                if !j_fd.iter().all(|v| v.is_finite()) {
+                    return Err(StarError::Model(format!(
+                        "create_initial_model: non-finite EOS FD Jacobian \
+                         (ln_P={ln_p_target:.6}, ln_S={ln_s_target:.6}, \
+                         ln_rho={:.6}, ln_T={:.6}, r_lnP={:e}, r_lnS={:e})",
+                        cur.ln_rho, cur.ln_t, cur.r_p, cur.r_s
+                    )));
+                }
+                let (fd_lnd, fd_lnt) = eos_newton_step(
+                    j_fd,
+                    cur.r_p,
+                    cur.r_s,
+                    cur.ln_rho,
+                    cur.ln_t,
+                    ln_p_target,
+                    ln_s_target,
+                )?;
+                eos_backtrack_step(
+                    &cur,
+                    fd_lnd,
+                    fd_lnt,
+                    ln_p_target,
+                    ln_s_target,
+                    &mut eval,
+                )
+                .ok_or_else(|| {
+                    StarError::Model(format!(
+                        "create_initial_model: 2x2 EOS Newton failed to \
+                         decrease residual (ln_P={ln_p_target:.6}, \
+                         ln_S={ln_s_target:.6}, ln_rho={:.6}, ln_T={:.6}, \
+                         r_lnP={:e}, r_lnS={:e})",
+                        cur.ln_rho, cur.ln_t, cur.r_p, cur.r_s
+                    ))
+                })?
+            }
         };
-        ln_rho += scale * d_lnd;
-        ln_t += scale * d_lnt;
+        cur = next;
+        if cur.r_p.abs() <= EOS_RES_TOL && cur.r_s.abs() <= EOS_RES_TOL {
+            return Ok((cur.ln_rho, cur.ln_t));
+        }
     }
     Err(StarError::Model(format!(
         "create_initial_model: 2x2 EOS Newton failed to converge in \
          {EOS_MAX_ITER} iterations (ln_P={ln_p_target:.6}, \
-         ln_S={ln_s_target:.6}, ln_rho={ln_rho:.6}, ln_T={ln_t:.6}, \
-         r_lnP={last_rp:e}, r_lnS={last_rs:e})"
+         ln_S={ln_s_target:.6}, ln_rho={:.6}, ln_T={:.6}, \
+         r_lnP={:e}, r_lnS={:e})",
+        cur.ln_rho, cur.ln_t, cur.r_p, cur.r_s
     )))
 }
 
@@ -493,6 +673,36 @@ fn get_trho_from_ps(
     )?;
     *guess = (ln_rho, ln_t);
     Ok((exp(ln_t), exp(ln_rho)))
+}
+
+/// Solves the center `(T_c, rho_c)` from `(pc, s)` starting at `guess`; if
+/// that warm-started solve fails, retries once from the ideal-gas estimate.
+fn solve_center_with_fallback(
+    ctx: &CompCtx<'_>,
+    pc: f64,
+    s: f64,
+    guess: (f64, f64),
+    abar: f64,
+    ln_t_init: f64,
+    evals: &mut u64,
+) -> Result<(f64, f64, (f64, f64)), StarError> {
+    let mut center = guess;
+    match get_trho_from_ps(ctx, pc, s, &mut center, evals) {
+        Ok((tc, rhoc)) => Ok((tc, rhoc, center)),
+        Err(_) => {
+            let rho_ideal = (pc * abar) / (exp(ln_t_init) * AVO * KERG);
+            if !rho_ideal.is_finite() || rho_ideal <= 0.0 {
+                return Err(StarError::Model(format!(
+                    "create_initial_model: invalid ideal-gas fallback \
+                     density (rho={rho_ideal:e}, Pc={pc:e})"
+                )));
+            }
+            let mut fallback = (log(rho_ideal), ln_t_init);
+            let (tc, rhoc) =
+                get_trho_from_ps(ctx, pc, s, &mut fallback, evals)?;
+            Ok((tc, rhoc, fallback))
+        }
+    }
 }
 
 fn get_kap_from_rho_t(
@@ -694,6 +904,23 @@ where
     ([r0, r1, r2], [ev0, ev1, ev2])
 }
 
+/// Evaluates the two finite-difference perturbation shoots in parallel via
+/// `rayon::join` after a backtracked outer step is accepted.
+fn run_fd_pair_parallel<T, F1, F2>(
+    f1: F1,
+    f2: F2,
+) -> ([Result<T, StarError>; 2], [u64; 2])
+where
+    T: Send,
+    F1: FnOnce(&mut u64) -> Result<T, StarError> + Send,
+    F2: FnOnce(&mut u64) -> Result<T, StarError> + Send,
+{
+    let mut ev1 = 0_u64;
+    let mut ev2 = 0_u64;
+    let (r1, r2) = rayon::join(|| f1(&mut ev1), || f2(&mut ev2));
+    ([r1, r2], [ev1, ev2])
+}
+
 enum ShootStep<T> {
     Converged(T),
     Step {
@@ -768,6 +995,12 @@ pub fn build_initial_model_with_stats(
             spec.initial_model_eps
         )));
     }
+    if !spec.entropy_1st_try.is_finite() || spec.entropy_1st_try <= 0.0 {
+        return Err(StarError::Model(format!(
+            "entropy_1st_try must be positive (got {})",
+            spec.entropy_1st_try
+        )));
+    }
     let initial_y = resolve_initial_y(spec.initial_z, spec.initial_y);
     let initial_h1 = (1.0 - (spec.initial_z + initial_y)).clamp(0.0, 1.0);
     let x3 = spyres_chem::chem_xsol("he3");
@@ -822,27 +1055,39 @@ pub fn build_initial_model_with_stats(
         xne,
     };
 
-    let mut pc0 = exp10(spec.center_log_p_1st_try);
-    let mut s0 = (BOLTZM / MP) * spec.entropy_1st_try;
+    let mut ln_pc = spec.center_log_p_1st_try * LN10;
+    let mut ln_s = log((BOLTZM / MP) * spec.entropy_1st_try);
     let ln_t_init = EOS_LOG_T_GUESS * LN10;
-    let rho_init = (pc0 * comp.abar) / (exp(ln_t_init) * AVO * KERG);
+    let rho_init = (exp(ln_pc) * comp.abar) / (exp(ln_t_init) * AVO * KERG);
     let mut last_center_guess = (log(rho_init), ln_t_init);
     let mut converged_profile = None;
     let mut shoots_used = 0_u64;
     let mut total_evals = 0_u64;
-    for _itry in 0..spec.max_tries {
-        shoots_used += 1;
+    let mut step_f_logs = None;
+
+    if spec.max_tries > 0 {
+        let pc0 = exp(ln_pc);
+        let s0 = exp(ln_s);
         let mut ev_center = 0_u64;
-        let mut center0 = last_center_guess;
-        let (tc0, rhoc0) =
-            get_trho_from_ps(&ctx, pc0, s0, &mut center0, &mut ev_center)?;
+        let (tc0, rhoc0, center0) = solve_center_with_fallback(
+            &ctx,
+            pc0,
+            s0,
+            last_center_guess,
+            comp.abar,
+            ln_t_init,
+            &mut ev_center,
+        )?;
         last_center_guess = center0;
 
+        let pc1 = exp(ln_pc + FD_REL_STEP);
+        let s2 = exp(ln_s + FD_REL_STEP);
         let ([r0, r1, r2], [ev0, ev1, ev2]) = run_shoot_triplet_parallel(
             |ev| ps_errfunc_from_center(&ctx, pc0, s0, tc0, rhoc0, center0, ev),
-            |ev| ps_errfunc(&ctx, pc0 * (1.0 + FD_REL_STEP), s0, center0, ev),
-            |ev| ps_errfunc(&ctx, pc0, s0 * (1.0 + FD_REL_STEP), center0, ev),
+            |ev| ps_errfunc(&ctx, pc1, s0, center0, ev),
+            |ev| ps_errfunc(&ctx, pc0, s2, center0, ev),
         );
+        shoots_used += 1;
         total_evals += ev_center + ev0 + ev1 + ev2;
 
         match classify_shoot_triplet(
@@ -854,13 +1099,152 @@ pub fn build_initial_model_with_stats(
         )? {
             ShootStep::Converged(prof0) => {
                 converged_profile = Some(prof0);
-                break;
             }
             ShootStep::Step { e0, e1, e2 } => {
-                let (next_pc, next_s) = newton_2x2_update(pc0, s0, e0, e1, e2)?;
-                pc0 = next_pc;
-                s0 = next_s;
+                step_f_logs = Some((
+                    log_ratio_from_rel(e0)?,
+                    log_ratio_from_rel(e1)?,
+                    log_ratio_from_rel(e2)?,
+                ));
             }
+        }
+    }
+
+    'outer: for _itry in 1..spec.max_tries {
+        let Some((cur_f0, cur_f1, cur_f2)) = step_f_logs else {
+            break;
+        };
+        let cur_norm = log_res_norm(cur_f0);
+        let (d_ln_pc, d_ln_s) = newton_ln_ps_step(cur_f0, cur_f1, cur_f2)?;
+
+        // Optimistic alpha = 1.0 trial (3-way parallel).
+        let t_ln_pc = ln_pc + d_ln_pc;
+        let t_ln_s = ln_s + d_ln_s;
+        let t_pc = exp(t_ln_pc);
+        let t_s = exp(t_ln_s);
+        let mut ev_tc = 0_u64;
+        if let Ok((t_tc, t_rhoc, t_center)) = solve_center_with_fallback(
+            &ctx,
+            t_pc,
+            t_s,
+            last_center_guess,
+            comp.abar,
+            ln_t_init,
+            &mut ev_tc,
+        ) {
+            let t_pc1 = exp(t_ln_pc + FD_REL_STEP);
+            let t_s2 = exp(t_ln_s + FD_REL_STEP);
+            let ([r0, r1, r2], [ev0, ev1, ev2]) = run_shoot_triplet_parallel(
+                |ev| {
+                    ps_errfunc_from_center(
+                        &ctx, t_pc, t_s, t_tc, t_rhoc, t_center, ev,
+                    )
+                },
+                |ev| ps_errfunc(&ctx, t_pc1, t_s, t_center, ev),
+                |ev| ps_errfunc(&ctx, t_pc, t_s2, t_center, ev),
+            );
+            total_evals += ev_tc + ev0 + ev1 + ev2;
+            if let Ok((prof, e_rel)) = r0 {
+                if let Ok(trial_f0) = log_ratio_from_rel(e_rel) {
+                    if log_res_norm(trial_f0) < cur_norm {
+                        if e_rel[0].abs() < spec.abs_e01_tol
+                            && e_rel[1].abs() < spec.abs_e02_tol
+                        {
+                            shoots_used += 1;
+                            converged_profile = Some(prof);
+                            break 'outer;
+                        }
+                        if let (Ok((_, e1)), Ok((_, e2))) = (r1, r2) {
+                            if let (Ok(trial_f1), Ok(trial_f2)) =
+                                (log_ratio_from_rel(e1), log_ratio_from_rel(e2))
+                            {
+                                ln_pc = t_ln_pc;
+                                ln_s = t_ln_s;
+                                last_center_guess = t_center;
+                                shoots_used += 1;
+                                step_f_logs =
+                                    Some((trial_f0, trial_f1, trial_f2));
+                                continue 'outer;
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            total_evals += ev_tc;
+        }
+
+        // Backtracking: halve step up to MAX_BACKTRACK times (single shoot 0).
+        let mut accepted = false;
+        for k in 1..=MAX_BACKTRACK {
+            let alpha = 0.5_f64.powi(k);
+            let b_ln_pc = ln_pc + alpha * d_ln_pc;
+            let b_ln_s = ln_s + alpha * d_ln_s;
+            let b_pc = exp(b_ln_pc);
+            let b_s = exp(b_ln_s);
+            let mut ev_bc = 0_u64;
+            let Ok((b_tc, b_rhoc, b_center)) = solve_center_with_fallback(
+                &ctx,
+                b_pc,
+                b_s,
+                last_center_guess,
+                comp.abar,
+                ln_t_init,
+                &mut ev_bc,
+            ) else {
+                total_evals += ev_bc;
+                continue;
+            };
+            let mut ev_b0 = 0_u64;
+            let r_b0 = ps_errfunc_from_center(
+                &ctx, b_pc, b_s, b_tc, b_rhoc, b_center, &mut ev_b0,
+            );
+            total_evals += ev_bc + ev_b0;
+            let Ok((prof, e_rel)) = r_b0 else {
+                continue;
+            };
+            let Ok(trial_f0) = log_ratio_from_rel(e_rel) else {
+                continue;
+            };
+            if log_res_norm(trial_f0) < cur_norm {
+                if e_rel[0].abs() < spec.abs_e01_tol
+                    && e_rel[1].abs() < spec.abs_e02_tol
+                {
+                    shoots_used += 1;
+                    converged_profile = Some(prof);
+                    break 'outer;
+                }
+                let b_pc1 = exp(b_ln_pc + FD_REL_STEP);
+                let b_s2 = exp(b_ln_s + FD_REL_STEP);
+                let ([r1, r2], [ev1, ev2]) = run_fd_pair_parallel(
+                    |ev| ps_errfunc(&ctx, b_pc1, b_s, b_center, ev),
+                    |ev| ps_errfunc(&ctx, b_pc, b_s2, b_center, ev),
+                );
+                total_evals += ev1 + ev2;
+                let (Ok((_, e1)), Ok((_, e2))) = (r1, r2) else {
+                    continue;
+                };
+                let (Ok(trial_f1), Ok(trial_f2)) =
+                    (log_ratio_from_rel(e1), log_ratio_from_rel(e2))
+                else {
+                    continue;
+                };
+                ln_pc = b_ln_pc;
+                ln_s = b_ln_s;
+                last_center_guess = b_center;
+                shoots_used += 1;
+                step_f_logs = Some((trial_f0, trial_f1, trial_f2));
+                accepted = true;
+                break;
+            }
+        }
+        if !accepted {
+            return Err(StarError::Model(format!(
+                "create_initial_model: backtracking stalled after \
+                 {MAX_BACKTRACK} halvings (f_log=[{:e}, {:e}], \
+                 norm={cur_norm:e}, ln_Pc={ln_pc:.6}, ln_S={ln_s:.6})",
+                cur_f0[0], cur_f0[1]
+            )));
         }
     }
     let prof = converged_profile.ok_or_else(|| {
@@ -888,28 +1272,48 @@ mod tests {
     use super::*;
 
     #[test]
-    fn newton_2x2_update_matches_exact_linear_system_and_damping() {
-        // Linear system with exact root at (Pc*, S*) = (1.0e11, 1.0e9).
-        let pc0 = 1.0e10;
-        let s0 = 1.0e9;
-        let f = |pc: f64, s: f64| -> [f64; 2] {
-            [2.0e-11 * (pc - 1.0e11), 3.0e-9 * (s - 1.0e9)]
+    fn newton_ln_ps_step_matches_power_law_and_clamps() {
+        // Exact power law:
+        //   M = M* * (Pc / Pc*)^a * (S / S*)^b
+        //   R = R* * (Pc / Pc*)^c * (S / S*)^d
+        // Log-ratio residuals are strictly linear in (ln_Pc, ln_S), so one
+        // FD Newton step recovers the exact root when unclamped.
+        let (a, b, c, d) = (1.5_f64, -0.8_f64, -0.25_f64, 1.2_f64);
+        let ln_pc_star = 25.0_f64;
+        let ln_s_star = 20.0_f64;
+        let f_log = |ln_pc: f64, ln_s: f64| -> [f64; 2] {
+            let dp = ln_pc - ln_pc_star;
+            let ds = ln_s - ln_s_star;
+            [a * dp + b * ds, c * dp + d * ds]
         };
-        let e0 = f(pc0, s0);
-        let e1 = f(pc0 * (1.0 + FD_REL_STEP), s0);
-        let e2 = f(pc0, s0 * (1.0 + FD_REL_STEP));
-        let (next_pc, next_s) =
-            newton_2x2_update(pc0, s0, e0, e1, e2).expect("update");
-        let d_pc = 9.0e10;
-        let safefac = 1.0 + 10.0 * (d_pc / pc0).abs();
-        let expected_pc = pc0 + d_pc / safefac;
-        assert!((next_pc - expected_pc).abs() <= 1.0e-12 * expected_pc);
-        assert!((next_s - s0).abs() <= 1.0e-12 * s0);
+
+        let ln_pc0 = ln_pc_star - 0.8;
+        let ln_s0 = ln_s_star + 0.5;
+        let f0 = f_log(ln_pc0, ln_s0);
+        let f1 = f_log(ln_pc0 + FD_REL_STEP, ln_s0);
+        let f2 = f_log(ln_pc0, ln_s0 + FD_REL_STEP);
+        let (d_ln_pc, d_ln_s) =
+            newton_ln_ps_step(f0, f1, f2).expect("unclamped step");
+        assert!((ln_pc0 + d_ln_pc - ln_pc_star).abs() <= 1.0e-12);
+        assert!((ln_s0 + d_ln_s - ln_s_star).abs() <= 1.0e-12);
+
+        // Large step is clamped to OUTER_MAX_STEP_LN while preserving direction.
+        let far_pc = ln_pc_star - 6.0;
+        let far_s = ln_s_star + 3.0;
+        let (cp, cs) = newton_ln_ps_step(
+            f_log(far_pc, far_s),
+            f_log(far_pc + FD_REL_STEP, far_s),
+            f_log(far_pc, far_s + FD_REL_STEP),
+        )
+        .expect("clamped step");
+        assert!((cp.abs().max(cs.abs()) - OUTER_MAX_STEP_LN).abs() <= 1.0e-12);
+        assert!((cs / cp - (-0.5)).abs() <= 1.0e-12);
+        assert!((cp - OUTER_MAX_STEP_LN).abs() <= 1.0e-12);
+        assert!((cs + 1.0).abs() <= 1.0e-12);
 
         // Singular Jacobian returns an error.
         let err =
-            newton_2x2_update(pc0, s0, [1.0, 1.0], [1.0, 1.0], [1.0, 1.0])
-                .unwrap_err();
+            newton_ln_ps_step([1.0, 1.0], [1.0, 1.0], [1.0, 1.0]).unwrap_err();
         assert!(err.to_string().contains("singular"));
     }
 
@@ -997,14 +1401,34 @@ mod tests {
     }
 
     #[test]
-    fn newton_2x2_eos_errors_after_30_iters_without_fallback() {
+    fn newton_2x2_eos_breaks_oscillating_kink_and_converges() {
+        // Wrong-sign analytical Jacobian makes every positive backtracking
+        // alpha increase r_norm, triggering the 2-eval forward FD fallback
+        // which recovers the exact linear Jacobian and converges in 1 step.
         let mut evals = 0_usize;
-        let err = solve_trho_from_ps_newton(10.0, 5.0, 0.0, 9.0, |_d, _t| {
+        let (lnd, lnt) =
+            solve_trho_from_ps_newton(0.0, 0.0, 0.4, -0.3, |d, t| {
+                evals += 1;
+                Ok((d + 0.5 * t, -0.2 * d + 1.5 * t, [-1.0, 0.0, 0.0, -1.0]))
+            })
+            .expect("FD fallback converged");
+        assert!(lnd.abs() <= EOS_RES_TOL, "lnd={lnd:e}");
+        assert!(lnt.abs() <= EOS_RES_TOL, "lnt={lnt:e}");
+        assert!(evals <= EOS_MAX_ITER, "evals={evals}");
+    }
+
+    #[test]
+    fn newton_2x2_eos_errors_after_30_iters_without_fallback() {
+        // Overestimated slope (100.0 vs true 1.0) shrinks residual monotonically
+        // by 0.99x per step so all 30 iterations run without stalling or
+        // reaching EOS_RES_TOL.
+        let mut evals = 0_usize;
+        let err = solve_trho_from_ps_newton(10.0, 5.0, 1.0, 0.0, |d, t| {
             evals += 1;
-            Ok((11.0, 6.0, [1.0, 0.0, 0.0, 1.0]))
+            Ok((10.0 + d, 5.0 + t, [100.0, 0.0, 0.0, 1.0]))
         })
         .unwrap_err();
-        assert_eq!(evals, EOS_MAX_ITER);
+        assert_eq!(evals, EOS_MAX_ITER + 1);
         assert!(
             err.to_string().contains("30 iterations"),
             "unexpected error: {err}"

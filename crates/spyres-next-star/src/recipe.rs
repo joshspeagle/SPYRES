@@ -179,6 +179,9 @@ pub struct StarConfig {
     /// `min_logT_for_make_gradr_sticky_in_solver_iters` ([`crate::sticky`]):
     /// default `(false, 1e99)`, MESA's, never.
     pub gradr_sticky: (bool, f64),
+    /// MESA's `okay_to_reduce_gradT_excess` with its controls
+    /// ([`crate::gradt_excess`]): default `None`, MESA's, off.
+    pub gradt_excess: Option<crate::gradt_excess::GradTExcessControls>,
     /// Hold the radiative TDC root at a face whose root has switched to it
     /// twice late in one solve ([`crate::tdc_hold`]). Departure from MESA
     /// (#2378): default `true`; `false` is MESA's choice, the convective
@@ -388,7 +391,9 @@ pub struct StarConfig {
     /// ([`crate::physics::EnergyForm::TotalEnergy`]) solves the energy
     /// equation in the `eps_grav` form
     /// ([`crate::physics::EnergyForm::EpsGrav`], `hydro_energy.f90:400-403`).
-    /// Lab (`#2225`): `false` by default, so relaxes keep the run's form.
+    /// `true` by default, as MESA's; a relax with a mass change in the step
+    /// (`relax_mass`) or face velocities keeps the `dedt` form and says so
+    /// (`#2225`).
     pub relax_eps_grav_form: bool,
     /// MESA's `min_dq_for_xa` for MESA's planner
     /// ([`crate::remesh::MeshControls::mesa_min_dq_for_xa`], default
@@ -848,6 +853,7 @@ impl StarConfig {
             fe56ec: MESA_FE56EC,
             op_split: None,
             gradr_sticky: (false, 1e99),
+            gradt_excess: None,
             tdc_hold: true,
             tdc_hold_after_iter: 10,
             conv: Convection {
@@ -910,7 +916,7 @@ impl StarConfig {
             first_model_of_run: false,
             mesh_mesa_planner: false,
             mesh_degenerate: crate::remesh::DegenerateRemap::Pe,
-            relax_eps_grav_form: false,
+            relax_eps_grav_form: true,
             mesh_mesa_min_dq_for_xa: 1e-14,
             mesh_max_delta_x_for_merge: 0.1,
             mesh_ops: (true, true),
@@ -1571,6 +1577,7 @@ impl StarConfig {
                 s.irradiation = self.irradiation;
                 s.live.clone_from(&self.live);
                 s.steps_before_use_tdc = self.steps_before_use_tdc;
+                s.gradt_excess = self.gradt_excess;
                 s.atm_micro = self.atm_micro(&eos, &kap);
                 s.atm_tables = self.atm_tables();
                 s.record_budget = self.record_budget;
@@ -1787,6 +1794,7 @@ impl StarConfig {
             fe56ec,
             op_split,
             gradr_sticky,
+            gradt_excess,
             tdc_hold,
             tdc_hold_after_iter,
             conv,
@@ -1938,6 +1946,7 @@ impl StarConfig {
             ("fe56ec", d(fe56ec)),
             ("op_split", d(op_split)),
             ("gradr_sticky", d(gradr_sticky)),
+            ("gradt_excess", d(gradt_excess)),
             ("tdc_hold", d(tdc_hold)),
             ("tdc_hold_after_iter", d(tdc_hold_after_iter)),
             ("mixing_length_alpha", d(&conv.alpha)),

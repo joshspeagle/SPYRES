@@ -137,3 +137,32 @@ pub fn check_j((j0, j1): JTotals, lim: JLimits) -> Result<(), EngineError> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{check_j, JLimits};
+
+    const LIM: JLimits = JLimits {
+        warn: 5e-6,
+        retry: 1e-6,
+    };
+
+    #[test]
+    fn a_change_at_or_below_the_limit_passes_and_above_it_retries() {
+        assert!(check_j((1.0, 1.0), LIM).is_ok());
+        assert!(check_j((1.0, 1.0 + 1e-6), LIM).is_ok());
+        assert!(check_j((1.0, 1.0 + 2e-6), LIM).is_err());
+    }
+
+    #[test]
+    fn a_total_that_is_not_a_number_retries() {
+        for totals in [
+            (f64::NAN, 1.0),
+            (1.0, f64::NAN),
+            (f64::NAN, f64::NAN),
+            (f64::INFINITY, f64::INFINITY),
+        ] {
+            assert!(check_j(totals, LIM).is_err(), "{totals:?} passed");
+        }
+    }
+}

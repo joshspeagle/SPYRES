@@ -739,22 +739,53 @@ struct ZoneConst {
     /// The held factor on the radiative gradient at the zone's outer face
     /// ([`FaceIn::gradr_factor`]; `1` without rotation).
     gradr_factor: f64,
+    /// The try's reduction of the superadiabatic excess
+    /// ([`crate::gradt_excess`]; `None`: off).
+    excess: Option<crate::gradt_excess::Held>,
 }
 
 /// MESA's `do1_mlt_2` at the zone's outer face from its inputs `face`:
 /// `no_mixing` with `gradT = gradr` where the face is latched radiative
 /// (`set_no_mixing('gradr_sticky')`, `turb_info.f90:220-223`), else the
-/// mixing-length theory with the time-dependent context `tdc`.
+/// mixing-length theory with the time-dependent context `tdc`, then the
+/// try's reduction of the superadiabatic excess at the cell below the
+/// face with `ln T = ln_t_cell` (`adjust_gradT_excess`,
+/// `turb_info.f90:242, 358-386`; [`crate::gradt_excess`]).
 #[inline]
 fn face_mlt<R: Real>(
     face: &FaceIn<R>,
     z: &ZoneConst,
     tdc: Option<&TdcStep>,
+    ln_t_cell: R,
 ) -> Result<(FaceOut<R>, MixClass), TdcError> {
     if z.sticky {
         return Ok(no_mixing(face));
     }
-    mlt_criterion_with(face, &z.conv, z.glc, tdc.map(|s| (s, kernel::<R>())))
+    let (mut f, class) = mlt_criterion_with(
+        face,
+        &z.conv,
+        z.glc,
+        tdc.map(|s| (s, kernel::<R>())),
+    )?;
+    if let Some(h) = &z.excess {
+        let excess = excess_of(&f, face, &z.conv);
+        f.grad_t = h.reduce(f.grad_t, face.grad_ad, excess, ln_t_cell);
+    }
+    Ok((f, class))
+}
+
+/// The excess `grad_T - grad_ad` that the reduction cuts
+/// ([`crate::gradt_excess::Held::reduce`]): the kernel's own `Y` where
+/// `grad_L = grad_ad` (Schwarzschild, #2387), else the difference.
+fn excess_of<R: Real>(
+    f: &FaceOut<R>,
+    face: &FaceIn<R>,
+    conv: &Convection,
+) -> R {
+    match conv.criterion {
+        crate::mlt::Criterion::Schwarzschild => f.y,
+        crate::mlt::Criterion::Ledoux(_) => f.grad_t - face.grad_ad,
+    }
 }
 
 /// Constants of one zone's [`EnergyForm::TotalEnergy`] terms: its mass and
@@ -840,7 +871,7 @@ fn t_tau_rows<R: Real>(
     // MESA's `k = 1` takes TDC unless `mlt_make_surface_no_mixing` makes
     // it radiative before the convection is called (`turb_info.f90:137-140`).
     let tdc = z.tdc.as_ref().filter(|_| !s.surface_no_mixing);
-    let (fc, _) = face_mlt(&face, z, tdc)?;
+    let (fc, _) = face_mlt(&face, z, tdc, own.ln_t)?;
     let grad_t = if s.surface_no_mixing {
         fc.grad_rad
     } else {
@@ -1007,7 +1038,7 @@ fn zone_rows<R: Real, E: Extras>(
             let face =
                 face_in(&o, &own, t_out, t_own, z.dm_out, z.dm, z.m_face)
                     .with_gradr_factor(z.gradr_factor);
-            let (fc, _) = face_mlt(&face, z, z.tdc.as_ref())?;
+            let (fc, _) = face_mlt(&face, z, z.tdc.as_ref(), own.ln_t)?;
             let p_face = face.p;
             let r = own.ln_r.exp();
             let r2 = r * r;
@@ -1769,6 +1800,21 @@ pub struct StarStructure {
     /// The rows never read it: as in MESA their mixing-length theory takes
     /// [`Convection::alpha`] at every face.
     pub alpha_slot: Option<crate::alpha_mlt::AlphaSlot>,
+    /// MESA's `okay_to_reduce_gradT_excess` with its controls
+    /// ([`crate::gradt_excess`]); `None`: off, MESA's default.
+    pub gradt_excess: Option<crate::gradt_excess::GradTExcessControls>,
+    /// The boost fraction carried between steps under
+    /// [`StarStructure::gradt_excess`].
+    excess_state: crate::gradt_excess::ExcessState,
+    /// The reduction the current try holds (`None`: off, or no boost).
+    excess_held: Option<crate::gradt_excess::Held>,
+    /// Counts of faces changing a gate of the reduction between the
+    /// evaluations of a solve, for the run record ([`crate::diag`]).
+    excess_gates: crate::gradt_excess::GateTrack,
+    /// Record the gates ([`StarStructure::excess_gates`]): set when the
+    /// environment has `STAR_MLTPP_GATES`, read at each try. Off by
+    /// default, since it evaluates every face a second time.
+    excess_gate_record: bool,
     /// Rotation in the structure ([`crate::rotation::StructureRotation`],
     /// `#2225`); `None`: off, and a state that carries `j_rot` is refused.
     pub rotation: Option<crate::rotation::StructureRotation>,
@@ -1794,6 +1840,10 @@ pub struct StarStructure {
     glc: Vec<f64>,
     /// Form of the energy equation's work and gravitational terms.
     pub energy_form: EnergyForm,
+    /// [`EnergyForm::EpsGrav`]: the omissions of MESA's terms already
+    /// printed for this engine, `[Coulomb branch, composition term]`, so
+    /// each is said once.
+    eps_grav_noted: [bool; 2],
     /// Face `ln r` and face masses of the step's start state, and (per try)
     /// the start radius at each trial face's mass coordinate (cm).
     ln_r_start: Vec<f64>,
@@ -2063,6 +2113,11 @@ impl StarStructure {
             tdc_hold: crate::tdc_hold::TdcHold::default(),
             face_terms: None,
             alpha_slot: None,
+            gradt_excess: None,
+            excess_state: crate::gradt_excess::ExcessState::new(),
+            excess_held: None,
+            excess_gates: crate::gradt_excess::GateTrack::default(),
+            excess_gate_record: false,
             rotation: None,
             rot_fp: Vec::new(),
             rot_gradr: Vec::new(),
@@ -2070,6 +2125,7 @@ impl StarStructure {
             plan_iterate_cats: false,
             glc: Vec::new(),
             energy_form: EnergyForm::LocalWork,
+            eps_grav_noted: [false; 2],
             ln_r_start: Vec::new(),
             m_face_start: Vec::new(),
             r_start: Vec::new(),
@@ -2309,6 +2365,7 @@ impl StarStructure {
             sticky: self.sticky.is_latched(k),
             fp: self.rot_fp.get(k).copied(),
             gradr_factor: self.rot_gradr.get(k).copied().unwrap_or(1.0),
+            excess: self.excess_held,
         }
     }
 
@@ -2626,6 +2683,69 @@ impl StarStructure {
         Ok(())
     }
 
+    /// [`EnergyForm::EpsGrav`] leaves out two of MESA's terms; say so
+    /// once each, at the first try that meets them:
+    /// - the `-T ds/dt` (lnS) form MESA blends in for PC EOS cells with
+    ///   `gam_start > Gamma_lnS_eps_grav_full_off` (`eps_grav.f90:87-101`,
+    ///   `120`, `controls.defaults:8110`), with the latent heat
+    ///   (`:164-166`), which the EOS here does not give. The note is on
+    ///   `gam_start` alone, since the EOS blend fraction is not exposed;
+    /// - the composition term of `include_composition_in_eps_grav`
+    ///   (`:186-190`, `.true.` by default), wherever the try's composition
+    ///   differs from the step's start by more than round-off (mixing
+    ///   in a relax).
+    fn note_eps_grav_omissions(&mut self, start: &State, trial: &State) {
+        const GAMMA_FULL_OFF: f64 = 120.0;
+        let sp = &self.network.species;
+        if !self.eps_grav_noted[0] {
+            let hot = (0..start.n_zones()).find_map(|k| {
+                let g = sp.plasma_gamma(
+                    &start.x,
+                    k,
+                    Exact::exp(start.ln_rho[k]),
+                    Exact::exp(start.ln_t[k]),
+                );
+                (g > GAMMA_FULL_OFF).then_some((k, g))
+            });
+            if let Some((k, g)) = hot {
+                self.eps_grav_noted[0] = true;
+                eprintln!(
+                    "eps_grav: cell {k} has gam_start {g:.4e} > \
+                     Gamma_lnS_eps_grav_full_off {GAMMA_FULL_OFF}; MESA \
+                     blends in the lnS form there with a PC EOS \
+                     (eps_grav.f90:87-101), which is left out, with the \
+                     latent heat (:164-166) (model {})",
+                    trial.model_number
+                );
+            }
+        }
+        if !self.eps_grav_noted[1] && start.dm == trial.dm {
+            // Round-off of mixing a uniform composition is not a change:
+            // the note is for a mass fraction moved by more than
+            // `NOTE_DX` (a reporting threshold only).
+            const NOTE_DX: f64 = 1e-10;
+            let (mut big, mut at) = (0.0_f64, (0, 0));
+            for k in 0..trial.n_zones() {
+                for s in 0..sp.n() {
+                    let d = (trial.x.get(s, k) - start.x.get(s, k)).abs();
+                    if d > big {
+                        (big, at) = (d, (k, s));
+                    }
+                }
+            }
+            if big > NOTE_DX {
+                self.eps_grav_noted[1] = true;
+                eprintln!(
+                    "eps_grav: species {} of cell {} moves by {big:.3e} in \
+                     the step; MESA's composition term \
+                     (include_composition_in_eps_grav, eps_grav.f90:186-190) \
+                     is left out (model {})",
+                    at.1, at.0, trial.model_number
+                );
+            }
+        }
+    }
+
     fn remapped_held_start(&mut self, map: &MassMap) {
         let need_p = self.energy_form == EnergyForm::LocalWork
             && self.time_centered_local_work;
@@ -2875,7 +2995,7 @@ impl StarStructure {
                     z.m_face,
                 )
                 .with_gradr_factor(z.gradr_factor);
-                face_mlt(&face, &z, z.tdc.as_ref())
+                face_mlt(&face, &z, z.tdc.as_ref(), own.ln_t)
                     .map(|(f, c)| (face.p.val(), f, c))
                     .map_err(|e| failure(e, k))
             })
@@ -2936,7 +3056,7 @@ impl StarStructure {
             own.ln_p.exp(),
             own.ln_r.exp(),
         );
-        face_mlt(&face, &z, z.tdc.as_ref())
+        face_mlt(&face, &z, z.tdc.as_ref(), own.ln_t)
             .map(|(fc, _)| fc.v_c.val())
             .map_err(|e| failure(e, 0))
     }
@@ -2952,6 +3072,7 @@ impl StarStructure {
         ctx: &AssemblyCtx<'_, E>,
     ) -> Result<(), SolveError> {
         self.hold_faces::<P, E>(ctx)?;
+        self.excess_faces::<P, E>(ctx)?;
         if !self.sticky.latching() {
             return Ok(());
         }
@@ -2979,7 +3100,7 @@ impl StarStructure {
                             own.ln_p.exp(),
                             own.ln_r.exp(),
                         );
-                        face_mlt(&face, &z, z.tdc.as_ref())
+                        face_mlt(&face, &z, z.tdc.as_ref(), own.ln_t)
                             .map_err(|e| failure(e, 0))?
                             .1
                     }
@@ -2996,7 +3117,7 @@ impl StarStructure {
                     z.m_face,
                 )
                 .with_gradr_factor(z.gradr_factor);
-                face_mlt(&face, &z, z.tdc.as_ref())
+                face_mlt(&face, &z, z.tdc.as_ref(), own.ln_t)
                     .map_err(|e| failure(e, k))?
                     .1
             };
@@ -3038,10 +3159,108 @@ impl StarStructure {
                 z.m_face,
             )
             .with_gradr_factor(z.gradr_factor);
-            let class = face_mlt(&face, &z, z.tdc.as_ref())
+            let class = face_mlt(&face, &z, z.tdc.as_ref(), own.ln_t)
                 .map_err(|e| failure(e, k))?
                 .1;
             self.tdc_hold.record(k, class);
+        }
+        Ok(())
+    }
+
+    /// The try's reduction of the superadiabatic excess from its start
+    /// model ([`crate::gradt_excess`]; MESA's `set_gradT_excess_alpha` in
+    /// `set_start_of_step_info`, `evolve.f90:1790`); nothing when off.
+    fn prepare_excess(&mut self, state: &State, derived: &Derived) {
+        self.excess_held = None;
+        let Some(c) = self.gradt_excess else {
+            return;
+        };
+        let nz = state.n_zones();
+        let inner = state.inner.m;
+        let m_face: Vec<f64> =
+            face_masses(&state.dm).iter().map(|m| m + inner).collect();
+        let center = |name: &str| {
+            self.network
+                .species
+                .index(name)
+                .map(|i| state.x.get(i, nz - 1))
+        };
+        // Departure from MESA (#2389): MESA's factor on beta reads the
+        // network's first species, `xa(1, nz)` (`turb_info.f90:453`).
+        let (x_h1, x_he4) = (center("h1"), center("he4"));
+        let m = crate::gradt_excess::StartMeasure::of(
+            &state.ln_t,
+            &derived.eos.ln_p.val,
+            &state.ln_r,
+            &state.dm,
+            &m_face,
+            x_h1.unwrap_or(0.0),
+        );
+        let alpha = self.excess_state.try_alpha(m, x_h1, x_he4, &c);
+        self.excess_gates.start_try(nz, self.excess_state.in_strip);
+        self.excess_gate_record = std::env::var("STAR_MLTPP_GATES").is_ok();
+        self.excess_held = (alpha > 0.0).then_some(crate::gradt_excess::Held {
+            alpha,
+            f1: c.f1,
+            f2: c.f2,
+            max_log_t: c.max_log_t,
+        });
+    }
+
+    /// The run record of the excess reduction: the last try's fraction and
+    /// measures, and the run's gate and strip counts.
+    fn excess_record(&self) -> String {
+        let (beta, lambda) = self
+            .excess_state
+            .last
+            .map_or((f64::NAN, f64::NAN), |m| (m.beta, m.lambda));
+        format!(
+            "alpha {:.6} beta {beta:.6} lambda {lambda:.6}; {}",
+            self.excess_state.alpha,
+            self.excess_gates.summary()
+        )
+    }
+
+    /// Records the gate of the excess reduction at each face of
+    /// `ctx.zones` in this evaluation, for the run record; only with the
+    /// diagnostics on and a reduction held.
+    fn excess_faces<P: MathPolicy, E: Extras>(
+        &self,
+        ctx: &AssemblyCtx<'_, E>,
+    ) -> Result<(), SolveError> {
+        let Some(h) = self.excess_held else {
+            return Ok(());
+        };
+        if !self.excess_gate_record || !crate::diag::enabled() {
+            return Ok(());
+        }
+        let cells = CellData {
+            trial: ctx.trial,
+            derived: ctx.derived,
+            net: None,
+        };
+        for k in ctx.zones.clone().filter(|&k| k > 0) {
+            let mut z = self.zone_const_at(ctx, k);
+            if z.sticky {
+                continue;
+            }
+            z.excess = None;
+            let (out, own) = (cells.plain::<P>(k - 1), cells.plain::<P>(k));
+            let face = face_in(
+                &out,
+                &own,
+                out.ln_t.exp(),
+                own.ln_t.exp(),
+                z.dm_out,
+                z.dm,
+                z.m_face,
+            )
+            .with_gradr_factor(z.gradr_factor);
+            let (f, _) = face_mlt(&face, &z, z.tdc.as_ref(), own.ln_t)
+                .map_err(|e| failure(e, k))?;
+            let gate =
+                h.gate(excess_of(&f, &face, &z.conv).val(), own.ln_t.val());
+            self.excess_gates.record(k, gate);
         }
         Ok(())
     }
@@ -3066,6 +3285,13 @@ impl Component for StarStructure {
         // Clear the try-scoped cache only; `run.rs` still reads `eps_mdot_out`
         // after `engine.commit()` returns.
         self.try_eps_mdot = None;
+        if self.gradt_excess.is_some() {
+            self.excess_state.accept();
+            self.excess_gates.end_try(true);
+            if crate::diag::enabled() {
+                crate::diag::set("mlt++", self.excess_record());
+            }
+        }
         if self.record_budget {
             if let Some(s) = self.budget_record(accepted) {
                 crate::diag::set("energy", s);
@@ -3096,22 +3322,43 @@ impl Component for StarStructure {
 
     fn on_reject(&mut self) {
         self.clear_eps_mdot();
+        if self.gradt_excess.is_some() {
+            self.excess_gates.end_try(false);
+        }
     }
 
     fn snapshot(&self) -> Vec<f64> {
-        // [n, dt, e_start (n), r_start (n), m_face (n)] or empty.
-        let Some(c) = &self.bdf_carry else {
-            return Vec::new();
-        };
-        #[allow(clippy::cast_precision_loss)]
-        let mut v = vec![c.m_face.len() as f64, c.dt];
-        v.extend(&c.e_start);
-        v.extend(&c.r_start);
-        v.extend(&c.m_face);
+        // [n, dt, e_start (n), r_start (n), m_face (n)] or empty, then
+        // under the excess reduction its four numbers
+        // ([`crate::gradt_excess::ExcessState::numbers`]).
+        let mut v = Vec::new();
+        if let Some(c) = &self.bdf_carry {
+            #[allow(clippy::cast_precision_loss)]
+            v.extend([c.m_face.len() as f64, c.dt]);
+            v.extend(&c.e_start);
+            v.extend(&c.r_start);
+            v.extend(&c.m_face);
+        }
+        if self.gradt_excess.is_some() {
+            v.extend(self.excess_state.numbers());
+        }
         v
     }
 
     fn restore(&mut self, data: &[f64]) -> Result<(), String> {
+        let data = if self.gradt_excess.is_some() {
+            let Some(cut) = data.len().checked_sub(4) else {
+                return Err(format!(
+                    "star-structure snapshot of {} numbers has no excess \
+                     reduction state",
+                    data.len()
+                ));
+            };
+            self.excess_state.set_numbers(&data[cut..])?;
+            &data[..cut]
+        } else {
+            data
+        };
         if data.is_empty() {
             self.bdf_carry = None;
             return Ok(());
@@ -3266,7 +3513,24 @@ impl StarStructure {
             .map_err(|e| {
                 bad(format!("eps_mdot post-adjust MLT face {k}: {e:?}"))
             })?;
-            *g_out = face.grad_t.val();
+            let mut g = face.grad_t;
+            if let Some(h) = &self.excess_held {
+                let (out, own) =
+                    (cells.plain::<Exact>(k - 1), cells.plain::<Exact>(k));
+                let fi = face_inputs_of(
+                    &out,
+                    &own,
+                    trial.dm[k - 1],
+                    trial.dm[k],
+                    self.m_face[k] + trial.inner.m,
+                );
+                let excess = match conv.criterion {
+                    crate::mlt::Criterion::Schwarzschild => face.y,
+                    crate::mlt::Criterion::Ledoux(_) => g - fi.grad_ad,
+                };
+                g = h.reduce(g, fi.grad_ad, excess, own.ln_t);
+            }
+            *g_out = g.val();
         }
         gradt[0] = if nz > 1 {
             gradt[1]
@@ -3486,7 +3750,7 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
 
     fn prepare_structure(
         &mut self,
-        _start: &State,
+        start: &State,
         trial: &State,
         products: &StepProducts,
         dt: f64,
@@ -3571,6 +3835,7 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
                         .into(),
                 });
             }
+            self.note_eps_grav_omissions(start, trial);
         }
         if self.energy_form == EnergyForm::TotalEnergy {
             self.r_start =
@@ -4070,7 +4335,7 @@ impl<P: MathPolicy> Physics<P> for StarStructure {
             }
             // Before the switch: 'Cox' at every face, in the mixing too.
             MltOption::Tdc(_) => Some(TdcStart::cox()),
-            MltOption::Henyey | MltOption::Cox => None,
+            _ => None,
         };
         if self.tdc_hold.on {
             if let Some(t) = &mut self.tdc_start {
@@ -4086,6 +4351,7 @@ impl<P: MathPolicy> Physics<P> for StarStructure {
                 message,
             })?;
         }
+        self.prepare_excess(state, derived);
         if let Some(h) = &self.tdc_shared {
             h.lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
