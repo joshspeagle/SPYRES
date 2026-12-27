@@ -1262,17 +1262,26 @@ impl MesaLimits {
                 faces.len()
             ));
         }
-        let conv_bdy_loc: Vec<usize> = self
+        let Some(sb) = self
             .conv_bdys
             .as_ref()
-            .and_then(|b| {
-                b.lock().ok().and_then(|g| {
-                    g.as_ref().map(|sb| {
-                        sb.loc.iter().copied().filter(|&loc| loc < nz).collect()
-                    })
-                })
-            })
-            .unwrap_or_default();
+            .and_then(|b| b.lock().ok().and_then(|g| g.clone()))
+        else {
+            return Ck::Stop(
+                "check_dlog_eps_nuc_change: convective boundaries are not \
+                 passed to the limits"
+                    .into(),
+            );
+        };
+        if sb.nz != nz {
+            return Ck::Stop(format!(
+                "check_dlog_eps_nuc_change: conv_bdys holds nz = {} for {nz} \
+                 cells",
+                sb.nz
+            ));
+        }
+        let conv_bdy_loc: Vec<usize> =
+            sb.loc.iter().copied().filter(|&loc| loc < nz).collect();
         let eps_nuc_start = match self.eps_nuc_start_of(t.s0) {
             Ok(v) => v,
             Err(m) => return Ck::Stop(m),

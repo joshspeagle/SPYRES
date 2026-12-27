@@ -2263,3 +2263,50 @@ fn dlog_eps_nuc_reports_soft_ratio_and_retries_above_hard_limit() {
         "{r_skip:?}"
     );
 }
+
+#[test]
+fn dlog_eps_nuc_accepts_empty_boundaries_and_stops_on_missing_or_mismatch() {
+    let mut c = MesaLimitControls::default();
+    c.delta_log_eps_nuc_limit = 0.5;
+    let (a, mut b) = pair();
+    let nz = b.n_zones();
+    b.ln_r = (0..nz).map(|k| Exact::ln((100 + k) as f64)).collect();
+
+    let eps_start = vec![10.0; nz];
+    let mut eps_end = vec![10.0; nz];
+    eps_end[1] = 100.0;
+    let mut lim = with_dlog_eps_nuc(
+        mk(c),
+        eps_start,
+        eps_end,
+        vec![0.5; nz],
+        vec![false; nz],
+        vec![],
+    );
+    let r = ratios(&lim, &a, &b);
+    assert!((r[tlim::DLOG_EPS_NUC] - 2.0).abs() < 1e-12, "{r:?}");
+
+    lim.conv_bdys = None;
+    assert!(matches!(
+        lim.evaluate(&a, &b, DT, false, false),
+        Outcome::Stop(ref m) if m.contains("convective boundaries")
+    ));
+
+    lim.conv_bdys = Some(Arc::new(Mutex::new(None)));
+    assert!(matches!(
+        lim.evaluate(&a, &b, DT, false, false),
+        Outcome::Stop(ref m) if m.contains("convective boundaries")
+    ));
+
+    lim.conv_bdys =
+        Some(Arc::new(Mutex::new(Some(crate::remesh::StepBoundaries {
+            dt: DT,
+            nz: nz + 1,
+            loc: Vec::new(),
+            top: Vec::new(),
+        }))));
+    assert!(matches!(
+        lim.evaluate(&a, &b, DT, false, false),
+        Outcome::Stop(ref m) if m.contains("conv_bdys holds nz")
+    ));
+}
