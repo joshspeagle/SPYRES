@@ -544,6 +544,7 @@ pub fn run_with(
                     ro.stop
                 );
                 loaded.state = ro.final_state;
+                loaded.dt_next = Some(loaded.state.dt);
             }
             Some(loaded)
         }
