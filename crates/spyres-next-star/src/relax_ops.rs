@@ -380,22 +380,22 @@ impl RelaxOp for RelaxMassScale {
 pub enum RelaxMassDecision {
     /// Within `1e-4 * new_mass` (or `|mdot| < 1e-50`); stop relaxing.
     Finished,
-    /// Continue with the given mass-change rate (`Msun yr^-1`) and optional
-    /// next-step cap (s).
+    /// Continue with the given mass-change rate (`Msun yr^-1`).
     Continue {
         /// Prescribed `mass_change` (`Msun yr^-1`, negative for loss).
         mdot_msun_yr: f64,
-        /// Optional step cap `|new_mass - mstar| / |mdot|` (s).
-        max_dt_s: Option<f64>,
     },
 }
 
 /// Evaluates one accepted model of `relax_mass_check_model`
 /// (`star/private/relax.f90:240-310`), including the mass-dependent default
 /// `lg_max_abs_mdot`, 12-step `1.1^(model - 12)` ramp, and `0.05 * mstar / dt`
-/// cap. Note: MESA's `max_timestep = abs(new_mass - mstar) / mdot` is positive
-/// only for accretion; here `|mdot|` is used in the denominator so mass loss
-/// also avoids overshooting `new_mass`.
+/// cap.
+///
+/// Deliberate difference from MESA: passing the next step (`dt_next_s`) in
+/// `((new_mass_g - mstar_g) / dt_next_s)` lands on `new_mass` without
+/// overshoot, whereas MESA's `relax_mass_check_model` runs before
+/// `pick_next_timestep` and divides by the step just taken.
 #[must_use]
 pub fn relax_mass_step(
     mstar_g: f64,
@@ -413,8 +413,6 @@ pub fn relax_mass_step(
     if abs_diff < 1e-4 * new_mass_g || mdot.abs() < 1e-50 {
         return RelaxMassDecision::Finished;
     }
-    let raw_cap = abs_diff / mdot.abs();
-    let max_dt_s = raw_cap.is_finite().then_some(raw_cap);
     let ramp: u64 = 12;
     if model_number < ramp {
         #[allow(clippy::cast_precision_loss)]
@@ -426,7 +424,6 @@ pub fn relax_mass_step(
     }
     RelaxMassDecision::Continue {
         mdot_msun_yr: mdot / (M_SUN / YEAR),
-        max_dt_s,
     }
 }
 
@@ -434,7 +431,7 @@ pub fn relax_mass_step(
 /// stellar mass to `new_mass` (`Msun`) at up to `10^lg_max_abs_mdot`
 /// (`Msun yr^-1`), with `varcontrol_target = 1e-3`, `eps_mdot_factor = 0`,
 /// winds off, initial `dt_next = min(dt_next, 1e4 yr)`, and post-relax
-/// `dt_next = min(dt_next, starting_dt_next) * 0.1`.
+/// `dt_next = 0.1 * starting_dt_next`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RelaxMass {
     /// Target mass `new_mass` (`Msun`).
@@ -533,20 +530,18 @@ impl RelaxOp for RelaxMass {
                 ));
                 Ok(RelaxAction::Finished)
             }
-            RelaxMassDecision::Continue {
-                mdot_msun_yr,
-                max_dt_s,
-            } => {
+            RelaxMassDecision::Continue { mdot_msun_yr } => {
                 edit.mass_change_msun_yr = Some(mdot_msun_yr);
-                edit.max_dt = max_dt_s;
                 Ok(RelaxAction::KeepGoing)
             }
         }
     }
 
-    fn post_dt(&self, relax_dt: f64, start_dt: f64) -> f64 {
-        // `relax.f90:188`.
-        relax_dt.min(start_dt) * 0.1
+    fn post_dt(&self, _relax_dt: f64, start_dt: f64) -> f64 {
+        // MESA's `save_stuff`/`restore_stuff` restore `dt_next` before
+        // `relax.f90:188`, so `min(dt_next, starting_dt_next) * 0.1` is always
+        // `0.1 * start_dt`.
+        0.1 * start_dt
     }
 }
 
@@ -563,20 +558,14 @@ mod relax_mass_tests {
         // Explicit lg_max_abs_mdot = -7 -> max |mdot| = 1e-7 Msun/yr.
         // At model 12 (past ramp), un-capped and below 0.05*mstar/dt.
         match relax_mass_step(mstar, target, dt_next, dt, 12, -7.0) {
-            RelaxMassDecision::Continue {
-                mdot_msun_yr,
-                max_dt_s,
-            } => {
+            RelaxMassDecision::Continue { mdot_msun_yr } => {
                 assert!((mdot_msun_yr + 1e-7).abs() < 1e-20, "{mdot_msun_yr}");
-                let expect_cap = (mstar - target) / (1e-7 * M_SUN / YEAR);
-                let got = max_dt_s.expect("cap");
-                assert!((got - expect_cap).abs() / expect_cap < 1e-14);
             }
             RelaxMassDecision::Finished => panic!("expected Continue"),
         }
         // Ramp at model 6: multiplied by 1.1^(6 - 12).
         match relax_mass_step(mstar, target, dt_next, dt, 6, -7.0) {
-            RelaxMassDecision::Continue { mdot_msun_yr, .. } => {
+            RelaxMassDecision::Continue { mdot_msun_yr } => {
                 let expect = -1e-7 * Exact::pow(1.1, -6.0);
                 assert!((mdot_msun_yr - expect).abs() < 1e-20);
             }
@@ -586,7 +575,7 @@ mod relax_mass_tests {
         // gives 1e-3 Msun/yr; with dt = 1e3 yr, 0.05*1/1e3 = 5e-5 Msun/yr caps it.
         match relax_mass_step(mstar, target, 1.0 * YEAR, 1e3 * YEAR, 12, -100.0)
         {
-            RelaxMassDecision::Continue { mdot_msun_yr, .. } => {
+            RelaxMassDecision::Continue { mdot_msun_yr } => {
                 assert!((mdot_msun_yr + 5e-5).abs() < 1e-18, "{mdot_msun_yr}");
             }
             RelaxMassDecision::Finished => panic!("expected Continue"),
@@ -617,6 +606,6 @@ mod relax_mass_tests {
         assert!(cfg.external_mass_change);
         assert_eq!(ctl.dt_next, Some(1e4 * YEAR));
         assert!((op2.post_dt(100.0, 50.0) - 5.0).abs() < 1e-14);
-        assert!((op2.post_dt(20.0, 50.0) - 2.0).abs() < 1e-14);
+        assert!((op2.post_dt(20.0, 50.0) - 5.0).abs() < 1e-14);
     }
 }

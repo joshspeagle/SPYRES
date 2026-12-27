@@ -36,6 +36,28 @@ pub struct RelaxMassSpec {
     pub remove_h_env_extra: Option<f64>,
     /// `lg_max_abs_mdot` (`log10(Msun yr^-1)`, default `-100.0`).
     pub lg_max_abs_mdot: f64,
+    /// `&controls accrete_same_as_surface` (MESA default `.true.`).
+    pub accrete_same_as_surface: bool,
+}
+
+/// Refuses a mass-adding `relax_initial_mass` when
+/// `accrete_same_as_surface = .false.`.
+///
+/// # Errors
+/// Returns an error naming `accrete_same_as_surface` when
+/// `target_msun > start_msun && !rm.accrete_same_as_surface`.
+pub fn check_relax_mass_accretion(
+    rm: &RelaxMassSpec,
+    start_msun: f64,
+    target_msun: f64,
+) -> Result<(), String> {
+    if target_msun > start_msun && !rm.accrete_same_as_surface {
+        return Err(format!(
+            "relax_initial_mass refuses mass gain ({start_msun:.6} -> \
+             {target_msun:.6} Msun) when accrete_same_as_surface = .false."
+        ));
+    }
+    Ok(())
 }
 
 /// Resolved `.mod` file and `&star_job` overrides for a native start.
@@ -847,6 +869,11 @@ fn parse_relax_mass(report: &Report) -> Result<Option<RelaxMassSpec>, String> {
     }
     let lg_max_abs_mdot =
         parse_job_optional_f64(report, "lg_max_abs_mdot")?.unwrap_or(-100.0);
+    let accrete_same_as_surface = !report
+        .lines
+        .iter()
+        .find(|l| l.group == "controls" && l.name == "accrete_same_as_surface")
+        .is_some_and(|l| l.value.trim().eq_ignore_ascii_case(".false."));
     if do_mass {
         let new_mass = parse_required_f64(report, "new_mass")?;
         if new_mass <= 0.0 {
@@ -858,6 +885,7 @@ fn parse_relax_mass(report: &Report) -> Result<Option<RelaxMassSpec>, String> {
             new_mass: Some(new_mass),
             remove_h_env_extra: None,
             lg_max_abs_mdot,
+            accrete_same_as_surface,
         }))
     } else {
         let extra = parse_job_optional_f64(
@@ -875,6 +903,7 @@ fn parse_relax_mass(report: &Report) -> Result<Option<RelaxMassSpec>, String> {
             new_mass: None,
             remove_h_env_extra: Some(extra),
             lg_max_abs_mdot,
+            accrete_same_as_surface,
         }))
     }
 }
@@ -1743,7 +1772,37 @@ mod tests {
         assert_eq!(rm.new_mass, Some(0.15));
         assert_eq!(rm.remove_h_env_extra, None);
         assert_eq!(rm.lg_max_abs_mdot, -7.0);
+        assert!(rm.accrete_same_as_surface);
         validate_saved_mod_start(&he_wd, Some(&spec)).expect("allowed on mod");
+
+        let mut no_same = report(&[
+            ("load_saved_model", ".true."),
+            ("load_model_filename", "'m.mod'"),
+            ("relax_initial_mass", ".true."),
+            ("new_mass", "1.5"),
+        ]);
+        no_same.lines.push(Line {
+            group: "controls",
+            name: "accrete_same_as_surface".to_owned(),
+            value: ".false.".to_owned(),
+            source: "inlist:1".to_owned(),
+            class: Class::Refused {
+                key: "accrete_same_as_surface".to_owned(),
+                why: "test".to_owned(),
+            },
+        });
+        let rm_acc = parse_saved_mod(h, &no_same)
+            .unwrap()
+            .expect("acc")
+            .relax_mass
+            .expect("relax_mass");
+        assert!(!rm_acc.accrete_same_as_surface);
+        let err = check_relax_mass_accretion(&rm_acc, 1.0, 1.5).unwrap_err();
+        assert!(err.contains("accrete_same_as_surface"), "{err}");
+        check_relax_mass_accretion(&rm_acc, 1.0, 0.5)
+            .expect("mass loss allowed");
+        check_relax_mass_accretion(&rm, 1.0, 1.5)
+            .expect("accrete_same_as_surface = true allowed");
 
         let sdb = report(&[
             ("load_saved_model", ".true."),

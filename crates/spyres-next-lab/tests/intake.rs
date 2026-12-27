@@ -2451,3 +2451,22 @@ fn nonactive_g18_b2_keys_are_inert_only_when_unused_and_not_paired() {
         assert!(!refused.contains(other_key), "{tag}: {refused:?}");
     }
 }
+
+#[test]
+fn relax_initial_mass_refuses_accrete_same_as_surface_false() {
+    let s = Scratch::new(
+        "relax_acc_false",
+        &[(
+            "head",
+            "&star_job\n  relax_initial_mass = .true.\n  new_mass = 1.5\n/\n\
+             &eos\n/\n&kap\n  Zbase = 0.02\n/\n\
+             &controls\n  accrete_same_as_surface = .false.\n/\n",
+        )],
+    );
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    let refused = c.report.refused_keys();
+    assert!(
+        refused.contains("accrete_same_as_surface"),
+        "expected accrete_same_as_surface refused: {refused:?}"
+    );
+}

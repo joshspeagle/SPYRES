@@ -1393,6 +1393,7 @@ fn tdc_control(n: &str, v: &dyn Values) -> Option<Class> {
 /// member of its group (a misspelt name would never match).
 pub const NAMED: &[(&str, &str)] = &[
     ("controls", "calculate_brunt_b"),
+    ("controls", "accrete_same_as_surface"),
     ("controls", "gradt_excess_f1"),
     ("controls", "okay_to_reduce_gradt_excess"),
     ("controls", "d_dsi_factor"),
@@ -2351,6 +2352,17 @@ pub fn classify(
         }
         if let Some(c) = gradr_sticky_controls(name, v, cfg) {
             return Some(c);
+        }
+        if name == "accrete_same_as_surface"
+            && flag(get("accrete_same_as_surface")) == Some(false)
+            && flag(v.get("star_job", "relax_initial_mass", 1)) == Some(true)
+        {
+            return Some(refused(
+                name,
+                "mass-adding relax_initial_mass requires \
+                 accrete_same_as_surface = .true.; custom accretion \
+                 composition is not supported",
+            ));
         }
         if matches!(
             name,

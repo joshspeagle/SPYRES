@@ -519,6 +519,14 @@ pub fn run_with(
                         )?
                     }
                 };
+                let start_msun = (loaded.state.inner.m
+                    + loaded.state.dm.iter().sum::<f64>())
+                    / spyres_next_star::consts::M_SUN;
+                crate::intake::start::check_relax_mass_accretion(
+                    rm,
+                    start_msun,
+                    target_msun,
+                )?;
                 let mut op = spyres_next_star::relax_ops::RelaxMass::new(
                     target_msun,
                     rm.lg_max_abs_mdot,
