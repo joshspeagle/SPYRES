@@ -665,6 +665,11 @@ pub struct StarConfig {
     /// The case's special rate tables and factors (`#2225`, empty by
     /// default).
     pub special_rates: SpecialRates,
+    /// Optional special weak-rate tables (`use_special_weak_rates`) and
+    /// Coulomb corrections (`ion_coulomb_corrections`,
+    /// `electron_coulomb_corrections`); `None` by default.
+    pub special_weak_rates:
+        Option<spyres_next_net::provider::SpecialWeakRatesSpec>,
     /// Where the energy equation's start-of-step energy comes from
     /// (default [`StartEnergy::Held`]).
     pub start_energy: StartEnergy,
@@ -1030,6 +1035,7 @@ impl StarConfig {
             kap: spyres_next_micro::KapConfig::default(),
             op_mono: None,
             special_rates: SpecialRates::default(),
+            special_weak_rates: None,
             mesa_limits: false,
             mesa_controls: crate::mesa_limits::MesaLimitControls::default(),
             op_split_burn_min_t: None,
@@ -2002,6 +2008,7 @@ impl StarConfig {
             op_split_burn_min_t,
             veto,
             special_rates,
+            special_weak_rates,
         } = self;
         let d = |v: &dyn std::fmt::Debug| format!("{v:?}");
         let sched = if schedule.is_empty() {
@@ -2193,6 +2200,9 @@ impl StarConfig {
         // runs at MESA's default do not change.
         if let Some(om) = op_mono {
             v.push(("op_mono", d(om)));
+        }
+        if let Some(sw) = special_weak_rates {
+            v.push(("special_weak_rates", d(sw)));
         }
         if !skye_phase_mode.is_default() {
             v.push(("skye_phase_mode", d(skye_phase_mode)));
