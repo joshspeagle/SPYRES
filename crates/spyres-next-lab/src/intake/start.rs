@@ -16,7 +16,7 @@ use spyres_next_engine::state::State;
 use spyres_next_num::Exact;
 use spyres_next_star::consts::YEAR;
 use spyres_next_star::init_initial_model::{
-    build_initial_model, InitialModelSpec,
+    build_initial_model_with_stats, InitialModelSpec,
 };
 use spyres_next_star::init_mod::{LoadedModel, StartOverrides};
 use spyres_next_star::init_prems::{build_pre_ms_model, PreMsSpec};
@@ -251,38 +251,57 @@ pub fn build_and_relax_pre_ms(
     Ok(relaxed.final_state)
 }
 
+/// Shooting diagnostics returned by [`build_and_relax_initial_model`] so
+/// callers (`star_run`) handle reporting without printing from library code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InitialModelStats {
+    /// Number of 2D Newton shooting iterations executed.
+    pub shoots: u64,
+    /// Total `FastEos::eval_zone` evaluations summed deterministically.
+    pub eos_evals: u64,
+    /// Number of zones in the built initial model (before optional relax).
+    pub built_zones: usize,
+}
+
 /// Builds and optionally relaxes an adiabatic initial model
 /// (`init.f90:950-966, 1110-1117`).
 ///
 /// # Errors
-/// Returns a message if the network cannot be loaded, `build_initial_model`
-/// fails or omits `dt_next`, or [`RelaxNumSteps`] fails.
+/// Returns a message if the network cannot be loaded,
+/// `build_initial_model_with_stats` fails or omits `dt_next`, or
+/// [`RelaxNumSteps`] fails.
 pub fn build_and_relax_initial_model(
     cfg: &StarConfig,
     req: &InitialModelStartRequest,
-) -> Result<State, String> {
+) -> Result<(State, InitialModelStats), String> {
     let sp =
         Species::of_net_in_dir(&cfg.net_name, cfg.special_rates.dir.as_deref())
             .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
-    let built = build_initial_model(&sp, &req.spec)
+    let built = build_initial_model_with_stats(&sp, &req.spec)
         .map_err(|e| format!("create_initial_model build: {e}"))?;
+    let stats = InitialModelStats {
+        shoots: built.shoots,
+        eos_evals: built.eos_evals,
+        built_zones: built.model.state.n_zones(),
+    };
+    let loaded = built.model;
     // MESA checks `initial_model_relax_num_steps > 0` (`init.f90:1110-1111`);
     // 0 or negative means skip the relax step.
     if req.spec.relax_num_steps <= 0 {
-        return Ok(built.state);
+        return Ok((loaded.state, stats));
     }
     #[allow(clippy::cast_sign_loss)]
     let n_relax = req.spec.relax_num_steps as u64;
-    let dt = built.dt_next.ok_or_else(|| {
+    let dt = loaded.dt_next.ok_or_else(|| {
         "create_initial_model did not return dt_next".to_owned()
     })?;
     let mut op = RelaxNumSteps {
         n: n_relax,
         max_dt: dt,
     };
-    let (out, _) = run_relax::<Exact>(cfg, built.state, &mut op)
+    let (out, _) = run_relax::<Exact>(cfg, loaded.state, &mut op)
         .map_err(|e| format!("create_initial_model relax: {e}"))?;
-    Ok(out.final_state)
+    Ok((out.final_state, stats))
 }
 
 /// Parses `create_initial_model = .true.` from a case intake report into

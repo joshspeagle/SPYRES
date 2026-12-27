@@ -1439,9 +1439,16 @@ pub fn run_with(
         }
         Some(crate::intake::start::StartSource::InitialModel {
             req, ..
-        }) => Some(crate::intake::start::build_and_relax_initial_model(
-            &cfg, req,
-        )?),
+        }) => {
+            let (st, stats) =
+                crate::intake::start::build_and_relax_initial_model(&cfg, req)?;
+            eprintln!(
+                "create_initial_model: converged in {} shoots, {} FastEos \
+                 evals, {} zones",
+                stats.shoots, stats.eos_evals, stats.built_zones
+            );
+            Some(st)
+        }
         _ => None,
     };
     let first_model: u64 = if let Some(lm) = &loaded_mod {
