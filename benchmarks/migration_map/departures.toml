@@ -96,6 +96,21 @@ approval_status = "proposed"
 deferred_issue = "#2341"
 
 [[departures]]
+id = "dep-2347-split-burn-integrated-neu"
+migration_map_row = "control:controls:op_split_burn"
+batch = "proposed-v030"
+mechanism = "MESA 26.4.1 (net/private/net_burn.f90:273) evaluates avg_eps_nuc = burn_ergs/(t_end - t_start) - eps_neu_total, booking the end state's reaction-neutrino loss for the whole step. Measured over split cells, this leaves the booked reaction-neutrino loss 14.6% low in cburn_inward (0.8% of nuclear / 29% of reaction-neutrino power at call 200) and 9.2% low in the 20M core-collapse calls (-2.5e43 to -3.1e43 erg/s, 0.8% to 1.2% of nuclear / 8% to 11% of reaction-neutrino power, up to 6.4e-2 of eps in a single cell on steps 1-3; same sign throughout so MESA retains energy carried away by neutrinos). spyres-next-net instead carries the reaction-neutrino loss beside the abundances through the same steps and keeps it out of the error norm, so abundances and step counts are bit-for-bit those without it; against a burn 100 times tighter it agrees to 5e-11 (carbon cell) and 3e-9 (silicon cell) of the nuclear energy."
+affected_controls = ["controls.op_split_burn"]
+affected_outputs = ["burn_avg_epsnuc", "eps_nuc", "eps_neu_total"]
+evidence = [
+    "test:crates/spyres-next-net/tests/split_burner.rs::integrating_the_neutrinos_outside_the_norm_leaves_every_abundance_bit_identical",
+    "test:crates/spyres-next-net/tests/split_burner.rs::the_integrated_neutrino_loss_matches_a_burn_100_times_tighter",
+]
+notes = "Implementation and tests on lab/2225-real-star."
+approval_status = "proposed"
+deferred_issue = "#2347"
+
+[[departures]]
 id = "dep-2348-split-burn-first-substep"
 migration_map_row = "control:controls:op_split_burn"
 batch = "proposed-v030"
