@@ -216,6 +216,15 @@ pub struct Composer {
     /// solve only mixes. The structure still heats by `eps_nuc` at the
     /// current composition, which it evaluates itself.
     pub burn_composition: bool,
+    /// Mixing changes the composition (default `true`). `false` is MESA's
+    /// `mix_factor = 0`, which zeroes every face's mixing coefficient
+    /// `sig` (`mix_info.f90:1419`, `:2107`) and which the relaxes that
+    /// turn mixing off set (`relax.f90:372`, `:605`): every face
+    /// coefficient of the solve is zero, while the mixing coefficients
+    /// themselves (`D_mix`, the mixed faces) stay for the mesh and the
+    /// limits. With [`Composer::burn_composition`] off too, the solve is
+    /// skipped and the composition left as it is.
+    pub mix_composition: bool,
     /// The gate's memory within a try: `(burn energy of the first pass
     /// (erg), its step (s), waiting for the structure)`.
     gate_try: Mutex<(f64, f64, bool)>,
@@ -590,6 +599,7 @@ impl Composer {
             mismatch_gate: None,
             op_split: None,
             burn_composition: true,
+            mix_composition: true,
             gate_try: Mutex::new((0.0, 0.0, false)),
         }
     }
@@ -1008,6 +1018,20 @@ impl Composer {
         dt: f64,
         work: &mut CostCounters,
     ) -> Result<f64, EngineError> {
+        // Neither burning nor mixing: MESA leaves the abundances out of the
+        // solve (`do_chem = do_burn .or. do_mix`, `struct_burn_mix.f90:
+        // 139-144`), so no mass fraction moves, not even by the clean-up.
+        if !self.burn_composition && !self.mix_composition {
+            return Ok(0.0);
+        }
+        // `mix_factor = 0`: no face mixes the composition.
+        let still;
+        let a = if self.mix_composition {
+            a
+        } else {
+            still = vec![0.0; a.len()];
+            &still
+        };
         if let Some(os) = &self.op_split {
             // A later pass of the same try restores the first pass's start,
             // which is already burned.
@@ -3092,6 +3116,60 @@ mod tests {
         off_c.burn_composition = false;
         let mut off = start.clone();
         step(&off_c, &mut off, &still, dt);
+        for k in 0..4 {
+            for i in 0..8 {
+                assert_eq!(
+                    off.x.get(i, k).to_bits(),
+                    start.x.get(i, k).to_bits(),
+                    "species {i} cell {k}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn without_mixing_and_burning_a_mixed_zone_keeps_every_mass_fraction() {
+        // MESA's `mix_factor = 0` with `dxdt_nuc_factor = 0`
+        // (`relax.f90:372`, `:3880`): four hot cells of different
+        // hydrogen joined by mixed faces even out with mixing on; with
+        // `mix_composition` and `burn_composition` off every mass
+        // fraction keeps its bits (the solve is skipped).
+        let dt = 2e14;
+        let t4: Vec<f64> = [2.3e7, 2.4e7, 2.5e7, 2.6e7]
+            .iter()
+            .map(|t| <Exact as MathPolicy>::ln(*t))
+            .collect();
+        let x: Vec<[f64; 8]> =
+            [0.7, 0.65, 0.6, 0.55].iter().map(|h| comp(*h)).collect();
+        let start = zone(1e13, &t4, &x);
+        let a = faces(4, &[1, 2, 3], 3.0, dt);
+        let mut mixed_c = composer();
+        mixed_c.burn_composition = false;
+        let mut mixed = start.clone();
+        step(&mixed_c, &mut mixed, &a, dt);
+        let spread = |s: &State| s.x.get(0, 0) - s.x.get(0, 3);
+        assert!(spread(&mixed) < 0.5 * spread(&start), "the zone mixes");
+        // Mixing off with burning on burns each cell as with no mixed
+        // face at all, bit for bit.
+        let mut burn_c = composer();
+        burn_c.mix_composition = false;
+        let (mut burnt, mut alone) = (start.clone(), start.clone());
+        step(&burn_c, &mut burnt, &a, dt);
+        step(&composer(), &mut alone, &faces(4, &[], 0.0, dt), dt);
+        for k in 0..4 {
+            for i in 0..8 {
+                assert_eq!(
+                    burnt.x.get(i, k).to_bits(),
+                    alone.x.get(i, k).to_bits(),
+                    "burn only: species {i} cell {k}"
+                );
+            }
+        }
+        let mut off_c = composer();
+        off_c.burn_composition = false;
+        off_c.mix_composition = false;
+        let mut off = start.clone();
+        step(&off_c, &mut off, &a, dt);
         for k in 0..4 {
             for i in 0..8 {
                 assert_eq!(

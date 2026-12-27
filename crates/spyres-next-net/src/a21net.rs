@@ -115,6 +115,9 @@ pub struct A21Ws {
     raw: Vec<f64>,
     raw_t: Vec<f64>,
     raw_r: Vec<f64>,
+    /// The raw rates of the last call, reused at the same `T` and `rho`
+    /// (#2228).
+    raw_cache: crate::raw::RawCache,
     sb: ScreenBuf,
     rs: Vec<f64>,
     rs_t: Vec<f64>,
@@ -393,6 +396,7 @@ impl<'g> A21Net<'g> {
             raw: vec![0.0; nr],
             raw_t: vec![0.0; nr],
             raw_r: vec![0.0; nr],
+            raw_cache: crate::raw::RawCache::default(),
             sb: {
                 // As long as `rs`: the two are swapped after screening.
                 let mut sb = self.plan.buf();
@@ -757,6 +761,7 @@ impl<'g> A21Net<'g> {
             &mut ws.raw_t[..m],
             &mut ws.raw_r[..m],
             self.shortcuts.then_some(&self.zeros),
+            Some(&mut ws.raw_cache),
         )
         .map_err(CompileError)?;
         approx21_pa_pg_fractions(

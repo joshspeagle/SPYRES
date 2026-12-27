@@ -41,6 +41,8 @@ struct Seen<O> {
     op: O,
     seen: Vec<(u64, f64)>,
     burn: Option<bool>,
+    /// With `Some`, the relax's mixing setting replaced.
+    mix: Option<bool>,
     /// The first model's state and its structure's `eps_nuc`.
     first: Option<(State, Vec<f64>)>,
 }
@@ -63,6 +65,9 @@ impl<O: RelaxOp> RelaxOp for Seen<O> {
         self.op.configure(cfg, ctl, start)?;
         if let Some(b) = self.burn {
             ctl.burn_composition = b;
+        }
+        if let Some(m) = self.mix {
+            ctl.mixing = m;
         }
         Ok(())
     }
@@ -89,6 +94,7 @@ fn seen<O>(op: O) -> Seen<O> {
         op,
         seen: Vec::new(),
         burn: None,
+        mix: None,
         first: None,
     }
 }
@@ -144,6 +150,35 @@ fn a_relax_step_heats_by_eps_nuc_without_burning_the_composition() {
         assert_eq!(a.to_bits(), b.to_bits(), "cell {k}: {a:e} vs {b:e}");
     }
     assert!(off_eps.iter().any(|e| *e > 0.0));
+}
+
+/// A relax with mixing off as well as burning (`mix_factor = 0`,
+/// `relax.f90:372`, `:605`, and `dxdt_nuc_factor = 0`): over one step no
+/// mass fraction of any cell moves by a single bit, where with mixing on
+/// the mixing and the clean-up move some (`#2225`).
+#[test]
+fn a_relax_step_without_mixing_or_burning_keeps_every_mass_fraction() {
+    let (cfg, s) = setup();
+    let step = |mix: bool| {
+        let mut op = seen(RelaxNumSteps {
+            n: 1,
+            max_dt: 1e6 * YEAR,
+        });
+        op.mix = Some(mix);
+        let (out, _) = relax::<Exact>(&cfg, s.clone(), &mut op).expect("relax");
+        out.final_state
+    };
+    let moved = |t: &State| {
+        (0..t.n_zones())
+            .flat_map(|k| (0..t.x.n_species()).map(move |i| (i, k)))
+            .filter(|&(i, k)| {
+                t.x.get(i, k).to_bits() != s.x.get(i, k).to_bits()
+            })
+            .count()
+    };
+    let (on, off) = (step(true), step(false));
+    assert!(moved(&on) > 0, "mixing on moves some mass fractions");
+    assert_eq!(moved(&off), 0, "mixing and burning off move none");
 }
 
 /// `relax_num_steps` (`relax.f90:3323-3417`): exactly `n` models, every

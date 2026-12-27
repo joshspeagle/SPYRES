@@ -2528,6 +2528,19 @@ pub fn classify(
             )
         }
         "num_cells_for_smooth_brunt_b" | "threshold_for_smooth_brunt_b" => {
+            if name == "num_cells_for_smooth_brunt_b" {
+                if let Some(n) = real(get(name)) {
+                    #[allow(
+                        clippy::cast_possible_truncation,
+                        clippy::cast_sign_loss
+                    )]
+                    {
+                        cfg.brunt_b_smoothing.num_cells = n.max(0.0) as usize;
+                    }
+                }
+            } else if let Some(t) = real(get(name)) {
+                cfg.brunt_b_smoothing.threshold = t;
+            }
             Class::Inert(
                 "smooths brunt_B (brunt.f90:96-104), which feeds only brunt_N2 and the outputs built on it (history and profile columns, delta_Pg, the convective time scales); overshoot_brunt_B_max reads the unsmoothed brunt_B",
             )

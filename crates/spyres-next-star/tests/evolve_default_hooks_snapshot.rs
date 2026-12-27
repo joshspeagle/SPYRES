@@ -40,6 +40,11 @@ fn a_plain_evolve_keeps_its_history_bits_through_the_shared_loop() {
             r.model, r.dt, r.limiting, r.energy, r.total_energy, r.nuc_heating
         ));
     }
+    // Columns added after the snapshot, zero here (no iron core): taken out
+    // of the text, so that the old hash still covers every older field.
+    let added = "fe_core_mass: 0.0, fe_core_infall: 0.0";
+    assert_eq!(text.matches(added).count(), out.history.len());
+    let text = text.replace(&format!(", {added}"), "");
     eprintln!(
         "snapshot hash {:#018x} over {} bytes, {} steps, stop {}",
         fnv(&text),

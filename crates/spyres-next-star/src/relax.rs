@@ -30,8 +30,7 @@
 //! `relax_angular_momentum`), control changes during the relax that the
 //! engine would have to be rebuilt for (`relax_tau_factor`,
 //! `relax_irradiation`, `relax_core`), a prescribed mass-loss rate
-//! (`relax_mass`), no composition change by burning (the coupled
-//! composition solve has no such switch yet) and mixing off.
+//! (`relax_mass`).
 
 use spyres_next_engine::engine::RetryCounts;
 use spyres_next_engine::micro::NetOut;
@@ -71,9 +70,8 @@ pub struct RelaxControls {
     /// [`StarConfig::burn_composition`]). With `false`, `eps_nuc` still
     /// heats the structure.
     pub burn_composition: bool,
-    /// Mixing (`mix_factor`; the operation's choice, kept `true` by
-    /// default). `false` is refused until the transport can be switched
-    /// off.
+    /// Mixing changes the composition (`mix_factor`; the operation's
+    /// choice, `true` by default; [`StarConfig::mix_composition`]).
     pub mixing: bool,
     /// `relax_max_number_retries` (`controls.defaults`, `300`): the relax
     /// fails on the model whose rejected tries take the relax's count past
@@ -301,25 +299,28 @@ const RELAX_END: &str = "relax ended";
 fn relax_config(
     cfg: &StarConfig,
     ctl: &RelaxControls,
-) -> Result<(StarConfig, Vec<String>), StarError> {
-    let refuse = |why: &str| Err(StarError::Model(format!("relax: {why}")));
-    if !ctl.mixing {
-        return refuse("mixing off (mix_factor = 0) is not available yet");
-    }
+) -> (StarConfig, Vec<String>) {
     let mut c = cfg.clone();
     let mut swapped = Vec::new();
+    // `mix_factor = 0` (`relax.f90:372`, `:605`): no face mixes the
+    // composition, and with the burn off the composition limits skip.
+    c.mix_composition = ctl.mixing;
+    if !ctl.mixing {
+        c.mesa_controls.mix_factor = 0.0;
+    }
     // `dxdt_nuc_factor = 0d0` (`:3880`): the composition solve and the
     // `dX_nuc_drop` limit both read it.
     c.burn_composition = ctl.burn_composition;
+    // Both switches act in the coupled composition solve.
+    if (!ctl.burn_composition || !ctl.mixing) && !c.coupled_composition {
+        c.coupled_composition = true;
+        swapped.push("coupled_composition false -> true".to_owned());
+    }
     if !ctl.burn_composition {
         c.mesa_controls.dxdt_nuc_factor = 0.0;
         // The settings that carry burning outside the coupled solve
         // ([`StarConfig::burn_composition`]) give way for the relax: the
         // coupled solve, backward Euler and no corrector (`#2225`).
-        if !c.coupled_composition {
-            c.coupled_composition = true;
-            swapped.push("coupled_composition false -> true".to_owned());
-        }
         if let Some(t) = c.op_split_burn_min_t.take() {
             swapped.push(format!("op_split_burn (min T {t:e}) -> off"));
         }
@@ -369,7 +370,7 @@ fn relax_config(
         c.conv.option = MltOption::Cox;
         swapped.push("MLT_option TDC -> Cox (relax.f90:86-88)".to_owned());
     }
-    Ok((c, swapped))
+    (c, swapped)
 }
 
 #[cfg(test)]
@@ -381,7 +382,7 @@ mod tests {
         let mut cfg = StarConfig::new("basic.net", 0.02, 2.0);
         cfg.time_centered_local_work = true;
         let ctl = RelaxControls::mesa();
-        let (out, swapped) = relax_config(&cfg, &ctl).expect("relax_config");
+        let (out, swapped) = relax_config(&cfg, &ctl);
         assert!(!out.time_centered_local_work);
         assert!(
             swapped
@@ -424,7 +425,7 @@ pub fn relax<P: MathPolicy>(
     let mut run_cfg = cfg.clone();
     op.configure(&mut run_cfg, &mut ctl, &start)
         .map_err(|e| StarError::Model(format!("{name}: {e}")))?;
-    let (run_cfg, swapped) = relax_config(&run_cfg, &ctl)?;
+    let (run_cfg, swapped) = relax_config(&run_cfg, &ctl);
     for line in &swapped {
         eprintln!("relax {name}: {line}");
     }

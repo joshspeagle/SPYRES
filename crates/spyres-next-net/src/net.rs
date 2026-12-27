@@ -152,6 +152,9 @@ pub struct Workspace {
     raw: Vec<f64>,
     raw_t: Vec<f64>,
     raw_r: Vec<f64>,
+    /// The raw rates of the last call, reused at the same `T` and `rho`
+    /// (#2228).
+    raw_cache: crate::raw::RawCache,
     sb: ScreenBuf,
     dydt: Vec<[f64; 3]>,
     jac: Vec<f64>,
@@ -540,6 +543,7 @@ impl<'g> CompiledNet<'g> {
             raw: vec![0.0; nr],
             raw_t: vec![0.0; nr],
             raw_r: vec![0.0; nr],
+            raw_cache: crate::raw::RawCache::default(),
             sb: self.plan.buf(),
             dydt: vec![[0.0; 3]; ni],
             jac: vec![0.0; ni * ni],
@@ -666,6 +670,7 @@ impl<'g> CompiledNet<'g> {
             &mut ws.raw_t,
             &mut ws.raw_r,
             None,
+            Some(&mut ws.raw_cache),
         )
         .map_err(CompileError)?;
         if stop == 1 {

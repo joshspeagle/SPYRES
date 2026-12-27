@@ -410,6 +410,30 @@ fn dx_limit_species_z_and_upstream_x_quirk() {
     assert_eq!(ratios(&lim, &a, &b)[tlim::DX_DIV_X], 0.0);
 }
 
+/// `check_dX` returns at once when neither mixing nor burning changes the
+/// composition (`mix_factor = dxdt_nuc_factor = 0`, `timestep.f90:501`),
+/// as in the relaxes that turn both off; with only one of them zero it
+/// still limits.
+#[test]
+fn dx_limits_skip_when_neither_mixing_nor_burning_changes_the_composition() {
+    let (a, mut b) = pair();
+    let mut a = a;
+    for k in 0..6 {
+        a.x.set(NE20, k, 0.02);
+        b.x.set(NE20, k, 0.02);
+    }
+    b.x.set(NE20, 3, 0.01);
+    let mut c = MesaLimitControls::default();
+    c.set_text("dX_limit_species(3)", "'Z'").unwrap();
+    c.set_text("dX_div_X_limit(3)", "0.5").unwrap();
+    c.set_text("dX_div_X_limit_min_X(3)", "1d-3").unwrap();
+    c.dxdt_nuc_factor = 0.0;
+    let one_off = ratios(&mk(c.clone()), &a, &b)[tlim::DX_DIV_X];
+    assert!((one_off - 2.0).abs() < 1e-12, "{one_off}");
+    c.mix_factor = 0.0;
+    assert_eq!(ratios(&mk(c), &a, &b)[tlim::DX_DIV_X], 0.0);
+}
+
 #[test]
 fn set_min_d_mix_checks_cells_held_at_the_floor_and_skips_those_above_it() {
     // ne20 halves in cell 3 (ratio 2 against dX_div_X_limit 0.5), whose

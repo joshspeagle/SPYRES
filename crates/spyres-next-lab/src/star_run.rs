@@ -1163,8 +1163,11 @@ pub fn run_with(
         ops.as_deref() != Some("merge"),
         ops.as_deref() != Some("split"),
     );
+    // Always record the last step's face values so the end profile
+    // includes `mixing_type` without requiring `STAR_FACE_LOG=1`.
+    let _ = on("STAR_FACE_LOG")?;
     let face_log: Option<spyres_next_star::mixing::FaceLog> =
-        on("STAR_FACE_LOG")?.then(spyres_next_star::mixing::FaceLog::default);
+        Some(spyres_next_star::mixing::FaceLog::default());
     cfg.face_log.clone_from(&face_log);
     // The network's species: the capture must hold the same species in
     // the same order.
@@ -1270,15 +1273,13 @@ pub fn run_with(
     start.dt = cfg.schedule.first().copied().unwrap_or(dts[0]);
     std::fs::create_dir_all(out.join("LOGS"))?;
     // `STAR_PROFILE_INTERVAL=N`: a profile of the start, of every model
-    // whose number is a multiple of N and of the last model; no profiles
-    // when unset (they were written every step, about 0.3 MB each).
+    // whose number is a multiple of N and of the last model; when unset,
+    // only the end profile is written (`profiles/profile_<end>.tsv`).
     let profile_interval = env.num::<u64>("STAR_PROFILE_INTERVAL")?;
     if profile_interval == Some(0) {
         return Err("STAR_PROFILE_INTERVAL: must be at least 1".into());
     }
-    if profile_interval.is_some() {
-        std::fs::create_dir_all(out.join("profiles"))?;
-    }
+    std::fs::create_dir_all(out.join("profiles"))?;
     // The diagnostics column of steps.tsv reads the lab records.
     spyres_next_star::diag::enable(true);
     let mut steps_tsv = String::from(
@@ -1293,48 +1294,57 @@ pub fn run_with(
         let _ = write!(steps_tsv, "\t{name}_{unit}");
     }
     steps_tsv.push_str("\trow_ms\trow_guarded\trow_sampled\trow_sample_eps\trow_sample_micro\tstep_energy_err\tremap_dE_int\tremap_dE_grav\tremap_dm\tremap_dX\tnuc_struct_erg\tnuc_comp_erg\tpost_ms\trow_glc_calls\ttile_n\ttile_cpu_ms\ttile_wall_ms\tdiagnostics\n");
-    let write_profile =
-        |s: &spyres_next_engine::state::State| -> std::io::Result<()> {
-            if profile_interval.is_none() {
-                return Ok(());
-            }
-            let m = spyres_next_star::physics::face_masses(&s.dm);
-            let faces = face_log
-                .as_ref()
-                .and_then(|f| f.0.lock().ok().map(|v| v.clone()))
-                .filter(|v| v.len() == s.n_zones());
-            let mut t = String::from(
-                "k\tm_face_g\tdm_g\tln_r\tlum\tln_t\tln_rho\th1\the4\tx[0..n]",
-            );
-            if face_log.is_some() {
-                t.push_str("\tface: grad_rad grad_t d_mix a mixing_type D_mix grada_face gradL (start of step, nan if mesh changed)");
-            }
-            t.push('\n');
-            for k in 0..s.n_zones() {
-                let _ = writeln!(
+    let write_profile = |s: &spyres_next_engine::state::State,
+                         force: bool,
+                         brunt_n2_comp: Option<&[f64]>|
+     -> std::io::Result<()> {
+        if !force && profile_interval.is_none() {
+            return Ok(());
+        }
+        let m = spyres_next_star::physics::face_masses(&s.dm);
+        let faces = face_log
+            .as_ref()
+            .and_then(|f| f.0.lock().ok().map(|v| v.clone()))
+            .filter(|v| v.len() == s.n_zones());
+        let n2 = brunt_n2_comp.filter(|v| v.len() == s.n_zones());
+        let mut t = String::from(
+            "k\tm_face_g\tdm_g\tln_r\tlum\tln_t\tln_rho\th1\the4\tx[0..n]",
+        );
+        if n2.is_some() {
+            t.push_str("\tbrunt_N2_composition_term");
+        }
+        if face_log.is_some() {
+            t.push_str("\tface: grad_rad grad_t d_mix a mixing_type D_mix grada_face gradL (start of step, nan if mesh changed)");
+        }
+        t.push('\n');
+        for k in 0..s.n_zones() {
+            let _ = writeln!(
                 t,
                 "{k}\t{:.17e}\t{:.17e}\t{:.17e}\t{:.17e}\t{:.17e}\t{:.17e}\t{:.17e}\t{:.17e}",
                 m[k], s.dm[k], s.ln_r[k], s.lum[k], s.ln_t[k], s.ln_rho[k],
                 s.x.get(species.h1, k), s.x.get(species.he4, k)
             );
-                t.pop();
-                for i in 0..s.x.n_species() {
-                    let _ = write!(t, "\t{:.17e}", s.x.get(i, k));
-                }
-                if face_log.is_some() {
-                    let f = faces.as_ref().map_or([f64::NAN; 8], |v| v[k]);
-                    for x in f {
-                        let _ = write!(t, "\t{x:.6e}");
-                    }
-                }
-                t.push('\n');
+            t.pop();
+            for i in 0..s.x.n_species() {
+                let _ = write!(t, "\t{:.17e}", s.x.get(i, k));
             }
-            std::fs::write(
-                out.join(format!("profiles/profile_{}.tsv", s.model_number)),
-                t,
-            )
-        };
-    write_profile(&start)?;
+            if let Some(n2_vals) = n2 {
+                let _ = write!(t, "\t{:.17e}", n2_vals[k]);
+            }
+            if face_log.is_some() {
+                let f = faces.as_ref().map_or([f64::NAN; 8], |v| v[k]);
+                for x in f {
+                    let _ = write!(t, "\t{x:.6e}");
+                }
+            }
+            t.push('\n');
+        }
+        std::fs::write(
+            out.join(format!("profiles/profile_{}.tsv", s.model_number)),
+            t,
+        )
+    };
+    write_profile(&start, false, None)?;
     // The run record: arguments, the resolved settings and the `STAR_*`
     // environment as given, written to `run.txt` and (without blanks or
     // quotes, one header column each) into the history header.
@@ -1572,7 +1582,7 @@ pub fn run_with(
                 );
             }
             if profile_interval.is_some_and(|n| st.model_number % n == 0) {
-                let _ = write_profile(st);
+                let _ = write_profile(st, false, None);
             }
             let w = &rec.work;
             let _ = writeln!(
@@ -1668,7 +1678,7 @@ pub fn run_with(
         },
         hooks.as_deref_mut().map(|h| h as &mut dyn StarHooks),
     )?;
-    write_profile(&res.final_state)?;
+    write_profile(&res.final_state, true, res.brunt_n2_comp.as_deref())?;
     std::fs::write(
         out.join("LOGS/history.data"),
         render_history(
@@ -1690,6 +1700,10 @@ pub fn run_with(
             txt,
             "skye_smooth_blur: bypassed (non-default EosConfig uses frozen unsmoothed min(dF_liq, dF_sol))"
         );
+    }
+    if let Some(why) = &res.brunt_n2_comp_err {
+        eprintln!("warning: brunt_N2_composition_term skipped: {why}");
+        let _ = writeln!(txt, "brunt_N2_composition_term: skipped ({why})");
     }
     // A prescribed step the run did not take (#2226): in a case run
     // MESA's step limits act as rails and cut a frozen schedule, and a

@@ -70,6 +70,28 @@ fn zero_skip_applies(ye: f64, btemp: f64, bden: f64) -> bool {
         && btemp < f64::INFINITY
 }
 
+/// What a cached set of raw rates was formed at: the bits of `log10 T`,
+/// `T`, `rho` and the table cap, and whether the zero-interval skip
+/// applied. The zero intervals are fixed per network, and a workspace
+/// serves one network, so whether the skip applied is enough to key them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct RawKey {
+    bits: [u64; 4],
+    zeros: bool,
+}
+
+/// The raw rates of the last full call, reused while `T`, `rho` and the
+/// rate factors stay the same (#2228), as they do through the burn of one
+/// cell: only the reactions with a `Ye` factor are formed again.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct RawCache {
+    key: Option<RawKey>,
+    fac: Vec<f64>,
+    rate: Vec<f64>,
+    rate_dt: Vec<f64>,
+    rate_drho: Vec<f64>,
+}
+
 /// Raw rates `rate`, `d rate / dT` and `d rate / d rho` of every reaction of
 /// `g`, at `log10 T = log_t_in`, `T = btemp` (K), `rho = bden` (g cm^-3).
 ///
@@ -95,6 +117,7 @@ pub(crate) fn raw_rates(
     rate_raw_dt: &mut [f64],
     rate_raw_drho: &mut [f64],
     zeros: Option<&ZeroIntervals>,
+    cache: Option<&mut RawCache>,
 ) -> Result<(), String> {
     let reactions = &g.reactions;
     let splines = &g.rattab_splines;
@@ -153,7 +176,38 @@ pub(crate) fn raw_rates(
     let zeros = zeros.filter(|_| {
         nrattab > 1 && dt.is_finite() && zero_skip_applies(ye, btemp, bden)
     });
+    // The per-cell cache (#2228): every reaction without a `Ye` factor
+    // gives the same three outputs at the same `T`, `rho`, rate factors
+    // and zero-skip choice, so on a hit only the `Ye`-dependent reactions
+    // are formed again, by the same loop body; the outputs are those of a
+    // full call bit for bit.
+    let key = RawKey {
+        bits: [
+            log_t_in.to_bits(),
+            btemp.to_bits(),
+            bden.to_bits(),
+            cap_logt.to_bits(),
+        ],
+        zeros: zeros.is_some(),
+    };
+    let hit = cache.as_ref().is_some_and(|c| {
+        c.key == Some(key)
+            && c.rate.len() == n
+            && c.fac
+                .iter()
+                .zip(rate_factors)
+                .all(|(a, b)| a.to_bits() == b.to_bits())
+    });
+    if hit {
+        let c = cache.as_deref().expect("hit implies a cache");
+        rate_raw[..n].copy_from_slice(&c.rate);
+        rate_raw_dt[..n].copy_from_slice(&c.rate_dt);
+        rate_raw_drho[..n].copy_from_slice(&c.rate_drho);
+    }
     for (i, rxn) in reactions.iter().enumerate() {
+        if hit && rxn.ye_exp == 0 {
+            continue;
+        }
         if let Some(z) = zeros {
             if z.get(k, i) {
                 let fac = rate_factors[i];
@@ -199,6 +253,19 @@ pub(crate) fn raw_rates(
         rate_raw_dt[i] = if logtemp >= cap_logt { 0.0 } else { rt * fac };
         rate_raw_drho[i] = rr * fac;
     }
+    if let Some(c) = cache {
+        if !hit {
+            c.key = Some(key);
+            c.fac.clear();
+            c.fac.extend_from_slice(&rate_factors[..n]);
+            c.rate.clear();
+            c.rate.extend_from_slice(&rate_raw[..n]);
+            c.rate_dt.clear();
+            c.rate_dt.extend_from_slice(&rate_raw_dt[..n]);
+            c.rate_drho.clear();
+            c.rate_drho.extend_from_slice(&rate_raw_drho[..n]);
+        }
+    }
     Ok(())
 }
 
@@ -232,6 +299,7 @@ mod tests {
         let (mut b, mut bt, mut br) =
             (vec![0.0; n], vec![0.0; n], vec![0.0; n]);
         let mut skipped = 0usize;
+        let mut caches = [RawCache::default(), RawCache::default()];
         for &lt in &lts {
             let t = spyres_math::pow(10.0, lt);
             for lr in [-3.0, 0.0, 1.7, 4.0, 6.5, 9.0] {
@@ -241,25 +309,30 @@ mod tests {
                         ye, lt, t, rho, &fac, &mut a, &mut at, &mut ar,
                     )
                     .unwrap();
-                    for zs in [None, Some(&z)] {
-                        raw_rates(
-                            &g,
-                            ye,
-                            lt,
-                            t,
-                            rho,
-                            g.max_safe_logt_for_rates,
-                            &fac,
-                            &mut b,
-                            &mut bt,
-                            &mut br,
-                            zs,
-                        )
-                        .unwrap();
-                        for i in 0..n {
-                            assert_eq!(a[i].to_bits(), b[i].to_bits());
-                            assert_eq!(at[i].to_bits(), bt[i].to_bits());
-                            assert_eq!(ar[i].to_bits(), br[i].to_bits());
+                    for (j, zs) in [None, Some(&z)].into_iter().enumerate() {
+                        // Uncached, then through a cache that the earlier
+                        // `Ye` values at this `T` and `rho` filled.
+                        for cached in [false, true] {
+                            raw_rates(
+                                &g,
+                                ye,
+                                lt,
+                                t,
+                                rho,
+                                g.max_safe_logt_for_rates,
+                                &fac,
+                                &mut b,
+                                &mut bt,
+                                &mut br,
+                                zs,
+                                cached.then_some(&mut caches[j]),
+                            )
+                            .unwrap();
+                            for i in 0..n {
+                                assert_eq!(a[i].to_bits(), b[i].to_bits());
+                                assert_eq!(at[i].to_bits(), bt[i].to_bits());
+                                assert_eq!(ar[i].to_bits(), br[i].to_bits());
+                            }
                         }
                     }
                     skipped += b.iter().filter(|v| v.to_bits() == 0).count();
@@ -313,7 +386,7 @@ mod tests {
                         for zs in [None, Some(&z)] {
                             let ours = raw_rates(
                                 &g0, 0.46, lt, t, rho, cap, &fac, &mut b,
-                                &mut bt, &mut br, zs,
+                                &mut bt, &mut br, zs, None,
                             );
                             assert_eq!(
                                 fro.is_ok(),
@@ -337,6 +410,50 @@ mod tests {
                 // Above the table's top the rates fail only when the cap
                 // lets log T through.
                 assert_eq!(err > 0, cap > RATTAB_THI, "{net} cap {cap}");
+            }
+        }
+    }
+
+    /// A cache filled at one set of rate factors is not reused at another
+    /// at the same `T` and `rho`: the outputs follow the frozen tables with
+    /// the new factors bit for bit.
+    #[test]
+    fn a_cache_filled_at_other_rate_factors_is_formed_again() {
+        let g = NetGeneralInfo::from_name("basic.net").unwrap();
+        let n = g.num_reactions;
+        let (lt, rho, ye) = (8.9, 1.0e5, 0.5);
+        let t = spyres_math::pow(10.0, lt);
+        let mut c = RawCache::default();
+        let (mut a, mut at, mut ar) =
+            (vec![0.0; n], vec![0.0; n], vec![0.0; n]);
+        let (mut b, mut bt, mut br) =
+            (vec![0.0; n], vec![0.0; n], vec![0.0; n]);
+        let cap = g.max_safe_logt_for_rates;
+        for f in [1.0, 0.5, 1.0] {
+            let fac = vec![f; n];
+            g.eval_raw_rates_from_tables(
+                ye, lt, t, rho, &fac, &mut a, &mut at, &mut ar,
+            )
+            .unwrap();
+            raw_rates(
+                &g,
+                ye,
+                lt,
+                t,
+                rho,
+                cap,
+                &fac,
+                &mut b,
+                &mut bt,
+                &mut br,
+                None,
+                Some(&mut c),
+            )
+            .unwrap();
+            for i in 0..n {
+                assert_eq!(a[i].to_bits(), b[i].to_bits());
+                assert_eq!(at[i].to_bits(), bt[i].to_bits());
+                assert_eq!(ar[i].to_bits(), br[i].to_bits());
             }
         }
     }

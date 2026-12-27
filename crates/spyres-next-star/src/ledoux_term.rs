@@ -164,6 +164,81 @@ pub fn composition_term<P: MathPolicy>(
     Ok(crate::ledoux::composition_term(&b, smoothing))
 }
 
+/// Scales face `brunt_B` to `brunt_N2_composition_term` (s^-2) via
+/// `grav^2 * get_face_values(rho/Peos * chiT/chiRho) * brunt_B`
+/// (`star/private/brunt.f90:136-170`, `star_utils.f90:2046-2060`).
+///
+/// Face `0` (surface) is `0.0` (matching `brunt_B[0] = 0.0`).
+#[must_use]
+pub fn scale_brunt_b_to_n2<P: MathPolicy>(
+    state: &State,
+    derived: &Derived,
+    brunt_b: &[f64],
+) -> Vec<f64> {
+    scale_brunt_b_to_n2_slices::<P>(
+        &state.dm,
+        state.inner.m,
+        &state.ln_r,
+        &state.ln_rho,
+        &derived.eos.ln_p.val,
+        &derived.eos.chi_t.val,
+        &derived.eos.chi_rho.val,
+        brunt_b,
+    )
+}
+
+/// Slice form of [`scale_brunt_b_to_n2`]: `dm` (g), `m_inner` (g),
+/// `ln_r` (cm), `ln_rho` (g cm^-3), `ln_p` (erg cm^-3), `chi_t`,
+/// `chi_rho`, and face `brunt_b`, all length `nz`.
+#[allow(clippy::too_many_arguments)]
+#[must_use]
+pub fn scale_brunt_b_to_n2_slices<P: MathPolicy>(
+    dm: &[f64],
+    m_inner: f64,
+    ln_r: &[f64],
+    ln_rho: &[f64],
+    ln_p: &[f64],
+    chi_t: &[f64],
+    chi_rho: &[f64],
+    brunt_b: &[f64],
+) -> Vec<f64> {
+    let nz = dm.len();
+    let m = face_masses(dm);
+    let mut cell_q = vec![0.0; nz];
+    for k in 0..nz {
+        let rho = P::exp(ln_rho[k]);
+        let peos = P::exp(ln_p[k]);
+        cell_q[k] = (rho / peos) * (chi_t[k] / chi_rho[k]);
+    }
+    let mut out = vec![0.0; nz];
+    for k in 1..nz {
+        let r = P::exp(ln_r[k]);
+        let g = G * (m_inner + m[k]) / (r * r);
+        let dm_sum = dm[k - 1] + dm[k];
+        let q_face = (cell_q[k] * dm[k - 1] + cell_q[k - 1] * dm[k]) / dm_sum;
+        out[k] = g * g * q_face * brunt_b[k];
+    }
+    out
+}
+
+/// `brunt_N2_composition_term` (s^-2) at every face of `state`
+/// (`star/private/brunt.f90:125-183`), reusing [`composition_term`] for
+/// `brunt_B` with `smoothing` (`num_cells_for_smooth_brunt_B`,
+/// `threshold_for_smooth_brunt_B`; `brunt.f90:96-104`).
+///
+/// # Errors
+///
+/// On an EOS failure or a non-finite `B` ([`crate::ledoux::brunt_b`]).
+pub fn brunt_n2_composition_term<P: MathPolicy>(
+    state: &State,
+    derived: &Derived,
+    eos: &Arc<FastEos>,
+    smoothing: Smoothing,
+) -> Result<Vec<f64>, String> {
+    let b = composition_term::<P>(state, derived, eos, smoothing)?;
+    Ok(scale_brunt_b_to_n2::<P>(state, derived, &b))
+}
+
 /// `ln P_gas` of each recorded EOS point `(ln rho, ln T, xa)`, evaluated
 /// on the pool in tasks of `chunk` points and returned in order, so the
 /// result does not depend on the thread count.
@@ -413,5 +488,50 @@ impl<'a, P: MathPolicy> WindowedTerm<'a, P> {
             .map_err(face_err(k))?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use spyres_next_num::Exact;
+
+    use super::{scale_brunt_b_to_n2_slices, G};
+
+    #[test]
+    fn scale_brunt_b_to_n2_matches_exact_face_formula() {
+        let dm = [2.0, 4.0, 6.0];
+        let ln_r = [10.0_f64.ln(), 8.0_f64.ln(), 5.0_f64.ln()];
+        let ln_rho = [1.0_f64.ln(), 2.0_f64.ln(), 4.0_f64.ln()];
+        let ln_p = [10.0_f64.ln(), 20.0_f64.ln(), 40.0_f64.ln()];
+        let chi_t = [1.0, 1.5, 2.0];
+        let chi_rho = [1.0, 1.0, 1.0];
+        let b = [0.9, 0.25, -0.5];
+        let n2 = scale_brunt_b_to_n2_slices::<Exact>(
+            &dm, 1.0, &ln_r, &ln_rho, &ln_p, &chi_t, &chi_rho, &b,
+        );
+        // Surface face 0 is always 0.0 regardless of brunt_b[0].
+        assert_eq!(n2[0], 0.0);
+        // q = [0.1, 0.15, 0.2]; m_enclosed(k=1) = 1 + (4 + 6) = 11, r = 8.
+        let q_f1 = (0.15 * 2.0 + 0.1 * 4.0) / 6.0;
+        let g1 = G * 11.0 / 64.0;
+        let exp1 = g1 * g1 * q_f1 * 0.25;
+        assert!(exp1 != 0.0);
+        assert!(
+            ((n2[1] - exp1) / exp1).abs() <= 1e-14,
+            "n2[1]={:e} exp1={:e}",
+            n2[1],
+            exp1
+        );
+        // m_enclosed(k=2) = 1 + 6 = 7, r = 5.
+        let q_f2 = (0.2 * 4.0 + 0.15 * 6.0) / 10.0;
+        let g2 = G * 7.0 / 25.0;
+        let exp2 = g2 * g2 * q_f2 * -0.5;
+        assert!(exp2 != 0.0);
+        assert!(
+            ((n2[2] - exp2) / exp2).abs() <= 1e-14,
+            "n2[2]={:e} exp2={:e}",
+            n2[2],
+            exp2
+        );
     }
 }

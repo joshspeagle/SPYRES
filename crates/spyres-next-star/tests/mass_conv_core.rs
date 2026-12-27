@@ -214,9 +214,30 @@ fn the_table_core_adds_a_mass_conv_core_end_column() {
         pp: 1.0,
         cno: 4.0,
         tri_alpha: -99.0,
+        fe_core_mass: 1.25,
+        fe_core_infall: 120.0,
     };
     let plain = render_history(&[], &[row]);
     assert!(!plain.contains("mass_conv_core_end"));
+    assert!(plain.contains("fe_core_mass"));
+    assert!(plain.contains("fe_core_infall"));
+    let plain_lines: Vec<&str> = plain.lines().collect();
+    let plain_names: Vec<&str> = plain_lines[plain_lines.len() - 2]
+        .split_whitespace()
+        .collect();
+    let plain_vals: Vec<&str> = plain_lines[plain_lines.len() - 1]
+        .split_whitespace()
+        .collect();
+    let m_i = plain_names
+        .iter()
+        .position(|n| *n == "fe_core_mass")
+        .unwrap();
+    let v_i = plain_names
+        .iter()
+        .position(|n| *n == "fe_core_infall")
+        .unwrap();
+    assert!((plain_vals[m_i].parse::<f64>().unwrap() - 1.25).abs() < 1e-12);
+    assert!((plain_vals[v_i].parse::<f64>().unwrap() - 120.0).abs() < 1e-12);
     let moved = row.with_table_core(Some(6.1 * M_SUN));
     assert_eq!(moved.mass_conv_core_end, Some(6.0));
     assert!((moved.mass_conv_core - 6.1).abs() < 1e-15);

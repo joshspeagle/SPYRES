@@ -866,7 +866,7 @@ pub fn mesa_log_lnuc(dm: &[f64], eps: &[f64], eps_cats: &[f64]) -> f64 {
 }
 
 /// History column names, in file order.
-pub const COLUMNS: [&str; 20] = [
+pub const COLUMNS: [&str; 22] = [
     "model_number",
     "star_age",
     "log_dt",
@@ -887,6 +887,8 @@ pub const COLUMNS: [&str; 20] = [
     "pp",
     "cno",
     "tri_alpha",
+    "fe_core_mass",
+    "fe_core_infall",
 ];
 
 /// One history row (years, solar units, base-10 logarithms).
@@ -949,6 +951,13 @@ pub struct HistoryRow {
     pub cno: f64,
     /// The same for triple alpha (`tri_alpha`).
     pub tri_alpha: f64,
+    /// Iron core mass (Msun, [`crate::report::Report::fe_core_mass`];
+    /// `history.f90:2226-2227`); `0.0` without an iron core.
+    pub fe_core_mass: f64,
+    /// Iron core infall speed (km s^-1,
+    /// [`crate::report::Report::fe_core_infall`] `* 1e-5`, matching
+    /// `history.f90:2130-2131`); `0.0` without velocities or infall.
+    pub fe_core_infall: f64,
     /// When the mixing table gives `mass_conv_core`
     /// ([`crate::recipe::StarConfig::core_definition`]), the face
     /// definition of `mass_conv_core` (Msun), written as the extra column
@@ -1232,6 +1241,8 @@ impl HistoryRow {
             pp: category_l(0),
             cno: category_l(1),
             tri_alpha: category_l(2),
+            fe_core_mass: 0.0,
+            fe_core_infall: 0.0,
             mass_conv_core_end: None,
             mass_conv_env_end: None,
             conv_mx: None,
@@ -1301,6 +1312,8 @@ impl HistoryRow {
             f(self.pp),
             f(self.cno),
             f(self.tri_alpha),
+            f(self.fe_core_mass),
+            f(self.fe_core_infall),
         ]
         .into_iter()
         .chain(self.mass_conv_core_end.map(f))
@@ -1562,6 +1575,13 @@ pub struct RunOutput {
     /// Whether a non-default `EosConfig` bypassed smooth `Skye` freezing
     /// (causing the frozen cascade's unsmoothed `min(dF_liq, dF_sol)`).
     pub smooth_blur_bypassed: bool,
+    /// `brunt_N2_composition_term` (s^-2) on the final state, computed
+    /// once at end-of-run for the end profile (`None` on relax runs or
+    /// when evaluation failed; see [`Self::brunt_n2_comp_err`]).
+    pub brunt_n2_comp: Option<Vec<f64>>,
+    /// Why end-of-run `brunt_N2_composition_term` was skipped, when an
+    /// error occurred; the finished run itself is preserved.
+    pub brunt_n2_comp_err: Option<String>,
 }
 
 /// The work before a run's first step (`#2225`): the microphysics built
@@ -1862,18 +1882,25 @@ fn start_rows(
     cfg: &StarConfig,
 ) -> Result<(Vec<HistoryRow>, Option<(State, (Derived, NetOut))>), StarError> {
     let start_eval = micro.evaluate(start)?;
-    let history = vec![
-        micro
-            .history_row(
-                start,
-                start.dt,
-                &start_eval,
-                cfg.conv,
-                (0, 0),
-                (true, true),
-            )?
-            .0,
-    ];
+    let mut row = micro
+        .history_row(
+            start,
+            start.dt,
+            &start_eval,
+            cfg.conv,
+            (0, 0),
+            (true, true),
+        )?
+        .0;
+    let report = crate::report::Report::new(
+        start,
+        &micro.net.species,
+        &start_eval.1.eps_cats,
+        cfg.report,
+    );
+    row.fe_core_mass = report.fe_core_mass()?;
+    row.fe_core_infall = report.fe_core_infall()? * 1e-5;
+    let history = vec![row];
     Ok((
         history,
         cfg.energy_check.then(|| (start.clone(), start_eval)),
@@ -2911,6 +2938,14 @@ pub(crate) fn evolve_core(
             &rec,
             &mut cum_e_err,
         );
+        let report = crate::report::Report::new(
+            engine.state(),
+            &micro.net.species,
+            &cur_eval.1.eps_cats,
+            cfg.report,
+        );
+        row.fe_core_mass = report.fe_core_mass()?;
+        row.fe_core_infall = report.fe_core_infall()? * 1e-5;
         rec.post_s = t_post.elapsed().as_secs_f64();
         on_step(&row, &rec, engine.state());
         history.push(row);
@@ -2933,14 +2968,6 @@ pub(crate) fn evolve_core(
             .or_else(|| stop_reason(cfg, steps.len(), max_steps));
         let mut edit = crate::hooks::StepEdit::default();
         if let Some(h) = hooks.as_deref_mut() {
-            // The report quantities of this step, formed only when the hook
-            // asks.
-            let report = crate::report::Report::new(
-                engine.state(),
-                &micro.net.species,
-                &cur_eval.1.eps_cats,
-                cfg.report,
-            );
             let view = crate::hooks::FinishView {
                 state: engine.state(),
                 species: &micro.net.species,
@@ -3011,6 +3038,27 @@ pub(crate) fn evolve_core(
         }
         None => None,
     };
+    let (brunt_n2_comp, brunt_n2_comp_err) = if relax {
+        (None, None)
+    } else {
+        capture_end_brunt_n2(|| {
+            let eos_arc = match &micro.ledoux {
+                Some((e, _)) => Arc::clone(e),
+                None => Arc::new(
+                    spyres_next_eos::FastEos::new(micro.eos.chem_id().to_vec())
+                        .map_err(|e| e.to_string())?,
+                ),
+            };
+            let end_eval =
+                micro.evaluate(engine.state()).map_err(|e| e.to_string())?;
+            crate::ledoux_term::brunt_n2_composition_term::<Exact>(
+                engine.state(),
+                &end_eval.0,
+                &eos_arc,
+                cfg.brunt_b_smoothing,
+            )
+        })
+    };
     Ok(RunOutput {
         history,
         steps,
@@ -3027,5 +3075,36 @@ pub(crate) fn evolve_core(
         redos,
         ending,
         smooth_blur_bypassed: micro.eos.smooth_blur_bypassed(),
+        brunt_n2_comp,
+        brunt_n2_comp_err,
     })
+}
+
+/// Captures an end-of-run `brunt_N2_composition_term` evaluation without
+/// aborting a finished run: `Ok(v)` returns `(Some(v), None)` and `Err(e)`
+/// returns `(None, Some(e))`.
+pub fn capture_end_brunt_n2(
+    eval: impl FnOnce() -> Result<Vec<f64>, String>,
+) -> (Option<Vec<f64>>, Option<String>) {
+    match eval() {
+        Ok(vals) => (Some(vals), None),
+        Err(err) => (None, Some(err)),
+    }
+}
+
+#[cfg(test)]
+mod brunt_n2_tests {
+    use super::capture_end_brunt_n2;
+
+    #[test]
+    fn forced_brunt_n2_error_preserves_run_and_reports_reason() {
+        let (vals, err) =
+            capture_end_brunt_n2(|| Err("forced EOS failure".to_owned()));
+        assert!(vals.is_none());
+        assert_eq!(err.as_deref(), Some("forced EOS failure"));
+
+        let (vals_ok, err_ok) = capture_end_brunt_n2(|| Ok(vec![0.0, 1.5]));
+        assert_eq!(vals_ok, Some(vec![0.0, 1.5]));
+        assert!(err_ok.is_none());
+    }
 }

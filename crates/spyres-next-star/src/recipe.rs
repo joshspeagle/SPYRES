@@ -180,6 +180,11 @@ pub struct StarConfig {
     /// Smoothing of the Ledoux composition term, read under
     /// [`Criterion::Ledoux`] (`#2225`, P3a; MESA's defaults).
     pub ledoux_smoothing: crate::ledoux::Smoothing,
+    /// Smoothing of `brunt_B` when computing `brunt_N2_composition_term`
+    /// for the end profile (MESA's defaults: `num_cells_for_smooth_brunt_B
+    /// = 2`, `threshold_for_smooth_brunt_B = 0`, `controls.defaults:7936,
+    /// 7949`).
+    pub brunt_b_smoothing: crate::ledoux::Smoothing,
     /// Target of the mean weighted absolute change of the structure
     /// unknowns per step (`varcontrol`).
     pub varcontrol_target: f64,
@@ -381,6 +386,14 @@ pub struct StarConfig {
     /// burning outside it: operator-split burning, BDF2's carried burn
     /// increment and the response corrector's burn record.
     pub burn_composition: bool,
+    /// Mixing changes the composition (default `true`); `false` is MESA's
+    /// `mix_factor = 0`, which the relaxes that turn mixing off set
+    /// ([`Composer::mix_composition`]). The mixing coefficients are still
+    /// formed for the mesh and the limits, and with
+    /// [`StarConfig::burn_composition`] off too the limits on composition
+    /// changes skip (`timestep.f90:501`, `:2116`). Needs the coupled
+    /// composition solve.
+    pub mix_composition: bool,
     /// MESA's `sig_term_limit`
     /// ([`crate::mixing::ConvectiveMixing::sig_term_limit`]).
     pub sig_term_limit: f64,
@@ -739,6 +752,10 @@ impl StarConfig {
             },
             steps_before_use_tdc: 0,
             ledoux_smoothing: crate::ledoux::Smoothing::default(),
+            brunt_b_smoothing: crate::ledoux::Smoothing {
+                num_cells: 2,
+                threshold: 0.0,
+            },
             varcontrol_target: 1e-3,
             burn_target: 0.02,
             newton_target: 1e-6,
@@ -792,6 +809,7 @@ impl StarConfig {
             keep_first_pass_d: true,
             bdf2_burn: false,
             burn_composition: true,
+            mix_composition: true,
             sig_term_limit: crate::mixing::SIG_TERM_LIMIT,
             sig_limit: crate::sig_limit::SigLimit::default(),
             face_log: None,
@@ -959,6 +977,12 @@ impl StarConfig {
                 });
             }
         }
+        if !self.mix_composition && !self.coupled_composition {
+            return Err(ConfigError::InvalidSetting {
+                name: "mix_composition",
+                value: "false: needs the coupled composition solve".into(),
+            });
+        }
         if !self.burn_composition {
             let why = if !self.coupled_composition {
                 Some("needs the coupled composition solve")
@@ -1077,6 +1101,7 @@ impl StarConfig {
         composer.audit = self.compose_audit;
         composer.bdf2 = self.bdf2_burn;
         composer.burn_composition = self.burn_composition;
+        composer.mix_composition = self.mix_composition;
         composer.mismatch_gate = self
             .mismatch_gate
             .filter(|_| matches!(self.corrector, CorrectorPass::HeldD));
@@ -1573,6 +1598,7 @@ impl StarConfig {
             conv,
             steps_before_use_tdc,
             ledoux_smoothing,
+            brunt_b_smoothing,
             varcontrol_target,
             burn_target,
             newton_target,
@@ -1625,6 +1651,7 @@ impl StarConfig {
             keep_first_pass_d,
             bdf2_burn,
             burn_composition,
+            mix_composition,
             sig_term_limit,
             sig_limit,
             face_log,
@@ -1710,6 +1737,7 @@ impl StarConfig {
             ("mlt_option", d(&conv.option)),
             ("steps_before_use_tdc", d(steps_before_use_tdc)),
             ("ledoux_smoothing", d(ledoux_smoothing)),
+            ("brunt_b_smoothing", d(brunt_b_smoothing)),
             ("varcontrol_target", d(varcontrol_target)),
             ("burn_target", d(burn_target)),
             ("newton_target", d(newton_target)),
@@ -1764,6 +1792,7 @@ impl StarConfig {
             ("keep_first_pass_d", d(keep_first_pass_d)),
             ("bdf2_burn", d(bdf2_burn)),
             ("burn_composition", d(burn_composition)),
+            ("mix_composition", d(mix_composition)),
             ("sig_term_limit", d(sig_term_limit)),
             ("sig_limit", d(sig_limit)),
             ("face_log", d(&face_log.is_some())),

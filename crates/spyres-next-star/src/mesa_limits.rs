@@ -1103,7 +1103,17 @@ impl MesaLimits {
             ln_t_max: ln_t_max(end),
             lg_t_max: lg_t_max(end),
         };
-        match self.dx_ratios(&t) {
+        // `check_dX` returns at once with no mixing and no burning
+        // (`timestep.f90:501`).
+        #[allow(clippy::float_cmp)] // MESA's own test, exactly zero
+        let dx = if self.controls.mix_factor == 0.0
+            && self.controls.dxdt_nuc_factor == 0.0
+        {
+            Ok((0.0, 0.0))
+        } else {
+            self.dx_ratios(&t)
+        };
+        match dx {
             Ok((a, b)) => {
                 r[tlim::DX] = a;
                 r[tlim::DX_DIV_X] = b;
