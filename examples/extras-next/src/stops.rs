@@ -2,7 +2,8 @@
 //! Cases whose extras stop the run (`#2225`, hooks slices 1 and 2).
 
 use spyres_next_star::hooks::{
-    ControlDecl, ControlUse, Declaration, FinishView, StarHooks, StepAction,
+    ControlDecl, ControlUse, Declaration, EndView, Ending, FinishView,
+    StarHooks, StepAction,
 };
 
 use spyres_next_num::{Exact, MathPolicy};
@@ -540,6 +541,117 @@ fn real(values: &dyn CaseValues, name: &str) -> Result<f64, String> {
     }
 }
 
+/// Parses a logical namelist value as the intake shows it; unset is
+/// MESA's default `.false.`.
+fn logical(values: &dyn CaseValues, name: &str) -> Result<bool, String> {
+    match values.value(name) {
+        None => Ok(false),
+        Some(v) if v == "(default)" || v == "(unset)" => Ok(false),
+        Some(v) => match v.trim().to_ascii_lowercase().as_str() {
+            ".true." | "true" | "t" => Ok(true),
+            ".false." | "false" | "f" => Ok(false),
+            _ => Err(format!("{name} = {v}: expected logical")),
+        },
+    }
+}
+
+/// First 1-based cell `k` (surface first) with `T(k) > 1e8` K, matching
+/// `R_CrB_star`'s loop (`src/run_star_extras.f90:84-86`); returns
+/// `ln_t.len() + 1` if no cell exceeds `1e8` K.
+#[must_use]
+pub fn rcrb_nzhi(ln_t: &[f64]) -> usize {
+    ln_t.iter()
+        .position(|&lt| <Exact as MathPolicy>::exp(lt) > 1e8)
+        .map_or(ln_t.len() + 1, |i| i + 1)
+}
+
+/// `R_CrB_star`'s `extras_after_evolve` (`src/run_star_extras.f90:83-93`):
+/// when `x_logical_ctrl(1)` is `.true.` (set in `inlist_He_star:30`), writes
+/// `inlist_nzhi` setting `set_nzhi` to the first cell with `T > 1e8` K for
+/// `inlist_change_abundances:15`. No-op when `.false.` or unset.
+#[derive(Debug, Clone)]
+pub struct RcrbStar {
+    /// `x_logical_ctrl(1)`.
+    pub write_nzhi: bool,
+    /// Directory receiving `inlist_nzhi`; current directory when `None`.
+    pub out_dir: Option<std::path::PathBuf>,
+}
+
+const R_CRB_STAR: Declaration = Declaration {
+    extras_sha256:
+        "8dcce1031bb41e09c783fff79072bad69b808a79bc4ddecc8071fd4ab73baace",
+    controls: &[ControlDecl {
+        name: "x_logical_ctrl(1)",
+        usage: ControlUse::Hook("after_evolve"),
+        reads: "src/run_star_extras.f90:83",
+    }],
+    redo_or_retry: &[],
+    other_hooks: &[],
+    not_written: &[],
+};
+
+impl RcrbStar {
+    /// Hook state for `x_logical_ctrl(1) = write_nzhi`.
+    #[must_use]
+    pub const fn new(write_nzhi: bool) -> Self {
+        Self {
+            write_nzhi,
+            out_dir: None,
+        }
+    }
+
+    /// Overrides the directory receiving `inlist_nzhi`.
+    #[must_use]
+    pub fn with_out_dir(mut self, dir: std::path::PathBuf) -> Self {
+        self.out_dir = Some(dir);
+        self
+    }
+
+    /// Writes `inlist_nzhi` when [`Self::write_nzhi`] is true and returns the
+    /// 1-based `set_nzhi` index written, or `Ok(None)` when disabled.
+    ///
+    /// # Errors
+    /// When writing `inlist_nzhi` fails.
+    pub fn write_inlist_nzhi(
+        &self,
+        ln_t: &[f64],
+    ) -> Result<Option<usize>, String> {
+        if !self.write_nzhi {
+            return Ok(None);
+        }
+        let k = rcrb_nzhi(ln_t);
+        let path = self.out_dir.as_deref().map_or_else(
+            || std::path::PathBuf::from("inlist_nzhi"),
+            |d| d.join("inlist_nzhi"),
+        );
+        let content = format!("&star_job\n  set_nzhi = {k:4}\n/\n");
+        std::fs::write(&path, content)
+            .map_err(|e| format!("write {}: {e}", path.display()))?;
+        Ok(Some(k))
+    }
+}
+
+impl StarHooks for RcrbStar {
+    fn declaration(&self) -> &Declaration {
+        &R_CRB_STAR
+    }
+
+    fn after_evolve(
+        &mut self,
+        view: &EndView<'_>,
+    ) -> Result<Option<Ending>, String> {
+        let Some(k) = self.write_inlist_nzhi(&view.state.ln_t)? else {
+            return Ok(None);
+        };
+        #[allow(clippy::cast_precision_loss)]
+        let k_f64 = k as f64;
+        Ok(Some(Ending {
+            values: vec![("set_nzhi", k_f64)],
+            lines: vec![format!("wrote inlist_nzhi with set_nzhi = {k}")],
+        }))
+    }
+}
+
 /// The hook sets that run, of case `case`, if it has one here.
 pub(crate) fn for_case(
     case: &str,
@@ -590,6 +702,74 @@ pub(crate) fn for_case(
         "wd_aic" => Some(Box::new(WdAic {
             part: int(values, "x_integer_ctrl(1)")?,
         })),
+        "R_CrB_star" => Some(Box::new(RcrbStar::new(logical(
+            values,
+            "x_logical_ctrl(1)",
+        )?))),
         _ => None,
     })
+}
+
+#[cfg(test)]
+mod rcrb_tests {
+    use super::{for_case, rcrb_nzhi, RcrbStar};
+    use crate::CaseValues;
+
+    struct One(&'static str, &'static str);
+    impl CaseValues for One {
+        fn value(&self, name: &str) -> Option<String> {
+            (name == self.0).then(|| self.1.to_owned())
+        }
+    }
+
+    #[test]
+    fn rcrb_nzhi_matches_fortran_one_based_strict_gt_loop() {
+        use spyres_next_num::{Exact, MathPolicy};
+        let mut at_or_below = 1e8_f64.ln();
+        while Exact::exp(at_or_below) > 1e8 {
+            at_or_below = f64::from_bits(at_or_below.to_bits() - 1);
+        }
+        assert!(Exact::exp(at_or_below) <= 1e8);
+        let below = 5e7_f64.ln();
+        let above = 2e8_f64.ln();
+        assert_eq!(rcrb_nzhi(&[below, at_or_below, above]), 3);
+        assert_eq!(rcrb_nzhi(&[above, below]), 1);
+        assert_eq!(rcrb_nzhi(&[below, at_or_below]), 3);
+    }
+
+    #[test]
+    fn rcrb_writes_inlist_nzhi_only_when_enabled() {
+        let dir = std::env::temp_dir()
+            .join(format!("spyres-rcrb-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let ln_t = [5e7_f64.ln(), 2e8_f64.ln(), 5e8_f64.ln()];
+
+        let off = RcrbStar::new(false).with_out_dir(dir.clone());
+        assert_eq!(off.write_inlist_nzhi(&ln_t).expect("disabled"), None);
+        assert!(!dir.join("inlist_nzhi").exists());
+
+        let on = RcrbStar::new(true).with_out_dir(dir.clone());
+        assert_eq!(on.write_inlist_nzhi(&ln_t).expect("enabled"), Some(2));
+        let text =
+            std::fs::read_to_string(dir.join("inlist_nzhi")).expect("read");
+        assert_eq!(text, "&star_job\n  set_nzhi =    2\n/\n");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rcrb_for_case_parses_logical_control() {
+        assert!(for_case("R_CrB_star", &One("x_logical_ctrl(1)", ".true."))
+            .expect("true")
+            .is_some());
+        assert!(for_case("R_CrB_star", &One("x_logical_ctrl(1)", ".false."))
+            .expect("false")
+            .is_some());
+        assert!(for_case("R_CrB_star", &One("other", ".true."))
+            .expect("absent")
+            .is_some());
+        assert!(
+            for_case("R_CrB_star", &One("x_logical_ctrl(1)", "maybe")).is_err()
+        );
+    }
 }

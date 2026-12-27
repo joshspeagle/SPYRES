@@ -281,23 +281,6 @@ const SEMICONVECTION: Declaration = Declaration {
     ],
 };
 
-const R_CRB_STAR: Declaration = Declaration {
-    extras_sha256:
-        "8dcce1031bb41e09c783fff79072bad69b808a79bc4ddecc8071fd4ab73baace",
-    controls: &[ControlDecl {
-        name: "x_logical_ctrl(1)",
-        usage: ControlUse::Refused(
-            "extras_after_evolve writes inlist_nzhi, which part 2 reads",
-        ),
-        reads: "src/run_star_extras.f90:83",
-    }],
-    redo_or_retry: &[],
-    other_hooks: &[],
-    not_written: &["inlist_nzhi written by extras_after_evolve \
-         (src/run_star_extras.f90:83-93) and read by part 2 \
-         (inlist_change_abundances:15)"],
-};
-
 const MS_OP_MONO_1_4M: Declaration = Declaration {
     extras_sha256:
         "0294d6e42e5f7173c7411e35ecb724ad8b7b057763a3426ebb24a6cc2c38b439",
@@ -431,7 +414,6 @@ pub const DECLARED: &[(&str, &Declaration)] = &[
     ("15M_dynamo", &DYNAMO_15M),
     ("1M_thermohaline", &THERMOHALINE_1M),
     ("20M_z2m2_high_rotation", &HIGH_ROTATION_20M),
-    ("R_CrB_star", &R_CRB_STAR),
     ("adjust_net", &ADJUST_NET),
     ("carbon_kh", &CARBON_KH),
     ("check_redo", &CHECK_REDO),
