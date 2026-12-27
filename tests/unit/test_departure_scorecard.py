@@ -612,3 +612,32 @@ def test_log_teff_checkpoints_on_wd_ladder(tmp_path: pathlib.Path) -> None:
     assert eq["target_dage_pct"] == pytest.approx(100.0 * 2.0 / 100.1)
     assert eq["wall_ratio_vs_off_base"] == pytest.approx(2.0 / eq["off_wall_s"])
     assert eq["wall_ratio_vs_off_base"] == pytest.approx(1.0, rel=1e-2)
+
+
+def test_resolve_history_path_refuses_ambiguous_multifile(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`departure_scorecard._resolve_history_path` returns None on ambiguity."""
+    run_dir = tmp_path / "multi"
+    p_a = run_dir / "LOGS_part1" / "history.data"
+    p_b = run_dir / "LOGS_part2" / "history.data"
+    p_a.parent.mkdir(parents=True)
+    p_b.parent.mkdir(parents=True)
+    p_a.write_text("1\n", encoding="utf-8")
+    p_b.write_text("2\n", encoding="utf-8")
+    (run_dir / "case_result.json").write_text(
+        json.dumps(
+            {
+                "history_files": [
+                    "LOGS_part1/history.data",
+                    "LOGS_part2/history.data",
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert ds._resolve_history_path(run_dir) is None
+    err = capsys.readouterr().err
+    assert "LOGS_part1/history.data" in err
+    assert "LOGS_part2/history.data" in err
+    assert ds._resolve_history_path(run_dir, log_directory="LOGS_part2") == p_b

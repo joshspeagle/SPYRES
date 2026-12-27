@@ -13,9 +13,11 @@ and reported as `"n/a (...)"` without substituting synthetic numbers.
 from __future__ import annotations
 
 import dataclasses
+import json
 import math
 import pathlib
 import re
+import sys
 from typing import Any
 
 # Exact gravitational solar mass used in MESA const_def.f90:126 and
@@ -867,12 +869,116 @@ def check_diffusion_smoothness(
     )
 
 
+@dataclasses.dataclass(frozen=True)
+class HistoryFileResolution:
+    """Result of resolving `history.data` from `case_result.json`."""
+
+    path: pathlib.Path | None
+    missing: tuple[str, ...] = ()
+    ambiguous: bool = False
+
+
+def _matches_log_directory(entry: str, log_directory: str) -> bool:
+    """Return True if `log_directory` matches dir component(s) of `entry`."""
+    target = log_directory.strip().replace("\\", "/").strip("/")
+    if not target:
+        return False
+    target_parts = pathlib.PurePosixPath(target).parts
+    dir_parts = pathlib.PurePosixPath(entry.replace("\\", "/")).parts[:-1]
+    if not dir_parts or not target_parts or len(target_parts) > len(dir_parts):
+        return False
+    return dir_parts[-len(target_parts) :] == target_parts
+
+
+def resolve_history_from_case_result(
+    case_dir: pathlib.Path,
+    *,
+    case: str | None = None,
+    log_directory: str | None = None,
+) -> HistoryFileResolution:
+    """Resolve `history.data` from `case_result.json` `"history_files"`.
+
+    Single listed file: return it if present, otherwise warn loudly to `stderr`
+    and report it in `missing`.
+
+    Multiple listed files (multi-part runs such as `1M_pre_ms_to_wd` or
+    `ccsn_IIp`): select the unique entry whose directory component(s) match
+    `log_directory`. When `log_directory` is `None` or does not uniquely match
+    one entry, warn loudly to `stderr` listing all entries and return
+    `ambiguous=True` with `path=None` (never silently pick the first).
+    """
+    prefix = f"{case}: " if case else ""
+    meta_path = case_dir / "case_result.json"
+    if not meta_path.is_file():
+        return HistoryFileResolution(path=None)
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        print(
+            f"WARNING: {prefix}failed to parse {meta_path}: {exc}",
+            file=sys.stderr,
+        )
+        return HistoryFileResolution(path=None)
+    entries = meta.get("history_files") if isinstance(meta, dict) else None
+    if not isinstance(entries, list):
+        return HistoryFileResolution(path=None)
+    cleaned = [
+        raw.strip() for raw in entries if isinstance(raw, str) and raw.strip()
+    ]
+    if not cleaned:
+        return HistoryFileResolution(path=None)
+
+    if len(cleaned) == 1:
+        rel = cleaned[0]
+        cand = case_dir / rel
+        if cand.is_file():
+            return HistoryFileResolution(path=cand)
+        print(
+            f"WARNING: {prefix}case_result.json lists missing history "
+            f"file(s) {[rel]} under {case_dir}",
+            file=sys.stderr,
+        )
+        return HistoryFileResolution(path=None, missing=(rel,))
+
+    target = log_directory.strip() if log_directory is not None else ""
+    if not target:
+        print(
+            f"WARNING: {prefix}case_result.json lists {len(cleaned)} history "
+            f"files {cleaned} under {case_dir} and no log_directory was "
+            f"given; refusing to pick the first",
+            file=sys.stderr,
+        )
+        return HistoryFileResolution(path=None, ambiguous=True)
+
+    matches = [rel for rel in cleaned if _matches_log_directory(rel, target)]
+    if len(matches) != 1:
+        print(
+            f"WARNING: {prefix}log_directory={target!r} matched {len(matches)} "
+            f"of {len(cleaned)} listed history files {cleaned} under "
+            f"{case_dir}; refusing to pick the first",
+            file=sys.stderr,
+        )
+        return HistoryFileResolution(path=None, ambiguous=True)
+
+    rel = matches[0]
+    cand = case_dir / rel
+    if cand.is_file():
+        return HistoryFileResolution(path=cand)
+    print(
+        f"WARNING: {prefix}case_result.json lists missing history file(s) "
+        f"{[rel]} for log_directory={target!r} under {case_dir}",
+        file=sys.stderr,
+    )
+    return HistoryFileResolution(path=None, missing=(rel,))
+
+
 def evaluate_case_dir(
     case: str,
     run_dir: pathlib.Path,
     *,
     test_suite_dir: pathlib.Path | None = None,
     finished: bool = True,
+    log_directory: str | None = None,
 ) -> CaseCheckResult:
     """Evaluate the case's own MESA extras check for a saved run directory."""
     if case in STOP_RULE_CASES:
@@ -882,10 +988,23 @@ def evaluate_case_dir(
     if not finished:
         return CaseCheckResult(case, "n/a", "n/a (not finished)")
 
-    hist_path = run_dir / "LOGS" / "history.data"
-    if not hist_path.is_file():
-        hist_path = run_dir / "history.data"
-    hist = read_history_columns(hist_path) if hist_path.is_file() else {}
+    res = resolve_history_from_case_result(
+        run_dir, case=case, log_directory=log_directory
+    )
+    if res.path is not None:
+        hist_path: pathlib.Path | None = res.path
+    elif res.ambiguous:
+        hist_path = None
+    else:
+        cand = run_dir / "LOGS" / "history.data"
+        if not cand.is_file():
+            cand = run_dir / "history.data"
+        hist_path = cand
+    hist = (
+        read_history_columns(hist_path)
+        if hist_path is not None and hist_path.is_file()
+        else {}
+    )
 
     if case == "hb_2M":
         min_m = _read_inlist_float(

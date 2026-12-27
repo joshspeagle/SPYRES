@@ -414,6 +414,26 @@ class CaseScorecard:
     cost_ratio_iters_base: float | None
 
 
+def _resolve_history_path(
+    run_dir: pathlib.Path,
+    *,
+    case: str | None = None,
+    log_directory: str | None = None,
+) -> pathlib.Path | None:
+    """Resolve `history.data` via `case_result.json` `history_files` first."""
+    res = case_checks.resolve_history_from_case_result(
+        run_dir, case=case, log_directory=log_directory
+    )
+    if res.path is not None:
+        return res.path
+    if res.ambiguous:
+        return None
+    hist_path = run_dir / "LOGS" / "history.data"
+    if hist_path.is_file():
+        return hist_path
+    return run_dir / "history.data"
+
+
 def summarize_run(
     run_dir: pathlib.Path,
     *,
@@ -423,11 +443,16 @@ def summarize_run(
     log_teff_targets: tuple[float, ...] = (),
     case: str | None = None,
     test_suite_dir: pathlib.Path | None = None,
+    log_directory: str | None = None,
 ) -> RunSummary:
     """Parse one saved ``star_run`` directory into a :class:`RunSummary`."""
-    hist_path = run_dir / "LOGS" / "history.data"
-    if not hist_path.is_file():
-        hist_path = run_dir / "history.data"
+    hist_path = _resolve_history_path(
+        run_dir, case=case, log_directory=log_directory
+    )
+    if hist_path is None:
+        raise FileNotFoundError(
+            f"ambiguous history_files in case_result.json under {run_dir}"
+        )
     hist = read_history(hist_path)
 
     age_col = hist.get("star_age", [])
@@ -624,6 +649,7 @@ def _build_ladder(
     *,
     case: str | None = None,
     test_suite_dir: pathlib.Path | None = None,
+    log_directory: str | None = None,
 ) -> VariantLadder:
     valid: list[RunSummary] = []
     excluded: list[tuple[str, str]] = []
@@ -632,9 +658,12 @@ def _build_ladder(
         if err is not None:
             excluded.append((label, err))
             continue
-        hist_path = path / "LOGS" / "history.data"
-        if not hist_path.is_file():
-            hist_path = path / "history.data"
+        hist_path = _resolve_history_path(
+            path, case=case, log_directory=log_directory
+        )
+        if hist_path is None:
+            excluded.append((label, "ambiguous history_files"))
+            continue
         if not hist_path.is_file():
             excluded.append((label, "missing history.data"))
             continue
@@ -647,6 +676,7 @@ def _build_ladder(
                 log_teff_targets=log_teff_targets,
                 case=case,
                 test_suite_dir=test_suite_dir,
+                log_directory=log_directory,
             )
         except FileNotFoundError as exc:
             excluded.append((label, f"missing file: {exc.filename or exc}"))

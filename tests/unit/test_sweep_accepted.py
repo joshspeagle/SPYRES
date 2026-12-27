@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import pathlib
 import stat
 import sys
 from typing import Any
+
+import pytest
 
 SCRIPT_PATH = (
     pathlib.Path(__file__).resolve().parents[2]
@@ -853,3 +856,98 @@ def test_stop_near_zams_classification_and_mesa_history_lookup(
     )
     assert mod.find_mesa_history(thinned, "missing_case") is None
     assert mod.find_mesa_history(None, "make_zams") is None
+
+
+def test_find_mesa_history_reads_case_result_history_files_and_warns_missing(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Resolve `case_result.json` `history_files` first and warn if missing."""
+    mod = _load_module()
+    bundle = tmp_path / "bundle"
+    rcrb_dir = bundle / "runs" / "star" / "R_CrB_star"
+    rcrb_hist = rcrb_dir / "LOGS_R_CrB_star" / "history.data"
+    _write_history(
+        rcrb_hist,
+        ["model_number", "star_age"],
+        [["167", "2.229e4"]],
+    )
+    (rcrb_dir / "case_result.json").write_text(
+        json.dumps({"history_files": ["LOGS_R_CrB_star/history.data"]}),
+        encoding="utf-8",
+    )
+    assert mod.find_mesa_history(bundle, "R_CrB_star") == rcrb_hist
+    assert capsys.readouterr().err == ""
+
+    # Missing listed file warns loudly on stderr and returns None when absent.
+    miss_dir = bundle / "runs" / "star" / "missing_listed"
+    miss_dir.mkdir(parents=True)
+    (miss_dir / "case_result.json").write_text(
+        json.dumps({"history_files": ["LOGS_custom/history.data"]}),
+        encoding="utf-8",
+    )
+    assert mod.find_mesa_history(bundle, "missing_listed") is None
+    err = capsys.readouterr().err
+    assert "WARNING:" in err
+    assert "LOGS_custom/history.data" in err
+
+    # Fallback after missing listed file still warns loudly.
+    fb_dir = bundle / "runs" / "star" / "fallback_case"
+    fb_hist = fb_dir / "LOGS" / "history.data"
+    _write_history(fb_hist, ["model_number", "star_age"], [["10", "1.0"]])
+    (fb_dir / "case_result.json").write_text(
+        json.dumps({"history_files": ["LOGS_gone/history.data"]}),
+        encoding="utf-8",
+    )
+    assert mod.find_mesa_history(bundle, "fallback_case") == fb_hist
+    err = capsys.readouterr().err
+    assert "LOGS_gone/history.data" in err
+    assert "falling back" in err
+
+
+def test_find_mesa_history_multifile_requires_unique_log_directory(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Multi-file `history_files` requires a unique `log_directory` match."""
+    mod = _load_module()
+    bundle = tmp_path / "bundle"
+    case_dir = bundle / "runs" / "star" / "1M_pre_ms_to_wd"
+    part_a = case_dir / "LOGS_start" / "history.data"
+    part_b = case_dir / "LOGS_to_wd" / "history.data"
+    default_hist = case_dir / "LOGS" / "history.data"
+    _write_history(part_a, ["model_number", "star_age"], [["1", "1.0"]])
+    _write_history(part_b, ["model_number", "star_age"], [["2", "2.0"]])
+    # Even if LOGS/history.data exists, ambiguity must return None.
+    _write_history(default_hist, ["model_number", "star_age"], [["9", "9.0"]])
+    listed = ["LOGS_start/history.data", "LOGS_to_wd/history.data"]
+    (case_dir / "case_result.json").write_text(
+        json.dumps({"history_files": listed}),
+        encoding="utf-8",
+    )
+
+    # 1. Two listed files + no log_directory -> None + warning listing both.
+    assert mod.find_mesa_history(bundle, "1M_pre_ms_to_wd") is None
+    err = capsys.readouterr().err
+    assert "WARNING:" in err
+    assert "LOGS_start/history.data" in err
+    assert "LOGS_to_wd/history.data" in err
+
+    # 2. Two listed files + matching log_directory -> returns that exact file.
+    assert (
+        mod.find_mesa_history(
+            bundle, "1M_pre_ms_to_wd", log_directory="LOGS_to_wd"
+        )
+        == part_b
+    )
+    assert capsys.readouterr().err == ""
+
+    # 3. Two listed files + unmatched log_directory -> None + warning.
+    assert (
+        mod.find_mesa_history(
+            bundle, "1M_pre_ms_to_wd", log_directory="LOGS_other"
+        )
+        is None
+    )
+    err = capsys.readouterr().err
+    assert "WARNING:" in err
+    assert "LOGS_start/history.data" in err
+    assert "LOGS_to_wd/history.data" in err

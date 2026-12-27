@@ -665,27 +665,55 @@ def classify_outcome(
 
 
 def find_mesa_history(
-    mesa_histories_dir: pathlib.Path | None, case: str
+    mesa_histories_dir: pathlib.Path | None,
+    case: str,
+    suite: str = "star",
+    *,
+    log_directory: str | None = None,
 ) -> pathlib.Path | None:
     """Locate the MESA reference history file for `case`.
 
-    Supports `<root>/<case>/LOGS/history.data` (`runs/star` layout),
-    `<root>/<case>/history.data`, `<root>/<case>.data` (`thinned/star`
-    layout), and the `mesa-histories-v4` bundle root itself
-    (`<root>/runs/star/<case>/LOGS/history.data` or
-    `<root>/thinned/star/<case>.data`).
+    Checks `case_result.json` `"history_files"` first (relative to
+    `<root>/<case>/` or `<root>/runs/<suite>/<case>/`), via
+    `case_checks.resolve_history_from_case_result`. Returns `None` with a loud
+    `stderr` warning if multiple files are listed without a unique
+    `log_directory` match. Falls back to `LOGS/history.data`, `history.data`,
+    `<case>.data`, and `thinned/<suite>/<case>.{data,tsv}` when no
+    `history_files` entry resolved (and the listing was not ambiguous).
     """
     if mesa_histories_dir is None:
         return None
+    case_dirs = (
+        mesa_histories_dir / case,
+        mesa_histories_dir / "runs" / suite / case,
+    )
+    listed_missing: list[str] = []
+    for case_dir in case_dirs:
+        res = case_checks.resolve_history_from_case_result(
+            case_dir, case=case, log_directory=log_directory
+        )
+        if res.path is not None:
+            return res.path
+        if res.ambiguous:
+            return None
+        listed_missing.extend(res.missing)
     candidates = (
         mesa_histories_dir / case / "LOGS" / "history.data",
         mesa_histories_dir / case / "history.data",
         mesa_histories_dir / f"{case}.data",
-        mesa_histories_dir / "runs" / "star" / case / "LOGS" / "history.data",
-        mesa_histories_dir / "thinned" / "star" / f"{case}.data",
+        mesa_histories_dir / "runs" / suite / case / "LOGS" / "history.data",
+        mesa_histories_dir / "runs" / suite / case / "history.data",
+        mesa_histories_dir / "thinned" / suite / f"{case}.data",
+        mesa_histories_dir / "thinned" / suite / f"{case}.tsv",
     )
     for path in candidates:
         if path.is_file():
+            if listed_missing:
+                print(
+                    f"WARNING: {case}: falling back to {path} after missing "
+                    f"case_result.json history_files {listed_missing}",
+                    file=sys.stderr,
+                )
             return path
     return None
 
@@ -980,6 +1008,12 @@ def run_single_case(entry: dict[str, Any], cfg: SweepConfig) -> SweepRecord:
     ref_path = find_mesa_history(cfg.mesa_histories_dir, case)
     if ref_path is not None:
         ref = read_mesa_history(ref_path)
+    elif cfg.mesa_histories_dir is not None:
+        print(
+            f"WARNING: {case}: no MESA reference history found under "
+            f"{cfg.mesa_histories_dir}",
+            file=sys.stderr,
+        )
     hist = (
         read_mesa_history(case_out / "LOGS" / "history.data") if run_txt else []
     )
