@@ -1850,7 +1850,9 @@ impl Composer {
                 });
                 // The burn's released energy, from the network at the
                 // last iterate (one correction short of `y`, within the
-                // stop).
+                // stop). Cells burned alone by `op_split_burn` have zero
+                // `m.eps` here, so adding their integrated energy and
+                // reaction neutrinos causes no double counting.
                 if let Some(m) = memo.as_ref() {
                     let e: f64 = dt
                         * (0..nz)
@@ -1860,9 +1862,20 @@ impl Composer {
                         * (0..nz)
                             .map(|k| state.dm[k] * m.eps[k][3])
                             .sum::<f64>();
+                    let (split_e, split_nu) = self
+                        .op_split
+                        .as_ref()
+                        .and_then(|os| os.record().ok())
+                        .filter(|r| {
+                            r.key.is_some_and(|(a, d)| {
+                                ends_at(a, state.age)
+                                    && d.to_bits() == dt.to_bits()
+                            })
+                        })
+                        .map_or((0.0, 0.0), |r| r.energies(&state.dm, dt));
                     self.safeguards.record(|t| {
-                        t.burn_energy_last = e;
-                        t.burn_neu_last = nu;
+                        t.burn_energy_last = e + split_e;
+                        t.burn_neu_last = nu + split_nu;
                     });
                 }
                 let edge = (1..nz).rev().find(|&k| a[k] == 0.0).unwrap_or(0);

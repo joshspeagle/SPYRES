@@ -1528,20 +1528,24 @@ pub fn run_with(
             Ok(q / a * spyres_next_star::consts::AVO * 1.602_176_634e-6)
         })
         .collect::<Result<_, String>>()?;
-    let binding = |s: &spyres_next_engine::state::State| -> f64 {
+    let cell_binding_q = |s: &spyres_next_engine::state::State| -> Vec<f64> {
         (0..s.n_zones())
             .map(|k| {
-                s.dm[k]
-                    * q_per_a
-                        .iter()
-                        .enumerate()
-                        .map(|(i, q)| s.x.get(i, k) * q)
-                        .sum::<f64>()
+                q_per_a
+                    .iter()
+                    .enumerate()
+                    .map(|(i, q)| s.x.get(i, k) * q)
+                    .sum::<f64>()
             })
-            .sum()
+            .collect()
     };
-    let mut prev_binding = binding(&start);
-    let mut heat_ledger: Vec<(u64, f64, f64)> = Vec::new();
+    let binding_from = |dm: &[f64], q: &[f64]| -> f64 {
+        dm.iter().zip(q).map(|(m, qk)| m * qk).sum()
+    };
+    let mut prev_dm = start.dm.clone();
+    let mut prev_q = cell_binding_q(&start);
+    let mut prev_binding = binding_from(&prev_dm, &prev_q);
+    let mut heat_ledger: Vec<(u64, f64, f64, f64)> = Vec::new();
     let mut post_sum = 0.0_f64;
     // With face velocities (`#2225`): per step the kinetic energy and the
     // energy check, in `kinetic.tsv`, and the face velocities of every
@@ -1656,13 +1660,24 @@ pub fn run_with(
             let e_comp = cfg.safeguards.tally().burn_energy_last;
             nuc_sums.0 += e_struct;
             nuc_sums.1 += e_comp;
-            let b_now = binding(st);
+            let q_now = cell_binding_q(st);
+            let b_now = binding_from(&st.dm, &q_now);
+            let mass_now: f64 = st.dm.iter().sum();
+            let dm_binding = mass_change_binding(
+                &prev_dm,
+                &prev_q,
+                mass_now,
+                prev_q.first().copied().unwrap_or(0.0),
+            );
             let e_neu = cfg.safeguards.tally().burn_neu_last;
             heat_ledger.push((
                 st.model_number,
                 e_struct,
-                b_now - prev_binding - e_neu,
+                b_now - prev_binding - dm_binding - e_neu,
+                e_neu,
             ));
+            prev_dm = st.dm.clone();
+            prev_q = q_now;
             prev_binding = b_now;
             let _ = write!(steps_tsv, "\t{e_struct:.6e}\t{e_comp:.6e}");
             // The row's work after engine.step (rec.post_s) and this
@@ -1893,19 +1908,21 @@ pub fn run_with(
                 cfg.row_micro
             );
         }
-        t.push_str("model\tconservative_signed\tconservative_abs\terror_signed\terror_abs\tunmeasured\tremap_signed\tremap_abs\tnuc_struct_erg\tnuc_ledger_erg\tledger_gap_rel\tledger_gap_abs_rel\n");
+        t.push_str("model\tconservative_signed\tconservative_abs\terror_signed\terror_abs\tunmeasured\tremap_signed\tremap_abs\tnuc_struct_erg\tnuc_ledger_erg\tledger_gap_rel\tledger_gap_abs_rel\tnuc_neu_erg\n");
         // Heat ledger sums to each model (`#2226`): the structure's and
         // the ledger's nuclear energy, their signed relative difference,
-        // and the sum of per-step absolute differences over the ledger.
-        let ledger_at: std::collections::HashMap<u64, (f64, f64, f64)> = {
-            let (mut s_s, mut s_l, mut s_a) = (0.0, 0.0, 0.0);
+        // the sum of per-step absolute differences over the ledger, and the
+        // cumulative reaction neutrino energy.
+        let ledger_at: std::collections::HashMap<u64, (f64, f64, f64, f64)> = {
+            let (mut s_s, mut s_l, mut s_a, mut s_n) = (0.0, 0.0, 0.0, 0.0);
             heat_ledger
                 .iter()
-                .map(|&(m, es, el)| {
+                .map(|&(m, es, el, en)| {
                     s_s += es;
                     s_l += el;
                     s_a += (es - el).abs();
-                    (m, (s_s, s_l, s_a))
+                    s_n += en;
+                    (m, (s_s, s_l, s_a, s_n))
                 })
                 .collect()
         };
@@ -1929,13 +1946,13 @@ pub fn run_with(
                 }
             }
             if (i + 1) % 10 == 0 || i + 1 == res.steps.len() {
-                let (ls, ll, la) = ledger_at
+                let (ls, ll, la, ln) = ledger_at
                     .get(&r.model)
                     .copied()
-                    .unwrap_or((f64::NAN, f64::NAN, f64::NAN));
+                    .unwrap_or((f64::NAN, f64::NAN, f64::NAN, f64::NAN));
                 let _ = writeln!(
                     t,
-                    "{}\t{:.3e}\t{:.3e}\t{:.3e}\t{:.3e}\t{un}\t{:.3e}\t{:.3e}\t{ls:.6e}\t{ll:.6e}\t{:.3e}\t{:.3e}",
+                    "{}\t{:.3e}\t{:.3e}\t{:.3e}\t{:.3e}\t{un}\t{:.3e}\t{:.3e}\t{ls:.6e}\t{ll:.6e}\t{:.3e}\t{:.3e}\t{ln:.6e}",
                     r.model,
                     cs / er,
                     ca / er,
@@ -2730,9 +2747,62 @@ fn write_mesa_limits(
     }
 }
 
+/// Binding energy added to the star by a surface mass change (erg; negative
+/// for mass loss). Removes the outermost `prev_mass - mass_now` grams from
+/// `prev_dm` (surface-first, exact partial cell at the cut) using `prev_q`, or
+/// adds `mass_now - prev_mass` grams at `accrete_q`.
+fn mass_change_binding(
+    prev_dm: &[f64],
+    prev_q: &[f64],
+    mass_now: f64,
+    accrete_q: f64,
+) -> f64 {
+    let prev_mass: f64 = prev_dm.iter().sum();
+    let dm = mass_now - prev_mass;
+    if dm == 0.0 {
+        return 0.0;
+    }
+    if dm > 0.0 {
+        return dm * accrete_q;
+    }
+    let mut rem = -dm;
+    let mut removed = 0.0;
+    for (&m, &q) in prev_dm.iter().zip(prev_q) {
+        if rem <= 0.0 {
+            break;
+        }
+        let take = m.min(rem);
+        removed += take * q;
+        rem -= take;
+    }
+    -removed
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{is_first_model_of_run, run_exit_error, trace_history};
+    use super::{
+        is_first_model_of_run, mass_change_binding, run_exit_error,
+        trace_history,
+    };
+
+    #[test]
+    fn mass_change_binding_cancels_surface_mass_loss_and_accretion() {
+        let prev_dm = [2.0, 3.0, 5.0];
+        let prev_q = [10.0, 20.0, 30.0];
+        let prev_b: f64 = prev_dm.iter().zip(&prev_q).map(|(m, q)| m * q).sum();
+        // Strip outer cell + 1.0 g of cell 1 (total loss = 3.0 g -> mass_now = 7.0 g).
+        let dm_b = mass_change_binding(&prev_dm, &prev_q, 7.0, prev_q[0]);
+        let kept_b = 2.0 * 20.0 + 5.0 * 30.0;
+        assert_eq!((kept_b - prev_b - dm_b).to_bits(), 0.0f64.to_bits());
+        // Accrete 4.0 g at surface composition.
+        let acc_b = mass_change_binding(&prev_dm, &prev_q, 14.0, 10.0);
+        assert_eq!(acc_b.to_bits(), 40.0f64.to_bits());
+        // No mass change -> exact zero.
+        assert_eq!(
+            mass_change_binding(&prev_dm, &prev_q, 10.0, 10.0).to_bits(),
+            0.0f64.to_bits()
+        );
+    }
     use spyres_next_star::run::StopKind;
 
     #[test]

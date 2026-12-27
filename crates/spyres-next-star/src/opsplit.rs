@@ -85,6 +85,9 @@ pub struct SplitTry {
     pub cells: Vec<bool>,
     /// `burn_avg_epsnuc` per cell (erg g^-1 s^-1; 0 outside `cells`).
     pub avg_eps: Vec<f64>,
+    /// Integrated reaction neutrino loss `eps_neu_total` per cell
+    /// (erg g^-1 s^-1; 0 outside `cells`), for the diagnostic heat ledger.
+    pub avg_eps_neu: Vec<f64>,
     /// Burned mass fractions, equal to the start composition outside
     /// `cells`.
     pub x_burned: SpeciesMajor,
@@ -258,6 +261,7 @@ impl OpSplit {
             })
             .collect::<Result<Vec<(BurnedCell, Option<BurnedCell>)>, _>>()?;
         let mut avg_eps = vec![0.0; nz];
+        let mut avg_eps_neu = vec![0.0; nz];
         let mut num_iters = vec![0; nz];
         let (mut max_steps, mut max_integrator_steps) = (0, 0);
         let (mut evals, mut eos_calls, mut substeps) = ((0, 0), 0, 0);
@@ -268,6 +272,7 @@ impl OpSplit {
                 state.x.species_mut(s)[k] = *v;
             }
             avg_eps[k] = o.cell.avg_eps_nuc;
+            avg_eps_neu[k] = o.cell.eps_neu_total;
             num_iters[k] = if o.capped {
                 capped_cells += 1;
                 self.settings.burn.max_steps.saturating_add(1)
@@ -304,6 +309,7 @@ impl OpSplit {
             key: Some((state.age, dt)),
             cells,
             avg_eps,
+            avg_eps_neu,
             x_burned,
             x_start,
             ln_rho: state.ln_rho.clone(),
@@ -345,6 +351,24 @@ impl OpSplit {
 }
 
 impl SplitTry {
+    /// Total nuclear energy and reaction neutrino energy (erg) released by
+    /// the cells burned alone in this try over step `dt` (s), weighted by
+    /// cell masses `dm` (g).
+    #[must_use]
+    pub fn energies(&self, dm: &[f64], dt: f64) -> (f64, f64) {
+        if self.cells.len() != dm.len() || self.avg_eps.len() != dm.len() {
+            return (0.0, 0.0);
+        }
+        let (mut e, mut nu) = (0.0, 0.0);
+        for (k, &hot) in self.cells.iter().enumerate() {
+            if hot {
+                e += dm[k] * self.avg_eps[k];
+                nu += dm[k] * self.avg_eps_neu.get(k).copied().unwrap_or(0.0);
+            }
+        }
+        (dt * e, dt * nu)
+    }
+
     /// The EOS batch of the burned composition at the density and
     /// temperature of the burn, on species `sp`: MESA's `energy` after
     /// `do_burn` (`set_vars_if_needed`, `struct_burn_mix.f90:112`).
@@ -375,5 +399,38 @@ fn poisoned() -> EngineError {
     EngineError::Component {
         component: "star-op-split-burn",
         message: "poisoned split-burn record".into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SplitTry;
+
+    #[test]
+    fn energies_sums_only_split_burned_cells_without_double_counting() {
+        let rec = SplitTry {
+            cells: vec![false, true, true],
+            avg_eps: vec![99.0, 2.0, 3.0],
+            avg_eps_neu: vec![77.0, 0.25, 0.5],
+            ..SplitTry::default()
+        };
+        let dm = [10.0, 4.0, 6.0];
+        let (e, nu) = rec.energies(&dm, 5.0);
+        assert_eq!(e.to_bits(), (5.0_f64 * (4.0 * 2.0 + 6.0 * 3.0)).to_bits());
+        assert_eq!(
+            nu.to_bits(),
+            (5.0_f64 * (4.0 * 0.25 + 6.0 * 0.5)).to_bits()
+        );
+    }
+
+    #[test]
+    fn energies_returns_zero_on_shape_mismatch() {
+        let rec = SplitTry {
+            cells: vec![true],
+            avg_eps: vec![1.0],
+            avg_eps_neu: vec![0.1],
+            ..SplitTry::default()
+        };
+        assert_eq!(rec.energies(&[1.0, 2.0], 10.0), (0.0, 0.0));
     }
 }
