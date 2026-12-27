@@ -66,6 +66,7 @@ pub(crate) const KEYS: &[&str] = &[
     "mass_change",
     "super_eddington_scaling_factor",
     "super_eddington_wind_ledd_factor",
+    "max_wind",
 ];
 
 const FACE: &str = "; from MESA's photosphere, which is the outer face with \
@@ -183,6 +184,7 @@ fn set(v: &dyn Values, cfg: &mut StarConfig) -> Result<[WindScheme; 3], Class> {
         number(v, "super_eddington_scaling_factor")?;
     w.super_eddington_wind_ledd_factor =
         number(v, "super_eddington_wind_ledd_factor")?;
+    w.max_wind = number(v, "max_wind")?;
     // As before this patch: the RGB Reimers factor is also kept in
     // `reimers_eta`, which `effective_winds` reads only with both cool
     // schemes unset, so it changes nothing here.
@@ -283,6 +285,21 @@ fn class_of(
                 ))
             } else {
                 Class::Inert("read only with super_eddington_scaling_factor > 0 (winds.f90:647-650)")
+            }
+        }
+        "max_wind" => {
+            let any_loss = any
+                || w.mass_change < 0.0
+                || w.super_eddington_scaling_factor > 0.0;
+            if w.max_wind <= 0.0 {
+                Class::Honoured("off at this value (winds.f90:248)".to_owned())
+            } else if any_loss {
+                Class::Honoured(format!(
+                    "mass loss capped at {:e} Msun/yr, before the T_center taper (winds.f90:248-252), and the super-Eddington wind with it (adjust_mass.f90:43-45)",
+                    w.max_wind
+                ))
+            } else {
+                Class::Inert("caps the mass loss, and the case sets none (winds.f90:248-252)")
             }
         }
         "mass_change" => Class::Honoured(format!(

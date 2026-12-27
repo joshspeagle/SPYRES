@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use spyres_next_num::Exact;
 use spyres_next_star::element_diffusion::operator::{
     advance, assemble, class_masses, face_coefficients, step, Column,
-    StepControls, StepError,
+    FaceCoefficients, StepControls, StepError,
 };
 use spyres_next_star::element_diffusion::{
     FaceControls, FaceError, PairCoefficients, Paquette,
@@ -270,34 +270,50 @@ fn odd_substeps_round_up_and_columns_without_a_face_are_left_alone() {
     }
 }
 
-/// Guards the refusal of faces that need Caplan, Bauer & Freeman's
-/// coefficients (MESA's default `diffusion_use_caplan` from plasma
-/// coupling 3): such a face stops the kernel and the step with the error
-/// naming the control, and gives no number.
+/// A face at plasma coupling 3, the start of MESA's blend into Caplan,
+/// Bauer & Freeman's coefficients (`diffusion_support.f90:412-418`, weight
+/// 1 on Stanton & Murillo's), gives the coefficients of the face below 3
+/// bit for bit; at 40 (Caplan, Bauer & Freeman's alone) it gives others,
+/// and the step completes.
 #[test]
-fn a_face_at_plasma_coupling_three_is_refused_with_the_error() {
-    if captures("the refused face").is_none() {
+fn a_face_at_plasma_coupling_three_starts_the_blend_and_forty_leaves_it() {
+    if captures("the Caplan face").is_none() {
         return;
     }
     let pq = Paquette::<Exact>::new();
     let c = cached("p1_mid-ms", 250);
-    let mut col = (*c.col).clone();
-    let k = col.len() / 2;
-    col.gam[k] = 3.0;
-    let col = Arc::new(col);
-    let e = face_coefficients::<Exact, _>(&col, &c.x0, &ctl(), &pq)
-        .expect_err("refused");
-    assert!(e.0.contains("diffusion_use_caplan"), "{}", e.0);
+    let k = c.col.len() / 2;
+    let at = |gam: f64| {
+        let mut col = (*c.col).clone();
+        col.gam[k] = gam;
+        let col = Arc::new(col);
+        let fc = face_coefficients::<Exact, _>(&col, &c.x0, &ctl(), &pq)
+            .expect("face coefficients");
+        (col, fc)
+    };
+    let face_k = |fc: &FaceCoefficients| {
+        let (v, sigma) = fc.parts();
+        (
+            bits(&v[k * NC..(k + 1) * NC]),
+            bits(&sigma[k * NC * NC..(k + 1) * NC * NC]),
+        )
+    };
+    let (_, below) = at(2.999);
+    let (_, start) = at(3.0);
+    let (col, strong) = at(40.0);
+    assert_eq!(face_k(&below), face_k(&start));
+    assert_ne!(face_k(&below), face_k(&strong));
     let mut x = c.x0.clone();
-    let r = step::<Exact, _>(
+    step::<Exact, _>(
         &col,
         &mut x,
         c.s.dt,
         &ctl(),
         &pq,
         &StepControls::default_controls(),
-    );
-    assert!(matches!(r, Err(StepError::Face(_))), "{r:?}");
+    )
+    .expect("step");
+    assert!(x.iter().all(|v| v.is_finite()));
 }
 
 /// The registered marks of a controlled step at the default controls
@@ -438,6 +454,23 @@ impl PairCoefficients for Faulty {
         {
             kdiff.fill(f64::NAN);
         }
+    }
+
+    fn fill_ion_pairs(
+        &self,
+        rho: f64,
+        t: f64,
+        a: &[f64],
+        charge: &[f64],
+        nd: &[f64],
+        kdiff: &mut [f64],
+        zdiff: &mut [f64],
+        zdiff1: &mut [f64],
+        zdiff2: &mut [f64],
+    ) {
+        self.inner.fill_ion_pairs(
+            rho, t, a, charge, nd, kdiff, zdiff, zdiff1, zdiff2,
+        );
     }
 }
 

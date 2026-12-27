@@ -6,8 +6,11 @@
 //! attractive potential, electron-electron the repulsive one, and above
 //! `psi = 4` both take the repulsive fits.
 //!
-//! Only the pairs with an electron are filled; the ion pairs come from
-//! Stanton & Murillo, which MESA writes over Paquette's there.
+//! [`PairCoefficients::fill`] fills the pairs with an electron; the ion
+//! pairs come from Stanton & Murillo, which MESA writes over Paquette's
+//! there. Above plasma coupling 10, where MESA takes Caplan, Bauer &
+//! Freeman's `Kdiff` and keeps Paquette's `Zdiff` terms of the ion pairs,
+//! [`PairCoefficients::fill_ion_pairs`] fills those (repulsive) pairs.
 
 use core::marker::PhantomData;
 
@@ -58,6 +61,76 @@ impl<M: MathPolicy> PairCoefficients for Paquette<M> {
         let debye2 = kt / (four_pi * Q_ELECTRON * Q_ELECTRON * (nd[e] + nzz));
         let lambda2 = debye2.max(ion2);
         let pairs = (0..m).map(|i| (e, i)).chain((0..e).map(|i| (i, e)));
+        pairs_into::<M>(
+            pairs,
+            (t, lambda2, m),
+            a,
+            charge,
+            nd,
+            (kdiff, zdiff, zdiff1, zdiff2),
+        );
+    }
+
+    fn fill_ion_pairs(
+        &self,
+        _rho: f64,
+        t: f64,
+        a: &[f64],
+        charge: &[f64],
+        nd: &[f64],
+        kdiff: &mut [f64],
+        zdiff: &mut [f64],
+        zdiff1: &mut [f64],
+        zdiff2: &mut [f64],
+    ) {
+        let m = a.len();
+        let e = m - 1;
+        let (mut ni, mut nzz) = (0.0_f64, 0.0_f64);
+        for i in 0..e {
+            ni += nd[i];
+            nzz += charge[i] * charge[i] * nd[i];
+        }
+        let kt = BOLTZM * t;
+        let four_pi = 4.0 * PI;
+        let ion2 = M::pow(3.0 / (four_pi * ni), 2.0 / 3.0);
+        let debye2 = kt / (four_pi * Q_ELECTRON * Q_ELECTRON * (nd[e] + nzz));
+        let lambda2 = debye2.max(ion2);
+        // MESA's loop: the reference particle outer, the other inner.
+        let pairs = (0..e).flat_map(|s| (0..e).map(move |i| (s, i)));
+        pairs_into::<M>(
+            pairs,
+            (t, lambda2, m),
+            a,
+            charge,
+            nd,
+            (kdiff, zdiff, zdiff1, zdiff2),
+        );
+    }
+}
+
+/// The four coefficients of each pair `(s, i)` (row `s`, MESA's reference
+/// particle `NREF`) at temperature `t` (K) and squared screening length
+/// `lambda2` (cm^2), into row-major `(m, m)` arrays
+/// (`paquette_coeffs.f90:153-251`). A pair with exactly one electron takes
+/// the attractive potential.
+#[allow(clippy::many_single_char_names)]
+fn pairs_into<M: MathPolicy>(
+    pairs: impl Iterator<Item = (usize, usize)>,
+    (t, lambda2, m): (f64, f64, usize),
+    a: &[f64],
+    charge: &[f64],
+    nd: &[f64],
+    (kdiff, zdiff, zdiff1, zdiff2): (
+        &mut [f64],
+        &mut [f64],
+        &mut [f64],
+        &mut [f64],
+    ),
+) {
+    let e = m - 1;
+    let kt = BOLTZM * t;
+    let four_pi = 4.0 * PI;
+    {
         for (s, i) in pairs {
             // MESA's gamma^2 divides by the first particle's charge, then
             // the second's squared, as written.
@@ -67,7 +140,7 @@ impl<M: MathPolicy> PairCoefficients for Paquette<M> {
             let mu = a[i] * a[s] / (a[i] + a[s]);
             let eps = four_pi * lambda2 / gamma2
                 * M::sqrt(2.0 * kt / (four_pi * AMU * mu));
-            let f = integrals::<M>(gamma2, s != i);
+            let f = integrals::<M>(gamma2, (s == e) != (i == e));
             let [o11, o12, o13, o22] = f.map(|x| eps * x);
             let idx = s * m + i;
             kdiff[idx] = 16.0 / 3.0 * nd[s] * nd[i] * (mu * AMU) * o11;

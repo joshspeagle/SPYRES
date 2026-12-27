@@ -295,6 +295,9 @@ pub struct StarConfig {
     pub mesh_delta_coeff: f64,
     /// The remesher's composition floor ([`crate::remesh::MeshControls`]).
     pub mesh_min_dq_for_xa: f64,
+    /// MESA's `min_dq` (default `1e-14`): no new cell below this fraction
+    /// of the star ([`crate::remesh::MeshControls::min_dq`]).
+    pub mesh_min_dq: f64,
     /// Lab (`#2225`): merges decided as MESA's planner decides them, on
     /// the target plan's splits ([`crate::remesh::StarMesh::mesa_merge`]);
     /// default off.
@@ -895,6 +898,7 @@ impl StarConfig {
             remesh: false,
             mesh_delta_coeff: 1.0,
             mesh_min_dq_for_xa: 1e-6,
+            mesh_min_dq: 1e-14,
             mesh_mesa_merge: false,
             mesh_boundary_dq: 0.0,
             mesh_protect_outer: crate::remesh::MeshControls::default()
@@ -1460,6 +1464,7 @@ impl StarConfig {
         );
         mesh.controls.delta_coeff = self.mesh_delta_coeff;
         mesh.controls.min_dq_for_xa = self.mesh_min_dq_for_xa;
+        mesh.controls.min_dq = self.mesh_min_dq;
         mesh.controls.boundary_dq = self.mesh_boundary_dq;
         mesh.controls.protect_outer = self.mesh_protect_outer;
         mesh.controls.burn = self.mesh_burn;
@@ -1713,6 +1718,14 @@ impl StarConfig {
                 t.conv_mx = (table_core || self.conv_mx_rows)
                     .then(|| Arc::new(std::sync::Mutex::new([f64::NAN; 4])));
                 let diffusion = self.diffusion.as_ref().map(|setup| {
+                    let mut setup = setup.clone();
+                    if setup.full_net {
+                        // `diffusion_class_factor(j)` of species `j`.
+                        setup
+                            .face
+                            .class_factor
+                            .resize(net.species.names().len(), 1.0);
+                    }
                     crate::element_diffusion::transport::Diffusion {
                         setup: setup.clone(),
                         eos: diffusion_eos
@@ -1720,11 +1733,19 @@ impl StarConfig {
                             .expect("element diffusion needs the EOS"),
                         species_a: net.species.a().to_vec(),
                         species_z: net.species.z().to_vec(),
-                        rep: setup
-                            .class_rep
-                            .iter()
-                            .map(|n| nuclide_a_z(n))
-                            .collect(),
+                        rep: if setup.full_net {
+                            net.species
+                                .names()
+                                .iter()
+                                .map(|n| nuclide_a_z(n))
+                                .collect()
+                        } else {
+                            setup
+                                .class_rep
+                                .iter()
+                                .map(|n| nuclide_a_z(n))
+                                .collect()
+                        },
                         calls: Arc::new(std::sync::Mutex::new(Vec::new())),
                         form_eps: self.diffusion_heat() != 0.0,
                     }
@@ -1825,6 +1846,7 @@ impl StarConfig {
             remesh,
             mesh_delta_coeff,
             mesh_min_dq_for_xa,
+            mesh_min_dq,
             mesh_mesa_merge,
             mesh_boundary_dq,
             mesh_protect_outer,
@@ -1996,6 +2018,7 @@ impl StarConfig {
             ("remesh", d(remesh)),
             ("mesh_delta_coeff", d(mesh_delta_coeff)),
             ("mesh_min_dq_for_xa", d(mesh_min_dq_for_xa)),
+            ("mesh_min_dq", d(mesh_min_dq)),
             ("mesh_mesa_merge", d(mesh_mesa_merge)),
             ("mesh_boundary_dq", d(mesh_boundary_dq)),
             ("mesh_protect_outer", d(mesh_protect_outer)),

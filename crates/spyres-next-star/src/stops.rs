@@ -82,6 +82,10 @@ pub enum Quantity {
     LnucDivL,
     /// `center_avg_x` of the species with this network index.
     CenterAvgX(usize),
+    /// The star's total mass of the species with this network index
+    /// (Msun), `dot_product(dm, xa(j,:))/Msun`, or -1 for a species not
+    /// in the network (`get_species_mass`, `do_one_utils.f90:1450-1462`).
+    SpeciesMass(Option<usize>),
     /// `abs(cumulative_energy_error / total_energy)`.
     RelRunEErr,
     /// `fe_core_infall` (cm s^-1, [`Report::fe_core_infall`]).
@@ -138,6 +142,9 @@ pub enum Test {
     Above,
     /// `<` the limit.
     Below,
+    /// `<=` the limit and not negative: a species outside the network
+    /// (mass -1) never holds (`do_one_utils.f90:893-894`).
+    AtMostNonNegative,
 }
 
 impl Test {
@@ -147,13 +154,14 @@ impl Test {
             Self::AtMost => v <= limit,
             Self::Above => v > limit,
             Self::Below => v < limit,
+            Self::AtMostNonNegative => v >= 0.0 && v <= limit,
         }
     }
 
     const fn symbol(self) -> &'static str {
         match self {
             Self::AtLeast => ">=",
-            Self::AtMost => "<=",
+            Self::AtMost | Self::AtMostNonNegative => "<=",
             Self::Above => ">",
             Self::Below => "<",
         }
@@ -199,7 +207,7 @@ const fn k(control: &'static str, line: u32, test: Test, a: Action) -> Kind {
 }
 
 use Action::{Compare, Stop, StopIfEnergy};
-use Test::{Above, AtLeast, AtMost, Below};
+use Test::{Above, AtLeast, AtMost, AtMostNonNegative, Below};
 
 /// The stop controls applied, in MESA's order (`do_one_utils.f90`). The
 /// conditions between them that are not listed are refused at intake
@@ -219,6 +227,14 @@ pub const KINDS: &[Kind] = &[
     k("log_max_temp_lower_limit", 870, AtMost, Compare),
     k("star_mass_min_limit", 877, AtMost, Compare),
     k("star_mass_max_limit", 881, AtLeast, Compare),
+    // With the species of `star_species_mass_<min|max>_limit_iso`.
+    k(
+        "star_species_mass_min_limit",
+        893,
+        AtMostNonNegative,
+        Compare,
+    ),
+    k("star_species_mass_max_limit", 899, AtLeast, Compare),
     k("he_core_mass_limit", 922, AtLeast, Compare),
     k("co_core_mass_limit", 926, AtLeast, Compare),
     k("teff_lower_limit", 958, AtMost, Compare),
@@ -281,6 +297,7 @@ impl Kind {
             _ if c.starts_with("log_center_temp") => Q::LogCenterT,
             _ if c.starts_with("log_center_density") => Q::LogCenterRho,
             _ if c.starts_with("log_max_temp") => Q::LogMaxT,
+            _ if c.starts_with("star_species_mass") => Q::SpeciesMass(Some(sp)),
             _ if c.starts_with("star_mass") => Q::StarMass,
             _ if c.starts_with("teff") => Q::Teff,
             _ if c.starts_with("log_teff") => Q::LogTeff,
@@ -379,6 +396,9 @@ pub struct Stops {
     /// Central limits named by species, before the network is known:
     /// `(lower, j, species, limit)` ([`Stops::push_central_named`]).
     named: Vec<(bool, usize, String, f64)>,
+    /// Species-mass limits before the network is known: `(min, species,
+    /// limit)` ([`Stops::push_species_mass_named`]).
+    named_mass: Vec<(bool, String, f64)>,
     /// `when_to_stop_rtol`.
     pub rtol: f64,
     /// `when_to_stop_atol`.
@@ -403,6 +423,7 @@ impl Stops {
         Self {
             conditions: Vec::new(),
             named: Vec::new(),
+            named_mass: Vec::new(),
             rtol,
             atol,
             hard_limit_rel_e_err: 1e-3,
@@ -432,9 +453,12 @@ impl Stops {
         limit: f64,
     ) -> Result<bool, StopError> {
         let (rank, kind) = Self::kind(control)?;
-        if !matches!(kind.group(), Group::Chain | Group::Energy) {
+        if !matches!(kind.group(), Group::Chain | Group::Energy)
+            || control.starts_with("star_species_mass")
+        {
             return Err(StopError(format!(
-                "{control} names its species: Stops::push_central"
+                "{control} names its species: Stops::push_central or \
+                 Stops::push_species_mass_named"
             )));
         }
         if self.conditions.iter().any(|c| c.kind == kind) {
@@ -498,13 +522,46 @@ impl Stops {
         self.named.push((lower, j, species.to_owned(), limit));
     }
 
+    /// Adds `star_species_mass_min_limit` (`min`) or
+    /// `star_species_mass_max_limit` at `limit` for the species named by
+    /// its `_iso` control, placed when the network is known
+    /// ([`Stops::resolve`]). MESA tests both at every value
+    /// (`do_one_utils.f90:893-902`); at their defaults (no species, limit
+    /// 0) neither can hold, and the caller need not add them.
+    pub fn push_species_mass_named(
+        &mut self,
+        min: bool,
+        species: &str,
+        limit: f64,
+    ) {
+        self.named_mass.push((min, species.to_owned(), limit));
+    }
+
     /// Places the central limits named by species with the network
     /// index `index` gives (`None`: not in the network, which MESA skips,
-    /// `:1261`). Returns the species skipped.
+    /// `:1261`), and the species-mass limits (`None`: mass -1, as MESA's
+    /// `get_species_mass`). Returns the central species skipped.
     pub fn resolve(
         &mut self,
         index: impl Fn(&str) -> Option<usize>,
     ) -> Vec<String> {
+        for (min, species, limit) in std::mem::take(&mut self.named_mass) {
+            let control = if min {
+                "star_species_mass_min_limit"
+            } else {
+                "star_species_mass_max_limit"
+            };
+            let Ok((rank, kind)) = Self::kind(control) else {
+                continue;
+            };
+            self.insert(Condition {
+                rank: (rank, 0),
+                kind,
+                name: format!("{control} {species}"),
+                quantity: Quantity::SpeciesMass(index(&species)),
+                limit,
+            });
+        }
         let mut skipped = Vec::new();
         for (lower, j, species, limit) in std::mem::take(&mut self.named) {
             let sp = index(&species);
@@ -772,6 +829,14 @@ impl Measure for StateMeasure<'_> {
                 self.ln_p_surf.ok_or(Unmeasured::NotInPhase)? / LN10
             }
             Quantity::CenterAvgX(j) => self.report.center_avg_x(Some(j)),
+            Quantity::SpeciesMass(None) => -1.0,
+            Quantity::SpeciesMass(Some(j)) => {
+                let mut sum = 0.0;
+                for (k, dm) in s.dm.iter().enumerate() {
+                    sum += dm * s.x.get(j, k);
+                }
+                sum / M_SUN
+            }
             Quantity::PowerNuc => {
                 self.lnuc.ok_or(Unmeasured::NotInPhase)? / L_SUN
             }
@@ -837,7 +902,13 @@ mod tests {
 
     fn stops_of(control: &str, limit: f64) -> Stops {
         let mut s = Stops::default();
-        assert!(s.push(control, limit).expect("push"));
+        if control.starts_with("star_species_mass") {
+            let min = control.contains("min");
+            s.push_species_mass_named(min, "x", limit);
+            s.resolve(|_| Some(0));
+        } else {
+            assert!(s.push(control, limit).expect("push"));
+        }
         s
     }
 
@@ -860,7 +931,7 @@ mod tests {
             let q = r.quantity(0);
             let (inside, outside) = match r.test {
                 AtLeast | Above => (0.75, 0.25),
-                AtMost | Below => (0.25, 0.75),
+                AtMost | AtMostNonNegative | Below => (0.25, 0.75),
             };
             let a = Phase::Accepted;
             let got = s.check(&one(q, inside), a).expect("inside");
@@ -877,7 +948,8 @@ mod tests {
             let got = s
                 .check(&one(r.quantity(0), 0.5), Phase::Accepted)
                 .expect("at");
-            let inclusive = matches!(r.test, AtLeast | AtMost);
+            let inclusive =
+                matches!(r.test, AtLeast | AtMost | AtMostNonNegative);
             assert_eq!(is_stop(&got), inclusive, "{}: {got:?}", r.control);
         }
     }
@@ -1025,6 +1097,64 @@ mod tests {
         assert_eq!(skipped, vec!["si28".to_owned()]);
         assert_eq!(s.conditions().len(), 1);
         assert_eq!(s.conditions()[0].quantity, Quantity::CenterAvgX(2));
+    }
+
+    #[test]
+    fn species_mass_limits_follow_the_star_mass_limits_and_test_as_mesa() {
+        let mut s = Stops::default();
+        assert!(s.push("star_species_mass_max_limit", 0.3).is_err());
+        s.push_species_mass_named(false, "ne20", 0.3);
+        s.push_species_mass_named(true, "he4", 1e-3);
+        s.push("he_core_mass_limit", 1.0).unwrap();
+        s.push("star_mass_max_limit", 9.0).unwrap();
+        s.resolve(|n| match n {
+            "he4" => Some(2),
+            "ne20" => Some(6),
+            _ => None,
+        });
+        let names: Vec<&str> =
+            s.conditions().iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "star_mass_max_limit",
+                "star_species_mass_min_limit he4",
+                "star_species_mass_max_limit ne20",
+                "he_core_mass_limit",
+            ]
+        );
+        let at = |he: f64, ne: f64| {
+            let m = Fixed(vec![
+                (Quantity::StarMass, Ok(1.2)),
+                (Quantity::SpeciesMass(Some(2)), Ok(he)),
+                (Quantity::SpeciesMass(Some(6)), Ok(ne)),
+                (Quantity::HeCoreMass, Ok(0.5)),
+            ]);
+            s.check(&m, Phase::Accepted).unwrap()
+        };
+        assert_eq!(at(0.1, 0.1), Verdict::Continue);
+        let stop = |v: Verdict, w: &str| {
+            assert!(
+                matches!(&v, Verdict::Stop(x) if x.starts_with(w)),
+                "{v:?}"
+            );
+        };
+        stop(at(1e-3, 0.1), "star_species_mass_min_limit he4");
+        stop(at(0.1, 0.3), "star_species_mass_max_limit ne20");
+        // The minimum first, as MESA's `else if` chain.
+        stop(at(0.0, 0.5), "star_species_mass_min_limit he4");
+        // A species outside the network has mass -1: the minimum never
+        // holds, the maximum holds only at a limit of -1 or less.
+        let mut s = Stops::default();
+        s.push_species_mass_named(true, "o20", 1e-3);
+        s.push_species_mass_named(false, "o20", -1.0);
+        s.resolve(|_| None);
+        let m = Fixed(vec![(Quantity::SpeciesMass(None), Ok(-1.0))]);
+        let v = s.check(&m, Phase::Accepted).unwrap();
+        assert!(
+            matches!(&v, Verdict::Stop(x) if x.starts_with("star_species_mass_max")),
+            "{v:?}"
+        );
     }
 
     #[test]

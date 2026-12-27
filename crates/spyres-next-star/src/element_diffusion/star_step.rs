@@ -45,6 +45,10 @@ pub struct DiffusionSetup {
     /// `diffusion_class_representative` (`nc`), species names of the
     /// network.
     pub class_rep: Vec<String>,
+    /// `diffusion_use_full_net`: one class per species of the network,
+    /// the species itself its representative, in place of `class_rep`
+    /// and `class_a_max` (`element_diffusion.f90:117-123`, `221-224`).
+    pub full_net: bool,
     /// `diffusion_class_A_max` (`nc`).
     pub class_a_max: Vec<f64>,
     /// `D_mix_ignore_diffusion` (cm^2 s^-1).
@@ -74,6 +78,10 @@ pub struct DiffusionSetup {
     /// ([`crate::recipe::StarConfig::diffusion_heat`]).
     pub heating: bool,
 }
+
+/// MESA's `max_num_diffusion_classes`, the largest network
+/// `diffusion_use_full_net` takes (`element_diffusion.f90:118`).
+const MAX_FULL_NET: usize = 100;
 
 /// What one call did.
 #[derive(Debug, Clone, PartialEq)]
@@ -256,7 +264,7 @@ fn limit_coeffs(
 ///
 /// When the region has fewer than three cells (none, or too few for
 /// MESA's smoothing of the typical charges; MESA does not check), a face
-/// needs a blended limit or Caplan's coefficients, the EOS fails, or the
+/// needs a blended limit, the EOS fails, or the
 /// operator does not finish.
 // `dlnp_dm`, `dlnt_dm`: the operator's own field names.
 #[allow(
@@ -289,6 +297,13 @@ pub fn diffuse<M: MathPolicy>(
     let nz = state.n_zones();
     let ns = species_a.len();
     let nc = rep.len();
+    if s.full_net && (nc != ns || ns > MAX_FULL_NET) {
+        // MESA stops above 100 species (`element_diffusion.f90:118-120`).
+        return Err(format!(
+            "diffusion_use_full_net with {ns} species and {nc} classes: one \
+             class per species, at most {MAX_FULL_NET}"
+        ));
+    }
     if d_face.len() != nz || grad_t.len() != nz {
         return Err(format!(
             "diffusion needs the mixing's {nz} face coefficients and \
@@ -361,7 +376,7 @@ pub fn diffuse<M: MathPolicy>(
     }
     let eos_s = t_eos.elapsed().as_secs_f64();
     // Classes.
-    let class = class_map(species_a, &s.class_a_max, nc, false);
+    let class = class_map(species_a, &s.class_a_max, nc, s.full_net);
     let class_z: Vec<usize> = rep
         .iter()
         .map(|&(_, z)| {

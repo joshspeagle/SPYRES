@@ -559,6 +559,29 @@ fn glitch_removal_and_the_min_d_mix_floor_come_from_the_inlist() {
 }
 
 #[test]
+fn wd_diffusion_takes_the_full_net_classes_and_its_min_dq() {
+    let h = header("wd_diffusion", "inlist_wd_diff_header");
+    let c = CaseConfig::read(&h, &inputs()).unwrap();
+    let refused = c.report.refused_keys();
+    for k in ["diffusion_use_full_net", "min_dq", "diffusion_use_caplan"] {
+        assert!(!refused.contains(k), "{k} refused");
+    }
+    let d = c.config.diffusion.as_ref().expect("diffusion on");
+    assert!(d.full_net);
+    assert!(d.face.use_caplan);
+    // Room for a class factor per species of any network MESA takes.
+    assert_eq!(d.face.class_factor, vec![1.0; 100]);
+    assert_eq!(c.config.mesh_min_dq, 1e-20);
+    // Off, the classes are the case's and min_dq MESA's default.
+    let s = scratch_case("classes", "  do_element_diffusion = .true.\n");
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    let d = c.config.diffusion.as_ref().expect("diffusion on");
+    assert!(!d.full_net);
+    assert_eq!(d.face.class_factor.len(), d.class_rep.len());
+    assert_eq!(c.config.mesh_min_dq, 1e-14);
+}
+
+#[test]
 fn stop_conditions_of_the_table_are_read_and_the_rest_refused() {
     let s = scratch_case(
         "stops1",
@@ -618,6 +641,56 @@ fn stop_conditions_of_the_table_are_read_and_the_rest_refused() {
         assert!(refused.contains(k), "{k}: {refused:?}");
     }
     assert!(c.config.stops.conditions().is_empty());
+}
+
+#[test]
+fn species_mass_stops_and_the_wind_cap_are_taken() {
+    // make_o_ne_wd's c_burn and o_ne_wd stages (inlist_c_burn:30-42,
+    // inlist_o_ne_wd:29-30), in one scratch case.
+    let s = scratch_case(
+        "species_mass",
+        "  star_species_mass_max_limit = 0.3d0\n  \
+         star_species_mass_max_limit_iso = 'ne20'\n  \
+         star_species_mass_min_limit = 1d-3\n  \
+         star_species_mass_min_limit_iso = 'he4'\n  \
+         cool_wind_AGB_scheme = 'Blocker'\n  \
+         Blocker_scaling_factor = 0.1d0\n  max_wind = 1d0\n",
+    );
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    let refused = c.report.refused_keys();
+    assert_eq!(
+        refused.iter().map(String::as_str).collect::<Vec<_>>(),
+        ["run_star_extras"]
+    );
+    assert_eq!(c.config.winds.max_wind, 1.0);
+    let mut st = c.config.stops.clone();
+    st.resolve(|n| match n {
+        "he4" => Some(2),
+        "ne20" => Some(6),
+        _ => None,
+    });
+    let names: Vec<String> = st
+        .conditions()
+        .iter()
+        .map(|c| format!("{} {} {:?}", c.name, c.limit, c.quantity))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "star_species_mass_min_limit he4 0.001 SpeciesMass(Some(2))",
+            "star_species_mass_max_limit ne20 0.3 SpeciesMass(Some(6))",
+        ]
+    );
+    // A species set without its limit is tested at the limit 0, as MESA.
+    let s = scratch_case(
+        "species_mass_iso",
+        "  star_species_mass_max_limit_iso = 'c12'\n",
+    );
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    let mut st = c.config.stops.clone();
+    st.resolve(|_| Some(3));
+    assert_eq!(st.conditions().len(), 1);
+    assert_eq!(st.conditions()[0].limit, 0.0);
 }
 
 /// `use_3a_fl87` reaches the run's network, and `gamma_center_limit` is

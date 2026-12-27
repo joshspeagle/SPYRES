@@ -44,11 +44,6 @@ use super::{
 use crate::consts::PI;
 use crate::dense::{lu_factor, lu_factor_n, lu_solve, lu_solve_n};
 
-/// Plasma coupling from which MESA's default (`diffusion_use_caplan`)
-/// leaves Stanton & Murillo for the Caplan coefficients (`Gamlo`,
-/// `diffusion_support.f90:406`).
-const CAPLAN_GAMMA: f64 = 3.0;
-
 /// Smallest `X_face` in a flux's denominator (`smallX`,
 /// `diffusion.f90:1486`).
 const SMALL_X: f64 = 1e-20;
@@ -319,8 +314,7 @@ impl FaceCoefficients {
 ///
 /// # Errors
 ///
-/// When a face's Burgers system is singular, or a face's plasma coupling
-/// needs the Caplan coefficients (`diffusion_use_caplan`).
+/// When a face's Burgers system is singular.
 pub fn face_coefficients<M, P>(
     col: &Arc<Column>,
     x: &[f64],
@@ -427,16 +421,6 @@ fn face_kernel<M: MathPolicy, P: PairCoefficients>(
     if col.limit_coeff[k] <= 0.0 {
         return Ok(None);
     }
-    if col.gam[k] >= CAPLAN_GAMMA {
-        // MESA blends to Caplan, Bauer & Freeman (2022) from here
-        // (`diffusion_support.f90:404-424`); not implemented.
-        return Err(FaceError(format!(
-            "diffusion_use_caplan (true by default): the plasma coupling {} \
-             at face {k} is at or above 3, where MESA uses the Caplan, Bauer \
-             & Freeman ion coefficients, which the engine does not have",
-            col.gam[k]
-        )));
-    }
     let (_, _, comp, area_rho) = face_state(col, x, k);
     let alfa = col.alfa[k];
     let beta = 1.0 - alfa;
@@ -450,6 +434,7 @@ fn face_kernel<M: MathPolicy, P: PairCoefficients>(
         xm: col.xm[k],
         dr: col.r_mid[k - 1] - col.r_mid[k],
         dt: col.star_dt,
+        gam: col.gam[k],
     };
     let v = face_velocities::<M>(&col.a, &comp, &state, ctl, pairs)?;
     Ok(Some((v.v_advection, v.sigma_lnc)))

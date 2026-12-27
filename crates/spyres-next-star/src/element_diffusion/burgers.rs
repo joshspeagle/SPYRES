@@ -521,9 +521,10 @@ mod tests {
             xm: 1e30,
             dr: 1e8,
             dt: 1e14,
+            gam: 0.0,
         };
         let pq = Paquette::<Exact>::new();
-        let (charge, nd, r) = resistances::<Exact>(&a, &comp, &s, &pq);
+        let (charge, nd, r) = resistances::<Exact>(&a, &comp, &s, &pq, true);
         let n = size(a.len(), thermal);
         let d = burgers_matrix(
             &a,

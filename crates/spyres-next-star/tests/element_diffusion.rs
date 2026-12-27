@@ -100,6 +100,21 @@ impl PairCoefficients for FrozenPaquette {
             &mut ath,
         );
     }
+
+    // `fill` has filled every pair.
+    fn fill_ion_pairs(
+        &self,
+        _rho: f64,
+        _t: f64,
+        _a: &[f64],
+        _charge: &[f64],
+        _nd: &[f64],
+        _kdiff: &mut [f64],
+        _zdiff: &mut [f64],
+        _zdiff1: &mut [f64],
+        _zdiff2: &mut [f64],
+    ) {
+    }
 }
 
 /// The frozen engine's strict math (MESA's `crmath`: `exp` rounded down,
@@ -468,6 +483,7 @@ fn face(inp: &FaceInput) -> Face {
         xm,
         dr: r_mid[0] - r_mid[1],
         dt: 5e6 * spyres_next_star::consts::YEAR,
+        gam: 0.0,
     };
     let cat = |p: &[f64], q: &[f64]| [p, q].concat();
     Face {
@@ -534,8 +550,8 @@ fn frozen(f: &Face, ctl: &FaceControls) -> (FaceComposition, FaceVelocities) {
         m,
         false,
         false,
-        false,
-        0.0,
+        ctl.use_caplan,
+        s.gam,
         s.rho,
         s.t,
         s.limit_coeff,
@@ -791,6 +807,42 @@ fn the_face_velocities_follow_the_frozen_kernel_at_three_faces_and_every_branch(
             f.state.eta, c.held[0].0, c.trace.0, NAMES[c.trace.1]
         );
     }
+}
+
+#[test]
+fn the_face_velocities_follow_the_frozen_kernel_into_caplans_coefficients() {
+    // The plasma coupling set by hand at the three faces: the start, the
+    // middle and the end of the blend with Stanton & Murillo's
+    // coefficients, and Caplan, Bauer & Freeman's alone above it
+    // (`diffusion_support.f90:403-425`), and the same faces with
+    // `diffusion_use_caplan = .false.`.
+    let names = ["envelope base", "mid", "core edge"];
+    let mut ctl = FaceControls::mesa_default(8);
+    for use_caplan in [true, false] {
+        ctl.use_caplan = use_caplan;
+        for (bits, name) in FACES.iter().zip(names) {
+            for gam in [3.0, 6.5, 10.0, 40.0] {
+                let mut f = face(&FaceInput::from_bits(bits));
+                f.state.gam = gam;
+                let c = check(&format!("{name}, Gamma {gam}"), &f, &ctl, true);
+                println!(
+                    "{name}, Gamma {gam}, caplan {use_caplan}: held classes, \
+                     worst v_total {:.1e}",
+                    c.held[0].0
+                );
+            }
+        }
+    }
+    // The coefficients change the velocities: hydrogen's at the mid face
+    // differs by more than 1e-3 between Gamma 3 and 40.
+    ctl.use_caplan = true;
+    let v = |gam: f64| {
+        let mut f = face(&FaceInput::from_bits(&FACES[1]));
+        f.state.gam = gam;
+        check("mid", &f, &ctl, true).v_advection[0]
+    };
+    let (lo, hi) = (v(3.0), v(40.0));
+    assert!((lo - hi).abs() > 1e-3 * lo.abs(), "{lo:e} {hi:e}");
 }
 
 /// The mid face with every trace class (he3, c12 .. mg24) scaled by

@@ -690,6 +690,8 @@ const STOPS_OWN_RULE: &[&str] = &[
     "stop_near_zams",
     "xa_central_lower_limit",
     "xa_central_upper_limit",
+    "star_species_mass_min_limit",
+    "star_species_mass_max_limit",
 ];
 
 /// Whether `name` is one of MESA's stop conditions, run by the engine or
@@ -764,6 +766,40 @@ fn central_limits(v: &dyn Values, cfg: &mut StarConfig, lower: bool) -> Class {
             stop_line(lim)
         ))
     }
+}
+
+/// `star_species_mass_<min|max>_limit` with its `_iso` species: added to
+/// the run's table when the case sets either, placed by the network at the
+/// run's start (a species outside it has mass -1, as MESA's
+/// `get_species_mass`, `do_one_utils.f90:1450-1462`).
+fn species_mass_limit(
+    v: &dyn Values,
+    cfg: &mut StarConfig,
+    min: bool,
+) -> Class {
+    let lim = if min {
+        "star_species_mass_min_limit"
+    } else {
+        "star_species_mass_max_limit"
+    };
+    let iso = format!("{lim}_iso");
+    let species = text(v.get("controls", &iso, 1));
+    let Some(limit) = real(v.get("controls", lim, 1)) else {
+        return refused(lim, "a number");
+    };
+    // At the defaults (no species, limit 0) the mass is -1 and neither
+    // test can hold.
+    #[allow(clippy::float_cmp)]
+    if species.is_empty() && limit == 0.0 {
+        return Class::Honoured("off".to_owned());
+    }
+    cfg.stops.push_species_mass_named(min, &species, limit);
+    Class::Honoured(format!(
+        "stop when the star's {species} mass is {} {limit:e} Msun \
+         (do_one_utils.f90:{})",
+        if min { "at most" } else { "at least" },
+        stop_line(lim)
+    ))
 }
 
 /// MESA's burning-gradient factors of the mesh (`mesh_dlog_<cat>_dlogP_extra`,
@@ -2027,6 +2063,7 @@ pub const NAMED: &[(&str, &str)] = &[
     ("controls", "okay_to_remesh"),
     ("controls", "mesh_delta_coeff"),
     ("controls", "min_dq_for_xa_convective"),
+    ("controls", "min_dq"),
     ("controls", "max_dq"),
     ("controls", "mesh_max_allowed_ratio"),
     ("controls", "p_function_weight"),
@@ -2071,6 +2108,7 @@ pub const NAMED: &[(&str, &str)] = &[
     ("controls", "dutch_wind_lowt_scheme"),
     ("controls", "max_t_center_for_any_mass_loss"),
     ("controls", "max_t_center_for_full_mass_loss"),
+    ("controls", "max_wind"),
     ("controls", "use_other_wind"),
     ("controls", "cool_wind_full_on_t"),
     ("controls", "hot_wind_full_on_t"),
@@ -2103,6 +2141,10 @@ pub const NAMED: &[(&str, &str)] = &[
     ("controls", "max_age"),
     ("controls", "star_mass_min_limit"),
     ("controls", "star_mass_max_limit"),
+    ("controls", "star_species_mass_min_limit"),
+    ("controls", "star_species_mass_min_limit_iso"),
+    ("controls", "star_species_mass_max_limit"),
+    ("controls", "star_species_mass_max_limit_iso"),
     ("controls", "do_element_diffusion"),
     ("controls", "do_diffusion_heating"),
     ("controls", "do_wd_sedimentation_heating"),
@@ -2405,6 +2447,7 @@ fn diffusion(
             ),
         });
     }
+    let full_net = flag(get("diffusion_use_full_net"))?;
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let nc = real(get("diffusion_num_classes"))?.max(0.0) as usize;
     let reps: Vec<String> = (1..=nc)
@@ -2413,13 +2456,18 @@ fn diffusion(
     let a_max: Vec<f64> = (1..=nc)
         .map(|k| real(v.get(g, "diffusion_class_a_max", k)))
         .collect::<Option<_>>()?;
-    let mut face = FaceControls::mesa_default(nc);
+    // With the full net the classes are the species, known with the
+    // network: every class factor MESA has room for is read
+    // (`max_num_diffusion_classes`, 100), and the run keeps one per
+    // species.
+    let mut face = FaceControls::mesa_default(if full_net { 100 } else { nc });
     face.eta_full_on = real(get("cgs_thermal_diffusion_eta_full_on"))?;
     face.eta_full_off = real(get("cgs_thermal_diffusion_eta_full_off"))?;
     face.v_max = real(get("diffusion_v_max"))?;
     face.vlimit = real(get("diffusion_vlimit"))?;
     face.vlimit_dm_full_on = real(get("diffusion_vlimit_dm_full_on"))?;
     face.vlimit_dm_full_off = real(get("diffusion_vlimit_dm_full_off"))?;
+    face.use_caplan = flag(get("diffusion_use_caplan"))?;
     for (i, f) in face.class_factor.iter_mut().enumerate() {
         *f = real(v.get(g, "diffusion_class_factor", i + 1)).unwrap_or(1.0);
     }
@@ -2428,6 +2476,7 @@ fn diffusion(
         real(get("diffusion_nsmooth_typical_charge"))?.max(0.0) as usize;
     cfg.diffusion = Some(DiffusionSetup {
         class_rep: reps.clone(),
+        full_net,
         class_a_max: a_max,
         d_mix_ignore: real(get("d_mix_ignore_diffusion"))?,
         dt_limit: real(get("diffusion_dt_limit"))?,
@@ -2457,6 +2506,9 @@ fn diffusion(
         }
     };
     Some(match name {
+        "do_element_diffusion" if full_net => Class::Honoured(
+            "element diffusion of every species of the network as its own class (diffusion_use_full_net) by the engine's operator, after the split mixing (#2225)".to_owned(),
+        ),
         "do_element_diffusion" => Class::Honoured(format!(
             "element diffusion of {nc} classes ({}) by the engine's operator, after the split mixing (#2225)",
             reps.join(", ")
@@ -2484,20 +2536,30 @@ fn diffusion(
         "diffusion_use_paquette" => at_or(name, "Stanton & Murillo ion coefficients"),
         "diffusion_use_iben_macdonald" => at_or(name, "screened, not pure Coulomb, coefficients"),
         "diffusion_use_cgs_solver" => at_or(name, "the CGS Burgers solve"),
-        "diffusion_use_full_net" => at_or(name, "diffusion classes"),
+        "diffusion_use_full_net" => Class::Honoured(if full_net {
+            "one class per species of the network (element_diffusion.f90:117-123, 221-224)".to_owned()
+        } else {
+            "the diffusion classes".to_owned()
+        }),
+        "diffusion_num_classes" | "diffusion_class_representative" | "diffusion_class_a_max"
+            if full_net =>
+        {
+            Class::Inert("not read with diffusion_use_full_net (element_diffusion.f90:117-123, 221-224)")
+        }
+        "diffusion_calculates_ionization" | "diffusion_class_typical_charge" if full_net => {
+            Class::Inert("diffusion_use_full_net turns on diffusion_calculates_ionization (element_diffusion.f90:244-246)")
+        }
         "diffusion_calculates_ionization" => at_or(name, "typical charges from each cell's state"),
         "diffusion_class_typical_charge" => {
             Class::Inert("read only without diffusion_calculates_ionization, which is on")
         }
-        "diffusion_use_caplan" => {
-            if flag(get(name)) == Some(true) {
-                Class::Honoured(
-                    "MESA's default; a face at plasma coupling 3 or above, where Caplan, Bauer & Freeman's coefficients apply, stops the run with an error".to_owned(),
-                )
-            } else {
-                refused(name, "only MESA's default")
-            }
-        }
+        "diffusion_use_caplan" => match flag(get(name)) {
+            Some(true) => Class::Honoured(
+                "Caplan, Bauer & Freeman's ion coefficients at plasma coupling above 10, blended with Stanton & Murillo's from 3".to_owned(),
+            ),
+            Some(false) => Class::Honoured("Stanton & Murillo's ion coefficients at every coupling".to_owned()),
+            None => refused(name, "a logical"),
+        },
         "diffusion_max_t_for_radaccel" => at_or(name, "no radiative levitation (0: off)"),
         "diffusion_min_t_for_radaccel"
         | "diffusion_min_z_for_radaccel"
@@ -3740,6 +3802,13 @@ pub fn classify(
             cfg.mesh_delta_coeff = c;
             Class::Honoured(format!("mesh_delta_coeff {c}"))
         }
+        "min_dq" => {
+            let c = real(get(name))?;
+            cfg.mesh_min_dq = c;
+            Class::Honoured(format!(
+                "no new cell below {c:e} of the star, MESA's floor in pick_next_dq (mesh_plan.f90:1052, 1075; adjust_mesh.f90:280)"
+            ))
+        }
         "min_dq_for_xa_convective" => {
             let c = real(get(name))?;
             cfg.mesh_min_dq_for_xa = c;
@@ -3874,6 +3943,13 @@ pub fn classify(
         "xa_central_lower_limit" => central_limits(v, cfg, true),
         "xa_central_upper_limit" => central_limits(v, cfg, false),
         "xa_central_lower_limit_species" | "xa_central_upper_limit_species" => {
+            Class::Honoured("read with its limit".to_owned())
+        }
+        "star_species_mass_min_limit" => species_mass_limit(v, cfg, true),
+        "star_species_mass_max_limit" => species_mass_limit(v, cfg, false),
+        "star_species_mass_min_limit_iso" | "star_species_mass_max_limit_iso" => {
+            // The limit's rule adds it, also when the case leaves the
+            // limit at 0.
             Class::Honoured("read with its limit".to_owned())
         }
         "when_to_stop_rtol" | "when_to_stop_atol" => {

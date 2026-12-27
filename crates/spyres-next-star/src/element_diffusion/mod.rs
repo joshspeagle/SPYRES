@@ -29,10 +29,10 @@
 //!
 //! Only MESA's default path is implemented: the CGS solver
 //! (`diffusion_use_cgs_solver = .true.`), Stanton & Murillo ion
-//! coefficients (`diffusion_use_paquette = .false.`) below the plasma
-//! coupling `Gamma = 3` where MESA's default `diffusion_use_caplan` would
-//! blend to Caplan, Bauer & Freeman (the operator refuses such a face), no
-//! radiative levitation. The lab intake reads the diffusion controls and
+//! coefficients (`diffusion_use_paquette = .false.`), blended into Caplan,
+//! Bauer & Freeman's from the plasma coupling `Gamma = 3` and replaced by
+//! them above 10 (`diffusion_use_caplan`, `coeffs.rs`), no radiative
+//! levitation. The lab intake reads the diffusion controls and
 //! refuses the other paths by name (`do_element_diffusion` and the
 //! controls that act with it).
 //!
@@ -213,7 +213,9 @@ pub fn face_composition(
 /// fit does not replace: in MESA, Paquette et al. (1986) for all pairs,
 /// after which only the ion-ion block is overwritten
 /// (`diffusion_support.f90:365-479`). The engine's are [`Paquette`],
-/// which fills only the pairs with the electrons.
+/// which fills only the pairs with the electrons, and the ion pairs only
+/// where they are needed (above plasma coupling 10, MESA keeps Paquette's
+/// `Zdiff` terms of the ion pairs, `diffusion_support.f90:421-424`).
 pub trait PairCoefficients {
     /// Fills `kdiff` (g cm^-3 s^-1), `zdiff`, `zdiff1`, `zdiff2`
     /// (row-major `(m, m)`) for temperature `t` (K), particle masses `a`
@@ -221,6 +223,23 @@ pub trait PairCoefficients {
     /// last).
     #[allow(clippy::too_many_arguments)]
     fn fill(
+        &self,
+        rho: f64,
+        t: f64,
+        a: &[f64],
+        charge: &[f64],
+        nd: &[f64],
+        kdiff: &mut [f64],
+        zdiff: &mut [f64],
+        zdiff1: &mut [f64],
+        zdiff2: &mut [f64],
+    );
+
+    /// Fills the four coefficients of the ion pairs (the `(m - 1, m - 1)`
+    /// block) as [`Self::fill`]; an implementation whose `fill` already
+    /// fills every pair may leave this empty.
+    #[allow(clippy::too_many_arguments)]
+    fn fill_ion_pairs(
         &self,
         rho: f64,
         t: f64,
@@ -256,6 +275,9 @@ pub struct FaceState {
     pub dr: f64,
     /// The star's time step (s), for the surface velocity limit.
     pub dt: f64,
+    /// Plasma coupling of the inner cell (MESA's `gam(k)`), which picks
+    /// the ion coefficients ([`FaceControls::use_caplan`]).
+    pub gam: f64,
 }
 
 /// Controls of the face kernel, at MESA's defaults by [`Default`].
@@ -275,6 +297,11 @@ pub struct FaceControls {
     pub vlimit_dm_full_off: f64,
     /// `diffusion_class_factor` per class (1).
     pub class_factor: Vec<f64>,
+    /// `diffusion_use_caplan` (true): ion coefficients of Caplan, Bauer &
+    /// Freeman (2022) at plasma coupling above 10, blended with Stanton &
+    /// Murillo's between 3 and 10; Stanton & Murillo's everywhere when
+    /// false.
+    pub use_caplan: bool,
 }
 
 impl FaceControls {
@@ -289,6 +316,7 @@ impl FaceControls {
             vlimit_dm_full_on: -1.0,
             vlimit_dm_full_off: -1.0,
             class_factor: vec![1.0; nc],
+            use_caplan: true,
         }
     }
 }
@@ -358,7 +386,7 @@ pub fn face_velocities<M: MathPolicy>(
             e_ax: vec![0.0; nc + 1],
         });
     }
-    let (charge, nd, kd) = resistances::<M>(a, comp, s, pairs);
+    let (charge, nd, kd) = resistances::<M>(a, comp, s, pairs, ctl.use_caplan);
     let g = if s.eta < ctl.eta_full_on {
         solve(a, &charge, &nd, &kd, true)?
     } else if s.eta > ctl.eta_full_off {
