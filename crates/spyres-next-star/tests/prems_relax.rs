@@ -138,3 +138,58 @@ fn the_pre_ms_relaxes_refuse_a_star_below_the_smallest_buildable_mass() {
         .expect_err("refused");
     assert!(err.to_string().contains("0.03"), "{err}");
 }
+
+/// With `doing_relax` set on `MesaLimits` (`relax.f90:4059,4140`), the
+/// `doing_relax`-guarded limits in `timestep.f90` (`delta_lgTeff`,
+/// `delta_lgRho_cntr`, `delta_lgL`, etc.) are skipped during pre-MS relax,
+/// so the relaxed 4 Msun star is bit-for-bit identical for
+/// `time_delta_coeff = 1.0` and `0.25`.
+#[test]
+fn relaxed_pre_ms_model_is_bit_identical_for_dt_coeff_1_and_025() {
+    let (mut cfg1, s, dt) = built(4.0);
+    cfg1.mesa_limits = true;
+    cfg1.remesh = true;
+    cfg1.mesh_cell_limits = (Some(1e-12), Some(1e-7));
+    cfg1.min_dt_s = 1e-6;
+    cfg1.mesa_controls.time_delta_coeff = 1.0;
+
+    let mut cfg025 = cfg1.clone();
+    cfg025.mesa_controls.time_delta_coeff = 0.25;
+
+    let spec = PreMsRelax::mesa(4.0, dt);
+    let out1 = relax_after_pre_ms::<Exact>(&cfg1, s.clone(), &spec)
+        .expect("relax at time_delta_coeff=1.0");
+    let out025 = relax_after_pre_ms::<Exact>(&cfg025, s, &spec)
+        .expect("relax at time_delta_coeff=0.25");
+
+    assert_eq!(out1.relaxes.len(), out025.relaxes.len());
+    for (r1, r2) in out1.relaxes.iter().zip(out025.relaxes.iter()) {
+        assert_eq!(r1.steps, r2.steps);
+    }
+    let (a, b) = (&out1.final_state, &out025.final_state);
+    assert_eq!(a.model_number, b.model_number);
+    assert_eq!(a.age.to_bits(), b.age.to_bits());
+    assert_eq!(a.dt.to_bits(), b.dt.to_bits());
+    let vec_bits_eq = |u: &[f64], v: &[f64], name: &str| {
+        assert_eq!(u.len(), v.len(), "{name} length mismatch");
+        for (k, (&x, &y)) in u.iter().zip(v.iter()).enumerate() {
+            assert_eq!(x.to_bits(), y.to_bits(), "{name}[{k}] mismatch");
+        }
+    };
+    vec_bits_eq(&a.dm, &b.dm, "dm");
+    vec_bits_eq(&a.ln_t, &b.ln_t, "ln_t");
+    vec_bits_eq(&a.ln_rho, &b.ln_rho, "ln_rho");
+    vec_bits_eq(&a.ln_r, &b.ln_r, "ln_r");
+    vec_bits_eq(&a.lum, &b.lum, "lum");
+    assert_eq!(a.x.n_species(), b.x.n_species());
+    assert_eq!(a.x.n_zones(), b.x.n_zones());
+    for j in 0..a.x.n_species() {
+        for k in 0..a.x.n_zones() {
+            assert_eq!(
+                a.x.get(j, k).to_bits(),
+                b.x.get(j, k).to_bits(),
+                "x[{j},{k}] mismatch"
+            );
+        }
+    }
+}

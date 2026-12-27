@@ -758,8 +758,9 @@ pub struct MesaLimits {
     /// rotation, and a state that carries `j_rot` is refused.
     pub adjust_j_q: Option<crate::rotation::TryAdjustJq>,
     /// MESA's `doing_relax`: on while a relaxation evolves the model
-    /// (`relax.f90:4063`); `check_adjust_J_q` then sets no limit
-    /// (`timestep.f90:1949`; `#2225`).
+    /// (`relax.f90:4059,4140`); skips the `doing_relax`-guarded limits in
+    /// `timestep.f90` (`:1270`, `:1290`, `:1321`, `:1352`, `:1378`, `:1425`,
+    /// `:1949`, `:1969`; `#2225`).
     pub doing_relax: bool,
     /// `L_nuc / L_surf` of the try, written by the structure solve.
     lnuc_div_l: Option<Arc<AtomicU64>>,
@@ -1520,6 +1521,9 @@ impl MesaLimits {
 
     /// `check_dlgTeff_change` (`timestep.f90:1261-1278`).
     fn dlg_teff(&self, t: &Try) -> Ck {
+        if self.doing_relax {
+            return Ck::Set(0.0);
+        }
         let c = &self.controls;
         let (te, te0) = (teff(t.s1), teff(t.s0));
         if te0 <= 0.0 || te <= 0.0 {
@@ -1537,6 +1541,9 @@ impl MesaLimits {
 
     /// `check_dlgRho_cntr_change` (`timestep.f90:1415-1435`).
     fn dlg_rho_cntr(&self, t: &Try) -> Ck {
+        if self.doing_relax {
+            return Ck::Set(0.0);
+        }
         let c = &self.controls;
         let k = t.s1.n_zones() - 1;
         zero_first(check_change(
@@ -1569,6 +1576,9 @@ impl MesaLimits {
 
     /// `check_dlgT_cntr_change` (`timestep.f90:1369-1391`).
     fn dlg_t_cntr(&self, t: &Try) -> Ck {
+        if self.doing_relax {
+            return Ck::Set(0.0);
+        }
         let c = &self.controls;
         if c.delta_lgt_cntr_limit_only_after_near_zams {
             match self.before_zams(t) {
@@ -1590,6 +1600,9 @@ impl MesaLimits {
 
     /// `check_dlgT_max_change` (`timestep.f90:1311-1339`).
     fn dlg_t_max(&self, t: &Try) -> Ck {
+        if self.doing_relax {
+            return Ck::Set(0.0);
+        }
         let c = &self.controls;
         if c.delta_lgt_max_limit_lgt_min < 0.0 {
             return Ck::Set(0.0);
@@ -1616,6 +1629,9 @@ impl MesaLimits {
 
     /// `check_dlgT_max_at_high_T_change` (`timestep.f90:1342-1366`).
     fn dlg_t_max_high_t(&self, t: &Try) -> Ck {
+        if self.doing_relax {
+            return Ck::Set(0.0);
+        }
         let c = &self.controls;
         let gate = c.delta_lgt_max_at_high_t_limit_lgt_min;
         if gate < 0.0 || t.ln_t_max < gate * LN10 {
@@ -1634,6 +1650,9 @@ impl MesaLimits {
     /// `check_dYe_highT_change` (`timestep.f90:1281-1308`) with `ye = sum(X
     /// Z / A) / sum(X)`; upstream never skips this hard limit.
     fn dye_high_t(&self, t: &Try) -> Ck {
+        if self.doing_relax {
+            return Ck::Set(0.0);
+        }
         let (c, sp) = (&self.controls, &*self.species);
         let ye = |s: &State, k: usize| {
             let (mut a, mut b) = (0.0, 0.0);
@@ -1956,6 +1975,9 @@ impl MesaLimits {
 
     /// `check_delta_lgL` (`timestep.f90:1961-1987`), `L_surf` in Lsun.
     fn dlg_l(&self, t: &Try) -> Ck {
+        if self.doing_relax {
+            return Ck::Set(0.0);
+        }
         let c = &self.controls;
         let (l, l0) = (t.s1.lum[0] / L_SUN, t.s0.lum[0] / L_SUN);
         let d = if l < c.delta_lgl_limit_l_min || l0 <= 0.0 {
