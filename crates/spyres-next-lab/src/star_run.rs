@@ -411,6 +411,20 @@ pub fn run_with(
             (StarConfig::new(net, zbase, alpha), xc_stop)
         }
     };
+    match env
+        .word("STAR_EVAL_BACKOFF", &["first_model", "every_retry", "off"])?
+        .as_deref()
+    {
+        Some("every_retry") => {
+            cfg.eval_backoff = spyres_next_engine::EvalBackoff::EveryRetry;
+        }
+        Some("off") => {
+            cfg.eval_backoff = spyres_next_engine::EvalBackoff::Off;
+        }
+        _ => {
+            cfg.eval_backoff = spyres_next_engine::EvalBackoff::FirstModelRetry;
+        }
+    }
     // The capture's first model (`# first_model:` in its step dump; 1 when
     // absent): the run starts from its snapshot and the frozen schedule
     // from its step. When starting natively from a `.mod` or default ZAMS
@@ -1293,7 +1307,7 @@ pub fn run_with(
         };
         let _ = write!(steps_tsv, "\t{name}_{unit}");
     }
-    steps_tsv.push_str("\trow_ms\trow_guarded\trow_sampled\trow_sample_eps\trow_sample_micro\tstep_energy_err\tremap_dE_int\tremap_dE_grav\tremap_dm\tremap_dX\tnuc_struct_erg\tnuc_comp_erg\tpost_ms\trow_glc_calls\ttile_n\ttile_cpu_ms\ttile_wall_ms\tdiagnostics\n");
+    steps_tsv.push_str("\trow_ms\trow_guarded\trow_sampled\trow_sample_eps\trow_sample_micro\tstep_energy_err\tremap_dE_int\tremap_dE_grav\tremap_dm\tremap_dX\tnuc_struct_erg\tnuc_comp_erg\tpost_ms\trow_glc_calls\ttile_n\ttile_cpu_ms\ttile_wall_ms\teval_backoffs\tdiagnostics\n");
     let write_profile = |s: &spyres_next_engine::state::State,
                          force: bool,
                          brunt_n2_comp: Option<&[f64]>|
@@ -1654,10 +1668,11 @@ pub fn run_with(
                 write!(steps_tsv, "\t{:.3}\t{}", post * 1e3, rec.row_glc_calls);
             let _ = write!(
                 steps_tsv,
-                "\t{}\t{:.3}\t{:.3}",
+                "\t{}\t{:.3}\t{:.3}\t{}",
                 rec.tiles.count,
                 rec.tiles.cpu_s * 1e3,
-                rec.tiles.wall_s * 1e3
+                rec.tiles.wall_s * 1e3,
+                rec.eval_backoffs
             );
             let d: Vec<String> = spyres_next_star::diag::take()
                 .into_iter()
@@ -2087,6 +2102,11 @@ pub fn run_with(
         "redos {} (compare_to_target, do_one_utils.f90:1427-1446; among the hook rejections above, not failed solves)",
         res.redos
     );
+    let _ = writeln!(
+        txt,
+        "eval_backoffs {} (mode {:?})",
+        res.eval_backoffs, cfg.eval_backoff
+    );
     // The run record names the time error honestly (`#2226`): the change
     // measure is a next-step limit, so without the local-error estimate
     // there is no time error estimate at all.
@@ -2371,6 +2391,10 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_MESH_RATIO", Form::Flag),
     ("STAR_MESH_OPS", Form::Words(&["split", "merge", "both"])),
     ("STAR_MIN_D_MIX", Form::Real),
+    (
+        "STAR_EVAL_BACKOFF",
+        Form::Words(&["first_model", "every_retry", "off"]),
+    ),
     ("STAR_NEWTON", Form::Real),
     ("STAR_NEWTON_DEBUG", Form::Text),
     ("STAR_NEWTON_ROWS", Form::Flag),

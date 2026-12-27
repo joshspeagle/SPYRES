@@ -887,6 +887,7 @@ pub struct Engine<P: MathPolicy, R: Recipe<P>, E: Extras> {
     wasted: CostCounters,
     retries: RetryCounts,
     redos: u64,
+    eval_backoffs: u64,
     /// Each rolled-back try of the current step: its step (s) and cause,
     /// in order ([`Engine::step_rejections`]).
     step_rejections: Vec<(f64, RetryCause)>,
@@ -1019,6 +1020,7 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             wasted: CostCounters::default(),
             retries: RetryCounts::default(),
             redos: 0,
+            eval_backoffs: 0,
             step_rejections: Vec::new(),
             _policy: PhantomData,
         };
@@ -1286,6 +1288,12 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
     #[must_use]
     pub const fn redos(&self) -> u64 {
         self.redos
+    }
+
+    /// Recoverable Newton iterate evaluation back-offs so far over the run.
+    #[must_use]
+    pub const fn eval_backoffs(&self) -> u64 {
+        self.eval_backoffs
     }
 
     /// The confidence report so far: every step accepted with an error
@@ -2317,6 +2325,7 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             retrying,
             remap_term,
             structure_solves,
+            eval_backoffs,
             ..
         } = self;
         let Components {
@@ -2355,6 +2364,7 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
         let past = &past[..past.len() * usize::from(*structure_solves == 1)];
         let trust = remap_term.is_none() && !*retrying;
         newton.predicted(predict(integrator, past, trust, layout, dt, &mut x));
+        newton.eval_backoff_context(*retrying, work.steps == 0);
         let coupled_transport = coupled.then_some(&*transport);
         for i in 0..integrator.n_stages() {
             let stage = integrator.stage(i);
@@ -2383,13 +2393,15 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
                     products,
                     rows: &mut *rows,
                 };
-                newton.solve(
+                let res = newton.solve(
                     &mut system,
                     linear,
                     &mut x,
                     budget.tolerance(ErrorSource::Newton),
                     work,
-                )?
+                );
+                *eval_backoffs += newton.take_eval_backoffs();
+                res?
             };
             terms.push(outcome.error);
             history.push(x.clone());

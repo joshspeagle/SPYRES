@@ -207,6 +207,22 @@ pub struct NewtonOutcome {
     pub iterations: u32,
     /// The error left by stopping, for the budget.
     pub error: EstimatorTerm,
+    /// Recoverable iterate evaluation back-offs performed during this solve.
+    pub eval_backoffs: u64,
+}
+
+/// When [`ModularNewton`] retries a recoverable evaluation failure at a
+/// shortened iterate (`0.1 * dx`, then `0.01 * dx`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum EvalBackoff {
+    /// Never back off a failed iterate evaluation.
+    Off,
+    /// Back off only on retries of the run's first accepted step
+    /// (`retrying && work.steps == 0`).
+    #[default]
+    FirstModelRetry,
+    /// Back off on any retry (`retrying`).
+    EveryRetry,
 }
 
 /// A nonlinear solver over linear solver `L` (prototype `P-NEWTON`).
@@ -242,6 +258,17 @@ pub trait Newton<L: BlockTridiagonalSolver>: Component {
     /// there is no trusted prediction (`None`: first step, after a remesh
     /// or in a retry). Consumed by the next solve; the default ignores it.
     fn predicted(&mut self, _displacement: Option<f64>) {}
+
+    /// Supplies the retry and first-model context for the next solve's
+    /// evaluation back-off policy. Consumed by the next solve; the default
+    /// ignores it.
+    fn eval_backoff_context(&mut self, _retrying: bool, _first_model: bool) {}
+
+    /// Returns and clears the count of evaluation back-offs performed during
+    /// the last solve (including solves that returned `Err`).
+    fn take_eval_backoffs(&mut self) -> u64 {
+        0
+    }
 }
 
 /// The shared Newton loop, parameterised by its three policies.
@@ -255,6 +282,8 @@ pub struct ModularNewton<L: BlockTridiagonalSolver, T, U, G> {
     pub globalization: G,
     /// Iteration limit.
     pub max_iterations: u32,
+    /// Evaluation back-off policy for recoverable iterate failures.
+    pub eval_backoff: EvalBackoff,
     factor: Option<L::Factor>,
     /// Persistent storage: residual, correction, weights and matrix. The
     /// residual keeps every zone's rows across iterations, so a partial
@@ -262,9 +291,14 @@ pub struct ModularNewton<L: BlockTridiagonalSolver, T, U, G> {
     f: Vec<f64>,
     dx: Vec<f64>,
     w: Vec<f64>,
+    x_prev: Vec<f64>,
     jac: BlockTridiagonal,
     /// The prediction displacement for the next solve.
     prediction: Option<f64>,
+    /// Retry / first-model flags consumed by the next solve.
+    retry_ctx: Option<(bool, bool)>,
+    /// Evaluation back-offs performed during the last solve.
+    last_eval_backoffs: u64,
 }
 
 impl<L: BlockTridiagonalSolver, T, U, G> ModularNewton<L, T, U, G> {
@@ -280,13 +314,24 @@ impl<L: BlockTridiagonalSolver, T, U, G> ModularNewton<L, T, U, G> {
             reuse,
             globalization,
             max_iterations,
+            eval_backoff: EvalBackoff::FirstModelRetry,
             factor: None,
             f: Vec::new(),
             dx: Vec::new(),
             w: Vec::new(),
+            x_prev: Vec::new(),
             jac: BlockTridiagonal::zeros(0, 0),
             prediction: None,
+            retry_ctx: None,
+            last_eval_backoffs: 0,
         }
+    }
+
+    /// Sets the iterate evaluation back-off policy.
+    #[must_use]
+    pub const fn with_eval_backoff(mut self, mode: EvalBackoff) -> Self {
+        self.eval_backoff = mode;
+        self
     }
 
     /// Whether a factorization is held (for tests of the reuse policy).
@@ -380,13 +425,25 @@ where
             reuse,
             globalization,
             max_iterations,
+            eval_backoff,
             factor,
             f,
             dx,
             w,
+            x_prev,
             jac,
             prediction,
+            retry_ctx,
+            last_eval_backoffs,
         } = self;
+        *last_eval_backoffs = 0;
+        let (retrying, first_model) =
+            retry_ctx.take().unwrap_or((false, false));
+        let can_backoff = match *eval_backoff {
+            EvalBackoff::Off => false,
+            EvalBackoff::FirstModelRetry => retrying && first_model,
+            EvalBackoff::EveryRetry => retrying,
+        };
         let mut last: Option<IterationRecord> = None;
         let prediction = prediction.take();
         for iteration in 1..=*max_iterations {
@@ -398,9 +455,49 @@ where
                 None => ZoneSet::All,
                 Some(record) => reuse.zones(Some(record), nz),
             };
-            system
-                .evaluate(x, &zones, f, refresh.then_some(&mut *jac), work)
-                .map_err(|e| at_iterate(e, iteration))?;
+            if let Err(e) = system.evaluate(
+                x,
+                &zones,
+                f,
+                refresh.then_some(&mut *jac),
+                work,
+            ) {
+                let mut err = at_iterate(e, iteration);
+                if can_backoff && iteration > 1 && err.is_recoverable() {
+                    let mut recovered = false;
+                    for factor_step in [0.1_f64, 0.01_f64] {
+                        for ((xi, &xp), &di) in
+                            x.iter_mut().zip(x_prev.iter()).zip(dx.iter())
+                        {
+                            *xi = xp + factor_step * di;
+                        }
+                        *last_eval_backoffs += 1;
+                        match system.evaluate(
+                            x,
+                            &zones,
+                            f,
+                            refresh.then_some(&mut *jac),
+                            work,
+                        ) {
+                            Ok(()) => {
+                                recovered = true;
+                                break;
+                            }
+                            Err(e2) => {
+                                err = at_iterate(e2, iteration);
+                                if !err.is_recoverable() {
+                                    return Err(err);
+                                }
+                            }
+                        }
+                    }
+                    if !recovered {
+                        return Err(err);
+                    }
+                } else {
+                    return Err(err);
+                }
+            }
             work.record(WorkEvent::Residual, 1);
             if let Some(zone) = first_non_finite(f, block) {
                 return Err(SolveError::NonFinite { zone });
@@ -418,6 +515,10 @@ where
             }
             linear.solve(held, dx, work)?;
             let step_fraction = globalization.limit(system.layout(), x, dx);
+            if can_backoff {
+                x_prev.clear();
+                x_prev.extend_from_slice(x);
+            }
             for (xi, di) in x.iter_mut().zip(dx.iter()) {
                 *xi += di;
             }
@@ -448,6 +549,7 @@ where
                             source: ErrorSource::Newton,
                             value: termination.remaining_error(),
                         },
+                        eval_backoffs: *last_eval_backoffs,
                     })
                 }
                 Verdict::Diverged => {
@@ -467,6 +569,14 @@ where
 
     fn predicted(&mut self, displacement: Option<f64>) {
         self.prediction = displacement;
+    }
+
+    fn eval_backoff_context(&mut self, retrying: bool, first_model: bool) {
+        self.retry_ctx = Some((retrying, first_model));
+    }
+
+    fn take_eval_backoffs(&mut self) -> u64 {
+        std::mem::take(&mut self.last_eval_backoffs)
     }
 }
 
@@ -538,7 +648,185 @@ fn print_largest_correction(
 
 #[cfg(test)]
 mod tests {
-    use super::{normalize, ZoneSet};
+    use super::{
+        normalize, EvalBackoff, Globalization, IterationRecord, ModularNewton,
+        Newton, NonlinearSystem, ReusePolicy, Termination, Verdict, ZoneSet,
+    };
+    use crate::error::{LinearError, MicroError, SolveError};
+    use crate::state::{Layout, LayoutBuilder, StructVar, VarClass};
+    use spyres_next_num::{
+        BlockTridiagonal, BlockTridiagonalSolver, CostCounters,
+    };
+
+    #[derive(Debug)]
+    struct ScalarSolver;
+
+    impl BlockTridiagonalSolver for ScalarSolver {
+        type Factor = f64;
+
+        fn block_size(&self, n_vars: usize) -> usize {
+            n_vars
+        }
+
+        fn factor(
+            &mut self,
+            a: &BlockTridiagonal,
+            _work: &mut CostCounters,
+        ) -> Result<Self::Factor, LinearError> {
+            Ok(a.diag[0])
+        }
+
+        fn factor_into(
+            &mut self,
+            a: &BlockTridiagonal,
+            factor: &mut Self::Factor,
+            _work: &mut CostCounters,
+        ) -> Result<(), LinearError> {
+            *factor = a.diag[0];
+            Ok(())
+        }
+
+        fn solve(
+            &mut self,
+            factor: &Self::Factor,
+            rhs: &mut [f64],
+            _work: &mut CostCounters,
+        ) -> Result<(), LinearError> {
+            rhs[0] /= *factor;
+            Ok(())
+        }
+    }
+
+    struct TolStop(f64);
+    impl Termination for TolStop {
+        fn check(&mut self, record: &IterationRecord, tol: f64) -> Verdict {
+            self.0 = record.correction_norm;
+            if record.correction_norm <= tol {
+                Verdict::Converged
+            } else {
+                Verdict::Continue
+            }
+        }
+
+        fn remaining_error(&self) -> f64 {
+            self.0
+        }
+    }
+
+    struct Always;
+    impl ReusePolicy for Always {
+        fn refresh(
+            &mut self,
+            _last: Option<&IterationRecord>,
+            _have_factor: bool,
+        ) -> bool {
+            true
+        }
+    }
+
+    struct NoLimit;
+    impl Globalization for NoLimit {
+        fn limit(
+            &mut self,
+            _layout: &Layout,
+            _x: &[f64],
+            _dx: &mut [f64],
+        ) -> f64 {
+            1.0
+        }
+    }
+
+    /// 1-zone system `F(x) = x - 1.0` whose domain is `x >= x_min`; outside
+    /// it returns `domain_err`. At `x0 = 2.0`, `J = 0.5` on the first call so
+    /// the full step gives `dx = -2.0` (landing at `0.0`), while `0.1*dx`
+    /// lands at `1.8` and `0.01*dx` lands at `1.98`.
+    struct OvershootSystem {
+        layout: Layout,
+        x_min: f64,
+        root: f64,
+        domain_err: fn() -> SolveError,
+        converge_slope: f64,
+        calls: u32,
+    }
+
+    impl OvershootSystem {
+        fn new(
+            x_min: f64,
+            root: f64,
+            converge_slope: f64,
+            domain_err: fn() -> SolveError,
+        ) -> Self {
+            let mut b = LayoutBuilder::default();
+            b.push(VarClass::Structure(StructVar::LnT)).expect("push");
+            let layout = b.build(|n| n);
+            Self {
+                layout,
+                x_min,
+                root,
+                domain_err,
+                converge_slope,
+                calls: 0,
+            }
+        }
+    }
+
+    impl NonlinearSystem for OvershootSystem {
+        fn layout(&self) -> &Layout {
+            &self.layout
+        }
+
+        fn n_zones(&self) -> usize {
+            1
+        }
+
+        fn evaluate(
+            &mut self,
+            x: &[f64],
+            _zones: &ZoneSet,
+            f: &mut [f64],
+            jac: Option<&mut BlockTridiagonal>,
+            _work: &mut CostCounters,
+        ) -> Result<(), SolveError> {
+            self.calls += 1;
+            if x[0] < self.x_min {
+                return Err((self.domain_err)());
+            }
+            f[0] = x[0] - self.root;
+            if let Some(j) = jac {
+                j.diag[0] = if self.calls == 1 {
+                    self.converge_slope
+                } else {
+                    1.0
+                };
+            }
+            Ok(())
+        }
+
+        fn weights(&self, _x: &[f64], w: &mut [f64]) {
+            w[0] = 1.0;
+        }
+    }
+
+    fn out_of_domain() -> SolveError {
+        SolveError::Micro(MicroError::OutOfDomain {
+            provider: "test",
+            zone: 0,
+        })
+    }
+
+    fn unsupported() -> SolveError {
+        SolveError::Micro(MicroError::Unsupported {
+            provider: "test",
+            what: "fatal",
+        })
+    }
+
+    fn make_solver(
+        mode: EvalBackoff,
+    ) -> ModularNewton<ScalarSolver, TolStop, Always, NoLimit> {
+        ModularNewton::new(TolStop(0.0), Always, NoLimit, 10)
+            .with_eval_backoff(mode)
+    }
 
     #[test]
     fn zone_ranges_are_cut_sorted_and_merged_with_their_halos() {
@@ -555,5 +843,99 @@ mod tests {
         assert_eq!(out, vec![0..10]);
         ZoneSet::All.ranges_into(3, &mut out);
         assert_eq!(out, vec![0..3]);
+    }
+
+    #[test]
+    fn eval_backoff_modes_and_tenth_step_recovery() {
+        // x_min = 0.5: full step lands at 0.0 (fails), 0.1*dx lands at 1.8.
+        let run = |mode, retrying, first_model| {
+            let mut n = make_solver(mode);
+            n.eval_backoff_context(retrying, first_model);
+            let mut sys = OvershootSystem::new(0.5, 1.0, 0.5, out_of_domain);
+            let mut x = vec![2.0];
+            let mut w = CostCounters::default();
+            let res =
+                n.solve(&mut sys, &mut ScalarSolver, &mut x, 1e-10, &mut w);
+            (res, x[0], n.take_eval_backoffs())
+        };
+
+        assert!(run(EvalBackoff::Off, true, true).0.is_err());
+        assert!(run(EvalBackoff::FirstModelRetry, false, true).0.is_err());
+        assert!(run(EvalBackoff::FirstModelRetry, true, false).0.is_err());
+
+        let (ok1, x1, b1) = run(EvalBackoff::FirstModelRetry, true, true);
+        let o1 = ok1.expect("FirstModelRetry recovers on (true, true)");
+        assert!(b1 >= 1 && o1.eval_backoffs == b1);
+        assert!((x1 - 1.0).abs() <= 1e-10);
+
+        let (ok2, x2, b2) = run(EvalBackoff::EveryRetry, true, false);
+        let o2 = ok2.expect("EveryRetry recovers on (true, false)");
+        assert!(b2 >= 1 && o2.eval_backoffs == b2);
+        assert!((x2 - 1.0).abs() <= 1e-10);
+    }
+
+    #[test]
+    fn eval_backoff_tries_hundredth_then_fails_and_skips_unrecoverable() {
+        // root = 1.95, x0 = 2.0, slope = 0.025 -> dx = -2.0.
+        // x_min = 1.9: full -> 0.0 (fail), 0.1*dx -> 1.8 (fail),
+        // 0.01*dx -> 1.98 (ok) -> next step lands at root 1.95 (ok).
+        let mut n = make_solver(EvalBackoff::EveryRetry);
+        n.eval_backoff_context(true, false);
+        let mut sys = OvershootSystem::new(1.9, 1.95, 0.025, out_of_domain);
+        let mut x = vec![2.0];
+        let mut w = CostCounters::default();
+        let out = n
+            .solve(&mut sys, &mut ScalarSolver, &mut x, 1e-10, &mut w)
+            .expect("0.01*dx recovers");
+        assert_eq!(out.eval_backoffs, 2);
+        assert_eq!(n.take_eval_backoffs(), 2);
+        assert!((x[0] - 1.95).abs() <= 1e-10);
+
+        // x_min = 1.99: even 0.01*dx (1.98) fails -> Err, count == 2.
+        let mut n2 = make_solver(EvalBackoff::EveryRetry);
+        n2.eval_backoff_context(true, false);
+        let mut sys2 = OvershootSystem::new(1.99, 1.95, 0.025, out_of_domain);
+        let mut x2 = vec![2.0];
+        let mut w2 = CostCounters::default();
+        assert!(n2
+            .solve(&mut sys2, &mut ScalarSolver, &mut x2, 1e-10, &mut w2)
+            .is_err());
+        assert_eq!(n2.take_eval_backoffs(), 2);
+
+        // Unrecoverable error never triggers backoff.
+        let mut n3 = make_solver(EvalBackoff::EveryRetry);
+        n3.eval_backoff_context(true, false);
+        let mut sys3 = OvershootSystem::new(0.5, 1.0, 0.5, unsupported);
+        let mut x3 = vec![2.0];
+        let mut w3 = CostCounters::default();
+        assert!(matches!(
+            n3.solve(&mut sys3, &mut ScalarSolver, &mut x3, 1e-10, &mut w3),
+            Err(SolveError::Micro(MicroError::Unsupported { .. }))
+        ));
+        assert_eq!(n3.take_eval_backoffs(), 0);
+    }
+
+    #[test]
+    fn unchanged_path_is_bit_identical_across_modes() {
+        let mut results = Vec::new();
+        for mode in [
+            EvalBackoff::Off,
+            EvalBackoff::FirstModelRetry,
+            EvalBackoff::EveryRetry,
+        ] {
+            let mut n = make_solver(mode);
+            n.eval_backoff_context(true, true);
+            let mut sys = OvershootSystem::new(-10.0, 1.0, 0.5, out_of_domain);
+            let mut x = vec![2.0];
+            let mut w = CostCounters::default();
+            let out = n
+                .solve(&mut sys, &mut ScalarSolver, &mut x, 1e-10, &mut w)
+                .expect("converges");
+            assert_eq!(out.eval_backoffs, 0);
+            assert_eq!(n.take_eval_backoffs(), 0);
+            results.push((x[0].to_bits(), out.iterations, w));
+        }
+        assert_eq!(results[0], results[1]);
+        assert_eq!(results[1], results[2]);
     }
 }

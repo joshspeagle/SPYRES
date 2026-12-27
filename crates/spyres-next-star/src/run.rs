@@ -1436,6 +1436,8 @@ pub struct StepRecord {
     pub burn_scheme: Option<&'static str>,
     /// Wall time spent in `eval_eps_mdot` for the accepted try (`ms`).
     pub eps_mdot_ms: f64,
+    /// Recoverable Newton iterate evaluation back-offs during this step.
+    pub eval_backoffs: u64,
 }
 
 /// The step's [`Ledger`] in the total-energy form: the state `cur` with its
@@ -1568,6 +1570,8 @@ pub struct RunOutput {
     /// (`do_one_utils.f90:1427-1446`); counted among the hook rejections
     /// of [`Self::retries`] too, and not a failed solve.
     pub redos: u64,
+    /// Total recoverable Newton iterate evaluation back-offs over the run.
+    pub eval_backoffs: u64,
     /// What the case hooks' `extras_after_evolve` reported
     /// ([`crate::hooks::StarHooks::after_evolve`]); `None` without hooks
     /// or when they report nothing.
@@ -2752,6 +2756,7 @@ pub(crate) fn evolve_core(
             engine.set_mass_rate(rate)?;
         }
         let before = *engine.work();
+        let backoffs0 = engine.eval_backoffs();
         let prev = engine.state().clone();
         let generation = mesh_generation.load(Ordering::Acquire);
         let t0 = Instant::now();
@@ -2837,6 +2842,7 @@ pub(crate) fn evolve_core(
                 .as_ref()
                 .and_then(|s| s.lock().ok().and_then(|mut g| g.take())),
             eps_mdot_ms: 0.0,
+            eval_backoffs: engine.eval_backoffs() - backoffs0,
         };
         let eps_mdot_step = mesh
             .eps_mdot
@@ -3073,6 +3079,7 @@ pub(crate) fn evolve_core(
         moved_cells: engine.moved_cells(),
         startup,
         redos,
+        eval_backoffs: engine.eval_backoffs(),
         ending,
         smooth_blur_bypassed: micro.eos.smooth_blur_bypassed(),
         brunt_n2_comp,
