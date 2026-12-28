@@ -338,7 +338,7 @@ pub fn table_eval_at(
     };
     // MESA's switch of `s% tau_base` (`atm_support.f90:530-566`).
     let tau_base = if w.beta == 0.0 {
-        s.off_table.relation.tau_base()
+        s.off_table.tau_base
     } else {
         s.table.tau_base()
     };

@@ -296,6 +296,7 @@ impl StarHooks for Driver<'_> {
             mass_change_msun_yr: edit.mass_change_msun_yr,
             live: edit.live,
             t_tau_relation: None,
+            t_tau_opacity: None,
         };
         let end = match action {
             RelaxAction::KeepGoing
@@ -442,6 +443,12 @@ fn relax_config(
     if matches!(c.conv.option, MltOption::Tdc(_)) {
         c.conv.option = MltOption::Cox;
         swapped.push("MLT_option TDC -> Cox (relax.f90:86-88)".to_owned());
+    }
+    // The face work option acts only in the total-energy form; a relax in
+    // another form (its own or the one swapped in above) takes MESA's end
+    // pressure (`#2398`).
+    if c.energy_form != crate::physics::EnergyForm::TotalEnergy {
+        c.total_work = crate::physics::TotalWork::EndPressure;
     }
     (c, swapped)
 }

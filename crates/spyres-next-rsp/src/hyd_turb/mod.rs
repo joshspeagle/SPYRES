@@ -37,7 +37,7 @@ use turb::{calc_chi, calc_eq, calc_pturb, calc_source_sink, check_omega};
 pub fn eval_vars(
     state: &mut RspState,
     micro: &RspMicro,
-    _params: &RspParams,
+    params: &RspParams,
     dc: &DerivedConsts,
     ws: &mut RspWorkspace,
     iter: usize,
@@ -108,7 +108,7 @@ pub fn eval_vars(
         calc_pii_face(state, dc, &mut ws.hyd, i);
         calc_pvsc(state, dc, &mut ws.hyd, i);
     }
-    if iter == 1 {
+    if iter == 1 && params.do_check_omega {
         for i in i_lo..=i_hi {
             check_omega(state, dc, &mut ws.hyd, i)?;
         }

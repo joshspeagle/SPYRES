@@ -1501,7 +1501,11 @@ impl StarConfig {
     ) -> Option<crate::surface_solve::AtmMicro> {
         let t = self.surface.t_tau()?;
         if t.opacity == crate::surface::TTauOpacity::Fixed {
-            return None;
+            // Unread under 'fixed', but at hand for a run whose hook
+            // changes the opacity choice ([`crate::irradiation::LiveValues`]).
+            return eos.fast().cloned().map(|fast| {
+                crate::surface_solve::AtmMicro::new(fast, kap.clone())
+            });
         }
         let fast = eos.fast().cloned().unwrap_or_else(|| {
             panic!(
@@ -1889,6 +1893,7 @@ impl StarConfig {
                         Some(crate::photosphere::TTauGradr {
                             relation: s.relation,
                             tau_factor: s.tau_factor,
+                            tau_base: s.tau_base,
                             live: self.live.clone(),
                         })
                     }

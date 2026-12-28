@@ -36,7 +36,7 @@ const T_TAU_GRADR: Declaration = Declaration {
 /// The case's own `q(tau)` of each relation
 /// (`src/run_star_extras.f90:220-246`), which for `Trampedach_solar` is
 /// a fit of its own, not the atmosphere module's.
-fn q(relation: TTauRelation, tau: f64) -> f64 {
+pub(crate) fn q(relation: TTauRelation, tau: f64) -> f64 {
     match relation {
         TTauRelation::Eddington => 2.0 / 3.0,
         TTauRelation::SolarHopf => {
@@ -61,7 +61,7 @@ fn q(relation: TTauRelation, tau: f64) -> f64 {
 }
 
 /// The next relation of the cycle (`src/run_star_extras.f90:132-146`).
-fn next(relation: TTauRelation) -> TTauRelation {
+pub(crate) fn next(relation: TTauRelation) -> TTauRelation {
     match relation {
         TTauRelation::Eddington => TTauRelation::SolarHopf,
         TTauRelation::SolarHopf => TTauRelation::KrishnaSwamy,
@@ -89,13 +89,16 @@ pub struct TTauGradr {
     target: f64,
     relation: TTauRelation,
     tau_factor: f64,
+    /// MESA's `tau_base`, the starting relation's
+    /// ([`spyres_next_star::surface::TTau::tau_base`]).
+    tau_base: f64,
     /// `T_rms` of each accepted model (K), with its relation.
     pub t_rms: Vec<(u64, TTauRelation, f64)>,
     /// `failed`: some model's `T_rms` above `x_ctrl(1)`.
     pub failed: bool,
 }
 
-fn text(values: &dyn CaseValues, name: &str) -> Option<String> {
+pub(crate) fn text(values: &dyn CaseValues, name: &str) -> Option<String> {
     values
         .value(name)
         .filter(|v| v != "(default)" && v != "(unset)")
@@ -138,6 +141,7 @@ impl TTauGradr {
             target,
             relation,
             tau_factor,
+            tau_base: relation.tau_base(),
             t_rms: Vec::new(),
             failed: false,
         })
@@ -162,14 +166,12 @@ impl StarHooks for TTauGradr {
         let tau = spyres_next_star::photosphere::tau::<Exact>(
             s,
             kap,
-            self.relation,
-            self.tau_factor,
+            (self.tau_factor, self.tau_base),
         )?;
         let teff = spyres_next_star::photosphere::teff::<Exact>(
             s,
             kap,
-            self.relation,
-            self.tau_factor,
+            (self.tau_factor, self.tau_base),
         );
         let (mut sum, mut n) = (0.0, 0_u32);
         for k in 1..s.n_zones() {

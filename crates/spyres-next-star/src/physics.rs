@@ -234,7 +234,7 @@ pub enum EnergyForm {
 }
 
 /// The work through a face in [`EnergyForm::TotalEnergy`] (lab, `#2398`).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub enum TotalWork {
     /// The end pressure over `4 pi r^2 dr` (MESA's backward Euler).
     #[default]
@@ -243,9 +243,26 @@ pub enum TotalWork {
     /// `4 pi (r^2 + r r_start + r_start^2) dr / 3` (a departure; control
     /// for [`TotalWork::TimeCentred`]).
     SweptVolume,
-    /// `0.5 (P + P_start)` over the volume swept (a departure): second
-    /// order in the step for the work of a steady compression.
-    TimeCentred,
+    /// `theta P + (1 - theta) P_start` over the volume swept (a
+    /// departure): at `theta = 0.5` second order in the step for the work
+    /// of a steady compression; above it, first order with
+    /// `(theta - 0.5) / 0.5` of the end pressure's error, and damped.
+    TimeCentred {
+        /// The end pressure's weight, in `[0.5, 1]`.
+        theta: f64,
+    },
+}
+
+impl TotalWork {
+    /// The start pressure's weight `1 - theta` under
+    /// [`TotalWork::TimeCentred`]; `None` otherwise.
+    #[must_use]
+    pub fn start_share(self) -> Option<f64> {
+        match self {
+            Self::TimeCentred { theta } => Some(1.0 - theta),
+            _ => None,
+        }
+    }
 }
 
 /// Time discretisation of the energy equation's `e`, `pe` and work terms
@@ -906,9 +923,10 @@ struct TotalConst {
     dt: f64,
     /// [`TimeScheme::Bdf2`] constants (`None`: backward Euler).
     bdf: Option<BdfZone>,
-    /// Start-of-step pressures (dyn cm^-2) at the outer and inner face
-    /// for [`TotalWork::TimeCentred`]; `None`: the end pressure.
-    p_face_start: Option<(f64, f64)>,
+    /// The start pressure's weight and the start-of-step pressures
+    /// (dyn cm^-2) at the outer and inner face for
+    /// [`TotalWork::TimeCentred`]; `None`: the end pressure.
+    p_face_start: Option<(f64, f64, f64)>,
     /// Whether the work is over the volume swept (any [`TotalWork`] but
     /// [`TotalWork::EndPressure`]).
     swept: bool,
@@ -1363,9 +1381,12 @@ fn total_energy_terms<R: Real>(
             c(alfa) * p + c(1.0 - alfa) * lp.exp()
         }
     };
-    let w_out =
-        face_work(p_face, r, z.r_start, (z.swept, z.p_face_start.map(|p| p.0)))
-            / c(z.dt);
+    let w_out = face_work(
+        p_face,
+        r,
+        z.r_start,
+        (z.swept, z.p_face_start.map(|p| (p.0, p.1))),
+    ) / c(z.dt);
     let mut dpe = c(0.5 * G * z.m_face) * dr / (r * c(z.r_start));
     let mut w_in = c(0.0);
     if let Some((lp_in, lr_in)) = inn {
@@ -1377,7 +1398,7 @@ fn total_energy_terms<R: Real>(
             p_face_in,
             r_in,
             z.r_start_in,
-            (z.swept, z.p_face_start.map(|p| p.1)),
+            (z.swept, z.p_face_start.map(|p| (p.0, p.2))),
         ) / c(z.dt);
         dpe = dpe + c(0.5 * G * z.m_in) * dr_in / (r_in * c(z.r_start_in));
     }
@@ -1388,13 +1409,14 @@ fn total_energy_terms<R: Real>(
 /// moving from `r_start` to `r` (cm): `p 4 pi r^2 (r - r_start)` (backward
 /// Euler, MESA); with `swept`, over the volume swept,
 /// `4 pi (r^2 + r r_start + r_start^2) (r - r_start) / 3`, at `p` or, with
-/// the start pressure `p_start`, at `0.5 (p + p_start)` ([`TotalWork`]).
+/// the start pressure's weight `s` and the start pressure in `p_start`, at
+/// `(1 - s) p + s p_start` ([`TotalWork`]).
 #[inline]
 fn face_work<R: Real>(
     p: R,
     r: R,
     r_start: f64,
-    (swept, p_start): (bool, Option<f64>),
+    (swept, p_start): (bool, Option<(f64, f64)>),
 ) -> R {
     let c = R::cst;
     let dr = r - c(r_start);
@@ -1405,7 +1427,7 @@ fn face_work<R: Real>(
         c(FOUR_PI / 3.0) * (r * r + r * c(r_start) + c(r_start * r_start)) * dr;
     match p_start {
         None => p * vol,
-        Some(ps) => c(0.5) * (p + c(ps)) * vol,
+        Some((share, ps)) => (c(1.0 - share) * p + c(share * ps)) * vol,
     }
 }
 
@@ -1480,7 +1502,7 @@ pub fn surface_work_with(
         Plain::new(p0),
         Plain::new(r0),
         r0_start,
-        (true, (work == TotalWork::TimeCentred).then_some(p0_start)),
+        (true, work.start_share().map(|s| (s, p0_start))),
     )
     .val()
         / dt
@@ -1605,7 +1627,7 @@ fn total_zone(
     let nz = dm.len();
     TotalConst {
         swept: work != TotalWork::EndPressure,
-        p_face_start: (work == TotalWork::TimeCentred).then(|| {
+        p_face_start: work.start_share().map(|share| {
             let p = p_start;
             let out = if k > 0 {
                 let alfa = dm[k - 1] / (dm[k - 1] + dm[k]);
@@ -1619,7 +1641,7 @@ fn total_zone(
             } else {
                 0.0
             };
-            (out, inn)
+            (share, out, inn)
         }),
         bdf: bdf.map(|t| BdfZone {
             a: t.a,
@@ -2549,6 +2571,40 @@ impl StarStructure {
         Ok(())
     }
 
+    /// [`Self::zone_const`] with the photosphere and the `T_tau` gradient
+    /// factor of `trial` on its opacities `derived` ([`Self::phot_profile`]):
+    /// at zone 0 the photosphere's radius ratio and the atmosphere formed
+    /// at it, and at each face `1 + q'(tau)` on the gradient factor.
+    fn zone_const_phot<P: MathPolicy>(
+        &self,
+        dt: f64,
+        trial: &State,
+        derived: &Derived,
+        k: usize,
+    ) -> ZoneConst {
+        let mut z = self.zone_const(dt, trial, k);
+        if let Some(ph) = self.phot_profile::<P>(trial, &derived.kap.kap.val) {
+            if k == 0 {
+                z.phot = ph.ratio;
+                if self.phot_inside() {
+                    z.atm = self.atmosphere(trial, ph.ratio);
+                }
+            }
+            if let Some(g) = ph.gradr.get(k) {
+                // MESA's `ft_rot / fp_rot * gradr_factor(k)`
+                // (`turb_info.f90:126`).
+                z.gradr_factor *= g;
+            }
+        }
+        z
+    }
+
+    /// Whether the photosphere lies inside the model: a `T_tau` boundary
+    /// (not a table's) with `tau_factor < 1`.
+    fn phot_inside(&self) -> bool {
+        matches!(self.surface, Surface::TTau(s) if s.tau_factor < 1.0)
+    }
+
     /// [`Self::zone_const`] inside a Newton solve: with velocities, the
     /// change of `ln r` over the step at the zone's faces from the iterate
     /// and its low parts ([`VelZone::dln`]).
@@ -2557,19 +2613,8 @@ impl StarStructure {
         ctx: &AssemblyCtx<'_, E>,
         k: usize,
     ) -> ZoneConst {
-        let mut z = self.zone_const(ctx.dt, ctx.trial, k);
-        if let Some(ph) =
-            self.phot_profile::<P>(ctx.trial, &ctx.derived.kap.kap.val)
-        {
-            if k == 0 {
-                z.phot = ph.ratio;
-            }
-            if let Some(g) = ph.gradr.get(k) {
-                // MESA's `ft_rot / fp_rot * gradr_factor(k)`
-                // (`turb_info.f90:126`).
-                z.gradr_factor *= g;
-            }
-        }
+        let mut z =
+            self.zone_const_phot::<P>(ctx.dt, ctx.trial, ctx.derived, k);
         if let Some(vz) = z.vel.as_mut() {
             let nb = ctx.layout.block_size();
             let off = ctx.layout.offset(VarClass::Structure(StructVar::LnR));
@@ -2604,6 +2649,9 @@ impl StarStructure {
                 if let Some(r) = v.t_tau_relation {
                     t.relation = r;
                 }
+                if let Some(o) = v.t_tau_opacity {
+                    t.opacity = o;
+                }
             }
             // MESA stops a table run with `tau_factor /= 1`
             // (`atm_support.f90:487-490`), and the grey boundary has none:
@@ -2632,9 +2680,7 @@ impl StarStructure {
     fn need_p_start(&self) -> bool {
         match self.energy_form {
             EnergyForm::LocalWork => self.time_centered_local_work,
-            EnergyForm::TotalEnergy => {
-                self.total_work == TotalWork::TimeCentred
-            }
+            EnergyForm::TotalEnergy => self.total_work.start_share().is_some(),
             EnergyForm::EpsGrav => false,
         }
     }
@@ -2697,8 +2743,10 @@ impl StarStructure {
             kap_start_surface: self.kap_start_surface,
             surface_half_cell: self.surface_half_cell,
             surface: self.surface,
-            atm: if k == 0 {
-                self.atmosphere(trial)
+            // Below `tau_factor` 1 the atmosphere is formed at the
+            // photosphere ([`Self::zone_const_phot`]).
+            atm: if k == 0 && !self.phot_inside() {
+                self.atmosphere(trial, 1.0)
             } else {
                 ZoneAtm::default()
             },
@@ -2739,7 +2787,8 @@ impl StarStructure {
         }
         let key: Vec<u64> = [
             s.tau_factor,
-            s.relation.tau_base(),
+            s.tau_base,
+            f64::from(s.relation as u8),
             f64::from(u8::from(self.t_tau_gradr_factor)),
             trial.inner.r,
             trial.inner.m,
@@ -2763,7 +2812,7 @@ impl StarStructure {
             trial,
             kap,
             s.relation,
-            s.tau_factor,
+            (s.tau_factor, s.tau_base),
             self.t_tau_gradr_factor,
         )
         .unwrap_or_else(|_| crate::photosphere::PhotProfile {
@@ -2861,7 +2910,7 @@ impl StarStructure {
                     _ => None,
                 }
             }
-            _ => self.surface.t_tau().map(|t| t.relation.tau_base()),
+            _ => self.surface.t_tau().map(|t| t.tau_base),
         }
     }
 
@@ -2869,7 +2918,7 @@ impl StarStructure {
     /// outside the rows (none under the grey boundary or a `'fixed'`
     /// `T_tau` atmosphere), once per surface state: the last answer is
     /// kept with its inputs.
-    fn atmosphere(&self, trial: &State) -> ZoneAtm {
+    fn atmosphere(&self, trial: &State, phot: f64) -> ZoneAtm {
         use crate::surface::TTauOpacity;
         use crate::surface_solve::{iterated, varying, OuterCell};
         let Some(s) = self.surface.t_tau().copied() else {
@@ -2898,7 +2947,14 @@ impl StarStructure {
             trial.ln_rho[0],
             trial.ln_t[0],
             self.kap_start_surface,
+            phot,
+            s.tau_factor,
+            s.tau_base,
+            f64::from(s.relation as u8),
         ]
+        .into_iter()
+        .chain(opacity_key(s.opacity))
+        .collect::<Vec<f64>>()
         .iter()
         .chain(&xa)
         .map(|v| v.to_bits())
@@ -2943,7 +2999,7 @@ impl StarStructure {
                         tau,
                         (errtol, max_iters),
                         lum_atm,
-                        ln_r,
+                        (ln_r, phot),
                         m,
                         &cell,
                     )
@@ -2955,7 +3011,7 @@ impl StarStructure {
                         tau,
                         (errtol, max_steps),
                         lum_atm,
-                        ln_r,
+                        (ln_r, phot),
                         m,
                         &cell,
                     )
@@ -3391,7 +3447,7 @@ impl StarStructure {
         };
         (0..nz)
             .map(|k| {
-                let z = self.zone_const(dt, trial, k);
+                let z = self.zone_const_phot::<P>(dt, trial, derived, k);
                 zone_rows(
                     &z,
                     (k > 0).then(|| cells.plain::<P>(k - 1)),
@@ -3435,7 +3491,8 @@ impl StarStructure {
         };
         (1..nz)
             .map(|k| {
-                let z = self.zone_const(self.dt_try, trial, k);
+                let z =
+                    self.zone_const_phot::<P>(self.dt_try, trial, derived, k);
                 let (out, own) = (cells.plain::<P>(k - 1), cells.plain::<P>(k));
                 let face = face_in(
                     &out,
@@ -3501,7 +3558,7 @@ impl StarStructure {
             net: None,
         };
         let own = cells.plain::<P>(0);
-        let z = self.zone_const(self.dt_try, trial, 0);
+        let z = self.zone_const_phot::<P>(self.dt_try, trial, derived, 0);
         let face = surface_face_in(
             &z,
             &own,
@@ -4313,6 +4370,32 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
             self.accrete_total,
             products.mass_map.as_ref(),
         );
+        if let Some(share) = self.total_work.start_share() {
+            if !(0.0..=0.5).contains(&share) {
+                return Err(EngineError::Component {
+                    component: "star-structure",
+                    message: format!(
+                        "time-centred work needs the end pressure's weight in \
+                         [0.5, 1], got {}",
+                        1.0 - share
+                    ),
+                });
+            }
+        }
+        if self.total_work != TotalWork::EndPressure
+            && self.energy_form != EnergyForm::TotalEnergy
+        {
+            // The face work exists only in the total-energy form: in a
+            // step of another form the option would do nothing.
+            return Err(EngineError::Component {
+                component: "star-structure",
+                message: format!(
+                    "the face work {:?} applies only to the total-energy \
+                     form; this step takes {:?} (asked {asked:?})",
+                    self.total_work, self.energy_form
+                ),
+            });
+        }
         (self.rot_fp, self.rot_gradr) = self.held_rotation::<P>(trial)?;
         self.dt_try = dt;
         self.sticky.start_solve(&self.ln_t_start, nz);
@@ -5040,7 +5123,7 @@ impl<P: MathPolicy> Physics<P> for StarStructure {
             }
         }
         if self.time_centered_local_work
-            || self.total_work == TotalWork::TimeCentred
+            || self.total_work.start_share().is_some()
         {
             let ln_p = &derived.eos.ln_p;
             self.p_held.resize(nz, 0.0);
@@ -5144,6 +5227,21 @@ impl<P: MathPolicy> Physics<P> for StarStructure {
                 fields.set(crate::conv_speed::MLT_VC, RemapPolicy::FacePoint, v)
             }
             None => Ok(()),
+        }
+    }
+}
+
+/// The opacity choice of a `T_tau` boundary with its controls, as numbers
+/// for a memo key.
+fn opacity_key(o: crate::surface::TTauOpacity) -> [f64; 3] {
+    use crate::surface::TTauOpacity;
+    match o {
+        TTauOpacity::Fixed => [0.0; 3],
+        TTauOpacity::Iterated { errtol, max_iters } => {
+            [1.0, errtol, f64::from(max_iters)]
+        }
+        TTauOpacity::Varying { errtol, max_steps } => {
+            [2.0, errtol, f64::from(max_steps)]
         }
     }
 }
@@ -5305,7 +5403,11 @@ mod energy_form_tests {
             let r = Exact::exp(ln_r[k]);
             0.5 * G * m[k] * (r - r0[k]) / (r * r0[k])
         };
-        for mode in [TotalWork::SweptVolume, TotalWork::TimeCentred] {
+        for mode in [
+            TotalWork::SweptVolume,
+            TotalWork::TimeCentred { theta: 0.5 },
+            TotalWork::TimeCentred { theta: 0.6 },
+        ] {
             let rates = total_energy_rates(
                 &dm,
                 &ln_r,
@@ -5324,8 +5426,8 @@ mod energy_form_tests {
                 }
                 let r = Exact::exp(ln_r[k]);
                 let pw = match mode {
-                    TotalWork::TimeCentred => {
-                        0.5 * (face_p(&p, k) + face_p(&ps, k))
+                    TotalWork::TimeCentred { theta } => {
+                        theta * face_p(&p, k) + (1.0 - theta) * face_p(&ps, k)
                     }
                     _ => face_p(&p, k),
                 };
@@ -5382,7 +5484,8 @@ mod energy_form_tests {
             [
                 TotalWork::EndPressure,
                 TotalWork::SweptVolume,
-                TotalWork::TimeCentred,
+                TotalWork::TimeCentred { theta: 0.5 },
+                TotalWork::TimeCentred { theta: 0.6 },
             ]
             .map(|w| (k, w))
         }) {

@@ -194,8 +194,8 @@ pub fn steps_of(state: &State, dt: f64) -> Vec<Option<TdcStep>> {
 
 /// MESA's `interp_pm` slopes (`interp_1d/private/interp_1d_pm.f90`,
 /// `mk_pmcub`, `nx >= 5`) at nodes `x` (strictly increasing) of values
-/// `f`.
-fn pm_slopes(x: &[f64], f: &[f64]) -> Vec<f64> {
+/// `f`; also MESA's `mk_pmcub4` at four nodes.
+pub(crate) fn pm_slopes(x: &[f64], f: &[f64]) -> Vec<f64> {
     let n = x.len();
     let h: Vec<f64> = (0..n - 1).map(|i| x[i + 1] - x[i]).collect();
     let s: Vec<f64> = (0..n - 1).map(|i| (f[i + 1] - f[i]) / h[i]).collect();

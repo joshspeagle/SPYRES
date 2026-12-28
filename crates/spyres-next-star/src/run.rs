@@ -375,8 +375,8 @@ impl Micro {
             self.accrete_total,
             map,
         ) == crate::physics::EnergyForm::TotalEnergy;
-        let centered_total = total_form
-            && self.total_work == crate::physics::TotalWork::TimeCentred;
+        let centered_total =
+            total_form && self.total_work.start_share().is_some();
         let mut p0: Option<Vec<f64>> =
             if (!total_form && self.time_centered_local_work) || centered_total
             {
@@ -3217,6 +3217,24 @@ pub fn guard_inner_boundary(
     Ok(())
 }
 
+/// The run's `T_tau` boundary as it stands, with the values a hook
+/// changed ([`crate::irradiation::LiveValues`]); `None` for another
+/// boundary.
+fn live_t_tau(cfg: &StarConfig) -> Option<crate::surface::TTau> {
+    let mut t = *cfg.surface.t_tau()?;
+    if let Some(l) = cfg.live.as_ref() {
+        let v = l.get();
+        t.tau_factor = v.tau_factor;
+        if let Some(r) = v.t_tau_relation {
+            t.relation = r;
+        }
+        if let Some(o) = v.t_tau_opacity {
+            t.opacity = o;
+        }
+    }
+    Some(t)
+}
+
 /// [`evolve_hooked`]; with `relax`, as MESA's relax loop runs it
 /// (`relax.f90:3905-4286`): none of the run's stop conditions, since the
 /// relax `check_model` calls only `do_bare_bones_check_model`
@@ -3250,6 +3268,14 @@ pub(crate) fn evolve_core(
     let t_micro = Instant::now();
     cfg.validate_eps_mdot()?;
     let micro = Micro::new(cfg)?;
+    // The atmosphere's microphysics for a hook's pulsation data
+    // ([`crate::pulse_atm`]).
+    let atm_micro =
+        cfg.surface.t_tau().and_then(|_| {
+            micro.eos.fast().cloned().map(|f| {
+                crate::surface_solve::AtmMicro::new(f, micro.kap.clone())
+            })
+        });
     if cfg.op_mono.as_ref().is_some_and(|c| c.is_mombarg())
         && start.n_zones() > 0
     {
@@ -3572,11 +3598,10 @@ pub(crate) fn evolve_core(
         )?;
         rec.row_glc_calls = row_glc_calls;
         if let crate::surface::Surface::TTau(s) = &cfg.surface {
-            let (relation, tau_factor) =
-                cfg.live.as_ref().map_or((s.relation, s.tau_factor), |l| {
-                    let v = l.get();
-                    (v.t_tau_relation.unwrap_or(s.relation), v.tau_factor)
-                });
+            let tau_factor = cfg
+                .live
+                .as_ref()
+                .map_or(s.tau_factor, |l| l.get().tau_factor);
             if tau_factor < 1.0 {
                 // MESA's `log_Teff`, `safe_log10(s% Teff)` with `Teff` at
                 // the photosphere inside the model (`history.f90:1699-1700`).
@@ -3584,8 +3609,7 @@ pub(crate) fn evolve_core(
                     crate::photosphere::teff::<Exact>(
                         engine.state(),
                         &cur_eval.0.kap.kap.val,
-                        relation,
-                        tau_factor,
+                        (tau_factor, s.tau_base),
                     )
                     .max(1e-99),
                 );
@@ -3676,6 +3700,20 @@ pub(crate) fn evolve_core(
             .or_else(|| stop_reason(cfg, steps.len(), max_steps));
         let mut edit = crate::hooks::StepEdit::default();
         if let Some(h) = hooks.as_deref_mut() {
+            let pulse_fn = |b: &crate::pulse_atm::AtmBuild| {
+                let (Some(t), Some(m)) = (live_t_tau(cfg), atm_micro.as_ref())
+                else {
+                    return Err("pulsation data with the atmosphere needs a                                 T_tau boundary and the fast EOS"
+                        .to_owned());
+                };
+                crate::pulse_atm::pulse_atm(
+                    m,
+                    &t,
+                    engine.state(),
+                    (&cur_eval.0.eos.ln_p.val, &cur_eval.0.kap.kap.val),
+                    b,
+                )
+            };
             let view = crate::hooks::FinishView {
                 state: engine.state(),
                 species: &micro.net.species,
@@ -3683,6 +3721,7 @@ pub(crate) fn evolve_core(
                 net: &cur_eval.1,
                 row: &row,
                 report: &report,
+                pulse: Some(crate::pulse_atm::PulseSource(&pulse_fn)),
             };
             let checked = if built_in.is_none() {
                 h.check_model(&view).map_err(StarError::Hook)?
@@ -3723,10 +3762,17 @@ pub(crate) fn evolve_core(
                 }
             }
         }
-        if let Some(r) = edit.t_tau_relation {
+        if edit.t_tau_relation.is_some() || edit.t_tau_opacity.is_some() {
             match (&cfg.live, &cfg.surface) {
                 (Some(live), crate::surface::Surface::TTau(_)) => {
-                    live.update(|l| l.t_tau_relation = Some(r));
+                    live.update(|l| {
+                        if let Some(r) = edit.t_tau_relation {
+                            l.t_tau_relation = Some(r);
+                        }
+                        if let Some(o) = edit.t_tau_opacity {
+                            l.t_tau_opacity = Some(o);
+                        }
+                    });
                 }
                 _ => {
                     return Err(StarError::Hook(

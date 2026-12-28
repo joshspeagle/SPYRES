@@ -2,13 +2,15 @@
 //! Settings that act only on output, or only under a switch the case
 //! leaves off (`#2225`, the 12M keys, patch A).
 //!
-//! - `pulse_data_format` names the format of pulse data files, which MESA
-//!   writes only with `write_pulse_data_with_profile`
+//! - `pulse_data_format` and `add_atmosphere_to_pulse_data` configure pulse
+//!   data files, which MESA writes only with `write_pulse_data_with_profile`
 //!   (`star/private/profile.f90:675-680`), at
 //!   `save_pulse_data_for_model_number` or with
 //!   `save_pulse_data_when_terminate` (`star/job/run_star_support.f90:
 //!   793-794, 1283-1286`). With all three off it is inert; with any on it
-//!   is output the run does not write.
+//!   is output the run does not write. A case's extras that write pulse
+//!   data themselves pass these to `star_export_pulse_data`, and its hook
+//!   reads them from the case's values.
 //! - The `superad_reduction_*` settings are read only in
 //!   `set_superad_reduction`, called only under `use_superad_reduction`
 //!   (`star/private/turb_support.f90:346, 381, 448-453`). With the switch
@@ -75,7 +77,9 @@ pub(crate) fn classify(
             "upstream MESA directory used to locate data files; not read by \
              the engine",
         )),
-        ("controls", "pulse_data_format") => Some(pulse(v)),
+        ("controls", "pulse_data_format" | "add_atmosphere_to_pulse_data") => {
+            Some(pulse(v))
+        }
         ("controls", n) if SUPERAD.contains(&n) => {
             (!on(v, "controls", "use_superad_reduction")).then_some(
                 Class::Inert(

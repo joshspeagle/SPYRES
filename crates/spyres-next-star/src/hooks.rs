@@ -180,6 +180,10 @@ pub struct FinishView<'a> {
     pub row: &'a HistoryRow,
     /// Its report quantities, formed on demand.
     pub report: &'a Report<'a>,
+    /// Its pulsation data with the atmosphere, formed on demand, under a
+    /// `T_tau` boundary whose microphysics is at hand
+    /// ([`crate::pulse_atm`]); `None` otherwise.
+    pub pulse: Option<crate::pulse_atm::PulseSource<'a>>,
 }
 
 /// What [`StarHooks::startup`] sees: the model the run starts from.
@@ -415,6 +419,24 @@ pub trait StarHooks {
     fn sets_live(&self) -> bool {
         false
     }
+
+    /// Optional end-of-run RSP period/energy verdict text for `stdout` and
+    /// `run.txt`, evaluated by the case's extras (`extras_finish_step`).
+    ///
+    /// `period_days` is the final pulsation period in days,
+    /// `target_period_days` is the optional target period in days (from
+    /// `x_ctrl(1)`), and `rel_run_e_err` is the cumulative relative energy
+    /// error. Returns `None` (the default) when the hook does not judge an
+    /// RSP run.
+    fn rsp_verdict(
+        &self,
+        period_days: f64,
+        target_period_days: Option<f64>,
+        rel_run_e_err: f64,
+    ) -> Option<String> {
+        let _ = (period_days, target_period_days, rel_run_e_err);
+        None
+    }
 }
 
 /// What [`StarHooks::edit_step`] changes before the next step.
@@ -437,6 +459,10 @@ pub struct StepEdit {
     /// as a case's `extras_check_model` sets `s% atm_T_tau_relation`;
     /// applied after [`Self::live`] and needs [`StarHooks::sets_live`].
     pub t_tau_relation: Option<crate::surface::TTauRelation>,
+    /// A new opacity choice of the `T_tau` boundary for the next step, as a
+    /// case's `extras_check_model` sets `s% atm_T_tau_opacity`; as
+    /// [`Self::t_tau_relation`].
+    pub t_tau_opacity: Option<crate::surface::TTauOpacity>,
 }
 
 impl StepEdit {
@@ -448,5 +474,6 @@ impl StepEdit {
             && self.mass_change_msun_yr.is_none()
             && self.live.is_none()
             && self.t_tau_relation.is_none()
+            && self.t_tau_opacity.is_none()
     }
 }

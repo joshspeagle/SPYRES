@@ -249,6 +249,7 @@ impl MakeEnv {
         let teff = Exact::pow(lum / (4.0 * PI * r1 * r1 * SIGMA_SB), 0.25);
         let guess_atm = TTau {
             relation: TTauRelation::Eddington,
+            tau_base: TTauRelation::Eddington.tau_base(),
             opacity: TTauOpacity::Iterated {
                 errtol: self.t_tau_iter.0,
                 max_iters: self.t_tau_iter.1,

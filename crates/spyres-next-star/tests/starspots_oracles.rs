@@ -166,6 +166,7 @@ fn starspot_surface_pt_matches_frozen_eval_surf_bc() {
     // Next surface evaluated at lum_atm = L / alp with duals in (ln L, ln R).
     let s = TTau {
         relation: TTauRelation::Eddington,
+        tau_base: TTauRelation::Eddington.tau_base(),
         opacity: TTauOpacity::Fixed,
         pextra_factor: 2.0,
         tau_factor: 1.0,

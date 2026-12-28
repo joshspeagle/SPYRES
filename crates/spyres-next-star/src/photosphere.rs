@@ -118,7 +118,8 @@ pub struct PhotProfile {
 }
 
 /// [`PhotProfile`] of `state` with cell opacities `kap` (cm^2 g^-1, `nz`)
-/// under a `T_tau` boundary with `relation`, `tau_factor` and
+/// under a `T_tau` boundary with `relation`, `tau_factor`, MESA's
+/// `tau_base` ([`crate::surface::TTau::tau_base`]) and
 /// `use_T_tau_gradr_factor = gradr`.
 ///
 /// # Errors
@@ -127,7 +128,7 @@ pub fn phot_profile<P: MathPolicy>(
     state: &spyres_next_engine::state::State,
     kap: &[f64],
     relation: TTauRelation,
-    tau_factor: f64,
+    (tau_factor, tau_base): (f64, f64),
     gradr: bool,
 ) -> Result<PhotProfile, String> {
     let nz = state.n_zones();
@@ -139,7 +140,6 @@ pub fn phot_profile<P: MathPolicy>(
     }
     let r: Vec<f64> = state.ln_r.iter().map(|v| P::exp(*v)).collect();
     let rmid = crate::rotation_hook::rmid::<P>(&r, state.inner.r);
-    let tau_base = relation.tau_base();
     let ratio = if tau_factor >= 1.0 || nz == 0 {
         1.0
     } else {
@@ -171,15 +171,15 @@ pub fn phot_profile<P: MathPolicy>(
 
 /// MESA's `s% tau` of `state` (`nz`, surface first; `get_tau`,
 /// `star_utils.f90:871-902`) with cell opacities `kap` under a `T_tau`
-/// boundary with `relation` and `tau_factor`.
+/// boundary with `tau_factor` and MESA's `tau_base`
+/// ([`crate::surface::TTau::tau_base`]).
 ///
 /// # Errors
 /// A non-finite optical depth.
 pub fn tau<P: MathPolicy>(
     state: &spyres_next_engine::state::State,
     kap: &[f64],
-    relation: TTauRelation,
-    tau_factor: f64,
+    (tau_factor, tau_base): (f64, f64),
 ) -> Result<Vec<f64>, String> {
     let r: Vec<f64> = state.ln_r.iter().map(|v| P::exp(*v)).collect();
     let rmid = crate::rotation_hook::rmid::<P>(&r, state.inner.r);
@@ -187,12 +187,13 @@ pub fn tau<P: MathPolicy>(
         &rmid,
         &state.dm,
         kap,
-        tau_factor * relation.tau_base(),
+        tau_factor * tau_base,
     )
 }
 
 /// MESA's `Teff` of `state` (K) with cell opacities `kap` under a
-/// `T_tau` boundary with `relation` and `tau_factor`: the black-body
+/// `T_tau` boundary with `tau_factor` and `tau_base` (as [`tau`]): the
+/// black-body
 /// temperature of `max(1, L(1))` at the photosphere's radius
 /// (`set_phot_info`, `star_utils.f90:1094-1106`; `atm_black_body_T`,
 /// `atm/public/atm_lib.f90:86-91`; MESA's `get_phot_info` keeps the
@@ -201,8 +202,7 @@ pub fn tau<P: MathPolicy>(
 pub fn teff<P: MathPolicy>(
     state: &spyres_next_engine::state::State,
     kap: &[f64],
-    relation: TTauRelation,
-    tau_factor: f64,
+    (tau_factor, tau_base): (f64, f64),
 ) -> f64 {
     let r: Vec<f64> = state.ln_r.iter().map(|v| P::exp(*v)).collect();
     let rmid = crate::rotation_hook::rmid::<P>(&r, state.inner.r);
@@ -213,7 +213,7 @@ pub fn teff<P: MathPolicy>(
         &state.dm,
         kap,
         &rmid,
-        (tau_factor, relation.tau_base()),
+        (tau_factor, tau_base),
         (state.inner.r, state.inner.m),
     );
     // `max(1, L(1))` where the photosphere is found, `max(1, L_center)`
@@ -241,6 +241,8 @@ pub struct TTauGradr {
     pub relation: TTauRelation,
     /// `tau_factor`.
     pub tau_factor: f64,
+    /// MESA's `tau_base` ([`crate::surface::TTau::tau_base`]).
+    pub tau_base: f64,
     /// The run's live values ([`crate::irradiation::LiveControls`]).
     pub live: Option<crate::irradiation::LiveControls>,
 }

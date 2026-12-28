@@ -209,6 +209,12 @@ pub struct TTau {
     pub relation: TTauRelation,
     /// `atm_T_tau_opacity`.
     pub opacity: TTauOpacity,
+    /// MESA's `s% tau_base`: the base optical depth of the run's relation,
+    /// set once at the start of the run (`get_atm_tau_base`,
+    /// `star/job/run_star_support.f90:1546`) and kept when a hook changes
+    /// the relation, so that `tau_surf` and the photosphere's optical depth
+    /// stay those of the starting relation.
+    pub tau_base: f64,
     /// MESA's `Pextra_factor` (default 1): the extra surface pressure
     /// `Pextra_factor (kap / tau) (L / M) / (6 pi c G)` as a fraction of
     /// `tau g / kap` (`atm/private/atm_t_tau_uniform.f90`, `eval_data`).
@@ -227,7 +233,7 @@ impl TTau {
     /// MESA's order (`hydro_vars.f90:829`).
     #[must_use]
     pub fn tau_surf(&self) -> f64 {
-        self.tau_factor * self.relation.tau_base()
+        self.tau_factor * self.tau_base
     }
 }
 
@@ -486,14 +492,14 @@ pub fn boundary_rows_at<R: Real>(
     atm: Option<&AtmPoint>,
     phot: f64,
 ) -> Result<(R, R), SurfaceError> {
+    // The other opacity choices take the photosphere in `atm`, formed at
+    // it ([`crate::surface_solve`]).
     #[allow(clippy::float_cmp)]
-    let surf = if phot == 1.0 {
-        t_tau_surface(s, s.tau_surf(), kap, lum, (ln_r, r), m, atm)?
-    } else if s.opacity == TTauOpacity::Fixed {
+    let surf = if phot != 1.0 && s.opacity == TTauOpacity::Fixed {
         let pt = t_tau_fixed_at(s, s.tau_surf(), lum, r, m, kap, phot)?;
         (pt.ln_t, pt.ln_p)
     } else {
-        return Err(SurfaceError::Unavailable);
+        t_tau_surface(s, s.tau_surf(), kap, lum, (ln_r, r), m, atm)?
     };
     surface_residuals(ln_p, ln_t, grad_t, surf, r, m, dm)
 }
@@ -562,11 +568,25 @@ mod tests {
     fn fixed(pf: f64) -> TTau {
         TTau {
             relation: TTauRelation::Eddington,
+            tau_base: TTauRelation::Eddington.tau_base(),
             opacity: TTauOpacity::Fixed,
             pextra_factor: pf,
             tau_factor: 1.0,
             surface_no_mixing: false,
         }
+    }
+
+    #[test]
+    fn a_relation_changed_during_the_run_keeps_the_starting_tau_base() {
+        // MESA sets `s% tau_base` once at the start of the run
+        // (`run_star_support.f90:1546`); a hook that later sets
+        // `atm_T_tau_relation` leaves it, so `tau_surf` stays.
+        let mut t = fixed(1.0);
+        t.tau_factor = 0.1;
+        let before = t.tau_surf();
+        t.relation = TTauRelation::KrishnaSwamy;
+        assert_eq!(t.tau_surf().to_bits(), before.to_bits());
+        assert_eq!(before, 0.1 * (2.0 / 3.0));
     }
 
     #[test]

@@ -32,6 +32,7 @@ fn config(fault: u32) -> StarConfig {
     };
     cfg.surface = Surface::TTau(TTau {
         relation: TTauRelation::Eddington,
+        tau_base: TTauRelation::Eddington.tau_base(),
         opacity: TTauOpacity::Fixed,
         pextra_factor: 1.0,
         tau_factor: 1.0,

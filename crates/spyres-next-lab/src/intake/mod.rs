@@ -516,6 +516,7 @@ impl CaseConfig {
         }
         limit_lines(&limits, &eff, &owned, &mut lines);
         lines.extend(extras::gate_lines(header));
+        lines.extend(colors_gate_lines(&entries));
         // The limits own `dxdt_nuc_factor`; the network takes it too
         // (`net.f90:374-379`).
         cfg.dxdt_nuc_factor = limits.dxdt_nuc_factor;
@@ -779,6 +780,43 @@ impl CaseConfig {
         case.report.allowed = allow.to_vec();
         Ok(case)
     }
+}
+
+/// Records an explicit `OutputMissing` line when any inlist visited by
+/// `read_all` enables the `&colors` synthetic photometry namelist
+/// (`use_colors = .true.`), which `GROUPS` does not read.
+fn colors_gate_lines(entries: &[read::Entry]) -> Vec<Line> {
+    let mut seen = BTreeSet::new();
+    for e in entries {
+        if !seen.insert(e.file.clone()) {
+            continue;
+        }
+        let Ok(blocks) = spyres_schema::parse_namelist_file(&e.file) else {
+            continue;
+        };
+        for b in blocks
+            .into_iter()
+            .filter(|b| b.name.eq_ignore_ascii_case("colors"))
+        {
+            if b.assignments.iter().any(|en| {
+                en.name.eq_ignore_ascii_case("use_colors")
+                    && matches!(en.value, ControlValue::Logical(true))
+            }) {
+                return vec![Line {
+                    group: "colors",
+                    name: "use_colors".to_owned(),
+                    value: ".true.".to_owned(),
+                    source: e.file.display().to_string(),
+                    class: Class::OutputMissing(
+                        "synthetic photometry (&colors SEDs/CSVs) is not \
+                         written by spyres-next-rsp"
+                            .to_owned(),
+                    ),
+                }];
+            }
+        }
+    }
+    Vec::new()
 }
 
 /// The file of `load_saved_model`'s `load_model_filename` in the case

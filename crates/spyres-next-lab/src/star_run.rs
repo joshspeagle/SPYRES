@@ -417,8 +417,18 @@ fn apply_env(
     // `STAR_TOTAL_WORK=end|volume|centred` (lab, `#2398`): the
     // total-energy form's face work, MESA's end pressure over `4 pi r^2
     // dr`, the end pressure over the volume swept, or the time-centred
-    // pressure over the volume swept (both departures); unset keeps the
-    // case's.
+    // pressure over the volume swept (both departures), with
+    // `STAR_TOTAL_WORK_THETA=<theta>` the end pressure's weight in
+    // `[0.5, 1]` (default 0.5); unset keeps the case's.
+    let theta = env.f64("STAR_TOTAL_WORK_THETA")?;
+    if let Some(t) = theta {
+        if !(0.5..=1.0).contains(&t) {
+            return Err(format!(
+                "STAR_TOTAL_WORK_THETA={t}: a weight in [0.5, 1]"
+            )
+            .into());
+        }
+    }
     match env
         .word("STAR_TOTAL_WORK", &["end", "volume", "centred"])?
         .as_deref()
@@ -430,9 +440,17 @@ fn apply_env(
             cfg.total_work = spyres_next_star::physics::TotalWork::SweptVolume;
         }
         Some(_) => {
-            cfg.total_work = spyres_next_star::physics::TotalWork::TimeCentred;
+            cfg.total_work =
+                spyres_next_star::physics::TotalWork::TimeCentred {
+                    theta: theta.unwrap_or(0.5),
+                };
         }
         None => {}
+    }
+    if theta.is_some() && cfg.total_work.start_share().is_none() {
+        return Err(
+            "STAR_TOTAL_WORK_THETA needs STAR_TOTAL_WORK=centred".into()
+        );
     }
     // `STAR_TIME_SCHEME=be|bdf2` (lab, `#2225`): the energy equation's
     // time discretisation, backward Euler (MESA) or variable-step BDF2 (a
@@ -994,6 +1012,224 @@ fn apply_env(
     Ok(())
 }
 
+/// Runs a `create_rsp_model = .true.` case through `spyres-next-rsp`
+/// (`#2407`), writing `LOGS/history.data`, `steps.tsv`, and `run.txt`,
+/// and printing any period / energy-conservation verdict from `hooks`.
+#[allow(clippy::too_many_lines)]
+fn run_rsp(
+    rsp: &crate::intake::start::RspSpec,
+    case: &crate::intake::CaseConfig,
+    hooks: Option<&dyn StarHooks>,
+    out: &Path,
+    arg_max_steps: u64,
+    t_main: std::time::Instant,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use spyres_next_rsp::driver::RspRunner;
+    use spyres_next_rsp::micro::RspMicro;
+    use spyres_next_rsp::params::cepheid_chem_ids;
+    use spyres_next_star::consts::{L_SUN, R_SUN};
+    use std::fmt::Write as _;
+    use std::sync::Arc;
+
+    const SEC_PER_DAY: f64 = 86_400.0;
+    const SEC_PER_YEAR: f64 = 365.25 * SEC_PER_DAY;
+    const HIST_COLS: [&str; 16] = [
+        "model_number",
+        "star_age",
+        "star_age_day",
+        "num_zones",
+        "log_L",
+        "log_Teff",
+        "log_R",
+        "rsp_period_in_days",
+        "rsp_num_periods",
+        "rsp_GREKM_avg_abs",
+        "rsp_DeltaR",
+        "rsp_DeltaMag",
+        "rel_E_err",
+        "log_rel_run_E_err",
+        "num_retries",
+        "num_iters",
+    ];
+
+    std::fs::create_dir_all(out.join("LOGS"))?;
+    let chem_ids = cepheid_chem_ids()?;
+    let micro = Arc::new(RspMicro::new(chem_ids, &rsp.params)?);
+    let mut runner = RspRunner::with_shared_micro(rsp.params.clone(), micro)?;
+
+    let max_steps = match (arg_max_steps, rsp.max_model_number) {
+        (0, 0) => usize::MAX,
+        (a, 0) => usize::try_from(a).unwrap_or(usize::MAX),
+        (0, m) => usize::try_from(m).unwrap_or(usize::MAX),
+        (a, m) => usize::try_from(a.min(m)).unwrap_or(usize::MAX),
+    };
+    let stop_periods = rsp.stop_periods.or(rsp.params.max_num_periods);
+
+    let mut hist = String::new();
+    let _ = writeln!(hist, "{:>12} {:>12}", "version_number", "26.4.1");
+    let _ = writeln!(hist, "{:>12}", "1");
+    let _ = writeln!(hist, "{:>12}", "spyres-next-rsp");
+    let _ = writeln!(hist);
+    for idx in 0..HIST_COLS.len() {
+        if idx > 0 {
+            hist.push(' ');
+        }
+        let _ = write!(hist, "{:>20}", idx + 1);
+    }
+    hist.push('\n');
+    for (idx, col) in HIST_COLS.iter().enumerate() {
+        if idx > 0 {
+            hist.push(' ');
+        }
+        let _ = write!(hist, "{col:>20}");
+    }
+    hist.push('\n');
+
+    let write_hist_row = |buf: &mut String,
+                          st: &spyres_next_rsp::state::RspState,
+                          iters: usize| {
+        let log_l = spyres_math::log10((st.lum[0] / L_SUN).max(1.0e-99));
+        let log_teff = spyres_math::log10(st.teff.max(1.0e-99));
+        let log_r = spyres_math::log10((st.r[0] / R_SUN).max(1.0e-99));
+        let log_run_e = if st.rel_run_e_err.abs() > 0.0 {
+            spyres_math::log10(st.rel_run_e_err.abs())
+        } else {
+            -99.0
+        };
+        let _ = writeln!(
+            buf,
+            "{:>20} {:>20.12e} {:>20.12e} {:>20} {:>20.12e} {:>20.12e} \
+                 {:>20.12e} {:>20.12e} {:>20} {:>20.12e} {:>20.12e} {:>20.12e} \
+                 {:>20.12e} {:>20.12e} {:>20} {:>20}",
+            st.model_number,
+            st.time_sec / SEC_PER_YEAR,
+            st.time_sec / SEC_PER_DAY,
+            st.nz,
+            log_l,
+            log_teff,
+            log_r,
+            st.period / SEC_PER_DAY,
+            st.num_periods,
+            st.grekm_avg_abs,
+            st.delta_r,
+            st.delta_mag,
+            st.rel_e_err,
+            log_run_e,
+            st.total_retries,
+            iters,
+        );
+    };
+
+    let mut steps_tsv = String::from(
+        "model\tdt\titers\tretries\tteff\trel_E_err\trel_run_E_err\n",
+    );
+    let init_st = runner.state();
+    write_hist_row(&mut hist, init_st, 0);
+    let mut last_written_model = Some(init_st.model_number);
+
+    let mut stop_reason = String::from("max_model_number");
+    let mut total_iters = 0usize;
+    let mut total_retries = 0usize;
+    let hist_int = rsp.history_interval.max(1);
+
+    loop {
+        if runner.state().model_number >= max_steps {
+            break;
+        }
+        let rep = runner.step()?;
+        total_iters += rep.iters;
+        total_retries += rep.retries;
+        let _ = writeln!(
+            steps_tsv,
+            "{}\t{:.17e}\t{}\t{}\t{:.17e}\t{:.17e}\t{:.17e}",
+            rep.model_number,
+            rep.dt,
+            rep.iters,
+            rep.retries,
+            rep.teff,
+            rep.rel_e_err,
+            rep.rel_run_e_err
+        );
+        if rep.model_number % hist_int == 0 {
+            write_hist_row(&mut hist, runner.state(), rep.iters);
+            last_written_model = Some(rep.model_number);
+        }
+        if let Some(sp) = stop_periods {
+            if rep.num_periods >= sp {
+                stop_reason = format!("rsp_num_periods >= {sp}");
+                break;
+            }
+        }
+        if let Some(mp) = rsp.params.max_num_periods {
+            if rep.num_periods >= mp {
+                stop_reason = format!("RSP_max_num_periods >= {mp}");
+                break;
+            }
+        }
+    }
+
+    let st = runner.state();
+    if last_written_model != Some(st.model_number) {
+        write_hist_row(&mut hist, st, total_iters);
+    }
+
+    std::fs::write(out.join("LOGS/history.data"), &hist)?;
+    std::fs::write(out.join("steps.tsv"), &steps_tsv)?;
+
+    let period_d = st.period / SEC_PER_DAY;
+    let rel_run_e_err = st.rel_run_e_err;
+    let reached_target_periods =
+        stop_periods.is_none_or(|sp| st.num_periods >= sp);
+    let verdict = if reached_target_periods {
+        hooks.and_then(|h| {
+            h.rsp_verdict(period_d, rsp.target_period_days, rel_run_e_err)
+        })
+    } else {
+        None
+    };
+
+    if let Some(ref v) = verdict {
+        println!("rel_run_E_err {rel_run_e_err:.16e}");
+        println!("{v}");
+    }
+
+    let wall_s = t_main.elapsed().as_secs_f64();
+    let mut run_txt = String::new();
+    let _ = writeln!(run_txt, "mode: rsp (spyres-next-rsp)");
+    let _ = writeln!(run_txt, "stop: {stop_reason}");
+    let _ = writeln!(run_txt, "steps: {}", st.model_number);
+    let _ = writeln!(run_txt, "total_iters: {total_iters}");
+    let _ = writeln!(run_txt, "total_retries: {total_retries}");
+    let _ = writeln!(run_txt, "num_periods: {}", st.num_periods);
+    let _ = writeln!(run_txt, "period_d: {period_d:.12}");
+    let _ = writeln!(run_txt, "growth: {:.12e}", st.grekm_avg_abs);
+    let _ = writeln!(run_txt, "delta_r: {:.12e}", st.delta_r);
+    let _ = writeln!(run_txt, "delta_mag: {:.12e}", st.delta_mag);
+    let _ = writeln!(run_txt, "rel_e_err: {:.12e}", st.rel_e_err);
+    let _ = writeln!(run_txt, "rel_run_e_err: {rel_run_e_err:.16e}");
+    let _ = writeln!(run_txt, "wall_s: {wall_s:.3}");
+    if let Some(target) = rsp.target_period_days {
+        let _ = writeln!(run_txt, "target_period_days: {target:.16}");
+    }
+    if let Some(ref v) = verdict {
+        let _ = writeln!(run_txt, "verdict: {v}");
+    }
+    if rsp.save_model_when_terminate {
+        let name = rsp
+            .save_model_filename
+            .as_deref()
+            .unwrap_or("(unspecified)");
+        let _ = writeln!(
+            run_txt,
+            "save_model_when_terminate: requested ({name}), not yet written \
+             (RSP .mod writer not implemented yet)"
+        );
+    }
+    let _ = writeln!(run_txt, "\n{}", case.report.summary());
+    std::fs::write(out.join("run.txt"), &run_txt)?;
+    Ok(())
+}
+
 /// As [`run`], in a case run (`STAR_INLISTS`) with the case's hooks from
 /// `hooks_for`: their declaration is applied in the intake before refusals
 /// are judged ([`crate::intake::CaseConfig::apply_declaration`]), and they
@@ -1079,6 +1315,18 @@ pub fn run_with(
             Some(read.judge(&controls)?)
         }
     };
+    if let Some(c) = &case {
+        if let Some(rsp) = crate::intake::start::parse_rsp_start(&c.report)? {
+            return run_rsp(
+                &rsp,
+                c,
+                hooks.as_deref(),
+                out,
+                arg_max_steps,
+                t_main,
+            );
+        }
+    }
     // `STAR_START=capture|mod|zams|prems|initial_model`: default `mod` when
     // `STAR_INLISTS` loads a `.mod` and `STAR_START_LATE` is off; `capture`
     // otherwise or when explicitly requested (`STAR_START=capture`, `#2205`).
@@ -2257,6 +2505,7 @@ pub fn run_with(
                         saved_initial_z,
                     );
                     meta.teff = Exact::exp10(row.log_teff);
+                    meta.tau_factor = run_tau_factor(&cfg);
                     meta.total_energy = rec.total_energy;
                     meta.cumulative_energy_error = cum_energy_err;
                     meta.num_retries =
@@ -2324,6 +2573,7 @@ pub fn run_with(
                 &cfg.net_name,
                 saved_initial_z,
             );
+            meta.tau_factor = run_tau_factor(&cfg);
             if let Some(row) = res.history.last() {
                 meta.teff = Exact::exp10(row.log_teff);
                 meta.num_retries =
@@ -3045,6 +3295,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
         "STAR_TOTAL_WORK",
         Form::Words(&["end", "volume", "centred"]),
     ),
+    ("STAR_TOTAL_WORK_THETA", Form::Real),
     ("STAR_SKYE_PHASE", Form::Text),
     ("STAR_FACE_LOG", Form::Flag),
     ("STAR_FAULT_EPS", Form::Real),
@@ -3223,6 +3474,7 @@ const CASE_OVERRIDES: &[&str] = &[
     "STAR_EPS_MDOT_FACTOR",
     "STAR_TIME_SCHEME",
     "STAR_TOTAL_WORK",
+    "STAR_TOTAL_WORK_THETA",
     "STAR_DIFF_CALLS",
     "STAR_SKYE_PHASE",
     "STAR_SPLIT_NEU",
@@ -3454,6 +3706,16 @@ fn mass_change_binding(
         rem -= take;
     }
     -removed
+}
+
+/// MESA's `s% tau_factor` as the run stands, which `star_write_model`
+/// writes when it is not 1 (`write_model.f90:150-152`): the live value
+/// when the run holds one, else the surface's.
+fn run_tau_factor(cfg: &spyres_next_star::StarConfig) -> f64 {
+    cfg.live.as_ref().map_or_else(
+        || cfg.surface.t_tau().map_or(1.0, |t| t.tau_factor),
+        |l| l.get().tau_factor,
+    )
 }
 
 #[cfg(test)]

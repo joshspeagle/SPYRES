@@ -48,7 +48,50 @@ use crate::helm_store::IdealEle;
 
 /// Relative safety margin on the phase comparison.
 const MARGIN: f64 = 1.0e-8;
-const MAX_SPECIES: usize = 32;
+/// Stack capacity for small networks; larger networks spill to the heap via
+/// [`Buf`], so there is no fixed species-count limit.
+const STACK_SPECIES: usize = 32;
+
+/// Small-buffer container holding up to [`STACK_SPECIES`] items on the stack
+/// (zero heap allocation for standard networks) and spilling to a `Vec` for
+/// larger networks such as `mesa_80.net` or `mesa_201.net`.
+#[allow(clippy::large_enum_variant)] // Stack variant avoids heap alloc for <=32 species.
+enum Buf<T: Copy> {
+    Stack([T; STACK_SPECIES], usize),
+    Heap(Vec<T>),
+}
+
+impl<T: Copy> Buf<T> {
+    fn zeros(n: usize, zero: T) -> Self {
+        if n <= STACK_SPECIES {
+            Self::Stack([zero; STACK_SPECIES], n)
+        } else {
+            Self::Heap(vec![zero; n])
+        }
+    }
+
+    fn as_slice(&self) -> &[T] {
+        match self {
+            Self::Stack(arr, n) => &arr[..*n],
+            Self::Heap(v) => v.as_slice(),
+        }
+    }
+
+    fn as_mut_slice(&mut self) -> &mut [T] {
+        match self {
+            Self::Stack(arr, n) => &mut arr[..*n],
+            Self::Heap(v) => v.as_mut_slice(),
+        }
+    }
+
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        match self {
+            Self::Stack(_, n) => *n,
+            Self::Heap(v) => v.len(),
+        }
+    }
+}
 
 /// Per-species constants of the solid value path (charge and mass only),
 /// computed once per network (#2225, idea 4).
@@ -365,12 +408,11 @@ pub fn skye_mean_coupling(
     acmi_in: &[f64],
     a_in: &[f64],
 ) -> Option<f64> {
-    let sel =
-        select(config.mass_fraction_limit_for_skye, xa, z, acmi_in, a_in)?;
+    let sel = select(config.mass_fraction_limit_for_skye, xa, z, acmi_in, a_in);
     let xnefer = compute_xne(D3::var2(den_in), 1.0 / abar, zbar);
     let c = coupling(
-        &sel.ya[..sel.n],
-        &sel.azion[..sel.n],
+        &sel.ya.as_slice()[..sel.n],
+        &sel.azion.as_slice()[..sel.n],
         xnefer,
         D3::var1(temp_in),
     );
@@ -457,13 +499,12 @@ pub fn skye_branch_gap(
 ) -> Result<(f64, f64), EosError> {
     let temp = D3::var1(temp_in);
     let den = D3::var2(den_in);
-    let sel = select(config.mass_fraction_limit_for_skye, xa, z, acmi_in, a_in)
-        .ok_or_else(|| EosError::InvalidState {
-            context: "skye_branch_gap",
-            detail: String::from("too many species"),
-        })?;
-    let (azion, acmi, ay) =
-        (&sel.azion[..sel.n], &sel.acmi[..sel.n], &sel.ya[..sel.n]);
+    let sel = select(config.mass_fraction_limit_for_skye, xa, z, acmi_in, a_in);
+    let (azion, acmi, ay) = (
+        &sel.azion.as_slice()[..sel.n],
+        &sel.acmi.as_slice()[..sel.n],
+        &sel.ya.as_slice()[..sel.n],
+    );
     let xnefer = compute_xne(den, 1.0 / abar, zbar);
     let c = coupling(ay, azion, xnefer, temp);
     let (l, s) = branch_free_energies(
@@ -512,13 +553,12 @@ pub fn skye_phase_eval(
     let ye = ytot1 * zbar;
     let din = ye * den.val;
     let f_rad = compute_f_rad(temp, den);
-    let sel = select(config.mass_fraction_limit_for_skye, xa, z, acmi_in, a_in)
-        .ok_or_else(|| EosError::InvalidState {
-            context: "skye_phase_eval",
-            detail: String::from("too many species"),
-        })?;
-    let (azion, acmi, ay) =
-        (&sel.azion[..sel.n], &sel.acmi[..sel.n], &sel.ya[..sel.n]);
+    let sel = select(config.mass_fraction_limit_for_skye, xa, z, acmi_in, a_in);
+    let (azion, acmi, ay) = (
+        &sel.azion.as_slice()[..sel.n],
+        &sel.acmi.as_slice()[..sel.n],
+        &sel.ya.as_slice()[..sel.n],
+    );
     let mut f_ideal_ion = compute_f_ideal_ion(temp, den, abar, acmi, ay);
     let xnefer = compute_xne(den, ytot1, zbar);
 
@@ -664,10 +704,10 @@ pub fn skye_phase_eval(
 struct Selected {
     n: usize,
     /// Network index of each selected species.
-    idx: [usize; MAX_SPECIES],
-    azion: [f64; MAX_SPECIES],
-    acmi: [f64; MAX_SPECIES],
-    ya: [f64; MAX_SPECIES],
+    idx: Buf<usize>,
+    azion: Buf<f64>,
+    acmi: Buf<f64>,
+    ya: Buf<f64>,
 }
 
 fn select(
@@ -676,48 +716,67 @@ fn select(
     z: &[usize],
     acmi_in: &[f64],
     a_in: &[f64],
-) -> Option<Selected> {
+) -> Selected {
     let species = xa.len().min(z.len()).min(acmi_in.len()).min(a_in.len());
-    if species > MAX_SPECIES {
-        return None;
-    }
-    let mut s = Selected {
-        n: 0,
-        idx: [0; MAX_SPECIES],
-        azion: [0.0; MAX_SPECIES],
-        acmi: [0.0; MAX_SPECIES],
-        ya: [0.0; MAX_SPECIES],
-    };
-    let mut a_sel = [0.0; MAX_SPECIES];
-    let mut sel_x = [0.0; MAX_SPECIES];
-    let mut norm = 0.0_f64;
-    for j in 0..species {
-        if xa[j] > limit {
-            #[allow(clippy::cast_precision_loss)]
-            {
-                s.azion[s.n] = z[j] as f64;
-            }
-            s.idx[s.n] = j;
-            s.acmi[s.n] = acmi_in[j];
-            a_sel[s.n] = a_in[j];
-            sel_x[s.n] = xa[j];
-            norm += xa[j];
-            s.n += 1;
+    let mut count = 0_usize;
+    for &x in &xa[..species] {
+        if x > limit {
+            count += 1;
         }
     }
-    for x in &mut sel_x[..s.n] {
+    let mut idx = Buf::zeros(count, 0_usize);
+    let mut azion = Buf::zeros(count, 0.0_f64);
+    let mut acmi = Buf::zeros(count, 0.0_f64);
+    let mut ya = Buf::zeros(count, 0.0_f64);
+    let mut a_sel = Buf::zeros(count, 0.0_f64);
+    let mut sel_x = Buf::zeros(count, 0.0_f64);
+    let mut norm = 0.0_f64;
+    let mut n = 0_usize;
+    {
+        let idx_s = idx.as_mut_slice();
+        let az_s = azion.as_mut_slice();
+        let ac_s = acmi.as_mut_slice();
+        let a_s = a_sel.as_mut_slice();
+        let x_s = sel_x.as_mut_slice();
+        for j in 0..species {
+            if xa[j] > limit {
+                #[allow(clippy::cast_precision_loss)]
+                {
+                    az_s[n] = z[j] as f64;
+                }
+                idx_s[n] = j;
+                ac_s[n] = acmi_in[j];
+                a_s[n] = a_in[j];
+                x_s[n] = xa[j];
+                norm += xa[j];
+                n += 1;
+            }
+        }
+    }
+    for x in sel_x.as_mut_slice() {
         *x /= norm;
     }
     let mut ya_norm = 0.0_f64;
-    for i in 0..s.n {
-        let y = sel_x[i] / a_sel[i];
-        s.ya[i] = y;
-        ya_norm += y;
+    {
+        let ya_s = ya.as_mut_slice();
+        let x_s = sel_x.as_slice();
+        let a_s = a_sel.as_slice();
+        for i in 0..n {
+            let y = x_s[i] / a_s[i];
+            ya_s[i] = y;
+            ya_norm += y;
+        }
     }
-    for y in &mut s.ya[..s.n] {
+    for y in ya.as_mut_slice() {
         *y /= ya_norm;
     }
-    Some(s)
+    Selected {
+        n,
+        idx,
+        azion,
+        acmi,
+        ya,
+    }
 }
 
 /// Evaluates `get_Skye_for_eosdt` into `out` when the liquid is decided.
@@ -851,26 +910,29 @@ pub fn skye_liquid_cut(
     let din = ye * den.val;
     let f_rad = compute_f_rad(temp, den);
 
-    let Some(sel) =
-        select(config.mass_fraction_limit_for_skye, xa, z, acmi_in, a_in)
-    else {
-        return Ok(SkyeResult::Undecided);
-    };
-    let (azion, acmi, ya) =
-        (&sel.azion[..sel.n], &sel.acmi[..sel.n], &sel.ya[..sel.n]);
-    let mut sc = [SolidConst::default(); MAX_SPECIES];
-    for (c, &j) in sc.iter_mut().zip(&sel.idx[..sel.n]) {
+    let sel = select(config.mass_fraction_limit_for_skye, xa, z, acmi_in, a_in);
+    let (azion, acmi, ya) = (
+        &sel.azion.as_slice()[..sel.n],
+        &sel.acmi.as_slice()[..sel.n],
+        &sel.ya.as_slice()[..sel.n],
+    );
+    let mut sc = Buf::zeros(sel.n, SolidConst::default());
+    for (c, &j) in sc
+        .as_mut_slice()
+        .iter_mut()
+        .zip(&sel.idx.as_slice()[..sel.n])
+    {
         *c = *consts.get(j).ok_or(EosError::InvalidState {
             context: "skye_liquid",
             detail: String::from("species constants"),
         })?;
     }
     let mut f_ideal_ion = if compiled {
-        let mut ln_w = [0.0; MAX_SPECIES];
-        for (l, c) in ln_w.iter_mut().zip(&sc[..sel.n]) {
+        let mut ln_w = Buf::zeros(sel.n, 0.0_f64);
+        for (l, c) in ln_w.as_mut_slice().iter_mut().zip(sc.as_slice()) {
             *l = c.ln_mi;
         }
-        f_ideal_ion_compiled(temp, den, abar, ya, &ln_w[..sel.n])
+        f_ideal_ion_compiled(temp, den, abar, ya, ln_w.as_slice())
     } else {
         compute_f_ideal_ion(temp, den, abar, acmi, ya)
     };
@@ -886,7 +948,7 @@ pub fn skye_liquid_cut(
         ya,
         azion,
         acmi,
-        &sc[..sel.n],
+        sc.as_slice(),
         compiled,
         config.skye_min_gamma_for_solid,
         config.skye_max_gamma_for_liquid,
@@ -1071,7 +1133,8 @@ fn nonideal_liquid(
     // Liquid branch, as the frozen `nonideal_corrections_phase(.., 0, ..)`,
     // keeping each species' screening value for the solid estimate.
     let mut df = D3::constant(0.0);
-    let mut f_liq_scr = [0.0_f64; MAX_SPECIES];
+    let mut f_liq_scr = Buf::zeros(nmix, 0.0_f64);
+    let f_liq_scr_s = f_liq_scr.as_mut_slice();
     let mut sol = 0.0_f64;
     let mut sol_abs = 0.0_f64;
     // Idea 5: the classical OCP depends on `Gamma_i = Z_i^(5/3) ge` only and
@@ -1106,7 +1169,7 @@ fn nonideal_liquid(
                         detail: String::new(),
                     })?,
                 );
-                f_liq_scr[i] = scr.val;
+                f_liq_scr_s[i] = scr.val;
                 sum_s = sum_s + scr * ay[i];
                 let k = c.z5_3 * c.cotpt;
                 sum_c = sum_c.add(
@@ -1121,7 +1184,7 @@ fn nonideal_liquid(
                 );
             } else {
                 let scr = liquid_screening(c, azion[i], game, rs, &shared);
-                f_liq_scr[i] = scr.val;
+                f_liq_scr_s[i] = scr.val;
                 let mut f = liquid_extrapolated(
                     temp,
                     rs,
@@ -1185,7 +1248,7 @@ fn nonideal_liquid(
                 game.val,
                 rs.val,
                 xr_consts,
-                f_liq_scr[i],
+                f_liq_scr_s[i],
             );
             sol += f * ay[i];
             sol_abs += (f * ay[i]).abs();
@@ -1784,9 +1847,12 @@ fn solid_mixing(
 ) -> f64 {
     const EPS: f64 = 1.0e-40;
     let n = ay.len().min(azion.len());
-    let mut uc = [0.0_f64; MAX_SPECIES];
-    let mut ca = [0.0_f64; MAX_SPECIES];
-    let mut z53 = [0.0_f64; MAX_SPECIES];
+    let mut uc_buf = Buf::zeros(n, 0.0_f64);
+    let mut ca_buf = Buf::zeros(n, 0.0_f64);
+    let mut z53_buf = Buf::zeros(n, 0.0_f64);
+    let uc = uc_buf.as_mut_slice();
+    let ca = ca_buf.as_mut_slice();
+    let z53 = z53_buf.as_mut_slice();
     let mut nu = 0;
     for i in 0..n {
         if let Some(k) = uc[..nu].iter().position(|&z| z == azion[i]) {
@@ -1901,4 +1967,77 @@ pub fn probe_solid_mixing(
     sc: &[SolidConst],
 ) -> f64 {
     solid_mixing(SkyeSolidMixingRule::Pc, ay, azion, sc, game)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn skye_handles_80_species_matching_32_species_subset() {
+        let mut xa_80 = vec![0.0_f64; 80];
+        let mut z_80 = vec![0_usize; 80];
+        let mut acmi_80 = vec![0.0_f64; 80];
+        let mut a_80 = vec![0.0_f64; 80];
+        for i in 0..80 {
+            let z = (i % 28) + 1;
+            z_80[i] = z;
+            #[allow(clippy::cast_precision_loss)]
+            {
+                a_80[i] = (2 * z) as f64;
+            }
+            acmi_80[i] = a_80[i];
+            if i < 16 {
+                xa_80[i] = 1.0 / 16.0;
+            }
+        }
+        let s32 = select(
+            1.0e-12,
+            &xa_80[..32],
+            &z_80[..32],
+            &acmi_80[..32],
+            &a_80[..32],
+        );
+        let s80 = select(1.0e-12, &xa_80, &z_80, &acmi_80, &a_80);
+        assert_eq!(s32.n, 16);
+        assert_eq!(s80.n, 16);
+        assert_eq!(s32.idx.len(), s32.n);
+        assert_eq!(s80.idx.len(), s80.n);
+        assert_eq!(s32.idx.as_slice(), s80.idx.as_slice());
+        assert_eq!(s32.azion.as_slice(), s80.azion.as_slice());
+        assert_eq!(s32.acmi.as_slice(), s80.acmi.as_slice());
+        assert_eq!(s32.ya.as_slice(), s80.ya.as_slice());
+
+        // Exercise heap spill path (50 active species > STACK_SPECIES = 32).
+        let mut xa_50 = vec![0.0_f64; 80];
+        for x in &mut xa_50[..50] {
+            *x = 1.0 / 50.0;
+        }
+        let s50 = select(1.0e-12, &xa_50, &z_80, &acmi_80, &a_80);
+        assert_eq!(s50.n, 50);
+        assert_eq!(s50.ya.len(), 50);
+        let sc50 = vec![
+            SolidConst {
+                z5_3: 1.0,
+                ..SolidConst::default()
+            };
+            50
+        ];
+        let sm = solid_mixing(
+            SkyeSolidMixingRule::Ogata,
+            s50.ya.as_slice(),
+            s50.azion.as_slice(),
+            &sc50,
+            10.0,
+        );
+        assert!(sm.is_finite());
+
+        println!(
+            "SKYE_STACK_BYTES: Buf_SolidConst={} old_32_SolidConst={} Buf_f64={} old_32_f64={}",
+            std::mem::size_of::<Buf<SolidConst>>(),
+            std::mem::size_of::<[SolidConst; 32]>(),
+            std::mem::size_of::<Buf<f64>>(),
+            std::mem::size_of::<[f64; 32]>(),
+        );
+    }
 }

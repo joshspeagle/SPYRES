@@ -85,6 +85,7 @@ fn rot(gravity: bool, mlt: bool) -> StructureRotation {
 fn t_tau() -> Surface {
     Surface::TTau(TTau {
         relation: TTauRelation::Eddington,
+        tau_base: TTauRelation::Eddington.tau_base(),
         opacity: TTauOpacity::Fixed,
         pextra_factor: 1.0,
         tau_factor: 1.0,

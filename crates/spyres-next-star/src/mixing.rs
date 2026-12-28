@@ -712,7 +712,7 @@ impl ConvectiveMixing {
                 state,
                 &derived.kap.kap.val,
                 relation,
-                tau_factor,
+                (tau_factor, tg.tau_base),
                 true,
             )
             .map_err(|message| EngineError::Component {

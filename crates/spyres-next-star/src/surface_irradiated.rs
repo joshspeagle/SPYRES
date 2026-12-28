@@ -169,7 +169,7 @@ pub fn irradiated_surface_kap<R: Real>(
 #[must_use]
 pub fn tau_factor(s: &Irradiated, kap: f64, r: f64, m: f64) -> f64 {
     type P = spyres_next_num::Plain<spyres_next_num::Exact>;
-    tau_of(s, P::cst(kap), P::new(r), m).val() / s.base.relation.tau_base()
+    tau_of(s, P::cst(kap), P::new(r), m).val() / s.base.tau_base
 }
 
 #[cfg(test)]
@@ -185,6 +185,7 @@ mod tests {
         Irradiated {
             base: TTau {
                 relation: TTauRelation::Eddington,
+                tau_base: TTauRelation::Eddington.tau_base(),
                 opacity: TTauOpacity::Fixed,
                 pextra_factor: 0.0,
                 tau_factor: 1.0,

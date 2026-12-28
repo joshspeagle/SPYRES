@@ -106,6 +106,10 @@ pub struct LiveValues {
     /// (a case's `check_model` setting `atm_T_tau_relation`); `None`: the
     /// run's own.
     pub t_tau_relation: Option<crate::surface::TTauRelation>,
+    /// The opacity choice of a `T_tau` boundary when a hook changes it (a
+    /// case's `check_model` setting `atm_T_tau_opacity`); `None`: the
+    /// run's own.
+    pub t_tau_opacity: Option<crate::surface::TTauOpacity>,
 }
 
 /// A run's [`LiveValues`], shared by the structure, the energy books and
@@ -200,6 +204,7 @@ mod tests {
             tau_factor: 1.0,
             irradiation: Irradiation::default(),
             t_tau_relation: None,
+            t_tau_opacity: None,
         });
         let b = a.clone();
         b.update(|v| v.tau_factor = 10.0);

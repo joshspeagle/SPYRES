@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! `12M_pre_ms_to_core_collapse` and `20M_pre_ms_to_core_collapse`: a
-//! mixing length that follows the hydrogen abundance (`#2225`).
+//! `12M_pre_ms_to_core_collapse`, `20M_pre_ms_to_core_collapse`, and
+//! `split_burn_big_net`: a mixing length that follows the hydrogen abundance
+//! (`#2225`).
 //!
-//! Both cases point MESA's `other_alpha_mlt` at `alpha_mlt_routine`
-//! (`src/run_star_extras.f90:59`, `:63-93`): every face whose cell holds
-//! hydrogen at or above `x_ctrl(23)` takes `x_ctrl(21)`, the others
-//! `x_ctrl(22)`. The two extras files differ only in the part number of
-//! the end-of-run iron-core check (`:125`, part 6 against part 7).
+//! All three cases point MESA's `other_alpha_mlt` at `alpha_mlt_routine`
+//! (`src/run_star_extras.f90:59`, `:63-93` for 12M/20M; `:62`, `:66-96` for
+//! `split_burn_big_net`): every face whose cell holds hydrogen at or above
+//! `x_ctrl(23)` takes `x_ctrl(21)`, the others `x_ctrl(22)`. The two
+//! core-collapse extras files differ only in the part number of the
+//! end-of-run iron-core check (`:125`, part 6 against part 7);
+//! `split_burn_big_net` records `total_burn_solver_steps` via
+//! `x_integer_ctrl(1)` (`:124-132`).
 
 use std::sync::Arc;
 
@@ -24,7 +28,7 @@ pub struct HydrogenAlpha {
     pub alpha_other: f64,
     /// `H_limit = x_ctrl(23)`.
     pub h_limit: f64,
-    /// The case's declaration (12 or 20 solar masses).
+    /// The case's declaration (12M, 20M, or `split_burn_big_net`).
     decl: &'static Declaration,
 }
 
@@ -36,6 +40,7 @@ impl HydrogenAlpha {
         let decl = match case {
             "12M_pre_ms_to_core_collapse" => &CC_12M,
             "20M_pre_ms_to_core_collapse" => &CC_20M,
+            "split_burn_big_net" => &SPLIT_BURN_BIG_NET,
             _ => return None,
         };
         Some(Self {
@@ -175,5 +180,53 @@ const CC_20M: Declaration = Declaration {
         "part 7's testhub value fe_core_mass and its check against 1 Msun \
          and fe_core_infall_limit (src/run_star_extras.f90:124-138)",
         "profile column zbar_div_abar (src/run_star_extras.f90:179-207)",
+    ],
+};
+
+const SPLIT_BURN_BIG_NET_CONTROLS: &[ControlDecl] = &[
+    decl(
+        "x_ctrl(21)",
+        ControlUse::Hook("alpha_mlt"),
+        "src/run_star_extras.f90:77",
+    ),
+    decl(
+        "x_ctrl(22)",
+        ControlUse::Hook("alpha_mlt"),
+        "src/run_star_extras.f90:78",
+    ),
+    decl(
+        "x_ctrl(23)",
+        ControlUse::Hook("alpha_mlt"),
+        "src/run_star_extras.f90:79",
+    ),
+    // "use other_alpha_mlt only if star_mass >= this limit"
+    // (inlist_common), but the extras never read it.
+    decl("x_ctrl(24)", ControlUse::Unread, ""),
+    decl(
+        "x_integer_ctrl(1)",
+        ControlUse::OutputOnly(
+            "testhub total_burn_solver_steps = sum(burn_num_iters)",
+        ),
+        "src/run_star_extras.f90:124",
+    ),
+];
+
+const SPLIT_BURN_BIG_NET_OTHER: &[OtherDecl] = &[OtherDecl {
+    name: "use_other_alpha_mlt",
+    usage: OtherUse::Hook("alpha_mlt"),
+    reads: "src/run_star_extras.f90:62, 66-96",
+}];
+
+const SPLIT_BURN_BIG_NET: Declaration = Declaration {
+    extras_sha256:
+        "24ca3591df0f5d38997e951443273c45e19b4e3a6d5a8c773bbd644f1eb5be65",
+    controls: SPLIT_BURN_BIG_NET_CONTROLS,
+    redo_or_retry: &[],
+    redo: &[],
+    other_hooks: SPLIT_BURN_BIG_NET_OTHER,
+    not_written: &[
+        "part 1's testhub value total_burn_solver_steps = \
+         sum(burn_num_iters) (src/run_star_extras.f90:126-132)",
+        "profile column zbar_div_abar (src/run_star_extras.f90:175-204)",
     ],
 };

@@ -196,6 +196,7 @@ fn run(part: i64) -> Vec<(usize, String)> {
             net: &net,
             row: &row,
             report: &report,
+            pulse: None,
         };
         let o = match hook.finish_step(&view, false).expect("hook") {
             StepAction::Continue => None,

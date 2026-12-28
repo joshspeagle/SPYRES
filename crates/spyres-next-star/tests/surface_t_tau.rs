@@ -155,6 +155,7 @@ fn t_tau(
 ) -> Surface {
     Surface::TTau(TTau {
         relation,
+        tau_base: relation.tau_base(),
         opacity: TTauOpacity::Fixed,
         pextra_factor,
         tau_factor: 1.0,
@@ -279,6 +280,7 @@ fn a_surface_state_the_atmosphere_cannot_serve_is_a_recoverable_failure() {
 fn with_opacity(opacity: TTauOpacity, relation: TTauRelation) -> Surface {
     Surface::TTau(TTau {
         relation,
+        tau_base: relation.tau_base(),
         opacity,
         pextra_factor: 1.0,
         tau_factor: 1.0,
@@ -430,6 +432,7 @@ fn table_with(opacity: TTauOpacity, off_table_t_tau: bool) -> Surface {
         table: AtmTableName::Photosphere,
         off_table: TTau {
             relation: TTauRelation::Eddington,
+            tau_base: TTauRelation::Eddington.tau_base(),
             opacity,
             pextra_factor: 1.0,
             tau_factor: 1.0,
@@ -473,6 +476,7 @@ fn the_table_rows_match_finite_differences_inside_the_table_in_its_margins_and_a
 fn off_the_table_the_rows_are_the_t_tau_rows() {
     let t_tau = Surface::TTau(TTau {
         relation: TTauRelation::Eddington,
+        tau_base: TTauRelation::Eddington.tau_base(),
         opacity: TTauOpacity::Fixed,
         pextra_factor: 1.0,
         tau_factor: 1.0,
@@ -532,6 +536,7 @@ fn table_of(table: AtmTableName, relation: TTauRelation) -> Surface {
         table,
         off_table: TTau {
             relation,
+            tau_base: relation.tau_base(),
             opacity: TTauOpacity::Fixed,
             pextra_factor: 1.0,
             tau_factor: 1.0,

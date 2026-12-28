@@ -114,6 +114,7 @@ fn the_t_tau_kernel_matches_the_frozen_atmosphere_at_captured_surface_states() {
             ] {
                 let s = TTau {
                     relation: rel,
+                    tau_base: rel.tau_base(),
                     opacity: TTauOpacity::Fixed,
                     pextra_factor: pf,
                     tau_factor: tf,
@@ -260,6 +261,7 @@ fn the_iterated_and_varying_atmospheres_match_the_frozen_atmosphere_with_the_sam
                 let (iters, steps) = (50, 5000);
                 let s = TTau {
                     relation: rel,
+                    tau_base: rel.tau_base(),
                     opacity: if what == 0 {
                         TTauOpacity::Iterated {
                             errtol,
@@ -284,7 +286,7 @@ fn the_iterated_and_varying_atmospheres_match_the_frozen_atmosphere_with_the_sam
                         s.tau_surf(),
                         (errtol, iters),
                         *l,
-                        *ln_r,
+                        (*ln_r, 1.0),
                         *m,
                         &cell,
                     )
@@ -297,7 +299,7 @@ fn the_iterated_and_varying_atmospheres_match_the_frozen_atmosphere_with_the_sam
                         s.tau_surf(),
                         (errtol, steps),
                         *l,
-                        *ln_r,
+                        (*ln_r, 1.0),
                         *m,
                         &cell,
                     )
@@ -536,6 +538,7 @@ fn the_table_boundary_and_its_partials_match_the_frozen_get_table_in_every_blend
                 table,
                 off_table: TTau {
                     relation: rel,
+                    tau_base: rel.tau_base(),
                     opacity: TTauOpacity::Fixed,
                     pextra_factor: 1.0,
                     tau_factor: 1.0,
@@ -748,4 +751,235 @@ fn the_table_boundary_and_its_partials_match_the_frozen_get_table_in_every_blend
     println!(
         "{n} table states: worst relative difference from the frozen values {worst_v:e}, of the partials in MESA's form from the frozen ones {worst_d:e}; {moved} of them wholly off a table whose tau_base moves there"
     );
+}
+
+/// The built atmosphere of the pulsation data
+/// (`spyres_next_star::pulse_atm::build_t_tau`, `tau_factor` 0.1) against
+/// the frozen `build_T_tau_uniform` and `build_T_tau_varying` with the
+/// same microphysics, under `'fixed'` and `'varying'` opacity for two
+/// relations at captured outer cells. The `'varying'` build starts from
+/// this crate's surface pressure in both, so the comparison is of the
+/// builds alone. Both integrators take MESA's first step (half the
+/// largest) and are held to the largest step `atm_build_dlogtau` at
+/// `atm_build_errtol = 1e-8`, so they lay the layers at the same optical
+/// depths and agree on the uniform layers to round-off and on the
+/// integrated `delta_r` and `ln P` to the integration tolerance
+/// ([`build_bound`]).
+#[test]
+#[allow(clippy::too_many_lines)]
+fn the_built_atmosphere_matches_the_frozen_build_at_captured_outer_cells() {
+    use spyres_atm::{AtmEosCallbackResult, AtmKapCallbackResult};
+    use spyres_next_star::consts::A_RAD;
+    use spyres_next_star::predictive_trial::solve_pgas_t;
+    use spyres_next_star::pulse_atm::{build_t_tau, AtmBuild};
+    use spyres_next_star::surface_solve::{AtmMicro, OuterCell};
+    let Some(dir) = capture_dir() else { return };
+    let cfg = StarConfig::new("basic.net", 0.02, 2.0);
+    let micro = Micro::new(&cfg).expect("microphysics");
+    let fast = micro.eos.fast().cloned().expect("fast EOS");
+    let am = AtmMicro::new(fast.clone(), micro.kap.clone());
+    let cells = outer_cells(&dir, &micro, 4);
+    assert!(cells.len() >= 4, "only {} captured states", cells.len());
+    let p = |v: f64| Plain::<Exact>::new(v);
+    let i_pgas = 0; // `spyres_eos::I_LN_PGAS`
+    let build = AtmBuild::default();
+    let mut worst = std::collections::BTreeMap::new();
+    let mut n = 0;
+    for (model, l, ln_r, m, kap, ln_rho, ln_t, xa) in &cells {
+        let r = p(*ln_r).exp().val();
+        let teff = spyres_atm::atm_black_body_t(l.max(1.0), r);
+        let ref_pgas =
+            fast.eval_zone(*ln_rho, *ln_t, xa, 0).unwrap().res[i_pgas];
+        let cell = OuterCell {
+            xa,
+            ln_rho: *ln_rho,
+            ln_t: *ln_t,
+            kap_start: *kap,
+        };
+        for (rel, id) in [
+            (TTauRelation::Eddington, spyres_atm::ATM_T_TAU_EDDINGTON),
+            (
+                TTauRelation::KrishnaSwamy,
+                spyres_atm::ATM_T_TAU_KRISHNA_SWAMY,
+            ),
+        ] {
+            for varying in [false, true] {
+                let s = TTau {
+                    relation: rel,
+                    tau_base: rel.tau_base(),
+                    opacity: if varying {
+                        TTauOpacity::Varying {
+                            errtol: 1e-7,
+                            max_steps: 500,
+                        }
+                    } else {
+                        TTauOpacity::Fixed
+                    },
+                    pextra_factor: 1.0,
+                    tau_factor: 0.1,
+                    surface_no_mixing: false,
+                };
+                let ours =
+                    build_t_tau(&am, &s, (*l, r, teff, *m), &cell, &build)
+                        .expect("ours");
+                let last = std::cell::Cell::new(None::<f64>);
+                let eos = |ln_p: f64, lnt: f64| {
+                    let t = p(lnt).exp().val();
+                    let pgas = (p(ln_p).exp().val()
+                        - A_RAD * t * t * t * t / 3.0)
+                        .max(1e-99);
+                    let target = p(pgas).ln().val();
+                    let guess = last
+                        .get()
+                        .unwrap_or(ln_rho + (target - ref_pgas) - (lnt - ln_t));
+                    let (lr, z, _) =
+                        solve_pgas_t(&fast, target, lnt, xa, guess, 0)
+                            .map_err(|e| {
+                                spyres_atm::AtmError::CallbackError {
+                                    context: "eos",
+                                    detail: e,
+                                }
+                            })?;
+                    last.set(Some(lr));
+                    Ok(AtmEosCallbackResult {
+                        ln_rho: lr,
+                        res: z.res,
+                        dres_dln_rho: z.d_dlnd,
+                        dres_dln_t: z.d_dln_t,
+                    })
+                };
+                let kapf = |lr: f64, lnt: f64, e: &AtmEosCallbackResult| {
+                    let ix = |i: usize| {
+                        [e.res[i], e.dres_dln_rho[i], e.dres_dln_t[i]]
+                    };
+                    let k = micro
+                        .kap
+                        .zone(
+                            xa,
+                            lr,
+                            lnt,
+                            ix(spyres_atm_idx::LN_FREE_E),
+                            ix(spyres_atm_idx::ETA),
+                            0,
+                        )
+                        .map_err(|e| spyres_atm::AtmError::CallbackError {
+                            context: "kap",
+                            detail: e.to_string(),
+                        })?;
+                    Ok(AtmKapCallbackResult {
+                        kap: k[0],
+                        dlnkap_dln_rho: k[1],
+                        dlnkap_dln_t: k[2],
+                    })
+                };
+                let g = spyres_next_star::consts::G;
+                let frozen = if varying {
+                    let ln_p_surf = ours.last().expect("layers").ln_p;
+                    spyres_atm::build_t_tau_varying(
+                        s.tau_surf(),
+                        *l,
+                        r,
+                        teff,
+                        *m,
+                        g,
+                        ln_p_surf,
+                        build.tau_outer,
+                        id,
+                        eos,
+                        kapf,
+                        build.errtol,
+                        build.dlogtau,
+                    )
+                } else {
+                    spyres_atm::build_t_tau_uniform(
+                        s.tau_surf(),
+                        *l,
+                        r,
+                        teff,
+                        *m,
+                        g,
+                        *kap,
+                        1.0,
+                        build.tau_outer,
+                        id,
+                        eos,
+                        build.errtol,
+                        build.dlogtau,
+                    )
+                }
+                .expect("frozen build");
+                assert_eq!(
+                    ours.len(),
+                    frozen.points.len(),
+                    "model {model} {rel:?} varying {varying}: layer count"
+                );
+                let span = frozen
+                    .points
+                    .iter()
+                    .map(|q| q[spyres_atm::ATM_DELTA_R].abs())
+                    .fold(0.0, f64::max);
+                for (a, b) in ours.iter().zip(&frozen.points) {
+                    let rel_d = |x: f64, y: f64| (x - y).abs() / y.abs();
+                    for (name, d) in [
+                        ("tau", rel_d(a.tau, b[spyres_atm::ATM_TAU])),
+                        ("ln T", (a.ln_t - b[spyres_atm::ATM_LNT]).abs()),
+                        ("ln P", (a.ln_p - b[spyres_atm::ATM_LNP]).abs()),
+                        ("ln rho", (a.ln_rho - b[spyres_atm::ATM_LND]).abs()),
+                        ("kap", rel_d(a.kap, b[spyres_atm::ATM_KAP])),
+                        (
+                            "delta_r",
+                            (a.delta_r - b[spyres_atm::ATM_DELTA_R]).abs()
+                                / span,
+                        ),
+                    ] {
+                        let e = worst
+                            .entry((varying, name))
+                            .or_insert((0.0_f64, String::new()));
+                        if d > e.0 {
+                            *e = (
+                                d,
+                                format!(
+                                    "model {model} {rel:?} tau {:e}",
+                                    a.tau
+                                ),
+                            );
+                        }
+                    }
+                }
+                n += 1;
+            }
+        }
+    }
+    println!("{n} builds over {} captured states", cells.len());
+    for ((varying, name), (d, at)) in &worst {
+        println!("varying {varying} {name}: largest difference {d:.3e} ({at})");
+    }
+    for ((varying, name), (d, at)) in &worst {
+        let bound = build_bound(*varying, name);
+        assert!(
+            *d <= bound,
+            "varying {varying} {name}: {d:e} > {bound:e} at {at}"
+        );
+    }
+}
+
+/// The agreement each built layer is held to (`ln` values absolute,
+/// `tau` and `kap` relative, `delta_r` over the largest `|delta_r|`).
+///
+/// - The optical depths are the same steps from the same start: the
+///   last bits of the step sums, `1e-12`.
+/// - Uniform (`'fixed'`) layers: `ln T`, `ln P`, `ln rho` and `kap` are
+///   closed-form or the same EOS call at the same point, round-off:
+///   `1e-12`; `delta_r` is integrated by both to `errtol = 1e-8` per step
+///   over about 170 steps, held to `1e-6`.
+/// - `'varying'` layers: `ln P` is integrated from the same surface value
+///   by both to `errtol (1 + |ln P|)` per step, so it and the quantities
+///   that follow from it (`ln rho`, `kap`, `delta_r`) agree to the
+///   integration tolerance: `1e-6`.
+fn build_bound(varying: bool, name: &str) -> f64 {
+    match (varying, name) {
+        (_, "tau") => 1e-12,
+        (false, "delta_r") | (true, _) => 1e-6,
+        _ => 1e-12,
+    }
 }

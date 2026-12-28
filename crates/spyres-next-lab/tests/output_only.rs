@@ -149,6 +149,34 @@ fn pulse_data_format_is_inert_unless_pulse_data_is_written() {
 }
 
 #[test]
+fn add_atmosphere_to_pulse_data_follows_pulse_write_switches() {
+    let flag = "  add_atmosphere_to_pulse_data = .true.\n";
+    assert!(matches!(
+        class(
+            "pulse_atm_off",
+            "",
+            flag,
+            &[],
+            "add_atmosphere_to_pulse_data"
+        ),
+        Class::Inert(_)
+    ));
+    let with_profile =
+        format!("{flag}  write_pulse_data_with_profile = .true.\n");
+    let c = class(
+        "pulse_atm_profile",
+        "",
+        &with_profile,
+        &[],
+        "add_atmosphere_to_pulse_data",
+    );
+    assert!(
+        matches!(&c, Class::OutputMissing(w) if w.contains("write_pulse_data_with_profile")),
+        "{c:?}"
+    );
+}
+
+#[test]
 fn superad_limits_are_inert_only_while_superad_reduction_is_off() {
     let limits = "  superad_reduction_Gamma_limit = 0.3d0\n  \
                   superad_reduction_diff_grads_limit = 1d-2\n";

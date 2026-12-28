@@ -42,13 +42,15 @@ use crate::consts::{AMU, A_RAD, BOLTZM, FOUR_PI, G, SIGMA_SB};
 use crate::dual::Dual;
 use crate::ledoux_term::I_LN_PGAS;
 use crate::predictive_trial::solve_pgas_t;
-use crate::surface::{t_tau_fixed, AtmPoint, SurfaceError, TTau, TTauRelation};
+use crate::surface::{
+    t_tau_fixed_at, AtmPoint, SurfaceError, TTau, TTauRelation,
+};
 
 /// The opacity and EOS answers at one atmosphere point.
 #[derive(Debug, Clone, Copy)]
-struct PointMicro {
-    ln_rho: f64,
-    kap: f64,
+pub(crate) struct PointMicro {
+    pub(crate) ln_rho: f64,
+    pub(crate) kap: f64,
     dlnkap_dlnrho: f64,
     dlnkap_dlnt: f64,
     chi_rho: f64,
@@ -73,7 +75,7 @@ impl AtmMicro {
     /// The density, EOS and opacity at total pressure `exp(ln_p)` and
     /// temperature `exp(ln_t)` for mass fractions `xa`, from
     /// `ln rho = guess`.
-    fn at(
+    pub(crate) fn at(
         &self,
         ln_p: f64,
         ln_t: f64,
@@ -109,7 +111,7 @@ impl AtmMicro {
     /// A first density guess at `ln_p`, `ln_t` from a reference point
     /// (`ln rho`, `ln P_gas`, `ln T`) of the same composition: an ideal gas
     /// at fixed mean molecular weight. Only the start of the iteration.
-    fn guess(ln_p: f64, ln_t: f64, reference: [f64; 3]) -> f64 {
+    pub(crate) fn guess(ln_p: f64, ln_t: f64, reference: [f64; 3]) -> f64 {
         let t = Exact::exp(ln_t);
         let t2 = t * t;
         let pgas = (Exact::exp(ln_p) - A_RAD * t2 * t2 / 3.0).max(1e-99);
@@ -118,7 +120,7 @@ impl AtmMicro {
 
     /// `ln rho` and `ln P_gas` of cell values `ln_rho`, `ln_t`, `xa`: the
     /// reference point of [`AtmMicro::guess`].
-    fn reference(
+    pub(crate) fn reference(
         &self,
         ln_rho: f64,
         ln_t: f64,
@@ -155,7 +157,9 @@ fn teff_of(lum: f64, r: f64) -> f64 {
 
 /// `'iterated'`: the uniform-opacity atmosphere at the opacity of its own
 /// surface point (`eval_T_tau_uniform` with `max_iters > 0`) at optical
-/// depth `tau`, at surface luminosity `lum`, `ln r = ln_r` and mass `m`.
+/// depth `tau`, at surface luminosity `lum`, `ln r = ln_r` and mass `m`,
+/// with `Teff` at the photosphere `r phot` (`phot = 1`: the surface face;
+/// below `tau_factor` 1 inside the model, [`crate::photosphere`]).
 ///
 /// # Errors
 ///
@@ -170,20 +174,21 @@ pub fn iterated(
     tau: f64,
     (errtol, max_iters): (f64, u32),
     lum: f64,
-    ln_r: f64,
+    (ln_r, phot): (f64, f64),
     m: f64,
     cell: &OuterCell<'_>,
 ) -> Result<AtmPoint, SurfaceError> {
     type D = Dual<Exact, 3>;
     // Partials in L, ln R and ln kap, as `eval_data` returns them.
     let eval = |kap: f64| {
-        t_tau_fixed(
+        t_tau_fixed_at(
             s,
             tau,
             D::var(lum, 0),
             D::var(ln_r, 1).exp(),
             m,
             D::var(Exact::ln(kap), 2).exp(),
+            phot,
         )
     };
     let mut kap = cell.kap_start;
@@ -259,7 +264,8 @@ pub struct VaryingParts {
 
 /// `'varying'`: hydrostatic equilibrium through the atmosphere with the
 /// opacity of each point (`eval_T_tau_varying`), at surface luminosity
-/// `lum`, `ln r = ln_r` and mass `m`, to optical depth `tau`.
+/// `lum`, `ln r = ln_r` and mass `m`, to optical depth `tau`, with `Teff`
+/// at the photosphere `r phot` (as [`iterated`]).
 ///
 /// The partials in `ln R` include the dependence through the gravity
 /// `g = G M / R^2` (`d ln P / d ln R = -d ln P / d ln Teff / 2 - 2 d ln P
@@ -278,11 +284,11 @@ pub fn varying(
     tau: f64,
     limits: (f64, u32),
     lum: f64,
-    ln_r: f64,
+    (ln_r, phot): (f64, f64),
     m: f64,
     cell: &OuterCell<'_>,
 ) -> Result<AtmPoint, SurfaceError> {
-    let v = varying_parts(micro, s, tau, limits, lum, ln_r, m, cell)?;
+    let v = varying_parts(micro, s, tau, limits, lum, (ln_r, phot), m, cell)?;
     // d ln Teff / dL = 1 / (4 L), d ln Teff / d ln R = -1/2,
     // d ln g / d ln R = -2.
     let (dte_dl, dte_dlnr, dg_dlnr) = (0.25 / lum, -0.5, -2.0);
@@ -313,7 +319,7 @@ pub fn varying_parts(
     tau: f64,
     (errtol, max_steps): (f64, u32),
     lum: f64,
-    ln_r: f64,
+    (ln_r, phot): (f64, f64),
     m: f64,
     cell: &OuterCell<'_>,
 ) -> Result<VaryingParts, SurfaceError> {
@@ -325,7 +331,10 @@ pub fn varying_parts(
     }
     let ln_g = Exact::ln(G * m / (r * r));
     let reference = micro.reference(cell.ln_rho, cell.ln_t, cell.xa)?;
-    let ln_teff = Exact::ln(teff_of(lum, r));
+    // `phot == 1`: exactly the surface face's (bit for bit).
+    #[allow(clippy::float_cmp)]
+    let r_phot = if phot == 1.0 { r } else { r * phot };
+    let ln_teff = Exact::ln(teff_of(lum, r_phot));
     let run = |lnte: f64, lng: f64| {
         integrate_tries(
             micro,
@@ -353,6 +362,22 @@ pub fn varying_parts(
         dlnp_dlnteff: (teff_up.1 - teff_down.1) / span,
         dlnp_dlng: (g_up.1 - g_down.1) / span_g,
     })
+}
+
+/// `(ln T, ln P)` of the `'varying'` atmosphere at optical depth
+/// `tau_surf` for `Teff = teff` and surface gravity `g` (cm s^-2), as
+/// [`varying`] forms it at its centre, for mass fractions `xa` and the
+/// density guess's reference point `reference` ([`AtmMicro::reference`]).
+pub(crate) fn varying_at(
+    micro: &AtmMicro,
+    rel: TTauRelation,
+    tau_surf: f64,
+    (teff, g): (f64, f64),
+    limits: (f64, u32),
+    xa: &[f64],
+    reference: [f64; 3],
+) -> Result<(f64, f64), SurfaceError> {
+    integrate_tries(micro, rel, tau_surf, teff, g, limits, xa, reference)
 }
 
 /// `eval_data`: up to three tries, each from ten times the outer depth of

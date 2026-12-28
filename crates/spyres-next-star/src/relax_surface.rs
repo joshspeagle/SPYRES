@@ -51,6 +51,7 @@ pub(crate) fn live_from(cfg: &StarConfig) -> LiveValues {
         tau_factor,
         irradiation: cfg.irradiation,
         t_tau_relation: None,
+        t_tau_opacity: None,
     }
 }
 

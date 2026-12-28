@@ -243,6 +243,7 @@ pub fn pre_ms_relax_surface(cfg: &StarConfig) -> Surface {
     };
     Surface::TTau(TTau {
         relation: TTauRelation::Eddington,
+        tau_base: TTauRelation::Eddington.tau_base(),
         opacity: TTauOpacity::Fixed,
         pextra_factor: 2.0,
         tau_factor,

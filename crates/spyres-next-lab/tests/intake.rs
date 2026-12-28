@@ -914,6 +914,7 @@ fn timing_from_its_inlists_has_the_settings_of_the_hand_set_lab_run() {
         };
         hand.surface = Surface::TTau(TTau {
             relation: TTauRelation::Eddington,
+            tau_base: TTauRelation::Eddington.tau_base(),
             opacity: TTauOpacity::Fixed,
             pextra_factor: 1.0,
             tau_factor: 1.0,
@@ -1459,6 +1460,7 @@ fn the_atmosphere_is_taken_for_t_tau_fixed_and_refused_otherwise() {
         c.config.surface,
         Surface::TTau(TTau {
             relation: TTauRelation::Eddington,
+            tau_base: TTauRelation::Eddington.tau_base(),
             opacity: TTauOpacity::Fixed,
             pextra_factor: 1.0,
             tau_factor: 1.0,
@@ -1475,6 +1477,7 @@ fn the_atmosphere_is_taken_for_t_tau_fixed_and_refused_otherwise() {
         c.config.surface,
         Surface::TTau(TTau {
             relation: TTauRelation::TrampedachSolar,
+            tau_base: TTauRelation::TrampedachSolar.tau_base(),
             opacity: TTauOpacity::Fixed,
             pextra_factor: 120.0,
             tau_factor: 1.0,
@@ -1605,6 +1608,7 @@ fn the_table_atmosphere_is_taken_with_its_table_and_off_table_choice_and_refused
     };
     let t_tau = |relation, opacity| TTau {
         relation,
+        tau_base: relation.tau_base(),
         opacity,
         pextra_factor: 1.0,
         tau_factor: 1.0,
@@ -1765,6 +1769,18 @@ fn tau_factor_is_taken_at_the_start_state_and_refused_where_it_changes_during_th
             )],
             0.1,
         ),
+        // Below 1 the photosphere is inside the model, with any T_tau
+        // opacity choice.
+        (
+            vec![(
+                "head",
+                head(
+                    "  set_initial_tau_factor = .true.\n  set_to_this_tau_factor = 0.1d0\n",
+                    "  atm_T_tau_opacity = 'varying'\n",
+                ),
+            )],
+            0.1,
+        ),
     ] {
         let c = read(&files);
         let refused = c.report.refused_keys();
@@ -1786,18 +1802,6 @@ fn tau_factor_is_taken_at_the_start_state_and_refused_where_it_changes_during_th
                 ("inlist_other", "&star_job\n  set_tau_factor = .true. ! earlier part\n/\n".to_owned()),
             ],
             "tau_factor",
-        ),
-        // Below 1 the photosphere is inside the model, implemented for
-        // the 'fixed' opacity only.
-        (
-            vec![(
-                "head",
-                head(
-                    "  set_initial_tau_factor = .true.\n  set_to_this_tau_factor = 0.1d0\n",
-                    "  atm_T_tau_opacity = 'varying'\n",
-                ),
-            )],
-            "set_to_this_tau_factor",
         ),
         (
             vec![(
@@ -1927,6 +1931,7 @@ fn freedman11_aesopus_blend_bounds_and_zbase_for_type1_are_passed() {
 #[test]
 fn a_user_table_set_an_unset_zbase_with_type2_and_initial_zfracs_under_rsp_stay_refused(
 ) {
+    use spyres_next_lab::intake::Class;
     for (star_job, kap, refused) in [
         (
             "",
@@ -1945,7 +1950,7 @@ fn a_user_table_set_an_unset_zbase_with_type2_and_initial_zfracs_under_rsp_stay_
         ),
         ("", "  use_Type2_opacities = .true.\n", "zbase"),
         (
-            "  create_RSP_model = .true.\n  initial_zfracs = 6\n",
+            "  create_RSP_model = .true.\n  initial_zfracs = 0\n",
             "  Zbase = 0.02\n",
             "initial_zfracs",
         ),
@@ -1956,6 +1961,58 @@ fn a_user_table_set_an_unset_zbase_with_type2_and_initial_zfracs_under_rsp_stay_
                 "head",
                 &format!(
                     "&star_job\n{star_job}/\n&eos\n/\n&kap\n{kap}/\n&controls\n/\n"
+                ),
+            )],
+        );
+        let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+        assert!(
+            c.report.refused_keys().contains(refused),
+            "{refused}: {:?}",
+            c.report.refused_keys()
+        );
+    }
+    // Under create_RSP_model (M3), valid initial_zfracs is honoured.
+    let s_ok = Scratch::new(
+        "rsp_zfracs_ok",
+        &[(
+            "head",
+            "&star_job\n  create_RSP_model = .true.\n  initial_zfracs = 6\n/\n\
+             &eos\n/\n&kap\n  Zbase = 0.02\n/\n&controls\n/\n",
+        )],
+    );
+    let c_ok = CaseConfig::read(&s_ok.path("head"), &inputs()).unwrap();
+    assert!(
+        !c_ok.report.refused_keys().contains("initial_zfracs"),
+        "initial_zfracs should be honoured for create_RSP_model: {:?}",
+        c_ok.report.refused_keys()
+    );
+    assert!(
+        c_ok.report.lines.iter().any(|l| l.group == "star_job"
+            && l.name == "initial_zfracs"
+            && matches!(l.class, Class::Honoured(_))),
+        "expected initial_zfracs line to be Class::Honoured"
+    );
+    // Unhonoured RSP controls remain explicitly refused by name.
+    for (star_job, controls, refused) in [
+        ("  create_RSP2_model = .true.\n", "", "create_rsp2_model"),
+        (
+            "  create_RSP_model = .true.\n",
+            "  use_other_RSP_linear_analysis = .true.\n",
+            "use_other_rsp_linear_analysis",
+        ),
+        (
+            "  create_RSP_model = .true.\n",
+            "  RSP_use_atm_grey_with_kap_for_psurf = .true.\n",
+            "rsp_use_atm_grey_with_kap_for_psurf",
+        ),
+    ] {
+        let s = Scratch::new(
+            "rsp_ref",
+            &[(
+                "head",
+                &format!(
+                    "&star_job\n{star_job}/\n&eos\n/\n&kap\n  Zbase = 0.02\n/\n\
+                     &controls\n{controls}/\n"
                 ),
             )],
         );

@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 
 use spyres_next_engine::state::State;
 use spyres_next_num::Exact;
+use spyres_next_rsp::params::RspParams;
 use spyres_next_star::consts::YEAR;
 use spyres_next_star::init_initial_model::{
     build_initial_model_with_stats, InitialModelSpec,
@@ -1782,6 +1783,358 @@ fn controls_value<'a>(report: &'a Report, name: &str) -> Option<&'a str> {
         .map(|l| l.value.as_str())
 }
 
+/// Parsed `create_rsp_model = .true.` start request mapped into
+/// [`RspParams`] (`#2407`, M3).
+#[derive(Debug, Clone, PartialEq)]
+pub struct RspSpec {
+    /// Complete parameter set for `spyres_next_rsp`.
+    pub params: RspParams,
+    /// Step cap from `&controls max_model_number` (`0` = unlimited).
+    pub max_model_number: u64,
+    /// Cadence for `LOGS/history.data` rows (at least `1`).
+    pub history_interval: usize,
+    /// Whether `&star_job save_model_when_terminate = .true.`.
+    pub save_model_when_terminate: bool,
+    /// Target filename from `&star_job save_model_filename`.
+    pub save_model_filename: Option<String>,
+    /// Optional cycle-count stop from declared `&controls x_integer_ctrl(1)`.
+    pub stop_periods: Option<usize>,
+    /// Optional expected period in days from declared `&controls x_ctrl(1)`.
+    pub target_period_days: Option<f64>,
+}
+
+/// Parses a `create_rsp_model = .true.` start request from `report`
+/// (`#2407`, M3). Returns `Ok(None)` when `create_rsp_model` is not enabled.
+///
+/// # Errors
+/// Returns an error if mutually exclusive start switches are set or any
+/// `RSP_*` / `&kap` / `initial_zfracs` value cannot be parsed or is invalid.
+#[allow(clippy::too_many_lines)]
+pub fn parse_rsp_start(report: &Report) -> Result<Option<RspSpec>, String> {
+    if !job_bool(report, "create_rsp_model") {
+        return Ok(None);
+    }
+    for sw in [
+        "create_merger_model",
+        "create_pre_main_sequence_model",
+        "create_initial_model",
+        "load_saved_model",
+        "create_rsp2_model",
+    ] {
+        if job_bool(report, sw) {
+            return Err(format!(
+                "&star_job create_rsp_model and {sw} cannot both be .true."
+            ));
+        }
+    }
+
+    let mut params = RspParams::cepheid_default();
+    let get_f64 = |name: &str| parse_opt_f64(report, "controls", name);
+    let get_i64 = |name: &str| parse_opt_i64(report, "controls", name);
+    let get_bool = |name: &str| parse_opt_bool(report, "controls", name);
+
+    if let Some(v) = get_f64("rsp_mass")? {
+        params.mass = v;
+    }
+    if let Some(v) = get_f64("rsp_teff")? {
+        params.teff = v;
+    }
+    if let Some(v) = get_f64("rsp_l")? {
+        params.lum = v;
+    }
+    if let Some(v) = get_f64("rsp_x")? {
+        params.x = v;
+    }
+    if let Some(v) = get_f64("rsp_z")? {
+        params.z = v;
+    }
+    if let Some(v) = parse_opt_f64(report, "kap", "zbase")? {
+        params.zbase = v;
+    }
+    if let Some(v) = parse_opt_i64(report, "star_job", "initial_zfracs")? {
+        params.initial_zfracs = usize::try_from(v).map_err(|_| {
+            format!("&star_job initial_zfracs = {v} must be positive")
+        })?;
+    }
+    if let Some(raw) = report_value(report, "kap", "kap_file_prefix") {
+        let s = unquote(raw);
+        params.kap_option = spyres_next_micro::KapOption::from_prefix(s)
+            .map_err(|e| format!("&kap kap_file_prefix = {s:?}: {e}"))?;
+    }
+    if let Some(raw) = report_value(report, "kap", "kap_co_prefix") {
+        let s = unquote(raw);
+        params.kap_co_option =
+            spyres_next_micro::KapCoOption::from_prefix(s)
+                .map_err(|e| format!("&kap kap_co_prefix = {s:?}: {e}"))?;
+    }
+    if let Some(raw) = report_value(report, "kap", "kap_lowt_prefix") {
+        let s = unquote(raw);
+        params.kap_low_t_option =
+            spyres_next_micro::KapLowTOption::from_prefix(s)
+                .map_err(|e| format!("&kap kap_lowT_prefix = {s:?}: {e}"))?;
+    }
+
+    if let Some(v) = get_i64("rsp_nz")? {
+        params.nz = usize::try_from(v)
+            .map_err(|_| format!("&controls RSP_nz = {v} must be positive"))?;
+    }
+    if let Some(v) = get_i64("rsp_nz_outer")? {
+        params.nz_outer = usize::try_from(v).map_err(|_| {
+            format!("&controls RSP_nz_outer = {v} must be positive")
+        })?;
+    }
+    if let Some(v) = get_f64("rsp_t_anchor")? {
+        params.t_anchor = v;
+    }
+    if let Some(v) = get_f64("rsp_t_inner")? {
+        params.t_inner = v;
+    }
+    if let Some(v) = get_f64("rsp_dq_1_factor")? {
+        params.dq_1_factor = v;
+    }
+    if let Some(v) = get_i64("rsp_max_outer_dm_tries")? {
+        params.max_outer_dm_tries = usize::try_from(v).unwrap_or(100);
+    }
+    if let Some(v) = get_i64("rsp_max_inner_scale_tries")? {
+        params.max_inner_scale_tries = usize::try_from(v).unwrap_or(100);
+    }
+    if let Some(v) = get_f64("rsp_t_anchor_tolerance")? {
+        params.t_anchor_tolerance = v;
+    }
+    if let Some(v) = get_f64("rsp_t_inner_tolerance")? {
+        params.t_inner_tolerance = v;
+    }
+    if let Some(v) = get_bool("rsp_relax_initial_model")? {
+        params.relax_initial_model = v;
+    }
+    if let Some(v) = get_bool("rsp_relax_alfap_before_alfat")? {
+        params.relax_alfap_before_alfat = v;
+    }
+    if let Some(v) = get_i64("rsp_relax_max_tries")? {
+        params.relax_max_tries = usize::try_from(v).unwrap_or(1000);
+    }
+    if let Some(v) = get_f64("rsp_relax_dm_tolerance")? {
+        params.relax_dm_tolerance = v;
+    }
+    if let Some(v) = get_bool("rsp_relax_adjust_inner_mass_distribution")? {
+        params.relax_adjust_inner_mass_distribution = v;
+    }
+
+    if let Some(v) = get_f64("rsp_alfa")? {
+        params.turb.alfa = v;
+    }
+    if let Some(v) = get_f64("rsp_alfac")? {
+        params.turb.alfac = v;
+    }
+    if let Some(v) = get_f64("rsp_alfas")? {
+        params.turb.alfas = v;
+    }
+    if let Some(v) = get_f64("rsp_alfad")? {
+        params.turb.alfad = v;
+    }
+    if let Some(v) = get_f64("rsp_alfap")? {
+        params.turb.alfap = v;
+    }
+    if let Some(v) = get_f64("rsp_alfat")? {
+        params.turb.alfat = v;
+    }
+    if let Some(v) = get_f64("rsp_alfam")? {
+        params.turb.alfam = v;
+    }
+    if let Some(v) = get_f64("rsp_gammar")? {
+        params.turb.gammar = v;
+    }
+    if let Some(v) = get_f64("rsp_cq")? {
+        params.turb.cq = v;
+    }
+    if let Some(v) = get_f64("rsp_zsh")? {
+        params.turb.zsh = v;
+    }
+    if let Some(v) = get_f64("rsp_efl0")? {
+        params.turb.efl0 = v;
+    }
+    if let Some(v) = get_f64("rsp_theta")? {
+        params.turb.theta = v;
+    }
+    if let Some(v) = get_f64("rsp_thetat")? {
+        params.turb.thetat = v;
+    }
+    if let Some(v) = get_f64("rsp_thetae")? {
+        params.turb.thetae = v;
+    }
+    if let Some(v) = get_f64("rsp_thetaq")? {
+        params.turb.thetaq = v;
+    }
+    if let Some(v) = get_f64("rsp_thetau")? {
+        params.turb.thetau = v;
+    }
+    if let Some(v) = get_f64("rsp_wtr")? {
+        params.turb.wtr = v;
+    }
+    if let Some(v) = get_f64("rsp_wtc")? {
+        params.turb.wtc = v;
+    }
+    if let Some(v) = get_f64("rsp_wtt")? {
+        params.turb.wtt = v;
+    }
+    if let Some(v) = get_f64("rsp_gam")? {
+        params.turb.gam = v;
+    }
+    if let Some(v) = get_f64("rsp_nz_div_ibotom")? {
+        params.turb.nz_div_ibotom = v;
+    }
+    if let Some(v) = get_f64("rsp_min_tau_for_turbulent_flux")? {
+        params.turb.min_tau_for_turbulent_flux = v;
+    }
+
+    if let Some(v) = get_f64("rsp_kick_vsurf_km_per_sec")? {
+        params.kick_vsurf_km_per_sec = v;
+    }
+    if let Some(v) = get_f64("rsp_fraction_1st_overtone")? {
+        params.fraction_1st_overtone = v;
+    }
+    if let Some(v) = get_f64("rsp_fraction_2nd_overtone")? {
+        params.fraction_2nd_overtone = v;
+    }
+    if let Some(v) = get_f64("rsp_avel")? {
+        params.avel = v;
+    }
+    if let Some(v) = get_f64("rsp_arnd")? {
+        params.arnd = v;
+    }
+    if let Some(v) = get_i64("rsp_nmodes")? {
+        params.nmodes = usize::try_from(v).unwrap_or(3);
+    }
+    if let Some(v) = get_i64("rsp_mode_for_setting_periodlin")? {
+        params.mode_for_setting_periodlin = usize::try_from(v).unwrap_or(1);
+    }
+    if let Some(v) = get_f64("rsp_default_periodlin")? {
+        params.default_periodlin = v;
+    }
+    if let Some(v) = get_i64("rsp_target_steps_per_cycle")? {
+        params.target_steps_per_cycle = usize::try_from(v).unwrap_or(600);
+    }
+    if let Some(v) = get_f64("rsp_initial_dt_factor")? {
+        params.initial_dt_factor = v;
+    }
+    if let Some(v) = get_f64("rsp_v_div_cs_threshold_for_dt_limit")? {
+        params.v_div_cs_threshold_for_dt_limit = v;
+    }
+    if let Some(v) = get_f64("rsp_max_dt_times_min_dr_div_cs")? {
+        params.max_dt_times_min_dr_div_cs = v;
+    }
+    if let Some(v) = get_f64("rsp_max_dt_times_min_rad_diff_time")? {
+        params.max_dt_times_min_rad_diff_time = v;
+    }
+    if let Some(v) = get_f64("rsp_max_dt")? {
+        params.max_dt = v;
+    }
+    if let Some(v) = get_f64("max_timestep_factor")? {
+        params.max_timestep_factor = v;
+    }
+    if let Some(v) = get_bool("rsp_use_prad_for_psurf")? {
+        params.use_prad_for_psurf = v;
+    }
+    if let Some(v) = get_bool("rsp_use_atm_grey_with_kap_for_psurf")? {
+        params.use_atm_grey_with_kap_for_psurf = v;
+    }
+    if let Some(v) = get_bool("rsp_fixed_psurf")? {
+        params.fixed_psurf = v;
+    }
+    if let Some(v) = get_f64("rsp_psurf")? {
+        params.psurf = v;
+    }
+    if let Some(v) = get_f64("rsp_set_psurf_to_multiple_of_initial_p1")? {
+        params.set_psurf_to_multiple_of_initial_p1 = v;
+    }
+    if let Some(v) = get_f64("rsp_surface_tau")? {
+        params.surface_tau = v;
+    }
+    if let Some(v) = get_f64("rsp_tol_max_corr")? {
+        params.tol_max_corr = v;
+    }
+    if let Some(v) = get_i64("rsp_max_iters_per_try")? {
+        params.max_iters_per_try = usize::try_from(v).unwrap_or(100);
+    }
+    if let Some(v) = get_i64("rsp_max_retries_per_step")? {
+        params.max_retries_per_step = usize::try_from(v).unwrap_or(50);
+    }
+    if let Some(v) = get_bool("rsp_do_check_omega")? {
+        params.do_check_omega = v;
+    }
+    if let Some(v) = get_f64("rsp_kap_density_factor")? {
+        params.kap_density_factor = v;
+    }
+    if let Some(v) = get_f64("rsp_opacity_factor")? {
+        params.opacity_factor = v;
+    }
+    if let Some(v) = get_f64("rsp_min_logt_for_opacity_factor_off")? {
+        params.min_logt_for_opacity_factor_off = v;
+    }
+    if let Some(v) = get_f64("rsp_min_logt_for_opacity_factor_on")? {
+        params.min_logt_for_opacity_factor_on = v;
+    }
+    if let Some(v) = get_f64("rsp_max_logt_for_opacity_factor_on")? {
+        params.max_logt_for_opacity_factor_on = v;
+    }
+    if let Some(v) = get_f64("rsp_max_logt_for_opacity_factor_off")? {
+        params.max_logt_for_opacity_factor_off = v;
+    }
+    if let Some(v) = get_f64("rsp_grekm_avg_abs_frac_new")? {
+        params.grekm_avg_abs_frac_new = v;
+    }
+    if let Some(v) = get_f64("rsp_min_deltar_for_periods")? {
+        params.min_deltar_for_periods = v;
+    }
+    if let Some(v) = get_i64("rsp_max_num_periods")? {
+        params.max_num_periods =
+            (v > 0).then(|| usize::try_from(v).unwrap_or(0));
+    }
+
+    let max_model_number = get_i64("max_model_number")?
+        .and_then(|v| (v > 0).then(|| u64::try_from(v).unwrap_or(0)))
+        .unwrap_or(0);
+    let history_interval = get_i64("history_interval")?
+        .and_then(|v| (v > 0).then(|| usize::try_from(v).unwrap_or(1)))
+        .unwrap_or(1);
+    let save_model_when_terminate =
+        job_bool(report, "save_model_when_terminate");
+    let save_model_filename = job_value(report, "save_model_filename")
+        .map(|s| unquote(s).to_owned())
+        .filter(|s| !s.is_empty() && s != "undefined");
+
+    let stop_periods = get_i64("x_integer_ctrl(1)")?
+        .and_then(|v| (v > 0).then(|| usize::try_from(v).unwrap_or(0)));
+    let target_period_days = get_f64("x_ctrl(1)")?.filter(|v| *v > 0.0);
+
+    Ok(Some(RspSpec {
+        params,
+        max_model_number,
+        history_interval,
+        save_model_when_terminate,
+        save_model_filename,
+        stop_periods,
+        target_period_days,
+    }))
+}
+
+fn report_value<'a>(
+    report: &'a Report,
+    group: &str,
+    name: &str,
+) -> Option<&'a str> {
+    report
+        .lines
+        .iter()
+        .find(|l| l.group == group && l.name == name)
+        .map(|l| l.value.as_str())
+        .filter(|v| !v.is_empty() && *v != "(unset)")
+}
+
+fn unquote(s: &str) -> &str {
+    s.trim().trim_matches('\'').trim_matches('"')
+}
+
 /// The start the case asks for: the first switch it sets (with the model
 /// file it loads), or MESA's default ZAMS model.
 #[must_use]
@@ -1944,6 +2297,7 @@ mod tests {
         let mut cfg = StarConfig::new("basic.net", 0.02, 2.0);
         cfg.surface = Surface::TTau(TTau {
             relation: TTauRelation::Eddington,
+            tau_base: TTauRelation::Eddington.tau_base(),
             opacity: TTauOpacity::Fixed,
             pextra_factor: 0.0,
             tau_factor: 2e-4,
