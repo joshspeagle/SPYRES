@@ -358,3 +358,149 @@ fn intake_reports_read_until_receipted_and_honoured_once_receipted() {
     assert!(full.contains("honoured\t&controls\tmixing_length_alpha\t"));
     assert!(full.contains("read\t&controls\tmax_model_number\t"));
 }
+
+#[test]
+fn pre_ms_start_records_years_for_initial_dt_before_relax() {
+    use spyres_next_lab::intake::start::{
+        build_and_relax_pre_ms, PreMsStartRequest,
+    };
+    use spyres_next_star::init_prems::PreMsSpec;
+    use spyres_next_star::receipts::{Claim, Expectation, ReceiptHandle};
+
+    let mut spec = PreMsSpec::new(1.0, 0.02);
+    spec.pre_ms_relax_num_steps = 0;
+    spec.pre_ms_relax_to_start_radiative_core = false;
+    spec.overrides.set_initial_dt_yr = Some(1.0e-5);
+    let req = PreMsStartRequest { spec };
+
+    let rc = ReceiptHandle::new(vec![Expectation {
+        group: "star_job",
+        name: "years_for_initial_dt".to_owned(),
+        value: ReceiptValue::Float(1.0e-5),
+        source: "inlist:10".to_owned(),
+        waiting_on: None,
+    }]);
+    let mut cfg = StarConfig::new("basic.net", 0.02, 2.0);
+    cfg.receipts = Some(rc.clone());
+
+    let _ = build_and_relax_pre_ms(&cfg, &req).expect("pre-MS build ok");
+    assert!(matches!(
+        rc.claim("years_for_initial_dt"),
+        Some(Claim::Taken {
+            value: ReceiptValue::Float(v),
+            ..
+        }) if (v - 1.0e-5).abs() == 0.0
+    ));
+    assert!(rc
+        .verify_after_step1()
+        .expect("pre-MS years_for_initial_dt receipt must pass")
+        .is_some());
+}
+
+#[test]
+fn initial_model_start_records_years_for_initial_dt_before_relax() {
+    use spyres_next_lab::intake::start::build_and_relax_initial_model;
+    use spyres_next_star::receipts::{Claim, Expectation, ReceiptHandle};
+
+    let mesa = spyres_utils::resolve_mesa_test_inputs_dir();
+    let header = mesa.join(
+        "star/test_suite/make_brown_dwarf/inlist_make_brown_dwarf_header",
+    );
+    if !header.is_file() {
+        eprintln!("skipping: missing {}", header.display());
+        return;
+    }
+    let case = CaseConfig::read(&header, &mesa).expect("read make_brown_dwarf");
+    let mut req = case
+        .initial_model_start()
+        .expect("parse initial_model_start")
+        .expect("make_brown_dwarf uses create_initial_model");
+    req.spec.relax_num_steps = 0;
+    req.spec.overrides.set_initial_dt_yr = Some(1.0e-4);
+
+    let rc = ReceiptHandle::new(vec![Expectation {
+        group: "star_job",
+        name: "years_for_initial_dt".to_owned(),
+        value: ReceiptValue::Float(1.0e-4),
+        source: "inlist:12".to_owned(),
+        waiting_on: None,
+    }]);
+    let mut cfg = case.config.clone();
+    cfg.receipts = Some(rc.clone());
+
+    let _ = build_and_relax_initial_model(&cfg, &req)
+        .expect("initial model build ok");
+    assert!(matches!(
+        rc.claim("years_for_initial_dt"),
+        Some(Claim::Taken {
+            value: ReceiptValue::Float(v),
+            ..
+        }) if (v - 1.0e-4).abs() == 0.0
+    ));
+    assert!(rc
+        .verify_after_step1()
+        .expect("initial_model years_for_initial_dt receipt must pass")
+        .is_some());
+}
+
+#[test]
+fn zams_start_records_years_for_initial_dt() {
+    use std::process::Command;
+
+    let mesa = spyres_utils::resolve_mesa_test_inputs_dir();
+    let zams = mesa.join("data/star_data/zams_models/zams_z2m2_y28.data");
+    if !zams.is_file() {
+        eprintln!("skipping: missing {}", zams.display());
+        return;
+    }
+    let dir = std::env::temp_dir()
+        .join(format!("spyres_zams_rcpt_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let out = dir.join("out");
+    std::fs::create_dir_all(&out).expect("mkdir out");
+    std::fs::create_dir_all(dir.join("src")).expect("mkdir src");
+    std::fs::copy(
+        mesa.join("star/test_suite/1.3M_ms_high_Z/src/run_star_extras.f90"),
+        dir.join("src/run_star_extras.f90"),
+    )
+    .expect("copy template run_star_extras.f90");
+    let inlist = dir.join("inlist_zams_receipt");
+    std::fs::write(
+        &inlist,
+        "&star_job\n\
+           create_pre_main_sequence_model = .false.\n\
+           load_saved_model = .false.\n\
+           set_initial_dt = .true.\n\
+           years_for_initial_dt = 1d-4\n\
+         /\n\
+         &kap\n\
+           Zbase = 0.02d0\n\
+         /\n\
+         &controls\n\
+           initial_mass = 1.0\n\
+           initial_z = 0.02d0\n\
+           initial_y = 0.28d0\n\
+         /\n",
+    )
+    .expect("write inlist");
+
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_star_run"));
+    for (k, _) in std::env::vars() {
+        if k.starts_with("STAR_") {
+            cmd.env_remove(k);
+        }
+    }
+    let res = cmd
+        .env("STAR_INLISTS", &inlist)
+        .env("MESA_DIR", &mesa)
+        .args(["-", out.to_str().expect("utf8 out"), "control", "1"])
+        .output()
+        .expect("run star_run zams");
+    let stderr = String::from_utf8_lossy(&res.stderr).into_owned();
+    let run_txt = std::fs::read_to_string(out.join("run.txt")).ok();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(res.status.success(), "zams star_run failed: {stderr}");
+    let run_txt = run_txt.expect("run.txt written");
+    assert!(run_txt.contains("receipts: 1 expected,"), "{run_txt}");
+    assert!(!run_txt.contains("CFG_RECEIPT_"), "{run_txt}");
+}

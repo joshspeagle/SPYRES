@@ -1979,8 +1979,13 @@ fn load_single_star_start(
             cfg.special_rates.dir.as_deref(),
         )
         .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
-        let loaded = load_mod_file(&spec.path, &sp, &spec.overrides)
+        let mut loaded = load_mod_file(&spec.path, &sp, &spec.overrides)
             .map_err(|e| format!("load saved model: {e}"))?;
+        spyres_next_star::init_mod::apply_start_overrides_with_receipts(
+            &mut loaded,
+            &spec.overrides,
+            cfg.receipts.as_ref(),
+        );
         return Ok((cfg, loaded.state));
     }
     if let Some(pre_ms_req) = case_cfg.pre_ms_start()? {
@@ -1995,8 +2000,13 @@ fn load_single_star_start(
         mesa_dir,
     )?;
     let sp = Species::of_net_name(&cfg.net_name)?;
-    let loaded = load_zams_file(&zspec.path, &sp, &zspec.spec)
+    let mut loaded = load_zams_file(&zspec.path, &sp, &zspec.spec)
         .map_err(|e| format!("ZAMS load: {e}"))?;
+    spyres_next_star::init_mod::apply_start_overrides_with_receipts(
+        &mut loaded,
+        &zspec.spec.overrides,
+        cfg.receipts.as_ref(),
+    );
     Ok((cfg, loaded.state))
 }
 

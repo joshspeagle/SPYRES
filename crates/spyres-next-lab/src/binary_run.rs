@@ -586,7 +586,12 @@ fn load_star(
         initial_y: opts.initial_y,
         overrides: StartOverrides::default(),
     };
-    let loaded = load_zams_file(&opts.zams_path, &sp, &spec)?;
+    let mut loaded = load_zams_file(&opts.zams_path, &sp, &spec)?;
+    spyres_next_star::init_mod::apply_start_overrides_with_receipts(
+        &mut loaded,
+        &spec.overrides,
+        cfg.receipts.as_ref(),
+    );
     let mut state = loaded.state;
     state.dt = loaded
         .dt_next
@@ -1054,7 +1059,12 @@ fn load_star_from_inlist(
         initial_y: opts.initial_y,
         overrides: StartOverrides::default(),
     };
-    let loaded = load_zams_file(&zams_path, &sp, &spec)?;
+    let mut loaded = load_zams_file(&zams_path, &sp, &spec)?;
+    spyres_next_star::init_mod::apply_start_overrides_with_receipts(
+        &mut loaded,
+        &spec.overrides,
+        cfg.receipts.as_ref(),
+    );
     let mut state = loaded.state;
     state.dt = loaded
         .dt_next

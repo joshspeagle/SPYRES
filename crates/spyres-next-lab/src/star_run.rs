@@ -1941,17 +1941,11 @@ pub fn run_with(
                     cfg.special_rates.dir.as_deref(),
                 )
                 .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
-                let mut lm = spyres_next_star::init_mod::load_mod_file(
+                spyres_next_star::init_mod::load_mod_file(
                     &spec.path,
                     &sp,
                     &spec.overrides,
-                )?;
-                spyres_next_star::init_mod::apply_start_overrides_with_receipts(
-                    &mut lm,
-                    &spec.overrides,
-                    cfg.receipts.as_ref(),
-                );
-                lm
+                )?
             } else if mod_net != cfg.net_name {
                 let target_sp = Species::of_net_in_dir(
                     &cfg.net_name,
@@ -1989,11 +1983,6 @@ pub fn run_with(
                     &spec.overrides,
                     &mlt_d,
                 )?;
-                spyres_next_star::init_mod::apply_start_overrides_with_receipts(
-                    &mut lm,
-                    &spec.overrides,
-                    cfg.receipts.as_ref(),
-                );
                 lm
             } else {
                 let sp = Species::of_net_in_dir(
@@ -2001,18 +1990,20 @@ pub fn run_with(
                     cfg.special_rates.dir.as_deref(),
                 )
                 .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
-                let mut lm = spyres_next_star::init_mod::load_mod_file(
+                spyres_next_star::init_mod::load_mod_file(
                     &spec.path,
                     &sp,
                     &spec.overrides,
-                )?;
-                spyres_next_star::init_mod::apply_start_overrides_with_receipts(
-                    &mut lm,
-                    &spec.overrides,
-                    cfg.receipts.as_ref(),
-                );
-                lm
+                )?
             };
+            // Record `years_for_initial_dt` for EVERY SavedMod path —
+            // including built starts from `hooks.start_model()` — before any
+            // relax `post_dt` rescaling can change `loaded.state.dt`.
+            spyres_next_star::init_mod::apply_start_overrides_with_receipts(
+                &mut loaded,
+                &spec.overrides,
+                cfg.receipts.as_ref(),
+            );
             if let Some(rx) = &spec.relax_to_xaccrete {
                 use spyres_next_star::relax::RelaxOp as _;
                 let sp = Species::of_net_in_dir(
@@ -2146,9 +2137,15 @@ pub fn run_with(
                 cfg.special_rates.dir.as_deref(),
             )
             .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
-            Some(spyres_next_star::init_zams::load_zams_file(
+            let mut lm = spyres_next_star::init_zams::load_zams_file(
                 &spec.path, &sp, &spec.spec,
-            )?)
+            )?;
+            spyres_next_star::init_mod::apply_start_overrides_with_receipts(
+                &mut lm,
+                &spec.spec.overrides,
+                cfg.receipts.as_ref(),
+            );
+            Some(lm)
         }
         Some(crate::intake::start::StartSource::Capture { .. })
         | Some(crate::intake::start::StartSource::PreMs { .. })
