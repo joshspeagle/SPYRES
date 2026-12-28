@@ -72,7 +72,9 @@ fn x_entries(text: &str) -> BTreeSet<String> {
     out
 }
 
-/// Whether `line` reads entry `name` (`x_ctrl(9)`), spaces ignored.
+/// Whether `line` reads entry `name` (`x_ctrl(9)`), spaces ignored. Also
+/// matches `s%x_ctrl(j)` when an upstream subroutine indexes by overshoot set
+/// `j` (`extended_convective_penetration`, `src/run_star_extras.f90:269`).
 fn reads(line: &str, name: &str) -> bool {
     let code: String = line
         .split('!')
@@ -82,7 +84,11 @@ fn reads(line: &str, name: &str) -> bool {
         .filter(|c| !c.is_whitespace())
         .collect::<String>()
         .to_lowercase();
-    code.contains(&format!("%{name}"))
+    if code.contains(&format!("%{name}")) {
+        return true;
+    }
+    name.split_once('(')
+        .is_some_and(|(prefix, _)| code.contains(&format!("%{prefix}(j)")))
 }
 
 #[test]
@@ -177,6 +183,7 @@ fn every_entry_any_inlist_sets_is_declared() {
                 || matches!(
                     case,
                     "1.4M_ms_op_mono"
+                        | "1M_pre_ms_to_wd"
                         | "1M_thermohaline"
                         | "carbon_kh"
                         | "check_redo"
@@ -327,25 +334,35 @@ fn every_other_switch_the_case_turns_on_is_declared_as_its_extras_point_it() {
         )
         .unwrap();
         for o in d.other_hooks {
-            let at = pointer_lines(&text, o.name);
             match o.usage {
                 OtherUse::Hook(_) => {
-                    let first: usize = o
+                    let (file, lines) = o
                         .reads
-                        .strip_prefix("src/run_star_extras.f90:")
-                        .and_then(|l| l.split(',').next())
+                        .split_once(':')
+                        .unwrap_or_else(|| panic!("{case}: {}", o.reads));
+                    let first: usize = lines
+                        .split(',')
+                        .next()
                         .and_then(|n| n.trim().parse().ok())
                         .unwrap_or_else(|| panic!("{case}: {}", o.reads));
+                    let ptr_text = if file == "src/run_star_extras.f90" {
+                        text.clone()
+                    } else {
+                        std::fs::read_to_string(case_dir(case).join(file))
+                            .unwrap()
+                    };
+                    let at = pointer_lines(&ptr_text, o.name);
                     assert_eq!(at, vec![first], "{case} {}", o.name);
                     hooked += 1;
                 }
                 OtherUse::NotPointed(_) => {
+                    let at = pointer_lines(&text, o.name);
                     assert_eq!(at, Vec::<usize>::new(), "{case} {}", o.name);
                 }
             }
         }
     }
-    assert_eq!(hooked, 7);
+    assert_eq!(hooked, 8);
     // The scan finds a pointer where upstream has one.
     let text = std::fs::read_to_string(
         case_dir("12M_pre_ms_to_core_collapse").join("src/run_star_extras.f90"),

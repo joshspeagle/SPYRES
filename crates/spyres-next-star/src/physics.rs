@@ -893,6 +893,9 @@ struct ZoneConst {
     /// The try's reduction of the superadiabatic excess
     /// ([`crate::gradt_excess`]; `None`: off).
     excess: Option<crate::gradt_excess::Held>,
+    /// Optional per-face `adjust_mlt_gradT_fraction` in `[0, 1]`
+    /// (`f * grad_ad + (1 - f) * grad_rad`; `None`: unadjusted).
+    gradt_fraction: Option<f64>,
 }
 
 /// MESA's `do1_mlt_2` at the zone's outer face from its inputs `face`:
@@ -924,6 +927,12 @@ fn face_mlt<R: Real>(
     if let Some(h) = &z.excess {
         let excess = excess_of(&f, face, &z.conv);
         f.grad_t = h.reduce(f.grad_t, face.grad_ad, excess, ln_t_cell);
+    }
+    if let Some(frac) = z.gradt_fraction {
+        if (0.0..=1.0).contains(&frac) {
+            f.grad_t =
+                R::cst(frac) * face.grad_ad + R::cst(1.0 - frac) * f.grad_rad;
+        }
     }
     Ok((f, class))
 }
@@ -2129,6 +2138,8 @@ pub struct StarStructure {
     /// The rows never read it: as in MESA their mixing-length theory takes
     /// [`Convection::alpha`] at every face.
     pub alpha_slot: Option<crate::alpha_mlt::AlphaSlot>,
+    /// Optional per-face `adjust_mlt_gradT_fraction` slot shared with mixing.
+    pub gradt_fraction_slot: Option<crate::hooks::OtherGradTFractionSlot>,
     /// MESA's `okay_to_reduce_gradT_excess` with its controls
     /// ([`crate::gradt_excess`]); `None`: off, MESA's default.
     pub gradt_excess: Option<crate::gradt_excess::GradTExcessControls>,
@@ -2481,6 +2492,7 @@ impl StarStructure {
             tdc_hold: crate::tdc_hold::TdcHold::default(),
             face_terms: None,
             alpha_slot: None,
+            gradt_fraction_slot: None,
             gradt_excess: None,
             excess_state: crate::gradt_excess::ExcessState::new(),
             excess_held: None,
@@ -2865,6 +2877,10 @@ impl StarStructure {
             ),
             phot: 1.0,
             excess: self.excess_held,
+            gradt_fraction: self
+                .gradt_fraction_slot
+                .as_ref()
+                .and_then(|s| s.get(k)),
         }
     }
 

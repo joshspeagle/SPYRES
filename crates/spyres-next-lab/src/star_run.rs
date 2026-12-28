@@ -1567,6 +1567,12 @@ pub fn run_with(
                 hooks = f(&name, &read.report)?;
                 if let Some(h) = &hooks {
                     read.apply_declaration(h.declaration())?;
+                    if h.other_overshooting_scheme().is_some() {
+                        read.accept_other_overshoot(
+                            Path::new(header),
+                            &spyres_utils::resolve_mesa_test_inputs_dir(),
+                        )?;
+                    }
                 }
             }
             let live_dangerously = env.flag("STAR_LIVE_DANGEROUSLY", false)?;

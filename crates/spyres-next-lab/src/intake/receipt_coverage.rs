@@ -1603,6 +1603,11 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
     },
     UnreceiptedControl {
         group: "controls",
+        name: "envelope_mass_limit",
+        used_at: "crates/spyres-next-star/src/stops.rs:252",
+    },
+    UnreceiptedControl {
+        group: "controls",
         name: "eps_grav_factor",
         used_at: "crates/spyres-next-lab/src/intake/table.rs:2243",
     },
@@ -1754,7 +1759,7 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
     UnreceiptedControl {
         group: "controls",
         name: "he_core_mass_limit",
-        used_at: "crates/spyres-next-star/src/stops.rs:250",
+        used_at: "crates/spyres-next-star/src/stops.rs:253",
     },
     UnreceiptedControl {
         group: "controls",
@@ -2380,6 +2385,31 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
         group: "controls",
         name: "mesh_dlog_pp_dlogp_extra",
         used_at: "crates/spyres-next-lab/src/intake/table.rs:961",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "mesh_dlogx_dlogp_extra",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:5243",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "mesh_dlogx_dlogp_full_off",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:5245",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "mesh_dlogx_dlogp_full_on",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:5244",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "mesh_logx_min_for_extra",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:5242",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "mesh_logx_species",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:5241",
     },
     UnreceiptedControl {
         group: "controls",
@@ -3629,7 +3659,7 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
     UnreceiptedControl {
         group: "controls",
         name: "use_other_alpha_mlt",
-        used_at: "crates/spyres-next-lab/src/intake/mod.rs:1568",
+        used_at: "crates/spyres-next-lab/src/intake/mod.rs:1614",
     },
     UnreceiptedControl {
         group: "controls",
@@ -3648,13 +3678,18 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
     },
     UnreceiptedControl {
         group: "controls",
+        name: "use_other_mesh_delta_coeff_factor",
+        used_at: "crates/spyres-next-lab/src/intake/mod.rs:1616",
+    },
+    UnreceiptedControl {
+        group: "controls",
         name: "use_other_rsp_build_model",
-        used_at: "crates/spyres-next-lab/src/intake/mod.rs:1569",
+        used_at: "crates/spyres-next-lab/src/intake/mod.rs:1619",
     },
     UnreceiptedControl {
         group: "controls",
         name: "use_other_rsp_linear_analysis",
-        used_at: "crates/spyres-next-lab/src/intake/mod.rs:1570",
+        used_at: "crates/spyres-next-lab/src/intake/mod.rs:1620",
     },
     UnreceiptedControl {
         group: "controls",
@@ -3769,17 +3804,17 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
     UnreceiptedControl {
         group: "controls",
         name: "x_ctrl",
-        used_at: "crates/spyres-next-lab/src/intake/mod.rs:1611",
+        used_at: "crates/spyres-next-lab/src/intake/mod.rs:1661",
     },
     UnreceiptedControl {
         group: "controls",
         name: "x_integer_ctrl",
-        used_at: "crates/spyres-next-lab/src/intake/mod.rs:1612",
+        used_at: "crates/spyres-next-lab/src/intake/mod.rs:1662",
     },
     UnreceiptedControl {
         group: "controls",
         name: "x_logical_ctrl",
-        used_at: "crates/spyres-next-lab/src/intake/mod.rs:1613",
+        used_at: "crates/spyres-next-lab/src/intake/mod.rs:1663",
     },
     UnreceiptedControl {
         group: "controls",

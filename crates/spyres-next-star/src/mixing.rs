@@ -303,6 +303,8 @@ pub struct ConvectiveMixing {
     /// and `gradr(k) > grada(k)` with the cell's `grada`
     /// (`mesh_plan.f90:643-649, 785-797`).
     pub mesa_faces: Option<Arc<Mutex<Vec<[bool; 2]>>>>,
+    /// Optional shared per-face mixing classes read by `other_mesh_delta_coeff_factor`.
+    pub mesh_mix_classes: Option<Arc<Mutex<Vec<MixClass>>>>,
     /// The convective boundaries of the step's mixing, located after
     /// predictive mixing and before overshooting as MESA does
     /// (`mix_info.f90:163-170`), with the step's length, for the
@@ -346,6 +348,11 @@ pub struct ConvectiveMixing {
     /// by the stages of the mixing table and not by the mixing-length
     /// theory; `None`: the scalar alpha.
     pub alpha_slot: Option<crate::alpha_mlt::AlphaSlot>,
+    /// Optional custom overshoot callback (`other_overshooting_scheme`).
+    pub other_overshoot: Option<crate::hooks::OtherOvershootSlot>,
+    /// Optional per-face `adjust_mlt_gradT_fraction` slot shared with
+    /// structure rows (`other_adjust_mlt_gradT_fraction`).
+    pub gradt_fraction_slot: Option<crate::hooks::OtherGradTFractionSlot>,
     /// The per-face alpha read for the current formation (empty without
     /// a rule).
     pub(crate) alpha_face: Vec<f64>,
@@ -860,6 +867,35 @@ impl ConvectiveMixing {
             if t.class.len() == nz {
                 classes.clone_from(&t.class);
             }
+            if let Some(slot) = &self.gradt_fraction_slot {
+                let m_face_raw = face_masses(&state.dm);
+                let t_arr: Vec<f64> =
+                    state.ln_t.iter().map(|&v| P::exp(v)).collect();
+                let rho_arr: Vec<f64> =
+                    state.ln_rho.iter().map(|&v| P::exp(v)).collect();
+                let p_arr: Vec<f64> =
+                    derived.eos.ln_p.val.iter().map(|&v| P::exp(v)).collect();
+                let m_face: Vec<f64> =
+                    m_face_raw.iter().map(|&m| state.inner.m + m).collect();
+                let view = crate::hooks::OtherGradTFractionView {
+                    d_mix: &t.d,
+                    conv_vel: &t.conv_vel,
+                    t: &t_arr,
+                    rho: &rho_arr,
+                    p: &p_arr,
+                    opacity: &derived.kap.kap.val,
+                    cp: &derived.eos.cp.val,
+                    r: &t.r,
+                    m_face: &m_face,
+                    cgrav: t.cgrav,
+                    alpha: self.conv.alpha,
+                    min_d_mix: self
+                        .min_d_mix
+                        .as_ref()
+                        .map_or(0.0, |md| md.min_d_mix),
+                };
+                slot.form(&view).map_err(crate::mixstages::mix_error)?;
+            }
             if let Some(l) = logged.as_mut() {
                 for (k, e) in l.iter_mut().enumerate() {
                     *e = [
@@ -1093,6 +1129,11 @@ impl ConvectiveMixing {
                 v.extend(a.iter().map(|x| *x > 0.0));
             }
         }
+        if let Some(f) = &self.mesh_mix_classes {
+            if let Ok(mut v) = f.lock() {
+                v.clone_from(&classes);
+            }
+        }
         if let Some(f) = &self.mesa_faces {
             if let Ok(mut v) = f.lock() {
                 let grada = &derived.eos.grad_ad.val;
@@ -1183,6 +1224,7 @@ impl ConvectiveMixing {
             edge_acts: None,
             remove_singletons: false,
             mixed_faces: None,
+            mesh_mix_classes: None,
             mesa_faces: None,
             conv_bdys: None,
             face_sig: None,
@@ -1193,6 +1235,8 @@ impl ConvectiveMixing {
             sig_limit: SigLimit::default(),
             tdc_start: None,
             alpha_slot: None,
+            other_overshoot: None,
+            gradt_fraction_slot: None,
             alpha_face: Vec::new(),
             rotation: None,
             rotation_record: None,
@@ -1235,6 +1279,7 @@ impl ConvectiveMixing {
             edge_acts: None,
             remove_singletons: false,
             mixed_faces: None,
+            mesh_mix_classes: None,
             mesa_faces: None,
             conv_bdys: None,
             face_sig: None,
@@ -1245,6 +1290,8 @@ impl ConvectiveMixing {
             sig_limit: SigLimit::default(),
             tdc_start: None,
             alpha_slot: None,
+            other_overshoot: None,
+            gradt_fraction_slot: None,
             alpha_face: Vec::new(),
             rotation: None,
             rotation_record: None,

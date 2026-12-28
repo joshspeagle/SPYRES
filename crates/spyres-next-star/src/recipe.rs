@@ -391,6 +391,9 @@ pub struct StarConfig {
     /// ([`crate::remesh::MeshControls::burn`]; `None`, the default: the
     /// lab's rule on the total `eps_nuc`) (`#2225`).
     pub mesh_burn: Option<crate::remesh::BurnFactors>,
+    /// MESA's composition-gradient factors of the remesher
+    /// ([`crate::remesh::MeshControls::logx`]).
+    pub mesh_logx: Vec<crate::remesh::LogXFactor>,
     /// MESA's `max_surface_cell_dq` and `max_center_cell_dq` in the
     /// remesher ([`crate::remesh::MeshControls::max_surface_cell_dq`];
     /// `None`, the default: no limit) (`#2225`).
@@ -1091,6 +1094,7 @@ impl StarConfig {
             mesh_protect_outer: crate::remesh::MeshControls::default()
                 .protect_outer,
             mesh_burn: None,
+            mesh_logx: Vec::new(),
             mesh_cell_limits: (None, None),
             mesh_high_t: None,
             mesh_conv_bdy: None,
@@ -1942,6 +1946,7 @@ impl StarConfig {
         mesh.controls.boundary_dq = self.mesh_boundary_dq;
         mesh.controls.protect_outer = self.mesh_protect_outer;
         mesh.controls.burn = self.mesh_burn;
+        mesh.controls.logx.clone_from(&self.mesh_logx);
         (
             mesh.controls.max_surface_cell_dq,
             mesh.controls.max_center_cell_dq,
@@ -2549,6 +2554,7 @@ impl StarConfig {
             mesh_boundary_dq,
             mesh_protect_outer,
             mesh_burn,
+            mesh_logx,
             mesh_cell_limits,
             mesh_high_t,
             mesh_conv_bdy,
@@ -2749,6 +2755,7 @@ impl StarConfig {
             ("mesh_boundary_dq", d(mesh_boundary_dq)),
             ("mesh_protect_outer", d(mesh_protect_outer)),
             ("mesh_burn", d(mesh_burn)),
+            ("mesh_logx", d(mesh_logx)),
             ("mesh_cell_limits", d(mesh_cell_limits)),
             ("mesh_high_t", d(mesh_high_t)),
             ("mesh_conv_bdy", d(mesh_conv_bdy)),

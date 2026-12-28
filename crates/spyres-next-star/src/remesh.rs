@@ -300,6 +300,10 @@ pub struct MeshControls {
     /// rule on the total `eps_nuc` above, with `burn_extra`, `burn_full_on`,
     /// `burn_full_off` and `eps_min_log10`.
     pub burn: Option<BurnFactors>,
+    /// MESA's composition-gradient factors of `delta`
+    /// (`mesh_logX_species`, `mesh_dlogX_dlogP_extra`,
+    /// `adjust_mesh_support.f90:120-123, 179-211`).
+    pub logx: Vec<LogXFactor>,
     /// MESA's `max_surface_cell_dq` (fraction of the star; default
     /// `1e-12`), times `delta_coeff` as `adjust_mesh.f90:283` passes it:
     /// the outermost cell's target is at most this (`mesh_plan.f90:633,
@@ -587,14 +591,138 @@ const IPHOTO: usize = 20;
 const INI56_CO56: usize = 21;
 const ICO56_FE56: usize = 22;
 
+/// One entry of MESA's `mesh_logX_*` gradient factors
+/// (`do_mesh_dlogX_dlogP_coef`, `adjust_mesh_support.f90:179-211`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct LogXFactor {
+    /// `mesh_logX_species(j)` (nuclide name; empty disables).
+    pub species: String,
+    /// `mesh_logX_min_for_extra(j)` (`log10(X)` floor; clamped at `-50`).
+    pub logx_min_for_extra: f64,
+    /// `mesh_dlogX_dlogP_extra(j)` (active only in `(0, 1)`).
+    pub extra: f64,
+    /// `mesh_dlogX_dlogP_full_on(j)`.
+    pub full_on: f64,
+    /// `mesh_dlogX_dlogP_full_off(j)`.
+    pub full_off: f64,
+}
+
+/// Applies MESA's `do_mesh_dlogX_dlogP_coef` entries to `delta`
+/// (`adjust_mesh_support.f90:120-123, 179-211`).
+///
+/// Matches line 199 verbatim (`dlogP = max(1e-10, |lnP(k) - lnP(k-1)| * ln10)`).
+fn apply_logx_factors(
+    logx: &[LogXFactor],
+    species: &Species,
+    xa: &spyres_next_engine::state::SpeciesMajor,
+    ln_p: &[f64],
+    d: &mut [f64],
+) {
+    let nz = ln_p.len();
+    let ln10 = crate::consts::LN10;
+    for entry in logx {
+        if entry.extra <= 0.0 || entry.extra >= 1.0 || entry.species.is_empty()
+        {
+            continue;
+        }
+        let Some(j) = species.index(&entry.species) else {
+            continue;
+        };
+        let x_min = Exact::pow(10.0, entry.logx_min_for_extra.max(-50.0));
+        for k in 1..nz {
+            let xk = xa.get(j, k);
+            let xkm1 = xa.get(j, k - 1);
+            if xk < x_min || xkm1 < x_min {
+                continue;
+            }
+            let dlogx = Exact::log10(xk / xkm1).abs();
+            let dlogp = (1.0e-10_f64).max((ln_p[k] - ln_p[k - 1]).abs() * ln10);
+            let ratio = dlogx / dlogp;
+            if ratio <= entry.full_off {
+                continue;
+            }
+            let coef =
+                if ratio >= entry.full_on || entry.full_on <= entry.full_off {
+                    entry.extra
+                } else {
+                    1.0 - (1.0 - entry.extra) * (ratio - entry.full_off)
+                        / (entry.full_on - entry.full_off)
+                };
+            for m in [k - 1, k, k + 1] {
+                if m < nz && coef < d[m] {
+                    d[m] = coef;
+                }
+            }
+        }
+    }
+}
+
+/// Factors of `delta` by MESA's rule from optional `mesh_logX_*` entries
+/// (`adjust_mesh_support.f90:120-123`) and optional burning categories `cats`
+/// ([`NUM_EPS_CATEGORIES`] per cell, zone-major, erg g^-1 s^-1) and `ln P`.
+fn burn_and_logx_factors(
+    b: Option<&BurnFactors>,
+    logx: &[LogXFactor],
+    species: &Species,
+    xa: &spyres_next_engine::state::SpeciesMajor,
+    ln_p: &[f64],
+    cats: &[f64],
+) -> Vec<f64> {
+    let nz = ln_p.len();
+    let mut d = vec![1.0_f64; nz];
+    if !logx.is_empty() {
+        apply_logx_factors(logx, species, xa, ln_p, &mut d);
+    }
+    if let Some(b) = b {
+        apply_burn_factors(b, ln_p, cats, &mut d);
+    }
+    let smooth_iters = b.map_or(3, |bf| bf.smooth_iters);
+    // MESA's loop: each iteration smooths into delta and, below the
+    // third, back into src, so 1, 2 and 3 iterations give 1, 3 and 5
+    // passes (`adjust_mesh_support.f90:151-170`).
+    if smooth_iters > 0 && nz >= 2 {
+        let mut src = d.clone();
+        for j in 1..=smooth_iters {
+            smooth3(&src, &mut d);
+            if j == 3 {
+                break;
+            }
+            smooth3(&d, &mut src);
+        }
+    }
+    d
+}
+
 /// Factors of `delta` by MESA's rule from the categories `cats`
 /// ([`NUM_EPS_CATEGORIES`] per cell, zone-major, erg g^-1 s^-1) and `ln P`.
+#[cfg(test)]
 fn burn_factors(b: &BurnFactors, ln_p: &[f64], cats: &[f64]) -> Vec<f64> {
+    let nz = ln_p.len();
+    let mut d = vec![1.0_f64; nz];
+    apply_burn_factors(b, ln_p, cats, &mut d);
+    if b.smooth_iters > 0 && nz >= 2 {
+        let mut src = d.clone();
+        for j in 1..=b.smooth_iters {
+            smooth3(&src, &mut d);
+            if j == 3 {
+                break;
+            }
+            smooth3(&d, &mut src);
+        }
+    }
+    d
+}
+
+fn apply_burn_factors(
+    b: &BurnFactors,
+    ln_p: &[f64],
+    cats: &[f64],
+    d: &mut [f64],
+) {
     const W: usize = NUM_EPS_CATEGORIES;
     let nz = ln_p.len();
     let ln10 = crate::consts::LN10;
     let eps_min = Exact::pow(10.0, b.eps_min_log10);
-    let mut d = vec![1.0_f64; nz];
     let at = |cat: usize, k: usize| cats[k * W + cat];
     for (cat, &extra) in b.extra.iter().enumerate() {
         if extra <= 0.0 || extra >= 1.0 {
@@ -641,20 +769,6 @@ fn burn_factors(b: &BurnFactors, ln_p: &[f64], cats: &[f64]) -> Vec<f64> {
             }
         }
     }
-    // MESA's loop: each iteration smooths into delta and, below the
-    // third, back into src, so 1, 2 and 3 iterations give 1, 3 and 5
-    // passes (`adjust_mesh_support.f90:151-170`).
-    if b.smooth_iters > 0 && nz >= 2 {
-        let mut src = d.clone();
-        for j in 1..=b.smooth_iters {
-            smooth3(&src, &mut d);
-            if j == 3 {
-                break;
-            }
-            smooth3(&d, &mut src);
-        }
-    }
-    d
 }
 
 /// One pass of MESA's three-point smoothing, ends weighted 2:1.
@@ -711,6 +825,7 @@ impl Default for MeshControls {
             burn_full_on: 4.0,
             burn_extra: 0.25,
             burn: None,
+            logx: Vec::new(),
             max_surface_cell_dq: None,
             max_center_cell_dq: None,
             high_t: None,
@@ -776,6 +891,9 @@ pub struct StarMesh {
     /// The case's `other_alpha_mlt` slot, formed again after each mass
     /// change ([`crate::alpha_mlt`], `#2225`); `None` without a rule.
     pub alpha_slot: Option<crate::alpha_mlt::AlphaSlot>,
+    /// Optional `other_mesh_delta_coeff_factor` callback applied to
+    /// `delta_max` during remesh planning.
+    pub other_mesh_factor: Option<crate::hooks::OtherMeshDeltaFactorSlot>,
     /// Rotation: `j_rot` through each try's mass change and the mixing's
     /// factors recorded before it ([`crate::rotation::MeshRotation`],
     /// `#2225`); `None`: off, and a state that carries `j_rot` is refused.
@@ -1040,6 +1158,7 @@ impl StarMesh {
             controls: MeshControls::default(),
             enabled,
             alpha_slot: None,
+            other_mesh_factor: None,
             rotation: None,
             eos: enabled.then(|| {
                 Arc::new(
@@ -1103,10 +1222,43 @@ impl StarMesh {
     /// five passes, not three (approximations, listed by
     /// [`crate::missing`]). With [`MeshControls::burn`], MESA's rule
     /// ([`BurnFactors`]).
-    fn delta_max(&self, ln_p: &[f64], eps: &[f64], cats: &[f64]) -> Vec<f64> {
+    fn apply_other_mesh_factor(
+        &self,
+        state: &State,
+        ln_p: &[f64],
+        eps: &[f64],
+        cats: &[f64],
+        mut delta: Vec<f64>,
+    ) -> Result<Vec<f64>, EngineError> {
+        let Some(slot) = &self.other_mesh_factor else {
+            return Ok(delta);
+        };
+        delta =
+            slot.apply(state, ln_p, eps, cats, &delta)
+                .map_err(|message| EngineError::Component {
+                    component: "star-mesh",
+                    message,
+                })?;
+        Ok(delta)
+    }
+
+    fn delta_max(
+        &self,
+        state: &State,
+        ln_p: &[f64],
+        eps: &[f64],
+        cats: &[f64],
+    ) -> Vec<f64> {
         let c = &self.controls;
-        if let Some(b) = &c.burn {
-            return burn_factors(b, ln_p, cats);
+        if c.burn.is_some() || !c.logx.is_empty() {
+            return burn_and_logx_factors(
+                c.burn.as_ref(),
+                &c.logx,
+                &self.net.species,
+                &state.x,
+                ln_p,
+                cats,
+            );
         }
         let nz = ln_p.len();
         let ln10 = crate::consts::LN10;
@@ -1229,7 +1381,13 @@ impl StarMesh {
             &self.net.species,
             state,
         ));
-        let delta = self.delta_max(ln_p, eps, cats);
+        let delta = self.apply_other_mesh_factor(
+            state,
+            ln_p,
+            eps,
+            cats,
+            self.delta_max(state, ln_p, eps, cats),
+        )?;
         // The slopes below divide by differences of cell-centre masses
         // counted from the centre, which lose all digits in a cell below
         // about 1e-16 of the star (one rounding of `mf`); MESA's `xq` counts
@@ -1433,7 +1591,13 @@ impl StarMesh {
             gvals: funcs.iter().map(|g| smooth_gvals(g)).collect(),
             is_log_t,
             delta_gval_max: self
-                .delta_max(ln_p, eps, cats)
+                .apply_other_mesh_factor(
+                    state,
+                    ln_p,
+                    eps,
+                    cats,
+                    self.delta_max(state, ln_p, eps, cats),
+                )?
                 .iter()
                 .map(|d| d * coeff)
                 .collect(),
@@ -4038,5 +4202,62 @@ mod tests {
             }
             assert_eq!(burn_factors(&b, &ln_p, &cats), want, "{iters}");
         }
+    }
+
+    #[test]
+    fn logx_factors_match_mesa_dlogx_dlogp_coef() {
+        use super::{apply_logx_factors, LogXFactor};
+        use crate::species::Species;
+        use spyres_next_engine::state::SpeciesMajor;
+        use spyres_next_num::MathPolicy;
+        let sp = Species::of_net_name("basic.net").expect("basic.net");
+        let j_he4 = sp.index("he4").expect("he4");
+        let ln10 = crate::consts::LN10;
+        // Choose dlnP so that `dlogP = |dlnP| * ln10 == 0.5` exactly
+        // (matching `adjust_mesh_support.f90:199`).
+        let step_lnp = 0.5 / ln10;
+        let ln_p: Vec<f64> =
+            (0_i32..6).map(|k| f64::from(k) * step_lnp).collect();
+        let mut xa = SpeciesMajor::zeros(sp.n(), 6);
+        // Ratios between adjacent cells (k-1, k):
+        // (1,2): 1e-4 -> 1e-3 (dlogX=1.0, ratio=2.0 -> full_on=2.0 -> 0.25)
+        // (2,3): 1e-3 -> 1e-3 * 10^0.75 (dlogX=0.75, ratio=1.5 -> 0.625)
+        let he4 = [
+            1.0e-8,
+            1.0e-4,
+            1.0e-3,
+            1.0e-3 * Exact::pow(10.0, 0.75),
+            1.0e-3,
+            1.0e-3,
+        ];
+        for (k, v) in he4.iter().enumerate() {
+            xa.set(j_he4, k, *v);
+        }
+        let logx = vec![LogXFactor {
+            species: "he4".to_owned(),
+            logx_min_for_extra: -6.0,
+            extra: 0.25,
+            full_on: 2.0,
+            full_off: 1.0,
+        }];
+        let mut d = vec![1.0; 6];
+        apply_logx_factors(&logx, &sp, &xa, &ln_p, &mut d);
+        // k=1 (0->1): skipped (1e-8 < 1e-6).
+        // k=2 (1->2): dlogX=1.0, ratio=2.0 -> 0.25 on [1,2,3].
+        // k=3 (2->3): dlogX=0.75, ratio=1.5 -> 0.625 on [2,3,4] (min keeps 0.25 at 2,3).
+        // k=4 (3->4): dlogX=0.75, ratio=1.5 -> 0.625 on [3,4,5] (min keeps 0.25 at 3).
+        assert!((d[0] - 1.0).abs() < 1.0e-12, "{d:?}");
+        assert!((d[1] - 0.25).abs() < 1.0e-12, "{d:?}");
+        assert!((d[2] - 0.25).abs() < 1.0e-12, "{d:?}");
+        assert!((d[3] - 0.25).abs() < 1.0e-12, "{d:?}");
+        assert!((d[4] - 0.625).abs() < 1.0e-12, "{d:?}");
+        assert!((d[5] - 0.625).abs() < 1.0e-12, "{d:?}");
+
+        // Floor hides (0,1) even though ratio is large.
+        let mut d_off = vec![1.0; 6];
+        let mut logx_off = logx;
+        logx_off[0].extra = 1.0;
+        apply_logx_factors(&logx_off, &sp, &xa, &ln_p, &mut d_off);
+        assert_eq!(d_off, vec![1.0; 6]);
     }
 }

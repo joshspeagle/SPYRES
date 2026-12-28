@@ -34,6 +34,7 @@ impl ConvectiveMixing {
             || self.predictive.is_some()
             || self.t_mix_limit > 0.0
             || self.rotation_hook.is_some()
+            || self.gradt_fraction_slot.is_some()
     }
 
     /// The mixing table after MESA's stages of `set_mixing_info`
@@ -115,18 +116,21 @@ impl ConvectiveMixing {
         let mut core_set = None;
         if self.overshoot.is_on() {
             let b = t.locate_convection_boundaries(&self.overshoot.burn);
+            let other = self.other_overshoot.as_ref().map(|s| &s.0);
             if self.edge_hydrogen(state).is_some() {
                 core_set = crate::overshoot::core_set(&t, &b, &self.overshoot);
-                crate::overshoot::add_overshooting_outside_core::<P>(
+                crate::overshoot::add_overshooting_outside_core_with::<P>(
                     &mut t,
                     &b,
                     &self.overshoot,
+                    other,
                 )
             } else {
-                crate::overshoot::add_overshooting::<P>(
+                crate::overshoot::add_overshooting_with::<P>(
                     &mut t,
                     &b,
                     &self.overshoot,
+                    other,
                 )
             }
             .map_err(mix_error)?;

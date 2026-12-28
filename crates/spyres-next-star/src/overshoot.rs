@@ -49,6 +49,8 @@ pub enum Scheme {
     Exponential,
     /// `'step'`.
     Step,
+    /// `'other'`: evaluated by [`crate::hooks::OtherOvershootRule`].
+    Other,
 }
 
 /// `overshoot_zone_type`.
@@ -160,10 +162,18 @@ impl Overshoot {
     /// (`overshoot_exp.f90:57-62`, `overshoot_step.f90:57-62`).
     pub fn check(&self) -> Result<(), String> {
         for (j, s) in self.sets.iter().enumerate() {
-            if s.scheme != Scheme::None
-                && (!(s.f.is_finite() && s.f > 0.0)
-                    || !(s.f0.is_finite() && s.f0 > 0.0))
-            {
+            let bad = match s.scheme {
+                Scheme::None => false,
+                Scheme::Other => {
+                    !(s.f.is_finite() && s.f >= 0.0)
+                        || !(s.f0.is_finite() && s.f0 > 0.0)
+                }
+                Scheme::Exponential | Scheme::Step => {
+                    !(s.f.is_finite() && s.f > 0.0)
+                        || !(s.f0.is_finite() && s.f0 > 0.0)
+                }
+            };
+            if bad {
                 return Err(format!(
                     "overshoot set {}: f and f0 must be finite and > 0",
                     j + 1
@@ -373,11 +383,33 @@ fn profile<P: MathPolicy>(
     o: &Overshoot,
     i: usize,
     s: &OvershootSet,
+    other: Option<&crate::hooks::OtherOvershootRule>,
 ) -> Result<Profile, String> {
     let nz = t.nz();
     let hp_cb = conv_bdy_hp::<P>(t, b, o, i)?;
     let (k_ob, r_ob, d_ob, vc_ob) = over_bdy_params::<P>(t, b, o, i, s.f0)?;
     let outward = b.top[i];
+    if s.scheme == Scheme::Other {
+        let rule = other.ok_or_else(|| {
+            "overshoot_scheme = 'other' requires \
+             StarHooks::other_overshooting_scheme"
+                .to_owned()
+        })?;
+        let r_cb = conv_bdy_r::<P>(t, b, i)?;
+        let view = crate::hooks::OtherOvershootView {
+            r_cb,
+            hp_cb,
+            k_ob,
+            r_ob,
+            d_ob,
+            vc_ob,
+            outward,
+            r: &t.r,
+            set: *s,
+            d_min: o.d_min,
+        };
+        return rule(&view);
+    }
     let faces: Vec<usize> = if outward {
         (0..=k_ob).rev().collect()
     } else {
@@ -404,7 +436,7 @@ fn profile<P: MathPolicy>(
                     0.0
                 }
             }
-            Scheme::None => 0.0,
+            Scheme::None | Scheme::Other => 0.0,
         };
         let dk = (s.d0 + s.delta0 * d_ob) * factor;
         #[allow(clippy::float_cmp)]
@@ -484,8 +516,23 @@ pub fn add_overshooting_outside_core<P: MathPolicy>(
     b: &ConvBoundaries,
     o: &Overshoot,
 ) -> Result<(), String> {
+    add_overshooting_outside_core_with::<P>(t, b, o, None)
+}
+
+/// As [`add_overshooting_outside_core`], passing an optional custom callback
+/// for [`Scheme::Other`].
+///
+/// # Errors
+///
+/// As [`add_overshooting`].
+pub fn add_overshooting_outside_core_with<P: MathPolicy>(
+    t: &mut MixTable,
+    b: &ConvBoundaries,
+    o: &Overshoot,
+    other: Option<&crate::hooks::OtherOvershootRule>,
+) -> Result<(), String> {
     let first = usize::from(has_core(t, b));
-    add_from::<P>(t, b, o, first)
+    add_from::<P>(t, b, o, first, other)
 }
 
 /// `add_overshooting` (`star/private/overshoot.f90:17-327`) on the table
@@ -502,7 +549,22 @@ pub fn add_overshooting<P: MathPolicy>(
     b: &ConvBoundaries,
     o: &Overshoot,
 ) -> Result<(), String> {
-    add_from::<P>(t, b, o, 0)
+    add_overshooting_with::<P>(t, b, o, None)
+}
+
+/// As [`add_overshooting`], passing an optional custom callback for
+/// [`Scheme::Other`].
+///
+/// # Errors
+///
+/// As [`add_overshooting`].
+pub fn add_overshooting_with<P: MathPolicy>(
+    t: &mut MixTable,
+    b: &ConvBoundaries,
+    o: &Overshoot,
+    other: Option<&crate::hooks::OtherOvershootRule>,
+) -> Result<(), String> {
+    add_from::<P>(t, b, o, 0, other)
 }
 
 /// [`add_overshooting`] at the boundaries from `first` on.
@@ -511,6 +573,7 @@ fn add_from<P: MathPolicy>(
     b: &ConvBoundaries,
     o: &Overshoot,
     first: usize,
+    other: Option<&crate::hooks::OtherOvershootRule>,
 ) -> Result<(), String> {
     for i in first..b.len() {
         if b.q[i] < o.min_q || b.loc[i] == 0 {
@@ -524,7 +587,7 @@ fn add_from<P: MathPolicy>(
                 break;
             }
             let k_cb = conv_bdy_k(t, b, i)?;
-            let (ks, d, vc) = profile::<P>(t, b, o, i, s)?;
+            let (ks, d, vc) = profile::<P>(t, b, o, i, s, other)?;
             let top = b.top[i];
             let r_cb = conv_bdy_r::<P>(t, b, i)?;
             // MESA's loop index after `face_loop`: the face it exited at,
@@ -651,5 +714,82 @@ mod tests {
             ..Overshoot::default()
         };
         assert!(o_f0.check().is_err());
+    }
+
+    #[test]
+    fn other_scheme_calls_custom_callback_and_errors_without_hook() {
+        let s = OvershootSet {
+            scheme: Scheme::Other,
+            zone_type: ZoneType::Any,
+            zone_loc: ZoneLoc::Any,
+            bdy_loc: BdyLoc::Any,
+            f: 0.0,
+            f0: 0.005,
+            d0: 0.0,
+            delta0: 1.0,
+        };
+        let o = Overshoot {
+            sets: vec![s],
+            ..Overshoot::default()
+        };
+        // `f == 0` is allowed for `Scheme::Other` (`f0 > 0` still required).
+        assert!(o.check().is_ok());
+        // Direct call to `profile` without a hook errors cleanly.
+        let mut t = crate::mixinfo::MixTable {
+            d: vec![0.0; 6],
+            cdc: vec![0.0; 6],
+            conv_vel: vec![0.0, 0.0, 0.0, 1.0e4, 1.0e4, 1.0e4],
+            class: vec![crate::mlt::MixClass::None; 6],
+            floor_only: vec![false; 6],
+            cz_bdy_dq: vec![0.5 / 6.0; 6],
+            gradr: vec![0.3; 6],
+            grad_t: vec![0.3; 6],
+            grad_l: vec![0.3; 6],
+            grada: vec![0.3; 6],
+            scale_height: vec![1.0e9; 6],
+            mixing_length: vec![1.0e9; 6],
+            alpha_mlt: vec![1.5; 6],
+            r: vec![6.0e10, 5.0e10, 4.0e10, 3.0e10, 2.0e10, 1.0e10],
+            rho: vec![1.0; 6],
+            ln_t: vec![16.0; 6],
+            ln_d: vec![0.0; 6],
+            ln_peos: vec![30.0; 6],
+            dq: vec![1.0 / 6.0; 6],
+            q: vec![1.0, 5.0 / 6.0, 4.0 / 6.0, 3.0 / 6.0, 2.0 / 6.0, 1.0 / 6.0],
+            m: vec![6.0e32, 5.0e32, 4.0e32, 3.0e32, 2.0e32, 1.0e32],
+            x: vec![0.7; 6],
+            y: vec![0.28; 6],
+            m_center: 0.0,
+            r_center: 0.0,
+            xmstar: 6.0e32,
+            cgrav: crate::consts::G,
+            mixing_length_alpha: 1.5,
+            ..Default::default()
+        };
+        t.class[3] = crate::mlt::MixClass::Convective;
+        t.class[4] = crate::mlt::MixClass::Convective;
+        t.class[5] = crate::mlt::MixClass::Convective;
+        let b = t.locate_convection_boundaries(&o.burn);
+        let err = super::add_overshooting_with::<spyres_next_num::Exact>(
+            &mut t, &b, &o, None,
+        )
+        .expect_err("must error without hook");
+        assert!(err.contains("other_overshooting_scheme"), "{err}");
+        let called =
+            std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let flag = std::sync::Arc::clone(&called);
+        let hook: crate::hooks::OtherOvershootRule =
+            std::sync::Arc::new(move |v| {
+                flag.store(true, std::sync::atomic::Ordering::Relaxed);
+                Ok((vec![v.k_ob], vec![1.0e10], vec![1.0e3]))
+            });
+        super::add_overshooting_with::<spyres_next_num::Exact>(
+            &mut t,
+            &b,
+            &o,
+            Some(&hook),
+        )
+        .expect("hook succeeds");
+        assert!(called.load(std::sync::atomic::Ordering::Relaxed));
     }
 }

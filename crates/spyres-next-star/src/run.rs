@@ -3414,11 +3414,19 @@ struct MeshHandles {
 
 /// The star's engine from `start`, the handles it shares with [`evolve`],
 /// and the error sources with a positive share of the budget.
+#[derive(Clone, Default)]
+struct HookRules {
+    alpha: Option<crate::hooks::AlphaRule>,
+    overshoot: Option<crate::hooks::OtherOvershootRule>,
+    gradt_fraction: Option<crate::hooks::OtherGradTFractionRule>,
+    mesh_delta_factor: Option<crate::hooks::OtherMeshDeltaFactorRule>,
+}
+
 fn star_engine(
     cfg: &StarConfig,
     micro: &Micro,
     start: State,
-    alpha_rule: Option<crate::hooks::AlphaRule>,
+    hook_rules: &HookRules,
     relax: bool,
 ) -> Result<
     (
@@ -3443,13 +3451,30 @@ fn star_engine(
     // The case's `other_alpha_mlt`: formed by the structure when it
     // prepares the step and by the mesh after each try's mass change, read
     // by the stages of the mixing table ([`crate::alpha_mlt`], `#2225`).
-    if let Some(rule) = alpha_rule {
+    if let Some(rule) = hook_rules.alpha.clone() {
         crate::alpha_mlt::install(
             &mut comps,
             rule,
             Arc::clone(&micro.net.species),
             cfg.conv.alpha,
         );
+    }
+    if let Some(rule) = hook_rules.overshoot.clone() {
+        comps.transport.other_overshoot =
+            Some(crate::hooks::OtherOvershootSlot(rule));
+    }
+    if let Some(rule) = hook_rules.gradt_fraction.clone() {
+        let slot = crate::hooks::OtherGradTFractionSlot::new(rule);
+        comps.transport.gradt_fraction_slot = Some(slot.clone());
+        comps.physics.gradt_fraction_slot = Some(slot);
+    }
+    if let Some(rule) = hook_rules.mesh_delta_factor.clone() {
+        let slot = crate::hooks::OtherMeshDeltaFactorSlot::new(
+            rule,
+            Arc::clone(&micro.net.species),
+        );
+        comps.transport.mesh_mix_classes = Some(Arc::clone(&slot.mixing_type));
+        comps.mesh.other_mesh_factor = Some(slot);
     }
     // Rotation (`#2225`): installed when the settings ask for it; a state
     // with `j_rot` and no rotation is refused by the mesh.
@@ -3893,9 +3918,20 @@ pub(crate) fn evolve_core(
         tables_s: t_tables.elapsed().as_secs_f64(),
         threads: spyres_next_micro::pool::global().threads(),
     };
-    let alpha_rule = hooks
-        .as_deref()
-        .and_then(crate::hooks::StarHooks::alpha_mlt);
+    let hook_rules = HookRules {
+        alpha: hooks
+            .as_deref()
+            .and_then(crate::hooks::StarHooks::alpha_mlt),
+        overshoot: hooks
+            .as_deref()
+            .and_then(crate::hooks::StarHooks::other_overshooting_scheme),
+        gradt_fraction: hooks
+            .as_deref()
+            .and_then(crate::hooks::StarHooks::other_adjust_mlt_gradt_fraction),
+        mesh_delta_factor: hooks
+            .as_deref()
+            .and_then(crate::hooks::StarHooks::other_mesh_delta_coeff_factor),
+    };
     let (mut history, mut kept) = start_rows(&micro, &start, cfg)?;
     // MESA clips the loaded model's next step to `max_years_for_timestep`
     // (`init.f90:1052-1053`); later steps take it in the controller. The
@@ -3930,7 +3966,7 @@ pub(crate) fn evolve_core(
             .map_err(StarError::Hook)?;
     }
     let (mut engine, mut mesh, mut budgeted) =
-        star_engine(cfg, &micro, start, alpha_rule.clone(), relax)?;
+        star_engine(cfg, &micro, start, &hook_rules, relax)?;
     if let Some(enabled) = startup_diff {
         match &mesh.diffusion_enabled {
             Some(flag) => flag.store(enabled, Ordering::Relaxed),
@@ -4569,7 +4605,7 @@ pub(crate) fn evolve_core(
                 &new_cfg,
                 &new_micro,
                 new_state,
-                alpha_rule.clone(),
+                &hook_rules,
                 relax,
             )?;
             engine = new_engine;

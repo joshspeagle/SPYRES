@@ -175,6 +175,10 @@ pub fn check_overshoot(s: &OvershootSet) -> Result<(), String> {
             Err("cannot be used with step overshooting of a hydrogen core"
                 .into())
         }
+        Scheme::Other => Err(
+            "cannot be used with 'other' overshooting of a hydrogen core"
+                .into(),
+        ),
         Scheme::Exponential if !(s.f.is_finite() && s.f >= MIN_OVERSHOOT_F) => {
             Err(format!(
                 "overshoot_f = {} of a hydrogen core must be finite and >= \

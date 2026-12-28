@@ -77,6 +77,10 @@ pub(crate) fn classify(
             "upstream MESA directory used to locate data files; not read by \
              the engine",
         )),
+        ("star_job", "warn_run_star_extras") => Some(Class::Inert(
+            "controls only warnings for unhooked default run_star_extras \
+             routines",
+        )),
         ("controls", "pulse_data_format" | "add_atmosphere_to_pulse_data") => {
             Some(pulse(v))
         }

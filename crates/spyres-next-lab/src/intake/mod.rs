@@ -1535,6 +1535,51 @@ impl CaseConfig {
         }
         Ok(())
     }
+
+    /// Accepts `overshoot_scheme = 'other'` when the case's hook supplies
+    /// `other_overshooting_scheme`, re-parsing the overshoot sets onto
+    /// `self.config.overshoot`.
+    ///
+    /// # Errors
+    /// Returns an error if the overshoot controls fail validation even with
+    /// `'other'` allowed.
+    pub fn accept_other_overshoot(
+        &mut self,
+        header: &Path,
+        mesa_dir: &Path,
+    ) -> Result<(), ConfigError> {
+        let has_other = self.report.lines.iter().any(|l| {
+            l.group == "controls"
+                && matches!(&l.class, Class::Refused { key, why } if key == "overshoot_scheme" && why.contains("= 'other'"))
+        });
+        if !has_other {
+            return Ok(());
+        }
+        let defaults = Defaults::load(mesa_dir)?;
+        let types = read::member_types();
+        let (entries, _) = read_all(header, &types)?;
+        let eff = Effective::new(&entries);
+        let values = CaseValues::new(&eff, &defaults, header);
+        let settings =
+            table::parse_overshoot_with_other(&values).map_err(|why| {
+                ConfigError::InvalidSetting {
+                    name: "overshoot_scheme",
+                    value: why,
+                }
+            })?;
+        let n = settings.sets.len();
+        self.config.overshoot = settings;
+        for l in &mut self.report.lines {
+            if l.group == "controls"
+                && matches!(&l.class, Class::Refused { key, .. } if key == "overshoot_scheme")
+            {
+                l.class = Class::Honoured(format!(
+                    "MESA's overshooting with hook 'other', {n} parameter set(s)"
+                ));
+            }
+        }
+        Ok(())
+    }
 }
 
 impl CaseConfig {
@@ -1567,6 +1612,10 @@ impl CaseConfig {
 /// [`StarHooks`]: spyres_next_star::hooks::StarHooks
 const APPLIED_OTHER_HOOKS: &[(&str, &str)] = &[
     ("use_other_alpha_mlt", "alpha_mlt"),
+    (
+        "use_other_mesh_delta_coeff_factor",
+        "other_mesh_delta_coeff_factor",
+    ),
     ("use_other_rsp_build_model", "rsp_build_model"),
     ("use_other_rsp_linear_analysis", "rsp_linear_analysis"),
 ];

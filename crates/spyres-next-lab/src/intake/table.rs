@@ -2995,7 +2995,7 @@ const OVERSHOOT: &[&str] = &[
 /// control without a value of its type is refused, not read as NaN.
 fn overshoot(name: &str, values: &dyn Values, cfg: &mut StarConfig) -> Class {
     let _ = name;
-    match read_overshoot(values).and_then(|o| o.check().map(|()| o)) {
+    match read_overshoot(values, false).and_then(|o| o.check().map(|()| o)) {
         Ok(settings) => {
             let n = settings.sets.len();
             cfg.overshoot = settings;
@@ -3015,10 +3015,24 @@ fn overshoot(name: &str, values: &dyn Values, cfg: &mut StarConfig) -> Class {
     }
 }
 
+/// Re-parses the case's overshoot sets allowing `overshoot_scheme = 'other'`
+/// when the case's hook supplies `other_overshooting_scheme`.
+///
+/// # Errors
+/// Returns an error if any overshoot control is invalid.
+pub(crate) fn parse_overshoot_with_other(
+    values: &dyn Values,
+) -> Result<spyres_next_star::overshoot::Overshoot, String> {
+    let o = read_overshoot(values, true)?;
+    o.check()?;
+    Ok(o)
+}
+
 /// [`Overshoot`](spyres_next_star::overshoot::Overshoot) from the case's
 /// overshoot controls; an unknown word or a missing value is an error.
 fn read_overshoot(
     values: &dyn Values,
+    allow_other: bool,
 ) -> Result<spyres_next_star::overshoot::Overshoot, String> {
     use spyres_next_star::overshoot::{
         BdyLoc, Overshoot, OvershootSet, Scheme, ZoneLoc, ZoneType,
@@ -3049,6 +3063,7 @@ fn read_overshoot(
             "exponential" => Scheme::Exponential,
             "step" => Scheme::Step,
             "none" => Scheme::None,
+            "other" if allow_other => Scheme::Other,
             w => return Err(unknown("overshoot_scheme", j, w)),
         };
         let zone_type = match word("overshoot_zone_type").as_str() {
@@ -4678,6 +4693,7 @@ pub fn classify(
         {
             mesh_burn(n, v, cfg)
         }
+        n if remesh && LOGX_CONTROLS.contains(&n) => mesh_logx(n, v, cfg),
         "sig_term_limit" => {
             let s = real(get(name))?;
             cfg.sig_term_limit = s;
@@ -5216,5 +5232,54 @@ mod tests {
             matches!(mdot_cls, Class::Honoured(_)),
             "expected Honoured for eps_mdot_factor with eps_grav, got {mdot_cls:?}"
         );
+    }
+}
+
+/// MESA's composition-gradient mesh controls (`num_mesh_logX = 9`,
+/// `star_data_def.inc:372`, `adjust_mesh_support.f90:120-123, 179-211`).
+const LOGX_CONTROLS: &[&str] = &[
+    "mesh_logx_species",
+    "mesh_logx_min_for_extra",
+    "mesh_dlogx_dlogp_extra",
+    "mesh_dlogx_dlogp_full_on",
+    "mesh_dlogx_dlogp_full_off",
+];
+
+fn mesh_logx(name: &str, values: &dyn Values, cfg: &mut StarConfig) -> Class {
+    let mut entries = Vec::new();
+    for j in 1..=9 {
+        let species = text(values.get("controls", "mesh_logx_species", j));
+        let logx_min_for_extra =
+            real(values.get("controls", "mesh_logx_min_for_extra", j))
+                .unwrap_or(0.0);
+        let extra = real(values.get("controls", "mesh_dlogx_dlogp_extra", j))
+            .unwrap_or(0.0);
+        let full_on =
+            real(values.get("controls", "mesh_dlogx_dlogp_full_on", j))
+                .unwrap_or(0.0);
+        let full_off =
+            real(values.get("controls", "mesh_dlogx_dlogp_full_off", j))
+                .unwrap_or(0.0);
+        if !species.is_empty() && extra > 0.0 && extra < 1.0 {
+            entries.push(spyres_next_star::remesh::LogXFactor {
+                species,
+                logx_min_for_extra,
+                extra,
+                full_on,
+                full_off,
+            });
+        }
+    }
+    let count = entries.len();
+    cfg.mesh_logx = entries;
+    if count > 0 {
+        Class::Honoured(format!(
+            "MESA's composition-gradient mesh factor ({name}; {count} active \
+             slot(s), adjust_mesh_support.f90:179-211)"
+        ))
+    } else {
+        Class::Honoured(
+            "inactive (empty species or extra outside (0, 1))".to_owned(),
+        )
     }
 }
