@@ -390,8 +390,10 @@ impl AsteroObservables {
     }
 
     /// Fills `constraint_values[0..MAX_CONSTRAINTS]` in `ctrl.constraint_names`
-    /// index order (`NaN` for unnamed slots, matching `sample_constraint_value`
-    /// at `astero/private/astero_run_support.f90:999`).
+    /// index order (`0.0` for unnamed slots, matching
+    /// `best_constraint_value(1:max_constraints) = 0` at
+    /// `astero/private/astero_run_support.f90:1110` and
+    /// `extras_support.f90:206`).
     ///
     /// # Errors
     /// Propagates errors from [`Self::constraint_value`] for active constraints.
@@ -399,7 +401,7 @@ impl AsteroObservables {
         &self,
         ctrl: &AsteroSearchControls,
     ) -> Result<[f64; MAX_CONSTRAINTS], String> {
-        let mut out = [f64::NAN; MAX_CONSTRAINTS];
+        let mut out = [0.0_f64; MAX_CONSTRAINTS];
         let (constraint_names, indexed_constraints) =
             crate::controls_ext::extract_constraints(ctrl);
         for (i, raw) in constraint_names.iter().enumerate() {
@@ -484,7 +486,10 @@ pub fn resolve_initial_composition(
 
 /// Applies `params` onto a freshly cloned [`StarConfig`] (never mutating a
 /// shared trial config), updating mixing length, exponential overshoot,
-/// semiconvection, thermohaline, and diffusion class factors when present.
+/// semiconvection, thermohaline, and diffusion class factors only when those
+/// controls are present in `ctrl`'s parameter table (preserving star-inlist
+/// settings such as `do_element_diffusion` when `my_param3`/`diffusion` is not
+/// a search parameter).
 #[must_use]
 pub fn apply_param_set_to_config(
     base: &StarConfig,
@@ -492,32 +497,51 @@ pub fn apply_param_set_to_config(
     ctrl: &AsteroSearchControls,
 ) -> StarConfig {
     let mut cfg = base.clone();
-    cfg.conv.alpha = params.alpha;
+    let (param_names, _) = crate::controls_ext::extract_params(ctrl);
+    let any_named = param_names.iter().any(|n| !n.trim().is_empty());
+    let has_param = |targets: &[&str]| {
+        param_names.iter().any(|n| {
+            let low = n.trim().to_ascii_lowercase();
+            targets.iter().any(|t| low == *t)
+        })
+    };
 
-    cfg.overshoot.sets.clear();
-    if params.f_ov > 0.0 {
-        cfg.overshoot.sets.push(OvershootSet {
-            scheme: Scheme::Exponential,
-            zone_type: ZoneType::Any,
-            zone_loc: ZoneLoc::Any,
-            bdy_loc: BdyLoc::Any,
-            f: params.f_ov,
-            f0: ctrl.f0_ov_div_f_ov * params.f_ov,
-            d0: 0.0,
-            delta0: 1.0,
-        });
+    if !any_named || has_param(&["alpha"]) {
+        cfg.conv.alpha = params.alpha;
+    }
+
+    if !any_named || has_param(&["f_ov"]) {
+        cfg.overshoot.sets.clear();
+        if params.f_ov > 0.0 {
+            cfg.overshoot.sets.push(OvershootSet {
+                scheme: Scheme::Exponential,
+                zone_type: ZoneType::Any,
+                zone_loc: ZoneLoc::Any,
+                bdy_loc: BdyLoc::Any,
+                f: params.f_ov,
+                f0: ctrl.f0_ov_div_f_ov * params.f_ov,
+                d0: 0.0,
+                delta0: 1.0,
+            });
+        }
     }
 
     if let spyres_next_star::mlt::Criterion::Ledoux(ref mut led) =
         cfg.conv.criterion
     {
-        led.alpha_semiconvection = params.my_param1;
-        led.thermohaline_coeff = params.my_param2;
+        if has_param(&["my_param1", "semiconv"]) {
+            led.alpha_semiconvection = params.my_param1;
+        }
+        if has_param(&["my_param2", "thermohal"]) {
+            led.thermohaline_coeff = params.my_param2;
+        }
     }
 
-    if let Some(ref mut diff) = cfg.diffusion {
-        for fac in &mut diff.face.class_factor {
-            *fac = params.my_param3;
+    if has_param(&["my_param3", "diffusion"]) {
+        if let Some(ref mut diff) = cfg.diffusion {
+            for fac in &mut diff.face.class_factor {
+                *fac = params.my_param3;
+            }
         }
     }
 

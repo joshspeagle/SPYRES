@@ -21,11 +21,11 @@ use spyres_astero::inlist::controls::{AsteroParamSet, AsteroSearchControls};
 use spyres_astero::search::sample_io::save_sample_results_to_file;
 use spyres_next_eos::FastEos;
 use spyres_next_lab::intake::extras::extras_digest;
+use spyres_next_lab::intake::start::build_and_relax_pre_ms;
 use spyres_next_lab::intake::CaseConfig;
 use spyres_next_num::Exact;
 use spyres_next_star::consts::YEAR;
 use spyres_next_star::hooks::{Declaration, FinishView, StarHooks, StepAction};
-use spyres_next_star::init_prems::build_pre_ms_model;
 use spyres_next_star::ledoux_term::composition_term;
 use spyres_next_star::mlt::Convection;
 use spyres_next_star::run::{evolve_hooked, Micro};
@@ -90,6 +90,51 @@ static KNOWN_EXTRAS_DECLARATIONS: &[AsteroExtrasDeclaration] = &[
         ],
         constraints: &["M_H", "surface_Z_div_X", "surface_He", "Rcz"],
     },
+    // Standard 5-parameter astero extras with `mv` output-file moves in
+    // `extras_after_evolve` (0 extra history/profile columns or header items;
+    // `extras_check_model` and `extras_finish_step` return `keep_going`).
+    AsteroExtrasDeclaration {
+        extras_sha256:
+            "62069bb8748a502139525815096ef8189b0c9cc92b2f08fc597e6f4e5ba1805c",
+        set_params: &[
+            "initial_mass",
+            "initial_y",
+            "initial_feh",
+            "alpha",
+            "f_ov",
+        ],
+        constraints: &["M_H", "surface_Z_div_X", "surface_He", "Rcz"],
+    },
+    // Standard 5-parameter astero extras with `mv` output-file moves in
+    // `extras_after_evolve` (0 extra history/profile columns or header items;
+    // `extras_check_model` and `extras_finish_step` return `keep_going`).
+    AsteroExtrasDeclaration {
+        extras_sha256:
+            "05706e295ac22c31be4d92c69c0e3b1d682c67a9b5c78b6fa5a45992a58757ce",
+        set_params: &[
+            "initial_mass",
+            "initial_y",
+            "initial_feh",
+            "alpha",
+            "f_ov",
+        ],
+        constraints: &["M_H", "surface_Z_div_X", "surface_He", "Rcz"],
+    },
+    // Standard 5-parameter astero extras calling only
+    // `test_suite_after_evolve` (0 extra history/profile columns;
+    // `extras_check_model` and `extras_finish_step` return `keep_going`).
+    AsteroExtrasDeclaration {
+        extras_sha256:
+            "70ce40a20def4b67b22491b417585222f05cd8ac102ab95619e8033925051b3e",
+        set_params: &[
+            "initial_mass",
+            "initial_y",
+            "initial_feh",
+            "alpha",
+            "f_ov",
+        ],
+        constraints: &["M_H", "surface_Z_div_X", "surface_He", "Rcz"],
+    },
 ];
 
 /// Verifies `case_dir`'s `src/run_star_extras.f90` (plus local `.inc` files)
@@ -141,6 +186,76 @@ pub fn validate_param_names(
     Ok(())
 }
 
+/// Builds warning lines for included constraint slots with positive `sigma`
+/// and a blank `constraint_name`, matching MESA's `0.0` default value.
+fn unnamed_constraint_warnings(ctrl: &AsteroSearchControls) -> Vec<String> {
+    let (names, items) = crate::controls_ext::extract_constraints(ctrl);
+    let mut warnings = Vec::new();
+    for (i, c) in items.iter().enumerate() {
+        if c.include && c.sigma > 0.0 && names[i].trim().is_empty() {
+            warnings.push(format!(
+                "constraint {} has a target but no name: its value is taken \
+                 as 0, as MESA does",
+                i + 1
+            ));
+        }
+    }
+    warnings
+}
+
+fn allow_missing_from_env() -> Vec<String> {
+    std::env::var("STAR_ALLOW_MISSING")
+        .ok()
+        .map(|v| {
+            v.split(',')
+                .map(|s| s.trim().to_owned())
+                .filter(|s| !s.is_empty())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn read_and_judge_star_config(
+    opts: &AsteroRunOptions,
+    ctrl: &AsteroSearchControls,
+    extras_decl: &'static AsteroExtrasDeclaration,
+) -> Result<CaseConfig, String> {
+    let allow = allow_missing_from_env();
+    let header = if opts.header_inlist.is_absolute() {
+        opts.header_inlist.clone()
+    } else {
+        opts.case_dir.join(&opts.header_inlist)
+    };
+    let mut case_cfg = CaseConfig::read(&header, &opts.mesa_dir)
+        .map_err(|e| format!("failed reading star inlists: {e}"))?;
+    let has_extras_line = case_cfg.report.lines.iter().any(|l| {
+        l.group == "extras" && l.name == spyres_next_lab::intake::extras::LINE
+    });
+    if has_extras_line {
+        let star_decl = Declaration {
+            extras_sha256: extras_decl.extras_sha256,
+            controls: &[],
+            not_written: &[],
+            redo_or_retry: &[],
+            redo: &[],
+            other_hooks: &[],
+        };
+        case_cfg
+            .apply_declaration(&star_decl)
+            .map_err(|e| format!("failed applying extras declaration: {e}"))?;
+    }
+    let _ = write_astero_intake_with_star_report(
+        &opts.out_dir,
+        ctrl,
+        extras_decl.extras_sha256,
+        &case_cfg.report.full(),
+    )?;
+    eprintln!("star intake: {}", case_cfg.report.summary());
+    case_cfg
+        .judge(&allow)
+        .map_err(|e| format!("star intake refused controls: {e}"))
+}
+
 /// Writes `out_dir/intake.txt` documenting the matched extras digest and all
 /// un-written `&astero_search_controls` output and trace keys once as
 /// `"not written"`.
@@ -152,10 +267,32 @@ pub fn write_astero_intake(
     ctrl: &AsteroSearchControls,
     extras_sha: &str,
 ) -> Result<PathBuf, String> {
+    write_astero_intake_with_star_report(out_dir, ctrl, extras_sha, "")
+}
+
+/// Writes `out_dir/intake.txt` including the full star-inlist classification
+/// report from [`CaseConfig::report`] alongside the astero extras digest,
+/// un-written astero output/trace keys, and unnamed-constraint warnings.
+///
+/// # Errors
+/// Propagates directory creation or file write errors.
+pub fn write_astero_intake_with_star_report(
+    out_dir: &std::path::Path,
+    ctrl: &AsteroSearchControls,
+    extras_sha: &str,
+    star_report: &str,
+) -> Result<PathBuf, String> {
     std::fs::create_dir_all(out_dir)
         .map_err(|e| format!("failed creating out dir: {e}"))?;
     let path = out_dir.join("intake.txt");
     let mut buf = String::new();
+    if !star_report.is_empty() {
+        buf.push_str(star_report);
+        if !star_report.ends_with('\n') {
+            buf.push('\n');
+        }
+        buf.push_str("\n# astero intake\n");
+    }
     buf.push_str(&format!("extras_sha256: {extras_sha}\n"));
     let not_written = [
         "astero_results_directory",
@@ -197,7 +334,10 @@ pub fn write_astero_intake(
     for key in not_written {
         buf.push_str(&format!("{key}: not written\n"));
     }
-    let _ = ctrl;
+    for msg in unnamed_constraint_warnings(ctrl) {
+        eprintln!("{msg}");
+        buf.push_str(&format!("{msg}\n"));
+    }
     std::fs::write(&path, buf)
         .map_err(|e| format!("failed writing {}: {e}", path.display()))?;
     Ok(path)
@@ -350,7 +490,11 @@ pub fn evaluate_sample_with_radial_limit(
     consecutive_too_big: &mut usize,
     next_max_dt_yr: &mut Option<f64>,
 ) -> StepCheckOutcome {
-    if ctrl.chi2_radial_limit > 0.0
+    // `extras_support.f90:590-596`: radial-limit skip applies only when at
+    // least one non-radial mode (`l = 1, 2, 3`) is requested.
+    let has_non_radial = ctrl.nl[1] > 0 || ctrl.nl[2] > 0 || ctrl.nl[3] > 0;
+    if has_non_radial
+        && ctrl.chi2_radial_limit > 0.0
         && sample_chi2_radial > ctrl.chi2_radial_limit
     {
         *next_max_dt_yr = (ctrl.max_yrs_dt_when_warm > 0.0)
@@ -468,12 +612,18 @@ pub fn check_sigmas_limits(
 pub fn validate_supported_controls(
     ctrl: &AsteroSearchControls,
 ) -> Result<(), String> {
-    if ctrl.eval_chi2_at_target_age_only {
-        return Err("unsupported astero_search_controls key: \
-             eval_chi2_at_target_age_only = .true."
+    if ctrl.eval_chi2_at_target_age_only
+        && (ctrl.num_smaller_steps_before_age_target == 0
+            || ctrl.dt_for_smaller_steps_before_age_target <= 0.0
+            || !ctrl.age_target.is_finite()
+            || ctrl.age_target <= 0.0)
+    {
+        return Err("eval_chi2_at_target_age_only requires finite positive \
+             age_target, num_smaller_steps_before_age_target, and \
+             dt_for_smaller_steps_before_age_target"
             .to_owned());
     }
-    if (ctrl.include_age_in_chi2_spectro || ctrl.eval_chi2_at_target_age_only)
+    if ctrl.include_age_in_chi2_spectro
         && ctrl.num_smaller_steps_before_age_target > 0
         && ctrl.dt_for_smaller_steps_before_age_target > 0.0
     {
@@ -524,10 +674,17 @@ pub fn validate_supported_controls(
                     .to_owned(),
             );
         }
-        if ctrl.simplex_itermax != 1000 {
-            return Err("unsupported astero_search_controls key: \
-                 simplex_itermax != 1000"
+        if ctrl.simplex_itermax == 0 {
+            return Err("invalid astero_search_controls key: \
+                 simplex_itermax must be >= 1"
                 .to_owned());
+        }
+        if i32::try_from(ctrl.simplex_itermax).is_err() {
+            return Err(format!(
+                "invalid astero_search_controls key: simplex_itermax = {} \
+                 does not fit i32",
+                ctrl.simplex_itermax
+            ));
         }
     }
     if search_type != "use_first_values" {
@@ -564,6 +721,46 @@ pub fn validate_supported_controls(
             .to_owned());
     }
     Ok(())
+}
+
+/// Revises `max_years_for_timestep` when approaching `age_target`
+/// (`extras_support.f90:90-137`).
+#[must_use]
+pub fn age_target_max_dt_yr(
+    ctrl: &AsteroSearchControls,
+    age_yr: f64,
+    prev_max_yr: f64,
+) -> Option<f64> {
+    if age_yr >= ctrl.age_target
+        || prev_max_yr <= 0.0
+        || !prev_max_yr.is_finite()
+        || ctrl.num_smaller_steps_before_age_target == 0
+        || ctrl.dt_for_smaller_steps_before_age_target <= 0.0
+    {
+        return None;
+    }
+    let remaining_yr = ctrl.age_target - age_yr;
+    if remaining_yr <= prev_max_yr {
+        return Some(remaining_yr);
+    }
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let n = (remaining_yr / prev_max_yr + 1.0e-6).floor() as usize;
+    if n <= ctrl.num_smaller_steps_before_age_target {
+        let dt_small = ctrl.dt_for_smaller_steps_before_age_target;
+        let i = (remaining_yr / dt_small + 1.0e-6).floor();
+        let mut next = if (i + 1.0e-9) * dt_small < remaining_yr {
+            remaining_yr / (i + 1.0)
+        } else {
+            remaining_yr / i.max(1.0)
+        };
+        // `reduction_factor_for_max_timestep = 0.98` (controls.defaults:1024).
+        let min_max = prev_max_yr * 0.98;
+        if next < min_max {
+            next = min_max;
+        }
+        return Some(next);
+    }
+    None
 }
 
 /// Evaluates `astero`'s pure age, `chi2_search_limit1/2`, and
@@ -820,6 +1017,8 @@ pub struct AsteroStepHooks {
     best_chi2: f64,
     consecutive_too_big: usize,
     next_max_dt_yr: Option<f64>,
+    revised_max_dt_yr: Option<f64>,
+    star_max_years_for_timestep: Option<f64>,
     prev_trace_age_yr: Option<f64>,
     trace: bool,
     /// Best sample seen during this trial track (if any).
@@ -846,7 +1045,11 @@ impl AsteroStepHooks {
         brunt_n2_coefficient: f64,
         backend: OscillationBackend,
     ) -> Self {
-        let initial_cap = astero_max_years_for_timestep(&ctrl, false, None);
+        let initial_cap = if ctrl.eval_chi2_at_target_age_only {
+            None
+        } else {
+            astero_max_years_for_timestep(&ctrl, false, None)
+        };
         let trace = std::env::var("ASTERO_TRACE")
             .is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
         Self {
@@ -863,12 +1066,24 @@ impl AsteroStepHooks {
             best_chi2: 1.0e99,
             consecutive_too_big: 0,
             next_max_dt_yr: initial_cap,
+            revised_max_dt_yr: None,
+            star_max_years_for_timestep: None,
             prev_trace_age_yr: None,
             trace,
             best_sample: None,
             gyre_evals: 0,
             stop_reason: None,
         }
+    }
+
+    /// Sets `&controls max_years_for_timestep` so
+    /// `eval_chi2_at_target_age_only` reduces from the star control rather
+    /// than `max_yrs_dt_when_cold` (`extras_support.f90:92-148`).
+    #[must_use]
+    pub fn with_star_max_years_for_timestep(mut self, max_yr: f64) -> Self {
+        self.star_max_years_for_timestep =
+            (max_yr > 0.0 && max_yr.is_finite()).then_some(max_yr);
+        self
     }
 
     fn spectro_prescreen_ok(
@@ -926,8 +1141,29 @@ impl StarHooks for AsteroStepHooks {
         view: &FinishView<'_>,
     ) -> Result<StepAction, String> {
         let age_yr = view.state.age / YEAR;
-        self.next_max_dt_yr =
-            astero_max_years_for_timestep(&self.ctrl, false, None);
+        // `extras_support.f90:80-148`: `max_yrs_dt_when_cold` applies only in
+        // the `else` branch of `if (checking_age)`.
+        if self.ctrl.eval_chi2_at_target_age_only {
+            self.next_max_dt_yr = self.revised_max_dt_yr;
+            if age_yr < self.ctrl.age_target {
+                let cur_max_yr = self
+                    .revised_max_dt_yr
+                    .or(self.star_max_years_for_timestep)
+                    .unwrap_or(self.ctrl.max_yrs_dt_when_cold);
+                if let Some(rev) =
+                    age_target_max_dt_yr(&self.ctrl, age_yr, cur_max_yr)
+                {
+                    self.revised_max_dt_yr = Some(rev);
+                    self.next_max_dt_yr = Some(rev);
+                }
+                return Ok(StepAction::Continue);
+            }
+        } else {
+            self.next_max_dt_yr =
+                astero_max_years_for_timestep(&self.ctrl, false, None);
+        }
+        let at_age_target = self.ctrl.eval_chi2_at_target_age_only
+            && age_yr >= self.ctrl.age_target;
         if self.ctrl.include_age_in_chi2_spectro
             && self
                 .ctrl
@@ -938,10 +1174,11 @@ impl StarHooks for AsteroStepHooks {
             self.stop_reason = Some(reason.clone());
             return Ok(StepAction::Terminate(reason));
         }
-        if age_yr < self.ctrl.min_age_limit {
+        if !at_age_target && age_yr < self.ctrl.min_age_limit {
             return Ok(StepAction::Continue);
         }
-        if self.ctrl.include_age_in_chi2_spectro
+        if !at_age_target
+            && self.ctrl.include_age_in_chi2_spectro
             && self
                 .ctrl
                 .min_age_for_chi2
@@ -950,7 +1187,7 @@ impl StarHooks for AsteroStepHooks {
             return Ok(StepAction::Continue);
         }
         let l_surf = view.state.lum.first().copied().unwrap_or(0.0);
-        if l_surf > 0.0 && self.ctrl.lnuc_div_l_limit > 0.0 {
+        if !at_age_target && l_surf > 0.0 && self.ctrl.lnuc_div_l_limit > 0.0 {
             let l_nuc: f64 = view
                 .state
                 .dm
@@ -977,8 +1214,9 @@ impl StarHooks for AsteroStepHooks {
             self.stop_reason = Some(reason.clone());
             return Ok(StepAction::Terminate(reason));
         }
-        if !self.spectro_prescreen_ok(&obs, &constraint_vals)
-            || !self.delta_nu_prescreen_ok(&obs)
+        if !at_age_target
+            && (!self.spectro_prescreen_ok(&obs, &constraint_vals)
+                || !self.delta_nu_prescreen_ok(&obs))
         {
             return Ok(StepAction::Continue);
         }
@@ -1055,6 +1293,12 @@ impl StarHooks for AsteroStepHooks {
             &modes,
             self.obs_opts.nu_max_sun,
         )?;
+        check_sample_chi2_finite(
+            &sample,
+            &self.ctrl,
+            &obs_with_rcz,
+            &constraint_vals,
+        )?;
         let eval_ms = t_eval.elapsed().as_secs_f64() * 1.0e3;
         let prev_best = self.best_chi2;
         let sample_chi2 = sample.chi2;
@@ -1090,10 +1334,20 @@ impl StarHooks for AsteroStepHooks {
             );
         }
         if matches!(outcome, StepCheckOutcome::Skip) {
+            if at_age_target {
+                let reason = "age_target".to_owned();
+                self.stop_reason = Some(reason.clone());
+                return Ok(StepAction::Terminate(reason));
+            }
             return Ok(StepAction::Continue);
         }
         if sample_chi2 < prev_best || self.best_sample.is_none() {
             self.best_sample = Some(sample);
+        }
+        if at_age_target {
+            let reason = "age_target".to_owned();
+            self.stop_reason = Some(reason.clone());
+            return Ok(StepAction::Terminate(reason));
         }
         match outcome {
             StepCheckOutcome::Terminate { reason } => {
@@ -1122,6 +1376,110 @@ impl StarHooks for AsteroStepHooks {
             ..spyres_next_star::hooks::StepEdit::default()
         })
     }
+}
+
+/// Validates that evaluated `chi2_seismo`, `chi2_spectro`, and total `chi2`
+/// are finite, naming the offending component and term on failure.
+///
+/// # Errors
+/// Returns an error string prefixed with `"non-finite chi2"` naming the
+/// non-finite term(s).
+pub fn check_sample_chi2_finite(
+    sample: &AsteroSampleResult,
+    ctrl: &AsteroSearchControls,
+    obs: &AsteroObservables,
+    constraint_vals: &[f64],
+) -> Result<(), String> {
+    if sample.chi2_spectro.is_finite()
+        && sample.chi2_seismo.is_finite()
+        && sample.chi2.is_finite()
+    {
+        return Ok(());
+    }
+    let mut bad = Vec::new();
+    if !sample.chi2_spectro.is_finite() {
+        let mut terms = Vec::new();
+        if ctrl.include_age_in_chi2_spectro
+            && (!obs.age_yr.is_finite()
+                || !ctrl.age_target.is_finite()
+                || !ctrl.age_sigma.is_finite()
+                || ctrl.age_sigma <= 0.0)
+        {
+            terms.push("age".to_owned());
+        }
+        let (names, items) = crate::controls_ext::extract_constraints(ctrl);
+        for (i, c) in items.iter().enumerate() {
+            if c.include {
+                let v = constraint_vals.get(i).copied().unwrap_or(f64::NAN);
+                if !v.is_finite()
+                    || !c.target.is_finite()
+                    || !c.sigma.is_finite()
+                    || c.sigma <= 0.0
+                {
+                    let label = names[i].trim();
+                    if label.is_empty() {
+                        terms.push(format!("constraint({})", i + 1));
+                    } else {
+                        terms.push(label.to_owned());
+                    }
+                }
+            }
+        }
+        if terms.is_empty() {
+            bad.push(format!("chi2_spectro={}", sample.chi2_spectro));
+        } else {
+            bad.push(format!(
+                "chi2_spectro={} (terms: {})",
+                sample.chi2_spectro,
+                terms.join(", ")
+            ));
+        }
+    }
+    if !sample.chi2_seismo.is_finite() {
+        let mut terms = Vec::new();
+        if !sample.chi2_radial.is_finite() {
+            terms.push("chi2_radial");
+        }
+        if !sample.chi2_r010.is_finite() {
+            terms.push("chi2_r010");
+        }
+        if !sample.chi2_r02.is_finite() {
+            terms.push("chi2_r02");
+        }
+        if !obs.delta_nu_uhz.is_finite() {
+            terms.push("delta_nu");
+        }
+        if !obs.nu_max_uhz.is_finite() {
+            terms.push("nu_max");
+        }
+        if terms.is_empty() {
+            bad.push(format!("chi2_seismo={}", sample.chi2_seismo));
+        } else {
+            bad.push(format!(
+                "chi2_seismo={} (terms: {})",
+                sample.chi2_seismo,
+                terms.join(", ")
+            ));
+        }
+    }
+    if bad.is_empty() {
+        bad.push(format!("chi2={}", sample.chi2));
+    }
+    Err(format!("non-finite chi2: {}", bad.join("; ")))
+}
+
+/// Returns whether a per-trial stop reason is an expected search termination
+/// (as opposed to an unexpected solver error or timeout).
+///
+/// In MESA `26.4.1`, `eval1` (`astero/private/astero_run_support.f90:224-250`)
+/// accepts any `run1_star` return with `ierr == 0` without rejecting
+/// `t_max_age`; search runs continue cleanly after a trial hits `max_age`.
+#[must_use]
+pub fn is_allowed_trial_stop(stop: &str) -> bool {
+    matches!(
+        stop,
+        "xtra1" | "max_age_for_chi2" | "age_target" | "max_age"
+    ) || stop.starts_with("max_age:")
 }
 
 /// Dispatches a supported `search_type` (`"from_file"`, `"use_first_values"`,
@@ -1214,8 +1572,6 @@ fn run_optimizer_case(
     let extras_decl = verify_astero_extras(&opts.case_dir)?;
     validate_param_names(&ctrl, extras_decl.set_params)?;
     validate_supported_controls(&ctrl)?;
-    let _ =
-        write_astero_intake(&opts.out_dir, &ctrl, extras_decl.extras_sha256)?;
     if ctrl.add_atmosphere {
         return Err(
             "add_atmosphere = .true. is not yet wired into GyreModel120; \
@@ -1232,20 +1588,14 @@ fn run_optimizer_case(
              spyres-next-astero (supported: 'gyre', 'adipls')"
         ));
     }
-    let header = if opts.header_inlist.is_absolute() {
-        opts.header_inlist.clone()
-    } else {
-        opts.case_dir.join(&opts.header_inlist)
-    };
-    let case_cfg = CaseConfig::read(&header, &opts.mesa_dir)
-        .map_err(|e| format!("failed reading star inlists: {e}"))?;
+    let case_cfg = read_and_judge_star_config(opts, &ctrl, extras_decl)?;
     let pre_ms_req = case_cfg.pre_ms_start()?.ok_or_else(|| {
         "only create_pre_main_sequence_model = .true. starts are wired in \
          astero driver so far"
             .to_owned()
     })?;
     let base_cfg: StarConfig = case_cfg.config;
-    let base_spec = pre_ms_req.spec;
+    let base_req = pre_ms_req;
     let max_steps = if opts.max_steps_per_trial > 0 {
         opts.max_steps_per_trial
     } else {
@@ -1270,16 +1620,15 @@ fn run_optimizer_case(
          comp: crate::adapter::ResolvedComposition,
          params: &AsteroParamSet|
          -> Result<(AsteroSampleResult, u64, u64, String), String> {
-            let mut spec = base_spec.clone();
-            spec.initial_mass = params.initial_mass;
-            spec.initial_z = comp.z;
-            spec.initial_y = comp.he3 + comp.he4;
-            spec.initial_he3 = comp.he3;
-            spec.mixing_length_alpha = params.alpha;
+            let mut trial_req = base_req.clone();
+            trial_req.spec.initial_mass = params.initial_mass;
+            trial_req.spec.initial_z = comp.z;
+            trial_req.spec.initial_y = comp.he3 + comp.he4;
+            trial_req.spec.initial_he3 = comp.he3;
+            trial_req.spec.mixing_length_alpha = params.alpha;
 
-            let species = Species::of_net_name(&fresh_cfg.net_name)?;
-            let loaded = build_pre_ms_model(&species, &spec)
-                .map_err(|e| format!("trial {trial_id} pre-MS build: {e}"))?;
+            let start_state = build_and_relax_pre_ms(&fresh_cfg, &trial_req)
+                .map_err(|e| format!("trial {trial_id} {e}"))?;
             let micro = Micro::new(&fresh_cfg)
                 .map_err(|e| format!("trial {trial_id} micro init: {e}"))?;
             let fast_eos = Arc::new(
@@ -1302,10 +1651,13 @@ fn run_optimizer_case(
                 opts.min_magnitude_brunt_b,
                 opts.brunt_n2_coefficient,
                 backend,
+            )
+            .with_star_max_years_for_timestep(
+                fresh_cfg.mesa_controls.max_years_for_timestep,
             );
             let out = evolve_hooked::<Exact>(
                 &fresh_cfg,
-                loaded.state,
+                start_state,
                 0.0,
                 max_steps,
                 |_, _, _| {},
@@ -1338,10 +1690,23 @@ fn run_optimizer_case(
         },
     );
 
+    let mut fatal_err: Option<String> = None;
     let mut eval_one = |p: &AsteroParamSet| -> f64 {
+        if fatal_err.is_some() {
+            return 1.0e99;
+        }
         match runner.run_trial(p, &ctrl) {
             Ok((sample, steps, retries, stop)) => {
                 let chi2 = sample.chi2;
+                if !chi2.is_finite() {
+                    let msg = format!(
+                        "non-finite chi2: total={chi2} seismo={} spectro={} \
+                         at stop={stop}",
+                        sample.chi2_seismo, sample.chi2_spectro
+                    );
+                    fatal_err = Some(msg);
+                    return 1.0e99;
+                }
                 samples.push(sample);
                 per_trial_steps.push(steps);
                 per_trial_retries.push(retries);
@@ -1349,6 +1714,11 @@ fn run_optimizer_case(
                 chi2
             }
             Err(e) => {
+                if e.contains("non-finite chi2") {
+                    fatal_err = Some(e);
+                    return 1.0e99;
+                }
+                eprintln!("astero trial skipped: params={p:?} err={e}");
                 last_err = Some(e);
                 1.0e99
             }
@@ -1358,6 +1728,9 @@ fn run_optimizer_case(
         let _ = run_simplex_search(&ctrl, &mut eval_one)?;
     } else {
         let _ = run_newuoa_search(&ctrl, &mut eval_one)?;
+    }
+    if let Some(err) = fatal_err {
+        return Err(err);
     }
     if samples.is_empty() {
         return Err(last_err.unwrap_or_else(|| {
@@ -1369,9 +1742,7 @@ fn run_optimizer_case(
     let output_path = opts.out_dir.join(output_filename);
     save_sample_results_to_file(&output_path, &ctrl, &samples, -1)
         .map_err(|e| e.to_string())?;
-    let all_stops_ok = per_trial_stops
-        .iter()
-        .all(|s| s == "xtra1" || s == "max_age_for_chi2");
+    let all_stops_ok = per_trial_stops.iter().all(|s| is_allowed_trial_stop(s));
     let comparison = compare_best_against_mesa(
         &samples,
         all_stops_ok,
@@ -1443,8 +1814,6 @@ fn run_param_rows(
     let extras_decl = verify_astero_extras(&opts.case_dir)?;
     validate_param_names(&ctrl, extras_decl.set_params)?;
     validate_supported_controls(&ctrl)?;
-    let _ =
-        write_astero_intake(&opts.out_dir, &ctrl, extras_decl.extras_sha256)?;
     if ctrl.add_atmosphere {
         return Err(
             "add_atmosphere = .true. is not yet wired into GyreModel120; \
@@ -1462,20 +1831,14 @@ fn run_param_rows(
         ));
     }
 
-    let header = if opts.header_inlist.is_absolute() {
-        opts.header_inlist.clone()
-    } else {
-        opts.case_dir.join(&opts.header_inlist)
-    };
-    let case_cfg = CaseConfig::read(&header, &opts.mesa_dir)
-        .map_err(|e| format!("failed reading star inlists: {e}"))?;
+    let case_cfg = read_and_judge_star_config(opts, &ctrl, extras_decl)?;
     let pre_ms_req = case_cfg.pre_ms_start()?.ok_or_else(|| {
         "only create_pre_main_sequence_model = .true. starts are wired in \
          astero driver so far"
             .to_owned()
     })?;
     let base_cfg: StarConfig = case_cfg.config;
-    let base_spec = pre_ms_req.spec;
+    let base_req = pre_ms_req;
     let max_steps = if opts.max_steps_per_trial > 0 {
         opts.max_steps_per_trial
     } else {
@@ -1503,16 +1866,16 @@ fn run_param_rows(
             ),
             String,
         > {
-            let mut spec = base_spec.clone();
-            spec.initial_mass = params.initial_mass;
-            spec.initial_z = comp.z;
-            spec.initial_y = comp.he3 + comp.he4;
-            spec.initial_he3 = comp.he3;
-            spec.mixing_length_alpha = params.alpha;
+            let mut trial_req = base_req.clone();
+            trial_req.spec.initial_mass = params.initial_mass;
+            trial_req.spec.initial_z = comp.z;
+            trial_req.spec.initial_y = comp.he3 + comp.he4;
+            trial_req.spec.initial_he3 = comp.he3;
+            trial_req.spec.mixing_length_alpha = params.alpha;
 
             let species = Species::of_net_name(&fresh_cfg.net_name)?;
-            let loaded = build_pre_ms_model(&species, &spec)
-                .map_err(|e| format!("trial {trial_id} pre-MS build: {e}"))?;
+            let start_state = build_and_relax_pre_ms(&fresh_cfg, &trial_req)
+                .map_err(|e| format!("trial {trial_id} {e}"))?;
             let micro = Micro::new(&fresh_cfg)
                 .map_err(|e| format!("trial {trial_id} micro init: {e}"))?;
             let fast_eos = Arc::new(
@@ -1535,11 +1898,14 @@ fn run_param_rows(
                 opts.min_magnitude_brunt_b,
                 opts.brunt_n2_coefficient,
                 backend,
+            )
+            .with_star_max_years_for_timestep(
+                fresh_cfg.mesa_controls.max_years_for_timestep,
             );
 
             let out = evolve_hooked::<Exact>(
                 &fresh_cfg,
-                loaded.state,
+                start_state,
                 0.0,
                 max_steps,
                 |_, _, _| {},
@@ -1647,9 +2013,7 @@ fn run_param_rows(
     save_sample_results_to_file(&output_path, &ctrl, &samples, -1)
         .map_err(|e| e.to_string())?;
 
-    let all_stops_ok = per_trial_stops
-        .iter()
-        .all(|s| s == "xtra1" || s == "max_age_for_chi2");
+    let all_stops_ok = per_trial_stops.iter().all(|s| is_allowed_trial_stop(s));
     let stop_summary = per_trial_stops.join(",");
     let comparison = compare_best_against_mesa(
         &samples,

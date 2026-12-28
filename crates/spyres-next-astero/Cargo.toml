@@ -20,6 +20,7 @@ spyres-next-lab = { path = "../spyres-next-lab" }
 spyres-next-micro = { path = "../spyres-next-micro" }
 spyres-next-num = { path = "../spyres-next-num" }
 spyres-next-star = { path = "../spyres-next-star" }
+spyres-num = { path = "../spyres-num" }
 
 [dev-dependencies]
 # Exact oracle tests only: compare observable definitions against frozen

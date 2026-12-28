@@ -651,7 +651,8 @@ impl SearchComparison {
 /// reference row (`#1457(b)`).
 ///
 /// # Errors
-/// Returns an error string when `samples` is empty.
+/// Returns an error string when `samples` is empty or the best sample has a
+/// non-finite `chi2`.
 pub fn compare_best_against_mesa(
     samples: &[AsteroSampleResult],
     case_stop_ok: bool,
@@ -662,6 +663,9 @@ pub fn compare_best_against_mesa(
         .iter()
         .min_by(|a, b| a.chi2.total_cmp(&b.chi2))
         .ok_or_else(|| "cannot summarize empty sample list".to_owned())?;
+    if !best.chi2.is_finite() {
+        return Err(format!("best sample chi2 is non-finite ({})", best.chi2));
+    }
     Ok(SearchComparison {
         case_stop_ok,
         stop_reason: stop_reason.into(),

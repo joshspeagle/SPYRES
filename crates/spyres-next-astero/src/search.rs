@@ -7,7 +7,7 @@ use spyres_astero::inlist::controls::{
     AsteroParamSet, AsteroSearchControls, AsteroSearchParam,
 };
 use spyres_astero::search::powell_grid::newuoa_minimize;
-use spyres_astero::search::simplex::simplex_minimize_with_options;
+use spyres_num::{do_simplex, SimplexSetup};
 
 /// Assigns `value` to the [`AsteroParamSet`] field selected by `name`,
 /// returning an error on any unmapped name (matching `set_param`).
@@ -169,11 +169,20 @@ fn overlay_active(
     p
 }
 
+/// Converts a non-negative count control to upstream's default `i32`.
+fn control_i32(value: usize, name: &str) -> Result<i32, String> {
+    i32::try_from(value)
+        .map_err(|_| format!("{name} = {value} does not fit i32"))
+}
+
 /// Runs Nelder-Mead simplex minimization over varied parameters by delegating
-/// to `spyres_astero::search::simplex::simplex_minimize_with_options`.
+/// directly to `spyres_num::do_simplex` (`mod_simplex.f90`), preserving exact
+/// `simplex_itermax` and `simplex_fcn_calls_max` budgets and coefficients.
 ///
 /// # Errors
-/// Returns an error string when no parameters are varied or bounds are invalid.
+/// Returns an error string when no parameters are varied, `simplex_itermax` is
+/// zero or does not fit `i32`, `simplex_fcn_calls_max` does not fit `i32`, or
+/// `do_simplex` reports an error (e.g., invalid zero ARS seed).
 pub fn run_simplex_search<F>(
     ctrl: &AsteroSearchControls,
     mut eval_param: F,
@@ -187,27 +196,74 @@ where
             "simplex search requires at least one varied parameter".to_owned()
         );
     }
+    if ctrl.simplex_itermax == 0 {
+        return Err("simplex_itermax must be >= 1".to_owned());
+    }
+    let iter_max = control_i32(ctrl.simplex_itermax, "simplex_itermax")?;
+    let fcn_calls_max =
+        control_i32(ctrl.simplex_fcn_calls_max, "simplex_fcn_calls_max")?;
     let base = ctrl.first_params();
     let x0: Vec<f64> = active.iter().map(|(_, p)| p.first).collect();
     let xlo: Vec<f64> = active.iter().map(|(_, p)| p.min).collect();
     let xhi: Vec<f64> = active.iter().map(|(_, p)| p.max).collect();
-    let (best_x, best_f, evals) = simplex_minimize_with_options(
-        &x0,
-        &xlo,
-        &xhi,
-        ctrl.simplex_fcn_calls_max,
-        ctrl.simplex_x_atol,
-        ctrl.simplex_x_rtol,
-        ctrl.simplex_chi2_tol,
-        ctrl.simplex_centroid_weight_power,
-        ctrl.simplex_enforce_bounds,
-        ctrl.simplex_adaptive_random_search,
-        ctrl.simplex_seed,
-        |x| {
-            let p = overlay_active(base, &active, x);
-            eval_param(&p)
-        },
-    );
+    let n = x0.len();
+    let setup = SimplexSetup {
+        n,
+        x_lower: &xlo,
+        x_upper: &xhi,
+        x_first: &x0,
+        start_from_given_simplex_and_f: false,
+        x_atol: ctrl.simplex_x_atol,
+        x_rtol: ctrl.simplex_x_rtol,
+        iter_max,
+        fcn_calls_max,
+        centroid_weight_power: ctrl.simplex_centroid_weight_power,
+        enforce_bounds: ctrl.simplex_enforce_bounds,
+        adaptive_random_search: ctrl.simplex_adaptive_random_search,
+        alpha: ctrl.simplex_alpha,
+        beta: ctrl.simplex_beta,
+        gamma: ctrl.simplex_gamma,
+        delta: ctrl.simplex_delta,
+    };
+    let mut simplex = vec![0.0_f64; n * (n + 1)];
+    let mut f = vec![0.0_f64; n + 1];
+    let mut x_final = vec![0.0_f64; n];
+    let mut seed = ctrl.simplex_seed;
+    let mut best: Option<(Vec<f64>, f64)> = None;
+    let res = {
+        let mut fcn = |_n: usize, x: &[f64], _op: i32, ierr: &mut i32| -> f64 {
+            *ierr = 0;
+            let p = overlay_active(base, &active, &x[..n]);
+            let val = eval_param(&p);
+            if best.as_ref().is_none_or(|(_, bf)| val < *bf) {
+                best = Some((x[..n].to_vec(), val));
+            }
+            if val < ctrl.simplex_chi2_tol {
+                *ierr = -1;
+            }
+            val
+        };
+        do_simplex(
+            &setup,
+            &mut x_final,
+            &mut simplex,
+            &mut f,
+            &mut seed,
+            &mut fcn,
+        )
+    }
+    .map_err(|e| format!("do_simplex (mod_simplex.f90): {e}"))?;
+    let evals = usize::try_from(res.num_fcn_calls).unwrap_or(0);
+    if res.ierr == 0 {
+        if let Ok(f_final) = res.f_final() {
+            return Ok((
+                overlay_active(base, &active, &x_final),
+                f_final,
+                evals,
+            ));
+        }
+    }
+    let (best_x, best_f) = best.unwrap_or((x0, f64::INFINITY));
     Ok((overlay_active(base, &active, &best_x), best_f, evals))
 }
 
