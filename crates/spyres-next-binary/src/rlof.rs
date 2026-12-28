@@ -91,6 +91,12 @@ pub struct RlofControls {
     /// Detachment floor for `"roche_lobe"` (`roche_min_mdot`, `Msun yr^-1`,
     /// default `1e-16`).
     pub roche_min_mdot_msun_yr: f64,
+    /// Smoothing weight on the previous step's `mtransfer_rate` for explicit
+    /// mass transfer (`cur_mdot_frac`, default `0.5`).
+    pub cur_mdot_frac: f64,
+    /// Upper cap on `|mdot|` for explicit mass transfer
+    /// (`max_explicit_abs_mdot`, `Msun yr^-1`, default `1e-7`).
+    pub max_explicit_abs_mdot_msun_yr: f64,
 }
 
 impl Default for RlofControls {
@@ -112,7 +118,34 @@ impl Default for RlofControls {
             max_implicit_abs_mdot_msun_yr: 1.0e99,
             mdot_scheme: MdotScheme::Ritter,
             roche_min_mdot_msun_yr: 1.0e-16,
+            cur_mdot_frac: 0.5,
+            max_explicit_abs_mdot_msun_yr: 1.0e-7,
         }
+    }
+}
+
+/// Smooths and caps an explicit mass-transfer rate (`g s^-1`, `<= 0` for
+/// donor mass loss) matching MESA `26.4.1` `binary_evolve.f90:439-446`:
+/// `new_mdot = cur_mdot_frac * prev_mdot + (1 - cur_mdot_frac) * raw_mdot`,
+/// then clamped to `|new_mdot| <= max_explicit_abs_mdot * Msun / secyer`.
+#[must_use]
+pub fn smooth_and_cap_explicit_mdot(
+    prev_mdot_g_s: f64,
+    raw_mdot_g_s: f64,
+    controls: &RlofControls,
+) -> f64 {
+    let clamped_raw = if raw_mdot_g_s.is_finite() && raw_mdot_g_s < 0.0 {
+        raw_mdot_g_s
+    } else {
+        0.0
+    };
+    let f = controls.cur_mdot_frac;
+    let smoothed = f * prev_mdot_g_s + (1.0 - f) * clamped_raw;
+    let max_abs = controls.max_explicit_abs_mdot_msun_yr * MSUN / SECYER;
+    if -smoothed > max_abs {
+        -max_abs
+    } else {
+        smoothed
     }
 }
 

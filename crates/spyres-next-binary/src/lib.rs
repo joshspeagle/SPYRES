@@ -60,8 +60,8 @@ pub use ritter::{
 };
 pub use rlof::{
     donor_surface_state, find0, find0_quadratic, removed_surface_x,
-    update_change_factor, ImplicitAction, ImplicitRitterSolver,
-    ImplicitSolverType, MdotScheme, RlofControls,
+    smooth_and_cap_explicit_mdot, update_change_factor, ImplicitAction,
+    ImplicitRitterSolver, ImplicitSolverType, MdotScheme, RlofControls,
 };
 pub use tides::{
     apply_initial_orbit_sync, compute_tidal_sync_step, eval_k_div_t_conv,

@@ -49,8 +49,9 @@ use crate::orbit::{
 };
 use crate::ritter::{eval_kolb_mdot, eval_ritter_mdot_thin};
 use crate::rlof::{
-    donor_surface_state, removed_surface_x, update_change_factor,
-    ImplicitAction, ImplicitRitterSolver, MdotScheme, RlofControls,
+    donor_surface_state, removed_surface_x, smooth_and_cap_explicit_mdot,
+    update_change_factor, ImplicitAction, ImplicitRitterSolver, MdotScheme,
+    RlofControls,
 };
 use crate::tides::{SyncMode, SyncType};
 use crate::timestep::{
@@ -1955,11 +1956,11 @@ impl<E: Extras> PointMassDriver<E> {
                 self.state.rl[0],
             )?;
             let mdot = eval_ritter_mdot_thin(&ds, false)?;
-            if mdot.is_finite() && mdot < 0.0 {
-                mdot
-            } else {
-                0.0
-            }
+            smooth_and_cap_explicit_mdot(
+                self.state.mtransfer_rate,
+                mdot,
+                &self.controls.rlof,
+            )
         } else {
             self.state.mtransfer_rate
         };
@@ -2007,7 +2008,7 @@ impl<E: Extras> PointMassDriver<E> {
                 self.star1.roll_back(&mut plan1, dt, cause).map_err(
                     |source| BinaryDriverError::Engine { star: 1, source },
                 )?;
-                if do_rlof {
+                if do_rlof && !explicit_mdot_mode {
                     mdot_try = self.state.mtransfer_rate;
                     rlo_solver = ImplicitRitterSolver::new(
                         self.controls.rlof.clone(),
@@ -2075,7 +2076,7 @@ impl<E: Extras> PointMassDriver<E> {
                     self.star1.roll_back(&mut plan1, retry_dt, cause).map_err(
                         |source| BinaryDriverError::Engine { star: 1, source },
                     )?;
-                    if do_rlof {
+                    if do_rlof && !explicit_mdot_mode {
                         mdot_try = self.state.mtransfer_rate;
                         rlo_solver = ImplicitRitterSolver::new(
                             self.controls.rlof.clone(),
@@ -2220,7 +2221,7 @@ impl<E: Extras> PointMassDriver<E> {
                 self.star1.roll_back(&mut plan1, retry_dt, cause).map_err(
                     |source| BinaryDriverError::Engine { star: 1, source },
                 )?;
-                if do_rlof {
+                if do_rlof && !explicit_mdot_mode {
                     mdot_try = self.state.mtransfer_rate;
                     rlo_solver = ImplicitRitterSolver::new(
                         self.controls.rlof.clone(),

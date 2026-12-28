@@ -851,3 +851,34 @@ fn point_mass_driver_explicit_mdot_runs_with_zero_redos() {
     assert_eq!(rec.redos, 0, "max_tries_to_achieve == 0 must do zero redos");
     assert!(rec.mtransfer_rate.is_finite() && rec.mtransfer_rate <= 0.0);
 }
+
+#[test]
+fn explicit_mdot_smoothing_and_cap_match_mesa_defaults() {
+    use spyres_next_binary::rlof::smooth_and_cap_explicit_mdot;
+
+    let ctrl = RlofControls::default();
+    assert_bits_eq("default cur_mdot_frac", ctrl.cur_mdot_frac, 0.5);
+    assert_bits_eq(
+        "default max_explicit_abs_mdot_msun_yr",
+        ctrl.max_explicit_abs_mdot_msun_yr,
+        1.0e-7,
+    );
+
+    let unit = MSUN / SECYER;
+    // Smoothing: 0.5 * (-2e-8) + 0.5 * (-6e-8) = -4e-8 Msun/yr.
+    let smoothed =
+        smooth_and_cap_explicit_mdot(-2.0e-8 * unit, -6.0e-8 * unit, &ctrl);
+    assert!((smoothed / unit - (-4.0e-8)).abs() <= 1.0e-22);
+
+    // Cap: 0.5 * (-8e-8) + 0.5 * (-9e-7) = -4.9e-7 -> capped at -1e-7 Msun/yr.
+    let capped =
+        smooth_and_cap_explicit_mdot(-8.0e-8 * unit, -9.0e-7 * unit, &ctrl);
+    assert_bits_eq("explicit cap", capped, -1.0e-7 * unit);
+
+    // Positive / non-finite raw rate clamps to 0.0 before smoothing.
+    let pos =
+        smooth_and_cap_explicit_mdot(-2.0e-8 * unit, 5.0e-8 * unit, &ctrl);
+    assert!((pos / unit - (-1.0e-8)).abs() <= 1.0e-22);
+    let nan = smooth_and_cap_explicit_mdot(-2.0e-8 * unit, f64::NAN, &ctrl);
+    assert!((nan / unit - (-1.0e-8)).abs() <= 1.0e-22);
+}

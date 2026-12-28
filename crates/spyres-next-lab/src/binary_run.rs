@@ -1196,7 +1196,7 @@ pub fn run_from_inlist(
     let m_tot_0 = drv.state.m[0] + drv.state.m[1];
     let mut outcome = "max_models";
     let mut reason = None;
-    let max_models = stop1.unwrap_or(opts.max_models);
+    let max_models = stop1.map_or(opts.max_models, |s| s.min(opts.max_models));
     let t0 = Instant::now();
 
     for _ in 0..max_models {
