@@ -1029,6 +1029,11 @@ fn apply_env(
     // `STAR_BDF2=1` (lab departure A'', `#2226`): BDF2 for the burn
     // increment, mixing backward Euler.
     cfg.bdf2_burn = flag("STAR_BDF2", cfg.bdf2_burn)?;
+    // `STAR_CORE_EDGE=1` (lab prototype): turns on the core edge inside a
+    // layer together with `bdf2_burn` (never one alone).
+    if flag("STAR_CORE_EDGE", cfg.core_edge)? {
+        cfg.enable_core_edge();
+    }
     // `STAR_EDGE_DQ=<dq>` (lab, `#2222`): refine mixing boundaries to cells
     // of this fraction of the star's mass (`MeshControls::boundary_dq`).
     if let Some(d) = num("STAR_EDGE_DQ")? {
@@ -3663,6 +3668,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_KAP", Form::Words(&["fast", "frozen"])),
     ("STAR_KEEP_D", Form::Flag),
     ("STAR_BDF2", Form::Flag),
+    ("STAR_CORE_EDGE", Form::Flag),
     ("STAR_BDF_FLIP", Form::Real),
     ("STAR_DIFF_CALLS", Form::Count),
     ("STAR_LEDOUX", Form::Text),

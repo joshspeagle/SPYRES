@@ -42,6 +42,7 @@ pub mod conv_speed;
 mod dense;
 pub mod diag;
 pub mod dual;
+pub mod edge;
 pub mod element_diffusion;
 pub mod eps_mdot;
 pub mod error;
