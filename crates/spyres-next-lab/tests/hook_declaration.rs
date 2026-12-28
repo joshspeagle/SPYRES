@@ -370,6 +370,24 @@ fn every_template_hash_names_a_bundled_extras_file() {
     assert_eq!(found.len(), extras::TEMPLATE_SHA256.len());
 }
 
+/// Both binary template hashes are hashes of star extras files of the
+/// bundle's binary test suite.
+#[test]
+fn every_binary_template_hash_names_a_bundled_extras_file() {
+    let suite =
+        spyres_utils::resolve_mesa_test_inputs_dir().join("binary/test_suite");
+    let mut found = std::collections::BTreeSet::new();
+    for e in std::fs::read_dir(&suite).unwrap().flatten() {
+        if let Ok(f) = extras::read_extras(&e.path()) {
+            if extras::BINARY_TEMPLATE_SHA256.contains(&f.digest.as_str()) {
+                assert_eq!(f.local.len(), 0);
+                found.insert(f.digest);
+            }
+        }
+    }
+    assert_eq!(found.len(), extras::BINARY_TEMPLATE_SHA256.len());
+}
+
 /// `20M_z2m2_high_rotation`, whose inlist sets `use_other_alpha_mlt`.
 fn rotation_case() -> CaseConfig {
     CaseConfig::read(

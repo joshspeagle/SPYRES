@@ -818,6 +818,15 @@ pub struct StarConfig {
     /// step ([`crate::velocity::apply_v_flag`]); the engine then runs with
     /// velocities when the state has them ([`crate::velocity`]).
     pub v_flag: Option<bool>,
+    /// Face-velocity drag damping coefficient (`drag_coefficient`, default
+    /// `0.0`; active when `> 0`).
+    pub drag_coefficient: f64,
+    /// Minimum relative mass coordinate `q` for drag (`min_q_for_drag`,
+    /// default `0.0`).
+    pub min_q_for_drag: f64,
+    /// Whether drag work heats the energy equation (`use_drag_energy`,
+    /// default `true`).
+    pub use_drag_energy: bool,
     /// Rotation (`#2225`): how `w`, `fp` and `ft` are formed and
     /// `adjust_J_lost`'s controls, installed in the structure, mixing,
     /// mesh and limits ([`crate::rotation::install`]); `None` (the
@@ -1136,6 +1145,9 @@ impl StarConfig {
             eos_components: EosComponents::default(),
             simple_es_kap: false,
             v_flag: None,
+            drag_coefficient: 0.0,
+            min_q_for_drag: 0.0,
+            use_drag_energy: true,
             rotation: None,
             rotation_run: None,
             a21_balance: spyres_next_net::a21::A21Balance::Conserving,
@@ -1442,7 +1454,7 @@ impl StarConfig {
         }
         let e = spyres_next_eos::FastEos::with_config(
             eos.chem_id().to_vec(),
-            eos.eos_config().clone(),
+            *eos.eos_config(),
         )
         .map_err(|e| format!("its EOS could not be built: {e}"))?;
         Ok(Some(crate::mixing::LedouxTerm::new(
@@ -1789,6 +1801,10 @@ impl StarConfig {
         });
         composer.op_split.clone_from(&op_split);
         let lnuc_div_l = crate::mesa_limits::lnuc_slot(self.mesa_limits);
+        let neg_xa_retry = self
+            .mesa_limits
+            .then(|| Arc::new(std::sync::atomic::AtomicBool::new(false)));
+        composer.neg_xa_retry.clone_from(&neg_xa_retry);
         let phot_teff = crate::photosphere::PhotTeff::of_run(
             &self.surface,
             self.live.as_ref(),
@@ -1853,6 +1869,11 @@ impl StarConfig {
                 s.live.clone_from(&self.live);
                 s.t_tau_gradr_factor = self.t_tau_gradr_factor;
                 s.steps_before_use_tdc = self.steps_before_use_tdc;
+                s.drag = crate::velocity::DragConfig {
+                    coefficient: self.drag_coefficient,
+                    min_q: self.min_q_for_drag,
+                    use_energy: self.use_drag_energy,
+                };
                 s.gradt_excess = self.gradt_excess;
                 s.atm_micro = self.atm_micro(&eos, &kap);
                 s.atm_tables = self.atm_tables();
@@ -1923,6 +1944,7 @@ impl StarConfig {
                     &net,
                 )
                 .with_op_split(op_split.clone())
+                .with_neg_xa_retry(neg_xa_retry)
                 .with_eps_nuc_limit(
                     eps_nuc_state,
                     mesa_faces.clone(),
@@ -2256,6 +2278,9 @@ impl StarConfig {
             eos_components,
             simple_es_kap,
             v_flag,
+            drag_coefficient,
+            min_q_for_drag,
+            use_drag_energy,
             rotation,
             rotation_run,
             a21_balance,
@@ -2485,6 +2510,11 @@ impl StarConfig {
         }
         if *simple_es_kap {
             v.push(("simple_es_kap", d(simple_es_kap)));
+        }
+        if *drag_coefficient > 0.0 {
+            v.push(("drag_coefficient", d(drag_coefficient)));
+            v.push(("min_q_for_drag", d(min_q_for_drag)));
+            v.push(("use_drag_energy", d(use_drag_energy)));
         }
         if *mesh_xa != crate::remesh::MeshControls::default().xa {
             v.push((

@@ -2342,3 +2342,44 @@ fn adjust_j_q_limit_is_not_scaled_by_time_delta_coeff() {
         Outcome::Retry(_)
     ));
 }
+
+#[test]
+fn neg_mass_fraction_hold_applies_only_on_negative_xa_rejection() {
+    let (mut a, b) = pair();
+    let flag = Arc::new(AtomicBool::new(false));
+    let mut c = MesaLimitControls::default();
+    c.retry_hold = 1.0;
+    c.neg_mass_fraction_hold = 3.0;
+    c.never_skip_hard_limits = false;
+    let mut lim = mk(c).with_neg_xa_retry(Some(Arc::clone(&flag)));
+    lim.started = true;
+
+    // Generic / sum rejection (flag false) holds only retry_hold = 1 model.
+    a.model_number = 9; // try_model = 10
+    Component::on_reject(&mut lim);
+    let _ = judge(&mut lim, &a, &b, DT);
+    assert_eq!(lim.hold, 11);
+
+    // Negative mass fraction rejection (flag true) holds max(1, 3) = 3 models
+    // and consumes the flag.
+    a.model_number = 19; // try_model = 20
+    flag.store(true, Ordering::Relaxed);
+    Component::on_reject(&mut lim);
+    assert!(!flag.load(Ordering::Relaxed));
+    let _ = judge(&mut lim, &a, &b, DT);
+    assert_eq!(lim.hold, 23);
+
+    // Following generic rejection holds retry_hold = 1 model (no stale leak).
+    a.model_number = 29; // try_model = 30
+    Component::on_reject(&mut lim);
+    let _ = judge(&mut lim, &a, &b, DT);
+    assert_eq!(lim.hold, 31);
+
+    // Redo clears a pending negative-X flag without triggering a retry hold.
+    a.model_number = 39; // try_model = 40
+    flag.store(true, Ordering::Relaxed);
+    Component::on_redo(&mut lim);
+    assert!(!flag.load(Ordering::Relaxed));
+    let _ = judge(&mut lim, &a, &b, DT);
+    assert_eq!(lim.hold, 31);
+}

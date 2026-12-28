@@ -179,7 +179,7 @@ impl Micro {
             crate::mlt::Criterion::Ledoux(_) => {
                 let e = spyres_next_eos::FastEos::with_config(
                     eos.chem_id().to_vec(),
-                    eos.eos_config().clone(),
+                    *eos.eos_config(),
                 )
                 .map_err(|e| StarError::Model(e.to_string()))?;
                 Some((Arc::new(e), cfg.ledoux_smoothing))
@@ -520,8 +520,7 @@ impl Micro {
             *ledger = Some(step_ledger(
                 cur,
                 d,
-                &e_c,
-                r0,
+                (&e_c, r0),
                 (dt, lsrc + mdot_src),
                 bdf,
                 vels.map(|(v0, _)| v0),
@@ -1647,8 +1646,7 @@ pub struct StepRecord {
 fn step_ledger(
     cur: &State,
     d: &Derived,
-    e_c: &[f64],
-    r0: &[f64],
+    (e_c, r0): (&[f64], &[f64]),
     (dt, lsrc): (f64, f64),
     bdf: Option<&crate::physics::Bdf2Terms>,
     v0: Option<&[f64]>,
@@ -4301,7 +4299,7 @@ pub(crate) fn evolve_core(
                 None => Arc::new(
                     spyres_next_eos::FastEos::with_config(
                         micro.eos.chem_id().to_vec(),
-                        micro.eos.eos_config().clone(),
+                        *micro.eos.eos_config(),
                     )
                     .map_err(|e| e.to_string())?,
                 ),

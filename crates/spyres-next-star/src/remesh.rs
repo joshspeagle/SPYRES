@@ -1044,7 +1044,7 @@ impl StarMesh {
             eos: enabled.then(|| {
                 Arc::new(
                     OracleEos::new(eos.chem_id().to_vec())
-                        .with_eos_config(eos.eos_config().clone()),
+                        .with_eos_config(*eos.eos_config()),
                 )
             }),
             net,
@@ -2660,9 +2660,7 @@ impl StarMesh {
                 CellOp::Split(k, _) => {
                     if degenerate[at] {
                         let (first, n, _) = groups[at];
-                        for i in first..first + n {
-                            out.ln_t[i] = from.ln_t[k];
-                        }
+                        out.ln_t[first..first + n].fill(from.ln_t[k]);
                     }
                     at += 1;
                 }

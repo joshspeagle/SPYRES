@@ -420,6 +420,29 @@ pub trait StarHooks {
         false
     }
 
+    /// Optional external linear pulsation analysis replacing `LINA` on a fresh
+    /// `RSP` model (`other_rsp_linear_analysis`).
+    ///
+    /// Returns `Ok(None)` (the default) to run the built-in `LINA` solver, or
+    /// `Ok(Some((v_cm_s, period_sec)))` to install the returned surface-first
+    /// velocity profile (`len == req.nz`) and linear period (`s`).
+    ///
+    /// # Errors
+    /// Returns an error message when the external analysis fails.
+    fn rsp_linear_analysis(
+        &mut self,
+        req: &RspLinearAnalysisRequest<'_>,
+    ) -> Result<Option<(Vec<f64>, f64)>, String> {
+        let _ = req;
+        Ok(None)
+    }
+
+    /// Whether [`Self::rsp_linear_analysis`] replaces the built-in `LINA`
+    /// solver, so the runner should export pulsation data before invoking it.
+    fn uses_rsp_linear_analysis(&self) -> bool {
+        false
+    }
+
     /// Optional end-of-run RSP period/energy verdict text for `stdout` and
     /// `run.txt`, evaluated by the case's extras (`extras_finish_step`).
     ///
@@ -456,6 +479,28 @@ pub trait StarHooks {
         let _ = (case_dir, out_dir, build_one);
         Ok(None)
     }
+}
+
+/// Inputs handed to [`StarHooks::rsp_linear_analysis`] when a case supplies
+/// its own linear pulsation analysis in place of the built-in `LINA` solver.
+#[derive(Debug, Clone, Copy)]
+pub struct RspLinearAnalysisRequest<'a> {
+    /// Directory containing the case's inlists and auxiliary inputs (such as
+    /// `gyre.in`).
+    pub case_dir: Option<&'a std::path::Path>,
+    /// Output directory where analysis diagnostics may be written.
+    pub out_dir: &'a std::path::Path,
+    /// Total envelope zone count `nz` (velocity vector length).
+    pub nz: usize,
+    /// Global pulsation data `[M, R_phot, L]` in cgs units.
+    pub global_data: &'a [f64],
+    /// Exported point rows in center-to-surface order (`point_data[j][c]`).
+    pub point_data: &'a [Vec<f64>],
+    /// Pulsation data schema identifier (`101` or `120`).
+    pub schema: i32,
+    /// Zero-based mode index selecting `period_lin`
+    /// (`RSP_mode_for_setting_PERIODLIN`).
+    pub mode_for_setting_periodlin: usize,
 }
 
 /// What [`StarHooks::edit_step`] changes before the next step.

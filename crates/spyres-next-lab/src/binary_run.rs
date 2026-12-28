@@ -8,6 +8,7 @@
 //! `eps_mdot_factor = 1.0`). Explicitly prints the active controller line and
 //! writes `binary_history.tsv` and `summary.json` under `--out`.
 
+use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -16,8 +17,18 @@ use std::time::Instant;
 
 use spyres_const::{BOLTZ_SIGMA, LSUN, MSUN, PI4, RSUN, SECYER};
 use spyres_math::{exp, log10};
-use spyres_next_binary::driver::{BinaryControls, BinaryDriver, BinaryOutcome};
+use spyres_next_binary::driver::{
+    advance_orbit_step_with_rates, BinaryControls, BinaryDriver, BinaryOutcome,
+    BinaryState, DetachedOrbitInputs, DetachedOrbitStep, PointMassDriver,
+};
+use spyres_next_binary::jdot::{
+    peters_1964_separation_cm, tauris_vanden_heuvel_2003_separation,
+    SpinOrbitComponent, SpinOrbitState,
+};
 use spyres_next_binary::rlof::RlofControls;
+
+use crate::binary_inlist::parse_binary_inlist_file;
+use crate::intake::CaseConfig;
 use spyres_next_engine::extras::NoExtras;
 use spyres_next_engine::Engine;
 use spyres_next_micro::{nuclides, species_of_net};
@@ -27,14 +38,16 @@ use spyres_next_star::init_zams::{load_zams_file, ZamsSpec};
 use spyres_next_star::mesa_limits::MesaLimitControls;
 use spyres_next_star::mlt::MltOption;
 use spyres_next_star::physics::EnergyForm;
+use spyres_next_star::report::{Report, ReportControls};
 use spyres_next_star::run::Micro;
 use spyres_next_star::species::Species;
+use spyres_next_star::stops::{Phase, StateMeasure, Stops, Verdict};
 use spyres_next_star::tdc::TdcControls;
 use spyres_next_star::wind_mesh::WindMassRule;
 use spyres_next_star::StarConfig;
 
 const DAY_S: f64 = 86_400.0;
-const TRACE_HEADER: &str = "model\tage_yr\tdt_yr\tP_days\ta_rsun\tJ_orb\tm1\tm2\tm_tot_rel\trl1\trl2\tlg_mdot\tredos\tretries\tjdot_gr\tjdot_mb\tdt_reason\ts1_logL\ts1_logTeff\ts2_logL\ts2_logTeff\n";
+const TRACE_HEADER: &str = "model\tage_yr\tdt_yr\tP_days\ta_rsun\tJ_orb\tm1\tm2\tm_tot_rel\trl1\trl2\tlg_mdot\tredos\tretries\tjdot_gr\tjdot_mb\tdt_reason\ts1_logL\ts1_logTeff\ts2_logL\ts2_logTeff\ts1_center_h1\n";
 
 type StarEngine = Engine<Exact, spyres_next_star::StarRecipe, NoExtras>;
 
@@ -80,8 +93,36 @@ pub struct BinaryRunOptions {
     pub eps_mdot_factor: f64,
     /// Terminate when accretor relative gap reaches this threshold.
     pub accretor_overflow_terminate: f64,
+    /// Terminate when donor mass transfer starts or `rl_relative_gap >= 0`
+    /// (`"terminate due to beginning of RLO"`).
+    pub stop_on_rlo: bool,
+    /// Terminate when `|a_expected - a| / a_expected` exceeds this threshold
+    /// against the active analytic orbit formula.
+    pub max_sep_err: Option<f64>,
     /// Maximum synchronized retries per step.
     pub max_tries: u32,
+    /// Optional binary `inlist` or `inlist_project` path
+    /// (`&binary_job`/`&binary_controls`).
+    pub inlist_project: Option<PathBuf>,
+    /// Run a full coupled evolution from `--inlist` (reading `inlist` ->
+    /// `inlist_project` -> `inlist1` via `spyres-next-lab::intake`).
+    pub inlist_mode: bool,
+    /// Path to MESA data root (`MESA_DIR`) when using `--inlist`.
+    pub mesa_dir: Option<PathBuf>,
+    /// Run the orbit-alone point-mass verification mode (no stellar models).
+    pub orbit_check: bool,
+    /// Number of steps for `--orbit-check`.
+    pub orbit_steps: u64,
+    /// Fixed step size (`yr`) for `--orbit-check`.
+    pub orbit_dt_yr: f64,
+    /// Prescribed donor mass-transfer rate (`Msun yr^-1`, `<= 0`) for
+    /// `--orbit-check`.
+    pub orbit_mdot_msun_yr: f64,
+    /// Prescribed per-step donor spin change (`g cm^2 s^-1`) for
+    /// `--orbit-check` spin-orbit tests.
+    pub orbit_ds_spin: f64,
+    /// Optional MESA `binary_history.data` path for side-by-side comparison.
+    pub mesa_history: Option<PathBuf>,
 }
 
 impl Default for BinaryRunOptions {
@@ -106,7 +147,18 @@ impl Default for BinaryRunOptions {
             do_rlof: true,
             eps_mdot_factor: 1.0,
             accretor_overflow_terminate: 0.0,
+            stop_on_rlo: false,
+            max_sep_err: None,
             max_tries: 12,
+            inlist_project: None,
+            inlist_mode: false,
+            mesa_dir: None,
+            orbit_check: false,
+            orbit_steps: 100,
+            orbit_dt_yr: 1.0e5,
+            orbit_mdot_msun_yr: 0.0,
+            orbit_ds_spin: 0.0,
+            mesa_history: None,
         }
     }
 }
@@ -201,14 +253,59 @@ pub fn parse_args(args: &[String]) -> Result<BinaryRunOptions, String> {
                 opts.accretor_overflow_terminate =
                     parse_f64(a, next(&mut i, a)?)?;
             }
+            "--stop-on-rlo" => opts.stop_on_rlo = true,
+            "--max-sep-err" => {
+                opts.max_sep_err = Some(parse_f64(a, next(&mut i, a)?)?);
+            }
             "--max-tries" => opts.max_tries = parse_u32(a, next(&mut i, a)?)?,
             "--mesa-limits" => opts.mesa_limits = true,
             "--no-mesa-limits" => opts.mesa_limits = false,
             "--rlof" => opts.do_rlof = true,
             "--no-rlof" => opts.do_rlof = false,
+            "--inlist" => {
+                opts.inlist_project = Some(PathBuf::from(next(&mut i, a)?));
+                opts.inlist_mode = true;
+            }
+            "--mesa-dir" => {
+                opts.mesa_dir = Some(PathBuf::from(next(&mut i, a)?));
+            }
+            "--inlist-project" => {
+                opts.inlist_project = Some(PathBuf::from(next(&mut i, a)?));
+            }
+            "--orbit-check" => opts.orbit_check = true,
+            "--orbit-steps" => {
+                opts.orbit_steps = parse_u64(a, next(&mut i, a)?)?;
+            }
+            "--orbit-dt-yr" => {
+                opts.orbit_dt_yr = parse_f64(a, next(&mut i, a)?)?;
+            }
+            "--orbit-mdot-msun-yr" => {
+                opts.orbit_mdot_msun_yr = parse_f64(a, next(&mut i, a)?)?;
+            }
+            "--orbit-ds-spin" => {
+                opts.orbit_ds_spin = parse_f64(a, next(&mut i, a)?)?;
+            }
+            "--mesa-history" => {
+                opts.mesa_history = Some(PathBuf::from(next(&mut i, a)?));
+            }
             other => return Err(format!("unknown option `{other}`")),
         }
         i += 1;
+    }
+    if opts.orbit_check {
+        if opts.inlist_project.is_none() {
+            return Err("--orbit-check requires --inlist-project".to_owned());
+        }
+        return Ok(opts);
+    }
+    if opts.inlist_mode {
+        if opts.inlist_project.is_none() {
+            return Err("--inlist requires a path".to_owned());
+        }
+        if opts.out_dir.as_os_str().is_empty() {
+            return Err("--out is required".to_owned());
+        }
+        return Ok(opts);
     }
     if opts.zams_path.as_os_str().is_empty() {
         return Err("--zams is required".to_owned());
@@ -217,6 +314,227 @@ pub fn parse_args(args: &[String]) -> Result<BinaryRunOptions, String> {
         return Err("--out is required".to_owned());
     }
     Ok(opts)
+}
+
+/// Summary of an orbit-alone point-mass analytic verification run.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OrbitCheckSummary {
+    /// Steps executed.
+    pub steps: u64,
+    /// Final age (`yr`).
+    pub final_age_yr: f64,
+    /// Final orbital separation (`Rsun`).
+    pub final_separation_rsun: f64,
+    /// Final orbital period (`days`).
+    pub final_period_days: f64,
+    /// Final orbital angular momentum (`g cm^2 s^-1`).
+    pub final_j_orb: f64,
+    /// Analytic check label (`"tauris_vanden_heuvel_2003"`, `"peters_1964"`,
+    /// or `"j_orb_plus_spin_conservation"`).
+    pub analytic_check: &'static str,
+    /// Maximum relative error against the analytic formula across all steps.
+    pub max_analytic_rel_err: f64,
+    /// Final relative error against the analytic formula.
+    pub final_analytic_rel_err: f64,
+    /// Optional final relative separation difference vs MESA
+    /// `binary_history.data`.
+    pub final_mesa_sep_rel_err: Option<f64>,
+    /// Parsed controls that are not yet wired into coupled stellar evolution.
+    pub unsupported_controls: Vec<String>,
+}
+
+fn parse_mesa_binary_history_final_sep(
+    path: &Path,
+) -> Result<Option<f64>, Box<dyn std::error::Error>> {
+    let text = fs::read_to_string(path)?;
+    let lines: Vec<&str> = text.lines().collect();
+    if lines.len() <= 6 {
+        return Ok(None);
+    }
+    let cols: Vec<&str> = lines[5].split_whitespace().collect();
+    let Some(last) = lines[6..].iter().rev().find(|l| !l.trim().is_empty())
+    else {
+        return Ok(None);
+    };
+    let map: HashMap<&str, f64> = cols
+        .iter()
+        .zip(last.split_whitespace())
+        .filter_map(|(&k, v)| v.parse::<f64>().ok().map(|x| (k, x)))
+        .collect();
+    Ok(map.get("binary_separation").copied())
+}
+
+/// Runs the orbit-alone point-mass verification mode from an `inlist_project`,
+/// stepping `spyres_next_binary::driver::advance_orbit_step_with_rates` and
+/// reporting error against the corresponding analytic formula beside an
+/// optional MESA `binary_history.data` comparison.
+///
+/// # Errors
+/// Returns an error if parsing the inlist, stepping the orbit, or writing
+/// optional outputs fails.
+#[allow(clippy::too_many_lines)]
+pub fn run_orbit_check(
+    opts: &BinaryRunOptions,
+) -> Result<OrbitCheckSummary, Box<dyn std::error::Error>> {
+    let inlist_path = opts
+        .inlist_project
+        .as_deref()
+        .ok_or("--orbit-check requires --inlist-project")?;
+    let cfg = parse_binary_inlist_file(inlist_path)?;
+    let m0 = cfg.masses_g();
+    let r0 = [0.0_f64, 0.0_f64];
+    let mut state = if let Some(sep_cm) = cfg.initial_separation_cm() {
+        BinaryState::from_separation(m0, r0, sep_cm, cfg.initial_eccentricity)?
+    } else {
+        let p_s = cfg
+            .initial_period_s()
+            .ok_or("missing initial period or separation")?;
+        BinaryState::from_period(m0, r0, p_s, cfg.initial_eccentricity)?
+    };
+    let a0_cm = state.separation;
+    let a0_rsun = a0_cm / RSUN;
+    let q0 = m0[0] / m0[1];
+    let j0 = state.angular_momentum_j;
+
+    let mut ctrl = cfg.to_binary_controls();
+    // Analytic orbit-check runs use the requested fixed step size without
+    // hard-limit rejections; soft limits remain evaluated and recorded.
+    ctrl.timestep.fj_hard = -1.0;
+    ctrl.timestep.fa_hard = -1.0;
+    ctrl.timestep.fr_hard = -1.0;
+    ctrl.timestep.fm_hard = -1.0;
+    ctrl.timestep.fe_hard = -1.0;
+    ctrl.timestep.fdm_hard = -1.0;
+    ctrl.ignore_hard_limits_this_step = true;
+
+    let dt_s = opts.orbit_dt_yr * SECYER;
+    let mdot_g_s = opts.orbit_mdot_msun_yr * MSUN / SECYER;
+    let eps = 1.0
+        - cfg.mass_transfer_alpha
+        - cfg.mass_transfer_beta
+        - cfg.mass_transfer_delta;
+    let mut s_spin = 0.0_f64;
+    let mut cumulative_gr_dj = 0.0_f64;
+    let mut max_rel_err = 0.0_f64;
+    let mut final_rel_err = 0.0_f64;
+
+    let analytic_check = if cfg.do_jdot_ml && !cfg.do_jdot_gr && mdot_g_s < 0.0
+    {
+        "tauris_vanden_heuvel_2003"
+    } else if cfg.do_jdot_gr && !cfg.do_jdot_mb && mdot_g_s == 0.0 {
+        if opts.orbit_ds_spin != 0.0 && cfg.do_jdot_ls {
+            "j_orb_plus_spin_conservation"
+        } else {
+            "peters_1964"
+        }
+    } else {
+        "j_orb_plus_spin_conservation"
+    };
+
+    for step in 0..opts.orbit_steps {
+        let m_new = if mdot_g_s < 0.0 {
+            [
+                state.m[0] + mdot_g_s * dt_s,
+                state.m[1] - mdot_g_s * eps * dt_s,
+            ]
+        } else {
+            state.m
+        };
+        if !(m_new[0] > 0.0 && m_new[1] > 0.0) {
+            return Err("orbit-check depleted donor mass".into());
+        }
+        let s_new = s_spin + opts.orbit_ds_spin;
+        let spin_orbit = if cfg.do_jdot_ls && opts.orbit_ds_spin != 0.0 {
+            Some(SpinOrbitState {
+                doing_first_model_of_run: step == 0,
+                point_mass_i: 2,
+                model_twins_flag: false,
+                donor: SpinOrbitComponent {
+                    s_old: s_spin,
+                    s_new,
+                    mstar_dot: mdot_g_s,
+                    am_removed: 0.0,
+                    mdot_system_wind: 0.0,
+                },
+                accretor: SpinOrbitComponent {
+                    s_old: 0.0,
+                    s_new: 0.0,
+                    mstar_dot: 0.0,
+                    am_removed: 0.0,
+                    mdot_system_wind: 0.0,
+                },
+                dt: dt_s,
+            })
+        } else {
+            None
+        };
+        let inp = DetachedOrbitInputs {
+            m_new,
+            r_new: r0,
+            qconv_core: [0.0, 0.0],
+            qconv_env: [0.0, 0.0],
+            env_mass_msun: [m_new[0] / MSUN, m_new[1] / MSUN],
+            dt: dt_s,
+        };
+        let DetachedOrbitStep::Advanced(adv) = advance_orbit_step_with_rates(
+            &state, &inp, &ctrl, mdot_g_s, None, spin_orbit, true,
+        )?
+        else {
+            return Err("orbit-check produced non-positive J_orb".into());
+        };
+        state = adv.next;
+        cumulative_gr_dj += state.jdot_gr * dt_s;
+        if spin_orbit.is_some() && step > 0 {
+            s_spin = s_new;
+        }
+
+        let rel_err = match analytic_check {
+            "tauris_vanden_heuvel_2003" => {
+                let q = state.m[0] / state.m[1];
+                let a_exp = tauris_vanden_heuvel_2003_separation(
+                    a0_rsun,
+                    q0,
+                    q,
+                    cfg.mass_transfer_alpha,
+                    cfg.mass_transfer_beta,
+                    cfg.mass_transfer_delta,
+                    cfg.mass_transfer_gamma,
+                )?;
+                ((a_exp - state.separation / RSUN) / a_exp).abs()
+            }
+            "peters_1964" => {
+                let a_exp_cm =
+                    peters_1964_separation_cm(a0_cm, m0[0], m0[1], state.age)?;
+                ((a_exp_cm - state.separation) / a_exp_cm).abs()
+            }
+            _ => {
+                let expected_j = j0 + cumulative_gr_dj;
+                ((state.angular_momentum_j + s_spin) - expected_j).abs()
+                    / expected_j.abs().max(1.0e-300)
+            }
+        };
+        max_rel_err = max_rel_err.max(rel_err);
+        final_rel_err = rel_err;
+    }
+
+    let final_mesa_sep_rel_err = match opts.mesa_history.as_deref() {
+        Some(p) => parse_mesa_binary_history_final_sep(p)?
+            .map(|a_mesa| ((a_mesa - state.separation / RSUN) / a_mesa).abs()),
+        None => None,
+    };
+
+    Ok(OrbitCheckSummary {
+        steps: state.model_number,
+        final_age_yr: state.age / SECYER,
+        final_separation_rsun: state.separation / RSUN,
+        final_period_days: state.period / DAY_S,
+        final_j_orb: state.angular_momentum_j,
+        analytic_check,
+        max_analytic_rel_err: max_rel_err,
+        final_analytic_rel_err: final_rel_err,
+        final_mesa_sep_rel_err,
+        unsupported_controls: cfg.unsupported_controls,
+    })
 }
 
 fn load_star(
@@ -281,17 +599,24 @@ fn hr(eng: &StarEngine) -> (f64, f64) {
     (log_l, log_teff)
 }
 
+fn center_h1(eng: &StarEngine, sp: &Species, ctl: ReportControls) -> f64 {
+    Report::new(eng.state(), sp, &[], ctl).center_avg_x(sp.index("h1"))
+}
+
 fn write_summary_json(
     path: &Path,
     opts: &BinaryRunOptions,
     summary: &BinaryRunSummary,
+    analytic_sep_rel_err: Option<f64>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let reason_json = summary.reason.as_ref().map_or_else(
         || "null".to_owned(),
         |r| format!("\"{}\"", r.replace('\\', "\\\\").replace('"', "\\\"")),
     );
+    let analytic_json = analytic_sep_rel_err
+        .map_or_else(|| "null".to_owned(), |e| format!("{e:.17e}"));
     let text = format!(
-        "{{\n  \"controller\": \"mesa_limits={}\",\n  \"mesa_limits\": {},\n  \"do_rlof\": {},\n  \"varcontrol_target\": {:.17e},\n  \"mesh_delta_coeff\": {:.17e},\n  \"eps_mdot_factor\": {:.17e},\n  \"models\": {},\n  \"outcome\": \"{}\",\n  \"reason\": {reason_json},\n  \"wall_s\": {:.6},\n  \"total_retries\": {},\n  \"total_redos\": {},\n  \"max_m_tot_rel\": {:.17e},\n  \"final_period_days\": {:.17e},\n  \"final_m1_msun\": {:.17e},\n  \"final_m2_msun\": {:.17e},\n  \"final_rl1\": {:.17e},\n  \"final_rl2\": {:.17e}\n}}\n",
+        "{{\n  \"controller\": \"mesa_limits={}\",\n  \"mesa_limits\": {},\n  \"do_rlof\": {},\n  \"varcontrol_target\": {:.17e},\n  \"mesh_delta_coeff\": {:.17e},\n  \"eps_mdot_factor\": {:.17e},\n  \"models\": {},\n  \"outcome\": \"{}\",\n  \"reason\": {reason_json},\n  \"wall_s\": {:.6},\n  \"total_retries\": {},\n  \"total_redos\": {},\n  \"max_m_tot_rel\": {:.17e},\n  \"final_period_days\": {:.17e},\n  \"final_m1_msun\": {:.17e},\n  \"final_m2_msun\": {:.17e},\n  \"final_rl1\": {:.17e},\n  \"final_rl2\": {:.17e},\n  \"analytic_sep_rel_err\": {analytic_json}\n}}\n",
         opts.mesa_limits,
         opts.mesa_limits,
         opts.do_rlof,
@@ -326,6 +651,7 @@ pub fn run_with_options(
     fs::create_dir_all(&opts.out_dir)?;
     let (s1, cfg1, sp1) = load_star(opts, opts.m1_msun)?;
     let (s2, cfg2, sp2) = load_star(opts, opts.m2_msun)?;
+    let sp1_chk = sp1.clone();
     let m_tot_0 = (s1.state().dm.iter().sum::<f64>() + s1.state().inner.m)
         + (s2.state().dm.iter().sum::<f64>() + s2.state().inner.m);
 
@@ -403,9 +729,10 @@ pub fn run_with_options(
         };
         let s1_hr = hr(&drv.star1);
         let s2_hr = hr(&drv.star2);
+        let s1_xc = center_h1(&drv.star1, &sp1_chk, cfg1.report);
         let _ = writeln!(
             tsv,
-            "{}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.6e}\t{:.12e}\t{:.12e}\t{:.6}\t{}\t{}\t{:.6e}\t{:.6e}\t{:?}\t{:.9}\t{:.9}\t{:.9}\t{:.9}",
+            "{}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.6e}\t{:.12e}\t{:.12e}\t{:.6}\t{}\t{}\t{:.6e}\t{:.6e}\t{:?}\t{:.9}\t{:.9}\t{:.9}\t{:.9}\t{:.12e}",
             rec.model_number,
             rec.age / SECYER,
             rec.dt / SECYER,
@@ -427,6 +754,7 @@ pub fn run_with_options(
             s1_hr.1,
             s2_hr.0,
             s2_hr.1,
+            s1_xc,
         );
         if let Some(why) = term {
             outcome = "terminated";
@@ -448,8 +776,563 @@ pub fn run_with_options(
         final_rl_gaps: drv.state.rl_relative_gap,
     };
     fs::write(opts.out_dir.join("binary_history.tsv"), &tsv)?;
-    write_summary_json(&opts.out_dir.join("summary.json"), opts, &summary)?;
+    write_summary_json(
+        &opts.out_dir.join("summary.json"),
+        opts,
+        &summary,
+        None,
+    )?;
     Ok(summary)
+}
+
+/// What a `run_binary_extras.f90` of MESA `26.4.1`'s binary test suite does
+/// beyond MESA's test-suite hooks, by the SHA-256 of the file: whether it
+/// ends the run when mass transfer starts, and the largest relative error
+/// of the separation it accepts. Each file was read by hand; the first two
+/// return `keep_going` everywhere and add no column.
+const BINARY_EXTRAS: [(&str, bool, Option<f64>); 4] = [
+    (
+        "f4f179ec30b27e8bafb3653cdec323fe6c51caaa3f148687348fbd7f5e862bb2",
+        false,
+        None,
+    ),
+    (
+        "e37abffd7f346deecbd62c3bd7f904c20876469b85fe9e22b92368094ecb920c",
+        false,
+        None,
+    ),
+    (
+        "758f4040da68c9249a3be339a2a12c5f48785519cd49e71685435435f8a4a229",
+        true,
+        Some(1e-2),
+    ),
+    (
+        "fe3684c8587f832fd3b95d62d8860643720ff963c333943b675879f593231d9a",
+        false,
+        Some(1e-4),
+    ),
+];
+
+/// Checks that `opts` does what the case's `src/run_binary_extras.f90`
+/// does ([`BinaryRunOptions::stop_on_rlo`],
+/// [`BinaryRunOptions::max_sep_err`]).
+///
+/// # Errors
+/// When the file cannot be read, is not one whose effect is known, or does
+/// something `opts` does not ask for.
+pub fn check_binary_extras(
+    case_dir: &Path,
+    opts: &BinaryRunOptions,
+) -> Result<(), String> {
+    let path = case_dir.join("src/run_binary_extras.f90");
+    let bytes =
+        fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let digest = crate::sha256::hex_digest(&bytes);
+    let Some((_, rlo, sep)) = BINARY_EXTRAS.iter().find(|e| e.0 == digest)
+    else {
+        return Err(format!(
+            "{}: refused: the effect of this file is not known (SHA-256 \
+             {digest})",
+            path.display()
+        ));
+    };
+    if opts.stop_on_rlo != *rlo || opts.max_sep_err != *sep {
+        return Err(format!(
+            "{}: the file asks for stop_on_rlo = {rlo}, max_sep_err = \
+             {sep:?}; the run has {}, {:?}",
+            path.display(),
+            opts.stop_on_rlo,
+            opts.max_sep_err
+        ));
+    }
+    Ok(())
+}
+
+fn load_star_from_inlist(
+    inlist_path: &Path,
+    mesa_dir: &Path,
+    zams_override: &Path,
+    mass_msun: f64,
+    opts: &BinaryRunOptions,
+) -> Result<
+    (StarEngine, StarConfig, Species, Option<u64>, Stops),
+    Box<dyn std::error::Error>,
+> {
+    let case = CaseConfig::read(inlist_path, mesa_dir)?;
+    let refused = case.report.refused_keys();
+    if !refused.is_empty() {
+        let mut keys: Vec<&str> = refused.iter().map(String::as_str).collect();
+        keys.sort_unstable();
+        return Err(format!(
+            "{}: refused star setting(s): {}",
+            inlist_path.display(),
+            keys.join(", ")
+        )
+        .into());
+    }
+    let mut cfg = case.config;
+    cfg.first_model_of_run = true;
+    cfg.external_mass_change = true;
+    cfg.wind_mass_rule = WindMassRule::MesaThreeRegion;
+    cfg.energy_form = EnergyForm::TotalEnergy;
+    cfg.eps_mdot_factor = opts.eps_mdot_factor;
+
+    let zams_path = if zams_override.as_os_str().is_empty() {
+        mesa_dir.join("data/star_data/zams_models/zams_z2m2_y28.data")
+    } else {
+        zams_override.to_path_buf()
+    };
+    let sp = Species::of_net_in_dir(
+        &cfg.net_name,
+        cfg.special_rates.dir.as_deref(),
+    )?;
+    let spec = ZamsSpec {
+        initial_mass: mass_msun,
+        initial_z: opts.initial_z,
+        initial_y: opts.initial_y,
+        overrides: StartOverrides::default(),
+    };
+    let loaded = load_zams_file(&zams_path, &sp, &spec)?;
+    let mut state = loaded.state;
+    state.dt = loaded
+        .dt_next
+        .ok_or("ZAMS model missing dt_next for first step")?;
+    let micro = Micro::new(&cfg)?;
+    let comps = cfg.components(
+        micro.eos.clone(),
+        micro.kap.clone(),
+        Arc::clone(&micro.net),
+    );
+    let nucls = nuclides(&species_of_net(&cfg.net_name)?);
+    let mut eng =
+        Engine::new(comps, NoExtras, state, cfg.engine_settings(nucls)?)?;
+    eng.set_composition_sensitivity(cfg.composition_sensitivity()?)?;
+    let mut stops = cfg.stops.clone();
+    let _skipped = stops.resolve(|n| sp.index(n));
+    Ok((eng, cfg, sp, case.stops.max_model_number, stops))
+}
+
+/// Runs a binary directly from a MESA `inlist` file
+/// (`inlist` -> `inlist_project` -> `inlist1`[, `inlist2`] via
+/// [`CaseConfig::read`]), dispatching to [`PointMassDriver`] when
+/// `evolve_both_stars = .false.` and [`BinaryDriver`] when
+/// `evolve_both_stars = .true.`.
+///
+/// # Errors
+/// Returns an error if parsing the binary or stellar inlists fails, any
+/// active binary control is unsupported, loading the ZAMS start fails, or
+/// stepping/writing outputs fails.
+#[allow(clippy::too_many_lines)]
+pub fn run_from_inlist(
+    opts: &BinaryRunOptions,
+) -> Result<
+    (BinaryRunSummary, Option<f64>, Option<f64>),
+    Box<dyn std::error::Error>,
+> {
+    const PM_HEADER: &str = "model_number\tage\tdt_yr\tperiod_days\tbinary_separation\tstar_1_mass\tstar_2_mass\tlg_mtransfer_rate\tJ_orb\tJdot\tJdot_gr\tJdot_ml\tJdot_ls\tJdot_mb\tredos\tretries\tdt_reason\ts1_logL\ts1_logTeff\trl_relative_overflow_1\ts1_center_h1\n";
+
+    let inlist_path = opts
+        .inlist_project
+        .as_deref()
+        .ok_or("--inlist requires a path")?;
+    let bcfg = parse_binary_inlist_file(inlist_path)?;
+    if !bcfg.unsupported_controls.is_empty() {
+        return Err(format!(
+            "unsupported binary controls in {}: {}",
+            inlist_path.display(),
+            bcfg.unsupported_controls.join(", ")
+        )
+        .into());
+    }
+
+    let case_dir = inlist_path.parent().unwrap_or_else(|| Path::new("."));
+    check_binary_extras(case_dir, opts)?;
+    let inlist1_path = case_dir.join(&bcfg.inlist_names[0]);
+    let mesa_dir = opts
+        .mesa_dir
+        .clone()
+        .or_else(|| std::env::var_os("MESA_DIR").map(PathBuf::from))
+        .ok_or("--mesa-dir or MESA_DIR is required for --inlist")?;
+
+    let (eng1, cfg1, sp1, stop1, stops1) = load_star_from_inlist(
+        &inlist1_path,
+        &mesa_dir,
+        &opts.zams_path,
+        bcfg.m1_msun,
+        opts,
+    )?;
+    let sp1_chk = sp1.clone();
+
+    let mut ctrl = bcfg.to_binary_controls();
+    ctrl.do_rlof = opts.do_rlof;
+    ctrl.max_tries = opts.max_tries;
+    ctrl.accretor_overflow_terminate = opts.accretor_overflow_terminate;
+
+    fs::create_dir_all(&opts.out_dir)?;
+
+    if bcfg.evolve_both_stars {
+        let inlist2_path = case_dir.join(&bcfg.inlist_names[1]);
+        let (eng2, cfg2, sp2, stop2, stops2) = load_star_from_inlist(
+            &inlist2_path,
+            &mesa_dir,
+            &opts.zams_path,
+            bcfg.m2_msun,
+            opts,
+        )?;
+        let sp2_chk = sp2.clone();
+        let period_s = match bcfg.initial_period_s() {
+            Some(p) => p,
+            None => {
+                let sep_cm = bcfg
+                    .initial_separation_cm()
+                    .ok_or("missing initial period or separation")?;
+                spyres_next_binary::orbit::period_from_separation(
+                    bcfg.m1_msun * MSUN,
+                    bcfg.m2_msun * MSUN,
+                    sep_cm,
+                )?
+            }
+        };
+        let mut drv = BinaryDriver::new(
+            eng1,
+            eng2,
+            [cfg1.conv, cfg2.conv],
+            [sp1, sp2],
+            period_s,
+            bcfg.initial_eccentricity,
+            ctrl,
+        )?;
+        let m_tot_0 = drv.state.m[0] + drv.state.m[1];
+        let max_models = stop1
+            .into_iter()
+            .chain(stop2)
+            .chain(std::iter::once(opts.max_models))
+            .min()
+            .unwrap_or(opts.max_models);
+        let mut tsv = String::from(TRACE_HEADER);
+        let mut total_retries = 0_u64;
+        let mut total_redos = 0_u64;
+        let mut max_m_tot_rel = 0.0_f64;
+        let mut outcome = "max_models";
+        let mut reason = None;
+        let t0 = Instant::now();
+
+        for _ in 0..max_models {
+            let cap1 =
+                stops1.age_cap(drv.star1.state().age, drv.star1.state().dt);
+            let cap2 =
+                stops2.age_cap(drv.star2.state().age, drv.star2.state().dt);
+            if cap1.is_some_and(|c| c <= 0.0) {
+                outcome = "terminated";
+                reason = Some("star 1 stop: max_age".to_owned());
+                break;
+            }
+            if cap2.is_some_and(|c| c <= 0.0) {
+                outcome = "terminated";
+                reason = Some("star 2 stop: max_age".to_owned());
+                break;
+            }
+            let age_cap = match (cap1, cap2) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (Some(a), None) => Some(a),
+                (None, Some(b)) => Some(b),
+                (None, None) => None,
+            };
+            let step = drv.step_with_cap(age_cap)?;
+            let (rec, term) = match step {
+                BinaryOutcome::Accepted(r) => (r, None),
+                BinaryOutcome::Terminated {
+                    reason: why,
+                    record,
+                } => {
+                    let Some(r) = record else {
+                        outcome = "terminated";
+                        reason = Some(why);
+                        break;
+                    };
+                    (r, Some(why))
+                }
+            };
+            total_retries += u64::from(rec.retries);
+            total_redos += u64::from(rec.redos);
+            let m1 = drv.state.m[0];
+            let m2 = drv.state.m[1];
+            let m_tot_rel = ((m1 + m2) - m_tot_0).abs() / m_tot_0;
+            max_m_tot_rel = max_m_tot_rel.max(m_tot_rel);
+            let lg_mdot = if rec.mtransfer_rate < 0.0 {
+                log10((-rec.mtransfer_rate) * SECYER / MSUN)
+            } else {
+                -99.0
+            };
+            let s1_hr = hr(&drv.star1);
+            let s2_hr = hr(&drv.star2);
+            let s1_xc = center_h1(&drv.star1, &sp1_chk, cfg1.report);
+            let _ = writeln!(
+                tsv,
+                "{}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.6}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.6}\t{}\t{}\t{:.6e}\t{:.6e}\t{:?}\t{:.9}\t{:.9}\t{:.9}\t{:.9}\t{:.12e}",
+                rec.model_number,
+                rec.age / SECYER,
+                rec.dt / SECYER,
+                rec.period / DAY_S,
+                rec.separation / RSUN,
+                rec.j_orb,
+                m1 / MSUN,
+                m2 / MSUN,
+                m_tot_rel,
+                rec.rl_relative_gap[0],
+                rec.rl_relative_gap[1],
+                lg_mdot,
+                rec.redos,
+                rec.retries,
+                rec.jdot_gr,
+                rec.jdot_mb,
+                rec.dt_reason,
+                s1_hr.0,
+                s1_hr.1,
+                s2_hr.0,
+                s2_hr.1,
+                s1_xc,
+            );
+            if let Some(why) = term {
+                outcome = "terminated";
+                reason = Some(why);
+                break;
+            }
+            if opts.stop_on_rlo
+                && (rec.mtransfer_rate != 0.0 || rec.rl_relative_gap[0] >= 0.0)
+            {
+                outcome = "terminated";
+                reason = Some("terminate due to beginning of RLO".to_owned());
+                break;
+            }
+            let m1_chk =
+                StateMeasure::of_try(drv.star1.state(), &sp1_chk, cfg1.report);
+            if let Verdict::Stop(why) = stops1.check(&m1_chk, Phase::Try)? {
+                outcome = "terminated";
+                reason = Some(format!("star 1 stop: {why}"));
+                break;
+            }
+            let m2_chk =
+                StateMeasure::of_try(drv.star2.state(), &sp2_chk, cfg2.report);
+            if let Verdict::Stop(why) = stops2.check(&m2_chk, Phase::Try)? {
+                outcome = "terminated";
+                reason = Some(format!("star 2 stop: {why}"));
+                break;
+            }
+        }
+        let mesa_err = match opts.mesa_history.as_deref() {
+            Some(p) => parse_mesa_binary_history_final_sep(p)?.map(|a_mesa| {
+                ((a_mesa - drv.state.separation / RSUN) / a_mesa).abs()
+            }),
+            None => None,
+        };
+        let summary = BinaryRunSummary {
+            models: drv.state.model_number,
+            outcome: outcome.to_owned(),
+            reason,
+            wall_s: t0.elapsed().as_secs_f64(),
+            total_retries,
+            total_redos,
+            max_m_tot_rel,
+            final_period_days: drv.state.period / DAY_S,
+            final_masses_msun: [drv.state.m[0] / MSUN, drv.state.m[1] / MSUN],
+            final_rl_gaps: drv.state.rl_relative_gap,
+        };
+        fs::write(opts.out_dir.join("binary_history.tsv"), &tsv)?;
+        write_summary_json(
+            &opts.out_dir.join("summary.json"),
+            opts,
+            &summary,
+            None,
+        )?;
+        return Ok((summary, None, mesa_err));
+    }
+
+    let mut drv = PointMassDriver::new(
+        eng1,
+        cfg1.conv,
+        sp1,
+        bcfg.m2_msun * MSUN,
+        bcfg.initial_period_s(),
+        bcfg.initial_separation_cm(),
+        bcfg.initial_eccentricity,
+        ctrl,
+    )?;
+
+    let a0_cm = drv.state.separation;
+    let a0_rsun = a0_cm / RSUN;
+    let q0 = bcfg.m1_msun / bcfg.m2_msun;
+    let m0 = bcfg.masses_g();
+    let step_sep_err = |age_s: f64,
+                        sep_cm: f64,
+                        mdot: f64,
+                        m1_g: f64,
+                        m2_g: f64|
+     -> Option<f64> {
+        if bcfg.do_jdot_ml && !bcfg.do_jdot_gr && mdot < 0.0 {
+            tauris_vanden_heuvel_2003_separation(
+                a0_rsun,
+                q0,
+                m1_g / m2_g,
+                bcfg.mass_transfer_alpha,
+                bcfg.mass_transfer_beta,
+                bcfg.mass_transfer_delta,
+                bcfg.mass_transfer_gamma,
+            )
+            .ok()
+            .map(|a_exp| ((a_exp - sep_cm / RSUN) / a_exp).abs())
+        } else if bcfg.do_jdot_gr && !bcfg.do_jdot_mb {
+            peters_1964_separation_cm(a0_cm, m0[0], m0[1], age_s)
+                .ok()
+                .map(|a_exp| ((a_exp - sep_cm) / a_exp).abs())
+        } else {
+            None
+        }
+    };
+    let mut tsv = String::from(PM_HEADER);
+    let mut total_retries = 0_u64;
+    let mut total_redos = 0_u64;
+    let mut max_m_tot_rel = 0.0_f64;
+    let m_tot_0 = drv.state.m[0] + drv.state.m[1];
+    let mut outcome = "max_models";
+    let mut reason = None;
+    let max_models = stop1.unwrap_or(opts.max_models);
+    let t0 = Instant::now();
+
+    for _ in 0..max_models {
+        let age_cap =
+            stops1.age_cap(drv.star1.state().age, drv.star1.state().dt);
+        if age_cap.is_some_and(|c| c <= 0.0) {
+            outcome = "terminated";
+            reason = Some("star 1 stop: max_age".to_owned());
+            break;
+        }
+        let step = drv.step_with_cap(age_cap)?;
+        let (rec, term) = match step {
+            BinaryOutcome::Accepted(r) => (r, None),
+            BinaryOutcome::Terminated {
+                reason: why,
+                record,
+            } => {
+                let Some(r) = record else {
+                    outcome = "terminated";
+                    reason = Some(why);
+                    break;
+                };
+                (r, Some(why))
+            }
+        };
+        total_retries += u64::from(rec.retries);
+        total_redos += u64::from(rec.redos);
+        let m1 = drv.state.m[0];
+        let m2 = drv.state.m[1];
+        let m_tot_rel = ((m1 + m2) - m_tot_0).abs() / m_tot_0;
+        max_m_tot_rel = max_m_tot_rel.max(m_tot_rel);
+        let lg_mdot = if rec.mtransfer_rate < 0.0 {
+            log10((-rec.mtransfer_rate) * SECYER / MSUN)
+        } else {
+            -99.0
+        };
+        let s1_hr = hr(&drv.star1);
+        let s1_xc = center_h1(&drv.star1, &sp1_chk, cfg1.report);
+        let _ = writeln!(
+            tsv,
+            "{}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.6}\t{:.12e}\t{:.6e}\t{:.6e}\t{:.6e}\t{:.6e}\t{:.6e}\t{}\t{}\t{:?}\t{:.9}\t{:.9}\t{:.12e}\t{:.12e}",
+            rec.model_number,
+            rec.age / SECYER,
+            rec.dt / SECYER,
+            rec.period / DAY_S,
+            rec.separation / RSUN,
+            m1 / MSUN,
+            m2 / MSUN,
+            lg_mdot,
+            rec.j_orb,
+            drv.state.jdot,
+            rec.jdot_gr,
+            drv.state.jdot_ml,
+            drv.state.jdot_ls,
+            rec.jdot_mb,
+            rec.redos,
+            rec.retries,
+            rec.dt_reason,
+            s1_hr.0,
+            s1_hr.1,
+            rec.rl_relative_gap[0],
+            s1_xc,
+        );
+        if let Some(why) = term {
+            outcome = "terminated";
+            reason = Some(why);
+            break;
+        }
+        if opts.stop_on_rlo
+            && (rec.mtransfer_rate != 0.0 || rec.rl_relative_gap[0] >= 0.0)
+        {
+            outcome = "terminated";
+            reason = Some("terminate due to beginning of RLO".to_owned());
+            break;
+        }
+        if let Some(max_err) = opts.max_sep_err {
+            if let Some(err) = step_sep_err(
+                drv.state.age,
+                drv.state.separation,
+                rec.mtransfer_rate,
+                m1,
+                m2,
+            ) {
+                if err > max_err {
+                    outcome = "terminated";
+                    reason = Some(
+                        "Terminate because of large error in orbital separation"
+                            .to_owned(),
+                    );
+                    break;
+                }
+            }
+        }
+        let m1_chk =
+            StateMeasure::of_try(drv.star1.state(), &sp1_chk, cfg1.report);
+        if let Verdict::Stop(why) = stops1.check(&m1_chk, Phase::Try)? {
+            outcome = "terminated";
+            reason = Some(format!("star 1 stop: {why}"));
+            break;
+        }
+    }
+
+    let analytic_err = step_sep_err(
+        drv.state.age,
+        drv.state.separation,
+        drv.state.mtransfer_rate,
+        drv.state.m[0],
+        drv.state.m[1],
+    );
+    let mesa_err = match opts.mesa_history.as_deref() {
+        Some(p) => parse_mesa_binary_history_final_sep(p)?.map(|a_mesa| {
+            ((a_mesa - drv.state.separation / RSUN) / a_mesa).abs()
+        }),
+        None => None,
+    };
+
+    let summary = BinaryRunSummary {
+        models: drv.state.model_number,
+        outcome: outcome.to_owned(),
+        reason,
+        wall_s: t0.elapsed().as_secs_f64(),
+        total_retries,
+        total_redos,
+        max_m_tot_rel,
+        final_period_days: drv.state.period / DAY_S,
+        final_masses_msun: [drv.state.m[0] / MSUN, drv.state.m[1] / MSUN],
+        final_rl_gaps: drv.state.rl_relative_gap,
+    };
+    fs::write(opts.out_dir.join("binary_history.tsv"), &tsv)?;
+    write_summary_json(
+        &opts.out_dir.join("summary.json"),
+        opts,
+        &summary,
+        analytic_err,
+    )?;
+    Ok((summary, analytic_err, mesa_err))
 }
 
 /// CLI entry point for `binary_run`.
@@ -458,6 +1341,40 @@ pub fn run_with_options(
 /// Returns an error if arguments are invalid or the run fails.
 pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let opts = parse_args(args)?;
+    if opts.orbit_check {
+        let summary = run_orbit_check(&opts)?;
+        println!(
+            "binary_orbit_check done: check={} steps={} age_yr={:.6e} a_rsun={:.12e} P_days={:.9e} max_analytic_rel_err={:.3e} final_analytic_rel_err={:.3e} mesa_sep_rel_err={:?} unsupported={}",
+            summary.analytic_check,
+            summary.steps,
+            summary.final_age_yr,
+            summary.final_separation_rsun,
+            summary.final_period_days,
+            summary.max_analytic_rel_err,
+            summary.final_analytic_rel_err,
+            summary.final_mesa_sep_rel_err,
+            summary.unsupported_controls.len(),
+        );
+        return Ok(());
+    }
+    if opts.inlist_mode {
+        let (summary, analytic_err, mesa_err) = run_from_inlist(&opts)?;
+        println!(
+            "binary_run done: models={} outcome={} reason={:?} wall_s={:.3} retries={} redos={} P_days={:.6} m1={:.6} m2={:.6} analytic_err={:?} mesa_sep_rel_err={:?}",
+            summary.models,
+            summary.outcome,
+            summary.reason,
+            summary.wall_s,
+            summary.total_retries,
+            summary.total_redos,
+            summary.final_period_days,
+            summary.final_masses_msun[0],
+            summary.final_masses_msun[1],
+            analytic_err,
+            mesa_err,
+        );
+        return Ok(());
+    }
     let summary = run_with_options(&opts)?;
     println!(
         "binary_run done: models={} outcome={} wall_s={:.3} retries={} redos={} max_m_tot_rel={:.3e} P_days={:.6} m1={:.6} m2={:.6}",

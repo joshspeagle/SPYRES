@@ -686,7 +686,7 @@ impl<'a, P: MathPolicy> Work<'a, P> {
     /// Cell `k` with its opacity: the start state's when unchanged.
     fn cell(&mut self, k: usize) -> Result<Cell<Plain<P>>, String> {
         if !self.changed[k] {
-            return Ok(self.base[k].clone());
+            return Ok(self.base[k]);
         }
         self.solve(k)?;
         let ln_t = self.ln_t[k];
@@ -696,7 +696,7 @@ impl<'a, P: MathPolicy> Work<'a, P> {
             return Err(format!("phase separation: cell {k} not solved"));
         };
         if let Some(c) = &n.cell {
-            return Ok(c.clone());
+            return Ok(*c);
         }
         let xa = &self.x[k * sp..(k + 1) * sp];
         let (f, side) = &n.fin;
@@ -720,7 +720,7 @@ impl<'a, P: MathPolicy> Work<'a, P> {
             ln_r: base.ln_r,
             lum: base.lum,
         };
-        n.cell = Some(cell.clone());
+        n.cell = Some(cell);
         Ok(cell)
     }
 
@@ -782,8 +782,8 @@ impl<'a, P: MathPolicy> Work<'a, P> {
                 *mixing_mass = self.m[ktop];
             }
             let mut mass = 0.0;
-            for kk in ktop..=kbot {
-                mass += self.dm[kk];
+            for &dm in &self.dm[ktop..=kbot] {
+                mass += dm;
             }
             for (l, a) in avg.iter_mut().enumerate() {
                 let mut acc = 0.0;

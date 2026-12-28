@@ -88,7 +88,7 @@
 
 mod controls;
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use spyres_next_engine::state::{SpeciesMajor, State};
@@ -814,6 +814,9 @@ pub struct MesaLimits {
     old: Option<(f64, f64)>,
     /// A try was rejected since the last judged try (a retry).
     rejected: bool,
+    neg_xa_rejected: bool,
+    /// Shared flag raised on `Rejection::Negative` (`min_xa_hard_limit`).
+    neg_xa_pending: Option<Arc<AtomicBool>>,
     /// `timestep_hold` (a model number).
     hold: i64,
     /// `model_number_for_last_retry`.
@@ -890,6 +893,13 @@ impl Component for MesaLimits {
 
     fn on_reject(&mut self) {
         self.rejected = true;
+        if self
+            .neg_xa_pending
+            .as_ref()
+            .is_some_and(|f| f.swap(false, Ordering::Relaxed))
+        {
+            self.neg_xa_rejected = true;
+        }
     }
 
     /// A redo is not a retry: MESA's `prepare_to_redo` leaves
@@ -897,7 +907,11 @@ impl Component for MesaLimits {
     /// (`evolve.f90:2148-2173`, against `prepare_to_retry`'s
     /// `evolve.f90:2266-2275`), and the next judged try overwrites what this
     /// one left pending.
-    fn on_redo(&mut self) {}
+    fn on_redo(&mut self) {
+        if let Some(f) = &self.neg_xa_pending {
+            f.store(false, Ordering::Relaxed);
+        }
+    }
 
     /// The accepted try's `(dt, ratio)` become `dt_old` and
     /// `dt_limit_ratio_old` (`evolve_support.f90:83, 103`).
@@ -986,6 +1000,8 @@ impl MesaLimits {
             pending: None,
             old: None,
             rejected: false,
+            neg_xa_rejected: false,
+            neg_xa_pending: None,
             // `timestep_hold = -111` at the start of a run (evolve.f90:370).
             hold: -111,
             last_retry_model: -1,
@@ -1017,6 +1033,21 @@ impl MesaLimits {
     /// when the network lacks it.
     fn iso(&self, name: &str) -> Option<usize> {
         self.species.index(name)
+    }
+
+    /// Marks the pending retry as caused by a mass fraction below
+    /// `min_xa_hard_limit`, so the next hold uses
+    /// `max(retry_hold, neg_mass_fraction_hold)` (`evolve.f90:2269-2272`).
+    pub fn note_neg_xa_retry(&mut self) {
+        self.neg_xa_rejected = true;
+    }
+
+    /// Attaches the shared flag raised by composition clean-up on
+    /// `Rejection::Negative` (`min_xa_hard_limit`, `solver_support.f90:1415`).
+    #[must_use]
+    pub fn with_neg_xa_retry(mut self, slot: Option<Arc<AtomicBool>>) -> Self {
+        self.neg_xa_pending = slot;
+        self
     }
 
     /// Takes `L_nuc / L_surf` of each try from `slot` (bits of an `f64`,
@@ -2710,9 +2741,14 @@ impl<P: MathPolicy> TimestepLimits<P> for MesaLimits {
         if std::mem::take(&mut self.rejected) {
             // prepare_to_retry, evolve.f90:2266-2275.
             self.last_retry_model = model;
+            let hold_steps = if std::mem::take(&mut self.neg_xa_rejected) {
+                c.retry_hold.max(c.neg_mass_fraction_hold)
+            } else {
+                c.retry_hold
+            };
             #[allow(clippy::cast_possible_truncation)]
             {
-                self.hold = model + c.retry_hold as i64;
+                self.hold = model + hold_steps as i64;
             }
         }
         let skip_hard = !c.never_skip_hard_limits

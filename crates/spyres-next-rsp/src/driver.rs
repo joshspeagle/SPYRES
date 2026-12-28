@@ -60,6 +60,40 @@ impl RspRunner {
         params: RspParams,
         micro: Arc<RspMicro>,
     ) -> Result<Self, EnvelopeError> {
+        type NoHook = fn(
+            &RspState,
+            &RspMicro,
+            &RspParams,
+        )
+            -> Result<Option<(Vec<f64>, f64)>, EnvelopeError>;
+        Self::with_shared_micro_and_linear_analysis::<NoHook>(
+            params, micro, None,
+        )
+    }
+
+    /// Constructs a runner sharing `micro`, optionally delegating linear
+    /// pulsation analysis (`other_rsp_linear_analysis`) to `linear_analysis`.
+    ///
+    /// When `linear_analysis` returns `Ok(Some((v, period_sec)))`, the
+    /// built-in `LINA` solver and velocity kick are skipped and `state.v`,
+    /// `state.period`, `state.period_lin`, and `state.dt` are initialized from
+    /// the returned profile and period (leaving [`LinaOutput`] empty).
+    ///
+    /// # Errors
+    /// Propagates envelope build, `linear_analysis`, validation, `LINA`,
+    /// `init_hyd`, or kick errors.
+    pub fn with_shared_micro_and_linear_analysis<F>(
+        params: RspParams,
+        micro: Arc<RspMicro>,
+        linear_analysis: Option<F>,
+    ) -> Result<Self, EnvelopeError>
+    where
+        F: FnOnce(
+            &RspState,
+            &RspMicro,
+            &RspParams,
+        ) -> Result<Option<(Vec<f64>, f64)>, EnvelopeError>,
+    {
         let env = build_envelope(&params, &micro)?;
         let dc = DerivedConsts::from_params(&params, env.nz);
         let rng = env.rng.clone();
@@ -71,24 +105,40 @@ impl RspRunner {
         }
         let mut ws = RspWorkspace::new(env.nz);
 
-        let lina = run_lina(&env, &micro, &params, &dc)?;
-        let mode_idx = params.mode_for_setting_periodlin;
-        let period_lin =
-            lina.periods_sec.get(mode_idx).copied().ok_or_else(|| {
-                EnvelopeError::InvalidInput(format!(
-                    "mode_for_setting_periodlin={mode_idx} >= nmodes={}",
-                    lina.periods_sec.len()
-                ))
-            })?;
-        state.period = period_lin;
-        state.period_lin = period_lin;
+        let custom = match linear_analysis {
+            Some(f) => f(&state, &micro, &params)?,
+            None => None,
+        };
         #[allow(clippy::cast_precision_loss)]
         let steps_per_cycle = params.target_steps_per_cycle as f64;
-        state.dt = (period_lin / steps_per_cycle) * params.initial_dt_factor;
-        if params.max_dt > 0.0 && state.dt > params.max_dt {
-            state.dt = params.max_dt;
-        }
-        apply_velocity_kick(&mut state, &lina, &params)?;
+        let lina = if let Some((v_star, period_lin)) = custom {
+            Self::install_external_linear_analysis(
+                &mut state,
+                &params,
+                v_star,
+                period_lin,
+                steps_per_cycle,
+            )?
+        } else {
+            let lina = run_lina(&env, &micro, &params, &dc)?;
+            let mode_idx = params.mode_for_setting_periodlin;
+            let period_lin =
+                lina.periods_sec.get(mode_idx).copied().ok_or_else(|| {
+                    EnvelopeError::InvalidInput(format!(
+                        "mode_for_setting_periodlin={mode_idx} >= nmodes={}",
+                        lina.periods_sec.len()
+                    ))
+                })?;
+            state.period = period_lin;
+            state.period_lin = period_lin;
+            state.dt =
+                (period_lin / steps_per_cycle) * params.initial_dt_factor;
+            if params.max_dt > 0.0 && state.dt > params.max_dt {
+                state.dt = params.max_dt;
+            }
+            apply_velocity_kick(&mut state, &lina, &params)?;
+            lina
+        };
 
         init_hyd(&mut state, &micro, &params, &dc, &mut ws)?;
         copy_results(&mut state, &dc)?;
@@ -105,6 +155,50 @@ impl RspRunner {
             rng,
             lina,
             min_dr_div_cs: 1.0e99,
+        })
+    }
+
+    fn install_external_linear_analysis(
+        state: &mut RspState,
+        params: &RspParams,
+        v_star: Vec<f64>,
+        period_lin: f64,
+        steps_per_cycle: f64,
+    ) -> Result<LinaOutput, EnvelopeError> {
+        if v_star.len() != state.nz {
+            return Err(EnvelopeError::InvalidInput(format!(
+                "external linear analysis returned {} velocities for nz={}",
+                v_star.len(),
+                state.nz
+            )));
+        }
+        if v_star.iter().any(|x| !x.is_finite()) {
+            return Err(EnvelopeError::InvalidInput(
+                "external linear analysis returned non-finite velocity"
+                    .to_owned(),
+            ));
+        }
+        if !(period_lin.is_finite() && period_lin > 0.0) {
+            return Err(EnvelopeError::InvalidInput(format!(
+                "external linear analysis returned invalid period_sec={period_lin}"
+            )));
+        }
+        state.v = v_star;
+        state.v_center = 0.0;
+        state.have_set_velocities = true;
+        state.just_set_velocities = true;
+        state.period = period_lin;
+        state.period_lin = period_lin;
+        state.dt = (period_lin / steps_per_cycle) * params.initial_dt_factor;
+        if params.max_dt > 0.0 && state.dt > params.max_dt {
+            state.dt = params.max_dt;
+        }
+        Ok(LinaOutput {
+            periods_sec: Vec::new(),
+            growth_rates: Vec::new(),
+            q_days: Vec::new(),
+            kinetic_energies: Vec::new(),
+            vel_modes: Vec::new(),
         })
     }
 

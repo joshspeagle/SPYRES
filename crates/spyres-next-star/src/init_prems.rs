@@ -1242,7 +1242,7 @@ pub fn build_pre_ms_model(
         0.5
     };
     let eps_grav = exp10(lg_l) * L_SUN / mstar;
-    let eos = FastEos::with_config(chem_id.clone(), spec.eos_cfg.clone())
+    let eos = FastEos::with_config(chem_id.clone(), spec.eos_cfg)
         .map_err(|e| StarError::Model(format!("FastEos::with_config: {e}")))?;
     let ctx = PreMsCtx {
         eos: &eos,

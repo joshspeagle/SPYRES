@@ -40,7 +40,9 @@ pub struct DonorSurfaceState {
     pub mu_surf: f64,
 }
 
-fn validate_donor_h(donor: &DonorSurfaceState) -> Result<(), BinaryKernelError> {
+fn validate_donor_h(
+    donor: &DonorSurfaceState,
+) -> Result<(), BinaryKernelError> {
     require_positive(donor.m_donor, "donor.m_donor")?;
     require_positive(donor.m_accretor, "donor.m_accretor")?;
     require_positive(donor.r_donor, "donor.r_donor")?;
@@ -127,10 +129,11 @@ fn ritter_mdot_thin_eccentric_phase(
     let q1 = q.clamp(0.5, 10.0);
     let f1 = 1.23 + 0.5 * log10(q1);
     let c = 2.0 * PI / exp(0.5);
-    let mdot0 = c * pow3(v_th) * donor.rl_donor * donor.rl_donor * donor.rl_donor
-        / (STANDARD_CGRAV * donor.m_donor)
-        * donor.rho_surf
-        * f1;
+    let mdot0 =
+        c * pow3(v_th) * donor.rl_donor * donor.rl_donor * donor.rl_donor
+            / (STANDARD_CGRAV * donor.m_donor)
+            * donor.rho_surf
+            * f1;
 
     let hr = eval_ritter_h(donor)?;
     let ritter_exponent = (donor.r_donor - donor.rl_donor) / hr;
@@ -178,7 +181,8 @@ pub fn eval_ritter_mdot_eccentric(
         if i > 0 {
             #[allow(clippy::manual_midpoint)]
             {
-                dm += 0.5 * (mdot_prev + mdot_i) * (time_co[i] - time_co[i - 1]);
+                dm +=
+                    0.5 * (mdot_prev + mdot_i) * (time_co[i] - time_co[i - 1]);
             }
         }
         mdot_prev = mdot_i;
@@ -200,4 +204,100 @@ pub fn kolb_f3(gamma1: f64) -> Result<f64, BinaryKernelError> {
     }
     let g = gamma1;
     Ok(g.sqrt() * pow(2.0 / (g + 1.0), (g + 1.0) / (2.0 * g - 2.0)))
+}
+
+/// Evaluates the Kolb & Ritter (1990, A&A 236, 385 eq. A17) optically thick
+/// Roche-lobe overflow contribution `mdot_thick <= 0` (`g s^-1`), matching
+/// MESA `26.4.1` `binary_mdot.f90:730-795` and frozen
+/// `spyres-binary::physics::mdot::eval_kolb_mdot_thick`.
+///
+/// Profiles are ordered surface-to-center (`index 0` is the outer zone).
+///
+/// # Errors
+/// Returns [`BinaryKernelError::InvalidInput`] if profile lengths disagree,
+/// any required input is non-positive/non-finite, or the Roche-lobe radius
+/// lies below the innermost zone.
+#[allow(clippy::too_many_arguments)]
+pub fn eval_kolb_mdot_thick(
+    m_donor: f64,
+    m_accretor: f64,
+    rl_donor: f64,
+    r_profile: &[f64],
+    p_profile: &[f64],
+    t_profile: &[f64],
+    mu_profile: &[f64],
+    gamma1_profile: &[f64],
+) -> Result<f64, BinaryKernelError> {
+    require_positive(m_donor, "m_donor")?;
+    require_positive(m_accretor, "m_accretor")?;
+    require_positive(rl_donor, "rl_donor")?;
+    let nz = r_profile.len();
+    if nz == 0
+        || p_profile.len() != nz
+        || t_profile.len() != nz
+        || mu_profile.len() != nz
+        || gamma1_profile.len() != nz
+    {
+        return Err(BinaryKernelError::InvalidInput("kolb_profile_lengths"));
+    }
+    if r_profile[0] <= rl_donor {
+        return Ok(0.0);
+    }
+    let mut i = 0_usize;
+    while i < nz && r_profile[i] > rl_donor {
+        i += 1;
+    }
+    if i >= nz {
+        return Err(BinaryKernelError::InvalidInput(
+            "kolb_roche_lobe_below_inner_zone",
+        ));
+    }
+    let index_r = i - 1;
+    let mut mdot_thick = 0.0_f64;
+    for k in 0..index_r {
+        let f3 = kolb_f3(gamma1_profile[k])?;
+        let v_th = (KERG * t_profile[k] / (MP * mu_profile[k])).sqrt();
+        mdot_thick += f3 * v_th * (p_profile[k + 1] - p_profile[k]);
+    }
+    let f3 = kolb_f3(gamma1_profile[index_r])?;
+    let v_th = (KERG * t_profile[index_r] / (MP * mu_profile[index_r])).sqrt();
+    let dr = r_profile[index_r] - r_profile[index_r + 1];
+    let d_p = (r_profile[index_r] - rl_donor) / dr
+        * (p_profile[index_r + 1] - p_profile[index_r]);
+    mdot_thick += f3 * v_th * d_p;
+
+    let q = m_accretor / m_donor;
+    let q_temp = q.clamp(0.5, 10.0);
+    let f1 = 1.23 + 0.5 * log10(q_temp);
+    Ok(-2.0 * PI * f1 * rl_donor * rl_donor * rl_donor
+        / (STANDARD_CGRAV * m_donor)
+        * mdot_thick)
+}
+
+/// Evaluates the combined Kolb & Ritter (1990) circular mass-transfer rate
+/// `mdot_thin + mdot_thick <= 0` (`g s^-1`; `binary_mdot.f90:653-657`).
+///
+/// # Errors
+/// Returns [`BinaryKernelError`] if either the optically thin or optically
+/// thick branch rejects its inputs.
+pub fn eval_kolb_mdot(
+    donor: &DonorSurfaceState,
+    r_profile: &[f64],
+    p_profile: &[f64],
+    t_profile: &[f64],
+    mu_profile: &[f64],
+    gamma1_profile: &[f64],
+) -> Result<f64, BinaryKernelError> {
+    let thin = eval_ritter_mdot_thin(donor, true)?;
+    let thick = eval_kolb_mdot_thick(
+        donor.m_donor,
+        donor.m_accretor,
+        donor.rl_donor,
+        r_profile,
+        p_profile,
+        t_profile,
+        mu_profile,
+        gamma1_profile,
+    )?;
+    Ok(thin + thick)
 }

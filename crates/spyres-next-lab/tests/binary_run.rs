@@ -4,7 +4,9 @@
 use std::fs;
 use std::path::PathBuf;
 
-use spyres_next_lab::binary_run::{parse_args, run_with_options};
+use spyres_next_lab::binary_run::{
+    check_binary_extras, parse_args, run_with_options,
+};
 
 #[test]
 fn parse_args_defaults_to_mesa_limits_and_rlof() {
@@ -23,9 +25,28 @@ fn parse_args_defaults_to_mesa_limits_and_rlof() {
     let opts = parse_args(&args).expect("parse_args");
     assert!(opts.mesa_limits);
     assert!(opts.do_rlof);
+    assert!(!opts.stop_on_rlo);
+    assert!(opts.max_sep_err.is_none());
     assert_eq!(opts.max_models, 2000);
     assert!((opts.eps_mdot_factor - 1.0).abs() <= 1.0e-15);
     assert!((opts.varcontrol_target - 1.0e-3).abs() <= 1.0e-15);
+}
+
+#[test]
+fn parse_args_accepts_stop_on_rlo_and_max_sep_err() {
+    let args = vec![
+        "--inlist".to_owned(),
+        "inlist".to_owned(),
+        "--out".to_owned(),
+        "out".to_owned(),
+        "--stop-on-rlo".to_owned(),
+        "--max-sep-err".to_owned(),
+        "1e-2".to_owned(),
+    ];
+    let opts = parse_args(&args).expect("parse_args");
+    assert!(opts.inlist_mode);
+    assert!(opts.stop_on_rlo);
+    assert_eq!(opts.max_sep_err, Some(1.0e-2));
 }
 
 fn required_zams_path(what: &str) -> Option<PathBuf> {
@@ -94,4 +115,37 @@ fn binary_run_smoke_writes_history_and_summary() {
     assert!(json.contains("\"controller\": \"mesa_limits=true\""));
     assert!(json.contains("\"do_rlof\": true"));
     let _ = fs::remove_dir_all(&out_dir);
+}
+
+/// A case's binary extras file is matched by its bytes: the run must do what
+/// the file does, and a file of unknown effect, or none, is refused.
+#[test]
+fn binary_extras_are_matched_or_refused() {
+    let suite =
+        spyres_utils::resolve_mesa_test_inputs_dir().join("binary/test_suite");
+    let opts = |extra: &[&str]| {
+        let mut a = vec!["--inlist", "inlist", "--out", "out"];
+        a.extend_from_slice(extra);
+        let a: Vec<String> = a.into_iter().map(str::to_owned).collect();
+        parse_args(&a).expect("parse_args")
+    };
+    let gr = suite.join("jdot_gr_check");
+    let gr_opts = opts(&["--stop-on-rlo", "--max-sep-err", "1e-2"]);
+    assert_eq!(check_binary_extras(&gr, &gr_opts), Ok(()));
+    let e = check_binary_extras(&gr, &opts(&[])).unwrap_err();
+    assert!(e.contains("stop_on_rlo = true"), "{e}");
+    let ml = suite.join("jdot_ml_check");
+    assert_eq!(
+        check_binary_extras(&ml, &opts(&["--max-sep-err", "1e-4"])),
+        Ok(())
+    );
+    assert!(check_binary_extras(&ml, &gr_opts).is_err());
+    for c in ["star_plus_point_mass", "evolve_both_stars"] {
+        assert_eq!(check_binary_extras(&suite.join(c), &opts(&[])), Ok(()));
+        assert!(check_binary_extras(&suite.join(c), &gr_opts).is_err());
+    }
+    let e =
+        check_binary_extras(&suite.join("double_bh"), &opts(&[])).unwrap_err();
+    assert!(e.contains("not known"), "{e}");
+    assert!(check_binary_extras(&suite, &opts(&[])).is_err());
 }

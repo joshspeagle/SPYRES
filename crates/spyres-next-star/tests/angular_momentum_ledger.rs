@@ -15,7 +15,7 @@ use spyres_next_engine::mesh::MassRate;
 use spyres_next_engine::state::{InnerBoundary, SpeciesMajor, State};
 use spyres_next_engine::{Engine, StepOutcome};
 use spyres_next_micro::{nuclides, species_of_net};
-use spyres_next_num::Exact;
+use spyres_next_num::{Exact, MathPolicy};
 use spyres_next_star::consts::{G, M_SUN, YEAR};
 use spyres_next_star::rotation::{
     install, total_angular_momentum, JLedger, StructureRotation,
@@ -68,7 +68,7 @@ fn rotating(
             x,
             inner: InnerBoundary {
                 m: start.dm[k..].iter().sum::<f64>(),
-                r: start.ln_r[k].exp(),
+                r: Exact::exp(start.ln_r[k]),
                 l: start.lum[k],
             },
             fields: Vec::new(),

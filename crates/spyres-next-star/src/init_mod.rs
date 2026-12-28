@@ -1342,7 +1342,8 @@ pub fn remove_initial_center_by_temperature(
         return Ok(0);
     }
     let nz = loaded.state.n_zones();
-    let Some(k) = (0..nz).find(|&i| loaded.state.ln_t[i].exp() >= temperature)
+    let Some(k) =
+        (0..nz).find(|&i| Exact::exp(loaded.state.ln_t[i]) >= temperature)
     else {
         return Err(StarError::Model(format!(
             "init_mod: remove_initial_center_by_temperature found no zone \
@@ -1355,7 +1356,7 @@ pub fn remove_initial_center_by_temperature(
     let new_m_center =
         loaded.state.inner.m + neumaier_sum_rev(&loaded.state.dm[k..]);
     let new_xmstar = neumaier_sum_rev(&loaded.state.dm[..k]);
-    let new_r_center = loaded.state.ln_r[k].exp();
+    let new_r_center = Exact::exp(loaded.state.ln_r[k]);
     let new_l_center = if adjust_l_center {
         loaded.state.lum[k]
     } else {

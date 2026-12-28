@@ -11,7 +11,9 @@
 //! `g s^-1` (`<= 0` for system losses), angular momenta in `g cm^2 s^-1`, and
 //! torques in `g cm^2 s^-2`.
 
-use spyres_const::{CLIGHT, PI, RSUN, STANDARD_CGRAV};
+use spyres_const::{
+    CLIGHT, MSUN, ONE_THIRD, PI, PI4, RSUN, SECYER, STANDARD_CGRAV,
+};
 use spyres_math::{exp, pow, pow2, pow4, pow5};
 
 use crate::orbit::BinaryOrbit;
@@ -349,4 +351,299 @@ pub fn eval_jdot_missing_wind(
         params.mdot_system_wind_accretor
     };
     Ok(mdot_missing * params.j_surf_accretor)
+}
+
+/// Evaluates the Peters (1964) analytic circular-orbit separation `a(t)` (`cm`)
+/// under gravitational radiation alone:
+/// `beta = (64/5) * G^3 * m1 * m2 * (m1 + m2) / c^5`,
+/// `a(t) = (a0^4 - 4 * beta * t)^(1/4)`.
+///
+/// # Errors
+/// Returns [`BinaryKernelError::InvalidInput`] if masses or `a0_cm` are
+/// non-positive, `age_s < 0`, any input is non-finite, or the binary has
+/// already merged (`a0^4 - 4 * beta * t <= 0`).
+pub fn peters_1964_separation_cm(
+    a0_cm: f64,
+    m1_g: f64,
+    m2_g: f64,
+    age_s: f64,
+) -> Result<f64, BinaryKernelError> {
+    require_positive(a0_cm, "a0_cm")?;
+    require_positive(m1_g, "m1_g")?;
+    require_positive(m2_g, "m2_g")?;
+    require_non_negative(age_s, "age_s")?;
+    let g3 = (STANDARD_CGRAV * STANDARD_CGRAV) * STANDARD_CGRAV;
+    let c5 = pow5(CLIGHT);
+    let beta = (64.0 / 5.0) * g3 * m1_g * m2_g * (m1_g + m2_g) / c5;
+    let rem = pow4(a0_cm) - 4.0 * beta * age_s;
+    if !(rem.is_finite() && rem > 0.0) {
+        return Err(BinaryKernelError::InvalidInput("peters_1964_merged"));
+    }
+    Ok(pow(rem, 0.25))
+}
+
+/// Evaluates the Tauris & van den Heuvel (2003, eq. 16.20) analytic orbital
+/// separation `a(q)` (same length unit as `a0`) for constant
+/// non-conservative mass-transfer fractions `(alpha, beta, delta)` and
+/// circumbinary toroid radius parameter `gamma`.
+///
+/// Uses `epsilon = 1 - alpha - beta - delta` (the accreted fraction).
+///
+/// # Errors
+/// Returns [`BinaryKernelError::InvalidInput`] if `a0`, `q0`, or `q` are
+/// non-positive, any fraction is non-finite, or `epsilon` is `0` or `1`.
+pub fn tauris_vanden_heuvel_2003_separation(
+    a0: f64,
+    q0: f64,
+    q: f64,
+    alpha: f64,
+    beta: f64,
+    delta: f64,
+    gamma: f64,
+) -> Result<f64, BinaryKernelError> {
+    require_positive(a0, "a0")?;
+    require_positive(q0, "q0")?;
+    require_positive(q, "q")?;
+    require_finite(alpha, "alpha")?;
+    require_finite(beta, "beta")?;
+    require_finite(delta, "delta")?;
+    require_finite(gamma, "gamma")?;
+    let eps = 1.0 - alpha - beta - delta;
+    let one_m_eps = 1.0 - eps;
+    if !(eps > 0.0 && one_m_eps > 0.0) {
+        return Err(BinaryKernelError::InvalidInput("mass_transfer_epsilon"));
+    }
+    let term1 = pow(q / q0, 2.0 * (alpha + gamma * delta - 1.0));
+    let term2 =
+        pow((q + 1.0) / (q0 + 1.0), (-alpha - beta + delta) / one_m_eps);
+    let exp3 = 3.0
+        + 2.0
+            * (alpha * eps * eps
+                + beta
+                + gamma * delta * one_m_eps * one_m_eps)
+            / (eps * one_m_eps);
+    let term3 = pow((eps * q + 1.0) / (eps * q0 + 1.0), exp3);
+    Ok(a0 * term1 * term2 * term3)
+}
+
+/// Parameters for the Podsiadlowski, Rappaport & Han (2003, MNRAS 341, 385)
+/// Eddington accretion-rate limit (`binary/private/binary_mdot.f90:428-493`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EddingtonParams {
+    /// Point-mass accretor mass (`g`).
+    pub m_accretor: f64,
+    /// Equivalent zero-spin black-hole mass (`g`; equals initial accretor
+    /// mass when `initial_bh_spin == 0`).
+    pub eq_initial_bh_mass: f64,
+    /// Donor surface opacity (`cm^2 g^-1`, used when
+    /// `use_es_opacity_for_mdot_edd` is `false`).
+    pub kappa_surf: f64,
+    /// Donor surface hydrogen mass fraction (used when
+    /// `use_es_opacity_for_mdot_edd` is `true`).
+    pub surface_h1: f64,
+    /// Use electron-scattering opacity `0.2 * (1 + X_surf)` instead of
+    /// `kappa_surf` (`use_es_opacity_for_mdot_edd`, default `true`).
+    pub use_es_opacity_for_mdot_edd: bool,
+    /// Override radiative efficiency `eta` when `> 0`
+    /// (`use_this_for_mdot_edd_eta`).
+    pub use_this_for_mdot_edd_eta: f64,
+    /// Override Eddington rate (`Msun yr^-1`) when `> 0`
+    /// (`use_this_for_mdot_edd`).
+    pub use_this_for_mdot_edd_msun_yr: f64,
+}
+
+/// Result of [`eval_mdot_edd`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EddingtonLimit {
+    /// Eddington accretion rate (`g s^-1`, `>= 0`).
+    pub mdot_edd: f64,
+    /// Radiative efficiency `eta` (dimensionless).
+    pub eta: f64,
+}
+
+/// Computes the Eddington accretion rate (`g s^-1`) and radiative efficiency
+/// `eta` matching MESA `26.4.1` `eval_mdot_edd`
+/// (`binary/private/binary_mdot.f90:428-493`).
+///
+/// # Errors
+/// Returns [`BinaryKernelError::InvalidInput`] if masses are non-positive, the
+/// active opacity is non-positive, or any computed quantity is non-finite or
+/// negative.
+pub fn eval_mdot_edd(
+    params: &EddingtonParams,
+) -> Result<EddingtonLimit, BinaryKernelError> {
+    require_positive(params.m_accretor, "params.m_accretor")?;
+    require_positive(params.eq_initial_bh_mass, "params.eq_initial_bh_mass")?;
+    require_finite(
+        params.use_this_for_mdot_edd_eta,
+        "params.use_this_for_mdot_edd_eta",
+    )?;
+    require_finite(
+        params.use_this_for_mdot_edd_msun_yr,
+        "params.use_this_for_mdot_edd_msun_yr",
+    )?;
+
+    let eta = if params.use_this_for_mdot_edd_eta > 0.0 {
+        params.use_this_for_mdot_edd_eta
+    } else {
+        let m_ratio = params
+            .m_accretor
+            .min(6.0_f64.sqrt() * params.eq_initial_bh_mass)
+            / (3.0 * params.eq_initial_bh_mass);
+        1.0 - (1.0 - pow2(m_ratio)).sqrt()
+    };
+    if !(eta.is_finite() && eta > 0.0) {
+        return Err(BinaryKernelError::InvalidInput("mdot_edd_eta"));
+    }
+
+    let mdot_edd = if params.use_this_for_mdot_edd_msun_yr > 0.0 {
+        params.use_this_for_mdot_edd_msun_yr * (MSUN / SECYER)
+    } else {
+        let kappa = if params.use_es_opacity_for_mdot_edd {
+            require_finite(params.surface_h1, "params.surface_h1")?;
+            0.2 * (1.0 + params.surface_h1)
+        } else {
+            require_positive(params.kappa_surf, "params.kappa_surf")?;
+            params.kappa_surf
+        };
+        if !(kappa.is_finite() && kappa > 0.0) {
+            return Err(BinaryKernelError::InvalidInput("mdot_edd_kappa"));
+        }
+        let denom = CLIGHT * kappa * eta;
+        PI4 * STANDARD_CGRAV * params.m_accretor / denom
+    };
+    if !(mdot_edd.is_finite() && mdot_edd >= 0.0) {
+        return Err(BinaryKernelError::InvalidInput("mdot_edd"));
+    }
+    Ok(EddingtonLimit { mdot_edd, eta })
+}
+
+/// Applies the optional Eddington retention cap to a point-mass accretor
+/// (`binary/private/binary_mdot.f90:580-619`).
+///
+/// Returns `(component_mdot_accretor, excess_lost_from_accretor)` in `g s^-1`,
+/// where `component_mdot_accretor >= 0` is retained by the point mass and
+/// `excess_lost_from_accretor <= 0` is ejected from the accretor's vicinity.
+#[must_use]
+pub fn cap_accretion_rate_by_edd(
+    mtransfer_rate: f64,
+    fixed_xfer_fraction: f64,
+    limit_retention_by_mdot_edd: bool,
+    mdot_edd: f64,
+) -> (f64, f64) {
+    if mtransfer_rate >= 0.0 {
+        return (0.0, 0.0);
+    }
+    let actual_mtransfer_rate = mtransfer_rate * fixed_xfer_fraction;
+    let mut comp_mdot = -actual_mtransfer_rate;
+    if limit_retention_by_mdot_edd && comp_mdot > mdot_edd {
+        comp_mdot = mdot_edd;
+    }
+    let excess = actual_mtransfer_rate + comp_mdot;
+    (comp_mdot, excess)
+}
+
+/// Computes the Bardeen, Press & Teukolsky (1972, eq. 2.21) Kerr innermost
+/// stable circular orbit radius `r_isco` (dimensionless, in units of
+/// `G M / c^2`) and equivalent zero-spin BH mass `eq_initial_bh_mass` (`g`;
+/// Bardeen 1970), matching MESA `26.4.1` `binary_evolve.f90:144-160`.
+///
+/// Clamps `initial_bh_spin` to `[0, 1]` before evaluation.
+///
+/// # Errors
+/// Returns [`BinaryKernelError::InvalidInput`] if `m_bh_g <= 0` or either
+/// argument is non-finite.
+pub fn eval_kerr_r_isco_and_eq_mass(
+    m_bh_g: f64,
+    initial_bh_spin: f64,
+) -> Result<(f64, f64), BinaryKernelError> {
+    require_positive(m_bh_g, "m_bh_g")?;
+    require_finite(initial_bh_spin, "initial_bh_spin")?;
+    let a_star = initial_bh_spin.clamp(0.0, 1.0);
+    let a2 = pow2(a_star);
+    let z1 = 1.0
+        + pow(1.0 - a2, ONE_THIRD)
+            * (pow(1.0 + a_star, ONE_THIRD) + pow(1.0 - a_star, ONE_THIRD));
+    let z2 = (3.0 * a2 + pow2(z1)).sqrt();
+    let rad = ((3.0 - z1) * (3.0 + z1 + 2.0 * z2)).max(0.0);
+    let r_isco = 3.0 + z2 - rad.sqrt();
+    let eq_mass = m_bh_g * (r_isco / 6.0).sqrt();
+    Ok((r_isco, eq_mass))
+}
+
+/// Evaluates the Hurley, Tout & Pols (2002, MNRAS 329, 897 Eqs. 6, 8, 9)
+/// Bondi-Hoyle-Lyttleton wind transfer fraction matching MESA `26.4.1`
+/// `binary_wind.f90:114-127` and frozen
+/// `spyres-binary::physics::edd_wind::eval_bondi_hoyle_wind_fraction`.
+///
+/// # Errors
+/// Returns [`BinaryKernelError::InvalidInput`] if masses, radii, separation,
+/// or `wind_bh_beta` are non-positive, eccentricity is outside `[0, 1)`, or
+/// any input is non-finite.
+#[allow(clippy::too_many_arguments)]
+pub fn eval_bondi_hoyle_wind_fraction(
+    m_donor_g: f64,
+    m_accretor_g: f64,
+    r_donor_cm: f64,
+    separation_cm: f64,
+    eccentricity: f64,
+    wind_bh_alpha: f64,
+    wind_bh_beta: f64,
+    max_wind_transfer_fraction: f64,
+) -> Result<f64, BinaryKernelError> {
+    require_positive(m_donor_g, "m_donor_g")?;
+    require_positive(m_accretor_g, "m_accretor_g")?;
+    require_positive(r_donor_cm, "r_donor_cm")?;
+    require_positive(separation_cm, "separation_cm")?;
+    require_eccentricity(eccentricity, "eccentricity")?;
+    require_non_negative(wind_bh_alpha, "wind_bh_alpha")?;
+    require_positive(wind_bh_beta, "wind_bh_beta")?;
+    require_non_negative(
+        max_wind_transfer_fraction,
+        "max_wind_transfer_fraction",
+    )?;
+
+    let v_orb =
+        (STANDARD_CGRAV * (m_donor_g + m_accretor_g) / separation_cm).sqrt();
+    let v_wind =
+        (2.0 * wind_bh_beta * STANDARD_CGRAV * m_donor_g / r_donor_cm).sqrt();
+    let raw = wind_bh_alpha
+        / pow2(separation_cm)
+        / (2.0 * (1.0 - pow2(eccentricity)).sqrt())
+        * pow2(STANDARD_CGRAV * m_accretor_g / pow2(v_wind))
+        * pow(1.0 + pow2(v_orb / v_wind), -1.5);
+    Ok(raw.min(max_wind_transfer_fraction))
+}
+
+/// Applies Eddington capping and optional rest-mass radiation correction to a
+/// point-mass accretor combining RLOF and wind transfer
+/// (`binary/private/binary_mdot.f90:580-620`).
+///
+/// Returns `(component_mdot_accretor, excess_lost_from_accretor, l_acc)` in
+/// CGS (`g s^-1`, `g s^-1 <= 0`, `erg s^-1`).
+#[must_use]
+pub fn cap_accretion_rate_with_radiation(
+    mtransfer_rate: f64,
+    fixed_xfer_fraction: f64,
+    mdot_wind_transfer_donor: f64,
+    limit_retention_by_mdot_edd: bool,
+    use_radiation_corrected_transfer_rate: bool,
+    mdot_edd: f64,
+    mdot_edd_eta: f64,
+) -> (f64, f64, f64) {
+    let actual_mtransfer_rate =
+        mtransfer_rate * fixed_xfer_fraction + mdot_wind_transfer_donor;
+    if actual_mtransfer_rate >= 0.0 {
+        return (0.0, 0.0, 0.0);
+    }
+    let mut comp_mdot = -actual_mtransfer_rate;
+    if limit_retention_by_mdot_edd && comp_mdot > mdot_edd {
+        comp_mdot = mdot_edd;
+    }
+    let l_acc = mdot_edd_eta * comp_mdot * CLIGHT * CLIGHT;
+    if use_radiation_corrected_transfer_rate {
+        comp_mdot *= 1.0 - mdot_edd_eta;
+    }
+    let excess = actual_mtransfer_rate + comp_mdot;
+    (comp_mdot, excess, l_acc)
 }

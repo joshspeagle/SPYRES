@@ -224,6 +224,11 @@ pub struct Composer {
     /// [`crate::opsplit`]): the first pass of each try burns them alone
     /// first, and the coupled solve then has no burn terms in them.
     pub op_split: Option<crate::opsplit::SharedOpSplit>,
+    /// Shared flag raised when a composition try is rejected for a mass
+    /// fraction below `min_xa_hard_limit` (`Rejection::Negative`), consumed
+    /// by `MesaLimits::on_reject` so only negative-X retries use
+    /// `neg_mass_fraction_hold` (`evolve.f90:2269-2272`).
+    pub neg_xa_retry: Option<Arc<std::sync::atomic::AtomicBool>>,
     /// Burning changes the composition (default `true`). `false` is MESA's
     /// `dxdt_nuc_factor = 0` (`do_burn = dxdt_nuc_factor > 0`,
     /// `struct_burn_mix.f90:79`; `dxdt_nuc` scaled by the factor,
@@ -764,6 +769,7 @@ impl Composer {
             trigger: Arc::new(Mutex::new(TriggerMem::default())),
             trigger_track: Mutex::new((Vec::new(), Vec::new())),
             op_split: None,
+            neg_xa_retry: None,
             burn_composition: true,
             mix_composition: true,
             gate_try: Mutex::new((0.0, 0.0, false)),
@@ -839,6 +845,14 @@ impl Composer {
                 .map_err(|r| {
                     let cause = usize::from(matches!(r, Rejection::Sum { .. }));
                     self.safeguards.record(|t| t.compose_rejected[cause] += 1);
+                    if matches!(r, Rejection::Negative { .. }) {
+                        if let Some(flag) = &self.neg_xa_retry {
+                            flag.store(
+                                true,
+                                std::sync::atomic::Ordering::Relaxed,
+                            );
+                        }
+                    }
                     let detail = match r {
                     Rejection::Negative { cell, species, x } => format!(
                         "some xa < min_xa_hard_limit: cell {cell}, species {species}, X {x:e} < {min_limit:e}"

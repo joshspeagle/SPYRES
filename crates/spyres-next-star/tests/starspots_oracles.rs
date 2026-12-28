@@ -5,6 +5,7 @@
 //! `spyres-star` engine and exact closed-form / central-FD references.
 
 use spyres_const::{CGAS, STANDARD_CGRAV};
+use spyres_math::{exp, log, pow, pow4};
 use spyres_next_num::{Exact, Real};
 use spyres_next_star::consts::{FOUR_PI, SIGMA_SB};
 use spyres_next_star::dual::Dual;
@@ -49,20 +50,20 @@ fn starspot_tweak_gradr_matches_mesa_formula_and_lnp_partial() {
     let r_0 = 6.2e10_f64;
     let lum_0 = 2.0e33_f64;
     let pb_i = starspot_pb_i(rho_0, mu_0, r_0, lum_0, xspot);
-    let teff_local = (lum_0 / (FOUR_PI * SIGMA_SB * r_0 * r_0)).powf(0.25);
+    let teff_local = pow(lum_0 / (FOUR_PI * SIGMA_SB * r_0 * r_0), 0.25);
     let want_pb_i = (CGAS * rho_0 / mu_0) * (1.0 - xspot) * teff_local;
     assert_rel("pb_i", pb_i, want_pb_i, 1.0e-14);
     assert!(pb_i.is_finite() && pb_i > 0.0);
 
     let sp = StarspotFace { fspot, pb_i };
-    let ln_p0 = (5.0e4_f64).ln();
+    let ln_p0 = log(5.0e4_f64);
     let gr0 = 0.8_f64;
     let p_ad = D2::var(ln_p0, 0).exp();
     let gr_ad = D2::var(gr0, 1);
     let got = starspot_tweak_gradr(p_ad, gr_ad, sp);
 
     let eval_f = |ln_p: f64, gr: f64| {
-        let p = ln_p.exp();
+        let p = exp(ln_p);
         let x = (p - want_pb_i) / p;
         let x2 = x * x;
         gr / (fspot * x2 * x2 + 1.0 - fspot)
@@ -106,8 +107,8 @@ fn starspot_tweak_gradr_matches_mesa_formula_and_lnp_partial() {
     };
     let (out_off, _) = mlt_criterion(&face_off, &conv, 0.0);
     let (out_on, _) = mlt_criterion(&face_on, &conv, 0.0);
-    let x = (ln_p0.exp() - pb_i) / ln_p0.exp();
-    let fac = fspot * x.powi(4) + 1.0 - fspot;
+    let x = (exp(ln_p0) - pb_i) / exp(ln_p0);
+    let fac = fspot * pow4(x) + 1.0 - fspot;
     assert_rel(
         "mlt_grad_rad",
         out_on.grad_rad.v,
@@ -121,7 +122,7 @@ fn starspot_surface_pt_matches_frozen_eval_surf_bc() {
     let fspot = 0.34_f64;
     let xspot = 0.85_f64;
     let alp = starspot_alp(fspot, xspot);
-    let want_alp = 1.0 - fspot + fspot * xspot.powi(4);
+    let want_alp = 1.0 - fspot + fspot * pow4(xspot);
     assert_rel("alp", alp, want_alp, 1.0e-15);
 
     let lum = 2.0e33_f64;
@@ -154,14 +155,14 @@ fn starspot_surface_pt_matches_frozen_eval_surf_bc() {
     fm.d_opacity_dlnd[0] = 0.0;
     fm.d_opacity_dlnt[0] = 0.0;
     fm.peos[0] = 1.0e5;
-    fm.ln_peos[0] = (1.0e5_f64).ln();
+    fm.ln_peos[0] = log(1.0e5_f64);
     fm.t[0] = 5000.0;
-    fm.ln_t[0] = (5000.0_f64).ln();
+    fm.ln_t[0] = log(5000.0_f64);
     eval_surf_bc(&mut fm).expect("frozen eval_surf_bc");
 
     // Frozen restores L(1) and Teff from unspotted L(1).
     assert_eq!(fm.lum[0].to_bits(), lum.to_bits());
-    let want_teff = (lum / (FOUR_PI * SIGMA_SB * r * r)).powf(0.25);
+    let want_teff = pow(lum / (FOUR_PI * SIGMA_SB * r * r), 0.25);
     assert_rel("restored_teff", fm.teff, want_teff, 1.0e-13);
 
     // Next surface evaluated at lum_atm = L / alp with duals in (ln L, ln R).
@@ -173,8 +174,8 @@ fn starspot_surface_pt_matches_frozen_eval_surf_bc() {
         tau_factor: 1.0,
         surface_no_mixing: false,
     };
-    let lum_ad = D2::var(lum.ln(), 0).exp();
-    let r_ad = D2::var(r.ln(), 1).exp();
+    let lum_ad = D2::var(log(lum), 0).exp();
+    let r_ad = D2::var(log(r), 1).exp();
     let lum_atm = lum_ad / D2::cst(alp);
     let next =
         t_tau_fixed(&s, s.tau_surf(), lum_atm, r_ad, m_star, D2::cst(kap))
@@ -203,7 +204,7 @@ fn starspot_surface_pt_matches_frozen_eval_surf_bc() {
     assert_rel(
         "teff_spot",
         next.teff.v,
-        want_teff / alp.powf(0.25),
+        want_teff / pow(alp, 0.25),
         1.0e-13,
     );
 }

@@ -19,8 +19,8 @@ use spyres_chem::{
 };
 use spyres_const::{CRAD, LN10};
 use spyres_eos::{
-    EosConfig, I_CHI_RHO, I_CHI_T, I_CP, I_ETA, I_GAMMA1, I_LN_E, I_LN_FREE_E,
-    I_LN_PGAS,
+    EosConfig, I_CHI_RHO, I_CHI_T, I_CP, I_ETA, I_GAMMA1, I_GRAD_AD, I_LN_E,
+    I_LN_FREE_E, I_LN_PGAS,
 };
 use spyres_kap::KapConfig;
 use spyres_next_eos::{FastEos, ZoneEos};
@@ -216,6 +216,30 @@ pub struct MicroOut {
     pub opv: f64,
     /// $\partial \kappa / \partial T$ ($\mathrm{cm^2\,g^{-1}\,K^{-1}}$).
     pub opt: f64,
+}
+
+/// Thermodynamic and opacity outputs required for pulsation-data export
+/// (`star/private/pulse_gyre.f90:317-362`).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[allow(clippy::doc_markdown)]
+pub struct PulseZoneMicro {
+    /// Total EOS pressure $P = P_{\mathrm{gas}} + P_{\mathrm{rad}}$
+    /// ($\mathrm{dyn\,cm^{-2}}$).
+    pub peos: f64,
+    /// First adiabatic exponent $\Gamma_1$.
+    pub gamma1: f64,
+    /// Adiabatic temperature gradient $\nabla_{\mathrm{ad}}$.
+    pub grada: f64,
+    /// Temperature pressure exponent $\chi_T$.
+    pub chi_t: f64,
+    /// Density pressure exponent $\chi_\rho$.
+    pub chi_rho: f64,
+    /// Rosseland mean opacity $\kappa$ ($\mathrm{cm^2\,g^{-1}}$).
+    pub opacity: f64,
+    /// $\partial \kappa / \partial \ln T$ ($\mathrm{cm^2\,g^{-1}}$).
+    pub d_opacity_dlnt: f64,
+    /// $\partial \kappa / \partial \ln \rho$ ($\mathrm{cm^2\,g^{-1}}$).
+    pub d_opacity_dlnd: f64,
 }
 
 /// Combined EOS + opacity adapter for a homogeneous `RSP` envelope.
@@ -717,6 +741,71 @@ impl RspMicro {
                 }
                 Ok(())
             })
+    }
+
+    /// Evaluates the EOS and opacity fields needed by GYRE pulsation export at
+    /// linear `(t, vol)` (`K`, `cm^3 g^-1`).
+    ///
+    /// # Errors
+    /// Returns [`RspMicroError`] if `t <= 0`, `vol <= 0`, inputs are
+    /// non-finite, `log_rho < -25`, or provider evaluation fails.
+    pub fn eval_pulse_zone(
+        &self,
+        t: f64,
+        vol: f64,
+    ) -> Result<PulseZoneMicro, RspMicroError> {
+        if !(t > 0.0 && vol > 0.0 && t.is_finite() && vol.is_finite()) {
+            return Err(RspMicroError::InvalidInput(format!(
+                "invalid (t={t}, vol={vol})"
+            )));
+        }
+        let rho = 1.0 / vol;
+        let log_rho = spyres_math::log10(rho);
+        let log_t = spyres_math::log10(t);
+        if log_rho < -25.0 {
+            return Err(RspMicroError::Eos(
+                "eos evaluated at too low a density (log_rho < -25)".to_owned(),
+            ));
+        }
+        let z_eos = self.eval_eos_only(log_rho, log_t)?;
+        let (opacity, d_op_temp, d_op_dens) = if self.kap_density_factor > 0.0 {
+            let op = self.kap_density_factor * vol;
+            (op, 0.0, -op)
+        } else {
+            let th = Thermo {
+                log_rho,
+                log_t,
+                lnfree_e: [
+                    z_eos.res[I_LN_FREE_E],
+                    z_eos.d_dlnd[I_LN_FREE_E],
+                    z_eos.d_dln_t[I_LN_FREE_E],
+                ],
+                eta: [
+                    z_eos.res[I_ETA],
+                    z_eos.d_dlnd[I_ETA],
+                    z_eos.d_dln_t[I_ETA],
+                ],
+            };
+            let mut routes = Routes::default();
+            let [op, dlogk_dens, dlogk_temp] = self
+                .kap
+                .eval_kap(&self.comp.xa, &th, &mut routes)
+                .map_err(|e| RspMicroError::Kap(e.to_string()))?;
+            let eff = op * self.effective_opacity_factor(log_t);
+            (eff, dlogk_temp * eff, dlogk_dens * eff)
+        };
+        let prad = CRAD * spyres_math::powi_f90(t, 4) / 3.0;
+        let pgas = spyres_math::exp(z_eos.res[I_LN_PGAS]);
+        Ok(PulseZoneMicro {
+            peos: pgas + prad,
+            gamma1: z_eos.res[I_GAMMA1],
+            grada: z_eos.res[I_GRAD_AD],
+            chi_t: z_eos.res[I_CHI_T],
+            chi_rho: z_eos.res[I_CHI_RHO],
+            opacity,
+            d_opacity_dlnt: d_op_temp,
+            d_opacity_dlnd: d_op_dens,
+        })
     }
 
     /// Evaluates the EOS alone at `(\log_{10}\rho, \log_{10} T)` using the

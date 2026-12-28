@@ -1220,6 +1220,7 @@ impl CaseConfig {
 const APPLIED_OTHER_HOOKS: &[(&str, &str)] = &[
     ("use_other_alpha_mlt", "alpha_mlt"),
     ("use_other_rsp_build_model", "rsp_build_model"),
+    ("use_other_rsp_linear_analysis", "rsp_linear_analysis"),
 ];
 
 /// The class of a declared `use_other_*` switch.

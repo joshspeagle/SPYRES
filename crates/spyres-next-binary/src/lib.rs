@@ -29,18 +29,24 @@ pub mod jdot;
 pub mod orbit;
 pub mod ritter;
 pub mod rlof;
+pub mod tides;
 pub mod timestep;
 
 pub use driver::{
-    advance_detached_orbit_step, BinaryControls, BinaryDriver,
+    advance_detached_orbit_step, advance_orbit_step_with_rates,
+    mass_loss_rates_from_transfer, BinaryControls, BinaryDriver,
     BinaryDriverError, BinaryOutcome, BinaryState, BinaryStepRecord,
     DetachedOrbitAdvance, DetachedOrbitInputs, DetachedOrbitStep,
+    PointMassDriver,
 };
 pub use jdot::{
-    check_jdot_mb_conditions, eval_jdot_gr, eval_jdot_ls, eval_jdot_mb,
-    eval_jdot_missing_wind, eval_jdot_ml, MagneticBrakingLimits,
-    MagneticBrakingParams, MassLossRates, MissingWindParams,
-    SpinOrbitComponent, SpinOrbitState,
+    cap_accretion_rate_by_edd, cap_accretion_rate_with_radiation,
+    check_jdot_mb_conditions, eval_bondi_hoyle_wind_fraction, eval_jdot_gr,
+    eval_jdot_ls, eval_jdot_mb, eval_jdot_missing_wind, eval_jdot_ml,
+    eval_kerr_r_isco_and_eq_mass, eval_mdot_edd, peters_1964_separation_cm,
+    tauris_vanden_heuvel_2003_separation, EddingtonLimit, EddingtonParams,
+    MagneticBrakingLimits, MagneticBrakingParams, MassLossRates,
+    MissingWindParams, SpinOrbitComponent, SpinOrbitState,
 };
 pub use orbit::{
     build_anomaly_grid, eval_j_orb, eval_l2_overflow_limit,
@@ -48,13 +54,20 @@ pub use orbit::{
     separation_from_j_orb, separation_from_period, BinaryOrbit,
 };
 pub use ritter::{
-    eval_ritter_h, eval_ritter_mdot_eccentric, eval_ritter_mdot_thin, kolb_f3,
+    eval_kolb_mdot, eval_kolb_mdot_thick, eval_ritter_h,
+    eval_ritter_mdot_eccentric, eval_ritter_mdot_thin, kolb_f3,
     DonorSurfaceState,
 };
 pub use rlof::{
     donor_surface_state, find0, find0_quadratic, removed_surface_x,
     update_change_factor, ImplicitAction, ImplicitRitterSolver,
-    ImplicitSolverType, RlofControls,
+    ImplicitSolverType, MdotScheme, RlofControls,
+};
+pub use tides::{
+    apply_initial_orbit_sync, compute_tidal_sync_step, eval_k_div_t_conv,
+    eval_k_div_t_rad, eval_tsync_sec, hut_f2, hut_f3, hut_f4, hut_f5,
+    initial_orbit_sync_omega, ConvectiveEnvelopeInfo, SyncMode, SyncType,
+    TidalSyncParams, TidalSyncResult,
 };
 pub use timestep::{
     binary_pick_next_timestep, check_binary_hard_limits,

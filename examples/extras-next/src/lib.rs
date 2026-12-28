@@ -15,6 +15,7 @@
 
 mod alpha;
 mod check_pulse_atm;
+mod make_co_wd;
 mod make_env;
 mod make_sdb;
 mod output_only;
@@ -23,6 +24,7 @@ mod redo;
 mod rotation;
 mod rsp;
 mod rsp_crossing;
+mod rsp_gyre;
 mod stops;
 mod t_tau_gradr;
 
@@ -32,6 +34,9 @@ use spyres_next_star::hooks::{ControlUse, Declaration, OtherUse, StarHooks};
 
 pub use alpha::HydrogenAlpha;
 pub use check_pulse_atm::CheckPulseAtm;
+pub use make_co_wd::{
+    c12_c12_luminosity_lsun, MakeCoWd, C12_C12_CATEGORY, C_BURN_LIMIT_LSUN,
+};
 pub use make_env::MakeEnv;
 pub use make_sdb::MakeSdb;
 pub use output_only::{Declared, DECLARED};
@@ -40,6 +45,7 @@ pub use redo::CheckRedo;
 pub use rotation::{conserve_j_check, ConserveAngularMomentum};
 pub use rsp::{RspCase, RspVerdict};
 pub use rsp_crossing::{pchip_eval, RspCheck2ndCrossing, RSP_CHECK_2ND_DECL};
+pub use rsp_gyre::{apply_gyre_modes, GyreModeData, RspGyre};
 pub use stops::{
     has_ignited, rcrb_nzhi, signed_log, wd_aic_test, CburnInward,
     CepheidBlueLoop, InertPartStop, NovaBurst, RcrbStar, ShockStop, WdAic,
@@ -74,6 +80,12 @@ pub fn hooks_for(
     if let Some(h) = rsp::for_case(case, values)? {
         return Ok(Some(h));
     }
+    if case == "rsp_gyre" {
+        return Ok(Some(Box::new(RspGyre::from_values(values)?)));
+    }
+    if case == "make_co_wd" {
+        return Ok(Some(Box::new(MakeCoWd::from_values(values)?)));
+    }
     if case == "make_env" {
         return Ok(Some(Box::new(MakeEnv::from_values(values)?)));
     }
@@ -99,7 +111,7 @@ pub fn hooks_for(
 }
 
 /// The cases with hooks that run, by test-suite directory name.
-pub const HOOKED: [&str; 26] = [
+pub const HOOKED: [&str; 30] = [
     "c13_pocket",
     "hse_riemann",
     "wd_aic",
@@ -108,9 +120,12 @@ pub const HOOKED: [&str; 26] = [
     "make_o_ne_wd",
     "12M_pre_ms_to_core_collapse",
     "20M_pre_ms_to_core_collapse",
+    "zams_to_cc_80",
+    "make_pre_ccsn_13bvn",
     "split_burn_big_net",
     "R_CrB_star",
     "check_redo",
+    "make_co_wd",
     "make_env",
     "make_sdb",
     "conserve_angular_momentum",
@@ -126,6 +141,7 @@ pub const HOOKED: [&str; 26] = [
     "check_pulse_atm",
     "rsp_save_and_load_file",
     "rsp_check_2nd_crossing",
+    "rsp_gyre",
 ];
 
 struct Unset;

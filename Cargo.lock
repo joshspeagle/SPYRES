@@ -977,6 +977,7 @@ dependencies = [
  "spyres-chem",
  "spyres-const",
  "spyres-eos",
+ "spyres-interp1d",
  "spyres-kap",
  "spyres-math",
  "spyres-mtx",

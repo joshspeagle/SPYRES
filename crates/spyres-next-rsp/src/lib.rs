@@ -20,5 +20,6 @@ pub mod lina;
 pub mod micro;
 pub mod mod_io;
 pub mod params;
+pub mod pulse_gyre;
 pub mod state;
 pub mod stats;

@@ -85,6 +85,7 @@ trait Control {
 /// for one of them is refused, as Fortran's namelist read refuses it.
 const INTEGER_CONTROLS: &[&str] = &[
     "retry_hold",
+    "neg_mass_fraction_hold",
     "solver_iters_timestep_limit",
     "gold_solver_iters_timestep_limit",
     "burn_steps_limit",
@@ -306,6 +307,7 @@ controls! {
     force_timestep: f64 = 0.0;
     timestep_factor_for_retries: f64 = 0.5;
     retry_hold: f64 = 1.0;
+    neg_mass_fraction_hold: f64 = 2.0;
     never_skip_hard_limits: bool = true;
     relax_hard_limits_after_retry: bool = false;
     timestep_dt_factor: f64 = 0.9;

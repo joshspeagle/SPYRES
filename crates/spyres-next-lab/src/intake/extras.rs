@@ -48,6 +48,15 @@ pub const TEMPLATE_SHA256: [&str; 15] = [
     "e75a16c516bb9d30b6745fbf34f5459ff6e230af4c40495a78e99bc9d2922cb8",
 ];
 
+/// SHA-256 of the two template `run_star_extras.f90` of MESA `26.4.1`'s
+/// binary test suite, read by hand like [`TEMPLATE_SHA256`]: every hook
+/// returns `keep_going` or nothing, and no column is added. They differ
+/// only in blank space.
+pub const BINARY_TEMPLATE_SHA256: [&str; 2] = [
+    "8d734038765c688f0dffc7c25f0c22c2efcb45b0e844664e4c3aa17b6136aa32",
+    "ad6d4cfaf0b357b1ba1689a3364b532160d3dad464613e2ade86f5a145a213a8",
+];
+
 /// The case's extras file and the case-local files it includes, as read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExtrasFiles {
@@ -224,7 +233,9 @@ pub(super) fn gate_lines(header: &Path) -> Vec<Line> {
         }
     };
     let source = files.main.display().to_string();
-    let class = if TEMPLATE_SHA256.contains(&files.digest.as_str()) {
+    let class = if TEMPLATE_SHA256.contains(&files.digest.as_str())
+        || BINARY_TEMPLATE_SHA256.contains(&files.digest.as_str())
+    {
         Class::Honoured(
             "MESA's template extras: they do nothing the run lacks".to_owned(),
         )

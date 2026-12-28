@@ -9,6 +9,7 @@
 
 use std::sync::Arc;
 
+use spyres_math::{exp, log};
 use spyres_next_engine::state::{SpeciesMajor, State};
 use spyres_next_num::{CostCounters, Exact};
 use spyres_next_star::compose::Composer;
@@ -26,9 +27,9 @@ fn cell(t: f64, rho: f64, x: [f64; N_SPECIES]) -> State {
     }
     State {
         dm: vec![1e30],
-        ln_rho: vec![rho.ln()],
-        ln_t: vec![t.ln()],
-        ln_r: vec![1e10_f64.ln()],
+        ln_rho: vec![log(rho)],
+        ln_t: vec![log(t)],
+        ln_r: vec![log(1e10_f64)],
         lum: vec![1e33],
         x: xs,
         dt: 1.0,
@@ -99,10 +100,10 @@ fn a_network_failure_at_a_predicted_state_is_recoverable_and_at_the_start_fatal(
     c.advance::<Exact>(&mut s0, &[0.0, 0.0], 1e13, &mut work)
         .expect("a sane first step");
     let (up_t, up_r) = (
-        (5.4e23_f64 / 1.5e7).ln() / 16.0,
-        (2.1e27_f64 / 80.0).ln() / 16.0,
+        log(5.4e23_f64 / 1.5e7) / 16.0,
+        log(2.1e27_f64 / 80.0) / 16.0,
     );
-    let mut s1 = burning_cell(1.5e7 * up_t.exp(), 80.0 * up_r.exp(), 2e15);
+    let mut s1 = burning_cell(1.5e7 * exp(up_t), 80.0 * exp(up_r), 2e15);
     match c.advance::<Exact>(&mut s1, &[0.0, 0.0], 1.5e16, &mut work) {
         Err(EngineError::Solve(e)) => assert!(e.is_recoverable(), "{e:?}"),
         other => panic!("expected a recoverable failure, got {other:?}"),

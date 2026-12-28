@@ -1339,7 +1339,6 @@ fn the_evolve_and_solver_controls_are_classed_by_what_mesa_and_the_engine_do() {
         "corr_param_factor",
         "retry_limit",
         "redo_limit",
-        "neg_mass_fraction_hold",
     ] {
         assert!(
             matches!(class(&c, name), Class::Shortcut(_)),
@@ -1348,6 +1347,12 @@ fn the_evolve_and_solver_controls_are_classed_by_what_mesa_and_the_engine_do() {
         );
     }
     assert!(!c.report.refused_keys().contains("retry_limit"));
+    // The hold after a retry for a negative mass fraction is a step limit,
+    // at its default and as set below (evolve.f90:2269-2272).
+    assert!(matches!(
+        class(&c, "neg_mass_fraction_hold"),
+        Class::Honoured(_)
+    ));
     // MESA's smallest step is the engine's, at its default and as set.
     assert!(matches!(
         class(&c, "min_timestep_limit"),
@@ -1358,11 +1363,12 @@ fn the_evolve_and_solver_controls_are_classed_by_what_mesa_and_the_engine_do() {
     let s = scratch_case(
         "evolve_set",
         "  retry_limit = 50\n  max_age_in_days = 10\n  \
-         min_timestep_limit = 1d-20\n",
+         neg_mass_fraction_hold = 3\n  min_timestep_limit = 1d-20\n",
     );
     let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
     let refused = c.report.refused_keys();
     assert!(refused.contains("retry_limit"), "{refused:?}");
+    assert!(!refused.contains("neg_mass_fraction_hold"), "{refused:?}");
     // The age limit is a stop of the table, with MESA's step clip.
     assert!(!refused.contains("max_age_in_days"), "{refused:?}");
     assert_eq!(c.config.stops.conditions().len(), 1);
