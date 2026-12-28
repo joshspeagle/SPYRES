@@ -1183,10 +1183,40 @@ fn run_rsp(
                     return Ok(());
                 }
             }
-            (
-                RspRunner::with_shared_micro(rsp.params.clone(), micro)?,
-                rsp.net_name.clone(),
-            )
+            let runner = match hooks.as_deref_mut() {
+                Some(h) if h.uses_rsp_linear_analysis() => {
+                    RspRunner::with_shared_micro_and_linear_analysis(
+                        rsp.params.clone(),
+                        micro,
+                        Some(
+                            |st: &spyres_next_rsp::state::RspState,
+                             m: &RspMicro,
+                             p: &spyres_next_rsp::params::RspParams| {
+                                let pulse =
+                                    spyres_next_rsp::pulse_gyre::export_gyre_pulse_data(
+                                        st, m,
+                                    )?;
+                                let req =
+                                    spyres_next_star::hooks::RspLinearAnalysisRequest {
+                                        case_dir: inlist_dir,
+                                        out_dir: out,
+                                        nz: st.nz,
+                                        global_data: &pulse.global_data,
+                                        point_data: &pulse.point_data,
+                                        schema: pulse.schema,
+                                        mode_for_setting_periodlin: p
+                                            .mode_for_setting_periodlin,
+                                    };
+                                h.rsp_linear_analysis(&req).map_err(
+                                    spyres_next_rsp::envelope::EnvelopeError::InvalidInput,
+                                )
+                            },
+                        ),
+                    )?
+                }
+                _ => RspRunner::with_shared_micro(rsp.params.clone(), micro)?,
+            };
+            (runner, rsp.net_name.clone())
         }
         RspStartMode::Load(path) => {
             let mod_data = read_rsp_mod(path)?;

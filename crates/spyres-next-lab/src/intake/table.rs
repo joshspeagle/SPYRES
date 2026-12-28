@@ -3436,6 +3436,15 @@ fn classify_rsp(group: &str, name: &str, v: &dyn Values) -> Option<Class> {
                 "use_other_rsp_linear_analysis (GYRE) is not implemented in spyres-next-rsp",
             ))
         }
+        ("controls", "calculate_brunt_n2")
+            if rsp_on && flag(get(name)) == Some(true) =>
+        {
+            Some(Class::Honoured(
+                "computes homogeneous brunt_N2 for GYRE pulsation export \
+                 (spyres_next_rsp::pulse_gyre)"
+                    .to_owned(),
+            ))
+        }
         ("controls", "rsp_use_atm_grey_with_kap_for_psurf") if rsp_on => {
             match flag(get(name)) {
                 Some(true) => Some(refused(

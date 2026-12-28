@@ -88,14 +88,10 @@ fn reads(line: &str, name: &str) -> bool {
 #[test]
 fn each_declaration_is_for_the_case_s_own_extras_file() {
     for (case, d) in all() {
-        let bytes =
-            std::fs::read(case_dir(case).join("src/run_star_extras.f90"))
+        let digest =
+            spyres_next_lab::intake::extras::extras_digest(&case_dir(case))
                 .unwrap();
-        assert_eq!(
-            spyres_next_lab::sha256::hex_digest(&bytes),
-            d.extras_sha256,
-            "{case}"
-        );
+        assert_eq!(digest, d.extras_sha256, "{case}");
     }
 }
 
@@ -349,7 +345,7 @@ fn every_other_switch_the_case_turns_on_is_declared_as_its_extras_point_it() {
             }
         }
     }
-    assert_eq!(hooked, 4);
+    assert_eq!(hooked, 5);
     // The scan finds a pointer where upstream has one.
     let text = std::fs::read_to_string(
         case_dir("12M_pre_ms_to_core_collapse").join("src/run_star_extras.f90"),

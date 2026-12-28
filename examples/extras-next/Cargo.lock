@@ -258,7 +258,9 @@ name = "spyres-extras-next"
 version = "0.1.0"
 dependencies = [
  "spyres-chem",
+ "spyres-const",
  "spyres-examples-extras",
+ "spyres-gyre",
  "spyres-next-engine",
  "spyres-next-lab",
  "spyres-next-num",
@@ -500,6 +502,7 @@ dependencies = [
  "spyres-chem",
  "spyres-const",
  "spyres-eos",
+ "spyres-interp1d",
  "spyres-kap",
  "spyres-math",
  "spyres-mtx",

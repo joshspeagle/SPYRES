@@ -5,7 +5,8 @@
 use std::path::PathBuf;
 
 use spyres_extras_next::{
-    pchip_eval, CaseValues, RspCase, RspCheck2ndCrossing, RspVerdict,
+    apply_gyre_modes, pchip_eval, CaseValues, GyreModeData, RspCase,
+    RspCheck2ndCrossing, RspGyre, RspVerdict,
 };
 use spyres_next_lab::intake::{extras, CaseConfig, Class};
 use spyres_next_star::hooks::StarHooks;
@@ -289,4 +290,66 @@ fn rsp_check_2nd_crossing_declaration_and_pchip_interpolation() {
         (4979.417..5079.653).contains(&r_red),
         "red edge out of bracket: {r_red}"
     );
+}
+
+#[test]
+fn rsp_gyre_declaration_clears_intake_and_applies_modes() {
+    let hdr = case_dir("rsp_gyre").join("inlist_rsp_gyre_header");
+    let mut c = CaseConfig::read(&hdr, &inputs()).unwrap();
+    assert!(c.report.refused_keys().contains(extras::KEY));
+    assert!(c
+        .report
+        .refused_keys()
+        .contains("use_other_rsp_linear_analysis"));
+    let vals =
+        StaticVals(&[("x_integer_ctrl(1)", "10"), ("x_ctrl(1)", "1.49298d0")]);
+    let hook = RspGyre::from_values(&vals).unwrap();
+    c.apply_declaration(hook.declaration()).unwrap();
+    assert!(
+        c.report.refused_keys().is_empty(),
+        "rsp_gyre refused={:?}",
+        c.report.refused_keys()
+    );
+    assert!(hook.uses_rsp_linear_analysis());
+    let good = hook
+        .rsp_verdict(1.493, Some(1.492_98), -1.0e-8)
+        .expect("rsp_gyre verdict");
+    assert!(good.starts_with("good match for period "), "{good}");
+
+    let out_dir = std::env::temp_dir()
+        .join(format!("spyres-rsp-gyre-test-{}", std::process::id()));
+    std::fs::create_dir_all(&out_dir).unwrap();
+    let mode = |n_pg: i32, freq: f64, xi: Vec<f64>| GyreModeData {
+        n_pg,
+        freq_re: freq,
+        x: vec![0.25, 0.5, 0.75, 1.0],
+        xi_r: xi.into_iter().map(|v| (v, 0.0)).collect(),
+        xi_h: vec![(0.0, 0.0); 4],
+        dw_dx: vec![0.0; 4],
+    };
+    let modes = [
+        mode(1, 0.5, vec![0.1, 0.2, 0.4, 1.0]),
+        mode(2, 1.0, vec![0.1, -0.1, 0.3, 1.0]),
+    ];
+    // `velkm = 0` keeps velocities strictly zero and picks `mode_idx = 1`.
+    let (v0, p0) =
+        apply_gyre_modes(5, 1, 0.0, 0.0, 0.0, &modes, &out_dir).unwrap();
+    assert_eq!(v0, vec![0.0; 5]);
+    assert!((p0 - 1.0).abs() < 1.0e-15);
+    assert!(out_dir.join("eigfunc.1.dat").is_file());
+    assert!(out_dir.join("eigfunc.2.dat").is_file());
+
+    // Non-zero kick scales surface velocity to `1e5 * velkm` cm/s.
+    let (v1, p1) =
+        apply_gyre_modes(5, 0, 0.0, 0.0, 2.0, &modes, &out_dir).unwrap();
+    assert!((p1 - 2.0).abs() < 1.0e-15);
+    assert!((v1[0] - 2.0e5).abs() < 1.0e-9);
+    assert!((v1[1] - 2.0e5).abs() < 1.0e-9);
+
+    // `n_pg < 1` fails cleanly (#169).
+    let bad = [mode(0, 0.5, vec![0.1, 0.2, 0.4, 1.0])];
+    let err =
+        apply_gyre_modes(5, 0, 0.0, 0.0, 0.0, &bad, &out_dir).unwrap_err();
+    assert!(err.contains("n_pg=0"), "{err}");
+    let _ = std::fs::remove_dir_all(&out_dir);
 }

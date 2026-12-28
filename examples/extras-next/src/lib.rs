@@ -23,6 +23,7 @@ mod redo;
 mod rotation;
 mod rsp;
 mod rsp_crossing;
+mod rsp_gyre;
 mod stops;
 mod t_tau_gradr;
 
@@ -40,6 +41,7 @@ pub use redo::CheckRedo;
 pub use rotation::{conserve_j_check, ConserveAngularMomentum};
 pub use rsp::{RspCase, RspVerdict};
 pub use rsp_crossing::{pchip_eval, RspCheck2ndCrossing, RSP_CHECK_2ND_DECL};
+pub use rsp_gyre::{apply_gyre_modes, GyreModeData, RspGyre};
 pub use stops::{
     has_ignited, rcrb_nzhi, signed_log, wd_aic_test, CburnInward,
     CepheidBlueLoop, InertPartStop, NovaBurst, RcrbStar, ShockStop, WdAic,
@@ -74,6 +76,9 @@ pub fn hooks_for(
     if let Some(h) = rsp::for_case(case, values)? {
         return Ok(Some(h));
     }
+    if case == "rsp_gyre" {
+        return Ok(Some(Box::new(RspGyre::from_values(values)?)));
+    }
     if case == "make_env" {
         return Ok(Some(Box::new(MakeEnv::from_values(values)?)));
     }
@@ -99,7 +104,7 @@ pub fn hooks_for(
 }
 
 /// The cases with hooks that run, by test-suite directory name.
-pub const HOOKED: [&str; 26] = [
+pub const HOOKED: [&str; 27] = [
     "c13_pocket",
     "hse_riemann",
     "wd_aic",
@@ -126,6 +131,7 @@ pub const HOOKED: [&str; 26] = [
     "check_pulse_atm",
     "rsp_save_and_load_file",
     "rsp_check_2nd_crossing",
+    "rsp_gyre",
 ];
 
 struct Unset;
