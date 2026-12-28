@@ -311,6 +311,10 @@ const EARLY_FIRST_PASS_TOL: f64 = 1.0e-3;
 /// first iteration.
 const EARLY_FIRST_PASS_MAX_CORR: f64 = 0.1;
 
+/// A scaled residual above 1 means the equations are not met even roughly,
+/// so it is a natural line and not a tuned one.
+const EARLY_FIRST_PASS_MAX_RMS: f64 = 1.0;
+
 /// Consecutive worsening transitions (`step_fraction` strictly falling and
 /// residual RMS strictly rising) that abort a failing solve immediately.
 const WORSENING_STREAK_LIMIT: u32 = 3;
@@ -740,11 +744,12 @@ where
                     }
                 }
             }
-            let rms_now = if backtrack.is_some() || *rule1_abort {
-                Some(rms_rows(system.layout(), f))
-            } else {
-                None
-            };
+            let rms_now =
+                if backtrack.is_some() || *rule1_abort || *early_first_pass {
+                    Some(rms_rows(system.layout(), f))
+                } else {
+                    None
+                };
             if backtrack.is_some() {
                 let rms = rms_now.expect("computed above");
                 last_rms = Some(rms);
@@ -854,8 +859,12 @@ where
                 }
                 Verdict::Continue => {
                     if *early_first_pass
+                        && !*in_second_attempt
                         && has_later_structure
-                        && should_stop_first_pass_early(&record)
+                        && should_stop_first_pass_early(
+                            &record,
+                            rms_now.expect("computed above"),
+                        )
                     {
                         *last_stopped_early = true;
                         return Ok(NewtonOutcome {
@@ -976,13 +985,19 @@ where
 }
 
 /// First-pass early-stop predicate: requires `step_fraction == 1.0`, finite
-/// `norm <= 0.1`, and finite predicted next correction `<= 1.0e-3`. Any
-/// non-finite `norm`, contraction `q`, or prediction refuses early stop.
-fn should_stop_first_pass_early(rec: &IterationRecord) -> bool {
+/// `norm <= 0.1`, finite `residual_rms <= 1.0`, and finite predicted next
+/// correction `<= 1.0e-3`. Any non-finite `norm`, `residual_rms`, contraction
+/// `q`, or prediction refuses early stop.
+fn should_stop_first_pass_early(
+    rec: &IterationRecord,
+    residual_rms: f64,
+) -> bool {
     let c = rec.correction_norm;
     if rec.step_fraction != 1.0
         || !c.is_finite()
         || c > EARLY_FIRST_PASS_MAX_CORR
+        || !residual_rms.is_finite()
+        || residual_rms > EARLY_FIRST_PASS_MAX_RMS
     {
         return false;
     }
@@ -1770,60 +1785,82 @@ mod tests {
 
     #[test]
     fn pass1_does_not_stop_early_when_predicted_correction_exceeds_limit() {
-        assert!(!should_stop_first_pass_early(&rec(1, 2.0e-3, None, 1.0)));
-        assert!(!should_stop_first_pass_early(&rec(
-            2,
-            5.0e-2,
-            Some(0.4),
-            1.0
-        )));
-        assert!(!should_stop_first_pass_early(&rec(
-            2,
-            2.0e-3,
-            Some(0.6),
-            1.0
-        )));
-        assert!(!should_stop_first_pass_early(&rec(2, 0.2, Some(0.01), 1.0)));
-        assert!(!should_stop_first_pass_early(&rec(
-            2,
-            1.0e-4,
-            Some(0.01),
-            0.5
-        )));
+        assert!(!should_stop_first_pass_early(
+            &rec(1, 2.0e-3, None, 1.0),
+            0.0
+        ));
+        assert!(!should_stop_first_pass_early(
+            &rec(2, 5.0e-2, Some(0.4), 1.0),
+            0.0
+        ));
+        assert!(!should_stop_first_pass_early(
+            &rec(2, 2.0e-3, Some(0.6), 1.0),
+            0.0
+        ));
+        assert!(!should_stop_first_pass_early(
+            &rec(2, 0.2, Some(0.01), 1.0),
+            0.0
+        ));
+        assert!(!should_stop_first_pass_early(
+            &rec(2, 1.0e-4, Some(0.01), 0.5),
+            0.0
+        ));
     }
 
     #[test]
     fn pass1_does_not_stop_early_when_prediction_is_non_finite() {
-        assert!(!should_stop_first_pass_early(&rec(1, f64::NAN, None, 1.0)));
-        assert!(!should_stop_first_pass_early(&rec(
-            1,
-            f64::INFINITY,
-            None,
+        assert!(!should_stop_first_pass_early(
+            &rec(1, f64::NAN, None, 1.0),
+            0.0
+        ));
+        assert!(!should_stop_first_pass_early(
+            &rec(1, f64::INFINITY, None, 1.0),
+            0.0
+        ));
+        assert!(!should_stop_first_pass_early(
+            &rec(2, 1.0e-4, Some(f64::NAN), 1.0),
+            0.0
+        ));
+        assert!(!should_stop_first_pass_early(
+            &rec(2, 1.0e-4, Some(f64::INFINITY), 1.0),
+            0.0
+        ));
+    }
+
+    #[test]
+    fn pass1_early_stop_allows_residual_rms_at_one() {
+        assert!(should_stop_first_pass_early(
+            &rec(1, 5.0e-4, None, 1.0),
             1.0
-        )));
-        assert!(!should_stop_first_pass_early(&rec(
-            2,
-            1.0e-4,
-            Some(f64::NAN),
-            1.0
-        )));
-        assert!(!should_stop_first_pass_early(&rec(
-            2,
-            1.0e-4,
-            Some(f64::INFINITY),
-            1.0
-        )));
+        ));
+    }
+
+    #[test]
+    fn pass1_early_stop_refuses_residual_rms_above_one_or_non_finite() {
+        assert!(!should_stop_first_pass_early(
+            &rec(1, 5.0e-4, None, 1.0),
+            1.0001
+        ));
+        assert!(!should_stop_first_pass_early(
+            &rec(1, 5.0e-4, None, 1.0),
+            f64::NAN
+        ));
+        assert!(!should_stop_first_pass_early(
+            &rec(1, 5.0e-4, None, 1.0),
+            f64::INFINITY
+        ));
     }
 
     #[test]
     fn pass1_stops_early_within_limit_and_zeros_newton_term() {
-        assert!(should_stop_first_pass_early(&rec(1, 5.0e-4, None, 1.0)));
-        assert!(should_stop_first_pass_early(&rec(
-            2,
-            1.6e-2,
-            Some(0.05),
-            1.0
-        )));
+        assert!(should_stop_first_pass_early(
+            &rec(1, 5.0e-4, None, 1.0),
+            0.0
+        ));
+        assert!(should_stop_first_pass_early(
+            &rec(2, 1.6e-2, Some(0.05), 1.0),
+            0.0
+        ));
         let mut n = ModularNewton::new(TolStop(1e-12), Always, NoLimit, 20)
             .with_early_first_pass(true);
         n.solve_context(true);

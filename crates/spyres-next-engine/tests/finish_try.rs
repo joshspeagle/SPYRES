@@ -758,3 +758,127 @@ fn early_stopped_pass_one_runs_pass_two_even_when_skip_structure_is_true() {
     let _ = e_ref.step().expect("reference step");
     assert_eq!(bits(e.state()), bits(e_ref.state()));
 }
+
+/// Termination test that records the last correction norm for comparison.
+#[derive(Debug, Default)]
+struct NormTol {
+    last: f64,
+}
+
+impl spyres_next_engine::newton::Termination for NormTol {
+    fn check(
+        &mut self,
+        record: &spyres_next_engine::newton::IterationRecord,
+        tol: f64,
+    ) -> spyres_next_engine::newton::Verdict {
+        self.last = record.correction_norm;
+        if record.correction_norm <= tol {
+            spyres_next_engine::newton::Verdict::Converged
+        } else {
+            spyres_next_engine::newton::Verdict::Continue
+        }
+    }
+
+    fn remaining_error(&self) -> f64 {
+        self.last
+    }
+}
+
+/// Fails its first attempt recoverably, then presents `f(x) = x^2 - 1`
+/// on the second attempt after `restart()`. From `x = 1.15`, iteration 2
+/// satisfies `should_stop_first_pass_early` while still above `1e-12`.
+struct FailFirstAttemptQuad {
+    restarted: bool,
+}
+
+impl spyres_next_engine::newton::NonlinearSystem for FailFirstAttemptQuad {
+    fn layout(&self) -> &spyres_next_engine::state::Layout {
+        static L: std::sync::OnceLock<spyres_next_engine::state::Layout> =
+            std::sync::OnceLock::new();
+        L.get_or_init(|| {
+            let mut b = LayoutBuilder::default();
+            b.push(spyres_next_engine::state::VarClass::Structure(
+                spyres_next_engine::state::StructVar::LnT,
+            ))
+            .expect("push");
+            b.build(|n| n)
+        })
+    }
+
+    fn restart(&mut self) {
+        self.restarted = true;
+    }
+
+    fn n_zones(&self) -> usize {
+        1
+    }
+
+    fn evaluate(
+        &mut self,
+        x: &[f64],
+        _zones: &spyres_next_engine::newton::ZoneSet,
+        f: &mut [f64],
+        jac: Option<&mut BlockTridiagonal>,
+        _work: &mut CostCounters,
+    ) -> Result<(), SolveError> {
+        if !self.restarted {
+            return Err(SolveError::NotConverged { iterations: 1 });
+        }
+        f[0] = x[0] * x[0] - 1.0;
+        if let Some(j) = jac {
+            j.diag[0] = 2.0 * x[0];
+        }
+        Ok(())
+    }
+
+    fn weights(&self, _x: &[f64], w: &mut [f64]) {
+        w[0] = 1.0;
+    }
+}
+
+/// A solve that needed the second attempt is hard and must not exit via
+/// first-pass early stop; it matches early-stop OFF bit for bit.
+#[test]
+fn second_attempt_ignores_early_first_pass_and_matches_off_bit_for_bit() {
+    use spyres_next_engine::newton::Newton;
+
+    let mut n =
+        ModularNewton::new(NormTol::default(), AlwaysRefresh, FullStep, 20)
+            .with_second_attempt(Some(2.0))
+            .with_early_first_pass(true);
+    n.solve_context(true);
+    let mut sys = FailFirstAttemptQuad { restarted: false };
+    let mut x = vec![1.15];
+    let mut w = CostCounters::default();
+    let out = n
+        .solve(&mut sys, &mut DiagonalSolver, &mut x, 1e-12, &mut w)
+        .expect("second attempt converges to full tolerance");
+
+    let mut n_ref =
+        ModularNewton::new(NormTol::default(), AlwaysRefresh, FullStep, 20)
+            .with_second_attempt(Some(2.0))
+            .with_early_first_pass(false);
+    n_ref.solve_context(true);
+    let mut sys_ref = FailFirstAttemptQuad { restarted: false };
+    let mut x_ref = vec![1.15];
+    let mut w_ref = CostCounters::default();
+    let out_ref = n_ref
+        .solve(
+            &mut sys_ref,
+            &mut DiagonalSolver,
+            &mut x_ref,
+            1e-12,
+            &mut w_ref,
+        )
+        .expect("reference converges");
+
+    assert!(!n.last_stopped_early());
+    assert_eq!(n.take_second_attempts(), (1, 1));
+    assert_eq!(n_ref.take_second_attempts(), (1, 1));
+    assert!(out.iterations > 2, "got {} iters", out.iterations);
+    assert_eq!(out, out_ref);
+    assert_eq!(x[0].to_bits(), x_ref[0].to_bits());
+    assert_eq!(w.iterations, w_ref.iterations);
+    assert_eq!(w.residuals, w_ref.residuals);
+    assert_eq!(w.jacobians, w_ref.jacobians);
+}
