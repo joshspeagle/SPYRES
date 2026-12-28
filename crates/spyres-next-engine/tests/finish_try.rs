@@ -589,3 +589,172 @@ fn a_try_that_skips_its_first_structure_solve_is_refused() {
     let err = run(true).expect_err("the first structure solve was skipped");
     assert!(format!("{err}").contains("first structure"), "{err}");
 }
+
+#[derive(Debug)]
+struct EarlyStopOnceNewton {
+    inner: NoopNewton,
+    ctx_later: bool,
+    stopped_early: bool,
+    solves: Rc<RefCell<Vec<bool>>>,
+}
+
+impl Component for EarlyStopOnceNewton {
+    fn name(&self) -> &'static str {
+        "early-stop-once"
+    }
+}
+
+impl spyres_next_engine::newton::Newton<DiagonalSolver>
+    for EarlyStopOnceNewton
+{
+    fn solve<S: spyres_next_engine::newton::NonlinearSystem>(
+        &mut self,
+        system: &mut S,
+        linear: &mut DiagonalSolver,
+        x: &mut [f64],
+        tol: f64,
+        work: &mut CostCounters,
+    ) -> Result<spyres_next_engine::newton::NewtonOutcome, SolveError> {
+        let first = self.solves.borrow().is_empty();
+        self.solves.borrow_mut().push(self.ctx_later);
+        self.ctx_later = false;
+        if first {
+            self.stopped_early = true;
+            work.record(spyres_next_num::WorkEvent::Iteration, 1);
+            return Ok(spyres_next_engine::newton::NewtonOutcome {
+                iterations: 1,
+                error: EstimatorTerm::zero(ErrorSource::Newton),
+                eval_backoffs: 0,
+            });
+        }
+        self.stopped_early = false;
+        self.inner.solve(system, linear, x, tol, work)
+    }
+
+    fn invalidate(&mut self) {
+        self.inner.invalidate();
+    }
+
+    fn solve_context(&mut self, has_later_structure: bool) {
+        self.ctx_later = has_later_structure;
+    }
+
+    fn last_stopped_early(&self) -> bool {
+        self.stopped_early
+    }
+}
+
+#[derive(Debug)]
+struct EarlyStopRecipe;
+
+impl Recipe<Exact> for EarlyStopRecipe {
+    const NAME: &'static str = "early-stop";
+    type Eos = Cached<Noop<EosOut>>;
+    type Opacity = Noop<KapOut>;
+    type Neutrino = Noop<NeuOut>;
+    type Physics = ProbePhysics;
+    type Mesh = FixedMesh;
+    type Integrator = BackwardEuler;
+    type Controller = KeepStep;
+    type Limits = NoLimits;
+    type Events = NoEvents;
+    type Linear = DiagonalSolver;
+    type Newton = EarlyStopOnceNewton;
+    type Splitting = Passes;
+    type Burn = NoBurn;
+    type Transport = Skip;
+}
+
+/// Fault (1) guard: when pass 1 exits via first-pass early stop, pass 2 is
+/// NOT skipped even if `skip_structure()` returns `true`, so the accepted
+/// state comes from a full-tolerance solve.
+#[test]
+fn early_stopped_pass_one_runs_pass_two_even_when_skip_structure_is_true() {
+    let stage = |op| SplitStage { op, fraction: 1.0 };
+    let solves = Rc::new(RefCell::new(Vec::new()));
+    let c = Components {
+        eos: Cached::default(),
+        opacity: Noop::default(),
+        neutrino: Noop::default(),
+        physics: ProbePhysics {
+            write: Write::Nothing,
+            seen: Rc::new(RefCell::new(Seen::default())),
+        },
+        mesh: FixedMesh,
+        integrator: BackwardEuler,
+        controller: KeepStep::new(0),
+        limits: NoLimits,
+        events: NoEvents,
+        linear: DiagonalSolver,
+        newton: EarlyStopOnceNewton {
+            inner: ModularNewton::new(
+                OneIteration,
+                AlwaysRefresh,
+                FullStep,
+                10,
+            ),
+            ctx_later: false,
+            stopped_early: false,
+            solves: Rc::clone(&solves),
+        },
+        splitting: Passes(vec![
+            stage(SplitOp::Transport),
+            stage(SplitOp::Structure),
+            stage(SplitOp::Transport),
+            stage(SplitOp::Structure),
+        ]),
+        burn: NoBurn::default(),
+        transport: Skip {
+            first: false,
+            calls: 0,
+        },
+    };
+    let mut start = initial_state();
+    start.dt = DT;
+    let mut e: Engine<Exact, EarlyStopRecipe, NoExtras> =
+        Engine::new(c, NoExtras, start, settings(SpeedPreset::Full, shares()))
+            .expect("the early-stop recipe builds");
+    let _ = e.step().expect("step succeeds via second structure solve");
+    assert_eq!(solves.borrow().as_slice(), &[true, false]);
+    assert_eq!(e.work().iterations, 2);
+
+    // Compare final state against a normal single full-tolerance solve.
+    let c_ref = Components {
+        eos: Cached::default(),
+        opacity: Noop::default(),
+        neutrino: Noop::default(),
+        physics: ProbePhysics {
+            write: Write::Nothing,
+            seen: Rc::new(RefCell::new(Seen::default())),
+        },
+        mesh: FixedMesh,
+        integrator: BackwardEuler,
+        controller: KeepStep::new(0),
+        limits: NoLimits,
+        events: NoEvents,
+        linear: DiagonalSolver,
+        newton: ModularNewton::new(OneIteration, AlwaysRefresh, FullStep, 10),
+        splitting: Passes(vec![
+            stage(SplitOp::Transport),
+            stage(SplitOp::Structure),
+            stage(SplitOp::Transport),
+            stage(SplitOp::Structure),
+        ]),
+        burn: NoBurn::default(),
+        transport: Skip {
+            first: false,
+            calls: 0,
+        },
+    };
+    let mut start_ref = initial_state();
+    start_ref.dt = DT;
+    let mut e_ref: Engine<Exact, SkipRecipe, NoExtras> = Engine::new(
+        c_ref,
+        NoExtras,
+        start_ref,
+        settings(SpeedPreset::Full, shares()),
+    )
+    .expect("the skip recipe builds");
+    let _ = e_ref.step().expect("reference step");
+    assert_eq!(bits(e.state()), bits(e_ref.state()));
+}
