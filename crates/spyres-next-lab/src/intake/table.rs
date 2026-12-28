@@ -1088,7 +1088,6 @@ const AT_DEFAULT_REASONS: &[(&str, &str)] = &[
     ("mlt_gradt_fraction", "acts only between 0 and 1 (turb_info.f90:237)"),
     ("smooth_outer_xa_big", "acts only with both smooth_outer_xa values positive (adjust_mass.f90:480)"),
     ("smooth_outer_xa_small", "acts only with both smooth_outer_xa values positive (adjust_mass.f90:480)"),
-    ("drag_coefficient", "acts only when positive (hydro_energy.f90:285, 294)"),
     // Bounds no finite state reaches.
     ("max_abs_eps_nuc", "clips |eps_nuc| above 1e99 erg/g/s (net.f90:311)"),
     ("max_conv_vel_div_csound", "caps the convective velocity at 1e99 times the sound speed (turb_support.f90:273)"),

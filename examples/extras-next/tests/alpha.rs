@@ -105,3 +105,76 @@ fn both_cases_get_the_rule_from_their_x_ctrl_entries() {
     assert_eq!(h, from_values);
     assert!(HydrogenAlpha::for_case("c13_pocket", [1.0; 3]).is_none());
 }
+
+#[test]
+fn ccsn_cases_clear_to_cc_intake_with_drag_honoured() {
+    use spyres_next_lab::intake::{extras, CaseConfig, Class};
+    struct Vals(&'static str);
+    impl CaseValues for Vals {
+        fn value(&self, name: &str) -> Option<String> {
+            match name {
+                "x_ctrl(21)" => Some(self.0.into()),
+                "x_ctrl(22)" => Some("1.5".into()),
+                "x_ctrl(23)" => Some("0.5".into()),
+                _ => None,
+            }
+        }
+    }
+    let inputs = spyres_utils::resolve_mesa_test_inputs_dir();
+    for (case, alpha_h) in
+        [("zams_to_cc_80", "3.0"), ("make_pre_ccsn_13bvn", "2.0")]
+    {
+        let hdr = inputs
+            .join("star/test_suite")
+            .join(case)
+            .join("inlist_to_cc_header");
+        let mut c = CaseConfig::read(&hdr, &inputs).unwrap();
+        assert!(c.report.refused_keys().contains(extras::KEY), "{case}");
+        let h = hooks_for(case, &Vals(alpha_h)).unwrap().expect(case);
+        c.apply_declaration(h.declaration()).unwrap();
+        assert!(
+            c.config.drag_coefficient > 0.0,
+            "{case}: drag_coefficient should be active"
+        );
+        for key in ["drag_coefficient", "min_q_for_drag"] {
+            assert!(
+                c.report
+                    .lines
+                    .iter()
+                    .any(|l| l.name == key
+                        && matches!(l.class, Class::Honoured(_))),
+                "{case}: {key} should be Honoured"
+            );
+        }
+        assert!(
+            c.report.refused_keys().is_empty(),
+            "{case}: unexpected refusals: {:?}",
+            c.report.refused_keys()
+        );
+        if case == "make_pre_ccsn_13bvn" {
+            for key in [
+                "he_core_boundary_h1_fraction",
+                "co_core_boundary_he4_fraction",
+                "fe_core_boundary_si28_fraction",
+            ] {
+                assert!(
+                    c.report.lines.iter().any(|l| l.name == key
+                        && matches!(l.class, Class::Honoured(_))),
+                    "{case}: {key} should be Honoured"
+                );
+            }
+            assert!(
+                (c.config.report.he_core_boundary_h1_fraction - 0.5).abs()
+                    < 1.0e-12
+            );
+            assert!(
+                (c.config.report.co_core_boundary_he4_fraction - 0.5).abs()
+                    < 1.0e-12
+            );
+            assert!(
+                (c.config.report.fe_core_boundary_si28_fraction - 0.5).abs()
+                    < 1.0e-12
+            );
+        }
+    }
+}

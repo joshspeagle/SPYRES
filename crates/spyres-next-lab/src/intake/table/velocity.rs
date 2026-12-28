@@ -122,12 +122,64 @@ pub(super) fn classify(
                 )
             })
         }
-        ("controls", "min_q_for_drag" | "use_drag_energy") => {
+        ("controls", "drag_coefficient") => {
+            let Some(val) = real(v.get(group, name, 1)) else {
+                return Some(refused(name, "drag_coefficient must be numeric"));
+            };
+            if !val.is_finite() || val < 0.0 {
+                return Some(refused(
+                    name,
+                    "drag_coefficient must be finite and >= 0",
+                ));
+            }
+            cfg.drag_coefficient = val;
+            Some(if val > 0.0 {
+                Class::Honoured(format!(
+                    "face-velocity drag_coefficient = {val} \
+                     (hydro_momentum.f90:424-428, hydro_energy.f90:281-304)"
+                ))
+            } else {
+                Class::Inert(
+                    "acts only when positive (hydro_energy.f90:285, 294)",
+                )
+            })
+        }
+        ("controls", "min_q_for_drag") => {
+            let Some(val) = real(v.get(group, name, 1)) else {
+                return Some(refused(name, "min_q_for_drag must be numeric"));
+            };
+            if !val.is_finite() {
+                return Some(refused(name, "min_q_for_drag must be finite"));
+            }
+            cfg.min_q_for_drag = val;
             let drag = real(v.get(group, "drag_coefficient", 1)).unwrap_or(0.0);
             Some(if drag > 0.0 {
-                refused(name, "drag is not implemented")
+                Class::Honoured(format!(
+                    "face-velocity drag active above q = {val} \
+                     (hydro_momentum.f90:424-428, hydro_energy.f90:284, 293)"
+                ))
             } else {
-                Class::Inert("acts only with drag_coefficient > 0 (hydro_momentum.f90:424-428)")
+                Class::Inert(
+                    "acts only with drag_coefficient > 0 \
+                     (hydro_momentum.f90:424-428)",
+                )
+            })
+        }
+        ("controls", "use_drag_energy") => {
+            let Some(use_e) = flag(v.get(group, name, 1)) else {
+                return Some(refused(name, "use_drag_energy must be logical"));
+            };
+            cfg.use_drag_energy = use_e;
+            let drag = real(v.get(group, "drag_coefficient", 1)).unwrap_or(0.0);
+            Some(if drag > 0.0 {
+                Class::Honoured(format!(
+                    "drag work heating {use_e} (hydro_energy.f90:281-304)"
+                ))
+            } else {
+                Class::Inert(
+                    "acts only with drag_coefficient > 0 \
+                     (hydro_momentum.f90:424-428)",
+                )
             })
         }
         _ => None,

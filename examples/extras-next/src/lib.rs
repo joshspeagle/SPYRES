@@ -99,7 +99,7 @@ pub fn hooks_for(
 }
 
 /// The cases with hooks that run, by test-suite directory name.
-pub const HOOKED: [&str; 26] = [
+pub const HOOKED: [&str; 28] = [
     "c13_pocket",
     "hse_riemann",
     "wd_aic",
@@ -108,6 +108,8 @@ pub const HOOKED: [&str; 26] = [
     "make_o_ne_wd",
     "12M_pre_ms_to_core_collapse",
     "20M_pre_ms_to_core_collapse",
+    "zams_to_cc_80",
+    "make_pre_ccsn_13bvn",
     "split_burn_big_net",
     "R_CrB_star",
     "check_redo",

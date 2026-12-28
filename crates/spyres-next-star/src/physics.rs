@@ -983,6 +983,12 @@ struct VelZone {
     /// rounding of `ln r` (`#2225`); `None` outside a solve, where `v` is
     /// formed from the radii ([`velocity::eliminated`]).
     dln: Option<(f64, f64)>,
+    /// Relative mass coordinate `q` of the outer and inner faces.
+    q: f64,
+    q_in: f64,
+    /// Face-velocity drag settings (`drag_coefficient`, `min_q_for_drag`,
+    /// `use_drag_energy`).
+    drag: velocity::DragConfig,
 }
 
 /// A face's velocity (cm s^-1) from its `ln r` (the iterate's carrier),
@@ -1184,6 +1190,25 @@ fn zone_rows<R: Real, E: Extras>(
     } else {
         extra + c(z.irradiation_heat)
     };
+    // MESA adds `FdotV_drag_energy` to `sources_ad`
+    // (`star/private/hydro_energy.f90:281-304`).
+    let extra = match &z.vel {
+        Some(vz) if vz.drag.active() && vz.drag.use_energy => {
+            let v = face_velocity(own.ln_r, vz.r0, vz.dln.map(|d| d.0), z.dt);
+            let v_in = inn.map_or(c(0.0), |i| {
+                face_velocity(i.ln_r, vz.r0_in, vz.dln.map(|d| d.1), z.dt)
+            });
+            extra
+                + velocity::drag_energy(
+                    (v, vz.q),
+                    (v_in, vz.q_in),
+                    inn.is_some(),
+                    z.dt,
+                    vz.drag,
+                )
+        }
+        _ => extra,
+    };
     let lumin = (own.lum
         - l_in
         - c(z.dm) * (own.eps + extra + eps_grav + c(z.eps_mdot)))
@@ -1225,7 +1250,14 @@ fn zone_rows<R: Real, E: Extras>(
             let accel = z.vel.map(|vz| {
                 let v =
                     face_velocity(own.ln_r, vz.r0, vz.dln.map(|d| d.0), z.dt);
-                velocity::acceleration(v, vz.v0, z.dt, (r, dm_bar))
+                let a_drag = velocity::drag_decel(v, vz.q, z.dt, vz.drag);
+                velocity::acceleration_with_drag(
+                    v,
+                    vz.v0,
+                    a_drag,
+                    z.dt,
+                    (r, dm_bar),
+                )
             });
             let hydro =
                 momentum_row_with(o.ln_p.exp(), p, p_face, dp_hse, accel);
@@ -2236,6 +2268,9 @@ pub struct StarStructure {
     try_eps_mdot: Option<TryEpsMdot>,
     /// Start-of-step face velocity (`v_flag`, `cm s^-1`), saved in `prepare`.
     vel_start: Option<Vec<f64>>,
+    /// Face-velocity drag settings (`drag_coefficient`, `min_q_for_drag`,
+    /// `use_drag_energy`).
+    pub drag: velocity::DragConfig,
 }
 
 /// Try-scoped cache of `prepare_eps_mdot` outputs so Pass 2+ of a corrector
@@ -2488,6 +2523,7 @@ impl StarStructure {
             eps_mdot: Vec::new(),
             try_eps_mdot: None,
             vel_start: None,
+            drag: velocity::DragConfig::default(),
         }
     }
 
@@ -2758,6 +2794,17 @@ impl StarStructure {
             }),
             vel: (!self.v_start.is_empty()).then(|| {
                 let inner = k + 1 < trial.n_zones();
+                let xmstar = self.m_face[0];
+                let q = if self.drag.active() && xmstar > 0.0 {
+                    self.m_face[k] / xmstar
+                } else {
+                    0.0
+                };
+                let q_in = if self.drag.active() && inner && xmstar > 0.0 {
+                    self.m_face[k + 1] / xmstar
+                } else {
+                    0.0
+                };
                 VelZone {
                     r0: self.r_start[k],
                     v0: self.v_start[k],
@@ -2768,6 +2815,9 @@ impl StarStructure {
                     },
                     v0_in: if inner { self.v_start[k + 1] } else { 0.0 },
                     dln: None,
+                    q,
+                    q_in,
+                    drag: self.drag,
                 }
             }),
             dt: ctx_dt,
