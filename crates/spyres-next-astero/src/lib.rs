@@ -42,9 +42,11 @@ pub use driver::{
     astero_max_years_for_timestep, check_sigmas_limits,
     evaluate_sample_with_radial_limit, evaluate_search_limits, run_astero_case,
     run_from_file_case, run_newuoa_case, run_scan_grid_case, run_simplex_case,
-    run_use_first_values_case, validate_supported_controls,
-    verify_expected_mode, AsteroRunOptions, AsteroRunReport, AsteroStepHooks,
-    FreqCheckResult, FreqCheckSpec, OscillationBackend, StepCheckOutcome,
+    run_use_first_values_case, validate_param_names,
+    validate_supported_controls, verify_astero_extras, verify_expected_mode,
+    write_astero_intake, AsteroExtrasDeclaration, AsteroRunOptions,
+    AsteroRunReport, AsteroStepHooks, FreqCheckResult, FreqCheckSpec,
+    OscillationBackend, StepCheckOutcome,
 };
 pub use gyre::{
     build_gyre_model_120, build_gyre_model_for_star,
@@ -58,5 +60,5 @@ pub use sample::{
 };
 pub use search::{
     active_search_params, build_scan_grid_params, run_newuoa_search,
-    run_simplex_search, set_param_by_name,
+    run_simplex_search, set_param_by_name, try_set_param_by_name,
 };

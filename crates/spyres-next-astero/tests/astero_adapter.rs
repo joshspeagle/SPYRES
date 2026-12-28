@@ -946,3 +946,142 @@ fn observable_options_defaults_match_mesa_star_controls() {
     assert_eq!(opts.delta_nu_sun, STAR_DELTA_NU_SUN);
     assert_eq!(opts.teff_sun, STAR_TEFF_SUN_ASTERO);
 }
+
+#[test]
+fn radial_limit_early_out_skips_nonradial_degrees() {
+    let mut ctrl = ctrl_from_namelist(
+        "radial_early_out",
+        "  chi2_seismo_fraction = 0.667\n\
+         chi2_seismo_r_02_fraction = 0.5\n\
+         normalize_chi2_seismo_frequencies = .true.\n\
+         chi2_radial_limit = 30.0\n\
+         nl(0) = 2\n\
+         freq_target(0,1) = 3200.0\n\
+         freq_target(0,2) = 3350.0\n\
+         freq_sigma(0,1) = 1.0\n\
+         freq_sigma(0,2) = 1.0\n\
+         nl(1) = 1\n\
+         freq_target(1,1) = 3275.0\n\
+         freq_sigma(1,1) = 1.0\n\
+         nl(2) = 1\n\
+         freq_target(2,1) = 3190.0\n\
+         freq_sigma(2,1) = 1.0\n",
+    );
+    ctrl.correction_scheme = String::new();
+    let p = ctrl.first_params();
+    let obs = AsteroObservables {
+        mass_msun: 1.0,
+        radius_rsun: 1.0,
+        log_r: 0.0,
+        lum_lsun: 1.0,
+        log_l: 0.0,
+        teff_k: 5772.0,
+        log_g: 4.438,
+        surface: SurfaceAbundances {
+            h1: 0.71,
+            he3: 0.0,
+            he4: 0.27,
+        },
+        surface_z_div_x: 0.02,
+        age_yr: 1.0e9,
+        delta_nu_uhz: 150.0,
+        nu_max_uhz: 3200.0,
+        rcz_rsun: None,
+    };
+    // l=0 is off by 10 sigma -> chi2_radial = 100 > 30; leave l=1,2 empty so
+    // the test proves non-radial degrees are skipped rather than matched.
+    let mut modes: [Vec<OscResult>; 4] = Default::default();
+    modes[0].push(OscResult {
+        el: 0,
+        order: 20,
+        em: 0,
+        inertia: 1.0e-8,
+        cyclic_freq: 3210.0,
+        growth_rate: 0.0,
+    });
+    modes[0].push(OscResult {
+        el: 0,
+        order: 21,
+        em: 0,
+        inertia: 1.0e-8,
+        cyclic_freq: 3360.0,
+        growth_rate: 0.0,
+    });
+    let res = eval_next_astero_sample(&obs, &ctrl, p, 1, 100, &modes)
+        .expect("early-out must return Ok sample, not r02 Err");
+    assert_eq!(res.chi2, 1.0e99);
+    assert_eq!(res.chi2_seismo, 1.0e99);
+    assert!((res.chi2_radial - 100.0).abs() < 1.0e-12);
+    assert!(res.model_freqs[1].is_empty());
+    assert!(res.model_freqs[2].is_empty());
+}
+
+#[test]
+fn verify_astero_extras_and_set_param_refuse_unknowns() {
+    use spyres_next_astero::driver::{
+        validate_param_names, verify_astero_extras, write_astero_intake,
+    };
+    use spyres_next_astero::search::try_set_param_by_name;
+
+    let ex_dir = spyres_utils::resolve_mesa_test_inputs_dir()
+        .join("astero/test_suite/example_astero");
+    let ex_decl = verify_astero_extras(&ex_dir).expect("known example extras");
+    assert_eq!(ex_decl.set_params.len(), 5);
+
+    let fff_dir = spyres_utils::resolve_mesa_test_inputs_dir()
+        .join("astero/test_suite/fast_from_file");
+    let fff_decl = verify_astero_extras(&fff_dir).expect("known fff extras");
+    assert_eq!(fff_decl.set_params.len(), 8);
+
+    // Unknown run_star_extras.f90 digest must be refused.
+    let tmp = std::env::temp_dir()
+        .join(format!("spyres_astero_bad_extras_{}", std::process::id()));
+    let src = tmp.join("src");
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::write(src.join("run_star_extras.f90"), "! unknown\n").unwrap();
+    let err = verify_astero_extras(&tmp)
+        .expect_err("unknown extras digest must fail");
+    assert!(err.contains("unsupported run_star_extras.f90 sha256"));
+
+    // intake.txt lists un-written output/trace keys once as "not written".
+    let fff_ctrl = parse_search_controls(&fff_dir).expect("parse fff");
+    let intake_path =
+        write_astero_intake(&tmp, &fff_ctrl, fff_decl.extras_sha256)
+            .expect("write intake.txt");
+    let intake_txt = std::fs::read_to_string(&intake_path).unwrap();
+    assert!(
+        intake_txt.contains("save_next_best_at_higher_frequency: not written")
+    );
+    assert!(intake_txt.contains("best_model_gyre_filename: not written"));
+    let _ = std::fs::remove_file(&intake_path);
+    let _ = std::fs::remove_file(src.join("run_star_extras.f90"));
+    let _ = std::fs::remove_dir(&src);
+    let _ = std::fs::remove_dir(&tmp);
+
+    // Unmapped set_param name must be refused by try_set_param_by_name, by
+    // the namelist parser, and by validate_param_names across declarations.
+    let mut p = fff_ctrl.first_params();
+    assert!(try_set_param_by_name(&mut p, "bogus_param", 1.0)
+        .unwrap_err()
+        .contains("invalid name in set_param"));
+    let bad_dir = std::env::temp_dir()
+        .join(format!("spyres_astero_bad_param_{}", std::process::id()));
+    std::fs::create_dir_all(&bad_dir).unwrap();
+    let bad_path = bad_dir.join("inlist_astero_search_controls");
+    std::fs::write(
+        &bad_path,
+        "&astero_search_controls\n  param_name(1) = 'bogus_param'\n/\n",
+    )
+    .unwrap();
+    let parse_err =
+        parse_search_controls(&bad_dir).expect_err("parser must refuse bogus");
+    assert!(parse_err.contains("bogus_param"));
+    let _ = std::fs::remove_file(&bad_path);
+    let _ = std::fs::remove_dir(&bad_dir);
+    assert!(validate_param_names(&fff_ctrl, ex_decl.set_params)
+        .unwrap_err()
+        .contains("unsupported parameter 'semiconv'"));
+    let ex_ctrl = parse_search_controls(&ex_dir).expect("parse example");
+    assert!(validate_param_names(&ex_ctrl, ex_decl.set_params).is_ok());
+    assert!(validate_param_names(&fff_ctrl, fff_decl.set_params).is_ok());
+}

@@ -13,10 +13,14 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use spyres_astero::eval::mode_scan::{
+    apply_surface_corr, match_osc_results_with_alt, scan_bounds_from_targets,
+};
 use spyres_astero::eval::sample::AsteroSampleResult;
 use spyres_astero::inlist::controls::{AsteroParamSet, AsteroSearchControls};
 use spyres_astero::search::sample_io::save_sample_results_to_file;
 use spyres_next_eos::FastEos;
+use spyres_next_lab::intake::extras::extras_digest;
 use spyres_next_lab::intake::CaseConfig;
 use spyres_next_num::Exact;
 use spyres_next_star::consts::YEAR;
@@ -36,11 +40,168 @@ use crate::adipls::NextAdipls;
 use crate::gyre::{build_gyre_model_for_star, GyreModel120, NextGyre};
 use crate::sample::{
     compare_best_against_mesa, eval_next_astero_sample_with_nu_max_sun,
-    MesaReferenceBest, SearchComparison,
+    eval_radial_chi2, MesaReferenceBest, SearchComparison,
 };
 use crate::search::{
     build_scan_grid_params, run_newuoa_search, run_simplex_search,
 };
+
+/// Declaration of one verified asteroseismology `src/run_star_extras.f90`
+/// matched by `extras_digest` SHA-256 (0 extra history/profile columns).
+#[derive(Debug, Clone, Copy)]
+pub struct AsteroExtrasDeclaration {
+    /// Lowercase hex SHA-256 digest returned by `intake::extras::extras_digest`.
+    pub extras_sha256: &'static str,
+    /// Parameter names handled by the file's `set_param` subroutine.
+    pub set_params: &'static [&'static str],
+    /// Constraint names handled directly by `set_constraint_value` (others
+    /// fall back to history output).
+    pub constraints: &'static [&'static str],
+}
+
+static KNOWN_EXTRAS_DECLARATIONS: &[AsteroExtrasDeclaration] = &[
+    // Standard 5-parameter astero extras (0 extra history/profile columns).
+    AsteroExtrasDeclaration {
+        extras_sha256:
+            "c4d5d154311b758a3108f477d5891ec3d29674e40ead8592f55422a1b152a41d",
+        set_params: &[
+            "initial_mass",
+            "initial_y",
+            "initial_feh",
+            "alpha",
+            "f_ov",
+        ],
+        constraints: &["M_H", "surface_Z_div_X", "surface_He", "Rcz"],
+    },
+    // Extended 8-parameter astero extras (0 extra history/profile columns or
+    // header items).
+    AsteroExtrasDeclaration {
+        extras_sha256:
+            "fc363aee17b4ce771bf11603bf732ed09ca378fab648fa9475d10da6b5ca7776",
+        set_params: &[
+            "initial_mass",
+            "initial_y",
+            "initial_feh",
+            "alpha",
+            "f_ov",
+            "semiconv",
+            "thermohal",
+            "diffusion",
+        ],
+        constraints: &["M_H", "surface_Z_div_X", "surface_He", "Rcz"],
+    },
+];
+
+/// Verifies `case_dir`'s `src/run_star_extras.f90` (plus local `.inc` files)
+/// against [`KNOWN_EXTRAS_DECLARATIONS`].
+///
+/// # Errors
+/// Returns an error string when the extras file cannot be read or its SHA-256
+/// digest is not recognized.
+pub fn verify_astero_extras(
+    case_dir: &std::path::Path,
+) -> Result<&'static AsteroExtrasDeclaration, String> {
+    let got = extras_digest(case_dir)?;
+    KNOWN_EXTRAS_DECLARATIONS
+        .iter()
+        .find(|d| d.extras_sha256 == got)
+        .ok_or_else(|| {
+            format!(
+                "unsupported run_star_extras.f90 sha256 '{got}' in {}",
+                case_dir.display()
+            )
+        })
+}
+
+/// Validates that every named parameter in `ctrl` is accepted by both the
+/// matched extras file's `set_param` and [`crate::search::try_set_param_by_name`].
+///
+/// # Errors
+/// Returns an error string on any unmapped parameter name.
+pub fn validate_param_names(
+    ctrl: &AsteroSearchControls,
+    allowed: &[&str],
+) -> Result<(), String> {
+    let (names, _) = crate::controls_ext::extract_params(ctrl);
+    let mut probe = ctrl.first_params();
+    for raw in &names {
+        let name = raw.trim();
+        if name.is_empty() {
+            continue;
+        }
+        let low = name.to_ascii_lowercase();
+        if !allowed.iter().any(|a| a.eq_ignore_ascii_case(&low)) {
+            return Err(format!(
+                "unsupported parameter '{name}' for this run_star_extras.f90 \
+                 set_param"
+            ));
+        }
+        crate::search::try_set_param_by_name(&mut probe, name, 0.0)?;
+    }
+    Ok(())
+}
+
+/// Writes `out_dir/intake.txt` documenting the matched extras digest and all
+/// un-written `&astero_search_controls` output and trace keys once as
+/// `"not written"`.
+///
+/// # Errors
+/// Propagates directory creation or file write errors.
+pub fn write_astero_intake(
+    out_dir: &std::path::Path,
+    ctrl: &AsteroSearchControls,
+    extras_sha: &str,
+) -> Result<PathBuf, String> {
+    std::fs::create_dir_all(out_dir)
+        .map_err(|e| format!("failed creating out dir: {e}"))?;
+    let path = out_dir.join("intake.txt");
+    let mut buf = String::new();
+    buf.push_str(&format!("extras_sha256: {extras_sha}\n"));
+    let not_written = [
+        "astero_results_directory",
+        "write_best_model_data_for_each_sample",
+        "sample_results_prefix",
+        "sample_results_postfix",
+        "num_digits",
+        "model_num_digits",
+        "write_fgong_for_each_model",
+        "fgong_prefix",
+        "fgong_postfix",
+        "write_fgong_for_best_model",
+        "best_model_fgong_filename",
+        "write_gyre_for_each_model",
+        "gyre_prefix",
+        "gyre_postfix",
+        "write_gyre_for_best_model",
+        "best_model_gyre_filename",
+        "write_profile_for_best_model",
+        "best_model_profile_filename",
+        "save_model_for_best_model",
+        "best_model_save_model_filename",
+        "save_next_best_at_higher_frequency",
+        "save_next_best_at_lower_frequency",
+        "last_model_save_info_filename",
+        "save_controls_filename",
+        "save_mode_filename",
+        "el_to_save",
+        "em_to_save",
+        "order_to_save",
+        "trace_limits",
+        "trace_time_in_oscillation_code",
+        "trace_chi2_seismo_delta_nu_info",
+        "trace_chi2_seismo_nu_max_info",
+        "trace_chi2_seismo_ratios_info",
+        "trace_chi2_seismo_frequencies_info",
+        "trace_chi2_spectro_info",
+    ];
+    for key in not_written {
+        buf.push_str(&format!("{key}: not written\n"));
+    }
+    let _ = ctrl;
+    std::fs::write(&path, buf)
+        .map_err(|e| format!("failed writing {}: {e}", path.display()))?;
+    Ok(path)
+}
 
 static EMPTY_DECL: Declaration = Declaration {
     extras_sha256: "",
@@ -397,6 +558,11 @@ pub fn validate_supported_controls(
              save_mode_model_number > 0"
             .to_owned());
     }
+    if ctrl.max_num_gyre_points > 1 {
+        return Err("unsupported astero_search_controls key: \
+             max_num_gyre_points > 1"
+            .to_owned());
+    }
     Ok(())
 }
 
@@ -475,6 +641,107 @@ impl OscillationBackend {
                  (supported: 'gyre', 'adipls')"
             )),
         }
+    }
+
+    /// Computes mode frequencies for `l = 0` first, and skips invoking the
+    /// oscillation solver for `l = 1, 2, 3` when `chi2_radial` exceeds
+    /// `ctrl.chi2_radial_limit` (`extras_support.f90:588-595`).
+    ///
+    /// # Errors
+    /// Propagates backend model-load or solver errors.
+    #[allow(clippy::too_many_arguments)]
+    pub fn freqs_with_radial_gate(
+        &mut self,
+        gm: &GyreModel120,
+        ctrl: &AsteroSearchControls,
+        delta_nu_uhz: f64,
+        nu_max_uhz: f64,
+        nu_max_sun: f64,
+        surf_dnu_obs: f64,
+        surf_numax_obs: f64,
+    ) -> Result<[Vec<spyres_astero::pulse::gyre_support::OscResult>; 4], String>
+    {
+        let mut out: [Vec<spyres_astero::pulse::gyre_support::OscResult>; 4] =
+            Default::default();
+        let m_star_g = gm.global_data[0];
+        let r_phot_cm = gm.global_data[1];
+        match self {
+            Self::Gyre(g) => g.set_model(gm)?,
+            Self::Adipls(a) => a.set_model(gm)?,
+        }
+        let solve_one = |backend: &mut Self,
+                         l: usize|
+         -> Result<
+            Vec<spyres_astero::pulse::gyre_support::OscResult>,
+            String,
+        > {
+            let el = i32::try_from(l)
+                .map_err(|_| format!("invalid degree l={l}"))?;
+            match backend {
+                Self::Gyre(g) => g.get_modes(el),
+                Self::Adipls(a) => {
+                    let (nu1, nu2) = scan_bounds_from_targets(
+                        &ctrl.freq_target[l],
+                        ctrl.nu_lower_factor,
+                        ctrl.nu_upper_factor,
+                        delta_nu_uhz,
+                    );
+                    let iscan = (ctrl.iscan_factor[l] * ctrl.nl[l] as f64)
+                        .round()
+                        .max(10.0) as i32;
+                    a.get_modes_for_el(
+                        el,
+                        nu1,
+                        nu2,
+                        iscan,
+                        delta_nu_uhz,
+                        r_phot_cm,
+                        m_star_g,
+                    )
+                }
+            }
+        };
+        if ctrl.nl[0] > 0 {
+            out[0] = solve_one(self, 0)?;
+            if ctrl.chi2_radial_limit > 0.0
+                && ctrl.nl[1] + ctrl.nl[2] + ctrl.nl[3] > 0
+            {
+                if let Some(m0) =
+                    match_osc_results_with_alt(&ctrl.freq_target[0], &out[0], 0)
+                {
+                    let n0 = m0.freqs.len();
+                    let mut dnu_tmp = delta_nu_uhz;
+                    let sc0 = apply_surface_corr(
+                        ctrl,
+                        &m0.freqs,
+                        &m0.inertias,
+                        &ctrl.freq_target[0][..n0],
+                        &ctrl.freq_sigma[0][..n0],
+                        &m0.freqs,
+                        &m0.inertias,
+                        surf_dnu_obs,
+                        surf_numax_obs,
+                        nu_max_uhz,
+                        nu_max_sun,
+                        &mut dnu_tmp,
+                    )
+                    .map_err(|e| e.to_string())?;
+                    if eval_radial_chi2(ctrl, &sc0.corrected)
+                        > ctrl.chi2_radial_limit
+                    {
+                        return Ok(out);
+                    }
+                } else {
+                    return Ok(out);
+                }
+            }
+        }
+        for l in 1..4 {
+            if ctrl.nl[l] > 0 {
+                out[l] = solve_one(self, l)?;
+            }
+        }
+        Ok(out)
     }
 
     /// Computes mode frequencies for all degrees with `ctrl.nl[l] > 0`.
@@ -748,9 +1015,34 @@ impl StarHooks for AsteroStepHooks {
             Some(&mix_class),
             &self.obs_opts,
         );
-        let modes =
-            self.backend
-                .freqs(&gm, &self.ctrl, obs_with_rcz.delta_nu_uhz)?;
+        let is_kjeldsen = self
+            .ctrl
+            .correction_scheme
+            .trim()
+            .eq_ignore_ascii_case("kjeldsen");
+        let surf_dnu_obs = if is_kjeldsen {
+            self.ctrl.delta_nu
+        } else if self.ctrl.delta_nu > 0.0 {
+            self.ctrl.delta_nu
+        } else {
+            obs_with_rcz.delta_nu_uhz
+        };
+        let surf_numax_obs = if is_kjeldsen {
+            self.ctrl.nu_max
+        } else if self.ctrl.nu_max > 0.0 {
+            self.ctrl.nu_max
+        } else {
+            obs_with_rcz.nu_max_uhz
+        };
+        let modes = self.backend.freqs_with_radial_gate(
+            &gm,
+            &self.ctrl,
+            obs_with_rcz.delta_nu_uhz,
+            obs_with_rcz.nu_max_uhz,
+            self.obs_opts.nu_max_sun,
+            surf_dnu_obs,
+            surf_numax_obs,
+        )?;
         self.gyre_evals += 1;
 
         let model_num = usize::try_from(view.state.model_number).unwrap_or(0);
@@ -919,7 +1211,11 @@ fn run_optimizer_case(
     output_filename: &str,
     use_simplex: bool,
 ) -> Result<AsteroRunReport, String> {
+    let extras_decl = verify_astero_extras(&opts.case_dir)?;
+    validate_param_names(&ctrl, extras_decl.set_params)?;
     validate_supported_controls(&ctrl)?;
+    let _ =
+        write_astero_intake(&opts.out_dir, &ctrl, extras_decl.extras_sha256)?;
     if ctrl.add_atmosphere {
         return Err(
             "add_atmosphere = .true. is not yet wired into GyreModel120; \
@@ -1019,6 +1315,19 @@ fn run_optimizer_case(
             let steps = u64::try_from(out.steps.len()).unwrap_or(0);
             let retries = out.retries.total();
             let stop = hooks.stop_reason.unwrap_or(out.stop);
+            if hooks.trace {
+                eprintln!(
+                    "ASTERO_TRACE_TRIAL trial={trial_id} steps={steps} \
+                     retries_total={retries} budget={} solve={} evaluation={} \
+                     event={} hook={} limit={} stop={stop}",
+                    out.retries.budget,
+                    out.retries.solve,
+                    out.retries.evaluation,
+                    out.retries.event,
+                    out.retries.hook,
+                    out.retries.limit,
+                );
+            }
             let sample = hooks.best_sample.ok_or_else(|| {
                 format!(
                     "trial {trial_id} ended ({stop}) after {steps} steps with \
@@ -1131,7 +1440,11 @@ fn run_param_rows(
     param_rows: Vec<AsteroParamSet>,
     output_filename: &str,
 ) -> Result<AsteroRunReport, String> {
+    let extras_decl = verify_astero_extras(&opts.case_dir)?;
+    validate_param_names(&ctrl, extras_decl.set_params)?;
     validate_supported_controls(&ctrl)?;
+    let _ =
+        write_astero_intake(&opts.out_dir, &ctrl, extras_decl.extras_sha256)?;
     if ctrl.add_atmosphere {
         return Err(
             "add_atmosphere = .true. is not yet wired into GyreModel120; \
@@ -1237,6 +1550,19 @@ fn run_param_rows(
             let steps = u64::try_from(out.steps.len()).unwrap_or(0);
             let retries = out.retries.total();
             let stop = hooks.stop_reason.unwrap_or(out.stop);
+            if hooks.trace {
+                eprintln!(
+                    "ASTERO_TRACE_TRIAL trial={trial_id} steps={steps} \
+                     retries_total={retries} budget={} solve={} evaluation={} \
+                     event={} hook={} limit={} stop={stop}",
+                    out.retries.budget,
+                    out.retries.solve,
+                    out.retries.evaluation,
+                    out.retries.event,
+                    out.retries.hook,
+                    out.retries.limit,
+                );
+            }
             let fc_res = if let Some(spec) = opts.freq_check {
                 let (end_derived, end_net) =
                     micro.evaluate(&out.final_state).map_err(|e| {

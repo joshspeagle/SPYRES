@@ -9,9 +9,16 @@ use spyres_astero::inlist::controls::{
 use spyres_astero::search::powell_grid::newuoa_minimize;
 use spyres_astero::search::simplex::simplex_minimize_with_options;
 
-/// Assigns `value` to the [`AsteroParamSet`] field selected by `name`
-/// (matching `spyres_astero::search::methods::set_param_slot`).
-pub fn set_param_by_name(p: &mut AsteroParamSet, name: &str, value: f64) {
+/// Assigns `value` to the [`AsteroParamSet`] field selected by `name`,
+/// returning an error on any unmapped name (matching `set_param`).
+///
+/// # Errors
+/// Returns an error string when `name` is not a recognized parameter.
+pub fn try_set_param_by_name(
+    p: &mut AsteroParamSet,
+    name: &str,
+    value: f64,
+) -> Result<(), String> {
     match name.trim().to_ascii_lowercase().as_str() {
         "initial_mass" | "mass" => p.initial_mass = value,
         "initial_y" | "y" => p.initial_y = value,
@@ -21,8 +28,17 @@ pub fn set_param_by_name(p: &mut AsteroParamSet, name: &str, value: f64) {
         "my_param1" | "semiconv" => p.my_param1 = value,
         "my_param2" | "thermohal" => p.my_param2 = value,
         "my_param3" | "diffusion" => p.my_param3 = value,
-        _ => {}
+        other => {
+            return Err(format!("invalid name in set_param '{other}'"));
+        }
     }
+    Ok(())
+}
+
+/// Assigns `value` to the [`AsteroParamSet`] field selected by `name`
+/// (matching `spyres_astero::search::methods::set_param_slot`).
+pub fn set_param_by_name(p: &mut AsteroParamSet, name: &str, value: f64) {
+    let _ = try_set_param_by_name(p, name, value);
 }
 
 /// Returns varied named parameters `(name, spec)` in `param_names` order.

@@ -22,7 +22,9 @@ use spyres_astero::search::sample_io::save_sample_results_to_file;
 
 use crate::adapter::AsteroObservables;
 
-fn eval_radial_chi2(ctrl: &AsteroSearchControls, corr_l0: &[f64]) -> f64 {
+/// Computes radial-mode `chi2_radial` from surface-corrected `l = 0` modes.
+#[must_use]
+pub fn eval_radial_chi2(ctrl: &AsteroSearchControls, corr_l0: &[f64]) -> f64 {
     let mut sum = 0.0_f64;
     let mut n = 0usize;
     for ((&obs, &sig), &mc) in ctrl.freq_target[0]
@@ -177,6 +179,34 @@ pub fn eval_next_astero_sample_with_nu_max_sun(
                 model_freqs_alt_down[l] = m.freqs_alt_down;
                 model_inertias_alt_down[l] = m.inertias_alt_down;
                 model_orders_alt_down[l] = m.orders_alt_down;
+                if l == 0
+                    && ctrl.chi2_radial_limit > 0.0
+                    && ctrl.nl[1] + ctrl.nl[2] + ctrl.nl[3] > 0
+                {
+                    let n0 = model_freqs[0].len();
+                    let mut dnu_tmp = delta_nu_uhz;
+                    let sc0 = apply_surface_corr(
+                        ctrl,
+                        &model_freqs[0],
+                        &model_inertias[0],
+                        &ctrl.freq_target[0][..n0],
+                        &ctrl.freq_sigma[0][..n0],
+                        &model_freqs[0],
+                        &model_inertias[0],
+                        surf_dnu_obs,
+                        surf_numax_obs,
+                        nu_max_uhz,
+                        nu_max_sun,
+                        &mut dnu_tmp,
+                    )
+                    .map_err(|e| e.to_string())?;
+                    pre_chi2_radial = eval_radial_chi2(ctrl, &sc0.corrected);
+                    if pre_chi2_radial > ctrl.chi2_radial_limit {
+                        mode_match_failed = true;
+                        model_freqs_corr[0] = sc0.corrected;
+                        break;
+                    }
+                }
             } else {
                 mode_match_failed = true;
                 break;
@@ -359,7 +389,7 @@ pub fn eval_next_astero_sample_with_nu_max_sun(
             }
         }
     }
-    if r02_gate && r02_mod_vec.is_empty() {
+    if !mode_match_failed && r02_gate && r02_mod_vec.is_empty() {
         return Err(
             "chi2_seismo_r_02_fraction > 0 but cannot evaluate r_02".to_owned()
         );
