@@ -358,6 +358,17 @@ impl EdgeMem {
         self.now.as_ref().is_some_and(|t| t.passes > 1)
     }
 
+    /// Mid-step core-edge mass coordinate (g): midpoint `0.5 * (m0 + m1)` of
+    /// the active try, or the last accepted step's `m`; `None` before any edge
+    /// has been recorded.
+    #[must_use]
+    pub fn core_mass_mid(&self) -> Option<f64> {
+        self.now
+            .as_ref()
+            .map(|t| 0.5 * (t.m0 + t.m1))
+            .or_else(|| self.past.as_ref().map(|p| p.m))
+    }
+
     /// Opposite-sign fallback faces counted in the most recent `apply` call.
     #[must_use]
     pub const fn last_fallback_faces(&self) -> usize {

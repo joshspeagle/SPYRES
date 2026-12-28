@@ -307,6 +307,7 @@ pub fn diffuse<M: MathPolicy>(
     rep: &[(f64, f64)],
     dt: f64,
     first: f64,
+    core_merge: Option<(usize, Option<f64>)>,
 ) -> Result<DiffusionCall, String> {
     let t_call = std::time::Instant::now();
     if dt < s.dt_limit {
@@ -349,7 +350,17 @@ pub fn diffuse<M: MathPolicy>(
     let p: Vec<f64> = derived.eos.ln_p.val.iter().map(|&v| M::exp(v)).collect();
     let total: f64 = state.dm.iter().sum();
     let dq: Vec<f64> = state.dm.iter().map(|d| d / total).collect();
-    let (lo, hi0) = region(s, &t, &dq, &xa, ns, d_face);
+    let m_inner = state.inner.m;
+    let mut m_face = vec![0.0; nz];
+    let mut acc = total + m_inner;
+    for k in 0..nz {
+        m_face[k] = acc;
+        acc -= state.dm[k];
+    }
+    let (lo, hi_region) = region(s, &t, &dq, &xa, ns, d_face);
+    let merge_hi = resolve_core_merge(core_merge, lo, nz, &m_face);
+    let hi0 = merge_hi.unwrap_or(hi_region);
+    let merge_bottom = merge_hi.is_some();
     check_region(lo, hi0)?;
     // Plasma coupling (micro.f90), abar and zbar per cell.
     let mut abar = vec![0.0; nz];
@@ -411,7 +422,9 @@ pub fn diffuse<M: MathPolicy>(
         .collect();
     let mut a: Vec<f64> = rep.iter().map(|&(a, _)| a).collect();
     a.push(M_ELECTRON / AMU);
-    // Merge cells 0..=lo (diffusion.f90:317-330).
+    // Merge cells 0..=lo (diffusion.f90:317-330). With a convective core,
+    // mirror the merge over `hi..nz` into a single bottom node (exact core
+    // reservoir with no stiff mixing penalty in the diffusion solve).
     let mtop: f64 = state.dm[..=lo].iter().sum();
     let mut xa_top = vec![0.0; ns];
     for j in 0..ns {
@@ -422,6 +435,13 @@ pub fn diffuse<M: MathPolicy>(
         xa_top[j] = acc / mtop;
     }
     xa[lo * ns..(lo + 1) * ns].copy_from_slice(&xa_top);
+    let mbot = if merge_bottom {
+        let (m, xa_bot) = merge_slice_xa(&state.dm[hi..nz], &xa[hi * ns..], ns);
+        xa[hi * ns..(hi + 1) * ns].copy_from_slice(&xa_bot);
+        m
+    } else {
+        state.dm[hi]
+    };
     // Class mass fractions of each cell from the species floored at
     // `tiny_X`, normalised (diffusion.f90:296-315); the merged cell takes
     // the mass-weighted average of the merged cells' classes, normalised
@@ -459,6 +479,21 @@ pub fn diffuse<M: MathPolicy>(
     for (i, v) in top.iter().enumerate() {
         x[i] = v / sumx;
     }
+    if merge_bottom {
+        let mut bot = vec![0.0; nc];
+        for (k, &dmk) in state.dm.iter().enumerate().skip(hi) {
+            for (b, xi) in bot.iter_mut().zip(class_x(k)) {
+                *b += dmk * xi;
+            }
+        }
+        for v in &mut bot {
+            *v /= mbot;
+        }
+        let sumx: f64 = bot.iter().sum();
+        for (i, v) in bot.iter().enumerate() {
+            x[(n - 1) * nc + i] = v / sumx;
+        }
+    }
     let x_init = x.clone();
     // Typical charges.
     let mut charge = vec![0.0; n * nc];
@@ -476,16 +511,9 @@ pub fn diffuse<M: MathPolicy>(
         }
     }
     smooth(&mut charge, n, nc, s.nsmooth_charge)?;
-    // Faces: mass, radius, gradients (element_diffusion.f90:270-295,
-    // 551-566): dlnP/dm from hydrostatic equilibrium, dlnT/dm from it and
-    // the convection's face gradT.
-    let m_inner = state.inner.m;
-    let mut m_face = vec![0.0; nz];
-    let mut acc = total + m_inner;
-    for k in 0..nz {
-        m_face[k] = acc;
-        acc -= state.dm[k];
-    }
+    // Faces: radius, gradients (element_diffusion.f90:270-295, 551-566):
+    // dlnP/dm from hydrostatic equilibrium, dlnT/dm from it and the
+    // convection's face gradT (`m_face` computed above).
     let grav: Vec<f64> =
         (0..nz).map(|k| G * m_face[k] / (r[k] * r[k])).collect();
     let mut dlnp_dm = vec![0.0; n];
@@ -511,19 +539,8 @@ pub fn diffuse<M: MathPolicy>(
             M::pow(0.5 * (r[k] * r[k] * r[k] + ri * ri * ri), 1.0 / 3.0)
         })
         .collect();
-    let mut dm: Vec<f64> = state.dm[lo..=hi].to_vec();
-    dm[0] = mtop;
-    let mut dm_bar = vec![0.0; n];
-    for k in 1..n {
-        dm_bar[k] = 0.5 * (state.dm[lo + k - 1] + state.dm[lo + k]);
-    }
-    if n > 1 {
-        dm_bar[1] = 0.5 * (dm[0] + dm[1]);
-    }
-    if hi == nz - 1 {
-        // MESA's innermost dm_bar takes the whole centre cell's half.
-        dm_bar[n - 1] += 0.5 * state.dm[nz - 1];
-    }
+    let (dm, dm_bar, alfa) =
+        column_masses(&state.dm, lo, hi, mtop, mbot, merge_bottom);
     let mut xm = vec![0.0; n];
     for k in 1..n {
         xm[k] = xm[k - 1] + dm[k - 1];
@@ -534,16 +551,7 @@ pub fn diffuse<M: MathPolicy>(
         a,
         dm,
         dm_bar,
-        alfa: (0..n)
-            .map(|k| {
-                if k == 0 {
-                    1.0
-                } else {
-                    state.dm[lo + k - 1]
-                        / (state.dm[lo + k] + state.dm[lo + k - 1])
-                }
-            })
-            .collect(),
+        alfa,
         t: t[lo..=hi].to_vec(),
         rho: rho[lo..=hi].to_vec(),
         eta,
@@ -607,7 +615,15 @@ pub fn diffuse<M: MathPolicy>(
             xa[k * ns + j] = xa[lo * ns + j];
         }
     }
-    for k in 0..=hi {
+    if merge_bottom {
+        for k in hi + 1..nz {
+            for j in 0..ns {
+                xa[k * ns + j] = xa[hi * ns + j];
+            }
+        }
+    }
+    let write_end = if merge_bottom { nz } else { hi + 1 };
+    for k in 0..write_end {
         for j in 0..ns {
             state.x.set(j, k, xa[k * ns + j]);
         }
@@ -704,9 +720,95 @@ fn sedimentation_heat<M: MathPolicy>(
     Ok(eps)
 }
 
+/// Returns the outermost cell index `kb_eff` of the convective core to merge
+/// into a single bottom node (`kb_eff..nz`), or `None` when there is no
+/// convective core, fewer than 2 core cells exist, or the column would shrink
+/// below the three cells typical-charge smoothing requires. Clamps `kb_eff` at
+/// `kb` so a growing core edge never folds an unmixed radiative cell above
+/// `kb` into the core before `mixing.apply()`.
+fn resolve_core_merge(
+    core_merge: Option<(usize, Option<f64>)>,
+    lo: usize,
+    nz: usize,
+    m_face: &[f64],
+) -> Option<usize> {
+    let (kb, m_edge) = core_merge?;
+    let kb_eff = match m_edge {
+        Some(me) => (1..nz).find(|&k| m_face[k] < me).unwrap_or(nz - 1).max(kb),
+        None => kb,
+    };
+    (kb_eff < nz - 1 && kb_eff >= lo + 2).then_some(kb_eff)
+}
+
+/// Mass-weighted merge of a cell slice `dm` and its row-major compositions
+/// `xa` (`(dm.len(), ns)`), returning `(m_total, xa_mean)`.
+fn merge_slice_xa(dm: &[f64], xa: &[f64], ns: usize) -> (f64, Vec<f64>) {
+    let m_tot: f64 = dm.iter().sum();
+    let mut out = vec![0.0; ns];
+    for (k, &dmk) in dm.iter().enumerate() {
+        for (o, &xkj) in out.iter_mut().zip(&xa[k * ns..(k + 1) * ns]) {
+            *o += dmk * xkj;
+        }
+    }
+    for o in &mut out {
+        *o /= m_tot;
+    }
+    (m_tot, out)
+}
+
+/// Builds column reservoir masses `dm`, face spacings `dm_bar`, and face
+/// interpolation weights `alfa` on `lo..=hi`. When `merge_bottom` is true,
+/// `dm[n - 1]` holds the merged core reservoir `mbot` for exact flux
+/// capacitance (`F / dm[n - 1]`), while `dm_bar[n - 1]` and `alfa[n - 1]` keep
+/// the local physical cell spacing across face `hi` so back-diffusion is not
+/// suppressed and face interpolation stays centred at the core boundary.
+fn column_masses(
+    state_dm: &[f64],
+    lo: usize,
+    hi: usize,
+    mtop: f64,
+    mbot: f64,
+    merge_bottom: bool,
+) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
+    let nz = state_dm.len();
+    let n = hi - lo + 1;
+    let mut dm: Vec<f64> = state_dm[lo..=hi].to_vec();
+    dm[0] = mtop;
+    if merge_bottom {
+        dm[n - 1] = mbot;
+    }
+    let mut dm_bar = vec![0.0; n];
+    for k in 1..n {
+        dm_bar[k] = 0.5 * (state_dm[lo + k - 1] + state_dm[lo + k]);
+    }
+    if n > 1 {
+        dm_bar[1] = 0.5 * (dm[0] + dm[1]);
+    }
+    if hi == nz - 1 {
+        // MESA's innermost dm_bar takes the whole centre cell's half.
+        dm_bar[n - 1] += 0.5 * state_dm[nz - 1];
+    }
+    let alfa: Vec<f64> = (0..n)
+        .map(|k| {
+            if k == 0 {
+                1.0
+            } else {
+                state_dm[lo + k - 1] / (state_dm[lo + k] + state_dm[lo + k - 1])
+            }
+        })
+        .collect();
+    (dm, dm_bar, alfa)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{check_region, smooth};
+    use super::{
+        check_region, column_masses, merge_slice_xa, resolve_core_merge,
+        smooth, PI,
+    };
+    use crate::element_diffusion::operator::{
+        advance, assemble, class_masses, Column, FaceCoefficients,
+    };
 
     /// Guards [`check_region`]: an empty region and regions of one and
     /// two cells are refused with the region named, three cells pass.
@@ -726,5 +828,443 @@ mod tests {
         assert!(c.iter().all(|&v| (v - 2.0).abs() < 1e-15));
         let mut c = vec![1.0; 2 * 2];
         assert!(smooth(&mut c, 2, 2, 1).is_err());
+    }
+
+    #[test]
+    fn resolve_core_merge_handles_no_core_edge_motion_and_min_column() {
+        let m_face = [10.0, 9.0, 8.0, 7.0, 6.0, 5.0, 4.0, 3.0, 2.0, 1.0];
+        // No convective core: disabled (path bit-identical).
+        assert_eq!(resolve_core_merge(None, 0, 10, &m_face), None);
+        // Edge off: uses formed convective core boundary kb = 6.
+        assert_eq!(
+            resolve_core_merge(Some((6, None)), 0, 10, &m_face),
+            Some(6)
+        );
+        // Steady / growing inside cell 5 (m_face[6]=4 < 4.5 <= m_face[5]=5).
+        assert_eq!(
+            resolve_core_merge(Some((6, Some(4.5))), 0, 10, &m_face),
+            Some(6)
+        );
+        // Growing past cell 5 (m_face[5]=5 < 5.5 <= m_face[4]=6) clamps at
+        // kb=6 so unmixed radiative cell 5 is never merged before mixing.
+        assert_eq!(
+            resolve_core_merge(Some((6, Some(5.5))), 0, 10, &m_face),
+            Some(6)
+        );
+        // Shrinking core (m_face[7]=3 < 3.5 <= m_face[6]=4).
+        assert_eq!(
+            resolve_core_merge(Some((6, Some(3.5))), 0, 10, &m_face),
+            Some(7)
+        );
+        // Too few core cells (kb_eff == nz - 1) or column < 3 cells.
+        assert_eq!(resolve_core_merge(Some((9, None)), 0, 10, &m_face), None);
+        assert_eq!(resolve_core_merge(Some((4, None)), 3, 10, &m_face), None);
+    }
+
+    #[test]
+    fn one_node_core_merge_conserves_mass_to_machine_precision_and_is_exact() {
+        let (nz, lo, kb, ns) = (12, 0, 5, 3);
+        let hi = kb; // cells 5..12 merged into single bottom node 5
+        let n = hi - lo + 1;
+        #[allow(clippy::cast_precision_loss)]
+        let dm_full: Vec<f64> =
+            (0..nz).map(|k| 1.0e30 + 2.0e28 * k as f64).collect();
+        let xa0: Vec<f64> = (0..nz)
+            .flat_map(|k| {
+                if k < kb {
+                    [0.7, 0.28, 0.02]
+                } else if k == kb {
+                    [0.5, 0.45, 0.05]
+                } else {
+                    [0.15, 0.77, 0.08]
+                }
+            })
+            .collect();
+        let m0 = class_masses(&dm_full, &xa0, ns);
+
+        let (mbot, xa_bot) =
+            merge_slice_xa(&dm_full[hi..nz], &xa0[hi * ns..], ns);
+        let (dm, dm_bar, alfa) =
+            column_masses(&dm_full, lo, hi, dm_full[lo], mbot, true);
+        let mut xm = vec![0.0; n];
+        for k in 1..n {
+            xm[k] = xm[k - 1] + dm[k - 1];
+        }
+        let col = Column {
+            a: vec![1.0, 4.0, 12.0, 5.485_799e-4],
+            dm,
+            dm_bar,
+            alfa,
+            t: vec![1.5e7; n],
+            rho: vec![10.0; n],
+            eta: vec![-1.0; n],
+            gam: vec![0.1; n],
+            r_face: vec![1.0e10; n],
+            r_mid: vec![1.0e10; n],
+            dlnp_dm: vec![0.0; n],
+            dlnt_dm: vec![0.0; n],
+            dlnrho_dm: vec![0.0; n],
+            grav: vec![1.0e4; n],
+            limit_coeff: vec![1.0; n],
+            xm,
+            charge: vec![1.0; n * ns],
+            star_dt: 1.0e13,
+        };
+        let mut x = xa0[lo * ns..(hi + 1) * ns].to_vec();
+        x[(n - 1) * ns..n * ns].copy_from_slice(&xa_bot);
+        // Include physical diffusive + advective flux into the merged core node.
+        let fc = FaceCoefficients::from_parts(
+            ns,
+            vec![1.0e-9; n * ns],
+            vec![1.0e-10; n * ns * ns],
+        );
+        let lin = assemble(&col, &fc, &x);
+        advance(&lin, &mut x, col.star_dt, 2).expect("advance");
+
+        let mut xa1 = xa0.clone();
+        xa1[lo * ns..(hi + 1) * ns].copy_from_slice(&x);
+        for k in hi + 1..nz {
+            xa1[k * ns..(k + 1) * ns].copy_from_slice(&x[(n - 1) * ns..n * ns]);
+        }
+        // Full-star (0..nz) species mass conservation < 1e-13 (no stiff penalty).
+        let m1 = class_masses(&dm_full, &xa1, ns);
+        for j in 0..ns {
+            let rel = (m1[j] - m0[j]).abs() / m0[j];
+            assert!(
+                rel < 1.0e-13,
+                "species {j} full-star rel mass err {rel:e}"
+            );
+        }
+        // Inner core (kb..nz) is identically uniform (< 1e-15).
+        for j in 0..ns {
+            let ref_val = xa1[kb * ns + j];
+            for k in kb + 1..nz {
+                assert!(
+                    (xa1[k * ns + j] - ref_val).abs() < 1.0e-15,
+                    "species {j} cell {k}: got {}, want {ref_val}",
+                    xa1[k * ns + j]
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn bottom_merge_keeps_local_dm_bar_and_alfa_and_conserves_large_core() {
+        let (nz, lo, kb, ns) = (12, 0, 5, 3);
+        let hi = kb;
+        let n = hi - lo + 1;
+        #[allow(clippy::cast_precision_loss)]
+        let dm_small: Vec<f64> =
+            (0..nz).map(|k| 1.0e30 + 2.0e28 * k as f64).collect();
+        let mut dm_large = dm_small.clone();
+        for d in &mut dm_large[hi + 1..nz] {
+            *d *= 100.0;
+        }
+        let mbot_small: f64 = dm_small[hi..nz].iter().sum();
+        let mbot_large: f64 = dm_large[hi..nz].iter().sum();
+        let (dm_s, dm_bar_s, alfa_s) =
+            column_masses(&dm_small, lo, hi, dm_small[lo], mbot_small, true);
+        let (dm_l, dm_bar_l, alfa_l) =
+            column_masses(&dm_large, lo, hi, dm_large[lo], mbot_large, true);
+        // Enlarging the merged core reservoir updates only dm[n - 1], never
+        // the boundary-face spacing dm_bar[n - 1] or interpolation alfa[n - 1].
+        assert!(dm_l[n - 1] > 50.0 * dm_s[n - 1]);
+        #[allow(clippy::float_cmp)]
+        {
+            assert_eq!(dm_l[n - 1], mbot_large);
+            assert_eq!(dm_bar_l[n - 1], dm_bar_s[n - 1]);
+            assert_eq!(alfa_l[n - 1], alfa_s[n - 1]);
+            assert_eq!(
+                dm_bar_l[n - 1],
+                0.5 * (dm_large[hi - 1] + dm_large[hi])
+            );
+            assert_eq!(
+                alfa_l[n - 1],
+                dm_large[hi - 1] / (dm_large[hi] + dm_large[hi - 1])
+            );
+        }
+
+        // Verify conservation (< 1e-13) and core uniformity (< 1e-15) with
+        // the 100x larger core reservoir and local face spacing/weight.
+        let xa0: Vec<f64> = (0..nz)
+            .flat_map(|k| {
+                if k < kb {
+                    [0.7, 0.28, 0.02]
+                } else if k == kb {
+                    [0.5, 0.45, 0.05]
+                } else {
+                    [0.15, 0.77, 0.08]
+                }
+            })
+            .collect();
+        let m0 = class_masses(&dm_large, &xa0, ns);
+        let (_mbot, xa_bot) =
+            merge_slice_xa(&dm_large[hi..nz], &xa0[hi * ns..], ns);
+        let mut xm = vec![0.0; n];
+        for k in 1..n {
+            xm[k] = xm[k - 1] + dm_l[k - 1];
+        }
+        let col = Column {
+            a: vec![1.0, 4.0, 12.0, 5.485_799e-4],
+            dm: dm_l,
+            dm_bar: dm_bar_l,
+            alfa: alfa_l,
+            t: vec![1.5e7; n],
+            rho: vec![10.0; n],
+            eta: vec![-1.0; n],
+            gam: vec![0.1; n],
+            r_face: vec![1.0e10; n],
+            r_mid: vec![1.0e10; n],
+            dlnp_dm: vec![0.0; n],
+            dlnt_dm: vec![0.0; n],
+            dlnrho_dm: vec![0.0; n],
+            grav: vec![1.0e4; n],
+            limit_coeff: vec![1.0; n],
+            xm,
+            charge: vec![1.0; n * ns],
+            star_dt: 1.0e13,
+        };
+        let mut x = xa0[lo * ns..(hi + 1) * ns].to_vec();
+        x[(n - 1) * ns..n * ns].copy_from_slice(&xa_bot);
+        let fc = FaceCoefficients::from_parts(
+            ns,
+            vec![1.0e-9; n * ns],
+            vec![1.0e-10; n * ns * ns],
+        );
+        let lin = assemble(&col, &fc, &x);
+        advance(&lin, &mut x, col.star_dt, 2).expect("advance");
+
+        let mut xa1 = xa0;
+        xa1[lo * ns..(hi + 1) * ns].copy_from_slice(&x);
+        for k in hi + 1..nz {
+            xa1[k * ns..(k + 1) * ns].copy_from_slice(&x[(n - 1) * ns..n * ns]);
+        }
+        let m1 = class_masses(&dm_large, &xa1, ns);
+        for j in 0..ns {
+            let rel = (m1[j] - m0[j]).abs() / m0[j];
+            assert!(
+                rel < 1.0e-13,
+                "species {j} full-star rel mass err {rel:e}"
+            );
+            let ref_val = xa1[kb * ns + j];
+            for k in kb + 1..nz {
+                assert!(
+                    (xa1[k * ns + j] - ref_val).abs() < 1.0e-15,
+                    "species {j} cell {k}: got {}, want {ref_val}",
+                    xa1[k * ns + j]
+                );
+            }
+        }
+    }
+
+    /// Exact scaled complementary error function `exp(z^2) erfc(z)` for
+    /// `|z| < 1` via the alternating Maclaurin series of `erf(z)`.
+    fn erfcx_small(z: f64) -> f64 {
+        let mut term = z;
+        let mut sum = z;
+        for k in 1..30_u32 {
+            term *= -(z * z) / f64::from(k);
+            sum += term / f64::from(2 * k + 1);
+        }
+        let erf_z = (2.0 / PI.sqrt()) * sum;
+        spyres_math::exp(z * z) * (1.0 - erf_z)
+    }
+
+    /// Uniform two-class column with equal atomic weights (`C/X == 1`),
+    /// `4 pi r^2 rho == 1`, zero advection, and diagonal `sigma_00 == 1`
+    /// so the trace class obeys `dX/dt = d^2X/dm^2` (`kappa == 1`).
+    fn uniform_diff_column(
+        dm: Vec<f64>,
+        dm_bar: Vec<f64>,
+        alfa: Vec<f64>,
+        dt: f64,
+    ) -> (Column, FaceCoefficients) {
+        let n = dm.len();
+        let ns = 2;
+        let mut xm = vec![0.0; n];
+        for k in 1..n {
+            xm[k] = xm[k - 1] + dm[k - 1];
+        }
+        let col = Column {
+            a: vec![1.0, 1.0, 5.485_799e-4],
+            dm,
+            dm_bar,
+            alfa,
+            t: vec![1.0; n],
+            rho: vec![1.0 / (4.0 * PI); n],
+            eta: vec![-1.0; n],
+            gam: vec![0.1; n],
+            r_face: vec![1.0; n],
+            r_mid: vec![1.0; n],
+            dlnp_dm: vec![0.0; n],
+            dlnt_dm: vec![0.0; n],
+            dlnrho_dm: vec![0.0; n],
+            grav: vec![1.0; n],
+            limit_coeff: vec![1.0; n],
+            xm,
+            charge: vec![1.0; n * ns],
+            star_dt: dt,
+        };
+        let sigma: Vec<f64> =
+            (0..n).flat_map(|_| [1.0, 0.0, 0.0, 0.0]).collect();
+        let fc = FaceCoefficients::from_parts(ns, vec![0.0; n * ns], sigma);
+        (col, fc)
+    }
+
+    /// Closed-form two-region oracle: a uniform diffusive envelope
+    /// (`m = 0..160`, `X_e = 0.25`) coupled to a well-mixed core reservoir
+    /// (`M_c = 160`, `X_c = 0.10`) with `kappa = 1` over `dt = 625`
+    /// (`sqrt(kappa dt) = 25`, `z = 0.15625`).
+    /// Exact continuum mass transferred into the core:
+    /// `dM_exact = M_c (X_e - X_c) (1 - erfcx(sqrt(kappa dt) / M_c))`.
+    ///
+    /// Checks through real `column_masses` + `assemble` + `advance`:
+    /// 1. The 1-node merged core (`merge_bottom = true`) matches `dM_exact`
+    ///    within 2% at `dx = 1` and converges at first order (`~2x` smaller
+    ///    error at `dx = 0.5`, reflecting the half-cell centre offset).
+    /// 2. The unmixed split operator (`merge_bottom = false`, mixing the core
+    ///    between `nc = 1, 4, 16, 64` sub-calls) strictly under-predicts
+    ///    `dM_exact` with an `O(sqrt(dt_call))` lag whose ratio per `4x`
+    ///    sub-call refinement climbs monotonically toward `2.0`.
+    #[test]
+    fn two_region_one_node_core_matches_erfcx_and_split_lags_sqrt_dt() {
+        let (m_env, m_core, dt, xe, xc) =
+            (160.0_f64, 160.0_f64, 625.0_f64, 0.25_f64, 0.10_f64);
+        let ns = 2;
+        let z = dt.sqrt() / m_core;
+        let dm_exact = m_core * (xe - xc) * (1.0 - erfcx_small(z));
+
+        let run_merged = |refine: usize, substeps: usize| -> f64 {
+            let n_env = 160 * refine;
+            let n_core = 160 * refine;
+            let nz = n_env + n_core;
+            #[allow(clippy::cast_precision_loss)]
+            let dx = m_env / n_env as f64;
+            let hi = n_env;
+            let dm_full = vec![dx; nz];
+            let xa0: Vec<f64> = (0..nz)
+                .flat_map(|k| {
+                    if k < hi {
+                        [xe, 1.0 - xe]
+                    } else {
+                        [xc, 1.0 - xc]
+                    }
+                })
+                .collect();
+            let m0 = class_masses(&dm_full, &xa0, ns);
+            let (mbot, xa_bot) =
+                merge_slice_xa(&dm_full[hi..nz], &xa0[hi * ns..], ns);
+            let (dm, dm_bar, alfa) =
+                column_masses(&dm_full, 0, hi, dx, mbot, true);
+            let (col, fc) = uniform_diff_column(dm, dm_bar, alfa, dt);
+            let mut x = xa0[..(hi + 1) * ns].to_vec();
+            x[hi * ns..(hi + 1) * ns].copy_from_slice(&xa_bot);
+            let lin = assemble(&col, &fc, &x);
+            advance(&lin, &mut x, dt, substeps).expect("advance merged");
+            let mut xa1 = xa0;
+            xa1[..(hi + 1) * ns].copy_from_slice(&x);
+            for k in hi + 1..nz {
+                xa1[k * ns..(k + 1) * ns]
+                    .copy_from_slice(&x[hi * ns..(hi + 1) * ns]);
+            }
+            let m1 = class_masses(&dm_full, &xa1, ns);
+            for j in 0..ns {
+                let rel = (m1[j] - m0[j]).abs() / m0[j];
+                assert!(rel < 1.0e-13, "merged mass err {rel:e}");
+            }
+            m_core * (x[hi * ns] - xc)
+        };
+
+        let err_v1 = (run_merged(1, 8) - dm_exact) / dm_exact;
+        let err_v2 = (run_merged(2, 16) - dm_exact) / dm_exact;
+        assert!(err_v1.abs() < 0.02, "dx=1.0 rel err {err_v1:+.5}");
+        assert!(err_v2.abs() < 0.01, "dx=0.5 rel err {err_v2:+.5}");
+        let mesh_ratio = err_v1 / err_v2;
+        assert!(
+            (1.9..2.1).contains(&mesh_ratio),
+            "expected ~2x spatial refinement ratio, got {mesh_ratio:.4}"
+        );
+
+        let n_env = 160;
+        let n_core = 160;
+        let nz = n_env + n_core;
+        let dx = 1.0;
+        let dm_full = vec![dx; nz];
+        let (dm, dm_bar, alfa) =
+            column_masses(&dm_full, 0, nz - 1, dx, dx, false);
+        let xa0: Vec<f64> = (0..nz)
+            .flat_map(|k| {
+                if k < n_env {
+                    [xe, 1.0 - xe]
+                } else {
+                    [xc, 1.0 - xc]
+                }
+            })
+            .collect();
+        let m0 = class_masses(&dm_full, &xa0, ns);
+
+        let counts = [1_usize, 4, 16, 64];
+        let mut errs = [0.0_f64; 4];
+        for (idx, &nc) in counts.iter().enumerate() {
+            #[allow(clippy::cast_precision_loss)]
+            let dt_call = dt / nc as f64;
+            let (col, fc) = uniform_diff_column(
+                dm.clone(),
+                dm_bar.clone(),
+                alfa.clone(),
+                dt_call,
+            );
+            let mut x = xa0.clone();
+            let lin = assemble(&col, &fc, &x);
+            for call in 0..nc {
+                if call > 0 {
+                    let (_, mean) = merge_slice_xa(
+                        &dm_full[n_env..nz],
+                        &x[n_env * ns..],
+                        ns,
+                    );
+                    for k in n_env..nz {
+                        x[k * ns..(k + 1) * ns].copy_from_slice(&mean);
+                    }
+                }
+                advance(&lin, &mut x, dt_call, 2).expect("advance split");
+            }
+            let (_, mean) =
+                merge_slice_xa(&dm_full[n_env..nz], &x[n_env * ns..], ns);
+            for k in n_env..nz {
+                x[k * ns..(k + 1) * ns].copy_from_slice(&mean);
+            }
+            let m1 = class_masses(&dm_full, &x, ns);
+            for j in 0..ns {
+                let rel = (m1[j] - m0[j]).abs() / m0[j];
+                assert!(rel < 1.0e-13, "split nc={nc} mass err {rel:e}");
+            }
+            let dm_split = m_core * (mean[0] - xc);
+            errs[idx] = (dm_exact - dm_split) / dm_exact;
+        }
+        assert!(errs[3] > 0.0, "split must under-predict exact flux");
+        assert!(
+            errs[0] > errs[1] && errs[1] > errs[2] && errs[2] > errs[3],
+            "split errors must decrease strictly: {errs:?}"
+        );
+        let r01 = errs[0] / errs[1];
+        let r12 = errs[1] / errs[2];
+        let r23 = errs[2] / errs[3];
+        for r in [r01, r12, r23] {
+            assert!(
+                (1.5..2.2).contains(&r),
+                "expected O(sqrt(dt)) ratio ~2 per 4x nc, got {r:.4} ({errs:?})"
+            );
+        }
+        assert!(
+            r01 < r12 && r12 < r23,
+            "ratios should approach 2.0 monotonically: [{r01:.4}, {r12:.4}, {r23:.4}]"
+        );
+        assert!(
+            errs[3] > 4.0 * err_v1.abs(),
+            "even nc=64 split ({:.4}) should lag merged core ({:.4}) by >4x",
+            errs[3],
+            err_v1.abs()
+        );
     }
 }

@@ -259,12 +259,19 @@ impl MixingAndDiffusion {
             component: "star-element-diffusion",
             message,
         };
-        // Without a convective core: MESA's one call.
-        let n = if has_convective_core(&formed.class) {
-            d.calls_per_step.max(1)
-        } else {
-            1
-        };
+        // Without a convective core: MESA's one call and untouched path.
+        let has_core = has_convective_core(&formed.class);
+        let n = if has_core { d.calls_per_step.max(1) } else { 1 };
+        let core_merge = has_core.then(|| {
+            let nz = formed.class.len();
+            let kb = (1..nz)
+                .rev()
+                .find(|&k| formed.class[k] != MixClass::Convective)
+                .unwrap_or(0);
+            let m_edge =
+                self.mixing.edge.as_ref().and_then(|e| e.core_mass_mid());
+            (kb, m_edge)
+        });
         #[allow(clippy::cast_precision_loss)]
         let dt_call = dt / n as f64;
         let mut first = self.carry.unwrap_or(1.0);
@@ -290,6 +297,7 @@ impl MixingAndDiffusion {
                 &d.rep,
                 dt_call,
                 first,
+                core_merge,
             )
             .map_err(fail)?;
             // The heat of each call's own composition change, as a rate
