@@ -426,6 +426,9 @@ fn apply_env(
     if let Some(g) = num("STAR_NEWTON_SECOND_ATTEMPT")? {
         cfg.newton_second_attempt = (g > 0.0).then_some(g);
     }
+    // `STAR_EARLY_FIRST_PASS=0` disables default-on first-pass early stop
+    // and Rule-1 worsening-streak abort.
+    cfg.early_first_pass = flag("STAR_EARLY_FIRST_PASS", cfg.early_first_pass)?;
     if let Some(t) = num("STAR_COMPOSE_STOP")? {
         cfg.compose_stop = t;
     }
@@ -3740,6 +3743,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_NEWTON_SECOND_ATTEMPT", Form::Real),
     ("STAR_NEWTON_DEBUG", Form::Text),
     ("STAR_NEWTON_ROWS", Form::Flag),
+    ("STAR_EARLY_FIRST_PASS", Form::Flag),
     ("STAR_ONE", Form::Flag),
     ("STAR_OVERSHOOT", Form::Text),
     ("STAR_PREDICTIVE", Form::Text),
@@ -3876,6 +3880,7 @@ const CASE_OVERRIDES: &[&str] = &[
     "STAR_TOTAL_WORK",
     "STAR_TOTAL_WORK_THETA",
     "STAR_DIFF_CALLS",
+    "STAR_EARLY_FIRST_PASS",
     "STAR_SKYE_PHASE",
     "STAR_SPLIT_NEU",
     "STAR_VELOCITY",

@@ -291,7 +291,23 @@ pub trait Newton<L: BlockTridiagonalSolver>: Component {
     fn take_eval_backoffs(&mut self) -> u64 {
         0
     }
+
+    /// Tells the next solve whether a later structure pass exists in the
+    /// current try. Consumed by the next solve; the default ignores it.
+    fn solve_context(&mut self, _has_later_structure: bool) {}
 }
+
+/// Predicted-correction limit for stopping the first structure pass early
+/// when a later structure pass follows in the same try.
+const EARLY_FIRST_PASS_TOL: f64 = 1.0e-3;
+
+/// Largest correction norm allowed for first-pass early stopping after the
+/// first iteration.
+const EARLY_FIRST_PASS_MAX_CORR: f64 = 0.1;
+
+/// Consecutive worsening transitions (`step_fraction` strictly falling and
+/// residual RMS strictly rising) that abort a failing solve immediately.
+const WORSENING_STREAK_LIMIT: u32 = 3;
 
 /// Knuth's two-sum: the rounded sum `s = fl(a + b)` and its exact
 /// rounding error `e`, so that `a + b = s + e` exactly (Knuth, TAOCP vol. 2,
@@ -392,6 +408,14 @@ pub struct ModularNewton<L: BlockTridiagonalSolver, T, U, G> {
     /// Whether the running solve is a second attempt, which gives up on a
     /// stall ([`STALL_WINDOW`]).
     in_second_attempt: bool,
+    /// When `true` (default), enables first-pass early stop at
+    /// [`EARLY_FIRST_PASS_TOL`] and Rule-1 worsening-streak abort.
+    early_first_pass: bool,
+    /// Whether the next solve has a later structure pass in the same try.
+    ctx_has_later_structure: bool,
+    /// Set by `solve_once` when Rule 1 aborts so the second attempt at the
+    /// same step is skipped.
+    skip_second_attempt: bool,
 }
 
 /// A second attempt ([`ModularNewton::with_second_attempt`]) gives up once
@@ -435,7 +459,18 @@ impl<L: BlockTridiagonalSolver, T, U, G> ModularNewton<L, T, U, G> {
             second_attempt: None,
             second_attempts: (0, 0),
             in_second_attempt: false,
+            early_first_pass: false,
+            ctx_has_later_structure: false,
+            skip_second_attempt: false,
         }
+    }
+
+    /// Enables or disables first-pass early stopping and Rule-1 worsening
+    /// abort.
+    #[must_use]
+    pub const fn with_early_first_pass(mut self, enabled: bool) -> Self {
+        self.early_first_pass = enabled;
+        self
     }
 
     /// Sets the iterate evaluation back-off policy.
@@ -584,10 +619,19 @@ where
             second_attempt: _,
             second_attempts: _,
             in_second_attempt,
+            early_first_pass,
+            ctx_has_later_structure,
+            skip_second_attempt,
         } = self;
         let mut best: Vec<f64> = Vec::new();
         *last_eval_backoffs = 0;
         *last_backtracks = 0;
+        *skip_second_attempt = false;
+        let has_later_structure = *ctx_has_later_structure;
+        *ctx_has_later_structure = false;
+        let mut prev_frac: Option<f64> = None;
+        let mut prev_rms: Option<f64> = None;
+        let mut worsening_streak: u32 = 0;
         let (retrying, first_model) =
             retry_ctx.take().unwrap_or((false, false));
         let can_backoff = match *eval_backoff {
@@ -672,8 +716,13 @@ where
                     }
                 }
             }
+            let rms_now = if backtrack.is_some() || *early_first_pass {
+                Some(rms_rows(system.layout(), f))
+            } else {
+                None
+            };
             if backtrack.is_some() {
-                let rms = rms_rows(system.layout(), f);
+                let rms = rms_now.expect("computed above");
                 last_rms = Some(rms);
                 if *in_second_attempt {
                     let b = best.last().map_or(rms, |p| p.min(rms));
@@ -705,6 +754,38 @@ where
             }
             linear.solve(held, dx, work)?;
             let step_fraction = globalization.limit(system.layout(), x, dx);
+            if *early_first_pass {
+                if let Some(rms) = rms_now {
+                    if step_fraction.is_finite() && rms.is_finite() {
+                        if let (Some(pf), Some(pr)) = (prev_frac, prev_rms) {
+                            if step_fraction < pf && rms > pr {
+                                worsening_streak += 1;
+                            } else {
+                                worsening_streak = 0;
+                            }
+                        }
+                        prev_frac = Some(step_fraction);
+                        prev_rms = Some(rms);
+                        if worsening_streak >= WORSENING_STREAK_LIMIT {
+                            if trace_rows() || backtrack_trace() {
+                                eprintln!(
+                                    "newton-worsening-abort it {iteration} \
+                                     frac {step_fraction:.3e} rms {rms:.3e} \
+                                     streak {worsening_streak}"
+                                );
+                            }
+                            *skip_second_attempt = true;
+                            return Err(SolveError::NotConverged {
+                                iterations: iteration,
+                            });
+                        }
+                    } else {
+                        worsening_streak = 0;
+                        prev_frac = None;
+                        prev_rms = None;
+                    }
+                }
+            }
             if can_backoff || backtrack.is_some() {
                 x_prev.clear();
                 x_prev.extend_from_slice(x);
@@ -747,7 +828,19 @@ where
                 Verdict::Diverged => {
                     return Err(SolveError::Diverged { iteration })
                 }
-                Verdict::Continue => last = Some(record),
+                Verdict::Continue => {
+                    if *early_first_pass
+                        && has_later_structure
+                        && should_stop_first_pass_early(&record)
+                    {
+                        return Ok(NewtonOutcome {
+                            iterations: iteration,
+                            error: EstimatorTerm::zero(ErrorSource::Newton),
+                            eval_backoffs: *last_eval_backoffs,
+                        });
+                    }
+                    last = Some(record);
+                }
             }
         }
         Err(SolveError::NotConverged {
@@ -778,10 +871,17 @@ where
         let Some(g) = second else {
             return self.solve_once(system, linear, x, tol, work);
         };
-        let (prediction, retry_ctx) = (self.prediction, self.retry_ctx);
+        let (prediction, retry_ctx, ctx_later) = (
+            self.prediction,
+            self.retry_ctx,
+            self.ctx_has_later_structure,
+        );
         let x0 = x.to_vec();
         let lo0 = system.low_parts().map(|l| l.to_vec());
         let first = self.solve_once(system, linear, x, tol, work);
+        if self.skip_second_attempt {
+            return first;
+        }
         let e = match first {
             Err(e) if e.is_recoverable() => e,
             other => return other,
@@ -796,6 +896,7 @@ where
         system.restart();
         self.prediction = prediction;
         self.retry_ctx = retry_ctx;
+        self.ctx_has_later_structure = ctx_later;
         self.factor = None;
         self.backtrack = Some(g);
         self.in_second_attempt = true;
@@ -839,6 +940,33 @@ where
     fn take_eval_backoffs(&mut self) -> u64 {
         std::mem::take(&mut self.last_eval_backoffs)
     }
+
+    fn solve_context(&mut self, has_later_structure: bool) {
+        self.ctx_has_later_structure = has_later_structure;
+    }
+}
+
+/// First-pass early-stop predicate: requires `step_fraction == 1.0`, finite
+/// `norm <= 0.1`, and finite predicted next correction `<= 1.0e-3`. Any
+/// non-finite `norm`, contraction `q`, or prediction refuses early stop.
+fn should_stop_first_pass_early(rec: &IterationRecord) -> bool {
+    let c = rec.correction_norm;
+    if rec.step_fraction != 1.0
+        || !c.is_finite()
+        || c > EARLY_FIRST_PASS_MAX_CORR
+    {
+        return false;
+    }
+    let pred = if rec.iteration == 1 {
+        Some(c)
+    } else {
+        match rec.contraction {
+            Some(q) if !q.is_finite() => None,
+            Some(q) if q < 0.5 => Some((10.0 * c * q * q).min(c)),
+            _ => Some(c),
+        }
+    };
+    pred.is_some_and(|p| p.is_finite() && p <= EARLY_FIRST_PASS_TOL)
 }
 
 /// [`ModularNewton::with_backtrack`]: while the residual RMS of the new
@@ -992,8 +1120,9 @@ fn print_largest_correction(
 #[cfg(test)]
 mod tests {
     use super::{
-        normalize, EvalBackoff, Globalization, IterationRecord, ModularNewton,
-        Newton, NonlinearSystem, ReusePolicy, Termination, Verdict, ZoneSet,
+        normalize, should_stop_first_pass_early, EvalBackoff, Globalization,
+        IterationRecord, ModularNewton, Newton, NonlinearSystem, ReusePolicy,
+        Termination, Verdict, ZoneSet,
     };
     use crate::error::{LinearError, MicroError, SolveError};
     use crate::state::{Layout, LayoutBuilder, StructVar, VarClass};
@@ -1503,5 +1632,249 @@ mod tests {
         assert_eq!(n.last_backtracks(), 1);
         // Six halvings and the re-evaluation at the kept trial.
         assert_eq!(sys.residual_only, 7);
+    }
+
+    fn rec(
+        iteration: u32,
+        correction_norm: f64,
+        contraction: Option<f64>,
+        step_fraction: f64,
+    ) -> IterationRecord {
+        IterationRecord {
+            iteration,
+            correction_norm,
+            contraction,
+            step_fraction,
+            max_zone: 0,
+            max_correction: correction_norm,
+            prediction: None,
+        }
+    }
+
+    /// Quadratic test system with exact Jacobian: `f(x) = x^2 - 1`.
+    struct QuadRoot;
+
+    impl NonlinearSystem for QuadRoot {
+        fn n_zones(&self) -> usize {
+            1
+        }
+        fn layout(&self) -> &Layout {
+            static L: std::sync::OnceLock<Layout> = std::sync::OnceLock::new();
+            L.get_or_init(|| {
+                let mut b = LayoutBuilder::default();
+                b.push(VarClass::Structure(StructVar::LnT)).expect("push");
+                b.build(|n| n)
+            })
+        }
+        fn evaluate(
+            &mut self,
+            x: &[f64],
+            _zones: &ZoneSet,
+            f: &mut [f64],
+            jac: Option<&mut BlockTridiagonal>,
+            _work: &mut CostCounters,
+        ) -> Result<(), SolveError> {
+            f[0] = x[0] * x[0] - 1.0;
+            if let Some(j) = jac {
+                j.diag[0] = 2.0 * x[0];
+            }
+            Ok(())
+        }
+        fn weights(&self, _x: &[f64], w: &mut [f64]) {
+            w[0] = 1.0;
+        }
+    }
+
+    /// Drives prescribed `(step_fraction, rms)` sequences for Rule-1 tests.
+    struct SequenceLimiter(Vec<f64>, usize);
+
+    impl Globalization for SequenceLimiter {
+        fn limit(
+            &mut self,
+            _layout: &Layout,
+            _x: &[f64],
+            dx: &mut [f64],
+        ) -> f64 {
+            let f = self.0[self.1.min(self.0.len() - 1)];
+            self.1 += 1;
+            dx[0] *= f;
+            f
+        }
+    }
+
+    struct SequenceRms {
+        rms: Vec<f64>,
+        idx: usize,
+    }
+
+    impl NonlinearSystem for SequenceRms {
+        fn n_zones(&self) -> usize {
+            1
+        }
+        fn layout(&self) -> &Layout {
+            static L: std::sync::OnceLock<Layout> = std::sync::OnceLock::new();
+            L.get_or_init(|| {
+                let mut b = LayoutBuilder::default();
+                b.push(VarClass::Structure(StructVar::LnT)).expect("push");
+                b.build(|n| n)
+            })
+        }
+        fn evaluate(
+            &mut self,
+            _x: &[f64],
+            _zones: &ZoneSet,
+            f: &mut [f64],
+            jac: Option<&mut BlockTridiagonal>,
+            _work: &mut CostCounters,
+        ) -> Result<(), SolveError> {
+            f[0] = self.rms[self.idx.min(self.rms.len() - 1)];
+            self.idx += 1;
+            if let Some(j) = jac {
+                j.diag[0] = 1.0;
+            }
+            Ok(())
+        }
+        fn weights(&self, _x: &[f64], w: &mut [f64]) {
+            w[0] = 1.0;
+        }
+    }
+
+    #[test]
+    fn pass1_does_not_stop_early_when_predicted_correction_exceeds_limit() {
+        assert!(!should_stop_first_pass_early(&rec(1, 2.0e-3, None, 1.0)));
+        assert!(!should_stop_first_pass_early(&rec(
+            2,
+            5.0e-2,
+            Some(0.4),
+            1.0
+        )));
+        assert!(!should_stop_first_pass_early(&rec(
+            2,
+            2.0e-3,
+            Some(0.6),
+            1.0
+        )));
+        assert!(!should_stop_first_pass_early(&rec(2, 0.2, Some(0.01), 1.0)));
+        assert!(!should_stop_first_pass_early(&rec(
+            2,
+            1.0e-4,
+            Some(0.01),
+            0.5
+        )));
+    }
+
+    #[test]
+    fn pass1_does_not_stop_early_when_prediction_is_non_finite() {
+        assert!(!should_stop_first_pass_early(&rec(1, f64::NAN, None, 1.0)));
+        assert!(!should_stop_first_pass_early(&rec(
+            1,
+            f64::INFINITY,
+            None,
+            1.0
+        )));
+        assert!(!should_stop_first_pass_early(&rec(
+            2,
+            1.0e-4,
+            Some(f64::NAN),
+            1.0
+        )));
+        assert!(!should_stop_first_pass_early(&rec(
+            2,
+            1.0e-4,
+            Some(f64::INFINITY),
+            1.0
+        )));
+    }
+
+    #[test]
+    fn pass1_stops_early_within_limit_and_zeros_newton_term() {
+        assert!(should_stop_first_pass_early(&rec(1, 5.0e-4, None, 1.0)));
+        assert!(should_stop_first_pass_early(&rec(
+            2,
+            1.6e-2,
+            Some(0.05),
+            1.0
+        )));
+        let mut n = ModularNewton::new(TolStop(1e-12), Always, NoLimit, 20)
+            .with_early_first_pass(true);
+        n.solve_context(true);
+        let mut x = vec![1.2];
+        let mut w = CostCounters::default();
+        let out = n
+            .solve(&mut QuadRoot, &mut ScalarSolver, &mut x, 1e-12, &mut w)
+            .expect("stops early");
+        assert_eq!(out.error.value, 0.0);
+        assert!(out.iterations < 4, "got {} iters", out.iterations);
+    }
+
+    #[test]
+    fn rule1_aborts_after_three_rounds_of_falling_fraction_and_rising_rms_and_skips_second_attempt(
+    ) {
+        let fracs = vec![0.8, 0.4, 0.2, 0.1, 0.05, 0.02];
+        let rms = vec![1.0, 2.0, 4.0, 8.0, 16.0, 32.0];
+        let mut n = ModularNewton::new(
+            TolStop(0.0),
+            Always,
+            SequenceLimiter(fracs, 0),
+            20,
+        )
+        .with_second_attempt(Some(2.0))
+        .with_early_first_pass(true);
+        let mut sys = SequenceRms { rms, idx: 0 };
+        let mut x = vec![0.0];
+        let mut w = CostCounters::default();
+        let err = n
+            .solve(&mut sys, &mut ScalarSolver, &mut x, 1e-12, &mut w)
+            .expect_err("Rule 1 aborts");
+        assert!(matches!(err, SolveError::NotConverged { iterations: 4 }));
+        assert_eq!(n.take_second_attempts(), (0, 0));
+    }
+
+    #[test]
+    fn rule1_does_not_abort_when_fraction_or_rms_recovers() {
+        // Streak reaches 2 then resets when rms falls at iteration 4.
+        let fracs = vec![0.8, 0.4, 0.2, 0.1, 0.05, 0.02];
+        let rms = vec![1.0, 2.0, 4.0, 3.0, 6.0, 12.0];
+        let mut n = ModularNewton::new(
+            TolStop(0.0),
+            Always,
+            SequenceLimiter(fracs, 0),
+            6,
+        )
+        .with_early_first_pass(true);
+        let mut sys = SequenceRms { rms, idx: 0 };
+        let mut x = vec![0.0];
+        let mut w = CostCounters::default();
+        let err = n
+            .solve(&mut sys, &mut ScalarSolver, &mut x, 1e-12, &mut w)
+            .expect_err("runs full iteration limit");
+        assert!(matches!(err, SolveError::NotConverged { iterations: 6 }));
+    }
+
+    #[test]
+    fn early_first_pass_disabled_matches_plain_solve_bit_for_bit() {
+        let mut n = ModularNewton::new(TolStop(1e-10), Always, NoLimit, 20)
+            .with_early_first_pass(false);
+        n.solve_context(true);
+        let mut x = vec![1.5];
+        let mut w = CostCounters::default();
+        let out = n
+            .solve(&mut QuadRoot, &mut ScalarSolver, &mut x, 1e-10, &mut w)
+            .expect("converges");
+
+        let mut n_ref = ModularNewton::new(TolStop(1e-10), Always, NoLimit, 20);
+        let mut x_ref = vec![1.5];
+        let mut w_ref = CostCounters::default();
+        let out_ref = n_ref
+            .solve(
+                &mut QuadRoot,
+                &mut ScalarSolver,
+                &mut x_ref,
+                1e-10,
+                &mut w_ref,
+            )
+            .expect("converges");
+        assert_eq!(out, out_ref);
+        assert_eq!(x[0].to_bits(), x_ref[0].to_bits());
     }
 }

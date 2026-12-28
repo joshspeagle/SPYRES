@@ -283,6 +283,9 @@ pub struct StarConfig {
     /// is rejected. Solves that converge at once are unchanged. `None`:
     /// off. Default `Some(2.0)`.
     pub newton_second_attempt: Option<f64>,
+    /// Enables first-pass early stop (`1.0e-3`) and Rule-1 worsening-streak
+    /// abort (default `true`; `STAR_EARLY_FIRST_PASS=0` disables both).
+    pub early_first_pass: bool,
     /// Floor of the relative abundance change (mass fraction).
     pub x_floor: f64,
     /// Burn and mix in one implicit solve ([`crate::compose`]) instead of
@@ -1037,6 +1040,7 @@ impl StarConfig {
             eval_backoff: EvalBackoff::FirstModelRetry,
             newton_backtrack: None,
             newton_second_attempt: Some(2.0),
+            early_first_pass: true,
             x_floor: 0.01,
             coupled_composition: true,
             time_lte: false,
@@ -2050,7 +2054,8 @@ impl StarConfig {
             )
             .with_eval_backoff(self.eval_backoff)
             .with_backtrack(self.newton_backtrack)
-            .with_second_attempt(self.newton_second_attempt),
+            .with_second_attempt(self.newton_second_attempt)
+            .with_early_first_pass(self.early_first_pass),
             splitting: LieSplitting::with_passes(
                 self.has_active_winds() || self.external_mass_change,
                 split_cell,
@@ -2235,6 +2240,7 @@ impl StarConfig {
             eval_backoff,
             newton_backtrack,
             newton_second_attempt,
+            early_first_pass,
             x_floor,
             coupled_composition,
             time_lte,
@@ -2421,6 +2427,7 @@ impl StarConfig {
             ("eval_backoff", d(eval_backoff)),
             ("newton_backtrack", d(newton_backtrack)),
             ("newton_second_attempt", d(newton_second_attempt)),
+            ("early_first_pass", d(early_first_pass)),
             ("x_floor", d(x_floor)),
             ("coupled_composition", d(coupled_composition)),
             ("time_lte", d(time_lte)),
