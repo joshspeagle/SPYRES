@@ -199,8 +199,8 @@ plan. They serve a goal listed here, or they are not started.
 ### Two engines and how they are judged
 
 **Two engines.** The `mesa-26.4.1` engine is the physics and numerics crates
-as of the v0.2.0 tag, frozen: they change only by crash and build fixes that
-pass every v0.1.0 and v0.2.0 gate, and the engine is measured from outside
+as of the v0.2.0 tag, frozen: they change only by crash, build and small
+correctness fixes with checks sized to what they can affect, and the engine is measured from outside
 only. The shared crates (Python bridge, runner, schema, testing, benchmarks)
 keep changing while the frozen engine's gates hold. The `spyres` engine is
 written clean-slate (new data layout and methods) on a long-lived lab branch
@@ -268,7 +268,7 @@ with the reason for any automatic choice (`#804`, `#2207`):
 
 | Setting | Choices | Default before v0.3.0 | Default from v0.3.0 |
 | :-- | :-- | :-- | :-- |
-| Physics | `mesa-26.4.1`, the engine as it stands at v0.2.0, frozen and kept selectable (crash and build fixes only; a later MESA release becomes a new frozen version); or `spyres`, the new engine (`spyres-preview` in an optional v0.2.x) | `mesa-26.4.1` (the only one) | `spyres` |
+| Physics | `mesa-26.4.1`, the engine as it stands at v0.2.0, frozen and kept selectable (crash, build and small correctness fixes only; a later MESA release becomes a new frozen version); or `spyres`, the new engine (`spyres-preview` in an optional v0.2.x) | `mesa-26.4.1` (the only one) | `spyres` |
 | Arithmetic | `exact` (correctly rounded, bit-identical on all machines; the `v0.3.0` name for today's `strict` mode, neither renamed yet) or `fast` (platform arithmetic, validated against `exact` within tolerances stated for each release) | `exact` (`strict` today) | `fast` |
 | Backend | `rust`, `jax`, or `auto` | `rust` | `auto` |
 | Speed preset (`spyres` engine) | `full`, `balanced`, `fast`, `sketch`; each maps to an accuracy and a fidelity value, both recorded and settable separately by experts | not available | `full` |
