@@ -326,3 +326,31 @@ evidence = [
 notes = "Implementation and test on lab/2225-real-star, on by default; STAR_ACCRETE_EPS_GRAV=1 keeps the asked form. Not used in a relax or while mass is lost. Measured on one case, which does not run to its end yet."
 approval_status = "proposed"
 deferred_issue = "#2398"
+
+[[departures]]
+id = "dep-2427-core-edge-inside-a-cell"
+migration_map_row = "routine:star/private/mix_info.f90::set_mixing_info"
+batch = "proposed-v030"
+mechanism = "MESA 26.4.1 puts the edge of a convective core on a cell face, reads it from the start of the step and burns with backward Euler. For single stars the spyres engine solves for the edge of a hydrogen-burning core inside a cell, together with the step, and burns with a second-order method (BDF2); it replaces predictive mixing at that core. Exponential overshooting and the Ledoux criterion are supported; with rotation, premixing, step overshooting, thermohaline mixing or a min_D_mix floor the present scheme runs and the run record names the reason."
+affected_controls = ["controls.predictive_mix", "controls.overshoot_f", "controls.use_Ledoux_criterion"]
+affected_outputs = ["star_age", "mass_conv_core", "center_h1"]
+evidence = [
+    "https://github.com/joshspeagle/SPYRES/issues/2427",
+]
+notes = "Implementation and tests on lab/2225-real-star, on by default for single stars; STAR_CORE_EDGE=0 keeps the present scheme. Against quarter-step runs the largest age error falls from 1.21 % to 0.012 % on 1.5M_with_diffusion and from 0.33 % to 0.013 % on high_z. Not settled: at 300 Msun with overshooting the core mass still drifts with the step (#2428), and late fuel ingestion shifts the age by about 1 % (#2429). Double stars keep the present scheme."
+approval_status = "proposed"
+deferred_issue = "#2427"
+
+[[departures]]
+id = "dep-2430-diffusion-one-node-core"
+migration_map_row = "control:controls:do_element_diffusion"
+batch = "proposed-v030"
+mechanism = "MESA 26.4.1 diffuses over the whole step on a column that goes past the edge of a convective core by a quarter of the core's cells (star/private/element_diffusion.f90:201-209, evolve.f90:634-638) and merges cells at the surface only (star/private/diffusion.f90:317-331), so matter that crosses the edge stays in a rim of the core until mixing runs again: an error of order sqrt(dt). The spyres engine makes the whole core one node with its full mass; steps without a convective core are unchanged."
+affected_controls = ["controls.do_element_diffusion"]
+affected_outputs = ["star_age", "surface_h1", "center_h1"]
+evidence = [
+    "https://github.com/joshspeagle/SPYRES/issues/2430",
+]
+notes = "Implementation and test (two_region_one_node_core_matches_erfcx_and_split_lags_sqrt_dt, a closed-form solution) on lab/2225-real-star, on by default. 1.5M_with_diffusion, central hydrogen 0.6 to 0.5: 408.951 Myr with one call per step; MESA's form gives 407.065, 407.993, 408.503 and 408.760 with 1, 4, 16 and 64 calls on half the mesh, limit about 409.0. Measured on one star."
+approval_status = "proposed"
+deferred_issue = "#2430"
