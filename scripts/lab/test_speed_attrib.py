@@ -316,6 +316,38 @@ class SpeedAttribTest(unittest.TestCase):
             self.assertTrue(recs[0].stretch_mismatch)
             self.assertIn("stage_count_1_vs_2", recs[0].mismatch_reasons)
 
+    def test_overlapping_run_dirs_are_deduplicated(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            mesa_ref = root / "mesa"
+            _write_mesa_ref(
+                mesa_ref,
+                "dup_star",
+                [{"steps": 25, "mesa_runtime_min": 0.5, "retries": 0}],
+                [[(1, 1.0, 200, 2), (25, 2.0, 200, 2)]],
+            )
+            batch = root / "batch"
+            cases_dir = batch / "cases"
+            star = cases_dir / "dup_star"
+            _write_history(
+                star / "LOGS" / "history.data", [(1, 2.0, 200, 2)] * 25
+            )
+            _write_steps_tsv(
+                star / "steps.tsv",
+                [{"iterations": 2, "wall_s": 0.1, "tries": 1}] * 25,
+            )
+            (star / "run.txt").write_text(
+                "case: test_suite/dup_star/inlist\n", encoding="utf-8"
+            )
+            # Passing parent, intermediate, and exact run dir yields 1 entry.
+            grouped = dict(sa.group_runs_by_case([batch, cases_dir, star]))
+            self.assertEqual(list(grouped.keys()), ["dup_star"])
+            self.assertEqual(len(grouped["dup_star"]), 1)
+            recs = sa.compute_records([batch, cases_dir, star], mesa_ref)
+            self.assertEqual(len(recs), 1)
+            self.assertEqual(recs[0].stage_label, "single")
+            self.assertFalse(recs[0].stretch_mismatch)
+
     def test_deltas_and_cli_formats(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)

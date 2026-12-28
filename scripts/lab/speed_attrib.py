@@ -351,20 +351,29 @@ def group_runs_by_case(
     Returns:
         Ordered ``(case_name, [(stage_dir, stage_label), ...])`` groups.
     """
+    seen: set[Path] = set()
     groups: dict[str, list[tuple[Path, str]]] = {}
+
+    def _add_if_new(path: Path) -> None:
+        resolved = path.resolve()
+        if resolved in seen:
+            return
+        seen.add(resolved)
+        _record_run_dir(groups, path)
+
     for root in run_dirs:
         if (root / "steps.tsv").is_file():
-            _record_run_dir(groups, root)
+            _add_if_new(root)
             continue
         if not root.is_dir():
             continue
         for child in sorted(p for p in root.iterdir() if p.is_dir()):
             if (child / "steps.tsv").is_file():
-                _record_run_dir(groups, child)
+                _add_if_new(child)
                 continue
             for sub in sorted(p for p in child.iterdir() if p.is_dir()):
                 if (sub / "steps.tsv").is_file():
-                    _record_run_dir(groups, sub)
+                    _add_if_new(sub)
     return list(groups.items())
 
 
