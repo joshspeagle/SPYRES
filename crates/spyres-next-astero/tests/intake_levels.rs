@@ -116,21 +116,8 @@ fn astero_suite_copy_stops_undeclared_and_prints_declare_command() {
         "&astero_search_controls\n  chi2_seismo_fraction = 0.5d0\n  chi2_seismo_fraction = 0.8d0\n/\n",
     )
     .expect("write search");
-    let prev_file = std::env::var_os("STAR_REPLACEMENTS_FILE");
-    let prev_dir = std::env::var_os("STAR_REPLACEMENTS_DIR");
-    std::env::remove_var("STAR_REPLACEMENTS_FILE");
-    std::env::remove_var("STAR_REPLACEMENTS_DIR");
-
     let err = check_astero_intake(&case_dir, &header, &Policy::default())
         .expect_err("undeclared astero suite copy must stop");
-    match prev_file {
-        Some(v) => std::env::set_var("STAR_REPLACEMENTS_FILE", v),
-        None => std::env::remove_var("STAR_REPLACEMENTS_FILE"),
-    }
-    match prev_dir {
-        Some(v) => std::env::set_var("STAR_REPLACEMENTS_DIR", v),
-        None => std::env::remove_var("STAR_REPLACEMENTS_DIR"),
-    }
     let _ = fs::remove_dir_all(&tmp);
 
     assert!(err.contains(FINDING_REPLACEMENT_SAME_FILE), "{err}");

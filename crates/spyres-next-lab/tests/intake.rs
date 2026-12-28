@@ -103,10 +103,6 @@ fn timing_without_allowance_lists_exactly_what_the_engine_lacks() {
             .unwrap();
     }
     let copied = case_dir.join("inlist_timing_header");
-    let prev_file = std::env::var_os("STAR_REPLACEMENTS_FILE");
-    let prev_dir = std::env::var_os("STAR_REPLACEMENTS_DIR");
-    std::env::remove_var("STAR_REPLACEMENTS_FILE");
-    std::env::remove_var("STAR_REPLACEMENTS_DIR");
     let err = CaseConfig::from_inlists(&copied, &inputs(), &[])
         .expect_err("undeclared timing copy must stop")
         .to_string();
@@ -118,44 +114,39 @@ fn timing_without_allowance_lists_exactly_what_the_engine_lacks() {
     );
     assert!(err.contains("spyres-lab declare-replacements"), "{err}");
 
-    // With STAR_REPLACEMENTS_FILE explicitly set to the repo's declaration:
-    // passes and names the file (and declaration line reports the count).
+    // Test explicit override without mutating process env, then copy as
+    // `spyres_replacements.toml` inside the temp case dir for `from_inlists`.
     let decl_path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../benchmarks/history_harness/replacements/star/timing.toml");
-    std::env::set_var("STAR_REPLACEMENTS_FILE", &decl_path);
-    let c_ok = CaseConfig::from_inlists(&copied, &inputs(), &[])
-        .expect("timing passes with STAR_REPLACEMENTS_FILE");
     let loaded =
-        spyres_next_lab::intake::levels::load_case_replacement_declaration(
+        spyres_next_lab::intake::levels::load_case_replacement_declaration_with_override(
             &copied,
+            Some(&decl_path),
+            None,
         )
         .unwrap()
-        .expect("loaded decl");
+        .expect("loaded decl via explicit override");
     let decl_line =
         spyres_next_lab::intake::levels::format_declaration_line(&loaded);
-    match prev_file {
-        Some(v) => std::env::set_var("STAR_REPLACEMENTS_FILE", v),
-        None => std::env::remove_var("STAR_REPLACEMENTS_FILE"),
-    }
-    match prev_dir {
-        Some(v) => std::env::set_var("STAR_REPLACEMENTS_DIR", v),
-        None => std::env::remove_var("STAR_REPLACEMENTS_DIR"),
-    }
-    let _ = std::fs::remove_dir_all(&tmp);
-
-    assert!(
-        c_ok.report
-            .warnings
-            .iter()
-            .any(|w| w.contains("declared in") && w.contains("timing.toml")),
-        "{:?}",
-        c_ok.report.warnings
-    );
     assert!(
         decl_line.contains("timing.toml")
             && decl_line
                 .contains(&format!("({} entries)", loaded.entries.len())),
         "{decl_line}"
+    );
+
+    std::fs::copy(&decl_path, case_dir.join("spyres_replacements.toml"))
+        .unwrap();
+    let c_ok = CaseConfig::from_inlists(&copied, &inputs(), &[])
+        .expect("timing passes with spyres_replacements.toml");
+    let _ = std::fs::remove_dir_all(&tmp);
+
+    assert!(
+        c_ok.report.warnings.iter().any(|w| {
+            w.contains("declared in") && w.contains("spyres_replacements.toml")
+        }),
+        "{:?}",
+        c_ok.report.warnings
     );
     assert_eq!(c_ok.config.eps_mdot_factor, 1.0);
     assert_eq!(

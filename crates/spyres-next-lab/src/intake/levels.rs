@@ -307,11 +307,38 @@ fn suite_and_case(header: &std::path::Path) -> Option<(&'static str, String)> {
 pub fn load_case_replacement_declaration(
     header: &std::path::Path,
 ) -> Result<Option<ReplacementDeclaration>, String> {
-    if let Ok(path_s) = std::env::var("STAR_REPLACEMENTS_FILE") {
-        let p = std::path::PathBuf::from(&path_s);
-        let text = std::fs::read_to_string(&p)
-            .map_err(|e| format!("{}: {e}", p.display()))?;
-        return parse_replacement_declaration(&text, path_s).map(Some);
+    let explicit_file = std::env::var_os("STAR_REPLACEMENTS_FILE")
+        .map(std::path::PathBuf::from);
+    let explicit_dir =
+        std::env::var_os("STAR_REPLACEMENTS_DIR").map(std::path::PathBuf::from);
+    load_case_replacement_declaration_with_override(
+        header,
+        explicit_file.as_deref(),
+        explicit_dir.as_deref(),
+    )
+}
+
+/// Loads the per-case replacement declaration for `header` using explicit
+/// override paths instead of reading environment variables.
+///
+/// Search order:
+/// 1. `explicit_file` (when `Some`);
+/// 2. `header.parent()/spyres_replacements.toml`;
+/// 3. `explicit_dir/<suite>/<case>.toml` (when `Some` and `header` sits under
+///    `.../<suite>/test_suite/<case>/...`).
+///
+/// # Errors
+/// Returns an error string when a found file fails to read or parse.
+pub fn load_case_replacement_declaration_with_override(
+    header: &std::path::Path,
+    explicit_file: Option<&std::path::Path>,
+    explicit_dir: Option<&std::path::Path>,
+) -> Result<Option<ReplacementDeclaration>, String> {
+    if let Some(p) = explicit_file {
+        let label = p.display().to_string();
+        let text =
+            std::fs::read_to_string(p).map_err(|e| format!("{label}: {e}"))?;
+        return parse_replacement_declaration(&text, label).map(Some);
     }
     if let Some(parent) = header.parent() {
         let local = parent.join("spyres_replacements.toml");
@@ -322,11 +349,9 @@ pub fn load_case_replacement_declaration(
             return parse_replacement_declaration(&text, label).map(Some);
         }
     }
-    if let Ok(dir_s) = std::env::var("STAR_REPLACEMENTS_DIR") {
+    if let Some(dir) = explicit_dir {
         if let Some((suite, case)) = suite_and_case(header) {
-            let p = std::path::PathBuf::from(&dir_s)
-                .join(suite)
-                .join(format!("{case}.toml"));
+            let p = dir.join(suite).join(format!("{case}.toml"));
             if p.is_file() {
                 let label = p.display().to_string();
                 let text = std::fs::read_to_string(&p)

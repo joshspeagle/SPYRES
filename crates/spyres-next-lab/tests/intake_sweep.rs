@@ -285,10 +285,6 @@ fn binary_run_stops_on_same_file_replacement_and_passes_with_acceptance() {
             mesa_dir: Some(mesa_dir),
             ..BinaryRunOptions::default()
         };
-        let prev_file = std::env::var_os("STAR_REPLACEMENTS_FILE");
-        let prev_dir = std::env::var_os("STAR_REPLACEMENTS_DIR");
-        std::env::remove_var("STAR_REPLACEMENTS_FILE");
-        std::env::remove_var("STAR_REPLACEMENTS_DIR");
 
         let err = run_from_inlist_with_policy(&dbh_opts, &Policy::default())
             .expect_err("undeclared double_bh copy must stop")
@@ -299,13 +295,14 @@ fn binary_run_stops_on_same_file_replacement_and_passes_with_acceptance() {
         let decl_path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(
             "../../benchmarks/history_harness/replacements/binary/double_bh.toml",
         );
-        std::env::set_var("STAR_REPLACEMENTS_FILE", &decl_path);
+        fs::copy(&decl_path, dbh_case_dir.join("spyres_replacements.toml"))
+            .expect("copy spyres_replacements.toml");
         let w = check_binary_intake(&dbh, &Policy::default())
-            .expect("double_bh intake passes with STAR_REPLACEMENTS_FILE");
+            .expect("double_bh intake passes with spyres_replacements.toml");
         assert_eq!(w.len(), 1, "{w:?}");
         assert!(w[0].contains("roche_min_mdot"), "{}", w[0]);
         assert!(w[0].contains("declared in"), "{}", w[0]);
-        assert!(w[0].contains("double_bh.toml"), "{}", w[0]);
+        assert!(w[0].contains("spyres_replacements.toml"), "{}", w[0]);
         if let Err(e) =
             run_from_inlist_with_policy(&dbh_opts, &Policy::default())
         {
@@ -314,15 +311,6 @@ fn binary_run_stops_on_same_file_replacement_and_passes_with_acceptance() {
                 !msg.contains(FINDING_REPLACEMENT_SAME_FILE),
                 "double_bh should pass replacement check with declaration: {msg}"
             );
-        }
-
-        match prev_file {
-            Some(v) => std::env::set_var("STAR_REPLACEMENTS_FILE", v),
-            None => std::env::remove_var("STAR_REPLACEMENTS_FILE"),
-        }
-        match prev_dir {
-            Some(v) => std::env::set_var("STAR_REPLACEMENTS_DIR", v),
-            None => std::env::remove_var("STAR_REPLACEMENTS_DIR"),
         }
     }
     let _ = fs::remove_dir_all(&dir);
