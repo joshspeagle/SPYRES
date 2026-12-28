@@ -1012,9 +1012,10 @@ fn apply_env(
     Ok(())
 }
 
-/// Runs a `create_rsp_model = .true.` case through `spyres-next-rsp`
-/// (`#2407`), writing `LOGS/history.data`, `steps.tsv`, and `run.txt`,
-/// and printing any period / energy-conservation verdict from `hooks`.
+/// Runs an RSP case (`create_rsp_model = .true.` or RSP `load_saved_model`)
+/// through `spyres-next-rsp` (`#2407`), writing `LOGS/history.data`,
+/// `steps.tsv`, `run.txt`, and any requested terminal `.mod`, and printing any
+/// period / energy-conservation verdict from `hooks`.
 #[allow(clippy::too_many_lines)]
 fn run_rsp(
     rsp: &crate::intake::start::RspSpec,
@@ -1024,8 +1025,10 @@ fn run_rsp(
     arg_max_steps: u64,
     t_main: std::time::Instant,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    use crate::intake::start::RspStartMode;
     use spyres_next_rsp::driver::RspRunner;
     use spyres_next_rsp::micro::RspMicro;
+    use spyres_next_rsp::mod_io::read_rsp_mod;
     use spyres_next_rsp::params::cepheid_chem_ids;
     use spyres_next_star::consts::{L_SUN, R_SUN};
     use std::fmt::Write as _;
@@ -1055,7 +1058,25 @@ fn run_rsp(
     std::fs::create_dir_all(out.join("LOGS"))?;
     let chem_ids = cepheid_chem_ids()?;
     let micro = Arc::new(RspMicro::new(chem_ids, &rsp.params)?);
-    let mut runner = RspRunner::with_shared_micro(rsp.params.clone(), micro)?;
+    let (mut runner, net_name) = match &rsp.start_mode {
+        RspStartMode::Create => (
+            RspRunner::with_shared_micro(rsp.params.clone(), micro)?,
+            "o18_and_ne22.net".to_owned(),
+        ),
+        RspStartMode::Load(path) => {
+            let mod_data = read_rsp_mod(path)?;
+            let net = mod_data.net_name.clone();
+            let r = RspRunner::from_mod(
+                rsp.params.clone(),
+                micro,
+                &mod_data,
+                rsp.reset_age_yr,
+                rsp.reset_model_number,
+                rsp.reset_cum_e_err,
+            )?;
+            (r, net)
+        }
+    };
 
     let max_steps = match (arg_max_steps, rsp.max_model_number) {
         (0, 0) => usize::MAX,
@@ -1215,15 +1236,16 @@ fn run_rsp(
         let _ = writeln!(run_txt, "verdict: {v}");
     }
     if rsp.save_model_when_terminate {
-        let name = rsp
-            .save_model_filename
-            .as_deref()
-            .unwrap_or("(unspecified)");
-        let _ = writeln!(
-            run_txt,
-            "save_model_when_terminate: requested ({name}), not yet written \
-             (RSP .mod writer not implemented yet)"
-        );
+        if let Some(ref name) = rsp.save_model_filename {
+            runner.save_mod(&out.join(name), &net_name)?;
+            let _ =
+                writeln!(run_txt, "save_model_when_terminate: wrote {name}");
+        } else {
+            let _ = writeln!(
+                run_txt,
+                "save_model_when_terminate: requested without filename"
+            );
+        }
     }
     let _ = writeln!(run_txt, "\n{}", case.report.summary());
     std::fs::write(out.join("run.txt"), &run_txt)?;
@@ -1316,7 +1338,10 @@ pub fn run_with(
         }
     };
     if let Some(c) = &case {
-        if let Some(rsp) = crate::intake::start::parse_rsp_start(&c.report)? {
+        let inlist_dir = inlists.as_deref().and_then(|h| Path::new(h).parent());
+        if let Some(rsp) =
+            crate::intake::start::parse_rsp_start(&c.report, inlist_dir)?
+        {
             return run_rsp(
                 &rsp,
                 c,

@@ -1783,12 +1783,31 @@ fn controls_value<'a>(report: &'a Report, name: &str) -> Option<&'a str> {
         .map(|l| l.value.as_str())
 }
 
-/// Parsed `create_rsp_model = .true.` start request mapped into
-/// [`RspParams`] (`#2407`, M3).
+/// How an RSP run obtains its initial model.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RspStartMode {
+    /// Build a fresh hydrostatic envelope from `RSP_*` parameters.
+    Create,
+    /// Load an existing RSP `.mod` file (`file_type` bit `15`).
+    Load(PathBuf),
+}
+
+/// Parsed RSP start request (`create_rsp_model = .true.` or
+/// `load_saved_model = .true.` pointing at an RSP `.mod`) mapped into
+/// [`RspParams`] (`#2407`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct RspSpec {
+    /// Whether to build a fresh envelope or load an RSP `.mod`.
+    pub start_mode: RspStartMode,
     /// Complete parameter set for `spyres_next_rsp`.
     pub params: RspParams,
+    /// Optional initial age override in years (`set_initial_age`).
+    pub reset_age_yr: Option<f64>,
+    /// Optional initial model number override (`set_initial_model_number`).
+    pub reset_model_number: Option<u64>,
+    /// Optional cumulative energy error override
+    /// (`set_initial_cumulative_energy_error`).
+    pub reset_cum_e_err: Option<f64>,
     /// Step cap from `&controls max_model_number` (`0` = unlimited).
     pub max_model_number: u64,
     /// Cadence for `LOGS/history.data` rows (at least `1`).
@@ -1803,30 +1822,69 @@ pub struct RspSpec {
     pub target_period_days: Option<f64>,
 }
 
-/// Parses a `create_rsp_model = .true.` start request from `report`
-/// (`#2407`, M3). Returns `Ok(None)` when `create_rsp_model` is not enabled.
+/// Parses an RSP start request (`create_rsp_model = .true.` or
+/// `load_saved_model = .true.` on an RSP `.mod` file) from `report` (`#2407`).
+/// Returns `Ok(None)` when neither applies.
 ///
 /// # Errors
 /// Returns an error if mutually exclusive start switches are set or any
-/// `RSP_*` / `&kap` / `initial_zfracs` value cannot be parsed or is invalid.
+/// `RSP_*` / `&kap` / `initial_zfracs` / reset override cannot be parsed or is
+/// invalid.
 #[allow(clippy::too_many_lines)]
-pub fn parse_rsp_start(report: &Report) -> Result<Option<RspSpec>, String> {
-    if !job_bool(report, "create_rsp_model") {
-        return Ok(None);
-    }
-    for sw in [
-        "create_merger_model",
-        "create_pre_main_sequence_model",
-        "create_initial_model",
-        "load_saved_model",
-        "create_rsp2_model",
-    ] {
-        if job_bool(report, sw) {
-            return Err(format!(
-                "&star_job create_rsp_model and {sw} cannot both be .true."
-            ));
+pub fn parse_rsp_start(
+    report: &Report,
+    inlist_dir: Option<&Path>,
+) -> Result<Option<RspSpec>, String> {
+    let start_mode = if job_bool(report, "create_rsp_model") {
+        for sw in [
+            "create_merger_model",
+            "create_pre_main_sequence_model",
+            "create_initial_model",
+            "load_saved_model",
+            "create_rsp2_model",
+        ] {
+            if job_bool(report, sw) {
+                return Err(format!(
+                    "&star_job create_rsp_model and {sw} cannot both be .true."
+                ));
+            }
         }
-    }
+        RspStartMode::Create
+    } else if job_bool(report, "load_saved_model") {
+        let Some(raw_file) = job_value(report, "load_model_filename") else {
+            return Ok(None);
+        };
+        let trimmed = unquote(raw_file);
+        if trimmed.is_empty() {
+            return Ok(None);
+        }
+        let path = inlist_dir.map_or_else(
+            || PathBuf::from(trimmed),
+            |dir| {
+                resolve_mod_file(dir, trimmed)
+                    .unwrap_or_else(|| dir.join(trimmed))
+            },
+        );
+        if !spyres_next_rsp::mod_io::is_rsp_mod_file(&path) {
+            return Ok(None);
+        }
+        for sw in [
+            "create_merger_model",
+            "create_pre_main_sequence_model",
+            "create_initial_model",
+            "create_rsp2_model",
+        ] {
+            if job_bool(report, sw) {
+                return Err(format!(
+                    "&star_job load_saved_model (RSP) and {sw} cannot both be \
+                     .true."
+                ));
+            }
+        }
+        RspStartMode::Load(path)
+    } else {
+        return Ok(None);
+    };
 
     let mut params = RspParams::cepheid_default();
     let get_f64 = |name: &str| parse_opt_f64(report, "controls", name);
@@ -2103,12 +2161,44 @@ pub fn parse_rsp_start(report: &Report) -> Result<Option<RspSpec>, String> {
         .map(|s| unquote(s).to_owned())
         .filter(|s| !s.is_empty() && s != "undefined");
 
+    let reset_age_yr = if job_bool(report, "set_initial_age") {
+        Some(parse_required_f64(report, "initial_age")?)
+    } else {
+        None
+    };
+    let reset_model_number = if job_bool(report, "set_initial_model_number") {
+        let raw =
+            job_value(report, "initial_model_number").ok_or_else(|| {
+                "&star_job set_initial_model_number = .true. requires \
+                 initial_model_number"
+                    .to_owned()
+            })?;
+        Some(raw.trim().parse::<u64>().map_err(|e| {
+            format!(
+                "&star_job initial_model_number = {raw:?} is not a valid u64 \
+                 ({e})"
+            )
+        })?)
+    } else {
+        None
+    };
+    let reset_cum_e_err =
+        if job_bool(report, "set_initial_cumulative_energy_error") {
+            Some(parse_required_f64(report, "new_cumulative_energy_error")?)
+        } else {
+            None
+        };
+
     let stop_periods = get_i64("x_integer_ctrl(1)")?
         .and_then(|v| (v > 0).then(|| usize::try_from(v).unwrap_or(0)));
     let target_period_days = get_f64("x_ctrl(1)")?.filter(|v| *v > 0.0);
 
     Ok(Some(RspSpec {
+        start_mode,
         params,
+        reset_age_yr,
+        reset_model_number,
+        reset_cum_e_err,
         max_model_number,
         history_interval,
         save_model_when_terminate,

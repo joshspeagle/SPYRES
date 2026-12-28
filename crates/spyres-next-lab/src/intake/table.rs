@@ -1963,15 +1963,13 @@ fn save_model_controls(name: &str, v: &dyn Values) -> Option<Class> {
     let fname_ok =
         !filename.is_empty() && !filename.eq_ignore_ascii_case("undefined");
     let active = when_term == Some(true) || save_num.is_some_and(|n| n > 0);
-    let rsp_on = flag(get("create_rsp_model")) == Some(true);
+    let rsp_on = is_rsp_mode(v);
     match name {
         "save_model_when_terminate" => match when_term {
-            Some(true) if fname_ok && rsp_on => {
-                Some(Class::OutputMissing(format!(
-                    "RSP .mod '{filename}' is not written yet by \
-                     spyres-next-rsp"
-                )))
-            }
+            Some(true) if fname_ok && rsp_on => Some(Class::Honoured(format!(
+                "writes MESA r26.4.1 RSP .mod '{filename}' (file_type 32780) \
+                 on termination via spyres_next_rsp::mod_io"
+            ))),
             Some(true) if fname_ok => Some(Class::Honoured(format!(
                 "writes MESA r26.4.1 ASCII .mod '{filename}' on termination \
                  via spyres_next_star::write_mod (write_model.f90)"
@@ -2005,10 +2003,15 @@ fn save_model_controls(name: &str, v: &dyn Values) -> Option<Class> {
             None => Some(refused(name, "save_model_number must be an integer")),
         },
         "save_model_filename" if active => {
-            if fname_ok && rsp_on {
+            if fname_ok && rsp_on && when_term == Some(true) {
+                Some(Class::Honoured(format!(
+                    "writes MESA r26.4.1 RSP .mod '{filename}' (file_type \
+                     32780) on termination via spyres_next_rsp::mod_io"
+                )))
+            } else if fname_ok && rsp_on {
                 Some(Class::OutputMissing(format!(
-                    "RSP .mod '{filename}' is not written yet by \
-                     spyres-next-rsp"
+                    "RSP .mod '{filename}' at intermediate model numbers is \
+                     not written yet by spyres-next-rsp"
                 )))
             } else if fname_ok {
                 Some(Class::Honoured(format!(
@@ -3287,15 +3290,56 @@ const RSP_OUTPUT_ONLY: &[&str] = &[
     "rsp_map_history_filename",
 ];
 
-/// Classifies `create_rsp_model` and `RSP_*` controls (`#2407`, M3); keeps
-/// unhonoured controls explicitly refused by name.
+/// Returns `true` when the case configures a clean-slate or loaded RSP run.
+fn is_rsp_mode(v: &dyn Values) -> bool {
+    flag(v.get("star_job", "create_rsp_model", 1)) == Some(true)
+        || (flag(v.get("star_job", "load_saved_model", 1)) == Some(true)
+            && real(v.get("controls", "rsp_mass", 1)).is_some_and(|m| m > 0.0))
+}
+
+/// Classifies `create_rsp_model`, RSP `load_saved_model`, and `RSP_*`
+/// controls (`#2407`); keeps unhonoured controls explicitly refused by name.
 fn classify_rsp(group: &str, name: &str, v: &dyn Values) -> Option<Class> {
-    let rsp_on = flag(v.get("star_job", "create_rsp_model", 1)) == Some(true);
+    let rsp_on = is_rsp_mode(v);
     let get = |n: &str| v.get(group, n, 1);
     match (group, name) {
-        ("star_job", "create_rsp_model") if rsp_on => Some(Class::Honoured(
-            "runs clean-slate nonlinear RSP1 via spyres-next-rsp (#2407)"
-                .to_owned(),
+        ("star_job", "create_rsp_model")
+            if flag(get(name)) == Some(true) =>
+        {
+            Some(Class::Honoured(
+                "runs clean-slate nonlinear RSP1 via spyres-next-rsp (#2407)"
+                    .to_owned(),
+            ))
+        }
+        ("star_job", "load_saved_model" | "load_model_filename") if rsp_on => {
+            Some(Class::Honoured(
+                "loads RSP .mod (file_type bit 15) via \
+                 spyres_next_rsp::mod_io"
+                    .to_owned(),
+            ))
+        }
+        ("star_job", "set_initial_age" | "initial_age") if rsp_on => {
+            Some(Class::Honoured(
+                "applied to RSP state via RspSpec::reset_age_yr".to_owned(),
+            ))
+        }
+        ("star_job", "set_initial_model_number" | "initial_model_number")
+            if rsp_on =>
+        {
+            Some(Class::Honoured(
+                "applied to RSP state via RspSpec::reset_model_number"
+                    .to_owned(),
+            ))
+        }
+        (
+            "star_job",
+            "set_initial_cumulative_energy_error"
+            | "new_cumulative_energy_error",
+        ) if rsp_on => Some(Class::Honoured(
+            "applied to RSP state via RspSpec::reset_cum_e_err".to_owned(),
+        )),
+        ("controls", "set_rho_to_dm_div_dv") if rsp_on => Some(Class::Inert(
+            "unused by spyres-next-rsp (hydrodynamic volume integration)",
         )),
         ("star_job", "create_rsp2_model") if flag(get(name)) == Some(true) => {
             Some(refused(name, "create_rsp2_model is not implemented"))
@@ -3895,7 +3939,7 @@ pub fn classify(
             }
             "initial_zfracs" if !at_default(name) => {
                 let on = |n: &str| flag(get(n)) == Some(true);
-                let rsp_create = on("create_rsp_model");
+                let rsp_mode = is_rsp_mode(v);
                 let rsp_flag = (on("change_rsp_flag")
                     || on("change_initial_rsp_flag"))
                     && on("new_rsp_flag");
@@ -3920,23 +3964,23 @@ pub fn classify(
                         name,
                         "RSP reads the metal fractions every step (rsp_eval_eos_and_kap.f90:91)",
                     )
-                } else if (pre_ms || init_model || uniform || rsp_create)
+                } else if (pre_ms || init_model || uniform || rsp_mode)
                     && matches!(z_raw, Some(ControlValue::Integer(0)))
                 {
                     refused(
                         name,
                         "custom initial_zfracs = 0 is not implemented",
                     )
-                } else if rsp_create
+                } else if rsp_mode
                     && !matches!(z_raw, Some(ControlValue::Integer(1..=10)))
                 {
                     refused(
                         name,
-                        "initial_zfracs must be in 1..=10 for create_rsp_model",
+                        "initial_zfracs must be in 1..=10 for RSP",
                     )
-                } else if rsp_create {
+                } else if rsp_mode {
                     Class::Honoured(format!(
-                        "{z} for create_rsp_model (spyres-next-rsp)"
+                        "{z} for RSP (spyres-next-rsp)"
                     ))
                 } else if uniform
                     && light_sum.is_some_and(|s| s.is_finite() && 1.0 - s >= 1.0e-8)

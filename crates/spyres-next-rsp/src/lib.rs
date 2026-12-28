@@ -18,6 +18,7 @@ pub mod hyd_eqns;
 pub mod hyd_turb;
 pub mod lina;
 pub mod micro;
+pub mod mod_io;
 pub mod params;
 pub mod state;
 pub mod stats;

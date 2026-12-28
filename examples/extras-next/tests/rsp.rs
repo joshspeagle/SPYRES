@@ -79,12 +79,12 @@ fn rsp_case_declarations_clear_intake_on_available_siblings() {
                 })
                 .expect("save_model_when_terminate line");
             match &save_line.class {
-                Class::OutputMissing(note) => {
-                    assert!(note.contains("not written yet"), "{note}");
+                Class::Honoured(note) => {
+                    assert!(note.contains("file_type 32780"), "{note}");
                 }
                 other => {
                     panic!(
-                        "expected OutputMissing for save_model_when_terminate, got {other:?}"
+                        "expected Honoured for save_model_when_terminate, got {other:?}"
                     );
                 }
             }
@@ -160,4 +160,55 @@ fn rsp_verdict_checks_energy_and_period_with_case_tolerances() {
     .unwrap()
     .unwrap();
     assert_eq!(unset.rsp_verdict(3.923_960, None, -1.0e-9), None);
+
+    let save_stage1 =
+        RspCase::from_values("rsp_save_and_load_file", &StaticVals(&[]))
+            .unwrap()
+            .unwrap();
+    assert_eq!(save_stage1.rsp_verdict(3.923_960, None, -1.0e-9), None);
+}
+
+#[test]
+fn rsp_save_and_load_file_declarations_clear_both_stage_headers() {
+    let stage1_hdr =
+        case_dir("rsp_save_and_load_file").join("inlist_rsp_save_file_header");
+    let stage2_hdr =
+        case_dir("rsp_save_and_load_file").join("inlist_rsp_load_file_header");
+
+    let mut c1 = CaseConfig::read(&stage1_hdr, &inputs()).unwrap();
+    assert!(c1.report.refused_keys().contains(extras::KEY));
+    let h1 = RspCase::from_values("rsp_save_and_load_file", &StaticVals(&[]))
+        .unwrap()
+        .unwrap();
+    c1.apply_declaration(h1.declaration()).unwrap();
+    assert!(
+        !c1.report.refused_keys().contains(extras::KEY),
+        "stage1 extras stayed refused"
+    );
+
+    let mut c2 = CaseConfig::read(&stage2_hdr, &inputs()).unwrap();
+    assert!(c2.report.refused_keys().contains(extras::KEY));
+    let h2 = RspCase::from_values(
+        "rsp_save_and_load_file",
+        &StaticVals(&[("x_integer_ctrl(1)", "10"), ("x_ctrl(1)", "3.92396d0")]),
+    )
+    .unwrap()
+    .unwrap();
+    c2.apply_declaration(h2.declaration()).unwrap();
+    assert!(
+        !c2.report.refused_keys().contains(extras::KEY),
+        "stage2 extras stayed refused"
+    );
+    assert!(
+        !c2.report.refused_keys().contains("x_integer_ctrl(1)"),
+        "stage2 x_integer_ctrl(1) stayed refused"
+    );
+    assert!(
+        !c2.report.refused_keys().contains("x_ctrl(1)"),
+        "stage2 x_ctrl(1) stayed refused"
+    );
+    let good = h2
+        .rsp_verdict(3.923_960, Some(3.923_96), -2.96e-8)
+        .expect("stage2 verdict");
+    assert!(good.starts_with("good match for period "), "{good}");
 }
