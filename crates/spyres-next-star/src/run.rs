@@ -2951,6 +2951,7 @@ fn accepted_verdict(
     ),
     (eps, eps_cats, ln_p_surf): (&[f64], &[f64], f64),
     burn_he_conv: Option<bool>,
+    first_model: bool,
     rec: &StepRecord,
     cum_e_err: &mut f64,
 ) -> Result<crate::stops::Verdict, crate::stops::StopError> {
@@ -2999,7 +3000,8 @@ fn accepted_verdict(
         (rel_run_e_err, rel_step_e_err),
     )
     .with_phot(phot)
-    .with_burn_he_conv(burn_he_conv);
+    .with_burn_he_conv(burn_he_conv)
+    .with_first_model(first_model);
     stops.check(&m, crate::stops::Phase::Accepted)
 }
 
@@ -3668,22 +3670,43 @@ pub(crate) fn evolve_core(
             .min(YEAR * cfg.mesa_controls.max_years_for_timestep);
     }
     // A run that goes on after a relax has had its `extras_startup`.
+    let mut startup_diff: Option<bool> = None;
     if let Some(h) = hooks.as_deref_mut().filter(|_| cfg.continued.is_none()) {
+        let start_cats = if h.wants_startup_net() {
+            micro.evaluate(&start)?.1.eps_cats
+        } else {
+            Vec::new()
+        };
         let report = crate::report::Report::new(
             &start,
             &micro.net.species,
-            &[],
+            &start_cats,
             cfg.report,
         );
-        h.startup(&crate::hooks::StartView {
+        let view = crate::hooks::StartView {
             state: &start,
             species: &micro.net.species,
             report: &report,
-        })
-        .map_err(StarError::Hook)?;
+        };
+        h.startup(&view).map_err(StarError::Hook)?;
+        startup_diff = h
+            .startup_diffusion_enabled(&view)
+            .map_err(StarError::Hook)?;
     }
     let (mut engine, mut mesh, mut budgeted) =
         star_engine(cfg, &micro, start, alpha_rule.clone(), relax)?;
+    if let Some(enabled) = startup_diff {
+        match &mesh.diffusion_enabled {
+            Some(flag) => flag.store(enabled, Ordering::Relaxed),
+            None if enabled => {
+                return Err(StarError::Hook(
+                    "a hook enabled element diffusion in a run without it"
+                        .to_owned(),
+                ));
+            }
+            None => {}
+        }
+    }
     for r in &mut history {
         if mesh.core.is_some() && cfg.core_end_column {
             *r = r.with_table_core(None);
@@ -4006,10 +4029,13 @@ pub(crate) fn evolve_core(
                 row.with_env(env)
             };
         }
-        let burn_he_conv = mesh
-            .burn_he_conv
-            .as_ref()
-            .and_then(|b| b.lock().ok().map(|g| *g));
+        let burn_he_conv = match &mesh.burn_he_conv {
+            Some(b) => Some(*b.lock().map_err(|_| {
+                StarError::Model("burn_he_conv lock poisoned".to_owned())
+            })?),
+            None => None,
+        };
+        let first_model = steps.is_empty() && cfg.continued.is_none();
         let verdict = accepted_verdict(
             &stop_table,
             cfg,
@@ -4020,6 +4046,7 @@ pub(crate) fn evolve_core(
                 cur_eval.0.eos.ln_p.val.first().copied().unwrap_or(f64::NAN),
             ),
             burn_he_conv,
+            first_model,
             &rec,
             &mut cum_e_err,
         );

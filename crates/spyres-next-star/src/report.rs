@@ -39,6 +39,8 @@ const IOO: usize = 18;
 /// (`star_utils.f90:2910-2969`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EvolutionPhase {
+    /// `phase_starting` (`doing_first_model_of_run`, `star_utils.f90:2919-2920`).
+    Starting,
     /// Any phase other than the burning/TP-AGB phases below.
     Other,
     /// `phase_TP_AGB`.

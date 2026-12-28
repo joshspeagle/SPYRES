@@ -780,6 +780,10 @@ pub struct StateMeasure<'a> {
     /// Whether any convective region is a helium-burning convective region,
     /// for `stop_at_phase_TP_AGB` ([`StateMeasure::with_burn_he_conv`]).
     burn_he_conv: Option<bool>,
+    /// Whether this is the first model of a run (`doing_first_model_of_run`,
+    /// `star_utils.f90:2920`), where `phase_of_evolution` is `Starting` and no
+    /// phase stop may fire.
+    first_model: bool,
 }
 
 impl<'a> StateMeasure<'a> {
@@ -799,6 +803,7 @@ impl<'a> StateMeasure<'a> {
             rel_step_e_err: None,
             phot: None,
             burn_he_conv: None,
+            first_model: false,
         }
     }
 
@@ -810,6 +815,14 @@ impl<'a> StateMeasure<'a> {
         burn_he_conv: Option<bool>,
     ) -> Self {
         self.burn_he_conv = burn_he_conv;
+        self
+    }
+
+    /// Marks the first model of a run (`doing_first_model_of_run`,
+    /// `star_utils.f90:2920`), suppressing all `stop_at_phase_*` checks.
+    #[must_use]
+    pub const fn with_first_model(mut self, first_model: bool) -> Self {
+        self.first_model = first_model;
         self
     }
 
@@ -860,6 +873,7 @@ impl<'a> StateMeasure<'a> {
             rel_step_e_err: Some(rel_step_e_err),
             phot: None,
             burn_he_conv: None,
+            first_model: false,
         }
     }
 
@@ -957,6 +971,9 @@ impl Measure for StateMeasure<'_> {
                 if self.lnuc.is_none() {
                     return Err(Unmeasured::NotInPhase);
                 }
+                if self.first_model {
+                    return Ok(0.0);
+                }
                 let he_conv =
                     self.burn_he_conv.ok_or(Unmeasured::NotInPhase)?;
                 let phase =
@@ -968,6 +985,9 @@ impl Measure for StateMeasure<'_> {
             | Quantity::PhaseOBurn => {
                 if self.lnuc.is_none() {
                     return Err(Unmeasured::NotInPhase);
+                }
+                if self.first_model {
+                    return Ok(0.0);
                 }
                 let phase =
                     self.report.phase_of_evolution(false).map_err(failed)?;
@@ -1081,6 +1101,13 @@ mod tests {
             Verdict::Stop(msg) => assert!(msg.contains("stop_at_phase_c_burn")),
             other => panic!("expected c_burn stop, got {other:?}"),
         }
+        // On the first model of a run (`doing_first_model_of_run`),
+        // `phase_of_evolution` is `phase_starting` and no phase stop fires.
+        let m_first = m.with_first_model(true);
+        assert_eq!(
+            st.check(&m_first, Phase::Accepted).unwrap(),
+            Verdict::Continue
+        );
     }
 
     /// Every quantity NaN (holding no test), except those named.

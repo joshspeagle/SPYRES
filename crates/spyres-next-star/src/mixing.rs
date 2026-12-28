@@ -951,14 +951,16 @@ impl ConvectiveMixing {
         if let (Some(f), Some(comp), false) =
             (&self.burn_he_conv, &self.composer, held)
         {
-            if let Ok(mut v) = f.lock() {
-                *v = crate::report::any_burn_he_conv_region(
-                    state,
-                    &comp.net.species,
-                    &classes,
-                    &crate::mixinfo::BurnRegions::default(),
-                );
-            }
+            let mut v = f.lock().map_err(|_| EngineError::Component {
+                component: "star-convective-mixing",
+                message: "burn_he_conv lock poisoned".to_owned(),
+            })?;
+            *v = crate::report::any_burn_he_conv_region(
+                state,
+                &comp.net.species,
+                &classes,
+                &crate::mixinfo::BurnRegions::default(),
+            );
         }
         for (slot, value) in [(&self.core_mass, core), (&self.env_mass, env)] {
             if let (Some(f), Some(c), false) =

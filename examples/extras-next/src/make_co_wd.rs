@@ -6,10 +6,9 @@
 //! `c12 + c12` burning luminosity exceeds `1e4 Lsun` (`:110-117`). Part 2
 //! (`star_remove_surface_at_cell_k` surface cut reading `x_ctrl(1)`, `:191-221`)
 //! is not ported and returns an explicit error if invoked. Part 3 toggles
-//! element diffusion via `StepEdit::diffusion_enabled` when
-//! `power_he_burn <= 1e3 Lsun` (`:70-76, 120-126`). Note: `StartView` does not
-//! carry network category powers, so step 1 starts with the inlist's initial
-//! `do_element_diffusion` until `edit_step` checks `power_he_burn`.
+//! element diffusion via `StepEdit::diffusion_enabled` (and before step 1
+//! via `startup_diffusion_enabled`) when `power_he_burn <= 1e3 Lsun`
+//! (`:70-76, 120-126`).
 
 use spyres_next_engine::micro::NUM_EPS_CATEGORIES;
 use spyres_next_star::consts::L_SUN;
@@ -84,6 +83,22 @@ impl MakeCoWd {
 impl StarHooks for MakeCoWd {
     fn declaration(&self) -> &Declaration {
         &DECL
+    }
+
+    fn wants_startup_net(&self) -> bool {
+        self.part == 3
+    }
+
+    fn startup_diffusion_enabled(
+        &mut self,
+        view: &StartView<'_>,
+    ) -> Result<Option<bool>, String> {
+        if self.part == 3 {
+            let l_he =
+                view.report.power_he_burn().map_err(|e| e.to_string())?;
+            return Ok(Some(l_he <= HE_BURN_DIFFUSION_LIMIT_LSUN));
+        }
+        Ok(None)
     }
 
     fn startup(&mut self, _view: &StartView<'_>) -> Result<(), String> {

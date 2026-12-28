@@ -313,6 +313,26 @@ pub trait StarHooks {
         false
     }
 
+    /// Whether [`Self::startup`] needs network category burning powers on the
+    /// starting model (default `false`, avoiding an extra startup evaluation
+    /// for runs that do not read them).
+    fn wants_startup_net(&self) -> bool {
+        false
+    }
+
+    /// Optional runtime toggle for element diffusion evaluated on the
+    /// starting model right after [`Self::startup`] (`Ok(None)` leaves the
+    /// inlist setting unchanged).
+    ///
+    /// # Errors
+    /// When the toggle cannot be evaluated from the starting view.
+    fn startup_diffusion_enabled(
+        &mut self,
+        _view: &StartView<'_>,
+    ) -> Result<Option<bool>, String> {
+        Ok(None)
+    }
+
     /// MESA's `extras_startup`, once before the first step, on the model
     /// the run starts from (`run_star_support.f90:478-480`, after the
     /// model is loaded and the star-job changes are made).
