@@ -814,6 +814,7 @@ pub struct MesaLimits {
     old: Option<(f64, f64)>,
     /// A try was rejected since the last judged try (a retry).
     rejected: bool,
+    neg_xa_rejected: bool,
     /// `timestep_hold` (a model number).
     hold: i64,
     /// `model_number_for_last_retry`.
@@ -986,6 +987,7 @@ impl MesaLimits {
             pending: None,
             old: None,
             rejected: false,
+            neg_xa_rejected: false,
             // `timestep_hold = -111` at the start of a run (evolve.f90:370).
             hold: -111,
             last_retry_model: -1,
@@ -1023,6 +1025,13 @@ impl MesaLimits {
     /// NaN until written), which the structure solve fills
     /// ([`crate::physics::StarStructure::lnuc_div_l`]).
     #[must_use]
+    /// Marks the pending retry as caused by a mass fraction below
+    /// `min_xa_hard_limit`, so the next hold uses
+    /// `max(retry_hold, neg_mass_fraction_hold)` (`evolve.f90:2269-2272`).
+    pub fn note_neg_xa_retry(&mut self) {
+        self.neg_xa_rejected = true;
+    }
+
     pub fn with_lnuc_div_l(mut self, slot: Option<Arc<AtomicU64>>) -> Self {
         self.lnuc_div_l = slot;
         self
@@ -2710,9 +2719,14 @@ impl<P: MathPolicy> TimestepLimits<P> for MesaLimits {
         if std::mem::take(&mut self.rejected) {
             // prepare_to_retry, evolve.f90:2266-2275.
             self.last_retry_model = model;
+            let hold_steps = if std::mem::take(&mut self.neg_xa_rejected) {
+                c.retry_hold.max(c.neg_mass_fraction_hold)
+            } else {
+                c.retry_hold
+            };
             #[allow(clippy::cast_possible_truncation)]
             {
-                self.hold = model + c.retry_hold as i64;
+                self.hold = model + hold_steps as i64;
             }
         }
         let skip_hard = !c.never_skip_hard_limits

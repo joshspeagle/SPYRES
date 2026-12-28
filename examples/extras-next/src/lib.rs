@@ -15,6 +15,7 @@
 
 mod alpha;
 mod check_pulse_atm;
+mod make_co_wd;
 mod make_env;
 mod make_sdb;
 mod output_only;
@@ -32,6 +33,9 @@ use spyres_next_star::hooks::{ControlUse, Declaration, OtherUse, StarHooks};
 
 pub use alpha::HydrogenAlpha;
 pub use check_pulse_atm::CheckPulseAtm;
+pub use make_co_wd::{
+    c12_c12_luminosity_lsun, MakeCoWd, C12_C12_CATEGORY, C_BURN_LIMIT_LSUN,
+};
 pub use make_env::MakeEnv;
 pub use make_sdb::MakeSdb;
 pub use output_only::{Declared, DECLARED};
@@ -74,6 +78,9 @@ pub fn hooks_for(
     if let Some(h) = rsp::for_case(case, values)? {
         return Ok(Some(h));
     }
+    if case == "make_co_wd" {
+        return Ok(Some(Box::new(MakeCoWd::from_values(values)?)));
+    }
     if case == "make_env" {
         return Ok(Some(Box::new(MakeEnv::from_values(values)?)));
     }
@@ -99,7 +106,7 @@ pub fn hooks_for(
 }
 
 /// The cases with hooks that run, by test-suite directory name.
-pub const HOOKED: [&str; 26] = [
+pub const HOOKED: [&str; 27] = [
     "c13_pocket",
     "hse_riemann",
     "wd_aic",
@@ -111,6 +118,7 @@ pub const HOOKED: [&str; 26] = [
     "split_burn_big_net",
     "R_CrB_star",
     "check_redo",
+    "make_co_wd",
     "make_env",
     "make_sdb",
     "conserve_angular_momentum",

@@ -1286,7 +1286,6 @@ const NEWTON_ITERATION_TEXT: &str = "difference, effect on rejected tries not me
 const STEP_RULES: &[(&str, f64, &str)] = &[
     ("retry_limit", 100.0, "difference, not reached on timing, 1.3M and 16M (at most one retry in a step): a step fails after max_tries = 12 rejected tries, not counting failed solves, which end only at the smallest step; MESA stops after 100 retries of one step (evolve.f90:2214)"),
     ("redo_limit", 100.0, "the engine never redoes a step (MESA redoes on a request from the extras or the wind loop, evolve.f90:2155-2168), so the limit is not reached"),
-    ("neg_mass_fraction_hold", 2.0, "difference, effect not measured: a mass fraction below min_xa_hard_limit fails the composition solve and the step is retried, as in MESA (solver_support.f90:1415), but the step is then held for retry_hold models; MESA holds it for max(retry_hold, neg_mass_fraction_hold) (evolve.f90:2269-2272)"),
 ];
 
 /// MESA's time-dependent convection controls (`star/defaults/
