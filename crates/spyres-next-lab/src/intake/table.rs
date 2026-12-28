@@ -4230,6 +4230,7 @@ pub fn classify(
                 }
                 "eps_grav" => {
                     cfg.energy_form = spyres_next_star::physics::EnergyForm::LocalWork;
+                    cfg.accrete_total_energy = false;
                     Class::Honoured(
                         "departure (#2336): EnergyForm::LocalWork (-De/Dt - P D(1/rho)/Dt) instead of MESA do_std_eps_grav"
                             .to_owned(),
@@ -5159,6 +5160,7 @@ mod tests {
         assert_eq!(cfg.energy_form, EnergyForm::LocalWork);
         assert!(cfg.time_centered_local_work);
         assert_eq!(cfg.start_energy, StartEnergy::TrialComposition);
+        assert!(!cfg.accrete_total_energy);
 
         let mut bad_map = vals.0.clone();
         bad_map.insert(

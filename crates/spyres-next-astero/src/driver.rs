@@ -10,26 +10,39 @@
 //! own stop & check AND best `chi2`/parameters vs a MESA reference row
 //! (`#1457(b)`).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use spyres_astero::eval::mode_scan::{
     apply_surface_corr, match_osc_results_with_alt, scan_bounds_from_targets,
 };
 use spyres_astero::eval::sample::AsteroSampleResult;
+use spyres_astero::eval::surface_corr::{
+    eval_combined_corr, eval_cubic_corr, eval_power_law_corr, eval_sonoi_corr,
+    interpolate_l0_inertia, try_eval_kjeldsen_corr,
+};
 use spyres_astero::inlist::controls::{AsteroParamSet, AsteroSearchControls};
+use spyres_astero::pulse::gyre_support::OscResult;
 use spyres_astero::search::sample_io::save_sample_results_to_file;
+use spyres_math::{pow, pow3, powm1};
 use spyres_next_eos::FastEos;
 use spyres_next_lab::intake::extras::extras_digest;
+use spyres_next_lab::intake::start::build_and_relax_pre_ms;
 use spyres_next_lab::intake::CaseConfig;
 use spyres_next_num::Exact;
-use spyres_next_star::consts::YEAR;
-use spyres_next_star::hooks::{Declaration, FinishView, StarHooks, StepAction};
-use spyres_next_star::init_prems::build_pre_ms_model;
+use spyres_next_star::consts::{M_SUN, YEAR};
+use spyres_next_star::hooks::{
+    ControlDecl, ControlUse, Declaration, FinishView, StarHooks, StepAction,
+};
+use spyres_next_star::init_mod::{load_mod_file, read_mod_net_name};
+use spyres_next_star::init_zams::load_zams_file;
 use spyres_next_star::ledoux_term::composition_term;
 use spyres_next_star::mlt::Convection;
-use spyres_next_star::run::{evolve_hooked, Micro};
+use spyres_next_star::run::{
+    evolve_hooked, render_history, HistoryRow, Micro, StepRecord,
+};
 use spyres_next_star::species::Species;
+use spyres_next_star::write_mod::{write_mod_file, ModMeta, PrevModelFooter};
 use spyres_next_star::StarConfig;
 
 use crate::adapter::{
@@ -46,6 +59,28 @@ use crate::search::{
     build_scan_grid_params, run_newuoa_search, run_simplex_search,
 };
 
+/// Execution mode associated with a verified `run_star_extras.f90` file.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum AsteroExtrasMode {
+    /// Standard parameter search / `from_file` / `use_first_values`.
+    Search,
+    /// Single-star `astero_just_call_my_extras_check_model` checking radial
+    /// mode `(l=0, order_to_match)` against `x_ctrl(1)` periodically and at
+    /// end of run.
+    ModeCheck {
+        /// Radial order `n_pg` matched at end of run.
+        order_to_match: i32,
+        /// Accepted-step interval between periodic `l=0` checks.
+        check_interval: u64,
+        /// Allowed relative frequency error `|actual - expected| / expected`.
+        rel_tol: f64,
+    },
+    /// Single-star `astero_just_call_my_extras_check_model` running an
+    /// `l = 0..3` ADIPLS scan at end of run and verifying all 5 surface
+    /// correction schemes against the reference `targets.inc` parameters.
+    SurfaceEffects,
+}
+
 /// Declaration of one verified asteroseismology `src/run_star_extras.f90`
 /// matched by `extras_digest` SHA-256 (0 extra history/profile columns).
 #[derive(Debug, Clone, Copy)]
@@ -57,6 +92,8 @@ pub struct AsteroExtrasDeclaration {
     /// Constraint names handled directly by `set_constraint_value` (others
     /// fall back to history output).
     pub constraints: &'static [&'static str],
+    /// Execution mode implemented by the matched extras file.
+    pub mode: AsteroExtrasMode,
 }
 
 static KNOWN_EXTRAS_DECLARATIONS: &[AsteroExtrasDeclaration] = &[
@@ -72,6 +109,7 @@ static KNOWN_EXTRAS_DECLARATIONS: &[AsteroExtrasDeclaration] = &[
             "f_ov",
         ],
         constraints: &["M_H", "surface_Z_div_X", "surface_He", "Rcz"],
+        mode: AsteroExtrasMode::Search,
     },
     // Extended 8-parameter astero extras (0 extra history/profile columns or
     // header items).
@@ -89,6 +127,91 @@ static KNOWN_EXTRAS_DECLARATIONS: &[AsteroExtrasDeclaration] = &[
             "diffusion",
         ],
         constraints: &["M_H", "surface_Z_div_X", "surface_He", "Rcz"],
+        mode: AsteroExtrasMode::Search,
+    },
+    // Single-star GYRE mode-check extras (`l=0`, `n=4`, `x_ctrl(1)`, 3% tol,
+    // periodic check every 50 steps; 0 extra history/profile columns).
+    AsteroExtrasDeclaration {
+        extras_sha256:
+            "0618c3b92bb7422b8d4d5073a406acad3aef8ac55f396dfee201f1b11e614edb",
+        set_params: &[],
+        constraints: &[],
+        mode: AsteroExtrasMode::ModeCheck {
+            order_to_match: 4,
+            check_interval: 50,
+            rel_tol: 0.03,
+        },
+    },
+    // Single-star ADIPLS mode-check extras (`l=0`, `n=4`, `x_ctrl(1)`, 3% tol,
+    // periodic check every 50 steps; `my_other_adipls_mode_info` is print-only;
+    // 0 extra history/profile columns).
+    AsteroExtrasDeclaration {
+        extras_sha256:
+            "00b15d157800eedfcfe6c8bfb5ec0d4239de08e5a1d64f10a0731d795ffe9a72",
+        set_params: &[],
+        constraints: &[],
+        mode: AsteroExtrasMode::ModeCheck {
+            order_to_match: 4,
+            check_interval: 50,
+            rel_tol: 0.03,
+        },
+    },
+    // Single-star surface-effects extras (`run_star_extras.f90` + `targets.inc`,
+    // `l=0..3` ADIPLS scan at end of run, 5 correction fits; 0 extra columns).
+    AsteroExtrasDeclaration {
+        extras_sha256:
+            "3818451b7d491bc17be3334e7a3774be3669233bdcfcfc1590628433ab8d783c",
+        set_params: &[],
+        constraints: &[],
+        mode: AsteroExtrasMode::SurfaceEffects,
+    },
+    // Standard 5-parameter astero extras with `mv` output-file moves in
+    // `extras_after_evolve` (0 extra history/profile columns or header items;
+    // `extras_check_model` and `extras_finish_step` return `keep_going`).
+    AsteroExtrasDeclaration {
+        extras_sha256:
+            "62069bb8748a502139525815096ef8189b0c9cc92b2f08fc597e6f4e5ba1805c",
+        set_params: &[
+            "initial_mass",
+            "initial_y",
+            "initial_feh",
+            "alpha",
+            "f_ov",
+        ],
+        constraints: &["M_H", "surface_Z_div_X", "surface_He", "Rcz"],
+        mode: AsteroExtrasMode::Search,
+    },
+    // Standard 5-parameter astero extras with `mv` output-file moves in
+    // `extras_after_evolve` (0 extra history/profile columns or header items;
+    // `extras_check_model` and `extras_finish_step` return `keep_going`).
+    AsteroExtrasDeclaration {
+        extras_sha256:
+            "05706e295ac22c31be4d92c69c0e3b1d682c67a9b5c78b6fa5a45992a58757ce",
+        set_params: &[
+            "initial_mass",
+            "initial_y",
+            "initial_feh",
+            "alpha",
+            "f_ov",
+        ],
+        constraints: &["M_H", "surface_Z_div_X", "surface_He", "Rcz"],
+        mode: AsteroExtrasMode::Search,
+    },
+    // Standard 5-parameter astero extras calling only
+    // `test_suite_after_evolve` (0 extra history/profile columns;
+    // `extras_check_model` and `extras_finish_step` return `keep_going`).
+    AsteroExtrasDeclaration {
+        extras_sha256:
+            "70ce40a20def4b67b22491b417585222f05cd8ac102ab95619e8033925051b3e",
+        set_params: &[
+            "initial_mass",
+            "initial_y",
+            "initial_feh",
+            "alpha",
+            "f_ov",
+        ],
+        constraints: &["M_H", "surface_Z_div_X", "surface_He", "Rcz"],
+        mode: AsteroExtrasMode::Search,
     },
 ];
 
@@ -141,6 +264,94 @@ pub fn validate_param_names(
     Ok(())
 }
 
+/// Builds warning lines for included constraint slots with positive `sigma`
+/// and a blank `constraint_name`, matching MESA's `0.0` default value.
+fn unnamed_constraint_warnings(ctrl: &AsteroSearchControls) -> Vec<String> {
+    let (names, items) = crate::controls_ext::extract_constraints(ctrl);
+    let mut warnings = Vec::new();
+    for (i, c) in items.iter().enumerate() {
+        if c.include && c.sigma > 0.0 && names[i].trim().is_empty() {
+            warnings.push(format!(
+                "constraint {} has a target but no name: its value is taken \
+                 as 0, as MESA does",
+                i + 1
+            ));
+        }
+    }
+    warnings
+}
+
+static MODE_CHECK_CONTROLS: &[ControlDecl] = &[ControlDecl {
+    name: "x_ctrl(1)",
+    usage: ControlUse::Hook("target radial-mode frequency (uHz)"),
+    reads: "src/run_star_extras.f90",
+}];
+
+fn hook_declaration_for(extras_decl: &AsteroExtrasDeclaration) -> Declaration {
+    let controls = match extras_decl.mode {
+        AsteroExtrasMode::ModeCheck { .. } => MODE_CHECK_CONTROLS,
+        AsteroExtrasMode::Search | AsteroExtrasMode::SurfaceEffects => &[],
+    };
+    Declaration {
+        extras_sha256: extras_decl.extras_sha256,
+        controls,
+        not_written: &[],
+        redo_or_retry: &[],
+        redo: &[],
+        other_hooks: &[],
+    }
+}
+
+fn allow_missing_from_env() -> Vec<String> {
+    std::env::var("STAR_ALLOW_MISSING")
+        .ok()
+        .map(|v| {
+            v.split(',')
+                .map(|s| s.trim().to_owned())
+                .filter(|s| !s.is_empty())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Fixed intake and stderr line documenting that star fits do not enable the
+/// core-edge scheme.
+const CORE_EDGE_NOTE: &str = "core edge: off, star fits use the plain scheme";
+
+fn read_and_judge_star_config(
+    opts: &AsteroRunOptions,
+    ctrl: &AsteroSearchControls,
+    extras_decl: &'static AsteroExtrasDeclaration,
+) -> Result<CaseConfig, String> {
+    let allow = allow_missing_from_env();
+    let header = if opts.header_inlist.is_absolute() {
+        opts.header_inlist.clone()
+    } else {
+        opts.case_dir.join(&opts.header_inlist)
+    };
+    let mut case_cfg = CaseConfig::read(&header, &opts.mesa_dir)
+        .map_err(|e| format!("failed reading star inlists: {e}"))?;
+    let has_extras_line = case_cfg.report.lines.iter().any(|l| {
+        l.group == "extras" && l.name == spyres_next_lab::intake::extras::LINE
+    });
+    if has_extras_line {
+        case_cfg
+            .apply_declaration(&hook_declaration_for(extras_decl))
+            .map_err(|e| format!("failed applying extras declaration: {e}"))?;
+    }
+    let _ = write_astero_intake_with_star_report(
+        &opts.out_dir,
+        ctrl,
+        extras_decl.extras_sha256,
+        &case_cfg.report.full(),
+    )?;
+    eprintln!("star intake: {}", case_cfg.report.summary());
+    eprintln!("{CORE_EDGE_NOTE}");
+    case_cfg
+        .judge(&allow)
+        .map_err(|e| format!("star intake refused controls: {e}"))
+}
+
 /// Writes `out_dir/intake.txt` documenting the matched extras digest and all
 /// un-written `&astero_search_controls` output and trace keys once as
 /// `"not written"`.
@@ -152,11 +363,34 @@ pub fn write_astero_intake(
     ctrl: &AsteroSearchControls,
     extras_sha: &str,
 ) -> Result<PathBuf, String> {
+    write_astero_intake_with_star_report(out_dir, ctrl, extras_sha, "")
+}
+
+/// Writes `out_dir/intake.txt` including the full star-inlist classification
+/// report from [`CaseConfig::report`] alongside the astero extras digest,
+/// un-written astero output/trace keys, and unnamed-constraint warnings.
+///
+/// # Errors
+/// Propagates directory creation or file write errors.
+pub fn write_astero_intake_with_star_report(
+    out_dir: &std::path::Path,
+    ctrl: &AsteroSearchControls,
+    extras_sha: &str,
+    star_report: &str,
+) -> Result<PathBuf, String> {
     std::fs::create_dir_all(out_dir)
         .map_err(|e| format!("failed creating out dir: {e}"))?;
     let path = out_dir.join("intake.txt");
     let mut buf = String::new();
+    if !star_report.is_empty() {
+        buf.push_str(star_report);
+        if !star_report.ends_with('\n') {
+            buf.push('\n');
+        }
+        buf.push_str("\n# astero intake\n");
+    }
     buf.push_str(&format!("extras_sha256: {extras_sha}\n"));
+    buf.push_str(&format!("{CORE_EDGE_NOTE}\n"));
     let not_written = [
         "astero_results_directory",
         "write_best_model_data_for_each_sample",
@@ -197,7 +431,10 @@ pub fn write_astero_intake(
     for key in not_written {
         buf.push_str(&format!("{key}: not written\n"));
     }
-    let _ = ctrl;
+    for msg in unnamed_constraint_warnings(ctrl) {
+        eprintln!("{msg}");
+        buf.push_str(&format!("{msg}\n"));
+    }
     std::fs::write(&path, buf)
         .map_err(|e| format!("failed writing {}: {e}", path.display()))?;
     Ok(path)
@@ -350,7 +587,11 @@ pub fn evaluate_sample_with_radial_limit(
     consecutive_too_big: &mut usize,
     next_max_dt_yr: &mut Option<f64>,
 ) -> StepCheckOutcome {
-    if ctrl.chi2_radial_limit > 0.0
+    // `extras_support.f90:590-596`: radial-limit skip applies only when at
+    // least one non-radial mode (`l = 1, 2, 3`) is requested.
+    let has_non_radial = ctrl.nl[1] > 0 || ctrl.nl[2] > 0 || ctrl.nl[3] > 0;
+    if has_non_radial
+        && ctrl.chi2_radial_limit > 0.0
         && sample_chi2_radial > ctrl.chi2_radial_limit
     {
         *next_max_dt_yr = (ctrl.max_yrs_dt_when_warm > 0.0)
@@ -468,12 +709,18 @@ pub fn check_sigmas_limits(
 pub fn validate_supported_controls(
     ctrl: &AsteroSearchControls,
 ) -> Result<(), String> {
-    if ctrl.eval_chi2_at_target_age_only {
-        return Err("unsupported astero_search_controls key: \
-             eval_chi2_at_target_age_only = .true."
+    if ctrl.eval_chi2_at_target_age_only
+        && (ctrl.num_smaller_steps_before_age_target == 0
+            || ctrl.dt_for_smaller_steps_before_age_target <= 0.0
+            || !ctrl.age_target.is_finite()
+            || ctrl.age_target <= 0.0)
+    {
+        return Err("eval_chi2_at_target_age_only requires finite positive \
+             age_target, num_smaller_steps_before_age_target, and \
+             dt_for_smaller_steps_before_age_target"
             .to_owned());
     }
-    if (ctrl.include_age_in_chi2_spectro || ctrl.eval_chi2_at_target_age_only)
+    if ctrl.include_age_in_chi2_spectro
         && ctrl.num_smaller_steps_before_age_target > 0
         && ctrl.dt_for_smaller_steps_before_age_target > 0.0
     {
@@ -524,10 +771,17 @@ pub fn validate_supported_controls(
                     .to_owned(),
             );
         }
-        if ctrl.simplex_itermax != 1000 {
-            return Err("unsupported astero_search_controls key: \
-                 simplex_itermax != 1000"
+        if ctrl.simplex_itermax == 0 {
+            return Err("invalid astero_search_controls key: \
+                 simplex_itermax must be >= 1"
                 .to_owned());
+        }
+        if i32::try_from(ctrl.simplex_itermax).is_err() {
+            return Err(format!(
+                "invalid astero_search_controls key: simplex_itermax = {} \
+                 does not fit i32",
+                ctrl.simplex_itermax
+            ));
         }
     }
     if search_type != "use_first_values" {
@@ -564,6 +818,46 @@ pub fn validate_supported_controls(
             .to_owned());
     }
     Ok(())
+}
+
+/// Revises `max_years_for_timestep` when approaching `age_target`
+/// (`extras_support.f90:90-137`).
+#[must_use]
+pub fn age_target_max_dt_yr(
+    ctrl: &AsteroSearchControls,
+    age_yr: f64,
+    prev_max_yr: f64,
+) -> Option<f64> {
+    if age_yr >= ctrl.age_target
+        || prev_max_yr <= 0.0
+        || !prev_max_yr.is_finite()
+        || ctrl.num_smaller_steps_before_age_target == 0
+        || ctrl.dt_for_smaller_steps_before_age_target <= 0.0
+    {
+        return None;
+    }
+    let remaining_yr = ctrl.age_target - age_yr;
+    if remaining_yr <= prev_max_yr {
+        return Some(remaining_yr);
+    }
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let n = (remaining_yr / prev_max_yr + 1.0e-6).floor() as usize;
+    if n <= ctrl.num_smaller_steps_before_age_target {
+        let dt_small = ctrl.dt_for_smaller_steps_before_age_target;
+        let i = (remaining_yr / dt_small + 1.0e-6).floor();
+        let mut next = if (i + 1.0e-9) * dt_small < remaining_yr {
+            remaining_yr / (i + 1.0)
+        } else {
+            remaining_yr / i.max(1.0)
+        };
+        // `reduction_factor_for_max_timestep = 0.98` (controls.defaults:1024).
+        let min_max = prev_max_yr * 0.98;
+        if next < min_max {
+            next = min_max;
+        }
+        return Some(next);
+    }
+    None
 }
 
 /// Evaluates `astero`'s pure age, `chi2_search_limit1/2`, and
@@ -820,6 +1114,8 @@ pub struct AsteroStepHooks {
     best_chi2: f64,
     consecutive_too_big: usize,
     next_max_dt_yr: Option<f64>,
+    revised_max_dt_yr: Option<f64>,
+    star_max_years_for_timestep: Option<f64>,
     prev_trace_age_yr: Option<f64>,
     trace: bool,
     /// Best sample seen during this trial track (if any).
@@ -846,7 +1142,11 @@ impl AsteroStepHooks {
         brunt_n2_coefficient: f64,
         backend: OscillationBackend,
     ) -> Self {
-        let initial_cap = astero_max_years_for_timestep(&ctrl, false, None);
+        let initial_cap = if ctrl.eval_chi2_at_target_age_only {
+            None
+        } else {
+            astero_max_years_for_timestep(&ctrl, false, None)
+        };
         let trace = std::env::var("ASTERO_TRACE")
             .is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
         Self {
@@ -863,12 +1163,24 @@ impl AsteroStepHooks {
             best_chi2: 1.0e99,
             consecutive_too_big: 0,
             next_max_dt_yr: initial_cap,
+            revised_max_dt_yr: None,
+            star_max_years_for_timestep: None,
             prev_trace_age_yr: None,
             trace,
             best_sample: None,
             gyre_evals: 0,
             stop_reason: None,
         }
+    }
+
+    /// Sets `&controls max_years_for_timestep` so
+    /// `eval_chi2_at_target_age_only` reduces from the star control rather
+    /// than `max_yrs_dt_when_cold` (`extras_support.f90:92-148`).
+    #[must_use]
+    pub fn with_star_max_years_for_timestep(mut self, max_yr: f64) -> Self {
+        self.star_max_years_for_timestep =
+            (max_yr > 0.0 && max_yr.is_finite()).then_some(max_yr);
+        self
     }
 
     fn spectro_prescreen_ok(
@@ -926,8 +1238,29 @@ impl StarHooks for AsteroStepHooks {
         view: &FinishView<'_>,
     ) -> Result<StepAction, String> {
         let age_yr = view.state.age / YEAR;
-        self.next_max_dt_yr =
-            astero_max_years_for_timestep(&self.ctrl, false, None);
+        // `extras_support.f90:80-148`: `max_yrs_dt_when_cold` applies only in
+        // the `else` branch of `if (checking_age)`.
+        if self.ctrl.eval_chi2_at_target_age_only {
+            self.next_max_dt_yr = self.revised_max_dt_yr;
+            if age_yr < self.ctrl.age_target {
+                let cur_max_yr = self
+                    .revised_max_dt_yr
+                    .or(self.star_max_years_for_timestep)
+                    .unwrap_or(self.ctrl.max_yrs_dt_when_cold);
+                if let Some(rev) =
+                    age_target_max_dt_yr(&self.ctrl, age_yr, cur_max_yr)
+                {
+                    self.revised_max_dt_yr = Some(rev);
+                    self.next_max_dt_yr = Some(rev);
+                }
+                return Ok(StepAction::Continue);
+            }
+        } else {
+            self.next_max_dt_yr =
+                astero_max_years_for_timestep(&self.ctrl, false, None);
+        }
+        let at_age_target = self.ctrl.eval_chi2_at_target_age_only
+            && age_yr >= self.ctrl.age_target;
         if self.ctrl.include_age_in_chi2_spectro
             && self
                 .ctrl
@@ -938,10 +1271,11 @@ impl StarHooks for AsteroStepHooks {
             self.stop_reason = Some(reason.clone());
             return Ok(StepAction::Terminate(reason));
         }
-        if age_yr < self.ctrl.min_age_limit {
+        if !at_age_target && age_yr < self.ctrl.min_age_limit {
             return Ok(StepAction::Continue);
         }
-        if self.ctrl.include_age_in_chi2_spectro
+        if !at_age_target
+            && self.ctrl.include_age_in_chi2_spectro
             && self
                 .ctrl
                 .min_age_for_chi2
@@ -950,7 +1284,7 @@ impl StarHooks for AsteroStepHooks {
             return Ok(StepAction::Continue);
         }
         let l_surf = view.state.lum.first().copied().unwrap_or(0.0);
-        if l_surf > 0.0 && self.ctrl.lnuc_div_l_limit > 0.0 {
+        if !at_age_target && l_surf > 0.0 && self.ctrl.lnuc_div_l_limit > 0.0 {
             let l_nuc: f64 = view
                 .state
                 .dm
@@ -977,8 +1311,9 @@ impl StarHooks for AsteroStepHooks {
             self.stop_reason = Some(reason.clone());
             return Ok(StepAction::Terminate(reason));
         }
-        if !self.spectro_prescreen_ok(&obs, &constraint_vals)
-            || !self.delta_nu_prescreen_ok(&obs)
+        if !at_age_target
+            && (!self.spectro_prescreen_ok(&obs, &constraint_vals)
+                || !self.delta_nu_prescreen_ok(&obs))
         {
             return Ok(StepAction::Continue);
         }
@@ -1055,6 +1390,12 @@ impl StarHooks for AsteroStepHooks {
             &modes,
             self.obs_opts.nu_max_sun,
         )?;
+        check_sample_chi2_finite(
+            &sample,
+            &self.ctrl,
+            &obs_with_rcz,
+            &constraint_vals,
+        )?;
         let eval_ms = t_eval.elapsed().as_secs_f64() * 1.0e3;
         let prev_best = self.best_chi2;
         let sample_chi2 = sample.chi2;
@@ -1090,10 +1431,20 @@ impl StarHooks for AsteroStepHooks {
             );
         }
         if matches!(outcome, StepCheckOutcome::Skip) {
+            if at_age_target {
+                let reason = "age_target".to_owned();
+                self.stop_reason = Some(reason.clone());
+                return Ok(StepAction::Terminate(reason));
+            }
             return Ok(StepAction::Continue);
         }
         if sample_chi2 < prev_best || self.best_sample.is_none() {
             self.best_sample = Some(sample);
+        }
+        if at_age_target {
+            let reason = "age_target".to_owned();
+            self.stop_reason = Some(reason.clone());
+            return Ok(StepAction::Terminate(reason));
         }
         match outcome {
             StepCheckOutcome::Terminate { reason } => {
@@ -1124,17 +1475,953 @@ impl StarHooks for AsteroStepHooks {
     }
 }
 
+/// Validates that evaluated `chi2_seismo`, `chi2_spectro`, and total `chi2`
+/// are finite, naming the offending component and term on failure.
+///
+/// # Errors
+/// Returns an error string prefixed with `"non-finite chi2"` naming the
+/// non-finite term(s).
+pub fn check_sample_chi2_finite(
+    sample: &AsteroSampleResult,
+    ctrl: &AsteroSearchControls,
+    obs: &AsteroObservables,
+    constraint_vals: &[f64],
+) -> Result<(), String> {
+    if sample.chi2_spectro.is_finite()
+        && sample.chi2_seismo.is_finite()
+        && sample.chi2.is_finite()
+    {
+        return Ok(());
+    }
+    let mut bad = Vec::new();
+    if !sample.chi2_spectro.is_finite() {
+        let mut terms = Vec::new();
+        if ctrl.include_age_in_chi2_spectro
+            && (!obs.age_yr.is_finite()
+                || !ctrl.age_target.is_finite()
+                || !ctrl.age_sigma.is_finite()
+                || ctrl.age_sigma <= 0.0)
+        {
+            terms.push("age".to_owned());
+        }
+        let (names, items) = crate::controls_ext::extract_constraints(ctrl);
+        for (i, c) in items.iter().enumerate() {
+            if c.include {
+                let v = constraint_vals.get(i).copied().unwrap_or(f64::NAN);
+                if !v.is_finite()
+                    || !c.target.is_finite()
+                    || !c.sigma.is_finite()
+                    || c.sigma <= 0.0
+                {
+                    let label = names[i].trim();
+                    if label.is_empty() {
+                        terms.push(format!("constraint({})", i + 1));
+                    } else {
+                        terms.push(label.to_owned());
+                    }
+                }
+            }
+        }
+        if terms.is_empty() {
+            bad.push(format!("chi2_spectro={}", sample.chi2_spectro));
+        } else {
+            bad.push(format!(
+                "chi2_spectro={} (terms: {})",
+                sample.chi2_spectro,
+                terms.join(", ")
+            ));
+        }
+    }
+    if !sample.chi2_seismo.is_finite() {
+        let mut terms = Vec::new();
+        if !sample.chi2_radial.is_finite() {
+            terms.push("chi2_radial");
+        }
+        if !sample.chi2_r010.is_finite() {
+            terms.push("chi2_r010");
+        }
+        if !sample.chi2_r02.is_finite() {
+            terms.push("chi2_r02");
+        }
+        if !obs.delta_nu_uhz.is_finite() {
+            terms.push("delta_nu");
+        }
+        if !obs.nu_max_uhz.is_finite() {
+            terms.push("nu_max");
+        }
+        if terms.is_empty() {
+            bad.push(format!("chi2_seismo={}", sample.chi2_seismo));
+        } else {
+            bad.push(format!(
+                "chi2_seismo={} (terms: {})",
+                sample.chi2_seismo,
+                terms.join(", ")
+            ));
+        }
+    }
+    if bad.is_empty() {
+        bad.push(format!("chi2={}", sample.chi2));
+    }
+    Err(format!("non-finite chi2: {}", bad.join("; ")))
+}
+
+/// Returns whether a per-trial stop reason is an expected search termination
+/// (as opposed to an unexpected solver error or timeout).
+///
+/// In MESA `26.4.1`, `eval1` (`astero/private/astero_run_support.f90:224-250`)
+/// accepts any `run1_star` return with `ierr == 0` without rejecting
+/// `t_max_age`; search runs continue cleanly after a trial hits `max_age`.
+#[must_use]
+pub fn is_allowed_trial_stop(stop: &str) -> bool {
+    matches!(
+        stop,
+        "xtra1" | "max_age_for_chi2" | "age_target" | "max_age"
+    ) || stop.starts_with("max_age:")
+}
+
+/// Target parameters from `src/targets.inc` for the surface-effects check.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SurfaceEffectsTargets {
+    /// Cubic term target (`a3`).
+    pub a3: f64,
+    /// Combined inverse-frequency term target (`b1`).
+    pub b1: f64,
+    /// Combined cubic term target (`b3`).
+    pub b3: f64,
+    /// Power-law amplitude target (`p0`).
+    pub p0: f64,
+    /// Power-law exponent target (`p1`).
+    pub p1: f64,
+    /// Sonoi amplitude target (`s0`).
+    pub s0: f64,
+    /// Sonoi exponent target (`s1`).
+    pub s1: f64,
+    /// Kjeldsen radial amplitude target (`a_div_r`).
+    pub a_div_r: f64,
+}
+
+impl SurfaceEffectsTargets {
+    /// Reference targets matching `src/targets.inc`.
+    pub const REF: Self = Self {
+        a3: -1.979_289_417_129_323_8e-18,
+        b1: -5.125_972_793_567_201_1e-5,
+        b3: -1.446_307_489_879_336_1e-18,
+        p0: -6.157_582_281_235_104_2,
+        p1: 4.342_864_640_344_271_4,
+        s0: -4.380_735_022_728_040_1e-3,
+        s1: 7.143_783_592_158_950_3,
+        a_div_r: -4.322_017_649_527_420_1,
+    };
+}
+
+/// Flattened matched modes for degrees `l = 0..4`.
+#[derive(Debug, Clone)]
+pub struct MatchedSurfaceModes {
+    /// Degree `l` of each entry.
+    pub els: Vec<usize>,
+    /// Target observed frequencies (`uHz`).
+    pub obs: Vec<f64>,
+    /// Target observed uncertainties (`uHz`).
+    pub sig: Vec<f64>,
+    /// Model frequencies (`uHz`).
+    pub freq: Vec<f64>,
+    /// Model mode inertias.
+    pub inertia: Vec<f64>,
+    /// Radial (`l = 0`) model frequencies (`uHz`).
+    pub l0_freq: Vec<f64>,
+    /// Radial (`l = 0`) model inertias.
+    pub l0_inertia: Vec<f64>,
+    /// Radial (`l = 0`) observed frequencies (`uHz`).
+    pub l0_obs: Vec<f64>,
+}
+
+/// Parses a Fortran logical literal (`.true.`, `.false.`, `true`, `false`,
+/// `t`, `f`).
+fn parse_fortran_logical(raw: &str) -> Option<bool> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        ".true." | "true" | "t" => Some(true),
+        ".false." | "false" | "f" => Some(false),
+        _ => None,
+    }
+}
+
+/// Parses a Fortran floating-point literal (`d`/`D` exponent accepted).
+fn parse_fortran_real(raw: &str) -> Option<f64> {
+    raw.trim()
+        .replace(['d', 'D'], "e")
+        .parse::<f64>()
+        .ok()
+        .filter(|v| v.is_finite())
+}
+
+/// Returns the last reported value for `(group, name)` in `case_cfg.report`.
+fn report_value<'a>(
+    case_cfg: &'a CaseConfig,
+    group: &str,
+    name: &str,
+) -> Option<&'a str> {
+    case_cfg
+        .report
+        .lines
+        .iter()
+        .rev()
+        .find(|l| l.group == group && l.name.eq_ignore_ascii_case(name))
+        .map(|l| l.value.as_str())
+}
+
+/// Returns whether `&star_job astero_just_call_my_extras_check_model` is set
+/// to `.true.` (last value wins, default `false`).
+#[must_use]
+pub fn just_call_my_extras_flag(case_cfg: &CaseConfig) -> bool {
+    report_value(
+        case_cfg,
+        "star_job",
+        "astero_just_call_my_extras_check_model",
+    )
+    .and_then(parse_fortran_logical)
+    .unwrap_or(false)
+}
+
+/// Checks whether `stop_reason` satisfies an optional
+/// `&star_job required_termination_code_string`.
+#[must_use]
+pub fn matches_required_termination(
+    stop_reason: &str,
+    required: Option<&str>,
+) -> bool {
+    let Some(raw) = required else {
+        return true;
+    };
+    let req = raw.trim();
+    if req.is_empty() {
+        return true;
+    }
+    stop_reason == req
+        || stop_reason.starts_with(&format!("{req}:"))
+        || stop_reason.starts_with(&format!("{req}("))
+}
+
+/// Resolves the step cap while preserving an explicit `max_model_number = 0`
+/// (0-step evaluation on a loaded saved model).
+#[must_use]
+pub const fn resolve_max_steps(opts_max: u64, cfg_max: Option<u64>) -> u64 {
+    if opts_max > 0 {
+        opts_max
+    } else {
+        match cfg_max {
+            Some(n) => n,
+            None => u64::MAX,
+        }
+    }
+}
+
+/// Evaluates the 4 perfect-data surface-correction round-trips (`cubic`,
+/// `combined`, `power_law`, `sonoi`) against `targets` with relative tolerance
+/// `perfect_tol` (`1e-12`).
+///
+/// # Errors
+/// Returns an error string when no modes are present or any round-trip check
+/// fails to match its target within `perfect_tol`.
+pub fn eval_surface_corr_perfect_round_trip(
+    m: &MatchedSurfaceModes,
+    nu_max: f64,
+    targets: &SurfaceEffectsTargets,
+    perfect_tol: f64,
+) -> Result<(), String> {
+    let n = m.freq.len();
+    if n == 0 || m.l0_freq.is_empty() {
+        return Err(
+            "surface-effects round-trip requires non-empty modes".to_owned()
+        );
+    }
+    let check_rel = |name: &str, got: f64, want: f64| -> Result<(), String> {
+        let rel = got / want - 1.0;
+        if rel.is_finite() && rel.abs() < perfect_tol {
+            Ok(())
+        } else {
+            Err(format!(
+                "surface-effects perfect check '{name}' failed: \
+                 got={got:e} want={want:e} rel={rel:e} tol={perfect_tol:e}"
+            ))
+        }
+    };
+    let synth_cubic: Vec<f64> = (0..n)
+        .map(|i| m.freq[i] + targets.a3 * pow3(m.freq[i]) / m.inertia[i])
+        .collect();
+    let (_, a3) =
+        eval_cubic_corr(&synth_cubic, &m.sig, &m.freq, &m.inertia, 1.0);
+    check_rel("a3", a3, targets.a3)?;
+
+    let synth_comb: Vec<f64> = (0..n)
+        .map(|i| {
+            m.freq[i]
+                + (targets.b1 * powm1(m.freq[i]) + targets.b3 * pow3(m.freq[i]))
+                    / m.inertia[i]
+        })
+        .collect();
+    let (_, b3, b1) =
+        eval_combined_corr(&synth_comb, &m.sig, &m.freq, &m.inertia, 1.0);
+    check_rel("b3", b3, targets.b3)?;
+    check_rel("b1", b1, targets.b1)?;
+
+    let q_inv = |i: usize| -> f64 {
+        if m.els[i] == 0 {
+            1.0
+        } else {
+            interpolate_l0_inertia(m.freq[i], &m.l0_freq, &m.l0_inertia)
+                / m.inertia[i]
+        }
+    };
+    let synth_pl: Vec<f64> = (0..n)
+        .map(|i| {
+            m.freq[i]
+                + targets.p0 * pow(m.freq[i] / nu_max, targets.p1) * q_inv(i)
+        })
+        .collect();
+    let (_, p0, p1) = eval_power_law_corr(
+        &synth_pl,
+        &m.sig,
+        &m.freq,
+        &m.inertia,
+        &m.l0_freq,
+        &m.l0_inertia,
+        nu_max,
+        1.0,
+    );
+    check_rel("p0", p0, targets.p0)?;
+    check_rel("p1", p1, targets.p1)?;
+
+    let synth_so: Vec<f64> = (0..n)
+        .map(|i| {
+            m.freq[i]
+                + targets.s0
+                    * nu_max
+                    * (1.0 - 1.0 / (1.0 + pow(m.freq[i] / nu_max, targets.s1)))
+                    * q_inv(i)
+        })
+        .collect();
+    let (_, s0, s1) = eval_sonoi_corr(
+        &synth_so,
+        &m.sig,
+        &m.freq,
+        &m.inertia,
+        &m.l0_freq,
+        &m.l0_inertia,
+        nu_max,
+        1.0,
+    );
+    check_rel("s0", s0, targets.s0)?;
+    check_rel("s1", s1, targets.s1)?;
+    Ok(())
+}
+
+fn load_single_star_start(
+    case_cfg: &CaseConfig,
+    header: &std::path::Path,
+    mesa_dir: &std::path::Path,
+) -> Result<(StarConfig, spyres_next_engine::state::State), String> {
+    let mut cfg = case_cfg.config.clone();
+    if let Some(spec) = &case_cfg.start_model {
+        let mod_net = read_mod_net_name(&spec.path)
+            .map_err(|e| format!("read mod net: {e}"))?;
+        cfg.set_network(&mod_net);
+        let sp = Species::of_net_in_dir(
+            &cfg.net_name,
+            cfg.special_rates.dir.as_deref(),
+        )
+        .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
+        let loaded = load_mod_file(&spec.path, &sp, &spec.overrides)
+            .map_err(|e| format!("load saved model: {e}"))?;
+        return Ok((cfg, loaded.state));
+    }
+    if let Some(pre_ms_req) = case_cfg.pre_ms_start()? {
+        let start_state = build_and_relax_pre_ms(&cfg, &pre_ms_req)?;
+        return Ok((cfg, start_state));
+    }
+    let req = case_cfg.zams_start()?;
+    let zspec = spyres_next_lab::intake::start::validate_zams_start(
+        header,
+        &case_cfg.report,
+        req.as_ref(),
+        mesa_dir,
+    )?;
+    let sp = Species::of_net_name(&cfg.net_name)?;
+    let loaded = load_zams_file(&zspec.path, &sp, &zspec.spec)
+        .map_err(|e| format!("ZAMS load: {e}"))?;
+    Ok((cfg, loaded.state))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_star_gyre_model(
+    state: &spyres_next_engine::state::State,
+    derived: &spyres_next_engine::state::Derived,
+    net: &spyres_next_engine::micro::NetOut,
+    species: &Species,
+    cfg: &StarConfig,
+    ctrl: &AsteroSearchControls,
+    fast_eos: &Arc<FastEos>,
+    obs_opts: &ObservableOptions,
+    min_magnitude_brunt_b: f64,
+    brunt_n2_coefficient: f64,
+) -> Result<(GyreModel120, AsteroObservables), String> {
+    let obs =
+        AsteroObservables::from_state(state, derived, species, None, obs_opts);
+    let brunt_b = composition_term::<Exact>(
+        state,
+        derived,
+        fast_eos,
+        cfg.brunt_b_smoothing,
+    )?;
+    let r_phot_cm = obs.radius_rsun * spyres_next_star::consts::R_SUN;
+    let (gm, mix_class) = build_gyre_model_for_star(
+        state,
+        derived,
+        net,
+        cfg.conv,
+        &brunt_b,
+        r_phot_cm,
+        ctrl.add_atmosphere,
+        ctrl.keep_surface_point,
+        ctrl.add_center_point,
+        min_magnitude_brunt_b,
+        brunt_n2_coefficient,
+    )?;
+    let obs_with_rcz = AsteroObservables::from_state(
+        state,
+        derived,
+        species,
+        Some(&mix_class),
+        obs_opts,
+    );
+    Ok((gm, obs_with_rcz))
+}
+
+fn solve_radial_modes_single(
+    backend: &mut OscillationBackend,
+    gm: &GyreModel120,
+    delta_nu_uhz: f64,
+) -> Result<Vec<OscResult>, String> {
+    match backend {
+        OscillationBackend::Gyre(g) => {
+            g.set_model(gm)?;
+            g.get_modes(0)
+        }
+        OscillationBackend::Adipls(a) => {
+            a.set_model(gm)?;
+            a.get_modes_for_el(
+                0,
+                50.0,
+                1000.0,
+                200,
+                delta_nu_uhz,
+                gm.global_data[1],
+                gm.global_data[0],
+            )
+        }
+    }
+}
+
+struct ModeCheckHooks {
+    backend: OscillationBackend,
+    cfg: StarConfig,
+    ctrl: AsteroSearchControls,
+    obs_opts: ObservableOptions,
+    fast_eos: Arc<FastEos>,
+    min_magnitude_brunt_b: f64,
+    brunt_n2_coefficient: f64,
+    expected_freq_uhz: f64,
+    check_interval: u64,
+    xa_lower: Option<(String, f64)>,
+    stop_reason: Option<String>,
+    mode_checks: u64,
+}
+
+impl StarHooks for ModeCheckHooks {
+    fn declaration(&self) -> &Declaration {
+        &EMPTY_DECL
+    }
+
+    fn finish_step(
+        &mut self,
+        view: &FinishView<'_>,
+        _stopping: bool,
+    ) -> Result<StepAction, String> {
+        if let Some((ref sp_name, limit)) = self.xa_lower {
+            if let Some(idx) = view.species.index(sp_name) {
+                let nz = view.state.n_zones();
+                if nz > 0 && view.state.x.get(idx, nz - 1) <= limit {
+                    let reason = "xa_central_lower_limit".to_owned();
+                    self.stop_reason = Some(reason.clone());
+                    return Ok(StepAction::Terminate(reason));
+                }
+            }
+        }
+        if self.expected_freq_uhz > 0.0
+            && self.check_interval > 0
+            && view.state.model_number % self.check_interval == 0
+        {
+            let (gm, obs) = build_star_gyre_model(
+                view.state,
+                view.derived,
+                view.net,
+                view.species,
+                &self.cfg,
+                &self.ctrl,
+                &self.fast_eos,
+                &self.obs_opts,
+                self.min_magnitude_brunt_b,
+                self.brunt_n2_coefficient,
+            )?;
+            let _ = solve_radial_modes_single(
+                &mut self.backend,
+                &gm,
+                obs.delta_nu_uhz,
+            )?;
+            self.mode_checks += 1;
+        }
+        Ok(StepAction::Continue)
+    }
+}
+
+fn run_surface_corr_checks(
+    out_dir: &std::path::Path,
+    ctrl: &AsteroSearchControls,
+    gm: &GyreModel120,
+    obs: &AsteroObservables,
+    adipls: &mut NextAdipls,
+) -> Result<(bool, PathBuf), String> {
+    let raw = adipls.freqs(gm, ctrl, obs.delta_nu_uhz)?;
+    let mut matched = MatchedSurfaceModes {
+        els: Vec::new(),
+        obs: Vec::new(),
+        sig: Vec::new(),
+        freq: Vec::new(),
+        inertia: Vec::new(),
+        l0_freq: Vec::new(),
+        l0_inertia: Vec::new(),
+        l0_obs: Vec::new(),
+    };
+    let mut buf = format!(
+        "{:>5}{:>26}{:>26}{:>26}{:>26}\n",
+        "l", "obs", "obs_sigma", "freq", "inertia"
+    );
+    for (l, raw_l) in raw.iter().enumerate() {
+        let nl = ctrl.nl[l];
+        if nl == 0 {
+            continue;
+        }
+        let ml = match_osc_results_with_alt(&ctrl.freq_target[l], raw_l, l)
+            .ok_or_else(|| {
+                format!(
+                    "surface-effects failed to match l={l} modes \
+                         (expected {nl})"
+                )
+            })?;
+        if ml.freqs.len() != nl {
+            return Err(format!(
+                "surface-effects matched {} of {nl} l={l} modes",
+                ml.freqs.len()
+            ));
+        }
+        for i in 0..nl {
+            let f_obs = ctrl.freq_target[l][i];
+            let f_sig = ctrl.freq_sigma[l][i];
+            let f_mod = ml.freqs[i];
+            let inert = ml.inertias[i];
+            matched.els.push(l);
+            matched.obs.push(f_obs);
+            matched.sig.push(f_sig);
+            matched.freq.push(f_mod);
+            matched.inertia.push(inert);
+            if l == 0 {
+                matched.l0_freq.push(f_mod);
+                matched.l0_inertia.push(inert);
+                matched.l0_obs.push(f_obs);
+            }
+            buf.push_str(&format!(
+                "{l:>5}{f_obs:>26.16e}{f_sig:>26.16e}{f_mod:>26.16e}\
+                 {inert:>26.16e}\n"
+            ));
+        }
+    }
+    std::fs::create_dir_all(out_dir)
+        .map_err(|e| format!("failed creating out dir: {e}"))?;
+    let freqs_path = out_dir.join("freqs.dat");
+    std::fs::write(&freqs_path, buf)
+        .map_err(|e| format!("failed writing {}: {e}", freqs_path.display()))?;
+
+    let targets = SurfaceEffectsTargets::REF;
+    let nu_max = ctrl.nu_max;
+    eval_surface_corr_perfect_round_trip(&matched, nu_max, &targets, 1.0e-12)?;
+
+    let nl0 = matched.l0_freq.len();
+    if ctrl.l0_n_obs.len() < nl0 {
+        return Err(format!(
+            "surface-effects requires at least {nl0} l0_n_obs entries, got {}",
+            ctrl.l0_n_obs.len()
+        ));
+    }
+    let (_, a_div_r, _) = try_eval_kjeldsen_corr(
+        &matched.l0_obs,
+        &matched.l0_freq,
+        &matched.l0_inertia,
+        &ctrl.l0_n_obs[..nl0],
+        ctrl.delta_nu,
+        &matched.freq,
+        &matched.inertia,
+        nu_max,
+        ctrl.correction_b,
+        ctrl.correction_factor,
+    )
+    .map_err(|e| format!("kjeldsen surface correction: {e}"))?;
+    let (_, a3) = eval_cubic_corr(
+        &matched.obs,
+        &matched.sig,
+        &matched.freq,
+        &matched.inertia,
+        1.0,
+    );
+    let (_, b3, _) = eval_combined_corr(
+        &matched.obs,
+        &matched.sig,
+        &matched.freq,
+        &matched.inertia,
+        1.0,
+    );
+    let (_, p0, _) = eval_power_law_corr(
+        &matched.obs,
+        &matched.sig,
+        &matched.freq,
+        &matched.inertia,
+        &matched.l0_freq,
+        &matched.l0_inertia,
+        nu_max,
+        1.0,
+    );
+    let (_, s0, s1) = eval_sonoi_corr(
+        &matched.obs,
+        &matched.sig,
+        &matched.freq,
+        &matched.inertia,
+        &matched.l0_freq,
+        &matched.l0_inertia,
+        nu_max,
+        1.0,
+    );
+    let solar_tol = 10.0;
+    let kjeldsen_ok = (a_div_r / targets.a_div_r - 1.0).abs() < solar_tol;
+    let ok = kjeldsen_ok
+        && a3 <= 0.0
+        && b3 <= 0.0
+        && p0 <= 0.0
+        && s0 <= 0.0
+        && s1 >= 0.0;
+    eprintln!(
+        "surface_corr: ok={ok} a_div_r={a_div_r:.6} a3={a3:.6e} \
+         b3={b3:.6e} p0={p0:.6} s0={s0:.6e} s1={s1:.6}"
+    );
+    Ok((ok, freqs_path))
+}
+
+fn run_just_call_my_extras_case(
+    opts: &AsteroRunOptions,
+    ctrl: AsteroSearchControls,
+    extras_decl: &'static AsteroExtrasDeclaration,
+) -> Result<AsteroRunReport, String> {
+    let header = if opts.header_inlist.is_absolute() {
+        opts.header_inlist.clone()
+    } else {
+        opts.case_dir.join(&opts.header_inlist)
+    };
+    let allow = allow_missing_from_env();
+    let mut case_cfg = CaseConfig::read(&header, &opts.mesa_dir)
+        .map_err(|e| format!("failed reading star inlists: {e}"))?;
+    let hook_decl = hook_declaration_for(extras_decl);
+    case_cfg
+        .apply_declaration(&hook_decl)
+        .map_err(|e| format!("failed applying astero hook declaration: {e}"))?;
+    let just_call = just_call_my_extras_flag(&case_cfg);
+    let mut star_report = case_cfg.report.full();
+    let mut eff_allow = allow;
+    if just_call
+        && case_cfg
+            .report
+            .refused_keys()
+            .contains("astero_just_call_my_extras_check_model")
+    {
+        if !star_report.ends_with('\n') && !star_report.is_empty() {
+            star_report.push('\n');
+        }
+        star_report.push_str(
+            "# astero_run honours: astero_just_call_my_extras_check_model\n",
+        );
+        if !eff_allow.iter().any(|k| {
+            k.eq_ignore_ascii_case("astero_just_call_my_extras_check_model")
+        }) {
+            eff_allow.push("astero_just_call_my_extras_check_model".to_owned());
+        }
+    }
+    let intake_path = write_astero_intake_with_star_report(
+        &opts.out_dir,
+        &ctrl,
+        extras_decl.extras_sha256,
+        &star_report,
+    )?;
+    eprintln!("star intake: {}", case_cfg.report.summary());
+    eprintln!("{CORE_EDGE_NOTE}");
+    if !just_call {
+        return Err("matched extras file requires \
+             &star_job astero_just_call_my_extras_check_model = .true."
+            .to_owned());
+    }
+    let case_cfg = case_cfg
+        .judge(&eff_allow)
+        .map_err(|e| format!("star intake refused controls: {e}"))?;
+    let (cfg, start_state) =
+        load_single_star_start(&case_cfg, &header, &opts.mesa_dir)?;
+    let max_steps = resolve_max_steps(
+        opts.max_steps_per_trial,
+        case_cfg.stops.max_model_number,
+    );
+    let mesa_dir_str = opts.mesa_dir.to_string_lossy().into_owned();
+    let obs_opts = ObservableOptions {
+        tau: opts.tau,
+        ..ObservableOptions::default()
+    };
+    let species = Species::of_net_name(&cfg.net_name)?;
+    let micro = Micro::new(&cfg).map_err(|e| format!("micro init: {e}"))?;
+    let fast_eos = Arc::new(
+        FastEos::with_config(
+            micro.eos.chem_id().to_vec(),
+            micro.eos.eos_config().clone(),
+        )
+        .map_err(|e| format!("FastEos init: {e}"))?,
+    );
+    let expected_freq_uhz = report_value(&case_cfg, "controls", "x_ctrl(1)")
+        .and_then(parse_fortran_real)
+        .unwrap_or(0.0);
+    let xa_lower = report_value(
+        &case_cfg,
+        "controls",
+        "xa_central_lower_limit_species(1)",
+    )
+    .zip(
+        report_value(&case_cfg, "controls", "xa_central_lower_limit(1)")
+            .and_then(parse_fortran_real),
+    )
+    .map(|(sp, lim)| (sp.trim().trim_matches('\'').to_owned(), lim));
+
+    let required_term =
+        report_value(&case_cfg, "star_job", "required_termination_code_string")
+            .map(|s| s.trim().trim_matches('\'').to_owned())
+            .filter(|s| !s.is_empty());
+    let save_model = case_cfg.save_model_spec()?;
+    let start_mass_msun: f64 = start_state.dm.iter().sum::<f64>() / M_SUN;
+    let init_z = report_value(&case_cfg, "controls", "initial_z")
+        .and_then(parse_fortran_real)
+        .unwrap_or(cfg.zbase);
+
+    let mut last_state = start_state.clone();
+    let (steps, retries, stop_reason, history_rows, last_step) =
+        if max_steps == 0 {
+            (
+                0_u64,
+                0_u64,
+                "max_model_number".to_owned(),
+                Vec::<HistoryRow>::new(),
+                None::<StepRecord>,
+            )
+        } else if let AsteroExtrasMode::ModeCheck { check_interval, .. } =
+            extras_decl.mode
+        {
+            let backend =
+                OscillationBackend::init(&opts.case_dir, &ctrl, &mesa_dir_str)?;
+            let mut hooks = ModeCheckHooks {
+                backend,
+                cfg: cfg.clone(),
+                ctrl: ctrl.clone(),
+                obs_opts,
+                fast_eos: Arc::clone(&fast_eos),
+                min_magnitude_brunt_b: opts.min_magnitude_brunt_b,
+                brunt_n2_coefficient: opts.brunt_n2_coefficient,
+                expected_freq_uhz,
+                check_interval,
+                xa_lower,
+                stop_reason: None,
+                mode_checks: 0,
+            };
+            let out = evolve_hooked::<Exact>(
+                &cfg,
+                start_state,
+                0.0,
+                max_steps,
+                |_, _, s| last_state = s.clone(),
+                Some(&mut hooks),
+            )
+            .map_err(|e| format!("evolve: {e}"))?;
+            let stop = hooks.stop_reason.unwrap_or(out.stop);
+            (
+                u64::try_from(out.steps.len()).unwrap_or(0),
+                out.retries.total(),
+                stop,
+                out.history,
+                out.steps.last().copied(),
+            )
+        } else {
+            let out = evolve_hooked::<Exact>(
+                &cfg,
+                start_state,
+                0.0,
+                max_steps,
+                |_, _, s| last_state = s.clone(),
+                None,
+            )
+            .map_err(|e| format!("evolve: {e}"))?;
+            (
+                u64::try_from(out.steps.len()).unwrap_or(0),
+                out.retries.total(),
+                out.stop,
+                out.history,
+                out.steps.last().copied(),
+            )
+        };
+
+    // Write MESA-format LOGS/history.data (includes `center_h1` and
+    // `mass_conv_core` columns).
+    let logs_dir = opts.out_dir.join("LOGS");
+    std::fs::create_dir_all(&logs_dir)
+        .map_err(|e| format!("failed creating {}: {e}", logs_dir.display()))?;
+    let hist_header = [
+        ("net_name", cfg.net_name.clone()),
+        ("initial_mass", format!("{start_mass_msun:.16e}")),
+        ("initial_z", format!("{init_z:.16e}")),
+    ];
+    let hist_path = logs_dir.join("history.data");
+    std::fs::write(&hist_path, render_history(&hist_header, &history_rows))
+        .map_err(|e| format!("failed writing {}: {e}", hist_path.display()))?;
+
+    let (derived, net) = micro
+        .evaluate(&last_state)
+        .map_err(|e| format!("final state evaluate: {e}"))?;
+    let (gm, obs) = build_star_gyre_model(
+        &last_state,
+        &derived,
+        &net,
+        &species,
+        &cfg,
+        &ctrl,
+        &fast_eos,
+        &obs_opts,
+        opts.min_magnitude_brunt_b,
+        opts.brunt_n2_coefficient,
+    )?;
+
+    if let Some(sm) = save_model.as_ref() {
+        if sm.when_terminate {
+            let p = Path::new(&sm.filename);
+            let target = if p.is_absolute() {
+                p.to_path_buf()
+            } else {
+                opts.out_dir.join(p)
+            };
+            let mut meta = ModMeta::new(&cfg.net_name, init_z);
+            meta.teff = obs.teff_k;
+            meta.num_retries = i64::try_from(retries).unwrap_or(i64::MAX);
+            if let Some(rec) = last_step {
+                meta.total_energy = rec.total_energy;
+                meta.prev = Some(PrevModelFooter {
+                    n_shells: last_state.n_zones(),
+                    mass_g: last_state.dm.iter().sum(),
+                    dt_s: rec.dt,
+                    dt_next_s: last_state.dt,
+                });
+            }
+            write_mod_file(&target, &last_state, &species, &meta)
+                .map_err(|e| format!("save_model_when_terminate: {e}"))?;
+            eprintln!("save_model_when_terminate: wrote {}", target.display());
+        }
+    }
+
+    let req_ok =
+        matches_required_termination(&stop_reason, required_term.as_deref());
+    let (case_stop_ok, output_path, freq_check_result) = match extras_decl.mode
+    {
+        AsteroExtrasMode::ModeCheck {
+            order_to_match,
+            rel_tol,
+            ..
+        } => {
+            let mut backend =
+                OscillationBackend::init(&opts.case_dir, &ctrl, &mesa_dir_str)?;
+            let modes =
+                solve_radial_modes_single(&mut backend, &gm, obs.delta_nu_uhz)?;
+            let fc = opts.freq_check.or_else(|| {
+                (expected_freq_uhz > 0.0).then_some(FreqCheckSpec {
+                    el: 0,
+                    order: order_to_match,
+                    expected_freq_uhz,
+                    rel_tol,
+                })
+            });
+            let fc_res = fc.map(|spec| verify_expected_mode(&modes, &spec));
+            let stop_ok = req_ok
+                && (stop_reason == "xa_central_lower_limit"
+                    || stop_reason == "max_model_number"
+                    || required_term.is_some());
+            (stop_ok, intake_path, fc_res)
+        }
+        AsteroExtrasMode::SurfaceEffects => {
+            let mut adipls = NextAdipls::init(&opts.case_dir, &ctrl)?;
+            let (ok, freqs_path) = run_surface_corr_checks(
+                &opts.out_dir,
+                &ctrl,
+                &gm,
+                &obs,
+                &mut adipls,
+            )?;
+            (ok && req_ok, freqs_path, None)
+        }
+        AsteroExtrasMode::Search => unreachable!(),
+    };
+
+    let comparison = SearchComparison {
+        case_stop_ok,
+        stop_reason: stop_reason.clone(),
+        best_chi2: f64::NAN,
+        best_chi2_seismo: f64::NAN,
+        best_chi2_spectro: f64::NAN,
+        best_params: ctrl.first_params(),
+        best_age_yr: last_state.age / YEAR,
+        mesa_ref: opts.mesa_ref,
+    };
+    Ok(AsteroRunReport {
+        samples: Vec::new(),
+        comparison,
+        total_steps: steps,
+        total_retries: retries,
+        per_trial_steps: vec![steps],
+        per_trial_retries: vec![retries],
+        per_trial_stops: vec![stop_reason],
+        output_path,
+        freq_check_result,
+    })
+}
+
 /// Dispatches a supported `search_type` (`"from_file"`, `"use_first_values"`,
-/// `"scan_grid"`, `"simplex"`, or `"newuoa"`), sharing the same clean
-/// per-trial runner and dual comparison reporting.
+/// `"scan_grid"`, `"simplex"`, or `"newuoa"`), or single-star
+/// `astero_just_call_my_extras_check_model` mode when matched by extras digest.
 ///
 /// # Errors
 /// Returns an error string for unsupported `search_type` values or propagates
-/// errors from the selected search runner.
+/// errors from the selected runner.
 pub fn run_astero_case(
     opts: &AsteroRunOptions,
 ) -> Result<AsteroRunReport, String> {
     let ctrl = parse_search_controls(&opts.case_dir)?;
+    let extras_decl = verify_astero_extras(&opts.case_dir)?;
+    if extras_decl.mode != AsteroExtrasMode::Search {
+        return run_just_call_my_extras_case(opts, ctrl, extras_decl);
+    }
     match ctrl.search_type.trim().to_ascii_lowercase().as_str() {
         "from_file" => run_from_file_case(opts),
         "use_first_values" => run_use_first_values_case(opts),
@@ -1214,8 +2501,6 @@ fn run_optimizer_case(
     let extras_decl = verify_astero_extras(&opts.case_dir)?;
     validate_param_names(&ctrl, extras_decl.set_params)?;
     validate_supported_controls(&ctrl)?;
-    let _ =
-        write_astero_intake(&opts.out_dir, &ctrl, extras_decl.extras_sha256)?;
     if ctrl.add_atmosphere {
         return Err(
             "add_atmosphere = .true. is not yet wired into GyreModel120; \
@@ -1232,20 +2517,14 @@ fn run_optimizer_case(
              spyres-next-astero (supported: 'gyre', 'adipls')"
         ));
     }
-    let header = if opts.header_inlist.is_absolute() {
-        opts.header_inlist.clone()
-    } else {
-        opts.case_dir.join(&opts.header_inlist)
-    };
-    let case_cfg = CaseConfig::read(&header, &opts.mesa_dir)
-        .map_err(|e| format!("failed reading star inlists: {e}"))?;
+    let case_cfg = read_and_judge_star_config(opts, &ctrl, extras_decl)?;
     let pre_ms_req = case_cfg.pre_ms_start()?.ok_or_else(|| {
         "only create_pre_main_sequence_model = .true. starts are wired in \
          astero driver so far"
             .to_owned()
     })?;
     let base_cfg: StarConfig = case_cfg.config;
-    let base_spec = pre_ms_req.spec;
+    let base_req = pre_ms_req;
     let max_steps = if opts.max_steps_per_trial > 0 {
         opts.max_steps_per_trial
     } else {
@@ -1270,16 +2549,15 @@ fn run_optimizer_case(
          comp: crate::adapter::ResolvedComposition,
          params: &AsteroParamSet|
          -> Result<(AsteroSampleResult, u64, u64, String), String> {
-            let mut spec = base_spec.clone();
-            spec.initial_mass = params.initial_mass;
-            spec.initial_z = comp.z;
-            spec.initial_y = comp.he3 + comp.he4;
-            spec.initial_he3 = comp.he3;
-            spec.mixing_length_alpha = params.alpha;
+            let mut trial_req = base_req.clone();
+            trial_req.spec.initial_mass = params.initial_mass;
+            trial_req.spec.initial_z = comp.z;
+            trial_req.spec.initial_y = comp.he3 + comp.he4;
+            trial_req.spec.initial_he3 = comp.he3;
+            trial_req.spec.mixing_length_alpha = params.alpha;
 
-            let species = Species::of_net_name(&fresh_cfg.net_name)?;
-            let loaded = build_pre_ms_model(&species, &spec)
-                .map_err(|e| format!("trial {trial_id} pre-MS build: {e}"))?;
+            let start_state = build_and_relax_pre_ms(&fresh_cfg, &trial_req)
+                .map_err(|e| format!("trial {trial_id} {e}"))?;
             let micro = Micro::new(&fresh_cfg)
                 .map_err(|e| format!("trial {trial_id} micro init: {e}"))?;
             let fast_eos = Arc::new(
@@ -1302,10 +2580,13 @@ fn run_optimizer_case(
                 opts.min_magnitude_brunt_b,
                 opts.brunt_n2_coefficient,
                 backend,
+            )
+            .with_star_max_years_for_timestep(
+                fresh_cfg.mesa_controls.max_years_for_timestep,
             );
             let out = evolve_hooked::<Exact>(
                 &fresh_cfg,
-                loaded.state,
+                start_state,
                 0.0,
                 max_steps,
                 |_, _, _| {},
@@ -1338,10 +2619,23 @@ fn run_optimizer_case(
         },
     );
 
+    let mut fatal_err: Option<String> = None;
     let mut eval_one = |p: &AsteroParamSet| -> f64 {
+        if fatal_err.is_some() {
+            return 1.0e99;
+        }
         match runner.run_trial(p, &ctrl) {
             Ok((sample, steps, retries, stop)) => {
                 let chi2 = sample.chi2;
+                if !chi2.is_finite() {
+                    let msg = format!(
+                        "non-finite chi2: total={chi2} seismo={} spectro={} \
+                         at stop={stop}",
+                        sample.chi2_seismo, sample.chi2_spectro
+                    );
+                    fatal_err = Some(msg);
+                    return 1.0e99;
+                }
                 samples.push(sample);
                 per_trial_steps.push(steps);
                 per_trial_retries.push(retries);
@@ -1349,6 +2643,11 @@ fn run_optimizer_case(
                 chi2
             }
             Err(e) => {
+                if e.contains("non-finite chi2") {
+                    fatal_err = Some(e);
+                    return 1.0e99;
+                }
+                eprintln!("astero trial skipped: params={p:?} err={e}");
                 last_err = Some(e);
                 1.0e99
             }
@@ -1358,6 +2657,9 @@ fn run_optimizer_case(
         let _ = run_simplex_search(&ctrl, &mut eval_one)?;
     } else {
         let _ = run_newuoa_search(&ctrl, &mut eval_one)?;
+    }
+    if let Some(err) = fatal_err {
+        return Err(err);
     }
     if samples.is_empty() {
         return Err(last_err.unwrap_or_else(|| {
@@ -1369,9 +2671,7 @@ fn run_optimizer_case(
     let output_path = opts.out_dir.join(output_filename);
     save_sample_results_to_file(&output_path, &ctrl, &samples, -1)
         .map_err(|e| e.to_string())?;
-    let all_stops_ok = per_trial_stops
-        .iter()
-        .all(|s| s == "xtra1" || s == "max_age_for_chi2");
+    let all_stops_ok = per_trial_stops.iter().all(|s| is_allowed_trial_stop(s));
     let comparison = compare_best_against_mesa(
         &samples,
         all_stops_ok,
@@ -1443,8 +2743,6 @@ fn run_param_rows(
     let extras_decl = verify_astero_extras(&opts.case_dir)?;
     validate_param_names(&ctrl, extras_decl.set_params)?;
     validate_supported_controls(&ctrl)?;
-    let _ =
-        write_astero_intake(&opts.out_dir, &ctrl, extras_decl.extras_sha256)?;
     if ctrl.add_atmosphere {
         return Err(
             "add_atmosphere = .true. is not yet wired into GyreModel120; \
@@ -1462,20 +2760,14 @@ fn run_param_rows(
         ));
     }
 
-    let header = if opts.header_inlist.is_absolute() {
-        opts.header_inlist.clone()
-    } else {
-        opts.case_dir.join(&opts.header_inlist)
-    };
-    let case_cfg = CaseConfig::read(&header, &opts.mesa_dir)
-        .map_err(|e| format!("failed reading star inlists: {e}"))?;
+    let case_cfg = read_and_judge_star_config(opts, &ctrl, extras_decl)?;
     let pre_ms_req = case_cfg.pre_ms_start()?.ok_or_else(|| {
         "only create_pre_main_sequence_model = .true. starts are wired in \
          astero driver so far"
             .to_owned()
     })?;
     let base_cfg: StarConfig = case_cfg.config;
-    let base_spec = pre_ms_req.spec;
+    let base_req = pre_ms_req;
     let max_steps = if opts.max_steps_per_trial > 0 {
         opts.max_steps_per_trial
     } else {
@@ -1503,16 +2795,15 @@ fn run_param_rows(
             ),
             String,
         > {
-            let mut spec = base_spec.clone();
-            spec.initial_mass = params.initial_mass;
-            spec.initial_z = comp.z;
-            spec.initial_y = comp.he3 + comp.he4;
-            spec.initial_he3 = comp.he3;
-            spec.mixing_length_alpha = params.alpha;
+            let mut trial_req = base_req.clone();
+            trial_req.spec.initial_mass = params.initial_mass;
+            trial_req.spec.initial_z = comp.z;
+            trial_req.spec.initial_y = comp.he3 + comp.he4;
+            trial_req.spec.initial_he3 = comp.he3;
+            trial_req.spec.mixing_length_alpha = params.alpha;
 
-            let species = Species::of_net_name(&fresh_cfg.net_name)?;
-            let loaded = build_pre_ms_model(&species, &spec)
-                .map_err(|e| format!("trial {trial_id} pre-MS build: {e}"))?;
+            let start_state = build_and_relax_pre_ms(&fresh_cfg, &trial_req)
+                .map_err(|e| format!("trial {trial_id} {e}"))?;
             let micro = Micro::new(&fresh_cfg)
                 .map_err(|e| format!("trial {trial_id} micro init: {e}"))?;
             let fast_eos = Arc::new(
@@ -1535,11 +2826,14 @@ fn run_param_rows(
                 opts.min_magnitude_brunt_b,
                 opts.brunt_n2_coefficient,
                 backend,
+            )
+            .with_star_max_years_for_timestep(
+                fresh_cfg.mesa_controls.max_years_for_timestep,
             );
 
             let out = evolve_hooked::<Exact>(
                 &fresh_cfg,
-                loaded.state,
+                start_state,
                 0.0,
                 max_steps,
                 |_, _, _| {},
@@ -1583,6 +2877,7 @@ fn run_param_rows(
                     &end_eos,
                     fresh_cfg.brunt_b_smoothing,
                 )?;
+                let species = Species::of_net_name(&fresh_cfg.net_name)?;
                 let obs = AsteroObservables::from_state(
                     &out.final_state,
                     &end_derived,
@@ -1647,9 +2942,7 @@ fn run_param_rows(
     save_sample_results_to_file(&output_path, &ctrl, &samples, -1)
         .map_err(|e| e.to_string())?;
 
-    let all_stops_ok = per_trial_stops
-        .iter()
-        .all(|s| s == "xtra1" || s == "max_age_for_chi2");
+    let all_stops_ok = per_trial_stops.iter().all(|s| is_allowed_trial_stop(s));
     let stop_summary = per_trial_stops.join(",");
     let comparison = compare_best_against_mesa(
         &samples,

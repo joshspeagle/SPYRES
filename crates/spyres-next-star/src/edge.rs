@@ -43,6 +43,14 @@ pub const MIN_OVERSHOOT_F: f64 = 1e-3;
 /// off none at central hydrogen 0.6.
 pub(crate) const MAX_SEMICONVECTION: f64 = 0.01;
 const EDGE_SLOPE_DLNT_MIN: f64 = 1e-6;
+/// `ln T` interval inside the core over which the slopes of the opacity and
+/// of `grad_ad` are taken. The mesh is fine at the edge: three cells can span
+/// 1e-5, while the engine keeps a cell's opacity from the last Newton
+/// iterate when the cell moved by less than the cache tolerance. One cell
+/// kept from 7e-5 away in `ln rho` had an opacity off by 2.5e-5: the slope
+/// over three cells was -3.7 instead of -1.15, and the continued opacity
+/// made the whole star convective (1.5 solar masses, quarter steps).
+const EDGE_SLOPE_DLNT: f64 = 0.01;
 /// Relative tolerance matching the accepted edge's end age to the next start.
 const EDGE_AGE_MATCH_REL: f64 = 1e-9;
 /// Caps step ratio `dt / dt_prev` in the linear edge predictor after a jump.
@@ -81,6 +89,34 @@ struct Try {
     passes: usize,
     m1: f64,
     xc1: f64,
+    /// Per face: radiative with its own composition in the structure of
+    /// every pass so far (the first is the step's start).
+    radiative: Vec<bool>,
+}
+
+/// Why [`EdgeMem::apply`] gives no edge.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EdgeError {
+    /// The inputs are not valid.
+    Invalid(String),
+    /// The edge would cross matter that is radiative with its own
+    /// composition at the start of the step and in the structure of every
+    /// pass so far. The matter outside a growing core holds more hydrogen
+    /// and is more opaque than the core's, so what the core's composition
+    /// makes convective is convective with its own: such an edge is not on
+    /// the border of the core. The try fails, and a shorter step follows.
+    NotConnected {
+        /// The face crossed (surface first).
+        face: usize,
+        /// What the log says.
+        detail: String,
+    },
+}
+
+impl From<String> for EdgeError {
+    fn from(m: String) -> Self {
+        Self::Invalid(m)
+    }
 }
 
 /// Memory of the edge between steps and passes.
@@ -297,6 +333,18 @@ impl EdgeInputs<'_> {
         edge_law(&m, &self.excess(dm, flat_from(x)))
     }
 
+    /// Per face: radiative (`gradr <= grad_ad`) with the composition the
+    /// matter has.
+    fn radiative(&self, dm: &[f64]) -> Vec<bool> {
+        let mut out = vec![false; dm.len()];
+        for k in 1..dm.len() {
+            let w = dm[k] / (dm[k - 1] + dm[k]);
+            out[k] = self.grad_rad[k]
+                <= w * self.grad_ad[k - 1] + (1.0 - w) * self.grad_ad[k];
+        }
+        out
+    }
+
     /// `gradr - grad_ad` at each face with the core's composition on both
     /// sides. Mass, luminosity, pressure and temperature are continuous at
     /// the edge and are the face's own; a cell outside `flat..` takes the
@@ -304,7 +352,10 @@ impl EdgeInputs<'_> {
     /// outermost cells.
     fn excess(&self, dm: &[f64], flat: usize) -> Vec<f64> {
         let nz = dm.len();
-        let (p, q) = (flat.min(nz - 1), (flat + 3).min(nz - 1));
+        let p = flat.min(nz - 1);
+        let q = (p..nz)
+            .find(|&k| self.ln_t[k] - self.ln_t[p] >= EDGE_SLOPE_DLNT)
+            .unwrap_or(nz - 1);
         let dt = self.ln_t[q] - self.ln_t[p];
         let slope = |u: f64, v: f64| {
             if dt > EDGE_SLOPE_DLNT_MIN {
@@ -421,7 +472,13 @@ impl EdgeMem {
                 .num(t.m0)
                 .count(t.passes)
                 .num(t.m1)
-                .num(t.xc1);
+                .num(t.xc1)
+                .vec(
+                    &t.radiative
+                        .iter()
+                        .map(|v| f64::from(u8::from(*v)))
+                        .collect::<Vec<f64>>(),
+                );
         }
         w.count(self.last_fallback_faces)
             .count(self.fallback_faces_total);
@@ -452,6 +509,7 @@ impl EdgeMem {
                 passes: r.count()?,
                 m1: r.num()?,
                 xc1: r.num()?,
+                radiative: r.vec()?.iter().map(|v| *v != 0.0).collect(),
             })
         } else {
             None
@@ -471,7 +529,9 @@ impl EdgeMem {
     /// faces outside the core are never cleared. Returns the edge (g), or
     /// `None` where the plain scheme stays.
     /// # Errors
-    /// Returns an error if exponential overshooting fails numerical validation.
+    /// Returns an error if exponential overshooting fails numerical
+    /// validation, or if the edge is not on the core's border
+    /// ([`EdgeError::NotConnected`]).
     #[allow(clippy::too_many_lines)]
     pub fn apply(
         &mut self,
@@ -481,7 +541,7 @@ impl EdgeMem {
         inputs: EdgeInputs<'_>,
         dt: f64,
         a: &mut [f64],
-    ) -> Result<Option<f64>, String> {
+    ) -> Result<Option<f64>, EdgeError> {
         self.last_fallback_faces = 0;
         let nz = x.len();
         if nz < 2 || classes.len() != nz {
@@ -527,6 +587,7 @@ impl EdgeMem {
                 passes: 0,
                 m1: m0,
                 xc1: xc,
+                radiative: vec![true; nz],
             });
         }
         let past = self.past;
@@ -534,6 +595,11 @@ impl EdgeMem {
             return Ok(None);
         };
         t.passes += 1;
+        for (was, now) in
+            t.radiative.iter_mut().zip(inputs.radiative(&state.dm))
+        {
+            *was &= now;
+        }
         let xc0 = t.x0[nz - 1];
         let (m1, xc1) = if later {
             (law, xc)
@@ -553,6 +619,25 @@ impl EdgeMem {
         let m1 = m1.clamp(0.0, m[0]);
         t.m1 = m1;
         t.xc1 = xc1;
+        #[allow(clippy::float_cmp)]
+        if m1 == law {
+            // A face without excess is not crossed: where the excess falls
+            // from 1e11 to -1e-3 over a cell, the law's edge equals the
+            // mass of that face to rounding.
+            let crossed = (1..nz).rev().find(|&k| {
+                m[k] > t.m0 && m[k] <= m1 && excess[k] > 0.0 && t.radiative[k]
+            });
+            if let Some(face) = crossed {
+                let detail = format!(
+                    "core edge refused: pass {} from {:.6e} g to {:.6e} g \
+                     crosses face {face} at {:.6e} g, radiative since the \
+                     start of the step",
+                    t.passes, t.m0, m1, m[face]
+                );
+                crate::diag::set("edge_refused", detail.clone());
+                return Err(EdgeError::NotConnected { face, detail });
+            }
+        }
         if let Some(o) = &inputs.over {
             // The strip left behind (or taken in) over the step is mixed for
             // half of it on average: the edge at the middle of the step.
@@ -746,6 +831,148 @@ mod tests {
         let grad_rad: Vec<f64> =
             (0..nz).map(|k| 0.4 + (m_zero - m[k]) / m[0]).collect();
         (grad_rad, kap, grad_ad, ln_t)
+    }
+
+    /// Cells of `1e-5` in `ln T` at the edge, the core's outermost cell with
+    /// an opacity off by 3e-5, as one kept from the last Newton iterate can
+    /// be: the edge stays where `gradr = grad_ad` with the core's opacity.
+    #[test]
+    fn an_opacity_offset_of_one_cell_on_a_fine_mesh_does_not_move_the_edge() {
+        let (n_out, n_fine, n_in) = (200_usize, 20, 200);
+        let nz = n_out + n_fine + n_in;
+        let mut dm = vec![1.0; nz];
+        let mut ln_t = vec![0.0; nz];
+        for k in 0..nz {
+            // Zero at the outermost cell of the core, rising inward.
+            let j = k as f64 - n_out as f64;
+            ln_t[k] = if j <= 0.0 {
+                0.02 * j
+            } else if j < n_fine as f64 {
+                dm[k] = 1e-3;
+                3e-6 * j
+            } else {
+                3e-6 * n_fine as f64 + 2e-3 * (j - n_fine as f64)
+            };
+        }
+        let kap_core = |t: f64| spyres_math::exp(-1.15 * t);
+        let mut kap: Vec<f64> = ln_t.iter().map(|&t| kap_core(t)).collect();
+        for v in &mut kap[..n_out] {
+            *v *= 0.98;
+        }
+        kap[n_out] *= 1.0 + 3e-5;
+        let grad_ad = vec![0.4; nz];
+        // `gradr - grad_ad` with the core's opacity: 1e-5 at the core's
+        // outermost cell, falling outward by 0.03 per unit `ln T`.
+        let grad_rad: Vec<f64> = (0..nz)
+            .map(|k| {
+                let core = 0.4 + 1e-5 + 0.03 * ln_t[k];
+                core * kap[k] / kap_core(ln_t[k])
+            })
+            .collect();
+        let mut x = vec![0.7; nz];
+        for v in &mut x[n_out..] {
+            *v = 0.4;
+        }
+        let inputs = EdgeInputs {
+            grad_rad: &grad_rad,
+            kap: &kap,
+            grad_ad: &grad_ad,
+            ln_t: &ln_t,
+            over: None,
+        };
+        let m = inputs.law(&dm, &x);
+        let core: f64 = dm[n_out..].iter().sum();
+        assert!(
+            (m - core).abs() <= 2.0,
+            "edge at {m}, core of {core}, star of {}",
+            dm.iter().sum::<f64>()
+        );
+    }
+
+    /// A second pass whose law reaches far outside the start edge: refused
+    /// where the matter crossed was radiative throughout, taken where it is
+    /// convective with its own composition.
+    #[test]
+    fn an_edge_across_matter_radiative_since_the_start_is_refused() {
+        let nz = 40;
+        let mut x = vec![0.7; nz];
+        for v in &mut x[20..] {
+            *v = 0.4;
+        }
+        let s = state_of(&vec![1.0; nz], &x, 10.0, 1.0);
+        let (kap, grad_ad) = (vec![1.0; nz], vec![0.4; nz]);
+        let ln_t: Vec<f64> = (0..nz).map(|k| 0.1 * k as f64).collect();
+        let classes = vec![MixClass::Convective; nz];
+        // First pass: core of 20 cells. Second: core of 30 cells by the
+        // core's composition, from an opacity outside that is lower.
+        let first: Vec<f64> =
+            (0..nz).map(|k| if k < 20 { 0.3 } else { 0.5 }).collect();
+        let run = |own_unstable: bool| {
+            let mut e = EdgeMem::default();
+            let mut a = vec![1.0; nz + 1];
+            let i1 = EdgeInputs {
+                grad_rad: &first,
+                kap: &kap,
+                grad_ad: &grad_ad,
+                ln_t: &ln_t,
+                over: None,
+            };
+            e.apply(&s, &x, &classes, i1, 1.0, &mut a).expect("first");
+            let mut kap2 = kap.clone();
+            let mut second = first.clone();
+            for k in 10..20 {
+                if own_unstable {
+                    second[k] = 0.5;
+                } else {
+                    // Radiative as it is; 0.5 at the core's opacity.
+                    (second[k], kap2[k]) = (0.3, 0.6);
+                }
+            }
+            let i2 = EdgeInputs {
+                grad_rad: &second,
+                kap: &kap2,
+                ..i1
+            };
+            e.apply(&s, &x, &classes, i2, 1.0, &mut a)
+        };
+        assert!(run(true).is_ok());
+        assert!(
+            matches!(run(false), Err(EdgeError::NotConnected { .. })),
+            "accepted an edge across radiative matter"
+        );
+    }
+
+    /// An excess of 1e11 inside the edge and of -1e-3 outside puts the law's
+    /// edge on the outer face to rounding, while the start of the step had it
+    /// a little further in: nothing is crossed.
+    #[test]
+    fn an_edge_that_rests_on_a_radiative_face_is_not_refused() {
+        let nz = 40;
+        let x = vec![0.7; nz];
+        let s = state_of(&vec![1.0; nz], &x, 10.0, 1.0);
+        let (kap, grad_ad) = (vec![1.0; nz], vec![0.4; nz]);
+        let ln_t: Vec<f64> = (0..nz).map(|k| 0.1 * k as f64).collect();
+        let classes = vec![MixClass::Convective; nz];
+        let grad = |inside: f64| -> Vec<f64> {
+            (0..nz)
+                .map(|k| if k < 20 { 0.399 } else { inside })
+                .collect()
+        };
+        let (first, second) = (grad(1.0e9), grad(1.0e20));
+        let mut e = EdgeMem::default();
+        let mut a = vec![1.0; nz + 1];
+        for g in [&first, &second] {
+            let i = EdgeInputs {
+                grad_rad: g,
+                kap: &kap,
+                grad_ad: &grad_ad,
+                ln_t: &ln_t,
+                over: None,
+            };
+            let m = e.apply(&s, &x, &classes, i, 1.0, &mut a);
+            let m = m.expect("a resting edge").expect("a core");
+            assert!((m - 21.0).abs() < 1e-9, "edge at {m}");
+        }
     }
 
     #[test]

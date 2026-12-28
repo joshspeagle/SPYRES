@@ -3454,12 +3454,14 @@ pub fn run_with(
         && cfg.energy_form != spyres_next_star::physics::EnergyForm::TotalEnergy
     {
         let n = res.steps.iter().filter(|r| r.form_overridden).count();
-        let _ = writeln!(
-            txt,
-            "energy: the asked form {:?} was overridden by the total-energy form on {n} of {} steps (those that added mass; STAR_ACCRETE_EPS_GRAV=1 keeps it)",
-            cfg.energy_form,
-            res.steps.len()
-        );
+        if n > 0 {
+            let _ = writeln!(
+                txt,
+                "energy: the asked form {:?} was overridden by the total-energy form on {n} of {} steps (those that added mass; STAR_ACCRETE_EPS_GRAV=1 keeps it)",
+                cfg.energy_form,
+                res.steps.len()
+            );
+        }
     }
     let _ = writeln!(txt, "wall {:.2} s", res.wall_s);
     let em_times: Vec<f64> = res

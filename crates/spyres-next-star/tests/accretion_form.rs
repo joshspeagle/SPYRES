@@ -76,6 +76,7 @@ fn bits(s: &State) -> Vec<u64> {
 fn accreting_on_every_step_the_asked_local_form_runs_the_total_energy_form_bit_for_bit(
 ) {
     let mut local = config(EnergyForm::LocalWork);
+    local.accrete_total_energy = true;
     local.winds.mass_change = MDOT;
     let mut total = config(EnergyForm::TotalEnergy);
     total.winds.mass_change = MDOT;
@@ -92,6 +93,19 @@ fn accreting_on_every_step_the_asked_local_form_runs_the_total_energy_form_bit_f
         let (ex, ey) = (x.energy.expect("checked"), y.energy.expect("checked"));
         assert_eq!(ex.1.to_bits(), ey.1.to_bits(), "step {i} balance");
     }
+}
+
+#[test]
+fn default_config_keeps_asked_local_form_when_accreting() {
+    let mut asked = config(EnergyForm::LocalWork);
+    assert!(!asked.accrete_total_energy);
+    asked.winds.mass_change = MDOT;
+    let mut total = config(EnergyForm::TotalEnergy);
+    total.winds.mass_change = MDOT;
+    let (a, out_a) = run(&asked);
+    let (b, _) = run(&total);
+    assert!(out_a.steps.iter().all(|r| !r.form_overridden));
+    assert_ne!(bits(&a[0]), bits(&b[0]), "the forms gave the same step");
 }
 
 #[test]
@@ -147,6 +161,7 @@ impl StarHooks for OnOff {
 fn when_accretion_starts_and_stops_the_first_step_in_each_form_balances_as_the_others(
 ) {
     let mut cfg = config(EnergyForm::LocalWork);
+    cfg.accrete_total_energy = true;
     cfg.external_mass_change = true;
     let mut hooks = OnOff {
         on: 3,
@@ -252,6 +267,7 @@ fn under_bdf2_the_first_step_that_adds_gas_is_refused_by_name() {
 fn under_bdf2_an_asked_local_form_refuses_on_the_first_step_that_adds_no_mass()
 {
     let mut cfg = config(EnergyForm::LocalWork);
+    cfg.accrete_total_energy = true;
     cfg.external_mass_change = true;
     cfg.time_scheme = TimeScheme::Bdf2;
     let err = on_off_run(&cfg).map_or_else(|e| e, |o| o.stop);

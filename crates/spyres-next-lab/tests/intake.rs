@@ -1118,6 +1118,7 @@ fn the_dedt_form_and_its_time_centring_companions_are_classed_by_what_the_engine
     }
     assert_eq!(c.config.energy_form, EnergyForm::LocalWork);
     assert!(c.config.time_centered_local_work);
+    assert!(!c.config.accrete_total_energy);
     for name in [
         "energy_eqn_option",
         "use_time_centered_eps_grav",

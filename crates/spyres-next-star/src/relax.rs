@@ -471,8 +471,9 @@ mod tests {
     /// stays.
     #[test]
     fn a_relax_keeps_its_asked_energy_form_when_it_adds_mass() {
-        let cfg = StarConfig::new("basic.net", 0.02, 2.0);
-        assert!(cfg.accrete_total_energy);
+        let mut cfg = StarConfig::new("basic.net", 0.02, 2.0);
+        assert!(!cfg.accrete_total_energy);
+        cfg.accrete_total_energy = true;
         let ctl = RelaxControls::mesa();
         assert!(!relax_config(&cfg, &ctl).0.accrete_total_energy);
     }

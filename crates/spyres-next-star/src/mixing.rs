@@ -23,7 +23,7 @@
 
 use spyres_next_engine::assembly::RowContributor;
 use spyres_next_engine::budget::{ErrorSource, EstimatorTerm};
-use spyres_next_engine::error::EngineError;
+use spyres_next_engine::error::{EngineError, MicroError, SolveError};
 use spyres_next_engine::products::StepProducts;
 use spyres_next_engine::state::{Derived, State};
 use spyres_next_engine::transport::{
@@ -1002,11 +1002,22 @@ impl ConvectiveMixing {
                         dt,
                         &mut a,
                     )
-                    .map_err(|msg| {
-                        EngineError::Component {
-                            component: "star-convective-mixing",
-                            message: format!("core_edge: {msg}"),
+                    .map_err(|e| match e {
+                        crate::edge::EdgeError::Invalid(msg) => {
+                            EngineError::Component {
+                                component: "star-convective-mixing",
+                                message: format!("core_edge: {msg}"),
+                            }
                         }
+                        // A shorter step may cure it: a failed try.
+                        crate::edge::EdgeError::NotConnected {
+                            face, ..
+                        } => EngineError::Solve(SolveError::Micro(
+                            MicroError::OutOfDomain {
+                                provider: "core edge, border not connected",
+                                zone: face,
+                            },
+                        )),
                     })?
                 } else {
                     None

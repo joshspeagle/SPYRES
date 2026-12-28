@@ -792,9 +792,9 @@ pub struct StarConfig {
     /// default; MESA's `dedt` total-energy form under measurement.
     pub energy_form: crate::physics::EnergyForm,
     /// While a step adds mass, solve the total-energy form in place of an
-    /// asked local form ([`crate::physics::accretion_form`]). Departure
-    /// from MESA's `eps_grav` option (`#2398`); default `true`, `false` in a
-    /// relax.
+    /// asked local form ([`crate::physics::accretion_form`]). Opt-in
+    /// departure from MESA's `eps_grav` option (`#2398`); default `false`
+    /// so an asked energy form is never silently overridden.
     pub accrete_total_energy: bool,
     /// Use time-centred pressure `0.5 * (P + P_start)` in
     /// [`crate::physics::EnergyForm::LocalWork`]
@@ -1164,7 +1164,7 @@ impl StarConfig {
             compose_stop: 1e-5,
             start_energy: StartEnergy::Held,
             energy_form: crate::physics::EnergyForm::LocalWork,
-            accrete_total_energy: true,
+            accrete_total_energy: false,
             time_centered_local_work: false,
             total_work: crate::physics::TotalWork::EndPressure,
             time_scheme: crate::physics::TimeScheme::BackwardEuler,
