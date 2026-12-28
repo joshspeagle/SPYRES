@@ -196,10 +196,15 @@ fn special_rates(name: &str, v: &dyn Values, cfg: &mut StarConfig) -> Class {
 /// engine starts from.
 fn new_z(v: &dyn Values) -> Class {
     let on = |n: &str| flag(v.get("star_job", n, 1)) == Some(true);
-    if ["change_z", "change_initial_z", "relax_z", "relax_initial_z"]
-        .iter()
-        .any(|n| on(n))
-    {
+    if on("change_z") || on("change_initial_z") {
+        return Class::Honoured(
+            "the metals of a loaded model scaled to it (set_z, \
+             adjust_xyz.f90:1223-1353; run_star_support.f90:2290-2298); \
+             other starts refuse change_Z"
+                .to_owned(),
+        );
+    }
+    if ["relax_z", "relax_initial_z"].iter().any(|n| on(n)) {
         Class::Borrowed(
             "start state: the frozen engine's capture of this case, taken after Z was changed or relaxed"
                 .to_owned(),
@@ -2512,7 +2517,11 @@ fn ledoux(name: &str, v: &dyn Values, cfg: &mut StarConfig) -> Option<Class> {
         "Langer_85" => Some(Semiconvection::Langer85),
         _ => None,
     };
-    let kippenhahn = text(get("thermohaline_option")) == "Kippenhahn";
+    // Compared as MESA compares it, case-sensitive with trailing blanks
+    // ignored (`turb/private/thermohaline.f90:64-90`).
+    let th_option = text(get("thermohaline_option"))
+        .parse::<spyres_next_star::mlt::ThermohalineOption>()
+        .ok();
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let cells = real(get("num_cells_for_smooth_gradl_composition_term"))?
         .max(0.0) as usize;
@@ -2527,6 +2536,9 @@ fn ledoux(name: &str, v: &dyn Values, cfg: &mut StarConfig) -> Option<Class> {
             alpha_semiconvection: alpha_sc,
             semiconvection: semi.unwrap_or_default(),
             thermohaline_coeff: th_coeff,
+            thermohaline: th_option.unwrap_or(
+                spyres_next_star::mlt::ThermohalineOption::Kippenhahn,
+            ),
             remove_small_d_limit: small_d,
         });
         cfg.conv.schwarzschild_small_d_limit = None;
@@ -2577,9 +2589,11 @@ fn ledoux(name: &str, v: &dyn Values, cfg: &mut StarConfig) -> Option<Class> {
              gradL_composition_term = 0 (hydro_vars.f90:1087-1094) and \
              thermohaline needs it < 0 (turb_support.f90:399)",
         ),
-        "thermohaline_option" if !kippenhahn => {
-            refused(name, "only 'Kippenhahn'")
-        }
+        "thermohaline_option" if th_option.is_none() => refused(
+            name,
+            "only 'Kippenhahn', 'Traxler_Garaud_Stellmach_11' and \
+             'Brown_Garaud_Stellmach_13'",
+        ),
         "remove_small_d_limit" => Class::Honoured(format!(
             "faces with D < {small_d:e} unmixed (turb_support.f90:421-429)"
         )),
@@ -3307,6 +3321,7 @@ const RSP_HONOURED: &[&str] = &[
     "rsp_max_dt_times_min_rad_diff_time",
     "rsp_max_dt",
     "rsp_use_prad_for_psurf",
+    "rsp_tau_surf_for_atm_grey_with_kap",
     "rsp_fixed_psurf",
     "rsp_psurf",
     "rsp_set_psurf_to_multiple_of_initial_p1",
@@ -3393,12 +3408,18 @@ fn classify_rsp(group: &str, name: &str, v: &dyn Values) -> Option<Class> {
         ("star_job", "create_rsp2_model") if flag(get(name)) == Some(true) => {
             Some(refused(name, "create_rsp2_model is not implemented"))
         }
-        ("eos", "use_pc") if rsp_on && flag(get(name)) == Some(true) => {
-            Some(refused(
-                name,
-                "PC EOS is not supported in spyres-next-rsp (FastEos)",
-            ))
-        }
+        ("eos", "use_pc") if rsp_on => match flag(get(name)) {
+            Some(b) => Some(Class::Honoured(format!(
+                "forwarded to EosConfig.use_pc = {b} in spyres-next-rsp"
+            ))),
+            None => Some(refused(name, "must be logical")),
+        },
+        ("eos", "use_skye") if rsp_on => match flag(get(name)) {
+            Some(b) => Some(Class::Honoured(format!(
+                "forwarded to EosConfig.use_skye = {b} in spyres-next-rsp"
+            ))),
+            None => Some(refused(name, "must be logical")),
+        },
         ("controls", "use_other_rsp_build_model")
             if flag(get(name)) == Some(true) =>
         {
@@ -3610,9 +3631,7 @@ pub fn classify(
                 }
             }
             // `.false.`: MESA never calls `extend_net` (`run_star_support.
-            // f90:579-582`), and the engine never changes the network
-            // during a run. MESA's default `.true.` stays with the
-            // default rule.
+            // f90:579-582`), and neither does the run.
             "auto_extend_net"
                 if flag(v.get("star_job", "auto_extend_net", 1))
                     == Some(false) =>
@@ -3624,27 +3643,25 @@ pub fn classify(
             }
             // MESA's default `.true.`: `extend_net` acts only on a run
             // whose network is `h_he_net` or `co_net` (`run_star_support.
-            // f90:1819-1846`); the engine never changes the network
-            // during a run.
+            // f90:1819-1846`); the run does the same
+            // (`spyres_next_star::extend_net`).
             "auto_extend_net" => {
                 let job = |n: &str| text(v.get("star_job", n, 1));
                 let extendable = case_net(v).is_none_or(|net| {
                     net == job("h_he_net") || net == job("co_net")
                 });
-                Some(if extendable {
-                    Class::Shortcut(format!(
-                        "on (MESA's default), not applied: the network is never extended during the run; MESA changes {} to {} once the centre has X(h1) <= 1e-10 and X(he4) <= 1e-2 and log T_max > 8.3 or log rho_c > 8.5, and {} to {} once log T_max > 9 or log rho_c > 9, with dt_next / 5 (run_star_support.f90:579-582, 1804-1886)",
+                Some(Class::Honoured(if extendable {
+                    format!(
+                        "on: the run changes {} to {} once the centre has X(h1) <= 1e-10 and X(he4) <= 1e-2 and log T_max > 8.3 or log rho_c > 8.5, and {} to {} once log T_max > 9 or log rho_c > 9, with dt_next / 5 (run_star_support.f90:579-582, 1804-1886)",
                         job("h_he_net"),
                         job("co_net"),
                         job("co_net"),
                         job("adv_net"),
-                    ))
-                } else {
-                    Class::Honoured(
-                        "on, never acts: the run's network is neither h_he_net nor co_net (run_star_support.f90:1819-1846)"
-                            .to_owned(),
                     )
-                })
+                } else {
+                    "on, never acts: the run's network is neither h_he_net nor co_net (run_star_support.f90:1819-1846)"
+                        .to_owned()
+                }))
             }
             "rate_cache_suffix" => Some(Class::Inert(
                 "rate cache file suffix only; does not affect physics",
@@ -4089,6 +4106,17 @@ pub fn classify(
                 })
             }
             "new_z" if !at_default(name) => Some(new_z(v)),
+            "change_z" | "change_initial_z"
+                if flag(v.get("star_job", name, 1)) == Some(true) =>
+            {
+                Some(Class::Honoured(format!(
+                    "the metals of a loaded model scaled to new_Z = {} \
+                     (set_z, adjust_xyz.f90:1223-1353; \
+                     run_star_support.f90:2290-2298); other starts refuse it",
+                    real(v.get("star_job", "new_z", 1))
+                        .map_or_else(|| "?".to_owned(), |z| z.to_string())
+                )))
+            }
             "set_cumulative_energy_error_at_step" if !at_default(name) => {
                 let limit = real(v.get("controls", "max_abs_rel_run_e_err", 1));
                 let stop_off = limit.is_none_or(|x| x <= 0.0 || x >= 1e99);

@@ -222,3 +222,65 @@ fn listed_columns(
     }
     Ok(found)
 }
+
+/// Every entry of the history columns file `file` of the case directory
+/// `dir`, with the file that lists it, in MESA's order
+/// (`history_specs.f90:80-150`): `include` lines followed, a missing
+/// top-level `history_columns.list` and `include ''` read as MESA's
+/// default list `star/defaults/history_columns.list` of `mesa_dir`. An
+/// entry of two words (`center h1`) is named with the words joined by
+/// `_`, as MESA names its column.
+///
+/// # Errors
+/// A file that cannot be read, other than the top-level default name,
+/// and includes nested more than 8 deep.
+pub(crate) fn history_entries(
+    dir: &Path,
+    file: &str,
+    mesa_dir: &Path,
+) -> Result<Vec<(String, String)>, String> {
+    let default = mesa_dir.join("star/defaults/history_columns.list");
+    entries_in(&dir.join(file), file == "history_columns.list", &default, 0)
+}
+
+fn entries_in(
+    path: &Path,
+    may_be_missing: bool,
+    default: &Path,
+    level: usize,
+) -> Result<Vec<(String, String)>, String> {
+    if level > 8 {
+        return Err("history column files nest too deeply".to_owned());
+    }
+    let text = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(_) if may_be_missing && path != default => {
+            return entries_in(default, false, default, level + 1);
+        }
+        Err(e) => return Err(format!("{}: {e}", path.display())),
+    };
+    let label = path
+        .file_name()
+        .map_or_else(String::new, |f| f.to_string_lossy().into_owned());
+    let mut found = Vec::new();
+    for line in text.lines() {
+        let code = line.split('!').next().unwrap_or("").trim();
+        if code.is_empty() {
+            continue;
+        }
+        let lower = code.to_ascii_lowercase();
+        if let Some(rest) = lower.strip_prefix("include") {
+            let inner = rest.trim().trim_matches(|c| c == '\'' || c == '"');
+            let next = if inner.is_empty() {
+                default.to_path_buf()
+            } else {
+                path.parent().unwrap_or(Path::new(".")).join(inner)
+            };
+            found.extend(entries_in(&next, false, default, level + 1)?);
+            continue;
+        }
+        let name = code.split_whitespace().collect::<Vec<_>>().join("_");
+        found.push((name, label.clone()));
+    }
+    Ok(found)
+}

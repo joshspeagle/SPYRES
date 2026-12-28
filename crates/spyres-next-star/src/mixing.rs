@@ -37,10 +37,13 @@ use crate::conv_speed::{failure, steps_from, SharedStart};
 use crate::glitches::{Glitches, MinDMix};
 pub use crate::ledoux_term::{composition_term, LedouxTerm};
 pub use crate::mixstages::mix_table;
-use crate::mlt::{Convection, Criterion, FaceOut, MixClass, MltOption};
+use crate::mlt::{
+    Convection, Criterion, FaceOut, MixClass, MltOption, ThermoFace,
+    ThermohalineOption,
+};
 use crate::overshoot::Overshoot;
 use crate::physics::{
-    face_inputs_of, face_masses, face_mixing_with, Cell, CellData,
+    face_inputs_of, face_masses, face_mixing_thermo, Cell, CellData,
 };
 use crate::sig_limit::{locate_mixing_boundaries, MixBdy, SigCells, SigLimit};
 use crate::tdc::{TdcError, TdcStep};
@@ -110,7 +113,7 @@ pub fn face_profile_steps<P: MathPolicy>(
     steps: Vec<Option<TdcStep>>,
     gradr: &[f64],
 ) -> Result<Vec<FaceMix<P>>, EngineError> {
-    face_profile_masked::<P>(state, derived, conv, glc, steps, gradr, &[])
+    face_profile_masked::<P>(state, derived, conv, glc, steps, gradr, &[], &[])
 }
 
 /// [`face_profile_steps`] with MESA's no-mixing rules of the crystal core
@@ -118,11 +121,14 @@ pub fn face_profile_steps<P: MathPolicy>(
 /// nonzero (MESA's mixing type code, [`mask_class`]) takes `no_mixing`
 /// with `gradT = gradr` before the mixing-length theory
 /// (`set_no_mixing`, `turb_info.f90:143-159, 291-332`). An empty `mask`
-/// masks nothing.
+/// masks nothing. `thermo[k]` is face `k`'s composition for thermohaline
+/// mixing other than `'Kippenhahn'` ([`crate::mlt::thermo_faces`]; empty:
+/// none).
 ///
 /// # Errors
 ///
 /// As [`face_profile_steps`].
+#[allow(clippy::too_many_arguments)]
 pub fn face_profile_masked<P: MathPolicy>(
     state: &State,
     derived: &Derived,
@@ -131,6 +137,7 @@ pub fn face_profile_masked<P: MathPolicy>(
     steps: Vec<Option<TdcStep>>,
     gradr: &[f64],
     mask: &[i8],
+    thermo: &[ThermoFace],
 ) -> Result<Vec<FaceMix<P>>, EngineError> {
     let nz = state.n_zones();
     let cells = CellData {
@@ -149,6 +156,7 @@ pub fn face_profile_masked<P: MathPolicy>(
         tdc: steps,
         gradr: gradr.to_vec(),
         mask: mask.to_vec(),
+        thermo: thermo.to_vec(),
     };
     let pool = spyres_next_micro::pool::global();
     let faces: Vec<_> = if pool.threads() < 2 || nz <= FACE_CHUNK {
@@ -186,6 +194,7 @@ struct FaceInputs<P: MathPolicy> {
     tdc: Vec<Option<TdcStep>>,
     gradr: Vec<f64>,
     mask: Vec<i8>,
+    thermo: Vec<ThermoFace>,
 }
 
 /// The mixing class of MESA's mixing type code `code` in a no-mixing mask
@@ -224,7 +233,7 @@ impl<P: MathPolicy> FaceInputs<P> {
             .with_gradr_factor(self.gradr.get(kk).copied().unwrap_or(1.0));
             (face.p, crate::mlt::no_mixing(&face).0, c)
         } else {
-            face_mixing_with(
+            face_mixing_thermo(
                 &self.cells[kk - 1],
                 &self.cells[kk],
                 self.dm[kk - 1],
@@ -234,6 +243,7 @@ impl<P: MathPolicy> FaceInputs<P> {
                 glc,
                 self.tdc.get(kk).copied().flatten().as_ref(),
                 self.gradr.get(kk).copied().unwrap_or(1.0),
+                self.thermo.get(kk).copied(),
             )?
         };
         let (wo, wi) = (
@@ -740,6 +750,22 @@ impl ConvectiveMixing {
                 ),
             });
         }
+        // MESA's `XH1` and `dominant_iso_for_thermohaline` of each face
+        // (`turb_support.f90:173-174`), read by the thermohaline options
+        // other than `'Kippenhahn'`.
+        let thermo = match self.conv.criterion {
+            Criterion::Ledoux(l)
+                if l.thermohaline != ThermohalineOption::Kippenhahn =>
+            {
+                crate::mlt::thermo_faces(&state.x, &self.species).map_err(
+                    |message| EngineError::Component {
+                        component: "star-convective-mixing",
+                        message,
+                    },
+                )?
+            }
+            _ => Vec::new(),
+        };
         let prof = match self.conv.option {
             // The trial's speeds are the start speeds until the structure
             // writes the try's own ([`crate::conv_speed`]).
@@ -751,6 +777,7 @@ impl ConvectiveMixing {
                 steps_from(self.tdc_start.as_ref(), state, dt),
                 &self.gradr_face,
                 &self.no_mixing_faces,
+                &thermo,
             )?,
             _ => face_profile_masked::<P>(
                 state,
@@ -760,6 +787,7 @@ impl ConvectiveMixing {
                 Vec::new(),
                 &self.gradr_face,
                 &self.no_mixing_faces,
+                &thermo,
             )?,
         };
         work.record(WorkEvent::ProviderZones, 0);

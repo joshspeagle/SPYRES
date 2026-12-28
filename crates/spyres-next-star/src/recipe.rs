@@ -78,6 +78,10 @@ pub enum CorrectorPass {
     /// ([`StarConfig::keep_first_pass_d`]), and the structure
     /// re-converged; the composition change between the passes is the
     /// splitting estimate (tolerance [`StarConfig::split_target`]).
+    /// The default (`#2226`): plain splitting burns the composition at
+    /// the predicted `rho`, `T` and lags the heat the structure releases,
+    /// which leaves main-sequence ages about 0.4 to 0.55 % long; with the
+    /// pass they are within about 0.1 % of MESA's.
     HeldD,
     /// The response corrector ([`crate::response`], `#2226`): the
     /// structure takes the burn's energy with its response to `rho`, `T`,
@@ -91,8 +95,8 @@ pub enum CorrectorPass {
     /// As `HeldD`, run only while the central temperature swings from
     /// step to step (`#2226`, [`crate::compose::TriggerState`]); the value
     /// is the `|lambda|` below which a pass counts as calm
-    /// ([`PASS_TRIGGER_LAMBDA`]). The default: a run that never swings
-    /// takes the same steps, bit for bit, as with the pass off.
+    /// ([`PASS_TRIGGER_LAMBDA`]). A run that never swings takes the same
+    /// steps, bit for bit, as with the pass off.
     Triggered(f64),
 }
 
@@ -547,6 +551,12 @@ pub struct StarConfig {
     /// which its first plan refuses unless the run skips that plan
     /// ([`StarConfig::first_model_of_run`]).
     pub mesa_faces: Option<crate::remesh::MesaFaces>,
+    /// MESA's automatic network extension (`&star_job auto_extend_net`,
+    /// `run_star_support.f90:579-582, 1804-1886`): before each step the
+    /// run changes its network as MESA's `extend_net` does
+    /// ([`crate::extend_net`]). `None` (default): the network is never
+    /// changed during the run.
+    pub extend_net: Option<crate::extend_net::AutoExtend>,
     /// Which definition the history's `mass_conv_core` and `mass_conv_env`
     /// take ([`CoreDefinition`], `#2225`); default [`CoreDefinition::Auto`]:
     /// the mixing table's wherever it exists.
@@ -620,6 +630,19 @@ pub struct StarConfig {
     /// on the history row; the run stops with an error when one is met
     /// (`#2225`; empty: none).
     pub not_reached: Vec<crate::not_reached::NotReached>,
+    /// `Lnuc_div_L_zams_limit` of a near-ZAMS rotation start
+    /// (`near_zams_relax_*`, `run_star_support.f90:752-757`): the run
+    /// ends with [`crate::run::StopKind::NearZamsRotation`] after the
+    /// first accepted step, with no stop or hook ending the run, on which
+    /// a state without rotation has `L_nuc / L >=` this value; the caller
+    /// turns rotation on, relaxes it and runs on. `None` (default): no
+    /// such start.
+    pub near_zams_rotation: Option<f64>,
+    /// What a run carries over from the run before it, when it goes on
+    /// after a relax (lab, `#2225`; [`crate::run::Continued`]). `None`
+    /// (default): a run of its own, which starts the case hooks and
+    /// counts from zero.
+    pub continued: Option<crate::run::Continued>,
     /// The case's stop conditions, in MESA's order, beyond
     /// `log_l_upper_limit` and the run's central h1 stop (`#2225`;
     /// default: none).
@@ -1007,7 +1030,7 @@ impl StarConfig {
             burn_lte: false,
             reimers_eta: 0.0,
             winds: crate::winds::WindControls::default(),
-            corrector: CorrectorPass::Triggered(PASS_TRIGGER_LAMBDA),
+            corrector: CorrectorPass::HeldD,
             mismatch_gate: None,
             surface_half_cell: true,
             surface: crate::surface::Surface::Grey,
@@ -1066,6 +1089,7 @@ impl StarConfig {
             sig_limit: crate::sig_limit::SigLimit::default(),
             face_log: None,
             mesa_faces: None,
+            extend_net: None,
             core_definition: CoreDefinition::Auto,
             core_end_column: false,
             conv_mx_rows: false,
@@ -1090,6 +1114,8 @@ impl StarConfig {
             max_newton_iterations: 25,
             log_l_upper_limit: f64::INFINITY,
             not_reached: Vec::new(),
+            near_zams_rotation: None,
+            continued: None,
             stops: crate::stops::Stops::default(),
             report: crate::report::ReportControls::default(),
             schedule: Vec::new(),
@@ -1232,6 +1258,19 @@ impl StarConfig {
                     value: v.to_string(),
                 });
             }
+        }
+        // The local-error estimates take the last estimate as the last
+        // step's: a second pass's would be compared with its own first
+        // pass (`#2226`).
+        if (self.time_lte || self.burn_lte) && self.corrector.is_on() {
+            return Err(ConfigError::InvalidSetting {
+                name: "corrector",
+                value: format!(
+                    "{:?}: the local-error estimates (time_lte, burn_lte) \
+                     need CorrectorPass::Off",
+                    self.corrector
+                ),
+            });
         }
         if let CorrectorPass::Response(_) = self.corrector {
             let why = if self.schedule.is_empty()
@@ -2151,6 +2190,7 @@ impl StarConfig {
             sig_limit,
             face_log,
             mesa_faces,
+            extend_net,
             core_definition,
             core_end_column,
             conv_mx_rows,
@@ -2173,6 +2213,8 @@ impl StarConfig {
             max_newton_iterations,
             log_l_upper_limit,
             not_reached,
+            near_zams_rotation,
+            continued,
             stops,
             report,
             schedule,
@@ -2342,6 +2384,7 @@ impl StarConfig {
             ("sig_limit", d(sig_limit)),
             ("face_log", d(&face_log.is_some())),
             ("mesa_faces", d(&mesa_faces.is_some())),
+            ("extend_net", d(extend_net)),
             ("core_definition", core_definition.resolved(self)),
             ("core_end_column", d(core_end_column)),
             ("conv_mx_rows", d(conv_mx_rows)),
@@ -2363,6 +2406,8 @@ impl StarConfig {
             ("max_newton_iterations", d(max_newton_iterations)),
             ("log_l_upper_limit", d(log_l_upper_limit)),
             ("not_reached", d(not_reached)),
+            ("near_zams_rotation", d(near_zams_rotation)),
+            ("continued", d(continued)),
             ("stops", d(stops)),
             ("report", d(report)),
             ("schedule", sched),

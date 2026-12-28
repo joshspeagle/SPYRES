@@ -16,7 +16,7 @@
 //! CRMATH.
 //!
 //! Refused, by name, where [`RotMixControls::check`] reads the settings:
-//! `smooth_D_*`, `smooth_nu_ST`, `smooth_D_omega` above zero, `am_nu_rot_flag`,
+//! `am_nu_rot_flag` (and with it `smooth_am_nu_rot`),
 //! `set_uniform_am_nu_non_rot`, `set_min_am_nu_non_rot`, `use_other_am_mixing`,
 //! and `D_omega_flag` without `use_D_omega_for_am_nu_rot`.
 
@@ -78,6 +78,38 @@ pub struct RotMixControls {
     pub d_mix_rotation_min_tau_full_on: f64,
     pub d_mix_rotation_min_tau_full_off: f64,
     pub stop_for_bad_nums: bool,
+    /// `smooth_D_DSI`, `smooth_D_SH`, `smooth_D_SSI`, `smooth_D_ES`,
+    /// `smooth_D_GSF`, `smooth_D_ST`, `smooth_nu_ST` and `smooth_D_omega`
+    /// (default `0`, none): the half-width in faces of MESA's binomial
+    /// smoothing of each coefficient after it is formed
+    /// (`smooth_for_rotation`, `rotation_mix_info.f90:1126-1134`); a
+    /// value `<= 0` leaves it.
+    pub smooth: RotSmooth,
+}
+
+/// The half-widths of [`RotMixControls::smooth`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[allow(missing_docs)]
+pub struct RotSmooth {
+    pub d_dsi: i64,
+    pub d_sh: i64,
+    pub d_ssi: i64,
+    pub d_es: i64,
+    pub d_gsf: i64,
+    pub d_st: i64,
+    pub nu_st: i64,
+    pub d_omega: i64,
+}
+
+/// `smooth_for_rotation(s, v, width)` (`rotation_mix_info.f90:1126-1134`):
+/// `weighted_smoothing` over `2 width + 1` faces with `preserve_sign =
+/// .false.`, nothing for `width <= 0`.
+fn smooth_for_rotation(v: &mut [f64], width: i64) {
+    if let Ok(ns) = usize::try_from(width) {
+        if ns > 0 {
+            crate::ledoux::weighted_smoothing(v, ns);
+        }
+    }
 }
 
 impl Default for RotMixControls {
@@ -121,6 +153,7 @@ impl Default for RotMixControls {
             d_mix_rotation_min_tau_full_on: 0.0,
             d_mix_rotation_min_tau_full_off: 0.0,
             stop_for_bad_nums: false,
+            smooth: RotSmooth::default(),
         }
     }
 }
@@ -1011,6 +1044,8 @@ fn do_st(
 ) -> Result<(), String> {
     let nz = x.r.len();
     set_st(x, st, out)?;
+    smooth_for_rotation(&mut out.d_st, c.smooth.d_st);
+    smooth_for_rotation(&mut out.nu_st, c.smooth.nu_st);
     if prev.active && c.st_angsmt > 0.0 {
         let (angsml, angsmt, mstar_old) =
             (c.st_angsml, c.st_angsmt, x.mstar_old);
@@ -1220,6 +1255,8 @@ fn set_d_omega(
         }
         out.d_omega[k] = src;
     }
+    // `:298-306`; the smoothed values are finite where the sources were.
+    smooth_for_rotation(&mut out.d_omega, c.smooth.d_omega);
     if c.d_omega_mixing_rate > 0.0 && x.dt > 0.0 {
         mix_d_omega(&mut out.d_omega, x.mixing_type, c, x.dt)?;
     }
@@ -1286,7 +1323,9 @@ pub fn rotation_mixing(
         let mt = x.mixing_type;
         let (clip, skip) =
             (c.clip_d_limit, c.skip_rotation_in_convection_zones);
-        let finish = |d: &mut Vec<f64>| {
+        let sm = c.smooth;
+        let finish = |d: &mut Vec<f64>, width: i64| {
+            smooth_for_rotation(d, width);
             if skip {
                 zero_if_convective(mt, d);
             }
@@ -1294,23 +1333,23 @@ pub fn rotation_mixing(
         };
         if c.d_dsi_factor > 0.0 || c.am_nu_dsi_factor > 0.0 {
             set_d_dsi(x, &st, &mut out)?;
-            finish(&mut out.d_dsi);
+            finish(&mut out.d_dsi, sm.d_dsi);
         }
         if c.d_sh_factor > 0.0 || c.am_nu_sh_factor > 0.0 {
             set_d_sh(x, &st, &mut out);
-            finish(&mut out.d_sh);
+            finish(&mut out.d_sh, sm.d_sh);
         }
         if c.d_ssi_factor > 0.0 || c.am_nu_ssi_factor > 0.0 {
             set_d_ssi(x, &st, &mut out)?;
-            finish(&mut out.d_ssi);
+            finish(&mut out.d_ssi, sm.d_ssi);
         }
         if c.d_es_factor > 0.0 || c.am_nu_es_factor > 0.0 {
             set_d_es(x, &st, &mut out);
-            finish(&mut out.d_es);
+            finish(&mut out.d_es, sm.d_es);
         }
         if c.d_gsf_factor > 0.0 || c.am_nu_gsf_factor > 0.0 {
             set_d_gsf(x, &st, &mut out)?;
-            finish(&mut out.d_gsf);
+            finish(&mut out.d_gsf, sm.d_gsf);
         }
         if c.d_st_factor > 0.0 || c.am_nu_st_factor > 0.0 {
             do_st(x, c, &st, prev, &mut out)?;

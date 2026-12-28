@@ -933,7 +933,7 @@ impl Composer {
     /// After an accepted try: drops the corrector's pass record and
     /// commits the swing trigger's try state. The record is keyed by the
     /// try's start age and step, and a step below half an ulp of the age
-    /// (`wd_he_shell_ignition`: 0.36 s at 1.2e16 s) leaves the next step
+    /// (a helium shell flash on a white dwarf: 0.36 s at 1.2e16 s) leaves the next step
     /// at the same age: with the same step, its first pass was taken for
     /// a skipped second pass of the last one, and the try was accepted
     /// without a composition or structure solve (`#2226`).
@@ -1216,6 +1216,7 @@ impl Composer {
         // solve (`do_chem = do_burn .or. do_mix`, `struct_burn_mix.f90:
         // 139-144`), so no mass fraction moves, not even by the clean-up.
         if !self.burn_composition && !self.mix_composition {
+            self.keep_first_structure_if_still(state, dt)?;
             return Ok(0.0);
         }
         // `mix_factor = 0`: no face mixes the composition.
@@ -1237,7 +1238,12 @@ impl Composer {
             && self.mismatch_gate.is_none()
             && self.pass_trigger.is_none()
         {
-            return self.solve_n::<P>(state, a, dt, work);
+            let first = self.later_pass(state, dt).then(|| state.x.clone());
+            let burn = self.solve_n::<P>(state, a, dt, work)?;
+            if first.is_some_and(|x| same_bits(&x, &state.x)) {
+                self.keep_first_structure()?;
+            }
+            return Ok(burn);
         }
         #[allow(clippy::float_cmp)]
         let second = self.corrector
@@ -1291,6 +1297,41 @@ impl Composer {
             }
         }
         Ok(burn)
+    }
+
+    /// Marks the structure solve after this pass as skipped
+    /// ([`Composer::take_skipped`]): the pass left the composition exactly
+    /// as the try's first pass did, so the first structure solve already
+    /// answers the same equations. Solving them again gains nothing and can
+    /// fail (cold planets, where nothing burns).
+    fn keep_first_structure(&self) -> Result<(), EngineError> {
+        self.response_try
+            .lock()
+            .map_err(|_| err("poisoned response memory".into()))?
+            .skipped = true;
+        self.safeguards.record(|s| s.response_skipped += 1);
+        Ok(())
+    }
+
+    /// For a try that neither burns nor mixes: remembers its first pass and
+    /// keeps the first structure solve on the later ones.
+    fn keep_first_structure_if_still(
+        &self,
+        state: &State,
+        dt: f64,
+    ) -> Result<(), EngineError> {
+        if !self.corrector {
+            return Ok(());
+        }
+        if self.later_pass(state, dt) {
+            return self.keep_first_structure();
+        }
+        *self
+            .passes
+            .lock()
+            .map_err(|_| err("poisoned pass memory".into()))? =
+            Some((state.age, dt, Vec::new(), Vec::new(), 1));
+        Ok(())
     }
 
     /// Whether this call is a later (corrector) pass of the try that
@@ -3065,6 +3106,16 @@ impl Composer {
         );
         Ok(())
     }
+}
+
+/// Whether two compositions agree in every bit.
+fn same_bits(a: &SpeciesMajor, b: &SpeciesMajor) -> bool {
+    a.n_species() == b.n_species()
+        && (0..a.n_species()).all(|s| {
+            let (u, v) = (a.species(s), b.species(s));
+            u.len() == v.len()
+                && u.iter().zip(v).all(|(p, q)| p.to_bits() == q.to_bits())
+        })
 }
 
 /// `sum w x / sum w`.

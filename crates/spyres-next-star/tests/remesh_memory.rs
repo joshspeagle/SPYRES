@@ -31,6 +31,7 @@ use spyres_next_micro::{nuclides, species_of_net};
 use spyres_next_num::Exact;
 use spyres_next_star::compose::Composer;
 use spyres_next_star::consts::YEAR;
+use spyres_next_star::recipe::CorrectorPass;
 use spyres_next_star::run::Micro;
 use spyres_next_star::snap::Writer;
 use spyres_next_star::time::BeVarcontrol;
@@ -181,6 +182,8 @@ fn after_a_remesh_the_time_and_burn_estimates_start_without_memory() {
     }
     let mut cfg = config();
     cfg.time_lte = true;
+    // The estimates refuse a second pass (`#2226`).
+    cfg.corrector = CorrectorPass::Off;
     cfg.burn_lte = true;
     let micro = Micro::new(&cfg).expect("microphysics");
     let (mut e, generation) = engine(&cfg, &micro);

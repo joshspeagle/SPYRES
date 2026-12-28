@@ -28,6 +28,11 @@ fn a_plain_evolve_keeps_its_history_bits_through_the_shared_loop() {
     // The snapshot predates the `1 - zeta` identity (#2387); MESA's form
     // keeps the hash a check of the shared loop alone.
     cfg.conv.zeta_form = spyres_next_star::mlt::ZetaForm::Mesa;
+    // It also predates the pass on every try as the default (`#2226`);
+    // the swing trigger, the default then, keeps the hash.
+    cfg.corrector = spyres_next_star::recipe::CorrectorPass::Triggered(
+        spyres_next_star::recipe::PASS_TRIGGER_LAMBDA,
+    );
     let toy = ToyConfig::baseline(1.5).with_resolution(2.0, 1.0);
     let mut s = zams_model::<Exact>(&toy).expect("toy model").state;
     s.dt = 1e6 * YEAR;

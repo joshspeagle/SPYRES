@@ -27,7 +27,9 @@ use spyres_next_engine::{Engine, StepOutcome};
 use spyres_next_micro::{nuclides, species_of_net};
 use spyres_next_num::Exact;
 use spyres_next_star::consts::{M_SUN, YEAR};
-use spyres_next_star::recipe::{CorrectorPass, Guess, StartEnergy};
+use spyres_next_star::recipe::{
+    CorrectorPass, Guess, StartEnergy, PASS_TRIGGER_LAMBDA,
+};
 use spyres_next_star::response::ResponseCorrector;
 use spyres_next_star::run::{load_start, Micro};
 use spyres_next_star::snap::Reader;
@@ -171,7 +173,10 @@ fn start_state() -> &'static State {
                 let toy = ToyConfig::baseline(1.5).with_resolution(2.0, 1.0);
                 let mut s = zams_model::<Exact>(&toy).expect("toy model").state;
                 s.dt = 1e6 * YEAR;
-                let cfg = default_config();
+                let mut cfg = default_config();
+                // The shared start is a fixture: it does not follow the
+                // default pass.
+                cfg.corrector = CorrectorPass::Triggered(PASS_TRIGGER_LAMBDA);
                 let micro = Micro::new(&cfg).expect("microphysics");
                 let mut e = engine(&cfg, &micro, &s);
                 e.set_mass_rate(None).expect("no wind");
@@ -213,6 +218,8 @@ fn restore_continues_bit_identically_with_local_error_estimates() {
     // Reads the integrator's and the composer's previous accepted changes.
     let mut cfg = default_config();
     cfg.time_lte = true;
+    // The estimates refuse a second pass (`#2226`).
+    cfg.corrector = CorrectorPass::Off;
     cfg.burn_lte = true;
     check_restart(&cfg);
 }
@@ -528,6 +535,10 @@ fn restore_continues_bit_identically_with_remeshing() {
     // the coefficient); at 0.3 the remesher is still refining there, so
     // the restore is tested across a remesh.
     let mut cfg = default_config();
+    // Which step remeshes depends on the trajectory: pinned to the one this
+    // setup was chosen on. The default pass is restored across a remesh in
+    // `a_remesh_right_after_a_restore_plans_as_the_original_did`.
+    cfg.corrector = CorrectorPass::Triggered(PASS_TRIGGER_LAMBDA);
     cfg.remesh = true;
     cfg.mesh_delta_coeff = 0.3;
     check_restart_with_a_carried_start(&cfg);
@@ -602,10 +613,20 @@ fn a_remesh_right_after_a_restore_plans_as_the_original_did() {
     // The first step after the restore remeshes, and its plan reads the
     // mesh functions held in the snapshot: they come back bit for bit, and
     // the remapped start, its microphysics and the step are the
-    // original's.
-    let mut cfg = default_config();
-    cfg.remesh = true;
-    check_remesh_after_restore(&cfg);
+    // original's. With the default second pass and with the trigger, each
+    // at mesh coefficients whose run remeshes after the third step.
+    for (corrector, deltas) in [
+        (CorrectorPass::Triggered(PASS_TRIGGER_LAMBDA), &[1.0][..]),
+        (CorrectorPass::HeldD, &[0.7, 0.5][..]),
+    ] {
+        for delta in deltas {
+            let mut cfg = default_config();
+            cfg.remesh = true;
+            cfg.corrector = corrector;
+            cfg.mesh_delta_coeff = *delta;
+            check_remesh_after_restore(&cfg);
+        }
+    }
 }
 
 #[test]
@@ -959,6 +980,10 @@ fn restore_continues_bit_identically_with_the_mismatch_gate() {
 #[test]
 fn restore_continues_bit_identically_with_the_mismatch_gate_and_remeshing() {
     let mut cfg = gated_config();
+    // Which step remeshes depends on the trajectory: pinned to the one this
+    // setup was chosen on. The default pass is restored across a remesh in
+    // `a_remesh_right_after_a_restore_plans_as_the_original_did`.
+    cfg.corrector = CorrectorPass::Triggered(PASS_TRIGGER_LAMBDA);
     cfg.remesh = true;
     cfg.mesh_delta_coeff = 0.3;
     check_restart_with_a_carried_start(&cfg);

@@ -49,6 +49,7 @@ fn face(t: f64, rho: f64, kap: f64, grad_rad: f64) -> FaceIn<P> {
         lum: c(lum),
         gradr_factor: 1.0,
         starspot: None,
+        thermo: None,
     }
 }
 
@@ -161,6 +162,7 @@ fn none_gives_the_radiative_gradient_and_no_mixing_even_where_ledoux_would_mix()
         alpha_semiconvection: 0.1,
         semiconvection: Semiconvection::GradTIsGradr,
         thermohaline_coeff: 2.0,
+        thermohaline: spyres_next_star::mlt::ThermohalineOption::Kippenhahn,
         remove_small_d_limit: 1e-6,
     };
     for f in faces() {

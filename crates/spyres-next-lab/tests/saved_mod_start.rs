@@ -418,30 +418,34 @@ fn decision3_presolver_stage_diff_table() {
 #[test]
 fn decision4_saved_mod_validation_and_refusals() {
     let mesa = mesa_dir();
-    // 20M_z2m2_high_rotation must be refused (change_initial_z + rotation gate).
+    // 20M_z2m2_high_rotation starts from its saved model with its metals
+    // scaled to new_Z (change_initial_Z, set_z) and rotation turned on near
+    // the ZAMS (near_zams_relax_omega_div_omega_crit).
     let h_rot = mesa
         .join("star/test_suite/20M_z2m2_high_rotation/inlist_to_end_core_he_burn_header");
     let c_rot = CaseConfig::read(&h_rot, &mesa).expect("read 20M rot");
-    let err = validate_saved_mod_start(
+    let spec = validate_saved_mod_start(
         &c_rot.report,
         c_rot.start_model.as_ref(),
         false,
     )
-    .unwrap_err();
-    assert!(
-        err.contains("change_initial_z")
-            || err.contains("near_zams_relax_omega_div_omega_crit")
-            || err.contains("start_carries_rotation"),
-        "{err}"
-    );
-    // And intake itself refuses rotation on 20M_z2m2_high_rotation:
-    assert!(
-        c_rot
-            .report
-            .refused_keys()
-            .contains("near_zams_relax_omega_div_omega_crit")
-            || c_rot.report.refused_keys().contains("new_rotation_flag")
-    );
+    .expect("20M_z2m2_high_rotation starts from 20M.mod");
+    assert_eq!(spec.overrides.new_z, Some(0.02));
+    let keys = c_rot.report.refused_keys();
+    for k in [
+        "change_initial_z",
+        "near_zams_relax_omega_div_omega_crit",
+        "new_rotation_flag",
+    ] {
+        assert!(!keys.contains(k), "{k} refused: {keys:?}");
+    }
+    let nz = c_rot
+        .config
+        .rotation_run
+        .as_ref()
+        .and_then(|r| r.near_zams)
+        .expect("near-ZAMS rotation start");
+    assert_eq!(nz.num_steps, 50);
 
     // Scratch-case refusals: new_z, relax_initial_*, near_zams_relax_*,
     // create_pre_main_sequence_model, create_initial_model, create_rsp_model,
@@ -467,11 +471,20 @@ fn decision4_saved_mod_validation_and_refusals() {
             "{tag}: expected '{needle}' in '{err}'"
         );
     };
-    check_refused(
-        "new_z",
-        "&star_job\n  load_saved_model = .true.\n  load_model_filename = 'ok.mod'\n  change_initial_z = .true.\n  new_z = 0.01\n/\n",
-        "change_initial_z",
-    );
+    // change_initial_Z on a saved model scales its metals to new_Z.
+    {
+        let p = tmp.join("inlist_new_z");
+        std::fs::write(
+            &p,
+            "&star_job\n  load_saved_model = .true.\n  load_model_filename = 'ok.mod'\n  change_initial_z = .true.\n  new_z = 0.01\n/\n&controls\n/\n",
+        )
+        .expect("write");
+        let c = CaseConfig::read(&p, &mesa).expect("read new_z");
+        let spec =
+            validate_saved_mod_start(&c.report, c.start_model.as_ref(), false)
+                .expect("change_initial_z on a saved model");
+        assert_eq!(spec.overrides.new_z, Some(0.01));
+    }
     // relax_initial_mass runs from a saved model, but not without its
     // target: MESA's default new_mass = -1 is no mass.
     let p = tmp.join("inlist_relax");
@@ -489,11 +502,11 @@ fn decision4_saved_mod_validation_and_refusals() {
         "&star_job\n  load_saved_model = .true.\n  load_model_filename = 'ok.mod'\n  relax_initial_z = .true.\n/\n",
         "relax_initial_z",
     );
-    check_refused(
-        "near_zams_nonzero",
-        "&star_job\n  load_saved_model = .true.\n  load_model_filename = 'ok.mod'\n  near_zams_relax_omega_div_omega_crit = .true.\n  new_omega_div_omega_crit = 0.3\n/\n",
-        "near_zams_relax_omega_div_omega_crit",
-    );
+    std::fs::write(
+        tmp.join("inlist_near_zams_nonzero"),
+        "&star_job\n  load_saved_model = .true.\n  load_model_filename = 'ok.mod'\n  near_zams_relax_omega_div_omega_crit = .true.\n  new_omega_div_omega_crit = 0.3\n/\n&controls\n/\n",
+    )
+    .expect("write");
     // near_zams_relax_omega_div_omega_crit = .true. with zero target and
     // rotation off is a no-op (Class::InertByCase) and must be accepted.
     {
@@ -521,8 +534,9 @@ fn decision4_saved_mod_validation_and_refusals() {
         validate_saved_mod_start(&c.report, c.start_model.as_ref(), false)
             .expect("near_zams_zero must be accepted");
     }
-    // near_zams_relax_omega_div_omega_crit with nonzero target is refused by
-    // BOTH intake and validate_saved_mod_start.
+    // near_zams_relax_omega_div_omega_crit with a nonzero target is the
+    // near-ZAMS rotation start: honoured by intake and by
+    // validate_saved_mod_start.
     {
         let p = tmp.join("inlist_near_zams_nonzero");
         let c = CaseConfig::read(&p, &mesa).expect("read near_zams_nonzero");
@@ -532,15 +546,13 @@ fn decision4_saved_mod_validation_and_refusals() {
             .iter()
             .find(|l| l.name == "near_zams_relax_omega_div_omega_crit")
             .expect("near_zams nonzero line");
-        match &line.class {
-            spyres_next_lab::intake::Class::Refused { why, .. } => {
-                assert!(
-                    why.contains("new_omega_div_omega_crit = 0.3"),
-                    "unexpected refusal reason: {why}"
-                );
-            }
-            other => panic!("expected Refused, got {other:?}"),
-        }
+        assert!(
+            matches!(line.class, spyres_next_lab::intake::Class::Honoured(_)),
+            "expected Honoured, got {:?}",
+            line.class
+        );
+        validate_saved_mod_start(&c.report, c.start_model.as_ref(), false)
+            .expect("near-ZAMS rotation start from a saved model");
     }
     // Real 12M_pre_ms_to_core_collapse headers must agree with scoreboard:
     // near_zams_relax_omega_div_omega_crit is InertByCase (zero target).

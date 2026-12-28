@@ -237,6 +237,9 @@ pub struct StartOverrides {
     pub remove_center_set_zero_v_center: Option<bool>,
     /// `&star_job set_uniform_initial_composition` target abundances.
     pub uniform_comp: Option<UniformCompOverride>,
+    /// `new_Z` of `&star_job change_Z` or `change_initial_Z`: the metals of
+    /// every cell scaled to it ([`set_z`]).
+    pub new_z: Option<f64>,
 }
 
 /// Output of [`load_mod_str`] / [`load_mod_file`].
@@ -627,6 +630,24 @@ pub fn apply_net_change(
     loaded.header.net_name = target_net_name.to_owned();
     loaded.header.species_count = target.n();
     Ok(())
+}
+
+/// MESA's `s% mlt_D` that `get_test_lgT` reads when the network changes
+/// (`adjust_xyz.f90:617-627`): the mixing coefficient of each face of
+/// `state` (cm^2 s^-1, surface first) from its microphysics `derived` on
+/// the old network and the convection settings `conv`. The one source of
+/// `mlt_d` for [`apply_net_change`] at the start of a run and for the
+/// change on a running star ([`crate::extend_net`]).
+#[must_use]
+pub fn net_change_mlt_d(
+    state: &State,
+    derived: &spyres_next_engine::state::Derived,
+    conv: crate::mlt::Convection,
+) -> Vec<f64> {
+    crate::mixing::face_profile_with::<Exact>(state, derived, conv, &[])
+        .iter()
+        .map(|p| spyres_next_num::Real::val(p.1.d_mix))
+        .collect()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1451,6 +1472,200 @@ pub fn set_uniform_initial_composition(
     Ok(())
 }
 
+/// MESA's `do_clean1` on one cell's fractions `xa`
+/// (`net_eval.f90:822-850`): when `max_sum_abs > 1`, absolute fractions
+/// summing above it (or to a non-finite value) are an error; each fraction is clamped to `[1d-99, 1]`,
+/// fractions whose clamped sum is away from 1 by more than `xsum_tol` are
+/// an error, and the cell is divided by its sum.
+///
+/// # Errors
+/// The two sums out of bounds.
+pub fn clean1(
+    xa: &mut [f64],
+    max_sum_abs: f64,
+    xsum_tol: f64,
+) -> Result<(), String> {
+    if max_sum_abs > 1.0 {
+        let abs_sum: f64 = xa.iter().map(|x| x.abs()).sum();
+        if !abs_sum.is_finite() || abs_sum > max_sum_abs {
+            return Err(format!(
+                "clean1: the fractions sum to {abs_sum} in absolute value \
+                 (net_eval.f90:832-837)"
+            ));
+        }
+    }
+    let mut sum = 0.0;
+    for x in xa.iter_mut() {
+        *x = x.clamp(1e-99, 1.0);
+        sum += *x;
+    }
+    if (sum - 1.0).abs() > xsum_tol {
+        return Err(format!(
+            "clean1: the fractions sum to {sum} (net_eval.f90:844-848)"
+        ));
+    }
+    for x in xa.iter_mut() {
+        *x /= sum;
+    }
+    Ok(())
+}
+
+/// MESA's `clean_up_fractions` over every cell: [`clean1`] on each.
+///
+/// # Errors
+/// [`clean1`]'s, naming the cell (1-based, MESA's `k`).
+pub fn clean_up_fractions(
+    state: &mut State,
+    max_sum_abs: f64,
+    xsum_tol: f64,
+) -> Result<(), String> {
+    let ns = state.x.n_species();
+    let mut xa = vec![0.0; ns];
+    for k in 0..state.n_zones() {
+        for (j, x) in xa.iter_mut().enumerate() {
+            *x = state.x.get(j, k);
+        }
+        clean1(&mut xa, max_sum_abs, xsum_tol)
+            .map_err(|e| format!("cell {}: {e}", k + 1))?;
+        for (j, &x) in xa.iter().enumerate() {
+            state.x.species_mut(j)[k] = x;
+        }
+    }
+    Ok(())
+}
+
+/// MESA's `get_average_Y_and_Z` over the whole star
+/// (`star_utils.f90:215-241`): the mass averages of helium (`he4 + he3`)
+/// and of the metals, `1 - X - Y` with `X` counting `h1 + h2`; `(Y, Z)`.
+///
+/// # Errors
+/// A network without `h1` or `he4`.
+pub fn average_y_z(
+    state: &State,
+    species: &Species,
+) -> Result<(f64, f64), StarError> {
+    let idx = |n: &str| species.names().iter().position(|s| s == n);
+    let (Some(h1), Some(he4)) = (idx("h1"), idx("he4")) else {
+        return Err(StarError::Model(
+            "average Y and Z: the network has no h1 or he4".into(),
+        ));
+    };
+    let (h2, he3) = (idx("h2"), idx("he3"));
+    let (mut m, mut mh, mut mhe) = (0.0, 0.0, 0.0);
+    for k in 0..state.n_zones() {
+        let dm = state.dm[k];
+        m += dm;
+        mh += dm * state.x.get(h1, k);
+        if let Some(j) = h2 {
+            mh += dm * state.x.get(j, k);
+        }
+        mhe += dm * state.x.get(he4, k);
+        if let Some(j) = he3 {
+            mhe += dm * state.x.get(j, k);
+        }
+    }
+    Ok((mhe / m, (m - (mh + mhe)) / m))
+}
+
+/// MESA's `set_z(s, new_z, 1, nz)` (`star/private/adjust_xyz.f90:1223-1353`):
+/// the fractions cleaned (`clean_up_fractions` with `max_sum_abs = 10`,
+/// `xsum_tol = 1d-2`, `net_eval.f90:822-850`), then, unless `new_z /
+/// z = 1` within `1d-20`, every species but `h1`, `he3` and `he4` scaled by
+/// `new_z / z` in each cell, `h1`, `he3` and `he4` scaled to fill the rest
+/// (or split evenly between `h1` and `he4` in a cell with none), and the
+/// cell normalised. `z` is the mass-averaged metallicity of
+/// `get_average_Y_and_Z` (`star_utils.f90:215-241`), which counts `h2` as
+/// hydrogen, while the scaling counts it as a metal, as MESA does.
+///
+/// # Errors
+/// A cell whose fractions sum away from 1 by more than `1d-2` or whose
+/// absolute sum passes 10, a star with no metals asked for some, a
+/// network without `h1` or `he4`, a non-finite result, and an end
+/// metallicity more than `1d-8` from `new_z`.
+pub fn set_z(
+    state: &mut State,
+    species: &Species,
+    new_z: f64,
+) -> Result<(), StarError> {
+    let idx = |n: &str| species.names().iter().position(|s| s == n);
+    let (Some(h1), Some(he4)) = (idx("h1"), idx("he4")) else {
+        return Err(StarError::Model(
+            "set_z: the network has no h1 or he4".into(),
+        ));
+    };
+    let he3 = idx("he3");
+    let ns = species.names().len();
+    let nz = state.n_zones();
+    clean_up_fractions(state, 10.0, 1e-2)
+        .map_err(|e| StarError::Model(format!("set_z: {e}")))?;
+    let current_z = |st: &State| average_y_z(st, species).map(|(_, z)| z);
+    let z0 = current_z(state)?;
+    if z0 <= 0.0 && new_z > 0.0 {
+        return Err(StarError::Model(format!(
+            "set_z: the star has z = {z0}; no metals to scale to {new_z}"
+        )));
+    }
+    let frac_z = new_z / z0;
+    if (1.0 - frac_z).abs() < 1e-20 {
+        return Ok(());
+    }
+    let is_xy = |i: usize| i == h1 || i == he4 || Some(i) == he3;
+    for k in 0..nz {
+        let mut old_xy = 0.0;
+        for i in (0..ns).rev() {
+            if is_xy(i) {
+                old_xy += state.x.get(i, k);
+            }
+        }
+        let old_z = 1.0 - old_xy;
+        let mut sum_z = 0.0;
+        for i in (0..ns).rev() {
+            if is_xy(i) {
+                continue;
+            }
+            let x = state.x.get(i, k) * frac_z;
+            state.x.species_mut(i)[k] = x;
+            sum_z += x;
+        }
+        if old_z < 1.0 {
+            let frac_xy = (1.0 - old_z * frac_z) / old_xy;
+            for i in [Some(h1), he3, Some(he4)].into_iter().flatten() {
+                let x = state.x.get(i, k) * frac_xy;
+                state.x.species_mut(i)[k] = x;
+            }
+        } else {
+            state.x.species_mut(h1)[k] = (1.0 - sum_z) / 2.0;
+            if let Some(j) = he3 {
+                state.x.species_mut(j)[k] = 0.0;
+            }
+            state.x.species_mut(he4)[k] = (1.0 - sum_z) / 2.0;
+        }
+        let mut sumfracs = 0.0;
+        for i in (0..ns).rev() {
+            sumfracs += state.x.get(i, k);
+        }
+        for i in 0..ns {
+            let x = state.x.get(i, k) / sumfracs;
+            if !x.is_finite() {
+                return Err(StarError::Model(format!(
+                    "set_z failed - bad mass fraction in cell {} \
+                     (adjust_xyz.f90:1336-1348)",
+                    k + 1
+                )));
+            }
+            state.x.species_mut(i)[k] = x;
+        }
+    }
+    let z1 = current_z(state)?;
+    if (z1 - new_z).abs() > 1e-8 || !z1.is_finite() {
+        return Err(StarError::Model(format!(
+            "set_z failed: z {z1} after scaling {z0} to {new_z} \
+             (adjust_xyz.f90:1268-1289)"
+        )));
+    }
+    Ok(())
+}
+
 /// Applies `ov.uniform_comp` to `state` when set.
 ///
 /// # Errors
@@ -1567,6 +1782,12 @@ pub fn load_mod_str_with_mlt_d(
     };
     apply_overrides(&mut loaded, overrides);
     apply_uniform_initial_composition(&mut loaded.state, target, overrides)?;
+    if let Some(z) = overrides.new_z {
+        set_z(&mut loaded.state, target, z)?;
+        // `if (s% doing_first_model_of_run) s% initial_z = new_z`
+        // (`adjust_xyz.f90:1291-1294`).
+        loaded.header.initial_z = z;
+    }
     apply_remove_initial_center(&mut loaded, overrides)?;
     Ok(loaded)
 }

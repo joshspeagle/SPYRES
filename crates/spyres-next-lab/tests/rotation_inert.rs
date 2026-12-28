@@ -27,6 +27,7 @@ use spyres_next_lab::intake::rotation::{
     model_rotates, INERT_PREFIX, START_KEY, ZERO_PREFIX,
 };
 use spyres_next_lab::intake::{CaseConfig, Class};
+use spyres_next_star::relax_omega::OmegaTarget;
 
 fn inputs() -> PathBuf {
     spyres_utils::resolve_mesa_test_inputs_dir()
@@ -330,9 +331,14 @@ fn change_initial_rotation_flag_with_new_rotation_flag_evolves_rotation() {
 #[test]
 fn a_rotation_setting_the_engine_does_not_port_is_refused_by_name() {
     let job = "  change_rotation_flag = .true.\n  new_rotation_flag = .true.\n";
-    let s = Scratch::new("unported", job, "  smooth_D_omega = 1\n", &[]);
+    let s = Scratch::new(
+        "unported",
+        job,
+        "  surf_omega_div_omega_crit_limit = 0.9\n",
+        &[],
+    );
     let c = s.read();
-    let why = refused(&c, "smooth_d_omega").expect("refused");
+    let why = refused(&c, "surf_omega_div_omega_crit_limit").expect("refused");
     assert!(why.contains("the engine evolves rotation"), "{why}");
     assert!(matches!(class_of(&c, "d_es_factor"), Class::Honoured(_)));
 }
@@ -406,9 +412,6 @@ fn the_rotational_wind_boost_is_honoured_and_unported_defaults_are_judged() {
     assert!(w.rotational_mdot_kh_fac == 0.3);
     assert!(w.rotational_mdot_boost_fac == 1e5);
     for n in [
-        "smooth_d_st",
-        "smooth_nu_st",
-        "smooth_d_omega",
         "smooth_am_nu_rot",
         "surf_omega_div_omega_crit_limit",
         "surf_omega_div_omega_crit_tol",
@@ -468,26 +471,114 @@ fn near_zams_omega_div_omega_crit_steps_with_a_target_refuses() {
     );
 }
 
-#[test]
-fn near_zams_relax_omega_with_a_target_refuses() {
-    near_zams("near_zams_relax_omega", ".true.", "new_omega");
+/// One near-ZAMS relaxation: evolved, with the start's target, step
+/// count and step cap read and rotation off until the limit; inert with
+/// the target zero; refused beside a switch that turns rotation on from
+/// the start, where MESA never reaches it (`run_star_support.f90:754`).
+fn near_zams_relax(switch: &str, target: &str, want: OmegaTarget) {
+    let job = format!(
+        "  {switch} = .true.\n  {target} = 0.5\n  \
+         num_steps_to_relax_rotation = 50\n  relax_omega_max_yrs_dt = 1d4\n"
+    );
+    let c = assert_evolved(
+        switch,
+        &job,
+        "  lnuc_div_l_zams_limit = 0.95\n",
+        &[
+            switch,
+            target,
+            "num_steps_to_relax_rotation",
+            "relax_omega_max_yrs_dt",
+        ],
+    );
+    let run = c.config.rotation_run.as_ref().expect("rotation_run");
+    let nz = run.near_zams.expect("near_zams");
+    assert_eq!(nz.target, want, "{switch}");
+    assert_eq!(nz.num_steps, 50, "{switch}");
+    assert!(nz.max_yrs_dt == 1e4 && nz.lnuc_div_l_zams_limit == 0.95);
+    assert!(run.start.is_none(), "{switch}");
+    let off = format!("  {switch} = .true.\n  {target} = 0\n");
+    assert_stays_off(&format!("{switch}_zero"), &off, &[switch]);
+    let both = format!(
+        "  {switch} = .true.\n  {target} = 0.5\n  \
+         change_rotation_flag = .true.\n  new_rotation_flag = .true.\n"
+    );
+    assert_turns_on(&format!("{switch}_flag"), &both, "", &[switch], switch);
 }
 
 #[test]
-fn near_zams_relax_omega_div_omega_crit_with_a_target_refuses() {
-    near_zams(
-        "near_zams_relax_omega_div_omega_crit",
-        ".true.",
-        "new_omega_div_omega_crit",
+fn near_zams_relax_omega_with_a_target_evolves_rotation_from_the_limit() {
+    near_zams_relax(
+        "near_zams_relax_omega",
+        "new_omega",
+        OmegaTarget::Omega(0.5),
     );
 }
 
 #[test]
-fn near_zams_relax_initial_surface_rotation_v_with_a_target_refuses() {
-    near_zams(
+fn near_zams_relax_omega_div_omega_crit_with_a_target_evolves_rotation() {
+    near_zams_relax(
+        "near_zams_relax_omega_div_omega_crit",
+        "new_omega_div_omega_crit",
+        OmegaTarget::OmegaDivOmegaCrit(0.5),
+    );
+}
+
+#[test]
+fn near_zams_relax_initial_surface_rotation_v_with_a_target_evolves() {
+    near_zams_relax(
         "near_zams_relax_initial_surface_rotation_v",
-        ".true.",
         "new_surface_rotation_v",
+        OmegaTarget::SurfaceV(0.5),
+    );
+}
+
+/// After the near-ZAMS relax the cumulative energy error is set to
+/// `new_cumulative_energy_error` (`relax.f90:4153-4154`); `.false.` for
+/// `set_cumulative_energy_error_each_relax`, which would add the relax's
+/// own steps, is refused by name.
+#[test]
+fn the_energy_error_after_the_near_zams_relax_is_set_and_false_is_refused() {
+    let job = "  near_zams_relax_omega = .true.\n  new_omega = 0.5\n  \
+               new_cumulative_energy_error = 3d40\n";
+    let c =
+        assert_evolved("each_relax", job, "", &["new_cumulative_energy_error"]);
+    let nz = c.config.rotation_run.as_ref().and_then(|r| r.near_zams);
+    assert_eq!(nz.expect("near_zams").cumulative_energy_error, Some(3e40));
+    let off =
+        format!("{job}  set_cumulative_energy_error_each_relax = .false.\n");
+    let s = Scratch::new("each_relax_off", &off, "", &[]);
+    let c = s.read();
+    let why =
+        refused(&c, "set_cumulative_energy_error_each_relax").expect("refused");
+    assert!(why.contains("relax.f90:4153-4154"), "{why}");
+}
+
+/// The `smooth_*` widths of the rotational coefficients are read where
+/// rotation evolves; `smooth_am_nu_rot` is inert without
+/// `am_nu_rot_flag`.
+#[test]
+fn the_rotational_smoothing_widths_are_honoured() {
+    let job = "  change_rotation_flag = .true.\n  new_rotation_flag = .true.\n";
+    let c = assert_evolved(
+        "smooth",
+        job,
+        "  smooth_d_st = 5\n  smooth_nu_st = 4\n  smooth_d_omega = 3\n  \
+         smooth_d_sh = 2\n  smooth_am_nu_rot = 5\n",
+        &[
+            "smooth_d_st",
+            "smooth_nu_st",
+            "smooth_d_omega",
+            "smooth_d_sh",
+        ],
+    );
+    let sm = c.config.rotation_run.as_ref().expect("run").mix.smooth;
+    assert_eq!((sm.d_st, sm.nu_st, sm.d_omega, sm.d_sh), (5, 4, 3, 2));
+    assert_eq!((sm.d_dsi, sm.d_ssi, sm.d_es, sm.d_gsf), (0, 0, 0, 0));
+    assert!(
+        matches!(class_of(&c, "smooth_am_nu_rot"), Class::InertByCase(w) if w.contains("am_nu_rot_flag")),
+        "{:?}",
+        class_of(&c, "smooth_am_nu_rot")
     );
 }
 
@@ -572,7 +663,7 @@ fn a_start_model_with_omega_and_j_rot_evolves_rotation_with_the_case_settings()
         "start_both",
         job,
         "  D_SSI_factor = 1\n  \
-                         smooth_D_ST = 5\n",
+                         surf_omega_div_omega_crit_limit = 0.9\n",
         &[("m.mod", &model(kind))],
     );
     let c = s.read();
@@ -583,7 +674,10 @@ fn a_start_model_with_omega_and_j_rot_evolves_rotation_with_the_case_settings()
     );
     assert!(matches!(class_of(&c, "d_ssi_factor"), Class::Honoured(_)));
     // A rotation setting the engine does not port is refused by name.
-    assert!(refused(&c, "smooth_d_st").is_some(), "{keys:?}");
+    assert!(
+        refused(&c, "surf_omega_div_omega_crit_limit").is_some(),
+        "{keys:?}"
+    );
     let run = c.config.rotation_run.as_ref().expect("rotation evolved");
     assert_eq!(run.mix.d_es_factor, 1.0);
     assert_eq!(run.mix.d_ssi_factor, 1.0);

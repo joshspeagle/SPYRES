@@ -83,6 +83,7 @@ pub mod recipe;
 pub mod refine;
 pub mod relax;
 pub mod relax_core;
+pub mod relax_omega;
 pub mod relax_ops;
 pub mod relax_surface;
 pub mod remesh;
@@ -239,11 +240,12 @@ pub fn missing(cfg: &StarConfig) -> Vec<String> {
             )
         }
         crate::mlt::Criterion::Ledoux(l) => format!(
-            "Ledoux criterion with MESA's composition term (smoothed over {} cells where |B| >= {}; alpha_semiconvection {}, thermohaline_coeff {}; no mass corrections)",
+            "Ledoux criterion with MESA's composition term (smoothed over {} cells where |B| >= {}; alpha_semiconvection {}, thermohaline_coeff {} ({:?}); no mass corrections)",
             cfg.ledoux_smoothing.num_cells,
             cfg.ledoux_smoothing.threshold,
             l.alpha_semiconvection,
-            l.thermohaline_coeff
+            l.thermohaline_coeff,
+            l.thermohaline
         ),
     };
     let mlt = mlt_line(cfg, &criterion);

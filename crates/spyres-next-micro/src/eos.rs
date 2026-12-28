@@ -77,12 +77,13 @@ impl OracleEos {
             return self;
         }
         let mode = self.fast.as_ref().map(|f| f.phase_mode());
-        self.fast = FastEos::with_config(self.chem_id.clone(), cfg.clone())
-            .ok()
-            .map(|f| match mode {
-                Some(m) => Arc::new(f.with_phase_mode(m)),
-                None => Arc::new(f),
-            });
+        self.fast =
+            FastEos::with_config(self.chem_id.clone(), cfg)
+                .ok()
+                .map(|f| match mode {
+                    Some(m) => Arc::new(f.with_phase_mode(m)),
+                    None => Arc::new(f),
+                });
         self.cfg = cfg;
         self
     }
@@ -100,10 +101,9 @@ impl OracleEos {
         if self.fast.as_ref().is_some_and(|f| f.phase_mode() == mode) {
             return self;
         }
-        self.fast =
-            FastEos::with_config(self.chem_id.clone(), self.cfg.clone())
-                .ok()
-                .map(|f| Arc::new(f.with_phase_mode(mode)));
+        self.fast = FastEos::with_config(self.chem_id.clone(), self.cfg)
+            .ok()
+            .map(|f| Arc::new(f.with_phase_mode(mode)));
         self
     }
 

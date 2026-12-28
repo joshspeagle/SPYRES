@@ -108,14 +108,48 @@ impl RspRunner {
         })
     }
 
-    /// Builds a runner using MESA `26.4.1` `rsp_Cepheid` defaults.
-    ///
-    /// # Errors
-    /// Propagates microphysics initialization or [`Self::new`] errors.
-    pub fn cepheid_default() -> Result<Self, EnvelopeError> {
-        let params = RspParams::cepheid_default();
-        let micro = RspMicro::cepheid_default()?;
-        Self::new(params, micro)
+    /// Validates that `micro`'s composition matches `mod_data`'s species and
+    /// mass fractions within `1e-10`.
+    fn validate_mod_micro(
+        micro: &RspMicro,
+        mod_data: &RspModData,
+    ) -> Result<(), EnvelopeError> {
+        let comp = micro.composition();
+        if mod_data.xa.is_empty()
+            || mod_data.chem_names.len() != comp.chem_id.len()
+            || mod_data.xa[0].len() != comp.chem_id.len()
+        {
+            return Err(EnvelopeError::InvalidInput(format!(
+                "RSP .mod species count ({} names, {} xa) != micro species {}",
+                mod_data.chem_names.len(),
+                mod_data.xa.first().map_or(0, Vec::len),
+                comp.chem_id.len()
+            )));
+        }
+        let catalog = NuclideCatalog::builtin_ref();
+        for (i, name) in mod_data.chem_names.iter().enumerate() {
+            let cid = catalog.get_nuclide_index(name).ok_or_else(|| {
+                EnvelopeError::InvalidInput(format!(
+                    "RSP .mod unknown isotope {name:?}"
+                ))
+            })?;
+            if cid != comp.chem_id[i] {
+                return Err(EnvelopeError::InvalidInput(format!(
+                    "RSP .mod species[{i}]={name} (id={cid}) != micro \
+                     chem_id[{i}]={}",
+                    comp.chem_id[i]
+                )));
+            }
+            let diff = (comp.xa[i] - mod_data.xa[0][i]).abs();
+            if diff > 1.0e-10 || !diff.is_finite() {
+                return Err(EnvelopeError::InvalidInput(format!(
+                    "RSP .mod abundance mismatch for {name}: micro={:.12e} \
+                     mod={:.12e} (diff={diff:.3e} > 1e-10)",
+                    comp.xa[i], mod_data.xa[0][i]
+                )));
+            }
+        }
+        Ok(())
     }
 
     /// Constructs a runner directly from a saved `RSP` `.mod` file
@@ -123,17 +157,22 @@ impl RspRunner {
     /// envelope or re-running `LINA`.
     ///
     /// # Errors
-    /// Returns [`EnvelopeError`] on inconsistent model dimensions, invalid
-    /// mass/radius values, or failed initialization (`init_hyd`/`copy_results`).
+    /// Returns [`EnvelopeError`] on inconsistent model dimensions, mismatched
+    /// `micro` composition, invalid mass/radius values, or failed
+    /// initialization (`init_hyd`/`copy_results`).
     #[allow(clippy::too_many_lines)]
     pub fn from_mod(
-        params: RspParams,
+        mut params: RspParams,
         micro: Arc<RspMicro>,
         mod_data: &RspModData,
         reset_age_yr: Option<f64>,
         reset_model_number: Option<u64>,
         reset_cum_e_err: Option<f64>,
     ) -> Result<Self, EnvelopeError> {
+        Self::validate_mod_micro(&micro, mod_data)?;
+        let comp = micro.composition();
+        params.x = comp.x;
+        params.z = comp.z;
         let nz = mod_data.n_shells;
         if nz < 2
             || mod_data.lnd.len() != nz

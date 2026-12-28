@@ -696,9 +696,44 @@ pub fn face_mixing_with<R: Real>(
     tdc: Option<&TdcStep>,
     gradr_factor: f64,
 ) -> Result<(R, FaceOut<R>, MixClass), TdcError> {
+    face_mixing_thermo(
+        out,
+        own,
+        dm_out,
+        dm,
+        m_face,
+        conv,
+        glc,
+        tdc,
+        gradr_factor,
+        None,
+    )
+}
+
+/// [`face_mixing_with`] with the face's composition for thermohaline
+/// mixing other than `'Kippenhahn'` ([`crate::mlt::FaceIn::thermo`]).
+///
+/// # Errors
+///
+/// The TDC kernel's failure.
+#[inline]
+#[allow(clippy::too_many_arguments)]
+pub fn face_mixing_thermo<R: Real>(
+    out: &Cell<R>,
+    own: &Cell<R>,
+    dm_out: f64,
+    dm: f64,
+    m_face: f64,
+    conv: Convection,
+    glc: f64,
+    tdc: Option<&TdcStep>,
+    gradr_factor: f64,
+    thermo: Option<crate::mlt::ThermoFace>,
+) -> Result<(R, FaceOut<R>, MixClass), TdcError> {
     let face =
         face_in(out, own, out.ln_t.exp(), own.ln_t.exp(), dm_out, dm, m_face)
-            .with_gradr_factor(gradr_factor);
+            .with_gradr_factor(gradr_factor)
+            .with_thermo(thermo);
     let (f, class) =
         mlt_criterion_with(&face, &conv, glc, tdc.map(|s| (s, kernel::<R>())))?;
     Ok((face.p, f, class))
@@ -735,6 +770,7 @@ fn face_in<R: Real>(
         lum: own.lum,
         gradr_factor: 1.0,
         starspot: None,
+        thermo: None,
     }
 }
 
@@ -1083,6 +1119,7 @@ fn surface_face_in<R: Real>(
         lum: own.lum,
         gradr_factor: z.gradr_factor,
         starspot: z.starspot_face,
+        thermo: None,
     }
 }
 

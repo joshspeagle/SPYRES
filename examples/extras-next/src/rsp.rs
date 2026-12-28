@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Declarations and end-of-run period/energy verdicts for the supported
-//! non-`PC`, non-`GYRE`, non-custom-builder `RSP` test-suite cases (`#2407`):
 //! `rsp_Cepheid`, `rsp_BEP`, `rsp_Cepheid_6M`, `rsp_RR_Lyrae`,
-//! `rsp_Delta_Scuti`, `rsp_Type_II_Cepheid`, and `rsp_save_and_load_file`.
+//! `rsp_Delta_Scuti`, `rsp_BLAP`, `rsp_Type_II_Cepheid`, and
+//! `rsp_save_and_load_file`.
 
 use std::fmt;
 
@@ -193,7 +193,9 @@ impl RspCase {
                 Some((&RSP_CEPHEID_DECL, 1.0e-5, 1.0e-2))
             }
             "rsp_RR_Lyrae" => Some((&RSP_RR_LYRAE_DECL, 1.0e-5, 1.0e-2)),
-            "rsp_Delta_Scuti" => Some((&RSP_DELTA_SCUTI_DECL, 1.0e-5, 1.0e-2)),
+            "rsp_Delta_Scuti" | "rsp_BLAP" => {
+                Some((&RSP_DELTA_SCUTI_DECL, 1.0e-5, 1.0e-2))
+            }
             "rsp_Type_II_Cepheid" => {
                 Some((&RSP_TYPE_II_CEPHEID_DECL, 1.0e-4, 3.0e-2))
             }

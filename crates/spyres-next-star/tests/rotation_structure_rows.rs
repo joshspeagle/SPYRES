@@ -529,6 +529,7 @@ fn face(t: f64, rho: f64, kap: f64, gr: f64, g: f64) -> FaceIn<P> {
         lum: c(lum),
         gradr_factor: g,
         starspot: None,
+        thermo: None,
     }
 }
 
@@ -577,6 +578,7 @@ fn every_kernel_branch_reads_the_corrected_gradr() {
             alpha_semiconvection: alpha_sc,
             semiconvection: Semiconvection::Langer85,
             thermohaline_coeff: 0.0,
+            thermohaline: spyres_next_star::mlt::ThermohalineOption::Kippenhahn,
             remove_small_d_limit: 1e-6,
         };
         let f = face(t, rho, kap, 0.45 / g, g);
@@ -620,6 +622,7 @@ fn every_kernel_branch_reads_the_corrected_gradr() {
         alpha_semiconvection: 0.0,
         semiconvection: Semiconvection::GradTIsGradr,
         thermohaline_coeff: 2.0,
+        thermohaline: spyres_next_star::mlt::ThermohalineOption::Kippenhahn,
         remove_small_d_limit: 1e-6,
     };
     let glc = -0.02;

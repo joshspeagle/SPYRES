@@ -351,6 +351,43 @@ impl table::Values for CaseValues<'_> {
     }
 }
 
+/// The entries of the case's history columns file (`&star_job
+/// history_columns_file`, default `history_columns.list`, in the case
+/// directory of `header`) that are not among `written`, each as
+/// `name (file)`, compared without regard to case (lab, `#2225`). A
+/// missing output does not change the star: the run writes what it
+/// writes and names the rest.
+///
+/// # Errors
+/// A columns file that cannot be read.
+pub fn history_columns_not_written(
+    report: &Report,
+    header: &Path,
+    mesa_dir: &Path,
+    written: &[&str],
+) -> Result<Vec<String>, String> {
+    let file = report
+        .lines
+        .iter()
+        .find(|l| l.group == "star_job" && l.name == "history_columns_file")
+        .map(|l| {
+            l.value
+                .trim()
+                .trim_matches(|c| c == '\'' || c == '"')
+                .trim()
+                .to_owned()
+        })
+        .filter(|f| !f.is_empty())
+        .unwrap_or_else(|| "history_columns.list".to_owned());
+    let dir = header.parent().unwrap_or(Path::new("."));
+    let entries = output_only::history_entries(dir, &file, mesa_dir)?;
+    Ok(entries
+        .into_iter()
+        .filter(|(n, _)| !written.iter().any(|w| w.eq_ignore_ascii_case(n)))
+        .map(|(n, f)| format!("{n} ({f})"))
+        .collect())
+}
+
 /// The library's typed value of a namelist value.
 fn typed(v: &ControlValue) -> MesaValue {
     match v {
@@ -621,13 +658,21 @@ impl CaseConfig {
             .filter(|z| z.is_finite())
     }
 
-    /// The networks of MESA's `extend_net` when `&star_job auto_extend_net`
-    /// is on (MESA's default; `run_star_support.f90:579-582`): `h_he_net`,
-    /// `co_net` and `adv_net`, defaults included. `None` when it is off.
-    #[must_use]
+    /// MESA's automatic network extension when `&star_job auto_extend_net`
+    /// is on (MESA's default; `run_star_support.f90:579-582`): the
+    /// networks `h_he_net`, `co_net` and `adv_net` (defaults included),
+    /// `adjust_abundances_for_new_isos` and the
+    /// `lgT_*_for_set_new_abundances` of `set_new_abundances` as the case
+    /// sets them, with `initial_z` the run's
+    /// `s% initial_z`. `Ok(None)` when it is off.
+    ///
+    /// # Errors
+    ///
+    /// A value of the wrong form, as at the start of a run.
     pub fn extend_net(
         &self,
-    ) -> Option<spyres_next_star::extend_net::ExtendNet> {
+        initial_z: f64,
+    ) -> Result<Option<spyres_next_star::extend_net::AutoExtend>, String> {
         let line = |name: &str| {
             self.report
                 .lines
@@ -637,14 +682,29 @@ impl CaseConfig {
                     l.value.trim().trim_matches(['\'', '"']).trim().to_owned()
                 })
         };
-        if !line("auto_extend_net")?.eq_ignore_ascii_case(".true.") {
-            return None;
+        let on = line("auto_extend_net")
+            .is_some_and(|v| v.eq_ignore_ascii_case(".true."));
+        if !on {
+            return Ok(None);
         }
-        Some(spyres_next_star::extend_net::ExtendNet {
-            h_he_net: line("h_he_net")?,
-            co_net: line("co_net")?,
-            adv_net: line("adv_net")?,
-        })
+        let net = |name: &str| {
+            line(name).ok_or_else(|| format!("&star_job {name} is not read"))
+        };
+        let nets = spyres_next_star::extend_net::ExtendNet {
+            h_he_net: net("h_he_net")?,
+            co_net: net("co_net")?,
+            adv_net: net("adv_net")?,
+        };
+        let ov = start::parse_start_overrides(&self.report)?;
+        Ok(Some(spyres_next_star::extend_net::AutoExtend {
+            nets,
+            initial_z,
+            adjust_abundances_for_new_isos: ov.adjust_abundances_for_new_isos,
+            lgt_lo_hi: (
+                ov.lgt_lo_for_set_new_abundances,
+                ov.lgt_hi_for_set_new_abundances,
+            ),
+        }))
     }
 
     /// Parses `&star_job` `save_model_when_terminate`, `save_model_number`,
@@ -1157,8 +1217,10 @@ impl CaseConfig {
 /// is refused.
 ///
 /// [`StarHooks`]: spyres_next_star::hooks::StarHooks
-const APPLIED_OTHER_HOOKS: &[(&str, &str)] =
-    &[("use_other_alpha_mlt", "alpha_mlt")];
+const APPLIED_OTHER_HOOKS: &[(&str, &str)] = &[
+    ("use_other_alpha_mlt", "alpha_mlt"),
+    ("use_other_rsp_build_model", "rsp_build_model"),
+];
 
 /// The class of a declared `use_other_*` switch.
 fn other_class(o: &OwnedOtherDecl) -> Result<Class, ConfigError> {

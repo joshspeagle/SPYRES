@@ -6,7 +6,10 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+mod common;
+
 use spyres_next_rsp::driver::RspRunner;
+use spyres_next_rsp::micro::RspMicro;
 use spyres_next_rsp::mod_io::{
     is_rsp_mod_file, read_rsp_mod, RSP_MOD_FILE_TYPE,
 };
@@ -28,7 +31,7 @@ fn assert_rel(label: &str, got: f64, want: f64, tol: f64) {
 
 #[test]
 fn rsp_mod_round_trip_preserves_scalars_and_zones() {
-    let mut runner = RspRunner::cepheid_default().expect("runner");
+    let mut runner = common::cepheid_runner();
     for _ in 0..5 {
         let _ = runner.step().expect("step");
     }
@@ -107,7 +110,7 @@ fn rsp_from_mod_restart_matches_continuous_evolution() {
     // `.mod` omits `L_start`, `min_dr_div_cs`, and `w` sign, so a restarted run
     // diverges slightly from continuous evolution over the first steps while
     // preserving the physical envelope state closely.
-    let mut cont = RspRunner::cepheid_default().expect("continuous runner");
+    let mut cont = common::cepheid_runner();
     for _ in 0..50 {
         let _ = cont.step().expect("step 0..50");
     }
@@ -120,7 +123,7 @@ fn rsp_from_mod_restart_matches_continuous_evolution() {
     let micro = cont.shared_micro();
     let restart_params = RspParams {
         initial_dt_factor: 1.0,
-        ..RspParams::cepheid_default()
+        ..common::cepheid_params()
     };
     let mut restarted = RspRunner::from_mod(
         restart_params,
@@ -178,4 +181,106 @@ fn is_rsp_mod_file_distinguishes_rsp_star_and_missing() {
 
     let _ = fs::remove_file(&rsp_path);
     let _ = fs::remove_file(&star_path);
+}
+
+#[test]
+fn rsp_from_mod_adopts_file_composition_and_rejects_mismatch() {
+    let mut cont = common::cepheid_runner();
+    for _ in 0..5 {
+        let _ = cont.step().expect("step 0..5");
+    }
+    let orig_path = unique_tmp_path("comp_orig");
+    cont.save_mod(&orig_path, "o18_and_ne22.net")
+        .expect("save orig");
+    let orig_data = read_rsp_mod(&orig_path).expect("read orig");
+    let _ = fs::remove_file(&orig_path);
+
+    let orig_micro = cont.shared_micro();
+    let params = common::cepheid_params();
+    let base_runner = RspRunner::from_mod(
+        params.clone(),
+        Arc::clone(&orig_micro),
+        &orig_data,
+        None,
+        None,
+        None,
+    )
+    .expect("base from_mod");
+
+    let h1_idx = orig_data
+        .chem_names
+        .iter()
+        .position(|n| n == "h1")
+        .expect("h1 index");
+    let he4_idx = orig_data
+        .chem_names
+        .iter()
+        .position(|n| n == "he4")
+        .expect("he4 index");
+    let mut shifted = orig_data.clone();
+    let delta = 0.02_f64;
+    for row in &mut shifted.xa {
+        row[h1_idx] += delta;
+        row[he4_idx] -= delta;
+    }
+
+    // (a) `RspMicro::from_mod_data` adopts the modified mixture from the file.
+    let mod_micro = Arc::new(
+        RspMicro::from_mod_data(&shifted, &params)
+            .expect("from_mod_data shifted"),
+    );
+    let orig_x = orig_micro.composition().x;
+    assert_rel(
+        "adopted x",
+        mod_micro.composition().x,
+        orig_x + delta,
+        1.0e-12,
+    );
+    let adopted = RspRunner::from_mod(
+        params.clone(),
+        Arc::clone(&mod_micro),
+        &shifted,
+        None,
+        None,
+        None,
+    )
+    .expect("adopted from_mod");
+    assert!(
+        (adopted.state().etot - base_runner.state().etot).abs()
+            / base_runner.state().etot.abs()
+            > 1.0e-5,
+        "expected distinct etot for shifted composition"
+    );
+    let saved_shifted_path = unique_tmp_path("comp_shifted_out");
+    adopted
+        .save_mod(&saved_shifted_path, "o18_and_ne22.net")
+        .expect("save shifted");
+    let reloaded =
+        read_rsp_mod(&saved_shifted_path).expect("read saved shifted");
+    let _ = fs::remove_file(&saved_shifted_path);
+    assert_rel(
+        "reloaded h1",
+        reloaded.xa[0][h1_idx],
+        shifted.xa[0][h1_idx],
+        1.0e-14,
+    );
+    assert_rel(
+        "reloaded he4",
+        reloaded.xa[0][he4_idx],
+        shifted.xa[0][he4_idx],
+        1.0e-14,
+    );
+
+    // (b) Passing the unmodified `orig_micro` with shifted `mod_data` fails.
+    let err = match RspRunner::from_mod(
+        params, orig_micro, &shifted, None, None, None,
+    ) {
+        Ok(_) => panic!("expected mismatch error"),
+        Err(e) => e.to_string(),
+    };
+    assert!(err.contains("h1"), "expected species name in err: {err}");
+    assert!(
+        err.contains("2.000e-2") || err.contains("mismatch"),
+        "expected mismatch detail in err: {err}"
+    );
 }

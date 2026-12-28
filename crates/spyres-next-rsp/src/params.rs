@@ -1,31 +1,156 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! `RSP` configuration parameters matching MESA `26.4.1` defaults and the
-//! `rsp_Cepheid` test-suite case (`#2407`).
+//! `RSP` configuration parameters matching MESA `26.4.1` defaults and a
+//! general network-isotope resolver (`#2407`).
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::{Path, PathBuf};
 
 use spyres_chem::NuclideCatalog;
 use spyres_kap::{KapCoOption, KapConfig, KapLowTOption, KapOption};
 
-/// Canonical isotope names of `o18_and_ne22.net` in MESA `26.4.1` order
-/// (`basic.net` plus `o18` and `ne22`, `rsp_Cepheid/final.mod`).
-pub const O18_AND_NE22_ISOS: [&str; 10] = [
-    "h1", "he3", "he4", "c12", "n14", "o16", "o18", "ne20", "ne22", "mg24",
-];
-
-/// Resolves the 1-based `chem_id` indices of [`O18_AND_NE22_ISOS`] from the
-/// built-in nuclide catalog.
+/// Resolves the 1-based `chem_id` indices of a MESA `.net` file under
+/// `nets_dir` by expanding `include '...'`, `add_iso(s)(...)`, and
+/// `remove_iso(s)(...)` directives and sorting by ascending `chem_id`.
 ///
 /// # Errors
-/// Returns an error string if any isotope name is missing from the catalog.
-pub fn cepheid_chem_ids() -> Result<Vec<usize>, String> {
-    let cat = NuclideCatalog::builtin_ref();
-    let mut ids = Vec::with_capacity(O18_AND_NE22_ISOS.len());
-    for name in O18_AND_NE22_ISOS {
-        let entry = cat
-            .get_by_name(name)
-            .ok_or_else(|| format!("isotope {name} missing from catalog"))?;
-        ids.push(entry.chem_id);
+/// Returns an error if a file cannot be read, an include cycle is detected,
+/// any isotope name is unknown to [`NuclideCatalog`], or the resolved isotope
+/// set is empty.
+pub fn chem_ids_from_net_name(
+    net_name: &str,
+    nets_dir: &Path,
+) -> Result<Vec<usize>, String> {
+    let trimmed = net_name.trim();
+    if trimmed.is_empty() {
+        return Err("RSP network name must be non-empty".to_owned());
     }
-    Ok(ids)
+    let mut visited = BTreeSet::new();
+    let mut ids = BTreeSet::new();
+    let catalog = NuclideCatalog::builtin_ref();
+    collect_net_isos(trimmed, nets_dir, catalog, &mut visited, &mut ids)?;
+    if ids.is_empty() {
+        return Err(format!("network {trimmed:?} contains no isotopes"));
+    }
+    Ok(ids.into_iter().collect())
+}
+
+fn apply_iso_directive(
+    kw: &str,
+    is_add: bool,
+    body: &str,
+    path: &Path,
+    catalog: &NuclideCatalog,
+    ids: &mut BTreeSet<usize>,
+) -> Result<(), String> {
+    for tok in body.split(|c: char| c.is_whitespace() || c == ',') {
+        let name = tok.trim().trim_matches(|c| c == '\'' || c == '"');
+        if name.is_empty() {
+            continue;
+        }
+        let cid = catalog.get_nuclide_index(name).ok_or_else(|| {
+            format!(
+                "unknown isotope {name:?} in network '{}' ({kw})",
+                path.display()
+            )
+        })?;
+        if is_add {
+            ids.insert(cid);
+        } else {
+            ids.remove(&cid);
+        }
+    }
+    Ok(())
+}
+
+fn collect_net_isos(
+    file_name: &str,
+    nets_dir: &Path,
+    catalog: &NuclideCatalog,
+    visited: &mut BTreeSet<PathBuf>,
+    ids: &mut BTreeSet<usize>,
+) -> Result<(), String> {
+    let path = {
+        let p = Path::new(file_name);
+        if p.is_absolute() {
+            p.to_path_buf()
+        } else {
+            nets_dir.join(p)
+        }
+    };
+    if !visited.insert(path.clone()) {
+        return Ok(());
+    }
+    let text = fs::read_to_string(&path).map_err(|e| {
+        format!("failed to read network file '{}': {e}", path.display())
+    })?;
+    let mut stripped = String::with_capacity(text.len());
+    for line in text.lines() {
+        stripped.push_str(line.split('!').next().unwrap_or(""));
+        stripped.push('\n');
+    }
+
+    let mut rest = stripped.as_str();
+    while let Some(s) = Some(rest.trim_start()).filter(|s| !s.is_empty()) {
+        let lower = s.to_ascii_lowercase();
+        if let Some(after) = lower
+            .strip_prefix("include")
+            .map(|_| s["include".len()..].trim_start())
+        {
+            if let Some(q) =
+                after.chars().next().filter(|&c| c == '\'' || c == '"')
+            {
+                let body = &after[q.len_utf8()..];
+                if let Some(end) = body.find(q) {
+                    collect_net_isos(
+                        body[..end].trim(),
+                        nets_dir,
+                        catalog,
+                        visited,
+                        ids,
+                    )?;
+                    rest = &body[(end + q.len_utf8())..];
+                    continue;
+                }
+            }
+        }
+        let found = [
+            ("add_isos_and_reactions", true),
+            ("add_isos", true),
+            ("add_iso", true),
+            ("remove_isos", false),
+            ("remove_iso", false),
+        ]
+        .into_iter()
+        .find(|(kw, _)| lower.starts_with(kw));
+        if let Some((kw, is_add)) = found {
+            if let Some(inner) = s[kw.len()..].trim_start().strip_prefix('(') {
+                let end = inner.find(')').ok_or_else(|| {
+                    format!("unclosed '{kw}(' in network '{}'", path.display())
+                })?;
+                apply_iso_directive(
+                    kw,
+                    is_add,
+                    &inner[..end],
+                    &path,
+                    catalog,
+                    ids,
+                )?;
+                rest = &inner[(end + 1)..];
+                continue;
+            }
+        }
+        let skip = s
+            .find(|c: char| c.is_whitespace() || c == '(')
+            .unwrap_or(s.len());
+        let after = &s[skip..];
+        if let Some(end) = after.strip_prefix('(').and_then(|i| i.find(')')) {
+            rest = &after[(end + 2)..];
+            continue;
+        }
+        rest = if skip == 0 { &s[1..] } else { after };
+    }
+    Ok(())
 }
 
 /// Kuhfuss / Smolec & Moskalik (2008) convection, artificial-viscosity, and
@@ -109,7 +234,8 @@ impl Default for TurbParams {
 }
 
 /// Complete parameter set for one `RSP1` envelope build and evolution run
-/// (`controls.defaults:3063-3423`, `rsp_Cepheid/inlist_rsp_Cepheid`).
+/// (`controls.defaults:3165-3447`, `star_job.defaults:699,725`,
+/// `kap.defaults:41,91,118,162`).
 #[derive(Debug, Clone, PartialEq)]
 #[allow(clippy::struct_excessive_bools, clippy::doc_markdown)] // Mirrors MESA's RSP flags; LaTeX math.
 pub struct RspParams {
@@ -125,7 +251,7 @@ pub struct RspParams {
     pub z: f64,
     /// Base metallicity for opacity tables (`Zbase`).
     pub zbase: f64,
-    /// Solar-abundance scale ID (`initial_zfracs`, `6` = AGSS09).
+    /// Solar-abundance scale ID (`initial_zfracs`, default `3` = GS98).
     pub initial_zfracs: usize,
     /// Initial $^3\mathrm{He}$ mass fraction (`< 0` uses solar He3/He4 ratio).
     pub initial_he3: f64,
@@ -214,7 +340,7 @@ pub struct RspParams {
     /// Check/refine `LINA` frequencies (`true`).
     pub do_check_omega: bool,
     /// Minimum peak-to-peak radius change (`R_sun`) required to count a cycle
-    /// (`RSP_min_deltaR_for_periods`, default `0.0`).
+    /// (`RSP_min_deltaR_for_periods`, default `-1.0` = disabled).
     pub min_deltar_for_periods: f64,
     /// Optional hard cap on completed pulsation cycles
     /// (`RSP_max_num_periods`, default `None`).
@@ -231,11 +357,11 @@ pub struct RspParams {
     pub max_logt_for_opacity_factor_on: f64,
     /// Upper $\log_{10} T$ bound where `opacity_factor` is off (`-1.0`).
     pub max_logt_for_opacity_factor_off: f64,
-    /// Fixed-metal opacity table option (`a09` for `rsp_Cepheid`).
+    /// Fixed-metal opacity table option (`gs98` default).
     pub kap_option: KapOption,
-    /// C/O-enhanced opacity table option (`a09_co` for `rsp_Cepheid`).
+    /// C/O-enhanced opacity table option (`gs98_co` default).
     pub kap_co_option: KapCoOption,
-    /// Low-temperature opacity table option (`lowT_fa05_a09p` for `rsp_Cepheid`).
+    /// Low-temperature opacity table option (`lowT_fa05_gs98` default).
     pub kap_low_t_option: KapLowTOption,
     /// Convection, viscosity, and time-centering parameters.
     pub turb: TurbParams,
@@ -243,23 +369,25 @@ pub struct RspParams {
 
 impl Default for RspParams {
     fn default() -> Self {
-        Self::cepheid_default()
+        Self::mesa_defaults()
     }
 }
 
 impl RspParams {
-    /// Returns exact parameters of `star/test_suite/rsp_Cepheid`
-    /// (`inlist_rsp_Cepheid` with MESA `26.4.1` `controls.defaults`).
+    /// Returns exact MESA `26.4.1` defaults from `controls.defaults`,
+    /// `star_job.defaults`, and `kap.defaults`. Physical envelope parameters
+    /// (`mass`, `teff`, `lum`, `x`, `z`, `zbase`) carry MESA's `-1.0`
+    /// sentinel and must be supplied by the caller before creating a model.
     #[must_use]
-    pub fn cepheid_default() -> Self {
+    pub fn mesa_defaults() -> Self {
         Self {
-            mass: 4.165,
-            teff: 6050.0,
-            lum: 1438.8,
-            x: 0.73,
-            z: 0.007,
-            zbase: 0.007,
-            initial_zfracs: 6,
+            mass: -1.0,
+            teff: -1.0,
+            lum: -1.0,
+            x: -1.0,
+            z: -1.0,
+            zbase: -1.0,
+            initial_zfracs: 3,
             initial_he3: -1.0,
             initial_dump_missing_heaviest: false,
             nz: 150,
@@ -303,7 +431,7 @@ impl RspParams {
             max_iters_per_try: 100,
             max_retries_per_step: 50,
             do_check_omega: true,
-            min_deltar_for_periods: 0.0,
+            min_deltar_for_periods: -1.0,
             max_num_periods: None,
             kap_density_factor: -1.0,
             opacity_factor: 1.0,
@@ -311,15 +439,14 @@ impl RspParams {
             min_logt_for_opacity_factor_on: -1.0,
             max_logt_for_opacity_factor_on: -1.0,
             max_logt_for_opacity_factor_off: -1.0,
-            kap_option: KapOption::A09,
-            kap_co_option: KapCoOption::A09Co,
-            kap_low_t_option: KapLowTOption::LowTFa05A09p,
+            kap_option: KapOption::Gs98,
+            kap_co_option: KapCoOption::Gs98Co,
+            kap_low_t_option: KapLowTOption::LowTFa05Gs98,
             turb: TurbParams::default(),
         }
     }
 
-    /// Returns the index `IBOTOM = floor(nz / nz_div_ibotom)` (`5` for default
-    /// `rsp_Cepheid`).
+    /// Returns the index `IBOTOM = floor(nz / nz_div_ibotom)`.
     #[must_use]
     #[allow(
         clippy::cast_possible_truncation,

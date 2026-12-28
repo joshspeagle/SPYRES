@@ -595,7 +595,9 @@ fn job_bool(report: &Report, name: &str) -> bool {
         .is_some_and(|v| v.trim().eq_ignore_ascii_case(".true."))
 }
 
-fn parse_start_overrides(report: &Report) -> Result<StartOverrides, String> {
+pub(crate) fn parse_start_overrides(
+    report: &Report,
+) -> Result<StartOverrides, String> {
     let mut ov = StartOverrides::default();
     if job_bool(report, "set_initial_age") {
         ov.set_initial_age_yr =
@@ -652,6 +654,14 @@ fn parse_start_overrides(report: &Report) -> Result<StartOverrides, String> {
     }
     ov.net_change = job_bool(report, "change_net")
         || job_bool(report, "change_initial_net");
+    // `change_Z` or `change_initial_Z` (`run_star_support.f90:2290-2298`),
+    // after the network change and the uniform composition.
+    if job_bool(report, "change_z") || job_bool(report, "change_initial_z") {
+        let z = parse_optional_f64(report, "new_z")?.ok_or(
+            "&star_job change_Z / change_initial_Z requires new_Z".to_owned(),
+        )?;
+        ov.new_z = Some(z);
+    }
     if let Some(raw) = job_value(report, "adjust_abundances_for_new_isos") {
         let trimmed = raw.trim();
         if trimmed.eq_ignore_ascii_case(".true.") {
@@ -1513,7 +1523,10 @@ fn validate_common_start_gates(
             super::rotation::START_KEY
         ));
     }
-    if job_bool(report, "change_initial_z") || job_bool(report, "change_z") {
+    if mode != "STAR_START=mod"
+        && (job_bool(report, "change_initial_z")
+            || job_bool(report, "change_z"))
+    {
         let key = if job_bool(report, "change_initial_z") {
             "change_initial_z"
         } else {
@@ -1545,6 +1558,10 @@ fn validate_common_start_gates(
                 l.class,
                 super::Class::Inert(_) | super::Class::InertByCase(_)
             )
+            // The near-ZAMS rotation start runs after the first steps, on
+            // any start, where the intake honours it.
+            && !(l.name.starts_with("near_zams_relax_")
+                && matches!(l.class, super::Class::Honoured(_)))
         {
             return Err(format!(
                 "{mode} does not support &star_job {} = .true.",
@@ -1839,6 +1856,299 @@ pub enum RspStartMode {
     Load(PathBuf),
 }
 
+/// Provenance of one parsed `RSP` parameter field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RspValueSource {
+    /// Set explicitly in the case's inlists.
+    Inlist,
+    /// Inherited from MESA `26.4.1` `.defaults` (`RspParams::mesa_defaults`).
+    #[default]
+    MesaDefault,
+}
+
+/// Per-field provenance for [`spyres_next_rsp::params::TurbParams`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[allow(missing_docs)]
+pub struct RspTurbSources {
+    pub alfa: RspValueSource,
+    pub alfac: RspValueSource,
+    pub alfas: RspValueSource,
+    pub alfad: RspValueSource,
+    pub alfap: RspValueSource,
+    pub alfat: RspValueSource,
+    pub alfam: RspValueSource,
+    pub gammar: RspValueSource,
+    pub cq: RspValueSource,
+    pub zsh: RspValueSource,
+    pub efl0: RspValueSource,
+    pub theta: RspValueSource,
+    pub thetat: RspValueSource,
+    pub thetae: RspValueSource,
+    pub thetaq: RspValueSource,
+    pub thetau: RspValueSource,
+    pub wtr: RspValueSource,
+    pub wtc: RspValueSource,
+    pub wtt: RspValueSource,
+    pub gam: RspValueSource,
+    pub nz_div_ibotom: RspValueSource,
+    pub min_tau_for_turbulent_flux: RspValueSource,
+}
+
+/// Per-field provenance for [`RspParams`] (plus the resolved network name).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[allow(missing_docs)]
+pub struct RspParamSources {
+    pub net_name: RspValueSource,
+    pub mass: RspValueSource,
+    pub teff: RspValueSource,
+    pub lum: RspValueSource,
+    pub x: RspValueSource,
+    pub z: RspValueSource,
+    pub zbase: RspValueSource,
+    pub initial_zfracs: RspValueSource,
+    pub initial_he3: RspValueSource,
+    pub initial_dump_missing_heaviest: RspValueSource,
+    pub nz: RspValueSource,
+    pub nz_outer: RspValueSource,
+    pub t_anchor: RspValueSource,
+    pub t_inner: RspValueSource,
+    pub dq_1_factor: RspValueSource,
+    pub max_outer_dm_tries: RspValueSource,
+    pub max_inner_scale_tries: RspValueSource,
+    pub t_anchor_tolerance: RspValueSource,
+    pub t_inner_tolerance: RspValueSource,
+    pub relax_initial_model: RspValueSource,
+    pub relax_alfap_before_alfat: RspValueSource,
+    pub relax_max_tries: RspValueSource,
+    pub relax_dm_tolerance: RspValueSource,
+    pub relax_adjust_inner_mass_distribution: RspValueSource,
+    pub kick_vsurf_km_per_sec: RspValueSource,
+    pub fraction_1st_overtone: RspValueSource,
+    pub fraction_2nd_overtone: RspValueSource,
+    pub avel: RspValueSource,
+    pub arnd: RspValueSource,
+    pub nmodes: RspValueSource,
+    pub mode_for_setting_periodlin: RspValueSource,
+    pub default_periodlin: RspValueSource,
+    pub target_steps_per_cycle: RspValueSource,
+    pub grekm_avg_abs_frac_new: RspValueSource,
+    pub initial_dt_factor: RspValueSource,
+    pub v_div_cs_threshold_for_dt_limit: RspValueSource,
+    pub max_dt_times_min_dr_div_cs: RspValueSource,
+    pub max_dt_times_min_rad_diff_time: RspValueSource,
+    pub max_dt: RspValueSource,
+    pub max_timestep_factor: RspValueSource,
+    pub use_prad_for_psurf: RspValueSource,
+    pub use_atm_grey_with_kap_for_psurf: RspValueSource,
+    pub tau_surf_for_atm_grey_with_kap: RspValueSource,
+    pub fixed_psurf: RspValueSource,
+    pub psurf: RspValueSource,
+    pub set_psurf_to_multiple_of_initial_p1: RspValueSource,
+    pub surface_tau: RspValueSource,
+    pub tol_max_corr: RspValueSource,
+    pub max_iters_per_try: RspValueSource,
+    pub max_retries_per_step: RspValueSource,
+    pub do_check_omega: RspValueSource,
+    pub min_deltar_for_periods: RspValueSource,
+    pub max_num_periods: RspValueSource,
+    pub kap_density_factor: RspValueSource,
+    pub opacity_factor: RspValueSource,
+    pub min_logt_for_opacity_factor_off: RspValueSource,
+    pub min_logt_for_opacity_factor_on: RspValueSource,
+    pub max_logt_for_opacity_factor_on: RspValueSource,
+    pub max_logt_for_opacity_factor_off: RspValueSource,
+    pub kap_option: RspValueSource,
+    pub kap_co_option: RspValueSource,
+    pub kap_low_t_option: RspValueSource,
+    pub turb: RspTurbSources,
+}
+
+/// Compile-time exhaustive correspondence guard ensuring every field of
+/// [`RspParams`] and [`spyres_next_rsp::params::TurbParams`] has a matching
+/// provenance entry in [`RspParamSources`].
+pub fn assert_rsp_param_sources_exhaustive(
+    params: &RspParams,
+    sources: &RspParamSources,
+) {
+    let RspParams {
+        mass: _,
+        teff: _,
+        lum: _,
+        x: _,
+        z: _,
+        zbase: _,
+        initial_zfracs: _,
+        initial_he3: _,
+        initial_dump_missing_heaviest: _,
+        nz: _,
+        nz_outer: _,
+        t_anchor: _,
+        t_inner: _,
+        dq_1_factor: _,
+        max_outer_dm_tries: _,
+        max_inner_scale_tries: _,
+        t_anchor_tolerance: _,
+        t_inner_tolerance: _,
+        relax_initial_model: _,
+        relax_alfap_before_alfat: _,
+        relax_max_tries: _,
+        relax_dm_tolerance: _,
+        relax_adjust_inner_mass_distribution: _,
+        kick_vsurf_km_per_sec: _,
+        fraction_1st_overtone: _,
+        fraction_2nd_overtone: _,
+        avel: _,
+        arnd: _,
+        nmodes: _,
+        mode_for_setting_periodlin: _,
+        default_periodlin: _,
+        target_steps_per_cycle: _,
+        grekm_avg_abs_frac_new: _,
+        initial_dt_factor: _,
+        v_div_cs_threshold_for_dt_limit: _,
+        max_dt_times_min_dr_div_cs: _,
+        max_dt_times_min_rad_diff_time: _,
+        max_dt: _,
+        max_timestep_factor: _,
+        use_prad_for_psurf: _,
+        use_atm_grey_with_kap_for_psurf: _,
+        tau_surf_for_atm_grey_with_kap: _,
+        fixed_psurf: _,
+        psurf: _,
+        set_psurf_to_multiple_of_initial_p1: _,
+        surface_tau: _,
+        tol_max_corr: _,
+        max_iters_per_try: _,
+        max_retries_per_step: _,
+        do_check_omega: _,
+        min_deltar_for_periods: _,
+        max_num_periods: _,
+        kap_density_factor: _,
+        opacity_factor: _,
+        min_logt_for_opacity_factor_off: _,
+        min_logt_for_opacity_factor_on: _,
+        max_logt_for_opacity_factor_on: _,
+        max_logt_for_opacity_factor_off: _,
+        kap_option: _,
+        kap_co_option: _,
+        kap_low_t_option: _,
+        turb,
+    } = params;
+    let spyres_next_rsp::params::TurbParams {
+        alfa: _,
+        alfac: _,
+        alfas: _,
+        alfad: _,
+        alfap: _,
+        alfat: _,
+        alfam: _,
+        gammar: _,
+        cq: _,
+        zsh: _,
+        efl0: _,
+        theta: _,
+        thetat: _,
+        thetae: _,
+        thetaq: _,
+        thetau: _,
+        wtr: _,
+        wtc: _,
+        wtt: _,
+        gam: _,
+        nz_div_ibotom: _,
+        min_tau_for_turbulent_flux: _,
+    } = turb;
+    let RspParamSources {
+        net_name: _,
+        mass: _,
+        teff: _,
+        lum: _,
+        x: _,
+        z: _,
+        zbase: _,
+        initial_zfracs: _,
+        initial_he3: _,
+        initial_dump_missing_heaviest: _,
+        nz: _,
+        nz_outer: _,
+        t_anchor: _,
+        t_inner: _,
+        dq_1_factor: _,
+        max_outer_dm_tries: _,
+        max_inner_scale_tries: _,
+        t_anchor_tolerance: _,
+        t_inner_tolerance: _,
+        relax_initial_model: _,
+        relax_alfap_before_alfat: _,
+        relax_max_tries: _,
+        relax_dm_tolerance: _,
+        relax_adjust_inner_mass_distribution: _,
+        kick_vsurf_km_per_sec: _,
+        fraction_1st_overtone: _,
+        fraction_2nd_overtone: _,
+        avel: _,
+        arnd: _,
+        nmodes: _,
+        mode_for_setting_periodlin: _,
+        default_periodlin: _,
+        target_steps_per_cycle: _,
+        grekm_avg_abs_frac_new: _,
+        initial_dt_factor: _,
+        v_div_cs_threshold_for_dt_limit: _,
+        max_dt_times_min_dr_div_cs: _,
+        max_dt_times_min_rad_diff_time: _,
+        max_dt: _,
+        max_timestep_factor: _,
+        use_prad_for_psurf: _,
+        use_atm_grey_with_kap_for_psurf: _,
+        tau_surf_for_atm_grey_with_kap: _,
+        fixed_psurf: _,
+        psurf: _,
+        set_psurf_to_multiple_of_initial_p1: _,
+        surface_tau: _,
+        tol_max_corr: _,
+        max_iters_per_try: _,
+        max_retries_per_step: _,
+        do_check_omega: _,
+        min_deltar_for_periods: _,
+        max_num_periods: _,
+        kap_density_factor: _,
+        opacity_factor: _,
+        min_logt_for_opacity_factor_off: _,
+        min_logt_for_opacity_factor_on: _,
+        max_logt_for_opacity_factor_on: _,
+        max_logt_for_opacity_factor_off: _,
+        kap_option: _,
+        kap_co_option: _,
+        kap_low_t_option: _,
+        turb: ts,
+    } = sources;
+    let RspTurbSources {
+        alfa: _,
+        alfac: _,
+        alfas: _,
+        alfad: _,
+        alfap: _,
+        alfat: _,
+        alfam: _,
+        gammar: _,
+        cq: _,
+        zsh: _,
+        efl0: _,
+        theta: _,
+        thetat: _,
+        thetae: _,
+        thetaq: _,
+        thetau: _,
+        wtr: _,
+        wtc: _,
+        wtt: _,
+        gam: _,
+        nz_div_ibotom: _,
+        min_tau_for_turbulent_flux: _,
+    } = ts;
+}
+
 /// Parsed RSP start request (`create_rsp_model = .true.` or
 /// `load_saved_model = .true.` pointing at an RSP `.mod`) mapped into
 /// [`RspParams`] (`#2407`).
@@ -1846,8 +2156,17 @@ pub enum RspStartMode {
 pub struct RspSpec {
     /// Whether to build a fresh envelope or load an RSP `.mod`.
     pub start_mode: RspStartMode,
+    /// Network name for `Create` (`new_net_name` or MESA's
+    /// `'o18_and_ne22.net'` default from `star/private/rsp.f90:85`).
+    pub net_name: String,
     /// Complete parameter set for `spyres_next_rsp`.
     pub params: RspParams,
+    /// Per-field provenance (`Inlist` vs `MesaDefault`).
+    pub sources: RspParamSources,
+    /// `&eos use_PC` (default `.false.`).
+    pub use_pc: bool,
+    /// `&eos use_Skye` (default `.true.`).
+    pub use_skye: bool,
     /// Optional initial age override in years (`set_initial_age`).
     pub reset_age_yr: Option<f64>,
     /// Optional initial model number override (`set_initial_model_number`).
@@ -1874,9 +2193,9 @@ pub struct RspSpec {
 /// Returns `Ok(None)` when neither applies.
 ///
 /// # Errors
-/// Returns an error if mutually exclusive start switches are set or any
-/// `RSP_*` / `&kap` / `initial_zfracs` / reset override cannot be parsed or is
-/// invalid.
+/// Returns an error if mutually exclusive start switches are set, required
+/// `create_RSP_model` settings are missing or invalid, or any `RSP_*` / `&kap`
+/// / `initial_zfracs` / reset override cannot be parsed.
 #[allow(clippy::too_many_lines)]
 pub fn parse_rsp_start(
     report: &Report,
@@ -1933,268 +2252,445 @@ pub fn parse_rsp_start(
         return Ok(None);
     };
 
-    let mut params = RspParams::cepheid_default();
+    let mut params = RspParams::mesa_defaults();
+    let mut sources = RspParamSources::default();
     let get_f64 = |name: &str| parse_opt_f64(report, "controls", name);
     let get_i64 = |name: &str| parse_opt_i64(report, "controls", name);
     let get_bool = |name: &str| parse_opt_bool(report, "controls", name);
+    let src = |group: &str, name: &str| report_source(report, group, name);
+    let ctrl_src = |name: &str| src("controls", name);
+
+    let (net_name, net_source) = if job_bool(report, "change_net")
+        || job_bool(report, "change_initial_net")
+    {
+        match job_value(report, "new_net_name")
+            .map(unquote)
+            .filter(|s| !s.is_empty())
+        {
+            Some(n) => (n.to_owned(), RspValueSource::Inlist),
+            None => {
+                return Err(
+                    "&star_job change_net/change_initial_net requires \
+                     new_net_name"
+                        .to_owned(),
+                );
+            }
+        }
+    } else {
+        // Default network for `create_RSP_model` (`star/private/rsp.f90:85`).
+        ("o18_and_ne22.net".to_owned(), RspValueSource::MesaDefault)
+    };
+    sources.net_name = net_source;
 
     if let Some(v) = get_f64("rsp_mass")? {
         params.mass = v;
+        sources.mass = ctrl_src("rsp_mass");
     }
     if let Some(v) = get_f64("rsp_teff")? {
         params.teff = v;
+        sources.teff = ctrl_src("rsp_teff");
     }
     if let Some(v) = get_f64("rsp_l")? {
         params.lum = v;
+        sources.lum = ctrl_src("rsp_l");
     }
     if let Some(v) = get_f64("rsp_x")? {
         params.x = v;
+        sources.x = ctrl_src("rsp_x");
     }
     if let Some(v) = get_f64("rsp_z")? {
         params.z = v;
+        sources.z = ctrl_src("rsp_z");
     }
     if let Some(v) = parse_opt_f64(report, "kap", "zbase")? {
         params.zbase = v;
+        sources.zbase = src("kap", "zbase");
     }
     if let Some(v) = parse_opt_i64(report, "star_job", "initial_zfracs")? {
         params.initial_zfracs = usize::try_from(v).map_err(|_| {
             format!("&star_job initial_zfracs = {v} must be positive")
         })?;
+        sources.initial_zfracs = src("star_job", "initial_zfracs");
+    }
+    if src("star_job", "initial_he3") == RspValueSource::Inlist {
+        if let Some(v) = parse_opt_f64(report, "star_job", "initial_he3")? {
+            params.initial_he3 = v;
+            sources.initial_he3 = RspValueSource::Inlist;
+        }
+    } else if let Some(v) = get_f64("initial_he3")? {
+        params.initial_he3 = v;
+        sources.initial_he3 = ctrl_src("initial_he3");
+    }
+    if let Some(v) = get_bool("initial_dump_missing_heaviest")? {
+        params.initial_dump_missing_heaviest = v;
+        sources.initial_dump_missing_heaviest =
+            ctrl_src("initial_dump_missing_heaviest");
     }
     if let Some(raw) = report_value(report, "kap", "kap_file_prefix") {
         let s = unquote(raw);
         params.kap_option = spyres_next_micro::KapOption::from_prefix(s)
             .map_err(|e| format!("&kap kap_file_prefix = {s:?}: {e}"))?;
+        sources.kap_option = src("kap", "kap_file_prefix");
     }
     if let Some(raw) = report_value(report, "kap", "kap_co_prefix") {
         let s = unquote(raw);
         params.kap_co_option =
             spyres_next_micro::KapCoOption::from_prefix(s)
                 .map_err(|e| format!("&kap kap_co_prefix = {s:?}: {e}"))?;
+        sources.kap_co_option = src("kap", "kap_co_prefix");
     }
     if let Some(raw) = report_value(report, "kap", "kap_lowt_prefix") {
         let s = unquote(raw);
         params.kap_low_t_option =
             spyres_next_micro::KapLowTOption::from_prefix(s)
                 .map_err(|e| format!("&kap kap_lowT_prefix = {s:?}: {e}"))?;
+        sources.kap_low_t_option = src("kap", "kap_lowt_prefix");
     }
 
     if let Some(v) = get_i64("rsp_nz")? {
         params.nz = usize::try_from(v)
             .map_err(|_| format!("&controls RSP_nz = {v} must be positive"))?;
+        sources.nz = ctrl_src("rsp_nz");
     }
     if let Some(v) = get_i64("rsp_nz_outer")? {
         params.nz_outer = usize::try_from(v).map_err(|_| {
             format!("&controls RSP_nz_outer = {v} must be positive")
         })?;
+        sources.nz_outer = ctrl_src("rsp_nz_outer");
     }
     if let Some(v) = get_f64("rsp_t_anchor")? {
         params.t_anchor = v;
+        sources.t_anchor = ctrl_src("rsp_t_anchor");
     }
     if let Some(v) = get_f64("rsp_t_inner")? {
         params.t_inner = v;
+        sources.t_inner = ctrl_src("rsp_t_inner");
     }
     if let Some(v) = get_f64("rsp_dq_1_factor")? {
         params.dq_1_factor = v;
+        sources.dq_1_factor = ctrl_src("rsp_dq_1_factor");
     }
     if let Some(v) = get_i64("rsp_max_outer_dm_tries")? {
         params.max_outer_dm_tries = usize::try_from(v).unwrap_or(100);
+        sources.max_outer_dm_tries = ctrl_src("rsp_max_outer_dm_tries");
     }
     if let Some(v) = get_i64("rsp_max_inner_scale_tries")? {
         params.max_inner_scale_tries = usize::try_from(v).unwrap_or(100);
+        sources.max_inner_scale_tries = ctrl_src("rsp_max_inner_scale_tries");
     }
     if let Some(v) = get_f64("rsp_t_anchor_tolerance")? {
         params.t_anchor_tolerance = v;
+        sources.t_anchor_tolerance = ctrl_src("rsp_t_anchor_tolerance");
     }
     if let Some(v) = get_f64("rsp_t_inner_tolerance")? {
         params.t_inner_tolerance = v;
+        sources.t_inner_tolerance = ctrl_src("rsp_t_inner_tolerance");
     }
     if let Some(v) = get_bool("rsp_relax_initial_model")? {
         params.relax_initial_model = v;
+        sources.relax_initial_model = ctrl_src("rsp_relax_initial_model");
     }
     if let Some(v) = get_bool("rsp_relax_alfap_before_alfat")? {
         params.relax_alfap_before_alfat = v;
+        sources.relax_alfap_before_alfat =
+            ctrl_src("rsp_relax_alfap_before_alfat");
     }
     if let Some(v) = get_i64("rsp_relax_max_tries")? {
         params.relax_max_tries = usize::try_from(v).unwrap_or(1000);
+        sources.relax_max_tries = ctrl_src("rsp_relax_max_tries");
     }
     if let Some(v) = get_f64("rsp_relax_dm_tolerance")? {
         params.relax_dm_tolerance = v;
+        sources.relax_dm_tolerance = ctrl_src("rsp_relax_dm_tolerance");
     }
     if let Some(v) = get_bool("rsp_relax_adjust_inner_mass_distribution")? {
         params.relax_adjust_inner_mass_distribution = v;
+        sources.relax_adjust_inner_mass_distribution =
+            ctrl_src("rsp_relax_adjust_inner_mass_distribution");
     }
 
     if let Some(v) = get_f64("rsp_alfa")? {
         params.turb.alfa = v;
+        sources.turb.alfa = ctrl_src("rsp_alfa");
     }
     if let Some(v) = get_f64("rsp_alfac")? {
         params.turb.alfac = v;
+        sources.turb.alfac = ctrl_src("rsp_alfac");
     }
     if let Some(v) = get_f64("rsp_alfas")? {
         params.turb.alfas = v;
+        sources.turb.alfas = ctrl_src("rsp_alfas");
     }
     if let Some(v) = get_f64("rsp_alfad")? {
         params.turb.alfad = v;
+        sources.turb.alfad = ctrl_src("rsp_alfad");
     }
     if let Some(v) = get_f64("rsp_alfap")? {
         params.turb.alfap = v;
+        sources.turb.alfap = ctrl_src("rsp_alfap");
     }
     if let Some(v) = get_f64("rsp_alfat")? {
         params.turb.alfat = v;
+        sources.turb.alfat = ctrl_src("rsp_alfat");
     }
     if let Some(v) = get_f64("rsp_alfam")? {
         params.turb.alfam = v;
+        sources.turb.alfam = ctrl_src("rsp_alfam");
     }
     if let Some(v) = get_f64("rsp_gammar")? {
         params.turb.gammar = v;
+        sources.turb.gammar = ctrl_src("rsp_gammar");
     }
     if let Some(v) = get_f64("rsp_cq")? {
         params.turb.cq = v;
+        sources.turb.cq = ctrl_src("rsp_cq");
     }
     if let Some(v) = get_f64("rsp_zsh")? {
         params.turb.zsh = v;
+        sources.turb.zsh = ctrl_src("rsp_zsh");
     }
     if let Some(v) = get_f64("rsp_efl0")? {
         params.turb.efl0 = v;
+        sources.turb.efl0 = ctrl_src("rsp_efl0");
     }
     if let Some(v) = get_f64("rsp_theta")? {
         params.turb.theta = v;
+        sources.turb.theta = ctrl_src("rsp_theta");
     }
     if let Some(v) = get_f64("rsp_thetat")? {
         params.turb.thetat = v;
+        sources.turb.thetat = ctrl_src("rsp_thetat");
     }
     if let Some(v) = get_f64("rsp_thetae")? {
         params.turb.thetae = v;
+        sources.turb.thetae = ctrl_src("rsp_thetae");
     }
     if let Some(v) = get_f64("rsp_thetaq")? {
         params.turb.thetaq = v;
+        sources.turb.thetaq = ctrl_src("rsp_thetaq");
     }
     if let Some(v) = get_f64("rsp_thetau")? {
         params.turb.thetau = v;
+        sources.turb.thetau = ctrl_src("rsp_thetau");
     }
     if let Some(v) = get_f64("rsp_wtr")? {
         params.turb.wtr = v;
+        sources.turb.wtr = ctrl_src("rsp_wtr");
     }
     if let Some(v) = get_f64("rsp_wtc")? {
         params.turb.wtc = v;
+        sources.turb.wtc = ctrl_src("rsp_wtc");
     }
     if let Some(v) = get_f64("rsp_wtt")? {
         params.turb.wtt = v;
+        sources.turb.wtt = ctrl_src("rsp_wtt");
     }
     if let Some(v) = get_f64("rsp_gam")? {
         params.turb.gam = v;
+        sources.turb.gam = ctrl_src("rsp_gam");
     }
     if let Some(v) = get_f64("rsp_nz_div_ibotom")? {
         params.turb.nz_div_ibotom = v;
+        sources.turb.nz_div_ibotom = ctrl_src("rsp_nz_div_ibotom");
     }
     if let Some(v) = get_f64("rsp_min_tau_for_turbulent_flux")? {
         params.turb.min_tau_for_turbulent_flux = v;
+        sources.turb.min_tau_for_turbulent_flux =
+            ctrl_src("rsp_min_tau_for_turbulent_flux");
     }
 
     if let Some(v) = get_f64("rsp_kick_vsurf_km_per_sec")? {
         params.kick_vsurf_km_per_sec = v;
+        sources.kick_vsurf_km_per_sec = ctrl_src("rsp_kick_vsurf_km_per_sec");
     }
     if let Some(v) = get_f64("rsp_fraction_1st_overtone")? {
         params.fraction_1st_overtone = v;
+        sources.fraction_1st_overtone = ctrl_src("rsp_fraction_1st_overtone");
     }
     if let Some(v) = get_f64("rsp_fraction_2nd_overtone")? {
         params.fraction_2nd_overtone = v;
+        sources.fraction_2nd_overtone = ctrl_src("rsp_fraction_2nd_overtone");
     }
     if let Some(v) = get_f64("rsp_avel")? {
         params.avel = v;
+        sources.avel = ctrl_src("rsp_avel");
     }
     if let Some(v) = get_f64("rsp_arnd")? {
         params.arnd = v;
+        sources.arnd = ctrl_src("rsp_arnd");
     }
     if let Some(v) = get_i64("rsp_nmodes")? {
         params.nmodes = usize::try_from(v).unwrap_or(3);
+        sources.nmodes = ctrl_src("rsp_nmodes");
     }
     if let Some(v) = get_i64("rsp_mode_for_setting_periodlin")? {
         params.mode_for_setting_periodlin = usize::try_from(v).unwrap_or(1);
+        sources.mode_for_setting_periodlin =
+            ctrl_src("rsp_mode_for_setting_periodlin");
     }
     if let Some(v) = get_f64("rsp_default_periodlin")? {
         params.default_periodlin = v;
+        sources.default_periodlin = ctrl_src("rsp_default_periodlin");
     }
     if let Some(v) = get_i64("rsp_target_steps_per_cycle")? {
         params.target_steps_per_cycle = usize::try_from(v).unwrap_or(600);
+        sources.target_steps_per_cycle = ctrl_src("rsp_target_steps_per_cycle");
     }
     if let Some(v) = get_f64("rsp_initial_dt_factor")? {
         params.initial_dt_factor = v;
+        sources.initial_dt_factor = ctrl_src("rsp_initial_dt_factor");
     }
     if let Some(v) = get_f64("rsp_v_div_cs_threshold_for_dt_limit")? {
         params.v_div_cs_threshold_for_dt_limit = v;
+        sources.v_div_cs_threshold_for_dt_limit =
+            ctrl_src("rsp_v_div_cs_threshold_for_dt_limit");
     }
     if let Some(v) = get_f64("rsp_max_dt_times_min_dr_div_cs")? {
         params.max_dt_times_min_dr_div_cs = v;
+        sources.max_dt_times_min_dr_div_cs =
+            ctrl_src("rsp_max_dt_times_min_dr_div_cs");
     }
     if let Some(v) = get_f64("rsp_max_dt_times_min_rad_diff_time")? {
         params.max_dt_times_min_rad_diff_time = v;
+        sources.max_dt_times_min_rad_diff_time =
+            ctrl_src("rsp_max_dt_times_min_rad_diff_time");
     }
     if let Some(v) = get_f64("rsp_max_dt")? {
         params.max_dt = v;
+        sources.max_dt = ctrl_src("rsp_max_dt");
     }
     if let Some(v) = get_f64("max_timestep_factor")? {
         params.max_timestep_factor = v;
+        sources.max_timestep_factor = ctrl_src("max_timestep_factor");
     }
     if let Some(v) = get_bool("rsp_use_prad_for_psurf")? {
         params.use_prad_for_psurf = v;
+        sources.use_prad_for_psurf = ctrl_src("rsp_use_prad_for_psurf");
     }
     if let Some(v) = get_bool("rsp_use_atm_grey_with_kap_for_psurf")? {
         params.use_atm_grey_with_kap_for_psurf = v;
+        sources.use_atm_grey_with_kap_for_psurf =
+            ctrl_src("rsp_use_atm_grey_with_kap_for_psurf");
+    }
+    if let Some(v) = get_f64("rsp_tau_surf_for_atm_grey_with_kap")? {
+        params.tau_surf_for_atm_grey_with_kap = v;
+        sources.tau_surf_for_atm_grey_with_kap =
+            ctrl_src("rsp_tau_surf_for_atm_grey_with_kap");
     }
     if let Some(v) = get_bool("rsp_fixed_psurf")? {
         params.fixed_psurf = v;
+        sources.fixed_psurf = ctrl_src("rsp_fixed_psurf");
     }
     if let Some(v) = get_f64("rsp_psurf")? {
         params.psurf = v;
+        sources.psurf = ctrl_src("rsp_psurf");
     }
     if let Some(v) = get_f64("rsp_set_psurf_to_multiple_of_initial_p1")? {
         params.set_psurf_to_multiple_of_initial_p1 = v;
+        sources.set_psurf_to_multiple_of_initial_p1 =
+            ctrl_src("rsp_set_psurf_to_multiple_of_initial_p1");
     }
     if let Some(v) = get_f64("rsp_surface_tau")? {
         params.surface_tau = v;
+        sources.surface_tau = ctrl_src("rsp_surface_tau");
     }
     if let Some(v) = get_f64("rsp_tol_max_corr")? {
         params.tol_max_corr = v;
+        sources.tol_max_corr = ctrl_src("rsp_tol_max_corr");
     }
     if let Some(v) = get_i64("rsp_max_iters_per_try")? {
         params.max_iters_per_try = usize::try_from(v).unwrap_or(100);
+        sources.max_iters_per_try = ctrl_src("rsp_max_iters_per_try");
     }
     if let Some(v) = get_i64("rsp_max_retries_per_step")? {
         params.max_retries_per_step = usize::try_from(v).unwrap_or(50);
+        sources.max_retries_per_step = ctrl_src("rsp_max_retries_per_step");
     }
     if let Some(v) = get_bool("rsp_do_check_omega")? {
         params.do_check_omega = v;
+        sources.do_check_omega = ctrl_src("rsp_do_check_omega");
     }
     if let Some(v) = get_f64("rsp_kap_density_factor")? {
         params.kap_density_factor = v;
+        sources.kap_density_factor = ctrl_src("rsp_kap_density_factor");
     }
     if let Some(v) = get_f64("rsp_opacity_factor")? {
         params.opacity_factor = v;
+        sources.opacity_factor = ctrl_src("rsp_opacity_factor");
     }
     if let Some(v) = get_f64("rsp_min_logt_for_opacity_factor_off")? {
         params.min_logt_for_opacity_factor_off = v;
+        sources.min_logt_for_opacity_factor_off =
+            ctrl_src("rsp_min_logt_for_opacity_factor_off");
     }
     if let Some(v) = get_f64("rsp_min_logt_for_opacity_factor_on")? {
         params.min_logt_for_opacity_factor_on = v;
+        sources.min_logt_for_opacity_factor_on =
+            ctrl_src("rsp_min_logt_for_opacity_factor_on");
     }
     if let Some(v) = get_f64("rsp_max_logt_for_opacity_factor_on")? {
         params.max_logt_for_opacity_factor_on = v;
+        sources.max_logt_for_opacity_factor_on =
+            ctrl_src("rsp_max_logt_for_opacity_factor_on");
     }
     if let Some(v) = get_f64("rsp_max_logt_for_opacity_factor_off")? {
         params.max_logt_for_opacity_factor_off = v;
+        sources.max_logt_for_opacity_factor_off =
+            ctrl_src("rsp_max_logt_for_opacity_factor_off");
     }
     if let Some(v) = get_f64("rsp_grekm_avg_abs_frac_new")? {
         params.grekm_avg_abs_frac_new = v;
+        sources.grekm_avg_abs_frac_new = ctrl_src("rsp_grekm_avg_abs_frac_new");
     }
     if let Some(v) = get_f64("rsp_min_deltar_for_periods")? {
         params.min_deltar_for_periods = v;
+        sources.min_deltar_for_periods = ctrl_src("rsp_min_deltar_for_periods");
     }
     if let Some(v) = get_i64("rsp_max_num_periods")? {
         params.max_num_periods =
             (v > 0).then(|| usize::try_from(v).unwrap_or(0));
+        sources.max_num_periods = ctrl_src("rsp_max_num_periods");
     }
+
+    let custom_build = get_bool("use_other_rsp_build_model")?.unwrap_or(false);
+    if matches!(start_mode, RspStartMode::Create) {
+        if !(params.mass.is_finite() && params.mass > 0.0) {
+            return Err(
+                "&controls RSP_mass must be set and > 0 for create_RSP_model"
+                    .to_owned(),
+            );
+        }
+        if !custom_build && !(params.teff.is_finite() && params.teff > 0.0) {
+            return Err(
+                "&controls RSP_Teff must be set and > 0 for create_RSP_model"
+                    .to_owned(),
+            );
+        }
+        if !custom_build && !(params.lum.is_finite() && params.lum > 0.0) {
+            return Err(
+                "&controls RSP_L must be set and > 0 for create_RSP_model"
+                    .to_owned(),
+            );
+        }
+        if !(params.x.is_finite() && (0.0..=1.0).contains(&params.x)) {
+            return Err(
+                "&controls RSP_X must be set in [0, 1] for create_RSP_model"
+                    .to_owned(),
+            );
+        }
+        if !(params.z.is_finite() && (0.0..=1.0).contains(&params.z)) {
+            return Err(
+                "&controls RSP_Z must be set in [0, 1] for create_RSP_model"
+                    .to_owned(),
+            );
+        }
+        if !(params.zbase.is_finite() && params.zbase >= 0.0) {
+            return Err("&kap Zbase must be set and >= 0 for create_RSP_model"
+                .to_owned());
+        }
+    }
+
+    assert_rsp_param_sources_exhaustive(&params, &sources);
 
     let max_model_number = get_i64("max_model_number")?
         .and_then(|v| (v > 0).then(|| u64::try_from(v).unwrap_or(0)))
@@ -2207,6 +2703,11 @@ pub fn parse_rsp_start(
     let save_model_filename = job_value(report, "save_model_filename")
         .map(|s| unquote(s).to_owned())
         .filter(|s| !s.is_empty() && s != "undefined");
+    if save_model_when_terminate && save_model_filename.is_none() {
+        return Err("save_model_when_terminate = .true. requires a defined \
+             save_model_filename"
+            .to_owned());
+    }
 
     let reset_age_yr = if job_bool(report, "set_initial_age") {
         Some(parse_required_f64(report, "initial_age")?)
@@ -2236,13 +2737,20 @@ pub fn parse_rsp_start(
             None
         };
 
+    let use_pc = parse_opt_bool(report, "eos", "use_pc")?.unwrap_or(false);
+    let use_skye = parse_opt_bool(report, "eos", "use_skye")?.unwrap_or(true);
+
     let stop_periods = get_i64("x_integer_ctrl(1)")?
         .and_then(|v| (v > 0).then(|| usize::try_from(v).unwrap_or(0)));
     let target_period_days = get_f64("x_ctrl(1)")?.filter(|v| *v > 0.0);
 
     Ok(Some(RspSpec {
         start_mode,
+        net_name,
         params,
+        sources,
+        use_pc,
+        use_skye,
         reset_age_yr,
         reset_model_number,
         reset_cum_e_err,
@@ -2253,6 +2761,20 @@ pub fn parse_rsp_start(
         stop_periods,
         target_period_days,
     }))
+}
+
+fn report_source(report: &Report, group: &str, name: &str) -> RspValueSource {
+    if report.lines.iter().any(|l| {
+        l.group == group
+            && l.name == name
+            && l.source != "default"
+            && !l.value.is_empty()
+            && l.value != "(unset)"
+    }) {
+        RspValueSource::Inlist
+    } else {
+        RspValueSource::MesaDefault
+    }
 }
 
 fn report_value<'a>(
@@ -2270,6 +2792,68 @@ fn report_value<'a>(
 
 fn unquote(s: &str) -> &str {
     s.trim().trim_matches('\'').trim_matches('"')
+}
+
+/// The start switches of `do_load1_star`
+/// (`star/job/run_star_support.f90:1621-1702`) in the order MESA tests
+/// them, each with the `STAR_START` word that builds it here, or `None`
+/// for a start the engine does not build.
+const MESA_START_ORDER: &[(&str, Option<&str>, &str)] = &[
+    ("load_saved_photo", None, "1624-1628"),
+    ("load_saved_model", Some("mod"), "1629-1649"),
+    ("create_merger_model", None, "1650-1652"),
+    ("create_pre_main_sequence_model", Some("prems"), "1653-1668"),
+    // RSP starts (`create_rsp_model`, or `load_saved_model` on an RSP
+    // file) never reach this table: the run takes them first
+    // ([`parse_rsp_start`], `#2407`).
+    ("create_rsp_model", None, "1669-1672"),
+    ("create_rsp2_model", None, "1673-1676"),
+    ("create_initial_model", Some("initial_model"), "1677-1697"),
+];
+
+/// The start of a case run without `STAR_START`: the case's own start
+/// switch in MESA's order (`do_load1_star`, `run_star_support.f90:
+/// 1621-1702`), or MESA's ZAMS model when it sets none (`:1698-1700`).
+/// Returns the `STAR_START` word and why it was chosen, for `run.txt`.
+///
+/// # Errors
+/// A case that sets two start switches (MESA stops for some pairs,
+/// `:1630-1645, 1655-1660, 1679-1684`, and takes the first of the
+/// others), and a start the engine does not build, which runs only from
+/// the frozen engine's capture (`STAR_START=capture`).
+pub fn default_start(
+    report: &Report,
+) -> Result<(&'static str, String), String> {
+    let set: Vec<_> = MESA_START_ORDER
+        .iter()
+        .filter(|(n, _, _)| job_bool(report, n))
+        .collect();
+    match set.as_slice() {
+        [] => Ok((
+            "zams",
+            "no load or create switch: MESA's ZAMS model \
+             (star_load_zams, run_star_support.f90:1698-1700)"
+                .to_owned(),
+        )),
+        [(name, Some(word), lines)] => Ok((
+            word,
+            format!("&star_job {name} = .true. (run_star_support.f90:{lines})"),
+        )),
+        [(name, None, lines)] => Err(format!(
+            "the case starts with &star_job {name} = .true. \
+             (run_star_support.f90:{lines}), which the engine does not \
+             build; STAR_START=capture runs it from the frozen engine's \
+             capture"
+        )),
+        more => Err(format!(
+            "the case asks for {} starts: {}; MESA takes one of them",
+            more.len(),
+            more.iter()
+                .map(|(n, _, _)| format!("&star_job {n} = .true."))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )),
+    }
 }
 
 /// The start the case asks for: the first switch it sets (with the model

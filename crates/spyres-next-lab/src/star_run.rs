@@ -17,7 +17,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use spyres_next_net::a21::A21Balance;
-use spyres_next_num::{Exact, MathPolicy, Real};
+use spyres_next_num::{Exact, MathPolicy};
 use spyres_next_star::hooks::StarHooks;
 use spyres_next_star::recipe::CorrectorPass;
 use spyres_next_star::response::ResponseCorrector;
@@ -228,6 +228,57 @@ fn relax_surface(
         relax_cfg.first_model_of_run = false;
     }
     Ok(ran)
+}
+
+/// The near-ZAMS rotation start on `state`, the accepted model of the
+/// step that reached `Lnuc_div_L_zams_limit`: rotation turned on with
+/// `omega = 0` (`star_set_rotation_flag`) and relaxed to the case's
+/// target (`star_relax_uniform_omega`, `run_star_support.f90:1029-1064`),
+/// with the age, model number and next step of `state`.
+///
+/// # Errors
+/// A relax that refuses its start or fails.
+fn near_zams_rotation(
+    cfg: &StarConfig,
+    nz: &spyres_next_star::rotation_run::NearZams,
+    mut state: spyres_next_engine::state::State,
+) -> Result<spyres_next_engine::state::State, Box<dyn std::error::Error>> {
+    use spyres_next_star::relax::RelaxOp as _;
+    spyres_next_star::rotation_relax::set_rotation_flag(&mut state);
+    let mut relax_cfg = crate::intake::start::relax_config(cfg);
+    relax_cfg.first_model_of_run = false;
+    let mut op = spyres_next_star::relax_omega::RelaxUniformOmega::new(
+        nz.target,
+        nz.num_steps,
+        nz.max_yrs_dt,
+    );
+    let (ro, _) =
+        spyres_next_star::relax::relax::<Exact>(&relax_cfg, state, &mut op)?;
+    eprintln!(
+        "relax {}: {} steps, {} retries, wall {:.2} s ({})",
+        op.name(),
+        ro.steps,
+        ro.retries.total(),
+        ro.wall_s,
+        ro.stop
+    );
+    let out = op
+        .outcome
+        .ok_or("relax_uniform_omega ended without its last model")?;
+    eprintln!(
+        "relax_uniform_omega: {} at model {}: omega(1) {:e}, wanted {:e}, \
+         J {:e} g cm^2 s^-1",
+        if out.converged {
+            "converged"
+        } else {
+            "ended at num_steps + 50 models, not converged"
+        },
+        out.model,
+        out.omega_surf,
+        out.new_omega,
+        out.j_total
+    );
+    Ok(ro.final_state)
 }
 
 /// The `star_run` command: reads its arguments and `STAR_*` variables
@@ -601,7 +652,9 @@ fn apply_env(
             }
         }
         _ if row_limit.is_some() || row_stride.is_some() => {
-            return Err("STAR_ROW_LIMIT and STAR_ROW_STRIDE apply only with STAR_ROW=shifted".into());
+            return Err(
+                "STAR_ROW_LIMIT and STAR_ROW_STRIDE apply only with STAR_ROW=shifted".into(),
+            );
         }
         _ => {}
     }
@@ -829,7 +882,9 @@ fn apply_env(
     // MESA's defaults (in place of the lab's `STAR_SINGLETONS`).
     if on("STAR_GLITCHES")? {
         if env.vars.contains_key("STAR_SINGLETONS") {
-            return Err("STAR_GLITCHES removes singletons as MESA does: drop STAR_SINGLETONS".into());
+            return Err(
+                "STAR_GLITCHES removes singletons as MESA does: drop STAR_SINGLETONS".into(),
+            );
         }
         cfg.glitches = Some(spyres_next_star::glitches::Glitches::default());
         cfg.remove_singletons = false;
@@ -911,22 +966,27 @@ fn apply_env(
             CorrectorPass::Triggered(v)
         };
     }
-    // `STAR_CORRECTOR=1` (lab): corrector pass on every try with its
-    // splitting estimate.
-    if on("STAR_CORRECTOR")? {
+    // `STAR_CORRECTOR=0|1`: the corrector pass on every try with its
+    // splitting estimate is the default (`#2226`); `0` turns it off (one
+    // pass), `1` asks for it explicitly.
+    if env.raw("STAR_CORRECTOR").is_some() {
         if env.raw("STAR_PASS_TRIGGER").is_some() {
-            return Err("STAR_CORRECTOR=1 runs the pass on every try; \
+            return Err("STAR_CORRECTOR sets the pass on every try or off; \
                  STAR_PASS_TRIGGER cannot be set with it"
                 .into());
         }
-        cfg.corrector = CorrectorPass::HeldD;
+        cfg.corrector = if on("STAR_CORRECTOR")? {
+            CorrectorPass::HeldD
+        } else {
+            CorrectorPass::Off
+        };
     }
-    // `STAR_MISMATCH_GATE=<m0>` (lab, `#2226`): with `STAR_CORRECTOR=1`,
+    // `STAR_MISMATCH_GATE=<m0>` (lab, `#2226`): with the pass on every try,
     // the second pass only where structure and burn disagree on the
     // step's nuclear energy by more than `m0`.
     if let Some(m0) = num("STAR_MISMATCH_GATE")? {
         if !matches!(cfg.corrector, CorrectorPass::HeldD) {
-            return Err("STAR_MISMATCH_GATE needs STAR_CORRECTOR=1".into());
+            return Err("STAR_MISMATCH_GATE needs the pass on every try".into());
         }
         cfg.mismatch_gate = Some(m0);
     }
@@ -1020,16 +1080,18 @@ fn apply_env(
 fn run_rsp(
     rsp: &crate::intake::start::RspSpec,
     case: &crate::intake::CaseConfig,
-    hooks: Option<&dyn StarHooks>,
+    mut hooks: Option<Box<dyn StarHooks>>,
+    inlist_dir: Option<&Path>,
     out: &Path,
     arg_max_steps: u64,
     t_main: std::time::Instant,
 ) -> Result<(), Box<dyn std::error::Error>> {
     use crate::intake::start::RspStartMode;
     use spyres_next_rsp::driver::RspRunner;
+    use spyres_next_rsp::envelope::{build_envelope, DerivedConsts};
+    use spyres_next_rsp::lina::run_lina;
     use spyres_next_rsp::micro::RspMicro;
     use spyres_next_rsp::mod_io::read_rsp_mod;
-    use spyres_next_rsp::params::cepheid_chem_ids;
     use spyres_next_star::consts::{L_SUN, R_SUN};
     use std::fmt::Write as _;
     use std::sync::Arc;
@@ -1056,16 +1118,81 @@ fn run_rsp(
     ];
 
     std::fs::create_dir_all(out.join("LOGS"))?;
-    let chem_ids = cepheid_chem_ids()?;
-    let micro = Arc::new(RspMicro::new(chem_ids, &rsp.params)?);
     let (mut runner, net_name) = match &rsp.start_mode {
-        RspStartMode::Create => (
-            RspRunner::with_shared_micro(rsp.params.clone(), micro)?,
-            "o18_and_ne22.net".to_owned(),
-        ),
+        RspStartMode::Create => {
+            let species = spyres_next_micro::species_of_net_in_dir(
+                &rsp.net_name,
+                inlist_dir,
+            )?;
+            let cat = spyres_chem::NuclideCatalog::builtin_ref();
+            let mut chem_ids = Vec::with_capacity(species.len());
+            for sp in &species {
+                let cid = cat.get_nuclide_index(&sp.name).ok_or_else(|| {
+                    format!(
+                        "network '{}': unknown isotope '{}'",
+                        rsp.net_name, sp.name
+                    )
+                })?;
+                chem_ids.push(cid);
+            }
+            chem_ids.sort_unstable();
+            let micro = Arc::new(RspMicro::new_with_eos(
+                chem_ids,
+                &rsp.params,
+                rsp.use_pc,
+                rsp.use_skye,
+            )?);
+            if let Some(h) = hooks.as_deref_mut() {
+                let mut build_one =
+                    |teff: f64, lum_lsun: f64| -> Result<(f64, f64), String> {
+                        let mut p = rsp.params.clone();
+                        p.teff = teff;
+                        p.lum = lum_lsun;
+                        p.nmodes = p.nmodes.max(1);
+                        let env = build_envelope(&p, &micro)
+                            .map_err(|e| format!("{e}"))?;
+                        let dc = DerivedConsts::from_params(&p, env.nz);
+                        let lina = run_lina(&env, &micro, &p, &dc)
+                            .map_err(|e| format!("{e}"))?;
+                        let period_sec =
+                            lina.periods_sec.first().copied().ok_or_else(
+                                || "LINA returned no periods".to_owned(),
+                            )?;
+                        let growth_rate =
+                            lina.growth_rates.first().copied().ok_or_else(
+                                || "LINA returned no growth rates".to_owned(),
+                            )?;
+                        Ok((period_sec, growth_rate))
+                    };
+                if let Some(lines) =
+                    h.rsp_build_model(inlist_dir, out, &mut build_one)?
+                {
+                    for line in &lines {
+                        println!("{line}");
+                    }
+                    let wall_s = t_main.elapsed().as_secs_f64();
+                    let mut run_txt = String::new();
+                    let _ = writeln!(run_txt, "mode: rsp (spyres-next-rsp)");
+                    let _ = writeln!(run_txt, "stop: other_rsp_build_model");
+                    let _ = writeln!(run_txt, "wall_s: {wall_s:.3}");
+                    for line in &lines {
+                        let _ = writeln!(run_txt, "{line}");
+                    }
+                    let _ = writeln!(run_txt, "\n{}", case.report.summary());
+                    std::fs::write(out.join("run.txt"), &run_txt)?;
+                    return Ok(());
+                }
+            }
+            (
+                RspRunner::with_shared_micro(rsp.params.clone(), micro)?,
+                rsp.net_name.clone(),
+            )
+        }
         RspStartMode::Load(path) => {
             let mod_data = read_rsp_mod(path)?;
             let net = mod_data.net_name.clone();
+            let micro =
+                Arc::new(RspMicro::from_mod_data(&mod_data, &rsp.params)?);
             let r = RspRunner::from_mod(
                 rsp.params.clone(),
                 micro,
@@ -1241,9 +1368,10 @@ fn run_rsp(
             let _ =
                 writeln!(run_txt, "save_model_when_terminate: wrote {name}");
         } else {
-            let _ = writeln!(
-                run_txt,
-                "save_model_when_terminate: requested without filename"
+            return Err(
+                "save_model_when_terminate = .true. requires a defined \
+                 save_model_filename"
+                    .into(),
             );
         }
     }
@@ -1345,29 +1473,34 @@ pub fn run_with(
             return run_rsp(
                 &rsp,
                 c,
-                hooks.as_deref(),
+                hooks,
+                inlist_dir,
                 out,
                 arg_max_steps,
                 t_main,
             );
         }
     }
-    // `STAR_START=capture|mod|zams|prems|initial_model`: default `mod` when
-    // `STAR_INLISTS` loads a `.mod` and `STAR_START_LATE` is off; `capture`
-    // otherwise or when explicitly requested (`STAR_START=capture`, `#2205`).
+    // `STAR_START=capture|mod|zams|prems|initial_model`. Unset, a case
+    // starts as its own files ask, in MESA's order
+    // ([`crate::intake::start::default_start`]); the frozen engine's
+    // capture only when asked for, or with `STAR_START_LATE` (`#2205`).
     let explicit_start = env.word(
         "STAR_START",
         &["capture", "mod", "zams", "prems", "initial_model"],
     )?;
     let start_late = env.flag("STAR_START_LATE", false)?;
-    let chosen_start = if let Some(s) = explicit_start.as_deref() {
-        s
-    } else if case.as_ref().is_some_and(|c| c.start_model.is_some())
-        && !start_late
-    {
-        "mod"
-    } else {
-        "capture"
+    let (chosen_start, start_why) = match (explicit_start.as_deref(), &case) {
+        (Some(s), _) => (s, format!("STAR_START={s}")),
+        (None, Some(_)) if start_late => (
+            "capture",
+            "STAR_START_LATE: the frozen engine's capture".to_owned(),
+        ),
+        (None, Some(c)) => {
+            let (s, why) = crate::intake::start::default_start(&c.report)?;
+            (s, format!("the case's own start: {why}"))
+        }
+        (None, None) => ("capture", "no case".to_owned()),
     };
     if chosen_start == "mod" && case.is_none() {
         return Err("STAR_START=mod requires STAR_INLISTS".into());
@@ -1437,9 +1570,9 @@ pub fn run_with(
             Some(crate::intake::start::StartSource::Zams { spec, note })
         }
         (Some(c), Some(_)) if chosen_start == "prems" => {
-            let req = c.pre_ms_start()?.ok_or(
-                "STAR_START=prems requires create_pre_main_sequence_model = .true.",
-            )?;
+            let req = c
+                .pre_ms_start()?
+                .ok_or("STAR_START=prems requires create_pre_main_sequence_model = .true.")?;
             let note = format!(
                 "pre-main-sequence model (M={}, Z={}, Y={}, relax_steps={}, rad_core={})",
                 req.spec.initial_mass,
@@ -1700,14 +1833,11 @@ pub fn run_with(
                 old_cfg.set_network(&mod_net);
                 let old_micro = spyres_next_star::run::Micro::new(&old_cfg)?;
                 let (derived, _) = old_micro.evaluate(&lm.state)?;
-                let prof = spyres_next_star::mixing::face_profile_with::<Exact>(
+                let mlt_d = spyres_next_star::init_mod::net_change_mlt_d(
                     &lm.state,
                     &derived,
                     old_cfg.conv,
-                    &[],
                 );
-                let mlt_d: Vec<f64> =
-                    prof.iter().map(|p| p.1.d_mix.val()).collect();
                 spyres_next_star::init_mod::apply_net_change(
                     &mut lm,
                     &old_sp,
@@ -1958,6 +2088,9 @@ pub fn run_with(
     let species =
         Species::of_net_in_dir(&cfg.net_name, cfg.special_rates.dir.as_deref())
             .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
+    // The species of the network the run is on: they change with the
+    // network ([`spyres_next_star::extend_net`]).
+    let species_now = std::cell::RefCell::new(species.clone());
     // Always record the last step's face values so the end profile
     // includes `mixing_type` without requiring `STAR_FACE_LOG=1`.
     let _ = on("STAR_FACE_LOG")?;
@@ -2114,9 +2247,13 @@ pub fn run_with(
             .and_then(|f| f.0.lock().ok().map(|v| v.clone()))
             .filter(|v| v.len() == s.n_zones());
         let n2 = brunt_n2_comp.filter(|v| v.len() == s.n_zones());
-        let mut t = String::from(
-            "k\tm_face_g\tdm_g\tln_r\tlum\tln_t\tln_rho\th1\the4\tx[0..n]",
-        );
+        // One column per species of the network the state is on, by name
+        // (the network may change during the run).
+        let mut t =
+            String::from("k\tm_face_g\tdm_g\tln_r\tlum\tln_t\tln_rho\th1\the4");
+        for n in species_now.borrow().names() {
+            let _ = write!(t, "\tx_{n}");
+        }
         if n2.is_some() {
             t.push_str("\tbrunt_N2_composition_term");
         }
@@ -2132,8 +2269,14 @@ pub fn run_with(
             let _ = writeln!(
                 t,
                 "{k}\t{:.17e}\t{:.17e}\t{:.17e}\t{:.17e}\t{:.17e}\t{:.17e}\t{:.17e}\t{:.17e}",
-                m[k], s.dm[k], s.ln_r[k], s.lum[k], s.ln_t[k], s.ln_rho[k],
-                s.x.get(species.h1, k), s.x.get(species.he4, k)
+                m[k],
+                s.dm[k],
+                s.ln_r[k],
+                s.lum[k],
+                s.ln_t[k],
+                s.ln_rho[k],
+                s.x.get(species_now.borrow().h1, k),
+                s.x.get(species_now.borrow().he4, k)
             );
             t.pop();
             for i in 0..s.x.n_species() {
@@ -2255,6 +2398,10 @@ pub fn run_with(
     let mut preamble = String::new();
     if let Some(c) = &case {
         preamble.push_str(&c.report.summary());
+        let _ = writeln!(
+            preamble,
+            "case start chosen: {chosen_start}, by {start_why}"
+        );
         if let Some(n) = &start_note {
             let _ = writeln!(preamble, "case start: {n}");
         }
@@ -2320,19 +2467,22 @@ pub fn run_with(
     // structure counted; per accepted step `(model, structure, ledger)` in
     // erg, summed into `energy.tsv`.
     let cat = spyres_chem::NuclideCatalog::builtin_ref();
-    let q_per_a: Vec<f64> = species
-        .names()
-        .iter()
-        .zip(species.a())
-        .map(|(n, a)| {
-            let id = cat
-                .get_nuclide_index(n)
-                .ok_or_else(|| format!("species {n} not in the catalogue"))?;
-            let q = cat.get_q(id).map_err(|e| e.to_string())?;
-            Ok(q / a * spyres_next_star::consts::AVO * 1.602_176_634e-6)
-        })
-        .collect::<Result<_, String>>()?;
+    let q_of = |sp: &Species| -> Result<Vec<f64>, String> {
+        sp.names()
+            .iter()
+            .zip(sp.a())
+            .map(|(n, a)| {
+                let id = cat.get_nuclide_index(n).ok_or_else(|| {
+                    format!("species {n} not in the catalogue")
+                })?;
+                let q = cat.get_q(id).map_err(|e| e.to_string())?;
+                Ok(q / a * spyres_next_star::consts::AVO * 1.602_176_634e-6)
+            })
+            .collect()
+    };
+    let q_per_a = std::cell::RefCell::new(q_of(&species)?);
     let cell_binding_q = |s: &spyres_next_engine::state::State| -> Vec<f64> {
+        let q_per_a = q_per_a.borrow();
         (0..s.n_zones())
             .map(|k| {
                 q_per_a
@@ -2400,40 +2550,68 @@ pub fn run_with(
     // MESA's `cumulative_energy_error` (its default absolute sum of the
     // total-energy balance, `evolve.f90:1356-1361`), going on from the
     // loaded model's.
-    let mut cum_energy_err: f64 = start_energy_err;
+    // A cell: the step closure adds to it and a near-ZAMS rotation start
+    // sets it between two runs.
+    let cum_energy_err = std::cell::Cell::new(start_energy_err);
     // MESA's `extend_net` (`auto_extend_net`, `run_star_support.f90:
-    // 579-582, 1804-1886`) is not done here: on each state where MESA's
-    // condition first holds, before the step that follows it, the run
-    // names the network MESA would change to, in the log and in `run.txt`.
-    // After such a state the test goes on from that network, as MESA's
-    // would.
-    let extend = case
-        .as_ref()
-        .and_then(crate::intake::CaseConfig::extend_net);
-    let mut mesa_net = cfg.net_name.clone();
-    let mut extend_notes: Vec<String> = Vec::new();
-    let report_ctl = cfg.report;
-    let mut check_extend = |st: &spyres_next_engine::state::State| {
-        let Some(ext) = &extend else { return };
-        if let Some(to) = ext.next_net(&mesa_net, st, &species, report_ctl) {
-            let note = format!(
-                "MESA would extend {mesa_net} to {to} here, after model {} and before the next step, with dt_next / 5 (auto_extend_net, run_star_support.f90:1804-1886); not done",
-                st.model_number
-            );
-            eprintln!("{note}");
-            extend_notes.push(note);
-            to.clone_into(&mut mesa_net);
+    // 579-582, 1804-1886`): the run changes its network as MESA's does; on
+    // the first step on a new network the outputs take its species.
+    cfg.extend_net = match &case {
+        Some(c) => c.extend_net(saved_initial_z)?,
+        None => None,
+    };
+    let net_now = std::cell::RefCell::new(cfg.net_name.clone());
+    let mut net_err: Option<String> = None;
+    let mut follow_net = |rec: &spyres_next_star::run::StepRecord| {
+        if !rec.net_changed || net_err.is_some() {
+            return;
+        }
+        let next = cfg
+            .extend_net
+            .as_ref()
+            .and_then(|ax| ax.nets.successor(&net_now.borrow()))
+            .map(str::to_owned);
+        let changed = next
+            .ok_or_else(|| {
+                format!(
+                    "the network changed after {}, which has no successor",
+                    net_now.borrow()
+                )
+            })
+            .and_then(|to| {
+                let sp = Species::of_net_in_dir(&to, cfg.special_rates.dir.as_deref())
+                    .map_err(|e| format!("network {to}: {e}"))?;
+                *q_per_a.borrow_mut() = q_of(&sp)?;
+                eprintln!(
+                    "new net = {to} ({} species) before model {} (auto_extend_net, run_star_support.f90:1875)",
+                    sp.n(),
+                    rec.model
+                );
+                *species_now.borrow_mut() = sp;
+                *net_now.borrow_mut() = to;
+                Ok(())
+            });
+        if let Err(e) = changed {
+            net_err = Some(e);
         }
     };
-    check_extend(&start);
-    let res = evolve_hooked::<Exact>(
-        &cfg,
-        start,
-        xc_stop,
-        max_steps,
-        |row, rec, st| {
+    // A near-ZAMS rotation start: the run goes without rotation up to the
+    // step that reaches the limit, relaxes the rotation there and goes on
+    // with it (`run_star_support.f90:752-757`, [`near_zams_rotation`]).
+    let near_zams = cfg.rotation_run.as_ref().and_then(|r| r.near_zams);
+    let first_cfg = near_zams.map(|nz| {
+        let mut c = cfg.clone();
+        c.rotation = None;
+        c.rotation_run = None;
+        c.near_zams_rotation = Some(nz.lnuc_div_l_zams_limit);
+        c
+    });
+    let mut on_step =
+        |row: &spyres_next_star::run::HistoryRow,
+         rec: &spyres_next_star::run::StepRecord,
+         st: &spyres_next_engine::state::State| {
+            follow_net(rec);
             let t_write = std::time::Instant::now();
-            check_extend(st);
             if let (Some(ke), Some(v)) = (kinetic(st), st.vel.as_deref()) {
                 let (e, l) = (
                     rec.energy.unwrap_or((f64::NAN, f64::NAN, f64::NAN)),
@@ -2441,17 +2619,17 @@ pub fn run_with(
                         .map_or((f64::NAN, f64::NAN), |l| (l.pred, l.actual)),
                 );
                 let _ = writeln!(
-                    kinetic_tsv,
-                    "{}\t{:.6e}\t{:.15e}\t{:.15e}\t{:.15e}\t{:.15e}\t{:.15e}\t{:.15e}",
-                    st.model_number,
-                    rec.dt,
-                    ke,
-                    ke - prev_ke.unwrap_or(f64::NAN),
-                    rec.dt * e.0,
-                    rec.dt * e.1,
-                    l.0,
-                    l.1
-                );
+                kinetic_tsv,
+                "{}\t{:.6e}\t{:.15e}\t{:.15e}\t{:.15e}\t{:.15e}\t{:.15e}\t{:.15e}",
+                st.model_number,
+                rec.dt,
+                ke,
+                ke - prev_ke.unwrap_or(f64::NAN),
+                rec.dt * e.0,
+                rec.dt * e.1,
+                l.0,
+                l.1
+            );
                 prev_ke = Some(ke);
                 // Faces from the surface: mass outside the face (g),
                 // radius (cm), velocity (cm s^-1).
@@ -2583,7 +2761,8 @@ pub fn run_with(
                 eprintln!("  rejected tries: {why}");
             }
             if let Some((_, conservative, _)) = rec.energy {
-                cum_energy_err += (conservative * rec.dt).abs();
+                cum_energy_err
+                    .set(cum_energy_err.get() + (conservative * rec.dt).abs());
             }
             if let (Some(sm), Some(path)) =
                 (save_model.as_ref(), save_mod_path.as_ref())
@@ -2591,14 +2770,15 @@ pub fn run_with(
                 if sm.model_number == Some(st.model_number)
                     && save_model_err.is_none()
                 {
+                    let net_name = net_now.borrow().clone();
                     let mut meta = spyres_next_star::write_mod::ModMeta::new(
-                        &cfg.net_name,
+                        &net_name,
                         saved_initial_z,
                     );
                     meta.teff = Exact::exp10(row.log_teff);
                     meta.tau_factor = run_tau_factor(&cfg);
                     meta.total_energy = rec.total_energy;
-                    meta.cumulative_energy_error = cum_energy_err;
+                    meta.cumulative_energy_error = cum_energy_err.get();
                     meta.num_retries =
                         i64::try_from(row.num_retries).unwrap_or(i64::MAX);
                     // Departure from MESA (#2386, `write_model.f90:73`): the
@@ -2623,7 +2803,10 @@ pub fn run_with(
                     let omega = mod_omega(st);
                     meta.omega = omega.as_deref();
                     if let Err(e) = spyres_next_star::write_mod::write_mod_file(
-                        path, st, &species, &meta,
+                        path,
+                        st,
+                        &species_now.borrow(),
+                        &meta,
                     ) {
                         save_model_err = Some(e.to_string());
                     }
@@ -2633,9 +2816,52 @@ pub fn run_with(
             prev_mass_term = prev_mass_mod;
             prev_nz_mod = st.n_zones();
             prev_mass_mod = st.inner.m + st.dm.iter().sum::<f64>();
-        },
+        };
+    let mut res = evolve_hooked::<Exact>(
+        first_cfg.as_ref().unwrap_or(&cfg),
+        start,
+        xc_stop,
+        max_steps,
+        &mut on_step,
         hooks.as_deref_mut().map(|h| h as &mut dyn StarHooks),
     )?;
+    if let (Some(nz), spyres_next_star::run::StopKind::NearZamsRotation) =
+        (near_zams, res.stop_kind)
+    {
+        eprintln!("{}", res.stop);
+        // On the network the run is on now, not the one it began with.
+        let mut rest_cfg = cfg.clone();
+        if !res.net_changes.is_empty() {
+            rest_cfg.set_network(&net_now.borrow());
+        }
+        let relaxed =
+            near_zams_rotation(&rest_cfg, &nz, res.final_state.clone())?;
+        // What crosses the join: `spyres_next_star::run::Continued`.
+        let new_e_err = nz.cumulative_energy_error.ok_or(
+            "a near-ZAMS rotation start needs \
+             set_cumulative_energy_error_each_relax (relax.f90:4153-4154)",
+        )?;
+        cum_energy_err.set(new_e_err);
+        rest_cfg.first_model_of_run = false;
+        rest_cfg.continued = Some(spyres_next_star::run::Continued {
+            run_retries: res.history.iter().map(|r| r.num_retries).sum(),
+            cumulative_energy_error: new_e_err,
+        });
+        let left = max_steps.saturating_sub(res.steps.len() as u64);
+        let next = evolve_hooked::<Exact>(
+            &rest_cfg,
+            relaxed,
+            xc_stop,
+            left,
+            &mut on_step,
+            hooks.as_deref_mut().map(|h| h as &mut dyn StarHooks),
+        )?;
+        res = res.append(next);
+    }
+    drop(on_step);
+    if let Some(e) = net_err {
+        return Err(e.into());
+    }
     write_profile(&res.final_state, true, res.brunt_n2_comp.as_deref())?;
     // The history and step files first, so a model the writer refuses
     // never takes them with it (`#2225`).
@@ -2649,6 +2875,33 @@ pub fn run_with(
             &res.history,
         ),
     )?;
+    // The case's history columns this run does not write, by name in
+    // `intake.txt` and as a count in the log: a missing output does not
+    // change the star, so it is no refusal (`#2225`).
+    if let (Some(c), Some(header)) = (&case, &inlists) {
+        let written =
+            spyres_next_star::run::history_columns(res.history.first());
+        let missing = crate::intake::history_columns_not_written(
+            &c.report,
+            Path::new(header),
+            &mesa_dir,
+            &written,
+        )?;
+        let mut text = std::fs::read_to_string(out.join("intake.txt"))?;
+        let _ = writeln!(
+            text,
+            "history columns the case lists and the run does not write ({}):",
+            missing.len()
+        );
+        for m in &missing {
+            let _ = writeln!(text, "  not written: history column {m}");
+        }
+        std::fs::write(out.join("intake.txt"), text)?;
+        eprintln!(
+            "history: {} of the case's history columns not written (named in intake.txt)",
+            missing.len()
+        );
+    }
     std::fs::write(out.join("steps.tsv"), steps_tsv)?;
     if prev_ke.is_some() {
         std::fs::write(out.join("kinetic.tsv"), kinetic_tsv)?;
@@ -2660,8 +2913,9 @@ pub fn run_with(
         (save_model.as_ref(), save_mod_path.as_ref())
     {
         if sm.when_terminate {
+            let net_name = net_now.borrow().clone();
             let mut meta = spyres_next_star::write_mod::ModMeta::new(
-                &cfg.net_name,
+                &net_name,
                 saved_initial_z,
             );
             meta.tau_factor = run_tau_factor(&cfg);
@@ -2672,7 +2926,7 @@ pub fn run_with(
             }
             if let Some(rec) = res.steps.last() {
                 meta.total_energy = rec.total_energy;
-                meta.cumulative_energy_error = cum_energy_err;
+                meta.cumulative_energy_error = cum_energy_err.get();
                 // Departure from MESA (#2386, `write_model.f90:73`), as for
                 // `save_model_number`: the block also after a remesh.
                 meta.prev =
@@ -2688,7 +2942,7 @@ pub fn run_with(
             spyres_next_star::write_mod::write_mod_file(
                 path,
                 &res.final_state,
-                &species,
+                &species_now.borrow(),
                 &meta,
             )
             .map_err(|e| e.to_string())?;
@@ -3001,11 +3255,11 @@ pub fn run_with(
             e_abs / e_rad
         );
         let _ = writeln!(
-        txt,
-        "conservative energy error / energy radiated: signed {:.3e} absolute {:.3e}",
-        c_sum / e_rad,
-        c_abs / e_rad
-    );
+            txt,
+            "conservative energy error / energy radiated: signed {:.3e} absolute {:.3e}",
+            c_sum / e_rad,
+            c_abs / e_rad
+        );
         let _ = writeln!(
             txt,
             "  (the step's balance starts from the remapped state on steps that begin with a remesh; newton_target {:e} sets this balance and log L)",
@@ -3127,7 +3381,7 @@ pub fn run_with(
         );
     }
     if cfg.mesa_limits {
-        write_mesa_limits(&mut txt, &cfg, &species, &res.steps);
+        write_mesa_limits(&mut txt, &cfg, &species_now.borrow(), &res.steps);
     }
     if cfg.accrete_total_energy
         && cfg.energy_form != spyres_next_star::physics::EnergyForm::TotalEnergy
@@ -3290,8 +3544,12 @@ pub fn run_with(
             ""
         }
     );
-    for n in &extend_notes {
-        let _ = writeln!(txt, "network: {n}");
+    for c in &res.net_changes {
+        let _ = writeln!(
+            txt,
+            "network: {} -> {} after model {} (auto_extend_net, run_star_support.f90:1804-1886); next step {:e} s -> {:e} s (dt_next / 5); largest change of an element group's mass fraction in a cell {:e}; change wall {:.3} s",
+            c.from, c.to, c.after_model, c.dt_next.0, c.dt_next.1, c.max_group_change, c.wall_s
+        );
     }
     let _ = writeln!(txt, "missing or simplified in this run:");
     for m in spyres_next_star::missing(&cfg) {
@@ -3343,7 +3601,8 @@ fn run_exit_error(
         }),
         StopKind::NotReached
         | StopKind::EngineError
-        | StopKind::OtherTermination => {
+        | StopKind::OtherTermination
+        | StopKind::NearZamsRotation => {
             if max_steps > 0 && accepted == 0 {
                 Some(format!(
                     "no step accepted (asked for {max_steps}); stop: {stop}"

@@ -12,6 +12,7 @@
 
 use spyres_next_num::Exact;
 use spyres_next_star::consts::YEAR;
+use spyres_next_star::recipe::CorrectorPass;
 use spyres_next_star::run::{evolve, RunOutput};
 use spyres_next_star::StarConfig;
 use spyres_next_toy::model::zams_model;
@@ -27,6 +28,9 @@ fn config() -> StarConfig {
 fn run(newton_target: f64) -> RunOutput {
     let mut cfg = config();
     cfg.newton_target = newton_target;
+    // The property of one solve: the default second pass (`#2226`) starts
+    // from a converged structure, so both targets end at rounding (2e-15).
+    cfg.corrector = CorrectorPass::Off;
     let toy = ToyConfig::baseline(1.5).with_resolution(2.0, 1.0);
     let mut s = zams_model::<Exact>(&toy).expect("toy model").state;
     s.dt = 1e6 * YEAR;

@@ -62,6 +62,33 @@ pub struct RotationRun {
     /// Departure from MESA (#2394): MESA holds the coefficients of the
     /// start of the try over the whole transport.
     pub st_follow: bool,
+    /// A near-ZAMS rotation start (`near_zams_relax_omega`,
+    /// `near_zams_relax_omega_div_omega_crit`,
+    /// `near_zams_relax_initial_surface_rotation_v`;
+    /// `run_star_support.f90:1029-1064`): the run starts without rotation
+    /// and turns it on after the first step on which `L_nuc / L` reaches
+    /// `Lnuc_div_L_zams_limit` ([`crate::run::StopKind::NearZamsRotation`]),
+    /// then relaxes it ([`crate::relax_omega::RelaxUniformOmega`]). `None`
+    /// (default): rotation from the start.
+    pub near_zams: Option<NearZams>,
+}
+
+/// A near-ZAMS rotation start ([`RotationRun::near_zams`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct NearZams {
+    /// `Lnuc_div_L_zams_limit` (`controls.defaults`, `0.9`).
+    pub lnuc_div_l_zams_limit: f64,
+    /// What the rotation is relaxed to.
+    pub target: crate::relax_omega::OmegaTarget,
+    /// `num_steps_to_relax_rotation`.
+    pub num_steps: i64,
+    /// `relax_omega_max_yrs_dt`.
+    pub max_yrs_dt: f64,
+    /// `new_cumulative_energy_error` (erg), which the cumulative energy
+    /// error is set to after the relax when
+    /// `set_cumulative_energy_error_each_relax` (`relax.f90:4153-4154`);
+    /// `None` when that is off, which the intake refuses.
+    pub cumulative_energy_error: Option<f64>,
 }
 
 impl Default for RotationRun {
@@ -76,6 +103,7 @@ impl Default for RotationRun {
             omega_function_weight: 0.0,
             retry_fault: 0,
             st_follow: true,
+            near_zams: None,
         }
     }
 }
@@ -95,6 +123,10 @@ impl RotationRun {
         state: &mut State,
         c: &RotationControls,
     ) -> Result<(), String> {
+        if self.near_zams.is_some() {
+            // Rotation comes on after the step that reaches the limit.
+            return Ok(());
+        }
         if state.j_rot.is_some() {
             // A rotating start keeps its own `j_rot` (`read_model.f90:107-116`);
             // a uniform omega on top of it is not one of MESA's paths here.

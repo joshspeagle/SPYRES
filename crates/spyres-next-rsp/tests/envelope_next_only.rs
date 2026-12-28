@@ -5,9 +5,9 @@
 
 use std::time::Instant;
 
+mod common;
+
 use spyres_next_rsp::envelope::{build_envelope, EnvelopeModel};
-use spyres_next_rsp::micro::RspMicro;
-use spyres_next_rsp::params::RspParams;
 
 fn assert_positive_finite(name: &str, vals: &[f64]) {
     assert_eq!(vals.len(), 150, "{name}: len != 150");
@@ -52,8 +52,8 @@ fn assert_envelope_sane(env: &EnvelopeModel) {
 
 #[test]
 fn cepheid_envelope_next_only_cold_and_warm() {
-    let params = RspParams::cepheid_default();
-    let micro = RspMicro::cepheid_default().expect("RspMicro::cepheid_default");
+    let params = common::cepheid_params();
+    let micro = common::cepheid_micro();
 
     let t_cold = Instant::now();
     let env_cold = build_envelope(&params, &micro).expect("cold build");

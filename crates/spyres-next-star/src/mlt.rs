@@ -37,6 +37,9 @@
 
 use spyres_next_num::Real;
 
+use spyres_turb::thermohaline::get_d_thermohaline;
+pub use spyres_turb::thermohaline::{DrivingSpecies, ThermohalineOption};
+
 use crate::consts::{A_RAD, C_LIGHT, FOUR_PI, G};
 use crate::tdc::{cox, TdcControls, TdcError, TdcFace, TdcKernel, TdcStep};
 
@@ -82,9 +85,12 @@ pub struct LedouxMlt {
     pub alpha_semiconvection: f64,
     /// `semiconvection_option`.
     pub semiconvection: Semiconvection,
-    /// `thermohaline_coeff` (default 0) with `thermohaline_option =
-    /// 'Kippenhahn'`, the only option ported.
+    /// `thermohaline_coeff` (default 0).
     pub thermohaline_coeff: f64,
+    /// `thermohaline_option` (default `'Kippenhahn'`). The other two read
+    /// the face's hydrogen fraction and driving species
+    /// ([`FaceIn::thermo`]).
+    pub thermohaline: ThermohalineOption,
     /// `remove_small_D_limit` (cm^2 s^-1, default `1e-6`): a face with a
     /// smaller `D` is not mixed and takes the radiative gradient
     /// (`star/private/turb_support.f90:421-429`).
@@ -97,6 +103,7 @@ impl Default for LedouxMlt {
             alpha_semiconvection: 0.0,
             semiconvection: Semiconvection::GradTIsGradr,
             thermohaline_coeff: 0.0,
+            thermohaline: ThermohalineOption::Kippenhahn,
             remove_small_d_limit: 1e-6,
         }
     }
@@ -283,6 +290,85 @@ pub struct FaceIn<R> {
     /// Optional starspot tweak applied to the radiative gradient at this face
     /// (`star/private/starspots.f90:41-66`); `None` when inactive.
     pub starspot: Option<StarspotFace>,
+    /// The face's composition for thermohaline mixing other than
+    /// `'Kippenhahn'` ([`ThermoFace`]); `None` where the caller reads only
+    /// `grad_T`, which is the radiative gradient at a thermohaline face
+    /// whatever `D` is.
+    pub thermo: Option<ThermoFace>,
+}
+
+/// The composition MESA's thermohaline options other than `'Kippenhahn'`
+/// read at face `k` (`star/private/turb_support.f90:173-174`): the
+/// hydrogen fraction of cell `k` (MESA's `XH1 = xa(h1, k)`) and the
+/// species driving the inversion (`dominant_iso_for_thermohaline(k)`,
+/// [`thermo_faces`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ThermoFace {
+    /// Hydrogen mass fraction of the cell below the face.
+    pub xh1: f64,
+    /// Charge and mass number of the driving species.
+    pub species: DrivingSpecies,
+}
+
+/// [`ThermoFace`] of every face of a star with mass fractions `x`
+/// (species-major) of species with mass and charge numbers `az` (`(A,
+/// Z)`, state order), as MESA's `set_grads` picks the driving species
+/// (`star/private/hydro_vars.f90:1099-1117`): at face `k` in `2..nz - 2`
+/// the species with the largest `(x[k-2] + x[k-1] - x[k] - x[k+1]) (1 +
+/// Z) / A`, the first on ties; faces 0 and 1 take face 2's, the last two
+/// faces take face `nz - 3`'s.
+///
+/// # Errors
+///
+/// No species with `A = Z = 1` (MESA reads `xa(net_iso(ih1), k)`), fewer
+/// than five cells, or no species with a finite value at a face (MESA's
+/// `max_cid = 0`, which has no driving species).
+pub fn thermo_faces(
+    x: &spyres_next_engine::state::SpeciesMajor,
+    az: &[(f64, f64)],
+) -> Result<Vec<ThermoFace>, String> {
+    #[allow(clippy::float_cmp)]
+    let h1 = az.iter().position(|&(a, z)| a == 1.0 && z == 1.0).ok_or(
+        "thermohaline mixing other than 'Kippenhahn' reads h1, \
+                which the network lacks",
+    )?;
+    let nz = x.n_zones();
+    if nz < 5 {
+        return Err(format!(
+            "thermohaline driving species need five cells, the star has {nz}"
+        ));
+    }
+    let mut dom = vec![None; nz];
+    for (k, d) in dom.iter_mut().enumerate().take(nz - 2).skip(2) {
+        let mut max_val = -1e99;
+        for (j, &(a, z)) in az.iter().enumerate() {
+            let xs = x.species(j);
+            let val =
+                (xs[k - 2] + xs[k - 1] - xs[k] - xs[k + 1]) * (1.0 + z) / a;
+            if val > max_val {
+                max_val = val;
+                *d = Some(DrivingSpecies::new(z, a));
+            }
+        }
+    }
+    let (first, last) = (dom[2], dom[nz - 3]);
+    dom[0] = first;
+    dom[1] = first;
+    dom[nz - 2] = last;
+    dom[nz - 1] = last;
+    let xh = x.species(h1);
+    dom.iter()
+        .enumerate()
+        .map(|(k, d)| {
+            let species = d.ok_or_else(|| {
+                format!("no thermohaline driving species at face {k}")
+            })?;
+            Ok(ThermoFace {
+                xh1: xh[k],
+                species,
+            })
+        })
+        .collect()
 }
 
 /// User-configured starspot parameters (`do_starspots`, `fspot`, `xspot`;
@@ -361,6 +447,13 @@ impl<R> FaceIn<R> {
     #[must_use]
     pub fn with_starspot(self, starspot: Option<StarspotFace>) -> Self {
         Self { starspot, ..self }
+    }
+
+    /// The same inputs with the face's thermohaline composition
+    /// ([`FaceIn::thermo`]).
+    #[must_use]
+    pub fn with_thermo(self, thermo: Option<ThermoFace>) -> Self {
+        Self { thermo, ..self }
     }
 }
 
@@ -617,19 +710,44 @@ fn classify<R: Real>(
     let lam = c(conv.alpha) * o.h_p;
     if class == MixClass::None {
         if grad_l_comp < 0.0 {
-            // `set_thermohaline` with `'Kippenhahn'`
-            // (`turb/public/turb.f90:66-75`, `turb/private/
-            // thermohaline.f90:62-66`, `:91`): `D` from the values only,
-            // without derivatives (`D = D_thrm`, a real).
+            // `set_thermohaline` (`turb/public/turb.f90:66-75`,
+            // `turb/private/thermohaline.f90:52-101`): `D` from the values
+            // only, without derivatives (`D = D_thrm`, a real).
             let (ga, gr) = (f.grad_ad.val(), o.grad_rad.val());
-            let dgrad = if ga - gr > 1e-40 { ga - gr } else { 1e-40 };
             let (t, kap, rho, cp) =
                 (f.t.val(), f.kap.val(), f.rho.val(), f.cp.val());
-            let k_therm =
-                4.0 * A_RAD * C_LIGHT * (t * t * t) / (3.0 * kap * rho);
-            let d_thrm =
-                -3.0 * k_therm / (2.0 * rho * cp) * grad_l_comp / dgrad;
-            o.d_mix = c(led.thermohaline_coeff * d_thrm);
+            let d = match (led.thermohaline, f.thermo) {
+                (ThermohalineOption::Kippenhahn, _) => {
+                    // `thermohaline.f90:62-66`, `:91`.
+                    let dgrad = if ga - gr > 1e-40 { ga - gr } else { 1e-40 };
+                    let k_therm =
+                        4.0 * A_RAD * C_LIGHT * (t * t * t) / (3.0 * kap * rho);
+                    let d_thrm =
+                        -3.0 * k_therm / (2.0 * rho * cp) * grad_l_comp / dgrad;
+                    led.thermohaline_coeff * d_thrm
+                }
+                // The frozen engine's `get_D_thermohaline`
+                // (`thermohaline.f90:67-90`): Traxler et al. (2011) and
+                // Brown et al. (2013).
+                (opt, Some(th)) => get_d_thermohaline(
+                    opt,
+                    ga,
+                    gr,
+                    t,
+                    kap,
+                    rho,
+                    cp,
+                    grad_l_comp,
+                    th.species,
+                    th.xh1,
+                    led.thermohaline_coeff,
+                ),
+                // No composition: the small-`D` rule below leaves the face
+                // unmixed with `grad_T = grad_rad`, the thermohaline
+                // face's own `grad_T` ([`FaceIn::thermo`]).
+                (_, None) => f64::NAN,
+            };
+            o.d_mix = c(d);
             o.grad_t = o.grad_rad;
             o.y = o.grad_t - grad_l;
             o.v_c = ad_div(c(3.0) * o.d_mix, lam);
@@ -929,6 +1047,7 @@ mod tests {
             lum: c(lum),
             gradr_factor: 1.0,
             starspot: None,
+            thermo: None,
         }
     }
 
@@ -942,6 +1061,7 @@ mod tests {
             alpha_semiconvection: 0.0,
             semiconvection: super::Semiconvection::GradTIsGradr,
             thermohaline_coeff: 0.0,
+            thermohaline: super::ThermohalineOption::Kippenhahn,
             remove_small_d_limit: 1e-6,
         }),
         schwarzschild_small_d_limit: None,
@@ -1087,6 +1207,7 @@ mod tests {
             lum: c(3.8e33),
             gradr_factor: 1.0,
             starspot: None,
+            thermo: None,
         };
         let mut conv = Convection {
             alpha: 2.0,
@@ -1395,6 +1516,7 @@ mod tests {
             lum: d(x[1], 1),
             gradr_factor: 1.0,
             starspot: None,
+            thermo: None,
         };
         if cox_kernel {
             let (gr, hp) = super::gradr_hp(&f);

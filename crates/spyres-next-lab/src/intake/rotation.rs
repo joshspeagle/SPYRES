@@ -55,10 +55,11 @@
 use std::path::Path;
 
 use spyres_next_star::recipe::StarConfig;
+use spyres_next_star::relax_omega::OmegaTarget;
 use spyres_next_star::rotation::{RotationControls, StructureRotation};
 use spyres_next_star::rotation_coeffs::RotMixControls;
 use spyres_next_star::rotation_mass::JLostControls;
-use spyres_next_star::rotation_run::{RotationRun, UniformOmega};
+use spyres_next_star::rotation_run::{NearZams, RotationRun, UniformOmega};
 use spyres_next_star::winds::WindControls;
 use spyres_schema::ControlValue;
 
@@ -121,10 +122,15 @@ const CONTROLS: &[(&str, &str)] = &[
     ("d_gsf_factor", "mix_info.f90:1625-1634"),
     ("d_st_factor", "mix_info.f90:1625-1634"),
     ("d_visc_factor", "mix_info.f90:1675"),
-    ("smooth_d_st", "rotation_mix_info.f90"),
-    ("smooth_nu_st", "rotation_mix_info.f90"),
-    ("smooth_d_omega", "rotation_mix_info.f90:314"),
-    ("smooth_am_nu_rot", "mix_info.f90"),
+    ("smooth_d_dsi", "rotation_mix_info.f90:117"),
+    ("smooth_d_sh", "rotation_mix_info.f90:130"),
+    ("smooth_d_ssi", "rotation_mix_info.f90:143"),
+    ("smooth_d_es", "rotation_mix_info.f90:156"),
+    ("smooth_d_gsf", "rotation_mix_info.f90:171"),
+    ("smooth_d_st", "rotation_mix_info.f90:188"),
+    ("smooth_nu_st", "rotation_mix_info.f90:189"),
+    ("smooth_d_omega", "rotation_mix_info.f90:298-306"),
+    ("smooth_am_nu_rot", "mix_info.f90:1842-1848"),
     ("d_omega_mixing_rate", "rotation_mix_info.f90:308"),
     (
         "d_omega_mixing_across_convection_boundary",
@@ -265,6 +271,42 @@ const EVOLVED: &[(&str, &str, &str)] = &[
     ("star_job", "new_omega", "run_star_support.f90:2138-2148"),
     (
         "star_job",
+        "near_zams_relax_omega",
+        "run_star_support.f90:1029-1038, 752-757",
+    ),
+    (
+        "star_job",
+        "near_zams_relax_omega_div_omega_crit",
+        "run_star_support.f90:1040-1051, 752-757",
+    ),
+    (
+        "star_job",
+        "near_zams_relax_initial_surface_rotation_v",
+        "run_star_support.f90:1053-1064, 752-757",
+    ),
+    (
+        "star_job",
+        "new_omega_div_omega_crit",
+        "run_star_support.f90:1040-1051; relax.f90:1357-1362",
+    ),
+    (
+        "star_job",
+        "num_steps_to_relax_rotation",
+        "relax.f90:1273-1282, 1354-1356",
+    ),
+    ("star_job", "relax_omega_max_yrs_dt", "relax.f90:1292-1293"),
+    (
+        "star_job",
+        "set_cumulative_energy_error_each_relax",
+        "relax.f90:4153-4154",
+    ),
+    (
+        "star_job",
+        "new_cumulative_energy_error",
+        "relax.f90:4153-4154",
+    ),
+    (
+        "star_job",
         "set_surface_rotation_v",
         "run_star_support.f90:2150-2156",
     ),
@@ -320,6 +362,18 @@ const EVOLVED: &[(&str, &str, &str)] = &[
         "controls",
         "skip_rotation_in_convection_zones",
         "rotation_mix_info.f90",
+    ),
+    ("controls", "smooth_d_dsi", "rotation_mix_info.f90:117"),
+    ("controls", "smooth_d_sh", "rotation_mix_info.f90:130"),
+    ("controls", "smooth_d_ssi", "rotation_mix_info.f90:143"),
+    ("controls", "smooth_d_es", "rotation_mix_info.f90:156"),
+    ("controls", "smooth_d_gsf", "rotation_mix_info.f90:171"),
+    ("controls", "smooth_d_st", "rotation_mix_info.f90:188"),
+    ("controls", "smooth_nu_st", "rotation_mix_info.f90:189"),
+    (
+        "controls",
+        "smooth_d_omega",
+        "rotation_mix_info.f90:298-306",
     ),
     ("controls", "st_angsml", "rotation_mix_info.f90:151-209"),
     ("controls", "st_angsmt", "rotation_mix_info.f90:151-209"),
@@ -410,20 +464,8 @@ const EVOLVED: &[(&str, &str, &str)] = &[
 /// would otherwise pass as *not looked at yet*.
 const DEFAULT_OFF: &[(&str, &str)] = &[
     (
-        "smooth_d_st",
-        "no smoothing at its default 0 (rotation_mix_info.f90)",
-    ),
-    (
-        "smooth_nu_st",
-        "no smoothing at its default 0 (rotation_mix_info.f90)",
-    ),
-    (
-        "smooth_d_omega",
-        "no smoothing at its default 0 (rotation_mix_info.f90:314)",
-    ),
-    (
         "smooth_am_nu_rot",
-        "no smoothing at its default 0 (mix_info.f90)",
+        "no smoothing at its default 0 (mix_info.f90:1842-1848)",
     ),
     (
         "surf_omega_div_omega_crit_limit",
@@ -477,6 +519,19 @@ const NEAR_ZAMS: &[(&str, bool, &str, &str)] = &[
     ),
 ];
 
+/// The `star_job` members of [`EVOLVED`] that only the near-ZAMS start
+/// reads ([`near_zams_start`]).
+const NEAR_ZAMS_ONLY: &[&str] = &[
+    "near_zams_relax_omega",
+    "near_zams_relax_omega_div_omega_crit",
+    "near_zams_relax_initial_surface_rotation_v",
+    "new_omega_div_omega_crit",
+    "num_steps_to_relax_rotation",
+    "relax_omega_max_yrs_dt",
+    "set_cumulative_energy_error_each_relax",
+    "new_cumulative_energy_error",
+];
+
 /// Routines of the star library through which extras turn rotation on or
 /// act on it.
 const EXTRAS_CALLS: &[&str] = &[
@@ -514,6 +569,61 @@ pub fn triggers(v: &dyn Values) -> Vec<String> {
     on
 }
 
+/// The first armed near-ZAMS switch of [`NEAR_ZAMS`], in MESA's
+/// `else if` order (`run_star_support.f90:996-1066`), with its target's
+/// value: only that one acts.
+fn near_zams_armed(
+    v: &dyn Values,
+) -> Option<(&'static str, bool, &'static str, &'static str, f64)> {
+    NEAR_ZAMS.iter().find_map(|&(switch, steps, target, at)| {
+        let armed = if steps {
+            number(v, switch) > 0.0
+        } else {
+            flag(v, switch)
+        };
+        let x = number(v, target);
+        (armed && x != 0.0).then_some((switch, steps, target, at, x))
+    })
+}
+
+/// The near-ZAMS rotation start the engine runs, when the case asks for
+/// one of the three relaxations (`near_zams_relax_*`,
+/// `run_star_support.f90:1029-1064`) and nothing turns rotation on from
+/// the start (the switch acts only while `rotation_flag` is off, `:754`):
+/// the switch, where MESA reads it, and the target.
+fn near_zams_start(
+    v: &dyn Values,
+) -> Option<(&'static str, &'static str, OmegaTarget)> {
+    if !flag_triggers(v).is_empty() {
+        return None;
+    }
+    let (switch, steps, _, at, x) = near_zams_armed(v)?;
+    if steps {
+        return None;
+    }
+    let target = match switch {
+        "near_zams_relax_omega" => OmegaTarget::Omega(x),
+        "near_zams_relax_omega_div_omega_crit" => {
+            OmegaTarget::OmegaDivOmegaCrit(x)
+        }
+        _ => OmegaTarget::SurfaceV(x),
+    };
+    Some((switch, at, target))
+}
+
+/// What turns on the rotation the engine evolves: the flag triggers, or
+/// the near-ZAMS start.
+fn evolved_triggers(v: &dyn Values) -> Vec<String> {
+    let mut on = flag_triggers(v);
+    if let Some((switch, at, target)) = near_zams_start(v) {
+        on.push(format!(
+            "{switch} ({target:?}), after the first step that reaches \
+             Lnuc_div_L_zams_limit (run_star_support.f90:{at}, 752-757)"
+        ));
+    }
+    on
+}
+
 /// The triggers that only switch the flag on:
 /// `change_rotation_flag` or `change_initial_rotation_flag` with
 /// `new_rotation_flag` (`run_star_support.f90:2131-2134`).
@@ -535,16 +645,12 @@ fn flag_triggers(v: &dyn Values) -> Vec<String> {
 /// hook, a rotation call in the extras.
 fn other_triggers(v: &dyn Values) -> Vec<String> {
     let mut on = Vec::new();
-    for (switch, steps, target, at) in NEAR_ZAMS {
-        let armed = if *steps {
-            number(v, switch) > 0.0
-        } else {
-            flag(v, switch)
-        };
-        if armed && number(v, target) != 0.0 {
+    // Only the first armed switch acts; the engine runs it when it is a
+    // relaxation and rotation is otherwise off ([`near_zams_start`]).
+    if near_zams_start(v).is_none() {
+        if let Some((switch, _, target, at, x)) = near_zams_armed(v) {
             on.push(format!(
-                "{switch} with {target} = {} (run_star_support.f90:{at})",
-                number(v, target)
+                "{switch} with {target} = {x} (run_star_support.f90:{at})"
             ));
         }
     }
@@ -642,7 +748,7 @@ fn zero_ok(group: &str, name: &str) -> bool {
 /// everywhere ([`zero_rotation`]).
 #[must_use]
 pub fn evolved(v: &dyn Values) -> bool {
-    !flag_triggers(v).is_empty()
+    !evolved_triggers(v).is_empty()
         && other_triggers(v).is_empty()
         && !zero_rotation(v)
 }
@@ -661,12 +767,57 @@ fn ctl_real(v: &dyn Values, name: &str, default: f64) -> f64 {
     }
 }
 
+/// An integer `&controls` member, or `0` (MESA's default for the
+/// `smooth_*` widths) when it is not an integer.
+fn ctl_int(v: &dyn Values, name: &str) -> i64 {
+    match ctl(v, name) {
+        Some(ControlValue::Integer(i)) => i,
+        _ => 0,
+    }
+}
+
+/// An integer `&star_job` member, or `default` when it is not an integer.
+fn job_int(v: &dyn Values, name: &str, default: i64) -> i64 {
+    match v.get("star_job", name, 1) {
+        Some(ControlValue::Integer(i)) => i,
+        _ => default,
+    }
+}
+
+/// A real `&star_job` member, or `default` when it is not a number.
+#[allow(clippy::cast_precision_loss)]
+fn job_real(v: &dyn Values, name: &str, default: f64) -> f64 {
+    match v.get("star_job", name, 1) {
+        Some(ControlValue::Float(x)) => x,
+        Some(ControlValue::Integer(i)) => i as f64,
+        _ => default,
+    }
+}
+
+/// `set_cumulative_energy_error_each_relax` (default `.true.`,
+/// `star_job.defaults:2374`).
+fn each_relax(v: &dyn Values) -> bool {
+    !matches!(
+        v.get("star_job", "set_cumulative_energy_error_each_relax", 1),
+        Some(ControlValue::Logical(false))
+    )
+}
+
 /// A logical `&controls` member, or `default` when it is not logical.
 fn ctl_flag(v: &dyn Values, name: &str, default: bool) -> bool {
     match ctl(v, name) {
         Some(ControlValue::Logical(b)) => b,
         _ => default,
     }
+}
+
+/// `am_nu_rot_flag` as `star_job` sets it: `change_am_nu_rot_flag` or
+/// `change_initial_am_nu_rot_flag` with `new_am_nu_rot_flag`
+/// (`run_star_support.f90`, `star_job.defaults:1818-1824`).
+fn am_nu_rot_flag(v: &dyn Values) -> bool {
+    (flag(v, "change_am_nu_rot_flag")
+        || flag(v, "change_initial_am_nu_rot_flag"))
+        && flag(v, "new_am_nu_rot_flag")
 }
 
 /// The rotational wind boost's controls (`winds.f90:412-476`) from the
@@ -788,6 +939,16 @@ pub fn run_settings(
             d.d_mix_rotation_min_tau_full_off,
         ),
         // At its default (off); set, the table refuses it.
+        smooth: spyres_next_star::rotation_coeffs::RotSmooth {
+            d_dsi: ctl_int(v, "smooth_d_dsi"),
+            d_sh: ctl_int(v, "smooth_d_sh"),
+            d_ssi: ctl_int(v, "smooth_d_ssi"),
+            d_es: ctl_int(v, "smooth_d_es"),
+            d_gsf: ctl_int(v, "smooth_d_gsf"),
+            d_st: ctl_int(v, "smooth_d_st"),
+            nu_st: ctl_int(v, "smooth_nu_st"),
+            d_omega: ctl_int(v, "smooth_d_omega"),
+        },
         stop_for_bad_nums: d.stop_for_bad_nums,
     };
     // Each switch that is on replaces the last uniform omega, in MESA's
@@ -820,6 +981,14 @@ pub fn run_settings(
         ),
         retry_fault: 0,
         st_follow: true,
+        near_zams: near_zams_start(v).map(|(_, _, target)| NearZams {
+            lnuc_div_l_zams_limit: r("lnuc_div_l_zams_limit", 0.9),
+            target,
+            num_steps: job_int(v, "num_steps_to_relax_rotation", 100),
+            max_yrs_dt: job_real(v, "relax_omega_max_yrs_dt", 1e9),
+            cumulative_energy_error: each_relax(v)
+                .then(|| job_real(v, "new_cumulative_energy_error", 0.0)),
+        }),
     };
     (structure, j_lost, run)
 }
@@ -851,12 +1020,30 @@ pub(crate) fn classify(
     v: &dyn Values,
     cfg: &mut StarConfig,
 ) -> Option<Class> {
-    let honoured = evolved_at(group, name);
+    // The near-ZAMS settings are honoured only where the engine runs
+    // that start; elsewhere nothing it ports reads them.
+    let honoured = evolved_at(group, name).filter(|_| {
+        !(group == "star_job" && NEAR_ZAMS_ONLY.contains(&name))
+            || near_zams_start(v).is_some()
+    });
     let only = rotation_only(group, name);
     if honoured.is_none() && only.is_none() {
         return None;
     }
     if evolved(v) {
+        if honoured.is_some()
+            && name == "set_cumulative_energy_error_each_relax"
+            && !each_relax(v)
+        {
+            return Some(Class::Refused {
+                key: name.to_owned(),
+                why: "with a near-ZAMS rotation start the engine sets the \
+                      cumulative energy error after the relax \
+                      (relax.f90:4153-4154); it does not add up the relax's \
+                      own steps, which .false. asks for"
+                    .to_owned(),
+            });
+        }
         if let Some(at) = honoured {
             if cfg.rotation_run.is_none() {
                 let (structure, j_lost, run) = run_settings(v);
@@ -866,7 +1053,7 @@ pub(crate) fn classify(
             }
             return Some(Class::Honoured(format!(
                 "rotation evolved, which the case turns on: {} ({at})",
-                flag_triggers(v).join("; ")
+                evolved_triggers(v).join("; ")
             )));
         }
         if v.at_default(group, name, 1) {
@@ -885,6 +1072,16 @@ pub(crate) fn classify(
                     ),
                 },
             });
+        }
+        if group == "controls"
+            && name == "smooth_am_nu_rot"
+            && !am_nu_rot_flag(v)
+        {
+            return Some(Class::InertByCase(
+                "read only with am_nu_rot_flag (mix_info.f90:1814, \
+                 1842-1848), which the case leaves off"
+                    .to_owned(),
+            ));
         }
         let what = am_source(v, group, name).unwrap_or_else(|| {
             format!("acts with rotation ({})", only.unwrap_or("rotation"))

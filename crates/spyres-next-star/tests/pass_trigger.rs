@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The swing trigger on the corrector pass (`#2226`,
-//! `CorrectorPass::Triggered`, the default): a run whose central
+//! `CorrectorPass::Triggered`): a run whose central
 //! temperature does not swing takes the same steps, bit for bit, as a run
 //! with the pass off.
 //!
@@ -82,9 +82,12 @@ fn run(cfg: &StarConfig, steps: usize) -> (Vec<u64>, Vec<u64>) {
 }
 
 #[test]
-fn the_trigger_is_the_default_and_without_a_swing_changes_no_bit() {
-    let on = StarConfig::new("basic.net", 0.02, 1.89);
-    assert_eq!(on.corrector, CorrectorPass::Triggered(PASS_TRIGGER_LAMBDA));
+fn the_pass_on_every_try_is_the_default_and_the_trigger_without_a_swing_changes_no_bit(
+) {
+    let default = StarConfig::new("basic.net", 0.02, 1.89);
+    assert_eq!(default.corrector, CorrectorPass::HeldD);
+    let mut on = default.clone();
+    on.corrector = CorrectorPass::Triggered(PASS_TRIGGER_LAMBDA);
     let mut off = on.clone();
     off.corrector = CorrectorPass::Off;
     let (dt_on, s_on) = run(&on, 8);
@@ -104,6 +107,7 @@ fn the_trigger_is_the_default_and_without_a_swing_changes_no_bit() {
 #[test]
 fn a_pass_the_trigger_does_not_run_leaves_the_convective_boundaries_alone() {
     let mut on = StarConfig::new("basic.net", 0.02, 1.89);
+    on.corrector = CorrectorPass::Triggered(PASS_TRIGGER_LAMBDA);
     on.remesh = true;
     let plain = on.clone();
     on.mesh_conv_bdy = Some(ConvBdyFunction {
@@ -120,4 +124,45 @@ fn a_pass_the_trigger_does_not_run_leaves_the_convective_boundaries_alone() {
     // The mesh function acts on this star: the comparison can fail.
     let (_, s_plain) = run(&plain, 8);
     assert!(s_plain != s_off, "the boundaries changed nothing");
+}
+
+/// The local-error estimates take the last estimate as the last step's, so
+/// a second pass in the same step is refused with them, whichever form it
+/// has (`#2226`).
+#[test]
+fn local_error_estimates_refuse_a_second_pass() {
+    let species = nuclides(&species_of_net("basic.net").expect("species"));
+    let settings = |time, burn, corrector| {
+        let mut cfg = StarConfig::new("basic.net", 0.02, 1.89);
+        cfg.time_lte = time;
+        cfg.burn_lte = burn;
+        cfg.corrector = corrector;
+        cfg.engine_settings(species.clone())
+    };
+    for pass in [
+        CorrectorPass::HeldD,
+        CorrectorPass::Triggered(PASS_TRIGGER_LAMBDA),
+    ] {
+        for (time, burn) in [(true, false), (false, true)] {
+            let e = settings(time, burn, pass).expect_err("refused");
+            assert!(e.to_string().contains("local-error"), "{e}");
+        }
+        assert!(settings(false, false, pass).is_ok());
+    }
+    assert!(settings(true, true, CorrectorPass::Off).is_ok());
+}
+
+/// Without burning and mixing the second composition solve leaves every
+/// mass fraction as the first did, so the first structure solve stands: the
+/// run takes the steps of one without a second pass, bit for bit. (On a cold
+/// planet the repeated solve failed at every step size.)
+#[test]
+fn a_second_pass_that_leaves_the_composition_alone_changes_no_bit() {
+    let mut every = StarConfig::new("basic.net", 0.02, 1.89);
+    every.burn_composition = false;
+    every.mix_composition = false;
+    every.corrector = CorrectorPass::HeldD;
+    let mut off = every.clone();
+    off.corrector = CorrectorPass::Off;
+    assert_eq!(run(&every, 4), run(&off, 4));
 }

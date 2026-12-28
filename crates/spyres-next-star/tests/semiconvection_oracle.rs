@@ -63,6 +63,7 @@ fn face(t: f64, rho: f64, kap: f64, grad_rad: f64) -> FaceIn<P> {
         lum: c(lum),
         gradr_factor: 1.0,
         starspot: None,
+        thermo: None,
     }
 }
 
@@ -123,6 +124,7 @@ fn semiconvection_matches_the_frozen_routine_bit_for_bit() {
                         alpha_semiconvection: alpha_sc,
                         semiconvection: option,
                         thermohaline_coeff: 0.0,
+                        thermohaline: spyres_next_star::mlt::ThermohalineOption::Kippenhahn,
                         remove_small_d_limit: LIMIT,
                     };
                     let (o, class) = mlt_criterion(&f, &conv(led), glc);
@@ -204,6 +206,8 @@ fn thermohaline_matches_the_frozen_routine_bit_for_bit() {
                     alpha_semiconvection: 0.0,
                     semiconvection: Semiconvection::GradTIsGradr,
                     thermohaline_coeff: coeff,
+                    thermohaline:
+                        spyres_next_star::mlt::ThermohalineOption::Kippenhahn,
                     remove_small_d_limit: LIMIT,
                 };
                 let (o, class) = mlt_criterion(&f, &conv(led), glc);
@@ -273,6 +277,7 @@ fn face_of<R: Real>(x: &[f64; NV], var: impl Fn(f64, usize) -> R) -> FaceIn<R> {
         lum: var(x[6], 6),
         gradr_factor: 1.0,
         starspot: None,
+        thermo: None,
     }
 }
 
@@ -297,6 +302,8 @@ fn semiconvective_partials_match_finite_differences() {
                     alpha_semiconvection: alpha_sc,
                     semiconvection: option,
                     thermohaline_coeff: 0.0,
+                    thermohaline:
+                        spyres_next_star::mlt::ThermohalineOption::Kippenhahn,
                     remove_small_d_limit: LIMIT,
                 };
                 let c = conv(led);

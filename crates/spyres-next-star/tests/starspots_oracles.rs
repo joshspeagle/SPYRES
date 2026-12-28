@@ -92,6 +92,7 @@ fn starspot_tweak_gradr_matches_mesa_formula_and_lnp_partial() {
         lum: D2::cst(lum_0),
         gradr_factor: 1.0,
         starspot: None,
+        thermo: None,
     };
     let face_on = face_off.with_starspot(Some(sp));
     let conv = Convection {

@@ -5,9 +5,9 @@
 
 use std::time::Instant;
 
+mod common;
+
 use spyres_next_rsp::envelope::build_envelope;
-use spyres_next_rsp::micro::RspMicro;
-use spyres_next_rsp::params::RspParams;
 use spyres_star::rsp::build::build_rsp_envelope_model;
 use spyres_star::{StarControls, StarJobControls};
 
@@ -24,8 +24,8 @@ fn assert_rel(name: &str, got: f64, want: f64) {
 
 #[test]
 fn cepheid_envelope_matches_frozen_build_rsp_envelope_model() {
-    let params = RspParams::cepheid_default();
-    let micro = RspMicro::cepheid_default().expect("RspMicro::cepheid_default");
+    let params = common::cepheid_params();
+    let micro = common::cepheid_micro();
 
     let t0 = Instant::now();
     let env = build_envelope(&params, &micro).expect("next build_envelope");

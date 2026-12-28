@@ -22,6 +22,7 @@ mod pulses;
 mod redo;
 mod rotation;
 mod rsp;
+mod rsp_crossing;
 mod stops;
 mod t_tau_gradr;
 
@@ -38,6 +39,7 @@ pub use pulses::{C13Pocket, ONE_PULSE, THIRD_PULSE};
 pub use redo::CheckRedo;
 pub use rotation::{conserve_j_check, ConserveAngularMomentum};
 pub use rsp::{RspCase, RspVerdict};
+pub use rsp_crossing::{pchip_eval, RspCheck2ndCrossing, RSP_CHECK_2ND_DECL};
 pub use stops::{
     has_ignited, rcrb_nzhi, signed_log, wd_aic_test, CburnInward,
     CepheidBlueLoop, InertPartStop, NovaBurst, RcrbStar, ShockStop, WdAic,
@@ -65,6 +67,9 @@ pub fn hooks_for(
 ) -> Result<Option<Box<dyn StarHooks>>, String> {
     if let Some(h) = stops::for_case(case, values)? {
         return Ok(Some(h));
+    }
+    if case == "rsp_check_2nd_crossing" {
+        return Ok(Some(Box::new(RspCheck2ndCrossing::from_values(values)?)));
     }
     if let Some(h) = rsp::for_case(case, values)? {
         return Ok(Some(h));
@@ -94,7 +99,7 @@ pub fn hooks_for(
 }
 
 /// The cases with hooks that run, by test-suite directory name.
-pub const HOOKED: [&str; 24] = [
+pub const HOOKED: [&str; 26] = [
     "c13_pocket",
     "hse_riemann",
     "wd_aic",
@@ -116,9 +121,11 @@ pub const HOOKED: [&str; 24] = [
     "rsp_Cepheid_6M",
     "rsp_RR_Lyrae",
     "rsp_Delta_Scuti",
+    "rsp_BLAP",
     "rsp_Type_II_Cepheid",
     "check_pulse_atm",
     "rsp_save_and_load_file",
+    "rsp_check_2nd_crossing",
 ];
 
 struct Unset;

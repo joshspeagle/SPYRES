@@ -28,7 +28,7 @@ use crate::error::ToyError as StarError;
 use crate::ledoux_term::WindowedTerm;
 use crate::mixing::face_profile_with;
 use crate::mlt::{Convection, MltOption};
-use crate::physics::{abar_zbar, face_mixing, thermo_batch, CellData};
+use crate::physics::{abar_zbar, face_mixing_thermo, thermo_batch, CellData};
 use crate::recipe::{StarConfig, StarRecipe};
 use crate::remesh::{PlanInputs, RemapRecord};
 use crate::rowmicro::{row_micro, RowMicro, ShiftStats};
@@ -1266,6 +1266,24 @@ impl HistoryRow {
         let mut term = ledoux
             .filter(|_| speeds.is_none())
             .map(|(eos, sm)| WindowedTerm::<Exact>::new(state, d, eos, sm));
+        // The face composition of the thermohaline options other than
+        // `'Kippenhahn'`, as the mixing reads it.
+        let thermo = match conv.criterion {
+            crate::mlt::Criterion::Ledoux(l)
+                if l.thermohaline
+                    != crate::mlt::ThermohalineOption::Kippenhahn =>
+            {
+                let az: Vec<(f64, f64)> = species
+                    .a()
+                    .iter()
+                    .copied()
+                    .zip(species.z().iter().copied())
+                    .collect();
+                crate::mlt::thermo_faces(&state.x, &az)
+                    .map_err(StarError::Model)?
+            }
+            _ => Vec::new(),
+        };
         let row = Self::of_walks(
             species,
             state,
@@ -1283,7 +1301,7 @@ impl HistoryRow {
                     }
                     None => 0.0,
                 };
-                let (_, f, _) = face_mixing(
+                let (_, f, _) = face_mixing_thermo(
                     &cells.plain::<Exact>(k - 1),
                     &cells.plain::<Exact>(k),
                     state.dm[k - 1],
@@ -1291,8 +1309,11 @@ impl HistoryRow {
                     m[k],
                     conv,
                     glc,
+                    None,
                     1.0,
-                );
+                    thermo.get(k).copied(),
+                )
+                .map_err(|e| StarError::Model(format!("{e:?}")))?;
                 Ok::<_, StarError>(f.d_mix.val() > 0.0)
             },
         )?;
@@ -1504,7 +1525,20 @@ pub fn render_history(
     line(&mut s, &mut header.iter().map(|(k, _)| (*k).to_owned()));
     line(&mut s, &mut header.iter().map(|(_, v)| format!("\"{v}\"")));
     s.push('\n');
-    let first = rows.first();
+    let columns = history_columns(rows.first());
+    line(&mut s, &mut (1..=columns.len()).map(|i| i.to_string()));
+    line(&mut s, &mut columns.iter().map(|c| (*c).to_owned()));
+    for r in rows {
+        line(&mut s, &mut r.values().into_iter());
+    }
+    s
+}
+
+/// The columns [`render_history`] writes for a history whose first row
+/// is `first`: [`COLUMNS`], then the end-of-step convective boundaries
+/// and the `conv_mx` columns when the rows carry them.
+#[must_use]
+pub fn history_columns(first: Option<&HistoryRow>) -> Vec<&'static str> {
     let extra = [
         first
             .and_then(|r| r.mass_conv_core_end)
@@ -1521,18 +1555,12 @@ pub fn render_history(
             "conv_mx2_bot",
         ]
     });
-    let columns: Vec<&str> = COLUMNS
+    COLUMNS
         .iter()
         .copied()
         .chain(extra.into_iter().flatten())
         .chain(conv_mx.into_iter().flatten())
-        .collect();
-    line(&mut s, &mut (1..=columns.len()).map(|i| i.to_string()));
-    line(&mut s, &mut columns.iter().map(|c| (*c).to_owned()));
-    for r in rows {
-        line(&mut s, &mut r.values().into_iter());
-    }
-    s
+        .collect()
 }
 
 /// Per-step record of the run.
@@ -1540,6 +1568,10 @@ pub fn render_history(
 pub struct StepRecord {
     /// Model number after the step.
     pub model: u64,
+    /// The network changed before this step
+    /// ([`crate::extend_net::ExtendNet::successor`] of the last one;
+    /// [`RunOutput::net_changes`]).
+    pub net_changed: bool,
     /// Step (s).
     pub dt: f64,
     /// Wall time of the step (s).
@@ -1711,6 +1743,10 @@ pub enum StopKind {
     EngineError,
     /// Any other `StepOutcome::Terminated` or non-`max_steps` stop.
     OtherTermination,
+    /// A state without rotation reached [`StarConfig::near_zams_rotation`]
+    /// on an accepted step that nothing else ended: the caller turns
+    /// rotation on and runs on (`run_star_support.f90:752-757`).
+    NearZamsRotation,
 }
 
 /// What a run produced.
@@ -1738,6 +1774,8 @@ pub struct RunOutput {
     /// The missing feature whose condition stopped the run
     /// ([`crate::not_reached`]); the run did not finish what the case asks.
     pub not_reached: Option<crate::not_reached::NotReached>,
+    /// The network changes of the run ([`crate::extend_net`]), in order.
+    pub net_changes: Vec<crate::extend_net::NetChange>,
     /// Final state.
     pub final_state: State,
     /// Wall time of the evolution (s).
@@ -1773,6 +1811,124 @@ pub struct RunOutput {
     /// Why end-of-run `brunt_N2_composition_term` was skipped, when an
     /// error occurred; the finished run itself is preserved.
     pub brunt_n2_comp_err: Option<String>,
+}
+
+/// What a run that goes on after a relax takes from the run before it
+/// (lab, `#2225`), set in [`StarConfig::continued`] by the caller that
+/// joins the two ([`RunOutput::append`]).
+///
+/// What crosses the join of a near-ZAMS rotation start
+/// (`do_internal_evolve`, `relax.f90:3905-4286`, then
+/// `run_star_support.f90:752-757`), item by item:
+/// - model number and age: the relax puts them back (`restore_stuff`,
+///   `relax.f90:4223-4226`); [`crate::relax::relax`] does.
+/// - the first step: `dt_next` as before the relax (`relax.f90:4235`,
+///   saved before `before_evolve`); `dt` and `dt_old` zeroed and
+///   `timestep_hold = -100` (`:4155-4157`), so the step controller has no
+///   memory: the next run's fresh engine has none either.
+/// - `mstar_dot_old`: the last relax step's rate, `0` with the winds off
+///   (`turn_off_winds`, `:3895-3903`); the next run starts from `0`.
+/// - retries: `num_retries` as before the relax (`:4222`); carried here
+///   as [`Continued::run_retries`] for `max_number_retries`.
+/// - the cumulative energy error: set to `new_cumulative_energy_error`
+///   when `set_cumulative_energy_error_each_relax` (default, `:4153-4154`;
+///   the intake refuses `.false.`, which would add the relax's own steps,
+///   `evolve.f90:1360-1363`); [`Continued::cumulative_energy_error`].
+/// - the "old" values of the step limits: taken from the relaxed model at
+///   the next step's start (`set_start_of_step_info`), as a fresh run
+///   takes them from its start.
+/// - the Spruit-Tayler time smoothing: `have_ST_start_info = .false.`
+///   (`:4143`): no anchor from before the relax.
+/// - the case hooks: `extras_startup` and `extras_after_evolve` once for
+///   the joined run (`run_star_support.f90`); the hooks see no relax
+///   model (`do_internal_evolve` calls only the relax's own
+///   `check_model`).
+/// - stops: none keeps a value from an earlier step; the next run builds
+///   them anew.
+/// - the lab's predicted starting guess of the solve ([`crate::recipe::Guess::Predict`],
+///   the lab default) extrapolates the two last accepted states; the next
+///   run starts without them, as MESA's solve, which starts from the step's
+///   start state ([`crate::recipe::Guess::Start`]), never has them.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Continued {
+    /// Retries over the run so far, for `max_number_retries`.
+    pub run_retries: u64,
+    /// MESA's `cumulative_energy_error` (erg) the next run starts from.
+    pub cumulative_energy_error: f64,
+}
+
+impl RunOutput {
+    /// The run that `self` ended with [`StopKind::NearZamsRotation`]
+    /// continued by `next`, which starts from the relaxed state with no
+    /// history row of its own start (`next.history[0]` is dropped: the
+    /// relax restores the age and model number of `self`'s last row).
+    /// Counters add; the stop, the final state, the ending and the end
+    /// profile are `next`'s; the startup is `self`'s.
+    #[must_use]
+    pub fn append(mut self, next: Self) -> Self {
+        let Self {
+            history,
+            steps,
+            work,
+            wasted,
+            retries,
+            split_fallback,
+            stop_kind,
+            stop,
+            not_reached,
+            final_state,
+            wall_s,
+            moved_cells,
+            startup: _,
+            redos,
+            hook_redos,
+            eval_backoffs,
+            second_attempts,
+            ending,
+            smooth_blur_bypassed,
+            brunt_n2_comp,
+            brunt_n2_comp_err,
+            net_changes,
+        } = next;
+        self.history.extend(history.into_iter().skip(1));
+        self.steps.extend(steps);
+        self.net_changes.extend(net_changes);
+        self.work.accumulate(&work);
+        self.wasted.accumulate(&wasted);
+        let spyres_next_engine::engine::RetryCounts {
+            budget,
+            solve,
+            evaluation,
+            event,
+            hook,
+            limit,
+        } = retries;
+        let r = &mut self.retries;
+        r.budget += budget;
+        r.solve += solve;
+        r.evaluation += evaluation;
+        r.event += event;
+        r.hook += hook;
+        r.limit += limit;
+        self.split_fallback.0 += split_fallback.0;
+        self.split_fallback.1 += split_fallback.1;
+        self.stop_kind = stop_kind;
+        self.stop = stop;
+        self.not_reached = not_reached;
+        self.final_state = final_state;
+        self.wall_s += wall_s;
+        self.moved_cells += moved_cells;
+        self.redos += redos;
+        self.hook_redos += hook_redos;
+        self.eval_backoffs += eval_backoffs;
+        self.second_attempts.0 += second_attempts.0;
+        self.second_attempts.1 += second_attempts.1;
+        self.ending = ending;
+        self.smooth_blur_bypassed |= smooth_blur_bypassed;
+        self.brunt_n2_comp = brunt_n2_comp;
+        self.brunt_n2_comp_err = brunt_n2_comp_err;
+        self
+    }
 }
 
 /// The work before a run's first step (`#2225`): the microphysics built
@@ -3167,6 +3323,165 @@ fn star_engine(
     Ok((engine, handles, budgeted))
 }
 
+/// The counters of engines a network change replaced
+/// ([`crate::extend_net`]), added to the last engine's in
+/// [`RunOutput`].
+#[derive(Debug, Default)]
+struct Retired {
+    work: CostCounters,
+    wasted: CostCounters,
+    retries: spyres_next_engine::engine::RetryCounts,
+    split_fallback: (u64, u64),
+    moved_cells: u64,
+    eval_backoffs: u64,
+    second_attempts: (u64, u64),
+}
+
+/// `a + b`, field by field.
+fn add_work(a: &CostCounters, b: &CostCounters) -> CostCounters {
+    CostCounters {
+        steps: a.steps + b.steps,
+        tries: a.tries + b.tries,
+        iterations: a.iterations + b.iterations,
+        zone_iterations: a.zone_iterations + b.zone_iterations,
+        residuals: a.residuals + b.residuals,
+        jacobians: a.jacobians + b.jacobians,
+        factorizations: a.factorizations + b.factorizations,
+        solves: a.solves + b.solves,
+        provider_zones: a.provider_zones + b.provider_zones,
+        burn_substeps: a.burn_substeps + b.burn_substeps,
+    }
+}
+
+impl Retired {
+    /// Adds the counters of `engine` (with the operator split of its
+    /// mesh, `split`), which is being replaced.
+    fn add(
+        &mut self,
+        engine: &StarEngine,
+        split: Option<&crate::opsplit::SharedOpSplit>,
+    ) {
+        self.work = add_work(&self.work, engine.work());
+        self.wasted = add_work(&self.wasted, engine.wasted_work());
+        let (r, e) = (&mut self.retries, engine.retries());
+        r.budget += e.budget;
+        r.solve += e.solve;
+        r.evaluation += e.evaluation;
+        r.event += e.event;
+        r.hook += e.hook;
+        r.limit += e.limit;
+        let f = split.map_or((0, 0), |o| o.fallback_totals());
+        self.split_fallback.0 += f.0;
+        self.split_fallback.1 += f.1;
+        self.moved_cells += engine.moved_cells();
+        self.eval_backoffs += engine.eval_backoffs();
+        let a = engine.second_attempts();
+        self.second_attempts.0 += a.0;
+        self.second_attempts.1 += a.1;
+    }
+}
+
+/// The components whose internal state does not depend on the network,
+/// carried from the old engine to the new one when the network changes
+/// ([`carry_components`]): the structure's BDF carry and excess gates,
+/// MESA's timestep limits (`dt_old`, `timestep_hold`,
+/// `model_number_for_last_retry`, the old burning powers) and the step
+/// schedule. MESA's `change_net` keeps all of these
+/// (`adjust_xyz.f90:73-200` reallocates only the arrays by species). The
+/// others (the composition solve's history, the predictor, the remesh's
+/// held plan inputs, which MESA also drops with
+/// `prev_mesh_species_or_nvar_hydro_changed`) start empty.
+const NET_FREE_COMPONENTS: [&str; 3] = [
+    "star-structure",
+    "mesa-limits (lab)",
+    "star-controller (schedule, then error control)",
+];
+
+/// Puts the state of the [`NET_FREE_COMPONENTS`] of `old`, the old
+/// engine's snapshot, into the new `engine`.
+///
+/// # Errors
+///
+/// A component that refuses its old state.
+fn carry_components(
+    engine: &mut StarEngine,
+    old: &spyres_next_engine::engine::EngineSnapshot,
+) -> Result<(), StarError> {
+    let mut snap = engine.snapshot();
+    for (name, data) in &mut snap.components {
+        if NET_FREE_COMPONENTS.contains(name) {
+            if let Some((_, d)) = old.components.iter().find(|c| c.0 == *name) {
+                data.clone_from(d);
+            }
+        }
+    }
+    engine.restore(&snap)?;
+    Ok(())
+}
+
+/// The atmosphere's microphysics for a hook's pulsation data
+/// ([`crate::pulse_atm`]), on the species of `micro`: built again when the
+/// network changes.
+fn hook_atm_micro(
+    cfg: &StarConfig,
+    micro: &Micro,
+) -> Option<crate::surface_solve::AtmMicro> {
+    cfg.surface.t_tau()?;
+    let fast = micro.eos.fast()?.clone();
+    Some(crate::surface_solve::AtmMicro::new(fast, micro.kap.clone()))
+}
+
+/// MESA's `change_net` on the accepted `state` (network of `cfg`,
+/// microphysics `micro`, its evaluation `derived`) to the network of
+/// `new_cfg` (`run_star_support.f90:1854-1883`,
+/// `adjust_xyz.f90:73-243`): the new network's microphysics, the state
+/// with its mass fractions on the new species
+/// ([`crate::extend_net::change_net_abundances`]) and the next step cut
+/// to a fifth (`s% dt_next = s% dt_next/5`, `:1879`), and the record of
+/// the change.
+///
+/// # Errors
+///
+/// The new network cannot be built, or `set_new_abundances` or `clean1`
+/// refuse a cell.
+fn extend_net_state(
+    cfg: &StarConfig,
+    micro: &Micro,
+    new_cfg: &StarConfig,
+    state: &State,
+    derived: &spyres_next_engine::state::Derived,
+) -> Result<(Micro, State, crate::extend_net::NetChange), StarError> {
+    let ax = cfg.extend_net.as_ref().ok_or_else(|| {
+        StarError::Model("extend_net: the run has no networks to extend".into())
+    })?;
+    let new_micro = Micro::new(new_cfg)?;
+    let mlt_d = crate::init_mod::net_change_mlt_d(state, derived, cfg.conv);
+    let (source, target) = (&micro.net.species, &new_micro.net.species);
+    let x = crate::extend_net::change_net_abundances(
+        state,
+        source,
+        &cfg.net_name,
+        target,
+        &mlt_d,
+        ax,
+    )?;
+    let max_group_change =
+        crate::extend_net::max_group_change(&state.x, source, &x, target);
+    let mut st = state.clone();
+    st.x = x;
+    let dt_next = state.dt;
+    st.dt = dt_next / 5.0;
+    let change = crate::extend_net::NetChange {
+        after_model: state.model_number,
+        from: cfg.net_name.clone(),
+        to: new_cfg.net_name.clone(),
+        max_group_change,
+        dt_next: (dt_next, st.dt),
+        wall_s: 0.0,
+    };
+    Ok((new_micro, st, change))
+}
+
 /// Evolves the star from `start` under `cfg` until a stop condition, with
 /// `on_step` called on each accepted step.
 ///
@@ -3278,19 +3593,31 @@ pub(crate) fn evolve_core(
     } else {
         cfg
     };
+    // A run that may change its network keeps one face table across its
+    // engines, as MESA keeps `mixing_type` (`adjust_xyz.f90:73-243` leaves
+    // it).
+    let with_faces;
+    let cfg = if cfg.extend_net.is_some() && cfg.mesa_faces.is_none() {
+        let mut c = cfg.clone();
+        c.mesa_faces = Some(crate::remesh::MesaFaces::default());
+        with_faces = c;
+        &with_faces
+    } else {
+        cfg
+    };
+    // The run's settings after a network change ([`crate::extend_net`]).
+    let mut extended: Option<StarConfig> = None;
+    let mut net_changes: Vec<crate::extend_net::NetChange> = Vec::new();
+    // The counters of the engines a network change replaced.
+    let mut retired = Retired::default();
+    // The next step is the first on a new network.
+    let mut first_on_new_net = false;
     let mut start = start;
     crate::velocity::apply_v_flag(cfg.v_flag, &mut start);
     let t_micro = Instant::now();
     cfg.validate_eps_mdot()?;
-    let micro = Micro::new(cfg)?;
-    // The atmosphere's microphysics for a hook's pulsation data
-    // ([`crate::pulse_atm`]).
-    let atm_micro =
-        cfg.surface.t_tau().and_then(|_| {
-            micro.eos.fast().cloned().map(|f| {
-                crate::surface_solve::AtmMicro::new(f, micro.kap.clone())
-            })
-        });
+    let mut micro = Micro::new(cfg)?;
+    let mut atm_micro = hook_atm_micro(cfg, &micro);
     if cfg.op_mono.as_ref().is_some_and(|c| c.is_mombarg())
         && start.n_zones() > 0
     {
@@ -3329,7 +3656,8 @@ pub(crate) fn evolve_core(
             .dt
             .min(YEAR * cfg.mesa_controls.max_years_for_timestep);
     }
-    if let Some(h) = hooks.as_deref_mut() {
+    // A run that goes on after a relax has had its `extras_startup`.
+    if let Some(h) = hooks.as_deref_mut().filter(|_| cfg.continued.is_none()) {
         let report = crate::report::Report::new(
             &start,
             &micro.net.species,
@@ -3343,9 +3671,8 @@ pub(crate) fn evolve_core(
         })
         .map_err(StarError::Hook)?;
     }
-    let (mut engine, mesh, budgeted) =
-        star_engine(cfg, &micro, start, alpha_rule, relax)?;
-    let (mesh_generation, plan_slot) = (&mesh.generation, &mesh.plan);
+    let (mut engine, mut mesh, mut budgeted) =
+        star_engine(cfg, &micro, start, alpha_rule.clone(), relax)?;
     for r in &mut history {
         if mesh.core.is_some() && cfg.core_end_column {
             *r = r.with_table_core(None);
@@ -3357,15 +3684,16 @@ pub(crate) fn evolve_core(
             r.conv_mx = Some([f64::NAN; 4]);
         }
     }
-    if let (Some(slot), Some((s, e))) = (plan_slot, &kept) {
+    if let (Some(slot), Some((s, e))) = (&mesh.plan, &kept) {
         hand_to_plan(slot, s, e, None);
     }
-    let stop_table = if relax {
+    let mut stop_table = if relax {
         crate::stops::Stops::default()
     } else {
         run_stops(cfg, &micro.net.species, xc_stop)?
     };
-    let mut cum_e_err = 0.0;
+    let carried = cfg.continued.unwrap_or_default();
+    let mut cum_e_err = carried.cumulative_energy_error;
     let mut redos = Redos::default();
     let mut steps = Vec::new();
     let t_run = Instant::now();
@@ -3373,7 +3701,7 @@ pub(crate) fn evolve_core(
     let stop;
     let mut not_reached = None;
     // Retries over the run, for `max_number_retries` (`evolve.f90:2259`).
-    let mut run_retries = 0_u64;
+    let mut run_retries = carried.run_retries;
     // `prev_Ledd` of the last accepted state, for the next step's
     // super-Eddington wind.
     let mut ledd_next: Option<f64> = None;
@@ -3383,6 +3711,7 @@ pub(crate) fn evolve_core(
     let mut mstar_dot_old = 0.0_f64;
     let mut mstar_dot_now = 0.0_f64;
     loop {
+        let cfg = extended.as_ref().unwrap_or(cfg);
         let rotating =
             cfg.rotation_run.is_some() && engine.state().j_rot.is_some();
         if cfg.has_active_winds() && rotating {
@@ -3443,7 +3772,7 @@ pub(crate) fn evolve_core(
         let redone_before = *engine.redone_work();
         let backoffs0 = engine.eval_backoffs();
         let prev = engine.state().clone();
-        let generation = mesh_generation.load(Ordering::Acquire);
+        let generation = mesh.generation.load(Ordering::Acquire);
         let t0 = Instant::now();
         let tm0 = timers::snapshot();
         let ct0 = timers::counts();
@@ -3509,6 +3838,7 @@ pub(crate) fn evolve_core(
         let w = diff(engine.work(), &before);
         let mut rec = StepRecord {
             model: engine.state().model_number,
+            net_changed: std::mem::take(&mut first_on_new_net),
             dt,
             wall_s: wall,
             work: w,
@@ -3562,7 +3892,7 @@ pub(crate) fn evolve_core(
                 s.reason
             }
         });
-        let start = if mesh_generation.load(Ordering::Acquire) == generation {
+        let start = if mesh.generation.load(Ordering::Acquire) == generation {
             Start::Same(&prev)
         } else {
             Start::Remeshed {
@@ -3596,7 +3926,7 @@ pub(crate) fn evolve_core(
             .zip(&eps_step)
             .map(|(dm, e)| dm * e)
             .sum();
-        if let Some(slot) = plan_slot {
+        if let Some(slot) = &mesh.plan {
             hand_to_plan(slot, engine.state(), &cur_eval, exact.as_deref());
         }
         let (mut row, row_glc_calls) = micro.history_row(
@@ -3771,6 +4101,58 @@ pub(crate) fn evolve_core(
             stop = why;
             break;
         }
+        // `after_step_loop` (`run_star_support.f90:752-757`): after the
+        // step's stops and hooks, a run without rotation whose
+        // `L_nuc_burn_total / L_phot` reaches `Lnuc_div_L_zams_limit`
+        // turns rotation on.
+        if let Some(limit) = cfg.near_zams_rotation {
+            if engine.state().j_rot.is_none() {
+                let m = crate::stops::StateMeasure::accepted(
+                    engine.state(),
+                    &micro.net.species,
+                    cfg.report,
+                    (
+                        &eps_step,
+                        &cur_eval.1.eps_cats,
+                        cur_eval
+                            .0
+                            .eos
+                            .ln_p
+                            .val
+                            .first()
+                            .copied()
+                            .unwrap_or(f64::NAN),
+                    ),
+                    (Err(String::new()), Err(String::new())),
+                );
+                let r = crate::stops::Measure::value(
+                    &m,
+                    crate::stops::Quantity::LnucDivL,
+                )
+                .map_err(|e| {
+                    StarError::Model(format!(
+                        "near-ZAMS rotation: L_nuc / L not measured: {e:?}"
+                    ))
+                })?;
+                if r >= limit {
+                    if !edit.is_empty() {
+                        return Err(StarError::Hook(
+                            "a hook changed the step on which the near-ZAMS \
+                             rotation start acts; the engine does not carry \
+                             that change into the relax"
+                                .to_owned(),
+                        ));
+                    }
+                    stop_kind = StopKind::NearZamsRotation;
+                    stop = format!(
+                        "near-ZAMS rotation start: L_nuc / L = {r} >= \
+                         Lnuc_div_L_zams_limit {limit} \
+                         (run_star_support.f90:752-757)"
+                    );
+                    break;
+                }
+            }
+        }
         if let Some(v) = edit.live {
             // Read by the structure and the energy books at the next
             // step's start, as MESA's relax `check_model` sets `s%` for
@@ -3834,11 +4216,65 @@ pub(crate) fn evolve_core(
             ledd_next =
                 Some(prev_ledd(cfg, engine.state(), &cur_eval.0.kap.kap.val)?);
         }
+        // MESA's `extend_net`, called by `before_step_loop` before the next
+        // step (`run_star_support.f90:579-582`).
+        let next_net = cfg.extend_net.as_ref().and_then(|ax| {
+            ax.nets
+                .next_net(
+                    &cfg.net_name,
+                    engine.state(),
+                    &micro.net.species,
+                    cfg.report,
+                )
+                .map(str::to_owned)
+        });
+        if let Some(to) = next_net {
+            let t_change = Instant::now();
+            let mut new_cfg = cfg.clone();
+            new_cfg.set_network(&to);
+            let (new_micro, new_state, mut change) = extend_net_state(
+                cfg,
+                &micro,
+                &new_cfg,
+                engine.state(),
+                &cur_eval.0,
+            )?;
+            retired.add(&engine, mesh.op_split.as_ref());
+            let snap = engine.snapshot();
+            let (new_engine, new_mesh, new_budgeted) = star_engine(
+                &new_cfg,
+                &new_micro,
+                new_state,
+                alpha_rule.clone(),
+                relax,
+            )?;
+            engine = new_engine;
+            carry_components(&mut engine, &snap)?;
+            mesh = new_mesh;
+            budgeted = new_budgeted;
+            stop_table = if relax {
+                crate::stops::Stops::default()
+            } else {
+                run_stops(&new_cfg, &new_micro.net.species, xc_stop)?
+            };
+            micro = new_micro;
+            atm_micro = hook_atm_micro(cfg, &micro);
+            kept = None;
+            change.wall_s = t_change.elapsed().as_secs_f64();
+            net_changes.push(change);
+            first_on_new_net = true;
+            extended = Some(new_cfg);
+            continue;
+        }
         if cfg.energy_check {
             kept = Some((engine.state().clone(), cur_eval));
         }
     }
-    let ending = match hooks {
+    let cfg = extended.as_ref().unwrap_or(cfg);
+    // The run that stops for the near-ZAMS rotation start goes on after
+    // the relax: MESA's `extras_after_evolve` comes once, at the end.
+    let ending = match hooks.filter(|_| stop_kind != StopKind::NearZamsRotation)
+    {
         Some(h) => {
             let report = crate::report::Report::new(
                 engine.state(),
@@ -3883,24 +4319,44 @@ pub(crate) fn evolve_core(
     Ok(RunOutput {
         history,
         steps,
-        work: *engine.work(),
-        wasted: *engine.wasted_work(),
-        retries: *engine.retries(),
-        split_fallback: mesh
-            .op_split
-            .as_ref()
-            .map_or((0, 0), |o| o.fallback_totals()),
+        work: add_work(&retired.work, engine.work()),
+        wasted: add_work(&retired.wasted, engine.wasted_work()),
+        retries: {
+            let mut r = retired.retries;
+            let e = engine.retries();
+            r.budget += e.budget;
+            r.solve += e.solve;
+            r.evaluation += e.evaluation;
+            r.event += e.event;
+            r.hook += e.hook;
+            r.limit += e.limit;
+            r
+        },
+        split_fallback: {
+            let f = mesh
+                .op_split
+                .as_ref()
+                .map_or((0, 0), |o| o.fallback_totals());
+            (
+                retired.split_fallback.0 + f.0,
+                retired.split_fallback.1 + f.1,
+            )
+        },
         stop_kind,
         stop,
         not_reached,
         final_state: engine.state().clone(),
         wall_s: t_run.elapsed().as_secs_f64(),
-        moved_cells: engine.moved_cells(),
+        moved_cells: retired.moved_cells + engine.moved_cells(),
         startup,
         redos: redos.stop,
         hook_redos: redos.hook,
-        eval_backoffs: engine.eval_backoffs(),
-        second_attempts: engine.second_attempts(),
+        eval_backoffs: retired.eval_backoffs + engine.eval_backoffs(),
+        second_attempts: (
+            retired.second_attempts.0 + engine.second_attempts().0,
+            retired.second_attempts.1 + engine.second_attempts().1,
+        ),
+        net_changes,
         ending,
         smooth_blur_bypassed: micro.eos.smooth_blur_bypassed(),
         brunt_n2_comp,
