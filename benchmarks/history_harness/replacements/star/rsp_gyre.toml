@@ -1,0 +1,43 @@
+[[replacement]]
+header = "inlist_rsp_gyre"
+finding_id = "CFG_REPLACEMENT_SAME_FILE"
+group = "controls"
+name = "photo_interval"
+old_loc = "inlist_rsp_gyre:117"
+old_value = "1000"
+new_loc = "inlist_rsp_gyre:122"
+new_value = "100"
+winner = "inlist_rsp_gyre:122"
+
+[[replacement]]
+header = "inlist_rsp_gyre"
+finding_id = "CFG_REPLACEMENT_SAME_FILE"
+group = "controls"
+name = "terminal_interval"
+old_loc = "inlist_rsp_gyre:120"
+old_value = "4000"
+new_loc = "inlist_rsp_gyre:123"
+new_value = "10"
+winner = "inlist_rsp_gyre:123"
+
+[[replacement]]
+header = "inlist_rsp_gyre_header"
+finding_id = "CFG_REPLACEMENT_SAME_FILE"
+group = "controls"
+name = "photo_interval"
+old_loc = "inlist_rsp_gyre:117"
+old_value = "1000"
+new_loc = "inlist_rsp_gyre:122"
+new_value = "100"
+winner = "inlist_rsp_gyre:122"
+
+[[replacement]]
+header = "inlist_rsp_gyre_header"
+finding_id = "CFG_REPLACEMENT_SAME_FILE"
+group = "controls"
+name = "terminal_interval"
+old_loc = "inlist_rsp_gyre:120"
+old_value = "4000"
+new_loc = "inlist_rsp_gyre:123"
+new_value = "10"
+winner = "inlist_rsp_gyre:123"

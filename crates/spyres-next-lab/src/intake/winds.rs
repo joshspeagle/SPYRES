@@ -47,7 +47,7 @@ const FACTORS: [(&str, WindScheme); 8] = [
 ];
 
 /// Every control this module classifies.
-pub(crate) const KEYS: &[&str] = &[
+pub const KEYS: &[&str] = &[
     "cool_wind_rgb_scheme",
     "cool_wind_agb_scheme",
     "hot_wind_scheme",

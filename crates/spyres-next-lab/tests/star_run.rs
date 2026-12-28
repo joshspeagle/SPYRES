@@ -5,6 +5,13 @@
 
 use std::process::Command;
 
+/// The declared replacements of `timing`'s inlist, handed to `star_run`
+/// openly: without them the run stops (`#2432`).
+const TIMING_DECLARATION: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../benchmarks/history_harness/replacements/star/timing.toml"
+);
+
 /// `star_run` with the given `STAR_*` variables (and no others) and
 /// arguments that would fail later; returns its error text.
 fn refusal(vars: &[(&str, &str)], mode: &str) -> String {
@@ -80,6 +87,7 @@ fn star_run_exits_nonzero_on_engine_error_and_zero_on_step_limit() {
     let ok = Command::new(bin)
         .env("STAR_INLISTS", &header)
         .env("MESA_DIR", &mesa)
+        .env("STAR_REPLACEMENTS_FILE", TIMING_DECLARATION)
         .env_remove("STAR_START")
         .env_remove("STAR_START_LATE")
         .env_remove("STAR_ALLOW_MISSING")
@@ -138,7 +146,9 @@ fn star_run_exits_nonzero_on_engine_error_and_zero_on_step_limit() {
         .env("MESA_DIR", &mesa)
         .env_remove("STAR_START")
         .env_remove("STAR_START_LATE")
-        .env_remove("STAR_ALLOW_MISSING")
+        // The copy holds one line more, so the declaration's line numbers
+        // no longer match it: accepted by name.
+        .env("STAR_ALLOW_MISSING", "CFG_REPLACEMENT_SAME_FILE")
         .args(["-", err_out.to_str().expect("err_out"), "frozen-dt", "2"])
         .output()
         .expect("run collapse");

@@ -2111,6 +2111,9 @@ pub struct StarStructure {
     /// MESA's `make_gradr_sticky_in_solver_iters` ([`crate::sticky`]):
     /// faces latched radiative for the rest of the solve.
     pub sticky: crate::sticky::GradrSticky,
+    /// Shared receipt book for per-step verification of the solved energy
+    /// form (`#2432` item 1).
+    pub receipts: Option<crate::receipts::ReceiptHandle>,
     /// The try's no-mixing mask per face
     /// ([`StepProducts::no_mixing_faces`]; empty: none): a masked face
     /// takes `no_mixing` with `gradT = gradr` (`turb_info.f90:143-159`).
@@ -2473,6 +2476,7 @@ impl StarStructure {
             burn_scheme: None,
             op_split: None,
             sticky: crate::sticky::GradrSticky::default(),
+            receipts: None,
             no_mixing_faces: Vec::new(),
             tdc_hold: crate::tdc_hold::TdcHold::default(),
             face_terms: None,
@@ -4484,6 +4488,25 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
             self.accrete_total,
             products.mass_map.as_ref(),
         );
+        if let Some(rc) = &self.receipts {
+            let actual_word = match self.energy_form {
+                EnergyForm::TotalEnergy => "dedt",
+                EnergyForm::LocalWork | EnergyForm::EpsGrav => "eps_grav",
+            };
+            rc.verify_step_energy_form(
+                actual_word,
+                trial.model_number.saturating_add(1),
+                "StarStructure::prepare_structure",
+                "crates/spyres-next-star/src/physics.rs:4496",
+            )
+            .map_err(|v| EngineError::Component {
+                component: "receipts",
+                message: format!(
+                    "step receipt check failed at model {}:\n{v}",
+                    trial.model_number.saturating_add(1)
+                ),
+            })?;
+        }
         if let Some(share) = self.total_work.start_share() {
             if !(0.0..=0.5).contains(&share) {
                 return Err(EngineError::Component {

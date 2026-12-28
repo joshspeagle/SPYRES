@@ -1,0 +1,10 @@
+[[replacement]]
+header = "inlist_pulse_wd_header"
+finding_id = "CFG_REPLACEMENT_LAYERED"
+group = "controls"
+name = "atm_t_tau_opacity"
+old_loc = "inlist_common:87"
+old_value = "'iterated'"
+new_loc = "inlist_pulse_wd:77"
+new_value = "'fixed'"
+winner = "inlist_pulse_wd:77"

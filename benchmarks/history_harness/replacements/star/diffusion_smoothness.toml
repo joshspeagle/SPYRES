@@ -1,0 +1,21 @@
+[[replacement]]
+header = "inlist_diffusion_smoothness"
+finding_id = "CFG_REPLACEMENT_SAME_FILE"
+group = "controls"
+name = "limit_for_rel_error_in_energy_conservation"
+old_loc = "inlist_diffusion_smoothness:65"
+old_value = "1e-6"
+new_loc = "inlist_diffusion_smoothness:66"
+new_value = "1e-5"
+winner = "inlist_diffusion_smoothness:66"
+
+[[replacement]]
+header = "inlist_diffusion_smoothness_header"
+finding_id = "CFG_REPLACEMENT_SAME_FILE"
+group = "controls"
+name = "limit_for_rel_error_in_energy_conservation"
+old_loc = "inlist_diffusion_smoothness:65"
+old_value = "1e-6"
+new_loc = "inlist_diffusion_smoothness:66"
+new_value = "1e-5"
+winner = "inlist_diffusion_smoothness:66"

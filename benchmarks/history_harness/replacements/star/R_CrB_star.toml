@@ -1,0 +1,10 @@
+[[replacement]]
+header = "inlist_R_CrB_star_header"
+finding_id = "CFG_REPLACEMENT_LAYERED"
+group = "controls"
+name = "photo_interval"
+old_loc = "inlist_common:44"
+old_value = "100"
+new_loc = "inlist_R_CrB_star:32"
+new_value = "50"
+winner = "inlist_R_CrB_star:32"

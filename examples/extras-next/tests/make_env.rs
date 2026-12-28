@@ -3,6 +3,7 @@
 //! starts from is the model its file holds.
 
 use spyres_extras_next::{CaseValues, MakeEnv};
+use spyres_next_lab::intake::levels::{Policy, FINDING_REPLACEMENT_LAYERED};
 use spyres_next_lab::intake::{CaseConfig, Report};
 use spyres_next_star::hooks::StarHooks;
 use spyres_next_star::init_mod::{load_mod_str, StartOverrides};
@@ -36,7 +37,13 @@ fn the_built_envelope_read_back_from_its_file_is_the_model_to_the_bit() {
     let mut read = CaseConfig::read_with(&header, &inputs, true).unwrap();
     let mut env = MakeEnv::from_values(&FromReport(&read.report)).unwrap();
     read.apply_declaration(env.declaration()).unwrap();
-    let case = read.judge(&[]).unwrap();
+    // The inlist replaces two values of the file it is read with: accepted
+    // here by name (`#2432`).
+    let policy = Policy {
+        accept_ids: [FINDING_REPLACEMENT_LAYERED.to_owned()].into(),
+        live_dangerously: false,
+    };
+    let case = read.judge_with_policy(&[], &policy).unwrap();
     let ov = StartOverrides::default();
     let loaded = env.start_model(&case.config, &ov).unwrap().unwrap();
     assert_eq!(loaded.state.n_zones(), 1500);

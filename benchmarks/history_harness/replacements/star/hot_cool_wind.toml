@@ -1,0 +1,21 @@
+[[replacement]]
+header = "inlist_hot_cool_wind"
+finding_id = "CFG_REPLACEMENT_SAME_FILE"
+group = "controls"
+name = "photo_interval"
+old_loc = "inlist_hot_cool_wind:83"
+old_value = "50"
+new_loc = "inlist_hot_cool_wind:89"
+new_value = "10"
+winner = "inlist_hot_cool_wind:89"
+
+[[replacement]]
+header = "inlist_hot_cool_wind_header"
+finding_id = "CFG_REPLACEMENT_SAME_FILE"
+group = "controls"
+name = "photo_interval"
+old_loc = "inlist_hot_cool_wind:83"
+old_value = "50"
+new_loc = "inlist_hot_cool_wind:89"
+new_value = "10"
+winner = "inlist_hot_cool_wind:89"

@@ -1,0 +1,43 @@
+[[replacement]]
+header = "inlist_add_he_layer"
+finding_id = "CFG_REPLACEMENT_SAME_FILE"
+group = "controls"
+name = "max_number_retries"
+old_loc = "inlist_add_he_layer:61"
+old_value = "200"
+new_loc = "inlist_add_he_layer:68"
+new_value = "250"
+winner = "inlist_add_he_layer:68"
+
+[[replacement]]
+header = "inlist_add_he_layer"
+finding_id = "CFG_REPLACEMENT_SAME_FILE"
+group = "controls"
+name = "max_years_for_timestep"
+old_loc = "inlist_add_he_layer:59"
+old_value = "1e-3"
+new_loc = "inlist_add_he_layer:86"
+new_value = "1"
+winner = "inlist_add_he_layer:86"
+
+[[replacement]]
+header = "inlist_add_he_layer_header"
+finding_id = "CFG_REPLACEMENT_SAME_FILE"
+group = "controls"
+name = "max_number_retries"
+old_loc = "inlist_add_he_layer:61"
+old_value = "200"
+new_loc = "inlist_add_he_layer:68"
+new_value = "250"
+winner = "inlist_add_he_layer:68"
+
+[[replacement]]
+header = "inlist_add_he_layer_header"
+finding_id = "CFG_REPLACEMENT_SAME_FILE"
+group = "controls"
+name = "max_years_for_timestep"
+old_loc = "inlist_add_he_layer:59"
+old_value = "1e-3"
+new_loc = "inlist_add_he_layer:86"
+new_value = "1"
+winner = "inlist_add_he_layer:86"

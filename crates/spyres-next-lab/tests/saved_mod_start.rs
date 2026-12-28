@@ -23,6 +23,13 @@ use spyres_next_star::run::{
 use spyres_next_star::species::Species;
 use spyres_next_star::wind_mesh::WindMesh;
 
+/// The declared replacements of `timing`'s inlist, handed to `star_run`
+/// openly: without them the run stops (`#2432`).
+const TIMING_DECLARATION: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../benchmarks/history_harness/replacements/star/timing.toml"
+);
+
 struct CaseSpec {
     label: &'static str,
     case: &'static str,
@@ -662,6 +669,7 @@ fn star_run_default_start_uses_mod_and_respects_overrides() {
         .env_remove("STAR_START_LATE")
         .env_remove("STAR_ALLOW_MISSING")
         .env("MESA_DIR", &mesa)
+        .env("STAR_REPLACEMENTS_FILE", TIMING_DECLARATION)
         .args(["-", out1.to_str().expect("out1"), "control", "1"])
         .output()
         .expect("run star_run default mod");
@@ -692,6 +700,7 @@ fn star_run_default_start_uses_mod_and_respects_overrides() {
         .env_remove("STAR_START_LATE")
         .env_remove("STAR_ALLOW_MISSING")
         .env("MESA_DIR", &mesa)
+        .env("STAR_REPLACEMENTS_FILE", TIMING_DECLARATION)
         .args([
             "/nonexistent-capture",
             out2.to_str().expect("out2"),
@@ -716,6 +725,7 @@ fn star_run_default_start_uses_mod_and_respects_overrides() {
         .env("STAR_START_LATE", "1")
         .env_remove("STAR_ALLOW_MISSING")
         .env("MESA_DIR", &mesa)
+        .env("STAR_REPLACEMENTS_FILE", TIMING_DECLARATION)
         .args([
             "/nonexistent-capture",
             out3.to_str().expect("out3"),
@@ -748,6 +758,7 @@ fn star_run_zams_start_dispatch_and_refusals() {
     let out1 = tmp.join("zams_late");
     let st1 = std::process::Command::new(bin)
         .env("STAR_INLISTS", &header)
+        .env("STAR_REPLACEMENTS_FILE", TIMING_DECLARATION)
         .env("STAR_START", "zams")
         .env("STAR_START_LATE", "1")
         .env_remove("STAR_ALLOW_MISSING")
@@ -766,6 +777,7 @@ fn star_run_zams_start_dispatch_and_refusals() {
     let out2 = tmp.join("zams_on_mod");
     let st2 = std::process::Command::new(bin)
         .env("STAR_INLISTS", &header)
+        .env("STAR_REPLACEMENTS_FILE", TIMING_DECLARATION)
         .env("STAR_START", "zams")
         .env_remove("STAR_START_LATE")
         .env_remove("STAR_ALLOW_MISSING")

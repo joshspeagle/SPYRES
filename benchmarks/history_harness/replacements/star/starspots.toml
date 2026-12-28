@@ -1,0 +1,21 @@
+[[replacement]]
+header = "inlist_starspots"
+finding_id = "CFG_REPLACEMENT_SAME_FILE"
+group = "controls"
+name = "max_model_number"
+old_loc = "inlist_starspots:86"
+old_value = "-1"
+new_loc = "inlist_starspots:134"
+new_value = "10000"
+winner = "inlist_starspots:134"
+
+[[replacement]]
+header = "inlist_starspots_header"
+finding_id = "CFG_REPLACEMENT_SAME_FILE"
+group = "controls"
+name = "max_model_number"
+old_loc = "inlist_starspots:86"
+old_value = "-1"
+new_loc = "inlist_starspots:134"
+new_value = "10000"
+winner = "inlist_starspots:134"
