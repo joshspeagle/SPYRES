@@ -1751,10 +1751,13 @@ impl StarConfig {
                         .into(),
                 )
             }
-            (CoreEdgeUse::WhereItApplies, Some(w)) => Some(format!(
-                "core edge where it applies: off for the whole run, because \
-                 it {w}"
-            )),
+            (CoreEdgeUse::WhereItApplies, Some(w)) => {
+                self.core_edge_use = CoreEdgeUse::Off;
+                Some(format!(
+                    "core edge where it applies: off for the whole run, \
+                     because it {w}"
+                ))
+            }
         }
     }
 
@@ -2993,5 +2996,40 @@ mod tests {
         let mut c = cfg.clone();
         c.coupled_composition = false;
         assert!(c.validate_core_edge().is_err());
+    }
+
+    #[test]
+    fn where_it_applies_turned_off_by_rotation_stays_valid_after_clearing_rotation(
+    ) {
+        let mut cfg = StarConfig {
+            core_edge_use: CoreEdgeUse::WhereItApplies,
+            rotation: Some((
+                crate::rotation::StructureRotation::default(),
+                crate::rotation_mass::JLostControls::default(),
+            )),
+            ..StarConfig::new("basic.net", 0.02, 1.89)
+        };
+        let line = cfg.resolve_core_edge();
+        assert!(line.unwrap().contains("off for the whole run"));
+        assert!(!cfg.core_edge);
+        assert_eq!(cfg.core_edge_use, CoreEdgeUse::Off);
+        assert!(cfg.validate_core_edge().is_ok());
+
+        let mut pre_rot = cfg.clone();
+        pre_rot.rotation = None;
+        assert_eq!(pre_rot.core_edge_use, CoreEdgeUse::Off);
+        assert!(pre_rot.validate_core_edge().is_ok());
+
+        // A config resolved to "on" stays valid when copied too.
+        let mut on_cfg = StarConfig {
+            core_edge_use: CoreEdgeUse::WhereItApplies,
+            ..StarConfig::new("basic.net", 0.02, 1.89)
+        };
+        let on_line = on_cfg.resolve_core_edge();
+        assert!(on_line.unwrap().contains("core edge where it applies: on"));
+        assert!(on_cfg.core_edge);
+        let on_copy = on_cfg.clone();
+        assert!(on_copy.core_edge);
+        assert!(on_copy.validate_core_edge().is_ok());
     }
 }
