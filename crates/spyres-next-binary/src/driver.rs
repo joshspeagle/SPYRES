@@ -2055,12 +2055,10 @@ impl<E: Extras> PointMassDriver<E> {
             };
 
             let m_new_1 = star_mass_g(self.star1.trial_state());
-            let donor_wind_mdot = if self.controls.do_wind_mass_transfer_1 {
-                if self.donor_wind_cfg.is_some() {
-                    donor_wind_rate.min(0.0)
-                } else {
-                    ((m_new_1 - self.state.m[0]) / dt_try - mdot_try).min(0.0)
-                }
+            let donor_wind_mdot = if self.donor_wind_cfg.is_some() {
+                donor_wind_rate.min(0.0)
+            } else if self.controls.do_wind_mass_transfer_1 {
+                ((m_new_1 - self.state.m[0]) / dt_try - mdot_try).min(0.0)
             } else {
                 0.0
             };
@@ -2329,8 +2327,10 @@ pub fn combine_donor_mass_rate(mdot_rlof: f64, mdot_wind: f64) -> f64 {
 }
 
 /// Computes point-mass accretion, system mass-loss rates, and optional
-/// wind-fed diagnostics. Preserves exact prior behavior (zero wind transfer
-/// and `wind_edd = None`) when `controls.do_wind_mass_transfer_1` is `false`.
+/// wind-fed diagnostics. When `controls.do_wind_mass_transfer_1` is `false`,
+/// wind transfer is zero (`wind_frac = 0`, `wind_edd = None`), while any
+/// donor wind still leaves the system directly as `mdot_sys_wind_donor`
+/// (`binary_mdot.f90:539-550`, `binary_evolve.f90:305-306`).
 #[must_use]
 pub fn wind_fed_transfer_rates(
     controls: &BinaryControls,
@@ -2346,6 +2346,7 @@ pub fn wind_fed_transfer_rates(
     let gamma = controls.mass_transfer_gamma;
     let eps = 1.0 - alpha - beta - delta;
 
+    let donor_wind = donor_wind_mdot.min(0.0);
     if !controls.do_wind_mass_transfer_1 {
         let (comp_mdot_a, excess_a, _l_acc) = cap_accretion_rate_with_radiation(
             mdot_try,
@@ -2359,7 +2360,7 @@ pub fn wind_fed_transfer_rates(
         let rates = if mdot_try >= 0.0 {
             MassLossRates {
                 mdot_sys_tr_donor: 0.0,
-                mdot_sys_wind_donor: 0.0,
+                mdot_sys_wind_donor: donor_wind,
                 mdot_sys_tr_accretor: 0.0,
                 mdot_sys_wind_accretor: 0.0,
                 mdot_sys_cct: 0.0,
@@ -2368,7 +2369,7 @@ pub fn wind_fed_transfer_rates(
         } else {
             MassLossRates {
                 mdot_sys_tr_donor: mdot_try * alpha,
-                mdot_sys_wind_donor: 0.0,
+                mdot_sys_wind_donor: donor_wind,
                 mdot_sys_tr_accretor: excess_a + mdot_try * beta,
                 mdot_sys_wind_accretor: 0.0,
                 mdot_sys_cct: mdot_try * delta,
@@ -2378,7 +2379,6 @@ pub fn wind_fed_transfer_rates(
         return (comp_mdot_a, rates, None);
     }
 
-    let donor_wind = donor_wind_mdot.min(0.0);
     let mdot_wind_transfer = donor_wind * wind_frac;
     let mdot_sys_wind_donor = donor_wind * (1.0 - wind_frac);
     let (comp_mdot_a, excess_a, l_acc) = cap_accretion_rate_with_radiation(
@@ -2511,5 +2511,58 @@ mod wind_fed_tests {
         assert!(d.mdot_wind_transfer < 0.0);
         assert!(rates.mdot_sys_wind_donor < 0.0);
         assert!(acc > 0.0);
+    }
+
+    #[test]
+    fn wind_on_without_transfer_loses_mass_and_drives_jdot_ml() {
+        use crate::jdot::eval_jdot_ml;
+        use crate::orbit::BinaryOrbit;
+        use spyres_const::{MSUN, RSUN};
+        const DAY_S: f64 = 86_400.0;
+
+        let ctl = BinaryControls {
+            do_wind_mass_transfer_1: false,
+            do_jdot_ml: true,
+            ..BinaryControls::default()
+        };
+        let donor_wind = -2.0e19;
+        let dt = 1.0e11;
+        let m1_start = 15.0 * MSUN;
+        let m2_start = 10.0 * MSUN;
+        let (acc, rates, diag) = wind_fed_transfer_rates(
+            &ctl,
+            0.0,
+            donor_wind,
+            0.0,
+            f64::INFINITY,
+            0.0,
+        );
+        assert!(diag.is_none());
+        assert_eq!(acc, 0.0);
+        assert_eq!(rates.mdot_sys_wind_donor, donor_wind);
+
+        // Exact mass budget: donor + companion + lost == start.
+        let m1_end = m1_start + donor_wind * dt;
+        let m2_end = m2_start + acc * dt;
+        let lost = -(rates.mdot_sys_wind_donor
+            + rates.mdot_sys_tr_donor
+            + rates.mdot_sys_tr_accretor
+            + rates.mdot_sys_wind_accretor
+            + rates.mdot_sys_cct)
+            * dt;
+        let m_start = m1_start + m2_start;
+        assert!((m1_end + m2_end + lost - m_start).abs() / m_start < 1.0e-15);
+
+        // Lost donor wind carries away orbital angular momentum (jdot_ml < 0).
+        let orbit = BinaryOrbit {
+            m_donor: m1_start,
+            m_accretor: m2_start,
+            separation: 30.0 * RSUN,
+            eccentricity: 0.0,
+        };
+        let jdot_ml =
+            eval_jdot_ml(orbit, 3.0 * DAY_S, &rates).expect("eval_jdot_ml ok");
+        assert!(jdot_ml < 0.0, "expected jdot_ml < 0, got {jdot_ml}");
+        assert!(jdot_ml.abs() > 0.0);
     }
 }
