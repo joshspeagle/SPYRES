@@ -372,6 +372,10 @@ fn relax_config(
             c.bdf2_burn = false;
             swapped.push("bdf2_burn true -> false (backward Euler)".into());
         }
+        if c.core_edge {
+            c.core_edge = false;
+            swapped.push("core_edge true -> false".into());
+        }
         if matches!(c.corrector, CorrectorPass::Response(_)) {
             c.corrector = CorrectorPass::Off;
             swapped.push("corrector response -> off".to_owned());

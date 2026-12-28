@@ -105,7 +105,7 @@ type StartState = (f64, Vec<f64>, Vec<f64>);
 #[derive(Debug)]
 #[allow(clippy::struct_excessive_bools)]
 pub struct Composer {
-    net: Arc<StarNetwork>,
+    pub(crate) net: Arc<StarNetwork>,
     /// One network workspace per zone chunk ([`CHUNK`]).
     ws: Mutex<Vec<ChunkWs>>,
     /// Floor on the mass fraction in the centre cell when measuring the
