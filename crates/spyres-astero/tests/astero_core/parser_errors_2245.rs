@@ -58,12 +58,9 @@ fn astero_search_rejects_wrong_types_and_out_of_bounds_subscripts() {
     // against a namelist read compiled with the MESA SDK 26.6.1 gfortran,
     // which returns a non-zero iostat for every one.
     //
-    // Not listed, reported on #2245 for a decision:
-    // - a subscript on a scalar, `chi2_seismo_fraction(2) = 0.5`: gfortran
-    //   returns iostat 5010; SPYRES accepts it and drops the value (final
-    //   `upstream_section_keys` check of `apply_indexed_assignment`);
-    // - an unquoted token for a string, `search_type = 3`: gfortran reads
-    //   the string '3' with iostat 0; SPYRES rejects it at parse time.
+    // Not listed, a known difference (#2247): an unquoted token for a string,
+    // `search_type = 3`. gfortran reads the string '3' with iostat 0; SPYRES
+    // rejects it at parse time.
     let cases = [
         ("normalize_chi2_spectro = 1.5", "normalize_chi2_spectro"),
         ("chi2_seismo_fraction = .true.", "chi2_seismo_fraction"),
@@ -82,6 +79,14 @@ fn astero_search_rejects_wrong_types_and_out_of_bounds_subscripts() {
         ("freq_target(4,1) = 1.0", "freq_target"),
         ("freq_target(0,0) = 1.0", "freq_target"),
         ("l0_n_obs(0) = 1", "l0_n_obs"),
+        ("chi2_seismo_fraction(2) = 0.5", "chi2_seismo_fraction"),
+        ("chi2_seismo_fraction(1) = 0.5", "chi2_seismo_fraction"),
+        ("search_type(1) = 'simplex'", "unexpected subscript"),
+        ("trace_limits(2) = .true.", "trace_limits"),
+        (
+            "normalize_chi2_spectro(1,2) = .true.",
+            "normalize_chi2_spectro",
+        ),
     ];
     for (idx, (assign, needle)) in cases.iter().enumerate() {
         let dir = tmp.0.join(format!("c{idx}"));

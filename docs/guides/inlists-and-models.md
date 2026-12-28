@@ -67,6 +67,11 @@ validated = schema.namelist.validate_namelist_block(blocks[0], defaults_spec)
 print("Validated controls:", validated)
 ```
 
+!!! note "Known difference: unquoted strings in `&astero_search_controls`"
+    String controls in this namelist need quotes. MESA also reads an unquoted
+    token such as `search_type = 3` as a string; `SPYRES` stops with an error
+    that names the control ([#2247](https://github.com/joshspeagle/SPYRES/issues/2247)).
+
 ## Run Multi-Stage `./rn` Cases
 
 Many MESA `test_suite` scripts chain `do_one <inlist> <final_mod>` calls across evolutionary stages. When `MESA_SKIP_OPTIONAL=t` is set, MESA skips optional early stages and loads shipped `.mod` checkpoints.

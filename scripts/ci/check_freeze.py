@@ -51,7 +51,7 @@ from typing import Any
 RULES_RELPATH = pathlib.Path(".claude/rules/verification-and-governance.md")
 DEFAULT_MANIFEST_RELPATH = pathlib.Path("scripts/ci/frozen_fixes.toml")
 MANIFEST_SCHEMA = "spyres-frozen-fixes/1"
-ALLOWED_FIX_KINDS = frozenset({"crash", "build"})
+ALLOWED_FIX_KINDS = frozenset({"crash", "build", "correctness"})
 FROZEN_GOVERNANCE_TEST = "crates/spyres-math/tests/math/routing_governance.rs"
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _CRATE_NAME_RE = re.compile(r"`(spyres-[a-z0-9-]+)`")

@@ -16,6 +16,17 @@ use crate::inlist::inventory::{
     validate_astero_sections_with_pgstar, ASTERO_SEARCH_CONTROLS_UNUSED,
 };
 
+/// A subscript the control's shape does not allow, which also fails MESA's
+/// namelist read (`astero/public/astero_def.f90:842-905`, `#2247`).
+fn unexpected_subscript(sec: &str, a: &NamelistAssignment) -> StarError {
+    StarError::InvalidInput(format!(
+        "unexpected subscript '({})' on '&{sec}::{}' at line {}",
+        a.subscript.as_deref().unwrap_or_default(),
+        a.name,
+        a.line_number
+    ))
+}
+
 fn expect_bool(sec: &str, a: &NamelistAssignment) -> Result<bool, StarError> {
     if a.subscript.is_some() {
         return Err(StarError::InvalidInput(format!(
@@ -997,7 +1008,7 @@ fn apply_indexed_assignment(
             other => {
                 if upstream_section_keys(sec).is_some_and(|s| s.contains(other))
                 {
-                    return Ok(());
+                    return Err(unexpected_subscript(sec, a));
                 }
                 return Err(StarError::InvalidInput(format!(
                     "unknown indexed control '&{sec}::{other}' at line {}",
@@ -1008,7 +1019,7 @@ fn apply_indexed_assignment(
         return Ok(());
     }
     if upstream_section_keys(sec).is_some_and(|s| s.contains(key)) {
-        return Ok(());
+        return Err(unexpected_subscript(sec, a));
     }
     Err(StarError::InvalidInput(format!(
         "unsupported subscript shape for '&{sec}::{key}' at line {}",
