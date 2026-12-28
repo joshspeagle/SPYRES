@@ -202,3 +202,67 @@ fn counted_binary_cases_start_cleanly_from_inlists() {
         let _ = fs::remove_dir_all(&out_dir);
     }
 }
+
+#[test]
+fn binary_run_cli_double_bh_enforces_replacement_declaration() {
+    use std::process::Command;
+
+    let suite =
+        spyres_utils::resolve_mesa_test_inputs_dir().join("binary/test_suite");
+    let inlist = suite.join("double_bh/inlist_project");
+    let decl = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(
+        "../../benchmarks/history_harness/replacements/binary/double_bh.toml",
+    );
+    let out_dir = std::env::temp_dir()
+        .join(format!("spyres-binary-cli-dbh-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&out_dir);
+    let bin = env!("CARGO_BIN_EXE_binary_run");
+
+    // Without declaration, the built CLI stops on CFG_REPLACEMENT_SAME_FILE.
+    let mut cmd = Command::new(bin);
+    for (k, _) in std::env::vars() {
+        if k.starts_with("STAR_") {
+            cmd.env_remove(k);
+        }
+    }
+    let res = cmd
+        .arg("--inlist")
+        .arg(&inlist)
+        .arg("--out")
+        .arg(&out_dir)
+        .arg("--max-models")
+        .arg("1")
+        .output()
+        .expect("run binary_run");
+    assert!(
+        !res.status.success(),
+        "double_bh must stop without declaration"
+    );
+    let err = String::from_utf8_lossy(&res.stderr);
+    assert!(err.contains("CFG_REPLACEMENT_SAME_FILE"), "{err}");
+    assert!(err.contains("roche_min_mdot"), "{err}");
+
+    // With STAR_REPLACEMENTS_FILE, the built CLI passes the replacement check.
+    let mut cmd = Command::new(bin);
+    for (k, _) in std::env::vars() {
+        if k.starts_with("STAR_") {
+            cmd.env_remove(k);
+        }
+    }
+    let res = cmd
+        .env("STAR_REPLACEMENTS_FILE", &decl)
+        .arg("--inlist")
+        .arg(&inlist)
+        .arg("--out")
+        .arg(&out_dir)
+        .arg("--max-models")
+        .arg("1")
+        .output()
+        .expect("run binary_run with decl");
+    let err = String::from_utf8_lossy(&res.stderr);
+    assert!(
+        !err.contains("ERROR [CFG_REPLACEMENT_SAME_FILE]"),
+        "should clear replacement check with declaration: {err}"
+    );
+    let _ = fs::remove_dir_all(&out_dir);
+}

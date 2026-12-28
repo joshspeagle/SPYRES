@@ -1170,7 +1170,9 @@ pub fn run_from_inlist_with_policy(
     let mut ctrl = bcfg.to_binary_controls();
     ctrl.do_rlof = opts.do_rlof;
     ctrl.max_tries = opts.max_tries;
-    ctrl.accretor_overflow_terminate = opts.accretor_overflow_terminate;
+    if opts.accretor_overflow_terminate != 0.0 {
+        ctrl.accretor_overflow_terminate = opts.accretor_overflow_terminate;
+    }
 
     fs::create_dir_all(&opts.out_dir)?;
 

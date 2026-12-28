@@ -854,14 +854,25 @@ fn eval_scheme_checked<P: MathPolicy>(
     dutch_low_t: DutchLowTScheme,
     eta: f64,
     star: &WindStarInputs,
+    other_wind: Option<&crate::hooks::OtherWindRule>,
 ) -> Result<f64, StarError> {
     if scheme == WindScheme::None {
         return Ok(0.0);
     }
     if scheme == WindScheme::Other {
-        return Err(StarError::Model(
-            "other_wind hook is not supported in pure wind kernel".to_owned(),
-        ));
+        let rule = other_wind.ok_or_else(|| {
+            StarError::Model(
+                "other_wind hook is not supported in pure wind kernel"
+                    .to_owned(),
+            )
+        })?;
+        return crate::hooks::check_other_wind(rule, star)
+            .map_err(StarError::Model)?
+            .ok_or_else(|| {
+                StarError::Model(
+                    "other_wind hook returned no mass-loss rate".to_owned(),
+                )
+            });
     }
     // `star/private/winds.f90:323-330`
     let wind = 4.0e-13 * (star.l_surf * star.r_surf / star.m_surf)
@@ -1006,6 +1017,20 @@ pub fn eval_mdot_with<P: MathPolicy>(
     ctrl: &WindControls,
     star: &WindStarInputs,
 ) -> Result<WindResult, StarError> {
+    eval_mdot_with_hook::<P>(ctrl, star, None)
+}
+
+/// [`eval_mdot_with`], evaluating [`WindScheme::Other`] through `other_wind`
+/// when supplied. Still returns [`StarError::Model`] when
+/// [`WindScheme::Other`] is active without a hook.
+///
+/// # Errors
+/// As [`eval_mdot_with`], plus any error returned by `other_wind`.
+pub fn eval_mdot_with_hook<P: MathPolicy>(
+    ctrl: &WindControls,
+    star: &WindStarInputs,
+    other_wind: Option<&crate::hooks::OtherWindRule>,
+) -> Result<WindResult, StarError> {
     let mut wind_mdot = 0.0_f64;
     let mut using_wind_scheme = false;
 
@@ -1049,6 +1074,7 @@ pub fn eval_mdot_with<P: MathPolicy>(
             ctrl.dutch_wind_lowt_scheme,
             ctrl.scheme_eta(ctrl.hot_wind_scheme),
             star,
+            other_wind,
         )?
     } else {
         0.0
@@ -1066,6 +1092,7 @@ pub fn eval_mdot_with<P: MathPolicy>(
             ctrl.dutch_wind_lowt_scheme,
             ctrl.scheme_eta(cool_scheme),
             star,
+            other_wind,
         )?
     } else {
         0.0
@@ -1226,4 +1253,61 @@ pub fn find_mass_flux_f64(change_in_dm: &[f64]) -> Vec<f64> {
         flux[k] = flux[k + 1] + change_in_dm[k];
     }
     flux
+}
+
+#[cfg(test)]
+mod other_wind_tests {
+    use std::sync::Arc;
+
+    use spyres_next_num::Exact;
+
+    use super::{
+        eval_mdot_with, eval_mdot_with_hook, WindControls, WindScheme,
+        WindStarInputs, M_SUN, YEAR,
+    };
+    use crate::hooks::OtherWindRule;
+
+    fn sample_star() -> WindStarInputs {
+        WindStarInputs {
+            l_surf: 1e38,
+            m_surf: 2e33,
+            r_surf: 7e10,
+            t_surf: 3.0e4,
+            cgrav_surf: crate::consts::G,
+            surface_h1: 0.7,
+            surface_he4: 0.28,
+            z_surf: 0.02,
+            center_h1: 0.5,
+            center_he4: 0.48,
+            prev_ledd: 1e40,
+            starting_t_center: 3e7,
+            dt: 1e12,
+            star_mass_msun: 10.0,
+            he_core_mass_msun: 0.0,
+            co_core_mass_msun: 0.0,
+        }
+    }
+
+    #[test]
+    fn other_wind_requires_hook_and_uses_returned_rate() {
+        let ctrl = WindControls {
+            hot_wind_scheme: WindScheme::Other,
+            cool_wind_rgb_scheme: WindScheme::Other,
+            cool_wind_agb_scheme: WindScheme::Other,
+            ..WindControls::default()
+        };
+        let star = sample_star();
+        assert!(eval_mdot_with::<Exact>(&ctrl, &star).is_err());
+
+        let rule: OtherWindRule = Arc::new(|_| Ok(Some(2.0e-6)));
+        let res = eval_mdot_with_hook::<Exact>(&ctrl, &star, Some(&rule))
+            .expect("other_wind ok");
+        let expected = -2.0e-6 * M_SUN / YEAR;
+        assert!(res.using_wind_scheme);
+        assert!((res.mstar_dot - expected).abs() / expected.abs() < 1e-14);
+
+        let none_rule: OtherWindRule = Arc::new(|_| Ok(None));
+        assert!(eval_mdot_with_hook::<Exact>(&ctrl, &star, Some(&none_rule))
+            .is_err());
+    }
 }

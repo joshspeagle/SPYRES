@@ -282,6 +282,134 @@ pub fn alpha_per_face(
     Ok(Some(v))
 }
 
+/// What an [`OtherWindRule`] sees: MESA's `other_wind` surface inputs
+/// (`star/private/winds.f90:319`), in CGS units.
+#[derive(Debug, Clone, Copy)]
+pub struct OtherWindView<'a> {
+    /// Stellar surface and core values for wind evaluation.
+    pub star: &'a crate::winds::WindStarInputs,
+}
+
+/// MESA's `other_wind` hook returning `w` in `Msun yr^-1` (`>= 0.0`), or
+/// `Ok(None)` when the hook declines to supply a wind rate.
+pub type OtherWindRule = std::sync::Arc<
+    dyn Fn(&OtherWindView<'_>) -> Result<Option<f64>, String> + Send + Sync,
+>;
+
+/// Evaluates `rule` on `star` and checks that any returned mass-loss rate
+/// (`Msun yr^-1`) is finite and non-negative.
+///
+/// # Errors
+/// The rule's own error, or a returned rate that is non-finite or negative.
+pub fn check_other_wind(
+    rule: &OtherWindRule,
+    star: &crate::winds::WindStarInputs,
+) -> Result<Option<f64>, String> {
+    let Some(w) = rule(&OtherWindView { star })? else {
+        return Ok(None);
+    };
+    if !(w.is_finite() && w >= 0.0) {
+        return Err(format!(
+            "other_wind gave mass-loss rate {w:e} Msun/yr: \
+             it must be finite and non-negative"
+        ));
+    }
+    Ok(Some(w))
+}
+
+/// What an [`OtherTorqueRule`] sees: MESA's `other_torque` inputs on the
+/// state entering `do_solve_omega_mix` (`solve_omega_mix.f90:82-89`).
+#[derive(Debug, Clone, Copy)]
+pub struct OtherTorqueView<'a> {
+    /// Current state (surface first).
+    pub state: &'a State,
+    /// Angular velocity `omega` per face (`rad s^-1`).
+    pub omega: &'a [f64],
+    /// Specific moment of inertia `i_rot` per face (`cm^2`).
+    pub i_rot: &'a [f64],
+    /// Specific angular momentum `j_rot` per face (`cm^2 s^-1`).
+    pub j_rot: &'a [f64],
+    /// Face mass `dm_bar` per face (`g`).
+    pub dm_bar: &'a [f64],
+    /// Duration of the angular-momentum transport call (`s`).
+    pub dt_total: f64,
+}
+
+/// MESA's `other_torque` hook, writing specific torque `extra_jdot`
+/// (`cm^2 s^-2`, surface first, zero-initialized before call).
+pub type OtherTorqueRule = std::sync::Arc<
+    dyn Fn(&OtherTorqueView<'_>, &mut [f64]) -> Result<(), String>
+        + Send
+        + Sync,
+>;
+
+/// Cloneable, `Debug`-printable wrapper around [`OtherTorqueRule`].
+#[derive(Clone)]
+pub struct OtherTorqueSlot(pub OtherTorqueRule);
+
+impl std::fmt::Debug for OtherTorqueSlot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OtherTorqueRule")
+    }
+}
+
+/// Evaluates `rule` on `view` into a zero-initialized `extra_jdot` buffer
+/// (`cm^2 s^-2`) and checks that every entry is finite.
+///
+/// # Errors
+/// The rule's own error, or a non-finite `extra_jdot` value naming the face.
+pub fn check_other_torque(
+    rule: &OtherTorqueRule,
+    view: &OtherTorqueView<'_>,
+) -> Result<Vec<f64>, String> {
+    let nz = view.omega.len();
+    let mut extra_jdot = vec![0.0; nz];
+    rule(view, &mut extra_jdot)?;
+    if let Some((k, v)) =
+        extra_jdot.iter().enumerate().find(|(_, v)| !v.is_finite())
+    {
+        return Err(format!(
+            "other_torque gave non-finite extra_jdot {v:e} cm^2/s^2 \
+             at face {k} (surface first)"
+        ));
+    }
+    Ok(extra_jdot)
+}
+
+/// What an [`OtherTimestepRule`] sees: MESA's `other_timestep_limit` inputs.
+#[derive(Debug, Clone, Copy)]
+pub struct OtherTimestepView<'a> {
+    /// Trial or accepted state (surface first).
+    pub state: &'a State,
+    /// Species table matching `state.x`.
+    pub species: &'a Species,
+    /// Current step duration (`s`).
+    pub dt: f64,
+    /// Proposed next step duration (`s`).
+    pub dt_next: f64,
+}
+
+/// MESA's `other_timestep_limit` hook returning an optional cap (`s`, finite
+/// and positive) on the next timestep.
+pub type OtherTimestepRule = std::sync::Arc<
+    dyn Fn(&OtherTimestepView<'_>) -> Result<Option<f64>, String> + Send + Sync,
+>;
+
+/// What an [`OtherMeshRule`] sees: MESA's `other_mesh_functions` inputs.
+#[derive(Debug, Clone, Copy)]
+pub struct OtherMeshView<'a> {
+    /// State to evaluate custom mesh spacing functions on (surface first).
+    pub state: &'a State,
+    /// Species table matching `state.x`.
+    pub species: &'a Species,
+}
+
+/// MESA's `other_mesh_functions` hook, adding custom spacing gradients to
+/// the caller's per-cell buffer (surface first).
+pub type OtherMeshRule = std::sync::Arc<
+    dyn Fn(&OtherMeshView<'_>, &mut [f64]) -> Result<(), String> + Send + Sync,
+>;
+
 /// A case's hook set.
 pub trait StarHooks {
     /// What the case's extras do.
@@ -362,6 +490,31 @@ pub trait StarHooks {
     /// step; `None` when the case's extras do not point it (declared in
     /// [`Declaration::other_hooks`]).
     fn alpha_mlt(&self) -> Option<AlphaRule> {
+        None
+    }
+
+    /// The rule for MESA's `other_wind` (`winds.f90:319`), returning mass-loss
+    /// rate in `Msun yr^-1`; `None` when the case's extras do not point it.
+    fn other_wind(&self) -> Option<OtherWindRule> {
+        None
+    }
+
+    /// The rule for MESA's `other_torque` (`solve_omega_mix.f90:82-89`),
+    /// writing specific torque `extra_jdot` in `cm^2 s^-2`; `None` when the
+    /// case's extras do not point it.
+    fn other_torque(&self) -> Option<OtherTorqueRule> {
+        None
+    }
+
+    /// The rule for MESA's `other_timestep_limit`, returning an optional next
+    /// timestep cap (`s`); `None` when the case's extras do not point it.
+    fn other_timestep_limit(&self) -> Option<OtherTimestepRule> {
+        None
+    }
+
+    /// The rule for MESA's `other_mesh_functions`; `None` when the case's
+    /// extras do not point it.
+    fn other_mesh_functions(&self) -> Option<OtherMeshRule> {
         None
     }
 
@@ -569,7 +722,62 @@ impl StepEdit {
 
 #[cfg(test)]
 mod tests {
-    use super::StepEdit;
+    use std::sync::Arc;
+
+    use spyres_next_engine::state::{InnerBoundary, SpeciesMajor, State};
+
+    use super::{
+        check_other_torque, check_other_wind, Declaration, OtherTorqueRule,
+        OtherTorqueView, OtherWindRule, StarHooks, StepEdit,
+    };
+    use crate::winds::WindStarInputs;
+
+    struct DefaultHooks(Declaration);
+
+    impl StarHooks for DefaultHooks {
+        fn declaration(&self) -> &Declaration {
+            &self.0
+        }
+    }
+
+    fn sample_star_inputs() -> WindStarInputs {
+        WindStarInputs {
+            l_surf: 1e38,
+            m_surf: 2e33,
+            r_surf: 7e10,
+            t_surf: 1e4,
+            cgrav_surf: crate::consts::G,
+            surface_h1: 0.7,
+            surface_he4: 0.28,
+            z_surf: 0.02,
+            center_h1: 0.5,
+            center_he4: 0.48,
+            prev_ledd: 1e39,
+            starting_t_center: 2e7,
+            dt: 1e10,
+            star_mass_msun: 1.0,
+            he_core_mass_msun: 0.0,
+            co_core_mass_msun: 0.0,
+        }
+    }
+
+    fn empty_state(nz: usize) -> State {
+        State {
+            dm: vec![1.0; nz],
+            ln_rho: vec![0.0; nz],
+            ln_t: vec![0.0; nz],
+            ln_r: vec![0.0; nz],
+            lum: vec![0.0; nz],
+            vel: None,
+            j_rot: None,
+            x: SpeciesMajor::zeros(1, nz),
+            age: 0.0,
+            dt: 1.0,
+            model_number: 0,
+            inner: InnerBoundary::default(),
+            fields: Vec::new(),
+        }
+    }
 
     #[test]
     fn step_edit_diffusion_enabled_is_not_empty() {
@@ -579,5 +787,60 @@ mod tests {
             ..StepEdit::default()
         };
         assert!(!off.is_empty());
+    }
+
+    #[test]
+    fn default_other_hooks_are_none() {
+        let h = DefaultHooks(Declaration {
+            extras_sha256: "",
+            controls: &[],
+            not_written: &[],
+            redo_or_retry: &[],
+            redo: &[],
+            other_hooks: &[],
+        });
+        assert!(h.other_wind().is_none());
+        assert!(h.other_torque().is_none());
+        assert!(h.other_timestep_limit().is_none());
+        assert!(h.other_mesh_functions().is_none());
+    }
+
+    #[test]
+    fn check_other_wind_validates_non_negative_finite_rate() {
+        let star = sample_star_inputs();
+        let ok: OtherWindRule = Arc::new(|_| Ok(Some(1.5e-6)));
+        assert_eq!(check_other_wind(&ok, &star).unwrap(), Some(1.5e-6));
+
+        let neg: OtherWindRule = Arc::new(|_| Ok(Some(-1.0e-8)));
+        assert!(check_other_wind(&neg, &star).is_err());
+
+        let nan: OtherWindRule = Arc::new(|_| Ok(Some(f64::NAN)));
+        assert!(check_other_wind(&nan, &star).is_err());
+    }
+
+    #[test]
+    fn check_other_torque_validates_finite_entries() {
+        let state = empty_state(3);
+        let zeros = [0.0; 3];
+        let ones = [1.0; 3];
+        let view = OtherTorqueView {
+            state: &state,
+            omega: &zeros,
+            i_rot: &ones,
+            j_rot: &zeros,
+            dm_bar: &ones,
+            dt_total: 10.0,
+        };
+        let ok: OtherTorqueRule = Arc::new(|_, out| {
+            out.fill(-2.5);
+            Ok(())
+        });
+        assert_eq!(check_other_torque(&ok, &view).unwrap(), vec![-2.5; 3]);
+
+        let bad: OtherTorqueRule = Arc::new(|_, out| {
+            out[1] = f64::INFINITY;
+            Ok(())
+        });
+        assert!(check_other_torque(&bad, &view).is_err());
     }
 }

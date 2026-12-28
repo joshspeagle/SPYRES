@@ -17,7 +17,12 @@ fn inputs() -> PathBuf {
 }
 
 fn case_dir(case: &str) -> PathBuf {
-    inputs().join("star/test_suite").join(case)
+    let star = inputs().join("star/test_suite").join(case);
+    if star.is_dir() {
+        star
+    } else {
+        inputs().join("binary/test_suite").join(case)
+    }
 }
 
 /// Every declared case with its declaration, the stop hooks included.
@@ -181,8 +186,10 @@ fn every_entry_any_inlist_sets_is_declared() {
                         | "carbon_kh"
                         | "check_redo"
                         | "conserve_angular_momentum"
+                        | "double_bh"
                         | "high_rot_darkening"
                         | "hot_cool_wind"
+                        | "jdot_ls_check"
                         | "low_z"
                         | "make_o_ne_wd"
                         | "make_sdb"
@@ -345,7 +352,7 @@ fn every_other_switch_the_case_turns_on_is_declared_as_its_extras_point_it() {
             }
         }
     }
-    assert_eq!(hooked, 7);
+    assert_eq!(hooked, 10);
     // The scan finds a pointer where upstream has one.
     let text = std::fs::read_to_string(
         case_dir("12M_pre_ms_to_core_collapse").join("src/run_star_extras.f90"),

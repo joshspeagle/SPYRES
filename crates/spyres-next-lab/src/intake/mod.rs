@@ -1569,6 +1569,9 @@ const APPLIED_OTHER_HOOKS: &[(&str, &str)] = &[
     ("use_other_alpha_mlt", "alpha_mlt"),
     ("use_other_rsp_build_model", "rsp_build_model"),
     ("use_other_rsp_linear_analysis", "rsp_linear_analysis"),
+    ("use_other_wind", "other_wind"),
+    ("use_other_torque", "other_torque"),
+    ("use_other_timestep_limit", "other_timestep_limit"),
 ];
 
 /// The class of a declared `use_other_*` switch.

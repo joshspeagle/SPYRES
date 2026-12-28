@@ -27,6 +27,7 @@ mod rsp_crossing;
 mod rsp_gyre;
 mod stops;
 mod t_tau_gradr;
+mod w2_hooks;
 
 use std::fmt::Write as _;
 
@@ -52,6 +53,10 @@ pub use stops::{
     WdAicCentre,
 };
 pub use t_tau_gradr::TTauGradr;
+pub use w2_hooks::{
+    eval_brott_wind, eval_magnetic_braking_torque, BrottWind, JdotLsCheck,
+    MagneticBraking,
+};
 
 /// The values of the case's `x_*ctrl` entries that hooks read, by intake
 /// name (`x_ctrl(9)`), as the case intake reports them.
@@ -104,6 +109,15 @@ pub fn hooks_for(
     if case == "conserve_angular_momentum" {
         return Ok(Some(Box::new(ConserveAngularMomentum::default())));
     }
+    if case == "magnetic_braking" {
+        return Ok(Some(Box::new(MagneticBraking::from_values(values)?)));
+    }
+    if case == "double_bh" {
+        return Ok(Some(Box::new(BrottWind::default())));
+    }
+    if case == "jdot_ls_check" {
+        return Ok(Some(Box::new(JdotLsCheck)));
+    }
     Ok(DECLARED
         .iter()
         .find(|(name, _)| *name == case)
@@ -111,7 +125,7 @@ pub fn hooks_for(
 }
 
 /// The cases with hooks that run, by test-suite directory name.
-pub const HOOKED: [&str; 30] = [
+pub const HOOKED: [&str; 33] = [
     "c13_pocket",
     "hse_riemann",
     "wd_aic",
@@ -142,6 +156,9 @@ pub const HOOKED: [&str; 30] = [
     "rsp_save_and_load_file",
     "rsp_check_2nd_crossing",
     "rsp_gyre",
+    "magnetic_braking",
+    "double_bh",
+    "jdot_ls_check",
 ];
 
 struct Unset;

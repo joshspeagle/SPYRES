@@ -2152,6 +2152,22 @@ pub fn wind_mass_rate_with<P: MathPolicy>(
     prev_ledd: Option<f64>,
     rot: Option<crate::winds::RotationalWindInputs>,
 ) -> Result<Option<MassRate>, StarError> {
+    wind_mass_rate_with_hook::<P>(cfg, s, species, prev_ledd, rot, None)
+}
+
+/// [`wind_mass_rate_with`], evaluating [`crate::winds::WindScheme::Other`]
+/// through `other_wind` when supplied.
+///
+/// # Errors
+/// As [`wind_mass_rate_with`], plus any error from `other_wind`.
+pub fn wind_mass_rate_with_hook<P: MathPolicy>(
+    cfg: &StarConfig,
+    s: &State,
+    species: &Species,
+    prev_ledd: Option<f64>,
+    rot: Option<crate::winds::RotationalWindInputs>,
+    other_wind: Option<&crate::hooks::OtherWindRule>,
+) -> Result<Option<MassRate>, StarError> {
     let w = cfg.effective_winds();
     let nz = s.dm.len();
     if nz == 0 {
@@ -2232,7 +2248,7 @@ pub fn wind_mass_rate_with<P: MathPolicy>(
         he_core_mass_msun: 0.0,
         co_core_mass_msun: 0.0,
     };
-    let res = crate::winds::eval_mdot_with::<P>(&w, &inputs)?;
+    let res = crate::winds::eval_mdot_with_hook::<P>(&w, &inputs, other_wind)?;
     // The rotational boost (`winds.f90:287-302`), before the
     // super-Eddington override of `compute_delta_m`.
     let boosted = match rot.filter(|_| rotating) {
@@ -3419,6 +3435,7 @@ fn star_engine(
     micro: &Micro,
     start: State,
     alpha_rule: Option<crate::hooks::AlphaRule>,
+    other_torque_rule: Option<crate::hooks::OtherTorqueRule>,
     relax: bool,
 ) -> Result<
     (
@@ -3489,6 +3506,8 @@ fn star_engine(
             tau_surf,
         );
         hook.doing_relax = relax;
+        hook.other_torque =
+            other_torque_rule.map(crate::hooks::OtherTorqueSlot);
         comps.transport.rotation_hook = Some(hook);
         if let Some(rc) = &cfg.receipts {
             use crate::receipts::ReceiptValue;
@@ -3896,6 +3915,12 @@ pub(crate) fn evolve_core(
     let alpha_rule = hooks
         .as_deref()
         .and_then(crate::hooks::StarHooks::alpha_mlt);
+    let other_wind_rule = hooks
+        .as_deref()
+        .and_then(crate::hooks::StarHooks::other_wind);
+    let other_torque_rule = hooks
+        .as_deref()
+        .and_then(crate::hooks::StarHooks::other_torque);
     let (mut history, mut kept) = start_rows(&micro, &start, cfg)?;
     // MESA clips the loaded model's next step to `max_years_for_timestep`
     // (`init.f90:1052-1053`); later steps take it in the controller. The
@@ -3929,8 +3954,14 @@ pub(crate) fn evolve_core(
             .startup_diffusion_enabled(&view)
             .map_err(StarError::Hook)?;
     }
-    let (mut engine, mut mesh, mut budgeted) =
-        star_engine(cfg, &micro, start, alpha_rule.clone(), relax)?;
+    let (mut engine, mut mesh, mut budgeted) = star_engine(
+        cfg,
+        &micro,
+        start,
+        alpha_rule.clone(),
+        other_torque_rule.clone(),
+        relax,
+    )?;
     if let Some(enabled) = startup_diff {
         match &mesh.diffusion_enabled {
             Some(flag) => flag.store(enabled, Ordering::Relaxed),
@@ -4012,13 +4043,24 @@ pub(crate) fn evolve_core(
                 v_div_v_crit: start_v_div_v_crit(cfg, engine.state(), kap)?,
                 mstar_dot_old,
             };
-            let rate = wind_mass_rate_rotating(
-                cfg,
-                engine.state(),
-                &micro.net.species,
-                ledd,
-                rot,
-            )?;
+            let rate = if let Some(rule) = other_wind_rule.as_ref() {
+                wind_mass_rate_with_hook::<Exact>(
+                    cfg,
+                    engine.state(),
+                    &micro.net.species,
+                    ledd,
+                    Some(rot),
+                    Some(rule),
+                )?
+            } else {
+                wind_mass_rate_rotating(
+                    cfg,
+                    engine.state(),
+                    &micro.net.species,
+                    ledd,
+                    rot,
+                )?
+            };
             mstar_dot_now = rate.as_ref().map_or(0.0, |r| r.mdot);
             engine.set_mass_rate(rate)?;
         } else if cfg.has_active_winds() {
@@ -4033,11 +4075,31 @@ pub(crate) fn evolve_core(
                         let d = micro.evaluate(engine.state())?;
                         prev_ledd(cfg, engine.state(), &d.0.kap.kap.val)?
                     };
-                    wind_mass_rate_ledd(
+                    if let Some(rule) = other_wind_rule.as_ref() {
+                        wind_mass_rate_with_hook::<Exact>(
+                            cfg,
+                            engine.state(),
+                            &micro.net.species,
+                            Some(ledd),
+                            None,
+                            Some(rule),
+                        )?
+                    } else {
+                        wind_mass_rate_ledd(
+                            cfg,
+                            engine.state(),
+                            &micro.net.species,
+                            ledd,
+                        )?
+                    }
+                } else if let Some(rule) = other_wind_rule.as_ref() {
+                    wind_mass_rate_with_hook::<Exact>(
                         cfg,
                         engine.state(),
                         &micro.net.species,
-                        ledd,
+                        None,
+                        None,
+                        Some(rule),
                     )?
                 } else {
                     wind_mass_rate(cfg, engine.state(), &micro.net.species)?
@@ -4570,6 +4632,7 @@ pub(crate) fn evolve_core(
                 &new_micro,
                 new_state,
                 alpha_rule.clone(),
+                other_torque_rule.clone(),
                 relax,
             )?;
             engine = new_engine;

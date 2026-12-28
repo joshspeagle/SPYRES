@@ -3629,7 +3629,7 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
     UnreceiptedControl {
         group: "controls",
         name: "use_other_alpha_mlt",
-        used_at: "crates/spyres-next-lab/src/intake/mod.rs:1568",
+        used_at: "crates/spyres-next-lab/src/intake/mod.rs:1569",
     },
     UnreceiptedControl {
         group: "controls",
@@ -3649,17 +3649,22 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
     UnreceiptedControl {
         group: "controls",
         name: "use_other_rsp_build_model",
-        used_at: "crates/spyres-next-lab/src/intake/mod.rs:1569",
+        used_at: "crates/spyres-next-lab/src/intake/mod.rs:1570",
     },
     UnreceiptedControl {
         group: "controls",
         name: "use_other_rsp_linear_analysis",
-        used_at: "crates/spyres-next-lab/src/intake/mod.rs:1570",
+        used_at: "crates/spyres-next-lab/src/intake/mod.rs:1571",
     },
     UnreceiptedControl {
         group: "controls",
         name: "use_other_timestep_limit",
         used_at: "crates/spyres-next-star/src/mesa_limits/controls.rs:316",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "use_other_torque",
+        used_at: "crates/spyres-next-lab/src/intake/mod.rs:1573",
     },
     UnreceiptedControl {
         group: "controls",
@@ -3769,17 +3774,17 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
     UnreceiptedControl {
         group: "controls",
         name: "x_ctrl",
-        used_at: "crates/spyres-next-lab/src/intake/mod.rs:1611",
+        used_at: "crates/spyres-next-lab/src/intake/mod.rs:1615",
     },
     UnreceiptedControl {
         group: "controls",
         name: "x_integer_ctrl",
-        used_at: "crates/spyres-next-lab/src/intake/mod.rs:1612",
+        used_at: "crates/spyres-next-lab/src/intake/mod.rs:1616",
     },
     UnreceiptedControl {
         group: "controls",
         name: "x_logical_ctrl",
-        used_at: "crates/spyres-next-lab/src/intake/mod.rs:1613",
+        used_at: "crates/spyres-next-lab/src/intake/mod.rs:1617",
     },
     UnreceiptedControl {
         group: "controls",
