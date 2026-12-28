@@ -4,7 +4,9 @@
 
 use std::path::PathBuf;
 
-use spyres_extras_next::{CaseValues, RspCase, RspVerdict};
+use spyres_extras_next::{
+    pchip_eval, CaseValues, RspCase, RspCheck2ndCrossing, RspVerdict,
+};
 use spyres_next_lab::intake::{extras, CaseConfig, Class};
 use spyres_next_star::hooks::StarHooks;
 
@@ -211,4 +213,64 @@ fn rsp_save_and_load_file_declarations_clear_both_stage_headers() {
         .rsp_verdict(3.923_960, Some(3.923_96), -2.96e-8)
         .expect("stage2 verdict");
     assert!(good.starts_with("good match for period "), "{good}");
+}
+
+#[test]
+fn rsp_check_2nd_crossing_declaration_and_pchip_interpolation() {
+    let hdr = case_dir("rsp_check_2nd_crossing")
+        .join("inlist_rsp_check_2nd_crossing_header");
+    let mut c = CaseConfig::read(&hdr, &inputs()).unwrap();
+    assert!(c.report.refused_keys().contains(extras::KEY));
+    assert!(c
+        .report
+        .refused_keys()
+        .contains("use_other_rsp_build_model"));
+
+    let h = RspCheck2ndCrossing::from_values(&StaticVals(&[
+        ("x_ctrl(1)", "100d0"),
+        ("x_integer_ctrl(1)", "6"),
+        ("x_integer_ctrl(2)", "1"),
+        ("x_integer_ctrl(3)", "2"),
+        ("x_integer_ctrl(4)", "4"),
+        ("x_integer_ctrl(5)", "5"),
+        ("x_character_ctrl(1)", "'history_logs/history_7M.data'"),
+        ("x_character_ctrl(2)", "'7B_2nd_crossing.data'"),
+    ]))
+    .unwrap();
+    c.apply_declaration(h.declaration()).unwrap();
+    assert!(
+        !c.report.refused_keys().contains(extras::KEY),
+        "extras stayed refused"
+    );
+    assert!(
+        !c.report
+            .refused_keys()
+            .contains("use_other_rsp_build_model"),
+        "use_other_rsp_build_model stayed refused"
+    );
+    assert!(
+        c.report.refused_keys().is_empty(),
+        "unexpected refusals: {:?}",
+        c.report.refused_keys()
+    );
+
+    // Steffen PCHIP matches linear data identically (both ascending and
+    // descending x) and brackets the zero-crossing root monotonically.
+    let xs_asc = [-0.02_f64, -0.01, 0.01, 0.02];
+    let ys_asc = [4900.0_f64, 5000.0, 5200.0, 5300.0];
+    let r_asc = pchip_eval(&xs_asc, &ys_asc, 0.0).unwrap();
+    assert!((r_asc - 5100.0).abs() < 1.0e-12, "r_asc={r_asc}");
+
+    let xs_desc = [0.02_f64, 0.01, -0.01, -0.02];
+    let ys_desc = [5800.0_f64, 5900.0, 6100.0, 6200.0];
+    let r_desc = pchip_eval(&xs_desc, &ys_desc, 0.0).unwrap();
+    assert!((r_desc - 6000.0).abs() < 1.0e-12, "r_desc={r_desc}");
+
+    let xs_red = [-0.027_407, -0.010_597, 0.005_147, 0.021_116];
+    let ys_red = [4875.103, 4979.417, 5079.653, 5182.735];
+    let r_red = pchip_eval(&xs_red, &ys_red, 0.0).unwrap();
+    assert!(
+        (4979.417..5079.653).contains(&r_red),
+        "red edge out of bracket: {r_red}"
+    );
 }

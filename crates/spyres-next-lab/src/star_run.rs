@@ -1020,7 +1020,7 @@ fn apply_env(
 fn run_rsp(
     rsp: &crate::intake::start::RspSpec,
     case: &crate::intake::CaseConfig,
-    hooks: Option<&dyn StarHooks>,
+    mut hooks: Option<Box<dyn StarHooks>>,
     inlist_dir: Option<&Path>,
     out: &Path,
     arg_max_steps: u64,
@@ -1028,6 +1028,8 @@ fn run_rsp(
 ) -> Result<(), Box<dyn std::error::Error>> {
     use crate::intake::start::RspStartMode;
     use spyres_next_rsp::driver::RspRunner;
+    use spyres_next_rsp::envelope::{build_envelope, DerivedConsts};
+    use spyres_next_rsp::lina::run_lina;
     use spyres_next_rsp::micro::RspMicro;
     use spyres_next_rsp::mod_io::read_rsp_mod;
     use spyres_next_star::consts::{L_SUN, R_SUN};
@@ -1075,6 +1077,49 @@ fn run_rsp(
             }
             chem_ids.sort_unstable();
             let micro = Arc::new(RspMicro::new(chem_ids, &rsp.params)?);
+            if let Some(h) = hooks.as_deref_mut() {
+                let mut build_one = |teff: f64,
+                                     lum_lsun: f64|
+                 -> Result<(f64, f64), String> {
+                    let mut p = rsp.params.clone();
+                    p.teff = teff;
+                    p.lum = lum_lsun;
+                    p.nmodes = p.nmodes.max(1);
+                    let env =
+                        build_envelope(&p, &micro).map_err(|e| format!("{e}"))?;
+                    let dc = DerivedConsts::from_params(&p, env.nz);
+                    let lina = run_lina(&env, &micro, &p, &dc)
+                        .map_err(|e| format!("{e}"))?;
+                    let period_sec = lina
+                        .periods_sec
+                        .first()
+                        .copied()
+                        .ok_or_else(|| "LINA returned no periods".to_owned())?;
+                    let growth_rate =
+                        lina.growth_rates.first().copied().ok_or_else(|| {
+                            "LINA returned no growth rates".to_owned()
+                        })?;
+                    Ok((period_sec, growth_rate))
+                };
+                if let Some(lines) =
+                    h.rsp_build_model(inlist_dir, out, &mut build_one)?
+                {
+                    for line in &lines {
+                        println!("{line}");
+                    }
+                    let wall_s = t_main.elapsed().as_secs_f64();
+                    let mut run_txt = String::new();
+                    let _ = writeln!(run_txt, "mode: rsp (spyres-next-rsp)");
+                    let _ = writeln!(run_txt, "stop: other_rsp_build_model");
+                    let _ = writeln!(run_txt, "wall_s: {wall_s:.3}");
+                    for line in &lines {
+                        let _ = writeln!(run_txt, "{line}");
+                    }
+                    let _ = writeln!(run_txt, "\n{}", case.report.summary());
+                    std::fs::write(out.join("run.txt"), &run_txt)?;
+                    return Ok(());
+                }
+            }
             (
                 RspRunner::with_shared_micro(rsp.params.clone(), micro)?,
                 rsp.net_name.clone(),
@@ -1365,7 +1410,7 @@ pub fn run_with(
             return run_rsp(
                 &rsp,
                 c,
-                hooks.as_deref(),
+                hooks,
                 inlist_dir,
                 out,
                 arg_max_steps,

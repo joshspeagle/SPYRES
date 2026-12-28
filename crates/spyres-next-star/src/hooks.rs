@@ -437,6 +437,25 @@ pub trait StarHooks {
         let _ = (period_days, target_period_days, rel_run_e_err);
         None
     }
+
+    /// Optional custom `RSP` envelope builder (`use_other_rsp_build_model`).
+    ///
+    /// `build_one(teff, lum_lsun)` builds a single static `RSP` envelope and
+    /// runs `LINA`, returning `(period_sec, growth_rate)` of mode 0.
+    /// Returning `Ok(Some(lines))` emits `lines` to `stdout` and `run.txt`
+    /// and ends the run before time evolution (matching MESA `ierr = -1`).
+    ///
+    /// # Errors
+    /// Propagates errors from the hook's custom build scan or I/O.
+    fn rsp_build_model(
+        &mut self,
+        case_dir: Option<&std::path::Path>,
+        out_dir: &std::path::Path,
+        build_one: &mut dyn FnMut(f64, f64) -> Result<(f64, f64), String>,
+    ) -> Result<Option<Vec<String>>, String> {
+        let _ = (case_dir, out_dir, build_one);
+        Ok(None)
+    }
 }
 
 /// What [`StarHooks::edit_step`] changes before the next step.

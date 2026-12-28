@@ -1157,8 +1157,10 @@ impl CaseConfig {
 /// is refused.
 ///
 /// [`StarHooks`]: spyres_next_star::hooks::StarHooks
-const APPLIED_OTHER_HOOKS: &[(&str, &str)] =
-    &[("use_other_alpha_mlt", "alpha_mlt")];
+const APPLIED_OTHER_HOOKS: &[(&str, &str)] = &[
+    ("use_other_alpha_mlt", "alpha_mlt"),
+    ("use_other_rsp_build_model", "rsp_build_model"),
+];
 
 /// The class of a declared `use_other_*` switch.
 fn other_class(o: &OwnedOtherDecl) -> Result<Class, ConfigError> {
