@@ -41,6 +41,8 @@ const EDGE_INITIAL_DXC_FRAC: f64 = 1e-3;
 const EDGE_FULL_MIX_RATE: f64 = 1e10;
 /// Relative mass floor below which cumulative flux is treated as zero.
 const EDGE_ZERO_FLUX_REL: f64 = 1e-14;
+/// Relative target-gradient threshold above which opposite-sign fallback is counted.
+const EDGE_FALLBACK_GRAD_REL: f64 = 1e-12;
 
 /// An edge at the end of an accepted step.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -344,21 +346,22 @@ impl EdgeMem {
             }
             target[k] = h / state.dm[k];
         }
-        // Largest convective coefficient: the innermost convective face's,
-        // or a full mix of the zone many times over.
+        // Largest coefficient outside the core edge: skip rotational mixing
+        // faces so external rotational diffusion is preserved, matching the
+        // prototype on all non-rotating stars.
         let mut big: f64 = 0.0;
         for k in k_out + 1..nz {
-            let conv_a = if classes[k] == MixClass::Convective {
+            let conv_a = if classes[k] != MixClass::Rotation {
                 a[k]
             } else {
                 0.0
             };
             big = big.max(conv_a).max(EDGE_FULL_MIX_RATE * state.dm[k] / dt);
         }
-        // Remove only the convective faces immediately outside the core edge;
-        // stop at any non-convective face (e.g. rotational or semiconvective).
+        // Remove faces immediately outside the core edge; stop at any
+        // rotational mixing face.
         let mut k = k_out;
-        while k > 0 && classes[k] == MixClass::Convective && a[k] > 0.0 {
+        while k > 0 && classes[k] != MixClass::Rotation && a[k] > 0.0 {
             a[k] = 0.0;
             k -= 1;
         }
@@ -378,7 +381,9 @@ impl EdgeMem {
             } else if d * flux > 0.0 && (flux / d).is_finite() {
                 (flux / d / dt).min(big)
             } else {
-                fallback_faces += 1;
+                if d.abs() > EDGE_FALLBACK_GRAD_REL * x_max {
+                    fallback_faces += 1;
+                }
                 big
             };
         }
@@ -686,21 +691,24 @@ mod tests {
             grad_ad: &gad,
             ln_t: &lt,
         };
+        // Adjacent non-rotation faces (e.g. Overshoot/None) are cleared,
+        // while the Rotation face and anything beyond it stay untouched.
         let mut classes = vec![MixClass::Convective; nz];
+        classes[4] = MixClass::Overshoot;
         classes[3] = MixClass::Rotation;
         classes[2] = MixClass::Convective;
         let mut a = vec![5.0e3; nz + 1];
         let s = state_of(&dm, &x0, 0.0, 1.0);
         let mut edge = EdgeMem::default();
         edge.apply(&s, &x0, &classes, inputs, 1.0, &mut a);
-        // Non-convective face 3 and convective face 2 beyond it are untouched.
+        assert_eq!(a[4], 0.0);
         assert_eq!(a[3], 5.0e3);
         assert_eq!(a[2], 5.0e3);
-        assert_eq!(a[4], 0.0);
 
-        // Opposite-sign flux vs target gradient triggers fallback and counts it:
-        // at k_out=5 (m in [4.0, 5.0], law=4.4), target[5] < target[6] gives
-        // d < 0 while x0[5] > target[5] gives flux > 0.
+        // Real opposite-sign flux vs target gradient (|d| > 1e-12 * x_max)
+        // triggers fallback and counts it: at k_out=5 (m in [4.0, 5.0],
+        // law=4.4), target[5] < target[6] gives d < 0 while x0[5] > target[5]
+        // gives flux > 0.
         let x_inv = vec![0.1, 0.2, 0.3, 0.4, 0.6, 0.75, 0.8, 0.8, 0.8, 0.8];
         let s_inv = state_of(&dm, &x_inv, 0.0, 1.0);
         let mut a_inv = vec![1.0; nz + 1];
@@ -711,5 +719,13 @@ mod tests {
             edge_inv.fallback_faces_total(),
             edge_inv.last_fallback_faces()
         );
+
+        // A flat core profile (|d| <= 1e-12 * x_max) does not count fallback.
+        let x_flat = vec![0.7, 0.7, 0.7, 0.7, 0.7, 0.5, 0.5, 0.5, 0.5, 0.5];
+        let s_flat = state_of(&dm, &x_flat, 0.0, 1.0);
+        let mut a_flat = vec![1.0; nz + 1];
+        let mut edge_flat = EdgeMem::default();
+        edge_flat.apply(&s_flat, &x_flat, &classes, inputs, 1.0, &mut a_flat);
+        assert_eq!(edge_flat.last_fallback_faces(), 0);
     }
 }
