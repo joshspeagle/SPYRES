@@ -6,7 +6,7 @@
 use spyres_next_micro::timers;
 use std::fmt::Write as _;
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -2950,6 +2950,8 @@ fn accepted_verdict(
         Option<&crate::photosphere::PhotTeff>,
     ),
     (eps, eps_cats, ln_p_surf): (&[f64], &[f64], f64),
+    burn_he_conv: Option<bool>,
+    first_model: bool,
     rec: &StepRecord,
     cum_e_err: &mut f64,
 ) -> Result<crate::stops::Verdict, crate::stops::StopError> {
@@ -2997,7 +2999,9 @@ fn accepted_verdict(
         (eps, eps_cats, ln_p_surf),
         (rel_run_e_err, rel_step_e_err),
     )
-    .with_phot(phot);
+    .with_phot(phot)
+    .with_burn_he_conv(burn_he_conv)
+    .with_first_model(first_model);
     stops.check(&m, crate::stops::Phase::Accepted)
 }
 
@@ -3207,6 +3211,7 @@ struct MeshHandles {
     env: Option<Arc<std::sync::Mutex<f64>>>,
     /// The same for `conv_mx1_top` ... `conv_mx2_bot`.
     conv_mx: Option<Arc<std::sync::Mutex<[f64; 4]>>>,
+    burn_he_conv: Option<Arc<std::sync::Mutex<bool>>>,
     /// When `eps_mdot_factor != 0.0`, the accepted try's `eval_eps_mdot` output.
     eps_mdot:
         Option<Arc<std::sync::Mutex<Option<crate::physics::EpsMdotStepData>>>>,
@@ -3215,6 +3220,8 @@ struct MeshHandles {
     op_split: Option<crate::opsplit::SharedOpSplit>,
     /// With rotation, the mesh's angular-momentum ledger.
     j_ledger: Option<crate::rotation::JLedger>,
+    /// Shared runtime toggle for element diffusion (`StepEdit::diffusion_enabled`).
+    diffusion_enabled: Option<Arc<AtomicBool>>,
 }
 
 /// The star's engine from `start`, the handles it shares with [`evolve`],
@@ -3305,9 +3312,15 @@ fn star_engine(
         core: comps.transport.core_mass.clone(),
         env: comps.transport.env_mass.clone(),
         conv_mx: comps.transport.conv_mx.clone(),
+        burn_he_conv: comps.transport.burn_he_conv.clone(),
         eps_mdot: comps.physics.eps_mdot_out.clone(),
         op_split: comps.physics.op_split.clone(),
         j_ledger,
+        diffusion_enabled: comps
+            .transport
+            .diffusion
+            .as_ref()
+            .map(|d| Arc::clone(&d.enabled)),
     };
     let settings = cfg.engine_settings(species)?;
     let budgeted = settings
@@ -3657,22 +3670,43 @@ pub(crate) fn evolve_core(
             .min(YEAR * cfg.mesa_controls.max_years_for_timestep);
     }
     // A run that goes on after a relax has had its `extras_startup`.
+    let mut startup_diff: Option<bool> = None;
     if let Some(h) = hooks.as_deref_mut().filter(|_| cfg.continued.is_none()) {
+        let start_cats = if h.wants_startup_net() {
+            micro.evaluate(&start)?.1.eps_cats
+        } else {
+            Vec::new()
+        };
         let report = crate::report::Report::new(
             &start,
             &micro.net.species,
-            &[],
+            &start_cats,
             cfg.report,
         );
-        h.startup(&crate::hooks::StartView {
+        let view = crate::hooks::StartView {
             state: &start,
             species: &micro.net.species,
             report: &report,
-        })
-        .map_err(StarError::Hook)?;
+        };
+        h.startup(&view).map_err(StarError::Hook)?;
+        startup_diff = h
+            .startup_diffusion_enabled(&view)
+            .map_err(StarError::Hook)?;
     }
     let (mut engine, mut mesh, mut budgeted) =
         star_engine(cfg, &micro, start, alpha_rule.clone(), relax)?;
+    if let Some(enabled) = startup_diff {
+        match &mesh.diffusion_enabled {
+            Some(flag) => flag.store(enabled, Ordering::Relaxed),
+            None if enabled => {
+                return Err(StarError::Hook(
+                    "a hook enabled element diffusion in a run without it"
+                        .to_owned(),
+                ));
+            }
+            None => {}
+        }
+    }
     for r in &mut history {
         if mesh.core.is_some() && cfg.core_end_column {
             *r = r.with_table_core(None);
@@ -3995,6 +4029,13 @@ pub(crate) fn evolve_core(
                 row.with_env(env)
             };
         }
+        let burn_he_conv = match &mesh.burn_he_conv {
+            Some(b) => Some(*b.lock().map_err(|_| {
+                StarError::Model("burn_he_conv lock poisoned".to_owned())
+            })?),
+            None => None,
+        };
+        let first_model = steps.is_empty() && cfg.continued.is_none();
         let verdict = accepted_verdict(
             &stop_table,
             cfg,
@@ -4004,6 +4045,8 @@ pub(crate) fn evolve_core(
                 &cur_eval.1.eps_cats,
                 cur_eval.0.eos.ln_p.val.first().copied().unwrap_or(f64::NAN),
             ),
+            burn_he_conv,
+            first_model,
             &rec,
             &mut cum_e_err,
         );
@@ -4196,6 +4239,18 @@ pub(crate) fn evolve_core(
                 &micro.net.species,
             )?;
             engine.set_mass_rate(rate)?;
+        }
+        if let Some(enabled) = edit.diffusion_enabled {
+            match &mesh.diffusion_enabled {
+                Some(flag) => flag.store(enabled, Ordering::Relaxed),
+                None if enabled => {
+                    return Err(StarError::Hook(
+                        "a hook enabled element diffusion in a run without it"
+                            .to_owned(),
+                    ));
+                }
+                None => {}
+            }
         }
         if edit.state.is_some() || edit.max_dt.is_some() {
             // The hook's change to the accepted state, put in through the

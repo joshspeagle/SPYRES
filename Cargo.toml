@@ -49,6 +49,7 @@ members = [
   "crates/spyres-next-kap",
   "crates/spyres-next-binary",
   "crates/spyres-next-rsp",
+  "crates/spyres-next-bold",
   "crates/spyres-next-astero",
 ]
 

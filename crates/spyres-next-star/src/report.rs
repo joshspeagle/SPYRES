@@ -23,11 +23,99 @@ use crate::mlt::MixClass;
 use crate::physics::face_masses;
 use crate::species::Species;
 
-/// MESA's `ipp`, `icno` and `i3alf` (`chem/public/chem_def.f90`), as
-/// 0-based category indices of the network output.
+/// MESA's `ipp`, `icno`, `i3alf`, `i_burn_ne`, `i_burn_si`, `icc`, `ico`,
+/// and `ioo` (`chem/public/chem_def.f90:422-435`), as 0-based category
+/// indices of the network output.
 const IPP: usize = 0;
 const ICNO: usize = 1;
 const I3ALF: usize = 2;
+const I_BURN_NE: usize = 6;
+const I_BURN_SI: usize = 9;
+const ICC: usize = 16;
+const ICO: usize = 17;
+const IOO: usize = 18;
+
+/// Subset of MESA's `phase_of_evolution` states used by `stop_at_phase_*`
+/// (`star_utils.f90:2910-2969`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EvolutionPhase {
+    /// `phase_starting` (`doing_first_model_of_run`, `star_utils.f90:2919-2920`).
+    Starting,
+    /// Any phase other than the burning/TP-AGB phases below.
+    Other,
+    /// `phase_TP_AGB`.
+    TpAgb,
+    /// `phase_C_Burn`.
+    CBurn,
+    /// `phase_Ne_Burn`.
+    NeBurn,
+    /// `phase_O_Burn`.
+    OBurn,
+    /// `phase_Si_Burn`.
+    SiBurn,
+}
+
+/// Returns whether any contiguous `MixClass::Convective` region qualifies as
+/// a helium-burning convective region (`mix_info.f90:700-733`), respecting the
+/// priority of `burn_z` over `burn_he`.
+#[must_use]
+pub fn any_burn_he_conv_region(
+    state: &State,
+    species: &Species,
+    classes: &[MixClass],
+    burn: &crate::mixinfo::BurnRegions,
+) -> bool {
+    let nz = state.n_zones();
+    if nz < 2 || classes.len() != nz {
+        return false;
+    }
+    let h1 = species.index("h1");
+    let he4 = species.index("he4");
+    let mut in_region = false;
+    let mut k_bot = 0_usize;
+    let check_region = |k_top: usize, k_bot: usize| -> bool {
+        let mut max_log_t = f64::NEG_INFINITY;
+        let mut max_x = 0.0_f64;
+        let mut max_y = 0.0_f64;
+        for kk in k_top..=(k_bot + 1).min(nz - 1) {
+            let lt = state.ln_t[kk] / LN10;
+            if lt > max_log_t {
+                max_log_t = lt;
+            }
+            if let Some(j) = h1 {
+                let xv = state.x.get(j, kk);
+                if xv > max_x {
+                    max_x = xv;
+                }
+            }
+            if let Some(j) = he4 {
+                let yv = state.x.get(j, kk);
+                if yv > max_y {
+                    max_y = yv;
+                }
+            }
+        }
+        if max_log_t > burn.z_log_t && max_y < burn.max_y_for_z {
+            false
+        } else {
+            max_log_t > burn.he_log_t && max_x < burn.max_x_for_he
+        }
+    };
+    for k in (1..nz).rev() {
+        if in_region {
+            if classes[k] != MixClass::Convective {
+                if check_region(k, k_bot) {
+                    return true;
+                }
+                in_region = false;
+            }
+        } else if classes[k] == MixClass::Convective {
+            k_bot = k + 1;
+            in_region = true;
+        }
+    }
+    in_region && check_region(0, k_bot)
+}
 
 /// Mass numbers at which a dominant species marks a core
 /// (`report.f90:1036-1041`).
@@ -225,6 +313,60 @@ impl<'a> Report<'a> {
             return Ok(0.0);
         }
         self.l_by_category(I3ALF)
+    }
+
+    /// MESA's `phase_of_evolution` classification for the `stop_at_phase_*`
+    /// controls (`star_utils.f90:2910-2969`).
+    ///
+    /// # Errors
+    /// When burning categories or core masses cannot be measured.
+    pub fn phase_of_evolution(
+        &self,
+        has_burn_he_conv_region: bool,
+    ) -> Result<EvolutionPhase, StarError> {
+        // Cooling white dwarf guard (`photosphere_logg > 6`, `:2938`).
+        if let (Some(&ln_r0), m_tot) =
+            (self.state.ln_r.first(), self.state.dm.iter().sum::<f64>())
+        {
+            let r0 = spyres_math::exp(ln_r0);
+            if r0 > 0.0 && m_tot > 0.0 {
+                let g = crate::consts::G * m_tot / (r0 * r0);
+                if g > 0.0 && spyres_math::log10(g) > 6.0 {
+                    return Ok(EvolutionPhase::Other);
+                }
+            }
+        }
+        let center_he4 = match self.species.index("he4") {
+            Some(j) => self.center_avg_x(Some(j)),
+            None => 1.0e99,
+        };
+        #[allow(clippy::float_cmp)]
+        let scale = if self.ctl.eps_nuc_factor == 0.0 {
+            0.0
+        } else {
+            1.0
+        };
+        let l_si = scale * self.l_by_category(I_BURN_SI)?;
+        let l_o =
+            scale * (self.l_by_category(IOO)? + self.l_by_category(ICO)?);
+        let l_ne = scale * self.l_by_category(I_BURN_NE)?;
+        let l_c = scale * self.l_by_category(ICC)?;
+        if l_si > 1.0e2 {
+            Ok(EvolutionPhase::SiBurn)
+        } else if l_o > 1.0e2 && center_he4 < 1.0e-4 {
+            Ok(EvolutionPhase::OBurn)
+        } else if l_ne > 1.0e2 && center_he4 < 1.0e-4 {
+            Ok(EvolutionPhase::NeBurn)
+        } else if l_c > 1.0e2 && center_he4 < 1.0e-4 {
+            Ok(EvolutionPhase::CBurn)
+        } else if center_he4 < 1.0e-4
+            && self.he_core_mass()? - self.co_core_mass()? <= 0.1
+            && has_burn_he_conv_region
+        {
+            Ok(EvolutionPhase::TpAgb)
+        } else {
+            Ok(EvolutionPhase::Other)
+        }
     }
 
     /// MESA's `center_value` of a cell quantity `p` (surface first): its

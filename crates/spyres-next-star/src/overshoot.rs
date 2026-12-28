@@ -160,9 +160,12 @@ impl Overshoot {
     /// (`overshoot_exp.f90:57-62`, `overshoot_step.f90:57-62`).
     pub fn check(&self) -> Result<(), String> {
         for (j, s) in self.sets.iter().enumerate() {
-            if s.scheme != Scheme::None && (s.f <= 0.0 || s.f0 <= 0.0) {
+            if s.scheme != Scheme::None
+                && (!(s.f.is_finite() && s.f > 0.0)
+                    || !(s.f0.is_finite() && s.f0 > 0.0))
+            {
                 return Err(format!(
-                    "overshoot set {}: f and f0 must be > 0",
+                    "overshoot set {}: f and f0 must be finite and > 0",
                     j + 1
                 ));
             }
@@ -448,6 +451,43 @@ fn matches(
     zone_type && zone_loc && bdy_loc
 }
 
+/// The parameter set of the top of a central convection zone, as
+/// [`add_overshooting`] picks it; `None` where it adds nothing there.
+#[must_use]
+pub fn core_set(
+    t: &MixTable,
+    b: &ConvBoundaries,
+    o: &Overshoot,
+) -> Option<OvershootSet> {
+    if !has_core(t, b) || b.q[0] < o.min_q {
+        return None;
+    }
+    let s = o.sets.iter().find(|s| matches(s, b, 0, t.r_center))?;
+    (s.scheme != Scheme::None).then_some(*s)
+}
+
+/// Whether boundary 0 is the top of a central convection zone.
+fn has_core(t: &MixTable, b: &ConvBoundaries) -> bool {
+    #[allow(clippy::float_cmp)]
+    let centre = t.r_center == 0.0;
+    !b.is_empty() && b.top[0] && centre
+}
+
+/// [`add_overshooting`] at every boundary but the top of the central zone,
+/// whose overshooting [`crate::edge`] sets.
+///
+/// # Errors
+///
+/// As [`add_overshooting`].
+pub fn add_overshooting_outside_core<P: MathPolicy>(
+    t: &mut MixTable,
+    b: &ConvBoundaries,
+    o: &Overshoot,
+) -> Result<(), String> {
+    let first = usize::from(has_core(t, b));
+    add_from::<P>(t, b, o, first)
+}
+
 /// `add_overshooting` (`star/private/overshoot.f90:17-327`) on the table
 /// and its convective boundaries, in place.
 ///
@@ -462,7 +502,17 @@ pub fn add_overshooting<P: MathPolicy>(
     b: &ConvBoundaries,
     o: &Overshoot,
 ) -> Result<(), String> {
-    for i in 0..b.len() {
+    add_from::<P>(t, b, o, 0)
+}
+
+/// [`add_overshooting`] at the boundaries from `first` on.
+fn add_from<P: MathPolicy>(
+    t: &mut MixTable,
+    b: &ConvBoundaries,
+    o: &Overshoot,
+    first: usize,
+) -> Result<(), String> {
+    for i in first..b.len() {
         if b.q[i] < o.min_q || b.loc[i] == 0 {
             continue;
         }
@@ -567,4 +617,39 @@ pub fn add_overshooting<P: MathPolicy>(
         ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BdyLoc, Overshoot, OvershootSet, Scheme, ZoneLoc, ZoneType};
+
+    #[test]
+    fn overshoot_check_rejects_nan_f_and_f0() {
+        let base = OvershootSet {
+            scheme: Scheme::Exponential,
+            zone_type: ZoneType::BurnH,
+            zone_loc: ZoneLoc::Core,
+            bdy_loc: BdyLoc::Top,
+            f: 0.01,
+            f0: 0.005,
+            d0: 0.0,
+            delta0: 1.0,
+        };
+        let o_f = Overshoot {
+            sets: vec![OvershootSet {
+                f: f64::NAN,
+                ..base
+            }],
+            ..Overshoot::default()
+        };
+        assert!(o_f.check().is_err());
+        let o_f0 = Overshoot {
+            sets: vec![OvershootSet {
+                f0: f64::NAN,
+                ..base
+            }],
+            ..Overshoot::default()
+        };
+        assert!(o_f0.check().is_err());
+    }
 }

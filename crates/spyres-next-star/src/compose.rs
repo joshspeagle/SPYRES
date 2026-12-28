@@ -199,6 +199,9 @@ pub struct Composer {
     /// to backward Euler and the system is solved again. The structure
     /// keeps `eps_nuc` at the end of the step. Default off.
     pub bdf2: bool,
+    /// [`Self::bdf2`] is set step by step, on with a convective hydrogen core
+    /// ([`crate::edge`]); its memory is then always in the snapshot.
+    pub bdf2_by_core: bool,
     /// Burn increments for `bdf2`: the accepted step's and the last
     /// solve's.
     increments: Mutex<Increments>,
@@ -468,6 +471,7 @@ impl Clone for Composer {
         c.safeguards = self.safeguards.clone();
         c.xa_limits = self.xa_limits;
         c.bdf2 = self.bdf2;
+        c.bdf2_by_core = self.bdf2_by_core;
         c.mismatch_gate = self.mismatch_gate;
         c.pass_trigger = self.pass_trigger;
         c.trigger = Arc::clone(&self.trigger);
@@ -763,6 +767,7 @@ impl Composer {
             xa_limits: XaLimits::default(),
             start_meshes: Mutex::new([None, None]),
             bdf2: false,
+            bdf2_by_core: false,
             increments: Mutex::new(Increments::default()),
             mismatch_gate: None,
             pass_trigger: None,
@@ -1006,7 +1011,7 @@ impl Composer {
                 }
             }
         }
-        if self.bdf2 {
+        if self.bdf2 || self.bdf2_by_core {
             // The burn increments (`#2226`): `age`, `dt`, the cell masses
             // and the increments flattened cell by cell.
             let g = self
@@ -1058,7 +1063,7 @@ impl Composer {
             }
         }
         let mut inc = Increments::default();
-        if self.bdf2 {
+        if self.bdf2 || self.bdf2_by_core {
             for e in [&mut inc.accepted, &mut inc.last] {
                 if r.tag()? {
                     let (age, dt, dm, flat) =
@@ -2251,7 +2256,7 @@ impl Composer {
     /// [`Composer::scheme_record`]: `bdf2`, `bdf2 partial` (some cells on
     /// backward Euler), `failed solve`, or why the whole star ran backward
     /// Euler (`no history`, `Y<0 solution`).
-    fn record_scheme(&self, word: &'static str) {
+    pub(crate) fn record_scheme(&self, word: &'static str) {
         if let Some(slot) = &self.scheme_record {
             if let Ok(mut g) = slot.lock() {
                 *g = Some(word);

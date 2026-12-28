@@ -15,17 +15,33 @@
 //! turns the targets into one coefficient per face,
 //! `a dt = sum_outer dm (X_old - T) / (T_out - T_in)`,
 //! used for every species.
+//!
+//! With exponential overshooting ([`OverInputs`]) hydrogen is continuous at
+//! the convective edge and there are no targets: diffusion itself decides
+//! where mixing ends. `D` at a face follows from its distance to the edge at
+//! the edge's own mass, with the edge at the middle of the step.
 
 use spyres_next_engine::state::State;
 
 use crate::mlt::MixClass;
+use crate::overshoot::{OvershootSet, Scheme};
 use crate::snap::{Reader, Writer};
 
 /// Spread of hydrogen inside the mixed core over the largest in the star.
 const FLAT: f64 = 1e-6;
 /// Below this central hydrogen the plain scheme runs.
-const X_MIN: f64 = 1e-6;
+pub(crate) const X_MIN: f64 = 1e-6;
+/// Smallest `overshoot_f` accepted for the core. A tail much thinner than a
+/// cell does not tend to no overshooting, the cell holding the edge being
+/// mixed whole: on a 7 Msun star the hydrogen phase is 0.07 % off that on a
+/// mesh four times finer at `1e-3`, and 0.6 % too long at `1e-4`.
+pub const MIN_OVERSHOOT_F: f64 = 1e-3;
 /// Minimum `Δln T` span across the outer-core stencil before forming slopes.
+/// Largest `alpha_semiconvection` accepted. At 12 Msun the hydrogen phase
+/// settles in the step at 0.001 and 0.01 (within 0.05 % of none, the core
+/// within 0.02 %); at 0.1 step sizes 1 to 5 % apart give ages 0.3 to 1.0 %
+/// off none at central hydrogen 0.6.
+pub(crate) const MAX_SEMICONVECTION: f64 = 0.01;
 const EDGE_SLOPE_DLNT_MIN: f64 = 1e-6;
 /// Relative tolerance matching the accepted edge's end age to the next start.
 const EDGE_AGE_MATCH_REL: f64 = 1e-9;
@@ -90,9 +106,197 @@ pub struct EdgeInputs<'a> {
     pub grad_ad: &'a [f64],
     /// `ln T` of each cell (T in K).
     pub ln_t: &'a [f64],
+    /// Overshooting of the core, where the case has it.
+    pub over: Option<OverInputs<'a>>,
+}
+
+/// What exponential overshooting of the core reads.
+#[derive(Debug, Clone, Copy)]
+pub struct OverInputs<'a> {
+    /// Its parameters.
+    pub set: OvershootSet,
+    /// `overshoot_D_min` (cm^2/s).
+    pub d_min: f64,
+    /// The scale height is at most the core's radius over this (0: no limit).
+    pub alpha: f64,
+    /// Mixing-length coefficient at each face (cm^2/s).
+    pub d: &'a [f64],
+    /// Radius of each face (cm).
+    pub r: &'a [f64],
+    /// `a` per unit coefficient at each face.
+    pub per_d: &'a [f64],
+    /// `ln P` of each cell (P in dyn/cm^2).
+    pub ln_p: &'a [f64],
+}
+
+/// Refuses overshooting the edge inside a cell does not do.
+///
+/// # Errors
+/// Names the scheme or the value refused, and why.
+pub fn check_overshoot(s: &OvershootSet) -> Result<(), String> {
+    match s.scheme {
+        Scheme::Step => {
+            Err("cannot be used with step overshooting of a hydrogen core"
+                .into())
+        }
+        Scheme::Exponential if !(s.f.is_finite() && s.f >= MIN_OVERSHOOT_F) => {
+            Err(format!(
+                "overshoot_f = {} of a hydrogen core must be finite and >= \
+                 {MIN_OVERSHOOT_F}: its tail is much thinner than a cell and \
+                 would mix too much",
+                s.f
+            ))
+        }
+        Scheme::Exponential if !(s.f0.is_finite() && s.f0 > 0.0) => {
+            Err(format!(
+                "overshoot_f0 = {} of a hydrogen core must be finite and > 0",
+                s.f0
+            ))
+        }
+        Scheme::None | Scheme::Exponential => Ok(()),
+    }
+}
+
+/// Mean of `exp((r' - r) / scale)` between `r + u` and `r + v`: the mean
+/// resistance between two cell centres over that at the face `r`, for a
+/// coefficient falling as `exp(-r' / scale)`.
+///
+/// # Errors
+/// Returns an error if `scale` is non-finite or `<= 0`, or if `u`/`v` are
+/// non-finite or `v <= u`.
+fn mean_resistance(u: f64, v: f64, scale: f64) -> Result<f64, String> {
+    if !(scale.is_finite() && scale > 0.0) {
+        return Err(format!(
+            "core_edge overshoot: scale must be finite and > 0, got {scale}"
+        ));
+    }
+    if !(u.is_finite() && v.is_finite() && v > u) {
+        return Err(format!(
+            "core_edge overshoot: invalid resistance interval [{u}, {v}]"
+        ));
+    }
+    Ok(
+        scale * (spyres_math::exp(v / scale) - spyres_math::exp(u / scale))
+            / (v - u),
+    )
+}
+
+fn cbrt(v: f64) -> f64 {
+    spyres_math::pow(v, 1.0 / 3.0)
+}
+
+impl OverInputs<'_> {
+    /// Sets the coefficients `a` (g/s, `nz + 1`) of a core whose convective
+    /// edge lies at mass `edge` (g), anywhere inside a cell; `m` are the face
+    /// masses (g, `nz + 1`). A core of less than a cell and a fully
+    /// convective star keep the plain coefficients.
+    fn apply(
+        &self,
+        state: &State,
+        m: &[f64],
+        edge: f64,
+        classes: &[MixClass],
+        a: &mut [f64],
+    ) -> Result<(), String> {
+        let nz = state.dm.len();
+        if edge <= m[nz - 1] || edge >= m[1] {
+            return Ok(());
+        }
+        // Radius cubed is linear in mass inside a cell.
+        let cube = |k: usize| {
+            if k < nz {
+                self.r[k] * self.r[k] * self.r[k]
+            } else {
+                0.0
+            }
+        };
+        let c = (0..nz).rev().find(|&k| m[k] > edge).unwrap_or(0);
+        let w = (edge - m[c + 1]) / (m[c] - m[c + 1]);
+        let r_edge = cbrt(cube(c + 1) + w * (cube(c) - cube(c + 1)));
+        // Pressure and density at the edge, linear in mass between centres.
+        let mid = |k: usize| 0.5 * (m[k] + m[k + 1]);
+        let i = if edge > mid(c) { c - 1 } else { c }.min(nz - 2);
+        let w = (edge - mid(i + 1)) / (mid(i) - mid(i + 1));
+        let at = |v: &[f64]| spyres_math::exp(v[i + 1] + w * (v[i] - v[i + 1]));
+        let g = crate::consts::G * edge / (r_edge * r_edge);
+        let mut hp = at(self.ln_p) / (at(&state.ln_rho) * g);
+        if self.alpha > 0.0 {
+            hp = hp.min(r_edge / self.alpha);
+        }
+        let r_ob = (r_edge - self.set.f0 * hp).max(self.r[nz - 1]);
+        // `v^3` goes as the excess in efficient convection, so `D^3` is linear
+        // between faces and falls to zero at the edge itself.
+        let Some(mut j) = (c + 1..nz).find(|&k| self.d[k] > 0.0) else {
+            return Ok(());
+        };
+        let third = |d: f64| d * d * d;
+        let (mut r_out, mut d_out) = (r_edge, 0.0);
+        while j + 1 < nz && self.r[j] > r_ob {
+            (r_out, d_out) = (self.r[j], self.d[j]);
+            j += 1;
+        }
+        let s = if r_out > self.r[j] {
+            ((r_out - r_ob) / (r_out - self.r[j])).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        let d_ob = cbrt(third(d_out) + s * (third(self.d[j]) - third(d_out)));
+        let start = self.set.d0 + self.set.delta0 * d_ob;
+        let scale = 0.5 * self.set.f * hp;
+        clear_outside(a, classes, c);
+        let centre = |k: usize| cbrt(0.5 * (cube(k) + cube(k + 1)));
+        for k in (1..nz).rev() {
+            let r = self.r[k];
+            if r <= r_ob {
+                if a[k] <= 0.0 {
+                    a[k] = start * self.per_d[k];
+                }
+                continue;
+            }
+            let (u, v) = (centre(k).max(r_ob) - r, centre(k - 1) - r);
+            let d = start * spyres_math::exp((r_ob - r) / scale)
+                / mean_resistance(u, v, scale)?;
+            let own = if d > self.d_min {
+                d * self.per_d[k]
+            } else {
+                0.0
+            };
+            if k > c {
+                a[k] = own;
+            } else if own > 0.0 {
+                a[k] = own.max(a[k]);
+            } else {
+                break;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Removes the coefficients of the faces from `k` outward, which the plain
+/// scheme mixed with the core; stops at any rotational mixing face and at a
+/// semiconvective layer, which mix on their own.
+fn clear_outside(a: &mut [f64], classes: &[MixClass], mut k: usize) {
+    let own_mixing = |c: MixClass| {
+        matches!(c, MixClass::Rotation | MixClass::Semiconvective)
+    };
+    while k > 0 && !own_mixing(classes[k]) && a[k] > 0.0 {
+        a[k] = 0.0;
+        k -= 1;
+    }
 }
 
 impl EdgeInputs<'_> {
+    /// Mass (g) of the edge by the law, for hydrogen `x` per cell.
+    fn law(&self, dm: &[f64], x: &[f64]) -> f64 {
+        let nz = dm.len();
+        let mut m = vec![0.0; nz + 1];
+        for k in (0..nz).rev() {
+            m[k] = m[k + 1] + dm[k];
+        }
+        edge_law(&m, &self.excess(dm, flat_from(x)))
+    }
+
     /// `gradr - grad_ad` at each face with the core's composition on both
     /// sides. Mass, luminosity, pressure and temperature are continuous at
     /// the edge and are the face's own; a cell outside `flat..` takes the
@@ -166,6 +370,27 @@ impl EdgeMem {
         self.fallback_faces_total
     }
 
+    /// Whether the star has a convective core of hydrogen: at the start of
+    /// the step, or by the law read in the first pass. Fixed for the try.
+    #[must_use]
+    pub fn has_core(
+        &self,
+        state: &State,
+        x: &[f64],
+        inputs: &EdgeInputs<'_>,
+    ) -> bool {
+        let nz = x.len();
+        if nz < 2 || x[nz - 1] < X_MIN {
+            return false;
+        }
+        let from = self.past.as_ref().is_some_and(|p| {
+            p.m > 0.0
+                && (p.age - state.age).abs()
+                    <= EDGE_AGE_MATCH_REL * (state.age.abs() + p.dt)
+        });
+        from || inputs.law(&state.dm, x) > 0.0
+    }
+
     /// A rejected try leaves the start as it was.
     pub fn reject(&mut self) {
         self.now = None;
@@ -235,6 +460,8 @@ impl EdgeMem {
     /// [`MixClass`], and `inputs` is what the edge law reads. Non-convective
     /// faces outside the core are never cleared. Returns the edge (g), or
     /// `None` where the plain scheme stays.
+    /// # Errors
+    /// Returns an error if exponential overshooting fails numerical validation.
     #[allow(clippy::too_many_lines)]
     pub fn apply(
         &mut self,
@@ -244,11 +471,11 @@ impl EdgeMem {
         inputs: EdgeInputs<'_>,
         dt: f64,
         a: &mut [f64],
-    ) -> Option<f64> {
+    ) -> Result<Option<f64>, String> {
         self.last_fallback_faces = 0;
         let nz = x.len();
         if nz < 2 || classes.len() != nz {
-            return None;
+            return Ok(None);
         }
         let mut m = vec![0.0; nz + 1];
         for k in (0..nz).rev() {
@@ -263,14 +490,10 @@ impl EdgeMem {
         if xc < X_MIN {
             self.past = None;
             self.now = None;
-            return None;
+            return Ok(None);
         }
         let x_max = x.iter().fold(0.0_f64, |u, v| u.max(*v));
-        // Innermost cell that does not have the core's composition.
-        let flat = (0..nz)
-            .rev()
-            .find(|&k| (x[k] - xc).abs() > FLAT * x_max)
-            .map_or(0, |k| k + 1);
+        let flat = flat_from(x);
         let excess = inputs.excess(&state.dm, flat);
         let law = edge_law(&m, &excess);
         if !later {
@@ -297,7 +520,9 @@ impl EdgeMem {
             });
         }
         let past = self.past;
-        let t = self.now.as_mut()?;
+        let Some(t) = self.now.as_mut() else {
+            return Ok(None);
+        };
         t.passes += 1;
         let xc0 = t.x0[nz - 1];
         let (m1, xc1) = if later {
@@ -318,6 +543,20 @@ impl EdgeMem {
         let m1 = m1.clamp(0.0, m[0]);
         t.m1 = m1;
         t.xc1 = xc1;
+        if let Some(o) = &inputs.over {
+            // The strip left behind (or taken in) over the step is mixed for
+            // half of it on average: the edge at the middle of the step.
+            o.apply(state, &m, 0.5 * (t.m0 + m1), classes, a)?;
+            crate::diag::set(
+                "edge",
+                format!(
+                    "pass {} M0 {:.6e} M1 {:.6e} law {:.6e} flat {flat} \
+                     overshoot f {}",
+                    t.passes, t.m0, m1, law, o.set.f
+                ),
+            );
+            return Ok(Some(m1));
+        }
         let top = m1.max(t.m0);
         // Outermost cell of the zone: the one holding `top`.
         let k_out = (0..nz).rev().find(|&k| m[k] >= top).unwrap_or(0);
@@ -358,13 +597,7 @@ impl EdgeMem {
             };
             big = big.max(conv_a).max(EDGE_FULL_MIX_RATE * state.dm[k] / dt);
         }
-        // Remove faces immediately outside the core edge; stop at any
-        // rotational mixing face.
-        let mut k = k_out;
-        while k > 0 && classes[k] != MixClass::Rotation && a[k] > 0.0 {
-            a[k] = 0.0;
-            k -= 1;
-        }
+        clear_outside(a, classes, k_out);
         let mut flux = 0.0;
         let mut fallback_faces = 0_usize;
         for k in k_out..nz - 1 {
@@ -397,8 +630,19 @@ impl EdgeMem {
                 t.passes, t.m0, m1, law
             ),
         );
-        Some(m1)
+        Ok(Some(m1))
     }
+}
+
+/// Outermost cell of the central run with the core's hydrogen.
+fn flat_from(x: &[f64]) -> usize {
+    let nz = x.len();
+    let xc = x[nz - 1];
+    let x_max = x.iter().fold(0.0_f64, |u, v| u.max(*v));
+    (0..nz)
+        .rev()
+        .find(|&k| (x[k] - xc).abs() > FLAT * x_max)
+        .map_or(0, |k| k + 1)
 }
 
 /// Mass (g) where the excess `y` first reaches zero going outward; `0`
@@ -527,11 +771,14 @@ mod tests {
                 kap: &kap,
                 grad_ad: &gad,
                 ln_t: &lt,
+                over: None,
             };
             let classes = vec![MixClass::Convective; nz];
             let mut a = vec![1.0e30; nz + 1];
             let mut edge = EdgeMem::default();
-            let got = edge.apply(&s, &x_old, &classes, inputs, dt, &mut a);
+            let got = edge
+                .apply(&s, &x_old, &classes, inputs, dt, &mut a)
+                .expect("edge apply");
             assert!(got.is_some());
             let x_new = solve_implicit(&dm, &a, dt, &x_old);
             let h0: f64 = dm.iter().zip(&x_old).map(|(m, x)| m * x).sum();
@@ -558,19 +805,22 @@ mod tests {
             let s0 = state_of(&dm, &x0, 0.0, 1.0);
             let (gr0, kap0, gad0, lt0) = linear_inputs(nz, &dm, m_start);
             let mut a0 = vec![1.0e2; nz + 1];
-            edge_c.apply(
-                &s0,
-                &x0,
-                &classes,
-                EdgeInputs {
-                    grad_rad: &gr0,
-                    kap: &kap0,
-                    grad_ad: &gad0,
-                    ln_t: &lt0,
-                },
-                1.0,
-                &mut a0,
-            );
+            edge_c
+                .apply(
+                    &s0,
+                    &x0,
+                    &classes,
+                    EdgeInputs {
+                        grad_rad: &gr0,
+                        kap: &kap0,
+                        grad_ad: &gad0,
+                        ln_t: &lt0,
+                        over: None,
+                    },
+                    1.0,
+                    &mut a0,
+                )
+                .expect("edge apply");
             edge_c.accept();
             let sc = state_of(&dm, &x0, 1.0, dt);
             let (grc, kapc, gadc, ltc) = linear_inputs(nz, &dm, m_end);
@@ -579,14 +829,18 @@ mod tests {
                 kap: &kapc,
                 grad_ad: &gadc,
                 ln_t: &ltc,
+                over: None,
             };
             // Match the coupled engine's 2-pass step (pass 1 predicts from
             // `past.dxc`, pass 2 evaluates at `law = m_end` with `xc1 = xc`).
             let mut ac1 = vec![1.0e2; nz + 1];
-            edge_c.apply(&sc, &x0, &classes, inputs_c, dt, &mut ac1);
+            edge_c
+                .apply(&sc, &x0, &classes, inputs_c, dt, &mut ac1)
+                .expect("edge apply");
             let mut ac = vec![1.0e2; nz + 1];
             let mc = edge_c
                 .apply(&sc, &x0, &classes, inputs_c, dt, &mut ac)
+                .expect("edge apply")
                 .expect("edge mass");
             let xc = solve_implicit(&dm, &ac, dt, &x0);
 
@@ -614,16 +868,20 @@ mod tests {
                     kap: &kapj,
                     grad_ad: &gadj,
                     ln_t: &ltj,
+                    over: None,
                 };
                 // Run both passes of the substep (pass 1 predicts, pass 2 uses
                 // `law = mj`), matching the coupled engine; a single pass per
                 // substep gets pinned inside EDGE_PREDICT_REL_GATE and then
                 // extrapolates past `m_end`.
                 let mut aj = vec![1.0e2; nz + 1];
-                edge_f.apply(&sj, &xf, &classes, inputs_j, h, &mut aj);
+                edge_f
+                    .apply(&sj, &xf, &classes, inputs_j, h, &mut aj)
+                    .expect("edge apply");
                 let mut aj2 = vec![1.0e2; nz + 1];
                 mf = edge_f
                     .apply(&sj, &xf, &classes, inputs_j, h, &mut aj2)
+                    .expect("edge apply")
                     .expect("substep edge mass");
                 xf = solve_implicit(&dm, &aj2, h, &xf);
                 edge_f.accept();
@@ -695,19 +953,23 @@ mod tests {
             kap: &kap,
             grad_ad: &gad,
             ln_t: &lt,
+            over: None,
         };
         let s = state_of(&dm, &x0, 2.0, 1.0);
 
         let mut edge = EdgeMem::default();
         let mut a1 = vec![1.0e2; nz + 1];
-        edge.apply(&s, &x0, &classes, inputs, 1.0, &mut a1);
+        edge.apply(&s, &x0, &classes, inputs, 1.0, &mut a1)
+            .expect("edge apply");
         edge.accept();
         let mut w = Writer::default();
         edge.snapshot(&mut w);
 
         let s2 = state_of(&dm, &x0, 3.0, 1.0);
         let mut a_ref = vec![1.0e2; nz + 1];
-        let m_ref = edge.apply(&s2, &x0, &classes, inputs, 1.0, &mut a_ref);
+        let m_ref = edge
+            .apply(&s2, &x0, &classes, inputs, 1.0, &mut a_ref)
+            .expect("edge apply");
         let fb_ref = edge.last_fallback_faces();
 
         // Advance and mutate, then restore and repeat.
@@ -718,13 +980,185 @@ mod tests {
         r.finish().expect("finish");
 
         let mut a_got = vec![1.0e2; nz + 1];
-        let m_got = restored.apply(&s2, &x0, &classes, inputs, 1.0, &mut a_got);
+        let m_got = restored
+            .apply(&s2, &x0, &classes, inputs, 1.0, &mut a_got)
+            .expect("edge apply");
         assert_eq!(m_got.map(f64::to_bits), m_ref.map(f64::to_bits));
         assert_eq!(restored.last_fallback_faces(), fb_ref);
         assert_eq!(
             a_got.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
             a_ref.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
         );
+    }
+
+    /// Exponential overshooting with a start coefficient of 1e12 cm^2/s that
+    /// does not depend on the convection.
+    const OVER: OvershootSet = OvershootSet {
+        scheme: Scheme::Exponential,
+        zone_type: crate::overshoot::ZoneType::Any,
+        zone_loc: crate::overshoot::ZoneLoc::Any,
+        bdy_loc: crate::overshoot::BdyLoc::Any,
+        f: 0.1,
+        f0: 0.02,
+        d0: 1.0e12,
+        delta0: 0.0,
+    };
+
+    /// Radius (cm) at mass `m` (g) of a sphere of density 1 g/cm^3.
+    fn sphere(m: f64) -> f64 {
+        cbrt(3.0 * m / crate::consts::FOUR_PI)
+    }
+
+    #[test]
+    fn overshoot_coefficient_is_the_exact_mean_over_the_exponential() {
+        let nz = 40_u32;
+        let m: Vec<f64> =
+            (0..=nz).map(|k| 1.0e31 * f64::from(nz - k)).collect();
+        let nz = nz as usize;
+        let dm = vec![1.0e31; nz];
+        let r: Vec<f64> = m[..nz].iter().map(|v| sphere(*v)).collect();
+        let edge = 20.3e31;
+        let d: Vec<f64> = (0..nz)
+            .map(|k| if m[k] < edge { 1.0e13 } else { 0.0 })
+            .collect();
+        // A pressure so high that the limit sets the scale height.
+        let (per_d, ln_p) = (vec![1.0; nz], vec![200.0; nz]);
+        let o = OverInputs {
+            set: OVER,
+            d_min: 1.0e-2,
+            alpha: 2.0,
+            d: &d,
+            r: &r,
+            per_d: &per_d,
+            ln_p: &ln_p,
+        };
+        let s = state_of(&dm, &vec![0.7; nz], 0.0, 1.0);
+        let classes = vec![MixClass::Convective; nz];
+        let mut a = d.clone();
+        a.push(0.0);
+        o.apply(&s, &m, edge, &classes, &mut a)
+            .expect("overshoot apply");
+        let hp = sphere(edge) / 2.0;
+        let r_ob = sphere(edge) - OVER.f0 * hp;
+        let at = |x: f64| {
+            OVER.d0
+                * spyres_math::exp(-2.0 * (x - r_ob).max(0.0) / (OVER.f * hp))
+        };
+        let centre = |k: usize| sphere(0.5 * (m[k] + m[k + 1]));
+        let mut checked = 0;
+        for k in (1..nz).filter(|&k| r[k] > r_ob && a[k] > 0.0) {
+            // Distance over resistance between the centres, by Simpson's rule.
+            let (lo, hi) = (centre(k).max(r_ob), centre(k - 1));
+            let n = 2000;
+            let h = (hi - lo) / f64::from(n);
+            let sum: f64 = (0..=n)
+                .map(|i| {
+                    let w = match i {
+                        0 => 1.0,
+                        i if i == n => 1.0,
+                        i if i % 2 == 1 => 4.0,
+                        _ => 2.0,
+                    };
+                    w / at(lo + h * f64::from(i))
+                })
+                .sum();
+            let exact = (hi - lo) / (sum * h / 3.0);
+            // Simpson's own error: (h / scale)^4 / 180, below 1e-12 here.
+            assert!(
+                (a[k] / exact - 1.0).abs() < 1.0e-10,
+                "face {k}: {} against {exact}",
+                a[k]
+            );
+            checked += 1;
+        }
+        assert!(checked >= 10, "{checked} faces");
+    }
+
+    #[test]
+    fn mixing_is_continuous_as_the_overshooting_edge_crosses_a_face() {
+        let nz = 40_u32;
+        let m: Vec<f64> =
+            (0..=nz).map(|k| 1.0e31 * f64::from(nz - k)).collect();
+        let nz = nz as usize;
+        let dm = vec![1.0e31; nz];
+        let r: Vec<f64> = m[..nz].iter().map(|v| sphere(*v)).collect();
+        let per_d = vec![1.0e18; nz];
+        let ln_p = vec![200.0; nz];
+        let classes = vec![MixClass::Convective; nz];
+        let x0: Vec<f64> = m[..nz].iter().map(|v| 0.3 + v / 1.0e33).collect();
+        let s = state_of(&dm, &x0, 0.0, 1.0);
+        let set = OvershootSet {
+            d0: 0.0,
+            delta0: 1.0,
+            ..OVER
+        };
+        // Central hydrogen after a step of 1e6 s, for an edge at `edge`; the
+        // convective coefficient falls to zero there as in the engine.
+        let mixed = |edge: f64| {
+            let d: Vec<f64> = (0..nz)
+                .map(|k| 1.0e13 * cbrt((1.0 - m[k] / edge).max(0.0)))
+                .collect();
+            let o = OverInputs {
+                set,
+                d_min: 1.0e-2,
+                alpha: 2.0,
+                d: &d,
+                r: &r,
+                per_d: &per_d,
+                ln_p: &ln_p,
+            };
+            let mut a: Vec<f64> =
+                d.iter().zip(&per_d).map(|(u, v)| u * v).collect();
+            a.push(0.0);
+            o.apply(&s, &m, edge, &classes, &mut a)
+                .expect("overshoot apply");
+            solve_implicit(&dm, &a, 1.0e6, &x0)[nz - 1]
+        };
+        let face = 20.0e31;
+        let step = |h: f64| mixed(face * (1.0 + h)) - mixed(face * (1.0 - h));
+        let (wide, narrow) = (step(1.0e-2), step(1.0e-8));
+        assert!(wide > 1.0e-4, "the edge does not matter: {wide:e}");
+        assert!(
+            narrow.abs() < 1.0e-3 * wide,
+            "jump at the face: {narrow:e} against {wide:e}"
+        );
+    }
+
+    #[test]
+    fn semiconvective_layer_touching_the_edge_keeps_its_coefficients() {
+        let nz = 10;
+        let dm = vec![1.0; nz];
+        let x0 = vec![0.7, 0.7, 0.65, 0.55, 0.4, 0.3, 0.3, 0.3, 0.3, 0.3];
+        // Edge at mass 4.4, inside cell 5; face 5 is its outer face.
+        let (gr, kap, gad, lt) = linear_inputs(nz, &dm, 4.4);
+        let inputs = EdgeInputs {
+            grad_rad: &gr,
+            kap: &kap,
+            grad_ad: &gad,
+            ln_t: &lt,
+            over: None,
+        };
+        let s = state_of(&dm, &x0, 0.0, 1.0);
+        let run = |classes: &[MixClass]| {
+            let mut a = vec![5.0e3; nz + 1];
+            let m = EdgeMem::default()
+                .apply(&s, &x0, classes, inputs, 1.0, &mut a)
+                .expect("edge apply")
+                .expect("edge mass");
+            assert!((m - 4.4).abs() <= 1e-12);
+            a
+        };
+        // Faces 5, 4 and 3 semiconvective, touching the edge: all stay, and
+        // so does the convective face 2 beyond them.
+        let mut classes = vec![MixClass::Convective; nz];
+        classes[3..=5].fill(MixClass::Semiconvective);
+        assert_eq!(run(&classes)[2..=5], [5.0e3; 4]);
+        // The same faces convective: cleared up to the surface.
+        let a = run(&vec![MixClass::Convective; nz]);
+        assert_eq!(a[1..=5], [0.0; 5]);
+        // One convective face first: it is cleared, the layer stays.
+        classes[5] = MixClass::Convective;
+        assert_eq!(run(&classes)[2..=5], [5.0e3, 5.0e3, 5.0e3, 0.0]);
     }
 
     #[test]
@@ -738,6 +1172,7 @@ mod tests {
             kap: &kap,
             grad_ad: &gad,
             ln_t: &lt,
+            over: None,
         };
         // Adjacent non-rotation faces (e.g. Overshoot/None) are cleared,
         // while the Rotation face and anything beyond it stay untouched.
@@ -748,7 +1183,8 @@ mod tests {
         let mut a = vec![5.0e3; nz + 1];
         let s = state_of(&dm, &x0, 0.0, 1.0);
         let mut edge = EdgeMem::default();
-        edge.apply(&s, &x0, &classes, inputs, 1.0, &mut a);
+        edge.apply(&s, &x0, &classes, inputs, 1.0, &mut a)
+            .expect("edge apply");
         assert_eq!(a[4], 0.0);
         assert_eq!(a[3], 5.0e3);
         assert_eq!(a[2], 5.0e3);
@@ -761,7 +1197,9 @@ mod tests {
         let s_inv = state_of(&dm, &x_inv, 0.0, 1.0);
         let mut a_inv = vec![1.0; nz + 1];
         let mut edge_inv = EdgeMem::default();
-        edge_inv.apply(&s_inv, &x_inv, &classes, inputs, 1.0, &mut a_inv);
+        edge_inv
+            .apply(&s_inv, &x_inv, &classes, inputs, 1.0, &mut a_inv)
+            .expect("edge apply");
         assert!(edge_inv.last_fallback_faces() > 0);
         assert_eq!(
             edge_inv.fallback_faces_total(),
@@ -773,7 +1211,30 @@ mod tests {
         let s_flat = state_of(&dm, &x_flat, 0.0, 1.0);
         let mut a_flat = vec![1.0; nz + 1];
         let mut edge_flat = EdgeMem::default();
-        edge_flat.apply(&s_flat, &x_flat, &classes, inputs, 1.0, &mut a_flat);
+        edge_flat
+            .apply(&s_flat, &x_flat, &classes, inputs, 1.0, &mut a_flat)
+            .expect("edge apply");
         assert_eq!(edge_flat.last_fallback_faces(), 0);
+    }
+
+    #[test]
+    fn check_overshoot_and_mean_resistance_reject_nan_and_degenerate_inputs() {
+        assert!(check_overshoot(&OvershootSet {
+            f: f64::NAN,
+            ..OVER
+        })
+        .is_err());
+        assert!(check_overshoot(&OvershootSet {
+            f0: f64::NAN,
+            ..OVER
+        })
+        .is_err());
+        assert!(check_overshoot(&OvershootSet { f0: 0.0, ..OVER }).is_err());
+        assert!(mean_resistance(1.0, 1.0, 1.0).is_err());
+        assert!(mean_resistance(1.0, 2.0, 0.0).is_err());
+        assert!(mean_resistance(1.0, 2.0, -1.0).is_err());
+        assert!(mean_resistance(f64::NAN, 2.0, 1.0).is_err());
+        assert!(mean_resistance(1.0, f64::NAN, 1.0).is_err());
+        assert!(mean_resistance(1.0, 2.0, f64::NAN).is_err());
     }
 }

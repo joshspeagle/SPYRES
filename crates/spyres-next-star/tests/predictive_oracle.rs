@@ -32,8 +32,9 @@ use spyres_next_star::mixinfo::BurnRegions;
 use spyres_next_star::mlt::{Convection, Criterion, LedouxMlt, MixClass};
 use spyres_next_star::overshoot::{BdyLoc, ZoneType};
 use spyres_next_star::predictive::{
-    add_predictive_mixing, Exit, LazyRates, Outcome, PredZoneLoc, Predictive,
-    PredictiveCells, PredictiveSet, Rates, TrialFaces, TrialMix,
+    add_predictive_mixing, add_predictive_mixing_outside_core, Exit, LazyRates,
+    Outcome, PredZoneLoc, Predictive, PredictiveCells, PredictiveSet, Rates,
+    TrialFaces, TrialMix,
 };
 use spyres_next_star::predictive_trial::LabTrial;
 use spyres_next_star::run::Micro;
@@ -705,6 +706,53 @@ fn sets_for_any_zone_and_boundary_match_the_frozen_step() {
         },
         Exit::NonConvective,
     )]);
+}
+
+/// With the core's edge found elsewhere (`spyres_next_star::edge`), a core
+/// set does nothing at the core while a shell set beside it works as when it
+/// is the only one.
+#[test]
+fn a_search_outside_the_core_skips_the_core_and_keeps_the_shell_set() {
+    let search = |prof: Profile, sets: &[(PredZoneLoc, BdyLoc)], out: bool| {
+        let off = model(prof, true, 1.0e4);
+        let cells = cells_of(&off, true);
+        let p = Predictive {
+            sets: sets
+                .iter()
+                .map(|(l, b)| PredictiveSet::new(ZoneType::Any, *l, *b))
+                .collect(),
+            by_name: Vec::new(),
+        };
+        let mut t = table(&off);
+        t.set_cz_boundary_info().expect("cz_bdy_dq");
+        let b = t.locate_convection_boundaries(&BurnRegions::default());
+        let mut trial = lab_trial(&Case::core_top("both sets", prof, true));
+        let run = if out {
+            add_predictive_mixing_outside_core
+        } else {
+            add_predictive_mixing
+        };
+        let o = run(&mut t, &b, &p, &cells, &mut trial).expect("search");
+        let faces: usize = o.iter().map(|o| o.faces).sum();
+        (t, faces)
+    };
+    let core = (PredZoneLoc::Core, BdyLoc::Top);
+    let shell = (PredZoneLoc::Shell, BdyLoc::Bottom);
+    // A core that grows: searched, and not searched.
+    let (_, grown) = search(RAMP, &[core, shell], false);
+    assert!(grown > 0, "the core does not grow: the check is empty");
+    let (plain, _) = search(RAMP, &[], false);
+    let (skipped, _) = search(RAMP, &[core], true);
+    same("core skipped", "D_mix", &skipped.d, &plain.d);
+    assert_eq!(skipped.class, plain.class);
+    // A shell that grows, with the core set listed first.
+    let band = Profile::ShellBand { xb: 0.6, n: 8 };
+    let (alone, grown) = search(band, &[shell], false);
+    assert!(grown > 0, "the shell does not grow: the check is empty");
+    let (both, _) = search(band, &[core, shell], true);
+    same("shell kept", "D_mix", &both.d, &alone.d);
+    same("shell kept", "conv_vel", &both.conv_vel, &alone.conv_vel);
+    assert_eq!(both.class, alone.class);
 }
 
 /// The species of `basic.net`, the frozen model's network, in state

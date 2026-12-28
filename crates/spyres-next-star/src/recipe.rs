@@ -192,6 +192,18 @@ impl Default for EosComponents {
     }
 }
 
+/// How the core edge ([`crate::edge`]) is asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CoreEdgeUse {
+    /// Not at all.
+    #[default]
+    Off,
+    /// By name: physics it cannot follow is an error at a hydrogen core.
+    Named,
+    /// Where it applies; the plain scheme elsewhere.
+    WhereItApplies,
+}
+
 /// Settings of one run.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StarConfig {
@@ -521,6 +533,13 @@ pub struct StarConfig {
     /// a layer ([`crate::edge`]). Always enabled together with
     /// [`Self::bdf2_burn`] via [`Self::enable_core_edge`]; default off.
     pub core_edge: bool,
+    /// How the core edge was asked for; [`Self::resolve_core_edge`] turns it
+    /// into [`Self::core_edge`] or [`Self::core_edge_guard`].
+    pub core_edge_use: CoreEdgeUse,
+    /// The core edge was asked for by name but cannot follow this case's
+    /// physics (the reason): the plain scheme runs, and a hydrogen core is an
+    /// error when one appears.
+    pub core_edge_guard: Option<String>,
     /// Burning changes the composition (default `true`); `false` is MESA's
     /// `dxdt_nuc_factor = 0`, which the relaxes set
     /// ([`Composer::burn_composition`]). MESA also drops the energy
@@ -1097,6 +1116,8 @@ impl StarConfig {
             keep_first_pass_d: true,
             bdf2_burn: false,
             core_edge: false,
+            core_edge_use: CoreEdgeUse::Off,
+            core_edge_guard: None,
             burn_composition: true,
             mix_composition: true,
             sig_term_limit: crate::mixing::SIG_TERM_LIMIT,
@@ -1433,7 +1454,9 @@ impl StarConfig {
         composer.block = self.compose_block.clone();
         composer.quiet_rule = self.compose_quiet_rule;
         composer.audit = self.compose_audit;
-        composer.bdf2 = self.bdf2_burn;
+        composer.bdf2_by_core =
+            self.core_edge && self.core_edge_use == CoreEdgeUse::WhereItApplies;
+        composer.bdf2 = self.bdf2_burn && !composer.bdf2_by_core;
         composer.burn_composition = self.burn_composition;
         composer.mix_composition = self.mix_composition;
         composer.mismatch_gate = self
@@ -1693,72 +1716,144 @@ impl StarConfig {
         self.bdf2_burn = true;
     }
 
+    /// Decides between the core edge and the plain scheme for
+    /// [`Self::core_edge_use`], once every other setting is final, and
+    /// returns the line for the run record (`None` when it was not asked for).
+    ///
+    /// Asked for by name, unsupported physics is an error when a hydrogen
+    /// core meets it ([`Self::core_edge_guard`]); a case that never has one
+    /// runs on the plain scheme. With [`CoreEdgeUse::WhereItApplies`] such a
+    /// case is on the plain scheme from the start, and any other has the edge
+    /// and BDF2 burning in the steps with a hydrogen core only.
+    pub fn resolve_core_edge(&mut self) -> Option<String> {
+        self.core_edge_guard = None;
+        let why = self.core_edge_unsupported();
+        match (self.core_edge_use, why) {
+            (CoreEdgeUse::Off, _) => None,
+            (CoreEdgeUse::Named, None) => {
+                self.enable_core_edge();
+                Some("core edge: on, asked for by name".into())
+            }
+            (CoreEdgeUse::Named, Some(w)) => {
+                let line = format!(
+                    "core edge: asked for by name, but it {w}; the plain \
+                     scheme runs, and a hydrogen core is an error"
+                );
+                self.core_edge_guard = Some(w);
+                Some(line)
+            }
+            (CoreEdgeUse::WhereItApplies, None) => {
+                self.enable_core_edge();
+                Some(
+                    "core edge where it applies: on, with BDF2 burning, in \
+                     the steps with a convective hydrogen core; the plain \
+                     scheme in all others"
+                        .into(),
+                )
+            }
+            (CoreEdgeUse::WhereItApplies, Some(w)) => Some(format!(
+                "core edge where it applies: off for the whole run, because \
+                 it {w}"
+            )),
+        }
+    }
+
+    /// Indices of the predictive mixing sets that [`Self::core_edge`]
+    /// replaces at a hydrogen core: both look for the mass where the radiative
+    /// gradient meets the adiabatic one on the convective side. Such a set
+    /// keeps working at the other zones it names.
+    #[must_use]
+    pub fn predictive_sets_replaced(&self) -> Vec<usize> {
+        let sets = self.predictive.sets.iter().enumerate();
+        sets.filter(|(_, s)| self.core_edge && s.reaches_hydrogen_core())
+            .map(|(i, _)| i)
+            .collect()
+    }
+
     /// Checks that [`Self::core_edge`] is paired with [`Self::bdf2_burn`] and
     /// not combined with incompatible mixing or burn settings.
     ///
     /// # Errors
     /// Returns [`crate::error::ToyError::Model`] naming the conflicting option.
     pub fn validate_core_edge(&self) -> Result<(), crate::error::ToyError> {
-        if !self.core_edge {
-            return Ok(());
-        }
         let err = |msg: &str| {
             Err(crate::error::ToyError::Model(format!("core_edge: {msg}")))
         };
-        if !self.coupled_composition {
-            return err("requires coupled_composition");
+        if !self.core_edge {
+            let undecided = self.core_edge_use != CoreEdgeUse::Off
+                && self.core_edge_guard.is_none()
+                && self.core_edge_unsupported().is_none();
+            return if undecided {
+                err("asked for but not decided (call resolve_core_edge)")
+            } else {
+                Ok(())
+            };
         }
         if !self.bdf2_burn {
             return err(
                 "must be enabled together with bdf2_burn (use enable_core_edge)",
             );
         }
-        let h_core_predictive = self.predictive.sets.iter().any(|s| {
-            matches!(
-                s.zone_type,
-                crate::overshoot::ZoneType::BurnH
-                    | crate::overshoot::ZoneType::Any
-            ) && matches!(
-                s.zone_loc,
-                crate::predictive::PredZoneLoc::Core
-                    | crate::predictive::PredZoneLoc::Any
-            ) && matches!(
-                s.bdy_loc,
-                crate::overshoot::BdyLoc::Top | crate::overshoot::BdyLoc::Any
-            )
-        });
-        if h_core_predictive {
-            return err(
-                "cannot be used with predictive mixing of a hydrogen core",
-            );
+        self.core_edge_unsupported().map_or(Ok(()), |m| err(&m))
+    }
+
+    /// Why the core edge cannot follow a hydrogen core under these settings,
+    /// or `None` when it can.
+    #[must_use]
+    pub fn core_edge_unsupported(&self) -> Option<String> {
+        if !self.coupled_composition {
+            return Some("requires coupled_composition".into());
         }
-        if self.overshoot.is_on() {
-            return err("cannot be used with overshooting");
+        // Overshooting that can act on a hydrogen core; the last check, with
+        // the zone's own class, is made as the coefficients are formed.
+        for s in &self.overshoot.sets {
+            use crate::overshoot::{BdyLoc, ZoneLoc, ZoneType};
+            if !matches!(s.zone_type, ZoneType::BurnHe | ZoneType::BurnZ)
+                && s.zone_loc != ZoneLoc::Shell
+                && s.bdy_loc != BdyLoc::Bottom
+            {
+                if let Err(m) = crate::edge::check_overshoot(s) {
+                    return Some(m);
+                }
+            }
         }
         if self.rotation.is_some() {
-            return err("cannot be used with rotation");
+            return Some("cannot be used with rotation".into());
         }
         if self.premix.is_some() {
-            return err("cannot be used with convective premixing");
+            return Some(
+                "cannot be used with convective premixing: a premixed core \
+                 also takes in the layers that open just above it, and with \
+                 the edge set apart they pile up on it"
+                    .into(),
+            );
         }
-        #[allow(clippy::float_cmp)]
-        if matches!(
-            self.conv.criterion,
-            crate::mlt::Criterion::Ledoux(l) if l.thermohaline_coeff != 0.0
-        ) {
-            return err("cannot be used with thermohaline mixing");
-        }
-        if matches!(self.conv.criterion, crate::mlt::Criterion::Ledoux(_)) {
-            return err("cannot be used with the Ledoux criterion");
+        if let crate::mlt::Criterion::Ledoux(l) = self.conv.criterion {
+            #[allow(clippy::float_cmp)]
+            if l.thermohaline_coeff != 0.0 {
+                return Some("cannot be used with thermohaline mixing".into());
+            }
+            if l.alpha_semiconvection > crate::edge::MAX_SEMICONVECTION {
+                return Some(format!(
+                    "cannot be used with alpha_semiconvection = {} (at most \
+                     {}): on a 12 Msun star at 0.1 the layer outside the core \
+                     breaks up at a moment that depends on the step, and the \
+                     age does not settle",
+                    l.alpha_semiconvection,
+                    crate::edge::MAX_SEMICONVECTION
+                ));
+            }
         }
         #[allow(clippy::float_cmp)]
         if self.min_d_mix.is_some_and(|m| m.min_d_mix != 0.0) {
-            return err("cannot be used with a non-zero min_D_mix floor");
+            return Some(
+                "cannot be used with a non-zero min_D_mix floor".into(),
+            );
         }
         if self.op_split.is_some() || self.op_split_burn_min_t.is_some() {
-            return err("cannot be used with op_split_burn");
+            return Some("cannot be used with op_split_burn".into());
         }
-        Ok(())
+        None
     }
 
     /// The components of the recipe.
@@ -2065,6 +2160,7 @@ impl StarConfig {
                 };
                 t.remove_singletons = self.remove_singletons;
                 t.edge = self.core_edge.then(crate::edge::EdgeMem::default);
+                t.edge_guard.clone_from(&self.core_edge_guard);
                 t.overshoot.clone_from(&self.overshoot);
                 t.species = net
                     .species
@@ -2115,6 +2211,10 @@ impl StarConfig {
                     .then(|| Arc::new(std::sync::Mutex::new(f64::NAN)));
                 t.conv_mx = (table_core || self.conv_mx_rows)
                     .then(|| Arc::new(std::sync::Mutex::new([f64::NAN; 4])));
+                t.burn_he_conv = self
+                    .stops
+                    .wants_burn_he_conv()
+                    .then(|| Arc::new(std::sync::Mutex::new(false)));
                 let diffusion = self.diffusion.as_ref().map(|setup| {
                     let mut setup = setup.clone();
                     if setup.full_net {
@@ -2147,6 +2247,9 @@ impl StarConfig {
                         calls: Arc::new(std::sync::Mutex::new(Vec::new())),
                         form_eps: self.diffusion_heat() != 0.0,
                         calls_per_step: self.diffusion_calls,
+                        enabled: Arc::new(std::sync::atomic::AtomicBool::new(
+                            true,
+                        )),
                     }
                 });
                 crate::element_diffusion::transport::MixingAndDiffusion::new(
@@ -2287,6 +2390,8 @@ impl StarConfig {
             keep_first_pass_d,
             bdf2_burn,
             core_edge,
+            core_edge_use,
+            core_edge_guard,
             burn_composition,
             mix_composition,
             sig_term_limit,
@@ -2485,6 +2590,8 @@ impl StarConfig {
             ("keep_first_pass_d", d(keep_first_pass_d)),
             ("bdf2_burn", d(bdf2_burn)),
             ("core_edge", d(core_edge)),
+            ("core_edge_use", d(core_edge_use)),
+            ("core_edge_guard", d(core_edge_guard)),
             ("burn_composition", d(burn_composition)),
             ("mix_composition", d(mix_composition)),
             ("sig_term_limit", d(sig_term_limit)),
@@ -2680,7 +2787,7 @@ fn opacity_setting(
 
 #[cfg(test)]
 mod tests {
-    use super::{StarConfig, BASIC_NET_COMPOSITION_SENSITIVITY};
+    use super::{CoreEdgeUse, StarConfig, BASIC_NET_COMPOSITION_SENSITIVITY};
 
     #[test]
     fn diffusion_representatives_need_not_be_in_the_network() {
@@ -2719,45 +2826,14 @@ mod tests {
     }
 
     #[test]
-    fn default_off_and_validate_core_edge_refuses_incompatible_options() {
+    fn core_edge_takes_exponential_overshooting_and_refuses_step_and_thin_tails(
+    ) {
         let mut cfg = StarConfig::new("basic.net", 0.02, 1.89);
-        assert!(!cfg.core_edge);
-        assert!(!cfg.bdf2_burn);
-        assert!(cfg.validate_core_edge().is_ok());
-
-        // `core_edge` alone (without `bdf2_burn`) is refused.
-        cfg.core_edge = true;
-        assert!(cfg.validate_core_edge().is_err());
-
-        // Enabling both together is refused while default H-core predictive
-        // mixing is active; clearing predictive mixing allows it.
-        cfg.enable_core_edge();
-        assert!(cfg.core_edge && cfg.bdf2_burn);
-        assert!(cfg.validate_core_edge().is_err());
         cfg.predictive.sets.clear();
-        assert!(cfg.validate_core_edge().is_ok());
-
-        // Hydrogen-core predictive mixing is refused; He-only is allowed.
-        let mut c = cfg.clone();
-        c.predictive
-            .sets
-            .push(crate::predictive::PredictiveSet::new(
-                crate::overshoot::ZoneType::BurnHe,
-                crate::predictive::PredZoneLoc::Core,
-                crate::overshoot::BdyLoc::Top,
-            ));
-        assert!(c.validate_core_edge().is_ok());
-        c.predictive
-            .sets
-            .push(crate::predictive::PredictiveSet::new(
-                crate::overshoot::ZoneType::BurnH,
-                crate::predictive::PredZoneLoc::Core,
-                crate::overshoot::BdyLoc::Top,
-            ));
-        assert!(c.validate_core_edge().is_err());
-
-        // Overshooting is refused.
-        let mut c = cfg.clone();
+        cfg.enable_core_edge();
+        // Exponential overshooting is allowed; on a hydrogen core, step
+        // overshooting and a tail much thinner than a cell are refused.
+        let mut c = cfg;
         c.overshoot.sets.push(crate::overshoot::OvershootSet {
             scheme: crate::overshoot::Scheme::Exponential,
             zone_type: crate::overshoot::ZoneType::BurnH,
@@ -2768,7 +2844,88 @@ mod tests {
             d0: 0.0,
             delta0: 1.0,
         });
-        assert!(c.validate_core_edge().is_err());
+        assert!(c.validate_core_edge().is_ok());
+        c.overshoot.sets[0].f = 1e-3;
+        assert!(c.validate_core_edge().is_ok());
+        c.overshoot.sets[0].f = 9e-4;
+        let err = c.validate_core_edge().expect_err("thin tail").to_string();
+        assert!(err.contains("overshoot_f = 0.0009"), "{err}");
+        c.overshoot.sets[0].f = 0.01;
+        c.overshoot.sets[0].scheme = crate::overshoot::Scheme::Step;
+        let err = c.validate_core_edge().expect_err("step").to_string();
+        assert!(err.contains("step overshooting"), "{err}");
+        // The same scheme on a helium core, which the edge leaves alone.
+        c.overshoot.sets[0].zone_type = crate::overshoot::ZoneType::BurnHe;
+        assert!(c.validate_core_edge().is_ok());
+    }
+
+    #[test]
+    fn core_edge_replaces_only_predictive_sets_that_reach_a_hydrogen_core() {
+        use crate::overshoot::{BdyLoc, ZoneType};
+        use crate::predictive::{PredZoneLoc, PredictiveSet};
+        let mut cfg = StarConfig::new("basic.net", 0.02, 1.89);
+        cfg.predictive.sets = [
+            (ZoneType::BurnHe, PredZoneLoc::Core, BdyLoc::Top),
+            (ZoneType::BurnH, PredZoneLoc::Core, BdyLoc::Top),
+            (ZoneType::Any, PredZoneLoc::Surf, BdyLoc::Any),
+            (ZoneType::Any, PredZoneLoc::Any, BdyLoc::Any),
+            (ZoneType::Any, PredZoneLoc::Shell, BdyLoc::Bottom),
+        ]
+        .map(|(z, l, b)| PredictiveSet::new(z, l, b))
+        .to_vec();
+        assert_eq!(cfg.predictive_sets_replaced(), [0_usize; 0]);
+        cfg.enable_core_edge();
+        assert!(cfg.validate_core_edge().is_ok());
+        assert_eq!(cfg.predictive_sets_replaced(), [1, 3]);
+    }
+
+    #[test]
+    fn unsupported_physics_guards_a_named_core_edge_and_turns_off_where_it_applies(
+    ) {
+        let resolve = |how: CoreEdgeUse, floor: bool| {
+            let mut c = StarConfig {
+                core_edge_use: how,
+                min_d_mix: floor.then(crate::glitches::MinDMix::default),
+                ..StarConfig::new("basic.net", 0.02, 1.89)
+            };
+            let line = c.resolve_core_edge();
+            assert!(c.validate_core_edge().is_ok());
+            (c.core_edge, c.bdf2_burn, c.core_edge_guard.is_some(), line)
+        };
+        let (named, auto) = (CoreEdgeUse::Named, CoreEdgeUse::WhereItApplies);
+        assert_eq!(
+            resolve(CoreEdgeUse::Off, true),
+            (false, false, false, None)
+        );
+        let (edge, bdf2, guard, line) = resolve(named, true);
+        assert_eq!((edge, bdf2, guard), (false, false, true));
+        assert!(line.unwrap().contains("min_D_mix"));
+        let (edge, bdf2, guard, line) = resolve(auto, true);
+        assert_eq!((edge, bdf2, guard), (false, false, false));
+        assert!(line.unwrap().contains("off for the whole run"));
+        for how in [named, auto] {
+            let (edge, bdf2, guard, line) = resolve(how, false);
+            assert_eq!((edge, bdf2, guard), (true, true, false));
+            assert!(line.is_some());
+        }
+    }
+
+    #[test]
+    fn default_off_and_validate_core_edge_refuses_incompatible_options() {
+        let mut cfg = StarConfig::new("basic.net", 0.02, 1.89);
+        assert!(!cfg.core_edge);
+        assert!(!cfg.bdf2_burn);
+        assert!(cfg.validate_core_edge().is_ok());
+
+        // `core_edge` alone (without `bdf2_burn`) is refused.
+        cfg.core_edge = true;
+        assert!(cfg.validate_core_edge().is_err());
+
+        // With both, the default predictive mixing of the core is replaced.
+        cfg.enable_core_edge();
+        assert!(cfg.core_edge && cfg.bdf2_burn);
+        assert!(cfg.validate_core_edge().is_ok());
+        assert_eq!(cfg.predictive_sets_replaced(), [0]);
 
         // Rotation is refused.
         let mut c = cfg.clone();
@@ -2786,7 +2943,8 @@ mod tests {
         });
         assert!(c.validate_core_edge().is_err());
 
-        // Ledoux criterion is refused (thermohaline gives its own message).
+        // The Ledoux criterion alone is allowed; thermohaline mixing and
+        // semiconvection are refused.
         let mut c = cfg.clone();
         c.conv.criterion =
             crate::mlt::Criterion::Ledoux(crate::mlt::LedouxMlt {
@@ -2799,8 +2957,22 @@ mod tests {
             .to_string();
         assert!(err.contains("thermohaline"), "{err}");
         c.conv.criterion =
-            crate::mlt::Criterion::Ledoux(crate::mlt::LedouxMlt::default());
-        assert!(c.validate_core_edge().is_err());
+            crate::mlt::Criterion::Ledoux(crate::mlt::LedouxMlt {
+                alpha_semiconvection: 0.1,
+                ..crate::mlt::LedouxMlt::default()
+            });
+        let err = c
+            .validate_core_edge()
+            .expect_err("semiconvection must be refused")
+            .to_string();
+        assert!(err.contains("semiconvection"), "{err}");
+        c.conv.criterion =
+            crate::mlt::Criterion::Ledoux(crate::mlt::LedouxMlt {
+                alpha_semiconvection: 0.01,
+                thermohaline_coeff: 0.0,
+                ..crate::mlt::LedouxMlt::default()
+            });
+        assert!(c.validate_core_edge().is_ok());
 
         // Non-zero min_D_mix floor is refused; explicit zero is allowed.
         let mut c = cfg.clone();

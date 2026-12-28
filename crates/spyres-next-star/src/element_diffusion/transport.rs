@@ -40,6 +40,7 @@
 //! calls in place of one; judged by the converged answer, not by MESA.
 
 use std::ops::{Deref, DerefMut};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use spyres_next_engine::assembly::RowContributor;
@@ -87,6 +88,9 @@ pub struct Diffusion {
     /// on steps with a convective core only (`#2411`, a departure; module
     /// docs).
     pub calls_per_step: usize,
+    /// Runtime toggle (`true` by default) allowing hooks to pause or resume
+    /// element diffusion without altering component snapshot layout.
+    pub enabled: Arc<AtomicBool>,
 }
 
 /// Whether the formed mixing has a convective core: the innermost face
@@ -214,11 +218,20 @@ impl MixingAndDiffusion {
         self.phase_separation = ps;
         self
     }
+
+    /// Whether element diffusion is configured and currently enabled.
+    #[must_use]
+    pub fn is_diffusion_enabled(&self) -> bool {
+        self.diffusion
+            .as_ref()
+            .is_some_and(|d| d.enabled.load(Ordering::Relaxed))
+    }
 }
 
 impl MixingAndDiffusion {
-    /// The step's element diffusion (none when off) over `dt` of `state`
-    /// (microphysics `derived`) with the faces `formed` at the step's start:
+    /// The step's element diffusion (none when off or disabled at runtime)
+    /// over `dt` of `state` (microphysics `derived`) with the faces `formed`
+    /// at the step's start:
     /// [`Diffusion::calls_per_step`] calls of `dt / n`, the convective core
     /// mixed between them ([`mix_convective_core`]). Sets the products'
     /// `eps_diffusion` (the sum of the calls' own composition changes, as a
@@ -237,6 +250,11 @@ impl MixingAndDiffusion {
         let Some(d) = &self.diffusion else {
             return Ok(());
         };
+        if !d.enabled.load(Ordering::Relaxed) {
+            self.eps.clear();
+            self.eps_wd.clear();
+            return Ok(());
+        }
         let fail = |message: String| EngineError::Component {
             component: "star-element-diffusion",
             message,

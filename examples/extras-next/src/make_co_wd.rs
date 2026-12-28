@@ -3,16 +3,18 @@
 //!
 //! During parts 0 and 1 (`x_integer_ctrl(1) = 0` or `1`, including
 //! `inlist_to_end_he_core_burn`), `extras_check_model` terminates when the
-//! `c12 + c12` burning luminosity exceeds `1e4 Lsun` (`:110-117`). Parts 2
+//! `c12 + c12` burning luminosity exceeds `1e4 Lsun` (`:110-117`). Part 2
 //! (`star_remove_surface_at_cell_k` surface cut reading `x_ctrl(1)`, `:191-221`)
-//! and 3 (`power_he_burn` diffusion toggle, `:70-76, 120-126`) are not ported
-//! and return explicit errors if invoked.
+//! is not ported and returns an explicit error if invoked. Part 3 toggles
+//! element diffusion via `StepEdit::diffusion_enabled` (and before step 1
+//! via `startup_diffusion_enabled`) when `power_he_burn <= 1e3 Lsun`
+//! (`:70-76, 120-126`).
 
 use spyres_next_engine::micro::NUM_EPS_CATEGORIES;
 use spyres_next_star::consts::L_SUN;
 use spyres_next_star::hooks::{
     ControlDecl, ControlUse, Declaration, FinishView, StarHooks, StartView,
-    StepAction,
+    StepAction, StepEdit,
 };
 
 use crate::CaseValues;
@@ -23,6 +25,10 @@ pub const C12_C12_CATEGORY: usize = 16;
 
 /// Carbon-ignition stop threshold (`Lsun`, `src/run_star_extras.f90:110`).
 pub const C_BURN_LIMIT_LSUN: f64 = 1.0e4;
+
+/// Helium-burning luminosity above which part 3 disables element diffusion
+/// (`Lsun`, `src/run_star_extras.f90:70, 120`).
+pub const HE_BURN_DIFFUSION_LIMIT_LSUN: f64 = 1.0e3;
 
 /// Total `c12 + c12` burning luminosity in `Lsun` from cell masses `dm` (`g`)
 /// and cell-major category rates `eps_cats` (`erg g^-1 s^-1`).
@@ -79,14 +85,23 @@ impl StarHooks for MakeCoWd {
         &DECL
     }
 
-    fn startup(&mut self, _view: &StartView<'_>) -> Result<(), String> {
+    fn wants_startup_net(&self) -> bool {
+        self.part == 3
+    }
+
+    fn startup_diffusion_enabled(
+        &mut self,
+        view: &StartView<'_>,
+    ) -> Result<Option<bool>, String> {
         if self.part == 3 {
-            return Err(
-                "make_co_wd part 3 (x_integer_ctrl(1) == 3, power_he_burn \
-                 diffusion toggle) is not ported"
-                    .into(),
-            );
+            let l_he =
+                view.report.power_he_burn().map_err(|e| e.to_string())?;
+            return Ok(Some(l_he <= HE_BURN_DIFFUSION_LIMIT_LSUN));
         }
+        Ok(None)
+    }
+
+    fn startup(&mut self, _view: &StartView<'_>) -> Result<(), String> {
         Ok(())
     }
 
@@ -94,13 +109,6 @@ impl StarHooks for MakeCoWd {
         &mut self,
         view: &FinishView<'_>,
     ) -> Result<StepAction, String> {
-        if self.part == 3 {
-            return Err(
-                "make_co_wd part 3 (x_integer_ctrl(1) == 3, power_he_burn \
-                 diffusion toggle) is not ported"
-                    .into(),
-            );
-        }
         let l_cc = c12_c12_luminosity_lsun(&view.state.dm, &view.net.eps_cats);
         if l_cc > C_BURN_LIMIT_LSUN {
             return Ok(StepAction::Terminate(format!(
@@ -109,6 +117,18 @@ impl StarHooks for MakeCoWd {
             )));
         }
         Ok(StepAction::Continue)
+    }
+
+    fn edit_step(&mut self, view: &FinishView<'_>) -> Result<StepEdit, String> {
+        if self.part == 3 {
+            let l_he =
+                view.report.power_he_burn().map_err(|e| e.to_string())?;
+            return Ok(StepEdit {
+                diffusion_enabled: Some(l_he <= HE_BURN_DIFFUSION_LIMIT_LSUN),
+                ..StepEdit::default()
+            });
+        }
+        Ok(StepEdit::default())
     }
 
     fn finish_step(
@@ -131,7 +151,7 @@ impl StarHooks for MakeCoWd {
 const CONTROLS: &[ControlDecl] = &[
     ControlDecl {
         name: "x_integer_ctrl(1)",
-        usage: ControlUse::Hook("startup, check_model, finish_step"),
+        usage: ControlUse::Hook("check_model, edit_step, finish_step"),
         reads: "src/run_star_extras.f90:70, 120, 191",
     },
     ControlDecl {

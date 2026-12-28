@@ -167,7 +167,88 @@ pub struct Report {
     pub absent: Vec<(&'static str, PathBuf)>,
 }
 
+/// The controls of one predictive mixing set.
+const PREDICTIVE_SET: [&str; 10] = [
+    "predictive_mix",
+    "predictive_zone_type",
+    "predictive_zone_loc",
+    "predictive_bdy_loc",
+    "predictive_bdy_q_min",
+    "predictive_bdy_q_max",
+    "predictive_superad_thresh",
+    "predictive_avoid_reversal",
+    "predictive_limit_ingestion",
+    "predictive_ingestion_factor",
+];
+
+/// Parses a Fortran namelist logical literal (`.true.`, `.t.`, `t`,
+/// `.false.`, `.f.`, `f`, case-insensitive).
+fn parse_fortran_logical(s: &str) -> Option<bool> {
+    let t = s.trim();
+    if t.eq_ignore_ascii_case(".true.")
+        || t.eq_ignore_ascii_case(".t.")
+        || t.eq_ignore_ascii_case("t")
+    {
+        Some(true)
+    } else if t.eq_ignore_ascii_case(".false.")
+        || t.eq_ignore_ascii_case(".f.")
+        || t.eq_ignore_ascii_case("f")
+    {
+        Some(false)
+    } else {
+        None
+    }
+}
+
 impl Report {
+    /// Records that the core's edge replaces the predictive mixing sets
+    /// `replaced` (indices among the sets that are on) at a hydrogen core:
+    /// reclasses their controls and returns the line for the run record,
+    /// `None` when no set is replaced.
+    pub fn core_edge_replaces(&mut self, replaced: &[usize]) -> Option<String> {
+        const WHERE: &str = "at a hydrogen core, while its central hydrogen \
+             is 1e-6 or more";
+        // Last value wins for duplicate `predictive_mix(j)` lines, sorted by
+        // slot index `j` to match `intake/table.rs`.
+        let mut active = std::collections::BTreeMap::<usize, bool>::new();
+        for l in &self.lines {
+            let Some(slot) = l
+                .name
+                .strip_prefix("predictive_mix(")
+                .and_then(|n| n.strip_suffix(')'))
+                .and_then(|n| n.parse::<usize>().ok())
+            else {
+                continue;
+            };
+            if let Some(b) = parse_fortran_logical(&l.value) {
+                active.insert(slot, b);
+            }
+        }
+        let slots: Vec<String> = active
+            .into_iter()
+            .filter_map(|(j, on)| on.then(|| j.to_string()))
+            .collect();
+        let names: Vec<String> = replaced
+            .iter()
+            .filter_map(|i| slots.get(*i))
+            .flat_map(|j| PREDICTIVE_SET.map(|n| format!("{n}({j})")))
+            .collect();
+        if names.is_empty() {
+            return None;
+        }
+        for l in self.lines.iter_mut().filter(|l| names.contains(&l.name)) {
+            l.class = Class::Shortcut(format!(
+                "replaced by the core edge and without effect {WHERE}; as \
+                 asked at every other zone the set names"
+            ));
+        }
+        Some(format!(
+            "core edge replaces predictive mixing {WHERE}; without effect \
+             there: {}",
+            names.join(", ")
+        ))
+    }
+
     /// The allowance names of every refusal, sorted.
     #[must_use]
     pub fn refused_keys(&self) -> BTreeSet<String> {

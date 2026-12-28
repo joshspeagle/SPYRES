@@ -4042,3 +4042,65 @@ fn the_local_mlt_options_and_none_are_taken_and_others_refused() {
     let c = read("  MLT_option = 'ml2'\n");
     assert!(c.report.refused_keys().contains("mlt_option"));
 }
+
+#[test]
+fn the_run_record_names_the_predictive_controls_the_core_edge_replaces() {
+    use spyres_next_lab::intake::Class;
+    let mut c = CaseConfig::read(
+        &header("1.5M_with_diffusion", "inlist_1.5M_with_diffusion_header"),
+        &inputs(),
+    )
+    .unwrap();
+    // The case has two sets: the core, and the surface zone.
+    assert_eq!(c.config.predictive.sets.len(), 2);
+    let before = c.report.clone();
+    assert!(c
+        .report
+        .core_edge_replaces(&c.config.predictive_sets_replaced())
+        .is_none());
+    assert_eq!(c.report, before, "the edge is off: nothing changes");
+    c.config.enable_core_edge();
+    let replaced = c.config.predictive_sets_replaced();
+    assert_eq!(replaced, [0]);
+    let note = c.report.core_edge_replaces(&replaced).expect("a line");
+    assert!(!note.contains('\n'));
+    for n in ["predictive_mix(1)", "predictive_superad_thresh(1)"] {
+        assert!(note.contains(n), "{note}");
+        let l = c.report.lines.iter().find(|l| l.name == n).unwrap();
+        assert!(matches!(l.class, Class::Shortcut(_)), "{l:?}");
+    }
+    assert!(!note.contains("(2)"), "{note}");
+    let l = c
+        .report
+        .lines
+        .iter()
+        .find(|l| l.name == "predictive_mix(2)");
+    assert!(matches!(l.unwrap().class, Class::Honoured(_)));
+}
+
+#[test]
+fn core_edge_replaces_handles_fortran_logical_variants_and_last_value_wins() {
+    use spyres_next_lab::intake::{Class, Line, Report};
+    let line = |name: &str, value: &str| Line {
+        group: "controls",
+        name: name.to_owned(),
+        value: value.to_owned(),
+        source: "test".to_owned(),
+        class: Class::Honoured("test".to_owned()),
+    };
+    let mut r = Report {
+        header: std::path::PathBuf::from("test"),
+        lines: vec![
+            line("predictive_mix(1)", ".true."),
+            line("predictive_mix(1)", ".false."),
+            line("predictive_mix(2)", ".TRUE."),
+        ],
+        allowed: Vec::new(),
+        absent: Vec::new(),
+    };
+    let note = r.core_edge_replaces(&[0]).expect("slot 2 replaced");
+    assert!(!note.contains("(1)"), "{note}");
+    assert!(note.contains("predictive_mix(2)"), "{note}");
+    assert!(matches!(r.lines[2].class, Class::Shortcut(_)));
+    assert!(matches!(r.lines[1].class, Class::Honoured(_)));
+}

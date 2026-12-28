@@ -41,7 +41,7 @@ use crate::mlt::{
     Convection, Criterion, FaceOut, MixClass, MltOption, ThermoFace,
     ThermohalineOption,
 };
-use crate::overshoot::Overshoot;
+use crate::overshoot::{Overshoot, OvershootSet};
 use crate::physics::{
     face_inputs_of, face_masses, face_mixing_thermo, Cell, CellData,
 };
@@ -282,6 +282,12 @@ pub struct ConvectiveMixing {
     /// Prototype: the core's edge as an unknown of the step
     /// ([`crate::edge`]).
     pub edge: Option<crate::edge::EdgeMem>,
+    /// Why [`Self::edge`] cannot follow a hydrogen core here; the first one
+    /// that appears is an error ([`crate::recipe::StarConfig::core_edge_guard`]).
+    pub edge_guard: Option<String>,
+    /// Whether the edge acts in the try from `(age, dt)`: decided in its
+    /// first pass and kept.
+    edge_acts: Option<(f64, f64, bool)>,
     /// Remove mixing singletons as MESA does by default (lab probe,
     /// `#2222`; `mix_info.f90:999-1076`): a single mixed face between
     /// unmixed ones is unmixed, a single unmixed face between mixed ones
@@ -381,6 +387,9 @@ pub struct ConvectiveMixing {
     /// ([`crate::mixinfo::MixTable::conv_mx`]), for the history columns;
     /// set with [`ConvectiveMixing::core_mass`].
     pub conv_mx: Option<Arc<Mutex<[f64; 4]>>>,
+    /// Shared flag indicating whether any convective region is currently a
+    /// helium-burning convective region (for `stop_at_phase_TP_AGB`).
+    pub burn_he_conv: Option<Arc<Mutex<bool>>>,
     /// `conv_core_gap_dq_limit` of that column (default 0,
     /// `star/defaults/controls.defaults:850-857`).
     pub conv_core_gap_dq_limit: f64,
@@ -801,6 +810,7 @@ impl ConvectiveMixing {
             self.face_log.as_ref().map(|_| vec![[f64::NAN; 4]; nz]);
         let (mut core, mut env) = (None, None);
         let mut edge_mass: Option<f64> = None;
+        let mut core_over: Option<OvershootSet> = None;
         let mut conv_mx = None;
         // MESA's mixing regions for the second limit
         // ([`crate::sig_limit::locate_mixing_boundaries`]): of the table
@@ -823,9 +833,10 @@ impl ConvectiveMixing {
             // MESA's sigma reads `D_mix` (`get_convection_sigmas`,
             // `star/private/mix_info.f90:1406-1423`), with this crate's face
             // density as on the plain path.
-            let (t, b) =
+            let (t, b, set) =
                 self.mixing_table::<P>(state, derived, &prof, &glc, dt)?;
             bdys = b;
+            core_over = set;
             for k in 1..nz {
                 let r = P::exp(state.ln_r[k]);
                 let s = FOUR_PI * r * r * prof[k].0;
@@ -865,7 +876,7 @@ impl ConvectiveMixing {
                 // The table for its convective regions only
                 // ([`crate::recipe::StarConfig::conv_mx_rows`]); its own
                 // record of the boundaries is replaced just below.
-                let (t, _) =
+                let (t, _, _) =
                     self.mixing_table::<P>(state, derived, &prof, &glc, dt)?;
                 conv_mx = Some(t.conv_mx());
             }
@@ -905,26 +916,102 @@ impl ConvectiveMixing {
         } else {
             (false, None)
         };
-        if let (Some(e), Some(c)) = (&mut self.edge, &self.composer) {
-            let h1 = c.net.species.names().iter().position(|n| *n == "h1");
-            if let Some(i) = h1 {
+        if let (Some(why), Some(c)) = (&self.edge_guard, &self.composer) {
+            if let Some(i) =
+                c.net.species.names().iter().position(|n| *n == "h1")
+            {
                 let grad_rad: Vec<f64> =
                     prof.iter().map(|(_, o, _)| o.grad_rad.val()).collect();
                 let inputs = crate::edge::EdgeInputs {
+                    over: None,
                     grad_rad: &grad_rad,
                     kap: &derived.kap.kap.val,
                     grad_ad: &derived.eos.grad_ad.val,
                     ln_t: &state.ln_t,
                 };
-                let edge_classes = held_classes.as_deref().unwrap_or(&classes);
-                if let Some(m) = e.apply(
+                if crate::edge::EdgeMem::default().has_core(
                     state,
                     state.x.species(i),
-                    edge_classes,
-                    inputs,
-                    dt,
-                    &mut a,
+                    &inputs,
                 ) {
+                    return Err(EngineError::Component {
+                        component: "star-convective-mixing",
+                        message: format!(
+                            "core_edge was asked for by name and a hydrogen \
+                             core appeared, but it {why}"
+                        ),
+                    });
+                }
+            }
+        }
+        if let (Some(e), Some(c)) = (&mut self.edge, &mut self.composer) {
+            let h1 = c.net.species.names().iter().position(|n| *n == "h1");
+            if let Some(i) = h1 {
+                let grad_rad: Vec<f64> =
+                    prof.iter().map(|(_, o, _)| o.grad_rad.val()).collect();
+                let raw = OverRaw::new::<P>(state, &prof);
+                let over = match core_over {
+                    Some(set) => {
+                        crate::edge::check_overshoot(&set).map_err(|m| {
+                            EngineError::Component {
+                                component: "star-convective-mixing",
+                                message: format!("core_edge: {m}"),
+                            }
+                        })?;
+                        Some(crate::edge::OverInputs {
+                            set,
+                            d_min: self.overshoot.d_min,
+                            alpha: hp_limit(&self.overshoot, self.conv.alpha),
+                            d: &raw.d,
+                            r: &raw.r,
+                            per_d: &raw.per_d,
+                            ln_p: &derived.eos.ln_p.val,
+                        })
+                    }
+                    None => None,
+                };
+                let inputs = crate::edge::EdgeInputs {
+                    over,
+                    grad_rad: &grad_rad,
+                    kap: &derived.kap.kap.val,
+                    grad_ad: &derived.eos.grad_ad.val,
+                    ln_t: &state.ln_t,
+                };
+                // Where it applies: BDF2 burning and the edge in the steps
+                // with a hydrogen core only.
+                #[allow(clippy::float_cmp)]
+                let acts = !c.bdf2_by_core
+                    || match self.edge_acts {
+                        Some((age, d, v)) if age == state.age && d == dt => v,
+                        _ => e.has_core(state, state.x.species(i), &inputs),
+                    };
+                self.edge_acts = Some((state.age, dt, acts));
+                if c.bdf2_by_core {
+                    c.bdf2 = acts;
+                    if !acts {
+                        c.record_scheme("no hydrogen core");
+                    }
+                }
+                let edge_classes = held_classes.as_deref().unwrap_or(&classes);
+                let set = if acts {
+                    e.apply(
+                        state,
+                        state.x.species(i),
+                        edge_classes,
+                        inputs,
+                        dt,
+                        &mut a,
+                    )
+                    .map_err(|msg| {
+                        EngineError::Component {
+                            component: "star-convective-mixing",
+                            message: format!("core_edge: {msg}"),
+                        }
+                    })?
+                } else {
+                    None
+                };
+                if let Some(m) = set {
                     core = Some(m);
                     edge_mass = Some(m);
                 }
@@ -944,6 +1031,20 @@ impl ConvectiveMixing {
             if let Ok(mut v) = f.lock() {
                 *v = c;
             }
+        }
+        if let (Some(f), Some(comp), false) =
+            (&self.burn_he_conv, &self.composer, held)
+        {
+            let mut v = f.lock().map_err(|_| EngineError::Component {
+                component: "star-convective-mixing",
+                message: "burn_he_conv lock poisoned".to_owned(),
+            })?;
+            *v = crate::report::any_burn_he_conv_region(
+                state,
+                &comp.net.species,
+                &classes,
+                &crate::mixinfo::BurnRegions::default(),
+            );
         }
         for (slot, value) in [(&self.core_mass, core), (&self.env_mass, env)] {
             if let (Some(f), Some(c), false) =
@@ -1067,6 +1168,8 @@ impl ConvectiveMixing {
             last_burn: 0.0,
             conv,
             edge: None,
+            edge_guard: None,
+            edge_acts: None,
             remove_singletons: false,
             mixed_faces: None,
             mesa_faces: None,
@@ -1089,6 +1192,7 @@ impl ConvectiveMixing {
             core_mass: None,
             env_mass: None,
             conv_mx: None,
+            burn_he_conv: None,
             conv_core_gap_dq_limit: 0.0,
             ledoux: None,
             ledoux_unavailable: None,
@@ -1116,6 +1220,8 @@ impl ConvectiveMixing {
             last_burn: 0.0,
             conv,
             edge: None,
+            edge_guard: None,
+            edge_acts: None,
             remove_singletons: false,
             mixed_faces: None,
             mesa_faces: None,
@@ -1138,6 +1244,7 @@ impl ConvectiveMixing {
             core_mass: None,
             env_mass: None,
             conv_mx: None,
+            burn_he_conv: None,
             conv_core_gap_dq_limit: 0.0,
             ledoux: None,
             ledoux_unavailable: None,
@@ -1159,7 +1266,56 @@ impl ConvectiveMixing {
 /// `P, T` for the core-edge prototype.
 const EDGE_DENSITY_SHIFT_MIN: f64 = 1e-3;
 
+/// Face quantities the core's overshooting reads ([`crate::edge`]).
+struct OverRaw {
+    /// Mixing-length coefficient (cm^2/s), before any later stage.
+    d: Vec<f64>,
+    /// Radius (cm).
+    r: Vec<f64>,
+    /// `a` per unit coefficient; 0 at the surface.
+    per_d: Vec<f64>,
+}
+
+impl OverRaw {
+    fn new<P: MathPolicy>(state: &State, prof: &[FaceMix<P>]) -> Self {
+        let r: Vec<f64> = state.ln_r.iter().map(|v| P::exp(*v)).collect();
+        let per_d = (0..r.len())
+            .map(|k| {
+                if k == 0 {
+                    return 0.0;
+                }
+                let s = FOUR_PI * r[k] * r[k] * prof[k].0;
+                s * s / (0.5 * (state.dm[k - 1] + state.dm[k]))
+            })
+            .collect();
+        let d = prof.iter().map(|p| p.1.d_mix.val()).collect();
+        Self { d, r, per_d }
+    }
+}
+
+/// `limit_overshoot_Hp_using_size_of_convection_zone`: the scale height is at
+/// most the zone's size over this; 0 without the limit.
+fn hp_limit(o: &crate::overshoot::Overshoot, alpha: f64) -> f64 {
+    if !o.limit_hp_by_zone {
+        0.0
+    } else if o.overshoot_alpha > 0.0 {
+        o.overshoot_alpha
+    } else {
+        alpha
+    }
+}
+
 impl ConvectiveMixing {
+    /// Index of hydrogen where [`crate::edge`] sets the core of `state`:
+    /// the edge on and hydrogen left at the centre.
+    pub(crate) fn edge_hydrogen(&self, state: &State) -> Option<usize> {
+        self.edge.as_ref()?;
+        let names = self.composer.as_ref()?.net.species.names();
+        let i = names.iter().position(|n| *n == "h1")?;
+        let x = state.x.species(i);
+        (x[x.len() - 1] >= crate::edge::X_MIN).then_some(i)
+    }
+
     /// `ln sum_i X_i (1 + Z_i) / A_i` of each cell (free particles per
     /// baryon of a fully ionized gas); zero without a composer.
     fn ln_particles(&self, state: &State) -> Vec<f64> {
@@ -1218,6 +1374,7 @@ impl Component for ConvectiveMixing {
         if let Some(e) = &mut self.edge {
             e.accept();
         }
+        self.edge_acts = None;
         self.first_pass = None;
     }
 
@@ -1231,6 +1388,7 @@ impl Component for ConvectiveMixing {
         if let Some(e) = &mut self.edge {
             e.reject();
         }
+        self.edge_acts = None;
         self.first_pass = None;
     }
 

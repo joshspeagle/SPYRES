@@ -297,6 +297,7 @@ impl StarHooks for Driver<'_> {
             live: edit.live,
             t_tau_relation: None,
             t_tau_opacity: None,
+            diffusion_enabled: None,
         };
         let end = match action {
             RelaxAction::KeepGoing
@@ -376,6 +377,8 @@ fn relax_config(
             c.core_edge = false;
             swapped.push("core_edge true -> false".into());
         }
+        c.core_edge_guard = None;
+        c.core_edge_use = crate::recipe::CoreEdgeUse::Off;
         if matches!(c.corrector, CorrectorPass::Response(_)) {
             c.corrector = CorrectorPass::Off;
             swapped.push("corrector response -> off".to_owned());

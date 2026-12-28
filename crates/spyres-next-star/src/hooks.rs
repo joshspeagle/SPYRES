@@ -313,6 +313,26 @@ pub trait StarHooks {
         false
     }
 
+    /// Whether [`Self::startup`] needs network category burning powers on the
+    /// starting model (default `false`, avoiding an extra startup evaluation
+    /// for runs that do not read them).
+    fn wants_startup_net(&self) -> bool {
+        false
+    }
+
+    /// Optional runtime toggle for element diffusion evaluated on the
+    /// starting model right after [`Self::startup`] (`Ok(None)` leaves the
+    /// inlist setting unchanged).
+    ///
+    /// # Errors
+    /// When the toggle cannot be evaluated from the starting view.
+    fn startup_diffusion_enabled(
+        &mut self,
+        _view: &StartView<'_>,
+    ) -> Result<Option<bool>, String> {
+        Ok(None)
+    }
+
     /// MESA's `extras_startup`, once before the first step, on the model
     /// the run starts from (`run_star_support.f90:478-480`, after the
     /// model is loaded and the star-job changes are made).
@@ -527,6 +547,10 @@ pub struct StepEdit {
     /// case's `extras_check_model` sets `s% atm_T_tau_opacity`; as
     /// [`Self::t_tau_relation`].
     pub t_tau_opacity: Option<crate::surface::TTauOpacity>,
+    /// Enables or disables element diffusion for the next step without
+    /// changing component snapshot layout (`Some(false)` skips
+    /// `diffuse_step`; `Some(true)` re-enables it).
+    pub diffusion_enabled: Option<bool>,
 }
 
 impl StepEdit {
@@ -539,5 +563,21 @@ impl StepEdit {
             && self.live.is_none()
             && self.t_tau_relation.is_none()
             && self.t_tau_opacity.is_none()
+            && self.diffusion_enabled.is_none()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::StepEdit;
+
+    #[test]
+    fn step_edit_diffusion_enabled_is_not_empty() {
+        assert!(StepEdit::default().is_empty());
+        let off = StepEdit {
+            diffusion_enabled: Some(false),
+            ..StepEdit::default()
+        };
+        assert!(!off.is_empty());
     }
 }

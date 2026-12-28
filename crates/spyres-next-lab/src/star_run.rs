@@ -1029,10 +1029,21 @@ fn apply_env(
     // `STAR_BDF2=1` (lab departure A'', `#2226`): BDF2 for the burn
     // increment, mixing backward Euler.
     cfg.bdf2_burn = flag("STAR_BDF2", cfg.bdf2_burn)?;
-    // `STAR_CORE_EDGE=1` (lab prototype): turns on the core edge inside a
-    // layer together with `bdf2_burn` (never one alone).
-    if flag("STAR_CORE_EDGE", cfg.core_edge)? {
-        cfg.enable_core_edge();
+    // `STAR_CORE_EDGE=0|1|where_it_applies`: the core edge inside a layer,
+    // together with `bdf2_burn` (never one alone).
+    {
+        use spyres_next_star::recipe::CoreEdgeUse;
+        match env
+            .word("STAR_CORE_EDGE", &["0", "1", "where_it_applies"])?
+            .as_deref()
+        {
+            Some("1") => cfg.core_edge_use = CoreEdgeUse::Named,
+            Some("where_it_applies") => {
+                cfg.core_edge_use = CoreEdgeUse::WhereItApplies;
+            }
+            Some(_) => cfg.core_edge_use = CoreEdgeUse::Off,
+            None => {}
+        }
     }
     // `STAR_EDGE_DQ=<dq>` (lab, `#2222`): refine mixing boundaries to cells
     // of this fraction of the star's mass (`MeshControls::boundary_dq`).
@@ -1454,7 +1465,7 @@ pub fn run_with(
         })
         .unwrap_or_default();
     let inlists = env.raw("STAR_INLISTS");
-    let case = match &inlists {
+    let mut case = match &inlists {
         None => {
             if !allow.is_empty() {
                 return Err(
@@ -1766,7 +1777,19 @@ pub fn run_with(
         "control" => false,
         _ => return Err(format!("unknown mode {mode}").into()),
     };
+    // Departure from MESA (#2427): the default of a star's run. Double stars
+    // and star fits set up their stars elsewhere and keep the plain scheme.
+    cfg.core_edge_use = spyres_next_star::recipe::CoreEdgeUse::WhereItApplies;
     apply_env(&env, &mut cfg)?;
+    let core_edge_use = cfg.resolve_core_edge();
+    let replaced = cfg.predictive_sets_replaced();
+    let core_edge_note = match &mut case {
+        Some(c) => c.report.core_edge_replaces(&replaced),
+        None if replaced.is_empty() => None,
+        None => Some(
+            "core edge replaces predictive mixing at a hydrogen core".into(),
+        ),
+    };
     let num = |k: &str| env.f64(k);
     let on = |k: &str| env.flag(k, false);
     // The start is loaded, built and relaxed after the `STAR_*` overrides,
@@ -2469,6 +2492,12 @@ pub fn run_with(
         }
         std::fs::create_dir_all(out)?;
         std::fs::write(out.join("intake.txt"), c.report.full())?;
+    }
+    if let Some(n) = &core_edge_use {
+        let _ = writeln!(preamble, "{n}");
+    }
+    if let Some(n) = &core_edge_note {
+        let _ = writeln!(preamble, "{n}");
     }
     preamble.push_str("settings:\n");
     for (k, v) in &record {
@@ -3698,7 +3727,10 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_KAP", Form::Words(&["fast", "frozen"])),
     ("STAR_KEEP_D", Form::Flag),
     ("STAR_BDF2", Form::Flag),
-    ("STAR_CORE_EDGE", Form::Flag),
+    (
+        "STAR_CORE_EDGE",
+        Form::Words(&["0", "1", "where_it_applies"]),
+    ),
     ("STAR_BDF_FLIP", Form::Real),
     ("STAR_DIFF_CALLS", Form::Count),
     ("STAR_LEDOUX", Form::Text),

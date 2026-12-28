@@ -1,0 +1,23 @@
+[package]
+name = "spyres-next-bold"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "From-scratch stellar evolution solver: fronts as unknowns, high-order pieces between them (v0.3.0 lab, bold track)"
+publish = false
+
+[dependencies]
+rayon.workspace = true
+spyres-chem = { path = "../spyres-chem" }
+spyres-kap = { path = "../spyres-kap" }
+spyres-neu = { path = "../spyres-neu" }
+spyres-next-engine = { path = "../spyres-next-engine" }
+spyres-next-eos = { path = "../spyres-next-eos" }
+spyres-next-kap = { path = "../spyres-next-kap" }
+spyres-next-net = { path = "../spyres-next-net" }
+spyres-next-num = { path = "../spyres-next-num" }
+
+[lints]
+workspace = true

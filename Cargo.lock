@@ -866,6 +866,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "spyres-next-bold"
+version = "0.1.0"
+dependencies = [
+ "rayon",
+ "spyres-chem",
+ "spyres-kap",
+ "spyres-neu",
+ "spyres-next-engine",
+ "spyres-next-eos",
+ "spyres-next-kap",
+ "spyres-next-net",
+ "spyres-next-num",
+]
+
+[[package]]
 name = "spyres-next-capture"
 version = "0.1.0"
 dependencies = [
