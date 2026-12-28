@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Declarations and end-of-run period/energy verdicts for the six non-`PC`,
-//! non-`GYRE`, non-custom-builder `RSP` test-suite cases (`#2407`, M3):
+//! non-`GYRE`, non-custom-builder `RSP` test-suite cases (`#2407`):
 //! `rsp_Cepheid`, `rsp_BEP`, `rsp_Cepheid_6M`, `rsp_RR_Lyrae`,
 //! `rsp_Delta_Scuti`, and `rsp_Type_II_Cepheid`.
+
+use std::fmt;
 
 use spyres_next_star::hooks::{
     ControlDecl, ControlUse, Declaration, StarHooks,
@@ -36,6 +38,31 @@ pub enum RspVerdict {
     },
 }
 
+impl fmt::Display for RspVerdict {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match *self {
+            Self::GoodMatch {
+                period_days,
+                target_period_days,
+            } => write!(
+                f,
+                "good match for period {period_days:.16} {target_period_days:.16}"
+            ),
+            Self::BadEnergy { rel_run_e_err } => {
+                write!(f, "*** BAD rel_run_E_error *** {rel_run_e_err:.16e}")
+            }
+            Self::BadPeriod {
+                diff_days,
+                period_days,
+                target_period_days,
+            } => write!(
+                f,
+                "*** BAD *** {diff_days:.16e} {period_days:.16} {target_period_days:.16}"
+            ),
+        }
+    }
+}
+
 const RSP_CEPHEID_CONTROLS: &[ControlDecl] = &[
     ControlDecl {
         name: "x_integer_ctrl(1)",
@@ -44,7 +71,7 @@ const RSP_CEPHEID_CONTROLS: &[ControlDecl] = &[
     },
     ControlDecl {
         name: "x_ctrl(1)",
-        usage: ControlUse::OutputOnly("target period match check"),
+        usage: ControlUse::Hook("rsp_verdict"),
         reads: "src/run_star_extras.f90:109",
     },
     ControlDecl {
@@ -59,7 +86,6 @@ const RSP_CEPHEID_NOT_WRITTEN: &[&str] = &[
     "1 extra profile column (src/run_star_extras.f90:186-218)",
     "optional LINA mode file from x_character_ctrl(10) \
      (src/run_star_extras.f90:67-88)",
-    "end-of-run stdout verdict print (src/run_star_extras.f90:111-121)",
 ];
 
 const RSP_SIBLING_CONTROLS: &[ControlDecl] = &[
@@ -70,7 +96,7 @@ const RSP_SIBLING_CONTROLS: &[ControlDecl] = &[
     },
     ControlDecl {
         name: "x_ctrl(1)",
-        usage: ControlUse::OutputOnly("target period match check"),
+        usage: ControlUse::Hook("rsp_verdict"),
         reads: "src/run_star_extras.f90:108",
     },
     ControlDecl {
@@ -85,7 +111,6 @@ const RSP_SIBLING_NOT_WRITTEN: &[&str] = &[
     "1 extra profile column (src/run_star_extras.f90:185-217)",
     "optional LINA mode file from x_character_ctrl(10) \
      (src/run_star_extras.f90:66-87)",
-    "end-of-run stdout verdict print (src/run_star_extras.f90:110-120)",
 ];
 
 const RSP_CEPHEID_DECL: Declaration = Declaration {
@@ -208,30 +233,57 @@ impl RspCase {
         }))
     }
 
-    /// Evaluates the case's end-of-run energy and period check.
+    /// Evaluates the case's end-of-run energy and period check against an
+    /// explicit `target_period_days`.
     #[must_use]
-    pub fn verdict(&self, period_days: f64, rel_run_e_err: f64) -> RspVerdict {
+    pub fn verdict_for(
+        &self,
+        period_days: f64,
+        target_period_days: f64,
+        rel_run_e_err: f64,
+    ) -> RspVerdict {
         if rel_run_e_err.abs() > self.max_rel_run_e_err {
             return RspVerdict::BadEnergy { rel_run_e_err };
         }
-        let diff_days = period_days - self.target_period_days;
+        let diff_days = period_days - target_period_days;
         if diff_days.abs() > self.max_period_err_days {
             return RspVerdict::BadPeriod {
                 diff_days,
                 period_days,
-                target_period_days: self.target_period_days,
+                target_period_days,
             };
         }
         RspVerdict::GoodMatch {
             period_days,
-            target_period_days: self.target_period_days,
+            target_period_days,
         }
+    }
+
+    /// Evaluates the case's end-of-run energy and period check.
+    #[must_use]
+    pub fn verdict(&self, period_days: f64, rel_run_e_err: f64) -> RspVerdict {
+        self.verdict_for(period_days, self.target_period_days, rel_run_e_err)
     }
 }
 
 impl StarHooks for RspCase {
     fn declaration(&self) -> &Declaration {
         self.decl
+    }
+
+    fn rsp_verdict(
+        &self,
+        period_days: f64,
+        target_period_days: Option<f64>,
+        rel_run_e_err: f64,
+    ) -> Option<String> {
+        let target = target_period_days
+            .or((self.target_period_days > 0.0)
+                .then_some(self.target_period_days))?;
+        Some(
+            self.verdict_for(period_days, target, rel_run_e_err)
+                .to_string(),
+        )
     }
 }
 

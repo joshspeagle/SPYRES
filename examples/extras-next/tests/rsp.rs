@@ -68,6 +68,27 @@ fn rsp_case_declarations_clear_intake_on_available_siblings() {
             "{case}: refused={:?}",
             c.report.refused_keys()
         );
+        if case == "rsp_Cepheid" {
+            let save_line = c
+                .report
+                .lines
+                .iter()
+                .find(|l| {
+                    l.group == "star_job"
+                        && l.name == "save_model_when_terminate"
+                })
+                .expect("save_model_when_terminate line");
+            match &save_line.class {
+                Class::OutputMissing(note) => {
+                    assert!(note.contains("not written yet"), "{note}");
+                }
+                other => {
+                    panic!(
+                        "expected OutputMissing for save_model_when_terminate, got {other:?}"
+                    );
+                }
+            }
+        }
         checked += 1;
     }
     assert!(checked >= 1);
@@ -112,4 +133,31 @@ fn rsp_verdict_checks_energy_and_period_with_case_tolerances() {
         type_ii.verdict(1.78, 5.0e-5),
         RspVerdict::BadPeriod { .. }
     ));
+
+    let good = cepheid
+        .rsp_verdict(3.923_960, Some(3.923_05), -3.865e-10)
+        .expect("cepheid good");
+    assert!(good.starts_with("good match for period "), "{good}");
+    let bad_e = cepheid
+        .rsp_verdict(3.923_960, Some(3.923_05), 2.0e-5)
+        .expect("cepheid bad energy");
+    assert!(bad_e.starts_with("*** BAD rel_run_E_error *** "), "{bad_e}");
+    let bad_p = type_ii
+        .rsp_verdict(1.78, Some(1.737_24), 5.0e-5)
+        .expect("type ii bad period");
+    assert!(bad_p.starts_with("*** BAD *** "), "{bad_p}");
+    let type_ii_good = type_ii
+        .rsp_verdict(1.76, Some(1.737_24), 5.0e-5)
+        .expect("type ii good");
+    assert!(
+        type_ii_good.starts_with("good match for period "),
+        "{type_ii_good}"
+    );
+    let unset = RspCase::from_values(
+        "rsp_Cepheid",
+        &StaticVals(&[("x_integer_ctrl(1)", "10")]),
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(unset.rsp_verdict(3.923_960, None, -1.0e-9), None);
 }

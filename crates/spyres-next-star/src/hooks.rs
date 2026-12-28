@@ -415,6 +415,24 @@ pub trait StarHooks {
     fn sets_live(&self) -> bool {
         false
     }
+
+    /// Optional end-of-run RSP period/energy verdict text for `stdout` and
+    /// `run.txt`, evaluated by the case's extras (`extras_finish_step`).
+    ///
+    /// `period_days` is the final pulsation period in days,
+    /// `target_period_days` is the optional target period in days (from
+    /// `x_ctrl(1)`), and `rel_run_e_err` is the cumulative relative energy
+    /// error. Returns `None` (the default) when the hook does not judge an
+    /// RSP run.
+    fn rsp_verdict(
+        &self,
+        period_days: f64,
+        target_period_days: Option<f64>,
+        rel_run_e_err: f64,
+    ) -> Option<String> {
+        let _ = (period_days, target_period_days, rel_run_e_err);
+        None
+    }
 }
 
 /// What [`StarHooks::edit_step`] changes before the next step.

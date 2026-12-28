@@ -1963,8 +1963,15 @@ fn save_model_controls(name: &str, v: &dyn Values) -> Option<Class> {
     let fname_ok =
         !filename.is_empty() && !filename.eq_ignore_ascii_case("undefined");
     let active = when_term == Some(true) || save_num.is_some_and(|n| n > 0);
+    let rsp_on = flag(get("create_rsp_model")) == Some(true);
     match name {
         "save_model_when_terminate" => match when_term {
+            Some(true) if fname_ok && rsp_on => {
+                Some(Class::OutputMissing(format!(
+                    "RSP .mod '{filename}' is not written yet by \
+                     spyres-next-rsp"
+                )))
+            }
             Some(true) if fname_ok => Some(Class::Honoured(format!(
                 "writes MESA r26.4.1 ASCII .mod '{filename}' on termination \
                  via spyres_next_star::write_mod (write_model.f90)"
@@ -1980,6 +1987,12 @@ fn save_model_controls(name: &str, v: &dyn Values) -> Option<Class> {
             }
         },
         "save_model_number" => match save_num {
+            Some(n) if n > 0 && fname_ok && rsp_on => {
+                Some(Class::OutputMissing(format!(
+                    "RSP .mod '{filename}' at model {n} is not written yet by \
+                     spyres-next-rsp"
+                )))
+            }
             Some(n) if n > 0 && fname_ok => Some(Class::Honoured(format!(
                 "writes MESA r26.4.1 ASCII .mod '{filename}' at model {n} \
                  via spyres_next_star::write_mod (write_model.f90)"
@@ -1992,7 +2005,12 @@ fn save_model_controls(name: &str, v: &dyn Values) -> Option<Class> {
             None => Some(refused(name, "save_model_number must be an integer")),
         },
         "save_model_filename" if active => {
-            if fname_ok {
+            if fname_ok && rsp_on {
+                Some(Class::OutputMissing(format!(
+                    "RSP .mod '{filename}' is not written yet by \
+                     spyres-next-rsp"
+                )))
+            } else if fname_ok {
                 Some(Class::Honoured(format!(
                     "target path '{filename}' for spyres_next_star::write_mod \
                      (write_model.f90)"

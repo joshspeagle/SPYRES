@@ -995,13 +995,13 @@ fn apply_env(
 }
 
 /// Runs a `create_rsp_model = .true.` case through `spyres-next-rsp`
-/// (`#2407`, M3), writing `LOGS/history.data`, `steps.tsv`, and `run.txt`,
-/// and printing the case's period / energy-conservation verdict.
+/// (`#2407`), writing `LOGS/history.data`, `steps.tsv`, and `run.txt`,
+/// and printing any period / energy-conservation verdict from `hooks`.
 #[allow(clippy::too_many_lines)]
 fn run_rsp(
     rsp: &crate::intake::start::RspSpec,
     case: &crate::intake::CaseConfig,
-    case_name: &str,
+    hooks: Option<&dyn StarHooks>,
     out: &Path,
     arg_max_steps: u64,
     t_main: std::time::Instant,
@@ -1160,24 +1160,15 @@ fn run_rsp(
 
     let period_d = st.period / SEC_PER_DAY;
     let rel_run_e_err = st.rel_run_e_err;
-    let (max_rel_run_e_err, max_period_err_days) =
-        if case_name == "rsp_Type_II_Cepheid" {
-            (1.0e-4, 3.0e-2)
-        } else {
-            (1.0e-5, 1.0e-2)
-        };
-    let verdict = rsp.target_period_days.map(|target| {
-        if st.etot != 0.0 && rel_run_e_err.abs() > max_rel_run_e_err {
-            format!("*** BAD rel_run_E_error *** {rel_run_e_err:.16e}")
-        } else if (period_d - target).abs() > max_period_err_days {
-            format!(
-                "*** BAD *** {:.16e} {period_d:.16} {target:.16}",
-                period_d - target
-            )
-        } else {
-            format!("good match for period {period_d:.16} {target:.16}")
-        }
-    });
+    let reached_target_periods =
+        stop_periods.is_none_or(|sp| st.num_periods >= sp);
+    let verdict = if reached_target_periods {
+        hooks.and_then(|h| {
+            h.rsp_verdict(period_d, rsp.target_period_days, rel_run_e_err)
+        })
+    } else {
+        None
+    };
 
     if let Some(ref v) = verdict {
         println!("rel_run_E_err {rel_run_e_err:.16e}");
@@ -1213,7 +1204,7 @@ fn run_rsp(
         let _ = writeln!(
             run_txt,
             "save_model_when_terminate: requested ({name}), not yet written \
-             (RSP .mod writer deferred to M3c)"
+             (RSP .mod writer not implemented yet)"
         );
     }
     let _ = writeln!(run_txt, "\n{}", case.report.summary());
@@ -1308,16 +1299,14 @@ pub fn run_with(
     };
     if let Some(c) = &case {
         if let Some(rsp) = crate::intake::start::parse_rsp_start(&c.report)? {
-            let name = inlists
-                .as_deref()
-                .map(|h| {
-                    crate::intake::start::case_name(
-                        Path::new(h),
-                        env.raw("STAR_CASE_NAME").as_deref(),
-                    )
-                })
-                .unwrap_or_default();
-            return run_rsp(&rsp, c, &name, out, arg_max_steps, t_main);
+            return run_rsp(
+                &rsp,
+                c,
+                hooks.as_deref(),
+                out,
+                arg_max_steps,
+                t_main,
+            );
         }
     }
     // `STAR_START=capture|mod|zams|prems|initial_model`: default `mod` when
