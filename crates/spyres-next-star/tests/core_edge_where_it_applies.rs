@@ -7,7 +7,9 @@ use spyres_next_num::Exact;
 use spyres_next_star::consts::YEAR;
 use spyres_next_star::glitches::MinDMix;
 use spyres_next_star::mlt::{Criterion, LedouxMlt};
-use spyres_next_star::recipe::CoreEdgeUse;
+use spyres_next_star::recipe::{
+    CoreEdgeUse, CorrectorPass, PASS_TRIGGER_LAMBDA,
+};
 use spyres_next_star::run::{evolve, RunOutput};
 use spyres_next_star::StarConfig;
 use spyres_next_toy::model::zams_model;
@@ -61,11 +63,21 @@ fn semiconvection(c: &mut StarConfig) {
     });
 }
 
+fn one_pass(c: &mut StarConfig) {
+    c.corrector = CorrectorPass::Off;
+}
+
+fn triggered_pass(c: &mut StarConfig) {
+    c.corrector = CorrectorPass::Triggered(PASS_TRIGGER_LAMBDA);
+}
+
 #[test]
 fn an_unsupported_case_is_the_plain_scheme_bit_for_bit_and_its_line_says_why() {
     for (set, word) in [
         (floor as fn(&mut StarConfig), "min_D_mix"),
         (semiconvection, "alpha_semiconvection = 0.1"),
+        (one_pass, "that pass is off"),
+        (triggered_pass, "only triggered"),
     ] {
         let (off, none) = run(5.0, CoreEdgeUse::Off, set);
         assert!(none.is_none());

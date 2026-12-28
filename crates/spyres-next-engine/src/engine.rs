@@ -2303,7 +2303,8 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             .then_some((self.comp_sensitivity, tol));
         self.products.clear();
         let stages = self.components.splitting.stages().to_vec();
-        for stage in stages {
+        let mut early_stopped_structure = false;
+        for (stage_idx, stage) in stages.iter().enumerate() {
             let h = stage.fraction * dt;
             match stage.op {
                 SplitOp::Transport => {
@@ -2369,7 +2370,9 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
                     }
                 }
                 SplitOp::Structure => {
-                    if self.components.transport.skip_structure() {
+                    if self.components.transport.skip_structure()
+                        && !early_stopped_structure
+                    {
                         // Only a later structure solve may be skipped: a
                         // try without one would be accepted unsolved
                         // (`#2226`).
@@ -2385,7 +2388,12 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
                         continue;
                     }
                     let _t = timers::guard(Slot::StepStructure);
-                    self.structure_solve(h, &mut terms)?;
+                    let has_later_structure = stages[stage_idx + 1..]
+                        .iter()
+                        .any(|s| s.op == SplitOp::Structure);
+                    self.structure_solve(h, has_later_structure, &mut terms)?;
+                    early_stopped_structure =
+                        self.components.newton.last_stopped_early();
                     self.after_structure(comp)?;
                     if self.components.transport.mode()
                         == TransportMode::InNewton
@@ -2463,6 +2471,7 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
     fn structure_solve(
         &mut self,
         dt: f64,
+        has_later_structure: bool,
         terms: &mut Vec<EstimatorTerm>,
     ) -> Result<(), EngineError> {
         let Self {
@@ -2553,6 +2562,7 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
                     products,
                     rows: &mut *rows,
                 };
+                newton.solve_context(has_later_structure);
                 let res = newton.solve(
                     &mut system,
                     linear,

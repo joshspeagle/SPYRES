@@ -1370,6 +1370,9 @@ impl Component for ConvectiveMixing {
     fn on_accept(&mut self, _accepted: &State) {
         if let Some(c) = &self.composer {
             c.on_accept();
+            if matches!(self.edge_acts, Some((_, _, false))) {
+                c.forget_increments();
+            }
         }
         if let Some(e) = &mut self.edge {
             e.accept();

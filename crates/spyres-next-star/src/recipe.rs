@@ -295,6 +295,9 @@ pub struct StarConfig {
     /// is rejected. Solves that converge at once are unchanged. `None`:
     /// off. Default `Some(2.0)`.
     pub newton_second_attempt: Option<f64>,
+    /// Enables first-pass early stop (`1.0e-3`) and Rule-1 worsening-streak
+    /// abort (default `true`; `STAR_EARLY_FIRST_PASS=0` disables both).
+    pub early_first_pass: bool,
     /// Floor of the relative abundance change (mass fraction).
     pub x_floor: f64,
     /// Burn and mix in one implicit solve ([`crate::compose`]) instead of
@@ -1056,6 +1059,7 @@ impl StarConfig {
             eval_backoff: EvalBackoff::FirstModelRetry,
             newton_backtrack: None,
             newton_second_attempt: Some(2.0),
+            early_first_pass: true,
             x_floor: 0.01,
             coupled_composition: true,
             time_lte: false,
@@ -1720,9 +1724,10 @@ impl StarConfig {
     /// [`Self::core_edge_use`], once every other setting is final, and
     /// returns the line for the run record (`None` when it was not asked for).
     ///
-    /// Asked for by name, unsupported physics is an error when a hydrogen
-    /// core meets it ([`Self::core_edge_guard`]); a case that never has one
-    /// runs on the plain scheme. With [`CoreEdgeUse::WhereItApplies`] such a
+    /// Asked for by name, a second pass that does not run on every try is an
+    /// error at once ([`Self::validate_core_edge`]), and unsupported physics
+    /// is one when a hydrogen core meets it ([`Self::core_edge_guard`]); a
+    /// case that never has one runs on the plain scheme. With [`CoreEdgeUse::WhereItApplies`] such a
     /// case is on the plain scheme from the start, and any other has the edge
     /// and BDF2 burning in the steps with a hydrogen core only.
     pub fn resolve_core_edge(&mut self) -> Option<String> {
@@ -1751,10 +1756,13 @@ impl StarConfig {
                         .into(),
                 )
             }
-            (CoreEdgeUse::WhereItApplies, Some(w)) => Some(format!(
-                "core edge where it applies: off for the whole run, because \
-                 it {w}"
-            )),
+            (CoreEdgeUse::WhereItApplies, Some(w)) => {
+                self.core_edge_use = CoreEdgeUse::Off;
+                Some(format!(
+                    "core edge where it applies: off for the whole run, \
+                     because it {w}"
+                ))
+            }
         }
     }
 
@@ -1779,6 +1787,11 @@ impl StarConfig {
         let err = |msg: &str| {
             Err(crate::error::ToyError::Model(format!("core_edge: {msg}")))
         };
+        if self.core_edge_use == CoreEdgeUse::Named {
+            if let Some(w) = self.core_edge_pass_missing() {
+                return err(&format!("asked for by name, but it {w}"));
+            }
+        }
         if !self.core_edge {
             let undecided = self.core_edge_use != CoreEdgeUse::Off
                 && self.core_edge_guard.is_none()
@@ -1797,10 +1810,39 @@ impl StarConfig {
         self.core_edge_unsupported().map_or(Ok(()), |m| err(&m))
     }
 
+    /// Why the second pass does not run on every try, or `None` when it does.
+    /// The core edge is read from the solved structure in that pass: without
+    /// it the edge of the first pass, a prediction, would be accepted.
+    fn core_edge_pass_missing(&self) -> Option<&'static str> {
+        match self.corrector {
+            CorrectorPass::Off => Some(
+                "needs the second pass, where the edge is read from the \
+                 solved structure, and that pass is off",
+            ),
+            CorrectorPass::Triggered(_) => Some(
+                "needs the second pass on every try, where the edge is read \
+                 from the solved structure, and that pass is only triggered",
+            ),
+            CorrectorPass::Response(_) => Some(
+                "needs the second pass on every try, where the edge is read \
+                 from the solved structure, and the response corrector skips \
+                 it",
+            ),
+            CorrectorPass::HeldD if self.mismatch_gate.is_some() => Some(
+                "needs the second pass on every try, where the edge is read \
+                 from the solved structure, and the mismatch gate skips it",
+            ),
+            CorrectorPass::HeldD => None,
+        }
+    }
+
     /// Why the core edge cannot follow a hydrogen core under these settings,
     /// or `None` when it can.
     #[must_use]
     pub fn core_edge_unsupported(&self) -> Option<String> {
+        if let Some(w) = self.core_edge_pass_missing() {
+            return Some(w.into());
+        }
         if !self.coupled_composition {
             return Some("requires coupled_composition".into());
         }
@@ -2138,7 +2180,13 @@ impl StarConfig {
             )
             .with_eval_backoff(self.eval_backoff)
             .with_backtrack(self.newton_backtrack)
-            .with_second_attempt(self.newton_second_attempt),
+            .with_second_attempt(self.newton_second_attempt)
+            .with_early_first_pass(
+                self.early_first_pass
+                    && !matches!(self.corrector, CorrectorPass::Triggered(_))
+                    && (self.burn_composition || self.mix_composition),
+            )
+            .with_rule1_abort(self.early_first_pass),
             splitting: LieSplitting::with_passes(
                 self.has_active_winds() || self.external_mass_change,
                 split_cell,
@@ -2331,6 +2379,7 @@ impl StarConfig {
             eval_backoff,
             newton_backtrack,
             newton_second_attempt,
+            early_first_pass,
             x_floor,
             coupled_composition,
             time_lte,
@@ -2519,6 +2568,7 @@ impl StarConfig {
             ("eval_backoff", d(eval_backoff)),
             ("newton_backtrack", d(newton_backtrack)),
             ("newton_second_attempt", d(newton_second_attempt)),
+            ("early_first_pass", d(early_first_pass)),
             ("x_floor", d(x_floor)),
             ("coupled_composition", d(coupled_composition)),
             ("time_lte", d(time_lte)),
@@ -2911,6 +2961,51 @@ mod tests {
     }
 
     #[test]
+    fn the_core_edge_needs_the_second_pass_on_every_try() {
+        use super::{CorrectorPass, PASS_TRIGGER_LAMBDA};
+        use crate::response::ResponseCorrector;
+
+        let response = CorrectorPass::Response(ResponseCorrector::default());
+        for (corrector, gate, word) in [
+            (CorrectorPass::Off, None, "that pass is off"),
+            (
+                CorrectorPass::Triggered(PASS_TRIGGER_LAMBDA),
+                None,
+                "only triggered",
+            ),
+            (response, None, "response corrector"),
+            (CorrectorPass::HeldD, Some(1e-3), "mismatch gate"),
+        ] {
+            let resolve = |how: CoreEdgeUse| {
+                let mut c = StarConfig {
+                    core_edge_use: how,
+                    corrector,
+                    mismatch_gate: gate,
+                    ..StarConfig::new("basic.net", 0.02, 1.89)
+                };
+                let line = c.resolve_core_edge();
+                (c, line)
+            };
+            // By name: an error at once that says why.
+            let (c, _) = resolve(CoreEdgeUse::Named);
+            let said = c.validate_core_edge().unwrap_err().to_string();
+            assert!(said.contains(word), "{said}");
+            // Where it applies: the plain scheme, and the line says why.
+            let (c, line) = resolve(CoreEdgeUse::WhereItApplies);
+            assert!(c.validate_core_edge().is_ok());
+            assert!(!c.core_edge && !c.bdf2_burn);
+            let line = line.expect("a line");
+            assert!(line.contains("off for the whole run"), "{line}");
+            assert!(line.contains(word), "{line}");
+            // Switched on directly: refused too.
+            let (mut c, _) = resolve(CoreEdgeUse::Off);
+            assert!(c.validate_core_edge().is_ok());
+            c.enable_core_edge();
+            assert!(c.validate_core_edge().is_err());
+        }
+    }
+
+    #[test]
     fn default_off_and_validate_core_edge_refuses_incompatible_options() {
         let mut cfg = StarConfig::new("basic.net", 0.02, 1.89);
         assert!(!cfg.core_edge);
@@ -2993,5 +3088,40 @@ mod tests {
         let mut c = cfg.clone();
         c.coupled_composition = false;
         assert!(c.validate_core_edge().is_err());
+    }
+
+    #[test]
+    fn where_it_applies_turned_off_by_rotation_stays_valid_after_clearing_rotation(
+    ) {
+        let mut cfg = StarConfig {
+            core_edge_use: CoreEdgeUse::WhereItApplies,
+            rotation: Some((
+                crate::rotation::StructureRotation::default(),
+                crate::rotation_mass::JLostControls::default(),
+            )),
+            ..StarConfig::new("basic.net", 0.02, 1.89)
+        };
+        let line = cfg.resolve_core_edge();
+        assert!(line.unwrap().contains("off for the whole run"));
+        assert!(!cfg.core_edge);
+        assert_eq!(cfg.core_edge_use, CoreEdgeUse::Off);
+        assert!(cfg.validate_core_edge().is_ok());
+
+        let mut pre_rot = cfg.clone();
+        pre_rot.rotation = None;
+        assert_eq!(pre_rot.core_edge_use, CoreEdgeUse::Off);
+        assert!(pre_rot.validate_core_edge().is_ok());
+
+        // A config resolved to "on" stays valid when copied too.
+        let mut on_cfg = StarConfig {
+            core_edge_use: CoreEdgeUse::WhereItApplies,
+            ..StarConfig::new("basic.net", 0.02, 1.89)
+        };
+        let on_line = on_cfg.resolve_core_edge();
+        assert!(on_line.unwrap().contains("core edge where it applies: on"));
+        assert!(on_cfg.core_edge);
+        let on_copy = on_cfg.clone();
+        assert!(on_copy.core_edge);
+        assert!(on_copy.validate_core_edge().is_ok());
     }
 }

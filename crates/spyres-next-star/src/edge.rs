@@ -339,23 +339,33 @@ impl EdgeInputs<'_> {
 }
 
 impl EdgeMem {
-    /// The accepted step's edge becomes the start of the next.
+    /// The accepted step's edge becomes the start of the next; a step
+    /// accepted without the edge leaves none.
     pub fn accept(&mut self) {
-        if let Some(t) = self.now.take() {
-            self.past = Some(Past {
-                age: t.age + t.dt,
-                dt: t.dt,
-                m: t.m1,
-                m_prev: t.m0,
-                dxc: t.xc1 - t.x0[t.x0.len() - 1],
-            });
-        }
+        self.past = self.now.take().map(|t| Past {
+            age: t.age + t.dt,
+            dt: t.dt,
+            m: t.m1,
+            m_prev: t.m0,
+            dxc: t.xc1 - t.x0[t.x0.len() - 1],
+        });
     }
 
     /// Whether the last call was a second or later pass of its try.
     #[must_use]
     pub fn later_pass(&self) -> bool {
         self.now.as_ref().is_some_and(|t| t.passes > 1)
+    }
+
+    /// Mid-step core-edge mass coordinate (g): midpoint `0.5 * (m0 + m1)` of
+    /// the active try, or the last accepted step's `m`; `None` before any edge
+    /// has been recorded.
+    #[must_use]
+    pub fn core_mass_mid(&self) -> Option<f64> {
+        self.now
+            .as_ref()
+            .map(|t| 0.5 * (t.m0 + t.m1))
+            .or_else(|| self.past.as_ref().map(|p| p.m))
     }
 
     /// Opposite-sign fallback faces counted in the most recent `apply` call.
@@ -789,6 +799,50 @@ mod tests {
             );
             assert!(m_zero <= total);
         }
+    }
+
+    #[test]
+    fn a_step_accepted_without_the_edge_leaves_no_edge_memory_behind() {
+        let nz = 10;
+        let (dm, x) = (vec![1.0; nz], vec![0.7; nz]);
+        // Steps far below the age's matching tolerance: only clearing the
+        // memory, not its age, can tell the old core from a new one.
+        let (age, dt) = (1.0e16, 1.0);
+        let classes = vec![MixClass::Convective; nz];
+        let mut a = vec![1.0; nz + 1];
+        let mut edge = EdgeMem::default();
+        let (gr, kap, gad, lt) = linear_inputs(nz, &dm, 4.3);
+        let core = EdgeInputs {
+            grad_rad: &gr,
+            kap: &kap,
+            grad_ad: &gad,
+            ln_t: &lt,
+            over: None,
+        };
+        // The same star with a radiative centre.
+        let low = vec![0.3; nz];
+        let none = EdgeInputs {
+            grad_rad: &low,
+            ..core
+        };
+        let s = state_of(&dm, &x, age, dt);
+        let m = edge
+            .apply(&s, &x, &classes, core, dt, &mut a)
+            .expect("edge");
+        assert!(m.expect("a core") > 0.0);
+        edge.accept();
+        let s = state_of(&dm, &x, age + dt, dt);
+        // The core just accepted counts as one at the start of the step,
+        // also after a rejected try.
+        assert!(edge.has_core(&s, &x, &none));
+        edge.reject();
+        assert!(edge.has_core(&s, &x, &none));
+        // A step accepted without the edge.
+        edge.accept();
+        let s = state_of(&dm, &x, age + 2.0 * dt, dt);
+        assert!(!edge.has_core(&s, &x, &none), "the old core is remembered");
+        assert_eq!(edge.past, None);
+        assert_eq!(edge.now, None);
     }
 
     #[test]

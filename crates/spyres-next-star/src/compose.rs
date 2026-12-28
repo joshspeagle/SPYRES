@@ -949,6 +949,14 @@ impl Composer {
         }
     }
 
+    /// Drops the burn increments of [`Composer::bdf2`]: after a step accepted
+    /// without it (`bdf2_by_core`), they are not the previous step's.
+    pub(crate) fn forget_increments(&self) {
+        if let Ok(mut g) = self.increments.lock() {
+            *g = Increments::default();
+        }
+    }
+
     /// After an accepted try: drops the corrector's pass record and
     /// commits the swing trigger's try state. The record is keyed by the
     /// try's start age and step, and a step below half an ulp of the age
@@ -3541,6 +3549,18 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_step_accepted_without_bdf2_leaves_no_burn_increment_behind() {
+        let hot = <Exact as MathPolicy>::ln(2.5e7);
+        let mut s = zone(1e13, &[hot, hot], &[comp(0.7), comp(0.6)]);
+        let c = bdf2();
+        step(&c, &mut s, &faces(2, &[], 0.0, 1.0), 2e13);
+        assert!(c.bdf2_previous::<8>(&s, 2e13).expect("ok").is_some());
+        c.forget_increments();
+        assert!(c.bdf2_previous::<8>(&s, 2e13).expect("ok").is_none());
+        assert_eq!(word(&c), Some("no history"));
     }
 
     #[test]

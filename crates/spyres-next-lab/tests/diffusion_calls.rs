@@ -126,6 +126,8 @@ fn one_call_per_step_is_the_single_call_step_bit_for_bit() {
         &d.rep,
         DT,
         1.0,
+        // The convective core as one node, as the step passes it.
+        core_start(&formed.class).map(|kb| (kb, None)),
     )
     .expect("diffuse");
     let eps = eps_diffusion(&d.eos, &want, &before, d.species_a.len(), DT)

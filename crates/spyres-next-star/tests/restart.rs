@@ -26,9 +26,10 @@ use spyres_next_engine::state::{Derived, State};
 use spyres_next_engine::{Engine, StepOutcome};
 use spyres_next_micro::{nuclides, species_of_net};
 use spyres_next_num::Exact;
+use spyres_next_star::compose::SharedScheme;
 use spyres_next_star::consts::{M_SUN, YEAR};
 use spyres_next_star::recipe::{
-    CorrectorPass, Guess, StartEnergy, PASS_TRIGGER_LAMBDA,
+    CoreEdgeUse, CorrectorPass, Guess, StartEnergy, PASS_TRIGGER_LAMBDA,
 };
 use spyres_next_star::response::ResponseCorrector;
 use spyres_next_star::run::{load_start, Micro};
@@ -278,6 +279,70 @@ fn restore_continues_bit_identically_with_the_bdf2_burn() {
     let mut cfg = default_config();
     cfg.bdf2_burn = true;
     check_restart(&cfg);
+}
+
+/// The core edge where it applies, on a 1.2 Msun star that loses its small
+/// convective core in the second step and has one again from the third: a
+/// restart after any of the first steps, so just before and just after the
+/// core's end and its birth, continues bit for bit.
+#[test]
+fn restore_continues_bit_identically_across_the_core_edges_end_and_birth() {
+    let mut cfg = StarConfig::new("basic.net", 0.02, 1.89);
+    cfg.predictive.sets.clear();
+    cfg.core_edge_use = CoreEdgeUse::WhereItApplies;
+    assert!(cfg.resolve_core_edge().is_some_and(|l| l.contains("on")));
+    let toy = ToyConfig::baseline(1.2).with_resolution(2.0, 1.0);
+    let mut start = zams_model::<Exact>(&toy).expect("toy model").state;
+    start.dt = 2e6 * YEAR;
+    let micro = Micro::new(&cfg).expect("microphysics");
+    let build = || {
+        let species =
+            nuclides(&species_of_net(&cfg.net_name).expect("species"));
+        let comps = cfg.components(
+            micro.eos.clone(),
+            micro.kap.clone(),
+            Arc::clone(&micro.net),
+        );
+        let word = comps.physics.burn_scheme.clone().expect("a record");
+        let mut e: StarEngine = Engine::new(
+            comps,
+            NoExtras,
+            start.clone(),
+            cfg.engine_settings(species).expect("settings"),
+        )
+        .expect("engine");
+        e.set_composition_sensitivity(
+            cfg.composition_sensitivity().expect("sensitivity"),
+        )
+        .expect("sensitivity");
+        (e, word)
+    };
+    let run = |e: &mut StarEngine, word: &SharedScheme, n: usize| {
+        (0..n)
+            .map(|_| {
+                let said = step(e);
+                (said, word.lock().expect("record").expect("a scheme"))
+            })
+            .collect::<Vec<_>>()
+    };
+    const STEPS: usize = 7;
+    let (mut plain, word) = build();
+    let steps = run(&mut plain, &word, STEPS);
+    let edge: Vec<bool> =
+        steps.iter().map(|s| s.1 != "no hydrogen core").collect();
+    assert!(edge.windows(2).any(|w| w[0] && !w[1]), "no end: {edge:?}");
+    let birth = edge.windows(2).position(|w| !w[0] && w[1]).expect("birth");
+    // The new core starts without the old one's burn history.
+    assert_eq!(steps[birth + 1].1, "no history");
+    for at in 1..STEPS {
+        let (mut a, word) = build();
+        let _ = run(&mut a, &word, at);
+        let snap = a.snapshot();
+        let (mut b, word) = build();
+        b.restore(&snap).expect("restore");
+        assert_eq!(run(&mut b, &word, STEPS - at), steps[at..], "after {at}");
+        assert_eq!(diff(plain.state(), b.state()), "", "after {at}");
+    }
 }
 
 /// The Ledoux criterion with MESA's composition term (`#2225`, P3a).
