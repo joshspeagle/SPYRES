@@ -24,7 +24,7 @@ first line, not a copy of the frozen engine. Its goals, in order:
 | | `mesa-26.4.1` engine | `spyres` engine |
 | :-- | :-- | :-- |
 | Crates | the frozen physics and numerics crates (§2.1) at the `v0.2.0` tag plus merged `frozen-fix` commits | `spyres-next-*` (placeholder prefix) |
-| Changes allowed | crash and build fixes that pass every `v0.1.0` and `v0.2.0` gate | any, under the departure process (§6) |
+| Changes allowed | crash, build and small correctness fixes, with checks sized to what they can affect | any, under the departure process (§6) |
 | Judged by | bit-identity to MESA `26.4.1` (verification levels 1-3) | science-target band (§5) |
 | Selected by | `physics = "mesa-26.4.1"` | `physics = "spyres"` (default from `v0.3.0`) |
 
