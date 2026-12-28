@@ -2118,6 +2118,11 @@ pub struct StarStructure {
     /// The radiative-root hold of faces whose TDC root cycles in a solve
     /// ([`crate::tdc_hold`]; set from [`crate::StarConfig::tdc_hold`]).
     pub tdc_hold: crate::tdc_hold::TdcHold,
+    /// Shared end-of-step mixing report slots (`face_d`, `face_floor_only`,
+    /// `conv_mx`, `burn_he_conv`, `core_mass`, `env_mass`), refreshed once
+    /// per try on the finished model inside [`Physics::finish_try`]
+    /// (`evolve.f90:695-723`).
+    pub end_mixing: Option<EndMixingReports>,
     /// The Ledoux composition term per face, published by the mixing at
     /// the start of each try (`#2225`, P3a); `None` under Schwarzschild.
     pub face_terms: Option<crate::ledoux::FaceTerms>,
@@ -2475,6 +2480,7 @@ impl StarStructure {
             sticky: crate::sticky::GradrSticky::default(),
             no_mixing_faces: Vec::new(),
             tdc_hold: crate::tdc_hold::TdcHold::default(),
+            end_mixing: None,
             face_terms: None,
             alpha_slot: None,
             gradt_excess: None,
@@ -5324,7 +5330,9 @@ impl<P: MathPolicy> Physics<P> for StarStructure {
 
     /// Under [`MltOption::Tdc`], writes the solved trial's convective
     /// speeds into its [`crate::conv_speed::MLT_VC`] field
-    /// ([`StarStructure::tdc_end_speeds`]); nothing under another option.
+    /// ([`StarStructure::tdc_end_speeds`]). When `end_burn_he_conv` or
+    /// `end_conv_mx` is attached, refreshes those slots from the finished
+    /// model's face classes (`evolve.f90:700-723`).
     fn finish_try(
         &mut self,
         _start: &State,
@@ -5333,15 +5341,213 @@ impl<P: MathPolicy> Physics<P> for StarStructure {
         _dt: f64,
         fields: &mut OwnedFields<'_>,
     ) -> Result<(), EngineError> {
-        if !matches!(self.conv.option, MltOption::Tdc(_)) {
-            return Ok(());
-        }
-        match self.tdc_end_speeds::<P>(trial, derived)? {
-            Some(v) => {
-                fields.set(crate::conv_speed::MLT_VC, RemapPolicy::FacePoint, v)
+        if matches!(self.conv.option, MltOption::Tdc(_)) {
+            if let Some(v) = self.tdc_end_speeds::<P>(trial, derived)? {
+                fields.set(
+                    crate::conv_speed::MLT_VC,
+                    RemapPolicy::FacePoint,
+                    v,
+                )?;
             }
-            None => Ok(()),
         }
+        self.update_end_mixing_reports::<P>(trial, derived)
+    }
+}
+
+/// Shared end-of-step mixing report slots refreshed once per try inside
+/// [`Physics::finish_try`] on the finished model (`evolve.f90:695-723`).
+#[derive(Debug, Clone)]
+pub struct EndMixingReports {
+    /// Per-face `D_mix` (cm^2 s^-1) for `check_dX` (`set_min_D_mix`).
+    pub face_d: Option<Arc<std::sync::Mutex<Vec<f64>>>>,
+    /// Per-face flag for faces mixed by `min_D_mix` floor alone.
+    pub face_floor_only: Option<Arc<std::sync::Mutex<Vec<bool>>>>,
+    /// `conv_mx1_top`, `conv_mx1_bot`, `conv_mx2_top`, `conv_mx2_bot`.
+    pub conv_mx: Option<Arc<std::sync::Mutex<[f64; 4]>>>,
+    /// Whether any convective region is a helium-burning CZ
+    /// (`stop_at_phase_TP_AGB`).
+    pub burn_he_conv: Option<Arc<std::sync::Mutex<bool>>>,
+    /// `mass_conv_core` (g), skipped when `edge_mass_set` is `true`.
+    pub core_mass: Option<Arc<std::sync::Mutex<f64>>>,
+    /// `mass_conv_env` (g).
+    pub env_mass: Option<Arc<std::sync::Mutex<f64>>>,
+    /// Set by `ConvectiveMixing` when the core-edge method writes `core_mass`.
+    pub edge_mass_set: Arc<std::sync::atomic::AtomicBool>,
+    /// Network species for `burn_he_conv` and `min_d_mix` `ye`.
+    pub species: Arc<Species>,
+    /// `conv_core_gap_dq_limit`.
+    pub conv_core_gap_dq_limit: f64,
+    /// Optional `set_min_D_mix` floor.
+    pub min_d_mix: Option<crate::glitches::MinDMix>,
+    /// Number of end-of-step mixing evaluations performed.
+    pub calls: Arc<AtomicU64>,
+    /// Cumulative wall time spent in `update_end_mixing_reports` (µs).
+    pub total_us: Arc<AtomicU64>,
+}
+
+impl Drop for EndMixingReports {
+    fn drop(&mut self) {
+        if Arc::strong_count(&self.calls) != 1 {
+            return;
+        }
+        let calls = self.calls.load(Ordering::Relaxed);
+        if calls > 0 {
+            let total_us = self.total_us.load(Ordering::Relaxed);
+            #[allow(clippy::cast_precision_loss)]
+            let total_ms = (total_us as f64) * 1.0e-3;
+            #[allow(clippy::cast_precision_loss)]
+            let avg_us = (total_us as f64) / (calls as f64);
+            eprintln!(
+                "end-mixing-reports: calls={calls} total_ms={total_ms:.2} avg_us={avg_us:.1}"
+            );
+        }
+    }
+}
+
+impl StarStructure {
+    /// Refreshes all 5 end-of-step mixing report slots (`face_d`,
+    /// `face_floor_only`, `conv_mx`, `burn_he_conv`, `core_mass`/`env_mass`)
+    /// from the finished model's face classes (`row_faces`), matching MESA's
+    /// `set_final_vars` before `do_report` / `set_phase_of_evolution`
+    /// (`evolve.f90:695-723`).
+    fn update_end_mixing_reports<P: MathPolicy>(
+        &self,
+        trial: &State,
+        derived: &Derived,
+    ) -> Result<(), EngineError> {
+        let Some(rep) = &self.end_mixing else {
+            return Ok(());
+        };
+        let t0 = std::time::Instant::now();
+        let faces = self.row_faces::<P>(trial, derived)?;
+        let nz = trial.n_zones();
+        let mut classes: Vec<MixClass> = std::iter::once(MixClass::None)
+            .chain(faces.iter().map(|f| f.2))
+            .collect();
+        let mut d_face: Vec<f64> = std::iter::once(0.0)
+            .chain(faces.iter().map(|f| f.1.d_mix.val().max(0.0)))
+            .collect();
+        let mut floor_only = vec![false; nz];
+
+        let need_mass = rep.conv_mx.is_some()
+            || rep.core_mass.is_some()
+            || rep.env_mass.is_some()
+            || rep.min_d_mix.is_some();
+        let (mut m_in, mut q, mut dq) = (Vec::new(), Vec::new(), Vec::new());
+        let xmstar: f64 = if need_mass {
+            trial.dm.iter().sum()
+        } else {
+            0.0
+        };
+        if need_mass {
+            m_in.resize(nz, trial.inner.m);
+            q.resize(nz, 0.0);
+            dq.resize(nz, 0.0);
+            let mut acc = 0.0_f64;
+            for k in (0..nz).rev() {
+                acc += trial.dm[k];
+                m_in[k] = trial.inner.m + acc;
+                if xmstar > 0.0 {
+                    dq[k] = trial.dm[k] / xmstar;
+                    q[k] = acc / xmstar;
+                }
+            }
+        }
+        if let Some(md) = &rep.min_d_mix {
+            let az: Vec<(f64, f64)> = rep
+                .species
+                .a()
+                .iter()
+                .copied()
+                .zip(rep.species.z().iter().copied())
+                .collect();
+            let x_c: Vec<f64> = (0..rep.species.n())
+                .map(|j| trial.x.get(j, nz - 1))
+                .collect();
+            let center_ye = crate::glitches::ye(&x_c, &az);
+            if center_ye >= md.min_center_ye {
+                for k in 0..nz {
+                    if d_face[k] >= md.min_d_mix
+                        || m_in[k] > md.mass_upper_msun * crate::consts::M_SUN
+                        || m_in[k] < md.mass_lower_msun * crate::consts::M_SUN
+                    {
+                        continue;
+                    }
+                    d_face[k] = md.min_d_mix;
+                    floor_only[k] = classes[k] == MixClass::None;
+                    classes[k] = MixClass::Minimum;
+                }
+            }
+        }
+        if let Some(slot) = &rep.face_d {
+            if let Ok(mut guard) = slot.lock() {
+                guard.clone_from(&d_face);
+            }
+        }
+        if let Some(slot) = &rep.face_floor_only {
+            if let Ok(mut guard) = slot.lock() {
+                guard.clone_from(&floor_only);
+            }
+        }
+        if let Some(slot) = &rep.burn_he_conv {
+            let mut guard =
+                slot.lock().map_err(|_| EngineError::Component {
+                    component: "star-structure",
+                    message: "end_burn_he_conv lock poisoned".to_owned(),
+                })?;
+            *guard = crate::report::any_burn_he_conv_region(
+                trial,
+                &rep.species,
+                &classes,
+                &crate::mixinfo::BurnRegions::default(),
+            );
+        }
+        if rep.conv_mx.is_some()
+            || rep.core_mass.is_some()
+            || rep.env_mass.is_some()
+        {
+            let cz_bdy_dq = vec![0.0_f64; nz];
+            if let Some(slot) = &rep.conv_mx {
+                let mut guard =
+                    slot.lock().map_err(|_| EngineError::Component {
+                        component: "star-structure",
+                        message: "end_conv_mx lock poisoned".to_owned(),
+                    })?;
+                *guard = crate::mixinfo::conv_mx_from_classes(
+                    &q, &dq, &classes, &cz_bdy_dq,
+                );
+            }
+            if let Some(slot) = &rep.core_mass {
+                if !rep.edge_mass_set.load(Ordering::Acquire) {
+                    if let Ok(mut guard) = slot.lock() {
+                        *guard = crate::mixinfo::mass_conv_core_from_classes(
+                            trial.inner.m,
+                            xmstar,
+                            &q,
+                            &classes,
+                            &cz_bdy_dq,
+                            rep.conv_core_gap_dq_limit,
+                        );
+                    }
+                }
+            }
+            if let Some(slot) = &rep.env_mass {
+                if let Ok(mut guard) = slot.lock() {
+                    *guard = crate::mixinfo::mass_conv_env_from_classes(
+                        trial.inner.m,
+                        xmstar,
+                        &q,
+                        &classes,
+                        &cz_bdy_dq,
+                    );
+                }
+            }
+        }
+        let elapsed_us =
+            u64::try_from(t0.elapsed().as_micros()).unwrap_or(u64::MAX);
+        rep.calls.fetch_add(1, Ordering::Relaxed);
+        rep.total_us.fetch_add(elapsed_us, Ordering::Relaxed);
+        Ok(())
     }
 }
 
@@ -6199,5 +6405,142 @@ mod eps_mdot_corrector_tests {
         )
         .expect_err("must error without record after on_accept");
         assert!(err.to_string().contains("left no record for eps_mdot"));
+    }
+
+    #[test]
+    fn finish_try_updates_all_five_end_mixing_slots_from_finished_model() {
+        let mut cfg = StarConfig::new("basic.net", 0.02, 2.0);
+        cfg.conv_mx_rows = true;
+        cfg.core_definition = crate::recipe::CoreDefinition::Table;
+        cfg.min_d_mix = Some(crate::glitches::MinDMix {
+            min_d_mix: 1.0e4,
+            min_center_ye: 0.0,
+            mass_lower_msun: 0.0,
+            mass_upper_msun: 1.0e9,
+        });
+        cfg.stops
+            .push("stop_at_phase_tp_agb", 1.0)
+            .expect("push stop_at_phase_tp_agb");
+        let micro = Micro::new(&cfg).expect("microphysics");
+        let toy = ToyConfig::baseline(1.0).with_resolution(2.0, 1.0);
+        let start = zams_model::<Exact>(&toy).expect("toy model").state;
+        let (start_derived, _) = micro.evaluate(&start).expect("eval start");
+        let comps = cfg.components(
+            micro.eos.clone(),
+            micro.kap.clone(),
+            Arc::clone(&micro.net),
+        );
+        let mut phys = comps.physics;
+        let rep = phys.end_mixing.as_ref().expect("end_mixing wired");
+        let face_d = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let face_floor = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let burn_slot = rep.burn_he_conv.clone().expect("burn_he_conv wired");
+        let conv_slot = rep.conv_mx.clone().expect("conv_mx wired");
+        let core_slot = rep.core_mass.clone().expect("core_mass wired");
+        let env_slot = rep.env_mass.clone().expect("env_mass wired");
+        let edge_flag = rep.edge_mass_set.clone();
+        if let Some(em) = phys.end_mixing.as_mut() {
+            em.face_d = Some(face_d.clone());
+            em.face_floor_only = Some(face_floor.clone());
+        }
+
+        // Simulate stale pass-1 values left under `HeldD`.
+        *burn_slot.lock().expect("burn lock") = false;
+        *conv_slot.lock().expect("conv lock") = [0.0; 4];
+        *core_slot.lock().expect("core lock") = -1.0;
+        *env_slot.lock().expect("env lock") = -1.0;
+
+        // Finished model develops a hot convective He-burning shell (`k=2..=4`).
+        let mut finished = start.clone();
+        let h1 = micro.net.species.index("h1").expect("h1");
+        let he4 = micro.net.species.index("he4").expect("he4");
+        let nz = finished.n_zones();
+        assert!(nz >= 6);
+        for k in 0..nz {
+            finished.x.set(h1, k, 0.0);
+            finished.x.set(he4, k, 0.5);
+        }
+        for k in 2..=4.min(nz - 1) {
+            finished.ln_t[k] = 8.0 * crate::consts::LN10;
+            finished.lum[k] = 1.0e40;
+        }
+        let (fin_derived, _) =
+            micro.evaluate(&finished).expect("eval finished");
+        let mut work = CostCounters::default();
+        let products = StepProducts::default();
+        <StarStructure as Physics<Exact>>::prepare(
+            &mut phys,
+            &start,
+            &start_derived,
+            &mut work,
+        )
+        .expect("prepare");
+        <StarStructure as RowContributor<Exact>>::prepare_structure(
+            &mut phys, &start, &finished, &products, 1.0e5, &mut work,
+        )
+        .expect("prepare_structure");
+        let mut fields = Vec::new();
+        let mut owned = spyres_next_engine::physics::OwnedFields::new(
+            phys.name(),
+            nz,
+            &mut fields,
+        );
+        <StarStructure as Physics<Exact>>::finish_try(
+            &mut phys,
+            &start,
+            &finished,
+            &fin_derived,
+            1.0e5,
+            &mut owned,
+        )
+        .expect("finish_try");
+
+        assert!(
+            *burn_slot.lock().expect("burn lock"),
+            "burn_he_conv must reflect the finished model"
+        );
+        let mx = *conv_slot.lock().expect("conv lock");
+        assert!(
+            mx[0] > mx[1] && mx[1] > 0.0,
+            "conv_mx must reflect the finished model's CZ, got {mx:?}"
+        );
+        let fd = face_d.lock().expect("face_d lock").clone();
+        assert_eq!(fd.len(), nz);
+        assert!(fd[0] >= 1.0e4, "min_d_mix floor must populate face_d");
+        assert!(
+            face_floor.lock().expect("floor lock")[0],
+            "face 0 floored from None must set face_floor_only"
+        );
+        assert!(
+            *core_slot.lock().expect("core lock") >= 0.0,
+            "core_mass must be refreshed when edge_mass_set is false"
+        );
+        assert!(
+            *env_slot.lock().expect("env lock") > 0.0,
+            "env_mass must reflect the finished model"
+        );
+
+        // Edge-mass precedence: when `edge_mass_set` is true, `finish_try`
+        // must NOT overwrite `core_mass`.
+        edge_flag.store(true, std::sync::atomic::Ordering::Release);
+        *core_slot.lock().expect("core lock") = 1234.5;
+        <StarStructure as Physics<Exact>>::finish_try(
+            &mut phys,
+            &start,
+            &finished,
+            &fin_derived,
+            1.0e5,
+            &mut owned,
+        )
+        .expect("finish_try with edge precedence");
+        assert_eq!(*core_slot.lock().expect("core lock"), 1234.5);
+        assert_eq!(
+            phys.end_mixing
+                .as_ref()
+                .expect("end_mixing")
+                .calls
+                .load(std::sync::atomic::Ordering::Relaxed),
+            2
+        );
     }
 }

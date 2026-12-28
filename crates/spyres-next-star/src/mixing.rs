@@ -377,6 +377,9 @@ pub struct ConvectiveMixing {
     /// step's own `set_mixing_info`, on the mesh of the step,
     /// `star/private/report.f90:456-475`). Needs the mixing table.
     pub core_mass: Option<Arc<Mutex<f64>>>,
+    /// Shared flag set whenever the core-edge method writes `core_mass`,
+    /// so `StarStructure::finish_try` preserves `edge_mass` precedence.
+    pub edge_mass_set: Option<Arc<std::sync::atomic::AtomicBool>>,
     /// The same for this crate's `mass_conv_env` (g): the mass above the
     /// bottom of the outermost convective region of that table
     /// ([`crate::mixinfo::MixTable::mass_conv_env`], lab, `#2225`). Needs
@@ -810,6 +813,9 @@ impl ConvectiveMixing {
             self.face_log.as_ref().map(|_| vec![[f64::NAN; 4]; nz]);
         let (mut core, mut env) = (None, None);
         let mut edge_mass: Option<f64> = None;
+        if let Some(flag) = &self.edge_mass_set {
+            flag.store(false, std::sync::atomic::Ordering::Release);
+        }
         let mut core_over: Option<OvershootSet> = None;
         let mut conv_mx = None;
         // MESA's mixing regions for the second limit
@@ -1025,6 +1031,9 @@ impl ConvectiveMixing {
                 if let Some(m) = set {
                     core = Some(m);
                     edge_mass = Some(m);
+                    if let Some(flag) = &self.edge_mass_set {
+                        flag.store(true, std::sync::atomic::Ordering::Release);
+                    }
                 }
             }
         }
@@ -1201,6 +1210,7 @@ impl ConvectiveMixing {
             first_pass: None,
             face_log: None,
             core_mass: None,
+            edge_mass_set: None,
             env_mass: None,
             conv_mx: None,
             burn_he_conv: None,
@@ -1253,6 +1263,7 @@ impl ConvectiveMixing {
             first_pass: None,
             face_log: None,
             core_mass: None,
+            edge_mass_set: None,
             env_mass: None,
             conv_mx: None,
             burn_he_conv: None,

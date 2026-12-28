@@ -2066,7 +2066,7 @@ impl StarConfig {
         let tdc_shared =
             matches!(self.conv.option, crate::mlt::MltOption::Tdc(_))
                 .then(|| Arc::new(std::sync::Mutex::new(None)));
-        Components {
+        let mut comps: Components<Exact, StarRecipe> = Components {
             physics: {
                 let mut s = StarStructure::new(
                     self.conv,
@@ -2305,7 +2305,34 @@ impl StarConfig {
                 )
                 .with_phase_separation(phase_separation)
             },
+        };
+        let any_end_slot = comps.transport.mixing.face_d.is_some()
+            || comps.transport.mixing.face_floor_only.is_some()
+            || comps.transport.mixing.conv_mx.is_some()
+            || comps.transport.mixing.burn_he_conv.is_some()
+            || comps.transport.mixing.core_mass.is_some()
+            || comps.transport.mixing.env_mass.is_some();
+        if any_end_slot {
+            let edge_mass_set =
+                Arc::new(std::sync::atomic::AtomicBool::new(false));
+            comps.transport.mixing.edge_mass_set =
+                Some(Arc::clone(&edge_mass_set));
+            comps.physics.end_mixing = Some(crate::physics::EndMixingReports {
+                face_d: comps.transport.mixing.face_d.clone(),
+                face_floor_only: comps.transport.mixing.face_floor_only.clone(),
+                conv_mx: comps.transport.mixing.conv_mx.clone(),
+                burn_he_conv: comps.transport.mixing.burn_he_conv.clone(),
+                core_mass: comps.transport.mixing.core_mass.clone(),
+                env_mass: comps.transport.mixing.env_mass.clone(),
+                edge_mass_set,
+                species: Arc::clone(&net.species),
+                conv_core_gap_dq_limit: self.conv_core_gap_dq_limit,
+                min_d_mix: self.min_d_mix,
+                calls: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+                total_us: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            });
         }
+        comps
     }
 }
 

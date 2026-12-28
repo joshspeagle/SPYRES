@@ -293,42 +293,13 @@ impl MixTable {
     /// ends at `mstar = M_center + xmstar`.
     #[must_use]
     pub fn cz_bdy_mass(&self) -> (Vec<f64>, Vec<f64>) {
-        const MAX_REGIONS: usize = 100;
-        let nz = self.nz();
-        let mstar = self.m_center + self.xmstar;
-        let (mut bot, mut top) = (Vec::new(), Vec::new());
-        let mut in_region = self.class[nz - 1] == MixClass::Convective;
-        if in_region {
-            bot.push(self.m_center);
-            top.push(mstar);
-        }
-        for k in (1..nz - 1).rev() {
-            let at = || {
-                self.m_center + (self.q[k] - self.cz_bdy_dq[k]) * self.xmstar
-            };
-            if in_region {
-                if self.class[k] != MixClass::Convective {
-                    if let Some(t) = top.last_mut() {
-                        *t = at();
-                    }
-                    in_region = false;
-                }
-            } else if self.class[k] == MixClass::Convective {
-                // Past the cap MESA keeps writing the top of the last
-                // region it counted.
-                if bot.len() < MAX_REGIONS {
-                    bot.push(at());
-                    top.push(mstar);
-                }
-                in_region = true;
-            }
-        }
-        if in_region {
-            if let Some(t) = top.last_mut() {
-                *t = mstar;
-            }
-        }
-        (bot, top)
+        cz_bdy_mass_from_classes(
+            self.m_center,
+            self.xmstar,
+            &self.q,
+            &self.class,
+            &self.cz_bdy_dq,
+        )
     }
 
     /// The mass (g) above the bottom of the outermost convective region:
@@ -340,22 +311,13 @@ impl MixTable {
     /// `conv_mx2` (`star/private/report.f90:596-650`).
     #[must_use]
     pub fn mass_conv_env(&self) -> f64 {
-        let nz = self.nz();
-        let mstar = self.m_center + self.xmstar;
-        let Some(mut k) =
-            (1..nz).find(|&k| self.class[k] == MixClass::Convective)
-        else {
-            return 0.0;
-        };
-        while k + 1 < nz && self.class[k + 1] == MixClass::Convective {
-            k += 1;
-        }
-        let bot = if k == nz - 1 {
-            self.m_center
-        } else {
-            self.m_center + (self.q[k] - self.cz_bdy_dq[k]) * self.xmstar
-        };
-        mstar - bot
+        mass_conv_env_from_classes(
+            self.m_center,
+            self.xmstar,
+            &self.q,
+            &self.class,
+            &self.cz_bdy_dq,
+        )
     }
 
     /// MESA's `conv_mx1_top`, `conv_mx1_bot`, `conv_mx2_top` and
@@ -368,48 +330,7 @@ impl MixTable {
     /// the innermost face, at most 100.
     #[must_use]
     pub fn conv_mx(&self) -> [f64; 4] {
-        const MAX_REGIONS: usize = 100;
-        let nz = self.nz();
-        let mut regions: Vec<(MixClass, usize, usize)> = Vec::new();
-        if nz >= 2 {
-            let mut cur = self.class[0];
-            let mut top = 0;
-            for (k, &next) in self.class.iter().enumerate().take(nz).skip(1) {
-                let prev = cur;
-                cur = next;
-                if cur == prev && k + 1 < nz {
-                    continue;
-                }
-                if prev != MixClass::None {
-                    let bottom = if k + 1 == nz { k } else { k - 1 };
-                    regions.push((prev, top, bottom));
-                    if regions.len() == MAX_REGIONS {
-                        break;
-                    }
-                }
-                top = k;
-            }
-        }
-        let (mut mx1, mut mx2) = (None, None);
-        let (mut dq1, mut dq2) = (0.0, 0.0);
-        for &(class, top, bottom) in &regions {
-            if class != MixClass::Convective {
-                continue;
-            }
-            let dq: f64 = self.dq[top..=bottom].iter().sum();
-            if dq > dq1 {
-                (dq2, mx2) = (dq1, mx1);
-                (dq1, mx1) = (dq, Some((top, bottom)));
-            } else if dq > dq2 {
-                (dq2, mx2) = (dq, Some((top, bottom)));
-            }
-        }
-        let at = |k: usize| self.q[k] - self.cz_bdy_dq[k];
-        let pair = |r: Option<(usize, usize)>| {
-            r.map_or((0.0, 0.0), |(t, b)| (at(t), at(b)))
-        };
-        let ((t1, b1), (t2, b2)) = (pair(mx1), pair(mx2));
-        [t1, b1, t2, b2]
+        conv_mx_from_classes(&self.q, &self.dq, &self.class, &self.cz_bdy_dq)
     }
 
     /// MESA's `mass_conv_core` (g; `set_mass_conv_core`,
@@ -420,20 +341,14 @@ impl MixTable {
     /// (`conv_core_gap_dq_limit`, default 0); zero without such a region.
     #[must_use]
     pub fn mass_conv_core(&self, gap_dq_limit: f64) -> f64 {
-        let (bot, top) = self.cz_bdy_mass();
-        let dm_limit = gap_dq_limit * self.xmstar;
-        let inner = self.m[self.nz() - 1];
-        let Some(j) = bot.iter().position(|b| *b <= inner + dm_limit) else {
-            return 0.0;
-        };
-        let mut core = top[j];
-        for k in j + 1..bot.len() {
-            if bot[k] - top[k - 1] >= dm_limit {
-                break;
-            }
-            core = top[k];
-        }
-        core
+        mass_conv_core_from_classes(
+            self.m_center,
+            self.xmstar,
+            &self.q,
+            &self.class,
+            &self.cz_bdy_dq,
+            gap_dq_limit,
+        )
     }
 
     /// `locate_convection_boundaries` (`star/private/mix_info.f90:532-
@@ -620,4 +535,191 @@ pub fn two_piece_linear_coeffs(
         let a2 = clip((x - x1) / (x2 - x1));
         [0.0, 1.0 - a2, a2]
     })
+}
+
+/// Convective-zone bottom and top masses (g), innermost first
+/// (`MixTable::cz_bdy_mass`, `report.f90:456-475`).
+#[must_use]
+pub fn cz_bdy_mass_from_classes(
+    m_center: f64,
+    xmstar: f64,
+    q: &[f64],
+    class: &[MixClass],
+    cz_bdy_dq: &[f64],
+) -> (Vec<f64>, Vec<f64>) {
+    const MAX_REGIONS: usize = 100;
+    let nz = class.len();
+    let mstar = m_center + xmstar;
+    let (mut bot, mut top) = (Vec::new(), Vec::new());
+    if nz == 0 {
+        return (bot, top);
+    }
+    let mut in_region = class[nz - 1] == MixClass::Convective;
+    if in_region {
+        bot.push(m_center);
+        top.push(mstar);
+    }
+    for k in (1..nz - 1).rev() {
+        let at = || m_center + (q[k] - cz_bdy_dq[k]) * xmstar;
+        if in_region {
+            if class[k] != MixClass::Convective {
+                if let Some(t) = top.last_mut() {
+                    *t = at();
+                }
+                in_region = false;
+            }
+        } else if class[k] == MixClass::Convective {
+            if bot.len() < MAX_REGIONS {
+                bot.push(at());
+                top.push(mstar);
+            }
+            in_region = true;
+        }
+    }
+    if in_region {
+        if let Some(t) = top.last_mut() {
+            *t = mstar;
+        }
+    }
+    (bot, top)
+}
+
+/// Mass (g) above the bottom of the outermost convective region
+/// (`MixTable::mass_conv_env`).
+#[must_use]
+pub fn mass_conv_env_from_classes(
+    m_center: f64,
+    xmstar: f64,
+    q: &[f64],
+    class: &[MixClass],
+    cz_bdy_dq: &[f64],
+) -> f64 {
+    let nz = class.len();
+    if nz < 2 {
+        return 0.0;
+    }
+    let mstar = m_center + xmstar;
+    let Some(mut k) = (1..nz).find(|&k| class[k] == MixClass::Convective)
+    else {
+        return 0.0;
+    };
+    while k + 1 < nz && class[k + 1] == MixClass::Convective {
+        k += 1;
+    }
+    let bot = if k == nz - 1 {
+        m_center
+    } else {
+        m_center + (q[k] - cz_bdy_dq[k]) * xmstar
+    };
+    mstar - bot
+}
+
+/// MESA's `mass_conv_core` (g; `set_mass_conv_core`, `report.f90:456-475`).
+#[must_use]
+pub fn mass_conv_core_from_classes(
+    m_center: f64,
+    xmstar: f64,
+    q: &[f64],
+    class: &[MixClass],
+    cz_bdy_dq: &[f64],
+    gap_dq_limit: f64,
+) -> f64 {
+    let nz = class.len();
+    if nz == 0 {
+        return 0.0;
+    }
+    let (bot, top) =
+        cz_bdy_mass_from_classes(m_center, xmstar, q, class, cz_bdy_dq);
+    let dm_limit = gap_dq_limit * xmstar;
+    let inner = m_center + q[nz - 1] * xmstar;
+    let Some(j) = bot.iter().position(|b| *b <= inner + dm_limit) else {
+        return 0.0;
+    };
+    let mut core = top[j];
+    for k in j + 1..bot.len() {
+        if bot[k] - top[k - 1] >= dm_limit {
+            break;
+        }
+        core = top[k];
+    }
+    core
+}
+
+/// MESA's `conv_mx1_top`, `conv_mx1_bot`, `conv_mx2_top`, `conv_mx2_bot`
+/// (fractions of the star's mass; `find_conv_mx_regions`,
+/// `report.f90:596-650`) computed directly from face mass coordinates `q`,
+/// cell mass fractions `dq`, face mixing classes `class`, and boundary
+/// offsets `cz_bdy_dq`.
+#[must_use]
+pub fn conv_mx_from_classes(
+    q: &[f64],
+    dq: &[f64],
+    class: &[MixClass],
+    cz_bdy_dq: &[f64],
+) -> [f64; 4] {
+    const MAX_REGIONS: usize = 100;
+    let nz = class.len();
+    let mut regions: Vec<(MixClass, usize, usize)> = Vec::new();
+    if nz >= 2 {
+        let mut cur = class[0];
+        let mut top = 0;
+        for (k, &next) in class.iter().enumerate().take(nz).skip(1) {
+            let prev = cur;
+            cur = next;
+            if cur == prev && k + 1 < nz {
+                continue;
+            }
+            if prev != MixClass::None {
+                let bottom = if k + 1 == nz { k } else { k - 1 };
+                regions.push((prev, top, bottom));
+                if regions.len() == MAX_REGIONS {
+                    break;
+                }
+            }
+            top = k;
+        }
+    }
+    let (mut mx1, mut mx2) = (None, None);
+    let (mut dq1, mut dq2) = (0.0, 0.0);
+    for &(cls, top, bottom) in &regions {
+        if cls != MixClass::Convective {
+            continue;
+        }
+        let region_dq: f64 = dq[top..=bottom].iter().sum();
+        if region_dq > dq1 {
+            (dq2, mx2) = (dq1, mx1);
+            (dq1, mx1) = (region_dq, Some((top, bottom)));
+        } else if region_dq > dq2 {
+            (dq2, mx2) = (region_dq, Some((top, bottom)));
+        }
+    }
+    let at = |k: usize| q[k] - cz_bdy_dq[k];
+    let pair = |r: Option<(usize, usize)>| {
+        r.map_or((0.0, 0.0), |(t, b)| (at(t), at(b)))
+    };
+    let ((t1, b1), (t2, b2)) = (pair(mx1), pair(mx2));
+    [t1, b1, t2, b2]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::conv_mx_from_classes;
+    use crate::mlt::MixClass::{Convective, None};
+
+    #[test]
+    fn conv_mx_from_classes_orders_two_largest_convective_regions() {
+        let q = [1.0, 0.9, 0.7, 0.5, 0.3, 0.1];
+        let dq = [0.1, 0.2, 0.2, 0.2, 0.2, 0.1];
+        let cz_bdy_dq = [0.0; 6];
+        // Smaller inner shell (k=4, last run closes at innermost face k=5)
+        // and larger outer CZ (k=1..=2, dq=0.4).
+        let class = [None, Convective, Convective, None, Convective, None];
+        let mx = conv_mx_from_classes(&q, &dq, &class, &cz_bdy_dq);
+        assert_eq!(mx, [0.9, 0.7, 0.3, 0.1]);
+        // Radiative star yields all zeros.
+        assert_eq!(
+            conv_mx_from_classes(&q, &dq, &[None; 6], &cz_bdy_dq),
+            [0.0; 4]
+        );
+    }
 }
