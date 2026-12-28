@@ -18,6 +18,7 @@ spyres-next-toy = { path = "../spyres-next-toy" }
 # `star_run` and the case intake (`#2225`): the star, its microphysics, and
 # the namelist reader of the migration contract.
 spyres-next-star = { path = "../spyres-next-star" }
+spyres-next-rsp = { path = "../spyres-next-rsp" }
 spyres-next-micro = { path = "../spyres-next-micro" }
 spyres-next-eos = { path = "../spyres-next-eos" }
 spyres-next-net = { path = "../spyres-next-net" }

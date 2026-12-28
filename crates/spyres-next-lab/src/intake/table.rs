@@ -3178,6 +3178,158 @@ fn read_predictive(
     Ok(settings)
 }
 
+/// Honoured `RSP_*` controls of `&controls` forwarded to
+/// `spyres_next_rsp::params::RspParams` (`#2407`, M3).
+const RSP_HONOURED: &[&str] = &[
+    "rsp_mass",
+    "rsp_teff",
+    "rsp_l",
+    "rsp_x",
+    "rsp_z",
+    "rsp_nz",
+    "rsp_nz_outer",
+    "rsp_t_anchor",
+    "rsp_t_inner",
+    "rsp_dq_1_factor",
+    "rsp_max_outer_dm_tries",
+    "rsp_max_inner_scale_tries",
+    "rsp_t_anchor_tolerance",
+    "rsp_t_inner_tolerance",
+    "rsp_relax_initial_model",
+    "rsp_relax_alfap_before_alfat",
+    "rsp_relax_max_tries",
+    "rsp_relax_dm_tolerance",
+    "rsp_relax_adjust_inner_mass_distribution",
+    "rsp_alfa",
+    "rsp_alfac",
+    "rsp_alfas",
+    "rsp_alfad",
+    "rsp_alfap",
+    "rsp_alfat",
+    "rsp_alfam",
+    "rsp_gammar",
+    "rsp_cq",
+    "rsp_zsh",
+    "rsp_efl0",
+    "rsp_theta",
+    "rsp_thetat",
+    "rsp_thetae",
+    "rsp_thetaq",
+    "rsp_thetau",
+    "rsp_wtr",
+    "rsp_wtc",
+    "rsp_wtt",
+    "rsp_gam",
+    "rsp_nz_div_ibotom",
+    "rsp_min_tau_for_turbulent_flux",
+    "rsp_kick_vsurf_km_per_sec",
+    "rsp_fraction_1st_overtone",
+    "rsp_fraction_2nd_overtone",
+    "rsp_avel",
+    "rsp_arnd",
+    "rsp_nmodes",
+    "rsp_mode_for_setting_periodlin",
+    "rsp_default_periodlin",
+    "rsp_target_steps_per_cycle",
+    "rsp_initial_dt_factor",
+    "rsp_v_div_cs_threshold_for_dt_limit",
+    "rsp_max_dt_times_min_dr_div_cs",
+    "rsp_max_dt_times_min_rad_diff_time",
+    "rsp_max_dt",
+    "rsp_use_prad_for_psurf",
+    "rsp_fixed_psurf",
+    "rsp_psurf",
+    "rsp_set_psurf_to_multiple_of_initial_p1",
+    "rsp_surface_tau",
+    "rsp_tol_max_corr",
+    "rsp_max_iters_per_try",
+    "rsp_max_retries_per_step",
+    "rsp_do_check_omega",
+    "rsp_kap_density_factor",
+    "rsp_opacity_factor",
+    "rsp_min_logt_for_opacity_factor_off",
+    "rsp_min_logt_for_opacity_factor_on",
+    "rsp_max_logt_for_opacity_factor_on",
+    "rsp_max_logt_for_opacity_factor_off",
+    "rsp_grekm_avg_abs_frac_new",
+    "rsp_min_deltar_for_periods",
+    "rsp_max_num_periods",
+];
+
+/// Output-only `RSP_*` controls not written by `spyres-next-rsp`.
+const RSP_OUTPUT_ONLY: &[&str] = &[
+    "rsp_work_period",
+    "rsp_work_filename",
+    "rsp_write_map",
+    "rsp_map_columns_filename",
+    "rsp_map_filename",
+    "rsp_map_first_period",
+    "rsp_map_last_period",
+    "rsp_map_zone_interval",
+    "rsp_map_history_filename",
+];
+
+/// Classifies `create_rsp_model` and `RSP_*` controls (`#2407`, M3); keeps
+/// unhonoured controls explicitly refused by name.
+fn classify_rsp(group: &str, name: &str, v: &dyn Values) -> Option<Class> {
+    let rsp_on = flag(v.get("star_job", "create_rsp_model", 1)) == Some(true);
+    let get = |n: &str| v.get(group, n, 1);
+    match (group, name) {
+        ("star_job", "create_rsp_model") if rsp_on => Some(Class::Honoured(
+            "runs clean-slate nonlinear RSP1 via spyres-next-rsp (#2407)"
+                .to_owned(),
+        )),
+        ("star_job", "create_rsp2_model") if flag(get(name)) == Some(true) => {
+            Some(refused(name, "create_rsp2_model is not implemented"))
+        }
+        ("eos", "use_pc") if rsp_on && flag(get(name)) == Some(true) => {
+            Some(refused(
+                name,
+                "PC EOS is not supported in spyres-next-rsp (FastEos)",
+            ))
+        }
+        ("controls", "use_other_rsp_build_model")
+            if flag(get(name)) == Some(true) =>
+        {
+            Some(refused(
+                name,
+                "use_other_rsp_build_model is not implemented in spyres-next-rsp",
+            ))
+        }
+        ("controls", "use_other_rsp_linear_analysis")
+            if flag(get(name)) == Some(true) =>
+        {
+            Some(refused(
+                name,
+                "use_other_rsp_linear_analysis (GYRE) is not implemented in spyres-next-rsp",
+            ))
+        }
+        ("controls", "rsp_use_atm_grey_with_kap_for_psurf") if rsp_on => {
+            match flag(get(name)) {
+                Some(true) => Some(refused(
+                    name,
+                    "grey-atmosphere P_surf is not implemented in spyres-next-rsp",
+                )),
+                Some(false) => Some(Class::Honoured(
+                    "default .false. (grey-atmosphere P_surf off)".to_owned(),
+                )),
+                None => Some(refused(name, "must be logical")),
+            }
+        }
+        ("controls", n) if rsp_on && RSP_OUTPUT_ONLY.contains(&n) => {
+            Some(Class::OutputMissing(format!(
+                "RSP output control {n} is not written by spyres-next-rsp"
+            )))
+        }
+        ("controls", n) if rsp_on && RSP_HONOURED.contains(&n) => {
+            Some(Class::Honoured(format!(
+                "forwarded to spyres_next_rsp::params::RspParams ({n})"
+            )))
+        }
+        _ => None,
+    }
+}
+
 /// The class of `group`/`name` when a rule names it, setting what it
 /// sets in `cfg` and `stops`; `None` leaves it to the generic rule.
 #[allow(clippy::too_many_lines)]
@@ -3204,6 +3356,9 @@ pub fn classify(
         if let Some(c) = save_model_controls(name, v) {
             return Some(c);
         }
+    }
+    if let Some(c) = classify_rsp(group, name, v) {
+        return Some(c);
     }
     if INERT_PREFIXES.iter().any(|p| name.starts_with(p))
         && group != "kap"
@@ -3722,10 +3877,10 @@ pub fn classify(
             }
             "initial_zfracs" if !at_default(name) => {
                 let on = |n: &str| flag(get(n)) == Some(true);
-                let rsp = on("create_rsp_model")
-                    || ((on("change_rsp_flag")
-                        || on("change_initial_rsp_flag"))
-                        && on("new_rsp_flag"));
+                let rsp_create = on("create_rsp_model");
+                let rsp_flag = (on("change_rsp_flag")
+                    || on("change_initial_rsp_flag"))
+                    && on("new_rsp_flag");
                 let z_raw = v.get(group, name, 1);
                 let z =
                     z_raw.as_ref().map_or_else(String::new, |x| format!("{x:?}"));
@@ -3742,18 +3897,29 @@ pub fn classify(
                 } else {
                     None
                 };
-                Some(if rsp {
+                Some(if rsp_flag {
                     refused(
                         name,
                         "RSP reads the metal fractions every step (rsp_eval_eos_and_kap.f90:91)",
                     )
-                } else if (pre_ms || init_model || uniform)
+                } else if (pre_ms || init_model || uniform || rsp_create)
                     && matches!(z_raw, Some(ControlValue::Integer(0)))
                 {
                     refused(
                         name,
                         "custom initial_zfracs = 0 is not implemented",
                     )
+                } else if rsp_create
+                    && !matches!(z_raw, Some(ControlValue::Integer(1..=10)))
+                {
+                    refused(
+                        name,
+                        "initial_zfracs must be in 1..=10 for create_rsp_model",
+                    )
+                } else if rsp_create {
+                    Class::Honoured(format!(
+                        "{z} for create_rsp_model (spyres-next-rsp)"
+                    ))
                 } else if uniform
                     && light_sum.is_some_and(|s| s.is_finite() && 1.0 - s >= 1.0e-8)
                     && !matches!(z_raw, Some(ControlValue::Integer(1..=10)))

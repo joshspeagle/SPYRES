@@ -1927,6 +1927,7 @@ fn freedman11_aesopus_blend_bounds_and_zbase_for_type1_are_passed() {
 #[test]
 fn a_user_table_set_an_unset_zbase_with_type2_and_initial_zfracs_under_rsp_stay_refused(
 ) {
+    use spyres_next_lab::intake::Class;
     for (star_job, kap, refused) in [
         (
             "",
@@ -1945,7 +1946,7 @@ fn a_user_table_set_an_unset_zbase_with_type2_and_initial_zfracs_under_rsp_stay_
         ),
         ("", "  use_Type2_opacities = .true.\n", "zbase"),
         (
-            "  create_RSP_model = .true.\n  initial_zfracs = 6\n",
+            "  create_RSP_model = .true.\n  initial_zfracs = 0\n",
             "  Zbase = 0.02\n",
             "initial_zfracs",
         ),
@@ -1956,6 +1957,58 @@ fn a_user_table_set_an_unset_zbase_with_type2_and_initial_zfracs_under_rsp_stay_
                 "head",
                 &format!(
                     "&star_job\n{star_job}/\n&eos\n/\n&kap\n{kap}/\n&controls\n/\n"
+                ),
+            )],
+        );
+        let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+        assert!(
+            c.report.refused_keys().contains(refused),
+            "{refused}: {:?}",
+            c.report.refused_keys()
+        );
+    }
+    // Under create_RSP_model (M3), valid initial_zfracs is honoured.
+    let s_ok = Scratch::new(
+        "rsp_zfracs_ok",
+        &[(
+            "head",
+            "&star_job\n  create_RSP_model = .true.\n  initial_zfracs = 6\n/\n\
+             &eos\n/\n&kap\n  Zbase = 0.02\n/\n&controls\n/\n",
+        )],
+    );
+    let c_ok = CaseConfig::read(&s_ok.path("head"), &inputs()).unwrap();
+    assert!(
+        !c_ok.report.refused_keys().contains("initial_zfracs"),
+        "initial_zfracs should be honoured for create_RSP_model: {:?}",
+        c_ok.report.refused_keys()
+    );
+    assert!(
+        c_ok.report.lines.iter().any(|l| l.group == "star_job"
+            && l.name == "initial_zfracs"
+            && matches!(l.class, Class::Honoured(_))),
+        "expected initial_zfracs line to be Class::Honoured"
+    );
+    // Unhonoured RSP controls remain explicitly refused by name.
+    for (star_job, controls, refused) in [
+        ("  create_RSP2_model = .true.\n", "", "create_rsp2_model"),
+        (
+            "  create_RSP_model = .true.\n",
+            "  use_other_RSP_linear_analysis = .true.\n",
+            "use_other_rsp_linear_analysis",
+        ),
+        (
+            "  create_RSP_model = .true.\n",
+            "  RSP_use_atm_grey_with_kap_for_psurf = .true.\n",
+            "rsp_use_atm_grey_with_kap_for_psurf",
+        ),
+    ] {
+        let s = Scratch::new(
+            "rsp_ref",
+            &[(
+                "head",
+                &format!(
+                    "&star_job\n{star_job}/\n&eos\n/\n&kap\n  Zbase = 0.02\n/\n\
+                     &controls\n{controls}/\n"
                 ),
             )],
         );

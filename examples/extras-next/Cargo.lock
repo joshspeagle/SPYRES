@@ -442,6 +442,7 @@ dependencies = [
  "spyres-next-micro",
  "spyres-next-net",
  "spyres-next-num",
+ "spyres-next-rsp",
  "spyres-next-star",
  "spyres-next-toy",
  "spyres-schema",
@@ -489,6 +490,23 @@ name = "spyres-next-num"
 version = "0.1.0"
 dependencies = [
  "spyres-math",
+]
+
+[[package]]
+name = "spyres-next-rsp"
+version = "0.1.0"
+dependencies = [
+ "rayon",
+ "spyres-chem",
+ "spyres-const",
+ "spyres-eos",
+ "spyres-kap",
+ "spyres-math",
+ "spyres-mtx",
+ "spyres-next-eos",
+ "spyres-next-kap",
+ "spyres-num",
+ "spyres-utils",
 ]
 
 [[package]]

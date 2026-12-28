@@ -213,6 +213,12 @@ pub struct RspParams {
     pub max_retries_per_step: usize,
     /// Check/refine `LINA` frequencies (`true`).
     pub do_check_omega: bool,
+    /// Minimum peak-to-peak radius change (`R_sun`) required to count a cycle
+    /// (`RSP_min_deltaR_for_periods`, default `0.0`).
+    pub min_deltar_for_periods: f64,
+    /// Optional hard cap on completed pulsation cycles
+    /// (`RSP_max_num_periods`, default `None`).
+    pub max_num_periods: Option<usize>,
     /// Analytic opacity test factor (`-1.0` disables).
     pub kap_density_factor: f64,
     /// Global multiplicative opacity factor (`1.0`).
@@ -297,6 +303,8 @@ impl RspParams {
             max_iters_per_try: 100,
             max_retries_per_step: 50,
             do_check_omega: true,
+            min_deltar_for_periods: 0.0,
+            max_num_periods: None,
             kap_density_factor: -1.0,
             opacity_factor: 1.0,
             min_logt_for_opacity_factor_off: -1.0,

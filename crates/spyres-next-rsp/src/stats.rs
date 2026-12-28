@@ -12,7 +12,6 @@ use crate::state::RspState;
 
 const MIN_MAX_R_FOR_PERIODS: f64 = 0.0;
 const MIN_PERIOD_DIV_PERIODLIN: f64 = 0.5;
-const MIN_DELTAR_FOR_PERIODS: f64 = 0.0;
 
 /// Evaluates thermal, turbulent, kinetic, gravitational, and radiated energy
 /// integrals on `state` (`calculate_energies` in
@@ -151,7 +150,7 @@ pub fn gather_pulse_statistics(
         state.lmin = l_sun_ratio;
     }
     state.inside = 0;
-    let cycle_complete = check_cycle_completed(state, dc)?;
+    let cycle_complete = check_cycle_completed(state, params, dc)?;
     state.ull = state.un;
     state.te_start = state.time_sec;
     if cycle_complete {
@@ -186,6 +185,7 @@ pub fn gather_pulse_statistics(
 /// non-finite.
 pub fn check_cycle_completed(
     state: &mut RspState,
+    params: &RspParams,
     dc: &DerivedConsts,
 ) -> Result<bool, EnvelopeError> {
     let tet = state.time_sec;
@@ -222,7 +222,7 @@ pub fn check_cycle_completed(
     if min_period > 0.0 && t0 - state.tt1 < min_period {
         return Ok(false);
     }
-    if r_surf_sun - state.rmin < MIN_DELTAR_FOR_PERIODS {
+    if r_surf_sun - state.rmin < params.min_deltar_for_periods {
         return Ok(false);
     }
     if state.first == 1 {
