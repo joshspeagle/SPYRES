@@ -252,6 +252,26 @@ impl RspMicro {
         )
     }
 
+    /// Constructs [`RspMicro`] with explicit `use_pc` and `use_skye` switches
+    /// while building [`KapConfig`] from `params`.
+    ///
+    /// # Errors
+    /// Returns [`RspMicroError`] if composition or provider setup fails.
+    #[allow(clippy::needless_pass_by_value)] // Matches `RspMicro::new` signature.
+    pub fn new_with_eos(
+        chem_id: Vec<usize>,
+        params: &RspParams,
+        use_pc: bool,
+        use_skye: bool,
+    ) -> Result<Self, RspMicroError> {
+        let eos_cfg = EosConfig {
+            use_pc,
+            use_skye,
+            ..EosConfig::default()
+        };
+        Self::with_configs(&chem_id, params, eos_cfg, params.kap_config())
+    }
+
     /// Constructs [`RspMicro`] with explicit [`EosConfig`] and [`KapConfig`].
     ///
     /// # Errors

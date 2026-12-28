@@ -94,7 +94,7 @@ pub fn hooks_for(
 }
 
 /// The cases with hooks that run, by test-suite directory name.
-pub const HOOKED: [&str; 24] = [
+pub const HOOKED: [&str; 25] = [
     "c13_pocket",
     "hse_riemann",
     "wd_aic",
@@ -116,6 +116,7 @@ pub const HOOKED: [&str; 24] = [
     "rsp_Cepheid_6M",
     "rsp_RR_Lyrae",
     "rsp_Delta_Scuti",
+    "rsp_BLAP",
     "rsp_Type_II_Cepheid",
     "check_pulse_atm",
     "rsp_save_and_load_file",

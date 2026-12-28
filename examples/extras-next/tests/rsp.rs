@@ -35,6 +35,7 @@ fn rsp_case_declarations_clear_intake_on_available_siblings() {
         ("rsp_Cepheid_6M", "inlist_rsp_Cepheid_header"),
         ("rsp_RR_Lyrae", "inlist_rsp_RR_Lyrae_header"),
         ("rsp_Delta_Scuti", "inlist_rsp_Delta_Scuti_header"),
+        ("rsp_BLAP", "inlist_rsp_BLAP_header"),
         ("rsp_Type_II_Cepheid", "inlist_rsp_Type_II_Cepheid_header"),
     ];
     let mut checked = 0_usize;
@@ -68,6 +69,21 @@ fn rsp_case_declarations_clear_intake_on_available_siblings() {
             "{case}: refused={:?}",
             c.report.refused_keys()
         );
+        if case == "rsp_BLAP" {
+            for key in ["use_pc", "use_skye"] {
+                let line = c
+                    .report
+                    .lines
+                    .iter()
+                    .find(|l| l.group == "eos" && l.name == key)
+                    .unwrap_or_else(|| panic!("missing eos {key}"));
+                assert!(
+                    matches!(line.class, Class::Honoured(_)),
+                    "{key}: {:?}",
+                    line.class
+                );
+            }
+        }
         if case == "rsp_Cepheid" {
             let save_line = c
                 .report

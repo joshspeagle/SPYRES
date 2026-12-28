@@ -3394,12 +3394,18 @@ fn classify_rsp(group: &str, name: &str, v: &dyn Values) -> Option<Class> {
         ("star_job", "create_rsp2_model") if flag(get(name)) == Some(true) => {
             Some(refused(name, "create_rsp2_model is not implemented"))
         }
-        ("eos", "use_pc") if rsp_on && flag(get(name)) == Some(true) => {
-            Some(refused(
-                name,
-                "PC EOS is not supported in spyres-next-rsp (FastEos)",
-            ))
-        }
+        ("eos", "use_pc") if rsp_on => match flag(get(name)) {
+            Some(b) => Some(Class::Honoured(format!(
+                "forwarded to EosConfig.use_pc = {b} in spyres-next-rsp"
+            ))),
+            None => Some(refused(name, "must be logical")),
+        },
+        ("eos", "use_skye") if rsp_on => match flag(get(name)) {
+            Some(b) => Some(Class::Honoured(format!(
+                "forwarded to EosConfig.use_skye = {b} in spyres-next-rsp"
+            ))),
+            None => Some(refused(name, "must be logical")),
+        },
         ("controls", "use_other_rsp_build_model")
             if flag(get(name)) == Some(true) =>
         {

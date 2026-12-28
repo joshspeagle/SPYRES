@@ -1074,7 +1074,12 @@ fn run_rsp(
                 chem_ids.push(cid);
             }
             chem_ids.sort_unstable();
-            let micro = Arc::new(RspMicro::new(chem_ids, &rsp.params)?);
+            let micro = Arc::new(RspMicro::new_with_eos(
+                chem_ids,
+                &rsp.params,
+                rsp.use_pc,
+                rsp.use_skye,
+            )?);
             (
                 RspRunner::with_shared_micro(rsp.params.clone(), micro)?,
                 rsp.net_name.clone(),

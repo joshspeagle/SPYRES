@@ -2146,6 +2146,10 @@ pub struct RspSpec {
     pub params: RspParams,
     /// Per-field provenance (`Inlist` vs `MesaDefault`).
     pub sources: RspParamSources,
+    /// `&eos use_PC` (default `.false.`).
+    pub use_pc: bool,
+    /// `&eos use_Skye` (default `.true.`).
+    pub use_skye: bool,
     /// Optional initial age override in years (`set_initial_age`).
     pub reset_age_yr: Option<f64>,
     /// Optional initial model number override (`set_initial_model_number`).
@@ -2716,6 +2720,9 @@ pub fn parse_rsp_start(
             None
         };
 
+    let use_pc = parse_opt_bool(report, "eos", "use_pc")?.unwrap_or(false);
+    let use_skye = parse_opt_bool(report, "eos", "use_skye")?.unwrap_or(true);
+
     let stop_periods = get_i64("x_integer_ctrl(1)")?
         .and_then(|v| (v > 0).then(|| usize::try_from(v).unwrap_or(0)));
     let target_period_days = get_f64("x_ctrl(1)")?.filter(|v| *v > 0.0);
@@ -2725,6 +2732,8 @@ pub fn parse_rsp_start(
         net_name,
         params,
         sources,
+        use_pc,
+        use_skye,
         reset_age_yr,
         reset_model_number,
         reset_cum_e_err,
