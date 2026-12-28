@@ -232,7 +232,7 @@ fn engine<P: MathPolicy>(w: &WindControls, p: Point) -> (f64, f64) {
     cfg.zbase = p.zbase;
     cfg.winds = w.clone();
     let (s, species) = state(p);
-    let got = wind_mass_rate_with::<P>(&cfg, &s, &species, None)
+    let got = wind_mass_rate_with::<P>(&cfg, &s, &species, None, None)
         .unwrap()
         .map_or(0.0, |r| r.mdot);
     (got, frozen::<P>(w, p, &s))
@@ -503,21 +503,25 @@ fn the_super_eddington_wind_needs_prev_ledd_and_replaces_accretion() {
         super_eddington_wind_ledd_factor: 5.0,
         ..WindControls::default()
     };
-    assert!(wind_mass_rate_with::<Exact>(&cfg, &s, &species, None).is_err());
+    assert!(
+        wind_mass_rate_with::<Exact>(&cfg, &s, &species, None, None).is_err()
+    );
     let l = s.lum[0].max(1.0);
     let acc =
         1e-9 * spyres_next_star::consts::M_SUN / spyres_next_star::consts::YEAR;
     // Ledd above L/5: no wind, the accretion.
-    let below = wind_mass_rate_with::<Exact>(&cfg, &s, &species, Some(l / 4.0))
-        .unwrap()
-        .unwrap();
+    let below =
+        wind_mass_rate_with::<Exact>(&cfg, &s, &species, Some(l / 4.0), None)
+            .unwrap()
+            .unwrap();
     assert_eq!(below.mdot, acc);
     // Ledd below L/5: mass loss at the super-Eddington rate.
     let ledd = l / 10.0;
-    let got = wind_mass_rate_with::<Exact>(&cfg, &s, &species, Some(ledd))
-        .unwrap()
-        .unwrap()
-        .mdot;
+    let got =
+        wind_mass_rate_with::<Exact>(&cfg, &s, &species, Some(ledd), None)
+            .unwrap()
+            .unwrap()
+            .mdot;
     assert!(got < 0.0);
     let m: f64 = s.dm.iter().sum::<f64>() + s.inner.m;
     let r = Exact::exp(s.ln_r[0]);

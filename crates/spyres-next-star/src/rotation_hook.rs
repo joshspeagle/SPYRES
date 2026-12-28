@@ -319,6 +319,8 @@ fn mixing_type(c: MixClass) -> MixingType {
         MixClass::Thermohaline => MixingType::ThermohalineMixing,
         MixClass::Rotation => MixingType::RotationMixing,
         MixClass::Minimum => MixingType::MinimumMixing,
+        MixClass::Crystallized => MixingType::Crystallized,
+        MixClass::PhaseSeparation => MixingType::PhaseSeparationMixing,
     }
 }
 

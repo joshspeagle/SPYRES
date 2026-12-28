@@ -468,6 +468,12 @@ pub struct RelaxMass {
     /// `lg_max_abs_mdot` (`log10(Msun yr^-1)`; `<= -100` uses MESA's
     /// mass-dependent default).
     pub lg_max_abs_mdot: f64,
+    /// `set_rho_to_dm_div_dV` (`&controls`, MESA's default `.true.`): the
+    /// relax ends within `1d-4` of `new_mass` and scales every cell's mass
+    /// to it (`relax.f90:280-283`, `:195-196`); MESA's next step then sets
+    /// each density to `dm / dV` (`evolve.f90:1854-1857`), as here when on.
+    /// `true` from [`Self::new`].
+    pub rho_from_volume: bool,
     /// Age of the previous accepted model (s).
     prev_age: f64,
 }
@@ -479,6 +485,7 @@ impl RelaxMass {
         Self {
             new_mass,
             lg_max_abs_mdot,
+            rho_from_volume: true,
             prev_age: f64::NAN,
         }
     }
@@ -556,11 +563,7 @@ impl RelaxOp for RelaxMass {
                     view.state,
                     mstar_g / M_SUN,
                     self.new_mass,
-                    // The relax ends within `1d-4` of `new_mass`
-                    // (`relax.f90:280-283`) and MESA's next step sets
-                    // `rho = dm/dV` here too (`evolve.f90:1854-1857`); the
-                    // density is left as it was until that is measured.
-                    false,
+                    self.rho_from_volume,
                 ));
                 Ok(RelaxAction::Finished)
             }
@@ -692,7 +695,8 @@ mod relax_mass_tests {
     }
 
     #[test]
-    fn relax_mass_scale_sets_rho_from_volume_by_default() {
+    fn relax_mass_and_relax_mass_scale_set_rho_from_volume_by_default() {
         assert!(RelaxMassScale::new(250.0, 2e-3, 1e-2).rho_from_volume);
+        assert!(RelaxMass::new(0.15, -3.0).rho_from_volume);
     }
 }

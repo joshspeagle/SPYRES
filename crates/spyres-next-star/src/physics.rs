@@ -233,6 +233,21 @@ pub enum EnergyForm {
     EpsGrav,
 }
 
+/// The work through a face in [`EnergyForm::TotalEnergy`] (lab, `#2398`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum TotalWork {
+    /// The end pressure over `4 pi r^2 dr` (MESA's backward Euler).
+    #[default]
+    EndPressure,
+    /// The end pressure over the volume swept,
+    /// `4 pi (r^2 + r r_start + r_start^2) dr / 3` (a departure; control
+    /// for [`TotalWork::TimeCentred`]).
+    SweptVolume,
+    /// `0.5 (P + P_start)` over the volume swept (a departure): second
+    /// order in the step for the work of a steady compression.
+    TimeCentred,
+}
+
 /// Time discretisation of the energy equation's `e`, `pe` and work terms
 /// (`#2225`, a departure from MESA `26.4.1`, which uses backward Euler).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -801,6 +816,9 @@ struct ZoneConst {
     /// The zone's outer face is latched radiative
     /// ([`crate::sticky::GradrSticky`]).
     sticky: bool,
+    /// The class of the try's no-mixing mask at the zone's outer face
+    /// (`None`: not masked; [`crate::mixing::mask_class`]).
+    masked: Option<MixClass>,
     /// The held `fp_rot` at the zone's outer face on gravity in the
     /// momentum and temperature rows (`None`: no rotation correction).
     fp: Option<f64>,
@@ -838,6 +856,9 @@ fn face_mlt<R: Real>(
     tdc: Option<&TdcStep>,
     ln_t_cell: R,
 ) -> Result<(FaceOut<R>, MixClass), TdcError> {
+    if let Some(c) = z.masked {
+        return Ok((no_mixing(face).0, c));
+    }
     if z.sticky {
         return Ok(no_mixing(face));
     }
@@ -885,6 +906,12 @@ struct TotalConst {
     dt: f64,
     /// [`TimeScheme::Bdf2`] constants (`None`: backward Euler).
     bdf: Option<BdfZone>,
+    /// Start-of-step pressures (dyn cm^-2) at the outer and inner face
+    /// for [`TotalWork::TimeCentred`]; `None`: the end pressure.
+    p_face_start: Option<(f64, f64)>,
+    /// Whether the work is over the volume swept (any [`TotalWork`] but
+    /// [`TotalWork::EndPressure`]).
+    swept: bool,
 }
 
 /// One zone's velocity constants ([`crate::velocity`]): the start radius
@@ -1065,10 +1092,12 @@ fn zone_rows<R: Real, E: Extras>(
     // Luminosity.
     let l_in = inn.map_or(c(z.l_center), |i| i.lum);
     let eps_grav = cell_eps_grav(z, out, own, inn, rho, p);
-    // The cell's kinetic energy (MESA's `dke_dt`, `hydro_energy.f90:111`).
-    let eps_grav = match &z.vel {
-        None => eps_grav,
-        Some(vz) => {
+    // The cell's kinetic energy (MESA's `dke_dt`, `hydro_energy.f90:111`),
+    // in the total-energy form only: MESA's `eps_grav` form leaves it out
+    // (`:102-104, 433-450`), and so do the local forms here.
+    let eps_grav = match (&z.vel, &z.total) {
+        (None, _) | (Some(_), None) => eps_grav,
+        (Some(vz), Some(_)) => {
             let v = face_velocity(own.ln_r, vz.r0, vz.dln.map(|d| d.0), z.dt);
             let v_in = inn.map_or(c(0.0), |i| {
                 face_velocity(i.ln_r, vz.r0_in, vz.dln.map(|d| d.1), z.dt)
@@ -1334,7 +1363,9 @@ fn total_energy_terms<R: Real>(
             c(alfa) * p + c(1.0 - alfa) * lp.exp()
         }
     };
-    let w_out = p_face * c(FOUR_PI) * r * r * dr / c(z.dt);
+    let w_out =
+        face_work(p_face, r, z.r_start, (z.swept, z.p_face_start.map(|p| p.0)))
+            / c(z.dt);
     let mut dpe = c(0.5 * G * z.m_face) * dr / (r * c(z.r_start));
     let mut w_in = c(0.0);
     if let Some((lp_in, lr_in)) = inn {
@@ -1342,10 +1373,40 @@ fn total_energy_terms<R: Real>(
         let dr_in = r_in - c(z.r_start_in);
         let alfa = z.dm / (z.dm + z.dm_in);
         let p_face_in = c(alfa) * lp_in.exp() + c(1.0 - alfa) * p;
-        w_in = p_face_in * c(FOUR_PI) * r_in * r_in * dr_in / c(z.dt);
+        w_in = face_work(
+            p_face_in,
+            r_in,
+            z.r_start_in,
+            (z.swept, z.p_face_start.map(|p| p.1)),
+        ) / c(z.dt);
         dpe = dpe + c(0.5 * G * z.m_in) * dr_in / (r_in * c(z.r_start_in));
     }
     dpe / c(z.dt) + (w_out - w_in) / c(z.dm)
+}
+
+/// The work (erg) done through a face of end pressure `p` (dyn cm^-2)
+/// moving from `r_start` to `r` (cm): `p 4 pi r^2 (r - r_start)` (backward
+/// Euler, MESA); with `swept`, over the volume swept,
+/// `4 pi (r^2 + r r_start + r_start^2) (r - r_start) / 3`, at `p` or, with
+/// the start pressure `p_start`, at `0.5 (p + p_start)` ([`TotalWork`]).
+#[inline]
+fn face_work<R: Real>(
+    p: R,
+    r: R,
+    r_start: f64,
+    (swept, p_start): (bool, Option<f64>),
+) -> R {
+    let c = R::cst;
+    let dr = r - c(r_start);
+    if !swept {
+        return p * c(FOUR_PI) * r * r * dr;
+    }
+    let vol =
+        c(FOUR_PI / 3.0) * (r * r + r * c(r_start) + c(r_start * r_start)) * dr;
+    match p_start {
+        None => p * vol,
+        Some(ps) => c(0.5) * (p + c(ps)) * vol,
+    }
 }
 
 /// [`total_energy_terms`] under [`TimeScheme::Bdf2`]: the face
@@ -1399,6 +1460,30 @@ fn total_energy_terms_bdf<R: Real>(
 #[must_use]
 pub fn surface_work(p0: f64, r0: f64, r0_start: f64, dt: f64) -> f64 {
     p0 * FOUR_PI * r0 * r0 * (r0 - r0_start) / dt
+}
+
+/// [`surface_work`] under the face work `work`, with the surface cell's
+/// start pressure `p0_start` (dyn cm^-2; read only for
+/// [`TotalWork::TimeCentred`]).
+#[must_use]
+pub fn surface_work_with(
+    work: TotalWork,
+    (p0, p0_start): (f64, f64),
+    r0: f64,
+    r0_start: f64,
+    dt: f64,
+) -> f64 {
+    if work == TotalWork::EndPressure {
+        return surface_work(p0, r0, r0_start, dt);
+    }
+    face_work::<Plain<Exact>>(
+        Plain::new(p0),
+        Plain::new(r0),
+        r0_start,
+        (true, (work == TotalWork::TimeCentred).then_some(p0_start)),
+    )
+    .val()
+        / dt
 }
 
 /// [`surface_work`] under [`TimeScheme::Bdf2`] with weights `a`, `b` and
@@ -1464,14 +1549,16 @@ impl Bdf2Terms {
 /// start radii `r_start` (cm, the same mass coordinates), over `dt` (s):
 /// the terms the structure rows use, for energy checks outside the solve;
 /// with `bdf`, those of [`TimeScheme::Bdf2`]; above an inner boundary of
-/// mass `m_center` (g).
+/// mass `m_center` (g); under the face work `work`, with the cells' start
+/// pressures `p_start` (dyn cm^-2; read only for
+/// [`TotalWork::TimeCentred`]).
 #[must_use]
 #[allow(clippy::too_many_arguments)]
 pub fn total_energy_rates(
     dm: &[f64],
     ln_r: &[f64],
     ln_p: &[f64],
-    r_start: &[f64],
+    (r_start, work, p_start): (&[f64], TotalWork, &[f64]),
     dt: f64,
     bdf: Option<&Bdf2Terms>,
     m_center: f64,
@@ -1480,7 +1567,14 @@ pub fn total_energy_rates(
     let m = face_masses(dm);
     (0..nz)
         .map(|k| {
-            let z = total_zone(k, dm, (&m, m_center), r_start, dt, bdf);
+            let z = total_zone(
+                k,
+                dm,
+                (&m, m_center),
+                (r_start, work, p_start),
+                dt,
+                bdf,
+            );
             total_energy_terms::<Plain<Exact>>(
                 &z,
                 (k > 0).then(|| Plain::new(ln_p[k - 1])),
@@ -1504,12 +1598,29 @@ fn total_zone(
     k: usize,
     dm: &[f64],
     (m, m_center): (&[f64], f64),
-    r_start: &[f64],
+    (r_start, work, p_start): (&[f64], TotalWork, &[f64]),
     dt: f64,
     bdf: Option<&Bdf2Terms>,
 ) -> TotalConst {
     let nz = dm.len();
     TotalConst {
+        swept: work != TotalWork::EndPressure,
+        p_face_start: (work == TotalWork::TimeCentred).then(|| {
+            let p = p_start;
+            let out = if k > 0 {
+                let alfa = dm[k - 1] / (dm[k - 1] + dm[k]);
+                alfa * p[k] + (1.0 - alfa) * p[k - 1]
+            } else {
+                p[k]
+            };
+            let inn = if k + 1 < nz {
+                let alfa = dm[k] / (dm[k] + dm[k + 1]);
+                alfa * p[k + 1] + (1.0 - alfa) * p[k]
+            } else {
+                0.0
+            };
+            (out, inn)
+        }),
         bdf: bdf.map(|t| BdfZone {
             a: t.a,
             b: t.b,
@@ -1871,6 +1982,10 @@ pub struct StarStructure {
     /// [`EnergyForm::LocalWork`] (`use_time_centered_eps_grav`; default
     /// `false`).
     pub time_centered_local_work: bool,
+    /// The work through a face in [`EnergyForm::TotalEnergy`]
+    /// ([`TotalWork`]; lab departure, `#2398`, default
+    /// [`TotalWork::EndPressure`]).
+    pub total_work: TotalWork,
     /// Lab: record the step's energy budget in [`crate::diag`] at
     /// acceptance (kept in the private `budget` memory).
     pub record_budget: bool,
@@ -1905,6 +2020,10 @@ pub struct StarStructure {
     /// MESA's `make_gradr_sticky_in_solver_iters` ([`crate::sticky`]):
     /// faces latched radiative for the rest of the solve.
     pub sticky: crate::sticky::GradrSticky,
+    /// The try's no-mixing mask per face
+    /// ([`StepProducts::no_mixing_faces`]; empty: none): a masked face
+    /// takes `no_mixing` with `gradT = gradr` (`turb_info.f90:143-159`).
+    no_mixing_faces: Vec<i8>,
     /// The radiative-root hold of faces whose TDC root cycles in a solve
     /// ([`crate::tdc_hold`]; set from [`crate::StarConfig::tdc_hold`]).
     pub tdc_hold: crate::tdc_hold::TdcHold,
@@ -2251,6 +2370,7 @@ impl StarStructure {
             p_held: Vec::new(),
             p_start: Vec::new(),
             time_centered_local_work: false,
+            total_work: TotalWork::EndPressure,
             eps_nuc_factor: 1.0,
             lnuc_div_l: None,
             burn_powers: None,
@@ -2259,6 +2379,7 @@ impl StarStructure {
             burn_scheme: None,
             op_split: None,
             sticky: crate::sticky::GradrSticky::default(),
+            no_mixing_faces: Vec::new(),
             tdc_hold: crate::tdc_hold::TdcHold::default(),
             face_terms: None,
             alpha_slot: None,
@@ -2505,6 +2626,19 @@ impl StarStructure {
         self.irradiation.heat(heated, self.m_above[k], trial.dm[k])
     }
 
+    /// Whether the rows take start pressures: time-centred
+    /// [`EnergyForm::LocalWork`], or [`TotalWork::TimeCentred`] in
+    /// [`EnergyForm::TotalEnergy`].
+    fn need_p_start(&self) -> bool {
+        match self.energy_form {
+            EnergyForm::LocalWork => self.time_centered_local_work,
+            EnergyForm::TotalEnergy => {
+                self.total_work == TotalWork::TimeCentred
+            }
+            EnergyForm::EpsGrav => false,
+        }
+    }
+
     fn zone_const(&self, ctx_dt: f64, trial: &State, k: usize) -> ZoneConst {
         ZoneConst {
             k,
@@ -2526,7 +2660,7 @@ impl StarStructure {
                     k,
                     &trial.dm,
                     (&self.m_face, trial.inner.m),
-                    &self.r_start,
+                    (&self.r_start, self.total_work, &self.p_start),
                     ctx_dt,
                     self.bdf_try.as_ref(),
                 )
@@ -2570,6 +2704,9 @@ impl StarStructure {
             },
             tdc: self.tdc_start.as_ref().and_then(|t| t.step(k, ctx_dt)),
             sticky: self.sticky.is_latched(k),
+            masked: crate::mixing::mask_class(
+                self.no_mixing_faces.get(k).copied().unwrap_or(0),
+            ),
             fp: self.rot_fp.get(k).copied(),
             gradr_factor: self.rot_gradr.get(k).copied().unwrap_or(1.0),
             starspots: self.starspots,
@@ -2918,9 +3055,7 @@ impl StarStructure {
             }
             self.e_start[k] = e / m;
             self.rho_start[k] = m / v;
-            if self.energy_form == EnergyForm::LocalWork
-                && self.time_centered_local_work
-            {
+            if self.need_p_start() {
                 self.p_start[k] = p_sum / m;
             }
         }
@@ -3048,8 +3183,7 @@ impl StarStructure {
     }
 
     fn remapped_held_start(&mut self, map: &MassMap) {
-        let need_p = self.energy_form == EnergyForm::LocalWork
-            && self.time_centered_local_work;
+        let need_p = self.need_p_start();
         for k in 0..map.region {
             let (mut m, mut e, mut v, mut p_sum) = (0.0, 0.0, 0.0, 0.0);
             for &(cell, mass) in &map.pieces[map.starts[k]..map.starts[k + 1]] {
@@ -3224,10 +3358,7 @@ impl StarStructure {
                 });
             }
         }
-        if self.energy_form == EnergyForm::LocalWork
-            && self.time_centered_local_work
-            && self.p_start.len() != nz
-        {
+        if self.need_p_start() && self.p_start.len() != nz {
             return Err(SolveError::Shape {
                 expected: nz,
                 got: self.p_start.len(),
@@ -3468,7 +3599,10 @@ impl StarStructure {
         };
         for k in ctx.zones.clone().filter(|&k| k > 0) {
             let z = self.zone_const_at::<P, E>(ctx, k);
-            if z.sticky || !z.tdc.is_some_and(|s| s.vc_start > 0.0) {
+            if z.sticky
+                || z.masked.is_some()
+                || !z.tdc.is_some_and(|s| s.vc_start > 0.0)
+            {
                 continue;
             }
             let (out, own) = (cells.plain::<P>(k - 1), cells.plain::<P>(k));
@@ -3565,7 +3699,7 @@ impl StarStructure {
         };
         for k in ctx.zones.clone().filter(|&k| k > 0) {
             let mut z = self.zone_const_at::<P, E>(ctx, k);
-            if z.sticky {
+            if z.sticky || z.masked.is_some() {
                 continue;
             }
             z.excess = None;
@@ -3853,8 +3987,9 @@ impl StarStructure {
             .map_err(|e| {
                 bad(format!("eps_mdot post-adjust MLT face {k}: {e:?}"))
             })?;
-            let mut g = face.grad_t;
-            if let Some(h) = &self.excess_held {
+            let masked = self.no_mixing_faces.get(k).is_some_and(|c| *c != 0);
+            let mut g = if masked { face.grad_rad } else { face.grad_t };
+            if let (Some(h), false) = (&self.excess_held, masked) {
                 let (out, own) =
                     (cells.plain::<Exact>(k - 1), cells.plain::<Exact>(k));
                 let fi = face_inputs_of(
@@ -4021,8 +4156,7 @@ impl StarStructure {
 
         let r_post_adjust: Vec<f64> =
             trial.ln_r.iter().map(|v| Exact::exp(*v)).collect();
-        let need_p = self.energy_form == EnergyForm::LocalWork
-            && self.time_centered_local_work;
+        let need_p = self.need_p_start();
         if self.held_start_energy {
             self.e_start.clone_from(&e_post_adjust);
             if need_p {
@@ -4223,6 +4357,20 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
                 }
             }
         }
+        self.no_mixing_faces.clear();
+        if !products.no_mixing_faces.is_empty() {
+            if products.no_mixing_faces.len() != nz {
+                return Err(EngineError::Component {
+                    component: "star-structure",
+                    message: format!(
+                        "no_mixing_faces has {} faces, the trial {nz}",
+                        products.no_mixing_faces.len()
+                    ),
+                });
+            }
+            self.no_mixing_faces
+                .extend_from_slice(&products.no_mixing_faces);
+        }
         if !products.eps_phase_separation.is_empty() {
             // Phase separation's source enters `others` after the
             // diffusion terms (`star/private/hydro_energy.f90:261-262`).
@@ -4265,22 +4413,47 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
                 message: "BDF2 needs the total-energy form".into(),
             });
         }
+        if self.total_work != TotalWork::EndPressure
+            && self.time_scheme == TimeScheme::Bdf2
+        {
+            return Err(EngineError::Component {
+                component: "star-structure",
+                message: "swept-volume and time-centred total-energy work are \
+                          not provided with BDF2"
+                    .into(),
+            });
+        }
+        if self.total_work != TotalWork::EndPressure && !self.v_start.is_empty()
+        {
+            // The momentum rows take the end pressure, so the work they
+            // imply on the faces' kinetic energy would not be the energy
+            // rows' time-centred work.
+            return Err(EngineError::Component {
+                component: "star-structure",
+                message: "swept-volume and time-centred total-energy work are \
+                          not provided with face velocities"
+                    .into(),
+            });
+        }
         self.check_velocities(nz)?;
         if self.energy_form == EnergyForm::EpsGrav {
             // The form's start `(ln rho, ln T)` are the cells' own: not
-            // remapped after a mass change, and MESA's `dwork_dm` with
-            // face velocities is not provided.
-            if products.mass_map.is_some() || !self.v_start.is_empty() {
+            // remapped after a mass change.
+            if products.mass_map.is_some() {
                 return Err(EngineError::Component {
                     component: "star-structure",
                     message: "the eps_grav energy form is not provided with \
-                              a mass change or face velocities"
+                              a mass change"
                         .into(),
                 });
             }
             self.note_eps_grav_omissions(start, trial);
         }
-        if self.energy_form == EnergyForm::TotalEnergy {
+        // The face start radii at this try's mass coordinates: the
+        // total-energy form's work and the velocities' `r0` read them.
+        if self.energy_form == EnergyForm::TotalEnergy
+            || !self.v_start.is_empty()
+        {
             self.r_start =
                 start_radii(&self.m_face, &self.m_face_start, &self.ln_r_start);
         }
@@ -4327,9 +4500,7 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
                     self.e_start.clone_from(&cached.e_start);
                     self.r_start.clone_from(&cached.r_start);
                     self.rho_start.clone_from(&cached.rho_start);
-                    if self.energy_form == EnergyForm::LocalWork
-                        && self.time_centered_local_work
-                    {
+                    if self.need_p_start() {
                         self.p_start.clone_from(&cached.p_start);
                     }
                     if self.record_budget {
@@ -4357,9 +4528,7 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
             // released by the change of composition over the step enters
             // `e - e_start`, as in MESA's `dedt` form. No EOS evaluation.
             self.e_start.clone_from(&self.e_held);
-            if self.energy_form == EnergyForm::LocalWork
-                && self.time_centered_local_work
-            {
+            if self.need_p_start() {
                 self.p_start.clone_from(&self.p_held);
             } else {
                 self.p_start.clear();
@@ -4405,9 +4574,7 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
             message: format!("start-of-step EOS: {e}"),
         })?;
         self.e_start.clone_from(&out.e.val);
-        if self.energy_form == EnergyForm::LocalWork
-            && self.time_centered_local_work
-        {
+        if self.need_p_start() {
             self.p_start =
                 out.ln_p.val.iter().map(|&lp| Exact::exp(lp)).collect();
         } else {
@@ -4633,11 +4800,10 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
 type DualRows = [(f64, [f64; NS]); 4];
 
 impl StarStructure {
-    /// With velocities, refuses a start state of another size and the
-    /// forms that carry none: MESA's velocities come with its `dedt` form
-    /// and backward Euler; the `eps_grav` form drops the kinetic energy
-    /// (`hydro_energy.f90:102-111`) and BDF2 is a departure with no
-    /// velocity counterpart.
+    /// With velocities, refuses a start state of another size and BDF2, a
+    /// departure with no velocity counterpart. The total-energy form takes
+    /// the cells' kinetic energy (`dke_dt`, `hydro_energy.f90:111`); the
+    /// local forms drop it, as MESA's `eps_grav` form does (`:102-104`).
     fn check_velocities(&self, nz: usize) -> Result<(), EngineError> {
         if self.v_start.is_empty() {
             return Ok(());
@@ -4651,14 +4817,17 @@ impl StarStructure {
                 ),
             });
         }
-        if self.energy_form != EnergyForm::TotalEnergy
-            || self.time_scheme != TimeScheme::BackwardEuler
-        {
+        // The local forms (MESA's `eps_grav` option and the relaxes'
+        // `no_dedt_form_during_relax`) take face velocities as MESA does:
+        // their energy row keeps `dwork_dm` without the gas pressure
+        // (`skip_P`, `hydro_energy.f90:102-104, 163-195`), which is zero
+        // with no artificial viscosity, no turbulent or extra pressure and
+        // `mlt_Pturb_factor = 0` (`:657-763`; each refused away from its
+        // default), and drops `dke_dt` (`:433-450`).
+        if self.time_scheme != TimeScheme::BackwardEuler {
             return Err(EngineError::Component {
                 component: "star-structure",
-                message: "velocities need the total-energy form and \
-                          backward Euler"
-                    .into(),
+                message: "velocities need backward Euler".into(),
             });
         }
         Ok(())
@@ -4870,7 +5039,9 @@ impl<P: MathPolicy> Physics<P> for StarStructure {
                 }
             }
         }
-        if self.time_centered_local_work {
+        if self.time_centered_local_work
+            || self.total_work == TotalWork::TimeCentred
+        {
             let ln_p = &derived.eos.ln_p;
             self.p_held.resize(nz, 0.0);
             for k in 0..nz {
@@ -5075,7 +5246,15 @@ mod energy_form_tests {
         let (dm, ln_r, ln_r0, ln_p) = toy(n);
         let dt = 3e9;
         let r0: Vec<f64> = ln_r0.iter().map(|v| Exact::exp(*v)).collect();
-        let rates = total_energy_rates(&dm, &ln_r, &ln_p, &r0, dt, None, 0.0);
+        let rates = total_energy_rates(
+            &dm,
+            &ln_r,
+            &ln_p,
+            (&r0, TotalWork::EndPressure, &[]),
+            dt,
+            None,
+            0.0,
+        );
         let lhs: f64 = (0..n).map(|k| dm[k] * rates[k]).sum();
         // Potential energy as a state function, MESA's cell form.
         let m = face_masses(&dm);
@@ -5102,14 +5281,112 @@ mod energy_form_tests {
     }
 
     #[test]
+    fn swept_volume_and_time_centred_total_work_telescope_and_each_face_does_its_closed_form(
+    ) {
+        let n = 40;
+        let (dm, ln_r, ln_r0, ln_p) = toy(n);
+        let dt = 3e9;
+        let r0: Vec<f64> = ln_r0.iter().map(|v| Exact::exp(*v)).collect();
+        let p: Vec<f64> = ln_p.iter().map(|v| Exact::exp(*v)).collect();
+        let ps: Vec<f64> = p.iter().map(|v| 0.7 * v).collect();
+        let m = face_masses(&dm);
+        let face_p = |q: &[f64], k: usize| -> f64 {
+            if k == 0 {
+                q[0]
+            } else {
+                let alfa = dm[k - 1] / (dm[k - 1] + dm[k]);
+                alfa * q[k] + (1.0 - alfa) * q[k - 1]
+            }
+        };
+        let pe_face = |k: usize| -> f64 {
+            if k >= n {
+                return 0.0;
+            }
+            let r = Exact::exp(ln_r[k]);
+            0.5 * G * m[k] * (r - r0[k]) / (r * r0[k])
+        };
+        for mode in [TotalWork::SweptVolume, TotalWork::TimeCentred] {
+            let rates = total_energy_rates(
+                &dm,
+                &ln_r,
+                &ln_p,
+                (&r0, mode, &ps),
+                dt,
+                None,
+                0.0,
+            );
+            // Closed form: the work of face `k` over the step is its end
+            // pressure (swept volume) or the mean of its end and start
+            // pressures (time-centred) times `4 pi (r^3 - r_start^3) / 3`.
+            let work = |k: usize| -> f64 {
+                if k >= n {
+                    return 0.0;
+                }
+                let r = Exact::exp(ln_r[k]);
+                let pw = match mode {
+                    TotalWork::TimeCentred => {
+                        0.5 * (face_p(&p, k) + face_p(&ps, k))
+                    }
+                    _ => face_p(&p, k),
+                };
+                pw * FOUR_PI / 3.0 * (r * r * r - r0[k] * r0[k] * r0[k])
+            };
+            for k in 0..n {
+                let want = (pe_face(k) + pe_face(k + 1)) / dt
+                    + (work(k) - work(k + 1)) / (dt * dm[k]);
+                let scale =
+                    (pe_face(k) / dt).abs() + (work(k) / (dt * dm[k])).abs();
+                assert!(
+                    (rates[k] - want).abs() <= 1e-10 * scale,
+                    "{mode:?} zone {k}: rate {:e} vs closed form {want:e}",
+                    rates[k]
+                );
+            }
+            // The faces' work cancels in the sum, leaving the surface's.
+            let lhs: f64 = (0..n).map(|k| dm[k] * rates[k]).sum();
+            let dpe: f64 =
+                (0..n).map(|k| dm[k] * (pe_face(k) + pe_face(k + 1))).sum();
+            let w0 = surface_work_with(
+                mode,
+                (p[0], ps[0]),
+                Exact::exp(ln_r[0]),
+                r0[0],
+                dt,
+            );
+            let rhs = dpe / dt + w0;
+            let scale: f64 =
+                (0..n).map(|k| (dm[k] * rates[k]).abs()).sum::<f64>();
+            assert!(
+                (lhs - rhs).abs() < 1e-12 * scale,
+                "{mode:?}: sum {lhs:e} vs dPE/dt + W0 {rhs:e} (scale {scale:e})"
+            );
+            assert!(
+                (w0 - work(0) / dt).abs() <= 1e-12 * w0.abs(),
+                "{mode:?}: surface work {w0:e} vs closed form {:e}",
+                work(0) / dt
+            );
+        }
+    }
+
+    #[test]
     fn the_total_energy_partials_match_central_differences() {
         let (dm, ln_r, ln_r0, ln_p) = toy(6);
         let m = face_masses(&dm);
         let r0: Vec<f64> = ln_r0.iter().map(|v| Exact::exp(*v)).collect();
         let dt = 3e9;
-        // Interior, surface and centre zones.
-        for k in [2usize, 0, 5] {
-            let t = total_zone(k, &dm, (&m, 0.0), &r0, dt, None);
+        // Start pressures for the time-centred work, above the end ones.
+        let ps: Vec<f64> = ln_p.iter().map(|v| 1.3 * Exact::exp(*v)).collect();
+        // Interior, surface and centre zones; end-pressure and time-centred
+        // work.
+        for (k, work) in [2usize, 0, 5].into_iter().flat_map(|k| {
+            [
+                TotalWork::EndPressure,
+                TotalWork::SweptVolume,
+                TotalWork::TimeCentred,
+            ]
+            .map(|w| (k, w))
+        }) {
+            let t = total_zone(k, &dm, (&m, 0.0), (&r0, work, &ps), dt, None);
             let x = [
                 if k > 0 { ln_p[k - 1] } else { 0.0 },
                 ln_p[k],
@@ -5143,7 +5420,7 @@ mod energy_form_tests {
                 let s = d.d[i].abs().max(fd.abs()).max(1e-30 * f(x).abs());
                 assert!(
                     (d.d[i] - fd).abs() <= 1e-6 * s,
-                    "zone {k} variable {i}: dual {:e} fd {fd:e}",
+                    "zone {k} variable {i} ({work:?}): dual {:e} fd {fd:e}",
                     d.d[i]
                 );
             }
@@ -5181,8 +5458,15 @@ mod energy_form_tests {
         let dt = 3e9;
         let r0: Vec<f64> = ln_r0.iter().map(|v| Exact::exp(*v)).collect();
         let t = toy_bdf(&dm, &r0);
-        let rates =
-            total_energy_rates(&dm, &ln_r, &ln_p, &r0, dt, Some(&t), 0.0);
+        let rates = total_energy_rates(
+            &dm,
+            &ln_r,
+            &ln_p,
+            (&r0, TotalWork::EndPressure, &[]),
+            dt,
+            Some(&t),
+            0.0,
+        );
         let lhs: f64 = (0..n).map(|k| dm[k] * rates[k]).sum();
         let m = face_masses(&dm);
         let pe = |r: &[f64]| -> f64 {
@@ -5229,7 +5513,14 @@ mod energy_form_tests {
         let bdf = toy_bdf(&dm, &r0);
         let dt = 3e9;
         for k in [2usize, 0, 5] {
-            let t = total_zone(k, &dm, (&m, 0.0), &r0, dt, Some(&bdf));
+            let t = total_zone(
+                k,
+                &dm,
+                (&m, 0.0),
+                (&r0, TotalWork::EndPressure, &[]),
+                dt,
+                Some(&bdf),
+            );
             let x = [
                 if k > 0 { ln_p[k - 1] } else { 0.0 },
                 ln_p[k],

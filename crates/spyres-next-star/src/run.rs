@@ -54,6 +54,9 @@ pub struct Micro {
     pub accrete_total: bool,
     /// Whether time-centred pressure is enabled for [`EnergyForm::LocalWork`].
     pub time_centered_local_work: bool,
+    /// The total-energy form's face work
+    /// ([`crate::physics::TotalWork`]).
+    pub total_work: crate::physics::TotalWork,
     /// Whether the energy balance counts the face velocities' kinetic
     /// energy (off only under [`StarConfig::kinetic_balance_fault`]).
     pub kinetic_in_balance: bool,
@@ -184,6 +187,7 @@ impl Micro {
             energy_form: cfg.energy_form,
             accrete_total: cfg.accrete_total_energy,
             time_centered_local_work: cfg.time_centered_local_work,
+            total_work: cfg.total_work,
             kinetic_in_balance: !cfg.kinetic_balance_fault,
             irradiation: cfg.irradiation,
             live: cfg.live.clone(),
@@ -371,8 +375,11 @@ impl Micro {
             self.accrete_total,
             map,
         ) == crate::physics::EnergyForm::TotalEnergy;
+        let centered_total = total_form
+            && self.total_work == crate::physics::TotalWork::TimeCentred;
         let mut p0: Option<Vec<f64>> =
-            if !total_form && self.time_centered_local_work {
+            if (!total_form && self.time_centered_local_work) || centered_total
+            {
                 Some(if let Some(em) = eps_mdot {
                     em.p_post_adjust.clone()
                 } else {
@@ -430,7 +437,15 @@ impl Micro {
                 &cur.dm,
                 &cur.ln_r,
                 &d.eos.ln_p.val,
-                r0,
+                (
+                    r0,
+                    if total_form {
+                        self.total_work
+                    } else {
+                        crate::physics::TotalWork::EndPressure
+                    },
+                    p0.as_deref().unwrap_or(&[]),
+                ),
                 dt,
                 bdf,
                 cur.inner.m,
@@ -440,7 +455,7 @@ impl Micro {
         // With face velocities (total form only, `#2225`), the change of
         // the cells' kinetic energy over the step, as the energy row takes
         // it ([`crate::velocity::kinetic_rate`]).
-        let vels = if self.kinetic_in_balance {
+        let vels = if self.kinetic_in_balance && total_form {
             kinetic_pair(prev, cur)?
         } else {
             None
@@ -501,6 +516,12 @@ impl Micro {
                 (dt, lsrc + mdot_src),
                 bdf,
                 vels.map(|(v0, _)| v0),
+                (
+                    self.total_work,
+                    p0.as_ref()
+                        .filter(|_| centered_total)
+                        .map_or(f64::NAN, |ps| ps[0]),
+                ),
             ));
         }
         // The luminosity rows sum to `L_0 - L_center - sum dm (...)`: the
@@ -1590,12 +1611,19 @@ fn step_ledger(
     (dt, lsrc): (f64, f64),
     bdf: Option<&crate::physics::Bdf2Terms>,
     v0: Option<&[f64]>,
+    (work, p0_start): (crate::physics::TotalWork, f64),
 ) -> Ledger {
     let (a, b) = bdf.map_or((1.0, 0.0), |t| (t.a, t.b));
     let p0 = Exact::exp(d.eos.ln_p.val[0]);
     let r_0 = Exact::exp(cur.ln_r[0]);
     let w0 = match bdf {
-        None => crate::physics::surface_work(p0, r_0, r0[0], dt),
+        None => crate::physics::surface_work_with(
+            work,
+            (p0, p0_start),
+            r_0,
+            r0[0],
+            dt,
+        ),
         Some(t) => crate::physics::surface_work_bdf2(
             p0,
             r_0,
@@ -1942,11 +1970,23 @@ pub fn wind_mass_rate_with<P: MathPolicy>(
     s: &State,
     species: &Species,
     prev_ledd: Option<f64>,
+    rot: Option<crate::winds::RotationalWindInputs>,
 ) -> Result<Option<MassRate>, StarError> {
     let w = cfg.effective_winds();
     let nz = s.dm.len();
     if nz == 0 {
         return Ok(None);
+    }
+    // While rotation evolves MESA boosts the rate (`winds.f90:287-302`);
+    // without its inputs the boost would be skipped silently.
+    let rotating = cfg.rotation_run.is_some() && s.j_rot.is_some();
+    if rotating && rot.is_none() {
+        return Err(StarError::Model(
+            "wind_mass_rate: rotation evolves, so the rotational boost \
+             (winds.f90:412-476) needs v_div_v_crit_avg_surf and the \
+             previous rate (wind_mass_rate_rotating)"
+                .to_owned(),
+        ));
     }
     check_wind_controls_supported(&w, s.dt)?;
     // The super-Eddington wind reads `prev_Ledd` (`winds.f90:649`); the
@@ -2013,9 +2053,23 @@ pub fn wind_mass_rate_with<P: MathPolicy>(
         co_core_mass_msun: 0.0,
     };
     let res = crate::winds::eval_mdot_with::<P>(&w, &inputs)?;
+    // The rotational boost (`winds.f90:287-302`), before the
+    // super-Eddington override of `compute_delta_m`.
+    let boosted = match rot.filter(|_| rotating) {
+        Some(r) => {
+            let (m, boost) = crate::winds::rotation_enhancement_with::<P>(
+                &w, &inputs, &res, r,
+            );
+            if let Some(b) = boost {
+                crate::diag::set("rot_mdot_boost", format!("{b:.6e}"));
+            }
+            m
+        }
+        None => res.mstar_dot,
+    };
     // `compute_delta_m` (`adjust_mass.f90:41-48`).
     let mdot = crate::winds::super_eddington_override(
-        res.mstar_dot,
+        boosted,
         res.super_eddington_mdot,
         w.max_wind,
     );
@@ -2095,7 +2149,7 @@ pub fn wind_mass_rate(
     s: &State,
     species: &Species,
 ) -> Result<Option<MassRate>, StarError> {
-    wind_mass_rate_with::<Exact>(cfg, s, species, None)
+    wind_mass_rate_with::<Exact>(cfg, s, species, None, None)
 }
 
 /// [`wind_mass_rate`] with the start of the step's Eddington luminosity
@@ -2110,7 +2164,65 @@ pub fn wind_mass_rate_ledd(
     species: &Species,
     prev_ledd: f64,
 ) -> Result<Option<MassRate>, StarError> {
-    wind_mass_rate_with::<Exact>(cfg, s, species, Some(prev_ledd))
+    wind_mass_rate_with::<Exact>(cfg, s, species, Some(prev_ledd), None)
+}
+
+/// [`wind_mass_rate_with`] under [`Exact`] for a star whose rotation
+/// evolves: `prev_ledd` as in [`wind_mass_rate_ledd`] when the
+/// super-Eddington wind is on, and `rot` the inputs of the rotational
+/// boost ([`crate::winds::rotation_enhancement_with`]).
+///
+/// # Errors
+/// As [`wind_mass_rate_with`].
+pub fn wind_mass_rate_rotating(
+    cfg: &StarConfig,
+    s: &State,
+    species: &Species,
+    prev_ledd: Option<f64>,
+    rot: crate::winds::RotationalWindInputs,
+) -> Result<Option<MassRate>, StarError> {
+    wind_mass_rate_with::<Exact>(cfg, s, species, prev_ledd, Some(rot))
+}
+
+/// MESA's `v_div_v_crit_avg_surf` of state `s` with cell opacities `kap`
+/// (cm^2 g^-1), as the start-of-step report stores it for the wind
+/// (`set_surf_avg_rotation_info`, `hydro_rotation.f90:588-739`, from
+/// `report.f90:211` in `set_start_of_step_info`, `evolve.f90:1774`): from
+/// the surface face at the `T_tau` boundary's `tau_factor * tau_base`,
+/// over `surf_avg_tau_min` to `surf_avg_tau` at their MESA defaults, with
+/// MESA's `cgrav(1)`.
+///
+/// # Errors
+/// A boundary other than `T_tau`, a run without rotation settings, and
+/// the errors of [`crate::rotation_relax::relax_surface_averages`].
+pub fn start_v_div_v_crit(
+    cfg: &StarConfig,
+    s: &State,
+    kap: &[f64],
+) -> Result<f64, StarError> {
+    let crate::surface::Surface::TTau(t) = &cfg.surface else {
+        return Err(StarError::Model(format!(
+            "v_div_v_crit_avg_surf (rotational wind boost) is formed for \
+             the T_tau boundary only; this run has {}",
+            cfg.surface.describe()
+        )));
+    };
+    let Some((rot, _)) = cfg.rotation.as_ref() else {
+        return Err(StarError::Model(
+            "v_div_v_crit_avg_surf: the run has no rotation settings".into(),
+        ));
+    };
+    let nz = s.n_zones();
+    let (avg, _) = crate::rotation_relax::relax_surface_averages::<Exact>(
+        s,
+        kap.get(..nz).unwrap_or(kap),
+        t.tau_surf(),
+        spyres_next_micro::consts::STANDARD_CGRAV,
+        &rot.controls,
+        crate::rotation_surface::SurfAvgWindow::default(),
+    )
+    .map_err(StarError::Model)?;
+    Ok(avg.v_div_v_crit)
 }
 
 /// MESA's `prev_Ledd` of state `s` with cell opacities `kap`
@@ -3216,8 +3328,42 @@ pub(crate) fn evolve_core(
     // `prev_Ledd` of the last accepted state, for the next step's
     // super-Eddington wind.
     let mut ledd_next: Option<f64> = None;
+    // MESA's `mstar_dot_old` for the rotational wind boost: the rate of
+    // the last accepted step (`set_start_of_step_info`,
+    // `evolve.f90:1774-1800`), `0` before the first.
+    let mut mstar_dot_old = 0.0_f64;
+    let mut mstar_dot_now = 0.0_f64;
     loop {
-        if cfg.has_active_winds() {
+        let rotating =
+            cfg.rotation_run.is_some() && engine.state().j_rot.is_some();
+        if cfg.has_active_winds() && rotating {
+            // The start state's opacities feed both the super-Eddington
+            // wind's prev_Ledd and the boost's v_div_v_crit_avg_surf.
+            let d = micro.evaluate(engine.state())?;
+            let kap = &d.0.kap.kap.val;
+            let ledd =
+                if cfg.effective_winds().super_eddington_scaling_factor > 0.0 {
+                    Some(match ledd_next.take() {
+                        Some(l) => l,
+                        None => prev_ledd(cfg, engine.state(), kap)?,
+                    })
+                } else {
+                    None
+                };
+            let rot = crate::winds::RotationalWindInputs {
+                v_div_v_crit: start_v_div_v_crit(cfg, engine.state(), kap)?,
+                mstar_dot_old,
+            };
+            let rate = wind_mass_rate_rotating(
+                cfg,
+                engine.state(),
+                &micro.net.species,
+                ledd,
+                rot,
+            )?;
+            mstar_dot_now = rate.as_ref().map_or(0.0, |r| r.mdot);
+            engine.set_mass_rate(rate)?;
+        } else if cfg.has_active_winds() {
             let rate =
                 if cfg.effective_winds().super_eddington_scaling_factor > 0.0 {
                     // From the last accepted state's row microphysics, or a
@@ -3297,6 +3443,7 @@ pub(crate) fn evolve_core(
                 assessment,
             }) => {
                 record_ratios(&assessment, next_dt / dt);
+                mstar_dot_old = mstar_dot_now;
                 (dt, assessment)
             }
             Ok(StepOutcome::Terminated { reason }) => {

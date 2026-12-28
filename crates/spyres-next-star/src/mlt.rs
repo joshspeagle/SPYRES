@@ -123,6 +123,12 @@ pub enum MixClass {
     Rotation = 5,
     /// `minimum_mixing` (`set_min_D_mix`).
     Minimum = 7,
+    /// `crystallized`: a solid cell's face, held unmixed
+    /// (`turb_info.f90:143-152`; [`crate::phase_separation`]).
+    Crystallized = -1,
+    /// `phase_separation_mixing`: a face inside the region phase
+    /// separation mixed this step, held unmixed (`turb_info.f90:154-159`).
+    PhaseSeparation = 10,
 }
 
 /// Which mixing-length theory a face uses (MESA's `MLT_option`).

@@ -177,6 +177,8 @@ pub struct RspParams {
     pub default_periodlin: f64,
     /// Target timesteps per pulsation cycle (`600`).
     pub target_steps_per_cycle: usize,
+    /// Exponential moving-average weight for updating `grekm_avg_abs` (`0.1`).
+    pub grekm_avg_abs_frac_new: f64,
     /// Initial timestep factor (`1e-2`).
     pub initial_dt_factor: f64,
     /// Mach threshold $|v|/c_s$ triggering the Courant limit (`0.8`).
@@ -277,6 +279,7 @@ impl RspParams {
             mode_for_setting_periodlin: 1,
             default_periodlin: 34_560.0,
             target_steps_per_cycle: 600,
+            grekm_avg_abs_frac_new: 0.1,
             initial_dt_factor: 1.0e-2,
             v_div_cs_threshold_for_dt_limit: 0.8,
             max_dt_times_min_dr_div_cs: 2.0,

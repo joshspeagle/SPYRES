@@ -380,6 +380,62 @@ fn the_conserve_angular_momentum_settings_fill_the_run_settings() {
     assert!(run.j_error_retry == 1e-6 && run.j_error_warn == 5e-6);
 }
 
+/// The rotational wind boost (`winds.f90:287-302, 412-476`): while
+/// rotation evolves, its five controls are honoured at MESA's defaults and
+/// when set, and fill the run's wind controls; the unported rotation
+/// controls whose default turns nothing on are *at default* with their
+/// reason, never *not looked at yet*.
+#[test]
+fn the_rotational_wind_boost_is_honoured_and_unported_defaults_are_judged() {
+    let job = "  change_rotation_flag = .true.\n  new_rotation_flag = .true.\n";
+    let c = assert_evolved(
+        "boost_default",
+        job,
+        "",
+        &[
+            "mdot_omega_power",
+            "max_rotational_mdot_boost",
+            "max_mdot_jump_for_rotation",
+            "rotational_mdot_kh_fac",
+            "rotational_mdot_boost_fac",
+        ],
+    );
+    let w = &c.config.winds;
+    assert!(w.mdot_omega_power == 0.43 && w.max_rotational_mdot_boost == 1e4);
+    assert!(w.max_mdot_jump_for_rotation == 2.0);
+    assert!(w.rotational_mdot_kh_fac == 0.3);
+    assert!(w.rotational_mdot_boost_fac == 1e5);
+    for n in [
+        "smooth_d_st",
+        "smooth_nu_st",
+        "smooth_d_omega",
+        "smooth_am_nu_rot",
+        "surf_omega_div_omega_crit_limit",
+        "surf_omega_div_omega_crit_tol",
+        "use_accreted_material_j",
+        "accreted_material_j",
+    ] {
+        assert!(
+            matches!(class_of(&c, n), Class::AtDefault(_)),
+            "{n} is {:?}",
+            class_of(&c, n)
+        );
+    }
+    let set = assert_evolved(
+        "boost_set",
+        job,
+        "  mdot_omega_power = 0.2\n  max_rotational_mdot_boost = 50\n  \
+         max_mdot_jump_for_rotation = 1.5\n  rotational_mdot_kh_fac = 0.1\n  \
+         rotational_mdot_boost_fac = 10\n",
+        &["mdot_omega_power", "rotational_mdot_boost_fac"],
+    );
+    let w = &set.config.winds;
+    assert!(w.mdot_omega_power == 0.2 && w.max_rotational_mdot_boost == 50.0);
+    assert!(w.max_mdot_jump_for_rotation == 1.5);
+    assert!(w.rotational_mdot_kh_fac == 0.1);
+    assert!(w.rotational_mdot_boost_fac == 10.0);
+}
+
 /// One near-ZAMS trigger: refused with a nonzero target, inert with the
 /// target zero.
 fn near_zams(switch: &str, on: &str, target: &str) {

@@ -727,6 +727,10 @@ pub struct StarConfig {
     /// [`crate::physics::EnergyForm::LocalWork`]
     /// (`use_time_centered_eps_grav`, default `false`).
     pub time_centered_local_work: bool,
+    /// The face work in [`crate::physics::EnergyForm::TotalEnergy`]
+    /// ([`crate::physics::TotalWork`]; lab departure, `#2398`, default
+    /// [`crate::physics::TotalWork::EndPressure`]).
+    pub total_work: crate::physics::TotalWork,
     /// Time discretisation of the energy equation
     /// ([`crate::physics::TimeScheme`], `#2225`): backward Euler as MESA
     /// by default; BDF2 (a departure, with the total-energy form) under
@@ -1063,6 +1067,7 @@ impl StarConfig {
             energy_form: crate::physics::EnergyForm::LocalWork,
             accrete_total_energy: true,
             time_centered_local_work: false,
+            total_work: crate::physics::TotalWork::EndPressure,
             time_scheme: crate::physics::TimeScheme::BackwardEuler,
             diffusion_calls: 1,
             t_tau_gradr_factor: false,
@@ -1767,6 +1772,7 @@ impl StarConfig {
                 s.energy_form = self.energy_form;
                 s.accrete_total = self.accrete_total_energy;
                 s.time_centered_local_work = self.time_centered_local_work;
+                s.total_work = self.total_work;
                 s.time_scheme = self.time_scheme;
                 s.bdf_history_fault = self.bdf_history_fault;
                 s.bdf_flip_share = self.bdf_flip_share;
@@ -2146,6 +2152,7 @@ impl StarConfig {
             energy_form,
             accrete_total_energy,
             time_centered_local_work,
+            total_work,
             time_scheme,
             diffusion_calls,
             t_tau_gradr_factor,
@@ -2346,6 +2353,7 @@ impl StarConfig {
             ("energy_form", d(energy_form)),
             ("accrete_total_energy", d(accrete_total_energy)),
             ("time_centered_local_work", d(time_centered_local_work)),
+            ("total_work", d(total_work)),
             ("time_scheme", d(time_scheme)),
             ("diffusion_calls", d(diffusion_calls)),
             ("t_tau_gradr_factor", d(t_tau_gradr_factor)),

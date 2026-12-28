@@ -45,6 +45,8 @@ pub struct RelaxMassSpec {
     pub lg_max_abs_mdot: f64,
     /// `&controls accrete_same_as_surface` (MESA default `.true.`).
     pub accrete_same_as_surface: bool,
+    /// `&controls set_rho_to_dm_div_dV` (MESA default `.true.`).
+    pub rho_from_volume: bool,
 }
 
 /// `&star_job relax_initial_mass_scale` for a [`SavedModSpec`]
@@ -1409,6 +1411,9 @@ fn parse_relax_mass(report: &Report) -> Result<Option<RelaxMassSpec>, String> {
         .iter()
         .find(|l| l.group == "controls" && l.name == "accrete_same_as_surface")
         .is_some_and(|l| l.value.trim().eq_ignore_ascii_case(".false."));
+    let rho_from_volume =
+        parse_opt_bool(report, "controls", "set_rho_to_dm_div_dv")?
+            .unwrap_or(true);
     if do_mass {
         let new_mass = parse_required_f64(report, "new_mass")?;
         if new_mass <= 0.0 {
@@ -1421,6 +1426,7 @@ fn parse_relax_mass(report: &Report) -> Result<Option<RelaxMassSpec>, String> {
             remove_h_env_extra: None,
             lg_max_abs_mdot,
             accrete_same_as_surface,
+            rho_from_volume,
         }))
     } else {
         let extra = parse_job_optional_f64(
@@ -1439,6 +1445,7 @@ fn parse_relax_mass(report: &Report) -> Result<Option<RelaxMassSpec>, String> {
             remove_h_env_extra: Some(extra),
             lg_max_abs_mdot,
             accrete_same_as_surface,
+            rho_from_volume,
         }))
     }
 }

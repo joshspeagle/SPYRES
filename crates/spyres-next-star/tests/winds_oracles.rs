@@ -12,7 +12,8 @@ use spyres_next_star::winds::{
     eval_dutch_wind, eval_mdot, eval_nieuwenhuijzen_wind,
     eval_nugis_lamers_wind, eval_reimers_wind, eval_super_eddington_wind,
     eval_van_loon_wind, eval_vink_wind, find_mass_flux_f64, relax_max_abs_mdot,
-    DutchLowTScheme, WindControls, WindScheme, WindStarInputs,
+    rotation_enhancement_with, DutchLowTScheme, RotationalWindInputs,
+    WindControls, WindScheme, WindStarInputs,
 };
 use spyres_star::mesh::eps_mdot::find_mass_flux as ref_find_mass_flux;
 use spyres_star::winds::winds as ref_winds;
@@ -569,4 +570,171 @@ fn find_mass_flux_f64_matches_frozen_quad_flux() {
         }
         assert_eq!(got_flux[changes.len()], 0.0);
     }
+}
+
+/// The rotational wind boost (`winds.f90:287-302, 412-476`) against the
+/// frozen engine's `do_set_mdot` with `rotation_flag` on: every branch
+/// (no boost below the gate, the plain boost, the `max_rotational_mdot_boost`
+/// cap, the `M / t_KH` and `boost_fac` caps, the jump limit on the previous
+/// rate, `max_wind`, the gate at `v/v_crit > 0.8` with `mass_change` and
+/// with `min_wind`, accretion, and `mdot_omega_power <= 0`), to
+/// `REL_TOL` as the file's other rate oracles: the engine's `pow` is
+/// correctly rounded (`MathPolicy::pow`, `crlibm` `pow_rn`), MESA's
+/// `pow_r_` is `exp_rd(log_rz(x) * y)` (`math_lib_crmath.f90:220-255`,
+/// `spyres_math::pow_strict`), and the two differ by about an ulp in the
+/// boost `(1 - v/v_crit)^-power`.
+#[test]
+fn rotational_wind_boost_matches_frozen_on_every_branch() {
+    let wind = WindControls {
+        hot_wind_scheme: WindScheme::Vink,
+        cool_wind_rgb_scheme: WindScheme::Reimers,
+        cool_wind_agb_scheme: WindScheme::Reimers,
+        vink_scaling_factor: 1.0,
+        reimers_scaling_factor: 0.5,
+        ..WindControls::default()
+    };
+    let star = base_star_inputs(5.0e4, 15.0, 25_000.0);
+    let cases: Vec<(&str, WindControls, f64, f64)> = vec![
+        ("slow, scheme gate", wind.clone(), 0.05, 0.0),
+        ("v/vc 0.5", wind.clone(), 0.5, 0.0),
+        ("v/vc 0.999 capped by max boost", wind.clone(), 0.999, 0.0),
+        ("v/vc 1.2 floored", wind.clone(), 1.2, 0.0),
+        (
+            "no max boost cap, boost_fac cap",
+            WindControls {
+                max_rotational_mdot_boost: 0.0,
+                rotational_mdot_boost_fac: 3.0,
+                ..wind.clone()
+            },
+            0.9999,
+            0.0,
+        ),
+        (
+            "kh cap",
+            WindControls {
+                rotational_mdot_kh_fac: 1e-12,
+                ..wind.clone()
+            },
+            0.6,
+            0.0,
+        ),
+        ("jump limit", wind.clone(), 0.9, -1.0e-9 * M_SUN / SECYER),
+        (
+            "jump not binding",
+            wind.clone(),
+            0.3,
+            -1.0e-3 * M_SUN / SECYER,
+        ),
+        ("previous gain", wind.clone(), 0.9, 1.0e-9 * M_SUN / SECYER),
+        (
+            "max_wind",
+            WindControls {
+                max_wind: 1.0e-7,
+                ..wind.clone()
+            },
+            0.95,
+            0.0,
+        ),
+        (
+            "power 0",
+            WindControls {
+                mdot_omega_power: 0.0,
+                ..wind.clone()
+            },
+            0.9,
+            0.0,
+        ),
+        (
+            "mass_change, below the 0.8 gate",
+            WindControls {
+                mass_change: -1.0e-8,
+                ..WindControls::default()
+            },
+            0.7,
+            0.0,
+        ),
+        (
+            "mass_change, above the 0.8 gate",
+            WindControls {
+                mass_change: -1.0e-8,
+                ..WindControls::default()
+            },
+            0.85,
+            0.0,
+        ),
+        (
+            "min_wind gate",
+            WindControls {
+                mass_change: -1.0e-12,
+                min_wind: 1.0e-10,
+                ..WindControls::default()
+            },
+            0.3,
+            0.0,
+        ),
+        (
+            "accretion",
+            WindControls {
+                mass_change: 1.0e-8,
+                ..WindControls::default()
+            },
+            0.9,
+            0.0,
+        ),
+    ];
+    let mut boosted = 0;
+    for (tag, ctrl, v, prev) in cases {
+        // The boost starts from the frozen engine's own unboosted rate
+        // (rotation off), so that the comparison is of the boost alone;
+        // the unboosted rates agree to REL_TOL as well
+        // (`eval_mdot_blends_switches_ramps_and_limits_match_frozen`).
+        let mut res = eval_mdot(&ctrl, &star).expect("eval_mdot");
+        let mut base = synthetic_star_model(&star, &ctrl);
+        let base_mdot = ref_winds::do_set_mdot(&mut base).expect("ref base");
+        assert_rel(
+            &format!("{tag}: unboosted"),
+            res.mstar_dot,
+            base_mdot,
+            REL_TOL,
+        );
+        res.mstar_dot = base_mdot;
+        let (got, boost) = rotation_enhancement_with::<spyres_next_num::Exact>(
+            &ctrl,
+            &star,
+            &res,
+            RotationalWindInputs {
+                v_div_v_crit: v,
+                mstar_dot_old: prev,
+            },
+        );
+        let mut fm = synthetic_star_model(&star, &ctrl);
+        fm.override_controls_with("test", "rotational boost oracle", |c| {
+            c.rotation_flag = true;
+            c.mix_wind.mdot_omega_power = ctrl.mdot_omega_power;
+            c.mix_wind.max_rotational_mdot_boost =
+                ctrl.max_rotational_mdot_boost;
+            c.mix_wind.max_mdot_jump_for_rotation =
+                ctrl.max_mdot_jump_for_rotation;
+            c.mix_wind.rotational_mdot_kh_fac = ctrl.rotational_mdot_kh_fac;
+            c.mix_wind.rotational_mdot_boost_fac =
+                ctrl.rotational_mdot_boost_fac;
+        })
+        .expect("rotation controls");
+        fm.aux.surf_avg_rot.v_div_v_crit = v;
+        fm.aux.step_hist.mstar_dot_old = prev;
+        let expected = ref_winds::do_set_mdot(&mut fm).expect("ref");
+        assert_rel(tag, got, expected, REL_TOL);
+        if let Some(b) = boost {
+            assert_rel(
+                &format!("{tag}: boost"),
+                b,
+                fm.aux.step_hist.rotational_mdot_boost_old,
+                REL_TOL,
+            );
+            boosted += 1;
+        }
+    }
+    // The boost acted on all but the power-0, below-gate and accretion
+    // cases.
+    assert_eq!(boosted, 12);
 }

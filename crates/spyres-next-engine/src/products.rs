@@ -75,6 +75,10 @@ pub struct StepProducts {
     /// crystallisation over the try, per cell (erg g^-1 s^-1). Empty when
     /// off or when nothing separated.
     pub eps_phase_separation: Vec<f64>,
+    /// The try's no-mixing mask per face (MESA's mixing type codes: `-1`
+    /// crystallized, `10` phase separation's mixed region, `0` free);
+    /// empty when off.
+    pub no_mixing_faces: Vec<i8>,
     /// Where each cell's material came from, when a mass-change stage of
     /// the try reported it ([`crate::mesh::Mesh::take_mass_map`]).
     pub mass_map: Option<crate::mesh::MassMap>,
@@ -90,6 +94,7 @@ impl StepProducts {
         self.eps_diffusion.clear();
         self.eps_wd_sedimentation.clear();
         self.eps_phase_separation.clear();
+        self.no_mixing_faces.clear();
         self.mass_map = None;
     }
 
@@ -107,6 +112,7 @@ impl StepProducts {
             ("eps_diffusion", self.eps_diffusion.len()),
             ("eps_wd_sedimentation", self.eps_wd_sedimentation.len()),
             ("eps_phase_separation", self.eps_phase_separation.len()),
+            ("no_mixing_faces", self.no_mixing_faces.len()),
         ] {
             if len != 0 && len != n_zones {
                 return Err(format!(

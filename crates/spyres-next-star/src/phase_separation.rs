@@ -38,6 +38,17 @@
 //! end-of-step or time-centred pressure, so `(P_work - P) (1/rho_after -
 //! 1/rho_before) / dt` remains: second order in the step). With heating
 //! off, the same without `eps_phase_separation`.
+//!
+//! No-mixing rules ([`PhaseSeparation::mask`]): MESA's mixing-length step
+//! makes a face `no_mixing` with `gradT = gradr` where the cell below is
+//! solid (`phase > 0.5` with `mu > 1.7`) or inside the crystal core's
+//! boundary plus its pad, and where it lies inside the mass phase
+//! separation mixed this step (`turb_info.f90:143-159`). Departure from
+//! MESA (#2415): the mask is formed once per try, on the state the operator
+//! leaves, and held through the structure solve and the mixing, where MESA
+//! re-reads `phase` and `mu` at each solver iteration's state; a cell
+//! that crosses `phase = 0.5` inside a step changes its face at the next
+//! try instead.
 
 use std::sync::Arc;
 
@@ -84,7 +95,20 @@ pub struct PhaseSeparationSettings {
     pub use_brunt: bool,
     /// `min_dq`, for the boundary's pad (`phase_separation.f90:100`).
     pub min_dq: f64,
+    /// MESA's no-mixing rules of the crystal core and the mixed region
+    /// ([`PhaseSeparation::mask`]), which MESA always applies; off here
+    /// unless set.
+    pub mask_faces: bool,
 }
+
+/// The phase above which a cell counts as solid for the no-mixing rule
+/// (`turb_info.f90:144`).
+const SOLID_PHASE: f64 = 0.5;
+
+/// The mean molecular weight above which that rule reads the phase, so
+/// that only carbon and oxygen or heavier material is held
+/// (`turb_info.f90:144-148`).
+const SOLID_MIN_MU: f64 = 1.7;
 
 /// What one call did.
 #[derive(Debug, Clone, Copy, Default)]
@@ -160,7 +184,7 @@ pub struct PhaseSeparation {
     eos: Arc<FastEos>,
     /// The run's EOS.
     eos_run: Arc<FastEos>,
-    kap: OracleKap,
+    kap: Arc<OracleKap>,
     /// MESA's `crystal_core_boundary_mass` of the accepted state (g;
     /// `-1`: none yet).
     pub boundary_accepted: f64,
@@ -168,6 +192,9 @@ pub struct PhaseSeparation {
     boundary_try: f64,
     /// MESA's `phase_sep_mixing_mass` of this try (g; `-1`: none).
     pub mixing_mass: f64,
+    /// The try's no-mixing mask per face (empty: off;
+    /// [`PhaseSeparation::mask`]).
+    mask: Vec<i8>,
     /// The energy equation's source of this try per cell
     /// (erg g^-1 s^-1; empty: none).
     eps: Vec<f64>,
@@ -205,10 +232,11 @@ impl PhaseSeparation {
             pair,
             eos,
             eos_run,
-            kap,
+            kap: Arc::new(kap),
             boundary_accepted: boundary,
             boundary_try: boundary,
             mixing_mass: -1.0,
+            mask: Vec::new(),
             eps: Vec::new(),
             eps_mesa: Vec::new(),
             last: None,
@@ -220,6 +248,20 @@ impl PhaseSeparation {
     #[must_use]
     pub fn eps(&self) -> &[f64] {
         &self.eps
+    }
+
+    /// The try's no-mixing mask per face, entry `k` for face `k` (0 the
+    /// surface), as MESA's mixing type codes: `-1` (`crystallized`) where
+    /// the cell below the face is solid (`phase > 0.5` with `mu > 1.7`) or
+    /// the face lies inside the crystal core's boundary plus its pad, `10`
+    /// (`phase_separation_mixing`) where it lies inside the mass this
+    /// try's outward mixing reached, else `0` (`turb_info.f90:143-159`).
+    /// Formed on the state the call leaves and held for the try, where
+    /// MESA applies the rules at each solver iteration's state; empty when
+    /// [`PhaseSeparationSettings::mask_faces`] is off.
+    #[must_use]
+    pub fn mask(&self) -> &[i8] {
+        &self.mask
     }
 
     /// Takes the try's boundary as the accepted state's.
@@ -249,7 +291,6 @@ impl PhaseSeparation {
     /// When the microphysics fails, or at the states where MESA reads
     /// outside its arrays (no liquid above the solid, or the operator
     /// reaching the surface; `#271`).
-    #[allow(clippy::too_many_lines)]
     pub fn run<P: MathPolicy>(
         &mut self,
         state: &mut State,
@@ -259,10 +300,33 @@ impl PhaseSeparation {
     ) -> Result<Report, String> {
         self.boundary_try = self.boundary_accepted;
         self.mixing_mass = -1.0;
+        self.mask.clear();
         self.eps.clear();
         self.eps_mesa.clear();
+        let (eos, kap) = (Arc::clone(&self.eos), Arc::clone(&self.kap));
+        let mut w = Work::<P>::new(state, derived, &eos, &kap, conv);
+        let mut r = self.separate(&mut w, state, derived, dt)?;
+        if self.settings.mask_faces {
+            let core = self.boundary_try + self.settings.min_dq * w.m[0] * 0.5;
+            let outside = (0..w.m.len()).filter(|&k| core <= w.m[k]).collect();
+            w.prefill(&eos, outside)?;
+            self.mask = w.mask(core, self.mixing_mass)?;
+            r.eos_calls = w.eos_calls;
+        }
+        self.last = Some(r);
+        Ok(r)
+    }
+
+    /// The operator's moves and mixing on `w`, written to `state`.
+    #[allow(clippy::too_many_lines)]
+    fn separate<P: MathPolicy>(
+        &mut self,
+        w: &mut Work<'_, P>,
+        state: &mut State,
+        derived: &Derived,
+        dt: f64,
+    ) -> Result<Report, String> {
         let nz = state.n_zones();
-        let mut w = Work::<P>::new(state, derived, &self.eos, &self.kap, conv);
         let mut report = Report::default();
         let done = |w: &Work<'_, P>, mut r: Report, b: f64| {
             r.solves = w.solves;
@@ -276,9 +340,7 @@ impl PhaseSeparation {
         // (`phase_separation.f90:69-72`).
         if w.phase(nz - 1)? < EOS_PHASE_BOUNDARY {
             self.boundary_try = 0.0;
-            let r = done(&w, report, 0.0);
-            self.last = Some(r);
-            return Ok(r);
+            return Ok(done(w, report, 0.0));
         }
         // The liquid-solid boundary from the centre (`:78-85`).
         let mut k_bound = None;
@@ -303,9 +365,7 @@ impl PhaseSeparation {
         };
         // `:90-93`: no change and the boundary kept.
         if x_heavy + x_light < floor {
-            let r = done(&w, report, self.boundary_try);
-            self.last = Some(r);
-            return Ok(r);
+            return Ok(done(w, report, self.boundary_try));
         }
         // The first cell outside the old boundary (`:100-106`).
         let pad = self.settings.min_dq * w.m[0] * 0.5;
@@ -351,9 +411,7 @@ impl PhaseSeparation {
         report.energy = energy;
         self.eps = eps;
         self.eps_mesa = eps_mesa;
-        let r = done(&w, report, self.boundary_try);
-        self.last = Some(r);
-        Ok(r)
+        Ok(done(w, report, self.boundary_try))
     }
 }
 
@@ -475,36 +533,95 @@ impl<'a, P: MathPolicy> Work<'a, P> {
         &self.x[k * self.sp..(k + 1) * self.sp]
     }
 
+    /// The no-mixing mask ([`PhaseSeparation::mask`]) with `core` the
+    /// crystal core's boundary plus its pad and `mixed` the mass the
+    /// outward mixing reached (g). The mass rule is read first, so the
+    /// phase is read only outside the core and the mean molecular weight
+    /// only where the phase passes; the codes are MESA's
+    /// (`turb_info.f90:143-159`).
+    fn mask(&mut self, core: f64, mixed: f64) -> Result<Vec<i8>, String> {
+        let nz = self.m.len();
+        let mut out = vec![0_i8; nz];
+        for (k, code) in out.iter_mut().enumerate() {
+            let solid = core > self.m[k]
+                || (self.phase(k)? > SOLID_PHASE && self.mu(k)? > SOLID_MIN_MU);
+            if solid {
+                *code = -1;
+            } else if self.m[k] <= mixed {
+                *code = 10;
+            }
+        }
+        Ok(out)
+    }
+
     /// The start state's values of cell `k`.
     fn pre(&mut self, k: usize) -> Result<Pre, String> {
         if let Some(p) = self.pre[k] {
             return Ok(p);
         }
         let sp = self.sp;
-        let z = self
-            .eos
-            .eval_zone(
-                self.ln_rho0[k],
-                self.ln_t[k],
-                &self.x0[k * sp..(k + 1) * sp],
-                k,
-            )
-            .map_err(|e| format!("phase separation EOS, cell {k}: {e}"))?;
-        self.eos_calls += 1;
-        let (f, _) = finish_zone(
-            &z,
+        let p = pre_of(
+            self.eos,
             self.ln_rho0[k],
             self.ln_t[k],
             &self.x0[k * sp..(k + 1) * sp],
-        );
-        let p = Pre {
-            target: z.res[I_LN_PGAS],
-            phase: z.res[I_PHASE],
-            mu: mu_of(&z),
-            e: f[1][0],
-        };
+            k,
+        )?;
+        self.eos_calls += 1;
         self.pre[k] = Some(p);
         Ok(p)
+    }
+
+    /// Reads the start state's values of the unchanged cells `cells` not
+    /// read yet, over the thread pool; each cell is evaluated on its own,
+    /// so the values do not depend on the thread count.
+    fn prefill(
+        &mut self,
+        eos: &Arc<FastEos>,
+        cells: Vec<usize>,
+    ) -> Result<(), String> {
+        const CHUNK: usize = 32;
+        let cells: Vec<usize> = cells
+            .into_iter()
+            .filter(|&k| self.pre[k].is_none() && !self.changed[k])
+            .collect();
+        if cells.is_empty() {
+            return Ok(());
+        }
+        let sp = self.sp;
+        let inputs: Vec<(usize, f64, f64, Vec<f64>)> = cells
+            .iter()
+            .map(|&k| {
+                (
+                    k,
+                    self.ln_rho0[k],
+                    self.ln_t[k],
+                    self.x0[k * sp..(k + 1) * sp].to_vec(),
+                )
+            })
+            .collect();
+        let n = inputs.len();
+        let inputs = Arc::new(inputs);
+        let eos = Arc::clone(eos);
+        let pool = spyres_next_micro::pool::global();
+        let chunks = spyres_next_micro::pool::map_chunks(
+            pool,
+            n.div_ceil(CHUNK),
+            move |c| {
+                inputs[c * CHUNK..((c + 1) * CHUNK).min(n)]
+                    .iter()
+                    .map(|(k, ln_rho, ln_t, xa)| {
+                        pre_of(&eos, *ln_rho, *ln_t, xa, *k).map(|p| (*k, p))
+                    })
+                    .collect::<Vec<_>>()
+            },
+        );
+        for r in chunks.into_iter().flatten() {
+            let (k, p) = r?;
+            self.pre[k] = Some(p);
+        }
+        self.eos_calls += n;
+        Ok(())
     }
 
     /// Solves cell `k` at its current mass fractions if they changed
@@ -818,6 +935,27 @@ impl<'a, P: MathPolicy> Work<'a, P> {
         }
         Ok((eps, eps_mesa, energy))
     }
+}
+
+/// The values of a cell at `ln_rho`, `ln_t` and mass fractions `xa` from
+/// the EOS with the ion offsets off ([`Work::pre`]).
+fn pre_of(
+    eos: &FastEos,
+    ln_rho: f64,
+    ln_t: f64,
+    xa: &[f64],
+    k: usize,
+) -> Result<Pre, String> {
+    let z = eos
+        .eval_zone(ln_rho, ln_t, xa, k)
+        .map_err(|e| format!("phase separation EOS, cell {k}: {e}"))?;
+    let (f, _) = finish_zone(&z, ln_rho, ln_t, xa);
+    Ok(Pre {
+        target: z.res[I_LN_PGAS],
+        phase: z.res[I_PHASE],
+        mu: mu_of(&z),
+        e: f[1][0],
+    })
 }
 
 /// The mean molecular weight of an EOS result (`NaN` on the combined

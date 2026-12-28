@@ -414,6 +414,26 @@ fn apply_env(
     if env.flag("STAR_ACCRETE_EPS_GRAV", false)? {
         cfg.accrete_total_energy = false;
     }
+    // `STAR_TOTAL_WORK=end|volume|centred` (lab, `#2398`): the
+    // total-energy form's face work, MESA's end pressure over `4 pi r^2
+    // dr`, the end pressure over the volume swept, or the time-centred
+    // pressure over the volume swept (both departures); unset keeps the
+    // case's.
+    match env
+        .word("STAR_TOTAL_WORK", &["end", "volume", "centred"])?
+        .as_deref()
+    {
+        Some("end") => {
+            cfg.total_work = spyres_next_star::physics::TotalWork::EndPressure;
+        }
+        Some("volume") => {
+            cfg.total_work = spyres_next_star::physics::TotalWork::SweptVolume;
+        }
+        Some(_) => {
+            cfg.total_work = spyres_next_star::physics::TotalWork::TimeCentred;
+        }
+        None => {}
+    }
     // `STAR_TIME_SCHEME=be|bdf2` (lab, `#2225`): the energy equation's
     // time discretisation, backward Euler (MESA) or variable-step BDF2 (a
     // departure; needs the total-energy form); unset keeps the case's.
@@ -1462,6 +1482,7 @@ pub fn run_with(
                     target_msun,
                     rm.lg_max_abs_mdot,
                 );
+                op.rho_from_volume = rm.rho_from_volume;
                 // The loaded model is the first model of the run: the
                 // relax's first step does not remesh (`evolve.f90:1883`).
                 let mut rcfg = crate::intake::start::relax_config(&cfg);
@@ -3020,6 +3041,10 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_ACCRETE_EPS_GRAV", Form::Flag),
     ("STAR_ENERGY_FORM", Form::Words(&["local", "total"])),
     ("STAR_TIME_SCHEME", Form::Words(&["be", "bdf2"])),
+    (
+        "STAR_TOTAL_WORK",
+        Form::Words(&["end", "volume", "centred"]),
+    ),
     ("STAR_SKYE_PHASE", Form::Text),
     ("STAR_FACE_LOG", Form::Flag),
     ("STAR_FAULT_EPS", Form::Real),
@@ -3197,6 +3222,7 @@ const CASE_OVERRIDES: &[&str] = &[
     "STAR_ENERGY_FORM",
     "STAR_EPS_MDOT_FACTOR",
     "STAR_TIME_SCHEME",
+    "STAR_TOTAL_WORK",
     "STAR_DIFF_CALLS",
     "STAR_SKYE_PHASE",
     "STAR_SPLIT_NEU",

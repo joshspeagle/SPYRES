@@ -59,6 +59,7 @@ use spyres_next_star::rotation::{RotationControls, StructureRotation};
 use spyres_next_star::rotation_coeffs::RotMixControls;
 use spyres_next_star::rotation_mass::JLostControls;
 use spyres_next_star::rotation_run::{RotationRun, UniformOmega};
+use spyres_next_star::winds::WindControls;
 use spyres_schema::ControlValue;
 
 use super::table::Values;
@@ -130,12 +131,14 @@ const CONTROLS: &[(&str, &str)] = &[
         "rotation_mix_info.f90:355",
     ),
     ("omega_function_weight", "mesh_functions.f90:84, 168"),
-    ("mdot_omega_power", "winds.f90:427"),
+    ("mdot_omega_power", "winds.f90:287-293, 427-438"),
     ("premix_omega", "evolve.f90:648"),
     ("surf_omega_div_omega_crit_limit", "evolve.f90:824"),
     ("surf_omega_div_omega_crit_tol", "evolve.f90:824"),
     ("rotational_mdot_kh_fac", "evolve.f90:824, 839"),
     ("rotational_mdot_boost_fac", "evolve.f90:824, 840"),
+    ("max_rotational_mdot_boost", "winds.f90:439-442"),
+    ("max_mdot_jump_for_rotation", "winds.f90:462-464"),
     ("use_accreted_material_j", "adjust_mass.f90:430-432, 1175"),
     ("accreted_material_j", "adjust_mass.f90:430-432, 1178-1184"),
 ];
@@ -388,6 +391,58 @@ const EVOLVED: &[(&str, &str, &str)] = &[
         "angular_momentum_error_retry",
         "solve_omega_mix.f90:296-313",
     ),
+    // The rotational wind boost (`winds.f90:287-302, 412-476`).
+    ("controls", "mdot_omega_power", "winds.f90:287-293, 427-438"),
+    ("controls", "max_rotational_mdot_boost", "winds.f90:439-442"),
+    (
+        "controls",
+        "max_mdot_jump_for_rotation",
+        "winds.f90:462-464",
+    ),
+    ("controls", "rotational_mdot_kh_fac", "winds.f90:433-436"),
+    ("controls", "rotational_mdot_boost_fac", "winds.f90:433-436"),
+];
+
+/// `&controls` members of [`CONTROLS`] the engine does not port, each with
+/// why its MESA default turns nothing on. While rotation evolves, a member
+/// of [`CONTROLS`] that is neither honoured nor listed here is refused
+/// even at its default (`#2225`): a default that acts and is not ported
+/// would otherwise pass as *not looked at yet*.
+const DEFAULT_OFF: &[(&str, &str)] = &[
+    (
+        "smooth_d_st",
+        "no smoothing at its default 0 (rotation_mix_info.f90)",
+    ),
+    (
+        "smooth_nu_st",
+        "no smoothing at its default 0 (rotation_mix_info.f90)",
+    ),
+    (
+        "smooth_d_omega",
+        "no smoothing at its default 0 (rotation_mix_info.f90:314)",
+    ),
+    (
+        "smooth_am_nu_rot",
+        "no smoothing at its default 0 (mix_info.f90)",
+    ),
+    (
+        "surf_omega_div_omega_crit_limit",
+        "acts only in the wind redo loop, off at max_mdot_redo_cnt = 0 \
+         (evolve.f90:794, 824)",
+    ),
+    (
+        "surf_omega_div_omega_crit_tol",
+        "acts only in the wind redo loop, off at max_mdot_redo_cnt = 0 \
+         (evolve.f90:794, 824)",
+    ),
+    (
+        "use_accreted_material_j",
+        "off at its default .false. (adjust_mass.f90:430-432, 1175)",
+    ),
+    (
+        "accreted_material_j",
+        "read only with use_accreted_material_j (adjust_mass.f90:1175-1184)",
+    ),
 ];
 
 /// The six near-ZAMS triggers (`run_star_support.f90:996-1066`): the
@@ -614,6 +669,21 @@ fn ctl_flag(v: &dyn Values, name: &str, default: bool) -> bool {
     }
 }
 
+/// The rotational wind boost's controls (`winds.f90:412-476`) from the
+/// case into `w`, for a run whose rotation evolves.
+fn set_wind_boost(v: &dyn Values, w: &mut WindControls) {
+    let r = |n: &str, d: f64| ctl_real(v, n, d);
+    w.mdot_omega_power = r("mdot_omega_power", w.mdot_omega_power);
+    w.max_rotational_mdot_boost =
+        r("max_rotational_mdot_boost", w.max_rotational_mdot_boost);
+    w.max_mdot_jump_for_rotation =
+        r("max_mdot_jump_for_rotation", w.max_mdot_jump_for_rotation);
+    w.rotational_mdot_kh_fac =
+        r("rotational_mdot_kh_fac", w.rotational_mdot_kh_fac);
+    w.rotational_mdot_boost_fac =
+        r("rotational_mdot_boost_fac", w.rotational_mdot_boost_fac);
+}
+
 /// The run's rotation settings from the case's values (MESA's defaults
 /// for what the case leaves unset): the structure's, `adjust_J_lost`'s,
 /// and the transport, mixing and start settings.
@@ -792,6 +862,7 @@ pub(crate) fn classify(
                 let (structure, j_lost, run) = run_settings(v);
                 cfg.rotation = Some((structure, j_lost));
                 cfg.rotation_run = Some(run);
+                set_wind_boost(v, &mut cfg.winds);
             }
             return Some(Class::Honoured(format!(
                 "rotation evolved, which the case turns on: {} ({at})",
@@ -799,7 +870,21 @@ pub(crate) fn classify(
             )));
         }
         if v.at_default(group, name, 1) {
-            return None;
+            if group != "controls" {
+                return None;
+            }
+            return Some(match DEFAULT_OFF.iter().find(|(n, _)| *n == name) {
+                Some((_, why)) => Class::AtDefault(why),
+                None => Class::Refused {
+                    key: name.to_owned(),
+                    why: format!(
+                        "acts at its MESA default with rotation ({}), in \
+                             a case where the engine evolves rotation; the \
+                             engine does not port this setting",
+                        only.unwrap_or("rotation")
+                    ),
+                },
+            });
         }
         let what = am_source(v, group, name).unwrap_or_else(|| {
             format!("acts with rotation ({})", only.unwrap_or("rotation"))
@@ -1005,7 +1090,35 @@ pub fn check_start_model_evolved(
     let (structure, j_lost, run) = run_settings(v);
     cfg.rotation = Some((structure, j_lost));
     cfg.rotation_run = Some(run);
+    set_wind_boost(v, &mut cfg.winds);
     for l in &mut report.lines {
+        // A rotation control at its default, which the table left *not
+        // looked at yet*: judged as in [`classify`] for evolved rotation.
+        if matches!(l.class, Class::NotLookedAt)
+            && l.group == "controls"
+            && rotation_only("controls", &l.name).is_some()
+        {
+            l.class = if let Some(at) = evolved_at("controls", &l.name) {
+                Class::Honoured(format!(
+                    "rotation evolved from the start ({what}; j_rot from the \
+                     file, read_model.f90:107-116) ({at})"
+                ))
+            } else if let Some((_, why)) =
+                DEFAULT_OFF.iter().find(|(n, _)| *n == l.name)
+            {
+                Class::AtDefault(why)
+            } else {
+                Class::Refused {
+                    key: l.name.clone(),
+                    why: format!(
+                        "acts at its MESA default with rotation, which the \
+                         start carries ({what}); the engine does not port \
+                         this setting"
+                    ),
+                }
+            };
+            continue;
+        }
         let Class::InertByCase(why) = &l.class else {
             continue;
         };

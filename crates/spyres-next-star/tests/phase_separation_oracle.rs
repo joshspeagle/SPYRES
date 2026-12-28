@@ -130,6 +130,7 @@ fn moving_the_solid_cells_of_mesas_last_wd_cool_model_again_matches_the_frozen_o
         heating: true,
         use_brunt: true,
         min_dq: fm.controls.mix_wind.min_dq,
+        mask_faces: false,
     };
     let mut ps = PhaseSeparation::new(
         settings,
@@ -225,4 +226,101 @@ fn moving_the_solid_cells_of_mesas_last_wd_cool_model_again_matches_the_frozen_o
         "energy {:e} against {e_frozen:e}",
         r.energy
     );
+}
+
+/// Registered with NM1: the no-mixing mask after the same call names the
+/// same faces as the frozen engine's rule (`turb_info.f90:143-159`,
+/// `spyres_star` `do1_mlt_2`) read on its own state after its call.
+#[test]
+fn the_no_mixing_mask_after_moving_mesas_last_wd_cool_model_is_the_frozen_rules(
+) {
+    let Some(path) = final_mod() else { return };
+    let boundary = 0.55 * M_SUN;
+
+    let text = std::fs::read_to_string(&path).expect("read .mod");
+    let sc = StarControls {
+        zbase: ZBASE,
+        ..StarControls::default()
+    };
+    let mut job = StarJobControls::default();
+    NET.clone_into(&mut job.net_name);
+    let mut fm =
+        do_read_saved_model(&text, sc, job, path.parent()).expect("frozen");
+    fm.override_eos_config_with("test:phase_separation_oracle", "case", |e| {
+        e.skye.skye_solid_mixing_rule = SkyeSolidMixingRule::Ogata;
+    })
+    .expect("eos");
+    fm.override_kap_config_with("test:phase_separation_oracle", "case", |k| {
+        k.use_type2_opacities = true;
+    })
+    .expect("kap");
+    set_hydro_vars(&mut fm, false, false).expect("set_hydro_vars");
+    fm.dt = DT;
+    fm.aux.crystal_core_boundary_mass = boundary;
+    do_phase_separation_step(&mut fm, DT).expect("frozen phase separation");
+    // The frozen rule (`spyres_star` `hydro/vars.rs`, `do1_mlt_2`).
+    let pad = fm.controls.mix_wind.min_dq * fm.m[0] * 0.5;
+    let frozen: Vec<i8> = (0..fm.nz)
+        .map(|k| {
+            let phase = fm.eos_res[k][spyres_eos::I_PHASE];
+            if (phase > 0.5 && fm.mu[k] > 1.7)
+                || fm.aux.crystal_core_boundary_mass + pad > fm.m[k]
+            {
+                -1
+            } else if fm.m[k] <= fm.aux.phase_sep_mixing_mass {
+                10
+            } else {
+                0
+            }
+        })
+        .collect();
+
+    let sp = Species::of_net_name(NET).expect("species");
+    let loaded =
+        load_mod_file(&path, &sp, &StartOverrides::default()).expect("load");
+    let mut state = loaded.state;
+    let mut cfg = StarConfig::new(NET, ZBASE, 1.8);
+    cfg.kap.use_type2_opacities = true;
+    cfg.skye_solid_mixing_rule = Rule::Ogata;
+    cfg.skye_phase_mode = SkyePhaseMode::Standard;
+    let micro = Micro::new(&cfg).expect("microphysics");
+    let (derived, _) = micro.evaluate(&state).expect("microphysics");
+    let eos = micro.eos.fast().expect("fast EOS").clone();
+    let names = sp.names();
+    let at = |n: &str| names.iter().position(|s| s == n).expect(n);
+    let settings = PhaseSeparationSettings {
+        diagram: Diagram::Co,
+        heating: true,
+        use_brunt: true,
+        min_dq: fm.controls.mix_wind.min_dq,
+        mask_faces: true,
+    };
+    let mut ps = PhaseSeparation::new(
+        settings,
+        (at("c12"), at("o16")),
+        eos,
+        micro.kap.clone(),
+        boundary,
+    )
+    .expect("operator");
+    let r = ps
+        .run::<Exact>(&mut state, &derived, cfg.conv, DT)
+        .expect("phase separation");
+    let ours = ps.mask();
+    let count = |m: &[i8], c: i8| m.iter().filter(|v| **v == c).count();
+    eprintln!(
+        "crystallized ours {} frozen {}; mixed region ours {} frozen {}; \
+         {} EOS calls",
+        count(ours, -1),
+        count(&frozen, -1),
+        count(ours, 10),
+        count(&frozen, 10),
+        r.eos_calls
+    );
+    assert_eq!(ours.len(), frozen.len());
+    let differ: Vec<usize> = (0..frozen.len())
+        .filter(|&k| ours[k] != frozen[k])
+        .collect();
+    assert!(differ.is_empty(), "faces that differ: {differ:?}");
+    assert!(count(ours, -1) > 0 && count(ours, 10) > 0, "both rules act");
 }

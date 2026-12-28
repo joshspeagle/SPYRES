@@ -1990,6 +1990,7 @@ fn mix_factor_zero_switches_composition_mixing_off_and_other_factors_are_refused
     let c = read("  mix_factor = 0\n");
     let k = class_of(&c, "controls", "mix_factor");
     assert!(k.starts_with("Honoured("), "{k}");
+    assert!(k.contains("mixing of the composition is off"), "{k}");
     assert!(!c.config.mix_composition);
     assert_eq!(c.config.mesa_controls.mix_factor, 0.0);
     // Any other factor would scale sig (`mix_info.f90:1419`): refused.

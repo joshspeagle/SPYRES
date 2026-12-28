@@ -1175,6 +1175,16 @@ fn limit_lines(
             .get(&("controls".to_owned(), base.clone()))
             .and_then(|m| m.get(&k));
         let class = match l.class {
+            // `mix_factor = 0` acts beyond the limits: say so on its line.
+            #[allow(clippy::float_cmp)] // MESA compares to exactly 0
+            LimitClass::Honoured | LimitClass::Off
+                if base == "mix_factor" && limits.mix_factor == 0.0 =>
+            {
+                Class::Honoured(
+                    "0: mixing of the composition is off, no face mixes it (sig = mix_factor*cdc, mix_info.f90:1419; do_mix off, struct_burn_mix.f90:80); the composition limits return without mixing or burning (timestep.f90:501, 1492, 1527); the mixing coefficients are still formed for the mesh"
+                        .to_owned(),
+                )
+            }
             LimitClass::Honoured => {
                 Class::Honoured("MESA timestep limit".to_owned())
             }

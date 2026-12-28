@@ -367,6 +367,7 @@ impl Component for MixingAndDiffusion {
 
     fn on_remesh(&mut self) {
         self.mixing.on_remesh();
+        self.mixing.no_mixing_faces.clear();
         self.diffused = None;
         self.eps.clear();
     }
@@ -451,6 +452,8 @@ impl<P: MathPolicy> Transport<P> for MixingAndDiffusion {
                 message,
             },
         )?;
+        self.mixing.no_mixing_faces.clear();
+        self.mixing.no_mixing_faces.extend_from_slice(ps.mask());
         crate::diag::set(
             "phase_separation",
             format!(
@@ -523,6 +526,10 @@ impl<P: MathPolicy> Transport<P> for MixingAndDiffusion {
             if !ps.eps().is_empty() {
                 out.eps_phase_separation.clear();
                 out.eps_phase_separation.extend_from_slice(ps.eps());
+            }
+            if !ps.mask().is_empty() {
+                out.no_mixing_faces.clear();
+                out.no_mixing_faces.extend_from_slice(ps.mask());
             }
         }
     }

@@ -722,6 +722,22 @@ pub struct WindControls {
     pub wind_h_he_envelope_limit: f64,
     /// Suppress wind when `he_layer_mass < limit` (`wind_He_layer_limit`, `Msun`).
     pub wind_he_layer_limit: f64,
+    /// Exponent of the rotational boost `(1 - v/v_crit)^-power`
+    /// (`mdot_omega_power`; `<= 0` turns the boost off), read only while
+    /// rotation evolves ([`rotation_enhancement`]).
+    pub mdot_omega_power: f64,
+    /// Cap on the rotational boost factor (`max_rotational_mdot_boost`;
+    /// `<= 0` no cap).
+    pub max_rotational_mdot_boost: f64,
+    /// Cap on the boosted rate as a multiple of the previous step's
+    /// (`max_mdot_jump_for_rotation`).
+    pub max_mdot_jump_for_rotation: f64,
+    /// Cap on the boosted rate as a fraction of `M / t_KH`
+    /// (`rotational_mdot_kh_fac`).
+    pub rotational_mdot_kh_fac: f64,
+    /// Cap on the boosted rate as a multiple of the unboosted rate
+    /// (`rotational_mdot_boost_fac`).
+    pub rotational_mdot_boost_fac: f64,
 }
 
 impl Default for WindControls {
@@ -757,6 +773,11 @@ impl Default for WindControls {
             wind_h_envelope_limit: 0.0,
             wind_h_he_envelope_limit: 0.0,
             wind_he_layer_limit: 0.0,
+            mdot_omega_power: 0.43,
+            max_rotational_mdot_boost: 1.0e4,
+            max_mdot_jump_for_rotation: 2.0,
+            rotational_mdot_kh_fac: 0.3,
+            rotational_mdot_boost_fac: 1.0e5,
         }
     }
 }
@@ -1103,6 +1124,90 @@ pub fn eval_mdot(
     star: &WindStarInputs,
 ) -> Result<WindResult, StarError> {
     eval_mdot_with::<Exact>(ctrl, star)
+}
+
+/// What the rotational boost reads besides the wind and the star: MESA's
+/// `s% v_div_v_crit_avg_surf` of the step's start (`set_surf_avg_rotation_info`
+/// in the start-of-step report, `evolve.f90:1774`, `report.f90:211`) and the
+/// previous step's rate `s% mstar_dot_old` (g s^-1, negative for loss; `0`
+/// before the first step).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct RotationalWindInputs {
+    /// Mass-weighted surface `v_rot / v_crit` (`v_div_v_crit_avg_surf`).
+    pub v_div_v_crit: f64,
+    /// The previous step's `mstar_dot` (g s^-1).
+    pub mstar_dot_old: f64,
+}
+
+/// MESA's rotational wind boost (`winds.f90:287-302, 412-476`; Heger,
+/// Langer & Woosley 2000, section 2.6) on the rate `res` of
+/// [`eval_mdot_with`], for a star whose rotation evolves. It acts on mass
+/// loss when `min_wind > 0`, a wind scheme set the rate, or `v/v_crit >
+/// 0.8` (`:287-293`): the rate is multiplied by `(1 - v/v_crit)^-power`
+/// (`v/v_crit` floored at `1 - 1e-22`), capped at
+/// `max_rotational_mdot_boost` and at `min(kh_fac M / t_KH, boost_fac *
+/// rate)` with `t_KH = 0.75 G M^2 / (R L)` (`star_utils.f90:2890-2897`),
+/// then at `max_mdot_jump_for_rotation` times the previous step's rate
+/// when both are losses, then at `max_wind`. Returns the new `mstar_dot`
+/// (g s^-1) and the boost (`s% rotational_mdot_boost`; `None` when it does
+/// not act).
+#[must_use]
+pub fn rotation_enhancement_with<P: MathPolicy>(
+    ctrl: &WindControls,
+    star: &WindStarInputs,
+    res: &WindResult,
+    rot: RotationalWindInputs,
+) -> (f64, Option<f64>) {
+    let mstar_dot = res.mstar_dot;
+    // `winds.f90:287-293`.
+    if !(mstar_dot < 0.0
+        && (ctrl.min_wind > 0.0
+            || res.using_wind_scheme
+            || rot.v_div_v_crit > 0.8))
+    {
+        return (mstar_dot, None);
+    }
+    // `:427-429`: rotation_flag is on here.
+    if ctrl.mdot_omega_power <= 0.0 {
+        return (mstar_dot, None);
+    }
+    let (m1, r1, l1) = (star.m_surf, star.r_surf, star.l_surf);
+    let mut wind_mdot = -mstar_dot;
+    // `eval_kh_timescale` (`star_utils.f90:2890-2897`).
+    let kh = if l1 <= 0.0 {
+        0.0
+    } else {
+        0.75 * star.cgrav_surf * m1 * m1 / (r1 * l1)
+    };
+    let wind_mdot_lim = (ctrl.rotational_mdot_kh_fac * m1 / kh)
+        .min(wind_mdot * ctrl.rotational_mdot_boost_fac);
+    let mut enhancement =
+        P::pow((1.0 - rot.v_div_v_crit).max(1e-22), -ctrl.mdot_omega_power);
+    if ctrl.max_rotational_mdot_boost > 0.0
+        && enhancement > ctrl.max_rotational_mdot_boost
+    {
+        enhancement = ctrl.max_rotational_mdot_boost;
+    }
+    if wind_mdot * enhancement < wind_mdot_lim {
+        wind_mdot *= enhancement;
+    } else {
+        enhancement = wind_mdot_lim / wind_mdot;
+        wind_mdot = wind_mdot_lim;
+    }
+    // `:462-464`.
+    let wind_mdot_prev = -rot.mstar_dot_old;
+    if wind_mdot > 0.0 && wind_mdot_prev > 0.0 {
+        wind_mdot =
+            wind_mdot.min(ctrl.max_mdot_jump_for_rotation * wind_mdot_prev);
+    }
+    // `:467-471`.
+    if wind_mdot >= 0.0 && ctrl.max_wind > 0.0 {
+        let max_w = ctrl.max_wind * M_SUN / YEAR;
+        if wind_mdot > max_w {
+            wind_mdot = max_w;
+        }
+    }
+    (-wind_mdot, Some(enhancement))
 }
 
 /// Downward inter-cell mass flux `F[0..=nz]` (`g`) from per-cell mass changes

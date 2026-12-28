@@ -309,6 +309,9 @@ fn phase_separation_controls(
         heating,
         use_brunt,
         min_dq: real(get("min_dq"))?,
+        // MESA applies the no-mixing rules whenever it runs
+        // (`turb_info.f90:143-159`).
+        mask_faces: true,
     });
     Some(match name {
         "do_phase_separation" => {
@@ -324,7 +327,7 @@ fn phase_separation_controls(
                 )
             } else {
                 Class::Honoured(
-                    "MESA's phase separation on crystallisation after premixing and before the mixing (evolve.f90:622-630): each cell frozen since the last step takes the Blouin et al. (2021) enrichment, the cell above the released light species, and the liquid above is mixed outward until stable, at fixed P_gas and T with Skye's ion offsets off (phase_separation.f90:53-267); not built: the crystallised and phase-separation no-mixing rules of the mixing (turb_info.f90:143-158) and the remesher's protection of the crystal boundary (mesh_plan.f90:964-972)"
+                    "MESA's phase separation on crystallisation after premixing and before the mixing (evolve.f90:622-630): each cell frozen since the last step takes the Blouin et al. (2021) enrichment, the cell above the released light species, and the liquid above is mixed outward until stable, at fixed P_gas and T with Skye's ion offsets off (phase_separation.f90:53-267); with the crystallised and phase-separation no-mixing rules of the mixing (turb_info.f90:143-159), formed on the state the operator leaves and held through the try where MESA re-reads phase and mu at each solver iteration (departure #2415); not built: the remesher's refusal to merge across the crystal boundary (is_crystal_boundary, mesh_plan.f90:794-795, 962-971)"
                         .to_owned(),
                 )
             }

@@ -39,7 +39,9 @@ pub use crate::ledoux_term::{composition_term, LedouxTerm};
 pub use crate::mixstages::mix_table;
 use crate::mlt::{Convection, Criterion, FaceOut, MixClass, MltOption};
 use crate::overshoot::Overshoot;
-use crate::physics::{face_masses, face_mixing_with, Cell, CellData};
+use crate::physics::{
+    face_inputs_of, face_masses, face_mixing_with, Cell, CellData,
+};
 use crate::sig_limit::{locate_mixing_boundaries, MixBdy, SigCells, SigLimit};
 use crate::tdc::{TdcError, TdcStep};
 use spyres_next_num::Plain;
@@ -108,6 +110,28 @@ pub fn face_profile_steps<P: MathPolicy>(
     steps: Vec<Option<TdcStep>>,
     gradr: &[f64],
 ) -> Result<Vec<FaceMix<P>>, EngineError> {
+    face_profile_masked::<P>(state, derived, conv, glc, steps, gradr, &[])
+}
+
+/// [`face_profile_steps`] with MESA's no-mixing rules of the crystal core
+/// and of phase separation's mixed region: a face whose `mask` entry is
+/// nonzero (MESA's mixing type code, [`mask_class`]) takes `no_mixing`
+/// with `gradT = gradr` before the mixing-length theory
+/// (`set_no_mixing`, `turb_info.f90:143-159, 291-332`). An empty `mask`
+/// masks nothing.
+///
+/// # Errors
+///
+/// As [`face_profile_steps`].
+pub fn face_profile_masked<P: MathPolicy>(
+    state: &State,
+    derived: &Derived,
+    conv: Convection,
+    glc: &[f64],
+    steps: Vec<Option<TdcStep>>,
+    gradr: &[f64],
+    mask: &[i8],
+) -> Result<Vec<FaceMix<P>>, EngineError> {
     let nz = state.n_zones();
     let cells = CellData {
         trial: state,
@@ -124,6 +148,7 @@ pub fn face_profile_steps<P: MathPolicy>(
         glc: glc.to_vec(),
         tdc: steps,
         gradr: gradr.to_vec(),
+        mask: mask.to_vec(),
     };
     let pool = spyres_next_micro::pool::global();
     let faces: Vec<_> = if pool.threads() < 2 || nz <= FACE_CHUNK {
@@ -160,6 +185,24 @@ struct FaceInputs<P: MathPolicy> {
     glc: Vec<f64>,
     tdc: Vec<Option<TdcStep>>,
     gradr: Vec<f64>,
+    mask: Vec<i8>,
+}
+
+/// The mixing class of MESA's mixing type code `code` in a no-mixing mask
+/// ([`face_profile_masked`]): `-1` `crystallized`, `10`
+/// `phase_separation_mixing`, `None` for `0` (not masked).
+///
+/// # Panics
+///
+/// On any other code.
+#[must_use]
+pub fn mask_class(code: i8) -> Option<MixClass> {
+    match code {
+        0 => None,
+        -1 => Some(MixClass::Crystallized),
+        10 => Some(MixClass::PhaseSeparation),
+        c => panic!("no-mixing mask code {c} is not -1, 0 or 10"),
+    }
 }
 
 impl<P: MathPolicy> FaceInputs<P> {
@@ -169,17 +212,30 @@ impl<P: MathPolicy> FaceInputs<P> {
         let nz = self.dm.len();
         let kk = k.max(1).min(nz - 1);
         let glc = self.glc.get(kk).copied().unwrap_or(0.0);
-        let (_, f, class) = face_mixing_with(
-            &self.cells[kk - 1],
-            &self.cells[kk],
-            self.dm[kk - 1],
-            self.dm[kk],
-            self.m[kk],
-            self.conv,
-            glc,
-            self.tdc.get(kk).copied().flatten().as_ref(),
-            self.gradr.get(kk).copied().unwrap_or(1.0),
-        )?;
+        let masked = mask_class(self.mask.get(kk).copied().unwrap_or(0));
+        let (_, f, class) = if let Some(c) = masked {
+            let face = face_inputs_of(
+                &self.cells[kk - 1],
+                &self.cells[kk],
+                self.dm[kk - 1],
+                self.dm[kk],
+                self.m[kk],
+            )
+            .with_gradr_factor(self.gradr.get(kk).copied().unwrap_or(1.0));
+            (face.p, crate::mlt::no_mixing(&face).0, c)
+        } else {
+            face_mixing_with(
+                &self.cells[kk - 1],
+                &self.cells[kk],
+                self.dm[kk - 1],
+                self.dm[kk],
+                self.m[kk],
+                self.conv,
+                glc,
+                self.tdc.get(kk).copied().flatten().as_ref(),
+                self.gradr.get(kk).copied().unwrap_or(1.0),
+            )?
+        };
         let (wo, wi) = (
             self.dm[kk] / (self.dm[kk - 1] + self.dm[kk]),
             self.dm[kk - 1] / (self.dm[kk - 1] + self.dm[kk]),
@@ -352,6 +408,10 @@ pub struct ConvectiveMixing {
     /// MESA's convective premixing at the try's premix stage (`#2225`;
     /// `None`: off, MESA's default).
     pub premix: Option<crate::premix_cells::PremixStage>,
+    /// The try's no-mixing mask per face (MESA's mixing type codes,
+    /// [`face_profile_masked`]; empty: none), set by phase separation
+    /// ([`crate::phase_separation::PhaseSeparation::mask`]).
+    pub no_mixing_faces: Vec<i8>,
 }
 
 /// MESA's `remove_mixing_singletons` on the face coefficients `a` (length
@@ -670,24 +730,36 @@ impl ConvectiveMixing {
                 }
             }
         }
+        if !self.no_mixing_faces.is_empty() && self.no_mixing_faces.len() != nz
+        {
+            return Err(EngineError::Component {
+                component: "star-convective-mixing",
+                message: format!(
+                    "the no-mixing mask has {} faces, the state {nz}",
+                    self.no_mixing_faces.len()
+                ),
+            });
+        }
         let prof = match self.conv.option {
             // The trial's speeds are the start speeds until the structure
             // writes the try's own ([`crate::conv_speed`]).
-            MltOption::Tdc(_) => face_profile_steps::<P>(
+            MltOption::Tdc(_) => face_profile_masked::<P>(
                 state,
                 derived,
                 self.conv,
                 &glc,
                 steps_from(self.tdc_start.as_ref(), state, dt),
                 &self.gradr_face,
+                &self.no_mixing_faces,
             )?,
-            _ => face_profile_steps::<P>(
+            _ => face_profile_masked::<P>(
                 state,
                 derived,
                 self.conv,
                 &glc,
                 Vec::new(),
                 &self.gradr_face,
+                &self.no_mixing_faces,
             )?,
         };
         work.record(WorkEvent::ProviderZones, 0);
@@ -748,7 +820,7 @@ impl ConvectiveMixing {
             if let Some(l) = logged.as_mut() {
                 for (k, e) in l.iter_mut().enumerate() {
                     *e = [
-                        f64::from(t.class[k] as u8),
+                        f64::from(t.class[k] as i8),
                         t.d[k],
                         t.grada[k],
                         t.grad_l[k],
@@ -971,6 +1043,7 @@ impl ConvectiveMixing {
             t_mix_limit: 0.0,
             rotation_hook: None,
             surface_no_mixing: false,
+            no_mixing_faces: Vec::new(),
         }
     }
 
@@ -1018,6 +1091,7 @@ impl ConvectiveMixing {
             t_mix_limit: 0.0,
             rotation_hook: None,
             surface_no_mixing: false,
+            no_mixing_faces: Vec::new(),
         }
     }
 }
