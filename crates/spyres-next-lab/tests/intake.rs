@@ -2170,6 +2170,38 @@ fn auto_extend_net_at_its_default_is_listed_as_not_applied_unless_the_net_never_
 }
 
 #[test]
+fn rsp_save_model_when_terminate_without_filename_is_rejected() {
+    let s = Scratch::new(
+        "rsp_save_missing_name",
+        &[(
+            "head",
+            "&star_job\n  create_RSP_model = .true.\n  \
+             save_model_when_terminate = .true.\n/\n\
+             &eos\n/\n&kap\n  Zbase = 0.007\n/\n\
+             &controls\n  RSP_mass = 4.165d0\n/\n",
+        )],
+    );
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    assert!(
+        c.report
+            .refused_keys()
+            .contains("save_model_when_terminate"),
+        "expected save_model_when_terminate refusal, got {:?}",
+        c.report.refused_keys()
+    );
+    let dir = s.path("head").parent().unwrap().to_path_buf();
+    let err = spyres_next_lab::intake::start::parse_rsp_start(
+        &c.report,
+        Some(&dir),
+    )
+    .unwrap_err();
+    assert!(
+        err.contains("save_model_filename"),
+        "expected save_model_filename in error: {err}"
+    );
+}
+
+#[test]
 fn mix_factor_zero_switches_composition_mixing_off_and_other_factors_are_refused(
 ) {
     let read = |controls: &str| {

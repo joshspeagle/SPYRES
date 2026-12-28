@@ -2207,6 +2207,11 @@ pub fn parse_rsp_start(
     let save_model_filename = job_value(report, "save_model_filename")
         .map(|s| unquote(s).to_owned())
         .filter(|s| !s.is_empty() && s != "undefined");
+    if save_model_when_terminate && save_model_filename.is_none() {
+        return Err("save_model_when_terminate = .true. requires a defined \
+             save_model_filename"
+            .to_owned());
+    }
 
     let reset_age_yr = if job_bool(report, "set_initial_age") {
         Some(parse_required_f64(report, "initial_age")?)

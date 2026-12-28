@@ -239,12 +239,13 @@ impl RspMicro {
     ///
     /// # Errors
     /// Returns [`RspMicroError`] if composition or provider setup fails.
+    #[allow(clippy::needless_pass_by_value)] // Keeps existing public `Vec<usize>` signature.
     pub fn new(
         chem_id: Vec<usize>,
         params: &RspParams,
     ) -> Result<Self, RspMicroError> {
         Self::with_configs(
-            chem_id,
+            &chem_id,
             params,
             EosConfig::default(),
             params.kap_config(),
@@ -256,21 +257,142 @@ impl RspMicro {
     /// # Errors
     /// Returns [`RspMicroError`] if composition or provider setup fails.
     pub fn with_configs(
-        chem_id: Vec<usize>,
+        chem_id: &[usize],
         params: &RspParams,
         eos_cfg: EosConfig,
         kap_cfg: KapConfig,
     ) -> Result<Self, RspMicroError> {
+        let comp = RspComposition::from_params(chem_id, params)?;
+        Self::build_with_comp(comp, params, &eos_cfg, kap_cfg)
+    }
+
+    /// Constructs [`RspMicro`] from explicit `chem_id` and homogeneous `xa`
+    /// abundances with caller-supplied [`EosConfig`] and [`KapConfig`].
+    ///
+    /// # Errors
+    /// Returns [`RspMicroError`] if `chem_id`/`xa` are invalid, `sum(xa)` is
+    /// not normalized, `zbar` is invalid, or provider setup fails.
+    pub fn from_xa_with_configs(
+        chem_id: &[usize],
+        xa: Vec<f64>,
+        params: &RspParams,
+        eos_cfg: EosConfig,
+        kap_cfg: KapConfig,
+    ) -> Result<Self, RspMicroError> {
+        let sum_xa = xa.iter().fold(0.0, |acc, &v| acc + v);
+        if (1.0 - sum_xa).abs() > 1.0e-8 {
+            return Err(RspMicroError::InvalidInput(format!(
+                "sum(xa) = {sum_xa}"
+            )));
+        }
+        let comp = RspComposition::from_xa(chem_id, xa)?;
+        if spyres_utils::is_bad(comp.zbar) {
+            return Err(RspMicroError::InvalidInput(format!(
+                "bad zbar = {}",
+                comp.zbar
+            )));
+        }
+        Self::build_with_comp(comp, params, &eos_cfg, kap_cfg)
+    }
+
+    /// Constructs [`RspMicro`] directly from a loaded `.mod` file's own
+    /// species names and mass fractions, using default [`EosConfig`] and
+    /// `params.kap_config()`.
+    ///
+    /// # Errors
+    /// Returns [`RspMicroError`] if any isotope is unknown, `xa` is empty or
+    /// inhomogeneous across shells (`> 1e-10`), or provider setup fails.
+    pub fn from_mod_data(
+        mod_data: &crate::mod_io::RspModData,
+        params: &RspParams,
+    ) -> Result<Self, RspMicroError> {
+        Self::from_mod_data_with_configs(
+            mod_data,
+            params,
+            EosConfig::default(),
+            params.kap_config(),
+        )
+    }
+
+    /// Constructs [`RspMicro`] directly from a loaded `.mod` file's own
+    /// species names and mass fractions with explicit [`EosConfig`] and
+    /// [`KapConfig`].
+    ///
+    /// # Errors
+    /// Returns [`RspMicroError`] if any isotope is unknown, `xa` is empty or
+    /// inhomogeneous across shells (`> 1e-10`), or provider setup fails.
+    pub fn from_mod_data_with_configs(
+        mod_data: &crate::mod_io::RspModData,
+        params: &RspParams,
+        eos_cfg: EosConfig,
+        kap_cfg: KapConfig,
+    ) -> Result<Self, RspMicroError> {
+        if mod_data.chem_names.is_empty() || mod_data.xa.is_empty() {
+            return Err(RspMicroError::InvalidInput(
+                "RSP .mod has empty chem_names or xa".to_owned(),
+            ));
+        }
+        let catalog = NuclideCatalog::builtin_ref();
+        let mut chem_id = Vec::with_capacity(mod_data.chem_names.len());
+        for name in &mod_data.chem_names {
+            let cid = catalog.get_nuclide_index(name).ok_or_else(|| {
+                RspMicroError::InvalidInput(format!(
+                    "RSP .mod unknown isotope {name:?}"
+                ))
+            })?;
+            chem_id.push(cid);
+        }
+        let n_sp = chem_id.len();
+        let xa0 = &mod_data.xa[0];
+        if xa0.len() != n_sp {
+            return Err(RspMicroError::InvalidInput(format!(
+                "RSP .mod xa[0] len {} != chem_names len {n_sp}",
+                xa0.len()
+            )));
+        }
+        for (k, row) in mod_data.xa.iter().enumerate().skip(1) {
+            if row.len() != n_sp {
+                return Err(RspMicroError::InvalidInput(format!(
+                    "RSP .mod xa[{k}] len {} != chem_names len {n_sp}",
+                    row.len()
+                )));
+            }
+            for (i, (&val, &ref_val)) in row.iter().zip(xa0.iter()).enumerate()
+            {
+                let diff = (val - ref_val).abs();
+                if diff > 1.0e-10 || !diff.is_finite() {
+                    return Err(RspMicroError::InvalidInput(format!(
+                        "RSP .mod composition inhomogeneous for {} \
+                         (|xa[{k}] - xa[0]| = {diff:.3e} > 1e-10)",
+                        mod_data.chem_names[i]
+                    )));
+                }
+            }
+        }
+        Self::from_xa_with_configs(
+            &chem_id,
+            xa0.clone(),
+            params,
+            eos_cfg,
+            kap_cfg,
+        )
+    }
+
+    fn build_with_comp(
+        comp: RspComposition,
+        params: &RspParams,
+        eos_cfg: &EosConfig,
+        kap_cfg: KapConfig,
+    ) -> Result<Self, RspMicroError> {
         spyres_math::math_init();
-        let comp = RspComposition::from_params(&chem_id, params)?;
-        let kap = FastKap::new_exact(&kap_cfg, &chem_id)
+        let kap = FastKap::new_exact(&kap_cfg, &comp.chem_id)
             .map_err(|e| RspMicroError::Kap(e.to_string()))?;
-        let eos = FastEos::with_config(chem_id, eos_cfg)
+        let eos = FastEos::with_config(comp.chem_id.clone(), *eos_cfg)
             .map_err(|e| RspMicroError::Eos(e.to_string()))?;
         Ok(Self {
             eos,
             kap,
-            eos_cfg,
+            eos_cfg: *eos_cfg,
             kap_cfg,
             comp,
             kap_density_factor: params.kap_density_factor,

@@ -1056,16 +1056,20 @@ fn run_rsp(
     ];
 
     std::fs::create_dir_all(out.join("LOGS"))?;
-    let chem_ids = cepheid_chem_ids()?;
-    let micro = Arc::new(RspMicro::new(chem_ids, &rsp.params)?);
     let (mut runner, net_name) = match &rsp.start_mode {
-        RspStartMode::Create => (
-            RspRunner::with_shared_micro(rsp.params.clone(), micro)?,
-            "o18_and_ne22.net".to_owned(),
-        ),
+        RspStartMode::Create => {
+            let chem_ids = cepheid_chem_ids()?;
+            let micro = Arc::new(RspMicro::new(chem_ids, &rsp.params)?);
+            (
+                RspRunner::with_shared_micro(rsp.params.clone(), micro)?,
+                "o18_and_ne22.net".to_owned(),
+            )
+        }
         RspStartMode::Load(path) => {
             let mod_data = read_rsp_mod(path)?;
             let net = mod_data.net_name.clone();
+            let micro =
+                Arc::new(RspMicro::from_mod_data(&mod_data, &rsp.params)?);
             let r = RspRunner::from_mod(
                 rsp.params.clone(),
                 micro,
@@ -1241,9 +1245,10 @@ fn run_rsp(
             let _ =
                 writeln!(run_txt, "save_model_when_terminate: wrote {name}");
         } else {
-            let _ = writeln!(
-                run_txt,
-                "save_model_when_terminate: requested without filename"
+            return Err(
+                "save_model_when_terminate = .true. requires a defined \
+                 save_model_filename"
+                    .into(),
             );
         }
     }
