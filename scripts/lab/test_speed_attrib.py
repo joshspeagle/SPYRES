@@ -226,6 +226,96 @@ class SpeedAttribTest(unittest.TestCase):
             self.assertFalse(recs[1].stretch_mismatch)
             self.assertAlmostEqual(recs[1].speedup, 12.0, places=12)
 
+    def test_batch_folder_with_distinct_stars_stays_separate(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            mesa_ref = root / "mesa"
+            _write_mesa_ref(
+                mesa_ref,
+                "star_one",
+                [{"steps": 40, "mesa_runtime_min": 1.0, "retries": 0}],
+                [[(1, 1.0e5, 200, 2), (40, 2.0e5, 200, 2)]],
+            )
+            _write_mesa_ref(
+                mesa_ref,
+                "star_two",
+                [{"steps": 60, "mesa_runtime_min": 2.0, "retries": 0}],
+                [[(1, 1.0e7, 300, 3), (60, 2.0e7, 300, 3)]],
+            )
+            batch = root / "batch" / "cases"
+            for name, steps, zones, age in [
+                ("star_one", 40, 200, 2.0e5),
+                ("star_two", 60, 300, 2.0e7),
+            ]:
+                d = batch / f"run_{name}"
+                _write_history(
+                    d / "LOGS" / "history.data", [(1, age, zones, 2)] * steps
+                )
+                _write_steps_tsv(
+                    d / "steps.tsv",
+                    [{"iterations": 2, "wall_s": 0.1, "tries": 1}] * steps,
+                )
+                (d / "run.txt").write_text(
+                    f"case: test_suite/{name}/inlist\n", encoding="utf-8"
+                )
+            recs = sa.compute_records([root / "batch"], mesa_ref)
+            self.assertEqual([r.case for r in recs], ["star_one", "star_two"])
+            self.assertEqual(
+                [r.stage_label for r in recs], ["single", "single"]
+            )
+            self.assertAlmostEqual(recs[0].end_age_gap or 0.0, 0.0, places=12)
+            self.assertAlmostEqual(recs[1].end_age_gap or 0.0, 0.0, places=12)
+            self.assertEqual(recs[0].ours_steps, 40)
+            self.assertEqual(recs[1].ours_steps, 60)
+
+    def test_unknown_sibling_stage_does_not_merge_into_known_case(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            mesa_ref = root / "mesa"
+            _write_mesa_ref(
+                mesa_ref,
+                "known_case",
+                [
+                    {"steps": 20, "mesa_runtime_min": 0.5, "retries": 0},
+                    {"steps": 40, "mesa_runtime_min": 1.0, "retries": 0},
+                ],
+                [
+                    [(1, 1.0, 100, 2), (20, 2.0, 100, 2)],
+                    [(1, 2.0, 100, 2), (40, 4.0, 100, 2)],
+                ],
+            )
+            parent = root / "curr" / "known_case"
+            known = parent / "part_01"
+            _write_history(
+                known / "LOGS" / "history.data", [(1, 2.0, 100, 2)] * 20
+            )
+            _write_steps_tsv(
+                known / "steps.tsv",
+                [{"iterations": 2, "wall_s": 0.1, "tries": 1}] * 20,
+            )
+            (known / "run.txt").write_text(
+                "case: test_suite/known_case/inlist\n", encoding="utf-8"
+            )
+            # Sibling with unknown name and no run.txt must stay separate.
+            unknown = parent / "mystery_extra"
+            _write_history(
+                unknown / "LOGS" / "history.data", [(1, 9.0, 100, 2)] * 5
+            )
+            _write_steps_tsv(
+                unknown / "steps.tsv",
+                [{"iterations": 2, "wall_s": 0.1, "tries": 1}] * 5,
+            )
+            grouped = dict(sa.group_runs_by_case([root / "curr"]))
+            self.assertEqual(
+                sorted(grouped.keys()), ["known_case", "mystery_extra"]
+            )
+            self.assertEqual(len(grouped["known_case"]), 1)
+            self.assertEqual(len(grouped["mystery_extra"]), 1)
+            recs = sa.compute_records([root / "curr"], mesa_ref)
+            self.assertEqual([r.case for r in recs], ["known_case"])
+            self.assertTrue(recs[0].stretch_mismatch)
+            self.assertIn("stage_count_1_vs_2", recs[0].mismatch_reasons)
+
     def test_deltas_and_cli_formats(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)

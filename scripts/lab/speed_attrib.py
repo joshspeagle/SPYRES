@@ -319,10 +319,31 @@ def load_ours_run(run_dir: Path) -> OursRun | None:
     )
 
 
+def _is_stage_name(name: str) -> bool:
+    """Return ``True`` when a directory name identifies a numbered stage."""
+    return bool(re.match(r"^(part_?\d+|stage\d+)", name))
+
+
+def _record_run_dir(
+    groups: dict[str, list[tuple[Path, str]]],
+    run_dir: Path,
+) -> None:
+    """Assign a single ``steps.tsv`` directory strictly by its own name."""
+    case = infer_case_name(run_dir)
+    label = run_dir.name if _is_stage_name(run_dir.name) else "single"
+    groups.setdefault(case, []).append((run_dir, label))
+
+
 def group_runs_by_case(
     run_dirs: Sequence[Path],
 ) -> list[tuple[str, list[tuple[Path, str]]]]:
-    """Discover run directories and group chained multi-stage runs by case.
+    """Discover run directories and group chained stages by their own case.
+
+    Each directory containing ``steps.tsv`` is named strictly from its own
+    ``run.txt`` (falling back to its own directory name, or its parent name
+    only for numbered ``part_*``/``stage*`` directories). Folders are joined
+    as stages only when they name the same case; a sibling with a different or
+    unknown case name is never merged into another case.
 
     Args:
         run_dirs: Paths supplied via ``--run-dir`` or ``--prev-run-dir``.
@@ -333,39 +354,17 @@ def group_runs_by_case(
     groups: dict[str, list[tuple[Path, str]]] = {}
     for root in run_dirs:
         if (root / "steps.tsv").is_file():
-            case = infer_case_name(root)
-            groups.setdefault(case, []).append((root, "single"))
+            _record_run_dir(groups, root)
             continue
         if not root.is_dir():
             continue
-        children = sorted(p for p in root.iterdir() if p.is_dir())
-        stage_children = [
-            p
-            for p in children
-            if (p / "steps.tsv").is_file()
-            and re.match(r"^(part_?\d+|stage\d+)", p.name)
-        ]
-        if stage_children:
-            case = infer_case_name(stage_children[0])
-            groups.setdefault(case, []).extend(
-                (p, p.name) for p in stage_children
-            )
-            continue
-        for child in children:
+        for child in sorted(p for p in root.iterdir() if p.is_dir()):
             if (child / "steps.tsv").is_file():
-                case = infer_case_name(child)
-                groups.setdefault(case, []).append((child, "single"))
+                _record_run_dir(groups, child)
                 continue
-            sub_stages = sorted(
-                p
-                for p in child.iterdir()
-                if p.is_dir() and (p / "steps.tsv").is_file()
-            )
-            if sub_stages:
-                case = infer_case_name(sub_stages[0])
-                groups.setdefault(case, []).extend(
-                    (p, p.name) for p in sub_stages
-                )
+            for sub in sorted(p for p in child.iterdir() if p.is_dir()):
+                if (sub / "steps.tsv").is_file():
+                    _record_run_dir(groups, sub)
     return list(groups.items())
 
 
