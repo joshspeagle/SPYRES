@@ -1442,7 +1442,7 @@ impl StarConfig {
         }
         let e = spyres_next_eos::FastEos::with_config(
             eos.chem_id().to_vec(),
-            eos.eos_config().clone(),
+            *eos.eos_config(),
         )
         .map_err(|e| format!("its EOS could not be built: {e}"))?;
         Ok(Some(crate::mixing::LedouxTerm::new(

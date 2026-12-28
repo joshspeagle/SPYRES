@@ -33,7 +33,7 @@ use spyres_const::{
 };
 use spyres_eos::{EosConfig, I_LN_PGAS, I_LN_S};
 use spyres_kap::{get_kap_results, KapConfig};
-use spyres_math::{exp, log, log10, log1p};
+use spyres_math::{exp, hypot, log, log10, log1p, powi};
 use spyres_next_engine::state::{InnerBoundary, SpeciesMajor, State};
 use spyres_next_eos::FastEos;
 
@@ -202,7 +202,7 @@ fn log_ratio_from_rel(e_rel: [f64; 2]) -> Result<[f64; 2], StarError> {
 
 #[inline]
 fn log_res_norm(f_log: [f64; 2]) -> f64 {
-    f_log[0].hypot(f_log[1])
+    hypot(f_log[0], f_log[1])
 }
 
 /// Computes the clamped 2x2 Newton step `(d_ln_pc, d_ln_s)` for the log-ratio
@@ -432,13 +432,13 @@ fn eos_newton_step(
              ln_S={ln_s_target:.6})"
         )));
     }
-    let d_lnd = -(j22 * r_p - j12 * r_s) / det;
-    let d_lnt = -(-j21 * r_p + j11 * r_s) / det;
-    let step_max = d_lnd.abs().max(d_lnt.abs());
+    let step_rho = -(j22 * r_p - j12 * r_s) / det;
+    let step_temp = -(-j21 * r_p + j11 * r_s) / det;
+    let step_max = step_rho.abs().max(step_temp.abs());
     if !step_max.is_finite() {
         return Err(StarError::Model(format!(
             "create_initial_model: non-finite EOS Newton step \
-             (d_ln_rho={d_lnd:e}, d_ln_T={d_lnt:e})"
+             (d_ln_rho={step_rho:e}, d_ln_T={step_temp:e})"
         )));
     }
     let scale = if step_max > EOS_MAX_STEP_LN {
@@ -446,13 +446,13 @@ fn eos_newton_step(
     } else {
         1.0
     };
-    Ok((scale * d_lnd, scale * d_lnt))
+    Ok((scale * step_rho, scale * step_temp))
 }
 
 fn eos_backtrack_step<F>(
     cur: &EosIterState,
-    d_lnd: f64,
-    d_lnt: f64,
+    step_rho: f64,
+    step_temp: f64,
     ln_p_target: f64,
     ln_s_target: f64,
     eval: &mut F,
@@ -461,28 +461,28 @@ where
     F: FnMut(f64, f64) -> Result<(f64, f64, [f64; 4]), StarError>,
 {
     for alpha in EOS_BACKTRACK_ALPHAS {
-        let t_rho = cur.ln_rho + alpha * d_lnd;
-        let t_t = cur.ln_t + alpha * d_lnt;
+        let t_rho = cur.ln_rho + alpha * step_rho;
+        let t_t = cur.ln_t + alpha * step_temp;
         if !(t_rho.is_finite() && t_t.is_finite()) {
             continue;
         }
         let Ok((p_t, s_t, j_t)) = eval(t_rho, t_t) else {
             continue;
         };
-        let r_p_t = p_t - ln_p_target;
-        let r_s_t = s_t - ln_s_target;
-        if !(r_p_t.is_finite() && r_s_t.is_finite()) {
+        let r_pres_t = p_t - ln_p_target;
+        let r_entr_t = s_t - ln_s_target;
+        if !(r_pres_t.is_finite() && r_entr_t.is_finite()) {
             continue;
         }
-        let r_norm_t = r_p_t.hypot(r_s_t);
+        let r_norm_t = hypot(r_pres_t, r_entr_t);
         if r_norm_t < cur.r_norm {
             return Some(EosIterState {
                 ln_rho: t_rho,
                 ln_t: t_t,
                 ln_p: p_t,
                 ln_s: s_t,
-                r_p: r_p_t,
-                r_s: r_s_t,
+                r_p: r_pres_t,
+                r_s: r_entr_t,
                 j: j_t,
                 r_norm: r_norm_t,
             });
@@ -522,32 +522,32 @@ where
              ln_rho={ln_rho:e}, ln_T={ln_t:e})"
         )));
     }
-    let (ln_p0, ln_s0, j0) = eval(ln_rho, ln_t)?;
-    let r_p0 = ln_p0 - ln_p_target;
-    let r_s0 = ln_s0 - ln_s_target;
-    if !(r_p0.is_finite() && r_s0.is_finite()) {
+    let (pres0, entr0, j0) = eval(ln_rho, ln_t)?;
+    let r_pres0 = pres0 - ln_p_target;
+    let r_entr0 = entr0 - ln_s_target;
+    if !(r_pres0.is_finite() && r_entr0.is_finite()) {
         return Err(StarError::Model(format!(
             "create_initial_model: non-finite EOS residual \
-             (ln_P={ln_p0:e}, ln_S={ln_s0:e}, ln_rho={ln_rho:.6}, \
+             (ln_P={pres0:e}, ln_S={entr0:e}, ln_rho={ln_rho:.6}, \
              ln_T={ln_t:.6})"
         )));
     }
-    if r_p0.abs() <= EOS_RES_TOL && r_s0.abs() <= EOS_RES_TOL {
+    if r_pres0.abs() <= EOS_RES_TOL && r_entr0.abs() <= EOS_RES_TOL {
         return Ok((ln_rho, ln_t));
     }
     let mut cur = EosIterState {
         ln_rho,
         ln_t,
-        ln_p: ln_p0,
-        ln_s: ln_s0,
-        r_p: r_p0,
-        r_s: r_s0,
+        ln_p: pres0,
+        ln_s: entr0,
+        r_p: r_pres0,
+        r_s: r_entr0,
         j: j0,
-        r_norm: r_p0.hypot(r_s0),
+        r_norm: hypot(r_pres0, r_entr0),
     };
 
     for _iter in 0..EOS_MAX_ITER {
-        let (d_lnd, d_lnt) = eos_newton_step(
+        let (step_rho, step_temp) = eos_newton_step(
             cur.j,
             cur.r_p,
             cur.r_s,
@@ -558,8 +558,8 @@ where
         )?;
         let next = match eos_backtrack_step(
             &cur,
-            d_lnd,
-            d_lnt,
+            step_rho,
+            step_temp,
             ln_p_target,
             ln_s_target,
             &mut eval,
@@ -585,7 +585,7 @@ where
                         cur.ln_rho, cur.ln_t, cur.r_p, cur.r_s
                     )));
                 }
-                let (fd_lnd, fd_lnt) = eos_newton_step(
+                let (fd_step_rho, fd_step_temp) = eos_newton_step(
                     j_fd,
                     cur.r_p,
                     cur.r_s,
@@ -596,8 +596,8 @@ where
                 )?;
                 eos_backtrack_step(
                     &cur,
-                    fd_lnd,
-                    fd_lnt,
+                    fd_step_rho,
+                    fd_step_temp,
                     ln_p_target,
                     ln_s_target,
                     &mut eval,
@@ -1040,7 +1040,7 @@ pub fn build_initial_model_with_stats(
             _ => {}
         }
     }
-    let eos = FastEos::with_config(chem_id, spec.eos_cfg.clone())
+    let eos = FastEos::with_config(chem_id, spec.eos_cfg)
         .map_err(|e| StarError::Model(format!("FastEos::with_config: {e}")))?;
     let ctx = CompCtx {
         eos: &eos,
@@ -1177,7 +1177,7 @@ pub fn build_initial_model_with_stats(
         // Backtracking: halve step up to MAX_BACKTRACK times (single shoot 0).
         let mut accepted = false;
         for k in 1..=MAX_BACKTRACK {
-            let alpha = 0.5_f64.powi(k);
+            let alpha = powi(0.5_f64, k);
             let b_ln_pc = ln_pc + alpha * d_ln_pc;
             let b_ln_s = ln_s + alpha * d_ln_s;
             let b_pc = exp(b_ln_pc);
@@ -1356,15 +1356,15 @@ mod tests {
         assert!((dm_sum - expected_m).abs() <= 1.0e-14 * expected_m);
         // Surface zone (k=0) carries interpolated photosphere radius & T.
         assert!(
-            (loaded.state.ln_r[0].exp() - expected_r).abs()
+            (exp(loaded.state.ln_r[0]) - expected_r).abs()
                 <= 1.0e-14 * expected_r
         );
         assert!(
-            (loaded.state.ln_t[0].exp() - expected_t).abs()
+            (exp(loaded.state.ln_t[0]) - expected_t).abs()
                 <= 1.0e-14 * expected_t
         );
         // Inner zone (k=2) carries first non-center point (i=1).
-        assert_eq!(loaded.state.ln_r[2], (1.0e9_f64).ln());
+        assert_eq!(loaded.state.ln_r[2], log(1.0e9_f64));
         assert_eq!(loaded.state.x.species(0), &[0.72; 3]);
         assert_eq!(loaded.state.x.species(1), &[0.28; 3]);
     }

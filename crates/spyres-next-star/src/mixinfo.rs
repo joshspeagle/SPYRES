@@ -374,9 +374,9 @@ impl MixTable {
         if nz >= 2 {
             let mut cur = self.class[0];
             let mut top = 0;
-            for k in 1..nz {
+            for (k, &next) in self.class.iter().enumerate().take(nz).skip(1) {
                 let prev = cur;
-                cur = self.class[k];
+                cur = next;
                 if cur == prev && k + 1 < nz {
                     continue;
                 }

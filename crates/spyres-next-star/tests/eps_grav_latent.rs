@@ -11,6 +11,7 @@ use spyres_eos::{
     I_CP, I_GRAD_AD, I_LATENT_DDLNRHO, I_LATENT_DDLNT, I_LN_E, I_LN_PGAS,
     I_PHASE,
 };
+use spyres_math::{exp, exp10, log, pow4};
 use spyres_next_num::{Exact, Plain, Real};
 use spyres_next_star::physics::local_work_eps_grav;
 use spyres_star::controls::{StarControls, StarJobControls};
@@ -29,12 +30,12 @@ fn eval_skye(
     let ytot1: f64 = xa[0] / acmi[0] + xa[1] / acmi[1];
     let abar = 1.0 / ytot1;
     let zbar = abar * (xa[0] * 6.0 / acmi[0] + xa[1] * 8.0 / acmi[1]);
-    let rho = 10.0_f64.powf(log_rho);
-    let t = 10.0_f64.powf(log_t);
+    let rho = exp10(log_rho);
+    let t = exp10(log_t);
     let mut out = EosEvalOutput::zeros(2);
     skye_eos_into(cfg, ht, t, rho, abar, zbar, &xa, &z, &acmi, &acmi, &mut out)
         .expect("skye_eos_into");
-    let p_tot = out.res[I_LN_PGAS].exp() + (1.0 / 3.0) * CRAD * t.powi(4);
+    let p_tot = exp(out.res[I_LN_PGAS]) + (1.0 / 3.0) * CRAD * pow4(t);
     (out, rho, p_tot)
 }
 
@@ -52,13 +53,13 @@ fn fill_model(
     let k = 0;
     model.dt = dt;
     model.rho[k] = rho;
-    model.lnd[k] = rho.ln();
+    model.lnd[k] = log(rho);
     model.t[k] = t;
-    model.ln_t[k] = t.ln();
-    model.lnd_start[k] = rho_s.ln();
-    model.ln_t_start[k] = t_s.ln();
-    model.aux.dxh_lnd[k] = rho.ln() - rho_s.ln();
-    model.aux.dxh_lnt[k] = t.ln() - t_s.ln();
+    model.ln_t[k] = log(t);
+    model.lnd_start[k] = log(rho_s);
+    model.ln_t_start[k] = log(t_s);
+    model.aux.dxh_lnd[k] = log(rho) - log(rho_s);
+    model.aux.dxh_lnt[k] = log(t) - log(t_s);
     model.cp[k] = out.res[I_CP];
     model.grada[k] = out.res[I_GRAD_AD];
     model.chi_t[k] = out.res[I_CHI_T];
@@ -108,15 +109,15 @@ fn local_work_matches_frozen_do_std_eps_grav_across_skye_phase_transition() {
 
     let (mut prev, mut rho_prev, mut p_prev) =
         eval_skye(&skye_cfg, &ht, log_rho0, log_t_hi);
-    let e_hi = prev.res[I_LN_E].exp();
-    let mut t_prev = 10.0_f64.powf(log_t_hi);
+    let e_hi = exp(prev.res[I_LN_E]);
+    let mut t_prev = exp10(log_t_hi);
     for i in 1..=n_steps {
         let frac = (i as f64) / (n_steps as f64);
         let log_t = log_t_hi + frac * (log_t_lo - log_t_hi);
-        let t = 10.0_f64.powf(log_t);
+        let t = exp10(log_t);
         let (cur, rho, p) = eval_skye(&skye_cfg, &ht, log_rho0, log_t);
-        let e = cur.res[I_LN_E].exp();
-        let e_prev = prev.res[I_LN_E].exp();
+        let e = exp(cur.res[I_LN_E]);
+        let e_prev = exp(prev.res[I_LN_E]);
         phase_min = phase_min.min(cur.res[I_PHASE]);
         phase_max = phase_max.max(cur.res[I_PHASE]);
         max_abs_latent = max_abs_latent.max(cur.res[I_LATENT_DDLNT].abs());
@@ -158,7 +159,7 @@ fn local_work_matches_frozen_do_std_eps_grav_across_skye_phase_transition() {
         p_prev = p;
         t_prev = t;
     }
-    let e_lo = prev.res[I_LN_E].exp();
+    let e_lo = exp(prev.res[I_LN_E]);
     let delta_e = e_hi - e_lo;
 
     assert!(
@@ -199,16 +200,16 @@ fn local_work_matches_frozen_do_std_eps_grav_across_skye_phase_transition() {
     // Also test a diagonal (cooling + compressing) path crossing the transition.
     let (mut prev, mut rho_prev, mut p_prev) =
         eval_skye(&skye_cfg, &ht, 6.85, log_t_hi);
-    let mut t_prev = 10.0_f64.powf(log_t_hi);
+    let mut t_prev = exp10(log_t_hi);
     let (mut q_tc, mut q_lat, mut q_nolat) = (0.0, 0.0, 0.0);
     for i in 1..=n_steps {
         let frac = (i as f64) / (n_steps as f64);
         let log_rho = 6.85 + 0.30 * frac;
         let log_t = log_t_hi + frac * (log_t_lo - log_t_hi);
-        let t = 10.0_f64.powf(log_t);
+        let t = exp10(log_t);
         let (cur, rho, p) = eval_skye(&skye_cfg, &ht, log_rho, log_t);
-        let e = cur.res[I_LN_E].exp();
-        let e_prev = prev.res[I_LN_E].exp();
+        let e = exp(cur.res[I_LN_E]);
+        let e_prev = exp(prev.res[I_LN_E]);
         q_tc += local_work_eps_grav(
             Plain::<Exact>::cst(e),
             e_prev,
