@@ -1454,7 +1454,7 @@ pub fn run_with(
         })
         .unwrap_or_default();
     let inlists = env.raw("STAR_INLISTS");
-    let case = match &inlists {
+    let mut case = match &inlists {
         None => {
             if !allow.is_empty() {
                 return Err(
@@ -1767,6 +1767,14 @@ pub fn run_with(
         _ => return Err(format!("unknown mode {mode}").into()),
     };
     apply_env(&env, &mut cfg)?;
+    let replaced = cfg.predictive_sets_replaced();
+    let core_edge_note = match &mut case {
+        Some(c) => c.report.core_edge_replaces(&replaced),
+        None if replaced.is_empty() => None,
+        None => Some(
+            "core edge replaces predictive mixing at a hydrogen core".into(),
+        ),
+    };
     let num = |k: &str| env.f64(k);
     let on = |k: &str| env.flag(k, false);
     // The start is loaded, built and relaxed after the `STAR_*` overrides,
@@ -2469,6 +2477,9 @@ pub fn run_with(
         }
         std::fs::create_dir_all(out)?;
         std::fs::write(out.join("intake.txt"), c.report.full())?;
+    }
+    if let Some(n) = &core_edge_note {
+        let _ = writeln!(preamble, "{n}");
     }
     preamble.push_str("settings:\n");
     for (k, v) in &record {

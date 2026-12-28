@@ -13,6 +13,7 @@ use crate::consts::{FOUR_PI, G, M_SUN};
 use crate::glitches::ye;
 use crate::mixinfo::MixTable;
 use crate::mixing::{ConvectiveMixing, FaceMix};
+use crate::overshoot::OvershootSet;
 use crate::physics::face_masses;
 use crate::sig_limit::{locate_mixing_boundaries, MixBdy};
 
@@ -42,7 +43,8 @@ impl ConvectiveMixing {
     /// `set_min_D_mix`, in MESA's order, with the mixing regions located
     /// before the overshooting (`locate_mixing_boundaries`), with
     /// `do_mix_envelope` after the glitch removal, and the rotational
-    /// coefficients last ([`crate::rotation_hook`]). Not done: RTI.
+    /// coefficients last ([`crate::rotation_hook`]). Not done: RTI. The last
+    /// entry is the core's overshooting where [`crate::edge`] sets it.
     pub(crate) fn mixing_table<P: MathPolicy>(
         &self,
         state: &State,
@@ -50,7 +52,8 @@ impl ConvectiveMixing {
         prof: &[FaceMix<P>],
         glc: &[f64],
         dt: f64,
-    ) -> Result<(MixTable, Vec<MixBdy>), EngineError> {
+    ) -> Result<(MixTable, Vec<MixBdy>, Option<OvershootSet>), EngineError>
+    {
         self.overshoot.check().map_err(mix_error)?;
         if self.species.len() != state.x.n_species() {
             return Err(mix_error(format!(
@@ -99,6 +102,7 @@ impl ConvectiveMixing {
                 (&self.alpha_face, &self.gradr_face),
                 &self.species,
                 dt,
+                self.edge_hydrogen(state).is_some(),
             )?;
         }
         self.record_boundaries(&t.class, dt);
@@ -106,13 +110,25 @@ impl ConvectiveMixing {
         // and before overshooting (`mix_info.f90:220-224`); the second
         // limit on the coefficients reads them ([`crate::sig_limit`]).
         let bdys = locate_mixing_boundaries(&t.class);
+        // With the core's edge inside a cell ([`crate::edge`]) the
+        // overshooting of that core is set there, from this parameter set.
+        let mut core_set = None;
         if self.overshoot.is_on() {
             let b = t.locate_convection_boundaries(&self.overshoot.burn);
-            crate::overshoot::add_overshooting::<P>(
-                &mut t,
-                &b,
-                &self.overshoot,
-            )
+            if self.edge_hydrogen(state).is_some() {
+                core_set = crate::overshoot::core_set(&t, &b, &self.overshoot);
+                crate::overshoot::add_overshooting_outside_core::<P>(
+                    &mut t,
+                    &b,
+                    &self.overshoot,
+                )
+            } else {
+                crate::overshoot::add_overshooting::<P>(
+                    &mut t,
+                    &b,
+                    &self.overshoot,
+                )
+            }
             .map_err(mix_error)?;
         }
         if let Some(md) = &self.min_d_mix {
@@ -131,7 +147,7 @@ impl ConvectiveMixing {
             h.apply::<P>(&mut t, state, derived, rot, glc, dt)
                 .map_err(mix_error)?;
         }
-        Ok((t, bdys))
+        Ok((t, bdys, core_set))
     }
 }
 

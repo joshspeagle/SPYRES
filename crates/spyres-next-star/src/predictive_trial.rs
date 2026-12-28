@@ -36,8 +36,8 @@ use crate::mixstages::mix_error;
 use crate::mlt::Convection;
 use crate::physics::{abar_zbar, face_mixing, Cell, CellData};
 use crate::predictive::{
-    add_predictive_mixing, LazyRates, Outcome, Predictive, PredictiveCells,
-    Rates, TrialFaces, TrialMix,
+    add_predictive_mixing, add_predictive_mixing_outside_core, LazyRates,
+    Outcome, Predictive, PredictiveCells, Rates, TrialFaces, TrialMix,
 };
 use crate::species::StarNetwork;
 use std::ops::RangeInclusive;
@@ -95,7 +95,8 @@ impl PredictiveMixing {
     /// alpha `alpha` (MESA's `alpha_mlt(k)`, `predictive_mix.f90:801`;
     /// empty: `conv.alpha` at every face), the per-face factor `gradr` on
     /// the radiative gradient (empty: `1`, [`LabTrial::with_gradr_factor`])
-    /// and species `(A, Z)`.
+    /// and species `(A, Z)`; with `outside_core` the top of the central zone
+    /// is left out ([`crate::edge`] sets it).
     ///
     /// # Errors
     ///
@@ -112,6 +113,7 @@ impl PredictiveMixing {
         (alpha, gradr): (&[f64], &[f64]),
         species: &[(f64, f64)],
         dt: f64,
+        outside_core: bool,
     ) -> Result<Vec<Outcome>, EngineError> {
         let eos = match (&self.refused, &self.eos) {
             (Some(r), _) => {
@@ -154,9 +156,13 @@ impl PredictiveMixing {
             LabTrial::<P>::new(state, derived, conv, eos, self.kap.clone())
                 .with_alpha(alpha.to_vec())
                 .with_gradr_factor(gradr.to_vec());
-        let out =
-            add_predictive_mixing(t, b, &self.settings, &cells, &mut trial)
-                .map_err(mix_error)?;
+        let search = if outside_core {
+            add_predictive_mixing_outside_core
+        } else {
+            add_predictive_mixing
+        };
+        let out = search(t, b, &self.settings, &cells, &mut trial)
+            .map_err(mix_error)?;
         spyres_next_micro::timers::add(
             spyres_next_micro::timers::Slot::PredictiveTrials,
             trial.trials,

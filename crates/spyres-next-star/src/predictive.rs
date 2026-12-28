@@ -66,6 +66,15 @@ pub struct PredictiveSet {
 }
 
 impl PredictiveSet {
+    /// Whether the set can act at the top of a hydrogen core, where
+    /// [`crate::edge`] replaces it.
+    #[must_use]
+    pub fn reaches_hydrogen_core(&self) -> bool {
+        !matches!(self.zone_type, ZoneType::BurnHe | ZoneType::BurnZ)
+            && matches!(self.zone_loc, PredZoneLoc::Core | PredZoneLoc::Any)
+            && self.bdy_loc != BdyLoc::Bottom
+    }
+
     /// A set from MESA's words for `predictive_zone_type`,
     /// `predictive_zone_loc` and `predictive_bdy_loc`
     /// (`predictive_mix.f90:85-140`), with MESA's defaults for the rest.
@@ -542,11 +551,41 @@ pub fn add_predictive_mixing(
     cells: &PredictiveCells,
     trial: &mut dyn TrialMix,
 ) -> Result<Vec<Outcome>, String> {
+    add_from(t, b, p, cells, trial, 0)
+}
+
+/// [`add_predictive_mixing`] at every boundary but the top of the central
+/// zone, whose edge [`crate::edge`] finds.
+///
+/// # Errors
+///
+/// As [`add_predictive_mixing`].
+pub fn add_predictive_mixing_outside_core(
+    t: &mut MixTable,
+    b: &ConvBoundaries,
+    p: &Predictive,
+    cells: &PredictiveCells,
+    trial: &mut dyn TrialMix,
+) -> Result<Vec<Outcome>, String> {
+    #[allow(clippy::float_cmp)]
+    let core = !b.is_empty() && b.top[0] && t.r_center == 0.0;
+    add_from(t, b, p, cells, trial, usize::from(core))
+}
+
+/// [`add_predictive_mixing`] at the boundaries from `first` on.
+fn add_from(
+    t: &mut MixTable,
+    b: &ConvBoundaries,
+    p: &Predictive,
+    cells: &PredictiveCells,
+    trial: &mut dyn TrialMix,
+    first: usize,
+) -> Result<Vec<Outcome>, String> {
     p.check()?;
     let nz = t.nz();
     let mut out = Vec::new();
     let mut mix_mask = vec![false; nz];
-    for i in 0..b.len() {
+    for i in first..b.len() {
         // No predictive mixing at the surface boundary.
         if b.loc[i] == 0 {
             continue;
