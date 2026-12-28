@@ -1,0 +1,21 @@
+[[replacement]]
+header = "inlist_adjust_net_header"
+finding_id = "CFG_REPLACEMENT_LAYERED"
+group = "controls"
+name = "mesh_delta_coeff"
+old_loc = "inlist_massive_defaults:50"
+old_value = "1.5e0"
+new_loc = "inlist_adjust_net:72"
+new_value = "2.5e0"
+winner = "inlist_adjust_net:72"
+
+[[replacement]]
+header = "inlist_adjust_net_header"
+finding_id = "CFG_REPLACEMENT_LAYERED"
+group = "kap"
+name = "zbase"
+old_loc = "inlist_massive_defaults:23"
+old_value = "-1"
+new_loc = "inlist_adjust_net:43"
+new_value = "2e-2"
+winner = "inlist_adjust_net:43"

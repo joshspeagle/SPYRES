@@ -457,6 +457,12 @@ const EVOLVED: &[(&str, &str, &str)] = &[
     ("controls", "rotational_mdot_boost_fac", "winds.f90:433-436"),
 ];
 
+/// Every `(group, name)` entry honoured when rotation evolves, for
+/// completeness checks against the driver change test.
+pub fn evolved_keys() -> impl Iterator<Item = (&'static str, &'static str)> {
+    EVOLVED.iter().map(|&(g, n, _)| (g, n))
+}
+
 /// `&controls` members of [`CONTROLS`] the engine does not port, each with
 /// why its MESA default turns nothing on. While rotation evolves, a member
 /// of [`CONTROLS`] that is neither honoured nor listed here is refused

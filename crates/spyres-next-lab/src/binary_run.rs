@@ -29,6 +29,11 @@ use spyres_next_binary::jdot::{
 use spyres_next_binary::rlof::RlofControls;
 
 use crate::binary_inlist::parse_binary_inlist_file;
+use crate::intake::levels::{
+    append_intake_lines, check_extra_groups_with_policy,
+    emit_intake_warnings_stderr, judge_replacements_for_header,
+    load_case_replacement_declaration, policy_from_env, Policy,
+};
 use crate::intake::CaseConfig;
 use spyres_next_engine::extras::NoExtras;
 use spyres_next_engine::Engine;
@@ -383,7 +388,16 @@ pub fn run_orbit_check(
         .inlist_project
         .as_deref()
         .ok_or("--orbit-check requires --inlist-project")?;
+    let policy = policy_from_env()?;
+    let warnings = match check_binary_intake(inlist_path, &policy) {
+        Ok(w) => w,
+        Err(e) => {
+            eprintln!("{e}");
+            return Err(e.into());
+        }
+    };
     let cfg = parse_binary_inlist_file(inlist_path)?;
+    emit_intake_warnings_stderr(&policy, &warnings);
     let m0 = cfg.masses_g();
     let r0 = [0.0_f64, 0.0_f64];
     let mut state = if let Some(sep_cm) = cfg.initial_separation_cm() {
@@ -706,7 +720,19 @@ pub fn run_with_options(
     for _ in 0..opts.max_models.unwrap_or(u64::MAX) {
         let step = drv.step()?;
         let (rec, term) = match step {
-            BinaryOutcome::Accepted(r) => (r, None),
+            BinaryOutcome::Accepted(r) => {
+                if let Some(rc) = &cfg1.receipts {
+                    if let Some(us) = rc.verify_after_step1().map_err(|v| {
+                        format!(
+                            "donor receipt check failed after step 1:\n{}",
+                            spyres_next_star::receipts::format_violations(&v)
+                        )
+                    })? {
+                        eprintln!("receipts (donor): verified in {us} us");
+                    }
+                }
+                (r, None)
+            }
             BinaryOutcome::Terminated {
                 reason: why,
                 record,
@@ -871,16 +897,67 @@ pub fn check_binary_extras(
     Ok(())
 }
 
-fn load_star_from_inlist(
+/// Checks `&binary_job` / `&binary_controls` in `inlist_path` (and any
+/// `read_extra_*_inlist` chain it names) against `policy` and any per-case
+/// replacement declaration.
+///
+/// # Errors
+/// Returns formatted `ERROR [CFG_REPLACEMENT_*]` lines when any un-bypassed
+/// or stale replacement error is present.
+pub fn check_binary_intake(
+    inlist_path: &Path,
+    policy: &Policy,
+) -> Result<Vec<String>, String> {
+    check_extra_groups_with_policy(inlist_path, policy)
+}
+
+fn write_binary_run_txt(
+    out_dir: &Path,
+    mode: &str,
+    summary: &BinaryRunSummary,
+    policy: &Policy,
+    warnings: &[String],
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut txt = String::new();
+    let _ = writeln!(txt, "mode: {mode}");
+    let _ = writeln!(txt, "outcome: {}", summary.outcome);
+    if let Some(r) = &summary.reason {
+        let _ = writeln!(txt, "reason: {r}");
+    }
+    let _ = writeln!(txt, "models: {}", summary.models);
+    let _ = writeln!(txt, "total_retries: {}", summary.total_retries);
+    let _ = writeln!(txt, "total_redos: {}", summary.total_redos);
+    let _ = writeln!(txt, "wall_s: {:.3}", summary.wall_s);
+    append_intake_lines(&mut txt, policy, warnings);
+    fs::write(out_dir.join("run.txt"), &txt)?;
+    Ok(())
+}
+
+/// Exact [`StarConfig`] and step-loop capability flags handed to `Engine::new`
+/// by `binary_run` for one star.
+#[derive(Debug, Clone)]
+pub struct BinaryStarConfigPrep {
+    /// Star configuration after `binary_run`'s overrides.
+    pub cfg: StarConfig,
+    /// Whether the coupled `BinaryDriver` evaluates stellar wind mass loss.
+    pub donor_wind_wired: bool,
+    /// Whether the binary driver initializes/evolves stellar rotation.
+    pub start_rotation_wired: bool,
+    /// Whether the binary driver populates and follows `auto_extend_net`.
+    pub extend_net_wired: bool,
+}
+
+/// Reads `inlist_path` through [`CaseConfig::read`] and applies the exact
+/// overrides `binary_run` performs before constructing `Engine::new`, without
+/// loading a ZAMS model or building microphysics.
+///
+/// # Errors
+/// Propagates intake parse errors or refused star settings.
+pub fn prepare_binary_star_config(
     inlist_path: &Path,
     mesa_dir: &Path,
-    zams_override: &Path,
-    mass_msun: f64,
     opts: &BinaryRunOptions,
-) -> Result<
-    (StarEngine, StarConfig, Species, Option<u64>, Stops),
-    Box<dyn std::error::Error>,
-> {
+) -> Result<(CaseConfig, BinaryStarConfigPrep), Box<dyn std::error::Error>> {
     let case = CaseConfig::read(inlist_path, mesa_dir)?;
     let refused = case.report.refused_keys();
     if !refused.is_empty() {
@@ -893,12 +970,68 @@ fn load_star_from_inlist(
         )
         .into());
     }
-    let mut cfg = case.config;
+    let mut cfg = case.config.clone();
     cfg.first_model_of_run = true;
     cfg.external_mass_change = true;
     cfg.wind_mass_rule = WindMassRule::MesaThreeRegion;
     cfg.energy_form = EnergyForm::TotalEnergy;
     cfg.eps_mdot_factor = opts.eps_mdot_factor;
+    Ok((
+        case,
+        BinaryStarConfigPrep {
+            cfg,
+            donor_wind_wired: false,
+            start_rotation_wired: false,
+            extend_net_wired: false,
+        },
+    ))
+}
+
+#[allow(clippy::type_complexity)]
+fn load_star_from_inlist(
+    inlist_path: &Path,
+    mesa_dir: &Path,
+    zams_override: &Path,
+    mass_msun: f64,
+    opts: &BinaryRunOptions,
+    policy: &Policy,
+) -> Result<
+    (
+        StarEngine,
+        StarConfig,
+        Species,
+        Option<u64>,
+        Stops,
+        Vec<String>,
+    ),
+    Box<dyn std::error::Error>,
+> {
+    let (case, prep) = prepare_binary_star_config(inlist_path, mesa_dir, opts)?;
+    let decl = load_case_replacement_declaration(inlist_path)?;
+    let header_name = inlist_path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("");
+    let (rep_warnings, rep_errors) = judge_replacements_for_header(
+        header_name,
+        &case.report.replacements,
+        policy,
+        decl.as_ref(),
+    );
+    if !rep_errors.is_empty() {
+        let msg = format!(
+            "undeclared replacement(s) (accept finding_id or pass STAR_LIVE_DANGEROUSLY=1):\n{}",
+            rep_errors.join("\n")
+        );
+        eprintln!("{msg}");
+        return Err(msg.into());
+    }
+    let receipt_exps = case.receipt_expectations();
+    let mut cfg = prep.cfg;
+    if !receipt_exps.is_empty() {
+        cfg.receipts =
+            Some(spyres_next_star::receipts::ReceiptHandle::new(receipt_exps));
+    }
 
     let zams_path = if zams_override.as_os_str().is_empty() {
         mesa_dir.join("data/star_data/zams_models/zams_z2m2_y28.data")
@@ -932,22 +1065,44 @@ fn load_star_from_inlist(
     eng.set_composition_sensitivity(cfg.composition_sensitivity()?)?;
     let mut stops = cfg.stops.clone();
     let _skipped = stops.resolve(|n| sp.index(n));
-    Ok((eng, cfg, sp, case.stops.max_model_number, stops))
+    Ok((
+        eng,
+        cfg,
+        sp,
+        case.stops.max_model_number,
+        stops,
+        rep_warnings,
+    ))
 }
 
 /// Runs a binary directly from a MESA `inlist` file
 /// (`inlist` -> `inlist_project` -> `inlist1`[, `inlist2`] via
-/// [`CaseConfig::read`]), dispatching to [`PointMassDriver`] when
-/// `evolve_both_stars = .false.` and [`BinaryDriver`] when
-/// `evolve_both_stars = .true.`.
+/// [`CaseConfig::read`]), reading replacement [`Policy`] from the environment
+/// (`STAR_LIVE_DANGEROUSLY`, `CFG_*` tokens in `STAR_ALLOW_MISSING`).
 ///
 /// # Errors
 /// Returns an error if parsing the binary or stellar inlists fails, any
-/// active binary control is unsupported, loading the ZAMS start fails, or
-/// stepping/writing outputs fails.
-#[allow(clippy::too_many_lines)]
+/// undeclared or stale replacement error is present, any active binary control
+/// is unsupported, loading the ZAMS start fails, or stepping/writing outputs
+/// fails.
 pub fn run_from_inlist(
     opts: &BinaryRunOptions,
+) -> Result<
+    (BinaryRunSummary, Option<f64>, Option<f64>),
+    Box<dyn std::error::Error>,
+> {
+    let policy = policy_from_env()?;
+    run_from_inlist_with_policy(opts, &policy)
+}
+
+/// As [`run_from_inlist`], using an explicit replacement [`Policy`].
+///
+/// # Errors
+/// As [`run_from_inlist`].
+#[allow(clippy::too_many_lines)]
+pub fn run_from_inlist_with_policy(
+    opts: &BinaryRunOptions,
+    policy: &Policy,
 ) -> Result<
     (BinaryRunSummary, Option<f64>, Option<f64>),
     Box<dyn std::error::Error>,
@@ -958,6 +1113,13 @@ pub fn run_from_inlist(
         .inlist_project
         .as_deref()
         .ok_or("--inlist requires a path")?;
+    let mut all_warnings = match check_binary_intake(inlist_path, policy) {
+        Ok(w) => w,
+        Err(e) => {
+            eprintln!("{e}");
+            return Err(e.into());
+        }
+    };
     let bcfg = parse_binary_inlist_file(inlist_path)?;
     if !bcfg.unsupported_controls.is_empty() {
         return Err(format!(
@@ -978,13 +1140,15 @@ pub fn run_from_inlist(
         .or_else(|| std::env::var_os("MESA_DIR").map(PathBuf::from))
         .ok_or("--mesa-dir or MESA_DIR is required for --inlist")?;
 
-    let (eng1, cfg1, sp1, stop1, stops1) = load_star_from_inlist(
+    let (eng1, cfg1, sp1, stop1, stops1, w1) = load_star_from_inlist(
         &inlist1_path,
         &mesa_dir,
         &opts.zams_path,
         bcfg.m1_msun,
         opts,
+        policy,
     )?;
+    all_warnings.extend(w1);
     let sp1_chk = sp1.clone();
 
     let mut ctrl = bcfg.to_binary_controls();
@@ -996,14 +1160,17 @@ pub fn run_from_inlist(
 
     if bcfg.evolve_both_stars {
         let inlist2_path = case_dir.join(&bcfg.inlist_names[1]);
-        let (eng2, cfg2, sp2, stop2, stops2) = load_star_from_inlist(
+        let (eng2, cfg2, sp2, stop2, stops2, w2) = load_star_from_inlist(
             &inlist2_path,
             &mesa_dir,
             &opts.zams_path,
             bcfg.m2_msun,
             opts,
+            policy,
         )?;
+        all_warnings.extend(w2);
         let sp2_chk = sp2.clone();
+        emit_intake_warnings_stderr(policy, &all_warnings);
         let period_s = match bcfg.initial_period_s() {
             Some(p) => p,
             None => {
@@ -1064,7 +1231,29 @@ pub fn run_from_inlist(
             };
             let step = drv.step_with_cap(age_cap)?;
             let (rec, term) = match step {
-                BinaryOutcome::Accepted(r) => (r, None),
+                BinaryOutcome::Accepted(r) => {
+                    if let Some(rc) = &cfg1.receipts {
+                        if let Some(us) = rc.verify_after_step1().map_err(|v| {
+                            format!(
+                                "star 1 receipt check failed after step 1:\n{}",
+                                spyres_next_star::receipts::format_violations(&v)
+                            )
+                        })? {
+                            eprintln!("receipts (star 1): verified in {us} us");
+                        }
+                    }
+                    if let Some(rc) = &cfg2.receipts {
+                        if let Some(us) = rc.verify_after_step1().map_err(|v| {
+                            format!(
+                                "star 2 receipt check failed after step 1:\n{}",
+                                spyres_next_star::receipts::format_violations(&v)
+                            )
+                        })? {
+                            eprintln!("receipts (star 2): verified in {us} us");
+                        }
+                    }
+                    (r, None)
+                }
                 BinaryOutcome::Terminated {
                     reason: why,
                     record,
@@ -1163,6 +1352,14 @@ pub fn run_from_inlist(
             final_rl_gaps: drv.state.rl_relative_gap,
         };
         fs::write(opts.out_dir.join("binary_history.tsv"), &tsv)?;
+        write_binary_run_txt(
+            &opts.out_dir,
+            "binary_inlist_both",
+            &summary,
+            policy,
+            &all_warnings,
+        )?;
+        emit_intake_warnings_stderr(policy, &all_warnings);
         write_summary_json(
             &opts.out_dir.join("summary.json"),
             opts,
@@ -1172,6 +1369,7 @@ pub fn run_from_inlist(
         return Ok((summary, None, mesa_err));
     }
 
+    emit_intake_warnings_stderr(policy, &all_warnings);
     let mut drv = PointMassDriver::new(
         eng1,
         cfg1.conv,
@@ -1247,7 +1445,19 @@ pub fn run_from_inlist(
         }
         let step = drv.step_with_cap(age_cap)?;
         let (rec, term) = match step {
-            BinaryOutcome::Accepted(r) => (r, None),
+            BinaryOutcome::Accepted(r) => {
+                if let Some(rc) = &cfg1.receipts {
+                    if let Some(us) = rc.verify_after_step1().map_err(|v| {
+                        format!(
+                            "donor receipt check failed after step 1:\n{}",
+                            spyres_next_star::receipts::format_violations(&v)
+                        )
+                    })? {
+                        eprintln!("receipts (donor): verified in {us} us");
+                    }
+                }
+                (r, None)
+            }
             BinaryOutcome::Terminated {
                 reason: why,
                 record,
@@ -1461,6 +1671,14 @@ pub fn run_from_inlist(
         final_rl_gaps: drv.state.rl_relative_gap,
     };
     drop(hist_file);
+    write_binary_run_txt(
+        &opts.out_dir,
+        "binary_inlist_point_mass",
+        &summary,
+        policy,
+        &all_warnings,
+    )?;
+    emit_intake_warnings_stderr(policy, &all_warnings);
     write_summary_json(
         &opts.out_dir.join("summary.json"),
         opts,

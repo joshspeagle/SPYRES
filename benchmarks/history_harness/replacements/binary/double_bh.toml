@@ -1,0 +1,21 @@
+[[replacement]]
+header = "inlist"
+finding_id = "CFG_REPLACEMENT_SAME_FILE"
+group = "binary_controls"
+name = "roche_min_mdot"
+old_loc = "inlist_project:59"
+old_value = "1e-10"
+new_loc = "inlist_project:73"
+new_value = "1e-12"
+winner = "inlist_project:73"
+
+[[replacement]]
+header = "inlist_project"
+finding_id = "CFG_REPLACEMENT_SAME_FILE"
+group = "binary_controls"
+name = "roche_min_mdot"
+old_loc = "inlist_project:59"
+old_value = "1e-10"
+new_loc = "inlist_project:73"
+new_value = "1e-12"
+winner = "inlist_project:73"

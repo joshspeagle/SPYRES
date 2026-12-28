@@ -1,0 +1,21 @@
+[[replacement]]
+header = "inlist_pulse_header"
+finding_id = "CFG_REPLACEMENT_LAYERED"
+group = "controls"
+name = "x_integer_ctrl(1)"
+old_loc = "inlist_common:22"
+old_value = "0"
+new_loc = "inlist_pulse:33"
+new_value = "1"
+winner = "inlist_pulse:33"
+
+[[replacement]]
+header = "inlist_remove_center_header"
+finding_id = "CFG_REPLACEMENT_LAYERED"
+group = "controls"
+name = "photo_interval"
+old_loc = "inlist_common:36"
+old_value = "50"
+new_loc = "inlist_remove_center:35"
+new_value = "1"
+winner = "inlist_remove_center:35"

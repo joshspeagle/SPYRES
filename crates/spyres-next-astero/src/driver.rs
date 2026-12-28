@@ -10,6 +10,7 @@
 //! own stop & check AND best `chi2`/parameters vs a MESA reference row
 //! (`#1457(b)`).
 
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -27,6 +28,11 @@ use spyres_astero::search::sample_io::save_sample_results_to_file;
 use spyres_math::{pow, pow3, powm1};
 use spyres_next_eos::FastEos;
 use spyres_next_lab::intake::extras::extras_digest;
+use spyres_next_lab::intake::levels::{
+    append_intake_lines, emit_intake_warnings_stderr,
+    judge_replacements_for_header, load_case_replacement_declaration,
+    policy_from_env, scan_extra_groups, Policy,
+};
 use spyres_next_lab::intake::start::build_and_relax_pre_ms;
 use spyres_next_lab::intake::CaseConfig;
 use spyres_next_num::Exact;
@@ -318,17 +324,147 @@ fn allow_missing_from_env() -> Vec<String> {
 /// core-edge scheme.
 const CORE_EDGE_NOTE: &str = "core edge: off, star fits use the plain scheme";
 
+/// Exact [`StarConfig`] and driver capability flags handed to one astero
+/// trial star.
+#[derive(Debug, Clone)]
+pub struct AsteroTrialConfigPrep {
+    /// Trial configuration produced by `apply_param_set_to_config`.
+    pub cfg: StarConfig,
+    /// Whether the astero driver populates and follows `auto_extend_net`.
+    pub extend_net_wired: bool,
+}
+
+/// Applies `params` and `ctrl` onto `case.config` using the exact path the
+/// astero driver runs for each trial, without building microphysics or
+/// evolving the star.
+#[must_use]
+pub fn prepare_astero_trial_config(
+    case: &CaseConfig,
+    params: &AsteroParamSet,
+    ctrl: &AsteroSearchControls,
+) -> AsteroTrialConfigPrep {
+    AsteroTrialConfigPrep {
+        cfg: crate::adapter::apply_param_set_to_config(
+            &case.config,
+            params,
+            ctrl,
+        ),
+        extend_net_wired: false,
+    }
+}
+
+fn resolve_header_path(opts: &AsteroRunOptions) -> PathBuf {
+    if opts.header_inlist.is_absolute() {
+        opts.header_inlist.clone()
+    } else {
+        opts.case_dir.join(&opts.header_inlist)
+    }
+}
+
+/// Checks `&astero_search_controls` (and any `&binary_*` group) across
+/// `case_dir/inlist_astero_search_controls`, `case_dir/inlist`, and `header`
+/// (including `read_extra_*_inlist` chains) against `policy` and any
+/// generated per-case replacement declaration.
+///
+/// # Errors
+/// Returns formatted `ERROR [CFG_REPLACEMENT_*]` lines when any un-bypassed
+/// replacement or stale declaration error is present.
+pub fn check_astero_intake(
+    case_dir: &Path,
+    header: &Path,
+    policy: &Policy,
+) -> Result<Vec<String>, String> {
+    let decl = load_case_replacement_declaration(header)?;
+    let search_inlist = case_dir.join("inlist_astero_search_controls");
+    let main_inlist = case_dir.join("inlist");
+    let mut files: Vec<PathBuf> = Vec::with_capacity(3);
+    for cand in [search_inlist, main_inlist, header.to_path_buf()] {
+        if cand.is_file() && !files.iter().any(|p| p == &cand) {
+            files.push(cand);
+        }
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    let mut warnings = Vec::new();
+    let mut errors = Vec::new();
+    for file in &files {
+        let header_name = file
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or_default();
+        let mut unique_findings = Vec::new();
+        for f in scan_extra_groups(file) {
+            let key = (
+                f.group,
+                f.name.clone(),
+                f.old_loc.clone(),
+                f.new_loc.clone(),
+            );
+            if seen.insert(key) {
+                unique_findings.push(f);
+            }
+        }
+        let (w, e) = judge_replacements_for_header(
+            header_name,
+            &unique_findings,
+            policy,
+            decl.as_ref(),
+        );
+        warnings.extend(w);
+        errors.extend(e);
+    }
+    if !errors.is_empty() {
+        return Err(format!(
+            "undeclared replacement(s) (accept finding_id or pass STAR_LIVE_DANGEROUSLY=1):\n{}",
+            errors.join("\n")
+        ));
+    }
+    Ok(warnings)
+}
+
+/// Formats and writes `out_dir/run.txt` for an astero run, including any
+/// `live_dangerously` banner and intake `WARNING` lines.
+///
+/// # Errors
+/// Propagates directory creation or file write errors.
+#[allow(clippy::too_many_arguments)]
+pub fn write_astero_run_txt(
+    out_dir: &Path,
+    search_type: &str,
+    trials: usize,
+    total_steps: u64,
+    total_retries: u64,
+    stop_summary: &str,
+    output_path: &Path,
+    policy: &Policy,
+    warnings: &[String],
+) -> Result<PathBuf, String> {
+    std::fs::create_dir_all(out_dir)
+        .map_err(|e| format!("failed creating out dir: {e}"))?;
+    let mut txt = String::new();
+    let _ = writeln!(txt, "mode: astero ({search_type})");
+    let _ = writeln!(txt, "trials: {trials}");
+    let _ = writeln!(txt, "total_steps: {total_steps}");
+    let _ = writeln!(txt, "total_retries: {total_retries}");
+    let _ = writeln!(txt, "stops: {stop_summary}");
+    let _ = writeln!(txt, "output: {}", output_path.display());
+    append_intake_lines(&mut txt, policy, warnings);
+    let path = out_dir.join("run.txt");
+    std::fs::write(&path, &txt)
+        .map_err(|e| format!("failed writing {}: {e}", path.display()))?;
+    Ok(path)
+}
+
 fn read_and_judge_star_config(
     opts: &AsteroRunOptions,
     ctrl: &AsteroSearchControls,
     extras_decl: &'static AsteroExtrasDeclaration,
-) -> Result<CaseConfig, String> {
-    let allow = allow_missing_from_env();
-    let header = if opts.header_inlist.is_absolute() {
-        opts.header_inlist.clone()
-    } else {
-        opts.case_dir.join(&opts.header_inlist)
-    };
+    policy: &Policy,
+) -> Result<(CaseConfig, Vec<String>), String> {
+    let allow: Vec<String> = allow_missing_from_env()
+        .into_iter()
+        .filter(|s| !s.to_ascii_uppercase().starts_with("CFG_"))
+        .collect();
+    let header = resolve_header_path(opts);
     let mut case_cfg = CaseConfig::read(&header, &opts.mesa_dir)
         .map_err(|e| format!("failed reading star inlists: {e}"))?;
     let has_extras_line = case_cfg.report.lines.iter().any(|l| {
@@ -347,9 +483,11 @@ fn read_and_judge_star_config(
     )?;
     eprintln!("star intake: {}", case_cfg.report.summary());
     eprintln!("{CORE_EDGE_NOTE}");
-    case_cfg
-        .judge(&allow)
-        .map_err(|e| format!("star intake refused controls: {e}"))
+    let judged = case_cfg
+        .judge_with_policy(&allow, policy)
+        .map_err(|e| format!("star intake refused controls: {e}"))?;
+    let warnings = judged.report.warnings.clone();
+    Ok((judged, warnings))
 }
 
 /// Writes `out_dir/intake.txt` documenting the matched extras digest and all
@@ -2127,13 +2265,14 @@ fn run_just_call_my_extras_case(
     opts: &AsteroRunOptions,
     ctrl: AsteroSearchControls,
     extras_decl: &'static AsteroExtrasDeclaration,
+    policy: &Policy,
+    mut intake_warnings: Vec<String>,
 ) -> Result<AsteroRunReport, String> {
-    let header = if opts.header_inlist.is_absolute() {
-        opts.header_inlist.clone()
-    } else {
-        opts.case_dir.join(&opts.header_inlist)
-    };
-    let allow = allow_missing_from_env();
+    let header = resolve_header_path(opts);
+    let allow: Vec<String> = allow_missing_from_env()
+        .into_iter()
+        .filter(|s| !s.to_ascii_uppercase().starts_with("CFG_"))
+        .collect();
     let mut case_cfg = CaseConfig::read(&header, &opts.mesa_dir)
         .map_err(|e| format!("failed reading star inlists: {e}"))?;
     let hook_decl = hook_declaration_for(extras_decl);
@@ -2175,8 +2314,10 @@ fn run_just_call_my_extras_case(
             .to_owned());
     }
     let case_cfg = case_cfg
-        .judge(&eff_allow)
+        .judge_with_policy(&eff_allow, policy)
         .map_err(|e| format!("star intake refused controls: {e}"))?;
+    intake_warnings.extend(case_cfg.report.warnings.clone());
+    emit_intake_warnings_stderr(policy, &intake_warnings);
     let (cfg, start_state) =
         load_single_star_start(&case_cfg, &header, &opts.mesa_dir)?;
     let max_steps = resolve_max_steps(
@@ -2394,6 +2535,18 @@ fn run_just_call_my_extras_case(
         best_age_yr: last_state.age / YEAR,
         mesa_ref: opts.mesa_ref,
     };
+    let _ = write_astero_run_txt(
+        &opts.out_dir,
+        "just_call_my_extras",
+        1,
+        steps,
+        retries,
+        &stop_reason,
+        &output_path,
+        policy,
+        &intake_warnings,
+    )?;
+    emit_intake_warnings_stderr(policy, &intake_warnings);
     Ok(AsteroRunReport {
         samples: Vec::new(),
         comparison,
@@ -2417,17 +2570,105 @@ fn run_just_call_my_extras_case(
 pub fn run_astero_case(
     opts: &AsteroRunOptions,
 ) -> Result<AsteroRunReport, String> {
+    let policy = policy_from_env()?;
+    run_astero_case_with_policy(opts, &policy)
+}
+
+/// As [`run_astero_case`], applying an explicit intake [`Policy`] before the
+/// first step and recording any warnings or `live_dangerously` banner in
+/// `run.txt` and `stderr`.
+///
+/// # Errors
+/// Returns an error string for unsupported `search_type` values, undeclared
+/// replacement errors, or propagates errors from the selected runner.
+pub fn run_astero_case_with_policy(
+    opts: &AsteroRunOptions,
+    policy: &Policy,
+) -> Result<AsteroRunReport, String> {
     let ctrl = parse_search_controls(&opts.case_dir)?;
+    let header = resolve_header_path(opts);
+    let pre_warnings =
+        match check_astero_intake(&opts.case_dir, &header, policy) {
+            Ok(w) => w,
+            Err(e) => {
+                eprintln!("{e}");
+                return Err(e);
+            }
+        };
     let extras_decl = verify_astero_extras(&opts.case_dir)?;
     if extras_decl.mode != AsteroExtrasMode::Search {
-        return run_just_call_my_extras_case(opts, ctrl, extras_decl);
+        return run_just_call_my_extras_case(
+            opts,
+            ctrl,
+            extras_decl,
+            policy,
+            pre_warnings,
+        );
     }
     match ctrl.search_type.trim().to_ascii_lowercase().as_str() {
-        "from_file" => run_from_file_case(opts),
-        "use_first_values" => run_use_first_values_case(opts),
-        "scan_grid" => run_scan_grid_case(opts),
-        "simplex" => run_simplex_case(opts),
-        "newuoa" => run_newuoa_case(opts),
+        "from_file" => {
+            run_from_file_case_inner(opts, ctrl, policy, Some(pre_warnings))
+        }
+        "use_first_values" => {
+            let param_rows = vec![ctrl.first_params()];
+            run_param_rows(
+                opts,
+                ctrl,
+                param_rows,
+                "use_first_values_results.data",
+                policy,
+                Some(pre_warnings),
+            )
+        }
+        "scan_grid" => {
+            let param_rows = build_scan_grid_params(&ctrl);
+            let out_name = ctrl.scan_grid_output_filename.trim();
+            let default_out = if out_name.is_empty() {
+                "scan_grid_results.data".to_owned()
+            } else {
+                out_name.to_owned()
+            };
+            run_param_rows(
+                opts,
+                ctrl,
+                param_rows,
+                &default_out,
+                policy,
+                Some(pre_warnings),
+            )
+        }
+        "simplex" => {
+            let out_name = ctrl.simplex_output_filename.trim();
+            let default_out = if out_name.is_empty() {
+                "simplex_results.data".to_owned()
+            } else {
+                out_name.to_owned()
+            };
+            run_optimizer_case(
+                opts,
+                ctrl,
+                &default_out,
+                true,
+                policy,
+                Some(pre_warnings),
+            )
+        }
+        "newuoa" => {
+            let out_name = ctrl.newuoa_output_filename.trim();
+            let default_out = if out_name.is_empty() {
+                "newuoa_results.data".to_owned()
+            } else {
+                out_name.to_owned()
+            };
+            run_optimizer_case(
+                opts,
+                ctrl,
+                &default_out,
+                false,
+                policy,
+                Some(pre_warnings),
+            )
+        }
         other => Err(format!(
             "unsupported search_type '{other}' in spyres-next-astero driver \
              (supported: 'from_file', 'use_first_values', 'scan_grid', \
@@ -2444,6 +2685,7 @@ pub fn run_astero_case(
 pub fn run_scan_grid_case(
     opts: &AsteroRunOptions,
 ) -> Result<AsteroRunReport, String> {
+    let policy = policy_from_env()?;
     let ctrl = parse_search_controls(&opts.case_dir)?;
     let param_rows = build_scan_grid_params(&ctrl);
     let out_name = ctrl.scan_grid_output_filename.trim();
@@ -2452,7 +2694,7 @@ pub fn run_scan_grid_case(
     } else {
         out_name.to_owned()
     };
-    run_param_rows(opts, ctrl, param_rows, &default_out)
+    run_param_rows(opts, ctrl, param_rows, &default_out, &policy, None)
 }
 
 /// Runs a Nelder-Mead `search_type = 'simplex'` optimization delegating to
@@ -2463,6 +2705,7 @@ pub fn run_scan_grid_case(
 pub fn run_simplex_case(
     opts: &AsteroRunOptions,
 ) -> Result<AsteroRunReport, String> {
+    let policy = policy_from_env()?;
     let ctrl = parse_search_controls(&opts.case_dir)?;
     let out_name = ctrl.simplex_output_filename.trim();
     let default_out = if out_name.is_empty() {
@@ -2470,7 +2713,7 @@ pub fn run_simplex_case(
     } else {
         out_name.to_owned()
     };
-    run_optimizer_case(opts, ctrl, &default_out, true)
+    run_optimizer_case(opts, ctrl, &default_out, true, &policy, None)
 }
 
 /// Runs a Powell `search_type = 'newuoa'` optimization delegating to
@@ -2482,6 +2725,7 @@ pub fn run_simplex_case(
 pub fn run_newuoa_case(
     opts: &AsteroRunOptions,
 ) -> Result<AsteroRunReport, String> {
+    let policy = policy_from_env()?;
     let ctrl = parse_search_controls(&opts.case_dir)?;
     let out_name = ctrl.newuoa_output_filename.trim();
     let default_out = if out_name.is_empty() {
@@ -2489,7 +2733,7 @@ pub fn run_newuoa_case(
     } else {
         out_name.to_owned()
     };
-    run_optimizer_case(opts, ctrl, &default_out, false)
+    run_optimizer_case(opts, ctrl, &default_out, false, &policy, None)
 }
 
 fn run_optimizer_case(
@@ -2497,7 +2741,20 @@ fn run_optimizer_case(
     ctrl: AsteroSearchControls,
     output_filename: &str,
     use_simplex: bool,
+    policy: &Policy,
+    pre_warnings: Option<Vec<String>>,
 ) -> Result<AsteroRunReport, String> {
+    let header = resolve_header_path(opts);
+    let mut intake_warnings = match pre_warnings {
+        Some(w) => w,
+        None => match check_astero_intake(&opts.case_dir, &header, policy) {
+            Ok(w) => w,
+            Err(e) => {
+                eprintln!("{e}");
+                return Err(e);
+            }
+        },
+    };
     let extras_decl = verify_astero_extras(&opts.case_dir)?;
     validate_param_names(&ctrl, extras_decl.set_params)?;
     validate_supported_controls(&ctrl)?;
@@ -2517,7 +2774,10 @@ fn run_optimizer_case(
              spyres-next-astero (supported: 'gyre', 'adipls')"
         ));
     }
-    let case_cfg = read_and_judge_star_config(opts, &ctrl, extras_decl)?;
+    let (case_cfg, star_warnings) =
+        read_and_judge_star_config(opts, &ctrl, extras_decl, policy)?;
+    intake_warnings.extend(star_warnings);
+    emit_intake_warnings_stderr(policy, &intake_warnings);
     let pre_ms_req = case_cfg.pre_ms_start()?.ok_or_else(|| {
         "only create_pre_main_sequence_model = .true. starts are wired in \
          astero driver so far"
@@ -2680,6 +2940,19 @@ fn run_optimizer_case(
     )?;
     let total_steps = per_trial_steps.iter().sum();
     let total_retries = per_trial_retries.iter().sum();
+    let stop_summary = per_trial_stops.join(",");
+    let _ = write_astero_run_txt(
+        &opts.out_dir,
+        if use_simplex { "simplex" } else { "newuoa" },
+        samples.len(),
+        total_steps,
+        total_retries,
+        &stop_summary,
+        &output_path,
+        policy,
+        &intake_warnings,
+    )?;
+    emit_intake_warnings_stderr(policy, &intake_warnings);
     Ok(AsteroRunReport {
         samples,
         comparison,
@@ -2703,9 +2976,17 @@ fn run_optimizer_case(
 pub fn run_use_first_values_case(
     opts: &AsteroRunOptions,
 ) -> Result<AsteroRunReport, String> {
+    let policy = policy_from_env()?;
     let ctrl = parse_search_controls(&opts.case_dir)?;
     let param_rows = vec![ctrl.first_params()];
-    run_param_rows(opts, ctrl, param_rows, "use_first_values_results.data")
+    run_param_rows(
+        opts,
+        ctrl,
+        param_rows,
+        "use_first_values_results.data",
+        &policy,
+        None,
+    )
 }
 
 /// Runs a complete `from_file` search case end-to-end using clean per-trial
@@ -2718,7 +2999,28 @@ pub fn run_use_first_values_case(
 pub fn run_from_file_case(
     opts: &AsteroRunOptions,
 ) -> Result<AsteroRunReport, String> {
+    let policy = policy_from_env()?;
     let ctrl = parse_search_controls(&opts.case_dir)?;
+    run_from_file_case_inner(opts, ctrl, &policy, None)
+}
+
+fn run_from_file_case_inner(
+    opts: &AsteroRunOptions,
+    ctrl: AsteroSearchControls,
+    policy: &Policy,
+    pre_warnings: Option<Vec<String>>,
+) -> Result<AsteroRunReport, String> {
+    let header = resolve_header_path(opts);
+    let warnings = match pre_warnings {
+        Some(w) => w,
+        None => match check_astero_intake(&opts.case_dir, &header, policy) {
+            Ok(w) => w,
+            Err(e) => {
+                eprintln!("{e}");
+                return Err(e);
+            }
+        },
+    };
     let mut param_rows = read_parameter_table(&ctrl, &opts.case_dir)?;
     if ctrl.max_num_from_file > 0 {
         let cap =
@@ -2731,7 +3033,7 @@ pub fn run_from_file_case(
     } else {
         out_name.to_owned()
     };
-    run_param_rows(opts, ctrl, param_rows, &default_out)
+    run_param_rows(opts, ctrl, param_rows, &default_out, policy, Some(warnings))
 }
 
 fn run_param_rows(
@@ -2739,7 +3041,20 @@ fn run_param_rows(
     ctrl: AsteroSearchControls,
     param_rows: Vec<AsteroParamSet>,
     output_filename: &str,
+    policy: &Policy,
+    pre_warnings: Option<Vec<String>>,
 ) -> Result<AsteroRunReport, String> {
+    let header = resolve_header_path(opts);
+    let mut intake_warnings = match pre_warnings {
+        Some(w) => w,
+        None => match check_astero_intake(&opts.case_dir, &header, policy) {
+            Ok(w) => w,
+            Err(e) => {
+                eprintln!("{e}");
+                return Err(e);
+            }
+        },
+    };
     let extras_decl = verify_astero_extras(&opts.case_dir)?;
     validate_param_names(&ctrl, extras_decl.set_params)?;
     validate_supported_controls(&ctrl)?;
@@ -2760,7 +3075,10 @@ fn run_param_rows(
         ));
     }
 
-    let case_cfg = read_and_judge_star_config(opts, &ctrl, extras_decl)?;
+    let (case_cfg, star_warnings) =
+        read_and_judge_star_config(opts, &ctrl, extras_decl, policy)?;
+    intake_warnings.extend(star_warnings);
+    emit_intake_warnings_stderr(policy, &intake_warnings);
     let pre_ms_req = case_cfg.pre_ms_start()?.ok_or_else(|| {
         "only create_pre_main_sequence_model = .true. starts are wired in \
          astero driver so far"
@@ -2952,6 +3270,18 @@ fn run_param_rows(
     )?;
     let total_steps = per_trial_steps.iter().sum();
     let total_retries = per_trial_retries.iter().sum();
+    let _ = write_astero_run_txt(
+        &opts.out_dir,
+        &ctrl.search_type,
+        samples.len(),
+        total_steps,
+        total_retries,
+        &comparison.stop_reason,
+        &output_path,
+        policy,
+        &intake_warnings,
+    )?;
+    emit_intake_warnings_stderr(policy, &intake_warnings);
     Ok(AsteroRunReport {
         samples,
         comparison,

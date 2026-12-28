@@ -1,0 +1,21 @@
+[[replacement]]
+header = "inlist_env_header"
+finding_id = "CFG_REPLACEMENT_LAYERED"
+group = "controls"
+name = "max_age"
+old_loc = "inlist_common:38"
+old_value = "1e0"
+new_loc = "inlist_env:52"
+new_value = "1e7"
+winner = "inlist_env:52"
+
+[[replacement]]
+header = "inlist_env_header"
+finding_id = "CFG_REPLACEMENT_LAYERED"
+group = "controls"
+name = "max_years_for_timestep"
+old_loc = "inlist_common:37"
+old_value = "1e-2"
+new_loc = "inlist_env:51"
+new_value = "1e6"
+winner = "inlist_env:51"

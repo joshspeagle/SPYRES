@@ -1,0 +1,10 @@
+[[replacement]]
+header = "inlist_1.4M_ms_op_mono_alt_header"
+finding_id = "CFG_REPLACEMENT_LAYERED"
+group = "controls"
+name = "use_op_mono_alt_get_kap"
+old_loc = "inlist_1.4M_ms_op_mono:61"
+old_value = ".false."
+new_loc = "inlist_1.4M_ms_op_mono_alt:3"
+new_value = ".true."
+winner = "inlist_1.4M_ms_op_mono_alt:3"

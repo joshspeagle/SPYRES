@@ -1,0 +1,10 @@
+[[replacement]]
+header = "inlist_15M_dynamo_header"
+finding_id = "CFG_REPLACEMENT_LAYERED"
+group = "controls"
+name = "photo_interval"
+old_loc = "inlist_common:78"
+old_value = "400"
+new_loc = "inlist_15M_dynamo:73"
+new_value = "100"
+winner = "inlist_15M_dynamo:73"

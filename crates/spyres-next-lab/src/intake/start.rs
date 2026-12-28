@@ -3144,6 +3144,9 @@ mod tests {
                 .collect(),
             allowed: Vec::new(),
             absent: Vec::new(),
+            replacements: Vec::new(),
+            warnings: Vec::new(),
+            live_dangerously: false,
         }
     }
 
@@ -3574,6 +3577,9 @@ mod tests {
             lines,
             allowed: Vec::new(),
             absent: Vec::new(),
+            replacements: Vec::new(),
+            warnings: Vec::new(),
+            live_dangerously: false,
         }
     }
 
@@ -3787,6 +3793,9 @@ mod tests {
                 lines,
                 allowed: Vec::new(),
                 absent: Vec::new(),
+                replacements: Vec::new(),
+                warnings: Vec::new(),
+                live_dangerously: false,
             }
         };
 

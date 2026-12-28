@@ -16,6 +16,7 @@
 use std::fmt::Write as _;
 use std::path::Path;
 
+use crate::intake::CaseConfig;
 use spyres_next_net::a21::A21Balance;
 use spyres_next_num::{Exact, MathPolicy};
 use spyres_next_star::hooks::StarHooks;
@@ -326,6 +327,17 @@ fn apply_env(
     // `STAR_REIMERS_ETA` (lab): Reimers wind scaling (the inlist's
     // `Reimers_scaling_factor`); unset: no wind.
     if let Some(eta) = env.f64("STAR_REIMERS_ETA")? {
+        if let Some(rc) = &cfg.receipts {
+            rc.record_override(
+                "reimers_scaling_factor",
+                spyres_next_star::receipts::ReceiptValue::Float(
+                    cfg.reimers_eta,
+                ),
+                spyres_next_star::receipts::ReceiptValue::Float(eta),
+                "STAR_REIMERS_ETA",
+                "crates/spyres-next-lab/src/star_run.rs:329",
+            );
+        }
         cfg.reimers_eta = eta;
     }
     // `STAR_ATM_KAP_ITERATE=0` (lab, `#2382`): the irradiated atmosphere
@@ -796,6 +808,15 @@ fn apply_env(
         cfg.conv.criterion = spyres_next_star::mlt::Criterion::Ledoux(
             spyres_next_star::mlt::LedouxMlt::default(),
         );
+        if let Some(rc) = &cfg.receipts {
+            rc.record_override(
+                "use_ledoux_criterion",
+                spyres_next_star::receipts::ReceiptValue::Present,
+                spyres_next_star::receipts::ReceiptValue::Bool(true),
+                "STAR_LEDOUX",
+                "crates/spyres-next-lab/src/star_run.rs:807",
+            );
+        }
     }
     // `STAR_SEMICONVECTION=<alpha_sc>[:langer85]` and
     // `STAR_THERMOHALINE=<coeff>` (`#2225`, P3a), with `STAR_LEDOUX`:
@@ -813,7 +834,7 @@ fn apply_env(
                     .into(),
             );
         };
-        if let Some(v) = semi {
+        if let Some(ref v) = semi {
             let bad = || {
                 format!("STAR_SEMICONVECTION={v}: use <alpha_sc>[:langer85]")
             };
@@ -843,6 +864,27 @@ fn apply_env(
             led.thermohaline_coeff = c;
         }
         cfg.conv.criterion = spyres_next_star::mlt::Criterion::Ledoux(led);
+        if let Some(rc) = &cfg.receipts {
+            use spyres_next_star::receipts::ReceiptValue;
+            if semi.is_some() {
+                rc.record_override(
+                    "alpha_semiconvection",
+                    ReceiptValue::Present,
+                    ReceiptValue::Float(led.alpha_semiconvection),
+                    "STAR_SEMICONVECTION",
+                    "crates/spyres-next-lab/src/star_run.rs:827",
+                );
+            }
+            if thermo.is_some() {
+                rc.record_override(
+                    "thermohaline_coeff",
+                    ReceiptValue::Present,
+                    ReceiptValue::Float(led.thermohaline_coeff),
+                    "STAR_THERMOHALINE",
+                    "crates/spyres-next-lab/src/star_run.rs:843",
+                );
+            }
+        }
     }
     // `STAR_PROTECT_OUTER=<n>` (lab, `#2225`): outer cells the remesher
     // leaves alone.
@@ -855,6 +897,22 @@ fn apply_env(
     // the first matching set used at each boundary; the other overshoot
     // controls keep MESA's defaults.
     if let Some(v) = env.raw("STAR_OVERSHOOT") {
+        if let Some(rc) = &cfg.receipts {
+            rc.record_override(
+                "overshoot_scheme",
+                spyres_next_star::receipts::ReceiptValue::Present,
+                spyres_next_star::receipts::ReceiptValue::Present,
+                "STAR_OVERSHOOT",
+                "crates/spyres-next-lab/src/star_run.rs:858",
+            );
+            rc.record_override(
+                "overshoot_f",
+                spyres_next_star::receipts::ReceiptValue::Present,
+                spyres_next_star::receipts::ReceiptValue::Present,
+                "STAR_OVERSHOOT",
+                "crates/spyres-next-lab/src/star_run.rs:858",
+            );
+        }
         cfg.overshoot.sets = v
             .split(',')
             .map(parse_overshoot_set)
@@ -1511,7 +1569,26 @@ pub fn run_with(
                     read.apply_declaration(h.declaration())?;
                 }
             }
-            Some(read.judge(&controls)?)
+            let live_dangerously = env.flag("STAR_LIVE_DANGEROUSLY", false)?;
+            let mut accept_ids = std::collections::BTreeSet::new();
+            let mut allow_controls = Vec::new();
+            for item in &controls {
+                if item.to_ascii_uppercase().starts_with("CFG_") {
+                    accept_ids.insert(item.to_ascii_uppercase());
+                } else {
+                    allow_controls.push(item.clone());
+                }
+            }
+            let policy = crate::intake::levels::Policy {
+                accept_ids,
+                live_dangerously,
+            };
+            let judged = read.judge_with_policy(&allow_controls, &policy)?;
+            crate::intake::levels::emit_intake_warnings_stderr(
+                &policy,
+                &judged.report.warnings,
+            );
+            Some(judged)
         }
     };
     if let Some(c) = &case {
@@ -1723,7 +1800,15 @@ pub fn run_with(
     }
     let (mut cfg, xc_stop) = match &case {
         // The case's central limits are in its stop table.
-        Some(c) => (c.config.clone(), -1.0),
+        Some(c) => {
+            let mut cfg = c.config.clone();
+            let exps = c.receipt_expectations();
+            if !exps.is_empty() {
+                cfg.receipts =
+                    Some(spyres_next_star::receipts::ReceiptHandle::new(exps));
+            }
+            (cfg, -1.0)
+        }
         None => {
             let xc_stop: f64 = a.get(5).map_or(Ok(0.5), |s| s.parse())?;
             let net = a.get(6).map_or("basic.net", String::as_str);
@@ -1782,17 +1867,8 @@ pub fn run_with(
     };
     // Departure from MESA (#2427): the default of a star's run. Double stars
     // and star fits set up their stars elsewhere and keep the plain scheme.
-    cfg.core_edge_use = spyres_next_star::recipe::CoreEdgeUse::WhereItApplies;
-    apply_env(&env, &mut cfg)?;
-    let core_edge_use = cfg.resolve_core_edge();
-    let replaced = cfg.predictive_sets_replaced();
-    let core_edge_note = match &mut case {
-        Some(c) => c.report.core_edge_replaces(&replaced),
-        None if replaced.is_empty() => None,
-        None => Some(
-            "core edge replaces predictive mixing at a hydrogen core".into(),
-        ),
-    };
+    let (core_edge_use, core_edge_note) =
+        apply_run_start_config(case.as_mut(), &env, &mut cfg)?;
     let num = |k: &str| env.f64(k);
     let on = |k: &str| env.flag(k, false);
     // The start is loaded, built and relaxed after the `STAR_*` overrides,
@@ -2126,7 +2202,31 @@ pub fn run_with(
         } else if env.raw("STAR_DT_HISTORY").is_some() {
             frozen_dts(&env, dir, first_model)?
         } else {
-            vec![crate::intake::start::initial_dt_for_mod(lm, &intake_limits)]
+            let dt =
+                crate::intake::start::initial_dt_for_mod(lm, &intake_limits);
+            if let Some(rc) = &cfg.receipts {
+                if let Some(ov) = start_source.as_ref().and_then(|s| match s {
+                    crate::intake::start::StartSource::SavedMod {
+                        spec,
+                        ..
+                    } => Some(&spec.overrides),
+                    _ => None,
+                }) {
+                    if ov.set_initial_dt_yr.is_some()
+                        || ov.limit_initial_dt_yr.is_some()
+                    {
+                        rc.take(
+                            "years_for_initial_dt",
+                            spyres_next_star::receipts::ReceiptValue::Float(
+                                dt / spyres_next_star::consts::YEAR,
+                            ),
+                            "initial_dt_for_mod",
+                            "crates/spyres-next-lab/src/star_run.rs:2129",
+                        );
+                    }
+                }
+            }
+            vec![dt]
         }
     } else if let Some(st) = &loaded_prems {
         if mode.starts_with("frozen-dt") || env.raw("STAR_DT_HISTORY").is_some()
@@ -3620,6 +3720,23 @@ pub fn run_with(
             c.from, c.to, c.after_model, c.dt_next.0, c.dt_next.1, c.max_group_change, c.wall_s
         );
     }
+    if let Some(rc) = &cfg.receipts {
+        for line in rc.summary_lines() {
+            let _ = writeln!(txt, "{line}");
+        }
+    }
+    if let Some(c) = &case {
+        if c.report.live_dangerously {
+            let _ = writeln!(
+                txt,
+                "{}",
+                crate::intake::levels::LIVE_DANGEROUSLY_BANNER
+            );
+        }
+        for w in &c.report.warnings {
+            let _ = writeln!(txt, "{w}");
+        }
+    }
     let _ = writeln!(txt, "missing or simplified in this run:");
     for m in spyres_next_star::missing(&cfg) {
         let _ = writeln!(txt, "  - {m}");
@@ -3632,6 +3749,14 @@ pub fn run_with(
     }
     std::fs::write(out.join("run.txt"), &txt)?;
     print!("{txt}");
+    if let Some(c) = &case {
+        if c.report.live_dangerously {
+            eprintln!("{}", crate::intake::levels::LIVE_DANGEROUSLY_BANNER);
+        }
+        for w in &c.report.warnings {
+            eprintln!("{w}");
+        }
+    }
     // A missing feature whose condition was met (case intake, `#2225`):
     // the outputs up to that step are written, and the run fails.
     if let Some(g) = &res.not_reached {
@@ -3739,6 +3864,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_BDF_FLIP", Form::Real),
     ("STAR_DIFF_CALLS", Form::Count),
     ("STAR_LEDOUX", Form::Text),
+    ("STAR_LIVE_DANGEROUSLY", Form::Flag),
     ("STAR_SPLIT_CAPPED", Form::Words(&["refuse", "mesa"])),
     ("STAR_SPLIT_NEU", Form::Words(&["integrated", "last-eval"])),
     ("STAR_LOG_L_UPPER", Form::Real),
@@ -3935,13 +4061,96 @@ struct Env {
     vars: std::collections::BTreeMap<String, String>,
 }
 
+/// Result of [`prepare_run_config`]: the exact [`StarConfig`] handed to
+/// `Engine::new` by `star_run` (before start-model loading), together with the
+/// resolved core-edge diagnostic lines.
+#[derive(Debug, Clone)]
+pub struct StarRunConfigPrep {
+    /// Run configuration after `core_edge_use`, `apply_env`,
+    /// `resolve_core_edge`, and `extend_net`.
+    pub cfg: StarConfig,
+    /// Human-readable core-edge resolution note, if emitted.
+    pub core_edge_use: Option<String>,
+    /// Note naming predictive-mixing sets replaced by the core edge, if any.
+    pub core_edge_note: Option<String>,
+}
+
+fn apply_run_start_config(
+    case: Option<&mut CaseConfig>,
+    env: &Env,
+    cfg: &mut StarConfig,
+) -> Result<(Option<String>, Option<String>), Box<dyn std::error::Error>> {
+    cfg.core_edge_use = spyres_next_star::recipe::CoreEdgeUse::WhereItApplies;
+    apply_env(env, cfg)?;
+    let core_edge_use = cfg.resolve_core_edge();
+    let replaced = cfg.predictive_sets_replaced();
+    let core_edge_note = match case {
+        Some(c) => c.report.core_edge_replaces(&replaced),
+        None if replaced.is_empty() => None,
+        None => Some(
+            "core edge replaces predictive mixing at a hydrogen core".into(),
+        ),
+    };
+    Ok((core_edge_use, core_edge_note))
+}
+
+/// Applies `star_run`'s config-preparation steps (`core_edge_use`,
+/// `apply_env`, `resolve_core_edge`, and `extend_net`) to `case`, returning
+/// the exact [`StarConfig`] handed to `Engine::new` without loading a start
+/// model or running the solver.
+///
+/// # Errors
+/// Propagates unknown/malformed `STAR_*` overrides, `apply_env` errors, or
+/// malformed `auto_extend_net` settings.
+pub fn prepare_run_config(
+    case: &mut CaseConfig,
+    env_vars: &[(&str, &str)],
+    saved_initial_z: f64,
+) -> Result<StarRunConfigPrep, Box<dyn std::error::Error>> {
+    let env = Env::from_pairs(env_vars)?;
+    let mut cfg = case.config.clone();
+    let (core_edge_use, core_edge_note) =
+        apply_run_start_config(Some(case), &env, &mut cfg)?;
+    cfg.extend_net = case.extend_net(saved_initial_z)?;
+    Ok(StarRunConfigPrep {
+        cfg,
+        core_edge_use,
+        core_edge_note,
+    })
+}
+
 impl Env {
     /// Collects every `STAR_*` variable; errors on an unknown name or a
     /// value that is not UTF-8.
     fn new() -> Result<Self, String> {
-        let mut vars = std::collections::BTreeMap::new();
+        let mut pairs = Vec::new();
         for (k, v) in std::env::vars_os() {
             let Some(k) = k.to_str() else { continue };
+            if !k.starts_with("STAR_") {
+                continue;
+            }
+            let v = v
+                .into_string()
+                .map_err(|_| format!("{k}: value is not UTF-8"))?;
+            pairs.push((k.to_owned(), v));
+        }
+        Self::from_owned_pairs(pairs)
+    }
+
+    /// Builds an [`Env`] from explicit `(key, value)` pairs using the same
+    /// strict `KNOWN_ENV` validation as [`Self::new`].
+    fn from_pairs(pairs: &[(&str, &str)]) -> Result<Self, String> {
+        Self::from_owned_pairs(
+            pairs
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect(),
+        )
+    }
+
+    fn from_owned_pairs(pairs: Vec<(String, String)>) -> Result<Self, String> {
+        let mut vars = std::collections::BTreeMap::new();
+        for (k, v) in pairs {
             if !k.starts_with("STAR_") {
                 continue;
             }
@@ -3954,23 +4163,20 @@ impl Env {
                     known.join(", ")
                 ));
             };
-            let v = v
-                .into_string()
-                .map_err(|_| format!("{k}: value is not UTF-8"))?;
-            vars.insert(k.to_owned(), v);
+            vars.insert(k.clone(), v);
             let env = Self { vars };
             match form {
                 Form::Flag => {
-                    env.flag(k, false)?;
+                    env.flag(&k, false)?;
                 }
                 Form::Real => {
-                    env.f64(k)?;
+                    env.f64(&k)?;
                 }
                 Form::Count => {
-                    env.num::<u64>(k)?;
+                    env.num::<u64>(&k)?;
                 }
                 Form::Words(w) => {
-                    env.word(k, w)?;
+                    env.word(&k, w)?;
                 }
                 Form::Text => {}
             }

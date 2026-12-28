@@ -81,8 +81,29 @@ fn timing_without_allowance_lists_exactly_what_the_engine_lacks() {
     let h = header("timing", "inlist_timing_header");
     let c = CaseConfig::read(&h, &inputs()).unwrap();
     assert_eq!(c.report.refused_keys(), keys(TIMING_MISSING));
+    let (_decl_warnings, decl_errors) =
+        spyres_next_lab::intake::levels::judge_replacements_for_header(
+            "inlist_timing_header",
+            &c.report.replacements,
+            &spyres_next_lab::intake::levels::Policy::default(),
+            None,
+        );
+    assert!(
+        decl_errors.iter().any(|e| e.contains(
+            spyres_next_lab::intake::levels::FINDING_REPLACEMENT_SAME_FILE
+        )),
+        "{decl_errors:?}"
+    );
     let c_ok = CaseConfig::from_inlists(&h, &inputs(), &[])
-        .expect("timing now has zero refused controls");
+        .expect("timing passes with auto-loaded declaration");
+    assert!(
+        c_ok.report
+            .warnings
+            .iter()
+            .any(|w| w.contains("declared in") && w.contains("timing.toml")),
+        "{:?}",
+        c_ok.report.warnings
+    );
     assert_eq!(c_ok.config.eps_mdot_factor, 1.0);
     assert_eq!(
         c_ok.config.wind_mass_rule,
@@ -93,7 +114,19 @@ fn timing_without_allowance_lists_exactly_what_the_engine_lacks() {
 #[test]
 fn timing_with_its_allowance_takes_physics_step_rule_and_stops_from_the_case() {
     let h = header("timing", "inlist_timing_header");
-    let c = CaseConfig::from_inlists(&h, &inputs(), &[]).unwrap();
+    let policy = spyres_next_lab::intake::levels::Policy {
+        accept_ids: [
+            spyres_next_lab::intake::levels::FINDING_REPLACEMENT_SAME_FILE
+                .to_owned(),
+        ]
+        .into_iter()
+        .collect(),
+        live_dangerously: false,
+    };
+    let c = CaseConfig::read(&h, &inputs())
+        .unwrap()
+        .judge_with_policy(&[], &policy)
+        .unwrap();
     let cfg = &c.config;
     assert_eq!(cfg.conv.alpha, 1.89);
     assert_eq!(cfg.zbase, 0.02);
@@ -854,7 +887,19 @@ fn timing_from_its_inlists_has_the_settings_of_the_hand_set_lab_run() {
     let h = header("timing", "inlist_timing_header");
     let allow: Vec<String> =
         TIMING_MISSING.iter().map(|s| (*s).to_owned()).collect();
-    let case = CaseConfig::from_inlists(&h, &inputs(), &allow).unwrap();
+    let policy = spyres_next_lab::intake::levels::Policy {
+        accept_ids: [
+            spyres_next_lab::intake::levels::FINDING_REPLACEMENT_SAME_FILE
+                .to_owned(),
+        ]
+        .into_iter()
+        .collect(),
+        live_dangerously: false,
+    };
+    let case = CaseConfig::read(&h, &inputs())
+        .unwrap()
+        .judge_with_policy(&allow, &policy)
+        .unwrap();
     let mut hand = spyres_next_star::StarConfig::new("basic.net", 0.02, 1.89);
     hand.reimers_eta = 0.5;
     hand.eps_mdot_factor = 1.0;
@@ -4098,6 +4143,9 @@ fn core_edge_replaces_handles_fortran_logical_variants_and_last_value_wins() {
         ],
         allowed: Vec::new(),
         absent: Vec::new(),
+        replacements: Vec::new(),
+        warnings: Vec::new(),
+        live_dangerously: false,
     };
     let note = r.core_edge_replaces(&[0]).expect("slot 2 replaced");
     assert!(!note.contains("(1)"), "{note}");
