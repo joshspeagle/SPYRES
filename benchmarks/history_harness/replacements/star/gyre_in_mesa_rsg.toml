@@ -1,0 +1,10 @@
+[[replacement]]
+header = "inlist_to_pulse_header"
+finding_id = "CFG_REPLACEMENT_LAYERED"
+group = "controls"
+name = "alpha_semiconvection"
+old_loc = "inlist_common:28"
+old_value = "1e-1"
+new_loc = "inlist_to_pulse:34"
+new_value = "0e0"
+winner = "inlist_to_pulse:34"

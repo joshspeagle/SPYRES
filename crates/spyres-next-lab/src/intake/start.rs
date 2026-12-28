@@ -281,8 +281,13 @@ pub fn build_and_relax_pre_ms(
     let sp =
         Species::of_net_in_dir(&cfg.net_name, cfg.special_rates.dir.as_deref())
             .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
-    let built = build_pre_ms_model(&sp, &req.spec)
+    let mut built = build_pre_ms_model(&sp, &req.spec)
         .map_err(|e| format!("pre-MS build: {e}"))?;
+    spyres_next_star::init_mod::apply_start_overrides_with_receipts(
+        &mut built,
+        &req.spec.overrides,
+        cfg.receipts.as_ref(),
+    );
     let dt = built
         .dt_next
         .ok_or_else(|| "pre-MS build did not return dt_next".to_owned())?;
@@ -347,8 +352,13 @@ pub fn build_and_relax_initial_model(
     let sp =
         Species::of_net_in_dir(&cfg.net_name, cfg.special_rates.dir.as_deref())
             .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
-    let built = build_initial_model_with_stats(&sp, &req.spec)
+    let mut built = build_initial_model_with_stats(&sp, &req.spec)
         .map_err(|e| format!("create_initial_model build: {e}"))?;
+    spyres_next_star::init_mod::apply_start_overrides_with_receipts(
+        &mut built.model,
+        &req.spec.overrides,
+        cfg.receipts.as_ref(),
+    );
     let stats = InitialModelStats {
         shoots: built.shoots,
         eos_evals: built.eos_evals,
@@ -3144,6 +3154,9 @@ mod tests {
                 .collect(),
             allowed: Vec::new(),
             absent: Vec::new(),
+            replacements: Vec::new(),
+            warnings: Vec::new(),
+            live_dangerously: false,
         }
     }
 
@@ -3574,6 +3587,9 @@ mod tests {
             lines,
             allowed: Vec::new(),
             absent: Vec::new(),
+            replacements: Vec::new(),
+            warnings: Vec::new(),
+            live_dangerously: false,
         }
     }
 
@@ -3787,6 +3803,9 @@ mod tests {
                 lines,
                 allowed: Vec::new(),
                 absent: Vec::new(),
+                replacements: Vec::new(),
+                warnings: Vec::new(),
+                live_dangerously: false,
             }
         };
 

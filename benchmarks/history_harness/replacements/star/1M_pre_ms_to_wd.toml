@@ -1,0 +1,21 @@
+[[replacement]]
+header = "inlist_to_end_agb"
+finding_id = "CFG_REPLACEMENT_SAME_FILE"
+group = "controls"
+name = "mesh_logx_species(1)"
+old_loc = "inlist_to_end_agb:89"
+old_value = "'h1'"
+new_loc = "inlist_to_end_agb:93"
+new_value = "'he4'"
+winner = "inlist_to_end_agb:93"
+
+[[replacement]]
+header = "inlist_to_end_agb_header"
+finding_id = "CFG_REPLACEMENT_SAME_FILE"
+group = "controls"
+name = "mesh_logx_species(1)"
+old_loc = "inlist_to_end_agb:89"
+old_value = "'h1'"
+new_loc = "inlist_to_end_agb:93"
+new_value = "'he4'"
+winner = "inlist_to_end_agb:93"

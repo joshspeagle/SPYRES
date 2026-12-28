@@ -34,8 +34,10 @@ pub mod extras;
 mod infall;
 pub mod initial;
 mod irradiation;
+pub mod levels;
 mod output_only;
 pub mod read;
+pub mod receipt_coverage;
 pub mod rotation;
 mod silent;
 pub mod start;
@@ -52,6 +54,7 @@ use spyres_schema::ControlValue;
 pub use read::Defaults;
 pub(crate) use table::{is_stop_control, TDC};
 pub use table::{table_names, CaseStops, NAMED};
+pub use winds::KEYS as WIND_KEYS;
 
 use read::{Effective, Entry, FType};
 use spyres_next_star::hooks::{ControlUse, Declaration, OtherUse};
@@ -153,6 +156,23 @@ pub struct Line {
     pub class: Class,
 }
 
+impl Line {
+    /// Display label for this line: `Class::Honoured` prints `"honoured"` only
+    /// when a runtime receipt covers `(group, name)`, and `"read"` otherwise.
+    #[must_use]
+    pub fn label(&self) -> &'static str {
+        match &self.class {
+            Class::Honoured(_)
+                if receipt_coverage::is_receipted(self.group, &self.name) =>
+            {
+                "honoured"
+            }
+            Class::Honoured(_) => "read",
+            c => c.label(),
+        }
+    }
+}
+
 /// The intake's account of a case.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Report {
@@ -165,6 +185,14 @@ pub struct Report {
     /// Inlists read for a group of [`read::MAY_BE_ABSENT`] that hold no
     /// such namelist; each sets nothing, as in MESA.
     pub absent: Vec<(&'static str, PathBuf)>,
+    /// Duplicate and replacement findings in MESA's reading order
+    /// (`#2432` item 1b).
+    pub replacements: Vec<levels::ReplacementFinding>,
+    /// Bypassed replacement or override warnings kept for `intake.txt` /
+    /// `run.txt` and start/end printing.
+    pub warnings: Vec<String>,
+    /// Whether `live_dangerously` downgraded bypassable errors to warnings.
+    pub live_dangerously: bool,
 }
 
 /// The controls of one predictive mixing set.
@@ -292,7 +320,7 @@ impl Report {
         }
         let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
         for l in &self.lines {
-            *counts.entry(l.class.label()).or_default() += 1;
+            *counts.entry(l.label()).or_default() += 1;
         }
         let _ = writeln!(
             s,
@@ -317,7 +345,7 @@ impl Report {
                     {
                         "allowed missing"
                     }
-                    c => c.label(),
+                    _ => l.label(),
                 };
                 let _ = writeln!(
                     s,
@@ -342,7 +370,7 @@ impl Report {
             let _ = writeln!(
                 s,
                 "{}\t&{}\t{}\t{}\t{}\t{}",
-                l.class.label(),
+                l.label(),
                 l.group,
                 l.name,
                 l.value,
@@ -350,14 +378,26 @@ impl Report {
                 l.class.note()
             );
         }
+        for f in &self.replacements {
+            let _ = writeln!(s, "{f}");
+        }
+        if self.live_dangerously {
+            let _ = writeln!(s, "{}", levels::LIVE_DANGEROUSLY_BANNER);
+        }
+        for w in &self.warnings {
+            let _ = writeln!(s, "{w}");
+        }
         s
     }
 }
 
 /// The entries of every group of [`read::GROUPS`], and the inlists that
 /// hold no namelist of a group that may be absent.
+///
+/// # Errors
+/// As [`read::read_group`].
 #[allow(clippy::type_complexity)]
-fn read_all(
+pub fn read_all(
     header: &Path,
     types: &std::collections::HashMap<(String, String), (FType, usize)>,
 ) -> Result<(Vec<Entry>, Vec<(&'static str, PathBuf)>), ConfigError> {
@@ -561,6 +601,7 @@ impl CaseConfig {
     ) -> Result<Self, ConfigError> {
         let types = read::member_types();
         let (entries, absent) = read_all(header, &types)?;
+        let replacements = levels::find_replacements(&entries);
         let eff = Effective::new(&entries);
         let values = CaseValues::new(&eff, defaults, header);
         // The MESA limits read their `&controls` entries in order.
@@ -659,6 +700,9 @@ impl CaseConfig {
             lines,
             allowed: Vec::new(),
             absent,
+            replacements,
+            warnings: Vec::new(),
+            live_dangerously: false,
         };
         // The model the case loads, when it is in the case directory
         // under its own name (rotation plan S0).
@@ -898,6 +942,26 @@ impl CaseConfig {
     /// [`ConfigError::InvalidSetting`] listing every refusal not allowed,
     /// or every allowance that matches no refusal.
     pub fn judge(self, allow: &[String]) -> Result<Self, ConfigError> {
+        self.judge_with_policy(allow, &levels::Policy::default())
+    }
+
+    /// As [`Self::judge`], applying `policy` (and any per-case replacement
+    /// declaration loaded from `STAR_REPLACEMENTS_FILE`, the case directory
+    /// or `STAR_REPLACEMENTS_DIR`) to
+    /// bypassable replacement and unsupported-setting `ERROR`s. Unknown
+    /// settings, wrong types, missing files, bad subscripts, and null
+    /// assignments fail in [`read`] before this method runs and cannot be
+    /// bypassed.
+    ///
+    /// # Errors
+    ///
+    /// [`ConfigError::InvalidSetting`] listing every un-bypassed refusal,
+    /// undeclared or stale replacement error, or stale allowance.
+    pub fn judge_with_policy(
+        self,
+        allow: &[String],
+        policy: &levels::Policy,
+    ) -> Result<Self, ConfigError> {
         let mut case = self;
         // Control names as MESA writes them (any case) or as reported.
         let allow: Vec<String> =
@@ -919,33 +983,236 @@ impl CaseConfig {
                 ),
             });
         }
-        let missing: Vec<String> = case
+        let decl =
+            levels::load_case_replacement_declaration(&case.report.header)
+                .map_err(|e| ConfigError::InvalidSetting {
+                    name: "replacement_declaration",
+                    value: e,
+                })?;
+        let header_name = case
             .report
-            .lines
-            .iter()
-            .filter_map(|l| match &l.class {
-                Class::Refused { key, why }
-                    if !allow.contains(key) || key == rotation::START_KEY =>
+            .header
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("");
+        let (rep_warnings, rep_errors) = levels::judge_replacements_for_header(
+            header_name,
+            &case.report.replacements,
+            policy,
+            decl.as_ref(),
+        );
+        let accept_unsupported =
+            policy.accept_ids.contains(levels::FINDING_UNSUPPORTED);
+        let mut missing = Vec::new();
+        let mut bypass_warnings = rep_warnings;
+        for l in &case.report.lines {
+            if let Class::Refused { key, why } = &l.class {
+                if allow.contains(key) && key != rotation::START_KEY {
+                    continue;
+                }
+                if key != rotation::START_KEY
+                    && (policy.live_dangerously || accept_unsupported)
                 {
-                    Some(format!(
+                    let note = if accept_unsupported {
+                        format!("accepted {}", levels::FINDING_UNSUPPORTED)
+                    } else {
+                        "bypassed by live_dangerously".to_owned()
+                    };
+                    bypass_warnings.push(format!(
+                        "WARNING [{}]: &{} {} = {} [{key}]: {why} ({note})",
+                        levels::FINDING_UNSUPPORTED,
+                        l.group,
+                        l.name,
+                        l.value
+                    ));
+                } else {
+                    missing.push(format!(
                         "&{} {} = {} [{key}]: {why}",
                         l.group, l.name, l.value
-                    ))
+                    ));
                 }
-                _ => None,
-            })
-            .collect();
+            }
+        }
+        let mut errors = Vec::new();
         if !missing.is_empty() {
+            errors.push(format!(
+                "the case asks for what the engine does not do (name each in STAR_ALLOW_MISSING to run anyway): {}",
+                missing.join("; ")
+            ));
+        }
+        if !rep_errors.is_empty() {
+            let cmd = levels::declare_command_for(&case.report.header);
+            errors.push(format!(
+                "undeclared replacement(s) (run `{cmd}`, accept finding_id, or pass STAR_LIVE_DANGEROUSLY=1):\n{}",
+                rep_errors.join("\n")
+            ));
+        }
+        if !errors.is_empty() {
             return Err(ConfigError::InvalidSetting {
                 name: "case_inlists",
-                value: format!(
-                    "the case asks for what the engine does not do (name each in STAR_ALLOW_MISSING to run anyway): {}",
-                    missing.join("; ")
-                ),
+                value: errors.join("\n"),
             });
         }
         case.report.allowed = allow.to_vec();
+        case.report.warnings = bypass_warnings;
+        case.report.live_dangerously = policy.live_dangerously;
         Ok(case)
+    }
+
+    /// Builds the list of active, user-supplied intake expectations that the
+    /// runtime must receipt before the end of the first accepted step
+    /// (`#2432` item 1), deriving membership from
+    /// [`receipt_coverage::is_receipted`].
+    #[must_use]
+    pub fn receipt_expectations(
+        &self,
+    ) -> Vec<spyres_next_star::receipts::Expectation> {
+        use spyres_next_star::receipts::{Expectation, ReceiptValue};
+        let mut out = Vec::new();
+        let mut seen = BTreeSet::new();
+        let mut diff_factors: BTreeMap<usize, (f64, String)> = BTreeMap::new();
+        let mut dt_switch_on = false;
+        let mut dt_line: Option<&Line> = None;
+        for l in &self.report.lines {
+            let base = receipt_coverage::base_name(&l.name);
+            if l.group == "star_job"
+                && (base == "set_initial_dt" || base == "limit_initial_dt")
+                && parse_fortran_logical(&l.value) == Some(true)
+            {
+                dt_switch_on = true;
+            }
+            if l.group == "star_job" && base == "years_for_initial_dt" {
+                dt_line = Some(l);
+                continue;
+            }
+            if l.source == "default" {
+                continue;
+            }
+            if !matches!(l.class, Class::Honoured(_)) {
+                continue;
+            }
+            if base == "diffusion_class_factor" {
+                if let Some(idx) = l
+                    .name
+                    .strip_prefix("diffusion_class_factor(")
+                    .and_then(|s| s.strip_suffix(')'))
+                    .and_then(|s| s.parse::<usize>().ok())
+                {
+                    if let ReceiptValue::Float(f) =
+                        ReceiptValue::parse_fortran(&l.value)
+                    {
+                        diff_factors.insert(idx, (f, l.source.clone()));
+                    } else if let ReceiptValue::Int(i) =
+                        ReceiptValue::parse_fortran(&l.value)
+                    {
+                        #[allow(clippy::cast_precision_loss)]
+                        diff_factors.insert(idx, (i as f64, l.source.clone()));
+                    }
+                }
+                continue;
+            }
+            if !receipt_coverage::is_receipted(l.group, base) {
+                continue;
+            }
+            let parsed = ReceiptValue::parse_fortran(&l.value);
+            if matches!(
+                base,
+                "do_element_diffusion"
+                    | "do_diffusion_heating"
+                    | "do_wd_sedimentation_heating"
+                    | "do_conv_premix"
+                    | "use_t_tau_gradr_factor"
+                    | "new_rotation_flag"
+                    | "change_rotation_flag"
+                    | "change_initial_rotation_flag"
+                    | "change_net"
+                    | "op_split_burn"
+                    | "auto_extend_net"
+                    | "use_special_weak_rates"
+                    | "predictive_mix"
+            ) && parsed == ReceiptValue::Bool(false)
+            {
+                continue;
+            }
+            if matches!(
+                base,
+                "cool_wind_rgb_scheme"
+                    | "cool_wind_agb_scheme"
+                    | "hot_wind_scheme"
+            ) && matches!(&parsed, ReceiptValue::Str(s) if s.is_empty())
+            {
+                continue;
+            }
+            if matches!(
+                base,
+                "overshoot_scheme"
+                    | "overshoot_f"
+                    | "predictive_mix"
+                    | "change_net"
+            ) {
+                if seen.insert(base.to_owned()) {
+                    out.push(Expectation {
+                        group: l.group,
+                        name: base.to_owned(),
+                        value: ReceiptValue::Present,
+                        source: l.source.clone(),
+                        waiting_on: None,
+                    });
+                }
+                continue;
+            }
+            if seen.insert(base.to_owned()) {
+                let waiting_on = match base {
+                    "auto_extend_net" => {
+                        Some("extend_net abundance/temperature trigger")
+                    }
+                    "max_t_center_for_any_mass_loss"
+                    | "max_t_center_for_full_mass_loss" => {
+                        Some("Teff/central-T/Ledd wind gate")
+                    }
+                    _ => None,
+                };
+                out.push(Expectation {
+                    group: l.group,
+                    name: base.to_owned(),
+                    value: parsed,
+                    source: l.source.clone(),
+                    waiting_on,
+                });
+            }
+        }
+        if seen.contains("do_element_diffusion") && !diff_factors.is_empty() {
+            let max_idx = diff_factors.keys().copied().max().unwrap_or(0);
+            let mut vals = vec![1.0; max_idx];
+            let first_src = diff_factors
+                .values()
+                .next()
+                .map_or_else(|| "default".to_owned(), |(_, s)| s.clone());
+            for (k, (v, _)) in diff_factors {
+                if k >= 1 && k <= vals.len() {
+                    vals[k - 1] = v;
+                }
+            }
+            out.push(Expectation {
+                group: "controls",
+                name: "diffusion_class_factor".to_owned(),
+                value: ReceiptValue::FloatSlice(vals),
+                source: first_src,
+                waiting_on: None,
+            });
+        }
+        if dt_switch_on {
+            if let Some(l) = dt_line {
+                out.push(Expectation {
+                    group: l.group,
+                    name: "years_for_initial_dt".to_owned(),
+                    value: ReceiptValue::parse_fortran(&l.value),
+                    source: l.source.clone(),
+                    waiting_on: None,
+                });
+            }
+        }
+        out
     }
 }
 

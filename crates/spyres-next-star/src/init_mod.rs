@@ -1727,6 +1727,34 @@ pub(crate) fn apply_overrides(loaded: &mut LoadedModel, ov: &StartOverrides) {
     loaded.state.dt = dt_next;
 }
 
+/// Applies [`StartOverrides`] initial-timestep overrides to `loaded` and
+/// records `years_for_initial_dt` directly on `receipts` (before any relax
+/// `post_dt` rescaling).
+pub fn apply_start_overrides_with_receipts(
+    loaded: &mut LoadedModel,
+    ov: &StartOverrides,
+    receipts: Option<&crate::receipts::ReceiptHandle>,
+) {
+    apply_overrides(loaded, ov);
+    if let Some(rc) = receipts {
+        if let Some(yr) = ov.set_initial_dt_yr.filter(|&v| v > 0.0) {
+            rc.take(
+                "years_for_initial_dt",
+                crate::receipts::ReceiptValue::Float(yr),
+                "apply_start_overrides_with_receipts",
+                "crates/spyres-next-star/src/init_mod.rs:1711",
+            );
+        } else if let Some(yr) = ov.limit_initial_dt_yr.filter(|&v| v > 0.0) {
+            rc.take(
+                "years_for_initial_dt",
+                crate::receipts::ReceiptValue::Float(yr),
+                "apply_start_overrides_with_receipts",
+                "crates/spyres-next-star/src/init_mod.rs:1720",
+            );
+        }
+    }
+}
+
 /// Parses a MESA `26.4.1` ASCII `.mod` string into a [`LoadedModel`] aligned
 /// to `target` species (by name).
 ///

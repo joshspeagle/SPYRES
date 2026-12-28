@@ -78,11 +78,76 @@ fn c13_pocket_wind_keys_are_honoured_with_blocker_and_blend() {
 
 #[test]
 fn timing_without_allowance_lists_exactly_what_the_engine_lacks() {
-    let h = header("timing", "inlist_timing_header");
-    let c = CaseConfig::read(&h, &inputs()).unwrap();
+    let orig = header("timing", "inlist_timing_header");
+    let c = CaseConfig::read(&orig, &inputs()).unwrap();
     assert_eq!(c.report.refused_keys(), keys(TIMING_MISSING));
-    let c_ok = CaseConfig::from_inlists(&h, &inputs(), &[])
-        .expect("timing now has zero refused controls");
+
+    // Copy into a temp `.../star/test_suite/timing/` dir with no env vars:
+    // must STOP with CFG_REPLACEMENT_SAME_FILE and print the declare command.
+    let tmp = std::env::temp_dir()
+        .join(format!("spyres-timing-decl-{}", std::process::id()));
+    let case_dir = tmp.join("star/test_suite/timing");
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&case_dir).unwrap();
+    for ent in std::fs::read_dir(orig.parent().unwrap()).unwrap().flatten() {
+        let p = ent.path();
+        if p.is_file() {
+            std::fs::copy(&p, case_dir.join(p.file_name().unwrap())).unwrap();
+        }
+    }
+    let orig_extras = orig.parent().unwrap().join("src/run_star_extras.f90");
+    if orig_extras.is_file() {
+        let src_dir = case_dir.join("src");
+        std::fs::create_dir_all(&src_dir).unwrap();
+        std::fs::copy(&orig_extras, src_dir.join("run_star_extras.f90"))
+            .unwrap();
+    }
+    let copied = case_dir.join("inlist_timing_header");
+    let err = CaseConfig::from_inlists(&copied, &inputs(), &[])
+        .expect_err("undeclared timing copy must stop")
+        .to_string();
+    assert!(
+        err.contains(
+            spyres_next_lab::intake::levels::FINDING_REPLACEMENT_SAME_FILE
+        ),
+        "{err}"
+    );
+    assert!(err.contains("spyres-lab declare-replacements"), "{err}");
+
+    // Test explicit override without mutating process env, then copy as
+    // `spyres_replacements.toml` inside the temp case dir for `from_inlists`.
+    let decl_path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../benchmarks/history_harness/replacements/star/timing.toml");
+    let loaded =
+        spyres_next_lab::intake::levels::load_case_replacement_declaration_with_override(
+            &copied,
+            Some(&decl_path),
+            None,
+        )
+        .unwrap()
+        .expect("loaded decl via explicit override");
+    let decl_line =
+        spyres_next_lab::intake::levels::format_declaration_line(&loaded);
+    assert!(
+        decl_line.contains("timing.toml")
+            && decl_line
+                .contains(&format!("({} entries)", loaded.entries.len())),
+        "{decl_line}"
+    );
+
+    std::fs::copy(&decl_path, case_dir.join("spyres_replacements.toml"))
+        .unwrap();
+    let c_ok = CaseConfig::from_inlists(&copied, &inputs(), &[])
+        .expect("timing passes with spyres_replacements.toml");
+    let _ = std::fs::remove_dir_all(&tmp);
+
+    assert!(
+        c_ok.report.warnings.iter().any(|w| {
+            w.contains("declared in") && w.contains("spyres_replacements.toml")
+        }),
+        "{:?}",
+        c_ok.report.warnings
+    );
     assert_eq!(c_ok.config.eps_mdot_factor, 1.0);
     assert_eq!(
         c_ok.config.wind_mass_rule,
@@ -93,7 +158,19 @@ fn timing_without_allowance_lists_exactly_what_the_engine_lacks() {
 #[test]
 fn timing_with_its_allowance_takes_physics_step_rule_and_stops_from_the_case() {
     let h = header("timing", "inlist_timing_header");
-    let c = CaseConfig::from_inlists(&h, &inputs(), &[]).unwrap();
+    let policy = spyres_next_lab::intake::levels::Policy {
+        accept_ids: [
+            spyres_next_lab::intake::levels::FINDING_REPLACEMENT_SAME_FILE
+                .to_owned(),
+        ]
+        .into_iter()
+        .collect(),
+        live_dangerously: false,
+    };
+    let c = CaseConfig::read(&h, &inputs())
+        .unwrap()
+        .judge_with_policy(&[], &policy)
+        .unwrap();
     let cfg = &c.config;
     assert_eq!(cfg.conv.alpha, 1.89);
     assert_eq!(cfg.zbase, 0.02);
@@ -854,7 +931,19 @@ fn timing_from_its_inlists_has_the_settings_of_the_hand_set_lab_run() {
     let h = header("timing", "inlist_timing_header");
     let allow: Vec<String> =
         TIMING_MISSING.iter().map(|s| (*s).to_owned()).collect();
-    let case = CaseConfig::from_inlists(&h, &inputs(), &allow).unwrap();
+    let policy = spyres_next_lab::intake::levels::Policy {
+        accept_ids: [
+            spyres_next_lab::intake::levels::FINDING_REPLACEMENT_SAME_FILE
+                .to_owned(),
+        ]
+        .into_iter()
+        .collect(),
+        live_dangerously: false,
+    };
+    let case = CaseConfig::read(&h, &inputs())
+        .unwrap()
+        .judge_with_policy(&allow, &policy)
+        .unwrap();
     let mut hand = spyres_next_star::StarConfig::new("basic.net", 0.02, 1.89);
     hand.reimers_eta = 0.5;
     hand.eps_mdot_factor = 1.0;
@@ -4098,6 +4187,9 @@ fn core_edge_replaces_handles_fortran_logical_variants_and_last_value_wins() {
         ],
         allowed: Vec::new(),
         absent: Vec::new(),
+        replacements: Vec::new(),
+        warnings: Vec::new(),
+        live_dangerously: false,
     };
     let note = r.core_edge_replaces(&[0]).expect("slot 2 replaced");
     assert!(!note.contains("(1)"), "{note}");

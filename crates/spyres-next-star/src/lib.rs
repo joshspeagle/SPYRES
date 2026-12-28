@@ -80,6 +80,7 @@ pub mod premix;
 pub mod premix_cells;
 pub mod prems_relax;
 pub mod pulse_atm;
+pub mod receipts;
 pub mod recipe;
 pub mod refine;
 pub mod relax;

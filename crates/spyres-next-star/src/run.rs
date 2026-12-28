@@ -185,6 +185,23 @@ impl Micro {
                 Some((Arc::new(e), cfg.ledoux_smoothing))
             }
         };
+        if let Some(rc) = &cfg.receipts {
+            use crate::receipts::ReceiptValue;
+            let at = "crates/spyres-next-star/src/run.rs:135";
+            rc.take(
+                "new_net_name",
+                ReceiptValue::Str(cfg.net_name.to_ascii_lowercase()),
+                "Micro::new",
+                at,
+            );
+            rc.take("change_net", ReceiptValue::Present, "Micro::new", at);
+            rc.take(
+                "use_special_weak_rates",
+                ReceiptValue::Bool(cfg.special_weak_rates.is_some()),
+                "Micro::new",
+                at,
+            );
+        }
         Ok(Self {
             eos,
             kap,
@@ -2236,6 +2253,11 @@ pub fn wind_mass_rate_with<P: MathPolicy>(
         res.super_eddington_mdot,
         w.max_wind,
     );
+    if let Some(rc) = &cfg.receipts {
+        if rc.claim_winds_record() {
+            record_wind_receipts(cfg, mdot != 0.0);
+        }
+    }
     if mdot == 0.0 {
         return Ok(None);
     }
@@ -2301,6 +2323,173 @@ pub(crate) fn mass_rate_from_msun_yr(
         accreted_x: accreted_x(cfg, s, species, mdot)?,
         accreted_j: 0.0,
     }))
+}
+
+/// Records wind receipts once on step 1 for all active wind controls in
+/// `cfg.effective_winds()` (`#2432` item 1).
+fn record_wind_receipts(cfg: &StarConfig, emitted_rate: bool) {
+    let Some(rc) = &cfg.receipts else {
+        return;
+    };
+    use crate::receipts::ReceiptValue;
+    use crate::winds::{DutchLowTScheme, WindScheme};
+    let w = cfg.effective_winds();
+    let at = "crates/spyres-next-star/src/run.rs:2256";
+    let routine = "wind_mass_rate_with";
+    let scheme_name = |s: WindScheme| match s {
+        WindScheme::None => "",
+        WindScheme::Reimers => "reimers",
+        WindScheme::Blocker => "blocker",
+        WindScheme::Vink => "vink",
+        WindScheme::Nieuwenhuijzen => "nieuwenhuijzen",
+        WindScheme::DeJager => "de jager",
+        WindScheme::VanLoon => "van loon",
+        WindScheme::Bjorklund => "bjorklund",
+        WindScheme::Dutch => "dutch",
+        WindScheme::Other => "other",
+    };
+    let lowt_name = |s: DutchLowTScheme| match s {
+        DutchLowTScheme::DeJager => "de jager",
+        DutchLowTScheme::VanLoon => "van loon",
+        DutchLowTScheme::Nieuwenhuijzen => "nieuwenhuijzen",
+        DutchLowTScheme::Unknown => "unknown",
+    };
+    let record_scheme = |key: &str, s: WindScheme| {
+        if s != WindScheme::None {
+            rc.take(
+                key,
+                ReceiptValue::Str(scheme_name(s).to_owned()),
+                routine,
+                at,
+            );
+        }
+    };
+    record_scheme("cool_wind_rgb_scheme", w.cool_wind_rgb_scheme);
+    record_scheme("cool_wind_agb_scheme", w.cool_wind_agb_scheme);
+    record_scheme("hot_wind_scheme", w.hot_wind_scheme);
+    let schemes = [
+        w.cool_wind_rgb_scheme,
+        w.cool_wind_agb_scheme,
+        w.hot_wind_scheme,
+    ];
+    let scale_pairs = [
+        (
+            "reimers_scaling_factor",
+            WindScheme::Reimers,
+            w.reimers_scaling_factor,
+        ),
+        (
+            "blocker_scaling_factor",
+            WindScheme::Blocker,
+            w.blocker_scaling_factor,
+        ),
+        (
+            "vink_scaling_factor",
+            WindScheme::Vink,
+            w.vink_scaling_factor,
+        ),
+        (
+            "de_jager_scaling_factor",
+            WindScheme::DeJager,
+            w.de_jager_scaling_factor,
+        ),
+        (
+            "van_loon_scaling_factor",
+            WindScheme::VanLoon,
+            w.van_loon_scaling_factor,
+        ),
+        (
+            "nieuwenhuijzen_scaling_factor",
+            WindScheme::Nieuwenhuijzen,
+            w.nieuwenhuijzen_scaling_factor,
+        ),
+        (
+            "bjorklund_scaling_factor",
+            WindScheme::Bjorklund,
+            w.bjorklund_scaling_factor,
+        ),
+        (
+            "dutch_scaling_factor",
+            WindScheme::Dutch,
+            w.dutch_scaling_factor,
+        ),
+    ];
+    for (key, scheme, factor) in scale_pairs {
+        if schemes.contains(&scheme) {
+            rc.take(key, ReceiptValue::Float(factor), routine, at);
+        }
+    }
+    if schemes.contains(&WindScheme::Dutch) {
+        rc.take(
+            "dutch_wind_lowt_scheme",
+            ReceiptValue::Str(lowt_name(w.dutch_wind_lowt_scheme).to_owned()),
+            routine,
+            at,
+        );
+    }
+    if w.cool_wind_rgb_scheme != w.cool_wind_agb_scheme {
+        rc.take(
+            "rgb_to_agb_wind_switch",
+            ReceiptValue::Float(w.rgb_to_agb_wind_switch),
+            routine,
+            at,
+        );
+    }
+    if w.mass_change != 0.0 {
+        rc.take(
+            "mass_change",
+            ReceiptValue::Float(w.mass_change),
+            routine,
+            at,
+        );
+    }
+    if w.super_eddington_scaling_factor > 0.0 {
+        rc.take(
+            "super_eddington_scaling_factor",
+            ReceiptValue::Float(w.super_eddington_scaling_factor),
+            routine,
+            at,
+        );
+        rc.take(
+            "super_eddington_wind_ledd_factor",
+            ReceiptValue::Float(w.super_eddington_wind_ledd_factor),
+            routine,
+            at,
+        );
+    }
+    if w.min_wind != 0.0 {
+        rc.take("min_wind", ReceiptValue::Float(w.min_wind), routine, at);
+    }
+    if w.max_wind != 0.0 {
+        rc.take("max_wind", ReceiptValue::Float(w.max_wind), routine, at);
+    }
+    if !emitted_rate {
+        rc.wait(
+            "max_t_center_for_any_mass_loss",
+            "Teff/central-T/Ledd wind gate",
+            routine,
+            at,
+        );
+        rc.wait(
+            "max_t_center_for_full_mass_loss",
+            "Teff/central-T/Ledd wind gate",
+            routine,
+            at,
+        );
+    } else {
+        rc.take(
+            "max_t_center_for_any_mass_loss",
+            ReceiptValue::Float(w.max_t_center_for_any_mass_loss),
+            routine,
+            at,
+        );
+        rc.take(
+            "max_t_center_for_full_mass_loss",
+            ReceiptValue::Float(w.max_t_center_for_full_mass_loss),
+            routine,
+            at,
+        );
+    }
 }
 
 /// [`wind_mass_rate_with`] under [`Exact`], the engine's policy.
@@ -2950,8 +3139,7 @@ fn accepted_verdict(
         Option<&crate::photosphere::PhotTeff>,
     ),
     (eps, eps_cats, ln_p_surf): (&[f64], &[f64], f64),
-    burn_he_conv: Option<bool>,
-    first_model: bool,
+    (burn_he_conv, first_model): (Option<bool>, bool),
     rec: &StepRecord,
     cum_e_err: &mut f64,
 ) -> Result<crate::stops::Verdict, crate::stops::StopError> {
@@ -3302,6 +3490,54 @@ fn star_engine(
         );
         hook.doing_relax = relax;
         comps.transport.rotation_hook = Some(hook);
+        if let Some(rc) = &cfg.receipts {
+            use crate::receipts::ReceiptValue;
+            let at = "crates/spyres-next-star/src/run.rs:3278";
+            rc.take(
+                "new_rotation_flag",
+                ReceiptValue::Bool(true),
+                "star_engine",
+                at,
+            );
+            rc.take(
+                "change_rotation_flag",
+                ReceiptValue::Bool(true),
+                "star_engine",
+                at,
+            );
+            rc.take(
+                "change_initial_rotation_flag",
+                ReceiptValue::Bool(true),
+                "star_engine",
+                at,
+            );
+            rc.take(
+                "new_omega_div_omega_crit",
+                ReceiptValue::Present,
+                "star_engine",
+                at,
+            );
+            rc.take(
+                "set_near_zams_omega_div_omega_crit_steps",
+                ReceiptValue::Present,
+                "star_engine",
+                at,
+            );
+        }
+    } else if cfg.near_zams_rotation.is_some() {
+        if let Some(rc) = &cfg.receipts {
+            let at = "crates/spyres-next-star/src/run.rs:3278";
+            let cond = "Lnuc_div_L_zams_limit for near_zams_rotation";
+            for name in [
+                "new_rotation_flag",
+                "change_rotation_flag",
+                "change_initial_rotation_flag",
+                "new_omega_div_omega_crit",
+                "set_near_zams_omega_div_omega_crit_steps",
+            ] {
+                rc.wait(name, cond, "star_engine", at);
+            }
+        }
     }
     let handles = MeshHandles {
         generation: Arc::clone(&comps.mesh.generation),
@@ -3739,6 +3975,16 @@ pub(crate) fn evolve_core(
     // `prev_Ledd` of the last accepted state, for the next step's
     // super-Eddington wind.
     let mut ledd_next: Option<f64> = None;
+    if cfg.extend_net.is_some() {
+        if let Some(rc) = &cfg.receipts {
+            rc.wait(
+                "auto_extend_net",
+                "extend_net abundance/temperature trigger",
+                "evolve_core",
+                "crates/spyres-next-star/src/run.rs:3745",
+            );
+        }
+    }
     // MESA's `mstar_dot_old` for the rotational wind boost: the rate of
     // the last accepted step (`set_start_of_step_info`,
     // `evolve.f90:1774-1800`), `0` before the first.
@@ -3854,6 +4100,16 @@ pub(crate) fn evolve_core(
                 next_dt,
                 assessment,
             }) => {
+                if steps.is_empty() {
+                    if let Some(rc) = &cfg.receipts {
+                        if let Err(violations) = rc.verify_after_step1() {
+                            return Err(StarError::Model(format!(
+                                "receipt check failed after first accepted step:\n{}",
+                                crate::receipts::format_violations(&violations)
+                            )));
+                        }
+                    }
+                }
                 record_ratios(&assessment, next_dt / dt);
                 mstar_dot_old = mstar_dot_now;
                 (dt, assessment)
@@ -3862,6 +4118,12 @@ pub(crate) fn evolve_core(
                 stop_kind = StopKind::OtherTermination;
                 stop = format!("terminated: {reason}");
                 break;
+            }
+            Err(spyres_next_engine::EngineError::Component {
+                component: "receipts",
+                message,
+            }) => {
+                return Err(StarError::Model(message));
             }
             Err(e) => {
                 stop_kind = StopKind::EngineError;
@@ -4045,8 +4307,7 @@ pub(crate) fn evolve_core(
                 &cur_eval.1.eps_cats,
                 cur_eval.0.eos.ln_p.val.first().copied().unwrap_or(f64::NAN),
             ),
-            burn_he_conv,
-            first_model,
+            (burn_he_conv, first_model),
             &rec,
             &mut cum_e_err,
         );
@@ -4284,6 +4545,14 @@ pub(crate) fn evolve_core(
                 .map(str::to_owned)
         });
         if let Some(to) = next_net {
+            if let Some(rc) = &cfg.receipts {
+                rc.take(
+                    "auto_extend_net",
+                    crate::receipts::ReceiptValue::Bool(true),
+                    "evolve_core",
+                    "crates/spyres-next-star/src/run.rs:4286",
+                );
+            }
             let t_change = Instant::now();
             let mut new_cfg = cfg.clone();
             new_cfg.set_network(&to);

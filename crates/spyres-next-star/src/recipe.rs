@@ -784,6 +784,10 @@ pub struct StarConfig {
     /// `electron_coulomb_corrections`); `None` by default.
     pub special_weak_rates:
         Option<spyres_next_net::provider::SpecialWeakRatesSpec>,
+    /// Shared receipt book recording which runtime routine took each active
+    /// intake setting at kernel-build / step-1 time (`#2432` item 1). `None`
+    /// disables tracking with zero overhead.
+    pub receipts: Option<crate::receipts::ReceiptHandle>,
     /// Where the energy equation's start-of-step energy comes from
     /// (default [`StartEnergy::Held`]).
     pub start_energy: StartEnergy,
@@ -1204,6 +1208,7 @@ impl StarConfig {
             op_mono: None,
             special_rates: SpecialRates::default(),
             special_weak_rates: None,
+            receipts: None,
             mesa_limits: false,
             mesa_controls: crate::mesa_limits::MesaLimitControls::default(),
             op_split_burn_min_t: None,
@@ -2012,7 +2017,8 @@ impl StarConfig {
             );
             Arc::new(
                 crate::opsplit::OpSplit::new(o, net.network())
-                    .with_eos_config(self.eos_config()),
+                    .with_eos_config(self.eos_config())
+                    .with_receipts(self.receipts.clone()),
             )
         });
         composer.op_split.clone_from(&op_split);
@@ -2098,6 +2104,7 @@ impl StarConfig {
                 s.diffusion_heat = self.diffusion_heat();
                 s.energy_form = self.energy_form;
                 s.accrete_total = self.accrete_total_energy;
+                s.receipts.clone_from(&self.receipts);
                 s.time_centered_local_work = self.time_centered_local_work;
                 s.total_work = self.total_work;
                 s.time_scheme = self.time_scheme;
@@ -2206,6 +2213,112 @@ impl StarConfig {
                 } else {
                     ConvectiveMixing::new(self.conv)
                 };
+                if let Some(rc) = &self.receipts {
+                    use crate::mlt::{Criterion, MltOption};
+                    use crate::receipts::ReceiptValue;
+                    let at = "crates/spyres-next-star/src/recipe.rs:2205";
+                    let mlt_name = match self.conv.option {
+                        MltOption::Henyey => "henyey",
+                        MltOption::Cox => "cox",
+                        MltOption::Ml1 => "ml1",
+                        MltOption::Ml2 => "ml2",
+                        MltOption::Mihalas => "mihalas",
+                        MltOption::Radiative => "none",
+                        MltOption::Tdc(_) => "tdc",
+                    };
+                    rc.take(
+                        "mixing_length_alpha",
+                        ReceiptValue::Float(self.conv.alpha),
+                        "StarConfig::components",
+                        at,
+                    );
+                    rc.take(
+                        "mlt_option",
+                        ReceiptValue::Str(mlt_name.to_owned()),
+                        "StarConfig::components",
+                        at,
+                    );
+                    rc.take(
+                        "use_ledoux_criterion",
+                        ReceiptValue::Bool(matches!(
+                            self.conv.criterion,
+                            Criterion::Ledoux(_)
+                        )),
+                        "StarConfig::components",
+                        at,
+                    );
+                    if let Criterion::Ledoux(led) = self.conv.criterion {
+                        rc.take(
+                            "alpha_semiconvection",
+                            ReceiptValue::Float(led.alpha_semiconvection),
+                            "StarConfig::components",
+                            at,
+                        );
+                        rc.take(
+                            "thermohaline_coeff",
+                            ReceiptValue::Float(led.thermohaline_coeff),
+                            "StarConfig::components",
+                            at,
+                        );
+                    }
+                    if !self.overshoot.sets.is_empty() {
+                        rc.take(
+                            "overshoot_scheme",
+                            ReceiptValue::Present,
+                            "StarConfig::components",
+                            at,
+                        );
+                        rc.take(
+                            "overshoot_f",
+                            ReceiptValue::Present,
+                            "StarConfig::components",
+                            at,
+                        );
+                    }
+                    if self.predictive.is_on() {
+                        rc.take(
+                            "predictive_mix",
+                            ReceiptValue::Present,
+                            "StarConfig::components",
+                            at,
+                        );
+                    }
+                    rc.take(
+                        "do_conv_premix",
+                        ReceiptValue::Bool(self.premix.is_some()),
+                        "StarConfig::components",
+                        at,
+                    );
+                    rc.take(
+                        "use_t_tau_gradr_factor",
+                        ReceiptValue::Bool(self.t_tau_gradr_factor),
+                        "StarConfig::components",
+                        at,
+                    );
+                    if self.op_split.is_none() {
+                        if let Some(min_t) = self.op_split_burn_min_t {
+                            rc.take(
+                                "op_split_burn",
+                                ReceiptValue::Bool(true),
+                                "StarConfig::components",
+                                at,
+                            );
+                            rc.take(
+                                "op_split_burn_min_t",
+                                ReceiptValue::Float(min_t),
+                                "StarConfig::components",
+                                at,
+                            );
+                        } else {
+                            rc.take(
+                                "op_split_burn",
+                                ReceiptValue::Bool(false),
+                                "StarConfig::components",
+                                at,
+                            );
+                        }
+                    }
+                }
                 t.remove_singletons = self.remove_singletons;
                 t.edge = self.core_edge.then(crate::edge::EdgeMem::default);
                 t.edge_guard.clone_from(&self.core_edge_guard);
@@ -2271,6 +2384,36 @@ impl StarConfig {
                             .face
                             .class_factor
                             .resize(net.species.names().len(), 1.0);
+                    }
+                    if let Some(rc) = &self.receipts {
+                        use crate::receipts::ReceiptValue;
+                        let at = "crates/spyres-next-star/src/recipe.rs:2266";
+                        rc.take(
+                            "do_element_diffusion",
+                            ReceiptValue::Bool(true),
+                            "StarConfig::components",
+                            at,
+                        );
+                        rc.take(
+                            "diffusion_class_factor",
+                            ReceiptValue::FloatSlice(
+                                setup.face.class_factor.clone(),
+                            ),
+                            "StarConfig::components",
+                            at,
+                        );
+                        rc.take(
+                            "do_diffusion_heating",
+                            ReceiptValue::Bool(setup.heating),
+                            "StarConfig::components",
+                            at,
+                        );
+                        rc.take(
+                            "do_wd_sedimentation_heating",
+                            ReceiptValue::Bool(setup.sedimentation.is_some()),
+                            "StarConfig::components",
+                            at,
+                        );
                     }
                     crate::element_diffusion::transport::Diffusion {
                         setup: setup.clone(),
@@ -2525,6 +2668,7 @@ impl StarConfig {
             veto,
             special_rates,
             special_weak_rates,
+            receipts,
         } = self;
         let d = |v: &dyn std::fmt::Debug| format!("{v:?}");
         let sched = if schedule.is_empty() {
@@ -2737,6 +2881,9 @@ impl StarConfig {
         }
         if let Some(sw) = special_weak_rates {
             v.push(("special_weak_rates", d(sw)));
+        }
+        if receipts.is_some() {
+            v.push(("receipts", "on".to_owned()));
         }
         if !skye_phase_mode.is_default() {
             v.push(("skye_phase_mode", d(skye_phase_mode)));

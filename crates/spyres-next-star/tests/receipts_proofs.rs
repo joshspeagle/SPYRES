@@ -1,0 +1,966 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Proof tests for run receipts (`#2432` item 1):
+//! 1. Fault #1 (`do_element_diffusion = .true.` silently zeroed in astero fits)
+//!    stops after step 1 unless explicitly recorded via `record_override`.
+//! 2. Fault #2 (`hot_wind_scheme = 'Dutch'` / `Dutch_scaling_factor = 20` never
+//!    taken by `PointMassDriver`) stops after step 1 unless claimed (`Taken`
+//!    or `Waiting`).
+//! 3. Typed `ReceiptValue` tolerance, Fortran literal parsing, and all 6
+//!    domains (wind, diffusion, mixing, rotation, burning,
+//!    `years_for_initial_dt`).
+
+use spyres_next_star::receipts::{
+    format_violations, Expectation, ReceiptBook, ReceiptHandle, ReceiptValue,
+    Severity, ViolationKind, FINDING_MISMATCH, FINDING_NOT_TAKEN,
+};
+
+#[test]
+fn receipts_fault1_astero_zeroed_diffusion_class_factor_stops_run() {
+    let expectations = vec![
+        Expectation {
+            group: "controls",
+            name: "do_element_diffusion".to_owned(),
+            value: ReceiptValue::Bool(true),
+            source: "inlist_project:42".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "controls",
+            name: "diffusion_class_factor".to_owned(),
+            value: ReceiptValue::FloatSlice(vec![1.0, 1.0, 1.0]),
+            source: "inlist_project:45".to_owned(),
+            waiting_on: None,
+        },
+    ];
+
+    // Fault restored: adapter zeroes class_factor to params.my_param3 = 0.0
+    // without calling record_override.
+    let rc = ReceiptHandle::new(expectations.clone());
+    let at = "crates/spyres-next-star/src/recipe.rs:2266";
+    rc.take(
+        "do_element_diffusion",
+        ReceiptValue::Bool(true),
+        "StarConfig::components",
+        at,
+    );
+    rc.take(
+        "diffusion_class_factor",
+        ReceiptValue::FloatSlice(vec![0.0, 0.0, 0.0]),
+        "StarConfig::components",
+        at,
+    );
+    let errs = rc
+        .verify_after_step1()
+        .expect_err("silently zeroed diffusion_class_factor must stop the run");
+    assert_eq!(errs.len(), 1);
+    assert_eq!(errs[0].severity, Severity::Error);
+    assert_eq!(errs[0].finding_id, FINDING_MISMATCH);
+    assert!(errs[0].bypassable);
+    assert_eq!(errs[0].name, "diffusion_class_factor");
+    assert_eq!(errs[0].source, "inlist_project:45");
+    assert!(matches!(errs[0].kind, ViolationKind::ValueMismatch { .. }));
+    let msg = format_violations(&errs);
+    assert!(msg.contains("diffusion_class_factor"), "{msg}");
+    assert!(msg.contains("inlist_project:45"), "{msg}");
+    assert!(msg.contains("recipe.rs"), "{msg}");
+
+    // Sibling: when diffusion_class_factor is genuinely overridden by an active
+    // search parameter and recorded explicitly, verification passes.
+    let rc_ok = ReceiptHandle::new(expectations);
+    rc_ok.record_override(
+        "diffusion_class_factor",
+        ReceiptValue::FloatSlice(vec![1.0, 1.0, 1.0]),
+        ReceiptValue::FloatSlice(vec![0.0, 0.0, 0.0]),
+        "astero search param my_param3",
+        "crates/spyres-next-astero/src/adapter.rs:519",
+    );
+    rc_ok.take(
+        "do_element_diffusion",
+        ReceiptValue::Bool(true),
+        "StarConfig::components",
+        at,
+    );
+    rc_ok.take(
+        "diffusion_class_factor",
+        ReceiptValue::FloatSlice(vec![0.0, 0.0, 0.0]),
+        "StarConfig::components",
+        at,
+    );
+    assert!(rc_ok
+        .verify_after_step1()
+        .expect("override must pass")
+        .is_some());
+
+    // Sibling: if do_element_diffusion is dropped entirely (never built),
+    // both expectations fail as NotTaken.
+    let rc_drop = ReceiptHandle::new(vec![Expectation {
+        group: "controls",
+        name: "do_element_diffusion".to_owned(),
+        value: ReceiptValue::Bool(true),
+        source: "inlist_project:42".to_owned(),
+        waiting_on: None,
+    }]);
+    let drop_errs = rc_drop
+        .verify_after_step1()
+        .expect_err("dropped do_element_diffusion must stop the run");
+    assert_eq!(drop_errs.len(), 1);
+    assert_eq!(drop_errs[0].severity, Severity::Error);
+    assert_eq!(drop_errs[0].finding_id, FINDING_NOT_TAKEN);
+    assert!(drop_errs[0].bypassable);
+    assert_eq!(drop_errs[0].kind, ViolationKind::NotTaken);
+    let drop_msg = format_violations(&drop_errs);
+    assert!(drop_msg.contains("do_element_diffusion"), "{drop_msg}");
+    assert!(drop_msg.contains("inlist_project:42"), "{drop_msg}");
+}
+
+#[test]
+fn receipts_fault2_point_mass_driver_missing_wind_stops_run() {
+    let expectations = vec![
+        Expectation {
+            group: "controls",
+            name: "hot_wind_scheme".to_owned(),
+            value: ReceiptValue::Str("dutch".to_owned()),
+            source: "inlist1:60".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "controls",
+            name: "dutch_scaling_factor".to_owned(),
+            value: ReceiptValue::Float(20.0),
+            source: "inlist1:63".to_owned(),
+            waiting_on: None,
+        },
+    ];
+
+    // Fault restored: PointMassDriver never calls wind_mass_rate*, so no wind
+    // receipt is emitted.
+    let rc = ReceiptHandle::new(expectations.clone());
+    let errs = rc
+        .verify_after_step1()
+        .expect_err("unconsumed Dutch wind in PointMassDriver must stop run");
+    assert_eq!(errs.len(), 2);
+    let msg = format_violations(&errs);
+    assert!(msg.contains("hot_wind_scheme"), "{msg}");
+    assert!(msg.contains("dutch_scaling_factor"), "{msg}");
+    assert!(msg.contains("inlist1:60"), "{msg}");
+    assert!(msg.contains("inlist1:63"), "{msg}");
+
+    // Sibling 1: wind consumer takes both with matching typed values.
+    let rc_taken = ReceiptHandle::new(expectations.clone());
+    rc_taken.take(
+        "hot_wind_scheme",
+        ReceiptValue::Str("Dutch".to_owned()),
+        "evolve_core/wind_mass_rate",
+        "crates/spyres-next-star/src/run.rs:3751",
+    );
+    rc_taken.take(
+        "dutch_scaling_factor",
+        ReceiptValue::Float(20.0),
+        "evolve_core/wind_mass_rate",
+        "crates/spyres-next-star/src/run.rs:3751",
+    );
+    assert!(rc_taken
+        .verify_after_step1()
+        .expect("matching wind receipts must pass")
+        .is_some());
+
+    // Sibling 2: wind consumer wired and explicitly waiting for a gate.
+    let rc_wait = ReceiptHandle::new(expectations);
+    rc_wait.wait(
+        "hot_wind_scheme",
+        "Teff/central-T/Ledd wind gate",
+        "evolve_core/wind_mass_rate",
+        "crates/spyres-next-star/src/run.rs:3751",
+    );
+    rc_wait.wait(
+        "dutch_scaling_factor",
+        "Teff/central-T/Ledd wind gate",
+        "evolve_core/wind_mass_rate",
+        "crates/spyres-next-star/src/run.rs:3751",
+    );
+    assert!(rc_wait
+        .verify_after_step1()
+        .expect("waiting wind receipts must pass")
+        .is_some());
+    let summary = rc_wait.summary_lines().join("\n");
+    assert!(summary.contains("waiting:"), "{summary}");
+    assert!(
+        summary.contains("Teff/central-T/Ledd wind gate"),
+        "{summary}"
+    );
+}
+
+#[test]
+fn receipts_typed_value_tolerance_and_fortran_parsing() {
+    assert_eq!(
+        ReceiptValue::parse_fortran("20d0"),
+        ReceiptValue::Float(20.0)
+    );
+    assert_eq!(
+        ReceiptValue::parse_fortran("1.5D-3"),
+        ReceiptValue::Float(1.5e-3)
+    );
+    assert_eq!(
+        ReceiptValue::parse_fortran("'Dutch'"),
+        ReceiptValue::Str("dutch".to_owned())
+    );
+    assert_eq!(
+        ReceiptValue::parse_fortran(".TRUE."),
+        ReceiptValue::Bool(true)
+    );
+    assert_eq!(ReceiptValue::parse_fortran("42"), ReceiptValue::Int(42));
+
+    let exp_f = ReceiptValue::parse_fortran("20d0");
+    assert!(exp_f.matches(&ReceiptValue::Float(20.0)));
+    assert!(exp_f.matches(&ReceiptValue::Float(20.0 * (1.0 + 1.0e-13))));
+    assert!(!exp_f.matches(&ReceiptValue::Float(20.0 * (1.0 + 1.0e-10))));
+    assert!(exp_f.matches(&ReceiptValue::Int(20)));
+    assert!(ReceiptValue::Str("dutch".to_owned())
+        .matches(&ReceiptValue::Str("DUTCH".to_owned())));
+    assert!(ReceiptValue::FloatSlice(vec![1.0, 2.0])
+        .matches_prefix(&ReceiptValue::FloatSlice(vec![1.0, 2.0, 1.0])));
+    assert!(!ReceiptValue::FloatSlice(vec![1.0, 2.0])
+        .matches_prefix(&ReceiptValue::FloatSlice(vec![1.0, 0.0, 1.0])));
+}
+
+#[test]
+fn receipts_all_six_domains_pass_when_taken_or_waiting() {
+    let mut book = ReceiptBook::new(vec![
+        Expectation {
+            group: "controls",
+            name: "hot_wind_scheme".to_owned(),
+            value: ReceiptValue::Str("dutch".to_owned()),
+            source: "inlist:10".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "controls",
+            name: "do_element_diffusion".to_owned(),
+            value: ReceiptValue::Bool(true),
+            source: "inlist:20".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "controls",
+            name: "mixing_length_alpha".to_owned(),
+            value: ReceiptValue::Float(1.8),
+            source: "inlist:30".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "star_job",
+            name: "new_rotation_flag".to_owned(),
+            value: ReceiptValue::Bool(true),
+            source: "inlist:40".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "controls",
+            name: "op_split_burn_min_t".to_owned(),
+            value: ReceiptValue::Float(1.0e8),
+            source: "inlist:50".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "star_job",
+            name: "years_for_initial_dt".to_owned(),
+            value: ReceiptValue::Float(1.0e-9),
+            source: "inlist:60".to_owned(),
+            waiting_on: None,
+        },
+    ]);
+    book.take(
+        "hot_wind_scheme",
+        ReceiptValue::Str("dutch".to_owned()),
+        "wind_mass_rate",
+        "run.rs:3751",
+    );
+    book.take(
+        "do_element_diffusion",
+        ReceiptValue::Bool(true),
+        "StarConfig::components",
+        "recipe.rs:2266",
+    );
+    book.take(
+        "mixing_length_alpha",
+        ReceiptValue::Float(1.8),
+        "StarConfig::components",
+        "recipe.rs:2205",
+    );
+    book.wait(
+        "new_rotation_flag",
+        "Lnuc_div_L_zams_limit",
+        "star_engine",
+        "run.rs:3278",
+    );
+    book.take(
+        "op_split_burn_min_t",
+        ReceiptValue::Float(1.0e8),
+        "StarConfig::components",
+        "recipe.rs:2205",
+    );
+    book.take(
+        "years_for_initial_dt",
+        ReceiptValue::Float(1.0e-9),
+        "initial_dt_for_mod",
+        "star_run.rs:2129",
+    );
+    let us = book.verify_after_step1().expect("all 6 domains ok");
+    assert!(us.is_some());
+    // Idempotent: second call returns Ok(None).
+    assert_eq!(book.verify_after_step1().expect("idempotent"), None);
+}
+
+#[test]
+fn receipts_severity_live_dangerously_and_accept_finding() {
+    let exp = vec![Expectation {
+        group: "controls",
+        name: "hot_wind_scheme".to_owned(),
+        value: ReceiptValue::Str("dutch".to_owned()),
+        source: "inlist1:60".to_owned(),
+        waiting_on: None,
+    }];
+
+    // Default: Error stops the run.
+    let rc_strict = ReceiptHandle::new(exp.clone());
+    let errs = rc_strict
+        .verify_after_step1()
+        .expect_err("default is ERROR");
+    assert_eq!(errs[0].severity, Severity::Error);
+    assert_eq!(errs[0].finding_id, FINDING_NOT_TAKEN);
+
+    // live_dangerously: downgrades bypassable Error -> WARNING in summary.
+    let rc_live = ReceiptHandle::new(exp.clone());
+    rc_live.set_live_dangerously(true);
+    assert!(rc_live.verify_after_step1().expect("bypassed").is_some());
+    let lines = rc_live.summary_lines().join("\n");
+    assert!(lines.contains("WARNING [CFG_RECEIPT_NOT_TAKEN]"), "{lines}");
+    assert!(lines.contains("live_dangerously"), "{lines}");
+
+    // accept_finding: accepts only matching finding_id.
+    let rc_acc = ReceiptHandle::new(exp);
+    rc_acc.accept_finding(FINDING_NOT_TAKEN);
+    assert!(rc_acc.verify_after_step1().expect("accepted id").is_some());
+    let acc_lines = rc_acc.summary_lines().join("\n");
+    assert!(acc_lines.contains("accepted finding_id"), "{acc_lines}");
+}
+
+#[test]
+fn receipts_fault3_accrete_total_energy_override_stops_run() {
+    use spyres_next_num::Exact;
+    use spyres_next_star::consts::YEAR;
+    use spyres_next_star::physics::EnergyForm;
+    use spyres_next_star::rowmicro::RowMicro;
+    use spyres_next_star::run::evolve;
+    use spyres_next_star::wind_mesh::WindMassRule;
+    use spyres_next_star::StarConfig;
+    use spyres_next_toy::model::zams_model;
+    use spyres_next_toy::recipe::ToyConfig;
+
+    let make_cfg = |accrete_total: bool| {
+        let mut cfg = StarConfig::new("basic.net", 0.02, 1.89);
+        cfg.energy_form = EnergyForm::LocalWork;
+        cfg.accrete_total_energy = accrete_total;
+        cfg.row_micro = RowMicro::Fresh;
+        cfg.remesh = false;
+        cfg.wind_mass_rule = WindMassRule::MesaThreeRegion;
+        cfg.eps_mdot_factor = 1.0;
+        cfg.winds.mass_change = 1.0e-9;
+        cfg.receipts = Some(ReceiptHandle::new(vec![Expectation {
+            group: "controls",
+            name: "energy_eqn_option".to_owned(),
+            value: ReceiptValue::Str("eps_grav".to_owned()),
+            source: "inlist:62".to_owned(),
+            waiting_on: None,
+        }]));
+        cfg
+    };
+    let make_start = || {
+        let toy = ToyConfig::baseline(1.5).with_resolution(2.0, 1.0);
+        let mut s = zams_model::<Exact>(&toy).expect("toy model").state;
+        s.dt = 1.0e6 * YEAR;
+        s
+    };
+
+    // Fault: accrete_total_energy forced true silently swaps eps_grav -> dedt
+    // inside accretion_form on step 1; the step-1 receipt must STOP the run.
+    let err = format!(
+        "{:?}",
+        evolve::<Exact>(&make_cfg(true), make_start(), 0.0, 2, |_, _, _| {})
+            .expect_err("forced accrete_total_energy override must stop run")
+    );
+    assert!(err.contains(FINDING_MISMATCH), "{err}");
+    assert!(err.contains("energy_eqn_option"), "{err}");
+    assert!(err.contains("eps_grav"), "{err}");
+    assert!(err.contains("dedt"), "{err}");
+
+    // Control: keeping eps_grav (accrete_total_energy = false) passes step 1.
+    let out =
+        evolve::<Exact>(&make_cfg(false), make_start(), 0.0, 1, |_, _, _| {})
+            .expect("matching eps_grav step-1 receipt must pass");
+    assert_eq!(out.steps.len(), 1);
+    assert!(!out.steps[0].form_overridden);
+}
+
+#[test]
+fn receipts_fault3_late_step_accretion_override_stops_on_onset_step() {
+    use spyres_next_num::Exact;
+    use spyres_next_star::consts::YEAR;
+    use spyres_next_star::hooks::{
+        Declaration, FinishView, StarHooks, StepEdit,
+    };
+    use spyres_next_star::physics::EnergyForm;
+    use spyres_next_star::rowmicro::RowMicro;
+    use spyres_next_star::run::evolve_hooked;
+    use spyres_next_star::wind_mesh::WindMassRule;
+    use spyres_next_star::StarConfig;
+    use spyres_next_toy::model::zams_model;
+    use spyres_next_toy::recipe::ToyConfig;
+
+    static DECL: Declaration = Declaration {
+        extras_sha256: "test",
+        controls: &[],
+        not_written: &[],
+        redo_or_retry: &[],
+        redo: &[],
+        other_hooks: &[],
+    };
+    struct TurnOnAccretion {
+        on_after: u64,
+        done: u64,
+    }
+    impl StarHooks for TurnOnAccretion {
+        fn declaration(&self) -> &Declaration {
+            &DECL
+        }
+        fn edit_step(
+            &mut self,
+            _view: &FinishView<'_>,
+        ) -> Result<StepEdit, String> {
+            self.done += 1;
+            let mut e = StepEdit::default();
+            if self.done == self.on_after {
+                e.mass_change_msun_yr = Some(1.0e-9);
+            }
+            Ok(e)
+        }
+    }
+
+    let rc = ReceiptHandle::new(vec![Expectation {
+        group: "controls",
+        name: "energy_eqn_option".to_owned(),
+        value: ReceiptValue::Str("eps_grav".to_owned()),
+        source: "inlist:62".to_owned(),
+        waiting_on: None,
+    }]);
+    let mut cfg = StarConfig::new("basic.net", 0.02, 1.89);
+    cfg.energy_form = EnergyForm::LocalWork;
+    cfg.accrete_total_energy = true;
+    cfg.external_mass_change = true;
+    cfg.row_micro = RowMicro::Fresh;
+    cfg.remesh = false;
+    cfg.wind_mass_rule = WindMassRule::MesaThreeRegion;
+    cfg.eps_mdot_factor = 1.0;
+    cfg.receipts = Some(rc.clone());
+
+    let toy = ToyConfig::baseline(1.5).with_resolution(2.0, 1.0);
+    let mut start = zams_model::<Exact>(&toy).expect("toy model").state;
+    start.dt = 1.0e6 * YEAR;
+    let m0 = start.model_number;
+    let mut hooks = TurnOnAccretion {
+        on_after: 2,
+        done: 0,
+    };
+
+    let err = format!(
+        "{:?}",
+        evolve_hooked::<Exact>(
+            &cfg,
+            start,
+            0.0,
+            5,
+            |_, _, _| {},
+            Some(&mut hooks),
+        )
+        .expect_err("late-step accretion override must stop on onset step")
+    );
+    assert!(err.contains(FINDING_MISMATCH), "{err}");
+    assert!(err.contains("energy_eqn_option"), "{err}");
+    assert!(err.contains("eps_grav"), "{err}");
+    assert!(err.contains("dedt"), "{err}");
+    assert!(
+        err.contains(&format!("model {}", m0 + 3)),
+        "expected onset model {}: {err}",
+        m0 + 3
+    );
+    assert!(err.contains("physics.rs"), "{err}");
+    assert!(
+        rc.energy_checks() >= 3,
+        "expected >= 3 per-step checks, got {}",
+        rc.energy_checks()
+    );
+}
+
+#[test]
+fn receipts_per_step_energy_check_cost_is_well_below_point_one_percent() {
+    use std::time::Instant;
+
+    let rc = ReceiptHandle::new(vec![Expectation {
+        group: "controls",
+        name: "energy_eqn_option".to_owned(),
+        value: ReceiptValue::Str("eps_grav".to_owned()),
+        source: "inlist:62".to_owned(),
+        waiting_on: None,
+    }]);
+    // Prime once so the loop measures the lock-free fast path.
+    rc.verify_step_energy_form(
+        "eps_grav",
+        1,
+        "bench",
+        "crates/spyres-next-star/tests/receipts_proofs.rs",
+    )
+    .expect("prime");
+    let iters = 100_000_u64;
+    let t0 = Instant::now();
+    for m in 2..=iters + 1 {
+        rc.verify_step_energy_form(
+            "eps_grav",
+            m,
+            "bench",
+            "crates/spyres-next-star/tests/receipts_proofs.rs",
+        )
+        .expect("fast path");
+    }
+    let elapsed_ns = t0.elapsed().as_nanos() as f64;
+    let mean_ns = elapsed_ns / (iters as f64);
+    println!("step_energy_check_ns={mean_ns:.2}");
+    assert_eq!(rc.energy_checks(), iters + 1);
+    assert!(
+        mean_ns < 500.0,
+        "expected fast-path mean < 500 ns, got {mean_ns:.2} ns"
+    );
+}
+
+#[test]
+fn receipts_class_a_op_split_waits_cool_and_takes_hot() {
+    use std::sync::Arc;
+
+    use spyres_next_net::provider::CompiledNetwork;
+    use spyres_next_net::split_burn::{NeuLoss, SplitBurnControls};
+    use spyres_next_num::{CostCounters, Exact, MathPolicy};
+    use spyres_next_star::opsplit::{OpSplit, OpSplitSettings};
+    use spyres_next_star::receipts::Claim;
+    use spyres_next_toy::model::zams_model;
+    use spyres_next_toy::recipe::ToyConfig;
+
+    let min_t = 3.0e8_f64;
+    let net =
+        Arc::new(CompiledNetwork::from_name("basic.net").expect("basic.net"));
+    let settings = OpSplitSettings {
+        min_t,
+        burn: SplitBurnControls {
+            eps: 1.0e-5,
+            odescal: 1.0e-5,
+            max_steps: 250,
+        },
+        neu: NeuLoss::Integrated {
+            norm_fraction: None,
+        },
+        mesa_fallback: true,
+    };
+    let expectations = vec![
+        Expectation {
+            group: "controls",
+            name: "op_split_burn".to_owned(),
+            value: ReceiptValue::Bool(true),
+            source: "inlist:12".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "controls",
+            name: "op_split_burn_min_t".to_owned(),
+            value: ReceiptValue::Float(min_t),
+            source: "inlist:13".to_owned(),
+            waiting_on: None,
+        },
+    ];
+
+    let rc = ReceiptHandle::new(expectations);
+    let op = OpSplit::new(settings, &net).with_receipts(Some(rc.clone()));
+    let toy = ToyConfig::baseline(1.5).with_resolution(2.0, 1.0);
+    let mut cool = zams_model::<Exact>(&toy).expect("toy model").state;
+    let max_cool_t = Exact::ln(2.0e8);
+    for lt in &mut cool.ln_t {
+        if *lt > max_cool_t {
+            *lt = max_cool_t;
+        }
+    }
+    let mut work = CostCounters::default();
+    op.burn(&mut cool, 1.0, &mut work).expect("cool burn");
+    assert!(matches!(
+        rc.claim("op_split_burn"),
+        Some(Claim::Taken {
+            value: ReceiptValue::Bool(true),
+            ..
+        })
+    ));
+    assert!(matches!(
+        rc.claim("op_split_burn_min_t"),
+        Some(Claim::Waiting { .. })
+    ));
+    assert!(rc
+        .verify_after_step1()
+        .expect("cool Waiting op_split_burn_min_t must pass")
+        .is_some());
+
+    // Subsequent hot step upgrades Waiting -> Taken with exact min_t.
+    let mut hot = cool;
+    let nz = hot.n_zones();
+    hot.ln_t[nz - 1] = Exact::ln(3.5e8);
+    op.burn(&mut hot, 1.0e-3, &mut work).expect("hot burn");
+    assert!(matches!(
+        rc.claim("op_split_burn_min_t"),
+        Some(Claim::Taken {
+            value: ReceiptValue::Float(v),
+            ..
+        }) if (v - min_t).abs() == 0.0
+    ));
+}
+
+#[test]
+fn receipts_class_b_relax_forks_book_and_standalone_wind_records() {
+    use spyres_next_num::Exact;
+    use spyres_next_star::consts::YEAR;
+    use spyres_next_star::physics::EnergyForm;
+    use spyres_next_star::receipts::Claim;
+    use spyres_next_star::relax::relax;
+    use spyres_next_star::relax_ops::RelaxNumSteps;
+    use spyres_next_star::run::{evolve, wind_mass_rate};
+    use spyres_next_star::species::Species;
+    use spyres_next_star::winds::WindScheme;
+    use spyres_next_star::StarConfig;
+    use spyres_next_toy::model::zams_model;
+    use spyres_next_toy::recipe::ToyConfig;
+
+    let expectations = vec![
+        Expectation {
+            group: "controls",
+            name: "energy_eqn_option".to_owned(),
+            value: ReceiptValue::Str("dedt".to_owned()),
+            source: "inlist:20".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "controls",
+            name: "hot_wind_scheme".to_owned(),
+            value: ReceiptValue::Str("dutch".to_owned()),
+            source: "inlist:21".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "controls",
+            name: "dutch_scaling_factor".to_owned(),
+            value: ReceiptValue::Float(0.8),
+            source: "inlist:22".to_owned(),
+            waiting_on: None,
+        },
+    ];
+    let rc = ReceiptHandle::new(expectations.clone());
+    let mut cfg = StarConfig::new("basic.net", 0.02, 1.89);
+    cfg.energy_form = EnergyForm::TotalEnergy;
+    cfg.winds.hot_wind_scheme = WindScheme::Dutch;
+    cfg.winds.dutch_scaling_factor = 0.8;
+    cfg.receipts = Some(rc.clone());
+
+    let toy = ToyConfig::baseline(1.5).with_resolution(2.0, 1.0);
+    let mut start = zams_model::<Exact>(&toy).expect("toy model").state;
+    start.dt = 1.0e3 * YEAR;
+
+    let mut op = RelaxNumSteps {
+        n: 1,
+        max_dt: 1.0e3 * YEAR,
+    };
+    let (relaxed, after_cfg) =
+        relax::<Exact>(&cfg, start.clone(), &mut op).expect("relax ok");
+    assert!(!rc.is_checked(), "relax must not finalize parent book");
+    assert_eq!(rc.override_count(), 0, "relax must not pollute parent book");
+    assert!(rc.claim("energy_eqn_option").is_none());
+    assert!(rc.claim("hot_wind_scheme").is_none());
+
+    evolve::<Exact>(&after_cfg, relaxed.final_state, 0.0, 1, |_, _, _| {})
+        .expect("evolution step 1 passes");
+    assert!(rc.is_checked());
+    assert_eq!(rc.override_count(), 0);
+    assert!(matches!(
+        rc.claim("energy_eqn_option"),
+        Some(Claim::Taken {
+            value: ReceiptValue::Str(ref s),
+            ..
+        }) if s == "dedt"
+    ));
+    assert!(matches!(
+        rc.claim("hot_wind_scheme"),
+        Some(Claim::Taken {
+            value: ReceiptValue::Str(ref s),
+            ..
+        }) if s == "dutch"
+    ));
+    assert!(matches!(
+        rc.claim("dutch_scaling_factor"),
+        Some(Claim::Taken {
+            value: ReceiptValue::Float(v),
+            ..
+        }) if (v - 0.8).abs() < 1.0e-15
+    ));
+
+    // Standalone wind_mass_rate call (as PointMassDriver does for the donor)
+    // records wind receipts directly.
+    let rc_wind = ReceiptHandle::new(vec![
+        expectations[1].clone(),
+        expectations[2].clone(),
+    ]);
+    let mut cfg_wind = StarConfig::new("basic.net", 0.02, 1.89);
+    cfg_wind.winds.hot_wind_scheme = WindScheme::Dutch;
+    cfg_wind.winds.dutch_scaling_factor = 0.8;
+    cfg_wind.receipts = Some(rc_wind.clone());
+    let sp = Species::of_net_name("basic.net").expect("basic.net species");
+    let _ = wind_mass_rate(&cfg_wind, &start, &sp).expect("wind_mass_rate");
+    assert!(rc_wind
+        .verify_after_step1()
+        .expect("standalone wind receipt passes")
+        .is_some());
+    assert!(matches!(
+        rc_wind.claim("hot_wind_scheme"),
+        Some(Claim::Taken {
+            value: ReceiptValue::Str(ref s),
+            ..
+        }) if s == "dutch"
+    ));
+    assert!(matches!(
+        rc_wind.claim("dutch_scaling_factor"),
+        Some(Claim::Taken {
+            value: ReceiptValue::Float(v),
+            ..
+        }) if (v - 0.8).abs() < 1.0e-15
+    ));
+}
+
+#[test]
+fn receipts_class_c_mass_change_and_years_for_initial_dt_before_post_dt() {
+    use spyres_next_num::Exact;
+    use spyres_next_star::consts::YEAR;
+    use spyres_next_star::init_mod::{
+        apply_start_overrides_with_receipts, LoadedModel, ModHeader,
+        StartOverrides,
+    };
+    use spyres_next_star::receipts::Claim;
+    use spyres_next_star::relax::relax;
+    use spyres_next_star::relax_ops::RelaxNumSteps;
+    use spyres_next_star::run::evolve;
+    use spyres_next_star::StarConfig;
+    use spyres_next_toy::model::zams_model;
+    use spyres_next_toy::recipe::ToyConfig;
+
+    let rc = ReceiptHandle::new(vec![
+        Expectation {
+            group: "controls",
+            name: "mass_change".to_owned(),
+            value: ReceiptValue::Float(1.0e-9),
+            source: "inlist:30".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "star_job",
+            name: "years_for_initial_dt".to_owned(),
+            value: ReceiptValue::Float(1.0e3),
+            source: "inlist:31".to_owned(),
+            waiting_on: None,
+        },
+    ]);
+    let toy = ToyConfig::baseline(1.5).with_resolution(2.0, 1.0);
+    let mut loaded = LoadedModel {
+        state: zams_model::<Exact>(&toy).expect("toy model").state,
+        header: ModHeader::default(),
+        has_mlt_vc: false,
+        cumulative_energy_error: 0.0,
+        num_retries: 0,
+        dt_next: None,
+        prev_dt: None,
+        prev_mass_g: None,
+        prev_n_shells: None,
+    };
+    let ov = StartOverrides {
+        set_initial_dt_yr: Some(1.0e3),
+        ..StartOverrides::default()
+    };
+    apply_start_overrides_with_receipts(&mut loaded, &ov, Some(&rc));
+
+    // Simulate relax_mass::post_dt scaling state.dt down by 0.1 before evolve.
+    loaded.state.dt = 1.0e2 * YEAR;
+
+    let mut cfg = StarConfig::new("basic.net", 0.02, 1.89);
+    cfg.winds.mass_change = 1.0e-9;
+    cfg.receipts = Some(rc.clone());
+
+    let mut op = RelaxNumSteps {
+        n: 1,
+        max_dt: 1.0e2 * YEAR,
+    };
+    let (relaxed, after_cfg) =
+        relax::<Exact>(&cfg, loaded.state, &mut op).expect("relax ok");
+    assert!(!rc.is_checked());
+    assert_eq!(rc.override_count(), 0);
+    assert!(rc.claim("mass_change").is_none());
+    assert!(matches!(
+        rc.claim("years_for_initial_dt"),
+        Some(Claim::Taken {
+            value: ReceiptValue::Float(v),
+            ..
+        }) if (v - 1.0e3).abs() == 0.0
+    ));
+
+    evolve::<Exact>(&after_cfg, relaxed.final_state, 0.0, 1, |_, _, _| {})
+        .expect("evolution step 1 passes");
+    assert!(rc.is_checked());
+    assert!(matches!(
+        rc.claim("mass_change"),
+        Some(Claim::Taken {
+            value: ReceiptValue::Float(v),
+            ..
+        }) if (v - 1.0e-9).abs() == 0.0
+    ));
+    assert!(matches!(
+        rc.claim("years_for_initial_dt"),
+        Some(Claim::Taken {
+            value: ReceiptValue::Float(v),
+            ..
+        }) if (v - 1.0e3).abs() == 0.0
+    ));
+}
+
+#[test]
+fn receipts_class_d_relax_overrides_tdc_to_cox_while_evolution_keeps_tdc() {
+    use spyres_next_num::Exact;
+    use spyres_next_star::consts::YEAR;
+    use spyres_next_star::mlt::MltOption;
+    use spyres_next_star::receipts::Claim;
+    use spyres_next_star::relax::relax;
+    use spyres_next_star::relax_ops::RelaxNumSteps;
+    use spyres_next_star::run::evolve;
+    use spyres_next_star::tdc::TdcControls;
+    use spyres_next_star::StarConfig;
+    use spyres_next_toy::model::zams_model;
+    use spyres_next_toy::recipe::ToyConfig;
+
+    let rc = ReceiptHandle::new(vec![Expectation {
+        group: "controls",
+        name: "mlt_option".to_owned(),
+        value: ReceiptValue::Str("tdc".to_owned()),
+        source: "inlist:40".to_owned(),
+        waiting_on: None,
+    }]);
+    let mut cfg = StarConfig::new("basic.net", 0.02, 1.89);
+    cfg.conv.option = MltOption::Tdc(TdcControls::mesa(cfg.conv.alpha));
+    cfg.receipts = Some(rc.clone());
+
+    let toy = ToyConfig::baseline(1.5).with_resolution(2.0, 1.0);
+    let mut start = zams_model::<Exact>(&toy).expect("toy model").state;
+    start.dt = 1.0e3 * YEAR;
+
+    let mut op = RelaxNumSteps {
+        n: 1,
+        max_dt: 1.0e3 * YEAR,
+    };
+    let (relaxed, after_cfg) =
+        relax::<Exact>(&cfg, start, &mut op).expect("relax ok");
+    assert!(relaxed
+        .swapped
+        .iter()
+        .any(|s| s.contains("MLT_option TDC -> Cox")));
+    assert!(!rc.is_checked());
+    assert_eq!(rc.override_count(), 0);
+    assert!(matches!(after_cfg.conv.option, MltOption::Tdc(_)));
+
+    evolve::<Exact>(&after_cfg, relaxed.final_state, 0.0, 1, |_, _, _| {})
+        .expect("evolution step 1 keeps TDC and passes");
+    assert!(rc.is_checked());
+    assert_eq!(rc.override_count(), 0);
+    assert!(matches!(
+        rc.claim("mlt_option"),
+        Some(Claim::Taken {
+            value: ReceiptValue::Str(ref s),
+            ..
+        }) if s == "tdc"
+    ));
+}
+
+#[test]
+fn receipts_negative_truly_dropped_settings_still_stop_run() {
+    use spyres_next_num::Exact;
+    use spyres_next_star::consts::YEAR;
+    use spyres_next_star::mlt::MltOption;
+    use spyres_next_star::run::evolve;
+    use spyres_next_star::StarConfig;
+    use spyres_next_toy::model::zams_model;
+    use spyres_next_toy::recipe::ToyConfig;
+
+    let start = || {
+        let toy = ToyConfig::baseline(1.5).with_resolution(2.0, 1.0);
+        let mut s = zams_model::<Exact>(&toy).expect("toy model").state;
+        s.dt = 1.0e3 * YEAR;
+        s
+    };
+
+    // 1. Expected op_split_burn_min_t dropped with op_split = None.
+    let mut cfg_split = StarConfig::new("basic.net", 0.02, 1.89);
+    cfg_split.receipts = Some(ReceiptHandle::new(vec![Expectation {
+        group: "controls",
+        name: "op_split_burn_min_t".to_owned(),
+        value: ReceiptValue::Float(3.0e8),
+        source: "inlist:50".to_owned(),
+        waiting_on: None,
+    }]));
+    let err_split = format!(
+        "{:?}",
+        evolve::<Exact>(&cfg_split, start(), 0.0, 1, |_, _, _| {})
+            .expect_err("dropped op_split_burn_min_t must stop run")
+    );
+    assert!(err_split.contains(FINDING_NOT_TAKEN), "{err_split}");
+    assert!(err_split.contains("op_split_burn_min_t"), "{err_split}");
+
+    // 2. Expected mlt_option='tdc' forced to Cox without override.
+    let mut cfg_mlt = StarConfig::new("basic.net", 0.02, 1.89);
+    cfg_mlt.conv.option = MltOption::Cox;
+    cfg_mlt.receipts = Some(ReceiptHandle::new(vec![Expectation {
+        group: "controls",
+        name: "mlt_option".to_owned(),
+        value: ReceiptValue::Str("tdc".to_owned()),
+        source: "inlist:51".to_owned(),
+        waiting_on: None,
+    }]));
+    let err_mlt = format!(
+        "{:?}",
+        evolve::<Exact>(&cfg_mlt, start(), 0.0, 1, |_, _, _| {})
+            .expect_err("unrecorded tdc -> cox must stop run")
+    );
+    assert!(err_mlt.contains(FINDING_MISMATCH), "{err_mlt}");
+    assert!(err_mlt.contains("mlt_option"), "{err_mlt}");
+
+    // 3. Expected mass_change=1e-9 with winds.mass_change=0.0.
+    let mut cfg_mc = StarConfig::new("basic.net", 0.02, 1.89);
+    cfg_mc.winds.mass_change = 0.0;
+    cfg_mc.receipts = Some(ReceiptHandle::new(vec![Expectation {
+        group: "controls",
+        name: "mass_change".to_owned(),
+        value: ReceiptValue::Float(1.0e-9),
+        source: "inlist:52".to_owned(),
+        waiting_on: None,
+    }]));
+    let err_mc = format!(
+        "{:?}",
+        evolve::<Exact>(&cfg_mc, start(), 0.0, 1, |_, _, _| {})
+            .expect_err("dropped mass_change must stop run")
+    );
+    assert!(err_mc.contains(FINDING_NOT_TAKEN), "{err_mc}");
+    assert!(err_mc.contains("mass_change"), "{err_mc}");
+}

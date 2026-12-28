@@ -39,14 +39,15 @@ pub use adipls::{
 };
 pub use controls_ext::{extract_constraints, extract_params, param_set_eq};
 pub use driver::{
-    astero_max_years_for_timestep, check_sigmas_limits,
-    evaluate_sample_with_radial_limit, evaluate_search_limits, run_astero_case,
+    astero_max_years_for_timestep, check_astero_intake, check_sigmas_limits,
+    evaluate_sample_with_radial_limit, evaluate_search_limits,
+    prepare_astero_trial_config, run_astero_case, run_astero_case_with_policy,
     run_from_file_case, run_newuoa_case, run_scan_grid_case, run_simplex_case,
     run_use_first_values_case, validate_param_names,
     validate_supported_controls, verify_astero_extras, verify_expected_mode,
-    write_astero_intake, AsteroExtrasDeclaration, AsteroRunOptions,
-    AsteroRunReport, AsteroStepHooks, FreqCheckResult, FreqCheckSpec,
-    OscillationBackend, StepCheckOutcome,
+    write_astero_intake, write_astero_run_txt, AsteroExtrasDeclaration,
+    AsteroRunOptions, AsteroRunReport, AsteroStepHooks, AsteroTrialConfigPrep,
+    FreqCheckResult, FreqCheckSpec, OscillationBackend, StepCheckOutcome,
 };
 pub use gyre::{
     build_gyre_model_120, build_gyre_model_for_star,
