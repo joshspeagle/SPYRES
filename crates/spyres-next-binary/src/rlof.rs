@@ -17,6 +17,18 @@ use spyres_next_engine::state::{Derived, State};
 use crate::ritter::DonorSurfaceState;
 use crate::{require_positive, BinaryKernelError};
 
+/// Implicit mass-transfer scheme selector (`&binary_controls::mdot_scheme`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MdotScheme {
+    /// Optically thin Ritter (1988) scheme (`"Ritter"`, MESA default).
+    #[default]
+    Ritter,
+    /// Implicit Roche-lobe radius constraint (`"roche_lobe"`).
+    RocheLobe,
+    /// Optically thin + thick Kolb & Ritter (1990) scheme (`"Kolb"`).
+    Kolb,
+}
+
 /// Bracketed root-finding strategy matching `&binary_controls::solver_type`
 /// (`binary/private/binary_mdot.f90:342-354`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -74,6 +86,11 @@ pub struct RlofControls {
     /// Upper cap on `|mdot|` (`max_implicit_abs_mdot`, `Msun yr^-1`, default
     /// `1e99`).
     pub max_implicit_abs_mdot_msun_yr: f64,
+    /// Implicit mass-transfer scheme (`mdot_scheme`, default `Ritter`).
+    pub mdot_scheme: MdotScheme,
+    /// Detachment floor for `"roche_lobe"` (`roche_min_mdot`, `Msun yr^-1`,
+    /// default `1e-16`).
+    pub roche_min_mdot_msun_yr: f64,
 }
 
 impl Default for RlofControls {
@@ -93,6 +110,8 @@ impl Default for RlofControls {
             starting_mdot_msun_yr: 1.0e-12,
             min_mdot_for_implicit_msun_yr: 1.0e-16,
             max_implicit_abs_mdot_msun_yr: 1.0e99,
+            mdot_scheme: MdotScheme::Ritter,
+            roche_min_mdot_msun_yr: 1.0e-16,
         }
     }
 }
@@ -278,6 +297,69 @@ impl ImplicitRitterSolver {
                 .min(self.controls.change_factor_increase * self.change_factor);
         }
 
+        ImplicitAction::Redo(new_mdot)
+    }
+
+    /// Evaluates one completed try for `mdot_scheme = "roche_lobe"` matching
+    /// MESA `26.4.1` (`binary/private/binary_mdot.f90:102-112, 252-261`).
+    ///
+    /// Uses `f = 2 * (rl_relative_gap_donor + 0.5 * implicit_scheme_tolerance)`
+    /// so converged solutions satisfy `-tol < (R - R_L) / R_L < 0`.
+    #[allow(clippy::float_cmp)]
+    pub fn evaluate_roche_lobe_try(
+        &mut self,
+        current_mdot: f64,
+        rl_relative_gap_donor: f64,
+    ) -> ImplicitAction {
+        let mut new_mdot = current_mdot;
+        self.num_tries += 1;
+        if !rl_relative_gap_donor.is_finite() {
+            return ImplicitAction::Retry;
+        }
+        let tol = self.controls.implicit_scheme_tolerance;
+        let f = (rl_relative_gap_donor + 0.5 * tol) * 2.0;
+        if f < 0.0 && current_mdot.abs() == 0.0 {
+            return ImplicitAction::Accept(0.0);
+        }
+        if f.abs() <= tol {
+            return ImplicitAction::Accept(new_mdot);
+        }
+        if self.num_tries > self.controls.max_tries_to_achieve {
+            return ImplicitAction::Retry;
+        }
+
+        new_mdot = self.pick_next_mdot(f, current_mdot);
+        let roche_min = self.controls.roche_min_mdot_msun_yr * MSUN / SECYER;
+        if -new_mdot < roche_min && f < 0.0 {
+            return ImplicitAction::Accept(0.0);
+        }
+        let max_abs =
+            self.controls.max_implicit_abs_mdot_msun_yr * MSUN / SECYER;
+        if current_mdot == -max_abs && current_mdot > new_mdot {
+            return ImplicitAction::Accept(-max_abs);
+        }
+        if -new_mdot > max_abs {
+            new_mdot = -max_abs;
+        }
+        if self.have_hi && self.have_lo {
+            let min_mag = self.mdot_hi.abs().min(self.mdot_lo.abs());
+            if (self.mdot_hi - self.mdot_lo).abs()
+                < self.controls.implicit_scheme_tiny_factor * min_mag
+            {
+                return ImplicitAction::Accept(current_mdot);
+            }
+        }
+        let boost_every = self.controls.num_tries_for_increase_change_factor;
+        if boost_every > 0
+            && self.controls.change_factor_increase > 1.0
+            && !(self.have_lo && self.have_hi)
+            && self.num_tries.is_multiple_of(boost_every)
+        {
+            self.change_factor = self
+                .controls
+                .max_change_factor
+                .min(self.controls.change_factor_increase * self.change_factor);
+        }
         ImplicitAction::Redo(new_mdot)
     }
 

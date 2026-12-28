@@ -23,9 +23,28 @@ fn parse_args_defaults_to_mesa_limits_and_rlof() {
     let opts = parse_args(&args).expect("parse_args");
     assert!(opts.mesa_limits);
     assert!(opts.do_rlof);
+    assert!(!opts.stop_on_rlo);
+    assert!(opts.max_sep_err.is_none());
     assert_eq!(opts.max_models, 2000);
     assert!((opts.eps_mdot_factor - 1.0).abs() <= 1.0e-15);
     assert!((opts.varcontrol_target - 1.0e-3).abs() <= 1.0e-15);
+}
+
+#[test]
+fn parse_args_accepts_stop_on_rlo_and_max_sep_err() {
+    let args = vec![
+        "--inlist".to_owned(),
+        "inlist".to_owned(),
+        "--out".to_owned(),
+        "out".to_owned(),
+        "--stop-on-rlo".to_owned(),
+        "--max-sep-err".to_owned(),
+        "1e-2".to_owned(),
+    ];
+    let opts = parse_args(&args).expect("parse_args");
+    assert!(opts.inlist_mode);
+    assert!(opts.stop_on_rlo);
+    assert_eq!(opts.max_sep_err, Some(1.0e-2));
 }
 
 fn required_zams_path(what: &str) -> Option<PathBuf> {

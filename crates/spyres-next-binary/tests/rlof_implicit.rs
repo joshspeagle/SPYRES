@@ -642,3 +642,212 @@ fn mb_off_transition_resets_change_factor_to_max() {
         ctrl_donor_only.rlof.max_change_factor,
     );
 }
+
+fn engine_state_bits(e: &StarEngine) -> Vec<u64> {
+    let s = e.state();
+    let mut out = Vec::new();
+    for v in [&s.dm, &s.ln_rho, &s.ln_t, &s.ln_r, &s.lum] {
+        out.extend(v.iter().map(|x| x.to_bits()));
+    }
+    for sp in 0..s.x.n_species() {
+        out.extend(s.x.species(sp).iter().map(|x| x.to_bits()));
+    }
+    out.push(s.age.to_bits());
+    out.push(s.dt.to_bits());
+    out.push(s.model_number);
+    for f in &s.fields {
+        out.extend(f.values.iter().map(|x| x.to_bits()));
+    }
+    out
+}
+
+#[test]
+fn snapshot_and_restore_repeats_rlof_step_bit_for_bit() {
+    use spyres_next_engine::engine::{Prepared, TryResult, TryVerdict};
+    use spyres_next_engine::mesh::MassRate;
+
+    let dt_yr = 1.0e5;
+    let dt_s = dt_yr * SECYER;
+    let (mut eng, _, _) = make_rlof_star(1.5, dt_yr);
+    let snap = eng.snapshot();
+
+    let run_with_mdot = |e: &mut StarEngine,
+                         mdot_msun_yr: f64|
+     -> (Vec<u64>, Vec<u64>) {
+        let mut plan = match e.prepare_step_at_most(dt_s).expect("prepare") {
+            Prepared::Ready(p) => p,
+            Prepared::Terminated { reason } => {
+                panic!("unexpected termination: {reason}")
+            }
+        };
+        let mdot_g_s = mdot_msun_yr * MSUN / SECYER;
+        let xa = removed_surface_x(e.state(), (-mdot_g_s) * dt_s);
+        e.set_mass_rate(Some(MassRate {
+            mdot: mdot_g_s,
+            accreted_x: xa,
+            accreted_j: 0.0,
+        }))
+        .expect("set_mass_rate");
+        let verdict = match e.try_step(&mut plan).expect("try_step") {
+            TryResult::Finished(terms) => {
+                e.assess_try(&mut plan, &terms).expect("assess_try")
+            }
+            TryResult::Retry { dt, cause } => {
+                panic!("unexpected retry at dt={dt:e}: {cause:?}")
+            }
+        };
+        let TryVerdict::Accept(acc) = verdict else {
+            panic!("expected Accept on trial mdot={mdot_msun_yr:e}");
+        };
+        e.commit(plan, acc).expect("commit");
+        let ln_p_bits = e
+            .derived()
+            .eos
+            .ln_p
+            .val
+            .iter()
+            .map(|x| x.to_bits())
+            .collect();
+        (engine_state_bits(e), ln_p_bits)
+    };
+
+    // Pass 1: trial mdot_a
+    let (state_a1, lnp_a1) = run_with_mdot(&mut eng, -1.0e-9);
+    // Restore and run with a different trial mdot_b (must differ!)
+    eng.restore(&snap).expect("restore before mdot_b");
+    let (state_b, _lnp_b) = run_with_mdot(&mut eng, -5.0e-8);
+    assert_ne!(
+        state_a1, state_b,
+        "distinct trial mdot values must produce distinct stellar states"
+    );
+    // Restore and repeat mdot_a (must match pass 1 bit for bit!)
+    eng.restore(&snap).expect("restore before repeat mdot_a");
+    let (state_a2, lnp_a2) = run_with_mdot(&mut eng, -1.0e-9);
+    assert_eq!(
+        state_a1, state_a2,
+        "restored star must repeat mdot step bit for bit (state)"
+    );
+    assert_eq!(
+        lnp_a1, lnp_a2,
+        "restored star must repeat mdot step bit for bit (derived ln_p)"
+    );
+}
+
+#[test]
+fn point_mass_driver_evolves_with_snapshot_redo_and_edd_cap() {
+    use spyres_next_binary::driver::PointMassDriver;
+
+    let dt_yr = 1.0e6;
+    let (s1, sp1, _) = make_rlof_star(1.5, dt_yr);
+    let m1_0 = star_mass(&s1);
+    let m2_0 = 10.0 * MSUN;
+
+    // Probe post-step radius to start near grazing Roche-lobe overflow.
+    let (mut probe1, _, _) = make_rlof_star(1.5, dt_yr);
+    probe1.step().expect("probe1 step");
+    let r1_post = exp(probe1.state().ln_r[0]);
+    let q_rl1 = eval_rlobe(m1_0, m2_0, 1.0).expect("rlobe/a");
+    let a_init = (r1_post / q_rl1) * 0.9999;
+
+    let mut ctrl = BinaryControls {
+        do_rlof: true,
+        do_jdot_gr: false,
+        do_jdot_mb: false,
+        do_jdot_ml: true,
+        mass_transfer_alpha: 0.2,
+        mass_transfer_beta: 0.1,
+        mass_transfer_delta: 0.0,
+        mass_transfer_gamma: 0.0,
+        limit_retention_by_mdot_edd: true,
+        // Force a tiny explicit Eddington cap to exercise excess loss routing.
+        use_this_for_mdot_edd_msun_yr: 1.0e-12,
+        max_dt_s: dt_yr * SECYER,
+        ..BinaryControls::default()
+    };
+    ctrl.rlof = RlofControls {
+        implicit_scheme_tolerance: 1.0e-2,
+        max_tries_to_achieve: 25,
+        starting_mdot_msun_yr: 1.0e-12,
+        min_mdot_for_implicit_msun_yr: 1.0e-20,
+        ..RlofControls::default()
+    };
+
+    let mut drv = PointMassDriver::new(
+        s1,
+        s_conv(),
+        sp1,
+        m2_0,
+        None,
+        Some(a_init),
+        0.0,
+        ctrl,
+    )
+    .expect("PointMassDriver");
+    let rec = match drv.step().expect("point-mass RLOF step") {
+        BinaryOutcome::Accepted(r) => r,
+        BinaryOutcome::Terminated { reason, .. } => {
+            panic!("unexpected termination: {reason}")
+        }
+    };
+    assert!(rec.mtransfer_rate < 0.0);
+    assert!(rec.redos >= 1, "expected snapshot/restore redo iterations");
+    assert!(
+        drv.state.jdot_ml < 0.0,
+        "expected non-conservative jdot_ml < 0"
+    );
+    assert!(drv.state.m[0] < m1_0, "donor must lose mass");
+    assert!(drv.state.m[1] >= m2_0, "point mass cannot lose mass");
+    let max_acc = 1.0e-12 * MSUN / SECYER * rec.dt;
+    // `m2_0 = 10 * MSUN` has 1 ULP ~ 2.2e-14 Msun (~2.2e-8 * max_acc), so add
+    // absolute float64 addition rounding slack relative to `m2_0`.
+    assert!(
+        (drv.state.m[1] - m2_0) <= max_acc + 4.0 * m2_0 * f64::EPSILON,
+        "accretor gain must respect Eddington cap"
+    );
+}
+
+#[test]
+fn point_mass_driver_explicit_mdot_runs_with_zero_redos() {
+    use spyres_next_binary::driver::PointMassDriver;
+
+    let dt_yr = 1.0e5;
+    let (s1, sp1, _) = make_rlof_star(1.5, dt_yr);
+    let m1_0 = star_mass(&s1);
+    let m2_0 = 10.0 * MSUN;
+    let q_rl1 = eval_rlobe(m1_0, m2_0, 1.0).expect("rlobe/a");
+    let r1_0 = exp(s1.state().ln_r[0]);
+    let a_init = (r1_0 / q_rl1) * 1.01;
+
+    let mut ctrl = BinaryControls {
+        do_rlof: true,
+        do_jdot_gr: false,
+        do_jdot_mb: false,
+        do_jdot_ml: true,
+        max_dt_s: dt_yr * SECYER,
+        ..BinaryControls::default()
+    };
+    ctrl.rlof = RlofControls {
+        max_tries_to_achieve: 0,
+        ..RlofControls::default()
+    };
+
+    let mut drv = PointMassDriver::new(
+        s1,
+        s_conv(),
+        sp1,
+        m2_0,
+        None,
+        Some(a_init),
+        0.0,
+        ctrl,
+    )
+    .expect("PointMassDriver explicit");
+    let rec = match drv.step().expect("explicit step") {
+        BinaryOutcome::Accepted(r) => r,
+        BinaryOutcome::Terminated { reason, .. } => {
+            panic!("unexpected termination: {reason}")
+        }
+    };
+    assert_eq!(rec.redos, 0, "max_tries_to_achieve == 0 must do zero redos");
+    assert!(rec.mtransfer_rate.is_finite() && rec.mtransfer_rate <= 0.0);
+}

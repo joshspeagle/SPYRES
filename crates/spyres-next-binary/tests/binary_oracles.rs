@@ -146,8 +146,8 @@ fn oracle_orbit_and_roche_lobe_match_frozen_bits() {
                 ref_orbit::eval_rl_relative_gap(r, rl, ecc),
             );
         }
-        let p = next::period_from_separation(m1, m2, sep)
-            .expect("valid period");
+        let p =
+            next::period_from_separation(m1, m2, sep).expect("valid period");
         assert_bits_eq(
             "period_from_separation",
             p,
@@ -715,8 +715,8 @@ fn closed_form_kepler_and_peters_gr() {
             .expect("valid separation_from_j_orb");
         assert_rel_close("Kepler J(a) round-trip", sep_from_j, sep, tol);
 
-        let p = next::period_from_separation(m1, m2, sep)
-            .expect("valid period");
+        let p =
+            next::period_from_separation(m1, m2, sep).expect("valid period");
         let sep_from_p = next::separation_from_period(m1, m2, p)
             .expect("valid separation_from_period");
         assert_rel_close("Kepler P(a) round-trip", sep_from_p, sep, tol);
@@ -744,6 +744,582 @@ fn closed_form_kepler_and_peters_gr() {
         let a3 = sep * sep * sep;
         let da_dt = -(64.0 / 5.0) * g3 * m1 * m2 * (m1 + m2) / (c5 * a3);
         let jdot_peters = 0.5 * (j_orb / sep) * da_dt;
-        assert_rel_close("Peters (1964) circular jdot_gr", got, jdot_peters, tol);
+        assert_rel_close(
+            "Peters (1964) circular jdot_gr",
+            got,
+            jdot_peters,
+            tol,
+        );
     }
+}
+
+#[test]
+fn orbit_jdot_ml_matches_tauris_vanden_heuvel_2003_analytic() {
+    let m0 = [1.0 * MSUN, 1.4 * MSUN];
+    let a0_rsun = 2.75;
+    let a0_cm = a0_rsun * RSUN;
+    let alpha = 0.4;
+    let beta = 0.4;
+    let delta = 0.19;
+    let gamma = 2.0;
+    let eps = 1.0 - alpha - beta - delta;
+
+    let mut st = next::BinaryState::from_separation(m0, [0.0, 0.0], a0_cm, 0.0)
+        .expect("from_separation");
+    let mut ctrl = next::BinaryControls {
+        do_jdot_gr: false,
+        do_jdot_mb: false,
+        do_jdot_ml: true,
+        do_jdot_ls: false,
+        mass_transfer_alpha: alpha,
+        mass_transfer_beta: beta,
+        mass_transfer_delta: delta,
+        mass_transfer_gamma: gamma,
+        is_point_mass_companion: true,
+        ignore_hard_limits_this_step: true,
+        ..next::BinaryControls::default()
+    };
+    ctrl.timestep.fj_hard = -1.0;
+    ctrl.timestep.fa_hard = -1.0;
+    ctrl.timestep.fdm_hard = -1.0;
+
+    let mdot_g_s = -1.0e-7 * MSUN / SECYER;
+    let dt_s = 1.0e3 * SECYER;
+    let q0 = m0[0] / m0[1];
+    let mut max_err = 0.0_f64;
+
+    for _ in 0..200 {
+        let m_new =
+            [st.m[0] + mdot_g_s * dt_s, st.m[1] - mdot_g_s * eps * dt_s];
+        let inp = next::DetachedOrbitInputs {
+            m_new,
+            r_new: [0.0, 0.0],
+            qconv_core: [0.0, 0.0],
+            qconv_env: [0.0, 0.0],
+            env_mass_msun: [m_new[0] / MSUN, m_new[1] / MSUN],
+            dt: dt_s,
+        };
+        let next::DetachedOrbitStep::Advanced(adv) =
+            next::advance_orbit_step_with_rates(
+                &st, &inp, &ctrl, mdot_g_s, None, None, true,
+            )
+            .expect("jdot_ml step")
+        else {
+            panic!("unexpected negative J");
+        };
+        st = adv.next;
+        assert_eq!(st.jdot_gr, 0.0);
+        assert_eq!(st.jdot_mb, 0.0);
+        assert!(st.jdot_ml < 0.0);
+        let a_exp = next::tauris_vanden_heuvel_2003_separation(
+            a0_rsun,
+            q0,
+            st.m[0] / st.m[1],
+            alpha,
+            beta,
+            delta,
+            gamma,
+        )
+        .expect("tvdh analytic");
+        let err = ((a_exp - st.separation / RSUN) / a_exp).abs();
+        max_err = max_err.max(err);
+    }
+    assert!(
+        max_err < 1.0e-4,
+        "jdot_ml max relative error vs Tauris & van den Heuvel (2003) eq. 16.20: {max_err:.3e}"
+    );
+}
+
+#[test]
+fn orbit_jdot_gr_matches_peters_1964_analytic() {
+    let m0 = [0.5 * MSUN, 0.8 * MSUN];
+    let a0_cm = 2.0 * RSUN;
+    let mut st = next::BinaryState::from_separation(m0, [0.0, 0.0], a0_cm, 0.0)
+        .expect("from_separation");
+    let mut ctrl = next::BinaryControls {
+        do_jdot_gr: true,
+        do_jdot_mb: false,
+        do_jdot_ml: true,
+        do_jdot_ls: false,
+        is_point_mass_companion: true,
+        ignore_hard_limits_this_step: true,
+        ..next::BinaryControls::default()
+    };
+    ctrl.timestep.fj_hard = -1.0;
+    ctrl.timestep.fa_hard = -1.0;
+
+    let dt_s = 1.0e6 * SECYER;
+    let inp = next::DetachedOrbitInputs {
+        m_new: m0,
+        r_new: [0.0, 0.0],
+        qconv_core: [0.0, 0.0],
+        qconv_env: [0.0, 0.0],
+        env_mass_msun: [m0[0] / MSUN, m0[1] / MSUN],
+        dt: dt_s,
+    };
+    let mut max_err = 0.0_f64;
+    for _ in 0..100 {
+        let next::DetachedOrbitStep::Advanced(adv) =
+            next::advance_orbit_step_with_rates(
+                &st, &inp, &ctrl, 0.0, None, None, true,
+            )
+            .expect("jdot_gr step")
+        else {
+            panic!("unexpected negative J");
+        };
+        st = adv.next;
+        assert_eq!(st.jdot_mb, 0.0);
+        assert_eq!(st.jdot_ml, 0.0);
+        assert!(st.jdot_gr < 0.0);
+        let a_exp_cm =
+            next::peters_1964_separation_cm(a0_cm, m0[0], m0[1], st.age)
+                .expect("peters analytic");
+        let err = ((a_exp_cm - st.separation) / a_exp_cm).abs();
+        max_err = max_err.max(err);
+    }
+    assert!(
+        max_err < 1.0e-6,
+        "jdot_gr max relative error vs Peters (1964): {max_err:.3e}"
+    );
+}
+
+#[test]
+fn orbit_jdot_ls_conserves_total_angular_momentum() {
+    let m0 = [1.0 * MSUN, 0.8 * MSUN];
+    let p0_s = 86_400.0;
+    let mut st = next::BinaryState::from_period(m0, [0.0, 0.0], p0_s, 0.0)
+        .expect("from_period");
+    let j0 = st.angular_momentum_j;
+    let mut ctrl = next::BinaryControls {
+        do_jdot_gr: false,
+        do_jdot_mb: false,
+        do_jdot_ml: false,
+        do_jdot_ls: true,
+        is_point_mass_companion: true,
+        ignore_hard_limits_this_step: true,
+        ..next::BinaryControls::default()
+    };
+    ctrl.timestep.fj_hard = -1.0;
+    ctrl.timestep.fa_hard = -1.0;
+
+    let dt_s = 1.0e4 * SECYER;
+    let mut s_spin = 0.0_f64;
+    let ds = 1.0e48;
+    let inp = next::DetachedOrbitInputs {
+        m_new: m0,
+        r_new: [0.0, 0.0],
+        qconv_core: [0.0, 0.0],
+        qconv_env: [0.0, 0.0],
+        env_mass_msun: [m0[0] / MSUN, m0[1] / MSUN],
+        dt: dt_s,
+    };
+    for step in 0..20 {
+        let s_new = s_spin + ds;
+        let ls = next::SpinOrbitState {
+            doing_first_model_of_run: step == 0,
+            point_mass_i: 2,
+            model_twins_flag: false,
+            donor: next::SpinOrbitComponent {
+                s_old: s_spin,
+                s_new,
+                mstar_dot: 0.0,
+                am_removed: 0.0,
+                mdot_system_wind: 0.0,
+            },
+            accretor: next::SpinOrbitComponent {
+                s_old: 0.0,
+                s_new: 0.0,
+                mstar_dot: 0.0,
+                am_removed: 0.0,
+                mdot_system_wind: 0.0,
+            },
+            dt: dt_s,
+        };
+        let next::DetachedOrbitStep::Advanced(adv) =
+            next::advance_orbit_step_with_rates(
+                &st,
+                &inp,
+                &ctrl,
+                0.0,
+                None,
+                Some(ls),
+                true,
+            )
+            .expect("jdot_ls step")
+        else {
+            panic!("unexpected negative J");
+        };
+        st = adv.next;
+        if step > 0 {
+            s_spin = s_new;
+        }
+        assert_rel_close(
+            "J_orb + S_1 conservation",
+            st.angular_momentum_j + s_spin,
+            j0,
+            1.0e-14,
+        );
+    }
+
+    // Verify from_separation round-trips from_period cleanly.
+    let st_sep =
+        next::BinaryState::from_separation(m0, [0.0, 0.0], st.separation, 0.0)
+            .expect("from_separation");
+    assert_rel_close(
+        "from_separation period round-trip",
+        st_sep.period,
+        st.period,
+        1.0e-14,
+    );
+}
+
+#[test]
+fn eval_mdot_edd_matches_frozen_spyres_binary_bits() {
+    use spyres_binary::physics::edd_wind as ref_edd;
+
+    let m_bh = 10.0 * MSUN;
+    let kappa_surf = 0.34;
+    let surface_h1 = 0.70;
+
+    // 1. Electron-scattering default (`use_es_opacity_for_mdot_edd = true`).
+    let p_es = next::EddingtonParams {
+        m_accretor: m_bh,
+        eq_initial_bh_mass: m_bh,
+        kappa_surf,
+        surface_h1,
+        use_es_opacity_for_mdot_edd: true,
+        use_this_for_mdot_edd_eta: -1.0,
+        use_this_for_mdot_edd_msun_yr: -1.0,
+    };
+    let got_es = next::eval_mdot_edd(&p_es).expect("eval_mdot_edd es");
+    let (want_mdot_es, want_eta_es) = ref_edd::eval_mdot_edd_with_overrides(
+        m_bh, m_bh, kappa_surf, -1.0, -1.0,
+    );
+    assert_bits_eq("mdot_edd eta", got_es.eta, want_eta_es);
+    // Reference `eval_mdot_edd_with_overrides` uses kappa_surf; verify exact
+    // match on the kappa branch and closed-form ratio on the es branch.
+    let p_kap = next::EddingtonParams {
+        use_es_opacity_for_mdot_edd: false,
+        ..p_es
+    };
+    let got_kap = next::eval_mdot_edd(&p_kap).expect("eval_mdot_edd kappa");
+    assert_bits_eq("mdot_edd kappa", got_kap.mdot_edd, want_mdot_es);
+    assert_bits_eq("mdot_edd kappa eta", got_kap.eta, want_eta_es);
+    assert_rel_close(
+        "mdot_edd es vs kappa scaling",
+        got_es.mdot_edd * (0.2 * (1.0 + surface_h1)),
+        got_kap.mdot_edd * kappa_surf,
+        1.0e-14,
+    );
+
+    // 2. Cap accretion rate at Eddington limit and route excess to accretor loss.
+    let mdot_try = -5.0 * got_es.mdot_edd;
+    let eps = 0.8;
+    let (comp_a, excess_a) =
+        next::cap_accretion_rate_by_edd(mdot_try, eps, true, got_es.mdot_edd);
+    assert_bits_eq("capped comp_mdot_a", comp_a, got_es.mdot_edd);
+    assert_rel_close(
+        "capped excess_a",
+        excess_a,
+        mdot_try * eps + got_es.mdot_edd,
+        1.0e-15,
+    );
+    let (uncapped_a, uncapped_ex) =
+        next::cap_accretion_rate_by_edd(mdot_try, eps, false, got_es.mdot_edd);
+    assert_bits_eq("uncapped comp_mdot_a", uncapped_a, -(mdot_try * eps));
+    assert_eq!(uncapped_ex, 0.0);
+}
+
+#[test]
+fn roche_lobe_solver_handles_detached_and_overflow_steps() {
+    let rctrl = next::RlofControls {
+        mdot_scheme: next::MdotScheme::RocheLobe,
+        implicit_scheme_tolerance: 1.0e-2,
+        max_tries_to_achieve: 20,
+        ..next::RlofControls::default()
+    };
+    let mut s = next::ImplicitRitterSolver::new(
+        rctrl.clone(),
+        rctrl.initial_change_factor,
+    );
+    assert_eq!(
+        s.evaluate_roche_lobe_try(0.0, -0.05),
+        next::ImplicitAction::Accept(0.0),
+        "detached donor with zero mdot must accept immediately"
+    );
+
+    let mut s_ov = next::ImplicitRitterSolver::new(rctrl, 1.5);
+    match s_ov.evaluate_roche_lobe_try(0.0, 0.01) {
+        next::ImplicitAction::Redo(next_m) => assert!(next_m < 0.0),
+        other => panic!("expected Redo on overflow, got {other:?}"),
+    }
+    assert_eq!(
+        s_ov.evaluate_roche_lobe_try(-1.0e-12 * MSUN / SECYER, -0.005),
+        next::ImplicitAction::Accept(-1.0e-12 * MSUN / SECYER),
+        "gap inside [-tol, 0] must converge"
+    );
+}
+
+#[test]
+fn initial_orbit_sync_and_tidal_sync_conserve_total_j_and_match_frozen_tsync() {
+    let m1 = 1.0 * MSUN;
+    let m2 = 0.8 * MSUN;
+    let r1 = 0.9 * RSUN;
+    let p_s = 86_400.0;
+    let mut st = next::BinaryState::from_period([m1, m2], [r1, 0.0], p_s, 0.0)
+        .expect("from_period");
+    let a = st.separation;
+    let q = m2 / m1;
+
+    // 1. Initial orbit sync sets omega == 2*pi/P.
+    let mut omega = vec![0.0_f64; 4];
+    let omega_orb = next::apply_initial_orbit_sync(&mut omega, p_s)
+        .expect("initial_orbit_sync");
+    assert_rel_close(
+        "initial_orbit_sync omega",
+        omega_orb,
+        2.0 * std::f64::consts::PI / p_s,
+        1.0e-15,
+    );
+    for &w in &omega {
+        assert_bits_eq("synchronized omega zone", w, omega_orb);
+    }
+
+    // 2. Compare radiative k/T and t_sync against frozen spyres-binary (0 ULP).
+    let got_kt_rad = next::eval_k_div_t_rad(m1, q, r1, a).expect("kt_rad");
+    let ref_kt_rad = ref_jdot::eval_k_div_t_radiative_q(m1, q, r1, a);
+    assert_bits_eq("k_div_t_rad", got_kt_rad, ref_kt_rad);
+    let r_gyr_sq = 0.08;
+    let got_tsync = next::eval_tsync_sec(got_kt_rad, q, r_gyr_sq, r1, a, 1.0)
+        .expect("tsync");
+    let ref_tsync = ref_jdot::eval_tsync(ref_kt_rad, q, r_gyr_sq, r1, a, 1.0);
+    assert_bits_eq("tsync", got_tsync, ref_tsync);
+
+    // 3. Tidal sync + jdot_ls conserves J_tot = J_orb + S_1 to <= 1e-12.
+    let i_rot = vec![0.08 * r1 * r1; 4];
+    let dm_bar = vec![0.25 * m1; 4];
+    let mut j_rot: Vec<f64> =
+        i_rot.iter().map(|&i| 0.3 * omega_orb * i).collect();
+    let s0: f64 = j_rot.iter().zip(&dm_bar).map(|(j, dm)| j * dm).sum();
+    let j_tot_0 = st.angular_momentum_j + s0;
+    let dt_s = 1.0e4 * SECYER;
+
+    let res = next::compute_tidal_sync_step(
+        &i_rot,
+        &j_rot,
+        &dm_bar,
+        &next::TidalSyncParams {
+            sync_type: next::SyncType::OrbPeriod,
+            sync_mode: next::SyncMode::Uniform,
+            f_tid: 1.0,
+            tidal_reduction: 2.0,
+            eccentricity: 0.0,
+            period_s: st.period,
+            separation_cm: st.separation,
+            m_star_g: m1,
+            m_companion_g: m2,
+            r_phot_cm: r1,
+            dt_s,
+            doing_first_model_of_run: false,
+        },
+        None,
+    )
+    .expect("compute_tidal_sync_step");
+
+    for k in 0..4 {
+        j_rot[k] += res.extra_jdot[k] * dt_s;
+    }
+    let s1: f64 = j_rot.iter().zip(&dm_bar).map(|(j, dm)| j * dm).sum();
+    assert_rel_close("s_new vs integrated j_rot", s1, res.s_new, 1.0e-14);
+    assert!(res.s_new > res.s_old, "sub-synchronous star must spin up");
+    assert!(res.jdot_ls < 0.0, "orbital J must decrease to spin up star");
+
+    let ctrl = next::BinaryControls {
+        do_jdot_gr: false,
+        do_jdot_mb: false,
+        do_jdot_ml: false,
+        do_jdot_ls: true,
+        is_point_mass_companion: true,
+        ignore_hard_limits_this_step: true,
+        ..next::BinaryControls::default()
+    };
+    let inp = next::DetachedOrbitInputs {
+        m_new: [m1, m2],
+        r_new: [r1, 0.0],
+        qconv_core: [0.0, 0.0],
+        qconv_env: [0.0, 0.0],
+        env_mass_msun: [1.0, 0.8],
+        dt: dt_s,
+    };
+    let ls = next::SpinOrbitState {
+        doing_first_model_of_run: false,
+        point_mass_i: 2,
+        model_twins_flag: false,
+        donor: next::SpinOrbitComponent {
+            s_old: res.s_old,
+            s_new: res.s_new,
+            mstar_dot: 0.0,
+            am_removed: 0.0,
+            mdot_system_wind: 0.0,
+        },
+        accretor: next::SpinOrbitComponent {
+            s_old: 0.0,
+            s_new: 0.0,
+            mstar_dot: 0.0,
+            am_removed: 0.0,
+            mdot_system_wind: 0.0,
+        },
+        dt: dt_s,
+    };
+    let next::DetachedOrbitStep::Advanced(adv) =
+        next::advance_orbit_step_with_rates(
+            &st,
+            &inp,
+            &ctrl,
+            0.0,
+            None,
+            Some(ls),
+            true,
+        )
+        .expect("tidal ls step")
+    else {
+        panic!("unexpected negative J");
+    };
+    st = adv.next;
+    assert_rel_close(
+        "tidal sync total angular momentum J_orb + S_1 conservation",
+        st.angular_momentum_j + s1,
+        j_tot_0,
+        1.0e-12,
+    );
+}
+
+#[test]
+fn kerr_r_isco_and_eta_match_bardeen_exact_limits() {
+    let m_bh = 10.0 * MSUN;
+
+    // Non-spinning Schwarzschild BH: a* = 0 -> r_isco = 6, eta = 1 - sqrt(8/9) ≈ 0.05719
+    let (r0, eq0) =
+        next::eval_kerr_r_isco_and_eq_mass(m_bh, 0.0).expect("a*=0");
+    assert_rel_close("r_isco(0)", r0, 6.0, 1.0e-13);
+    assert_rel_close("eq_mass(0)", eq0, m_bh, 1.0e-13);
+    let lim0 = next::eval_mdot_edd(&next::EddingtonParams {
+        m_accretor: m_bh,
+        eq_initial_bh_mass: eq0,
+        kappa_surf: 0.34,
+        surface_h1: 0.7,
+        use_es_opacity_for_mdot_edd: true,
+        use_this_for_mdot_edd_eta: -1.0,
+        use_this_for_mdot_edd_msun_yr: -1.0,
+    })
+    .expect("eta(0)");
+    assert_rel_close("eta(0)", lim0.eta, 1.0 - (8.0_f64 / 9.0).sqrt(), 1.0e-13);
+
+    // Maximal Kerr BH: a* = 1 (and clamped a* = 2) -> r_isco = 1, eta = 1 - sqrt(1/3) ≈ 0.42265
+    let (r1, eq1) =
+        next::eval_kerr_r_isco_and_eq_mass(m_bh, 1.0).expect("a*=1");
+    let (r2, eq2) =
+        next::eval_kerr_r_isco_and_eq_mass(m_bh, 2.0).expect("a*=2 clamped");
+    assert_rel_close("r_isco(1)", r1, 1.0, 1.0e-13);
+    assert_bits_eq("r_isco clamped(2==1)", r2, r1);
+    assert_bits_eq("eq_mass clamped(2==1)", eq2, eq1);
+    let lim1 = next::eval_mdot_edd(&next::EddingtonParams {
+        m_accretor: m_bh,
+        eq_initial_bh_mass: eq1,
+        kappa_surf: 0.34,
+        surface_h1: 0.7,
+        use_es_opacity_for_mdot_edd: true,
+        use_this_for_mdot_edd_eta: -1.0,
+        use_this_for_mdot_edd_msun_yr: -1.0,
+    })
+    .expect("eta(1)");
+    assert_rel_close("eta(1)", lim1.eta, 1.0 - (1.0_f64 / 3.0).sqrt(), 1.0e-13);
+}
+
+#[test]
+fn bondi_hoyle_and_kolb_thick_match_frozen_spyres_binary_bits() {
+    use spyres_binary::physics::edd_wind as ref_edd;
+
+    let m_d = 20.0 * MSUN;
+    let m_a = 10.0 * MSUN;
+    let r_d = 8.0 * RSUN;
+    let sep = 25.0 * RSUN;
+    let ecc = 0.2;
+    let alpha_bh = 1.5;
+    let beta_bh = 0.125;
+    let max_frac = 0.5;
+
+    let got_bh = next::eval_bondi_hoyle_wind_fraction(
+        m_d, m_a, r_d, sep, ecc, alpha_bh, beta_bh, max_frac,
+    )
+    .expect("bhl wind");
+    let ref_bh = ref_edd::eval_bondi_hoyle_wind_fraction(
+        m_d, m_a, r_d, sep, ecc, alpha_bh, beta_bh, max_frac,
+    );
+    assert_bits_eq("bondi_hoyle_wind_fraction", got_bh, ref_bh);
+
+    // Kolb & Ritter (1990) optically thick integral vs frozen oracle (0 ULP).
+    let rl_d = 7.2 * RSUN;
+    let r_prof = [8.0 * RSUN, 7.5 * RSUN, 7.0 * RSUN, 6.5 * RSUN];
+    let p_prof = [1.0e4, 5.0e4, 2.0e5, 8.0e5];
+    let t_prof = [2.5e4, 3.5e4, 5.0e4, 7.0e4];
+    let mu_prof = [0.62, 0.62, 0.62, 0.62];
+    let g1_prof = [1.6, 1.62, 1.65, 5.0 / 3.0];
+
+    let got_k = next::eval_kolb_mdot_thick(
+        m_d, m_a, rl_d, &r_prof, &p_prof, &t_prof, &mu_prof, &g1_prof,
+    )
+    .expect("kolb thick");
+    let ref_k = ref_mdot::eval_kolb_mdot_thick(
+        m_d, m_a, rl_d, &r_prof, &p_prof, &t_prof, &mu_prof, &g1_prof,
+    )
+    .expect("ref kolb thick");
+    assert_bits_eq("eval_kolb_mdot_thick", got_k, ref_k);
+    assert!(got_k < 0.0);
+
+    // Radiation-corrected super- and sub-Eddington excess conservation.
+    let mdot_edd = 1.0e-7 * MSUN / SECYER;
+    let eta = 0.2;
+    let (comp_sup, ex_sup, l_sup) = next::cap_accretion_rate_with_radiation(
+        -5.0 * mdot_edd,
+        1.0,
+        0.0,
+        true,
+        true,
+        mdot_edd,
+        eta,
+    );
+    assert_rel_close(
+        "super-edd comp_mdot",
+        comp_sup,
+        mdot_edd * (1.0 - eta),
+        1.0e-15,
+    );
+    assert_rel_close(
+        "super-edd excess includes radiated mass",
+        ex_sup,
+        -5.0 * mdot_edd + mdot_edd - l_sup / (CLIGHT * CLIGHT),
+        1.0e-15,
+    );
+    let (comp_sub, ex_sub, l_sub) = next::cap_accretion_rate_with_radiation(
+        -0.5 * mdot_edd,
+        1.0,
+        0.0,
+        true,
+        true,
+        mdot_edd,
+        eta,
+    );
+    assert_rel_close(
+        "sub-edd comp_mdot",
+        comp_sub,
+        0.5 * mdot_edd * (1.0 - eta),
+        1.0e-15,
+    );
+    assert_rel_close(
+        "sub-edd excess equals -L_acc/c^2",
+        ex_sub,
+        -l_sub / (CLIGHT * CLIGHT),
+        1.0e-15,
+    );
 }
