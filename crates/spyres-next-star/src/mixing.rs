@@ -279,6 +279,9 @@ pub struct ConvectiveMixing {
     last_burn: f64,
     /// Mixing-length parameter (dimensionless).
     pub conv: Convection,
+    /// Prototype: the core's edge as an unknown of the step
+    /// ([`crate::edge`]).
+    pub edge: Option<crate::edge::EdgeMem>,
     /// Remove mixing singletons as MESA does by default (lab probe,
     /// `#2222`; `mix_info.f90:999-1076`): a single mixed face between
     /// unmixed ones is unmixed, a single unmixed face between mixed ones
@@ -357,7 +360,7 @@ pub struct ConvectiveMixing {
     /// factor joins [`Self::gradr_face`]; `None`: off.
     pub t_tau_gradr: Option<crate::photosphere::TTauGradr>,
     /// `(age, dt, a)` of the last first pass.
-    first_pass: Option<(f64, f64, Vec<f64>)>,
+    first_pass: Option<(f64, f64, Vec<f64>, Vec<MixClass>)>,
     /// Lab diagnostic: the face table of the last call.
     pub face_log: Option<FaceLog>,
     /// MESA's `mass_conv_core` (g) from the mixing table whose
@@ -797,6 +800,7 @@ impl ConvectiveMixing {
         let mut logged =
             self.face_log.as_ref().map(|_| vec![[f64::NAN; 4]; nz]);
         let (mut core, mut env) = (None, None);
+        let mut edge_mass: Option<f64> = None;
         let mut conv_mx = None;
         // MESA's mixing regions for the second limit
         // ([`crate::sig_limit::locate_mixing_boundaries`]): of the table
@@ -890,17 +894,40 @@ impl ConvectiveMixing {
         if limit_sig(&mut a, &state.dm, dt, self.sig_term_limit) {
             self.limit_sig_high_tc::<P>(&mut a, &bdys, state, dt)?;
         }
-        let mut held = false;
-        if self.keep_first_pass_d {
-            #[allow(clippy::float_cmp)]
-            match &self.first_pass {
-                Some((age, h, a0))
-                    if *age == state.age && *h == dt && a0.len() == a.len() =>
-                {
-                    a.clone_from(a0);
-                    held = true;
+        let (held, held_classes) = if self.keep_first_pass_d {
+            apply_first_pass_hold(
+                &mut self.first_pass,
+                state.age,
+                dt,
+                &mut a,
+                &classes,
+            )
+        } else {
+            (false, None)
+        };
+        if let (Some(e), Some(c)) = (&mut self.edge, &self.composer) {
+            let h1 = c.net.species.names().iter().position(|n| *n == "h1");
+            if let Some(i) = h1 {
+                let grad_rad: Vec<f64> =
+                    prof.iter().map(|(_, o, _)| o.grad_rad.val()).collect();
+                let inputs = crate::edge::EdgeInputs {
+                    grad_rad: &grad_rad,
+                    kap: &derived.kap.kap.val,
+                    grad_ad: &derived.eos.grad_ad.val,
+                    ln_t: &state.ln_t,
+                };
+                let edge_classes = held_classes.as_deref().unwrap_or(&classes);
+                if let Some(m) = e.apply(
+                    state,
+                    state.x.species(i),
+                    edge_classes,
+                    inputs,
+                    dt,
+                    &mut a,
+                ) {
+                    core = Some(m);
+                    edge_mass = Some(m);
                 }
-                _ => self.first_pass = Some((state.age, dt, a.clone())),
             }
         }
         if let (Some(f), false) = (&self.face_d, held) {
@@ -919,7 +946,9 @@ impl ConvectiveMixing {
             }
         }
         for (slot, value) in [(&self.core_mass, core), (&self.env_mass, env)] {
-            if let (Some(f), Some(c), false) = (slot, value, held) {
+            if let (Some(f), Some(c), false) =
+                (slot, value, held && edge_mass.is_none())
+            {
                 if let Ok(mut v) = f.lock() {
                     *v = c;
                 }
@@ -1037,6 +1066,7 @@ impl ConvectiveMixing {
             composer: None,
             last_burn: 0.0,
             conv,
+            edge: None,
             remove_singletons: false,
             mixed_faces: None,
             mesa_faces: None,
@@ -1085,6 +1115,7 @@ impl ConvectiveMixing {
             composer: Some(composer),
             last_burn: 0.0,
             conv,
+            edge: None,
             remove_singletons: false,
             mixed_faces: None,
             mesa_faces: None,
@@ -1124,17 +1155,49 @@ impl ConvectiveMixing {
     }
 }
 
+/// Minimum `|Δln n|` shift before adjusting pass-2's density guess at fixed
+/// `P, T` for the core-edge prototype.
+const EDGE_DENSITY_SHIFT_MIN: f64 = 1e-3;
+
+impl ConvectiveMixing {
+    /// `ln sum_i X_i (1 + Z_i) / A_i` of each cell (free particles per
+    /// baryon of a fully ionized gas); zero without a composer.
+    fn ln_particles(&self, state: &State) -> Vec<f64> {
+        let nz = state.n_zones();
+        let Some(c) = &self.composer else {
+            return vec![0.0; nz];
+        };
+        let (a, z) = (c.net.species.a(), c.net.species.z());
+        let mut n = vec![0.0; nz];
+        for i in 0..a.len() {
+            let w = (1.0 + z[i]) / a[i];
+            for (s, x) in n.iter_mut().zip(state.x.species(i)) {
+                *s += w * x;
+            }
+        }
+        n.into_iter().map(spyres_math::log).collect()
+    }
+}
+
 impl Component for ConvectiveMixing {
     fn name(&self) -> &'static str {
         "star-convective-mixing"
     }
 
-    /// The composer's memory ([`crate::compose::Composer::snapshot`]);
-    /// empty without a composer.
+    /// The composer's memory ([`crate::compose::Composer::snapshot`]) and,
+    /// when [`Self::edge`] is enabled, its [`crate::edge::EdgeMem`].
     fn snapshot(&self) -> Vec<f64> {
-        self.composer
+        let base = self
+            .composer
             .as_ref()
-            .map_or_else(Vec::new, crate::compose::Composer::snapshot)
+            .map_or_else(Vec::new, crate::compose::Composer::snapshot);
+        if let Some(e) = &self.edge {
+            let mut w = crate::snap::Writer::default();
+            w.vec(&base);
+            e.snapshot(&mut w);
+            return w.0;
+        }
+        base
     }
 
     /// The composer's per-zone memory ([`crate::compose::Composer::on_remesh`]).
@@ -1152,6 +1215,9 @@ impl Component for ConvectiveMixing {
         if let Some(c) = &self.composer {
             c.on_accept();
         }
+        if let Some(e) = &mut self.edge {
+            e.accept();
+        }
         self.first_pass = None;
     }
 
@@ -1162,10 +1228,28 @@ impl Component for ConvectiveMixing {
         if let Some(c) = &self.composer {
             c.on_reject();
         }
+        if let Some(e) = &mut self.edge {
+            e.reject();
+        }
         self.first_pass = None;
     }
 
     fn restore(&mut self, data: &[f64]) -> Result<(), String> {
+        if let Some(e) = &mut self.edge {
+            let mut r = crate::snap::Reader::new(data);
+            let base = r.vec()?;
+            match &self.composer {
+                Some(c) => c.restore(&base)?,
+                None if base.is_empty() => {}
+                None => {
+                    return Err(
+                        "mixing without a composer keeps no snapshot".into()
+                    );
+                }
+            }
+            e.restore(&mut r)?;
+            return r.finish();
+        }
         match &self.composer {
             Some(c) => c.restore(data),
             None if data.is_empty() => Ok(()),
@@ -1279,7 +1363,24 @@ impl<P: MathPolicy> Transport<P> for ConvectiveMixing {
     ) -> Result<(), EngineError> {
         let formed = self.form::<P>(state, derived, dt, work)?;
         self.omega_first_half::<P>(state, dt)?;
-        self.apply::<P>(state, &formed, dt, work)
+        let before = self
+            .edge
+            .as_ref()
+            .filter(|e| e.later_pass())
+            .map(|_| self.ln_particles(state));
+        self.apply::<P>(state, &formed, dt, work)?;
+        // The structure solve's first guess: density follows the particle
+        // number at fixed pressure and temperature where mixing changed it.
+        // The first pass's guess is the prediction, which has the trend.
+        if let Some(n0) = before {
+            let n1 = self.ln_particles(state);
+            for (r, (u, v)) in state.ln_rho.iter_mut().zip(n0.iter().zip(&n1)) {
+                if (u - v).abs() > EDGE_DENSITY_SHIFT_MIN {
+                    *r += u - v;
+                }
+            }
+        }
+        Ok(())
     }
 
     fn estimate(&self) -> EstimatorTerm {
@@ -1296,7 +1397,8 @@ impl<P: MathPolicy> Transport<P> for ConvectiveMixing {
 
 #[cfg(test)]
 mod tests {
-    use super::limit_sig;
+    use super::{apply_first_pass_hold, limit_sig};
+    use crate::mlt::MixClass;
 
     #[test]
     fn sig_is_capped_at_the_limit_times_the_smaller_cell_mass_over_dt() {
@@ -1315,5 +1417,71 @@ mod tests {
         let mut a = vec![0.0, 0.5, 0.9, 0.0];
         limit_sig(&mut a, &[1.0, 1.0, 1.0], 1e30, 1e13);
         assert_eq!(a, vec![0.0, 0.5, 0.9, 0.0]);
+    }
+
+    #[test]
+    fn keep_first_pass_hold_restores_classes_with_a_on_same_step() {
+        let mut first_pass = None;
+        let mut a1 = vec![0.0, 5.0, 0.0];
+        let c1 = vec![MixClass::None, MixClass::Convective, MixClass::None];
+        let (held1, held_c1) =
+            apply_first_pass_hold(&mut first_pass, 100.0, 10.0, &mut a1, &c1);
+        assert!(!held1);
+        assert!(held_c1.is_none());
+        assert_eq!(a1, vec![0.0, 5.0, 0.0]);
+
+        // Pass 2 of the same (age, dt) sees different `a` and `classes`.
+        // `c2` itself is NOT mutated (preserves bit-identity when `edge` is
+        // off), while `held_c2` returns pass 1's classes for `EdgeMem::apply`.
+        let mut a2 = vec![0.0, 0.0, 9.0];
+        let c2 =
+            vec![MixClass::None, MixClass::Overshoot, MixClass::Convective];
+        let (held2, held_c2) =
+            apply_first_pass_hold(&mut first_pass, 100.0, 10.0, &mut a2, &c2);
+        assert!(held2);
+        assert_eq!(a2, vec![0.0, 5.0, 0.0]);
+        assert_eq!(
+            c2,
+            vec![MixClass::None, MixClass::Overshoot, MixClass::Convective]
+        );
+        assert_eq!(held_c2.as_deref(), Some(c1.as_slice()));
+
+        // A new step updates the stored snapshot instead of restoring step 1.
+        let mut a3 = vec![0.0, 2.0, 0.0];
+        let c3 = vec![MixClass::None, MixClass::Overshoot, MixClass::None];
+        let (held3, held_c3) =
+            apply_first_pass_hold(&mut first_pass, 110.0, 10.0, &mut a3, &c3);
+        assert!(!held3);
+        assert!(held_c3.is_none());
+        assert_eq!(a3, vec![0.0, 2.0, 0.0]);
+    }
+}
+
+/// Saves `(a, classes)` on pass 1 of `(age, dt)`. On later passes of the same
+/// `(age, dt)`, restores `a` and returns pass 1's `classes` without mutating
+/// the caller's `classes` slice, keeping the `edge`-off default path
+/// bit-identical to before while giving `EdgeMem::apply` same-pass classes.
+fn apply_first_pass_hold(
+    first_pass: &mut Option<(f64, f64, Vec<f64>, Vec<MixClass>)>,
+    age: f64,
+    dt: f64,
+    a: &mut Vec<f64>,
+    classes: &[MixClass],
+) -> (bool, Option<Vec<MixClass>>) {
+    #[allow(clippy::float_cmp)]
+    match first_pass {
+        Some((prev_age, prev_dt, a0, classes0))
+            if *prev_age == age
+                && *prev_dt == dt
+                && a0.len() == a.len()
+                && classes0.len() == classes.len() =>
+        {
+            a.clone_from(a0);
+            (true, Some(classes0.clone()))
+        }
+        _ => {
+            *first_pass = Some((age, dt, a.clone(), classes.to_vec()));
+            (false, None)
+        }
     }
 }

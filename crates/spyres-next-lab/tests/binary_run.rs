@@ -5,7 +5,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use spyres_next_lab::binary_run::{
-    check_binary_extras, parse_args, run_with_options,
+    check_binary_extras, parse_args, run_from_inlist, run_with_options,
 };
 
 #[test]
@@ -27,7 +27,7 @@ fn parse_args_defaults_to_mesa_limits_and_rlof() {
     assert!(opts.do_rlof);
     assert!(!opts.stop_on_rlo);
     assert!(opts.max_sep_err.is_none());
-    assert_eq!(opts.max_models, 2000);
+    assert!(opts.max_models.is_none());
     assert!((opts.eps_mdot_factor - 1.0).abs() <= 1.0e-15);
     assert!((opts.varcontrol_target - 1.0e-3).abs() <= 1.0e-15);
 }
@@ -148,4 +148,53 @@ fn binary_extras_are_matched_or_refused() {
         check_binary_extras(&suite.join("double_bh"), &opts(&[])).unwrap_err();
     assert!(e.contains("not known"), "{e}");
     assert!(check_binary_extras(&suite, &opts(&[])).is_err());
+}
+
+/// Each counted binary test-suite case starts cleanly from its own `inlist`
+/// for 2 models with zero refused keys, guarding against intake regressions.
+#[test]
+fn counted_binary_cases_start_cleanly_from_inlists() {
+    if required_zams_path("counted_binary_cases_start_cleanly_from_inlists")
+        .is_none()
+    {
+        return;
+    }
+    let suite =
+        spyres_utils::resolve_mesa_test_inputs_dir().join("binary/test_suite");
+    let cases: [(&str, &[&str]); 4] = [
+        ("jdot_ml_check", &["--max-sep-err", "1e-4"]),
+        ("jdot_gr_check", &["--stop-on-rlo", "--max-sep-err", "1e-2"]),
+        ("star_plus_point_mass", &[]),
+        ("evolve_both_stars", &[]),
+    ];
+    for (case, extra) in cases {
+        let inlist = suite.join(case).join("inlist");
+        let out_dir = std::env::temp_dir().join(format!(
+            "spyres-binary-run-case-{case}-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&out_dir);
+        fs::create_dir_all(&out_dir).expect("create temp out dir");
+        let mut args = vec![
+            "--inlist".to_owned(),
+            inlist.to_string_lossy().into_owned(),
+            "--out".to_owned(),
+            out_dir.to_string_lossy().into_owned(),
+            "--max-models".to_owned(),
+            "2".to_owned(),
+        ];
+        args.extend(extra.iter().map(|s| (*s).to_owned()));
+        let opts = parse_args(&args).expect("parse_args");
+        let (summary, _, _) = run_from_inlist(&opts)
+            .unwrap_or_else(|e| panic!("{case} failed to start: {e}"));
+        assert_eq!(summary.models, 2, "{case}: expected 2 models");
+        let tsv = fs::read_to_string(out_dir.join("binary_history.tsv"))
+            .unwrap_or_else(|e| panic!("{case}: missing history TSV: {e}"));
+        assert_eq!(
+            tsv.lines().count(),
+            3,
+            "{case}: expected header + 2 history rows"
+        );
+        let _ = fs::remove_dir_all(&out_dir);
+    }
 }

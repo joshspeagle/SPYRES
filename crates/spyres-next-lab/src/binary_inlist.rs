@@ -512,6 +512,14 @@ fn parse_binary_inlist_recursive(
                     cfg.rlof.implicit_scheme_tiny_factor =
                         expect_f64(&group, &name, line, &a.value)?;
                 }
+                ("binary_controls", "cur_mdot_frac") => {
+                    cfg.rlof.cur_mdot_frac =
+                        expect_f64(&group, &name, line, &a.value)?;
+                }
+                ("binary_controls", "max_explicit_abs_mdot") => {
+                    cfg.rlof.max_explicit_abs_mdot_msun_yr =
+                        expect_f64(&group, &name, line, &a.value)?;
+                }
                 (
                     "binary_controls",
                     "use_radiation_corrected_transfer_rate",

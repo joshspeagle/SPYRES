@@ -10,6 +10,8 @@
 //! donor); control thresholds in [`RlofControls`] use `Msun yr^-1` matching
 //! `binary_controls.defaults`.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use spyres_const::{AMU, CRAD, KERG, MSUN, SECYER};
 use spyres_math::exp;
 use spyres_next_engine::state::{Derived, State};
@@ -91,6 +93,12 @@ pub struct RlofControls {
     /// Detachment floor for `"roche_lobe"` (`roche_min_mdot`, `Msun yr^-1`,
     /// default `1e-16`).
     pub roche_min_mdot_msun_yr: f64,
+    /// Smoothing weight on the previous step's `mtransfer_rate` for explicit
+    /// mass transfer (`cur_mdot_frac`, default `0.5`).
+    pub cur_mdot_frac: f64,
+    /// Upper cap on `|mdot|` for explicit mass transfer
+    /// (`max_explicit_abs_mdot`, `Msun yr^-1`, default `1e-7`).
+    pub max_explicit_abs_mdot_msun_yr: f64,
 }
 
 impl Default for RlofControls {
@@ -112,8 +120,62 @@ impl Default for RlofControls {
             max_implicit_abs_mdot_msun_yr: 1.0e99,
             mdot_scheme: MdotScheme::Ritter,
             roche_min_mdot_msun_yr: 1.0e-16,
+            cur_mdot_frac: 0.5,
+            max_explicit_abs_mdot_msun_yr: 1.0e-7,
         }
     }
+}
+
+static EXPLICIT_MDOT_POSITIVE_CLAMPS: AtomicU64 = AtomicU64::new(0);
+
+/// Total number of positive finite raw explicit mass-transfer rates clamped
+/// to `0.0` by [`smooth_and_cap_explicit_mdot`].
+#[must_use]
+pub fn explicit_mdot_positive_clamps() -> u64 {
+    EXPLICIT_MDOT_POSITIVE_CLAMPS.load(Ordering::Relaxed)
+}
+
+/// Smooths and caps an explicit mass-transfer rate (`g s^-1`, `<= 0` for
+/// donor mass loss) matching MESA `26.4.1` `binary_evolve.f90:439-446`:
+/// `new_mdot = cur_mdot_frac * prev_mdot + (1 - cur_mdot_frac) * raw_mdot`,
+/// then clamped to `|new_mdot| <= max_explicit_abs_mdot * Msun / secyer`.
+///
+/// Only a positive finite `raw_mdot_g_s` is clamped to `0.0` (incrementing
+/// [`explicit_mdot_positive_clamps`]).
+///
+/// # Errors
+/// Returns [`BinaryKernelError::InvalidInput`] if `prev_mdot_g_s` or
+/// `raw_mdot_g_s` is non-finite (`NaN` or `±inf`), so the caller retries
+/// instead of silently turning a failed rate evaluation into `0.0`.
+pub fn smooth_and_cap_explicit_mdot(
+    prev_mdot_g_s: f64,
+    raw_mdot_g_s: f64,
+    controls: &RlofControls,
+) -> Result<f64, BinaryKernelError> {
+    if !prev_mdot_g_s.is_finite() {
+        return Err(BinaryKernelError::InvalidInput(
+            "explicit prev_mdot must be finite",
+        ));
+    }
+    if !raw_mdot_g_s.is_finite() {
+        return Err(BinaryKernelError::InvalidInput(
+            "explicit raw_mdot must be finite",
+        ));
+    }
+    let clamped_raw = if raw_mdot_g_s > 0.0 {
+        EXPLICIT_MDOT_POSITIVE_CLAMPS.fetch_add(1, Ordering::Relaxed);
+        0.0
+    } else {
+        raw_mdot_g_s
+    };
+    let f = controls.cur_mdot_frac;
+    let smoothed = f * prev_mdot_g_s + (1.0 - f) * clamped_raw;
+    let max_abs = controls.max_explicit_abs_mdot_msun_yr * MSUN / SECYER;
+    Ok(if -smoothed > max_abs {
+        -max_abs
+    } else {
+        smoothed
+    })
 }
 
 /// Decision returned by [`ImplicitRitterSolver::evaluate_try`].

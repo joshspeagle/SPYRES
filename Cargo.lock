@@ -832,6 +832,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "spyres-next-astero"
+version = "0.1.0"
+dependencies = [
+ "spyres-adipls",
+ "spyres-astero",
+ "spyres-const",
+ "spyres-gyre",
+ "spyres-math",
+ "spyres-next-engine",
+ "spyres-next-eos",
+ "spyres-next-lab",
+ "spyres-next-micro",
+ "spyres-next-num",
+ "spyres-next-star",
+ "spyres-star",
+ "spyres-utils",
+]
+
+[[package]]
 name = "spyres-next-binary"
 version = "0.1.0"
 dependencies = [

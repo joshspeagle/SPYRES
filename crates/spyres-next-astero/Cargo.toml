@@ -1,0 +1,31 @@
+[package]
+name = "spyres-next-astero"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Clean-slate asteroseismic adapter connecting spyres-next-star, spyres-gyre, and spyres-astero (v0.3.0, #2205)"
+publish = false
+
+[dependencies]
+spyres-adipls = { path = "../spyres-adipls" }
+spyres-astero = { path = "../spyres-astero" }
+spyres-const = { path = "../spyres-const" }
+spyres-gyre = { path = "../spyres-gyre" }
+spyres-math = { path = "../spyres-math" }
+spyres-next-engine = { path = "../spyres-next-engine" }
+spyres-next-eos = { path = "../spyres-next-eos" }
+spyres-next-lab = { path = "../spyres-next-lab" }
+spyres-next-micro = { path = "../spyres-next-micro" }
+spyres-next-num = { path = "../spyres-next-num" }
+spyres-next-star = { path = "../spyres-next-star" }
+
+[dev-dependencies]
+# Exact oracle tests only: compare observable definitions against frozen
+# `spyres-star` and resolve MESA test inputs cleanly.
+spyres-star = { path = "../spyres-star" }
+spyres-utils = { path = "../spyres-utils" }
+
+[lints]
+workspace = true

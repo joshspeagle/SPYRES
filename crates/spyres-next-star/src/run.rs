@@ -3234,6 +3234,7 @@ fn star_engine(
     StarError,
 > {
     let species = micro.net.species.nuclides();
+    cfg.validate_core_edge()?;
     let mut comps = cfg.components(
         micro.eos.clone(),
         micro.kap.clone(),
@@ -3614,6 +3615,7 @@ pub(crate) fn evolve_core(
     crate::velocity::apply_v_flag(cfg.v_flag, &mut start);
     let t_micro = Instant::now();
     cfg.validate_eps_mdot()?;
+    cfg.validate_core_edge()?;
     let mut micro = Micro::new(cfg)?;
     let mut atm_micro = hook_atm_micro(cfg, &micro);
     if cfg.op_mono.as_ref().is_some_and(|c| c.is_mombarg())
