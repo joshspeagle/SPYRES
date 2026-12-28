@@ -30,9 +30,10 @@ use spyres_next_binary::rlof::RlofControls;
 
 use crate::binary_inlist::parse_binary_inlist_file;
 use crate::intake::levels::{
-    append_intake_lines, check_extra_groups_with_policy,
-    emit_intake_warnings_stderr, judge_replacements_for_header,
-    load_case_replacement_declaration, policy_from_env, Policy,
+    append_intake_lines, check_extra_groups_with_policy, declare_command_for,
+    emit_intake_warnings_stderr, format_declaration_line,
+    judge_replacements_for_header, load_case_replacement_declaration,
+    policy_from_env, Policy,
 };
 use crate::intake::CaseConfig;
 use spyres_next_engine::extras::NoExtras;
@@ -917,6 +918,7 @@ fn write_binary_run_txt(
     summary: &BinaryRunSummary,
     policy: &Policy,
     warnings: &[String],
+    decl: Option<&crate::intake::levels::ReplacementDeclaration>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut txt = String::new();
     let _ = writeln!(txt, "mode: {mode}");
@@ -928,6 +930,9 @@ fn write_binary_run_txt(
     let _ = writeln!(txt, "total_retries: {}", summary.total_retries);
     let _ = writeln!(txt, "total_redos: {}", summary.total_redos);
     let _ = writeln!(txt, "wall_s: {:.3}", summary.wall_s);
+    if let Some(d) = decl {
+        let _ = writeln!(txt, "{}", format_declaration_line(d));
+    }
     append_intake_lines(&mut txt, policy, warnings);
     fs::write(out_dir.join("run.txt"), &txt)?;
     Ok(())
@@ -1019,8 +1024,9 @@ fn load_star_from_inlist(
         decl.as_ref(),
     );
     if !rep_errors.is_empty() {
+        let cmd = declare_command_for(inlist_path);
         let msg = format!(
-            "undeclared replacement(s) (accept finding_id or pass STAR_LIVE_DANGEROUSLY=1):\n{}",
+            "undeclared replacement(s) (run `{cmd}`, accept finding_id, or pass STAR_LIVE_DANGEROUSLY=1):\n{}",
             rep_errors.join("\n")
         );
         eprintln!("{msg}");
@@ -1352,12 +1358,16 @@ pub fn run_from_inlist_with_policy(
             final_rl_gaps: drv.state.rl_relative_gap,
         };
         fs::write(opts.out_dir.join("binary_history.tsv"), &tsv)?;
+        let decl = load_case_replacement_declaration(inlist_path)
+            .ok()
+            .flatten();
         write_binary_run_txt(
             &opts.out_dir,
             "binary_inlist_both",
             &summary,
             policy,
             &all_warnings,
+            decl.as_ref(),
         )?;
         emit_intake_warnings_stderr(policy, &all_warnings);
         write_summary_json(
@@ -1671,12 +1681,16 @@ pub fn run_from_inlist_with_policy(
         final_rl_gaps: drv.state.rl_relative_gap,
     };
     drop(hist_file);
+    let decl = load_case_replacement_declaration(inlist_path)
+        .ok()
+        .flatten();
     write_binary_run_txt(
         &opts.out_dir,
         "binary_inlist_point_mass",
         &summary,
         policy,
         &all_warnings,
+        decl.as_ref(),
     )?;
     emit_intake_warnings_stderr(policy, &all_warnings);
     write_summary_json(

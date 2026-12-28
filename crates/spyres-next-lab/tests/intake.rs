@@ -78,24 +78,71 @@ fn c13_pocket_wind_keys_are_honoured_with_blocker_and_blend() {
 
 #[test]
 fn timing_without_allowance_lists_exactly_what_the_engine_lacks() {
-    let h = header("timing", "inlist_timing_header");
-    let c = CaseConfig::read(&h, &inputs()).unwrap();
+    let orig = header("timing", "inlist_timing_header");
+    let c = CaseConfig::read(&orig, &inputs()).unwrap();
     assert_eq!(c.report.refused_keys(), keys(TIMING_MISSING));
-    let (_decl_warnings, decl_errors) =
-        spyres_next_lab::intake::levels::judge_replacements_for_header(
-            "inlist_timing_header",
-            &c.report.replacements,
-            &spyres_next_lab::intake::levels::Policy::default(),
-            None,
-        );
+
+    // Copy into a temp `.../star/test_suite/timing/` dir with no env vars:
+    // must STOP with CFG_REPLACEMENT_SAME_FILE and print the declare command.
+    let tmp = std::env::temp_dir()
+        .join(format!("spyres-timing-decl-{}", std::process::id()));
+    let case_dir = tmp.join("star/test_suite/timing");
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&case_dir).unwrap();
+    for ent in std::fs::read_dir(orig.parent().unwrap()).unwrap().flatten() {
+        let p = ent.path();
+        if p.is_file() {
+            std::fs::copy(&p, case_dir.join(p.file_name().unwrap())).unwrap();
+        }
+    }
+    let orig_extras = orig.parent().unwrap().join("src/run_star_extras.f90");
+    if orig_extras.is_file() {
+        let src_dir = case_dir.join("src");
+        std::fs::create_dir_all(&src_dir).unwrap();
+        std::fs::copy(&orig_extras, src_dir.join("run_star_extras.f90"))
+            .unwrap();
+    }
+    let copied = case_dir.join("inlist_timing_header");
+    let prev_file = std::env::var_os("STAR_REPLACEMENTS_FILE");
+    let prev_dir = std::env::var_os("STAR_REPLACEMENTS_DIR");
+    std::env::remove_var("STAR_REPLACEMENTS_FILE");
+    std::env::remove_var("STAR_REPLACEMENTS_DIR");
+    let err = CaseConfig::from_inlists(&copied, &inputs(), &[])
+        .expect_err("undeclared timing copy must stop")
+        .to_string();
     assert!(
-        decl_errors.iter().any(|e| e.contains(
+        err.contains(
             spyres_next_lab::intake::levels::FINDING_REPLACEMENT_SAME_FILE
-        )),
-        "{decl_errors:?}"
+        ),
+        "{err}"
     );
-    let c_ok = CaseConfig::from_inlists(&h, &inputs(), &[])
-        .expect("timing passes with auto-loaded declaration");
+    assert!(err.contains("spyres-lab declare-replacements"), "{err}");
+
+    // With STAR_REPLACEMENTS_FILE explicitly set to the repo's declaration:
+    // passes and names the file (and declaration line reports the count).
+    let decl_path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../benchmarks/history_harness/replacements/star/timing.toml");
+    std::env::set_var("STAR_REPLACEMENTS_FILE", &decl_path);
+    let c_ok = CaseConfig::from_inlists(&copied, &inputs(), &[])
+        .expect("timing passes with STAR_REPLACEMENTS_FILE");
+    let loaded =
+        spyres_next_lab::intake::levels::load_case_replacement_declaration(
+            &copied,
+        )
+        .unwrap()
+        .expect("loaded decl");
+    let decl_line =
+        spyres_next_lab::intake::levels::format_declaration_line(&loaded);
+    match prev_file {
+        Some(v) => std::env::set_var("STAR_REPLACEMENTS_FILE", v),
+        None => std::env::remove_var("STAR_REPLACEMENTS_FILE"),
+    }
+    match prev_dir {
+        Some(v) => std::env::set_var("STAR_REPLACEMENTS_DIR", v),
+        None => std::env::remove_var("STAR_REPLACEMENTS_DIR"),
+    }
+    let _ = std::fs::remove_dir_all(&tmp);
+
     assert!(
         c_ok.report
             .warnings
@@ -103,6 +150,12 @@ fn timing_without_allowance_lists_exactly_what_the_engine_lacks() {
             .any(|w| w.contains("declared in") && w.contains("timing.toml")),
         "{:?}",
         c_ok.report.warnings
+    );
+    assert!(
+        decl_line.contains("timing.toml")
+            && decl_line
+                .contains(&format!("({} entries)", loaded.entries.len())),
+        "{decl_line}"
     );
     assert_eq!(c_ok.config.eps_mdot_factor, 1.0);
     assert_eq!(

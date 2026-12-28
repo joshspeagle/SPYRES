@@ -264,30 +264,20 @@ fn binary_run_stops_on_same_file_replacement_and_passes_with_acceptance() {
         );
     }
 
-    // Real binary/double_bh/inlist_project when MESA_DIR is available.
+    // Real binary/double_bh/inlist_project copied into a temp
+    // `.../binary/test_suite/double_bh/` dir when MESA_DIR is available.
     if let Some(mesa_dir) = std::env::var_os("MESA_DIR").map(PathBuf::from) {
-        let dbh = mesa_dir.join("binary/test_suite/double_bh/inlist_project");
-        let raw_findings = scan_extra_groups(&dbh);
-        let (_raw_warnings, raw_errors) = judge_replacements_for_header(
-            "inlist_project",
-            &raw_findings,
-            &Policy::default(),
-            None,
-        );
-        assert!(
-            raw_errors
-                .iter()
-                .any(|e| e.contains(FINDING_REPLACEMENT_SAME_FILE)),
-            "{raw_errors:?}"
-        );
-
-        let w = check_binary_intake(&dbh, &Policy::default())
-            .expect("double_bh intake passes with auto-loaded declaration");
-        assert_eq!(w.len(), 1, "{w:?}");
-        assert!(w[0].contains("roche_min_mdot"), "{}", w[0]);
-        assert!(w[0].contains("declared in"), "{}", w[0]);
-        assert!(w[0].contains("double_bh.toml"), "{}", w[0]);
-
+        let orig_dir = mesa_dir.join("binary/test_suite/double_bh");
+        let dbh_case_dir = dir.join("binary/test_suite/double_bh");
+        fs::create_dir_all(&dbh_case_dir).expect("create dbh temp dir");
+        for ent in fs::read_dir(&orig_dir).expect("read dbh dir").flatten() {
+            let p = ent.path();
+            if p.is_file() {
+                fs::copy(&p, dbh_case_dir.join(p.file_name().unwrap()))
+                    .expect("copy dbh file");
+            }
+        }
+        let dbh = dbh_case_dir.join("inlist_project");
         let dbh_opts = BinaryRunOptions {
             inlist_project: Some(dbh.clone()),
             inlist_mode: true,
@@ -295,6 +285,27 @@ fn binary_run_stops_on_same_file_replacement_and_passes_with_acceptance() {
             mesa_dir: Some(mesa_dir),
             ..BinaryRunOptions::default()
         };
+        let prev_file = std::env::var_os("STAR_REPLACEMENTS_FILE");
+        let prev_dir = std::env::var_os("STAR_REPLACEMENTS_DIR");
+        std::env::remove_var("STAR_REPLACEMENTS_FILE");
+        std::env::remove_var("STAR_REPLACEMENTS_DIR");
+
+        let err = run_from_inlist_with_policy(&dbh_opts, &Policy::default())
+            .expect_err("undeclared double_bh copy must stop")
+            .to_string();
+        assert!(err.contains(FINDING_REPLACEMENT_SAME_FILE), "{err}");
+        assert!(err.contains("spyres-lab declare-replacements"), "{err}");
+
+        let decl_path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(
+            "../../benchmarks/history_harness/replacements/binary/double_bh.toml",
+        );
+        std::env::set_var("STAR_REPLACEMENTS_FILE", &decl_path);
+        let w = check_binary_intake(&dbh, &Policy::default())
+            .expect("double_bh intake passes with STAR_REPLACEMENTS_FILE");
+        assert_eq!(w.len(), 1, "{w:?}");
+        assert!(w[0].contains("roche_min_mdot"), "{}", w[0]);
+        assert!(w[0].contains("declared in"), "{}", w[0]);
+        assert!(w[0].contains("double_bh.toml"), "{}", w[0]);
         if let Err(e) =
             run_from_inlist_with_policy(&dbh_opts, &Policy::default())
         {
@@ -303,6 +314,15 @@ fn binary_run_stops_on_same_file_replacement_and_passes_with_acceptance() {
                 !msg.contains(FINDING_REPLACEMENT_SAME_FILE),
                 "double_bh should pass replacement check with declaration: {msg}"
             );
+        }
+
+        match prev_file {
+            Some(v) => std::env::set_var("STAR_REPLACEMENTS_FILE", v),
+            None => std::env::remove_var("STAR_REPLACEMENTS_FILE"),
+        }
+        match prev_dir {
+            Some(v) => std::env::set_var("STAR_REPLACEMENTS_DIR", v),
+            None => std::env::remove_var("STAR_REPLACEMENTS_DIR"),
         }
     }
     let _ = fs::remove_dir_all(&dir);

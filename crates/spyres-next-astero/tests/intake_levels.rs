@@ -102,3 +102,37 @@ fn astero_run_stops_on_same_file_replacement_and_passes_with_acceptance() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn astero_suite_copy_stops_undeclared_and_prints_declare_command() {
+    let tmp = temp_dir("suite-copy");
+    let case_dir = tmp.join("astero/test_suite/sample_case");
+    fs::create_dir_all(&case_dir).expect("create suite case dir");
+    let header = case_dir.join("inlist_header");
+    let search = case_dir.join("inlist_astero_search_controls");
+    fs::write(&header, "&star_job\n/\n&controls\n/\n").expect("write header");
+    fs::write(
+        &search,
+        "&astero_search_controls\n  chi2_seismo_fraction = 0.5d0\n  chi2_seismo_fraction = 0.8d0\n/\n",
+    )
+    .expect("write search");
+    let prev_file = std::env::var_os("STAR_REPLACEMENTS_FILE");
+    let prev_dir = std::env::var_os("STAR_REPLACEMENTS_DIR");
+    std::env::remove_var("STAR_REPLACEMENTS_FILE");
+    std::env::remove_var("STAR_REPLACEMENTS_DIR");
+
+    let err = check_astero_intake(&case_dir, &header, &Policy::default())
+        .expect_err("undeclared astero suite copy must stop");
+    match prev_file {
+        Some(v) => std::env::set_var("STAR_REPLACEMENTS_FILE", v),
+        None => std::env::remove_var("STAR_REPLACEMENTS_FILE"),
+    }
+    match prev_dir {
+        Some(v) => std::env::set_var("STAR_REPLACEMENTS_DIR", v),
+        None => std::env::remove_var("STAR_REPLACEMENTS_DIR"),
+    }
+    let _ = fs::remove_dir_all(&tmp);
+
+    assert!(err.contains(FINDING_REPLACEMENT_SAME_FILE), "{err}");
+    assert!(err.contains("spyres-lab declare-replacements"), "{err}");
+}

@@ -29,9 +29,10 @@ use spyres_math::{pow, pow3, powm1};
 use spyres_next_eos::FastEos;
 use spyres_next_lab::intake::extras::extras_digest;
 use spyres_next_lab::intake::levels::{
-    append_intake_lines, emit_intake_warnings_stderr,
-    judge_replacements_for_header, load_case_replacement_declaration,
-    policy_from_env, scan_extra_groups, Policy,
+    append_intake_lines, declare_command_for, emit_intake_warnings_stderr,
+    format_declaration_line, judge_replacements_for_header,
+    load_case_replacement_declaration, policy_from_env, scan_extra_groups,
+    Policy,
 };
 use spyres_next_lab::intake::start::build_and_relax_pre_ms;
 use spyres_next_lab::intake::CaseConfig;
@@ -413,8 +414,9 @@ pub fn check_astero_intake(
         errors.extend(e);
     }
     if !errors.is_empty() {
+        let cmd = declare_command_for(header);
         return Err(format!(
-            "undeclared replacement(s) (accept finding_id or pass STAR_LIVE_DANGEROUSLY=1):\n{}",
+            "undeclared replacement(s) (run `{cmd}`, accept finding_id, or pass STAR_LIVE_DANGEROUSLY=1):\n{}",
             errors.join("\n")
         ));
     }
@@ -452,6 +454,15 @@ pub fn write_astero_run_txt(
     std::fs::write(&path, &txt)
         .map_err(|e| format!("failed writing {}: {e}", path.display()))?;
     Ok(path)
+}
+
+fn append_astero_decl_line(run_txt: &Path, header: &Path) {
+    if let Ok(Some(decl)) = load_case_replacement_declaration(header) {
+        if let Ok(mut txt) = std::fs::read_to_string(run_txt) {
+            let _ = writeln!(txt, "{}", format_declaration_line(&decl));
+            let _ = std::fs::write(run_txt, txt);
+        }
+    }
 }
 
 fn read_and_judge_star_config(
@@ -2535,7 +2546,7 @@ fn run_just_call_my_extras_case(
         best_age_yr: last_state.age / YEAR,
         mesa_ref: opts.mesa_ref,
     };
-    let _ = write_astero_run_txt(
+    let run_txt = write_astero_run_txt(
         &opts.out_dir,
         "just_call_my_extras",
         1,
@@ -2546,6 +2557,7 @@ fn run_just_call_my_extras_case(
         policy,
         &intake_warnings,
     )?;
+    append_astero_decl_line(&run_txt, &resolve_header_path(opts));
     emit_intake_warnings_stderr(policy, &intake_warnings);
     Ok(AsteroRunReport {
         samples: Vec::new(),
@@ -2941,7 +2953,7 @@ fn run_optimizer_case(
     let total_steps = per_trial_steps.iter().sum();
     let total_retries = per_trial_retries.iter().sum();
     let stop_summary = per_trial_stops.join(",");
-    let _ = write_astero_run_txt(
+    let run_txt = write_astero_run_txt(
         &opts.out_dir,
         if use_simplex { "simplex" } else { "newuoa" },
         samples.len(),
@@ -2952,6 +2964,7 @@ fn run_optimizer_case(
         policy,
         &intake_warnings,
     )?;
+    append_astero_decl_line(&run_txt, &resolve_header_path(opts));
     emit_intake_warnings_stderr(policy, &intake_warnings);
     Ok(AsteroRunReport {
         samples,
@@ -3270,7 +3283,7 @@ fn run_param_rows(
     )?;
     let total_steps = per_trial_steps.iter().sum();
     let total_retries = per_trial_retries.iter().sum();
-    let _ = write_astero_run_txt(
+    let run_txt = write_astero_run_txt(
         &opts.out_dir,
         &ctrl.search_type,
         samples.len(),
@@ -3281,6 +3294,7 @@ fn run_param_rows(
         policy,
         &intake_warnings,
     )?;
+    append_astero_decl_line(&run_txt, &resolve_header_path(opts));
     emit_intake_warnings_stderr(policy, &intake_warnings);
     Ok(AsteroRunReport {
         samples,

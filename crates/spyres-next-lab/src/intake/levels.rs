@@ -58,11 +58,6 @@ pub const FINDING_UNSUPPORTED: &str = "CFG_UNSUPPORTED";
 /// finding.
 pub const FINDING_REPLACEMENT_STALE: &str = "CFG_REPLACEMENT_STALE";
 
-#[allow(dead_code)]
-mod bench_replacements {
-    include!(concat!(env!("OUT_DIR"), "/bench_replacements.rs"));
-}
-
 /// One declared replacement entry matching a live [`ReplacementFinding`] on
 /// all eight identity fields plus `header`.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -303,12 +298,9 @@ fn suite_and_case(header: &std::path::Path) -> Option<(&'static str, String)> {
 /// Search order:
 /// 1. `STAR_REPLACEMENTS_FILE` env var (if set);
 /// 2. `header.parent()/spyres_replacements.toml`;
-/// 3. For `.../<suite>/test_suite/<case>/...` (`suite` in `star`, `binary`,
-///    `astero`):
-///    - `STAR_REPLACEMENTS_DIR/<suite>/<case>.toml` (if set);
-///    - ancestors of `current_dir()` and `current_exe()` for
-///      `benchmarks/history_harness/replacements/<suite>/<case>.toml`;
-///    - compiled-in table from `build.rs`.
+/// 3. `STAR_REPLACEMENTS_DIR/<suite>/<case>.toml` (only when
+///    `STAR_REPLACEMENTS_DIR` is explicitly set and `header` sits under
+///    `.../<suite>/test_suite/<case>/...`).
 ///
 /// # Errors
 /// Returns an error string when a found file fails to read or parse.
@@ -330,11 +322,8 @@ pub fn load_case_replacement_declaration(
             return parse_replacement_declaration(&text, label).map(Some);
         }
     }
-    if let Some((suite, case)) = suite_and_case(header) {
-        let rel = format!(
-            "benchmarks/history_harness/replacements/{suite}/{case}.toml"
-        );
-        if let Ok(dir_s) = std::env::var("STAR_REPLACEMENTS_DIR") {
+    if let Ok(dir_s) = std::env::var("STAR_REPLACEMENTS_DIR") {
+        if let Some((suite, case)) = suite_and_case(header) {
             let p = std::path::PathBuf::from(&dir_s)
                 .join(suite)
                 .join(format!("{case}.toml"));
@@ -345,29 +334,30 @@ pub fn load_case_replacement_declaration(
                 return parse_replacement_declaration(&text, label).map(Some);
             }
         }
-        let mut roots = Vec::new();
-        if let Ok(cwd) = std::env::current_dir() {
-            roots.push(cwd);
-        }
-        if let Ok(exe) = std::env::current_exe() {
-            roots.push(exe);
-        }
-        for root in roots {
-            for anc in root.ancestors() {
-                let cand = anc.join(&rel);
-                if cand.is_file() {
-                    let text = std::fs::read_to_string(&cand)
-                        .map_err(|e| format!("{rel}: {e}"))?;
-                    return parse_replacement_declaration(&text, rel).map(Some);
-                }
-            }
-        }
-        if let Some((label, text)) = bench_replacements::lookup(suite, &case) {
-            return parse_replacement_declaration(text, label.to_owned())
-                .map(Some);
-        }
     }
     Ok(None)
+}
+
+/// Formats the single command that writes a replacement declaration for the
+/// case containing `header`.
+#[must_use]
+pub fn declare_command_for(header: &std::path::Path) -> String {
+    let dir = header
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| std::path::Path::new("."));
+    format!("spyres-lab declare-replacements {}", dir.display())
+}
+
+/// Formats the `run.txt` line recording the loaded replacement declaration
+/// file and entry count.
+#[must_use]
+pub fn format_declaration_line(decl: &ReplacementDeclaration) -> String {
+    format!(
+        "replacement declarations: {} ({} entries)",
+        decl.source_label,
+        decl.entries.len()
+    )
 }
 
 /// One duplicate or replacement found in MESA's exact reading order.
@@ -731,8 +721,12 @@ pub fn check_extra_groups_files_with_policy(
         errors.extend(e);
     }
     if !errors.is_empty() {
+        let cmd = headers
+            .first()
+            .map(|h| declare_command_for(h))
+            .unwrap_or_else(|| "spyres-lab declare-replacements .".to_owned());
         return Err(format!(
-            "undeclared replacement(s) (accept finding_id or pass STAR_LIVE_DANGEROUSLY=1):\n{}",
+            "undeclared replacement(s) (run `{cmd}`, accept finding_id, or pass STAR_LIVE_DANGEROUSLY=1):\n{}",
             errors.join("\n")
         ));
     }

@@ -1041,8 +1041,9 @@ impl CaseConfig {
             ));
         }
         if !rep_errors.is_empty() {
+            let cmd = levels::declare_command_for(&case.report.header);
             errors.push(format!(
-                "undeclared replacement(s) (accept finding_id or pass STAR_LIVE_DANGEROUSLY=1):\n{}",
+                "undeclared replacement(s) (run `{cmd}`, accept finding_id, or pass STAR_LIVE_DANGEROUSLY=1):\n{}",
                 rep_errors.join("\n")
             ));
         }

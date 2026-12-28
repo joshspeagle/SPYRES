@@ -3726,6 +3726,17 @@ pub fn run_with(
         }
     }
     if let Some(c) = &case {
+        if let Ok(Some(decl)) =
+            crate::intake::levels::load_case_replacement_declaration(
+                &c.report.header,
+            )
+        {
+            let _ = writeln!(
+                txt,
+                "{}",
+                crate::intake::levels::format_declaration_line(&decl)
+            );
+        }
         if c.report.live_dangerously {
             let _ = writeln!(
                 txt,
