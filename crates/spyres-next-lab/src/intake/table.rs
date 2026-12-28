@@ -90,6 +90,30 @@ fn skye_solid_mixing_rule(rule: &str, cfg: &mut StarConfig) -> Class {
     }
 }
 
+/// `use_Skye`, `use_FreeEOS` and `use_OPAL_SCVH`: the components of the
+/// `eosDT` blend (`eosdt_eval.f90:471,600,665`, `eos.defaults:92,135,175`).
+/// Off, the component's region falls to the next one in MESA's order,
+/// down to `HELM`; any component off sends every zone through the frozen
+/// cascade, which reads the same switches.
+fn eos_component(name: &str, on: Option<bool>, cfg: &mut StarConfig) -> Class {
+    let Some(on) = on else {
+        return refused(name, "not a logical");
+    };
+    let (slot, label) = match name {
+        "use_skye" => (&mut cfg.eos_components.skye, "Skye"),
+        "use_freeeos" => (&mut cfg.eos_components.free_eos, "FreeEOS"),
+        _ => (&mut cfg.eos_components.opal_scvh, "OPAL/SCVH"),
+    };
+    *slot = on;
+    Class::Honoured(if on {
+        format!("{label} on, MESA's default")
+    } else {
+        format!(
+            "{label} off: its region falls to the next component of the eosDT blend (eosdt_eval.f90:471,600,665), every zone through the frozen cascade"
+        )
+    })
+}
+
 fn refused(key: &str, why: &str) -> Class {
     Class::Refused {
         key: key.to_owned(),
@@ -766,6 +790,10 @@ pub(crate) const START_ONLY: &[&str] = &[
     "relax_initial_mass_scale",
     "dlgm_per_step",
     "change_mass_years_for_dt",
+    // `relax_initial_to_xaccrete` over `num_steps_to_relax_composition`
+    // models (`run_star_support.f90:2241-2244`, `relax.f90:550-684`).
+    "relax_initial_to_xaccrete",
+    "num_steps_to_relax_composition",
     // Read only when a start model's composition is built: the pre-main-
     // sequence and initial models and set_uniform_initial_composition
     // (run_star_support.f90:1665, 1694, 2232).
@@ -1164,7 +1192,6 @@ const UNIT_FACTORS: &[&str] = &[
 /// default `.false.`, with the line that reads them.
 const OFF_SWITCHES: &[(&str, &str)] = &[
     ("use_starting_composition_for_kap", "micro.f90:589"),
-    ("use_simple_es_for_kap", "kap_support.f90:302"),
     ("use_mass_corrections", "hydro_momentum.f90, brunt.f90:139"),
     ("use_superad_reduction", "turb_support.f90:346"),
     (
@@ -1963,15 +1990,13 @@ fn save_model_controls(name: &str, v: &dyn Values) -> Option<Class> {
     let fname_ok =
         !filename.is_empty() && !filename.eq_ignore_ascii_case("undefined");
     let active = when_term == Some(true) || save_num.is_some_and(|n| n > 0);
-    let rsp_on = flag(get("create_rsp_model")) == Some(true);
+    let rsp_on = is_rsp_mode(v);
     match name {
         "save_model_when_terminate" => match when_term {
-            Some(true) if fname_ok && rsp_on => {
-                Some(Class::OutputMissing(format!(
-                    "RSP .mod '{filename}' is not written yet by \
-                     spyres-next-rsp"
-                )))
-            }
+            Some(true) if fname_ok && rsp_on => Some(Class::Honoured(format!(
+                "writes MESA r26.4.1 RSP .mod '{filename}' (file_type 32780) \
+                 on termination via spyres_next_rsp::mod_io"
+            ))),
             Some(true) if fname_ok => Some(Class::Honoured(format!(
                 "writes MESA r26.4.1 ASCII .mod '{filename}' on termination \
                  via spyres_next_star::write_mod (write_model.f90)"
@@ -2005,10 +2030,15 @@ fn save_model_controls(name: &str, v: &dyn Values) -> Option<Class> {
             None => Some(refused(name, "save_model_number must be an integer")),
         },
         "save_model_filename" if active => {
-            if fname_ok && rsp_on {
+            if fname_ok && rsp_on && when_term == Some(true) {
+                Some(Class::Honoured(format!(
+                    "writes MESA r26.4.1 RSP .mod '{filename}' (file_type \
+                     32780) on termination via spyres_next_rsp::mod_io"
+                )))
+            } else if fname_ok && rsp_on {
                 Some(Class::OutputMissing(format!(
-                    "RSP .mod '{filename}' is not written yet by \
-                     spyres-next-rsp"
+                    "RSP .mod '{filename}' at intermediate model numbers is \
+                     not written yet by spyres-next-rsp"
                 )))
             } else if fname_ok {
                 Some(Class::Honoured(format!(
@@ -2108,6 +2138,20 @@ fn written(v: &dyn Values, name: &str) -> Option<String> {
 /// (`adjust_xyz.f90:910-947`), kept in [`StarConfig::accretion`].
 fn accretion_class(name: &str, v: &dyn Values, cfg: &mut StarConfig) -> Class {
     let same = flag(v.get("controls", "accrete_same_as_surface", 1));
+    let xaccrete =
+        flag(v.get("star_job", "relax_initial_to_xaccrete", 1)) == Some(true);
+    if xaccrete && same == Some(true) && name != "accrete_same_as_surface" {
+        // `relax_to_xaccrete` calls `get_xa_for_accretion` whatever
+        // `accrete_same_as_surface` is (`relax.f90:590`); the start reads
+        // these controls for it.
+        return match AccretionComposition::from_controls(&|n| written(v, n)) {
+            Ok(_) => Class::Honoured(
+                "read by relax_initial_to_xaccrete through                  get_xa_for_accretion (relax.f90:590, adjust_xyz.f90:910-947);                  matter added later takes the surface composition"
+                    .to_owned(),
+            ),
+            Err(e) => refused(name, &format!("accreted composition: {e}")),
+        };
+    }
     match (name, same) {
         ("accrete_same_as_surface", Some(true)) => Class::Honoured(
             "accreted material takes the surface composition, as the \
@@ -2192,6 +2236,13 @@ pub const NAMED: &[(&str, &str)] = &[
     ("controls", "eps_grav_factor"),
     ("controls", "no_dedt_form_during_relax"),
     ("controls", "use_pvsc_art_visc"),
+    ("controls", "hydro_mtx_max_allowed_logt"),
+    ("controls", "hydro_mtx_max_allowed_logrho"),
+    ("controls", "hydro_mtx_min_allowed_logt"),
+    ("controls", "hydro_mtx_min_allowed_logrho"),
+    ("controls", "min_logt_for_hydro_mtx_max_allowed"),
+    ("controls", "hydro_mtx_max_allowed_abs_dlogt"),
+    ("controls", "hydro_mtx_max_allowed_abs_dlogrho"),
     ("controls", "mlt_pturb_factor"),
     ("controls", "alt_scale_height_flag"),
     ("controls", "use_dprad_dm_form_of_t_gradient_eqn"),
@@ -2308,6 +2359,7 @@ pub const NAMED: &[(&str, &str)] = &[
     ("controls", "t_mix_limit"),
     ("controls", "mlt_make_surface_no_mixing"),
     ("controls", "use_t_tau_gradr_factor"),
+    ("controls", "use_simple_es_for_kap"),
     ("controls", "okay_to_remesh"),
     ("controls", "mesh_delta_coeff"),
     ("controls", "min_dq_for_xa_convective"),
@@ -3287,15 +3339,56 @@ const RSP_OUTPUT_ONLY: &[&str] = &[
     "rsp_map_history_filename",
 ];
 
-/// Classifies `create_rsp_model` and `RSP_*` controls (`#2407`, M3); keeps
-/// unhonoured controls explicitly refused by name.
+/// Returns `true` when the case configures a clean-slate or loaded RSP run.
+fn is_rsp_mode(v: &dyn Values) -> bool {
+    flag(v.get("star_job", "create_rsp_model", 1)) == Some(true)
+        || (flag(v.get("star_job", "load_saved_model", 1)) == Some(true)
+            && real(v.get("controls", "rsp_mass", 1)).is_some_and(|m| m > 0.0))
+}
+
+/// Classifies `create_rsp_model`, RSP `load_saved_model`, and `RSP_*`
+/// controls (`#2407`); keeps unhonoured controls explicitly refused by name.
 fn classify_rsp(group: &str, name: &str, v: &dyn Values) -> Option<Class> {
-    let rsp_on = flag(v.get("star_job", "create_rsp_model", 1)) == Some(true);
+    let rsp_on = is_rsp_mode(v);
     let get = |n: &str| v.get(group, n, 1);
     match (group, name) {
-        ("star_job", "create_rsp_model") if rsp_on => Some(Class::Honoured(
-            "runs clean-slate nonlinear RSP1 via spyres-next-rsp (#2407)"
-                .to_owned(),
+        ("star_job", "create_rsp_model")
+            if flag(get(name)) == Some(true) =>
+        {
+            Some(Class::Honoured(
+                "runs clean-slate nonlinear RSP1 via spyres-next-rsp (#2407)"
+                    .to_owned(),
+            ))
+        }
+        ("star_job", "load_saved_model" | "load_model_filename") if rsp_on => {
+            Some(Class::Honoured(
+                "loads RSP .mod (file_type bit 15) via \
+                 spyres_next_rsp::mod_io"
+                    .to_owned(),
+            ))
+        }
+        ("star_job", "set_initial_age" | "initial_age") if rsp_on => {
+            Some(Class::Honoured(
+                "applied to RSP state via RspSpec::reset_age_yr".to_owned(),
+            ))
+        }
+        ("star_job", "set_initial_model_number" | "initial_model_number")
+            if rsp_on =>
+        {
+            Some(Class::Honoured(
+                "applied to RSP state via RspSpec::reset_model_number"
+                    .to_owned(),
+            ))
+        }
+        (
+            "star_job",
+            "set_initial_cumulative_energy_error"
+            | "new_cumulative_energy_error",
+        ) if rsp_on => Some(Class::Honoured(
+            "applied to RSP state via RspSpec::reset_cum_e_err".to_owned(),
+        )),
+        ("controls", "set_rho_to_dm_div_dv") if rsp_on => Some(Class::Inert(
+            "unused by spyres-next-rsp (hydrodynamic volume integration)",
         )),
         ("star_job", "create_rsp2_model") if flag(get(name)) == Some(true) => {
             Some(refused(name, "create_rsp2_model is not implemented"))
@@ -3456,6 +3549,11 @@ pub fn classify(
         if name.starts_with("read_extra_") || name.starts_with("extra_") {
             return Some(Class::Inert("include control"));
         }
+        if group == "eos"
+            && matches!(name, "use_skye" | "use_freeeos" | "use_opal_scvh")
+        {
+            return Some(eos_component(name, flag(get(name)), cfg));
+        }
         if group == "eos" && name == "skye_solid_mixing_rule" {
             return Some(skye_solid_mixing_rule(&text(get(name)), cfg));
         }
@@ -3523,6 +3621,30 @@ pub fn classify(
                     "off: the network is never extended during the run (extend_net not called, run_star_support.f90:579-582)"
                         .to_owned(),
                 ))
+            }
+            // MESA's default `.true.`: `extend_net` acts only on a run
+            // whose network is `h_he_net` or `co_net` (`run_star_support.
+            // f90:1819-1846`); the engine never changes the network
+            // during a run.
+            "auto_extend_net" => {
+                let job = |n: &str| text(v.get("star_job", n, 1));
+                let extendable = case_net(v).is_none_or(|net| {
+                    net == job("h_he_net") || net == job("co_net")
+                });
+                Some(if extendable {
+                    Class::Shortcut(format!(
+                        "on (MESA's default), not applied: the network is never extended during the run; MESA changes {} to {} once the centre has X(h1) <= 1e-10 and X(he4) <= 1e-2 and log T_max > 8.3 or log rho_c > 8.5, and {} to {} once log T_max > 9 or log rho_c > 9, with dt_next / 5 (run_star_support.f90:579-582, 1804-1886)",
+                        job("h_he_net"),
+                        job("co_net"),
+                        job("co_net"),
+                        job("adv_net"),
+                    ))
+                } else {
+                    Class::Honoured(
+                        "on, never acts: the run's network is neither h_he_net nor co_net (run_star_support.f90:1819-1846)"
+                            .to_owned(),
+                    )
+                })
             }
             "rate_cache_suffix" => Some(Class::Inert(
                 "rate cache file suffix only; does not affect physics",
@@ -3895,7 +4017,7 @@ pub fn classify(
             }
             "initial_zfracs" if !at_default(name) => {
                 let on = |n: &str| flag(get(n)) == Some(true);
-                let rsp_create = on("create_rsp_model");
+                let rsp_mode = is_rsp_mode(v);
                 let rsp_flag = (on("change_rsp_flag")
                     || on("change_initial_rsp_flag"))
                     && on("new_rsp_flag");
@@ -3920,23 +4042,23 @@ pub fn classify(
                         name,
                         "RSP reads the metal fractions every step (rsp_eval_eos_and_kap.f90:91)",
                     )
-                } else if (pre_ms || init_model || uniform || rsp_create)
+                } else if (pre_ms || init_model || uniform || rsp_mode)
                     && matches!(z_raw, Some(ControlValue::Integer(0)))
                 {
                     refused(
                         name,
                         "custom initial_zfracs = 0 is not implemented",
                     )
-                } else if rsp_create
+                } else if rsp_mode
                     && !matches!(z_raw, Some(ControlValue::Integer(1..=10)))
                 {
                     refused(
                         name,
-                        "initial_zfracs must be in 1..=10 for create_rsp_model",
+                        "initial_zfracs must be in 1..=10 for RSP",
                     )
-                } else if rsp_create {
+                } else if rsp_mode {
                     Class::Honoured(format!(
-                        "{z} for create_rsp_model (spyres-next-rsp)"
+                        "{z} for RSP (spyres-next-rsp)"
                     ))
                 } else if uniform
                     && light_sum.is_some_and(|s| s.is_finite() && 1.0 - s >= 1.0e-8)
@@ -4164,6 +4286,26 @@ pub fn classify(
                 refused(name, "supported energy_eqn_option values are 'dedt' and 'eps_grav'")
             }
         }
+        // The limits on a Newton iterate (`solver_support.f90:1138-1182,
+        // 1320-1360`): MESA rejects the try (and retries the step) when an
+        // iterate leaves them; the engine's solver does not test them.
+        "hydro_mtx_max_allowed_logt"
+        | "hydro_mtx_max_allowed_logrho"
+        | "hydro_mtx_min_allowed_logt"
+        | "hydro_mtx_min_allowed_logrho"
+        | "min_logt_for_hydro_mtx_max_allowed"
+        | "hydro_mtx_max_allowed_abs_dlogt"
+        | "hydro_mtx_max_allowed_abs_dlogrho" => {
+            if !at_default(name) {
+                refused(name, "the limits on a Newton iterate are not applied")
+            } else if name.contains("abs_dlog") {
+                Class::AtDefault("a change of more than 99 dex in one try, never met")
+            } else {
+                Class::Shortcut(format!(
+                    "at MESA's default, not applied: MESA rejects a try whose iterate has log T > 12, log rho > 12, log T < 1 or log rho < -100 (the upper two only above min_logT_for_hydro_mtx_max_allowed = -1d99) and retries the step (solver_support.f90:1156-1167, 1325-1349); the engine's solver does not test the iterate ({name})"
+                ))
+            }
+        }
         "no_dedt_form_during_relax" => {
             Class::Inert("acts only while MESA relaxes a model; the engine starts from the frozen capture")
         }
@@ -4363,6 +4505,16 @@ pub fn classify(
             cfg.surface_no_mixing = flag(get(name))?;
             Class::Honoured(if cfg.surface_no_mixing {
                 "the surface face does not mix (turb_info.f90:138-141)"
+            } else {
+                "off, MESA's default"
+            }
+            .to_owned())
+        }
+        "use_simple_es_for_kap" => {
+            let on = flag(get(name))?;
+            cfg.simple_es_kap = on;
+            Class::Honoured(if on {
+                "the opacity is electron scattering alone, 0.2 (1 + X) with zero derivatives (kap_support.f90:302-306)"
             } else {
                 "off, MESA's default"
             }

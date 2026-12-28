@@ -164,6 +164,30 @@ impl SpecialRates {
     }
 }
 
+/// The components of MESA's `eosDT` blend a run uses (`&eos` `use_Skye`,
+/// `use_FreeEOS`, `use_OPAL_SCVH`; `eos/defaults/eos.defaults:92,135,175`,
+/// all `.true.`). `HELM` is always on, as in MESA.
+#[allow(clippy::struct_excessive_bools)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EosComponents {
+    /// `use_Skye`.
+    pub skye: bool,
+    /// `use_FreeEOS`.
+    pub free_eos: bool,
+    /// `use_OPAL_SCVH`.
+    pub opal_scvh: bool,
+}
+
+impl Default for EosComponents {
+    fn default() -> Self {
+        Self {
+            skye: true,
+            free_eos: true,
+            opal_scvh: true,
+        }
+    }
+}
+
 /// Settings of one run.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StarConfig {
@@ -755,6 +779,16 @@ pub struct StarConfig {
     /// skye_coulomb.f90:222-260`), taken by the fast paths and the smooth
     /// phase form alike ([`spyres_next_eos::FastEos::with_config`]).
     pub skye_solid_mixing_rule: spyres_eos::SkyeSolidMixingRule,
+    /// Which components of MESA's `eosDT` blend the run uses (`&eos`
+    /// `use_Skye`, `use_FreeEOS`, `use_OPAL_SCVH`; MESA's defaults all
+    /// on). Any component off sends every zone through the frozen
+    /// cascade ([`spyres_next_eos::FastEos::with_config`]).
+    pub eos_components: EosComponents,
+    /// MESA's `use_simple_es_for_kap` (default off): the opacity is
+    /// electron scattering alone, `0.2 (1 + X)` with zero derivatives
+    /// (`kap_support.f90:302-306`,
+    /// [`spyres_next_micro::OracleKap::with_simple_es`]).
+    pub simple_es_kap: bool,
     /// The face velocities a part asks for with `change_v_flag` (or
     /// `change_initial_v_flag`) and `new_v_flag` (`#2225`): `None` when it
     /// asks for no change. Applied to the start state before the first
@@ -1073,6 +1107,8 @@ impl StarConfig {
             t_tau_gradr_factor: false,
             skye_phase_mode: spyres_next_eos::SkyePhaseMode::default(),
             skye_solid_mixing_rule: spyres_eos::SkyeSolidMixingRule::Pc,
+            eos_components: EosComponents::default(),
+            simple_es_kap: false,
             v_flag: None,
             rotation: None,
             rotation_run: None,
@@ -1517,11 +1553,14 @@ impl StarConfig {
     }
 
     /// The `eosDT` controls of the run: MESA's defaults with the case's
-    /// [`Self::skye_solid_mixing_rule`].
+    /// [`Self::skye_solid_mixing_rule`] and [`Self::eos_components`].
     #[must_use]
     pub fn eos_config(&self) -> spyres_eos::EosConfig {
         let mut c = spyres_eos::EosConfig::default();
         c.skye.skye_solid_mixing_rule = self.skye_solid_mixing_rule;
+        c.use_skye = self.eos_components.skye;
+        c.use_free_eos = self.eos_components.free_eos;
+        c.use_opal_scvh = self.eos_components.opal_scvh;
         c
     }
 
@@ -1711,6 +1750,14 @@ impl StarConfig {
         });
         composer.op_split.clone_from(&op_split);
         let lnuc_div_l = crate::mesa_limits::lnuc_slot(self.mesa_limits);
+        let phot_teff = crate::photosphere::PhotTeff::of_run(
+            &self.surface,
+            self.live.as_ref(),
+            &kap,
+            &net.species,
+        )
+        .filter(|_| self.mesa_limits)
+        .map(Arc::new);
         let burn_powers = crate::mesa_limits::power_slot(self.mesa_limits);
         let eps_nuc_state =
             crate::mesa_limits::eps_nuc_slot(need_eps_nuc_limit);
@@ -1842,7 +1889,8 @@ impl StarConfig {
                     mesa_faces.clone(),
                     conv_bdys.clone(),
                 )
-                .with_regrowth(regrowth.clone().map(|r| (r, regrow_factor))),
+                .with_regrowth(regrowth.clone().map(|r| (r, regrow_factor)))
+                .with_phot_teff(phot_teff),
             events: NoEvents,
             linear: BlockThomas,
             newton: ModularNewton::new(
@@ -2163,6 +2211,8 @@ impl StarConfig {
             t_tau_gradr_factor,
             skye_phase_mode,
             skye_solid_mixing_rule,
+            eos_components,
+            simple_es_kap,
             v_flag,
             rotation,
             rotation_run,
@@ -2384,6 +2434,12 @@ impl StarConfig {
         }
         if *skye_solid_mixing_rule != spyres_eos::SkyeSolidMixingRule::Pc {
             v.push(("skye_solid_mixing_rule", d(skye_solid_mixing_rule)));
+        }
+        if *eos_components != EosComponents::default() {
+            v.push(("eos_components", d(eos_components)));
+        }
+        if *simple_es_kap {
+            v.push(("simple_es_kap", d(simple_es_kap)));
         }
         if *mesh_xa != crate::remesh::MeshControls::default().xa {
             v.push((

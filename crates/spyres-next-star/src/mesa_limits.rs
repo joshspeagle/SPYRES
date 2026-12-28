@@ -55,10 +55,14 @@
 //!    eps_nuc / L_surf` at the try's last Newton iterate (written by the
 //!    structure solve, [`MesaLimits::with_lnuc_div_l`]); MESA's is the new
 //!    model's, after the last correction.
-//! 3. `Teff` is `(L / (4 pi R^2 sigma))^(1/4)` at the outer face; MESA's
-//!    comes from the atmosphere, at the photosphere inside the model when
-//!    `tau_factor < 1` ([`crate::photosphere`]), which the run's history
-//!    takes and these limits do not.
+//! 3. `Teff` and `L_phot` are MESA's (`set_phot_info`,
+//!    `star_utils.f90:1094-1110`): at the outer face, and at the
+//!    photosphere inside the model when `tau_factor < 1`
+//!    ([`MesaLimits::with_phot_teff`]). At the outer face `Teff` leaves out
+//!    MESA's floor `max(1, L)` (erg s^-1), which binds only below 1 erg
+//!    s^-1. The start state's values are formed at the `tau_factor` of the
+//!    try, where MESA keeps those of the step before (they differ only on
+//!    a step after a change of `tau_factor`).
 //! 4. `dX_nuc_drop` reads the mixing coefficients the step mixed with
 //!    (MESA's start-of-step `sig`, here those of the try's split transport
 //!    stage, as in approximation 1) and `dxdt_nuc` of the network at the
@@ -516,7 +520,7 @@ pub fn filter_dt_next(dt: f64, ratio: f64, old: Option<(f64, f64)>) -> f64 {
     }
 }
 
-/// `Teff` from the outer face (approximation 3).
+/// `Teff` at the outer face (approximation 3).
 fn teff(s: &State) -> f64 {
     let r = Exact::exp(s.ln_r[0]);
     Exact::pow(s.lum[0] / (FOUR_PI * r * r * SIGMA_SB), 0.25)
@@ -551,6 +555,8 @@ fn read_shared<T: Clone>(m: Option<&Arc<Mutex<Vec<T>>>>) -> Vec<T> {
 struct Try<'a> {
     s0: &'a State,
     s1: &'a State,
+    /// `[(Teff, L_phot)]` (K, erg s^-1) of `[s1, s0]` (approximation 3).
+    phot: [(f64, f64); 2],
     /// The try's step (s).
     dt: f64,
     /// Mixed faces (`nz + 1`, surface first), for the mixing boundaries.
@@ -820,6 +826,8 @@ pub struct MesaLimits {
     last_why: Option<(&'static str, f64)>,
     /// The network's species: names (`net_iso`), `A` and `Z`.
     species: Arc<Species>,
+    /// `Teff` and `L_phot` at the photosphere inside the model.
+    phot: Option<Arc<crate::photosphere::PhotTeff>>,
     /// The face coefficients the try mixed with (MESA's `sig`, g s^-1,
     /// `nz + 1`, surface first), written by the transport stage.
     face_sig: Option<Arc<Mutex<Vec<f64>>>>,
@@ -985,6 +993,7 @@ impl MesaLimits {
             verdict: None,
             last_why: None,
             species,
+            phot: None,
             face_sig: None,
             nuc: None,
             split_burn_min_t: None,
@@ -1017,6 +1026,34 @@ impl MesaLimits {
     pub fn with_lnuc_div_l(mut self, slot: Option<Arc<AtomicU64>>) -> Self {
         self.lnuc_div_l = slot;
         self
+    }
+
+    /// Takes `Teff` and `L_phot` of the photosphere inside the model from
+    /// `phot` (approximation 3).
+    #[must_use]
+    pub fn with_phot_teff(
+        mut self,
+        phot: Option<Arc<crate::photosphere::PhotTeff>>,
+    ) -> Self {
+        self.phot = phot;
+        self
+    }
+
+    /// `[(Teff, L_phot)]` (K, erg s^-1) of `[end, start]`
+    /// (approximation 3).
+    fn teff_l(
+        &self,
+        end: &State,
+        start: &State,
+    ) -> Result<[(f64, f64); 2], String> {
+        let at = |s: &State| -> Result<(f64, f64), String> {
+            Ok(match &self.phot {
+                Some(p) => p.of(s)?,
+                None => None,
+            }
+            .unwrap_or_else(|| (teff(s), s.lum[0])))
+        };
+        Ok([at(end)?, at(start)?])
     }
 
     /// Takes the burning powers of each try from `slot`, which the
@@ -1444,9 +1481,14 @@ impl MesaLimits {
             Ok(s) => s,
             Err(m) => return Outcome::Stop(m),
         };
+        let phot = match self.teff_l(end, start) {
+            Ok(v) => v,
+            Err(m) => return Outcome::Stop(m),
+        };
         let t = Try {
             s0: start,
             s1: end,
+            phot,
             dt,
             mixed,
             skip,
@@ -1864,7 +1906,7 @@ impl MesaLimits {
             return Ck::Set(0.0);
         }
         let c = &self.controls;
-        let (te, te0) = (teff(t.s1), teff(t.s0));
+        let (te, te0) = (t.phot[0].0, t.phot[1].0);
         if te0 <= 0.0 || te <= 0.0 {
             return Ck::Set(0.0);
         }
@@ -2343,12 +2385,10 @@ impl MesaLimits {
         ))
     }
 
-    /// `check_delta_HR` (`timestep.f90:1990-2020`), `L_phot` the surface
-    /// luminosity.
+    /// `check_delta_HR` (`timestep.f90:1990-2020`).
     fn delta_hr(&self, t: &Try) -> Ck {
         let c = &self.controls;
-        let (l, l0) = (t.s1.lum[0], t.s0.lum[0]);
-        let (te, te0) = (teff(t.s1), teff(t.s0));
+        let [(te, l), (te0, l0)] = t.phot;
         if l0 <= 0.0 || te0 <= 0.0 || l <= 0.0 || te <= 0.0 {
             return Ck::Skip;
         }

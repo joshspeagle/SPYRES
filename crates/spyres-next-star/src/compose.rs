@@ -596,6 +596,21 @@ impl TriggerMem {
     pub fn record(&mut self, s: TriggerState) {
         self.pending = Some((self.end, s));
     }
+
+    /// The current try was accepted: its state becomes the committed one.
+    /// [`TriggerMem::begin`] cannot tell an accepted try from a rejected
+    /// one when a step below half an ulp of the age leaves the age as it
+    /// was (`#2226`).
+    pub fn accept(&mut self) {
+        if let Some((_, s)) = self.pending.take() {
+            self.committed = s;
+        }
+    }
+
+    /// The current try was rejected: its state is dropped.
+    pub fn reject(&mut self) {
+        self.pending = None;
+    }
 }
 
 /// A failure a shorter step may cure: recorded for the lab diagnostics and
@@ -909,6 +924,25 @@ impl Composer {
     pub fn on_reject(&self) {
         if let Ok(mut p) = self.passes.lock() {
             *p = None;
+        }
+        if let Ok(mut m) = self.trigger.lock() {
+            m.reject();
+        }
+    }
+
+    /// After an accepted try: drops the corrector's pass record and
+    /// commits the swing trigger's try state. The record is keyed by the
+    /// try's start age and step, and a step below half an ulp of the age
+    /// (`wd_he_shell_ignition`: 0.36 s at 1.2e16 s) leaves the next step
+    /// at the same age: with the same step, its first pass was taken for
+    /// a skipped second pass of the last one, and the try was accepted
+    /// without a composition or structure solve (`#2226`).
+    pub fn on_accept(&self) {
+        if let Ok(mut p) = self.passes.lock() {
+            *p = None;
+        }
+        if let Ok(mut m) = self.trigger.lock() {
+            m.accept();
         }
     }
 
@@ -3142,6 +3176,41 @@ mod tests {
         m.begin(1.0, 0.5); // ... and retried from the same age
         assert_eq!(m.committed, accepted);
         assert_eq!(m.pending, None);
+    }
+
+    #[test]
+    fn at_an_age_a_step_does_not_move_accept_and_reject_decide_the_trigger_state(
+    ) {
+        // `#2226`: a step below half an ulp of the age ends where it
+        // began, so `begin` alone would take a rejected try for accepted.
+        let age = 1.2e16;
+        assert_eq!(age + 0.36, age);
+        let mut m = TriggerMem::default();
+        m.begin(age, 0.36);
+        let (_, r) = m.committed.first(18.0);
+        m.record(r);
+        m.reject();
+        m.begin(age, 0.18);
+        assert_eq!(m.committed, TriggerState::default());
+        let (_, s) = m.committed.first(18.5);
+        m.record(s);
+        m.accept();
+        assert_eq!((m.committed, m.pending), (s, None));
+    }
+
+    #[test]
+    fn an_accepted_try_leaves_no_pass_record_for_a_step_from_the_same_age() {
+        // `#2226`: the next step can start at the same age with the same
+        // step; it must not be taken for a later pass of this one.
+        let s =
+            zone(1e13, &[<Exact as MathPolicy>::ln(1e4); 3], &[comp(0.7); 3]);
+        let mut c = composer();
+        c.corrector = true;
+        *c.passes.lock().expect("lock") =
+            Some((s.age, 2e12, Vec::new(), Vec::new(), 1));
+        assert!(c.later_pass(&s, 2e12));
+        c.on_accept();
+        assert!(!c.later_pass(&s, 2e12));
     }
     use spyres_next_num::Exact;
 

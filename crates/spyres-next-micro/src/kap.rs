@@ -58,6 +58,63 @@ pub struct OracleKap {
     fast: Option<Arc<FastKap>>,
     eos: OracleEos,
     op_mono: Option<Arc<OpMonoRuntime>>,
+    /// MESA's `use_simple_es_for_kap`: electron scattering alone
+    /// ([`SimpleEs`]); `None` evaluates the tables.
+    simple_es: Option<SimpleEs>,
+}
+
+/// MESA's `use_simple_es_for_kap` (`kap_support.f90:302-306`): `kap =
+/// 0.2 (1 + X)` with zero derivatives, where `X` is the clipped `h1 + h2`
+/// mass fraction of `get_XYZ` (`star_utils.f90:2029-2043`), after the
+/// checks `get_kap` makes first: the summed carbon, nitrogen, oxygen and
+/// neon fractions within `[-1e-6, 1 + 1e-6]` (`kap_support.f90:259-287`).
+#[derive(Debug, Clone)]
+struct SimpleEs {
+    /// Indices of `h1` and `h2` in the species list.
+    hydrogen: Vec<usize>,
+    /// Proton number of each species (0 when the catalog lacks it).
+    z: Vec<usize>,
+}
+
+impl SimpleEs {
+    fn new(chem_id: &[usize]) -> Self {
+        let cat = spyres_chem::NuclideCatalog::builtin_ref();
+        let iso = |c: usize| cat.get_by_id(c);
+        let hydrogen = chem_id
+            .iter()
+            .enumerate()
+            .filter(|(_, &c)| {
+                iso(c).is_some_and(|e| e.z == 1 && (e.n == 0 || e.n == 1))
+            })
+            .map(|(i, _)| i)
+            .collect();
+        let z = chem_id.iter().map(|&c| iso(c).map_or(0, |e| e.z)).collect();
+        Self { hydrogen, z }
+    }
+
+    /// `(kap, 0, 0)` at mass fractions `xa` of zone `zone`.
+    fn kap(&self, xa: &[f64], zone: usize) -> Result<[f64; 3], MicroError> {
+        const EPS: f64 = 1.0e-6;
+        for (label, zz) in [("xc", 6), ("xn", 7), ("xo", 8), ("xne", 10)] {
+            let sum: f64 = self
+                .z
+                .iter()
+                .zip(xa)
+                .filter(|(&z, _)| z == zz)
+                .map(|(_, &x)| x)
+                .sum();
+            if !(-EPS..=1.0 + EPS).contains(&sum) {
+                return Err(MicroError::Oracle {
+                    provider: NAME,
+                    message: format!(
+                        "zone {zone}: get_kap: {label} = {sum} (kap_support.f90:276-287)"
+                    ),
+                });
+            }
+        }
+        let x: f64 = self.hydrogen.iter().map(|&i| xa[i]).sum();
+        Ok([0.2 * (1.0 + x.clamp(0.0, 1.0)), 0.0, 0.0])
+    }
 }
 
 impl OracleKap {
@@ -97,7 +154,24 @@ impl OracleKap {
             fast,
             eos: eos.clone(),
             op_mono: None,
+            simple_es: None,
         })
+    }
+
+    /// Turns MESA's `use_simple_es_for_kap` on or off: on, every zone's
+    /// opacity is electron scattering alone, `0.2 (1 + X)` with zero
+    /// derivatives (`kap_support.f90:302-306`), before the OP mono and
+    /// table opacities, as in MESA's `get_kap`.
+    #[must_use]
+    pub fn with_simple_es(mut self, on: bool) -> Self {
+        self.simple_es = on.then(|| SimpleEs::new(&self.chem_id));
+        self
+    }
+
+    /// Whether MESA's `use_simple_es_for_kap` is on.
+    #[must_use]
+    pub const fn simple_es(&self) -> bool {
+        self.simple_es.is_some()
     }
 
     /// Attaches optional OP monochromatic opacity settings
@@ -162,6 +236,9 @@ impl OracleKap {
         eta: [f64; 3],
         zone: usize,
     ) -> Result<[f64; 3], MicroError> {
+        if let Some(es) = &self.simple_es {
+            return es.kap(xa, zone);
+        }
         let log_rho = ln_rho / LN10;
         let log_t = ln_t / LN10;
         let op_mono_res = match &self.op_mono {
@@ -313,6 +390,23 @@ pub fn describe_tables(cfg: &KapConfig) -> String {
 mod tests {
     use super::{KapConfig, KapSource, OracleKap};
     use crate::eos::OracleEos;
+
+    #[test]
+    fn simple_es_is_0_2_times_1_plus_h1_and_h2_and_refuses_bad_cno_fractions() {
+        let cat = spyres_chem::NuclideCatalog::builtin_ref();
+        let id = |n: &str| cat.get_by_name(n).expect(n).chem_id;
+        let es =
+            super::SimpleEs::new(&[id("h1"), id("h2"), id("he4"), id("c12")]);
+        let [k, dr, dt] = es.kap(&[0.5, 0.1, 0.3, 0.1], 0).unwrap();
+        assert_eq!(k.to_bits(), (0.2_f64 * (1.0 + (0.5 + 0.1))).to_bits());
+        assert_eq!((dr, dt), (0.0, 0.0));
+        // X is clipped to [0, 1] (`star_utils.f90:2037`).
+        let [k, _, _] = es.kap(&[0.9, 0.2, 0.0, 0.0], 0).unwrap();
+        assert_eq!(k.to_bits(), 0.4_f64.to_bits());
+        // A carbon fraction above 1 + 1e-6 fails, as get_kap's check.
+        let e = es.kap(&[0.0, 0.0, 0.0, 1.00001], 3).unwrap_err();
+        assert!(e.to_string().contains("xc"), "{e}");
+    }
 
     #[test]
     fn fast_opacity_that_cannot_be_built_is_an_error_naming_the_composition() {

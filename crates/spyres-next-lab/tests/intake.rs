@@ -2026,6 +2026,150 @@ fn a_user_table_set_an_unset_zbase_with_type2_and_initial_zfracs_under_rsp_stay_
 }
 
 #[test]
+fn rsp_load_mode_classifies_controls_and_detects_rsp_mod_bit() {
+    use spyres_next_lab::intake::start::{parse_rsp_start, RspStartMode};
+    use spyres_next_lab::intake::Class;
+
+    let s = Scratch::new(
+        "rsp_load_mode",
+        &[
+            ("rsp_stub.mod", "! comment\n!\n         32780 -- RSP stub\n"),
+            (
+                "star_stub.mod",
+                "! comment\n!\n            12 -- star stub\n",
+            ),
+            (
+                "head_rsp",
+                "&star_job\n  load_saved_model = .true.\n  \
+                 load_model_filename = 'rsp_stub.mod'\n  \
+                 save_model_when_terminate = .true.\n  \
+                 save_model_number = 50\n  \
+                 save_model_filename = 'out.mod'\n  \
+                 initial_zfracs = 6\n  \
+                 set_initial_age = .true.\n  initial_age = 0\n  \
+                 set_initial_model_number = .true.\n  \
+                 initial_model_number = 0\n  \
+                 set_initial_cumulative_energy_error = .true.\n  \
+                 new_cumulative_energy_error = 0d0\n/\n\
+                 &eos\n/\n&kap\n  Zbase = 0.007\n/\n\
+                 &controls\n  RSP_mass = 4.165d0\n  \
+                 set_rho_to_dm_div_dV = .false.\n/\n",
+            ),
+            (
+                "head_star",
+                "&star_job\n  load_saved_model = .true.\n  \
+                 load_model_filename = 'star_stub.mod'\n/\n\
+                 &eos\n/\n&kap\n  Zbase = 0.007\n/\n\
+                 &controls\n  RSP_mass = 4.165d0\n/\n",
+            ),
+            (
+                "head_create",
+                "&star_job\n  create_RSP_model = .true.\n  \
+                 set_initial_age = .true.\n  initial_age = 1.5d0\n  \
+                 set_initial_model_number = .true.\n  \
+                 initial_model_number = 7\n  \
+                 set_initial_cumulative_energy_error = .true.\n  \
+                 new_cumulative_energy_error = 2.0d-9\n/\n\
+                 &eos\n/\n&kap\n  Zbase = 0.007\n/\n\
+                 &controls\n  RSP_mass = 4.165d0\n/\n",
+            ),
+        ],
+    );
+    let c = CaseConfig::read(&s.path("head_rsp"), &inputs()).unwrap();
+    let refused = c.report.refused_keys();
+    assert!(
+        refused.iter().all(|k| k == "run_star_extras"),
+        "unexpected refusals: {refused:?}"
+    );
+    for key in [
+        "save_model_when_terminate",
+        "save_model_filename",
+        "initial_zfracs",
+        "set_initial_age",
+        "set_initial_model_number",
+        "set_initial_cumulative_energy_error",
+        "load_saved_model",
+    ] {
+        assert!(
+            c.report
+                .lines
+                .iter()
+                .any(|l| l.name == key && matches!(l.class, Class::Honoured(_))),
+            "{key} should be Honoured"
+        );
+    }
+    assert!(c.report.lines.iter().any(|l| l.name == "save_model_number"
+        && matches!(l.class, Class::OutputMissing(_))));
+    assert!(c
+        .report
+        .lines
+        .iter()
+        .any(|l| l.name == "set_rho_to_dm_div_dv"
+            && matches!(l.class, Class::Inert(_))));
+
+    let dir = s.path("head_rsp").parent().unwrap().to_path_buf();
+    let spec = parse_rsp_start(&c.report, Some(&dir))
+        .unwrap()
+        .expect("RSP load spec");
+    assert_eq!(spec.start_mode, RspStartMode::Load(s.path("rsp_stub.mod")));
+    assert_eq!(spec.reset_age_yr, Some(0.0));
+    assert_eq!(spec.reset_model_number, Some(0));
+    assert_eq!(spec.reset_cum_e_err, Some(0.0));
+
+    let c_star = CaseConfig::read(&s.path("head_star"), &inputs()).unwrap();
+    assert!(parse_rsp_start(&c_star.report, Some(&dir))
+        .unwrap()
+        .is_none());
+
+    let c_create = CaseConfig::read(&s.path("head_create"), &inputs()).unwrap();
+    let spec_create = parse_rsp_start(&c_create.report, Some(&dir))
+        .unwrap()
+        .expect("RSP create spec");
+    assert_eq!(spec_create.start_mode, RspStartMode::Create);
+    assert_eq!(spec_create.reset_age_yr, Some(1.5));
+    assert_eq!(spec_create.reset_model_number, Some(7));
+    assert_eq!(spec_create.reset_cum_e_err, Some(2.0e-9));
+}
+
+#[test]
+fn auto_extend_net_at_its_default_is_listed_as_not_applied_unless_the_net_never_extends(
+) {
+    let read = |job: &str, controls: &str| {
+        let s = Scratch::new(
+            "auto_extend_net",
+            &[(
+                "head",
+                &format!("&star_job\n{job}/\n&eos\n/\n&kap\n  Zbase = 0.02\n/\n&controls\n{controls}/\n"),
+            )],
+        );
+        CaseConfig::read(&s.path("head"), &inputs()).unwrap()
+    };
+    // MESA's default `.true.` on the start model's network.
+    let c = read("", "");
+    let k = class_of(&c, "star_job", "auto_extend_net");
+    assert!(k.starts_with("Shortcut("), "{k}");
+    assert!(k.contains("basic.net to co_burn.net"), "{k}");
+    assert!(k.contains("co_burn.net to approx21.net"), "{k}");
+    // A network that is neither h_he_net nor co_net is never extended
+    // (`run_star_support.f90:1819-1846`).
+    let c = read(
+        "  change_initial_net = .true.\n  new_net_name = 'approx21.net'\n",
+        "",
+    );
+    let k = class_of(&c, "star_job", "auto_extend_net");
+    assert!(k.starts_with("Honoured("), "{k}");
+    // The limits on a Newton iterate: listed at their defaults, refused
+    // away from them.
+    let k = class_of(&c, "controls", "hydro_mtx_max_allowed_logrho");
+    assert!(k.starts_with("Shortcut("), "{k}");
+    let c = read("", "  hydro_mtx_max_allowed_logRho = 10\n");
+    assert!(c
+        .report
+        .refused_keys()
+        .contains("hydro_mtx_max_allowed_logrho"));
+}
+
+#[test]
 fn mix_factor_zero_switches_composition_mixing_off_and_other_factors_are_refused(
 ) {
     let read = |controls: &str| {

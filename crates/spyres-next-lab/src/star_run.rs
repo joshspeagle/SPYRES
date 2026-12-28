@@ -1012,9 +1012,10 @@ fn apply_env(
     Ok(())
 }
 
-/// Runs a `create_rsp_model = .true.` case through `spyres-next-rsp`
-/// (`#2407`), writing `LOGS/history.data`, `steps.tsv`, and `run.txt`,
-/// and printing any period / energy-conservation verdict from `hooks`.
+/// Runs an RSP case (`create_rsp_model = .true.` or RSP `load_saved_model`)
+/// through `spyres-next-rsp` (`#2407`), writing `LOGS/history.data`,
+/// `steps.tsv`, `run.txt`, and any requested terminal `.mod`, and printing any
+/// period / energy-conservation verdict from `hooks`.
 #[allow(clippy::too_many_lines)]
 fn run_rsp(
     rsp: &crate::intake::start::RspSpec,
@@ -1024,8 +1025,10 @@ fn run_rsp(
     arg_max_steps: u64,
     t_main: std::time::Instant,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    use crate::intake::start::RspStartMode;
     use spyres_next_rsp::driver::RspRunner;
     use spyres_next_rsp::micro::RspMicro;
+    use spyres_next_rsp::mod_io::read_rsp_mod;
     use spyres_next_rsp::params::cepheid_chem_ids;
     use spyres_next_star::consts::{L_SUN, R_SUN};
     use std::fmt::Write as _;
@@ -1055,7 +1058,25 @@ fn run_rsp(
     std::fs::create_dir_all(out.join("LOGS"))?;
     let chem_ids = cepheid_chem_ids()?;
     let micro = Arc::new(RspMicro::new(chem_ids, &rsp.params)?);
-    let mut runner = RspRunner::with_shared_micro(rsp.params.clone(), micro)?;
+    let (mut runner, net_name) = match &rsp.start_mode {
+        RspStartMode::Create => (
+            RspRunner::with_shared_micro(rsp.params.clone(), micro)?,
+            "o18_and_ne22.net".to_owned(),
+        ),
+        RspStartMode::Load(path) => {
+            let mod_data = read_rsp_mod(path)?;
+            let net = mod_data.net_name.clone();
+            let r = RspRunner::from_mod(
+                rsp.params.clone(),
+                micro,
+                &mod_data,
+                rsp.reset_age_yr,
+                rsp.reset_model_number,
+                rsp.reset_cum_e_err,
+            )?;
+            (r, net)
+        }
+    };
 
     let max_steps = match (arg_max_steps, rsp.max_model_number) {
         (0, 0) => usize::MAX,
@@ -1215,15 +1236,16 @@ fn run_rsp(
         let _ = writeln!(run_txt, "verdict: {v}");
     }
     if rsp.save_model_when_terminate {
-        let name = rsp
-            .save_model_filename
-            .as_deref()
-            .unwrap_or("(unspecified)");
-        let _ = writeln!(
-            run_txt,
-            "save_model_when_terminate: requested ({name}), not yet written \
-             (RSP .mod writer not implemented yet)"
-        );
+        if let Some(ref name) = rsp.save_model_filename {
+            runner.save_mod(&out.join(name), &net_name)?;
+            let _ =
+                writeln!(run_txt, "save_model_when_terminate: wrote {name}");
+        } else {
+            let _ = writeln!(
+                run_txt,
+                "save_model_when_terminate: requested without filename"
+            );
+        }
     }
     let _ = writeln!(run_txt, "\n{}", case.report.summary());
     std::fs::write(out.join("run.txt"), &run_txt)?;
@@ -1316,7 +1338,10 @@ pub fn run_with(
         }
     };
     if let Some(c) = &case {
-        if let Some(rsp) = crate::intake::start::parse_rsp_start(&c.report)? {
+        let inlist_dir = inlists.as_deref().and_then(|h| Path::new(h).parent());
+        if let Some(rsp) =
+            crate::intake::start::parse_rsp_start(&c.report, inlist_dir)?
+        {
             return run_rsp(
                 &rsp,
                 c,
@@ -1588,6 +1613,12 @@ pub fn run_with(
     // relax step (`evolve.f90:2366`), so the run's own first step remeshes
     // (`evolve.f90:1883`).
     let mut relaxed_start = false;
+    // MESA keeps the last relax step's `mixing_type` for the run's first
+    // remesh (`evolve.f90:1883`, `mesh_plan.f90`): the relaxes and the run
+    // share one face table for MESA's planner and merge decision.
+    if cfg.mesa_faces.is_none() {
+        cfg.mesa_faces = Some(spyres_next_star::remesh::MesaFaces::default());
+    }
     let loaded_mod = match &start_source {
         Some(crate::intake::start::StartSource::SavedMod { spec, .. }) => {
             // The model the case's `extras_controls` builds in place of the
@@ -1698,6 +1729,40 @@ pub fn run_with(
                     &spec.overrides,
                 )?
             };
+            if let Some(rx) = &spec.relax_to_xaccrete {
+                use spyres_next_star::relax::RelaxOp as _;
+                let sp = Species::of_net_in_dir(
+                    &cfg.net_name,
+                    cfg.special_rates.dir.as_deref(),
+                )
+                .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
+                let xa = rx.accretion.xa(&sp).map_err(|e| e.to_string())?;
+                let mut op = spyres_next_star::relax_ops::RelaxToXaccrete::new(
+                    rx.num_steps,
+                    xa,
+                )?;
+                // The loaded model is the first model of the run: the
+                // relax's first step does not remesh (`evolve.f90:1883`).
+                let mut rcfg = crate::intake::start::relax_config(&cfg);
+                rcfg.first_model_of_run = !relaxed_start;
+                let (ro, _) = spyres_next_star::relax::relax::<Exact>(
+                    &rcfg,
+                    loaded.state,
+                    &mut op,
+                )?;
+                relaxed_start = true;
+                eprintln!(
+                    "relax {}: {} steps, wall {:.2} s ({}); second attempts {} ({} converged)",
+                    op.name(),
+                    ro.steps,
+                    ro.wall_s,
+                    ro.stop,
+                    ro.second_attempts.0,
+                    ro.second_attempts.1
+                );
+                loaded.state = ro.final_state;
+                loaded.dt_next = Some(loaded.state.dt);
+            }
             if let Some(rm) = &spec.relax_mass {
                 use spyres_next_star::relax::RelaxOp as _;
                 let target_msun = match rm.new_mass {
@@ -1734,7 +1799,7 @@ pub fn run_with(
                 // The loaded model is the first model of the run: the
                 // relax's first step does not remesh (`evolve.f90:1883`).
                 let mut rcfg = crate::intake::start::relax_config(&cfg);
-                rcfg.first_model_of_run = true;
+                rcfg.first_model_of_run = !relaxed_start;
                 let (ro, _) = spyres_next_star::relax::relax::<Exact>(
                     &rcfg,
                     loaded.state,
@@ -2336,6 +2401,31 @@ pub fn run_with(
     // total-energy balance, `evolve.f90:1356-1361`), going on from the
     // loaded model's.
     let mut cum_energy_err: f64 = start_energy_err;
+    // MESA's `extend_net` (`auto_extend_net`, `run_star_support.f90:
+    // 579-582, 1804-1886`) is not done here: on each state where MESA's
+    // condition first holds, before the step that follows it, the run
+    // names the network MESA would change to, in the log and in `run.txt`.
+    // After such a state the test goes on from that network, as MESA's
+    // would.
+    let extend = case
+        .as_ref()
+        .and_then(crate::intake::CaseConfig::extend_net);
+    let mut mesa_net = cfg.net_name.clone();
+    let mut extend_notes: Vec<String> = Vec::new();
+    let report_ctl = cfg.report;
+    let mut check_extend = |st: &spyres_next_engine::state::State| {
+        let Some(ext) = &extend else { return };
+        if let Some(to) = ext.next_net(&mesa_net, st, &species, report_ctl) {
+            let note = format!(
+                "MESA would extend {mesa_net} to {to} here, after model {} and before the next step, with dt_next / 5 (auto_extend_net, run_star_support.f90:1804-1886); not done",
+                st.model_number
+            );
+            eprintln!("{note}");
+            extend_notes.push(note);
+            to.clone_into(&mut mesa_net);
+        }
+    };
+    check_extend(&start);
     let res = evolve_hooked::<Exact>(
         &cfg,
         start,
@@ -2343,6 +2433,7 @@ pub fn run_with(
         max_steps,
         |row, rec, st| {
             let t_write = std::time::Instant::now();
+            check_extend(st);
             if let (Some(ke), Some(v)) = (kinetic(st), st.vel.as_deref()) {
                 let (e, l) = (
                     rec.energy.unwrap_or((f64::NAN, f64::NAN, f64::NAN)),
@@ -3199,6 +3290,9 @@ pub fn run_with(
             ""
         }
     );
+    for n in &extend_notes {
+        let _ = writeln!(txt, "network: {n}");
+    }
     let _ = writeln!(txt, "missing or simplified in this run:");
     for m in spyres_next_star::missing(&cfg) {
         let _ = writeln!(txt, "  - {m}");
@@ -3906,6 +4000,7 @@ mod tests {
 
         let saved = StartSource::SavedMod {
             spec: SavedModSpec {
+                relax_to_xaccrete: None,
                 path: "m.mod".into(),
                 overrides: StartOverrides::default(),
                 relax_mass: None,

@@ -583,6 +583,127 @@ impl RelaxOp for RelaxMass {
     }
 }
 
+/// `relax_to_xaccrete` (`star/private/relax.f90:550-684`, called for
+/// `relax_initial_to_xaccrete` at `star/job/run_star_support.f90:2241-2244`):
+/// over `num_steps` models, each accepted model's composition moves toward
+/// the accreted one, `xa = (1 - f) xa + f xa_accrete` in every cell with
+/// `f = (n / num_steps)^2` at the relax's model `n` (`:660-668`), and the
+/// relax ends at model `num_steps` (`:673-677`), where `f = 1`. Burning
+/// and mixing are off (`:599-602`); the run's next step is put back
+/// (`:615`). MESA's `do_element_diffusion = .false.` there sets a local
+/// copy only (`:603-604`), so diffusion stays as the run has it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RelaxToXaccrete {
+    /// `num_steps_to_relax_composition` (`star_job.defaults:892`, `100`).
+    pub num_steps: u64,
+    /// `get_xa_for_accretion`'s mass fractions, in the state's species
+    /// order (`adjust_xyz.f90:910-947`,
+    /// [`crate::accretion::AccretionComposition::xa`]).
+    pub xa: Vec<f64>,
+}
+
+impl RelaxToXaccrete {
+    /// The relax over `num_steps` models to mass fractions `xa`.
+    ///
+    /// # Errors
+    /// `num_steps <= 0`, which MESA refuses (`relax.f90:578-582`).
+    pub fn new(num_steps: i64, xa: Vec<f64>) -> Result<Self, String> {
+        match u64::try_from(num_steps) {
+            Ok(n) if n > 0 => Ok(Self { num_steps: n, xa }),
+            _ => Err(format!(
+                "invalid num_steps_to_use to relax_to_xaccrete {num_steps} (relax.f90:578-582)"
+            )),
+        }
+    }
+
+    /// `relax_to_xaccrete_check_model`'s blend (`relax.f90:660-668`): the
+    /// fraction `f = (model / num_steps)^2` and `x` moved to `f` of the
+    /// way to [`Self::xa`], in place.
+    fn blend(
+        &self,
+        model: u64,
+        x: &mut spyres_next_engine::state::SpeciesMajor,
+    ) {
+        #[allow(clippy::cast_precision_loss)]
+        let frac = {
+            let f = model as f64 / self.num_steps as f64;
+            f * f
+        };
+        for k in 0..x.n_zones() {
+            for (j, &t) in self.xa.iter().enumerate() {
+                let v = x.get(j, k);
+                x.set(j, k, (1.0 - frac) * v + frac * t);
+            }
+        }
+    }
+}
+
+impl RelaxOp for RelaxToXaccrete {
+    fn name(&self) -> &'static str {
+        "relax_to_xaccrete"
+    }
+
+    fn configure(
+        &mut self,
+        cfg: &mut StarConfig,
+        ctl: &mut RelaxControls,
+        start: &State,
+    ) -> Result<(), String> {
+        let _ = cfg;
+        if self.xa.len() != start.x.n_species() {
+            return Err(format!(
+                "relax_to_xaccrete: {} accreted mass fractions for {} species",
+                self.xa.len(),
+                start.x.n_species()
+            ));
+        }
+        // `dxdt_nuc_factor = 0` and `mix_factor = 0` (`relax.f90:599-602`);
+        // `restore_at_end` puts back the next step (`:609-615`).
+        ctl.burn_composition = false;
+        ctl.mixing = false;
+        Ok(())
+    }
+
+    fn check(
+        &mut self,
+        view: &RelaxView<'_>,
+        edit: &mut RelaxEdit,
+    ) -> Result<RelaxAction, String> {
+        let n = view.state.model_number;
+        let mut st = view.state.clone();
+        self.blend(n, &mut st.x);
+        edit.state = Some(st);
+        Ok(if n >= self.num_steps {
+            RelaxAction::Finished
+        } else {
+            RelaxAction::KeepGoing
+        })
+    }
+}
+
+#[cfg(test)]
+mod relax_to_xaccrete_tests {
+    use super::*;
+
+    #[test]
+    fn relax_to_xaccrete_blends_by_the_square_of_the_step_fraction_and_ends_on_the_target(
+    ) {
+        let op = RelaxToXaccrete::new(4, vec![0.0, 1.0]).unwrap();
+        let mut x = spyres_next_engine::state::SpeciesMajor::zeros(2, 2);
+        for k in 0..2 {
+            x.set(0, k, 1.0);
+        }
+        // Model 1 of 4: f = 1/16.
+        op.blend(1, &mut x);
+        assert_eq!(x.get(0, 0), 1.0 - 1.0 / 16.0);
+        assert_eq!(x.get(1, 1), 1.0 / 16.0);
+        // Model 4 of 4: f = 1, the target exactly.
+        op.blend(4, &mut x);
+        assert_eq!((x.get(0, 0), x.get(1, 0)), (0.0, 1.0));
+        assert!(RelaxToXaccrete::new(0, vec![1.0]).is_err());
+    }
+}
+
 #[cfg(test)]
 mod relax_mass_tests {
     use super::*;

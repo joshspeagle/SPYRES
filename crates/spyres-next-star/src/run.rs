@@ -18,7 +18,9 @@ use spyres_next_engine::micro::{
 };
 use spyres_next_engine::state::{Derived, SpeciesMajor, State};
 use spyres_next_engine::{Engine, StepOutcome};
-use spyres_next_micro::{species_of_net, OracleEos, OracleKap, OracleNeu};
+use spyres_next_micro::{
+    species_of_net_in_dir, OracleEos, OracleKap, OracleNeu,
+};
 use spyres_next_num::{CostCounters, Exact, MathPolicy, Real};
 
 use crate::consts::{FOUR_PI, L_SUN, M_SUN, R_SUN, SIGMA_SB, YEAR};
@@ -143,7 +145,13 @@ impl Micro {
                 crate::compose::SIZES
             )));
         }
-        let sp = species_of_net(&cfg.net_name).map_err(StarError::Model)?;
+        // A network file in the case's folder is read first, as MESA's
+        // `<work dir>/<net file>` (`net/private/net_initialize.f90:286-302`).
+        let sp = species_of_net_in_dir(
+            &cfg.net_name,
+            cfg.special_rates.dir.as_deref(),
+        )
+        .map_err(StarError::Model)?;
         let names: Vec<&str> = sp.iter().map(|s| s.name.as_str()).collect();
         if names != net.species.names() {
             return Err(StarError::Model(format!(
@@ -164,7 +172,8 @@ impl Micro {
             },
             cfg.opacity,
         )?
-        .with_op_mono(cfg.op_mono.as_ref())?;
+        .with_op_mono(cfg.op_mono.as_ref())?
+        .with_simple_es(cfg.simple_es_kap);
         let ledoux = match cfg.conv.criterion {
             crate::mlt::Criterion::Schwarzschild => None,
             crate::mlt::Criterion::Ledoux(_) => {
@@ -2781,7 +2790,11 @@ fn run_stops(
 fn accepted_verdict(
     stops: &crate::stops::Stops,
     cfg: &StarConfig,
-    (state, species): (&State, &Species),
+    (state, species, phot): (
+        &State,
+        &Species,
+        Option<&crate::photosphere::PhotTeff>,
+    ),
     (eps, eps_cats, ln_p_surf): (&[f64], &[f64], f64),
     rec: &StepRecord,
     cum_e_err: &mut f64,
@@ -2829,7 +2842,8 @@ fn accepted_verdict(
         cfg.report,
         (eps, eps_cats, ln_p_surf),
         (rel_run_e_err, rel_step_e_err),
-    );
+    )
+    .with_phot(phot);
     stops.check(&m, crate::stops::Phase::Accepted)
 }
 
@@ -2856,7 +2870,7 @@ fn accepted_verdict(
 fn step_checked<'h>(
     engine: &mut StarEngine,
     stops: &crate::stops::Stops,
-    species: &Species,
+    (species, phot): (&Species, Option<&crate::photosphere::PhotTeff>),
     ctl: crate::report::ReportControls,
     cap: Option<f64>,
     redos: &mut Redos,
@@ -2887,7 +2901,8 @@ fn step_checked<'h>(
                             engine.trial_state(),
                             species,
                             ctl,
-                        );
+                        )
+                        .with_phot(phot);
                         match stops.check(&m, crate::stops::Phase::Try) {
                             Ok(crate::stops::Verdict::Redo(_)) => {
                                 redos.stop += 1;
@@ -3285,6 +3300,14 @@ pub(crate) fn evolve_core(
             .collect();
         micro.kap.prepare_mombarg(&xa_c)?;
     }
+    // MESA's `Teff` at the photosphere inside the model, for the stopping
+    // conditions.
+    let phot_teff = crate::photosphere::PhotTeff::of_run(
+        &cfg.surface,
+        cfg.live.as_ref(),
+        &micro.kap,
+        &micro.net.species,
+    );
     let micro_s = t_micro.elapsed().as_secs_f64();
     let t_tables = Instant::now();
     let tables = open_eos_tables(&micro, &start)?;
@@ -3438,7 +3461,7 @@ pub(crate) fn evolve_core(
             step_checked(
                 &mut engine,
                 &stop_table,
-                &micro.net.species,
+                (&micro.net.species, phot_teff.as_ref()),
                 cfg.report,
                 cap,
                 &mut redos,
@@ -3645,7 +3668,7 @@ pub(crate) fn evolve_core(
         let verdict = accepted_verdict(
             &stop_table,
             cfg,
-            (engine.state(), &micro.net.species),
+            (engine.state(), &micro.net.species, phot_teff.as_ref()),
             (
                 &eps_step,
                 &cur_eval.1.eps_cats,

@@ -469,3 +469,123 @@ fn owned_fields_refuse_a_wrong_length_or_policy() {
     assert_eq!(f.len(), 1);
     assert_eq!(f[0].owner, "me");
 }
+
+/// A transport that asks for the second structure stage of each try to be
+/// skipped, and with `first` the first one as well (two stages a try).
+#[derive(Debug)]
+struct Skip {
+    first: bool,
+    calls: u32,
+}
+
+impl Component for Skip {
+    fn name(&self) -> &'static str {
+        "skip"
+    }
+}
+
+impl RowContributor<Exact> for Skip {
+    type Scratch = ();
+}
+
+impl spyres_next_engine::transport::Transport<Exact> for Skip {
+    fn mode(&self) -> spyres_next_engine::transport::TransportMode {
+        spyres_next_engine::transport::TransportMode::Split(
+            spyres_next_engine::transport::Corrector::None,
+        )
+    }
+
+    fn split_step(
+        &mut self,
+        _: &mut State,
+        _: &Derived,
+        _: &spyres_next_engine::products::StepProducts,
+        _: f64,
+        _: &mut CostCounters,
+    ) -> Result<(), EngineError> {
+        Ok(())
+    }
+
+    fn estimate(&self) -> EstimatorTerm {
+        EstimatorTerm::zero(ErrorSource::Lag)
+    }
+
+    fn skip_structure(&mut self) -> bool {
+        self.calls += 1;
+        self.calls % 2 == 0 || self.first
+    }
+}
+
+#[derive(Debug)]
+struct SkipRecipe;
+
+impl Recipe<Exact> for SkipRecipe {
+    const NAME: &'static str = "skip";
+    type Eos = Cached<Noop<EosOut>>;
+    type Opacity = Noop<KapOut>;
+    type Neutrino = Noop<NeuOut>;
+    type Physics = ProbePhysics;
+    type Mesh = FixedMesh;
+    type Integrator = BackwardEuler;
+    type Controller = KeepStep;
+    type Limits = NoLimits;
+    type Events = NoEvents;
+    type Linear = DiagonalSolver;
+    type Newton = NoopNewton;
+    type Splitting = Passes;
+    type Burn = NoBurn;
+    type Transport = Skip;
+}
+
+/// `#2226`: a try whose first structure solve is skipped would be accepted
+/// without one; the engine refuses it, and still lets a later one be
+/// skipped.
+#[test]
+fn a_try_that_skips_its_first_structure_solve_is_refused() {
+    let stage = |op| SplitStage { op, fraction: 1.0 };
+    let run = |first: bool| {
+        let c = Components {
+            eos: Cached::default(),
+            opacity: Noop::default(),
+            neutrino: Noop::default(),
+            physics: ProbePhysics {
+                write: Write::Nothing,
+                seen: Rc::new(RefCell::new(Seen::default())),
+            },
+            mesh: FixedMesh,
+            integrator: BackwardEuler,
+            controller: KeepStep::new(0),
+            limits: NoLimits,
+            events: NoEvents,
+            linear: DiagonalSolver,
+            newton: ModularNewton::new(
+                OneIteration,
+                AlwaysRefresh,
+                FullStep,
+                10,
+            ),
+            splitting: Passes(vec![
+                stage(SplitOp::Transport),
+                stage(SplitOp::Structure),
+                stage(SplitOp::Transport),
+                stage(SplitOp::Structure),
+            ]),
+            burn: NoBurn::default(),
+            transport: Skip { first, calls: 0 },
+        };
+        let mut start = initial_state();
+        start.dt = DT;
+        let mut e: Engine<Exact, SkipRecipe, NoExtras> = Engine::new(
+            c,
+            NoExtras,
+            start,
+            settings(SpeedPreset::Full, shares()),
+        )
+        .expect("the skip recipe builds");
+        e.step().map(|_| e.work().iterations)
+    };
+    // A skipped later solve: one structure solve of one iteration.
+    assert_eq!(run(false).expect("a later solve may be skipped"), 1);
+    let err = run(true).expect_err("the first structure solve was skipped");
+    assert!(format!("{err}").contains("first structure"), "{err}");
+}

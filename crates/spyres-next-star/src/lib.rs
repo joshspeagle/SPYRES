@@ -45,6 +45,7 @@ pub mod dual;
 pub mod element_diffusion;
 pub mod eps_mdot;
 pub mod error;
+pub mod extend_net;
 pub mod glitches;
 pub mod gradt_excess;
 pub mod hooks;

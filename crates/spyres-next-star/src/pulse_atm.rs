@@ -7,9 +7,9 @@
 //! `build_T_tau_uniform`, `atm/private/atm_t_tau_uniform.f90:244-563`;
 //! `build_T_tau_varying`, `atm/private/atm_t_tau_varying.f90:490-822`),
 //! then the model's faces from the second inward, with their values
-//! interpolated to the faces as MESA's `pulse_utils` does
-//! (`eval_face`, `eval_face_rho`, `star/private/pulse_utils.f90:126-170,
-//! 301-336`).
+//! interpolated to the faces as MESA's `pulse_utils` does (`eval_face`,
+//! `star/private/pulse_utils.f90:126-170`; the density too, under MESA's
+//! default `interpolate_rho_for_pulse_data`).
 //!
 //! Only the columns a case reads are formed: radius, temperature,
 //! pressure, density and opacity (FGONG variables 1, 3, 4, 5 and 8), and
@@ -173,27 +173,22 @@ pub fn pulse_atm(
 
 /// The model's faces from the second inward (`store_point_data_env`,
 /// `pulse_fgong.f90:376-470`, without `keep_surface_point` and double
-/// points).
+/// points). The face density interpolates the cells' densities, MESA's
+/// default `interpolate_rho_for_pulse_data = .true.`
+/// (`pulse_fgong.f90:433-437`).
 fn face_points(state: &State, ln_p: &[f64], kap: &[f64]) -> Vec<PulsePoint> {
     let nz = state.n_zones();
     let dq = &state.dm;
     let t: Vec<f64> = state.ln_t.iter().map(|v| Exact::exp(*v)).collect();
     let p: Vec<f64> = ln_p.iter().map(|v| Exact::exp(*v)).collect();
-    let r: Vec<f64> = state.ln_r.iter().map(|v| Exact::exp(*v)).collect();
-    let rmid = crate::rotation_hook::rmid::<Exact>(&r, state.inner.r);
+    let rho: Vec<f64> = state.ln_rho.iter().map(|v| Exact::exp(*v)).collect();
     (1..nz)
-        .map(|i| {
-            // `eval_face_rho` at a face between two cells.
-            let dm = 0.5 * (state.dm[i] + state.dm[i - 1]);
-            let dlnr = (rmid[i - 1] - rmid[i]) / r[i];
-            let rho = dm / (4.0 * PI * r[i] * r[i] * r[i] * dlnr);
-            PulsePoint {
-                r: r[i],
-                t: eval_face(dq, &t, i),
-                p: eval_face(dq, &p, i),
-                rho,
-                kap: eval_face(dq, kap, i),
-            }
+        .map(|i| PulsePoint {
+            r: Exact::exp(state.ln_r[i]),
+            t: eval_face(dq, &t, i),
+            p: eval_face(dq, &p, i),
+            rho: eval_face(dq, &rho, i),
+            kap: eval_face(dq, kap, i),
         })
         .collect()
 }

@@ -237,26 +237,15 @@ fn on_off_run(cfg: &StarConfig) -> Result<RunOutput, String> {
 }
 
 #[test]
-fn under_bdf2_accretion_starting_and_stopping_keeps_the_total_energy_form_and_the_history(
-) {
+fn under_bdf2_the_first_step_that_adds_gas_is_refused_by_name() {
     let mut cfg = config(EnergyForm::TotalEnergy);
     cfg.external_mass_change = true;
     cfg.time_scheme = TimeScheme::Bdf2;
-    let out = on_off_run(&cfg).expect("run");
-    assert_eq!(out.steps.len(), 10, "stopped early: {}", out.stop);
-    let schemes: Vec<_> = out.steps.iter().map(|r| r.scheme).collect();
-    eprintln!("schemes {schemes:?}");
-    assert!(out.steps.iter().all(|r| !r.form_overridden));
-    // Only the first step lacks a history: the form never changed.
-    assert_eq!(schemes[0], Some("first step"));
+    let err = on_off_run(&cfg).map_or_else(|e| e, |o| o.stop);
     assert!(
-        schemes[1..].iter().all(|s| *s == Some("bdf2")),
-        "BDF2 history broken where accretion started or stopped: {schemes:?}"
+        err.contains("the BDF2 time scheme is refused on a step that adds gas"),
+        "not refused: {err}"
     );
-    for (i, r) in out.steps.iter().enumerate() {
-        let (_, cons, l) = r.energy.expect("checked");
-        assert!((cons / l).abs() < 1e-9, "step {i}: balance {:e}", cons / l);
-    }
 }
 
 #[test]

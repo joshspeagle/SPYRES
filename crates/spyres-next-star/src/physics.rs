@@ -2584,10 +2584,18 @@ impl StarStructure {
     ) -> ZoneConst {
         let mut z = self.zone_const(dt, trial, k);
         if let Some(ph) = self.phot_profile::<P>(trial, &derived.kap.kap.val) {
+            // With starspots MESA's atmosphere takes `Teff` from the
+            // spotted `L(1) / alp` at `r(1)`, not at the photosphere
+            // (`starspot_tweak_PT`, `starspots.f90:68-89`, read by
+            // `get_surf_PT`, `hydro_vars.f90:443-446, 822`).
+            // This rests on MESA's lines alone: no run covers a starspots
+            // case with the photosphere inside the model.
             if k == 0 {
-                z.phot = ph.ratio;
+                if self.starspots.is_none() {
+                    z.phot = ph.ratio;
+                }
                 if self.phot_inside() {
-                    z.atm = self.atmosphere(trial, ph.ratio);
+                    z.atm = self.atmosphere(trial, z.phot);
                 }
             }
             if let Some(g) = ph.gradr.get(k) {
@@ -3339,12 +3347,30 @@ impl StarStructure {
     /// on the try's mesh (a mass change carries `de` with the material, as
     /// the start energy, and `r^{n-1}` to the try's face masses), or
     /// backward Euler with the reason.
-    fn set_bdf_try(&mut self, products: &StepProducts, dt: f64) {
+    ///
+    /// # Errors
+    /// On a step that adds gas: BDF2 is refused with accretion until its
+    /// departure from backward Euler there is understood (`#2225`).
+    fn set_bdf_try(
+        &mut self,
+        products: &StepProducts,
+        dt: f64,
+    ) -> Result<(), EngineError> {
         self.bdf_try = None;
         self.bdf_de_try = None;
         if self.time_scheme != TimeScheme::Bdf2 {
             self.bdf_reason = "off";
-            return;
+            return Ok(());
+        }
+        // The accreted cells have no history, and the steps of an
+        // accreting white dwarf leave backward Euler's converged track.
+        if products.mass_map.as_ref().is_some_and(|m| m.mdot > 0.0) {
+            return Err(EngineError::Component {
+                component: "star-structure",
+                message: "the BDF2 time scheme is refused on a step that \
+                          adds gas (accretion, #2225); use backward Euler"
+                    .into(),
+            });
         }
         let Some(Bdf2Step {
             de,
@@ -3355,7 +3381,7 @@ impl StarStructure {
         }) = &self.bdf_step
         else {
             self.bdf_reason = self.bdf_step_reason;
-            return;
+            return Ok(());
         };
         // A mass change carries the cell changes with the material.
         let carry = |d: &[f64]| {
@@ -3381,13 +3407,13 @@ impl StarStructure {
             Ok(ab) => ab,
             Err(why) => {
                 self.bdf_reason = why;
-                return;
+                return Ok(());
             }
         };
         if let Some(dp) = &de_prev {
             if bdf2_flip_share(&de, dp, &self.m_face) > self.bdf_flip_share {
                 self.bdf_reason = "sign flip";
-                return;
+                return Ok(());
             }
         }
         let r_prev = if self.m_face == *m_step {
@@ -3398,6 +3424,7 @@ impl StarStructure {
         };
         self.bdf_try = Some(Bdf2Terms { a, b, de, r_prev });
         self.bdf_reason = "";
+        Ok(())
     }
 
     fn check_prepared(&self, nz: usize) -> Result<(), SolveError> {
@@ -4572,7 +4599,7 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
                         self.budget.dt = dt;
                         self.budget.rho_index.clone_from(&self.rho_start);
                     }
-                    self.set_bdf_try(products, dt);
+                    self.set_bdf_try(products, dt)?;
                     return Ok(());
                 }
             } else if products.mass_map.is_some() {
@@ -4590,7 +4617,7 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
                         self.budget.dt = dt;
                         self.budget.rho_index.clone_from(&self.rho_start);
                     }
-                    self.set_bdf_try(products, dt);
+                    self.set_bdf_try(products, dt)?;
                     return Ok(());
                 }
                 self.clear_eps_mdot();
@@ -4620,7 +4647,7 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
                 self.remapped_held_start(map);
             }
             self.split_start_energy(trial, products, work)?;
-            self.set_bdf_try(products, dt);
+            self.set_bdf_try(products, dt)?;
             return Ok(());
         }
         if self.op_split.is_some() {

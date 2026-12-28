@@ -1116,6 +1116,17 @@ impl Component for ConvectiveMixing {
         }
     }
 
+    /// The composer's pass record and trigger state
+    /// ([`crate::compose::Composer::on_accept`]) and the first pass's
+    /// diffusion coefficients, both keyed by the try's start age and step:
+    /// the next step can start at the same age (`#2226`).
+    fn on_accept(&mut self, _accepted: &State) {
+        if let Some(c) = &self.composer {
+            c.on_accept();
+        }
+        self.first_pass = None;
+    }
+
     /// The composer's pass record ([`crate::compose::Composer::on_reject`])
     /// and the first pass's diffusion coefficients: a redo repeats the try
     /// at the same `age` and `dt`.

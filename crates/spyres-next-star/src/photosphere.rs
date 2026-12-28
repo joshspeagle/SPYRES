@@ -17,6 +17,8 @@
 //! `star_utils.f90:871-902`), so that the radiative zone above the
 //! photosphere follows the relation.
 
+use std::sync::Arc;
+
 use spyres_const::{ONE_THIRD, PI4};
 use spyres_next_num::MathPolicy;
 
@@ -204,6 +206,18 @@ pub fn teff<P: MathPolicy>(
     kap: &[f64],
     (tau_factor, tau_base): (f64, f64),
 ) -> f64 {
+    teff_and_l::<P>(state, kap, (tau_factor, tau_base)).0
+}
+
+/// [`teff`] (K) with MESA's `L_phot` (erg s^-1, `photosphere_L` before its
+/// division by `Lsun`, `star_utils.f90:1107-1110`): `L(1)` where the
+/// photosphere is found, the inner boundary's `L` where it is not.
+#[must_use]
+pub fn teff_and_l<P: MathPolicy>(
+    state: &spyres_next_engine::state::State,
+    kap: &[f64],
+    (tau_factor, tau_base): (f64, f64),
+) -> (f64, f64) {
     let r: Vec<f64> = state.ln_r.iter().map(|v| P::exp(*v)).collect();
     let rmid = crate::rotation_hook::rmid::<P>(&r, state.inner.r);
     let m = crate::rotation::enclosed_masses(state);
@@ -223,12 +237,92 @@ pub fn teff<P: MathPolicy>(
         state.inner.l
     } else {
         state.lum.first().copied().unwrap_or(0.0)
-    }
-    .max(1.0);
-    P::pow(
-        l / (4.0 * crate::consts::PI * ph.r * ph.r * crate::consts::SIGMA_SB),
+    };
+    let teff = P::pow(
+        l.max(1.0)
+            / (4.0 * crate::consts::PI * ph.r * ph.r * crate::consts::SIGMA_SB),
         0.25,
-    )
+    );
+    (teff, l)
+}
+
+/// MESA's `Teff` and `L_phot` of any state of a run with a `T_tau`
+/// boundary, for the timestep limits and the stopping conditions: the
+/// opacities of the state's cells come from the run's opacity, as the
+/// history row's do ([`crate::run::Micro::evaluate`]).
+#[derive(Debug, Clone)]
+pub struct PhotTeff {
+    /// The run's opacity.
+    pub kap: spyres_next_micro::OracleKap,
+    /// The network's species, for `abar` and `zbar`.
+    pub species: Arc<crate::species::Species>,
+    /// `tau_factor` of the boundary at the start.
+    pub tau_factor: f64,
+    /// MESA's `tau_base` ([`crate::surface::TTau::tau_base`]).
+    pub tau_base: f64,
+    /// The run's live values, when a hook or relax changes `tau_factor`.
+    pub live: Option<crate::irradiation::LiveControls>,
+}
+
+impl PhotTeff {
+    /// The handle of a run with boundary `surface`; `None` when the
+    /// photosphere is always the surface face (no `T_tau` boundary, or
+    /// `tau_factor >= 1` with no live values that could lower it).
+    #[must_use]
+    pub fn of_run(
+        surface: &crate::surface::Surface,
+        live: Option<&crate::irradiation::LiveControls>,
+        kap: &spyres_next_micro::OracleKap,
+        species: &Arc<crate::species::Species>,
+    ) -> Option<Self> {
+        let crate::surface::Surface::TTau(s) = surface else {
+            return None;
+        };
+        (s.tau_factor < 1.0 || live.is_some()).then(|| Self {
+            kap: kap.clone(),
+            species: Arc::clone(species),
+            tau_factor: s.tau_factor,
+            tau_base: s.tau_base,
+            live: live.cloned(),
+        })
+    }
+
+    /// `(Teff, L_phot)` (K, erg s^-1) of `state` ([`teff_and_l`]) at the
+    /// `tau_factor` now; `None` when that is at least 1, where both are
+    /// the surface face's.
+    ///
+    /// # Errors
+    /// When the opacity of a cell cannot be evaluated.
+    pub fn of(
+        &self,
+        state: &spyres_next_engine::state::State,
+    ) -> Result<Option<(f64, f64)>, String> {
+        use spyres_next_micro::chunked::{eval_chunked, DEFAULT_CHUNK};
+        let tau_factor = self
+            .live
+            .as_ref()
+            .map_or(self.tau_factor, |l| l.get().tau_factor);
+        if tau_factor >= 1.0 {
+            return Ok(None);
+        }
+        let b = crate::physics::thermo_batch(&self.species, state);
+        let mut kap = spyres_next_engine::micro::KapOut::default();
+        eval_chunked::<spyres_next_num::Exact, _>(
+            &Arc::new(self.kap.clone()),
+            spyres_next_engine::micro::BatchKey::new(state.model_number, 7),
+            &b,
+            &mut kap,
+            &mut Vec::new(),
+            &mut spyres_next_num::CostCounters::default(),
+            DEFAULT_CHUNK,
+        )
+        .map_err(|e| format!("the photosphere's opacity: {e}"))?;
+        Ok(Some(teff_and_l::<spyres_next_num::Exact>(
+            state,
+            &kap.kap.val,
+            (tau_factor, self.tau_base),
+        )))
+    }
 }
 
 /// MESA's `use_T_tau_gradr_factor` for the convective mixing's own

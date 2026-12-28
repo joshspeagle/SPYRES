@@ -746,6 +746,9 @@ pub struct StateMeasure<'a> {
     /// `|error_in_energy_conservation / total_energy_end|` of the step, or
     /// why it is not measured; `None` on a try.
     rel_step_e_err: Option<Result<f64, String>>,
+    /// `Teff` at the photosphere inside the model, when the run can have
+    /// one ([`StateMeasure::with_phot`]).
+    phot: Option<&'a crate::photosphere::PhotTeff>,
 }
 
 impl<'a> StateMeasure<'a> {
@@ -763,7 +766,30 @@ impl<'a> StateMeasure<'a> {
             ln_p_surf: None,
             rel_run_e_err: None,
             rel_step_e_err: None,
+            phot: None,
         }
+    }
+
+    /// Reads `Teff` at the photosphere inside the model from `phot` when
+    /// `tau_factor < 1`, as MESA's `s% Teff` is (`set_phot_info`,
+    /// `star_utils.f90:1094-1106`).
+    #[must_use]
+    pub const fn with_phot(
+        mut self,
+        phot: Option<&'a crate::photosphere::PhotTeff>,
+    ) -> Self {
+        self.phot = phot;
+        self
+    }
+
+    /// MESA's `Teff` (K) at the photosphere inside the model; `None` when
+    /// it is the surface face's ([`Self::teff4`]).
+    fn phot_teff(&self) -> Result<Option<f64>, Unmeasured> {
+        self.phot.map_or(Ok(None), |p| {
+            p.of(self.state)
+                .map(|v| v.map(|(teff, _)| teff))
+                .map_err(Unmeasured::Failed)
+        })
     }
 
     /// The quantities of the accepted state, with the network output of
@@ -789,13 +815,13 @@ impl<'a> StateMeasure<'a> {
             ln_p_surf: Some(ln_p_surf),
             rel_run_e_err: Some(rel_run_e_err),
             rel_step_e_err: Some(rel_step_e_err),
+            phot: None,
         }
     }
 
     /// `L(1) / (4 pi R(1)^2 sigma)` (K^4), as the history row forms it
     /// with `tau_factor >= 1`; below 1 MESA's `Teff` is at the photosphere
-    /// inside the model ([`crate::photosphere`]), which the history takes
-    /// and these stops do not.
+    /// inside the model ([`Self::phot_teff`]).
     fn teff4(&self) -> f64 {
         let r = Exact::exp(self.state.ln_r[0]);
         self.state.lum[0] / (FOUR_PI * r * r * SIGMA_SB)
@@ -825,8 +851,14 @@ impl Measure for StateMeasure<'_> {
             Quantity::CoCoreMass => {
                 self.report.co_core_mass().map_err(failed)?
             }
-            Quantity::Teff => Exact::exp(0.25 * Exact::ln(self.teff4())),
-            Quantity::LogTeff => 0.25 * Exact::log10(self.teff4()),
+            Quantity::Teff => match self.phot_teff()? {
+                Some(t) => t,
+                None => Exact::exp(0.25 * Exact::ln(self.teff4())),
+            },
+            Quantity::LogTeff => match self.phot_teff()? {
+                Some(t) => Exact::log10(t),
+                None => 0.25 * Exact::log10(self.teff4()),
+            },
             Quantity::LogL => Exact::log10(s.lum[0] / L_SUN),
             Quantity::LogSurfP => {
                 self.ln_p_surf.ok_or(Unmeasured::NotInPhase)? / LN10

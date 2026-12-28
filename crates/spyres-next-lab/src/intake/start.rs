@@ -92,6 +92,9 @@ pub struct SavedModSpec {
     pub path: PathBuf,
     /// `&star_job` overrides mapped into [`StartOverrides`].
     pub overrides: StartOverrides,
+    /// `relax_initial_to_xaccrete`, before the mass relaxes
+    /// (`run_star_support.f90:2241-2244`).
+    pub relax_to_xaccrete: Option<RelaxToXaccreteSpec>,
     /// Optional pre-evolution mass relaxation (`relax_initial_mass` or
     /// `relax_initial_mass_to_remove_H_env`).
     pub relax_mass: Option<RelaxMassSpec>,
@@ -101,6 +104,19 @@ pub struct SavedModSpec {
     /// Relaxes of `tau_factor` and the irradiation, after the mass's
     /// (`run_star_support.f90:2542-2566`).
     pub relax_surface: RelaxSurfaceSpec,
+}
+
+/// `&star_job relax_initial_to_xaccrete` (`run_star_support.f90:2241-2244`,
+/// `relax.f90:550-684`): `num_steps_to_relax_composition` models toward
+/// the composition `get_xa_for_accretion` gives from the `accretion_*`
+/// controls (`adjust_xyz.f90:910-947`), which it reads whatever
+/// `accrete_same_as_surface` is.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RelaxToXaccreteSpec {
+    /// `num_steps_to_relax_composition` (default `100`).
+    pub num_steps: i64,
+    /// The accreted composition's controls.
+    pub accretion: spyres_next_star::accretion::AccretionComposition,
 }
 
 /// `&star_job relax_core`, `relax_initial_tau_factor` and
@@ -989,12 +1005,19 @@ pub fn parse_pre_ms_start_request(
     if !job_bool(report, "create_pre_main_sequence_model") {
         return Ok(None);
     }
-    if let Some(l) = report.lines.iter().find(|l| {
-        l.group == "eos"
-            && l.source != "default"
-            && !l.name.starts_with("read_extra_")
-            && !l.name.starts_with("extra_")
-    }) {
+    // The blend's component switches reach the build through
+    // `cfg.eos_config()` (`StarConfig::eos_components`); `use_PC` and
+    // `use_CMS` are accepted at MESA's `.false.` only.
+    let mapped = |l: &super::Line| match l.name.as_str() {
+        "use_skye" | "use_freeeos" | "use_opal_scvh" => true,
+        "use_pc" | "use_cms" => l.value.trim().eq_ignore_ascii_case(".false."),
+        n => n.starts_with("read_extra_") || n.starts_with("extra_"),
+    };
+    if let Some(l) = report
+        .lines
+        .iter()
+        .find(|l| l.group == "eos" && l.source != "default" && !mapped(l))
+    {
         return Err(format!(
             "pre-MS intake does not yet map non-default &eos {} = {}",
             l.name, l.value
@@ -1138,6 +1161,7 @@ pub fn parse_pre_ms_start_request(
     }
     spec.kap_cfg = cfg.kap.clone();
     spec.kap_cfg.zbase = cfg.zbase;
+    spec.eos_cfg = cfg.eos_config();
     spec.overrides = overrides;
     Ok(Some(PreMsStartRequest { spec }))
 }
@@ -1212,15 +1236,37 @@ pub fn parse_saved_mod(
     let path = resolve_mod_file(case_dir, raw_file)
         .unwrap_or_else(|| case_dir.join(raw_file));
     let overrides = parse_start_overrides(report)?;
+    let relax_to_xaccrete = parse_relax_to_xaccrete(report)?;
     let relax_mass = parse_relax_mass(report)?;
     let relax_mass_scale = parse_relax_mass_scale(report)?;
     let relax_surface = parse_relax_surface(report, &path)?;
     Ok(Some(SavedModSpec {
         path,
         overrides,
+        relax_to_xaccrete,
         relax_mass,
         relax_mass_scale,
         relax_surface,
+    }))
+}
+
+/// [`RelaxToXaccreteSpec`] when `relax_initial_to_xaccrete = .true.`.
+fn parse_relax_to_xaccrete(
+    report: &Report,
+) -> Result<Option<RelaxToXaccreteSpec>, String> {
+    if !job_bool(report, "relax_initial_to_xaccrete") {
+        return Ok(None);
+    }
+    let num_steps =
+        parse_opt_i64(report, "star_job", "num_steps_to_relax_composition")?
+            .unwrap_or(100);
+    let accretion =
+        spyres_next_star::accretion::AccretionComposition::from_controls(
+            &|n| controls_value(report, n).map(str::to_owned),
+        )?;
+    Ok(Some(RelaxToXaccreteSpec {
+        num_steps,
+        accretion,
     }))
 }
 
@@ -1488,6 +1534,7 @@ fn validate_common_start_gates(
                     | "relax_initial_irradiation"
                     | "relax_initial_core"
                     | "relax_core"
+                    | "relax_initial_to_xaccrete"
             );
         if (l.name.starts_with("relax_initial_")
             || l.name.starts_with("near_zams_relax_")
@@ -1783,12 +1830,31 @@ fn controls_value<'a>(report: &'a Report, name: &str) -> Option<&'a str> {
         .map(|l| l.value.as_str())
 }
 
-/// Parsed `create_rsp_model = .true.` start request mapped into
-/// [`RspParams`] (`#2407`, M3).
+/// How an RSP run obtains its initial model.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RspStartMode {
+    /// Build a fresh hydrostatic envelope from `RSP_*` parameters.
+    Create,
+    /// Load an existing RSP `.mod` file (`file_type` bit `15`).
+    Load(PathBuf),
+}
+
+/// Parsed RSP start request (`create_rsp_model = .true.` or
+/// `load_saved_model = .true.` pointing at an RSP `.mod`) mapped into
+/// [`RspParams`] (`#2407`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct RspSpec {
+    /// Whether to build a fresh envelope or load an RSP `.mod`.
+    pub start_mode: RspStartMode,
     /// Complete parameter set for `spyres_next_rsp`.
     pub params: RspParams,
+    /// Optional initial age override in years (`set_initial_age`).
+    pub reset_age_yr: Option<f64>,
+    /// Optional initial model number override (`set_initial_model_number`).
+    pub reset_model_number: Option<u64>,
+    /// Optional cumulative energy error override
+    /// (`set_initial_cumulative_energy_error`).
+    pub reset_cum_e_err: Option<f64>,
     /// Step cap from `&controls max_model_number` (`0` = unlimited).
     pub max_model_number: u64,
     /// Cadence for `LOGS/history.data` rows (at least `1`).
@@ -1803,30 +1869,69 @@ pub struct RspSpec {
     pub target_period_days: Option<f64>,
 }
 
-/// Parses a `create_rsp_model = .true.` start request from `report`
-/// (`#2407`, M3). Returns `Ok(None)` when `create_rsp_model` is not enabled.
+/// Parses an RSP start request (`create_rsp_model = .true.` or
+/// `load_saved_model = .true.` on an RSP `.mod` file) from `report` (`#2407`).
+/// Returns `Ok(None)` when neither applies.
 ///
 /// # Errors
 /// Returns an error if mutually exclusive start switches are set or any
-/// `RSP_*` / `&kap` / `initial_zfracs` value cannot be parsed or is invalid.
+/// `RSP_*` / `&kap` / `initial_zfracs` / reset override cannot be parsed or is
+/// invalid.
 #[allow(clippy::too_many_lines)]
-pub fn parse_rsp_start(report: &Report) -> Result<Option<RspSpec>, String> {
-    if !job_bool(report, "create_rsp_model") {
-        return Ok(None);
-    }
-    for sw in [
-        "create_merger_model",
-        "create_pre_main_sequence_model",
-        "create_initial_model",
-        "load_saved_model",
-        "create_rsp2_model",
-    ] {
-        if job_bool(report, sw) {
-            return Err(format!(
-                "&star_job create_rsp_model and {sw} cannot both be .true."
-            ));
+pub fn parse_rsp_start(
+    report: &Report,
+    inlist_dir: Option<&Path>,
+) -> Result<Option<RspSpec>, String> {
+    let start_mode = if job_bool(report, "create_rsp_model") {
+        for sw in [
+            "create_merger_model",
+            "create_pre_main_sequence_model",
+            "create_initial_model",
+            "load_saved_model",
+            "create_rsp2_model",
+        ] {
+            if job_bool(report, sw) {
+                return Err(format!(
+                    "&star_job create_rsp_model and {sw} cannot both be .true."
+                ));
+            }
         }
-    }
+        RspStartMode::Create
+    } else if job_bool(report, "load_saved_model") {
+        let Some(raw_file) = job_value(report, "load_model_filename") else {
+            return Ok(None);
+        };
+        let trimmed = unquote(raw_file);
+        if trimmed.is_empty() {
+            return Ok(None);
+        }
+        let path = inlist_dir.map_or_else(
+            || PathBuf::from(trimmed),
+            |dir| {
+                resolve_mod_file(dir, trimmed)
+                    .unwrap_or_else(|| dir.join(trimmed))
+            },
+        );
+        if !spyres_next_rsp::mod_io::is_rsp_mod_file(&path) {
+            return Ok(None);
+        }
+        for sw in [
+            "create_merger_model",
+            "create_pre_main_sequence_model",
+            "create_initial_model",
+            "create_rsp2_model",
+        ] {
+            if job_bool(report, sw) {
+                return Err(format!(
+                    "&star_job load_saved_model (RSP) and {sw} cannot both be \
+                     .true."
+                ));
+            }
+        }
+        RspStartMode::Load(path)
+    } else {
+        return Ok(None);
+    };
 
     let mut params = RspParams::cepheid_default();
     let get_f64 = |name: &str| parse_opt_f64(report, "controls", name);
@@ -2103,12 +2208,44 @@ pub fn parse_rsp_start(report: &Report) -> Result<Option<RspSpec>, String> {
         .map(|s| unquote(s).to_owned())
         .filter(|s| !s.is_empty() && s != "undefined");
 
+    let reset_age_yr = if job_bool(report, "set_initial_age") {
+        Some(parse_required_f64(report, "initial_age")?)
+    } else {
+        None
+    };
+    let reset_model_number = if job_bool(report, "set_initial_model_number") {
+        let raw =
+            job_value(report, "initial_model_number").ok_or_else(|| {
+                "&star_job set_initial_model_number = .true. requires \
+                 initial_model_number"
+                    .to_owned()
+            })?;
+        Some(raw.trim().parse::<u64>().map_err(|e| {
+            format!(
+                "&star_job initial_model_number = {raw:?} is not a valid u64 \
+                 ({e})"
+            )
+        })?)
+    } else {
+        None
+    };
+    let reset_cum_e_err =
+        if job_bool(report, "set_initial_cumulative_energy_error") {
+            Some(parse_required_f64(report, "new_cumulative_energy_error")?)
+        } else {
+            None
+        };
+
     let stop_periods = get_i64("x_integer_ctrl(1)")?
         .and_then(|v| (v > 0).then(|| usize::try_from(v).unwrap_or(0)));
     let target_period_days = get_f64("x_ctrl(1)")?.filter(|v| *v > 0.0);
 
     Ok(Some(RspSpec {
+        start_mode,
         params,
+        reset_age_yr,
+        reset_model_number,
+        reset_cum_e_err,
         max_model_number,
         history_interval,
         save_model_when_terminate,
@@ -3165,7 +3302,7 @@ mod tests {
         let e = validate_pre_ms_start(&r_zf, &cfg).unwrap_err();
         assert!(e.contains("initial_zfracs"), "{e}");
 
-        // Refuses non-default &eos control.
+        // Refuses a non-default &eos control it does not map.
         let r_eos = make_report(
             &[("create_pre_main_sequence_model", ".true.")],
             &[
@@ -3173,10 +3310,32 @@ mod tests {
                 ("initial_z", "0.02"),
                 ("initial_y", "-1"),
             ],
-            &[("use_skye", ".false.")],
+            &[("use_pc", ".true.")],
         );
         let e = validate_pre_ms_start(&r_eos, &cfg).unwrap_err();
-        assert!(e.contains("use_skye"), "{e}");
+        assert!(e.contains("use_pc"), "{e}");
+
+        // The blend's component switches reach the build through the
+        // run's EOS controls; use_PC at MESA's .false. is accepted.
+        let r_eos_on = make_report(
+            &[("create_pre_main_sequence_model", ".true.")],
+            &[
+                ("initial_mass", "1.0"),
+                ("initial_z", "0.02"),
+                ("initial_y", "-1"),
+            ],
+            &[
+                ("use_skye", ".false."),
+                ("use_freeeos", ".false."),
+                ("use_pc", ".false."),
+            ],
+        );
+        let mut cfg_eos = cfg.clone();
+        cfg_eos.eos_components.skye = false;
+        cfg_eos.eos_components.free_eos = false;
+        let spec_eos = validate_pre_ms_start(&r_eos_on, &cfg_eos).unwrap();
+        assert!(!spec_eos.eos_cfg.use_skye && !spec_eos.eos_cfg.use_free_eos);
+        assert!(spec_eos.eos_cfg.use_opal_scvh && !spec_eos.eos_cfg.use_pc);
 
         // Refuses unsupported MLT option.
         let r_mlt = make_report(
@@ -3220,11 +3379,11 @@ mod tests {
             &[
                 ("read_extra_eos_inlist(1)", ".true."),
                 ("extra_eos_inlist_name(1)", "'inlist_zams'"),
-                ("use_skye", ".false."),
+                ("use_pc", ".true."),
             ],
         );
         let e = validate_pre_ms_start(&r_eos_inc_bad, &cfg_mz).unwrap_err();
-        assert!(e.contains("use_skye"), "{e}");
+        assert!(e.contains("use_pc"), "{e}");
     }
 
     #[test]

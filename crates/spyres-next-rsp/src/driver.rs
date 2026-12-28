@@ -3,10 +3,13 @@
 //! `LINA` mode analysis, velocity kick, nonlinear `HYD` stepping, energy
 //! conservation, and cycle termination (`#2407`).
 
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
-use spyres_math::f_min_mesa;
+use spyres_chem::NuclideCatalog;
+use spyres_const::{CRAD, M_SUN, SECYER};
+use spyres_math::{f_min_mesa, Quad};
 
 use crate::envelope::{
     build_envelope, DerivedConsts, EnvelopeError, MesaRanmar,
@@ -14,6 +17,7 @@ use crate::envelope::{
 use crate::hyd::{copy_results, hyd_step, init_hyd};
 use crate::lina::{apply_velocity_kick, run_lina, LinaOutput};
 use crate::micro::RspMicro;
+use crate::mod_io::{write_rsp_mod, RspModData};
 use crate::params::RspParams;
 use crate::state::{HydTimings, RspState, RspWorkspace, RunReport, StepReport};
 use crate::stats::{
@@ -112,6 +116,289 @@ impl RspRunner {
         let params = RspParams::cepheid_default();
         let micro = RspMicro::cepheid_default()?;
         Self::new(params, micro)
+    }
+
+    /// Constructs a runner directly from a saved `RSP` `.mod` file
+    /// (`rsp.f90:255-330`, `rsp_def.f90:582-622`), without rebuilding the
+    /// envelope or re-running `LINA`.
+    ///
+    /// # Errors
+    /// Returns [`EnvelopeError`] on inconsistent model dimensions, invalid
+    /// mass/radius values, or failed initialization (`init_hyd`/`copy_results`).
+    #[allow(clippy::too_many_lines)]
+    pub fn from_mod(
+        params: RspParams,
+        micro: Arc<RspMicro>,
+        mod_data: &RspModData,
+        reset_age_yr: Option<f64>,
+        reset_model_number: Option<u64>,
+        reset_cum_e_err: Option<f64>,
+    ) -> Result<Self, EnvelopeError> {
+        let nz = mod_data.n_shells;
+        if nz < 2
+            || mod_data.lnd.len() != nz
+            || mod_data.lnt.len() != nz
+            || mod_data.lnr.len() != nz
+            || mod_data.et_rsp.len() != nz
+            || mod_data.erad_rsp.len() != nz
+            || mod_data.fr_rsp.len() != nz
+            || mod_data.lum.len() != nz
+            || mod_data.dq.len() != nz
+            || mod_data.v.len() != nz
+        {
+            return Err(EnvelopeError::InvalidInput(format!(
+                "RSP .mod inconsistent shell count nz={nz}"
+            )));
+        }
+        let dc = DerivedConsts::from_params(&params, nz);
+        let mstar = mod_data.m_msun * M_SUN;
+        let xmstar = mod_data.xmstar;
+        let m_center = mstar - xmstar;
+        let r_center = mod_data.r_center;
+        let l_center = mod_data.l_center;
+
+        let mut dm = vec![0.0_f64; nz];
+        let mut m = vec![0.0_f64; nz];
+        let mut dm_bar = vec![0.0_f64; nz];
+        let mut r = vec![0.0_f64; nz];
+        let mut rmid = vec![0.0_f64; nz];
+        let mut rho = vec![0.0_f64; nz];
+        let mut vol = vec![0.0_f64; nz];
+        let mut t = vec![0.0_f64; nz];
+        let mut m_enc = m_center;
+
+        for k in (0..nz).rev() {
+            let dm_k = mod_data.dq[k] * xmstar;
+            if dm_k <= 0.0 || !dm_k.is_finite() {
+                return Err(EnvelopeError::InvalidInput(format!(
+                    "RSP .mod invalid dm={dm_k} at zone k={}",
+                    k + 1
+                )));
+            }
+            dm[k] = dm_k;
+            m_enc += dm_k;
+            m[k] = m_enc;
+            let r_k = spyres_math::exp(mod_data.lnr[k]);
+            let r_in = if k + 1 < nz { r[k + 1] } else { r_center };
+            let q_r = Quad::from_f64(r_k);
+            let q_ri = Quad::from_f64(r_in);
+            let q_thickness = q_r - q_ri;
+            let q_t1 = Quad::from_f64(dc.p43 / dm_k);
+            let v_k =
+                (q_t1 * q_thickness * (q_r * q_r + q_r * q_ri + q_ri * q_ri))
+                    .to_f64();
+            r[k] = r_k;
+            rmid[k] = f64::midpoint(r_k, r_in);
+            vol[k] = v_k;
+            rho[k] = spyres_math::exp(mod_data.lnd[k]);
+            t[k] = spyres_math::exp(mod_data.lnt[k]);
+        }
+        for k in 0..nz {
+            dm_bar[k] = if k == 0 {
+                0.5 * dm[0]
+            } else {
+                f64::midpoint(dm[k - 1], dm[k])
+            };
+        }
+
+        let zero = vec![0.0_f64; nz];
+        let w_init: Vec<f64> =
+            mod_data.et_rsp.iter().map(|e| e.max(0.0).sqrt()).collect();
+        let psurf = if params.use_prad_for_psurf {
+            CRAD * spyres_math::powi_f90(t[0], 4) / 3.0
+        } else if params.fixed_psurf {
+            params.psurf.max(0.0)
+        } else {
+            0.0
+        };
+        #[allow(clippy::cast_precision_loss)]
+        let steps_per_cycle = params.target_steps_per_cycle as f64;
+        let mut rsp_dt = mod_data.dt_next_sec;
+        if params.max_dt > 0.0 && rsp_dt > params.max_dt {
+            rsp_dt = params.max_dt;
+        }
+        let rsp_period = rsp_dt * steps_per_cycle;
+        let model_number = reset_model_number
+            .map_or(mod_data.model_number, |mn| {
+                usize::try_from(mn).unwrap_or(usize::MAX)
+            });
+        let time_sec = reset_age_yr.unwrap_or(mod_data.star_age_yr) * SECYER;
+        let cum_e_err =
+            reset_cum_e_err.unwrap_or(mod_data.cumulative_energy_error);
+
+        let mut state = RspState {
+            nz,
+            ibotom: dc.ibotom,
+            mstar,
+            xmstar,
+            m_center,
+            r_center,
+            r_center_start: r_center,
+            v_center: 0.0,
+            l_center,
+            tau_base: 2.0 / 3.0,
+            tau_factor: mod_data.tau_factor,
+            teff: mod_data.teff,
+            psurf,
+            g_edd: 0.5,
+            min_k_for_turbulent_flux: 0,
+            time_sec,
+            time_old_sec: time_sec,
+            dt: rsp_dt,
+            model_number,
+            id_step: 0,
+            total_iters: 0,
+            total_retries: mod_data.num_retries,
+            have_set_velocities: true,
+            just_set_velocities: false,
+            num_periods: 0,
+            period_lin: 0.0,
+            period: rsp_period,
+            delta_r: 0.0,
+            delta_mag: 0.0,
+            grekm: 0.0,
+            grekm_avg_abs: 0.0,
+            rmax: -1.0e50,
+            rmin: 1.0e50,
+            lmax: -1.0e50,
+            lmin: 1.0e50,
+            ekmax: -10.0e50,
+            ekmaxl: 0.0,
+            ekmin: 10.0e50,
+            ekdel: 0.0,
+            vmax: 0.0,
+            un: 0.0,
+            ull: 0.0,
+            te_start: time_sec,
+            t0: time_sec,
+            tt1: time_sec,
+            first: 0,
+            inside: 0,
+            ethe: 0.0,
+            egrv: 0.0,
+            ekin: 0.0,
+            econ: 0.0,
+            etot: mod_data.total_energy,
+            total_energy_old: mod_data.total_energy,
+            cumulative_energy_error: cum_e_err,
+            rel_e_err: 0.0,
+            rel_run_e_err: 0.0,
+            m,
+            dm,
+            dm_bar,
+            rmid,
+            t: t.clone(),
+            r: r.clone(),
+            v: mod_data.v.clone(),
+            rho,
+            vol: vol.clone(),
+            pgas: zero.clone(),
+            prad: zero.clone(),
+            pvsc: zero.clone(),
+            egas: zero.clone(),
+            erad: mod_data.erad_rsp.clone(),
+            et: mod_data.et_rsp.clone(),
+            cp: zero.clone(),
+            qq: zero.clone(),
+            opacity: zero.clone(),
+            csound: zero.clone(),
+            lum: mod_data.lum.clone(),
+            fr: mod_data.fr_rsp.clone(),
+            lc: zero.clone(),
+            lt: zero.clone(),
+            f_edd: vec![crate::envelope::F_EDD_ISOTROPIC; nz],
+            ptrb: zero.clone(),
+            chi: zero.clone(),
+            eq: zero.clone(),
+            coupl: zero.clone(),
+            hp_face: zero.clone(),
+            y_face: zero.clone(),
+            pii_face: zero.clone(),
+            t_start: t,
+            r_start: r,
+            pgas_start: zero.clone(),
+            prad_start: zero.clone(),
+            pvsc_start: zero.clone(),
+            vol_start: vol,
+            csound_start: zero.clone(),
+            opacity_start: zero.clone(),
+            egas_start: zero.clone(),
+            erad_start: mod_data.erad_rsp.clone(),
+            w_start: w_init,
+            ptrb_start: zero.clone(),
+            chi_start: zero.clone(),
+            v_start: mod_data.v.clone(),
+            fr_start: mod_data.fr_rsp.clone(),
+            lc_start: zero.clone(),
+            lt_start: zero.clone(),
+            coupl_start: zero.clone(),
+            lum_start: zero,
+        };
+        let mut ws = RspWorkspace::new(nz);
+        init_hyd(&mut state, &micro, &params, &dc, &mut ws)?;
+        copy_results(&mut state, &dc)?;
+        rsp_set_teff(&mut state);
+        let _ = calculate_energies(&mut state, &params, &dc, &ws.hyd.w);
+        state.total_energy_old = state.etot;
+        state.cumulative_energy_error = cum_e_err;
+        state.rel_run_e_err = if state.etot == 0.0 {
+            0.0
+        } else {
+            cum_e_err / state.etot
+        };
+        if rsp_period > 0.0 {
+            state.dt =
+                (rsp_period / steps_per_cycle) * params.initial_dt_factor;
+            if params.max_dt > 0.0 && state.dt > params.max_dt {
+                state.dt = params.max_dt;
+            }
+        }
+        let lina = LinaOutput {
+            periods_sec: Vec::new(),
+            growth_rates: Vec::new(),
+            q_days: Vec::new(),
+            kinetic_energies: Vec::new(),
+            vel_modes: Vec::new(),
+        };
+        Ok(Self {
+            params,
+            micro,
+            dc,
+            state,
+            ws,
+            rng: MesaRanmar::new(),
+            lina,
+            min_dr_div_cs: 1.0e99,
+        })
+    }
+
+    /// Saves the current state to a MESA `r26.4.1` ASCII `RSP` `.mod` file
+    /// (`file_type = 32780`).
+    ///
+    /// # Errors
+    /// Propagates errors from [`write_rsp_mod`] or unknown species IDs.
+    pub fn save_mod(
+        &self,
+        path: &Path,
+        net_name: &str,
+    ) -> Result<(), EnvelopeError> {
+        let comp = self.micro.composition();
+        let catalog = NuclideCatalog::builtin_ref();
+        let mut names = Vec::with_capacity(comp.chem_id.len());
+        for &cid in &comp.chem_id {
+            let iso = catalog.get_by_id(cid).ok_or_else(|| {
+                EnvelopeError::InvalidInput(format!("unknown chem_id {cid}"))
+            })?;
+            names.push(iso.name.as_str());
+        }
+        write_rsp_mod(
+            path,
+            &self.state,
+            &self.params,
+            net_name,
+            &names,
+            &comp.xa,
+        )
     }
 
     /// Constructs a runner directly from an already-initialized [`RspState`],

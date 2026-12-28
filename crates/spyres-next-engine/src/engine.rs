@@ -2370,6 +2370,18 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
                 }
                 SplitOp::Structure => {
                     if self.components.transport.skip_structure() {
+                        // Only a later structure solve may be skipped: a
+                        // try without one would be accepted unsolved
+                        // (`#2226`).
+                        if self.structure_solves == 0 {
+                            return Err(EngineError::Component {
+                                component: "transport",
+                                message: "asked to skip the first structure \
+                                          solve of the try; only a later one \
+                                          may be skipped"
+                                    .into(),
+                            });
+                        }
                         continue;
                     }
                     let _t = timers::guard(Slot::StepStructure);

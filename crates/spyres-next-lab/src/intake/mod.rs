@@ -621,6 +621,32 @@ impl CaseConfig {
             .filter(|z| z.is_finite())
     }
 
+    /// The networks of MESA's `extend_net` when `&star_job auto_extend_net`
+    /// is on (MESA's default; `run_star_support.f90:579-582`): `h_he_net`,
+    /// `co_net` and `adv_net`, defaults included. `None` when it is off.
+    #[must_use]
+    pub fn extend_net(
+        &self,
+    ) -> Option<spyres_next_star::extend_net::ExtendNet> {
+        let line = |name: &str| {
+            self.report
+                .lines
+                .iter()
+                .find(|l| l.group == "star_job" && l.name == name)
+                .map(|l| {
+                    l.value.trim().trim_matches(['\'', '"']).trim().to_owned()
+                })
+        };
+        if !line("auto_extend_net")?.eq_ignore_ascii_case(".true.") {
+            return None;
+        }
+        Some(spyres_next_star::extend_net::ExtendNet {
+            h_he_net: line("h_he_net")?,
+            co_net: line("co_net")?,
+            adv_net: line("adv_net")?,
+        })
+    }
+
     /// Parses `&star_job` `save_model_when_terminate`, `save_model_number`,
     /// and `save_model_filename`. Returns `Ok(None)` when neither trigger is
     /// active.

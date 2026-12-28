@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Declarations and end-of-run period/energy verdicts for the six non-`PC`,
-//! non-`GYRE`, non-custom-builder `RSP` test-suite cases (`#2407`):
+//! Declarations and end-of-run period/energy verdicts for the supported
+//! non-`PC`, non-`GYRE`, non-custom-builder `RSP` test-suite cases (`#2407`):
 //! `rsp_Cepheid`, `rsp_BEP`, `rsp_Cepheid_6M`, `rsp_RR_Lyrae`,
-//! `rsp_Delta_Scuti`, and `rsp_Type_II_Cepheid`.
+//! `rsp_Delta_Scuti`, `rsp_Type_II_Cepheid`, and `rsp_save_and_load_file`.
 
 use std::fmt;
 
@@ -153,6 +153,20 @@ const RSP_TYPE_II_CEPHEID_DECL: Declaration = Declaration {
     not_written: RSP_SIBLING_NOT_WRITTEN,
 };
 
+const RSP_SAVE_AND_LOAD_NOT_WRITTEN: &[&str] =
+    &["optional LINA mode file from x_character_ctrl(10) \
+     (src/run_star_extras.f90:67-88)"];
+
+const RSP_SAVE_AND_LOAD_DECL: Declaration = Declaration {
+    extras_sha256:
+        "281d328a4fdaf7a9c28cb5276c658593a21ee2f6f9b65ba2819cbcf15571d37e",
+    controls: RSP_CEPHEID_CONTROLS,
+    redo_or_retry: &[],
+    redo: &[],
+    other_hooks: &[],
+    not_written: RSP_SAVE_AND_LOAD_NOT_WRITTEN,
+};
+
 /// Case declaration, period stop count, and verdict tolerances for one `RSP`
 /// test-suite case.
 #[derive(Debug, Clone, Copy)]
@@ -182,6 +196,9 @@ impl RspCase {
             "rsp_Delta_Scuti" => Some((&RSP_DELTA_SCUTI_DECL, 1.0e-5, 1.0e-2)),
             "rsp_Type_II_Cepheid" => {
                 Some((&RSP_TYPE_II_CEPHEID_DECL, 1.0e-4, 3.0e-2))
+            }
+            "rsp_save_and_load_file" => {
+                Some((&RSP_SAVE_AND_LOAD_DECL, 1.0e-5, 1.0e-2))
             }
             _ => None,
         }
