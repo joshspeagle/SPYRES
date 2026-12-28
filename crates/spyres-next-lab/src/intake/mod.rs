@@ -1561,12 +1561,15 @@ impl CaseConfig {
 /// The `use_other_*` hooks the engine applies, with the [`StarHooks`]
 /// method that gives each: the alpha rule
 /// ([`spyres_next_star::hooks::AlphaRule`], applied per face by
-/// [`spyres_next_star::alpha_mlt`]). A case that declares any other hook
-/// is refused.
+/// [`spyres_next_star::alpha_mlt`]) and the per-face gravitational
+/// constant ([`spyres_next_star::cgrav::CgravRule`], read wherever MESA
+/// reads `cgrav(k)`, [`spyres_next_star::cgrav`]). A case that declares
+/// any other hook is refused.
 ///
 /// [`StarHooks`]: spyres_next_star::hooks::StarHooks
 const APPLIED_OTHER_HOOKS: &[(&str, &str)] = &[
     ("use_other_alpha_mlt", "alpha_mlt"),
+    ("use_other_cgrav", "cgrav"),
     ("use_other_rsp_build_model", "rsp_build_model"),
     ("use_other_rsp_linear_analysis", "rsp_linear_analysis"),
 ];

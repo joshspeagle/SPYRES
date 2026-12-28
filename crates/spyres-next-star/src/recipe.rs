@@ -192,6 +192,24 @@ impl Default for EosComponents {
     }
 }
 
+/// Optional overrides for the frozen `eosDT` blend bounds and PC limits
+/// (`&eos` `logRho1_PC_limit`, `logRho2_PC_limit`, `use_simple_Skye_blends`,
+/// `logRho_min_for_any_Skye`, `logRho_min_for_all_skye`). `None` keeps MESA's
+/// default in [`spyres_eos::EosConfig`].
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct EosBlendOverrides {
+    /// `logRho1_PC_limit` (`pc/mod.rs:40`, default `2.999`).
+    pub log_rho1_pc_limit: Option<f64>,
+    /// `logRho2_PC_limit` (`pc/mod.rs:42`, default `2.8`).
+    pub log_rho2_pc_limit: Option<f64>,
+    /// `use_simple_Skye_blends` (`blend_dt.rs:649`, default `false`).
+    pub use_simple_skye_blends: Option<bool>,
+    /// `logRho_min_for_any_Skye` (`skye/mod.rs:49`, default `2.3`).
+    pub log_rho_min_for_any_skye: Option<f64>,
+    /// `logRho_min_for_all_skye` (`skye/mod.rs:51`, default `2.4`).
+    pub log_rho_min_for_all_skye: Option<f64>,
+}
+
 /// How the core edge ([`crate::edge`]) is asked for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum CoreEdgeUse {
@@ -583,6 +601,11 @@ pub struct StarConfig {
     /// ([`crate::extend_net`]). `None` (default): the network is never
     /// changed during the run.
     pub extend_net: Option<crate::extend_net::AutoExtend>,
+    /// The case's `other_cgrav` (`use_other_cgrav`, [`crate::cgrav`]):
+    /// the gravitational constant of each face, formed on each try's
+    /// start state and read wherever MESA reads `cgrav(k)`. `None`
+    /// (default): [`crate::consts::G`] at every face.
+    pub cgrav: Option<crate::cgrav::Cgrav>,
     /// Which definition the history's `mass_conv_core` and `mass_conv_env`
     /// take ([`CoreDefinition`], `#2225`); default [`CoreDefinition::Auto`]:
     /// the mixing table's wherever it exists.
@@ -837,6 +860,8 @@ pub struct StarConfig {
     /// on). Any component off sends every zone through the frozen
     /// cascade ([`spyres_next_eos::FastEos::with_config`]).
     pub eos_components: EosComponents,
+    /// Optional `&eos` PC limit and Skye blend-bound overrides.
+    pub eos_blends: EosBlendOverrides,
     /// MESA's `use_simple_es_for_kap` (default off): the opacity is
     /// electron scattering alone, `0.2 (1 + X)` with zero derivatives
     /// (`kap_support.f90:302-306`,
@@ -1133,6 +1158,7 @@ impl StarConfig {
             face_log: None,
             mesa_faces: None,
             extend_net: None,
+            cgrav: None,
             core_definition: CoreDefinition::Auto,
             core_end_column: false,
             conv_mx_rows: false,
@@ -1177,6 +1203,7 @@ impl StarConfig {
             skye_phase_mode: spyres_next_eos::SkyePhaseMode::default(),
             skye_solid_mixing_rule: spyres_eos::SkyeSolidMixingRule::Pc,
             eos_components: EosComponents::default(),
+            eos_blends: EosBlendOverrides::default(),
             simple_es_kap: false,
             v_flag: None,
             drag_coefficient: 0.0,
@@ -1649,6 +1676,21 @@ impl StarConfig {
         c.use_skye = self.eos_components.skye;
         c.use_free_eos = self.eos_components.free_eos;
         c.use_opal_scvh = self.eos_components.opal_scvh;
+        if let Some(v) = self.eos_blends.log_rho1_pc_limit {
+            c.pc.log_rho1_pc_limit = v;
+        }
+        if let Some(v) = self.eos_blends.log_rho2_pc_limit {
+            c.pc.log_rho2_pc_limit = v;
+        }
+        if let Some(v) = self.eos_blends.use_simple_skye_blends {
+            c.skye.use_simple_skye_blends = v;
+        }
+        if let Some(v) = self.eos_blends.log_rho_min_for_any_skye {
+            c.skye.log_rho_min_for_any_skye = v;
+        }
+        if let Some(v) = self.eos_blends.log_rho_min_for_all_skye {
+            c.skye.log_rho_min_for_all_skye = v;
+        }
         c
     }
 
@@ -2453,6 +2495,46 @@ impl StarConfig {
 }
 
 impl StarConfig {
+    /// Refuses the features that read gravity where a case's `other_cgrav`
+    /// ([`Self::cgrav`]) is not yet read: each takes
+    /// [`crate::consts::G`] at those places, so a run with both would mix
+    /// two gravities. Nothing to refuse without a rule.
+    ///
+    /// # Errors
+    /// Naming the first such feature.
+    pub fn check_cgrav(&self) -> Result<(), crate::error::ToyError> {
+        if self.cgrav.is_none() {
+            return Ok(());
+        }
+        let surface_ok = matches!(
+            &self.surface,
+            crate::surface::Surface::TTau(t)
+                if t.opacity == crate::surface::TTauOpacity::Fixed
+        );
+        let refused = [
+            (self.rotation.is_some(), "rotation"),
+            (self.diffusion.is_some(), "element diffusion"),
+            (self.premix.is_some(), "conv_premix"),
+            (self.phase_separation.is_some(), "phase separation"),
+            (self.gradt_excess.is_some(), "the gradT excess reduction"),
+            (
+                self.time_scheme != crate::physics::TimeScheme::BackwardEuler,
+                "the BDF2 time scheme",
+            ),
+            (
+                !surface_ok,
+                "a surface other than T_tau with 'fixed' opacity",
+            ),
+        ];
+        match refused.iter().find(|(on, _)| *on) {
+            None => Ok(()),
+            Some((_, what)) => Err(crate::error::ToyError::Model(format!(
+                "other_cgrav with {what}, which reads the standard \
+                 gravitational constant: not supported yet"
+            ))),
+        }
+    }
+
     /// Returns effective [`crate::winds::WindControls`], folding legacy
     /// `reimers_eta` and `cool_wind_full_on_t` overrides when `winds` leaves
     /// them at their defaults.
@@ -2591,6 +2673,7 @@ impl StarConfig {
             face_log,
             mesa_faces,
             extend_net,
+            cgrav,
             core_definition,
             core_end_column,
             conv_mx_rows,
@@ -2654,6 +2737,7 @@ impl StarConfig {
             skye_phase_mode,
             skye_solid_mixing_rule,
             eos_components,
+            eos_blends,
             simple_es_kap,
             v_flag,
             drag_coefficient,
@@ -2793,6 +2877,10 @@ impl StarConfig {
             ("face_log", d(&face_log.is_some())),
             ("mesa_faces", d(&mesa_faces.is_some())),
             ("extend_net", d(extend_net)),
+            (
+                "cgrav",
+                d(&cgrav.as_ref().map(|_| "the case's other_cgrav")),
+            ),
             ("core_definition", core_definition.resolved(self)),
             ("core_end_column", d(core_end_column)),
             ("conv_mx_rows", d(conv_mx_rows)),
@@ -2893,6 +2981,9 @@ impl StarConfig {
         }
         if *eos_components != EosComponents::default() {
             v.push(("eos_components", d(eos_components)));
+        }
+        if *eos_blends != EosBlendOverrides::default() {
+            v.push(("eos_blends", d(eos_blends)));
         }
         if *simple_es_kap {
             v.push(("simple_es_kap", d(simple_es_kap)));

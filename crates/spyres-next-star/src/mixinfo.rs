@@ -82,8 +82,9 @@ pub struct MixTable {
     /// Cell helium mass fraction.
     pub y: Vec<f64>,
     // Scalars.
-    /// Gravitational constant (cgs).
-    pub cgrav: f64,
+    /// Gravitational constant of each face (cgs; MESA's `cgrav(k)`,
+    /// [`crate::cgrav`]); empty: [`crate::consts::G`] at every face.
+    pub cgrav: Vec<f64>,
     /// Mass below the inner boundary `M_center` (g).
     pub m_center: f64,
     /// Mass above the inner boundary `xmstar` (g).

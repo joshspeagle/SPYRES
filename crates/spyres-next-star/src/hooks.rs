@@ -365,6 +365,13 @@ pub trait StarHooks {
         None
     }
 
+    /// The rule for MESA's `other_cgrav`, asked once before the first
+    /// step ([`crate::cgrav`]); `None` when the case's extras do not point
+    /// it (declared in [`Declaration::other_hooks`]).
+    fn cgrav(&self) -> Option<crate::cgrav::CgravRule> {
+        None
+    }
+
     /// MESA's `extras_check_model`, on each accepted step when no built-in
     /// stop condition has ended the run (`run_star_support.f90:211-212`).
     /// Upstream calls it on every converged try, before the timestep

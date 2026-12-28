@@ -9,7 +9,7 @@ use spyres_next_engine::error::EngineError;
 use spyres_next_engine::state::{Derived, State};
 use spyres_next_num::{MathPolicy, Real};
 
-use crate::consts::{FOUR_PI, G, M_SUN};
+use crate::consts::{FOUR_PI, M_SUN};
 use crate::glitches::ye;
 use crate::mixinfo::MixTable;
 use crate::mixing::{ConvectiveMixing, FaceMix};
@@ -73,7 +73,7 @@ impl ConvectiveMixing {
             prof,
             glc,
             (self.conv.alpha, &self.alpha_face),
-            &self.species,
+            (&self.species, &self.cgrav_face),
         );
         // MESA sets the surface face in its mixing-length pass, before the
         // table's stages (`turb_info.f90:138-141`).
@@ -170,7 +170,7 @@ pub fn mix_table<P: MathPolicy>(
     prof: &[FaceMix<P>],
     glc: &[f64],
     (alpha, alpha_face): (f64, &[f64]),
-    species: &[(f64, f64)],
+    (species, cgrav): (&[(f64, f64)], &[f64]),
 ) -> MixTable {
     let nz = state.n_zones();
     let m = face_masses(&state.dm);
@@ -223,7 +223,10 @@ pub fn mix_table<P: MathPolicy>(
         },
         // MESA's `grav = cgrav m / r^2` with `m = M_center + q xmstar`.
         grav: (0..nz)
-            .map(|k| G * (m[k] + state.inner.m) / (r[k] * r[k]))
+            .map(|k| {
+                crate::cgrav::at(cgrav, k) * (m[k] + state.inner.m)
+                    / (r[k] * r[k])
+            })
             .collect(),
         q: m.iter().map(|v| v / xmstar).collect(),
         dq: state.dm.iter().map(|v| v / xmstar).collect(),
@@ -236,7 +239,7 @@ pub fn mix_table<P: MathPolicy>(
         m,
         x: sum_charge(1.0),
         y: sum_charge(2.0),
-        cgrav: G,
+        cgrav: cgrav.to_vec(),
         m_center: state.inner.m,
         xmstar,
         r_center: 0.0,

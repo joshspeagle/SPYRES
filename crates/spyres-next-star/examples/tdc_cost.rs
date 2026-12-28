@@ -47,6 +47,7 @@ fn henyey_face<R: Real>(x: &Inputs) -> FaceIn<R> {
         gradr_factor: 1.0,
         starspot: None,
         thermo: None,
+        cgrav: spyres_next_star::consts::G,
     }
 }
 

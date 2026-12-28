@@ -29,6 +29,9 @@ pub struct LedouxTerm {
     pub face_terms: FaceTerms,
     /// The equation of state of the star's species (network order).
     pub eos: Arc<FastEos>,
+    /// The case's per-face gravitational constant for the next term
+    /// ([`crate::cgrav`]), set by the mixing; empty: [`G`].
+    pub cgrav: Vec<f64>,
     /// `(model_number, age, dt, nz, glc)` of the try that computed the
     /// held term.
     held: Option<(u64, f64, f64, usize, Vec<f64>)>,
@@ -47,6 +50,7 @@ impl LedouxTerm {
             smoothing,
             face_terms,
             eos,
+            cgrav: Vec::new(),
             held: None,
         }
     }
@@ -76,12 +80,16 @@ impl LedouxTerm {
                 return Ok(g.clone());
             }
         }
-        let glc =
-            composition_term::<P>(state, derived, &self.eos, self.smoothing)
-                .map_err(|message| EngineError::Component {
-                    component: "star-convective-mixing",
-                    message,
-                })?;
+        let glc = composition_term_cgrav::<P>(
+            state,
+            derived,
+            &self.eos,
+            (self.smoothing, &self.cgrav),
+        )
+        .map_err(|message| EngineError::Component {
+            component: "star-convective-mixing",
+            message,
+        })?;
         let stamp = (state.model_number, state.age, dt);
         self.face_terms
             .publish(stamp, glc.clone())
@@ -109,6 +117,22 @@ pub fn composition_term<P: MathPolicy>(
     derived: &Derived,
     eos: &Arc<FastEos>,
     smoothing: Smoothing,
+) -> Result<Vec<f64>, String> {
+    composition_term_cgrav::<P>(state, derived, eos, (smoothing, &[]))
+}
+
+/// [`composition_term`] with the per-face gravitational constant `cgrav`
+/// (empty: [`G`]; [`crate::cgrav`]), which `B` reads where the cells'
+/// pressure does not fall inward (`brunt.f90:302`).
+///
+/// # Errors
+///
+/// As [`composition_term`].
+pub fn composition_term_cgrav<P: MathPolicy>(
+    state: &State,
+    derived: &Derived,
+    eos: &Arc<FastEos>,
+    (smoothing, cgrav): (Smoothing, &[f64]),
 ) -> Result<Vec<f64>, String> {
     let nz = state.n_zones();
     let ns = state.x.n_species();
@@ -144,7 +168,7 @@ pub fn composition_term<P: MathPolicy>(
         m: &m,
         r: &r,
         dm_bar: &dm_bar,
-        cgrav: G,
+        cgrav,
         xa: &xa,
         ns,
     };
@@ -452,7 +476,7 @@ impl<'a, P: MathPolicy> WindowedTerm<'a, P> {
             m: &self.m[cells],
             r: &r,
             dm_bar: &dm_bar,
-            cgrav: G,
+            cgrav: &[],
             xa: &xa,
             ns,
         };

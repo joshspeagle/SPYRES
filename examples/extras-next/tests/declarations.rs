@@ -171,7 +171,8 @@ fn every_entry_any_inlist_sets_is_declared() {
         // `make_o_ne_wd` and `make_sdb` set none (their declared entries are
         // read at their defaults, keeping their guard branches inert); the
         // output-only cases below, `check_redo`,
-        // `conserve_angular_momentum` and `wd_nova_burst` set and read none.
+        // `conserve_angular_momentum`, `wd_nova_burst` and the three `ns_*`
+        // cases set and read none.
         assert!(
             !set.is_empty()
                 || matches!(
@@ -186,6 +187,9 @@ fn every_entry_any_inlist_sets_is_declared() {
                         | "low_z"
                         | "make_o_ne_wd"
                         | "make_sdb"
+                        | "ns_c"
+                        | "ns_h"
+                        | "ns_he"
                         | "semiconvection"
                         | "wd_acc_small_dm"
                         | "wd_cool_0.6M"
@@ -345,7 +349,10 @@ fn every_other_switch_the_case_turns_on_is_declared_as_its_extras_point_it() {
             }
         }
     }
-    assert_eq!(hooked, 7);
+    // `12M_pre_ms_to_core_collapse` and `20M_pre_ms_to_core_collapse`
+    // (`use_other_alpha_mlt`), `ns_he`, `ns_c` and `ns_h`
+    // (`use_other_cgrav`), plus the `rsp_*` hooks.
+    assert_eq!(hooked, 10);
     // The scan finds a pointer where upstream has one.
     let text = std::fs::read_to_string(
         case_dir("12M_pre_ms_to_core_collapse").join("src/run_star_extras.f90"),

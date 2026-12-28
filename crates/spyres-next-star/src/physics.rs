@@ -677,8 +677,9 @@ pub fn face_mixing<R: Real>(
 }
 
 /// [`face_mixing`] with the face's time-dependent convection context
-/// ([`crate::mlt::mlt_criterion_with`]), and the factor `gradr_factor` on
-/// its radiative gradient.
+/// ([`crate::mlt::mlt_criterion_with`]), the factor `gradr_factor` on
+/// its radiative gradient and the face's gravitational constant `cgrav`
+/// ([`crate::cgrav`]).
 ///
 /// # Errors
 ///
@@ -695,6 +696,7 @@ pub fn face_mixing_with<R: Real>(
     glc: f64,
     tdc: Option<&TdcStep>,
     gradr_factor: f64,
+    cgrav: f64,
 ) -> Result<(R, FaceOut<R>, MixClass), TdcError> {
     face_mixing_thermo(
         out,
@@ -707,6 +709,7 @@ pub fn face_mixing_with<R: Real>(
         tdc,
         gradr_factor,
         None,
+        cgrav,
     )
 }
 
@@ -729,11 +732,13 @@ pub fn face_mixing_thermo<R: Real>(
     tdc: Option<&TdcStep>,
     gradr_factor: f64,
     thermo: Option<crate::mlt::ThermoFace>,
+    cgrav: f64,
 ) -> Result<(R, FaceOut<R>, MixClass), TdcError> {
     let face =
         face_in(out, own, out.ln_t.exp(), own.ln_t.exp(), dm_out, dm, m_face)
             .with_gradr_factor(gradr_factor)
-            .with_thermo(thermo);
+            .with_thermo(thermo)
+            .with_cgrav(cgrav);
     let (f, class) =
         mlt_criterion_with(&face, &conv, glc, tdc.map(|s| (s, kernel::<R>())))?;
     Ok((face.p, f, class))
@@ -771,6 +776,7 @@ fn face_in<R: Real>(
         gradr_factor: 1.0,
         starspot: None,
         thermo: None,
+        cgrav: G,
     }
 }
 
@@ -851,6 +857,9 @@ struct ZoneConst {
     /// Heat from element diffusion added to the zone's sources
     /// (erg g^-1 s^-1; [`StarStructure::diffusion_heat`]), 0 without.
     eps_diffusion: f64,
+    /// Gravitational constant at the zone's outer face (cm^3 g^-1 s^-2):
+    /// [`G`], or the case's `cgrav(k)` held for the try ([`crate::cgrav`]).
+    cgrav: f64,
     /// Irradiation heat of the zone at the iterate's surface radius
     /// (erg g^-1 s^-1; [`crate::irradiation`]), 0 without.
     irradiation_heat: f64,
@@ -954,6 +963,12 @@ struct TotalConst {
     dm_in: f64,
     m_face: f64,
     m_in: f64,
+    /// Gravitational constants (cm^3 g^-1 s^-2) at the outer and inner
+    /// face, [`G`] without a case's `cgrav` ([`crate::cgrav`]); MESA's
+    /// `cell_specific_PE` reads `cgrav(k)` and `cgrav(k+1)`
+    /// (`star_utils.f90:2247-2268`).
+    g_face: f64,
+    g_in: f64,
     r_start: f64,
     r_start_in: f64,
     dt: f64,
@@ -1068,7 +1083,13 @@ fn t_tau_rows<R: Real>(
             irr, kap, lum_atm, r, z.mass,
         )?;
         return Ok(crate::surface::surface_residuals(
-            own.ln_p, own.ln_t, grad_t, surf, r, z.mass, z.dm,
+            own.ln_p,
+            own.ln_t,
+            grad_t,
+            surf,
+            r,
+            (z.mass, G),
+            z.dm,
         )?);
     }
     if let Surface::Table(tb) = &z.surface {
@@ -1088,12 +1109,14 @@ fn t_tau_rows<R: Real>(
             z.dm,
         )?);
     }
-    Ok(crate::surface::boundary_rows_at(
+    // MESA's atmosphere and half-cell offset read `cgrav(1)`
+    // (`hydro_vars.f90:963, 994`, `hydro_eqns.f90:860`).
+    Ok(crate::surface::boundary_rows_cgrav(
         s,
         (own.ln_p, own.ln_t, own.kap, grad_t),
         lum_atm,
         (own.ln_r, r),
-        (z.mass, z.dm),
+        (z.mass, z.dm, z.cgrav),
         atm,
         z.phot,
     )?)
@@ -1126,6 +1149,7 @@ fn surface_face_in<R: Real>(
         gradr_factor: z.gradr_factor,
         starspot: z.starspot_face,
         thermo: None,
+        cgrav: z.cgrav,
     }
 }
 
@@ -1231,7 +1255,8 @@ fn zone_rows<R: Real, E: Extras>(
             let face =
                 face_in(&o, &own, t_out, t_own, z.dm_out, z.dm, z.m_face)
                     .with_gradr_factor(z.gradr_factor)
-                    .with_starspot(z.starspot_face);
+                    .with_starspot(z.starspot_face)
+                    .with_cgrav(z.cgrav);
             let (fc, _) = face_mlt(&face, z, z.tdc.as_ref(), own.ln_t)?;
             let p_face = face.p;
             let r = own.ln_r.exp();
@@ -1239,7 +1264,7 @@ fn zone_rows<R: Real, E: Extras>(
             let dm_bar = 0.5 * (z.dm_out + z.dm);
             // Expected pressure drop across the face in hydrostatic
             // equilibrium, G m dm_bar / (4 pi r^4) (dyn cm^-2).
-            let dp_hse = c(G * z.m_face * dm_bar / FOUR_PI) / (r2 * r2);
+            let dp_hse = c(z.cgrav * z.m_face * dm_bar / FOUR_PI) / (r2 * r2);
             // With rotation, gravity times the held `fp_rot`
             // (`hydro_momentum.f90:351-352`); the temperature row reads
             // the same term (`hydro_temperature.f90:409`).
@@ -1456,7 +1481,7 @@ fn total_energy_terms<R: Real>(
         z.r_start,
         (z.swept, z.p_face_start.map(|p| (p.0, p.1))),
     ) / c(z.dt);
-    let mut dpe = c(0.5 * G * z.m_face) * dr / (r * c(z.r_start));
+    let mut dpe = c(0.5 * z.g_face * z.m_face) * dr / (r * c(z.r_start));
     let mut w_in = c(0.0);
     if let Some((lp_in, lr_in)) = inn {
         let r_in = lr_in.exp();
@@ -1469,7 +1494,7 @@ fn total_energy_terms<R: Real>(
             z.r_start_in,
             (z.swept, z.p_face_start.map(|p| (p.0, p.2))),
         ) / c(z.dt);
-        dpe = dpe + c(0.5 * G * z.m_in) * dr_in / (r_in * c(z.r_start_in));
+        dpe = dpe + c(0.5 * z.g_in * z.m_in) * dr_in / (r_in * c(z.r_start_in));
     }
     dpe / c(z.dt) + (w_out - w_in) / c(z.dm)
 }
@@ -1515,16 +1540,16 @@ fn total_energy_terms_bdf<R: Real>(
     let c = R::cst;
     let p = ln_p.exp();
     let r = ln_r.exp();
-    let face = |m: f64, r: R, rs: f64, rp: f64| -> (R, R) {
+    let face = |(m, g): (f64, f64), r: R, rs: f64, rp: f64| -> (R, R) {
         // (displacement a dr - b dr_prev (cm), a dpe - b dpe_prev (erg g^-1)).
         let dr = r - c(rs);
         let dr_prev = rs - rp;
         let disp = c(b.a) * dr - c(b.b * dr_prev);
-        let dpe = c(b.a * 0.5 * G * m) * dr / (r * c(rs))
-            - c(b.b * 0.5 * G * m * dr_prev / (rs * rp));
+        let dpe = c(b.a * 0.5 * g * m) * dr / (r * c(rs))
+            - c(b.b * 0.5 * g * m * dr_prev / (rs * rp));
         (disp, dpe)
     };
-    let (disp, mut dpe) = face(z.m_face, r, z.r_start, b.r_prev);
+    let (disp, mut dpe) = face((z.m_face, z.g_face), r, z.r_start, b.r_prev);
     let p_face = match ln_p_out {
         None => p,
         Some(lp) => {
@@ -1536,7 +1561,8 @@ fn total_energy_terms_bdf<R: Real>(
     let mut w_in = c(0.0);
     if let Some((lp_in, lr_in)) = inn {
         let r_in = lr_in.exp();
-        let (disp_in, dpe_in) = face(z.m_in, r_in, z.r_start_in, b.r_prev_in);
+        let (disp_in, dpe_in) =
+            face((z.m_in, z.g_in), r_in, z.r_start_in, b.r_prev_in);
         let alfa = z.dm / (z.dm + z.dm_in);
         let p_face_in = c(alfa) * lp_in.exp() + c(1.0 - alfa) * p;
         w_in = p_face_in * c(FOUR_PI) * r_in * r_in * disp_in / c(z.dt);
@@ -1654,6 +1680,30 @@ pub fn total_energy_rates(
     bdf: Option<&Bdf2Terms>,
     m_center: f64,
 ) -> Vec<f64> {
+    total_energy_rates_cgrav(
+        dm,
+        ln_r,
+        ln_p,
+        (r_start, work, p_start),
+        dt,
+        bdf,
+        (m_center, &[]),
+    )
+}
+
+/// [`total_energy_rates`] with the per-face gravitational constant
+/// `cgrav` (empty: [`G`]; [`crate::cgrav`]), as the rows read it.
+#[must_use]
+#[allow(clippy::too_many_arguments)]
+pub fn total_energy_rates_cgrav(
+    dm: &[f64],
+    ln_r: &[f64],
+    ln_p: &[f64],
+    (r_start, work, p_start): (&[f64], TotalWork, &[f64]),
+    dt: f64,
+    bdf: Option<&Bdf2Terms>,
+    (m_center, cgrav): (f64, &[f64]),
+) -> Vec<f64> {
     let nz = dm.len();
     let m = face_masses(dm);
     (0..nz)
@@ -1661,7 +1711,7 @@ pub fn total_energy_rates(
             let z = total_zone(
                 k,
                 dm,
-                (&m, m_center),
+                (&m, m_center, cgrav),
                 (r_start, work, p_start),
                 dt,
                 bdf,
@@ -1688,7 +1738,7 @@ pub fn total_energy_rates(
 fn total_zone(
     k: usize,
     dm: &[f64],
-    (m, m_center): (&[f64], f64),
+    (m, m_center, cgrav): (&[f64], f64, &[f64]),
     (r_start, work, p_start): (&[f64], TotalWork, &[f64]),
     dt: f64,
     bdf: Option<&Bdf2Terms>,
@@ -1727,6 +1777,12 @@ fn total_zone(
             m[k + 1] + m_center
         } else {
             m_center
+        },
+        g_face: crate::cgrav::at(cgrav, k),
+        g_in: if k + 1 < nz {
+            crate::cgrav::at(cgrav, k + 1)
+        } else {
+            G
         },
         r_start: r_start[k],
         r_start_in: if k + 1 < nz { r_start[k + 1] } else { 0.0 },
@@ -2124,6 +2180,14 @@ pub struct StarStructure {
     /// The Ledoux composition term per face, published by the mixing at
     /// the start of each try (`#2225`, P3a); `None` under Schwarzschild.
     pub face_terms: Option<crate::ledoux::FaceTerms>,
+    /// The case's `other_cgrav` ([`crate::cgrav`]): formed on the step's
+    /// start state when the structure prepares the step, and again on a
+    /// try's state after its mass change ([`Self::prepare_eps_mdot`]);
+    /// `None`: [`G`] at every face.
+    pub cgrav_rule: Option<crate::cgrav::Cgrav>,
+    /// The per-face gravitational constant held for the try (empty without
+    /// a rule).
+    cgrav: Vec<f64>,
     /// The case's `other_alpha_mlt` rule, which the structure forms on the
     /// step's start state for the mixing ([`crate::alpha_mlt`], `#2225`).
     /// The rows never read it: as in MESA their mixing-length theory takes
@@ -2389,7 +2453,37 @@ pub fn cell_specific_pe(
     ln_r: &[f64],
     (m_center, r_center): (f64, f64),
 ) -> Vec<f64> {
+    cell_specific_pe_cgrav(dm, ln_r, (m_center, r_center), &[])
+}
+
+/// [`cell_specific_pe`] with MESA's per-face `cgrav` (`star_utils.f90:
+/// 2247-2268`: `cgrav(k)` at the outer face, `cgrav(k+1)` at the inner,
+/// `cgrav(nz)` with the inner boundary; [`crate::cgrav`]) read by index;
+/// empty: [`G`], in [`cell_specific_pe`]'s products bit for bit.
+#[must_use]
+pub fn cell_specific_pe_cgrav(
+    dm: &[f64],
+    ln_r: &[f64],
+    (m_center, r_center): (f64, f64),
+    cgrav: &[f64],
+) -> Vec<f64> {
     let m = face_masses(dm);
+    if !cgrav.is_empty() {
+        let n = dm.len();
+        let g = |k: usize| cgrav[k.min(cgrav.len() - 1)];
+        return (0..n)
+            .map(|k| {
+                let inner = if k + 1 < n {
+                    g(k + 1) * (m[k + 1] + m_center) / Exact::exp(ln_r[k + 1])
+                } else if r_center > 0.0 {
+                    g(k) * m_center / r_center
+                } else {
+                    0.0
+                };
+                -0.5 * (g(k) * (m[k] + m_center) / Exact::exp(ln_r[k]) + inner)
+            })
+            .collect();
+    }
     let n = dm.len();
     (0..n)
         .map(|k| {
@@ -2415,11 +2509,28 @@ pub fn cell_specific_pe(
 /// includes the inner boundary's mass `m_center` (g, `#2225` G18).
 #[must_use]
 pub fn grav_energy(dm: &[f64], ln_r: &[f64], m_center: f64) -> f64 {
+    grav_energy_cgrav(dm, ln_r, m_center, &[])
+}
+
+/// [`grav_energy`] with the per-face `cgrav` read by index (the last
+/// value past its end; empty: [`G`]; [`crate::cgrav`]).
+#[must_use]
+pub fn grav_energy_cgrav(
+    dm: &[f64],
+    ln_r: &[f64],
+    m_center: f64,
+    cgrav: &[f64],
+) -> f64 {
     let m = face_masses(dm);
     let mut e = 0.0;
     for k in 0..dm.len() {
         let dm_bar = 0.5 * (if k > 0 { dm[k - 1] } else { 0.0 } + dm[k]);
-        e -= G * (m[k] + m_center) * dm_bar / Exact::exp(ln_r[k]);
+        let g = if cgrav.is_empty() {
+            G
+        } else {
+            cgrav[k.min(cgrav.len() - 1)]
+        };
+        e -= g * (m[k] + m_center) * dm_bar / Exact::exp(ln_r[k]);
     }
     e
 }
@@ -2480,6 +2591,8 @@ impl StarStructure {
             no_mixing_faces: Vec::new(),
             tdc_hold: crate::tdc_hold::TdcHold::default(),
             face_terms: None,
+            cgrav_rule: None,
+            cgrav: Vec::new(),
             alpha_slot: None,
             gradt_excess: None,
             excess_state: crate::gradt_excess::ExcessState::new(),
@@ -2632,9 +2745,11 @@ impl StarStructure {
                         (p, rho)
                     };
                     let r_face = Exact::exp(trial.ln_r[k]);
-                    let g_face = G * m_face / (r_face * r_face);
+                    // MESA's `cgrav(k)` (`star_utils.f90:1722-1743`).
+                    let cg = crate::cgrav::at(&self.cgrav, k);
+                    let g_face = cg * m_face / (r_face * r_face);
                     let h1 = p_face / (rho_face * g_face);
-                    let h2 = (p_face / G).sqrt() / rho_face;
+                    let h2 = (p_face / cg).sqrt() / rho_face;
                     scale_height.push(if h2 < h1 { h2 } else { h1 });
                 }
                 if let Ok(mut g) = slot.lock() {
@@ -2790,7 +2905,7 @@ impl StarStructure {
                 total_zone(
                     k,
                     &trial.dm,
-                    (&self.m_face, trial.inner.m),
+                    (&self.m_face, trial.inner.m, &self.cgrav),
                     (&self.r_start, self.total_work, &self.p_start),
                     ctx_dt,
                     self.bdf_try.as_ref(),
@@ -2838,6 +2953,7 @@ impl StarStructure {
                 self.glc[k]
             },
             eps_diffusion: self.eps_diffusion.get(k).copied().unwrap_or(0.0),
+            cgrav: crate::cgrav::at(&self.cgrav, k),
             irradiation_heat: self.irradiation_heat(trial, k),
             kap_start_surface: self.kap_start_surface,
             surface_half_cell: self.surface_half_cell,
@@ -3538,6 +3654,12 @@ impl StarStructure {
                 got: self.p_start.len(),
             });
         }
+        if self.cgrav_rule.is_some() && self.cgrav.len() != nz {
+            return Err(SolveError::Shape {
+                expected: nz,
+                got: self.cgrav.len(),
+            });
+        }
         Ok(())
     }
 
@@ -3622,7 +3744,8 @@ impl StarStructure {
                     z.m_face,
                 )
                 .with_gradr_factor(z.gradr_factor)
-                .with_starspot(z.starspot_face);
+                .with_starspot(z.starspot_face)
+                .with_cgrav(z.cgrav);
                 face_mlt(&face, &z, z.tdc.as_ref(), own.ln_t)
                     .map(|(f, c)| (face.p.val(), f, c))
                     .map_err(|e| failure(e, k))
@@ -3745,7 +3868,8 @@ impl StarStructure {
                     z.m_face,
                 )
                 .with_gradr_factor(z.gradr_factor)
-                .with_starspot(z.starspot_face);
+                .with_starspot(z.starspot_face)
+                .with_cgrav(z.cgrav);
                 face_mlt(&face, &z, z.tdc.as_ref(), own.ln_t)
                     .map_err(|e| failure(e, k))?
                     .1
@@ -3791,7 +3915,8 @@ impl StarStructure {
                 z.m_face,
             )
             .with_gradr_factor(z.gradr_factor)
-            .with_starspot(z.starspot_face);
+            .with_starspot(z.starspot_face)
+            .with_cgrav(z.cgrav);
             let class = face_mlt(&face, &z, z.tdc.as_ref(), own.ln_t)
                 .map_err(|e| failure(e, k))?
                 .1;
@@ -3889,7 +4014,8 @@ impl StarStructure {
                 z.m_face,
             )
             .with_gradr_factor(z.gradr_factor)
-            .with_starspot(z.starspot_face);
+            .with_starspot(z.starspot_face)
+            .with_cgrav(z.cgrav);
             let (f, _) = face_mlt(&face, &z, z.tdc.as_ref(), own.ln_t)
                 .map_err(|e| failure(e, k))?;
             let gate =
@@ -4158,6 +4284,7 @@ impl StarStructure {
                 glc,
                 tdc.as_ref(),
                 self.rot_gradr.get(k).copied().unwrap_or(1.0),
+                crate::cgrav::at(&self.cgrav, k),
             )
             .map_err(|e| {
                 bad(format!("eps_mdot post-adjust MLT face {k}: {e:?}"))
@@ -4270,13 +4397,16 @@ impl StarStructure {
         let kap = self.kap_eps_mdot.as_ref().ok_or_else(|| {
             bad("eps_mdot requires kap_eps_mdot provider".to_owned())
         })?;
+        // Both energy profiles read the `cgrav` of the step's start, as
+        // MESA's do: it sets the array again only after
+        // `calculate_eps_mdot` (`evolve.f90:596-606`).
         let total_energy_profile_before =
-            crate::eps_mdot::total_energy_profile(
+            crate::eps_mdot::total_energy_profile_cgrav(
                 &rec.dm_before,
                 &self.ln_r_start,
                 &self.e_held,
                 self.vel_start.as_deref(),
-                (trial.inner.m, trial.inner.r),
+                ((trial.inner.m, trial.inner.r), &self.cgrav),
             )
             .map_err(|e| bad(e.to_string()))?;
 
@@ -4290,14 +4420,22 @@ impl StarStructure {
             trial.ln_rho.iter().map(|v| Exact::exp(*v)).collect();
         let t: Vec<f64> = trial.ln_t.iter().map(|v| Exact::exp(*v)).collect();
         let e_post_adjust = d_post.eos.e.val;
-        let total_energy_profile_after = crate::eps_mdot::total_energy_profile(
-            &trial.dm,
-            &trial.ln_r,
-            &e_post_adjust,
-            trial.vel.as_deref(),
-            (trial.inner.m, trial.inner.r),
-        )
-        .map_err(|e| bad(e.to_string()))?;
+        let total_energy_profile_after =
+            crate::eps_mdot::total_energy_profile_cgrav(
+                &trial.dm,
+                &trial.ln_r,
+                &e_post_adjust,
+                trial.vel.as_deref(),
+                ((trial.inner.m, trial.inner.r), &self.cgrav),
+            )
+            .map_err(|e| bad(e.to_string()))?;
+        // MESA's `set_vars` after `calculate_eps_mdot` sets `cgrav` again
+        // on the state after the mass change (`evolve.f90:606`,
+        // `hydro_vars.f90:525`); the try's rows read that one.
+        if let Some(rule) = &self.cgrav_rule {
+            self.cgrav =
+                rule.profile(trial, &d_post.eos.ln_p.val).map_err(bad)?;
+        }
 
         let regions = crate::eps_mdot::AdjustMassRegions {
             dm_before: rec.dm_before.clone(),
@@ -5195,6 +5333,17 @@ impl<P: MathPolicy> Physics<P> for StarStructure {
                 message,
             })?;
         }
+        // MESA sets `cgrav` after the microphysics of each update of the
+        // variables outside the solver (`hydro_vars.f90:525`).
+        self.cgrav = match &self.cgrav_rule {
+            None => Vec::new(),
+            Some(rule) => rule.profile(state, &derived.eos.ln_p.val).map_err(
+                |message| EngineError::Component {
+                    component: "star-structure",
+                    message,
+                },
+            )?,
+        };
         self.prepare_excess(state, derived);
         self.starspot_pb_i = None;
         if let Some(sp) = self.starspots {
@@ -5626,7 +5775,8 @@ mod energy_form_tests {
             ]
             .map(|w| (k, w))
         }) {
-            let t = total_zone(k, &dm, (&m, 0.0), (&r0, work, &ps), dt, None);
+            let t =
+                total_zone(k, &dm, (&m, 0.0, &[]), (&r0, work, &ps), dt, None);
             let x = [
                 if k > 0 { ln_p[k - 1] } else { 0.0 },
                 ln_p[k],
@@ -5756,7 +5906,7 @@ mod energy_form_tests {
             let t = total_zone(
                 k,
                 &dm,
-                (&m, 0.0),
+                (&m, 0.0, &[]),
                 (&r0, TotalWork::EndPressure, &[]),
                 dt,
                 Some(&bdf),

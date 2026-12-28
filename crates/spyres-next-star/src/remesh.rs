@@ -66,7 +66,7 @@ use spyres_next_num::{CostCounters, Exact, MathPolicy};
 
 use crate::consts::G;
 use crate::physics::{
-    abar_zbar, cell_specific_pe, face_masses, fill_thermo_batch,
+    abar_zbar, cell_specific_pe_cgrav, face_masses, fill_thermo_batch,
 };
 use crate::species::{Species, StarNetwork};
 use crate::wind_mesh::WindMesh;
@@ -776,6 +776,11 @@ pub struct StarMesh {
     /// The case's `other_alpha_mlt` slot, formed again after each mass
     /// change ([`crate::alpha_mlt`], `#2225`); `None` without a rule.
     pub alpha_slot: Option<crate::alpha_mlt::AlphaSlot>,
+    /// The case's `other_cgrav` ([`crate::cgrav`]): the potential-energy
+    /// balance of a remesh reads its held profile by cell index, as MESA
+    /// reads `cgrav(k)` before and after the remesh (`adjust_mesh.f90:129`,
+    /// `mesh_adjust.f90:1465`); `None`: [`crate::consts::G`].
+    pub cgrav: Option<crate::cgrav::Cgrav>,
     /// Rotation: `j_rot` through each try's mass change and the mixing's
     /// factors recorded before it ([`crate::rotation::MeshRotation`],
     /// `#2225`); `None`: off, and a state that carries `j_rot` is refused.
@@ -1040,6 +1045,7 @@ impl StarMesh {
             controls: MeshControls::default(),
             enabled,
             alpha_slot: None,
+            cgrav: None,
             rotation: None,
             eos: enabled.then(|| {
                 Arc::new(
@@ -2714,13 +2720,22 @@ impl StarMesh {
         // Departure from MESA (#2383): a degenerate group takes no
         // potential-energy term ([`DegenerateRemap`]).
         let skip = |g: usize| degenerate.is_some_and(|d| d[g]);
-        let pe_old = cell_specific_pe(
+        let cgrav = self
+            .cgrav
+            .as_ref()
+            .map_or_else(Vec::new, crate::cgrav::Cgrav::held);
+        let pe_old = cell_specific_pe_cgrav(
             &from.dm,
             &from.ln_r,
             (from.inner.m, from.inner.r),
+            &cgrav,
         );
-        let pe_new =
-            cell_specific_pe(&out.dm, &out.ln_r, (out.inner.m, out.inner.r));
+        let pe_new = cell_specific_pe_cgrav(
+            &out.dm,
+            &out.ln_r,
+            (out.inner.m, out.inner.r),
+            &cgrav,
+        );
         let (mut shift, mut clamped) = (0.0, 0);
         let mut at = 0;
         for op in &self.ops {

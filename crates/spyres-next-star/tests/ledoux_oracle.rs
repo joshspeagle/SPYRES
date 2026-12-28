@@ -226,7 +226,7 @@ fn compare(c: &Cells, sm: Smoothing, flat: Option<usize>) -> usize {
         m: &m.m,
         r: &m.r,
         dm_bar: &m.dm_bar,
-        cgrav: STANDARD_CGRAV,
+        cgrav: &[],
         xa: &m.xa,
         ns: 8,
     };

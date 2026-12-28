@@ -18,6 +18,7 @@ mod check_pulse_atm;
 mod make_co_wd;
 mod make_env;
 mod make_sdb;
+mod ns_cgrav;
 mod output_only;
 mod pulses;
 mod redo;
@@ -39,6 +40,7 @@ pub use make_co_wd::{
 };
 pub use make_env::MakeEnv;
 pub use make_sdb::MakeSdb;
+pub use ns_cgrav::TovGravity;
 pub use output_only::{Declared, DECLARED};
 pub use pulses::{C13Pocket, ONE_PULSE, THIRD_PULSE};
 pub use redo::CheckRedo;
@@ -92,6 +94,9 @@ pub fn hooks_for(
     if case == "make_sdb" {
         return Ok(Some(Box::new(MakeSdb::from_values(values)?)));
     }
+    if let Some(h) = TovGravity::for_case(case) {
+        return Ok(Some(Box::new(h)));
+    }
     if case == "check_redo" {
         return Ok(Some(Box::new(CheckRedo::default())));
     }
@@ -111,7 +116,7 @@ pub fn hooks_for(
 }
 
 /// The cases with hooks that run, by test-suite directory name.
-pub const HOOKED: [&str; 30] = [
+pub const HOOKED: [&str; 33] = [
     "c13_pocket",
     "hse_riemann",
     "wd_aic",
@@ -142,6 +147,9 @@ pub const HOOKED: [&str; 30] = [
     "rsp_save_and_load_file",
     "rsp_check_2nd_crossing",
     "rsp_gyre",
+    "ns_he",
+    "ns_c",
+    "ns_h",
 ];
 
 struct Unset;

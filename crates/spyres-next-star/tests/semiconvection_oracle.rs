@@ -64,6 +64,7 @@ fn face(t: f64, rho: f64, kap: f64, grad_rad: f64) -> FaceIn<P> {
         gradr_factor: 1.0,
         starspot: None,
         thermo: None,
+        cgrav: spyres_next_star::consts::G,
     }
 }
 
@@ -278,6 +279,7 @@ fn face_of<R: Real>(x: &[f64; NV], var: impl Fn(f64, usize) -> R) -> FaceIn<R> {
         gradr_factor: 1.0,
         starspot: None,
         thermo: None,
+        cgrav: spyres_next_star::consts::G,
     }
 }
 

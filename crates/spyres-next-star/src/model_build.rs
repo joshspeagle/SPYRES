@@ -205,6 +205,7 @@ pub fn face_grad_t(
             gradr_factor: 1.0,
             starspot: None,
             thermo: None,
+            cgrav: crate::consts::G,
         },
         Some((o, dm_out)) => {
             let alfa = dm_out / (dm_out + dm);
@@ -225,6 +226,7 @@ pub fn face_grad_t(
                 gradr_factor: 1.0,
                 starspot: None,
                 thermo: None,
+                cgrav: crate::consts::G,
             }
         }
     };

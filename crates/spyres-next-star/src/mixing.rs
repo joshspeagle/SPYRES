@@ -139,6 +139,32 @@ pub fn face_profile_masked<P: MathPolicy>(
     mask: &[i8],
     thermo: &[ThermoFace],
 ) -> Result<Vec<FaceMix<P>>, EngineError> {
+    face_profile_cgrav::<P>(
+        state,
+        derived,
+        conv,
+        glc,
+        steps,
+        (gradr, mask, thermo, &[]),
+    )
+}
+
+/// [`face_profile_masked`] with the gravitational constant `cgrav[k]` at
+/// face `k` (empty: [`crate::consts::G`]; MESA's `cgrav(k)`,
+/// [`crate::cgrav`]).
+///
+/// # Errors
+///
+/// As [`face_profile_steps`].
+#[allow(clippy::too_many_arguments)]
+pub fn face_profile_cgrav<P: MathPolicy>(
+    state: &State,
+    derived: &Derived,
+    conv: Convection,
+    glc: &[f64],
+    steps: Vec<Option<TdcStep>>,
+    (gradr, mask, thermo, cgrav): (&[f64], &[i8], &[ThermoFace], &[f64]),
+) -> Result<Vec<FaceMix<P>>, EngineError> {
     let nz = state.n_zones();
     let cells = CellData {
         trial: state,
@@ -157,6 +183,7 @@ pub fn face_profile_masked<P: MathPolicy>(
         gradr: gradr.to_vec(),
         mask: mask.to_vec(),
         thermo: thermo.to_vec(),
+        cgrav: cgrav.to_vec(),
     };
     let pool = spyres_next_micro::pool::global();
     let faces: Vec<_> = if pool.threads() < 2 || nz <= FACE_CHUNK {
@@ -195,6 +222,7 @@ struct FaceInputs<P: MathPolicy> {
     gradr: Vec<f64>,
     mask: Vec<i8>,
     thermo: Vec<ThermoFace>,
+    cgrav: Vec<f64>,
 }
 
 /// The mixing class of MESA's mixing type code `code` in a no-mixing mask
@@ -230,7 +258,8 @@ impl<P: MathPolicy> FaceInputs<P> {
                 self.dm[kk],
                 self.m[kk],
             )
-            .with_gradr_factor(self.gradr.get(kk).copied().unwrap_or(1.0));
+            .with_gradr_factor(self.gradr.get(kk).copied().unwrap_or(1.0))
+            .with_cgrav(crate::cgrav::at(&self.cgrav, kk));
             (face.p, crate::mlt::no_mixing(&face).0, c)
         } else {
             face_mixing_thermo(
@@ -244,6 +273,7 @@ impl<P: MathPolicy> FaceInputs<P> {
                 self.tdc.get(kk).copied().flatten().as_ref(),
                 self.gradr.get(kk).copied().unwrap_or(1.0),
                 self.thermo.get(kk).copied(),
+                crate::cgrav::at(&self.cgrav, kk),
             )?
         };
         let (wo, wi) = (
@@ -349,6 +379,12 @@ pub struct ConvectiveMixing {
     /// The per-face alpha read for the current formation (empty without
     /// a rule).
     pub(crate) alpha_face: Vec<f64>,
+    /// The case's `other_cgrav` ([`crate::cgrav`]), formed on the state
+    /// each formation mixes; `None`: [`crate::consts::G`] at every face.
+    pub cgrav_rule: Option<crate::cgrav::Cgrav>,
+    /// The per-face gravitational constant of the current formation
+    /// (empty without a rule).
+    pub(crate) cgrav_face: Vec<f64>,
     /// Rotation for the mixing-length theory of the mixing
     /// ([`crate::rotation::gradr_factors`], `#2225`); `None`: off, and a
     /// state that carries `j_rot` is refused.
@@ -680,9 +716,23 @@ impl ConvectiveMixing {
         work: &mut CostCounters,
     ) -> Result<Formed, EngineError> {
         let nz = state.n_zones();
+        // MESA sets `cgrav` before the mixing information of each update
+        // of the variables (`hydro_vars.f90:525`).
+        self.cgrav_face = match &self.cgrav_rule {
+            None => Vec::new(),
+            Some(rule) => rule.evaluate(state, &derived.eos.ln_p.val).map_err(
+                |message| EngineError::Component {
+                    component: "star-convective-mixing",
+                    message,
+                },
+            )?,
+        };
         let glc = match (&self.conv.criterion, &mut self.ledoux) {
             (Criterion::Schwarzschild, None) => Vec::new(),
-            (Criterion::Ledoux(_), Some(l)) => l.term::<P>(state, derived, dt)?,
+            (Criterion::Ledoux(_), Some(l)) => {
+                l.cgrav.clone_from(&self.cgrav_face);
+                l.term::<P>(state, derived, dt)?
+            }
             (Criterion::Ledoux(_), None) => {
                 return Err(EngineError::Component {
                     component: "star-convective-mixing",
@@ -781,25 +831,31 @@ impl ConvectiveMixing {
         let prof = match self.conv.option {
             // The trial's speeds are the start speeds until the structure
             // writes the try's own ([`crate::conv_speed`]).
-            MltOption::Tdc(_) => face_profile_masked::<P>(
+            MltOption::Tdc(_) => face_profile_cgrav::<P>(
                 state,
                 derived,
                 self.conv,
                 &glc,
                 steps_from(self.tdc_start.as_ref(), state, dt),
-                &self.gradr_face,
-                &self.no_mixing_faces,
-                &thermo,
+                (
+                    &self.gradr_face,
+                    &self.no_mixing_faces,
+                    &thermo,
+                    &self.cgrav_face,
+                ),
             )?,
-            _ => face_profile_masked::<P>(
+            _ => face_profile_cgrav::<P>(
                 state,
                 derived,
                 self.conv,
                 &glc,
                 Vec::new(),
-                &self.gradr_face,
-                &self.no_mixing_faces,
-                &thermo,
+                (
+                    &self.gradr_face,
+                    &self.no_mixing_faces,
+                    &thermo,
+                    &self.cgrav_face,
+                ),
             )?,
         };
         work.record(WorkEvent::ProviderZones, 0);
@@ -1194,6 +1250,8 @@ impl ConvectiveMixing {
             tdc_start: None,
             alpha_slot: None,
             alpha_face: Vec::new(),
+            cgrav_rule: None,
+            cgrav_face: Vec::new(),
             rotation: None,
             rotation_record: None,
             gradr_face: Vec::new(),
@@ -1246,6 +1304,8 @@ impl ConvectiveMixing {
             tdc_start: None,
             alpha_slot: None,
             alpha_face: Vec::new(),
+            cgrav_rule: None,
+            cgrav_face: Vec::new(),
             rotation: None,
             rotation_record: None,
             gradr_face: Vec::new(),

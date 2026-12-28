@@ -40,7 +40,7 @@ use spyres_next_num::Real;
 use spyres_turb::thermohaline::get_d_thermohaline;
 pub use spyres_turb::thermohaline::{DrivingSpecies, ThermohalineOption};
 
-use crate::consts::{A_RAD, C_LIGHT, FOUR_PI, G};
+use crate::consts::{A_RAD, C_LIGHT, FOUR_PI};
 use crate::tdc::{cox, TdcControls, TdcError, TdcFace, TdcKernel, TdcStep};
 
 /// MESA's default Henyey parameter `y` (`Henyey_MLT_y_param =
@@ -290,6 +290,11 @@ pub struct FaceIn<R> {
     /// Optional starspot tweak applied to the radiative gradient at this face
     /// (`star/private/starspots.f90:41-66`); `None` when inactive.
     pub starspot: Option<StarspotFace>,
+    /// Gravitational constant at the face (cm^3 g^-1 s^-2), a constant:
+    /// [`crate::consts::G`], or the case's `cgrav(k)` ([`crate::cgrav`]),
+    /// which MESA's mixing-length theory reads for the gravity, the
+    /// radiative gradient and the scale height (`turb_support.f90`).
+    pub cgrav: f64,
     /// The face's composition for thermohaline mixing other than
     /// `'Kippenhahn'` ([`ThermoFace`]); `None` where the caller reads only
     /// `grad_T`, which is the radiative gradient at a thermohaline face
@@ -432,6 +437,13 @@ pub fn starspot_tweak_gradr<R: Real>(p: R, grad_rad: R, s: StarspotFace) -> R {
 }
 
 impl<R> FaceIn<R> {
+    /// The same inputs with the gravitational constant `cgrav`
+    /// ([`FaceIn::cgrav`]).
+    #[must_use]
+    pub fn with_cgrav(self, cgrav: f64) -> Self {
+        Self { cgrav, ..self }
+    }
+
     /// The same inputs with the factor `g` on the radiative gradient
     /// ([`FaceIn::gradr_factor`]).
     #[must_use]
@@ -668,10 +680,10 @@ fn tdc_face<R: Real>(
         gradl: grad_l,
         grada: f.grad_ad,
         eq_div_w: c(0.0),
-        grav: c(G * f.m) / (f.r * f.r),
+        grav: c(f.cgrav * f.m) / (f.r * f.r),
         energy: c(0.0),
         m: f.m,
-        cgrav: G,
+        cgrav: f.cgrav,
     }
 }
 
@@ -828,7 +840,7 @@ fn langer85_grad_t<R: Real>(
     let grada = f.grad_ad;
     let bc = c(32.0) - c(24.0) * beta - beta * beta;
     let lg = ad_div(
-        c(16.0 * crate::consts::PI * C_LIGHT * f.m * G) * pr,
+        c(16.0 * crate::consts::PI * C_LIGHT * f.m * f.cgrav) * pr,
         f.p * f.kap,
     );
     let a0 = c(alpha * grad_l_comp) * lg;
@@ -944,9 +956,9 @@ pub fn no_mixing<R: Real>(f: &FaceIn<R>) -> (FaceOut<R>, MixClass) {
 /// (module documentation).
 fn gradr_hp<R: Real>(f: &FaceIn<R>) -> (R, R) {
     let c = R::cst;
-    let g = c(G * f.m) / (f.r * f.r);
+    let g = c(f.cgrav * f.m) / (f.r * f.r);
     let t2 = f.t * f.t;
-    let grad_rad = c(3.0 / (4.0 * FOUR_PI * A_RAD * C_LIGHT * G * f.m))
+    let grad_rad = c(3.0 / (4.0 * FOUR_PI * A_RAD * C_LIGHT * f.cgrav * f.m))
         * f.kap
         * f.lum
         * f.p
@@ -962,7 +974,7 @@ fn gradr_hp<R: Real>(f: &FaceIn<R>) -> (R, R) {
         None => grad_rad,
     };
     let h1 = f.p / (f.rho * g);
-    let h2 = (f.p / c(G)).sqrt() / f.rho;
+    let h2 = (f.p / c(f.cgrav)).sqrt() / f.rho;
     let h_p = if h2.val() < h1.val() { h2 } else { h1 };
     (grad_rad, h_p)
 }
@@ -1017,7 +1029,7 @@ mod tests {
         HENYEY_Y,
     };
     use super::{grad_t_and_y, ZetaForm};
-    use crate::consts::{A_RAD, C_LIGHT, FOUR_PI, G};
+    use crate::consts::{A_RAD, C_LIGHT, FOUR_PI};
     use crate::dual::Dual;
     use spyres_next_num::{Exact, Plain, Real};
 
@@ -1048,6 +1060,7 @@ mod tests {
             gradr_factor: 1.0,
             starspot: None,
             thermo: None,
+            cgrav: G,
         }
     }
 
@@ -1208,6 +1221,7 @@ mod tests {
             gradr_factor: 1.0,
             starspot: None,
             thermo: None,
+            cgrav: G,
         };
         let mut conv = Convection {
             alpha: 2.0,
@@ -1517,6 +1531,7 @@ mod tests {
             gradr_factor: 1.0,
             starspot: None,
             thermo: None,
+            cgrav: G,
         };
         if cox_kernel {
             let (gr, hp) = super::gradr_hp(&f);

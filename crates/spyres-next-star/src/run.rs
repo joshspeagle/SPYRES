@@ -68,9 +68,21 @@ pub struct Micro {
     /// The run's values a relax changes ([`StarConfig::live`]), which
     /// replace [`Self::irradiation`] when set.
     pub live: Option<crate::irradiation::LiveControls>,
+    /// The case's `other_cgrav` ([`StarConfig::cgrav`]), whose held
+    /// profile the energy balance reads for the potential energy.
+    pub cgrav: Option<crate::cgrav::Cgrav>,
 }
 
 impl Micro {
+    /// The per-face gravitational constant the energy balance reads: the
+    /// case's held `cgrav` ([`crate::cgrav::Cgrav::held`]), empty
+    /// (standard) without one.
+    fn cgrav_held(&self) -> Vec<f64> {
+        self.cgrav
+            .as_ref()
+            .map_or_else(Vec::new, crate::cgrav::Cgrav::held)
+    }
+
     /// The Ledoux composition term of `state` with its microphysics
     /// `derived` ([`crate::mixing::composition_term`]); empty under the
     /// Schwarzschild criterion.
@@ -217,6 +229,7 @@ impl Micro {
             kinetic_in_balance: !cfg.kinetic_balance_fault,
             irradiation: cfg.irradiation,
             live: cfg.live.clone(),
+            cgrav: cfg.cgrav.clone(),
         })
     }
 
@@ -458,8 +471,9 @@ impl Micro {
                 &prev.ln_r,
             ))
         };
+        let cgrav = self.cgrav_held();
         let total = r0.as_ref().map(|r0| {
-            crate::physics::total_energy_rates(
+            crate::physics::total_energy_rates_cgrav(
                 &cur.dm,
                 &cur.ln_r,
                 &d.eos.ln_p.val,
@@ -474,7 +488,7 @@ impl Micro {
                 ),
                 dt,
                 bdf,
-                cur.inner.m,
+                (cur.inner.m, &cgrav),
             )
         });
         let (a, b) = bdf.map_or((1.0, 0.0), |t| (t.a, t.b));
@@ -541,6 +555,7 @@ impl Micro {
                 (dt, lsrc + mdot_src),
                 bdf,
                 vels.map(|(v0, _)| v0),
+                &cgrav,
                 (
                     self.total_work,
                     p0.as_ref()
@@ -1328,6 +1343,7 @@ impl HistoryRow {
                     None,
                     1.0,
                     thermo.get(k).copied(),
+                    crate::consts::G,
                 )
                 .map_err(|e| StarError::Model(format!("{e:?}")))?;
                 Ok::<_, StarError>(f.d_mix.val() > 0.0)
@@ -1667,6 +1683,7 @@ fn step_ledger(
     (dt, lsrc): (f64, f64),
     bdf: Option<&crate::physics::Bdf2Terms>,
     v0: Option<&[f64]>,
+    cgrav: &[f64],
     (work, p0_start): (crate::physics::TotalWork, f64),
 ) -> Ledger {
     let (a, b) = bdf.map_or((1.0, 0.0), |t| (t.a, t.b));
@@ -1699,10 +1716,20 @@ fn step_ledger(
         .zip(&d.eos.e.val)
         .map(|(m, e)| m * e)
         .sum::<f64>()
-        + crate::physics::grav_energy(&cur.dm, &cur.ln_r, cur.inner.m);
+        + crate::physics::grav_energy_cgrav(
+            &cur.dm,
+            &cur.ln_r,
+            cur.inner.m,
+            cgrav,
+        );
     let mut e_kept: f64 =
         cur.dm.iter().zip(e_c).map(|(m, e)| m * e).sum::<f64>()
-            + crate::physics::grav_energy(&cur.dm, &ln_r0, cur.inner.m);
+            + crate::physics::grav_energy_cgrav(
+                &cur.dm,
+                &ln_r0,
+                cur.inner.m,
+                cgrav,
+            );
     if let (Some(v0), Some(v)) = (v0, cur.vel.as_deref()) {
         e_end += crate::velocity::kinetic_energy(&cur.dm, v);
         e_kept += crate::velocity::kinetic_energy(&cur.dm, v0);
@@ -2610,7 +2637,11 @@ pub fn prev_ledd(
         &r,
         s.inner.r,
         m,
-        spyres_next_micro::consts::STANDARD_CGRAV,
+        // MESA's `cgrav(1)` ([`crate::cgrav`]).
+        cfg.cgrav
+            .as_ref()
+            .and_then(|c| c.held().first().copied())
+            .unwrap_or(spyres_next_micro::consts::STANDARD_CGRAV),
         t.tau_surf(),
         crate::winds::SURF_AVG_TAU,
     )
@@ -2634,6 +2665,12 @@ fn start_rows(
     cfg: &StarConfig,
 ) -> Result<(Vec<HistoryRow>, Option<(State, (Derived, NetOut))>), StarError> {
     let start_eval = micro.evaluate(start)?;
+    // MESA sets `cgrav` when it sets the variables of the loaded model,
+    // before the first step's remesh reads it (`hydro_vars.f90:525`).
+    if let Some(c) = &cfg.cgrav {
+        c.profile(start, &start_eval.0.eos.ln_p.val)
+            .map_err(StarError::Model)?;
+    }
     let mut row = micro
         .history_row(
             start,
@@ -2769,7 +2806,12 @@ fn measure(
         .zip(&eval.0.eos.e.val)
         .map(|(dm, e)| dm * e)
         .sum::<f64>()
-        + crate::physics::grav_energy(&cur.dm, &cur.ln_r, cur.inner.m);
+        + crate::physics::grav_energy_cgrav(
+            &cur.dm,
+            &cur.ln_r,
+            cur.inner.m,
+            &micro.cgrav_held(),
+        );
     if let Some(v) = cur.vel.as_deref() {
         rec.total_energy += crate::velocity::kinetic_energy(&cur.dm, v);
     }
@@ -2954,7 +2996,7 @@ fn remap_balance(
         e_changed,
         d_e_int: de,
         d_e_target: target,
-        d_e_grav: remap_grav_change(old, r, new),
+        d_e_grav: remap_grav_change(old, r, new, &micro.cgrav_held()),
         d_e_kin: match (old.vel.as_deref(), new.vel.as_deref()) {
             (Some(v0), Some(v)) => {
                 crate::velocity::kinetic_energy(&new.dm, v)
@@ -2975,17 +3017,24 @@ fn remap_balance(
 /// number as the difference of the two stars' totals, without the
 /// cancellation of two sums of `1e49` erg, whose round-off (`1e33` erg)
 /// hides the change of a remap near the surface.
-fn remap_grav_change(old: &State, r: &RemapRecord, new: &State) -> f64 {
+fn remap_grav_change(
+    old: &State,
+    r: &RemapRecord,
+    new: &State,
+    cgrav: &[f64],
+) -> f64 {
     let (pe_o, pe_n) = (
-        crate::physics::cell_specific_pe(
+        crate::physics::cell_specific_pe_cgrav(
             &old.dm,
             &old.ln_r,
             (old.inner.m, old.inner.r),
+            cgrav,
         ),
-        crate::physics::cell_specific_pe(
+        crate::physics::cell_specific_pe_cgrav(
             &new.dm,
             &new.ln_r,
             (new.inner.m, new.inner.r),
+            cgrav,
         ),
     );
     let mut kept = vec![false; old.n_zones()];
@@ -3451,6 +3500,13 @@ fn star_engine(
             cfg.conv.alpha,
         );
     }
+    // The case's `other_cgrav` ([`crate::cgrav`]): formed by the
+    // structure and the mixing on the states they take, read by the mesh.
+    if let Some(c) = &cfg.cgrav {
+        comps.physics.cgrav_rule = Some(c.clone());
+        comps.transport.cgrav_rule = Some(c.clone());
+        comps.mesh.cgrav = Some(c.clone());
+    }
     // Rotation (`#2225`): installed when the settings ask for it; a state
     // with `j_rot` and no rotation is refused by the mesh.
     let j_ledger = cfg
@@ -3853,6 +3909,23 @@ pub(crate) fn evolve_core(
     } else {
         cfg
     };
+    // The case's `other_cgrav` from its hooks ([`crate::cgrav`]).
+    let with_cgrav;
+    let cfg =
+        match hooks.as_deref().and_then(crate::hooks::StarHooks::cgrav) {
+            None => cfg,
+            Some(_) if cfg.cgrav.is_some() => return Err(StarError::Model(
+                "other_cgrav given by both the settings and the case's hooks"
+                    .into(),
+            )),
+            Some(rule) => {
+                let mut c = cfg.clone();
+                c.cgrav = Some(crate::cgrav::Cgrav::new(rule));
+                with_cgrav = c;
+                &with_cgrav
+            }
+        };
+    cfg.check_cgrav()?;
     // The run's settings after a network change ([`crate::extend_net`]).
     let mut extended: Option<StarConfig> = None;
     let mut net_changes: Vec<crate::extend_net::NetChange> = Vec::new();

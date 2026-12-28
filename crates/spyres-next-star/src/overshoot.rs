@@ -239,8 +239,11 @@ fn conv_bdy_hp<P: MathPolicy>(
     let p =
         P::exp(a0 * t.ln_peos[k_o] + a1 * t.ln_peos[k_m] + a2 * t.ln_peos[k_i]);
     let rho = P::exp(a0 * t.ln_d[k_o] + a1 * t.ln_d[k_m] + a2 * t.ln_d[k_i]);
-    let mut hp =
-        p / (rho * t.cgrav * (t.m_center + t.xmstar * b.q[i]) / (r * r));
+    let mut hp = p
+        / (rho
+            * crate::cgrav::at(&t.cgrav, k)
+            * (t.m_center + t.xmstar * b.q[i])
+            / (r * r));
     if o.limit_hp_by_zone {
         let (r_top, r_bot) = if b.top[i] {
             let r_bot = if i == 0 {

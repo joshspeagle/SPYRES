@@ -60,7 +60,6 @@ use spyres_next_eos::{FastEos, ZoneEos};
 use spyres_next_micro::{finish_zone, FinishedZone, OracleKap};
 use spyres_next_num::{MathPolicy, Plain, Real};
 
-use crate::consts::G;
 use crate::ledoux::{brunt_b_face, BruntIn};
 use crate::mlt::Convection;
 use crate::physics::{face_mixing_with, Cell, CellData};
@@ -842,6 +841,7 @@ impl<'a, P: MathPolicy> Work<'a, P> {
             0.0,
             None,
             1.0,
+            crate::consts::G,
         )
         .map_err(|e| format!("phase separation: face {k}: {e:?}"))?;
         let gradr = fo.grad_rad.val();
@@ -859,7 +859,7 @@ impl<'a, P: MathPolicy> Work<'a, P> {
             m: &self.m,
             r: &self.r,
             dm_bar: &self.dm_bar,
-            cgrav: G,
+            cgrav: &[],
             xa: &self.x,
             ns: self.sp,
         };

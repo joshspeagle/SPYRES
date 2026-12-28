@@ -4206,3 +4206,46 @@ fn core_edge_replaces_handles_fortran_logical_variants_and_last_value_wins() {
     assert!(matches!(r.lines[2].class, Class::Shortcut(_)));
     assert!(matches!(r.lines[1].class, Class::Honoured(_)));
 }
+
+#[test]
+fn eos_pc_and_skye_blend_controls_reach_eos_config() {
+    let dir = std::env::temp_dir()
+        .join(format!("spyres-intake-eos-blends-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("create temp dir");
+    let header = dir.join("inlist");
+    std::fs::write(
+        &header,
+        "&star_job\n/\n&controls\n/\n&eos\n  logRho1_PC_limit = 3.1d0\n  logRho2_PC_limit = 2.8d0\n  use_simple_Skye_blends = .true.\n  logRho_min_for_any_Skye = 4.9d0\n  logRho_min_for_all_skye = 5.0d0\n/\n",
+    )
+    .expect("write inlist");
+    let mesa = spyres_utils::resolve_mesa_test_inputs_dir();
+    let case = spyres_next_lab::intake::CaseConfig::read(&header, &mesa)
+        .expect("read inlist");
+    let eos = case.config.eos_config();
+    assert!((eos.pc.log_rho1_pc_limit - 3.1).abs() <= 1e-15);
+    assert!((eos.pc.log_rho2_pc_limit - 2.8).abs() <= 1e-15);
+    assert!(eos.skye.use_simple_skye_blends);
+    assert!((eos.skye.log_rho_min_for_any_skye - 4.9).abs() <= 1e-15);
+    assert!((eos.skye.log_rho_min_for_all_skye - 5.0).abs() <= 1e-15);
+    for key in [
+        "logrho1_pc_limit",
+        "logrho2_pc_limit",
+        "use_simple_skye_blends",
+        "logrho_min_for_any_skye",
+        "logrho_min_for_all_skye",
+    ] {
+        let line = case
+            .report
+            .lines
+            .iter()
+            .find(|l| l.group == "eos" && l.name == key)
+            .unwrap_or_else(|| panic!("missing eos line for {key}"));
+        assert!(
+            matches!(line.class, spyres_next_lab::intake::Class::Honoured(_)),
+            "{key}: {:?}",
+            line.class
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

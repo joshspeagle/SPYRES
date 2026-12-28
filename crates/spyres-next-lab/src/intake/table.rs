@@ -114,6 +114,49 @@ fn eos_component(name: &str, on: Option<bool>, cfg: &mut StarConfig) -> Class {
     })
 }
 
+/// `&eos` PC density limits (`logRho1_PC_limit`, `logRho2_PC_limit`;
+/// `pc/mod.rs:40-42`) and Skye rectangular blend switches
+/// (`use_simple_Skye_blends`, `logRho_min_for_any_Skye`,
+/// `logRho_min_for_all_skye`; `blend_dt.rs:649`, `skye/mod.rs:49-51`).
+fn eos_blend_control(
+    name: &str,
+    v: Option<ControlValue>,
+    cfg: &mut StarConfig,
+) -> Class {
+    match name {
+        "use_simple_skye_blends" => {
+            let Some(on) = flag(v) else {
+                return refused(name, "not a logical");
+            };
+            cfg.eos_blends.use_simple_skye_blends = Some(on);
+            Class::Honoured(format!(
+                "use_simple_Skye_blends = {on} passed to EosConfig::skye (blend_dt.rs:649)"
+            ))
+        }
+        "logrho1_pc_limit"
+        | "logrho2_pc_limit"
+        | "logrho_min_for_any_skye"
+        | "logrho_min_for_all_skye" => {
+            let Some(x) = real(v).filter(|x| x.is_finite()) else {
+                return refused(name, "expected finite real");
+            };
+            let slot = match name {
+                "logrho1_pc_limit" => &mut cfg.eos_blends.log_rho1_pc_limit,
+                "logrho2_pc_limit" => &mut cfg.eos_blends.log_rho2_pc_limit,
+                "logrho_min_for_any_skye" => {
+                    &mut cfg.eos_blends.log_rho_min_for_any_skye
+                }
+                _ => &mut cfg.eos_blends.log_rho_min_for_all_skye,
+            };
+            *slot = Some(x);
+            Class::Honoured(format!(
+                "{name} = {x} passed to EosConfig (frozen eosDT cascade)"
+            ))
+        }
+        _ => refused(name, "not an eos blend override"),
+    }
+}
+
 fn refused(key: &str, why: &str) -> Class {
     Class::Refused {
         key: key.to_owned(),
@@ -3592,6 +3635,18 @@ pub fn classify(
         }
         if group == "eos" && name == "skye_solid_mixing_rule" {
             return Some(skye_solid_mixing_rule(&text(get(name)), cfg));
+        }
+        if group == "eos"
+            && matches!(
+                name,
+                "logrho1_pc_limit"
+                    | "logrho2_pc_limit"
+                    | "use_simple_skye_blends"
+                    | "logrho_min_for_any_skye"
+                    | "logrho_min_for_all_skye"
+            )
+        {
+            return Some(eos_blend_control(name, get(name), cfg));
         }
         if group == "eos"
             && name == "mass_fraction_limit_for_pc"
