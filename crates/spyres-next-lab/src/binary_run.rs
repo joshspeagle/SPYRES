@@ -75,8 +75,8 @@ pub struct BinaryRunOptions {
     pub period_days: f64,
     /// Initial orbital eccentricity.
     pub eccentricity: f64,
-    /// Safety cap on accepted binary models.
-    pub max_models: u64,
+    /// Optional explicit cap on accepted binary models (`None` = uncapped).
+    pub max_models: Option<u64>,
     /// Stellar `varcontrol_target`.
     pub varcontrol_target: f64,
     /// Stellar `mesh_delta_coeff` on both stars.
@@ -138,7 +138,7 @@ impl Default for BinaryRunOptions {
             net_name: "basic.net".to_owned(),
             period_days: 0.5,
             eccentricity: 0.0,
-            max_models: 2000,
+            max_models: None,
             varcontrol_target: 1.0e-3,
             mesh_delta_coeff: 1.0,
             fr: 0.01,
@@ -237,7 +237,9 @@ pub fn parse_args(args: &[String]) -> Result<BinaryRunOptions, String> {
             "--eccentricity" => {
                 opts.eccentricity = parse_f64(a, next(&mut i, a)?)?;
             }
-            "--max-models" => opts.max_models = parse_u64(a, next(&mut i, a)?)?,
+            "--max-models" => {
+                opts.max_models = Some(parse_u64(a, next(&mut i, a)?)?);
+            }
             "--varcontrol" => {
                 opts.varcontrol_target = parse_f64(a, next(&mut i, a)?)?;
             }
@@ -700,7 +702,7 @@ pub fn run_with_options(
     let mut reason = None;
     let t0 = Instant::now();
 
-    for _ in 0..opts.max_models {
+    for _ in 0..opts.max_models.unwrap_or(u64::MAX) {
         let step = drv.step()?;
         let (rec, term) = match step {
             BinaryOutcome::Accepted(r) => (r, None),
@@ -1006,9 +1008,9 @@ pub fn run_from_inlist(
         let max_models = stop1
             .into_iter()
             .chain(stop2)
-            .chain(std::iter::once(opts.max_models))
+            .chain(opts.max_models)
             .min()
-            .unwrap_or(opts.max_models);
+            .unwrap_or(u64::MAX);
         let mut tsv = String::from(TRACE_HEADER);
         let mut total_retries = 0_u64;
         let mut total_redos = 0_u64;
@@ -1196,7 +1198,11 @@ pub fn run_from_inlist(
     let m_tot_0 = drv.state.m[0] + drv.state.m[1];
     let mut outcome = "max_models";
     let mut reason = None;
-    let max_models = stop1.map_or(opts.max_models, |s| s.min(opts.max_models));
+    let max_models = stop1
+        .into_iter()
+        .chain(opts.max_models)
+        .min()
+        .unwrap_or(u64::MAX);
     let t0 = Instant::now();
 
     for _ in 0..max_models {

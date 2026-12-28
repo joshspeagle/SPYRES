@@ -1960,7 +1960,7 @@ impl<E: Extras> PointMassDriver<E> {
                 self.state.mtransfer_rate,
                 mdot,
                 &self.controls.rlof,
-            )
+            )?
         } else {
             self.state.mtransfer_rate
         };

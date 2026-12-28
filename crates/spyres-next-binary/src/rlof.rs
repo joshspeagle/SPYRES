@@ -10,6 +10,8 @@
 //! donor); control thresholds in [`RlofControls`] use `Msun yr^-1` matching
 //! `binary_controls.defaults`.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use spyres_const::{AMU, CRAD, KERG, MSUN, SECYER};
 use spyres_math::exp;
 use spyres_next_engine::state::{Derived, State};
@@ -124,29 +126,56 @@ impl Default for RlofControls {
     }
 }
 
+static EXPLICIT_MDOT_POSITIVE_CLAMPS: AtomicU64 = AtomicU64::new(0);
+
+/// Total number of positive finite raw explicit mass-transfer rates clamped
+/// to `0.0` by [`smooth_and_cap_explicit_mdot`].
+#[must_use]
+pub fn explicit_mdot_positive_clamps() -> u64 {
+    EXPLICIT_MDOT_POSITIVE_CLAMPS.load(Ordering::Relaxed)
+}
+
 /// Smooths and caps an explicit mass-transfer rate (`g s^-1`, `<= 0` for
 /// donor mass loss) matching MESA `26.4.1` `binary_evolve.f90:439-446`:
 /// `new_mdot = cur_mdot_frac * prev_mdot + (1 - cur_mdot_frac) * raw_mdot`,
 /// then clamped to `|new_mdot| <= max_explicit_abs_mdot * Msun / secyer`.
-#[must_use]
+///
+/// Only a positive finite `raw_mdot_g_s` is clamped to `0.0` (incrementing
+/// [`explicit_mdot_positive_clamps`]).
+///
+/// # Errors
+/// Returns [`BinaryKernelError::InvalidInput`] if `prev_mdot_g_s` or
+/// `raw_mdot_g_s` is non-finite (`NaN` or `±inf`), so the caller retries
+/// instead of silently turning a failed rate evaluation into `0.0`.
 pub fn smooth_and_cap_explicit_mdot(
     prev_mdot_g_s: f64,
     raw_mdot_g_s: f64,
     controls: &RlofControls,
-) -> f64 {
-    let clamped_raw = if raw_mdot_g_s.is_finite() && raw_mdot_g_s < 0.0 {
-        raw_mdot_g_s
-    } else {
+) -> Result<f64, BinaryKernelError> {
+    if !prev_mdot_g_s.is_finite() {
+        return Err(BinaryKernelError::InvalidInput(
+            "explicit prev_mdot must be finite",
+        ));
+    }
+    if !raw_mdot_g_s.is_finite() {
+        return Err(BinaryKernelError::InvalidInput(
+            "explicit raw_mdot must be finite",
+        ));
+    }
+    let clamped_raw = if raw_mdot_g_s > 0.0 {
+        EXPLICIT_MDOT_POSITIVE_CLAMPS.fetch_add(1, Ordering::Relaxed);
         0.0
+    } else {
+        raw_mdot_g_s
     };
     let f = controls.cur_mdot_frac;
     let smoothed = f * prev_mdot_g_s + (1.0 - f) * clamped_raw;
     let max_abs = controls.max_explicit_abs_mdot_msun_yr * MSUN / SECYER;
-    if -smoothed > max_abs {
+    Ok(if -smoothed > max_abs {
         -max_abs
     } else {
         smoothed
-    }
+    })
 }
 
 /// Decision returned by [`ImplicitRitterSolver::evaluate_try`].

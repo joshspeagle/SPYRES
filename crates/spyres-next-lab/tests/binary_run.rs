@@ -27,7 +27,7 @@ fn parse_args_defaults_to_mesa_limits_and_rlof() {
     assert!(opts.do_rlof);
     assert!(!opts.stop_on_rlo);
     assert!(opts.max_sep_err.is_none());
-    assert_eq!(opts.max_models, 2000);
+    assert!(opts.max_models.is_none());
     assert!((opts.eps_mdot_factor - 1.0).abs() <= 1.0e-15);
     assert!((opts.varcontrol_target - 1.0e-3).abs() <= 1.0e-15);
 }
