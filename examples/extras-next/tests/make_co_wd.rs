@@ -94,3 +94,41 @@ fn make_co_wd_c_burn_category_luminosity_and_part_guards() {
     assert_eq!(p2.part, 2);
     assert_eq!(p2.h_env_limit, Some(1.0e-3));
 }
+
+#[test]
+fn make_co_wd_part3_co_core_honours_phase_stops() {
+    let hdr = case_dir("make_co_wd").join("inlist_co_core_header");
+    let mut cfg = CaseConfig::read(&hdr, &inputs()).unwrap();
+    let hooks = hooks_for(
+        "make_co_wd",
+        &PartValues {
+            part: "1",
+            x1: None,
+        },
+    )
+    .unwrap()
+    .expect("make_co_wd hooks");
+    cfg.apply_declaration(hooks.declaration()).unwrap();
+    for name in [
+        "stop_at_phase_tp_agb",
+        "stop_at_phase_c_burn",
+        "stop_at_phase_ne_burn",
+        "stop_at_phase_o_burn",
+    ] {
+        let cls = &cfg
+            .report
+            .lines
+            .iter()
+            .find(|l| l.group == "controls" && l.name == name)
+            .unwrap_or_else(|| panic!("missing line for {name}"))
+            .class;
+        assert!(matches!(cls, Class::Honoured(_)), "{name}: {cls:?}");
+    }
+    assert!(cfg.config.stops.wants_burn_he_conv());
+    #[allow(clippy::float_cmp)]
+    {
+        assert_eq!(cfg.config.mesa_controls.retry_hold, 0.0);
+    }
+    let refused = cfg.report.refused_keys();
+    assert!(refused.is_empty(), "refused={refused:?}");
+}

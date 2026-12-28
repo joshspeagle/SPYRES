@@ -381,6 +381,9 @@ pub struct ConvectiveMixing {
     /// ([`crate::mixinfo::MixTable::conv_mx`]), for the history columns;
     /// set with [`ConvectiveMixing::core_mass`].
     pub conv_mx: Option<Arc<Mutex<[f64; 4]>>>,
+    /// Shared flag indicating whether any convective region is currently a
+    /// helium-burning convective region (for `stop_at_phase_TP_AGB`).
+    pub burn_he_conv: Option<Arc<Mutex<bool>>>,
     /// `conv_core_gap_dq_limit` of that column (default 0,
     /// `star/defaults/controls.defaults:850-857`).
     pub conv_core_gap_dq_limit: f64,
@@ -945,6 +948,18 @@ impl ConvectiveMixing {
                 *v = c;
             }
         }
+        if let (Some(f), Some(comp), false) =
+            (&self.burn_he_conv, &self.composer, held)
+        {
+            if let Ok(mut v) = f.lock() {
+                *v = crate::report::any_burn_he_conv_region(
+                    state,
+                    &comp.net.species,
+                    &classes,
+                    &crate::mixinfo::BurnRegions::default(),
+                );
+            }
+        }
         for (slot, value) in [(&self.core_mass, core), (&self.env_mass, env)] {
             if let (Some(f), Some(c), false) =
                 (slot, value, held && edge_mass.is_none())
@@ -1089,6 +1104,7 @@ impl ConvectiveMixing {
             core_mass: None,
             env_mass: None,
             conv_mx: None,
+            burn_he_conv: None,
             conv_core_gap_dq_limit: 0.0,
             ledoux: None,
             ledoux_unavailable: None,
@@ -1138,6 +1154,7 @@ impl ConvectiveMixing {
             core_mass: None,
             env_mass: None,
             conv_mx: None,
+            burn_he_conv: None,
             conv_core_gap_dq_limit: 0.0,
             ledoux: None,
             ledoux_unavailable: None,

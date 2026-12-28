@@ -297,6 +297,7 @@ impl StarHooks for Driver<'_> {
             live: edit.live,
             t_tau_relation: None,
             t_tau_opacity: None,
+            diffusion_enabled: None,
         };
         let end = match action {
             RelaxAction::KeepGoing

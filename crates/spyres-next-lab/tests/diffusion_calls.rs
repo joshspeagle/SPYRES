@@ -259,3 +259,30 @@ fn without_a_convective_core_eight_calls_are_the_single_call_bit_for_bit() {
     assert_eq!(runs[0].0, runs[1].0, "composition");
     assert_eq!(runs[0].1, runs[1].1, "eps_diffusion");
 }
+
+#[test]
+fn disabled_diffusion_skips_diffuse_step_and_clears_heating() {
+    let s = start();
+    let mut t = transport(&s, 1, true);
+    assert!(t.is_diffusion_enabled());
+    t.diffusion
+        .as_ref()
+        .expect("diffusion")
+        .enabled
+        .store(false, std::sync::atomic::Ordering::Relaxed);
+    assert!(!t.is_diffusion_enabled());
+
+    let mut x = s.state.clone();
+    let mut work = CostCounters::default();
+    let formed = t
+        .mixing
+        .form::<Exact>(&x, &s.derived, DT, &mut work)
+        .expect("form");
+    t.diffuse_step::<Exact>(&mut x, &s.derived, &formed, DT)
+        .expect("disabled diffuse_step");
+    let mut out = StepProducts::default();
+    <MixingAndDiffusion as Transport<Exact>>::write_products(&t, &mut out);
+    assert_eq!(bits(&x), bits(&s.state));
+    assert!(out.eps_diffusion.is_empty());
+    assert!(out.eps_wd_sedimentation.is_empty());
+}

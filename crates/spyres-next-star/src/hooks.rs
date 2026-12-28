@@ -527,6 +527,10 @@ pub struct StepEdit {
     /// case's `extras_check_model` sets `s% atm_T_tau_opacity`; as
     /// [`Self::t_tau_relation`].
     pub t_tau_opacity: Option<crate::surface::TTauOpacity>,
+    /// Enables or disables element diffusion for the next step without
+    /// changing component snapshot layout (`Some(false)` skips
+    /// `diffuse_step`; `Some(true)` re-enables it).
+    pub diffusion_enabled: Option<bool>,
 }
 
 impl StepEdit {
@@ -539,5 +543,21 @@ impl StepEdit {
             && self.live.is_none()
             && self.t_tau_relation.is_none()
             && self.t_tau_opacity.is_none()
+            && self.diffusion_enabled.is_none()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::StepEdit;
+
+    #[test]
+    fn step_edit_diffusion_enabled_is_not_empty() {
+        assert!(StepEdit::default().is_empty());
+        let off = StepEdit {
+            diffusion_enabled: Some(false),
+            ..StepEdit::default()
+        };
+        assert!(!off.is_empty());
     }
 }

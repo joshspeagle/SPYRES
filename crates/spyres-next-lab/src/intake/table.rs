@@ -837,6 +837,10 @@ const STOPS_OWN_RULE: &[&str] = &[
     "max_model_number",
     "log_l_upper_limit",
     "stop_near_zams",
+    "stop_at_phase_tp_agb",
+    "stop_at_phase_c_burn",
+    "stop_at_phase_ne_burn",
+    "stop_at_phase_o_burn",
     "xa_central_lower_limit",
     "xa_central_upper_limit",
     "star_species_mass_min_limit",
@@ -2394,6 +2398,10 @@ pub const NAMED: &[(&str, &str)] = &[
     ("controls", "when_to_stop_rtol"),
     ("controls", "when_to_stop_atol"),
     ("controls", "stop_near_zams"),
+    ("controls", "stop_at_phase_tp_agb"),
+    ("controls", "stop_at_phase_c_burn"),
+    ("controls", "stop_at_phase_ne_burn"),
+    ("controls", "stop_at_phase_o_burn"),
     ("controls", "lnuc_div_l_zams_limit"),
     ("controls", "max_abs_rel_run_e_err"),
     ("controls", "cool_wind_rgb_scheme"),
@@ -4764,6 +4772,16 @@ pub fn classify(
             if flag(get(name))? {
                 let l = real(get("lnuc_div_l_zams_limit"))?;
                 table_push(cfg, name, l)
+            } else {
+                Class::Honoured("off".to_owned())
+            }
+        }
+        "stop_at_phase_tp_agb"
+        | "stop_at_phase_c_burn"
+        | "stop_at_phase_ne_burn"
+        | "stop_at_phase_o_burn" => {
+            if flag(get(name))? {
+                table_push(cfg, name, 1.0)
             } else {
                 Class::Honoured("off".to_owned())
             }

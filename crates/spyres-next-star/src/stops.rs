@@ -93,6 +93,14 @@ pub enum Quantity {
     /// `abs(error_in_energy_conservation / total_energy_end)` of the step
     /// (`do_one_utils.f90:1102`).
     RelStepEErr,
+    /// `stop_at_phase_TP_AGB` (`1.0` when active, `0.0` otherwise).
+    PhaseTpAgb,
+    /// `stop_at_phase_C_Burn` (`1.0` when active, `0.0` otherwise).
+    PhaseCBurn,
+    /// `stop_at_phase_Ne_Burn` (`1.0` when active, `0.0` otherwise).
+    PhaseNeBurn,
+    /// `stop_at_phase_O_Burn` (`1.0` when active, `0.0` otherwise).
+    PhaseOBurn,
 }
 
 impl Quantity {
@@ -109,6 +117,10 @@ impl Quantity {
                 | Self::LnucDivL
                 | Self::RelRunEErr
                 | Self::RelStepEErr
+                | Self::PhaseTpAgb
+                | Self::PhaseCBurn
+                | Self::PhaseNeBurn
+                | Self::PhaseOBurn
         )
     }
 }
@@ -254,6 +266,10 @@ pub const KINDS: &[Kind] = &[
     k("fe_core_infall_limit", 1101, Above, StopIfEnergy),
     // `stop_near_zams`, with `Lnuc_div_L_zams_limit` as its limit.
     k("stop_near_zams", 1166, AtLeast, Stop),
+    k("stop_at_phase_tp_agb", 1222, AtLeast, Stop),
+    k("stop_at_phase_c_burn", 1228, AtLeast, Stop),
+    k("stop_at_phase_ne_burn", 1234, AtLeast, Stop),
+    k("stop_at_phase_o_burn", 1240, AtLeast, Stop),
     k("xa_central_lower_limit", 1249, Below, Compare),
     k("xa_central_upper_limit", 1276, Above, Compare),
 ];
@@ -289,6 +305,10 @@ impl Kind {
             "max_age_in_seconds" => Q::TimeSeconds,
             "max_model_number" => Q::ModelNumber,
             "stop_near_zams" => Q::LnucDivL,
+            "stop_at_phase_tp_agb" => Q::PhaseTpAgb,
+            "stop_at_phase_c_burn" => Q::PhaseCBurn,
+            "stop_at_phase_ne_burn" => Q::PhaseNeBurn,
+            "stop_at_phase_o_burn" => Q::PhaseOBurn,
             "he_core_mass_limit" => Q::HeCoreMass,
             "co_core_mass_limit" => Q::CoCoreMass,
             "fe_core_infall_limit" => Q::FeCoreInfall,
@@ -438,6 +458,14 @@ impl Stops {
             .ok_or_else(|| {
                 StopError(format!("{control}: not a stop of the table"))
             })
+    }
+
+    /// Whether any active condition tests `phase_TP_AGB`.
+    #[must_use]
+    pub fn wants_burn_he_conv(&self) -> bool {
+        self.conditions
+            .iter()
+            .any(|c| c.quantity == Quantity::PhaseTpAgb)
     }
 
     /// Adds `control` at `limit` where MESA applies it at that value
@@ -749,6 +777,9 @@ pub struct StateMeasure<'a> {
     /// `Teff` at the photosphere inside the model, when the run can have
     /// one ([`StateMeasure::with_phot`]).
     phot: Option<&'a crate::photosphere::PhotTeff>,
+    /// Whether any convective region is a helium-burning convective region,
+    /// for `stop_at_phase_TP_AGB` ([`StateMeasure::with_burn_he_conv`]).
+    burn_he_conv: Option<bool>,
 }
 
 impl<'a> StateMeasure<'a> {
@@ -767,7 +798,19 @@ impl<'a> StateMeasure<'a> {
             rel_run_e_err: None,
             rel_step_e_err: None,
             phot: None,
+            burn_he_conv: None,
         }
+    }
+
+    /// Supplies whether any convective region is a helium-burning region
+    /// for `stop_at_phase_TP_AGB`.
+    #[must_use]
+    pub const fn with_burn_he_conv(
+        mut self,
+        burn_he_conv: Option<bool>,
+    ) -> Self {
+        self.burn_he_conv = burn_he_conv;
+        self
     }
 
     /// Reads `Teff` at the photosphere inside the model from `phot` when
@@ -816,6 +859,7 @@ impl<'a> StateMeasure<'a> {
             rel_run_e_err: Some(rel_run_e_err),
             rel_step_e_err: Some(rel_step_e_err),
             phot: None,
+            burn_he_conv: None,
         }
     }
 
@@ -909,6 +953,35 @@ impl Measure for StateMeasure<'_> {
             Quantity::FeCoreInfall => {
                 self.report.fe_core_infall().map_err(failed)?
             }
+            Quantity::PhaseTpAgb => {
+                if self.lnuc.is_none() {
+                    return Err(Unmeasured::NotInPhase);
+                }
+                let he_conv =
+                    self.burn_he_conv.ok_or(Unmeasured::NotInPhase)?;
+                let phase =
+                    self.report.phase_of_evolution(he_conv).map_err(failed)?;
+                f64::from(phase == crate::report::EvolutionPhase::TpAgb)
+            }
+            Quantity::PhaseCBurn
+            | Quantity::PhaseNeBurn
+            | Quantity::PhaseOBurn => {
+                if self.lnuc.is_none() {
+                    return Err(Unmeasured::NotInPhase);
+                }
+                let phase =
+                    self.report.phase_of_evolution(false).map_err(failed)?;
+                let want = match q {
+                    Quantity::PhaseCBurn => {
+                        crate::report::EvolutionPhase::CBurn
+                    }
+                    Quantity::PhaseNeBurn => {
+                        crate::report::EvolutionPhase::NeBurn
+                    }
+                    _ => crate::report::EvolutionPhase::OBurn,
+                };
+                f64::from(phase == want)
+            }
         })
     }
 }
@@ -916,6 +989,99 @@ impl Measure for StateMeasure<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn phase_of_evolution_and_phase_stops_match_mesa() {
+        use crate::report::{any_burn_he_conv_region, EvolutionPhase};
+        use spyres_next_engine::micro::NUM_EPS_CATEGORIES;
+        use spyres_next_engine::state::SpeciesMajor;
+
+        let sp = Species::of_net_name("basic.net").expect("basic.net");
+        let ns = sp.n();
+        let i_h1 = sp.index("h1").expect("h1");
+        let i_he4 = sp.index("he4").expect("he4");
+        let i_c12 = sp.index("c12").expect("c12");
+        let i_o16 = sp.index("o16").expect("o16");
+        let nz = 4_usize;
+        // Surface cell has 0.05 Msun He-rich envelope so he_core - co_core = 0.05 <= 0.1.
+        let dm = vec![0.05 * M_SUN, 0.30 * M_SUN, 0.30 * M_SUN, 0.35 * M_SUN];
+        let mut x = SpeciesMajor::zeros(ns, nz);
+        for k in 0..nz {
+            x.set(i_h1, k, 0.0);
+            x.set(i_he4, k, if k == 0 { 0.5 } else { 1.0e-6 });
+            x.set(i_c12, k, if k == 0 { 0.2 } else { 0.4 });
+            x.set(i_o16, k, if k == 0 { 0.3 } else { 0.6 });
+        }
+        let s = State {
+            dm: dm.clone(),
+            ln_rho: vec![10.0; nz],
+            ln_t: vec![8.0 * LN10; nz],
+            ln_r: vec![12.0 * LN10; nz],
+            lum: vec![1.0e3 * L_SUN; nz],
+            x,
+            ..State::default()
+        };
+        let mut cats = vec![0.0_f64; nz * NUM_EPS_CATEGORIES];
+        let rep = Report::new(&s, &sp, &cats, ReportControls::default());
+        assert_eq!(
+            rep.phase_of_evolution(false).unwrap(),
+            EvolutionPhase::Other
+        );
+        assert_eq!(
+            rep.phase_of_evolution(true).unwrap(),
+            EvolutionPhase::TpAgb
+        );
+
+        // `any_burn_he_conv_region` marks He-burning conv region and lets burn_z dominate.
+        let classes = vec![
+            crate::mlt::MixClass::None,
+            crate::mlt::MixClass::Convective,
+            crate::mlt::MixClass::Convective,
+            crate::mlt::MixClass::None,
+        ];
+        assert!(any_burn_he_conv_region(
+            &s,
+            &sp,
+            &classes,
+            &crate::mixinfo::BurnRegions::default()
+        ));
+        let mut hot = s.clone();
+        hot.ln_t = vec![9.0 * LN10; nz];
+        // `check_region` scans `k_top..=(k_bot + 1)` (`mix_info.f90:707`),
+        // which includes cell `0` above `classes[1] = Convective`; clear its
+        // He so `max_y < max_y_for_z (1e-4)` and `burn_z` dominates.
+        hot.x.set(i_he4, 0, 1.0e-6);
+        assert!(!any_burn_he_conv_region(
+            &hot,
+            &sp,
+            &classes,
+            &crate::mixinfo::BurnRegions::default()
+        ));
+
+        // C-burn beats TP-AGB; O-burn beats C-burn.
+        cats[16] = 1.0e3 * L_SUN / dm[0]; // icc -> 1000 Lsun
+        let rep_c = Report::new(&s, &sp, &cats, ReportControls::default());
+        assert_eq!(
+            rep_c.phase_of_evolution(true).unwrap(),
+            EvolutionPhase::CBurn
+        );
+        let mut st = Stops::default();
+        assert!(st.push("stop_at_phase_tp_agb", 1.0).unwrap());
+        assert!(st.push("stop_at_phase_c_burn", 1.0).unwrap());
+        assert!(st.wants_burn_he_conv());
+        let m = StateMeasure::accepted(
+            &s,
+            &sp,
+            ReportControls::default(),
+            (&vec![0.0; nz], &cats, 10.0),
+            (Err(String::new()), Err(String::new())),
+        )
+        .with_burn_he_conv(Some(true));
+        match st.check(&m, Phase::Accepted).unwrap() {
+            Verdict::Stop(msg) => assert!(msg.contains("stop_at_phase_c_burn")),
+            other => panic!("expected c_burn stop, got {other:?}"),
+        }
+    }
 
     /// Every quantity NaN (holding no test), except those named.
     struct Fixed(Vec<(Quantity, Result<f64, Unmeasured>)>);

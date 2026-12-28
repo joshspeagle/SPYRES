@@ -2115,6 +2115,10 @@ impl StarConfig {
                     .then(|| Arc::new(std::sync::Mutex::new(f64::NAN)));
                 t.conv_mx = (table_core || self.conv_mx_rows)
                     .then(|| Arc::new(std::sync::Mutex::new([f64::NAN; 4])));
+                t.burn_he_conv = self
+                    .stops
+                    .wants_burn_he_conv()
+                    .then(|| Arc::new(std::sync::Mutex::new(false)));
                 let diffusion = self.diffusion.as_ref().map(|setup| {
                     let mut setup = setup.clone();
                     if setup.full_net {
@@ -2147,6 +2151,9 @@ impl StarConfig {
                         calls: Arc::new(std::sync::Mutex::new(Vec::new())),
                         form_eps: self.diffusion_heat() != 0.0,
                         calls_per_step: self.diffusion_calls,
+                        enabled: Arc::new(std::sync::atomic::AtomicBool::new(
+                            true,
+                        )),
                     }
                 });
                 crate::element_diffusion::transport::MixingAndDiffusion::new(
