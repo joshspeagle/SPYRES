@@ -1941,11 +1941,17 @@ pub fn run_with(
                     cfg.special_rates.dir.as_deref(),
                 )
                 .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
-                spyres_next_star::init_mod::load_mod_file(
+                let mut lm = spyres_next_star::init_mod::load_mod_file(
                     &spec.path,
                     &sp,
                     &spec.overrides,
-                )?
+                )?;
+                spyres_next_star::init_mod::apply_start_overrides_with_receipts(
+                    &mut lm,
+                    &spec.overrides,
+                    cfg.receipts.as_ref(),
+                );
+                lm
             } else if mod_net != cfg.net_name {
                 let target_sp = Species::of_net_in_dir(
                     &cfg.net_name,
@@ -1983,6 +1989,11 @@ pub fn run_with(
                     &spec.overrides,
                     &mlt_d,
                 )?;
+                spyres_next_star::init_mod::apply_start_overrides_with_receipts(
+                    &mut lm,
+                    &spec.overrides,
+                    cfg.receipts.as_ref(),
+                );
                 lm
             } else {
                 let sp = Species::of_net_in_dir(
@@ -1990,11 +2001,17 @@ pub fn run_with(
                     cfg.special_rates.dir.as_deref(),
                 )
                 .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
-                spyres_next_star::init_mod::load_mod_file(
+                let mut lm = spyres_next_star::init_mod::load_mod_file(
                     &spec.path,
                     &sp,
                     &spec.overrides,
-                )?
+                )?;
+                spyres_next_star::init_mod::apply_start_overrides_with_receipts(
+                    &mut lm,
+                    &spec.overrides,
+                    cfg.receipts.as_ref(),
+                );
+                lm
             };
             if let Some(rx) = &spec.relax_to_xaccrete {
                 use spyres_next_star::relax::RelaxOp as _;
@@ -2204,28 +2221,6 @@ pub fn run_with(
         } else {
             let dt =
                 crate::intake::start::initial_dt_for_mod(lm, &intake_limits);
-            if let Some(rc) = &cfg.receipts {
-                if let Some(ov) = start_source.as_ref().and_then(|s| match s {
-                    crate::intake::start::StartSource::SavedMod {
-                        spec,
-                        ..
-                    } => Some(&spec.overrides),
-                    _ => None,
-                }) {
-                    if ov.set_initial_dt_yr.is_some()
-                        || ov.limit_initial_dt_yr.is_some()
-                    {
-                        rc.take(
-                            "years_for_initial_dt",
-                            spyres_next_star::receipts::ReceiptValue::Float(
-                                dt / spyres_next_star::consts::YEAR,
-                            ),
-                            "initial_dt_for_mod",
-                            "crates/spyres-next-lab/src/star_run.rs:2129",
-                        );
-                    }
-                }
-            }
             vec![dt]
         }
     } else if let Some(st) = &loaded_prems {

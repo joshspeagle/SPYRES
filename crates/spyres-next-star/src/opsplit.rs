@@ -47,7 +47,7 @@
 //! substep (on by default), and the run counts those cells and steps
 //! ([`OpSplit::fallback_totals`]).
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use rayon::prelude::*;
@@ -169,6 +169,10 @@ pub struct OpSplit {
     fallback_steps: AtomicU64,
     /// The run's `eosDT` controls, for the burn's degeneracy.
     eos_cfg: spyres_eos::EosConfig,
+    /// Optional receipt handle for `op_split_burn` / `op_split_burn_min_t`.
+    receipts: Option<crate::receipts::ReceiptHandle>,
+    /// `0` = unrecorded, `1` = waiting on hot cell, `2` = taken on hot cell.
+    receipt_state: AtomicU8,
 }
 
 /// The states each hot cell's burn passed through in the first try of a
@@ -246,7 +250,21 @@ impl OpSplit {
             fallback_cells: AtomicU64::new(0),
             fallback_steps: AtomicU64::new(0),
             eos_cfg: spyres_eos::EosConfig::default(),
+            receipts: None,
+            receipt_state: AtomicU8::new(0),
         }
+    }
+
+    /// Attaches the run's receipt handle so [`Self::burn`] records
+    /// `op_split_burn` and `op_split_burn_min_t` where the threshold is
+    /// compared against the cells.
+    #[must_use]
+    pub fn with_receipts(
+        mut self,
+        receipts: Option<crate::receipts::ReceiptHandle>,
+    ) -> Self {
+        self.receipts = receipts;
+        self
     }
 
     /// The split burn under the run's `eosDT` controls `cfg` (the defaults
@@ -438,6 +456,35 @@ impl OpSplit {
             .map(|lt| Exact::exp(*lt) >= min_t)
             .collect();
         let hot: Vec<usize> = (0..nz).filter(|&k| cells[k]).collect();
+        if let Some(rc) = &self.receipts {
+            let prev = self.receipt_state.load(Ordering::Acquire);
+            let next = if hot.is_empty() { 1_u8 } else { 2_u8 };
+            if next > prev {
+                let at = "crates/spyres-next-star/src/opsplit.rs:463";
+                rc.take(
+                    "op_split_burn",
+                    crate::receipts::ReceiptValue::Bool(true),
+                    "OpSplit::burn",
+                    at,
+                );
+                if hot.is_empty() {
+                    rc.wait(
+                        "op_split_burn_min_t",
+                        "T_start >= op_split_burn_min_T",
+                        "OpSplit::burn",
+                        at,
+                    );
+                } else {
+                    rc.take(
+                        "op_split_burn_min_t",
+                        crate::receipts::ReceiptValue::Float(min_t),
+                        "OpSplit::burn",
+                        at,
+                    );
+                }
+                self.receipt_state.store(next, Ordering::Release);
+            }
+        }
         let x_start = state.x.clone();
         let (outs, fell_back) = self.burn_cells(burner, state, dt, &hot)?;
         let fallback_cells = fell_back.iter().flatten().count();

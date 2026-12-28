@@ -2017,7 +2017,8 @@ impl StarConfig {
             );
             Arc::new(
                 crate::opsplit::OpSplit::new(o, net.network())
-                    .with_eos_config(self.eos_config()),
+                    .with_eos_config(self.eos_config())
+                    .with_receipts(self.receipts.clone()),
             )
         });
         composer.op_split.clone_from(&op_split);
@@ -2294,22 +2295,28 @@ impl StarConfig {
                         "StarConfig::components",
                         at,
                     );
-                    rc.take(
-                        "op_split_burn",
-                        ReceiptValue::Bool(
-                            self.op_split.is_some()
-                                || self.op_split_burn_min_t.is_some(),
-                        ),
-                        "StarConfig::components",
-                        at,
-                    );
-                    if let Some(min_t) = self.op_split_burn_min_t {
-                        rc.take(
-                            "op_split_burn_min_t",
-                            ReceiptValue::Float(min_t),
-                            "StarConfig::components",
-                            at,
-                        );
+                    if self.op_split.is_none() {
+                        if let Some(min_t) = self.op_split_burn_min_t {
+                            rc.take(
+                                "op_split_burn",
+                                ReceiptValue::Bool(true),
+                                "StarConfig::components",
+                                at,
+                            );
+                            rc.take(
+                                "op_split_burn_min_t",
+                                ReceiptValue::Float(min_t),
+                                "StarConfig::components",
+                                at,
+                            );
+                        } else {
+                            rc.take(
+                                "op_split_burn",
+                                ReceiptValue::Bool(false),
+                                "StarConfig::components",
+                                at,
+                            );
+                        }
                     }
                 }
                 t.remove_singletons = self.remove_singletons;

@@ -540,13 +540,14 @@ impl ReceiptBook {
 }
 
 /// Lock-free state for the per-step `energy_eqn_option` check inside
-/// `StarStructure::prepare_structure`.
+/// `StarStructure::prepare_structure` and once-per-run wind receipt claim.
 #[derive(Debug, Default)]
 struct FastStepChecks {
     /// `0` = none/overridden, `1` = `"dedt"`, `2` = `"eps_grav"`.
     expected_energy: AtomicU8,
     energy_taken: AtomicBool,
     energy_checks: AtomicU64,
+    winds_recorded: AtomicBool,
 }
 
 fn energy_code(word: &str) -> u8 {
@@ -591,8 +592,86 @@ impl ReceiptHandle {
                 expected_energy: AtomicU8::new(expected_energy),
                 energy_taken: AtomicBool::new(false),
                 energy_checks: AtomicU64::new(0),
+                winds_recorded: AtomicBool::new(false),
             }),
         }
+    }
+
+    /// Creates an independent handle for a relax run, cloning expectations,
+    /// accepted finding IDs, and `live_dangerously` while leaving `self`
+    /// completely untouched (empty claims, overrides, warnings, and
+    /// `checked = false`).
+    #[must_use]
+    pub fn fork_for_relax(&self) -> Self {
+        let src = self.book.lock().unwrap_or_else(PoisonError::into_inner);
+        let expected_energy = src
+            .expectations
+            .iter()
+            .find(|e| e.name.eq_ignore_ascii_case("energy_eqn_option"))
+            .map_or(0, |e| match &e.value {
+                ReceiptValue::Str(s) => energy_code(s),
+                _ => 0,
+            });
+        let mut book = ReceiptBook::new(src.expectations.clone());
+        book.accepted_ids.clone_from(&src.accepted_ids);
+        book.live_dangerously = src.live_dangerously;
+        Self {
+            book: Arc::new(Mutex::new(book)),
+            fast: Arc::new(FastStepChecks {
+                expected_energy: AtomicU8::new(expected_energy),
+                energy_taken: AtomicBool::new(false),
+                energy_checks: AtomicU64::new(0),
+                winds_recorded: AtomicBool::new(false),
+            }),
+        }
+    }
+
+    /// Claims the one-shot wind-receipt recording slot for this handle.
+    /// Returns `true` exactly once per handle (lock-free afterwards).
+    #[must_use]
+    pub fn claim_winds_record(&self) -> bool {
+        !self.fast.winds_recorded.swap(true, Ordering::AcqRel)
+    }
+
+    /// Returns whether [`Self::verify_after_step1`] has run on this handle.
+    #[must_use]
+    pub fn is_checked(&self) -> bool {
+        self.book
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .checked
+    }
+
+    /// Number of explicit overrides recorded on this handle.
+    #[must_use]
+    pub fn override_count(&self) -> usize {
+        self.book
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .overrides
+            .len()
+    }
+
+    /// Returns the claim recorded for `name` (case-insensitive), if any.
+    #[must_use]
+    pub fn claim(&self, name: &str) -> Option<Claim> {
+        self.book
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .claims
+            .get(&name.to_ascii_lowercase())
+            .cloned()
+    }
+
+    /// Returns the override recorded for `name` (case-insensitive), if any.
+    #[must_use]
+    pub fn override_record(&self, name: &str) -> Option<OverrideRecord> {
+        self.book
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .overrides
+            .get(&name.to_ascii_lowercase())
+            .cloned()
     }
 
     /// Returns whether no active expectations are registered.

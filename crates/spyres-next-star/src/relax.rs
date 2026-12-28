@@ -333,7 +333,17 @@ fn relax_config(
     cfg: &StarConfig,
     ctl: &RelaxControls,
 ) -> (StarConfig, Vec<String>) {
+    use crate::receipts::{ReceiptHandle, ReceiptValue};
     let mut c = cfg.clone();
+    c.receipts = cfg.receipts.as_ref().map(ReceiptHandle::fork_for_relax);
+    if let Some(rc) = &c.receipts {
+        rc.wait(
+            "years_for_initial_dt",
+            "evolution start after relax (relax.f90:188)",
+            "relax_config",
+            "crates/spyres-next-star/src/relax.rs:340",
+        );
+    }
     let mut swapped = Vec::new();
     // A relax keeps the form it asks for, with or without a mass change
     // (the accretion form is for evolution, `crate::physics::accretion_form`).
@@ -366,8 +376,40 @@ fn relax_config(
         // The settings that carry burning outside the coupled solve
         // ([`StarConfig::burn_composition`]) give way for the relax: the
         // coupled solve, backward Euler and no corrector (`#2225`).
-        if let Some(t) = c.op_split_burn_min_t.take() {
+        let split_from_settings = c.op_split.take().map(|s| s.min_t);
+        let split_from_legacy = c.op_split_burn_min_t.take();
+        if let Some(t) = split_from_settings.or(split_from_legacy) {
             swapped.push(format!("op_split_burn (min T {t:e}) -> off"));
+            if let Some(rc) = &c.receipts {
+                let at = "crates/spyres-next-star/src/relax.rs:378";
+                let reason = "relax disables op_split_burn (relax.f90:3880)";
+                rc.record_override(
+                    "op_split_burn",
+                    ReceiptValue::Bool(true),
+                    ReceiptValue::Bool(false),
+                    reason,
+                    at,
+                );
+                rc.take(
+                    "op_split_burn",
+                    ReceiptValue::Bool(false),
+                    "relax_config",
+                    at,
+                );
+                rc.record_override(
+                    "op_split_burn_min_t",
+                    ReceiptValue::Float(t),
+                    ReceiptValue::Float(0.0),
+                    reason,
+                    at,
+                );
+                rc.take(
+                    "op_split_burn_min_t",
+                    ReceiptValue::Float(0.0),
+                    "relax_config",
+                    at,
+                );
+            }
         }
         if c.bdf2_burn {
             c.bdf2_burn = false;
@@ -387,7 +429,11 @@ fn relax_config(
     // `turn_off_winds` (`:3890-3903`): the scaling factors and
     // `mass_change` zeroed, `use_other_wind` off; the super-Eddington
     // wind, which it leaves, stays.
+    let old_w = c.effective_winds();
     let keep = c.winds.super_eddington_scaling_factor;
+    if let Some(rc) = &c.receipts {
+        record_turn_off_winds_receipts(rc, &old_w, keep);
+    }
     c.winds = crate::winds::WindControls {
         super_eddington_scaling_factor: keep,
         super_eddington_wind_ledd_factor: c
@@ -427,6 +473,15 @@ fn relax_config(
             );
         } else {
             c.energy_form = crate::physics::EnergyForm::EpsGrav;
+            if let Some(rc) = &c.receipts {
+                rc.record_override(
+                    "energy_eqn_option",
+                    ReceiptValue::Str("dedt".to_owned()),
+                    ReceiptValue::Str("eps_grav".to_owned()),
+                    "no_dedt_form_during_relax (hydro_energy.f90:400-403)",
+                    "crates/spyres-next-star/src/relax.rs:475",
+                );
+            }
             swapped.push(
                 "energy dedt -> eps_grav (no_dedt_form_during_relax, \
                  hydro_energy.f90:400-403), without the latent-heat and \
@@ -441,6 +496,22 @@ fn relax_config(
     // `.not. doing_relax`).
     if c.time_centered_local_work {
         c.time_centered_local_work = false;
+        if let Some(rc) = &c.receipts {
+            let at = "crates/spyres-next-star/src/relax.rs:495";
+            rc.record_override(
+                "use_time_centered_eps_grav",
+                ReceiptValue::Bool(true),
+                ReceiptValue::Bool(false),
+                "relax disables time-centered eps_grav (eps_grav.f90:173)",
+                at,
+            );
+            rc.take(
+                "use_time_centered_eps_grav",
+                ReceiptValue::Bool(false),
+                "relax_config",
+                at,
+            );
+        }
         swapped.push(
             "time_centered_local_work true -> false (eps_grav.f90:173)"
                 .to_owned(),
@@ -449,6 +520,15 @@ fn relax_config(
     // `:86-88`.
     if matches!(c.conv.option, MltOption::Tdc(_)) {
         c.conv.option = MltOption::Cox;
+        if let Some(rc) = &c.receipts {
+            rc.record_override(
+                "mlt_option",
+                ReceiptValue::Str("tdc".to_owned()),
+                ReceiptValue::Str("cox".to_owned()),
+                "relax MLT_option TDC -> Cox (relax.f90:86-88)",
+                "crates/spyres-next-star/src/relax.rs:519",
+            );
+        }
         swapped.push("MLT_option TDC -> Cox (relax.f90:86-88)".to_owned());
     }
     // The face work option acts only in the total-energy form; a relax in
@@ -458,6 +538,147 @@ fn relax_config(
         c.total_work = crate::physics::TotalWork::EndPressure;
     }
     (c, swapped)
+}
+
+/// Records explicit overrides and disabled claims for every wind control
+/// cleared by `turn_off_winds` (`relax.f90:3890-3903`) on the relax's forked
+/// receipt handle. Super-Eddington controls stay untouched when active.
+fn record_turn_off_winds_receipts(
+    rc: &crate::receipts::ReceiptHandle,
+    old_w: &crate::winds::WindControls,
+    keep_super_eddington: f64,
+) {
+    use crate::receipts::ReceiptValue;
+    use crate::winds::{DutchLowTScheme, WindControls, WindScheme};
+    let def = WindControls::default();
+    let at = "crates/spyres-next-star/src/relax.rs:416";
+    let reason = "relax turn_off_winds (relax.f90:3890-3903)";
+    let scheme_name = |s: WindScheme| match s {
+        WindScheme::None => "",
+        WindScheme::Reimers => "reimers",
+        WindScheme::Blocker => "blocker",
+        WindScheme::Vink => "vink",
+        WindScheme::Nieuwenhuijzen => "nieuwenhuijzen",
+        WindScheme::DeJager => "de jager",
+        WindScheme::VanLoon => "van loon",
+        WindScheme::Bjorklund => "bjorklund",
+        WindScheme::Dutch => "dutch",
+        WindScheme::Other => "other",
+    };
+    let lowt_name = |s: DutchLowTScheme| match s {
+        DutchLowTScheme::DeJager => "de jager",
+        DutchLowTScheme::VanLoon => "van loon",
+        DutchLowTScheme::Nieuwenhuijzen => "nieuwenhuijzen",
+        DutchLowTScheme::Unknown => "unknown",
+    };
+    let ov_scheme = |key: &str, old: WindScheme| {
+        if old != WindScheme::None {
+            let from = ReceiptValue::Str(scheme_name(old).to_owned());
+            let to = ReceiptValue::Str(String::new());
+            rc.record_override(key, from, to.clone(), reason, at);
+            rc.take(key, to, "relax_config", at);
+        }
+    };
+    let ov_float = |key: &str, old: f64, new: f64| {
+        if old.to_bits() != new.to_bits() {
+            let to = ReceiptValue::Float(new);
+            rc.record_override(
+                key,
+                ReceiptValue::Float(old),
+                to.clone(),
+                reason,
+                at,
+            );
+            rc.take(key, to, "relax_config", at);
+        }
+    };
+    ov_scheme("cool_wind_rgb_scheme", old_w.cool_wind_rgb_scheme);
+    ov_scheme("cool_wind_agb_scheme", old_w.cool_wind_agb_scheme);
+    ov_scheme("hot_wind_scheme", old_w.hot_wind_scheme);
+    let dutch_active = old_w.cool_wind_rgb_scheme == WindScheme::Dutch
+        || old_w.cool_wind_agb_scheme == WindScheme::Dutch
+        || old_w.hot_wind_scheme == WindScheme::Dutch;
+    if old_w.dutch_wind_lowt_scheme != def.dutch_wind_lowt_scheme
+        || dutch_active
+    {
+        let from =
+            ReceiptValue::Str(lowt_name(old_w.dutch_wind_lowt_scheme).into());
+        let to =
+            ReceiptValue::Str(lowt_name(def.dutch_wind_lowt_scheme).into());
+        rc.record_override(
+            "dutch_wind_lowt_scheme",
+            from,
+            to.clone(),
+            reason,
+            at,
+        );
+        rc.take("dutch_wind_lowt_scheme", to, "relax_config", at);
+    }
+    if old_w.rgb_to_agb_wind_switch.to_bits()
+        != def.rgb_to_agb_wind_switch.to_bits()
+    {
+        ov_float(
+            "rgb_to_agb_wind_switch",
+            old_w.rgb_to_agb_wind_switch,
+            def.rgb_to_agb_wind_switch,
+        );
+    } else if old_w.cool_wind_rgb_scheme != old_w.cool_wind_agb_scheme {
+        rc.wait("rgb_to_agb_wind_switch", reason, "relax_config", at);
+    }
+    ov_float("reimers_scaling_factor", old_w.reimers_scaling_factor, 0.0);
+    ov_float("blocker_scaling_factor", old_w.blocker_scaling_factor, 0.0);
+    ov_float("vink_scaling_factor", old_w.vink_scaling_factor, 0.0);
+    ov_float(
+        "de_jager_scaling_factor",
+        old_w.de_jager_scaling_factor,
+        0.0,
+    );
+    ov_float(
+        "van_loon_scaling_factor",
+        old_w.van_loon_scaling_factor,
+        0.0,
+    );
+    ov_float(
+        "nieuwenhuijzen_scaling_factor",
+        old_w.nieuwenhuijzen_scaling_factor,
+        0.0,
+    );
+    ov_float(
+        "bjorklund_scaling_factor",
+        old_w.bjorklund_scaling_factor,
+        0.0,
+    );
+    ov_float("dutch_scaling_factor", old_w.dutch_scaling_factor, 0.0);
+    ov_float("mass_change", old_w.mass_change, 0.0);
+    ov_float("max_wind", old_w.max_wind, 0.0);
+    ov_float("min_wind", old_w.min_wind, 0.0);
+    if old_w.max_t_center_for_any_mass_loss.to_bits()
+        != def.max_t_center_for_any_mass_loss.to_bits()
+    {
+        ov_float(
+            "max_t_center_for_any_mass_loss",
+            old_w.max_t_center_for_any_mass_loss,
+            def.max_t_center_for_any_mass_loss,
+        );
+    } else if keep_super_eddington <= 0.0 {
+        rc.wait("max_t_center_for_any_mass_loss", reason, "relax_config", at);
+    }
+    if old_w.max_t_center_for_full_mass_loss.to_bits()
+        != def.max_t_center_for_full_mass_loss.to_bits()
+    {
+        ov_float(
+            "max_t_center_for_full_mass_loss",
+            old_w.max_t_center_for_full_mass_loss,
+            def.max_t_center_for_full_mass_loss,
+        );
+    } else if keep_super_eddington <= 0.0 {
+        rc.wait(
+            "max_t_center_for_full_mass_loss",
+            reason,
+            "relax_config",
+            at,
+        );
+    }
 }
 
 #[cfg(test)]
@@ -550,6 +771,10 @@ pub fn relax<P: MathPolicy>(
     }
     let mut ctl = RelaxControls::mesa();
     let mut run_cfg = cfg.clone();
+    run_cfg.receipts = cfg
+        .receipts
+        .as_ref()
+        .map(crate::receipts::ReceiptHandle::fork_for_relax);
     op.configure(&mut run_cfg, &mut ctl, &start)
         .map_err(|e| StarError::Model(format!("{name}: {e}")))?;
     let (run_cfg, swapped) = relax_config(&run_cfg, &ctl);

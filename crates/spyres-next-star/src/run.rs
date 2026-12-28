@@ -2253,6 +2253,11 @@ pub fn wind_mass_rate_with<P: MathPolicy>(
         res.super_eddington_mdot,
         w.max_wind,
     );
+    if let Some(rc) = &cfg.receipts {
+        if rc.claim_winds_record() {
+            record_wind_receipts(cfg, mdot != 0.0);
+        }
+    }
     if mdot == 0.0 {
         return Ok(None);
     }
@@ -2329,8 +2334,8 @@ fn record_wind_receipts(cfg: &StarConfig, emitted_rate: bool) {
     use crate::receipts::ReceiptValue;
     use crate::winds::{DutchLowTScheme, WindScheme};
     let w = cfg.effective_winds();
-    let at = "crates/spyres-next-star/src/run.rs:3751";
-    let routine = "evolve_core/wind_mass_rate";
+    let at = "crates/spyres-next-star/src/run.rs:2256";
+    let routine = "wind_mass_rate_with";
     let scheme_name = |s: WindScheme| match s {
         WindScheme::None => "",
         WindScheme::Reimers => "reimers",
@@ -2451,6 +2456,9 @@ fn record_wind_receipts(cfg: &StarConfig, emitted_rate: bool) {
             routine,
             at,
         );
+    }
+    if w.min_wind != 0.0 {
+        rc.take("min_wind", ReceiptValue::Float(w.min_wind), routine, at);
     }
     if w.max_wind != 0.0 {
         rc.take("max_wind", ReceiptValue::Float(w.max_wind), routine, at);
@@ -4012,9 +4020,6 @@ pub(crate) fn evolve_core(
                 rot,
             )?;
             mstar_dot_now = rate.as_ref().map_or(0.0, |r| r.mdot);
-            if steps.is_empty() {
-                record_wind_receipts(cfg, rate.is_some());
-            }
             engine.set_mass_rate(rate)?;
         } else if cfg.has_active_winds() {
             let rate =
@@ -4037,9 +4042,6 @@ pub(crate) fn evolve_core(
                 } else {
                     wind_mass_rate(cfg, engine.state(), &micro.net.species)?
                 };
-            if steps.is_empty() {
-                record_wind_receipts(cfg, rate.is_some());
-            }
             engine.set_mass_rate(rate)?;
         }
         let before = *engine.work();
