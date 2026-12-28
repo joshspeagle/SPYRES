@@ -140,7 +140,11 @@ fn binary_extras_are_matched_or_refused() {
         Ok(())
     );
     assert!(check_binary_extras(&ml, &gr_opts).is_err());
-    for c in ["star_plus_point_mass", "evolve_both_stars"] {
+    for c in [
+        "star_plus_point_mass",
+        "evolve_both_stars",
+        "wind_fed_bhhmxb",
+    ] {
         assert_eq!(check_binary_extras(&suite.join(c), &opts(&[])), Ok(()));
         assert!(check_binary_extras(&suite.join(c), &gr_opts).is_err());
     }

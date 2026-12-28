@@ -11,11 +11,12 @@
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::fs;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
-use spyres_const::{BOLTZ_SIGMA, LSUN, MSUN, PI4, RSUN, SECYER};
+use spyres_const::{BOLTZ_SIGMA, CLIGHT, LSUN, MSUN, PI4, RSUN, SECYER};
 use spyres_math::{exp, log10};
 use spyres_next_binary::driver::{
     advance_orbit_step_with_rates, BinaryControls, BinaryDriver, BinaryOutcome,
@@ -789,31 +790,61 @@ pub fn run_with_options(
 
 /// What a `run_binary_extras.f90` of MESA `26.4.1`'s binary test suite does
 /// beyond MESA's test-suite hooks, by the SHA-256 of the file: whether it
-/// ends the run when mass transfer starts, and the largest relative error
-/// of the separation it accepts. Each file was read by hand; the first two
-/// return `keep_going` everywhere and add no column.
-const BINARY_EXTRAS: [(&str, bool, Option<f64>); 4] = [
+/// ends the run when mass transfer starts, the largest relative error of the
+/// separation it accepts, and whether it enforces wind-fed Eddington-cap
+/// conservation checks. Each file was read by hand; the first two return
+/// `keep_going` everywhere and add no column.
+const BINARY_EXTRAS: [(&str, bool, Option<f64>, bool); 5] = [
     (
         "f4f179ec30b27e8bafb3653cdec323fe6c51caaa3f148687348fbd7f5e862bb2",
         false,
         None,
+        false,
     ),
     (
         "e37abffd7f346deecbd62c3bd7f904c20876469b85fe9e22b92368094ecb920c",
         false,
         None,
+        false,
     ),
     (
         "758f4040da68c9249a3be339a2a12c5f48785519cd49e71685435435f8a4a229",
         true,
         Some(1e-2),
+        false,
     ),
     (
         "fe3684c8587f832fd3b95d62d8860643720ff963c333943b675879f593231d9a",
         false,
         Some(1e-4),
+        false,
+    ),
+    (
+        "ff78e033f33a11475df6f441e7f2b638a85ce21bedc12189e99e1dd22238ae0a",
+        false,
+        None,
+        true,
     ),
 ];
+
+fn lookup_binary_extras(
+    case_dir: &Path,
+) -> Result<(bool, Option<f64>, bool), String> {
+    let path = case_dir.join("src/run_binary_extras.f90");
+    let bytes =
+        fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let digest = crate::sha256::hex_digest(&bytes);
+    let Some((_, rlo, sep, wind_edd)) =
+        BINARY_EXTRAS.iter().find(|e| e.0 == digest)
+    else {
+        return Err(format!(
+            "{}: refused: the effect of this file is not known (SHA-256 \
+             {digest})",
+            path.display()
+        ));
+    };
+    Ok((*rlo, *sep, *wind_edd))
+}
 
 /// Checks that `opts` does what the case's `src/run_binary_extras.f90`
 /// does ([`BinaryRunOptions::stop_on_rlo`],
@@ -827,18 +858,8 @@ pub fn check_binary_extras(
     opts: &BinaryRunOptions,
 ) -> Result<(), String> {
     let path = case_dir.join("src/run_binary_extras.f90");
-    let bytes =
-        fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let digest = crate::sha256::hex_digest(&bytes);
-    let Some((_, rlo, sep)) = BINARY_EXTRAS.iter().find(|e| e.0 == digest)
-    else {
-        return Err(format!(
-            "{}: refused: the effect of this file is not known (SHA-256 \
-             {digest})",
-            path.display()
-        ));
-    };
-    if opts.stop_on_rlo != *rlo || opts.max_sep_err != *sep {
+    let (rlo, sep, _) = lookup_binary_extras(case_dir)?;
+    if opts.stop_on_rlo != rlo || opts.max_sep_err != sep {
         return Err(format!(
             "{}: the file asks for stop_on_rlo = {rlo}, max_sep_err = \
              {sep:?}; the run has {}, {:?}",
@@ -949,6 +970,7 @@ pub fn run_from_inlist(
 
     let case_dir = inlist_path.parent().unwrap_or_else(|| Path::new("."));
     check_binary_extras(case_dir, opts)?;
+    let (_, _, check_wind_edd) = lookup_binary_extras(case_dir)?;
     let inlist1_path = case_dir.join(&bcfg.inlist_names[0]);
     let mesa_dir = opts
         .mesa_dir
@@ -1160,6 +1182,9 @@ pub fn run_from_inlist(
         bcfg.initial_eccentricity,
         ctrl,
     )?;
+    if cfg1.has_active_winds() {
+        drv = drv.with_donor_wind_config(cfg1.clone());
+    }
 
     let a0_cm = drv.state.separation;
     let a0_rsun = a0_cm / RSUN;
@@ -1191,13 +1216,20 @@ pub fn run_from_inlist(
             None
         }
     };
-    let mut tsv = String::from(PM_HEADER);
+    let trace = binary_trace_enabled();
+    let mut hist_file =
+        fs::File::create(opts.out_dir.join("binary_history.tsv"))?;
+    hist_file.write_all(PM_HEADER.as_bytes())?;
+    hist_file.flush()?;
+    let mut row_buf = String::with_capacity(256);
     let mut total_retries = 0_u64;
     let mut total_redos = 0_u64;
     let mut max_m_tot_rel = 0.0_f64;
     let m_tot_0 = drv.state.m[0] + drv.state.m[1];
     let mut outcome = "max_models";
     let mut reason = None;
+    let mut tested_super_edd = false;
+    let mut tested_sub_edd = false;
     let max_models = stop1
         .into_iter()
         .chain(opts.max_models)
@@ -1241,8 +1273,9 @@ pub fn run_from_inlist(
         };
         let s1_hr = hr(&drv.star1);
         let s1_xc = center_h1(&drv.star1, &sp1_chk, cfg1.report);
+        row_buf.clear();
         let _ = writeln!(
-            tsv,
+            row_buf,
             "{}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.6}\t{:.12e}\t{:.6e}\t{:.6e}\t{:.6e}\t{:.6e}\t{:.6e}\t{}\t{}\t{:?}\t{:.9}\t{:.9}\t{:.12e}\t{:.12e}",
             rec.model_number,
             rec.age / SECYER,
@@ -1266,6 +1299,91 @@ pub fn run_from_inlist(
             rec.rl_relative_gap[0],
             s1_xc,
         );
+        hist_file.write_all(row_buf.as_bytes())?;
+        hist_file.flush()?;
+        if trace {
+            eprintln!(
+                "bin-trace m={} age_yr={:.6e} dt_yr={:.3e} m1={:.5} \
+                 P_d={:.5} lg_mdot={lg_mdot:.3} gap1={:.5} reason={:?} \
+                 redos={} retries={}",
+                rec.model_number,
+                rec.age / SECYER,
+                rec.dt / SECYER,
+                m1 / MSUN,
+                rec.period / DAY_S,
+                rec.rl_relative_gap[0],
+                rec.dt_reason,
+                rec.redos,
+                rec.retries,
+            );
+        }
+        if check_wind_edd {
+            if let Some(w) = rec.wind_edd {
+                if w.component_mdot_accretor
+                    > w.mdot_edd * (1.0 - w.mdot_edd_eta) * (1.0 + 1.0e-10)
+                {
+                    return Err("ERROR: BH is accreting above Eddington".into());
+                }
+                let actual_mtransfer =
+                    w.mdot_wind_transfer + rec.mtransfer_rate;
+                let expected_mdot_system = if -actual_mtransfer > w.mdot_edd {
+                    tested_super_edd = true;
+                    actual_mtransfer + w.mdot_edd
+                        - w.accretion_luminosity / (CLIGHT * CLIGHT)
+                } else {
+                    tested_sub_edd = true;
+                    -w.accretion_luminosity / (CLIGHT * CLIGHT)
+                };
+                if rec.model_number > 1 && expected_mdot_system != 0.0 {
+                    let frac_error = ((w.mdot_system_transfer_accretor
+                        - expected_mdot_system)
+                        / expected_mdot_system)
+                        .abs();
+                    if frac_error > 1.0e-15 {
+                        return Err(format!(
+                            "ERROR: mass lost from the vicinity of the BH is \
+                             incorrect: {} vs {} (frac_error={frac_error:e})",
+                            w.mdot_system_transfer_accretor,
+                            expected_mdot_system
+                        )
+                        .into());
+                    }
+                }
+                if w.mdot_wind_transfer != 0.0 {
+                    let expected_wind_xfer =
+                        w.donor_wind_mdot * w.wind_xfer_fraction;
+                    let frac_error = ((w.mdot_wind_transfer
+                        - expected_wind_xfer)
+                        / w.mdot_wind_transfer)
+                        .abs();
+                    if frac_error > 1.0e-10 {
+                        return Err(format!(
+                            "ERROR: unexpected difference in expected wind \
+                             mdot: {} vs {} (frac_error={frac_error:e})",
+                            w.mdot_wind_transfer, expected_wind_xfer
+                        )
+                        .into());
+                    }
+                }
+                let expected_mdot_wind =
+                    w.donor_wind_mdot * (1.0 - w.wind_xfer_fraction);
+                if expected_mdot_wind != 0.0 {
+                    let frac_error = ((w.mdot_system_wind_donor
+                        - expected_mdot_wind)
+                        / expected_mdot_wind)
+                        .abs();
+                    if frac_error > 1.0e-10 {
+                        return Err(format!(
+                            "ERROR: calculation of mass leaving system from \
+                             vicinity of donor failed: {} vs {} \
+                             (frac_error={frac_error:e})",
+                            w.mdot_system_wind_donor, expected_mdot_wind
+                        )
+                        .into());
+                    }
+                }
+            }
+        }
         if let Some(why) = term {
             outcome = "terminated";
             reason = Some(why);
@@ -1305,6 +1423,17 @@ pub fn run_from_inlist(
         }
     }
 
+    if check_wind_edd {
+        if tested_super_edd && tested_sub_edd {
+            println!("Properly tested sub and super Eddington phases");
+        } else {
+            println!(
+                "System did not have both sub and super Eddington phases \
+                 (super={tested_super_edd}, sub={tested_sub_edd})"
+            );
+        }
+    }
+
     let analytic_err = step_sep_err(
         drv.state.age,
         drv.state.separation,
@@ -1331,7 +1460,7 @@ pub fn run_from_inlist(
         final_masses_msun: [drv.state.m[0] / MSUN, drv.state.m[1] / MSUN],
         final_rl_gaps: drv.state.rl_relative_gap,
     };
-    fs::write(opts.out_dir.join("binary_history.tsv"), &tsv)?;
+    drop(hist_file);
     write_summary_json(
         &opts.out_dir.join("summary.json"),
         opts,
@@ -1339,6 +1468,14 @@ pub fn run_from_inlist(
         analytic_err,
     )?;
     Ok((summary, analytic_err, mesa_err))
+}
+
+fn binary_trace_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        std::env::var("BINARY_TRACE")
+            .is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+    })
 }
 
 /// CLI entry point for `binary_run`.
