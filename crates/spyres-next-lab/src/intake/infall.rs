@@ -22,8 +22,13 @@ use super::table::Values;
 use super::Class;
 
 /// The settings classed here.
-pub(crate) const KEYS: &[&str] =
-    &["fe_core_infall_mass", "report_max_infall_inside_fe_core"];
+pub(crate) const KEYS: &[&str] = &[
+    "fe_core_infall_mass",
+    "report_max_infall_inside_fe_core",
+    "he_core_boundary_h1_fraction",
+    "co_core_boundary_he4_fraction",
+    "fe_core_boundary_si28_fraction",
+];
 
 const REPORT: &str = "the value fe_core_infall_limit tests";
 
@@ -62,6 +67,32 @@ pub(crate) fn classify(
                 } else {
                     "anywhere"
                 }
+            ))
+        }
+        ("he_core_boundary_h1_fraction", Some(ControlValue::Float(f)))
+            if f.is_finite() =>
+        {
+            cfg.report.he_core_boundary_h1_fraction = f;
+            Class::Honoured(format!(
+                "he_core_mass boundary h1 fraction = {f} (report.f90:1145-1160)"
+            ))
+        }
+        ("co_core_boundary_he4_fraction", Some(ControlValue::Float(f)))
+            if f.is_finite() =>
+        {
+            cfg.report.co_core_boundary_he4_fraction = f;
+            Class::Honoured(format!(
+                "co_core_mass boundary he4 fraction = {f} \
+                 (report.f90:1120-1140)"
+            ))
+        }
+        ("fe_core_boundary_si28_fraction", Some(ControlValue::Float(f)))
+            if f.is_finite() =>
+        {
+            cfg.report.fe_core_boundary_si28_fraction = f;
+            Class::Honoured(format!(
+                "fe_core_mass boundary si28 fraction = {f} \
+                 (report.f90:1100-1120)"
             ))
         }
         (n, x) => Class::Refused {

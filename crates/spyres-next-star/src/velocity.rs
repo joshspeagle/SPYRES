@@ -98,6 +98,82 @@ pub fn acceleration_term<R: Real>(
     acceleration(eliminated(r, r0, dt), v0, dt, (r, dm_bar))
 }
 
+/// Face-velocity drag settings (`controls.defaults:8479-8510`).
+///
+/// Inactive when `coefficient <= 0.0`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DragConfig {
+    /// Fractional velocity damping per step (`drag_coefficient`, default
+    /// `0.0`).
+    pub coefficient: f64,
+    /// Minimum relative mass coordinate `q` for drag (`min_q_for_drag`,
+    /// default `0.0`).
+    pub min_q: f64,
+    /// Whether drag work heats the energy equation (`use_drag_energy`,
+    /// default `true`).
+    pub use_energy: bool,
+}
+
+impl Default for DragConfig {
+    fn default() -> Self {
+        Self {
+            coefficient: 0.0,
+            min_q: 0.0,
+            use_energy: true,
+        }
+    }
+}
+
+impl DragConfig {
+    /// Returns `true` when drag is enabled (`coefficient > 0.0`).
+    #[must_use]
+    pub fn active(self) -> bool {
+        self.coefficient > 0.0
+    }
+}
+
+/// Specific drag deceleration `drag_coefficient * v / dt` (`cm s^-2`) added
+/// to `(v - v0) / dt` in the momentum row (`hydro_momentum.f90:424-428, 440`),
+/// zero unless `drag.active() && q > drag.min_q`.
+#[inline]
+pub fn drag_decel<R: Real>(v: R, q: f64, dt: f64, drag: DragConfig) -> R {
+    if drag.active() && q > drag.min_q {
+        R::cst(drag.coefficient) * v / R::cst(dt)
+    } else {
+        R::cst(0.0)
+    }
+}
+
+/// Specific drag dissipation heating rate `FdotV_drag_energy`
+/// (`erg g^-1 s^-1`) for a cell with outer/inner face velocities
+/// `(v_out, v_in)` and relative mass coordinates `(q_out, q_in)`
+/// (`hydro_energy.f90:281-304`): `0.5 * v_j * (drag_coefficient * v_j / dt)`
+/// for each face `j` with `q_j > min_q_for_drag`. Zero at the innermost cell
+/// (`!has_inner`) or when `!drag.active() || !drag.use_energy`.
+#[inline]
+pub fn drag_energy<R: Real>(
+    (v_out, q_out): (R, f64),
+    (v_in, q_in): (R, f64),
+    has_inner: bool,
+    dt: f64,
+    drag: DragConfig,
+) -> R {
+    let c = R::cst;
+    if !has_inner || !drag.active() || !drag.use_energy {
+        return c(0.0);
+    }
+    let mut heat = c(0.0);
+    if q_out > drag.min_q {
+        let f_out = c(drag.coefficient) * v_out / c(dt);
+        heat = heat + c(0.5) * v_out * f_out;
+    }
+    if q_in > drag.min_q {
+        let f_in = c(drag.coefficient) * v_in / c(dt);
+        heat = heat + c(0.5) * v_in * f_in;
+    }
+    heat
+}
+
 /// [`acceleration_term`] from the face's end velocity `v` (cm s^-1): `(v -
 /// v0) / dt dm_bar / (4 pi r^2)` at radius `r` (cm).
 #[inline]
@@ -107,8 +183,21 @@ pub fn acceleration<R: Real>(
     dt: f64,
     (r, dm_bar): (R, f64),
 ) -> R {
+    acceleration_with_drag(v, v0, R::cst(0.0), dt, (r, dm_bar))
+}
+
+/// [`acceleration`] including specific drag deceleration `a_drag`
+/// (`cm s^-2`, [`drag_decel`]): `((v - v0) / dt + a_drag) dm_bar / (4 pi r^2)`.
+#[inline]
+pub fn acceleration_with_drag<R: Real>(
+    v: R,
+    v0: f64,
+    a_drag: R,
+    dt: f64,
+    (r, dm_bar): (R, f64),
+) -> R {
     let c = R::cst;
-    let a = (v - c(v0)) / c(dt);
+    let a = (v - c(v0)) / c(dt) + a_drag;
     a * c(dm_bar / FOUR_PI) / (r * r)
 }
 
@@ -315,8 +404,13 @@ fn face_intervals(dm: &[f64]) -> (Vec<f64>, Vec<f64>) {
 
 #[cfg(test)]
 mod tests {
-    use super::apply_v_flag;
+    use super::{
+        acceleration_with_drag, apply_v_flag, drag_decel, drag_energy,
+        DragConfig, FOUR_PI,
+    };
+    use crate::dual::Dual;
     use spyres_next_engine::state::{InnerBoundary, SpeciesMajor, State};
+    use spyres_next_num::{Exact, Real};
 
     fn state(vel: Option<Vec<f64>>) -> State {
         State {
@@ -356,5 +450,67 @@ mod tests {
             apply_v_flag(want, &mut s);
             assert_eq!(s.vel, after, "{want:?}");
         }
+    }
+
+    #[test]
+    fn drag_accel_jacobian_and_energy_match_closed_form() {
+        let drag = DragConfig {
+            coefficient: 0.9,
+            min_q: 0.8,
+            use_energy: true,
+        };
+        let dt = 25.0_f64;
+        let r = 1.0e11_f64;
+        let dm_bar = 4.0e28_f64;
+        let v0 = -1.5e6_f64;
+        let v_val = 3.0e6_f64;
+
+        // Dual seed on v (`d/dv = 1`).
+        let v = Dual::<Exact, 1>::var(v_val, 0);
+        let a_drag = drag_decel(v, 0.85, dt, drag);
+        let want_d = drag.coefficient * v_val / dt;
+        let want_dd_dv = drag.coefficient / dt;
+        assert!((a_drag.v - want_d).abs() / want_d <= 1.0e-12);
+        assert!((a_drag.d[0] - want_dd_dv).abs() / want_dd_dv <= 1.0e-12);
+
+        let acc =
+            acceleration_with_drag(v, v0, a_drag, dt, (Dual::cst(r), dm_bar));
+        let geom = dm_bar / (FOUR_PI * r * r);
+        let want_acc = ((v_val - v0) / dt + want_d) * geom;
+        let want_dacc_dv = ((1.0 + drag.coefficient) / dt) * geom;
+        assert!((acc.v - want_acc).abs() / want_acc.abs() <= 1.0e-12);
+        assert!(
+            (acc.d[0] - want_dacc_dv).abs() / want_dacc_dv.abs() <= 1.0e-12
+        );
+
+        // `q <= min_q` disables drag cleanly.
+        let a_off = drag_decel(v, 0.8, dt, drag);
+        assert_eq!(a_off.v, 0.0);
+        assert_eq!(a_off.d[0], 0.0);
+
+        // Energy dissipation: both faces active, one face active, inner cell,
+        // and `use_energy = false`.
+        let v_in = Dual::<Exact, 1>::cst(-2.0e6);
+        let e_both = drag_energy((v, 0.9), (v_in, 0.85), true, dt, drag);
+        let want_both = 0.5 * drag.coefficient / dt * (v_val * v_val + 4.0e12);
+        let want_de_dv = drag.coefficient * v_val / dt;
+        assert!((e_both.v - want_both).abs() / want_both <= 1.0e-12);
+        assert!((e_both.d[0] - want_de_dv).abs() / want_de_dv <= 1.0e-12);
+
+        let e_one = drag_energy((v, 0.9), (v_in, 0.8), true, dt, drag);
+        let want_one = 0.5 * drag.coefficient / dt * (v_val * v_val);
+        assert!((e_one.v - want_one).abs() / want_one <= 1.0e-12);
+
+        let e_center = drag_energy((v, 0.9), (v_in, 0.85), false, dt, drag);
+        assert_eq!(e_center.v, 0.0);
+
+        let no_e = DragConfig {
+            use_energy: false,
+            ..drag
+        };
+        assert_eq!(drag_energy((v, 0.9), (v_in, 0.85), true, dt, no_e).v, 0.0);
+        let off = DragConfig::default();
+        assert_eq!(drag_decel(v, 0.99, dt, off).v, 0.0);
+        assert_eq!(drag_energy((v, 0.99), (v_in, 0.95), true, dt, off).v, 0.0);
     }
 }

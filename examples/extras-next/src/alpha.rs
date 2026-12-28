@@ -28,6 +28,8 @@ pub struct HydrogenAlpha {
     pub alpha_other: f64,
     /// `H_limit = x_ctrl(23)`.
     pub h_limit: f64,
+    /// Custom mass-change gate (`x_logical_ctrl(1)` in `inlist_remove`).
+    pub custom_mass_change: bool,
     /// The case's declaration (12M, 20M, or `split_burn_big_net`).
     decl: &'static Declaration,
 }
@@ -39,7 +41,8 @@ impl HydrogenAlpha {
     pub fn for_case(case: &str, x: [f64; 3]) -> Option<Self> {
         let decl = match case {
             "12M_pre_ms_to_core_collapse" => &CC_12M,
-            "20M_pre_ms_to_core_collapse" => &CC_20M,
+            "20M_pre_ms_to_core_collapse" | "zams_to_cc_80" => &CC_20M,
+            "make_pre_ccsn_13bvn" => &PRE_CCSN_13BVN,
             "split_burn_big_net" => &SPLIT_BURN_BIG_NET,
             _ => return None,
         };
@@ -47,8 +50,17 @@ impl HydrogenAlpha {
             alpha_h: x[0],
             alpha_other: x[1],
             h_limit: x[2],
+            custom_mass_change: false,
             decl,
         })
+    }
+
+    /// Sets whether the case requests custom mass change
+    /// (`x_logical_ctrl(1)`).
+    #[must_use]
+    pub fn with_custom_mass_change(mut self, enabled: bool) -> Self {
+        self.custom_mass_change = enabled;
+        self
     }
 
     /// The alpha of each face (surface first) from the hydrogen
@@ -91,6 +103,21 @@ impl StarHooks for HydrogenAlpha {
             let (x, h1) = (&v.state.x, v.species.h1);
             Ok(rule.alpha(v.state.n_zones(), |k| x.get(h1, k)))
         }))
+    }
+
+    fn finish_step(
+        &mut self,
+        _view: &spyres_next_star::hooks::FinishView<'_>,
+        _stopping: bool,
+    ) -> Result<spyres_next_star::hooks::StepAction, String> {
+        if self.custom_mass_change {
+            return Err(
+                "custom mass_change (x_logical_ctrl(1) = .true.) is not \
+                 implemented"
+                    .to_owned(),
+            );
+        }
+        Ok(spyres_next_star::hooks::StepAction::Continue)
     }
 }
 
@@ -228,5 +255,54 @@ const SPLIT_BURN_BIG_NET: Declaration = Declaration {
         "part 1's testhub value total_burn_solver_steps = \
          sum(burn_num_iters) (src/run_star_extras.f90:126-132)",
         "profile column zbar_div_abar (src/run_star_extras.f90:175-204)",
+    ],
+};
+
+const PRE_CCSN_13BVN_CONTROLS: &[ControlDecl] = &[
+    decl(
+        "x_ctrl(21)",
+        ControlUse::Hook("alpha_mlt"),
+        "src/run_star_extras.f90:69",
+    ),
+    decl(
+        "x_ctrl(22)",
+        ControlUse::Hook("alpha_mlt"),
+        "src/run_star_extras.f90:70",
+    ),
+    decl(
+        "x_ctrl(23)",
+        ControlUse::Hook("alpha_mlt"),
+        "src/run_star_extras.f90:71",
+    ),
+    // Used via parameter alias `I_INLIST_PART = 1` (`:31, 261, 278`) only in
+    // `extras_photo_read/write` (photo checkpoints are not written).
+    decl("x_integer_ctrl(1)", ControlUse::Unread, ""),
+    // Custom `mass_change` for envelope removal (`inlist_remove`); inactive
+    // no-op when `.false.` (e.g. `inlist_to_cc`), explicit `Err` when `.true.`.
+    decl(
+        "x_logical_ctrl(1)",
+        ControlUse::Hook("finish_step"),
+        "src/run_star_extras.f90:238",
+    ),
+];
+
+const PRE_CCSN_13BVN_OTHER: &[OtherDecl] = &[OtherDecl {
+    name: "use_other_alpha_mlt",
+    usage: OtherUse::Hook("alpha_mlt"),
+    reads: "src/run_star_extras.f90:53, 58-88",
+}];
+
+const PRE_CCSN_13BVN: Declaration = Declaration {
+    extras_sha256:
+        "87deec70d4a48bfce78d2d5dcff0f76bc8572778f93071227571599d27975481",
+    controls: PRE_CCSN_13BVN_CONTROLS,
+    redo_or_retry: &[],
+    redo: &[],
+    other_hooks: PRE_CCSN_13BVN_OTHER,
+    not_written: &[
+        "history column log_total_drag_energy \
+         (src/run_star_extras.f90:136-162)",
+        "profile columns zbar_div_abar, dvdt_drag, FdotV_drag_energy \
+         (src/run_star_extras.f90:173-204)",
     ],
 };

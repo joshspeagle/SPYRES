@@ -794,15 +794,30 @@ pub(crate) fn for_case(
         )),
         "12M_pre_ms_to_core_collapse"
         | "20M_pre_ms_to_core_collapse"
-        | "split_burn_big_net" => crate::alpha::HydrogenAlpha::for_case(
-            case,
-            [
-                real(values, "x_ctrl(21)")?,
-                real(values, "x_ctrl(22)")?,
-                real(values, "x_ctrl(23)")?,
-            ],
-        )
-        .map(|h| Box::new(h) as Box<dyn StarHooks>),
+        | "zams_to_cc_80"
+        | "make_pre_ccsn_13bvn"
+        | "split_burn_big_net" => {
+            let custom_mdot = if case == "make_pre_ccsn_13bvn" {
+                match values.value("x_logical_ctrl(1)") {
+                    Some(_) => logical(values, "x_logical_ctrl(1)")?,
+                    None => false,
+                }
+            } else {
+                false
+            };
+            crate::alpha::HydrogenAlpha::for_case(
+                case,
+                [
+                    real(values, "x_ctrl(21)")?,
+                    real(values, "x_ctrl(22)")?,
+                    real(values, "x_ctrl(23)")?,
+                ],
+            )
+            .map(|h| {
+                Box::new(h.with_custom_mass_change(custom_mdot))
+                    as Box<dyn StarHooks>
+            })
+        }
         "make_o_ne_wd" => Some(Box::new(InertPartStop {
             part: int(values, "x_integer_ctrl(1)")?,
         })),
