@@ -1021,6 +1021,7 @@ fn run_rsp(
     rsp: &crate::intake::start::RspSpec,
     case: &crate::intake::CaseConfig,
     hooks: Option<&dyn StarHooks>,
+    inlist_dir: Option<&Path>,
     out: &Path,
     arg_max_steps: u64,
     t_main: std::time::Instant,
@@ -1029,7 +1030,6 @@ fn run_rsp(
     use spyres_next_rsp::driver::RspRunner;
     use spyres_next_rsp::micro::RspMicro;
     use spyres_next_rsp::mod_io::read_rsp_mod;
-    use spyres_next_rsp::params::cepheid_chem_ids;
     use spyres_next_star::consts::{L_SUN, R_SUN};
     use std::fmt::Write as _;
     use std::sync::Arc;
@@ -1058,11 +1058,26 @@ fn run_rsp(
     std::fs::create_dir_all(out.join("LOGS"))?;
     let (mut runner, net_name) = match &rsp.start_mode {
         RspStartMode::Create => {
-            let chem_ids = cepheid_chem_ids()?;
+            let species = spyres_next_micro::species_of_net_in_dir(
+                &rsp.net_name,
+                inlist_dir,
+            )?;
+            let cat = spyres_chem::NuclideCatalog::builtin_ref();
+            let mut chem_ids = Vec::with_capacity(species.len());
+            for sp in &species {
+                let cid = cat.get_nuclide_index(&sp.name).ok_or_else(|| {
+                    format!(
+                        "network '{}': unknown isotope '{}'",
+                        rsp.net_name, sp.name
+                    )
+                })?;
+                chem_ids.push(cid);
+            }
+            chem_ids.sort_unstable();
             let micro = Arc::new(RspMicro::new(chem_ids, &rsp.params)?);
             (
                 RspRunner::with_shared_micro(rsp.params.clone(), micro)?,
-                "o18_and_ne22.net".to_owned(),
+                rsp.net_name.clone(),
             )
         }
         RspStartMode::Load(path) => {
@@ -1351,6 +1366,7 @@ pub fn run_with(
                 &rsp,
                 c,
                 hooks.as_deref(),
+                inlist_dir,
                 out,
                 arg_max_steps,
                 t_main,

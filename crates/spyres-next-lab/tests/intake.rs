@@ -2071,7 +2071,9 @@ fn rsp_load_mode_classifies_controls_and_detects_rsp_mod_bit() {
                  set_initial_cumulative_energy_error = .true.\n  \
                  new_cumulative_energy_error = 2.0d-9\n/\n\
                  &eos\n/\n&kap\n  Zbase = 0.007\n/\n\
-                 &controls\n  RSP_mass = 4.165d0\n/\n",
+                 &controls\n  RSP_mass = 4.165d0\n  \
+                 RSP_Teff = 6050d0\n  RSP_L = 1438.8d0\n  \
+                 RSP_X = 0.73d0\n  RSP_Z = 0.007d0\n/\n",
             ),
         ],
     );
@@ -2178,7 +2180,9 @@ fn rsp_save_model_when_terminate_without_filename_is_rejected() {
             "&star_job\n  create_RSP_model = .true.\n  \
              save_model_when_terminate = .true.\n/\n\
              &eos\n/\n&kap\n  Zbase = 0.007\n/\n\
-             &controls\n  RSP_mass = 4.165d0\n/\n",
+             &controls\n  RSP_mass = 4.165d0\n  \
+             RSP_Teff = 6050d0\n  RSP_L = 1438.8d0\n  \
+             RSP_X = 0.73d0\n  RSP_Z = 0.007d0\n/\n",
         )],
     );
     let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
@@ -2190,15 +2194,292 @@ fn rsp_save_model_when_terminate_without_filename_is_rejected() {
         c.report.refused_keys()
     );
     let dir = s.path("head").parent().unwrap().to_path_buf();
-    let err = spyres_next_lab::intake::start::parse_rsp_start(
-        &c.report,
-        Some(&dir),
-    )
-    .unwrap_err();
+    let err =
+        spyres_next_lab::intake::start::parse_rsp_start(&c.report, Some(&dir))
+            .unwrap_err();
     assert!(
         err.contains("save_model_filename"),
         "expected save_model_filename in error: {err}"
     );
+}
+
+#[test]
+fn rsp_parse_tracks_every_param_and_turb_source_exhaustively() {
+    use spyres_next_lab::intake::start::{
+        assert_rsp_param_sources_exhaustive, RspParamSources, RspTurbSources,
+        RspValueSource,
+    };
+    use spyres_next_rsp::params::{RspParams, TurbParams};
+
+    let s = Scratch::new(
+        "rsp_sources",
+        &[(
+            "head",
+            "&star_job\n  create_RSP_model = .true.\n  \
+             initial_zfracs = 6\n  \
+             change_initial_net = .true.\n  \
+             new_net_name = 'basic.net'\n/\n\
+             &eos\n/\n&kap\n  Zbase = 0.008\n  \
+             kap_file_prefix = 'a09'\n/\n\
+             &controls\n  RSP_mass = 5.0d0\n  \
+             RSP_Teff = 5900d0\n  RSP_L = 1800d0\n  \
+             RSP_X = 0.72d0\n  RSP_Z = 0.008d0\n  \
+             RSP_alfam = 0.5d0\n  RSP_nmodes = 4\n/\n",
+        )],
+    );
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    let dir = s.path("head").parent().unwrap().to_path_buf();
+    let spec = spyres_next_lab::intake::start::parse_rsp_start(
+        &c.report,
+        Some(&dir),
+    )
+    .unwrap()
+    .expect("rsp spec");
+    assert_rsp_param_sources_exhaustive(&spec.params, &spec.sources);
+    let defs = RspParams::mesa_defaults();
+
+    // Destructure every field to ensure compile-time exhaustiveness.
+    let RspParamSources {
+        net_name,
+        mass,
+        teff,
+        lum,
+        x,
+        z,
+        zbase,
+        initial_zfracs,
+        initial_he3,
+        initial_dump_missing_heaviest,
+        nz,
+        nz_outer,
+        t_anchor,
+        t_inner,
+        dq_1_factor,
+        max_outer_dm_tries,
+        max_inner_scale_tries,
+        t_anchor_tolerance,
+        t_inner_tolerance,
+        relax_initial_model,
+        relax_alfap_before_alfat,
+        relax_max_tries,
+        relax_dm_tolerance,
+        relax_adjust_inner_mass_distribution,
+        kick_vsurf_km_per_sec,
+        fraction_1st_overtone,
+        fraction_2nd_overtone,
+        avel,
+        arnd,
+        nmodes,
+        mode_for_setting_periodlin,
+        default_periodlin,
+        target_steps_per_cycle,
+        grekm_avg_abs_frac_new,
+        initial_dt_factor,
+        v_div_cs_threshold_for_dt_limit,
+        max_dt_times_min_dr_div_cs,
+        max_dt_times_min_rad_diff_time,
+        max_dt,
+        max_timestep_factor,
+        use_prad_for_psurf,
+        use_atm_grey_with_kap_for_psurf,
+        tau_surf_for_atm_grey_with_kap,
+        fixed_psurf,
+        psurf,
+        set_psurf_to_multiple_of_initial_p1,
+        surface_tau,
+        tol_max_corr,
+        max_iters_per_try,
+        max_retries_per_step,
+        do_check_omega,
+        min_deltar_for_periods,
+        max_num_periods,
+        kap_density_factor,
+        opacity_factor,
+        min_logt_for_opacity_factor_off,
+        min_logt_for_opacity_factor_on,
+        max_logt_for_opacity_factor_on,
+        max_logt_for_opacity_factor_off,
+        kap_option,
+        kap_co_option,
+        kap_low_t_option,
+        turb,
+    } = spec.sources;
+    let RspTurbSources {
+        alfa,
+        alfac,
+        alfas,
+        alfad,
+        alfap,
+        alfat,
+        alfam,
+        gammar,
+        cq,
+        zsh,
+        efl0,
+        theta,
+        thetat,
+        thetae,
+        thetaq,
+        thetau,
+        wtr,
+        wtc,
+        wtt,
+        gam,
+        nz_div_ibotom,
+        min_tau_for_turbulent_flux,
+    } = turb;
+
+    // Explicitly set in inlist -> `Inlist` + parsed value.
+    assert_eq!(net_name, RspValueSource::Inlist);
+    assert_eq!(spec.net_name, "basic.net");
+    assert_eq!(mass, RspValueSource::Inlist);
+    assert_eq!(spec.params.mass, 5.0);
+    assert_eq!(teff, RspValueSource::Inlist);
+    assert_eq!(spec.params.teff, 5900.0);
+    assert_eq!(lum, RspValueSource::Inlist);
+    assert_eq!(spec.params.lum, 1800.0);
+    assert_eq!(x, RspValueSource::Inlist);
+    assert_eq!(spec.params.x, 0.72);
+    assert_eq!(z, RspValueSource::Inlist);
+    assert_eq!(spec.params.z, 0.008);
+    assert_eq!(zbase, RspValueSource::Inlist);
+    assert_eq!(spec.params.zbase, 0.008);
+    assert_eq!(initial_zfracs, RspValueSource::Inlist);
+    assert_eq!(spec.params.initial_zfracs, 6);
+    assert_eq!(kap_option, RspValueSource::Inlist);
+    assert_eq!(nmodes, RspValueSource::Inlist);
+    assert_eq!(spec.params.nmodes, 4);
+    assert_eq!(alfam, RspValueSource::Inlist);
+    assert_eq!(spec.params.turb.alfam, 0.5);
+
+    // Omitted from inlist -> `MesaDefault` + exact `mesa_defaults()` value.
+    for s_val in [
+        initial_he3,
+        initial_dump_missing_heaviest,
+        nz,
+        nz_outer,
+        t_anchor,
+        t_inner,
+        dq_1_factor,
+        max_outer_dm_tries,
+        max_inner_scale_tries,
+        t_anchor_tolerance,
+        t_inner_tolerance,
+        relax_initial_model,
+        relax_alfap_before_alfat,
+        relax_max_tries,
+        relax_dm_tolerance,
+        relax_adjust_inner_mass_distribution,
+        kick_vsurf_km_per_sec,
+        fraction_1st_overtone,
+        fraction_2nd_overtone,
+        avel,
+        arnd,
+        mode_for_setting_periodlin,
+        default_periodlin,
+        target_steps_per_cycle,
+        grekm_avg_abs_frac_new,
+        initial_dt_factor,
+        v_div_cs_threshold_for_dt_limit,
+        max_dt_times_min_dr_div_cs,
+        max_dt_times_min_rad_diff_time,
+        max_dt,
+        max_timestep_factor,
+        use_prad_for_psurf,
+        use_atm_grey_with_kap_for_psurf,
+        tau_surf_for_atm_grey_with_kap,
+        fixed_psurf,
+        psurf,
+        set_psurf_to_multiple_of_initial_p1,
+        surface_tau,
+        tol_max_corr,
+        max_iters_per_try,
+        max_retries_per_step,
+        do_check_omega,
+        min_deltar_for_periods,
+        max_num_periods,
+        kap_density_factor,
+        opacity_factor,
+        min_logt_for_opacity_factor_off,
+        min_logt_for_opacity_factor_on,
+        max_logt_for_opacity_factor_on,
+        max_logt_for_opacity_factor_off,
+        kap_co_option,
+        kap_low_t_option,
+        alfa,
+        alfac,
+        alfas,
+        alfad,
+        alfap,
+        alfat,
+        gammar,
+        cq,
+        zsh,
+        efl0,
+        theta,
+        thetat,
+        thetae,
+        thetaq,
+        thetau,
+        wtr,
+        wtc,
+        wtt,
+        gam,
+        nz_div_ibotom,
+        min_tau_for_turbulent_flux,
+    ] {
+        assert_eq!(s_val, RspValueSource::MesaDefault);
+    }
+    assert_eq!(spec.params.nz, defs.nz);
+    assert_eq!(
+        spec.params.min_deltar_for_periods,
+        defs.min_deltar_for_periods
+    );
+    assert_eq!(spec.params.kap_co_option, defs.kap_co_option);
+    assert_eq!(spec.params.kap_low_t_option, defs.kap_low_t_option);
+    assert_eq!(spec.params.turb.alfa, TurbParams::default().alfa);
+}
+
+#[test]
+fn rsp_create_missing_required_settings_returns_err() {
+    let required = [
+        ("RSP_mass", "RSP_mass = 4.165d0\n", "controls"),
+        ("RSP_Teff", "RSP_Teff = 6050d0\n", "controls"),
+        ("RSP_L", "RSP_L = 1438.8d0\n", "controls"),
+        ("RSP_X", "RSP_X = 0.73d0\n", "controls"),
+        ("RSP_Z", "RSP_Z = 0.007d0\n", "controls"),
+        ("Zbase", "Zbase = 0.007d0\n", "kap"),
+    ];
+    for (missing_name, _, _) in required {
+        let mut kap = String::new();
+        let mut ctrl = String::new();
+        for (name, line, group) in required {
+            if name == missing_name {
+                continue;
+            }
+            if group == "kap" {
+                kap.push_str(line);
+            } else {
+                ctrl.push_str(line);
+            }
+        }
+        let text = format!(
+            "&star_job\n  create_RSP_model = .true.\n/\n\
+             &eos\n/\n&kap\n{kap}/\n&controls\n{ctrl}/\n"
+        );
+        let s = Scratch::new("rsp_missing_req", &[("head", &text)]);
+        let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+        let dir = s.path("head").parent().unwrap().to_path_buf();
+        let err = spyres_next_lab::intake::start::parse_rsp_start(
+            &c.report,
+            Some(&dir),
+        )
+        .unwrap_err();
+        assert!(
+            err.contains(missing_name),
+            "missing {missing_name}: err={err}"
+        );
+    }
 }
 
 #[test]

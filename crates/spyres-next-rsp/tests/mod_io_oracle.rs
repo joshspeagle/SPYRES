@@ -6,6 +6,8 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+mod common;
+
 use spyres_next_rsp::driver::RspRunner;
 use spyres_next_rsp::micro::RspMicro;
 use spyres_next_rsp::mod_io::{
@@ -29,7 +31,7 @@ fn assert_rel(label: &str, got: f64, want: f64, tol: f64) {
 
 #[test]
 fn rsp_mod_round_trip_preserves_scalars_and_zones() {
-    let mut runner = RspRunner::cepheid_default().expect("runner");
+    let mut runner = common::cepheid_runner();
     for _ in 0..5 {
         let _ = runner.step().expect("step");
     }
@@ -108,7 +110,7 @@ fn rsp_from_mod_restart_matches_continuous_evolution() {
     // `.mod` omits `L_start`, `min_dr_div_cs`, and `w` sign, so a restarted run
     // diverges slightly from continuous evolution over the first steps while
     // preserving the physical envelope state closely.
-    let mut cont = RspRunner::cepheid_default().expect("continuous runner");
+    let mut cont = common::cepheid_runner();
     for _ in 0..50 {
         let _ = cont.step().expect("step 0..50");
     }
@@ -121,7 +123,7 @@ fn rsp_from_mod_restart_matches_continuous_evolution() {
     let micro = cont.shared_micro();
     let restart_params = RspParams {
         initial_dt_factor: 1.0,
-        ..RspParams::cepheid_default()
+        ..common::cepheid_params()
     };
     let mut restarted = RspRunner::from_mod(
         restart_params,
@@ -183,7 +185,7 @@ fn is_rsp_mod_file_distinguishes_rsp_star_and_missing() {
 
 #[test]
 fn rsp_from_mod_adopts_file_composition_and_rejects_mismatch() {
-    let mut cont = RspRunner::cepheid_default().expect("continuous runner");
+    let mut cont = common::cepheid_runner();
     for _ in 0..5 {
         let _ = cont.step().expect("step 0..5");
     }
@@ -194,7 +196,7 @@ fn rsp_from_mod_adopts_file_composition_and_rejects_mismatch() {
     let _ = fs::remove_file(&orig_path);
 
     let orig_micro = cont.shared_micro();
-    let params = RspParams::cepheid_default();
+    let params = common::cepheid_params();
     let base_runner = RspRunner::from_mod(
         params.clone(),
         Arc::clone(&orig_micro),

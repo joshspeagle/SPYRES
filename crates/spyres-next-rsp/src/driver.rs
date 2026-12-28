@@ -108,16 +108,6 @@ impl RspRunner {
         })
     }
 
-    /// Builds a runner using MESA `26.4.1` `rsp_Cepheid` defaults.
-    ///
-    /// # Errors
-    /// Propagates microphysics initialization or [`Self::new`] errors.
-    pub fn cepheid_default() -> Result<Self, EnvelopeError> {
-        let params = RspParams::cepheid_default();
-        let micro = RspMicro::cepheid_default()?;
-        Self::new(params, micro)
-    }
-
     /// Validates that `micro`'s composition matches `mod_data`'s species and
     /// mass fractions within `1e-10`.
     fn validate_mod_micro(

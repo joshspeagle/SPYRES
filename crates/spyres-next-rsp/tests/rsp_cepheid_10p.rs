@@ -3,11 +3,11 @@
 //! Zero `spyres-star` imports. The full 10-period `1x` and `2x nz` benchmarks
 //! live in `examples/rsp_cepheid_10p.rs`.
 
-use spyres_next_rsp::driver::RspRunner;
+mod common;
 
 #[test]
 fn rsp_cepheid_20_steps_conserves_energy_and_evolves_cleanly() {
-    let mut runner = RspRunner::cepheid_default().expect("runner init");
+    let mut runner = common::cepheid_runner();
     let mut last_rep = None;
     for _ in 0..20 {
         let rep = runner.step().expect("hyd step");

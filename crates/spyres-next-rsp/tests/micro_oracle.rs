@@ -6,9 +6,10 @@
 use spyres_const::LN10;
 use spyres_eos::{eos_dt_get_t, I_LN_E};
 use spyres_kap::{KapCoOption, KapLowTOption, KapOption};
+mod common;
+
 use spyres_next_eos::FastEos;
 use spyres_next_rsp::micro::RspMicro;
-use spyres_next_rsp::params::{cepheid_chem_ids, RspParams};
 use spyres_star::rsp::eos_kap::{
     eval1_gamma_pt_get_rho, eval1_mesa_rho_given_pt, eval1_mesa_t_given_dp,
     eval_mesa_eos_and_kap, RspChemCache,
@@ -66,10 +67,10 @@ fn frozen_cepheid_setup() -> (StarModel, RspChemCache) {
 #[test]
 fn cepheid_composition_matches_frozen_rsp_chem_cache() {
     let (model, frozen) = frozen_cepheid_setup();
-    let ids = cepheid_chem_ids().expect("cepheid_chem_ids");
+    let ids = common::cepheid_chem_ids();
     assert_eq!(ids, model.chem_id);
 
-    let micro = RspMicro::cepheid_default().expect("RspMicro::cepheid_default");
+    let micro = common::cepheid_micro();
     let c = micro.composition();
     assert_eq!(c.chem_id, frozen.chem_id);
     for (j, (&got, &want)) in c.xa.iter().zip(frozen.xa.iter()).enumerate() {
@@ -87,7 +88,7 @@ fn cepheid_composition_matches_frozen_rsp_chem_cache() {
 #[test]
 fn eval_rho_t_matches_frozen_across_cepheid_envelope() {
     let (mut model, chem) = frozen_cepheid_setup();
-    let micro = RspMicro::cepheid_default().expect("RspMicro::cepheid_default");
+    let micro = common::cepheid_micro();
 
     // Representative Cepheid envelope: surface/photosphere, H/He ionization
     // zones, mid envelope, and deep envelope near T_inner = 2e6 K.
@@ -176,8 +177,8 @@ fn eval_rho_t_matches_frozen_across_cepheid_envelope() {
 #[test]
 fn inversions_match_frozen_eos_inv() {
     let (mut model, chem) = frozen_cepheid_setup();
-    let params = RspParams::cepheid_default();
-    let ids = cepheid_chem_ids().expect("cepheid_chem_ids");
+    let params = common::cepheid_params();
+    let ids = common::cepheid_chem_ids();
     let micro = RspMicro::new(ids, &params).expect("RspMicro::new");
     let ht = FastEos::ht().expect("helm table");
 

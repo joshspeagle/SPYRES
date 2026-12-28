@@ -26,7 +26,7 @@ use spyres_kap::KapConfig;
 use spyres_next_eos::{FastEos, ZoneEos};
 use spyres_next_kap::fast::{FastKap, Routes, Thermo};
 
-use crate::params::{cepheid_chem_ids, RspParams};
+use crate::params::RspParams;
 
 /// Errors returned by [`RspComposition`] and [`RspMicro`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -402,18 +402,6 @@ impl RspMicro {
             max_logt_on: params.max_logt_for_opacity_factor_on,
             max_logt_off: params.max_logt_for_opacity_factor_off,
         })
-    }
-
-    /// Constructs [`RspMicro`] configured for `rsp_Cepheid` (`o18_and_ne22.net`,
-    /// `initial_zfracs = 6`, `X = 0.73`, `Z = 0.007`, `a09` / `lowT_fa05_a09p` /
-    /// `a09_co`, `Zbase = 0.007`).
-    ///
-    /// # Errors
-    /// Returns [`RspMicroError`] if catalog lookup or provider setup fails.
-    pub fn cepheid_default() -> Result<Self, RspMicroError> {
-        let chem_id =
-            cepheid_chem_ids().map_err(RspMicroError::InvalidInput)?;
-        Self::new(chem_id, &RspParams::cepheid_default())
     }
 
     /// Returns the homogeneous envelope composition.

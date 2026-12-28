@@ -2,11 +2,12 @@
 //! Oracle tests comparing `spyres_next_rsp` (`init_hyd`, step 1, and
 //! step 10) against frozen `spyres_star::rsp` on `rsp_Cepheid` (`#2407`, M2).
 
+mod common;
+
 use spyres_next_rsp::driver::RspRunner;
 use spyres_next_rsp::envelope::{build_envelope, DerivedConsts};
 use spyres_next_rsp::hyd::{copy_results, init_hyd};
 use spyres_next_rsp::lina::LinaOutput;
-use spyres_next_rsp::micro::RspMicro;
 use spyres_next_rsp::params::RspParams;
 use spyres_next_rsp::state::{RspState, RspWorkspace};
 use spyres_star::rsp::build::build_rsp_envelope_model;
@@ -46,7 +47,7 @@ fn assert_rel_scaled_tol(
 }
 
 fn frozen_cepheid() -> spyres_star::StarModel {
-    let params = RspParams::cepheid_default();
+    let params = common::cepheid_params();
     let controls = StarControls {
         rsp_mass: params.mass,
         rsp_teff: params.teff,
@@ -225,8 +226,8 @@ fn assert_state_matches_tol(
 
 #[test]
 fn init_hyd_identical_frozen_input_matches_1e10() {
-    let params = RspParams::cepheid_default();
-    let micro = RspMicro::cepheid_default().expect("micro");
+    let params = common::cepheid_params();
+    let micro = common::cepheid_micro();
     let env = build_envelope(&params, &micro).expect("envelope");
     let dc = DerivedConsts::from_params(&params, env.nz);
     let frozen = frozen_cepheid();
@@ -262,8 +263,8 @@ fn init_hyd_identical_frozen_input_matches_1e10() {
 
 #[test]
 fn steps_1_and_10_identical_frozen_input_match_1e10() {
-    let params = RspParams::cepheid_default();
-    let micro = RspMicro::cepheid_default().expect("micro");
+    let params = common::cepheid_params();
+    let micro = common::cepheid_micro();
     let env = build_envelope(&params, &micro).expect("envelope");
     let mut frozen = frozen_cepheid();
     let base = RspState::from_envelope(&env);
@@ -305,7 +306,7 @@ fn steps_1_and_10_identical_frozen_input_match_1e10() {
 
 #[test]
 fn steps_1_and_10_e2e_from_cepheid_default() {
-    let mut runner = RspRunner::cepheid_default().expect("runner");
+    let mut runner = common::cepheid_runner();
     let mut frozen = frozen_cepheid();
 
     for step in 1..=10 {

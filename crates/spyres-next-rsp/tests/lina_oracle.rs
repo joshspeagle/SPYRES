@@ -4,10 +4,10 @@
 
 use std::time::Instant;
 
+mod common;
+
 use spyres_next_rsp::envelope::{build_envelope, DerivedConsts};
 use spyres_next_rsp::lina::{apply_velocity_kick, run_lina};
-use spyres_next_rsp::micro::RspMicro;
-use spyres_next_rsp::params::RspParams;
 use spyres_next_rsp::state::{RspState, RspWorkspace, LD_ABB, NV};
 use spyres_star::rsp::build::build_rsp_envelope_model;
 use spyres_star::rsp::def::RspDerivedConsts;
@@ -55,8 +55,8 @@ fn workspace_allocates_exact_dimensions() {
 #[test]
 #[allow(clippy::too_many_lines)]
 fn lina_matches_frozen_do_lina_on_rsp_cepheid() {
-    let params = RspParams::cepheid_default();
-    let micro = RspMicro::cepheid_default().expect("micro");
+    let params = common::cepheid_params();
+    let micro = common::cepheid_micro();
     let env = build_envelope(&params, &micro).expect("envelope");
     let dc = DerivedConsts::from_params(&params, env.nz);
 
@@ -193,8 +193,8 @@ fn lina_matches_frozen_do_lina_on_rsp_cepheid() {
 #[test]
 #[allow(clippy::too_many_lines)]
 fn lina_on_identical_frozen_state_matches_do_lina() {
-    let params = RspParams::cepheid_default();
-    let micro = RspMicro::cepheid_default().expect("micro");
+    let params = common::cepheid_params();
+    let micro = common::cepheid_micro();
     let controls = StarControls {
         rsp_mass: params.mass,
         rsp_teff: params.teff,

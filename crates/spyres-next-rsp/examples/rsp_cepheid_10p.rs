@@ -11,14 +11,49 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Instant;
 
+use spyres_chem::NuclideCatalog;
+use spyres_kap::{KapCoOption, KapLowTOption, KapOption};
 use spyres_next_rsp::driver::RspRunner;
 use spyres_next_rsp::micro::RspMicro;
 use spyres_next_rsp::params::RspParams;
 
+fn cepheid_params() -> RspParams {
+    RspParams {
+        mass: 4.165,
+        teff: 6050.0,
+        lum: 1438.8,
+        x: 0.73,
+        z: 0.007,
+        zbase: 0.007,
+        initial_zfracs: 6,
+        kap_option: KapOption::A09,
+        kap_co_option: KapCoOption::A09Co,
+        kap_low_t_option: KapLowTOption::LowTFa05A09p,
+        ..RspParams::mesa_defaults()
+    }
+}
+
+fn cepheid_micro() -> Result<RspMicro, String> {
+    let cat = NuclideCatalog::builtin_ref();
+    let isos = [
+        "h1", "he3", "he4", "c12", "n14", "o16", "o18", "ne20", "ne22", "mg24",
+    ];
+    let mut ids = Vec::with_capacity(isos.len());
+    for name in isos {
+        ids.push(
+            cat.get_nuclide_index(name)
+                .ok_or_else(|| format!("isotope {name} missing"))?,
+        );
+    }
+    RspMicro::new(ids, &cepheid_params())
+        .map_err(|e| format!("micro init: {e}"))
+}
+
 fn run_1x() -> Result<(), String> {
     let t_cold = Instant::now();
-    let mut cold_runner =
-        RspRunner::cepheid_default().map_err(|e| format!("cold init: {e}"))?;
+    let cold_micro = cepheid_micro()?;
+    let mut cold_runner = RspRunner::new(cepheid_params(), cold_micro)
+        .map_err(|e| format!("cold init: {e}"))?;
     let cold_init_ms = t_cold.elapsed().as_secs_f64() * 1.0e3;
     let t_cold_ev = Instant::now();
     let cold_rep = cold_runner
@@ -28,7 +63,7 @@ fn run_1x() -> Result<(), String> {
     let cold_ms = t_cold.elapsed().as_secs_f64() * 1.0e3;
 
     let micro = cold_runner.shared_micro();
-    let params = RspParams::cepheid_default();
+    let params = cepheid_params();
     let t_warm = Instant::now();
     let mut warm_runner =
         RspRunner::with_shared_micro(params, Arc::clone(&micro))
@@ -133,11 +168,9 @@ fn run_2x_nz() -> Result<(), String> {
     let params = RspParams {
         nz: 300,
         nz_outer: 80,
-        ..RspParams::cepheid_default()
+        ..cepheid_params()
     };
-    let micro = Arc::new(
-        RspMicro::cepheid_default().map_err(|e| format!("micro init: {e}"))?,
-    );
+    let micro = Arc::new(cepheid_micro()?);
     let t0 = Instant::now();
     let mut runner = RspRunner::with_shared_micro(params, Arc::clone(&micro))
         .map_err(|e| format!("2x nz init: {e}"))?;

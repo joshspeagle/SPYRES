@@ -3307,6 +3307,7 @@ const RSP_HONOURED: &[&str] = &[
     "rsp_max_dt_times_min_rad_diff_time",
     "rsp_max_dt",
     "rsp_use_prad_for_psurf",
+    "rsp_tau_surf_for_atm_grey_with_kap",
     "rsp_fixed_psurf",
     "rsp_psurf",
     "rsp_set_psurf_to_multiple_of_initial_p1",
