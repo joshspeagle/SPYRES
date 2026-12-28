@@ -428,13 +428,7 @@
       ]
     }
   ],
-  "open_pull_requests": [
-    {
-      "number": 2391,
-      "title": "Departure rows for #2384, #2386 and #2387",
-      "draft": false
-    }
-  ],
+  "open_pull_requests": [],
   "deferred_169": [
     {
       "number": 175,
@@ -3785,6 +3779,118 @@
       "title": "[Deferred bug] the superadiabaticity reduction uses species 1 for central hydrogen",
       "state": "open",
       "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2393,
+      "title": "[Deferred enhancement] create_initial_model: search in ln Pc and ln S with full Newton steps",
+      "state": "open",
+      "kind": "enhancement",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2394,
+      "title": "[Deferred bug] Spruit-Tayler time smoothing: the growth limit has the wrong units and the decay follows the time step",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2395,
+      "title": "[Deferred bug] Skye chooses its solid free energy far from melting, where it is extrapolated",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2397,
+      "title": "[Deferred bug] relax_core changes the cell masses after their volumes are fixed, so every cell expands",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2398,
+      "title": "[Deferred enhancement] Accretion with the eps_grav energy equation loses heat below the new gas at every step length",
+      "state": "open",
+      "kind": "enhancement",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2399,
+      "title": "[Deferred bug] relax_mass sets a negative time step limit when it removes mass, so the limit is ignored",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2403,
+      "title": "[Deferred enhancement] Spruit-Tayler mixing takes the composition gradient over one cell, so the result depends on the mesh",
+      "state": "open",
+      "kind": "enhancement",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2409,
+      "title": "[Deferred bug] adjust_J_q time step limit cannot be met when time_delta_coeff is 0.5 or less",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2411,
+      "title": "[Deferred enhancement] Element diffusion in several calls per step, with the convective core mixed between them",
+      "state": "open",
+      "kind": "enhancement",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2412,
+      "title": "[Deferred enhancement] Trampedach T-tau relation: q and its derivative differ by a cut-off factor",
+      "state": "open",
+      "kind": "enhancement",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2415,
+      "title": "[Deferred enhancement] Hold the no-mixing mask of crystallised cells through a step",
+      "state": "open",
+      "kind": "enhancement",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2418,
+      "title": "[Deferred bug] tau_base keeps the starting T(tau) relation when a hook changes it",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2427,
+      "title": "[Deferred enhancement] Core edge inside a cell with second-order burning, default for hydrogen cores",
+      "state": "open",
+      "kind": "enhancement",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 2430,
+      "title": "[Deferred enhancement] Convective core as one node in element diffusion",
+      "state": "open",
+      "kind": "enhancement",
       "parity_pending": false,
       "needs_confirmation": false
     }

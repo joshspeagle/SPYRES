@@ -1,10 +1,10 @@
 {
-  "measured_at_utc": "2026-12-27T17:34:34Z",
+  "measured_at_utc": "2026-12-28T21:30:13Z",
   "rust": {
     "tool": "cargo llvm-cov",
     "overall": {
-      "lines": 408813,
-      "covered": 370961,
+      "lines": 408821,
+      "covered": 370974,
       "percent": 90.7
     },
     "by_crate": [
@@ -16,9 +16,9 @@
       },
       {
         "crate": "spyres-astero",
-        "lines": 11791,
-        "covered": 10507,
-        "percent": 89.1
+        "lines": 11799,
+        "covered": 10520,
+        "percent": 89.2
       },
       {
         "crate": "spyres-atm",
@@ -401,8 +401,8 @@
   "rust_with_cases": {
     "tool": "cargo llvm-cov",
     "overall": {
-      "lines": 408813,
-      "covered": 371609,
+      "lines": 408821,
+      "covered": 371622,
       "percent": 90.9
     },
     "by_crate": [
@@ -414,9 +414,9 @@
       },
       {
         "crate": "spyres-astero",
-        "lines": 11791,
-        "covered": 10565,
-        "percent": 89.6
+        "lines": 11799,
+        "covered": 10578,
+        "percent": 89.7
       },
       {
         "crate": "spyres-atm",
@@ -608,5 +608,5 @@
     "case_mode": "short",
     "cases_measured": 16
   },
-  "measured_commit": "5e4bce50da8f34b5e221ae9f8b0e0be82ba63ad4"
+  "measured_commit": "0456db7a0555df3bf75bce59d60ebf15e3e48358"
 }
