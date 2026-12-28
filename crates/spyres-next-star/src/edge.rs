@@ -574,21 +574,19 @@ mod tests {
             edge_c.accept();
             let sc = state_of(&dm, &x0, 1.0, dt);
             let (grc, kapc, gadc, ltc) = linear_inputs(nz, &dm, m_end);
+            let inputs_c = EdgeInputs {
+                grad_rad: &grc,
+                kap: &kapc,
+                grad_ad: &gadc,
+                ln_t: &ltc,
+            };
+            // Match the coupled engine's 2-pass step (pass 1 predicts from
+            // `past.dxc`, pass 2 evaluates at `law = m_end` with `xc1 = xc`).
+            let mut ac1 = vec![1.0e2; nz + 1];
+            edge_c.apply(&sc, &x0, &classes, inputs_c, dt, &mut ac1);
             let mut ac = vec![1.0e2; nz + 1];
             let mc = edge_c
-                .apply(
-                    &sc,
-                    &x0,
-                    &classes,
-                    EdgeInputs {
-                        grad_rad: &grc,
-                        kap: &kapc,
-                        grad_ad: &gadc,
-                        ln_t: &ltc,
-                    },
-                    dt,
-                    &mut ac,
-                )
+                .apply(&sc, &x0, &classes, inputs_c, dt, &mut ac)
                 .expect("edge mass");
             let xc = solve_implicit(&dm, &ac, dt, &x0);
 
@@ -605,33 +603,83 @@ mod tests {
             });
             edge_f.now = None;
             let mut xf = x0.clone();
+            let mut mf = m_start;
             for j in 0..n_sub {
                 let frac = (j + 1) as f64 / n_sub as f64;
                 let mj = m_start + frac * (m_end - m_start);
                 let sj = state_of(&dm, &xf, 1.0 + j as f64 * h, h);
                 let (grj, kapj, gadj, ltj) = linear_inputs(nz, &dm, mj);
+                let inputs_j = EdgeInputs {
+                    grad_rad: &grj,
+                    kap: &kapj,
+                    grad_ad: &gadj,
+                    ln_t: &ltj,
+                };
+                // Run both passes of the substep (pass 1 predicts, pass 2 uses
+                // `law = mj`), matching the coupled engine; a single pass per
+                // substep gets pinned inside EDGE_PREDICT_REL_GATE and then
+                // extrapolates past `m_end`.
                 let mut aj = vec![1.0e2; nz + 1];
-                edge_f.apply(
-                    &sj,
-                    &xf,
-                    &classes,
-                    EdgeInputs {
-                        grad_rad: &grj,
-                        kap: &kapj,
-                        grad_ad: &gadj,
-                        ln_t: &ltj,
-                    },
-                    h,
-                    &mut aj,
-                );
-                xf = solve_implicit(&dm, &aj, h, &xf);
+                edge_f.apply(&sj, &xf, &classes, inputs_j, h, &mut aj);
+                let mut aj2 = vec![1.0e2; nz + 1];
+                mf = edge_f
+                    .apply(&sj, &xf, &classes, inputs_j, h, &mut aj2)
+                    .expect("substep edge mass");
+                xf = solve_implicit(&dm, &aj2, h, &xf);
                 edge_f.accept();
             }
 
             assert!((mc - m_end).abs() <= 1e-12);
+            assert!((mf - m_end).abs() <= 1e-12);
             let h_c: f64 = dm.iter().zip(&xc).map(|(m, x)| m * x).sum();
             let h_f: f64 = dm.iter().zip(&xf).map(|(m, x)| m * x).sum();
             assert!((h_c - h_f).abs() <= 1e-12 * h_f);
+
+            // Derived cell-by-cell, central-X, and fuel-intake bounds:
+            // - Shrinking (6.2 -> 4.2): both coarse and fine leave the same
+            //   core composition (`1.85 / 6.0 = 0.30833333`), so diffs come
+            //   only from finite `EDGE_FULL_MIX_RATE` (`1e10`) relaxation.
+            // - Growing (4.2 -> 6.2): exact end state has `xc = (1.85 + 0.1)/6.2`
+            //   and `x[3] = 0.8*0.5 + 0.2*xc`. On the substepped run, `target`
+            //   in the partially swept edge cell `k=3` lags by at most the
+            //   change in `xc` across `k=3` (`m=6.0 -> 6.2`), bounding every
+            //   cell error by `dm_swept * (xc_end - xc_base) = 0.2 * 0.006183
+            //   = 1.24e-3` (measured max `2.42e-4` at `k=3`, `4.04e-5` in core).
+            let cell_bound = if m_end > m_start {
+                let xc_base = 1.85 / 6.0;
+                let xc_end = (1.85 + 0.2 * 0.5) / 6.2;
+                0.2 * (xc_end - xc_base)
+            } else {
+                1.0e-7
+            };
+            for k in 0..nz {
+                assert!(
+                    (xc[k] - xf[k]).abs() <= cell_bound,
+                    "m {m_start}->{m_end} cell {k}: xc={} xf={} bound={cell_bound:.3e}",
+                    xc[k],
+                    xf[k]
+                );
+            }
+            assert!(
+                (xc[nz - 1] - xf[nz - 1]).abs() <= cell_bound,
+                "m {m_start}->{m_end} center X: {} vs {}",
+                xc[nz - 1],
+                xf[nz - 1]
+            );
+            // Fuel taken into the fully mixed inner core (`k=6..10`, mass 0..4).
+            let fuel_c: f64 = (6..nz).map(|k| dm[k] * (xc[k] - x0[k])).sum();
+            let fuel_f: f64 = (6..nz).map(|k| dm[k] * (xf[k] - x0[k])).sum();
+            let core_inner_mass: f64 = (6..nz).map(|k| dm[k]).sum();
+            assert!(
+                (fuel_c - fuel_f).abs() <= core_inner_mass * cell_bound,
+                "m {m_start}->{m_end} fuel: {fuel_c} vs {fuel_f}"
+            );
+            if m_end > m_start {
+                let xc_exact = (1.85 + 0.2 * 0.5) / 6.2;
+                let x3_exact = 0.8 * 0.5 + 0.2 * xc_exact;
+                assert!((xc[nz - 1] - xc_exact).abs() <= 1.0e-6);
+                assert!((xc[3] - x3_exact).abs() <= 1.0e-6);
+            }
         }
     }
 

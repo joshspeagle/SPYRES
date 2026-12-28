@@ -894,26 +894,17 @@ impl ConvectiveMixing {
         if limit_sig(&mut a, &state.dm, dt, self.sig_term_limit) {
             self.limit_sig_high_tc::<P>(&mut a, &bdys, state, dt)?;
         }
-        let mut held = false;
-        if self.keep_first_pass_d {
-            #[allow(clippy::float_cmp)]
-            match &self.first_pass {
-                Some((age, h, a0, classes0))
-                    if *age == state.age
-                        && *h == dt
-                        && a0.len() == a.len()
-                        && classes0.len() == classes.len() =>
-                {
-                    a.clone_from(a0);
-                    classes.clone_from(classes0);
-                    held = true;
-                }
-                _ => {
-                    self.first_pass =
-                        Some((state.age, dt, a.clone(), classes.clone()));
-                }
-            }
-        }
+        let (held, held_classes) = if self.keep_first_pass_d {
+            apply_first_pass_hold(
+                &mut self.first_pass,
+                state.age,
+                dt,
+                &mut a,
+                &classes,
+            )
+        } else {
+            (false, None)
+        };
         if let (Some(e), Some(c)) = (&mut self.edge, &self.composer) {
             let h1 = c.net.species.names().iter().position(|n| *n == "h1");
             if let Some(i) = h1 {
@@ -925,10 +916,11 @@ impl ConvectiveMixing {
                     grad_ad: &derived.eos.grad_ad.val,
                     ln_t: &state.ln_t,
                 };
+                let edge_classes = held_classes.as_deref().unwrap_or(&classes);
                 if let Some(m) = e.apply(
                     state,
                     state.x.species(i),
-                    &classes,
+                    edge_classes,
                     inputs,
                     dt,
                     &mut a,
@@ -1405,7 +1397,8 @@ impl<P: MathPolicy> Transport<P> for ConvectiveMixing {
 
 #[cfg(test)]
 mod tests {
-    use super::limit_sig;
+    use super::{apply_first_pass_hold, limit_sig};
+    use crate::mlt::MixClass;
 
     #[test]
     fn sig_is_capped_at_the_limit_times_the_smaller_cell_mass_over_dt() {
@@ -1424,5 +1417,71 @@ mod tests {
         let mut a = vec![0.0, 0.5, 0.9, 0.0];
         limit_sig(&mut a, &[1.0, 1.0, 1.0], 1e30, 1e13);
         assert_eq!(a, vec![0.0, 0.5, 0.9, 0.0]);
+    }
+
+    #[test]
+    fn keep_first_pass_hold_restores_classes_with_a_on_same_step() {
+        let mut first_pass = None;
+        let mut a1 = vec![0.0, 5.0, 0.0];
+        let c1 = vec![MixClass::None, MixClass::Convective, MixClass::None];
+        let (held1, held_c1) =
+            apply_first_pass_hold(&mut first_pass, 100.0, 10.0, &mut a1, &c1);
+        assert!(!held1);
+        assert!(held_c1.is_none());
+        assert_eq!(a1, vec![0.0, 5.0, 0.0]);
+
+        // Pass 2 of the same (age, dt) sees different `a` and `classes`.
+        // `c2` itself is NOT mutated (preserves bit-identity when `edge` is
+        // off), while `held_c2` returns pass 1's classes for `EdgeMem::apply`.
+        let mut a2 = vec![0.0, 0.0, 9.0];
+        let c2 =
+            vec![MixClass::None, MixClass::Overshoot, MixClass::Convective];
+        let (held2, held_c2) =
+            apply_first_pass_hold(&mut first_pass, 100.0, 10.0, &mut a2, &c2);
+        assert!(held2);
+        assert_eq!(a2, vec![0.0, 5.0, 0.0]);
+        assert_eq!(
+            c2,
+            vec![MixClass::None, MixClass::Overshoot, MixClass::Convective]
+        );
+        assert_eq!(held_c2.as_deref(), Some(c1.as_slice()));
+
+        // A new step updates the stored snapshot instead of restoring step 1.
+        let mut a3 = vec![0.0, 2.0, 0.0];
+        let c3 = vec![MixClass::None, MixClass::Overshoot, MixClass::None];
+        let (held3, held_c3) =
+            apply_first_pass_hold(&mut first_pass, 110.0, 10.0, &mut a3, &c3);
+        assert!(!held3);
+        assert!(held_c3.is_none());
+        assert_eq!(a3, vec![0.0, 2.0, 0.0]);
+    }
+}
+
+/// Saves `(a, classes)` on pass 1 of `(age, dt)`. On later passes of the same
+/// `(age, dt)`, restores `a` and returns pass 1's `classes` without mutating
+/// the caller's `classes` slice, keeping the `edge`-off default path
+/// bit-identical to before while giving `EdgeMem::apply` same-pass classes.
+fn apply_first_pass_hold(
+    first_pass: &mut Option<(f64, f64, Vec<f64>, Vec<MixClass>)>,
+    age: f64,
+    dt: f64,
+    a: &mut Vec<f64>,
+    classes: &[MixClass],
+) -> (bool, Option<Vec<MixClass>>) {
+    #[allow(clippy::float_cmp)]
+    match first_pass {
+        Some((prev_age, prev_dt, a0, classes0))
+            if *prev_age == age
+                && *prev_dt == dt
+                && a0.len() == a.len()
+                && classes0.len() == classes.len() =>
+        {
+            a.clone_from(a0);
+            (true, Some(classes0.clone()))
+        }
+        _ => {
+            *first_pass = Some((age, dt, a.clone(), classes.to_vec()));
+            (false, None)
+        }
     }
 }
