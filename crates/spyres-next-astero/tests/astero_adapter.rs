@@ -1,0 +1,948 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Focused adapter, intake, clean-trial-isolation (`#1457(c)`), dual
+//! comparison (`#1457(b)`), and frozen-oracle observable tests (`#1457(a)`).
+
+use std::path::PathBuf;
+
+use spyres_astero::inlist::controls::{AsteroParamSet, AsteroSearchControls};
+use spyres_astero::pulse::gyre_support::OscResult;
+use spyres_next_astero::adapter::{
+    apply_param_set_to_config, parse_search_controls, read_parameter_table,
+    AsteroObservables, CleanTrialRunner, ObservableOptions, SurfaceAbundances,
+};
+use spyres_next_astero::gyre::build_gyre_model_120;
+use spyres_next_astero::sample::{
+    compare_best_against_mesa, eval_next_astero_sample, MesaReferenceBest,
+};
+use spyres_next_star::StarConfig;
+use spyres_star::controls::{StarControls, StarJobControls};
+use spyres_star::io::report::{
+    eval_astero_report_scalars, eval_photosphere_info,
+};
+use spyres_star::load_zams_model;
+
+fn fast_from_file_dir() -> PathBuf {
+    spyres_utils::resolve_mesa_test_inputs_dir()
+        .join("astero/test_suite/fast_from_file")
+}
+
+/// `#1457(a)` oracle check: every scalar observable definition (`mass`,
+/// `radius`, `log_r`, `lum`, `log_l`, `Teff`, `log_g`, `surface Z/X`, `age`,
+/// `delta_nu`, `nu_max`) matches frozen `spyres-star` / `spyres-astero` on a
+/// real ZAMS model.
+#[test]
+fn observable_definitions_match_frozen_spyres_star_oracle() {
+    let mut model =
+        load_zams_model(StarControls::default(), StarJobControls::default())
+            .expect("load default ZAMS model");
+    model.star_age = 1.0465e9;
+    let phot = eval_photosphere_info(&model);
+    let (_, fz_dnu, fz_numax, _) = eval_astero_report_scalars(&model, &phot);
+
+    let fz_h1 = spyres_star::io::report::surface_avg_x_by_name(&model, "h1");
+    let fz_he3 = spyres_star::io::report::surface_avg_x_by_name(&model, "he3");
+    let fz_he4 = spyres_star::io::report::surface_avg_x_by_name(&model, "he4");
+    let fz_x = fz_h1.max(1.0e-10);
+    let fz_y = fz_he3 + fz_he4;
+    let fz_z = (1.0 - fz_x - fz_y).clamp(1.0e-99, 1.0);
+    let fz_z_div_x = fz_z / fz_x;
+    let fz_mstar = model.mstar;
+    let fz_log_r = spyres_math::log10(phot.r_rsun);
+    let fz_log_l = spyres_math::log10(phot.l_lsun);
+    let fz_log_g = spyres_math::log10(
+        spyres_const::STANDARD_CGRAV * fz_mstar / (phot.r_cm * phot.r_cm),
+    );
+
+    let opts = ObservableOptions {
+        delta_nu_from_scaled_solar: model
+            .controls
+            .output
+            .get_delta_nu_from_scaled_solar,
+        delta_nu_sun: model.controls.output.delta_nu_sun,
+        nu_max_sun: model.controls.output.nu_max_sun,
+        teff_sun: model.controls.output.astero_teff_sun,
+        surface_avg_abundance_dq: 1.0e-8,
+        tau: (1.0, 2.0 / 3.0),
+    };
+    let next_obs = AsteroObservables::from_slices(
+        &model.r,
+        model.r_center,
+        &model.csound,
+        model.mstar,
+        phot.r_cm,
+        phot.l_erg,
+        phot.black_body_t,
+        model.star_age * spyres_const::SECYER,
+        SurfaceAbundances {
+            h1: fz_h1,
+            he3: fz_he3,
+            he4: fz_he4,
+        },
+        None,
+        &opts,
+    );
+
+    let tol = 1.0e-12;
+    assert!((next_obs.mass_msun - fz_mstar / spyres_const::MSUN).abs() < tol);
+    assert!((next_obs.radius_rsun - phot.r_rsun).abs() < tol);
+    assert!((next_obs.log_r - fz_log_r).abs() < tol);
+    assert!((next_obs.lum_lsun - phot.l_lsun).abs() < tol);
+    assert!((next_obs.log_l - fz_log_l).abs() < tol);
+    assert!((next_obs.teff_k - phot.black_body_t).abs() < tol);
+    assert!((next_obs.log_g - fz_log_g).abs() < tol);
+    assert!((next_obs.surface_z_div_x - fz_z_div_x).abs() < tol);
+    assert!((next_obs.age_yr - model.star_age).abs() < 1.0e-9 * model.star_age);
+    assert!((next_obs.delta_nu_uhz - fz_dnu).abs() < tol * fz_dnu.max(1.0));
+    assert!((next_obs.nu_max_uhz - fz_numax).abs() < tol * fz_numax.max(1.0));
+}
+
+#[test]
+fn fast_from_file_intake_and_parameter_roundtrip() {
+    let dir = fast_from_file_dir();
+    let ctrl = parse_search_controls(&dir)
+        .expect("parse fast_from_file inlist_astero_search_controls");
+    assert_eq!(ctrl.search_type.trim(), "from_file");
+    assert_eq!(ctrl.oscillation_code.trim(), "gyre");
+    assert_eq!(ctrl.nl, [6, 7, 6, 0]);
+    let rows = read_parameter_table(&ctrl, &dir)
+        .expect("read fast_from_file parameters.txt");
+    assert!(rows.len() >= 2, "expected at least 2 parameter rows");
+    assert!((rows[0].initial_mass - 0.99).abs() < 1.0e-12);
+    assert!((rows[1].initial_mass - 0.99).abs() < 1.0e-12);
+}
+
+#[test]
+fn sample_eval_and_dual_mesa_comparison_roundtrip() {
+    let dir = fast_from_file_dir();
+    let ctrl =
+        parse_search_controls(&dir).expect("parse fast_from_file controls");
+    let p = ctrl.first_params();
+
+    // Synthesize exact-match modes with realistic inertia so `r_02`,
+    // `chi2_spectro`, and total `chi2` exercise the real `spyres-astero` path.
+    let mut modes: [Vec<OscResult>; 4] = Default::default();
+    for l in 0..3 {
+        for (i, &f) in ctrl.freq_target[l].iter().enumerate() {
+            modes[l].push(OscResult {
+                el: i32::try_from(l).unwrap(),
+                order: 19 + i32::try_from(i).unwrap(),
+                em: 0,
+                inertia: 7.5e-9,
+                cyclic_freq: f + 0.05,
+                growth_rate: 0.0,
+            });
+        }
+    }
+    let obs = AsteroObservables {
+        mass_msun: 0.99,
+        radius_rsun: 0.928,
+        log_r: -0.0324,
+        lum_lsun: 0.794,
+        log_l: -0.1001,
+        teff_k: 5655.6,
+        log_g: 4.498,
+        surface: SurfaceAbundances {
+            h1: 0.7128,
+            he3: 2.7e-5,
+            he4: 0.27085,
+        },
+        surface_z_div_x: 0.02293,
+        age_yr: 1.0465e9,
+        delta_nu_uhz: 157.02,
+        nu_max_uhz: 3600.2,
+        rcz_rsun: None,
+    };
+    let res = eval_next_astero_sample(&obs, &ctrl, p, 1, 450, &modes)
+        .expect("evaluate synthetic astero sample");
+    assert!(res.chi2.is_finite() && res.chi2 < 1.0);
+    assert!(res.chi2_spectro.is_finite() && res.chi2_spectro < 0.05);
+    assert!(res.chi2_seismo.is_finite());
+
+    let mesa_ref = MesaReferenceBest {
+        chi2: 0.221_397,
+        chi2_seismo: 0.330_073,
+        chi2_spectro: 0.003_719,
+        params: AsteroParamSet {
+            initial_mass: 0.99,
+            initial_y: 0.270_881,
+            initial_feh: 0.0,
+            alpha: 1.8,
+            f_ov: 0.015,
+            my_param1: 0.0,
+            my_param2: 1.0,
+            my_param3: 0.0,
+        },
+        age_yr: 1.046_51e9,
+    };
+    let cmp = compare_best_against_mesa(&[res], true, "xtra1", Some(mesa_ref))
+        .expect("build comparison");
+    let line = cmp.summary_line();
+    assert!(line.contains("stop_ok=true"));
+    assert!(line.contains("mesa_chi2="));
+    assert!(line.contains("dchi2="));
+}
+
+#[test]
+fn clean_trial_runner_isolates_configs_between_trials() {
+    let base = StarConfig::new("basic.net", 0.02, 1.8);
+    let ctrl = AsteroSearchControls::default();
+    let p1 = AsteroParamSet {
+        initial_mass: 0.99,
+        initial_y: 0.27,
+        initial_feh: 0.0,
+        alpha: 1.8,
+        f_ov: 0.015,
+        my_param1: 0.0,
+        my_param2: 1.0,
+        my_param3: 0.0,
+    };
+    let p2 = AsteroParamSet {
+        initial_mass: 1.01,
+        initial_y: 0.28,
+        initial_feh: -0.1,
+        alpha: 2.0,
+        f_ov: 0.0,
+        my_param1: 0.2,
+        my_param2: 1.5,
+        my_param3: 2.0,
+    };
+
+    let mut runner = CleanTrialRunner::new(
+        base.clone(),
+        |id: usize,
+         cfg: spyres_next_star::StarConfig,
+         comp: spyres_next_astero::adapter::ResolvedComposition,
+         _p: &AsteroParamSet|
+         -> Result<(usize, f64, usize, f64), String> {
+            Ok((id, cfg.conv.alpha, cfg.overshoot.sets.len(), comp.z))
+        },
+    );
+    let r1 = runner.run_trial(&p1, &ctrl).expect("trial 1");
+    let r2 = runner.run_trial(&p2, &ctrl).expect("trial 2");
+    assert_eq!(runner.dispatched_trials(), 2);
+    assert_eq!(r1.0, 1);
+    assert_eq!(r2.0, 2);
+    assert!((r1.1 - 1.8).abs() < 1.0e-15);
+    assert_eq!(r1.2, 1);
+    assert!((r2.1 - 2.0).abs() < 1.0e-15);
+    assert_eq!(r2.2, 0, "overshoot from trial 1 must not leak to trial 2");
+    assert_ne!(r1.3, r2.3);
+
+    // Confirm base template config was untouched.
+    let direct = apply_param_set_to_config(&base, &p2, &ctrl);
+    assert_eq!(direct.overshoot.sets.len(), 0);
+}
+
+#[test]
+fn gyre_model_120_orders_points_center_to_surface() {
+    let nz = 5;
+    let r = [5.0e10, 4.0e10, 3.0e10, 2.0e10, 1.0e10];
+    let m = [2.0e33, 1.6e33, 1.2e33, 0.8e33, 0.4e33];
+    let l = [3.8e33; 5];
+    let dq = [0.2; 5];
+    let p = [1.0e5, 1.0e9, 1.0e12, 1.0e15, 1.0e17];
+    let t = [5.8e3, 1.0e5, 1.0e6, 5.0e6, 1.5e7];
+    let rho = [1.0e-7, 1.0e-3, 1.0e-1, 10.0, 150.0];
+    let ones = [1.0; 5];
+    let zeros = [0.0; 5];
+    let gm = build_gyre_model_120(
+        &r, &m, &l, &dq, &p, &t, &rho, &ones, &zeros, &ones, &ones, &ones,
+        &ones, &ones, &zeros, &zeros, &zeros, &zeros, &zeros, &zeros, &zeros,
+        5.0e10, false, true,
+    )
+    .expect("build gyre schema 120");
+    assert_eq!(gm.version, 120);
+    assert_eq!(gm.global_data, [2.0e33, 5.0e10, 3.8e33]);
+    assert_eq!(gm.point_data.len(), nz); // 1 center + 4 interior (surface dropped)
+    assert_eq!(gm.point_data[0][0], 0.0);
+    assert_eq!(gm.point_data[0].len(), 19);
+    assert_eq!(gm.point_data[1][0], 1.0e10);
+    assert_eq!(gm.point_data[4][0], 4.0e10);
+}
+
+#[test]
+fn brunt_n2_vanishes_in_adiabatic_homogeneous_limit_and_matches_formula() {
+    use spyres_next_astero::gyre::compute_brunt_n2_from_faces;
+    use spyres_next_star::consts::G;
+
+    let dm = [1.0e32, 1.0e32, 1.0e32, 1.0e32];
+    let r = [4.0e10, 3.0e10, 2.0e10, 1.0e10];
+    let rho = [1.0, 1.0, 1.0, 1.0];
+    let p = [1.0e14, 1.0e14, 1.0e14, 1.0e14];
+    let chi_t = [1.0; 4];
+    let chi_rho = [1.0; 4];
+    let grad_ad = [0.4; 4];
+    let grad_t_ad = [0.4; 4];
+    let brunt_b_zero = [0.0; 4];
+
+    let n2_zero = compute_brunt_n2_from_faces(
+        &dm,
+        0.0,
+        &r,
+        &rho,
+        &p,
+        &chi_t,
+        &chi_rho,
+        &grad_ad,
+        &grad_t_ad,
+        &brunt_b_zero,
+        0.0,
+        1.0,
+    );
+    assert!(n2_zero.iter().all(|&v| v == 0.0 && v.is_finite()));
+
+    // Subadiabatic radiative face with non-zero composition term B.
+    let grad_t = [0.25; 4];
+    let brunt_b = [0.0, 0.05, 0.05, 0.05];
+    let n2 = compute_brunt_n2_from_faces(
+        &dm, 0.0, &r, &rho, &p, &chi_t, &chi_rho, &grad_ad, &grad_t, &brunt_b,
+        0.0, 1.0,
+    );
+    assert_eq!(n2[0], 0.0);
+    // Face k=1 encloses dm[1]+dm[2]+dm[3] = 3e32 g at r[1] = 3e10 cm.
+    let g1 = G * 3.0e32 / (3.0e10 * 3.0e10);
+    let expected1 = g1 * g1 * (1.0 / 1.0e14) * (0.05 - (0.25 - 0.4));
+    assert!((n2[1] - expected1).abs() <= 1.0e-12 * expected1.abs());
+}
+
+#[test]
+fn driver_hooks_enforce_age_and_chi2_search_limits() {
+    use spyres_next_astero::driver::{
+        evaluate_search_limits, StepCheckOutcome,
+    };
+
+    let mut ctrl = AsteroSearchControls::default();
+    ctrl.chi2_search_limit1 = 10.0;
+    ctrl.chi2_search_limit2 = 100.0;
+    ctrl.chi2_relative_increase_limit = 50.0;
+    ctrl.limit_num_chi2_too_big = 2;
+    ctrl.max_age_for_chi2 = Some(1.0e9);
+
+    let mut best = 1.0e99;
+    let mut too_big = 0_usize;
+
+    assert!(matches!(
+        evaluate_search_limits(&ctrl, 5.0e8, 5.0, &mut best, &mut too_big),
+        StepCheckOutcome::KeepGoing { sample_chi2 } if (sample_chi2 - 5.0).abs() < 1.0e-12
+    ));
+    assert!((best - 5.0).abs() < 1.0e-12);
+
+    // Rising above chi2_search_limit2 after best <= chi2_search_limit1 -> xtra1.
+    assert!(matches!(
+        evaluate_search_limits(&ctrl, 6.0e8, 150.0, &mut best, &mut too_big),
+        StepCheckOutcome::Terminate { reason } if reason == "xtra1"
+    ));
+
+    // Past max_age_for_chi2 is ignored when include_age_in_chi2_spectro = false
+    // (`extras_support.f90:506,1110`), and enforced when true.
+    assert!(matches!(
+        evaluate_search_limits(&ctrl, 1.1e9, 4.0, &mut best, &mut too_big),
+        StepCheckOutcome::KeepGoing { .. }
+    ));
+    ctrl.include_age_in_chi2_spectro = true;
+    assert!(matches!(
+        evaluate_search_limits(&ctrl, 1.1e9, 4.0, &mut best, &mut too_big),
+        StepCheckOutcome::Terminate { reason } if reason == "max_age_for_chi2"
+    ));
+    ctrl.include_age_in_chi2_spectro = false;
+
+    // Relative-increase counter stops on limit_num_chi2_too_big consecutive spikes.
+    ctrl.chi2_search_limit2 = 1.0e9;
+    too_big = 0;
+    assert!(matches!(
+        evaluate_search_limits(&ctrl, 7.0e8, 300.0, &mut best, &mut too_big),
+        StepCheckOutcome::KeepGoing { .. }
+    ));
+    assert!(matches!(
+        evaluate_search_limits(&ctrl, 8.0e8, 300.0, &mut best, &mut too_big),
+        StepCheckOutcome::Terminate { reason } if reason == "xtra1"
+    ));
+}
+
+#[test]
+fn astero_max_years_dt_caps_follow_cold_hot_and_chi2_tiers() {
+    use spyres_next_astero::driver::astero_max_years_for_timestep;
+
+    let mut ctrl = AsteroSearchControls::default();
+    ctrl.max_yrs_dt_when_cold = 1.0e7;
+    ctrl.max_yrs_dt_when_warm = 5.0e6;
+    ctrl.max_yrs_dt_when_hot = 2.5e6;
+    ctrl.chi2_limit_for_small_timesteps = 25.0;
+    ctrl.max_yrs_dt_chi2_small_limit = 1.25e6;
+    ctrl.chi2_limit_for_smaller_timesteps = 10.0;
+    ctrl.max_yrs_dt_chi2_smaller_limit = 6.25e5;
+    ctrl.chi2_limit_for_smallest_timesteps = 3.0;
+    ctrl.max_yrs_dt_chi2_smallest_limit = 3.125e5;
+
+    assert_eq!(
+        astero_max_years_for_timestep(&ctrl, false, None),
+        Some(1.0e7)
+    );
+    assert_eq!(
+        astero_max_years_for_timestep(&ctrl, true, None),
+        Some(2.5e6)
+    );
+    assert_eq!(
+        astero_max_years_for_timestep(&ctrl, true, Some(100.0)),
+        Some(2.5e6)
+    );
+    assert_eq!(
+        astero_max_years_for_timestep(&ctrl, true, Some(20.0)),
+        Some(1.25e6)
+    );
+    assert_eq!(
+        astero_max_years_for_timestep(&ctrl, true, Some(8.0)),
+        Some(6.25e5)
+    );
+    assert_eq!(
+        astero_max_years_for_timestep(&ctrl, true, Some(2.0)),
+        Some(3.125e5)
+    );
+}
+
+#[test]
+fn add_atmosphere_true_returns_explicit_error() {
+    use spyres_next_astero::gyre::build_gyre_model_for_star;
+    use spyres_next_engine::micro::NetOut;
+    use spyres_next_engine::state::{Derived, State};
+    use spyres_next_star::mlt::{Convection, Criterion, MltOption, ZetaForm};
+
+    let state = State::default();
+    let derived = Derived::default();
+    let net = NetOut::default();
+    let conv = Convection {
+        alpha: 1.8,
+        criterion: Criterion::Schwarzschild,
+        schwarzschild_small_d_limit: None,
+        henyey_y: 1.0 / 3.0,
+        henyey_nu: 8.0,
+        option: MltOption::Henyey,
+        zeta_form: ZetaForm::Identity,
+    };
+    let err = build_gyre_model_for_star(
+        &state,
+        &derived,
+        &net,
+        conv,
+        &[],
+        5.0e10,
+        true,
+        false,
+        true,
+        0.0,
+        1.0,
+    )
+    .expect_err("add_atmosphere=true must error explicitly");
+    assert!(err.contains("add_atmosphere"));
+}
+
+#[test]
+fn use_first_values_kjeldsen_intake_and_sample_roundtrip() {
+    let dir = spyres_utils::resolve_mesa_test_inputs_dir()
+        .join("astero/test_suite/example_astero");
+    let ctrl = parse_search_controls(&dir)
+        .expect("parse example_astero inlist_astero_search_controls");
+    assert_eq!(ctrl.search_type.trim(), "use_first_values");
+    assert_eq!(ctrl.correction_scheme.trim(), "kjeldsen");
+    let p = ctrl.first_params();
+
+    let mut modes: [Vec<OscResult>; 4] = Default::default();
+    for l in 0..4 {
+        for (i, &f) in ctrl.freq_target[l].iter().enumerate() {
+            modes[l].push(OscResult {
+                el: i32::try_from(l).unwrap(),
+                order: 15 + i32::try_from(i).unwrap(),
+                em: 0,
+                inertia: 8.0e-9,
+                cyclic_freq: f + 0.3,
+                growth_rate: 0.0,
+            });
+        }
+    }
+    let obs = AsteroObservables {
+        mass_msun: p.initial_mass,
+        radius_rsun: 1.0,
+        log_r: 0.0,
+        lum_lsun: 1.0,
+        log_l: 0.0,
+        teff_k: 5772.0,
+        log_g: 4.438,
+        surface: SurfaceAbundances {
+            h1: 0.71,
+            he3: 3.0e-5,
+            he4: 0.27,
+        },
+        surface_z_div_x: 0.0281,
+        age_yr: 4.5e9,
+        delta_nu_uhz: ctrl.delta_nu,
+        nu_max_uhz: ctrl.nu_max,
+        rcz_rsun: None,
+    };
+    let res = eval_next_astero_sample(&obs, &ctrl, p, 1, 200, &modes)
+        .expect("evaluate kjeldsen use_first_values sample");
+    assert!(res.freq_corr_applied);
+    assert!(res.chi2.is_finite());
+    assert!(res.chi2_seismo.is_finite());
+    assert!(res.chi2_spectro.is_finite());
+}
+
+#[test]
+fn fgong_conversion_and_adipls_pruned_in_intake() {
+    use spyres_next_astero::adipls::{
+        fgong_from_gyre_model_120, load_adipls_input, FGONG_IVAR_MIN,
+    };
+
+    let dir = spyres_utils::resolve_mesa_test_inputs_dir()
+        .join("astero/test_suite/example_astero");
+    let inp = load_adipls_input(&dir)
+        .expect("parse example_astero adipls.c.pruned.in");
+    assert!((inp.osc.el - 0.0).abs() < 1.0e-12);
+
+    let r = [5.0e10, 4.0e10, 3.0e10, 2.0e10, 1.0e10];
+    let m = [2.0e33, 1.6e33, 1.2e33, 0.8e33, 0.4e33];
+    let l = [3.8e33; 5];
+    let dq = [0.2; 5];
+    let p = [1.0e5, 1.0e9, 1.0e12, 1.0e15, 1.0e17];
+    let t = [5.8e3, 1.0e5, 1.0e6, 5.0e6, 1.5e7];
+    let rho = [1.0e-7, 1.0e-3, 1.0e-1, 10.0, 150.0];
+    let ones = [1.0; 5];
+    let zeros = [0.0; 5];
+    let gm = build_gyre_model_120(
+        &r, &m, &l, &dq, &p, &t, &rho, &ones, &zeros, &ones, &ones, &ones,
+        &ones, &ones, &zeros, &zeros, &zeros, &zeros, &zeros, &zeros, &zeros,
+        5.0e10, false, true,
+    )
+    .expect("build GyreModel120");
+    let fg = fgong_from_gyre_model_120(&gm).expect("convert to FgongModel");
+    assert_eq!(fg.ivar, FGONG_IVAR_MIN);
+    assert_eq!(fg.nn, 5);
+    assert_eq!(fg.glob[0], 2.0e33);
+    assert_eq!(fg.glob[1], 5.0e10);
+    // Centre-to-surface ordering and all entries finite.
+    assert_eq!(fg.var[0], 0.0);
+    assert!(fg.var[FGONG_IVAR_MIN] < fg.var[4 * FGONG_IVAR_MIN]);
+    assert!(fg.var.iter().all(|v| v.is_finite()));
+}
+
+fn ctrl_from_namelist(tag: &str, body: &str) -> AsteroSearchControls {
+    let dir = std::env::temp_dir()
+        .join(format!("spyres_astero_ctrl_{tag}_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("inlist_astero_search_controls");
+    std::fs::write(&path, format!("&astero_search_controls\n{body}/\n"))
+        .unwrap();
+    let ctrl = parse_search_controls(&dir).expect("parse test controls");
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_dir(&dir);
+    ctrl
+}
+
+#[test]
+fn scan_grid_generates_cartesian_grid_in_mesa_order() {
+    use spyres_next_astero::search::build_scan_grid_params;
+
+    let ctrl = ctrl_from_namelist(
+        "scan_grid",
+        "  param_name(1) = 'initial_mass'\n\
+         vary_param(1) = .true.\n\
+         first_param(1) = 1.0\n\
+         min_param(1) = 0.9\n\
+         max_param(1) = 1.1\n\
+         delta_param(1) = 0.1\n\
+         param_name(2) = 'alpha'\n\
+         vary_param(2) = .true.\n\
+         first_param(2) = 1.8\n\
+         min_param(2) = 1.7\n\
+         max_param(2) = 1.9\n\
+         delta_param(2) = 0.2\n",
+    );
+
+    let grid = build_scan_grid_params(&ctrl);
+    assert_eq!(grid.len(), 6);
+    // Slot 0 (initial_mass) varies fastest.
+    assert!((grid[0].initial_mass - 0.9).abs() < 1.0e-12);
+    assert!((grid[0].alpha - 1.7).abs() < 1.0e-12);
+    assert!((grid[1].initial_mass - 1.0).abs() < 1.0e-12);
+    assert!((grid[1].alpha - 1.7).abs() < 1.0e-12);
+    assert!((grid[2].initial_mass - 1.1).abs() < 1.0e-12);
+    assert!((grid[3].initial_mass - 0.9).abs() < 1.0e-12);
+    assert!((grid[3].alpha - 1.9).abs() < 1.0e-12);
+    assert!((grid[5].initial_mass - 1.1).abs() < 1.0e-12);
+    assert!((grid[5].alpha - 1.9).abs() < 1.0e-12);
+}
+
+#[test]
+fn simplex_and_newuoa_converge_on_analytic_quadratic() {
+    use spyres_next_astero::search::{run_newuoa_search, run_simplex_search};
+
+    let mut ctrl = ctrl_from_namelist(
+        "opt_quad",
+        "  param_name(1) = 'initial_mass'\n\
+         vary_param(1) = .true.\n\
+         first_param(1) = 0.95\n\
+         min_param(1) = 0.8\n\
+         max_param(1) = 1.2\n\
+         param_name(2) = 'alpha'\n\
+         vary_param(2) = .true.\n\
+         first_param(2) = 1.6\n\
+         min_param(2) = 1.4\n\
+         max_param(2) = 2.2\n\
+         simplex_enforce_bounds = .true.\n\
+         simplex_fcn_calls_max = 500\n\
+         newuoa_rhoend = 1.0e-5\n",
+    );
+    ctrl.newuoa_max_fcn_calls = 200;
+    ctrl.newuoa_rho_beg = 0.25;
+
+    let obj = |p: &AsteroParamSet| {
+        let dm = p.initial_mass - 1.03;
+        let da = p.alpha - 1.85;
+        dm * dm + da * da
+    };
+
+    let (sp, sf, _se) = run_simplex_search(&ctrl, obj).expect("simplex run");
+    assert!(sf < 1.0e-6, "simplex chi2={sf}");
+    assert!((sp.initial_mass - 1.03).abs() < 1.0e-3);
+    assert!((sp.alpha - 1.85).abs() < 1.0e-3);
+
+    let (np, nf, _ne) = run_newuoa_search(&ctrl, obj).expect("newuoa run");
+    assert!(nf < 1.0e-6, "newuoa chi2={nf}");
+    assert!((np.initial_mass - 1.03).abs() < 1.0e-3);
+    assert!((np.alpha - 1.85).abs() < 1.0e-3);
+}
+
+#[test]
+fn freq_check_accepts_within_tol_and_rejects_outside_or_missing_order() {
+    use spyres_next_astero::driver::{verify_expected_mode, FreqCheckSpec};
+
+    let spec = FreqCheckSpec {
+        el: 0,
+        order: 4,
+        expected_freq_uhz: 375.0,
+        rel_tol: 0.03,
+    };
+    let ok_modes = [OscResult {
+        el: 0,
+        order: 4,
+        em: 0,
+        inertia: 1.0e-7,
+        cyclic_freq: 380.0,
+        growth_rate: 0.0,
+    }];
+    let ok = verify_expected_mode(&ok_modes, &spec);
+    assert!(ok.ok);
+    assert!((ok.actual_freq_uhz.unwrap() - 380.0).abs() < 1.0e-12);
+
+    let bad_modes = [OscResult {
+        el: 0,
+        order: 4,
+        em: 0,
+        inertia: 1.0e-7,
+        cyclic_freq: 400.0,
+        growth_rate: 0.0,
+    }];
+    let bad = verify_expected_mode(&bad_modes, &spec);
+    assert!(!bad.ok);
+    assert!(bad.rel_err.unwrap() > 0.03);
+
+    let missing_modes = [OscResult {
+        el: 0,
+        order: 5,
+        em: 0,
+        inertia: 1.0e-7,
+        cyclic_freq: 375.0,
+        growth_rate: 0.0,
+    }];
+    let miss = verify_expected_mode(&missing_modes, &spec);
+    assert!(!miss.ok);
+    assert!(miss.actual_freq_uhz.is_none());
+}
+
+#[test]
+fn redistrb_pruned_in_intake_for_mesh_redistribution() {
+    use spyres_next_astero::adipls::load_redistrb_input;
+
+    let dir = spyres_utils::resolve_mesa_test_inputs_dir()
+        .join("astero/test_suite/astero_adipls");
+    let st = load_redistrb_input(&dir)
+        .expect("parse astero_adipls redistrb.c.pruned.in");
+    assert_eq!(st.cfg.nn, 2001);
+}
+
+#[test]
+fn chi2_radial_limit_skips_best_update_and_caps_dt_at_warm() {
+    use spyres_next_astero::driver::{
+        evaluate_sample_with_radial_limit, StepCheckOutcome,
+    };
+
+    let mut ctrl = AsteroSearchControls::default();
+    ctrl.chi2_radial_limit = 30.0;
+    ctrl.limit_num_chi2_too_big = 2;
+    ctrl.max_yrs_dt_when_cold = 1.0e7;
+    ctrl.max_yrs_dt_when_warm = 5.0e6;
+    ctrl.max_yrs_dt_when_hot = 2.5e6;
+    ctrl.chi2_limit_for_small_timesteps = 25.0;
+    ctrl.max_yrs_dt_chi2_small_limit = 1.0e6;
+
+    let mut best = 1.0e99;
+    let mut too_big = 0_usize;
+    let mut next_dt = None;
+
+    let skip = evaluate_sample_with_radial_limit(
+        &ctrl,
+        1.0e9,
+        12.0,
+        45.0,
+        &mut best,
+        &mut too_big,
+        &mut next_dt,
+    );
+    assert_eq!(skip, StepCheckOutcome::Skip);
+    assert_eq!(best, 1.0e99);
+    assert_eq!(too_big, 0);
+    assert_eq!(next_dt, Some(5.0e6));
+
+    let keep = evaluate_sample_with_radial_limit(
+        &ctrl,
+        1.0e9,
+        12.0,
+        20.0,
+        &mut best,
+        &mut too_big,
+        &mut next_dt,
+    );
+    assert!(matches!(
+        keep,
+        StepCheckOutcome::KeepGoing { sample_chi2 } if (sample_chi2 - 12.0).abs() < 1.0e-12
+    ));
+    assert!((best - 12.0).abs() < 1.0e-12);
+    assert_eq!(next_dt, Some(1.0e6));
+
+    // Once a best sample is recorded, consecutive chi2_radial > limit steps
+    // count toward limit_num_chi2_too_big and terminate with "xtra1" on > 2.
+    for expected in [1_usize, 2] {
+        let out = evaluate_sample_with_radial_limit(
+            &ctrl,
+            1.0e9,
+            50.0,
+            45.0,
+            &mut best,
+            &mut too_big,
+            &mut next_dt,
+        );
+        assert_eq!(out, StepCheckOutcome::Skip);
+        assert_eq!(too_big, expected);
+    }
+    let stop = evaluate_sample_with_radial_limit(
+        &ctrl,
+        1.0e9,
+        50.0,
+        45.0,
+        &mut best,
+        &mut too_big,
+        &mut next_dt,
+    );
+    assert!(matches!(
+        stop,
+        StepCheckOutcome::Terminate { reason } if reason == "xtra1"
+    ));
+}
+
+#[test]
+fn sigmas_coeff_limits_enforce_delta_nu_and_constraint_bounds() {
+    use spyres_next_astero::driver::check_sigmas_limits;
+
+    let ctrl = ctrl_from_namelist(
+        "sigmas_limits",
+        "  delta_nu = 100.0\n\
+         delta_nu_sigma = 2.0\n\
+         sigmas_coeff_for_delta_nu_limit = -3.0\n\
+         constraint_name(1) = 'Teff'\n\
+         constraint_target(1) = 6000.0\n\
+         constraint_sigma(1) = 50.0\n\
+         sigmas_coeff_for_constraint_limit(1) = -4.0\n\
+         constraint_name(2) = 'log_L'\n\
+         constraint_target(2) = 0.5\n\
+         constraint_sigma(2) = 0.1\n\
+         sigmas_coeff_for_constraint_limit(2) = 5.0\n",
+    );
+    let mut obs = AsteroObservables {
+        mass_msun: 1.0,
+        radius_rsun: 1.0,
+        log_r: 0.0,
+        lum_lsun: 1.0,
+        log_l: 0.5,
+        teff_k: 6000.0,
+        log_g: 4.4,
+        surface: SurfaceAbundances {
+            h1: 0.7,
+            he3: 0.0,
+            he4: 0.28,
+        },
+        surface_z_div_x: 0.02,
+        age_yr: 1.0e9,
+        delta_nu_uhz: 100.0,
+        nu_max_uhz: 3000.0,
+        rcz_rsun: None,
+    };
+    let mut vals = [f64::NAN; spyres_astero::inlist::controls::MAX_CONSTRAINTS];
+    vals[0] = 6000.0;
+    vals[1] = 0.5;
+    assert_eq!(check_sigmas_limits(&ctrl, &obs, &vals), None);
+
+    // Below delta_nu + sigma*(-3) = 94.0 terminates.
+    obs.delta_nu_uhz = 93.9;
+    assert_eq!(
+        check_sigmas_limits(&ctrl, &obs, &vals).as_deref(),
+        Some("delta_nu_limit")
+    );
+    obs.delta_nu_uhz = 100.0;
+
+    // Below Teff target + sigma*(-4) = 5800.0 terminates.
+    vals[0] = 5799.0;
+    assert_eq!(
+        check_sigmas_limits(&ctrl, &obs, &vals).as_deref(),
+        Some("constraint_limit(1)")
+    );
+    vals[0] = 6000.0;
+
+    // Above log_L target + sigma*(+5) = 1.0 terminates.
+    vals[1] = 1.01;
+    assert_eq!(
+        check_sigmas_limits(&ctrl, &obs, &vals).as_deref(),
+        Some("constraint_limit(2)")
+    );
+}
+
+#[test]
+fn validate_supported_controls_accepts_defaults_and_refuses_unsupported() {
+    use spyres_next_astero::driver::validate_supported_controls;
+
+    let mut base = AsteroSearchControls::default();
+    base.search_type = "from_file".to_owned();
+    base.avg_age_sigma_limit = 9999.0;
+    base.avg_model_number_sigma_limit = 9999.0;
+    assert!(validate_supported_controls(&base).is_ok());
+
+    let mut ufv = base.clone();
+    ufv.search_type = "use_first_values".to_owned();
+    ufv.avg_age_sigma_limit = 5.0;
+    ufv.avg_model_number_sigma_limit = 5.0;
+    assert!(validate_supported_controls(&ufv).is_ok());
+
+    let mut bad = base.clone();
+    bad.eval_chi2_at_target_age_only = true;
+    assert!(validate_supported_controls(&bad)
+        .unwrap_err()
+        .contains("eval_chi2_at_target_age_only"));
+
+    bad = base.clone();
+    bad.include_age_in_chi2_spectro = true;
+    assert!(validate_supported_controls(&bad)
+        .unwrap_err()
+        .contains("dt_for_smaller_steps_before_age_target"));
+    bad.num_smaller_steps_before_age_target = 0;
+    assert!(validate_supported_controls(&bad).is_ok());
+
+    bad = base.clone();
+    bad.restart_scan_grid_from_file = true;
+    assert!(validate_supported_controls(&bad)
+        .unwrap_err()
+        .contains("restart_scan_grid_from_file"));
+
+    bad = base.clone();
+    bad.restart_simplex_from_file = true;
+    assert!(validate_supported_controls(&bad)
+        .unwrap_err()
+        .contains("restart_simplex_from_file"));
+
+    bad = base.clone();
+    bad.gyre_non_ad = true;
+    assert!(validate_supported_controls(&bad)
+        .unwrap_err()
+        .contains("gyre_non_ad"));
+
+    bad = base.clone();
+    bad.search_type = "simplex".to_owned();
+    bad.simplex_itermax = 2;
+    assert!(validate_supported_controls(&bad)
+        .unwrap_err()
+        .contains("simplex_itermax"));
+    bad.simplex_itermax = 1000;
+    bad.simplex_alpha = 1.5;
+    assert!(validate_supported_controls(&bad)
+        .unwrap_err()
+        .contains("simplex_alpha"));
+    bad.simplex_alpha = 1.0;
+    bad.simplex_beta = 2.5;
+    assert!(validate_supported_controls(&bad)
+        .unwrap_err()
+        .contains("simplex_beta"));
+    bad.simplex_beta = 2.0;
+    bad.simplex_gamma = 0.7;
+    assert!(validate_supported_controls(&bad)
+        .unwrap_err()
+        .contains("simplex_gamma"));
+    bad.simplex_gamma = 0.5;
+    bad.simplex_delta = 0.7;
+    assert!(validate_supported_controls(&bad)
+        .unwrap_err()
+        .contains("simplex_delta"));
+
+    bad = base.clone();
+    bad.avg_age_sigma_limit = 5.0;
+    assert!(validate_supported_controls(&bad)
+        .unwrap_err()
+        .contains("avg_age_sigma_limit"));
+
+    bad = base.clone();
+    bad.avg_model_number_sigma_limit = 5.0;
+    assert!(validate_supported_controls(&bad)
+        .unwrap_err()
+        .contains("avg_model_number_sigma_limit"));
+
+    bad = base.clone();
+    bad.save_info_for_last_model = true;
+    assert!(validate_supported_controls(&bad)
+        .unwrap_err()
+        .contains("save_info_for_last_model"));
+
+    bad = base.clone();
+    bad.save_controls = true;
+    assert!(validate_supported_controls(&bad)
+        .unwrap_err()
+        .contains("save_controls"));
+
+    bad = base.clone();
+    bad.save_mode_model_number = 42;
+    assert!(validate_supported_controls(&bad)
+        .unwrap_err()
+        .contains("save_mode_model_number"));
+
+    // Verify real example_astero and fast_from_file inlists are accepted.
+    let ex_dir = spyres_utils::resolve_mesa_test_inputs_dir()
+        .join("astero/test_suite/example_astero");
+    let ex_ctrl = parse_search_controls(&ex_dir).expect("parse example");
+    assert!(validate_supported_controls(&ex_ctrl).is_ok());
+
+    let fff_dir = spyres_utils::resolve_mesa_test_inputs_dir()
+        .join("astero/test_suite/fast_from_file");
+    let fff_ctrl = parse_search_controls(&fff_dir).expect("parse fff");
+    assert!(validate_supported_controls(&fff_ctrl).is_ok());
+}
+
+#[test]
+fn observable_options_defaults_match_mesa_star_controls() {
+    use spyres_next_astero::adapter::{
+        ObservableOptions, STAR_DELTA_NU_SUN, STAR_NU_MAX_SUN,
+        STAR_TEFF_SUN_ASTERO,
+    };
+
+    let opts = ObservableOptions::default();
+    assert_eq!(opts.nu_max_sun, 3078.0);
+    assert_eq!(opts.delta_nu_sun, 134.91);
+    assert_eq!(opts.teff_sun, 5772.0);
+    assert_eq!(opts.nu_max_sun, STAR_NU_MAX_SUN);
+    assert_eq!(opts.delta_nu_sun, STAR_DELTA_NU_SUN);
+    assert_eq!(opts.teff_sun, STAR_TEFF_SUN_ASTERO);
+}
