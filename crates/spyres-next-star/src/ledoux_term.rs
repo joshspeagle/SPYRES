@@ -8,7 +8,6 @@ use spyres_next_engine::error::EngineError;
 use spyres_next_engine::state::{Derived, State};
 use spyres_next_num::MathPolicy;
 
-use crate::consts::G;
 use crate::ledoux::{FaceTerms, Smoothing};
 use crate::mixing::FACE_CHUNK;
 use crate::physics::face_masses;
@@ -200,7 +199,19 @@ pub fn scale_brunt_b_to_n2<P: MathPolicy>(
     derived: &Derived,
     brunt_b: &[f64],
 ) -> Vec<f64> {
-    scale_brunt_b_to_n2_slices::<P>(
+    scale_brunt_b_to_n2_cgrav::<P>(state, derived, brunt_b, &[])
+}
+
+/// [`scale_brunt_b_to_n2`] with the per-face gravitational constant `cgrav`
+/// (empty: [`G`]; [`crate::cgrav`]).
+#[must_use]
+pub fn scale_brunt_b_to_n2_cgrav<P: MathPolicy>(
+    state: &State,
+    derived: &Derived,
+    brunt_b: &[f64],
+    cgrav: &[f64],
+) -> Vec<f64> {
+    scale_brunt_b_to_n2_slices_cgrav::<P>(
         &state.dm,
         state.inner.m,
         &state.ln_r,
@@ -209,6 +220,7 @@ pub fn scale_brunt_b_to_n2<P: MathPolicy>(
         &derived.eos.chi_t.val,
         &derived.eos.chi_rho.val,
         brunt_b,
+        cgrav,
     )
 }
 
@@ -227,6 +239,34 @@ pub fn scale_brunt_b_to_n2_slices<P: MathPolicy>(
     chi_rho: &[f64],
     brunt_b: &[f64],
 ) -> Vec<f64> {
+    scale_brunt_b_to_n2_slices_cgrav::<P>(
+        dm,
+        m_inner,
+        ln_r,
+        ln_rho,
+        ln_p,
+        chi_t,
+        chi_rho,
+        brunt_b,
+        &[],
+    )
+}
+
+/// [`scale_brunt_b_to_n2_slices`] with the per-face gravitational constant
+/// `cgrav` (empty: [`G`]; [`crate::cgrav`]).
+#[allow(clippy::too_many_arguments)]
+#[must_use]
+pub fn scale_brunt_b_to_n2_slices_cgrav<P: MathPolicy>(
+    dm: &[f64],
+    m_inner: f64,
+    ln_r: &[f64],
+    ln_rho: &[f64],
+    ln_p: &[f64],
+    chi_t: &[f64],
+    chi_rho: &[f64],
+    brunt_b: &[f64],
+    cgrav: &[f64],
+) -> Vec<f64> {
     let nz = dm.len();
     let m = face_masses(dm);
     let mut cell_q = vec![0.0; nz];
@@ -238,7 +278,7 @@ pub fn scale_brunt_b_to_n2_slices<P: MathPolicy>(
     let mut out = vec![0.0; nz];
     for k in 1..nz {
         let r = P::exp(ln_r[k]);
-        let g = G * (m_inner + m[k]) / (r * r);
+        let g = crate::cgrav::at(cgrav, k) * (m_inner + m[k]) / (r * r);
         let dm_sum = dm[k - 1] + dm[k];
         let q_face = (cell_q[k] * dm[k - 1] + cell_q[k - 1] * dm[k]) / dm_sum;
         out[k] = g * g * q_face * brunt_b[k];
@@ -520,7 +560,8 @@ impl<'a, P: MathPolicy> WindowedTerm<'a, P> {
 mod tests {
     use spyres_next_num::Exact;
 
-    use super::{scale_brunt_b_to_n2_slices, G};
+    use super::scale_brunt_b_to_n2_slices;
+    use crate::consts::G;
 
     #[test]
     fn scale_brunt_b_to_n2_matches_exact_face_formula() {

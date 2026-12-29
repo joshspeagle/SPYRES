@@ -1101,6 +1101,7 @@ impl ConvectiveMixing {
                             r: &raw.r,
                             per_d: &raw.per_d,
                             ln_p: &derived.eos.ln_p.val,
+                            cgrav: &self.cgrav_face,
                         })
                     }
                     None => None,

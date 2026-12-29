@@ -185,6 +185,7 @@ pub struct Report<'a> {
     species: &'a Species,
     eps_cats: &'a [f64],
     ctl: ReportControls,
+    cgrav_surf: f64,
     /// MESA's `q` and `dq` of each cell, surface first.
     q_dq: OnceCell<(Vec<f64>, Vec<f64>)>,
     cores: OnceCell<Result<Cores, String>>,
@@ -207,9 +208,18 @@ impl<'a> Report<'a> {
             species,
             eps_cats,
             ctl,
+            cgrav_surf: crate::consts::G,
             q_dq: OnceCell::new(),
             cores: OnceCell::new(),
         }
+    }
+
+    /// Sets the surface gravitational constant `cgrav(1)` (cm^3 g^-1 s^-2;
+    /// defaults to [`crate::consts::G`]).
+    #[must_use]
+    pub fn with_cgrav_surf(mut self, cgrav_surf: f64) -> Self {
+        self.cgrav_surf = cgrav_surf;
+        self
     }
 
     /// MESA's `q` (mass inside the outer face over `xmstar`) and `dq`
@@ -330,7 +340,7 @@ impl<'a> Report<'a> {
         {
             let r0 = spyres_math::exp(ln_r0);
             if r0 > 0.0 && m_tot > 0.0 {
-                let g = crate::consts::G * m_tot / (r0 * r0);
+                let g = self.cgrav_surf * m_tot / (r0 * r0);
                 if g > 0.0 && spyres_math::log10(g) > 6.0 {
                     return Ok(EvolutionPhase::Other);
                 }
@@ -814,4 +824,62 @@ pub fn mixing_regions(class: &[MixClass]) -> Vec<(MixClass, usize, usize)> {
         cur_top = k;
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use spyres_next_engine::state::SpeciesMajor;
+
+    use super::{EvolutionPhase, Report, ReportControls};
+    use crate::consts::{G, LN10, L_SUN, M_SUN};
+    use crate::species::Species;
+    use spyres_next_engine::state::State;
+
+    #[test]
+    fn phase_of_evolution_respects_cgrav_surf() {
+        let sp = Species::of_net_name("basic.net").expect("basic.net");
+        let ns = sp.n();
+        let i_h1 = sp.index("h1").expect("h1");
+        let i_he4 = sp.index("he4").expect("he4");
+        let i_c12 = sp.index("c12").expect("c12");
+        let i_o16 = sp.index("o16").expect("o16");
+        let nz = 4_usize;
+        let dm = vec![0.05 * M_SUN, 0.30 * M_SUN, 0.30 * M_SUN, 0.35 * M_SUN];
+        let mut x = SpeciesMajor::zeros(ns, nz);
+        for k in 0..nz {
+            x.set(i_h1, k, 0.0);
+            x.set(i_he4, k, if k == 0 { 0.5 } else { 1.0e-6 });
+            x.set(i_c12, k, if k == 0 { 0.2 } else { 0.4 });
+            x.set(i_o16, k, if k == 0 { 0.3 } else { 0.6 });
+        }
+        // Choose r0 so G * M_SUN / r0^2 = 7.0e5 (below 1e6 WD guard),
+        // while 2 * G * M_SUN / r0^2 = 1.4e6 (above 1e6 WD guard).
+        let r0 = (G * M_SUN / 7.0e5).sqrt();
+        let s = State {
+            dm,
+            ln_rho: vec![10.0; nz],
+            ln_t: vec![8.0 * LN10; nz],
+            ln_r: vec![r0.ln(); nz],
+            lum: vec![1.0e3 * L_SUN; nz],
+            x,
+            ..State::default()
+        };
+        let eps_cats =
+            vec![0.0; nz * spyres_next_engine::micro::NUM_EPS_CATEGORIES];
+        let p_default =
+            Report::new(&s, &sp, &eps_cats, ReportControls::default())
+                .phase_of_evolution(true)
+                .expect("phase");
+        let p_g = Report::new(&s, &sp, &eps_cats, ReportControls::default())
+            .with_cgrav_surf(G)
+            .phase_of_evolution(true)
+            .expect("phase");
+        let p_2g = Report::new(&s, &sp, &eps_cats, ReportControls::default())
+            .with_cgrav_surf(2.0 * G)
+            .phase_of_evolution(true)
+            .expect("phase");
+        assert_eq!(p_default, EvolutionPhase::TpAgb);
+        assert_eq!(p_g, p_default);
+        assert_eq!(p_2g, EvolutionPhase::Other);
+    }
 }
