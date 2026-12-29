@@ -1192,6 +1192,13 @@ impl CaseConfig {
                     | "op_split_burn"
                     | "auto_extend_net"
                     | "use_special_weak_rates"
+                    | "use_other_cgrav"
+                    | "use_other_mesh_delta_coeff_factor"
+                    | "use_other_rsp_build_model"
+                    | "use_other_rsp_linear_analysis"
+                    | "create_rsp_model"
+                    | "near_zams_relax_initial_surface_rotation_v"
+                    | "near_zams_relax_omega_div_omega_crit"
                     | "predictive_mix"
             ) && parsed == ReceiptValue::Bool(false)
             {

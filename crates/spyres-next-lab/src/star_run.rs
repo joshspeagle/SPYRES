@@ -1149,6 +1149,56 @@ fn apply_env(
     Ok(())
 }
 
+/// Records and verifies runtime receipts for the 4 RSP controls in
+/// `run_rsp` (`star_job.create_rsp_model`,
+/// `controls.rsp_relax_initial_model`,
+/// `controls.use_other_rsp_build_model`,
+/// `controls.use_other_rsp_linear_analysis`).
+///
+/// # Errors
+/// Returns a formatted `CFG_RECEIPT_*` error string when any active RSP
+/// expectation is missing or mismatched.
+pub fn check_rsp_receipts(
+    rc: &spyres_next_star::receipts::ReceiptHandle,
+    create_rsp_model: bool,
+    rsp_relax_initial_model: bool,
+    used_other_rsp_build_model: bool,
+    used_other_rsp_linear_analysis: bool,
+) -> Result<(), String> {
+    use spyres_next_star::receipts::ReceiptValue;
+    let at = "crates/spyres-next-lab/src/star_run.rs:1168";
+    rc.take(
+        "create_rsp_model",
+        ReceiptValue::Bool(create_rsp_model),
+        "run_rsp",
+        at,
+    );
+    rc.take(
+        "rsp_relax_initial_model",
+        ReceiptValue::Bool(rsp_relax_initial_model),
+        "run_rsp",
+        at,
+    );
+    rc.take(
+        "use_other_rsp_build_model",
+        ReceiptValue::Bool(used_other_rsp_build_model),
+        "run_rsp",
+        at,
+    );
+    rc.take(
+        "use_other_rsp_linear_analysis",
+        ReceiptValue::Bool(used_other_rsp_linear_analysis),
+        "run_rsp",
+        at,
+    );
+    rc.verify_after_step1().map(|_| ()).map_err(|violations| {
+        format!(
+            "RSP receipt check failed:\n{}",
+            spyres_next_star::receipts::format_violations(&violations)
+        )
+    })
+}
+
 /// Runs an RSP case (`create_rsp_model = .true.` or RSP `load_saved_model`)
 /// through `spyres-next-rsp` (`#2407`), writing `LOGS/history.data`,
 /// `steps.tsv`, `run.txt`, and any requested terminal `.mod`, and printing any
@@ -1195,6 +1245,10 @@ fn run_rsp(
     ];
 
     std::fs::create_dir_all(out.join("LOGS"))?;
+    let rsp_rc = spyres_next_star::receipts::ReceiptHandle::new(
+        case.receipt_expectations(),
+    );
+    let is_create_rsp = matches!(rsp.start_mode, RspStartMode::Create);
     let (mut runner, net_name) = match &rsp.start_mode {
         RspStartMode::Create => {
             let species = spyres_next_micro::species_of_net_in_dir(
@@ -1244,6 +1298,13 @@ fn run_rsp(
                 if let Some(lines) =
                     h.rsp_build_model(inlist_dir, out, &mut build_one)?
                 {
+                    check_rsp_receipts(
+                        &rsp_rc,
+                        is_create_rsp,
+                        rsp.params.relax_initial_model,
+                        true,
+                        h.uses_rsp_linear_analysis(),
+                    )?;
                     for line in &lines {
                         println!("{line}");
                     }
@@ -1252,6 +1313,9 @@ fn run_rsp(
                     let _ = writeln!(run_txt, "mode: rsp (spyres-next-rsp)");
                     let _ = writeln!(run_txt, "stop: other_rsp_build_model");
                     let _ = writeln!(run_txt, "wall_s: {wall_s:.3}");
+                    for line in rsp_rc.summary_lines() {
+                        let _ = writeln!(run_txt, "{line}");
+                    }
                     for line in &lines {
                         let _ = writeln!(run_txt, "{line}");
                     }
@@ -1260,6 +1324,16 @@ fn run_rsp(
                     return Ok(());
                 }
             }
+            let used_lina_hook = hooks
+                .as_deref()
+                .is_some_and(|h| h.uses_rsp_linear_analysis());
+            check_rsp_receipts(
+                &rsp_rc,
+                is_create_rsp,
+                rsp.params.relax_initial_model,
+                false,
+                used_lina_hook,
+            )?;
             let runner = match hooks.as_deref_mut() {
                 Some(h) if h.uses_rsp_linear_analysis() => {
                     RspRunner::with_shared_micro_and_linear_analysis(
@@ -1296,6 +1370,13 @@ fn run_rsp(
             (runner, rsp.net_name.clone())
         }
         RspStartMode::Load(path) => {
+            check_rsp_receipts(
+                &rsp_rc,
+                is_create_rsp,
+                rsp.params.relax_initial_model,
+                false,
+                false,
+            )?;
             let mod_data = read_rsp_mod(path)?;
             let net = mod_data.net_name.clone();
             let micro =
@@ -1468,6 +1549,9 @@ fn run_rsp(
     }
     if let Some(ref v) = verdict {
         let _ = writeln!(run_txt, "verdict: {v}");
+    }
+    for line in rsp_rc.summary_lines() {
+        let _ = writeln!(run_txt, "{line}");
     }
     if rsp.save_model_when_terminate {
         if let Some(ref name) = rsp.save_model_filename {

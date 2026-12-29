@@ -2601,6 +2601,16 @@ impl StarConfig {
                 }
                 t.t_mix_limit = self.t_mix_limit;
                 t.surface_no_mixing = self.surface_no_mixing;
+                if let Some(rc) = &self.receipts {
+                    rc.take(
+                        "mlt_make_surface_no_mixing",
+                        crate::receipts::ReceiptValue::Bool(
+                            t.surface_no_mixing,
+                        ),
+                        "StarConfig::components",
+                        "crates/spyres-next-star/src/recipe.rs:2603",
+                    );
+                }
                 t.t_tau_gradr = match (self.t_tau_gradr_factor, &self.surface) {
                     (true, crate::surface::Surface::TTau(s)) => {
                         Some(crate::photosphere::TTauGradr {

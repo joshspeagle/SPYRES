@@ -247,6 +247,12 @@ impl Micro {
                 eos_at,
             );
             rc.take(
+                "use_simple_skye_blends",
+                ReceiptValue::Bool(eos_cfg.skye.use_simple_skye_blends),
+                "Micro::new",
+                eos_at,
+            );
+            rc.take(
                 "skye_solid_mixing_rule",
                 ReceiptValue::Str(rule_name.to_owned()),
                 "Micro::new",
@@ -289,6 +295,14 @@ impl Micro {
                 "Micro::new",
                 kap_at,
             );
+            if let Some(om) = &cfg.op_mono {
+                rc.take(
+                    "op_mono_method",
+                    ReceiptValue::Str(om.op_mono_method.to_ascii_lowercase()),
+                    "Micro::new",
+                    kap_at,
+                );
+            }
         }
         Ok(Self {
             eos,
@@ -3619,12 +3633,30 @@ fn star_engine(
         comps.transport.mesh_mix_classes = Some(Arc::clone(&slot.mixing_type));
         comps.mesh.other_mesh_factor = Some(slot);
     }
+    if let Some(rc) = &cfg.receipts {
+        rc.take(
+            "use_other_mesh_delta_coeff_factor",
+            crate::receipts::ReceiptValue::Bool(
+                comps.mesh.other_mesh_factor.is_some(),
+            ),
+            "star_engine",
+            "crates/spyres-next-star/src/run.rs:3620",
+        );
+    }
     // The case's `other_cgrav` ([`crate::cgrav`]): formed by the
     // structure and the mixing on the states they take, read by the mesh.
     if let Some(c) = &cfg.cgrav {
         comps.physics.cgrav_rule = Some(c.clone());
         comps.transport.cgrav_rule = Some(c.clone());
         comps.mesh.cgrav = Some(c.clone());
+    }
+    if let Some(rc) = &cfg.receipts {
+        rc.take(
+            "use_other_cgrav",
+            crate::receipts::ReceiptValue::Bool(cfg.cgrav.is_some()),
+            "star_engine",
+            "crates/spyres-next-star/src/run.rs:3626",
+        );
     }
     // Rotation (`#2225`): installed when the settings ask for it; a state
     // with `j_rot` and no rotation is refused by the mesh.
@@ -3717,6 +3749,30 @@ fn star_engine(
                 "star_engine",
                 at,
             );
+            let nz_surf_v = run.near_zams.is_some_and(|nz| {
+                matches!(
+                    nz.target,
+                    crate::relax_omega::OmegaTarget::SurfaceV(_)
+                )
+            });
+            let nz_w_crit = run.near_zams.is_some_and(|nz| {
+                matches!(
+                    nz.target,
+                    crate::relax_omega::OmegaTarget::OmegaDivOmegaCrit(_)
+                )
+            });
+            rc.take(
+                "near_zams_relax_initial_surface_rotation_v",
+                ReceiptValue::Bool(nz_surf_v),
+                "star_engine",
+                at,
+            );
+            rc.take(
+                "near_zams_relax_omega_div_omega_crit",
+                ReceiptValue::Bool(nz_w_crit),
+                "star_engine",
+                at,
+            );
         }
     } else if cfg.near_zams_rotation.is_some() {
         if let Some(rc) = &cfg.receipts {
@@ -3731,6 +3787,8 @@ fn star_engine(
                 "change_initial_d_omega_flag",
                 "new_omega_div_omega_crit",
                 "set_near_zams_omega_div_omega_crit_steps",
+                "near_zams_relax_initial_surface_rotation_v",
+                "near_zams_relax_omega_div_omega_crit",
             ] {
                 rc.wait(name, cond, "star_engine", at);
             }
