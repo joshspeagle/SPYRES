@@ -771,7 +771,11 @@ where
                         let detail = worst_residual(
                             system.layout(),
                             f,
-                            (iteration, 0, f64::NAN),
+                            (
+                                iteration,
+                                last.map_or(0, |r| r.max_zone),
+                                last.map_or(f64::NAN, |r| r.max_correction),
+                            ),
                             "stall",
                         );
                         return Err(SolveError::NotConverged {
@@ -822,7 +826,11 @@ where
                             let detail = worst_residual(
                                 system.layout(),
                                 f,
-                                (iteration, 0, f64::NAN),
+                                (
+                                    iteration,
+                                    last.map_or(0, |r| r.max_zone),
+                                    last.map_or(f64::NAN, |r| r.max_correction),
+                                ),
                                 "worsening",
                             );
                             *skip_second_attempt = true;
@@ -1983,6 +1991,14 @@ mod tests {
             err,
             SolveError::NotConverged { iterations: 4, .. }
         ));
+        let msg = err.to_string();
+        assert!(
+            msg.contains("newton-fail (worsening):")
+                && msg.contains("max_zone=0")
+                && msg.contains("max_corr=")
+                && !msg.contains("max_corr=NaN"),
+            "{msg}"
+        );
         assert_eq!(n.take_second_attempts(), (0, 0));
     }
 
