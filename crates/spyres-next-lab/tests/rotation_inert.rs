@@ -302,12 +302,31 @@ fn change_rotation_flag_with_new_rotation_flag_evolves_rotation() {
         &["change_rotation_flag", "new_rotation_flag"],
     );
     assert!(c.config.rotation_run.as_ref().unwrap().start.is_none());
-    // Turning rotation off turns nothing on.
-    assert_stays_off(
+    // Turning rotation off turns nothing on, and honours the off flags.
+    let off = Scratch::new(
         "change_off",
         "  change_rotation_flag = .true.\n  new_rotation_flag = .false.\n",
-        &["change_rotation_flag"],
+        "",
+        &[],
+    )
+    .read();
+    assert!(
+        inert(&off, "d_es_factor"),
+        "change_off: d_es_factor is {:?}",
+        class_of(&off, "d_es_factor")
     );
+    assert!(off.config.rotation.is_none());
+    assert!(off.config.rotation_run.is_none());
+    for k in ["change_rotation_flag", "new_rotation_flag"] {
+        assert!(
+            matches!(
+                class_of(&off, k),
+                Class::Honoured(w) if w.contains("set_flags.f90:748-804")
+            ),
+            "change_off: {k} is {:?}",
+            class_of(&off, k)
+        );
+    }
 }
 
 #[test]
@@ -690,6 +709,57 @@ fn a_start_model_with_omega_and_j_rot_evolves_rotation_with_the_case_settings()
     let c = Scratch::new("start_both_v", &job2, "", &[("m.mod", &model(kind))])
         .read();
     assert!(c.report.refused_keys().contains(START_KEY));
+}
+
+#[test]
+fn change_rotation_flag_false_on_rotating_start_model_disables_rotation_and_honours_flags(
+) {
+    let job =
+        "  load_saved_model = .true.\n  load_model_filename = 'm.mod'\n  \
+               change_rotation_flag = .true.\n  new_rotation_flag = .false.\n";
+    let kind = 0x2C | (1 << 4) | (1 << 12);
+    let c = Scratch::new("start_both_off", job, "", &[("m.mod", &model(kind))])
+        .read();
+    assert!(!c.report.refused_keys().contains(START_KEY));
+    assert!(c.config.rotation.is_none());
+    assert!(c.config.rotation_run.is_none());
+    assert_eq!(
+        spyres_next_lab::intake::rotation::report_turns_rotation_off(&c.report),
+        (true, true, false)
+    );
+    for k in ["change_rotation_flag", "new_rotation_flag"] {
+        assert!(
+            matches!(
+                class_of(&c, k),
+                Class::Honoured(w) if w.contains("set_flags.f90:748-804")
+            ),
+            "{k}: {:?}",
+            class_of(&c, k)
+        );
+    }
+}
+
+#[test]
+fn change_initial_rotation_flag_false_on_non_rotating_model_is_honoured() {
+    let job = "  change_initial_rotation_flag = .true.\n  \
+               new_rotation_flag = .false.\n";
+    let c = Scratch::new("init_rot_off", job, "", &[]).read();
+    assert!(c.config.rotation.is_none());
+    assert!(c.config.rotation_run.is_none());
+    assert_eq!(
+        spyres_next_lab::intake::rotation::report_turns_rotation_off(&c.report),
+        (true, false, true)
+    );
+    for k in ["change_initial_rotation_flag", "new_rotation_flag"] {
+        assert!(
+            matches!(
+                class_of(&c, k),
+                Class::Honoured(w) if w.contains("set_flags.f90:748-804")
+            ),
+            "{k}: {:?}",
+            class_of(&c, k)
+        );
+    }
 }
 
 #[test]

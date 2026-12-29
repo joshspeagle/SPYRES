@@ -2291,6 +2291,44 @@ pub fn run_with(
         (None, Some(st)) => st,
         (None, None) => load_start_for(dir, first_model, &species)?,
     };
+    // MESA `set_rotation_flag(id, .false.)` (`set_flags.f90:748-804`,
+    // `run_star_support.f90:2131-2134`): zeroes `omega`, `j_rot`, `D_omega`,
+    // `am_nu_rot` and disables `w_div_wc_flag` and `j_rot_flag`.
+    if let Some(c) = case.as_ref() {
+        let (off, change, change_init) =
+            crate::intake::rotation::report_turns_rotation_off(&c.report);
+        if off {
+            start.j_rot = None;
+            cfg.rotation = None;
+            cfg.rotation_run = None;
+            if let Some(rc) = &cfg.receipts {
+                use spyres_next_star::receipts::ReceiptValue;
+                let at = "crates/spyres-next-lab/src/star_run.rs:2300";
+                rc.take(
+                    "new_rotation_flag",
+                    ReceiptValue::Bool(false),
+                    "star_run",
+                    at,
+                );
+                if change {
+                    rc.take(
+                        "change_rotation_flag",
+                        ReceiptValue::Bool(true),
+                        "star_run",
+                        at,
+                    );
+                }
+                if change_init {
+                    rc.take(
+                        "change_initial_rotation_flag",
+                        ReceiptValue::Bool(true),
+                        "star_run",
+                        at,
+                    );
+                }
+            }
+        }
+    }
     // A start state with angular momentum is evolved only when the intake
     // turned rotation on from the start (`#2225`); otherwise it stops the
     // run, as the engine will not drop it (rotation plan S0).
