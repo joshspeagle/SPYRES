@@ -1022,7 +1022,7 @@ fn load_star_from_inlist(
         .file_name()
         .and_then(|s| s.to_str())
         .unwrap_or("");
-    let (rep_warnings, rep_errors) = judge_replacements_for_header(
+    let (mut rep_warnings, rep_errors) = judge_replacements_for_header(
         header_name,
         &case.report.replacements,
         policy,
@@ -1036,6 +1036,10 @@ fn load_star_from_inlist(
         );
         eprintln!("{msg}");
         return Err(msg.into());
+    }
+    rep_warnings.extend(case.report.format_unreceipted_warnings());
+    if let Some(summary) = case.report.format_unreceipted_summary() {
+        rep_warnings.push(summary);
     }
     let receipt_exps = case.receipt_expectations();
     let mut cfg = prep.cfg;

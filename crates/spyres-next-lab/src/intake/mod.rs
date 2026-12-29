@@ -398,6 +398,63 @@ impl Report {
         }
         s
     }
+
+    /// Every user-set (`source != "default"`) `Class::Honoured` namelist
+    /// setting (`&controls`, `&star_job`, `&kap`, `&eos`) that does not yet
+    /// have a runtime receipt.
+    #[must_use]
+    pub fn unreceipted_user_settings(&self) -> Vec<&Line> {
+        self.lines
+            .iter()
+            .filter(|l| {
+                l.source != "default"
+                    && matches!(
+                        l.group,
+                        "controls" | "star_job" | "kap" | "eos"
+                    )
+                    && matches!(l.class, Class::Honoured(_))
+                    && !receipt_coverage::is_receipted(l.group, &l.name)
+            })
+            .collect()
+    }
+
+    /// Formats `WARNING [CFG_UNRECEIPTED_SETTING]` lines for every user-set
+    /// `Class::Honoured` setting that has no runtime receipt yet.
+    #[must_use]
+    pub fn format_unreceipted_warnings(&self) -> Vec<String> {
+        self.unreceipted_user_settings()
+            .into_iter()
+            .map(|l| {
+                format!(
+                    "WARNING [CFG_UNRECEIPTED_SETTING] &{} {} = {} ({}): \
+                     no runtime receipt yet",
+                    l.group, l.name, l.value, l.source
+                )
+            })
+            .collect()
+    }
+
+    /// Formats a one-line `WARNING [CFG_UNRECEIPTED_SETTING]` summary naming
+    /// every user-set `Class::Honoured` setting without a runtime receipt, or
+    /// `None` when all user-set honoured settings are receipted.
+    #[must_use]
+    pub fn format_unreceipted_summary(&self) -> Option<String> {
+        let names: Vec<String> = self
+            .unreceipted_user_settings()
+            .into_iter()
+            .map(|l| format!("&{} {}", l.group, l.name))
+            .collect();
+        if names.is_empty() {
+            None
+        } else {
+            Some(format!(
+                "WARNING [CFG_UNRECEIPTED_SETTING] {} user-set setting(s) \
+                 without a runtime receipt: {}",
+                names.len(),
+                names.join(", ")
+            ))
+        }
+    }
 }
 
 /// The entries of every group of [`read::GROUPS`], and the inlists that
