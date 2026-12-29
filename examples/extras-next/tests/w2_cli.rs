@@ -31,10 +31,12 @@ fn case_run_cli_magnetic_braking_starts_and_honours_hooks() {
     let combined = format!("{stdout}\n{stderr}");
     // All 13 rotation/relax/diffusion keys, use_other_torque, and
     // use_other_timestep_limit are honoured, receipts pass, model 1 completes,
-    // and near-ZAMS rotation enters relax_uniform_omega before hitting the
-    // explicit pre-existing `conv_premix with rotation is not supported` guard
-    // (mixing.rs:546-549).
-    assert!(!res.status.success(), "expected conv_premix guard stop");
+    // near-ZAMS rotation enters relax_uniform_omega, and model 2 completes
+    // cleanly with convective premixing enabled alongside rotation.
+    assert!(
+        res.status.success(),
+        "expected magnetic_braking 2-step smoke to succeed:\n{combined}"
+    );
     assert!(!stderr.contains("CFG_RECEIPT_"), "{stderr}");
     assert!(!stderr.contains("InvalidSetting"), "{stderr}");
     assert!(
@@ -50,8 +52,8 @@ fn case_run_cli_magnetic_braking_starts_and_honours_hooks() {
         "expected relax_uniform_omega:\n{combined}"
     );
     assert!(
-        combined.contains("conv_premix with rotation is not supported"),
-        "expected explicit conv_premix+rotation guard:\n{combined}"
+        combined.contains("model    2"),
+        "expected model 2 to complete:\n{combined}"
     );
     let _ = std::fs::remove_dir_all(&out);
 }

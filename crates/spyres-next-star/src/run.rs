@@ -4500,12 +4500,37 @@ pub(crate) fn evolve_core_stoppable(
             "evolve_core",
             at,
         );
-        rc.take(
-            "use_other_torque",
-            ReceiptValue::Bool(hook_rules.other_torque.is_some()),
-            "evolve_core",
-            at,
-        );
+        if relax {
+            rc.wait(
+                "use_other_torque",
+                "post-relax evolution with rotation",
+                "evolve_core",
+                at,
+            );
+        } else if cfg.rotation.is_none() && cfg.near_zams_rotation.is_some() {
+            rc.wait(
+                "use_other_torque",
+                "rotation start (near_zams_rotation)",
+                "evolve_core",
+                at,
+            );
+        } else {
+            rc.take(
+                "use_other_torque",
+                ReceiptValue::Bool(hook_rules.other_torque.is_some()),
+                "evolve_core",
+                at,
+            );
+            if cfg.rotation.is_some() {
+                if let Err(violations) = rc.verify_key_taken("use_other_torque")
+                {
+                    return Err(StarError::Model(format!(
+                        "receipt check failed when rotation turned on:\n{}",
+                        crate::receipts::format_violations(&violations)
+                    )));
+                }
+            }
+        }
         rc.take(
             "use_other_alpha_mlt",
             crate::receipts::ReceiptValue::Bool(hook_rules.alpha.is_some()),
@@ -5666,6 +5691,16 @@ pub(crate) fn evolve_core_stoppable(
         }
         None => None,
     };
+    if !relax && stop_kind != StopKind::NearZamsRotation {
+        if let Some(rc) = &cfg.receipts {
+            if let Err(violations) = rc.verify_key_taken("use_other_torque") {
+                return Err(StarError::Model(format!(
+                    "receipt check failed at end of run:\n{}",
+                    crate::receipts::format_violations(&violations)
+                )));
+            }
+        }
+    }
     Ok(RunOutput {
         history,
         steps,

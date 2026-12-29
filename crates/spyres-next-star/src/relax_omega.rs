@@ -156,6 +156,10 @@ impl RelaxOp for RelaxUniformOmega {
         "relax_uniform_omega"
     }
 
+    fn record_op_receipts(&self, rc: &crate::receipts::ReceiptHandle) {
+        self.record_receipts(rc);
+    }
+
     fn skip(&self, start: &State) -> Option<String> {
         // `if (.not. s% rotation_flag) return` (`relax.f90:1261`).
         start.j_rot.as_ref()?;

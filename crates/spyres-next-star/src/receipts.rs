@@ -854,6 +854,75 @@ impl ReceiptHandle {
             .accept_finding(finding_id);
     }
 
+    /// Verifies that `name` (if expected) is no longer `Claim::Waiting` or
+    /// missing, returning a violation if it was never taken by the end of the
+    /// run (or when the gated feature turned on).
+    ///
+    /// # Errors
+    /// Returns a `NotTaken` or `ValueMismatch` violation for `name`.
+    pub fn verify_key_taken(
+        &self,
+        name: &str,
+    ) -> Result<(), Vec<ReceiptViolation>> {
+        let book = self.book.lock().unwrap_or_else(PoisonError::into_inner);
+        let key = name.to_ascii_lowercase();
+        let Some(exp) = book
+            .expectations
+            .iter()
+            .find(|e| e.name.to_ascii_lowercase() == key)
+        else {
+            return Ok(());
+        };
+        let violation = match book.claims.get(&key) {
+            None | Some(Claim::Waiting { .. }) => Some(ReceiptViolation {
+                severity: Severity::Error,
+                finding_id: FINDING_NOT_TAKEN,
+                bypassable: true,
+                group: exp.group,
+                name: exp.name.clone(),
+                expected: exp.value.clone(),
+                source: exp.source.clone(),
+                kind: ViolationKind::NotTaken,
+            }),
+            Some(Claim::Taken {
+                routine,
+                at,
+                value: actual,
+            }) => {
+                if book.overrides.contains_key(&key)
+                    || exp.value.matches(actual)
+                {
+                    None
+                } else {
+                    Some(ReceiptViolation {
+                        severity: Severity::Error,
+                        finding_id: FINDING_MISMATCH,
+                        bypassable: true,
+                        group: exp.group,
+                        name: exp.name.clone(),
+                        expected: exp.value.clone(),
+                        source: exp.source.clone(),
+                        kind: ViolationKind::ValueMismatch {
+                            actual: actual.clone(),
+                            routine,
+                            at,
+                        },
+                    })
+                }
+            }
+        };
+        let Some(v) = violation else {
+            return Ok(());
+        };
+        if v.bypassable
+            && (book.live_dangerously
+                || book.accepted_ids.contains(v.finding_id))
+        {
+            return Ok(());
+        }
+        Err(vec![v])
+    }
+
     /// Runs [`ReceiptBook::verify_after_step1`].
     ///
     /// # Errors
@@ -897,6 +966,41 @@ impl ReceiptHandle {
             }
         }
         lines
+    }
+}
+
+#[cfg(test)]
+mod key_taken_tests {
+    use super::*;
+
+    #[test]
+    fn verify_key_taken_rejects_waiting_and_mismatch_and_accepts_match() {
+        let exp = Expectation {
+            group: "controls",
+            name: "use_other_torque".to_owned(),
+            value: ReceiptValue::Bool(true),
+            source: "inlist:1".to_owned(),
+            waiting_on: None,
+        };
+        let rc = ReceiptHandle::new(vec![exp]);
+        rc.wait("use_other_torque", "rotation", "evolve_core", "run.rs:1");
+        assert!(rc.verify_key_taken("use_other_torque").is_err());
+
+        rc.take(
+            "use_other_torque",
+            ReceiptValue::Bool(false),
+            "evolve_core",
+            "run.rs:1",
+        );
+        assert!(rc.verify_key_taken("use_other_torque").is_err());
+
+        rc.take(
+            "use_other_torque",
+            ReceiptValue::Bool(true),
+            "evolve_core",
+            "run.rs:1",
+        );
+        assert!(rc.verify_key_taken("use_other_torque").is_ok());
     }
 }
 

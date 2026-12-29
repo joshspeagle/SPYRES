@@ -206,6 +206,9 @@ pub trait RelaxOp {
         start_dt
     }
 
+    /// Records receipts consumed by this operation on the relax fork's handle.
+    fn record_op_receipts(&self, _rc: &crate::receipts::ReceiptHandle) {}
+
     /// Physics MESA has during this relax that this engine leaves out,
     /// named in the run's output.
     fn missing(&self) -> &[&'static str] {
@@ -820,6 +823,9 @@ pub fn relax<P: MathPolicy>(
     op.configure(&mut run_cfg, &mut ctl, &start)
         .map_err(|e| StarError::Model(format!("{name}: {e}")))?;
     let (run_cfg, swapped) = relax_config(&run_cfg, &ctl);
+    if let Some(rc) = &run_cfg.receipts {
+        op.record_op_receipts(rc);
+    }
     for line in &swapped {
         eprintln!("relax {name}: {line}");
     }
