@@ -2101,6 +2101,26 @@ fn a_user_table_set_an_unset_zbase_with_type2_and_initial_zfracs_under_rsp_stay_
             "  RSP_use_atm_grey_with_kap_for_psurf = .true.\n",
             "rsp_use_atm_grey_with_kap_for_psurf",
         ),
+        (
+            "  create_RSP_model = .true.\n",
+            "  RSP_Avel = 1.0d0\n",
+            "rsp_avel",
+        ),
+        (
+            "  create_RSP_model = .true.\n",
+            "  RSP_Arnd = 1.0d0\n",
+            "rsp_arnd",
+        ),
+        (
+            "  create_RSP_model = .true.\n",
+            "  RSP_default_PERIODLIN = 10000.0d0\n",
+            "rsp_default_periodlin",
+        ),
+        (
+            "  create_RSP_model = .true.\n",
+            "  RSP_max_dt_times_min_rad_diff_time = 1.0d0\n",
+            "rsp_max_dt_times_min_rad_diff_time",
+        ),
     ] {
         let s = Scratch::new(
             "rsp_ref",
@@ -2119,6 +2139,49 @@ fn a_user_table_set_an_unset_zbase_with_type2_and_initial_zfracs_under_rsp_stay_
             c.report.refused_keys()
         );
     }
+    // Default/disabled values of the four unwired RSP controls remain accepted.
+    let s = Scratch::new(
+        "rsp_defaults_ok",
+        &[(
+            "head",
+            "&star_job\n  create_RSP_model = .true.\n/\n&eos\n/\n\
+             &kap\n  Zbase = 0.02\n/\n\
+             &controls\n  RSP_Avel = 0.0d0\n  RSP_Arnd = 0.0d0\n  \
+             RSP_default_PERIODLIN = 34560.0d0\n  \
+             RSP_max_dt_times_min_rad_diff_time = -1.0d0\n/\n",
+        )],
+    );
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    for ok_key in [
+        "rsp_avel",
+        "rsp_arnd",
+        "rsp_default_periodlin",
+        "rsp_max_dt_times_min_rad_diff_time",
+    ] {
+        assert!(
+            !c.report.refused_keys().contains(ok_key),
+            "default {ok_key} should be accepted: {:?}",
+            c.report.refused_keys()
+        );
+    }
+    let s_zero = Scratch::new(
+        "rsp_rad_diff_zero_ok",
+        &[(
+            "head",
+            "&star_job\n  create_RSP_model = .true.\n/\n&eos\n/\n\
+             &kap\n  Zbase = 0.02\n/\n\
+             &controls\n  RSP_max_dt_times_min_rad_diff_time = 0.0d0\n/\n",
+        )],
+    );
+    let c_zero = CaseConfig::read(&s_zero.path("head"), &inputs()).unwrap();
+    assert!(
+        !c_zero
+            .report
+            .refused_keys()
+            .contains("rsp_max_dt_times_min_rad_diff_time"),
+        "0.0 should be accepted as disabled: {:?}",
+        c_zero.report.refused_keys()
+    );
 }
 
 #[test]
@@ -4316,4 +4379,264 @@ fn explicit_f64_skye_default_explains_single_precision_fast_eos_bypass() {
     assert!(reason.contains("logRho_min_for_any_Skye"), "{reason}");
     assert!(reason.contains("single-precision"), "{reason}");
     assert!(reason.contains("~1e-8 difference"), "{reason}");
+}
+
+#[test]
+fn no_unlisted_struct_field_discards_in_spyres_next_src() {
+    fn collect_rs(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                collect_rs(&path, out);
+            } else if path.extension().and_then(|e| e.to_str()) == Some("rs") {
+                out.push(path);
+            }
+        }
+    }
+
+    fn strip_comments_and_strings(src: &str) -> String {
+        let head = src.split("#[cfg(test)]").next().unwrap_or(src);
+        let bytes = head.as_bytes();
+        let n = bytes.len();
+        let mut out = String::with_capacity(n);
+        let mut i = 0;
+        while i < n {
+            let b = bytes[i];
+            if b == b'/' && i + 1 < n && bytes[i + 1] == b'/' {
+                i += 2;
+                while i < n && bytes[i] != b'\n' {
+                    i += 1;
+                }
+                continue;
+            }
+            if b == b'/' && i + 1 < n && bytes[i + 1] == b'*' {
+                let mut depth = 1usize;
+                i += 2;
+                while i < n && depth > 0 {
+                    if bytes[i] == b'/' && i + 1 < n && bytes[i + 1] == b'*' {
+                        depth += 1;
+                        i += 2;
+                    } else if bytes[i] == b'*'
+                        && i + 1 < n
+                        && bytes[i + 1] == b'/'
+                    {
+                        depth -= 1;
+                        i += 2;
+                    } else {
+                        if bytes[i] == b'\n' {
+                            out.push('\n');
+                        }
+                        i += 1;
+                    }
+                }
+                continue;
+            }
+            if b == b'r'
+                && i + 1 < n
+                && (bytes[i + 1] == b'#' || bytes[i + 1] == b'"')
+            {
+                let prev_ident = i > 0
+                    && (bytes[i - 1].is_ascii_alphanumeric()
+                        || bytes[i - 1] == b'_');
+                if !prev_ident {
+                    let mut j = i + 1;
+                    while j < n && bytes[j] == b'#' {
+                        j += 1;
+                    }
+                    if j < n && bytes[j] == b'"' {
+                        let hashes = j - (i + 1);
+                        i = j + 1;
+                        while i < n {
+                            if bytes[i] == b'\n' {
+                                out.push('\n');
+                            }
+                            if bytes[i] == b'"'
+                                && i + hashes < n
+                                && bytes[i + 1..=i + hashes]
+                                    .iter()
+                                    .all(|&x| x == b'#')
+                            {
+                                i += 1 + hashes;
+                                break;
+                            }
+                            i += 1;
+                        }
+                        continue;
+                    }
+                }
+            }
+            if b == b'"' {
+                i += 1;
+                while i < n {
+                    if bytes[i] == b'\\' {
+                        if i + 1 < n && bytes[i + 1] == b'\n' {
+                            out.push('\n');
+                        }
+                        i += 2;
+                        continue;
+                    }
+                    if bytes[i] == b'\n' {
+                        out.push('\n');
+                    }
+                    if bytes[i] == b'"' {
+                        i += 1;
+                        break;
+                    }
+                    i += 1;
+                }
+                continue;
+            }
+            if b == b'\'' && i + 2 < n {
+                if bytes[i + 1] == b'\\' {
+                    if let Some(rel) = bytes[i + 2..n.min(i + 10)]
+                        .iter()
+                        .position(|&x| x == b'\'')
+                    {
+                        i += 2 + rel + 1;
+                        continue;
+                    }
+                } else if bytes[i + 2] == b'\'' {
+                    i += 3;
+                    continue;
+                }
+            }
+            out.push(b as char);
+            i += 1;
+        }
+        out
+    }
+
+    fn find_field_discards(clean: &str) -> Vec<(usize, String)> {
+        let is_ident = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+        let is_ident_start = |b: u8| b.is_ascii_alphabetic() || b == b'_';
+        let mut hits = Vec::new();
+        for (idx, line) in clean.lines().enumerate() {
+            let bytes = line.as_bytes();
+            let mut i = 0;
+            while i < bytes.len() {
+                if is_ident_start(bytes[i])
+                    && (i == 0
+                        || (!is_ident(bytes[i - 1]) && bytes[i - 1] != b':'))
+                {
+                    let start = i;
+                    i += 1;
+                    while i < bytes.len() && is_ident(bytes[i]) {
+                        i += 1;
+                    }
+                    let ident = &line[start..i];
+                    let mut j = i;
+                    while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                        j += 1;
+                    }
+                    if j < bytes.len() && bytes[j] == b':' {
+                        j += 1;
+                        while j < bytes.len() && bytes[j].is_ascii_whitespace()
+                        {
+                            j += 1;
+                        }
+                        if j < bytes.len() && bytes[j] == b'_' {
+                            let mut k = j + 1;
+                            while k < bytes.len()
+                                && bytes[k].is_ascii_whitespace()
+                            {
+                                k += 1;
+                            }
+                            if k < bytes.len()
+                                && (bytes[k] == b',' || bytes[k] == b'}')
+                            {
+                                hits.push((idx + 1, ident.to_owned()));
+                                i = k + 1;
+                                continue;
+                            }
+                        }
+                    }
+                } else {
+                    i += 1;
+                }
+            }
+        }
+        hits
+    }
+
+    fn fn_line_range(src: &str, sig: &str) -> (usize, usize) {
+        let mut start = None;
+        for (idx, line) in src.lines().enumerate() {
+            let ln = idx + 1;
+            if start.is_none() && line.contains(sig) {
+                start = Some(ln);
+            } else if let Some(s) = start {
+                if line == "}" {
+                    return (s, ln);
+                }
+            }
+        }
+        panic!("could not find function range for {sig}");
+    }
+
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let repo_root = manifest
+        .parent()
+        .and_then(Path::parent)
+        .expect("workspace root");
+    let crates_dir = repo_root.join("crates");
+    let start_rs = std::fs::read_to_string(
+        crates_dir.join("spyres-next-lab/src/intake/start.rs"),
+    )
+    .expect("read start.rs");
+    let rsp_exhaustive =
+        fn_line_range(&start_rs, "pub fn assert_rsp_param_sources_exhaustive");
+
+    let mut files = Vec::new();
+    for entry in std::fs::read_dir(&crates_dir).expect("read crates/") {
+        let path = entry.expect("entry").path();
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if name.starts_with("spyres-next-") && path.is_dir() {
+            collect_rs(&path.join("src"), &mut files);
+        }
+    }
+    files.sort();
+    assert!(!files.is_empty(), "expected spyres-next-*/src/*.rs files");
+
+    let mut unexpected = Vec::new();
+    let mut allowed_count = 0usize;
+    for path in files {
+        let rel = path
+            .strip_prefix(repo_root)
+            .expect("relative path")
+            .to_string_lossy()
+            .replace('\\', "/");
+        let raw = std::fs::read_to_string(&path).expect("read source");
+        let clean = strip_comments_and_strings(&raw);
+        for (line, field) in find_field_discards(&clean) {
+            let allowed = match (rel.as_str(), field.as_str()) {
+                ("crates/spyres-next-lab/src/intake/start.rs", _) => {
+                    line >= rsp_exhaustive.0 && line <= rsp_exhaustive.1
+                }
+                (
+                    "crates/spyres-next-engine/src/newton.rs",
+                    "second_attempt" | "second_attempts",
+                ) => true,
+                ("crates/spyres-next-star/src/recipe.rs", "safeguards") => true,
+                ("crates/spyres-next-star/src/run.rs", "startup") => true,
+                _ => false,
+            };
+            if allowed {
+                allowed_count += 1;
+            } else {
+                unexpected.push(format!("{rel}:{line}: {field}: _"));
+            }
+        }
+    }
+    assert!(
+        allowed_count >= 4,
+        "expected allowlisted sites to be found, got {allowed_count}"
+    );
+    assert!(
+        unexpected.is_empty(),
+        "unexpected struct field discards found:\n{}",
+        unexpected.join("\n")
+    );
 }

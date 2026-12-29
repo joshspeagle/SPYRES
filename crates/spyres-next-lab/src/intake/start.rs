@@ -2522,10 +2522,20 @@ pub fn parse_rsp_start(
         sources.fraction_2nd_overtone = ctrl_src("rsp_fraction_2nd_overtone");
     }
     if let Some(v) = get_f64("rsp_avel")? {
+        if v != 0.0 {
+            return Err(format!(
+                "rsp_avel = {v} is not yet wired in spyres-next-rsp (only default 0.0 supported)"
+            ));
+        }
         params.avel = v;
         sources.avel = ctrl_src("rsp_avel");
     }
     if let Some(v) = get_f64("rsp_arnd")? {
+        if v != 0.0 {
+            return Err(format!(
+                "rsp_arnd = {v} is not yet wired in spyres-next-rsp (only default 0.0 supported)"
+            ));
+        }
         params.arnd = v;
         sources.arnd = ctrl_src("rsp_arnd");
     }
@@ -2539,6 +2549,11 @@ pub fn parse_rsp_start(
             ctrl_src("rsp_mode_for_setting_periodlin");
     }
     if let Some(v) = get_f64("rsp_default_periodlin")? {
+        if v != 34_560.0 {
+            return Err(format!(
+                "rsp_default_periodlin = {v} is not yet wired in spyres-next-rsp (only default 34560.0 supported)"
+            ));
+        }
         params.default_periodlin = v;
         sources.default_periodlin = ctrl_src("rsp_default_periodlin");
     }
@@ -2561,6 +2576,11 @@ pub fn parse_rsp_start(
             ctrl_src("rsp_max_dt_times_min_dr_div_cs");
     }
     if let Some(v) = get_f64("rsp_max_dt_times_min_rad_diff_time")? {
+        if v.is_nan() || v > 0.0 {
+            return Err(format!(
+                "rsp_max_dt_times_min_rad_diff_time = {v} is not yet wired in spyres-next-rsp (only disabled <= 0.0 supported)"
+            ));
+        }
         params.max_dt_times_min_rad_diff_time = v;
         sources.max_dt_times_min_rad_diff_time =
             ctrl_src("rsp_max_dt_times_min_rad_diff_time");
