@@ -2430,10 +2430,10 @@ impl StarConfig {
                         "StarConfig::components",
                         at,
                     );
-                    rc.take(
-                        "mlt_option",
-                        ReceiptValue::Str(mlt_name.to_owned()),
-                        "StarConfig::components",
+                    record_mlt_option_receipt(
+                        rc,
+                        mlt_name,
+                        self.steps_before_use_tdc,
                         at,
                     );
                     rc.take(
@@ -3300,6 +3300,29 @@ fn opacity_setting(
     s
 }
 
+/// Records the `mlt_option` receipt, explicitly marking the MESA-mandated
+/// override when `steps_before_use_TDC > 0` selects `Cox`/`TDC` regardless of
+/// the inlist's `MLT_option` (`evolve.f90:390-396`, `controls.defaults:2339`).
+fn record_mlt_option_receipt(
+    rc: &crate::receipts::ReceiptHandle,
+    mlt_name: &str,
+    steps_before_use_tdc: u64,
+    at: &'static str,
+) {
+    use crate::receipts::ReceiptValue;
+    let actual = ReceiptValue::Str(mlt_name.to_owned());
+    if steps_before_use_tdc > 0 && mlt_name == "tdc" {
+        rc.record_override(
+            "mlt_option",
+            ReceiptValue::Present,
+            actual.clone(),
+            "steps_before_use_TDC > 0 overrides MLT_option (evolve.f90:390-396, controls.defaults:2339)",
+            at,
+        );
+    }
+    rc.take("mlt_option", actual, "StarConfig::components", at);
+}
+
 #[cfg(test)]
 mod tests {
     use super::{CoreEdgeUse, StarConfig, BASIC_NET_COMPOSITION_SENSITIVITY};
@@ -3588,5 +3611,43 @@ mod tests {
         let on_copy = on_cfg.clone();
         assert!(on_copy.core_edge);
         assert!(on_copy.validate_core_edge().is_ok());
+    }
+
+    #[test]
+    fn steps_before_use_tdc_records_mlt_option_override() {
+        use crate::receipts::{Expectation, ReceiptHandle, ReceiptValue};
+
+        let exp = || {
+            vec![Expectation {
+                group: "controls",
+                name: "mlt_option".to_owned(),
+                value: ReceiptValue::Str("henyey".to_owned()),
+                source: "inlist_timing:60".to_owned(),
+                waiting_on: None,
+            }]
+        };
+        let rc_on = ReceiptHandle::new(exp());
+        super::record_mlt_option_receipt(
+            &rc_on,
+            "tdc",
+            100,
+            "crates/spyres-next-star/src/recipe.rs:2434",
+        );
+        assert!(rc_on
+            .verify_after_step1()
+            .expect("override must satisfy receipt")
+            .is_some());
+
+        let rc_off = ReceiptHandle::new(exp());
+        super::record_mlt_option_receipt(
+            &rc_off,
+            "tdc",
+            0,
+            "crates/spyres-next-star/src/recipe.rs:2434",
+        );
+        assert!(
+            rc_off.verify_after_step1().is_err(),
+            "mismatch without steps_before_use_tdc must still fail"
+        );
     }
 }
