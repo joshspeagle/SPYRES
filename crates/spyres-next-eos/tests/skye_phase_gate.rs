@@ -108,7 +108,12 @@ fn eval(
     mode: Option<SkyePhaseMode>,
 ) -> Option<EosEvalOutput> {
     let ht = HelmTable::builtin().expect("builtin HELM");
-    let cfg = SkyeConfig::default();
+    // Ion offsets are tested in `skye_ion_offsets.rs`; compare phase-gate
+    // parity against frozen Skye with ion offsets off.
+    let cfg = SkyeConfig {
+        skye_use_ion_offsets: false,
+        ..SkyeConfig::default()
+    };
     let mut o = EosEvalOutput::zeros(m.xa.len());
     let ok = match mode {
         Some(mode) => skye_phase_eval(
@@ -299,7 +304,12 @@ fn outside_the_ramps_energy_and_entropy_come_from_one_free_energy() {
     // de/dlnT = T ds/dlnT and de/dlnRho = T ds/dlnRho + P/rho at the
     // states where the smooth form differs from the frozen one, in the band
     // and below it; the ramps blend two results and are skipped.
-    let cfg = SkyeConfig::default();
+    // Ion offsets are tested in `skye_ion_offsets.rs`; compare phase-gate
+    // parity against frozen Skye with ion offsets off.
+    let cfg = SkyeConfig {
+        skye_use_ion_offsets: false,
+        ..SkyeConfig::default()
+    };
     let mut n_ramp = 0;
     let mut n_below = 0;
     let mut n_band = 0;

@@ -9,10 +9,12 @@
 #[path = "support/diffusion_captures.rs"]
 mod support;
 
-use spyres_eos::EosConfig;
+use spyres_eos::{EosConfig, I_FRAC_SKYE, I_LN_E};
 use spyres_next_engine::micro::ThermoBatch;
 use spyres_next_engine::state::{SpeciesMajor, State};
-use spyres_next_eos::oracle::frozen_eos_out;
+use spyres_next_eos::oracle::frozen_zones;
+use spyres_next_eos::skye::linear_ion_offset_from_za;
+use spyres_next_num::{Exact, MathPolicy};
 use spyres_next_star::element_diffusion::transport::eps_diffusion;
 use support::{captures, case, eos, NAMES};
 
@@ -38,6 +40,10 @@ fn eps_diffusion_matches_the_frozen_eos_on_mesas_own_diffusion_call_cell_by_cell
         .iter()
         .map(|n| cat.get_nuclide_index(n).expect("nuclide"))
         .collect();
+    let props =
+        spyres_chem::SpeciesProps::from_catalog(cat, &ids).expect("props");
+    let mut cfg_no_off = EosConfig::default();
+    cfg_no_off.skye.skye_use_ion_offsets = false;
     for (window, model) in [
         ("p1_start", 1),
         ("p1_start", 2),
@@ -68,7 +74,23 @@ fn eps_diffusion_matches_the_frozen_eos_on_mesas_own_diffusion_call_cell_by_cell
             x,
             eta: Vec::new(),
         };
-        let f = frozen_eos_out(&ids, &EosConfig::default(), &batch);
+        // Evaluate frozen EOS without its normalized Skye ion offset
+        // (`ion_offset.f90:58-81`), then add `#192`'s mass-additive linear
+        // offset matching `support::eos()` (`ion_offsets = true`).
+        let fz = frozen_zones(&ids, &cfg_no_off, &batch);
+        let energy_at = |idx: usize, xa_src: &SpeciesMajor, k: usize| {
+            let z = &fz[idx];
+            let e0 = Exact::exp(z.res[I_LN_E]);
+            let w = z.res[I_FRAC_SKYE];
+            if w > 0.0 {
+                let xa_k: Vec<f64> = (0..8).map(|j| xa_src.get(j, k)).collect();
+                let off =
+                    linear_ion_offset_from_za(&xa_k, &props.z_int, &props.a);
+                e0 + w * off
+            } else {
+                e0
+            }
+        };
         let state = State {
             dm: s.dm.clone(),
             ln_rho: s.ln_rho.clone(),
@@ -81,7 +103,8 @@ fn eps_diffusion_matches_the_frozen_eos_on_mesas_own_diffusion_call_cell_by_cell
         let (mut worst, mut changed, mut big) = (0.0_f64, 0, 0.0_f64);
         let mut heat = 0.0;
         for k in 0..nz {
-            let (eb, ea) = (f.e.val[k], f.e.val[nz + k]);
+            let (eb, ea) =
+                (energy_at(k, &before, k), energy_at(nz + k, &state.x, k));
             let frozen = (eb - ea) / s.dt;
             let same = (0..8).all(|j| {
                 before.get(j, k).to_bits() == state.x.get(j, k).to_bits()

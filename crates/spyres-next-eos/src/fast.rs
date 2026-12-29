@@ -22,11 +22,13 @@ use spyres_chem::composition::{
 };
 use spyres_chem::NuclideCatalog;
 use spyres_eos::{
-    blend_eos_results, eos_dt_get_from_weights_with_tables, get_free_eos_alfa,
-    get_opal_scvh_alfa_and_partials, get_pc_alfa, get_skye_alfa, CmsTableSet,
-    EosConfig, EosDtTableSet, EosEvalOutput, HelmTable, I_CHI_RHO, I_CHI_T,
-    I_CP, I_ETA, I_FRAC_FREE_EOS, I_FRAC_OPAL_SCVH, I_GAMMA1, I_GRAD_AD,
-    I_LN_E, I_LN_FREE_E, I_LN_PGAS, I_LN_S,
+    blend_eos_results, eos_dt_get_component,
+    eos_dt_get_from_weights_with_tables, get_free_eos_alfa,
+    get_helm_for_eosdt_into, get_opal_scvh_alfa_and_partials, get_pc_alfa,
+    get_skye_alfa, CmsTableSet, EosComponent, EosConfig, EosDtTableSet,
+    EosEvalOutput, HelmTable, I_CHI_RHO, I_CHI_T, I_CP, I_ETA, I_FRAC_FREE_EOS,
+    I_FRAC_OPAL_SCVH, I_FRAC_SKYE, I_GAMMA1, I_GRAD_AD, I_LN_E, I_LN_FREE_E,
+    I_LN_PGAS, I_LN_S, NUM_EOS_D_DXA_RESULTS,
 };
 use spyres_next_engine::error::MicroError;
 use spyres_next_engine::micro::{
@@ -38,8 +40,9 @@ use rayon::prelude::*;
 use std::sync::LazyLock;
 
 use crate::skye::{
-    skye_liquid, skye_liquid_with_blur, skye_mean_coupling, skye_phase_eval,
-    SkyePhaseMode, SkyeResult, SolidConst, BLUR_GAMMA_HI,
+    linear_ion_offset_from_za, skye_liquid, skye_liquid_with_blur,
+    skye_mean_coupling, skye_phase_eval, SkyePhaseMode, SkyeResult, SolidConst,
+    BLUR_GAMMA_HI,
 };
 use crate::store::StoreOptions;
 use crate::table::{CombinedTable, Decline, TableOut, TableSource};
@@ -96,6 +99,97 @@ impl ZoneEos {
             d_dln_t: o.d_dln_t,
             route: Route::Frozen,
         }
+    }
+}
+
+/// Applies the mass-additive `Skye` ionization offset (`#192`) to `I_LN_E`
+/// and its `ln rho` / `ln T` derivatives (including the `I_FRAC_SKYE` blend
+/// derivative on blended zones). `EosEvalOutput` carries no Helmholtz `F`
+/// channel (`I_LN_FREE_E` is `ln Y_e^free`); all other channels are unchanged.
+///
+/// The offset is added **linearly** in specific energy,
+/// `e_new = e0 + w * offset` (`w = I_FRAC_SKYE`), rather than blended in
+/// `ln(e + offset)` (`exp((1 - w) ln e_other + w ln(e_skye + offset))`).
+/// Linear addition preserves exact mass-additivity of `sum dm * e` when
+/// merging or splitting cells at constant `w`, and avoids introducing a
+/// `ln`-convexity shift across the `Skye` blend seam. Upstream MESA `26.4.1`
+/// applies `compute_ion_offset` only inside `skye.f90:373` (not in `HELM`,
+/// and commented out in `ideal.f90:192`).
+///
+/// **Note on `#192b` (`HELM` without offset):** when heavy-element mass
+/// fraction `X_heavy = sum(X_i for A >= 28)` exceeds `0.5`, rule `#192b`
+/// replaces the `FreeEOS` share (below `Skye`) with `(1 - g) * FreeEOS +
+/// g * HELM` where `HELM` carries **no** ion offset. Adding `off_lin` to
+/// `HELM` worsens the `Skye` border energy jump on real neutron-star
+/// envelope profiles (`ns_env.mod` `max 4.307%` vs `3.186%` without offset,
+/// `59/59` vs `6/59` cells `> 3%`; `mesa_0p01.mod` `max 3.002%` vs `1.134%`);
+/// the remaining jump is constant per composition and small beside burning
+/// energy (note for migration map entry).
+#[inline]
+fn apply_skye_ion_offset(z: &mut ZoneEos, offset: f64) {
+    let w = z.res[I_FRAC_SKYE];
+    if w > 0.0 && offset != 0.0 {
+        let e0 = Exact::exp(z.res[I_LN_E]);
+        let dw_dr = z.d_dlnd[I_FRAC_SKYE];
+        let dw_dt = z.d_dln_t[I_FRAC_SKYE];
+        let e_new = e0 + w * offset;
+        z.res[I_LN_E] = Exact::ln(e_new);
+        z.d_dlnd[I_LN_E] = (e0 * z.d_dlnd[I_LN_E] + dw_dr * offset) / e_new;
+        z.d_dln_t[I_LN_E] = (e0 * z.d_dln_t[I_LN_E] + dw_dt * offset) / e_new;
+    }
+}
+
+/// Threshold baryon number selecting heavy species (`A >= 28`) for `#192b`.
+pub const HEAVY_A_MIN: f64 = 27.5;
+/// Lower `X_heavy` edge of the `#192b` quintic `FreeEOS -> HELM` ramp.
+pub const HEAVY_X_LO: f64 = 0.5;
+/// Width of the `#192b` quintic ramp (`X_heavy = 0.5..=0.9`).
+pub const HEAVY_X_WIDTH: f64 = 0.4;
+
+/// Computes `(X_heavy, g)` for rule `#192b`: `X_heavy = sum(X_i for A >= 28)`,
+/// and `g = u^3 * (10 - 15 u + 6 u^2)` with `u = clamp((X_heavy - 0.5)/0.4, 0, 1)`.
+///
+/// Exact `0.0` for `X_heavy <= 0.5` and exact `1.0` for `X_heavy >= 0.9`.
+#[must_use]
+#[inline]
+pub fn heavy_helm_weight(xa: &[f64], a_baryon: &[f64]) -> (f64, f64) {
+    let x_heavy: f64 = xa
+        .iter()
+        .zip(a_baryon)
+        .filter(|(_, &a)| a >= HEAVY_A_MIN)
+        .map(|(&x, _)| x)
+        .sum();
+    if x_heavy <= HEAVY_X_LO {
+        return (x_heavy, 0.0);
+    }
+    if x_heavy >= HEAVY_X_LO + HEAVY_X_WIDTH {
+        return (x_heavy, 1.0);
+    }
+    let u = (x_heavy - HEAVY_X_LO) / HEAVY_X_WIDTH;
+    let g = u * u * u * (10.0 - 15.0 * u + 6.0 * u * u);
+    (x_heavy, g)
+}
+
+/// Writes the analytic derivative `dg / dX_s` of [`heavy_helm_weight`] into
+/// `out` (`30 u^2 (1 - u)^2 / 0.4` for species with `A >= 28` inside
+/// `0.5 < X_heavy < 0.9`, and `0.0` otherwise).
+pub fn heavy_helm_weight_d_dx(xa: &[f64], a_baryon: &[f64], out: &mut [f64]) {
+    let x_heavy: f64 = xa
+        .iter()
+        .zip(a_baryon)
+        .filter(|(_, &a)| a >= HEAVY_A_MIN)
+        .map(|(&x, _)| x)
+        .sum();
+    let slope = if x_heavy > HEAVY_X_LO && x_heavy < HEAVY_X_LO + HEAVY_X_WIDTH
+    {
+        let u = (x_heavy - HEAVY_X_LO) / HEAVY_X_WIDTH;
+        let om = 1.0 - u;
+        30.0 * u * u * om * om / HEAVY_X_WIDTH
+    } else {
+        0.0
+    };
+    for ((dst, &a), _) in out.iter_mut().zip(a_baryon).zip(xa) {
+        *dst = if a >= HEAVY_A_MIN { slope } else { 0.0 };
     }
 }
 
@@ -454,28 +548,124 @@ impl FastEos {
         let log_rho = ln_rho / LN10;
         let log_t = ln_t / LN10;
         let comp = get_composition_info_from_props(&self.props, xa, true);
-        if self.shortcuts {
-            if let Some(z) = self
-                .fast_cascade(ln_rho, log_rho, ln_t, log_t, xa, &comp)
+        if self.cfg.skye.skye_use_ion_offsets {
+            let (x_heavy, g) = heavy_helm_weight(xa, &self.a_baryon);
+            if g > 0.0 {
+                if let Some((z, _)) = self.eval_zone_heavy_helm(
+                    ln_rho, log_rho, ln_t, log_t, xa, &comp, x_heavy, g, zone,
+                    false,
+                )? {
+                    return Ok(z);
+                }
+            }
+        }
+        let mut z = if self.shortcuts {
+            self.fast_cascade(ln_rho, log_rho, ln_t, log_t, xa, &comp)
                 .map_err(|message| MicroError::Oracle {
                     provider: NAME,
                     message,
                 })?
-            {
-                return Ok(z);
+        } else {
+            None
+        };
+        if z.is_none() {
+            FIRST_FROZEN.call_once(|| {
+                crate::table::log_source(format!(
+                    "frozen cascade first used at log T {log_t:.4}, log rho {log_rho:.4}"
+                ));
+            });
+            let rho = Exact::exp(ln_rho);
+            let t = Exact::exp(ln_t);
+            let ht = Self::ht().map_err(|e| MicroError::Oracle {
+                provider: NAME,
+                message: e.to_string(),
+            })?;
+            // Evaluate the frozen cascade without MESA's `#192` ion offset and
+            // apply the mass-additive offset once below (`#192`).
+            let mut cfg_no_off = self.cfg;
+            cfg_no_off.skye.skye_use_ion_offsets = false;
+            let o = eos_dt_get_from_weights_with_tables(
+                ht,
+                self.dt,
+                self.cms,
+                comp.xh,
+                comp.xz,
+                rho,
+                log_rho,
+                t,
+                log_t,
+                comp.abar,
+                comp.zbar,
+                xa,
+                &self.props.z_int,
+                &self.azion,
+                &self.props.w,
+                &self.a_baryon,
+                &cfg_no_off,
+            )
+            .map_err(|e| MicroError::Oracle {
+                provider: NAME,
+                message: e.to_string(),
+            })?;
+            z = Some(ZoneEos::from_frozen(&o));
+        }
+        let mut z = z.expect("zone evaluated");
+        if self.cfg.skye.skye_use_ion_offsets && z.res[I_FRAC_SKYE] > 0.0 {
+            let offset = linear_ion_offset_from_za(
+                xa,
+                &self.props.z_int,
+                &self.a_baryon,
+            );
+            apply_skye_ion_offset(&mut z, offset);
+        }
+        Ok(z)
+    }
+
+    /// Evaluates one zone returning both [`ZoneEos`] and the `d_dxa`
+    /// (`NUM_EOS_D_DXA_RESULTS = 2`: `I_LN_PGAS`, `I_LN_E`) composition
+    /// derivatives including the `#192b` ramp term
+    /// `dg_dx[s] * (helm.res[ch] - free_eos.res[ch])` when `X_heavy > 0.5`.
+    ///
+    /// Exposed for finite-difference verification of the `#192b` blend.
+    ///
+    /// # Errors
+    ///
+    /// As [`FastEos::eval_zone`].
+    pub fn eval_zone_with_dxa(
+        &self,
+        ln_rho: f64,
+        ln_t: f64,
+        xa: &[f64],
+        zone: usize,
+    ) -> Result<(ZoneEos, Vec<[f64; NUM_EOS_D_DXA_RESULTS]>), MicroError> {
+        if !(ln_rho.is_finite() && ln_t.is_finite()) {
+            return Err(MicroError::OutOfDomain {
+                provider: NAME,
+                zone,
+            });
+        }
+        let log_rho = ln_rho / LN10;
+        let log_t = ln_t / LN10;
+        let comp = get_composition_info_from_props(&self.props, xa, true);
+        if self.cfg.skye.skye_use_ion_offsets {
+            let (x_heavy, g) = heavy_helm_weight(xa, &self.a_baryon);
+            if g > 0.0 {
+                if let Some((z, dxa)) = self.eval_zone_heavy_helm(
+                    ln_rho, log_rho, ln_t, log_t, xa, &comp, x_heavy, g, zone,
+                    true,
+                )? {
+                    return Ok((z, dxa));
+                }
             }
         }
-        FIRST_FROZEN.call_once(|| {
-            crate::table::log_source(format!(
-                "frozen cascade first used at log T {log_t:.4}, log rho {log_rho:.4}"
-            ));
-        });
         let rho = Exact::exp(ln_rho);
         let t = Exact::exp(ln_t);
         let ht = Self::ht().map_err(|e| MicroError::Oracle {
             provider: NAME,
             message: e.to_string(),
         })?;
+        let mut cfg_no_off = self.cfg;
+        cfg_no_off.skye.skye_use_ion_offsets = false;
         let o = eos_dt_get_from_weights_with_tables(
             ht,
             self.dt,
@@ -493,13 +683,268 @@ impl FastEos {
             &self.azion,
             &self.props.w,
             &self.a_baryon,
-            &self.cfg,
+            &cfg_no_off,
         )
         .map_err(|e| MicroError::Oracle {
             provider: NAME,
             message: e.to_string(),
         })?;
-        Ok(ZoneEos::from_frozen(&o))
+        let mut z = ZoneEos::from_frozen(&o);
+        if self.cfg.skye.skye_use_ion_offsets && z.res[I_FRAC_SKYE] > 0.0 {
+            let offset = linear_ion_offset_from_za(
+                xa,
+                &self.props.z_int,
+                &self.a_baryon,
+            );
+            apply_skye_ion_offset(&mut z, offset);
+        }
+        Ok((z, o.d_dxa))
+    }
+
+    /// Evaluates pure `HELM` without any ion offset and fails hard (never
+    /// falling back to `FreeEOS_100z00x_CO`) if `HELM` skips, errors, or
+    /// produces non-finite `I_LN_E` or `I_LN_PGAS`.
+    #[allow(clippy::too_many_arguments)]
+    fn eval_helm_checked(
+        &self,
+        ht: &HelmTable,
+        rho: f64,
+        log_rho: f64,
+        t: f64,
+        log_t: f64,
+        xa: &[f64],
+        comp: &CompositionResult,
+        x_heavy: f64,
+        zone: usize,
+    ) -> Result<EosEvalOutput, MicroError> {
+        let mut helm = EosEvalOutput::zeros(xa.len());
+        let fail = |reason: String| MicroError::Oracle {
+            provider: NAME,
+            message: format!(
+                "HELM failed at zone {zone} (rho={rho:.6e}, T={t:.6e}, \
+                 X_heavy={x_heavy:.4}): {reason}"
+            ),
+        };
+        let skip = get_helm_for_eosdt_into(
+            ht,
+            comp.xz,
+            comp.abar,
+            comp.zbar,
+            rho,
+            log_rho,
+            t,
+            log_t,
+            xa,
+            &self.props.z_int,
+            &self.a_baryon,
+            &self.cfg.helm,
+            &mut helm,
+        )
+        .map_err(|e| fail(e.to_string()))?;
+        if skip {
+            return Err(fail("skipped (out of table)".to_owned()));
+        }
+        if !helm.res[I_LN_E].is_finite() || !helm.res[I_LN_PGAS].is_finite() {
+            return Err(fail("non-finite lnE/lnP".to_owned()));
+        }
+        Ok(helm)
+    }
+
+    /// Applies rule `#192b` when `skye_use_ion_offsets` is on and `g > 0`:
+    /// replaces the `FreeEOS` share below `Skye` with
+    /// `(1 - g) * FreeEOS + g * HELM` (`linear_blend = true`, no offset on
+    /// `HELM`, `dg_dx * (helm.res - free_eos.res)` added to `d_dxa`).
+    /// Returns `Ok(None)` when the zone has zero `FreeEOS` share (pure `Skye`
+    /// or `a_free == 1.0`), leaving the existing path untouched.
+    #[allow(
+        clippy::too_many_arguments,
+        clippy::float_cmp,
+        clippy::too_many_lines
+    )]
+    fn eval_zone_heavy_helm(
+        &self,
+        ln_rho: f64,
+        log_rho: f64,
+        ln_t: f64,
+        log_t: f64,
+        xa: &[f64],
+        comp: &CompositionResult,
+        x_heavy: f64,
+        g: f64,
+        zone: usize,
+        need_dxa: bool,
+    ) -> Result<Option<(ZoneEos, Vec<[f64; NUM_EOS_D_DXA_RESULTS]>)>, MicroError>
+    {
+        let (a_skye, da_skye_t, da_skye_r) = if !self.cfg.use_skye
+            || (log_t < SKYE_FREE_LOG_T && log_rho < SKYE_FREE_LOG_RHO)
+        {
+            (1.0, 0.0, 0.0)
+        } else {
+            get_skye_alfa(self.ht_bounds, log_rho, log_t, comp.abar, comp.zbar)
+        };
+        if a_skye == 0.0 {
+            return Ok(None);
+        }
+        let (a_free, dt_free, dr_free) = if self.cfg.use_free_eos {
+            get_free_eos_alfa(&self.cfg.free_eos, log_rho, log_t, comp.xz)
+        } else {
+            (1.0, 0.0, 0.0)
+        };
+        if a_free == 1.0 {
+            return Ok(None);
+        }
+        let rho = Exact::exp(ln_rho);
+        let t = Exact::exp(ln_t);
+        let ht = Self::ht().map_err(|e| MicroError::Oracle {
+            provider: NAME,
+            message: e.to_string(),
+        })?;
+        // Evaluate pure HELM first (no silent fallback on error/non-finite).
+        let helm = self.eval_helm_checked(
+            ht, rho, log_rho, t, log_t, xa, comp, x_heavy, zone,
+        )?;
+        let mut cfg_no_off = self.cfg;
+        cfg_no_off.skye.skye_use_ion_offsets = false;
+        let free_rep = if g == 1.0 {
+            helm
+        } else {
+            let free_eos = eos_dt_get_component(
+                ht,
+                EosComponent::FreeEos,
+                &self.chem_id,
+                xa,
+                Some(rho),
+                Some(log_rho),
+                Some(t),
+                Some(log_t),
+                &cfg_no_off,
+            )
+            .map_err(|e| MicroError::Oracle {
+                provider: NAME,
+                message: e.to_string(),
+            })?;
+            // Linear blend in `res`: `(1 - g) * FreeEOS + g * HELM`.
+            let mut blended =
+                blend_eos_results(1.0 - g, 0.0, 0.0, true, &free_eos, &helm);
+            if need_dxa && g > 0.0 {
+                let mut dg_dx = vec![0.0_f64; xa.len()];
+                heavy_helm_weight_d_dx(xa, &self.a_baryon, &mut dg_dx);
+                for (s, &dg) in dg_dx.iter().enumerate() {
+                    if dg != 0.0 {
+                        for ch in 0..NUM_EOS_D_DXA_RESULTS {
+                            blended.d_dxa[s][ch] +=
+                                dg * (helm.res[ch] - free_eos.res[ch]);
+                        }
+                    }
+                }
+            }
+            blended
+        };
+        // Combine with levels below FreeEOS if `0 < a_free < 1`.
+        let mut lower = if a_free == 0.0 {
+            free_rep
+        } else {
+            let mut cfg_below = cfg_no_off;
+            cfg_below.use_skye = false;
+            cfg_below.use_pc = false;
+            cfg_below.use_cms = false;
+            cfg_below.use_free_eos = false;
+            let below = eos_dt_get_from_weights_with_tables(
+                ht,
+                self.dt,
+                self.cms,
+                comp.xh,
+                comp.xz,
+                rho,
+                log_rho,
+                t,
+                log_t,
+                comp.abar,
+                comp.zbar,
+                xa,
+                &self.props.z_int,
+                &self.azion,
+                &self.props.w,
+                &self.a_baryon,
+                &cfg_below,
+            )
+            .map_err(|e| MicroError::Oracle {
+                provider: NAME,
+                message: e.to_string(),
+            })?;
+            blend_eos_results(
+                a_free, dt_free, dr_free, false, &below, &free_rep,
+            )
+        };
+        // Combine with PC if active in the PC blend region.
+        if self.cfg.use_pc && log_rho >= self.cfg.pc.log_rho2_pc_limit - 1.0e-6
+        {
+            let (a_pc, dt_pc, dr_pc) =
+                get_pc_alfa(&self.cfg.pc, log_rho, log_t, comp.abar, comp.zbar);
+            if a_pc < 1.0 {
+                let pc = eos_dt_get_component(
+                    ht,
+                    EosComponent::Pc,
+                    &self.chem_id,
+                    xa,
+                    Some(rho),
+                    Some(log_rho),
+                    Some(t),
+                    Some(log_t),
+                    &cfg_no_off,
+                )
+                .map_err(|e| MicroError::Oracle {
+                    provider: NAME,
+                    message: e.to_string(),
+                })?;
+                lower = if a_pc == 0.0 {
+                    pc
+                } else {
+                    blend_eos_results(a_pc, dt_pc, dr_pc, false, &lower, &pc)
+                };
+            }
+        }
+        // Combine with Skye (un-offset) if in the Skye blend band.
+        let out = if a_skye == 1.0 {
+            lower
+        } else {
+            let mut sk = EosEvalOutput::zeros(xa.len());
+            let mut skye_no_off = self.cfg.skye;
+            skye_no_off.skye_use_ion_offsets = false;
+            skye_phase_eval(
+                &skye_no_off,
+                ht,
+                t,
+                rho,
+                comp.abar,
+                comp.zbar,
+                xa,
+                &self.props.z_int,
+                &self.props.w,
+                &self.a_baryon,
+                self.phase_mode,
+                &mut sk,
+            )
+            .map_err(|e| MicroError::Oracle {
+                provider: NAME,
+                message: e.to_string(),
+            })?;
+            blend_eos_results(a_skye, da_skye_t, da_skye_r, false, &lower, &sk)
+        };
+        let dxa = out.d_dxa.clone();
+        let mut z = ZoneEos::from_frozen(&out);
+        if a_skye < 1.0 {
+            z.route = Route::SkyeBlend;
+        }
+        if self.cfg.skye.skye_use_ion_offsets && z.res[I_FRAC_SKYE] > 0.0 {
+            let offset = linear_ion_offset_from_za(
+                xa,
+                &self.props.z_int,
+                &self.a_baryon,
+            );
+            apply_skye_ion_offset(&mut z, offset);
+        }
+        Ok(Some((z, dxa)))
     }
 
     /// Evaluates the `FreeEOS` / `OPAL/SCVH` levels from tiled `SliceStore`
@@ -663,10 +1108,14 @@ impl FastEos {
         let Ok(ht) = crate::helm_store::ideal_ele_table() else {
             return Ok(None);
         };
+        // Evaluate `Skye` without ion offsets here; `eval_zone` applies the
+        // mass-additive offset once at its single exit (`#192`).
+        let mut skye_no_off = self.cfg.skye;
+        skye_no_off.skye_use_ion_offsets = false;
         match self.phase_mode {
             SkyePhaseMode::Standard => {
                 let r = skye_liquid(
-                    &self.cfg.skye,
+                    &skye_no_off,
                     ht,
                     Exact::exp(ln_t),
                     Exact::exp(ln_rho),
@@ -691,7 +1140,7 @@ impl FastEos {
                 // melting band, where the solid is taken (#2341).
                 let (t, rho) = (Exact::exp(ln_t), Exact::exp(ln_rho));
                 let liquid_side = skye_mean_coupling(
-                    &self.cfg.skye,
+                    &skye_no_off,
                     t,
                     rho,
                     comp.abar,
@@ -704,7 +1153,7 @@ impl FastEos {
                 .is_some_and(|g| g < BLUR_GAMMA_HI.0);
                 let r = if liquid_side {
                     skye_liquid_with_blur(
-                        &self.cfg.skye,
+                        &skye_no_off,
                         ht,
                         t,
                         rho,
@@ -724,7 +1173,7 @@ impl FastEos {
                 };
                 if !matches!(r, Ok(SkyeResult::Liquid)) {
                     skye_phase_eval(
-                        &self.cfg.skye,
+                        &skye_no_off,
                         ht,
                         t,
                         rho,
@@ -774,6 +1223,7 @@ impl FastEos {
                 };
                 let mut lo_cfg = self.cfg;
                 lo_cfg.use_skye = false;
+                lo_cfg.skye.skye_use_ion_offsets = false;
                 let mut lo = eos_dt_get_from_weights_with_tables(
                     full,
                     self.dt,

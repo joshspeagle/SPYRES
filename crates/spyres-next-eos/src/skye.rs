@@ -23,7 +23,7 @@
 
 use spyres_autodiff::AutoDiffReal2VarOrder3 as D3;
 use spyres_const::{
-    AMU, BOLTZM, EULERNUM, FINE, FIVE_THIRDS, KERG, PI, QE, RBOHR,
+    AMU, BOLTZM, EULERNUM, EV2ERG, FINE, FIVE_THIRDS, KERG, PI, QE, RBOHR,
 };
 use spyres_eos::skye::coulomb::{
     decide_phase, extrapolate_free_energy, ocp_free_energy,
@@ -37,14 +37,47 @@ use spyres_eos::skye::coulomb_solid::{
     solid_mixing_rule_correction,
 };
 use spyres_eos::{
-    blend_eos_results, compute_f_ideal_ion, compute_f_rad,
-    compute_ion_offset_from_za, compute_xne, pack_for_export_into,
-    sifac_constant, EosError, EosEvalOutput, SkyeConfig, SkyeSolidMixingRule,
-    I_FRAC_SKYE,
+    blend_eos_results, compute_f_ideal_ion, compute_f_rad, compute_xne,
+    pack_for_export_into, sifac_constant, EosError, EosEvalOutput, SkyeConfig,
+    SkyeSolidMixingRule, I_FRAC_SKYE, NIST_IONIZATION_TABLE_EV,
 };
 use spyres_next_num::{Fast, MathPolicy};
 
 use crate::helm_store::IdealEle;
+
+/// Departure from MESA (`#192`, `eos/private/ion_offset.f90:58-81`):
+/// mass-additive specific ionization energy offset (`erg g^-1`) without
+/// MESA's `1 / sum(X_k / A_k)` normalization. Pure `Fe56` (`Z=26, A=56`)
+/// gives `~5.9647e14 erg g^-1` instead of `~3.340e16 erg g^-1` (`56x` high).
+#[must_use]
+pub fn linear_ion_offset_from_za(xa: &[f64], z: &[usize], a: &[f64]) -> f64 {
+    let n = xa.len().min(z.len()).min(a.len());
+    let mut offset_ev = 0.0_f64;
+    for k in 0..n {
+        let zk = z[k];
+        if (1..=28).contains(&zk) {
+            offset_ev += (xa[k] / a[k]) * NIST_IONIZATION_TABLE_EV[zk - 1];
+        }
+    }
+    offset_ev * EV2ERG / AMU
+}
+
+/// Exact composition derivative `d e_off / d X_k` (`erg g^-1`) of
+/// [`linear_ion_offset_from_za`] (`#192`).
+#[must_use]
+pub fn linear_ion_offset_d_dx(z: &[usize], a: &[f64]) -> Vec<f64> {
+    let n = z.len().min(a.len());
+    (0..n)
+        .map(|k| {
+            let zk = z[k];
+            if (1..=28).contains(&zk) {
+                NIST_IONIZATION_TABLE_EV[zk - 1] * EV2ERG / (a[k] * AMU)
+            } else {
+                0.0
+            }
+        })
+        .collect()
+}
 
 /// Relative safety margin on the phase comparison.
 const MARGIN: f64 = 1.0e-8;
@@ -642,7 +675,7 @@ pub fn skye_phase_eval(
     };
 
     if config.skye_use_ion_offsets {
-        let offset = compute_ion_offset_from_za(
+        let offset = linear_ion_offset_from_za(
             &xa[..species],
             &z[..species],
             &a_in[..species],
@@ -964,7 +997,7 @@ pub fn skye_liquid_cut(
         return Ok(SkyeResult::Undecided);
     };
     if config.skye_use_ion_offsets {
-        let offset = compute_ion_offset_from_za(
+        let offset = linear_ion_offset_from_za(
             &xa[..species],
             &z[..species],
             &a_in[..species],

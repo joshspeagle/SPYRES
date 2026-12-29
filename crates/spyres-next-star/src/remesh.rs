@@ -3738,7 +3738,8 @@ impl StarMesh {
     /// closer end, its residual and the step `r_hi - r_lo` across the final
     /// bracket (erg), or `None` when that residual exceeds
     /// [`BRACKET_MAX_REL`] of the target.
-    fn bisect_energy(
+    #[allow(clippy::too_many_arguments)]
+    fn bisect_energy_with(
         &self,
         out: &State,
         b: &ThermoBatch,
@@ -3746,6 +3747,10 @@ impl StarMesh {
         (first, n, target): (usize, usize, f64),
         lo: &Iterate,
         hi: &Iterate,
+        eval_eos: &mut dyn FnMut(
+            BatchKey,
+            &ThermoBatch,
+        ) -> Result<EosOut, EngineError>,
     ) -> Result<Option<(Vec<f64>, f64, f64)>, EngineError> {
         let ns = out.x.n_species();
         let (mut lo, mut hi) = (lo.clone(), hi.clone());
@@ -3777,7 +3782,7 @@ impl StarMesh {
                 break;
             }
             p.ln_t.copy_from_slice(&mid);
-            let eos = self.eos_batch(
+            let eos = eval_eos(
                 BatchKey::new(out.model_number, PLAN_CHUNK + 400 + step),
                 &p,
             )?;
@@ -3835,6 +3840,10 @@ impl StarMesh {
         e_curr: f64,
         r: f64,
         target: f64,
+        eval_eos: &mut dyn FnMut(
+            BatchKey,
+            &ThermoBatch,
+        ) -> Result<EosOut, EngineError>,
     ) -> Result<f64, EngineError> {
         let ulp = |x: f64| f64::from_bits(x.abs().to_bits() + 1) - x.abs();
         let u_max = (0..n).map(|c| ulp(b.ln_t[j + c])).fold(0.0_f64, f64::max);
@@ -3869,7 +3878,7 @@ impl StarMesh {
                         }
                     }
                 }
-                let eos = self.eos_batch(
+                let eos = eval_eos(
                     BatchKey::new(out.model_number, PLAN_CHUNK + 300),
                     &p,
                 )?;
@@ -3912,12 +3921,27 @@ impl StarMesh {
         self.solve_energy_observed(out, groups, |_| {})
     }
 
-    #[allow(clippy::too_many_lines)]
     fn solve_energy_observed(
         &self,
         out: &mut State,
         groups: &[(usize, usize, f64)],
+        on_active: impl FnMut(&[usize]),
+    ) -> Result<(), EngineError> {
+        self.solve_energy_with_eval(out, groups, on_active, &mut |key, b| {
+            self.eos_batch(key, b)
+        })
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn solve_energy_with_eval(
+        &self,
+        out: &mut State,
+        groups: &[(usize, usize, f64)],
         mut on_active: impl FnMut(&[usize]),
+        eval_eos: &mut dyn FnMut(
+            BatchKey,
+            &ThermoBatch,
+        ) -> Result<EosOut, EngineError>,
     ) -> Result<(), EngineError> {
         if groups.is_empty() {
             return Ok(());
@@ -3965,7 +3989,7 @@ impl StarMesh {
                 Some((p, offs)) => (p, offs.as_slice()),
                 None => (&b, group_offset.as_slice()),
             };
-            let eos = self.eos_batch(
+            let eos = eval_eos(
                 BatchKey::new(out.model_number, PLAN_CHUNK + 1 + iter),
                 batch_ref,
             )?;
@@ -4005,7 +4029,7 @@ impl StarMesh {
                 let mut stalled = false;
                 if !converged && is_stalled(iter, r, prev[g]) {
                     let limit = self.energy_resolution(
-                        out, &b, j, first, n, de, e, r, target,
+                        out, &b, j, first, n, de, e, r, target, eval_eos,
                     )?;
                     if within_resolution(r, limit) {
                         stalled = true;
@@ -4070,13 +4094,14 @@ impl StarMesh {
         for (g, &(first, n, target)) in groups.iter().enumerate() {
             if !done[g] {
                 if let (Some(lo), Some(hi)) = (&below[g], &above[g]) {
-                    if let Some((t, rb, jump)) = self.bisect_energy(
+                    if let Some((t, rb, jump)) = self.bisect_energy_with(
                         out,
                         &b,
                         j,
                         (first, n, target),
                         lo,
                         hi,
+                        eval_eos,
                     )? {
                         b.ln_t[j..j + n].copy_from_slice(&t);
                         done[g] = true;
@@ -4380,10 +4405,10 @@ pub fn linear_composition(
 #[cfg(test)]
 mod tests {
     use super::{
-        abar_zbar, energy_step, fill_thermo_batch, grav_energy, is_stalled,
-        within_resolution, BatchKey, CellOp, DegenerateRemap, HighTCoeff,
-        Iterate, SpeciesMajor, StarMesh, State, ThermoBatch, MAX_DLNT_STEP,
-        PLAN_CHUNK,
+        energy_step, fill_thermo_batch, grav_energy, is_stalled,
+        within_resolution, BatchKey, CellOp, DegenerateRemap, EosOut,
+        HighTCoeff, Iterate, SpeciesMajor, StarMesh, State, ThermoBatch,
+        MAX_DLNT_STEP, PLAN_CHUNK,
     };
     use crate::wind_mesh::WindMesh;
     use spyres_next_num::Exact;
@@ -4398,8 +4423,147 @@ mod tests {
     /// relative, just above the resolution limit the solve measured there
     /// (2.1e-13 to 2.4e-13), and the solve used to fail. The bisection
     /// lands within 1e-14 of the target.
+    /// Synthetic step-EOS fixture matching the geometry of the old
+    /// rounding-kink bracket (`#2225`): energy jumps by `4.6e-13` across
+    /// `lt_mid = lt_lo + 34 ulp`, and Newton alternates bit-for-bit between
+    /// `lt_lo` and `lt_hi = lt_lo + 68 ulp` with `|r / target| = 2.3e-13`,
+    /// strictly above the flat-side `energy_resolution` limit (~3.4e-15).
+    fn synthetic_step_eos(
+        lt_lo: f64,
+        lt_mid: f64,
+        lt_hi: f64,
+        jump_half: f64,
+        p: &ThermoBatch,
+    ) -> EosOut {
+        let de = jump_half / (lt_hi - lt_lo);
+        let mut eos = EosOut::default();
+        eos.e.val = p
+            .ln_t
+            .iter()
+            .map(|&lt| {
+                if lt < lt_mid {
+                    1.0 - jump_half
+                } else {
+                    1.0 + jump_half
+                }
+            })
+            .collect();
+        eos.e.d_ln_t = vec![de; p.ln_t.len()];
+        eos
+    }
+
     #[test]
     fn a_target_inside_a_step_of_the_eos_energy_is_bisected_and_accepted() {
+        let cfg = crate::StarConfig::new("basic.net", 0.04, 2.0);
+        let micro = crate::run::Micro::new(&cfg).expect("micro");
+        let mesh = StarMesh::new(
+            WindMesh::new(true),
+            &micro.eos,
+            Arc::clone(&micro.net),
+            true,
+        );
+        let toy = spyres_next_toy::recipe::ToyConfig::baseline(1.5)
+            .with_resolution(2.0, 1.0);
+        let mut s = spyres_next_toy::model::zams_model::<Exact>(&toy)
+            .expect("toy model")
+            .state;
+        let lt_lo = 16.0_f64;
+        let lt_mid = f64::from_bits(lt_lo.to_bits() + 34);
+        let lt_hi = f64::from_bits(lt_lo.to_bits() + 68);
+        let jump_half = 2.3e-13_f64;
+        let dm = 2.0_f64;
+        let first = 10;
+        for k in first..first + 2 {
+            s.ln_rho[k] = 6.0;
+            s.ln_t[k] = lt_lo;
+            s.dm[k] = dm;
+        }
+        let target = 2.0 * dm;
+        let mut step_eos = |_: BatchKey, p: &ThermoBatch| {
+            Ok(synthetic_step_eos(lt_lo, lt_mid, lt_hi, jump_half, p))
+        };
+        mesh.solve_energy_with_eval(
+            &mut s,
+            &[(first, 2, target)],
+            |_| {},
+            &mut step_eos,
+        )
+        .expect("the bracket is accepted");
+        let t = mesh.safeguards.tally();
+        assert_eq!(t.energy_brackets, 1, "{t:?}");
+        assert!(t.energy_bracket_max_rel < 1e-12, "{t:?}");
+        // The final bracket spans one double: the change across it is of
+        // the order of the step discontinuity.
+        assert!(t.energy_bracket_max_jump < 1e-12, "{t:?}");
+        let bits = s.ln_t[first].to_bits();
+        assert!(
+            (lt_lo.to_bits()..=lt_hi.to_bits()).contains(&bits),
+            "ln T bits {bits}"
+        );
+        assert_eq!(s.ln_t[first].to_bits(), s.ln_t[first + 1].to_bits());
+    }
+
+    #[test]
+    fn solve_energy_skips_converged_groups_and_does_not_count_them_as_stalls() {
+        let cfg = crate::StarConfig::new("basic.net", 0.02, 1.89);
+        let micro = crate::run::Micro::new(&cfg).expect("micro");
+        let mesh = StarMesh::new(
+            WindMesh::new(true),
+            &micro.eos,
+            Arc::clone(&micro.net),
+            true,
+        );
+        let toy = spyres_next_toy::recipe::ToyConfig::baseline(1.5)
+            .with_resolution(2.0, 1.0);
+        let mut s = spyres_next_toy::model::zams_model::<Exact>(&toy)
+            .expect("toy model")
+            .state;
+        let lt_lo = 16.0_f64;
+        let lt_mid = f64::from_bits(lt_lo.to_bits() + 34);
+        let lt_hi = f64::from_bits(lt_lo.to_bits() + 68);
+        let jump_half = 2.3e-13_f64;
+        let dm = 2.0_f64;
+        // Group 0 (cells 10..12): initialized at its exact energy so it
+        // converges on iter 0. Group 1 (cells 12..14): bracketing step case
+        // that runs all 30 iterations.
+        let (g0, g1) = (10, 12);
+        for k in g0..g1 + 2 {
+            s.ln_rho[k] = 6.0;
+            s.ln_t[k] = lt_lo;
+            s.dm[k] = dm;
+        }
+        let target0 = 2.0 * dm * (1.0 - jump_half);
+        let target1 = 2.0 * dm;
+        let lt0_bits = s.ln_t[g0].to_bits();
+        let mut seen: Vec<Vec<usize>> = Vec::new();
+        let mut step_eos = |_: BatchKey, p: &ThermoBatch| {
+            Ok(synthetic_step_eos(lt_lo, lt_mid, lt_hi, jump_half, p))
+        };
+        mesh.solve_energy_with_eval(
+            &mut s,
+            &[(g0, 2, target0), (g1, 2, target1)],
+            |active| seen.push(active.to_vec()),
+            &mut step_eos,
+        )
+        .expect("mixed groups succeed");
+        assert_eq!(seen.len(), 30, "group 1 runs all 30 iterations");
+        assert_eq!(seen[0], vec![0, 1]);
+        assert!(
+            seen[1..].iter().all(|a| a == &vec![1]),
+            "group 0 must never be re-evaluated after iter 0: {seen:?}"
+        );
+        let t = mesh.safeguards.tally();
+        assert_eq!(t.energy_stalls, 0, "{t:?}");
+        assert_eq!(t.energy_brackets, 1, "{t:?}");
+        assert_eq!(s.ln_t[g0].to_bits(), lt0_bits);
+        assert_eq!(s.ln_t[g0 + 1].to_bits(), lt0_bits);
+    }
+
+    /// With the linear mass-additive `Skye` ion offset (`#192`), the
+    /// original `4_625_423_866_597_971_713` state converges cleanly in 4
+    /// Newton iterations without stalling or bracketing.
+    #[test]
+    fn the_old_rounding_kink_state_now_converges_in_four_iterations() {
         let cfg = crate::StarConfig::new("basic.net", 0.04, 2.0);
         let micro = crate::run::Micro::new(&cfg).expect("micro");
         let mesh = StarMesh::new(
@@ -4433,102 +4597,15 @@ mod tests {
             }
         }
         let target = 1.082_988_398_791_802_3e46;
-        mesh.solve_energy(&mut s, &[(first, 2, target)])
-            .expect("the bracket is accepted");
-        let t = mesh.safeguards.tally();
-        assert_eq!(t.energy_brackets, 1, "{t:?}");
-        assert!(t.energy_bracket_max_rel < 1e-12, "{t:?}");
-        // The final bracket spans one double: the change across it is of
-        // the order of the EOS's rounding.
-        assert!(t.energy_bracket_max_jump < 1e-12, "{t:?}");
-        let bits = s.ln_t[first].to_bits();
-        assert!(
-            (4_625_423_866_597_971_713..=4_625_423_866_597_971_781)
-                .contains(&bits),
-            "ln T bits {bits}"
-        );
-        assert_eq!(s.ln_t[first].to_bits(), s.ln_t[first + 1].to_bits());
-    }
-
-    #[test]
-    fn solve_energy_skips_converged_groups_and_does_not_count_them_as_stalls() {
-        let cfg = crate::StarConfig::new("basic.net", 0.02, 1.89);
-        let micro = crate::run::Micro::new(&cfg).expect("micro");
-        let mesh = StarMesh::new(
-            WindMesh::new(true),
-            &micro.eos,
-            Arc::clone(&micro.net),
-            true,
-        );
-        let toy = spyres_next_toy::recipe::ToyConfig::baseline(1.5)
-            .with_resolution(2.0, 1.0);
-        let mut s = spyres_next_toy::model::zams_model::<Exact>(&toy)
-            .expect("toy model")
-            .state;
-        let x = [
-            0.000_566_909_742_827_762_3,
-            1.989_209_643_095_110_2e-12,
-            0.959_770_166_721_463_4,
-            0.000_121_728_976_487_692_77,
-            0.020_181_642_151_032_176,
-            0.007_035_059_899_937_648_5,
-            0.004_170_048_847_750_072,
-            0.008_154_443_658_511_354,
-        ];
-        // Group 0 (cells 10..12): initialized at its exact EOS energy so it
-        // converges on iter 0. Group 1 (cells 12..14): bracketing stall case
-        // that runs all 30 iterations.
-        let (g0, g1) = (10, 12);
-        for k in g0..g1 + 2 {
-            s.ln_rho[k] = 6.073_516_525_745_354_5;
-            s.ln_t[k] = f64::from_bits(4_625_423_866_597_971_713);
-            s.dm[k] = 2.779_742_892_739_356e30;
-            for (sp, v) in x.iter().enumerate() {
-                s.x.set(sp, k, *v);
-            }
-        }
-        let ns = s.x.n_species();
-        let mut p0 = ThermoBatch {
-            first_zone: g0,
-            ln_rho: s.ln_rho[g0..g0 + 2].to_vec(),
-            ln_t: s.ln_t[g0..g0 + 2].to_vec(),
-            abar: Vec::with_capacity(2),
-            zbar: Vec::with_capacity(2),
-            x: SpeciesMajor::zeros(ns, 2),
-            eta: Vec::new(),
-        };
-        for (j, k) in (g0..g0 + 2).enumerate() {
-            for sp in 0..ns {
-                p0.x.set(sp, j, s.x.get(sp, k));
-            }
-            let (a, z) = abar_zbar(&mesh.net.species, &s.x, k);
-            p0.abar.push(a);
-            p0.zbar.push(z);
-        }
-        let eos0 = mesh
-            .eos_batch(BatchKey::new(s.model_number, PLAN_CHUNK), &p0)
-            .expect("group 0 eos");
-        let target0 = s.dm[g0] * eos0.e.val[0] + s.dm[g0 + 1] * eos0.e.val[1];
-        let target1 = 1.082_988_398_791_802_3e46;
-        let lt0_bits = s.ln_t[g0].to_bits();
         let mut seen: Vec<Vec<usize>> = Vec::new();
-        mesh.solve_energy_observed(
-            &mut s,
-            &[(g0, 2, target0), (g1, 2, target1)],
-            |active| seen.push(active.to_vec()),
-        )
-        .expect("mixed groups succeed");
-        assert_eq!(seen.len(), 30, "group 1 runs all 30 iterations");
-        assert_eq!(seen[0], vec![0, 1]);
-        assert!(
-            seen[1..].iter().all(|a| a == &vec![1]),
-            "group 0 must never be re-evaluated after iter 0: {seen:?}"
-        );
+        mesh.solve_energy_observed(&mut s, &[(first, 2, target)], |active| {
+            seen.push(active.to_vec())
+        })
+        .expect("converges cleanly under linear ion offset");
+        assert_eq!(seen.len(), 4, "expected 4 iterations: {seen:?}");
         let t = mesh.safeguards.tally();
+        assert_eq!(t.energy_brackets, 0, "{t:?}");
         assert_eq!(t.energy_stalls, 0, "{t:?}");
-        assert_eq!(t.energy_brackets, 1, "{t:?}");
-        assert_eq!(s.ln_t[g0].to_bits(), lt0_bits);
-        assert_eq!(s.ln_t[g0 + 1].to_bits(), lt0_bits);
     }
 
     #[test]
@@ -5259,6 +5336,86 @@ mod tests {
         assert!(
             ((eg_scaled_m - factor * eg_std_m) / (factor * eg_std_m)).abs()
                 <= 4.0 * f64::EPSILON
+        );
+    }
+
+    #[test]
+    fn he4_fe56_merge_with_linear_ion_offset_conserves_energy_inside_bracket() {
+        let cfg = crate::StarConfig::new("approx21.net", 0.02, 1.89);
+        let micro = crate::run::Micro::new(&cfg).expect("micro");
+        let mut mesh = StarMesh::new(
+            WindMesh::new(true),
+            &micro.eos,
+            Arc::clone(&micro.net),
+            true,
+        );
+        let sp = &mesh.net.species;
+        let i_he4 = sp.he4;
+        let i_fe56 = sp.index("fe56").expect("fe56");
+        let ns = sp.n();
+        let mut x = SpeciesMajor::zeros(ns, 2);
+        x.set(i_he4, 0, 0.813_440);
+        x.set(i_fe56, 0, 0.186_560);
+        x.set(i_he4, 1, 0.033_915_2);
+        x.set(i_fe56, 1, 0.966_085);
+        let dm1 = 3.316_5e-9 * 1.0e27;
+        let dm2 = 4.658_5e-9 * 1.0e27;
+        let rho1: f64 = 7.837_92e3;
+        let rho2: f64 = 8.956_87e3;
+        let t1: f64 = 2.852_69e7;
+        let t2: f64 = 2.852_82e7;
+        let from = State {
+            dm: vec![dm1, dm2],
+            ln_rho: vec![rho1.ln(), rho2.ln()],
+            ln_t: vec![t1.ln(), t2.ln()],
+            ln_r: vec![13.815_5, 13.815_5],
+            lum: vec![1.0e34, 1.0e34],
+            vel: None,
+            j_rot: None,
+            x,
+            age: 0.0,
+            dt: 1.0,
+            model_number: 1,
+            inner: spyres_next_engine::state::InnerBoundary {
+                m: 1.4 * crate::consts::M_SUN,
+                r: 1.0e6,
+                l: 0.0,
+            },
+            fields: Vec::new(),
+        };
+        let mut b = ThermoBatch::default();
+        fill_thermo_batch(sp, &from, &mut b);
+        mesh.old_e = mesh
+            .eos_batch(BatchKey::new(1, PLAN_CHUNK), &b)
+            .expect("old eos")
+            .e
+            .val;
+        mesh.ops = vec![CellOp::Merge(0, 2)];
+        let (mut out, groups) =
+            mesh.reconstruct(&from, 1, None).expect("reconstruct");
+        assert_eq!(out.dm.len(), 1);
+        mesh.solve_energy(&mut out, &groups).expect("solve energy");
+        let t_new = out.ln_t[0].exp();
+        let t_ref = 2.852_8e7;
+        // `p2` routes to `FreeEOS` (zero ion offset) while `p1`/`p3` have
+        // `f_Skye = 1` (linear offset), so `T_new` merges cleanly to ~3.36e7 K
+        // instead of crashing to <1e4 K (`#192`) or overshooting to 1.54e8 K.
+        assert!(
+            t_new > 1.5e7 && t_new < 3.5e7,
+            "t_new={t_new:.5e} outside [1.5e7, 3.5e7] (ref {t_ref:.5e})"
+        );
+        let mut b1 = ThermoBatch::default();
+        fill_thermo_batch(sp, &out, &mut b1);
+        let e1 = mesh
+            .eos_batch(BatchKey::new(2, PLAN_CHUNK), &b1)
+            .expect("new eos")
+            .e
+            .val;
+        let et0 = dm1 * mesh.old_e[0] + dm2 * mesh.old_e[1];
+        let et1 = out.dm[0] * e1[0];
+        assert!(
+            ((et1 - et0) / et0).abs() <= 1e-10,
+            "et0={et0:e} et1={et1:e}"
         );
     }
 }
