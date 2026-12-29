@@ -66,7 +66,7 @@ use spyres_next_num::{CostCounters, Exact, MathPolicy};
 
 use crate::consts::G;
 use crate::physics::{
-    abar_zbar, cell_specific_pe_cgrav, face_masses, fill_thermo_batch,
+    abar_zbar, cell_force_pe_cgrav, face_masses, fill_thermo_batch,
 };
 use crate::species::{Species, StarNetwork};
 use crate::wind_mesh::WindMesh;
@@ -2661,7 +2661,27 @@ impl<P: MathPolicy> Mesh<P> for StarMesh {
             grav_energy(from, &cgrav_from),
             grav_energy(&out, &cgrav_out),
         );
-        let value = ((eg1 - eg0) / eg0).abs();
+        let value = if cgrav_from.is_empty() && cgrav_out.is_empty() {
+            ((eg1 - eg0) / eg0).abs()
+        } else {
+            let pe0 = cell_force_pe_cgrav(
+                &from.dm,
+                &from.ln_r,
+                (from.inner.m, from.inner.r),
+                &cgrav_from,
+                false,
+            );
+            let pe1 = cell_force_pe_cgrav(
+                &out.dm,
+                &out.ln_r,
+                (out.inner.m, out.inner.r),
+                &cgrav_out,
+                false,
+            );
+            let e0: f64 = from.dm.iter().zip(&pe0).map(|(m, p)| m * p).sum();
+            let e1: f64 = out.dm.iter().zip(&pe1).map(|(m, p)| m * p).sum();
+            ((e1 - e0) / eg0).abs()
+        };
         if std::env::var("STAR_REMESH_DEBUG").is_ok() {
             let mut fresh = vec![false; out.n_zones()];
             for &(f, n, _) in &groups {
@@ -3101,17 +3121,19 @@ impl StarMesh {
         // Departure from MESA (#2383): a degenerate group takes no
         // potential-energy term ([`DegenerateRemap`]).
         let skip = |g: usize| degenerate.is_some_and(|d| d[g]);
-        let pe_old = cell_specific_pe_cgrav(
+        let pe_old = cell_force_pe_cgrav(
             &from.dm,
             &from.ln_r,
             (from.inner.m, from.inner.r),
             cgrav_from,
+            false,
         );
-        let pe_new = cell_specific_pe_cgrav(
+        let pe_new = cell_force_pe_cgrav(
             &out.dm,
             &out.ln_r,
             (out.inner.m, out.inner.r),
             cgrav_out,
+            false,
         );
         let (mut shift, mut clamped) = (0.0, 0);
         let mut at = 0;

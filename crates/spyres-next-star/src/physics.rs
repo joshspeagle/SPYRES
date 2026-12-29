@@ -1693,6 +1693,34 @@ impl Bdf2Terms {
         }
         e
     }
+
+    /// [`Self::held_change`] with per-face `cgrav` (empty: [`G`];
+    /// [`crate::cgrav`]).
+    #[must_use]
+    pub fn held_change_cgrav(
+        &self,
+        dm: &[f64],
+        r_start: &[f64],
+        m_center: f64,
+        cgrav: &[f64],
+    ) -> f64 {
+        if cgrav.is_empty() {
+            return self.held_change(dm, r_start, m_center);
+        }
+        let m: Vec<f64> =
+            face_masses(dm).iter().map(|m| m + m_center).collect();
+        let nz = dm.len();
+        let mut e = 0.0;
+        for k in 0..nz {
+            e += dm[k] * self.de[k];
+            // pe^n - pe^{n-1} of the faces, weighted as in `grav_energy`.
+            let dm_bar = 0.5 * (if k > 0 { dm[k - 1] } else { 0.0 } + dm[k]);
+            let (rs, rp) = (r_start[k], self.r_prev[k]);
+            e += dm_bar * crate::cgrav::at(cgrav, k) * m[k] * (rs - rp)
+                / (rs * rp);
+        }
+        e
+    }
 }
 
 /// Per-zone `dpe/dt + (W_k - W_{k+1})/dm_k` of [`EnergyForm::TotalEnergy`]
@@ -1816,7 +1844,7 @@ fn total_zone(
         g_in: if k + 1 < nz {
             crate::cgrav::at(cgrav, k + 1)
         } else {
-            G
+            crate::cgrav::at(cgrav, k)
         },
         r_start: r_start[k],
         r_start_in: if k + 1 < nz { r_start[k + 1] } else { 0.0 },
@@ -2541,6 +2569,70 @@ pub fn cell_specific_pe_cgrav(
             -0.5 * G * ((m[k] + m_center) / Exact::exp(ln_r[k]) + inner)
         })
         .collect()
+}
+
+/// Force-consistent specific gravitational potential per cell (`erg g^-1`,
+/// surface first), integrated upward from the inner boundary in double-double
+/// precision using the midpoint work rule
+/// `phi_k = phi_{k+1} + 0.5 * (g_k + g_{k+1}) * (m_{k+1}/r_{k+1} - m_k/r_k)`.
+///
+/// Unlike pointwise `-g_k * m_k / r_k` ([`cell_specific_pe_cgrav`]), any
+/// difference `phi_a - phi_b` between neighboring faces cancels the spurious
+/// `-<m/r> * (g_a - g_b)` term introduced by spatially varying `other_cgrav`
+/// (e.g. GR `cgrav(r, P, rho)` in `eps_mdot` and `remesh`).
+///
+/// - Empty `cgrav` delegates bit-for-bit to [`cell_specific_pe`].
+/// - Constant `cgrav == c` telescopes identically to `-c * m_k / r_k`.
+/// - `anchor_inner = true` sets `phi_in = -g(nz-1) * m_center / r_center`
+///   (`0` at a true centre), keeping fixed-mass cells below a surface mass
+///   change bit-identical when `cgrav` is held. Pass `false` (`phi_in = 0`)
+///   when differencing two states whose `cgrav` differs at the inner boundary.
+#[must_use]
+pub fn cell_force_pe_cgrav(
+    dm: &[f64],
+    ln_r: &[f64],
+    (m_center, r_center): (f64, f64),
+    cgrav: &[f64],
+    anchor_inner: bool,
+) -> Vec<f64> {
+    #[allow(clippy::float_cmp)]
+    if cgrav.is_empty() || cgrav.iter().all(|&g| g == G) {
+        return cell_specific_pe(dm, ln_r, (m_center, r_center));
+    }
+    let n = dm.len();
+    if n == 0 {
+        return Vec::new();
+    }
+    let d = spyres_next_num::dd::Dd::from_f64;
+    let m = face_masses(dm);
+    let g = |k: usize| cgrav[k.min(cgrav.len() - 1)];
+    let mut g_next = g(n - 1);
+    let mut psi_next = if r_center > 0.0 {
+        d(m_center) / d(r_center)
+    } else {
+        spyres_next_num::dd::Dd::ZERO
+    };
+    // Anchor with constant `G` (independent of `cgrav[n - 1]`) so any change
+    // in `cgrav` at the inner boundary between `before` and `after` cancels
+    // identically in `after - dm * te` (`eps_mdot`).
+    let mut phi_next = if anchor_inner && r_center > 0.0 {
+        -(d(G) * psi_next)
+    } else {
+        spyres_next_num::dd::Dd::ZERO
+    };
+    let mut out = vec![0.0_f64; n];
+    for k in (0..n).rev() {
+        let r_k = Exact::exp(ln_r[k]);
+        let g_k = g(k);
+        let psi_k = (d(m[k]) + d(m_center)) / d(r_k);
+        let phi_k =
+            phi_next + d(0.5) * (d(g_k) + d(g_next)) * (psi_next - psi_k);
+        out[k] = (d(0.5) * (phi_k + phi_next)).to_f64();
+        phi_next = phi_k;
+        g_next = g_k;
+        psi_next = psi_k;
+    }
+    out
 }
 
 /// Discrete gravitational energy `-sum_k G m_k dm_bar_k / r_k` over faces

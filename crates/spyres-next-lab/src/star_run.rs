@@ -4822,6 +4822,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_VETO", Form::Real),
     ("STAR_WIND_REMAP", Form::Words(&["legacy", "engine"])),
     ("STAR_WIND_RULE", Form::Words(&["thick", "three-region"])),
+    ("STAR_EPS_MDOT_DUMP", Form::Text),
     ("STAR_EPS_MDOT_FACTOR", Form::Real),
 ];
 

@@ -798,9 +798,11 @@ pub fn total_energy_profile(
 }
 
 /// [`total_energy_profile`] with MESA's per-face `cgrav` in the potential
-/// energy (`cell_specific_PE`, `star_utils.f90:2247-2268`: `cgrav(k)`,
-/// `cgrav(k+1)`, `cgrav(nz)` with the inner boundary; [`crate::cgrav`]);
-/// empty: [`crate::consts::G`].
+/// energy using the force-consistent midpoint integral
+/// ([`crate::physics::cell_force_pe_cgrav`]) when `cgrav` is non-empty,
+/// eliminating the spurious `-<m/r> * dcgrav` term from `eps_mdot` when
+/// `cgrav(r, P, rho)` varies across faces. Empty `cgrav` takes the bare-`G`
+/// path bit-for-bit.
 ///
 /// # Errors
 ///
@@ -820,7 +822,6 @@ pub fn total_energy_profile_cgrav(
             cgrav.len()
         )));
     }
-    let g = |k: usize| crate::cgrav::at(cgrav, k);
     if ln_r.len() != nz || e.len() != nz {
         return Err(StarError::Model(format!(
             "total_energy_profile: inconsistent lengths for nz={nz}"
@@ -834,20 +835,43 @@ pub fn total_energy_profile_cgrav(
             )));
         }
     }
+    #[allow(clippy::float_cmp)]
+    let all_std_g =
+        cgrav.is_empty() || cgrav.iter().all(|&g| g == crate::consts::G);
+    let pe_all = (!all_std_g).then(|| {
+        crate::physics::cell_force_pe_cgrav(
+            dm,
+            ln_r,
+            (m_center, r_center),
+            cgrav,
+            true,
+        )
+    });
     let m_face = crate::physics::face_masses(dm);
+    let g = |k: usize| {
+        if all_std_g {
+            crate::consts::G
+        } else {
+            crate::cgrav::at(cgrav, k)
+        }
+    };
     let mut profile = Vec::with_capacity(nz);
     for k in 0..nz {
-        let r0 = spyres_next_num::Exact::exp(ln_r[k]);
-        let grav0 = -(g(k) * (m_face[k] + m_center) / r0);
-        let grav1 = if k + 1 < nz {
-            let r1 = spyres_next_num::Exact::exp(ln_r[k + 1]);
-            -(g(k + 1) * (m_face[k + 1] + m_center) / r1)
-        } else if r_center > 0.0 {
-            -(g(nz - 1) * m_center / r_center)
+        let pe = if let Some(p) = &pe_all {
+            p[k]
         } else {
-            0.0
+            let r0 = spyres_next_num::Exact::exp(ln_r[k]);
+            let grav0 = -(g(k) * (m_face[k] + m_center) / r0);
+            let grav1 = if k + 1 < nz {
+                let r1 = spyres_next_num::Exact::exp(ln_r[k + 1]);
+                -(g(k + 1) * (m_face[k + 1] + m_center) / r1)
+            } else if r_center > 0.0 {
+                -(g(nz - 1) * m_center / r_center)
+            } else {
+                0.0
+            };
+            0.5 * (grav0 + grav1)
         };
-        let pe = 0.5 * (grav0 + grav1);
         let ke = vel.map_or(0.0, |v| {
             let v0 = v[k];
             let v1 = if k + 1 < nz { v[k + 1] } else { 0.0 };
@@ -958,6 +982,27 @@ pub fn eval_eps_mdot(
     let eps_mdot: Vec<f64> = (1..=nz)
         .map(|j| inputs.eps_mdot_factor * accumulated[j])
         .collect();
+    if let Some(path) = std::env::var_os("STAR_EPS_MDOT_DUMP") {
+        use std::fmt::Write as _;
+        let mut buf = format!(
+            "# mstar_dot={:.16e}\tdt={:.16e}\tnz={nz}\n\
+             k\tdm_after\tchange_in_dm\tmass_flux_k\tmass_flux_kp1\teps_mdot_k\n",
+            inputs.mstar_dot, inputs.dt
+        );
+        for j in 1..=nz {
+            let _ = writeln!(
+                buf,
+                "{}\t{:.16e}\t{:.16e}\t{:.16e}\t{:.16e}\t{:.16e}",
+                j - 1,
+                inputs.dm_after[j - 1],
+                change_in_dm[j].to_f64(),
+                mass_flux[j].to_f64(),
+                mass_flux[j + 1].to_f64(),
+                eps_mdot[j - 1],
+            );
+        }
+        let _ = std::fs::write(path, buf);
+    }
     Ok(EpsMdotOutput {
         eps_mdot,
         mdot_acoustic_surface,

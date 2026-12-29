@@ -1972,7 +1972,9 @@ fn step_ledger(
             (a, b, t.r_prev[0]),
         ),
     };
-    let held = bdf.map_or(0.0, |t| t.held_change(&cur.dm, r0, cur.inner.m));
+    let held = bdf.map_or(0.0, |t| {
+        t.held_change_cgrav(&cur.dm, r0, cur.inner.m, cgrav)
+    });
     // The inner boundary's luminosity enters at the base (MESA's
     // `total_radiation = dt (L_surf - L_center)`, `evolve.f90:1287`).
     let flux_dt = dt * (lsrc + cur.inner.l - cur.lum[0] + w0);
@@ -3327,17 +3329,19 @@ fn remap_balance(
 /// hides the change of a remap near the surface.
 fn remap_grav_change(old: &State, r: &RemapRecord, new: &State) -> f64 {
     let (pe_o, pe_n) = (
-        crate::physics::cell_specific_pe_cgrav(
+        crate::physics::cell_force_pe_cgrav(
             &old.dm,
             &old.ln_r,
             (old.inner.m, old.inner.r),
             &r.cgrav_old,
+            false,
         ),
-        crate::physics::cell_specific_pe_cgrav(
+        crate::physics::cell_force_pe_cgrav(
             &new.dm,
             &new.ln_r,
             (new.inner.m, new.inner.r),
             &r.cgrav_new,
+            false,
         ),
     );
     let mut kept = vec![false; old.n_zones()];
@@ -6248,13 +6252,29 @@ mod accreted_x_tests {
             cgrav_new: vec![2.0 * g; 4],
             ..rec_empty.clone()
         };
+        let rec_4g = RemapRecord {
+            cgrav_old: vec![4.0 * g; 3],
+            cgrav_new: vec![4.0 * g; 4],
+            ..rec_empty.clone()
+        };
         let d_empty = super::remap_grav_change(&old, &rec_empty, &new_split);
         let d_g = super::remap_grav_change(&old, &rec_g, &new_split);
         let d_2g = super::remap_grav_change(&old, &rec_2g, &new_split);
+        let d_4g = super::remap_grav_change(&old, &rec_4g, &new_split);
         assert_eq!(d_empty.to_bits(), d_g.to_bits());
+        // Both `d_2g` and `d_4g` take the exact `Dd` force-integral path
+        // (`anchor_inner = false`), so doubling `cgrav` scales to machine
+        // precision (<= 8 * EPS).
         assert!(
-            ((d_2g - 2.0 * d_empty) / (2.0 * d_empty)).abs()
-                <= 8.0 * f64::EPSILON,
+            ((d_4g - 2.0 * d_2g) / (2.0 * d_2g)).abs() <= 8.0 * f64::EPSILON,
+            "split: d_4g={d_4g:e} 2*d_2g={:e}",
+            2.0 * d_2g
+        );
+        // `d_empty` calls `cell_specific_pe`, whose `-G * m_center / r_center`
+        // offset (~8e51 erg vs 2.78e48 erg) adds ~3e-14 f64 cancellation
+        // (matching the `merge` bound below).
+        assert!(
+            ((d_2g - 2.0 * d_empty) / (2.0 * d_empty)).abs() <= 1e-13,
             "split: d_2g={d_2g:e} 2*d_empty={:e}",
             2.0 * d_empty
         );

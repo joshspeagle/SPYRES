@@ -386,4 +386,225 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn force_pe_gr_face_drop_matches_exact_log_potential() {
+        use crate::consts::{C_LIGHT, M_SUN};
+        let m_c = 1.4 * M_SUN;
+        let r_c = 1.0e6_f64;
+        let c2 = C_LIGHT * C_LIGHT;
+        let gr_cgrav = |r: f64| G / (1.0 - 2.0 * G * m_c / (r * c2));
+        let gr_phi = |r: f64| 0.5 * c2 * (1.0 - 2.0 * G * m_c / (r * c2)).ln();
+
+        // Real step drop `dr/r = 1e-3` on a neutron-star envelope (`m >> dm`).
+        let r0 = 1.001e6_f64;
+        let r1 = 1.000e6_f64;
+        let dm = [1.0e18_f64, 1.0e18];
+        let ln_r_a = [r0.ln(), r_c.ln()];
+        let ln_r_b = [r1.ln(), r_c.ln()];
+        let g_a = [gr_cgrav(r0), gr_cgrav(r_c)];
+        let g_b = [gr_cgrav(r1), gr_cgrav(r_c)];
+
+        // Two adjacent cells spanning `r0 -> r1` inside one profile.
+        let r_mid = 0.5 * (r0 + r1);
+        let dm_col = [1.0e18_f64, 1.0e18, 1.0e18];
+        let ln_r_col = [r0.ln(), r_mid.ln(), r1.ln()];
+        let g_col = [gr_cgrav(r0), gr_cgrav(r_mid), gr_cgrav(r1)];
+        let pe = crate::physics::cell_force_pe_cgrav(
+            &dm_col,
+            &ln_r_col,
+            (m_c, r_c),
+            &g_col,
+            true,
+        );
+        // Cell 0 midpoint sits between `(r0, r_mid)`, cell 1 between
+        // `(r_mid, r1)`. Exact analytic GR drop across half-intervals:
+        let exact = 0.5 * (gr_phi(r0) + gr_phi(r_mid))
+            - 0.5 * (gr_phi(r_mid) + gr_phi(r1));
+        let got = pe[0] - pe[1];
+        let rel = ((got - exact) / exact).abs();
+        assert!(
+            rel < 1.0e-6,
+            "GR force PE drop rel={rel:.3e} got={got:.12e} exact={exact:.12e}"
+        );
+
+        // Pointwise `-cgrav * m / r` fails by a large factor due to `-m/r dg`.
+        let pe_pt = crate::physics::cell_specific_pe_cgrav(
+            &dm_col,
+            &ln_r_col,
+            (m_c, r_c),
+            &g_col,
+        );
+        let rel_pt = (((pe_pt[0] - pe_pt[1]) - exact) / exact).abs();
+        assert!(
+            rel_pt > 0.1,
+            "expected pointwise GR mismatch > 10%, got {rel_pt:.3e}"
+        );
+
+        // Also check face moved in time (`r0 -> r1`) with `anchor_inner = true`
+        // and a shifted inner-boundary `cgrav[n - 1]` so the anchor cancels
+        // identically without injecting `-(m_c / r_c) * dcgrav[n - 1]`.
+        let g_a_shift = [gr_cgrav(r0), gr_cgrav(r_c)];
+        let g_b_shift = [gr_cgrav(r1), 1.01 * gr_cgrav(r_c)];
+        let pe_a = crate::physics::cell_force_pe_cgrav(
+            &dm,
+            &ln_r_a,
+            (m_c, r_c),
+            &g_a_shift,
+            true,
+        );
+        let pe_b = crate::physics::cell_force_pe_cgrav(
+            &dm,
+            &ln_r_b,
+            (m_c, r_c),
+            &g_b_shift,
+            true,
+        );
+        let pe_a_f = crate::physics::cell_force_pe_cgrav(
+            &dm,
+            &ln_r_a,
+            (m_c, r_c),
+            &g_a,
+            false,
+        );
+        let pe_b_f = crate::physics::cell_force_pe_cgrav(
+            &dm,
+            &ln_r_b,
+            (m_c, r_c),
+            &g_b,
+            false,
+        );
+        let got_t = pe_a_f[0] - pe_b_f[0];
+        let exact_t = 0.5 * (gr_phi(r0) - gr_phi(r1));
+        let rel_t = ((got_t - exact_t) / exact_t).abs();
+        assert!(
+            rel_t < 1.0e-6,
+            "GR time-drop rel={rel_t:.3e} got={got_t:.12e} exact={exact_t:.12e}"
+        );
+        let got_anchor_shift = pe_a[0] - pe_b[0];
+        let rel_anchor =
+            ((got_anchor_shift - pe_a_f[0] + pe_b_f[0]).abs()) / exact_t.abs();
+        // Only the tiny `dm / m_c` midpoint weight on `g[n - 1]` changes
+        // (~1e-14), never the `-(m_c / r_c) * 0.01 * g_c` anchor term (~13x).
+        assert!(
+            rel_anchor < 1.0e-10,
+            "inner cgrav shift leaked anchor offset: rel_anchor={rel_anchor:.3e}"
+        );
+    }
+
+    #[test]
+    fn force_pe_closed_column_ledger_sums_to_rounding() {
+        use crate::consts::{C_LIGHT, M_SUN};
+        let m_c = 1.4 * M_SUN;
+        let r_c = 1.0e6_f64;
+        let c2 = C_LIGHT * C_LIGHT;
+        let gr_cgrav = |r: f64| G / (1.0 - 2.0 * G * m_c / (r * c2));
+
+        let nz = 32_usize;
+        let dm = vec![1.0e19_f64; nz];
+        let rs: Vec<f64> = (0..nz)
+            .map(|k| r_c + 5.0e4 * (nz - k) as f64 / nz as f64)
+            .collect();
+        let ln_r: Vec<f64> = rs.iter().map(|r| r.ln()).collect();
+        let g: Vec<f64> = rs.iter().map(|&r| gr_cgrav(r)).collect();
+
+        let pe = crate::physics::cell_force_pe_cgrav(
+            &dm,
+            &ln_r,
+            (m_c, r_c),
+            &g,
+            true,
+        );
+        let e = vec![0.0_f64; nz];
+        let prof = crate::eps_mdot::total_energy_profile_cgrav(
+            &dm,
+            &ln_r,
+            &e,
+            None,
+            ((m_c, r_c), &g),
+        )
+        .expect("profile");
+        // Equal-`dm` telescoping sum of `dm * (pe[k] - pe[k+1])` closes to
+        // rounding against `prof[0] - prof[nz-1]`.
+        let step_sum: f64 =
+            (0..nz - 1).map(|k| dm[k] * (pe[k] - pe[k + 1])).sum();
+        let end_diff = prof[0] - prof[nz - 1];
+        assert!(
+            ((step_sum - end_diff) / end_diff.abs()).abs() <= 1.0e-14,
+            "step_sum={step_sum:.15e} end_diff={end_diff:.15e}"
+        );
+
+        // With `anchor_inner = true`, adding surface mass leaves fixed-mass
+        // cells below unchanged bit-for-bit when `cgrav` is held.
+        let mut dm2 = dm.clone();
+        dm2[0] += 5.0e19;
+        let pe2 = crate::physics::cell_force_pe_cgrav(
+            &dm2,
+            &ln_r,
+            (m_c, r_c),
+            &g,
+            true,
+        );
+        for k in 1..nz {
+            assert_eq!(pe[k].to_bits(), pe2[k].to_bits(), "cell {k} drifted");
+        }
+    }
+
+    #[test]
+    fn constant_g_hook_and_no_hook_give_identical_bits() {
+        let dm = [2.0, 4.0, 6.0];
+        let ln_r = [10.0_f64.ln(), 8.0_f64.ln(), 5.0_f64.ln()];
+        let e = [1.0e15, 2.0e15, 3.0e15];
+        let cg = [G; 3];
+
+        let pe_none = crate::physics::cell_force_pe_cgrav(
+            &dm,
+            &ln_r,
+            (1.0, 1.0),
+            &[],
+            true,
+        );
+        let pe_g = crate::physics::cell_force_pe_cgrav(
+            &dm,
+            &ln_r,
+            (1.0, 1.0),
+            &cg,
+            true,
+        );
+        for (a, b) in pe_none.iter().zip(&pe_g) {
+            assert_eq!(a.to_bits(), b.to_bits());
+        }
+
+        let p_none = crate::eps_mdot::total_energy_profile_cgrav(
+            &dm,
+            &ln_r,
+            &e,
+            None,
+            ((1.0, 1.0), &[]),
+        )
+        .expect("empty");
+        let p_g = crate::eps_mdot::total_energy_profile_cgrav(
+            &dm,
+            &ln_r,
+            &e,
+            None,
+            ((1.0, 1.0), &cg),
+        )
+        .expect("const G");
+        for (a, b) in p_none.iter().zip(&p_g) {
+            assert_eq!(a.to_bits(), b.to_bits());
+        }
+
+        let bdf = crate::physics::Bdf2Terms {
+            a: 1.5,
+            b: 0.5,
+            de: vec![1.0, 2.0, 3.0],
+            r_prev: vec![9.5, 7.5, 4.5],
+        };
+        let r0 = [10.0, 8.0, 5.0];
+        assert_eq!(
+            bdf.held_change_cgrav(&dm, &r0, 1.0, &[]).to_bits(),
+            bdf.held_change_cgrav(&dm, &r0, 1.0, &cg).to_bits()
+        );
+    }
 }
