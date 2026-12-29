@@ -2872,6 +2872,7 @@ fn apply_bdf2_heat(
     };
     let nz = state.n_zones();
     if rec.dm.len() != nz
+        || rec.hist.len() != nz
         || rec.active.len() != nz
         || rec
             .dm
@@ -2883,7 +2884,7 @@ fn apply_bdf2_heat(
     }
     for k in 0..nz {
         if rec.active[k] {
-            net.eps_nuc.val[k] = rec.eps[k];
+            net.eps_nuc.val[k] = rec.hist[k] + rec.beta * net.eps_nuc.val[k];
         }
     }
 }

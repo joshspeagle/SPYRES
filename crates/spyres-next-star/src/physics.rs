@@ -2731,6 +2731,7 @@ impl StarStructure {
             self.bdf2_heat.as_ref().and_then(|c| c.lock().ok())
         {
             if rec.dm.len() == trial.n_zones()
+                && rec.hist.len() == trial.n_zones()
                 && rec.active.len() == trial.n_zones()
                 && rec
                     .dm
@@ -2741,7 +2742,7 @@ impl StarStructure {
                 let f = &mut scratch.net.eps_nuc;
                 for k in 0..trial.n_zones() {
                     if rec.active[k] {
-                        f.val[k] = rec.eps[k];
+                        f.val[k] = rec.hist[k] + rec.beta * f.val[k];
                         f.d_ln_rho[k] *= rec.beta;
                         f.d_ln_t[k] *= rec.beta;
                     }

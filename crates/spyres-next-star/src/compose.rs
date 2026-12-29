@@ -143,9 +143,9 @@ pub struct Composer {
     pub bdf2_heat: Option<SharedBdf2Heat>,
     /// Per-species binding energy `Q_i` (erg mol^-1) from
     /// [`spyres_chem::NuclideCatalog`] (`get_q = -mass_excess`, so
-    /// `sum_i Q_i * dY_i/dt - eps_neu > 0` for exothermic burning).
-    /// Empty when any species is absent from the catalog.
-    q_per_mol: Vec<f64>,
+    /// `sum_i Q_i * dY_i/dt - eps_neu > 0` for exothermic burning), or the
+    /// named catalogue lookup error if any species is missing.
+    q_per_mol: Result<Vec<f64>, String>,
     /// The burn's time scheme of the latest try (`bdf2` or why backward
     /// Euler), read by the run for the accepted try (`#2225`); written
     /// by the burn's own scheme choice.
@@ -290,10 +290,17 @@ struct Increment {
 /// both `HeldD` and `Response` structure solves plus [`crate::run::measure`].
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Bdf2HeatRecord {
-    /// Cell masses (g) of the mesh on which `eps` was computed.
+    /// Cell masses (g) of the mesh on which `eps` and `hist` were computed.
     pub dm: Vec<f64>,
-    /// Conserving step heat rate `q_k` (erg g^-1 s^-1) per zone.
+    /// Conserving step heat rate `q_k` (erg g^-1 s^-1) per zone at
+    /// `compose`'s converged state.
     pub eps: Vec<f64>,
+    /// Constant BDF2 history heat term
+    /// `(c / dt) * sum_i Q_i * B_prev[k,i] - c * (dt_prev / dt) * eps_neu_prev[k]`
+    /// (erg g^-1 s^-1) per zone, combined with live `beta * f.val[k]` in
+    /// `HeldD` structure solves and [`crate::run::measure`] so the residual
+    /// stays live in `(ln_rho, ln_t)` and matches its `beta`-scaled Jacobian.
+    pub hist: Vec<f64>,
     /// `true` on zones solved with BDF2 (`c > 0`); `false` on BE zones.
     pub active: Vec<bool>,
     /// Current BDF2 weight `beta = (1 + w) / (1 + 2w)` for `d q_k / d ln q`
@@ -347,6 +354,23 @@ type Previous<const N: usize> = (f64, Vec<[f64; N]>, Vec<f64>, f64);
 
 /// Conserving BDF2 step nuclear heat rate (erg g^-1 s^-1) for one cell:
 ///
+/// Constant BDF2 history heat rate (erg g^-1 s^-1) carried from the
+/// previous accepted step:
+/// `hist_k = (c / dt) * sum_i Q_i * B_n[i] - c * (dt_prev / dt) * eps_neu_prev`.
+#[must_use]
+pub fn bdf2_history_heat_rate<const N: usize>(
+    q_per_mol: &[f64],
+    b_prev: &[f64; N],
+    eps_neu_prev: f64,
+    c: f64,
+    dt_prev: f64,
+    dt: f64,
+) -> f64 {
+    let nuc: f64 =
+        (0..N).map(|i| q_per_mol[i] * c * b_prev[i]).sum::<f64>() / dt;
+    nuc - c * (dt_prev / dt) * eps_neu_prev
+}
+
 /// `q_k = sum_i Q_i * (c * B_n[i] + beta * dt * f_new[i]) / dt
 ///      - (c * (dt_prev / dt) * eps_neu_prev + beta * eps_neu_new)`
 ///
@@ -355,6 +379,7 @@ type Previous<const N: usize> = (f64, Vec<[f64; N]>, Vec<f64>, f64);
 /// identically for BDF2, and `c = 0, beta = 1` collapses cleanly to the
 /// backward-Euler binding heat `sum_i Q_i * f_new[i] - eps_neu_new`.
 #[must_use]
+#[allow(clippy::too_many_arguments)]
 pub fn bdf2_conserving_heat_rate<const N: usize>(
     q_per_mol: &[f64],
     b_prev: &[f64; N],
@@ -366,12 +391,10 @@ pub fn bdf2_conserving_heat_rate<const N: usize>(
     dt_prev: f64,
     dt: f64,
 ) -> f64 {
-    let nuc: f64 = (0..N)
-        .map(|i| q_per_mol[i] * (c * b_prev[i] + beta * dt * f_new[i]))
-        .sum::<f64>()
-        / dt;
-    let neu = c * (dt_prev / dt) * eps_neu_prev + beta * eps_neu_new;
-    nuc - neu
+    let hist =
+        bdf2_history_heat_rate(q_per_mol, b_prev, eps_neu_prev, c, dt_prev, dt);
+    let nuc_new: f64 = (0..N).map(|i| q_per_mol[i] * f_new[i]).sum();
+    hist + beta * (nuc_new - eps_neu_new)
 }
 
 /// One composition solve's outcome: the burn measure, or the cells whose
@@ -2166,7 +2189,7 @@ impl Composer {
                         &f_burn,
                         &eps_neu_new,
                         memo.as_deref(),
-                    );
+                    )?;
                 } else {
                     self.clear_bdf2_heat();
                 }
@@ -2532,11 +2555,15 @@ impl Composer {
         };
         let b: Vec<[f64; N]> =
             e.b.iter().map(|r| std::array::from_fn(|i| r[i])).collect();
-        let neu_raw: Vec<[f64; 1]> = if e.eps_neu.len() == e.dm.len() {
-            e.eps_neu.iter().map(|&v| [v]).collect()
-        } else {
-            vec![[0.0]; e.dm.len()]
-        };
+        if e.eps_neu.len() != e.dm.len() {
+            return Err(err(format!(
+                "BDF2 burn increment missing eps_neu record: got {} values \
+                 for {} zones",
+                e.eps_neu.len(),
+                e.dm.len()
+            )));
+        }
+        let neu_raw: Vec<[f64; 1]> = e.eps_neu.iter().map(|&v| [v]).collect();
         let same = e.dm.len() == state.dm.len()
             && e.dm
                 .iter()
@@ -2574,6 +2601,7 @@ impl Composer {
             if let Ok(mut g) = cell.lock() {
                 g.dm.clear();
                 g.eps.clear();
+                g.hist.clear();
                 g.active.clear();
                 g.beta = 1.0;
             }
@@ -2590,40 +2618,54 @@ impl Composer {
         f_new: &[[f64; N]],
         eps_neu_new: &[f64],
         memo: Option<&NetMemo<N, NN, N3>>,
-    ) {
+    ) -> Result<(), EngineError> {
         let Some((w, b_prev, neu_prev, dt_prev)) = prev else {
             self.clear_bdf2_heat();
-            return;
+            return Ok(());
         };
-        if self.q_per_mol.len() != N || dt <= 0.0 {
+        let q_per_mol = match &self.q_per_mol {
+            Ok(q) => q,
+            Err(msg) => return Err(err(msg.clone())),
+        };
+        if q_per_mol.len() != N {
+            return Err(err(format!(
+                "BDF2 conserving heat: expected {N} species Q values, got {}",
+                q_per_mol.len()
+            )));
+        }
+        if dt <= 0.0 {
             self.clear_bdf2_heat();
-            return;
+            return Ok(());
         }
         let (c, beta) = increment_weights(*w);
         if c <= 0.0 {
             self.clear_bdf2_heat();
-            return;
+            return Ok(());
         }
         let nz = state.n_zones();
         let mut eps = Vec::with_capacity(nz);
+        let mut hist = Vec::with_capacity(nz);
         let mut active = Vec::with_capacity(nz);
         for k in 0..nz {
             if !be[k] {
-                let qk = bdf2_conserving_heat_rate(
-                    &self.q_per_mol,
+                let hk = bdf2_history_heat_rate(
+                    q_per_mol,
                     &b_prev[k],
-                    &f_new[k],
                     neu_prev[k],
-                    eps_neu_new[k],
                     c,
-                    beta,
                     *dt_prev,
                     dt,
                 );
+                let nuc_new: f64 =
+                    (0..N).map(|i| q_per_mol[i] * f_new[k][i]).sum();
+                let qk = hk + beta * (nuc_new - eps_neu_new[k]);
                 eps.push(qk);
+                hist.push(hk);
                 active.push(true);
             } else {
-                eps.push(memo.map_or(0.0, |m| m.eps[k][0]));
+                let ek = memo.map_or(0.0, |m| m.eps[k][0]);
+                eps.push(ek);
+                hist.push(0.0);
                 active.push(false);
             }
         }
@@ -2631,10 +2673,12 @@ impl Composer {
             if let Ok(mut g) = cell.lock() {
                 g.dm = state.dm.clone();
                 g.eps = eps;
+                g.hist = hist;
                 g.active = active;
                 g.beta = beta;
             }
         }
+        Ok(())
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -3364,20 +3408,25 @@ fn same_bits(a: &SpeciesMajor, b: &SpeciesMajor) -> bool {
 }
 
 /// Per-species binding energy `Q_i = -mass_excess_i` (erg mol^-1) from
-/// [`spyres_chem::NuclideCatalog`], empty when any species is absent.
-fn load_q_per_mol(sp: &crate::species::Species) -> Vec<f64> {
+/// [`spyres_chem::NuclideCatalog`], returning an error naming any species
+/// absent from the catalogue or lacking a Q value.
+fn load_q_per_mol(sp: &crate::species::Species) -> Result<Vec<f64>, String> {
     let cat = spyres_chem::NuclideCatalog::builtin_ref();
     let mut out = Vec::with_capacity(sp.names().len());
     for name in sp.names() {
         let Some(id) = cat.get_nuclide_index(name) else {
-            return Vec::new();
+            return Err(format!(
+                "BDF2 conserving heat: species '{name}' missing from NuclideCatalog"
+            ));
         };
-        let Ok(q_mev) = cat.get_q(id) else {
-            return Vec::new();
-        };
+        let q_mev = cat.get_q(id).map_err(|e| {
+            format!(
+                "BDF2 conserving heat: failed reading Q for species '{name}': {e}"
+            )
+        })?;
         out.push(q_mev * crate::consts::AVO * 1.602_176_634e-6);
     }
-    out
+    Ok(out)
 }
 
 /// `sum w x / sum w`.
@@ -4289,10 +4338,58 @@ mod tests {
             .expect("lock");
         assert!(!bh.active.is_empty());
         assert_eq!(bh.dm.len(), s.n_zones());
+        assert_eq!(bh.hist.len(), s.n_zones());
         for k in 0..s.n_zones() {
             if bh.active[k] {
                 assert_eq!(bh.eps[k].to_bits(), br.eps[k][0].to_bits());
             }
         }
+    }
+
+    #[test]
+    fn bdf2_live_heat_jacobian_matches_finite_difference() {
+        let hist = 1.2e10_f64;
+        let beta = 2.0 / 3.0;
+        let f_live = |ln_rho: f64, ln_t: f64| -> f64 {
+            1.0e10 * (ln_rho + 18.0 * ln_t).exp()
+        };
+        let q_live =
+            |ln_rho: f64, ln_t: f64| hist + beta * f_live(ln_rho, ln_t);
+        let (lr, lt, h) = (0.01_f64, -0.02_f64, 1.0e-6_f64);
+        let fd_rho = (q_live(lr + h, lt) - q_live(lr - h, lt)) / (2.0 * h);
+        let fd_t = (q_live(lr, lt + h) - q_live(lr, lt - h)) / (2.0 * h);
+        let d_rho = beta * f_live(lr, lt);
+        let d_t = beta * 18.0 * f_live(lr, lt);
+        assert!((fd_rho - d_rho).abs() / d_rho.abs() <= 1.0e-9);
+        assert!((fd_t - d_t).abs() / d_t.abs() <= 1.0e-9);
+    }
+
+    #[test]
+    fn bdf2_missing_eps_neu_and_missing_q_return_errors() {
+        let mut c = composer();
+        c.bdf2 = true;
+        c.q_per_mol =
+            Err("BDF2 conserving heat: species 'xx99' missing".into());
+        let mut s = zone(1.0e13, &[1.0e-2], &[comp(0.7)]);
+        let a = vec![0.0; 2];
+        step(&c, &mut s, &a, 1.0e13);
+        let err_q = c
+            .advance::<Exact>(&mut s, &a, 1.2e13, &mut CostCounters::default())
+            .expect_err("missing Q must error");
+        assert!(err_q.to_string().contains("xx99"), "{err_q}");
+
+        // Missing eps_neu in accepted increment must error rather than zero-fill.
+        let mut c2 = composer();
+        c2.bdf2 = true;
+        let mut s2 = zone(1.0e13, &[1.0e-2], &[comp(0.7)]);
+        step(&c2, &mut s2, &a, 1.0e13);
+        {
+            let mut g = c2.increments.lock().expect("lock");
+            g.last.as_mut().expect("last").eps_neu.clear();
+        }
+        let err_neu = c2
+            .advance::<Exact>(&mut s2, &a, 1.2e13, &mut CostCounters::default())
+            .expect_err("missing eps_neu must error");
+        assert!(err_neu.to_string().contains("eps_neu"), "{err_neu}");
     }
 }
