@@ -11,10 +11,11 @@
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::fs;
-use std::io::Write as _;
+use std::io::{BufWriter, Write as _};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use spyres_const::{BOLTZ_SIGMA, CLIGHT, LSUN, MSUN, PI4, RSUN, SECYER};
 use spyres_math::{exp, log10};
@@ -1174,6 +1175,8 @@ pub fn run_from_inlist_with_policy(
 
     fs::create_dir_all(&opts.out_dir)?;
 
+    let stop_flag = crate::star_run::install_stop_handler();
+    let flush_interval = Duration::from_secs(10);
     if bcfg.evolve_both_stars {
         let inlist2_path = case_dir.join(&bcfg.inlist_names[1]);
         let (eng2, cfg2, sp2, stop2, stops2, w2) = load_star_from_inlist(
@@ -1216,7 +1219,14 @@ pub fn run_from_inlist_with_policy(
             .chain(opts.max_models)
             .min()
             .unwrap_or(u64::MAX);
-        let mut tsv = String::from(TRACE_HEADER);
+        let mut hist_file = BufWriter::new(fs::File::create(
+            opts.out_dir.join("binary_history.tsv"),
+        )?);
+        hist_file.write_all(TRACE_HEADER.as_bytes())?;
+        hist_file.flush()?;
+        let mut last_flush = Instant::now();
+        let mut row_buf = String::with_capacity(256);
+        let mut streamed_rows = 0_u64;
         let mut total_retries = 0_u64;
         let mut total_redos = 0_u64;
         let mut max_m_tot_rel = 0.0_f64;
@@ -1225,6 +1235,14 @@ pub fn run_from_inlist_with_policy(
         let t0 = Instant::now();
 
         for _ in 0..max_models {
+            if stop_flag.load(Ordering::Relaxed) {
+                outcome = "stopped";
+                reason = Some(format!(
+                    "stopped from outside at model {}",
+                    drv.state.model_number
+                ));
+                break;
+            }
             let cap1 =
                 stops1.age_cap(drv.star1.state().age, drv.star1.state().dt);
             let cap2 =
@@ -1296,8 +1314,9 @@ pub fn run_from_inlist_with_policy(
             let s1_hr = hr(&drv.star1);
             let s2_hr = hr(&drv.star2);
             let s1_xc = center_h1(&drv.star1, &sp1_chk, cfg1.report);
+            row_buf.clear();
             let _ = writeln!(
-                tsv,
+                row_buf,
                 "{}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.6}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.6}\t{}\t{}\t{:.6e}\t{:.6e}\t{:?}\t{:.9}\t{:.9}\t{:.9}\t{:.9}\t{:.12e}",
                 rec.model_number,
                 rec.age / SECYER,
@@ -1322,6 +1341,12 @@ pub fn run_from_inlist_with_policy(
                 s2_hr.1,
                 s1_xc,
             );
+            hist_file.write_all(row_buf.as_bytes())?;
+            streamed_rows += 1;
+            if streamed_rows == 1 || last_flush.elapsed() >= flush_interval {
+                hist_file.flush()?;
+                last_flush = Instant::now();
+            }
             if let Some(why) = term {
                 outcome = "terminated";
                 reason = Some(why);
@@ -1367,7 +1392,7 @@ pub fn run_from_inlist_with_policy(
             final_masses_msun: [drv.state.m[0] / MSUN, drv.state.m[1] / MSUN],
             final_rl_gaps: drv.state.rl_relative_gap,
         };
-        fs::write(opts.out_dir.join("binary_history.tsv"), &tsv)?;
+        hist_file.flush()?;
         let decl = load_case_replacement_declaration(inlist_path)
             .ok()
             .flatten();
@@ -1456,6 +1481,14 @@ pub fn run_from_inlist_with_policy(
     let t0 = Instant::now();
 
     for _ in 0..max_models {
+        if stop_flag.load(Ordering::Relaxed) {
+            outcome = "stopped";
+            reason = Some(format!(
+                "stopped from outside at model {}",
+                drv.state.model_number
+            ));
+            break;
+        }
         let age_cap =
             stops1.age_cap(drv.star1.state().age, drv.star1.state().dt);
         if age_cap.is_some_and(|c| c <= 0.0) {
