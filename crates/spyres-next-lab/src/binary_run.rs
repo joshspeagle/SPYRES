@@ -20,9 +20,9 @@ use std::time::{Duration, Instant};
 use spyres_const::{BOLTZ_SIGMA, CLIGHT, LSUN, MSUN, PI4, RSUN, SECYER};
 use spyres_math::{exp, log10};
 use spyres_next_binary::driver::{
-    advance_orbit_step_with_rates, BinaryControls, BinaryDriver, BinaryOutcome,
-    BinaryState, DetachedOrbitInputs, DetachedOrbitStep, PointMassDriver,
-    TidalOrbitSnapshot,
+    advance_orbit_step_with_rates, total_spin_j, BinaryControls, BinaryDriver,
+    BinaryOutcome, BinaryState, DetachedOrbitInputs, DetachedOrbitStep,
+    PointMassDriver, TidalOrbitSnapshot,
 };
 use spyres_next_binary::jdot::{
     peters_1964_separation_cm, tauris_vanden_heuvel_2003_separation,
@@ -937,6 +937,7 @@ fn write_binary_run_txt(
     policy: &Policy,
     warnings: &[String],
     decl: Option<&crate::intake::levels::ReplacementDeclaration>,
+    j_cons_lines: &[String],
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut txt = String::new();
     let _ = writeln!(txt, "mode: {mode}");
@@ -948,6 +949,9 @@ fn write_binary_run_txt(
     let _ = writeln!(txt, "total_retries: {}", summary.total_retries);
     let _ = writeln!(txt, "total_redos: {}", summary.total_redos);
     let _ = writeln!(txt, "wall_s: {:.3}", summary.wall_s);
+    for line in j_cons_lines {
+        let _ = writeln!(txt, "{line}");
+    }
     if let Some(d) = decl {
         let _ = writeln!(txt, "{}", format_declaration_line(d));
     }
@@ -1054,7 +1058,16 @@ fn build_binary_tidal_torque(
         let snap = orbit.lock().map_err(|_| {
             "binary tidal torque: poisoned orbit state".to_owned()
         })?;
-        if sync_type == SyncType::HutConv && snap.conv_env.is_none() {
+        if sync_type == SyncType::HutConv
+            && !snap.doing_first_model_of_run
+            && snap.conv_env.is_none()
+        {
+            return Err(
+                "binary tidal torque: HutConv missing convective envelope data"
+                    .to_owned(),
+            );
+        }
+        if sync_type == SyncType::HutConv && snap.doing_first_model_of_run {
             return Ok(());
         }
         let m_star_g = view.state.inner.m + view.state.dm.iter().sum::<f64>();
@@ -1289,16 +1302,27 @@ fn load_star_from_inlist(
         comps.transport.rotation_hook = Some(hook);
         if let Some(rc) = &cfg.receipts {
             use spyres_next_star::receipts::ReceiptValue;
+            let read_bool = |key: &str| {
+                case.report
+                    .lines
+                    .iter()
+                    .rev()
+                    .find(|l| l.group == "star_job" && l.name == key)
+                    .is_some_and(|l| {
+                        let v = l.value.trim().to_ascii_lowercase();
+                        v == ".true." || v == "true" || v == "t"
+                    })
+            };
             let at = "crates/spyres-next-lab/src/binary_run.rs:1291";
             rc.take(
                 "new_rotation_flag",
-                ReceiptValue::Bool(true),
+                ReceiptValue::Bool(read_bool("new_rotation_flag")),
                 "binary_run",
                 at,
             );
             rc.take(
                 "change_rotation_flag",
-                ReceiptValue::Bool(true),
+                ReceiptValue::Bool(read_bool("change_rotation_flag")),
                 "binary_run",
                 at,
             );
@@ -1404,6 +1428,20 @@ pub fn run_from_inlist_with_hooks(
         .ok_or("--mesa-dir or MESA_DIR is required for --inlist")?;
 
     let init_period_s = bcfg.initial_period_s();
+    if bcfg.evolve_both_stars {
+        if bcfg.do_tidal_sync {
+            return Err(
+                "do_tidal_sync is not supported with evolve_both_stars = .true."
+                    .into(),
+            );
+        }
+        if bcfg.do_initial_orbit_sync_1 {
+            return Err(
+                "do_initial_orbit_sync_1 is not supported with evolve_both_stars = .true."
+                    .into(),
+            );
+        }
+    }
     let tidal_orbit = if !bcfg.evolve_both_stars && bcfg.do_tidal_sync {
         let sep_cm = bcfg.initial_separation_cm().unwrap_or(0.0);
         Some(Arc::new(Mutex::new(TidalOrbitSnapshot {
@@ -1683,6 +1721,7 @@ pub fn run_from_inlist_with_hooks(
             policy,
             &all_warnings,
             decl.as_ref(),
+            &[],
         )?;
         emit_intake_warnings_stderr(policy, &all_warnings);
         write_summary_json(
@@ -1752,6 +1791,10 @@ pub fn run_from_inlist_with_hooks(
     let mut total_redos = 0_u64;
     let mut max_m_tot_rel = 0.0_f64;
     let m_tot_0 = drv.state.m[0] + drv.state.m[1];
+    let j_orb_0 = drv.state.angular_momentum_j;
+    let s1_0 = total_spin_j(drv.star1.state())?;
+    let mut step1_j: Option<(f64, Option<f64>, f64)> = None;
+    let mut int_jdot_gr_post1 = 0.0_f64;
     let mut outcome = "max_models";
     let mut reason = None;
     let mut tested_super_edd = false;
@@ -1808,6 +1851,12 @@ pub fn run_from_inlist_with_hooks(
         };
         total_retries += u64::from(rec.retries);
         total_redos += u64::from(rec.redos);
+        if rec.model_number == 1 {
+            let s1_cur = total_spin_j(drv.star1.state())?;
+            step1_j = Some((rec.j_orb, s1_cur, rec.jdot_gr * rec.dt));
+        } else {
+            int_jdot_gr_post1 += rec.jdot_gr * rec.dt;
+        }
         let m1 = drv.state.m[0];
         let m2 = drv.state.m[1];
         let m_tot_rel = ((m1 + m2) - m_tot_0).abs() / m_tot_0;
@@ -2010,6 +2059,29 @@ pub fn run_from_inlist_with_hooks(
     let decl = load_case_replacement_declaration(inlist_path)
         .ok()
         .flatten();
+    let mut j_cons_lines = Vec::new();
+    if let (Some(s0), Some(s_end)) = (s1_0, total_spin_j(drv.star1.state())?) {
+        let j_tot_0 = j_orb_0 + s0;
+        let j_tot_end = drv.state.angular_momentum_j + s_end;
+        let int_gr_all =
+            step1_j.map_or(0.0, |(_, _, g1)| g1) + int_jdot_gr_post1;
+        let whole_rel = ((j_tot_end - j_tot_0) - int_gr_all) / j_tot_0;
+        j_cons_lines.push(format!(
+            "j_orb_plus_s1_minus_gr_rel (whole run): {whole_rel:+.6e}"
+        ));
+        if let Some((j1, Some(s1), g1)) = step1_j {
+            let j_tot_1 = j1 + s1;
+            let step1_rel = ((j_tot_1 - j_tot_0) - g1) / j_tot_0;
+            let post1_rel =
+                ((j_tot_end - j_tot_1) - int_jdot_gr_post1) / j_tot_1;
+            j_cons_lines.push(format!(
+                "j_orb_plus_s1_minus_gr_rel (step 1, excluded from jdot_ls as in MESA): {step1_rel:+.6e}"
+            ));
+            j_cons_lines.push(format!(
+                "j_orb_plus_s1_minus_gr_rel (steps >= 2): {post1_rel:+.6e}"
+            ));
+        }
+    }
     write_binary_run_txt(
         &opts.out_dir,
         "binary_inlist_point_mass",
@@ -2017,6 +2089,7 @@ pub fn run_from_inlist_with_hooks(
         policy,
         &all_warnings,
         decl.as_ref(),
+        &j_cons_lines,
     )?;
     emit_intake_warnings_stderr(policy, &all_warnings);
     write_summary_json(

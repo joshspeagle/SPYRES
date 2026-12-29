@@ -27,12 +27,15 @@ use spyres_next_engine::engine::{Prepared, TryResult, TryVerdict};
 use spyres_next_engine::error::{EngineError, RetryCause};
 use spyres_next_engine::extras::Extras;
 use spyres_next_engine::mesh::MassRate;
-use spyres_next_engine::state::State;
+use spyres_next_engine::products::MixingType;
+use spyres_next_engine::state::{Derived, State};
 use spyres_next_engine::{Engine, StepOutcome};
 use spyres_next_num::Exact;
 use spyres_next_star::binary_diag::conv_core_and_env_q;
+use spyres_next_star::conv_speed::MLT_VC;
 use spyres_next_star::hooks::OtherWindRule;
-use spyres_next_star::mlt::Convection;
+use spyres_next_star::mixing::face_profile_with;
+use spyres_next_star::mlt::{Convection, MixClass, MltOption};
 use spyres_next_star::report::{Report, ReportControls};
 use spyres_next_star::run::{wind_mass_rate, wind_mass_rate_with_hook};
 use spyres_next_star::species::Species;
@@ -1731,14 +1734,6 @@ impl<E1: Extras, E2: Extras> BinaryDriver<E1, E2> {
     }
 }
 
-/// Lockstep driver evolving one [`StarRecipe`] donor (`star1`) against a
-/// point-mass companion (`m2`, `point_mass_i = 2`,
-/// `evolve_both_stars = .false.`).
-///
-/// Uses full [`Engine::snapshot`] / [`Engine::restore`] on every implicit RLOF
-/// redo (`mdot_scheme = "Ritter"` or `"roche_lobe"`), applies fixed
-/// non-conservative transfer fractions `(alpha, beta, delta, gamma)`, and
-/// optionally caps point-mass accretion at the Eddington limit.
 /// Shared orbital and envelope snapshot read by a binary tidal `other_torque`
 /// hook attached to `star1` on a [`PointMassDriver`].
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1753,18 +1748,30 @@ pub struct TidalOrbitSnapshot {
     pub eccentricity: f64,
     /// Whether this is the first evolutionary model of the run.
     pub doing_first_model_of_run: bool,
-    /// Convective envelope info for `SyncType::HutConv` (when `qe > 0`).
+    /// Convective envelope info for `SyncType::HutConv` (required after model 0).
     pub conv_env: Option<ConvectiveEnvelopeInfo>,
 }
 
 /// Computes total spin angular momentum `sum_k j_rot[k] * dm_bar[k]`
 /// (`g cm^2 s^-1`) matching MESA's `set_dm_bar` (`star_utils.f90:651-665`).
-fn total_spin_j(state: &State) -> Option<f64> {
-    let j = state.j_rot.as_ref()?;
+///
+/// Returns `Ok(None)` only when rotation is off (`state.j_rot.is_none()`).
+///
+/// # Errors
+///
+/// Returns [`BinaryDriverError::Config`] if `state.j_rot` length disagrees
+/// with `state.dm.len()` or if the state has zero zones.
+pub fn total_spin_j(state: &State) -> Result<Option<f64>, BinaryDriverError> {
+    let Some(j) = state.j_rot.as_ref() else {
+        return Ok(None);
+    };
     let dm = &state.dm;
     let nz = dm.len();
     if j.len() != nz || nz == 0 {
-        return None;
+        return Err(BinaryDriverError::Config(format!(
+            "total_spin_j: j_rot length {} does not match dm length {nz}",
+            j.len()
+        )));
     }
     let mut total = 0.0_f64;
     for k in 0..nz {
@@ -1777,41 +1784,107 @@ fn total_spin_j(state: &State) -> Option<f64> {
         };
         total += j[k] * dm_bar;
     }
-    Some(total)
+    Ok(Some(total))
 }
 
-fn conv_env_info(state: &State, qe: f64) -> Option<ConvectiveEnvelopeInfo> {
-    if !(qe.is_finite() && qe > 0.0) || state.n_zones() == 0 {
-        return None;
+/// Returns per-zone convective mixing flags matching `conv_core_and_env_q`:
+/// prefers `MLT_VC` under [`MltOption::Tdc`] when present with length `nz`,
+/// otherwise evaluates [`face_profile_with`] on `(state, derived, conv)`.
+fn convective_mix_types(
+    state: &State,
+    derived: &Derived,
+    conv: Convection,
+) -> Vec<MixingType> {
+    let nz = state.n_zones();
+    let is_conv = |c: bool| {
+        if c {
+            MixingType::Convection
+        } else {
+            MixingType::None
+        }
+    };
+    if matches!(conv.option, MltOption::Tdc(_)) {
+        if let Some(f) = state.field(MLT_VC).filter(|f| f.values.len() == nz) {
+            return f.values.iter().map(|&v| is_conv(v > 0.0)).collect();
+        }
     }
-    let m_tot = state.inner.m + state.dm.iter().sum::<f64>();
-    let target = qe * m_tot;
-    let mut cum = 0.0_f64;
-    let mut czb = 0_usize;
-    for (k, &dm) in state.dm.iter().enumerate() {
-        cum += dm;
-        czb = k;
-        if cum >= target {
+    face_profile_with::<Exact>(state, derived, conv, &[])
+        .into_iter()
+        .map(|(_, _, class)| is_conv(class == MixClass::Convective))
+        .collect()
+}
+
+/// Scans outward-in for the convective envelope base matching MESA's
+/// `has_convective_envelope` block (`binary/private/binary_tides.f90:403-437`).
+///
+/// Finds the first cell from the surface that is NOT convective and has
+/// `rho(k) > 1e5 * rho(1)`; `m_env` and `r_env` are the mass and depth outside
+/// that cell. If no such cell exists, the star is treated as fully convective
+/// (`m_env = m(1) / Msun`, `r_env = r(1) / Rsun`).
+///
+/// # Errors
+///
+/// Returns [`BinaryDriverError::Config`] if the state has zero zones, if
+/// `mix_type` length does not match `state.n_zones()`, or if `r_env <= 0` or
+/// `l_phot <= 0`.
+pub fn conv_env_info_scan(
+    state: &State,
+    mix_type: &[MixingType],
+) -> Result<ConvectiveEnvelopeInfo, BinaryDriverError> {
+    let nz = state.n_zones();
+    if nz == 0 {
+        return Err(BinaryDriverError::Config(
+            "conv_env_info_scan: state has zero zones".to_owned(),
+        ));
+    }
+    if mix_type.len() != nz {
+        return Err(BinaryDriverError::Config(format!(
+            "conv_env_info_scan: mix_type length {} does not match nz {nz}",
+            mix_type.len()
+        )));
+    }
+    let rho0 = exp(state.ln_rho[0]);
+    let m_surf = state.inner.m + state.dm.iter().sum::<f64>();
+    let r_phot = exp(state.ln_r[0]);
+    let mut m_env_g = m_surf;
+    let mut r_env_cm = r_phot;
+    let mut m_face = m_surf;
+    for k in 0..nz {
+        if k > 0 {
+            m_face -= state.dm[k - 1];
+        }
+        let rho_k = exp(state.ln_rho[k]);
+        if mix_type[k] != MixingType::Convection && rho_k > 1.0e5 * rho0 {
+            r_env_cm = (r_phot - exp(state.ln_r[k])).max(0.0);
+            m_env_g = (m_surf - m_face).max(0.0);
             break;
         }
     }
-    let r_phot = exp(state.ln_r[0]);
-    let r_czb = exp(state.ln_r[czb]);
-    let r_env_rsun = ((r_phot - r_czb) / RSUN).max(0.0);
-    let l_phot_lsun = (state.lum[0] / LSUN).max(0.0);
+    let r_env_rsun = r_env_cm / RSUN;
+    let l_phot_lsun = state.lum[0] / LSUN;
     if !(r_env_rsun > 0.0 && l_phot_lsun > 0.0) {
-        return None;
+        return Err(BinaryDriverError::Config(format!(
+            "conv_env_info_scan: non-positive envelope extent/luminosity \
+             (r_env_rsun={r_env_rsun:.3e}, l_phot_lsun={l_phot_lsun:.3e})"
+        )));
     }
     let omega_avg_surf = state.omega(0, r_phot).unwrap_or(0.0);
-    Some(ConvectiveEnvelopeInfo {
-        m_env_msun: target / MSUN,
+    Ok(ConvectiveEnvelopeInfo {
+        m_env_msun: m_env_g / MSUN,
         r_env_rsun,
         l_phot_lsun,
         omega_avg_surf,
     })
 }
 
-/// Coupled single-star (`star1`) plus point-mass companion binary driver.
+/// Lockstep driver evolving one [`StarRecipe`] donor (`star1`) against a
+/// point-mass companion (`m2`, `point_mass_i = 2`,
+/// `evolve_both_stars = .false.`).
+///
+/// Uses full [`Engine::snapshot`] / [`Engine::restore`] on every implicit RLOF
+/// redo (`mdot_scheme = "Ritter"` or `"roche_lobe"`), applies fixed
+/// non-conservative transfer fractions `(alpha, beta, delta, gamma)`, and
+/// optionally caps point-mass accretion at the Eddington limit.
 pub struct PointMassDriver<E: Extras> {
     /// Donor star engine (`star1`).
     pub star1: Engine<Exact, StarRecipe, E>,
@@ -2223,6 +2296,28 @@ impl<E: Extras> PointMassDriver<E> {
             }
 
             if let Some(slot) = &self.tidal_orbit {
+                let first_model = self.state.model_number == 0;
+                let conv_env = if first_model {
+                    None
+                } else {
+                    let nz = self.star1.state().n_zones();
+                    if self.star1.products().mix_type.len() == nz {
+                        Some(conv_env_info_scan(
+                            self.star1.state(),
+                            &self.star1.products().mix_type,
+                        )?)
+                    } else {
+                        let mix_types = convective_mix_types(
+                            self.star1.state(),
+                            self.star1.derived(),
+                            self.conv,
+                        );
+                        Some(conv_env_info_scan(
+                            self.star1.state(),
+                            &mix_types,
+                        )?)
+                    }
+                };
                 let mut snap = slot.lock().map_err(|_| {
                     BinaryDriverError::Config(
                         "poisoned tidal orbit state".to_owned(),
@@ -2233,8 +2328,8 @@ impl<E: Extras> PointMassDriver<E> {
                     separation_cm: self.state.separation,
                     m_companion_g: self.state.m[1],
                     eccentricity: self.state.eccentricity,
-                    doing_first_model_of_run: self.state.model_number == 0,
-                    conv_env: conv_env_info(self.star1.state(), qe1),
+                    doing_first_model_of_run: first_model,
+                    conv_env,
                 };
             }
             let s1_verdict =
@@ -2308,32 +2403,41 @@ impl<E: Extras> PointMassDriver<E> {
                 dt: dt_try,
             };
             let spin_orbit = if self.controls.do_jdot_ls {
-                match (
-                    total_spin_j(self.star1.state()),
-                    total_spin_j(self.star1.trial_state()),
-                ) {
-                    (Some(s_old), Some(s_new)) => Some(SpinOrbitState {
-                        doing_first_model_of_run: self.state.model_number == 0,
-                        point_mass_i: 2,
-                        model_twins_flag: false,
-                        donor: SpinOrbitComponent {
-                            s_old,
-                            s_new,
-                            mstar_dot: mdot_try + donor_wind_mdot,
-                            // NOTE: wind angular-momentum loss (`am_removed`)
-                            // is not yet computed for `donor_wind_mdot < 0.0`.
-                            am_removed: 0.0,
-                            mdot_system_wind: donor_wind_mdot,
-                        },
-                        accretor: SpinOrbitComponent {
-                            s_old: 0.0,
-                            s_new: 0.0,
-                            mstar_dot: 0.0,
-                            am_removed: 0.0,
-                            mdot_system_wind: 0.0,
-                        },
-                        dt: dt_try,
-                    }),
+                let s_old_opt = total_spin_j(self.star1.state())?;
+                let s_new_opt = total_spin_j(self.star1.trial_state())?;
+                match (s_old_opt, s_new_opt) {
+                    (Some(s_old), Some(s_new)) => {
+                        let mstar_dot_donor = mdot_try + donor_wind_mdot;
+                        if mstar_dot_donor < 0.0 {
+                            return Err(BinaryDriverError::Config(format!(
+                                "do_jdot_ls with rotation and mass loss \
+                                 (mstar_dot={mstar_dot_donor:.3e} g/s < 0) \
+                                 requires wind angular-momentum loss \
+                                 (am_removed), which is not implemented yet"
+                            )));
+                        }
+                        Some(SpinOrbitState {
+                            doing_first_model_of_run: self.state.model_number
+                                == 0,
+                            point_mass_i: 2,
+                            model_twins_flag: false,
+                            donor: SpinOrbitComponent {
+                                s_old,
+                                s_new,
+                                mstar_dot: mstar_dot_donor,
+                                am_removed: 0.0,
+                                mdot_system_wind: donor_wind_mdot,
+                            },
+                            accretor: SpinOrbitComponent {
+                                s_old: 0.0,
+                                s_new: 0.0,
+                                mstar_dot: 0.0,
+                                am_removed: 0.0,
+                                mdot_system_wind: 0.0,
+                            },
+                            dt: dt_try,
+                        })
+                    }
                     _ => None,
                 }
             } else {
@@ -2984,9 +3088,14 @@ mod ignore_rlof_tests {
 
 #[cfg(test)]
 mod do_j_accretion_tests {
-    use spyres_const::{MSUN, RSUN, STANDARD_CGRAV};
+    use spyres_const::{LSUN, MSUN, RSUN, STANDARD_CGRAV};
+    use spyres_next_engine::products::MixingType;
+    use spyres_next_engine::state::State;
 
-    use super::{eval_accreted_material_j, BinaryControls};
+    use super::{
+        conv_env_info_scan, eval_accreted_material_j, total_spin_j,
+        BinaryControls,
+    };
 
     #[test]
     fn default_do_j_accretion_is_false() {
@@ -3107,5 +3216,80 @@ mod do_j_accretion_tests {
         let j_tot_1 = adv.next.angular_momentum_j + s_new;
         let rel = (j_tot_1 - j_tot_0).abs() / j_tot_0;
         assert!(rel < 1.0e-12, "J_orb + S_1 drift rel={rel:e}");
+    }
+
+    fn make_env_state(rho: &[f64], r: &[f64], dm: &[f64]) -> State {
+        State {
+            dm: dm.to_vec(),
+            ln_rho: rho.iter().map(|v| v.ln()).collect(),
+            ln_t: vec![10.0; dm.len()],
+            ln_r: r.iter().map(|v| v.ln()).collect(),
+            lum: vec![LSUN; dm.len()],
+            vel: None,
+            j_rot: None,
+            x: spyres_next_engine::state::SpeciesMajor::zeros(1, dm.len()),
+            age: 0.0,
+            dt: 1.0,
+            model_number: 1,
+            inner: spyres_next_engine::state::InnerBoundary::default(),
+            fields: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn conv_env_scan_normal_envelope() {
+        let rho = [1.0e-7, 1.0e-4, 2.0e-2, 5.0e-1];
+        let r = [10.0 * RSUN, 9.0 * RSUN, 7.0 * RSUN, 4.0 * RSUN];
+        let dm = [0.1 * MSUN, 0.2 * MSUN, 0.3 * MSUN, 0.4 * MSUN];
+        let st = make_env_state(&rho, &r, &dm);
+        let mix = [
+            MixingType::Convection,
+            MixingType::Convection,
+            MixingType::None,
+            MixingType::None,
+        ];
+        let info = conv_env_info_scan(&st, &mix).expect("scan");
+        assert!((info.m_env_msun - 0.3).abs() < 1.0e-12);
+        assert!((info.r_env_rsun - 3.0).abs() < 1.0e-12);
+    }
+
+    #[test]
+    fn conv_env_scan_skips_thin_quiet_layer_above_rho_limit() {
+        let rho = [1.0e-7, 5.0e-3, 1.0e-2, 2.0e-2, 5.0e-1];
+        let r = [10.0 * RSUN, 9.5 * RSUN, 8.5 * RSUN, 6.0 * RSUN, 3.0 * RSUN];
+        let dm = [0.05 * MSUN, 0.05 * MSUN, 0.2 * MSUN, 0.3 * MSUN, 0.4 * MSUN];
+        let st = make_env_state(&rho, &r, &dm);
+        // Cell 1 is non-convective but `rho = 5e-3 <= 1e5 * 1e-7 = 1e-2`, so
+        // it must be passed over; cell 3 is the first with `rho > 1e-2`.
+        let mix = [
+            MixingType::Convection,
+            MixingType::None,
+            MixingType::Convection,
+            MixingType::None,
+            MixingType::None,
+        ];
+        let info = conv_env_info_scan(&st, &mix).expect("scan");
+        assert!((info.m_env_msun - 0.3).abs() < 1.0e-12);
+        assert!((info.r_env_rsun - 4.0).abs() < 1.0e-12);
+    }
+
+    #[test]
+    fn conv_env_scan_fully_convective_returns_whole_star() {
+        let rho = [1.0e-7, 1.0e-3, 1.0e-1];
+        let r = [10.0 * RSUN, 8.0 * RSUN, 4.0 * RSUN];
+        let dm = [0.2 * MSUN, 0.3 * MSUN, 0.5 * MSUN];
+        let st = make_env_state(&rho, &r, &dm);
+        let mix = [MixingType::Convection; 3];
+        let info = conv_env_info_scan(&st, &mix).expect("scan");
+        assert!((info.m_env_msun - 1.0).abs() < 1.0e-12);
+        assert!((info.r_env_rsun - 10.0).abs() < 1.0e-12);
+    }
+
+    #[test]
+    fn total_spin_j_errors_on_length_mismatch_and_none_when_off() {
+        let mut st = make_env_state(&[1.0, 2.0], &[2.0, 1.0], &[1.0, 1.0]);
+        assert_eq!(total_spin_j(&st).expect("off"), None);
+        st.j_rot = Some(vec![1.0]);
+        assert!(total_spin_j(&st).is_err());
     }
 }
