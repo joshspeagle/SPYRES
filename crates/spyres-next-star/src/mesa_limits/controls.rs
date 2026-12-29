@@ -630,13 +630,6 @@ const OFF_RULES: &[OffRule] = &[
         "sound crossing times are not passed to the limits",
     ),
     (
-        // Typed hook slot lives on `StarHooks::other_timestep_limit`; keep
-        // refusing here until the caller installs and evaluates a hook.
-        &["use_other_timestep_limit"],
-        |c| !c.use_other_timestep_limit,
-        "other_timestep_limit hooks are not supported",
-    ),
-    (
         &["mix_factor"],
         #[allow(clippy::float_cmp)] // MESA's own default, exactly 1
         |c| c.mix_factor == 1.0 || c.mix_factor == 0.0,

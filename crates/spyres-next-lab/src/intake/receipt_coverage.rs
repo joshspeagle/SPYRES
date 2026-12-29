@@ -209,6 +209,16 @@ pub const RECEIPTED_CONTROLS: &[ReceiptedControl] = &[
     },
     ReceiptedControl {
         group: "controls",
+        name: "use_other_timestep_limit",
+        receipted_at: "crates/spyres-next-star/src/run.rs:3924",
+    },
+    ReceiptedControl {
+        group: "controls",
+        name: "use_other_torque",
+        receipted_at: "crates/spyres-next-star/src/run.rs:3924",
+    },
+    ReceiptedControl {
+        group: "controls",
         name: "use_t_tau_gradr_factor",
         receipted_at: "crates/spyres-next-star/src/recipe.rs:1916",
     },
@@ -3655,16 +3665,6 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
         group: "controls",
         name: "use_other_rsp_linear_analysis",
         used_at: "crates/spyres-next-lab/src/intake/mod.rs:1571",
-    },
-    UnreceiptedControl {
-        group: "controls",
-        name: "use_other_timestep_limit",
-        used_at: "crates/spyres-next-star/src/mesa_limits/controls.rs:316",
-    },
-    UnreceiptedControl {
-        group: "controls",
-        name: "use_other_torque",
-        used_at: "crates/spyres-next-lab/src/intake/mod.rs:1573",
     },
     UnreceiptedControl {
         group: "controls",

@@ -39,6 +39,12 @@ pub trait Values {
     fn case_dir(&self) -> Option<&std::path::Path> {
         None
     }
+    /// Whether the case's hook declaration accounts for `use_other_torque`
+    /// (`Hook("other_torque")` or `NotPointed`). `false` when no declaration
+    /// is attached, keeping undeclared `use_other_torque` refused.
+    fn declared_other_torque(&self) -> bool {
+        false
+    }
 }
 
 fn real(v: Option<ControlValue>) -> Option<f64> {

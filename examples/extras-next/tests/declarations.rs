@@ -376,6 +376,8 @@ fn every_readable_part_has_no_refused_x_entry_after_its_declaration() {
                 let s = n.to_string_lossy();
                 s.ends_with("_header")
                     || (case == "check_redo" && s == "inlist")
+                    || (matches!(case, "double_bh" | "jdot_ls_check")
+                        && (s == "inlist1" || s == "inlist2"))
             });
             if !is_header {
                 continue;
@@ -427,11 +429,15 @@ fn every_readable_part_has_no_refused_x_entry_after_its_declaration() {
                     }
                 }
             }
-            assert!(c
-                .report
-                .lines
-                .iter()
-                .any(|l| matches!(l.class, Class::OutputMissing(_))));
+            // `binary/test_suite/{double_bh,jdot_ls_check}` star extras do
+            // not include `test_suite_extras.inc` (`testhub.yml`).
+            if !matches!(case, "double_bh" | "jdot_ls_check") {
+                assert!(c
+                    .report
+                    .lines
+                    .iter()
+                    .any(|l| matches!(l.class, Class::OutputMissing(_))));
+            }
             // The extras gate takes the declaration.
             assert!(!c.report.refused_keys().contains("run_star_extras"));
             checked += 1;

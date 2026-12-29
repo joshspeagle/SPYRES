@@ -3921,6 +3921,35 @@ pub(crate) fn evolve_core(
     let other_torque_rule = hooks
         .as_deref()
         .and_then(crate::hooks::StarHooks::other_torque);
+    let other_timestep_rule = hooks
+        .as_deref()
+        .and_then(crate::hooks::StarHooks::other_timestep_limit);
+    if !relax
+        && cfg.mesa_controls.use_other_timestep_limit
+        && other_timestep_rule.is_none()
+    {
+        return Err(StarError::Model(
+            "use_other_timestep_limit = .true. requires \
+             StarHooks::other_timestep_limit"
+                .to_owned(),
+        ));
+    }
+    if let Some(rc) = &cfg.receipts {
+        use crate::receipts::ReceiptValue;
+        let at = "crates/spyres-next-star/src/run.rs:3924";
+        rc.take(
+            "use_other_timestep_limit",
+            ReceiptValue::Bool(cfg.mesa_controls.use_other_timestep_limit),
+            "evolve_core",
+            at,
+        );
+        rc.take(
+            "use_other_torque",
+            ReceiptValue::Bool(other_torque_rule.is_some()),
+            "evolve_core",
+            at,
+        );
+    }
     let (mut history, mut kept) = start_rows(&micro, &start, cfg)?;
     // MESA clips the loaded model's next step to `max_years_for_timestep`
     // (`init.f90:1052-1053`); later steps take it in the controller. The
@@ -4460,6 +4489,26 @@ pub(crate) fn evolve_core(
                     break;
                 }
                 edit = h.edit_step(&view).map_err(StarError::Hook)?;
+                if let Some(rule) = &other_timestep_rule {
+                    let view_dt = crate::hooks::OtherTimestepView {
+                        state: engine.state(),
+                        species: &micro.net.species,
+                        dt,
+                        dt_next: engine.state().dt,
+                    };
+                    if let Some(cap) =
+                        rule(&view_dt).map_err(StarError::Hook)?
+                    {
+                        if !(cap.is_finite() && cap > 0.0) {
+                            return Err(StarError::Hook(format!(
+                                "other_timestep_limit gave invalid cap \
+                                 {cap:e} s"
+                            )));
+                        }
+                        edit.max_dt =
+                            Some(edit.max_dt.map_or(cap, |cur| cur.min(cap)));
+                    }
+                }
             }
         }
         if let Some((kind, why)) = built_in {

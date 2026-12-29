@@ -44,12 +44,14 @@ impl ReceiptValue {
         if t.eq_ignore_ascii_case(".true.")
             || t.eq_ignore_ascii_case(".t.")
             || t.eq_ignore_ascii_case("t")
+            || t.eq_ignore_ascii_case("true")
         {
             return Self::Bool(true);
         }
         if t.eq_ignore_ascii_case(".false.")
             || t.eq_ignore_ascii_case(".f.")
             || t.eq_ignore_ascii_case("f")
+            || t.eq_ignore_ascii_case("false")
         {
             return Self::Bool(false);
         }
