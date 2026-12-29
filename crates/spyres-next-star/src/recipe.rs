@@ -346,6 +346,14 @@ pub struct StarConfig {
     /// burn's nuclear energy apart by more than this fraction
     /// ([`crate::compose::Composer::mismatch_gate`]). `None`: every try.
     pub mismatch_gate: Option<f64>,
+    /// Opt-in `STAR_BURN_ROW=compose`: reuses [`CorrectorPass::Response`]
+    /// with multi-sweep compose-structure consistency checking, binding
+    /// heat fallback where `|reaction heat| > 1e3 * |net heat|`, and
+    /// half-step retry when sweeps do not converge.
+    pub burn_row_compose: bool,
+    /// Per-cell relative tolerance for `STAR_BURN_ROW=compose`
+    /// (`STAR_BURN_ROW_CELL_TOL`, default `0.01`; summed rule stays `0.01`).
+    pub burn_row_cell_tol: f64,
     /// Grey boundary at the outer cell's centre (`true`, default) or at
     /// the photosphere `tau = 2/3` ([`StarStructure::surface_half_cell`]).
     pub surface_half_cell: bool,
@@ -1100,6 +1108,8 @@ impl StarConfig {
             winds: crate::winds::WindControls::default(),
             corrector: CorrectorPass::HeldD,
             mismatch_gate: None,
+            burn_row_compose: false,
+            burn_row_cell_tol: crate::response::BURN_ROW_GAP_TOL,
             surface_half_cell: true,
             surface: crate::surface::Surface::Grey,
             irradiation: crate::irradiation::Irradiation::default(),
@@ -1255,7 +1265,8 @@ impl StarConfig {
     /// refused there.
     #[must_use]
     pub fn response_unscheduled(&self) -> bool {
-        self.mesa_limits && self.veto == f64::INFINITY
+        self.mesa_limits
+            && (self.veto == f64::INFINITY || self.burn_row_compose)
     }
 
     /// The controller used after the schedule: none of its own under
@@ -1357,8 +1368,10 @@ impl StarConfig {
                 Some("needs a step schedule or MESA's limits without a veto (refused under the lab's error control)")
             } else if !self.coupled_composition {
                 Some("needs the coupled composition solve")
-            } else if self.passes != 2 {
+            } else if !self.burn_row_compose && self.passes != 2 {
                 Some("needs exactly two passes")
+            } else if self.burn_row_compose && self.passes < 2 {
+                Some("STAR_BURN_ROW=compose needs at least two sweeps")
             } else {
                 None
             };
@@ -1489,6 +1502,9 @@ impl StarConfig {
         composer.burn_record = composer
             .response
             .map(|_| Arc::new(std::sync::Mutex::new(BurnRecord::default())));
+        composer.burn_row_compose = self.burn_row_compose;
+        composer.burn_row_cell_tol = self.burn_row_cell_tol;
+        composer.burn_row_max_sweeps = self.passes.max(2);
         composer.mesh_generation = self.remesh.then(|| Arc::clone(generation));
         composer.scheme_record = Some(Arc::new(std::sync::Mutex::new(None)));
         composer.block = self.compose_block.clone();
@@ -2931,6 +2947,8 @@ impl StarConfig {
             cache_target,
             cache_composition_sensitivity,
             compose_stop,
+            burn_row_compose,
+            burn_row_cell_tol,
             energy_check,
             row_micro,
             structure_eps_nuc_factor,
@@ -3141,6 +3159,8 @@ impl StarConfig {
                 d(cache_composition_sensitivity),
             ),
             ("compose_stop", d(compose_stop)),
+            ("burn_row_compose", d(burn_row_compose)),
+            ("burn_row_cell_tol", d(burn_row_cell_tol)),
             ("energy_check", d(energy_check)),
             ("row_micro", d(row_micro)),
             ("structure_eps_nuc_factor", d(structure_eps_nuc_factor)),

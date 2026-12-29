@@ -148,6 +148,22 @@ pub(crate) struct ResponseTry {
     /// Structure stages of this try that read a burn (`0` before the
     /// first).
     pub pass: u32,
+    /// `STAR_BURN_ROW=compose`: the per-cell `e_c` actually placed in
+    /// `BurnRecord::eps[k][0]` (instantaneous or binding fallback).
+    pub burn_row_eps_c: Vec<f64>,
+    /// `STAR_BURN_ROW=compose`: per-cell summed `|reaction heat|`
+    /// (erg g^-1 s^-1) at compose's last iterate.
+    pub burn_row_eps_gross: Vec<f64>,
+    /// `STAR_BURN_ROW=compose`: per-cell `eps_neu_total` (erg g^-1 s^-1)
+    /// at compose's last iterate.
+    pub burn_row_eps_neu: Vec<f64>,
+    /// `STAR_BURN_ROW=compose`: max hot-cell relative discrepancy between
+    /// instantaneous `m.eps[0]` and binding heat `(B_end - B_start)/dt -
+    /// m.eps[3]`.
+    pub burn_row_bind_diff: f64,
+    /// `STAR_BURN_ROW=compose`: count of cells switched to the binding
+    /// heat form on the latest compose sweep.
+    pub burn_row_bind_cells: usize,
 }
 
 /// Which of the `n` species are fast on the step: `dt |J_ii| > cut`.
@@ -385,6 +401,173 @@ pub fn structure_eps(
     true
 }
 
+/// Relative gap tolerance for `STAR_BURN_ROW=compose`: both the summed
+/// energy and the worst burning cell must satisfy
+/// `|e_s - e_c| <= BURN_ROW_GAP_TOL * |e_c| + rounding`.
+pub const BURN_ROW_GAP_TOL: f64 = 0.01;
+
+/// Threshold on `max |e_inst - e_bind| / max(|e_bind|, |e_inst|, 1e-30)`
+/// across hot cells above which `STAR_BURN_ROW=compose` enables the
+/// binding-energy heat fallback rule.
+pub const BURN_ROW_BIND_SWITCH_REL: f64 = 1e-3;
+
+/// Per-cell rule for switching to the binding-energy heat form once
+/// [`BURN_ROW_BIND_SWITCH_REL`] is exceeded: summed `|reaction heat|`
+/// must exceed `BURN_ROW_BIND_CELL_RATIO * |net heat|`.
+pub const BURN_ROW_BIND_CELL_RATIO: f64 = 1e3;
+
+/// Result of the `STAR_BURN_ROW=compose` consistency check between the
+/// heat used by the structure solve (`e_s`) and compose's released heat
+/// (`e_c`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BurnRowCheck {
+    /// True when both the summed heat and the worst burning cell are
+    /// within tolerance.
+    pub ok: bool,
+    /// True when the summed heat met `sum_tol`.
+    pub sum_ok: bool,
+    /// True when every burning cell met `cell_tol`.
+    pub cell_ok: bool,
+    /// `sum dm (e_s - e_c)` (erg g^-1 * g = erg s^-1).
+    pub sum_gap: f64,
+    /// `sum dm e_c` (erg s^-1).
+    pub sum_c: f64,
+    /// Worst relative gap `|e_s - e_c| / max(|e_c|, 1e-30)` among the
+    /// summed check and burning cells.
+    pub worst_gap_rel: f64,
+    /// Zone index of the worst burning cell.
+    pub worst_cell: usize,
+}
+
+/// Decides which cells switch from instantaneous `m.eps[0]` to the
+/// binding-energy heat form `(B_end - B_start)/dt - m.eps[3]` under
+/// `STAR_BURN_ROW=compose`:
+///
+/// 1. Over hot burning cells (`T >= 1e8 K` and
+///    `dm_k max(|e_inst|, |e_bind|) > 1e-8 * sum dm max(|e_inst|, |e_bind|)`),
+///    measure `max |e_inst - e_bind| / max(|e_bind|, |e_inst|, 1e-30)`.
+/// 2. If that exceeds [`BURN_ROW_BIND_SWITCH_REL`], switch every cell
+///    where `eps_gross > BURN_ROW_BIND_CELL_RATIO * |e_inst|`.
+///
+/// Returns `(use_bind, max_hot_rel_diff, switched_count)`.
+#[must_use]
+pub fn bind_heat_decision(
+    eps_inst: &[f64],
+    eps_bind: &[f64],
+    eps_gross: &[f64],
+    dm: &[f64],
+    ln_t: &[f64],
+) -> (Vec<bool>, f64, usize) {
+    let nz = eps_inst.len();
+    let ln_t_hot = 8.0 * crate::consts::LN10;
+    let total_abs: f64 = (0..nz)
+        .map(|k| dm[k] * eps_inst[k].abs().max(eps_bind[k].abs()))
+        .sum();
+    let hot_cut = 1e-8 * total_abs;
+    let mut max_diff = 0.0_f64;
+    for k in 0..nz {
+        let mag = eps_inst[k].abs().max(eps_bind[k].abs());
+        if ln_t[k] >= ln_t_hot && dm[k] * mag > hot_cut && mag > 0.0 {
+            let rel = (eps_inst[k] - eps_bind[k]).abs() / mag.max(1e-30);
+            if rel.is_nan() || rel > max_diff {
+                max_diff = if rel.is_nan() { f64::INFINITY } else { rel };
+            }
+        }
+    }
+    let mut use_bind = vec![false; nz];
+    let mut count = 0usize;
+    if max_diff > BURN_ROW_BIND_SWITCH_REL {
+        for k in 0..nz {
+            if eps_gross[k] > BURN_ROW_BIND_CELL_RATIO * eps_inst[k].abs() {
+                use_bind[k] = true;
+                count += 1;
+            }
+        }
+    }
+    (use_bind, max_diff, count)
+}
+
+/// Checks whether the structure's heat `e_s` matches compose's heat `e_c`
+/// within `sum_tol` (summed, fixed at `0.01`) and `cell_tol` (worst
+/// burning cell, default `0.01`, configurable via
+/// `STAR_BURN_ROW_CELL_TOL`), allowing floating-point rounding
+/// `1e-12 * max(|e_c|, eps_gross)`.
+#[must_use]
+pub fn burn_row_consistent(
+    e_s: &[f64],
+    e_c: &[f64],
+    eps_gross: &[f64],
+    dm: &[f64],
+    sum_tol: f64,
+    cell_tol: f64,
+) -> BurnRowCheck {
+    let nz = e_c.len();
+    let mut sum_s = 0.0_f64;
+    let mut sum_c = 0.0_f64;
+    let mut sum_abs_max = 0.0_f64;
+    let mut sum_round_base = 0.0_f64;
+    for k in 0..nz {
+        sum_s += dm[k] * e_s[k];
+        sum_c += dm[k] * e_c[k];
+        let g = eps_gross.get(k).copied().unwrap_or(0.0);
+        sum_abs_max += dm[k] * e_s[k].abs().max(e_c[k].abs());
+        sum_round_base += dm[k] * e_c[k].abs().max(g);
+    }
+    let sum_gap = sum_s - sum_c;
+    let sum_round = 1e-12 * sum_round_base.max(1e-30);
+    let sum_ok = sum_gap.is_finite()
+        && sum_c.is_finite()
+        && sum_gap.abs() <= sum_tol * sum_c.abs() + sum_round;
+    let mut worst_gap_rel = if sum_c.abs() > 0.0 {
+        sum_gap.abs() / sum_c.abs().max(1e-30)
+    } else if sum_gap.abs() > sum_round {
+        f64::INFINITY
+    } else {
+        0.0
+    };
+    if !sum_gap.is_finite() || !sum_c.is_finite() {
+        worst_gap_rel = f64::INFINITY;
+    }
+    let mut worst_cell = 0usize;
+    let mut cell_ok = true;
+    let cell_cut = 1e-6 * sum_abs_max;
+    for k in 0..nz {
+        let mag = e_s[k].abs().max(e_c[k].abs());
+        if !(dm[k] * mag > cell_cut) {
+            continue;
+        }
+        let g = eps_gross.get(k).copied().unwrap_or(0.0);
+        let round = 1e-12 * e_c[k].abs().max(g).max(1e-30);
+        let gap = (e_s[k] - e_c[k]).abs();
+        let ok = gap.is_finite() && gap <= cell_tol * e_c[k].abs() + round;
+        let rel = if !gap.is_finite() {
+            f64::INFINITY
+        } else if e_c[k].abs() > 0.0 {
+            gap / e_c[k].abs().max(1e-30)
+        } else if gap > round {
+            f64::INFINITY
+        } else {
+            0.0
+        };
+        if rel > worst_gap_rel {
+            worst_gap_rel = rel;
+            worst_cell = k;
+        }
+        if !ok {
+            cell_ok = false;
+        }
+    }
+    BurnRowCheck {
+        ok: sum_ok && cell_ok,
+        sum_ok,
+        cell_ok,
+        sum_gap,
+        sum_c,
+        worst_gap_rel,
+        worst_cell,
+    }
+}
+
 /// The neglected second-order burn energy, as a fraction of the step's
 /// nuclear energy: `sum dm eps (d ln eps)^2 / 2 / sum dm eps` over cells
 /// with `eps > 0`, `d ln eps` the linearized change of the record's
@@ -551,5 +734,117 @@ mod tests {
         let e = estimate(&rec, &[1.0, 5.0], &[0.0, 0.0], &[0.01, 0.01]);
         // Only the burning cell: d = 4 * 0.01 / 2 = 0.02.
         assert!((e - 0.5 * 0.02 * 0.02).abs() < 1e-18, "{e}");
+    }
+
+    #[test]
+    fn burn_row_bind_response_matches_fd_of_implicit_compose() {
+        // Implicit derivative of e_bind(T) = q.(Y*(T)-Y0)/dt - eps_neu(Y*(T))
+        // through along_solution matches central FD of the exact backward
+        // Euler solution Y*(T).
+        let (y0, dt, lt) = ([0.7, 0.0], 1e3, 0.0);
+        let (q0, q1, m) = (10.0, 6.0, 50.0);
+        let e_bind = |t: f64| {
+            let y = burn(y0, dt, t);
+            let b_diff = q0 * (y[0] - y0[0]) + q1 * (y[1] - y0[1]);
+            let neu = 0.5 * m * y[1];
+            b_diff / dt - neu
+        };
+        let y = burn(y0, dt, lt);
+        let (jac, pp, _) = chain(y, lt);
+        let mut d_bind_dy = [0.0; N];
+        d_bind_dy[0] = q0 / dt;
+        d_bind_dy[1] = q1 / dt - 0.5 * m;
+        let got = along_solution(dt, 0.0, &jac, &pp[N..2 * N], &d_bind_dy, 0.0);
+        let h = 1e-5;
+        let fd = (e_bind(lt + h) - e_bind(lt - h)) / (2.0 * h);
+        assert!(
+            (got - fd).abs() <= 1e-8 * fd.abs(),
+            "bind response {got} against FD {fd}"
+        );
+    }
+
+    #[test]
+    fn binding_fallback_switches_only_when_rxn_exceeds_1000x_net() {
+        let ln_t_hot = 9.0 * crate::consts::LN10;
+        let ln_t_cool = 7.0 * crate::consts::LN10;
+        let dm = [1.0, 1.0, 1.0];
+        // Case 1: hot diff <= 1e-3 -> nothing switches even if gross > 1e3*|net|.
+        let (u0, d0, c0) = bind_heat_decision(
+            &[1e10, 1e10, 1e10],
+            &[1.0005e10, 1e10, 1e10],
+            &[1e15, 1e15, 1e15],
+            &dm,
+            &[ln_t_hot, ln_t_hot, ln_t_hot],
+        );
+        assert_eq!(c0, 0);
+        assert!(u0.iter().all(|&b| !b));
+        assert!(d0 < 1e-3);
+
+        // Case 2: hot diff > 1e-3 -> only cells with gross > 1e3 * |net| switch.
+        let (u1, d1, c1) = bind_heat_decision(
+            &[1e10, 1e10, 1e10],
+            &[1.02e10, 1e10, 1.5e10],
+            &[2e13, 5e12, 1e15], // cell 0: 2e3x (>1e3), cell 1: 500x, cell 2: cool but 1e5x
+            &dm,
+            &[ln_t_hot, ln_t_hot, ln_t_cool],
+        );
+        assert!(d1 > 1e-2);
+        assert_eq!(u1, vec![true, false, true]);
+        assert_eq!(c1, 2);
+    }
+
+    #[test]
+    fn burn_row_consistency_guard_checks_sum_and_worst_cell() {
+        let dm = [1.0, 1.0];
+        // Sum cancels to 0, but each burning cell is off by 5% -> fails at
+        // cell_tol = 0.01, passes at cell_tol = 0.1.
+        let bad = burn_row_consistent(
+            &[1.05e10, -1.05e10],
+            &[1.0e10, -1.0e10],
+            &[1.0e10, 1.0e10],
+            &dm,
+            BURN_ROW_GAP_TOL,
+            BURN_ROW_GAP_TOL,
+        );
+        assert!(!bad.ok);
+        assert!(bad.sum_ok);
+        assert!(!bad.cell_ok);
+        assert!(bad.sum_gap.abs() < 1e-6);
+        assert!(bad.worst_gap_rel > 0.049);
+
+        let loose_cell = burn_row_consistent(
+            &[1.05e10, -1.05e10],
+            &[1.0e10, -1.0e10],
+            &[1.0e10, 1.0e10],
+            &dm,
+            BURN_ROW_GAP_TOL,
+            0.1,
+        );
+        assert!(loose_cell.ok);
+
+        // Summed 2% error fails even when cell_tol = 0.1.
+        let bad_sum = burn_row_consistent(
+            &[1.02e10, 1.02e10],
+            &[1.0e10, 1.0e10],
+            &[1.0e10, 1.0e10],
+            &dm,
+            BURN_ROW_GAP_TOL,
+            0.1,
+        );
+        assert!(!bad_sum.ok);
+        assert!(!bad_sum.sum_ok);
+        assert!(bad_sum.cell_ok);
+
+        // Both sum and cells within 0.5% -> ok.
+        let good = burn_row_consistent(
+            &[1.005e10, 0.996e10],
+            &[1.0e10, 1.0e10],
+            &[1.0e10, 1.0e10],
+            &dm,
+            BURN_ROW_GAP_TOL,
+            BURN_ROW_GAP_TOL,
+        );
+        assert!(good.ok);
+        assert!(good.worst_gap_rel < BURN_ROW_GAP_TOL);
     }
 }

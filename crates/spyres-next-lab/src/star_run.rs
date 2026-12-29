@@ -1078,6 +1078,63 @@ fn apply_env(
         }
         cfg.corrector = CorrectorPass::Response(r);
     }
+    // `STAR_BURN_ROW=compose`: opt-in burn-row consistency mode reusing
+    // `CorrectorPass::Response` with multi-sweep compose-structure checks,
+    // binding-energy fallback where `|reaction heat| > 1e3 * |net heat|`,
+    // and half-step retry when sweeps do not converge.
+    if let Some(v) = env.raw("STAR_BURN_ROW") {
+        match v.as_str() {
+            "" | "default" | "mesa" => {}
+            "compose" => {
+                let mut r = ResponseCorrector::default();
+                r.second_pass_above = f64::INFINITY;
+                r.reject_est_above = f64::INFINITY;
+                r.reject_clip_above = f64::INFINITY;
+                r.regrow_factor = 0.0;
+                if let Some(t) = num("STAR_RESPONSE_PASS_ABOVE")? {
+                    r.second_pass_above = t;
+                }
+                if let Some(t) = num("STAR_RESPONSE_REJECT_EST")? {
+                    r.reject_est_above = t;
+                }
+                if let Some(t) = num("STAR_RESPONSE_REJECT_CLIP")? {
+                    r.reject_clip_above = t;
+                }
+                if let Some(t) = num("STAR_RESPONSE_EST_ORDER")? {
+                    r.est_order = t;
+                }
+                if let Some(t) = num("STAR_RESPONSE_REGROW")? {
+                    r.regrow_factor = t;
+                }
+                let sweeps =
+                    env.num::<usize>("STAR_BURN_ROW_SWEEPS")?.unwrap_or(4);
+                if sweeps < 2 {
+                    return Err(format!(
+                        "STAR_BURN_ROW_SWEEPS={sweeps}: must be >= 2"
+                    )
+                    .into());
+                }
+                let cell_tol = num("STAR_BURN_ROW_CELL_TOL")?
+                    .unwrap_or(spyres_next_star::response::BURN_ROW_GAP_TOL);
+                if !cell_tol.is_finite() || cell_tol < 0.0 {
+                    return Err(format!(
+                        "STAR_BURN_ROW_CELL_TOL={cell_tol}: must be finite >= 0"
+                    )
+                    .into());
+                }
+                cfg.corrector = CorrectorPass::Response(r);
+                cfg.burn_row_compose = true;
+                cfg.burn_row_cell_tol = cell_tol;
+                cfg.passes = sweeps;
+            }
+            other => {
+                return Err(format!(
+                    "STAR_BURN_ROW={other}: expected compose, default, or mesa"
+                )
+                .into());
+            }
+        }
+    }
     // `STAR_MESH_OPS=split|merge` (lab probe): only splits or only merges.
     // `STAR_PASSES=<n>` with `STAR_CORRECTOR=1`, `STAR_KEEP_D=1` (lab
     // probes of the coupling, `#2222`).
@@ -2642,6 +2699,7 @@ pub fn run_with(
         );
     }
     let mut nuc_sums = (0.0_f64, 0.0_f64);
+    let mut burn_gap_worst: (f64, f64, u64) = (0.0, 0.0, 0);
     // Heat ledger (`#2226`): the rest-mass energy the composition change of
     // each accepted step releases, `sum_k dm_k sum_i X_ik Q_i / (A_i m_u)`
     // with `Q_i` the nuclide's binding (from its mass excess), minus the
@@ -2885,6 +2943,19 @@ pub fn run_with(
             let e_comp = cfg.safeguards.tally().burn_energy_last;
             nuc_sums.0 += e_struct;
             nuc_sums.1 += e_comp;
+            let gap = e_struct - e_comp;
+            let gap_rel = if e_comp.abs() > 0.0 {
+                gap.abs() / e_comp.abs()
+            } else if gap.abs() > 0.0 {
+                f64::INFINITY
+            } else {
+                0.0
+            };
+            if gap_rel > burn_gap_worst.0
+                || (gap_rel == 0.0 && gap.abs() > burn_gap_worst.1.abs())
+            {
+                burn_gap_worst = (gap_rel, gap, st.model_number);
+            }
             let q_now = cell_binding_q(st);
             let b_now = binding_from(&st.dm, &q_now);
             let mass_now: f64 = st.dm.iter().sum();
@@ -3715,6 +3786,59 @@ pub fn run_with(
         nuc_sums.1,
         nuc_sums.0 / nuc_sums.1 - 1.0
     );
+    let sum_gap_rel = if nuc_sums.1.abs() > 0.0 {
+        (nuc_sums.0 - nuc_sums.1) / nuc_sums.1
+    } else {
+        0.0
+    };
+    let sweeps_per_step = if sg.burn_row_steps > 0 {
+        sg.burn_row_sweeps as f64 / sg.burn_row_steps as f64
+    } else {
+        1.0
+    };
+    let _ = writeln!(
+        txt,
+        "burn_row summary: largest gap {:.3e} ({:+.3e} erg at m={}), sum_gap / sum_c {:+.3e}, sweeps per step {:.2}",
+        burn_gap_worst.0, burn_gap_worst.1, burn_gap_worst.2, sum_gap_rel, sweeps_per_step
+    );
+    if cfg.burn_row_compose {
+        let br_sum_rel = if sg.burn_row_sum_c.abs() > 0.0 {
+            sg.burn_row_sum_gap / sg.burn_row_sum_c
+        } else {
+            0.0
+        };
+        let _ = writeln!(
+            txt,
+            "burn_row (compose): steps {} sweeps {} retries {} (cell_only {}, sum_only {}, both {}; cell_tol {:.3}, sum_tol 0.01, sweeps/step {:.2}), max_gap_rel {:.3e}, sum_gap / sum_c {:+.3e}, binding_fallback_cells {} (in {} steps), max |e_inst - e_bind| {:.3e}",
+            sg.burn_row_steps,
+            sg.burn_row_sweeps,
+            sg.burn_row_retries,
+            sg.burn_row_retry_cell,
+            sg.burn_row_retry_sum,
+            sg.burn_row_retry_both,
+            cfg.burn_row_cell_tol,
+            sweeps_per_step,
+            sg.burn_row_max_gap_rel,
+            br_sum_rel,
+            sg.burn_row_bind_cells,
+            sg.burn_row_bind_steps,
+            sg.burn_row_max_bind_diff
+        );
+    }
+    let mut lim_counts: std::collections::BTreeMap<String, usize> =
+        std::collections::BTreeMap::new();
+    for step in &res.steps {
+        let key = step
+            .limiting
+            .0
+            .map_or_else(|| "none".to_string(), |s| format!("{s:?}"));
+        *lim_counts.entry(key).or_insert(0) += 1;
+    }
+    let lim_str: Vec<String> = lim_counts
+        .iter()
+        .map(|(k, v)| format!("{k}: {v}"))
+        .collect();
+    let _ = writeln!(txt, "step limiters: {}", lim_str.join(", "));
     let q_h = 26.731 * 1.602_176_634e-6 / (4.0 * 1.007_825 * 1.660_539_07e-24);
     let moved_abs: f64 = sg.xa_clean_moved_abs.iter().sum();
     let e_nuc: f64 = res
@@ -3873,6 +3997,12 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_ENV_END", Form::Flag),
     ("STAR_CORRECTOR", Form::Flag),
     ("STAR_CORRECTOR_RESPONSE", Form::Flag),
+    (
+        "STAR_BURN_ROW",
+        Form::Words(&["compose", "default", "mesa"]),
+    ),
+    ("STAR_BURN_ROW_SWEEPS", Form::Count),
+    ("STAR_BURN_ROW_CELL_TOL", Form::Real),
     ("STAR_MISMATCH_GATE", Form::Real),
     ("STAR_DT_HISTORY", Form::Text),
     ("STAR_EDGE_DQ", Form::Real),

@@ -441,6 +441,28 @@ impl Micro {
         split: Option<&SplitHeat>,
         ledger: &mut Option<Ledger>,
     ) -> Result<(f64, f64, f64), StarError> {
+        self.energy_balance_with_eps(
+            prev, d_prev, cur, cur_eval, map, dt, trial, bdf, eps_mdot, split,
+            None, ledger,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn energy_balance_with_eps(
+        &self,
+        prev: &State,
+        d_prev: &Derived,
+        cur: &State,
+        cur_eval: &(Derived, NetOut),
+        map: Option<&MassMap>,
+        dt: f64,
+        trial: bool,
+        bdf: Option<&crate::physics::Bdf2Terms>,
+        eps_mdot: Option<&crate::physics::EpsMdotStepData>,
+        split: Option<&SplitHeat>,
+        burn_eps: Option<&[f64]>,
+        ledger: &mut Option<Ledger>,
+    ) -> Result<(f64, f64, f64), StarError> {
         let (d, net) = cur_eval;
         // The start energy with the try's composition (`e_a`, the books of
         // the trial-composition rows) at the start `ln rho`, `ln T`: not
@@ -598,8 +620,14 @@ impl Micro {
                     p_work * (1.0 / rho - 1.0 / rho0[k]) / dt
                 }
             };
-            let eps_nuc = split
-                .map_or(net.eps_nuc.val[k], |h| h.eps(k, net.eps_nuc.val[k]));
+            let eps_nuc = burn_eps.map_or_else(
+                || {
+                    split.map_or(net.eps_nuc.val[k], |h| {
+                        h.eps(k, net.eps_nuc.val[k])
+                    })
+                },
+                |b| b[k],
+            );
             let eps = eps_nuc - d.neu.eps_neu.val[k]
                 + irr_heat.as_ref().map_or(0.0, |h| h[k]);
             let em_k = eps_mdot.map_or(0.0, |em| em.eps_mdot[k]);
@@ -669,6 +697,28 @@ impl Micro {
         split: Option<&SplitHeat>,
         ledger: &mut Option<Ledger>,
     ) -> Result<(f64, f64, f64), StarError> {
+        self.energy_balance_kept_eps(
+            kept, prev, cur, cur_eval, map, dt, trial, bdf, eps_mdot, split,
+            None, ledger,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn energy_balance_kept_eps(
+        &self,
+        kept: Option<&(State, (Derived, NetOut))>,
+        prev: Option<&State>,
+        cur: &State,
+        cur_eval: &(Derived, NetOut),
+        map: Option<&MassMap>,
+        dt: f64,
+        trial: bool,
+        bdf: Option<&crate::physics::Bdf2Terms>,
+        eps_mdot: Option<&crate::physics::EpsMdotStepData>,
+        split: Option<&SplitHeat>,
+        burn_eps: Option<&[f64]>,
+        ledger: &mut Option<Ledger>,
+    ) -> Result<(f64, f64, f64), StarError> {
         let Some(prev) = prev.filter(|p| p.n_zones() == cur.n_zones()) else {
             return Ok(not_measured(cur));
         };
@@ -680,9 +730,9 @@ impl Micro {
                 &fresh.0
             }
         };
-        self.energy_balance_with(
+        self.energy_balance_with_eps(
             prev, d_prev, cur, cur_eval, map, dt, trial, bdf, eps_mdot, split,
-            ledger,
+            burn_eps, ledger,
         )
     }
 
@@ -1042,6 +1092,43 @@ pub fn step_eps_nuc(eps_nuc: &[f64], split: Option<&SplitHeat>) -> Vec<f64> {
             .map(|(k, e)| h.eps(k, *e))
             .collect(),
     }
+}
+
+/// As [`step_eps_nuc`], preferring `burn_eps` (the `BurnRecord` heat the
+/// structure row solved with under `STAR_BURN_ROW=compose`) when present.
+#[must_use]
+pub fn step_eps_nuc_with(
+    eps_nuc: &[f64],
+    split: Option<&SplitHeat>,
+    burn_eps: Option<&[f64]>,
+) -> Vec<f64> {
+    match burn_eps {
+        Some(b) => b.to_vec(),
+        None => step_eps_nuc(eps_nuc, split),
+    }
+}
+
+/// Extracts the exact nuclear heat `e_s` that the structure row solved
+/// with from `burn_record` at `state`'s accepted `(ln_rho, ln_t)` under
+/// `STAR_BURN_ROW=compose`. Returns `None` when disabled or mismatched.
+#[must_use]
+pub fn accepted_burn_row_eps(
+    burn_record: Option<&crate::response::SharedBurn>,
+    state: &State,
+) -> Option<Vec<f64>> {
+    let rec = burn_record?.lock().ok()?;
+    let nz = state.n_zones();
+    let mut e_s = vec![0.0; nz];
+    let (mut d_r, mut d_t) = (vec![0.0; nz], vec![0.0; nz]);
+    crate::response::structure_eps(
+        &rec,
+        &state.ln_rho,
+        &state.ln_t,
+        &mut e_s,
+        &mut d_r,
+        &mut d_t,
+    )
+    .then_some(e_s)
 }
 
 /// MESA's history `log_Lnuc`: `safe_log10(power_nuc_burn - power_photo)`
@@ -2875,6 +2962,7 @@ fn measure(
     scheme: Option<&crate::physics::Bdf2Record>,
     eps_mdot: Option<&crate::physics::EpsMdotStepData>,
     split: Option<&SplitHeat>,
+    burn_eps: Option<&[f64]>,
 ) -> Result<Measured, StarError> {
     let t = Instant::now();
     let (eval, shift, exact) = row_micro(
@@ -2912,7 +3000,7 @@ fn measure(
     let bdf = scheme.and_then(|r| r.terms.as_ref());
     let mut ledger = None;
     rec.energy = Some(match (start, engine.remeshed_start()) {
-        (Start::Same(prev), _) => micro.energy_balance_kept(
+        (Start::Same(prev), _) => micro.energy_balance_kept_eps(
             kept,
             Some(prev),
             cur,
@@ -2923,6 +3011,7 @@ fn measure(
             bdf,
             eps_mdot,
             split,
+            burn_eps,
             &mut ledger,
         )?,
         // The step began from the remapped state: its balance starts
@@ -2938,7 +3027,7 @@ fn measure(
             if let Some(r) = record {
                 rec.remap = remap_balance(micro, old, &r, s1, &d1.eos.e.val)?;
             }
-            micro.energy_balance_with(
+            micro.energy_balance_with_eps(
                 s1,
                 &d1,
                 cur,
@@ -2949,6 +3038,7 @@ fn measure(
                 bdf,
                 eps_mdot,
                 split,
+                burn_eps,
                 &mut ledger,
             )?
         }
@@ -3549,6 +3639,9 @@ struct MeshHandles {
     /// With `op_split_burn`, the split burn's record of the latest try
     /// ([`crate::opsplit`]), for the step's nuclear heating.
     op_split: Option<crate::opsplit::SharedOpSplit>,
+    /// With `STAR_BURN_ROW=compose`, the `BurnRecord` the structure row
+    /// solved with, read by [`measure`] and `nuc_heating`.
+    burn_record: Option<crate::response::SharedBurn>,
     /// With rotation, the mesh's angular-momentum ledger.
     j_ledger: Option<crate::rotation::JLedger>,
     /// Shared runtime toggle for element diffusion (`StepEdit::diffusion_enabled`).
@@ -3748,6 +3841,10 @@ fn star_engine(
         burn_he_conv: comps.transport.burn_he_conv.clone(),
         eps_mdot: comps.physics.eps_mdot_out.clone(),
         op_split: comps.physics.op_split.clone(),
+        burn_record: cfg
+            .burn_row_compose
+            .then(|| comps.physics.burn_record.clone())
+            .flatten(),
         j_ledger,
         diffusion_enabled: comps
             .transport
@@ -4457,6 +4554,8 @@ pub(crate) fn evolve_core(
             engine.state(),
             (prev.age, dt),
         )?;
+        let burn_eps =
+            accepted_burn_row_eps(mesh.burn_record.as_ref(), engine.state());
         let (cur_eval, exact) = measure(
             &micro,
             cfg,
@@ -4468,6 +4567,7 @@ pub(crate) fn evolve_core(
             scheme.as_ref(),
             eps_mdot_step.as_ref(),
             split.as_ref(),
+            burn_eps.as_deref(),
         )?;
         // MESA's `check_rel_error_in_energy` (`timestep.f90:2023-2043`)
         // using the step's conservative residual `rec.energy?.1 * dt / E_end`.
@@ -4631,7 +4731,11 @@ pub(crate) fn evolve_core(
                 }
             }
         }
-        let eps_step = step_eps_nuc(&cur_eval.1.eps_nuc.val, split.as_ref());
+        let eps_step = step_eps_nuc_with(
+            &cur_eval.1.eps_nuc.val,
+            split.as_ref(),
+            burn_eps.as_deref(),
+        );
         rec.nuc_heating = engine
             .state()
             .dm
@@ -5454,5 +5558,28 @@ mod accreted_x_tests {
             .expect("a rate");
         assert_eq!(rate.accreted_x, vec![0.0, 1.0, 0.0]);
         assert_eq!(rate.mdot, 1e-9 * (M_SUN / YEAR));
+    }
+
+    #[test]
+    fn measure_uses_burn_record_eps_when_burn_row_compose_is_on() {
+        let s = State {
+            dm: vec![1.0],
+            ln_rho: vec![0.0],
+            ln_t: vec![1.0e-3],
+            ..State::default()
+        };
+        let rec =
+            Arc::new(std::sync::Mutex::new(crate::response::BurnRecord {
+                eps: vec![[7.0e10, 0.0, 5.0e10, 0.0, 0.0]],
+                region: vec![[0.0; 4]],
+            }));
+        let got = accepted_burn_row_eps(Some(&rec), &s).expect("burn eps");
+        assert!((got[0] - 7.005e10).abs() <= 1e-3, "got {got:?}");
+        // Fresh post-solve eps_nuc spike (e.g. m=3110 46x jump) is replaced
+        // by BurnRecord's e_s when burn_row_compose supplies it.
+        let step_e = step_eps_nuc_with(&[3.5e12], None, Some(&got));
+        assert_eq!(step_e, got);
+        assert_eq!(step_eps_nuc_with(&[3.5e12], None, None), vec![3.5e12]);
+        assert_eq!(accepted_burn_row_eps(None, &s), None);
     }
 }
