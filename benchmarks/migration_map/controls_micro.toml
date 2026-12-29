@@ -1419,7 +1419,7 @@ transform = "rename:use_free_eos"
 read_when = "use_FreeEOS (eos/private/eosdt_eval.f90:600)"
 evidence = "case:binary/wind_fed_bhhmxb case:star/carbon_kh"
 issues = ["#192"]
-notes = "Departure from MESA 26.4.1 (spyres-next-eos/src/fast.rs): with Skye_use_ion_offsets on and X_heavy = sum(X_i for A >= 28) > 0.5, the FreeEOS share below Skye (eos/private/eosdt_eval.f90:600) is replaced by (1 - g)*FreeEOS + g*HELM over X_heavy = 0.5..0.9 with un-offset HELM (loud error on HELM failure/skip/non-finite, no silent FreeEOS fallback); see Skye_use_ion_offsets note for both upstream faults (eos/private/ion_offset.f90:58-81, skye.f90:372-374, ideal.f90:192) and the residual He/Fe 0.3/0.7 and 0.2/0.8 mixtures."
+notes = "Departure from MESA 26.4.1 (spyres-next-eos/src/fast.rs): active only when Skye_use_ion_offsets is on and X_heavy = sum(X_i for A >= 28) > 0.5 (#192b); replaces the FreeEOS share below Skye (eos/private/eosdt_eval.f90:600) with (1 - g)*FreeEOS + g*HELM over X_heavy = 0.5..0.9 using un-offset HELM (loud error on HELM failure/skip/non-finite, no silent FreeEOS fallback). Three call sites still query the frozen cascade directly without seeing the #192b HELM share: split_burn.rs (eta_at), model_build.rs (log_rho_at_pgas_t), and rotation_hook.rs (Cv); the ion offset does not enter any of the three. See Skye_use_ion_offsets note for both upstream faults (eos/private/ion_offset.f90:58-81, skye.f90:372-374, ideal.f90:192) and the residual He/Fe 0.3/0.7 and 0.2/0.8 mixtures."
 
 [[rows]]
 kind = "control"

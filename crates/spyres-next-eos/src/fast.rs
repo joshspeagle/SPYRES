@@ -628,6 +628,12 @@ impl FastEos {
     ///
     /// Exposed for finite-difference verification of the `#192b` blend.
     ///
+    /// **Note:** `d_dxa[s][I_LN_E]` (`d ln E / dX`) is returned **without** the
+    /// `#192` ion offset (`o.d_dxa` as returned by the component, including
+    /// pure `Skye`). Any caller using it inside a solve must add
+    /// `w * d(offset) / dX` scaled by `1 / e_new` (matching `e0 / e_new` on the
+    /// existing `d ln E / dX` term) and verify against finite differences.
+    ///
     /// # Errors
     ///
     /// As [`FastEos::eval_zone`].

@@ -4414,15 +4414,6 @@ mod tests {
     use spyres_next_num::Exact;
     use std::sync::Arc;
 
-    /// A group of two equal cells split from one cell of the 1.3 Msun
-    /// main-sequence run near central hydrogen exhaustion (model 438 at
-    /// 99ab472b8, `#2225`), with its energy target. Between two doubles
-    /// of `ln T` 68 units in the last place apart the EOS energy changes
-    /// by twice what its derivative says (a kink at the scale of its
-    /// rounding), so Newton alternates between them at +-2.3e-13
-    /// relative, just above the resolution limit the solve measured there
-    /// (2.1e-13 to 2.4e-13), and the solve used to fail. The bisection
-    /// lands within 1e-14 of the target.
     /// Synthetic step-EOS fixture matching the geometry of the old
     /// rounding-kink bracket (`#2225`): energy jumps by `4.6e-13` across
     /// `lt_mid = lt_lo + 34 ulp`, and Newton alternates bit-for-bit between
@@ -4452,6 +4443,15 @@ mod tests {
         eos
     }
 
+    /// A group of two equal cells split from one cell of the 1.3 Msun
+    /// main-sequence run near central hydrogen exhaustion (model 438 at
+    /// 99ab472b8, `#2225`), with its energy target. Between two doubles
+    /// of `ln T` 68 units in the last place apart the EOS energy changes
+    /// by twice what its derivative says (a kink at the scale of its
+    /// rounding), so Newton alternates between them at +-2.3e-13
+    /// relative, just above the resolution limit the solve measured there
+    /// (2.1e-13 to 2.4e-13), and the solve used to fail. The bisection
+    /// lands within 1e-14 of the target.
     #[test]
     fn a_target_inside_a_step_of_the_eos_energy_is_bisected_and_accepted() {
         let cfg = crate::StarConfig::new("basic.net", 0.04, 2.0);
@@ -5397,9 +5397,11 @@ mod tests {
         mesh.solve_energy(&mut out, &groups).expect("solve energy");
         let t_new = out.ln_t[0].exp();
         let t_ref = 2.852_8e7;
-        // `p2` routes to `FreeEOS` (zero ion offset) while `p1`/`p3` have
-        // `f_Skye = 1` (linear offset), so `T_new` merges cleanly to ~3.36e7 K
-        // instead of crashing to <1e4 K (`#192`) or overshooting to 1.54e8 K.
+        // Under `#192b` (with `Skye_use_ion_offsets` on), `p2` (`X_fe = 0.966`,
+        // `g = 1`) routes to un-offset `HELM` while `p1`/`p3` have `f_Skye = 1`
+        // (linear `#192` offset), so `T_new` merges cleanly inside
+        // `[1.5e7, 3.5e7]` K instead of crashing to <1e4 K (`#192`) or
+        // overshooting to 1.54e8 K.
         assert!(
             t_new > 1.5e7 && t_new < 3.5e7,
             "t_new={t_new:.5e} outside [1.5e7, 3.5e7] (ref {t_ref:.5e})"
