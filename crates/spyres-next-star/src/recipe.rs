@@ -349,6 +349,11 @@ pub struct StarConfig {
     /// Grey boundary at the outer cell's centre (`true`, default) or at
     /// the photosphere `tau = 2/3` ([`StarStructure::surface_half_cell`]).
     pub surface_half_cell: bool,
+    /// MESA's `use_momentum_outer_BC` (`hydro_eqns.f90:782-794`,
+    /// `hydro_momentum.f90:38-55`): do not offset `P_bc` to the outer cell
+    /// centre and replace `set_Psurf_BC` with `do_surf_momentum_eqn`
+    /// (`T_bc` stays offset to the cell centre).
+    pub momentum_outer_bc: bool,
     /// The outer boundary ([`crate::surface::Surface`]): grey (default,
     /// for runs that name it or have no case) or MESA's `T_tau`
     /// atmosphere, which the case intake sets for `atm_option = 'T_tau'`.
@@ -1101,6 +1106,7 @@ impl StarConfig {
             corrector: CorrectorPass::HeldD,
             mismatch_gate: None,
             surface_half_cell: true,
+            momentum_outer_bc: false,
             surface: crate::surface::Surface::Grey,
             irradiation: crate::irradiation::Irradiation::default(),
             live: None,
@@ -2149,6 +2155,7 @@ impl StarConfig {
                     eos.clone(),
                 );
                 s.surface_half_cell = self.surface_half_cell;
+                s.momentum_outer_bc = self.momentum_outer_bc;
                 s.surface = self.surface;
                 if let Some(rc) = &self.receipts {
                     use crate::receipts::ReceiptValue;
@@ -2839,6 +2846,7 @@ impl StarConfig {
             corrector,
             mismatch_gate,
             surface_half_cell,
+            momentum_outer_bc,
             surface,
             irradiation,
             live,
@@ -3032,6 +3040,7 @@ impl StarConfig {
             ("corrector", d(corrector)),
             ("mismatch_gate", d(mismatch_gate)),
             ("surface_half_cell", d(surface_half_cell)),
+            ("momentum_outer_bc", d(momentum_outer_bc)),
             ("surface", surface.describe()),
             (
                 "irradiation",

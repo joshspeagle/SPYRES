@@ -625,6 +625,103 @@ pub(crate) fn surface_residuals<R: Real>(
     ))
 }
 
+/// Outer-cell residuals for MESA's `use_momentum_outer_BC = .true.`
+/// (`hydro_eqns.f90:782-794, 1070-1081`, `hydro_momentum.f90:38-55,
+/// 130-150, 480-520`): `offset_P_to_cell_center = .false.` replaces
+/// `set_Psurf_BC` with `do_surf_momentum_eqn` using `P_surf` directly,
+/// while `offset_T_to_cell_center = .true.` keeps the temperature row
+/// identical to [`surface_residuals`].
+///
+/// Row 0 uses the engine's interior momentum sign convention
+/// (`physics::momentum_row_with`): `(P_surf - P_0 + dP0 + accel) / P_0`.
+pub(crate) fn surface_residuals_momentum<R: Real>(
+    ln_p: R,
+    ln_t: R,
+    grad_t: R,
+    (temperature_surf, pressure_surf): (R, R),
+    r: R,
+    (m, cgrav): (f64, f64),
+    dm: f64,
+    accel: Option<R>,
+) -> Result<(R, R), SurfaceError> {
+    let c = R::cst;
+    let r2 = r * r;
+    let dp0 = c(cgrav * m * dm / (8.0 * PI)) / (r2 * r2);
+    let p = ln_p.exp();
+    let p_surf = pressure_surf.exp();
+    let num = match accel {
+        Some(a) => p_surf - p + dp0 + a,
+        None => p_surf - p + dp0,
+    };
+    let mom = num / p;
+    let dt0 = dp0 * grad_t * ln_t.exp() / p;
+    let log_temperature_bc = (temperature_surf.exp() + dt0).ln();
+    if !(mom.val().is_finite() && log_temperature_bc.val().is_finite()) {
+        return Err(SurfaceError::NonFinite);
+    }
+    let scale = |x: R| if x.val() > 1.0 { x } else { c(1.0) };
+    Ok((mom, (log_temperature_bc - ln_t) / scale(ln_t)))
+}
+
+/// Outer-cell boundary rows for `T_tau` under `use_momentum_outer_BC`
+/// (see [`boundary_rows_at`] and [`surface_residuals_momentum`]).
+#[allow(clippy::too_many_arguments)]
+pub fn boundary_rows_momentum_at<R: Real>(
+    s: &TTau,
+    (ln_p, ln_t, kap, grad_t): (R, R, R, R),
+    lum: R,
+    (ln_r, r): (R, R),
+    (m, dm): (f64, f64),
+    atm: Option<&AtmPoint>,
+    phot: f64,
+    accel: Option<R>,
+) -> Result<(R, R), SurfaceError> {
+    boundary_rows_momentum_cgrav(
+        s,
+        (ln_p, ln_t, kap, grad_t),
+        lum,
+        (ln_r, r),
+        (m, dm, G),
+        atm,
+        phot,
+        accel,
+    )
+}
+
+/// [`boundary_rows_momentum_at`] with the gravitational constant `cgrav`
+/// of the surface face (cm^3 g^-1 s^-2; MESA's `cgrav(1)`,
+/// [`crate::cgrav`]).
+#[allow(clippy::too_many_arguments)]
+pub fn boundary_rows_momentum_cgrav<R: Real>(
+    s: &TTau,
+    (ln_p, ln_t, kap, grad_t): (R, R, R, R),
+    lum: R,
+    (ln_r, r): (R, R),
+    (m, dm, cgrav): (f64, f64, f64),
+    atm: Option<&AtmPoint>,
+    phot: f64,
+    accel: Option<R>,
+) -> Result<(R, R), SurfaceError> {
+    #[allow(clippy::float_cmp)]
+    let surf = if phot != 1.0 && s.opacity == TTauOpacity::Fixed {
+        let pt =
+            t_tau_fixed_cgrav(s, s.tau_surf(), lum, r, (m, cgrav), kap, phot)?;
+        (pt.ln_t, pt.ln_p)
+    } else {
+        t_tau_surface(s, s.tau_surf(), kap, lum, (ln_r, r), (m, cgrav), atm)?
+    };
+    surface_residuals_momentum(
+        ln_p,
+        ln_t,
+        grad_t,
+        surf,
+        r,
+        (m, cgrav),
+        dm,
+        accel,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::{t_tau_fixed, TTau, TTauOpacity, TTauRelation};
@@ -756,5 +853,126 @@ mod tests {
             t_tau_fixed(&s, 2.0 / 3.0, p(f64::NAN), p(1e11), 2e33, p(0.3))
                 .is_err()
         );
+    }
+
+    #[test]
+    fn momentum_outer_bc_matches_static_root_and_t_row_bit_for_bit() {
+        use super::{surface_residuals, surface_residuals_momentum};
+        use crate::consts::G;
+        let (r, m, dm) = (6.957e11_f64, 1.989e34_f64, 1.0e28_f64);
+        let p_surf = 1.2e3_f64;
+        let t_surf = 4.2e3_f64;
+        let dp0 = G * m * dm / (8.0 * PI * r.powi(4));
+        let p0 = p_surf + dp0;
+        let (ln_p, ln_t, grad_t) = (p0.ln(), 4.5e3_f64.ln(), 0.25_f64);
+        let (r_p_std, r_t_std) = surface_residuals(
+            p(ln_p),
+            p(ln_t),
+            p(grad_t),
+            (p(t_surf.ln()), p(p_surf.ln())),
+            p(r),
+            (m, G),
+            dm,
+        )
+        .expect("std residuals");
+        let (r_p_mom, r_t_mom) = surface_residuals_momentum(
+            p(ln_p),
+            p(ln_t),
+            p(grad_t),
+            (p(t_surf.ln()), p(p_surf.ln())),
+            p(r),
+            (m, G),
+            dm,
+            None,
+        )
+        .expect("momentum residuals");
+        assert!(r_p_std.val().abs() < 1e-14, "{}", r_p_std.val());
+        assert!(r_p_mom.val().abs() < 1e-14, "{}", r_p_mom.val());
+        assert_eq!(
+            r_t_mom.val().to_bits(),
+            r_t_std.val().to_bits(),
+            "T row must be bit-identical with offset_T_to_cell_center=.true."
+        );
+    }
+
+    #[test]
+    fn momentum_outer_bc_analytic_derivatives_match_closed_form_and_fd() {
+        use super::surface_residuals_momentum;
+        use crate::consts::G;
+        use crate::dual::Dual;
+
+        type D4 = Dual<Exact, 4>;
+        // Independent slots: 0=ln_p, 1=ln_p_surf, 2=ln_r, 3=accel
+        let (ln_ps, r_val, accel) = (9.8_f64, 6.957e11_f64, 1.5e3_f64);
+        let (ln_t, grad_t, m, dm) =
+            (8.6_f64, 0.25_f64, 1.989e34_f64, 1.0e26_f64);
+        let dp0_init = G * m * dm / (8.0 * PI * r_val.powi(4));
+        let ln_p = (ln_ps.exp() + dp0_init + accel).ln();
+        let ln_r = r_val.ln();
+        let t_surf = D4::new(8.2, [0.0; 4]);
+        let (r0, _) = surface_residuals_momentum(
+            D4::var(ln_p, 0),
+            D4::new(ln_t, [0.0; 4]),
+            D4::new(grad_t, [0.0; 4]),
+            (t_surf, D4::var(ln_ps, 1)),
+            D4::var(ln_r, 2).exp(),
+            (m, G),
+            dm,
+            Some(D4::var(accel, 3)),
+        )
+        .expect("dual momentum residuals");
+
+        let (p0, ps, r) = (ln_p.exp(), ln_ps.exp(), ln_r.exp());
+        let dp0 = G * m * dm / (8.0 * PI * r.powi(4));
+        let want = [
+            -(ps + dp0 + accel) / p0, // dR/dlnP0
+            ps / p0,                  // dR/dlnPsurf
+            -4.0 * dp0 / p0,          // dR/dlnR0
+            1.0 / p0,                 // dR/daccel
+        ];
+        for i in 0..4 {
+            let scale = want[i].abs().max(1.0);
+            assert!(
+                (r0.d[i] - want[i]).abs() <= 1e-14 * scale,
+                "slot {i}: dual={} want={}",
+                r0.d[i],
+                want[i]
+            );
+        }
+
+        // Fourth-order central finite-difference cross-check <= 1e-10
+        let h = 1.0e-4;
+        let eval = |v: [f64; 4]| {
+            surface_residuals_momentum(
+                p(v[0]),
+                p(ln_t),
+                p(grad_t),
+                (p(8.2), p(v[1])),
+                p(v[2]).exp(),
+                (m, G),
+                dm,
+                Some(p(v[3])),
+            )
+            .expect("fd eval")
+            .0
+            .val()
+        };
+        let base = [ln_p, ln_ps, ln_r, accel];
+        for i in 0..4 {
+            let step = if i == 3 { h * accel.abs().max(1.0) } else { h };
+            let at = |s: f64| {
+                let mut v = base;
+                v[i] += s * step;
+                eval(v)
+            };
+            let fd = (-at(2.0) + 8.0 * at(1.0) - 8.0 * at(-1.0) + at(-2.0))
+                / (12.0 * step);
+            let scale = want[i].abs().max(1.0);
+            assert!(
+                (fd - want[i]).abs() <= 1e-10 * scale,
+                "slot {i}: fd={fd} want={}",
+                want[i]
+            );
+        }
     }
 }

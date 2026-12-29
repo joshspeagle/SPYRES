@@ -1249,7 +1249,6 @@ const OFF_SWITCHES: &[(&str, &str)] = &[
         "include_mlt_pturb_in_thermodynamic_gradients",
         "hydro_temperature.f90:413",
     ),
-    ("use_momentum_outer_bc", "hydro_eqns.f90"),
     ("use_compression_outer_bc", "hydro_eqns.f90"),
     ("use_zero_pgas_outer_bc", "hydro_eqns.f90"),
     ("use_fixed_psurf_outer_bc", "hydro_eqns.f90"),
@@ -2409,6 +2408,7 @@ pub const NAMED: &[(&str, &str)] = &[
     ("controls", "t_mix_limit"),
     ("controls", "mlt_make_surface_no_mixing"),
     ("controls", "use_t_tau_gradr_factor"),
+    ("controls", "use_momentum_outer_bc"),
     ("controls", "use_simple_es_for_kap"),
     ("controls", "okay_to_remesh"),
     ("controls", "mesh_delta_coeff"),
@@ -4644,6 +4644,34 @@ pub fn classify(
             }
             .to_owned())
         }
+        "use_momentum_outer_bc" => {
+            let on = flag(get(name))?;
+            let u_on = (flag(v.get("star_job", "change_u_flag", 1))
+                == Some(true)
+                || flag(v.get("star_job", "change_initial_u_flag", 1))
+                    == Some(true))
+                && flag(v.get("star_job", "new_u_flag", 1)) == Some(true);
+            let t_tau = text(v.get("controls", "atm_option", 1)) == "T_tau";
+            if !on {
+                cfg.momentum_outer_bc = false;
+                Class::Honoured("off, MESA's default (hydro_eqns.f90:782)".to_owned())
+            } else if u_on {
+                refused(
+                    name,
+                    "use_momentum_outer_BC with u_flag = .true. needs do_surf_Riemann_dudt_eqn (hydro_eqns.f90:1076)",
+                )
+            } else if !t_tau {
+                refused(
+                    name,
+                    "use_momentum_outer_BC is currently supported only with atm_option = 'T_tau'",
+                )
+            } else {
+                cfg.momentum_outer_bc = true;
+                Class::Honoured(
+                    "do_surf_momentum_eqn at surface face without P half-cell offset; T_bc keeps half-cell offset (hydro_eqns.f90:782-794, hydro_momentum.f90:38-55)".to_owned(),
+                )
+            }
+        }
         "use_t_tau_gradr_factor" => {
             let on = flag(get(name))?;
             let t_tau = text(v.get("controls", "atm_option", 1)) == "T_tau";
@@ -5297,6 +5325,70 @@ mod tests {
             matches!(mdot_cls, Class::Honoured(_)),
             "expected Honoured for eps_mdot_factor with eps_grav, got {mdot_cls:?}"
         );
+    }
+
+    #[test]
+    fn use_momentum_outer_bc_honoured_for_t_tau_and_refused_for_u_flag() {
+        let mut map = HashMap::new();
+        map.insert(
+            ("controls", "atm_option"),
+            ControlValue::String("T_tau".to_owned()),
+        );
+        map.insert(
+            ("controls", "use_momentum_outer_bc"),
+            ControlValue::Logical(true),
+        );
+        let mut cfg = StarConfig::new("basic.net", 0.02, 2.0);
+        let mut stops = CaseStops::default();
+        let vals = FakeValues(map.clone());
+        let cls = classify(
+            "controls",
+            "use_momentum_outer_bc",
+            &vals,
+            &mut cfg,
+            &mut stops,
+            false,
+        )
+        .expect("classified");
+        assert!(matches!(cls, Class::Honoured(_)), "{cls:?}");
+        assert!(cfg.momentum_outer_bc);
+
+        // u_flag = .true. must be refused explicitly (needs Riemann outer BC).
+        let mut u_map = map.clone();
+        u_map.insert(
+            ("star_job", "change_initial_u_flag"),
+            ControlValue::Logical(true),
+        );
+        u_map.insert(("star_job", "new_u_flag"), ControlValue::Logical(true));
+        let u_vals = FakeValues(u_map);
+        let cls_u = classify(
+            "controls",
+            "use_momentum_outer_bc",
+            &u_vals,
+            &mut cfg,
+            &mut stops,
+            false,
+        )
+        .expect("classified");
+        assert!(matches!(cls_u, Class::Refused { .. }), "{cls_u:?}");
+
+        // Non-T_tau atm_option must be refused explicitly.
+        let mut g_map = map;
+        g_map.insert(
+            ("controls", "atm_option"),
+            ControlValue::String("table".to_owned()),
+        );
+        let g_vals = FakeValues(g_map);
+        let cls_g = classify(
+            "controls",
+            "use_momentum_outer_bc",
+            &g_vals,
+            &mut cfg,
+            &mut stops,
+            false,
+        )
+        .expect("classified");
+        assert!(matches!(cls_g, Class::Refused { .. }), "{cls_g:?}");
     }
 }
 
