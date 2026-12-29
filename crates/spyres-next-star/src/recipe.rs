@@ -2586,26 +2586,11 @@ impl StarConfig {
                             at,
                         );
                     }
-                    if !self.overshoot.sets.is_empty() {
-                        rc.take(
-                            "overshoot_scheme",
-                            ReceiptValue::Present,
-                            "StarConfig::components",
-                            at,
-                        );
-                        rc.take(
-                            "overshoot_zone_type",
-                            ReceiptValue::Present,
-                            "StarConfig::components",
-                            at,
-                        );
-                        rc.take(
-                            "overshoot_f",
-                            ReceiptValue::Present,
-                            "StarConfig::components",
-                            at,
-                        );
-                    }
+                    record_overshoot_receipts(
+                        rc,
+                        !self.overshoot.sets.is_empty(),
+                        at,
+                    );
                     if self.predictive.is_on() {
                         rc.take(
                             "predictive_mix",
@@ -3530,6 +3515,25 @@ fn opacity_setting(
     s
 }
 
+/// Records overshoot receipts whether parameter sets are active or empty
+/// (e.g. `overshoot_scheme(1) = ''` with `overshoot_f` still listed in the
+/// case inlist, skipped as in `overshoot.f90:97`).
+pub(crate) fn record_overshoot_receipts(
+    rc: &crate::receipts::ReceiptHandle,
+    active: bool,
+    at: &'static str,
+) {
+    use crate::receipts::ReceiptValue;
+    let routine = if active {
+        "StarConfig::components"
+    } else {
+        "StarConfig::components (overshoot disabled)"
+    };
+    for key in ["overshoot_scheme", "overshoot_zone_type", "overshoot_f"] {
+        rc.take(key, ReceiptValue::Present, routine, at);
+    }
+}
+
 /// Records the `mlt_option` receipt, explicitly marking the MESA-mandated
 /// override when `steps_before_use_TDC > 0` selects `Cox`/`TDC` regardless of
 /// the inlist's `MLT_option` (`evolve.f90:390-396`, `controls.defaults:2339`).
@@ -3901,5 +3905,27 @@ mod tests {
         assert!(cfg.core_edge);
         assert!(cfg.bdf2_burn);
         assert!(cfg.validate_core_edge().is_ok());
+    }
+
+    #[test]
+    fn overshoot_receipts_are_taken_when_sets_are_empty() {
+        use crate::receipts::{Expectation, ReceiptHandle, ReceiptValue};
+        let exps = ["overshoot_scheme", "overshoot_zone_type", "overshoot_f"]
+            .into_iter()
+            .map(|name| Expectation {
+                group: "controls",
+                name: name.to_owned(),
+                value: ReceiptValue::Present,
+                source: "inlist:1".to_owned(),
+                waiting_on: None,
+            })
+            .collect();
+        let rc = ReceiptHandle::new(exps);
+        super::record_overshoot_receipts(
+            &rc,
+            false,
+            concat!(file!(), ":", line!()),
+        );
+        assert!(rc.verify_after_step1().is_ok());
     }
 }
