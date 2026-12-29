@@ -1766,6 +1766,54 @@ pub fn apply_start_overrides_with_receipts(
                 "crates/spyres-next-star/src/init_mod.rs:1815",
             );
         }
+        if let Some(temp) = ov.remove_initial_center_by_temperature {
+            rc.take(
+                "remove_initial_center_by_temperature",
+                crate::receipts::ReceiptValue::Float(temp),
+                "apply_start_overrides_with_receipts",
+                "crates/spyres-next-star/src/init_mod.rs:1692",
+            );
+        }
+        if ov.set_initial_dt_yr.is_some() || ov.set_initial_dt_sec.is_some() {
+            rc.take(
+                "set_initial_dt",
+                crate::receipts::ReceiptValue::Bool(true),
+                "apply_start_overrides_with_receipts",
+                "crates/spyres-next-star/src/init_mod.rs:1711",
+            );
+        }
+        if ov.set_initial_age_yr.is_some() {
+            rc.take(
+                "set_initial_age",
+                crate::receipts::ReceiptValue::Bool(true),
+                "apply_start_overrides_with_receipts",
+                "crates/spyres-next-star/src/init_mod.rs:1698",
+            );
+        }
+        if ov.set_initial_model_number.is_some() {
+            rc.take(
+                "set_initial_model_number",
+                crate::receipts::ReceiptValue::Bool(true),
+                "apply_start_overrides_with_receipts",
+                "crates/spyres-next-star/src/init_mod.rs:1701",
+            );
+        }
+        if ov.set_initial_cumulative_energy_error.is_some() {
+            rc.take(
+                "set_initial_cumulative_energy_error",
+                crate::receipts::ReceiptValue::Bool(true),
+                "apply_start_overrides_with_receipts",
+                "crates/spyres-next-star/src/init_mod.rs:1704",
+            );
+        }
+        if ov.uniform_comp.is_some() {
+            rc.take(
+                "set_uniform_initial_composition",
+                crate::receipts::ReceiptValue::Bool(true),
+                "apply_start_overrides_with_receipts",
+                "crates/spyres-next-star/src/init_mod.rs:1680",
+            );
+        }
     }
 }
 

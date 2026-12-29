@@ -289,6 +289,34 @@ impl Micro {
                 "Micro::new",
                 kap_at,
             );
+            rc.take(
+                "use_simple_es_for_kap",
+                ReceiptValue::Bool(cfg.simple_es_kap),
+                "Micro::new",
+                kap_at,
+            );
+            if let Some(om) = &cfg.op_mono {
+                rc.take(
+                    "use_op_mono_alt_get_kap",
+                    ReceiptValue::Bool(om.use_op_mono_alt_get_kap),
+                    "Micro::new",
+                    kap_at,
+                );
+            }
+            rc.take(
+                "aesopus_filename",
+                ReceiptValue::Str(
+                    cfg.kap.aesopus_filename.to_ascii_lowercase(),
+                ),
+                "Micro::new",
+                kap_at,
+            );
+            rc.take(
+                "screening_mode",
+                ReceiptValue::Str("chugunov".to_owned()),
+                "Micro::new",
+                kap_at,
+            );
         }
         Ok(Self {
             eos,
@@ -3263,6 +3291,20 @@ fn run_stops(
             lacking.join(", ")
         )));
     }
+    if let Some(rc) = &cfg.receipts {
+        use crate::receipts::ReceiptValue;
+        let at = "crates/spyres-next-star/src/run.rs:3125";
+        for name in [
+            "stop_at_phase_c_burn",
+            "stop_at_phase_ne_burn",
+            "stop_at_phase_o_burn",
+            "stop_at_phase_tp_agb",
+            "stop_near_zams",
+        ] {
+            let on = stops.conditions().iter().any(|c| c.name == name);
+            rc.take(name, ReceiptValue::Bool(on), "stop_table", at);
+        }
+    }
     Ok(stops)
 }
 
@@ -4138,6 +4180,14 @@ pub(crate) fn evolve_core(
             .as_deref()
             .and_then(crate::hooks::StarHooks::other_mesh_delta_coeff_factor),
     };
+    if let Some(rc) = &cfg.receipts {
+        rc.take(
+            "use_other_alpha_mlt",
+            crate::receipts::ReceiptValue::Bool(hook_rules.alpha.is_some()),
+            "evolve_core",
+            "crates/spyres-next-star/src/run.rs:3912",
+        );
+    }
     let (mut history, mut kept) = start_rows(&micro, &start, cfg)?;
     // MESA clips the loaded model's next step to `max_years_for_timestep`
     // (`init.f90:1052-1053`); later steps take it in the controller. The

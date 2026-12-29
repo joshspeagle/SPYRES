@@ -392,6 +392,14 @@ impl StarNetwork {
         net.set_output_factors(cfg.eps_nuc_factor, cfg.dxdt_nuc_factor);
         net.set_max_abar_for_burning(cfg.max_abar_for_burning);
         net.set_use_3a_fl87(cfg.use_3a_fl87).map_err(|e| e.0)?;
+        if let Some(rc) = &cfg.receipts {
+            rc.take(
+                "use_3a_fl87",
+                crate::receipts::ReceiptValue::Bool(cfg.use_3a_fl87),
+                "StarNetwork::for_config",
+                "crates/spyres-next-star/src/species.rs:394",
+            );
+        }
         Self::new(net)
     }
 }

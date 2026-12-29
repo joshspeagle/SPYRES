@@ -190,18 +190,25 @@ fn relax_surface(
     // flag is cleared after it (`:2366`) for every later step.
     relax_cfg.first_model_of_run = first_model_of_run;
     if let Some(c) = spec.core {
+        if let Some(rc) = &cfg.receipts {
+            c.record_receipts(rc);
+        }
         ops.push(Box::new(c));
     }
     if let Some((start, target, dlog)) = spec.tau_factor {
-        ops.push(Box::new(RelaxTauFactor::new(start, target, dlog)?));
+        let op = RelaxTauFactor::new(start, target, dlog)?;
+        if let Some(rc) = &cfg.receipts {
+            op.record_receipts(rc);
+        }
+        ops.push(Box::new(op));
     }
     if let Some(i) = &spec.irradiation {
-        ops.push(Box::new(RelaxIrradiation::new(
-            i.old,
-            i.target,
-            i.min_steps,
-            i.max_yrs_dt,
-        )?));
+        let op =
+            RelaxIrradiation::new(i.old, i.target, i.min_steps, i.max_yrs_dt)?;
+        if let Some(rc) = &cfg.receipts {
+            op.record_receipts(rc);
+        }
+        ops.push(Box::new(op));
     }
     let ran = !ops.is_empty();
     for mut op in ops {
@@ -253,6 +260,9 @@ fn near_zams_rotation(
         nz.num_steps,
         nz.max_yrs_dt,
     );
+    if let Some(rc) = &cfg.receipts {
+        op.record_receipts(rc);
+    }
     let (ro, _) =
         spyres_next_star::relax::relax::<Exact>(&relax_cfg, state, &mut op)?;
     eprintln!(
@@ -2027,6 +2037,22 @@ pub fn run_with(
                 &spec.overrides,
                 cfg.receipts.as_ref(),
             );
+            if let Some(rc) = &cfg.receipts {
+                use spyres_next_star::receipts::ReceiptValue;
+                let at = "crates/spyres-next-lab/src/star_run.rs:1995";
+                rc.take(
+                    "load_saved_model",
+                    ReceiptValue::Bool(true),
+                    "star_run",
+                    at,
+                );
+                rc.take(
+                    "load_model_filename",
+                    ReceiptValue::Present,
+                    "star_run",
+                    at,
+                );
+            }
             if let Some(rx) = &spec.relax_to_xaccrete {
                 use spyres_next_star::relax::RelaxOp as _;
                 let sp = Species::of_net_in_dir(
@@ -2195,6 +2221,14 @@ pub fn run_with(
                  evals, {} zones",
                 stats.shoots, stats.eos_evals, stats.built_zones
             );
+            if let Some(rc) = &cfg.receipts {
+                rc.take(
+                    "create_initial_model",
+                    spyres_next_star::receipts::ReceiptValue::Bool(true),
+                    "star_run",
+                    "crates/spyres-next-lab/src/star_run.rs:2170",
+                );
+            }
             Some(st)
         }
         _ => None,
@@ -2311,7 +2345,11 @@ pub fn run_with(
         run.st_follow = env.flag("STAR_ST_FOLLOW", run.st_follow)?;
     }
     if let (Some(run), Some((rot, _))) = (&cfg.rotation_run, cfg.rotation) {
-        run.start_rotation(&mut start, &rot.controls)?;
+        run.start_rotation_with_receipts(
+            &mut start,
+            &rot.controls,
+            cfg.receipts.as_ref(),
+        )?;
     }
     // Time-dependent convection starts from the captured state's speeds
     // after MESA's first evaluation of the step, not from its
@@ -3024,6 +3062,14 @@ pub fn run_with(
              set_cumulative_energy_error_each_relax (relax.f90:4153-4154)",
         )?;
         cum_energy_err.set(new_e_err);
+        if let Some(rc) = &cfg.receipts {
+            rc.take(
+                "new_cumulative_energy_error",
+                spyres_next_star::receipts::ReceiptValue::Float(new_e_err),
+                "star_run",
+                "crates/spyres-next-lab/src/star_run.rs:3003",
+            );
+        }
         rest_cfg.first_model_of_run = false;
         rest_cfg.continued = Some(spyres_next_star::run::Continued {
             run_retries: res.history.iter().map(|r| r.num_retries).sum(),
@@ -3128,6 +3174,22 @@ pub fn run_with(
                 &meta,
             )
             .map_err(|e| e.to_string())?;
+            if let Some(rc) = &cfg.receipts {
+                use spyres_next_star::receipts::ReceiptValue;
+                let at = "crates/spyres-next-lab/src/star_run.rs:3102";
+                rc.take(
+                    "save_model_when_terminate",
+                    ReceiptValue::Bool(true),
+                    "star_run",
+                    at,
+                );
+                rc.take(
+                    "save_model_filename",
+                    ReceiptValue::Present,
+                    "star_run",
+                    at,
+                );
+            }
         }
     }
     let w = &res.work;

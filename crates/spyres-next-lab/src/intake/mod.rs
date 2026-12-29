@@ -1089,13 +1089,48 @@ impl CaseConfig {
         let mut new_v_line: Option<&Line> = None;
         let mut d_omega_change_on = false;
         let mut new_d_omega_line: Option<&Line> = None;
+        let mut relax_tau_init_on = false;
+        let mut relax_core_on = false;
+        let mut relax_irrad_on = false;
+        let mut set_omega_on = false;
+        let mut set_surf_v_on = false;
+        let mut near_zams_omega_on = false;
+        let mut near_zams_surf_v_on = false;
+        let mut near_zams_any_on = false;
+        let mut save_on_term = false;
+        let mut load_saved_on = false;
         for l in &self.report.lines {
             let base = receipt_coverage::base_name(&l.name);
+            let is_true = parse_fortran_logical(&l.value) == Some(true);
             if l.group == "star_job"
                 && (base == "set_initial_dt" || base == "limit_initial_dt")
-                && parse_fortran_logical(&l.value) == Some(true)
+                && is_true
             {
                 dt_switch_on = true;
+            }
+            if l.group == "star_job" && is_true {
+                match base {
+                    "relax_initial_tau_factor" => relax_tau_init_on = true,
+                    "relax_core" | "relax_initial_core" => relax_core_on = true,
+                    "relax_initial_irradiation" => relax_irrad_on = true,
+                    "set_omega" | "set_initial_omega" => set_omega_on = true,
+                    "set_surface_rotation_v"
+                    | "set_initial_surface_rotation_v" => set_surf_v_on = true,
+                    "near_zams_relax_omega" => {
+                        near_zams_omega_on = true;
+                        near_zams_any_on = true;
+                    }
+                    "near_zams_relax_initial_surface_rotation_v" => {
+                        near_zams_surf_v_on = true;
+                        near_zams_any_on = true;
+                    }
+                    "near_zams_relax_omega_div_omega_crit" => {
+                        near_zams_any_on = true;
+                    }
+                    "save_model_when_terminate" => save_on_term = true,
+                    "load_saved_model" => load_saved_on = true,
+                    _ => {}
+                }
             }
             if l.group == "star_job" && base == "years_for_initial_dt" {
                 dt_line = Some(l);
@@ -1193,9 +1228,69 @@ impl CaseConfig {
                     | "auto_extend_net"
                     | "use_special_weak_rates"
                     | "predictive_mix"
+                    | "set_initial_tau_factor"
+                    | "relax_initial_tau_factor"
+                    | "set_initial_surface_rotation_v"
+                    | "set_initial_omega"
+                    | "relax_core"
+                    | "relax_initial_core"
+                    | "relax_initial_irradiation"
+                    | "save_model_when_terminate"
+                    | "load_saved_model"
+                    | "set_initial_cumulative_energy_error"
+                    | "set_initial_model_number"
+                    | "set_initial_age"
+                    | "set_initial_dt"
+                    | "create_initial_model"
+                    | "set_uniform_initial_composition"
+                    | "use_3a_fl87"
             ) && parsed == ReceiptValue::Bool(false)
             {
                 continue;
+            }
+            if l.group == "star_job" {
+                match base {
+                    "relax_to_this_tau_factor" if !relax_tau_init_on => {
+                        continue;
+                    }
+                    "new_core_mass" | "relax_core_years_for_dt"
+                        if !relax_core_on =>
+                    {
+                        continue;
+                    }
+                    "relax_irradiation_min_steps"
+                    | "relax_irradiation_max_yrs_dt"
+                    | "relax_to_this_irrad_flux"
+                        if !relax_irrad_on =>
+                    {
+                        continue;
+                    }
+                    "new_omega" if !(set_omega_on || near_zams_omega_on) => {
+                        continue;
+                    }
+                    "new_surface_rotation_v"
+                        if !(set_surf_v_on || near_zams_surf_v_on) =>
+                    {
+                        continue;
+                    }
+                    "relax_omega_max_yrs_dt" if !near_zams_any_on => {
+                        continue;
+                    }
+                    "remove_initial_center_by_temperature"
+                        if matches!(
+                            parsed,
+                            ReceiptValue::Float(x) if x <= 0.0
+                        ) || matches!(parsed, ReceiptValue::Int(i) if i <= 0) =>
+                    {
+                        continue;
+                    }
+                    "save_model_filename" if !save_on_term => continue,
+                    "load_model_filename" if !load_saved_on => continue,
+                    "new_cumulative_energy_error" if !near_zams_any_on => {
+                        continue;
+                    }
+                    _ => {}
+                }
             }
             if matches!(
                 base,
@@ -1209,8 +1304,10 @@ impl CaseConfig {
             if matches!(
                 base,
                 "overshoot_scheme"
+                    | "overshoot_zone_type"
                     | "overshoot_f"
                     | "predictive_mix"
+                    | "predictive_zone_type"
                     | "change_net"
                     | "change_initial_net"
                     | "change_v_flag"
@@ -1219,14 +1316,19 @@ impl CaseConfig {
                     | "change_initial_d_omega_flag"
                     | "change_initial_z"
                     | "set_tau_factor"
+                    | "load_model_filename"
+                    | "save_model_filename"
             ) {
                 if seen.insert(base.to_owned()) {
+                    let waiting_on = (base == "save_model_filename").then_some(
+                        "end of evolution (save_model_when_terminate)",
+                    );
                     out.push(Expectation {
                         group: l.group,
                         name: base.to_owned(),
                         value: ReceiptValue::Present,
                         source: l.source.clone(),
-                        waiting_on: None,
+                        waiting_on,
                     });
                 }
                 continue;
@@ -1239,6 +1341,21 @@ impl CaseConfig {
                     "max_t_center_for_any_mass_loss"
                     | "max_t_center_for_full_mass_loss" => {
                         Some("Teff/central-T/Ledd wind gate")
+                    }
+                    "relax_omega_max_yrs_dt" => {
+                        Some("Lnuc_div_L_zams_limit for near_zams_rotation")
+                    }
+                    "new_omega" | "new_surface_rotation_v"
+                        if near_zams_any_on
+                            && !(set_omega_on || set_surf_v_on) =>
+                    {
+                        Some("Lnuc_div_L_zams_limit for near_zams_rotation")
+                    }
+                    "save_model_when_terminate" => {
+                        Some("end of evolution (save_model_when_terminate)")
+                    }
+                    "new_cumulative_energy_error" => {
+                        Some("Lnuc_div_L_zams_limit for near_zams_rotation")
                     }
                     _ => None,
                 };

@@ -120,6 +120,25 @@ impl RelaxTauFactor {
             }
         }
     }
+
+    /// Records the `tau_factor` relax settings consumed by this operation on
+    /// `rc` (called against the run's live handle, not `relax`'s fork).
+    pub fn record_receipts(&self, rc: &crate::receipts::ReceiptHandle) {
+        use crate::receipts::ReceiptValue;
+        let at = "crates/spyres-next-star/src/relax_surface.rs:124";
+        rc.take(
+            "relax_initial_tau_factor",
+            ReceiptValue::Bool(true),
+            "RelaxTauFactor",
+            at,
+        );
+        rc.take(
+            "relax_to_this_tau_factor",
+            ReceiptValue::Float(self.target),
+            "RelaxTauFactor",
+            at,
+        );
+    }
 }
 
 impl RelaxOp for RelaxTauFactor {
@@ -237,6 +256,38 @@ impl RelaxIrradiation {
             adjust_model: 0,
             live: None,
         })
+    }
+
+    /// Records the irradiation relax settings consumed by this operation on
+    /// `rc` (called against the run's live handle, not `relax`'s fork).
+    pub fn record_receipts(&self, rc: &crate::receipts::ReceiptHandle) {
+        use crate::receipts::ReceiptValue;
+        let at = "crates/spyres-next-star/src/relax_surface.rs:240";
+        rc.take(
+            "relax_initial_irradiation",
+            ReceiptValue::Bool(true),
+            "RelaxIrradiation",
+            at,
+        );
+        #[allow(clippy::cast_possible_wrap)]
+        rc.take(
+            "relax_irradiation_min_steps",
+            ReceiptValue::Int(self.min_steps as i64),
+            "RelaxIrradiation",
+            at,
+        );
+        rc.take(
+            "relax_irradiation_max_yrs_dt",
+            ReceiptValue::Float(self.max_yrs_dt),
+            "RelaxIrradiation",
+            at,
+        );
+        rc.take(
+            "relax_to_this_irrad_flux",
+            ReceiptValue::Float(self.target.flux),
+            "RelaxIrradiation",
+            at,
+        );
     }
 }
 

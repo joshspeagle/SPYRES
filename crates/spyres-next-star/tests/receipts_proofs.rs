@@ -1441,3 +1441,436 @@ fn receipts_fork_of_a_fork_keeps_overrides_and_still_stops_on_others() {
         .is_some());
     assert_eq!(parent.override_count(), 0, "the parent book is untouched");
 }
+
+#[test]
+fn receipts_batch4_relax_rotation_center_and_negative_mismatch() {
+    use spyres_next_num::Exact;
+    use spyres_next_star::consts::YEAR;
+    use spyres_next_star::init_mod::{
+        apply_start_overrides_with_receipts, LoadedModel, ModHeader,
+        StartOverrides,
+    };
+    use spyres_next_star::irradiation::Irradiation;
+    use spyres_next_star::receipts::Claim;
+    use spyres_next_star::relax_core::RelaxCore;
+    use spyres_next_star::relax_omega::{OmegaTarget, RelaxUniformOmega};
+    use spyres_next_star::relax_surface::{RelaxIrradiation, RelaxTauFactor};
+    use spyres_next_star::rotation::RotationControls;
+    use spyres_next_star::rotation_run::{RotationRun, UniformOmega};
+    use spyres_next_toy::model::zams_model;
+    use spyres_next_toy::recipe::ToyConfig;
+
+    let toy = ToyConfig::baseline(1.5).with_resolution(2.0, 1.0);
+    let mut state = zams_model::<Exact>(&toy).expect("toy model").state;
+    state.dt = 1.0e3 * YEAR;
+
+    let rc = ReceiptHandle::new(vec![
+        Expectation {
+            group: "star_job",
+            name: "relax_core".to_owned(),
+            value: ReceiptValue::Bool(true),
+            source: "inlist:10".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "star_job",
+            name: "new_core_mass".to_owned(),
+            value: ReceiptValue::Float(0.2),
+            source: "inlist:11".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "star_job",
+            name: "relax_core_years_for_dt".to_owned(),
+            value: ReceiptValue::Float(1.0),
+            source: "inlist:12".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "star_job",
+            name: "relax_initial_tau_factor".to_owned(),
+            value: ReceiptValue::Bool(true),
+            source: "inlist:13".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "star_job",
+            name: "relax_to_this_tau_factor".to_owned(),
+            value: ReceiptValue::Float(10.0),
+            source: "inlist:14".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "star_job",
+            name: "relax_initial_irradiation".to_owned(),
+            value: ReceiptValue::Bool(true),
+            source: "inlist:15".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "star_job",
+            name: "relax_irradiation_min_steps".to_owned(),
+            value: ReceiptValue::Int(20),
+            source: "inlist:16".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "star_job",
+            name: "relax_irradiation_max_yrs_dt".to_owned(),
+            value: ReceiptValue::Float(1.0),
+            source: "inlist:17".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "star_job",
+            name: "relax_to_this_irrad_flux".to_owned(),
+            value: ReceiptValue::Float(1.0e8),
+            source: "inlist:18".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "star_job",
+            name: "set_initial_surface_rotation_v".to_owned(),
+            value: ReceiptValue::Bool(true),
+            source: "inlist:19".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "star_job",
+            name: "new_surface_rotation_v".to_owned(),
+            value: ReceiptValue::Float(50.0),
+            source: "inlist:20".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "star_job",
+            name: "relax_omega_max_yrs_dt".to_owned(),
+            value: ReceiptValue::Float(1.0e4),
+            source: "inlist:21".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "star_job",
+            name: "remove_initial_center_by_temperature".to_owned(),
+            value: ReceiptValue::Float(2.0e6),
+            source: "inlist:22".to_owned(),
+            waiting_on: None,
+        },
+    ]);
+
+    RelaxCore {
+        new_core_mass: 0.2,
+        dlg_core_mass_per_step: 1.0e-3,
+        relax_core_years_for_dt: 1.0,
+        core_avg_rho: 10.0,
+        core_avg_eps: 1.0e-6,
+        rho_from_volume: true,
+    }
+    .record_receipts(&rc);
+    RelaxTauFactor::new(1.0, 10.0, 0.1)
+        .expect("tau relax")
+        .record_receipts(&rc);
+    RelaxIrradiation::new(
+        Irradiation::default(),
+        Irradiation {
+            flux: 1.0e8,
+            column_depth: 100.0,
+        },
+        20,
+        1.0,
+    )
+    .expect("irrad relax")
+    .record_receipts(&rc);
+    RelaxUniformOmega::new(OmegaTarget::Omega(1.0e-5), 50, 1.0e4)
+        .record_receipts(&rc);
+    let rot_run = RotationRun {
+        start: Some(UniformOmega::SurfaceV(50.0)),
+        ..RotationRun::default()
+    };
+    rot_run
+        .start_rotation_with_receipts(
+            &mut state,
+            &RotationControls::default(),
+            Some(&rc),
+        )
+        .expect("rotation start");
+    let mut loaded = LoadedModel {
+        header: ModHeader::default(),
+        state,
+        cumulative_energy_error: 0.0,
+        num_retries: 0,
+        dt_next: None,
+        prev_dt: None,
+        prev_mass_g: None,
+        prev_n_shells: None,
+        has_mlt_vc: false,
+    };
+    let ov = StartOverrides {
+        remove_initial_center_by_temperature: Some(2.0e6),
+        ..StartOverrides::default()
+    };
+    apply_start_overrides_with_receipts(&mut loaded, &ov, Some(&rc));
+
+    rc.verify_after_step1().expect("all batch4 claims match");
+    assert!(matches!(
+        rc.claim("new_core_mass"),
+        Some(Claim::Taken {
+            value: ReceiptValue::Float(v),
+            ..
+        }) if (v - 0.2).abs() == 0.0
+    ));
+
+    // Negative check: wrong new_core_mass triggers CFG_RECEIPT_MISMATCH.
+    let bad = ReceiptHandle::new(vec![Expectation {
+        group: "star_job",
+        name: "new_core_mass".to_owned(),
+        value: ReceiptValue::Float(0.5),
+        source: "inlist:11".to_owned(),
+        waiting_on: None,
+    }]);
+    RelaxCore {
+        new_core_mass: 0.2,
+        dlg_core_mass_per_step: 1.0e-3,
+        relax_core_years_for_dt: 1.0,
+        core_avg_rho: 10.0,
+        core_avg_eps: 1.0e-6,
+        rho_from_volume: true,
+    }
+    .record_receipts(&bad);
+    let err = format!(
+        "{:?}",
+        bad.verify_after_step1()
+            .expect_err("wrong new_core_mass must mismatch")
+    );
+    assert!(err.contains(FINDING_MISMATCH), "{err}");
+    assert!(err.contains("new_core_mass"), "{err}");
+}
+
+#[test]
+fn receipts_batch5_mismatch_is_caught() {
+    use spyres_next_num::Exact;
+    use spyres_next_star::consts::YEAR;
+    use spyres_next_star::run::evolve;
+    use spyres_next_star::StarConfig;
+    use spyres_next_toy::model::zams_model;
+    use spyres_next_toy::recipe::ToyConfig;
+
+    let start = || {
+        let toy = ToyConfig::baseline(1.5).with_resolution(2.0, 1.0);
+        let mut s = zams_model::<Exact>(&toy).expect("toy model").state;
+        s.dt = 1.0e6 * YEAR;
+        s
+    };
+
+    // Expected do_starspots=.true. with StarConfig::do_starspots=false.
+    let mut cfg = StarConfig::new("basic.net", 0.02, 1.89);
+    cfg.do_starspots = false;
+    cfg.receipts = Some(ReceiptHandle::new(vec![Expectation {
+        group: "controls",
+        name: "do_starspots".to_owned(),
+        value: ReceiptValue::Bool(true),
+        source: "inlist:70".to_owned(),
+        waiting_on: None,
+    }]));
+    let err = format!(
+        "{:?}",
+        evolve::<Exact>(&cfg, start(), 0.0, 1, |_, _, _| {})
+            .expect_err("mismatched do_starspots must stop run")
+    );
+    assert!(err.contains(FINDING_MISMATCH), "{err}");
+    assert!(err.contains("do_starspots"), "{err}");
+
+    // Expected use_simple_es_for_kap=.true. with StarConfig::simple_es_kap=false.
+    let mut cfg_es = StarConfig::new("basic.net", 0.02, 1.89);
+    cfg_es.simple_es_kap = false;
+    cfg_es.receipts = Some(ReceiptHandle::new(vec![Expectation {
+        group: "controls",
+        name: "use_simple_es_for_kap".to_owned(),
+        value: ReceiptValue::Bool(true),
+        source: "inlist:71".to_owned(),
+        waiting_on: None,
+    }]));
+    let err_es = format!(
+        "{:?}",
+        evolve::<Exact>(&cfg_es, start(), 0.0, 1, |_, _, _| {})
+            .expect_err("mismatched use_simple_es_for_kap must stop run")
+    );
+    assert!(err_es.contains(FINDING_MISMATCH), "{err_es}");
+    assert!(err_es.contains("use_simple_es_for_kap"), "{err_es}");
+}
+
+#[test]
+fn receipts_batch6_mismatch_is_caught() {
+    use spyres_next_num::Exact;
+    use spyres_next_star::consts::YEAR;
+    use spyres_next_star::run::evolve;
+    use spyres_next_star::StarConfig;
+    use spyres_next_toy::model::zams_model;
+    use spyres_next_toy::recipe::ToyConfig;
+
+    let start = || {
+        let toy = ToyConfig::baseline(1.5).with_resolution(2.0, 1.0);
+        let mut s = zams_model::<Exact>(&toy).expect("toy model").state;
+        s.dt = 1.0e6 * YEAR;
+        s
+    };
+
+    // Expected use_other_alpha_mlt=.true. with no hook supplied.
+    let mut cfg_alpha = StarConfig::new("basic.net", 0.02, 1.89);
+    cfg_alpha.receipts = Some(ReceiptHandle::new(vec![Expectation {
+        group: "controls",
+        name: "use_other_alpha_mlt".to_owned(),
+        value: ReceiptValue::Bool(true),
+        source: "inlist:80".to_owned(),
+        waiting_on: None,
+    }]));
+    let err_alpha = format!(
+        "{:?}",
+        evolve::<Exact>(&cfg_alpha, start(), 0.0, 1, |_, _, _| {})
+            .expect_err("mismatched use_other_alpha_mlt must stop run")
+    );
+    assert!(err_alpha.contains(FINDING_MISMATCH), "{err_alpha}");
+    assert!(err_alpha.contains("use_other_alpha_mlt"), "{err_alpha}");
+
+    // Expected stop_near_zams=.true. when stop is absent from StarConfig::stops.
+    let mut cfg_zams = StarConfig::new("basic.net", 0.02, 1.89);
+    cfg_zams.receipts = Some(ReceiptHandle::new(vec![Expectation {
+        group: "controls",
+        name: "stop_near_zams".to_owned(),
+        value: ReceiptValue::Bool(true),
+        source: "inlist:81".to_owned(),
+        waiting_on: None,
+    }]));
+    let err_zams = format!(
+        "{:?}",
+        evolve::<Exact>(&cfg_zams, start(), 0.0, 1, |_, _, _| {})
+            .expect_err("mismatched stop_near_zams must stop run")
+    );
+    assert!(err_zams.contains(FINDING_MISMATCH), "{err_zams}");
+    assert!(err_zams.contains("stop_near_zams"), "{err_zams}");
+}
+
+#[test]
+fn receipts_batch7_overrides_3a_and_negative_mismatch() {
+    use spyres_next_num::Exact;
+    use spyres_next_star::consts::YEAR;
+    use spyres_next_star::init_mod::{
+        apply_start_overrides_with_receipts, LoadedModel, ModHeader,
+        StartOverrides, UniformCompOverride,
+    };
+    use spyres_next_star::receipts::Claim;
+    use spyres_next_star::species::StarNetwork;
+    use spyres_next_star::StarConfig;
+    use spyres_next_toy::model::zams_model;
+    use spyres_next_toy::recipe::ToyConfig;
+
+    let toy = ToyConfig::baseline(1.5).with_resolution(2.0, 1.0);
+    let mut state = zams_model::<Exact>(&toy).expect("toy model").state;
+    state.dt = 1.0e3 * YEAR;
+
+    let rc = ReceiptHandle::new(vec![
+        Expectation {
+            group: "star_job",
+            name: "set_initial_age".to_owned(),
+            value: ReceiptValue::Bool(true),
+            source: "inlist:1".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "star_job",
+            name: "set_initial_model_number".to_owned(),
+            value: ReceiptValue::Bool(true),
+            source: "inlist:2".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "star_job",
+            name: "set_initial_cumulative_energy_error".to_owned(),
+            value: ReceiptValue::Bool(true),
+            source: "inlist:3".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "star_job",
+            name: "set_initial_dt".to_owned(),
+            value: ReceiptValue::Bool(true),
+            source: "inlist:4".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "star_job",
+            name: "set_uniform_initial_composition".to_owned(),
+            value: ReceiptValue::Bool(true),
+            source: "inlist:5".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "star_job",
+            name: "use_3a_fl87".to_owned(),
+            value: ReceiptValue::Bool(true),
+            source: "inlist:6".to_owned(),
+            waiting_on: None,
+        },
+    ]);
+    let mut loaded = LoadedModel {
+        header: ModHeader::default(),
+        state,
+        cumulative_energy_error: 0.0,
+        num_retries: 0,
+        dt_next: None,
+        prev_dt: None,
+        prev_mass_g: None,
+        prev_n_shells: None,
+        has_mlt_vc: false,
+    };
+    let ov = StartOverrides {
+        set_initial_age_yr: Some(1.0),
+        set_initial_model_number: Some(0),
+        set_initial_cumulative_energy_error: Some(0.0),
+        set_initial_dt_yr: Some(1.0e-4),
+        uniform_comp: Some(UniformCompOverride {
+            h1: 0.7,
+            h2: 0.0,
+            he3: 0.0,
+            he4: 0.28,
+            initial_zfracs: 3,
+            dump_missing_metals_into_heaviest: true,
+        }),
+        ..StartOverrides::default()
+    };
+    apply_start_overrides_with_receipts(&mut loaded, &ov, Some(&rc));
+
+    let mut cfg = StarConfig::new("basic.net", 0.02, 1.89);
+    cfg.use_3a_fl87 = true;
+    cfg.receipts = Some(rc.clone());
+    let _ = StarNetwork::for_config(&cfg).expect("basic.net");
+
+    rc.verify_after_step1().expect("batch7 claims match");
+    assert!(matches!(
+        rc.claim("use_3a_fl87"),
+        Some(Claim::Taken {
+            value: ReceiptValue::Bool(true),
+            ..
+        })
+    ));
+
+    // Negative check: wrong use_3a_fl87 triggers CFG_RECEIPT_MISMATCH.
+    let bad = ReceiptHandle::new(vec![Expectation {
+        group: "star_job",
+        name: "use_3a_fl87".to_owned(),
+        value: ReceiptValue::Bool(true),
+        source: "inlist:6".to_owned(),
+        waiting_on: None,
+    }]);
+    let mut cfg_bad = StarConfig::new("basic.net", 0.02, 1.89);
+    cfg_bad.use_3a_fl87 = false;
+    cfg_bad.receipts = Some(bad.clone());
+    let _ = StarNetwork::for_config(&cfg_bad).expect("basic.net");
+    let err = format!(
+        "{:?}",
+        bad.verify_after_step1()
+            .expect_err("use_3a_fl87 mismatch must stop run")
+    );
+    assert!(err.contains(FINDING_MISMATCH), "{err}");
+    assert!(err.contains("use_3a_fl87"), "{err}");
+}
