@@ -30,6 +30,10 @@ spyres-chem = { path = "../spyres-chem" }
 # MLT/semiconvection option enums for `PreMsSpec` intake mapping (`#2205`).
 spyres-turb = { path = "../spyres-turb" }
 
+[target.'cfg(unix)'.dependencies]
+# Safe SIGINT/SIGTERM handling under workspace `forbid(unsafe_code)`.
+ctrlc = { version = "3.4.5", features = ["termination"] }
+
 [dev-dependencies]
 # The frozen atmosphere as the oracle of the T_tau surface (`#2225`); tests
 # only, so the star crate's build does not depend on it.

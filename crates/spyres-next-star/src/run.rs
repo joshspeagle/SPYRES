@@ -1610,34 +1610,61 @@ impl HistoryRow {
     }
 }
 
+const HISTORY_COL_WIDTH: usize = 28;
+
+fn write_history_line(s: &mut String, cells: &mut dyn Iterator<Item = String>) {
+    // A cell as wide as the column (a long header value) gets a blank in
+    // front, so that every line still splits on whitespace.
+    for c in cells {
+        if c.len() >= HISTORY_COL_WIDTH {
+            s.push(' ');
+        }
+        let _ = write!(s, "{c:>HISTORY_COL_WIDTH$}");
+    }
+    s.push('\n');
+}
+
+/// Renders the six-line MESA history header for a history whose first row is
+/// `first`.
+#[must_use]
+pub fn render_history_header(
+    header: &[(&str, String)],
+    first: Option<&HistoryRow>,
+) -> String {
+    let mut s = String::new();
+    write_history_line(&mut s, &mut (1..=header.len()).map(|i| i.to_string()));
+    write_history_line(
+        &mut s,
+        &mut header.iter().map(|(k, _)| (*k).to_owned()),
+    );
+    write_history_line(
+        &mut s,
+        &mut header.iter().map(|(_, v)| format!("\"{v}\"")),
+    );
+    s.push('\n');
+    let columns = history_columns(first);
+    write_history_line(&mut s, &mut (1..=columns.len()).map(|i| i.to_string()));
+    write_history_line(&mut s, &mut columns.iter().map(|c| (*c).to_owned()));
+    s
+}
+
+/// Renders a single MESA history row matching [`render_history`].
+#[must_use]
+pub fn render_history_row(row: &HistoryRow) -> String {
+    let mut s = String::new();
+    write_history_line(&mut s, &mut row.values().into_iter());
+    s
+}
+
 /// Renders rows in the six-line MESA history layout.
 #[must_use]
 pub fn render_history(
     header: &[(&str, String)],
     rows: &[HistoryRow],
 ) -> String {
-    let w = 28;
-    let mut s = String::new();
-    // A cell as wide as the column (a long header value) gets a blank in
-    // front, so that every line still splits on whitespace.
-    let line = |s: &mut String, cells: &mut dyn Iterator<Item = String>| {
-        for c in cells {
-            if c.len() >= w {
-                s.push(' ');
-            }
-            let _ = write!(s, "{c:>w$}");
-        }
-        s.push('\n');
-    };
-    line(&mut s, &mut (1..=header.len()).map(|i| i.to_string()));
-    line(&mut s, &mut header.iter().map(|(k, _)| (*k).to_owned()));
-    line(&mut s, &mut header.iter().map(|(_, v)| format!("\"{v}\"")));
-    s.push('\n');
-    let columns = history_columns(rows.first());
-    line(&mut s, &mut (1..=columns.len()).map(|i| i.to_string()));
-    line(&mut s, &mut columns.iter().map(|c| (*c).to_owned()));
+    let mut s = render_history_header(header, rows.first());
     for r in rows {
-        line(&mut s, &mut r.values().into_iter());
+        s.push_str(&render_history_row(r));
     }
     s
 }
@@ -1856,6 +1883,8 @@ pub enum StopKind {
     CaseHook,
     /// The run reached `max_steps`.
     StepLimit,
+    /// Stopped cleanly from outside (for example `SIGTERM` or `SIGINT`).
+    External,
     /// A missing feature's activation condition was reached (`not_reached`).
     NotReached,
     /// An engine error, failed stop measurement, or redo on an accepted state.
@@ -3962,6 +3991,35 @@ pub fn evolve_hooked<P: MathPolicy>(
     evolve_core(cfg, start, (xc_stop, max_steps), on_step, hooks, false)
 }
 
+/// As [`evolve_hooked`], additionally notifying `on_start` with the initial
+/// model row before step 1 and stopping cleanly with [`StopKind::External`]
+/// when `stop_flag` is set (`SIGTERM`/`SIGINT`).
+///
+/// # Errors
+/// As [`evolve_hooked`].
+#[allow(clippy::too_many_arguments)]
+pub fn evolve_hooked_stoppable<P: MathPolicy>(
+    cfg: &StarConfig,
+    start: State,
+    xc_stop: f64,
+    max_steps: u64,
+    on_start: impl FnMut(&HistoryRow),
+    on_step: impl FnMut(&HistoryRow, &StepRecord, &State),
+    hooks: Option<&mut dyn crate::hooks::StarHooks>,
+    stop_flag: Option<&AtomicBool>,
+) -> Result<RunOutput, StarError> {
+    evolve_core_stoppable(
+        cfg,
+        start,
+        (xc_stop, max_steps),
+        on_start,
+        on_step,
+        hooks,
+        false,
+        stop_flag,
+    )
+}
+
 /// Checks the inner boundary before entering the evolution or relaxation
 /// loop (`#2225` G18). `M_center`, `R_center` and `L_center` are carried
 /// as MESA carries them (`star_data`'s fields, constant over a step with
@@ -4018,9 +4076,32 @@ pub(crate) fn evolve_core(
     cfg: &StarConfig,
     start: State,
     (xc_stop, max_steps): (f64, u64),
+    on_step: impl FnMut(&HistoryRow, &StepRecord, &State),
+    hooks: Option<&mut dyn crate::hooks::StarHooks>,
+    relax: bool,
+) -> Result<RunOutput, StarError> {
+    evolve_core_stoppable(
+        cfg,
+        start,
+        (xc_stop, max_steps),
+        |_| {},
+        on_step,
+        hooks,
+        relax,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn evolve_core_stoppable(
+    cfg: &StarConfig,
+    start: State,
+    (xc_stop, max_steps): (f64, u64),
+    mut on_start: impl FnMut(&HistoryRow),
     mut on_step: impl FnMut(&HistoryRow, &StepRecord, &State),
     mut hooks: Option<&mut dyn crate::hooks::StarHooks>,
     relax: bool,
+    stop_flag: Option<&AtomicBool>,
 ) -> Result<RunOutput, StarError> {
     guard_inner_boundary(&start.inner, 0.0)?;
     // A hook that changes live values needs the run to hold them, from
@@ -4139,6 +4220,9 @@ pub(crate) fn evolve_core(
             .and_then(crate::hooks::StarHooks::other_mesh_delta_coeff_factor),
     };
     let (mut history, mut kept) = start_rows(&micro, &start, cfg)?;
+    if let Some(first) = history.first() {
+        on_start(first);
+    }
     // MESA clips the loaded model's next step to `max_years_for_timestep`
     // (`init.f90:1052-1053`); later steps take it in the controller. The
     // start's history row keeps the step that made it.
@@ -4236,6 +4320,14 @@ pub(crate) fn evolve_core(
     let mut mstar_dot_old = 0.0_f64;
     let mut mstar_dot_now = 0.0_f64;
     loop {
+        if stop_flag.is_some_and(|f| f.load(Ordering::Relaxed)) {
+            stop_kind = StopKind::External;
+            stop = format!(
+                "stopped from outside at model {}",
+                engine.state().model_number
+            );
+            break;
+        }
         let cfg = extended.as_ref().unwrap_or(cfg);
         let ledd_next_before = ledd_next;
         let first_on_new_net_before = first_on_new_net;
@@ -4755,6 +4847,14 @@ pub(crate) fn evolve_core(
         on_step(&row, &rec, engine.state());
         history.push(row);
         steps.push(rec);
+        if stop_flag.is_some_and(|f| f.load(Ordering::Relaxed)) {
+            stop_kind = StopKind::External;
+            stop = format!(
+                "stopped from outside at model {}",
+                engine.state().model_number
+            );
+            break;
+        }
         if let Some((g, at)) = cfg
             .not_reached
             .iter()

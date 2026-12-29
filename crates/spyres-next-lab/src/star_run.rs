@@ -22,7 +22,10 @@ use spyres_next_num::{Exact, MathPolicy};
 use spyres_next_star::hooks::StarHooks;
 use spyres_next_star::recipe::CorrectorPass;
 use spyres_next_star::response::ResponseCorrector;
-use spyres_next_star::run::{evolve_hooked, load_start_for, render_history};
+use spyres_next_star::run::{
+    evolve_hooked_stoppable, load_start_for, render_history_header,
+    render_history_row,
+};
 use spyres_next_star::species::Species;
 use spyres_next_star::StarConfig;
 
@@ -1378,9 +1381,28 @@ fn run_rsp(
     let mut steps_tsv = String::from(
         "model\tdt\titers\tretries\tteff\trel_E_err\trel_run_E_err\n",
     );
+    let mut hist_file = std::io::BufWriter::new(std::fs::File::create(
+        out.join("LOGS/history.data"),
+    )?);
+    let mut last_flush = std::time::Instant::now();
+    let stop_flag = install_stop_handler();
+    let flush_interval = std::time::Duration::from_secs(10);
+    {
+        use std::io::Write as _;
+        hist_file.write_all(hist.as_bytes())?;
+        hist_file.flush()?;
+        hist.clear();
+    }
     let init_st = runner.state();
     write_hist_row(&mut hist, init_st, 0);
+    {
+        use std::io::Write as _;
+        hist_file.write_all(hist.as_bytes())?;
+        hist_file.flush()?;
+        hist.clear();
+    }
     let mut last_written_model = Some(init_st.model_number);
+    let mut streamed_rows = 0u64;
 
     let mut stop_reason = String::from("max_model_number");
     let mut total_iters = 0usize;
@@ -1388,6 +1410,13 @@ fn run_rsp(
     let hist_int = rsp.history_interval.max(1);
 
     loop {
+        if stop_flag.load(std::sync::atomic::Ordering::Relaxed) {
+            stop_reason = format!(
+                "stopped from outside at model {}",
+                runner.state().model_number
+            );
+            break;
+        }
         if runner.state().model_number >= max_steps {
             break;
         }
@@ -1406,7 +1435,15 @@ fn run_rsp(
             rep.rel_run_e_err
         );
         if rep.model_number % hist_int == 0 {
+            use std::io::Write as _;
             write_hist_row(&mut hist, runner.state(), rep.iters);
+            hist_file.write_all(hist.as_bytes())?;
+            hist.clear();
+            streamed_rows += 1;
+            if streamed_rows == 1 || last_flush.elapsed() >= flush_interval {
+                hist_file.flush()?;
+                last_flush = std::time::Instant::now();
+            }
             last_written_model = Some(rep.model_number);
         }
         if let Some(sp) = stop_periods {
@@ -1424,11 +1461,15 @@ fn run_rsp(
     }
 
     let st = runner.state();
-    if last_written_model != Some(st.model_number) {
-        write_hist_row(&mut hist, st, total_iters);
+    {
+        use std::io::Write as _;
+        if last_written_model != Some(st.model_number) {
+            write_hist_row(&mut hist, st, total_iters);
+            hist_file.write_all(hist.as_bytes())?;
+            hist.clear();
+        }
+        hist_file.flush()?;
     }
-
-    std::fs::write(out.join("LOGS/history.data"), &hist)?;
     std::fs::write(out.join("steps.tsv"), &steps_tsv)?;
 
     let period_d = st.period / SEC_PER_DAY;
@@ -2788,10 +2829,20 @@ pub fn run_with(
         c.near_zams_rotation = Some(nz.lnuc_div_l_zams_limit);
         c
     });
+    let stop_flag = install_stop_handler();
+    let history_stream = std::cell::RefCell::new(HistoryStream::new(
+        out.join("LOGS/history.data"),
+        header.clone(),
+        std::time::Duration::from_secs(10),
+    ));
+    let mut on_start = |row: &spyres_next_star::run::HistoryRow| {
+        history_stream.borrow_mut().write_row(row);
+    };
     let mut on_step =
         |row: &spyres_next_star::run::HistoryRow,
          rec: &spyres_next_star::run::StepRecord,
          st: &spyres_next_engine::state::State| {
+            history_stream.borrow_mut().write_row(row);
             follow_net(rec);
             let t_write = std::time::Instant::now();
             if let (Some(ke), Some(v)) = (kinetic(st), st.vel.as_deref()) {
@@ -2999,64 +3050,60 @@ pub fn run_with(
             prev_nz_mod = st.n_zones();
             prev_mass_mod = st.inner.m + st.dm.iter().sum::<f64>();
         };
-    let mut res = evolve_hooked::<Exact>(
+    let mut res = evolve_hooked_stoppable::<Exact>(
         first_cfg.as_ref().unwrap_or(&cfg),
         start,
         xc_stop,
         max_steps,
+        &mut on_start,
         &mut on_step,
         hooks.as_deref_mut().map(|h| h as &mut dyn StarHooks),
+        Some(stop_flag.as_ref()),
     )?;
     if let (Some(nz), spyres_next_star::run::StopKind::NearZamsRotation) =
         (near_zams, res.stop_kind)
     {
-        eprintln!("{}", res.stop);
-        // On the network the run is on now, not the one it began with.
-        let mut rest_cfg = cfg.clone();
-        if !res.net_changes.is_empty() {
-            rest_cfg.set_network(&net_now.borrow());
+        if !stop_flag.load(std::sync::atomic::Ordering::Relaxed) {
+            eprintln!("{}", res.stop);
+            // On the network the run is on now, not the one it began with.
+            let mut rest_cfg = cfg.clone();
+            if !res.net_changes.is_empty() {
+                rest_cfg.set_network(&net_now.borrow());
+            }
+            let relaxed =
+                near_zams_rotation(&rest_cfg, &nz, res.final_state.clone())?;
+            // What crosses the join: `spyres_next_star::run::Continued`.
+            let new_e_err = nz.cumulative_energy_error.ok_or(
+                "a near-ZAMS rotation start needs \
+                 set_cumulative_energy_error_each_relax (relax.f90:4153-4154)",
+            )?;
+            cum_energy_err.set(new_e_err);
+            rest_cfg.first_model_of_run = false;
+            rest_cfg.continued = Some(spyres_next_star::run::Continued {
+                run_retries: res.history.iter().map(|r| r.num_retries).sum(),
+                cumulative_energy_error: new_e_err,
+            });
+            let left = max_steps.saturating_sub(res.steps.len() as u64);
+            let next = evolve_hooked_stoppable::<Exact>(
+                &rest_cfg,
+                relaxed,
+                xc_stop,
+                left,
+                |_| {},
+                &mut on_step,
+                hooks.as_deref_mut().map(|h| h as &mut dyn StarHooks),
+                Some(stop_flag.as_ref()),
+            )?;
+            res = res.append(next);
         }
-        let relaxed =
-            near_zams_rotation(&rest_cfg, &nz, res.final_state.clone())?;
-        // What crosses the join: `spyres_next_star::run::Continued`.
-        let new_e_err = nz.cumulative_energy_error.ok_or(
-            "a near-ZAMS rotation start needs \
-             set_cumulative_energy_error_each_relax (relax.f90:4153-4154)",
-        )?;
-        cum_energy_err.set(new_e_err);
-        rest_cfg.first_model_of_run = false;
-        rest_cfg.continued = Some(spyres_next_star::run::Continued {
-            run_retries: res.history.iter().map(|r| r.num_retries).sum(),
-            cumulative_energy_error: new_e_err,
-        });
-        let left = max_steps.saturating_sub(res.steps.len() as u64);
-        let next = evolve_hooked::<Exact>(
-            &rest_cfg,
-            relaxed,
-            xc_stop,
-            left,
-            &mut on_step,
-            hooks.as_deref_mut().map(|h| h as &mut dyn StarHooks),
-        )?;
-        res = res.append(next);
     }
     drop(on_step);
+    let _ = on_start;
+    history_stream.borrow_mut().finish()?;
     if let Some(e) = net_err {
         return Err(e.into());
     }
     write_profile(&res.final_state, true, res.brunt_n2_comp.as_deref())?;
-    // The history and step files first, so a model the writer refuses
-    // never takes them with it (`#2225`).
-    std::fs::write(
-        out.join("LOGS/history.data"),
-        render_history(
-            &header
-                .iter()
-                .map(|(k, v)| (k.as_str(), v.clone()))
-                .collect::<Vec<_>>(),
-            &res.history,
-        ),
-    )?;
     // The case's history columns this run does not write, by name in
     // `intake.txt` and as a count in the log: a missing output does not
     // change the star, so it is no refusal (`#2225`).
@@ -3820,6 +3867,128 @@ pub fn run_with(
     Ok(())
 }
 
+/// Installs a process-wide `SIGINT`/`SIGTERM` handler once (safe Rust via
+/// `ctrlc` on Unix) and returns the shared stop flag.
+pub(crate) fn install_stop_handler(
+) -> std::sync::Arc<std::sync::atomic::AtomicBool> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, OnceLock};
+
+    static STOP_FLAG: OnceLock<Arc<AtomicBool>> = OnceLock::new();
+    let flag = STOP_FLAG.get_or_init(|| {
+        let f = Arc::new(AtomicBool::new(false));
+        #[cfg(unix)]
+        {
+            let h = Arc::clone(&f);
+            let _ = ctrlc::set_handler(move || {
+                h.store(true, Ordering::Relaxed);
+            });
+        }
+        f
+    });
+    Arc::clone(flag)
+}
+
+/// Streams `LOGS/history.data` row-by-row with periodic flushing (immediately
+/// on rows 0 and 1, then at least every `flush_interval`, and on `finish()`).
+pub struct HistoryStream {
+    path: std::path::PathBuf,
+    header: Vec<(String, String)>,
+    writer: Option<std::io::BufWriter<std::fs::File>>,
+    last_flush: std::time::Instant,
+    flush_interval: std::time::Duration,
+    rows: u64,
+    err: Option<String>,
+}
+
+impl HistoryStream {
+    /// Creates a new streaming history writer targeting `path`.
+    #[must_use]
+    pub fn new(
+        path: std::path::PathBuf,
+        header: Vec<(String, String)>,
+        flush_interval: std::time::Duration,
+    ) -> Self {
+        Self {
+            path,
+            header,
+            writer: None,
+            last_flush: std::time::Instant::now(),
+            flush_interval,
+            rows: 0,
+            err: None,
+        }
+    }
+
+    /// Appends `row` (writing the exact six-line MESA header before row 0)
+    /// and flushes immediately on rows 0 and 1 or once `flush_interval` has
+    /// elapsed.
+    pub fn write_row(&mut self, row: &spyres_next_star::run::HistoryRow) {
+        use std::io::Write as _;
+        if self.err.is_some() {
+            return;
+        }
+        if self.writer.is_none() {
+            match std::fs::File::create(&self.path) {
+                Ok(file) => {
+                    let mut w = std::io::BufWriter::new(file);
+                    let hdr_refs: Vec<(&str, String)> = self
+                        .header
+                        .iter()
+                        .map(|(k, v)| (k.as_str(), v.clone()))
+                        .collect();
+                    let hdr = render_history_header(&hdr_refs, Some(row));
+                    if let Err(e) = w.write_all(hdr.as_bytes()) {
+                        self.err =
+                            Some(format!("write {}: {e}", self.path.display()));
+                        return;
+                    }
+                    self.writer = Some(w);
+                }
+                Err(e) => {
+                    self.err =
+                        Some(format!("create {}: {e}", self.path.display()));
+                    return;
+                }
+            }
+        }
+        if let Some(w) = self.writer.as_mut() {
+            let line = render_history_row(row);
+            if let Err(e) = w.write_all(line.as_bytes()) {
+                self.err = Some(format!("write {}: {e}", self.path.display()));
+                return;
+            }
+            self.rows += 1;
+            if self.rows <= 2
+                || self.last_flush.elapsed() >= self.flush_interval
+            {
+                if let Err(e) = w.flush() {
+                    self.err =
+                        Some(format!("flush {}: {e}", self.path.display()));
+                    return;
+                }
+                self.last_flush = std::time::Instant::now();
+            }
+        }
+    }
+
+    /// Flushes any buffered bytes and surfaces deferred I/O errors.
+    ///
+    /// # Errors
+    /// Returns the first deferred create/write/flush error.
+    pub fn finish(&mut self) -> Result<(), String> {
+        use std::io::Write as _;
+        if let Some(e) = self.err.take() {
+            return Err(e);
+        }
+        if let Some(w) = self.writer.as_mut() {
+            w.flush()
+                .map_err(|e| format!("flush {}: {e}", self.path.display()))?;
+        }
+        Ok(())
+    }
+}
+
 /// The failure of a run that did not stop cleanly at a case stop, case hook,
 /// or `max_steps` (including an `EngineError` even when `accepted >= 1`), or
 /// that accepted no step when asked for `max_steps > 0` without a case stop
@@ -3832,7 +4001,7 @@ fn run_exit_error(
 ) -> Option<String> {
     use spyres_next_star::run::StopKind;
     match stop_kind {
-        StopKind::CaseStop | StopKind::CaseHook => None,
+        StopKind::CaseStop | StopKind::CaseHook | StopKind::External => None,
         StopKind::StepLimit => (max_steps > 0 && accepted == 0).then(|| {
             format!("no step accepted (asked for {max_steps}); stop: {stop}")
         }),

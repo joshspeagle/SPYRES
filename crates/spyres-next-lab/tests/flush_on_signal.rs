@@ -1,0 +1,182 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Integration and byte-identity tests for streaming `LOGS/history.data`
+//! flushing and graceful `SIGTERM` termination (`lab/flush-history-and-sigterm`).
+
+use spyres_next_lab::star_run::HistoryStream;
+use spyres_next_star::run::{render_history, HistoryRow};
+
+fn sample_row(model_number: u64, star_age: f64) -> HistoryRow {
+    HistoryRow {
+        model_number,
+        star_age,
+        log_dt: 0.0,
+        dt: 1.0,
+        num_zones: 10,
+        star_mass: 1.0,
+        log_l: 0.0,
+        log_teff: 3.76,
+        log_r: 0.0,
+        log_lnuc: 0.0,
+        log_lneu: -3.0,
+        center_h1: 0.7,
+        center_he4: 0.28,
+        center_ye: 0.85,
+        he_core_mass: 0.0,
+        log_center_t: 7.1,
+        log_center_rho: 2.0,
+        mass_conv_core: 0.0,
+        mass_conv_core_end: None,
+        mass_conv_env: 0.02,
+        mass_conv_env_end: None,
+        conv_mx: None,
+        num_iters: 3,
+        num_retries: 0,
+        pp: 0.0,
+        cno: -2.0,
+        tri_alpha: -99.0,
+        fe_core_mass: 0.0,
+        fe_core_infall: 0.0,
+    }
+}
+
+#[test]
+fn history_stream_matches_render_history_byte_for_byte() {
+    let dir = std::env::temp_dir()
+        .join(format!("spyres_hist_stream_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    let path = dir.join("history.data");
+
+    let header = vec![
+        ("version_number".to_owned(), "26.4.1".to_owned()),
+        ("initial_mass".to_owned(), "1.0".to_owned()),
+        ("initial_z".to_owned(), "0.02".to_owned()),
+    ];
+    let rows = vec![
+        sample_row(0, 0.0),
+        sample_row(1, 1.0e-4),
+        sample_row(2, 2.0e-4),
+    ];
+
+    let mut stream = HistoryStream::new(
+        path.clone(),
+        header.clone(),
+        std::time::Duration::from_secs(10),
+    );
+    for r in &rows {
+        stream.write_row(r);
+    }
+    stream.finish().expect("flush ok");
+
+    let streamed = std::fs::read(&path).expect("read streamed history");
+    let _ = std::fs::remove_dir_all(&dir);
+
+    let header_refs: Vec<(&str, String)> = header
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.clone()))
+        .collect();
+    let expected = render_history(&header_refs, &rows).into_bytes();
+    assert_eq!(streamed, expected);
+}
+
+#[cfg(unix)]
+#[test]
+fn star_run_flushes_history_and_stops_cleanly_on_sigterm() {
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    let mesa = spyres_utils::resolve_mesa_test_inputs_dir();
+    let zams = mesa.join("data/star_data/zams_models/zams_z2m2_y28.data");
+    if !zams.is_file() {
+        eprintln!("skipping: missing {}", zams.display());
+        return;
+    }
+    let dir = std::env::temp_dir()
+        .join(format!("spyres_sigterm_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let out = dir.join("out");
+    std::fs::create_dir_all(&out).expect("mkdir out");
+    std::fs::create_dir_all(dir.join("src")).expect("mkdir src");
+    std::fs::copy(
+        mesa.join("star/test_suite/1.3M_ms_high_Z/src/run_star_extras.f90"),
+        dir.join("src/run_star_extras.f90"),
+    )
+    .expect("copy template run_star_extras.f90");
+    let inlist = dir.join("inlist_sigterm");
+    std::fs::write(
+        &inlist,
+        "&star_job\n\
+           create_pre_main_sequence_model = .false.\n\
+           load_saved_model = .false.\n\
+           set_initial_dt = .true.\n\
+           years_for_initial_dt = 1d-4\n\
+         /\n\
+         &kap\n\
+           Zbase = 0.02d0\n\
+         /\n\
+         &controls\n\
+           initial_mass = 1.0\n\
+           initial_z = 0.02d0\n\
+           initial_y = 0.28d0\n\
+         /\n",
+    )
+    .expect("write inlist");
+
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_star_run"));
+    for (k, _) in std::env::vars() {
+        if k.starts_with("STAR_") {
+            cmd.env_remove(k);
+        }
+    }
+    let mut child = cmd
+        .env("STAR_INLISTS", &inlist)
+        .env("MESA_DIR", &mesa)
+        .args(["-", out.to_str().expect("utf8 out"), "control", "5000"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn star_run");
+
+    let hist_path = out.join("LOGS/history.data");
+    let deadline = Instant::now() + Duration::from_secs(120);
+    let mut saw_step_row = false;
+    while Instant::now() < deadline {
+        if let Ok(txt) = std::fs::read_to_string(&hist_path) {
+            if txt.lines().count() >= 8 {
+                saw_step_row = true;
+                break;
+            }
+        }
+        if child.try_wait().expect("try_wait").is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(
+        saw_step_row,
+        "LOGS/history.data never flushed >= 1 stepped row before deadline"
+    );
+
+    let kill_status = Command::new("kill")
+        .args(["-TERM", &child.id().to_string()])
+        .status()
+        .expect("send SIGTERM");
+    assert!(kill_status.success(), "kill -TERM failed: {kill_status}");
+
+    let output = child.wait_with_output().expect("wait for star_run");
+    let hist = std::fs::read_to_string(&hist_path).expect("read history.data");
+    let run_txt =
+        std::fs::read_to_string(out.join("run.txt")).expect("read run.txt");
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    let _ = std::fs::remove_dir_all(&dir);
+
+    assert!(output.status.success(), "star_run failed: {stderr}");
+    assert!(
+        hist.lines().count() >= 8,
+        "expected 6-line header + row 0 + >= 1 step row, got:\n{hist}"
+    );
+    assert!(
+        run_txt.contains("stopped from outside at model "),
+        "missing external-stop line in run.txt:\n{run_txt}"
+    );
+}
