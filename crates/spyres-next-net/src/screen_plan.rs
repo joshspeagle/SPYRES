@@ -110,6 +110,13 @@ fn err<T>(s: impl Into<String>) -> Result<T, CompileError> {
 }
 
 impl ScreenPlan {
+    /// Screening prescription actually compiled and evaluated by this plan
+    /// (`screen_plan.rs` calls `chugunov_h0` / `chugunov_pair` exclusively).
+    #[must_use]
+    pub const fn screening_mode(&self) -> spyres_rates::ScreeningMode {
+        spyres_rates::ScreeningMode::Chugunov
+    }
+
     /// Compiles the screening of the first `g.num_reactions` reactions.
     ///
     /// # Errors
