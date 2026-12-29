@@ -433,6 +433,10 @@ pub struct ConvectiveMixing {
     /// Optional end-of-run cell `mixing_type` snapshot for
     /// `StarHooks::after_evolve` (`None` on non-hooked runs).
     pub end_classes: Option<Arc<Mutex<Vec<MixClass>>>>,
+    /// Optional end-of-run mixing/gradient snapshot for
+    /// `StarHooks::after_evolve` (`None` unless `other_adjust_mlt_gradt_fraction`
+    /// is installed).
+    pub end_mix_diag: Option<Arc<Mutex<Option<crate::hooks::EndMixDiag>>>>,
     /// Shared flag indicating whether any convective region is currently a
     /// helium-burning convective region (for `stop_at_phase_TP_AGB`).
     pub burn_he_conv: Option<Arc<Mutex<bool>>>,
@@ -894,6 +898,10 @@ impl ConvectiveMixing {
         // before overshooting, or of the mixing-length pass.
         let bdys;
         let mut classes: Vec<MixClass> = prof.iter().map(|p| p.2).collect();
+        let mut end_conv_bdy_loc =
+            self.end_mix_diag.as_ref().map(|_| Vec::new());
+        let mut end_grad_ad = self.end_mix_diag.as_ref().map(|_| Vec::new());
+        let mut end_gradt_frac = self.end_mix_diag.as_ref().map(|_| Vec::new());
         if (self.core_mass.is_some() || self.env_mass.is_some())
             && !self.table_on()
         {
@@ -910,8 +918,14 @@ impl ConvectiveMixing {
             // MESA's sigma reads `D_mix` (`get_convection_sigmas`,
             // `star/private/mix_info.f90:1406-1423`), with this crate's face
             // density as on the plain path.
-            let (t, b, set) =
-                self.mixing_table::<P>(state, derived, &prof, &glc, dt)?;
+            let (t, b, set) = self.mixing_table::<P>(
+                state,
+                derived,
+                &prof,
+                &glc,
+                dt,
+                end_conv_bdy_loc.as_mut(),
+            )?;
             bdys = b;
             core_over = set;
             for k in 1..nz {
@@ -965,6 +979,21 @@ impl ConvectiveMixing {
                         .map_or(0.0, |md| md.min_d_mix),
                 };
                 slot.form(&view).map_err(crate::mixstages::mix_error)?;
+                // Update `grad_t` after the hook populates `slot`, matching
+                // `physics.rs` (`frac * grad_ad + (1 - frac) * grad_rad`).
+                for (k, gt) in grad_t.iter_mut().enumerate().skip(1) {
+                    if let Some(frac) = slot.get(k) {
+                        *gt = frac * t.grada[k]
+                            + (1.0 - frac) * prof[k].1.grad_rad.val();
+                    }
+                }
+                if let Some(vf) = end_gradt_frac.as_mut() {
+                    *vf =
+                        (0..nz).map(|k| slot.get(k).unwrap_or(-1.0)).collect();
+                }
+            }
+            if let Some(ga) = end_grad_ad.as_mut() {
+                ga.clone_from(&t.grada);
             }
             if let Some(l) = logged.as_mut() {
                 for (k, e) in l.iter_mut().enumerate() {
@@ -982,8 +1011,8 @@ impl ConvectiveMixing {
                 // The table for its convective regions only
                 // ([`crate::recipe::StarConfig::conv_mx_rows`]); its own
                 // record of the boundaries is replaced just below.
-                let (t, _, _) =
-                    self.mixing_table::<P>(state, derived, &prof, &glc, dt)?;
+                let (t, _, _) = self
+                    .mixing_table::<P>(state, derived, &prof, &glc, dt, None)?;
                 conv_mx = Some(t.conv_mx());
             }
             self.record_boundaries(&class, dt);
@@ -1159,6 +1188,22 @@ impl ConvectiveMixing {
                 v.clone_from(&classes);
             }
         }
+        if let (Some(f), false) = (&self.end_mix_diag, held) {
+            if let Ok(mut v) = f.lock() {
+                let mut diag_grad_t = grad_t.clone();
+                if !diag_grad_t.is_empty() {
+                    diag_grad_t[0] = 0.0;
+                }
+                *v = Some(crate::hooks::EndMixDiag {
+                    d_mix: d_face.clone(),
+                    grad_t: diag_grad_t,
+                    grad_ad: end_grad_ad.unwrap_or_default(),
+                    grad_rad: prof.iter().map(|p| p.1.grad_rad.val()).collect(),
+                    conv_bdy_loc: end_conv_bdy_loc.unwrap_or_default(),
+                    gradt_fraction: end_gradt_frac.unwrap_or_default(),
+                });
+            }
+        }
         if let (Some(f), Some(comp), false) =
             (&self.burn_he_conv, &self.composer, held)
         {
@@ -1187,11 +1232,15 @@ impl ConvectiveMixing {
                 v.clear();
                 let none = vec![[f64::NAN; 4]; nz];
                 let l = logged.as_ref().unwrap_or(&none);
-                v.extend(prof.iter().zip(&a).zip(l).map(
-                    |(((_, o, _), ak), e)| {
+                v.extend(prof.iter().zip(&a).zip(l).zip(&grad_t).map(
+                    |((((_, o, _), ak), e), gt)| {
                         [
                             o.grad_rad.val(),
-                            o.grad_t.val(),
+                            if self.gradt_fraction_slot.is_some() {
+                                *gt
+                            } else {
+                                o.grad_t.val()
+                            },
                             o.d_mix.val(),
                             *ak,
                             e[0],
@@ -1330,6 +1379,7 @@ impl ConvectiveMixing {
             env_mass: None,
             conv_mx: None,
             end_classes: None,
+            end_mix_diag: None,
             burn_he_conv: None,
             conv_core_gap_dq_limit: 0.0,
             ledoux: None,
@@ -1388,6 +1438,7 @@ impl ConvectiveMixing {
             env_mass: None,
             conv_mx: None,
             end_classes: None,
+            end_mix_diag: None,
             burn_he_conv: None,
             conv_core_gap_dq_limit: 0.0,
             ledoux: None,

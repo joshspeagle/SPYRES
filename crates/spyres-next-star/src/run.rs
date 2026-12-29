@@ -3741,6 +3741,10 @@ struct MeshHandles {
     diffusion_enabled: Option<Arc<AtomicBool>>,
     /// End-of-run `mixing_type` snapshot (`None` on non-hooked runs).
     end_classes: Option<Arc<std::sync::Mutex<Vec<crate::mlt::MixClass>>>>,
+    /// End-of-run mixing/gradient snapshot (`None` unless
+    /// `other_adjust_mlt_gradt_fraction` is installed).
+    end_mix_diag:
+        Option<Arc<std::sync::Mutex<Option<crate::hooks::EndMixDiag>>>>,
     /// Rotation mixing products (`D_ES`, `D_ST`, `nu_ST`) when rotating.
     rot_products: Option<
         Arc<std::sync::Mutex<Option<crate::rotation_hook::RotationProducts>>>,
@@ -3995,6 +3999,12 @@ fn star_engine(
         comps.transport.mixing.end_classes = Some(Arc::clone(&slot));
         slot
     });
+    let end_mix_diag =
+        (track_end_classes && hook_rules.gradt_fraction.is_some()).then(|| {
+            let slot = Arc::new(std::sync::Mutex::new(None));
+            comps.transport.mixing.end_mix_diag = Some(Arc::clone(&slot));
+            slot
+        });
     let diffusion_core_field = comps
         .transport
         .diffusion
@@ -4023,6 +4033,7 @@ fn star_engine(
             .as_ref()
             .map(|d| Arc::clone(&d.enabled)),
         end_classes,
+        end_mix_diag,
         rot_products,
         diffusion_core_field,
     };
@@ -5631,6 +5642,11 @@ pub(crate) fn evolve_core_stoppable(
                     if !guard.is_empty() {
                         diags.mixing_type = Some(guard.clone());
                     }
+                }
+            }
+            if let Some(em) = &mesh.end_mix_diag {
+                if let Ok(guard) = em.lock() {
+                    diags.mix_diag.clone_from(&*guard);
                 }
             }
             if let Some(dc) = &mesh.diffusion_core_field {

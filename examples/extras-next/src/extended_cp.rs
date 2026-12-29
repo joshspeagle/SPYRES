@@ -5,19 +5,29 @@
 
 use std::sync::Arc;
 
-use spyres_next_star::consts::SIGMA_SB;
+use spyres_next_star::consts::{M_SUN, SIGMA_SB};
 use spyres_next_star::hooks::{
-    ControlDecl, ControlUse, Declaration, OtherGradTFractionRule,
-    OtherGradTFractionView, OtherOvershootRule, OtherOvershootView, StarHooks,
+    ControlDecl, ControlUse, Declaration, EndView, Ending,
+    OtherGradTFractionRule, OtherGradTFractionView, OtherOvershootRule,
+    OtherOvershootView, StarHooks,
 };
+use spyres_next_star::mlt::MixClass;
+use spyres_next_star::physics::face_masses;
 
 use crate::CaseValues;
+
+/// Tolerance on `gradT` checks in `extras_after_evolve`
+/// (`src/run_star_extras.f90:193-196`).
+pub const GRADT_CHECK_TOL: f64 = 1.0e-3;
 
 /// Parsed hook state for `extended_convective_penetration`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ExtendedConvectivePenetration {
     /// Exponential tail parameter `f2 = x_ctrl(1)` (`src/run_star_extras.f90:268`).
     pub f2: f64,
+    /// `create_pre_main_sequence_model`: `extras_after_evolve` returns early
+    /// for pre-MS ZAMS creation (`src/run_star_extras.f90:167`).
+    pub is_prems: bool,
 }
 
 impl ExtendedConvectivePenetration {
@@ -43,8 +53,238 @@ impl ExtendedConvectivePenetration {
                 v
             }
         };
-        Ok(Self { f2 })
+        let is_prems = values
+            .value("create_pre_main_sequence_model")
+            .is_some_and(|raw| raw.trim().eq_ignore_ascii_case(".true."));
+        Ok(Self { f2, is_prems })
     }
+}
+
+fn check_int(
+    label: &str,
+    val: i32,
+    low: i32,
+    hi: i32,
+    lines: &mut Vec<String>,
+    bad: &mut usize,
+) {
+    let ok = low <= val && val <= hi;
+    if !ok {
+        *bad += 1;
+    }
+    let tag = if ok { "GOOD" } else { "BAD" };
+    lines.push(format!("{label}: {val} [{low}, {hi}] [{tag}]"));
+}
+
+fn check_f64(
+    label: &str,
+    val: f64,
+    low: f64,
+    hi: f64,
+    lines: &mut Vec<String>,
+    bad: &mut usize,
+) {
+    let ok = val.is_finite() && low <= val && val <= hi;
+    if !ok {
+        *bad += 1;
+    }
+    let tag = if ok { "GOOD" } else { "BAD" };
+    lines.push(format!("{label}: {val:.6e} [{low:.6e}, {hi:.6e}] [{tag}]"));
+}
+
+/// Evaluates all 11 `extras_after_evolve` checks from
+/// `src/run_star_extras.f90:169-205`.
+///
+/// # Errors
+/// Returns an error if required end-of-run diagnostics are unavailable or if
+/// any check fails (`0 checked` is always an error).
+pub fn evaluate_after_evolve(view: &EndView<'_>) -> Result<Ending, String> {
+    let Some(diags) = view.end_diags else {
+        let msg = "extended_convective_penetration: end_diags unavailable \
+                   (0 checked, BAD)";
+        return Err(msg.to_owned());
+    };
+    let Some(mix_type) = diags.mixing_type.as_deref() else {
+        let msg = "extended_convective_penetration: mixing_type unavailable \
+                   (0 checked, BAD)";
+        return Err(msg.to_owned());
+    };
+    let Some(md) = diags.mix_diag.as_ref() else {
+        let msg = "extended_convective_penetration: mix_diag unavailable \
+                   (0 checked, BAD)";
+        return Err(msg.to_owned());
+    };
+    let nz = view.state.n_zones();
+    if mix_type.len() != nz
+        || md.d_mix.len() != nz
+        || md.grad_t.len() != nz
+        || md.grad_ad.len() != nz
+        || md.grad_rad.len() != nz
+        || md.gradt_fraction.len() != nz
+    {
+        return Err(format!(
+            "extended_convective_penetration: end_diag length mismatch \
+             (nz={nz}, mix_type={}, d_mix={}, grad_t={}, grad_ad={}, \
+             grad_rad={}, frac={})",
+            mix_type.len(),
+            md.d_mix.len(),
+            md.grad_t.len(),
+            md.grad_ad.len(),
+            md.grad_rad.len(),
+            md.gradt_fraction.len()
+        ));
+    }
+    let Some(&k_cb) = md.conv_bdy_loc.first() else {
+        return Err(
+            "extended_convective_penetration: conv_bdy_loc empty (0 checked, BAD)"
+                .to_owned(),
+        );
+    };
+    if k_cb >= nz {
+        return Err(format!(
+            "extended_convective_penetration: conv_bdy_loc[0]={k_cb} >= nz={nz}"
+        ));
+    }
+    let m_raw = face_masses(&view.state.dm);
+    let m_face: Vec<f64> =
+        m_raw.iter().map(|&m| view.state.inner.m + m).collect();
+    let find_k = |mass_msun: f64| -> Option<usize> {
+        let target = mass_msun * M_SUN;
+        (0..nz).rev().find(|&k| m_face[k] > target)
+    };
+    let (Some(k1), Some(k2), Some(k3), Some(k4)) =
+        (find_k(0.8), find_k(0.95), find_k(1.1), find_k(1.5))
+    else {
+        return Err(
+            "extended_convective_penetration: could not bracket 0.8/0.95/1.1/1.5 Msun \
+             (0 checked, BAD)"
+                .to_owned(),
+        );
+    };
+    let mut lines = Vec::new();
+    let mut bad = 0_usize;
+    let conv = MixClass::Convective as i32;
+    let over = MixClass::Overshoot as i32;
+    let minm = MixClass::Minimum as i32;
+    check_int(
+        "mixing type at 0.8 Msun",
+        mix_type[k1] as i32,
+        conv,
+        conv,
+        &mut lines,
+        &mut bad,
+    );
+    check_int(
+        "mixing type at 0.95 Msun",
+        mix_type[k2] as i32,
+        over,
+        over,
+        &mut lines,
+        &mut bad,
+    );
+    check_int(
+        "mixing type at 1.1 Msun",
+        mix_type[k3] as i32,
+        over,
+        over,
+        &mut lines,
+        &mut bad,
+    );
+    check_int(
+        "mixing type at 1.5 Msun",
+        mix_type[k4] as i32,
+        minm,
+        minm,
+        &mut lines,
+        &mut bad,
+    );
+    let frac = md.gradt_fraction[k3];
+    let gradient = frac * md.grad_ad[k3] + (1.0 - frac) * md.grad_rad[k3];
+    check_f64(
+        "grada fraction of gradT at 1.1 Msun",
+        frac,
+        0.1,
+        0.9,
+        &mut lines,
+        &mut bad,
+    );
+    check_f64(
+        "gradT at 0.8 Msun",
+        md.grad_t[k1],
+        md.grad_ad[k1] - GRADT_CHECK_TOL,
+        md.grad_ad[k1] + GRADT_CHECK_TOL,
+        &mut lines,
+        &mut bad,
+    );
+    check_f64(
+        "gradT at 0.95 Msun",
+        md.grad_t[k2],
+        md.grad_ad[k2] - GRADT_CHECK_TOL,
+        md.grad_ad[k2] + GRADT_CHECK_TOL,
+        &mut lines,
+        &mut bad,
+    );
+    check_f64(
+        "gradT at 1.1 Msun",
+        md.grad_t[k3],
+        gradient - GRADT_CHECK_TOL,
+        gradient + GRADT_CHECK_TOL,
+        &mut lines,
+        &mut bad,
+    );
+    check_f64(
+        "gradT at 1.5 Msun",
+        md.grad_t[k4],
+        md.grad_rad[k4] - GRADT_CHECK_TOL,
+        md.grad_rad[k4] + GRADT_CHECK_TOL,
+        &mut lines,
+        &mut bad,
+    );
+    let d_cb = md.d_mix[k_cb];
+    check_f64(
+        "Dmix at 0.95 Msun",
+        md.d_mix[k2],
+        d_cb * 0.95,
+        d_cb * 1.05,
+        &mut lines,
+        &mut bad,
+    );
+    check_f64(
+        "Dmix at 1.1 Msun",
+        md.d_mix[k3],
+        1.0e4,
+        d_cb * 1.0e-2,
+        &mut lines,
+        &mut bad,
+    );
+    let checked = lines.len();
+    let summary = format!(
+        "extended_convective_penetration: {checked} checked, {bad} bad \
+         (k_cb={k_cb}, D_cb={d_cb:.6e})"
+    );
+    lines.push(summary.clone());
+    if bad == 0 {
+        lines.push("All values are within tolerances".to_owned());
+    }
+    for line in &lines {
+        eprintln!("{line}");
+    }
+    if bad > 0 {
+        return Err(summary);
+    }
+    Ok(Ending {
+        values: vec![
+            ("grada_fraction_1.1Msun", frac),
+            ("gradT_0.8Msun", md.grad_t[k1]),
+            ("gradT_0.95Msun", md.grad_t[k2]),
+            ("gradT_1.1Msun", md.grad_t[k3]),
+            ("gradT_1.5Msun", md.grad_t[k4]),
+            ("Dmix_0.95Msun", md.d_mix[k2]),
+            ("Dmix_1.1Msun", md.d_mix[k3]),
+            ("Dmix_conv_bdy", d_cb),
+        ],
+        lines,
+    })
 }
 
 /// Evaluates the step + exponential penetration profile from
@@ -160,6 +400,25 @@ impl StarHooks for ExtendedConvectivePenetration {
     ) -> Option<OtherGradTFractionRule> {
         Some(Arc::new(peclet_gradt_fraction))
     }
+
+    fn after_evolve(
+        &mut self,
+        view: &EndView<'_>,
+    ) -> Result<Option<Ending>, String> {
+        if self.is_prems {
+            return Ok(None);
+        }
+        if view.stop.starts_with("max_steps ") {
+            return Ok(Some(Ending {
+                values: Vec::new(),
+                lines: vec![
+                    "extended_convective_penetration: end checks not reached"
+                        .to_owned(),
+                ],
+            }));
+        }
+        evaluate_after_evolve(view).map(Some)
+    }
 }
 
 const CONTROLS: &[ControlDecl] = &[ControlDecl {
@@ -175,8 +434,7 @@ const DECL: Declaration = Declaration {
     redo_or_retry: &[],
     redo: &[],
     other_hooks: &[],
-    not_written: &["extras_after_evolve mixing_type, gradT, and Dmix checks \
-         (src/run_star_extras.f90:176-205)"],
+    not_written: &[],
 };
 
 #[cfg(test)]
@@ -264,5 +522,141 @@ mod tests {
         assert!((frac[2] - 0.5).abs() <= 1e-15); // Pe = 1 -> (0+2)/4 = 0.5
         assert_eq!(frac[3], 0.0); // Pe = 0.001 <= 0.01
         assert!((frac[4] - 0.75).abs() <= 1e-15); // Pe = 10 -> (1+2)/4 = 0.75
+    }
+
+    #[test]
+    fn after_evolve_checks_all_eleven_conditions() {
+        use spyres_next_engine::state::{InnerBoundary, SpeciesMajor, State};
+        use spyres_next_star::consts::M_SUN;
+        use spyres_next_star::hooks::{
+            EndDiags, EndMixDiag, EndView, StarHooks,
+        };
+        use spyres_next_star::mlt::MixClass;
+        use spyres_next_star::report::{Report, ReportControls};
+        use spyres_next_star::species::Species;
+
+        let sp = Species::of_net_name("basic.net").expect("basic.net");
+        let mut x = SpeciesMajor::zeros(sp.names().len(), 5);
+        for k in 0..5 {
+            x.set(sp.h1, k, 0.7);
+            x.set(sp.he4, k, 0.28);
+            if let Some(c12) = sp.c12 {
+                x.set(c12, k, 0.02);
+            }
+        }
+        // 5 cells (surface k=0..inner k=4) with m_face = [2.0, 1.55, 1.15, 0.97, 0.85] Msun.
+        let dm = vec![
+            0.45 * M_SUN,
+            0.40 * M_SUN,
+            0.18 * M_SUN,
+            0.12 * M_SUN,
+            0.85 * M_SUN,
+        ];
+        let state = State {
+            age: 1.0,
+            dt: 1.0,
+            model_number: 47,
+            ln_r: vec![11.0; 5],
+            lum: vec![1.0e36; 5],
+            ln_t: vec![17.0; 5],
+            ln_rho: vec![0.0; 5],
+            vel: None,
+            j_rot: None,
+            x,
+            dm,
+            inner: InnerBoundary {
+                m: 0.0,
+                r: 0.0,
+                l: 0.0,
+            },
+            fields: Vec::new(),
+        };
+        let report = Report::new(&state, &sp, &[], ReportControls::default());
+        let mk_diag = |bad_grad: bool| EndDiags {
+            mixing_type: Some(vec![
+                MixClass::Minimum,    // k=0 (2.0 Msun)
+                MixClass::Minimum,    // k=1 (1.55 Msun -> 1.5)
+                MixClass::Overshoot,  // k=2 (1.15 Msun -> 1.1)
+                MixClass::Overshoot,  // k=3 (0.97 Msun -> 0.95)
+                MixClass::Convective, // k=4 (0.85 Msun -> 0.8)
+            ]),
+            mix_diag: Some(EndMixDiag {
+                d_mix: vec![1.0e1, 1.0e1, 1.0e8, 2.3e13, 3.7e13],
+                grad_t: vec![
+                    0.0,
+                    0.33,
+                    if bad_grad { 0.30 } else { 0.365 },
+                    0.38,
+                    0.38,
+                ],
+                grad_ad: vec![0.38; 5],
+                grad_rad: vec![0.33, 0.33, 0.35, 0.37, 0.39],
+                conv_bdy_loc: vec![3],
+                gradt_fraction: vec![-1.0, -1.0, 0.5, 1.0, -1.0],
+            }),
+            ..EndDiags::default()
+        };
+
+        let mut prems = super::ExtendedConvectivePenetration {
+            f2: 0.02,
+            is_prems: true,
+        };
+        let empty = EndView {
+            state: &state,
+            species: &sp,
+            report: &report,
+            stop: "stop_near_zams",
+            brunt_n2_comp: None,
+            end_diags: None,
+        };
+        assert!(prems.after_evolve(&empty).expect("prems").is_none());
+
+        let mut hook = super::ExtendedConvectivePenetration {
+            f2: 0.02,
+            is_prems: false,
+        };
+        let err_missing = hook.after_evolve(&empty).expect_err("must fail");
+        assert!(err_missing.contains("0 checked, BAD"), "{err_missing}");
+
+        let ok_diags = mk_diag(false);
+        let ok_view = EndView {
+            end_diags: Some(&ok_diags),
+            ..empty
+        };
+        let ending = hook
+            .after_evolve(&ok_view)
+            .expect("ok")
+            .expect("some ending");
+        assert!(ending.lines.iter().any(|l| l.contains("11 checked, 0 bad")));
+        assert!(ending
+            .lines
+            .iter()
+            .any(|l| l.contains("All values are within tolerances")));
+
+        let bad_diags = mk_diag(true);
+        let bad_view = EndView {
+            end_diags: Some(&bad_diags),
+            ..empty
+        };
+        let err_bad = hook.after_evolve(&bad_view).expect_err("bad gradT");
+        assert!(err_bad.contains("11 checked, 1 bad"), "{err_bad}");
+
+        let early_view = EndView {
+            stop: "max_steps 2",
+            end_diags: Some(&bad_diags),
+            ..empty
+        };
+        let early = hook
+            .after_evolve(&early_view)
+            .expect("early stop must skip end checks")
+            .expect("some ending");
+        assert_eq!(
+            early.lines,
+            vec!["extended_convective_penetration: end checks not reached"]
+        );
+        assert!(early
+            .lines
+            .iter()
+            .all(|l| !l.contains("GOOD") && !l.contains("BAD")));
     }
 }

@@ -68,6 +68,14 @@ fn case_run_extended_convective_penetration_two_steps() {
     let run_txt =
         std::fs::read_to_string(out.0.join("run.txt")).expect("run.txt");
     assert!(run_txt.contains("receipts:"), "{run_txt}");
+    assert!(
+        run_txt.contains(
+            "after_evolve says: extended_convective_penetration: end checks not reached"
+        ),
+        "{run_txt}"
+    );
+    assert!(!run_txt.contains("GOOD"), "{run_txt}");
+    assert!(!run_txt.contains("BAD"), "{run_txt}");
 }
 
 #[test]

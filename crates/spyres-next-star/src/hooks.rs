@@ -223,6 +223,27 @@ pub struct StartView<'a> {
     pub report: &'a Report<'a>,
 }
 
+/// End-of-run mixing/gradient snapshot recorded only when a hook installs
+/// `other_adjust_mlt_gradt_fraction` (zero overhead on other runs).
+#[derive(Debug, Clone, Default)]
+pub struct EndMixDiag {
+    /// Face diffusion coefficient `D_mix` (`cm^2 s^-1`, surface first).
+    pub d_mix: Vec<f64>,
+    /// Face temperature gradient `gradT` after `gradt_fraction` and radiative
+    /// switching (surface first).
+    pub grad_t: Vec<f64>,
+    /// Adiabatic temperature gradient `grada_face` (surface first).
+    pub grad_ad: Vec<f64>,
+    /// Radiative temperature gradient `gradr` (surface first).
+    pub grad_rad: Vec<f64>,
+    /// Convective boundary face indices (`conv_bdy_loc`, 0-based, before
+    /// overshooting overwrites `class`).
+    pub conv_bdy_loc: Vec<usize>,
+    /// `adjust_mlt_gradT_fraction` values applied at each face (`-1.0` where
+    /// unset, surface first).
+    pub gradt_fraction: Vec<f64>,
+}
+
 /// Optional end-of-run diagnostic arrays computed only once when
 /// `after_evolve` runs (zero per-step overhead on non-hooked runs).
 #[derive(Debug, Clone, Default)]
@@ -237,6 +258,9 @@ pub struct EndDiags {
     pub mixing_type: Option<Vec<crate::mlt::MixClass>>,
     /// End-of-run `e E / (amu g)` at `m = 0.5 Msun` from element diffusion.
     pub core_e_over_amu_g: Option<f64>,
+    /// End-of-run mixing/gradient snapshot (populated when a hook installs
+    /// `other_adjust_mlt_gradt_fraction`).
+    pub mix_diag: Option<EndMixDiag>,
 }
 
 /// What [`StarHooks::after_evolve`] sees: the last state of the run and
