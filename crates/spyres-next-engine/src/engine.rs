@@ -2801,7 +2801,12 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             {
                 let _t = timers::guard(Slot::StepStructure);
                 pass_terms.clear();
-                self.structure_solve(dt, false, &mut pass_terms)?;
+                self.structure_solve(
+                    dt,
+                    false,
+                    self.structure_solves > 0,
+                    &mut pass_terms,
+                )?;
                 self.after_structure(comp)?;
                 if self.components.transport.mode() == TransportMode::InNewton {
                     self.components
