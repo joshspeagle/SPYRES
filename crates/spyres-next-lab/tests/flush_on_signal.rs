@@ -64,7 +64,7 @@ fn history_stream_matches_render_history_byte_for_byte() {
         std::time::Duration::from_secs(10),
     );
     for r in &rows {
-        stream.write_row(r);
+        stream.write_row(r).expect("write_row");
     }
     stream.finish().expect("flush ok");
 
@@ -99,9 +99,9 @@ fn history_stream_aligns_columns_when_later_row_adds_optional_fields() {
         header,
         std::time::Duration::from_secs(10),
     );
-    stream.write_row(&row0);
-    stream.write_row(&row1);
-    stream.write_row(&row2);
+    stream.write_row(&row0).expect("row0");
+    stream.write_row(&row1).expect("row1");
+    stream.write_row(&row2).expect("row2");
     stream.finish().expect("flush ok");
 
     let text = std::fs::read_to_string(&path).expect("read history.data");
@@ -137,10 +137,7 @@ fn star_run_flushes_history_and_stops_cleanly_on_sigterm() {
 
     let mesa = spyres_utils::resolve_mesa_test_inputs_dir();
     let zams = mesa.join("data/star_data/zams_models/zams_z2m2_y28.data");
-    if !zams.is_file() {
-        eprintln!("skipping: missing {}", zams.display());
-        return;
-    }
+    assert!(zams.is_file(), "missing {}", zams.display());
     let dir = std::env::temp_dir()
         .join(format!("spyres_sigterm_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -220,7 +217,10 @@ fn star_run_flushes_history_and_stops_cleanly_on_sigterm() {
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
     let _ = std::fs::remove_dir_all(&dir);
 
-    assert!(output.status.success(), "star_run failed: {stderr}");
+    assert!(
+        !output.status.success(),
+        "SIGTERM-stopped star_run must exit non-zero: {stderr}"
+    );
     assert!(
         hist.lines().count() >= 8,
         "expected 6-line header + row 0 + >= 1 step row, got:\n{hist}"
@@ -228,5 +228,9 @@ fn star_run_flushes_history_and_stops_cleanly_on_sigterm() {
     assert!(
         run_txt.contains("stopped from outside at model "),
         "missing external-stop line in run.txt:\n{run_txt}"
+    );
+    assert!(
+        run_txt.contains("after_evolve: not judged: stopped from outside"),
+        "expected external stop to skip after_evolve verdict:\n{run_txt}"
     );
 }
