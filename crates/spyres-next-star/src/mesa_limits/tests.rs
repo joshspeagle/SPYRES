@@ -2425,3 +2425,33 @@ fn check_rel_error_in_energy_handles_soft_hard_relax_and_non_finite() {
         RelEnergyVerdict::Stop(_)
     ));
 }
+
+#[test]
+fn check_burn_steps_limit_retries_when_total_steps_exceed_hard_limit() {
+    let (mut a, mut b) = pair();
+    let min_t = 1.0e8_f64;
+    for s in [&mut a, &mut b] {
+        s.ln_t[2] = (2.0 * min_t).ln();
+    }
+    let mut c = MesaLimitControls::default();
+    c.burn_steps_limit = 100.0;
+    c.burn_steps_hard_limit = 200.0;
+    let mut num_iters = vec![0; a.n_zones()];
+    num_iters[2] = 201;
+    let mut lim = mk(c);
+    lim.split_burn_min_t = Some(min_t);
+    lim.split_given = Some(crate::opsplit::SplitTry {
+        key: Some((a.age, DT)),
+        cells: (0..a.n_zones()).map(|k| k == 2).collect(),
+        max_steps: 50,
+        max_integrator_steps: 201,
+        num_iters,
+        ..Default::default()
+    });
+    match lim.burn_steps(&a, &b, DT, false) {
+        Ck::Retry(msg) => {
+            assert_eq!(msg, "num_burn_solver_steps hard limit");
+        }
+        other => panic!("expected Retry on hard limit, got {other:?}"),
+    }
+}

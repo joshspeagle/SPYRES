@@ -183,7 +183,7 @@ fn the_fallback_keeps_the_capped_cell_burned_at_mesas_tolerance() {
             assert_eq!(r.num_iters, vec![ops.burn.max_steps + 1]);
             continue;
         }
-        assert_eq!(r.num_iters, vec![mesa.cell.accepted]);
+        assert_eq!(r.num_iters, vec![mesa.steps]);
         assert_eq!(
             work.burn_substeps,
             u64::try_from(

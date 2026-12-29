@@ -217,7 +217,7 @@ fn cell_1593_restarts_from_mesas_first_substep_at_the_star_factor_and_is_kept()
     split.burn(&mut s, DT, &mut work).expect("split burn");
     let r = split.record().expect("record");
     assert_eq!(r.capped_cells, 0);
-    assert_eq!(r.num_iters, vec![star.cell.accepted]);
+    assert_eq!(r.num_iters, vec![star.steps]);
     assert_eq!(work.burn_substeps, u64::try_from(star.steps).unwrap());
     assert_eq!(r.evals, star.evals);
     let x_end: Vec<f64> = (0..s.x.n_species()).map(|i| s.x.get(i, 0)).collect();
@@ -235,7 +235,7 @@ fn a_cell_below_the_cap_keeps_its_first_burn_bit_for_bit() {
     split.burn(&mut s, DT, &mut work).expect("split burn");
     let r = split.record().expect("record");
     assert_eq!(r.capped_cells, 0);
-    assert_eq!(r.num_iters, vec![star.cell.accepted]);
+    assert_eq!(r.num_iters, vec![star.steps]);
     assert_eq!(work.burn_substeps, u64::try_from(star.steps).unwrap());
     let x_end: Vec<f64> = (0..s.x.n_species()).map(|i| s.x.get(i, 0)).collect();
     assert_eq!(bits(&x_end), bits(&star.cell.x_end));

@@ -124,10 +124,13 @@ pub struct SplitTry {
     /// The largest `|Delta ln Ye|` of a cell between its
     /// equation-of-state calls (0 when the network reads no degeneracy).
     pub max_dln_ye: f64,
-    /// Per cell, MESA's `burn_num_iters`: the accepted integrator steps of
-    /// the burn kept (0 outside `cells`), and `burn_steps_hard_limit + 1`
-    /// for a cell whose burn reached the cap, so
-    /// that `check_burn_steps_limit` sees it above the hard limit.
+    /// Per cell, MESA's `burn_num_iters`: total integrator steps of the
+    /// cell (`o.steps`, including rejected substeps and any
+    /// `split_restart` attempt; for a cell that fell back to MESA's
+    /// tolerance, the winning fallback burn's own total steps; 0 outside
+    /// `cells`), and `burn_steps_hard_limit + 1` for a cell whose burn
+    /// reached the cap, so that `check_burn_steps_limit` sees it above the
+    /// hard limit.
     pub num_iters: Vec<usize>,
     /// Cells whose burn reached the cap: the try holds a truncated burn
     /// and must not be accepted.
@@ -504,17 +507,23 @@ impl OpSplit {
         let (mut evals, mut eos_calls, mut substeps) = ((0, 0), 0, 0);
         let (mut capped_cells, mut restarted_cells) = (0, 0);
         let mut max_dln_ye = 0.0_f64;
-        for (&k, o) in hot.iter().zip(&outs) {
+        for ((&k, o), &fb) in hot.iter().zip(&outs).zip(&fell_back) {
             for (s, v) in o.cell.x_end.iter().enumerate() {
                 state.x.species_mut(s)[k] = *v;
             }
             avg_eps[k] = o.cell.avg_eps_nuc;
             avg_eps_neu[k] = o.cell.eps_neu_total;
+            // Count total integrator steps (`o.steps`, including rejected
+            // substeps and any `split_restart` attempt; or the winning
+            // fallback burn's own total steps `fb`, not the abandoned capped
+            // attempt) so MESA's `burn_steps_limit` (`10000`) /
+            // `burn_steps_hard_limit` (`20000`) (`timestep.f90:411-424`) see
+            // the real burn work per cell.
             num_iters[k] = if o.capped {
                 capped_cells += 1;
                 self.settings.burn.max_steps.saturating_add(1)
             } else {
-                o.cell.accepted
+                fb.unwrap_or(o.steps)
             };
             max_steps = max_steps.max(o.cell.accepted);
             max_integrator_steps = max_integrator_steps.max(o.steps);
