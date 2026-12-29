@@ -1373,6 +1373,8 @@ impl CaseConfig {
                     | "use_special_weak_rates"
                     | "use_other_torque"
                     | "use_other_timestep_limit"
+                    | "use_other_adjust_mdot"
+                    | "use_accreted_material_j"
                     | "use_other_cgrav"
                     | "use_other_mesh_delta_coeff_factor"
                     | "use_other_rsp_build_model"

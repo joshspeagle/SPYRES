@@ -182,9 +182,10 @@ impl StarHooks for AccretedMaterialJ {
                 f_kep,
                 log_mdot,
             );
-            if let Ok(mut g) = slot.lock() {
-                *g = Some(out.accreted_material_j);
-            }
+            let mut g = slot.lock().map_err(|e| {
+                format!("accreted_material_j lock poisoned: {e}")
+            })?;
+            *g = Some(out.accreted_material_j);
             Ok(out)
         }))
     }

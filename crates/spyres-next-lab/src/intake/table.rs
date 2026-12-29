@@ -554,9 +554,6 @@ const GRADT_EXCESS_TAU: &[&str] = &[
     "gradt_excess_max_log_tau_full_off",
 ];
 
-/// `okay_to_reduce_gradT_excess` and its controls: with the switch on,
-/// the controls reach the engine's reduction (`turb_info.f90:358-517`,
-/// `#2225`); `None` with it off, for the other rules.
 fn int_val(v: Option<ControlValue>) -> Option<i64> {
     match v {
         Some(ControlValue::Integer(i)) => Some(i),
@@ -675,6 +672,9 @@ fn implicit_mdot_controls(
     }
 }
 
+/// `okay_to_reduce_gradT_excess` and its controls: with the switch on,
+/// the controls reach the engine's reduction (`turb_info.f90:358-517`,
+/// `#2225`); `None` with it off, for the other rules.
 fn gradt_excess_controls(
     name: &str,
     v: &dyn Values,

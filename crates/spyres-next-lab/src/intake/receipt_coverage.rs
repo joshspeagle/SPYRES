@@ -604,6 +604,21 @@ pub const RECEIPTED_CONTROLS: &[ReceiptedControl] = &[
     },
     ReceiptedControl {
         group: "controls",
+        name: "accreted_material_j",
+        receipted_at: "crates/spyres-next-star/src/run.rs:4121",
+    },
+    ReceiptedControl {
+        group: "controls",
+        name: "use_accreted_material_j",
+        receipted_at: "crates/spyres-next-star/src/run.rs:4121",
+    },
+    ReceiptedControl {
+        group: "controls",
+        name: "use_other_adjust_mdot",
+        receipted_at: "crates/spyres-next-star/src/run.rs:4792",
+    },
+    ReceiptedControl {
+        group: "controls",
         name: "use_other_alpha_mlt",
         receipted_at: "crates/spyres-next-star/src/run.rs:3912",
     },
@@ -713,11 +728,6 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
     },
     UnreceiptedControl {
         group: "controls",
-        name: "accreted_material_j",
-        used_at: "crates/spyres-next-lab/src/intake/rotation.rs:1159",
-    },
-    UnreceiptedControl {
-        group: "controls",
         name: "implicit_mdot_boost",
         used_at: "crates/spyres-next-lab/src/intake/table.rs:635",
     },
@@ -760,16 +770,6 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
         group: "controls",
         name: "surf_omega_div_omega_crit_tol",
         used_at: "crates/spyres-next-lab/src/intake/rotation.rs:1199",
-    },
-    UnreceiptedControl {
-        group: "controls",
-        name: "use_accreted_material_j",
-        used_at: "crates/spyres-next-lab/src/intake/rotation.rs:1158",
-    },
-    UnreceiptedControl {
-        group: "controls",
-        name: "use_other_adjust_mdot",
-        used_at: "crates/spyres-next-lab/src/intake/mod.rs:2043",
     },
     UnreceiptedControl {
         group: "controls",

@@ -1335,6 +1335,7 @@ pub struct MdotRedoInputs {
 pub struct MdotRedoLoop {
     ctrl: ImplicitMdotControls,
     explicit_mdot: f64,
+    first_try_mdot: f64,
     mstar_dot: f64,
     w_div_w_crit: f64,
     mdot_redo_cnt: i32,
@@ -1363,6 +1364,7 @@ impl MdotRedoLoop {
         let mut loop_state = Self {
             ctrl,
             explicit_mdot: initial_mdot,
+            first_try_mdot: initial_mdot,
             mstar_dot: 0.0,
             w_div_w_crit: -1.0,
             mdot_redo_cnt: 0,
@@ -1383,9 +1385,11 @@ impl MdotRedoLoop {
             && ((initial_mdot - mstar_dot_old) / mstar_dot_old).abs() + 1.0
                 > ctrl.mdot_revise_factor
         {
+            // Match `evolve.f90:763-778`: keep `explicit_mdot` at the new rate
+            // while starting the first try from `mstar_dot_old`.
             loop_state.mdot_redo_cnt = 1;
             loop_state.ignored_first_step = true;
-            loop_state.explicit_mdot = mstar_dot_old;
+            loop_state.first_try_mdot = mstar_dot_old;
         }
         loop_state
     }
@@ -1416,10 +1420,30 @@ impl MdotRedoLoop {
         self.ignored_first_step
     }
 
+    /// Rate to apply on the first try (`mstar_dot_old` when skipping the
+    /// first step, otherwise `initial_mdot`).
+    #[must_use]
+    pub const fn first_try_mdot(&self) -> f64 {
+        self.first_try_mdot
+    }
+
+    /// Explicit target mass-change rate (`evolve.f90:763`, kept at the new
+    /// rate even when skipping the first step).
+    #[must_use]
+    pub const fn explicit_mdot(&self) -> f64 {
+        self.explicit_mdot
+    }
+
     /// Number of critical-rotation `mdot` redos performed so far.
     #[must_use]
     pub const fn mdot_redo_cnt(&self) -> i32 {
         self.mdot_redo_cnt
+    }
+
+    /// Number of implicit-wind redos performed so far.
+    #[must_use]
+    pub const fn iwind_redo_cnt(&self) -> i32 {
+        self.iwind_redo_cnt
     }
 
     /// Evaluates MESA's `select_mdot_action` (`evolve.f90:788-1055`).
@@ -1797,5 +1821,21 @@ mod other_wind_tests {
             lp2.select_action(redo_inp(-1.1e-6, 1.1, 1.0), 0.0),
             MdotRedoAction::Retry { .. }
         ));
+    }
+
+    #[test]
+    fn mdot_redo_skipped_first_step_preserves_explicit_and_first_try_mdot() {
+        let ctrl = ImplicitMdotControls {
+            max_mdot_redo_cnt: 5,
+            mdot_revise_factor: 1.2,
+            ..ImplicitMdotControls::default()
+        };
+        let initial_mdot = -1.0e-5;
+        let mstar_dot_old = -1.0e-6;
+        let lp = MdotRedoLoop::new(ctrl, initial_mdot, mstar_dot_old, true, 2);
+        assert!(lp.ignored_first_step());
+        assert_eq!(lp.first_try_mdot().to_bits(), mstar_dot_old.to_bits());
+        assert_eq!(lp.explicit_mdot().to_bits(), initial_mdot.to_bits());
+        assert_eq!(lp.mdot_redo_cnt(), 1);
     }
 }
