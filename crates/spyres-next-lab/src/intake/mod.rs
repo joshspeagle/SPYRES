@@ -425,6 +425,7 @@ struct CaseValues<'a> {
     eff: &'a Effective,
     defaults: &'a Defaults,
     dir: Option<&'a Path>,
+    declared_other_torque: bool,
 }
 
 impl<'a> CaseValues<'a> {
@@ -433,11 +434,13 @@ impl<'a> CaseValues<'a> {
         eff: &'a Effective,
         defaults: &'a Defaults,
         header: &'a Path,
+        declared_other_torque: bool,
     ) -> Self {
         Self {
             eff,
             defaults,
             dir: header.parent(),
+            declared_other_torque,
         }
     }
 }
@@ -478,6 +481,10 @@ impl table::Values for CaseValues<'_> {
 
     fn case_dir(&self) -> Option<&Path> {
         self.dir
+    }
+
+    fn declared_other_torque(&self) -> bool {
+        self.declared_other_torque
     }
 }
 
@@ -608,11 +615,48 @@ impl CaseConfig {
         header: &Path,
         tdc: bool,
     ) -> Result<Self, ConfigError> {
+        Self::read_with_defaults_torque(defaults, header, tdc, false)
+    }
+
+    /// As [`Self::read_with`], allowing `use_other_torque` when the case's
+    /// hook declaration accounts for it.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::read`].
+    pub fn read_with_torque(
+        header: &Path,
+        mesa_dir: &Path,
+        tdc: bool,
+        declared_other_torque: bool,
+    ) -> Result<Self, ConfigError> {
+        let defaults = Defaults::load(mesa_dir)?;
+        Self::read_with_defaults_torque(
+            &defaults,
+            header,
+            tdc,
+            declared_other_torque,
+        )
+    }
+
+    /// As [`Self::read_with_defaults`], passing `declared_other_torque` to
+    /// rotation classification.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::read`].
+    pub fn read_with_defaults_torque(
+        defaults: &Defaults,
+        header: &Path,
+        tdc: bool,
+        declared_other_torque: bool,
+    ) -> Result<Self, ConfigError> {
         let types = read::member_types();
         let (entries, absent) = read_all(header, &types)?;
         let replacements = levels::find_replacements(&entries);
         let eff = Effective::new(&entries);
-        let values = CaseValues::new(&eff, defaults, header);
+        let values =
+            CaseValues::new(&eff, defaults, header, declared_other_torque);
         // The MESA limits read their `&controls` entries in order.
         let mut limits = MesaLimitControls::default();
         for e in entries.iter().filter(|e| e.group == "controls") {
@@ -935,7 +979,8 @@ impl CaseConfig {
         tdc: bool,
         decl: Option<&Declaration>,
     ) -> Result<Self, ConfigError> {
-        let mut case = Self::read_with(header, mesa_dir, tdc)?;
+        let torque = decl.is_some_and(decl_handles_other_torque);
+        let mut case = Self::read_with_torque(header, mesa_dir, tdc, torque)?;
         if let Some(d) = decl {
             case.apply_declaration(d)?;
         }
@@ -1192,6 +1237,8 @@ impl CaseConfig {
                     | "op_split_burn"
                     | "auto_extend_net"
                     | "use_special_weak_rates"
+                    | "use_other_torque"
+                    | "use_other_timestep_limit"
                     | "predictive_mix"
             ) && parsed == ReceiptValue::Bool(false)
             {
@@ -1675,7 +1722,7 @@ impl CaseConfig {
         let types = read::member_types();
         let (entries, _) = read_all(header, &types)?;
         let eff = Effective::new(&entries);
-        let values = CaseValues::new(&eff, &defaults, header);
+        let values = CaseValues::new(&eff, &defaults, header, false);
         let settings =
             table::parse_overshoot_with_other(&values).map_err(|why| {
                 ConfigError::InvalidSetting {
@@ -1710,13 +1757,29 @@ impl CaseConfig {
         for o in other {
             let class = other_class(o)?;
             if let Some(l) = self.report.lines.iter_mut().find(|l| {
-                l.group == "controls" && l.name == o.name && l.value == ".true."
+                l.group == "controls"
+                    && l.name == o.name
+                    && (l.value == ".true." || l.value == "true")
             }) {
                 l.class = class;
             }
         }
         Ok(())
     }
+}
+
+/// Whether `decl` accounts for `use_other_torque` via `Hook("other_torque")`
+/// or `NotPointed`.
+#[must_use]
+pub fn decl_handles_other_torque(decl: &Declaration) -> bool {
+    use spyres_next_star::hooks::OtherUse;
+    decl.other_hooks.iter().any(|o| {
+        o.name == "use_other_torque"
+            && matches!(
+                o.usage,
+                OtherUse::Hook("other_torque") | OtherUse::NotPointed(_)
+            )
+    })
 }
 
 /// The `use_other_*` hooks the engine applies, with the [`StarHooks`]
@@ -1737,6 +1800,9 @@ const APPLIED_OTHER_HOOKS: &[(&str, &str)] = &[
     ("use_other_cgrav", "cgrav"),
     ("use_other_rsp_build_model", "rsp_build_model"),
     ("use_other_rsp_linear_analysis", "rsp_linear_analysis"),
+    ("use_other_wind", "other_wind"),
+    ("use_other_torque", "other_torque"),
+    ("use_other_timestep_limit", "other_timestep_limit"),
 ];
 
 /// The class of a declared `use_other_*` switch.

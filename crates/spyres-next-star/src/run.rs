@@ -2273,6 +2273,22 @@ pub fn wind_mass_rate_with<P: MathPolicy>(
     prev_ledd: Option<f64>,
     rot: Option<crate::winds::RotationalWindInputs>,
 ) -> Result<Option<MassRate>, StarError> {
+    wind_mass_rate_with_hook::<P>(cfg, s, species, prev_ledd, rot, None)
+}
+
+/// [`wind_mass_rate_with`], evaluating [`crate::winds::WindScheme::Other`]
+/// through `other_wind` when supplied.
+///
+/// # Errors
+/// As [`wind_mass_rate_with`], plus any error from `other_wind`.
+pub fn wind_mass_rate_with_hook<P: MathPolicy>(
+    cfg: &StarConfig,
+    s: &State,
+    species: &Species,
+    prev_ledd: Option<f64>,
+    rot: Option<crate::winds::RotationalWindInputs>,
+    other_wind: Option<&crate::hooks::OtherWindRule>,
+) -> Result<Option<MassRate>, StarError> {
     let w = cfg.effective_winds();
     let nz = s.dm.len();
     if nz == 0 {
@@ -2353,7 +2369,7 @@ pub fn wind_mass_rate_with<P: MathPolicy>(
         he_core_mass_msun: 0.0,
         co_core_mass_msun: 0.0,
     };
-    let res = crate::winds::eval_mdot_with::<P>(&w, &inputs)?;
+    let res = crate::winds::eval_mdot_with_hook::<P>(&w, &inputs, other_wind)?;
     // The rotational boost (`winds.f90:287-302`), before the
     // super-Eddington override of `compute_delta_m`.
     let boosted = match rot.filter(|_| rotating) {
@@ -3563,6 +3579,7 @@ struct HookRules {
     overshoot: Option<crate::hooks::OtherOvershootRule>,
     gradt_fraction: Option<crate::hooks::OtherGradTFractionRule>,
     mesh_delta_factor: Option<crate::hooks::OtherMeshDeltaFactorRule>,
+    other_torque: Option<crate::hooks::OtherTorqueRule>,
 }
 
 fn star_engine(
@@ -3664,6 +3681,10 @@ fn star_engine(
             tau_surf,
         );
         hook.doing_relax = relax;
+        hook.other_torque = hook_rules
+            .other_torque
+            .clone()
+            .map(crate::hooks::OtherTorqueSlot);
         let d_omega_flag = hook.controls.d_omega_flag;
         comps.transport.rotation_hook = Some(hook);
         if let Some(rc) = &cfg.receipts {
@@ -4137,7 +4158,42 @@ pub(crate) fn evolve_core(
         mesh_delta_factor: hooks
             .as_deref()
             .and_then(crate::hooks::StarHooks::other_mesh_delta_coeff_factor),
+        other_torque: hooks
+            .as_deref()
+            .and_then(crate::hooks::StarHooks::other_torque),
     };
+    let other_wind_rule = hooks
+        .as_deref()
+        .and_then(crate::hooks::StarHooks::other_wind);
+    let other_timestep_rule = hooks
+        .as_deref()
+        .and_then(crate::hooks::StarHooks::other_timestep_limit);
+    if !relax
+        && cfg.mesa_controls.use_other_timestep_limit
+        && other_timestep_rule.is_none()
+    {
+        return Err(StarError::Model(
+            "use_other_timestep_limit = .true. requires \
+             StarHooks::other_timestep_limit"
+                .to_owned(),
+        ));
+    }
+    if let Some(rc) = &cfg.receipts {
+        use crate::receipts::ReceiptValue;
+        let at = "crates/spyres-next-star/src/run.rs:3924";
+        rc.take(
+            "use_other_timestep_limit",
+            ReceiptValue::Bool(cfg.mesa_controls.use_other_timestep_limit),
+            "evolve_core",
+            at,
+        );
+        rc.take(
+            "use_other_torque",
+            ReceiptValue::Bool(hook_rules.other_torque.is_some()),
+            "evolve_core",
+            at,
+        );
+    }
     let (mut history, mut kept) = start_rows(&micro, &start, cfg)?;
     // MESA clips the loaded model's next step to `max_years_for_timestep`
     // (`init.f90:1052-1053`); later steps take it in the controller. The
@@ -4260,13 +4316,24 @@ pub(crate) fn evolve_core(
                 v_div_v_crit: start_v_div_v_crit(cfg, engine.state(), kap)?,
                 mstar_dot_old,
             };
-            let rate = wind_mass_rate_rotating(
-                cfg,
-                engine.state(),
-                &micro.net.species,
-                ledd,
-                rot,
-            )?;
+            let rate = if let Some(rule) = other_wind_rule.as_ref() {
+                wind_mass_rate_with_hook::<Exact>(
+                    cfg,
+                    engine.state(),
+                    &micro.net.species,
+                    ledd,
+                    Some(rot),
+                    Some(rule),
+                )?
+            } else {
+                wind_mass_rate_rotating(
+                    cfg,
+                    engine.state(),
+                    &micro.net.species,
+                    ledd,
+                    rot,
+                )?
+            };
             mstar_dot_now = rate.as_ref().map_or(0.0, |r| r.mdot);
             engine.set_mass_rate(rate)?;
         } else if cfg.has_active_winds() {
@@ -4281,11 +4348,31 @@ pub(crate) fn evolve_core(
                         let d = micro.evaluate(engine.state())?;
                         prev_ledd(cfg, engine.state(), &d.0.kap.kap.val)?
                     };
-                    wind_mass_rate_ledd(
+                    if let Some(rule) = other_wind_rule.as_ref() {
+                        wind_mass_rate_with_hook::<Exact>(
+                            cfg,
+                            engine.state(),
+                            &micro.net.species,
+                            Some(ledd),
+                            None,
+                            Some(rule),
+                        )?
+                    } else {
+                        wind_mass_rate_ledd(
+                            cfg,
+                            engine.state(),
+                            &micro.net.species,
+                            ledd,
+                        )?
+                    }
+                } else if let Some(rule) = other_wind_rule.as_ref() {
+                    wind_mass_rate_with_hook::<Exact>(
                         cfg,
                         engine.state(),
                         &micro.net.species,
-                        ledd,
+                        None,
+                        None,
+                        Some(rule),
                     )?
                 } else {
                     wind_mass_rate(cfg, engine.state(), &micro.net.species)?
@@ -4904,6 +4991,26 @@ pub(crate) fn evolve_core(
                     break;
                 }
                 edit = h.edit_step(&view).map_err(StarError::Hook)?;
+                if let Some(rule) = &other_timestep_rule {
+                    let view_dt = crate::hooks::OtherTimestepView {
+                        state: engine.state(),
+                        species: &micro.net.species,
+                        dt,
+                        dt_next: engine.state().dt,
+                    };
+                    if let Some(cap) =
+                        rule(&view_dt).map_err(StarError::Hook)?
+                    {
+                        if !(cap.is_finite() && cap > 0.0) {
+                            return Err(StarError::Hook(format!(
+                                "other_timestep_limit gave invalid cap \
+                                 {cap:e} s"
+                            )));
+                        }
+                        edit.max_dt =
+                            Some(edit.max_dt.map_or(cap, |cur| cur.min(cap)));
+                    }
+                }
             }
         }
         if let Some((kind, why)) = built_in {

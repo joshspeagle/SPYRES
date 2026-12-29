@@ -20,7 +20,7 @@
 use std::fmt;
 use std::time::Instant;
 
-use spyres_const::{AMU, CRAD, KERG, MSUN, SECYER};
+use spyres_const::{AMU, CRAD, KERG, MSUN, SECYER, STANDARD_CGRAV};
 use spyres_math::exp;
 use spyres_next_engine::engine::{Prepared, TryResult, TryVerdict};
 use spyres_next_engine::error::{EngineError, RetryCause};
@@ -30,9 +30,10 @@ use spyres_next_engine::state::State;
 use spyres_next_engine::{Engine, StepOutcome};
 use spyres_next_num::Exact;
 use spyres_next_star::binary_diag::conv_core_and_env_q;
+use spyres_next_star::hooks::OtherWindRule;
 use spyres_next_star::mlt::Convection;
 use spyres_next_star::report::{Report, ReportControls};
-use spyres_next_star::run::wind_mass_rate;
+use spyres_next_star::run::{wind_mass_rate, wind_mass_rate_with_hook};
 use spyres_next_star::species::Species;
 use spyres_next_star::{StarConfig, StarError, StarRecipe};
 
@@ -185,6 +186,12 @@ pub struct BinaryControls {
     /// When `false` (default), behaves as a purely detached driver without
     /// calling `Engine::enable_redo` or `Engine::set_mass_rate`.
     pub do_rlof: bool,
+    /// Suppress RLOF mass transfer and RLOF overflow termination while
+    /// `true` (`ignore_rlof_flag`, default `false`).
+    pub ignore_rlof_flag: bool,
+    /// Compute specific angular momentum of accreted material following
+    /// A.3.3 of de Mink et al. (2013) (`do_j_accretion`, default `false`).
+    pub do_j_accretion: bool,
     /// Controls for implicit conservative Ritter RLOF (used when `do_rlof` is
     /// `true`).
     pub rlof: RlofControls,
@@ -240,6 +247,8 @@ impl Default for BinaryControls {
             report_controls: [ReportControls::default(); 2],
             ignore_hard_limits_this_step: false,
             do_rlof: false,
+            ignore_rlof_flag: false,
+            do_j_accretion: false,
             rlof: RlofControls::default(),
             dt_reduction_factor_for_implicit_rlo: 0.5,
             donor_index: 0,
@@ -830,31 +839,34 @@ fn advance_orbit_impl(
         binary_pick_next_timestep(&step_state, &ctrl.timestep)?;
 
     let mut terminate = None;
-    let accretor_overflow = if allow_donor_rlof {
-        gap_new[a_i] >= 0.0 && gap_new[a_i] >= ctrl.accretor_overflow_terminate
-    } else {
-        gap_new[a_i] > ctrl.accretor_overflow_terminate
-    };
-    if !allow_donor_rlof && gap_new[d_i] >= 0.0 {
-        terminate = Some(format!(
-            "donor (star {}) filled Roche lobe (gap={:e}); detached driver does not evolve RLOF",
-            d_i + 1,
-            gap_new[d_i]
-        ));
-    } else if accretor_overflow {
-        terminate = Some(format!(
-            "accretor (star {}) overflowed Roche lobe (gap={:e} >= {:e})",
-            a_i + 1,
-            gap_new[a_i],
-            ctrl.accretor_overflow_terminate
-        ));
-    } else if ctrl.terminate_if_l2_overflow {
-        let l2_lim =
-            eval_l2_overflow_limit(inputs.m_new[d_i], inputs.m_new[a_i])?;
-        if gap_new[d_i] > l2_lim || gap_new[a_i] > l2_lim {
+    if !ctrl.ignore_rlof_flag {
+        let accretor_overflow = if allow_donor_rlof {
+            gap_new[a_i] >= 0.0
+                && gap_new[a_i] >= ctrl.accretor_overflow_terminate
+        } else {
+            gap_new[a_i] > ctrl.accretor_overflow_terminate
+        };
+        if !allow_donor_rlof && gap_new[d_i] >= 0.0 {
             terminate = Some(format!(
-                "L2 overflow (gaps={gap_new:?}, limit={l2_lim:e})"
+                "donor (star {}) filled Roche lobe (gap={:e}); detached driver does not evolve RLOF",
+                d_i + 1,
+                gap_new[d_i]
             ));
+        } else if accretor_overflow {
+            terminate = Some(format!(
+                "accretor (star {}) overflowed Roche lobe (gap={:e} >= {:e})",
+                a_i + 1,
+                gap_new[a_i],
+                ctrl.accretor_overflow_terminate
+            ));
+        } else if ctrl.terminate_if_l2_overflow {
+            let l2_lim =
+                eval_l2_overflow_limit(inputs.m_new[d_i], inputs.m_new[a_i])?;
+            if gap_new[d_i] > l2_lim || gap_new[a_i] > l2_lim {
+                terminate = Some(format!(
+                    "L2 overflow (gaps={gap_new:?}, limit={l2_lim:e})"
+                ));
+            }
         }
     }
 
@@ -929,6 +941,8 @@ pub struct BinaryDriver<E1: Extras, E2: Extras> {
     pub controls: BinaryControls,
     conv: [Convection; 2],
     species: [Species; 2],
+    star_wind_cfgs: [Option<StarConfig>; 2],
+    other_wind_rules: [Option<OtherWindRule>; 2],
 }
 
 impl<E1: Extras, E2: Extras> BinaryDriver<E1, E2> {
@@ -982,7 +996,80 @@ impl<E1: Extras, E2: Extras> BinaryDriver<E1, E2> {
             controls,
             conv,
             species,
+            star_wind_cfgs: [None, None],
+            other_wind_rules: [None, None],
         })
+    }
+
+    /// Sets optional per-star wind configurations `[star 1, star 2]`.
+    #[must_use]
+    pub fn with_wind_configs(mut self, cfgs: [Option<StarConfig>; 2]) -> Self {
+        let [c0, c1] = cfgs;
+        self.star_wind_cfgs = [
+            c0.filter(StarConfig::has_active_winds),
+            c1.filter(StarConfig::has_active_winds),
+        ];
+        self
+    }
+
+    /// Installs an optional `other_wind` hook for `star_idx` (`0` = star 1,
+    /// `1` = star 2). Indices outside `0..=1` are ignored.
+    #[must_use]
+    pub fn with_other_wind(
+        mut self,
+        star_idx: usize,
+        rule: Option<OtherWindRule>,
+    ) -> Self {
+        if let Some(slot) = self.other_wind_rules.get_mut(star_idx) {
+            *slot = rule;
+        }
+        self
+    }
+
+    /// Evaluates the configured stellar wind rate (`g s^-1`, negative for
+    /// mass loss) for `star_idx` (`0` = star 1, `1` = star 2), passing its
+    /// installed [`OtherWindRule`] when present.
+    ///
+    /// # Errors
+    /// Returns [`BinaryDriverError::Config`] for `star_idx > 1`, or
+    /// [`BinaryDriverError::Report`] if wind evaluation fails.
+    pub fn eval_wind_rate(
+        &self,
+        star_idx: usize,
+    ) -> Result<f64, BinaryDriverError> {
+        let Some(wcfg) = self
+            .star_wind_cfgs
+            .get(star_idx)
+            .ok_or_else(|| {
+                BinaryDriverError::Config("star_idx must be 0 or 1".to_owned())
+            })?
+            .as_ref()
+        else {
+            return Ok(0.0);
+        };
+        let state = if star_idx == 0 {
+            self.star1.state()
+        } else {
+            self.star2.state()
+        };
+        let rule = self.other_wind_rules[star_idx].as_ref();
+        let rate = if let Some(r) = rule {
+            wind_mass_rate_with_hook::<Exact>(
+                wcfg,
+                state,
+                &self.species[star_idx],
+                None,
+                None,
+                Some(r),
+            )
+        } else {
+            wind_mass_rate(wcfg, state, &self.species[star_idx])
+        }
+        .map_err(|source| BinaryDriverError::Report {
+            star: star_idx + 1,
+            source,
+        })?;
+        Ok(rate.map_or(0.0, |r| r.mdot))
     }
 
     fn apply_mass_rates(
@@ -990,7 +1077,7 @@ impl<E1: Extras, E2: Extras> BinaryDriver<E1, E2> {
         mdot_donor: f64,
         dt_try: f64,
     ) -> Result<(), BinaryDriverError> {
-        if !self.controls.do_rlof {
+        if !self.controls.do_rlof || self.controls.ignore_rlof_flag {
             return Ok(());
         }
         let d_i = self.controls.donor_index;
@@ -1009,6 +1096,18 @@ impl<E1: Extras, E2: Extras> BinaryDriver<E1, E2> {
             self.star2.state()
         };
         let xa = removed_surface_x(donor_state, (-mdot_donor) * dt_try);
+        let a_i = 1 - d_i;
+        let accreted_j = if self.controls.do_j_accretion {
+            eval_accreted_material_j(
+                self.state.m[d_i],
+                self.state.m[a_i],
+                self.state.r[a_i],
+                self.state.separation,
+            )?
+            .accreted_j
+        } else {
+            0.0
+        };
         let donor_rate = MassRate {
             mdot: mdot_donor,
             accreted_x: xa.clone(),
@@ -1017,7 +1116,7 @@ impl<E1: Extras, E2: Extras> BinaryDriver<E1, E2> {
         let acc_rate = MassRate {
             mdot: -mdot_donor,
             accreted_x: xa,
-            accreted_j: 0.0,
+            accreted_j,
         };
         let (r1, r2) = if d_i == 0 {
             (donor_rate, acc_rate)
@@ -1144,7 +1243,7 @@ impl<E1: Extras, E2: Extras> BinaryDriver<E1, E2> {
                 |source| BinaryDriverError::Engine { star: 1, source },
             )?;
         }
-        let do_rlof = self.controls.do_rlof;
+        let do_rlof = self.controls.do_rlof && !self.controls.ignore_rlof_flag;
         // Take full engine snapshots before the mass-transfer try loop so
         // repeating a step with a different trial `mdot` restores every piece
         // of stellar state bit for bit.
@@ -1650,6 +1749,7 @@ pub struct PointMassDriver<E: Extras> {
     species: Species,
     eq_initial_bh_mass_g: f64,
     donor_wind_cfg: Option<StarConfig>,
+    donor_other_wind: Option<OtherWindRule>,
 }
 
 impl<E: Extras> PointMassDriver<E> {
@@ -1720,6 +1820,7 @@ impl<E: Extras> PointMassDriver<E> {
             species,
             eq_initial_bh_mass_g,
             donor_wind_cfg: None,
+            donor_other_wind: None,
         })
     }
 
@@ -1732,12 +1833,30 @@ impl<E: Extras> PointMassDriver<E> {
         self
     }
 
+    /// Installs an optional `other_wind` hook for the donor star (`star1`).
+    #[must_use]
+    pub fn with_donor_other_wind(mut self, rule: OtherWindRule) -> Self {
+        self.donor_other_wind = Some(rule);
+        self
+    }
+
     fn eval_donor_wind_rate(&self) -> Result<f64, BinaryDriverError> {
         let Some(wcfg) = &self.donor_wind_cfg else {
             return Ok(0.0);
         };
-        let rate = wind_mass_rate(wcfg, self.star1.state(), &self.species)
-            .map_err(|source| BinaryDriverError::Report { star: 1, source })?;
+        let rate = if let Some(rule) = self.donor_other_wind.as_ref() {
+            wind_mass_rate_with_hook::<Exact>(
+                wcfg,
+                self.star1.state(),
+                &self.species,
+                None,
+                None,
+                Some(rule),
+            )
+        } else {
+            wind_mass_rate(wcfg, self.star1.state(), &self.species)
+        }
+        .map_err(|source| BinaryDriverError::Report { star: 1, source })?;
         Ok(rate.map_or(0.0, |r| r.mdot))
     }
 
@@ -1747,7 +1866,9 @@ impl<E: Extras> PointMassDriver<E> {
         mdot_wind: f64,
         dt_try: f64,
     ) -> Result<(), BinaryDriverError> {
-        if !self.controls.do_rlof && mdot_wind == 0.0 {
+        if (!self.controls.do_rlof || self.controls.ignore_rlof_flag)
+            && mdot_wind == 0.0
+        {
             return Ok(());
         }
         let total_mdot = combine_donor_mass_rate(mdot_rlof, mdot_wind);
@@ -1955,7 +2076,7 @@ impl<E: Extras> PointMassDriver<E> {
             };
 
         let donor_wind_rate = self.eval_donor_wind_rate()?;
-        let do_rlof = self.controls.do_rlof;
+        let do_rlof = self.controls.do_rlof && !self.controls.ignore_rlof_flag;
         let explicit_mdot_mode =
             do_rlof && self.controls.rlof.max_tries_to_achieve == 0;
         let step_snap = if do_rlof && !explicit_mdot_mode {
@@ -2318,6 +2439,61 @@ impl<E: Extras> PointMassDriver<E> {
     }
 }
 
+/// Specific angular momentum of accreted material (`binary_mdot.f90:950-986`,
+/// A.3.3 of de Mink et al. 2013), in CGS units.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AccretedMaterialJ {
+    /// `1` = direct impact (`r_accretor >= min_r`), `2` = disk
+    /// (`r_accretor < min_r`).
+    pub accretion_mode: u8,
+    /// Specific angular momentum `accreted_material_j` (`cm^2 s^-1`).
+    pub accreted_j: f64,
+    /// Ratio `accreted_j / sqrt(G * m_accretor * r_accretor)`.
+    pub acc_am_div_kep_am: f64,
+    /// Stream minimum-approach radius `r_min` (`cm`).
+    pub min_r: f64,
+}
+
+/// Evaluates MESA's `eval_accreted_material_j` (`binary_mdot.f90:950-986`,
+/// CGS units: `g`, `cm`).
+///
+/// # Errors
+/// Returns [`BinaryKernelError::InvalidInput`] if any input is non-finite or
+/// non-positive.
+pub fn eval_accreted_material_j(
+    m_donor: f64,
+    m_accretor: f64,
+    r_accretor: f64,
+    separation: f64,
+) -> Result<AccretedMaterialJ, BinaryKernelError> {
+    if !(m_donor.is_finite() && m_donor > 0.0) {
+        return Err(BinaryKernelError::InvalidInput("m_donor"));
+    }
+    if !(m_accretor.is_finite() && m_accretor > 0.0) {
+        return Err(BinaryKernelError::InvalidInput("m_accretor"));
+    }
+    if !(r_accretor.is_finite() && r_accretor > 0.0) {
+        return Err(BinaryKernelError::InvalidInput("r_accretor"));
+    }
+    if !(separation.is_finite() && separation > 0.0) {
+        return Err(BinaryKernelError::InvalidInput("separation"));
+    }
+    let qratio = (m_accretor / m_donor).clamp(0.0667, 15.0);
+    let min_r = 0.0425 * separation * (qratio + qratio * qratio).powf(0.25);
+    let j_kep = (STANDARD_CGRAV * m_accretor * r_accretor).sqrt();
+    let (accretion_mode, accreted_j) = if r_accretor < min_r {
+        (2, j_kep)
+    } else {
+        (1, (STANDARD_CGRAV * m_accretor * 1.7 * min_r).sqrt())
+    };
+    Ok(AccretedMaterialJ {
+        accretion_mode,
+        accreted_j,
+        acc_am_div_kep_am: accreted_j / j_kep,
+        min_r,
+    })
+}
+
 /// Combines donor RLOF mass-transfer rate and donor stellar wind rate
 /// (`g s^-1`) so setting a non-zero (even tiny) RLOF rate never overwrites
 /// the star's own wind.
@@ -2564,5 +2740,173 @@ mod wind_fed_tests {
             eval_jdot_ml(orbit, 3.0 * DAY_S, &rates).expect("eval_jdot_ml ok");
         assert!(jdot_ml < 0.0, "expected jdot_ml < 0, got {jdot_ml}");
         assert!(jdot_ml.abs() > 0.0);
+    }
+}
+
+#[cfg(test)]
+mod ignore_rlof_tests {
+    use super::{
+        advance_detached_orbit_step, BinaryControls, BinaryState,
+        DetachedOrbitInputs, DetachedOrbitStep,
+    };
+    use crate::orbit::{
+        eval_j_orb, eval_rl_relative_gap, eval_rlobe, BinaryOrbit,
+    };
+    use spyres_const::{MSUN, RSUN, SECYER};
+
+    fn overflowing_state_and_inputs() -> (BinaryState, DetachedOrbitInputs) {
+        let m = [20.0 * MSUN, 10.0 * MSUN];
+        let sep = 15.0 * RSUN;
+        let r = [10.0 * RSUN, 0.0]; // overflows Roche lobe
+        let rl = [eval_rlobe(m[0], m[1], sep).expect("rl1"), 1.0];
+        let gap = [eval_rl_relative_gap(r[0], rl[0], 0.0).expect("gap1"), -1.0];
+        assert!(gap[0] > 0.0, "test setup must overflow");
+        let j = eval_j_orb(BinaryOrbit {
+            m_donor: m[0],
+            m_accretor: m[1],
+            separation: sep,
+            eccentricity: 0.0,
+        })
+        .expect("j_orb");
+        let prev = BinaryState {
+            m,
+            r,
+            rl,
+            rl_relative_gap: gap,
+            separation: sep,
+            period: 2.0 * 86_400.0,
+            angular_momentum_j: j,
+            eccentricity: 0.0,
+            age: 0.0,
+            model_number: 1,
+            max_timestep_sec: -1.0,
+            jdot_gr: 0.0,
+            jdot_mb: 0.0,
+            jdot_ml: 0.0,
+            jdot_ls: 0.0,
+            jdot: 0.0,
+            using_jdot_mb: [false, false],
+            qconv_core: [0.3, 0.0],
+            qconv_env: [0.0, 0.0],
+            env_mass_msun: [14.0, 10.0],
+            mtransfer_rate: 0.0,
+            change_factor: 1.0,
+            dt_reason: None,
+        };
+        let inputs = DetachedOrbitInputs {
+            m_new: m,
+            r_new: r,
+            qconv_core: [0.3, 0.0],
+            qconv_env: [0.0, 0.0],
+            env_mass_msun: [14.0, 10.0],
+            dt: 1.0e2 * SECYER,
+        };
+        (prev, inputs)
+    }
+
+    #[test]
+    fn ignore_rlof_flag_suppresses_overflow_termination_and_false_terminates() {
+        let (prev, inputs) = overflowing_state_and_inputs();
+        let ctrl_ignore = BinaryControls {
+            do_rlof: true,
+            ignore_rlof_flag: true,
+            terminate_if_l2_overflow: true,
+            is_point_mass_companion: true,
+            ..BinaryControls::default()
+        };
+        let DetachedOrbitStep::Advanced(adv_ign) =
+            advance_detached_orbit_step(&prev, &inputs, &ctrl_ignore)
+                .expect("ignore step")
+        else {
+            panic!("expected Advanced");
+        };
+        assert_eq!(adv_ign.terminate, None);
+        assert_eq!(adv_ign.next.mtransfer_rate, 0.0);
+
+        let ctrl_active = BinaryControls {
+            do_rlof: false,
+            ignore_rlof_flag: false,
+            do_j_accretion: false,
+            terminate_if_l2_overflow: true,
+            is_point_mass_companion: true,
+            ..BinaryControls::default()
+        };
+        let DetachedOrbitStep::Advanced(adv_act) =
+            advance_detached_orbit_step(&prev, &inputs, &ctrl_active)
+                .expect("active step")
+        else {
+            panic!("expected Advanced");
+        };
+        assert!(
+            adv_act
+                .terminate
+                .as_deref()
+                .is_some_and(|s| s.contains("filled Roche lobe")),
+            "got {:?}",
+            adv_act.terminate
+        );
+    }
+}
+
+#[cfg(test)]
+mod do_j_accretion_tests {
+    use spyres_const::{MSUN, RSUN, STANDARD_CGRAV};
+
+    use super::{eval_accreted_material_j, BinaryControls};
+
+    #[test]
+    fn default_do_j_accretion_is_false() {
+        assert!(!BinaryControls::default().do_j_accretion);
+    }
+
+    #[test]
+    fn disk_and_direct_impact_match_de_mink_2013() {
+        let m_d = 10.0 * MSUN;
+        let m_a = 10.0 * MSUN;
+        let sep = 100.0 * RSUN;
+        let min_r_expected = 0.0425 * sep * 2.0_f64.powf(0.25);
+
+        // Disk mode: r_a < min_r -> Keplerian at r_a.
+        let r_disk = 0.5 * min_r_expected;
+        let disk = eval_accreted_material_j(m_d, m_a, r_disk, sep).unwrap();
+        assert_eq!(disk.accretion_mode, 2);
+        let j_kep = (STANDARD_CGRAV * m_a * r_disk).sqrt();
+        assert!((disk.accreted_j - j_kep).abs() / j_kep < 1e-14);
+        assert!((disk.acc_am_div_kep_am - 1.0).abs() < 1e-14);
+        assert!((disk.min_r - min_r_expected).abs() / min_r_expected < 1e-14);
+
+        // Direct-impact mode: r_a >= min_r -> sqrt(G M_a 1.7 min_r).
+        let r_imp = 2.0 * min_r_expected;
+        let imp = eval_accreted_material_j(m_d, m_a, r_imp, sep).unwrap();
+        assert_eq!(imp.accretion_mode, 1);
+        let j_imp = (STANDARD_CGRAV * m_a * 1.7 * min_r_expected).sqrt();
+        assert!((imp.accreted_j - j_imp).abs() / j_imp < 1e-14);
+        let ratio_exp = (1.7 * min_r_expected / r_imp).sqrt();
+        assert!((imp.acc_am_div_kep_am - ratio_exp).abs() / ratio_exp < 1e-14);
+    }
+
+    #[test]
+    fn qratio_clamps_and_invalid_inputs_error() {
+        let sep = 100.0 * RSUN;
+        let lo_raw =
+            eval_accreted_material_j(1000.0 * MSUN, 1.0 * MSUN, RSUN, sep)
+                .unwrap();
+        let lo_edge =
+            eval_accreted_material_j(1.0 * MSUN, 0.0667 * MSUN, RSUN, sep)
+                .unwrap();
+        assert!((lo_raw.min_r - lo_edge.min_r).abs() / lo_edge.min_r < 1e-14);
+
+        let hi_raw =
+            eval_accreted_material_j(1.0 * MSUN, 1000.0 * MSUN, RSUN, sep)
+                .unwrap();
+        let hi_edge =
+            eval_accreted_material_j(1.0 * MSUN, 15.0 * MSUN, RSUN, sep)
+                .unwrap();
+        assert!((hi_raw.min_r - hi_edge.min_r).abs() / hi_edge.min_r < 1e-14);
+
+        assert!(eval_accreted_material_j(0.0, MSUN, RSUN, sep).is_err());
+        assert!(eval_accreted_material_j(MSUN, -MSUN, RSUN, sep).is_err());
+        assert!(eval_accreted_material_j(MSUN, MSUN, f64::NAN, sep).is_err());
+        assert!(eval_accreted_material_j(MSUN, MSUN, RSUN, 0.0).is_err());
     }
 }

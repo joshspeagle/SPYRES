@@ -661,6 +661,9 @@ fn other_triggers(v: &dyn Values) -> Vec<String> {
         }
     }
     for hook in ["use_other_torque", "use_other_torque_implicit"] {
+        if hook == "use_other_torque" && v.declared_other_torque() {
+            continue;
+        }
         if flag(v, hook) {
             on.push(format!(
                 "{hook}, a torque hook, which acts only with rotation \
@@ -672,6 +675,11 @@ fn other_triggers(v: &dyn Values) -> Vec<String> {
         match super::extras::mentions(dir, EXTRAS_CALLS) {
             Ok(calls) => {
                 for call in calls {
+                    if call.split_whitespace().next() == Some("other_torque")
+                        && v.declared_other_torque()
+                    {
+                        continue;
+                    }
                     on.push(format!("the case's extras call {call}"));
                 }
             }

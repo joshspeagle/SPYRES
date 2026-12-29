@@ -17,7 +17,8 @@ use spyres_next_engine::error::{EngineError, SolveError};
 use spyres_next_engine::state::State;
 use spyres_next_num::MathPolicy;
 
-use crate::omega_mix::{mix_omega_following, sigmas};
+use crate::hooks::{check_other_torque, OtherTorqueRule, OtherTorqueView};
+use crate::omega_mix::{dm_bar, mix_omega_with_torque, sigmas};
 use crate::rotation::{
     enclosed_masses, total_angular_momentum, RotationInfo, StructureRotation,
 };
@@ -73,6 +74,23 @@ pub fn solve_omega_mix_following<P: MathPolicy>(
     dt_total: f64,
     follow: Option<&FollowKit>,
 ) -> Result<(JTotals, Option<StEnd>), String> {
+    solve_omega_mix_with_torque::<P>(state, rot, p, dt_total, follow, None)
+}
+
+/// [`solve_omega_mix_following`], with optional explicit `other_torque` hook
+/// (`solve_omega_mix.f90:82-89`). When `torque` is `None`, behavior is
+/// bit-for-bit identical to [`solve_omega_mix_following`].
+///
+/// # Errors
+/// As [`solve_omega_mix_following`], and any error from `torque`.
+pub fn solve_omega_mix_with_torque<P: MathPolicy>(
+    state: &mut State,
+    rot: &StructureRotation,
+    p: &RotationProducts,
+    dt_total: f64,
+    follow: Option<&FollowKit>,
+    torque: Option<&OtherTorqueRule>,
+) -> Result<(JTotals, Option<StEnd>), String> {
     let nz = state.n_zones();
     let j_rot = state
         .j_rot
@@ -97,6 +115,20 @@ pub fn solve_omega_mix_following<P: MathPolicy>(
         crate::consts::G,
         &rot.controls,
     );
+    let extra_jdot = if let Some(rule) = torque {
+        let dmb = dm_bar(&state.dm);
+        let view = OtherTorqueView {
+            state,
+            omega: &info.omega,
+            i_rot: &info.i_rot,
+            j_rot,
+            dm_bar: &dmb,
+            dt_total,
+        };
+        Some(check_other_torque(rule, &view)?)
+    } else {
+        None
+    };
     let (sig_omega, sig_j) = sigmas(
         &r,
         &rho,
@@ -122,23 +154,25 @@ pub fn solve_omega_mix_following<P: MathPolicy>(
             st_now = (c.d_st, c.nu_st);
             Ok(sg)
         };
-        mix_omega_following(
+        mix_omega_with_torque(
             &info.omega,
             &info.i_rot,
             &state.dm,
             &sig_omega,
             &sig_j,
             dt_total,
+            extra_jdot.as_deref(),
             Some(&mut recalc),
         )?
     } else {
-        mix_omega_following(
+        mix_omega_with_torque(
             &info.omega,
             &info.i_rot,
             &state.dm,
             &sig_omega,
             &sig_j,
             dt_total,
+            extra_jdot.as_deref(),
             None,
         )?
     };

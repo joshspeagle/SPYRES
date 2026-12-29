@@ -1566,6 +1566,15 @@ pub fn run_with(
                 );
                 hooks = f(&name, &read.report)?;
                 if let Some(h) = &hooks {
+                    if crate::intake::decl_handles_other_torque(h.declaration())
+                    {
+                        read = crate::intake::CaseConfig::read_with_torque(
+                            Path::new(header),
+                            &spyres_utils::resolve_mesa_test_inputs_dir(),
+                            tdc,
+                            true,
+                        )?;
+                    }
                     read.apply_declaration(h.declaration())?;
                     if h.other_overshooting_scheme().is_some() {
                         read.accept_other_overshoot(

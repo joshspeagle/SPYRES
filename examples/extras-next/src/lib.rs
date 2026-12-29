@@ -31,6 +31,7 @@ mod rsp_crossing;
 mod rsp_gyre;
 mod stops;
 mod t_tau_gradr;
+mod w2_hooks;
 mod xtra_coeff_os;
 
 use std::fmt::Write as _;
@@ -70,6 +71,10 @@ pub use stops::{
     WdAicCentre,
 };
 pub use t_tau_gradr::TTauGradr;
+pub use w2_hooks::{
+    eval_brott_wind, eval_magnetic_braking_torque, BrottWind, JdotLsCheck,
+    MagneticBraking,
+};
 pub use xtra_coeff_os::{OneSolarPreMsToWd, XtraCoeffOs};
 
 /// The values of the case's `x_*ctrl` entries that hooks read, by intake
@@ -134,6 +139,15 @@ pub fn hooks_for(
     if case == "conserve_angular_momentum" {
         return Ok(Some(Box::new(ConserveAngularMomentum::default())));
     }
+    if case == "magnetic_braking" {
+        return Ok(Some(Box::new(MagneticBraking::from_values(values)?)));
+    }
+    if case == "double_bh" {
+        return Ok(Some(Box::new(BrottWind::default())));
+    }
+    if case == "jdot_ls_check" {
+        return Ok(Some(Box::new(JdotLsCheck)));
+    }
     if case == "diffusion_smoothness" {
         return Ok(Some(Box::new(DiffusionSmoothness::from_values(values)?)));
     }
@@ -156,7 +170,7 @@ pub fn hooks_for(
 }
 
 /// The cases with hooks that run, by test-suite directory name.
-pub const HOOKED: [&str; 42] = [
+pub const HOOKED: [&str; 45] = [
     "1M_pre_ms_to_wd",
     "c13_pocket",
     "extended_convective_penetration",
@@ -199,6 +213,9 @@ pub const HOOKED: [&str; 42] = [
     "gyre_in_mesa_rsg",
     "gyre_in_mesa_spb",
     "gyre_in_mesa_wd",
+    "magnetic_braking",
+    "double_bh",
+    "jdot_ls_check",
 ];
 
 struct Unset;

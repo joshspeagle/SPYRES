@@ -17,7 +17,12 @@ fn inputs() -> PathBuf {
 }
 
 fn case_dir(case: &str) -> PathBuf {
-    inputs().join("star/test_suite").join(case)
+    let star = inputs().join("star/test_suite").join(case);
+    if star.is_dir() {
+        star
+    } else {
+        inputs().join("binary/test_suite").join(case)
+    }
 }
 
 /// Every declared case with its declaration, the stop hooks included.
@@ -189,8 +194,10 @@ fn every_entry_any_inlist_sets_is_declared() {
                         | "carbon_kh"
                         | "check_redo"
                         | "conserve_angular_momentum"
+                        | "double_bh"
                         | "high_rot_darkening"
                         | "hot_cool_wind"
+                        | "jdot_ls_check"
                         | "low_z"
                         | "make_o_ne_wd"
                         | "make_sdb"
@@ -369,8 +376,9 @@ fn every_other_switch_the_case_turns_on_is_declared_as_its_extras_point_it() {
     // `1M_pre_ms_to_wd` (`use_other_mesh_delta_coeff_factor`),
     // `12M_pre_ms_to_core_collapse` and `20M_pre_ms_to_core_collapse`
     // (`use_other_alpha_mlt`), `ns_he`, `ns_c` and `ns_h`
-    // (`use_other_cgrav`), plus the `rsp_*` hooks.
-    assert_eq!(hooked, 11);
+    // (`use_other_cgrav`), `magnetic_braking`, `double_bh` and
+    // `jdot_ls_check` (`w2_hooks`), plus the `rsp_*` hooks.
+    assert_eq!(hooked, 14);
     // The scan finds a pointer where upstream has one.
     let text = std::fs::read_to_string(
         case_dir("12M_pre_ms_to_core_collapse").join("src/run_star_extras.f90"),
@@ -394,6 +402,8 @@ fn every_readable_part_has_no_refused_x_entry_after_its_declaration() {
                 let s = n.to_string_lossy();
                 s.ends_with("_header")
                     || (case == "check_redo" && s == "inlist")
+                    || (matches!(case, "double_bh" | "jdot_ls_check")
+                        && (s == "inlist1" || s == "inlist2"))
             });
             if !is_header {
                 continue;
@@ -445,11 +455,15 @@ fn every_readable_part_has_no_refused_x_entry_after_its_declaration() {
                     }
                 }
             }
-            assert!(c
-                .report
-                .lines
-                .iter()
-                .any(|l| matches!(l.class, Class::OutputMissing(_))));
+            // `binary/test_suite/{double_bh,jdot_ls_check}` star extras do
+            // not include `test_suite_extras.inc` (`testhub.yml`).
+            if !matches!(case, "double_bh" | "jdot_ls_check") {
+                assert!(c
+                    .report
+                    .lines
+                    .iter()
+                    .any(|l| matches!(l.class, Class::OutputMissing(_))));
+            }
             // The extras gate takes the declaration.
             assert!(!c.report.refused_keys().contains("run_star_extras"));
             checked += 1;
