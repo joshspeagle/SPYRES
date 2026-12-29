@@ -96,6 +96,9 @@ pub enum Class {
     /// ([`spyres_next_star::hooks::Declaration`]). The run starts, with
     /// outputs missing.
     OutputMissing(String),
+    /// Replaced by a named departure (for example the core edge replacing
+    /// a predictive-mixing set at a hydrogen core).
+    Replaced(String),
     /// The case asks for what the engine does not do. `key` is the
     /// control whose full name allows it.
     Refused {
@@ -117,6 +120,7 @@ impl Class {
             Self::NotLookedAt => "not looked at yet",
             Self::NotReached { .. } => "not reached",
             Self::OutputMissing(_) => "output missing",
+            Self::Replaced(_) => "replaced",
             Self::Refused { .. } => "refused",
         }
     }
@@ -128,6 +132,7 @@ impl Class {
             | Self::Borrowed(s)
             | Self::Shortcut(s)
             | Self::OutputMissing(s)
+            | Self::Replaced(s)
             | Self::InertByCase(s) => s.clone(),
             Self::Inert(s) | Self::AtDefault(s) => (*s).to_owned(),
             Self::NotLookedAt => {
@@ -264,6 +269,15 @@ impl Report {
         if names.is_empty() {
             return None;
         }
+        let reason = format!(
+            "replaced by a named departure (core edge) {WHERE}; without \
+             effect there"
+        );
+        for l in &mut self.lines {
+            if names.contains(&l.name) {
+                l.class = Class::Replaced(reason.clone());
+            }
+        }
         Some(format!(
             "core edge replaces predictive mixing {WHERE}; without effect \
              there: {}",
@@ -330,6 +344,7 @@ impl Report {
                 l.class,
                 Class::Refused { .. }
                     | Class::Shortcut(_)
+                    | Class::Replaced(_)
                     | Class::OutputMissing(_)
             ) || l.source != "default";
             if show {

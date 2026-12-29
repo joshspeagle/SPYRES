@@ -4166,7 +4166,8 @@ fn the_run_record_names_the_predictive_controls_the_core_edge_replaces() {
     for n in ["predictive_mix(1)", "predictive_superad_thresh(1)"] {
         assert!(note.contains(n), "{note}");
         let l = c.report.lines.iter().find(|l| l.name == n).unwrap();
-        assert!(matches!(l.class, Class::Honoured(_)), "{l:?}");
+        assert!(matches!(l.class, Class::Replaced(_)), "{l:?}");
+        assert_eq!(l.label(), "replaced");
     }
     assert!(!note.contains("(2)"), "{note}");
     let l = c
@@ -4203,6 +4204,7 @@ fn core_edge_replaces_handles_fortran_logical_variants_and_last_value_wins() {
     let note = r.core_edge_replaces(&[0]).expect("slot 2 replaced");
     assert!(!note.contains("(1)"), "{note}");
     assert!(note.contains("predictive_mix(2)"), "{note}");
-    assert!(matches!(r.lines[2].class, Class::Honoured(_)));
+    assert!(matches!(r.lines[2].class, Class::Replaced(_)));
+    assert_eq!(r.lines[2].label(), "replaced");
     assert!(matches!(r.lines[1].class, Class::Honoured(_)));
 }

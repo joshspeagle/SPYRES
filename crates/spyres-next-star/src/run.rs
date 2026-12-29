@@ -4006,6 +4006,9 @@ pub(crate) fn evolve_core(
     let mut mstar_dot_now = 0.0_f64;
     loop {
         let cfg = extended.as_ref().unwrap_or(cfg);
+        let ledd_next_before = ledd_next;
+        let first_on_new_net_before = first_on_new_net;
+        let redos_before = redos;
         let rotating =
             cfg.rotation_run.is_some() && engine.state().j_rot.is_some();
         if cfg.has_active_winds() && rotating {
@@ -4081,6 +4084,7 @@ pub(crate) fn evolve_core(
         }
         let hooks_redo = hooks.as_deref().is_some_and(|h| h.redoes());
         let mstar_dot_old_before = mstar_dot_old;
+        // External `StarHooks` state is not snapshotted by `Engine::snapshot`.
         let energy_snap = (cfg.energy_check
             && cfg.mesa_limits
             && !relax
@@ -4201,12 +4205,18 @@ pub(crate) fn evolve_core(
                 s.reason
             }
         });
+        let remap_step =
+            if mesh.generation.load(Ordering::Acquire) == generation {
+                None
+            } else {
+                mesh.remap.as_ref().and_then(|r| r.lock().ok()?.take())
+            };
         let start = if mesh.generation.load(Ordering::Acquire) == generation {
             Start::Same(&prev)
         } else {
             Start::Remeshed {
                 old: &prev,
-                record: mesh.remap.as_ref().and_then(|r| r.lock().ok()?.take()),
+                record: remap_step.clone(),
             }
         };
         let split = accepted_split(
@@ -4322,6 +4332,35 @@ pub(crate) fn evolve_core(
                             engine.restore(&snap)?;
                             kept = None;
                             mstar_dot_old = mstar_dot_old_before;
+                            ledd_next = ledd_next_before;
+                            first_on_new_net = first_on_new_net_before;
+                            redos = redos_before;
+                            if let (Some(slot), Some(b)) =
+                                (&mesh.burn, rec.burn_scheme)
+                            {
+                                if let Ok(mut g) = slot.lock() {
+                                    *g = Some(b);
+                                }
+                            }
+                            if let (Some(slot), Some(em)) =
+                                (&mesh.eps_mdot, eps_mdot_step)
+                            {
+                                if let Ok(mut g) = slot.lock() {
+                                    *g = Some(em);
+                                }
+                            }
+                            if let (Some(slot), Some(rm)) =
+                                (&mesh.remap, remap_step)
+                            {
+                                if let Ok(mut g) = slot.lock() {
+                                    *g = Some(rm);
+                                }
+                            }
+                            if let (Some(l), Some((_, lost, _))) =
+                                (&mesh.j_ledger, rec.angular_momentum)
+                            {
+                                l.restore_step(lost);
+                            }
                             energy_limit_retries += 1;
                             run_retries += 1;
                             if let Some(max) = cfg
