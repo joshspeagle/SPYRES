@@ -1,0 +1,899 @@
+group	name	domain	status	case_for_change_test	n_steps	cannot_matter_reason	last_verdict
+controls	accrete_given_mass_fractions	mass_loss_winds	wave2_planned	timing	5	-	-
+controls	accrete_same_as_surface	mass_loss_winds	wave2_planned	timing	5	-	-
+controls	accretion_dump_missing_metals_into_heaviest	pending_wave2	pending_wave2	-	0	-	-
+controls	accretion_h1	mass_loss_winds	wave2_planned	timing	5	-	-
+controls	accretion_h2	mass_loss_winds	wave2_planned	timing	5	-	-
+controls	accretion_he3	mass_loss_winds	wave2_planned	timing	5	-	-
+controls	accretion_he4	mass_loss_winds	wave2_planned	timing	5	-	-
+controls	accretion_species_id	mass_loss_winds	wave2_planned	timing	5	-	-
+controls	accretion_species_xa	mass_loss_winds	wave2_planned	timing	5	-	-
+controls	accretion_zfracs	mass_loss_winds	wave2_planned	timing	5	-	-
+controls	adjust_j_fraction	pending_wave2	pending_wave2	-	0	-	-
+controls	adjust_j_q_hard_limit	pending_wave2	pending_wave2	-	0	-	-
+controls	adjust_j_q_limit	pending_wave2	pending_wave2	-	0	-	-
+controls	adjust_tau_factor_to_surf_density	pending_wave2	pending_wave2	-	0	-	-
+controls	alpha_semiconvection	pending_wave2	pending_wave2	-	0	-	-
+controls	alt_scale_height_flag	enforced_invariant	cannot_matter	-	0	crates/spyres-next-lab/src/intake/table.rs:4450 intake refuses .false.; MLT caps H_P	CANNOT_MATTER_BY_CODE
+controls	am_d_mix_factor	rotation	wave2_planned	15M_dynamo	5	-	-
+controls	am_gradmu_factor	rotation	wave2_planned	15M_dynamo	5	-	-
+controls	am_nu_dsi_factor	pending_wave2	pending_wave2	-	0	-	-
+controls	am_nu_es_factor	pending_wave2	pending_wave2	-	0	-	-
+controls	am_nu_factor	pending_wave2	pending_wave2	-	0	-	-
+controls	am_nu_gsf_factor	pending_wave2	pending_wave2	-	0	-	-
+controls	am_nu_j_non_rot_factor	pending_wave2	pending_wave2	-	0	-	-
+controls	am_nu_j_rot_factor	pending_wave2	pending_wave2	-	0	-	-
+controls	am_nu_non_rotation_factor	pending_wave2	pending_wave2	-	0	-	-
+controls	am_nu_omega_non_rot_factor	pending_wave2	pending_wave2	-	0	-	-
+controls	am_nu_omega_rot_factor	pending_wave2	pending_wave2	-	0	-	-
+controls	am_nu_sh_factor	rotation	wave2_planned	15M_dynamo	5	-	-
+controls	am_nu_ssi_factor	pending_wave2	pending_wave2	-	0	-	-
+controls	am_nu_st_factor	rotation	wave2_planned	15M_dynamo	5	-	-
+controls	am_nu_visc_factor	rotation	wave2_planned	15M_dynamo	5	-	-
+controls	angular_momentum_error_retry	rotation	wave2_planned	15M_dynamo	5	-	-
+controls	angular_momentum_error_warn	rotation	wave2_planned	15M_dynamo	5	-	-
+controls	atm_irradiated_errtol	pending_wave2	pending_wave2	-	0	-	-
+controls	atm_irradiated_kap_v	eos_kap_atm	wave2_planned	timing	5	-	-
+controls	atm_irradiated_kap_v_div_kap_th	pending_wave2	pending_wave2	-	0	-	-
+controls	atm_irradiated_max_iters	pending_wave2	pending_wave2	-	0	-	-
+controls	atm_irradiated_opacity	pending_wave2	pending_wave2	-	0	-	-
+controls	atm_irradiated_p_surf	eos_kap_atm	wave2_planned	timing	5	-	-
+controls	atm_irradiated_t_eq	eos_kap_atm	wave2_planned	timing	5	-	-
+controls	atm_off_table_option	atm_surface	passed	timing (WD_tau_25)	5	-	PASS
+controls	atm_option	atm_surface	passed	timing	5	-	PASS
+controls	atm_t_tau_errtol	pending_wave2	pending_wave2	-	0	-	-
+controls	atm_t_tau_max_iters	eos_kap_atm	cannot_matter	-	0	crates/spyres-next-lab/src/intake/table.rs:1568 not stored on Surface::TTau	-
+controls	atm_t_tau_max_steps	pending_wave2	pending_wave2	-	0	-	-
+controls	atm_t_tau_opacity	atm_surface	passed	timing	5	-	PASS
+controls	atm_t_tau_relation	atm_surface	passed	timing	5	-	PASS
+controls	atm_table	atm_surface	passed	timing	5	-	PASS
+controls	base_for_adjust_tau_factor_to_surf_density	pending_wave2	pending_wave2	-	0	-	-
+controls	bjorklund_scaling_factor	pending_wave2	pending_wave2	-	0	-	-
+controls	blocker_scaling_factor	pending_wave2	pending_wave2	-	0	-	-
+controls	burn_steps_hard_limit	net_burn	wave2_planned	timing	5	-	-
+controls	burn_steps_limit	net_burn	wave2_planned	timing	5	-	-
+controls	calculate_brunt_b	mixing_overshoot	cannot_matter	-	0	crates/spyres-next-lab/src/intake/silent.rs:40 intake-only toggle; no StarConfig field	-
+controls	calculate_brunt_n2	mixing_overshoot	cannot_matter	-	0	crates/spyres-next-lab/src/intake/silent.rs:41 intake-only toggle; no StarConfig field	-
+controls	cgs_thermal_diffusion_eta_full_off	pending_wave2	pending_wave2	-	0	-	-
+controls	cgs_thermal_diffusion_eta_full_on	pending_wave2	pending_wave2	-	0	-	-
+controls	clip_d_limit	binary_rsp_other	wave2_planned	timing	5	-	-
+controls	co_core_boundary_he4_fraction	binary_rsp_other	wave2_planned	timing	5	-	-
+controls	column_depth_for_irradiation	binary_rsp_other	wave2_planned	timing	5	-	-
+controls	conv_core_gap_dq_limit	mixing_overshoot	wave2_planned	16M_predictive_mix	5	-	-
+controls	conv_premix_avoid_increase	pending_wave2	pending_wave2	-	0	-	-
+controls	conv_premix_fix_pgas	pending_wave2	pending_wave2	-	0	-	-
+controls	conv_premix_time_factor	pending_wave2	pending_wave2	-	0	-	-
+controls	convective_bdy_dq_limit	pending_wave2	pending_wave2	-	0	-	-
+controls	convective_bdy_min_dt_yrs	pending_wave2	pending_wave2	-	0	-	-
+controls	convective_bdy_weight	mixing_overshoot	wave2_planned	16M_predictive_mix	5	-	-
+controls	cool_wind_agb_scheme	winds	passed	c13_pocket_agb	5	-	PASS
+controls	cool_wind_full_on_t	mass_loss_winds	wave2_planned	timing	5	-	-
+controls	cool_wind_rgb_scheme	winds	passed	timing	5	-	PASS
+controls	corr_coeff_limit	timestep_solver	cannot_matter	-	0	crates/spyres-next-lab/src/intake/table.rs:5161 default-only guard; hardcoded XaLimits::default()	-
+controls	d_dsi_factor	rotation	wave2_planned	15M_dynamo	5	-	-
+controls	d_es_factor	rotation	wave2_planned	15M_dynamo	5	-	-
+controls	d_gsf_factor	rotation	wave2_planned	15M_dynamo	5	-	-
+controls	d_mix_ignore_diffusion	diffusion	wave2_planned	wd_diffusion	5	-	-
+controls	d_mix_rotation_max_logt_full_on	pending_wave2	pending_wave2	-	0	-	-
+controls	d_mix_rotation_min_logt_full_off	pending_wave2	pending_wave2	-	0	-	-
+controls	d_mix_rotation_min_tau_full_off	pending_wave2	pending_wave2	-	0	-	-
+controls	d_mix_rotation_min_tau_full_on	pending_wave2	pending_wave2	-	0	-	-
+controls	d_omega_mixing_across_convection_boundary	rotation	wave2_planned	15M_dynamo	5	-	-
+controls	d_omega_mixing_rate	rotation	wave2_planned	15M_dynamo	5	-	-
+controls	d_sh_factor	rotation	wave2_planned	15M_dynamo	5	-	-
+controls	d_ssi_factor	rotation	wave2_planned	15M_dynamo	5	-	-
+controls	d_st_factor	rotation	wave2_planned	15M_dynamo	5	-	-
+controls	d_visc_factor	binary_rsp_other	wave2_planned	timing	5	-	-
+controls	de_jager_scaling_factor	pending_wave2	pending_wave2	-	0	-	-
+controls	delta_dx_div_x_cntr_hard_limit	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_dx_div_x_cntr_limit	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_dx_div_x_cntr_max	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_dx_div_x_cntr_min	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_dx_div_x_drop_only	pending_wave2	pending_wave2	-	0	-	-
+controls	delta_hr_ds_l	pending_wave2	pending_wave2	-	0	-	-
+controls	delta_hr_ds_teff	pending_wave2	pending_wave2	-	0	-	-
+controls	delta_hr_hard_limit	pending_wave2	pending_wave2	-	0	-	-
+controls	delta_hr_limit	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_lg_star_mass_hard_limit	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_lg_star_mass_limit	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_lg_xc_cntr_hard_limit	pending_wave2	pending_wave2	-	0	-	-
+controls	delta_lg_xc_cntr_limit	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_lg_xc_cntr_max	pending_wave2	pending_wave2	-	0	-	-
+controls	delta_lg_xc_cntr_min	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_lg_xc_drop_only	pending_wave2	pending_wave2	-	0	-	-
+controls	delta_lg_xh_cntr_hard_limit	pending_wave2	pending_wave2	-	0	-	-
+controls	delta_lg_xh_cntr_limit	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_lg_xh_cntr_max	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_lg_xh_cntr_min	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_lg_xh_drop_only	pending_wave2	pending_wave2	-	0	-	-
+controls	delta_lg_xhe_cntr_hard_limit	pending_wave2	pending_wave2	-	0	-	-
+controls	delta_lg_xhe_cntr_limit	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_lg_xhe_cntr_max	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_lg_xhe_cntr_min	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_lg_xhe_drop_only	pending_wave2	pending_wave2	-	0	-	-
+controls	delta_lg_xne_cntr_hard_limit	pending_wave2	pending_wave2	-	0	-	-
+controls	delta_lg_xne_cntr_limit	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_lg_xne_cntr_max	pending_wave2	pending_wave2	-	0	-	-
+controls	delta_lg_xne_cntr_min	pending_wave2	pending_wave2	-	0	-	-
+controls	delta_lg_xne_drop_only	pending_wave2	pending_wave2	-	0	-	-
+controls	delta_lg_xo_cntr_hard_limit	pending_wave2	pending_wave2	-	0	-	-
+controls	delta_lg_xo_cntr_limit	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_lg_xo_cntr_max	pending_wave2	pending_wave2	-	0	-	-
+controls	delta_lg_xo_cntr_min	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_lg_xo_drop_only	pending_wave2	pending_wave2	-	0	-	-
+controls	delta_lg_xsi_cntr_hard_limit	pending_wave2	pending_wave2	-	0	-	-
+controls	delta_lg_xsi_cntr_limit	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_lg_xsi_cntr_max	pending_wave2	pending_wave2	-	0	-	-
+controls	delta_lg_xsi_cntr_min	pending_wave2	pending_wave2	-	0	-	-
+controls	delta_lg_xsi_drop_only	pending_wave2	pending_wave2	-	0	-	-
+controls	delta_lge_hard_limit	pending_wave2	pending_wave2	-	0	-	-
+controls	delta_lge_limit	pending_wave2	pending_wave2	-	0	-	-
+controls	delta_lge_limit_min_lge	pending_wave2	pending_wave2	-	0	-	-
+controls	delta_lgl_h_hard_limit	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_lgl_h_limit	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_lgl_hard_limit	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_lgl_he_hard_limit	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_lgl_he_limit	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_lgl_limit	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_lgl_limit_l_min	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_lgl_nuc_at_high_t_hard_limit	net_burn	wave2_planned	timing	5	-	-
+controls	delta_lgl_nuc_at_high_t_limit	net_burn	wave2_planned	timing	5	-	-
+controls	delta_lgl_nuc_at_high_t_limit_lgt_min	net_burn	wave2_planned	timing	5	-	-
+controls	delta_lgl_nuc_cat_hard_limit	pending_wave2	pending_wave2	-	0	-	-
+controls	delta_lgl_nuc_cat_limit	pending_wave2	pending_wave2	-	0	-	-
+controls	delta_lgl_nuc_hard_limit	net_burn	wave2_planned	timing	5	-	-
+controls	delta_lgl_nuc_limit	net_burn	wave2_planned	timing	5	-	-
+controls	delta_lgl_power_photo_hard_limit	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_lgl_power_photo_limit	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_lgl_z_hard_limit	pending_wave2	pending_wave2	-	0	-	-
+controls	delta_lgl_z_limit	pending_wave2	pending_wave2	-	0	-	-
+controls	delta_lgp_cntr_hard_limit	pending_wave2	pending_wave2	-	0	-	-
+controls	delta_lgp_cntr_limit	timestep_solver	cannot_matter	-	0	crates/spyres-next-star/src/mesa_limits/controls.rs:591 OFF_RULES; refused if enabled	-
+controls	delta_lgp_hard_limit	pending_wave2	pending_wave2	-	0	-	-
+controls	delta_lgp_limit	pending_wave2	pending_wave2	-	0	-	-
+controls	delta_lgp_limit_min_lgp	pending_wave2	pending_wave2	-	0	-	-
+controls	delta_lgr_hard_limit	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_lgr_limit	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_lgr_limit_min_lgr	pending_wave2	pending_wave2	-	0	-	-
+controls	delta_lgrho_cntr_hard_limit	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_lgrho_cntr_limit	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_lgrho_hard_limit	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_lgrho_limit	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_lgrho_limit_min_lgrho	pending_wave2	pending_wave2	-	0	-	-
+controls	delta_lgt_cntr_hard_limit	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_lgt_cntr_limit	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_lgt_cntr_limit_only_after_near_zams	start_relax	wave2_planned	timing	5	-	-
+controls	delta_lgt_hard_limit	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_lgt_limit	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_lgt_limit_min_lgt	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_lgt_max_at_high_t_hard_limit	pending_wave2	pending_wave2	-	0	-	-
+controls	delta_lgt_max_at_high_t_limit	pending_wave2	pending_wave2	-	0	-	-
+controls	delta_lgt_max_at_high_t_limit_lgt_min	pending_wave2	pending_wave2	-	0	-	-
+controls	delta_lgt_max_hard_limit	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_lgt_max_limit	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_lgt_max_limit_lgt_min	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_lgt_max_limit_only_after_near_zams	start_relax	wave2_planned	timing	5	-	-
+controls	delta_lgteff_hard_limit	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_lgteff_limit	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_log_eps_nuc_hard_limit	pending_wave2	pending_wave2	-	0	-	-
+controls	delta_log_eps_nuc_limit	net_burn	wave2_planned	timing	5	-	-
+controls	delta_m_lower_for_sig_min_factor	pending_wave2	pending_wave2	-	0	-	-
+controls	delta_m_upper_for_sig_min_factor	pending_wave2	pending_wave2	-	0	-	-
+controls	delta_mdot_atol	mass_loss_winds	wave2_planned	timing	5	-	-
+controls	delta_mdot_hard_limit	mass_loss_winds	wave2_planned	timing	5	-	-
+controls	delta_mdot_limit	mass_loss_winds	wave2_planned	timing	5	-	-
+controls	delta_mdot_rtol	mass_loss_winds	wave2_planned	timing	5	-	-
+controls	delta_xc_cntr_hard_limit	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_xc_cntr_limit	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_xc_drop_only	pending_wave2	pending_wave2	-	0	-	-
+controls	delta_xh_cntr_hard_limit	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_xh_cntr_limit	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_xh_drop_only	pending_wave2	pending_wave2	-	0	-	-
+controls	delta_xhe_cntr_hard_limit	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_xhe_cntr_limit	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_xhe_drop_only	pending_wave2	pending_wave2	-	0	-	-
+controls	delta_xne_cntr_hard_limit	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_xne_cntr_limit	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_xne_drop_only	pending_wave2	pending_wave2	-	0	-	-
+controls	delta_xo_cntr_hard_limit	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_xo_cntr_limit	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_xo_drop_only	pending_wave2	pending_wave2	-	0	-	-
+controls	delta_xsi_cntr_hard_limit	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_xsi_cntr_limit	timestep_solver	wave2_planned	timing	5	-	-
+controls	delta_xsi_drop_only	pending_wave2	pending_wave2	-	0	-	-
+controls	delta_ye_hight_hard_limit	pending_wave2	pending_wave2	-	0	-	-
+controls	delta_ye_hight_limit	timestep_solver	wave2_planned	timing	5	-	-
+controls	diffusion_ad_boost_factor	diffusion	cannot_matter	-	0	crates/spyres-next-lab/src/intake/table.rs:2978 no radiative levitation	-
+controls	diffusion_ad_dm_full_off	diffusion	cannot_matter	-	0	crates/spyres-next-lab/src/intake/table.rs:2978 no radiative levitation	-
+controls	diffusion_ad_dm_full_on	diffusion	cannot_matter	-	0	crates/spyres-next-lab/src/intake/table.rs:2978 no radiative levitation	-
+controls	diffusion_calculates_ionization	diffusion	wave2_planned	wd_diffusion	5	-	-
+controls	diffusion_class_a_max	diffusion	wave2_planned	wd_diffusion	5	-	-
+controls	diffusion_class_factor	pending_wave2	pending_wave2	-	0	-	-
+controls	diffusion_class_representative	diffusion	wave2_planned	wd_diffusion	5	-	-
+controls	diffusion_dt_limit	diffusion	wave2_planned	wd_diffusion	5	-	-
+controls	diffusion_gamma_full_off	pending_wave2	pending_wave2	-	0	-	-
+controls	diffusion_gamma_full_on	pending_wave2	pending_wave2	-	0	-	-
+controls	diffusion_gt_factor	pending_wave2	pending_wave2	-	0	-	-
+controls	diffusion_iters_hard_limit	diffusion	wave2_planned	wd_diffusion	5	-	-
+controls	diffusion_iters_limit	diffusion	wave2_planned	wd_diffusion	5	-	-
+controls	diffusion_max_t_for_radaccel	diffusion	cannot_matter	-	0	crates/spyres-next-lab/src/intake/table.rs:2966 default-only guard; no radaccel	-
+controls	diffusion_min_dq_at_surface	diffusion	wave2_planned	wd_diffusion	5	-	-
+controls	diffusion_min_dq_ratio_at_surface	diffusion	wave2_planned	wd_diffusion	5	-	-
+controls	diffusion_min_t_at_surface	diffusion	wave2_planned	wd_diffusion	5	-	-
+controls	diffusion_nsmooth_typical_charge	diffusion	wave2_planned	wd_diffusion	5	-	-
+controls	diffusion_num_classes	diffusion	wave2_planned	wd_diffusion	5	-	-
+controls	diffusion_sig_factor	pending_wave2	pending_wave2	-	0	-	-
+controls	diffusion_steps_hard_limit	diffusion	wave2_planned	wd_diffusion	5	-	-
+controls	diffusion_steps_limit	diffusion	wave2_planned	wd_diffusion	5	-	-
+controls	diffusion_t_full_off	diffusion	wave2_planned	wd_diffusion	5	-	-
+controls	diffusion_t_full_on	diffusion	wave2_planned	wd_diffusion	5	-	-
+controls	diffusion_upwind_abs_v_limit	mass_loss_winds	cannot_matter	-	0	crates/spyres-next-lab/src/intake/table.rs:2981 default-only guard; no FaceControls field	-
+controls	diffusion_use_caplan	pending_wave2	pending_wave2	-	0	-	-
+controls	diffusion_use_cgs_solver	diffusion	wave2_planned	wd_diffusion	5	-	-
+controls	diffusion_use_full_net	diffusion	wave2_planned	wd_diffusion	5	-	-
+controls	diffusion_use_iben_macdonald	diffusion	wave2_planned	wd_diffusion	5	-	-
+controls	diffusion_use_paquette	pending_wave2	pending_wave2	-	0	-	-
+controls	diffusion_v_max	diffusion	wave2_planned	wd_diffusion	5	-	-
+controls	diffusion_vlimit	diffusion	wave2_planned	wd_diffusion	5	-	-
+controls	diffusion_vlimit_dm_full_off	diffusion	wave2_planned	wd_diffusion	5	-	-
+controls	diffusion_vlimit_dm_full_on	diffusion	wave2_planned	wd_diffusion	5	-	-
+controls	dl_div_l_hard_limit	pending_wave2	pending_wave2	-	0	-	-
+controls	dl_div_l_limit	pending_wave2	pending_wave2	-	0	-	-
+controls	dl_div_l_limit_min_l	pending_wave2	pending_wave2	-	0	-	-
+controls	dlogtau_factor	pending_wave2	pending_wave2	-	0	-	-
+controls	do_adjust_j_lost	rotation	planned	16M_tams_10	5	-	PASS_WEAK
+controls	do_conv_premix	mixing_mlt	passed	16M_conv_premix	5	-	PASS
+controls	do_diffusion_heating	diffusion	planned	wd_cool_0.6M	5	-	FAIL_BASE_RC_1
+controls	do_element_diffusion	diffusion	passed	wd_diffusion	5	-	PASS
+controls	do_phase_separation	start_misc	passed	wd_cool_0.6M (Gamma=831)	5	-	PASS
+controls	do_phase_separation_heating	start_misc	passed	wd_cool_0.6M (Gamma=831)	5	-	PASS
+controls	do_premix_heating	mixing_mlt	planned	16M_conv_premix	5	-	FAIL_RC_1
+controls	do_starspots	rsp	planned	starspots	3	-	SKIPPED_CONTROL_FAILED
+controls	do_wd_sedimentation_heating	diffusion	planned	wd_cool_0.6M	5	-	FAIL_BASE_RC_1
+controls	drag_coefficient	binary_rsp_other	wave2_planned	timing	5	-	-
+controls	dt_div_dt_cell_collapse_hard_limit	pending_wave2	pending_wave2	-	0	-	-
+controls	dt_div_dt_cell_collapse_limit	pending_wave2	pending_wave2	-	0	-	-
+controls	dt_div_min_dr_div_cs_hard_limit	timestep_solver	cannot_matter	-	0	crates/spyres-next-star/src/mesa_limits/controls.rs:621 OFF_RULES; refused if enabled	-
+controls	dt_div_min_dr_div_cs_limit	timestep_solver	cannot_matter	-	0	crates/spyres-next-star/src/mesa_limits/controls.rs:620 OFF_RULES; refused if enabled	-
+controls	dutch_scaling_factor	pending_wave2	pending_wave2	-	0	-	-
+controls	dutch_wind_lowt_scheme	winds	passed	c13_pocket_agb	5	-	PASS
+controls	dx_decreases_only	pending_wave2	pending_wave2	-	0	-	-
+controls	dx_div_x_at_high_t_hard_limit	pending_wave2	pending_wave2	-	0	-	-
+controls	dx_div_x_at_high_t_limit	pending_wave2	pending_wave2	-	0	-	-
+controls	dx_div_x_at_high_t_limit_lgt_min	pending_wave2	pending_wave2	-	0	-	-
+controls	dx_div_x_hard_limit	pending_wave2	pending_wave2	-	0	-	-
+controls	dx_div_x_limit	binary_rsp_other	wave2_planned	timing	5	-	-
+controls	dx_div_x_limit_min_x	binary_rsp_other	wave2_planned	timing	5	-	-
+controls	dx_hard_limit	pending_wave2	pending_wave2	-	0	-	-
+controls	dx_limit	binary_rsp_other	wave2_planned	timing	5	-	-
+controls	dx_limit_min_x	binary_rsp_other	wave2_planned	timing	5	-	-
+controls	dx_limit_species	binary_rsp_other	wave2_planned	timing	5	-	-
+controls	dx_mix_dist_limit	mixing_overshoot	wave2_planned	16M_predictive_mix	5	-	-
+controls	dx_nuc_drop_hard_limit	net_burn	wave2_planned	timing	5	-	-
+controls	dx_nuc_drop_limit	net_burn	wave2_planned	timing	5	-	-
+controls	dx_nuc_drop_limit_at_high_t	net_burn	wave2_planned	timing	5	-	-
+controls	dx_nuc_drop_max_a_limit	net_burn	wave2_planned	timing	5	-	-
+controls	dx_nuc_drop_min_x_limit	net_burn	wave2_planned	timing	5	-	-
+controls	dx_nuc_drop_min_yrs_for_dt	pending_wave2	pending_wave2	-	0	-	-
+controls	dxdt_nuc_factor	net_burn	wave2_planned	timing	5	-	-
+controls	emesh_data_for_op_mono_path	pending_wave2	pending_wave2	-	0	-	-
+controls	energy_eqn_option	solver_timestep	passed	timing	5	-	PASS
+controls	envelope_mass_limit	stops_limits	wave2_planned	timing	5	-	-
+controls	eps_grav_factor	pending_wave2	pending_wave2	-	0	-	-
+controls	eps_mdot_factor	pending_wave2	pending_wave2	-	0	-	-
+controls	eps_mdot_leak_frac_factor	pending_wave2	pending_wave2	-	0	-	-
+controls	eps_nuc_factor	net_burn	wave2_planned	timing	5	-	-
+controls	eps_wd_sedimentation_factor	pending_wave2	pending_wave2	-	0	-	-
+controls	fe56ec_fake_factor	pending_wave2	pending_wave2	-	0	-	-
+controls	fe_core_boundary_si28_fraction	binary_rsp_other	wave2_planned	timing	5	-	-
+controls	fe_core_infall_limit	stops_limits	wave2_planned	timing	5	-	-
+controls	fe_core_infall_mass	pending_wave2	pending_wave2	-	0	-	-
+controls	force_timestep	pending_wave2	pending_wave2	-	0	-	-
+controls	fspot	binary_rsp_other	wave2_planned	timing	5	-	-
+controls	gamma_center_limit	stops_limits	wave2_planned	timing	5	-	-
+controls	gold_solver_iters_timestep_limit	timestep_solver	cannot_matter	-	0	crates/spyres-next-star/src/mesa_limits/controls.rs:660 NOT_APPLIED limit	-
+controls	gradt_excess_age_fraction	mixing_overshoot	wave2_planned	16M_predictive_mix	5	-	-
+controls	gradt_excess_beta1	mixing_overshoot	wave2_planned	16M_predictive_mix	5	-	-
+controls	gradt_excess_beta2	mixing_overshoot	wave2_planned	16M_predictive_mix	5	-	-
+controls	gradt_excess_dbeta	mixing_overshoot	wave2_planned	16M_predictive_mix	5	-	-
+controls	gradt_excess_dlambda	mixing_overshoot	wave2_planned	16M_predictive_mix	5	-	-
+controls	gradt_excess_f1	mixing_overshoot	wave2_planned	16M_predictive_mix	5	-	-
+controls	gradt_excess_f2	mixing_overshoot	wave2_planned	16M_predictive_mix	5	-	-
+controls	gradt_excess_lambda1	mixing_overshoot	wave2_planned	16M_predictive_mix	5	-	-
+controls	gradt_excess_lambda2	mixing_overshoot	wave2_planned	16M_predictive_mix	5	-	-
+controls	gradt_excess_max_center_h1	pending_wave2	pending_wave2	-	0	-	-
+controls	gradt_excess_max_change	pending_wave2	pending_wave2	-	0	-	-
+controls	gradt_excess_max_log_tau_full_off	pending_wave2	pending_wave2	-	0	-	-
+controls	gradt_excess_max_logt	pending_wave2	pending_wave2	-	0	-	-
+controls	gradt_excess_min_center_he4	pending_wave2	pending_wave2	-	0	-	-
+controls	gradt_excess_min_log_tau_full_on	pending_wave2	pending_wave2	-	0	-	-
+controls	hard_limit_for_rel_error_in_energy_conservation	pending_wave2	pending_wave2	-	0	-	-
+controls	he_core_boundary_h1_fraction	binary_rsp_other	wave2_planned	timing	5	-	-
+controls	he_core_mass_limit	stops_limits	wave2_planned	timing	5	-	-
+controls	henyey_mlt_nu_param	pending_wave2	pending_wave2	-	0	-	-
+controls	henyey_mlt_y_param	pending_wave2	pending_wave2	-	0	-	-
+controls	high_logt_op_mono_full_off	diffusion	wave2_planned	wd_diffusion	5	-	-
+controls	high_logt_op_mono_full_on	diffusion	wave2_planned	wd_diffusion	5	-	-
+controls	hot_wind_full_on_t	mass_loss_winds	wave2_planned	timing	5	-	-
+controls	hot_wind_scheme	winds	passed	16M_tams_10	5	-	PASS
+controls	hydro_mtx_max_allowed_abs_dlogrho	pending_wave2	pending_wave2	-	0	-	-
+controls	hydro_mtx_max_allowed_abs_dlogt	pending_wave2	pending_wave2	-	0	-	-
+controls	hydro_mtx_max_allowed_logrho	pending_wave2	pending_wave2	-	0	-	-
+controls	hydro_mtx_max_allowed_logt	pending_wave2	pending_wave2	-	0	-	-
+controls	hydro_mtx_min_allowed_logrho	pending_wave2	pending_wave2	-	0	-	-
+controls	hydro_mtx_min_allowed_logt	pending_wave2	pending_wave2	-	0	-	-
+controls	include_composition_in_eps_grav	pending_wave2	pending_wave2	-	0	-	-
+controls	include_l_in_velocity_time_centering	pending_wave2	pending_wave2	-	0	-	-
+controls	include_mlt_corr_to_tdc	pending_wave2	pending_wave2	-	0	-	-
+controls	include_mlt_in_velocity_time_centering	pending_wave2	pending_wave2	-	0	-	-
+controls	include_mlt_pturb_in_thermodynamic_gradients	pending_wave2	pending_wave2	-	0	-	-
+controls	include_p_in_velocity_time_centering	pending_wave2	pending_wave2	-	0	-	-
+controls	include_v_in_correction_limits	pending_wave2	pending_wave2	-	0	-	-
+controls	initial_he3	start_relax	cannot_matter	-	0	crates/spyres-next-lab/src/intake/table.rs:4190 start-only (unused on SavedMod)	-
+controls	initial_mass	start_relax	cannot_matter	-	0	crates/spyres-next-lab/src/intake/table.rs:4190 start-only (unused on SavedMod)	-
+controls	initial_y	start_relax	cannot_matter	-	0	crates/spyres-next-lab/src/intake/table.rs:4190 start-only (unused on SavedMod)	-
+controls	initial_z	start_relax	cannot_matter	-	0	crates/spyres-next-lab/src/intake/table.rs:4190 start-only (unused on SavedMod)	-
+controls	irradiation_flux	binary_rsp_other	wave2_planned	timing	5	-	-
+controls	l_theta_for_velocity_time_centering	pending_wave2	pending_wave2	-	0	-	-
+controls	lgl_h_burn_min	net_burn	wave2_planned	timing	5	-	-
+controls	lgl_h_burn_relative_limit	pending_wave2	pending_wave2	-	0	-	-
+controls	lgl_h_drop_factor	pending_wave2	pending_wave2	-	0	-	-
+controls	lgl_he_burn_min	net_burn	wave2_planned	timing	5	-	-
+controls	lgl_he_burn_relative_limit	pending_wave2	pending_wave2	-	0	-	-
+controls	lgl_he_drop_factor	pending_wave2	pending_wave2	-	0	-	-
+controls	lgl_nuc_burn_min	net_burn	wave2_planned	timing	5	-	-
+controls	lgl_nuc_cat_burn_min	pending_wave2	pending_wave2	-	0	-	-
+controls	lgl_nuc_drop_factor	net_burn	wave2_planned	timing	5	-	-
+controls	lgl_nuc_mix_dist_limit	pending_wave2	pending_wave2	-	0	-	-
+controls	lgl_power_photo_burn_min	net_burn	wave2_planned	timing	5	-	-
+controls	lgl_power_photo_drop_factor	binary_rsp_other	wave2_planned	timing	5	-	-
+controls	lgl_z_burn_min	pending_wave2	pending_wave2	-	0	-	-
+controls	lgl_z_burn_relative_limit	pending_wave2	pending_wave2	-	0	-	-
+controls	lgl_z_drop_factor	pending_wave2	pending_wave2	-	0	-	-
+controls	lgt_hi_for_set_new_abundances	pending_wave2	pending_wave2	-	0	-	-
+controls	lgt_lo_for_set_new_abundances	pending_wave2	pending_wave2	-	0	-	-
+controls	limit_for_rel_error_in_energy_conservation	pending_wave2	pending_wave2	-	0	-	-
+controls	limit_overshoot_hp_using_size_of_convection_zone	pending_wave2	pending_wave2	-	0	-	-
+controls	lnuc_div_l_zams_limit	net_burn	wave2_planned	timing	5	-	-
+controls	log_center_density_upper_limit	stops_limits	wave2_planned	timing	5	-	-
+controls	log_center_temp_lower_limit	stops_limits	wave2_planned	timing	5	-	-
+controls	log_center_temp_upper_limit	stops_limits	wave2_planned	timing	5	-	-
+controls	log_l_lower_limit	stops_limits	wave2_planned	timing	5	-	-
+controls	log_l_upper_limit	stops_limits	wave2_planned	timing	5	-	-
+controls	log_max_temp_upper_limit	stops_limits	wave2_planned	timing	5	-	-
+controls	log_psurf_upper_limit	stops_limits	wave2_planned	timing	5	-	-
+controls	log_teff_lower_limit	stops_limits	wave2_planned	timing	5	-	-
+controls	log_teff_upper_limit	stops_limits	wave2_planned	timing	5	-	-
+controls	logt_max_for_min_xa_hard_limit	pending_wave2	pending_wave2	-	0	-	-
+controls	logt_max_for_standard_mesh_delta_coeff	mesh_remesh	wave2_planned	timing	5	-	-
+controls	logt_max_for_sum_xa_hard_limit	pending_wave2	pending_wave2	-	0	-	-
+controls	logt_min_for_hight_mesh_delta_coeff	mesh_remesh	wave2_planned	timing	5	-	-
+controls	logt_min_for_min_xa_hard_limit_for_hight	pending_wave2	pending_wave2	-	0	-	-
+controls	logt_min_for_sum_xa_hard_limit_for_hight	pending_wave2	pending_wave2	-	0	-	-
+controls	low_logt_op_mono_full_off	pending_wave2	pending_wave2	-	0	-	-
+controls	low_logt_op_mono_full_on	pending_wave2	pending_wave2	-	0	-	-
+controls	make_gradr_sticky_in_solver_iters	mixing_overshoot	wave2_planned	16M_predictive_mix	5	-	-
+controls	mass_change	pending_wave2	pending_wave2	-	0	-	-
+controls	mass_lower_limit_for_min_d_mix	mixing_overshoot	wave2_planned	16M_predictive_mix	5	-	-
+controls	mass_upper_limit_for_min_d_mix	mixing_overshoot	wave2_planned	16M_predictive_mix	5	-	-
+controls	max_abar_for_burning	net_burn	wave2_planned	timing	5	-	-
+controls	max_abs_rel_run_e_err	stops_limits	wave2_planned	timing	5	-	-
+controls	max_age	stops_limits	wave2_planned	timing	5	-	-
+controls	max_age_in_seconds	stops_limits	wave2_planned	timing	5	-	-
+controls	max_allowed_nz	mesh_remesh	wave2_planned	timing	5	-	-
+controls	max_center_cell_dq	mesh_remesh	wave2_planned	timing	5	-	-
+controls	max_delta_m_to_bdy_for_sig_min_factor	pending_wave2	pending_wave2	-	0	-	-
+controls	max_delta_x_for_merge	pending_wave2	pending_wave2	-	0	-	-
+controls	max_dq	mesh_remesh	wave2_planned	timing	5	-	-
+controls	max_dropout_gradl_sub_grada	mixing_overshoot	wave2_planned	16M_predictive_mix	5	-	-
+controls	max_dt_yrs_for_velocity_logt_lower_bound	timestep_solver	cannot_matter	-	0	crates/spyres-next-lab/src/intake/table/velocity.rs:77 Inert at default, refused otherwise	-
+controls	max_lgt_for_lgl_nuc_limit	net_burn	wave2_planned	timing	5	-	-
+controls	max_logt_for_net	pending_wave2	pending_wave2	-	0	-	-
+controls	max_mdot_jump_for_rotation	rotation	wave2_planned	15M_dynamo	5	-	-
+controls	max_model_number	stops_limits	wave2_planned	timing	5	-	-
+controls	max_num_merge_cells	pending_wave2	pending_wave2	-	0	-	-
+controls	max_num_merge_surface_cells	binary_rsp_other	cannot_matter	-	0	crates/spyres-next-star/src/remesh.rs:1640 no StarConfig field; remesher default	-
+controls	max_number_retries	stops_limits	wave2_planned	timing	5	-	-
+controls	max_q_for_convection_with_hydro_on	pending_wave2	pending_wave2	-	0	-	-
+controls	max_q_for_d_omega_zero_in_convection_region	pending_wave2	pending_wave2	-	0	-	-
+controls	max_rel_delta_ie_for_mesh_total_energy_balance	pending_wave2	pending_wave2	-	0	-	-
+controls	max_rotational_mdot_boost	pending_wave2	pending_wave2	-	0	-	-
+controls	max_safe_logt_for_rates	net_burn	wave2_planned	timing	5	-	-
+controls	max_surface_cell_dq	mesh_remesh	wave2_planned	timing	5	-	-
+controls	max_t_center_for_any_mass_loss	pending_wave2	pending_wave2	-	0	-	-
+controls	max_t_center_for_full_mass_loss	pending_wave2	pending_wave2	-	0	-	-
+controls	max_timestep	timestep_solver	wave2_planned	timing	5	-	-
+controls	max_timestep_factor	timestep_solver	wave2_planned	timing	5	-	-
+controls	max_timestep_factor_at_high_t	pending_wave2	pending_wave2	-	0	-	-
+controls	max_v_div_cs_for_convection	mixing_overshoot	cannot_matter	-	0	crates/spyres-next-lab/src/intake/table/velocity.rs:25 intake-only; no StarConfig field	-
+controls	max_v_for_convection	mixing_overshoot	cannot_matter	-	0	crates/spyres-next-lab/src/intake/table/velocity.rs:24 intake-only; no StarConfig field	-
+controls	max_wind	pending_wave2	pending_wave2	-	0	-	-
+controls	max_years_for_timestep	stops_limits	wave2_planned	timing	5	-	-
+controls	mdot_omega_power	rotation	wave2_planned	15M_dynamo	5	-	-
+controls	merge_if_dlnr_too_small	timestep_solver	wave2_planned	timing	5	-	-
+controls	mesh_adjust_get_t_from_e	pending_wave2	pending_wave2	-	0	-	-
+controls	mesh_delta_coeff	mesh_remesh	wave2_planned	timing	5	-	-
+controls	mesh_delta_coeff_factor_smooth_iters	pending_wave2	pending_wave2	-	0	-	-
+controls	mesh_delta_coeff_for_hight	mesh_remesh	wave2_planned	timing	5	-	-
+controls	mesh_dlog_3alf_dlogp_extra	mesh_remesh	wave2_planned	timing	5	-	-
+controls	mesh_dlog_burn_ar_dlogp_extra	pending_wave2	pending_wave2	-	0	-	-
+controls	mesh_dlog_burn_c_dlogp_extra	net_burn	cannot_matter	-	0	crates/spyres-next-star/src/recipe.rs:2090 no StarConfig field	-
+controls	mesh_dlog_burn_ca_dlogp_extra	pending_wave2	pending_wave2	-	0	-	-
+controls	mesh_dlog_burn_cr_dlogp_extra	pending_wave2	pending_wave2	-	0	-	-
+controls	mesh_dlog_burn_fe_dlogp_extra	pending_wave2	pending_wave2	-	0	-	-
+controls	mesh_dlog_burn_mg_dlogp_extra	pending_wave2	pending_wave2	-	0	-	-
+controls	mesh_dlog_burn_n_dlogp_extra	net_burn	cannot_matter	-	0	crates/spyres-next-star/src/recipe.rs:2090 no StarConfig field	-
+controls	mesh_dlog_burn_na_dlogp_extra	pending_wave2	pending_wave2	-	0	-	-
+controls	mesh_dlog_burn_ne_dlogp_extra	pending_wave2	pending_wave2	-	0	-	-
+controls	mesh_dlog_burn_o_dlogp_extra	net_burn	cannot_matter	-	0	crates/spyres-next-star/src/recipe.rs:2090 no StarConfig field	-
+controls	mesh_dlog_burn_s_dlogp_extra	pending_wave2	pending_wave2	-	0	-	-
+controls	mesh_dlog_burn_si_dlogp_extra	pending_wave2	pending_wave2	-	0	-	-
+controls	mesh_dlog_burn_ti_dlogp_extra	pending_wave2	pending_wave2	-	0	-	-
+controls	mesh_dlog_cc_dlogp_extra	pending_wave2	pending_wave2	-	0	-	-
+controls	mesh_dlog_cno_dlogp_extra	net_burn	cannot_matter	-	0	crates/spyres-next-star/src/recipe.rs:2090 no StarConfig field	-
+controls	mesh_dlog_co_dlogp_extra	pending_wave2	pending_wave2	-	0	-	-
+controls	mesh_dlog_eps_dlogp_full_off	pending_wave2	pending_wave2	-	0	-	-
+controls	mesh_dlog_eps_dlogp_full_on	pending_wave2	pending_wave2	-	0	-	-
+controls	mesh_dlog_eps_min_for_extra	pending_wave2	pending_wave2	-	0	-	-
+controls	mesh_dlog_oo_dlogp_extra	pending_wave2	pending_wave2	-	0	-	-
+controls	mesh_dlog_other_dlogp_extra	pending_wave2	pending_wave2	-	0	-	-
+controls	mesh_dlog_photo_dlogp_extra	pending_wave2	pending_wave2	-	0	-	-
+controls	mesh_dlog_pnhe4_dlogp_extra	pending_wave2	pending_wave2	-	0	-	-
+controls	mesh_dlog_pp_dlogp_extra	net_burn	cannot_matter	-	0	crates/spyres-next-star/src/recipe.rs:2090 no StarConfig field	-
+controls	mesh_dlogx_dlogp_extra	mesh_remesh	wave2_planned	timing	5	-	-
+controls	mesh_dlogx_dlogp_full_off	pending_wave2	pending_wave2	-	0	-	-
+controls	mesh_dlogx_dlogp_full_on	pending_wave2	pending_wave2	-	0	-	-
+controls	mesh_logx_min_for_extra	mesh_remesh	wave2_planned	timing	5	-	-
+controls	mesh_logx_species	mesh_remesh	wave2_planned	timing	5	-	-
+controls	mesh_max_allowed_ratio	pending_wave2	pending_wave2	-	0	-	-
+controls	mesh_ok_to_merge	pending_wave2	pending_wave2	-	0	-	-
+controls	min_allowed_varcontrol_target	timestep_solver	wave2_planned	timing	5	-	-
+controls	min_center_ye_for_min_d_mix	mixing_overshoot	wave2_planned	16M_predictive_mix	5	-	-
+controls	min_convective_gap	mixing_overshoot	wave2_planned	16M_predictive_mix	5	-	-
+controls	min_d_mix	mixing_overshoot	wave2_planned	16M_predictive_mix	5	-	-
+controls	min_dq	mesh_remesh	wave2_planned	timing	5	-	-
+controls	min_dq_for_xa	mesh_remesh	wave2_planned	timing	5	-	-
+controls	min_dq_for_xa_convective	mixing_overshoot	cannot_matter	-	0	crates/spyres-next-star/src/remesh.rs:1616 aliases min_dq_for_xa; no separate field	-
+controls	min_j_div_delta_j	pending_wave2	pending_wave2	-	0	-	-
+controls	min_lgt_for_lgl_power_photo_limit	binary_rsp_other	wave2_planned	timing	5	-	-
+controls	min_logt_for_hydro_mtx_max_allowed	pending_wave2	pending_wave2	-	0	-	-
+controls	min_logt_for_make_gradr_sticky_in_solver_iters	pending_wave2	pending_wave2	-	0	-	-
+controls	min_logt_for_max_timestep_factor_at_high_t	pending_wave2	pending_wave2	-	0	-	-
+controls	min_overshoot_q	mixing_overshoot	wave2_planned	16M_predictive_mix	5	-	-
+controls	min_q_for_adjust_j_lost	pending_wave2	pending_wave2	-	0	-	-
+controls	min_q_for_drag	binary_rsp_other	wave2_planned	timing	5	-	-
+controls	min_semiconvection_gap	mixing_overshoot	wave2_planned	16M_predictive_mix	5	-	-
+controls	min_t_for_fe56ec_fake_factor	pending_wave2	pending_wave2	-	0	-	-
+controls	min_thermohaline_dropout	mixing_overshoot	wave2_planned	16M_predictive_mix	5	-	-
+controls	min_thermohaline_gap	mixing_overshoot	wave2_planned	16M_predictive_mix	5	-	-
+controls	min_timestep_factor	timestep_solver	wave2_planned	timing	5	-	-
+controls	min_timestep_limit	stops_limits	wave2_planned	timing	5	-	-
+controls	min_xa_for_wd_sedimentation_heating	pending_wave2	pending_wave2	-	0	-	-
+controls	min_xa_hard_limit	net_burn	cannot_matter	-	0	crates/spyres-next-star/src/mesa_limits/controls.rs:909 no StarConfig field	-
+controls	min_xa_hard_limit_for_hight	net_burn	cannot_matter	-	0	crates/spyres-next-star/src/mesa_limits/controls.rs:909 no StarConfig field	-
+controls	mint_for_hight_ye_limit	pending_wave2	pending_wave2	-	0	-	-
+controls	mix_factor	mixing_overshoot	wave2_planned	16M_predictive_mix	5	-	-
+controls	mixing_length_alpha	pending_wave2	pending_wave2	-	0	-	-
+controls	mlt_make_surface_no_mixing	mixing_mlt	passed	make_brown_dwarf	5	-	PASS
+controls	mlt_option	mixing_mlt	passed	16M_predictive_mix	5	-	PASS
+controls	mlt_pturb_factor	mixing_overshoot	cannot_matter	-	0	crates/spyres-next-lab/src/intake/table.rs:4443 default-only check (0.0); no StarConfig field	-
+controls	mlt_use_rotation_correction	pending_wave2	pending_wave2	-	0	-	-
+controls	neg_mass_fraction_hold	net_burn	wave2_planned	timing	5	-	-
+controls	net_logtcut_lim	net_burn	wave2_planned	timing	5	-	-
+controls	net_logtcut_lo	net_burn	wave2_planned	timing	5	-	-
+controls	never_skip_hard_limits	binary_rsp_other	wave2_planned	timing	5	-	-
+controls	nieuwenhuijzen_scaling_factor	pending_wave2	pending_wave2	-	0	-	-
+controls	no_dedt_form_during_relax	pending_wave2	pending_wave2	-	0	-	-
+controls	no_mlt_below_shock	pending_wave2	pending_wave2	-	0	-	-
+controls	non_nuc_neu_factor	net_burn	wave2_planned	timing	5	-	-
+controls	num_accretion_species	mass_loss_winds	wave2_planned	timing	5	-	-
+controls	num_cells_for_smooth_brunt_b	mixing_overshoot	wave2_planned	16M_predictive_mix	5	-	-
+controls	num_cells_for_smooth_gradl_composition_term	mixing_overshoot	wave2_planned	16M_predictive_mix	5	-	-
+controls	okay_to_reduce_gradt_excess	mixing_overshoot	wave2_planned	16M_predictive_mix	5	-	-
+controls	okay_to_remesh	mesh_remesh	wave2_planned	timing	5	-	-
+controls	okay_to_remove_mixing_singleton	mixing_overshoot	wave2_planned	16M_predictive_mix	5	-	-
+controls	omega_function_weight	rotation	wave2_planned	15M_dynamo	5	-	-
+controls	op_mono_data_cache_filename	pending_wave2	pending_wave2	-	0	-	-
+controls	op_mono_data_path	pending_wave2	pending_wave2	-	0	-	-
+controls	op_mono_method	eos_kap	planned	1.4M_ms_op_mono	5	-	SKIPPED_MISSING_OP_MONO_GRID
+controls	op_mono_min_x_to_include	diffusion	wave2_planned	wd_diffusion	5	-	-
+controls	op_split_burn	pending_wave2	pending_wave2	-	0	-	-
+controls	op_split_burn_eps	net_burn	wave2_planned	timing	5	-	-
+controls	op_split_burn_eps_nuc_infall_limit	pending_wave2	pending_wave2	-	0	-	-
+controls	op_split_burn_min_t	pending_wave2	pending_wave2	-	0	-	-
+controls	op_split_burn_min_t_for_variable_t_solver	pending_wave2	pending_wave2	-	0	-	-
+controls	op_split_burn_odescal	net_burn	wave2_planned	timing	5	-	-
+controls	opacity_factor	pending_wave2	pending_wave2	-	0	-	-
+controls	overshoot_alpha	pending_wave2	pending_wave2	-	0	-	-
+controls	overshoot_bdy_loc	mixing_overshoot	wave2_planned	16M_predictive_mix	5	-	-
+controls	overshoot_d0	pending_wave2	pending_wave2	-	0	-	-
+controls	overshoot_d_min	mixing_overshoot	wave2_planned	16M_predictive_mix	5	-	-
+controls	overshoot_delta0	pending_wave2	pending_wave2	-	0	-	-
+controls	overshoot_f	pending_wave2	pending_wave2	-	0	-	-
+controls	overshoot_f0	mixing_overshoot	wave2_planned	16M_predictive_mix	5	-	-
+controls	overshoot_scheme	mixing_mlt	planned	1.3M_ms_high_Z	5	-	FAIL_BASE_RC_1
+controls	overshoot_zone_loc	mixing_overshoot	wave2_planned	16M_predictive_mix	5	-	-
+controls	overshoot_zone_type	net_burn	passed	1.3M_ms_high_Z	5	-	PASS
+controls	p_function_weight	pending_wave2	pending_wave2	-	0	-	-
+controls	p_theta_for_velocity_time_centering	pending_wave2	pending_wave2	-	0	-	-
+controls	pextra_factor	eos_kap_atm	wave2_planned	timing	5	-	-
+controls	phase_separation_mixing_use_brunt	pending_wave2	pending_wave2	-	0	-	-
+controls	phase_separation_no_diffusion	pending_wave2	pending_wave2	-	0	-	-
+controls	phase_separation_option	start_misc	passed	wd_cool_0.6M (Gamma=831)	5	-	PASS
+controls	power_he_burn_upper_limit	net_burn	wave2_planned	timing	5	-	-
+controls	power_nuc_burn_upper_limit	net_burn	wave2_planned	timing	5	-	-
+controls	predictive_avoid_reversal	mixing_overshoot	wave2_planned	16M_predictive_mix	5	-	-
+controls	predictive_bdy_loc	mixing_overshoot	wave2_planned	16M_predictive_mix	5	-	-
+controls	predictive_bdy_q_max	pending_wave2	pending_wave2	-	0	-	-
+controls	predictive_bdy_q_min	pending_wave2	pending_wave2	-	0	-	-
+controls	predictive_ingestion_factor	pending_wave2	pending_wave2	-	0	-	-
+controls	predictive_limit_ingestion	pending_wave2	pending_wave2	-	0	-	-
+controls	predictive_mix	mixing_mlt	passed	16M_tams_e0_10	5	-	PASS
+controls	predictive_superad_thresh	mixing_overshoot	wave2_planned	16M_predictive_mix	5	-	-
+controls	predictive_zone_loc	mixing_overshoot	wave2_planned	16M_predictive_mix	5	-	-
+controls	predictive_zone_type	net_burn	passed	16M_tams_e0_10	5	-	PASS
+controls	premix_omega	rotation	wave2_planned	15M_dynamo	5	-	-
+controls	reaction_neuqs_factor	pending_wave2	pending_wave2	-	0	-	-
+controls	reimers_scaling_factor	pending_wave2	pending_wave2	-	0	-	-
+controls	relax_hard_limits_after_retry	start_misc	planned	timing	5	-	FAIL_NO_CHANGE
+controls	relax_initial_tau_factor	tau_factor	cannot_matter	-	0	crates/spyres-next-lab/src/intake/table.rs:1590 mis-grouped in receipt_coverage.rs; belongs to star_job	-
+controls	relax_tau_factor	tau_factor	cannot_matter	-	0	crates/spyres-next-lab/src/intake/table.rs:1590 mis-grouped in receipt_coverage.rs; belongs to star_job	-
+controls	relax_tau_factor_after_core_c_burn	tau_factor	cannot_matter	-	0	crates/spyres-next-lab/src/intake/table.rs:1590 mis-grouped in receipt_coverage.rs; belongs to star_job	-
+controls	relax_tau_factor_after_core_he_burn	tau_factor	cannot_matter	-	0	crates/spyres-next-lab/src/intake/table.rs:1590 mis-grouped in receipt_coverage.rs; belongs to star_job	-
+controls	relax_to_this_tau_factor	tau_factor	cannot_matter	-	0	crates/spyres-next-lab/src/intake/table.rs:1590 mis-grouped in receipt_coverage.rs; belongs to star_job	-
+controls	remesh_max_allowed_logt	pending_wave2	pending_wave2	-	0	-	-
+controls	remove_embedded_semiconvection	pending_wave2	pending_wave2	-	0	-	-
+controls	remove_mixing_glitches	pending_wave2	pending_wave2	-	0	-	-
+controls	remove_small_d_limit	pending_wave2	pending_wave2	-	0	-	-
+controls	report_max_infall_inside_fe_core	pending_wave2	pending_wave2	-	0	-	-
+controls	retry_hold	timestep_solver	wave2_planned	timing	5	-	-
+controls	rgb_to_agb_wind_switch	pending_wave2	pending_wave2	-	0	-	-
+controls	rotational_mdot_boost_fac	rotation	wave2_planned	15M_dynamo	5	-	-
+controls	rotational_mdot_kh_fac	rotation	wave2_planned	15M_dynamo	5	-	-
+controls	rsp_alfa	binary_rsp_other	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_alfac	binary_rsp_other	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_alfad	binary_rsp_other	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_alfam	binary_rsp_other	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_alfap	binary_rsp_other	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_alfas	binary_rsp_other	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_alfat	binary_rsp_other	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_arnd	binary_rsp_other	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_avel	binary_rsp_other	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_cq	binary_rsp_other	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_default_periodlin	binary_rsp_other	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_do_check_omega	rotation	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_dq_1_factor	pending_wave2	pending_wave2	-	0	-	-
+controls	rsp_efl0	binary_rsp_other	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_fixed_psurf	binary_rsp_other	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_fraction_1st_overtone	binary_rsp_other	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_fraction_2nd_overtone	binary_rsp_other	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_gam	binary_rsp_other	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_gammar	binary_rsp_other	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_grekm_avg_abs_frac_new	binary_rsp_other	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_initial_dt_factor	timestep_solver	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_kap_density_factor	eos_kap_atm	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_kick_vsurf_km_per_sec	binary_rsp_other	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_l	binary_rsp_other	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_mass	binary_rsp_other	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_max_dt	binary_rsp_other	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_max_dt_times_min_dr_div_cs	timestep_solver	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_max_dt_times_min_rad_diff_time	pending_wave2	pending_wave2	-	0	-	-
+controls	rsp_max_inner_scale_tries	binary_rsp_other	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_max_iters_per_try	pending_wave2	pending_wave2	-	0	-	-
+controls	rsp_max_logt_for_opacity_factor_off	pending_wave2	pending_wave2	-	0	-	-
+controls	rsp_max_logt_for_opacity_factor_on	pending_wave2	pending_wave2	-	0	-	-
+controls	rsp_max_num_periods	binary_rsp_other	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_max_outer_dm_tries	binary_rsp_other	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_max_retries_per_step	binary_rsp_other	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_min_deltar_for_periods	binary_rsp_other	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_min_logt_for_opacity_factor_off	pending_wave2	pending_wave2	-	0	-	-
+controls	rsp_min_logt_for_opacity_factor_on	pending_wave2	pending_wave2	-	0	-	-
+controls	rsp_min_tau_for_turbulent_flux	binary_rsp_other	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_mode_for_setting_periodlin	binary_rsp_other	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_nmodes	binary_rsp_other	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_nz	mesh_remesh	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_nz_div_ibotom	mesh_remesh	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_nz_outer	mesh_remesh	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_opacity_factor	pending_wave2	pending_wave2	-	0	-	-
+controls	rsp_psurf	binary_rsp_other	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_relax_adjust_inner_mass_distribution	pending_wave2	pending_wave2	-	0	-	-
+controls	rsp_relax_alfap_before_alfat	start_relax	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_relax_dm_tolerance	start_relax	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_relax_initial_model	rsp	passed	rsp_Cepheid	3	-	PASS
+controls	rsp_relax_max_tries	start_relax	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_set_psurf_to_multiple_of_initial_p1	pending_wave2	pending_wave2	-	0	-	-
+controls	rsp_surface_tau	binary_rsp_other	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_t_anchor	binary_rsp_other	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_t_anchor_tolerance	timestep_solver	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_t_inner	binary_rsp_other	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_t_inner_tolerance	timestep_solver	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_target_steps_per_cycle	binary_rsp_other	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_tau_surf_for_atm_grey_with_kap	eos_kap_atm	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_teff	binary_rsp_other	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_theta	binary_rsp_other	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_thetae	binary_rsp_other	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_thetaq	binary_rsp_other	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_thetat	binary_rsp_other	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_thetau	binary_rsp_other	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_tol_max_corr	timestep_solver	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_use_atm_grey_with_kap_for_psurf	eos_kap_atm	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_use_prad_for_psurf	binary_rsp_other	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_v_div_cs_threshold_for_dt_limit	timestep_solver	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_wtc	binary_rsp_other	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_wtr	binary_rsp_other	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_wtt	binary_rsp_other	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_x	binary_rsp_other	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_z	binary_rsp_other	wave2_planned	rsp_Cepheid	3	-	-
+controls	rsp_zsh	binary_rsp_other	wave2_planned	rsp_Cepheid	3	-	-
+controls	screening_mode	net_burn	refused_by_name	timing	5	-	REFUSED_BY_NAME
+controls	semiconvection_option	mixing_mlt	passed	semiconvection_20	5	-	PASS
+controls	set_initial_tau_factor	tau_factor	cannot_matter	-	0	crates/spyres-next-lab/src/intake/table.rs:1590 mis-grouped in receipt_coverage.rs; belongs to star_job	-
+controls	set_min_d_mix	mixing_mlt	passed	timing	5	-	PASS
+controls	set_rho_to_dm_div_dv	shortcut	cannot_matter	-	0	crates/spyres-next-lab/src/intake/table.rs:5102 Class::Shortcut warns at intake/run	CANNOT_MATTER_BY_CODE
+controls	set_tau_factor	tau_factor	cannot_matter	-	0	crates/spyres-next-lab/src/intake/table.rs:1590 mis-grouped in receipt_coverage.rs; belongs to star_job	-
+controls	set_tau_factor_after_core_c_burn	tau_factor	cannot_matter	-	0	crates/spyres-next-lab/src/intake/table.rs:1590 mis-grouped in receipt_coverage.rs; belongs to star_job	-
+controls	set_tau_factor_after_core_he_burn	tau_factor	cannot_matter	-	0	crates/spyres-next-lab/src/intake/table.rs:1590 mis-grouped in receipt_coverage.rs; belongs to star_job	-
+controls	set_to_this_tau_factor	tau_factor	cannot_matter	-	0	crates/spyres-next-lab/src/intake/table.rs:1590 mis-grouped in receipt_coverage.rs; belongs to star_job	-
+controls	sig_min_factor_for_high_tcenter	binary_rsp_other	wave2_planned	timing	5	-	-
+controls	sig_term_limit	pending_wave2	pending_wave2	-	0	-	-
+controls	simple_i_rot_flag	rotation	passed	conserve_angular_momentum	5	-	PASS
+controls	skip_rotation_in_convection_zones	pending_wave2	pending_wave2	-	0	-	-
+controls	smooth_d_dsi	pending_wave2	pending_wave2	-	0	-	-
+controls	smooth_d_es	pending_wave2	pending_wave2	-	0	-	-
+controls	smooth_d_gsf	pending_wave2	pending_wave2	-	0	-	-
+controls	smooth_d_omega	rotation	wave2_planned	15M_dynamo	5	-	-
+controls	smooth_d_sh	pending_wave2	pending_wave2	-	0	-	-
+controls	smooth_d_ssi	pending_wave2	pending_wave2	-	0	-	-
+controls	smooth_d_st	rotation	wave2_planned	15M_dynamo	5	-	-
+controls	smooth_nu_st	rotation	wave2_planned	15M_dynamo	5	-	-
+controls	solver_iters_timestep_limit	timestep_solver	cannot_matter	-	0	crates/spyres-next-star/src/mesa_limits/controls.rs:656 NOT_APPLIED limit	-
+controls	st_angsml	pending_wave2	pending_wave2	-	0	-	-
+controls	st_angsmt	pending_wave2	pending_wave2	-	0	-	-
+controls	star_mass_max_limit	stops_limits	wave2_planned	timing	5	-	-
+controls	star_mass_min_limit	stops_limits	wave2_planned	timing	5	-	-
+controls	star_species_mass_max_limit	binary_rsp_other	cannot_matter	-	0	crates/spyres-next-star/src/stops.rs:558 stop condition not receipted in suite-all	-
+controls	star_species_mass_max_limit_iso	binary_rsp_other	cannot_matter	-	0	crates/spyres-next-star/src/stops.rs:558 stop condition not receipted in suite-all	-
+controls	star_species_mass_min_limit	binary_rsp_other	wave2_planned	timing	5	-	-
+controls	star_species_mass_min_limit_iso	binary_rsp_other	wave2_planned	timing	5	-	-
+controls	steps_before_use_tdc	mixing_overshoot	wave2_planned	16M_predictive_mix	5	-	-
+controls	steps_before_use_velocity_time_centering	pending_wave2	pending_wave2	-	0	-	-
+controls	stop_at_phase_c_burn	pending_wave2	pending_wave2	-	0	-	-
+controls	stop_at_phase_ne_burn	pending_wave2	pending_wave2	-	0	-	-
+controls	stop_at_phase_o_burn	pending_wave2	pending_wave2	-	0	-	-
+controls	stop_at_phase_tp_agb	pending_wave2	pending_wave2	-	0	-	-
+controls	stop_near_zams	pending_wave2	pending_wave2	-	0	-	-
+controls	sum_xa_hard_limit	pending_wave2	pending_wave2	-	0	-	-
+controls	sum_xa_hard_limit_for_hight	pending_wave2	pending_wave2	-	0	-	-
+controls	super_eddington_scaling_factor	pending_wave2	pending_wave2	-	0	-	-
+controls	super_eddington_wind_ledd_factor	pending_wave2	pending_wave2	-	0	-	-
+controls	superad_reduction_diff_grads_limit	binary_rsp_other	cannot_matter	-	0	crates/spyres-next-lab/src/intake/output_only.rs:88 read only under use_superad_reduction (off)	-
+controls	superad_reduction_gamma_inv_scale	binary_rsp_other	cannot_matter	-	0	crates/spyres-next-lab/src/intake/output_only.rs:88 read only under use_superad_reduction (off)	-
+controls	superad_reduction_gamma_limit	binary_rsp_other	cannot_matter	-	0	crates/spyres-next-lab/src/intake/output_only.rs:88 read only under use_superad_reduction (off)	-
+controls	superad_reduction_gamma_limit_scale	binary_rsp_other	cannot_matter	-	0	crates/spyres-next-lab/src/intake/output_only.rs:88 read only under use_superad_reduction (off)	-
+controls	superad_reduction_limit	binary_rsp_other	cannot_matter	-	0	crates/spyres-next-lab/src/intake/output_only.rs:88 read only under use_superad_reduction (off)	-
+controls	t_function1_weight	binary_rsp_other	wave2_planned	timing	5	-	-
+controls	t_mix_limit	mixing_overshoot	wave2_planned	16M_predictive_mix	5	-	-
+controls	tcenter_max_for_sig_min_factor_full_off	binary_rsp_other	wave2_planned	timing	5	-	-
+controls	tcenter_min_for_sig_min_factor_full_on	binary_rsp_other	wave2_planned	timing	5	-	-
+controls	tdc_alpha_c	pending_wave2	pending_wave2	-	0	-	-
+controls	tdc_alpha_d	pending_wave2	pending_wave2	-	0	-	-
+controls	tdc_alpha_m	pending_wave2	pending_wave2	-	0	-	-
+controls	tdc_alpha_m_use_explicit_mlt_vc_in_momentum_equation	pending_wave2	pending_wave2	-	0	-	-
+controls	tdc_alpha_pt	pending_wave2	pending_wave2	-	0	-	-
+controls	tdc_alpha_r	mixing_overshoot	wave2_planned	16M_predictive_mix	5	-	-
+controls	tdc_alpha_s	pending_wave2	pending_wave2	-	0	-	-
+controls	tdc_include_eturb_in_energy_equation	pending_wave2	pending_wave2	-	0	-	-
+controls	tdc_num_innermost_cells_forced_nonturbulent	pending_wave2	pending_wave2	-	0	-	-
+controls	tdc_num_outermost_cells_forced_nonturbulent	pending_wave2	pending_wave2	-	0	-	-
+controls	teff_lower_limit	stops_limits	wave2_planned	timing	5	-	-
+controls	teff_upper_limit	pending_wave2	pending_wave2	-	0	-	-
+controls	thermohaline_coeff	pending_wave2	pending_wave2	-	0	-	-
+controls	thermohaline_option	mixing_mlt	passed	1M_thermohaline	5	-	PASS
+controls	threshold_for_smooth_brunt_b	mixing_overshoot	wave2_planned	16M_predictive_mix	5	-	-
+controls	threshold_for_smooth_gradl_composition_term	mixing_overshoot	wave2_planned	16M_predictive_mix	5	-	-
+controls	time_delta_coeff	timestep_solver	wave2_planned	timing	5	-	-
+controls	timestep_dt_factor	pending_wave2	pending_wave2	-	0	-	-
+controls	timestep_factor_for_retries	timestep_solver	wave2_planned	timing	5	-	-
+controls	use_compression_outer_bc	start_misc	refused_by_name	timing	5	-	REFUSED_BY_NAME
+controls	use_dprad_dm_form_of_t_gradient_eqn	start_misc	refused_by_name	timing	5	-	REFUSED_BY_NAME
+controls	use_drag_energy	mixing_mlt	planned	12m_s5	5	-	PASS_WEAK
+controls	use_dt_low_pass_controller	solver_timestep	passed	timing	5	-	PASS
+controls	use_fixed_psurf_outer_bc	enforced_invariant	cannot_matter	-	0	crates/spyres-next-lab/src/intake/table.rs:1255 enforced OFF_SWITCHES invariant (.false. only)	CANNOT_MATTER_BY_CODE
+controls	use_fixed_vsurf_outer_bc	start_misc	refused_by_name	timing	5	-	REFUSED_BY_NAME
+controls	use_gold2_tolerances	shortcut	cannot_matter	-	0	crates/spyres-next-lab/src/intake/table.rs:4972 Class::Shortcut warns at intake/run	CANNOT_MATTER_BY_CODE
+controls	use_gold_tolerances	shortcut	cannot_matter	-	0	crates/spyres-next-lab/src/intake/table.rs:4971 Class::Shortcut warns at intake/run	CANNOT_MATTER_BY_CODE
+controls	use_gradt_actual_vs_gradt_mlt_for_t_gradient_eqn	enforced_invariant	cannot_matter	-	0	crates/spyres-next-lab/src/intake/table.rs:4469 intake refuses .true.	CANNOT_MATTER_BY_CODE
+controls	use_gravity_rotation_correction	rotation	passed	conserve_angular_momentum	5	-	PASS
+controls	use_ledoux_criterion	mixing_mlt	passed	semiconvection	5	-	PASS
+controls	use_mass_corrections	enforced_invariant	cannot_matter	-	0	crates/spyres-next-lab/src/intake/table.rs:1246 enforced OFF_SWITCHES invariant (.false. only)	CANNOT_MATTER_BY_CODE
+controls	use_momentum_outer_bc	start_misc	refused_by_name	timing	5	-	REFUSED_BY_NAME
+controls	use_op_mono_alt_get_kap	eos_kap	planned	1.4M_ms_op_mono	5	-	SKIPPED_MISSING_OP_MONO_GRID
+controls	use_other_alpha_mlt	hooks	planned	q1_simple_hooks	3	-	SKIPPED_NEEDS_EXTRAS_HOOK_BUILD
+controls	use_other_cgrav	hooks	planned	q1_simple_hooks	3	-	SKIPPED_NEEDS_EXTRAS_HOOK_BUILD
+controls	use_other_diffusion	enforced_invariant	cannot_matter	-	0	crates/spyres-next-lab/src/intake/table.rs:2936 intake refuses non-default (no user diffusion hooks)	CANNOT_MATTER_BY_CODE
+controls	use_other_diffusion_coefficients	enforced_invariant	cannot_matter	-	0	crates/spyres-next-lab/src/intake/table.rs:2936 intake refuses non-default (no user diffusion hooks)	CANNOT_MATTER_BY_CODE
+controls	use_other_diffusion_factor	enforced_invariant	cannot_matter	-	0	crates/spyres-next-lab/src/intake/table.rs:2936 intake refuses non-default (no user diffusion hooks)	CANNOT_MATTER_BY_CODE
+controls	use_other_mesh_delta_coeff_factor	hooks	planned	q1_simple_hooks	3	-	SKIPPED_NEEDS_EXTRAS_HOOK_BUILD
+controls	use_other_rsp_build_model	rsp	refused_by_name	rsp_Cepheid	3	-	REFUSED_BY_NAME
+controls	use_other_rsp_linear_analysis	rsp	refused_by_name	rsp_Cepheid	3	-	REFUSED_BY_NAME
+controls	use_other_timestep_limit	hooks	planned	q1_simple_hooks	3	-	SKIPPED_NEEDS_EXTRAS_HOOK_BUILD
+controls	use_other_wind	winds	refused_by_name	timing	5	-	REFUSED_BY_NAME
+controls	use_pvsc_art_visc	enforced_invariant	cannot_matter	-	0	crates/spyres-next-lab/src/intake/table.rs:4436 intake refuses .true.	CANNOT_MATTER_BY_CODE
+controls	use_rsp_l_eqn_outer_bc	enforced_invariant	cannot_matter	-	0	crates/spyres-next-lab/src/intake/table.rs:1257 enforced OFF_SWITCHES invariant (.false. only)	CANNOT_MATTER_BY_CODE
+controls	use_simple_es_for_kap	eos_kap	passed	timing	5	-	PASS
+controls	use_starting_composition_for_kap	enforced_invariant	cannot_matter	-	0	crates/spyres-next-lab/src/intake/table.rs:1245 enforced OFF_SWITCHES invariant (.false. only)	CANNOT_MATTER_BY_CODE
+controls	use_superad_reduction	start_misc	refused_by_name	timing	5	-	REFUSED_BY_NAME
+controls	use_t_tau_gradr_factor	start_misc	passed	timing	5	-	PASS
+controls	use_tdc_enthalpy_flux_limiter	enforced_invariant	cannot_matter	-	0	crates/spyres-next-lab/src/intake/table.rs:2010 intake refuses .true. under TDC	CANNOT_MATTER_BY_CODE
+controls	use_time_centered_eps_grav	start_misc	passed	timing	5	-	PASS
+controls	use_type2_opacities	eos_kap	refused_by_name	timing	5	-	REFUSED_BY_NAME
+controls	use_zero_pgas_outer_bc	enforced_invariant	cannot_matter	-	0	crates/spyres-next-lab/src/intake/table.rs:1254 enforced OFF_SWITCHES invariant (.false. only)	CANNOT_MATTER_BY_CODE
+controls	van_loon_scaling_factor	pending_wave2	pending_wave2	-	0	-	-
+controls	varcontrol_dt_limit_ratio_hard_max	pending_wave2	pending_wave2	-	0	-	-
+controls	varcontrol_target	timestep_solver	wave2_planned	timing	5	-	-
+controls	velocity_logt_lower_bound	timestep_solver	cannot_matter	-	0	crates/spyres-next-lab/src/intake/table/velocity.rs:66 default-only guard	-
+controls	velocity_q_upper_bound	pending_wave2	pending_wave2	-	0	-	-
+controls	velocity_tau_lower_bound	pending_wave2	pending_wave2	-	0	-	-
+controls	vink_scaling_factor	pending_wave2	pending_wave2	-	0	-	-
+controls	w_div_wcrit_max	rotation	wave2_planned	15M_dynamo	5	-	-
+controls	w_div_wcrit_max2	pending_wave2	pending_wave2	-	0	-	-
+controls	warn_rates_for_high_temp	net_burn	cannot_matter	-	0	crates/spyres-next-lab/src/intake/table.rs:4514 warning print only; no StarConfig field	-
+controls	weak_rate_factor	pending_wave2	pending_wave2	-	0	-	-
+controls	when_to_stop_atol	stops_limits	wave2_planned	timing	5	-	-
+controls	when_to_stop_rtol	stops_limits	wave2_planned	timing	5	-	-
+controls	x_ctrl	binary_rsp_other	cannot_matter	-	0	crates/spyres-next-lab/src/intake/mod.rs:1165 passed to case extras hooks only; no StarConfig field	-
+controls	x_integer_ctrl	binary_rsp_other	cannot_matter	-	0	crates/spyres-next-lab/src/intake/mod.rs:1165 passed to case extras hooks only; no StarConfig field	-
+controls	x_logical_ctrl	binary_rsp_other	cannot_matter	-	0	crates/spyres-next-lab/src/intake/mod.rs:1165 passed to case extras hooks only; no StarConfig field	-
+controls	xa_central_lower_limit	stops_limits	wave2_planned	timing	5	-	-
+controls	xa_central_lower_limit_species	stops_limits	wave2_planned	timing	5	-	-
+controls	xa_central_upper_limit	stops_limits	wave2_planned	timing	5	-	-
+controls	xa_central_upper_limit_species	stops_limits	wave2_planned	timing	5	-	-
+controls	xa_clip_limit	pending_wave2	pending_wave2	-	0	-	-
+controls	xa_function_param	mesh_remesh	wave2_planned	timing	5	-	-
+controls	xa_function_species	mesh_remesh	wave2_planned	timing	5	-	-
+controls	xa_function_weight	mesh_remesh	wave2_planned	timing	5	-	-
+controls	xa_scale	net_burn	cannot_matter	-	0	crates/spyres-next-lab/src/intake/table.rs:2270 no StarConfig field	-
+controls	xspot	binary_rsp_other	wave2_planned	timing	5	-	-
+controls	z_fraction_al	pending_wave2	pending_wave2	-	0	-	-
+controls	z_fraction_ar	pending_wave2	pending_wave2	-	0	-	-
+controls	z_fraction_b	pending_wave2	pending_wave2	-	0	-	-
+controls	z_fraction_be	pending_wave2	pending_wave2	-	0	-	-
+controls	z_fraction_c	pending_wave2	pending_wave2	-	0	-	-
+controls	z_fraction_ca	pending_wave2	pending_wave2	-	0	-	-
+controls	z_fraction_cl	pending_wave2	pending_wave2	-	0	-	-
+controls	z_fraction_co	pending_wave2	pending_wave2	-	0	-	-
+controls	z_fraction_cr	pending_wave2	pending_wave2	-	0	-	-
+controls	z_fraction_cu	pending_wave2	pending_wave2	-	0	-	-
+controls	z_fraction_f	pending_wave2	pending_wave2	-	0	-	-
+controls	z_fraction_fe	binary_rsp_other	cannot_matter	-	0	crates/spyres-next-star/src/accretion.rs:68 folded inside AccretionComposition when accretion_zfracs == 0	-
+controls	z_fraction_k	pending_wave2	pending_wave2	-	0	-	-
+controls	z_fraction_li	pending_wave2	pending_wave2	-	0	-	-
+controls	z_fraction_mg	pending_wave2	pending_wave2	-	0	-	-
+controls	z_fraction_mn	pending_wave2	pending_wave2	-	0	-	-
+controls	z_fraction_n	pending_wave2	pending_wave2	-	0	-	-
+controls	z_fraction_na	pending_wave2	pending_wave2	-	0	-	-
+controls	z_fraction_ne	pending_wave2	pending_wave2	-	0	-	-
+controls	z_fraction_ni	pending_wave2	pending_wave2	-	0	-	-
+controls	z_fraction_o	pending_wave2	pending_wave2	-	0	-	-
+controls	z_fraction_p	pending_wave2	pending_wave2	-	0	-	-
+controls	z_fraction_s	pending_wave2	pending_wave2	-	0	-	-
+controls	z_fraction_sc	pending_wave2	pending_wave2	-	0	-	-
+controls	z_fraction_si	pending_wave2	pending_wave2	-	0	-	-
+controls	z_fraction_ti	pending_wave2	pending_wave2	-	0	-	-
+controls	z_fraction_v	pending_wave2	pending_wave2	-	0	-	-
+controls	z_fraction_zn	pending_wave2	pending_wave2	-	0	-	-
+controls	zbase	pending_wave2	pending_wave2	-	0	-	-
+eos	logrho1_pc_limit	eos_kap_atm	wave2_planned	timing	5	-	-
+eos	logrho2_pc_limit	eos_kap_atm	wave2_planned	timing	5	-	-
+eos	logrho_min_for_all_skye	eos_kap_atm	wave2_planned	timing	5	-	-
+eos	logrho_min_for_any_skye	eos_kap_atm	wave2_planned	timing	5	-	-
+eos	mass_fraction_limit_for_pc	eos_kap_atm	cannot_matter	-	0	crates/spyres-next-lab/src/intake/table.rs:3677 not stored on eos_blends	-
+eos	skye_solid_mixing_rule	eos_kap	passed	wd_cool_0.6M (Gamma=831)	5	-	PASS
+eos	use_freeeos	eos_kap	passed	timing	5	-	PASS
+eos	use_opal_scvh	eos_kap	planned	make_brown_dwarf	5	-	FAIL_RC_1
+eos	use_pc	eos_kap	planned	wd_cool_0.6M	5	-	FAIL_NO_CHANGE
+eos	use_simple_skye_blends	eos_kap	passed	timing	5	-	PASS
+eos	use_skye	eos_kap	passed	wd_cool_0.6M	5	-	PASS
+extras	run_star_extras.f90	pending_wave2	pending_wave2	-	0	-	-
+kap	aesopus_filename	pending_wave2	pending_wave2	-	0	-	-
+kap	kap_blend_logt_lower_bdy	eos_kap_atm	wave2_planned	timing	5	-	-
+kap	kap_blend_logt_upper_bdy	eos_kap_atm	wave2_planned	timing	5	-	-
+kap	kap_co_prefix	eos_kap	passed	c13_pocket_agb	5	-	PASS
+kap	kap_file_prefix	eos_kap	passed	timing	5	-	PASS
+kap	kap_lowt_prefix	eos_kap	passed	make_brown_dwarf	5	-	PASS
+kap	use_type2_opacities	eos_kap	passed	wd_cool_0.6M	5	-	PASS
+kap	use_zbase_for_type1	eos_kap	passed	timing	5	-	PASS
+kap	zbase	eos_kap_atm	wave2_planned	timing	5	-	-
+star_job	adjust_abundances_for_new_isos	pending_wave2	pending_wave2	-	0	-	-
+star_job	auto_extend_net	pending_wave2	pending_wave2	-	0	-	-
+star_job	change_d_omega_flag	rotation	planned	conserve_angular_momentum	5	-	PASS_WEAK
+star_job	change_initial_d_omega_flag	rotation	passed	conserve_J_10	5	-	PASS
+star_job	change_initial_net	net_burn	passed	timing	5	-	PASS
+star_job	change_initial_rotation_flag	rotation	planned	conserve_angular_momentum	5	-	FAIL_NO_CHANGE
+star_job	change_initial_v_flag	solver_timestep	passed	12m_s5	5	-	PASS
+star_job	change_initial_z	net_burn	passed	timing	5	-	PASS
+star_job	change_net	net_burn	passed	timing	5	-	PASS
+star_job	change_rotation_flag	rotation	passed	conserve_angular_momentum	5	-	PASS
+star_job	change_v_flag	solver_timestep	passed	12m_s5	5	-	PASS
+star_job	change_z	net_burn	passed	timing	5	-	PASS
+star_job	core_avg_eps	binary_rsp_other	wave2_planned	timing	5	-	-
+star_job	core_avg_rho	binary_rsp_other	wave2_planned	timing	5	-	-
+star_job	create_initial_model	start_misc	refused_by_name	timing	5	-	REFUSED_BY_NAME
+star_job	create_rsp_model	rsp	planned	rsp_Cepheid	3	-	FAIL_RC_1
+star_job	dlg_core_mass_per_step	timestep_solver	cannot_matter	-	0	crates/spyres-next-lab/src/intake/core.rs:20 start-time RelaxCore only	-
+star_job	dlogtau_factor	eos_kap_atm	cannot_matter	-	0	crates/spyres-next-lab/src/intake/start.rs:1334 relax-only tau_factor step	-
+star_job	dump_missing_metals_into_heaviest	binary_rsp_other	wave2_planned	timing	5	-	-
+star_job	electron_coulomb_corrections	eos_kap_atm	wave2_planned	timing	5	-	-
+star_job	initial_age	start_relax	wave2_planned	timing	5	-	-
+star_job	initial_h1	start_relax	cannot_matter	-	0	crates/spyres-next-star/src/init_mod.rs:1431 set_uniform_initial_composition only	-
+star_job	initial_h2	start_relax	cannot_matter	-	0	crates/spyres-next-star/src/init_mod.rs:1432 set_uniform_initial_composition only	-
+star_job	initial_he3	start_relax	cannot_matter	-	0	crates/spyres-next-star/src/init_mod.rs:1433 set_uniform_initial_composition only	-
+star_job	initial_he4	start_relax	cannot_matter	-	0	crates/spyres-next-star/src/init_mod.rs:1434 set_uniform_initial_composition only	-
+star_job	initial_model_number	start_relax	wave2_planned	timing	5	-	-
+star_job	initial_model_relax_num_steps	start_relax	cannot_matter	-	0	crates/spyres-next-star/src/init_initial_model.rs:979 create_initial_model only	-
+star_job	initial_zfracs	start_relax	cannot_matter	-	0	crates/spyres-next-lab/src/intake/table.rs:4190 start-only (unused on SavedMod)	-
+star_job	ion_coulomb_corrections	eos_kap_atm	wave2_planned	timing	5	-	-
+star_job	irrad_col_depth	binary_rsp_other	cannot_matter	-	0	crates/spyres-next-lab/src/intake/start.rs:1369 relax_initial_irradiation target only	-
+star_job	limit_initial_dt	start_relax	wave2_planned	timing	5	-	-
+star_job	load_model_filename	pending_wave2	pending_wave2	-	0	-	-
+star_job	load_saved_model	start_misc	passed	timing_unset_start	5	-	PASS
+star_job	mass_in_gm_for_create_initial_model	start_relax	cannot_matter	-	0	crates/spyres-next-star/src/init_initial_model.rs:979 create_initial_model only	-
+star_job	near_zams_relax_initial_surface_rotation_v	rotation	passed	1M_thermohaline	5	-	PASS
+star_job	near_zams_relax_omega	rotation	passed	1M_thermohaline	5	-	PASS
+star_job	near_zams_relax_omega_div_omega_crit	rotation	passed	1M_thermohaline	5	-	PASS
+star_job	new_core_mass	start_misc	passed	timing	5	-	PASS
+star_job	new_cumulative_energy_error	solver_timestep	planned	timing	5	-	FAIL_NO_CHANGE
+star_job	new_d_omega_flag	rotation	planned	conserve_angular_momentum	5	-	PASS_WEAK
+star_job	new_net_name	net_burn	passed	timing	5	-	PASS
+star_job	new_omega	rotation	passed	conserve_J_10	5	-	PASS
+star_job	new_omega_div_omega_crit	rotation	passed	1M_thermohaline	5	-	PASS
+star_job	new_rotation_flag	rotation	passed	conserve_angular_momentum	5	-	PASS
+star_job	new_surface_rotation_v	rotation	passed	conserve_angular_momentum	5	-	PASS
+star_job	new_v_flag	solver_timestep	passed	12m_s5	5	-	PASS
+star_job	new_z	net_burn	passed	timing	5	-	PASS
+star_job	num_special_rate_factors	net_burn	wave2_planned	timing	5	-	-
+star_job	num_steps_to_relax_rotation	rotation	cannot_matter	-	0	crates/spyres-next-lab/src/intake/rotation.rs:181 relax-only step count	-
+star_job	radius_in_cm_for_create_initial_model	start_relax	cannot_matter	-	0	crates/spyres-next-star/src/init_initial_model.rs:979 create_initial_model only	-
+star_job	rate_cache_suffix	net_burn	cannot_matter	-	0	crates/spyres-next-lab/src/intake/table.rs:3761 inert cache suffix	-
+star_job	rate_tables_dir	net_burn	wave2_planned	timing	5	-	-
+star_job	relax_core	start_misc	passed	timing	5	-	PASS
+star_job	relax_core_years_for_dt	solver_timestep	passed	timing	5	-	PASS
+star_job	relax_initial_core	start_misc	passed	timing	5	-	PASS
+star_job	relax_initial_irradiation	atm_surface	planned	timing	5	-	FAIL_RC_1
+star_job	relax_initial_tau_factor	atm_surface	passed	timing	5	-	PASS
+star_job	relax_irradiation_max_yrs_dt	atm_surface	passed	timing	5	-	PASS
+star_job	relax_irradiation_min_steps	atm_surface	planned	timing	5	-	FAIL_BASE_RC_1
+star_job	relax_omega_max_yrs_dt	rotation	passed	1M_thermohaline	5	-	PASS
+star_job	relax_tau_factor	tau_factor	cannot_matter	-	0	crates/spyres-next-lab/src/intake/start.rs:1556 refused on STAR_START=mod; only relax_initial_tau_factor read	CANNOT_MATTER_BY_CODE
+star_job	relax_tau_factor_after_core_c_burn	tau_factor	cannot_matter	-	0	crates/spyres-next-lab/src/intake/table.rs:1646 refused when positive (not implemented)	CANNOT_MATTER_BY_CODE
+star_job	relax_tau_factor_after_core_he_burn	tau_factor	cannot_matter	-	0	crates/spyres-next-lab/src/intake/table.rs:1645 refused when positive (not implemented)	CANNOT_MATTER_BY_CODE
+star_job	relax_to_this_irrad_flux	atm_surface	planned	timing	5	-	FAIL_BASE_RC_1
+star_job	relax_to_this_tau_factor	atm_surface	passed	timing	5	-	PASS
+star_job	remove_center_adjust_l_center	pending_wave2	pending_wave2	-	0	-	-
+star_job	remove_center_set_zero_v_center	net_burn	passed	12m_s5	5	-	PASS
+star_job	remove_initial_center_by_temperature	pending_wave2	pending_wave2	-	0	-	-
+star_job	run_star_extras.f90	pending_wave2	pending_wave2	-	0	-	-
+star_job	save_model_filename	pending_wave2	pending_wave2	-	0	-	-
+star_job	save_model_number	pending_wave2	pending_wave2	-	0	-	-
+star_job	save_model_when_terminate	pending_wave2	pending_wave2	-	0	-	-
+star_job	set_cumulative_energy_error_each_relax	rotation	refused_by_name	1M_thermohaline	5	-	REFUSED_BY_NAME
+star_job	set_initial_age	start_misc	planned	timing	5	-	PASS_LABEL
+star_job	set_initial_cumulative_energy_error	solver_timestep	planned	timing	5	-	FAIL_NO_CHANGE
+star_job	set_initial_dt	solver_timestep	passed	timing	5	-	PASS
+star_job	set_initial_model_number	start_misc	planned	timing	5	-	PASS_LABEL
+star_job	set_initial_omega	rotation	passed	conserve_J_10	5	-	PASS
+star_job	set_initial_surface_rotation_v	rotation	passed	conserve_angular_momentum	5	-	PASS
+star_job	set_initial_tau_factor	atm_surface	passed	timing	5	-	PASS
+star_job	set_near_zams_omega_div_omega_crit_steps	rotation	refused_by_name	1M_thermohaline	5	-	REFUSED_BY_NAME
+star_job	set_omega	rotation	passed	conserve_J_10	5	-	PASS
+star_job	set_surface_rotation_v	rotation	passed	conserve_J_10	5	-	PASS
+star_job	set_tau_factor	atm_surface	passed	timing	5	-	PASS
+star_job	set_to_this_tau_factor	atm_surface	planned	timing	5	-	PASS_WEAK
+star_job	set_uniform_initial_composition	start_misc	refused_by_name	timing	5	-	REFUSED_BY_NAME
+star_job	special_rate_factor	net_burn	wave2_planned	timing	5	-	-
+star_job	special_weak_states_file	net_burn	wave2_planned	timing	5	-	-
+star_job	special_weak_transitions_file	net_burn	wave2_planned	timing	5	-	-
+star_job	steps_to_take_before_terminate	start_relax	wave2_planned	timing	5	-	-
+star_job	use_3a_fl87	net_burn	passed	timing	5	-	PASS
+star_job	use_special_weak_rates	net_burn	planned	wd_aic	5	-	PASS_WEAK
+star_job	years_for_initial_dt	pending_wave2	pending_wave2	-	0	-	-
