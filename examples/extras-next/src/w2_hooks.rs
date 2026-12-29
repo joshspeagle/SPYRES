@@ -285,21 +285,22 @@ impl StarHooks for MagneticBraking {
                 .sum::<f64>()
                 * view.dt_total;
             let key = (view.state.age.to_bits(), view.dt_total.to_bits());
-            if let Ok(mut s) = shared.lock() {
-                s.j_start.get_or_insert(j_tot_now);
-                // Sum both `premix_omega` halves of the same try `(age, dt)`;
-                // a new step or retried `dt` resets pending torque.
-                if s.pending_step_key == Some(key) {
-                    s.pending_torque_dt += torque_dt;
-                } else {
-                    s.pending_step_key = Some(key);
-                    s.pending_torque_dt = torque_dt;
-                }
-                s.torque_calls += 1;
-                if let Some((j_tot, t_spindown)) = active {
-                    s.j_tot = j_tot;
-                    s.t_spindown = t_spindown;
-                }
+            let mut s = shared
+                .lock()
+                .map_err(|_| "magnetic_braking: poisoned state".to_owned())?;
+            s.j_start.get_or_insert(j_tot_now);
+            // Sum both `premix_omega` halves of the same try `(age, dt)`;
+            // a new step or retried `dt` resets pending torque.
+            if s.pending_step_key == Some(key) {
+                s.pending_torque_dt += torque_dt;
+            } else {
+                s.pending_step_key = Some(key);
+                s.pending_torque_dt = torque_dt;
+            }
+            s.torque_calls += 1;
+            if let Some((j_tot, t_spindown)) = active {
+                s.j_tot = j_tot;
+                s.t_spindown = t_spindown;
             }
             Ok(())
         }))
@@ -337,12 +338,14 @@ impl StarHooks for MagneticBraking {
         stopping: bool,
     ) -> Result<StepAction, String> {
         let _ = stopping;
-        if let Ok(mut s) = self.shared.lock() {
-            s.torque_dt_sum += s.pending_torque_dt;
-            s.pending_torque_dt = 0.0;
-            s.pending_step_key = None;
-            s.j_end = total_angular_momentum(view.state);
-        }
+        let mut s = self
+            .shared
+            .lock()
+            .map_err(|_| "magnetic_braking: poisoned state".to_owned())?;
+        s.torque_dt_sum += s.pending_torque_dt;
+        s.pending_torque_dt = 0.0;
+        s.pending_step_key = None;
+        s.j_end = total_angular_momentum(view.state);
         Ok(StepAction::Continue)
     }
 
@@ -388,9 +391,17 @@ impl StarHooks for MagneticBraking {
             )
         };
         let dj = j_end - j_start;
+        let residual = dj - sum_tdt;
+        let resid_pct = if dj.abs() > 0.0 {
+            100.0 * residual / dj.abs()
+        } else {
+            0.0
+        };
         let j_line = format!(
             "magnetic_braking J_check: J_start={j_start:.6e} J_end={j_end:.6e} \
-             dJ={dj:.6e} sum_torque_dt={sum_tdt:.6e} calls={torque_calls}"
+             dJ={dj:.6e} sum_torque_dt={sum_tdt:.6e} \
+             residual={residual:.6e} ({resid_pct:+.3}%, incl. wind loss) \
+             calls={torque_calls}"
         );
         let verdict = if view.stop.starts_with("max_steps") {
             None
