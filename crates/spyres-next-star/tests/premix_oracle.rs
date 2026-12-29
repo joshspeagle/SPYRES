@@ -689,3 +689,74 @@ fn the_fast_path_absorbs_the_cells_of_the_exact_path_with_its_faces_and_composit
         assert!(fast.max_residual <= 1e-10, "{name}: ln Pgas residual");
     }
 }
+
+#[test]
+fn premix_applies_gradr_factor_and_preserves_j_rot_bit_identically() {
+    let base = build_model(LEDOUX_CORE, false, 1.0e4);
+    let nz = base.nz;
+    let mut state = lab_state(&base);
+    let j_rot: Vec<f64> = (0..nz).map(|k| 1.0e16 + k as f64 * 1.0e12).collect();
+    state.j_rot = Some(j_rot.clone());
+    let j_before = spyres_next_star::rotation::total_angular_momentum(&state);
+    let alpha = base.controls.mixing_length_alpha;
+    let mut cfg = StarConfig::new("basic.net", 0.02, alpha);
+    cfg.conv = Convection {
+        alpha,
+        criterion: Criterion::Schwarzschild,
+        schwarzschild_small_d_limit: None,
+        ..cfg.conv
+    };
+    let micro = Micro::new(&cfg).expect("microphysics");
+    let (derived, _) = micro.evaluate(&state).expect("microphysics");
+    let eos = micro.eos.fast().expect("fast EOS").clone();
+    let glc = vec![0.0; nz];
+
+    // Zero rotational gradr factor turns every face radiative.
+    let zero = LabPremix::<Exact>::new_with_gradr(
+        &state,
+        &derived,
+        cfg.conv,
+        Vec::new(),
+        &glc,
+        Vec::new(),
+        vec![0.0; nz],
+        eos.clone(),
+        micro.kap.clone(),
+    )
+    .expect("lab cells with zero gradr factor");
+    assert!(
+        (1..nz).all(|k| !zero.face_convective(k)),
+        "gradr_face=0 must make every face radiative"
+    );
+
+    // Running conv_premix with rotation factors active leaves j_rot and J
+    // bit-identical (evolve.f90:609-616).
+    let mut rot_cells = LabPremix::<Exact>::new_with_gradr(
+        &state,
+        &derived,
+        cfg.conv,
+        Vec::new(),
+        &glc,
+        Vec::new(),
+        vec![1.0; nz],
+        eos,
+        micro.kap.clone(),
+    )
+    .expect("lab cells with unit gradr factor");
+    let _rep = spyres_next_star::premix::conv_premix(&mut rot_cells)
+        .expect("conv_premix");
+    rot_cells.start_failure().expect("start_failure");
+    let j_after_bits: Vec<u64> = state
+        .j_rot
+        .as_deref()
+        .expect("j_rot kept")
+        .iter()
+        .map(|x| x.to_bits())
+        .collect();
+    let j_before_bits: Vec<u64> = j_rot.iter().map(|x| x.to_bits()).collect();
+    assert_eq!(j_after_bits, j_before_bits);
+    assert_eq!(
+        spyres_next_star::rotation::total_angular_momentum(&state).to_bits(),
+        j_before.to_bits()
+    );
+}

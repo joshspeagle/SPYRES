@@ -116,6 +116,9 @@ pub struct LabPremix<P: MathPolicy> {
     /// Time-dependent convection's context per face (empty, or `None` at
     /// a face: the local theory there).
     tdc: Vec<Option<TdcStep>>,
+    /// Rotational `ft_rot / fp_rot` multiplier per face on `grad_rad`
+    /// (`turb_info.f90:125-129`; empty: `1.0` at every face).
+    gradr_face: Vec<f64>,
     eos: Arc<FastEos>,
     kap: OracleKap,
     /// Largest `|ln P_gas - target|` left by an updated cell.
@@ -307,6 +310,39 @@ impl<P: MathPolicy> LabPremix<P> {
         eos: Arc<FastEos>,
         kap: OracleKap,
     ) -> Result<Self, String> {
+        Self::new_with_gradr(
+            state,
+            derived,
+            conv,
+            alpha,
+            glc,
+            tdc,
+            Vec::new(),
+            eos,
+            kap,
+        )
+    }
+
+    /// As [`Self::new`], applying per-face `gradr_factor` (`ft_rot / fp_rot`,
+    /// `turb_info.f90:125-129`) to `grad_rad` at every face evaluation (empty:
+    /// `1.0` at every face).
+    ///
+    /// # Errors
+    ///
+    /// A failure of time-dependent convection at a face of the start
+    /// state.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new_with_gradr(
+        state: &State,
+        derived: &Derived,
+        conv: Convection,
+        alpha: Vec<f64>,
+        glc: &[f64],
+        tdc: Vec<Option<TdcStep>>,
+        gradr_face: Vec<f64>,
+        eos: Arc<FastEos>,
+        kap: OracleKap,
+    ) -> Result<Self, String> {
         let nz = state.n_zones();
         let sp = state.x.n_species();
         let data = CellData {
@@ -350,6 +386,7 @@ impl<P: MathPolicy> LabPremix<P> {
             conv,
             alpha,
             tdc,
+            gradr_face,
             eos,
             kap,
             max_residual: 0.0,
@@ -450,6 +487,7 @@ impl<P: MathPolicy> LabPremix<P> {
             None => self.conv,
         };
         let tdc = self.tdc.get(k).and_then(Option::as_ref);
+        let gradr_factor = self.gradr_face.get(k).copied().unwrap_or(1.0);
         let (_, fo, class) = match face_mixing_with(
             &up.cell,
             &own.cell,
@@ -459,7 +497,7 @@ impl<P: MathPolicy> LabPremix<P> {
             conv,
             glc,
             tdc,
-            1.0,
+            gradr_factor,
             G,
         ) {
             Ok(r) => r,
@@ -1022,6 +1060,7 @@ impl PremixStage {
         alpha: Vec<f64>,
         glc: &[f64],
         tdc: &[Option<TdcStep>],
+        gradr_face: &[f64],
         dt: f64,
     ) -> Result<(Vec<f64>, PremixOutcome), String> {
         if let Some(why) = &self.refused {
@@ -1032,20 +1071,23 @@ impl PremixStage {
         })?;
         let t0 = std::time::Instant::now();
         let make = |alpha: Vec<f64>| {
-            LabPremix::<P>::new(
+            LabPremix::<P>::new_with_gradr(
                 state,
                 derived,
                 conv,
                 alpha,
                 glc,
                 tdc.to_vec(),
+                gradr_face.to_vec(),
                 eos.clone(),
                 self.kap.clone(),
             )
         };
         let mut cells = make(alpha.clone())?;
         let e0 = cells.energy();
-        if self.settings.lazy {
+        // Disable the lazy fast path while rotational `gradr_face` factors
+        // are active until its sensitivity bound is calibrated with rotation.
+        if self.settings.lazy && gradr_face.is_empty() {
             cells.set_fast();
         }
         let mut report = crate::premix::conv_premix(&mut cells)?;
