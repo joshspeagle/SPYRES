@@ -328,6 +328,35 @@ fn clear_outside(a: &mut [f64], classes: &[MixClass], mut k: usize) {
     }
 }
 
+/// Removes the coefficients of faces from `k_out` outward that the plain
+/// scheme mixed with the core, stopping at rotational, semiconvective, or
+/// thermohaline layers and at genuinely convective exterior faces
+/// (`!rad_now[k] && classes[k] == MixClass::Convective` for `k < k_out`) so
+/// cells outside `m1` continue mixing with their own neighbours.
+fn clear_outside_of_core(
+    a: &mut [f64],
+    classes: &[MixClass],
+    rad_now: &[bool],
+    k_out: usize,
+) {
+    let own_mixing = |c: MixClass| {
+        matches!(
+            c,
+            MixClass::Rotation
+                | MixClass::Semiconvective
+                | MixClass::Thermohaline
+        )
+    };
+    let mut k = k_out;
+    while k > 0 && !own_mixing(classes[k]) && a[k] > 0.0 {
+        if k < k_out && !rad_now[k] && classes[k] == MixClass::Convective {
+            break;
+        }
+        a[k] = 0.0;
+        k -= 1;
+    }
+}
+
 impl EdgeInputs<'_> {
     /// Mass (g) of the edge by the law, for hydrogen `x` per cell.
     fn law(&self, dm: &[f64], x: &[f64]) -> f64 {
@@ -711,7 +740,8 @@ impl EdgeMem {
         let emit_crossed = |face: usize,
                             mode: &str,
                             fuel_ok: bool,
-                            fuel_detail: String| {
+                            fuel_detail: String,
+                            a_now: &[f64]| {
             let ex_in = (face + 1 < nz).then_some(excess[face + 1]);
             let ex_out = (face > 0).then(|| excess[face - 1]);
             let falls_outward = ex_in.is_none_or(|e| excess[face] < e)
@@ -723,6 +753,8 @@ impl EdgeMem {
             let out_own_pre =
                 k_outside.and_then(|ko| t.own_ex_start.get(ko).copied());
             let out_own_post = k_outside.map(|ko| own_ex_now[ko]);
+            let a_out_nbr =
+                k_outside.filter(|&ko| ko > 0).map(|ko| a_now[ko - 1]);
             let outside_stable =
                 k_outside.is_none_or(|ko| excess[ko] <= 0.0 && rad_now[ko]);
             let tag = |ok: bool| if ok { "PASS" } else { "FAIL" };
@@ -732,11 +764,14 @@ impl EdgeMem {
             let fmt_mass = |v: Option<f64>| {
                 v.map_or_else(|| "none".to_string(), |x| format!("{x:.6e}"))
             };
+            let fmt_a = |v: Option<f64>| {
+                v.map_or_else(|| "none".to_string(), |x| format!("{x:.3e}"))
+            };
             let detail = format!(
                 "core edge crossed radiative face: pass {} from {:.6e} g to {:.6e} g \
                  crosses face {face} at {:.6e} g (excess {:+.3e} > 0, mode={mode}); \
                  (1) excess_falls_outward={} (in={} face={:+.3e} out={}); \
-                 (2) outside_stable={} (k_out={} m_kout={} out_rad={} out_ex={} own_ex_pre={} own_ex_post={}); \
+                 (2) outside_stable={} (k_out={} m_kout={} out_rad={} out_ex={} own_ex_pre={} own_ex_post={} a_out_nbr={}); \
                  (3) no_upgradient_fuel={} ({fuel_detail})",
                 t.passes,
                 t.m0,
@@ -755,6 +790,7 @@ impl EdgeMem {
                 fmt_opt(out_ex),
                 fmt_opt(out_own_pre),
                 fmt_opt(out_own_post),
+                fmt_a(a_out_nbr),
                 tag(fuel_ok),
             );
             crate::diag::set("edge_crossed_radiative", detail);
@@ -776,6 +812,7 @@ impl EdgeMem {
                     format!(
                         "X_out={x_out:.6e} X_in={x_in:.6e} dX={dx:+.3e} a={a_face:.3e}"
                     ),
+                    a,
                 );
             }
             crate::diag::set(
@@ -828,7 +865,7 @@ impl EdgeMem {
             };
             big = big.max(conv_a).max(EDGE_FULL_MIX_RATE * state.dm[k] / dt);
         }
-        clear_outside(a, classes, k_out);
+        clear_outside_of_core(a, classes, &rad_now, k_out);
         let mut flux = 0.0;
         let mut fallback_faces = 0_usize;
         let mut face_capture: Option<(f64, f64)> = None;
@@ -860,11 +897,12 @@ impl EdgeMem {
             let x_out = t.x0[face - 1];
             let x_in = t.x0[face];
             let dx = x_out - x_in;
-            // No tolerance on `d`: on fully-mixed interior faces (`m[face] <= lo`,
-            // where `d = 0` by construction), check `flux * dX >= 0` against the
-            // start of the step; on the partly-mixed outermost face (`m[face] > lo`),
+            // Both flanking cells of `face` lie inside the new core `m1` when
+            // `m[face - 1] <= m1`, so `d = 0` by construction whether growing
+            // or retreating; check `flux * dX >= 0` against the start of the
+            // step. On the outermost partly-mixed face (`m[face] <= m1 < m[face - 1]`),
             // require `d * flux > 0` (or zero flux).
-            let interior = m[face] <= lo;
+            let interior = m[face - 1] <= m1;
             let fuel_ok = if interior {
                 flux_face * dx >= 0.0
             } else {
@@ -880,6 +918,7 @@ impl EdgeMem {
                      flux={flux_face:+.3e} d={d_face:+.3e} a={:.3e}",
                     a[face]
                 ),
+                a,
             );
         }
         self.last_fallback_faces = fallback_faces;
@@ -1718,5 +1757,35 @@ mod tests {
         assert!(mean_resistance(f64::NAN, 2.0, 1.0).is_err());
         assert!(mean_resistance(1.0, f64::NAN, 1.0).is_err());
         assert!(mean_resistance(1.0, 2.0, f64::NAN).is_err());
+    }
+
+    #[test]
+    fn exterior_convective_zone_keeps_ordinary_mixing_outside_core() {
+        let nz = 10;
+        let dm = vec![1.0; nz];
+        let x0 = vec![0.7, 0.7, 0.65, 0.55, 0.4, 0.3, 0.3, 0.3, 0.3, 0.3];
+        // Edge at mass 4.4 inside cell 5 (`k_out = 5`, radiative face 5);
+        // exterior faces 4 and 3 are genuinely convective (`grad_rad > grad_ad`).
+        let (mut gr, kap, gad, lt) = linear_inputs(nz, &dm, 4.4);
+        gr[4] = 0.55;
+        gr[3] = 0.55;
+        let inputs = EdgeInputs {
+            grad_rad: &gr,
+            kap: &kap,
+            grad_ad: &gad,
+            ln_t: &lt,
+            over: None,
+        };
+        let s = state_of(&dm, &x0, 0.0, 1.0);
+        let classes = vec![MixClass::Convective; nz];
+        let mut a = vec![5.0e3; nz + 1];
+        let m = EdgeMem::default()
+            .apply(&s, &x0, &classes, inputs, 1.0, &mut a)
+            .expect("edge apply")
+            .expect("edge mass");
+        assert!((m - 4.4).abs() <= 1e-12);
+        assert_eq!(a[5], 0.0);
+        assert_eq!(a[4], 5.0e3);
+        assert_eq!(a[3], 5.0e3);
     }
 }
