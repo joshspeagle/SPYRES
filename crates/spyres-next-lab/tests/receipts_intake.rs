@@ -1647,3 +1647,66 @@ fn star_run_silent_when_all_user_settings_are_receipted() {
         "unexpected warning in run.txt: {run_txt}"
     );
 }
+
+#[test]
+fn pre_ms_relax_with_max_model_number_passes_receipts() {
+    use std::process::Command;
+
+    let mesa = spyres_utils::resolve_mesa_test_inputs_dir();
+    let tmpl =
+        mesa.join("star/test_suite/1.3M_ms_high_Z/src/run_star_extras.f90");
+    assert!(tmpl.is_file(), "missing template {}", tmpl.display());
+    let dir = std::env::temp_dir()
+        .join(format!("spyres_prems_maxm_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let out = dir.join("out");
+    std::fs::create_dir_all(&out).expect("mkdir out");
+    std::fs::create_dir_all(dir.join("src")).expect("mkdir src");
+    std::fs::copy(&tmpl, dir.join("src/run_star_extras.f90"))
+        .expect("copy template run_star_extras.f90");
+    let inlist = dir.join("inlist_prems_maxm");
+    std::fs::write(
+        &inlist,
+        "&star_job\n\
+           create_pre_main_sequence_model = .true.\n\
+           pre_ms_relax_num_steps = 2\n\
+           pre_ms_relax_to_start_radiative_core = .false.\n\
+         /\n\
+         &kap\n\
+           Zbase = 0.02d0\n\
+           use_type2_opacities = .false.\n\
+         /\n\
+         &controls\n\
+           initial_mass = 1.0d0\n\
+           initial_z = 0.02d0\n\
+           max_model_number = 5\n\
+           mixing_length_alpha = 2.0d0\n\
+         /\n",
+    )
+    .expect("write inlist");
+
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_star_run"));
+    for (k, _) in std::env::vars() {
+        if k.starts_with("STAR_") {
+            cmd.env_remove(k);
+        }
+    }
+    let res = cmd
+        .env("STAR_INLISTS", &inlist)
+        .env("MESA_DIR", &mesa)
+        .args(["-", out.to_str().expect("utf8 out"), "control", "1"])
+        .output()
+        .expect("run star_run pre-MS with max_model_number");
+    let stderr = String::from_utf8_lossy(&res.stderr).into_owned();
+    let run_txt =
+        std::fs::read_to_string(out.join("run.txt")).unwrap_or_default();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(res.status.success(), "star_run failed: {stderr}\n{run_txt}");
+    assert!(
+        !stderr.contains("CFG_RECEIPT")
+            && !stderr.contains("receipt check failed")
+            && !run_txt.contains("CFG_RECEIPT")
+            && !run_txt.contains("receipt check failed"),
+        "unexpected receipt failure: stderr={stderr}\nrun_txt={run_txt}"
+    );
+}

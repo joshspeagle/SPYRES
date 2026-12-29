@@ -337,12 +337,32 @@ fn relax_config(
     let mut c = cfg.clone();
     c.receipts = cfg.receipts.as_ref().map(ReceiptHandle::fork_for_relax);
     if let Some(rc) = &c.receipts {
+        let at = "crates/spyres-next-star/src/relax.rs:340";
+        let why = "evolution after relax";
         rc.wait(
             "years_for_initial_dt",
             "evolution start after relax (relax.f90:188)",
             "relax_config",
-            "crates/spyres-next-star/src/relax.rs:340",
+            at,
         );
+        for cond in c.stops.conditions() {
+            rc.wait(cond.control(), why, "relax_config", at);
+        }
+        for key in [
+            "max_model_number",
+            "max_number_retries",
+            "when_to_stop_rtol",
+            "when_to_stop_atol",
+            "xa_central_lower_limit",
+            "xa_central_lower_limit_species",
+            "xa_central_upper_limit",
+            "xa_central_upper_limit_species",
+            "power_he_burn_upper_limit",
+            "power_nuc_burn_upper_limit",
+            "max_abs_rel_run_e_err",
+        ] {
+            rc.wait(key, why, "relax_config", at);
+        }
     }
     let mut swapped = Vec::new();
     // A relax keeps the form it asks for, with or without a mass change
