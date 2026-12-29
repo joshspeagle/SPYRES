@@ -908,7 +908,13 @@ impl Composer {
                     };
                     // MESA rejects the try (`check1_chem`): a shorter
                     // step may cure it.
-                    recoverable(SolveError::Diverged { iteration }, detail)
+                    recoverable(
+                        SolveError::Diverged {
+                            iteration,
+                            detail: None,
+                        },
+                        detail,
+                    )
                 })?;
             if xc[k]
                 .iter()
@@ -969,7 +975,13 @@ impl Composer {
                             "mass fractions > sum_xa_hard_limit: cell {cell}, sum {sum:e}"
                         ),
                     };
-                    recoverable(SolveError::Diverged { iteration }, detail)
+                    recoverable(
+                        SolveError::Diverged {
+                            iteration,
+                            detail: None,
+                        },
+                        detail,
+                    )
                 })?;
             if xc[k]
                 .iter()
@@ -2087,7 +2099,10 @@ impl Composer {
             };
             if !lambda.is_finite() {
                 return Err(recoverable(
-                    SolveError::Diverged { iteration: it },
+                    SolveError::Diverged {
+                        iteration: it,
+                        detail: None,
+                    },
                     format!("non-finite damping factor at {limit:?}"),
                 ));
             }
@@ -2405,7 +2420,10 @@ impl Composer {
             }
         }
         Err(recoverable(
-            SolveError::NotConverged { iterations: 40 },
+            SolveError::NotConverged {
+                iterations: 40,
+                detail: None,
+            },
             "no convergence in 40 iterations".into(),
         ))
     }
@@ -3129,8 +3147,8 @@ impl Composer {
             0.0
         };
         if let Some(m_start) = t.burn_row_trace_model {
-            let ks = (check.worst_cell < nz).then_some(check.worst_cell);
-            for k in ks {
+            if check.worst_cell < nz {
+                let k = check.worst_cell;
                 let h1 =
                     t.burn_row_trace_h1.get(k).copied().unwrap_or(f64::NAN);
                 let pos =

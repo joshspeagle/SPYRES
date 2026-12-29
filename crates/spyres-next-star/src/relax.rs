@@ -363,6 +363,11 @@ fn relax_config(
             "power_he_burn_upper_limit",
             "power_nuc_burn_upper_limit",
             "max_abs_rel_run_e_err",
+            "stop_at_phase_c_burn",
+            "stop_at_phase_ne_burn",
+            "stop_at_phase_o_burn",
+            "stop_at_phase_tp_agb",
+            "stop_near_zams",
         ] {
             rc.wait(key, why, "relax_config", at);
         }
@@ -780,6 +785,31 @@ mod tests {
                 .any(|s| s.starts_with("time_centered_local_work")),
             "expected time_centered_local_work in swapped, got {swapped:?}"
         );
+    }
+
+    #[test]
+    fn relax_config_waits_for_inactive_phase_and_zams_stops() {
+        use crate::receipts::{Expectation, ReceiptHandle, ReceiptValue};
+        let exps = [
+            "stop_at_phase_c_burn",
+            "stop_at_phase_ne_burn",
+            "stop_at_phase_o_burn",
+            "stop_at_phase_tp_agb",
+            "stop_near_zams",
+        ]
+        .into_iter()
+        .map(|name| Expectation {
+            group: "controls",
+            name: name.to_owned(),
+            value: ReceiptValue::Bool(false),
+            source: "inlist:1".to_owned(),
+            waiting_on: None,
+        })
+        .collect();
+        let mut cfg = StarConfig::new("basic.net", 0.02, 2.0);
+        cfg.receipts = Some(ReceiptHandle::new(exps));
+        let (out, _) = relax_config(&cfg, &RelaxControls::mesa());
+        assert!(out.receipts.unwrap().verify_after_step1().is_ok());
     }
 }
 

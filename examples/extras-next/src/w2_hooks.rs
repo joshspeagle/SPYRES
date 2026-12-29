@@ -15,9 +15,11 @@ use std::sync::{Arc, Mutex};
 
 use spyres_next_star::consts::{G, L_SUN, M_SUN, R_SUN};
 use spyres_next_star::hooks::{
-    ControlDecl, ControlUse, Declaration, EndView, Ending, OtherDecl,
-    OtherTimestepRule, OtherTorqueRule, OtherUse, OtherWindRule, StarHooks,
+    require_good_verdict, ControlDecl, ControlUse, Declaration, EndView,
+    Ending, FinishView, OtherDecl, OtherTimestepRule, OtherTorqueRule,
+    OtherUse, OtherWindRule, StarHooks, StepAction,
 };
+use spyres_next_star::rotation::total_angular_momentum;
 
 use crate::CaseValues;
 
@@ -97,6 +99,12 @@ static JDOT_LS_CHECK_DECL: Declaration = Declaration {
 struct BrakingShared {
     j_tot: f64,
     t_spindown: f64,
+    j_start: Option<f64>,
+    j_end: f64,
+    pending_step_key: Option<(u64, u64)>,
+    pending_torque_dt: f64,
+    torque_dt_sum: f64,
+    torque_calls: u64,
 }
 
 impl Default for BrakingShared {
@@ -104,16 +112,22 @@ impl Default for BrakingShared {
         Self {
             j_tot: 0.0,
             t_spindown: 1.0e100,
+            j_start: None,
+            j_end: 0.0,
+            pending_step_key: None,
+            pending_torque_dt: 0.0,
+            torque_dt_sum: 0.0,
+            torque_calls: 0,
         }
     }
 }
 
 /// Evaluates the clamped magnetic-braking specific torque profile
 /// (`cm^2 s^-2`) and redistributes residual torque to unclamped faces
-/// (`magnetic_braking/src/run_star_extras.f90:131-149`).
+/// (`magnetic_braking/src/run_star_extras.f90:93-149`).
 ///
 /// Returns `(j_tot, t_spindown)` when braking is active, or `None` when
-/// inactive (`mstar_dot == 0`, `j_tot <= 1e50`, or `v_rot <= 0.8e5`).
+/// inactive (`mstar_dot == 0`, `j_tot <= 1e50`, or `v_rot_avg_surf <= 0.8e5`).
 #[allow(clippy::too_many_arguments)]
 pub fn eval_magnetic_braking_torque(
     bfield_g: f64,
@@ -121,6 +135,7 @@ pub fn eval_magnetic_braking_torque(
     r_phot_cm: f64,
     mstar_dot_g_s: f64,
     omega_avg_surf: f64,
+    v_rot_avg_surf: f64,
     j_rot: &[f64],
     dm_bar: &[f64],
     dt_s: f64,
@@ -132,8 +147,7 @@ pub fn eval_magnetic_braking_torque(
         return None;
     }
     let j_tot: f64 = j_rot.iter().zip(dm_bar).map(|(j, m)| j * m).sum();
-    let v_rot = omega_avg_surf * r_phot_cm;
-    if mstar_dot_g_s == 0.0 || j_tot <= 1.0e50 || v_rot <= 0.8e5 {
+    if mstar_dot_g_s == 0.0 || j_tot <= 1.0e50 || v_rot_avg_surf <= 0.8e5 {
         return None;
     }
     let vinf = 1.92 * (2.0 * G * mstar_g / r_phot_cm).sqrt();
@@ -180,8 +194,10 @@ pub struct MagneticBraking {
     pub bfield_g: f64,
     /// Spindown timestep multiplier `x_ctrl(2)` (default `30.0`).
     pub spindown_factor: f64,
-    /// Current mass-change rate supplied by the runner (`g s^-1`).
-    pub mstar_dot_g_s: f64,
+    /// Whether `use_other_torque` is enabled (`false` in `inlist_zams` prep).
+    pub braking_active: bool,
+    /// Whether this part enables rotation (so ending without `j_rot` fails).
+    pub rotation_expected: bool,
     shared: Arc<Mutex<BrakingShared>>,
 }
 
@@ -190,14 +206,16 @@ impl Default for MagneticBraking {
         Self {
             bfield_g: 500.0,
             spindown_factor: 30.0,
-            mstar_dot_g_s: 0.0,
+            braking_active: true,
+            rotation_expected: true,
             shared: Arc::default(),
         }
     }
 }
 
 impl MagneticBraking {
-    /// Parses `x_ctrl(1)` and `x_ctrl(2)` from case values.
+    /// Parses `x_ctrl(1)`, `x_ctrl(2)`, `use_other_torque`, and rotation
+    /// flags from case values.
     ///
     /// # Errors
     /// Returns an error if a supplied control value cannot be parsed as `f64`.
@@ -211,10 +229,25 @@ impl MagneticBraking {
                 None => Ok(default),
             }
         };
+        let is_true = |name: &str| -> bool {
+            values.value(name).is_some_and(|raw| {
+                let v = raw.trim().to_ascii_lowercase();
+                v == ".true." || v == "true" || v == ".t."
+            })
+        };
+        let braking_active =
+            values.value("use_other_torque").is_none_or(|raw| {
+                let v = raw.trim().to_ascii_lowercase();
+                v != ".false." && v != "false" && v != ".f."
+            });
+        let rotation_expected = braking_active
+            || is_true("near_zams_relax_omega_div_omega_crit")
+            || is_true("change_rotation_flag");
         Ok(Self {
             bfield_g: parse_opt("x_ctrl(1)", 500.0)?,
             spindown_factor: parse_opt("x_ctrl(2)", 30.0)?,
-            mstar_dot_g_s: 0.0,
+            braking_active,
+            rotation_expected,
             shared: Arc::default(),
         })
     }
@@ -227,25 +260,43 @@ impl StarHooks for MagneticBraking {
 
     fn other_torque(&self) -> Option<OtherTorqueRule> {
         let bfield_g = self.bfield_g;
-        let mstar_dot_g_s = self.mstar_dot_g_s;
         let shared = Arc::clone(&self.shared);
         Some(Arc::new(move |view, out| {
             let mstar_g: f64 =
                 view.state.dm.iter().sum::<f64>() + view.state.inner.m;
-            let r_phot_cm = view.state.ln_r[0].exp();
-            let omega_surf = view.omega[0];
-            if let Some((j_tot, t_spindown)) = eval_magnetic_braking_torque(
+            let j_tot_now: f64 =
+                view.j_rot.iter().zip(view.dm_bar).map(|(j, m)| j * m).sum();
+            let active = eval_magnetic_braking_torque(
                 bfield_g,
                 mstar_g,
-                r_phot_cm,
-                mstar_dot_g_s,
-                omega_surf,
+                view.r_phot_cm,
+                view.mstar_dot,
+                view.omega_avg_surf,
+                view.v_rot_avg_surf,
                 view.j_rot,
                 view.dm_bar,
                 view.dt_total,
                 out,
-            ) {
-                if let Ok(mut s) = shared.lock() {
+            );
+            let torque_dt = out
+                .iter()
+                .zip(view.dm_bar)
+                .map(|(jd, m)| jd * m)
+                .sum::<f64>()
+                * view.dt_total;
+            let key = (view.state.age.to_bits(), view.dt_total.to_bits());
+            if let Ok(mut s) = shared.lock() {
+                s.j_start.get_or_insert(j_tot_now);
+                // Sum both `premix_omega` halves of the same try `(age, dt)`;
+                // a new step or retried `dt` resets pending torque.
+                if s.pending_step_key == Some(key) {
+                    s.pending_torque_dt += torque_dt;
+                } else {
+                    s.pending_step_key = Some(key);
+                    s.pending_torque_dt = torque_dt;
+                }
+                s.torque_calls += 1;
+                if let Some((j_tot, t_spindown)) = active {
                     s.j_tot = j_tot;
                     s.t_spindown = t_spindown;
                 }
@@ -264,15 +315,14 @@ impl StarHooks for MagneticBraking {
             let st = shared
                 .lock()
                 .map_err(|_| "magnetic_braking: poisoned state".to_owned())?;
-            let j_surf = view
-                .state
-                .j_rot
-                .as_deref()
-                .and_then(|j| j.first())
-                .copied()
-                .unwrap_or(0.0);
-            let r_surf = view.state.ln_r.first().copied().unwrap_or(0.0).exp();
-            let v_rot = if r_surf > 0.0 { j_surf / r_surf } else { 0.0 };
+            if view.state.j_rot.is_none() {
+                // Before near-ZAMS rotation starts, j_rot is not present yet.
+                return Ok(None);
+            }
+            let v_rot = view.v_rot_avg_surf.ok_or_else(|| {
+                "magnetic_braking: missing v_rot_avg_surf in timestep limit"
+                    .to_owned()
+            })?;
             if st.j_tot > 1.0e50 && v_rot > 0.8e5 && st.t_spindown > 0.0 {
                 Ok(Some(st.t_spindown / factor))
             } else {
@@ -281,27 +331,104 @@ impl StarHooks for MagneticBraking {
         }))
     }
 
+    fn finish_step(
+        &mut self,
+        view: &FinishView<'_>,
+        stopping: bool,
+    ) -> Result<StepAction, String> {
+        let _ = stopping;
+        if let Ok(mut s) = self.shared.lock() {
+            s.torque_dt_sum += s.pending_torque_dt;
+            s.pending_torque_dt = 0.0;
+            s.pending_step_key = None;
+            s.j_end = total_angular_momentum(view.state);
+        }
+        Ok(StepAction::Continue)
+    }
+
     fn after_evolve(
         &mut self,
         view: &EndView<'_>,
     ) -> Result<Option<Ending>, String> {
-        let r_surf = view.state.ln_r.first().copied().unwrap_or(0.0).exp();
-        let j_surf = view
-            .state
-            .j_rot
-            .as_deref()
-            .and_then(|j| j.first())
-            .copied()
-            .unwrap_or(0.0);
-        let v_rot = if r_surf > 0.0 { j_surf / r_surf } else { 0.0 };
-        let line = if v_rot < 1.0e5 {
-            format!("Test is ok: surf_avg_v_rot < 1 km/s ({v_rot:.3e} cm/s)")
-        } else {
-            format!("Test failed: surf_avg_v_rot > 1 km/s ({v_rot:.3e} cm/s)")
+        if self.rotation_expected && view.state.j_rot.is_none() {
+            return Err(
+                "magnetic_braking: BAD (rotating run ended without j_rot)"
+                    .to_owned(),
+            );
+        }
+        if !self.braking_active {
+            return Ok(None);
+        }
+        const V_ROT_LIMIT_CM_S: f64 = 1.0e5;
+        if view.state.j_rot.is_none() {
+            return Err("magnetic_braking: BAD (missing j_rot at end of run)"
+                .to_owned());
+        }
+        let v_rot = view.end_diags.and_then(|d| d.v_rot_avg_surf).ok_or_else(
+            || {
+                "magnetic_braking: BAD (missing v_rot_avg_surf at end of run)"
+                    .to_owned()
+            },
+        )?;
+        let (j_start, j_end, sum_tdt, torque_calls) = {
+            let s = self
+                .shared
+                .lock()
+                .map_err(|_| "magnetic_braking: poisoned state".to_owned())?;
+            let j_end = if s.j_end > 0.0 {
+                s.j_end
+            } else {
+                total_angular_momentum(view.state)
+            };
+            (
+                s.j_start.unwrap_or(0.0),
+                j_end,
+                s.torque_dt_sum,
+                s.torque_calls,
+            )
         };
+        let dj = j_end - j_start;
+        let j_line = format!(
+            "magnetic_braking J_check: J_start={j_start:.6e} J_end={j_end:.6e} \
+             dJ={dj:.6e} sum_torque_dt={sum_tdt:.6e} calls={torque_calls}"
+        );
+        let verdict = if view.stop.starts_with("max_steps") {
+            None
+        } else if v_rot >= V_ROT_LIMIT_CM_S {
+            Some(format!(
+                "BAD — Test failed: surf_avg_v_rot={v_rot:.3e} cm/s >= limit \
+                 {V_ROT_LIMIT_CM_S:.3e} cm/s (1.0 km/s); {j_line}"
+            ))
+        } else if torque_calls == 0 {
+            None
+        } else {
+            Some(format!(
+                "GOOD — Test is ok: surf_avg_v_rot={v_rot:.3e} cm/s < limit \
+                 {V_ROT_LIMIT_CM_S:.3e} cm/s (1.0 km/s)"
+            ))
+        };
+        require_good_verdict(
+            "magnetic_braking",
+            view.stop,
+            verdict.as_deref(),
+        )?;
+        let line = verdict.unwrap_or_else(|| {
+            format!(
+                "skipped on {}: end check not reached; \
+                 surf_avg_v_rot={v_rot:.3e} cm/s (limit < \
+                 {V_ROT_LIMIT_CM_S:.3e} cm/s)",
+                view.stop
+            )
+        });
         Ok(Some(Ending {
-            values: vec![("surf_avg_v_rot_cm_s", v_rot)],
-            lines: vec![line],
+            values: vec![
+                ("surf_avg_v_rot_cm_s", v_rot),
+                ("j_start", j_start),
+                ("j_end", j_end),
+                ("dj", dj),
+                ("sum_torque_dt", sum_tdt),
+            ],
+            lines: vec![j_line, line],
         }))
     }
 }
@@ -479,6 +606,7 @@ mod tests {
             5.0 * R_SUN,
             -1.0e-6 * M_SUN / 3.15576e7,
             1.0e-4,
+            1.0e-4 * 5.0 * R_SUN,
             &j_rot,
             &dm_bar,
             1.0e12,
@@ -489,6 +617,213 @@ mod tests {
         let hooks = MagneticBraking::default();
         assert!(hooks.other_torque().is_some());
         assert!(hooks.other_timestep_limit().is_some());
+    }
+
+    #[test]
+    fn magnetic_braking_reads_view_mstar_dot_and_fails_bad_end_check() {
+        use spyres_next_engine::state::State;
+        use spyres_next_star::hooks::{EndView, OtherTorqueView};
+        use spyres_next_star::report::Report;
+        use spyres_next_star::species::Species;
+
+        let sp = Species::new(
+            vec!["h1".into(), "he4".into()],
+            vec![1.0, 4.0],
+            vec![1.0, 2.0],
+        )
+        .unwrap();
+        let mut st = State {
+            dm: vec![2.5 * M_SUN; 4],
+            ln_r: vec![(5.0 * R_SUN).ln(); 4],
+            j_rot: Some(vec![1.0e22; 4]),
+            ..State::default()
+        };
+        let omega = [1.0e-4; 4];
+        let i_rot = [1.0e26; 4];
+        let dm_bar = [2.5 * M_SUN; 4];
+        let mut out = [0.0; 4];
+        let mut hooks = MagneticBraking::default();
+        let rule = hooks.other_torque().unwrap();
+        let view = OtherTorqueView {
+            state: &st,
+            omega: &omega,
+            i_rot: &i_rot,
+            j_rot: st.j_rot.as_deref().unwrap(),
+            dm_bar: &dm_bar,
+            dt_total: 1.0e12,
+            mstar_dot: -1.0e-6 * M_SUN / 3.15576e7,
+            omega_avg_surf: 1.0e-4,
+            v_rot_avg_surf: 1.0e-4 * 5.0 * R_SUN,
+            r_phot_cm: 5.0 * R_SUN,
+        };
+        rule(&view, &mut out).unwrap();
+        assert!(out.iter().all(|&v| v < 0.0), "{out:?}");
+        let expected_first_tdt =
+            out.iter().zip(dm_bar).map(|(jd, m)| jd * m).sum::<f64>()
+                * view.dt_total;
+        assert!(expected_first_tdt < 0.0);
+
+        // Second `premix_omega` half with zero torque must NOT overwrite the
+        // first half's nonzero `pending_torque_dt`.
+        let zero_view = OtherTorqueView {
+            v_rot_avg_surf: 0.0,
+            ..view
+        };
+        rule(&zero_view, &mut out).unwrap();
+        assert!(out.iter().all(|&v| v == 0.0));
+        let _ = hooks.finish_step(
+            &spyres_next_star::hooks::FinishView {
+                state: &st,
+                species: &sp,
+                derived: &spyres_next_engine::state::Derived::default(),
+                net: &spyres_next_engine::micro::NetOut::default(),
+                row: &spyres_next_star::run::HistoryRow::default(),
+                report: &Report::new(
+                    &st,
+                    &sp,
+                    &[],
+                    spyres_next_star::report::ReportControls::default(),
+                ),
+                pulse: None,
+                gyre_aux: None,
+            },
+            false,
+        );
+
+        let fast_diags = spyres_next_star::hooks::EndDiags {
+            v_rot_avg_surf: Some(1.0e-4 * 5.0 * R_SUN),
+            ..spyres_next_star::hooks::EndDiags::default()
+        };
+        let slow_diags = spyres_next_star::hooks::EndDiags {
+            v_rot_avg_surf: Some(1.0e4),
+            ..spyres_next_star::hooks::EndDiags::default()
+        };
+        let rep = Report::new(
+            &st,
+            &sp,
+            &[],
+            spyres_next_star::report::ReportControls::default(),
+        );
+        let err = hooks
+            .after_evolve(&EndView {
+                state: &st,
+                species: &sp,
+                report: &rep,
+                stop: "xa_central_lower_limit",
+                brunt_n2_comp: None,
+                end_diags: Some(&fast_diags),
+            })
+            .unwrap_err();
+        assert!(
+            err.contains("Test failed") && err.contains("J_check"),
+            "{err}"
+        );
+
+        // No torque check on a non-max_steps stop must fail as BAD.
+        let mut cold = MagneticBraking::default();
+        st.j_rot = Some(vec![1.0; 4]);
+        let rep = Report::new(
+            &st,
+            &sp,
+            &[],
+            spyres_next_star::report::ReportControls::default(),
+        );
+        let bad = cold
+            .after_evolve(&EndView {
+                state: &st,
+                species: &sp,
+                report: &rep,
+                stop: "xa_central_lower_limit",
+                brunt_n2_comp: None,
+                end_diags: Some(&slow_diags),
+            })
+            .unwrap_err();
+        assert!(bad.contains("BAD"), "{bad}");
+
+        // Active torque check + v_rot_avg_surf < 1 km/s passes and preserves
+        // the first half's accumulated `sum_torque_dt`.
+        let ok = hooks
+            .after_evolve(&EndView {
+                state: &st,
+                species: &sp,
+                report: &rep,
+                stop: "xa_central_lower_limit",
+                brunt_n2_comp: None,
+                end_diags: Some(&slow_diags),
+            })
+            .unwrap()
+            .unwrap();
+        assert!(ok.lines[0].contains("J_check"), "{:?}", ok.lines);
+        let sum_tdt = ok
+            .values
+            .iter()
+            .find(|(k, _)| *k == "sum_torque_dt")
+            .unwrap()
+            .1;
+        assert!(
+            (sum_tdt - expected_first_tdt).abs()
+                < 1.0e-6 * expected_first_tdt.abs(),
+            "sum_tdt={sum_tdt:e} expected={expected_first_tdt:e}"
+        );
+        assert!(ok.lines[1].contains("GOOD"), "{:?}", ok.lines);
+        assert!(ok.lines[1].contains("Test is ok"), "{:?}", ok.lines);
+
+        // Missing j_rot on a rotating run must fail as BAD.
+        st.j_rot = None;
+        let rep = Report::new(
+            &st,
+            &sp,
+            &[],
+            spyres_next_star::report::ReportControls::default(),
+        );
+        let missing = hooks
+            .after_evolve(&EndView {
+                state: &st,
+                species: &sp,
+                report: &rep,
+                stop: "xa_central_lower_limit",
+                brunt_n2_comp: None,
+                end_diags: None,
+            })
+            .unwrap_err();
+        assert!(missing.contains("BAD"), "{missing}");
+
+        // Prep stage (`use_other_torque = .false.`, no rotation) skips end
+        // check cleanly.
+        let mut prep = MagneticBraking {
+            braking_active: false,
+            rotation_expected: false,
+            ..MagneticBraking::default()
+        };
+        assert_eq!(
+            prep.after_evolve(&EndView {
+                state: &st,
+                species: &sp,
+                report: &rep,
+                stop: "Lnuc_div_L_zams_limit",
+                brunt_n2_comp: None,
+                end_diags: None,
+            })
+            .unwrap(),
+            None
+        );
+
+        // Non-braking rotating part ending without j_rot must fail loudly.
+        let mut rot_no_brake = MagneticBraking {
+            braking_active: false,
+            rotation_expected: true,
+            ..MagneticBraking::default()
+        };
+        assert!(rot_no_brake
+            .after_evolve(&EndView {
+                state: &st,
+                species: &sp,
+                report: &rep,
+                stop: "xa_central_lower_limit",
+                brunt_n2_comp: None,
+                end_diags: None,
+            })
+            .is_err());
     }
 
     #[test]
