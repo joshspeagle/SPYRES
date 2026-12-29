@@ -741,24 +741,27 @@ impl Splitting for LieSplitting {
     }
 
     fn reset_adaptive_pass(&self) {
-        if let Ok(mut p) = self.2.lock() {
-            *p = None;
-        }
+        let mut p = self
+            .2
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *p = None;
     }
 
     fn adaptive_pass(
         &self,
         pass: usize,
         limit: f64,
-    ) -> Result<bool, &'static str> {
+    ) -> Result<bool, spyres_next_engine::split::AdaptiveRetryReason> {
         let Some(slot) = &self.1 else {
             return Ok(false);
         };
-        let e_new = slot.lock().map_or(0.0, |g| *g);
-        let mut prev = self
-            .2
-            .lock()
-            .map_err(|_| "adaptive splitting state poisoned")?;
+        let e_new = *slot.lock().map_err(|_| {
+            spyres_next_engine::split::AdaptiveRetryReason::Poisoned
+        })?;
+        let mut prev = self.2.lock().map_err(|_| {
+            spyres_next_engine::split::AdaptiveRetryReason::Poisoned
+        })?;
         match crate::compose::adaptive_pass_decision(pass, *prev, e_new, limit)
         {
             crate::compose::AdaptivePassAction::Accept => Ok(false),

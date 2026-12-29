@@ -1718,8 +1718,8 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             self.derived.clone_from(&self.step_start.0);
             self.products.clone_from(&self.step_start.1);
         }
-        match self.attempt(plan.dt) {
-            Ok(terms) => Ok(TryResult::Finished(terms)),
+        match self.attempt(plan.dt, &plan.watch) {
+            Ok(res) => Ok(res),
             Err(EngineError::Solve(e)) if e.is_recoverable() => {
                 self.count_out_of_domain(&e);
                 let dt = self.components.controller.on_failure(
@@ -2295,7 +2295,11 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
     }
 
     #[allow(clippy::too_many_lines)]
-    fn attempt(&mut self, dt: f64) -> Result<Vec<EstimatorTerm>, EngineError> {
+    fn attempt(
+        &mut self,
+        dt: f64,
+        watch: &StallWatch,
+    ) -> Result<TryResult, EngineError> {
         let mut terms = Vec::new();
         self.structure_solves = 0;
         let tol = self.budget.tolerance(ErrorSource::Cache);
@@ -2413,6 +2417,31 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
                 }
             }
         }
+        // Run adaptive `(Transport, Structure)` corrector passes BEFORE
+        // `end_try`, `ensure_trial_derived`, and `finish_try` so those hooks
+        // and `assess_try` (`limits`, `controller`, `events`, `check_model`)
+        // each execute once on the final refined state with every pass's terms.
+        let preview_split = self.components.splitting.estimate();
+        let split_assessment = self.budget.assess(&[preview_split]);
+        let split_ratio = split_assessment.ratio_of(ErrorSource::Split);
+        if !within_stall_limit(split_ratio) {
+            let mut preview_watch = watch.clone();
+            preview_watch.observe(
+                dt,
+                &[preview_split],
+                &split_assessment,
+                self.components.integrator.order(),
+            );
+            if preview_watch.has_stalled(ErrorSource::Split) {
+                let limit = STALL_RATIO_LIMIT
+                    * self.budget.tolerance(ErrorSource::Split);
+                if let Some(retry) =
+                    self.adaptive_split_refine(dt, comp, &mut terms, limit)?
+                {
+                    return Ok(retry);
+                }
+            }
+        }
         let _end = timers::guard(Slot::StepTryEnd);
         let (_, trial) = self.state.split();
         self.components.transport.end_try(trial, dt)?;
@@ -2427,7 +2456,7 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
         self.ensure_trial_derived()?;
         self.finish_try(dt)?;
         terms.extend(self.derived.cache_term());
-        Ok(terms)
+        Ok(TryResult::Finished(terms))
     }
 
     /// The physics' end of the try ([`Physics::finish_try`]) on the solved
@@ -2697,50 +2726,9 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             }
             HookAction::Terminate { reason } => Some(reason),
         };
-        let mut assessment = assessment;
-        let mut basis = basis;
         for stall in watch.stalls() {
             let ratio = assessment.ratio_of(stall.source);
             if !within_stall_limit(ratio) {
-                if stall.source == ErrorSource::Split {
-                    let limit = STALL_RATIO_LIMIT
-                        * self.budget.tolerance(ErrorSource::Split);
-                    match self.adaptive_split_refine(dt, terms, limit)? {
-                        Ok(refined) => {
-                            assessment = self.budget.assess(&refined);
-                            basis = self.budget.assess_where(&refined, |s| {
-                                s.dt_order() > 0 && !watch.has_stalled(s)
-                            });
-                            if within_stall_limit(
-                                assessment.ratio_of(ErrorSource::Split),
-                            ) {
-                                continue;
-                            }
-                            return Err(EngineError::StallOverLimit {
-                                source: stall.source,
-                                ratio: assessment.ratio_of(ErrorSource::Split),
-                                limit: STALL_RATIO_LIMIT,
-                                model_number: self.state.current().model_number
-                                    + 1,
-                                tries: watch.tries_of(stall.source),
-                            });
-                        }
-                        Err(reason) => {
-                            let control = if reason.contains("limit") {
-                                "adaptive_split_pass_limit"
-                            } else {
-                                "adaptive_split_pass_contraction"
-                            };
-                            return Ok(TryVerdict::Retry {
-                                dt: 0.5 * dt,
-                                cause: RetryCause::Limit {
-                                    control,
-                                    dt_factor: 0.5,
-                                },
-                            });
-                        }
-                    }
-                }
                 return Err(EngineError::StallOverLimit {
                     source: stall.source,
                     ratio,
@@ -2759,26 +2747,49 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
     }
 
     /// Runs extra `(Transport, Structure)` corrector passes only when
-    /// `ErrorSource::Split` has stalled above [`STALL_RATIO_LIMIT`], so normal
-    /// steps stay bit-identical. Replaces only the `Split` term in the
-    /// returned estimate slice.
+    /// `ErrorSource::Split` would stall above [`STALL_RATIO_LIMIT`], before
+    /// `end_try`, `finish_try`, and `assess_try` run, so normal steps stay
+    /// bit-identical and end-of-try hooks never run twice.
+    ///
+    /// Every extra pass pushes its `Newton`/`Time` terms directly into `terms`,
+    /// matching a fixed-pass run of the same total pass count.
+    ///
+    /// If the splitting component requests a `0.5 * dt` retry, this returns
+    /// `Ok(Some(TryResult::Retry { cause: RetryCause::Limit { .. }, .. }))`
+    /// without calling `end_try` or `finish_try`; repeated retries terminate
+    /// through [`Engine::roll_back`] / [`Engine::try_step`] at `self.max_tries`
+    /// (`EngineError::TooManyTries`) or `self.rails.min_dt`
+    /// (`EngineError::TimeStepTooSmall`). A poisoned lock fails fatally with
+    /// `EngineError::Component`.
     fn adaptive_split_refine(
         &mut self,
         dt: f64,
-        terms: &[EstimatorTerm],
+        comp: Option<(f64, f64)>,
+        terms: &mut Vec<EstimatorTerm>,
         limit: f64,
-    ) -> Result<Result<Vec<EstimatorTerm>, &'static str>, EngineError> {
-        let tol = self.budget.total();
-        let comp = (self.comp_sensitivity > 0.0 && tol > 0.0)
-            .then_some((self.comp_sensitivity, tol));
+    ) -> Result<Option<TryResult>, EngineError> {
+        use crate::split::AdaptiveRetryReason;
         self.components.splitting.reset_adaptive_pass();
-        let mut pass = self.structure_solves;
-        let mut pass_terms = Vec::new();
         loop {
+            let pass = self.structure_solves;
             match self.components.splitting.adaptive_pass(pass, limit) {
                 Ok(true) => {}
-                Ok(false) => break,
-                Err(reason) => return Ok(Err(reason)),
+                Ok(false) => return Ok(None),
+                Err(AdaptiveRetryReason::Poisoned) => {
+                    return Err(EngineError::Component {
+                        component: "splitting",
+                        message: "adaptive splitting state poisoned".to_owned(),
+                    });
+                }
+                Err(reason) => {
+                    return Ok(Some(TryResult::Retry {
+                        dt: 0.5 * dt,
+                        cause: RetryCause::Limit {
+                            control: reason.control(),
+                            dt_factor: 0.5,
+                        },
+                    }));
+                }
             }
             {
                 let _t = timers::guard(Slot::StepTransport);
@@ -2800,12 +2811,11 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             }
             {
                 let _t = timers::guard(Slot::StepStructure);
-                pass_terms.clear();
                 self.structure_solve(
                     dt,
                     false,
                     self.structure_solves > 0,
-                    &mut pass_terms,
+                    terms,
                 )?;
                 self.after_structure(comp)?;
                 if self.components.transport.mode() == TransportMode::InNewton {
@@ -2815,22 +2825,7 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
                     self.check_products()?;
                 }
             }
-            pass += 1;
         }
-        if pass > self.structure_solves {
-            let _end = timers::guard(Slot::StepTryEnd);
-            let (_, trial) = self.state.split();
-            self.components.transport.end_try(trial, dt)?;
-            self.ensure_trial_derived()?;
-            self.finish_try(dt)?;
-        }
-        let mut refined: Vec<EstimatorTerm> = terms
-            .iter()
-            .copied()
-            .filter(|t| t.source != ErrorSource::Split)
-            .collect();
-        refined.push(self.components.splitting.estimate());
-        Ok(Ok(refined))
     }
 
     /// Commits an accepted try: the controller records it

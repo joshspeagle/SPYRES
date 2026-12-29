@@ -39,6 +39,36 @@ pub struct SplitStage {
     pub fraction: f64,
 }
 
+/// Reason an adaptive splitting pass did not accept and requested a
+/// `0.5 * dt` retry (or reported a poisoned internal lock).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AdaptiveRetryReason {
+    /// Total pass cap exhausted while the splitting error remained above limit.
+    PassLimit,
+    /// Splitting error failed to contract by the required factor between passes.
+    Contraction,
+    /// Splitting error estimate was `NaN` or infinite.
+    NonFiniteError,
+    /// Configured splitting limit was non-finite or `<= 0`.
+    InvalidLimit,
+    /// Internal adaptive-splitting lock was poisoned (fatal).
+    Poisoned,
+}
+
+impl AdaptiveRetryReason {
+    /// Control name reported on [`crate::error::RetryCause::Limit`].
+    #[must_use]
+    pub const fn control(self) -> &'static str {
+        match self {
+            Self::PassLimit => "adaptive_split_pass_limit",
+            Self::Contraction => "adaptive_split_pass_contraction",
+            Self::NonFiniteError => "adaptive_split_nonfinite_error",
+            Self::InvalidLimit => "adaptive_split_invalid_limit",
+            Self::Poisoned => "adaptive_split_poisoned",
+        }
+    }
+}
+
 /// The splitting scheme (prototype `P-SPLIT`: Lie, Strang, Strang with SDC,
 /// monolithic).
 ///
@@ -60,16 +90,17 @@ pub trait Splitting: Component {
     /// pass after `pass` structure solves against split-error tolerance
     /// `limit`. Returns `Ok(true)` to take another pass, `Ok(false)` to
     /// accept the attempt's pass count, or `Err(reason)` to retry at `0.5x dt`
-    /// with the named limit reason.
+    /// (or fail fatally on [`AdaptiveRetryReason::Poisoned`]).
     ///
     /// # Errors
-    /// Returns a static retry reason when contraction fails or the pass cap
-    /// is exhausted.
+    /// Returns an [`AdaptiveRetryReason`] when contraction fails, the pass cap
+    /// is exhausted, an input is non-finite/invalid, or internal state is
+    /// poisoned.
     fn adaptive_pass(
         &self,
         _pass: usize,
         _limit: f64,
-    ) -> Result<bool, &'static str> {
+    ) -> Result<bool, AdaptiveRetryReason> {
         Ok(false)
     }
 }
