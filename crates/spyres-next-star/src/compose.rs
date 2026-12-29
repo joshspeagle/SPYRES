@@ -138,6 +138,14 @@ pub struct Composer {
     pub response: Option<ResponseCorrector>,
     /// What the structure reads from the last pass, with `response`.
     pub burn_record: Option<SharedBurn>,
+    /// Conserving BDF2 nuclear heat rate per zone shared with both
+    /// `HeldD` and `Response` structure solves and [`crate::run::measure`].
+    pub bdf2_heat: Option<SharedBdf2Heat>,
+    /// Per-species binding energy `Q_i` (erg mol^-1) from
+    /// [`spyres_chem::NuclideCatalog`] (`get_q = -mass_excess`, so
+    /// `sum_i Q_i * dY_i/dt - eps_neu > 0` for exothermic burning).
+    /// Empty when any species is absent from the catalog.
+    q_per_mol: Vec<f64>,
     /// The burn's time scheme of the latest try (`bdf2` or why backward
     /// Euler), read by the run for the accepted try (`#2225`); written
     /// by the burn's own scheme choice.
@@ -275,7 +283,26 @@ struct Increment {
     dt: f64,
     dm: Vec<f64>,
     b: Vec<Vec<f64>>,
+    eps_neu: Vec<f64>,
 }
+
+/// Conserving BDF2 step heat rate per zone (erg g^-1 s^-1), shared by
+/// both `HeldD` and `Response` structure solves plus [`crate::run::measure`].
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Bdf2HeatRecord {
+    /// Cell masses (g) of the mesh on which `eps` was computed.
+    pub dm: Vec<f64>,
+    /// Conserving step heat rate `q_k` (erg g^-1 s^-1) per zone.
+    pub eps: Vec<f64>,
+    /// `true` on zones solved with BDF2 (`c > 0`); `false` on BE zones.
+    pub active: Vec<bool>,
+    /// Current BDF2 weight `beta = (1 + w) / (1 + 2w)` for `d q_k / d ln q`
+    /// scaling on `HeldD` structure solves.
+    pub beta: f64,
+}
+
+/// Shared handle to the latest step's [`Bdf2HeatRecord`].
+pub type SharedBdf2Heat = Arc<Mutex<Bdf2HeatRecord>>;
 
 /// The accepted step's [`Increment`] (`B_n` of the current step) and the
 /// last solve's (`B` of a try of the current step, accepted once the next
@@ -313,7 +340,39 @@ struct Ends<'a, const N: usize> {
 
 /// The step ratio `w` and the previous burn increment per cell on the
 /// current mesh, for [`Composer::bdf2`].
-type Previous<const N: usize> = (f64, Vec<[f64; N]>);
+/// The step ratio `w`, previous burn increment per cell, previous neutrino
+/// loss rate per cell (erg g^-1 s^-1), and previous step size `dt_prev` (s)
+/// on the current mesh, for [`Composer::bdf2`].
+type Previous<const N: usize> = (f64, Vec<[f64; N]>, Vec<f64>, f64);
+
+/// Conserving BDF2 step nuclear heat rate (erg g^-1 s^-1) for one cell:
+///
+/// `q_k = sum_i Q_i * (c * B_n[i] + beta * dt * f_new[i]) / dt
+///      - (c * (dt_prev / dt) * eps_neu_prev + beta * eps_neu_new)`
+///
+/// where `Q_i = -mass_excess_i` (erg mol^-1, so exothermic burning is
+/// positive). Notice `c * (dt_prev / dt) + beta = w/(1+2w) + (1+w)/(1+2w) = 1`
+/// identically for BDF2, and `c = 0, beta = 1` collapses cleanly to the
+/// backward-Euler binding heat `sum_i Q_i * f_new[i] - eps_neu_new`.
+#[must_use]
+pub fn bdf2_conserving_heat_rate<const N: usize>(
+    q_per_mol: &[f64],
+    b_prev: &[f64; N],
+    f_new: &[f64; N],
+    eps_neu_prev: f64,
+    eps_neu_new: f64,
+    c: f64,
+    beta: f64,
+    dt_prev: f64,
+    dt: f64,
+) -> f64 {
+    let nuc: f64 = (0..N)
+        .map(|i| q_per_mol[i] * (c * b_prev[i] + beta * dt * f_new[i]))
+        .sum::<f64>()
+        / dt;
+    let neu = c * (dt_prev / dt) * eps_neu_prev + beta * eps_neu_new;
+    nuc - neu
+}
 
 /// One composition solve's outcome: the burn measure, or the cells whose
 /// BDF2 solution is negative (the state then untouched).
@@ -460,6 +519,8 @@ impl Clone for Composer {
         c.corrector = self.corrector;
         c.response = self.response;
         c.burn_record.clone_from(&self.burn_record);
+        c.bdf2_heat.clone_from(&self.bdf2_heat);
+        c.q_per_mol = self.q_per_mol.clone();
         c.scheme_record.clone_from(&self.scheme_record);
         c.split_error = Arc::clone(&self.split_error);
         c.dt_hint = self.dt_hint.clone();
@@ -742,6 +803,7 @@ impl Composer {
     /// A composer over `net`.
     #[must_use]
     pub fn new(net: Arc<StarNetwork>, x_floor: f64) -> Self {
+        let q_per_mol = load_q_per_mol(&net.species);
         Self {
             net,
             ws: Mutex::new(Vec::new()),
@@ -754,6 +816,8 @@ impl Composer {
             passes: Mutex::new(None),
             response: None,
             burn_record: None,
+            bdf2_heat: Some(Arc::new(Mutex::new(Bdf2HeatRecord::default()))),
+            q_per_mol,
             scheme_record: None,
             response_try: Mutex::new(ResponseTry::default()),
             split_error: Arc::new(Mutex::new(0.0)),
@@ -1031,7 +1095,11 @@ impl Composer {
                 if let Some(e) = e {
                     let flat: Vec<f64> =
                         e.b.iter().flatten().copied().collect();
-                    w.num(e.age).num(e.dt).vec(&e.dm).vec(&flat);
+                    w.num(e.age)
+                        .num(e.dt)
+                        .vec(&e.dm)
+                        .vec(&flat)
+                        .vec(&e.eps_neu);
                 }
             }
         }
@@ -1074,15 +1142,22 @@ impl Composer {
         if self.bdf2 || self.bdf2_by_core {
             for e in [&mut inc.accepted, &mut inc.last] {
                 if r.tag()? {
-                    let (age, dt, dm, flat) =
-                        (r.num()?, r.num()?, r.vec()?, r.vec()?);
+                    let (age, dt, dm, flat, eps_neu) =
+                        (r.num()?, r.num()?, r.vec()?, r.vec()?, r.vec()?);
                     let ns = self.net.species.n();
-                    if flat.len() != ns * dm.len() {
+                    if flat.len() != ns * dm.len() || eps_neu.len() != dm.len()
+                    {
                         return Err("burn increment: ragged values".into());
                     }
                     let b =
                         flat.chunks_exact(ns).map(<[f64]>::to_vec).collect();
-                    *e = Some(Increment { age, dt, dm, b });
+                    *e = Some(Increment {
+                        age,
+                        dt,
+                        dm,
+                        b,
+                        eps_neu,
+                    });
                 }
             }
         }
@@ -1457,7 +1532,7 @@ impl Composer {
                 prev.as_ref(),
             ) {
                 Ok(Pass::Done(burn)) => {
-                    if let Some((w, _)) = &prev {
+                    if let Some((w, _, _, _)) = &prev {
                         self.record_cells(&be, rounds, failed, &state.dm, *w);
                         self.increments
                             .lock()
@@ -1486,7 +1561,7 @@ impl Composer {
                 // cell on backward Euler is the step's.
                 Err(EngineError::Solve(e)) if be.contains(&false) => {
                     failed += 1;
-                    let Some((w, bn)) = &prev else {
+                    let Some((w, bn, _, _)) = &prev else {
                         return Err(EngineError::Solve(e));
                     };
                     let (c, _) = increment_weights(*w);
@@ -1607,7 +1682,7 @@ impl Composer {
         // Lab departure A'' (`#2226`): a BDF2 cell starts from `Y_n + c
         // B_n` and burns over `beta dt`; mixing keeps `dt` everywhere.
         let (dt_r, y0a): (Vec<f64>, Arc<Vec<[f64; N]>>) = match prev {
-            Some((w, bn)) => {
+            Some((w, bn, _, _)) => {
                 let (c, beta) = increment_weights(*w);
                 (
                     (0..nz)
@@ -2065,6 +2140,10 @@ impl Composer {
                 if self.bdf2 {
                     let mixed: Vec<bool> =
                         (0..nz).map(|k| lo[k] != 0.0 || up[k] != 0.0).collect();
+                    let eps_neu_new: Vec<f64> = memo.as_ref().map_or_else(
+                        || vec![0.0; nz],
+                        |m| (0..nz).map(|k| m.eps[k][3]).collect(),
+                    );
                     self.record_increment(
                         state,
                         dt,
@@ -2076,8 +2155,20 @@ impl Composer {
                             dt_r: &dt_r,
                             mixed: &mixed,
                         },
+                        &eps_neu_new,
                         &mass_number,
                     )?;
+                    self.record_bdf2_heat(
+                        state,
+                        dt,
+                        prev,
+                        &be,
+                        &f_burn,
+                        &eps_neu_new,
+                        memo.as_deref(),
+                    );
+                } else {
+                    self.clear_bdf2_heat();
                 }
                 let mut moved = [0.0; N];
                 let mut moved_abs = [0.0; N];
@@ -2120,14 +2211,47 @@ impl Composer {
                 // `m.eps` here, so adding their integrated energy and
                 // reaction neutrinos causes no double counting.
                 if let Some(m) = memo.as_ref() {
+                    let bh_snap = self.bdf2_heat.as_ref().and_then(|c| {
+                        c.lock()
+                            .ok()
+                            .filter(|r| {
+                                self.bdf2
+                                    && r.dm.len() == nz
+                                    && r.active.len() == nz
+                            })
+                            .map(|r| r.clone())
+                    });
                     let e: f64 = dt
                         * (0..nz)
-                            .map(|k| state.dm[k] * m.eps[k][0])
+                            .map(|k| {
+                                let ek = match &bh_snap {
+                                    Some(bh) if bh.active[k] => bh.eps[k],
+                                    _ => m.eps[k][0],
+                                };
+                                state.dm[k] * ek
+                            })
                             .sum::<f64>();
-                    let nu: f64 = dt
-                        * (0..nz)
-                            .map(|k| state.dm[k] * m.eps[k][3])
-                            .sum::<f64>();
+                    let nu: f64 = match (prev.as_ref(), bh_snap.as_ref()) {
+                        (Some((w, _, neu_prev, dt_prev)), Some(bh)) => {
+                            let (c, beta) = increment_weights(*w);
+                            dt * (0..nz)
+                                .map(|k| {
+                                    let nk = if bh.active[k] {
+                                        c * (dt_prev / dt) * neu_prev[k]
+                                            + beta * m.eps[k][3]
+                                    } else {
+                                        m.eps[k][3]
+                                    };
+                                    state.dm[k] * nk
+                                })
+                                .sum::<f64>()
+                        }
+                        _ => {
+                            dt * (0..nz)
+                                .map(|k| state.dm[k] * m.eps[k][3])
+                                .sum::<f64>()
+                        }
+                    };
                     let (split_e, split_nu) = self
                         .op_split
                         .as_ref()
@@ -2408,17 +2532,28 @@ impl Composer {
         };
         let b: Vec<[f64; N]> =
             e.b.iter().map(|r| std::array::from_fn(|i| r[i])).collect();
+        let neu_raw: Vec<[f64; 1]> = if e.eps_neu.len() == e.dm.len() {
+            e.eps_neu.iter().map(|&v| [v]).collect()
+        } else {
+            vec![[0.0]; e.dm.len()]
+        };
         let same = e.dm.len() == state.dm.len()
             && e.dm
                 .iter()
                 .zip(&state.dm)
                 .all(|(u, v)| u.to_bits() == v.to_bits());
-        let b = if same {
-            b
+        let (b, neu) = if same {
+            (b, neu_raw.into_iter().map(|v| v[0]).collect())
         } else {
-            remap_cells(&e.dm, &b, &state.dm)
+            (
+                remap_cells(&e.dm, &b, &state.dm),
+                remap_cells(&e.dm, &neu_raw, &state.dm)
+                    .into_iter()
+                    .map(|v| v[0])
+                    .collect(),
+            )
         };
-        Ok(Some((dt / e.dt, b)))
+        Ok(Some((dt / e.dt, b, neu, e.dt)))
     }
 
     /// Records the last solve's burn increment (`#2226`) per cell. In an
@@ -2434,12 +2569,82 @@ impl Composer {
     /// residual (the rates are one correction short of the solution), so
     /// the summed `B` and the species-mass change agree to the Newton stop
     /// and not to rounding (`3e-13` of the change in the unit test).
+    fn clear_bdf2_heat(&self) {
+        if let Some(cell) = &self.bdf2_heat {
+            if let Ok(mut g) = cell.lock() {
+                g.dm.clear();
+                g.eps.clear();
+                g.active.clear();
+                g.beta = 1.0;
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn record_bdf2_heat<const N: usize, const NN: usize, const N3: usize>(
+        &self,
+        state: &State,
+        dt: f64,
+        prev: Option<&Previous<N>>,
+        be: &[bool],
+        f_new: &[[f64; N]],
+        eps_neu_new: &[f64],
+        memo: Option<&NetMemo<N, NN, N3>>,
+    ) {
+        let Some((w, b_prev, neu_prev, dt_prev)) = prev else {
+            self.clear_bdf2_heat();
+            return;
+        };
+        if self.q_per_mol.len() != N || dt <= 0.0 {
+            self.clear_bdf2_heat();
+            return;
+        }
+        let (c, beta) = increment_weights(*w);
+        if c <= 0.0 {
+            self.clear_bdf2_heat();
+            return;
+        }
+        let nz = state.n_zones();
+        let mut eps = Vec::with_capacity(nz);
+        let mut active = Vec::with_capacity(nz);
+        for k in 0..nz {
+            if !be[k] {
+                let qk = bdf2_conserving_heat_rate(
+                    &self.q_per_mol,
+                    &b_prev[k],
+                    &f_new[k],
+                    neu_prev[k],
+                    eps_neu_new[k],
+                    c,
+                    beta,
+                    *dt_prev,
+                    dt,
+                );
+                eps.push(qk);
+                active.push(true);
+            } else {
+                eps.push(memo.map_or(0.0, |m| m.eps[k][0]));
+                active.push(false);
+            }
+        }
+        if let Some(cell) = &self.bdf2_heat {
+            if let Ok(mut g) = cell.lock() {
+                g.dm = state.dm.clone();
+                g.eps = eps;
+                g.active = active;
+                g.beta = beta;
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
     fn record_increment<const N: usize>(
         &self,
         state: &State,
         dt: f64,
         xc: &[[f64; N]],
         ends: &Ends<'_, N>,
+        eps_neu: &[f64],
         mass_number: &[f64; N],
     ) -> Result<(), EngineError> {
         let b: Vec<Vec<f64>> = (0..xc.len())
@@ -2465,6 +2670,7 @@ impl Composer {
             dt,
             dm: state.dm.clone(),
             b,
+            eps_neu: eps_neu.to_vec(),
         });
         Ok(())
     }
@@ -2557,6 +2763,14 @@ impl Composer {
     ) -> Result<(), EngineError> {
         let nz = state.n_zones();
         let cut = r.fast_rate_above;
+        let bh_snap = self.bdf2_heat.as_ref().and_then(|c| {
+            c.lock()
+                .ok()
+                .filter(|r| {
+                    self.bdf2 && r.dm.len() == nz && r.active.len() == nz
+                })
+                .map(|r| r.clone())
+        });
         let eps: Vec<[f64; 5]> = (0..nz)
             .map(|k| {
                 let (jac, pp, e) =
@@ -2571,10 +2785,14 @@ impl Composer {
                         fixed,
                     )
                 };
+                let (e0, s) = match &bh_snap {
+                    Some(bh) if bh.active[k] => (bh.eps[k], bh.beta),
+                    _ => (e[0], 1.0),
+                };
                 [
-                    e[0],
-                    along(&pp[..N], e[1]),
-                    along(&pp[N..2 * N], e[2]),
+                    e0,
+                    s * along(&pp[..N], e[1]),
+                    s * along(&pp[N..2 * N], e[2]),
                     ln_rho[k],
                     ln_t[k],
                 ]
@@ -3145,6 +3363,23 @@ fn same_bits(a: &SpeciesMajor, b: &SpeciesMajor) -> bool {
         })
 }
 
+/// Per-species binding energy `Q_i = -mass_excess_i` (erg mol^-1) from
+/// [`spyres_chem::NuclideCatalog`], empty when any species is absent.
+fn load_q_per_mol(sp: &crate::species::Species) -> Vec<f64> {
+    let cat = spyres_chem::NuclideCatalog::builtin_ref();
+    let mut out = Vec::with_capacity(sp.names().len());
+    for name in sp.names() {
+        let Some(id) = cat.get_nuclide_index(name) else {
+            return Vec::new();
+        };
+        let Ok(q_mev) = cat.get_q(id) else {
+            return Vec::new();
+        };
+        out.push(q_mev * crate::consts::AVO * 1.602_176_634e-6);
+    }
+    out
+}
+
 /// `sum w x / sum w`.
 fn weighted_mean(w: &[f64], x: &[f64]) -> f64 {
     let (mut a, mut b) = (0.0, 0.0);
@@ -3581,7 +3816,8 @@ mod tests {
         let y1 = y(&s);
         step(&c, &mut s, &a, 2e13);
         let y2 = y(&s);
-        let (w, b) = c.bdf2_previous::<8>(&s, 1.2e13).expect("ok").expect("b");
+        let (w, b, _, _) =
+            c.bdf2_previous::<8>(&s, 1.2e13).expect("ok").expect("b");
         assert_eq!(w.to_bits(), 0.6f64.to_bits());
         let (cw, _) = increment_weights(w);
         let (aw, bw) = (1.0 + cw, cw);
@@ -3984,5 +4220,79 @@ mod tests {
         let d = c.clone();
         assert_eq!(d.mismatch_gate, Some(1e-2));
         assert!(d.corrector);
+    }
+
+    #[test]
+    fn bdf2_conserving_heat_exact_on_two_step_linear_rate() {
+        // Two-step linear reaction rate f(t) = f0 + m*t and linear neutrino
+        // loss eps_neu(t) = n0 + s*t with unequal step ratio w = 1.3.
+        let dt_prev = 1.0e5;
+        let dt = 1.3e5;
+        let w = dt / dt_prev;
+        let (c, beta) = increment_weights(w);
+        assert!((c * (dt_prev / dt) + beta - 1.0).abs() <= 1e-15);
+
+        let q = [1.0e18_f64, 2.5e18_f64];
+        let b_prev = [2.0e-4_f64, -1.0e-4_f64];
+        let f_new = [3.0e-9_f64, -1.2e-9_f64];
+        let neu_prev = 4.0e7_f64;
+        let neu_new = 6.5e7_f64;
+
+        let q_k = bdf2_conserving_heat_rate(
+            &q, &b_prev, &f_new, neu_prev, neu_new, c, beta, dt_prev, dt,
+        );
+        let dy_burn: [f64; 2] =
+            std::array::from_fn(|i| c * b_prev[i] + beta * dt * f_new[i]);
+        let neu_int = c * dt_prev * neu_prev + beta * dt * neu_new;
+        let expected_e =
+            (0..2).map(|i| q[i] * dy_burn[i]).sum::<f64>() - neu_int;
+        let rel_err = (dt * q_k - expected_e).abs() / expected_e.abs();
+        assert!(rel_err <= 1e-13, "rel_err={rel_err}");
+    }
+
+    #[test]
+    fn bdf2_conserving_heat_reduces_to_be_at_c_zero() {
+        let q = [1.2e18_f64, -0.4e18_f64];
+        let b_prev = [99.0_f64, -77.0_f64];
+        let f_new = [2.0e-9_f64, 3.0e-9_f64];
+        let got = bdf2_conserving_heat_rate(
+            &q, &b_prev, &f_new, 5.0e8, 1.0e7, 0.0, 1.0, 1.0e5, 2.0e5,
+        );
+        let want = q[0] * f_new[0] + q[1] * f_new[1] - 1.0e7;
+        assert!((got - want).abs() <= 1e-15 * want.abs());
+    }
+
+    #[test]
+    fn bdf2_conserving_heat_shared_equally_by_held_d_and_response() {
+        let mut c = composer();
+        c.bdf2 = true;
+        c.response = Some(ResponseCorrector::default());
+        c.burn_record =
+            Some(Arc::new(Mutex::new(response::BurnRecord::default())));
+        let mut s = zone(1.0e13, &[1.0e-2], &[comp(0.7)]);
+        let a = vec![0.0; 2];
+        // Step 1 (BE): seeds increment + prev_eps_neu.
+        step(&c, &mut s, &a, 1.0e13);
+        // Step 2 (BDF2): populates both bdf2_heat (HeldD) and burn_record (Response).
+        step(&c, &mut s, &a, 1.2e13);
+        let bh = c
+            .bdf2_heat
+            .as_ref()
+            .expect("bdf2_heat")
+            .lock()
+            .expect("lock");
+        let br = c
+            .burn_record
+            .as_ref()
+            .expect("burn_record")
+            .lock()
+            .expect("lock");
+        assert!(!bh.active.is_empty());
+        assert_eq!(bh.dm.len(), s.n_zones());
+        for k in 0..s.n_zones() {
+            if bh.active[k] {
+                assert_eq!(bh.eps[k].to_bits(), br.eps[k][0].to_bits());
+            }
+        }
     }
 }

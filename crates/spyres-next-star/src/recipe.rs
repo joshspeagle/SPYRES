@@ -2319,6 +2319,7 @@ impl StarConfig {
                 s.burn_powers.clone_from(&burn_powers);
                 s.eps_nuc_state.clone_from(&eps_nuc_state);
                 s.burn_record.clone_from(&composer.burn_record);
+                s.bdf2_heat.clone_from(&composer.bdf2_heat);
                 s.burn_scheme.clone_from(&composer.scheme_record);
                 s.op_split.clone_from(&op_split);
                 s.sticky = sticky;

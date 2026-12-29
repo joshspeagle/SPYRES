@@ -2165,6 +2165,9 @@ pub struct StarStructure {
     /// ([`crate::response::structure_eps`]) replaces the network's
     /// `eps_nuc` and its partials (`#2226`).
     pub burn_record: Option<crate::response::SharedBurn>,
+    /// Conserving BDF2 step heat rate shared with [`crate::compose::Composer`]
+    /// so `HeldD` (`off`) and `Response` read the same conserving heat.
+    pub bdf2_heat: Option<crate::compose::SharedBdf2Heat>,
     /// The composer's time-scheme word ([`crate::compose::SharedScheme`]),
     /// carried here for the run (`#2225`).
     pub burn_scheme: Option<crate::compose::SharedScheme>,
@@ -2595,6 +2598,7 @@ impl StarStructure {
             burn_powers: None,
             eps_nuc_state: None,
             burn_record: None,
+            bdf2_heat: None,
             burn_scheme: None,
             op_split: None,
             sticky: crate::sticky::GradrSticky::default(),
@@ -2723,6 +2727,26 @@ impl StarStructure {
                 &mut f.d_ln_rho,
                 &mut f.d_ln_t,
             );
+        } else if let Some(rec) =
+            self.bdf2_heat.as_ref().and_then(|c| c.lock().ok())
+        {
+            if rec.dm.len() == trial.n_zones()
+                && rec.active.len() == trial.n_zones()
+                && rec
+                    .dm
+                    .iter()
+                    .zip(&trial.dm)
+                    .all(|(a, b)| a.to_bits() == b.to_bits())
+            {
+                let f = &mut scratch.net.eps_nuc;
+                for k in 0..trial.n_zones() {
+                    if rec.active[k] {
+                        f.val[k] = rec.eps[k];
+                        f.d_ln_rho[k] *= rec.beta;
+                        f.d_ln_t[k] *= rec.beta;
+                    }
+                }
+            }
         }
         if let Some(os) = &self.op_split {
             if let Some((cells, avg)) = os.eps_of(trial.n_zones()) {

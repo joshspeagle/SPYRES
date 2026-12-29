@@ -2859,6 +2859,35 @@ fn accepted_split(
     micro.split_heat(&r, state.model_number)
 }
 
+fn apply_bdf2_heat(
+    bdf2_heat: Option<&crate::compose::SharedBdf2Heat>,
+    state: &State,
+    net: &mut NetOut,
+) {
+    let Some(cell) = bdf2_heat else {
+        return;
+    };
+    let Ok(rec) = cell.lock() else {
+        return;
+    };
+    let nz = state.n_zones();
+    if rec.dm.len() != nz
+        || rec.active.len() != nz
+        || rec
+            .dm
+            .iter()
+            .zip(&state.dm)
+            .any(|(a, b)| a.to_bits() != b.to_bits())
+    {
+        return;
+    }
+    for k in 0..nz {
+        if rec.active[k] {
+            net.eps_nuc.val[k] = rec.eps[k];
+        }
+    }
+}
+
 /// The row microphysics of the engine's accepted state
 /// ([`crate::rowmicro`]) and, with the energy check, the step's balance
 /// from them, both into `rec`; `prev` is the step's start state when it is
@@ -2875,9 +2904,10 @@ fn measure(
     scheme: Option<&crate::physics::Bdf2Record>,
     eps_mdot: Option<&crate::physics::EpsMdotStepData>,
     split: Option<&SplitHeat>,
+    bdf2_heat: Option<&crate::compose::SharedBdf2Heat>,
 ) -> Result<Measured, StarError> {
     let t = Instant::now();
-    let (eval, shift, exact) = row_micro(
+    let (mut eval, shift, exact) = row_micro(
         micro,
         cfg.row_micro,
         engine.state(),
@@ -2885,6 +2915,7 @@ fn measure(
         engine.physics_scratch().network(),
         step,
     )?;
+    apply_bdf2_heat(bdf2_heat, engine.state(), &mut eval.1);
     rec.row = (t.elapsed().as_secs_f64(), shift);
     if !cfg.energy_check {
         return Ok((eval, exact));
@@ -3534,6 +3565,8 @@ struct MeshHandles {
     bdf: Option<Arc<std::sync::Mutex<Option<crate::physics::Bdf2Record>>>>,
     /// The composer's record of its latest try's scheme.
     burn: Option<crate::compose::SharedScheme>,
+    /// Conserving BDF2 step heat rate shared with `Composer` and `physics`.
+    bdf2_heat: Option<crate::compose::SharedBdf2Heat>,
     /// When the mixing table gives `mass_conv_core`
     /// ([`crate::recipe::StarConfig::core_definition`]), the mixing's
     /// core mass of the step (g).
@@ -3742,6 +3775,7 @@ fn star_engine(
         remap: cfg.remesh.then(|| Arc::clone(&comps.mesh.remap_record)),
         bdf: comps.physics.bdf_record.clone(),
         burn: comps.physics.burn_scheme.clone(),
+        bdf2_heat: comps.physics.bdf2_heat.clone(),
         core: comps.transport.core_mass.clone(),
         env: comps.transport.env_mass.clone(),
         conv_mx: comps.transport.conv_mx.clone(),
@@ -4468,6 +4502,7 @@ pub(crate) fn evolve_core(
             scheme.as_ref(),
             eps_mdot_step.as_ref(),
             split.as_ref(),
+            mesh.bdf2_heat.as_ref(),
         )?;
         // MESA's `check_rel_error_in_energy` (`timestep.f90:2023-2043`)
         // using the step's conservative residual `rec.energy?.1 * dt / E_end`.
