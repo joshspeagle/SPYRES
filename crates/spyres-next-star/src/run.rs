@@ -2548,11 +2548,7 @@ pub fn wind_mass_rate_with_hook<P: MathPolicy>(
         m_surf: m,
         r_surf: r1,
         t_surf: teff,
-        cgrav_surf: cfg
-            .cgrav
-            .as_ref()
-            .and_then(|c| c.held().first().copied())
-            .unwrap_or(spyres_next_micro::consts::STANDARD_CGRAV),
+        cgrav_surf: cfg.cgrav_surf(),
         surface_h1,
         surface_he4,
         z_surf,
@@ -2938,13 +2934,21 @@ pub fn prev_ledd(
         s.inner.r,
         m,
         // MESA's `cgrav(1)` ([`crate::cgrav`]).
-        cfg.cgrav
-            .as_ref()
-            .and_then(|c| c.held().first().copied())
-            .unwrap_or(spyres_next_micro::consts::STANDARD_CGRAV),
+        cfg.cgrav_surf(),
         t.tau_surf(),
         crate::winds::SURF_AVG_TAU,
     )
+}
+
+impl StarConfig {
+    /// The surface gravitational constant `cgrav(1)` (cm^3 g^-1 s^-2), or
+    /// [`crate::consts::G`] when no profile is held.
+    pub(crate) fn cgrav_surf(&self) -> f64 {
+        self.cgrav
+            .as_ref()
+            .and_then(|c| c.held().first().copied())
+            .unwrap_or(crate::consts::G)
+    }
 }
 
 /// The history row of the start state and, when the energy check is on,
@@ -2981,18 +2985,13 @@ fn start_rows(
             (true, true),
         )?
         .0;
-    let cgrav_surf = cfg
-        .cgrav
-        .as_ref()
-        .and_then(|c| c.held().first().copied())
-        .unwrap_or(crate::consts::G);
     let report = crate::report::Report::new(
         start,
         &micro.net.species,
         &start_eval.1.eps_cats,
         cfg.report,
     )
-    .with_cgrav_surf(cgrav_surf);
+    .with_cgrav_surf(cfg.cgrav_surf());
     row.fe_core_mass = report.fe_core_mass()?;
     row.he_core_mass = report.he_core_mass()?;
     row.fe_core_infall = report.fe_core_infall()? * 1e-5;
@@ -4610,18 +4609,13 @@ pub(crate) fn evolve_core_stoppable(
         } else {
             Vec::new()
         };
-        let cgrav_surf = cfg
-            .cgrav
-            .as_ref()
-            .and_then(|c| c.held().first().copied())
-            .unwrap_or(crate::consts::G);
         let report = crate::report::Report::new(
             &start,
             &micro.net.species,
             &start_cats,
             cfg.report,
         )
-        .with_cgrav_surf(cgrav_surf);
+        .with_cgrav_surf(cfg.cgrav_surf());
         let view = crate::hooks::StartView {
             state: &start,
             species: &micro.net.species,
@@ -5288,18 +5282,13 @@ pub(crate) fn evolve_core_stoppable(
             &rec,
             &mut cum_e_err,
         );
-        let cgrav_surf = cfg
-            .cgrav
-            .as_ref()
-            .and_then(|c| c.held().first().copied())
-            .unwrap_or(crate::consts::G);
         let report = crate::report::Report::new(
             engine.state(),
             &micro.net.species,
             &cur_eval.1.eps_cats,
             cfg.report,
         )
-        .with_cgrav_surf(cgrav_surf);
+        .with_cgrav_surf(cfg.cgrav_surf());
         row.fe_core_mass = report.fe_core_mass()?;
         row.he_core_mass = report.he_core_mass()?;
         row.fe_core_infall = report.fe_core_infall()? * 1e-5;
@@ -5751,18 +5740,13 @@ pub(crate) fn evolve_core_stoppable(
             && stop_kind != StopKind::External
     }) {
         Some(h) => {
-            let cgrav_surf = cfg
-                .cgrav
-                .as_ref()
-                .and_then(|c| c.held().first().copied())
-                .unwrap_or(crate::consts::G);
             let report = crate::report::Report::new(
                 engine.state(),
                 &micro.net.species,
                 &[],
                 cfg.report,
             )
-            .with_cgrav_surf(cgrav_surf);
+            .with_cgrav_surf(cfg.cgrav_surf());
             let mut diags = crate::hooks::EndDiags::default();
             if let Some(rp) = &mesh.rot_products {
                 if let Ok(guard) = rp.lock() {
