@@ -393,9 +393,11 @@ impl Micro {
         map: Option<&MassMap>,
         dt: f64,
     ) -> Result<(f64, f64, f64), StarError> {
+        let eps_mdot = None;
+        let eps_carry = None;
         self.energy_balance_with(
-            prev, d_prev, cur, cur_eval, map, dt, true, None, None, None,
-            &mut None,
+            prev, d_prev, cur, cur_eval, map, dt, true, None, eps_mdot,
+            eps_carry, None, &mut None,
         )
     }
 
@@ -438,6 +440,7 @@ impl Micro {
         trial: bool,
         bdf: Option<&crate::physics::Bdf2Terms>,
         eps_mdot: Option<&crate::physics::EpsMdotStepData>,
+        eps_carry: Option<&[f64]>,
         split: Option<&SplitHeat>,
         ledger: &mut Option<Ledger>,
     ) -> Result<(f64, f64, f64), StarError> {
@@ -603,6 +606,7 @@ impl Micro {
             let eps = eps_nuc - d.neu.eps_neu.val[k]
                 + irr_heat.as_ref().map_or(0.0, |h| h[k]);
             let em_k = eps_mdot.map_or(0.0, |em| em.eps_mdot[k]);
+            let ec_k = eps_carry.and_then(|v| v.get(k)).copied().unwrap_or(0.0);
             let (mut eps_grav, mut eps_grav_c) = match bdf {
                 None => (
                     (e_a[k] - d.eos.e.val[k]) / dt - work,
@@ -618,9 +622,9 @@ impl Micro {
                 eps_grav -= ke;
                 eps_grav_c -= ke;
             }
-            sources += cur.dm[k] * (eps + eps_grav + em_k);
-            sources_c += cur.dm[k] * (eps + eps_grav_c + em_k);
-            lsrc += cur.dm[k] * eps;
+            sources += cur.dm[k] * (eps + eps_grav + em_k + ec_k);
+            sources_c += cur.dm[k] * (eps + eps_grav_c + em_k + ec_k);
+            lsrc += cur.dm[k] * (eps + ec_k);
             mdot_src += cur.dm[k] * em_k;
         }
         if let Some(r0) = &r0 {
@@ -666,6 +670,7 @@ impl Micro {
         trial: bool,
         bdf: Option<&crate::physics::Bdf2Terms>,
         eps_mdot: Option<&crate::physics::EpsMdotStepData>,
+        eps_carry: Option<&[f64]>,
         split: Option<&SplitHeat>,
         ledger: &mut Option<Ledger>,
     ) -> Result<(f64, f64, f64), StarError> {
@@ -681,8 +686,8 @@ impl Micro {
             }
         };
         self.energy_balance_with(
-            prev, d_prev, cur, cur_eval, map, dt, trial, bdf, eps_mdot, split,
-            ledger,
+            prev, d_prev, cur, cur_eval, map, dt, trial, bdf, eps_mdot,
+            eps_carry, split, ledger,
         )
     }
 
@@ -2874,6 +2879,7 @@ fn measure(
     rec: &mut StepRecord,
     scheme: Option<&crate::physics::Bdf2Record>,
     eps_mdot: Option<&crate::physics::EpsMdotStepData>,
+    eps_carry: Option<&[f64]>,
     split: Option<&SplitHeat>,
 ) -> Result<Measured, StarError> {
     let t = Instant::now();
@@ -2922,6 +2928,7 @@ fn measure(
             trial,
             bdf,
             eps_mdot,
+            eps_carry,
             split,
             &mut ledger,
         )?,
@@ -2948,6 +2955,7 @@ fn measure(
                 trial,
                 bdf,
                 eps_mdot,
+                eps_carry,
                 split,
                 &mut ledger,
             )?
@@ -3546,6 +3554,10 @@ struct MeshHandles {
     /// When `eps_mdot_factor != 0.0`, the accepted try's `eval_eps_mdot` output.
     eps_mdot:
         Option<Arc<std::sync::Mutex<Option<crate::physics::EpsMdotStepData>>>>,
+    /// When `carry_gap_mode` is active, the committed carry-gap record.
+    carry_gap: Option<crate::carry_gap::SharedCarryGap>,
+    /// When `carry_gap_mode` is active, the accepted try's `eps_carry` vector.
+    eps_carry: Option<Arc<std::sync::Mutex<Option<Vec<f64>>>>>,
     /// With `op_split_burn`, the split burn's record of the latest try
     /// ([`crate::opsplit`]), for the step's nuclear heating.
     op_split: Option<crate::opsplit::SharedOpSplit>,
@@ -3747,6 +3759,8 @@ fn star_engine(
         conv_mx: comps.transport.conv_mx.clone(),
         burn_he_conv: comps.transport.burn_he_conv.clone(),
         eps_mdot: comps.physics.eps_mdot_out.clone(),
+        carry_gap: comps.physics.carry_gap.clone(),
+        eps_carry: comps.physics.eps_carry_out.clone(),
         op_split: comps.physics.op_split.clone(),
         j_ledger,
         diffusion_enabled: comps
@@ -4424,6 +4438,10 @@ pub(crate) fn evolve_core(
             .eps_mdot
             .as_ref()
             .and_then(|s| s.lock().ok().and_then(|mut g| g.take()));
+        let eps_carry_step = mesh
+            .eps_carry
+            .as_ref()
+            .and_then(|s| s.lock().ok().and_then(|mut g| g.take()));
         rec.eps_mdot_ms = eps_mdot_step.as_ref().map_or(0.0, |em| em.eval_ms);
         let scheme = mesh
             .bdf
@@ -4467,6 +4485,7 @@ pub(crate) fn evolve_core(
             &mut rec,
             scheme.as_ref(),
             eps_mdot_step.as_ref(),
+            eps_carry_step.as_deref(),
             split.as_ref(),
         )?;
         // MESA's `check_rel_error_in_energy` (`timestep.f90:2023-2043`)
@@ -4581,6 +4600,13 @@ pub(crate) fn evolve_core(
                                     *g = Some(em);
                                 }
                             }
+                            if let (Some(slot), Some(ec)) =
+                                (&mesh.eps_carry, eps_carry_step)
+                            {
+                                if let Ok(mut g) = slot.lock() {
+                                    *g = Some(ec);
+                                }
+                            }
                             if let (Some(slot), Some(rm)) =
                                 (&mesh.remap, remap_step)
                             {
@@ -4632,13 +4658,37 @@ pub(crate) fn evolve_core(
             }
         }
         let eps_step = step_eps_nuc(&cur_eval.1.eps_nuc.val, split.as_ref());
+        let e_carry_rate: f64 = eps_carry_step.as_deref().map_or(0.0, |ec| {
+            engine.state().dm.iter().zip(ec).map(|(dm, e)| dm * e).sum()
+        });
+        if cfg.carry_gap_mode.is_on() {
+            let e_struct_bare: Vec<f64> = engine
+                .state()
+                .dm
+                .iter()
+                .zip(&eps_step)
+                .map(|(dm, e)| rec.dt * dm * e)
+                .collect();
+            if let Some(cg) = &mesh.carry_gap {
+                if let Ok(mut g) = cg.lock() {
+                    g.commit_step(
+                        cfg.carry_gap_mode,
+                        &engine.state().dm,
+                        rec.dt,
+                        &e_struct_bare,
+                        eps_carry_step.as_deref(),
+                    );
+                }
+            }
+        }
         rec.nuc_heating = engine
             .state()
             .dm
             .iter()
             .zip(&eps_step)
             .map(|(dm, e)| dm * e)
-            .sum();
+            .sum::<f64>()
+            + e_carry_rate;
         if let Some(slot) = &mesh.plan {
             hand_to_plan(slot, engine.state(), &cur_eval, exact.as_deref());
         }

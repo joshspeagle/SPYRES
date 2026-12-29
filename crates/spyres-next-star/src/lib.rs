@@ -36,6 +36,7 @@ pub mod atm;
 pub mod binary_diag;
 pub mod block_solve;
 pub mod burn;
+pub mod carry_gap;
 pub mod cgrav;
 pub mod compose;
 pub mod consts;

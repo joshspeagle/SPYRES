@@ -138,6 +138,8 @@ pub struct Composer {
     pub response: Option<ResponseCorrector>,
     /// What the structure reads from the last pass, with `response`.
     pub burn_record: Option<SharedBurn>,
+    /// Shared carry-the-gap-forward record (`STAR_BURN_ROW=carry|carry_half`).
+    pub carry_gap: Option<crate::carry_gap::SharedCarryGap>,
     /// The burn's time scheme of the latest try (`bdf2` or why backward
     /// Euler), read by the run for the accepted try (`#2225`); written
     /// by the burn's own scheme choice.
@@ -460,6 +462,7 @@ impl Clone for Composer {
         c.corrector = self.corrector;
         c.response = self.response;
         c.burn_record.clone_from(&self.burn_record);
+        c.carry_gap.clone_from(&self.carry_gap);
         c.scheme_record.clone_from(&self.scheme_record);
         c.split_error = Arc::clone(&self.split_error);
         c.dt_hint = self.dt_hint.clone();
@@ -754,6 +757,7 @@ impl Composer {
             passes: Mutex::new(None),
             response: None,
             burn_record: None,
+            carry_gap: None,
             scheme_record: None,
             response_try: Mutex::new(ResponseTry::default()),
             split_error: Arc::new(Mutex::new(0.0)),
@@ -2143,6 +2147,31 @@ impl Composer {
                         t.burn_energy_last = e + split_e;
                         t.burn_neu_last = nu + split_nu;
                     });
+                    if let Some(cg) = &self.carry_gap {
+                        let mut e_comp_cells: Vec<f64> = (0..nz)
+                            .map(|k| dt * state.dm[k] * m.eps[k][0])
+                            .collect();
+                        if let Some(os) = &self.op_split {
+                            if let Ok(r) = os.record() {
+                                if r.key.is_some_and(|(a, d)| {
+                                    ends_at(a, state.age)
+                                        && d.to_bits() == dt.to_bits()
+                                }) && r.cells.len() == nz
+                                    && r.avg_eps.len() == nz
+                                {
+                                    for k in 0..nz {
+                                        if r.cells[k] {
+                                            e_comp_cells[k] +=
+                                                dt * state.dm[k] * r.avg_eps[k];
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if let Ok(mut g) = cg.lock() {
+                            g.record_try_comp(&state.dm, e_comp_cells);
+                        }
+                    }
                 }
                 let edge = (1..nz).rev().find(|&k| a[k] == 0.0).unwrap_or(0);
                 crate::diag::set_core_edge(edge);

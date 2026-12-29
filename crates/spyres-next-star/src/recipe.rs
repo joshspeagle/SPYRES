@@ -341,6 +341,12 @@ pub struct StarConfig {
     /// The corrector pass ([`CorrectorPass`], default
     /// [`CorrectorPass::Triggered`]).
     pub corrector: CorrectorPass,
+    /// Opt-in carry-the-gap-forward nuclear energy coupling
+    /// (`STAR_BURN_ROW=carry|carry_half`; `Off` by default).
+    pub carry_gap_mode: crate::carry_gap::CarryGapMode,
+    /// Shared carry-the-gap-forward state/telemetry handle when
+    /// `carry_gap_mode` is active (populated by [`Self::components`]).
+    pub carry_gap: Option<crate::carry_gap::SharedCarryGap>,
     /// Lab gate on [`CorrectorPass::HeldD`] (`#2226`): the second pass
     /// runs only on tries whose first pass leaves the structure's and the
     /// burn's nuclear energy apart by more than this fraction
@@ -1099,6 +1105,8 @@ impl StarConfig {
             reimers_eta: 0.0,
             winds: crate::winds::WindControls::default(),
             corrector: CorrectorPass::HeldD,
+            carry_gap_mode: crate::carry_gap::CarryGapMode::Off,
+            carry_gap: None,
             mismatch_gate: None,
             surface_half_cell: true,
             surface: crate::surface::Surface::Grey,
@@ -1489,6 +1497,12 @@ impl StarConfig {
         composer.burn_record = composer
             .response
             .map(|_| Arc::new(std::sync::Mutex::new(BurnRecord::default())));
+        composer.carry_gap = if self.carry_gap_mode.is_on() {
+            let shared = self.carry_gap.clone().unwrap_or_default();
+            Some(shared)
+        } else {
+            None
+        };
         composer.mesh_generation = self.remesh.then(|| Arc::clone(generation));
         composer.scheme_record = Some(Arc::new(std::sync::Mutex::new(None)));
         composer.block = self.compose_block.clone();
@@ -2319,6 +2333,12 @@ impl StarConfig {
                 s.burn_powers.clone_from(&burn_powers);
                 s.eps_nuc_state.clone_from(&eps_nuc_state);
                 s.burn_record.clone_from(&composer.burn_record);
+                s.carry_gap_mode = self.carry_gap_mode;
+                s.carry_gap.clone_from(&composer.carry_gap);
+                s.eps_carry_out = self
+                    .carry_gap_mode
+                    .is_on()
+                    .then(|| Arc::new(std::sync::Mutex::new(None)));
                 s.burn_scheme.clone_from(&composer.scheme_record);
                 s.op_split.clone_from(&op_split);
                 s.sticky = sticky;
@@ -2978,6 +2998,8 @@ impl StarConfig {
             veto,
             special_rates,
             special_weak_rates,
+            carry_gap_mode,
+            carry_gap: _,
             receipts,
         } = self;
         let d = |v: &dyn std::fmt::Debug| format!("{v:?}");
@@ -3196,6 +3218,9 @@ impl StarConfig {
         }
         if let Some(sw) = special_weak_rates {
             v.push(("special_weak_rates", d(sw)));
+        }
+        if carry_gap_mode.is_on() {
+            v.push(("carry_gap_mode", d(carry_gap_mode)));
         }
         if receipts.is_some() {
             v.push(("receipts", "on".to_owned()));

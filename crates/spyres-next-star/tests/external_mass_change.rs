@@ -855,6 +855,7 @@ fn local_work_eps_mdot_matches_dedt_on_one_mass_loss_step() {
                 None,
                 em,
                 None,
+                None,
                 &mut ledger,
             )
             .expect("energy_balance_with");

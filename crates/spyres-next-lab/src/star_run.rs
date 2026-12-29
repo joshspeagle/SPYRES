@@ -1078,6 +1078,33 @@ fn apply_env(
         }
         cfg.corrector = CorrectorPass::Response(r);
     }
+    // `STAR_BURN_ROW=off|carry|carry_half`: opt-in carry-the-gap-forward
+    // nuclear energy coupling (`off` default stays bit-identical).
+    if let Some(v) = env.raw("STAR_BURN_ROW") {
+        match v.as_str() {
+            "" | "off" | "default" | "mesa" => {}
+            "carry" => {
+                cfg.carry_gap_mode =
+                    spyres_next_star::carry_gap::CarryGapMode::Full;
+                cfg.carry_gap = Some(
+                    spyres_next_star::carry_gap::SharedCarryGap::default(),
+                );
+            }
+            "carry_half" => {
+                cfg.carry_gap_mode =
+                    spyres_next_star::carry_gap::CarryGapMode::Half;
+                cfg.carry_gap = Some(
+                    spyres_next_star::carry_gap::SharedCarryGap::default(),
+                );
+            }
+            other => {
+                return Err(format!(
+                    "STAR_BURN_ROW={other}: expected off, carry, or carry_half"
+                )
+                .into());
+            }
+        }
+    }
     // `STAR_MESH_OPS=split|merge` (lab probe): only splits or only merges.
     // `STAR_PASSES=<n>` with `STAR_CORRECTOR=1`, `STAR_KEEP_D=1` (lab
     // probes of the coupling, `#2222`).
@@ -3715,6 +3742,17 @@ pub fn run_with(
         nuc_sums.1,
         nuc_sums.0 / nuc_sums.1 - 1.0
     );
+    if cfg.carry_gap_mode.is_on() {
+        if let Some(cg) = &cfg.carry_gap {
+            if let Ok(g) = cg.lock() {
+                let _ = writeln!(
+                    txt,
+                    "{}",
+                    g.telemetry.format_summary(cfg.carry_gap_mode)
+                );
+            }
+        }
+    }
     let q_h = 26.731 * 1.602_176_634e-6 / (4.0 * 1.007_825 * 1.660_539_07e-24);
     let moved_abs: f64 = sg.xa_clean_moved_abs.iter().sum();
     let e_nuc: f64 = res
@@ -3871,6 +3909,10 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_CORE_MIXING", Form::Flag),
     ("STAR_CORE_END", Form::Flag),
     ("STAR_ENV_END", Form::Flag),
+    (
+        "STAR_BURN_ROW",
+        Form::Words(&["off", "carry", "carry_half"]),
+    ),
     ("STAR_CORRECTOR", Form::Flag),
     ("STAR_CORRECTOR_RESPONSE", Form::Flag),
     ("STAR_MISMATCH_GATE", Form::Real),

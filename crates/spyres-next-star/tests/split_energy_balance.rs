@@ -70,8 +70,8 @@ fn split_burn_balance_closes_with_the_average_heat_and_fails_with_the_instantane
     let balance = |split: Option<&SplitHeat>| {
         micro
             .energy_balance_with(
-                &s, &d_prev, &s, &eval, None, DT, false, None, None, split,
-                &mut None,
+                &s, &d_prev, &s, &eval, None, DT, false, None, None, None,
+                split, &mut None,
             )
             .expect("balance")
             .1

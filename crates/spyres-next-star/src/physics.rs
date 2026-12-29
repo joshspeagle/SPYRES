@@ -850,6 +850,8 @@ struct ZoneConst {
     l_scale: f64,
     /// Per-cell mass-change heating rate (`erg g^-1 s^-1`; `0.0` when off).
     eps_mdot: f64,
+    /// Per-cell carry-the-gap-forward heating rate (`erg g^-1 s^-1`; `0.0` when off).
+    eps_carry: f64,
     conv: Convection,
     /// Held composition term of the Ledoux criterion at the zone's outer
     /// face (0 without one).
@@ -1244,7 +1246,8 @@ fn zone_rows<R: Real, E: Extras>(
     };
     let lumin = (own.lum
         - l_in
-        - c(z.dm) * (own.eps + extra + eps_grav + c(z.eps_mdot)))
+        - c(z.dm)
+            * (own.eps + extra + eps_grav + c(z.eps_mdot) + c(z.eps_carry)))
         / c(z.l_scale);
     let (hydro, tgrad) = match (out, z.surface) {
         (None, Surface::Grey) => {
@@ -2335,6 +2338,14 @@ pub struct StarStructure {
     /// Shared slot publishing [`EpsMdotStepData`] to `run.rs` for the energy
     /// check, ledger, and timing stats.
     pub eps_mdot_out: Option<Arc<std::sync::Mutex<Option<EpsMdotStepData>>>>,
+    /// Opt-in carry-the-gap-forward mode (`Off` by default).
+    pub carry_gap_mode: crate::carry_gap::CarryGapMode,
+    /// Shared committed carry-the-gap-forward record (`Off` => `None`).
+    pub carry_gap: Option<crate::carry_gap::SharedCarryGap>,
+    /// Active try's carry heating rate (`erg g^-1 s^-1`) shared with `run.rs`.
+    pub eps_carry_out: Option<Arc<std::sync::Mutex<Option<Vec<f64>>>>>,
+    /// Active try's per-cell carry heating rate (`erg g^-1 s^-1`).
+    eps_carry: Vec<f64>,
     /// Opacity provider used for post-adjust MLT `gradt` when `eps_mdot` runs.
     pub kap_eps_mdot: Option<OracleKap>,
     /// Per-cell `eps_mdot` held fixed across Newton iterations of the try
@@ -2648,6 +2659,10 @@ impl StarStructure {
             eps_mdot_leak_frac_factor: 1.0,
             adjust_record: None,
             eps_mdot_out: None,
+            carry_gap_mode: crate::carry_gap::CarryGapMode::Off,
+            carry_gap: None,
+            eps_carry_out: None,
+            eps_carry: Vec::new(),
             kap_eps_mdot: None,
             eps_mdot: Vec::new(),
             try_eps_mdot: None,
@@ -2958,6 +2973,7 @@ impl StarStructure {
             } else {
                 self.eps_mdot[k]
             },
+            eps_carry: self.eps_carry.get(k).copied().unwrap_or(0.0),
             conv: self.conv,
             glc: if self.glc.is_empty() {
                 0.0
@@ -4050,6 +4066,43 @@ impl StarStructure {
             }
         }
     }
+
+    fn prepare_carry_gap(&mut self, dm: &[f64], dt: f64) {
+        if !self.carry_gap_mode.is_on() {
+            self.eps_carry.clear();
+            return;
+        }
+        let eps = self
+            .carry_gap
+            .as_ref()
+            .and_then(|c| c.lock().ok())
+            .map_or_else(
+                || vec![0.0; dm.len()],
+                |g| {
+                    crate::carry_gap::eps_carry_for_step(
+                        self.carry_gap_mode,
+                        &g,
+                        dm,
+                        dt,
+                    )
+                },
+            );
+        if let Some(slot) = &self.eps_carry_out {
+            if let Ok(mut out) = slot.lock() {
+                *out = Some(eps.clone());
+            }
+        }
+        self.eps_carry = eps;
+    }
+
+    fn clear_eps_carry(&mut self) {
+        self.eps_carry.clear();
+        if let Some(slot) = &self.eps_carry_out {
+            if let Ok(mut out) = slot.lock() {
+                *out = None;
+            }
+        }
+    }
 }
 
 impl Component for StarStructure {
@@ -4100,6 +4153,7 @@ impl Component for StarStructure {
 
     fn on_reject(&mut self) {
         self.clear_eps_mdot();
+        self.clear_eps_carry();
         if self.gradt_excess.is_some() {
             self.excess_gates.end_try(false);
         }
@@ -4109,7 +4163,8 @@ impl Component for StarStructure {
         // [n, dt, e_start (n), r_start (n), m_face (n), de_prev (n, when
         // carried)] or empty, then
         // under the excess reduction its four numbers
-        // ([`crate::gradt_excess::ExcessState::numbers`]).
+        // ([`crate::gradt_excess::ExcessState::numbers`]), then
+        // when `carry_gap_mode` is active, its committed state + trailing length.
         let mut v = Vec::new();
         if let Some(c) = &self.bdf_carry {
             #[allow(clippy::cast_precision_loss)]
@@ -4124,10 +4179,59 @@ impl Component for StarStructure {
         if self.gradt_excess.is_some() {
             v.extend(self.excess_state.numbers());
         }
+        if self.carry_gap_mode.is_on() {
+            let mut w = crate::snap::Writer::default();
+            if let Some(cg) = &self.carry_gap {
+                if let Ok(g) = cg.lock() {
+                    g.write_snapshot(&mut w);
+                }
+            }
+            let len = w.0.len();
+            v.extend(w.0);
+            #[allow(clippy::cast_precision_loss)]
+            v.push(len as f64);
+        }
         v
     }
 
     fn restore(&mut self, data: &[f64]) -> Result<(), String> {
+        let data = if self.carry_gap_mode.is_on() {
+            let Some((&len_f, rest)) = data.split_last() else {
+                return Err(
+                    "star-structure snapshot missing carry_gap length".into()
+                );
+            };
+            #[allow(clippy::cast_precision_loss)]
+            let ok = len_f >= 0.0
+                && len_f.fract() == 0.0
+                && len_f <= (1u64 << 53) as f64;
+            if !ok {
+                return Err(format!(
+                    "star-structure snapshot invalid carry_gap length: {len_f}"
+                ));
+            }
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let len = len_f as usize;
+            let Some(cut) = rest.len().checked_sub(len) else {
+                return Err(format!(
+                    "star-structure snapshot of {} numbers cannot hold \
+                     carry_gap block of {len}",
+                    rest.len()
+                ));
+            };
+            let mut r = crate::snap::Reader::new(&rest[cut..]);
+            let restored =
+                crate::carry_gap::CarryGapRecord::read_snapshot(&mut r)?;
+            r.finish()?;
+            if let Some(cg) = &self.carry_gap {
+                if let Ok(mut g) = cg.lock() {
+                    *g = restored;
+                }
+            }
+            &rest[..cut]
+        } else {
+            data
+        };
         let data = if self.gradt_excess.is_some() {
             let Some(cut) = data.len().checked_sub(4) else {
                 return Err(format!(
@@ -4810,6 +4914,7 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
             });
         }
         self.check_velocities(nz)?;
+        self.prepare_carry_gap(&trial.dm, dt);
         if self.energy_form == EnergyForm::EpsGrav {
             // The form's start `(ln rho, ln T)` are the cells' own: not
             // remapped after a mass change.
