@@ -96,7 +96,12 @@ pub enum DegenerateRemap {
     /// potential-energy term ([`MeshControls::max_rel_delta_ie`]).
     /// Departure from MESA (#2383): MESA keeps the old cells' `ln T`
     /// for such a cell ([`DegenerateRemap::Mesa`]); here `T` is still
-    /// solved from the energy, so the remap conserves it.
+    /// solved from the energy, so the remap conserves it. For a
+    /// degenerate split (`eta >= REMAP_ETA_LIMIT`, `n >= 2`), all three
+    /// parts apply: no potential-energy term, one pooled energy-solve
+    /// group per parent (all children start at the parent's `ln T` and
+    /// shift together), and the parent's composition `x` in every child
+    /// (no `split_linear_x`; specific volume `v` keeps its slope).
     #[default]
     Pe,
     /// MESA's rule (`do1_lnT`, `mesh_adjust.f90:1403-1413`): `ln T` is the
@@ -916,6 +921,7 @@ pub struct StarMesh {
     /// applied to carried vectors so that they agree with the remapped
     /// state ([`Mesh::remap_vector`], `#2222`).
     last_ln_t_shift: Vec<f64>,
+    last_degen_splits: Option<Vec<bool>>,
     /// Totals since the start.
     pub stats: RemeshStats,
     /// Count of remeshes, shared with the components that keep per-cell
@@ -1180,6 +1186,7 @@ impl StarMesh {
             old_e: Vec::new(),
             old_state: None,
             last_ln_t_shift: Vec::new(),
+            last_degen_splits: None,
             stats: RemeshStats::default(),
             generation: Arc::new(AtomicU64::new(0)),
             safeguards: crate::safeguards::Safeguards::default(),
@@ -2502,13 +2509,21 @@ impl<P: MathPolicy> Mesh<P> for StarMesh {
         if self.old_dm != from.dm || self.ops.is_empty() {
             return Err(err("remap without a matching plan".into()));
         }
-        let (mut out, mut groups) = self.reconstruct(from, plan.dm.len())?;
-        let degenerate = self.degenerate_groups(from, groups.len())?;
+        let degen_splits = self.degenerate_split_mask(from)?;
+        let (mut out, mut groups) =
+            self.reconstruct(from, plan.dm.len(), degen_splits.as_deref())?;
+        self.last_degen_splits = degen_splits;
+        let degenerate = self.degenerate_groups(
+            from,
+            groups.len(),
+            self.last_degen_splits.as_deref(),
+        )?;
         let (pe_shift, pe_clamped) = self.balance_potential_energy(
             from,
             &out,
             &mut groups,
             degenerate.as_deref(),
+            self.last_degen_splits.as_deref(),
         );
         let degenerate_cells = degenerate.as_ref().map_or(0, |d| {
             groups
@@ -2541,6 +2556,32 @@ impl<P: MathPolicy> Mesh<P> for StarMesh {
                 .max_by(|a, b| out.dm[a.0].total_cmp(&out.dm[b.0]))
             {
                 out.ln_t[f] += self.merged_ln_t_fault;
+            }
+        }
+        if std::env::var("STAR_REMESH_DEBUG").is_ok() {
+            if let Some(ds) = self.last_degen_splits.as_deref() {
+                let mut gidx = 0_usize;
+                for op in &self.ops {
+                    match *op {
+                        CellOp::Keep(_) => {}
+                        CellOp::Split(k, n) if ds[k] && n >= 2 => {
+                            let (first, gn, target) = groups[gidx];
+                            let dln_t =
+                                (out.ln_t[first] - reconstructed[first]).abs();
+                            eprintln!(
+                                "DEGEN_SPLIT model={} parent={k} first={first} n={gn} target={target:.6e} dlnT={dln_t:.3e}",
+                                from.model_number,
+                            );
+                            gidx += 1;
+                        }
+                        CellOp::Split(_, n) if self.controls.split_slopes => {
+                            gidx += n;
+                        }
+                        CellOp::Split(_, _) | CellOp::Merge(_, _) => {
+                            gidx += 1;
+                        }
+                    }
+                }
             }
         }
         self.last_ln_t_shift = out
@@ -2679,7 +2720,11 @@ impl<P: MathPolicy> Mesh<P> for StarMesh {
             )));
         }
         layout.scatter(from, &mut old)?;
-        let (mut new, _) = self.reconstruct(&old, plan.dm.len())?;
+        let (mut new, _) = self.reconstruct(
+            &old,
+            plan.dm.len(),
+            self.last_degen_splits.as_deref(),
+        )?;
         // The remapped state's cells in solved groups had their `ln T`
         // moved by the energy solve; move the carried vector's by the same
         // amount, so that past and present agree in those cells to first
@@ -2707,7 +2752,11 @@ impl<P: MathPolicy> Mesh<P> for StarMesh {
             return Ok(None);
         }
         old.x = x.clone();
-        let (new, _) = self.reconstruct(&old, plan.dm.len())?;
+        let (new, _) = self.reconstruct(
+            &old,
+            plan.dm.len(),
+            self.last_degen_splits.as_deref(),
+        )?;
         // The largest relative change of a carried species mass
         // (`#2226`): what the map does not keep enters BDF2 with weight `b`.
         let mut worst: f64 = 0.0;
@@ -2738,10 +2787,82 @@ impl StarMesh {
     /// `eta >= `[`REMAP_ETA_LIMIT`] (`mesh_adjust.f90:1403`), with `eta`
     /// from the EOS at the old cell; `None` with
     /// [`MeshControls::degenerate`] off.
+    /// Per-old-cell mask of degenerate splits (`eta >= REMAP_ETA_LIMIT`,
+    /// `CellOp::Split(k, n)` with `n >= 2`) under [`DegenerateRemap::Pe`]
+    /// with [`MeshControls::split_slopes`] enabled. Returns `Ok(None)` when
+    /// inactive or when the plan has no multi-child splits (zero extra EOS
+    /// calls).
+    fn degenerate_split_mask(
+        &self,
+        from: &State,
+    ) -> Result<Option<Vec<bool>>, EngineError> {
+        if self.controls.degenerate != DegenerateRemap::Pe
+            || !self.controls.split_slopes
+        {
+            return Ok(None);
+        }
+        let mut parents: Vec<usize> = self
+            .ops
+            .iter()
+            .filter_map(|op| match *op {
+                CellOp::Split(k, n) if n >= 2 => Some(k),
+                _ => None,
+            })
+            .collect();
+        if parents.is_empty() {
+            return Ok(None);
+        }
+        parents.sort_unstable();
+        parents.dedup();
+        let ns = from.x.n_species();
+        let sub = State {
+            dm: parents.iter().map(|&k| from.dm[k]).collect(),
+            ln_rho: parents.iter().map(|&k| from.ln_rho[k]).collect(),
+            ln_t: parents.iter().map(|&k| from.ln_t[k]).collect(),
+            ln_r: parents.iter().map(|&k| from.ln_r[k]).collect(),
+            lum: parents.iter().map(|&k| from.lum[k]).collect(),
+            vel: None,
+            j_rot: None,
+            x: {
+                let mut x = SpeciesMajor::zeros(ns, parents.len());
+                for (j, &k) in parents.iter().enumerate() {
+                    for s in 0..ns {
+                        x.set(s, j, from.x.get(s, k));
+                    }
+                }
+                x
+            },
+            age: from.age,
+            dt: from.dt,
+            model_number: from.model_number,
+            inner: from.inner,
+            fields: Vec::new(),
+        };
+        let mut b = ThermoBatch::default();
+        fill_thermo_batch(&self.net.species, &sub, &mut b);
+        self.eos_batch(BatchKey::new(from.model_number, PLAN_CHUNK + 599), &b)?;
+        let eos = self
+            .eos
+            .as_deref()
+            .ok_or_else(|| err("remeshing is off".into()))?;
+        eos.fill_eta(&mut b).map_err(|e| err(format!("EOS: {e}")))?;
+        if b.eta.len() != parents.len() {
+            return Err(err("EOS returned no degeneracy".into()));
+        }
+        let mut mask = vec![false; from.n_zones()];
+        for (j, &k) in parents.iter().enumerate() {
+            if b.eta[j][0] >= REMAP_ETA_LIMIT {
+                mask[k] = true;
+            }
+        }
+        Ok(Some(mask))
+    }
+
     fn degenerate_groups(
         &self,
         from: &State,
         n_groups: usize,
+        degen_splits: Option<&[bool]>,
     ) -> Result<Option<Vec<bool>>, EngineError> {
         if self.controls.degenerate == DegenerateRemap::Off {
             return Ok(None);
@@ -2750,7 +2871,10 @@ impl StarMesh {
         for op in &self.ops {
             match *op {
                 CellOp::Keep(_) => {}
-                CellOp::Split(k, n) if self.controls.split_slopes => {
+                CellOp::Split(k, n)
+                    if self.controls.split_slopes
+                        && !degen_splits.is_some_and(|ds| ds[k]) =>
+                {
                     old.extend(std::iter::repeat_n(k, n));
                 }
                 CellOp::Split(k, _) | CellOp::Merge(k, _) => old.push(k),
@@ -2876,6 +3000,7 @@ impl StarMesh {
         out: &State,
         groups: &mut [(usize, usize, f64)],
         degenerate: Option<&[bool]>,
+        degen_splits: Option<&[bool]>,
     ) -> (f64, usize) {
         let cap = self.controls.max_rel_delta_ie;
         if cap == 0.0 {
@@ -2905,7 +3030,10 @@ impl StarMesh {
         for op in &self.ops {
             match *op {
                 CellOp::Keep(_) => {}
-                CellOp::Split(k, n) if self.controls.split_slopes => {
+                CellOp::Split(k, n)
+                    if self.controls.split_slopes
+                        && !degen_splits.is_some_and(|ds| ds[k]) =>
+                {
                     // One group per child, in order.
                     let kids = &mut groups[at..at + n];
                     let skipped = skip(at);
@@ -3038,6 +3166,7 @@ impl StarMesh {
         &self,
         from: &State,
         nn: usize,
+        degen_splits: Option<&[bool]>,
     ) -> Result<(State, Groups), EngineError> {
         if from
             .fields
@@ -3111,11 +3240,14 @@ impl StarMesh {
                     #[allow(clippy::cast_precision_loss)]
                     let sub = from.dm[k] / n as f64;
                     if self.controls.split_slopes {
+                        let is_degen =
+                            n >= 2 && degen_splits.is_some_and(|ds| ds[k]);
                         self.split_with_slopes(
                             from,
                             k,
                             n,
-                            linear.as_ref(),
+                            if is_degen { None } else { linear.as_ref() },
+                            is_degen,
                             &mut out,
                             &mut groups,
                         )?;
@@ -3248,6 +3380,7 @@ impl StarMesh {
         k: usize,
         n: usize,
         linear: Option<&(Vec<f64>, Vec<f64>)>,
+        degen_split: bool,
         out: &mut State,
         groups: &mut Groups,
     ) -> Result<(), EngineError> {
@@ -3309,7 +3442,14 @@ impl StarMesh {
             };
             out.lum.push(from.lum[k] + f * (l_in - from.lum[k]));
             out.ln_rho.push(-Exact::ln(vc));
-            out.ln_t.push(from.ln_t[k] + s_t * centre(j));
+            // For a degenerate split under `DegenerateRemap::Pe`, all children
+            // start at the parent's `ln T` and share one pooled energy group
+            // with the parent's mass fractions (`#2383`).
+            out.ln_t.push(if degen_split {
+                from.ln_t[k]
+            } else {
+                from.ln_t[k] + s_t * centre(j)
+            });
             for s in 0..ns {
                 let x = linear.map_or_else(
                     || from.x.get(s, k),
@@ -3317,11 +3457,16 @@ impl StarMesh {
                 );
                 out.x.set(s, first + j, x);
             }
-            groups.push((
-                first + j,
-                1,
-                sub * (self.old_e[k] + s_e * centre(j)),
-            ));
+            if !degen_split {
+                groups.push((
+                    first + j,
+                    1,
+                    sub * (self.old_e[k] + s_e * centre(j)),
+                ));
+            }
+        }
+        if degen_split {
+            groups.push((first, n, from.dm[k] * self.old_e[k]));
         }
         Ok(())
     }
@@ -3672,6 +3817,8 @@ impl StarMesh {
         }
         let mut done = vec![false; groups.len()];
         let mut prev = vec![f64::INFINITY; groups.len()];
+        let ln_t_start: Vec<f64> =
+            groups.iter().map(|&(f, _, _)| out.ln_t[f]).collect();
         // Per group, the last iterate below and above the target (residual
         // and `ln T` of its cells).
         let mut below: Vec<Option<Iterate>> = vec![None; groups.len()];
@@ -3734,6 +3881,11 @@ impl StarMesh {
                 } else {
                     done[g] = false;
                     all = false;
+                    check_cold_target(
+                        (first, n),
+                        (b.ln_rho[j], b.ln_t[j], ln_t_start[g]),
+                        (target, e, de, r),
+                    )?;
                     let (next, clamped, raw_abs) = energy_step(
                         &b.ln_t[j..j + n],
                         (r, de),
@@ -3837,6 +3989,25 @@ const MAX_DLNT_STEP: f64 = 1.0;
 /// leave the open bracket `(min, max)` on the group's first cell, steps to
 /// the bracket midpoint instead; otherwise clamps `|shift|` to
 /// [`MAX_DLNT_STEP`]. Returns `(next_ln_t, clamped, raw_shift_abs)`.
+/// Fails clearly when Newton cooled below the starting temperature and hit a
+/// non-positive `de/dlnT` while energy is still above `target`, indicating
+/// the target lies below the zero-temperature Fermi floor.
+fn check_cold_target(
+    (first, n): (usize, usize),
+    (ln_rho, ln_t, ln_t_start): (f64, f64, f64),
+    (target, e_cold, de, r): (f64, f64, f64, f64),
+) -> Result<(), EngineError> {
+    if (de.is_nan() || de <= 0.0) && r > 0.0 && ln_t < ln_t_start {
+        return Err(err(format!(
+            "energy target below the zero-temperature energy at cell {first} \
+             ({n} cells): ln_rho={ln_rho:.6e}, ln_T={ln_t:.6e} \
+             (start={ln_t_start:.6e}), target={target:.6e} erg, \
+             e_cold={e_cold:.6e} erg, de/dlnT={de:e}"
+        )));
+    }
+    Ok(())
+}
+
 fn energy_step(
     cur: &[f64],
     (r, de): (f64, f64),
@@ -3977,8 +4148,9 @@ pub fn linear_composition(
 #[cfg(test)]
 mod tests {
     use super::{
-        energy_step, is_stalled, within_resolution, HighTCoeff, Iterate,
-        StarMesh, MAX_DLNT_STEP,
+        energy_step, fill_thermo_batch, is_stalled, within_resolution,
+        BatchKey, CellOp, DegenerateRemap, HighTCoeff, Iterate, StarMesh,
+        State, ThermoBatch, MAX_DLNT_STEP, PLAN_CHUNK,
     };
     use crate::wind_mesh::WindMesh;
     use spyres_next_num::Exact;
@@ -4197,7 +4369,7 @@ mod tests {
         let e0 = |k: usize| 1e15 * from.dm[k];
         let start = vec![(0, 2, e0(0)), (2, 2, e0(1))];
         let mut normal = start.clone();
-        mesh.balance_potential_energy(&from, &out, &mut normal, None);
+        mesh.balance_potential_energy(&from, &out, &mut normal, None, None);
         assert!(normal[0].2 != start[0].2 && normal[1].2 != start[1].2);
         let mut one = start.clone();
         mesh.balance_potential_energy(
@@ -4205,6 +4377,7 @@ mod tests {
             &out,
             &mut one,
             Some(&[true, false]),
+            None,
         );
         assert_eq!(one[0].2.to_bits(), start[0].2.to_bits());
         assert_eq!(one[1].2.to_bits(), normal[1].2.to_bits());
@@ -4443,5 +4616,138 @@ mod tests {
             (10, 1)
         )
         .is_err());
+    }
+
+    #[test]
+    fn solve_energy_reports_target_below_zero_temperature_energy() {
+        let e = super::check_cold_target(
+            (1272, 1),
+            (17.133_94, 7.378_35, 18.378_35),
+            (6.55e34, 6.59e34, -2.35e23, 4.28e32),
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            e.contains("energy target below the zero-temperature energy"),
+            "{e}"
+        );
+        assert!(e.contains("ln_rho="), "{e}");
+        assert!(e.contains("target="), "{e}");
+        assert!(e.contains("e_cold="), "{e}");
+        assert!(super::check_cold_target(
+            (1272, 1),
+            (17.133_94, 18.378_35, 18.378_35),
+            (6.55e34, 6.59e34, -2.35e23, 4.28e32),
+        )
+        .is_ok());
+    }
+
+    #[test]
+    fn degenerate_split_pools_group_keeps_parent_composition_and_conserves_energy(
+    ) {
+        use spyres_next_engine::state::SpeciesMajor;
+        let cfg = crate::StarConfig::new("approx21.net", 0.02, 1.89);
+        let micro = crate::run::Micro::new(&cfg).expect("micro");
+        let mut mesh = StarMesh::new(
+            WindMesh::new(true),
+            &micro.eos,
+            Arc::clone(&micro.net),
+            true,
+        );
+        mesh.controls.degenerate = DegenerateRemap::Pe;
+        mesh.controls.split_slopes = true;
+        mesh.controls.split_linear_x = true;
+
+        let sp = &mesh.net.species;
+        let i_he4 = sp.he4;
+        let i_fe56 = sp.index("fe56").expect("fe56");
+        let ns = sp.n();
+        let nz = 3;
+        let mut x = SpeciesMajor::zeros(ns, nz);
+        let pairs = [
+            (0.603_184_6, 0.396_815_4),
+            (0.061_889_3, 0.938_110_7),
+            (1.0e-7, 0.999_999_9),
+        ];
+        for (k, (xh, xf)) in pairs.into_iter().enumerate() {
+            x.set(i_he4, k, xh);
+            x.set(i_fe56, k, xf);
+        }
+        let from = State {
+            dm: vec![2.919e17, 5.381e17, 4.025e17],
+            ln_rho: vec![17.069_191, 17.131_814, 17.139_266],
+            ln_t: vec![18.378_346, 18.378_346, 18.378_347],
+            ln_r: vec![13.815_510, 13.815_509, 13.815_508],
+            lum: vec![1.0e34, 1.0e34, 1.0e34],
+            vel: None,
+            j_rot: None,
+            x,
+            age: 0.0,
+            dt: 1.0,
+            model_number: 1,
+            inner: spyres_next_engine::state::InnerBoundary {
+                m: 1.4 * crate::consts::M_SUN,
+                r: 1.0e6,
+                l: 0.0,
+            },
+            fields: Vec::new(),
+        };
+        let mut b = ThermoBatch::default();
+        fill_thermo_batch(sp, &from, &mut b);
+        mesh.old_e = mesh
+            .eos_batch(BatchKey::new(1, PLAN_CHUNK), &b)
+            .expect("old eos")
+            .e
+            .val;
+        mesh.ops = vec![CellOp::Keep(0), CellOp::Split(1, 2), CellOp::Keep(2)];
+        let degen_splits = mesh
+            .degenerate_split_mask(&from)
+            .expect("mask")
+            .expect("active");
+        assert_eq!(degen_splits, vec![false, true, false]);
+
+        let (mut out, groups) = mesh
+            .reconstruct(&from, 4, Some(&degen_splits))
+            .expect("reconstruct");
+        assert_eq!(groups.len(), 1, "pooled into one group per parent");
+        assert_eq!(groups[0].0, 1);
+        assert_eq!(groups[0].1, 2);
+        // Specific volume keeps its slope, while composition and starting ln T
+        // stay identical to parent cell 1.
+        assert_ne!(out.ln_rho[1].to_bits(), out.ln_rho[2].to_bits());
+        assert_eq!(out.ln_t[1].to_bits(), from.ln_t[1].to_bits());
+        assert_eq!(out.ln_t[2].to_bits(), from.ln_t[1].to_bits());
+        for s in 0..ns {
+            assert_eq!(out.x.get(s, 1).to_bits(), from.x.get(s, 1).to_bits());
+            assert_eq!(out.x.get(s, 2).to_bits(), from.x.get(s, 1).to_bits());
+        }
+
+        mesh.solve_energy(&mut out, &groups).expect("solve energy");
+        assert_eq!(out.ln_t[1].to_bits(), out.ln_t[2].to_bits());
+        let dln_t = (out.ln_t[1] - from.ln_t[1]).abs();
+        assert!(dln_t < 0.05, "dln_t={dln_t:.3e}");
+
+        // Conserve mass, species, and total internal energy to <= 1e-10.
+        let m0 = from.dm[1];
+        let m1 = out.dm[1] + out.dm[2];
+        assert!(((m1 - m0) / m0).abs() <= 1e-10);
+        for s in [i_he4, i_fe56] {
+            let ms0 = from.dm[1] * from.x.get(s, 1);
+            let ms1 = out.dm[1] * out.x.get(s, 1) + out.dm[2] * out.x.get(s, 2);
+            assert!(((ms1 - ms0) / ms0).abs() <= 1e-10);
+        }
+        let mut b1 = ThermoBatch::default();
+        fill_thermo_batch(sp, &out, &mut b1);
+        let e1 = mesh
+            .eos_batch(BatchKey::new(2, PLAN_CHUNK), &b1)
+            .expect("new eos")
+            .e
+            .val;
+        let et0 = from.dm[1] * mesh.old_e[1];
+        let et1 = out.dm[1] * e1[1] + out.dm[2] * e1[2];
+        assert!(
+            ((et1 - et0) / et0).abs() <= 1e-10,
+            "et0={et0:e} et1={et1:e}"
+        );
     }
 }
