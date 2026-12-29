@@ -910,6 +910,67 @@ impl Composer {
         Ok((xc, yc))
     }
 
+    /// Intermediate Newton iterate cleaning: clamps transient negative mass
+    /// fractions to `0.0` so the network sees physical `xc >= 0` without
+    /// rejecting the try on a transient intermediate overshoot (`#2228`).
+    /// `sum_xa_hard_limit` stays enforced, and the returned bool reports
+    /// whether any raw `X < min_limit` was seen (allowing up to 80 iterations
+    /// to reach a positive converged state). The converged solution at the end
+    /// of the solve is still strictly checked by [`Self::clean`].
+    #[allow(clippy::type_complexity)]
+    fn clean_iterate<const N: usize>(
+        &self,
+        y: &[[f64; N]],
+        a: &[f64; N],
+        min_limit: f64,
+        sum_limit: f64,
+        iteration: u32,
+    ) -> Result<(Vec<[f64; N]>, Vec<[f64; N]>, bool), EngineError> {
+        let mut xc = vec![[0.0; N]; y.len()];
+        let mut yc = y.to_vec();
+        let mut had_below_min = false;
+        for (k, yk) in y.iter().enumerate() {
+            let x: [f64; N] = std::array::from_fn(|i| a[i] * yk[i]);
+            let mut x_phys = x;
+            for &xi in &x {
+                if xi < min_limit {
+                    had_below_min = true;
+                    break;
+                }
+            }
+            for xi in &mut x_phys {
+                if *xi < 0.0 {
+                    *xi = 0.0;
+                }
+            }
+            self.xa_limits
+                .clean(k, &x_phys, min_limit, sum_limit, &mut xc[k])
+                .map_err(|r| {
+                    let cause = usize::from(matches!(r, Rejection::Sum { .. }));
+                    self.safeguards.record(|t| t.compose_rejected[cause] += 1);
+                    let detail = match r {
+                        Rejection::Negative { cell, species, x } => format!(
+                            "some xa < min_xa_hard_limit: cell {cell}, species {species}, X {x:e} < {min_limit:e}"
+                        ),
+                        Rejection::Sum { cell, sum } => format!(
+                            "mass fractions > sum_xa_hard_limit: cell {cell}, sum {sum:e}"
+                        ),
+                    };
+                    recoverable(SolveError::Diverged { iteration }, detail)
+                })?;
+            if xc[k]
+                .iter()
+                .zip(&x)
+                .any(|(u, v)| u.to_bits() != v.to_bits())
+            {
+                for i in 0..N {
+                    yc[k][i] = xc[k][i] / a[i];
+                }
+            }
+        }
+        Ok((xc, yc, had_below_min))
+    }
+
     /// During a remesh (`#2225`): the latest start state, which the next
     /// step's prediction extrapolates from, taken onto the new mesh by
     /// `carry` (the remesher's own reconstruction and energy-solve shift,
@@ -1697,16 +1758,20 @@ impl Composer {
         let mut it: u32 = 0;
         // The last two corrections (lab audit log only).
         let (mut c_last, mut c_stop) = (f64::NAN, (f64::NAN, f64::NAN));
+        let mut had_transient_neg = false;
         loop {
             it += 1;
-            if it > 40 && audit.is_none() {
+            let max_it = if had_transient_neg { 80 } else { 40 };
+            if it > max_it && audit.is_none() {
                 break;
             }
-            // The physics of this iterate sees the mass fractions cleaned
-            // as in MESA's `check1_chem`; the Newton unknown keeps the raw
-            // ones (`#2228`).
-            let (xc, yc) =
-                self.clean(&y, &mass_number, min_limit, sum_limit, it)?;
+            // During intermediate iterates, clamp transient negative mass
+            // fractions for the network evaluation without prematurely
+            // rejecting on `min_xa_hard_limit`; the converged solution is
+            // still checked strictly by `self.clean` after the loop stops.
+            let (xc, yc, below_min) =
+                self.clean_iterate(&y, &mass_number, min_limit, sum_limit, it)?;
+            had_transient_neg = below_min;
             // Network at every cell, and the Newton residual
             // r_k = -(Y_k - Y0_k - dt f_k - lo_k (Y_{k-1} - Y_k) - up_k (Y_{k+1} - Y_k)).
             let loop_timer = spyres_next_micro::timers::guard(
@@ -4345,5 +4410,28 @@ mod tests {
         let sg = c.safeguards.tally();
         assert_eq!(sg.burn_row_steps, 1);
         assert_eq!(sg.burn_row_sweeps, 1);
+    }
+
+    #[test]
+    fn compose_intermediate_negative_iterate_clamps_without_premature_reject() {
+        let c = composer();
+        let a = [1.0, 4.0];
+        let y = [[0.7, (0.3 + 5.38e-5) / 4.0], [-5.38e-5, 1.0000538 / 4.0]];
+        let (xc, yc, below_min) = c
+            .clean_iterate(&y, &a, -1.0e-5, 1.0e-4, 3)
+            .expect("intermediate negative iterate must clamp cleanly");
+        assert!(below_min);
+        assert_eq!(xc[1][0], 0.0);
+        assert_eq!(yc[1][0], 0.0);
+        assert!((xc[1][0] + xc[1][1] - 1.0).abs() <= 1.0e-12);
+        // Converged strict check still rejects persistent negative mass fraction.
+        let err = c
+            .clean(&y, &a, -1.0e-5, 1.0e-4, 3)
+            .expect_err("strict clean must still reject X < min_xa_hard_limit");
+        assert!(
+            err.to_string().contains("diverged at iteration 3"),
+            "unexpected error: {err}"
+        );
+        assert_eq!(c.safeguards.tally().compose_rejected[0], 1);
     }
 }
