@@ -264,12 +264,6 @@ impl Report {
         if names.is_empty() {
             return None;
         }
-        for l in self.lines.iter_mut().filter(|l| names.contains(&l.name)) {
-            l.class = Class::Shortcut(format!(
-                "replaced by the core edge and without effect {WHERE}; as \
-                 asked at every other zone the set names"
-            ));
-        }
         Some(format!(
             "core edge replaces predictive mixing {WHERE}; without effect \
              there: {}",

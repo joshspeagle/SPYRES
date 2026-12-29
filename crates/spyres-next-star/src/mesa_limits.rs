@@ -394,6 +394,52 @@ pub enum Outcome {
     Stop(String),
 }
 
+/// Outcome of MESA's `check_rel_error_in_energy` (`timestep.f90:2023-2043`).
+#[derive(Debug, Clone, PartialEq)]
+pub enum RelEnergyVerdict {
+    /// Skipped (`doing_relax` or limit disabled).
+    Skip,
+    /// Error is within `limit_for_rel_error_in_energy_conservation`.
+    WithinLimit,
+    /// Above soft limit: next step should shrink by `dt / ratio` (`ratio > 1`).
+    LimitRatio(f64),
+    /// Above hard limit: retry the step with a shorter `dt`.
+    Retry(&'static str),
+    /// Non-finite error: stop with this message.
+    Stop(String),
+}
+
+/// Evaluates MESA's `check_rel_error_in_energy` (`timestep.f90:2023-2043`)
+/// against `rel_error = abs(error_in_energy_conservation / total_energy_end)`.
+#[must_use]
+pub fn check_rel_error_in_energy(
+    rel_error: f64,
+    limit: f64,
+    hard_limit: f64,
+    doing_relax: bool,
+    skip_hard_limit: bool,
+) -> RelEnergyVerdict {
+    if doing_relax {
+        return RelEnergyVerdict::Skip;
+    }
+    match check_change(
+        rel_error,
+        limit,
+        hard_limit,
+        1.0,
+        skip_hard_limit,
+        "hard_limit_for_rel_error_in_energy_conservation",
+    ) {
+        Ck::Skip => RelEnergyVerdict::Skip,
+        Ck::Set(r) if r > 1.0 => RelEnergyVerdict::LimitRatio(r),
+        Ck::Set(_) => RelEnergyVerdict::WithinLimit,
+        Ck::Retry(_) => RelEnergyVerdict::Retry(
+            "hard_limit_for_rel_error_in_energy_conservation",
+        ),
+        Ck::Stop(msg) => RelEnergyVerdict::Stop(msg),
+    }
+}
+
 /// `check_change` (`timestep.f90:732-766`).
 fn check_change(
     delta: f64,

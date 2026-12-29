@@ -1869,6 +1869,23 @@ pub fn run_with(
     // and star fits set up their stars elsewhere and keep the plain scheme.
     let (core_edge_use, core_edge_note) =
         apply_run_start_config(case.as_mut(), &env, &mut cfg)?;
+    let user_shortcut_warnings =
+        case.as_ref().map(|c| user_set_shortcuts(&c.report));
+    if let Some(warnings) = &user_shortcut_warnings {
+        for w in warnings {
+            eprintln!("{w}");
+        }
+    }
+    if let (Some(c), Some(note)) = (case.as_ref(), core_edge_note.as_ref()) {
+        let user_pred = c.report.lines.iter().any(|l| {
+            l.group == "controls"
+                && l.name.starts_with("predictive_mix(")
+                && l.source != "default"
+        });
+        if user_pred {
+            eprintln!("WARNING [CFG_SHORTCUT_USER_SET] {note}");
+        }
+    }
     let num = |k: &str| env.f64(k);
     let on = |k: &str| env.flag(k, false);
     // The start is loaded, built and relaxed after the `STAR_*` overrides,
@@ -3540,7 +3557,14 @@ pub fn run_with(
         );
     }
     if cfg.mesa_limits {
-        write_mesa_limits(&mut txt, &cfg, &species_now.borrow(), &res.steps);
+        write_mesa_limits(
+            &mut txt,
+            &cfg,
+            &species_now.borrow(),
+            &res.steps,
+            res.energy_limit_caps,
+            res.energy_limit_retries,
+        );
     }
     if cfg.accrete_total_energy
         && cfg.energy_form != spyres_next_star::physics::EnergyForm::TotalEnergy
@@ -3715,6 +3739,12 @@ pub fn run_with(
     if let Some(rc) = &cfg.receipts {
         for line in rc.summary_lines() {
             let _ = writeln!(txt, "{line}");
+        }
+    }
+    if let Some(c) = &case {
+        if let Some(summary) = format_user_set_shortcut_summary(&c.report) {
+            eprintln!("{summary}");
+            let _ = writeln!(txt, "{summary}");
         }
     }
     if let Some(c) = &case {
@@ -4099,6 +4129,52 @@ fn apply_run_start_config(
     Ok((core_edge_use, core_edge_note))
 }
 
+/// Formats `WARNING [CFG_SHORTCUT_USER_SET]` lines for every user-set
+/// (`source != "default"`) [`crate::intake::Class::Shortcut`] entry.
+#[must_use]
+pub fn user_set_shortcuts(report: &crate::intake::Report) -> Vec<String> {
+    report
+        .lines
+        .iter()
+        .filter_map(|l| match &l.class {
+            crate::intake::Class::Shortcut(why) if l.source != "default" => {
+                Some(format!(
+                    "WARNING [CFG_SHORTCUT_USER_SET] &{} {} = {} ({}): {why}",
+                    l.group, l.name, l.value, l.source
+                ))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// Formats the one-line summary of user-set shortcuts for `stderr` and
+/// `run.txt`, or `None` when none were set by the user.
+#[must_use]
+pub fn format_user_set_shortcut_summary(
+    report: &crate::intake::Report,
+) -> Option<String> {
+    let names: Vec<String> = report
+        .lines
+        .iter()
+        .filter_map(|l| {
+            matches!(l.class, crate::intake::Class::Shortcut(_))
+                .then_some(())
+                .filter(|_| l.source != "default")
+                .map(|_| format!("{}:{}", l.group, l.name))
+        })
+        .collect();
+    if names.is_empty() {
+        None
+    } else {
+        Some(format!(
+            "shortcuts (user-set): {} ({})",
+            names.len(),
+            names.join(", ")
+        ))
+    }
+}
+
 /// Applies `star_run`'s config-preparation steps (`core_edge_use`,
 /// `apply_env`, `resolve_core_edge`, and `extend_net`) to `case`, returning
 /// the exact [`StarConfig`] handed to `Engine::new` without loading a start
@@ -4239,13 +4315,16 @@ impl Env {
 }
 
 /// The MESA limits' run-record line (`#2226`): MESA's relative energy
-/// error beside its limits, reported and not applied (the limits left out
+/// error beside its limits, reported and applied via
+/// `check_rel_error_in_energy` (the limits left out
 /// by decision are in the missing list).
 fn write_mesa_limits(
     txt: &mut String,
     cfg: &StarConfig,
     species: &Species,
     steps: &[spyres_next_star::run::StepRecord],
+    energy_limit_caps: u64,
+    energy_limit_retries: u64,
 ) {
     // The limits not applied are listed with everything else this run
     // lacks, by `spyres_next_star::missing`.
@@ -4261,12 +4340,20 @@ fn write_mesa_limits(
         );
     }
     // rel_E_err = |error_in_energy_conservation / total_energy_end|
-    // (timestep.f90:2032), with the step's conservative energy error
-    // (erg s^-1) times dt, after acceptance.
+    // (timestep.f90:2032), using the conservative residual `energy.1 * dt / E`
+    // (and reporting luminosity-row balance `energy.0 * dt / E` separately).
     let rel: Vec<(u64, f64)> = steps
         .iter()
         .filter_map(|r| {
             let e = r.energy?.1;
+            let v = (r.dt * e / r.total_energy).abs();
+            v.is_finite().then_some((r.model, v))
+        })
+        .collect();
+    let lum_bal: Vec<(u64, f64)> = steps
+        .iter()
+        .filter_map(|r| {
+            let e = r.energy?.0;
             let v = (r.dt * e / r.total_energy).abs();
             v.is_finite().then_some((r.model, v))
         })
@@ -4277,9 +4364,16 @@ fn write_mesa_limits(
     );
     match rel.iter().copied().max_by(|a, b| a.1.total_cmp(&b.1)) {
         Some((model, worst)) => {
+            let lum_note = lum_bal
+                .iter()
+                .copied()
+                .max_by(|a, b| a.1.total_cmp(&b.1))
+                .map_or_else(String::new, |(lm, lv)| {
+                    format!("; lum_bal_err largest {lv:.3e} at model {lm}")
+                });
             let _ = writeln!(
                 txt,
-                "mesa limits: rel_E_err (reported, not applied): largest {worst:.3e} at model {model} over {} measured steps; above limit_for_rel_error_in_energy_conservation {soft:e}: {}; above hard_limit_for_rel_error_in_energy_conservation {hard:e}: {}",
+                "mesa limits: rel_E_err (conservative residual, applied via check_rel_error_in_energy): largest {worst:.3e} at model {model} over {} measured steps; above limit_for_rel_error_in_energy_conservation {soft:e}: {} (caps {energy_limit_caps}); above hard_limit_for_rel_error_in_energy_conservation {hard:e}: {} (retries {energy_limit_retries}){lum_note}",
                 rel.len(),
                 rel.iter().filter(|r| r.1 > soft).count(),
                 rel.iter().filter(|r| r.1 > hard).count()

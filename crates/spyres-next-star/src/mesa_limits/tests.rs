@@ -2383,3 +2383,45 @@ fn neg_mass_fraction_hold_applies_only_on_negative_xa_rejection() {
     let _ = judge(&mut lim, &a, &b, DT);
     assert_eq!(lim.hold, 31);
 }
+
+#[test]
+fn check_rel_error_in_energy_handles_soft_hard_relax_and_non_finite() {
+    use super::{check_rel_error_in_energy, RelEnergyVerdict};
+    assert_eq!(
+        check_rel_error_in_energy(5.0e-5, 1.0e-4, 1.0e-3, false, false),
+        RelEnergyVerdict::WithinLimit
+    );
+    assert_eq!(
+        check_rel_error_in_energy(1.0e-4, 1.0e-4, 1.0e-3, false, false),
+        RelEnergyVerdict::WithinLimit
+    );
+    match check_rel_error_in_energy(4.0e-4, 1.0e-4, 1.0e-3, false, false) {
+        RelEnergyVerdict::LimitRatio(r) => {
+            assert!((r - 4.0).abs() < 1.0e-12, "got {r}");
+        }
+        other => panic!("expected LimitRatio(4.0), got {other:?}"),
+    }
+    assert_eq!(
+        check_rel_error_in_energy(2.0e-3, 1.0e-4, 1.0e-3, false, false),
+        RelEnergyVerdict::Retry(
+            "hard_limit_for_rel_error_in_energy_conservation"
+        )
+    );
+    // skip_hard_limit falls through to the soft-limit ratio.
+    match check_rel_error_in_energy(2.0e-3, 1.0e-4, 1.0e-3, false, true) {
+        RelEnergyVerdict::LimitRatio(r) => {
+            assert!((r - 20.0).abs() < 1.0e-12, "got {r}");
+        }
+        other => panic!("expected LimitRatio(20.0), got {other:?}"),
+    }
+    // doing_relax skips both limits (timestep.f90:2031).
+    assert_eq!(
+        check_rel_error_in_energy(1.0, 1.0e-4, 1.0e-3, true, false),
+        RelEnergyVerdict::Skip
+    );
+    // Non-finite error stops.
+    assert!(matches!(
+        check_rel_error_in_energy(f64::NAN, 1.0e-4, 1.0e-3, false, false),
+        RelEnergyVerdict::Stop(_)
+    ));
+}

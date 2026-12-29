@@ -1609,7 +1609,8 @@ pub struct StepRecord {
     pub energy: Option<(f64, f64, f64)>,
     /// Total energy of the accepted state, `sum dm e + E_grav` (erg; NaN
     /// when the energy check is off): `total_energy_end` of MESA's
-    /// `rel_E_err` (`timestep.f90:2032`), reported, not applied (`#2226`).
+    /// `rel_E_err` (`timestep.f90:2032`), applied via
+    /// [`crate::mesa_limits::check_rel_error_in_energy`].
     pub total_energy: f64,
     /// Nuclear heating of the accepted state (erg s^-1), `sum dm eps` with
     /// the step's heating per cell ([`step_eps_nuc`]): MESA's
@@ -1826,6 +1827,12 @@ pub struct RunOutput {
     /// Why end-of-run `brunt_N2_composition_term` was skipped, when an
     /// error occurred; the finished run itself is preserved.
     pub brunt_n2_comp_err: Option<String>,
+    /// Number of steps where `limit_for_rel_error_in_energy_conservation`
+    /// capped the next step (`timestep.f90:2023-2043`).
+    pub energy_limit_caps: u64,
+    /// Number of steps retried by
+    /// `hard_limit_for_rel_error_in_energy_conservation`.
+    pub energy_limit_retries: u64,
 }
 
 /// What a run that goes on after a relax takes from the run before it
@@ -1903,6 +1910,8 @@ impl RunOutput {
             smooth_blur_bypassed,
             brunt_n2_comp,
             brunt_n2_comp_err,
+            energy_limit_caps,
+            energy_limit_retries,
             net_changes,
         } = next;
         self.history.extend(history.into_iter().skip(1));
@@ -1942,6 +1951,8 @@ impl RunOutput {
         self.smooth_blur_bypassed |= smooth_blur_bypassed;
         self.brunt_n2_comp = brunt_n2_comp;
         self.brunt_n2_comp_err = brunt_n2_comp_err;
+        self.energy_limit_caps += energy_limit_caps;
+        self.energy_limit_retries += energy_limit_retries;
         self
     }
 }
@@ -3972,6 +3983,9 @@ pub(crate) fn evolve_core(
     let mut not_reached = None;
     // Retries over the run, for `max_number_retries` (`evolve.f90:2259`).
     let mut run_retries = carried.run_retries;
+    let mut energy_limit_caps: u64 = 0;
+    let mut energy_limit_retries: u64 = 0;
+    let mut energy_receipt_recorded = false;
     // `prev_Ledd` of the last accepted state, for the next step's
     // super-Eddington wind.
     let mut ledd_next: Option<f64> = None;
@@ -4066,6 +4080,15 @@ pub(crate) fn evolve_core(
             break;
         }
         let hooks_redo = hooks.as_deref().is_some_and(|h| h.redoes());
+        let mstar_dot_old_before = mstar_dot_old;
+        let energy_snap = (cfg.energy_check
+            && cfg.mesa_limits
+            && !relax
+            && cfg
+                .mesa_controls
+                .hard_limit_for_rel_error_in_energy_conservation
+                > 0.0)
+            .then(|| engine.snapshot());
         let outcome = if stop_table.can_redo() || cap.is_some() || hooks_redo {
             step_checked(
                 &mut engine,
@@ -4100,16 +4123,6 @@ pub(crate) fn evolve_core(
                 next_dt,
                 assessment,
             }) => {
-                if steps.is_empty() {
-                    if let Some(rc) = &cfg.receipts {
-                        if let Err(violations) = rc.verify_after_step1() {
-                            return Err(StarError::Model(format!(
-                                "receipt check failed after first accepted step:\n{}",
-                                crate::receipts::format_violations(&violations)
-                            )));
-                        }
-                    }
-                }
                 record_ratios(&assessment, next_dt / dt);
                 mstar_dot_old = mstar_dot_now;
                 (dt, assessment)
@@ -4214,6 +4227,139 @@ pub(crate) fn evolve_core(
             eps_mdot_step.as_ref(),
             split.as_ref(),
         )?;
+        // MESA's `check_rel_error_in_energy` (`timestep.f90:2023-2043`)
+        // using the step's conservative residual `rec.energy?.1 * dt / E_end`.
+        let soft_e =
+            cfg.mesa_controls.limit_for_rel_error_in_energy_conservation;
+        let hard_e = cfg
+            .mesa_controls
+            .hard_limit_for_rel_error_in_energy_conservation;
+        let rel_step_e =
+            rec.energy.map(|e| (e.1 * rec.dt / rec.total_energy).abs());
+        if !energy_receipt_recorded {
+            if let Some(rc) = &cfg.receipts {
+                use crate::receipts::ReceiptValue;
+                let at = "crates/spyres-next-star/src/run.rs:4225";
+                let routine = "check_rel_error_in_energy";
+                if relax {
+                    rc.wait(
+                        "limit_for_rel_error_in_energy_conservation",
+                        "doing_relax (timestep.f90:2031)",
+                        routine,
+                        at,
+                    );
+                    rc.wait(
+                        "hard_limit_for_rel_error_in_energy_conservation",
+                        "doing_relax (timestep.f90:2031)",
+                        routine,
+                        at,
+                    );
+                } else if !cfg.energy_check {
+                    rc.wait(
+                        "limit_for_rel_error_in_energy_conservation",
+                        "energy_check off",
+                        routine,
+                        at,
+                    );
+                    rc.wait(
+                        "hard_limit_for_rel_error_in_energy_conservation",
+                        "energy_check off",
+                        routine,
+                        at,
+                    );
+                } else if let Some(v) = rel_step_e.filter(|x| x.is_finite()) {
+                    let _ = v;
+                    rc.take(
+                        "limit_for_rel_error_in_energy_conservation",
+                        ReceiptValue::Float(soft_e),
+                        routine,
+                        at,
+                    );
+                    rc.take(
+                        "hard_limit_for_rel_error_in_energy_conservation",
+                        ReceiptValue::Float(hard_e),
+                        routine,
+                        at,
+                    );
+                } else {
+                    rc.wait(
+                        "limit_for_rel_error_in_energy_conservation",
+                        "energy error not measured on step",
+                        routine,
+                        at,
+                    );
+                    rc.wait(
+                        "hard_limit_for_rel_error_in_energy_conservation",
+                        "energy error not measured on step",
+                        routine,
+                        at,
+                    );
+                }
+            }
+            energy_receipt_recorded = true;
+        }
+        if cfg.energy_check && cfg.mesa_limits && !relax {
+            if let Some(rel_e) = rel_step_e {
+                match crate::mesa_limits::check_rel_error_in_energy(
+                    rel_e, soft_e, hard_e, relax, false,
+                ) {
+                    crate::mesa_limits::RelEnergyVerdict::Skip
+                    | crate::mesa_limits::RelEnergyVerdict::WithinLimit => {}
+                    crate::mesa_limits::RelEnergyVerdict::LimitRatio(r) => {
+                        let cap = (rec.dt / r).max(f64::MIN_POSITIVE);
+                        let mut snap = engine.snapshot();
+                        snap.state.dt = snap.state.dt.min(cap);
+                        engine.restore(&snap)?;
+                        kept = None;
+                        energy_limit_caps += 1;
+                    }
+                    crate::mesa_limits::RelEnergyVerdict::Retry(why) => {
+                        if let Some(mut snap) = energy_snap {
+                            let factor =
+                                cfg.mesa_controls.timestep_factor_for_retries;
+                            let next = (rec.dt * factor).max(f64::MIN_POSITIVE);
+                            snap.state.dt = snap.state.dt.min(next);
+                            engine.restore(&snap)?;
+                            kept = None;
+                            mstar_dot_old = mstar_dot_old_before;
+                            energy_limit_retries += 1;
+                            run_retries += 1;
+                            if let Some(max) = cfg
+                                .max_number_retries
+                                .filter(|max| run_retries > *max)
+                            {
+                                stop_kind = StopKind::CaseStop;
+                                stop = format!(
+                                    "max_number_retries: {run_retries} retries > {max} ({why}, evolve.f90:2259-2264)"
+                                );
+                                break;
+                            }
+                            continue;
+                        }
+                        stop_kind = StopKind::EngineError;
+                        stop = format!(
+                            "{why}: rel_E_err {rel_e:.3e} > {hard_e:.3e}"
+                        );
+                        break;
+                    }
+                    crate::mesa_limits::RelEnergyVerdict::Stop(msg) => {
+                        stop_kind = StopKind::EngineError;
+                        stop = msg;
+                        break;
+                    }
+                }
+            }
+        }
+        if steps.is_empty() {
+            if let Some(rc) = &cfg.receipts {
+                if let Err(violations) = rc.verify_after_step1() {
+                    return Err(StarError::Model(format!(
+                        "receipt check failed after first accepted step:\n{}",
+                        crate::receipts::format_violations(&violations)
+                    )));
+                }
+            }
+        }
         let eps_step = step_eps_nuc(&cur_eval.1.eps_nuc.val, split.as_ref());
         rec.nuc_heating = engine
             .state()
@@ -4685,6 +4831,8 @@ pub(crate) fn evolve_core(
         smooth_blur_bypassed: micro.eos.smooth_blur_bypassed(),
         brunt_n2_comp,
         brunt_n2_comp_err,
+        energy_limit_caps,
+        energy_limit_retries,
     })
 }
 

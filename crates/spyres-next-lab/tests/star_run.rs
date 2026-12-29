@@ -176,3 +176,62 @@ fn star_run_exits_nonzero_on_engine_error_and_zero_on_step_limit() {
     );
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn user_set_shortcut_emits_warning_and_summary_while_defaults_stay_quiet() {
+    use spyres_next_lab::intake::{Class, Line, Report};
+    use spyres_next_lab::star_run::{
+        format_user_set_shortcut_summary, user_set_shortcuts,
+    };
+    let report = Report {
+        header: std::path::PathBuf::from("inlist"),
+        lines: vec![
+            Line {
+                group: "controls",
+                name: "redo_limit".to_owned(),
+                value: "-25".to_owned(),
+                source: "default".to_owned(),
+                class: Class::Shortcut("default shortcut".to_owned()),
+            },
+            Line {
+                group: "controls",
+                name: "xa_scale".to_owned(),
+                value: "1d-5".to_owned(),
+                source: "inlist:42".to_owned(),
+                class: Class::Shortcut("Newton scaling floor".to_owned()),
+            },
+            Line {
+                group: "controls",
+                name: "mixing_length_alpha".to_owned(),
+                value: "1.8d0".to_owned(),
+                source: "inlist:10".to_owned(),
+                class: Class::Honoured("alpha".to_owned()),
+            },
+        ],
+        allowed: Vec::new(),
+        absent: Vec::new(),
+        replacements: Vec::new(),
+        warnings: Vec::new(),
+        live_dangerously: false,
+    };
+    let warnings = user_set_shortcuts(&report);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(
+        warnings[0].contains("WARNING [CFG_SHORTCUT_USER_SET]"),
+        "{warnings:?}"
+    );
+    assert!(warnings[0].contains("xa_scale"), "{warnings:?}");
+    assert!(warnings[0].contains("inlist:42"), "{warnings:?}");
+    assert!(!warnings[0].contains("redo_limit"), "{warnings:?}");
+
+    let summary =
+        format_user_set_shortcut_summary(&report).expect("summary present");
+    assert_eq!(summary, "shortcuts (user-set): 1 (controls:xa_scale)");
+
+    let defaults_only = Report {
+        lines: vec![report.lines[0].clone()],
+        ..report
+    };
+    assert!(user_set_shortcuts(&defaults_only).is_empty());
+    assert!(format_user_set_shortcut_summary(&defaults_only).is_none());
+}

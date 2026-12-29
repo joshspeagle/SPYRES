@@ -114,8 +114,18 @@ pub const RECEIPTED_CONTROLS: &[ReceiptedControl] = &[
     },
     ReceiptedControl {
         group: "controls",
+        name: "hard_limit_for_rel_error_in_energy_conservation",
+        receipted_at: "crates/spyres-next-star/src/run.rs:4301",
+    },
+    ReceiptedControl {
+        group: "controls",
         name: "hot_wind_scheme",
         receipted_at: "crates/spyres-next-star/src/run.rs:2325",
+    },
+    ReceiptedControl {
+        group: "controls",
+        name: "limit_for_rel_error_in_energy_conservation",
+        receipted_at: "crates/spyres-next-star/src/run.rs:4301",
     },
     ReceiptedControl {
         group: "controls",
@@ -1743,11 +1753,6 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
     },
     UnreceiptedControl {
         group: "controls",
-        name: "hard_limit_for_rel_error_in_energy_conservation",
-        used_at: "crates/spyres-next-star/src/mesa_limits/controls.rs:491",
-    },
-    UnreceiptedControl {
-        group: "controls",
         name: "he_core_boundary_h1_fraction",
         used_at: "crates/spyres-next-lab/src/intake/infall.rs:28",
     },
@@ -1960,11 +1965,6 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
         group: "controls",
         name: "lgt_lo_for_set_new_abundances",
         used_at: "crates/spyres-next-lab/src/intake/table.rs:2496",
-    },
-    UnreceiptedControl {
-        group: "controls",
-        name: "limit_for_rel_error_in_energy_conservation",
-        used_at: "crates/spyres-next-star/src/mesa_limits/controls.rs:490",
     },
     UnreceiptedControl {
         group: "controls",
