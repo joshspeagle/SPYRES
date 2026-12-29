@@ -5101,6 +5101,44 @@ pub(crate) fn evolve_core_stoppable(
         }
         row.log_lnuc =
             mesa_log_lnuc(&engine.state().dm, &eps_step, &cur_eval.1.eps_cats);
+        if crate::diag::edge_probe() && rec.dt > 0.0 {
+            let cur = engine.state();
+            let k_edge = crate::diag::core_edge();
+            if k_edge != usize::MAX
+                && k_edge < cur.n_zones()
+                && prev.n_zones() == cur.n_zones()
+            {
+                if let Some(fast) = micro.eos.fast() {
+                    if let Ok(eps_x) =
+                        crate::element_diffusion::transport::eps_diffusion(
+                            fast,
+                            cur,
+                            &prev.x,
+                            cur.x.n_species(),
+                            rec.dt,
+                        )
+                    {
+                        let dl_mix: f64 = (k_edge..cur.n_zones())
+                            .map(|k| cur.dm[k] * eps_x[k])
+                            .sum();
+                        let l_core = cur.lum[k_edge];
+                        let ratio = if l_core.abs() > 0.0 {
+                            dl_mix / l_core
+                        } else {
+                            f64::NAN
+                        };
+                        crate::diag::set(
+                            "dl_mix_probe",
+                            format!(
+                                "model={} k_edge={k_edge} dL_mix={dl_mix:+.4e} \
+                                 L_core={l_core:.4e} ratio={ratio:+.4e}",
+                                cur.model_number
+                            ),
+                        );
+                    }
+                }
+            }
+        }
         if let Some(c) = &mesh.core {
             let core = c.lock().map_or(f64::NAN, |mut g| {
                 core::mem::replace(&mut *g, f64::NAN)
