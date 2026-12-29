@@ -696,8 +696,8 @@ fn receipt_expectations_include_batch2_core_choice_settings() {
     assert!(off_case.receipt_expectations().is_empty());
 
     let (r, u) = receipt_coverage::coverage_counts();
-    assert_eq!(r, 77);
-    assert_eq!(u, 808);
+    assert_eq!(r, 79);
+    assert_eq!(u, 819);
 }
 
 #[test]
@@ -707,8 +707,8 @@ fn receipt_expectations_include_batch3_kap_v_domega_z_tau_and_min_d_mix() {
     };
     use spyres_next_star::receipts::ReceiptValue;
 
-    assert_eq!(RECEIPTED_CONTROLS.len(), 77);
-    assert_eq!(UNRECEIPTED_HONOURED.len(), 808);
+    assert_eq!(RECEIPTED_CONTROLS.len(), 79);
+    assert_eq!(UNRECEIPTED_HONOURED.len(), 819);
 
     let dir = std::env::temp_dir()
         .join(format!("spyres_batch3_rcpt_{}", std::process::id()));
@@ -848,5 +848,153 @@ fn seconds_for_initial_dt_does_not_expect_default_years_for_initial_dt() {
     assert!(
         exps.iter().all(|e| e.name != "years_for_initial_dt"),
         "unexpected years_for_initial_dt expectation: {exps:?}"
+    );
+}
+
+#[test]
+fn star_run_warns_by_name_on_unreceipted_user_setting() {
+    use std::process::Command;
+
+    let mesa = spyres_utils::resolve_mesa_test_inputs_dir();
+    let zams = mesa.join("data/star_data/zams_models/zams_z2m2_y28.data");
+    if !zams.is_file() {
+        eprintln!("skipping: missing {}", zams.display());
+        return;
+    }
+    let dir = std::env::temp_dir()
+        .join(format!("spyres_unrcpt_warn_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let out = dir.join("out");
+    std::fs::create_dir_all(&out).expect("mkdir out");
+    std::fs::create_dir_all(dir.join("src")).expect("mkdir src");
+    std::fs::copy(
+        mesa.join("star/test_suite/1.3M_ms_high_Z/src/run_star_extras.f90"),
+        dir.join("src/run_star_extras.f90"),
+    )
+    .expect("copy template run_star_extras.f90");
+    let inlist = dir.join("inlist_unreceipted_warn");
+    std::fs::write(
+        &inlist,
+        "&star_job\n\
+           create_pre_main_sequence_model = .false.\n\
+           load_saved_model = .false.\n\
+           set_initial_dt = .true.\n\
+           years_for_initial_dt = 1d-4\n\
+         /\n\
+         &kap\n\
+           use_type2_opacities = .false.\n\
+         /\n\
+         &controls\n\
+           mesh_delta_coeff = 0.8d0\n\
+         /\n",
+    )
+    .expect("write inlist");
+
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_star_run"));
+    for (k, _) in std::env::vars() {
+        if k.starts_with("STAR_") {
+            cmd.env_remove(k);
+        }
+    }
+    let res = cmd
+        .env("STAR_INLISTS", &inlist)
+        .env("MESA_DIR", &mesa)
+        .args(["-", out.to_str().expect("utf8 out"), "control", "1"])
+        .output()
+        .expect("run star_run unreceipted warn");
+    let stderr = String::from_utf8_lossy(&res.stderr).into_owned();
+    let run_txt = std::fs::read_to_string(out.join("run.txt")).ok();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(res.status.success(), "star_run failed: {stderr}");
+    let run_txt = run_txt.expect("run.txt written");
+    assert!(
+        stderr.contains("WARNING [CFG_UNRECEIPTED_SETTING]"),
+        "missing warning tag on stderr: {stderr}"
+    );
+    assert!(
+        stderr.contains("mesh_delta_coeff"),
+        "missing mesh_delta_coeff on stderr: {stderr}"
+    );
+    assert!(
+        stderr.contains("user-set setting(s) without a runtime receipt:"),
+        "missing summary line on stderr: {stderr}"
+    );
+    assert!(
+        run_txt.contains("WARNING [CFG_UNRECEIPTED_SETTING]"),
+        "missing warning tag in run.txt: {run_txt}"
+    );
+    assert!(
+        run_txt.contains("mesh_delta_coeff"),
+        "missing mesh_delta_coeff in run.txt: {run_txt}"
+    );
+    assert!(
+        run_txt.contains("user-set setting(s) without a runtime receipt:"),
+        "missing summary line in run.txt: {run_txt}"
+    );
+}
+
+#[test]
+fn star_run_silent_when_all_user_settings_are_receipted() {
+    use std::process::Command;
+
+    let mesa = spyres_utils::resolve_mesa_test_inputs_dir();
+    let zams = mesa.join("data/star_data/zams_models/zams_z2m2_y28.data");
+    if !zams.is_file() {
+        eprintln!("skipping: missing {}", zams.display());
+        return;
+    }
+    let dir = std::env::temp_dir()
+        .join(format!("spyres_unrcpt_silent_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let out = dir.join("out");
+    std::fs::create_dir_all(&out).expect("mkdir out");
+    std::fs::create_dir_all(dir.join("src")).expect("mkdir src");
+    std::fs::copy(
+        mesa.join("star/test_suite/1.3M_ms_high_Z/src/run_star_extras.f90"),
+        dir.join("src/run_star_extras.f90"),
+    )
+    .expect("copy template run_star_extras.f90");
+    let inlist = dir.join("inlist_all_receipted");
+    std::fs::write(
+        &inlist,
+        "&star_job\n\
+           create_pre_main_sequence_model = .false.\n\
+           load_saved_model = .false.\n\
+           set_initial_dt = .true.\n\
+           years_for_initial_dt = 1d-4\n\
+         /\n\
+         &kap\n\
+           use_type2_opacities = .false.\n\
+         /\n\
+         &controls\n\
+           mixing_length_alpha = 2.0d0\n\
+         /\n",
+    )
+    .expect("write inlist");
+
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_star_run"));
+    for (k, _) in std::env::vars() {
+        if k.starts_with("STAR_") {
+            cmd.env_remove(k);
+        }
+    }
+    let res = cmd
+        .env("STAR_INLISTS", &inlist)
+        .env("MESA_DIR", &mesa)
+        .args(["-", out.to_str().expect("utf8 out"), "control", "1"])
+        .output()
+        .expect("run star_run all receipted");
+    let stderr = String::from_utf8_lossy(&res.stderr).into_owned();
+    let run_txt = std::fs::read_to_string(out.join("run.txt")).ok();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(res.status.success(), "star_run failed: {stderr}");
+    let run_txt = run_txt.expect("run.txt written");
+    assert!(
+        !stderr.contains("CFG_UNRECEIPTED_SETTING"),
+        "unexpected warning on stderr: {stderr}"
+    );
+    assert!(
+        !run_txt.contains("CFG_UNRECEIPTED_SETTING"),
+        "unexpected warning in run.txt: {run_txt}"
     );
 }

@@ -1256,6 +1256,7 @@ fn run_rsp(
                         let _ = writeln!(run_txt, "{line}");
                     }
                     let _ = writeln!(run_txt, "\n{}", case.report.summary());
+                    write_unreceipted_warnings(&mut run_txt, &case.report);
                     std::fs::write(out.join("run.txt"), &run_txt)?;
                     return Ok(());
                 }
@@ -1483,6 +1484,7 @@ fn run_rsp(
         }
     }
     let _ = writeln!(run_txt, "\n{}", case.report.summary());
+    write_unreceipted_warnings(&mut run_txt, &case.report);
     std::fs::write(out.join("run.txt"), &run_txt)?;
     Ok(())
 }
@@ -1602,6 +1604,7 @@ pub fn run_with(
         if let Some(rsp) =
             crate::intake::start::parse_rsp_start(&c.report, inlist_dir)?
         {
+            emit_unreceipted_warnings_stderr(&c.report);
             return run_rsp(
                 &rsp,
                 c,
@@ -1881,6 +1884,9 @@ pub fn run_with(
         for w in warnings {
             eprintln!("{w}");
         }
+    }
+    if let Some(c) = &case {
+        emit_unreceipted_warnings_stderr(&c.report);
     }
     if let (Some(c), Some(note)) = (case.as_ref(), core_edge_note.as_ref()) {
         let user_pred = c.report.lines.iter().any(|l| {
@@ -3756,6 +3762,7 @@ pub fn run_with(
             eprintln!("{summary}");
             let _ = writeln!(txt, "{summary}");
         }
+        write_unreceipted_warnings(&mut txt, &c.report);
     }
     if let Some(c) = &case {
         if let Ok(Some(decl)) =
@@ -4137,6 +4144,32 @@ fn apply_run_start_config(
         ),
     };
     Ok((core_edge_use, core_edge_note))
+}
+
+/// Emits per-setting and one-line summary `WARNING [CFG_UNRECEIPTED_SETTING]`
+/// lines to `stderr` for every user-set `Class::Honoured` setting without a
+/// runtime receipt.
+fn emit_unreceipted_warnings_stderr(report: &crate::intake::Report) {
+    for w in report.format_unreceipted_warnings() {
+        eprintln!("{w}");
+    }
+    if let Some(summary) = report.format_unreceipted_summary() {
+        eprintln!("{summary}");
+    }
+}
+
+/// Appends per-setting and one-line summary `WARNING [CFG_UNRECEIPTED_SETTING]`
+/// lines to `out` (`run.txt`).
+fn write_unreceipted_warnings(
+    out: &mut impl std::fmt::Write,
+    report: &crate::intake::Report,
+) {
+    for w in report.format_unreceipted_warnings() {
+        let _ = writeln!(out, "{w}");
+    }
+    if let Some(summary) = report.format_unreceipted_summary() {
+        let _ = writeln!(out, "{summary}");
+    }
 }
 
 /// Formats `WARNING [CFG_SHORTCUT_USER_SET]` lines for every user-set
