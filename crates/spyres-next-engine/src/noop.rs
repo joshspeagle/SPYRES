@@ -383,6 +383,45 @@ impl ReusePolicy for AlwaysRefresh {
     }
 }
 
+/// When `enabled`, reuses the held factorization on iteration 1 of a
+/// subsequent structure sweep within the same try (`structure_solves > 0`),
+/// and refreshes the Jacobian and factorization on iteration 2+ (or on sweep 1
+/// / when `enabled` is `false`, matching [`AlwaysRefresh`] bit for bit).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ReuseOnSubsequentSweep {
+    enabled: bool,
+    subsequent_sweep: bool,
+}
+
+impl ReuseOnSubsequentSweep {
+    /// Creates a policy that reuses sweep 1's factorization on iteration 1 of
+    /// subsequent sweeps when `enabled` is `true`.
+    #[must_use]
+    pub const fn new(enabled: bool) -> Self {
+        Self {
+            enabled,
+            subsequent_sweep: false,
+        }
+    }
+}
+
+impl ReusePolicy for ReuseOnSubsequentSweep {
+    fn set_subsequent_sweep(&mut self, subsequent_sweep: bool) {
+        self.subsequent_sweep = subsequent_sweep;
+    }
+
+    fn refresh(
+        &mut self,
+        last: Option<&IterationRecord>,
+        have_factor: bool,
+    ) -> bool {
+        !(self.enabled
+            && self.subsequent_sweep
+            && last.is_none()
+            && have_factor)
+    }
+}
+
 /// Takes the full Newton correction.
 #[derive(Debug, Default)]
 pub struct FullStep;

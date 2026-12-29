@@ -148,6 +148,9 @@ pub(crate) struct ResponseTry {
     /// Structure stages of this try that read a burn (`0` before the
     /// first).
     pub pass: u32,
+    /// `STAR_BURN_ROW=compose`: full step length `dt` (s; distinct from
+    /// `self.dt` which stores `beta * dt` in BDF2 cells).
+    pub burn_row_dt: f64,
     /// `STAR_BURN_ROW=compose`: the per-cell `e_c` actually placed in
     /// `BurnRecord::eps[k][0]` (instantaneous or binding fallback).
     pub burn_row_eps_c: Vec<f64>,
@@ -164,6 +167,13 @@ pub(crate) struct ResponseTry {
     /// `STAR_BURN_ROW=compose`: count of cells switched to the binding
     /// heat form on the latest compose sweep.
     pub burn_row_bind_cells: usize,
+    /// `STAR_BURN_ROW_TRACE_MODEL`: snapshot of `h1`, zone position
+    /// (`inside`/`edge`/`outside`), and accumulated per-round trace entries
+    /// (empty unless `burn_row_trace_model` matches this step).
+    pub burn_row_trace_model: Option<u64>,
+    pub burn_row_trace_h1: Vec<f64>,
+    pub burn_row_trace_pos: Vec<&'static str>,
+    pub burn_row_trace_log: Vec<String>,
 }
 
 /// Which of the `n` species are fast on the step: `dt |J_ii| > cut`.
@@ -401,10 +411,14 @@ pub fn structure_eps(
     true
 }
 
-/// Relative gap tolerance for `STAR_BURN_ROW=compose`: both the summed
-/// energy and the worst burning cell must satisfy
-/// `|e_s - e_c| <= BURN_ROW_GAP_TOL * |e_c| + rounding`.
+/// Relative gap tolerance for `STAR_BURN_ROW=compose`: the summed energy
+/// and each cell's weighted share must satisfy `BURN_ROW_GAP_TOL`.
 pub const BURN_ROW_GAP_TOL: f64 = 0.01;
+
+/// Default L1 sum tolerance for `STAR_BURN_ROW=compose`
+/// (`STAR_BURN_ROW_L1_TOL`): `sum_k dm_k |e_s[k] - e_c[k]| <=
+/// BURN_ROW_L1_TOL * sum_j dm_j |e_c[j]| + sum_round`.
+pub const BURN_ROW_L1_TOL: f64 = 0.003;
 
 /// Threshold on `max |e_inst - e_bind| / max(|e_bind|, |e_inst|, 1e-30)`
 /// across hot cells above which `STAR_BURN_ROW=compose` enables the
@@ -421,21 +435,39 @@ pub const BURN_ROW_BIND_CELL_RATIO: f64 = 1e3;
 /// (`e_c`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BurnRowCheck {
-    /// True when both the summed heat and the worst burning cell are
-    /// within tolerance.
+    /// True when the summed heat, every cell's weighted-share heat gap,
+    /// and the total L1 heat gap are all within tolerance.
     pub ok: bool,
     /// True when the summed heat met `sum_tol`.
     pub sum_ok: bool,
-    /// True when every burning cell met `cell_tol`.
+    /// True when every cell met the weighted-share rule `cell_tol`.
     pub cell_ok: bool,
+    /// True when the total L1 heat gap met `l1_tol`.
+    pub l1_ok: bool,
     /// `sum dm (e_s - e_c)` (erg g^-1 * g = erg s^-1).
     pub sum_gap: f64,
     /// `sum dm e_c` (erg s^-1).
     pub sum_c: f64,
-    /// Worst relative gap `|e_s - e_c| / max(|e_c|, 1e-30)` among the
-    /// summed check and burning cells.
+    /// `sum dm |e_s - e_c|` (erg s^-1): the total L1 heat gap across all
+    /// cells.
+    pub l1_gap: f64,
+    /// `sum dm |e_c|` (erg s^-1): normalization for the weighted-share
+    /// cell rule and the L1 sum limit.
+    pub sum_abs_c: f64,
+    /// Floating-point rounding allowance for the summed and L1 checks
+    /// (`1e-12 * max(sum dm max(|e_c|, eps_gross), 1e-30)`).
+    pub sum_round: f64,
+    /// Worst dimensionless gap among the summed check
+    /// (`|sum_gap| / |sum_c|`) and the worst cell's weighted heat share
+    /// (`|e_s[k] - e_c[k]| * dm_k / sum_abs_c`).
     pub worst_gap_rel: f64,
-    /// Zone index of the worst burning cell.
+    /// Weighted heat share `|e_s[k] - e_c[k]| * dm_k / sum_abs_c` of
+    /// `worst_cell`.
+    pub worst_cell_share: f64,
+    /// Unweighted relative gap `|e_s[k] - e_c[k]| / max(|e_c[k]|, 1e-30)`
+    /// of `worst_cell` (diagnostic only).
+    pub worst_cell_rel: f64,
+    /// Zone index of the cell with the largest weighted heat share.
     pub worst_cell: usize,
 }
 
@@ -488,10 +520,22 @@ pub fn bind_heat_decision(
 }
 
 /// Checks whether the structure's heat `e_s` matches compose's heat `e_c`
-/// within `sum_tol` (summed, fixed at `0.01`) and `cell_tol` (worst
-/// burning cell, default `0.01`, configurable via
-/// `STAR_BURN_ROW_CELL_TOL`), allowing floating-point rounding
-/// `1e-12 * max(|e_c|, eps_gross)`.
+/// using:
+///
+/// 1. Summed rule (fixed at `sum_tol = 0.01`):
+///    `|sum_k dm_k (e_s[k] - e_c[k])| <= sum_tol * |sum_k dm_k e_c[k]| + round`.
+/// 2. Weighted-share per-cell rule (`cell_tol`, default `0.01`, configurable
+///    via `STAR_BURN_ROW_CELL_TOL`):
+///    `dm_k |e_s[k] - e_c[k]| <= cell_tol * E_tot + round_k`,
+///    where `E_tot = sum_j dm_j |e_c[j]|` and
+///    `round_k = 1e-12 * dm_k * max(|e_c[k]|, eps_gross[k], 1e-30)`.
+/// 3. Total L1 sum rule (`l1_tol`, default `0.003` = `0.3%`, configurable
+///    via `STAR_BURN_ROW_L1_TOL`):
+///    `sum_k dm_k |e_s[k] - e_c[k]| <= l1_tol * E_tot + sum_round`.
+///    Without rule (3), up to `N` incoherent cells with alternating signs
+///    cancelling in `sum_gap` could leave an unseen L1 error up to
+///    `N * cell_tol * E_tot + sum round_k`. Rule (3) caps total unseen L1
+///    error directly at `l1_tol * E_tot + sum_round`.
 #[must_use]
 pub fn burn_row_consistent(
     e_s: &[f64],
@@ -500,17 +544,20 @@ pub fn burn_row_consistent(
     dm: &[f64],
     sum_tol: f64,
     cell_tol: f64,
+    l1_tol: f64,
 ) -> BurnRowCheck {
     let nz = e_c.len();
     let mut sum_s = 0.0_f64;
     let mut sum_c = 0.0_f64;
-    let mut sum_abs_max = 0.0_f64;
+    let mut sum_abs_c = 0.0_f64;
+    let mut l1_gap = 0.0_f64;
     let mut sum_round_base = 0.0_f64;
     for k in 0..nz {
         sum_s += dm[k] * e_s[k];
         sum_c += dm[k] * e_c[k];
+        sum_abs_c += dm[k] * e_c[k].abs();
+        l1_gap += dm[k] * (e_s[k] - e_c[k]).abs();
         let g = eps_gross.get(k).copied().unwrap_or(0.0);
-        sum_abs_max += dm[k] * e_s[k].abs().max(e_c[k].abs());
         sum_round_base += dm[k] * e_c[k].abs().max(g);
     }
     let sum_gap = sum_s - sum_c;
@@ -518,52 +565,75 @@ pub fn burn_row_consistent(
     let sum_ok = sum_gap.is_finite()
         && sum_c.is_finite()
         && sum_gap.abs() <= sum_tol * sum_c.abs() + sum_round;
-    let mut worst_gap_rel = if sum_c.abs() > 0.0 {
+    let l1_ok = l1_gap.is_finite()
+        && sum_abs_c.is_finite()
+        && l1_gap <= l1_tol * sum_abs_c + sum_round;
+    let sum_rel = if !sum_gap.is_finite() || !sum_c.is_finite() {
+        f64::INFINITY
+    } else if sum_c.abs() > 0.0 {
         sum_gap.abs() / sum_c.abs().max(1e-30)
     } else if sum_gap.abs() > sum_round {
         f64::INFINITY
     } else {
         0.0
     };
-    if !sum_gap.is_finite() || !sum_c.is_finite() {
-        worst_gap_rel = f64::INFINITY;
-    }
     let mut worst_cell = 0usize;
+    let mut worst_cell_share = -1.0_f64;
+    let mut worst_cell_rel = 0.0_f64;
     let mut cell_ok = true;
-    let cell_cut = 1e-6 * sum_abs_max;
     for k in 0..nz {
-        let mag = e_s[k].abs().max(e_c[k].abs());
-        if !(dm[k] * mag > cell_cut) {
-            continue;
-        }
         let g = eps_gross.get(k).copied().unwrap_or(0.0);
-        let round = 1e-12 * e_c[k].abs().max(g).max(1e-30);
+        let round_u = 1e-12 * e_c[k].abs().max(g).max(1e-30);
+        let round_k = dm[k] * round_u;
         let gap = (e_s[k] - e_c[k]).abs();
-        let ok = gap.is_finite() && gap <= cell_tol * e_c[k].abs() + round;
-        let rel = if !gap.is_finite() {
+        let cell_gap_e = dm[k] * gap;
+        let ok = cell_gap_e.is_finite()
+            && sum_abs_c.is_finite()
+            && cell_gap_e <= cell_tol * sum_abs_c + round_k;
+        let share = if !cell_gap_e.is_finite() || !sum_abs_c.is_finite() {
             f64::INFINITY
-        } else if e_c[k].abs() > 0.0 {
-            gap / e_c[k].abs().max(1e-30)
-        } else if gap > round {
+        } else if sum_abs_c > 0.0 {
+            cell_gap_e / sum_abs_c
+        } else if cell_gap_e > round_k {
             f64::INFINITY
         } else {
             0.0
         };
-        if rel > worst_gap_rel {
-            worst_gap_rel = rel;
+        let rel = if !gap.is_finite() {
+            f64::INFINITY
+        } else if e_c[k].abs() > 0.0 {
+            gap / e_c[k].abs().max(1e-30)
+        } else if gap > round_u {
+            f64::INFINITY
+        } else {
+            0.0
+        };
+        if share > worst_cell_share {
+            worst_cell_share = share;
+            worst_cell_rel = rel;
             worst_cell = k;
         }
         if !ok {
             cell_ok = false;
         }
     }
+    if nz == 0 {
+        worst_cell_share = 0.0;
+    }
+    let worst_gap_rel = sum_rel.max(worst_cell_share);
     BurnRowCheck {
-        ok: sum_ok && cell_ok,
+        ok: sum_ok && cell_ok && l1_ok,
         sum_ok,
         cell_ok,
+        l1_ok,
         sum_gap,
         sum_c,
+        l1_gap,
+        sum_abs_c,
+        sum_round,
         worst_gap_rel,
+        worst_cell_share,
+        worst_cell_rel,
         worst_cell,
     }
 }
@@ -796,8 +866,8 @@ mod tests {
     #[test]
     fn burn_row_consistency_guard_checks_sum_and_worst_cell() {
         let dm = [1.0, 1.0];
-        // Sum cancels to 0, but each burning cell is off by 5% -> fails at
-        // cell_tol = 0.01, passes at cell_tol = 0.1.
+        // Sum cancels to 0, each cell has weighted share 0.025 (unweighted
+        // relative gap 0.05) -> fails at cell_tol = 0.01, passes at 0.1.
         let bad = burn_row_consistent(
             &[1.05e10, -1.05e10],
             &[1.0e10, -1.0e10],
@@ -805,12 +875,16 @@ mod tests {
             &dm,
             BURN_ROW_GAP_TOL,
             BURN_ROW_GAP_TOL,
+            BURN_ROW_L1_TOL,
         );
         assert!(!bad.ok);
         assert!(bad.sum_ok);
         assert!(!bad.cell_ok);
+        assert!(!bad.l1_ok);
         assert!(bad.sum_gap.abs() < 1e-6);
-        assert!(bad.worst_gap_rel > 0.049);
+        assert!((bad.worst_cell_share - 0.025).abs() < 1e-12);
+        assert!((bad.worst_gap_rel - 0.025).abs() < 1e-12);
+        assert!(bad.worst_cell_rel > 0.049);
 
         let loose_cell = burn_row_consistent(
             &[1.05e10, -1.05e10],
@@ -819,10 +893,11 @@ mod tests {
             &dm,
             BURN_ROW_GAP_TOL,
             0.1,
+            0.1,
         );
         assert!(loose_cell.ok);
 
-        // Summed 2% error fails even when cell_tol = 0.1.
+        // Summed 2% error fails even when cell_tol = 0.1 and l1_tol = 0.1.
         let bad_sum = burn_row_consistent(
             &[1.02e10, 1.02e10],
             &[1.0e10, 1.0e10],
@@ -830,21 +905,123 @@ mod tests {
             &dm,
             BURN_ROW_GAP_TOL,
             0.1,
+            0.1,
         );
         assert!(!bad_sum.ok);
         assert!(!bad_sum.sum_ok);
         assert!(bad_sum.cell_ok);
+        assert!(bad_sum.l1_ok);
 
-        // Both sum and cells within 0.5% -> ok.
-        let good = burn_row_consistent(
+        // Sum and cell pass, but L1 = 0.0045 > 0.003 -> caught by l1_ok.
+        let bad_l1 = burn_row_consistent(
             &[1.005e10, 0.996e10],
             &[1.0e10, 1.0e10],
             &[1.0e10, 1.0e10],
             &dm,
             BURN_ROW_GAP_TOL,
             BURN_ROW_GAP_TOL,
+            BURN_ROW_L1_TOL,
+        );
+        assert!(!bad_l1.ok);
+        assert!(bad_l1.sum_ok);
+        assert!(bad_l1.cell_ok);
+        assert!(!bad_l1.l1_ok);
+
+        // Sum, weighted share, and L1 all within tolerance -> ok.
+        let good = burn_row_consistent(
+            &[1.0005e10, 0.9996e10],
+            &[1.0e10, 1.0e10],
+            &[1.0e10, 1.0e10],
+            &dm,
+            BURN_ROW_GAP_TOL,
+            BURN_ROW_GAP_TOL,
+            BURN_ROW_L1_TOL,
         );
         assert!(good.ok);
         assert!(good.worst_gap_rel < BURN_ROW_GAP_TOL);
+    }
+
+    #[test]
+    fn burn_row_weighted_cell_rule_ignores_tiny_share_and_catches_dominant() {
+        // Cell 0 carries a huge relative gap (~1e4) but only ~1e-4 of the
+        // star's total |eps| * dm -> must NOT trigger a retry.
+        let tiny = burn_row_consistent(
+            &[1.0e10, 1.0e14],
+            &[1.0e6, 1.0e14],
+            &[1.0e10, 1.0e14],
+            &[1.0, 1.0],
+            BURN_ROW_GAP_TOL,
+            BURN_ROW_GAP_TOL,
+            BURN_ROW_L1_TOL,
+        );
+        assert!(tiny.ok);
+        assert!(tiny.sum_ok);
+        assert!(tiny.cell_ok);
+        assert!(tiny.l1_ok);
+        assert_eq!(tiny.worst_cell, 0);
+        assert!(tiny.worst_cell_share < 1e-3);
+        assert!(tiny.worst_cell_rel > 1e3);
+
+        // Dominant cells with cancelling signed sum (sum_gap = 0) and
+        // individual weighted share 0.015 > 0.01 -> MUST trigger a retry.
+        let dom = burn_row_consistent(
+            &[1.03e14, -1.03e14],
+            &[1.0e14, -1.0e14],
+            &[1.0e14, 1.0e14],
+            &[1.0, 1.0],
+            BURN_ROW_GAP_TOL,
+            BURN_ROW_GAP_TOL,
+            BURN_ROW_L1_TOL,
+        );
+        assert!(!dom.ok);
+        assert!(dom.sum_ok);
+        assert!(!dom.cell_ok);
+        assert!(!dom.l1_ok);
+        assert!(dom.sum_gap.abs() < 1.0);
+        assert!((dom.worst_cell_share - 0.015).abs() < 1e-12);
+    }
+
+    #[test]
+    fn burn_row_weighted_cell_rule_unseen_l1_error_bound() {
+        // N = 20 incoherent cells with alternating-sign gaps each at
+        // 0.99 * cell_tol * E_tot cancel completely in sum_gap and pass both
+        // sum_ok and cell_ok, leaving an unseen L1 sum equal to
+        // N * 0.99 * cell_tol * E_tot (0.198 * E_tot). The default 0.1% L1
+        // guard MUST catch it (l1_ok == false, ok == false).
+        const N: usize = 20;
+        let tol = BURN_ROW_GAP_TOL;
+        let dm = [1.0_f64; N];
+        let e_c = [1.0e10_f64; N];
+        let e_tot = (N as f64) * 1.0e10_f64;
+        let delta = 0.99 * tol * e_tot;
+        let mut e_s = e_c;
+        for (k, val) in e_s.iter_mut().enumerate() {
+            *val += if k % 2 == 0 { delta } else { -delta };
+        }
+        let check = burn_row_consistent(
+            &e_s,
+            &e_c,
+            &e_c,
+            &dm,
+            tol,
+            tol,
+            BURN_ROW_L1_TOL,
+        );
+        assert!(!check.ok);
+        assert!(check.sum_ok);
+        assert!(check.cell_ok);
+        assert!(!check.l1_ok);
+        assert!(check.sum_gap.abs() < 1e-3);
+        assert!(check.worst_cell_share < tol);
+        let l1_frac = check.l1_gap / check.sum_abs_c;
+        let expected_frac = (N as f64) * 0.99 * tol;
+        assert!((l1_frac - expected_frac).abs() < 1e-12);
+        assert!(check.l1_gap <= (N as f64) * tol * check.sum_abs_c);
+
+        // Relaxing l1_tol above 0.198 confirms the exact L1 bound behavior.
+        let relaxed =
+            burn_row_consistent(&e_s, &e_c, &e_c, &dm, tol, tol, 0.25);
+        assert!(relaxed.ok);
+        assert!(relaxed.l1_ok);
     }
 }

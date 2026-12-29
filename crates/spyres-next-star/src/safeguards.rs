@@ -101,6 +101,9 @@ pub struct SafeguardTally {
     pub burn_neu_last: f64,
     /// Accepted steps under `STAR_BURN_ROW=compose`.
     pub burn_row_steps: u64,
+    /// Accepted steps under `STAR_BURN_ROW=compose` that passed on sweep 1
+    /// without running sweep 2.
+    pub burn_row_pass1_accepted: u64,
     /// Total compose-structure sweeps across accepted steps under
     /// `STAR_BURN_ROW=compose`.
     pub burn_row_sweeps: u64,
@@ -111,7 +114,9 @@ pub struct SafeguardTally {
     pub burn_row_retry_cell: u64,
     /// Retries caused by the summed gap alone (`> 0.01`).
     pub burn_row_retry_sum: u64,
-    /// Retries caused by both the per-cell and summed gaps.
+    /// Retries caused by the L1 sum gap alone (`> l1_tol`).
+    pub burn_row_retry_l1: u64,
+    /// Retries caused by multiple burn-row guards together.
     pub burn_row_retry_both: u64,
     /// Accepted steps under `STAR_BURN_ROW=compose` where at least one
     /// cell switched to the binding-energy heat form.
