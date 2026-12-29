@@ -876,10 +876,12 @@ star_job	set_initial_cumulative_energy_error	solver_timestep	fail_no_change	timi
 star_job	set_initial_dt	solver_timestep	passed	timing	5	-	PASS
 star_job	set_initial_model_number	start_misc	pass_label	timing	5	-	PASS_LABEL
 star_job	set_initial_omega	rotation	passed	conserve_J_10	5	-	PASS
+star_job	set_initial_omega_div_omega_crit	rotation	passed	conserve_J_10	5	-	PASS
 star_job	set_initial_surface_rotation_v	rotation	passed	conserve_angular_momentum	10	-	PASS
 star_job	set_initial_tau_factor	eos_kap_atm	passed	timing	5	-	PASS
 star_job	set_near_zams_omega_div_omega_crit_steps	rotation	refused_by_name	1M_thermohaline	5	-	REFUSED_BY_NAME
 star_job	set_omega	rotation	passed	conserve_J_10	5	-	PASS
+star_job	set_omega_div_omega_crit	rotation	passed	conserve_J_10	5	-	PASS
 star_job	set_surface_rotation_v	rotation	passed	conserve_J_10	5	-	PASS
 star_job	set_tau_factor	eos_kap_atm	passed	timing	5	-	PASS
 star_job	set_to_this_tau_factor	eos_kap_atm	passed	timing	5	-	PASS

@@ -4483,6 +4483,11 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
     },
     UnreceiptedControl {
         group: "star_job",
+        name: "set_omega_div_omega_crit",
+        used_at: "crates/spyres-next-lab/src/intake/rotation.rs:87",
+    },
+    UnreceiptedControl {
+        group: "star_job",
         name: "set_surface_rotation_v",
         used_at: "crates/spyres-next-lab/src/intake/rotation.rs:85",
     },
