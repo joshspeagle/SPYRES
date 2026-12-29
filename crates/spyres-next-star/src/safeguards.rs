@@ -23,6 +23,13 @@ pub struct SafeguardTally {
     /// Largest change of the group energy across the final bracket (one
     /// double of `ln T`), relative to the group energy.
     pub energy_bracket_max_jump: f64,
+    /// Remesh energy-solve Newton steps that were clamped to
+    /// `MAX_DLNT_STEP` or replaced by the bracket midpoint to stay inside
+    /// the bracket and keep `exp(ln T)` finite ([`crate::remesh`]).
+    pub energy_clamps: u64,
+    /// Largest raw Newton shift `|r / (de/dlnT)|` (in `ln T`) replaced by
+    /// a clamp or bracket midpoint.
+    pub energy_clamp_max_shift: f64,
     /// Composition solves whose result was cleaned as in MESA's
     /// `check1_chem` ([`crate::compose`], `#2228`); rejected tries and
     /// corrector passes included.
