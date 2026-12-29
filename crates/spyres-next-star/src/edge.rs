@@ -1522,4 +1522,92 @@ mod tests {
         assert!(mean_resistance(1.0, f64::NAN, 1.0).is_err());
         assert!(mean_resistance(1.0, 2.0, f64::NAN).is_err());
     }
+
+    #[test]
+    fn overshoot_exact_convergence_and_real_tail_sizes() {
+        // Exercises our own `mean_resistance` (harmonic face conductance for
+        // D(z) = D0 exp(-z / scale), scale = f H_P / 2 = w / 2) together with
+        // `solve_implicit` across N = 200, 400, 800, 1600 vs N_ref = 16000 and
+        // real-star tail cell sizes dr/w from 7M_prems_to_AGB (2.66) and
+        // 16M_predictive_mix (0.09..0.76, 1.16..2.30).
+        let run_step = |n: usize, len: f64, w: f64, ratio: f64| -> (f64, f64) {
+            let scale = 0.5 * w;
+            let d0_h = ratio * w * w;
+            let dz = len / n as f64;
+            let mut dm = vec![dz; n + 1];
+            dm[0] = 1.0e20;
+            let mut x0 = vec![0.0; n + 1];
+            x0[0] = 1.0;
+            let mut a = vec![0.0; n + 2];
+            let r0 = mean_resistance(0.0, 0.5 * dz, scale).expect("r0");
+            a[1] = (d0_h / (0.5 * dz)) / r0;
+            for k in 2..=n {
+                let za = (k - 2) as f64 * dz + 0.5 * dz;
+                let zb = za + dz;
+                let rk = mean_resistance(za, zb, scale).expect("rk");
+                a[k] = (d0_h / dz) / rk;
+            }
+            let x = solve_implicit(&dm, &a, 1.0, &x0);
+            let mixed_mass: f64 = x[1..].iter().map(|xi| xi * dz).sum();
+            if ratio <= 100.0 {
+                // `a[1] * (x[0] - x[1])` cancels ~log10(a[1]) digits against
+                // x[0] = 1.0 when `a[1]` is huge (e.g. ratio = 5.745e7), so
+                // cross-check boundary flux directly only up to ratio = 100.
+                let flux = a[1] * (x[0] - x[1]);
+                assert!(
+                    (mixed_mass - flux).abs() <= 1.0e-10 * mixed_mass.max(1.0)
+                );
+            }
+            (mixed_mass, x[0])
+        };
+
+        let w = 1.0;
+        for ratio in [0.1_f64, 1.0, 100.0] {
+            let s0 = w / (ratio * w * w).sqrt();
+            let zm = w * (1.0 / s0).ln();
+            let len = (zm + 12.0).max(8.0) * w;
+            let (f_ref, x0_ref) = run_step(16_000, len, w, ratio);
+            assert!((x0_ref - 1.0).abs() <= 1.0e-10);
+            let mut rel_errs = Vec::new();
+            for n in [200_usize, 400, 800, 1600] {
+                let (f_n, x0_n) = run_step(n, len, w, ratio);
+                assert!((x0_n - 1.0).abs() <= 1.0e-10);
+                rel_errs.push((f_n - f_ref).abs() / f_ref);
+            }
+            // Harmonic FV converges at 2nd order (~4x error drop per doubling).
+            for pair in rel_errs.windows(2) {
+                let order_ratio = pair[0] / pair[1];
+                assert!(
+                    (3.5..=4.5).contains(&order_ratio),
+                    "ratio={ratio} errs={rel_errs:?} order_ratio={order_ratio}"
+                );
+            }
+        }
+
+        // Real-star tail dr/w sizes including 7M_prems_to_AGB (m=711, k=451:
+        // dr/w=2.66, dt/tau_mix=5.745e7) and 16M_predictive_mix (0.09..2.30).
+        for ratio in [1.0_f64, 100.0, 5.745e7] {
+            let s0 = w / (ratio * w * w).sqrt();
+            let zm = w * (1.0 / s0).ln();
+            let len = (zm + 18.0).max(12.0) * w;
+            let (f_ref, _) = run_step(16_000, len, w, ratio);
+            for dr_w in
+                [0.09_f64, 0.25, 0.50, 0.76, 1.00, 1.16, 2.30, 2.60, 2.66]
+            {
+                let n = ((len / (dr_w * w)).round() as usize).max(10);
+                let len_eff = n as f64 * dr_w * w;
+                let (f_n, _) = run_step(n, len_eff, w, ratio);
+                let rel = (f_n - f_ref).abs() / f_ref;
+                eprintln!(
+                    "OVERSHOOT_REAL_TAIL ratio={ratio:.3e} dr_w={dr_w:.2} n={n} flux_rel_err={rel:.3e}"
+                );
+                if dr_w <= 0.25 {
+                    assert!(
+                        rel < 2.0e-2,
+                        "expected <2% flux error at dr/w={dr_w}, ratio={ratio}: {rel}"
+                    );
+                }
+            }
+        }
+    }
 }
