@@ -636,6 +636,8 @@ impl Globalization for TrustRegion {
 pub struct LieSplitting(
     Vec<SplitStage>,
     Option<std::sync::Arc<std::sync::Mutex<f64>>>,
+    std::sync::Arc<std::sync::Mutex<Option<f64>>>,
+    Option<crate::safeguards::Safeguards>,
 );
 
 impl Default for LieSplitting {
@@ -668,7 +670,12 @@ impl LieSplitting {
         if corrector.is_some() {
             v.extend([st(SplitOp::Transport), st(SplitOp::Structure)]);
         }
-        Self(v, corrector)
+        Self(
+            v,
+            corrector,
+            std::sync::Arc::new(std::sync::Mutex::new(None)),
+            None,
+        )
     }
 
     /// As [`LieSplitting::new`] with `passes - 1` corrector passes in all
@@ -691,6 +698,16 @@ impl LieSplitting {
 }
 
 impl LieSplitting {
+    /// Attaches shared safeguard counters for adaptive extra-pass reporting.
+    #[must_use]
+    pub fn with_adaptive_safeguards(
+        mut self,
+        safeguards: crate::safeguards::Safeguards,
+    ) -> Self {
+        self.3 = Some(safeguards);
+        self
+    }
+
     /// With `on`, a premix stage after the mass-change stage (first when
     /// there is none), before the try's other stages (`#2225`); without
     /// it, the sequence unchanged.
@@ -721,6 +738,44 @@ impl Component for LieSplitting {
 impl Splitting for LieSplitting {
     fn stages(&self) -> &[SplitStage] {
         &self.0
+    }
+
+    fn reset_adaptive_pass(&self) {
+        if let Ok(mut p) = self.2.lock() {
+            *p = None;
+        }
+    }
+
+    fn adaptive_pass(
+        &self,
+        pass: usize,
+        limit: f64,
+    ) -> Result<bool, &'static str> {
+        let Some(slot) = &self.1 else {
+            return Ok(false);
+        };
+        let e_new = slot.lock().map_or(0.0, |g| *g);
+        let mut prev = self
+            .2
+            .lock()
+            .map_err(|_| "adaptive splitting state poisoned")?;
+        match crate::compose::adaptive_pass_decision(pass, *prev, e_new, limit)
+        {
+            crate::compose::AdaptivePassAction::Accept => Ok(false),
+            crate::compose::AdaptivePassAction::TakeExtraPass => {
+                *prev = Some(e_new);
+                if let Some(sg) = &self.3 {
+                    sg.record(|s| s.adaptive_extra_passes += 1);
+                }
+                Ok(true)
+            }
+            crate::compose::AdaptivePassAction::RetryHalfDt { reason } => {
+                if let Some(sg) = &self.3 {
+                    sg.record(|s| s.adaptive_gave_up += 1);
+                }
+                Err(reason)
+            }
+        }
     }
 
     fn estimate(&self) -> EstimatorTerm {

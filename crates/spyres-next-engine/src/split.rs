@@ -51,4 +51,25 @@ pub trait Splitting: Component {
 
     /// Splitting-error estimate of the last step.
     fn estimate(&self) -> EstimatorTerm;
+
+    /// Resets per-try adaptive-contraction pass state at the start of an
+    /// attempt.
+    fn reset_adaptive_pass(&self) {}
+
+    /// Evaluates whether to run an extra `(Transport, Structure)` corrector
+    /// pass after `pass` structure solves against split-error tolerance
+    /// `limit`. Returns `Ok(true)` to take another pass, `Ok(false)` to
+    /// accept the attempt's pass count, or `Err(reason)` to retry at `0.5x dt`
+    /// with the named limit reason.
+    ///
+    /// # Errors
+    /// Returns a static retry reason when contraction fails or the pass cap
+    /// is exhausted.
+    fn adaptive_pass(
+        &self,
+        _pass: usize,
+        _limit: f64,
+    ) -> Result<bool, &'static str> {
+        Ok(false)
+    }
 }

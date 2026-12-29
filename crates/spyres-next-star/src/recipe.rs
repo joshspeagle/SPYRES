@@ -2467,7 +2467,8 @@ impl StarConfig {
             )
             .with_premix(
                 self.premix.is_some() || self.phase_separation.is_some(),
-            ),
+            )
+            .with_adaptive_safeguards(self.safeguards.clone()),
             burn: SplitBurn::new(
                 self.coupled_composition,
                 self.x_floor,

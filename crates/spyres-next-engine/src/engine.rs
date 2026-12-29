@@ -2302,6 +2302,7 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
         let comp = (self.comp_sensitivity > 0.0 && tol > 0.0)
             .then_some((self.comp_sensitivity, tol));
         self.products.clear();
+        self.components.splitting.reset_adaptive_pass();
         let stages = self.components.splitting.stages().to_vec();
         let mut early_stopped_structure = false;
         for (stage_idx, stage) in stages.iter().enumerate() {
@@ -2696,9 +2697,50 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             }
             HookAction::Terminate { reason } => Some(reason),
         };
+        let mut assessment = assessment;
+        let mut basis = basis;
         for stall in watch.stalls() {
             let ratio = assessment.ratio_of(stall.source);
             if !within_stall_limit(ratio) {
+                if stall.source == ErrorSource::Split {
+                    let limit = STALL_RATIO_LIMIT
+                        * self.budget.tolerance(ErrorSource::Split);
+                    match self.adaptive_split_refine(dt, terms, limit)? {
+                        Ok(refined) => {
+                            assessment = self.budget.assess(&refined);
+                            basis = self.budget.assess_where(&refined, |s| {
+                                s.dt_order() > 0 && !watch.has_stalled(s)
+                            });
+                            if within_stall_limit(
+                                assessment.ratio_of(ErrorSource::Split),
+                            ) {
+                                continue;
+                            }
+                            return Err(EngineError::StallOverLimit {
+                                source: stall.source,
+                                ratio: assessment.ratio_of(ErrorSource::Split),
+                                limit: STALL_RATIO_LIMIT,
+                                model_number: self.state.current().model_number
+                                    + 1,
+                                tries: watch.tries_of(stall.source),
+                            });
+                        }
+                        Err(reason) => {
+                            let control = if reason.contains("limit") {
+                                "adaptive_split_pass_limit"
+                            } else {
+                                "adaptive_split_pass_contraction"
+                            };
+                            return Ok(TryVerdict::Retry {
+                                dt: 0.5 * dt,
+                                cause: RetryCause::Limit {
+                                    control,
+                                    dt_factor: 0.5,
+                                },
+                            });
+                        }
+                    }
+                }
                 return Err(EngineError::StallOverLimit {
                     source: stall.source,
                     ratio,
@@ -2714,6 +2756,76 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             assessment,
             terminate,
         }))
+    }
+
+    /// Runs extra `(Transport, Structure)` corrector passes only when
+    /// `ErrorSource::Split` has stalled above [`STALL_RATIO_LIMIT`], so normal
+    /// steps stay bit-identical. Replaces only the `Split` term in the
+    /// returned estimate slice.
+    fn adaptive_split_refine(
+        &mut self,
+        dt: f64,
+        terms: &[EstimatorTerm],
+        limit: f64,
+    ) -> Result<Result<Vec<EstimatorTerm>, &'static str>, EngineError> {
+        let tol = self.budget.total();
+        let comp = (self.comp_sensitivity > 0.0 && tol > 0.0)
+            .then_some((self.comp_sensitivity, tol));
+        self.components.splitting.reset_adaptive_pass();
+        let mut pass = self.structure_solves;
+        let mut pass_terms = Vec::new();
+        loop {
+            match self.components.splitting.adaptive_pass(pass, limit) {
+                Ok(true) => {}
+                Ok(false) => break,
+                Err(reason) => return Ok(Err(reason)),
+            }
+            {
+                let _t = timers::guard(Slot::StepTransport);
+                if self.components.transport.reads_derived() {
+                    self.ensure_trial_derived()?;
+                }
+                let before = MicroInputs::of(self.state.trial());
+                let (_, trial) = self.state.split();
+                self.components.transport.split_step(
+                    trial,
+                    &self.derived,
+                    &self.products,
+                    dt,
+                    &mut self.work,
+                )?;
+                before.invalidate_changed(&mut self.derived, trial, comp);
+                self.components.transport.write_products(&mut self.products);
+                self.check_products()?;
+            }
+            {
+                let _t = timers::guard(Slot::StepStructure);
+                pass_terms.clear();
+                self.structure_solve(dt, false, &mut pass_terms)?;
+                self.after_structure(comp)?;
+                if self.components.transport.mode() == TransportMode::InNewton {
+                    self.components
+                        .transport
+                        .write_products(&mut self.products);
+                    self.check_products()?;
+                }
+            }
+            pass += 1;
+        }
+        if pass > self.structure_solves {
+            let _end = timers::guard(Slot::StepTryEnd);
+            let (_, trial) = self.state.split();
+            self.components.transport.end_try(trial, dt)?;
+            self.ensure_trial_derived()?;
+            self.finish_try(dt)?;
+        }
+        let mut refined: Vec<EstimatorTerm> = terms
+            .iter()
+            .copied()
+            .filter(|t| t.source != ErrorSource::Split)
+            .collect();
+        refined.push(self.components.splitting.estimate());
+        Ok(Ok(refined))
     }
 
     /// Commits an accepted try: the controller records it
