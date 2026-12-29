@@ -383,6 +383,12 @@ pub struct Condition {
 }
 
 impl Condition {
+    /// The condition's MESA control name (lower case, without `(j)`).
+    #[must_use]
+    pub const fn control(&self) -> &'static str {
+        self.kind.control
+    }
+
     fn describe(&self, v: f64) -> String {
         format!(
             "{}: {v} {} {} (do_one_utils.f90:{})",

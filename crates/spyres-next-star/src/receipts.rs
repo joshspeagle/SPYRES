@@ -619,6 +619,21 @@ impl ReceiptHandle {
         book.accepted_ids.clone_from(&src.accepted_ids);
         book.live_dangerously = src.live_dangerously;
         book.overrides.clone_from(&src.overrides);
+        // When forking after evolve step 1 (e.g. near-ZAMS rotation relax),
+        // `star_job` start actions already ran and were verified; preserve
+        // their `Taken` claims so the relax handle does not report them missing.
+        if src.checked {
+            for exp in &src.expectations {
+                if exp.group == "star_job" {
+                    let key = exp.name.to_ascii_lowercase();
+                    if let Some(claim @ Claim::Taken { .. }) =
+                        src.claims.get(&key)
+                    {
+                        book.claims.insert(key, claim.clone());
+                    }
+                }
+            }
+        }
         Self {
             book: Arc::new(Mutex::new(book)),
             fast: Arc::new(FastStepChecks {

@@ -457,7 +457,7 @@ impl Report {
             .map(|l| {
                 format!(
                     "WARNING [CFG_UNRECEIPTED_SETTING] &{} {} = {} ({}): \
-                     no runtime receipt yet",
+                     accepted; this version does not yet prove at run time that it is used",
                     l.group, l.name, l.value, l.source
                 )
             })
@@ -479,7 +479,7 @@ impl Report {
         } else {
             Some(format!(
                 "WARNING [CFG_UNRECEIPTED_SETTING] {} user-set setting(s) \
-                 without a runtime receipt: {}",
+                 accepted; this version does not yet prove at run time that they are used: {}",
                 names.len(),
                 names.join(", ")
             ))
