@@ -619,18 +619,16 @@ impl ReceiptHandle {
         book.accepted_ids.clone_from(&src.accepted_ids);
         book.live_dangerously = src.live_dangerously;
         book.overrides.clone_from(&src.overrides);
-        // When forking after evolve step 1 (e.g. near-ZAMS rotation relax),
-        // `star_job` start actions already ran and were verified; preserve
-        // their `Taken` claims so the relax handle does not report them missing.
-        if src.checked {
-            for exp in &src.expectations {
-                if exp.group == "star_job" {
-                    let key = exp.name.to_ascii_lowercase();
-                    if let Some(claim @ Claim::Taken { .. }) =
-                        src.claims.get(&key)
-                    {
-                        book.claims.insert(key, claim.clone());
-                    }
+        // Preserve already-`Taken` `star_job` start-action claims across
+        // relax forks — including before step 1 finishes (e.g. near-ZAMS
+        // rotation relax inside model 1) — so the relax handle does not
+        // report completed start actions as missing.
+        for exp in &src.expectations {
+            if exp.group == "star_job" {
+                let key = exp.name.to_ascii_lowercase();
+                if let Some(claim @ Claim::Taken { .. }) = src.claims.get(&key)
+                {
+                    book.claims.insert(key, claim.clone());
                 }
             }
         }
@@ -896,4 +894,43 @@ pub fn format_violations(violations: &[ReceiptViolation]) -> String {
         .map(ToString::to_string)
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+#[cfg(test)]
+mod relax_fork_tests {
+    use super::*;
+
+    #[test]
+    fn fork_for_relax_preserves_taken_star_job_before_step1_check() {
+        let taken_exp = Expectation {
+            group: "star_job",
+            name: "change_initial_z".to_owned(),
+            value: ReceiptValue::Present,
+            source: "inlist:1".to_owned(),
+            waiting_on: None,
+        };
+        let untaken_exp = Expectation {
+            group: "star_job",
+            name: "new_z".to_owned(),
+            value: ReceiptValue::Float(0.02),
+            source: "inlist:2".to_owned(),
+            waiting_on: None,
+        };
+        let rc = ReceiptHandle::new(vec![taken_exp, untaken_exp]);
+        rc.take(
+            "change_initial_z",
+            ReceiptValue::Present,
+            "init_mod",
+            "init_mod.rs:1",
+        );
+        assert!(!rc.is_checked());
+
+        let fork = rc.fork_for_relax();
+        let err = fork
+            .verify_after_step1()
+            .expect_err("untaken star_job must still fail on fork");
+        assert_eq!(err.len(), 1, "unexpected violations: {err:?}");
+        assert_eq!(err[0].name, "new_z");
+        assert_eq!(err[0].finding_id, FINDING_NOT_TAKEN);
+    }
 }
