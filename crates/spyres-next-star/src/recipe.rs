@@ -1583,7 +1583,17 @@ impl StarConfig {
         net: &StarNetwork,
     ) -> Option<crate::phase_separation::PhaseSeparation> {
         use crate::phase_separation::{Diagram, PhaseSeparation};
-        let settings = self.phase_separation?;
+        let Some(settings) = self.phase_separation else {
+            if let Some(rc) = &self.receipts {
+                rc.wait(
+                    "phase_separation_option",
+                    "do_phase_separation = .true.",
+                    "StarConfig::phase_separation_operator",
+                    "crates/spyres-next-star/src/recipe.rs:1579",
+                );
+            }
+            return None;
+        };
         let (light, heavy) = match settings.diagram {
             Diagram::Co => ("c12", "o16"),
             Diagram::ONe => ("o16", "ne20"),
@@ -1608,6 +1618,18 @@ impl StarConfig {
         );
         ps.local_work =
             self.energy_form == crate::physics::EnergyForm::LocalWork;
+        if let Some(rc) = &self.receipts {
+            let opt = match settings.diagram {
+                Diagram::Co => "co",
+                Diagram::ONe => "one",
+            };
+            rc.take(
+                "phase_separation_option",
+                crate::receipts::ReceiptValue::Str(opt.to_owned()),
+                "StarConfig::phase_separation_operator",
+                "crates/spyres-next-star/src/recipe.rs:1579",
+            );
+        }
         Some(ps)
     }
 
@@ -2081,6 +2103,24 @@ impl StarConfig {
                 );
                 s.surface_half_cell = self.surface_half_cell;
                 s.surface = self.surface;
+                if let Some(rc) = &self.receipts {
+                    use crate::receipts::ReceiptValue;
+                    let at = "crates/spyres-next-star/src/recipe.rs:2083";
+                    if let crate::surface::Surface::TTau(t) = &s.surface {
+                        rc.take(
+                            "set_to_this_tau_factor",
+                            ReceiptValue::Float(t.tau_factor),
+                            "StarConfig::components",
+                            at,
+                        );
+                        rc.take(
+                            "set_tau_factor",
+                            ReceiptValue::Present,
+                            "StarConfig::components",
+                            at,
+                        );
+                    }
+                }
                 s.starspots =
                     self.do_starspots.then_some(crate::mlt::Starspots {
                         fspot: self.fspot,
@@ -2099,6 +2139,117 @@ impl StarConfig {
                 s.gradt_excess = self.gradt_excess;
                 s.atm_micro = self.atm_micro(&eos, &kap);
                 s.atm_tables = self.atm_tables();
+                if let Some(rc) = &self.receipts {
+                    use crate::receipts::ReceiptValue;
+                    use crate::surface::Surface;
+                    let at = "crates/spyres-next-star/src/recipe.rs:2127";
+                    rc.take(
+                        "atm_option",
+                        ReceiptValue::Str(s.surface.mesa_option().to_owned()),
+                        "StarConfig::components",
+                        at,
+                    );
+                    match s.surface {
+                        Surface::TTau(t) => {
+                            rc.take(
+                                "atm_t_tau_relation",
+                                ReceiptValue::Str(
+                                    t.relation.mesa_name().to_ascii_lowercase(),
+                                ),
+                                "StarConfig::components",
+                                at,
+                            );
+                            rc.take(
+                                "atm_t_tau_opacity",
+                                ReceiptValue::Str(
+                                    t.opacity.mesa_name().to_owned(),
+                                ),
+                                "StarConfig::components",
+                                at,
+                            );
+                            rc.wait(
+                                "atm_table",
+                                "atm_option = 'table'",
+                                "StarConfig::components",
+                                at,
+                            );
+                            rc.wait(
+                                "atm_off_table_option",
+                                "atm_option = 'table'",
+                                "StarConfig::components",
+                                at,
+                            );
+                        }
+                        Surface::Table(tb) => {
+                            rc.take(
+                                "atm_table",
+                                ReceiptValue::Str(
+                                    tb.table.mesa_name().to_ascii_lowercase(),
+                                ),
+                                "StarConfig::components",
+                                at,
+                            );
+                            rc.take(
+                                "atm_off_table_option",
+                                ReceiptValue::Str(
+                                    if tb.off_table_t_tau {
+                                        "t_tau"
+                                    } else {
+                                        ""
+                                    }
+                                    .to_owned(),
+                                ),
+                                "StarConfig::components",
+                                at,
+                            );
+                            rc.take(
+                                "atm_t_tau_relation",
+                                ReceiptValue::Str(
+                                    tb.off_table
+                                        .relation
+                                        .mesa_name()
+                                        .to_ascii_lowercase(),
+                                ),
+                                "StarConfig::components",
+                                at,
+                            );
+                            rc.take(
+                                "atm_t_tau_opacity",
+                                ReceiptValue::Str(
+                                    tb.off_table.opacity.mesa_name().to_owned(),
+                                ),
+                                "StarConfig::components",
+                                at,
+                            );
+                        }
+                        Surface::Grey | Surface::Irradiated(_) => {
+                            rc.wait(
+                                "atm_table",
+                                "atm_option = 'table'",
+                                "StarConfig::components",
+                                at,
+                            );
+                            rc.wait(
+                                "atm_off_table_option",
+                                "atm_option = 'table'",
+                                "StarConfig::components",
+                                at,
+                            );
+                            rc.wait(
+                                "atm_t_tau_relation",
+                                "atm_option = 'T_tau' or 'table'",
+                                "StarConfig::components",
+                                at,
+                            );
+                            rc.wait(
+                                "atm_t_tau_opacity",
+                                "atm_option = 'T_tau' or 'table'",
+                                "StarConfig::components",
+                                at,
+                            );
+                        }
+                    }
+                }
                 s.record_budget = self.record_budget;
                 s.held_start_energy = self.start_energy == StartEnergy::Held;
                 s.diffusion_heat = self.diffusion_heat();
@@ -2248,15 +2399,74 @@ impl StarConfig {
                         at,
                     );
                     if let Criterion::Ledoux(led) = self.conv.criterion {
+                        use crate::mlt::{Semiconvection, ThermohalineOption};
                         rc.take(
                             "alpha_semiconvection",
                             ReceiptValue::Float(led.alpha_semiconvection),
                             "StarConfig::components",
                             at,
                         );
+                        if led.alpha_semiconvection > 0.0 {
+                            let sc_name = match led.semiconvection {
+                                Semiconvection::GradTIsGradr => {
+                                    "langer_85 mixing; gradt = gradr"
+                                }
+                                Semiconvection::Langer85 => "langer_85",
+                            };
+                            rc.take(
+                                "semiconvection_option",
+                                ReceiptValue::Str(sc_name.to_owned()),
+                                "StarConfig::components",
+                                at,
+                            );
+                        } else {
+                            rc.wait(
+                                "semiconvection_option",
+                                "alpha_semiconvection > 0",
+                                "StarConfig::components",
+                                at,
+                            );
+                        }
                         rc.take(
                             "thermohaline_coeff",
                             ReceiptValue::Float(led.thermohaline_coeff),
+                            "StarConfig::components",
+                            at,
+                        );
+                        if led.thermohaline_coeff > 0.0 {
+                            let th_name = match led.thermohaline {
+                                ThermohalineOption::Kippenhahn => "kippenhahn",
+                                ThermohalineOption::TraxlerGaraudStellmach11 => {
+                                    "traxler_garaud_stellmach_11"
+                                }
+                                ThermohalineOption::BrownGaraudStellmach13 => {
+                                    "brown_garaud_stellmach_13"
+                                }
+                            };
+                            rc.take(
+                                "thermohaline_option",
+                                ReceiptValue::Str(th_name.to_owned()),
+                                "StarConfig::components",
+                                at,
+                            );
+                        } else {
+                            rc.wait(
+                                "thermohaline_option",
+                                "thermohaline_coeff > 0",
+                                "StarConfig::components",
+                                at,
+                            );
+                        }
+                    } else {
+                        rc.wait(
+                            "semiconvection_option",
+                            "use_Ledoux_criterion = .true. and alpha_semiconvection > 0",
+                            "StarConfig::components",
+                            at,
+                        );
+                        rc.wait(
+                            "thermohaline_option",
+                            "use_Ledoux_criterion = .true. and thermohaline_coeff > 0",
                             "StarConfig::components",
                             at,
                         );
@@ -2332,6 +2542,16 @@ impl StarConfig {
                     .collect();
                 t.glitches = self.glitches;
                 t.min_d_mix = self.min_d_mix;
+                if let Some(rc) = &self.receipts {
+                    rc.take(
+                        "set_min_d_mix",
+                        crate::receipts::ReceiptValue::Bool(
+                            t.min_d_mix.is_some(),
+                        ),
+                        "StarConfig::components",
+                        "crates/spyres-next-star/src/recipe.rs:2334",
+                    );
+                }
                 t.t_mix_limit = self.t_mix_limit;
                 t.surface_no_mixing = self.surface_no_mixing;
                 t.t_tau_gradr = match (self.t_tau_gradr_factor, &self.surface) {

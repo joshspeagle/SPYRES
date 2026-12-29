@@ -112,6 +112,52 @@ pub fn relax_after_pre_ms_observed<P: MathPolicy>(
     }
     let mut rcfg = cfg.clone();
     rcfg.surface = pre_ms_relax_surface(cfg);
+    rcfg.receipts = cfg
+        .receipts
+        .as_ref()
+        .map(crate::receipts::ReceiptHandle::fork_for_relax);
+    if let Some(rc) = &rcfg.receipts {
+        use crate::receipts::ReceiptValue;
+        use crate::surface::Surface;
+        let at = "crates/spyres-next-star/src/prems_relax.rs:122";
+        let reason =
+            "setup_for_relax_after_create_pre_ms_model (init.f90:1126-1135)";
+        if cfg.surface.mesa_option() != rcfg.surface.mesa_option() {
+            rc.record_override(
+                "atm_option",
+                ReceiptValue::Str(cfg.surface.mesa_option().to_owned()),
+                ReceiptValue::Str(rcfg.surface.mesa_option().to_owned()),
+                reason,
+                at,
+            );
+        }
+        if let Surface::TTau(new_t) = rcfg.surface {
+            if let Some(old_t) = cfg.surface.t_tau() {
+                if old_t.relation != new_t.relation {
+                    rc.record_override(
+                        "atm_t_tau_relation",
+                        ReceiptValue::Str(
+                            old_t.relation.mesa_name().to_ascii_lowercase(),
+                        ),
+                        ReceiptValue::Str(
+                            new_t.relation.mesa_name().to_ascii_lowercase(),
+                        ),
+                        reason,
+                        at,
+                    );
+                }
+                if old_t.opacity != new_t.opacity {
+                    rc.record_override(
+                        "atm_t_tau_opacity",
+                        ReceiptValue::Str(old_t.opacity.mesa_name().to_owned()),
+                        ReceiptValue::Str(new_t.opacity.mesa_name().to_owned()),
+                        reason,
+                        at,
+                    );
+                }
+            }
+        }
+    }
     // The built star is the first model of the run
     // (`doing_first_model_of_run`, `init.f90:921`), so MESA does not
     // remesh before the first relax's first step (`evolve.f90:1883`); the

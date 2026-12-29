@@ -187,6 +187,16 @@ pub enum TTauOpacity {
 }
 
 impl TTauOpacity {
+    /// MESA's name of the choice (without its parameters).
+    #[must_use]
+    pub const fn mesa_name(self) -> &'static str {
+        match self {
+            Self::Fixed => "fixed",
+            Self::Iterated { .. } => "iterated",
+            Self::Varying { .. } => "varying",
+        }
+    }
+
     /// MESA's name of the choice, with its parameters.
     #[must_use]
     pub fn describe(self) -> String {
@@ -255,6 +265,17 @@ pub enum Surface {
 }
 
 impl Surface {
+    /// MESA's `atm_option` name (lower-case for receipt matching).
+    #[must_use]
+    pub const fn mesa_option(self) -> &'static str {
+        match self {
+            Self::Grey => "grey",
+            Self::TTau(_) => "t_tau",
+            Self::Table(_) => "table",
+            Self::Irradiated(_) => "irradiated_grey",
+        }
+    }
+
     /// The `T_tau` settings: the boundary's, or the off-table atmosphere's
     /// under a table; `None` for the grey boundary.
     #[must_use]

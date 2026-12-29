@@ -504,3 +504,303 @@ fn zams_start_records_years_for_initial_dt() {
     assert!(run_txt.contains("receipts: 1 expected,"), "{run_txt}");
     assert!(!run_txt.contains("CFG_RECEIPT_"), "{run_txt}");
 }
+
+#[test]
+fn receipt_expectations_include_batch2_core_choice_settings() {
+    use spyres_next_lab::intake::receipt_coverage;
+
+    let report = Report {
+        header: PathBuf::from("inlist"),
+        lines: vec![
+            line(
+                "star_job",
+                "change_initial_net",
+                ".true.",
+                "inlist:10",
+                Class::Honoured("net".to_owned()),
+            ),
+            line(
+                "controls",
+                "semiconvection_option",
+                "'Langer_85'",
+                "inlist:20",
+                Class::Honoured("sc".to_owned()),
+            ),
+            line(
+                "controls",
+                "thermohaline_option",
+                "'Kippenhahn'",
+                "inlist:21",
+                Class::Honoured("th".to_owned()),
+            ),
+            line(
+                "controls",
+                "phase_separation_option",
+                "'CO'",
+                "inlist:22",
+                Class::Honoured("ps".to_owned()),
+            ),
+            line(
+                "controls",
+                "atm_option",
+                "'table'",
+                "inlist:30",
+                Class::Honoured("atm".to_owned()),
+            ),
+            line(
+                "controls",
+                "atm_table",
+                "'WD_tau_25'",
+                "inlist:31",
+                Class::Honoured("tbl".to_owned()),
+            ),
+            line(
+                "controls",
+                "atm_t_tau_relation",
+                "'Eddington'",
+                "inlist:32",
+                Class::Honoured("rel".to_owned()),
+            ),
+            line(
+                "controls",
+                "atm_t_tau_opacity",
+                "'fixed'",
+                "inlist:33",
+                Class::Honoured("op".to_owned()),
+            ),
+            line(
+                "controls",
+                "atm_off_table_option",
+                "''",
+                "inlist:34",
+                Class::Honoured("off".to_owned()),
+            ),
+            line(
+                "eos",
+                "use_freeeos",
+                ".true.",
+                "inlist:40",
+                Class::Honoured("feos".to_owned()),
+            ),
+            line(
+                "eos",
+                "use_skye",
+                ".false.",
+                "inlist:41",
+                Class::Honoured("skye".to_owned()),
+            ),
+            line(
+                "eos",
+                "use_pc",
+                ".true.",
+                "inlist:42",
+                Class::Honoured("pc".to_owned()),
+            ),
+            line(
+                "eos",
+                "use_opal_scvh",
+                ".true.",
+                "inlist:43",
+                Class::Honoured("opal".to_owned()),
+            ),
+            line(
+                "eos",
+                "skye_solid_mixing_rule",
+                "'Ogata'",
+                "inlist:44",
+                Class::Honoured("rule".to_owned()),
+            ),
+        ],
+        allowed: Vec::new(),
+        absent: Vec::new(),
+        replacements: Vec::new(),
+        warnings: Vec::new(),
+        live_dangerously: false,
+    };
+    let case = CaseConfig {
+        config: StarConfig::new("basic.net", 0.02, 1.8),
+        stops: CaseStops::default(),
+        report,
+        start_model: None,
+    };
+    let exps = case.receipt_expectations();
+    assert_eq!(exps.len(), 14);
+    let get = |name: &str| {
+        exps.iter()
+            .find(|e| e.name == name)
+            .unwrap_or_else(|| panic!("missing expectation for {name}"))
+    };
+    assert_eq!(get("change_initial_net").value, ReceiptValue::Present);
+    assert_eq!(
+        get("semiconvection_option").value,
+        ReceiptValue::Str("langer_85".to_owned())
+    );
+    assert_eq!(
+        get("thermohaline_option").value,
+        ReceiptValue::Str("kippenhahn".to_owned())
+    );
+    assert_eq!(
+        get("phase_separation_option").value,
+        ReceiptValue::Str("co".to_owned())
+    );
+    assert_eq!(
+        get("atm_option").value,
+        ReceiptValue::Str("table".to_owned())
+    );
+    assert_eq!(
+        get("atm_table").value,
+        ReceiptValue::Str("wd_tau_25".to_owned())
+    );
+    assert_eq!(
+        get("atm_t_tau_relation").value,
+        ReceiptValue::Str("eddington".to_owned())
+    );
+    assert_eq!(
+        get("atm_t_tau_opacity").value,
+        ReceiptValue::Str("fixed".to_owned())
+    );
+    assert_eq!(
+        get("atm_off_table_option").value,
+        ReceiptValue::Str(String::new())
+    );
+    assert_eq!(get("use_freeeos").value, ReceiptValue::Bool(true));
+    assert_eq!(get("use_skye").value, ReceiptValue::Bool(false));
+    assert_eq!(get("use_pc").value, ReceiptValue::Bool(true));
+    assert_eq!(get("use_opal_scvh").value, ReceiptValue::Bool(true));
+    assert_eq!(
+        get("skye_solid_mixing_rule").value,
+        ReceiptValue::Str("ogata".to_owned())
+    );
+
+    // Turned-off change_initial_net is skipped just like change_net.
+    let off_case = CaseConfig {
+        config: StarConfig::new("basic.net", 0.02, 1.8),
+        stops: CaseStops::default(),
+        report: Report {
+            header: PathBuf::from("inlist"),
+            lines: vec![line(
+                "star_job",
+                "change_initial_net",
+                ".false.",
+                "inlist:10",
+                Class::Honoured("off".to_owned()),
+            )],
+            allowed: Vec::new(),
+            absent: Vec::new(),
+            replacements: Vec::new(),
+            warnings: Vec::new(),
+            live_dangerously: false,
+        },
+        start_model: None,
+    };
+    assert!(off_case.receipt_expectations().is_empty());
+
+    let (r, u) = receipt_coverage::coverage_counts();
+    assert_eq!(r, 77);
+    assert_eq!(u, 808);
+}
+
+#[test]
+fn receipt_expectations_include_batch3_kap_v_domega_z_tau_and_min_d_mix() {
+    use spyres_next_lab::intake::receipt_coverage::{
+        RECEIPTED_CONTROLS, UNRECEIPTED_HONOURED,
+    };
+    use spyres_next_star::receipts::ReceiptValue;
+
+    assert_eq!(RECEIPTED_CONTROLS.len(), 77);
+    assert_eq!(UNRECEIPTED_HONOURED.len(), 808);
+
+    let dir = std::env::temp_dir()
+        .join(format!("spyres_batch3_rcpt_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    let inlist = dir.join("inlist_b3");
+    std::fs::write(
+        &inlist,
+        "&star_job\n\
+           change_v_flag = .true.\n\
+           new_v_flag = .true.\n\
+           change_initial_z = .true.\n\
+           new_z = 0.014d0\n\
+           set_tau_factor = .true.\n\
+           set_to_this_tau_factor = 1.5d0\n\
+         /\n\
+         &kap\n\
+           kap_file_prefix = 'a09'\n\
+           kap_lowt_prefix = 'lowT_fa05_a09p'\n\
+           kap_co_prefix = 'a09_co'\n\
+           use_type2_opacities = .false.\n\
+         /\n\
+         &controls\n\
+           set_min_d_mix = .true.\n\
+         /\n",
+    )
+    .expect("write inlist");
+    let mesa = spyres_utils::resolve_mesa_test_inputs_dir();
+    let cfg = CaseConfig::read(&inlist, &mesa).expect("read inlist");
+    let exps = cfg.receipt_expectations();
+    let _ = std::fs::remove_dir_all(&dir);
+
+    let find = |n: &str| exps.iter().find(|e| e.name == n);
+    assert_eq!(
+        find("kap_file_prefix").map(|e| &e.value),
+        Some(&ReceiptValue::Str("a09".to_owned()))
+    );
+    assert_eq!(
+        find("kap_lowt_prefix").map(|e| &e.value),
+        Some(&ReceiptValue::Str("lowt_fa05_a09p".to_owned()))
+    );
+    assert_eq!(
+        find("kap_co_prefix").map(|e| &e.value),
+        Some(&ReceiptValue::Str("a09_co".to_owned()))
+    );
+    assert_eq!(
+        find("use_type2_opacities").map(|e| &e.value),
+        Some(&ReceiptValue::Bool(false))
+    );
+    let inlist_z1 = dir.join("inlist_b3_z1");
+    std::fs::create_dir_all(&dir).expect("mkdir z1");
+    std::fs::write(
+        &inlist_z1,
+        "&star_job\n/\n&kap\n  use_zbase_for_type1 = .false.\n/\n&controls\n/\n",
+    )
+        .expect("write z1");
+    let cfg_z1 = CaseConfig::read(&inlist_z1, &mesa).expect("read z1");
+    let exps_z1 = cfg_z1.receipt_expectations();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(
+        exps_z1
+            .iter()
+            .find(|e| e.name == "use_zbase_for_type1")
+            .map(|e| &e.value),
+        Some(&ReceiptValue::Bool(false))
+    );
+    assert_eq!(
+        find("set_min_d_mix").map(|e| &e.value),
+        Some(&ReceiptValue::Bool(true))
+    );
+    assert_eq!(
+        find("set_tau_factor").map(|e| &e.value),
+        Some(&ReceiptValue::Present)
+    );
+    assert_eq!(
+        find("set_to_this_tau_factor").map(|e| &e.value),
+        Some(&ReceiptValue::Float(1.5))
+    );
+    assert_eq!(
+        find("change_v_flag").map(|e| &e.value),
+        Some(&ReceiptValue::Present)
+    );
+    assert_eq!(
+        find("new_v_flag").map(|e| &e.value),
+        Some(&ReceiptValue::Bool(true))
+    );
+    assert_eq!(
+        find("change_initial_z").map(|e| &e.value),
+        Some(&ReceiptValue::Present)
+    );
+    assert_eq!(
+        find("new_z").map(|e| &e.value),
+        Some(&ReceiptValue::Float(0.014))
+    );
+}

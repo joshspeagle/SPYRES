@@ -161,19 +161,17 @@ impl Micro {
                 net.species.names()
             )));
         }
+        let eos_cfg = cfg.eos_config();
         let eos = OracleEos::new(sp.iter().map(|s| s.chem_id).collect())
-            .with_eos_config(cfg.eos_config())
+            .with_eos_config(eos_cfg)
             .with_skye_phase_mode(cfg.skye_phase_mode);
-        let kap = OracleKap::new(
-            &eos,
-            &spyres_next_micro::KapConfig {
-                zbase: cfg.zbase,
-                ..cfg.kap.clone()
-            },
-            cfg.opacity,
-        )?
-        .with_op_mono(cfg.op_mono.as_ref())?
-        .with_simple_es(cfg.simple_es_kap);
+        let kap_cfg = spyres_next_micro::KapConfig {
+            zbase: cfg.zbase,
+            ..cfg.kap.clone()
+        };
+        let kap = OracleKap::new(&eos, &kap_cfg, cfg.opacity)?
+            .with_op_mono(cfg.op_mono.as_ref())?
+            .with_simple_es(cfg.simple_es_kap);
         let ledoux = match cfg.conv.criterion {
             crate::mlt::Criterion::Schwarzschild => None,
             crate::mlt::Criterion::Ledoux(_) => {
@@ -196,10 +194,88 @@ impl Micro {
             );
             rc.take("change_net", ReceiptValue::Present, "Micro::new", at);
             rc.take(
+                "change_initial_net",
+                ReceiptValue::Present,
+                "Micro::new",
+                at,
+            );
+            rc.take(
                 "use_special_weak_rates",
                 ReceiptValue::Bool(cfg.special_weak_rates.is_some()),
                 "Micro::new",
                 at,
+            );
+            let eos_at = "crates/spyres-next-star/src/run.rs:164";
+            let rule_name = match eos_cfg.skye.skye_solid_mixing_rule {
+                spyres_eos::SkyeSolidMixingRule::Pc => "pc",
+                spyres_eos::SkyeSolidMixingRule::Ogata => "ogata",
+            };
+            rc.take(
+                "use_freeeos",
+                ReceiptValue::Bool(eos_cfg.use_free_eos),
+                "Micro::new",
+                eos_at,
+            );
+            rc.take(
+                "use_skye",
+                ReceiptValue::Bool(eos_cfg.use_skye),
+                "Micro::new",
+                eos_at,
+            );
+            rc.take(
+                "use_pc",
+                ReceiptValue::Bool(eos_cfg.use_pc),
+                "Micro::new",
+                eos_at,
+            );
+            rc.take(
+                "use_opal_scvh",
+                ReceiptValue::Bool(eos_cfg.use_opal_scvh),
+                "Micro::new",
+                eos_at,
+            );
+            rc.take(
+                "skye_solid_mixing_rule",
+                ReceiptValue::Str(rule_name.to_owned()),
+                "Micro::new",
+                eos_at,
+            );
+            let kap_at = "crates/spyres-next-star/src/run.rs:168";
+            rc.take(
+                "kap_file_prefix",
+                ReceiptValue::Str(
+                    kap_cfg.kap_option.prefix().to_ascii_lowercase(),
+                ),
+                "Micro::new",
+                kap_at,
+            );
+            rc.take(
+                "kap_lowt_prefix",
+                ReceiptValue::Str(
+                    kap_cfg.kap_low_t_option.prefix().to_ascii_lowercase(),
+                ),
+                "Micro::new",
+                kap_at,
+            );
+            rc.take(
+                "kap_co_prefix",
+                ReceiptValue::Str(
+                    kap_cfg.kap_co_option.prefix().to_ascii_lowercase(),
+                ),
+                "Micro::new",
+                kap_at,
+            );
+            rc.take(
+                "use_type2_opacities",
+                ReceiptValue::Bool(kap_cfg.use_type2_opacities),
+                "Micro::new",
+                kap_at,
+            );
+            rc.take(
+                "use_zbase_for_type1",
+                ReceiptValue::Bool(kap_cfg.use_zbase_for_type1),
+                "Micro::new",
+                kap_at,
             );
         }
         Ok(Self {
@@ -3489,10 +3565,29 @@ fn star_engine(
             tau_surf,
         );
         hook.doing_relax = relax;
+        let d_omega_flag = hook.controls.d_omega_flag;
         comps.transport.rotation_hook = Some(hook);
         if let Some(rc) = &cfg.receipts {
             use crate::receipts::ReceiptValue;
             let at = "crates/spyres-next-star/src/run.rs:3278";
+            rc.take(
+                "new_d_omega_flag",
+                ReceiptValue::Bool(d_omega_flag),
+                "star_engine",
+                "crates/spyres-next-star/src/run.rs:3510",
+            );
+            rc.take(
+                "change_d_omega_flag",
+                ReceiptValue::Present,
+                "star_engine",
+                "crates/spyres-next-star/src/run.rs:3510",
+            );
+            rc.take(
+                "change_initial_d_omega_flag",
+                ReceiptValue::Present,
+                "star_engine",
+                "crates/spyres-next-star/src/run.rs:3510",
+            );
             rc.take(
                 "new_rotation_flag",
                 ReceiptValue::Bool(true),
@@ -3532,6 +3627,9 @@ fn star_engine(
                 "new_rotation_flag",
                 "change_rotation_flag",
                 "change_initial_rotation_flag",
+                "new_d_omega_flag",
+                "change_d_omega_flag",
+                "change_initial_d_omega_flag",
                 "new_omega_div_omega_crit",
                 "set_near_zams_omega_div_omega_crit_steps",
             ] {
@@ -3862,6 +3960,23 @@ pub(crate) fn evolve_core(
     let mut first_on_new_net = false;
     let mut start = start;
     crate::velocity::apply_v_flag(cfg.v_flag, &mut start);
+    if let (Some(_want), Some(rc)) = (cfg.v_flag, cfg.receipts.as_ref()) {
+        use crate::receipts::ReceiptValue;
+        let at = "crates/spyres-next-star/src/run.rs:3912";
+        rc.take(
+            "new_v_flag",
+            ReceiptValue::Bool(start.vel.is_some()),
+            "evolve_core",
+            at,
+        );
+        rc.take("change_v_flag", ReceiptValue::Present, "evolve_core", at);
+        rc.take(
+            "change_initial_v_flag",
+            ReceiptValue::Present,
+            "evolve_core",
+            at,
+        );
+    }
     let t_micro = Instant::now();
     cfg.validate_eps_mdot()?;
     cfg.validate_core_edge()?;

@@ -49,6 +49,31 @@ pub const RECEIPTED_CONTROLS: &[ReceiptedControl] = &[
     },
     ReceiptedControl {
         group: "controls",
+        name: "atm_off_table_option",
+        receipted_at: "crates/spyres-next-star/src/recipe.rs:2177",
+    },
+    ReceiptedControl {
+        group: "controls",
+        name: "atm_option",
+        receipted_at: "crates/spyres-next-star/src/recipe.rs:2147",
+    },
+    ReceiptedControl {
+        group: "controls",
+        name: "atm_t_tau_opacity",
+        receipted_at: "crates/spyres-next-star/src/recipe.rs:2163",
+    },
+    ReceiptedControl {
+        group: "controls",
+        name: "atm_t_tau_relation",
+        receipted_at: "crates/spyres-next-star/src/recipe.rs:2155",
+    },
+    ReceiptedControl {
+        group: "controls",
+        name: "atm_table",
+        receipted_at: "crates/spyres-next-star/src/recipe.rs:2171",
+    },
+    ReceiptedControl {
+        group: "controls",
         name: "bjorklund_scaling_factor",
         receipted_at: "crates/spyres-next-star/src/run.rs:2325",
     },
@@ -174,6 +199,11 @@ pub const RECEIPTED_CONTROLS: &[ReceiptedControl] = &[
     },
     ReceiptedControl {
         group: "controls",
+        name: "phase_separation_option",
+        receipted_at: "crates/spyres-next-star/src/recipe.rs:1589",
+    },
+    ReceiptedControl {
+        group: "controls",
         name: "predictive_mix",
         receipted_at: "crates/spyres-next-star/src/recipe.rs:1916",
     },
@@ -186,6 +216,16 @@ pub const RECEIPTED_CONTROLS: &[ReceiptedControl] = &[
         group: "controls",
         name: "rgb_to_agb_wind_switch",
         receipted_at: "crates/spyres-next-star/src/run.rs:2325",
+    },
+    ReceiptedControl {
+        group: "controls",
+        name: "semiconvection_option",
+        receipted_at: "crates/spyres-next-star/src/recipe.rs:2417",
+    },
+    ReceiptedControl {
+        group: "controls",
+        name: "set_min_d_mix",
+        receipted_at: "crates/spyres-next-star/src/recipe.rs:2547",
     },
     ReceiptedControl {
         group: "controls",
@@ -204,6 +244,11 @@ pub const RECEIPTED_CONTROLS: &[ReceiptedControl] = &[
     },
     ReceiptedControl {
         group: "controls",
+        name: "thermohaline_option",
+        receipted_at: "crates/spyres-next-star/src/recipe.rs:2447",
+    },
+    ReceiptedControl {
+        group: "controls",
         name: "use_ledoux_criterion",
         receipted_at: "crates/spyres-next-star/src/recipe.rs:1916",
     },
@@ -211,6 +256,11 @@ pub const RECEIPTED_CONTROLS: &[ReceiptedControl] = &[
         group: "controls",
         name: "use_t_tau_gradr_factor",
         receipted_at: "crates/spyres-next-star/src/recipe.rs:1916",
+    },
+    ReceiptedControl {
+        group: "controls",
+        name: "use_type2_opacities",
+        receipted_at: "crates/spyres-next-star/src/run.rs:269",
     },
     ReceiptedControl {
         group: "controls",
@@ -223,14 +273,89 @@ pub const RECEIPTED_CONTROLS: &[ReceiptedControl] = &[
         receipted_at: "crates/spyres-next-star/src/run.rs:2325",
     },
     ReceiptedControl {
+        group: "eos",
+        name: "skye_solid_mixing_rule",
+        receipted_at: "crates/spyres-next-star/src/run.rs:238",
+    },
+    ReceiptedControl {
+        group: "eos",
+        name: "use_freeeos",
+        receipted_at: "crates/spyres-next-star/src/run.rs:214",
+    },
+    ReceiptedControl {
+        group: "eos",
+        name: "use_opal_scvh",
+        receipted_at: "crates/spyres-next-star/src/run.rs:232",
+    },
+    ReceiptedControl {
+        group: "eos",
+        name: "use_pc",
+        receipted_at: "crates/spyres-next-star/src/run.rs:226",
+    },
+    ReceiptedControl {
+        group: "eos",
+        name: "use_skye",
+        receipted_at: "crates/spyres-next-star/src/run.rs:220",
+    },
+    ReceiptedControl {
+        group: "kap",
+        name: "kap_co_prefix",
+        receipted_at: "crates/spyres-next-star/src/run.rs:261",
+    },
+    ReceiptedControl {
+        group: "kap",
+        name: "kap_file_prefix",
+        receipted_at: "crates/spyres-next-star/src/run.rs:245",
+    },
+    ReceiptedControl {
+        group: "kap",
+        name: "kap_lowt_prefix",
+        receipted_at: "crates/spyres-next-star/src/run.rs:253",
+    },
+    ReceiptedControl {
+        group: "kap",
+        name: "use_type2_opacities",
+        receipted_at: "crates/spyres-next-star/src/run.rs:269",
+    },
+    ReceiptedControl {
+        group: "kap",
+        name: "use_zbase_for_type1",
+        receipted_at: "crates/spyres-next-star/src/run.rs:275",
+    },
+    ReceiptedControl {
         group: "star_job",
         name: "auto_extend_net",
         receipted_at: "crates/spyres-next-star/src/run.rs:3973",
     },
     ReceiptedControl {
         group: "star_job",
+        name: "change_d_omega_flag",
+        receipted_at: "crates/spyres-next-star/src/run.rs:3580",
+    },
+    ReceiptedControl {
+        group: "star_job",
+        name: "change_initial_d_omega_flag",
+        receipted_at: "crates/spyres-next-star/src/run.rs:3586",
+    },
+    ReceiptedControl {
+        group: "star_job",
+        name: "change_initial_net",
+        receipted_at: "crates/spyres-next-star/src/run.rs:197",
+    },
+    ReceiptedControl {
+        group: "star_job",
         name: "change_initial_rotation_flag",
         receipted_at: "crates/spyres-next-star/src/run.rs:3489",
+    },
+    ReceiptedControl {
+        group: "star_job",
+        name: "change_initial_v_flag",
+        receipted_at: "crates/spyres-next-star/src/run.rs:3971",
+    },
+    ReceiptedControl {
+        group: "star_job",
+        name: "change_initial_z",
+        receipted_at: "crates/spyres-next-star/src/init_mod.rs:1763",
     },
     ReceiptedControl {
         group: "star_job",
@@ -241,6 +366,16 @@ pub const RECEIPTED_CONTROLS: &[ReceiptedControl] = &[
         group: "star_job",
         name: "change_rotation_flag",
         receipted_at: "crates/spyres-next-star/src/run.rs:3489",
+    },
+    ReceiptedControl {
+        group: "star_job",
+        name: "change_v_flag",
+        receipted_at: "crates/spyres-next-star/src/run.rs:3969",
+    },
+    ReceiptedControl {
+        group: "star_job",
+        name: "new_d_omega_flag",
+        receipted_at: "crates/spyres-next-star/src/run.rs:3574",
     },
     ReceiptedControl {
         group: "star_job",
@@ -259,8 +394,28 @@ pub const RECEIPTED_CONTROLS: &[ReceiptedControl] = &[
     },
     ReceiptedControl {
         group: "star_job",
+        name: "new_v_flag",
+        receipted_at: "crates/spyres-next-star/src/run.rs:3964",
+    },
+    ReceiptedControl {
+        group: "star_job",
+        name: "new_z",
+        receipted_at: "crates/spyres-next-star/src/init_mod.rs:1757",
+    },
+    ReceiptedControl {
+        group: "star_job",
         name: "set_near_zams_omega_div_omega_crit_steps",
         receipted_at: "crates/spyres-next-star/src/run.rs:3489",
+    },
+    ReceiptedControl {
+        group: "star_job",
+        name: "set_tau_factor",
+        receipted_at: "crates/spyres-next-star/src/recipe.rs:2117",
+    },
+    ReceiptedControl {
+        group: "star_job",
+        name: "set_to_this_tau_factor",
+        receipted_at: "crates/spyres-next-star/src/recipe.rs:2111",
     },
     ReceiptedControl {
         group: "star_job",
@@ -473,16 +628,6 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
     },
     UnreceiptedControl {
         group: "controls",
-        name: "atm_off_table_option",
-        used_at: "crates/spyres-next-lab/src/intake/table.rs:2437",
-    },
-    UnreceiptedControl {
-        group: "controls",
-        name: "atm_option",
-        used_at: "crates/spyres-next-lab/src/intake/table.rs:2428",
-    },
-    UnreceiptedControl {
-        group: "controls",
         name: "atm_t_tau_errtol",
         used_at: "crates/spyres-next-lab/src/intake/table.rs:1505",
     },
@@ -495,21 +640,6 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
         group: "controls",
         name: "atm_t_tau_max_steps",
         used_at: "crates/spyres-next-lab/src/intake/table.rs:1507",
-    },
-    UnreceiptedControl {
-        group: "controls",
-        name: "atm_t_tau_opacity",
-        used_at: "crates/spyres-next-lab/src/intake/table.rs:2439",
-    },
-    UnreceiptedControl {
-        group: "controls",
-        name: "atm_t_tau_relation",
-        used_at: "crates/spyres-next-lab/src/intake/table.rs:2438",
-    },
-    UnreceiptedControl {
-        group: "controls",
-        name: "atm_table",
-        used_at: "crates/spyres-next-lab/src/intake/table.rs:2436",
     },
     UnreceiptedControl {
         group: "controls",
@@ -2718,11 +2848,6 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
     },
     UnreceiptedControl {
         group: "controls",
-        name: "phase_separation_option",
-        used_at: "crates/spyres-next-lab/src/intake/table.rs:2190",
-    },
-    UnreceiptedControl {
-        group: "controls",
         name: "power_he_burn_upper_limit",
         used_at: "crates/spyres-next-star/src/stops.rs:262",
     },
@@ -3238,18 +3363,8 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
     },
     UnreceiptedControl {
         group: "controls",
-        name: "semiconvection_option",
-        used_at: "crates/spyres-next-lab/src/intake/table.rs:2348",
-    },
-    UnreceiptedControl {
-        group: "controls",
         name: "set_initial_tau_factor",
         used_at: "crates/spyres-next-lab/src/intake/table.rs:1550",
-    },
-    UnreceiptedControl {
-        group: "controls",
-        name: "set_min_d_mix",
-        used_at: "crates/spyres-next-lab/src/intake/table.rs:2361",
     },
     UnreceiptedControl {
         group: "controls",
@@ -3533,11 +3648,6 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
     },
     UnreceiptedControl {
         group: "controls",
-        name: "thermohaline_option",
-        used_at: "crates/spyres-next-lab/src/intake/table.rs:2350",
-    },
-    UnreceiptedControl {
-        group: "controls",
         name: "threshold_for_smooth_brunt_b",
         used_at: "crates/spyres-next-lab/src/intake/table.rs:2225",
     },
@@ -3700,11 +3810,6 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
         group: "controls",
         name: "use_time_centered_eps_grav",
         used_at: "crates/spyres-next-lab/src/intake/table.rs:2241",
-    },
-    UnreceiptedControl {
-        group: "controls",
-        name: "use_type2_opacities",
-        used_at: "crates/spyres-next-lab/src/intake/table.rs:709",
     },
     UnreceiptedControl {
         group: "controls",
@@ -3982,31 +4087,6 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
         used_at: "crates/spyres-next-lab/src/intake/table.rs:2469",
     },
     UnreceiptedControl {
-        group: "eos",
-        name: "skye_solid_mixing_rule",
-        used_at: "crates/spyres-next-lab/src/intake/table.rs:68",
-    },
-    UnreceiptedControl {
-        group: "eos",
-        name: "use_freeeos",
-        used_at: "crates/spyres-next-lab/src/intake/table.rs:3589",
-    },
-    UnreceiptedControl {
-        group: "eos",
-        name: "use_opal_scvh",
-        used_at: "crates/spyres-next-lab/src/intake/table.rs:3589",
-    },
-    UnreceiptedControl {
-        group: "eos",
-        name: "use_pc",
-        used_at: "crates/spyres-next-lab/src/intake/start.rs:1023",
-    },
-    UnreceiptedControl {
-        group: "eos",
-        name: "use_skye",
-        used_at: "crates/spyres-next-lab/src/intake/table.rs:3589",
-    },
-    UnreceiptedControl {
         group: "extras",
         name: "run_star_extras.f90",
         used_at: "crates/spyres-next-lab/src/intake/extras.rs:21",
@@ -4028,31 +4108,6 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
     },
     UnreceiptedControl {
         group: "kap",
-        name: "kap_co_prefix",
-        used_at: "crates/spyres-next-lab/src/intake/table.rs:677",
-    },
-    UnreceiptedControl {
-        group: "kap",
-        name: "kap_file_prefix",
-        used_at: "crates/spyres-next-lab/src/intake/table.rs:670",
-    },
-    UnreceiptedControl {
-        group: "kap",
-        name: "kap_lowt_prefix",
-        used_at: "crates/spyres-next-lab/src/intake/table.rs:684",
-    },
-    UnreceiptedControl {
-        group: "kap",
-        name: "use_type2_opacities",
-        used_at: "crates/spyres-next-lab/src/intake/table.rs:709",
-    },
-    UnreceiptedControl {
-        group: "kap",
-        name: "use_zbase_for_type1",
-        used_at: "crates/spyres-next-lab/src/intake/table.rs:713",
-    },
-    UnreceiptedControl {
-        group: "kap",
         name: "zbase",
         used_at: "crates/spyres-next-lab/src/intake/table.rs:2498",
     },
@@ -4060,36 +4115,6 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
         group: "star_job",
         name: "adjust_abundances_for_new_isos",
         used_at: "crates/spyres-next-lab/src/intake/table.rs:2478",
-    },
-    UnreceiptedControl {
-        group: "star_job",
-        name: "change_d_omega_flag",
-        used_at: "crates/spyres-next-lab/src/intake/rotation.rs:159",
-    },
-    UnreceiptedControl {
-        group: "star_job",
-        name: "change_initial_d_omega_flag",
-        used_at: "crates/spyres-next-lab/src/intake/rotation.rs:161",
-    },
-    UnreceiptedControl {
-        group: "star_job",
-        name: "change_initial_net",
-        used_at: "crates/spyres-next-lab/src/intake/table.rs:2475",
-    },
-    UnreceiptedControl {
-        group: "star_job",
-        name: "change_initial_v_flag",
-        used_at: "crates/spyres-next-lab/src/intake/table/velocity.rs:42",
-    },
-    UnreceiptedControl {
-        group: "star_job",
-        name: "change_initial_z",
-        used_at: "crates/spyres-next-lab/src/intake/table.rs:4124",
-    },
-    UnreceiptedControl {
-        group: "star_job",
-        name: "change_v_flag",
-        used_at: "crates/spyres-next-lab/src/intake/table/velocity.rs:42",
     },
     UnreceiptedControl {
         group: "star_job",
@@ -4233,11 +4258,6 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
     },
     UnreceiptedControl {
         group: "star_job",
-        name: "new_d_omega_flag",
-        used_at: "crates/spyres-next-lab/src/intake/rotation.rs:164",
-    },
-    UnreceiptedControl {
-        group: "star_job",
         name: "new_omega",
         used_at: "crates/spyres-next-lab/src/intake/rotation.rs:271",
     },
@@ -4245,16 +4265,6 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
         group: "star_job",
         name: "new_surface_rotation_v",
         used_at: "crates/spyres-next-lab/src/intake/rotation.rs:85",
-    },
-    UnreceiptedControl {
-        group: "star_job",
-        name: "new_v_flag",
-        used_at: "crates/spyres-next-lab/src/intake/table/velocity.rs:42",
-    },
-    UnreceiptedControl {
-        group: "star_job",
-        name: "new_z",
-        used_at: "crates/spyres-next-lab/src/intake/table.rs:4124",
     },
     UnreceiptedControl {
         group: "star_job",
@@ -4430,16 +4440,6 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
         group: "star_job",
         name: "set_surface_rotation_v",
         used_at: "crates/spyres-next-lab/src/intake/rotation.rs:85",
-    },
-    UnreceiptedControl {
-        group: "star_job",
-        name: "set_tau_factor",
-        used_at: "crates/spyres-next-lab/src/intake/start.rs:1324",
-    },
-    UnreceiptedControl {
-        group: "star_job",
-        name: "set_to_this_tau_factor",
-        used_at: "crates/spyres-next-lab/src/intake/start.rs:1327",
     },
     UnreceiptedControl {
         group: "star_job",
