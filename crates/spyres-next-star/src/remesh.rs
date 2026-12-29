@@ -3554,10 +3554,21 @@ impl StarMesh {
     /// with its own rounding, larger than one ulp of `e` because the
     /// tables are interpolated through many operations; it is measured
     /// here, at this cell, as the largest departure of the group energy
-    /// from a straight line through 33 evaluations at `ln T + i u`, `i` in
-    /// `-16..=16`, where the true energy is linear to far below
-    /// rounding. The limit is twice the sum, the factor two because 33
-    /// samples underestimate the largest rounding error.
+    /// from a least-squares straight line through evaluations at
+    /// `ln T + i u`, where the true energy is linear to far below
+    /// rounding. The limit is twice the sum, the factor two because a
+    /// finite sample underestimates the largest rounding error.
+    ///
+    /// The iterate's own energy `e_curr` (`i = 0`) is reused, and rings
+    /// `half = 2, 4, 8, 16` are evaluated progressively (`0, 4, 8, 16, 32`
+    /// cumulative extra samples; `1, 5, 9, 17, 33` total points), stopping
+    /// as soon as `within_resolution(r, limit)` holds. Stopping early is
+    /// not looser: a group is accepted early only when `r` is already
+    /// inside the bound from the current subset (starting with
+    /// `2 * ulp_floor`), and any group outside that bound continues
+    /// widening all the way to the full 33-point window before failing
+    /// (so an early ring cannot falsely reject a point that the full
+    /// window would accept).
     #[allow(clippy::too_many_arguments)]
     fn energy_resolution(
         &self,
@@ -3574,19 +3585,7 @@ impl StarMesh {
         let ulp = |x: f64| f64::from_bits(x.abs().to_bits() + 1) - x.abs();
         let u_max = (0..n).map(|c| ulp(b.ln_t[j + c])).fold(0.0_f64, f64::max);
         let ulp_floor = 0.5 * de.abs() * u_max;
-        if within_resolution(r, 2.0 * ulp_floor) {
-            if std::env::var("STAR_REMESH_DEBUG").is_ok() {
-                eprintln!(
-                    "REMESH_ERES model={} group={first} n={n} evals=0 rel={:.3e} limit={:.3e} accepted=true (ulp_floor)",
-                    out.model_number,
-                    (r / target).abs(),
-                    2.0 * ulp_floor
-                );
-            }
-            return Ok(2.0 * ulp_floor);
-        }
         let ns = out.x.n_species();
-        let mut samples: Vec<(i32, f64)> = vec![(0, e_curr)];
         let eval_offsets =
             |offsets: &[i32]| -> Result<Vec<(i32, f64)>, EngineError> {
                 let pts = offsets.len();
@@ -3629,40 +3628,24 @@ impl StarMesh {
                 }
                 Ok(batch)
             };
-        let mut prev_half = 0_i32;
-        let mut limit = 2.0 * ulp_floor;
-        for half in [2_i32, 4, 8, 16] {
-            let offsets: Vec<i32> = (-half..=half)
-                .filter(|&i| i != 0 && i.abs() > prev_half)
-                .collect();
-            samples.extend(eval_offsets(&offsets)?);
-            prev_half = half;
-            #[allow(clippy::cast_precision_loss)]
-            let cnt = samples.len() as f64;
-            let mean = samples.iter().map(|&(_, v)| v).sum::<f64>() / cnt;
-            let (mut sxy, mut sxx) = (0.0, 0.0);
-            for &(i, v) in &samples {
-                sxy += f64::from(i) * (v - mean);
-                sxx += f64::from(i * i);
-            }
-            let slope = sxy / sxx;
-            let noise = samples
-                .iter()
-                .map(|&(i, v)| (v - mean - slope * f64::from(i)).abs())
-                .fold(0.0_f64, f64::max);
-            limit = 2.0 * (noise + ulp_floor);
-            if within_resolution(r, limit) {
-                break;
-            }
-        }
+        let (limit, extra) =
+            energy_resolution_progressive(ulp_floor, e_curr, r, eval_offsets)?;
         if std::env::var("STAR_REMESH_DEBUG").is_ok() {
-            eprintln!(
-                "REMESH_ERES model={} group={first} n={n} evals={} rel={:.3e} limit={limit:.3e} accepted={}",
-                out.model_number,
-                (samples.len() - 1) * n,
-                (r / target).abs(),
-                within_resolution(r, limit)
-            );
+            if extra == 0 {
+                eprintln!(
+                    "REMESH_ERES model={} group={first} n={n} evals=0 rel={:.3e} limit={limit:.3e} accepted=true (ulp_floor)",
+                    out.model_number,
+                    (r / target).abs(),
+                );
+            } else {
+                eprintln!(
+                    "REMESH_ERES model={} group={first} n={n} evals={} rel={:.3e} limit={limit:.3e} accepted={}",
+                    out.model_number,
+                    extra * n,
+                    (r / target).abs(),
+                    within_resolution(r, limit)
+                );
+            }
         }
         Ok(limit)
     }
@@ -3985,6 +3968,49 @@ fn within_resolution(r: f64, limit: f64) -> bool {
     limit.is_finite() && r.abs() <= limit
 }
 
+/// Evaluates progressive offset rings `half = 2, 4, 8, 16` around `i = 0`
+/// (`0, 4, 8, 16, 32` cumulative extra samples; `1, 5, 9, 17, 33` total
+/// points), returning `(limit, extra_samples)` as soon as
+/// `within_resolution(r, limit)` holds.
+fn energy_resolution_progressive(
+    ulp_floor: f64,
+    e_curr: f64,
+    r: f64,
+    mut eval_offsets: impl FnMut(&[i32]) -> Result<Vec<(i32, f64)>, EngineError>,
+) -> Result<(f64, usize), EngineError> {
+    let mut limit = 2.0 * ulp_floor;
+    if within_resolution(r, limit) {
+        return Ok((limit, 0));
+    }
+    let mut samples: Vec<(i32, f64)> = vec![(0, e_curr)];
+    let mut prev_half = 0_i32;
+    for half in [2_i32, 4, 8, 16] {
+        let offsets: Vec<i32> = (-half..=half)
+            .filter(|&i| i != 0 && i.abs() > prev_half)
+            .collect();
+        samples.extend(eval_offsets(&offsets)?);
+        prev_half = half;
+        #[allow(clippy::cast_precision_loss)]
+        let cnt = samples.len() as f64;
+        let mean = samples.iter().map(|&(_, v)| v).sum::<f64>() / cnt;
+        let (mut sxy, mut sxx) = (0.0, 0.0);
+        for &(i, v) in &samples {
+            sxy += f64::from(i) * (v - mean);
+            sxx += f64::from(i * i);
+        }
+        let slope = sxy / sxx;
+        let noise = samples
+            .iter()
+            .map(|&(i, v)| (v - mean - slope * f64::from(i)).abs())
+            .fold(0.0_f64, f64::max);
+        limit = 2.0 * (noise + ulp_floor);
+        if within_resolution(r, limit) {
+            break;
+        }
+    }
+    Ok((limit, samples.len() - 1))
+}
+
 /// The limited slope (per g, toward the centre) of a cell-averaged
 /// quantity `v = [outer neighbour, cell, inner neighbour]` with cell
 /// masses `dm` in the same order: the mean of the slopes to the two
@@ -4222,6 +4248,73 @@ mod tests {
         assert_eq!(t.energy_brackets, 1, "{t:?}");
         assert_eq!(s.ln_t[g0].to_bits(), lt0_bits);
         assert_eq!(s.ln_t[g0 + 1].to_bits(), lt0_bits);
+    }
+
+    #[test]
+    fn energy_resolution_widens_rings_when_residual_exceeds_five_sample_limit()
+    {
+        let ulp_floor = 1.0_f64;
+        // Exact linear energy on `i in -2..=2` gives noise = 0, so the
+        // 5-sample limit is `2.0 * ulp_floor = 2.0`. A wider offset carries a
+        // rounding blip that lets the full 33-point window accept `r = 2.5`.
+        let sample = |i: i32| -> f64 {
+            let blip = if i == 12 { 1.0 } else { 0.0 };
+            100.0 + f64::from(i) + blip
+        };
+
+        let mut rings = Vec::new();
+        let (limit_wide, extra_wide) = super::energy_resolution_progressive(
+            ulp_floor,
+            sample(0),
+            2.5,
+            |offsets| {
+                rings.push(offsets.len());
+                Ok(offsets.iter().map(|&i| (i, sample(i))).collect())
+            },
+        )
+        .expect("progressive wide");
+        assert_eq!(rings, vec![4, 4, 8, 16], "must widen through half=16");
+        assert_eq!(extra_wide, 32);
+        assert!(super::within_resolution(2.5, limit_wide));
+
+        // Residual above `2.0 * ulp_floor = 2.0` but inside the 5-sample
+        // limit stops right after `half = 2`. A blip of `4.0` at `i = 2`
+        // gives `noise = 1.6`, so the 5-sample limit is
+        // `2.0 * (1.6 + 1.0) = 5.2 > 2.5`.
+        let sample5 = |i: i32| -> f64 {
+            let blip = if i == 2 { 4.0 } else { 0.0 };
+            100.0 + f64::from(i) + blip
+        };
+        let mut rings_5 = Vec::new();
+        let (limit_5, extra_5) = super::energy_resolution_progressive(
+            ulp_floor,
+            sample5(0),
+            2.5,
+            |offsets| {
+                rings_5.push(offsets.len());
+                Ok(offsets.iter().map(|&i| (i, sample5(i))).collect())
+            },
+        )
+        .expect("progressive five");
+        assert_eq!(rings_5, vec![4]);
+        assert_eq!(extra_5, 4);
+        assert!(super::within_resolution(2.5, limit_5));
+
+        // Residual already inside `2.0 * ulp_floor` evaluates 0 extra points.
+        let mut calls_0 = 0_usize;
+        let (limit_0, extra_0) = super::energy_resolution_progressive(
+            ulp_floor,
+            sample(0),
+            1.5,
+            |_| {
+                calls_0 += 1;
+                Ok(Vec::new())
+            },
+        )
+        .expect("progressive zero");
+        assert_eq!(calls_0, 0);
+        assert_eq!(extra_0, 0);
+        assert_eq!(limit_0, 2.0);
     }
 
     /// With every mesh function flat and no burning, each target is the
