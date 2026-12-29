@@ -603,8 +603,12 @@ pub struct BinaryStepRecord {
     pub jdot_mb: f64,
     /// Whether magnetic braking was active for `[star 1, star 2]`.
     pub using_jdot_mb: [bool; 2],
-    /// Accepted mass-transfer rate (`g s^-1`, `<= 0` for donor loss).
+    /// Accepted mass-transfer rate for the next step (`g s^-1`, `<= 0` for
+    /// donor loss).
     pub mtransfer_rate: f64,
+    /// Mass-transfer rate actually applied during this step (`mdot_try`,
+    /// `g s^-1`, MESA `b% step_mtransfer_rate` at `run_binary_support.f90:413-415`).
+    pub step_mtransfer_rate: f64,
     /// Wind-fed accretion and Eddington-cap diagnostics when
     /// `do_wind_mass_transfer_1` is active on a point-mass step.
     pub wind_edd: Option<WindEddingtonDiag>,
@@ -1707,6 +1711,7 @@ impl<E1: Extras, E2: Extras> BinaryDriver<E1, E2> {
                 jdot_mb: adv.next.jdot_mb,
                 using_jdot_mb: adv.next.using_jdot_mb,
                 mtransfer_rate: adv.next.mtransfer_rate,
+                step_mtransfer_rate: mdot_try,
                 wind_edd: None,
             };
             self.state = adv.next;
@@ -2656,6 +2661,7 @@ impl<E: Extras> PointMassDriver<E> {
                 jdot_mb: adv.next.jdot_mb,
                 using_jdot_mb: adv.next.using_jdot_mb,
                 mtransfer_rate: adv.next.mtransfer_rate,
+                step_mtransfer_rate: mdot_try,
                 wind_edd,
             };
             self.state = adv.next;
