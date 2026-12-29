@@ -1186,8 +1186,10 @@ def test_embedded_ion_tables_reproducible_from_mesa_26_4_1_and_matches_rust(
             pos += 102
             if iq + 1 < 175:
                 pos += 2
-        parsed = np.fromstring(" ".join(row_blocks), sep=" ", dtype=np.float64)
-        parsed = parsed.reshape(175, 102, 29)[:, :, 1:].transpose(2, 0, 1)
+        parsed_flat = np.fromstring(
+            " ".join(row_blocks), sep=" ", dtype=np.float64
+        )
+        parsed = parsed_flat.reshape(175, 102, 29)[:, :, 1:].transpose(2, 0, 1)
         from_bin = decoded[idx].astype(np.float64) / 1000.0
         assert np.array_equal(from_bin, parsed), (
             f"ULP mismatch in {fname}: max diff = "

@@ -79,7 +79,10 @@ def interpolate_vector_pm(
 
 def _is_finite_dual(pt: auto_diff.DualOrder1) -> bool:
     """Returns ``True`` if both ``pt.val`` and ``pt.d1`` are finite."""
-    return bool(np.isfinite(pt.val) and np.all(np.isfinite(pt.d1)))
+    return bool(
+        np.isfinite(np.asarray(pt.val))
+        and np.all(np.isfinite(np.asarray(pt.d1)))
+    )
 
 
 def _is_finite_dual_row(
