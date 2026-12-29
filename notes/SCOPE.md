@@ -214,6 +214,15 @@ departure the project lead has approved. Declared failures do not count
 toward coverage. The 32 `star/dev_cases_*` are out of scope for v0.3.0
 because v0.2.0 did not port them.
 
+**Settings.** No setting may be lost silently (`#2432`), so the release also
+requires proof that settings are used:
+
+1. Every setting that chooses the physics is confirmed during the run as used
+   with the value the user gave, and has a test that fails when it is ignored.
+2. The same holds for every setting that any of the 106 test-suite cases sets.
+   Any other setting that a user sets and the engine cannot confirm gives a
+   warning that names it.
+
 **Accuracy.** Each case is scored on tier-1 observables chosen from what its
 upstream test is for, in one of two ways.
 
