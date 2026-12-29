@@ -1031,6 +1031,29 @@ fn apply_env(
             if cfg.mesa_controls.delta_lg_xh_cntr_hard_limit > 0.0 {
                 cfg.mesa_controls.delta_lg_xh_cntr_hard_limit *= f;
             }
+            cfg.mesa_controls.delta_xhe_cntr_limit *= f;
+            if cfg.mesa_controls.delta_xhe_cntr_hard_limit > 0.0 {
+                cfg.mesa_controls.delta_xhe_cntr_hard_limit *= f;
+            }
+            cfg.mesa_controls.delta_lg_xhe_cntr_limit *= f;
+            if cfg.mesa_controls.delta_lg_xhe_cntr_hard_limit > 0.0 {
+                cfg.mesa_controls.delta_lg_xhe_cntr_hard_limit *= f;
+            }
+            for x in &mut cfg.mesa_controls.dx_limit {
+                if *x > 0.0 && *x < 1e90 {
+                    *x *= f;
+                }
+            }
+            for x in &mut cfg.mesa_controls.dx_div_x_limit {
+                if *x > 0.0 && *x < 1e90 {
+                    *x *= f;
+                }
+            }
+            if cfg.mesa_controls.max_years_for_timestep > 0.0
+                && cfg.mesa_controls.max_years_for_timestep < 1e90
+            {
+                cfg.mesa_controls.max_years_for_timestep *= f;
+            }
         }
     }
     if cfg.mesa_limits {

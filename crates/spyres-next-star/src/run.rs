@@ -3405,15 +3405,15 @@ fn heat_step_decision(inp: HeatStepInput) -> HeatStepAction {
     let Some(tol) = inp.tol else {
         return HeatStepAction::Inactive;
     };
-    if inp.dt <= 0.0
-        || !inp.e_s_bare.is_finite()
+    let denom = inp.e_c.abs().max(inp.l_surf.abs() * inp.dt);
+    if !inp.e_s_bare.is_finite()
         || !inp.e_c.is_finite()
-        || inp.e_c == 0.0
-        || inp.e_c.abs() <= 1e-6 * inp.l_surf.abs() * inp.dt
+        || !denom.is_finite()
+        || denom <= 0.0
     {
         return HeatStepAction::Inactive;
     }
-    let e = (inp.e_s_bare - inp.e_c).abs() / inp.e_c.abs();
+    let e = (inp.e_s_bare - inp.e_c).abs() / denom;
     if !e.is_finite() {
         return HeatStepAction::Inactive;
     }
@@ -5857,11 +5857,12 @@ mod accreted_x_tests {
 
     #[test]
     fn heat_step_decision_zero_burn_never_divides_or_stalls() {
+        // Both E_c and L_surf * dt zero => Inactive (no division by zero).
         let zero = heat_step_decision(HeatStepInput {
             tol: Some(1.0e-3),
-            e_s_bare: 1.0e30,
+            e_s_bare: 0.0,
             e_c: 0.0,
-            l_surf: 1.0e34,
+            l_surf: 0.0,
             dt: 1.0e11,
             dt_min: 1.0,
             growth_limit: 2.0,
@@ -5869,16 +5870,38 @@ mod accreted_x_tests {
         });
         assert_eq!(zero, HeatStepAction::Inactive);
 
-        let tiny = heat_step_decision(HeatStepInput {
+        // Trace pre-MS burning: |E_c| = 1e-4 * L_surf * dt gives e << tol
+        // instead of stalling on a small denominator.
+        let trace = heat_step_decision(HeatStepInput {
             tol: Some(1.0e-3),
-            e_s_bare: 1.0e38,
-            e_c: 5.0e38, // <= 1e-6 * 1e34 * 1e11 = 1e39
+            e_s_bare: 0.0,
+            e_c: 1.0e41, // 1e-4 * 1e34 * 1e11 = 1e41
             l_surf: 1.0e34,
             dt: 1.0e11,
             dt_min: 1.0,
             growth_limit: 2.0,
-            prev_e: Some(1.0e-3),
+            prev_e: None,
         });
-        assert_eq!(tiny, HeatStepAction::Inactive);
+        let HeatStepAction::Accept { e, cap } = trace else {
+            panic!("expected Accept for trace burn, got {trace:?}");
+        };
+        assert!((e - 1.0e-4).abs() < 1.0e-15);
+        assert_eq!(cap, 2.0e11);
+
+        // Non-zero E_c dominates when |E_c| > L_surf * dt.
+        let burn_dom = heat_step_decision(HeatStepInput {
+            tol: Some(1.0e-3),
+            e_s_bare: 1.002e46,
+            e_c: 1.0e46, // 10 * L_surf * dt
+            l_surf: 1.0e34,
+            dt: 1.0e11,
+            dt_min: 1.0,
+            growth_limit: 2.0,
+            prev_e: None,
+        });
+        let HeatStepAction::Accept { e: e_dom, .. } = burn_dom else {
+            panic!("expected Accept, got {burn_dom:?}");
+        };
+        assert!((e_dom - 2.0e-3).abs() < 1.0e-12);
     }
 }
