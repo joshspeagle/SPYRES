@@ -915,7 +915,10 @@ fn overshoot_scheme_expectation_distinguishes_blank_from_exponential() {
         "&star_job\n/\n&controls\n\
            overshoot_scheme(1) = 'exponential'\n\
            overshoot_zone_type(1) = 'burn_H'\n\
+           overshoot_zone_loc(1) = 'core'\n\
+           overshoot_bdy_loc(1) = 'top'\n\
            overshoot_f(1) = 0.014d0\n\
+           overshoot_f0(1) = 0.004d0\n\
          /\n",
     )
     .expect("write active");
