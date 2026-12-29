@@ -1766,6 +1766,15 @@ pub fn apply_start_overrides_with_receipts(
                 "crates/spyres-next-star/src/init_mod.rs:1815",
             );
         }
+        if ov.remove_initial_center_by_temperature.is_some() {
+            let zero_v = ov.remove_center_set_zero_v_center.unwrap_or(false);
+            rc.take(
+                "remove_center_set_zero_v_center",
+                crate::receipts::ReceiptValue::Bool(zero_v),
+                "apply_start_overrides_with_receipts",
+                "crates/spyres-next-star/src/init_mod.rs:1691",
+            );
+        }
     }
 }
 

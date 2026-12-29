@@ -1441,3 +1441,105 @@ fn receipts_fork_of_a_fork_keeps_overrides_and_still_stops_on_others() {
         .is_some());
     assert_eq!(parent.override_count(), 0, "the parent book is untouched");
 }
+
+#[test]
+fn receipts_batch8_choices_and_negative_mismatch() {
+    use spyres_next_num::Exact;
+    use spyres_next_star::consts::YEAR;
+    use spyres_next_star::init_mod::{
+        apply_start_overrides_with_receipts, LoadedModel, ModHeader,
+        StartOverrides,
+    };
+    use spyres_next_star::receipts::Claim;
+    use spyres_next_star::run::evolve;
+    use spyres_next_star::StarConfig;
+    use spyres_next_toy::model::zams_model;
+    use spyres_next_toy::recipe::ToyConfig;
+
+    let toy = ToyConfig::baseline(1.5).with_resolution(2.0, 1.0);
+    let mut start = zams_model::<Exact>(&toy).expect("toy model").state;
+    start.dt = 1.0e3 * YEAR;
+
+    let exps = vec![
+        Expectation {
+            group: "controls",
+            name: "mlt_make_surface_no_mixing".to_owned(),
+            value: ReceiptValue::Bool(true),
+            source: "inlist:10".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "eos",
+            name: "use_simple_skye_blends".to_owned(),
+            value: ReceiptValue::Bool(true),
+            source: "inlist:11".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "star_job",
+            name: "remove_center_set_zero_v_center".to_owned(),
+            value: ReceiptValue::Bool(true),
+            source: "inlist:12".to_owned(),
+            waiting_on: None,
+        },
+    ];
+    let rc = ReceiptHandle::new(exps);
+
+    let mut loaded = LoadedModel {
+        state: start.clone(),
+        header: ModHeader::default(),
+        dt_next: None,
+        cumulative_energy_error: 0.0,
+        num_retries: 0,
+        has_mlt_vc: false,
+        prev_dt: None,
+        prev_mass_g: None,
+        prev_n_shells: None,
+    };
+    let ov = StartOverrides {
+        remove_initial_center_by_temperature: Some(1.0e7),
+        remove_center_set_zero_v_center: Some(true),
+        ..StartOverrides::default()
+    };
+    apply_start_overrides_with_receipts(&mut loaded, &ov, Some(&rc));
+
+    let mut cfg = StarConfig::new("basic.net", 0.02, 1.89);
+    cfg.surface_no_mixing = true;
+    cfg.eos_blends.use_simple_skye_blends = Some(true);
+    cfg.receipts = Some(rc.clone());
+    evolve::<Exact>(&cfg, start.clone(), 0.0, 1, |_, _, _| {})
+        .expect("batch8 active choices must satisfy receipts");
+    for name in [
+        "mlt_make_surface_no_mixing",
+        "use_simple_skye_blends",
+        "remove_center_set_zero_v_center",
+    ] {
+        assert!(
+            matches!(rc.claim(name), Some(Claim::Taken { .. })),
+            "{name} not taken: {:?}",
+            rc.claim(name)
+        );
+    }
+
+    // Negative mismatch break tests.
+    for (grp, name) in [
+        ("controls", "mlt_make_surface_no_mixing"),
+        ("eos", "use_simple_skye_blends"),
+    ] {
+        let mut bad = StarConfig::new("basic.net", 0.02, 1.89);
+        bad.receipts = Some(ReceiptHandle::new(vec![Expectation {
+            group: grp,
+            name: name.to_owned(),
+            value: ReceiptValue::Bool(true),
+            source: "inlist:99".to_owned(),
+            waiting_on: None,
+        }]));
+        let err = format!(
+            "{:?}",
+            evolve::<Exact>(&bad, start.clone(), 0.0, 1, |_, _, _| {})
+                .expect_err("wrong batch8 choice must stop with mismatch")
+        );
+        assert!(err.contains(FINDING_MISMATCH), "{name}: {err}");
+        assert!(err.contains(name), "{name}: {err}");
+    }
+}
