@@ -782,7 +782,9 @@ fn premix_applies_gradr_factor_and_preserves_j_rot_bit_identically() {
             spyres_next_star::consts::G,
         )
         .expect("unrotated face");
-        let grad_ad = 0.5 * (up.grad_ad.val() + own.grad_ad.val());
+        let (dm_out, dm) = (state.dm[k - 1], state.dm[k]);
+        let (wo, wi) = (dm / (dm_out + dm), dm_out / (dm_out + dm));
+        let grad_ad = wo * up.grad_ad.val() + wi * own.grad_ad.val();
         let expect_conv = fo.grad_rad.val() * 0.97 > grad_ad;
         assert_eq!(
             scaled.face_convective(k),
