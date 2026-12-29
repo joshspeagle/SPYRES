@@ -377,8 +377,11 @@ def test_full_76x11x8x1199_sed_cube_and_full_domain_sweeps() -> None:
     r_arr = np.full_like(teff_arr, RSUN)
 
     with spyres.numerics_mode_context("strict"):
-        out_rust = colors.eval_colors_zones(
-            teff_arr, logg_arr, meta_arr, r_arr, D10, backend="rust"
+        out_rust = np.asarray(
+            colors.eval_colors_zones(
+                teff_arr, logg_arr, meta_arr, r_arr, D10, backend="rust"
+            ),
+            dtype=np.float64,
         )
     out_jax = np.asarray(
         colors.eval_colors_zones(

@@ -134,7 +134,7 @@ def finalize_fig(
 def finite_mask(arr: np.ndarray) -> np.ndarray:
     """Return boolean mask filtering non-finite and MESA sentinel values."""
     thresh = history_types.SENTINEL_ABS_THRESHOLD
-    return np.isfinite(arr) & (np.abs(arr) < thresh)
+    return np.asarray(np.isfinite(arr) & (np.abs(arr) < thresh), dtype=bool)
 
 
 def age_scale_and_label(x_col: str, max_abs_x: float) -> tuple[float, str]:

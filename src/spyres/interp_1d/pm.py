@@ -259,8 +259,8 @@ def interp_pm_autodiff(
     nx = len(x)
     if nx != len(y) or nx < 2:
         raise ValueError("x and y must have matching length >= 2.")
-    if any(not np.all(np.isfinite(pt.d1)) for pt in x) or any(
-        not np.all(np.isfinite(pt.d1)) for pt in y
+    if any(not np.all(np.isfinite(np.asarray(pt.d1))) for pt in x) or any(
+        not np.all(np.isfinite(np.asarray(pt.d1))) for pt in y
     ):
         raise ValueError("x and y dual derivatives must be finite.")
     x_primal = np.array([pt.val for pt in x], dtype=np.float64)

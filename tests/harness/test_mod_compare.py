@@ -869,7 +869,7 @@ def test_vectorized_ulp_matches_scalar_ulp_on_edge_patterns() -> None:
     pairs_a = np.array(a_values, dtype=np.uint64)
     pairs_b = np.array(b_values, dtype=np.uint64)
     vec_ulps, nan_mask = mod_diff._vectorized_ulp_distances(pairs_a, pairs_b)
-    for idx, (ba, bb) in enumerate(zip(pairs_a, pairs_b, strict=True)):
-        expected = mod_types.ulp_distance(int(ba), int(bb))
+    for idx, (pair_a, pair_b) in enumerate(zip(pairs_a, pairs_b, strict=True)):
+        expected = mod_types.ulp_distance(int(pair_a), int(pair_b))
         actual = None if bool(nan_mask[idx]) else int(vec_ulps[idx])
         assert actual == expected
