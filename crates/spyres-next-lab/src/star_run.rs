@@ -3109,6 +3109,10 @@ pub fn run_with(
     }
     let w = &res.work;
     let mut txt = format!("engine: {}\n{preamble}", crate::ENGINE_STAMP);
+    if let Some(why) = &res.fast_eos_off_reason {
+        eprintln!("{why}");
+        let _ = writeln!(txt, "{why}");
+    }
     if res.smooth_blur_bypassed {
         let _ = writeln!(
             txt,

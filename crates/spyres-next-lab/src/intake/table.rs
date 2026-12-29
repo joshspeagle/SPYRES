@@ -3645,6 +3645,7 @@ pub fn classify(
                     | "logrho_min_for_any_skye"
                     | "logrho_min_for_all_skye"
             )
+            && !at_default(name)
         {
             return Some(eos_blend_control(name, get(name), cfg));
         }

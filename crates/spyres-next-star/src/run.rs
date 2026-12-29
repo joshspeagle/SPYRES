@@ -1846,6 +1846,9 @@ pub struct RunOutput {
     /// Whether a non-default `EosConfig` bypassed smooth `Skye` freezing
     /// (causing the frozen cascade's unsmoothed `min(dF_liq, dF_sol)`).
     pub smooth_blur_bypassed: bool,
+    /// Why the fast EOS tables were disabled, if a non-default `EosConfig`
+    /// bypassed them.
+    pub fast_eos_off_reason: Option<String>,
     /// `brunt_N2_composition_term` (s^-2) on the final state, computed
     /// once at end-of-run for the end profile (`None` on relax runs or
     /// when evaluation failed; see [`Self::brunt_n2_comp_err`]).
@@ -1928,6 +1931,7 @@ impl RunOutput {
             second_attempts,
             ending,
             smooth_blur_bypassed,
+            fast_eos_off_reason,
             brunt_n2_comp,
             brunt_n2_comp_err,
             net_changes,
@@ -1967,6 +1971,9 @@ impl RunOutput {
         self.second_attempts.1 += second_attempts.1;
         self.ending = ending;
         self.smooth_blur_bypassed |= smooth_blur_bypassed;
+        if self.fast_eos_off_reason.is_none() {
+            self.fast_eos_off_reason = fast_eos_off_reason;
+        }
         self.brunt_n2_comp = brunt_n2_comp;
         self.brunt_n2_comp_err = brunt_n2_comp_err;
         self
@@ -4756,6 +4763,7 @@ pub(crate) fn evolve_core(
         net_changes,
         ending,
         smooth_blur_bypassed: micro.eos.smooth_blur_bypassed(),
+        fast_eos_off_reason: micro.eos.fast_eos_off_reason(),
         brunt_n2_comp,
         brunt_n2_comp_err,
     })
