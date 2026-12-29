@@ -65,6 +65,13 @@ pub enum Quantity {
     HeCoreMass,
     /// `co_core_mass` (Msun).
     CoCoreMass,
+    /// `center_he4` when `center_h1 < 1e-4`, else `+inf`
+    /// (`HB_limit`, `do_one_utils.f90:874-875`).
+    CenterHe4ForHb,
+    /// `he_core_mass - co_core_mass` (Msun) when `he_core_mass >= co_core_mass`,
+    /// `co_core_mass > 0`, and `center_he4 < 1e-4`, else `+inf`
+    /// (`he_layer_mass_lower_limit`, `do_one_utils.f90:942-949`).
+    HeLayerMass,
     /// `Teff` (K).
     Teff,
     /// `log10(Teff)`.
@@ -239,6 +246,7 @@ pub const KINDS: &[Kind] = &[
     k("gamma_center_limit", 862, Above, Compare),
     k("log_max_temp_upper_limit", 866, AtLeast, Compare),
     k("log_max_temp_lower_limit", 870, AtMost, Compare),
+    k("hb_limit", 874, Below, Compare),
     k("star_mass_min_limit", 877, AtMost, Compare),
     k("star_mass_max_limit", 881, AtLeast, Compare),
     // With the species of `star_species_mass_<min|max>_limit_iso`.
@@ -252,6 +260,7 @@ pub const KINDS: &[Kind] = &[
     k("envelope_mass_limit", 912, Below, Compare),
     k("he_core_mass_limit", 922, AtLeast, Compare),
     k("co_core_mass_limit", 926, AtLeast, Compare),
+    k("he_layer_mass_lower_limit", 946, Below, Compare),
     k("teff_lower_limit", 958, AtMost, Compare),
     k("teff_upper_limit", 962, AtLeast, Compare),
     k("log_teff_lower_limit", 1005, AtMost, Compare),
@@ -312,9 +321,11 @@ impl Kind {
             "stop_at_phase_c_burn" => Q::PhaseCBurn,
             "stop_at_phase_ne_burn" => Q::PhaseNeBurn,
             "stop_at_phase_o_burn" => Q::PhaseOBurn,
+            "hb_limit" => Q::CenterHe4ForHb,
             "envelope_mass_limit" => Q::EnvelopeMass,
             "he_core_mass_limit" => Q::HeCoreMass,
             "co_core_mass_limit" => Q::CoCoreMass,
+            "he_layer_mass_lower_limit" => Q::HeLayerMass,
             "fe_core_infall_limit" => Q::FeCoreInfall,
             "gamma_center_limit" => Q::CenterGamma,
             _ if c.starts_with("xa_central") => Q::CenterAvgX(sp),
@@ -348,6 +359,8 @@ impl Kind {
             | "max_age_in_seconds"
             | "star_mass_min_limit"
             | "star_mass_max_limit"
+            | "hb_limit"
+            | "he_layer_mass_lower_limit"
             | "xa_central_lower_limit" => limit > 0.0,
             _ => true,
         }
@@ -766,6 +779,7 @@ const SECDAY: f64 = 86_400.0;
 #[derive(Debug)]
 pub struct StateMeasure<'a> {
     report: Report<'a>,
+    species: &'a Species,
     state: &'a State,
     /// `sum dm eps_nuc` (erg s^-1) of the accepted state; `None` on a try.
     lnuc: Option<f64>,
@@ -800,6 +814,7 @@ impl<'a> StateMeasure<'a> {
     ) -> Self {
         Self {
             report: Report::new(state, species, &[], ctl),
+            species,
             state,
             lnuc: None,
             ln_p_surf: None,
@@ -870,6 +885,7 @@ impl<'a> StateMeasure<'a> {
         let lnuc = state.dm.iter().zip(eps_nuc).map(|(dm, e)| dm * e).sum();
         Self {
             report: Report::new(state, species, eps_cats, ctl),
+            species,
             state,
             lnuc: Some(lnuc),
             ln_p_surf: Some(ln_p_surf),
@@ -916,6 +932,33 @@ impl Measure for StateMeasure<'_> {
             }
             Quantity::CoCoreMass => {
                 self.report.co_core_mass().map_err(failed)?
+            }
+            Quantity::CenterHe4ForHb => {
+                let Some(he4) = self.species.index("he4") else {
+                    return Ok(f64::INFINITY);
+                };
+                let h1 = self
+                    .species
+                    .index("h1")
+                    .map_or(0.0, |j| self.report.center_avg_x(Some(j)));
+                if h1 < 1e-4 {
+                    self.report.center_avg_x(Some(he4))
+                } else {
+                    f64::INFINITY
+                }
+            }
+            Quantity::HeLayerMass => {
+                let Some(he4) = self.species.index("he4") else {
+                    return Ok(f64::INFINITY);
+                };
+                let he_core = self.report.he_core_mass().map_err(failed)?;
+                let co_core = self.report.co_core_mass().map_err(failed)?;
+                let center_he4 = self.report.center_avg_x(Some(he4));
+                if he_core >= co_core && co_core > 0.0 && center_he4 < 1e-4 {
+                    he_core - co_core
+                } else {
+                    f64::INFINITY
+                }
             }
             Quantity::Teff => match self.phot_teff()? {
                 Some(t) => t,
@@ -1481,5 +1524,99 @@ mod tests {
         assert!(s
             .check(&q(1.1e7, Err(Unmeasured::NotInPhase), 0.0, 0.9), acc)
             .is_err());
+    }
+
+    #[test]
+    fn hb_limit_and_he_layer_mass_lower_limit_honor_mesa_guards() {
+        use spyres_next_engine::state::SpeciesMajor;
+
+        let sp = Species::new(
+            vec![
+                "h1".to_owned(),
+                "he4".to_owned(),
+                "c12".to_owned(),
+                "o16".to_owned(),
+            ],
+            vec![1.0, 4.0, 12.0, 16.0],
+            vec![1.0, 2.0, 6.0, 8.0],
+        )
+        .expect("species");
+        let make_state = |xc_h1: f64, xc_he4: f64, co_frac: f64| {
+            let nz = 10;
+            let mut x = SpeciesMajor::zeros(4, nz);
+            for k in 0..nz {
+                // Surface first: inner cells set core composition.
+                let q_center = (nz - 1 - k) as f64 / (nz as f64);
+                let (h, he, c) = if q_center < co_frac {
+                    (0.0, 0.0, 1.0)
+                } else if q_center < 0.7 {
+                    (0.0, xc_he4, 1.0 - xc_he4)
+                } else {
+                    (xc_h1, 1.0 - xc_h1, 0.0)
+                };
+                x.set(0, k, h);
+                x.set(1, k, he);
+                x.set(2, k, c);
+            }
+            State {
+                ln_rho: vec![1.0; nz],
+                ln_t: vec![15.0; nz],
+                ln_r: vec![20.0; nz],
+                lum: vec![1e33; nz],
+                dm: vec![0.1 * M_SUN; nz],
+                x,
+                ..State::default()
+            }
+        };
+
+        // hb_limit = 0 is off; > 0 fires iff center_h1 < 1e-4 && center_he4 < limit.
+        let mut s_hb = Stops::default();
+        assert!(!s_hb.push("hb_limit", 0.0).expect("off"));
+        assert!(s_hb.push("hb_limit", 0.98).expect("on"));
+        let st_h_rich = {
+            let mut st = make_state(0.5, 0.5, 0.0);
+            st.x.set(0, 9, 0.5);
+            st.x.set(1, 9, 0.5);
+            st
+        };
+        let m_h_rich =
+            StateMeasure::of_try(&st_h_rich, &sp, ReportControls::default());
+        assert_eq!(
+            s_hb.check(&m_h_rich, Phase::Accepted).unwrap(),
+            Verdict::Continue
+        );
+        let st_hb = make_state(0.0, 0.95, 0.0);
+        let m_hb = StateMeasure::of_try(&st_hb, &sp, ReportControls::default());
+        let v_hb = s_hb.check(&m_hb, Phase::Accepted).unwrap();
+        assert!(
+            matches!(&v_hb, Verdict::Stop(x) if x.starts_with("hb_limit:") && x.contains("do_one_utils.f90:874")),
+            "{v_hb:?}"
+        );
+
+        // he_layer_mass_lower_limit = 0 is off; > 0 needs co_core > 0 and center_he4 < 1e-4.
+        let mut s_he = Stops::default();
+        assert!(!s_he.push("he_layer_mass_lower_limit", 0.0).expect("off"));
+        assert!(s_he.push("he_layer_mass_lower_limit", 0.45).expect("on"));
+        // co_core == 0 -> must continue.
+        let st_no_co = make_state(0.7, 0.9, 0.0);
+        let m_no_co =
+            StateMeasure::of_try(&st_no_co, &sp, ReportControls::default());
+        assert_eq!(
+            s_he.check(&m_no_co, Phase::Accepted).unwrap(),
+            Verdict::Continue
+        );
+        // co_core = 0.5, he_core = 0.7 -> layer = 0.2 < 0.45, center_he4 = 0 < 1e-4 -> Stop.
+        let st_thin_he = make_state(0.7, 0.9, 0.5);
+        let mut st_thin_he_c = st_thin_he;
+        // Center cell has pure C12 (center_he4 = 0) and he_core = 0.7, co_core = 0.5.
+        st_thin_he_c.x.set(1, 9, 0.0);
+        st_thin_he_c.x.set(2, 9, 1.0);
+        let m_thin =
+            StateMeasure::of_try(&st_thin_he_c, &sp, ReportControls::default());
+        let v_he = s_he.check(&m_thin, Phase::Accepted).unwrap();
+        assert!(
+            matches!(&v_he, Verdict::Stop(x) if x.starts_with("he_layer_mass_lower_limit:") && x.contains("do_one_utils.f90:946")),
+            "{v_he:?}"
+        );
     }
 }
