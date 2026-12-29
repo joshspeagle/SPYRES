@@ -768,7 +768,7 @@ where
                     if n > STALL_WINDOW
                         && b > STALL_FACTOR * best[n - 1 - STALL_WINDOW]
                     {
-                        eprint_worst_residual(
+                        let detail = worst_residual(
                             system.layout(),
                             f,
                             (iteration, 0, f64::NAN),
@@ -776,6 +776,7 @@ where
                         );
                         return Err(SolveError::NotConverged {
                             iterations: iteration,
+                            detail,
                         });
                     }
                 }
@@ -790,6 +791,7 @@ where
             }
             let held = factor.as_ref().ok_or(SolveError::NotConverged {
                 iterations: iteration,
+                detail: None,
             })?;
             print_worst_rows(system.layout(), f, iteration, nz);
             for (d, v) in dx.iter_mut().zip(f.iter()) {
@@ -817,7 +819,7 @@ where
                                      streak {worsening_streak}"
                                 );
                             }
-                            eprint_worst_residual(
+                            let detail = worst_residual(
                                 system.layout(),
                                 f,
                                 (iteration, 0, f64::NAN),
@@ -826,6 +828,7 @@ where
                             *skip_second_attempt = true;
                             return Err(SolveError::NotConverged {
                                 iterations: iteration,
+                                detail,
                             });
                         }
                     } else {
@@ -875,13 +878,13 @@ where
                     })
                 }
                 Verdict::Diverged => {
-                    eprint_worst_residual(
+                    let detail = worst_residual(
                         system.layout(),
                         f,
                         (iteration, max_zone, max_correction),
                         "diverged",
                     );
-                    return Err(SolveError::Diverged { iteration });
+                    return Err(SolveError::Diverged { iteration, detail });
                 }
                 Verdict::Continue => {
                     if *early_first_pass
@@ -903,7 +906,7 @@ where
                 }
             }
         }
-        eprint_worst_residual(
+        let detail = worst_residual(
             system.layout(),
             f,
             (
@@ -915,6 +918,7 @@ where
         );
         Err(SolveError::NotConverged {
             iterations: *max_iterations,
+            detail,
         })
     }
 }
@@ -1145,15 +1149,15 @@ fn trace_rows() -> bool {
     })
 }
 
-/// Prints the single largest residual entry and correction metadata on Newton
-/// failure (`Diverged` / `NotConverged`). Zero effect and zero cost on
-/// converging solves.
-fn eprint_worst_residual(
+/// Formats the single largest residual entry and correction metadata on Newton
+/// failure (`Diverged` / `NotConverged`) for inclusion in [`SolveError`]. Zero
+/// effect and zero cost on converging solves.
+fn worst_residual(
     layout: &Layout,
     f: &[f64],
     (iteration, max_zone, max_correction): (u32, usize, f64),
     tag: &str,
-) {
+) -> Option<String> {
     let (nv, nb) = (layout.n_vars(), layout.block_size().max(1));
     let mut worst: Option<(usize, f64)> = None;
     for (r, &v) in f.iter().enumerate() {
@@ -1171,15 +1175,15 @@ fn eprint_worst_residual(
             }
         }
     }
-    if let Some((r, v)) = worst {
+    worst.map(|(r, v)| {
         let eq = layout.classes()[r % nb];
         let cell = r / nb;
-        eprintln!(
+        format!(
             "newton-fail ({tag}): it={iteration} max_zone={max_zone} \
              max_corr={max_correction:.3e} worst_res={v:+.3e} eq={eq:?} \
              cell={cell}"
-        );
-    }
+        )
+    })
 }
 
 /// [`trace_rows`]: the RMS and the four largest `|f|` over the real rows.
@@ -1676,11 +1680,16 @@ mod tests {
         let mut x = vec![0.0];
         let mut w = CostCounters::default();
         let out = n.solve(&mut sys, &mut ScalarSolver, &mut x, 1e-12, &mut w);
-        // The plain solve's failure is the one returned.
+        // The plain solve's failure is the one returned, with worst residual.
         assert!(matches!(
             out,
-            Err(SolveError::NotConverged { iterations: 40 })
+            Err(SolveError::NotConverged { iterations: 40, .. })
         ));
+        let msg = out.unwrap_err().to_string();
+        assert!(
+            msg.contains("newton-fail (no_conv):") && msg.contains("cell=0"),
+            "{msg}"
+        );
         assert_eq!(n.take_second_attempts(), (1, 0));
         // 40 plain iterations, then the second attempt stops at iteration
         // STALL_WINDOW + 1, when its best residual has not fallen below
@@ -1970,7 +1979,10 @@ mod tests {
         let err = n
             .solve(&mut sys, &mut ScalarSolver, &mut x, 1e-12, &mut w)
             .expect_err("Rule 1 aborts");
-        assert!(matches!(err, SolveError::NotConverged { iterations: 4 }));
+        assert!(matches!(
+            err,
+            SolveError::NotConverged { iterations: 4, .. }
+        ));
         assert_eq!(n.take_second_attempts(), (0, 0));
     }
 
@@ -1992,7 +2004,10 @@ mod tests {
         let err = n
             .solve(&mut sys, &mut ScalarSolver, &mut x, 1e-12, &mut w)
             .expect_err("runs full iteration limit");
-        assert!(matches!(err, SolveError::NotConverged { iterations: 6 }));
+        assert!(matches!(
+            err,
+            SolveError::NotConverged { iterations: 6, .. }
+        ));
     }
 
     #[test]

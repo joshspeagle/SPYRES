@@ -444,6 +444,7 @@ impl<P: MathPolicy> Transport<P> for CheckingTransport {
         if self.calls == self.fail_at {
             return Err(EngineError::Solve(SolveError::Diverged {
                 iteration: 1,
+                detail: None,
             }));
         }
         self.last = match self.split {
@@ -1220,7 +1221,10 @@ impl Newton<DiagonalSolver> for EvalThenFail {
             self.failures -= 1;
             let mut f = vec![0.0; x.len()];
             system.evaluate(x, &ZoneSet::All, &mut f, None, work)?;
-            return Err(SolveError::Diverged { iteration: 1 });
+            return Err(SolveError::Diverged {
+                iteration: 1,
+                detail: None,
+            });
         }
         self.inner.solve(system, linear, x, tol, work)
     }
@@ -1792,7 +1796,13 @@ fn a_recoverable_solve_failure_is_retried_with_the_failure_step() {
         Noop::<EosOut>::default(),
         FixedMesh,
         KeepStep::new(0),
-        FailingNewton::new(1, SolveError::NotConverged { iterations: 10 }),
+        FailingNewton::new(
+            1,
+            SolveError::NotConverged {
+                iterations: 10,
+                detail: None,
+            },
+        ),
         structure_only(),
         NoBurn::default(),
         NoExtras,
@@ -1806,7 +1816,10 @@ fn a_recoverable_solve_failure_is_retried_with_the_failure_step() {
         e.step_rejections(),
         &[(
             DT,
-            RetryCause::Solve(SolveError::NotConverged { iterations: 10 })
+            RetryCause::Solve(SolveError::NotConverged {
+                iterations: 10,
+                detail: None,
+            })
         )]
     );
     let _ = accepted_dt(e.step().unwrap());
@@ -1841,7 +1854,13 @@ fn solve_failures_beyond_max_tries_still_cut_the_step_until_it_converges() {
         Noop::<EosOut>::default(),
         FixedMesh,
         KeepStep::new(0),
-        FailingNewton::new(7, SolveError::NotConverged { iterations: 10 }),
+        FailingNewton::new(
+            7,
+            SolveError::NotConverged {
+                iterations: 10,
+                detail: None,
+            },
+        ),
         structure_only(),
         NoBurn::default(),
         NoExtras,
@@ -1862,7 +1881,13 @@ fn solve_failures_stop_only_at_the_minimum_step_with_the_last_cause() {
         Noop::<EosOut>::default(),
         FixedMesh,
         KeepStep::new(0),
-        FailingNewton::new(99, SolveError::Diverged { iteration: 3 }),
+        FailingNewton::new(
+            99,
+            SolveError::Diverged {
+                iteration: 3,
+                detail: None,
+            },
+        ),
         structure_only(),
         NoBurn::default(),
         NoExtras,
@@ -1901,7 +1926,13 @@ fn never_converging(dt0: f64, min_dt: f64) -> (f64, u64) {
         Noop::<EosOut>::default(),
         FixedMesh,
         KeepStep::new(0),
-        FailingNewton::new(u32::MAX, SolveError::Diverged { iteration: 3 }),
+        FailingNewton::new(
+            u32::MAX,
+            SolveError::Diverged {
+                iteration: 3,
+                detail: None,
+            },
+        ),
         structure_only(),
         NoBurn::default(),
         NoExtras,

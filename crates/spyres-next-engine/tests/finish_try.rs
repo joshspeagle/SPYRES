@@ -822,7 +822,10 @@ impl spyres_next_engine::newton::NonlinearSystem for FailFirstAttemptQuad {
         _work: &mut CostCounters,
     ) -> Result<(), SolveError> {
         if !self.restarted {
-            return Err(SolveError::NotConverged { iterations: 1 });
+            return Err(SolveError::NotConverged {
+                iterations: 1,
+                detail: None,
+            });
         }
         f[0] = x[0] * x[0] - 1.0;
         if let Some(j) = jac {

@@ -448,8 +448,11 @@ pub(super) fn eop(
     }
     let prad = CRAD * t * t * t * t / 3.0;
     if p <= prad {
-        return Err(EnvelopeError::Micro(format!(
-            "EOP P <= Prad: {p} {prad} {t}"
+        return Err(EnvelopeError::Micro(format_eop_prad_error(
+            p,
+            prad,
+            t,
+            micro.kap_density_factor(),
         )));
     }
     let rho_guess = micro.gamma_rho_of_pt(p, t)?;
@@ -708,4 +711,35 @@ pub fn build_envelope(
 
     finalize::cleanup_grid(&dc, &mut scalars, &mut grid)?;
     finalize::finalize_envelope(params, micro, &dc, &mut scalars, rng, &grid)
+}
+
+fn format_eop_prad_error(
+    p: f64,
+    prad: f64,
+    t: f64,
+    kap_density_factor: f64,
+) -> String {
+    format!(
+        "EOP P <= Prad: P={p:e} <= Prad={prad:e} at T={t:e} \
+         (RSP_kap_density_factor={kap_density_factor:e})"
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::format_eop_prad_error;
+
+    #[test]
+    fn eop_prad_error_names_p_prad_t_and_kap_density_factor() {
+        let msg = format_eop_prad_error(1.0e4, 2.0e4, 1.5e5, 0.5);
+        for needle in [
+            "EOP P <= Prad",
+            "P=1e4",
+            "Prad=2e4",
+            "T=1.5e5",
+            "RSP_kap_density_factor=5e-1",
+        ] {
+            assert!(msg.contains(needle), "missing {needle} in {msg}");
+        }
+    }
 }

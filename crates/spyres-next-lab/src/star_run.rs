@@ -1712,6 +1712,13 @@ fn run_rsp(
     let _ = writeln!(run_txt, "\n{}", case.report.summary());
     write_unreceipted_warnings(&mut run_txt, &case.report);
     std::fs::write(out.join("run.txt"), &run_txt)?;
+    if verdict.is_some() || stop_periods.is_some() {
+        spyres_next_star::hooks::require_good_verdict(
+            "rsp verdict failed",
+            &stop_reason,
+            verdict.as_deref(),
+        )?;
+    }
     Ok(())
 }
 
@@ -2924,6 +2931,9 @@ pub fn run_with(
     if let Some(n) = &core_edge_note {
         let _ = writeln!(preamble, "{n}");
     }
+    for n in cfg.mesa_controls.default_departures_note() {
+        let _ = writeln!(preamble, "{n}");
+    }
     preamble.push_str("settings:\n");
     for (k, v) in &record {
         let _ = writeln!(preamble, "  {k} = {v}");
@@ -4087,6 +4097,11 @@ pub fn run_with(
             sg.response_passes, sg.response_skipped, sg.response_clipped, sg.response_rejected, sg.response_sum_rejected
         );
     }
+    let _ = writeln!(
+        txt,
+        "adaptive splitting passes (#2226): extra passes (3..=6) {}, gave up (failed 10x contraction or pass 6) {}",
+        sg.adaptive_extra_passes, sg.adaptive_gave_up
+    );
     let _ = writeln!(
         txt,
         "mass-fraction clean-up (MESA check1_chem, #2228) over {} composition solves, per species: moved mass (g, signed), absolute moved mass (g), largest absolute moved mass in one solve / star mass, largest mass fraction added in one cell in one solve:",

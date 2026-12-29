@@ -270,7 +270,7 @@ fn pocket_state(c12: f64, c13: &[(usize, f64)]) -> State {
 /// Part 4's startup and end on both sides, with expected values
 /// `x_ctrl`; returns our values and line, and the frozen engine's values
 /// and verdict.
-fn part_4_ending(x_ctrl: [f64; 4]) -> ([f64; 4], String, [f64; 4], bool) {
+fn part_4_ending(x_ctrl: [f64; 4]) -> ([f64; 4], String, [f64; 4], bool, bool) {
     let sp = species();
     let cat = NuclideCatalog::builtin_ref();
     let chem_id = N
@@ -316,38 +316,57 @@ fn part_4_ending(x_ctrl: [f64; 4]) -> ([f64; 4], String, [f64; 4], bool) {
         .extras_after_evolve(&mut m)
         .expect("frozen after_evolve");
     let report = Report::new(&end, &sp, &[], report_ctl);
-    let e = hook
-        .after_evolve(&EndView {
-            state: &end,
-            species: &sp,
-            report: &report,
-            stop: ONE_PULSE,
-            brunt_n2_comp: None,
-            end_diags: None,
-        })
-        .expect("after_evolve")
-        .expect("part 4 reports");
+    let end_res = hook.after_evolve(&EndView {
+        state: &end,
+        species: &sp,
+        report: &report,
+        stop: ONE_PULSE,
+        brunt_n2_comp: None,
+        end_diags: None,
+    });
     let names = [
         "max_c13",
         "mass_max_c13",
         "pocket_mass_c13",
         "delta_surface_c12",
     ];
-    assert_eq!(e.values.iter().map(|(n, _)| *n).collect::<Vec<_>>(), names);
-    let ours: [f64; 4] = std::array::from_fn(|i| e.values[i].1);
+    let c13 = sp.index("c13").expect("c13");
+    let ours = hook.pocket(
+        |k| end.x.get(c13, k),
+        report.q(),
+        report.dq(),
+        report.mstar(),
+        report.surface_avg_x(sp.c12),
+    );
+    let (ours_ok, line) = match end_res {
+        Ok(Some(e)) => {
+            assert_eq!(
+                e.values.iter().map(|(n, _)| *n).collect::<Vec<_>>(),
+                names
+            );
+            for i in 0..4 {
+                assert_eq!(e.values[i].1.to_bits(), ours[i].to_bits());
+            }
+            (true, e.lines.join("\n"))
+        }
+        Ok(None) => panic!("part 4 must report an ending"),
+        Err(msg) => (false, msg),
+    };
     let frozen: [f64; 4] =
         std::array::from_fn(|i| theirs.testhub_extras[names[i]]);
     (
         ours,
-        e.lines.join("\n"),
+        line,
         frozen,
         theirs.within_tolerance.expect("frozen verdict"),
+        ours_ok,
     )
 }
 
 #[test]
 fn part_4_s_pocket_and_surface_c12_change_equal_the_frozen_handler_s() {
-    let (ours, line, frozen, ok) = part_4_ending([0.05, 0.0, 0.0, 3e-4]);
+    let (ours, line, frozen, ok, ours_ok) =
+        part_4_ending([0.05, 0.0, 0.0, 3e-4]);
     for i in 0..4 {
         assert_eq!(ours[i].to_bits(), frozen[i].to_bits(), "value {i}");
     }
@@ -357,16 +376,22 @@ fn part_4_s_pocket_and_surface_c12_change_equal_the_frozen_handler_s() {
     assert!((ours[3] - 3e-4).abs() < 1e-12, "{}", ours[3]);
     // mass_max_c13 is off by far.
     assert!(!ok);
-    assert!(line.starts_with("bad value for mass_max_c13"), "{line}");
+    assert!(!ours_ok);
+    assert!(line.contains("bad value for mass_max_c13"), "{line}");
 }
 
 #[test]
 fn part_4_s_check_passes_with_the_frozen_handler_when_every_value_is_close() {
     let (first, ..) = part_4_ending([0.0; 4]);
     let near = [first[0] + 5e-3, first[1] - 5e-3, first[2], first[3] + 5e-4];
-    let (_, line, _, ok) = part_4_ending(near);
+    let (_, line, _, ok, ours_ok) = part_4_ending(near);
     assert!(ok);
-    assert_eq!(line, "all values are within tolerance");
+    assert!(ours_ok);
+    assert!(
+        line.contains("all values are within tolerance")
+            && line.contains("tol "),
+        "{line}"
+    );
 }
 
 #[test]

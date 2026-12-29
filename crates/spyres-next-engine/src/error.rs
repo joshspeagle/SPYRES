@@ -92,11 +92,15 @@ pub enum SolveError {
     NotConverged {
         /// Iterations taken.
         iterations: u32,
+        /// Optional worst-residual summary from the final iterate.
+        detail: Option<String>,
     },
     /// The iteration diverged (contraction estimate above 1).
     Diverged {
         /// Iteration at which divergence was detected.
         iteration: u32,
+        /// Optional worst-residual summary at divergence.
+        detail: Option<String>,
     },
     /// A provider failed to evaluate a Newton iterate or the solved state
     /// of a try, for example an equation-of-state lookup outside every
@@ -135,10 +139,28 @@ impl fmt::Display for SolveError {
         match self {
             Self::Linear(e) => write!(f, "linear solve: {e}"),
             Self::Micro(e) => write!(f, "residual: {e}"),
-            Self::NotConverged { iterations } => {
+            Self::NotConverged {
+                iterations,
+                detail: Some(d),
+            } => {
+                write!(f, "no convergence after {iterations} iterations ({d})")
+            }
+            Self::NotConverged {
+                iterations,
+                detail: None,
+            } => {
                 write!(f, "no convergence after {iterations} iterations")
             }
-            Self::Diverged { iteration } => {
+            Self::Diverged {
+                iteration,
+                detail: Some(d),
+            } => {
+                write!(f, "diverged at iteration {iteration} ({d})")
+            }
+            Self::Diverged {
+                iteration,
+                detail: None,
+            } => {
                 write!(f, "diverged at iteration {iteration}")
             }
             Self::Evaluation { iteration, source } => {

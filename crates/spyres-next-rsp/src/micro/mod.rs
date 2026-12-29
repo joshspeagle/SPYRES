@@ -276,6 +276,10 @@ impl RspMicro {
         )
     }
 
+    pub(crate) fn kap_density_factor(&self) -> f64 {
+        self.kap_density_factor
+    }
+
     /// Constructs [`RspMicro`] with explicit `use_pc` and `use_skye` switches
     /// while building [`KapConfig`] from `params`.
     ///

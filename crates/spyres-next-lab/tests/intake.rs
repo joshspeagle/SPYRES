@@ -4672,3 +4672,40 @@ fn no_unlisted_struct_field_discards_in_spyres_next_src() {
         unexpected.join("\n")
     );
 }
+
+#[test]
+fn step_floor_defaults_apply_when_unset_and_inlist_values_override_back_to_mesa(
+) {
+    let s = scratch_case("step_floor_default", "");
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    let mc = &c.config.mesa_controls;
+    assert_eq!(mc.min_timestep_factor, 0.5);
+    assert_eq!(mc.delta_lg_xh_cntr_min, -6.0);
+    assert_eq!(mc.dx_div_x_limit_min_x[0], 3e-3);
+    assert_eq!(mc.dx_div_x_limit_min_x[1], 1e-3);
+    assert_eq!(mc.dx_div_x_limit_min_x[2], 1e99);
+    for key in ["min_timestep_factor", "dx_div_x_limit_min_x"] {
+        assert!(!c.report.refused_keys().contains(key), "{key}");
+    }
+
+    let s = scratch_case(
+        "step_floor_mesa",
+        "  min_timestep_factor = 0.8d0\n  dX_div_X_limit_min_X(1) = 1d-3\n",
+    );
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    let mc = &c.config.mesa_controls;
+    assert_eq!(mc.min_timestep_factor, 0.8);
+    assert_eq!(mc.delta_lg_xh_cntr_min, -6.0);
+    assert_eq!(mc.dx_div_x_limit_min_x[0], 1e-3);
+    assert_eq!(mc.dx_div_x_limit_min_x[1], 1e-3);
+    for key in ["min_timestep_factor", "dx_div_x_limit_min_x"] {
+        assert!(!c.report.refused_keys().contains(key), "{key}");
+    }
+    let notes = mc.default_departures_note();
+    assert_eq!(notes.len(), 2);
+    assert!(notes[0].contains("min_timestep_factor = 0.8"), "{notes:?}");
+    assert!(
+        notes[1].contains("dX_div_X_limit_min_X(1) = 1e-3"),
+        "{notes:?}"
+    );
+}

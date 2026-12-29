@@ -133,6 +133,12 @@ pub struct SafeguardTally {
     /// Summed `E_s - E_c` (erg) across accepted steps under
     /// `STAR_BURN_ROW=compose`.
     pub burn_row_sum_gap: f64,
+    /// Extra corrector passes (`3..=6`) taken by the adaptive-contraction
+    /// splitting rule.
+    pub adaptive_extra_passes: u64,
+    /// Attempts retried at `0.5x dt` because adaptive splitting failed `10x`
+    /// contraction or exhausted pass `6`.
+    pub adaptive_gave_up: u64,
     /// Summed `E_c` (erg) across accepted steps under
     /// `STAR_BURN_ROW=compose`.
     pub burn_row_sum_c: f64,

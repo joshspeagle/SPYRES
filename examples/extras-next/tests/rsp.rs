@@ -157,10 +157,15 @@ fn rsp_verdict_checks_energy_and_period_with_case_tolerances() {
         .rsp_verdict(3.923_960, Some(3.923_05), -3.865e-10)
         .expect("cepheid good");
     assert!(good.starts_with("good match for period "), "{good}");
+    assert!(
+        good.contains("rel_run_E_err") && good.contains("limit 1e-2 d"),
+        "{good}"
+    );
     let bad_e = cepheid
         .rsp_verdict(3.923_960, Some(3.923_05), 2.0e-5)
         .expect("cepheid bad energy");
     assert!(bad_e.starts_with("*** BAD rel_run_E_error *** "), "{bad_e}");
+    assert!(bad_e.contains("limit 1e-5"), "{bad_e}");
     let bad_p = type_ii
         .rsp_verdict(1.78, Some(1.737_24), 5.0e-5)
         .expect("type ii bad period");
