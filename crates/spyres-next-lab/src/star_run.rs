@@ -2645,6 +2645,7 @@ pub fn run_with(
         );
     }
     let mut nuc_sums = (0.0_f64, 0.0_f64);
+    let mut crossed_radiative: Vec<(u64, String)> = Vec::new();
     // Heat ledger (`#2226`): the rest-mass energy the composition change of
     // each accepted step releases, `sum_k dm_k sum_i X_ik Q_i / (A_i m_u)`
     // with `Q_i` the nuclide's binding (from its mass excess), minus the
@@ -2931,7 +2932,12 @@ pub fn run_with(
             let _ = write!(steps_tsv, "\t{j_err:.3e}");
             let d: Vec<String> = spyres_next_star::diag::take()
                 .into_iter()
-                .map(|(k, v)| format!("{k}: {v}"))
+                .map(|(k, v)| {
+                    if k == "edge_crossed_radiative" {
+                        crossed_radiative.push((st.model_number, v.clone()));
+                    }
+                    format!("{k}: {v}")
+                })
                 .collect();
             let _ = write!(steps_tsv, "\t{}", d.join("; "));
             steps_tsv.push('\n');
@@ -3718,6 +3724,9 @@ pub fn run_with(
         nuc_sums.1,
         nuc_sums.0 / nuc_sums.1 - 1.0
     );
+    for (m, msg) in &crossed_radiative {
+        let _ = writeln!(txt, "edge_crossed_radiative m={m}: {msg}");
+    }
     let q_h = 26.731 * 1.602_176_634e-6 / (4.0 * 1.007_825 * 1.660_539_07e-24);
     let moved_abs: f64 = sg.xa_clean_moved_abs.iter().sum();
     let e_nuc: f64 = res
