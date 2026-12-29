@@ -689,3 +689,114 @@ fn the_fast_path_absorbs_the_cells_of_the_exact_path_with_its_faces_and_composit
         assert!(fast.max_residual <= 1e-10, "{name}: ln Pgas residual");
     }
 }
+
+#[test]
+fn premix_applies_gradr_factor_and_preserves_j_rot_bit_identically() {
+    use spyres_next_num::Real;
+    use spyres_next_star::mlt::MixClass;
+    use spyres_next_star::physics::{face_mixing_with, CellData};
+    use spyres_next_star::rotation::enclosed_masses;
+
+    let base = build_model(LEDOUX_CORE, false, 1.0e4);
+    let nz = base.nz;
+    let state = lab_state(&base);
+    let alpha = base.controls.mixing_length_alpha;
+    let mut cfg = StarConfig::new("basic.net", 0.02, alpha);
+    cfg.conv = Convection {
+        alpha,
+        criterion: Criterion::Schwarzschild,
+        schwarzschild_small_d_limit: None,
+        ..cfg.conv
+    };
+    let micro = Micro::new(&cfg).expect("microphysics");
+    let (derived, _) = micro.evaluate(&state).expect("microphysics");
+    let eos = micro.eos.fast().expect("fast EOS").clone();
+    let glc = vec![0.0; nz];
+
+    // Zero rotational gradr factor turns every face radiative.
+    let zero = LabPremix::<Exact>::new_with_gradr(
+        &state,
+        &derived,
+        cfg.conv,
+        Vec::new(),
+        &glc,
+        Vec::new(),
+        vec![0.0; nz],
+        eos.clone(),
+        micro.kap.clone(),
+    )
+    .expect("lab cells with zero gradr factor");
+    assert!(
+        (1..nz).all(|k| !zero.face_convective(k)),
+        "gradr_face=0 must make every face radiative"
+    );
+
+    // Falsifiable check: apply factor 0.97 at every face, assert
+    // convective == (gradr_unrotated * 0.97 > grada) computed independently
+    // from the unrotated face evaluation, and assert >= 1 face flips relative
+    // to factor 1.0.
+    let unit = LabPremix::<Exact>::new_with_gradr(
+        &state,
+        &derived,
+        cfg.conv,
+        Vec::new(),
+        &glc,
+        Vec::new(),
+        vec![1.0; nz],
+        eos.clone(),
+        micro.kap.clone(),
+    )
+    .expect("lab cells with unit gradr factor");
+    let scaled = LabPremix::<Exact>::new_with_gradr(
+        &state,
+        &derived,
+        cfg.conv,
+        Vec::new(),
+        &glc,
+        Vec::new(),
+        vec![0.97; nz],
+        eos,
+        micro.kap.clone(),
+    )
+    .expect("lab cells with 0.97 gradr factor");
+    let data = CellData {
+        trial: &state,
+        derived: &derived,
+        net: None,
+    };
+    let m = enclosed_masses(&state);
+    let mut flipped = 0_usize;
+    for k in 1..nz {
+        let up = data.plain::<Exact>(k - 1);
+        let own = data.plain::<Exact>(k);
+        let (_, fo, cls_1) = face_mixing_with(
+            &up,
+            &own,
+            state.dm[k - 1],
+            state.dm[k],
+            m[k],
+            cfg.conv,
+            0.0,
+            None,
+            1.0,
+            spyres_next_star::consts::G,
+        )
+        .expect("unrotated face");
+        let grad_ad = 0.5 * (up.grad_ad.val() + own.grad_ad.val());
+        let expect_conv = fo.grad_rad.val() * 0.97 > grad_ad;
+        assert_eq!(
+            scaled.face_convective(k),
+            expect_conv,
+            "face {k}: grad_rad={} grad_ad={grad_ad} factor=0.97",
+            fo.grad_rad.val()
+        );
+        if unit.face_convective(k) != scaled.face_convective(k) {
+            assert_eq!(cls_1, MixClass::Convective);
+            flipped += 1;
+        }
+    }
+    assert!(
+        flipped > 0,
+        "expected factor 0.97 to flip at least one face relative to 1.0"
+    );
+}

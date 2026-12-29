@@ -589,11 +589,13 @@ impl ConvectiveMixing {
             component: "star-conv-premix",
             message,
         };
-        if self.rotation.is_some() {
-            return Err(fail(
-                "conv_premix with rotation is not supported".to_owned(),
-            ));
-        }
+        // Rotational `ft_rot / fp_rot` factors (`turb_info.f90:125-129`);
+        // `conv_premix` leaves `state.j_rot` and `state.dm` bit-identical so
+        // total angular momentum `J = sum dm_k j_rot_k` is unchanged
+        // (`evolve.f90:609-616`).
+        let gradr_face =
+            crate::rotation::gradr_factors::<P>(self.rotation.as_ref(), state)
+                .map_err(fail)?;
         let glc = match (&self.conv.criterion, &self.ledoux) {
             (Criterion::Ledoux(_), Some(l)) => {
                 crate::ledoux_term::composition_term::<P>(
@@ -624,7 +626,16 @@ impl ConvectiveMixing {
             _ => Vec::new(),
         };
         let (eps, out) = premixer
-            .run::<P>(state, derived, self.conv, alpha, &glc, &tdc, dt)
+            .run::<P>(
+                state,
+                derived,
+                self.conv,
+                alpha,
+                &glc,
+                &tdc,
+                &gradr_face,
+                dt,
+            )
             .map_err(fail)?;
         // With premix heating on, the energy equation's start energy is the
         // state's before premixing, so the energy change premixing made is
