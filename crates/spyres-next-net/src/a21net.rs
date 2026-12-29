@@ -957,8 +957,9 @@ impl<'g> A21Net<'g> {
         if want == Want::Compose {
             self.prog.eval_compose(&ws.y, &rates, t, &mut ws.a);
             let ff = eval_fe56ec_fake_factor(self.fe56ec.0, self.fe56ec.1, t);
-            let (en0, _, _) = self.eps_neu_consistent(ws, ff, None);
-            ws.eps_nuc = ws.a.eps_total - en0 * QCONV;
+            let en0 = self.eps_neu_consistent(ws, ff, None).0 * QCONV;
+            ws.eps_neu = en0;
+            ws.eps_nuc = ws.a.eps_total - en0;
             ws.jac_in_a = true;
             return Ok(());
         }
