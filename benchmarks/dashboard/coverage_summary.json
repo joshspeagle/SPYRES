@@ -1,5 +1,5 @@
 {
-  "measured_at_utc": "2026-12-28T21:30:13Z",
+  "measured_at_utc": "2026-12-29T18:29:56Z",
   "rust": {
     "tool": "cargo llvm-cov",
     "overall": {
@@ -608,5 +608,5 @@
     "case_mode": "short",
     "cases_measured": 16
   },
-  "measured_commit": "0456db7a0555df3bf75bce59d60ebf15e3e48358"
+  "measured_commit": "a44599297bc45002dc9a6b7da1f70eca0a3888c1"
 }
