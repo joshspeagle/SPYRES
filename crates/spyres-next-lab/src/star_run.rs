@@ -4146,29 +4146,22 @@ fn apply_run_start_config(
     Ok((core_edge_use, core_edge_note))
 }
 
-/// Emits per-setting and one-line summary `WARNING [CFG_UNRECEIPTED_SETTING]`
-/// lines to `stderr` for every user-set `Class::Honoured` setting without a
-/// runtime receipt.
+/// Emits one summary `WARNING [CFG_UNRECEIPTED_SETTING]` line to `stderr`
+/// (each individual setting is recorded in `run.txt`).
 fn emit_unreceipted_warnings_stderr(report: &crate::intake::Report) {
-    for w in report.format_unreceipted_warnings() {
-        eprintln!("{w}");
-    }
     if let Some(summary) = report.format_unreceipted_summary() {
         eprintln!("{summary}");
     }
 }
 
-/// Appends per-setting and one-line summary `WARNING [CFG_UNRECEIPTED_SETTING]`
-/// lines to `out` (`run.txt`).
+/// Appends per-setting `WARNING [CFG_UNRECEIPTED_SETTING]` lines to `out`
+/// (`run.txt`).
 fn write_unreceipted_warnings(
     out: &mut impl std::fmt::Write,
     report: &crate::intake::Report,
 ) {
     for w in report.format_unreceipted_warnings() {
         let _ = writeln!(out, "{w}");
-    }
-    if let Some(summary) = report.format_unreceipted_summary() {
-        let _ = writeln!(out, "{summary}");
     }
 }
 

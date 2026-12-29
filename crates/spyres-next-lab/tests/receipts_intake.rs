@@ -912,12 +912,16 @@ fn star_run_warns_by_name_on_unreceipted_user_setting() {
         "missing warning tag on stderr: {stderr}"
     );
     assert!(
-        stderr.contains("mesh_delta_coeff"),
-        "missing mesh_delta_coeff on stderr: {stderr}"
-    );
-    assert!(
-        stderr.contains("user-set setting(s) without a runtime receipt:"),
+        stderr.contains("accepted; this version does not yet prove at run time that they are used:"),
         "missing summary line on stderr: {stderr}"
+    );
+    assert_eq!(
+        stderr
+            .lines()
+            .filter(|l| l.contains("CFG_UNRECEIPTED_SETTING"))
+            .count(),
+        1,
+        "stderr should emit exactly one summary line: {stderr}"
     );
     assert!(
         run_txt.contains("WARNING [CFG_UNRECEIPTED_SETTING]"),
@@ -928,8 +932,8 @@ fn star_run_warns_by_name_on_unreceipted_user_setting() {
         "missing mesh_delta_coeff in run.txt: {run_txt}"
     );
     assert!(
-        run_txt.contains("user-set setting(s) without a runtime receipt:"),
-        "missing summary line in run.txt: {run_txt}"
+        run_txt.contains("accepted; this version does not yet prove at run time that it is used"),
+        "missing per-setting wording in run.txt: {run_txt}"
     );
 }
 
