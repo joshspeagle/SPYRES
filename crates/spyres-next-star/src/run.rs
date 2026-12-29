@@ -4196,6 +4196,7 @@ pub(crate) fn evolve_core(
                 record: mesh.remap.as_ref().and_then(|r| r.lock().ok()?.take()),
             }
         };
+        let same_mesh = matches!(start, Start::Same(_));
         let split = accepted_split(
             mesh.op_split.as_ref(),
             &micro,
@@ -4357,6 +4358,66 @@ pub(crate) fn evolve_core(
             .or_else(|| stop_reason(cfg, steps.len(), max_steps));
         let mut edit = crate::hooks::StepEdit::default();
         if let Some(h) = hooks.as_deref_mut() {
+            let gyre_inputs = if h.wants_gyre_step(engine.state().model_number)
+            {
+                let eos_arc =
+                    ledoux_eos_arc(&micro).map_err(StarError::Model)?;
+                let brunt_b = crate::ledoux_term::composition_term::<Exact>(
+                    engine.state(),
+                    &cur_eval.0,
+                    &eos_arc,
+                    cfg.brunt_b_smoothing,
+                )
+                .map_err(StarError::Model)?;
+                let r_surf = Exact::exp(engine.state().ln_r[0]);
+                let r_phot_cm = match &cfg.surface {
+                    crate::surface::Surface::TTau(s) => {
+                        let tau_factor = cfg
+                            .live
+                            .as_ref()
+                            .map_or(s.tau_factor, |l| l.get().tau_factor);
+                        if tau_factor < 1.0 {
+                            crate::photosphere::phot_profile::<Exact>(
+                                engine.state(),
+                                &cur_eval.0.kap.kap.val,
+                                s.relation,
+                                (tau_factor, s.tau_base),
+                                false,
+                            )
+                            .map_err(StarError::Model)?
+                            .ratio
+                                * r_surf
+                        } else {
+                            r_surf
+                        }
+                    }
+                    _ => r_surf,
+                };
+                let eps_grav = if same_mesh
+                    && dt > 0.0
+                    && prev.n_zones() == engine.state().n_zones()
+                {
+                    Some(step_eps_grav(
+                        &micro,
+                        &prev,
+                        engine.state(),
+                        &cur_eval.0,
+                        kept.as_ref(),
+                        dt,
+                    )?)
+                } else {
+                    None
+                };
+                let omega_rot = cfg.rotation.as_ref().and_then(|(sr, _)| {
+                    crate::rotation::state_omega::<Exact>(
+                        engine.state(),
+                        &sr.controls,
+                    )
+                });
+                Some((brunt_b, r_phot_cm, eps_grav, omega_rot))
+            } else {
+                None
+            };
             let pulse_fn = |b: &crate::pulse_atm::AtmBuild| {
                 let (Some(t), Some(m)) = (live_t_tau(cfg), atm_micro.as_ref())
                 else {
@@ -4371,6 +4432,17 @@ pub(crate) fn evolve_core(
                     b,
                 )
             };
+            let gyre_aux = gyre_inputs.as_ref().map(
+                |(brunt_b, r_phot_cm, eps_grav, omega_rot)| {
+                    crate::hooks::GyreAux {
+                        brunt_b,
+                        conv: cfg.conv,
+                        r_phot_cm: *r_phot_cm,
+                        eps_grav: eps_grav.as_deref(),
+                        omega_rot: omega_rot.as_deref(),
+                    }
+                },
+            );
             let view = crate::hooks::FinishView {
                 state: engine.state(),
                 species: &micro.net.species,
@@ -4379,6 +4451,7 @@ pub(crate) fn evolve_core(
                 row: &row,
                 report: &report,
                 pulse: Some(crate::pulse_atm::PulseSource(&pulse_fn)),
+                gyre_aux,
             };
             let checked = if built_in.is_none() {
                 h.check_model(&view).map_err(StarError::Hook)?
@@ -4595,6 +4668,21 @@ pub(crate) fn evolve_core(
         }
     }
     let cfg = extended.as_ref().unwrap_or(cfg);
+    let (brunt_n2_comp, brunt_n2_comp_err) = if relax {
+        (None, None)
+    } else {
+        capture_end_brunt_n2(|| {
+            let eos_arc = ledoux_eos_arc(&micro)?;
+            let end_eval =
+                micro.evaluate(engine.state()).map_err(|e| e.to_string())?;
+            crate::ledoux_term::brunt_n2_composition_term::<Exact>(
+                engine.state(),
+                &end_eval.0,
+                &eos_arc,
+                cfg.brunt_b_smoothing,
+            )
+        })
+    };
     // The run that stops for the near-ZAMS rotation start goes on after
     // the relax: MESA's `extras_after_evolve` comes once, at the end.
     let ending = match hooks.filter(|_| stop_kind != StopKind::NearZamsRotation)
@@ -4611,34 +4699,11 @@ pub(crate) fn evolve_core(
                 species: &micro.net.species,
                 report: &report,
                 stop: &stop,
+                brunt_n2_comp: brunt_n2_comp.as_deref(),
             })
             .map_err(StarError::Hook)?
         }
         None => None,
-    };
-    let (brunt_n2_comp, brunt_n2_comp_err) = if relax {
-        (None, None)
-    } else {
-        capture_end_brunt_n2(|| {
-            let eos_arc = match &micro.ledoux {
-                Some((e, _)) => Arc::clone(e),
-                None => Arc::new(
-                    spyres_next_eos::FastEos::with_config(
-                        micro.eos.chem_id().to_vec(),
-                        *micro.eos.eos_config(),
-                    )
-                    .map_err(|e| e.to_string())?,
-                ),
-            };
-            let end_eval =
-                micro.evaluate(engine.state()).map_err(|e| e.to_string())?;
-            crate::ledoux_term::brunt_n2_composition_term::<Exact>(
-                engine.state(),
-                &end_eval.0,
-                &eos_arc,
-                cfg.brunt_b_smoothing,
-            )
-        })
     };
     Ok(RunOutput {
         history,
@@ -4686,6 +4751,66 @@ pub(crate) fn evolve_core(
         brunt_n2_comp,
         brunt_n2_comp_err,
     })
+}
+
+fn ledoux_eos_arc(
+    micro: &Micro,
+) -> Result<Arc<spyres_next_eos::FastEos>, String> {
+    match &micro.ledoux {
+        Some((e, _)) => Ok(Arc::clone(e)),
+        None => spyres_next_eos::FastEos::with_config(
+            micro.eos.chem_id().to_vec(),
+            *micro.eos.eos_config(),
+        )
+        .map(Arc::new)
+        .map_err(|e| e.to_string()),
+    }
+}
+
+/// Computes cell gravothermal energy rate `eps_grav` (`erg g^-1 s^-1`,
+/// surface first) for a same-mesh accepted step with `dt > 0`, matching
+/// `energy_balance_of`'s definition `(e_prev - e_cur) / dt - P (1/rho_cur -
+/// 1/rho_prev) / dt`.
+fn step_eps_grav(
+    micro: &Micro,
+    prev: &State,
+    cur: &State,
+    d_cur: &Derived,
+    kept: Option<&(State, (Derived, NetOut))>,
+    dt: f64,
+) -> Result<Vec<f64>, StarError> {
+    let nz = cur.n_zones();
+    let e_prev_owned;
+    let e_prev: &[f64] = match kept {
+        Some((ks, (kd, _)))
+            if ks.model_number == prev.model_number && ks.n_zones() == nz =>
+        {
+            &kd.eos.e.val
+        }
+        _ => {
+            let b = thermo_batch(&micro.net.species, prev);
+            let mut out = EosOut::default();
+            Provider::<Exact>::eval_batch(
+                &micro.eos,
+                BatchKey::new(cur.model_number, 10),
+                &b,
+                &mut out,
+                &mut (),
+                &mut CostCounters::default(),
+            )?;
+            e_prev_owned = out.e.val;
+            &e_prev_owned
+        }
+    };
+    let mut eps_grav = Vec::with_capacity(nz);
+    for k in 0..nz {
+        let p = Exact::exp(d_cur.eos.ln_p.val[k]);
+        let rho = Exact::exp(cur.ln_rho[k]);
+        let rho0 = Exact::exp(prev.ln_rho[k]);
+        let work = p * (1.0 / rho - 1.0 / rho0) / dt;
+        eps_grav.push((e_prev[k] - d_cur.eos.e.val[k]) / dt - work);
+    }
+    Ok(eps_grav)
 }
 
 /// Captures an end-of-run `brunt_N2_composition_term` evaluation without

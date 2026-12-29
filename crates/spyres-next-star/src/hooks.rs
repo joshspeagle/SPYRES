@@ -163,6 +163,27 @@ pub struct TryView<'a> {
     pub model_number: u64,
 }
 
+/// Opt-in GYRE pulsation inputs computed only when
+/// [`StarHooks::wants_gyre_step`] returns `true` for the accepted model.
+#[derive(Debug, Clone, Copy)]
+pub struct GyreAux<'a> {
+    /// Smoothed Ledoux composition term `brunt_B` (dimensionless, surface
+    /// first, length `nz`).
+    pub brunt_b: &'a [f64],
+    /// Active convection / MLT settings used for `grad_T` and `brunt_N2`.
+    pub conv: crate::mlt::Convection,
+    /// Photospheric radius `R_phot` (`cm`).
+    pub r_phot_cm: f64,
+    /// Gravothermal energy generation rate `eps_grav` (`erg g^-1 s^-1`,
+    /// surface first, length `nz`) when `prev` shares the mesh with the
+    /// accepted state and `dt > 0`; `None` on remeshed or zero-`dt` steps.
+    pub eps_grav: Option<&'a [f64]>,
+    /// Angular velocity profile `omega` (`rad s^-1`, surface first, length
+    /// `nz`) when the accepted state carries `j_rot`; `None` for non-rotating
+    /// stars.
+    pub omega_rot: Option<&'a [f64]>,
+}
+
 /// What [`StarHooks::check_model`] and [`StarHooks::finish_step`] see:
 /// the accepted state, its species, its history row and its report
 /// quantities.
@@ -184,6 +205,9 @@ pub struct FinishView<'a> {
     /// `T_tau` boundary whose microphysics is at hand
     /// ([`crate::pulse_atm`]); `None` otherwise.
     pub pulse: Option<crate::pulse_atm::PulseSource<'a>>,
+    /// Opt-in GYRE pulsation inputs computed only when
+    /// [`StarHooks::wants_gyre_step`] returns `true` for the accepted model.
+    pub gyre_aux: Option<GyreAux<'a>>,
 }
 
 /// What [`StarHooks::startup`] sees: the model the run starts from.
@@ -212,6 +236,9 @@ pub struct EndView<'a> {
     pub report: &'a Report<'a>,
     /// Why the run stopped, as the run record gives it.
     pub stop: &'a str,
+    /// End-of-run `brunt_N2_composition_term` (`s^-2`, surface first), when
+    /// available (non-relax runs where the EOS evaluation succeeded).
+    pub brunt_n2_comp: Option<&'a [f64]>,
 }
 
 /// What [`StarHooks::after_evolve`] reports: the values upstream writes
@@ -317,6 +344,14 @@ pub trait StarHooks {
     /// starting model (default `false`, avoiding an extra startup evaluation
     /// for runs that do not read them).
     fn wants_startup_net(&self) -> bool {
+        false
+    }
+
+    /// Whether [`Self::finish_step`] needs [`FinishView::gyre_aux`] computed
+    /// for `model_number` (`false` by default, so non-GYRE stars and unsampled
+    /// steps pay zero overhead).
+    fn wants_gyre_step(&self, model_number: u64) -> bool {
+        let _ = model_number;
         false
     }
 

@@ -15,6 +15,8 @@
 
 mod alpha;
 mod check_pulse_atm;
+mod diffusion_smoothness;
+mod gyre_in_mesa;
 mod make_co_wd;
 mod make_env;
 mod make_sdb;
@@ -34,6 +36,14 @@ use spyres_next_star::hooks::{ControlUse, Declaration, OtherUse, StarHooks};
 
 pub use alpha::HydrogenAlpha;
 pub use check_pulse_atm::CheckPulseAtm;
+pub use diffusion_smoothness::{
+    diffusion_smoothness_metrics, DiffusionSmoothness, SmoothnessMetrics,
+    SMOOTHNESS_LIMIT, SMOOTHNESS_WINDOW,
+};
+pub use gyre_in_mesa::{
+    build_gyre_model, format_mode_row, mode_matches_target, GyreInMesa,
+    GYRE_IN_MESA_DECL, GYRE_IN_MESA_RSG_DECL,
+};
 pub use make_co_wd::{
     c12_c12_luminosity_lsun, MakeCoWd, C12_C12_CATEGORY, C_BURN_LIMIT_LSUN,
 };
@@ -104,6 +114,21 @@ pub fn hooks_for(
     if case == "conserve_angular_momentum" {
         return Ok(Some(Box::new(ConserveAngularMomentum::default())));
     }
+    if case == "diffusion_smoothness" {
+        return Ok(Some(Box::new(DiffusionSmoothness::from_values(values)?)));
+    }
+    if matches!(
+        case,
+        "gyre_in_mesa_bcep"
+            | "gyre_in_mesa_envelope"
+            | "gyre_in_mesa_ms"
+            | "gyre_in_mesa_rsg"
+            | "gyre_in_mesa_spb"
+            | "gyre_in_mesa_wd"
+    ) {
+        let is_rsg = case == "gyre_in_mesa_rsg";
+        return Ok(Some(Box::new(GyreInMesa::from_values(is_rsg, values)?)));
+    }
     Ok(DECLARED
         .iter()
         .find(|(name, _)| *name == case)
@@ -111,7 +136,7 @@ pub fn hooks_for(
 }
 
 /// The cases with hooks that run, by test-suite directory name.
-pub const HOOKED: [&str; 30] = [
+pub const HOOKED: [&str; 37] = [
     "c13_pocket",
     "hse_riemann",
     "wd_aic",
@@ -142,6 +167,13 @@ pub const HOOKED: [&str; 30] = [
     "rsp_save_and_load_file",
     "rsp_check_2nd_crossing",
     "rsp_gyre",
+    "diffusion_smoothness",
+    "gyre_in_mesa_bcep",
+    "gyre_in_mesa_envelope",
+    "gyre_in_mesa_ms",
+    "gyre_in_mesa_rsg",
+    "gyre_in_mesa_spb",
+    "gyre_in_mesa_wd",
 ];
 
 struct Unset;

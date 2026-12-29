@@ -128,108 +128,6 @@ const CONV_CORE_CPM: Declaration = Declaration {
          (src/run_star_extras.f90:93-107)"],
 };
 
-const DIFFUSION_SMOOTHNESS: Declaration = Declaration {
-    extras_sha256:
-        "85c36c600e29097c93c739da4710ce091f5a962ad9f43c397628e08129dc9c91",
-    controls: &[out(
-        "x_integer_ctrl(1)",
-        "end-of-run smoothness check of brunt_N2_composition_term",
-        "src/run_star_extras.f90:80",
-    )],
-    redo_or_retry: &[],
-    redo: &[],
-    other_hooks: &[],
-    not_written: &["end-of-run smoothness check of brunt_N2_composition_term \
-         (src/run_star_extras.f90:80-99)"],
-};
-
-/// The include all six GYRE cases call from `extras_finish_step`, cited
-/// at `star/job/`.
-macro_rules! gyre_inc {
-    ($lines:literal) => {
-        concat!("star/job/gyre_in_mesa_extras_finish_step.inc:", $lines)
-    };
-}
-
-/// The `x_*ctrl` entries of MESA's GYRE finish-step include; `order`
-/// (`x_integer_ctrl(4)`) is set by the cases and read nowhere (its use
-/// is commented out at lines 90, 125 and 135).
-const GYRE_CONTROLS: [ControlDecl; 8] = [
-    out("x_integer_ctrl(1)", "GYRE call interval", gyre_inc!("33")),
-    out(
-        "x_integer_ctrl(2)",
-        "GYRE modes printed per call",
-        gyre_inc!("103"),
-    ),
-    out("x_integer_ctrl(3)", "GYRE mode degree l", gyre_inc!("34")),
-    unread("x_integer_ctrl(4)"),
-    out(
-        "x_ctrl(1)",
-        "GYRE target-frequency message",
-        gyre_inc!("109"),
-    ),
-    out(
-        "x_ctrl(2)",
-        "GYRE growth-rate columns",
-        gyre_inc!("35, 110"),
-    ),
-    out(
-        "x_logical_ctrl(1)",
-        "GYRE call at profile saves",
-        gyre_inc!("37"),
-    ),
-    out(
-        "x_logical_ctrl(2)",
-        "GYRE eigenfunction files",
-        gyre_inc!("111"),
-    ),
-];
-
-const GYRE_NOT_WRITTEN: [&str; 2] = [
-    "GYRE mode table and the xtra/ixtra arrays it fills, read by nothing \
-     (star/job/gyre_in_mesa_extras_finish_step.inc:45-76, 139-146)",
-    "MESA ends the run when star_get_pulse_data fails \
-     (star/job/gyre_in_mesa_extras_finish_step.inc:29, 51-55); the run \
-     never calls GYRE, so that path cannot occur",
-];
-
-/// SHA-256 of the six identical GYRE cases' `run_star_extras.f90`.
-const GYRE_SHA: &str =
-    "83466a517973f2a6b82003c94920769f77791954405e5848114a521f3ebb380d";
-
-const GYRE: Declaration = Declaration {
-    extras_sha256: GYRE_SHA,
-    controls: &GYRE_CONTROLS,
-    redo_or_retry: &[],
-    redo: &[],
-    other_hooks: &[],
-    not_written: &GYRE_NOT_WRITTEN,
-};
-
-/// `gyre_in_mesa_rsg` also sets the `alpha_mlt` entries of a case with
-/// `other_alpha_mlt` (`x_ctrl(21-24)`); its extras read none of them.
-const GYRE_RSG: Declaration = Declaration {
-    extras_sha256: GYRE_SHA,
-    controls: &[
-        GYRE_CONTROLS[0],
-        GYRE_CONTROLS[1],
-        GYRE_CONTROLS[2],
-        GYRE_CONTROLS[3],
-        GYRE_CONTROLS[4],
-        GYRE_CONTROLS[5],
-        GYRE_CONTROLS[6],
-        GYRE_CONTROLS[7],
-        unread("x_ctrl(21)"),
-        unread("x_ctrl(22)"),
-        unread("x_ctrl(23)"),
-        unread("x_ctrl(24)"),
-    ],
-    redo_or_retry: &[],
-    redo: &[],
-    other_hooks: &[],
-    not_written: &GYRE_NOT_WRITTEN,
-};
-
 const HB_2M: Declaration = Declaration {
     extras_sha256:
         "2176023213d4aad34bb37e2ae938338b8facf46e4f069309ec0a880a1b067a6d",
@@ -423,13 +321,6 @@ pub const DECLARED: &[(&str, &Declaration)] = &[
     ("adjust_net", &ADJUST_NET),
     ("carbon_kh", &CARBON_KH),
     ("conv_core_cpm", &CONV_CORE_CPM),
-    ("diffusion_smoothness", &DIFFUSION_SMOOTHNESS),
-    ("gyre_in_mesa_bcep", &GYRE),
-    ("gyre_in_mesa_envelope", &GYRE),
-    ("gyre_in_mesa_ms", &GYRE),
-    ("gyre_in_mesa_rsg", &GYRE_RSG),
-    ("gyre_in_mesa_spb", &GYRE),
-    ("gyre_in_mesa_wd", &GYRE),
     ("hb_2M", &HB_2M),
     ("high_rot_darkening", &HIGH_ROT_DARKENING),
     ("hot_cool_wind", &HOT_COOL_WIND),
