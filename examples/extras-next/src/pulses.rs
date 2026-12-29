@@ -4,8 +4,8 @@
 
 use spyres_next_star::consts::M_SUN;
 use spyres_next_star::hooks::{
-    ControlDecl, ControlUse, Declaration, EndView, Ending, FinishView,
-    StarHooks, StartView, StepAction,
+    require_good_verdict, ControlDecl, ControlUse, Declaration, EndView,
+    Ending, FinishView, StarHooks, StartView, StepAction,
 };
 
 /// `c13_pocket`'s `extras_finish_step` (`src/run_star_extras.f90:317-463`),
@@ -175,20 +175,50 @@ impl C13Pocket {
     }
 
     /// Upstream's check of part 4's values against [`Self::expected`]:
-    /// the first value outside its tolerance, or that all are within
-    /// (`:553-575`).
-    #[must_use]
-    pub fn verdict(&self, values: &[f64; 4]) -> String {
+    /// returns `Ok(lines)` with actual, expected, difference, and tolerance
+    /// for all four values when within tolerance, or `Err(msg)` naming the
+    /// first failing value with its tolerance (`:553-575`).
+    ///
+    /// # Errors
+    /// Returns the formatted `BAD` verdict message when any value exceeds its
+    /// tolerance or is non-finite.
+    pub fn check_verdict(&self, values: &[f64; 4]) -> Result<String, String> {
+        let mut parts = Vec::with_capacity(4);
         for i in 0..4 {
             let diff = values[i] - self.expected[i];
-            if diff.abs() > TOLERANCES[i] {
-                return format!(
-                    "bad value for {}: {:e}, expected {:e}, difference {:e}",
-                    ENDING_NAMES[i], values[i], self.expected[i], diff
-                );
+            if !diff.is_finite() || diff.abs() > TOLERANCES[i] {
+                return Err(format!(
+                    "BAD: bad value for {}: {:e}, expected {:e}, \
+                     difference {:e}, tol {:e}",
+                    ENDING_NAMES[i],
+                    values[i],
+                    self.expected[i],
+                    diff,
+                    TOLERANCES[i]
+                ));
             }
+            parts.push(format!(
+                "{}={:e} (expected {:e}, diff {:e}, tol {:e})",
+                ENDING_NAMES[i],
+                values[i],
+                self.expected[i],
+                diff,
+                TOLERANCES[i]
+            ));
         }
-        "all values are within tolerance".to_owned()
+        Ok(format!(
+            "GOOD: all values are within tolerance: {}",
+            parts.join("; ")
+        ))
+    }
+
+    /// Upstream's check of part 4's values against [`Self::expected`],
+    /// returning the verdict line whether passing or failing.
+    #[must_use]
+    pub fn verdict(&self, values: &[f64; 4]) -> String {
+        match self.check_verdict(values) {
+            Ok(s) | Err(s) => s,
+        }
     }
 
     /// One step's pulse bookkeeping, from `power_h_burn` `l_h` and
@@ -287,9 +317,11 @@ impl StarHooks for C13Pocket {
             r.mstar(),
             r.surface_avg_x(view.species.c12),
         );
+        let line = self.verdict(&values);
+        require_good_verdict("c13_pocket", view.stop, Some(&line))?;
         Ok(Some(Ending {
             values: ENDING_NAMES.iter().copied().zip(values).collect(),
-            lines: vec![self.verdict(&values)],
+            lines: vec![line],
         }))
     }
 
@@ -310,5 +342,42 @@ impl StarHooks for C13Pocket {
         Ok(stop.map_or(StepAction::Continue, |t| {
             StepAction::Terminate(t.to_owned())
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{C13Pocket, ENDING_NAMES, TOLERANCES};
+
+    #[test]
+    fn check_verdict_prints_actual_expected_and_tol_and_errs_when_bad() {
+        let pocket = C13Pocket::new(4).with_expected([0.05, 0.6, 1e-4, -1e-4]);
+        let good = pocket.check_verdict(&pocket.expected).expect("in tol");
+        assert!(good.starts_with("GOOD:"), "{good}");
+        for name in ENDING_NAMES {
+            assert!(good.contains(name), "missing {name} in {good}");
+        }
+        assert!(good.contains("tol "), "{good}");
+
+        let mut bad_vals = pocket.expected;
+        bad_vals[0] += 2.0 * TOLERANCES[0];
+        let err = pocket.check_verdict(&bad_vals).unwrap_err();
+        assert!(err.starts_with("BAD:"), "{err}");
+        assert!(
+            err.contains(ENDING_NAMES[0]) && err.contains("tol "),
+            "{err}"
+        );
+        assert!(spyres_next_star::hooks::require_good_verdict(
+            "c13_pocket",
+            "one thermal pulse cycle complete",
+            Some(&pocket.verdict(&bad_vals)),
+        )
+        .is_err());
+        assert!(spyres_next_star::hooks::require_good_verdict(
+            "c13_pocket",
+            "one thermal pulse cycle complete",
+            None,
+        )
+        .is_err());
     }
 }

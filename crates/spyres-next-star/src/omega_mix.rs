@@ -332,18 +332,14 @@ pub fn mix_omega_with_torque(
             let del = correction(
                 &w, &dx, i_rot, &dmb, &s_tot, sig_j, extra_jdot, dt,
             )?;
-            if extra_jdot.is_some() {
-                for k in 0..nz {
-                    dx[k] += del[k];
-                    w[k] = (x0[k] + dx[k]).to_f64();
-                }
-            } else {
-                for k in 1..nz {
-                    dx[k] += del[k];
-                    w[k] = (x0[k] + dx[k]).to_f64();
-                }
-                w[0] = w[1];
+            // Matches MESA `solve_omega_mix.f90:233-238`: update k=2..nz and
+            // set `omega(1) = omega(2)` unconditionally, even with
+            // `extra_jdot`.
+            for k in 1..nz {
+                dx[k] += del[k];
+                w[k] = (x0[k] + dx[k]).to_f64();
             }
+            w[0] = w[1];
             let max_del = del.iter().fold(Dd::ZERO, |m, d| m.max(d.abs()));
             let mut sum_del = Dd::ZERO;
             for d in &del {
@@ -693,7 +689,12 @@ mod tests {
         let sig = vec![0.0; nz];
         let sj = vec![0.0; nz];
         let dt_total = 1e6;
-        let extra = vec![2e10; nz];
+        let mut extra = vec![2e10; nz];
+        // Face 0 obeys MESA's `omega(1) = omega(2)` boundary condition
+        // (`solve_omega_mix.f90:233-243`); `dx(1)` is never updated, so a
+        // nonzero `extra[0]` on a tiny 8-face mesh keeps `avg_del` above
+        // `TOL_CORRECTION_NORM`.
+        extra[0] = 0.0;
         let none_out = super::mix_omega_with_torque(
             &omega, &i_rot, &dm, &sig, &sj, dt_total, None, None,
         )
@@ -716,7 +717,8 @@ mod tests {
             None,
         )
         .unwrap();
-        for k in 0..nz {
+        assert_eq!(out.omega[0].to_bits(), out.omega[1].to_bits());
+        for k in 1..nz {
             let expected = omega[k] * i_rot[k] + extra[k] * dt_total;
             let rel = (out.j_rot[k] - expected).abs() / expected;
             assert!(rel < 1e-14, "face {k}: rel={rel:e}");

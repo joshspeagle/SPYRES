@@ -1712,6 +1712,13 @@ fn run_rsp(
     let _ = writeln!(run_txt, "\n{}", case.report.summary());
     write_unreceipted_warnings(&mut run_txt, &case.report);
     std::fs::write(out.join("run.txt"), &run_txt)?;
+    if verdict.is_some() || stop_periods.is_some() {
+        spyres_next_star::hooks::require_good_verdict(
+            "rsp verdict failed",
+            &stop_reason,
+            verdict.as_deref(),
+        )?;
+    }
     Ok(())
 }
 

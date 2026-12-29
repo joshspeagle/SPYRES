@@ -61,6 +61,18 @@ pub fn solve_omega_mix<P: MathPolicy>(
 /// `D_ST` and `nu_ST` (cm^2 s^-1, per face) of the last substep.
 pub type StEnd = (Vec<f64>, Vec<f64>);
 
+/// Photospheric surface-average rotation inputs supplied to `other_torque`
+/// (`set_surf_avg_rotation_info`, `hydro_rotation.f90:588-739`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TorqueSurface {
+    /// `omega_avg_surf` (`rad s^-1`).
+    pub omega_avg_surf: f64,
+    /// `v_rot_avg_surf` (`cm s^-1`).
+    pub v_rot_avg_surf: f64,
+    /// Photospheric radius `r_phot` (`cm`).
+    pub r_phot_cm: f64,
+}
+
 /// [`solve_omega_mix`], with the coefficients following `omega` within the
 /// call when `follow` is given ([`crate::rotation_follow`], `#2394`); then
 /// also the last substep's `D_ST` and `nu_ST`.
@@ -74,7 +86,9 @@ pub fn solve_omega_mix_following<P: MathPolicy>(
     dt_total: f64,
     follow: Option<&FollowKit>,
 ) -> Result<(JTotals, Option<StEnd>), String> {
-    solve_omega_mix_with_torque::<P>(state, rot, p, dt_total, follow, None)
+    solve_omega_mix_with_torque::<P>(
+        state, rot, p, dt_total, follow, None, 0.0, None,
+    )
 }
 
 /// [`solve_omega_mix_following`], with optional explicit `other_torque` hook
@@ -83,6 +97,7 @@ pub fn solve_omega_mix_following<P: MathPolicy>(
 ///
 /// # Errors
 /// As [`solve_omega_mix_following`], and any error from `torque`.
+#[allow(clippy::too_many_arguments)]
 pub fn solve_omega_mix_with_torque<P: MathPolicy>(
     state: &mut State,
     rot: &StructureRotation,
@@ -90,6 +105,8 @@ pub fn solve_omega_mix_with_torque<P: MathPolicy>(
     dt_total: f64,
     follow: Option<&FollowKit>,
     torque: Option<&OtherTorqueRule>,
+    mstar_dot: f64,
+    surf: Option<TorqueSurface>,
 ) -> Result<(JTotals, Option<StEnd>), String> {
     let nz = state.n_zones();
     let j_rot = state
@@ -117,6 +134,11 @@ pub fn solve_omega_mix_with_torque<P: MathPolicy>(
     );
     let extra_jdot = if let Some(rule) = torque {
         let dmb = dm_bar(&state.dm);
+        let s = surf.unwrap_or(TorqueSurface {
+            omega_avg_surf: info.omega[0],
+            v_rot_avg_surf: info.omega[0] * r[0],
+            r_phot_cm: r[0],
+        });
         let view = OtherTorqueView {
             state,
             omega: &info.omega,
@@ -124,6 +146,10 @@ pub fn solve_omega_mix_with_torque<P: MathPolicy>(
             j_rot,
             dm_bar: &dmb,
             dt_total,
+            mstar_dot,
+            omega_avg_surf: s.omega_avg_surf,
+            v_rot_avg_surf: s.v_rot_avg_surf,
+            r_phot_cm: s.r_phot_cm,
         };
         Some(check_other_torque(rule, &view)?)
     } else {
@@ -206,7 +232,10 @@ pub fn check_j((j0, j1): JTotals, lim: JLimits) -> Result<(), EngineError> {
                 change / j0.abs()
             ),
         );
-        return Err(EngineError::Solve(SolveError::Diverged { iteration: 0 }));
+        return Err(EngineError::Solve(SolveError::Diverged {
+            iteration: 0,
+            detail: None,
+        }));
     }
     if change > lim.warn * j0.abs() {
         crate::diag::set(

@@ -21,11 +21,19 @@ pub enum RspVerdict {
         period_days: f64,
         /// Target period from `x_ctrl(1)` (`days`).
         target_period_days: f64,
+        /// Maximum allowed `|period_days - target_period_days|` (`days`).
+        max_period_err_days: f64,
+        /// Cumulative relative energy error.
+        rel_run_e_err: f64,
+        /// Maximum allowed `|rel_run_E_err|`.
+        max_rel_run_e_err: f64,
     },
     /// `|rel_run_E_err| > max_rel_run_e_err`.
     BadEnergy {
         /// Cumulative relative energy error.
         rel_run_e_err: f64,
+        /// Maximum allowed `|rel_run_E_err|`.
+        max_rel_run_e_err: f64,
     },
     /// `|period_days - target_period_days| > max_period_err_days`.
     BadPeriod {
@@ -35,6 +43,12 @@ pub enum RspVerdict {
         period_days: f64,
         /// Target period from `x_ctrl(1)` (`days`).
         target_period_days: f64,
+        /// Maximum allowed `|period_days - target_period_days|` (`days`).
+        max_period_err_days: f64,
+        /// Cumulative relative energy error.
+        rel_run_e_err: f64,
+        /// Maximum allowed `|rel_run_E_err|`.
+        max_rel_run_e_err: f64,
     },
 }
 
@@ -44,20 +58,39 @@ impl fmt::Display for RspVerdict {
             Self::GoodMatch {
                 period_days,
                 target_period_days,
+                max_period_err_days,
+                rel_run_e_err,
+                max_rel_run_e_err,
             } => write!(
                 f,
-                "good match for period {period_days:.16} {target_period_days:.16}"
+                "good match for period {period_days:.16} \
+                 {target_period_days:.16} (limit {max_period_err_days:e} d, \
+                 rel_run_E_err {rel_run_e_err:.6e}, \
+                 limit {max_rel_run_e_err:e})"
             ),
-            Self::BadEnergy { rel_run_e_err } => {
-                write!(f, "*** BAD rel_run_E_error *** {rel_run_e_err:.16e}")
+            Self::BadEnergy {
+                rel_run_e_err,
+                max_rel_run_e_err,
+            } => {
+                write!(
+                    f,
+                    "*** BAD rel_run_E_error *** {rel_run_e_err:.16e} \
+                     (limit {max_rel_run_e_err:e})"
+                )
             }
             Self::BadPeriod {
                 diff_days,
                 period_days,
                 target_period_days,
+                max_period_err_days,
+                rel_run_e_err,
+                max_rel_run_e_err,
             } => write!(
                 f,
-                "*** BAD *** {diff_days:.16e} {period_days:.16} {target_period_days:.16}"
+                "*** BAD *** {diff_days:.16e} {period_days:.16} \
+                 {target_period_days:.16} (limit {max_period_err_days:e} d, \
+                 rel_run_E_err {rel_run_e_err:.6e}, \
+                 limit {max_rel_run_e_err:e})"
             ),
         }
     }
@@ -262,7 +295,10 @@ impl RspCase {
         rel_run_e_err: f64,
     ) -> RspVerdict {
         if rel_run_e_err.abs() > self.max_rel_run_e_err {
-            return RspVerdict::BadEnergy { rel_run_e_err };
+            return RspVerdict::BadEnergy {
+                rel_run_e_err,
+                max_rel_run_e_err: self.max_rel_run_e_err,
+            };
         }
         let diff_days = period_days - target_period_days;
         if diff_days.abs() > self.max_period_err_days {
@@ -270,11 +306,17 @@ impl RspCase {
                 diff_days,
                 period_days,
                 target_period_days,
+                max_period_err_days: self.max_period_err_days,
+                rel_run_e_err,
+                max_rel_run_e_err: self.max_rel_run_e_err,
             };
         }
         RspVerdict::GoodMatch {
             period_days,
             target_period_days,
+            max_period_err_days: self.max_period_err_days,
+            rel_run_e_err,
+            max_rel_run_e_err: self.max_rel_run_e_err,
         }
     }
 

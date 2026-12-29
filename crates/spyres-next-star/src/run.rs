@@ -3749,6 +3749,9 @@ struct MeshHandles {
     rot_products: Option<
         Arc<std::sync::Mutex<Option<crate::rotation_hook::RotationProducts>>>,
     >,
+    /// Live mass-change rate `mstar_dot` (`g s^-1`, `f64::to_bits`) shared
+    /// with [`crate::rotation_hook::RotationHook`].
+    rot_mstar_dot: Option<Arc<std::sync::atomic::AtomicU64>>,
     /// Last accepted step's `e E / (amu g)` at `m = 0.5 Msun` when diffusion
     /// is enabled.
     diffusion_core_field: Option<Arc<std::sync::Mutex<Option<f64>>>>,
@@ -3883,6 +3886,16 @@ fn star_engine(
             tau_surf,
         );
         hook.doing_relax = relax;
+        hook.phot_surface = match &cfg.surface {
+            crate::surface::Surface::TTau(t) => Some((
+                t.relation,
+                cfg.live
+                    .as_ref()
+                    .map_or(t.tau_factor, |l| l.get().tau_factor),
+                t.tau_base,
+            )),
+            _ => None,
+        };
         hook.other_torque = hook_rules
             .other_torque
             .clone()
@@ -3994,6 +4007,11 @@ fn star_engine(
         .rotation_hook
         .as_ref()
         .map(|h| Arc::clone(&h.products));
+    let rot_mstar_dot = comps
+        .transport
+        .rotation_hook
+        .as_ref()
+        .map(|h| Arc::clone(&h.mstar_dot));
     let end_classes = track_end_classes.then(|| {
         let slot = Arc::new(std::sync::Mutex::new(Vec::new()));
         comps.transport.mixing.end_classes = Some(Arc::clone(&slot));
@@ -4035,6 +4053,7 @@ fn star_engine(
         end_classes,
         end_mix_diag,
         rot_products,
+        rot_mstar_dot,
         diffusion_core_field,
     };
     let settings = cfg.engine_settings(species)?;
@@ -4531,12 +4550,7 @@ pub(crate) fn evolve_core_stoppable(
                 }
             }
         }
-        rc.take(
-            "use_other_alpha_mlt",
-            crate::receipts::ReceiptValue::Bool(hook_rules.alpha.is_some()),
-            "evolve_core",
-            "crates/spyres-next-star/src/run.rs:3912",
-        );
+        record_alpha_mlt_receipt(rc, relax, hook_rules.alpha.is_some());
     }
     let (mut history, mut kept) = start_rows(&micro, &start, cfg)?;
     // MESA clips the loaded model's next step to `max_years_for_timestep`
@@ -4690,6 +4704,9 @@ pub(crate) fn evolve_core_stoppable(
                 )?
             };
             mstar_dot_now = rate.as_ref().map_or(0.0, |r| r.mdot);
+            if let Some(slot) = &mesh.rot_mstar_dot {
+                slot.store(mstar_dot_now.to_bits(), Ordering::Release);
+            }
             engine.set_mass_rate(rate)?;
         } else if cfg.has_active_winds() {
             let rate =
@@ -4732,6 +4749,10 @@ pub(crate) fn evolve_core_stoppable(
                 } else {
                     wind_mass_rate(cfg, engine.state(), &micro.net.species)?
                 };
+            mstar_dot_now = rate.as_ref().map_or(0.0, |r| r.mdot);
+            if let Some(slot) = &mesh.rot_mstar_dot {
+                slot.store(mstar_dot_now.to_bits(), Ordering::Release);
+            }
             engine.set_mass_rate(rate)?;
         } else if let Some(rc) = &cfg.receipts {
             // No wind and no prescribed rate: the values that say so.
@@ -5405,11 +5426,38 @@ pub(crate) fn evolve_core_stoppable(
                 }
                 edit = h.edit_step(&view).map_err(StarError::Hook)?;
                 if let Some(rule) = &other_timestep_rule {
+                    let v_rot_avg_surf = match (
+                        cfg.rotation.as_ref(),
+                        engine.state().j_rot.as_ref(),
+                        &cfg.surface,
+                    ) {
+                        (
+                            Some((rot, _)),
+                            Some(_),
+                            crate::surface::Surface::TTau(t),
+                        ) => {
+                            let (avg, _) =
+                                crate::rotation_relax::relax_surface_averages::<
+                                    Exact,
+                                >(
+                                    engine.state(),
+                                    &cur_eval.0.kap.kap.val,
+                                    t.tau_surf(),
+                                    spyres_next_micro::consts::STANDARD_CGRAV,
+                                    &rot.controls,
+                                    crate::rotation_surface::SurfAvgWindow::default(),
+                                )
+                                .map_err(StarError::Model)?;
+                            Some(avg.v_rot)
+                        }
+                        _ => None,
+                    };
                     let view_dt = crate::hooks::OtherTimestepView {
                         state: engine.state(),
                         species: &micro.net.species,
                         dt,
                         dt_next: engine.state().dt,
+                        v_rot_avg_surf,
                     };
                     if let Some(cap) =
                         rule(&view_dt).map_err(StarError::Hook)?
@@ -5525,6 +5573,10 @@ pub(crate) fn evolve_core_stoppable(
                 engine.state(),
                 &micro.net.species,
             )?;
+            let mdot = rate.as_ref().map_or(0.0, |r| r.mdot);
+            if let Some(slot) = &mesh.rot_mstar_dot {
+                slot.store(mdot.to_bits(), Ordering::Release);
+            }
             engine.set_mass_rate(rate)?;
         }
         if let Some(enabled) = edit.diffusion_enabled {
@@ -5678,6 +5730,48 @@ pub(crate) fn evolve_core_stoppable(
                 if let Ok(guard) = dc.lock() {
                     diags.core_e_over_amu_g = *guard;
                 }
+            }
+            if let (Some((rot, _)), Some(_), crate::surface::Surface::TTau(t)) = (
+                cfg.rotation.as_ref(),
+                engine.state().j_rot.as_ref(),
+                &cfg.surface,
+            ) {
+                let end_eval = micro
+                    .evaluate(engine.state())
+                    .map_err(|e| StarError::Model(e.to_string()))?;
+                let kap = &end_eval.0.kap.kap.val;
+                let (avg, _) =
+                    crate::rotation_relax::relax_surface_averages::<Exact>(
+                        engine.state(),
+                        kap,
+                        t.tau_surf(),
+                        spyres_next_micro::consts::STANDARD_CGRAV,
+                        &rot.controls,
+                        crate::rotation_surface::SurfAvgWindow::default(),
+                    )
+                    .map_err(StarError::Model)?;
+                let r_surf = Exact::exp(engine.state().ln_r[0]);
+                let tau_factor = cfg
+                    .live
+                    .as_ref()
+                    .map_or(t.tau_factor, |l| l.get().tau_factor);
+                let r_phot_cm = if tau_factor < 1.0 {
+                    crate::photosphere::phot_profile::<Exact>(
+                        engine.state(),
+                        kap,
+                        t.relation,
+                        (tau_factor, t.tau_base),
+                        false,
+                    )
+                    .map_err(StarError::Model)?
+                    .ratio
+                        * r_surf
+                } else {
+                    r_surf
+                };
+                diags.omega_avg_surf = Some(avg.omega);
+                diags.v_rot_avg_surf = Some(avg.v_rot);
+                diags.r_phot_cm = Some(r_phot_cm);
             }
             h.after_evolve(&crate::hooks::EndView {
                 state: engine.state(),
@@ -6040,5 +6134,53 @@ mod accreted_x_tests {
         assert_eq!(step_e, got);
         assert_eq!(step_eps_nuc_with(&[3.5e12], None, None), vec![3.5e12]);
         assert_eq!(accepted_burn_row_eps(None, &s), None);
+    }
+
+    #[test]
+    fn use_other_alpha_mlt_waits_during_relax_and_takes_outside() {
+        use crate::receipts::{Expectation, ReceiptHandle, ReceiptValue};
+        let mk = || {
+            ReceiptHandle::new(vec![Expectation {
+                group: "controls",
+                name: "use_other_alpha_mlt".to_owned(),
+                value: ReceiptValue::Bool(true),
+                source: "inlist:1".to_owned(),
+                waiting_on: None,
+            }])
+        };
+        let rc_relax = mk();
+        record_alpha_mlt_receipt(&rc_relax, true, false);
+        assert!(rc_relax.verify_after_step1().is_ok());
+
+        let rc_ok = mk();
+        record_alpha_mlt_receipt(&rc_ok, false, true);
+        assert!(rc_ok.verify_after_step1().is_ok());
+
+        let rc_bad = mk();
+        record_alpha_mlt_receipt(&rc_bad, false, false);
+        assert!(rc_bad.verify_after_step1().is_err());
+    }
+}
+
+fn record_alpha_mlt_receipt(
+    rc: &crate::receipts::ReceiptHandle,
+    relax: bool,
+    has_alpha: bool,
+) {
+    let at = "crates/spyres-next-star/src/run.rs:3912";
+    if relax {
+        rc.wait(
+            "use_other_alpha_mlt",
+            "post-relax evolution with other_alpha_mlt",
+            "evolve_core",
+            at,
+        );
+    } else {
+        rc.take(
+            "use_other_alpha_mlt",
+            crate::receipts::ReceiptValue::Bool(has_alpha),
+            "evolve_core",
+            at,
+        );
     }
 }

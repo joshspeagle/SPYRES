@@ -153,6 +153,7 @@ fn hook_for(
             d_es: vec![0.0; nz],
             d_st: vec![0.0; nz],
             nu_st: vec![0.0; nz],
+            opacity: None,
         });
     hook
 }

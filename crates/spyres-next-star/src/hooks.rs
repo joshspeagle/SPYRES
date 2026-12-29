@@ -261,6 +261,15 @@ pub struct EndDiags {
     /// End-of-run mixing/gradient snapshot (populated when a hook installs
     /// `other_adjust_mlt_gradt_fraction`).
     pub mix_diag: Option<EndMixDiag>,
+    /// Surface-averaged angular velocity `omega_avg_surf` (`rad s^-1`), when
+    /// rotation is active at end of run.
+    pub omega_avg_surf: Option<f64>,
+    /// Surface-averaged rotational velocity `v_rot_avg_surf` (`cm s^-1`), when
+    /// rotation is active at end of run.
+    pub v_rot_avg_surf: Option<f64>,
+    /// Photospheric radius `r_phot` (`cm`) at end of run, when rotation is
+    /// active.
+    pub r_phot_cm: Option<f64>,
 }
 
 /// What [`StarHooks::after_evolve`] sees: the last state of the run and
@@ -319,6 +328,40 @@ pub struct AlphaView<'a> {
 pub type AlphaRule = std::sync::Arc<
     dyn Fn(&AlphaView<'_>) -> Result<Option<Vec<f64>>, String> + Send + Sync,
 >;
+
+/// Shared end-of-run verdict gate used by `star_run` and case hooks.
+///
+/// Rejects any `BAD`, `"bad value"`, `"Test failed"`, `"0 checked"`, or blank
+/// verdict line, and rejects a missing verdict (`None`) on any stop other than
+/// `max_steps`.
+///
+/// # Errors
+/// Returns a descriptive error string naming `context` and the failing or
+/// missing verdict.
+pub fn require_good_verdict(
+    context: &str,
+    stop: &str,
+    verdict: Option<&str>,
+) -> Result<(), String> {
+    let Some(line) = verdict else {
+        if stop.starts_with("max_steps") {
+            return Ok(());
+        }
+        return Err(format!(
+            "{context}: BAD (no verdict produced on stop '{stop}')"
+        ));
+    };
+    let low = line.to_ascii_lowercase();
+    if line.trim().is_empty()
+        || line.contains("BAD")
+        || low.contains("bad value")
+        || low.contains("test failed")
+        || low.contains("0 checked")
+    {
+        return Err(format!("{context}: {line}"));
+    }
+    Ok(())
+}
 
 /// Evaluates `rule` on `view` and checks its result: one value per cell,
 /// each finite and positive.
@@ -653,6 +696,17 @@ pub struct OtherTorqueView<'a> {
     pub dm_bar: &'a [f64],
     /// Duration of the angular-momentum transport call (`s`).
     pub dt_total: f64,
+    /// Current mass-change rate `mstar_dot` (`g s^-1`; negative for loss,
+    /// positive for accretion).
+    pub mstar_dot: f64,
+    /// Surface-averaged angular velocity `omega_avg_surf` (`rad s^-1`,
+    /// `set_surf_avg_rotation_info`).
+    pub omega_avg_surf: f64,
+    /// Surface-averaged rotational velocity `v_rot_avg_surf` (`cm s^-1`,
+    /// `set_surf_avg_rotation_info`).
+    pub v_rot_avg_surf: f64,
+    /// Photospheric radius `r_phot` (`cm`).
+    pub r_phot_cm: f64,
 }
 
 /// MESA's `other_torque` hook, writing specific torque `extra_jdot`
@@ -707,6 +761,9 @@ pub struct OtherTimestepView<'a> {
     pub dt: f64,
     /// Proposed next step duration (`s`).
     pub dt_next: f64,
+    /// Surface-averaged rotational velocity `v_rot_avg_surf` (`cm s^-1`), when
+    /// rotation is active.
+    pub v_rot_avg_surf: Option<f64>,
 }
 
 /// MESA's `other_timestep_limit` hook returning an optional cap (`s`, finite
@@ -1216,6 +1273,10 @@ mod tests {
             j_rot: &zeros,
             dm_bar: &ones,
             dt_total: 10.0,
+            mstar_dot: 0.0,
+            omega_avg_surf: 0.0,
+            v_rot_avg_surf: 0.0,
+            r_phot_cm: 1.0,
         };
         let ok: OtherTorqueRule = Arc::new(|_, out| {
             out.fill(-2.5);
@@ -1228,5 +1289,31 @@ mod tests {
             Ok(())
         });
         assert!(check_other_torque(&bad, &view).is_err());
+    }
+
+    #[test]
+    fn require_good_verdict_rejects_bad_and_missing_non_max_steps() {
+        use super::require_good_verdict;
+        assert!(require_good_verdict("rsp", "max_steps 2", None).is_ok());
+        assert!(require_good_verdict("rsp", "period_limit", None).is_err());
+        for bad in [
+            "",
+            "*** BAD *** 0.05 3.9 3.85",
+            "*** BAD rel_run_E_error *** 1.0e-3",
+            "bad value for max_c13: 1.0e-1, expected 2.0e-1",
+            "Test failed: surf_avg_v_rot >= 1.0e5 cm/s",
+            "check_pulse_atm: 0 checked, BAD",
+        ] {
+            assert!(
+                require_good_verdict("case", "done", Some(bad)).is_err(),
+                "{bad:?}"
+            );
+        }
+        assert!(require_good_verdict(
+            "rsp",
+            "done",
+            Some("good match for period 3.92 3.92")
+        )
+        .is_ok());
     }
 }

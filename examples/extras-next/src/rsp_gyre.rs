@@ -205,7 +205,10 @@ impl StarHooks for RspGyre {
             .or((self.target_period_days > 0.0)
                 .then_some(self.target_period_days))?;
         let verdict = if rel_run_e_err.abs() > MAX_REL_RUN_E_ERR {
-            RspVerdict::BadEnergy { rel_run_e_err }
+            RspVerdict::BadEnergy {
+                rel_run_e_err,
+                max_rel_run_e_err: MAX_REL_RUN_E_ERR,
+            }
         } else {
             let diff_days = period_days - target;
             if diff_days.abs() > MAX_PERIOD_ERR_DAYS {
@@ -213,11 +216,17 @@ impl StarHooks for RspGyre {
                     diff_days,
                     period_days,
                     target_period_days: target,
+                    max_period_err_days: MAX_PERIOD_ERR_DAYS,
+                    rel_run_e_err,
+                    max_rel_run_e_err: MAX_REL_RUN_E_ERR,
                 }
             } else {
                 RspVerdict::GoodMatch {
                     period_days,
                     target_period_days: target,
+                    max_period_err_days: MAX_PERIOD_ERR_DAYS,
+                    rel_run_e_err,
+                    max_rel_run_e_err: MAX_REL_RUN_E_ERR,
                 }
             }
         };

@@ -52,6 +52,10 @@ pub struct RotationProducts {
     pub d_st: Vec<f64>,
     /// `nu_ST` per face.
     pub nu_st: Vec<f64>,
+    /// Cell opacities (`cm^2 g^-1`) cached only when `other_torque` is active
+    /// so surface rotation averages (`omega_avg_surf`, `v_rot_avg_surf`) can
+    /// be evaluated without recomputing opacity.
+    pub opacity: Option<Vec<f64>>,
 }
 
 /// The rotational stage of the mixing table.
@@ -99,6 +103,11 @@ pub struct RotationHook {
     kit: Arc<Mutex<Option<Arc<crate::rotation_follow::FollowKit>>>>,
     /// Optional explicit torque hook (`other_torque`, `cm^2 s^-2`).
     pub other_torque: Option<crate::hooks::OtherTorqueSlot>,
+    /// `T_tau` surface parameters `(relation, tau_factor, tau_base)` used to
+    /// form `r_phot_cm` when `other_torque` is active.
+    pub phot_surface: Option<(crate::surface::TTauRelation, f64, f64)>,
+    /// Live mass-change rate `mstar_dot` (`g s^-1`, stored as `f64::to_bits`).
+    pub mstar_dot: Arc<std::sync::atomic::AtomicU64>,
 }
 
 /// One step's ST start information: `D_ST` and `nu_ST` of its last try
@@ -361,7 +370,62 @@ impl RotationHook {
             follow: run.st_follow && run.mix.d_st_factor > 0.0,
             kit: Arc::default(),
             other_torque: None,
+            phot_surface: None,
+            mstar_dot: Arc::new(std::sync::atomic::AtomicU64::new(
+                0.0_f64.to_bits(),
+            )),
         }
+    }
+
+    /// Computes MESA's `omega_avg_surf`, `v_rot_avg_surf`, and `r_phot_cm`
+    /// (`set_surf_avg_rotation_info`, `hydro_rotation.f90:588-739`) when
+    /// `other_torque` is active.
+    fn torque_surface<P: MathPolicy>(
+        &self,
+        state: &State,
+        rot: &StructureRotation,
+        p: &RotationProducts,
+    ) -> Result<Option<crate::omega_step::TorqueSurface>, EngineError> {
+        if self.other_torque.is_none() {
+            return Ok(None);
+        }
+        let kap = p.opacity.as_deref().ok_or_else(|| {
+            hook_error(
+                "omega mix: missing cached opacity for other_torque surface \
+                 averages"
+                    .into(),
+            )
+        })?;
+        let (avg, _) = crate::rotation_relax::relax_surface_averages::<P>(
+            state,
+            kap,
+            self.tau_surf,
+            spyres_next_micro::consts::STANDARD_CGRAV,
+            &rot.controls,
+            crate::rotation_surface::SurfAvgWindow::default(),
+        )
+        .map_err(hook_error)?;
+        let r_surf = P::exp(state.ln_r[0]);
+        let r_phot_cm = match self.phot_surface {
+            Some((rel, tau_factor, tau_base)) if tau_factor < 1.0 => {
+                crate::photosphere::phot_profile::<P>(
+                    state,
+                    kap,
+                    rel,
+                    (tau_factor, tau_base),
+                    false,
+                )
+                .map_err(hook_error)?
+                .ratio
+                    * r_surf
+            }
+            _ => r_surf,
+        };
+        Ok(Some(crate::omega_step::TorqueSurface {
+            omega_avg_surf: avg.omega,
+            v_rot_avg_surf: avg.v_rot,
+            r_phot_cm,
+        }))
     }
 
     /// The products formed for `state` over `dt`.
@@ -445,6 +509,10 @@ impl RotationHook {
         }
         let p = self.products_for(state, dt)?;
         let kit = self.kit_for(state, dt);
+        let mstar_dot = f64::from_bits(
+            self.mstar_dot.load(std::sync::atomic::Ordering::Acquire),
+        );
+        let surf = self.torque_surface::<P>(state, rot, &p)?;
         let (totals, _) = crate::omega_step::solve_omega_mix_with_torque::<P>(
             state,
             rot,
@@ -452,9 +520,15 @@ impl RotationHook {
             0.5 * dt,
             kit.as_deref(),
             self.other_torque.as_ref().map(|s| &s.0),
+            mstar_dot,
+            surf,
         )
         .map_err(hook_error)?;
-        crate::omega_step::check_j(totals, self.j_limits)?;
+        // Matches MESA `solve_omega_mix.f90:293-305`: external torques
+        // intentionally change `J_tot`.
+        if self.other_torque.is_none() {
+            crate::omega_step::check_j(totals, self.j_limits)?;
+        }
         *done = Some(FirstHalf {
             key,
             before: now,
@@ -497,6 +571,10 @@ impl RotationHook {
             });
         }
         let h = if self.premix_omega { 0.5 * dt } else { dt };
+        let mstar_dot = f64::from_bits(
+            self.mstar_dot.load(std::sync::atomic::Ordering::Acquire),
+        );
+        let surf = self.torque_surface::<P>(state, rot, &p)?;
         let (totals, end) =
             crate::omega_step::solve_omega_mix_with_torque::<P>(
                 state,
@@ -505,6 +583,8 @@ impl RotationHook {
                 h,
                 kit.as_deref(),
                 self.other_torque.as_ref().map(|s| &s.0),
+                mstar_dot,
+                surf,
             )
             .map_err(hook_error)?;
         // Following, the start information of the next step is the last
@@ -516,7 +596,9 @@ impl RotationHook {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             st.replace_last(d_st, nu_st);
         }
-        crate::omega_step::check_j(totals, self.j_limits)?;
+        if self.other_torque.is_none() {
+            crate::omega_step::check_j(totals, self.j_limits)?;
+        }
         let fault = self.retry_fault.try_update(
             std::sync::atomic::Ordering::Relaxed,
             std::sync::atomic::Ordering::Relaxed,
@@ -527,6 +609,7 @@ impl RotationHook {
             return Err(EngineError::Solve(
                 spyres_next_engine::error::SolveError::Diverged {
                     iteration: 0,
+                    detail: None,
                 },
             ));
         }
@@ -825,6 +908,7 @@ impl RotationHook {
                 d_es: out.d_es.clone(),
                 d_st: out.d_st.clone(),
                 nu_st: out.nu_st.clone(),
+                opacity: self.other_torque.is_some().then(|| kap.to_vec()),
             });
         }
         Ok(out)
