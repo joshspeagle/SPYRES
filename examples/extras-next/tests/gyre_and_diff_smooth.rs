@@ -171,6 +171,7 @@ fn diffusion_smoothness_distinguishes_literal_bug_from_3pt_stencil() {
         report: &report,
         stop: "max_age",
         brunt_n2_comp: None,
+        end_diags: None,
     };
     let err_u = hook
         .after_evolve(&unavail)

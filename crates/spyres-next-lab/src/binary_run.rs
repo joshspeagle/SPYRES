@@ -1728,6 +1728,10 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let opts = parse_args(args)?;
     if opts.orbit_check {
         let summary = run_orbit_check(&opts)?;
+        let limit = 1.0e-2_f64;
+        let err = summary.max_analytic_rel_err;
+        let bad = summary.steps == 0 || !err.is_finite() || err > limit;
+        let verdict = if bad { "BAD" } else { "GOOD" };
         println!(
             "binary_orbit_check done: check={} steps={} age_yr={:.6e} a_rsun={:.12e} P_days={:.9e} max_analytic_rel_err={:.3e} final_analytic_rel_err={:.3e} mesa_sep_rel_err={:?} unsupported={}",
             summary.analytic_check,
@@ -1740,6 +1744,17 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             summary.final_mesa_sep_rel_err,
             summary.unsupported_controls.len(),
         );
+        eprintln!(
+            "jdot_gr_check: {} checked, max_sep_rel_err {err:.6e}, limit {limit:e}, {verdict}",
+            summary.steps,
+        );
+        if bad {
+            return Err(format!(
+                "jdot_gr_check: {} checked, max_sep_rel_err {err:.6e}, limit {limit:e}, BAD",
+                summary.steps,
+            )
+            .into());
+        }
         return Ok(());
     }
     if opts.inlist_mode {

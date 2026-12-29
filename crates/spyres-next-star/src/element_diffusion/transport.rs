@@ -79,6 +79,9 @@ pub struct Diffusion {
     /// The calls since the last accepted step (every try), for the run's
     /// diagnostics.
     pub calls: Arc<Mutex<Vec<DiffusionCall>>>,
+    /// Last accepted step's `e E / (amu g)` at `m = 0.5 Msun`, preserved
+    /// across `on_accept`'s clear of `calls` for end-of-run checks.
+    pub last_core_e_over_amu_g: Arc<Mutex<Option<f64>>>,
     /// Form MESA's `eps_diffusion` ([`eps_diffusion`]) after each call,
     /// for the products: set when the structure needs it
     /// ([`crate::physics::StarStructure::diffusion_heat`] not zero).
@@ -386,6 +389,13 @@ impl Component for MixingAndDiffusion {
         }
         if let Some(d) = &self.diffusion {
             if let Ok(mut c) = d.calls.lock() {
+                if let Some(val) =
+                    c.iter().rev().find_map(|call| call.core_e_over_amu_g)
+                {
+                    if let Ok(mut last) = d.last_core_e_over_amu_g.lock() {
+                        *last = Some(val);
+                    }
+                }
                 c.clear();
             }
         }

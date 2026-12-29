@@ -46,6 +46,8 @@ pub struct RotationProducts {
     pub am_nu_omega: Vec<f64>,
     /// `am_nu_j` per face.
     pub am_nu_j: Vec<f64>,
+    /// `D_ES` per face.
+    pub d_es: Vec<f64>,
     /// `D_ST` per face.
     pub d_st: Vec<f64>,
     /// `nu_ST` per face.
@@ -814,6 +816,7 @@ impl RotationHook {
                 key,
                 am_nu_omega: out.am_nu_omega.clone(),
                 am_nu_j: out.am_nu_j.clone(),
+                d_es: out.d_es.clone(),
                 d_st: out.d_st.clone(),
                 nu_st: out.nu_st.clone(),
             });
