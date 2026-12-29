@@ -118,6 +118,9 @@ pub struct DiffusionCall {
     /// MESA's `eps_WD_sedimentation` per cell (erg g^-1 s^-1; empty
     /// without sedimentation heating or when the call was skipped).
     pub eps_wd_sedimentation: Vec<f64>,
+    /// `e E / (amu g)` at `m = 0.5 Msun`, when `0.5 Msun` falls inside the
+    /// diffused region.
+    pub core_e_over_amu_g: Option<f64>,
 }
 
 impl DiffusionCall {
@@ -317,6 +320,7 @@ pub fn diffuse<M: MathPolicy>(
             eos_s: 0.0,
             wall_s: t_call.elapsed().as_secs_f64(),
             eps_wd_sedimentation: Vec::new(),
+            core_e_over_amu_g: None,
         });
     }
     let nz = state.n_zones();
@@ -593,6 +597,16 @@ pub fn diffuse<M: MathPolicy>(
             xa[k * ns + j] /= sum;
         }
     }
+    let core_e_over_amu_g = (0..m_face.len())
+        .find(|&k| m_face[k] < 0.5 * M_SUN)
+        .filter(|&k| k > lo && k <= hi)
+        .and_then(|k| {
+            let c = k - lo;
+            face_field::<M, Paquette<M>>(&col, &x, &ctl, &Paquette::new(), c)
+                .ok()
+                .flatten()
+                .map(|f| e_over_amu_g(f.e_field, col.grav[c]))
+        });
     if crate::diag::enabled() {
         crate::diag::set(
             "diffusion_field",
@@ -634,6 +648,7 @@ pub fn diffuse<M: MathPolicy>(
         eos_s,
         wall_s: t_call.elapsed().as_secs_f64(),
         eps_wd_sedimentation,
+        core_e_over_amu_g,
     })
 }
 

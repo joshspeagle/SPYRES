@@ -223,6 +223,22 @@ pub struct StartView<'a> {
     pub report: &'a Report<'a>,
 }
 
+/// Optional end-of-run diagnostic arrays computed only once when
+/// `after_evolve` runs (zero per-step overhead on non-hooked runs).
+#[derive(Debug, Clone, Default)]
+pub struct EndDiags {
+    /// Eddington-Sweet diffusion coefficient `D_ES` per face (cm^2 s^-1).
+    pub d_es: Option<Vec<f64>>,
+    /// Spruit-Tayler diffusion coefficient `D_ST` per face (cm^2 s^-1).
+    pub d_st: Option<Vec<f64>>,
+    /// Spruit-Tayler viscosity `nu_ST` per face (cm^2 s^-1).
+    pub nu_st: Option<Vec<f64>>,
+    /// End-of-run mixing classification per cell (`mixing_type`).
+    pub mixing_type: Option<Vec<crate::mlt::MixClass>>,
+    /// End-of-run `e E / (amu g)` at `m = 0.5 Msun` from element diffusion.
+    pub core_e_over_amu_g: Option<f64>,
+}
+
 /// What [`StarHooks::after_evolve`] sees: the last state of the run and
 /// why the run stopped.
 #[derive(Debug, Clone, Copy)]
@@ -240,6 +256,9 @@ pub struct EndView<'a> {
     /// End-of-run `brunt_N2_composition_term` (`s^-2`, surface first), when
     /// available (non-relax runs where the EOS evaluation succeeded).
     pub brunt_n2_comp: Option<&'a [f64]>,
+    /// Optional end-of-run diagnostics (rotation mixing, `mixing_type`,
+    /// diffusion core `eE/(amu g)`).
+    pub end_diags: Option<&'a EndDiags>,
 }
 
 /// What [`StarHooks::after_evolve`] reports: the values upstream writes

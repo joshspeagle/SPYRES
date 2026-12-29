@@ -3553,6 +3553,15 @@ struct MeshHandles {
     j_ledger: Option<crate::rotation::JLedger>,
     /// Shared runtime toggle for element diffusion (`StepEdit::diffusion_enabled`).
     diffusion_enabled: Option<Arc<AtomicBool>>,
+    /// End-of-run `mixing_type` snapshot (`None` on non-hooked runs).
+    end_classes: Option<Arc<std::sync::Mutex<Vec<crate::mlt::MixClass>>>>,
+    /// Rotation mixing products (`D_ES`, `D_ST`, `nu_ST`) when rotating.
+    rot_products: Option<
+        Arc<std::sync::Mutex<Option<crate::rotation_hook::RotationProducts>>>,
+    >,
+    /// Last accepted step's `e E / (amu g)` at `m = 0.5 Msun` when diffusion
+    /// is enabled.
+    diffusion_core_field: Option<Arc<std::sync::Mutex<Option<f64>>>>,
 }
 
 /// The star's engine from `start`, the handles it shares with [`evolve`],
@@ -3571,6 +3580,7 @@ fn star_engine(
     start: State,
     hook_rules: &HookRules,
     relax: bool,
+    track_end_classes: bool,
 ) -> Result<
     (
         StarEngine,
@@ -3736,6 +3746,21 @@ fn star_engine(
             }
         }
     }
+    let rot_products = comps
+        .transport
+        .rotation_hook
+        .as_ref()
+        .map(|h| Arc::clone(&h.products));
+    let end_classes = track_end_classes.then(|| {
+        let slot = Arc::new(std::sync::Mutex::new(Vec::new()));
+        comps.transport.mixing.end_classes = Some(Arc::clone(&slot));
+        slot
+    });
+    let diffusion_core_field = comps
+        .transport
+        .diffusion
+        .as_ref()
+        .map(|d| Arc::clone(&d.last_core_e_over_amu_g));
     let handles = MeshHandles {
         generation: Arc::clone(&comps.mesh.generation),
         plan: cfg.remesh.then(|| Arc::clone(&comps.mesh.plan_inputs)),
@@ -3754,6 +3779,9 @@ fn star_engine(
             .diffusion
             .as_ref()
             .map(|d| Arc::clone(&d.enabled)),
+        end_classes,
+        rot_products,
+        diffusion_core_field,
     };
     let settings = cfg.engine_settings(species)?;
     let budgeted = settings
@@ -4172,7 +4200,7 @@ pub(crate) fn evolve_core(
             .map_err(StarError::Hook)?;
     }
     let (mut engine, mut mesh, mut budgeted) =
-        star_engine(cfg, &micro, start, &hook_rules, relax)?;
+        star_engine(cfg, &micro, start, &hook_rules, relax, hooks.is_some())?;
     if let Some(enabled) = startup_diff {
         match &mesh.diffusion_enabled {
             Some(flag) => flag.store(enabled, Ordering::Relaxed),
@@ -5077,6 +5105,7 @@ pub(crate) fn evolve_core(
                 new_state,
                 &hook_rules,
                 relax,
+                mesh.end_classes.is_some(),
             )?;
             engine = new_engine;
             carry_components(&mut engine, &snap)?;
@@ -5127,12 +5156,35 @@ pub(crate) fn evolve_core(
                 &[],
                 cfg.report,
             );
+            let mut diags = crate::hooks::EndDiags::default();
+            if let Some(rp) = &mesh.rot_products {
+                if let Ok(guard) = rp.lock() {
+                    if let Some(p) = guard.as_ref() {
+                        diags.d_es = Some(p.d_es.clone());
+                        diags.d_st = Some(p.d_st.clone());
+                        diags.nu_st = Some(p.nu_st.clone());
+                    }
+                }
+            }
+            if let Some(ec) = &mesh.end_classes {
+                if let Ok(guard) = ec.lock() {
+                    if !guard.is_empty() {
+                        diags.mixing_type = Some(guard.clone());
+                    }
+                }
+            }
+            if let Some(dc) = &mesh.diffusion_core_field {
+                if let Ok(guard) = dc.lock() {
+                    diags.core_e_over_amu_g = *guard;
+                }
+            }
             h.after_evolve(&crate::hooks::EndView {
                 state: engine.state(),
                 species: &micro.net.species,
                 report: &report,
                 stop: &stop,
                 brunt_n2_comp: brunt_n2_comp.as_deref(),
+                end_diags: Some(&diags),
             })
             .map_err(StarError::Hook)?
         }
