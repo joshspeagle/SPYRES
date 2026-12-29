@@ -43,12 +43,14 @@ impl ReceiptValue {
         let t = raw.trim();
         if t.eq_ignore_ascii_case(".true.")
             || t.eq_ignore_ascii_case(".t.")
+            || t.eq_ignore_ascii_case("true")
             || t.eq_ignore_ascii_case("t")
         {
             return Self::Bool(true);
         }
         if t.eq_ignore_ascii_case(".false.")
             || t.eq_ignore_ascii_case(".f.")
+            || t.eq_ignore_ascii_case("false")
             || t.eq_ignore_ascii_case("f")
         {
             return Self::Bool(false);
@@ -597,10 +599,11 @@ impl ReceiptHandle {
         }
     }
 
-    /// Creates an independent handle for a relax run, cloning expectations,
-    /// accepted finding IDs, and `live_dangerously` while leaving `self`
-    /// completely untouched (empty claims, overrides, warnings, and
-    /// `checked = false`).
+    /// Creates an independent handle for a relax run, leaving `self`
+    /// untouched. The fork starts with the expectations, accepted finding
+    /// identifiers, `live_dangerously` and the recorded overrides of `self`,
+    /// since the relax runs on settings those overrides already changed; its
+    /// claims and warnings are empty and `checked` is `false`.
     #[must_use]
     pub fn fork_for_relax(&self) -> Self {
         let src = self.book.lock().unwrap_or_else(PoisonError::into_inner);
@@ -615,6 +618,7 @@ impl ReceiptHandle {
         let mut book = ReceiptBook::new(src.expectations.clone());
         book.accepted_ids.clone_from(&src.accepted_ids);
         book.live_dangerously = src.live_dangerously;
+        book.overrides.clone_from(&src.overrides);
         Self {
             book: Arc::new(Mutex::new(book)),
             fast: Arc::new(FastStepChecks {

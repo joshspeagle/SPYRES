@@ -697,6 +697,13 @@ impl JLedger {
             .lock()
             .map_or(f64::NAN, |mut g| std::mem::replace(&mut g.1, 0.0))
     }
+
+    /// Restores the last accepted step's loss after a step-level retry.
+    pub fn restore_step(&self, lost: f64) {
+        if let Ok(mut g) = self.0.lock() {
+            g.1 = lost;
+        }
+    }
 }
 
 /// `s% adjust_J_q` of the current try, which `adjust_J_lost` writes in the

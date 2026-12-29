@@ -964,3 +964,480 @@ fn receipts_negative_truly_dropped_settings_still_stop_run() {
     assert!(err_mc.contains(FINDING_NOT_TAKEN), "{err_mc}");
     assert!(err_mc.contains("mass_change"), "{err_mc}");
 }
+
+#[test]
+fn receipts_batch2_core_choice_settings_taken_waiting_and_negative_drop() {
+    use spyres_next_num::Exact;
+    use spyres_next_star::consts::YEAR;
+    use spyres_next_star::mlt::{
+        Criterion, LedouxMlt, Semiconvection, ThermohalineOption,
+    };
+    use spyres_next_star::receipts::Claim;
+    use spyres_next_star::recipe::{EosComponents, SkyeSolidMixingRule};
+    use spyres_next_star::run::evolve;
+    use spyres_next_star::surface::{Surface, TTau, TTauOpacity, TTauRelation};
+    use spyres_next_star::StarConfig;
+    use spyres_next_toy::model::zams_model;
+    use spyres_next_toy::recipe::ToyConfig;
+
+    let start = || {
+        let toy = ToyConfig::baseline(1.5).with_resolution(2.0, 1.0);
+        let mut s = zams_model::<Exact>(&toy).expect("toy model").state;
+        s.dt = 1.0e3 * YEAR;
+        s
+    };
+
+    // Active run covering net_and_extend, other_option_scheme, atm (T_tau),
+    // and eos choice receipts together.
+    let mut cfg = StarConfig::new("basic.net", 0.02, 1.89);
+    cfg.conv.criterion = Criterion::Ledoux(LedouxMlt {
+        alpha_semiconvection: 0.1,
+        semiconvection: Semiconvection::Langer85,
+        thermohaline_coeff: 2.0,
+        thermohaline: ThermohalineOption::Kippenhahn,
+        remove_small_d_limit: 1e-6,
+    });
+    cfg.surface = Surface::TTau(TTau {
+        relation: TTauRelation::Eddington,
+        opacity: TTauOpacity::Fixed,
+        tau_base: TTauRelation::Eddington.tau_base(),
+        pextra_factor: 1.0,
+        tau_factor: 1.0,
+        surface_no_mixing: false,
+    });
+    cfg.eos_components = EosComponents {
+        skye: true,
+        free_eos: true,
+        opal_scvh: true,
+    };
+    cfg.skye_solid_mixing_rule = SkyeSolidMixingRule::Pc;
+
+    let rc = ReceiptHandle::new(vec![
+        Expectation {
+            group: "star_job",
+            name: "change_initial_net".to_owned(),
+            value: ReceiptValue::Present,
+            source: "inlist:10".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "controls",
+            name: "semiconvection_option".to_owned(),
+            value: ReceiptValue::Str("Langer_85".to_owned()),
+            source: "inlist:20".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "controls",
+            name: "thermohaline_option".to_owned(),
+            value: ReceiptValue::Str("Kippenhahn".to_owned()),
+            source: "inlist:21".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "controls",
+            name: "phase_separation_option".to_owned(),
+            value: ReceiptValue::Str("CO".to_owned()),
+            source: "inlist:22".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "controls",
+            name: "atm_option".to_owned(),
+            value: ReceiptValue::Str("T_tau".to_owned()),
+            source: "inlist:30".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "controls",
+            name: "atm_t_tau_relation".to_owned(),
+            value: ReceiptValue::Str("Eddington".to_owned()),
+            source: "inlist:31".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "controls",
+            name: "atm_t_tau_opacity".to_owned(),
+            value: ReceiptValue::Str("fixed".to_owned()),
+            source: "inlist:32".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "controls",
+            name: "atm_table".to_owned(),
+            value: ReceiptValue::Str("photosphere".to_owned()),
+            source: "inlist:33".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "controls",
+            name: "atm_off_table_option".to_owned(),
+            value: ReceiptValue::Str("T_tau".to_owned()),
+            source: "inlist:34".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "eos",
+            name: "use_freeeos".to_owned(),
+            value: ReceiptValue::Bool(true),
+            source: "inlist:40".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "eos",
+            name: "use_skye".to_owned(),
+            value: ReceiptValue::Bool(true),
+            source: "inlist:41".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "eos",
+            name: "use_pc".to_owned(),
+            value: ReceiptValue::Bool(false),
+            source: "inlist:42".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "eos",
+            name: "use_opal_scvh".to_owned(),
+            value: ReceiptValue::Bool(true),
+            source: "inlist:43".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "eos",
+            name: "skye_solid_mixing_rule".to_owned(),
+            value: ReceiptValue::Str("PC".to_owned()),
+            source: "inlist:44".to_owned(),
+            waiting_on: None,
+        },
+    ]);
+    cfg.receipts = Some(rc.clone());
+
+    evolve::<Exact>(&cfg, start(), 0.0, 1, |_, _, _| {})
+        .expect("all 14 batch-2 receipts must pass");
+    assert!(rc.is_checked());
+    // Active entries are Taken; inactive entries wait honestly.
+    assert!(matches!(
+        rc.claim("atm_option"),
+        Some(Claim::Taken {
+            value: ReceiptValue::Str(ref s),
+            ..
+        }) if s == "t_tau"
+    ));
+    assert!(matches!(rc.claim("atm_table"), Some(Claim::Waiting { .. })));
+    assert!(matches!(
+        rc.claim("atm_off_table_option"),
+        Some(Claim::Waiting { .. })
+    ));
+    assert!(matches!(
+        rc.claim("phase_separation_option"),
+        Some(Claim::Waiting { .. })
+    ));
+    assert!(matches!(
+        rc.claim("semiconvection_option"),
+        Some(Claim::Taken {
+            value: ReceiptValue::Str(ref s),
+            ..
+        }) if s == "langer_85"
+    ));
+    assert!(matches!(
+        rc.claim("skye_solid_mixing_rule"),
+        Some(Claim::Taken {
+            value: ReceiptValue::Str(ref s),
+            ..
+        }) if s == "pc"
+    ));
+
+    // Negative drop 1: atm_option dropped from 'T_tau' to default Surface::Grey.
+    let mut cfg_atm_drop = StarConfig::new("basic.net", 0.02, 1.89);
+    cfg_atm_drop.surface = Surface::Grey;
+    cfg_atm_drop.receipts = Some(ReceiptHandle::new(vec![Expectation {
+        group: "controls",
+        name: "atm_option".to_owned(),
+        value: ReceiptValue::Str("T_tau".to_owned()),
+        source: "inlist:30".to_owned(),
+        waiting_on: None,
+    }]));
+    let err_atm = format!(
+        "{:?}",
+        evolve::<Exact>(&cfg_atm_drop, start(), 0.0, 1, |_, _, _| {})
+            .expect_err("dropped atm_option must stop run")
+    );
+    assert!(err_atm.contains(FINDING_MISMATCH), "{err_atm}");
+    assert!(err_atm.contains("atm_option"), "{err_atm}");
+
+    // Negative drop 2: eos:use_skye dropped from false to default true.
+    let mut cfg_skye_drop = StarConfig::new("basic.net", 0.02, 1.89);
+    cfg_skye_drop.receipts = Some(ReceiptHandle::new(vec![Expectation {
+        group: "eos",
+        name: "use_skye".to_owned(),
+        value: ReceiptValue::Bool(false),
+        source: "inlist:41".to_owned(),
+        waiting_on: None,
+    }]));
+    let err_skye = format!(
+        "{:?}",
+        evolve::<Exact>(&cfg_skye_drop, start(), 0.0, 1, |_, _, _| {})
+            .expect_err("dropped eos:use_skye must stop run")
+    );
+    assert!(err_skye.contains(FINDING_MISMATCH), "{err_skye}");
+    assert!(err_skye.contains("use_skye"), "{err_skye}");
+
+    // Negative drop 3: semiconvection_option dropped to default GradTIsGradr.
+    let mut cfg_sc_drop = StarConfig::new("basic.net", 0.02, 1.89);
+    cfg_sc_drop.conv.criterion = Criterion::Ledoux(LedouxMlt {
+        alpha_semiconvection: 0.1,
+        semiconvection: Semiconvection::GradTIsGradr,
+        thermohaline_coeff: 0.0,
+        thermohaline: ThermohalineOption::Kippenhahn,
+        remove_small_d_limit: 1e-6,
+    });
+    cfg_sc_drop.receipts = Some(ReceiptHandle::new(vec![Expectation {
+        group: "controls",
+        name: "semiconvection_option".to_owned(),
+        value: ReceiptValue::Str("Langer_85".to_owned()),
+        source: "inlist:20".to_owned(),
+        waiting_on: None,
+    }]));
+    let err_sc = format!(
+        "{:?}",
+        evolve::<Exact>(&cfg_sc_drop, start(), 0.0, 1, |_, _, _| {})
+            .expect_err("dropped semiconvection_option must stop run")
+    );
+    assert!(err_sc.contains(FINDING_MISMATCH), "{err_sc}");
+    assert!(err_sc.contains("semiconvection_option"), "{err_sc}");
+}
+
+#[test]
+fn receipts_batch3_kap_flags_tau_z_and_negative_mismatch() {
+    use spyres_next_num::Exact;
+    use spyres_next_star::consts::YEAR;
+    use spyres_next_star::glitches::MinDMix;
+    use spyres_next_star::init_mod::{
+        apply_start_overrides_with_receipts, LoadedModel, ModHeader,
+        StartOverrides,
+    };
+    use spyres_next_star::receipts::Claim;
+    use spyres_next_star::run::evolve;
+    use spyres_next_star::surface::{Surface, TTau, TTauOpacity, TTauRelation};
+    use spyres_next_star::StarConfig;
+    use spyres_next_toy::model::zams_model;
+    use spyres_next_toy::recipe::ToyConfig;
+
+    let toy = ToyConfig::baseline(1.5).with_resolution(2.0, 1.0);
+    let mut start = zams_model::<Exact>(&toy).expect("toy model").state;
+    start.dt = 1.0e3 * YEAR;
+
+    let exps = vec![
+        Expectation {
+            group: "kap",
+            name: "kap_file_prefix".to_owned(),
+            value: ReceiptValue::Str("gs98".to_owned()),
+            source: "inlist:10".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "kap",
+            name: "kap_lowt_prefix".to_owned(),
+            value: ReceiptValue::Str("lowt_fa05_gs98".to_owned()),
+            source: "inlist:11".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "kap",
+            name: "kap_co_prefix".to_owned(),
+            value: ReceiptValue::Str("gs98_co".to_owned()),
+            source: "inlist:12".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "kap",
+            name: "use_type2_opacities".to_owned(),
+            value: ReceiptValue::Bool(true),
+            source: "inlist:13".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "kap",
+            name: "use_zbase_for_type1".to_owned(),
+            value: ReceiptValue::Bool(true),
+            source: "inlist:14".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "controls",
+            name: "set_min_d_mix".to_owned(),
+            value: ReceiptValue::Bool(true),
+            source: "inlist:15".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "star_job",
+            name: "set_tau_factor".to_owned(),
+            value: ReceiptValue::Present,
+            source: "inlist:16".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "star_job",
+            name: "set_to_this_tau_factor".to_owned(),
+            value: ReceiptValue::Float(1.5),
+            source: "inlist:17".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "star_job",
+            name: "change_v_flag".to_owned(),
+            value: ReceiptValue::Present,
+            source: "inlist:18".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "star_job",
+            name: "new_v_flag".to_owned(),
+            value: ReceiptValue::Bool(true),
+            source: "inlist:19".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "star_job",
+            name: "change_initial_z".to_owned(),
+            value: ReceiptValue::Present,
+            source: "inlist:20".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "star_job",
+            name: "new_z".to_owned(),
+            value: ReceiptValue::Float(0.014),
+            source: "inlist:21".to_owned(),
+            waiting_on: None,
+        },
+    ];
+    let rc = ReceiptHandle::new(exps);
+    let mut loaded = LoadedModel {
+        state: start.clone(),
+        header: ModHeader {
+            initial_z: 0.014,
+            ..ModHeader::default()
+        },
+        has_mlt_vc: false,
+        cumulative_energy_error: 0.0,
+        num_retries: 0,
+        dt_next: None,
+        prev_dt: None,
+        prev_mass_g: None,
+        prev_n_shells: None,
+    };
+    let ov = StartOverrides {
+        new_z: Some(0.014),
+        ..StartOverrides::default()
+    };
+    apply_start_overrides_with_receipts(&mut loaded, &ov, Some(&rc));
+
+    let mut cfg = StarConfig::new("basic.net", 0.02, 1.89);
+    cfg.min_d_mix = Some(MinDMix::default());
+    cfg.v_flag = Some(true);
+    cfg.surface = Surface::TTau(TTau {
+        relation: TTauRelation::Eddington,
+        opacity: TTauOpacity::Fixed,
+        tau_base: 2.0 / 3.0,
+        pextra_factor: 1.0,
+        tau_factor: 1.5,
+        surface_no_mixing: false,
+    });
+    cfg.receipts = Some(rc.clone());
+    evolve::<Exact>(&cfg, loaded.state, 0.0, 1, |_, _, _| {})
+        .expect("batch3 receipts all match");
+    for k in [
+        "kap_file_prefix",
+        "kap_lowt_prefix",
+        "kap_co_prefix",
+        "use_type2_opacities",
+        "use_zbase_for_type1",
+        "set_min_d_mix",
+        "set_tau_factor",
+        "set_to_this_tau_factor",
+        "change_v_flag",
+        "new_v_flag",
+        "change_initial_z",
+        "new_z",
+    ] {
+        assert!(
+            matches!(rc.claim(k), Some(Claim::Taken { .. })),
+            "expected {k} Taken, got {:?}",
+            rc.claim(k)
+        );
+    }
+
+    // Negative change test: wrong kap_file_prefix stops with CFG_RECEIPT_MISMATCH.
+    let mut bad_cfg = StarConfig::new("basic.net", 0.02, 1.89);
+    bad_cfg.receipts = Some(ReceiptHandle::new(vec![Expectation {
+        group: "kap",
+        name: "kap_file_prefix".to_owned(),
+        value: ReceiptValue::Str("a09".to_owned()),
+        source: "inlist:99".to_owned(),
+        waiting_on: None,
+    }]));
+    let err = format!(
+        "{:?}",
+        evolve::<Exact>(&bad_cfg, start, 0.0, 1, |_, _, _| {})
+            .expect_err("wrong kap_file_prefix must stop with mismatch")
+    );
+    assert!(err.contains(FINDING_MISMATCH), "{err}");
+    assert!(err.contains("kap_file_prefix"), "{err}");
+}
+
+/// The pre-main-sequence relax sets its own surface (`init.f90:1126-1135`),
+/// records that as an override and hands the handle to relaxes that fork it
+/// again: the override must survive every fork, and must not reach the
+/// parent or excuse a setting that has none.
+#[test]
+fn receipts_fork_of_a_fork_keeps_overrides_and_still_stops_on_others() {
+    let at = "crates/spyres-next-star/src/prems_relax.rs";
+    let text = |s: &str| ReceiptValue::Str(s.to_owned());
+    let expect = |name: &str, value: &str| Expectation {
+        group: "controls",
+        name: name.to_owned(),
+        value: text(value),
+        source: "inlist:1".to_owned(),
+        waiting_on: None,
+    };
+    let parent = ReceiptHandle::new(vec![
+        expect("atm_option", "table"),
+        expect("atm_t_tau_opacity", "iterated"),
+    ]);
+    let pre_ms = parent.fork_for_relax();
+    pre_ms.record_override(
+        "atm_option",
+        text("table"),
+        text("T_tau"),
+        "init.f90:1126-1135",
+        at,
+    );
+    let relax = pre_ms.fork_for_relax().fork_for_relax();
+    relax.take("atm_option", text("T_tau"), "components", at);
+    relax.take("atm_t_tau_opacity", text("fixed"), "components", at);
+    let errs = relax
+        .verify_after_step1()
+        .expect_err("a change without an override must stop the run");
+    assert_eq!(errs.len(), 1, "{}", format_violations(&errs));
+    assert_eq!(errs[0].name, "atm_t_tau_opacity");
+
+    pre_ms.record_override(
+        "atm_t_tau_opacity",
+        text("iterated"),
+        text("fixed"),
+        "init.f90:1126-1135",
+        at,
+    );
+    let relax = pre_ms.fork_for_relax().fork_for_relax();
+    relax.take("atm_option", text("T_tau"), "components", at);
+    relax.take("atm_t_tau_opacity", text("fixed"), "components", at);
+    assert!(relax
+        .verify_after_step1()
+        .expect("both changes are recorded")
+        .is_some());
+    assert_eq!(parent.override_count(), 0, "the parent book is untouched");
+}

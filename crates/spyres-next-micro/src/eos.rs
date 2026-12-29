@@ -120,6 +120,19 @@ impl OracleEos {
         self.fast.as_ref()
     }
 
+    /// Whether the fast EOS tables are active for this configuration.
+    #[must_use]
+    pub fn shortcuts_active(&self) -> bool {
+        self.fast.as_ref().is_some_and(|f| f.shortcuts_active())
+    }
+
+    /// Why the fast EOS tables are disabled for this configuration, if they
+    /// are.
+    #[must_use]
+    pub fn fast_eos_off_reason(&self) -> Option<String> {
+        self.fast.as_ref().and_then(|f| f.fast_eos_off_reason())
+    }
+
     /// Whether a non-default `EosConfig` bypasses smooth `Skye` freezing.
     #[must_use]
     pub fn smooth_blur_bypassed(&self) -> bool {

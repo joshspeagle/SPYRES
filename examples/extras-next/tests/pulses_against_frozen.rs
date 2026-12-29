@@ -197,6 +197,7 @@ fn run(part: i64) -> Vec<(usize, String)> {
             row: &row,
             report: &report,
             pulse: None,
+            gyre_aux: None,
         };
         let o = match hook.finish_step(&view, false).expect("hook") {
             StepAction::Continue => None,
@@ -321,6 +322,7 @@ fn part_4_ending(x_ctrl: [f64; 4]) -> ([f64; 4], String, [f64; 4], bool) {
             species: &sp,
             report: &report,
             stop: ONE_PULSE,
+            brunt_n2_comp: None,
         })
         .expect("after_evolve")
         .expect("part 4 reports");
@@ -378,6 +380,7 @@ fn parts_other_than_4_report_nothing_at_the_end() {
                 species: &sp,
                 report: &report,
                 stop: "",
+                brunt_n2_comp: None,
             })
             .expect("after_evolve");
         assert_eq!(e, None, "part {part}");

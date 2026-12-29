@@ -4157,7 +4157,8 @@ fn the_run_record_names_the_predictive_controls_the_core_edge_replaces() {
     for n in ["predictive_mix(1)", "predictive_superad_thresh(1)"] {
         assert!(note.contains(n), "{note}");
         let l = c.report.lines.iter().find(|l| l.name == n).unwrap();
-        assert!(matches!(l.class, Class::Honoured(_)), "{l:?}");
+        assert!(matches!(l.class, Class::Replaced(_)), "{l:?}");
+        assert_eq!(l.label(), "replaced");
     }
     assert!(!note.contains("(2)"), "{note}");
     let l = c
@@ -4194,7 +4195,8 @@ fn core_edge_replaces_handles_fortran_logical_variants_and_last_value_wins() {
     let note = r.core_edge_replaces(&[0]).expect("slot 2 replaced");
     assert!(!note.contains("(1)"), "{note}");
     assert!(note.contains("predictive_mix(2)"), "{note}");
-    assert!(matches!(r.lines[2].class, Class::Honoured(_)));
+    assert!(matches!(r.lines[2].class, Class::Replaced(_)));
+    assert_eq!(r.lines[2].label(), "replaced");
     assert!(matches!(r.lines[1].class, Class::Honoured(_)));
 }
 
@@ -4207,7 +4209,7 @@ fn eos_pc_and_skye_blend_controls_reach_eos_config() {
     let header = dir.join("inlist");
     std::fs::write(
         &header,
-        "&star_job\n/\n&controls\n/\n&eos\n  logRho1_PC_limit = 3.1d0\n  logRho2_PC_limit = 2.8d0\n  use_simple_Skye_blends = .true.\n  logRho_min_for_any_Skye = 4.9d0\n  logRho_min_for_all_skye = 5.0d0\n/\n",
+        "&star_job\n/\n&controls\n/\n&eos\n  logRho1_PC_limit = 3.1d0\n  logRho2_PC_limit = 2.7d0\n  use_simple_Skye_blends = .true.\n  logRho_min_for_any_Skye = 4.9d0\n  logRho_min_for_all_skye = 5.0d0\n/\n",
     )
     .expect("write inlist");
     let mesa = spyres_utils::resolve_mesa_test_inputs_dir();
@@ -4215,7 +4217,7 @@ fn eos_pc_and_skye_blend_controls_reach_eos_config() {
         .expect("read inlist");
     let eos = case.config.eos_config();
     assert!((eos.pc.log_rho1_pc_limit - 3.1).abs() <= 1e-15);
-    assert!((eos.pc.log_rho2_pc_limit - 2.8).abs() <= 1e-15);
+    assert!((eos.pc.log_rho2_pc_limit - 2.7).abs() <= 1e-15);
     assert!(eos.skye.use_simple_skye_blends);
     assert!((eos.skye.log_rho_min_for_any_skye - 4.9).abs() <= 1e-15);
     assert!((eos.skye.log_rho_min_for_all_skye - 5.0).abs() <= 1e-15);
@@ -4269,4 +4271,49 @@ fn unset_eos_blend_controls_leave_the_default_eos_config_bit_for_bit() {
         f64::from(2.4_f32).to_bits()
     );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn default_eos_blends_keep_eos_config_at_default() {
+    let dir = std::env::temp_dir().join(format!(
+        "spyres-intake-eos-blends-default-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("create temp dir");
+    let header = dir.join("inlist");
+    std::fs::write(&header, "&star_job\n/\n&controls\n/\n&eos\n/\n")
+        .expect("write inlist");
+    let mesa = spyres_utils::resolve_mesa_test_inputs_dir();
+    let case = spyres_next_lab::intake::CaseConfig::read(&header, &mesa)
+        .expect("read inlist");
+    assert_eq!(case.config.eos_blends, Default::default());
+    assert_eq!(
+        case.config.eos_config(),
+        spyres_next_star::recipe::StarConfig::new("basic.net", 0.02, 1.8)
+            .eos_config()
+    );
+    let fast =
+        spyres_next_eos::FastEos::with_config(vec![], case.config.eos_config())
+            .expect("FastEos::with_config");
+    assert!(
+        fast.shortcuts_active(),
+        "default case must keep fast EOS tables active"
+    );
+    assert!(!fast.smooth_blur_bypassed());
+    assert_eq!(fast.fast_eos_off_reason(), None);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn explicit_f64_skye_default_explains_single_precision_fast_eos_bypass() {
+    let mut cfg =
+        spyres_next_star::recipe::StarConfig::new("basic.net", 0.02, 1.8)
+            .eos_config();
+    cfg.skye.log_rho_min_for_any_skye = 2.3_f64;
+    let reason = spyres_next_eos::fast::fast_eos_off_reason(&cfg)
+        .expect("2.3_f64 differs from f64::from(2.3_f32)");
+    assert!(reason.contains("logRho_min_for_any_Skye"), "{reason}");
+    assert!(reason.contains("single-precision"), "{reason}");
+    assert!(reason.contains("~1e-8 difference"), "{reason}");
 }
