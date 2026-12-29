@@ -81,6 +81,8 @@ static CORE_EDGE: std::sync::atomic::AtomicUsize =
     std::sync::atomic::AtomicUsize::new(usize::MAX);
 static EXCLUDE: std::sync::atomic::AtomicUsize =
     std::sync::atomic::AtomicUsize::new(0);
+static EDGE_PROBE: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 /// Diagnostic only: leave cells within `half_width` of the convective-core
 /// edge out of the time and burn estimates (`0`: off).
@@ -88,9 +90,27 @@ pub fn set_edge_exclusion(half_width: usize) {
     EXCLUDE.store(half_width, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// Diagnostic only: record `D(b)` (`excess` over `edge +- 10`, zero count, and
+/// fixed-structure slope `k0`) from `edge.rs` (`STAR_EDGE_PROBE=1`).
+pub fn set_edge_probe(on: bool) {
+    EDGE_PROBE.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether `STAR_EDGE_PROBE` is enabled.
+#[must_use]
+pub fn edge_probe() -> bool {
+    EDGE_PROBE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Records the innermost radiative face (the convective-core edge).
 pub fn set_core_edge(face: usize) {
     CORE_EDGE.store(face, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Returns the recorded convective-core edge face (`usize::MAX` if unset).
+#[must_use]
+pub fn core_edge() -> usize {
+    CORE_EDGE.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Whether cell `k` is excluded from the estimates.
@@ -100,4 +120,3 @@ pub fn excluded(k: usize) -> bool {
     let e = CORE_EDGE.load(std::sync::atomic::Ordering::Relaxed);
     w > 0 && e != usize::MAX && k + w >= e && k <= e + w
 }
-

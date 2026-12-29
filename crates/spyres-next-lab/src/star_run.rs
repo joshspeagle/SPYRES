@@ -1106,6 +1106,9 @@ fn apply_env(
             None => {}
         }
     }
+    if flag("STAR_EDGE_PROBE", false)? {
+        spyres_next_star::diag::set_edge_probe(true);
+    }
     // `STAR_EDGE_DQ=<dq>` (lab, `#2222`): refine mixing boundaries to cells
     // of this fraction of the star's mass (`MeshControls::boundary_dq`).
     if let Some(d) = num("STAR_EDGE_DQ")? {
@@ -3876,6 +3879,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_MISMATCH_GATE", Form::Real),
     ("STAR_DT_HISTORY", Form::Text),
     ("STAR_EDGE_DQ", Form::Real),
+    ("STAR_EDGE_PROBE", Form::Flag),
     ("STAR_ENERGY", Form::Flag),
     ("STAR_E_START", Form::Words(&["trial", "held"])),
     ("STAR_ACCRETE_EPS_GRAV", Form::Flag),

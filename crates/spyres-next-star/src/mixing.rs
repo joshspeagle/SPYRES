@@ -1101,15 +1101,20 @@ impl ConvectiveMixing {
                                 message: format!("core_edge: {msg}"),
                             }
                         }
-                        // A shorter step may cure it: a failed try.
+                        // Radiative faces with excess > 0 are now crossed
+                        // in `edge.rs`; keep explicit invalid errors fatal.
                         crate::edge::EdgeError::NotConnected {
-                            face, ..
-                        } => EngineError::Solve(SolveError::Micro(
-                            MicroError::OutOfDomain {
-                                provider: "core edge, border not connected",
-                                zone: face,
-                            },
-                        )),
+                            face,
+                            detail,
+                        } => {
+                            crate::diag::set("edge_crossed_radiative", detail);
+                            EngineError::Solve(SolveError::Micro(
+                                MicroError::OutOfDomain {
+                                    provider: "core edge, border not connected",
+                                    zone: face,
+                                },
+                            ))
+                        }
                     })?
                 } else {
                     None
