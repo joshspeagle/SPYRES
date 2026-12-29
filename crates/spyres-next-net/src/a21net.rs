@@ -343,6 +343,12 @@ impl<'g> A21Net<'g> {
         self.fl87 = on;
     }
 
+    /// Screening mode evaluated by this network's compiled screening plan.
+    #[must_use]
+    pub const fn screening_mode(&self) -> spyres_rates::ScreeningMode {
+        self.plan.screening_mode()
+    }
+
     /// Takes (`true`, the default) or leaves out the bit-identical
     /// shortcuts of #2228; `false` only for the oracle tests that show
     /// they change no output bit.

@@ -18,10 +18,11 @@ fn run_case_cli(
         }));
     let src_dir = mesa_dir.join("star/test_suite").join(case);
     let header = src_dir.join(header_name);
-    if !header.is_file() {
-        eprintln!("skipping {case} CLI smoke: missing {}", header.display());
-        return;
-    }
+    assert!(
+        header.is_file(),
+        "missing {case} CLI smoke input {}",
+        header.display()
+    );
     let tmp = std::env::temp_dir()
         .join(format!("spyres-ns-cgrav-{case}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&tmp);

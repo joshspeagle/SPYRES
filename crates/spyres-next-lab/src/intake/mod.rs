@@ -1709,10 +1709,21 @@ impl CaseConfig {
     ) -> Result<(), ConfigError> {
         for o in other {
             let class = other_class(o)?;
-            if let Some(l) = self.report.lines.iter_mut().find(|l| {
-                l.group == "controls" && l.name == o.name && l.value == ".true."
-            }) {
-                l.class = class;
+            if let Some(l) = self
+                .report
+                .lines
+                .iter_mut()
+                .find(|l| l.group == "controls" && l.name == o.name)
+            {
+                if l.value.eq_ignore_ascii_case(".true.") {
+                    l.class = class;
+                } else if let OwnedOtherUse::Hook(m) = &o.usage {
+                    l.class = Class::InertByCase(format!(
+                        "declared hook {m} is attached, but {} is {} in this \
+                         part (hook not invoked; not claimed .true.)",
+                        o.name, l.value
+                    ));
+                }
             }
         }
         Ok(())
@@ -1866,6 +1877,49 @@ fn limit_lines(
                     why: e.to_string(),
                 },
             });
+        }
+    }
+}
+
+#[cfg(test)]
+mod other_hook_receipt_tests {
+    use super::*;
+
+    #[test]
+    fn attached_hook_with_false_flag_notes_mismatch_instead_of_claiming_true() {
+        let mut cfg = CaseConfig {
+            config: StarConfig::new("basic.net", 0.02, 1.89),
+            stops: CaseStops::default(),
+            report: Report {
+                header: PathBuf::from("inlist"),
+                lines: vec![Line {
+                    group: "controls",
+                    name: "use_other_cgrav".to_owned(),
+                    value: ".false.".to_owned(),
+                    source: "inlist".to_owned(),
+                    class: Class::Inert("off at default"),
+                }],
+                allowed: Vec::new(),
+                absent: Vec::new(),
+                replacements: Vec::new(),
+                warnings: Vec::new(),
+                live_dangerously: false,
+            },
+            start_model: None,
+        };
+        let decl = OwnedOtherDecl {
+            name: "use_other_cgrav".to_owned(),
+            reads: "test".to_owned(),
+            usage: OwnedOtherUse::Hook("cgrav".to_owned()),
+        };
+        cfg.apply_other_hooks(&[decl]).expect("apply other hooks");
+        match &cfg.report.lines[0].class {
+            Class::InertByCase(msg) => {
+                assert!(msg.contains("attached"), "{msg}");
+                assert!(msg.contains(".false."), "{msg}");
+                assert!(msg.contains("not claimed .true."), "{msg}");
+            }
+            other => panic!("expected InertByCase note, got {other:?}"),
         }
     }
 }

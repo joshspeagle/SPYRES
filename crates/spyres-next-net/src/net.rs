@@ -1010,6 +1010,12 @@ impl<'g> CompiledNet<'g> {
     pub fn pair_consts(&self) -> &[PairConst] {
         self.plan.pairs()
     }
+
+    /// Screening mode evaluated by this network's compiled screening plan.
+    #[must_use]
+    pub const fn screening_mode(&self) -> spyres_rates::ScreeningMode {
+        self.plan.screening_mode()
+    }
 }
 
 /// `y^c / c!` of species `a` and its derivative, as the paired kernels form
