@@ -2025,6 +2025,18 @@ impl StarConfig {
         // convective boundary locations.
         let need_eps_nuc_limit =
             self.mesa_limits && !self.mesa_controls.dlog_eps_nuc_off();
+        if let Some(rc) = &self.receipts {
+            if self.mesa_limits {
+                rc.take(
+                    "relax_hard_limits_after_retry",
+                    crate::receipts::ReceiptValue::Bool(
+                        self.mesa_controls.relax_hard_limits_after_retry,
+                    ),
+                    "StarConfig::components",
+                    "crates/spyres-next-star/src/recipe.rs:1958",
+                );
+            }
+        }
         // The mixing's convective boundaries feed the remesher's
         // `convective_bdy` mesh function and `check_dlog_eps_nuc_change`.
         let conv_bdys = ((self.remesh && self.mesh_conv_bdy.is_some())
@@ -2163,6 +2175,12 @@ impl StarConfig {
                         rc.take(
                             "set_tau_factor",
                             ReceiptValue::Present,
+                            "StarConfig::components",
+                            at,
+                        );
+                        rc.take(
+                            "set_initial_tau_factor",
+                            ReceiptValue::Bool(true),
                             "StarConfig::components",
                             at,
                         );
@@ -2526,6 +2544,12 @@ impl StarConfig {
                             at,
                         );
                         rc.take(
+                            "overshoot_zone_type",
+                            ReceiptValue::Present,
+                            "StarConfig::components",
+                            at,
+                        );
+                        rc.take(
                             "overshoot_f",
                             ReceiptValue::Present,
                             "StarConfig::components",
@@ -2539,6 +2563,12 @@ impl StarConfig {
                             "StarConfig::components",
                             at,
                         );
+                        rc.take(
+                            "predictive_zone_type",
+                            ReceiptValue::Present,
+                            "StarConfig::components",
+                            at,
+                        );
                     }
                     rc.take(
                         "do_conv_premix",
@@ -2546,6 +2576,139 @@ impl StarConfig {
                         "StarConfig::components",
                         at,
                     );
+                    if let Some(pm) = self.premix {
+                        rc.take(
+                            "do_premix_heating",
+                            ReceiptValue::Bool(pm.heating),
+                            "StarConfig::components",
+                            at,
+                        );
+                    } else {
+                        rc.wait(
+                            "do_premix_heating",
+                            "do_conv_premix is on",
+                            "StarConfig::components",
+                            at,
+                        );
+                    }
+                    rc.take(
+                        "do_phase_separation",
+                        ReceiptValue::Bool(self.phase_separation.is_some()),
+                        "StarConfig::components",
+                        at,
+                    );
+                    if let Some(ps) = self.phase_separation {
+                        rc.take(
+                            "do_phase_separation_heating",
+                            ReceiptValue::Bool(ps.heating),
+                            "StarConfig::components",
+                            at,
+                        );
+                    } else {
+                        rc.wait(
+                            "do_phase_separation_heating",
+                            "do_phase_separation is on",
+                            "StarConfig::components",
+                            at,
+                        );
+                    }
+                    rc.take(
+                        "do_starspots",
+                        ReceiptValue::Bool(self.do_starspots),
+                        "StarConfig::components",
+                        at,
+                    );
+                    rc.take(
+                        "use_superad_reduction",
+                        ReceiptValue::Bool(false),
+                        "StarConfig::components",
+                        at,
+                    );
+                    rc.take(
+                        "use_time_centered_eps_grav",
+                        ReceiptValue::Bool(self.time_centered_local_work),
+                        "StarConfig::components",
+                        at,
+                    );
+                    rc.take(
+                        "include_composition_in_eps_grav",
+                        ReceiptValue::Bool(
+                            self.start_energy == StartEnergy::Held,
+                        ),
+                        "StarConfig::components",
+                        at,
+                    );
+                    rc.take(
+                        "remove_mixing_glitches",
+                        ReceiptValue::Bool(self.glitches.is_some()),
+                        "StarConfig::components",
+                        at,
+                    );
+                    if let Some(g) = self.glitches {
+                        rc.take(
+                            "remove_embedded_semiconvection",
+                            ReceiptValue::Bool(
+                                g.remove_embedded_semiconvection,
+                            ),
+                            "StarConfig::components",
+                            at,
+                        );
+                    } else {
+                        rc.wait(
+                            "remove_embedded_semiconvection",
+                            "remove_mixing_glitches is on",
+                            "StarConfig::components",
+                            at,
+                        );
+                    }
+                    rc.take(
+                        "use_dprad_dm_form_of_t_gradient_eqn",
+                        ReceiptValue::Bool(false),
+                        "StarConfig::components",
+                        at,
+                    );
+                    rc.take(
+                        "use_momentum_outer_bc",
+                        ReceiptValue::Bool(false),
+                        "StarConfig::components",
+                        at,
+                    );
+                    rc.take(
+                        "use_compression_outer_bc",
+                        ReceiptValue::Bool(false),
+                        "StarConfig::components",
+                        at,
+                    );
+                    rc.take(
+                        "use_fixed_vsurf_outer_bc",
+                        ReceiptValue::Bool(false),
+                        "StarConfig::components",
+                        at,
+                    );
+                    rc.take(
+                        "use_other_wind",
+                        ReceiptValue::Bool(false),
+                        "StarConfig::components",
+                        at,
+                    );
+                    if matches!(
+                        self.surface,
+                        crate::surface::Surface::Irradiated(_)
+                    ) {
+                        rc.take(
+                            "atm_irradiated_opacity",
+                            ReceiptValue::Str("fixed".to_owned()),
+                            "StarConfig::components",
+                            at,
+                        );
+                    } else {
+                        rc.wait(
+                            "atm_irradiated_opacity",
+                            "atm_option is 'irradiated_grey'",
+                            "StarConfig::components",
+                            at,
+                        );
+                    }
                     rc.take(
                         "use_t_tau_gradr_factor",
                         ReceiptValue::Bool(self.t_tau_gradr_factor),

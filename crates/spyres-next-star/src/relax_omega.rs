@@ -107,6 +107,34 @@ impl RelaxUniformOmega {
             outcome: None,
         }
     }
+
+    /// Records the rotation-relax settings consumed by this operation on `rc`
+    /// (called against the run's live handle, not `relax`'s fork).
+    pub fn record_receipts(&self, rc: &crate::receipts::ReceiptHandle) {
+        use crate::receipts::ReceiptValue;
+        let at = "crates/spyres-next-star/src/relax_omega.rs:108";
+        rc.take(
+            "relax_omega_max_yrs_dt",
+            ReceiptValue::Float(self.max_yrs_dt),
+            "RelaxUniformOmega",
+            at,
+        );
+        match self.target {
+            OmegaTarget::Omega(w) => rc.take(
+                "new_omega",
+                ReceiptValue::Float(w),
+                "RelaxUniformOmega",
+                at,
+            ),
+            OmegaTarget::SurfaceV(v) => rc.take(
+                "new_surface_rotation_v",
+                ReceiptValue::Float(v),
+                "RelaxUniformOmega",
+                at,
+            ),
+            OmegaTarget::OmegaDivOmegaCrit(_) => {}
+        }
+    }
 }
 
 /// `omega` (rad s^-1) on each face of `state` under `c`, from its `j_rot`

@@ -123,6 +123,20 @@ impl RotationRun {
         state: &mut State,
         c: &RotationControls,
     ) -> Result<(), String> {
+        self.start_rotation_with_receipts(state, c, None)
+    }
+
+    /// As [`Self::start_rotation`], recording active uniform-rotation
+    /// settings directly on `receipts` when supplied.
+    ///
+    /// # Errors
+    /// As [`Self::start_rotation`].
+    pub fn start_rotation_with_receipts(
+        &self,
+        state: &mut State,
+        c: &RotationControls,
+        receipts: Option<&crate::receipts::ReceiptHandle>,
+    ) -> Result<(), String> {
         if self.near_zams.is_some() {
             // Rotation comes on after the step that reaches the limit.
             return Ok(());
@@ -154,6 +168,40 @@ impl RotationRun {
             crate::consts::G,
             c,
         ));
+        if let Some(rc) = receipts {
+            use crate::receipts::ReceiptValue;
+            let at = "crates/spyres-next-star/src/rotation_run.rs:148";
+            match start {
+                UniformOmega::Omega(w) => {
+                    rc.take(
+                        "new_omega",
+                        ReceiptValue::Float(w),
+                        "start_rotation_with_receipts",
+                        at,
+                    );
+                    rc.take(
+                        "set_initial_omega",
+                        ReceiptValue::Bool(true),
+                        "start_rotation_with_receipts",
+                        at,
+                    );
+                }
+                UniformOmega::SurfaceV(v) => {
+                    rc.take(
+                        "new_surface_rotation_v",
+                        ReceiptValue::Float(v),
+                        "start_rotation_with_receipts",
+                        at,
+                    );
+                    rc.take(
+                        "set_initial_surface_rotation_v",
+                        ReceiptValue::Bool(true),
+                        "start_rotation_with_receipts",
+                        at,
+                    );
+                }
+            }
+        }
         Ok(())
     }
 }

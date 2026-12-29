@@ -696,8 +696,8 @@ fn receipt_expectations_include_batch2_core_choice_settings() {
     assert!(off_case.receipt_expectations().is_empty());
 
     let (r, u) = receipt_coverage::coverage_counts();
-    assert_eq!(r, 77);
-    assert_eq!(u, 808);
+    assert_eq!(r, receipt_coverage::RECEIPTED_CONTROLS.len());
+    assert_eq!(u, receipt_coverage::UNRECEIPTED_HONOURED.len());
 }
 
 #[test]
@@ -707,8 +707,10 @@ fn receipt_expectations_include_batch3_kap_v_domega_z_tau_and_min_d_mix() {
     };
     use spyres_next_star::receipts::ReceiptValue;
 
-    assert_eq!(RECEIPTED_CONTROLS.len(), 77);
-    assert_eq!(UNRECEIPTED_HONOURED.len(), 808);
+    assert_eq!(
+        spyres_next_lab::intake::receipt_coverage::coverage_counts(),
+        (RECEIPTED_CONTROLS.len(), UNRECEIPTED_HONOURED.len())
+    );
 
     let dir = std::env::temp_dir()
         .join(format!("spyres_batch3_rcpt_{}", std::process::id()));
@@ -848,5 +850,370 @@ fn seconds_for_initial_dt_does_not_expect_default_years_for_initial_dt() {
     assert!(
         exps.iter().all(|e| e.name != "years_for_initial_dt"),
         "unexpected years_for_initial_dt expectation: {exps:?}"
+    );
+}
+
+#[test]
+fn receipt_expectations_include_batch4_relax_tau_core_irrad_omega_and_center() {
+    use spyres_next_lab::intake::receipt_coverage::{
+        RECEIPTED_CONTROLS, UNRECEIPTED_HONOURED,
+    };
+    use spyres_next_lab::intake::CaseConfig;
+    use spyres_next_star::receipts::ReceiptValue;
+
+    assert_eq!(
+        spyres_next_lab::intake::receipt_coverage::coverage_counts(),
+        (RECEIPTED_CONTROLS.len(), UNRECEIPTED_HONOURED.len())
+    );
+
+    let hline =
+        |g, n, v, s| line(g, n, v, s, Class::Honoured("test".to_owned()));
+    let report = spyres_next_lab::intake::Report {
+        header: std::path::PathBuf::from("inlist"),
+        lines: vec![
+            hline("star_job", "set_initial_tau_factor", ".true.", "inlist:1"),
+            hline("star_job", "relax_initial_tau_factor", ".true.", "inlist:2"),
+            hline("star_job", "relax_to_this_tau_factor", "10d0", "inlist:3"),
+            hline("star_job", "relax_core", ".true.", "inlist:4"),
+            hline("star_job", "relax_initial_core", ".false.", "inlist:5"),
+            hline("star_job", "new_core_mass", "0.2d0", "inlist:6"),
+            hline("star_job", "relax_core_years_for_dt", "1d0", "inlist:7"),
+            hline(
+                "star_job",
+                "relax_initial_irradiation",
+                ".true.",
+                "inlist:8",
+            ),
+            hline("star_job", "relax_irradiation_min_steps", "20", "inlist:9"),
+            hline(
+                "star_job",
+                "relax_irradiation_max_yrs_dt",
+                "1d0",
+                "inlist:10",
+            ),
+            hline("star_job", "relax_to_this_irrad_flux", "1d8", "inlist:11"),
+            hline(
+                "star_job",
+                "set_initial_surface_rotation_v",
+                ".true.",
+                "inlist:12",
+            ),
+            hline("star_job", "new_surface_rotation_v", "50d0", "inlist:13"),
+            hline("star_job", "set_initial_omega", ".false.", "inlist:14"),
+            hline("star_job", "new_omega", "1d-5", "inlist:15"),
+            hline(
+                "star_job",
+                "near_zams_relax_omega_div_omega_crit",
+                ".true.",
+                "inlist:16",
+            ),
+            hline("star_job", "relax_omega_max_yrs_dt", "1d4", "inlist:17"),
+            hline(
+                "star_job",
+                "remove_initial_center_by_temperature",
+                "2d6",
+                "inlist:18",
+            ),
+        ],
+        allowed: Vec::new(),
+        absent: Vec::new(),
+        replacements: Vec::new(),
+        warnings: Vec::new(),
+        live_dangerously: false,
+    };
+    let cfg = CaseConfig {
+        config: StarConfig::new("basic.net", 0.02, 1.89),
+        stops: CaseStops::default(),
+        report,
+        start_model: None,
+    };
+    let exps = cfg.receipt_expectations();
+    let get = |n: &str| {
+        exps.iter()
+            .find(|e| e.name == n)
+            .unwrap_or_else(|| panic!("missing expectation {n}: {exps:?}"))
+    };
+    assert_eq!(
+        get("set_initial_tau_factor").value,
+        ReceiptValue::Bool(true)
+    );
+    assert_eq!(
+        get("relax_initial_tau_factor").value,
+        ReceiptValue::Bool(true)
+    );
+    assert_eq!(
+        get("relax_to_this_tau_factor").value,
+        ReceiptValue::Float(10.0)
+    );
+    assert_eq!(get("relax_core").value, ReceiptValue::Bool(true));
+    assert_eq!(get("new_core_mass").value, ReceiptValue::Float(0.2));
+    assert_eq!(
+        get("relax_core_years_for_dt").value,
+        ReceiptValue::Float(1.0)
+    );
+    assert_eq!(
+        get("relax_initial_irradiation").value,
+        ReceiptValue::Bool(true)
+    );
+    assert_eq!(
+        get("relax_irradiation_min_steps").value,
+        ReceiptValue::Int(20)
+    );
+    assert_eq!(
+        get("relax_irradiation_max_yrs_dt").value,
+        ReceiptValue::Float(1.0)
+    );
+    assert_eq!(
+        get("relax_to_this_irrad_flux").value,
+        ReceiptValue::Float(1.0e8)
+    );
+    assert_eq!(
+        get("set_initial_surface_rotation_v").value,
+        ReceiptValue::Bool(true)
+    );
+    assert_eq!(
+        get("new_surface_rotation_v").value,
+        ReceiptValue::Float(50.0)
+    );
+    assert_eq!(
+        get("relax_omega_max_yrs_dt").value,
+        ReceiptValue::Float(1.0e4)
+    );
+    assert!(get("relax_omega_max_yrs_dt").waiting_on.is_some());
+    assert_eq!(
+        get("remove_initial_center_by_temperature").value,
+        ReceiptValue::Float(2.0e6)
+    );
+    // Disabled / inactive entries must not be expected.
+    for absent in ["relax_initial_core", "set_initial_omega", "new_omega"] {
+        assert!(exps.iter().all(|e| e.name != absent), "unexpected {absent}");
+    }
+}
+
+#[test]
+fn receipt_expectations_include_batch7_lifecycle_and_3a() {
+    use spyres_next_lab::intake::receipt_coverage::{
+        RECEIPTED_CONTROLS, UNRECEIPTED_HONOURED,
+    };
+    use spyres_next_lab::intake::CaseConfig;
+    use spyres_next_star::receipts::ReceiptValue;
+
+    assert_eq!(
+        spyres_next_lab::intake::receipt_coverage::coverage_counts(),
+        (RECEIPTED_CONTROLS.len(), UNRECEIPTED_HONOURED.len())
+    );
+
+    let hline =
+        |g, n, v, s| line(g, n, v, s, Class::Honoured("test".to_owned()));
+    let report = spyres_next_lab::intake::Report {
+        header: std::path::PathBuf::from("inlist"),
+        lines: vec![
+            hline("star_job", "load_saved_model", ".true.", "inlist:1"),
+            hline("star_job", "load_model_filename", "'start.mod'", "inlist:2"),
+            hline(
+                "star_job",
+                "save_model_when_terminate",
+                ".true.",
+                "inlist:3",
+            ),
+            hline("star_job", "save_model_filename", "'final.mod'", "inlist:4"),
+            hline("star_job", "set_initial_age", ".true.", "inlist:5"),
+            hline("star_job", "set_initial_model_number", ".true.", "inlist:6"),
+            hline("star_job", "set_initial_dt", ".true.", "inlist:7"),
+            hline(
+                "star_job",
+                "set_initial_cumulative_energy_error",
+                ".true.",
+                "inlist:8",
+            ),
+            hline(
+                "star_job",
+                "set_uniform_initial_composition",
+                ".true.",
+                "inlist:9",
+            ),
+            hline("star_job", "create_initial_model", ".false.", "inlist:10"),
+            hline("star_job", "use_3a_fl87", ".true.", "inlist:11"),
+            hline(
+                "controls",
+                "relax_hard_limits_after_retry",
+                ".true.",
+                "inlist:12",
+            ),
+        ],
+        allowed: Vec::new(),
+        absent: Vec::new(),
+        replacements: Vec::new(),
+        warnings: Vec::new(),
+        live_dangerously: false,
+    };
+    let cfg = CaseConfig {
+        config: StarConfig::new("basic.net", 0.02, 1.89),
+        stops: CaseStops::default(),
+        report,
+        start_model: None,
+    };
+    let exps = cfg.receipt_expectations();
+    let get = |n: &str| {
+        exps.iter()
+            .find(|e| e.name == n)
+            .unwrap_or_else(|| panic!("missing expectation {n}: {exps:?}"))
+    };
+    assert_eq!(get("load_saved_model").value, ReceiptValue::Bool(true));
+    assert_eq!(get("load_model_filename").value, ReceiptValue::Present);
+    assert!(get("save_model_when_terminate").waiting_on.is_some());
+    assert!(get("save_model_filename").waiting_on.is_some());
+    assert_eq!(get("use_3a_fl87").value, ReceiptValue::Bool(true));
+    assert_eq!(
+        get("relax_hard_limits_after_retry").value,
+        ReceiptValue::Bool(true)
+    );
+    assert!(exps.iter().all(|e| e.name != "create_initial_model"));
+    assert!(exps.iter().all(|e| e.name != "new_cumulative_energy_error"));
+}
+
+#[test]
+fn receipt_expectations_include_batch5_and_batch6_off_default() {
+    use spyres_next_star::receipts::ReceiptValue;
+
+    let hline =
+        |g, n, v, s| line(g, n, v, s, Class::Honoured("test".to_owned()));
+    let report = Report {
+        header: PathBuf::from("inlist"),
+        lines: vec![
+            hline("controls", "do_premix_heating", ".true.", "inlist:1"),
+            hline("controls", "do_phase_separation", ".true.", "inlist:2"),
+            hline(
+                "controls",
+                "do_phase_separation_heating",
+                ".true.",
+                "inlist:3",
+            ),
+            hline("controls", "do_starspots", ".true.", "inlist:4"),
+            hline("controls", "use_superad_reduction", ".false.", "inlist:5"),
+            hline(
+                "controls",
+                "use_time_centered_eps_grav",
+                ".true.",
+                "inlist:6",
+            ),
+            hline(
+                "controls",
+                "include_composition_in_eps_grav",
+                ".true.",
+                "inlist:7",
+            ),
+            hline("controls", "remove_mixing_glitches", ".true.", "inlist:8"),
+            hline(
+                "controls",
+                "remove_embedded_semiconvection",
+                ".true.",
+                "inlist:9",
+            ),
+            hline(
+                "controls",
+                "overshoot_zone_type(1)",
+                "'burn_H'",
+                "inlist:10",
+            ),
+            hline(
+                "controls",
+                "predictive_zone_type(1)",
+                "'burn_H'",
+                "inlist:11",
+            ),
+            hline("controls", "use_simple_es_for_kap", ".true.", "inlist:12"),
+            hline("controls", "use_op_mono_alt_get_kap", ".true.", "inlist:13"),
+            hline("kap", "aesopus_filename", "'AESOPUS_AGSS09'", "inlist:14"),
+            hline("controls", "screening_mode", "'chugunov'", "inlist:15"),
+            hline("controls", "stop_at_phase_c_burn", ".true.", "inlist:16"),
+            hline("controls", "stop_at_phase_ne_burn", ".true.", "inlist:17"),
+            hline("controls", "stop_at_phase_o_burn", ".true.", "inlist:18"),
+            hline("controls", "stop_at_phase_tp_agb", ".true.", "inlist:19"),
+            hline("controls", "stop_near_zams", ".true.", "inlist:20"),
+            hline("controls", "use_other_alpha_mlt", ".true.", "inlist:21"),
+            hline(
+                "controls",
+                "use_dprad_dm_form_of_t_gradient_eqn",
+                ".false.",
+                "inlist:22",
+            ),
+            hline("controls", "use_momentum_outer_bc", ".false.", "inlist:23"),
+            hline(
+                "controls",
+                "use_compression_outer_bc",
+                ".false.",
+                "inlist:24",
+            ),
+            hline(
+                "controls",
+                "use_fixed_vsurf_outer_bc",
+                ".false.",
+                "inlist:25",
+            ),
+            hline("controls", "use_other_wind", ".false.", "inlist:26"),
+            hline("controls", "atm_irradiated_opacity", "'fixed'", "inlist:27"),
+        ],
+        allowed: Vec::new(),
+        absent: Vec::new(),
+        replacements: Vec::new(),
+        warnings: Vec::new(),
+        live_dangerously: false,
+    };
+    let case = CaseConfig {
+        config: StarConfig::new("basic.net", 0.02, 1.8),
+        stops: CaseStops::default(),
+        report,
+        start_model: None,
+    };
+    let exps = case.receipt_expectations();
+    let get = |n: &str| {
+        exps.iter()
+            .find(|e| e.name == n)
+            .unwrap_or_else(|| panic!("missing expectation {n}: {exps:?}"))
+    };
+    for name in [
+        "do_premix_heating",
+        "do_phase_separation",
+        "do_phase_separation_heating",
+        "do_starspots",
+        "use_time_centered_eps_grav",
+        "include_composition_in_eps_grav",
+        "remove_mixing_glitches",
+        "remove_embedded_semiconvection",
+        "use_simple_es_for_kap",
+        "use_op_mono_alt_get_kap",
+        "stop_at_phase_c_burn",
+        "stop_at_phase_ne_burn",
+        "stop_at_phase_o_burn",
+        "stop_at_phase_tp_agb",
+        "stop_near_zams",
+        "use_other_alpha_mlt",
+    ] {
+        assert_eq!(get(name).value, ReceiptValue::Bool(true), "{name}");
+    }
+    for name in [
+        "use_superad_reduction",
+        "use_dprad_dm_form_of_t_gradient_eqn",
+        "use_momentum_outer_bc",
+        "use_compression_outer_bc",
+        "use_fixed_vsurf_outer_bc",
+        "use_other_wind",
+    ] {
+        assert_eq!(get(name).value, ReceiptValue::Bool(false), "{name}");
+    }
+    assert_eq!(get("overshoot_zone_type").value, ReceiptValue::Present);
+    assert_eq!(get("predictive_zone_type").value, ReceiptValue::Present);
+    assert_eq!(
+        get("aesopus_filename").value,
+        ReceiptValue::Str("aesopus_agss09".to_owned())
+    );
+    assert_eq!(
+        get("screening_mode").value,
+        ReceiptValue::Str("chugunov".to_owned())
+    );
+    assert_eq!(
+        get("atm_irradiated_opacity").value,
+        ReceiptValue::Str("fixed".to_owned())
     );
 }
