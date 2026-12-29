@@ -872,7 +872,7 @@ fn a_relax_omega_switch_is_refused_by_its_name() {
 }
 
 #[test]
-fn accreted_angular_momentum_is_refused_by_its_name() {
+fn accreted_angular_momentum_is_honoured_and_keeps_rotation_active() {
     let c = Scratch::new(
         "accreted_j",
         ZERO_ON,
@@ -881,9 +881,8 @@ fn accreted_angular_momentum_is_refused_by_its_name() {
     )
     .without_d_es()
     .read();
-    let why = refused(&c, "use_accreted_material_j").expect("refused");
-    assert!(why.contains("accreted_material_j"), "{why}");
-    assert!(refused(&c, "accreted_material_j").is_some());
+    assert!(refused(&c, "use_accreted_material_j").is_none());
+    assert!(refused(&c, "accreted_material_j").is_none());
     assert!(!zero(&c, "change_rotation_flag"));
 }
 

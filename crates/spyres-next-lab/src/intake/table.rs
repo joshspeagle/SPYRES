@@ -557,6 +557,124 @@ const GRADT_EXCESS_TAU: &[&str] = &[
 /// `okay_to_reduce_gradT_excess` and its controls: with the switch on,
 /// the controls reach the engine's reduction (`turb_info.f90:358-517`,
 /// `#2225`); `None` with it off, for the other rules.
+fn int_val(v: Option<ControlValue>) -> Option<i64> {
+    match v {
+        Some(ControlValue::Integer(i)) => Some(i),
+        _ => None,
+    }
+}
+
+fn implicit_mdot_controls(
+    name: &str,
+    v: &dyn Values,
+    cfg: &mut StarConfig,
+) -> Option<Class> {
+    let is_redo_key = matches!(
+        name,
+        "max_mdot_redo_cnt"
+            | "min_years_dt_for_redo_mdot"
+            | "mdot_revise_factor"
+            | "implicit_mdot_boost"
+            | "max_tries_for_implicit_wind"
+            | "iwind_tolerance"
+            | "iwind_lambda"
+    );
+    if !is_redo_key {
+        return None;
+    }
+    let max_cnt = match int_val(v.get("controls", "max_mdot_redo_cnt", 1)) {
+        Some(n) => n,
+        None if name == "max_mdot_redo_cnt" => {
+            return Some(refused(name, "max_mdot_redo_cnt must be an integer"));
+        }
+        None => 0,
+    };
+    if max_cnt <= 0 {
+        return Some(Class::AtDefault(
+            at_default_reason(name).unwrap_or(
+                "acts only in the wind redo loop, off at max_mdot_redo_cnt = 0 (evolve.f90:794)",
+            ),
+        ));
+    }
+    let m = &mut cfg.implicit_mdot;
+    match name {
+        "max_mdot_redo_cnt" => {
+            let Ok(cnt) = i32::try_from(max_cnt) else {
+                return Some(refused(
+                    name,
+                    "max_mdot_redo_cnt must fit in i32",
+                ));
+            };
+            m.max_mdot_redo_cnt = cnt;
+            Some(Class::Honoured(format!(
+                "implicit wind / critical-rotation mdot redo loop (max {cnt} redos, evolve.f90:748-1055)"
+            )))
+        }
+        "min_years_dt_for_redo_mdot" => {
+            match real(v.get("controls", name, 1)) {
+                Some(x) if x.is_finite() && x >= 0.0 => {
+                    m.min_years_dt_for_redo_mdot = x;
+                    Some(Class::Honoured(format!(
+                    "skip critical-rotation mdot redo when dt/yr < {x:e} (evolve.f90:896)"
+                )))
+                }
+                _ => Some(refused(name, "must be finite and >= 0")),
+            }
+        }
+        "mdot_revise_factor" => match real(v.get("controls", name, 1)) {
+            Some(x) if x.is_finite() && x > 1.0 => {
+                m.mdot_revise_factor = x;
+                Some(Class::Honoured(format!(
+                    "mdot revision factor {x:e} (evolve.f90:917, 1025)"
+                )))
+            }
+            _ => Some(refused(name, "must be finite and > 1")),
+        },
+        "implicit_mdot_boost" => match real(v.get("controls", name, 1)) {
+            Some(x) if x.is_finite() && x >= 0.0 => {
+                m.implicit_mdot_boost = x;
+                Some(Class::Honoured(format!(
+                    "implicit mdot additive boost factor {x:e} (evolve.f90:1020)"
+                )))
+            }
+            _ => Some(refused(name, "must be finite and >= 0")),
+        },
+        "max_tries_for_implicit_wind" => {
+            match int_val(v.get("controls", name, 1)) {
+                Some(n) if n >= 0 => match i32::try_from(n) {
+                    Ok(cnt) => {
+                        m.max_tries_for_implicit_wind = cnt;
+                        Some(Class::Honoured(format!(
+                            "implicit wind relaxation tries cap {cnt} (evolve.f90:781, 798)"
+                        )))
+                    }
+                    Err(_) => Some(refused(name, "must fit in i32")),
+                },
+                _ => Some(refused(name, "must be an integer >= 0")),
+            }
+        }
+        "iwind_tolerance" => match real(v.get("controls", name, 1)) {
+            Some(x) if x.is_finite() && x >= 0.0 => {
+                m.iwind_tolerance = x;
+                Some(Class::Honoured(format!(
+                    "implicit wind relative tolerance {x:e} (evolve.f90:782, 808)"
+                )))
+            }
+            _ => Some(refused(name, "must be finite and >= 0")),
+        },
+        "iwind_lambda" => match real(v.get("controls", name, 1)) {
+            Some(x) if x.is_finite() && (0.0..=1.0).contains(&x) => {
+                m.iwind_lambda = x;
+                Some(Class::Honoured(format!(
+                    "implicit wind relaxation factor {x:e} (evolve.f90:783, 811)"
+                )))
+            }
+            _ => Some(refused(name, "must be finite in [0, 1]")),
+        },
+        _ => None,
+    }
+}
+
 fn gradt_excess_controls(
     name: &str,
     v: &dyn Values,
@@ -3671,6 +3789,11 @@ pub fn classify(
                     "requires finite lgT_lo_for_set_new_abundances < lgT_hi_for_set_new_abundances",
                 ),
             });
+        }
+    }
+    if group == "controls" {
+        if let Some(c) = implicit_mdot_controls(name, v, cfg) {
+            return Some(c);
         }
     }
     if let Some(c) = super::rotation::classify(group, name, v, cfg) {

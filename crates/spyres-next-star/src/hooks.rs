@@ -645,6 +645,42 @@ impl OtherMeshDeltaFactorSlot {
     }
 }
 
+/// What an [`OtherAdjustMdotRule`] sees: MESA's `other_adjust_mdot` inputs
+/// (`star/other/mod_other_adjust_mdot.f90`), in CGS units except
+/// `photosphere_r_rsun` (`Rsun`).
+#[derive(Debug, Clone, Copy)]
+pub struct OtherAdjustMdotView<'a> {
+    /// Total stellar mass `s% mstar` (`g`).
+    pub mstar_g: f64,
+    /// Photospheric radius `s% photosphere_r` (`Rsun`).
+    pub photosphere_r_rsun: f64,
+    /// Surface gravitational constant `s% cgrav(1)` (`cm^3 g^-1 s^-2`).
+    pub cgrav: f64,
+    /// Current `s% mstar_dot` before adjustment (`g s^-1`).
+    pub mstar_dot: f64,
+    /// Current `s% accreted_material_j` before adjustment (`cm^2 s^-1`).
+    pub accreted_material_j: f64,
+    /// Phantom lifetime marker for future state references.
+    pub state: &'a State,
+}
+
+/// Output of [`OtherAdjustMdotRule`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct OtherAdjustMdotOut {
+    /// Adjusted `s% mstar_dot` (`g s^-1`).
+    pub mstar_dot: f64,
+    /// Adjusted `s% accreted_material_j` (`cm^2 s^-1`).
+    pub accreted_material_j: f64,
+}
+
+/// MESA's `other_adjust_mdot` hook (`star/private/evolve.f90`,
+/// `star/other/mod_other_adjust_mdot.f90`).
+pub type OtherAdjustMdotRule = std::sync::Arc<
+    dyn Fn(&OtherAdjustMdotView<'_>) -> Result<OtherAdjustMdotOut, String>
+        + Send
+        + Sync,
+>;
+
 /// What an [`OtherWindRule`] sees: MESA's `other_wind` surface inputs
 /// (`star/private/winds.f90:319`), in CGS units.
 #[derive(Debug, Clone, Copy)]
@@ -905,6 +941,13 @@ pub trait StarHooks {
     /// The rule for MESA's `other_wind` (`winds.f90:319`), returning mass-loss
     /// rate in `Msun yr^-1`; `None` when the case's extras do not point it.
     fn other_wind(&self) -> Option<OtherWindRule> {
+        None
+    }
+
+    /// The rule for MESA's `other_adjust_mdot`
+    /// (`star/other/mod_other_adjust_mdot.f90`), adjusting `mstar_dot` and
+    /// `accreted_material_j`; `None` when the case's extras do not point it.
+    fn other_adjust_mdot(&self) -> Option<OtherAdjustMdotRule> {
         None
     }
 

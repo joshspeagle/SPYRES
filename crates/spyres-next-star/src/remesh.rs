@@ -2168,6 +2168,7 @@ impl StarMesh {
         mut old_j: Vec<f64>,
         old_dm: &[f64],
         dm: f64,
+        accreted_j: f64,
     ) -> Result<(), EngineError> {
         let fail = |message: String| EngineError::Component {
             component: "star-mesh",
@@ -2201,8 +2202,12 @@ impl StarMesh {
             new_mstar: new_x + mc,
             m_center: mc,
         };
+        let mut j_controls = r.j_lost;
+        if j_controls.use_accreted_material_j {
+            j_controls.accreted_material_j = Some(accreted_j);
+        }
         let out =
-            crate::rotation_mass::carry_j_rot(&mut old_j, &change, &r.j_lost)
+            crate::rotation_mass::carry_j_rot(&mut old_j, &change, &j_controls)
                 .map_err(fail)?;
         r.adjust_j_q.set(state, dm, out.adjust_j_q);
         r.ledger.add_try(out.j_lost);
@@ -2740,7 +2745,7 @@ impl<P: MathPolicy> Mesh<P> for StarMesh {
             work,
         )?;
         if let Some((old_j, old_dm)) = before {
-            self.carry_j_rot(state, old_j, &old_dm, dm)?;
+            self.carry_j_rot(state, old_j, &old_dm, dm, rate.accreted_j)?;
         }
         // MESA sets the mixing information, `alpha_mlt` with it, on the
         // try's state after its mass change (`evolve.f90:569-632`,

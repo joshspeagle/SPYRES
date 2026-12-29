@@ -376,9 +376,10 @@ fn every_other_switch_the_case_turns_on_is_declared_as_its_extras_point_it() {
     // `1M_pre_ms_to_wd` (`use_other_mesh_delta_coeff_factor`),
     // `12M_pre_ms_to_core_collapse` and `20M_pre_ms_to_core_collapse`
     // (`use_other_alpha_mlt`), `ns_he`, `ns_c` and `ns_h`
-    // (`use_other_cgrav`), `magnetic_braking`, `double_bh` and
-    // `jdot_ls_check` (`w2_hooks`), plus the `rsp_*` hooks.
-    assert_eq!(hooked, 14);
+    // (`use_other_cgrav`), `accreted_material_j` (`use_other_adjust_mdot`),
+    // `magnetic_braking`, `double_bh` and `jdot_ls_check` (`w2_hooks`), plus
+    // the `rsp_*` hooks.
+    assert_eq!(hooked, 15);
     // The scan finds a pointer where upstream has one.
     let text = std::fs::read_to_string(
         case_dir("12M_pre_ms_to_core_collapse").join("src/run_star_extras.f90"),

@@ -1,6 +1,7 @@
 group	name	domain	status	case_for_change_test	n_steps	cannot_matter_reason	last_verdict
 controls	accrete_given_mass_fractions	mass_loss_winds	passed	timing	5	-	PASS
 controls	accrete_same_as_surface	mass_loss_winds	passed	timing	5	-	PASS
+controls	accreted_material_j	rotation	passed	accreted_material_j	5	19 diff cols, num_iters:4; 0.0d0 errored loudly (bdy_j <= 0)	PASS
 controls	accretion_dump_missing_metals_into_heaviest	mass_loss_winds	fail_no_change	timing	5	-	FAIL_NO_CHANGE
 controls	accretion_h1	mass_loss_winds	passed	timing	5	-	PASS
 controls	accretion_h2	mass_loss_winds	passed	timing	5	-	PASS
@@ -323,6 +324,7 @@ controls	hydro_mtx_max_allowed_logrho	timestep_solver	refused_by_name	12m_s5	5	-
 controls	hydro_mtx_max_allowed_logt	timestep_solver	refused_by_name	12m_s5	5	-	REFUSED_BY_NAME
 controls	hydro_mtx_min_allowed_logrho	timestep_solver	refused_by_name	12m_s5	5	-	REFUSED_BY_NAME
 controls	hydro_mtx_min_allowed_logt	timestep_solver	refused_by_name	12m_s5	5	-	REFUSED_BY_NAME
+controls	implicit_mdot_boost	mass_loss_winds	fail_rc	accreted_material_j	5	rc 1/1: both 0.1/0.9 hit 100 tries; mdot_redo rejected the try	FAIL_RC
 controls	include_composition_in_eps_grav	eos_kap_atm	pass_weak	1M_prems	3	-	PASS_WEAK
 controls	include_l_in_velocity_time_centering	timestep_solver	fail_no_change	12m_s5	5	-	FAIL_NO_CHANGE
 controls	include_mlt_corr_to_tdc	mixing_overshoot	pass_weak	timing_10	10	-	PASS_WEAK
@@ -335,6 +337,8 @@ controls	initial_mass	start_relax	passed	1M_prems	3	-	PASS
 controls	initial_y	start_relax	passed	1M_prems	3	-	PASS
 controls	initial_z	start_relax	passed	1M_prems	3	-	PASS
 controls	irradiation_flux	binary_rsp_other	passed	timing	5	-	PASS
+controls	iwind_lambda	mass_loss_winds	passed	accreted_material_j	5	20 diff cols, log_L:6.623e-9 (Dutch, tries=10, tol=1d-4)	PASS
+controls	iwind_tolerance	mass_loss_winds	passed	accreted_material_j	5	21 diff cols, num_zones:2 (Dutch, tries=10)	PASS
 controls	l_theta_for_velocity_time_centering	timestep_solver	fail_no_change	12m_s5	5	-	FAIL_NO_CHANGE
 controls	lgl_h_burn_min	net_burn	passed	timing_10	10	-	PASS
 controls	lgl_h_burn_relative_limit	net_burn	fail_no_change	timing_10	10	-	FAIL_NO_CHANGE
@@ -391,6 +395,7 @@ controls	max_dt_yrs_for_velocity_logt_lower_bound	timestep_solver	fail_base_rc	1
 controls	max_lgt_for_lgl_nuc_limit	net_burn	pass_weak	12m_s5	5	-	PASS_WEAK
 controls	max_logt_for_net	net_burn	fail_rc	12m_s5	5	-	FAIL_RC
 controls	max_mdot_jump_for_rotation	rotation	fail_no_change	16M_tams_15	5	-	FAIL_NO_CHANGE
+controls	max_mdot_redo_cnt	mass_loss_winds	refused_by_name	accreted_material_j	5	0 refused surf_omega_div_omega_crit_{limit,tol} (does not port)	REFUSED_BY_NAME
 controls	max_model_number	stops_limits	passed	timing_stop	5	-	PASS
 controls	max_num_merge_cells	mesh_remesh	fail_base_rc	1.3M_ms	10	-	FAIL_BASE_RC
 controls	max_num_merge_surface_cells	binary_rsp_other	fail_base_rc	timing_10	10	-	FAIL_BASE_RC
@@ -406,11 +411,13 @@ controls	max_t_center_for_full_mass_loss	mass_loss_winds	passed	hot_cool_wind	5	
 controls	max_timestep	timestep_solver	passed	timing_10	10	-	PASS
 controls	max_timestep_factor	timestep_solver	passed	timing_10	10	-	PASS
 controls	max_timestep_factor_at_high_t	timestep_solver	fail_no_change	12m_s5	5	-	FAIL_NO_CHANGE
+controls	max_tries_for_implicit_wind	mass_loss_winds	passed	accreted_material_j	5	20 diff cols, pp:1.247e-9 (Dutch, tol=1d-10)	PASS
 controls	max_v_div_cs_for_convection	mixing_overshoot	refused_by_name	12m_s5	5	-	REFUSED_BY_NAME
 controls	max_v_for_convection	mixing_overshoot	refused_by_name	12m_s5	5	-	REFUSED_BY_NAME
 controls	max_wind	mass_loss_winds	passed	hot_cool_wind	5	-	PASS
 controls	max_years_for_timestep	stops_limits	passed	timing_10	10	-	PASS
 controls	mdot_omega_power	rotation	pass_weak	16M_tams_10	10	-	PASS_WEAK
+controls	mdot_revise_factor	mass_loss_winds	fail_rc	accreted_material_j	5	rc 1/1: both 1.1/5.0 hit 100 tries; mdot_redo rejected the try	FAIL_RC
 controls	merge_if_dlnr_too_small	timestep_solver	fail_no_change	12m_s15	15	-	FAIL_NO_CHANGE
 controls	mesh_adjust_get_t_from_e	mesh_remesh	refused_by_name	12m_s5	5	-	REFUSED_BY_NAME
 controls	mesh_delta_coeff	mesh_remesh	passed	timing	5	-	PASS
@@ -472,6 +479,7 @@ controls	min_timestep_limit	stops_limits	passed	timing_10	10	-	PASS
 controls	min_xa_for_wd_sedimentation_heating	diffusion	fail_no_change	wd_diff	10	-	FAIL_NO_CHANGE
 controls	min_xa_hard_limit	net_burn	fail_base_rc	timing_10	10	-	FAIL_BASE_RC
 controls	min_xa_hard_limit_for_hight	net_burn	fail_base_rc	12m_s5	5	-	FAIL_BASE_RC
+controls	min_years_dt_for_redo_mdot	mass_loss_winds	fail_rc	accreted_material_j	5	rc 1/0 split: 1d-5 entered mdot_redo (12 tries); 1d3 skipped	FAIL_RC
 controls	mint_for_hight_ye_limit	timestep_solver	fail_no_change	12m_s5	5	-	FAIL_NO_CHANGE
 controls	mix_factor	mixing_overshoot	passed	timing	5	-	PASS
 controls	mixing_length_alpha	mixing_overshoot	passed	timing_10	10	-	PASS
@@ -664,6 +672,8 @@ controls	superad_reduction_gamma_inv_scale	binary_rsp_other	fail_no_change	16M_t
 controls	superad_reduction_gamma_limit	binary_rsp_other	fail_no_change	16M_tams_10	10	-	FAIL_NO_CHANGE
 controls	superad_reduction_gamma_limit_scale	binary_rsp_other	fail_no_change	16M_tams_10	10	-	FAIL_NO_CHANGE
 controls	superad_reduction_limit	binary_rsp_other	fail_no_change	16M_tams_10	10	-	FAIL_NO_CHANGE
+controls	surf_omega_div_omega_crit_limit	rotation	fail_rc	accreted_material_j	5	rc 0/1 split: 0.095 hit 12 tries; mdot_redo rejected the try	FAIL_RC
+controls	surf_omega_div_omega_crit_tol	rotation	fail_rc	accreted_material_j	5	rc 1/1: both 0.08/0.001 at 0.095 hit 12 tries; mdot_redo rejected the try	FAIL_RC
 controls	t_function1_weight	binary_rsp_other	fail_base_rc	timing	5	-	FAIL_BASE_RC
 controls	t_mix_limit	mixing_overshoot	pass_weak	timing_10	10	-	PASS_WEAK
 controls	tcenter_max_for_sig_min_factor_full_off	binary_rsp_other	pass_weak	12m_s5	5	-	PASS_WEAK
@@ -687,6 +697,7 @@ controls	threshold_for_smooth_gradl_composition_term	mixing_overshoot	fail_no_ch
 controls	time_delta_coeff	timestep_solver	passed	1.3M_ms_high_Z	10	-	PASS
 controls	timestep_dt_factor	timestep_solver	fail_no_change	timing_10	10	-	FAIL_NO_CHANGE
 controls	timestep_factor_for_retries	timestep_solver	passed	timing_10	10	-	PASS
+controls	use_accreted_material_j	rotation	fail_rc	accreted_material_j	5	rc 0/1: .false. refused loudly (rotation with mass gain without use_accreted_material_j)	FAIL_RC
 controls	use_compression_outer_bc	start_misc	refused_by_name	timing	5	-	REFUSED_BY_NAME
 controls	use_dprad_dm_form_of_t_gradient_eqn	start_misc	refused_by_name	timing	5	-	REFUSED_BY_NAME
 controls	use_drag_energy	mixing_mlt	pass_weak	12m_s5	5	-	PASS_WEAK
@@ -701,6 +712,7 @@ controls	use_ledoux_criterion	mixing_mlt	passed	semiconvection	5	-	PASS
 controls	use_mass_corrections	enforced_invariant	cannot_matter	timing	5	crates/spyres-next-lab/src/intake/table.rs:1246 enforced OFF_SWITCHES invariant (.false. only)	CANNOT_MATTER_BY_CODE
 controls	use_momentum_outer_bc	start_misc	refused_by_name	timing	5	-	REFUSED_BY_NAME
 controls	use_op_mono_alt_get_kap	eos_kap	skipped	1.4M_ms_op_mono	5	SKIPPED_MISSING_OP_MONO_GRID	SKIPPED
+controls	use_other_adjust_mdot	hooks	passed	accreted_material_j	5	21 diff cols, num_zones:6	PASS
 controls	use_other_alpha_mlt	hooks	skipped	q1_simple_hooks	5	SKIPPED_NEEDS_EXTRAS_HOOK_BUILD	SKIPPED
 controls	use_other_cgrav	hooks	skipped	q1_simple_hooks	5	SKIPPED_NEEDS_EXTRAS_HOOK_BUILD	SKIPPED
 controls	use_other_diffusion	enforced_invariant	cannot_matter	timing	5	crates/spyres-next-lab/src/intake/table.rs:2936 intake refuses non-default (no user diffusion hooks)	CANNOT_MATTER_BY_CODE
