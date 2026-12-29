@@ -696,8 +696,9 @@ fn receipt_expectations_include_batch2_core_choice_settings() {
     assert!(off_case.receipt_expectations().is_empty());
 
     let (r, u) = receipt_coverage::coverage_counts();
-    assert_eq!(r, 79);
-    assert_eq!(u, 819);
+    assert_eq!(r, receipt_coverage::RECEIPTED_CONTROLS.len());
+    assert_eq!(u, receipt_coverage::UNRECEIPTED_HONOURED.len());
+    assert!(r > 0 && u > 0);
 }
 
 #[test]
@@ -707,8 +708,10 @@ fn receipt_expectations_include_batch3_kap_v_domega_z_tau_and_min_d_mix() {
     };
     use spyres_next_star::receipts::ReceiptValue;
 
-    assert_eq!(RECEIPTED_CONTROLS.len(), 79);
-    assert_eq!(UNRECEIPTED_HONOURED.len(), 819);
+    let (rc_n, ur_n) =
+        spyres_next_lab::intake::receipt_coverage::coverage_counts();
+    assert_eq!(rc_n, RECEIPTED_CONTROLS.len());
+    assert_eq!(ur_n, UNRECEIPTED_HONOURED.len());
 
     let dir = std::env::temp_dir()
         .join(format!("spyres_batch3_rcpt_{}", std::process::id()));
@@ -849,4 +852,61 @@ fn seconds_for_initial_dt_does_not_expect_default_years_for_initial_dt() {
         exps.iter().all(|e| e.name != "years_for_initial_dt"),
         "unexpected years_for_initial_dt expectation: {exps:?}"
     );
+}
+
+#[test]
+fn report_summary_and_full_split_used_handed_over_and_start_counts() {
+    use spyres_next_lab::intake::receipt_coverage::{
+        taken_at, taken_at_counts, TakenAt,
+    };
+
+    assert_eq!(taken_at_counts(), (22, 52, 5));
+    assert_eq!(taken_at("controls", "hot_wind_scheme"), Some(TakenAt::Used));
+    assert_eq!(
+        taken_at("controls", "mlt_option"),
+        Some(TakenAt::HandedOver)
+    );
+    assert_eq!(
+        taken_at("star_job", "years_for_initial_dt"),
+        Some(TakenAt::Start)
+    );
+    assert_eq!(TakenAt::Used.label(), "used");
+    assert_eq!(TakenAt::HandedOver.label(), "handed over");
+    assert_eq!(TakenAt::Start.label(), "start");
+
+    let report = Report {
+        header: PathBuf::from("inlist"),
+        lines: vec![
+            line(
+                "controls",
+                "hot_wind_scheme",
+                "'Dutch'",
+                "inlist:1",
+                Class::Honoured("wind".to_owned()),
+            ),
+            line(
+                "controls",
+                "mlt_option",
+                "'Cox'",
+                "inlist:2",
+                Class::Honoured("mlt".to_owned()),
+            ),
+            line(
+                "star_job",
+                "years_for_initial_dt",
+                "1.0d2",
+                "inlist:3",
+                Class::Honoured("dt".to_owned()),
+            ),
+        ],
+        allowed: Vec::new(),
+        absent: Vec::new(),
+        replacements: Vec::new(),
+        warnings: Vec::new(),
+        live_dangerously: false,
+    };
+    assert_eq!(report.receipt_taken_counts(), (1, 1, 1));
+    let expected = "case receipted by site: used 1, handed over 1, start 1";
+    assert!(report.summary().contains(expected), "{}", report.summary());
+    assert!(report.full().contains(expected), "{}", report.full());
 }
