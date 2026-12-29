@@ -1461,13 +1461,14 @@ fn parse_relax_mass_scale(
 }
 
 fn parse_relax_mass(report: &Report) -> Result<Option<RelaxMassSpec>, String> {
-    let do_mass = job_bool(report, "relax_initial_mass");
+    let do_mass = job_bool(report, "relax_initial_mass")
+        || job_bool(report, "relax_mass");
     let do_rm_h = job_bool(report, "relax_initial_mass_to_remove_h_env");
     if !do_mass && !do_rm_h {
         return Ok(None);
     }
     if do_mass && do_rm_h {
-        return Err("&star_job relax_initial_mass and \
+        return Err("&star_job relax_mass/relax_initial_mass and \
              relax_initial_mass_to_remove_H_env cannot both be .true."
             .to_owned());
     }
@@ -1550,7 +1551,8 @@ fn validate_common_start_gates(
         let allowed_mod = mode == "STAR_START=mod"
             && matches!(
                 l.name.as_str(),
-                "relax_initial_mass"
+                "relax_mass"
+                    | "relax_initial_mass"
                     | "relax_initial_mass_to_remove_h_env"
                     | "relax_initial_mass_scale"
                     | "relax_initial_tau_factor"
@@ -1561,7 +1563,8 @@ fn validate_common_start_gates(
             );
         if (l.name.starts_with("relax_initial_")
             || l.name.starts_with("near_zams_relax_")
-            || l.name == "relax_core")
+            || l.name == "relax_core"
+            || l.name == "relax_mass")
             && l.value.trim().eq_ignore_ascii_case(".true.")
             && !allowed_mod
             && !matches!(
@@ -3561,6 +3564,55 @@ mod tests {
             ("relax_initial_mass_to_remove_h_env", ".true."),
         ]);
         assert!(parse_saved_mod(h, &bad_both).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn parse_saved_mod_handles_relax_mass_alias() {
+        let dir = std::env::temp_dir()
+            .join(format!("spyres-relax-mass-alias-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        std::fs::write(dir.join("m.mod"), "dummy").unwrap();
+        let h = &dir.join("inlist_header");
+
+        let ok = report(&[
+            ("load_saved_model", ".true."),
+            ("load_model_filename", "'m.mod'"),
+            ("relax_mass", ".true."),
+            ("new_mass", "0.301"),
+        ]);
+        let spec = parse_saved_mod(h, &ok).unwrap().expect("saved mod");
+        let rm = spec.relax_mass.expect("relax_mass alias");
+        assert_eq!(rm.new_mass, Some(0.301));
+        assert_eq!(rm.remove_h_env_extra, None);
+        assert_eq!(rm.lg_max_abs_mdot, -100.0);
+        validate_saved_mod_start(&ok, Some(&spec), false)
+            .expect("relax_mass allowed on mod");
+
+        let bad_missing = report(&[
+            ("load_saved_model", ".true."),
+            ("load_model_filename", "'m.mod'"),
+            ("relax_mass", ".true."),
+        ]);
+        assert!(parse_saved_mod(h, &bad_missing)
+            .unwrap_err()
+            .contains("new_mass"));
+
+        let bad_both = report(&[
+            ("load_saved_model", ".true."),
+            ("load_model_filename", "'m.mod'"),
+            ("relax_mass", ".true."),
+            ("new_mass", "0.301"),
+            ("relax_initial_mass_to_remove_h_env", ".true."),
+        ]);
+        assert!(parse_saved_mod(h, &bad_both).is_err());
+
+        let zams = zams_report(&[("relax_mass", ".true.")], &[]);
+        let mut zams_active = zams;
+        zams_active.lines[0].class = Class::Honoured("test".to_owned());
+        let err = validate_common_start_gates("STAR_START=zams", &zams_active)
+            .unwrap_err();
+        assert!(err.contains("relax_mass"), "{err}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
