@@ -44,7 +44,10 @@ def _signed_log_eps(arr: np.ndarray) -> np.ndarray:
     """Compute ``sgn(x)*log10(1+|x|)`` after masking MESA sentinel values."""
     valid = style.finite_mask(arr)
     safe = np.where(valid, arr, 0.0)
-    return np.where(valid, np.sign(safe) * np.log10(1.0 + np.abs(safe)), np.nan)
+    return np.asarray(
+        np.where(valid, np.sign(safe) * np.log10(1.0 + np.abs(safe)), np.nan),
+        dtype=np.float64,
+    )
 
 
 def _plot_profile_column_pair(

@@ -89,7 +89,7 @@ def test_interp_evbicub_batch_nonuniform_consistency_and_guards() -> None:
     assert np.isnan(c_nan_r[2, 1, 0])
     assert np.isnan(c_nan_r[0, 0, 3])
     c_nan_py, _, _ = interp_2d.interp_mkbicub_db(x, y, z_nan, backend="rust")
-    assert np.isnan(c_nan_py[2, 1, 0])
+    assert np.isnan(float(c_nan_py[2, 1, 0]))
     bad_x = x.copy()
     bad_x[1] = math.nan
     c_badx_r, ilx_bad, ily_bad = _rust.interp_mkbicub_db(
@@ -98,7 +98,7 @@ def test_interp_evbicub_batch_nonuniform_consistency_and_guards() -> None:
     assert not ilx_bad and not ily_bad
     assert np.isnan(c_badx_r[0, 0, 1])
     c_badx_py, _, _ = interp_2d.interp_mkbicub_db(bad_x, y, z, backend="rust")
-    assert np.isnan(c_badx_py[0, 0, 1])
+    assert np.isnan(float(c_badx_py[0, 0, 1]))
     ev_badx_r = _rust.interp_evbicub_db(
         float(xq[0]),
         float(yq[0]),

@@ -88,7 +88,9 @@ class EarlyDivergence:
 
 
 def _bad_run(values: np.ndarray) -> np.ndarray:
-    return ~np.isfinite(values) | (np.abs(values) >= _SENTINEL)
+    return np.asarray(
+        ~np.isfinite(values) | (np.abs(values) >= _SENTINEL), dtype=bool
+    )
 
 
 def _exceeds(
