@@ -98,7 +98,7 @@ pub fn table(m: &StarModel) -> MixTable {
         m: m.m[..nz].to_vec(),
         x: m.xh_mass[..nz].to_vec(),
         y: m.yhe_mass[..nz].to_vec(),
-        cgrav: m.cgrav[0],
+        cgrav: m.cgrav[..nz].to_vec(),
         m_center: m.m_center,
         xmstar: m.xmstar,
         r_center: m.r_center,

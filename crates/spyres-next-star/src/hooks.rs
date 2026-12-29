@@ -282,6 +282,255 @@ pub fn alpha_per_face(
     Ok(Some(v))
 }
 
+/// Read-only view of one convective boundary passed to
+/// [`OtherOvershootRule`] (`other_overshooting_scheme`).
+#[derive(Debug, Clone, Copy)]
+pub struct OtherOvershootView<'a> {
+    /// Boundary radius `r_cb` (cm).
+    pub r_cb: f64,
+    /// Pressure scale height `Hp_cb` at the boundary (cm).
+    pub hp_cb: f64,
+    /// Overshoot start cell index `k_ob` (surface-first).
+    pub k_ob: usize,
+    /// Overshoot start radius `r_ob` (cm).
+    pub r_ob: f64,
+    /// Interpolated diffusion coefficient `D_ob` (cm^2 s^-1).
+    pub d_ob: f64,
+    /// Interpolated convective speed `vc_ob` (cm s^-1).
+    pub vc_ob: f64,
+    /// `true` for a top boundary (walks outward toward `k = 0`).
+    pub outward: bool,
+    /// Face radii `r(k)` (cm, surface-first).
+    pub r: &'a [f64],
+    /// Overshoot parameter set `overshoot_*(j)`.
+    pub set: crate::overshoot::OvershootSet,
+    /// `overshoot_D_min` (cm^2 s^-1).
+    pub d_min: f64,
+}
+
+/// Custom overshoot profile callback returning `(ks, d, vc)` walked away
+/// from the convective boundary (`other_overshooting_scheme`).
+pub type OtherOvershootRule = std::sync::Arc<
+    dyn Fn(
+            &OtherOvershootView<'_>,
+        ) -> Result<(Vec<usize>, Vec<f64>, Vec<f64>), String>
+        + Send
+        + Sync,
+>;
+
+/// Cloneable/Debug wrapper around [`OtherOvershootRule`].
+#[derive(Clone)]
+pub struct OtherOvershootSlot(pub OtherOvershootRule);
+
+impl std::fmt::Debug for OtherOvershootSlot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OtherOvershootSlot")
+    }
+}
+
+impl PartialEq for OtherOvershootSlot {
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+/// Read-only view passed to [`OtherGradTFractionRule`]
+/// (`other_adjust_mlt_gradT_fraction`).
+#[derive(Debug, Clone, Copy)]
+pub struct OtherGradTFractionView<'a> {
+    /// Post-mixing diffusion coefficient `D_mix(k)` (cm^2 s^-1).
+    pub d_mix: &'a [f64],
+    /// Post-mixing convective velocity `conv_vel(k)` (cm s^-1).
+    pub conv_vel: &'a [f64],
+    /// Cell temperatures `T(k)` (K).
+    pub t: &'a [f64],
+    /// Cell densities `rho(k)` (g cm^-3).
+    pub rho: &'a [f64],
+    /// Cell pressures `P(k)` (dyn cm^-2).
+    pub p: &'a [f64],
+    /// Cell opacities `opacity(k)` (cm^2 g^-1).
+    pub opacity: &'a [f64],
+    /// Cell specific heats `cp(k)` (erg g^-1 K^-1).
+    pub cp: &'a [f64],
+    /// Face radii `r(k)` (cm, surface-first).
+    pub r: &'a [f64],
+    /// Mass inside face `k` (`m_center + xmstar * q(k)`, g).
+    pub m_face: &'a [f64],
+    /// Gravitational constant of each face (cm^3 g^-1 s^-2; MESA's
+    /// `cgrav(k)`, read with [`crate::cgrav::at`]); empty:
+    /// [`crate::consts::G`] at every face.
+    pub cgrav: &'a [f64],
+    /// Mixing-length parameter `mixing_length_alpha`.
+    pub alpha: f64,
+    /// Active `min_D_mix` floor (cm^2 s^-1; `0.0` when unset).
+    pub min_d_mix: f64,
+}
+
+/// Callback returning per-face `adjust_mlt_gradT_fraction` values
+/// (`[0, 1]` blends `f * grad_ad + (1 - f) * grad_rad`; negative leaves
+/// the face unadjusted).
+pub type OtherGradTFractionRule = std::sync::Arc<
+    dyn Fn(&OtherGradTFractionView<'_>) -> Result<Vec<f64>, String>
+        + Send
+        + Sync,
+>;
+
+/// Shared slot holding the latest per-face `adjust_mlt_gradT_fraction`
+/// values formed by mixing and read by structure rows.
+#[derive(Clone)]
+pub struct OtherGradTFractionSlot {
+    rule: OtherGradTFractionRule,
+    faces: std::sync::Arc<std::sync::Mutex<Vec<f64>>>,
+}
+
+impl std::fmt::Debug for OtherGradTFractionSlot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OtherGradTFractionSlot")
+    }
+}
+
+impl OtherGradTFractionSlot {
+    /// Creates an empty slot for `rule`.
+    #[must_use]
+    pub fn new(rule: OtherGradTFractionRule) -> Self {
+        Self {
+            rule,
+            faces: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
+        }
+    }
+
+    /// Evaluates `rule` and stores the per-face fractions.
+    ///
+    /// # Errors
+    /// Propagates the rule's error or a wrong vector length.
+    pub fn form(
+        &self,
+        view: &OtherGradTFractionView<'_>,
+    ) -> Result<(), String> {
+        let nz = view.d_mix.len();
+        let vals = (self.rule)(view)?;
+        if vals.len() != nz {
+            return Err(format!(
+                "other_adjust_mlt_gradt_fraction returned {} values for {nz} \
+                 faces",
+                vals.len()
+            ));
+        }
+        *self
+            .faces
+            .lock()
+            .map_err(|_| "gradt_fraction slot: poisoned lock".to_owned())? =
+            vals;
+        Ok(())
+    }
+
+    /// Returns the stored fraction at face `k` when in `[0, 1]`.
+    #[must_use]
+    pub fn get(&self, k: usize) -> Option<f64> {
+        let g = self.faces.lock().ok()?;
+        let v = *g.get(k)?;
+        (v.is_finite() && (0.0..=1.0).contains(&v)).then_some(v)
+    }
+}
+
+/// Read-only view passed to [`OtherMeshDeltaFactorRule`]
+/// (`other_mesh_delta_coeff_factor`).
+#[derive(Debug, Clone, Copy)]
+pub struct OtherMeshDeltaFactorView<'a> {
+    /// Current state (`ln_r`, `ln_rho`, `dm`, `x`, `inner.m`).
+    pub state: &'a State,
+    /// Species indices (including `he4`).
+    pub species: &'a Species,
+    /// Latest per-face mixing classifications (surface-first).
+    pub mixing_type: &'a [crate::mlt::MixClass],
+    /// Cell `ln P` (P in dyn cm^-2).
+    pub ln_p: &'a [f64],
+    /// Cell nuclear heating `eps_nuc` (erg g^-1 s^-1).
+    pub eps_nuc: &'a [f64],
+    /// Cell nuclear heating by reaction category (erg g^-1 s^-1),
+    /// `NUM_EPS_CATEGORIES` per cell, zone-major (may be empty).
+    pub eps_cats: &'a [f64],
+    /// Base per-cell `delta_gval_max` factors (length `nz`).
+    pub base_factor: &'a [f64],
+}
+
+/// Callback returning adjusted per-cell `delta_gval_max` factors
+/// (`other_mesh_delta_coeff_factor`; length `nz`).
+pub type OtherMeshDeltaFactorRule = std::sync::Arc<
+    dyn Fn(&OtherMeshDeltaFactorView<'_>) -> Result<Vec<f64>, String>
+        + Send
+        + Sync,
+>;
+
+/// Shared slot connecting post-mixing classes to `StarMesh` for
+/// [`OtherMeshDeltaFactorRule`].
+#[derive(Clone)]
+pub struct OtherMeshDeltaFactorSlot {
+    rule: OtherMeshDeltaFactorRule,
+    species: std::sync::Arc<Species>,
+    /// Shared per-face mixing classes written by `ConvectiveMixing`.
+    pub mixing_type:
+        std::sync::Arc<std::sync::Mutex<Vec<crate::mlt::MixClass>>>,
+}
+
+impl std::fmt::Debug for OtherMeshDeltaFactorSlot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OtherMeshDeltaFactorSlot")
+    }
+}
+
+impl OtherMeshDeltaFactorSlot {
+    /// Creates a new slot for `rule`.
+    #[must_use]
+    pub fn new(
+        rule: OtherMeshDeltaFactorRule,
+        species: std::sync::Arc<Species>,
+    ) -> Self {
+        Self {
+            rule,
+            species,
+            mixing_type: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
+        }
+    }
+
+    /// Evaluates `rule` against the current state and base factors.
+    ///
+    /// # Errors
+    /// Propagates the rule's error or a wrong vector length.
+    pub fn apply(
+        &self,
+        state: &State,
+        ln_p: &[f64],
+        eps_nuc: &[f64],
+        eps_cats: &[f64],
+        base_factor: &[f64],
+    ) -> Result<Vec<f64>, String> {
+        let mix = self
+            .mixing_type
+            .lock()
+            .map_err(|_| "mesh_delta_factor slot: poisoned lock".to_owned())?
+            .clone();
+        let view = OtherMeshDeltaFactorView {
+            state,
+            species: &self.species,
+            mixing_type: &mix,
+            ln_p,
+            eps_nuc,
+            eps_cats,
+            base_factor,
+        };
+        let out = (self.rule)(&view)?;
+        if out.len() != base_factor.len() {
+            return Err(format!(
+                "other_mesh_delta_coeff_factor returned {} values for {} cells",
+                out.len(),
+                base_factor.len()
+            ));
+        }
+        Ok(out)
+    }
+}
+
 /// A case's hook set.
 pub trait StarHooks {
     /// What the case's extras do.
@@ -362,6 +611,37 @@ pub trait StarHooks {
     /// step; `None` when the case's extras do not point it (declared in
     /// [`Declaration::other_hooks`]).
     fn alpha_mlt(&self) -> Option<AlphaRule> {
+        None
+    }
+
+    /// Optional custom overshoot profile callback
+    /// (`other_overshooting_scheme`), used when an overshoot set has
+    /// `overshoot_scheme = 'other'`.
+    fn other_overshooting_scheme(&self) -> Option<OtherOvershootRule> {
+        None
+    }
+
+    /// Optional per-face `adjust_mlt_gradT_fraction` callback
+    /// (`other_adjust_mlt_gradT_fraction`), evaluated after mixing and read
+    /// by the temperature-gradient row.
+    fn other_adjust_mlt_gradt_fraction(
+        &self,
+    ) -> Option<OtherGradTFractionRule> {
+        None
+    }
+
+    /// Optional per-cell `mesh_delta_coeff_factor` callback
+    /// (`use_other_mesh_delta_coeff_factor`), applied in remesh planning.
+    fn other_mesh_delta_coeff_factor(
+        &self,
+    ) -> Option<OtherMeshDeltaFactorRule> {
+        None
+    }
+
+    /// The rule for MESA's `other_cgrav`, asked once before the first
+    /// step ([`crate::cgrav`]); `None` when the case's extras do not point
+    /// it (declared in [`Declaration::other_hooks`]).
+    fn cgrav(&self) -> Option<crate::cgrav::CgravRule> {
         None
     }
 
@@ -579,5 +859,32 @@ mod tests {
             ..StepEdit::default()
         };
         assert!(!off.is_empty());
+    }
+
+    #[test]
+    fn gradt_fraction_slot_filters_out_of_range_values() {
+        let slot =
+            super::OtherGradTFractionSlot::new(std::sync::Arc::new(|_| {
+                Ok(vec![-1.0, 0.25, 1.0, f64::NAN])
+            }));
+        let view = super::OtherGradTFractionView {
+            d_mix: &[0.0; 4],
+            conv_vel: &[0.0; 4],
+            t: &[1.0; 4],
+            rho: &[1.0; 4],
+            p: &[1.0; 4],
+            opacity: &[1.0; 4],
+            cp: &[1.0; 4],
+            r: &[1.0; 4],
+            m_face: &[1.0; 4],
+            cgrav: &[1.0; 4],
+            alpha: 1.5,
+            min_d_mix: 0.0,
+        };
+        slot.form(&view).expect("form");
+        assert_eq!(slot.get(0), None);
+        assert_eq!(slot.get(1), Some(0.25));
+        assert_eq!(slot.get(2), Some(1.0));
+        assert_eq!(slot.get(3), None);
     }
 }

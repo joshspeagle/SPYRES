@@ -114,6 +114,49 @@ fn eos_component(name: &str, on: Option<bool>, cfg: &mut StarConfig) -> Class {
     })
 }
 
+/// `&eos` PC density limits (`logRho1_PC_limit`, `logRho2_PC_limit`;
+/// `pc/mod.rs:40-42`) and Skye rectangular blend switches
+/// (`use_simple_Skye_blends`, `logRho_min_for_any_Skye`,
+/// `logRho_min_for_all_skye`; `blend_dt.rs:649`, `skye/mod.rs:49-51`).
+fn eos_blend_control(
+    name: &str,
+    v: Option<ControlValue>,
+    cfg: &mut StarConfig,
+) -> Class {
+    match name {
+        "use_simple_skye_blends" => {
+            let Some(on) = flag(v) else {
+                return refused(name, "not a logical");
+            };
+            cfg.eos_blends.use_simple_skye_blends = Some(on);
+            Class::Honoured(format!(
+                "use_simple_Skye_blends = {on} passed to EosConfig::skye (blend_dt.rs:649)"
+            ))
+        }
+        "logrho1_pc_limit"
+        | "logrho2_pc_limit"
+        | "logrho_min_for_any_skye"
+        | "logrho_min_for_all_skye" => {
+            let Some(x) = real(v).filter(|x| x.is_finite()) else {
+                return refused(name, "expected finite real");
+            };
+            let slot = match name {
+                "logrho1_pc_limit" => &mut cfg.eos_blends.log_rho1_pc_limit,
+                "logrho2_pc_limit" => &mut cfg.eos_blends.log_rho2_pc_limit,
+                "logrho_min_for_any_skye" => {
+                    &mut cfg.eos_blends.log_rho_min_for_any_skye
+                }
+                _ => &mut cfg.eos_blends.log_rho_min_for_all_skye,
+            };
+            *slot = Some(x);
+            Class::Honoured(format!(
+                "{name} = {x} passed to EosConfig (frozen eosDT cascade)"
+            ))
+        }
+        _ => refused(name, "not an eos blend override"),
+    }
+}
+
 fn refused(key: &str, why: &str) -> Class {
     Class::Refused {
         key: key.to_owned(),
@@ -2995,7 +3038,7 @@ const OVERSHOOT: &[&str] = &[
 /// control without a value of its type is refused, not read as NaN.
 fn overshoot(name: &str, values: &dyn Values, cfg: &mut StarConfig) -> Class {
     let _ = name;
-    match read_overshoot(values).and_then(|o| o.check().map(|()| o)) {
+    match read_overshoot(values, false).and_then(|o| o.check().map(|()| o)) {
         Ok(settings) => {
             let n = settings.sets.len();
             cfg.overshoot = settings;
@@ -3015,10 +3058,24 @@ fn overshoot(name: &str, values: &dyn Values, cfg: &mut StarConfig) -> Class {
     }
 }
 
+/// Re-parses the case's overshoot sets allowing `overshoot_scheme = 'other'`
+/// when the case's hook supplies `other_overshooting_scheme`.
+///
+/// # Errors
+/// Returns an error if any overshoot control is invalid.
+pub(crate) fn parse_overshoot_with_other(
+    values: &dyn Values,
+) -> Result<spyres_next_star::overshoot::Overshoot, String> {
+    let o = read_overshoot(values, true)?;
+    o.check()?;
+    Ok(o)
+}
+
 /// [`Overshoot`](spyres_next_star::overshoot::Overshoot) from the case's
 /// overshoot controls; an unknown word or a missing value is an error.
 fn read_overshoot(
     values: &dyn Values,
+    allow_other: bool,
 ) -> Result<spyres_next_star::overshoot::Overshoot, String> {
     use spyres_next_star::overshoot::{
         BdyLoc, Overshoot, OvershootSet, Scheme, ZoneLoc, ZoneType,
@@ -3049,6 +3106,7 @@ fn read_overshoot(
             "exponential" => Scheme::Exponential,
             "step" => Scheme::Step,
             "none" => Scheme::None,
+            "other" if allow_other => Scheme::Other,
             w => return Err(unknown("overshoot_scheme", j, w)),
         };
         let zone_type = match word("overshoot_zone_type").as_str() {
@@ -3592,6 +3650,27 @@ pub fn classify(
         }
         if group == "eos" && name == "skye_solid_mixing_rule" {
             return Some(skye_solid_mixing_rule(&text(get(name)), cfg));
+        }
+        if group == "eos"
+            && matches!(
+                name,
+                "logrho1_pc_limit"
+                    | "logrho2_pc_limit"
+                    | "use_simple_skye_blends"
+                    | "logrho_min_for_any_skye"
+                    | "logrho_min_for_all_skye"
+            )
+        {
+            // MESA's default is a single-precision literal, which the
+            // engine's own default holds: passing the decimal value on would
+            // differ from it in the eighth digit and turn the fast tables
+            // off.
+            if at_default(name) {
+                return Some(Class::Honoured(format!(
+                    "{name}: MESA's default, held by EosConfig::default()"
+                )));
+            }
+            return Some(eos_blend_control(name, get(name), cfg));
         }
         if group == "eos"
             && name == "mass_fraction_limit_for_pc"
@@ -4678,6 +4757,7 @@ pub fn classify(
         {
             mesh_burn(n, v, cfg)
         }
+        n if remesh && LOGX_CONTROLS.contains(&n) => mesh_logx(n, v, cfg),
         "sig_term_limit" => {
             let s = real(get(name))?;
             cfg.sig_term_limit = s;
@@ -5216,5 +5296,54 @@ mod tests {
             matches!(mdot_cls, Class::Honoured(_)),
             "expected Honoured for eps_mdot_factor with eps_grav, got {mdot_cls:?}"
         );
+    }
+}
+
+/// MESA's composition-gradient mesh controls (`num_mesh_logX = 9`,
+/// `star_data_def.inc:372`, `adjust_mesh_support.f90:120-123, 179-211`).
+const LOGX_CONTROLS: &[&str] = &[
+    "mesh_logx_species",
+    "mesh_logx_min_for_extra",
+    "mesh_dlogx_dlogp_extra",
+    "mesh_dlogx_dlogp_full_on",
+    "mesh_dlogx_dlogp_full_off",
+];
+
+fn mesh_logx(name: &str, values: &dyn Values, cfg: &mut StarConfig) -> Class {
+    let mut entries = Vec::new();
+    for j in 1..=9 {
+        let species = text(values.get("controls", "mesh_logx_species", j));
+        let logx_min_for_extra =
+            real(values.get("controls", "mesh_logx_min_for_extra", j))
+                .unwrap_or(0.0);
+        let extra = real(values.get("controls", "mesh_dlogx_dlogp_extra", j))
+            .unwrap_or(0.0);
+        let full_on =
+            real(values.get("controls", "mesh_dlogx_dlogp_full_on", j))
+                .unwrap_or(0.0);
+        let full_off =
+            real(values.get("controls", "mesh_dlogx_dlogp_full_off", j))
+                .unwrap_or(0.0);
+        if !species.is_empty() && extra > 0.0 && extra < 1.0 {
+            entries.push(spyres_next_star::remesh::LogXFactor {
+                species,
+                logx_min_for_extra,
+                extra,
+                full_on,
+                full_off,
+            });
+        }
+    }
+    let count = entries.len();
+    cfg.mesh_logx = entries;
+    if count > 0 {
+        Class::Honoured(format!(
+            "MESA's composition-gradient mesh factor ({name}; {count} active \
+             slot(s), adjust_mesh_support.f90:179-211)"
+        ))
+    } else {
+        Class::Honoured(
+            "inactive (empty species or extra outside (0, 1))".to_owned(),
+        )
     }
 }

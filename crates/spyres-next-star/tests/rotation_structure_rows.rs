@@ -530,6 +530,7 @@ fn face(t: f64, rho: f64, kap: f64, gr: f64, g: f64) -> FaceIn<P> {
         gradr_factor: g,
         starspot: None,
         thermo: None,
+        cgrav: spyres_next_star::consts::G,
     }
 }
 

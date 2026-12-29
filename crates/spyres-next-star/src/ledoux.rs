@@ -156,8 +156,9 @@ pub struct BruntIn<'a> {
     pub r: &'a [f64],
     /// Mass associated with face `k`, `(dm_{k-1} + dm_k) / 2` (g).
     pub dm_bar: &'a [f64],
-    /// Gravitational constant (cgs).
-    pub cgrav: f64,
+    /// Gravitational constant of face `k` (cgs; MESA's `cgrav(k)`,
+    /// [`crate::cgrav`]); empty: [`crate::consts::G`] at every face.
+    pub cgrav: &'a [f64],
     /// Mass fractions, cell-major: cell `k` is `xa[k*ns..(k+1)*ns]`.
     pub xa: &'a [f64],
     /// Species per cell.
@@ -272,7 +273,7 @@ where
         let alfa = inp.dq[k - 1] / (inp.dq[k - 1] + inp.dq[k]);
         let p_point = alfa * inp.peos[k] + (1.0 - alfa) * inp.peos[k - 1];
         let r = inp.r[k];
-        let dlnp_dm = -inp.cgrav * inp.m[k]
+        let dlnp_dm = -crate::cgrav::at(inp.cgrav, k) * inp.m[k]
             / (crate::consts::FOUR_PI * (r * r * r * r) * p_point);
         delta_lnp = dlnp_dm * inp.dm_bar[k];
     }

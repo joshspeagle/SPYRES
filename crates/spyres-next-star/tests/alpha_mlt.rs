@@ -261,7 +261,7 @@ fn the_rule_reaches_the_mixing_table_and_never_the_rows() {
             slot.held(nz).expect("held")
         });
         let species = vec![(1.0, 1.0); s.x.n_species()];
-        mix_table::<Exact>(&s, &d, &prof, &[], (ALPHA, &held), &species)
+        mix_table::<Exact>(&s, &d, &prof, &[], (ALPHA, &held), (&species, &[]))
     };
     let plain = table(None);
     let count = || Arc::new(AtomicUsize::new(0));

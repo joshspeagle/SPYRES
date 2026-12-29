@@ -16,7 +16,6 @@
 use spyres_next_num::dd::{AccurateSum, Dd};
 use spyres_next_num::MathPolicy;
 
-use crate::consts::G;
 use crate::error::ToyError as StarError;
 
 /// Returns a 1-based array of `n` zeros (length `n + 1`).
@@ -795,7 +794,33 @@ pub fn total_energy_profile(
     vel: Option<&[f64]>,
     (m_center, r_center): (f64, f64),
 ) -> Result<Vec<f64>, StarError> {
+    total_energy_profile_cgrav(dm, ln_r, e, vel, ((m_center, r_center), &[]))
+}
+
+/// [`total_energy_profile`] with MESA's per-face `cgrav` in the potential
+/// energy (`cell_specific_PE`, `star_utils.f90:2247-2268`: `cgrav(k)`,
+/// `cgrav(k+1)`, `cgrav(nz)` with the inner boundary; [`crate::cgrav`]);
+/// empty: [`crate::consts::G`].
+///
+/// # Errors
+///
+/// As [`total_energy_profile`], and a `cgrav` of another length than the
+/// cells.
+pub fn total_energy_profile_cgrav(
+    dm: &[f64],
+    ln_r: &[f64],
+    e: &[f64],
+    vel: Option<&[f64]>,
+    ((m_center, r_center), cgrav): ((f64, f64), &[f64]),
+) -> Result<Vec<f64>, StarError> {
     let nz = dm.len();
+    if !cgrav.is_empty() && cgrav.len() != nz {
+        return Err(StarError::Model(format!(
+            "total_energy_profile: {} cgrav values for nz={nz}",
+            cgrav.len()
+        )));
+    }
+    let g = |k: usize| crate::cgrav::at(cgrav, k);
     if ln_r.len() != nz || e.len() != nz {
         return Err(StarError::Model(format!(
             "total_energy_profile: inconsistent lengths for nz={nz}"
@@ -813,12 +838,12 @@ pub fn total_energy_profile(
     let mut profile = Vec::with_capacity(nz);
     for k in 0..nz {
         let r0 = spyres_next_num::Exact::exp(ln_r[k]);
-        let grav0 = -(G * (m_face[k] + m_center) / r0);
+        let grav0 = -(g(k) * (m_face[k] + m_center) / r0);
         let grav1 = if k + 1 < nz {
             let r1 = spyres_next_num::Exact::exp(ln_r[k + 1]);
-            -(G * (m_face[k + 1] + m_center) / r1)
+            -(g(k + 1) * (m_face[k + 1] + m_center) / r1)
         } else if r_center > 0.0 {
-            -(G * m_center / r_center)
+            -(g(nz - 1) * m_center / r_center)
         } else {
             0.0
         };

@@ -63,6 +63,7 @@ fn frozen_set(s: &OvershootSet) -> OvershootParamSet {
             Scheme::Exponential => "exponential",
             Scheme::Step => "step",
             Scheme::None => "none",
+            Scheme::Other => "other",
         }),
         zone_type: w(match s.zone_type {
             ZoneType::BurnH => "burn_H",

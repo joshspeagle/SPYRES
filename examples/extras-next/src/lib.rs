@@ -15,9 +15,11 @@
 
 mod alpha;
 mod check_pulse_atm;
+mod extended_cp;
 mod make_co_wd;
 mod make_env;
 mod make_sdb;
+mod ns_cgrav;
 mod output_only;
 mod pulses;
 mod redo;
@@ -27,6 +29,7 @@ mod rsp_crossing;
 mod rsp_gyre;
 mod stops;
 mod t_tau_gradr;
+mod xtra_coeff_os;
 
 use std::fmt::Write as _;
 
@@ -34,11 +37,16 @@ use spyres_next_star::hooks::{ControlUse, Declaration, OtherUse, StarHooks};
 
 pub use alpha::HydrogenAlpha;
 pub use check_pulse_atm::CheckPulseAtm;
+pub use extended_cp::{
+    extended_penetration_profile, peclet_gradt_fraction,
+    ExtendedConvectivePenetration,
+};
 pub use make_co_wd::{
     c12_c12_luminosity_lsun, MakeCoWd, C12_C12_CATEGORY, C_BURN_LIMIT_LSUN,
 };
 pub use make_env::MakeEnv;
 pub use make_sdb::MakeSdb;
+pub use ns_cgrav::TovGravity;
 pub use output_only::{Declared, DECLARED};
 pub use pulses::{C13Pocket, ONE_PULSE, THIRD_PULSE};
 pub use redo::CheckRedo;
@@ -52,6 +60,7 @@ pub use stops::{
     WdAicCentre,
 };
 pub use t_tau_gradr::TTauGradr;
+pub use xtra_coeff_os::{OneSolarPreMsToWd, XtraCoeffOs};
 
 /// The values of the case's `x_*ctrl` entries that hooks read, by intake
 /// name (`x_ctrl(9)`), as the case intake reports them.
@@ -83,6 +92,14 @@ pub fn hooks_for(
     if case == "rsp_gyre" {
         return Ok(Some(Box::new(RspGyre::from_values(values)?)));
     }
+    if case == "1M_pre_ms_to_wd" {
+        return Ok(Some(Box::new(OneSolarPreMsToWd::default())));
+    }
+    if case == "extended_convective_penetration" {
+        return Ok(Some(Box::new(ExtendedConvectivePenetration::from_values(
+            values,
+        )?)));
+    }
     if case == "make_co_wd" {
         return Ok(Some(Box::new(MakeCoWd::from_values(values)?)));
     }
@@ -91,6 +108,9 @@ pub fn hooks_for(
     }
     if case == "make_sdb" {
         return Ok(Some(Box::new(MakeSdb::from_values(values)?)));
+    }
+    if let Some(h) = TovGravity::for_case(case) {
+        return Ok(Some(Box::new(h)));
     }
     if case == "check_redo" {
         return Ok(Some(Box::new(CheckRedo::default())));
@@ -111,8 +131,10 @@ pub fn hooks_for(
 }
 
 /// The cases with hooks that run, by test-suite directory name.
-pub const HOOKED: [&str; 30] = [
+pub const HOOKED: [&str; 35] = [
+    "1M_pre_ms_to_wd",
     "c13_pocket",
+    "extended_convective_penetration",
     "hse_riemann",
     "wd_aic",
     "5M_cepheid_blue_loop",
@@ -142,6 +164,9 @@ pub const HOOKED: [&str; 30] = [
     "rsp_save_and_load_file",
     "rsp_check_2nd_crossing",
     "rsp_gyre",
+    "ns_he",
+    "ns_c",
+    "ns_h",
 ];
 
 struct Unset;

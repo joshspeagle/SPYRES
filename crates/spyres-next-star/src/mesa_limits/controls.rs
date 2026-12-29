@@ -662,16 +662,6 @@ const NOT_APPLIED: &[(&str, &str)] = &[
         "counts MESA's Newton iterations; the engine's solver differs",
     ),
     (
-        "limit_for_rel_error_in_energy_conservation",
-        "the energy error is measured after acceptance, not per try",
-    ),
-    (
-        "hard_limit_for_rel_error_in_energy_conservation",
-        "the energy error is measured after acceptance, not per try; the \
-         fe_core_infall_limit stop reads it as its energy gate \
-         (do_one_utils.f90:1102-1103)",
-    ),
-    (
         "diffusion_steps_limit",
         "element diffusion only (not in the engine yet)",
     ),

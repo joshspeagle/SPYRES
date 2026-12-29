@@ -94,6 +94,7 @@ fn starspot_tweak_gradr_matches_mesa_formula_and_lnp_partial() {
         gradr_factor: 1.0,
         starspot: None,
         thermo: None,
+        cgrav: spyres_next_star::consts::G,
     };
     let face_on = face_off.with_starspot(Some(sp));
     let conv = Convection {

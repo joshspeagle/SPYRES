@@ -382,7 +382,7 @@ pub fn table_surface<R: Real>(
             kap,
             lum,
             (ln_r, r),
-            m,
+            (m, crate::consts::G),
             off,
         )?;
         ln_t = alfa * t;
@@ -417,7 +417,7 @@ pub fn table_rows<R: Real>(
     dm: f64,
 ) -> Result<(R, R), SurfaceError> {
     let surf = table_surface(s, eval, off, kap, lum, (ln_r, r), m)?;
-    surface_residuals(ln_p, ln_t, grad_t, surf, r, m, dm)
+    surface_residuals(ln_p, ln_t, grad_t, surf, r, (m, crate::consts::G), dm)
 }
 
 /// MESA's metallicity of a zone, `max(0, min(1, 1 - (X + Y)))` with `X`

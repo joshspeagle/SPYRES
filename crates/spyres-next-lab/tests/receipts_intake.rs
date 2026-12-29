@@ -504,3 +504,49 @@ fn zams_start_records_years_for_initial_dt() {
     assert!(run_txt.contains("receipts: 1 expected,"), "{run_txt}");
     assert!(!run_txt.contains("CFG_RECEIPT_"), "{run_txt}");
 }
+
+#[test]
+fn seconds_for_initial_dt_does_not_expect_default_years_for_initial_dt() {
+    let report = Report {
+        header: PathBuf::from("inlist_add_he_layer_header"),
+        lines: vec![
+            line(
+                "star_job",
+                "set_initial_dt",
+                ".true.",
+                "inlist_add_he_layer:25",
+                Class::Borrowed("start state".to_owned()),
+            ),
+            line(
+                "star_job",
+                "seconds_for_initial_dt",
+                "1d-8",
+                "inlist_add_he_layer:26",
+                Class::Borrowed("start state".to_owned()),
+            ),
+            line(
+                "star_job",
+                "years_for_initial_dt",
+                "-1",
+                "default",
+                Class::Borrowed("start state".to_owned()),
+            ),
+        ],
+        allowed: Vec::new(),
+        absent: Vec::new(),
+        replacements: Vec::new(),
+        warnings: Vec::new(),
+        live_dangerously: false,
+    };
+    let case = CaseConfig {
+        config: StarConfig::new("basic.net", 0.02, 1.8),
+        stops: CaseStops::default(),
+        report,
+        start_model: None,
+    };
+    let exps = case.receipt_expectations();
+    assert!(
+        exps.iter().all(|e| e.name != "years_for_initial_dt"),
+        "unexpected years_for_initial_dt expectation: {exps:?}"
+    );
+}

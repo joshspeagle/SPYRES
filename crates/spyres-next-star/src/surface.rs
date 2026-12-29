@@ -410,6 +410,26 @@ pub fn t_tau_fixed_at<R: Real>(
     kap: R,
     phot: f64,
 ) -> Result<SurfacePt<R>, SurfaceError> {
+    t_tau_fixed_cgrav(s, tau_surf, lum, r, (m, G), kap, phot)
+}
+
+/// [`t_tau_fixed_at`] with the gravitational constant `cgrav` of the
+/// surface face (cm^3 g^-1 s^-2; MESA's `cgrav(1)`, which `get_atm_PT`
+/// and `Pextra` read, `hydro_vars.f90:963, 994`, [`crate::cgrav`]) in
+/// place of [`G`].
+///
+/// # Errors
+///
+/// As [`t_tau_fixed_at`].
+pub fn t_tau_fixed_cgrav<R: Real>(
+    s: &TTau,
+    tau_surf: f64,
+    lum: R,
+    r: R,
+    (m, cgrav): (f64, f64),
+    kap: R,
+    phot: f64,
+) -> Result<SurfacePt<R>, SurfaceError> {
     let c = R::cst;
     // `eval_T_tau_uniform` refuses L, R or M <= 0; a NaN fails too.
     if !(lum.val() > 0.0 && r.val() > 0.0 && m > 0.0) {
@@ -422,10 +442,10 @@ pub fn t_tau_fixed_at<R: Real>(
     let teff = (c(0.25)
         * (l_phot / (c(FOUR_PI * SIGMA_SB) * r_phot * r_phot)).ln())
     .exp();
-    let g = c(G * m) / (r * r);
+    let g = c(cgrav * m) / (r * r);
     let p0 = c(tau_surf) * g / kap;
     let pextra = c(s.pextra_factor) * (kap / c(tau_surf)) * (lum / c(m))
-        / c(6.0 * PI * C_LIGHT * G);
+        / c(6.0 * PI * C_LIGHT * cgrav);
     let p = p0 * (c(1.0) + pextra);
     let ln_p = p.ln();
     let ln_t = s.relation.ln_t(tau_surf, teff);
@@ -492,16 +512,46 @@ pub fn boundary_rows_at<R: Real>(
     atm: Option<&AtmPoint>,
     phot: f64,
 ) -> Result<(R, R), SurfaceError> {
+    boundary_rows_cgrav(
+        s,
+        (ln_p, ln_t, kap, grad_t),
+        lum,
+        (ln_r, r),
+        (m, dm, G),
+        atm,
+        phot,
+    )
+}
+
+/// [`boundary_rows_at`] with the gravitational constant `cgrav` of the
+/// surface face (cm^3 g^-1 s^-2; MESA's `cgrav(1)`, [`crate::cgrav`]) in
+/// the atmosphere under `'fixed'` opacity ([`t_tau_fixed_cgrav`]) and in
+/// the half-cell offset (`hydro_eqns.f90:860`). The tabulated atmospheres
+/// behind `atm` are formed with [`G`].
+///
+/// # Errors
+///
+/// As [`boundary_rows_at`].
+pub fn boundary_rows_cgrav<R: Real>(
+    s: &TTau,
+    (ln_p, ln_t, kap, grad_t): (R, R, R, R),
+    lum: R,
+    (ln_r, r): (R, R),
+    (m, dm, cgrav): (f64, f64, f64),
+    atm: Option<&AtmPoint>,
+    phot: f64,
+) -> Result<(R, R), SurfaceError> {
     // The other opacity choices take the photosphere in `atm`, formed at
     // it ([`crate::surface_solve`]).
     #[allow(clippy::float_cmp)]
     let surf = if phot != 1.0 && s.opacity == TTauOpacity::Fixed {
-        let pt = t_tau_fixed_at(s, s.tau_surf(), lum, r, m, kap, phot)?;
+        let pt =
+            t_tau_fixed_cgrav(s, s.tau_surf(), lum, r, (m, cgrav), kap, phot)?;
         (pt.ln_t, pt.ln_p)
     } else {
-        t_tau_surface(s, s.tau_surf(), kap, lum, (ln_r, r), m, atm)?
+        t_tau_surface(s, s.tau_surf(), kap, lum, (ln_r, r), (m, cgrav), atm)?
     };
-    surface_residuals(ln_p, ln_t, grad_t, surf, r, m, dm)
+    surface_residuals(ln_p, ln_t, grad_t, surf, r, (m, cgrav), dm)
 }
 
 /// `(ln T, ln P)` of the `T_tau` atmosphere at optical depth `tau`: in the
@@ -512,12 +562,12 @@ pub(crate) fn t_tau_surface<R: Real>(
     kap: R,
     lum: R,
     (ln_r, r): (R, R),
-    m: f64,
+    (m, cgrav): (f64, f64),
     atm: Option<&AtmPoint>,
 ) -> Result<(R, R), SurfaceError> {
     match (s.opacity, atm) {
         (TTauOpacity::Fixed, _) => {
-            let pt = t_tau_fixed(s, tau, lum, r, m, kap)?;
+            let pt = t_tau_fixed_cgrav(s, tau, lum, r, (m, cgrav), kap, 1.0)?;
             Ok((pt.ln_t, pt.ln_p))
         }
         (_, Some(a)) => Ok(a.at(lum, ln_r)),
@@ -533,12 +583,12 @@ pub(crate) fn surface_residuals<R: Real>(
     grad_t: R,
     (temperature_surf, pressure_surf): (R, R),
     r: R,
-    m: f64,
+    (m, cgrav): (f64, f64),
     dm: f64,
 ) -> Result<(R, R), SurfaceError> {
     let c = R::cst;
     let r2 = r * r;
-    let dp0 = c(G * m * dm / (8.0 * PI)) / (r2 * r2);
+    let dp0 = c(cgrav * m * dm / (8.0 * PI)) / (r2 * r2);
     let dt0 = dp0 * grad_t * ln_t.exp() / ln_p.exp();
     let log_pressure_bc = (pressure_surf.exp() + dp0).ln();
     let log_temperature_bc = (temperature_surf.exp() + dt0).ln();

@@ -460,6 +460,7 @@ impl<P: MathPolicy> LabPremix<P> {
             glc,
             tdc,
             1.0,
+            G,
         ) {
             Ok(r) => r,
             Err(e) => {

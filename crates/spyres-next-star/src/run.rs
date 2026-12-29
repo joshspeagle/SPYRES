@@ -68,9 +68,21 @@ pub struct Micro {
     /// The run's values a relax changes ([`StarConfig::live`]), which
     /// replace [`Self::irradiation`] when set.
     pub live: Option<crate::irradiation::LiveControls>,
+    /// The case's `other_cgrav` ([`StarConfig::cgrav`]), whose held
+    /// profile the energy balance reads for the potential energy.
+    pub cgrav: Option<crate::cgrav::Cgrav>,
 }
 
 impl Micro {
+    /// The per-face gravitational constant the energy balance reads: the
+    /// case's held `cgrav` ([`crate::cgrav::Cgrav::held`]), empty
+    /// (standard) without one.
+    fn cgrav_held(&self) -> Vec<f64> {
+        self.cgrav
+            .as_ref()
+            .map_or_else(Vec::new, crate::cgrav::Cgrav::held)
+    }
+
     /// The Ledoux composition term of `state` with its microphysics
     /// `derived` ([`crate::mixing::composition_term`]); empty under the
     /// Schwarzschild criterion.
@@ -217,6 +229,7 @@ impl Micro {
             kinetic_in_balance: !cfg.kinetic_balance_fault,
             irradiation: cfg.irradiation,
             live: cfg.live.clone(),
+            cgrav: cfg.cgrav.clone(),
         })
     }
 
@@ -458,8 +471,9 @@ impl Micro {
                 &prev.ln_r,
             ))
         };
+        let cgrav = self.cgrav_held();
         let total = r0.as_ref().map(|r0| {
-            crate::physics::total_energy_rates(
+            crate::physics::total_energy_rates_cgrav(
                 &cur.dm,
                 &cur.ln_r,
                 &d.eos.ln_p.val,
@@ -474,7 +488,7 @@ impl Micro {
                 ),
                 dt,
                 bdf,
-                cur.inner.m,
+                (cur.inner.m, &cgrav),
             )
         });
         let (a, b) = bdf.map_or((1.0, 0.0), |t| (t.a, t.b));
@@ -541,6 +555,7 @@ impl Micro {
                 (dt, lsrc + mdot_src),
                 bdf,
                 vels.map(|(v0, _)| v0),
+                &cgrav,
                 (
                     self.total_work,
                     p0.as_ref()
@@ -1328,6 +1343,7 @@ impl HistoryRow {
                     None,
                     1.0,
                     thermo.get(k).copied(),
+                    crate::consts::G,
                 )
                 .map_err(|e| StarError::Model(format!("{e:?}")))?;
                 Ok::<_, StarError>(f.d_mix.val() > 0.0)
@@ -1609,7 +1625,8 @@ pub struct StepRecord {
     pub energy: Option<(f64, f64, f64)>,
     /// Total energy of the accepted state, `sum dm e + E_grav` (erg; NaN
     /// when the energy check is off): `total_energy_end` of MESA's
-    /// `rel_E_err` (`timestep.f90:2032`), reported, not applied (`#2226`).
+    /// `rel_E_err` (`timestep.f90:2032`), applied via
+    /// [`crate::mesa_limits::check_rel_error_in_energy`].
     pub total_energy: f64,
     /// Nuclear heating of the accepted state (erg s^-1), `sum dm eps` with
     /// the step's heating per cell ([`step_eps_nuc`]): MESA's
@@ -1667,6 +1684,7 @@ fn step_ledger(
     (dt, lsrc): (f64, f64),
     bdf: Option<&crate::physics::Bdf2Terms>,
     v0: Option<&[f64]>,
+    cgrav: &[f64],
     (work, p0_start): (crate::physics::TotalWork, f64),
 ) -> Ledger {
     let (a, b) = bdf.map_or((1.0, 0.0), |t| (t.a, t.b));
@@ -1699,10 +1717,20 @@ fn step_ledger(
         .zip(&d.eos.e.val)
         .map(|(m, e)| m * e)
         .sum::<f64>()
-        + crate::physics::grav_energy(&cur.dm, &cur.ln_r, cur.inner.m);
+        + crate::physics::grav_energy_cgrav(
+            &cur.dm,
+            &cur.ln_r,
+            cur.inner.m,
+            cgrav,
+        );
     let mut e_kept: f64 =
         cur.dm.iter().zip(e_c).map(|(m, e)| m * e).sum::<f64>()
-            + crate::physics::grav_energy(&cur.dm, &ln_r0, cur.inner.m);
+            + crate::physics::grav_energy_cgrav(
+                &cur.dm,
+                &ln_r0,
+                cur.inner.m,
+                cgrav,
+            );
     if let (Some(v0), Some(v)) = (v0, cur.vel.as_deref()) {
         e_end += crate::velocity::kinetic_energy(&cur.dm, v);
         e_kept += crate::velocity::kinetic_energy(&cur.dm, v0);
@@ -1826,6 +1854,12 @@ pub struct RunOutput {
     /// Why end-of-run `brunt_N2_composition_term` was skipped, when an
     /// error occurred; the finished run itself is preserved.
     pub brunt_n2_comp_err: Option<String>,
+    /// Number of steps where `limit_for_rel_error_in_energy_conservation`
+    /// capped the next step (`timestep.f90:2023-2043`).
+    pub energy_limit_caps: u64,
+    /// Number of steps retried by
+    /// `hard_limit_for_rel_error_in_energy_conservation`.
+    pub energy_limit_retries: u64,
 }
 
 /// What a run that goes on after a relax takes from the run before it
@@ -1903,6 +1937,8 @@ impl RunOutput {
             smooth_blur_bypassed,
             brunt_n2_comp,
             brunt_n2_comp_err,
+            energy_limit_caps,
+            energy_limit_retries,
             net_changes,
         } = next;
         self.history.extend(history.into_iter().skip(1));
@@ -1942,6 +1978,8 @@ impl RunOutput {
         self.smooth_blur_bypassed |= smooth_blur_bypassed;
         self.brunt_n2_comp = brunt_n2_comp;
         self.brunt_n2_comp_err = brunt_n2_comp_err;
+        self.energy_limit_caps += energy_limit_caps;
+        self.energy_limit_retries += energy_limit_retries;
         self
     }
 }
@@ -2610,7 +2648,11 @@ pub fn prev_ledd(
         &r,
         s.inner.r,
         m,
-        spyres_next_micro::consts::STANDARD_CGRAV,
+        // MESA's `cgrav(1)` ([`crate::cgrav`]).
+        cfg.cgrav
+            .as_ref()
+            .and_then(|c| c.held().first().copied())
+            .unwrap_or(spyres_next_micro::consts::STANDARD_CGRAV),
         t.tau_surf(),
         crate::winds::SURF_AVG_TAU,
     )
@@ -2634,6 +2676,12 @@ fn start_rows(
     cfg: &StarConfig,
 ) -> Result<(Vec<HistoryRow>, Option<(State, (Derived, NetOut))>), StarError> {
     let start_eval = micro.evaluate(start)?;
+    // MESA sets `cgrav` when it sets the variables of the loaded model,
+    // before the first step's remesh reads it (`hydro_vars.f90:525`).
+    if let Some(c) = &cfg.cgrav {
+        c.profile(start, &start_eval.0.eos.ln_p.val)
+            .map_err(StarError::Model)?;
+    }
     let mut row = micro
         .history_row(
             start,
@@ -2769,7 +2817,12 @@ fn measure(
         .zip(&eval.0.eos.e.val)
         .map(|(dm, e)| dm * e)
         .sum::<f64>()
-        + crate::physics::grav_energy(&cur.dm, &cur.ln_r, cur.inner.m);
+        + crate::physics::grav_energy_cgrav(
+            &cur.dm,
+            &cur.ln_r,
+            cur.inner.m,
+            &micro.cgrav_held(),
+        );
     if let Some(v) = cur.vel.as_deref() {
         rec.total_energy += crate::velocity::kinetic_energy(&cur.dm, v);
     }
@@ -2954,7 +3007,7 @@ fn remap_balance(
         e_changed,
         d_e_int: de,
         d_e_target: target,
-        d_e_grav: remap_grav_change(old, r, new),
+        d_e_grav: remap_grav_change(old, r, new, &micro.cgrav_held()),
         d_e_kin: match (old.vel.as_deref(), new.vel.as_deref()) {
             (Some(v0), Some(v)) => {
                 crate::velocity::kinetic_energy(&new.dm, v)
@@ -2975,17 +3028,24 @@ fn remap_balance(
 /// number as the difference of the two stars' totals, without the
 /// cancellation of two sums of `1e49` erg, whose round-off (`1e33` erg)
 /// hides the change of a remap near the surface.
-fn remap_grav_change(old: &State, r: &RemapRecord, new: &State) -> f64 {
+fn remap_grav_change(
+    old: &State,
+    r: &RemapRecord,
+    new: &State,
+    cgrav: &[f64],
+) -> f64 {
     let (pe_o, pe_n) = (
-        crate::physics::cell_specific_pe(
+        crate::physics::cell_specific_pe_cgrav(
             &old.dm,
             &old.ln_r,
             (old.inner.m, old.inner.r),
+            cgrav,
         ),
-        crate::physics::cell_specific_pe(
+        crate::physics::cell_specific_pe_cgrav(
             &new.dm,
             &new.ln_r,
             (new.inner.m, new.inner.r),
+            cgrav,
         ),
     );
     let mut kept = vec![false; old.n_zones()];
@@ -3414,11 +3474,19 @@ struct MeshHandles {
 
 /// The star's engine from `start`, the handles it shares with [`evolve`],
 /// and the error sources with a positive share of the budget.
+#[derive(Clone, Default)]
+struct HookRules {
+    alpha: Option<crate::hooks::AlphaRule>,
+    overshoot: Option<crate::hooks::OtherOvershootRule>,
+    gradt_fraction: Option<crate::hooks::OtherGradTFractionRule>,
+    mesh_delta_factor: Option<crate::hooks::OtherMeshDeltaFactorRule>,
+}
+
 fn star_engine(
     cfg: &StarConfig,
     micro: &Micro,
     start: State,
-    alpha_rule: Option<crate::hooks::AlphaRule>,
+    hook_rules: &HookRules,
     relax: bool,
 ) -> Result<
     (
@@ -3443,13 +3511,37 @@ fn star_engine(
     // The case's `other_alpha_mlt`: formed by the structure when it
     // prepares the step and by the mesh after each try's mass change, read
     // by the stages of the mixing table ([`crate::alpha_mlt`], `#2225`).
-    if let Some(rule) = alpha_rule {
+    if let Some(rule) = hook_rules.alpha.clone() {
         crate::alpha_mlt::install(
             &mut comps,
             rule,
             Arc::clone(&micro.net.species),
             cfg.conv.alpha,
         );
+    }
+    if let Some(rule) = hook_rules.overshoot.clone() {
+        comps.transport.other_overshoot =
+            Some(crate::hooks::OtherOvershootSlot(rule));
+    }
+    if let Some(rule) = hook_rules.gradt_fraction.clone() {
+        let slot = crate::hooks::OtherGradTFractionSlot::new(rule);
+        comps.transport.gradt_fraction_slot = Some(slot.clone());
+        comps.physics.gradt_fraction_slot = Some(slot);
+    }
+    if let Some(rule) = hook_rules.mesh_delta_factor.clone() {
+        let slot = crate::hooks::OtherMeshDeltaFactorSlot::new(
+            rule,
+            Arc::clone(&micro.net.species),
+        );
+        comps.transport.mesh_mix_classes = Some(Arc::clone(&slot.mixing_type));
+        comps.mesh.other_mesh_factor = Some(slot);
+    }
+    // The case's `other_cgrav` ([`crate::cgrav`]): formed by the
+    // structure and the mixing on the states they take, read by the mesh.
+    if let Some(c) = &cfg.cgrav {
+        comps.physics.cgrav_rule = Some(c.clone());
+        comps.transport.cgrav_rule = Some(c.clone());
+        comps.mesh.cgrav = Some(c.clone());
     }
     // Rotation (`#2225`): installed when the settings ask for it; a state
     // with `j_rot` and no rotation is refused by the mesh.
@@ -3853,6 +3945,23 @@ pub(crate) fn evolve_core(
     } else {
         cfg
     };
+    // The case's `other_cgrav` from its hooks ([`crate::cgrav`]).
+    let with_cgrav;
+    let cfg =
+        match hooks.as_deref().and_then(crate::hooks::StarHooks::cgrav) {
+            None => cfg,
+            Some(_) if cfg.cgrav.is_some() => return Err(StarError::Model(
+                "other_cgrav given by both the settings and the case's hooks"
+                    .into(),
+            )),
+            Some(rule) => {
+                let mut c = cfg.clone();
+                c.cgrav = Some(crate::cgrav::Cgrav::new(rule));
+                with_cgrav = c;
+                &with_cgrav
+            }
+        };
+    cfg.check_cgrav()?;
     // The run's settings after a network change ([`crate::extend_net`]).
     let mut extended: Option<StarConfig> = None;
     let mut net_changes: Vec<crate::extend_net::NetChange> = Vec::new();
@@ -3893,9 +4002,20 @@ pub(crate) fn evolve_core(
         tables_s: t_tables.elapsed().as_secs_f64(),
         threads: spyres_next_micro::pool::global().threads(),
     };
-    let alpha_rule = hooks
-        .as_deref()
-        .and_then(crate::hooks::StarHooks::alpha_mlt);
+    let hook_rules = HookRules {
+        alpha: hooks
+            .as_deref()
+            .and_then(crate::hooks::StarHooks::alpha_mlt),
+        overshoot: hooks
+            .as_deref()
+            .and_then(crate::hooks::StarHooks::other_overshooting_scheme),
+        gradt_fraction: hooks
+            .as_deref()
+            .and_then(crate::hooks::StarHooks::other_adjust_mlt_gradt_fraction),
+        mesh_delta_factor: hooks
+            .as_deref()
+            .and_then(crate::hooks::StarHooks::other_mesh_delta_coeff_factor),
+    };
     let (mut history, mut kept) = start_rows(&micro, &start, cfg)?;
     // MESA clips the loaded model's next step to `max_years_for_timestep`
     // (`init.f90:1052-1053`); later steps take it in the controller. The
@@ -3930,7 +4050,7 @@ pub(crate) fn evolve_core(
             .map_err(StarError::Hook)?;
     }
     let (mut engine, mut mesh, mut budgeted) =
-        star_engine(cfg, &micro, start, alpha_rule.clone(), relax)?;
+        star_engine(cfg, &micro, start, &hook_rules, relax)?;
     if let Some(enabled) = startup_diff {
         match &mesh.diffusion_enabled {
             Some(flag) => flag.store(enabled, Ordering::Relaxed),
@@ -3972,6 +4092,9 @@ pub(crate) fn evolve_core(
     let mut not_reached = None;
     // Retries over the run, for `max_number_retries` (`evolve.f90:2259`).
     let mut run_retries = carried.run_retries;
+    let mut energy_limit_caps: u64 = 0;
+    let mut energy_limit_retries: u64 = 0;
+    let mut energy_receipt_recorded = false;
     // `prev_Ledd` of the last accepted state, for the next step's
     // super-Eddington wind.
     let mut ledd_next: Option<f64> = None;
@@ -4066,6 +4189,15 @@ pub(crate) fn evolve_core(
             break;
         }
         let hooks_redo = hooks.as_deref().is_some_and(|h| h.redoes());
+        let mstar_dot_old_before = mstar_dot_old;
+        let energy_snap = (cfg.energy_check
+            && cfg.mesa_limits
+            && !relax
+            && cfg
+                .mesa_controls
+                .hard_limit_for_rel_error_in_energy_conservation
+                > 0.0)
+            .then(|| engine.snapshot());
         let outcome = if stop_table.can_redo() || cap.is_some() || hooks_redo {
             step_checked(
                 &mut engine,
@@ -4100,16 +4232,6 @@ pub(crate) fn evolve_core(
                 next_dt,
                 assessment,
             }) => {
-                if steps.is_empty() {
-                    if let Some(rc) = &cfg.receipts {
-                        if let Err(violations) = rc.verify_after_step1() {
-                            return Err(StarError::Model(format!(
-                                "receipt check failed after first accepted step:\n{}",
-                                crate::receipts::format_violations(&violations)
-                            )));
-                        }
-                    }
-                }
                 record_ratios(&assessment, next_dt / dt);
                 mstar_dot_old = mstar_dot_now;
                 (dt, assessment)
@@ -4214,6 +4336,139 @@ pub(crate) fn evolve_core(
             eps_mdot_step.as_ref(),
             split.as_ref(),
         )?;
+        // MESA's `check_rel_error_in_energy` (`timestep.f90:2023-2043`)
+        // using the step's conservative residual `rec.energy?.1 * dt / E_end`.
+        let soft_e =
+            cfg.mesa_controls.limit_for_rel_error_in_energy_conservation;
+        let hard_e = cfg
+            .mesa_controls
+            .hard_limit_for_rel_error_in_energy_conservation;
+        let rel_step_e =
+            rec.energy.map(|e| (e.1 * rec.dt / rec.total_energy).abs());
+        if !energy_receipt_recorded {
+            if let Some(rc) = &cfg.receipts {
+                use crate::receipts::ReceiptValue;
+                let at = "crates/spyres-next-star/src/run.rs:4225";
+                let routine = "check_rel_error_in_energy";
+                if relax {
+                    rc.wait(
+                        "limit_for_rel_error_in_energy_conservation",
+                        "doing_relax (timestep.f90:2031)",
+                        routine,
+                        at,
+                    );
+                    rc.wait(
+                        "hard_limit_for_rel_error_in_energy_conservation",
+                        "doing_relax (timestep.f90:2031)",
+                        routine,
+                        at,
+                    );
+                } else if !cfg.energy_check {
+                    rc.wait(
+                        "limit_for_rel_error_in_energy_conservation",
+                        "energy_check off",
+                        routine,
+                        at,
+                    );
+                    rc.wait(
+                        "hard_limit_for_rel_error_in_energy_conservation",
+                        "energy_check off",
+                        routine,
+                        at,
+                    );
+                } else if let Some(v) = rel_step_e.filter(|x| x.is_finite()) {
+                    let _ = v;
+                    rc.take(
+                        "limit_for_rel_error_in_energy_conservation",
+                        ReceiptValue::Float(soft_e),
+                        routine,
+                        at,
+                    );
+                    rc.take(
+                        "hard_limit_for_rel_error_in_energy_conservation",
+                        ReceiptValue::Float(hard_e),
+                        routine,
+                        at,
+                    );
+                } else {
+                    rc.wait(
+                        "limit_for_rel_error_in_energy_conservation",
+                        "energy error not measured on step",
+                        routine,
+                        at,
+                    );
+                    rc.wait(
+                        "hard_limit_for_rel_error_in_energy_conservation",
+                        "energy error not measured on step",
+                        routine,
+                        at,
+                    );
+                }
+            }
+            energy_receipt_recorded = true;
+        }
+        if cfg.energy_check && cfg.mesa_limits && !relax {
+            if let Some(rel_e) = rel_step_e {
+                match crate::mesa_limits::check_rel_error_in_energy(
+                    rel_e, soft_e, hard_e, relax, false,
+                ) {
+                    crate::mesa_limits::RelEnergyVerdict::Skip
+                    | crate::mesa_limits::RelEnergyVerdict::WithinLimit => {}
+                    crate::mesa_limits::RelEnergyVerdict::LimitRatio(r) => {
+                        let cap = (rec.dt / r).max(f64::MIN_POSITIVE);
+                        let mut snap = engine.snapshot();
+                        snap.state.dt = snap.state.dt.min(cap);
+                        engine.restore(&snap)?;
+                        kept = None;
+                        energy_limit_caps += 1;
+                    }
+                    crate::mesa_limits::RelEnergyVerdict::Retry(why) => {
+                        if let Some(mut snap) = energy_snap {
+                            let factor =
+                                cfg.mesa_controls.timestep_factor_for_retries;
+                            let next = (rec.dt * factor).max(f64::MIN_POSITIVE);
+                            snap.state.dt = snap.state.dt.min(next);
+                            engine.restore(&snap)?;
+                            kept = None;
+                            mstar_dot_old = mstar_dot_old_before;
+                            energy_limit_retries += 1;
+                            run_retries += 1;
+                            if let Some(max) = cfg
+                                .max_number_retries
+                                .filter(|max| run_retries > *max)
+                            {
+                                stop_kind = StopKind::CaseStop;
+                                stop = format!(
+                                    "max_number_retries: {run_retries} retries > {max} ({why}, evolve.f90:2259-2264)"
+                                );
+                                break;
+                            }
+                            continue;
+                        }
+                        stop_kind = StopKind::EngineError;
+                        stop = format!(
+                            "{why}: rel_E_err {rel_e:.3e} > {hard_e:.3e}"
+                        );
+                        break;
+                    }
+                    crate::mesa_limits::RelEnergyVerdict::Stop(msg) => {
+                        stop_kind = StopKind::EngineError;
+                        stop = msg;
+                        break;
+                    }
+                }
+            }
+        }
+        if steps.is_empty() {
+            if let Some(rc) = &cfg.receipts {
+                if let Err(violations) = rc.verify_after_step1() {
+                    return Err(StarError::Model(format!(
+                        "receipt check failed after first accepted step:\n{}",
+                        crate::receipts::format_violations(&violations)
+                    )));
+                }
+            }
+        }
         let eps_step = step_eps_nuc(&cur_eval.1.eps_nuc.val, split.as_ref());
         rec.nuc_heating = engine
             .state()
@@ -4569,7 +4824,7 @@ pub(crate) fn evolve_core(
                 &new_cfg,
                 &new_micro,
                 new_state,
-                alpha_rule.clone(),
+                &hook_rules,
                 relax,
             )?;
             engine = new_engine;
@@ -4685,6 +4940,8 @@ pub(crate) fn evolve_core(
         smooth_blur_bypassed: micro.eos.smooth_blur_bypassed(),
         brunt_n2_comp,
         brunt_n2_comp_err,
+        energy_limit_caps,
+        energy_limit_retries,
     })
 }
 

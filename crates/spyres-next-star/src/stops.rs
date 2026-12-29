@@ -59,6 +59,8 @@ pub enum Quantity {
     CenterGamma,
     /// `star_mass` (Msun).
     StarMass,
+    /// `star_mass - he_core_mass` (Msun, `do_one_utils.f90:912`).
+    EnvelopeMass,
     /// `he_core_mass` (Msun).
     HeCoreMass,
     /// `co_core_mass` (Msun).
@@ -247,6 +249,7 @@ pub const KINDS: &[Kind] = &[
         Compare,
     ),
     k("star_species_mass_max_limit", 899, AtLeast, Compare),
+    k("envelope_mass_limit", 912, Below, Compare),
     k("he_core_mass_limit", 922, AtLeast, Compare),
     k("co_core_mass_limit", 926, AtLeast, Compare),
     k("teff_lower_limit", 958, AtMost, Compare),
@@ -309,6 +312,7 @@ impl Kind {
             "stop_at_phase_c_burn" => Q::PhaseCBurn,
             "stop_at_phase_ne_burn" => Q::PhaseNeBurn,
             "stop_at_phase_o_burn" => Q::PhaseOBurn,
+            "envelope_mass_limit" => Q::EnvelopeMass,
             "he_core_mass_limit" => Q::HeCoreMass,
             "co_core_mass_limit" => Q::CoCoreMass,
             "fe_core_infall_limit" => Q::FeCoreInfall,
@@ -903,6 +907,10 @@ impl Measure for StateMeasure<'_> {
                 s.ln_t.iter().copied().fold(f64::NEG_INFINITY, f64::max) / LN10
             }
             Quantity::StarMass => s.dm.iter().sum::<f64>() / M_SUN,
+            Quantity::EnvelopeMass => {
+                (s.dm.iter().sum::<f64>() / M_SUN)
+                    - self.report.he_core_mass().map_err(failed)?
+            }
             Quantity::HeCoreMass => {
                 self.report.he_core_mass().map_err(failed)?
             }
@@ -1325,6 +1333,25 @@ mod tests {
         assert_eq!(skipped, vec!["si28".to_owned()]);
         assert_eq!(s.conditions().len(), 1);
         assert_eq!(s.conditions()[0].quantity, Quantity::CenterAvgX(2));
+    }
+
+    #[test]
+    fn envelope_mass_limit_stops_below_target_as_mesa() {
+        let mut s = Stops::default();
+        assert!(s.push("envelope_mass_limit", 0.25).unwrap());
+        let at = |m: f64, he: f64| {
+            let meas = Fixed(vec![(Quantity::EnvelopeMass, Ok(m - he))]);
+            s.check(&meas, Phase::Accepted).unwrap()
+        };
+        assert_eq!(at(1.0, 0.5), Verdict::Continue);
+        assert_eq!(at(1.0, 0.75), Verdict::Continue);
+        match at(1.0, 0.875) {
+            Verdict::Stop(msg) => {
+                assert!(msg.contains("envelope_mass_limit"), "{msg}");
+                assert!(msg.contains("912"), "{msg}");
+            }
+            other => panic!("expected Stop, got {other:?}"),
+        }
     }
 
     #[test]
