@@ -2764,46 +2764,25 @@ impl StarMesh {
         }
         let mut cells = old.clone();
         cells.dedup();
-        let sub = State {
-            dm: cells.iter().map(|&k| from.dm[k]).collect(),
-            ln_rho: cells.iter().map(|&k| from.ln_rho[k]).collect(),
-            ln_t: cells.iter().map(|&k| from.ln_t[k]).collect(),
-            ln_r: cells.iter().map(|&k| from.ln_r[k]).collect(),
-            lum: cells.iter().map(|&k| from.lum[k]).collect(),
-            vel: None,
-            j_rot: None,
-            x: {
-                let ns = from.x.n_species();
-                let mut x = SpeciesMajor::zeros(ns, cells.len());
-                for (j, &k) in cells.iter().enumerate() {
-                    for s in 0..ns {
-                        x.set(s, j, from.x.get(s, k));
-                    }
-                }
-                x
-            },
-            age: from.age,
-            dt: from.dt,
-            model_number: from.model_number,
-            inner: from.inner,
-            fields: Vec::new(),
-        };
-        let mut b = ThermoBatch::default();
-        fill_thermo_batch(&self.net.species, &sub, &mut b);
-        self.eos_batch(BatchKey::new(from.model_number, PLAN_CHUNK + 600), &b)?;
         let eos = self
             .eos
             .as_deref()
             .ok_or_else(|| err("remeshing is off".into()))?;
-        eos.fill_eta(&mut b).map_err(|e| err(format!("EOS: {e}")))?;
-        if b.eta.len() != cells.len() {
-            return Err(err("EOS returned no degeneracy".into()));
+        let (etas, stale) = eos
+            .eta_at_zones(&from.ln_rho, &from.ln_t, &from.x, &cells)
+            .map_err(|e| err(format!("EOS: {e}")))?;
+        if std::env::var("STAR_REMESH_DEBUG").is_ok() {
+            eprintln!(
+                "remesh degenerate_groups model={} cells={} stale={stale}",
+                from.model_number,
+                cells.len()
+            );
         }
         Ok(Some(
             old.iter()
                 .map(|k| {
                     let j = cells.partition_point(|c| c < k);
-                    b.eta[j][0] >= REMAP_ETA_LIMIT
+                    etas[j] >= REMAP_ETA_LIMIT
                 })
                 .collect(),
         ))
@@ -3575,10 +3554,22 @@ impl StarMesh {
     /// with its own rounding, larger than one ulp of `e` because the
     /// tables are interpolated through many operations; it is measured
     /// here, at this cell, as the largest departure of the group energy
-    /// from a straight line through 33 evaluations at `ln T + i u`, `i` in
-    /// `-16..=16`, where the true energy is linear to far below
-    /// rounding. The limit is twice the sum, the factor two because 33
-    /// samples underestimate the largest rounding error.
+    /// from a least-squares straight line through evaluations at
+    /// `ln T + i u`, where the true energy is linear to far below
+    /// rounding. The limit is twice the sum, the factor two because a
+    /// finite sample underestimates the largest rounding error.
+    ///
+    /// The iterate's own energy `e_curr` (`i = 0`) is reused, and rings
+    /// `half = 2, 4, 8, 16` are evaluated progressively (`0, 4, 8, 16, 32`
+    /// cumulative extra samples; `1, 5, 9, 17, 33` total points), stopping
+    /// as soon as `within_resolution(r, limit)` holds. Stopping early is
+    /// not looser: a group is accepted early only when `r` is already
+    /// inside the bound from the current subset (starting with
+    /// `2 * ulp_floor`), and any group outside that bound continues
+    /// widening all the way to the full 33-point window before failing
+    /// (so an early ring cannot falsely reject a point that the full
+    /// window would accept).
+    #[allow(clippy::too_many_arguments)]
     fn energy_resolution(
         &self,
         out: &State,
@@ -3587,65 +3578,92 @@ impl StarMesh {
         first: usize,
         n: usize,
         de: f64,
+        e_curr: f64,
+        r: f64,
+        target: f64,
     ) -> Result<f64, EngineError> {
-        const HALF: i32 = 16;
         let ulp = |x: f64| f64::from_bits(x.abs().to_bits() + 1) - x.abs();
+        let u_max = (0..n).map(|c| ulp(b.ln_t[j + c])).fold(0.0_f64, f64::max);
+        let ulp_floor = 0.5 * de.abs() * u_max;
         let ns = out.x.n_species();
-        let pts = (2 * HALF + 1) as usize;
-        let mut p = ThermoBatch {
-            first_zone: first,
-            ln_rho: Vec::with_capacity(pts * n),
-            ln_t: Vec::with_capacity(pts * n),
-            abar: Vec::with_capacity(pts * n),
-            zbar: Vec::with_capacity(pts * n),
-            x: SpeciesMajor::zeros(ns, pts * n),
-            eta: Vec::new(),
-        };
-        let mut u_max: f64 = 0.0;
-        for i in -HALF..=HALF {
-            for c in 0..n {
-                let lt = b.ln_t[j + c];
-                let u = ulp(lt);
-                u_max = u_max.max(u);
-                let q = p.ln_t.len();
-                p.ln_rho.push(b.ln_rho[j + c]);
-                p.ln_t.push(lt + f64::from(i) * u);
-                p.abar.push(b.abar[j + c]);
-                p.zbar.push(b.zbar[j + c]);
-                for sp in 0..ns {
-                    p.x.set(sp, q, b.x.get(sp, j + c));
+        let eval_offsets =
+            |offsets: &[i32]| -> Result<Vec<(i32, f64)>, EngineError> {
+                let pts = offsets.len();
+                if pts == 0 {
+                    return Ok(Vec::new());
                 }
+                let mut p = ThermoBatch {
+                    first_zone: first,
+                    ln_rho: Vec::with_capacity(pts * n),
+                    ln_t: Vec::with_capacity(pts * n),
+                    abar: Vec::with_capacity(pts * n),
+                    zbar: Vec::with_capacity(pts * n),
+                    x: SpeciesMajor::zeros(ns, pts * n),
+                    eta: Vec::new(),
+                };
+                for &i in offsets {
+                    for c in 0..n {
+                        let lt = b.ln_t[j + c];
+                        let u = ulp(lt);
+                        let q = p.ln_t.len();
+                        p.ln_rho.push(b.ln_rho[j + c]);
+                        p.ln_t.push(lt + f64::from(i) * u);
+                        p.abar.push(b.abar[j + c]);
+                        p.zbar.push(b.zbar[j + c]);
+                        for sp in 0..ns {
+                            p.x.set(sp, q, b.x.get(sp, j + c));
+                        }
+                    }
+                }
+                let eos = self.eos_batch(
+                    BatchKey::new(out.model_number, PLAN_CHUNK + 300),
+                    &p,
+                )?;
+                let mut batch = Vec::with_capacity(pts);
+                for (oi, &i) in offsets.iter().enumerate() {
+                    let ei = (0..n)
+                        .map(|c| out.dm[first + c] * eos.e.val[oi * n + c])
+                        .sum::<f64>();
+                    batch.push((i, ei));
+                }
+                Ok(batch)
+            };
+        let (limit, extra) =
+            energy_resolution_progressive(ulp_floor, e_curr, r, eval_offsets)?;
+        if std::env::var("STAR_REMESH_DEBUG").is_ok() {
+            if extra == 0 {
+                eprintln!(
+                    "REMESH_ERES model={} group={first} n={n} evals=0 rel={:.3e} limit={limit:.3e} accepted=true (ulp_floor)",
+                    out.model_number,
+                    (r / target).abs(),
+                );
+            } else {
+                eprintln!(
+                    "REMESH_ERES model={} group={first} n={n} evals={} rel={:.3e} limit={limit:.3e} accepted={}",
+                    out.model_number,
+                    extra * n,
+                    (r / target).abs(),
+                    within_resolution(r, limit)
+                );
             }
         }
-        let eos = self
-            .eos_batch(BatchKey::new(out.model_number, PLAN_CHUNK + 300), &p)?;
-        let e: Vec<f64> = (0..pts)
-            .map(|i| {
-                (0..n)
-                    .map(|c| out.dm[first + c] * eos.e.val[i * n + c])
-                    .sum::<f64>()
-            })
-            .collect();
-        // Least-squares line in i (the abscissae are symmetric about 0).
-        let mean = e.iter().sum::<f64>() / f64::from(2 * HALF + 1);
-        let (mut sxy, mut sxx) = (0.0, 0.0);
-        for (i, v) in (-HALF..=HALF).zip(&e) {
-            sxy += f64::from(i) * (v - mean);
-            sxx += f64::from(i * i);
-        }
-        let slope = sxy / sxx;
-        let noise = (-HALF..=HALF)
-            .zip(&e)
-            .map(|(i, v)| (v - mean - slope * f64::from(i)).abs())
-            .fold(0.0_f64, f64::max);
-        Ok(2.0 * (noise + 0.5 * de.abs() * u_max))
+        Ok(limit)
     }
 
-    #[allow(clippy::too_many_lines)]
     fn solve_energy(
         &self,
         out: &mut State,
         groups: &[(usize, usize, f64)],
+    ) -> Result<(), EngineError> {
+        self.solve_energy_observed(out, groups, |_| {})
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn solve_energy_observed(
+        &self,
+        out: &mut State,
+        groups: &[(usize, usize, f64)],
+        mut on_active: impl FnMut(&[usize]),
     ) -> Result<(), EngineError> {
         if groups.is_empty() {
             return Ok(());
@@ -3670,6 +3688,13 @@ impl StarMesh {
             b.abar.push(a);
             b.zbar.push(z);
         }
+        let mut group_offset = Vec::with_capacity(groups.len());
+        let mut off = 0_usize;
+        for &(_, n, _) in groups {
+            group_offset.push(off);
+            off += n;
+        }
+        let mut active: Vec<usize> = (0..groups.len()).collect();
         let mut done = vec![false; groups.len()];
         let mut prev = vec![f64::INFINITY; groups.len()];
         // Per group, the last iterate below and above the target (residual
@@ -3677,17 +3702,26 @@ impl StarMesh {
         let mut below: Vec<Option<Iterate>> = vec![None; groups.len()];
         let mut above: Vec<Option<Iterate>> = vec![None; groups.len()];
         for iter in 0..30_u32 {
+            on_active(&active);
+            let packed = (active.len() < groups.len())
+                .then(|| pack_active_batch(&b, groups, &group_offset, &active));
+            let (batch_ref, active_off) = match packed.as_ref() {
+                Some((p, offs)) => (p, offs.as_slice()),
+                None => (&b, group_offset.as_slice()),
+            };
             let eos = self.eos_batch(
                 BatchKey::new(out.model_number, PLAN_CHUNK + 1 + iter),
-                &b,
+                batch_ref,
             )?;
-            let mut j = 0;
-            let mut all = true;
-            for (g, &(first, n, target)) in groups.iter().enumerate() {
+            let mut next_active = Vec::with_capacity(active.len());
+            for (ai, &g) in active.iter().enumerate() {
+                let (first, n, target) = groups[g];
+                let j = group_offset[g];
+                let ej = active_off[ai];
                 let (mut e, mut de) = (0.0, 0.0);
                 for i in 0..n {
-                    e += out.dm[first + i] * eos.e.val[j + i];
-                    de += out.dm[first + i] * eos.e.d_ln_t[j + i];
+                    e += out.dm[first + i] * eos.e.val[ej + i];
+                    de += out.dm[first + i] * eos.e.d_ln_t[ej + i];
                 }
                 let r = e - target;
                 if iter >= 25 && std::env::var("STAR_REMESH_DEBUG").is_ok() {
@@ -3710,10 +3744,13 @@ impl StarMesh {
                 } else if r > 0.0 {
                     above[g] = Some((r, lt));
                 }
+                let converged =
+                    r.abs() <= self.controls.energy_tol * target.abs();
                 let mut stalled = false;
-                if is_stalled(iter, r, prev[g]) {
-                    let limit =
-                        self.energy_resolution(out, &b, j, first, n, de)?;
+                if !converged && is_stalled(iter, r, prev[g]) {
+                    let limit = self.energy_resolution(
+                        out, &b, j, first, n, de, e, r, target,
+                    )?;
                     if within_resolution(r, limit) {
                         stalled = true;
                         let rel = (r / target).abs();
@@ -3728,18 +3765,22 @@ impl StarMesh {
                     }
                 }
                 prev[g] = r.abs();
-                if r.abs() <= self.controls.energy_tol * target.abs() || stalled
-                {
+                if converged || stalled {
                     done[g] = true;
                 } else {
-                    done[g] = false;
-                    all = false;
                     let (next, clamped, raw_abs) = energy_step(
                         &b.ln_t[j..j + n],
                         (r, de),
                         (below[g].as_ref(), above[g].as_ref()),
                         (first, n),
-                    )?;
+                    )
+                    .map_err(|e| {
+                        err(format!(
+                            "{e} (iter={iter}, ln_rho={:e}, ln_t={:e}, \
+                             dm={:e}, r={r:e})",
+                            b.ln_rho[j], b.ln_t[j], out.dm[first],
+                        ))
+                    })?;
                     if clamped {
                         self.safeguards.record(|t| {
                             t.energy_clamps += 1;
@@ -3748,10 +3789,11 @@ impl StarMesh {
                         });
                     }
                     b.ln_t[j..j + n].copy_from_slice(&next);
+                    next_active.push(g);
                 }
-                j += n;
             }
-            if all {
+            active = next_active;
+            if active.is_empty() {
                 for (j, &k) in cells.iter().enumerate() {
                     out.ln_t[k] = b.ln_t[j];
                 }
@@ -3824,6 +3866,44 @@ type Iterate = (f64, Vec<f64>);
 /// `ln T` is not rounding, and the solve fails as before (`#2225`).
 const BRACKET_MAX_REL: f64 = 1e-10;
 
+/// Copies only `active` groups from `b` into a compact [`ThermoBatch`] and
+/// returns their starting offsets inside the compact batch.
+fn pack_active_batch(
+    b: &ThermoBatch,
+    groups: &[(usize, usize, f64)],
+    group_offset: &[usize],
+    active: &[usize],
+) -> (ThermoBatch, Vec<usize>) {
+    let ns = b.x.n_species();
+    let total: usize = active.iter().map(|&g| groups[g].1).sum();
+    let mut packed = ThermoBatch {
+        first_zone: groups[active[0]].0,
+        ln_rho: Vec::with_capacity(total),
+        ln_t: Vec::with_capacity(total),
+        abar: Vec::with_capacity(total),
+        zbar: Vec::with_capacity(total),
+        x: SpeciesMajor::zeros(ns, total),
+        eta: Vec::new(),
+    };
+    let mut offs = Vec::with_capacity(active.len());
+    for &g in active {
+        let j = group_offset[g];
+        let n = groups[g].1;
+        let dst = packed.ln_t.len();
+        offs.push(dst);
+        packed.ln_rho.extend_from_slice(&b.ln_rho[j..j + n]);
+        packed.ln_t.extend_from_slice(&b.ln_t[j..j + n]);
+        packed.abar.extend_from_slice(&b.abar[j..j + n]);
+        packed.zbar.extend_from_slice(&b.zbar[j..j + n]);
+        for i in 0..n {
+            for sp in 0..ns {
+                packed.x.set(sp, dst + i, b.x.get(sp, j + i));
+            }
+        }
+    }
+    (packed, offs)
+}
+
 /// Largest step in `ln T` a single Newton iteration of
 /// [`StarMesh::solve_energy`] may take when the group is not pushed out of
 /// its bracket. Degenerate cells with tiny `de/dlnT` otherwise produce
@@ -3886,6 +3966,49 @@ fn is_stalled(iter: u32, r: f64, prev: f64) -> bool {
 /// equation of state ([`StarMesh::energy_resolution`]).
 fn within_resolution(r: f64, limit: f64) -> bool {
     limit.is_finite() && r.abs() <= limit
+}
+
+/// Evaluates progressive offset rings `half = 2, 4, 8, 16` around `i = 0`
+/// (`0, 4, 8, 16, 32` cumulative extra samples; `1, 5, 9, 17, 33` total
+/// points), returning `(limit, extra_samples)` as soon as
+/// `within_resolution(r, limit)` holds.
+fn energy_resolution_progressive(
+    ulp_floor: f64,
+    e_curr: f64,
+    r: f64,
+    mut eval_offsets: impl FnMut(&[i32]) -> Result<Vec<(i32, f64)>, EngineError>,
+) -> Result<(f64, usize), EngineError> {
+    let mut limit = 2.0 * ulp_floor;
+    if within_resolution(r, limit) {
+        return Ok((limit, 0));
+    }
+    let mut samples: Vec<(i32, f64)> = vec![(0, e_curr)];
+    let mut prev_half = 0_i32;
+    for half in [2_i32, 4, 8, 16] {
+        let offsets: Vec<i32> = (-half..=half)
+            .filter(|&i| i != 0 && i.abs() > prev_half)
+            .collect();
+        samples.extend(eval_offsets(&offsets)?);
+        prev_half = half;
+        #[allow(clippy::cast_precision_loss)]
+        let cnt = samples.len() as f64;
+        let mean = samples.iter().map(|&(_, v)| v).sum::<f64>() / cnt;
+        let (mut sxy, mut sxx) = (0.0, 0.0);
+        for &(i, v) in &samples {
+            sxy += f64::from(i) * (v - mean);
+            sxx += f64::from(i * i);
+        }
+        let slope = sxy / sxx;
+        let noise = samples
+            .iter()
+            .map(|&(i, v)| (v - mean - slope * f64::from(i)).abs())
+            .fold(0.0_f64, f64::max);
+        limit = 2.0 * (noise + ulp_floor);
+        if within_resolution(r, limit) {
+            break;
+        }
+    }
+    Ok((limit, samples.len() - 1))
 }
 
 /// The limited slope (per g, toward the centre) of a cell-averaged
@@ -3977,8 +4100,9 @@ pub fn linear_composition(
 #[cfg(test)]
 mod tests {
     use super::{
-        energy_step, is_stalled, within_resolution, HighTCoeff, Iterate,
-        StarMesh, MAX_DLNT_STEP,
+        abar_zbar, energy_step, is_stalled, within_resolution, BatchKey,
+        HighTCoeff, Iterate, SpeciesMajor, StarMesh, ThermoBatch,
+        MAX_DLNT_STEP, PLAN_CHUNK,
     };
     use crate::wind_mesh::WindMesh;
     use spyres_next_num::Exact;
@@ -4043,6 +4167,154 @@ mod tests {
             "ln T bits {bits}"
         );
         assert_eq!(s.ln_t[first].to_bits(), s.ln_t[first + 1].to_bits());
+    }
+
+    #[test]
+    fn solve_energy_skips_converged_groups_and_does_not_count_them_as_stalls() {
+        let cfg = crate::StarConfig::new("basic.net", 0.02, 1.89);
+        let micro = crate::run::Micro::new(&cfg).expect("micro");
+        let mesh = StarMesh::new(
+            WindMesh::new(true),
+            &micro.eos,
+            Arc::clone(&micro.net),
+            true,
+        );
+        let toy = spyres_next_toy::recipe::ToyConfig::baseline(1.5)
+            .with_resolution(2.0, 1.0);
+        let mut s = spyres_next_toy::model::zams_model::<Exact>(&toy)
+            .expect("toy model")
+            .state;
+        let x = [
+            0.000_566_909_742_827_762_3,
+            1.989_209_643_095_110_2e-12,
+            0.959_770_166_721_463_4,
+            0.000_121_728_976_487_692_77,
+            0.020_181_642_151_032_176,
+            0.007_035_059_899_937_648_5,
+            0.004_170_048_847_750_072,
+            0.008_154_443_658_511_354,
+        ];
+        // Group 0 (cells 10..12): initialized at its exact EOS energy so it
+        // converges on iter 0. Group 1 (cells 12..14): bracketing stall case
+        // that runs all 30 iterations.
+        let (g0, g1) = (10, 12);
+        for k in g0..g1 + 2 {
+            s.ln_rho[k] = 6.073_516_525_745_354_5;
+            s.ln_t[k] = f64::from_bits(4_625_423_866_597_971_713);
+            s.dm[k] = 2.779_742_892_739_356e30;
+            for (sp, v) in x.iter().enumerate() {
+                s.x.set(sp, k, *v);
+            }
+        }
+        let ns = s.x.n_species();
+        let mut p0 = ThermoBatch {
+            first_zone: g0,
+            ln_rho: s.ln_rho[g0..g0 + 2].to_vec(),
+            ln_t: s.ln_t[g0..g0 + 2].to_vec(),
+            abar: Vec::with_capacity(2),
+            zbar: Vec::with_capacity(2),
+            x: SpeciesMajor::zeros(ns, 2),
+            eta: Vec::new(),
+        };
+        for (j, k) in (g0..g0 + 2).enumerate() {
+            for sp in 0..ns {
+                p0.x.set(sp, j, s.x.get(sp, k));
+            }
+            let (a, z) = abar_zbar(&mesh.net.species, &s.x, k);
+            p0.abar.push(a);
+            p0.zbar.push(z);
+        }
+        let eos0 = mesh
+            .eos_batch(BatchKey::new(s.model_number, PLAN_CHUNK), &p0)
+            .expect("group 0 eos");
+        let target0 = s.dm[g0] * eos0.e.val[0] + s.dm[g0 + 1] * eos0.e.val[1];
+        let target1 = 1.082_988_398_791_802_3e46;
+        let lt0_bits = s.ln_t[g0].to_bits();
+        let mut seen: Vec<Vec<usize>> = Vec::new();
+        mesh.solve_energy_observed(
+            &mut s,
+            &[(g0, 2, target0), (g1, 2, target1)],
+            |active| seen.push(active.to_vec()),
+        )
+        .expect("mixed groups succeed");
+        assert_eq!(seen.len(), 30, "group 1 runs all 30 iterations");
+        assert_eq!(seen[0], vec![0, 1]);
+        assert!(
+            seen[1..].iter().all(|a| a == &vec![1]),
+            "group 0 must never be re-evaluated after iter 0: {seen:?}"
+        );
+        let t = mesh.safeguards.tally();
+        assert_eq!(t.energy_stalls, 0, "{t:?}");
+        assert_eq!(t.energy_brackets, 1, "{t:?}");
+        assert_eq!(s.ln_t[g0].to_bits(), lt0_bits);
+        assert_eq!(s.ln_t[g0 + 1].to_bits(), lt0_bits);
+    }
+
+    #[test]
+    fn energy_resolution_widens_rings_when_residual_exceeds_five_sample_limit()
+    {
+        let ulp_floor = 1.0_f64;
+        // Exact linear energy on `i in -2..=2` gives noise = 0, so the
+        // 5-sample limit is `2.0 * ulp_floor = 2.0`. A wider offset carries a
+        // rounding blip that lets the full 33-point window accept `r = 2.5`.
+        let sample = |i: i32| -> f64 {
+            let blip = if i == 12 { 1.0 } else { 0.0 };
+            100.0 + f64::from(i) + blip
+        };
+
+        let mut rings = Vec::new();
+        let (limit_wide, extra_wide) = super::energy_resolution_progressive(
+            ulp_floor,
+            sample(0),
+            2.5,
+            |offsets| {
+                rings.push(offsets.len());
+                Ok(offsets.iter().map(|&i| (i, sample(i))).collect())
+            },
+        )
+        .expect("progressive wide");
+        assert_eq!(rings, vec![4, 4, 8, 16], "must widen through half=16");
+        assert_eq!(extra_wide, 32);
+        assert!(super::within_resolution(2.5, limit_wide));
+
+        // Residual above `2.0 * ulp_floor = 2.0` but inside the 5-sample
+        // limit stops right after `half = 2`. A blip of `4.0` at `i = 2`
+        // gives `noise = 1.6`, so the 5-sample limit is
+        // `2.0 * (1.6 + 1.0) = 5.2 > 2.5`.
+        let sample5 = |i: i32| -> f64 {
+            let blip = if i == 2 { 4.0 } else { 0.0 };
+            100.0 + f64::from(i) + blip
+        };
+        let mut rings_5 = Vec::new();
+        let (limit_5, extra_5) = super::energy_resolution_progressive(
+            ulp_floor,
+            sample5(0),
+            2.5,
+            |offsets| {
+                rings_5.push(offsets.len());
+                Ok(offsets.iter().map(|&i| (i, sample5(i))).collect())
+            },
+        )
+        .expect("progressive five");
+        assert_eq!(rings_5, vec![4]);
+        assert_eq!(extra_5, 4);
+        assert!(super::within_resolution(2.5, limit_5));
+
+        // Residual already inside `2.0 * ulp_floor` evaluates 0 extra points.
+        let mut calls_0 = 0_usize;
+        let (limit_0, extra_0) = super::energy_resolution_progressive(
+            ulp_floor,
+            sample(0),
+            1.5,
+            |_| {
+                calls_0 += 1;
+                Ok(Vec::new())
+            },
+        )
+        .expect("progressive zero");
+        assert_eq!(calls_0, 0);
+        assert_eq!(extra_0, 0);
+        assert_eq!(limit_0, 2.0);
     }
 
     /// With every mesh function flat and no burning, each target is the

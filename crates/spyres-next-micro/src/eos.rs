@@ -217,6 +217,74 @@ impl OracleEos {
         Ok(())
     }
 
+    /// Electron degeneracy `eta` for each global zone index in `zones`,
+    /// reusing [`Self::side`] bit for bit wherever `(ln_rho, ln_t, x)`
+    /// match and evaluating only stale zones without overwriting the side
+    /// table. Returns `(etas, stale_count)`.
+    ///
+    /// # Errors
+    /// A poisoned side table, or as [`OracleEos::raw`].
+    pub fn eta_at_zones(
+        &self,
+        ln_rho: &[f64],
+        ln_t: &[f64],
+        x: &spyres_next_engine::state::SpeciesMajor,
+        zones: &[usize],
+    ) -> Result<(Vec<f64>, usize), MicroError> {
+        let n = zones.len();
+        let ns = x.n_species();
+        let fp = |k: usize| {
+            (0..ns).fold(0_u64, |a, s| a.wrapping_add(x.get(s, k).to_bits()))
+        };
+        let side = self.side.lock().map_err(|_| MicroError::Oracle {
+            provider: NAME,
+            message: "poisoned side table".into(),
+        })?;
+        let mut out = vec![0.0_f64; n];
+        let mut stale: Vec<(usize, usize)> = Vec::new();
+        for (j, &k) in zones.iter().enumerate() {
+            let hit = side.get(k).filter(|z| {
+                z.ln_rho_bits == ln_rho[k].to_bits()
+                    && z.ln_t_bits == ln_t[k].to_bits()
+                    && z.x_fp == fp(k)
+            });
+            if let Some(z) = hit {
+                out[j] = z.eta[0];
+            } else {
+                stale.push((j, k));
+            }
+        }
+        drop(side);
+        let stale_count = stale.len();
+        if !stale.is_empty() {
+            let mut batch = ThermoBatch {
+                first_zone: 0,
+                ln_rho: Vec::with_capacity(stale_count),
+                ln_t: Vec::with_capacity(stale_count),
+                abar: vec![0.0; stale_count],
+                zbar: vec![0.0; stale_count],
+                x: spyres_next_engine::state::SpeciesMajor::zeros(
+                    ns,
+                    stale_count,
+                ),
+                eta: Vec::new(),
+            };
+            for (bi, &(_, k)) in stale.iter().enumerate() {
+                batch.ln_rho.push(ln_rho[k]);
+                batch.ln_t.push(ln_t[k]);
+                for s in 0..ns {
+                    batch.x.set(s, bi, x.get(s, k));
+                }
+            }
+            let idx: Vec<usize> = (0..stale_count).collect();
+            let fresh = self.raw(&batch, &idx)?;
+            for ((j, _), r) in stale.into_iter().zip(fresh) {
+                out[j] = r.res[I_ETA];
+            }
+        }
+        Ok((out, stale_count))
+    }
+
     /// Evaluates the EOS on zones `zones` of `input`, one result per zone.
     pub(crate) fn raw(
         &self,
@@ -421,5 +489,44 @@ impl Provider<Exact> for OracleEos {
         work.record(WorkEvent::ProviderZones, n as u64);
         crate::timers::count(crate::timers::Count::Eos, n as u64);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod eta_reuse_tests {
+    use super::*;
+    use spyres_next_engine::state::SpeciesMajor;
+
+    #[test]
+    fn eta_at_zones_reuses_side_table_with_zero_evals_and_matches_bits() {
+        let eos = OracleEos::new(vec![1, 2]);
+        let ln_rho = vec![0.0_f64, 1.0, 2.0];
+        let ln_t = vec![14.0_f64, 14.5, 15.0];
+        let mut x = SpeciesMajor::zeros(2, 3);
+        for k in 0..3 {
+            x.set(0, k, 0.7);
+            x.set(1, k, 0.3);
+        }
+        let fp = |k: usize| {
+            (0..2).fold(0_u64, |a, s| a.wrapping_add(x.get(s, k).to_bits()))
+        };
+        let want = [1.25_f64, 2.5, 3.75];
+        {
+            let mut side = eos.side.lock().unwrap();
+            for k in 0..3 {
+                side.push(EosSideZone {
+                    ln_rho_bits: ln_rho[k].to_bits(),
+                    ln_t_bits: ln_t[k].to_bits(),
+                    x_fp: fp(k),
+                    lnfree_e: [0.0; 3],
+                    eta: [want[k], 0.0, 0.0],
+                });
+            }
+        }
+        let (got, stale) =
+            eos.eta_at_zones(&ln_rho, &ln_t, &x, &[0, 2]).unwrap();
+        assert_eq!(stale, 0);
+        assert_eq!(got[0].to_bits(), want[0].to_bits());
+        assert_eq!(got[1].to_bits(), want[2].to_bits());
     }
 }
