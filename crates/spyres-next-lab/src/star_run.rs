@@ -3750,6 +3750,13 @@ pub fn run_with(
         for line in rc.summary_lines() {
             let _ = writeln!(txt, "{line}");
         }
+        if let Some(c) = &case {
+            let (used, handed_over, start) = c.report.receipt_taken_counts();
+            let _ = writeln!(
+                txt,
+                "receipts by site: used {used}, handed over {handed_over}, start {start}"
+            );
+        }
     }
     if let Some(c) = &case {
         if let Some(summary) = format_user_set_shortcut_summary(&c.report) {

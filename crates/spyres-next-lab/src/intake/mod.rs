@@ -297,6 +297,34 @@ impl Report {
             .collect()
     }
 
+    /// Returns `(used, handed_over, start)` counts for this report's receipted
+    /// `Class::Honoured` controls.
+    #[must_use]
+    pub fn receipt_taken_counts(&self) -> (usize, usize, usize) {
+        let (mut used, mut handed_over, mut start) = (0, 0, 0);
+        for l in &self.lines {
+            if !matches!(l.class, Class::Honoured(_)) {
+                continue;
+            }
+            match receipt_coverage::taken_at(l.group, &l.name) {
+                Some(receipt_coverage::TakenAt::Used) => used += 1,
+                Some(receipt_coverage::TakenAt::HandedOver) => handed_over += 1,
+                Some(receipt_coverage::TakenAt::Start) => start += 1,
+                None => {}
+            }
+        }
+        (used, handed_over, start)
+    }
+
+    /// Formats the `receipted by site:` breakdown line for this report.
+    #[must_use]
+    pub fn receipt_site_summary_line(&self) -> String {
+        let (used, handed_over, start) = self.receipt_taken_counts();
+        format!(
+            "case receipted by site: used {used}, handed over {handed_over}, start {start}"
+        )
+    }
+
     /// The lines of the run record's head: allowances, refusals, shortcuts
     /// and every value the case sets.
     #[must_use]
@@ -339,6 +367,7 @@ impl Report {
                 .collect::<Vec<_>>()
                 .join(", ")
         );
+        let _ = writeln!(s, "{}", self.receipt_site_summary_line());
         for l in &self.lines {
             let show = matches!(
                 l.class,
@@ -375,6 +404,7 @@ impl Report {
     #[must_use]
     pub fn full(&self) -> String {
         let mut s = String::new();
+        let _ = writeln!(s, "{}", self.receipt_site_summary_line());
         for l in &self.lines {
             let _ = writeln!(
                 s,

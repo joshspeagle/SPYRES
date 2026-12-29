@@ -4588,3 +4588,115 @@ pub fn format_unreceipted_honoured() -> String {
     }
     s
 }
+
+/// Where a receipted control's value is recorded at runtime.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TakenAt {
+    /// Recorded inside the physics/hook routine that directly consumes it.
+    Used,
+    /// Recorded at component/struct handover (`components`, `limits`, `Micro::new`, `star_engine`).
+    HandedOver,
+    /// Recorded at start-of-run, init, or RSP setup (`init_mod`, `star_run`).
+    Start,
+}
+
+impl TakenAt {
+    /// Display label used in `Report::summary()`, `Report::full()`, and `run.txt`.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Used => "used",
+            Self::HandedOver => "handed over",
+            Self::Start => "start",
+        }
+    }
+}
+
+/// Receipted controls whose receipt is recorded directly at their use site.
+const USED_RECEIPT_CONTROLS: &[(&str, &str)] = &[
+    ("controls", "bjorklund_scaling_factor"),
+    ("controls", "blocker_scaling_factor"),
+    ("controls", "cool_wind_agb_scheme"),
+    ("controls", "cool_wind_rgb_scheme"),
+    ("controls", "de_jager_scaling_factor"),
+    ("controls", "dutch_scaling_factor"),
+    ("controls", "dutch_wind_lowt_scheme"),
+    ("controls", "hot_wind_scheme"),
+    ("controls", "mass_change"),
+    ("controls", "max_t_center_for_any_mass_loss"),
+    ("controls", "max_t_center_for_full_mass_loss"),
+    ("controls", "max_wind"),
+    ("controls", "nieuwenhuijzen_scaling_factor"),
+    ("controls", "op_split_burn"),
+    ("controls", "op_split_burn_min_t"),
+    ("controls", "reimers_scaling_factor"),
+    ("controls", "rgb_to_agb_wind_switch"),
+    ("controls", "super_eddington_scaling_factor"),
+    ("controls", "super_eddington_wind_ledd_factor"),
+    ("controls", "use_other_timestep_limit"),
+    ("controls", "use_other_torque"),
+    ("controls", "van_loon_scaling_factor"),
+    ("controls", "vink_scaling_factor"),
+    ("eos", "use_freeeos"),
+];
+
+/// Receipted controls whose receipt is recorded at start/init/RSP setup.
+const START_RECEIPT_CONTROLS: &[(&str, &str)] = &[
+    ("controls", "rsp_relax_initial_model"),
+    ("controls", "use_other_rsp_build_model"),
+    ("controls", "use_other_rsp_linear_analysis"),
+    ("star_job", "change_initial_z"),
+    ("star_job", "change_z"),
+    ("star_job", "create_initial_model"),
+    ("star_job", "create_rsp_model"),
+    ("star_job", "load_model_filename"),
+    ("star_job", "load_saved_model"),
+    ("star_job", "new_cumulative_energy_error"),
+    ("star_job", "new_z"),
+    ("star_job", "remove_center_set_zero_v_center"),
+    ("star_job", "remove_initial_center_by_temperature"),
+    ("star_job", "save_model_filename"),
+    ("star_job", "save_model_when_terminate"),
+    ("star_job", "set_initial_age"),
+    ("star_job", "set_initial_cumulative_energy_error"),
+    ("star_job", "set_initial_dt"),
+    ("star_job", "set_initial_model_number"),
+    ("star_job", "set_tau_factor"),
+    ("star_job", "set_to_this_tau_factor"),
+    ("star_job", "set_uniform_initial_composition"),
+    ("star_job", "years_for_initial_dt"),
+];
+
+/// Returns where `(group, name)` records its receipt, if receipted.
+///
+/// Any entry in [`RECEIPTED_CONTROLS`] not listed in
+/// [`USED_RECEIPT_CONTROLS`] or [`START_RECEIPT_CONTROLS`] defaults to
+/// [`TakenAt::HandedOver`].
+#[must_use]
+pub fn taken_at(group: &str, name: &str) -> Option<TakenAt> {
+    let b = base_name(name);
+    if !is_receipted(group, b) {
+        return None;
+    }
+    if USED_RECEIPT_CONTROLS.contains(&(group, b)) {
+        return Some(TakenAt::Used);
+    }
+    if START_RECEIPT_CONTROLS.contains(&(group, b)) {
+        return Some(TakenAt::Start);
+    }
+    Some(TakenAt::HandedOver)
+}
+
+/// Returns `(used, handed_over, start)` counts across [`RECEIPTED_CONTROLS`].
+#[must_use]
+pub fn taken_at_counts() -> (usize, usize, usize) {
+    let (mut used, mut handed_over, mut start) = (0, 0, 0);
+    for c in RECEIPTED_CONTROLS {
+        match taken_at(c.group, c.name) {
+            Some(TakenAt::Used) => used += 1,
+            Some(TakenAt::Start) => start += 1,
+            Some(TakenAt::HandedOver) | None => handed_over += 1,
+        }
+    }
+    (used, handed_over, start)
+}
