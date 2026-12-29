@@ -1134,6 +1134,8 @@ fn apply_env(
                 cfg.burn_row_compose = true;
                 cfg.burn_row_cell_tol = cell_tol;
                 cfg.burn_row_l1_tol = l1_tol;
+                cfg.burn_row_trace_model =
+                    env.num::<u64>("STAR_BURN_ROW_TRACE_MODEL")?;
                 cfg.passes = sweeps;
             }
             other => {
@@ -3022,6 +3024,11 @@ pub fn run_with(
             {
                 eprintln!("  rejected tries: {why}");
             }
+            if let Some(tr) =
+                d.iter().find_map(|e| e.strip_prefix("burn_row_trace: "))
+            {
+                eprintln!("  burn_row_trace: {tr}");
+            }
             if let Some((_, conservative, _)) = rec.energy {
                 cum_energy_err
                     .set(cum_energy_err.get() + (conservative * rec.dt).abs());
@@ -3816,10 +3823,17 @@ pub fn run_with(
         } else {
             0.0
         };
+        let pass1_pct = if sg.burn_row_steps > 0 {
+            100.0 * sg.burn_row_pass1_accepted as f64 / sg.burn_row_steps as f64
+        } else {
+            0.0
+        };
         let _ = writeln!(
             txt,
-            "burn_row (compose): steps {} sweeps {} retries {} (cell_only {}, sum_only {}, l1_only {}, both {}; cell_tol {:.3}, sum_tol 0.01, l1_tol {:.4}, sweeps/step {:.2}), max_gap_rel {:.3e}, sum_gap / sum_c {:+.3e}, binding_fallback_cells {} (in {} steps), max |e_inst - e_bind| {:.3e}",
+            "burn_row (compose): steps {} pass1_accepted {} ({:.1}%) sweeps {} retries {} (cell_only {}, sum_only {}, l1_only {}, both {}; cell_tol {:.3}, sum_tol 0.01, l1_tol {:.4}, sweeps/step {:.2}), max_gap_rel {:.3e}, sum_gap / sum_c {:+.3e}, binding_fallback_cells {} (in {} steps), max |e_inst - e_bind| {:.3e}",
             sg.burn_row_steps,
+            sg.burn_row_pass1_accepted,
+            pass1_pct,
             sg.burn_row_sweeps,
             sg.burn_row_retries,
             sg.burn_row_retry_cell,
@@ -4015,6 +4029,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_BURN_ROW_SWEEPS", Form::Count),
     ("STAR_BURN_ROW_CELL_TOL", Form::Real),
     ("STAR_BURN_ROW_L1_TOL", Form::Real),
+    ("STAR_BURN_ROW_TRACE_MODEL", Form::Count),
     ("STAR_MISMATCH_GATE", Form::Real),
     ("STAR_DT_HISTORY", Form::Text),
     ("STAR_EDGE_DQ", Form::Real),

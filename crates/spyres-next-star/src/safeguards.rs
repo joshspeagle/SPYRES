@@ -94,6 +94,9 @@ pub struct SafeguardTally {
     pub burn_neu_last: f64,
     /// Accepted steps under `STAR_BURN_ROW=compose`.
     pub burn_row_steps: u64,
+    /// Accepted steps under `STAR_BURN_ROW=compose` that passed on sweep 1
+    /// without running sweep 2.
+    pub burn_row_pass1_accepted: u64,
     /// Total compose-structure sweeps across accepted steps under
     /// `STAR_BURN_ROW=compose`.
     pub burn_row_sweeps: u64,

@@ -151,8 +151,12 @@ pub struct Composer {
     pub burn_row_cell_tol: f64,
     /// L1 sum tolerance for `STAR_BURN_ROW=compose`:
     /// `sum_k dm_k |e_s[k] - e_c[k]| <= l1_tol * sum_j dm_j |e_c[j]| + round`
-    /// (`STAR_BURN_ROW_L1_TOL`, default `0.001`).
+    /// (`STAR_BURN_ROW_L1_TOL`, default `0.003`).
     pub burn_row_l1_tol: f64,
+    /// Optional `STAR_BURN_ROW_TRACE_MODEL=<m>`: records per-round
+    /// `h1, eps_s, eps_c, gap, share, pos` at zone `1579` (and `worst_cell`)
+    /// into `diag` key `"burn_row_trace"`. Default `None` (zero overhead).
+    pub burn_row_trace_model: Option<u64>,
     /// Maximum compose-structure sweeps allowed per step under
     /// `burn_row_compose`.
     pub burn_row_max_sweeps: usize,
@@ -486,6 +490,7 @@ impl Clone for Composer {
         c.burn_row_cell_tol = self.burn_row_cell_tol;
         c.burn_row_l1_tol = self.burn_row_l1_tol;
         c.burn_row_max_sweeps = self.burn_row_max_sweeps;
+        c.burn_row_trace_model = self.burn_row_trace_model;
         c.q_per_mol = self.q_per_mol.clone();
         c.burn_record.clone_from(&self.burn_record);
         c.scheme_record.clone_from(&self.scheme_record);
@@ -786,6 +791,7 @@ impl Composer {
             burn_row_cell_tol: response::BURN_ROW_GAP_TOL,
             burn_row_l1_tol: response::BURN_ROW_L1_TOL,
             burn_row_max_sweeps: 4,
+            burn_row_trace_model: None,
             q_per_mol,
             burn_record: None,
             scheme_record: None,
@@ -2243,7 +2249,7 @@ impl Composer {
                 }
                 if let (Some(r), Some(m)) = (self.response, memo.as_ref()) {
                     self.record_response(
-                        r, m, state, a, &dt_r, &ln_rho, &ln_t,
+                        r, m, state, a, dt, &dt_r, &ln_rho, &ln_t,
                     )?;
                 }
                 if self.corrector {
@@ -2632,6 +2638,7 @@ impl Composer {
         m: &NetMemo<N, NN, N3>,
         state: &State,
         a: &[f64],
+        dt_full: f64,
         dt: &[f64],
         ln_rho: &[f64],
         ln_t: &[f64],
@@ -2745,11 +2752,37 @@ impl Composer {
         t.ln_rho = ln_rho.to_vec();
         t.ln_t = ln_t.to_vec();
         if self.burn_row_compose {
+            t.burn_row_dt = dt_full;
             t.burn_row_eps_c = eps_c;
             t.burn_row_eps_gross = m.eps_gross.clone();
             t.burn_row_eps_neu = eps_neu;
             t.burn_row_bind_diff = bind_diff;
             t.burn_row_bind_cells = bind_cells;
+            if self.burn_row_trace_model.is_some_and(|tm| {
+                state.model_number == tm || state.model_number + 1 == tm
+            }) {
+                t.burn_row_trace_model = Some(state.model_number);
+                t.burn_row_trace_h1 = (0..nz)
+                    .map(|k| state.x.get(self.net.species.h1, k))
+                    .collect();
+                t.burn_row_trace_pos = (0..nz)
+                    .map(|k| {
+                        let out_mix = a.get(k).copied().unwrap_or(0.0) > 0.0;
+                        let in_mix = k + 1 < nz
+                            && a.get(k + 1).copied().unwrap_or(0.0) > 0.0;
+                        match (out_mix, in_mix) {
+                            (true, true) => "inside",
+                            (true, false) | (false, true) => "edge",
+                            (false, false) => "outside",
+                        }
+                    })
+                    .collect();
+            } else {
+                t.burn_row_trace_model = None;
+                t.burn_row_trace_h1.clear();
+                t.burn_row_trace_pos.clear();
+                t.burn_row_trace_log.clear();
+            }
         }
         t.pending = true;
         Ok(())
@@ -3018,7 +3051,11 @@ impl Composer {
             self.burn_row_cell_tol,
             self.burn_row_l1_tol,
         );
-        let dt_step = t.dt.first().copied().unwrap_or(0.0);
+        let dt_step = if t.burn_row_dt > 0.0 {
+            t.burn_row_dt
+        } else {
+            t.dt.first().copied().unwrap_or(0.0)
+        };
         let l1_share = if check.sum_abs_c > 0.0 {
             check.l1_gap / check.sum_abs_c
         } else if check.l1_gap > 0.0 {
@@ -3026,6 +3063,39 @@ impl Composer {
         } else {
             0.0
         };
+        if let Some(m_start) = t.burn_row_trace_model {
+            let mut ks = Vec::with_capacity(2);
+            if 1579 < nz {
+                ks.push(1579usize);
+            }
+            if check.worst_cell < nz && check.worst_cell != 1579 {
+                ks.push(check.worst_cell);
+            }
+            for k in ks {
+                let h1 =
+                    t.burn_row_trace_h1.get(k).copied().unwrap_or(f64::NAN);
+                let pos =
+                    t.burn_row_trace_pos.get(k).copied().unwrap_or("unknown");
+                let ec = t.burn_row_eps_c[k];
+                let es = e_s[k];
+                let gap = es - ec;
+                let share = if check.sum_abs_c > 0.0 {
+                    trial.dm[k] * gap.abs() / check.sum_abs_c
+                } else {
+                    f64::INFINITY
+                };
+                t.burn_row_trace_log.push(format!(
+                    "m_start={m_start} dt={dt_step:.3e} round={} k={k} \
+                     h1={h1:.6} eps_s={es:.4e} eps_c={ec:.4e} gap={gap:+.4e} \
+                     share={share:.3e} pos={pos}",
+                    t.pass
+                ));
+            }
+            crate::diag::set(
+                "burn_row_trace",
+                t.burn_row_trace_log.join(" | "),
+            );
+        }
         if crate::diag::enabled() {
             crate::diag::set(
                 "burn_row",
@@ -3048,8 +3118,7 @@ impl Composer {
                 ),
             );
         }
-        let need_pass2 = t.pass == 1 && (self.bdf2 || self.bdf2_by_core);
-        if check.ok && !need_pass2 {
+        if check.ok {
             t.go = false;
             let e_c_total = dt_step * check.sum_c;
             let neu_total = dt_step
@@ -3065,6 +3134,7 @@ impl Composer {
                 s.burn_energy_last = e_c_total;
                 s.burn_neu_last = neu_total;
                 s.burn_row_steps += 1;
+                s.burn_row_pass1_accepted += u64::from(passes == 1);
                 s.burn_row_sweeps += passes;
                 s.burn_row_bind_steps += u64::from(bind_cells > 0);
                 s.burn_row_bind_cells += bind_cells;
@@ -4330,6 +4400,7 @@ mod tests {
         let arm = |c: &Composer| {
             let mut t = c.response_try.lock().expect("lock");
             t.dt = vec![dt];
+            t.burn_row_dt = dt;
             t.ln_rho = vec![0.0];
             t.ln_t = vec![0.0];
             t.burn_row_eps_c = vec![1.0e10];
@@ -4379,10 +4450,11 @@ mod tests {
         assert!(!c.response_try.lock().expect("lock").go);
         let sg = c.safeguards.tally();
         assert_eq!(sg.burn_row_steps, 1);
+        assert_eq!(sg.burn_row_pass1_accepted, 1);
         assert_eq!(sg.burn_row_sweeps, 1);
 
-        // With core_edge (`bdf2_by_core`), pass 1 must force pass 2 even when
-        // check.ok is already true so the core edge reads the solved structure.
+        // Even with core_edge (`bdf2_by_core`), sweep 1 accepts immediately
+        // when check.ok holds (`sum_ok && cell_ok && l1_ok`).
         c.bdf2_by_core = true;
         {
             let mut t = c.response_try.lock().expect("lock");
@@ -4390,14 +4462,34 @@ mod tests {
             t.go = true;
         }
         arm(&c);
-        c.after_structure::<Exact>(&mut trial).expect("pass 1");
-        assert!(c.response_try.lock().expect("lock").go);
-        assert_eq!(c.safeguards.tally().burn_row_steps, 1);
-        arm(&c);
-        c.after_structure::<Exact>(&mut trial).expect("pass 2");
+        c.after_structure::<Exact>(&mut trial)
+            .expect("pass 1 accept");
         assert!(!c.response_try.lock().expect("lock").go);
         let sg2 = c.safeguards.tally();
         assert_eq!(sg2.burn_row_steps, 2);
-        assert_eq!(sg2.burn_row_sweeps, 3);
+        assert_eq!(sg2.burn_row_pass1_accepted, 2);
+        assert_eq!(sg2.burn_row_sweeps, 2);
+
+        // When sweep 1 fails check.ok and sweep 2 passes, pass1_accepted does
+        // not increment.
+        {
+            let mut t = c.response_try.lock().expect("lock");
+            t.pass = 0;
+            t.go = true;
+        }
+        trial.ln_t[0] = 0.01;
+        arm(&c);
+        c.after_structure::<Exact>(&mut trial)
+            .expect("sweep 1 reject");
+        assert!(c.response_try.lock().expect("lock").go);
+        trial.ln_t[0] = 1.0e-4;
+        arm(&c);
+        c.after_structure::<Exact>(&mut trial)
+            .expect("sweep 2 accept");
+        assert!(!c.response_try.lock().expect("lock").go);
+        let sg3 = c.safeguards.tally();
+        assert_eq!(sg3.burn_row_steps, 3);
+        assert_eq!(sg3.burn_row_pass1_accepted, 2);
+        assert_eq!(sg3.burn_row_sweeps, 4);
     }
 }

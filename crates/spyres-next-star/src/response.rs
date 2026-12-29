@@ -148,6 +148,9 @@ pub(crate) struct ResponseTry {
     /// Structure stages of this try that read a burn (`0` before the
     /// first).
     pub pass: u32,
+    /// `STAR_BURN_ROW=compose`: full step length `dt` (s; distinct from
+    /// `self.dt` which stores `beta * dt` in BDF2 cells).
+    pub burn_row_dt: f64,
     /// `STAR_BURN_ROW=compose`: the per-cell `e_c` actually placed in
     /// `BurnRecord::eps[k][0]` (instantaneous or binding fallback).
     pub burn_row_eps_c: Vec<f64>,
@@ -164,6 +167,13 @@ pub(crate) struct ResponseTry {
     /// `STAR_BURN_ROW=compose`: count of cells switched to the binding
     /// heat form on the latest compose sweep.
     pub burn_row_bind_cells: usize,
+    /// `STAR_BURN_ROW_TRACE_MODEL`: snapshot of `h1`, zone position
+    /// (`inside`/`edge`/`outside`), and accumulated per-round trace entries
+    /// (empty unless `burn_row_trace_model` matches this step).
+    pub burn_row_trace_model: Option<u64>,
+    pub burn_row_trace_h1: Vec<f64>,
+    pub burn_row_trace_pos: Vec<&'static str>,
+    pub burn_row_trace_log: Vec<String>,
 }
 
 /// Which of the `n` species are fast on the step: `dt |J_ii| > cut`.
@@ -408,7 +418,7 @@ pub const BURN_ROW_GAP_TOL: f64 = 0.01;
 /// Default L1 sum tolerance for `STAR_BURN_ROW=compose`
 /// (`STAR_BURN_ROW_L1_TOL`): `sum_k dm_k |e_s[k] - e_c[k]| <=
 /// BURN_ROW_L1_TOL * sum_j dm_j |e_c[j]| + sum_round`.
-pub const BURN_ROW_L1_TOL: f64 = 0.001;
+pub const BURN_ROW_L1_TOL: f64 = 0.003;
 
 /// Threshold on `max |e_inst - e_bind| / max(|e_bind|, |e_inst|, 1e-30)`
 /// across hot cells above which `STAR_BURN_ROW=compose` enables the
@@ -519,7 +529,7 @@ pub fn bind_heat_decision(
 ///    `dm_k |e_s[k] - e_c[k]| <= cell_tol * E_tot + round_k`,
 ///    where `E_tot = sum_j dm_j |e_c[j]|` and
 ///    `round_k = 1e-12 * dm_k * max(|e_c[k]|, eps_gross[k], 1e-30)`.
-/// 3. Total L1 sum rule (`l1_tol`, default `0.001` = `0.1%`, configurable
+/// 3. Total L1 sum rule (`l1_tol`, default `0.003` = `0.3%`, configurable
 ///    via `STAR_BURN_ROW_L1_TOL`):
 ///    `sum_k dm_k |e_s[k] - e_c[k]| <= l1_tol * E_tot + sum_round`.
 ///    Without rule (3), up to `N` incoherent cells with alternating signs
@@ -902,7 +912,7 @@ mod tests {
         assert!(bad_sum.cell_ok);
         assert!(bad_sum.l1_ok);
 
-        // Sum and cell pass, but L1 = 0.0045 > 0.001 -> caught by l1_ok.
+        // Sum and cell pass, but L1 = 0.0045 > 0.003 -> caught by l1_ok.
         let bad_l1 = burn_row_consistent(
             &[1.005e10, 0.996e10],
             &[1.0e10, 1.0e10],

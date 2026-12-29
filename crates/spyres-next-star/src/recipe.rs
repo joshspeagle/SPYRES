@@ -19,7 +19,7 @@ use spyres_next_engine::budget::ErrorSource;
 use spyres_next_engine::dial::SpeedPreset;
 use spyres_next_engine::error::ConfigError;
 use spyres_next_engine::newton::{EvalBackoff, ModularNewton};
-use spyres_next_engine::noop::{AlwaysRefresh, NoEvents};
+use spyres_next_engine::noop::{NoEvents, ReuseOnSubsequentSweep};
 use spyres_next_engine::time::Rails;
 use spyres_next_engine::{Components, EngineSettings, Nuclide, Recipe};
 use spyres_next_micro::{Chunked, KapSource, OracleEos, OracleKap, OracleNeu};
@@ -41,8 +41,12 @@ use crate::time::{
 
 /// Newton solver: remaining-error termination, a fresh Jacobian every
 /// iteration, trust region on the logarithms.
-pub type StarNewton =
-    ModularNewton<BlockThomas, RemainingError, AlwaysRefresh, TrustRegion>;
+pub type StarNewton = ModularNewton<
+    BlockThomas,
+    RemainingError,
+    ReuseOnSubsequentSweep,
+    TrustRegion,
+>;
 
 /// The first-star recipe.
 #[derive(Debug, Clone, Copy, Default)]
@@ -359,6 +363,9 @@ pub struct StarConfig {
     /// `sum_k dm_k |e_s[k] - e_c[k]| <= l1_tol * sum_j dm_j |e_c[j]| + round`
     /// (`STAR_BURN_ROW_L1_TOL`, default `0.001`).
     pub burn_row_l1_tol: f64,
+    /// Optional `STAR_BURN_ROW_TRACE_MODEL=<m>`: diagnostic per-round trace
+    /// at zone `1579` and `worst_cell`. Default `None` (zero overhead).
+    pub burn_row_trace_model: Option<u64>,
     /// Grey boundary at the outer cell's centre (`true`, default) or at
     /// the photosphere `tau = 2/3` ([`StarStructure::surface_half_cell`]).
     pub surface_half_cell: bool,
@@ -1116,6 +1123,7 @@ impl StarConfig {
             burn_row_compose: false,
             burn_row_cell_tol: crate::response::BURN_ROW_GAP_TOL,
             burn_row_l1_tol: crate::response::BURN_ROW_L1_TOL,
+            burn_row_trace_model: None,
             surface_half_cell: true,
             surface: crate::surface::Surface::Grey,
             irradiation: crate::irradiation::Irradiation::default(),
@@ -1511,6 +1519,7 @@ impl StarConfig {
         composer.burn_row_compose = self.burn_row_compose;
         composer.burn_row_cell_tol = self.burn_row_cell_tol;
         composer.burn_row_l1_tol = self.burn_row_l1_tol;
+        composer.burn_row_trace_model = self.burn_row_trace_model;
         composer.burn_row_max_sweeps = self.passes.max(2);
         composer.mesh_generation = self.remesh.then(|| Arc::clone(generation));
         composer.scheme_record = Some(Arc::new(std::sync::Mutex::new(None)));
@@ -2403,7 +2412,7 @@ impl StarConfig {
                 RemainingError::with_prediction(
                     self.guess == Guess::PredictOneIteration,
                 ),
-                AlwaysRefresh,
+                ReuseOnSubsequentSweep::new(self.burn_row_compose),
                 TrustRegion::default(),
                 self.max_newton_iterations,
             )
@@ -2958,6 +2967,7 @@ impl StarConfig {
             burn_row_compose,
             burn_row_cell_tol,
             burn_row_l1_tol,
+            burn_row_trace_model,
             energy_check,
             row_micro,
             structure_eps_nuc_factor,
@@ -3171,6 +3181,7 @@ impl StarConfig {
             ("burn_row_compose", d(burn_row_compose)),
             ("burn_row_cell_tol", d(burn_row_cell_tol)),
             ("burn_row_l1_tol", d(burn_row_l1_tol)),
+            ("burn_row_trace_model", d(burn_row_trace_model)),
             ("energy_check", d(energy_check)),
             ("row_micro", d(row_micro)),
             ("structure_eps_nuc_factor", d(structure_eps_nuc_factor)),
