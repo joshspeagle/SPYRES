@@ -2931,6 +2931,9 @@ pub fn run_with(
     if let Some(n) = &core_edge_note {
         let _ = writeln!(preamble, "{n}");
     }
+    for n in cfg.mesa_controls.default_departures_note() {
+        let _ = writeln!(preamble, "{n}");
+    }
     preamble.push_str("settings:\n");
     for (k, v) in &record {
         let _ = writeln!(preamble, "  {k} = {v}");
