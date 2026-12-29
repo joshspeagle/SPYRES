@@ -3515,22 +3515,41 @@ fn opacity_setting(
     s
 }
 
-/// Records overshoot receipts whether parameter sets are active or empty
-/// (e.g. `overshoot_scheme(1) = ''` with `overshoot_f` still listed in the
-/// case inlist, skipped as in `overshoot.f90:97`).
+/// Records overshoot receipts when parameter sets are active, or when sets are
+/// empty **only** if every user-set `overshoot_scheme` is blank (`''`, skipped
+/// as in `overshoot.f90:97`). Leaves them untaken if a non-blank scheme was
+/// requested but produced no active set, so step-1 verification stops the run.
 pub(crate) fn record_overshoot_receipts(
     rc: &crate::receipts::ReceiptHandle,
     active: bool,
     at: &'static str,
 ) {
     use crate::receipts::ReceiptValue;
+    let pairs = if active {
+        [
+            ("overshoot_scheme", ReceiptValue::Present),
+            ("overshoot_zone_type", ReceiptValue::Present),
+            ("overshoot_f", ReceiptValue::Present),
+        ]
+    } else if matches!(
+        rc.expectation_value("overshoot_scheme"),
+        Some(ReceiptValue::Str(ref s)) if s.is_empty()
+    ) {
+        [
+            ("overshoot_scheme", ReceiptValue::Str(String::new())),
+            ("overshoot_zone_type", ReceiptValue::Present),
+            ("overshoot_f", ReceiptValue::Present),
+        ]
+    } else {
+        return;
+    };
     let routine = if active {
         "StarConfig::components"
     } else {
         "StarConfig::components (overshoot disabled)"
     };
-    for key in ["overshoot_scheme", "overshoot_zone_type", "overshoot_f"] {
-        rc.take(key, ReceiptValue::Present, routine, at);
+    for (key, val) in pairs {
+        rc.take(key, val, routine, at);
     }
 }
 
@@ -3908,18 +3927,22 @@ mod tests {
     }
 
     #[test]
-    fn overshoot_receipts_are_taken_when_sets_are_empty() {
+    fn overshoot_receipts_are_taken_when_sets_are_empty_and_scheme_is_blank() {
         use crate::receipts::{Expectation, ReceiptHandle, ReceiptValue};
-        let exps = ["overshoot_scheme", "overshoot_zone_type", "overshoot_f"]
-            .into_iter()
-            .map(|name| Expectation {
-                group: "controls",
-                name: name.to_owned(),
-                value: ReceiptValue::Present,
-                source: "inlist:1".to_owned(),
-                waiting_on: None,
-            })
-            .collect();
+        let exps = [
+            ("overshoot_scheme", ReceiptValue::Str(String::new())),
+            ("overshoot_zone_type", ReceiptValue::Present),
+            ("overshoot_f", ReceiptValue::Present),
+        ]
+        .into_iter()
+        .map(|(name, value)| Expectation {
+            group: "controls",
+            name: name.to_owned(),
+            value,
+            source: "inlist:1".to_owned(),
+            waiting_on: None,
+        })
+        .collect();
         let rc = ReceiptHandle::new(exps);
         super::record_overshoot_receipts(
             &rc,
@@ -3927,5 +3950,39 @@ mod tests {
             concat!(file!(), ":", line!()),
         );
         assert!(rc.verify_after_step1().is_ok());
+    }
+
+    #[test]
+    fn overshoot_receipts_fail_when_sets_are_empty_and_scheme_is_exponential() {
+        use crate::receipts::{Expectation, ReceiptHandle, ReceiptValue};
+        for scheme_val in [
+            ReceiptValue::Str("exponential".to_owned()),
+            ReceiptValue::Present,
+        ] {
+            let exps = [
+                ("overshoot_scheme", scheme_val),
+                ("overshoot_zone_type", ReceiptValue::Present),
+                ("overshoot_f", ReceiptValue::Present),
+            ]
+            .into_iter()
+            .map(|(name, value)| Expectation {
+                group: "controls",
+                name: name.to_owned(),
+                value,
+                source: "inlist:1".to_owned(),
+                waiting_on: None,
+            })
+            .collect();
+            let rc = ReceiptHandle::new(exps);
+            super::record_overshoot_receipts(
+                &rc,
+                false,
+                concat!(file!(), ":", line!()),
+            );
+            let errs = rc
+                .verify_after_step1()
+                .expect_err("non-blank scheme with empty sets must fail");
+            assert_eq!(errs.len(), 3, "unexpected violations: {errs:?}");
+        }
     }
 }

@@ -1231,6 +1231,18 @@ impl CaseConfig {
         let mut near_zams_any_on = false;
         let mut save_on_term = false;
         let mut load_saved_on = false;
+        let all_overshoot_schemes_blank = !self.report.lines.iter().any(|l| {
+            l.group == "controls"
+                && l.source != "default"
+                && receipt_coverage::base_name(&l.name) == "overshoot_scheme"
+                && !l
+                    .value
+                    .trim()
+                    .trim_matches('\'')
+                    .trim_matches('"')
+                    .trim()
+                    .is_empty()
+        });
         for l in &self.report.lines {
             let base = receipt_coverage::base_name(&l.name);
             let is_true = parse_fortran_logical(&l.value) == Some(true);
@@ -1464,10 +1476,17 @@ impl CaseConfig {
                     let waiting_on = (base == "save_model_filename").then_some(
                         "end of evolution (save_model_when_terminate)",
                     );
+                    let value = if base == "overshoot_scheme"
+                        && all_overshoot_schemes_blank
+                    {
+                        ReceiptValue::Str(String::new())
+                    } else {
+                        ReceiptValue::Present
+                    };
                     out.push(Expectation {
                         group: l.group,
                         name: base.to_owned(),
-                        value: ReceiptValue::Present,
+                        value,
                         source: l.source.clone(),
                         waiting_on,
                     });

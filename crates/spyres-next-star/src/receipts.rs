@@ -680,6 +680,20 @@ impl ReceiptHandle {
             .cloned()
     }
 
+    /// Returns the expected value registered for `name` (case-insensitive),
+    /// if any.
+    #[must_use]
+    pub fn expectation_value(&self, name: &str) -> Option<ReceiptValue> {
+        let key = name.to_ascii_lowercase();
+        self.book
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .expectations
+            .iter()
+            .find(|e| e.name.to_ascii_lowercase() == key)
+            .map(|e| e.value.clone())
+    }
+
     /// Returns the override recorded for `name` (case-insensitive), if any.
     #[must_use]
     pub fn override_record(&self, name: &str) -> Option<OverrideRecord> {

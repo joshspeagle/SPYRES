@@ -881,6 +881,57 @@ fn receipt_expectations_include_batch3_kap_v_domega_z_tau_and_min_d_mix() {
 }
 
 #[test]
+fn overshoot_scheme_expectation_distinguishes_blank_from_exponential() {
+    use spyres_next_star::receipts::ReceiptValue;
+    let mesa = spyres_utils::resolve_mesa_test_inputs_dir();
+    let dir = std::env::temp_dir()
+        .join(format!("spyres_ov_scheme_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("mkdir");
+
+    let blank = dir.join("inlist_blank");
+    std::fs::write(
+        &blank,
+        "&star_job\n/\n&controls\n\
+           overshoot_scheme(1) = ''\n\
+           overshoot_zone_type(1) = 'burn_H'\n\
+           overshoot_f(1) = 0.014d0\n\
+         /\n",
+    )
+    .expect("write blank");
+    let cfg_blank = CaseConfig::read(&blank, &mesa).expect("read blank");
+    let exps_blank = cfg_blank.receipt_expectations();
+    assert_eq!(
+        exps_blank
+            .iter()
+            .find(|e| e.name == "overshoot_scheme")
+            .map(|e| &e.value),
+        Some(&ReceiptValue::Str(String::new()))
+    );
+
+    let active = dir.join("inlist_exp");
+    std::fs::write(
+        &active,
+        "&star_job\n/\n&controls\n\
+           overshoot_scheme(1) = 'exponential'\n\
+           overshoot_zone_type(1) = 'burn_H'\n\
+           overshoot_f(1) = 0.014d0\n\
+         /\n",
+    )
+    .expect("write active");
+    let cfg_active = CaseConfig::read(&active, &mesa).expect("read active");
+    let exps_active = cfg_active.receipt_expectations();
+    assert_eq!(
+        exps_active
+            .iter()
+            .find(|e| e.name == "overshoot_scheme")
+            .map(|e| &e.value),
+        Some(&ReceiptValue::Present)
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn seconds_for_initial_dt_does_not_expect_default_years_for_initial_dt() {
     let report = Report {
         header: PathBuf::from("inlist_add_he_layer_header"),
