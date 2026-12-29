@@ -327,4 +327,63 @@ mod tests {
         assert_eq!(a, b);
         assert_ne!(a, c);
     }
+
+    #[test]
+    fn constant_cgrav_scales_grav_energy_and_brunt_n2_and_empty_matches_g() {
+        use spyres_next_num::Exact;
+        let dm = [2.0, 4.0, 6.0];
+        let ln_r = [10.0_f64.ln(), 8.0_f64.ln(), 5.0_f64.ln()];
+        let ln_rho = [1.0_f64.ln(), 2.0_f64.ln(), 4.0_f64.ln()];
+        let ln_p = [10.0_f64.ln(), 20.0_f64.ln(), 40.0_f64.ln()];
+        let chi_t = [1.0, 1.5, 2.0];
+        let chi_rho = [1.0, 1.0, 1.0];
+        let brunt_b = [0.9, 0.25, -0.5];
+        let c = 2.0;
+        let scaled = [c * G; 3];
+
+        // Empty `cgrav` matches the bare-`G` helpers bit-for-bit.
+        let eg0 = crate::physics::grav_energy(&dm, &ln_r, 1.0);
+        let eg_empty = crate::physics::grav_energy_cgrav(&dm, &ln_r, 1.0, &[]);
+        assert_eq!(eg0.to_bits(), eg_empty.to_bits());
+        let eg_scaled =
+            crate::physics::grav_energy_cgrav(&dm, &ln_r, 1.0, &scaled);
+        assert!(
+            ((eg_scaled - c * eg0) / (c * eg0)).abs() <= 4.0 * f64::EPSILON,
+            "eg_scaled={eg_scaled:e} c*eg0={:e}",
+            c * eg0
+        );
+
+        let n2_0 = crate::ledoux_term::scale_brunt_b_to_n2_slices::<Exact>(
+            &dm, 1.0, &ln_r, &ln_rho, &ln_p, &chi_t, &chi_rho, &brunt_b,
+        );
+        let n2_empty =
+            crate::ledoux_term::scale_brunt_b_to_n2_slices_cgrav::<Exact>(
+                &dm,
+                1.0,
+                &ln_r,
+                &ln_rho,
+                &ln_p,
+                &chi_t,
+                &chi_rho,
+                &brunt_b,
+                &[],
+            );
+        for (a, b) in n2_0.iter().zip(&n2_empty) {
+            assert_eq!(a.to_bits(), b.to_bits());
+        }
+        let n2_scaled =
+            crate::ledoux_term::scale_brunt_b_to_n2_slices_cgrav::<Exact>(
+                &dm, 1.0, &ln_r, &ln_rho, &ln_p, &chi_t, &chi_rho, &brunt_b,
+                &scaled,
+            );
+        assert_eq!(n2_scaled[0], 0.0);
+        for k in 1..3 {
+            let want = c * c * n2_0[k];
+            assert!(
+                ((n2_scaled[k] - want) / want).abs() <= 8.0 * f64::EPSILON,
+                "k={k} got={:e} want={want:e}",
+                n2_scaled[k]
+            );
+        }
+    }
 }

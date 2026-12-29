@@ -108,6 +108,9 @@ pub struct RotationHook {
     pub phot_surface: Option<(crate::surface::TTauRelation, f64, f64)>,
     /// Live mass-change rate `mstar_dot` (`g s^-1`, stored as `f64::to_bits`).
     pub mstar_dot: Arc<std::sync::atomic::AtomicU64>,
+    /// Smoothing controls for `smoothed_brunt_B` when computed under
+    /// Schwarzschild (`calculate_Brunt_B = .true.`, `hydro_vars.f90:1079-1094`).
+    pub brunt_b_smoothing: crate::ledoux::Smoothing,
 }
 
 /// One step's ST start information: `D_ST` and `nu_ST` of its last try
@@ -374,6 +377,7 @@ impl RotationHook {
             mstar_dot: Arc::new(std::sync::atomic::AtomicU64::new(
                 0.0_f64.to_bits(),
             )),
+            brunt_b_smoothing: crate::ledoux::Smoothing::default(),
         }
     }
 
@@ -759,12 +763,14 @@ impl RotationHook {
             "rotation mixing: rotation is on but the state carries no j_rot"
                 .to_owned()
         })?;
-        if glc.len() != nz {
-            return Err("rotation mixing: needs MESA's smoothed brunt_B, \
-                        formed here only under the Ledoux criterion \
-                        (hydro_vars.f90:1078-1094)"
-                .into());
-        }
+        let glc = resolve_brunt_b(glc, nz, || {
+            crate::ledoux_term::composition_term::<P>(
+                state,
+                derived,
+                &self.eos,
+                self.brunt_b_smoothing,
+            )
+        })?;
         self.controls.check(&[])?;
         let m = enclosed_masses(state);
         let info = RotationInfo::form::<P>(
@@ -821,7 +827,7 @@ impl RotationHook {
             cgrav: &cgrav,
             grad_density: &gd,
             grad_temperature: &gt,
-            smoothed_brunt_b: glc,
+            smoothed_brunt_b: &glc,
             mixing_type: &types,
             tau: &tau,
             ln_t: &t.ln_t,
@@ -941,9 +947,36 @@ impl crate::mixing::ConvectiveMixing {
     }
 }
 
+/// Uses precomputed `glc` under Ledoux, computes `smoothed_brunt_B` when
+/// `glc` is empty under Schwarzschild (`calculate_Brunt_B = .true.`,
+/// `hydro_vars.f90:1079-1094`), and rejects mismatched non-empty lengths.
+fn resolve_brunt_b<'a>(
+    glc: &'a [f64],
+    nz: usize,
+    compute: impl FnOnce() -> Result<Vec<f64>, String>,
+) -> Result<std::borrow::Cow<'a, [f64]>, String> {
+    if glc.len() == nz {
+        Ok(std::borrow::Cow::Borrowed(glc))
+    } else if glc.is_empty() {
+        let v = compute()?;
+        if v.len() != nz {
+            return Err(format!(
+                "rotation mixing: computed smoothed brunt_B length {} != nz {nz}",
+                v.len()
+            ));
+        }
+        Ok(std::borrow::Cow::Owned(v))
+    } else {
+        Err(format!(
+            "rotation mixing: smoothed brunt_B length {} != nz {nz}",
+            glc.len()
+        ))
+    }
+}
+
 #[cfg(test)]
 mod st_start_tests {
-    use super::{st_previous, StInfo, StStart};
+    use super::{resolve_brunt_b, st_previous, StInfo, StStart};
 
     fn info(age: f64, v: f64) -> StInfo {
         StInfo {
@@ -1000,5 +1033,20 @@ mod st_start_tests {
     fn a_relax_run_does_not_smooth() {
         let i = info(0.0, 1.0);
         assert!(!st_previous(Some(&i), true).active);
+    }
+
+    #[test]
+    fn resolve_brunt_b_reuses_ledoux_computes_empty_and_rejects_mismatch() {
+        let given = vec![1.0, 2.0, 3.0];
+        let out = resolve_brunt_b(&given, 3, || panic!("must not compute"))
+            .expect("ledoux");
+        assert_eq!(&*out, &[1.0, 2.0, 3.0]);
+
+        let out =
+            resolve_brunt_b(&[], 3, || Ok(vec![4.0, 5.0, 6.0])).expect("empty");
+        assert_eq!(&*out, &[4.0, 5.0, 6.0]);
+
+        assert!(resolve_brunt_b(&[1.0, 2.0], 3, || Ok(vec![0.0; 3])).is_err());
+        assert!(resolve_brunt_b(&[], 3, || Ok(vec![0.0; 2])).is_err());
     }
 }

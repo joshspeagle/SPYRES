@@ -5,8 +5,9 @@
 //! MESA turns rotation on in `star_job` with `change_rotation_flag` (or
 //! `change_initial_rotation_flag`) and `new_rotation_flag`, then sets a
 //! uniform `omega` with `set_omega`, `set_initial_omega`,
-//! `set_surface_rotation_v` or `set_initial_surface_rotation_v`
-//! (`star/job/run_star_support.f90:2131-2165`), in that order, each
+//! `set_surface_rotation_v`, `set_initial_surface_rotation_v`,
+//! `set_omega_div_omega_crit` or `set_initial_omega_div_omega_crit`
+//! (`star/job/run_star_support.f90:2131-2188`), in that order, each
 //! `set_uniform_omega` replacing the last.
 
 use spyres_next_engine::state::State;
@@ -24,6 +25,11 @@ pub enum UniformOmega {
     /// or `set_initial_surface_rotation_v`: `omega = v 1e5 / r(1)`
     /// (`run_star_support.f90:2150-2165`).
     SurfaceV(f64),
+    /// `new_omega_div_omega_crit`, from `set_omega_div_omega_crit` or
+    /// `set_initial_omega_div_omega_crit`: `omega = frac *
+    /// omega_crit_avg_surf` (`run_star_support.f90:2167-2188`,
+    /// `star_lib.f90:2349`).
+    OmegaDivOmegaCrit(f64),
 }
 
 /// What the run reads to evolve rotation.
@@ -130,11 +136,31 @@ impl RotationRun {
     /// settings directly on `receipts` when supplied.
     ///
     /// # Errors
-    /// As [`Self::start_rotation`].
+    /// As [`Self::start_rotation`], and when `start` is
+    /// [`UniformOmega::OmegaDivOmegaCrit`] (call
+    /// [`Self::start_rotation_with_omega_crit`] with the surface
+    /// `omega_crit_avg_surf`).
     pub fn start_rotation_with_receipts(
         &self,
         state: &mut State,
         c: &RotationControls,
+        receipts: Option<&crate::receipts::ReceiptHandle>,
+    ) -> Result<(), String> {
+        self.start_rotation_with_omega_crit(state, c, None, receipts)
+    }
+
+    /// As [`Self::start_rotation_with_receipts`], using `omega_crit_surf`
+    /// (`s% omega_crit_avg_surf`, [`eval_start_omega_crit`]) when `start` is
+    /// [`UniformOmega::OmegaDivOmegaCrit`].
+    ///
+    /// # Errors
+    /// As [`Self::start_rotation`], and when `start` is
+    /// [`UniformOmega::OmegaDivOmegaCrit`] with `omega_crit_surf == None`.
+    pub fn start_rotation_with_omega_crit(
+        &self,
+        state: &mut State,
+        c: &RotationControls,
+        omega_crit_surf: Option<f64>,
         receipts: Option<&crate::receipts::ReceiptHandle>,
     ) -> Result<(), String> {
         if self.near_zams.is_some() {
@@ -158,6 +184,15 @@ impl RotationRun {
         let omega = match start {
             UniformOmega::Omega(w) => w,
             UniformOmega::SurfaceV(v) => v * 1e5 / Exact::exp(state.ln_r[0]),
+            UniformOmega::OmegaDivOmegaCrit(frac) => {
+                let oc = omega_crit_surf.ok_or_else(|| {
+                    "rotation: set_omega_div_omega_crit / \
+                     set_initial_omega_div_omega_crit requires surface \
+                     omega_crit_avg_surf"
+                        .to_owned()
+                })?;
+                frac * oc
+            }
         };
         if !omega.is_finite() {
             return Err(format!("rotation: start omega {omega:e} not finite"));
@@ -200,8 +235,142 @@ impl RotationRun {
                         at,
                     );
                 }
+                UniformOmega::OmegaDivOmegaCrit(frac) => {
+                    rc.take(
+                        "new_omega_div_omega_crit",
+                        ReceiptValue::Float(frac),
+                        "start_rotation_with_receipts",
+                        at,
+                    );
+                    rc.take(
+                        "set_initial_omega_div_omega_crit",
+                        ReceiptValue::Bool(true),
+                        "start_rotation_with_receipts",
+                        at,
+                    );
+                }
             }
         }
         Ok(())
+    }
+}
+
+/// Evaluates MESA's `s% omega_crit_avg_surf` (`star_surface_omega_crit`,
+/// `star_lib.f90:2349`) on `state` with zero rotation (`set_rotation_flag`
+/// applied to a temporary copy when `state.j_rot` is `None`), using `kap`
+/// for the cell opacities.
+///
+/// # Errors
+/// Returns an error if `cfg.surface` is not [`crate::surface::Surface::TTau`],
+/// if opacity evaluation fails, or if
+/// [`crate::rotation_relax::relax_surface_averages`] fails.
+pub fn eval_start_omega_crit(
+    cfg: &crate::recipe::StarConfig,
+    state: &State,
+    species: &crate::species::Species,
+    kap: &spyres_next_micro::OracleKap,
+    c: &RotationControls,
+) -> Result<f64, String> {
+    use spyres_next_micro::chunked::{eval_chunked, DEFAULT_CHUNK};
+    let crate::surface::Surface::TTau(t) = &cfg.surface else {
+        return Err(format!(
+            "omega_crit_avg_surf is formed for the T_tau boundary only; \
+             this run has {}",
+            cfg.surface.describe()
+        ));
+    };
+    let b = crate::physics::thermo_batch(species, state);
+    let mut kap_out = spyres_next_engine::micro::KapOut::default();
+    eval_chunked::<Exact, _>(
+        &std::sync::Arc::new(kap.clone()),
+        spyres_next_engine::micro::BatchKey::new(state.model_number, 7),
+        &b,
+        &mut kap_out,
+        &mut Vec::new(),
+        &mut spyres_next_num::CostCounters::default(),
+        DEFAULT_CHUNK,
+    )
+    .map_err(|e| format!("omega_crit_avg_surf opacity: {e}"))?;
+    let mut tmp;
+    let s_ref = if state.j_rot.is_some() {
+        state
+    } else {
+        tmp = state.clone();
+        crate::rotation_relax::set_rotation_flag(&mut tmp);
+        &tmp
+    };
+    let nz = s_ref.n_zones();
+    let kap_vals = kap_out.kap.val.get(..nz).ok_or_else(|| {
+        "omega_crit_avg_surf: fewer opacities than cells".to_owned()
+    })?;
+    let (avg, _) = crate::rotation_relax::relax_surface_averages::<Exact>(
+        s_ref,
+        kap_vals,
+        t.tau_surf(),
+        crate::consts::G,
+        c,
+        crate::rotation_surface::SurfAvgWindow::default(),
+    )?;
+    Ok(avg.omega_crit)
+}
+
+#[cfg(test)]
+mod tests {
+    use spyres_next_engine::state::{InnerBoundary, SpeciesMajor, State};
+    use spyres_next_num::Exact;
+
+    use super::{RotationRun, UniformOmega};
+    use crate::rotation::RotationControls;
+
+    fn sample_state() -> State {
+        let mut x = SpeciesMajor::zeros(1, 2);
+        x.set(0, 0, 1.0);
+        x.set(0, 1, 1.0);
+        State {
+            model_number: 1,
+            age: 0.0,
+            dt: 1.0,
+            ln_r: vec![11.0, 10.5],
+            lum: vec![1.0e33, 0.5e33],
+            ln_t: vec![13.0, 14.0],
+            ln_rho: vec![-10.0, -5.0],
+            x,
+            dm: vec![1.0e30, 1.0e31],
+            inner: InnerBoundary {
+                m: 1.0e33,
+                r: 1.0e9,
+                l: 0.0,
+            },
+            j_rot: None,
+            vel: None,
+            fields: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn start_rotation_omega_div_omega_crit_requires_and_applies_surface_value()
+    {
+        let run = RotationRun {
+            start: Some(UniformOmega::OmegaDivOmegaCrit(0.2)),
+            ..RotationRun::default()
+        };
+        let c = RotationControls::default();
+        let mut s = sample_state();
+        let err = run
+            .start_rotation_with_omega_crit(&mut s, &c, None, None)
+            .expect_err("must require surface omega_crit");
+        assert!(err.contains("omega_crit"), "{err}");
+
+        let mut s = sample_state();
+        let oc = 5.0e-4;
+        run.start_rotation_with_omega_crit(&mut s, &c, Some(oc), None)
+            .expect("start rotation with omega_crit");
+        let want = crate::rotation_relax::uniform_j_rot::<Exact>(
+            &s,
+            0.2 * oc,
+            crate::consts::G,
+            &c,
+        );
+        assert_eq!(s.j_rot.as_deref(), Some(want.as_slice()));
     }
 }

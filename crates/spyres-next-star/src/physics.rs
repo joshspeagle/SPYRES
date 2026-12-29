@@ -4228,8 +4228,10 @@ impl StarStructure {
         .ok()?;
         let mass: f64 = st.dm.iter().sum();
         let loss = (b.mass - mass).max(0.0);
-        let kept = b.e_grav + G * b.mass * loss / b.radius;
-        let d_grav = grav_energy(&st.dm, &st.ln_r, st.inner.m) - kept;
+        let g0 = crate::cgrav::at(&self.cgrav, 0);
+        let kept = b.e_grav + g0 * b.mass * loss / b.radius;
+        let d_grav =
+            grav_energy_cgrav(&st.dm, &st.ln_r, st.inner.m, &self.cgrav) - kept;
         let (mut w, mut w_hom) = (0.0, 0.0);
         for k in 0..nz {
             let p = Exact::exp(out.ln_p.val[k]);
@@ -5490,8 +5492,12 @@ impl<P: MathPolicy> Physics<P> for StarStructure {
         let l_max = state.lum.iter().fold(0.0_f64, |a, l| a.max(l.abs()));
         self.l_scale = l_max.max(1e-6 * L_SUN);
         if self.record_budget {
-            self.budget.e_grav =
-                grav_energy(&state.dm, &state.ln_r, state.inner.m);
+            self.budget.e_grav = grav_energy_cgrav(
+                &state.dm,
+                &state.ln_r,
+                state.inner.m,
+                &self.cgrav,
+            );
             self.budget.mass = state.dm.iter().sum();
             self.budget.radius = Exact::exp(state.ln_r[0]);
         }

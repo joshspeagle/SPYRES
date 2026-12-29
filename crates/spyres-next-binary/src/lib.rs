@@ -34,10 +34,10 @@ pub mod timestep;
 
 pub use driver::{
     advance_detached_orbit_step, advance_orbit_step_with_rates,
-    mass_loss_rates_from_transfer, BinaryControls, BinaryDriver,
-    BinaryDriverError, BinaryOutcome, BinaryState, BinaryStepRecord,
-    DetachedOrbitAdvance, DetachedOrbitInputs, DetachedOrbitStep,
-    PointMassDriver,
+    conv_env_info_scan, mass_loss_rates_from_transfer, total_spin_j,
+    BinaryControls, BinaryDriver, BinaryDriverError, BinaryOutcome,
+    BinaryState, BinaryStepRecord, DetachedOrbitAdvance, DetachedOrbitInputs,
+    DetachedOrbitStep, PointMassDriver, TidalOrbitSnapshot,
 };
 pub use jdot::{
     cap_accretion_rate_by_edd, cap_accretion_rate_with_radiation,

@@ -1127,6 +1127,11 @@ pub struct RemapRecord {
     /// out of the potential-energy term (`Pe`) or the energy solve
     /// (`Mesa`).
     pub degenerate_cells: usize,
+    /// Per-face `cgrav` of the pre-remap state (empty without `other_cgrav`).
+    pub cgrav_old: Vec<f64>,
+    /// Per-face `cgrav` mapped onto the remapped state (empty without
+    /// `other_cgrav`).
+    pub cgrav_new: Vec<f64>,
 }
 
 /// The plan's microphysics of a state, per cell (surface first).
@@ -1942,8 +1947,9 @@ fn err(message: String) -> EngineError {
 }
 
 /// Gravitational energy `-sum G m dm / r` (erg), with `m` and `r` at the
-/// cell's mass midpoint (`r^3` linear in mass across the cell).
-fn grav_energy(state: &State) -> f64 {
+/// cell's mass midpoint (`r^3` linear in mass across the cell), using the
+/// per-face gravitational constant `cgrav` (empty: [`G`]; [`crate::cgrav`]).
+fn grav_energy(state: &State, cgrav: &[f64]) -> f64 {
     let nz = state.n_zones();
     let mf = face_masses(&state.dm);
     let mut e = 0.0;
@@ -1956,8 +1962,9 @@ fn grav_energy(state: &State) -> f64 {
         };
         let r3 = 0.5 * (r_out * r_out * r_out + r_in * r_in * r_in);
         let r = Exact::pow(r3, 1.0 / 3.0);
+        let g = crate::cgrav::at(cgrav, k);
         e -=
-            G * (state.inner.m + (mf[k] - 0.5 * state.dm[k])) * state.dm[k] / r;
+            g * (state.inner.m + (mf[k] - 0.5 * state.dm[k])) * state.dm[k] / r;
     }
     e
 }
@@ -2518,12 +2525,15 @@ impl<P: MathPolicy> Mesh<P> for StarMesh {
             groups.len(),
             self.last_degen_splits.as_deref(),
         )?;
+        let (cgrav_from, cgrav_out) =
+            self.cgrav_profiles(from.n_zones(), out.n_zones())?;
         let (pe_shift, pe_clamped) = self.balance_potential_energy(
             from,
             &out,
             &mut groups,
             degenerate.as_deref(),
             self.last_degen_splits.as_deref(),
+            (&cgrav_from, &cgrav_out),
         );
         let degenerate_cells = degenerate.as_ref().map_or(0, |d| {
             groups
@@ -2647,7 +2657,10 @@ impl<P: MathPolicy> Mesh<P> for StarMesh {
             .zip(&reconstructed)
             .map(|(a, b)| a - b)
             .collect();
-        let (eg0, eg1) = (grav_energy(from), grav_energy(&out));
+        let (eg0, eg1) = (
+            grav_energy(from, &cgrav_from),
+            grav_energy(&out, &cgrav_out),
+        );
         let value = ((eg1 - eg0) / eg0).abs();
         if std::env::var("STAR_REMESH_DEBUG").is_ok() {
             let mut fresh = vec![false; out.n_zones()];
@@ -2684,6 +2697,8 @@ impl<P: MathPolicy> Mesh<P> for StarMesh {
                 pe_shift,
                 pe_clamped,
                 degenerate_cells,
+                cgrav_old: cgrav_from,
+                cgrav_new: cgrav_out,
             });
         }
         self.old_state = Some(from.clone());
@@ -2839,11 +2854,6 @@ impl<P: MathPolicy> Mesh<P> for StarMesh {
 }
 
 impl StarMesh {
-    /// For each energy group of this plan (in [`StarMesh::reconstruct`]'s
-    /// order), whether its old cell (MESA's `comes_from`) is degenerate,
-    /// `eta >= `[`REMAP_ETA_LIMIT`] (`mesh_adjust.f90:1403`), with `eta`
-    /// from the EOS at the old cell; `None` with
-    /// [`MeshControls::degenerate`] off.
     /// Per-old-cell mask of degenerate splits (`eta >= REMAP_ETA_LIMIT`,
     /// `CellOp::Split(k, n)` with `n >= 2`) under [`DegenerateRemap::Pe`]
     /// with [`MeshControls::split_slopes`] enabled. Returns `Ok(None)` when
@@ -2915,6 +2925,11 @@ impl StarMesh {
         Ok(Some(mask))
     }
 
+    /// For each energy group of this plan (in [`StarMesh::reconstruct`]'s
+    /// order), whether its old cell (MESA's `comes_from`) is degenerate,
+    /// `eta >= `[`REMAP_ETA_LIMIT`] (`mesh_adjust.f90:1403`), with `eta`
+    /// from the EOS at the old cell; `None` with
+    /// [`MeshControls::degenerate`] off.
     fn degenerate_groups(
         &self,
         from: &State,
@@ -2998,6 +3013,46 @@ impl StarMesh {
         }
     }
 
+    /// Returns pre-remesh and post-remesh per-face `cgrav` profiles aligned
+    /// with `from` (`from_n` zones) and `out` (`out_n` zones) via `self.ops`:
+    /// `Keep(k)` copies `k`, `Split(k, n)` copies parent `k` to all `n`
+    /// children, and `Merge(start, _)` copies outer face `start`. Empty when
+    /// `self.cgrav` is `None`. Fails closed if the held profile does not match
+    /// `from_n` or if `self.ops` does not produce `out_n` entries.
+    fn cgrav_profiles(
+        &self,
+        from_n: usize,
+        out_n: usize,
+    ) -> Result<(Vec<f64>, Vec<f64>), EngineError> {
+        let Some(c) = &self.cgrav else {
+            return Ok((Vec::new(), Vec::new()));
+        };
+        let c_from = c.held();
+        if c_from.len() != from_n {
+            return Err(err(format!(
+                "other_cgrav: {} values for {from_n} pre-remesh faces",
+                c_from.len()
+            )));
+        }
+        let mut c_out = Vec::with_capacity(out_n);
+        for op in &self.ops {
+            match *op {
+                CellOp::Keep(k) => c_out.push(c_from[k]),
+                CellOp::Split(k, n) => {
+                    c_out.extend(std::iter::repeat_n(c_from[k], n));
+                }
+                CellOp::Merge(start, _) => c_out.push(c_from[start]),
+            }
+        }
+        if c_out.len() != out_n {
+            return Err(err(format!(
+                "other_cgrav: mapped {} values for {out_n} post-remesh faces",
+                c_out.len()
+            )));
+        }
+        Ok((c_from, c_out))
+    }
+
     /// MESA's total-energy balance of a remap (`do1_lnT`,
     /// `mesh_adjust.f90:1430-1480`): each split or merged new cell's energy
     /// target becomes `e_avg + delta`, with `delta = pe_avg - pe_new`
@@ -3037,6 +3092,7 @@ impl StarMesh {
         groups: &mut [(usize, usize, f64)],
         degenerate: Option<&[bool]>,
         degen_splits: Option<&[bool]>,
+        (cgrav_from, cgrav_out): (&[f64], &[f64]),
     ) -> (f64, usize) {
         let cap = self.controls.max_rel_delta_ie;
         if cap == 0.0 {
@@ -3045,21 +3101,17 @@ impl StarMesh {
         // Departure from MESA (#2383): a degenerate group takes no
         // potential-energy term ([`DegenerateRemap`]).
         let skip = |g: usize| degenerate.is_some_and(|d| d[g]);
-        let cgrav = self
-            .cgrav
-            .as_ref()
-            .map_or_else(Vec::new, crate::cgrav::Cgrav::held);
         let pe_old = cell_specific_pe_cgrav(
             &from.dm,
             &from.ln_r,
             (from.inner.m, from.inner.r),
-            &cgrav,
+            cgrav_from,
         );
         let pe_new = cell_specific_pe_cgrav(
             &out.dm,
             &out.ln_r,
             (out.inner.m, out.inner.r),
-            &cgrav,
+            cgrav_out,
         );
         let (mut shift, mut clamped) = (0.0, 0);
         let mut at = 0;
@@ -4328,7 +4380,7 @@ pub fn linear_composition(
 #[cfg(test)]
 mod tests {
     use super::{
-        abar_zbar, energy_step, fill_thermo_batch, is_stalled,
+        abar_zbar, energy_step, fill_thermo_batch, grav_energy, is_stalled,
         within_resolution, BatchKey, CellOp, DegenerateRemap, HighTCoeff,
         Iterate, SpeciesMajor, StarMesh, State, ThermoBatch, MAX_DLNT_STEP,
         PLAN_CHUNK,
@@ -4698,7 +4750,14 @@ mod tests {
         let e0 = |k: usize| 1e15 * from.dm[k];
         let start = vec![(0, 2, e0(0)), (2, 2, e0(1))];
         let mut normal = start.clone();
-        mesh.balance_potential_energy(&from, &out, &mut normal, None, None);
+        mesh.balance_potential_energy(
+            &from,
+            &out,
+            &mut normal,
+            None,
+            None,
+            (&[], &[]),
+        );
         assert!(normal[0].2 != start[0].2 && normal[1].2 != start[1].2);
         let mut one = start.clone();
         mesh.balance_potential_energy(
@@ -4707,6 +4766,7 @@ mod tests {
             &mut one,
             Some(&[true, false]),
             None,
+            (&[], &[]),
         );
         assert_eq!(one[0].2.to_bits(), start[0].2.to_bits());
         assert_eq!(one[1].2.to_bits(), normal[1].2.to_bits());
@@ -5077,6 +5137,128 @@ mod tests {
         assert!(
             ((et1 - et0) / et0).abs() <= 1e-10,
             "et0={et0:e} et1={et1:e}"
+        );
+    }
+
+    #[test]
+    fn remesh_grav_energy_scales_with_constant_cgrav() {
+        let state = State {
+            dm: vec![2.0e29, 4.0e29, 6.0e29],
+            ln_rho: vec![1.0, 2.0, 3.0],
+            ln_t: vec![14.0, 14.5, 15.0],
+            ln_r: vec![10.0_f64.ln(), 8.0_f64.ln(), 5.0_f64.ln()],
+            lum: vec![1.0e33; 3],
+            vel: None,
+            j_rot: None,
+            x: SpeciesMajor::zeros(1, 3),
+            age: 0.0,
+            dt: 1.0,
+            model_number: 1,
+            inner: spyres_next_engine::state::InnerBoundary {
+                m: 1.0e29,
+                r: 1.0,
+                l: 0.0,
+            },
+            fields: Vec::new(),
+        };
+        let g = crate::consts::G;
+        let eg_std = grav_energy(&state, &[]);
+        let eg_g = grav_energy(&state, &[g; 3]);
+        assert_eq!(eg_std.to_bits(), eg_g.to_bits());
+        let eg_2g = grav_energy(&state, &[2.0 * g; 3]);
+        assert!(
+            ((eg_2g - 2.0 * eg_std) / (2.0 * eg_std)).abs()
+                <= 4.0 * f64::EPSILON,
+            "eg_2g={eg_2g:e} 2*eg_std={:e}",
+            2.0 * eg_std
+        );
+    }
+
+    #[test]
+    fn remesh_cgrav_profiles_align_splits_and_merges_without_panic() {
+        let g = crate::consts::G;
+        let factor = 2.0;
+        let mk_state = |dm: Vec<f64>, ln_r: Vec<f64>| {
+            let n = dm.len();
+            State {
+                dm,
+                ln_rho: vec![1.0; n],
+                ln_t: vec![14.0; n],
+                ln_r,
+                lum: vec![1.0e33; n],
+                vel: None,
+                j_rot: None,
+                x: SpeciesMajor::zeros(1, n),
+                age: 0.0,
+                dt: 1.0,
+                model_number: 1,
+                inner: spyres_next_engine::state::InnerBoundary {
+                    m: 1.0e29,
+                    r: 1.0,
+                    l: 0.0,
+                },
+                fields: Vec::new(),
+            }
+        };
+        let cfg = crate::StarConfig::new("basic.net", 0.04, 2.0);
+        let micro = crate::run::Micro::new(&cfg).expect("micro");
+        let mut mesh = StarMesh::new(
+            WindMesh::new(true),
+            &micro.eos,
+            Arc::clone(&micro.net),
+            true,
+        );
+        mesh.cgrav = Some(crate::cgrav::Cgrav::new(Arc::new(
+            move |v: &crate::cgrav::CgravView<'_>| {
+                Ok(vec![factor * g; v.r.len()])
+            },
+        )));
+
+        // Fail closed if `profile()` was not run for the pre-remesh state.
+        let from_3 = mk_state(
+            vec![2.0e29, 4.0e29, 6.0e29],
+            vec![10.0_f64.ln(), 8.0_f64.ln(), 5.0_f64.ln()],
+        );
+        mesh.ops = vec![CellOp::Split(0, 2), CellOp::Keep(1), CellOp::Keep(2)];
+        let err = mesh
+            .cgrav_profiles(3, 4)
+            .expect_err("must fail closed when held profile is empty");
+        assert!(err.to_string().contains("0 values for 3 pre-remesh faces"));
+
+        // Split: out.n_zones() > from.n_zones() (3 -> 4).
+        mesh.cgrav
+            .as_ref()
+            .expect("cgrav")
+            .profile(&from_3, &[0.0; 3])
+            .expect("profile");
+        let out_4 = mk_state(
+            vec![1.0e29, 1.0e29, 4.0e29, 6.0e29],
+            vec![10.0_f64.ln(), 9.0_f64.ln(), 8.0_f64.ln(), 5.0_f64.ln()],
+        );
+        let (cg_from, cg_out) =
+            mesh.cgrav_profiles(3, 4).expect("split profiles");
+        assert_eq!(cg_from.len(), 3);
+        assert_eq!(cg_out.len(), 4);
+        let eg_std = grav_energy(&out_4, &[]);
+        let eg_scaled = grav_energy(&out_4, &cg_out);
+        assert!(
+            ((eg_scaled - factor * eg_std) / (factor * eg_std)).abs()
+                <= 4.0 * f64::EPSILON
+        );
+
+        // Merge: out.n_zones() < from.n_zones() (3 -> 2).
+        mesh.ops = vec![CellOp::Merge(0, 2), CellOp::Keep(2)];
+        let out_2 =
+            mk_state(vec![6.0e29, 6.0e29], vec![10.0_f64.ln(), 5.0_f64.ln()]);
+        let (cg_from_m, cg_out_m) =
+            mesh.cgrav_profiles(3, 2).expect("merge profiles");
+        assert_eq!(cg_from_m.len(), 3);
+        assert_eq!(cg_out_m.len(), 2);
+        let eg_std_m = grav_energy(&out_2, &[]);
+        let eg_scaled_m = grav_energy(&out_2, &cg_out_m);
+        assert!(
+            ((eg_scaled_m - factor * eg_std_m) / (factor * eg_std_m)).abs()
+                <= 4.0 * f64::EPSILON
         );
     }
 }

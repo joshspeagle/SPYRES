@@ -14,20 +14,25 @@ use std::fs;
 use std::io::{BufWriter, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use spyres_const::{BOLTZ_SIGMA, CLIGHT, LSUN, MSUN, PI4, RSUN, SECYER};
 use spyres_math::{exp, log10};
 use spyres_next_binary::driver::{
-    advance_orbit_step_with_rates, BinaryControls, BinaryDriver, BinaryOutcome,
-    BinaryState, DetachedOrbitInputs, DetachedOrbitStep, PointMassDriver,
+    advance_orbit_step_with_rates, total_spin_j, BinaryControls, BinaryDriver,
+    BinaryOutcome, BinaryState, DetachedOrbitInputs, DetachedOrbitStep,
+    PointMassDriver, TidalOrbitSnapshot,
 };
 use spyres_next_binary::jdot::{
     peters_1964_separation_cm, tauris_vanden_heuvel_2003_separation,
     SpinOrbitComponent, SpinOrbitState,
 };
 use spyres_next_binary::rlof::RlofControls;
+use spyres_next_binary::tides::{
+    compute_tidal_sync_step, initial_orbit_sync_omega, SyncMode, SyncType,
+    TidalSyncParams,
+};
 
 use crate::binary_inlist::parse_binary_inlist_file;
 use crate::intake::levels::{
@@ -41,15 +46,22 @@ use spyres_next_engine::extras::NoExtras;
 use spyres_next_engine::Engine;
 use spyres_next_micro::{nuclides, species_of_net};
 use spyres_next_num::Exact;
+use spyres_next_star::hooks::{
+    Declaration as StarHooksDeclaration, OtherTorqueRule, OtherTorqueSlot,
+    StarHooks,
+};
 use spyres_next_star::init_mod::StartOverrides;
 use spyres_next_star::init_zams::{load_zams_file, ZamsSpec};
 use spyres_next_star::mesa_limits::MesaLimitControls;
 use spyres_next_star::mlt::MltOption;
 use spyres_next_star::physics::EnergyForm;
 use spyres_next_star::report::{Report, ReportControls};
+use spyres_next_star::rotation_hook::RotationHook;
+use spyres_next_star::rotation_relax::uniform_j_rot;
 use spyres_next_star::run::Micro;
 use spyres_next_star::species::Species;
 use spyres_next_star::stops::{Phase, StateMeasure, Stops, Verdict};
+use spyres_next_star::surface::Surface;
 use spyres_next_star::tdc::TdcControls;
 use spyres_next_star::wind_mesh::WindMassRule;
 use spyres_next_star::StarConfig;
@@ -925,6 +937,7 @@ fn write_binary_run_txt(
     policy: &Policy,
     warnings: &[String],
     decl: Option<&crate::intake::levels::ReplacementDeclaration>,
+    j_cons_lines: &[String],
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut txt = String::new();
     let _ = writeln!(txt, "mode: {mode}");
@@ -936,6 +949,9 @@ fn write_binary_run_txt(
     let _ = writeln!(txt, "total_retries: {}", summary.total_retries);
     let _ = writeln!(txt, "total_redos: {}", summary.total_redos);
     let _ = writeln!(txt, "wall_s: {:.3}", summary.wall_s);
+    for line in j_cons_lines {
+        let _ = writeln!(txt, "{line}");
+    }
     if let Some(d) = decl {
         let _ = writeln!(txt, "{}", format_declaration_line(d));
     }
@@ -958,7 +974,8 @@ pub struct BinaryStarConfigPrep {
     pub extend_net_wired: bool,
 }
 
-/// Reads `inlist_path` through [`CaseConfig::read`] and applies the exact
+/// Reads `inlist_path` through [`CaseConfig::read_with_torque`] (matching
+/// `star_run`'s `tdc = true` + declaration intake) and applies the exact
 /// overrides `binary_run` performs before constructing `Engine::new`, without
 /// loading a ZAMS model or building microphysics.
 ///
@@ -969,7 +986,37 @@ pub fn prepare_binary_star_config(
     mesa_dir: &Path,
     opts: &BinaryRunOptions,
 ) -> Result<(CaseConfig, BinaryStarConfigPrep), Box<dyn std::error::Error>> {
-    let case = CaseConfig::read(inlist_path, mesa_dir)?;
+    prepare_binary_star_config_with_decl(
+        inlist_path,
+        mesa_dir,
+        opts,
+        None,
+        false,
+    )
+}
+
+/// As [`prepare_binary_star_config`], applying an optional
+/// `run_star_extras` [`StarHooksDeclaration`] before judging refused settings,
+/// and accepting `use_other_torque` only when `binary_tidal_torque` is `true`
+/// (i.e. the caller actually attaches the binary tidal torque hook).
+///
+/// # Errors
+/// Propagates intake parse errors, declaration errors, or refused star
+/// settings.
+pub fn prepare_binary_star_config_with_decl(
+    inlist_path: &Path,
+    mesa_dir: &Path,
+    opts: &BinaryRunOptions,
+    decl: Option<&StarHooksDeclaration>,
+    binary_tidal_torque: bool,
+) -> Result<(CaseConfig, BinaryStarConfigPrep), Box<dyn std::error::Error>> {
+    let torque = decl.is_some_and(crate::intake::decl_handles_other_torque)
+        || binary_tidal_torque;
+    let mut case =
+        CaseConfig::read_with_torque(inlist_path, mesa_dir, true, torque)?;
+    if let Some(d) = decl {
+        case.apply_declaration(d)?;
+    }
     let refused = case.report.refused_keys();
     if !refused.is_empty() {
         let mut keys: Vec<&str> = refused.iter().map(String::as_str).collect();
@@ -987,18 +1034,74 @@ pub fn prepare_binary_star_config(
     cfg.wind_mass_rule = WindMassRule::MesaThreeRegion;
     cfg.energy_form = EnergyForm::TotalEnergy;
     cfg.eps_mdot_factor = opts.eps_mdot_factor;
+    let start_rotation_wired = cfg.rotation_run.is_some();
     Ok((
         case,
         BinaryStarConfigPrep {
             cfg,
             donor_wind_wired: false,
-            start_rotation_wired: false,
+            start_rotation_wired,
             extend_net_wired: false,
         },
     ))
 }
 
-#[allow(clippy::type_complexity)]
+/// Builds the binary tidal synchronization `other_torque` rule for `star1`
+/// (`binary/private/binary_tides.f90:154-270`).
+fn build_binary_tidal_torque(
+    orbit: Arc<Mutex<TidalOrbitSnapshot>>,
+    sync_type: SyncType,
+    f_tid: f64,
+    tidal_reduction: f64,
+) -> OtherTorqueRule {
+    Arc::new(move |view, extra_jdot| {
+        let snap = orbit.lock().map_err(|_| {
+            "binary tidal torque: poisoned orbit state".to_owned()
+        })?;
+        if sync_type == SyncType::HutConv
+            && !snap.doing_first_model_of_run
+            && snap.conv_env.is_none()
+        {
+            return Err(
+                "binary tidal torque: HutConv missing convective envelope data"
+                    .to_owned(),
+            );
+        }
+        if sync_type == SyncType::HutConv && snap.doing_first_model_of_run {
+            return Ok(());
+        }
+        let m_star_g = view.state.inner.m + view.state.dm.iter().sum::<f64>();
+        let params = TidalSyncParams {
+            sync_type,
+            sync_mode: SyncMode::Uniform,
+            f_tid,
+            tidal_reduction,
+            eccentricity: snap.eccentricity,
+            period_s: snap.period_s,
+            separation_cm: snap.separation_cm,
+            m_star_g,
+            m_companion_g: snap.m_companion_g,
+            r_phot_cm: view.r_phot_cm,
+            dt_s: view.dt_total,
+            doing_first_model_of_run: snap.doing_first_model_of_run,
+        };
+        let res = compute_tidal_sync_step(
+            view.i_rot,
+            view.j_rot,
+            view.dm_bar,
+            &params,
+            snap.conv_env.as_ref(),
+        )
+        .map_err(|e| format!("binary tidal torque: {e}"))?;
+        if extra_jdot.len() != res.extra_jdot.len() {
+            return Err("binary tidal torque: length mismatch".to_owned());
+        }
+        extra_jdot.copy_from_slice(&res.extra_jdot);
+        Ok(())
+    })
+}
+
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
 fn load_star_from_inlist(
     inlist_path: &Path,
     mesa_dir: &Path,
@@ -1006,6 +1109,9 @@ fn load_star_from_inlist(
     mass_msun: f64,
     opts: &BinaryRunOptions,
     policy: &Policy,
+    hooks_for: Option<&crate::star_run::HooksFor>,
+    binary_torque: Option<OtherTorqueRule>,
+    initial_sync_period_s: Option<f64>,
 ) -> Result<
     (
         StarEngine,
@@ -1017,8 +1123,40 @@ fn load_star_from_inlist(
     ),
     Box<dyn std::error::Error>,
 > {
-    let (case, prep) = prepare_binary_star_config(inlist_path, mesa_dir, opts)?;
+    let hooks = match hooks_for {
+        Some(f) => {
+            let probe = CaseConfig::read_with(inlist_path, mesa_dir, true)?;
+            let env_case = std::env::var("STAR_CASE_NAME").ok();
+            let name = crate::intake::start::case_name(
+                inlist_path,
+                env_case.as_deref(),
+            );
+            f(&name, &probe.report)?
+        }
+        None => None,
+    };
+    let hooks_decl = hooks.as_deref().map(StarHooks::declaration);
+    let active_torque = match (
+        binary_torque,
+        hooks.as_deref().and_then(StarHooks::other_torque),
+    ) {
+        (Some(_), Some(_)) => {
+            return Err(
+                "both binary tidal torque and case other_torque hook are active"
+                    .into(),
+            );
+        }
+        (Some(t), None) | (None, Some(t)) => Some(t),
+        (None, None) => None,
+    };
     let decl = load_case_replacement_declaration(inlist_path)?;
+    let (case, prep) = prepare_binary_star_config_with_decl(
+        inlist_path,
+        mesa_dir,
+        opts,
+        hooks_decl,
+        active_torque.is_some(),
+    )?;
     let header_name = inlist_path
         .file_name()
         .and_then(|s| s.to_str())
@@ -1062,7 +1200,7 @@ fn load_star_from_inlist(
         initial_mass: mass_msun,
         initial_z: opts.initial_z,
         initial_y: opts.initial_y,
-        overrides: StartOverrides::default(),
+        overrides: crate::intake::start::parse_start_overrides(&case.report)?,
     };
     let mut loaded = load_zams_file(&zams_path, &sp, &spec)?;
     spyres_next_star::init_mod::apply_start_overrides_with_receipts(
@@ -1071,15 +1209,125 @@ fn load_star_from_inlist(
         cfg.receipts.as_ref(),
     );
     let mut state = loaded.state;
+    let micro = Micro::new(&cfg)?;
+    // Mirror `star_run.rs:2624`: initialize uniform rotation before building
+    // the star engine, then optionally sync to the initial orbit period.
+    if let (Some(run), Some((rot, _))) = (&cfg.rotation_run, cfg.rotation) {
+        let omega_crit = if state.j_rot.is_none()
+            && run.near_zams.is_none()
+            && matches!(
+                run.start,
+                Some(
+                    spyres_next_star::rotation_run::UniformOmega::OmegaDivOmegaCrit(
+                        _
+                    )
+                )
+            ) {
+            Some(spyres_next_star::rotation_run::eval_start_omega_crit(
+                &cfg,
+                &state,
+                &sp,
+                &micro.kap,
+                &rot.controls,
+            )?)
+        } else {
+            None
+        };
+        run.start_rotation_with_omega_crit(
+            &mut state,
+            &rot.controls,
+            omega_crit,
+            cfg.receipts.as_ref(),
+        )?;
+        if let Some(p_s) = initial_sync_period_s {
+            let omega_orb = initial_orbit_sync_omega(p_s)?;
+            state.j_rot = Some(uniform_j_rot::<Exact>(
+                &state,
+                omega_orb,
+                spyres_next_star::consts::G,
+                &rot.controls,
+            ));
+        }
+    }
     state.dt = loaded
         .dt_next
         .ok_or("ZAMS model missing dt_next for first step")?;
-    let micro = Micro::new(&cfg)?;
-    let comps = cfg.components(
+    let mut comps = cfg.components(
         micro.eos.clone(),
         micro.kap.clone(),
         Arc::clone(&micro.net),
     );
+    let _j_ledger = cfg.rotation.map(|(rot, j_lost)| {
+        spyres_next_star::rotation::install(&mut comps, rot, j_lost)
+    });
+    if let (Some(m), Some(r)) =
+        (comps.mesh.rotation.as_mut(), &cfg.rotation_run)
+    {
+        m.omega_function_weight = r.omega_function_weight;
+    }
+    if cfg.rotation.is_some() {
+        let run = cfg
+            .rotation_run
+            .as_ref()
+            .ok_or("rotation without its run settings")?;
+        let eos = micro
+            .eos
+            .fast()
+            .cloned()
+            .ok_or("rotation mixing needs the fast EOS")?;
+        let tau_surf = cfg
+            .surface
+            .t_tau()
+            .map(spyres_next_star::surface::TTau::tau_surf)
+            .ok_or("rotation mixing needs T-tau surface")?;
+        let mut hook = RotationHook::new(
+            run,
+            eos,
+            Arc::clone(&micro.net),
+            cfg.kap.clone(),
+            tau_surf,
+        );
+        hook.phot_surface = match &cfg.surface {
+            Surface::TTau(t) => Some((
+                t.relation,
+                cfg.live
+                    .as_ref()
+                    .map_or(t.tau_factor, |l| l.get().tau_factor),
+                t.tau_base,
+            )),
+            _ => None,
+        };
+        hook.other_torque = active_torque.map(OtherTorqueSlot);
+        hook.brunt_b_smoothing = cfg.brunt_b_smoothing;
+        comps.transport.rotation_hook = Some(hook);
+        if let Some(rc) = &cfg.receipts {
+            use spyres_next_star::receipts::ReceiptValue;
+            let read_bool = |key: &str| {
+                case.report
+                    .lines
+                    .iter()
+                    .rev()
+                    .find(|l| l.group == "star_job" && l.name == key)
+                    .is_some_and(|l| {
+                        let v = l.value.trim().to_ascii_lowercase();
+                        v == ".true." || v == "true" || v == "t"
+                    })
+            };
+            let at = "crates/spyres-next-lab/src/binary_run.rs:1291";
+            rc.take(
+                "new_rotation_flag",
+                ReceiptValue::Bool(read_bool("new_rotation_flag")),
+                "binary_run",
+                at,
+            );
+            rc.take(
+                "change_rotation_flag",
+                ReceiptValue::Bool(read_bool("change_rotation_flag")),
+                "binary_run",
+                at,
+            );
+        }
+    }
     let nucls = nuclides(&species_of_net(&cfg.net_name)?);
     let mut eng =
         Engine::new(comps, NoExtras, state, cfg.engine_settings(nucls)?)?;
@@ -1120,10 +1368,28 @@ pub fn run_from_inlist(
 ///
 /// # Errors
 /// As [`run_from_inlist`].
-#[allow(clippy::too_many_lines)]
 pub fn run_from_inlist_with_policy(
     opts: &BinaryRunOptions,
     policy: &Policy,
+) -> Result<
+    (BinaryRunSummary, Option<f64>, Option<f64>),
+    Box<dyn std::error::Error>,
+> {
+    run_from_inlist_with_hooks(opts, policy, None)
+}
+
+/// As [`run_from_inlist_with_policy`], attaching case-side star hooks from
+/// `hooks_for` (matched by `STAR_CASE_NAME` when set, else by each star
+/// inlist's parent directory) before judging refused star settings.
+///
+/// # Errors
+/// As [`run_from_inlist`], and when `hooks_for` fails or supplies a second
+/// `other_torque` hook alongside binary tidal synchronization.
+#[allow(clippy::too_many_lines)]
+pub fn run_from_inlist_with_hooks(
+    opts: &BinaryRunOptions,
+    policy: &Policy,
+    hooks_for: Option<&crate::star_run::HooksFor>,
 ) -> Result<
     (BinaryRunSummary, Option<f64>, Option<f64>),
     Box<dyn std::error::Error>,
@@ -1161,6 +1427,46 @@ pub fn run_from_inlist_with_policy(
         .or_else(|| std::env::var_os("MESA_DIR").map(PathBuf::from))
         .ok_or("--mesa-dir or MESA_DIR is required for --inlist")?;
 
+    let init_period_s = bcfg.initial_period_s();
+    if bcfg.evolve_both_stars {
+        if bcfg.do_tidal_sync {
+            return Err(
+                "do_tidal_sync is not supported with evolve_both_stars = .true."
+                    .into(),
+            );
+        }
+        if bcfg.do_initial_orbit_sync_1 {
+            return Err(
+                "do_initial_orbit_sync_1 is not supported with evolve_both_stars = .true."
+                    .into(),
+            );
+        }
+    }
+    let tidal_orbit = if !bcfg.evolve_both_stars && bcfg.do_tidal_sync {
+        let sep_cm = bcfg.initial_separation_cm().unwrap_or(0.0);
+        Some(Arc::new(Mutex::new(TidalOrbitSnapshot {
+            period_s: init_period_s.unwrap_or(1.0),
+            separation_cm: sep_cm,
+            m_companion_g: bcfg.m2_msun * MSUN,
+            eccentricity: bcfg.initial_eccentricity,
+            doing_first_model_of_run: true,
+            conv_env: None,
+        })))
+    } else {
+        None
+    };
+    let torque_rule = tidal_orbit.as_ref().map(|slot| {
+        build_binary_tidal_torque(
+            Arc::clone(slot),
+            bcfg.sync_type_1,
+            bcfg.f_tid_1,
+            bcfg.tidal_reduction,
+        )
+    });
+    let sync_period_1 = (!bcfg.evolve_both_stars
+        && bcfg.do_initial_orbit_sync_1)
+        .then_some(init_period_s)
+        .flatten();
     let (eng1, cfg1, sp1, stop1, stops1, w1) = load_star_from_inlist(
         &inlist1_path,
         &mesa_dir,
@@ -1168,6 +1474,9 @@ pub fn run_from_inlist_with_policy(
         bcfg.m1_msun,
         opts,
         policy,
+        hooks_for,
+        torque_rule,
+        sync_period_1,
     )?;
     all_warnings.extend(w1);
     let sp1_chk = sp1.clone();
@@ -1192,6 +1501,9 @@ pub fn run_from_inlist_with_policy(
             bcfg.m2_msun,
             opts,
             policy,
+            hooks_for,
+            None,
+            None,
         )?;
         all_warnings.extend(w2);
         let sp2_chk = sp2.clone();
@@ -1409,6 +1721,7 @@ pub fn run_from_inlist_with_policy(
             policy,
             &all_warnings,
             decl.as_ref(),
+            &[],
         )?;
         emit_intake_warnings_stderr(policy, &all_warnings);
         write_summary_json(
@@ -1433,6 +1746,9 @@ pub fn run_from_inlist_with_policy(
     )?;
     if cfg1.has_active_winds() {
         drv = drv.with_donor_wind_config(cfg1.clone());
+    }
+    if let Some(slot) = tidal_orbit {
+        drv = drv.with_tidal_orbit(slot);
     }
 
     let a0_cm = drv.state.separation;
@@ -1475,6 +1791,10 @@ pub fn run_from_inlist_with_policy(
     let mut total_redos = 0_u64;
     let mut max_m_tot_rel = 0.0_f64;
     let m_tot_0 = drv.state.m[0] + drv.state.m[1];
+    let j_orb_0 = drv.state.angular_momentum_j;
+    let s1_0 = total_spin_j(drv.star1.state())?;
+    let mut step1_j: Option<(f64, Option<f64>, f64)> = None;
+    let mut int_jdot_gr_post1 = 0.0_f64;
     let mut outcome = "max_models";
     let mut reason = None;
     let mut tested_super_edd = false;
@@ -1531,6 +1851,12 @@ pub fn run_from_inlist_with_policy(
         };
         total_retries += u64::from(rec.retries);
         total_redos += u64::from(rec.redos);
+        if rec.model_number == 1 {
+            let s1_cur = total_spin_j(drv.star1.state())?;
+            step1_j = Some((rec.j_orb, s1_cur, rec.jdot_gr * rec.dt));
+        } else {
+            int_jdot_gr_post1 += rec.jdot_gr * rec.dt;
+        }
         let m1 = drv.state.m[0];
         let m2 = drv.state.m[1];
         let m_tot_rel = ((m1 + m2) - m_tot_0).abs() / m_tot_0;
@@ -1733,6 +2059,29 @@ pub fn run_from_inlist_with_policy(
     let decl = load_case_replacement_declaration(inlist_path)
         .ok()
         .flatten();
+    let mut j_cons_lines = Vec::new();
+    if let (Some(s0), Some(s_end)) = (s1_0, total_spin_j(drv.star1.state())?) {
+        let j_tot_0 = j_orb_0 + s0;
+        let j_tot_end = drv.state.angular_momentum_j + s_end;
+        let int_gr_all =
+            step1_j.map_or(0.0, |(_, _, g1)| g1) + int_jdot_gr_post1;
+        let whole_rel = ((j_tot_end - j_tot_0) - int_gr_all) / j_tot_0;
+        j_cons_lines.push(format!(
+            "j_orb_plus_s1_minus_gr_rel (whole run): {whole_rel:+.6e}"
+        ));
+        if let Some((j1, Some(s1), g1)) = step1_j {
+            let j_tot_1 = j1 + s1;
+            let step1_rel = ((j_tot_1 - j_tot_0) - g1) / j_tot_0;
+            let post1_rel =
+                ((j_tot_end - j_tot_1) - int_jdot_gr_post1) / j_tot_1;
+            j_cons_lines.push(format!(
+                "j_orb_plus_s1_minus_gr_rel (step 1, excluded from jdot_ls as in MESA): {step1_rel:+.6e}"
+            ));
+            j_cons_lines.push(format!(
+                "j_orb_plus_s1_minus_gr_rel (steps >= 2): {post1_rel:+.6e}"
+            ));
+        }
+    }
     write_binary_run_txt(
         &opts.out_dir,
         "binary_inlist_point_mass",
@@ -1740,6 +2089,7 @@ pub fn run_from_inlist_with_policy(
         policy,
         &all_warnings,
         decl.as_ref(),
+        &j_cons_lines,
     )?;
     emit_intake_warnings_stderr(policy, &all_warnings);
     write_summary_json(
@@ -1764,6 +2114,18 @@ fn binary_trace_enabled() -> bool {
 /// # Errors
 /// Returns an error if arguments are invalid or the run fails.
 pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
+    run_with_hooks(args, None)
+}
+
+/// As [`run`], attaching case-side star hooks from `hooks_for` in `--inlist`
+/// mode ([`run_from_inlist_with_hooks`]).
+///
+/// # Errors
+/// As [`run`], and when `hooks_for` fails.
+pub fn run_with_hooks(
+    args: &[String],
+    hooks_for: Option<&crate::star_run::HooksFor>,
+) -> Result<(), Box<dyn std::error::Error>> {
     let opts = parse_args(args)?;
     if opts.orbit_check {
         let summary = run_orbit_check(&opts)?;
@@ -1797,7 +2159,9 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     if opts.inlist_mode {
-        let (summary, analytic_err, mesa_err) = run_from_inlist(&opts)?;
+        let policy = policy_from_env()?;
+        let (summary, analytic_err, mesa_err) =
+            run_from_inlist_with_hooks(&opts, &policy, hooks_for)?;
         println!(
             "binary_run done: models={} outcome={} reason={:?} wall_s={:.3} retries={} redos={} P_days={:.6} m1={:.6} m2={:.6} analytic_err={:?} mesa_sep_rel_err={:?}",
             summary.models,
@@ -1828,4 +2192,43 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         summary.final_masses_msun[1],
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn initial_orbit_sync_matches_tides_omega_orb() {
+        let period_s = 86_400.0;
+        let expected = 2.0 * std::f64::consts::PI / period_s;
+        let got = initial_orbit_sync_omega(period_s).expect("omega_orb");
+        assert!((got - expected).abs() <= 1.0e-15 * expected);
+    }
+
+    #[test]
+    fn prepare_binary_star_config_refuses_use_other_torque_without_hook() {
+        let dir = std::env::temp_dir().join(format!(
+            "spyres-binary-torque-refusal-{}",
+            std::process::id()
+        ));
+        let _ = fs::create_dir_all(&dir);
+        let inlist = dir.join("inlist1");
+        fs::write(
+            &inlist,
+            "&star_job\n/\n&controls\n  use_other_torque = .true.\n/\n",
+        )
+        .expect("write temp inlist");
+        let mesa = spyres_utils::resolve_mesa_test_inputs_dir();
+        let opts = BinaryRunOptions::default();
+        let res = prepare_binary_star_config(&inlist, &mesa, &opts);
+        let _ = fs::remove_file(&inlist);
+        let _ = fs::remove_dir(&dir);
+        let err = res
+            .expect_err("must refuse use_other_torque when hook not attached");
+        assert!(
+            err.to_string().contains("use_other_torque"),
+            "unexpected error: {err}"
+        );
+    }
 }

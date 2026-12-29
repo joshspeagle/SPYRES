@@ -75,6 +75,7 @@ enum BaseKind {
     RotationDOmega,
     RotationInitialDOmega,
     RotationInitialOmega,
+    RotationOmegaCrit,
     RotationSurfaceV,
     RotationNearZams,
     RotationNearZamsCrit,
@@ -254,8 +255,20 @@ fn is_known_drop(driver: &str, domain: Domain, name: &str) -> bool {
         "binary" => matches!(
             (domain, name),
             (Domain::Wind, _)
-                | (Domain::Rotation, _)
                 | (Domain::Burning, "auto_extend_net")
+                | (
+                    Domain::Rotation,
+                    "change_rotation_flag"
+                        | "change_initial_rotation_flag"
+                        | "new_rotation_flag"
+                        | "set_omega"
+                        | "set_initial_omega"
+                        | "near_zams_relax_omega"
+                        | "near_zams_relax_omega_div_omega_crit"
+                        | "near_zams_relax_initial_surface_rotation_v"
+                        | "set_surface_rotation_v"
+                        | "set_omega_div_omega_crit"
+                )
         ),
         _ => false,
     }
@@ -449,6 +462,15 @@ fn base_entries(
                 ("set_omega", ".false."),
                 ("set_initial_omega", ".true."),
                 ("new_omega", "1.0d-5"),
+            ],
+            &[],
+        ),
+        BaseKind::RotationOmegaCrit => (
+            &[
+                ("change_rotation_flag", ".true."),
+                ("new_rotation_flag", ".true."),
+                ("set_omega_div_omega_crit", ".true."),
+                ("new_omega_div_omega_crit", "0.2d0"),
             ],
             &[],
         ),
@@ -1431,6 +1453,24 @@ fn cases() -> Vec<Case> {
             "new_surface_rotation_v",
             BaseKind::RotationSurfaceV,
             "120.0d0",
+            Capability::Rotation,
+        ),
+        sc(
+            r,
+            "star_job",
+            "set_omega_div_omega_crit",
+            "set_omega_div_omega_crit",
+            BaseKind::RotationOmegaCrit,
+            ".false.",
+            Capability::Rotation,
+        ),
+        sc(
+            r,
+            "star_job",
+            "set_initial_omega_div_omega_crit",
+            "set_initial_omega_div_omega_crit",
+            BaseKind::RotationOmega,
+            ".true.",
             Capability::Rotation,
         ),
         sc(

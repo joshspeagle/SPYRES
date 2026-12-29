@@ -124,7 +124,7 @@ impl Micro {
         (iters, retries): (u64, u64),
         walks: (bool, bool),
     ) -> Result<(HistoryRow, u64), StarError> {
-        HistoryRow::of_evaluated_windowed(
+        HistoryRow::of_evaluated_windowed_cgrav(
             &self.net.species,
             state,
             dt,
@@ -134,6 +134,7 @@ impl Micro {
             iters,
             retries,
             walks,
+            &self.cgrav_held(),
         )
     }
 
@@ -1488,6 +1489,41 @@ impl HistoryRow {
         retries: u64,
         walks: (bool, bool),
     ) -> Result<(Self, u64), StarError> {
+        Self::of_evaluated_windowed_cgrav(
+            species,
+            state,
+            dt,
+            eval,
+            conv,
+            ledoux,
+            iters,
+            retries,
+            walks,
+            &[],
+        )
+    }
+
+    /// [`Self::of_evaluated_windowed`] with the per-face gravitational
+    /// constant `cgrav` (empty: [`crate::consts::G`]; [`crate::cgrav`]).
+    ///
+    /// # Errors
+    /// On an EOS failure or a non-finite term.
+    #[allow(clippy::too_many_arguments)]
+    pub fn of_evaluated_windowed_cgrav(
+        species: &Species,
+        state: &State,
+        dt: f64,
+        eval: &(Derived, NetOut),
+        conv: Convection,
+        ledoux: Option<(
+            &Arc<spyres_next_eos::FastEos>,
+            crate::ledoux::Smoothing,
+        )>,
+        iters: u64,
+        retries: u64,
+        walks: (bool, bool),
+        cgrav: &[f64],
+    ) -> Result<(Self, u64), StarError> {
         let d = &eval.0;
         let cells = CellData {
             trial: state,
@@ -1546,7 +1582,7 @@ impl HistoryRow {
                     None,
                     1.0,
                     thermo.get(k).copied(),
-                    crate::consts::G,
+                    crate::cgrav::at(cgrav, k),
                 )
                 .map_err(|e| StarError::Model(format!("{e:?}")))?;
                 Ok::<_, StarError>(f.d_mix.val() > 0.0)
@@ -2512,7 +2548,7 @@ pub fn wind_mass_rate_with_hook<P: MathPolicy>(
         m_surf: m,
         r_surf: r1,
         t_surf: teff,
-        cgrav_surf: spyres_next_micro::consts::STANDARD_CGRAV,
+        cgrav_surf: cfg.cgrav_surf(),
         surface_h1,
         surface_he4,
         z_surf,
@@ -2898,13 +2934,21 @@ pub fn prev_ledd(
         s.inner.r,
         m,
         // MESA's `cgrav(1)` ([`crate::cgrav`]).
-        cfg.cgrav
-            .as_ref()
-            .and_then(|c| c.held().first().copied())
-            .unwrap_or(spyres_next_micro::consts::STANDARD_CGRAV),
+        cfg.cgrav_surf(),
         t.tau_surf(),
         crate::winds::SURF_AVG_TAU,
     )
+}
+
+impl StarConfig {
+    /// The surface gravitational constant `cgrav(1)` (cm^3 g^-1 s^-2), or
+    /// [`crate::consts::G`] when no profile is held.
+    pub(crate) fn cgrav_surf(&self) -> f64 {
+        self.cgrav
+            .as_ref()
+            .and_then(|c| c.held().first().copied())
+            .unwrap_or(crate::consts::G)
+    }
 }
 
 /// The history row of the start state and, when the energy check is on,
@@ -2946,7 +2990,8 @@ fn start_rows(
         &micro.net.species,
         &start_eval.1.eps_cats,
         cfg.report,
-    );
+    )
+    .with_cgrav_surf(cfg.cgrav_surf());
     row.fe_core_mass = report.fe_core_mass()?;
     row.he_core_mass = report.he_core_mass()?;
     row.fe_core_infall = report.fe_core_infall()? * 1e-5;
@@ -3259,7 +3304,7 @@ fn remap_balance(
         e_changed,
         d_e_int: de,
         d_e_target: target,
-        d_e_grav: remap_grav_change(old, r, new, &micro.cgrav_held()),
+        d_e_grav: remap_grav_change(old, r, new),
         d_e_kin: match (old.vel.as_deref(), new.vel.as_deref()) {
             (Some(v0), Some(v)) => {
                 crate::velocity::kinetic_energy(&new.dm, v)
@@ -3280,24 +3325,19 @@ fn remap_balance(
 /// number as the difference of the two stars' totals, without the
 /// cancellation of two sums of `1e49` erg, whose round-off (`1e33` erg)
 /// hides the change of a remap near the surface.
-fn remap_grav_change(
-    old: &State,
-    r: &RemapRecord,
-    new: &State,
-    cgrav: &[f64],
-) -> f64 {
+fn remap_grav_change(old: &State, r: &RemapRecord, new: &State) -> f64 {
     let (pe_o, pe_n) = (
         crate::physics::cell_specific_pe_cgrav(
             &old.dm,
             &old.ln_r,
             (old.inner.m, old.inner.r),
-            cgrav,
+            &r.cgrav_old,
         ),
         crate::physics::cell_specific_pe_cgrav(
             &new.dm,
             &new.ln_r,
             (new.inner.m, new.inner.r),
-            cgrav,
+            &r.cgrav_new,
         ),
     );
     let mut kept = vec![false; old.n_zones()];
@@ -3886,6 +3926,7 @@ fn star_engine(
             tau_surf,
         );
         hook.doing_relax = relax;
+        hook.brunt_b_smoothing = cfg.brunt_b_smoothing;
         hook.phot_surface = match &cfg.surface {
             crate::surface::Surface::TTau(t) => Some((
                 t.relation,
@@ -4574,7 +4615,8 @@ pub(crate) fn evolve_core_stoppable(
             &micro.net.species,
             &start_cats,
             cfg.report,
-        );
+        )
+        .with_cgrav_surf(cfg.cgrav_surf());
         let view = crate::hooks::StartView {
             state: &start,
             species: &micro.net.species,
@@ -5246,7 +5288,8 @@ pub(crate) fn evolve_core_stoppable(
             &micro.net.species,
             &cur_eval.1.eps_cats,
             cfg.report,
-        );
+        )
+        .with_cgrav_surf(cfg.cgrav_surf());
         row.fe_core_mass = report.fe_core_mass()?;
         row.he_core_mass = report.he_core_mass()?;
         row.fe_core_infall = report.fe_core_infall()? * 1e-5;
@@ -5703,7 +5746,8 @@ pub(crate) fn evolve_core_stoppable(
                 &micro.net.species,
                 &[],
                 cfg.report,
-            );
+            )
+            .with_cgrav_surf(cfg.cgrav_surf());
             let mut diags = crate::hooks::EndDiags::default();
             if let Some(rp) = &mesh.rot_products {
                 if let Ok(guard) = rp.lock() {
@@ -6159,6 +6203,96 @@ mod accreted_x_tests {
         let rc_bad = mk();
         record_alpha_mlt_receipt(&rc_bad, false, false);
         assert!(rc_bad.verify_after_step1().is_err());
+    }
+
+    #[test]
+    fn remap_grav_change_uses_aligned_old_and_new_cgrav() {
+        let g = crate::consts::G;
+        let mk_state = |dm: Vec<f64>, ln_r: Vec<f64>| {
+            let n = dm.len();
+            State {
+                dm,
+                ln_rho: vec![1.0; n],
+                ln_t: vec![14.0; n],
+                ln_r,
+                lum: vec![1.0e33; n],
+                x: spyres_next_engine::state::SpeciesMajor::zeros(1, n),
+                inner: spyres_next_engine::state::InnerBoundary {
+                    m: 1.0e29,
+                    r: 1.0,
+                    l: 0.0,
+                },
+                ..State::default()
+            }
+        };
+        let old = mk_state(
+            vec![2.0e29, 4.0e29, 6.0e29],
+            vec![10.0_f64.ln(), 8.0_f64.ln(), 5.0_f64.ln()],
+        );
+        // Split 3 -> 4.
+        let new_split = mk_state(
+            vec![1.0e29, 1.0e29, 4.0e29, 6.0e29],
+            vec![10.0_f64.ln(), 9.0_f64.ln(), 8.0_f64.ln(), 5.0_f64.ln()],
+        );
+        let rec_empty = RemapRecord {
+            moved: vec![None, None, Some(1), Some(2)],
+            ..RemapRecord::default()
+        };
+        let rec_g = RemapRecord {
+            cgrav_old: vec![g; 3],
+            cgrav_new: vec![g; 4],
+            ..rec_empty.clone()
+        };
+        let rec_2g = RemapRecord {
+            cgrav_old: vec![2.0 * g; 3],
+            cgrav_new: vec![2.0 * g; 4],
+            ..rec_empty.clone()
+        };
+        let d_empty = super::remap_grav_change(&old, &rec_empty, &new_split);
+        let d_g = super::remap_grav_change(&old, &rec_g, &new_split);
+        let d_2g = super::remap_grav_change(&old, &rec_2g, &new_split);
+        assert_eq!(d_empty.to_bits(), d_g.to_bits());
+        assert!(
+            ((d_2g - 2.0 * d_empty) / (2.0 * d_empty)).abs()
+                <= 8.0 * f64::EPSILON,
+            "split: d_2g={d_2g:e} 2*d_empty={:e}",
+            2.0 * d_empty
+        );
+
+        // Merge 3 -> 2.
+        let new_merge =
+            mk_state(vec![6.0e29, 6.0e29], vec![10.0_f64.ln(), 5.0_f64.ln()]);
+        let m_empty = RemapRecord {
+            moved: vec![None, Some(2)],
+            ..RemapRecord::default()
+        };
+        let m_g = RemapRecord {
+            cgrav_old: vec![g; 3],
+            cgrav_new: vec![g; 2],
+            ..m_empty.clone()
+        };
+        let m_2g = RemapRecord {
+            cgrav_old: vec![2.0 * g; 3],
+            cgrav_new: vec![2.0 * g; 2],
+            ..m_empty.clone()
+        };
+        let dm_empty = super::remap_grav_change(&old, &m_empty, &new_merge);
+        let dm_g = super::remap_grav_change(&old, &m_g, &new_merge);
+        let dm_2g = super::remap_grav_change(&old, &m_2g, &new_merge);
+        // `cell_specific_pe_cgrav` multiplies `g(k)` per face when `cgrav` is
+        // non-empty vs factoring `G` outside the sum when empty
+        // (`physics.rs:2518-2541`), allowing a few tens of ULPs after
+        // subtracting `new - old`.
+        assert!(
+            ((dm_g - dm_empty) / dm_empty).abs() <= 1e-13,
+            "merge: dm_g={dm_g:e} dm_empty={dm_empty:e} rel={:e}",
+            (dm_g - dm_empty) / dm_empty
+        );
+        assert!(
+            ((dm_2g - 2.0 * dm_empty) / (2.0 * dm_empty)).abs() <= 1e-13,
+            "merge: dm_2g={dm_2g:e} 2*dm_empty={:e}",
+            2.0 * dm_empty
+        );
     }
 }
 

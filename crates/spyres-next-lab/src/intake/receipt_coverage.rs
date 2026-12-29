@@ -474,6 +474,11 @@ pub const RECEIPTED_CONTROLS: &[ReceiptedControl] = &[
     },
     ReceiptedControl {
         group: "star_job",
+        name: "set_initial_omega_div_omega_crit",
+        receipted_at: "crates/spyres-next-star/src/rotation_run.rs:148",
+    },
+    ReceiptedControl {
+        group: "star_job",
         name: "set_initial_tau_factor",
         receipted_at: "crates/spyres-next-star/src/recipe.rs:2083",
     },
@@ -4475,6 +4480,11 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
         group: "star_job",
         name: "set_omega",
         used_at: "crates/spyres-next-lab/src/intake/rotation.rs:265",
+    },
+    UnreceiptedControl {
+        group: "star_job",
+        name: "set_omega_div_omega_crit",
+        used_at: "crates/spyres-next-lab/src/intake/rotation.rs:87",
     },
     UnreceiptedControl {
         group: "star_job",

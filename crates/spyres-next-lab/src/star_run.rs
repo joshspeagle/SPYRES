@@ -2621,9 +2621,31 @@ pub fn run_with(
         run.st_follow = env.flag("STAR_ST_FOLLOW", run.st_follow)?;
     }
     if let (Some(run), Some((rot, _))) = (&cfg.rotation_run, cfg.rotation) {
-        run.start_rotation_with_receipts(
+        let omega_crit = if start.j_rot.is_none()
+            && run.near_zams.is_none()
+            && matches!(
+                run.start,
+                Some(
+                    spyres_next_star::rotation_run::UniformOmega::OmegaDivOmegaCrit(
+                        _
+                    )
+                )
+            ) {
+            let micro = spyres_next_star::run::Micro::new(&cfg)?;
+            Some(spyres_next_star::rotation_run::eval_start_omega_crit(
+                &cfg,
+                &start,
+                &species,
+                &micro.kap,
+                &rot.controls,
+            )?)
+        } else {
+            None
+        };
+        run.start_rotation_with_omega_crit(
             &mut start,
             &rot.controls,
+            omega_crit,
             cfg.receipts.as_ref(),
         )?;
     }

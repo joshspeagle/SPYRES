@@ -165,6 +165,9 @@ pub struct OverInputs<'a> {
     pub per_d: &'a [f64],
     /// `ln P` of each cell (P in dyn/cm^2).
     pub ln_p: &'a [f64],
+    /// Per-face gravitational constant (cm^3 g^-1 s^-2; empty:
+    /// [`crate::consts::G`]).
+    pub cgrav: &'a [f64],
 }
 
 /// Refuses overshooting the edge inside a cell does not do.
@@ -260,7 +263,7 @@ impl OverInputs<'_> {
         let i = if edge > mid(c) { c - 1 } else { c }.min(nz - 2);
         let w = (edge - mid(i + 1)) / (mid(i) - mid(i + 1));
         let at = |v: &[f64]| spyres_math::exp(v[i + 1] + w * (v[i] - v[i + 1]));
-        let g = crate::consts::G * edge / (r_edge * r_edge);
+        let g = crate::cgrav::at(self.cgrav, c) * edge / (r_edge * r_edge);
         let mut hp = at(self.ln_p) / (at(&state.ln_rho) * g);
         if self.alpha > 0.0 {
             hp = hp.min(r_edge / self.alpha);
@@ -1552,6 +1555,7 @@ mod tests {
             r: &r,
             per_d: &per_d,
             ln_p: &ln_p,
+            cgrav: &[],
         };
         let s = state_of(&dm, &vec![0.7; nz], 0.0, 1.0);
         let classes = vec![MixClass::Convective; nz];
@@ -1627,6 +1631,7 @@ mod tests {
                 r: &r,
                 per_d: &per_d,
                 ln_p: &ln_p,
+                cgrav: &[],
             };
             let mut a: Vec<f64> =
                 d.iter().zip(&per_d).map(|(u, v)| u * v).collect();
@@ -1875,5 +1880,59 @@ mod tests {
         assert_eq!(a[5], 0.0);
         assert_eq!(a[4], 5.0e3);
         assert_eq!(a[3], 5.0e3);
+    }
+
+    #[test]
+    fn over_inputs_cgrav_matches_empty_and_scales_hp() {
+        let nz = 40_u32;
+        let m: Vec<f64> =
+            (0..=nz).map(|k| 1.0e31 * f64::from(nz - k)).collect();
+        let nz = nz as usize;
+        let dm = vec![1.0e31; nz];
+        let r: Vec<f64> = m[..nz].iter().map(|v| sphere(*v)).collect();
+        let edge = 20.3e31;
+        let d: Vec<f64> = (0..nz)
+            .map(|k| if m[k] < edge { 1.0e13 } else { 0.0 })
+            .collect();
+        let per_d = vec![1.0; nz];
+        let ln_p = vec![35.0; nz];
+        let s = state_of(&dm, &vec![0.7; nz], 0.0, 1.0);
+        let classes = vec![MixClass::Convective; nz];
+        let run_case = |cgrav: &[f64], ln_p: &[f64]| {
+            let o = OverInputs {
+                set: OVER,
+                d_min: 1.0e-2,
+                alpha: 0.0,
+                d: &d,
+                r: &r,
+                per_d: &per_d,
+                ln_p,
+                cgrav,
+            };
+            let mut a = d.clone();
+            a.push(0.0);
+            o.apply(&s, &m, edge, &classes, &mut a)
+                .expect("overshoot apply");
+            a
+        };
+        let g = crate::consts::G;
+        let a_empty = run_case(&[], &ln_p);
+        let a_g = run_case(&vec![g; nz], &ln_p);
+        for (x, y) in a_empty.iter().zip(&a_g) {
+            assert_eq!(x.to_bits(), y.to_bits());
+        }
+        // Doubling `cgrav` halves `Hp = P / (rho * g)`, matching halving `P`.
+        let ln_p_half: Vec<f64> =
+            ln_p.iter().map(|v| v - 2.0_f64.ln()).collect();
+        let a_2g = run_case(&vec![2.0 * g; nz], &ln_p);
+        let a_half_p = run_case(&[], &ln_p_half);
+        assert_ne!(a_2g, a_empty, "cgrav scaling must affect overshoot");
+        for (k, (x, y)) in a_2g.iter().zip(&a_half_p).enumerate() {
+            let scale = x.abs().max(y.abs()).max(1.0);
+            assert!(
+                (x - y).abs() <= 1.0e-12 * scale,
+                "face {k}: a_2g={x:e} a_half_p={y:e}"
+            );
+        }
     }
 }
