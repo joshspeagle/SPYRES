@@ -696,8 +696,8 @@ fn receipt_expectations_include_batch2_core_choice_settings() {
     assert!(off_case.receipt_expectations().is_empty());
 
     let (r, u) = receipt_coverage::coverage_counts();
-    assert_eq!(r, 79);
-    assert_eq!(u, 819);
+    assert_eq!(r, 81);
+    assert_eq!(u, 818);
 }
 
 #[test]
@@ -707,8 +707,8 @@ fn receipt_expectations_include_batch3_kap_v_domega_z_tau_and_min_d_mix() {
     };
     use spyres_next_star::receipts::ReceiptValue;
 
-    assert_eq!(RECEIPTED_CONTROLS.len(), 79);
-    assert_eq!(UNRECEIPTED_HONOURED.len(), 819);
+    assert_eq!(RECEIPTED_CONTROLS.len(), 81);
+    assert_eq!(UNRECEIPTED_HONOURED.len(), 818);
 
     let dir = std::env::temp_dir()
         .join(format!("spyres_batch3_rcpt_{}", std::process::id()));

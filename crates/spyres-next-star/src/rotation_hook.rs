@@ -95,6 +95,8 @@ pub struct RotationHook {
     pub follow: bool,
     /// The try's held inputs, when [`Self::follow`] is on.
     kit: Arc<Mutex<Option<Arc<crate::rotation_follow::FollowKit>>>>,
+    /// Optional explicit torque hook (`other_torque`, `cm^2 s^-2`).
+    pub other_torque: Option<crate::hooks::OtherTorqueSlot>,
 }
 
 /// One step's ST start information: `D_ST` and `nu_ST` of its last try
@@ -356,6 +358,7 @@ impl RotationHook {
             st_start: Arc::default(),
             follow: run.st_follow && run.mix.d_st_factor > 0.0,
             kit: Arc::default(),
+            other_torque: None,
         }
     }
 
@@ -440,12 +443,13 @@ impl RotationHook {
         }
         let p = self.products_for(state, dt)?;
         let kit = self.kit_for(state, dt);
-        let (totals, _) = crate::omega_step::solve_omega_mix_following::<P>(
+        let (totals, _) = crate::omega_step::solve_omega_mix_with_torque::<P>(
             state,
             rot,
             &p,
             0.5 * dt,
             kit.as_deref(),
+            self.other_torque.as_ref().map(|s| &s.0),
         )
         .map_err(hook_error)?;
         crate::omega_step::check_j(totals, self.j_limits)?;
@@ -491,14 +495,16 @@ impl RotationHook {
             });
         }
         let h = if self.premix_omega { 0.5 * dt } else { dt };
-        let (totals, end) = crate::omega_step::solve_omega_mix_following::<P>(
-            state,
-            rot,
-            &p,
-            h,
-            kit.as_deref(),
-        )
-        .map_err(hook_error)?;
+        let (totals, end) =
+            crate::omega_step::solve_omega_mix_with_torque::<P>(
+                state,
+                rot,
+                &p,
+                h,
+                kit.as_deref(),
+                self.other_torque.as_ref().map(|s| &s.0),
+            )
+            .map_err(hook_error)?;
         // Following, the start information of the next step is the last
         // substep's (#2394).
         if let Some((d_st, nu_st)) = end {

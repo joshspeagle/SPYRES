@@ -36,9 +36,11 @@
 //! and `f64` then moves `omega` by up to `1.5e-8` and the total by up to
 //! `2e-9` of itself per call.
 //!
-//! Not here, refused where the settings are read: torques from hooks
-//! (`other_torque`, `other_torque_implicit`, a binary's), and recomputing
-//! the coefficients each substep (`recalc_mixing_info_each_substep`).
+//! Not here, refused where the settings are read: implicit torques from
+//! hooks (`other_torque_implicit`, a binary's), and recomputing the
+//! coefficients each substep (`recalc_mixing_info_each_substep`). Explicit
+//! per-face specific torques (`extra_jdot`, `cm^2 s^-2`) from
+//! `other_torque` are accepted by [`mix_omega_with_torque`].
 
 // Local names follow MESA's (`c_omega_00`, `delm1_irot`, ...).
 #![allow(clippy::similar_names)]
@@ -138,7 +140,7 @@ fn sig_of(
 }
 
 /// MESA's `dm_bar` per face (`set_dm_bar`, `star_utils.f90:651-665`).
-fn dm_bar(dm: &[f64]) -> Vec<f64> {
+pub(crate) fn dm_bar(dm: &[f64]) -> Vec<f64> {
     let nz = dm.len();
     (0..nz)
         .map(|k| {
@@ -205,7 +207,6 @@ pub type Recalc<'a> =
 /// # Errors
 /// As [`mix_omega`], and `recalc`'s errors or coefficients of another
 /// length.
-#[allow(clippy::too_many_lines)] // MESA's substep loop, one concept
 pub fn mix_omega_following(
     omega: &[f64],
     i_rot: &[f64],
@@ -213,6 +214,30 @@ pub fn mix_omega_following(
     sig_omega: &[f64],
     sig_j: &[f64],
     dt_total: f64,
+    recalc: Option<Recalc<'_>>,
+) -> Result<OmegaMix, String> {
+    mix_omega_with_torque(
+        omega, i_rot, dm, sig_omega, sig_j, dt_total, None, recalc,
+    )
+}
+
+/// [`mix_omega_following`], with optional per-face explicit specific torque
+/// `extra_jdot` (`cm^2 s^-2`, surface first; MESA `solve_omega_mix.f90:
+/// 512-514, 627-629`). When `extra_jdot` is `None`, arithmetic is
+/// bit-for-bit identical to [`mix_omega_following`].
+///
+/// # Errors
+/// As [`mix_omega_following`], or when `extra_jdot` has the wrong length or
+/// contains a non-finite value.
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+pub fn mix_omega_with_torque(
+    omega: &[f64],
+    i_rot: &[f64],
+    dm: &[f64],
+    sig_omega: &[f64],
+    sig_j: &[f64],
+    dt_total: f64,
+    extra_jdot: Option<&[f64]>,
     mut recalc: Option<Recalc<'_>>,
 ) -> Result<OmegaMix, String> {
     let nz = omega.len();
@@ -224,6 +249,22 @@ pub fn mix_omega_following(
     ] {
         if n != nz {
             return Err(format!("omega mix: {n} {what} for {nz} omega"));
+        }
+    }
+    if let Some(ej) = extra_jdot {
+        if ej.len() != nz {
+            return Err(format!(
+                "omega mix: {} extra_jdot for {nz} omega",
+                ej.len()
+            ));
+        }
+        if let Some((k, v)) =
+            ej.iter().enumerate().find(|(_, v)| !v.is_finite())
+        {
+            return Err(format!(
+                "omega mix: non-finite extra_jdot({}) = {v}",
+                k + 1
+            ));
         }
     }
     if nz < 2 {
@@ -266,8 +307,8 @@ pub fn mix_omega_following(
         }
         let sig_j = &sig_j_now[..];
         used += 1;
-        let mut dt =
-            q(0.5 * min_mixing_timescale(&w, i_rot, &dmb, &s_tot, sig_j));
+        let mut dt = q(0.5
+            * min_mixing_timescale(&w, i_rot, &dmb, &s_tot, sig_j, extra_jdot));
         let remaining = total - time;
         dt = dt.max(q(1e-6) * remaining).min(q(dt_total / MIN_SUBSTEPS));
         if dt >= remaining {
@@ -288,12 +329,21 @@ pub fn mix_omega_following(
                     .into());
             }
             iters += 1;
-            let del = correction(&w, &dx, i_rot, &dmb, &s_tot, sig_j, dt)?;
-            for k in 1..nz {
-                dx[k] += del[k];
-                w[k] = (x0[k] + dx[k]).to_f64();
+            let del = correction(
+                &w, &dx, i_rot, &dmb, &s_tot, sig_j, extra_jdot, dt,
+            )?;
+            if extra_jdot.is_some() {
+                for k in 0..nz {
+                    dx[k] += del[k];
+                    w[k] = (x0[k] + dx[k]).to_f64();
+                }
+            } else {
+                for k in 1..nz {
+                    dx[k] += del[k];
+                    w[k] = (x0[k] + dx[k]).to_f64();
+                }
+                w[0] = w[1];
             }
-            w[0] = w[1];
             let max_del = del.iter().fold(Dd::ZERO, |m, d| m.max(d.abs()));
             let mut sum_del = Dd::ZERO;
             for d in &del {
@@ -435,6 +485,7 @@ fn correction(
     dmb: &[f64],
     s_tot: &[f64],
     sig_j: &[f64],
+    extra_jdot: Option<&[f64]>,
     dt: Dd,
 ) -> Result<Vec<Dd>, String> {
     let nz = w.len();
@@ -445,7 +496,12 @@ fn correction(
         let (d2w, d2i, d_m1, d_00, d_p1) =
             second_differences_dd(w, i_rot, s_tot, sig_j, k);
         let (db, ir) = (Dd::from_f64(dmb[k]), Dd::from_f64(i_rot[k]));
-        rhs[k] = -dx[k] + dt * (((d2w + d2i) / db) / ir);
+        let flux_term = (d2w + d2i) / db;
+        let torque_term = match extra_jdot {
+            Some(ej) => flux_term + Dd::from_f64(ej[k]),
+            None => flux_term,
+        };
+        rhs[k] = -dx[k] + dt * (torque_term / ir);
         let f = dt / (db * ir);
         di[k] = Dd::ONE - d_00 * f;
         if k + 1 < nz {
@@ -458,19 +514,21 @@ fn correction(
     thomas(&lo, &di, &up, &rhs)
 }
 
-/// `min_mixing_timescale` (`:441-520`) without external torques.
+/// `min_mixing_timescale` (`:441-520`), including `extra_jdot` when given.
 fn min_mixing_timescale(
     w: &[f64],
     i_rot: &[f64],
     dmb: &[f64],
     s_tot: &[f64],
     sig_j: &[f64],
+    extra_jdot: Option<&[f64]>,
 ) -> f64 {
     let mut dt = 1e99_f64;
     for k in 0..w.len() {
         let (d2w, d2i, ..) = second_differences(w, i_rot, s_tot, sig_j, k);
+        let ej = extra_jdot.map_or(0.0, |e| e[k]);
         let dt00 = w[k].abs().max(1e-12) * i_rot[k]
-            / ((d2w + d2i) / dmb[k]).abs().max(1e-50);
+            / ((d2w + d2i) / dmb[k] + ej).abs().max(1e-50);
         if dt00 < dt {
             dt = dt00;
         }
@@ -624,5 +682,55 @@ mod tests {
             .sum();
         let rel = (followed.angular_momentum - j0).abs() / j0;
         assert!(rel < 1e-14, "{rel}");
+    }
+
+    #[test]
+    fn explicit_torque_without_viscosity_matches_exact_j_dot_dt() {
+        let nz = 8;
+        let dm = vec![1e30; nz];
+        let i_rot = vec![1e20; nz];
+        let omega = vec![1e-5; nz];
+        let sig = vec![0.0; nz];
+        let sj = vec![0.0; nz];
+        let dt_total = 1e6;
+        let extra = vec![2e10; nz];
+        let none_out = super::mix_omega_with_torque(
+            &omega, &i_rot, &dm, &sig, &sj, dt_total, None, None,
+        )
+        .unwrap();
+        let plain = super::mix_omega_following(
+            &omega, &i_rot, &dm, &sig, &sj, dt_total, None,
+        )
+        .unwrap();
+        assert_eq!(none_out.omega, plain.omega);
+        assert_eq!(none_out.j_rot, plain.j_rot);
+
+        let out = super::mix_omega_with_torque(
+            &omega,
+            &i_rot,
+            &dm,
+            &sig,
+            &sj,
+            dt_total,
+            Some(&extra),
+            None,
+        )
+        .unwrap();
+        for k in 0..nz {
+            let expected = omega[k] * i_rot[k] + extra[k] * dt_total;
+            let rel = (out.j_rot[k] - expected).abs() / expected;
+            assert!(rel < 1e-14, "face {k}: rel={rel:e}");
+        }
+        assert!(super::mix_omega_with_torque(
+            &omega,
+            &i_rot,
+            &dm,
+            &sig,
+            &sj,
+            dt_total,
+            Some(&[0.0; 3]),
+            None,
+        )
+        .is_err());
     }
 }
