@@ -5218,8 +5218,12 @@ pub(crate) fn evolve_core_stoppable(
     };
     // The run that stops for the near-ZAMS rotation start goes on after
     // the relax: MESA's `extras_after_evolve` comes once, at the end.
-    let ending = match hooks.filter(|_| stop_kind != StopKind::NearZamsRotation)
-    {
+    // An externally stopped run (`SIGTERM`/`SIGINT`) is never judged by
+    // `extras_after_evolve`.
+    let ending = match hooks.filter(|_| {
+        stop_kind != StopKind::NearZamsRotation
+            && stop_kind != StopKind::External
+    }) {
         Some(h) => {
             let report = crate::report::Report::new(
                 engine.state(),
