@@ -4089,6 +4089,11 @@ pub fn run_with(
     }
     let _ = writeln!(
         txt,
+        "adaptive splitting passes (#2226): extra passes (3..=6) {}, gave up (failed 10x contraction or pass 6) {}",
+        sg.adaptive_extra_passes, sg.adaptive_gave_up
+    );
+    let _ = writeln!(
+        txt,
         "mass-fraction clean-up (MESA check1_chem, #2228) over {} composition solves, per species: moved mass (g, signed), absolute moved mass (g), largest absolute moved mass in one solve / star mass, largest mass fraction added in one cell in one solve:",
         sg.xa_clean_solves
     );

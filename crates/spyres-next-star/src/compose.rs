@@ -3604,6 +3604,75 @@ fn weighted_mean(w: &[f64], x: &[f64]) -> f64 {
     a / b
 }
 
+/// Maximum total passes permitted by the adaptive-contraction splitting rule.
+pub const ADAPTIVE_MAX_PASSES: usize = 6;
+/// Required error contraction factor per extra pass (`e_new <= 0.1 * e_prev`).
+pub const ADAPTIVE_CONTRACTION: f64 = 0.1;
+
+/// Action taken after a corrector pass finishes with `e_new` against `limit`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AdaptivePassAction {
+    /// Within `limit`: accept the attempt's pass count.
+    Accept,
+    /// Take one more `(Transport, Structure)` corrector pass.
+    TakeExtraPass,
+    /// Retry at `0.5 * dt` because contraction stalled, pass 6 was reached,
+    /// or an error/limit value was non-finite or non-positive.
+    RetryHalfDt {
+        /// Typed reason for the retry cause.
+        reason: spyres_next_engine::split::AdaptiveRetryReason,
+    },
+}
+
+/// Evaluates the general adaptive-contraction splitting pass rule:
+/// - Non-finite or non-positive `limit`: `RetryHalfDt(InvalidLimit)`.
+/// - Non-finite `e_new`: `RetryHalfDt(NonFiniteError)`.
+/// - Below or equal to `limit`: `Accept` (bit-identical to fixed passes).
+/// - At or past pass `6`: `RetryHalfDt(PassLimit)`.
+/// - First out-of-limit pass (`e_prev` is `None`): `TakeExtraPass`.
+/// - Subsequent pass with `e_new <= 0.1 * e_prev`: `TakeExtraPass`.
+/// - Otherwise: `RetryHalfDt(Contraction)`.
+#[must_use]
+pub fn adaptive_pass_decision(
+    pass: usize,
+    e_prev: Option<f64>,
+    e_new: f64,
+    limit: f64,
+) -> AdaptivePassAction {
+    use spyres_next_engine::split::AdaptiveRetryReason;
+    if !limit.is_finite() || !(limit > 0.0) {
+        return AdaptivePassAction::RetryHalfDt {
+            reason: AdaptiveRetryReason::InvalidLimit,
+        };
+    }
+    if !e_new.is_finite() {
+        return AdaptivePassAction::RetryHalfDt {
+            reason: AdaptiveRetryReason::NonFiniteError,
+        };
+    }
+    if e_new <= limit {
+        return AdaptivePassAction::Accept;
+    }
+    if pass >= ADAPTIVE_MAX_PASSES {
+        return AdaptivePassAction::RetryHalfDt {
+            reason: AdaptiveRetryReason::PassLimit,
+        };
+    }
+    match e_prev {
+        None => AdaptivePassAction::TakeExtraPass,
+        Some(prev)
+            if prev.is_finite()
+                && prev > 0.0
+                && e_new <= ADAPTIVE_CONTRACTION * prev =>
+        {
+            AdaptivePassAction::TakeExtraPass
+        }
+        Some(_) => AdaptivePassAction::RetryHalfDt {
+            reason: AdaptiveRetryReason::Contraction,
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -4573,5 +4642,70 @@ mod tests {
             "unexpected error: {err}"
         );
         assert_eq!(c.safeguards.tally().compose_rejected[0], 1);
+    }
+
+    #[test]
+    fn adaptive_pass_accepts_below_limit_with_zero_extra_passes() {
+        assert_eq!(
+            adaptive_pass_decision(2, None, 5.0e-4, 1.0e-3),
+            AdaptivePassAction::Accept
+        );
+    }
+
+    #[test]
+    fn adaptive_pass_takes_extra_pass_on_10x_contraction_and_succeeds() {
+        assert_eq!(
+            adaptive_pass_decision(2, None, 4.1e-1, 1.0e-2),
+            AdaptivePassAction::TakeExtraPass
+        );
+        assert_eq!(
+            adaptive_pass_decision(3, Some(4.1e-1), 2.7e-6, 1.0e-2),
+            AdaptivePassAction::Accept
+        );
+    }
+
+    #[test]
+    fn adaptive_pass_retries_half_dt_when_contraction_stalls() {
+        assert_eq!(
+            adaptive_pass_decision(3, Some(0.4), 0.2, 1.0e-2),
+            AdaptivePassAction::RetryHalfDt {
+                reason:
+                    spyres_next_engine::split::AdaptiveRetryReason::Contraction,
+            }
+        );
+    }
+
+    #[test]
+    fn adaptive_pass_retries_half_dt_at_pass_6_still_above_limit() {
+        assert_eq!(
+            adaptive_pass_decision(6, Some(1.0), 0.05, 1.0e-2),
+            AdaptivePassAction::RetryHalfDt {
+                reason:
+                    spyres_next_engine::split::AdaptiveRetryReason::PassLimit,
+            }
+        );
+    }
+
+    #[test]
+    fn adaptive_pass_never_accepts_nonfinite_error_or_nonpositive_limit() {
+        use spyres_next_engine::split::AdaptiveRetryReason;
+        for bad_err in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert_eq!(
+                adaptive_pass_decision(2, None, bad_err, 1.0e-2),
+                AdaptivePassAction::RetryHalfDt {
+                    reason: AdaptiveRetryReason::NonFiniteError,
+                },
+                "e_new={bad_err}"
+            );
+        }
+        for bad_limit in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            assert_eq!(
+                adaptive_pass_decision(2, None, 1.0e-5, bad_limit),
+                AdaptivePassAction::RetryHalfDt {
+                    reason: AdaptiveRetryReason::InvalidLimit,
+                },
+                "limit={bad_limit}"
+            );
+        }
     }
 }
