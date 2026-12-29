@@ -194,6 +194,10 @@ pub trait ReusePolicy {
         have_factor: bool,
     ) -> bool;
 
+    /// Informs the reuse policy whether the upcoming solve is a subsequent
+    /// structure sweep within the same try (`structure_solves > 0`).
+    fn set_subsequent_sweep(&mut self, _subsequent_sweep: bool) {}
+
     /// The zones to evaluate before the next iteration (the dirty-zone
     /// policy). Rows of other zones keep their values from the last
     /// evaluation. `last` is `None` at the start of a solve, where the
@@ -295,6 +299,10 @@ pub trait Newton<L: BlockTridiagonalSolver>: Component {
     /// Tells the next solve whether a later structure pass exists in the
     /// current try. Consumed by the next solve; the default ignores it.
     fn solve_context(&mut self, _has_later_structure: bool) {}
+
+    /// Tells the solver whether the upcoming solve is a subsequent structure
+    /// sweep within the same try (`structure_solves > 0`).
+    fn set_subsequent_sweep(&mut self, _subsequent_sweep: bool) {}
 
     /// Whether the most recent `solve` exited via first-pass early stop
     /// rather than full-tolerance convergence.
@@ -760,6 +768,12 @@ where
                     if n > STALL_WINDOW
                         && b > STALL_FACTOR * best[n - 1 - STALL_WINDOW]
                     {
+                        eprint_worst_residual(
+                            system.layout(),
+                            f,
+                            (iteration, 0, f64::NAN),
+                            "stall",
+                        );
                         return Err(SolveError::NotConverged {
                             iterations: iteration,
                         });
@@ -803,6 +817,12 @@ where
                                      streak {worsening_streak}"
                                 );
                             }
+                            eprint_worst_residual(
+                                system.layout(),
+                                f,
+                                (iteration, 0, f64::NAN),
+                                "worsening",
+                            );
                             *skip_second_attempt = true;
                             return Err(SolveError::NotConverged {
                                 iterations: iteration,
@@ -855,7 +875,13 @@ where
                     })
                 }
                 Verdict::Diverged => {
-                    return Err(SolveError::Diverged { iteration })
+                    eprint_worst_residual(
+                        system.layout(),
+                        f,
+                        (iteration, max_zone, max_correction),
+                        "diverged",
+                    );
+                    return Err(SolveError::Diverged { iteration });
                 }
                 Verdict::Continue => {
                     if *early_first_pass
@@ -877,6 +903,16 @@ where
                 }
             }
         }
+        eprint_worst_residual(
+            system.layout(),
+            f,
+            (
+                *max_iterations,
+                last.map_or(0, |r| r.max_zone),
+                last.map_or(f64::NAN, |r| r.max_correction),
+            ),
+            "no_conv",
+        );
         Err(SolveError::NotConverged {
             iterations: *max_iterations,
         })
@@ -977,6 +1013,10 @@ where
 
     fn solve_context(&mut self, has_later_structure: bool) {
         self.ctx_has_later_structure = has_later_structure;
+    }
+
+    fn set_subsequent_sweep(&mut self, subsequent_sweep: bool) {
+        self.reuse.set_subsequent_sweep(subsequent_sweep);
     }
 
     fn last_stopped_early(&self) -> bool {
@@ -1103,6 +1143,43 @@ fn trace_rows() -> bool {
     *ON.get_or_init(|| {
         std::env::var("STAR_NEWTON_ROWS").is_ok_and(|v| v == "1")
     })
+}
+
+/// Prints the single largest residual entry and correction metadata on Newton
+/// failure (`Diverged` / `NotConverged`). Zero effect and zero cost on
+/// converging solves.
+fn eprint_worst_residual(
+    layout: &Layout,
+    f: &[f64],
+    (iteration, max_zone, max_correction): (u32, usize, f64),
+    tag: &str,
+) {
+    let (nv, nb) = (layout.n_vars(), layout.block_size().max(1));
+    let mut worst: Option<(usize, f64)> = None;
+    for (r, &v) in f.iter().enumerate() {
+        if r % nb >= nv {
+            continue;
+        }
+        let better = match worst {
+            None => true,
+            Some((_, prev)) => v.abs() > prev.abs() || v.is_nan(),
+        };
+        if better {
+            worst = Some((r, v));
+            if v.is_nan() {
+                break;
+            }
+        }
+    }
+    if let Some((r, v)) = worst {
+        let eq = layout.classes()[r % nb];
+        let cell = r / nb;
+        eprintln!(
+            "newton-fail ({tag}): it={iteration} max_zone={max_zone} \
+             max_corr={max_correction:.3e} worst_res={v:+.3e} eq={eq:?} \
+             cell={cell}"
+        );
+    }
 }
 
 /// [`trace_rows`]: the RMS and the four largest `|f|` over the real rows.
@@ -1944,5 +2021,51 @@ mod tests {
         assert_eq!(out, out_ref);
         assert!(!n.last_stopped_early());
         assert_eq!(x[0].to_bits(), x_ref[0].to_bits());
+    }
+
+    #[test]
+    fn reuse_on_subsequent_sweep_reuses_held_factor_on_iter1_and_refreshes_on_iter2(
+    ) {
+        use crate::noop::ReuseOnSubsequentSweep;
+
+        // Solve 1 (sweep 1): builds Jacobian and factorizes.
+        let mut n = ModularNewton::new(
+            TolStop(1e-10),
+            ReuseOnSubsequentSweep::new(true),
+            NoLimit,
+            20,
+        );
+        n.set_subsequent_sweep(false);
+        let mut x = vec![2.0];
+        let mut w1 = CostCounters::default();
+        n.solve(&mut QuadRoot, &mut ScalarSolver, &mut x, 1e-10, &mut w1)
+            .expect("sweep 1 converges");
+        assert!(w1.jacobians > 0);
+        assert!(w1.factorizations > 0);
+
+        // Solve 2 (sweep 2, tiny perturbation near root): iteration 1 reuses
+        // held factor (0 new Jacobians / 0 new factorizations) and converges.
+        n.set_subsequent_sweep(true);
+        x[0] += 1e-6;
+        let mut w2 = CostCounters::default();
+        let out2 = n
+            .solve(&mut QuadRoot, &mut ScalarSolver, &mut x, 1e-10, &mut w2)
+            .expect("sweep 2 chord converges");
+        assert_eq!(out2.iterations, 1);
+        assert_eq!(w2.jacobians, 0);
+        assert_eq!(w2.factorizations, 0);
+
+        // Solve 3 (sweep 2, large perturbation): iteration 1 reuses held factor
+        // without assembling a Jacobian; iteration >= 2 refreshes Jacobian.
+        n.set_subsequent_sweep(true);
+        x[0] = 3.0;
+        let mut w3 = CostCounters::default();
+        let out3 = n
+            .solve(&mut QuadRoot, &mut ScalarSolver, &mut x, 1e-10, &mut w3)
+            .expect("sweep 2 refresh converges");
+        assert!(out3.iterations >= 2);
+        assert!(w3.jacobians >= 1);
+        assert!(w3.jacobians < u64::from(out3.iterations));
+        assert!((x[0] - 2.0_f64.sqrt()).abs() <= 1e-10);
     }
 }

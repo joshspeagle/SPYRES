@@ -145,9 +145,18 @@ pub struct Composer {
     /// Opt-in `STAR_BURN_ROW=compose`: reuses `response` with multi-sweep
     /// consistency guard, binding-energy fallback, and half-step retry.
     pub burn_row_compose: bool,
-    /// Per-cell relative tolerance for `STAR_BURN_ROW=compose` (default
+    /// Weighted-share per-cell tolerance for `STAR_BURN_ROW=compose`:
+    /// `|gap_k| * dm_k <= cell_tol * sum_j(|e_c[j]| * dm_j)` (default
     /// `0.01`; summed rule stays `0.01`).
     pub burn_row_cell_tol: f64,
+    /// L1 sum tolerance for `STAR_BURN_ROW=compose`:
+    /// `sum_k dm_k |e_s[k] - e_c[k]| <= l1_tol * sum_j dm_j |e_c[j]| + round`
+    /// (`STAR_BURN_ROW_L1_TOL`, default `0.003`).
+    pub burn_row_l1_tol: f64,
+    /// Optional `STAR_BURN_ROW_TRACE_MODEL=<m>`: records per-round
+    /// `h1, eps_s, eps_c, gap, share, pos` at zone `1579` (and `worst_cell`)
+    /// into `diag` key `"burn_row_trace"`. Default `None` (zero overhead).
+    pub burn_row_trace_model: Option<u64>,
     /// Maximum compose-structure sweeps allowed per step under
     /// `burn_row_compose`.
     pub burn_row_max_sweeps: usize,
@@ -479,7 +488,9 @@ impl Clone for Composer {
         c.response = self.response;
         c.burn_row_compose = self.burn_row_compose;
         c.burn_row_cell_tol = self.burn_row_cell_tol;
+        c.burn_row_l1_tol = self.burn_row_l1_tol;
         c.burn_row_max_sweeps = self.burn_row_max_sweeps;
+        c.burn_row_trace_model = self.burn_row_trace_model;
         c.q_per_mol = self.q_per_mol.clone();
         c.burn_record.clone_from(&self.burn_record);
         c.scheme_record.clone_from(&self.scheme_record);
@@ -778,7 +789,9 @@ impl Composer {
             response: None,
             burn_row_compose: false,
             burn_row_cell_tol: response::BURN_ROW_GAP_TOL,
+            burn_row_l1_tol: response::BURN_ROW_L1_TOL,
             burn_row_max_sweeps: 4,
+            burn_row_trace_model: None,
             q_per_mol,
             burn_record: None,
             scheme_record: None,
@@ -908,6 +921,67 @@ impl Composer {
             }
         }
         Ok((xc, yc))
+    }
+
+    /// Intermediate Newton iterate cleaning: clamps transient negative mass
+    /// fractions to `0.0` so the network sees physical `xc >= 0` without
+    /// rejecting the try on a transient intermediate overshoot (`#2228`).
+    /// `sum_xa_hard_limit` stays enforced, and the returned bool reports
+    /// whether any raw `X < min_limit` was seen (allowing up to 80 iterations
+    /// to reach a positive converged state). The converged solution at the end
+    /// of the solve is still strictly checked by [`Self::clean`].
+    #[allow(clippy::type_complexity)]
+    fn clean_iterate<const N: usize>(
+        &self,
+        y: &[[f64; N]],
+        a: &[f64; N],
+        min_limit: f64,
+        sum_limit: f64,
+        iteration: u32,
+    ) -> Result<(Vec<[f64; N]>, Vec<[f64; N]>, bool), EngineError> {
+        let mut xc = vec![[0.0; N]; y.len()];
+        let mut yc = y.to_vec();
+        let mut had_below_min = false;
+        for (k, yk) in y.iter().enumerate() {
+            let x: [f64; N] = std::array::from_fn(|i| a[i] * yk[i]);
+            let mut x_phys = x;
+            for &xi in &x {
+                if xi < min_limit {
+                    had_below_min = true;
+                    break;
+                }
+            }
+            for xi in &mut x_phys {
+                if *xi < 0.0 {
+                    *xi = 0.0;
+                }
+            }
+            self.xa_limits
+                .clean(k, &x_phys, min_limit, sum_limit, &mut xc[k])
+                .map_err(|r| {
+                    let cause = usize::from(matches!(r, Rejection::Sum { .. }));
+                    self.safeguards.record(|t| t.compose_rejected[cause] += 1);
+                    let detail = match r {
+                        Rejection::Negative { cell, species, x } => format!(
+                            "some xa < min_xa_hard_limit: cell {cell}, species {species}, X {x:e} < {min_limit:e}"
+                        ),
+                        Rejection::Sum { cell, sum } => format!(
+                            "mass fractions > sum_xa_hard_limit: cell {cell}, sum {sum:e}"
+                        ),
+                    };
+                    recoverable(SolveError::Diverged { iteration }, detail)
+                })?;
+            if xc[k]
+                .iter()
+                .zip(&x)
+                .any(|(u, v)| u.to_bits() != v.to_bits())
+            {
+                for i in 0..N {
+                    yc[k][i] = xc[k][i] / a[i];
+                }
+            }
+        }
+        Ok((xc, yc, had_below_min))
     }
 
     /// During a remesh (`#2225`): the latest start state, which the next
@@ -1697,16 +1771,20 @@ impl Composer {
         let mut it: u32 = 0;
         // The last two corrections (lab audit log only).
         let (mut c_last, mut c_stop) = (f64::NAN, (f64::NAN, f64::NAN));
+        let mut had_transient_neg = false;
         loop {
             it += 1;
-            if it > 40 && audit.is_none() {
+            let max_it = if had_transient_neg { 80 } else { 40 };
+            if it > max_it && audit.is_none() {
                 break;
             }
-            // The physics of this iterate sees the mass fractions cleaned
-            // as in MESA's `check1_chem`; the Newton unknown keeps the raw
-            // ones (`#2228`).
-            let (xc, yc) =
-                self.clean(&y, &mass_number, min_limit, sum_limit, it)?;
+            // During intermediate iterates, clamp transient negative mass
+            // fractions for the network evaluation without prematurely
+            // rejecting on `min_xa_hard_limit`; the converged solution is
+            // still checked strictly by `self.clean` after the loop stops.
+            let (xc, yc, below_min) =
+                self.clean_iterate(&y, &mass_number, min_limit, sum_limit, it)?;
+            had_transient_neg = below_min;
             // Network at every cell, and the Newton residual
             // r_k = -(Y_k - Y0_k - dt f_k - lo_k (Y_{k-1} - Y_k) - up_k (Y_{k+1} - Y_k)).
             let loop_timer = spyres_next_micro::timers::guard(
@@ -2236,7 +2314,7 @@ impl Composer {
                 }
                 if let (Some(r), Some(m)) = (self.response, memo.as_ref()) {
                     self.record_response(
-                        r, m, state, a, &dt_r, &ln_rho, &ln_t,
+                        r, m, state, a, dt, &dt_r, &ln_rho, &ln_t,
                     )?;
                 }
                 if self.corrector {
@@ -2625,6 +2703,7 @@ impl Composer {
         m: &NetMemo<N, NN, N3>,
         state: &State,
         a: &[f64],
+        dt_full: f64,
         dt: &[f64],
         ln_rho: &[f64],
         ln_t: &[f64],
@@ -2738,11 +2817,37 @@ impl Composer {
         t.ln_rho = ln_rho.to_vec();
         t.ln_t = ln_t.to_vec();
         if self.burn_row_compose {
+            t.burn_row_dt = dt_full;
             t.burn_row_eps_c = eps_c;
             t.burn_row_eps_gross = m.eps_gross.clone();
             t.burn_row_eps_neu = eps_neu;
             t.burn_row_bind_diff = bind_diff;
             t.burn_row_bind_cells = bind_cells;
+            if self.burn_row_trace_model.is_some_and(|tm| {
+                state.model_number == tm || state.model_number + 1 == tm
+            }) {
+                t.burn_row_trace_model = Some(state.model_number);
+                t.burn_row_trace_h1 = (0..nz)
+                    .map(|k| state.x.get(self.net.species.h1, k))
+                    .collect();
+                t.burn_row_trace_pos = (0..nz)
+                    .map(|k| {
+                        let out_mix = a.get(k).copied().unwrap_or(0.0) > 0.0;
+                        let in_mix = k + 1 < nz
+                            && a.get(k + 1).copied().unwrap_or(0.0) > 0.0;
+                        match (out_mix, in_mix) {
+                            (true, true) => "inside",
+                            (true, false) | (false, true) => "edge",
+                            (false, false) => "outside",
+                        }
+                    })
+                    .collect();
+            } else {
+                t.burn_row_trace_model = None;
+                t.burn_row_trace_h1.clear();
+                t.burn_row_trace_pos.clear();
+                t.burn_row_trace_log.clear();
+            }
         }
         t.pending = true;
         Ok(())
@@ -2962,11 +3067,13 @@ impl Composer {
 
     /// `STAR_BURN_ROW=compose`: checks that the heat the structure solve
     /// actually used (`e_s`) matches compose's released heat (`e_c`)
-    /// within [`response::BURN_ROW_GAP_TOL`] (summed AND worst burning
-    /// cell). On mismatch, asks for another sweep at the accepted
-    /// `(T, rho)` until `self.burn_row_max_sweeps` is reached, then
-    /// rejects the try for a half-length retry (`0.5 * dt`). Never
-    /// overwrites `e_s` or `trial.x` after the solve.
+    /// within [`response::BURN_ROW_GAP_TOL`] (summed) and
+    /// `self.burn_row_cell_tol` (weighted-share per cell:
+    /// `|gap_k| * dm_k <= cell_tol * sum_j(|e_c[j]| * dm_j)`). On mismatch,
+    /// asks for another sweep at the accepted `(T, rho)` until
+    /// `self.burn_row_max_sweeps` is reached, then rejects the try for a
+    /// half-length retry (`0.5 * dt`). Never overwrites `e_s` or `trial.x`
+    /// after the solve.
     fn check_burn_row(
         &self,
         t: &mut response::ResponseTry,
@@ -3007,19 +3114,68 @@ impl Composer {
             &trial.dm,
             response::BURN_ROW_GAP_TOL,
             self.burn_row_cell_tol,
+            self.burn_row_l1_tol,
         );
-        let dt_step = t.dt.first().copied().unwrap_or(0.0);
+        let dt_step = if t.burn_row_dt > 0.0 {
+            t.burn_row_dt
+        } else {
+            t.dt.first().copied().unwrap_or(0.0)
+        };
+        let l1_share = if check.sum_abs_c > 0.0 {
+            check.l1_gap / check.sum_abs_c
+        } else if check.l1_gap > 0.0 {
+            f64::INFINITY
+        } else {
+            0.0
+        };
+        if let Some(m_start) = t.burn_row_trace_model {
+            let mut ks = Vec::with_capacity(2);
+            if 1579 < nz {
+                ks.push(1579usize);
+            }
+            if check.worst_cell < nz && check.worst_cell != 1579 {
+                ks.push(check.worst_cell);
+            }
+            for k in ks {
+                let h1 =
+                    t.burn_row_trace_h1.get(k).copied().unwrap_or(f64::NAN);
+                let pos =
+                    t.burn_row_trace_pos.get(k).copied().unwrap_or("unknown");
+                let ec = t.burn_row_eps_c[k];
+                let es = e_s[k];
+                let gap = es - ec;
+                let share = if check.sum_abs_c > 0.0 {
+                    trial.dm[k] * gap.abs() / check.sum_abs_c
+                } else {
+                    f64::INFINITY
+                };
+                t.burn_row_trace_log.push(format!(
+                    "m_start={m_start} dt={dt_step:.3e} round={} k={k} \
+                     h1={h1:.6} eps_s={es:.4e} eps_c={ec:.4e} gap={gap:+.4e} \
+                     share={share:.3e} pos={pos}",
+                    t.pass
+                ));
+            }
+            crate::diag::set(
+                "burn_row_trace",
+                t.burn_row_trace_log.join(" | "),
+            );
+        }
         if crate::diag::enabled() {
             crate::diag::set(
                 "burn_row",
                 format!(
-                    "sweep {}/{} ok {} worst_gap {:.3e} at {} sum_gap {:.3e} \
-                     sum_c {:.3e} bind_diff {:.3e} bind_cells {}",
+                    "sweep {}/{} ok {} worst_gap {:.3e} at {} share {:.3e} \
+                     rel {:.3e} l1_share {:.3e} sum_gap {:.3e} sum_c {:.3e} \
+                     bind_diff {:.3e} bind_cells {}",
                     t.pass,
                     self.burn_row_max_sweeps,
                     check.ok,
                     check.worst_gap_rel,
                     check.worst_cell,
+                    check.worst_cell_share,
+                    check.worst_cell_rel,
+                    l1_share,
                     check.sum_gap,
                     check.sum_c,
                     t.burn_row_bind_diff,
@@ -3043,6 +3199,7 @@ impl Composer {
                 s.burn_energy_last = e_c_total;
                 s.burn_neu_last = neu_total;
                 s.burn_row_steps += 1;
+                s.burn_row_pass1_accepted += u64::from(passes == 1);
                 s.burn_row_sweeps += passes;
                 s.burn_row_bind_steps += u64::from(bind_cells > 0);
                 s.burn_row_bind_cells += bind_cells;
@@ -3060,29 +3217,42 @@ impl Composer {
         }
         self.safeguards.record(|s| {
             s.burn_row_retries += 1;
-            match (check.sum_ok, check.cell_ok) {
-                (true, false) => s.burn_row_retry_cell += 1,
-                (false, true) => s.burn_row_retry_sum += 1,
+            match (check.sum_ok, check.cell_ok, check.l1_ok) {
+                (true, false, true) => s.burn_row_retry_cell += 1,
+                (false, true, true) => s.burn_row_retry_sum += 1,
+                (true, true, false) => s.burn_row_retry_l1 += 1,
                 _ => s.burn_row_retry_both += 1,
             }
         });
+        let worst_k = check.worst_cell;
+        // Surface-first layout: enclosed mass at outer face of cell k.
+        let worst_m_msun = (trial.inner.m
+            + trial.dm.iter().skip(worst_k).copied().sum::<f64>())
+            / crate::consts::M_SUN;
+        let worst_t =
+            trial.ln_t.get(worst_k).copied().map_or(f64::NAN, f64::exp);
         self.dt_hint.set(Some(0.5 * dt_step));
         Err(recoverable(
             SolveError::Micro(MicroError::OutOfDomain {
                 provider: crate::time::BURN_ROW_RETRY,
-                zone: check.worst_cell,
+                zone: worst_k,
             }),
             format!(
-                "STAR_BURN_ROW=compose: |e_s - e_c| still {:.3e} (cell {}, \
-                 sum_ok {}, cell_ok {}) after {} sweeps (sum_tol {:.2}, \
-                 cell_tol {:.3}); retrying at 0.5 * dt",
+                "STAR_BURN_ROW=compose: BURN_ROW_RETRY k={worst_k} \
+                 m={worst_m_msun:.6}Msun T={worst_t:.3e}K share={:.3e} \
+                 rel={:.3e} l1_share={l1_share:.3e} worst_gap={:.3e} \
+                 sum_ok={} cell_ok={} l1_ok={} after {} sweeps (sum_tol {:.2}, \
+                 cell_tol {:.3}, l1_tol {:.4}); retrying at 0.5 * dt",
+                check.worst_cell_share,
+                check.worst_cell_rel,
                 check.worst_gap_rel,
-                check.worst_cell,
                 check.sum_ok,
                 check.cell_ok,
+                check.l1_ok,
                 t.pass,
                 response::BURN_ROW_GAP_TOL,
-                self.burn_row_cell_tol
+                self.burn_row_cell_tol,
+                self.burn_row_l1_tol
             ),
         ))
     }
@@ -4295,6 +4465,7 @@ mod tests {
         let arm = |c: &Composer| {
             let mut t = c.response_try.lock().expect("lock");
             t.dt = vec![dt];
+            t.burn_row_dt = dt;
             t.ln_rho = vec![0.0];
             t.ln_t = vec![0.0];
             t.burn_row_eps_c = vec![1.0e10];
@@ -4330,13 +4501,13 @@ mod tests {
         assert!(c.clone().burn_row_compose);
         assert_eq!(c.clone().burn_row_max_sweeps, 2);
 
-        // Converged case: e_s = 1.005e10 (0.5% gap <= 1%) -> accepts cleanly.
+        // Converged case: e_s = 1.0005e10 (0.05% gap <= 0.1% L1) -> accepts.
         {
             let mut t = c.response_try.lock().expect("lock");
             t.pass = 0;
             t.go = true;
         }
-        trial.ln_t[0] = 1.0e-3;
+        trial.ln_t[0] = 1.0e-4;
         arm(&c);
         let changed = c.after_structure::<Exact>(&mut trial).expect("accept");
         assert!(!changed);
@@ -4344,6 +4515,69 @@ mod tests {
         assert!(!c.response_try.lock().expect("lock").go);
         let sg = c.safeguards.tally();
         assert_eq!(sg.burn_row_steps, 1);
+        assert_eq!(sg.burn_row_pass1_accepted, 1);
         assert_eq!(sg.burn_row_sweeps, 1);
+
+        // Even with core_edge (`bdf2_by_core`), sweep 1 accepts immediately
+        // when check.ok holds (`sum_ok && cell_ok && l1_ok`).
+        c.bdf2_by_core = true;
+        {
+            let mut t = c.response_try.lock().expect("lock");
+            t.pass = 0;
+            t.go = true;
+        }
+        arm(&c);
+        c.after_structure::<Exact>(&mut trial)
+            .expect("pass 1 accept");
+        assert!(!c.response_try.lock().expect("lock").go);
+        let sg2 = c.safeguards.tally();
+        assert_eq!(sg2.burn_row_steps, 2);
+        assert_eq!(sg2.burn_row_pass1_accepted, 2);
+        assert_eq!(sg2.burn_row_sweeps, 2);
+
+        // When sweep 1 fails check.ok and sweep 2 passes, pass1_accepted does
+        // not increment.
+        {
+            let mut t = c.response_try.lock().expect("lock");
+            t.pass = 0;
+            t.go = true;
+        }
+        trial.ln_t[0] = 0.01;
+        arm(&c);
+        c.after_structure::<Exact>(&mut trial)
+            .expect("sweep 1 reject");
+        assert!(c.response_try.lock().expect("lock").go);
+        trial.ln_t[0] = 1.0e-4;
+        arm(&c);
+        c.after_structure::<Exact>(&mut trial)
+            .expect("sweep 2 accept");
+        assert!(!c.response_try.lock().expect("lock").go);
+        let sg3 = c.safeguards.tally();
+        assert_eq!(sg3.burn_row_steps, 3);
+        assert_eq!(sg3.burn_row_pass1_accepted, 2);
+        assert_eq!(sg3.burn_row_sweeps, 4);
+    }
+
+    #[test]
+    fn compose_intermediate_negative_iterate_clamps_without_premature_reject() {
+        let c = composer();
+        let a = [1.0, 4.0];
+        let y = [[0.7, (0.3 + 5.38e-5) / 4.0], [-5.38e-5, 1.0000538 / 4.0]];
+        let (xc, yc, below_min) = c
+            .clean_iterate(&y, &a, -1.0e-5, 1.0e-4, 3)
+            .expect("intermediate negative iterate must clamp cleanly");
+        assert!(below_min);
+        assert_eq!(xc[1][0], 0.0);
+        assert_eq!(yc[1][0], 0.0);
+        assert!((xc[1][0] + xc[1][1] - 1.0).abs() <= 1.0e-12);
+        // Converged strict check still rejects persistent negative mass fraction.
+        let err = c
+            .clean(&y, &a, -1.0e-5, 1.0e-4, 3)
+            .expect_err("strict clean must still reject X < min_xa_hard_limit");
+        assert!(
+            err.to_string().contains("diverged at iteration 3"),
+            "unexpected error: {err}"
+        );
+        assert_eq!(c.safeguards.tally().compose_rejected[0], 1);
     }
 }
