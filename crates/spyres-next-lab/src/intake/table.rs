@@ -828,6 +828,7 @@ pub(crate) const START_ONLY: &[&str] = &[
     "limit_initial_dt",
     "years_for_initial_dt",
     "seconds_for_initial_dt",
+    "relax_mass",
     "relax_initial_mass",
     "relax_initial_mass_to_remove_h_env",
     "extra_mass_retained_by_remove_h_env",
@@ -3592,11 +3593,12 @@ pub fn classify(
         }
         if name == "accrete_same_as_surface"
             && flag(get("accrete_same_as_surface")) == Some(false)
-            && flag(v.get("star_job", "relax_initial_mass", 1)) == Some(true)
+            && (flag(v.get("star_job", "relax_initial_mass", 1)) == Some(true)
+                || flag(v.get("star_job", "relax_mass", 1)) == Some(true))
         {
             return Some(refused(
                 name,
-                "mass-adding relax_initial_mass requires \
+                "mass-adding relax_mass/relax_initial_mass requires \
                  accrete_same_as_surface = .true.; custom accretion \
                  composition is not supported",
             ));

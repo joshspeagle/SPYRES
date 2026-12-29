@@ -820,3 +820,53 @@ fn star_run_zams_start_dispatch_and_refusals() {
     assert!(err3.contains("do_relax_mass"), "unexpected stderr: {err3}");
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn star_run_cli_relax_mass_alias_parses_and_requires_new_mass() {
+    let mesa = mesa_dir();
+    let bin = env!("CARGO_BIN_EXE_star_run");
+    let tmp = std::env::temp_dir().join(format!(
+        "spyres-star-run-relax-mass-alias-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&tmp);
+    let case_dir = tmp.join("case");
+    std::fs::create_dir_all(case_dir.join("src")).expect("mkdir src");
+    std::fs::copy(
+        mesa.join("star/test_suite/timing/src/run_star_extras.f90"),
+        case_dir.join("src/run_star_extras.f90"),
+    )
+    .expect("copy template extras");
+    std::fs::write(case_dir.join("ok.mod"), "dummy").expect("write mod");
+    std::fs::write(
+        case_dir.join("inlist_relax_mass"),
+        "&star_job\n\
+           load_saved_model = .true.\n\
+           load_model_filename = 'ok.mod'\n\
+           relax_mass = .true.\n\
+         /\n\
+         &eos\n/\n&kap\nZbase = 0.02\n/\n&controls\n/\n",
+    )
+    .expect("write inlist");
+    let out = tmp.join("out");
+    std::fs::create_dir_all(&out).expect("mkdir out");
+    let st = std::process::Command::new(bin)
+        .env("STAR_INLISTS", case_dir.join("inlist_relax_mass"))
+        .env_remove("STAR_START")
+        .env_remove("STAR_START_LATE")
+        .env_remove("STAR_ALLOW_MISSING")
+        .env_remove("STAR_LIVE_DANGEROUSLY")
+        .env("MESA_DIR", &mesa)
+        .args(["-", out.to_str().expect("out"), "control", "1"])
+        .output()
+        .expect("run star_run relax_mass alias");
+    let err = String::from_utf8_lossy(&st.stderr);
+    assert!(!st.status.success(), "missing new_mass must fail");
+    assert!(
+        err.contains("new_mass"),
+        "expected relax_mass alias to require new_mass: {err}"
+    );
+    assert!(!err.contains("CFG_RECEIPT_"), "{err}");
+    assert!(!err.contains("does not support"), "{err}");
+    let _ = std::fs::remove_dir_all(&tmp);
+}
